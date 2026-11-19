@@ -1,9 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -11,8 +9,8 @@ using Microsoft.Win32;
 
 namespace BeyondShell;
 
-// 一块承载区里管多个嵌进来的浏览器：开新窗口、点一下切换、关闭；每个都藏掉自带顶栏、跟着缩放。
-// 这就是指挥舱的核心形态（左边一列，右边当前这个铺满）。翻译/Signal/主题那些后面再叠。
+// 一块承载区里管多个停靠进来的浏览器：开新窗口、点一下切换、关闭。
+// 用 WindowOps 的停靠模型（owned popup）——输入法能用的那套。翻译/Signal/主题后面再叠。
 internal sealed class BrowserHost
 {
     public sealed class Item
@@ -22,6 +20,7 @@ internal sealed class BrowserHost
         public Process? Proc;
         public IntPtr Child = IntPtr.Zero;
         public int TopInset;
+        public long SavedStyle, SavedEx;
         public string State = "启动中";   // 启动中 / 已就绪 / 打不开
     }
 
@@ -33,19 +32,23 @@ internal sealed class BrowserHost
     public BrowserHost(Panel host)
     {
         _host = host;
-        _host.Resize += (_, _) => LayoutActive();
+        _host.Resize += (_, _) => Reposition();
+        Form? form = host.FindForm();
+        if (form is not null)
+        {
+            form.Move += (_, _) => Reposition();
+            form.Resize += (_, _) => Reposition();
+        }
     }
 
     public IReadOnlyList<Item> Items => _items;
     public Item? Active => _active;
-
-    // 列表或状态变了，通知界面重建侧栏
     public event Action? Changed;
 
     private void Raise()
     {
-        if (_host.IsHandleCreated)
-            _host.BeginInvoke(() => Changed?.Invoke());
+        if (_host.IsHandleCreated) _host.BeginInvoke(() => Changed?.Invoke());
+        else Changed?.Invoke();
     }
 
     public void OpenNew(string url)
@@ -53,18 +56,16 @@ internal sealed class BrowserHost
         string? chrome = FindChrome();
         var item = new Item { Name = "窗口 " + (++_seq), Url = url };
         _items.Add(item);
-        Select(item);
+        _active = item;
         Raise();
 
         if (chrome is null)
         {
-            item.State = "打不开";
-            item.Name += "（没找到 Chrome）";
+            item.State = "打不开（没找到 Chrome）";
             Raise();
             return;
         }
 
-        // 全新的纯英文临时资料目录 → 强制一个独立新进程，窗口好认，也不碰现有登录
         string profile = Path.Combine(Path.GetTempPath(), "beyond-shell-" + Guid.NewGuid().ToString("N"));
         var psi = new ProcessStartInfo { FileName = chrome, UseShellExecute = false };
         psi.ArgumentList.Add("--new-window");
@@ -78,9 +79,10 @@ internal sealed class BrowserHost
         if (item.Proc is null) { item.State = "打不开"; Raise(); return; }
 
         Process proc = item.Proc;
+        uint pid = (uint)proc.Id;
         Task.Run(() =>
         {
-            IntPtr hwnd = WaitForMainWindow(proc, TimeSpan.FromSeconds(20));
+            IntPtr hwnd = WaitForWindow(proc, pid, TimeSpan.FromSeconds(20));
             if (!_host.IsHandleCreated) return;
             if (hwnd == IntPtr.Zero)
             {
@@ -94,29 +96,24 @@ internal sealed class BrowserHost
     private void Embed(Item item, IntPtr hwnd)
     {
         item.Child = hwnd;
-
-        // 去掉标题栏/边框/弹出样式，改成子窗口，挂到承载区
-        uint style = unchecked((uint)Native.GetWindowLong(hwnd, Native.GWL_STYLE));
-        style &= ~(Native.WS_CAPTION | Native.WS_THICKFRAME | Native.WS_BORDER | Native.WS_DLGFRAME | Native.WS_POPUP);
-        style |= Native.WS_CHILD;
-        Native.SetWindowLong(hwnd, Native.GWL_STYLE, unchecked((int)style));
-        Native.SetParent(hwnd, _host.Handle);
-
+        (item.SavedStyle, item.SavedEx) = WindowOps.Dock(hwnd, _host.Handle);
         item.State = "已就绪";
-        LayoutItem(item);
+
         ApplyVisibility();
+        Reposition();
+        FocusActive();
         Changed?.Invoke();
 
-        // 网页内容区可能要一会儿才建好；量到自带顶栏高度就把窗口上移把顶栏藏到可视区外
+        // 网页内容区可能要一会儿才建好；量到顶栏高度就重新贴一次把顶栏裁掉
         Task.Run(async () =>
         {
-            for (int i = 0; i < 20; i++)
+            for (int i = 0; i < 25; i++)
             {
-                int inset = MeasureTopInset(hwnd);
+                int inset = WindowOps.MeasureTopInset(hwnd);
                 if (inset > 0)
                 {
                     if (_host.IsHandleCreated)
-                        _host.BeginInvoke(() => { item.TopInset = inset; LayoutItem(item); });
+                        _host.BeginInvoke(() => { item.TopInset = inset; if (item == _active) Reposition(); });
                     return;
                 }
                 await Task.Delay(200);
@@ -128,18 +125,23 @@ internal sealed class BrowserHost
     {
         _active = item;
         ApplyVisibility();
-        LayoutActive();
+        Reposition();
+        FocusActive();
         Raise();
     }
 
     public void Close(Item item)
     {
+        if (item.Child != IntPtr.Zero)
+            try { WindowOps.Undock(item.Child, item.SavedStyle, item.SavedEx); } catch { }
         try { if (item.Proc is not null && !item.Proc.HasExited) item.Proc.Kill(entireProcessTree: true); }
-        catch { /* 关就关了 */ }
+        catch { }
+
         _items.Remove(item);
         if (_active == item) _active = _items.Count > 0 ? _items[_items.Count - 1] : null;
         ApplyVisibility();
-        LayoutActive();
+        Reposition();
+        FocusActive();
         Raise();
     }
 
@@ -154,59 +156,31 @@ internal sealed class BrowserHost
         _active = null;
     }
 
-    // 只显示当前这个，其它藏起来
     private void ApplyVisibility()
     {
         foreach (Item it in _items)
         {
             if (it.Child == IntPtr.Zero || !Native.IsWindow(it.Child)) continue;
-            Native.ShowWindow(it.Child, it == _active ? Native.SW_SHOW : Native.SW_HIDE);
+            WindowOps.Show(it.Child, it == _active);
         }
     }
 
-    private void LayoutActive()
+    private void Reposition()
     {
-        if (_active is not null) LayoutItem(_active);
+        if (_active is null || _active.Child == IntPtr.Zero || !Native.IsWindow(_active.Child)) return;
+        if (!_host.IsHandleCreated) return;
+        Native.RECT r = WindowOps.HostScreenRect(_host.Handle);
+        WindowOps.PlaceAndClip(_active.Child, r, _active.TopInset);
     }
 
-    private void LayoutItem(Item item)
+    // 嵌进来的窗口变成子/属窗口后收不到“被激活”，粘贴、快捷键、输入法会失灵：给它焦点，顺手告诉它“你是激活的”
+    private void FocusActive()
     {
-        if (item.Child == IntPtr.Zero || !Native.IsWindow(item.Child)) return;
-        if (item != _active) return;
-        Size s = _host.ClientSize;
-        // 上移 TopInset：自带顶栏推到可视区上方被父窗口裁掉，只露网页
-        Native.MoveWindow(item.Child, 0, -item.TopInset, s.Width, s.Height + item.TopInset, true);
+        if (_active is null || _active.Child == IntPtr.Zero || !Native.IsWindow(_active.Child)) return;
+        try { Native.SetFocus(_active.Child); } catch { }
     }
 
-    // ---- 量浏览器自带顶栏高度 ----
-    private static int MeasureTopInset(IntPtr chrome)
-    {
-        if (!Native.GetWindowRect(chrome, out Native.RECT cr)) return 0;
-        IntPtr content = FindContent(chrome);
-        if (content == IntPtr.Zero || !Native.GetWindowRect(content, out Native.RECT rr)) return 0;
-        int inset = rr.Top - cr.Top;
-        return inset > 0 && inset < 400 ? inset : 0;
-    }
-
-    private static IntPtr FindContent(IntPtr chrome)
-    {
-        IntPtr best = IntPtr.Zero;
-        long bestArea = 0;
-        Native.EnumChildWindows(chrome, (h, _) =>
-        {
-            var sb = new StringBuilder(64);
-            Native.GetClassName(h, sb, sb.Capacity);
-            if (sb.ToString() == "Chrome_RenderWidgetHostHWND" && Native.GetWindowRect(h, out Native.RECT r))
-            {
-                long area = (long)(r.Right - r.Left) * (r.Bottom - r.Top);
-                if (area > bestArea) { bestArea = area; best = h; }
-            }
-            return true;
-        }, IntPtr.Zero);
-        return best;
-    }
-
-    private static IntPtr WaitForMainWindow(Process proc, TimeSpan timeout)
+    private static IntPtr WaitForWindow(Process proc, uint pid, TimeSpan timeout)
     {
         var sw = Stopwatch.StartNew();
         while (sw.Elapsed < timeout)
@@ -215,8 +189,9 @@ internal sealed class BrowserHost
             {
                 proc.Refresh();
                 if (proc.HasExited) return IntPtr.Zero;
-                IntPtr h = proc.MainWindowHandle;
+                IntPtr h = WindowOps.FindTopWindow(pid);
                 if (h != IntPtr.Zero) return h;
+                if (proc.MainWindowHandle != IntPtr.Zero) return proc.MainWindowHandle;
             }
             catch { }
             Thread.Sleep(200);

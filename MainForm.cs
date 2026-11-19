@@ -19,7 +19,7 @@ public sealed class MainForm : Form
 
     public MainForm()
     {
-        Text = "出海指挥舱 · C# 外壳预览 (切片 R1：多窗口)";
+        Text = "出海指挥舱 · C# 外壳预览 (R2：停靠模型)";
         Width = 1240;
         Height = 820;
         StartPosition = FormStartPosition.CenterScreen;
