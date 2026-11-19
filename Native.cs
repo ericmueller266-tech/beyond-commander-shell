@@ -16,6 +16,7 @@ internal static class Native
     public const uint WS_BORDER     = 0x00800000;
     public const uint WS_DLGFRAME   = 0x00400000;
 
+    public const int SW_HIDE = 0;
     public const int SW_SHOW = 5;
 
     [DllImport("user32.dll", SetLastError = true)]
@@ -35,4 +36,25 @@ internal static class Native
 
     [DllImport("user32.dll")]
     public static extern bool IsWindow(IntPtr hWnd);
+
+    // 量浏览器自带顶栏高度要用：找到网页内容区子窗口，比它离窗口顶上多高
+    public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder buf, int max);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
 }
