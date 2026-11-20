@@ -1014,6 +1014,15 @@ async function newAds() {
   status('正在打开 AdsPower…');
   await api.adsEditor(true);
 }
+// R67 C#：“添加已有环境”一个都没得选时照实说：没连上 / 读列表出错 / 客户端里一个环境都没有 / 真的都加进来了
+function emptyEnvText(kind) {
+  const e = S?.engines || {}, ads = kind === 'ads', app = ads ? 'AdsPower' : '比特浏览器';
+  const all = (ads ? S?.adsAll : S?.bitAll) || [], err = ads ? e.adsListError : e.bitListError;
+  if (!(ads ? e.ads : e.bit)) return `还没连上${app}，读不到里面的环境。请先打开${app}并登录（本地 API 要开着），再点一次。`;
+  if (err) return `读取${app}的环境列表失败：${err}`;
+  if (!all.length) return `${app}里还没有环境（读到 0 个）。要新建环境，先在${app}里建好，再回来添加。`;
+  return `${app}里的环境都已经加进来了。要新建环境，先在${app}里建好，再回来添加。`;
+}
 async function addAds() {
   await api.reloadAds();
   const fresh = await api.state(); if (fresh) render(fresh);
@@ -1034,7 +1043,7 @@ async function addAds() {
   search.addEventListener('input', draw); draw();
   const pick = iconPicker('ads');
   const r = await openModal('添加已有 ADS 环境', [
-    el('p', { text: avail.length ? '勾选要加进左侧列表的环境（可多选）。要新建环境，先在 AdsPower 里建好，再回来添加。' : 'AdsPower 里的环境都已经加进来了。要新建环境，先在 AdsPower 里建好，再回来添加。' }),
+    el('p', { text: avail.length ? '勾选要加进左侧列表的环境（可多选）。要新建环境，先在 AdsPower 里建好，再回来添加。' : emptyEnvText('ads') }),
     avail.length ? el('label', { class: 'field' }, search) : null, avail.length ? box : null, avail.length ? pick.node : null,
   ], [btn('取消', () => closeModal(null)), avail.length ? addBtn : null], true);
   if (!r) return;
@@ -1094,7 +1103,7 @@ async function addBit() {
   search.addEventListener('input', draw); draw();
   const pick = iconPicker('bit');
   const r = await openModal('添加已有比特环境', [
-    el('p', { text: avail.length ? '勾选要加进左侧列表的环境（可多选）。要新建环境，先在比特浏览器里建好，再回来添加。' : '比特浏览器里的环境都已经加进来了。要新建环境，先在比特浏览器里建好，再回来添加。' }),
+    el('p', { text: avail.length ? '勾选要加进左侧列表的环境（可多选）。要新建环境，先在比特浏览器里建好，再回来添加。' : emptyEnvText('bit') }),
     avail.length ? el('label', { class: 'field' }, search) : null, avail.length ? box : null, avail.length ? pick.node : null,
   ], [btn('取消', () => closeModal(null)), avail.length ? addBtn : null], true);
   if (!r?.ids?.length) return;
