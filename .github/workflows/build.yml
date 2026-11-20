@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+# 连着推了好几次时只编最新的那一次（旧的那次直接取消），免得先推的后编完、把旧安装包标成“最新”
+concurrency:
+  group: build-main
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
