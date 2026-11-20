@@ -1,0 +1,11 @@
+Included unmodified Windows x64 components:
+Node.js 22.23.3: https://nodejs.org/dist/v22.23.3/ (LICENSE in node/)
+whisper.cpp b5454: https://github.com/ggml-org/whisper.cpp/releases/tag/b5454 (MIT LICENSE in transcription/whisper/)
+Whisper multilingual base: https://huggingface.co/ggerganov/whisper.cpp (OpenAI MIT MODEL-LICENSE in transcription/)
+FFmpeg 9.0.2 Gyan essentials: https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2 (GPL v3 LICENSE and build/source details in transcription/ffmpeg/README.txt)
+Microsoft Visual C++ x64 Redistributable: https://aka.ms/vs/17/release/vc_redist.x64.exe (standalone Microsoft-signed installer; its own license applies)
+Upstream asset SHA256:
+whisper.zip 6ba69e3482d7826214f90a6a9c84ca07782aec1e1d0c6a7c30c994fd5d816ccb
+ffmpeg.zip 60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba
+ggml-base.bin 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
+node-v22.23.3-win-x64.zip 2b0ff57b049cda1bbcea2240eec20467018713c1efe1f7360c2681859b90ed71

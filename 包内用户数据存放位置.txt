@@ -1,0 +1,5 @@
+config.json、config.json.bak	左侧的环境列表、分组、图标、备注、AdsPower 和比特的 Key、AdsPower 路径
+chrome_profiles\	谷歌分身的全部数据：登录状态、Cookie、聊天网页数据、翻译补丁里存的密钥和客户备注
+commander.log、commander.1.log	运行日志，有环境名称
+lock.json	锁屏 PIN（设过才有）
+Signal-web\signal-update-report.txt	Signal 更新记录，有账号名

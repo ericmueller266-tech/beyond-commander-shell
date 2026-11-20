@@ -1,0 +1,9 @@
+{
+  "name": "beyond-commander",
+  "productName": "出海指挥舱",
+  "version": "1.0.0",
+  "description": "Beyond 出海指挥舱",
+  "main": "main.js",
+  "private": true,
+  "license": "UNLICENSED"
+}

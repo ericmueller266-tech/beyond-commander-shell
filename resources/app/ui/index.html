@@ -1,0 +1,157 @@
+<!doctype html>
+<html data-ui-revision="r49" lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+<title>Beyond 出海指挥舱</title>
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="glass.css">
+<link rel="stylesheet" href="brand.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<div class="app">
+  <aside class="side" aria-label="窗口列表">
+    <div class="side-head">
+      <div class="side-band">
+        <button class="brand" id="btnHome" title="回到首页"><span class="brand-logo brand-art" aria-hidden="true"></span><span class="brand-words"><small>Beyond</small><b>出海指挥舱</b></span><span class="brand-count" id="brandCount" hidden></span></button>
+        <button class="rail-btn rail-btn2" id="btnRail2" title="收起侧栏" aria-label="收起侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg></button>
+      </div>
+      <div class="deck" id="deck" aria-label="总览">
+        <div class="dk dk-unread" id="dkUnread" role="button" tabindex="0" title="回到首页看待处理"><b>0</b><span>条未读</span></div>
+        <div class="dk dk-live" id="dkLive"><span class="gauge"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="g-track" cx="18" cy="18" r="15"/><circle class="g-fill" id="dkGauge" cx="18" cy="18" r="15" pathLength="100" stroke-dasharray="0 100"/></svg><b>0</b></span><span id="dkLiveText">在线</span></div>
+        <div class="dk dk-eng" id="dkEng"><span class="leds"><i></i><i></i><i></i></span><span>连接</span></div>
+      </div>
+      <div class="side-actions">
+        <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="search" type="search" placeholder="搜索名称、备注、编号" aria-label="搜索窗口" spellcheck="false"></label>
+        <button class="add" id="btnAdd" title="添加窗口" aria-label="添加窗口"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg></button>
+      </div>
+    </div>
+
+    <nav class="list" id="list" aria-label="工作区"></nav>
+    <div class="side-resize" id="sideResize" role="separator" aria-orientation="vertical" aria-label="拖动调整侧栏宽度（双击恢复默认）" tabindex="0"></div>
+
+    <div class="side-msg" id="sideMsg" role="status" aria-live="polite"></div>
+
+    <div class="side-foot">
+      <div class="signal" id="signalRow" title="Signal：桥接桌面端，无需指纹隔离。想挂代理需要在电脑上自己设置。">
+        <span class="sig-dot" aria-hidden="true"></span>
+        <div class="sig-text">
+          <b>Signal <span id="sigState">检测中</span></b>
+          <small>桌面桥接，本机网络</small>
+        </div>
+      </div>
+      <div class="tools">
+        <button class="tool" id="btnAdsUi" title="打开 AdsPower 客户端，在里面改代理和指纹"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>ADS 设置</button>
+        <button class="tool icon" id="btnCapture" title="收进外部窗口" aria-label="收进外部窗口"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M12 8.5v7M8.5 12l3.5 3.5 3.5-3.5"/></svg></button>
+        <button class="tool icon" id="btnTheme" title="切换浅色 / 深色" aria-label="切换浅色 / 深色"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+        <button class="tool icon" id="btnLock" title="锁定指挥舱" aria-label="锁定指挥舱"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.6"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg></button>
+        <button class="tool icon" id="btnHealth" title="指挥舱体检（输入法不对时按 Ctrl+Alt+D 记下那一刻）" aria-label="指挥舱体检"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg><span class="h-dot" aria-hidden="true"></span></button>
+        <button class="tool icon" id="btnSettings" title="设置" aria-label="设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.6a1.8 1.8 0 0 1 3.4 0l.3.9a1.8 1.8 0 0 0 2.4 1l.9-.4a1.8 1.8 0 0 1 2.4 2.4l-.4.9a1.8 1.8 0 0 0 1 2.4l.9.3a1.8 1.8 0 0 1 0 3.4l-.9.3a1.8 1.8 0 0 0-1 2.4l.4.9a1.8 1.8 0 0 1-2.4 2.4l-.9-.4a1.8 1.8 0 0 0-2.4 1l-.3.9a1.8 1.8 0 0 1-3.4 0l-.3-.9a1.8 1.8 0 0 0-2.4-1l-.9.4a1.8 1.8 0 0 1-2.4-2.4l.4-.9a1.8 1.8 0 0 0-1-2.4l-.9-.3a1.8 1.8 0 0 1 0-3.4l.9-.3a1.8 1.8 0 0 0 1-2.4l-.4-.9a1.8 1.8 0 0 1 2.4-2.4l.9.4a1.8 1.8 0 0 0 2.4-1z"/><circle cx="12" cy="12" r="3"/></svg></button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="titlebar">
+      <button class="rail-btn" id="btnRail" title="收起侧栏" aria-label="收起侧栏"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg></button>
+      <div class="now" id="now"></div>
+      <div class="nav" id="nav" hidden>
+        <button class="nav-btn" id="navBack" title="后退" aria-label="后退"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
+        <button class="nav-btn" id="navFwd" title="前进" aria-label="前进"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5"/></svg></button>
+        <button class="nav-btn" id="navReload" title="刷新（按住 Shift 点：不用缓存）" aria-label="刷新"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v3h-3"/></svg></button>
+        <form class="nav-addr" id="navAddrForm" autocomplete="off"><input id="navAddr" type="text" spellcheck="false" aria-label="地址" placeholder="输入网址或要搜索的内容"></form>
+        <button class="nav-btn nav-native" id="navNative" title="显示原生顶栏" aria-label="显示原生顶栏" aria-pressed="false"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v9h-11zM2.5 6.5h11"/></svg></button>
+      </div>
+      <div class="msg" id="msg" role="status" aria-live="polite"></div>
+      <div class="winctl">
+        <button id="wMin" aria-label="最小化整个指挥舱" title="最小化整个指挥舱"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10"/></svg></button>
+        <button id="wMax" aria-label="最大化整个指挥舱" title="最大化整个指挥舱"><svg viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9"/></svg></button>
+        <button id="wClose" class="close" aria-label="退出整个指挥舱" title="退出整个指挥舱"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+      </div>
+    </header>
+
+    <div class="navrow" id="navRow" hidden>
+        <div class="nav-tabs" id="navTabs" role="tablist" aria-label="标签页"></div>
+        <button class="nav-btn" id="navNew" title="新建标签页" aria-label="新建标签页"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg></button>
+    </div>
+
+    <section class="host" id="host">
+      <div class="ime-cover" id="imeCover" hidden></div>
+      <div class="capfill" id="capFill" hidden>
+        <button class="cap-min" id="capMin" aria-label="最小化整个指挥舱" title="最小化整个指挥舱"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10"/></svg></button>
+        <button class="cap-max" id="capMax" aria-label="最大化整个指挥舱" title="最大化整个指挥舱"><svg viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9"/></svg></button>
+        <button class="cap-close" id="capClose" aria-label="退出整个指挥舱" title="退出整个指挥舱"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+      </div>
+      <div class="host-wait" id="hostWait"><div class="spinner" aria-hidden="true"></div><p>窗口载入中…</p></div>
+      <div class="home" id="home">
+        <div class="home-in">
+          <header class="overview">
+            <div class="ov-top"><p class="today" id="today"></p><div class="engines" id="engines" aria-label="运行状态"></div></div>
+            <div class="hero">
+              <div class="readout">
+                <h1 id="homeTitle"></h1>
+                <p class="hero-sub" id="heroSub"></p>
+                <div class="stats" id="heroStats"></div>
+              </div>
+              <div class="scope" id="scope" role="group" aria-label="声呐">
+                <svg class="bezel" id="scopeBezel" viewBox="0 0 440 440" aria-hidden="true"></svg>
+                <div class="sweep" aria-hidden="true"></div>
+                <div class="contacts" id="contacts"></div>
+                <span class="own" aria-hidden="true"></span>
+              </div>
+            </div>
+          </header>
+          <section class="sec" id="secUnread" aria-labelledby="hUnread">
+            <div class="sec-head"><h2 id="hUnread">待处理</h2><span id="unreadSum"></span></div>
+            <div class="unread-list" id="unreadList"></div>
+          </section>
+          <section class="sec" id="secAll" aria-labelledby="hAll">
+            <div class="sec-head"><h2 id="hAll">全部窗口</h2><span id="allSum"></span><button class="btn small" id="homeAdd"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>添加窗口</button></div>
+            <div class="tiles" id="allTiles"></div>
+          </section>
+          <section class="sec" id="homeStart" aria-labelledby="hAdd" hidden>
+            <div class="sec-head"><h2 id="hAdd">从这里开始</h2></div>
+            <div class="choices" id="homeChoices"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="modal-root" id="modalRoot" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <h3 id="modalTitle"></h3>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-actions" id="modalActions"></div>
+  </div>
+</div>
+<!-- R24：锁屏。盖住整个窗口；锁着时浏览器窗口都藏起来，侧栏和弹窗也看不到 -->
+<div class="lock" id="lock" role="dialog" aria-modal="true" aria-labelledby="lockTitle" hidden>
+  <div class="lock-bar">
+    <div class="winctl">
+      <button id="lockMin" aria-label="最小化" title="最小化"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10"/></svg></button>
+      <button id="lockMax" aria-label="最大化" title="最大化"><svg viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9"/></svg></button>
+      <button id="lockClose" class="close" aria-label="退出指挥舱" title="退出指挥舱"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
+    </div>
+  </div>
+  <div class="lock-in">
+    <span class="lock-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.6"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg></span>
+    <h1 id="lockTitle">出海指挥舱已锁定</h1>
+    <p class="lock-sub" id="lockSub">输入 6 位 PIN 解锁</p>
+    <div class="lock-pin" id="lockPin"></div>
+    <p class="lock-err" id="lockErr" role="alert"></p>
+    <div class="lock-help" id="lockHelp" hidden>
+      <p>忘记 PIN 的话：先退出指挥舱，再删掉程序目录（出海指挥舱.exe 所在的文件夹）里的 lock.json，重新打开就不用输 PIN 了。浏览器里的账号和资料都不受影响。</p>
+      <div class="btn-row"><button class="btn" id="lockHelpBack">返回</button><button class="btn primary" id="lockQuit">退出指挥舱</button></div>
+    </div>
+  </div>
+  <button class="lock-forgot" id="lockForgot">忘记 PIN</button>
+</div>
+<script src="brand-icons.js"></script>
+<script src="sidebar-order.js"></script>
+<script src="app.js"></script>
+<script src="glass.js"></script>
+</body>
+</html>

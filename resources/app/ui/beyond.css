@@ -1,0 +1,135 @@
+/* 出海指挥舱 · Beyond 风格（和 Wavebox 版翻译器的“跨语言沟通工作台”一致）：
+   深海军蓝侧栏 + 白色工作区 + 蓝色主色，红色数字 = 未读消息。
+   只覆盖 app.css 的颜色和外观，不改结构，原有功能不受影响。 */
+:root {
+  --navy: #0d1f3f; --navy-2: #132a52; --navy-3: #1b3768; --navy-line: rgba(160, 186, 230, .14);
+  --on-navy: #eef3fc; --on-navy-2: #a9bbdc; --on-navy-3: #7186ad;
+  --mist: #eef2f8; --mist-2: #e4eaf4; --paper: #ffffff; --line: #dbe2ee;
+  --ink: #15233d; --ink-2: #4c5a73; --ink-3: #8592a8;
+  --tide: #2f6bff; --tide-2: #2558d6; --tide-soft: #e6eeff;
+  --chrome: #2f6bff; --chrome-soft: #e2ebff;
+  --ads: #8a55e6; --ads-soft: #efe6fd;
+  --ext: #6b7a92; --ext-soft: #e9edf3;
+  --red: #e5443a;
+  --ring: 0 0 0 3px rgba(47, 107, 255, .3);
+}
+body { background: #f4f7fb; }
+
+/* ---------- 侧栏：深海军蓝 ---------- */
+.side { background: linear-gradient(180deg, var(--navy) 0%, var(--navy-2) 100%); border-right: 0; color: var(--on-navy); }
+.brand-mark { background: linear-gradient(135deg, #5b8cff 0 58%, #fff 58% 100%); box-shadow: none; border-radius: 6px; }
+.brand-name { color: #fff; }
+.brand:hover { background: rgba(255, 255, 255, .06); }
+.add { background: var(--tide); box-shadow: 0 6px 18px rgba(47, 107, 255, .35); }
+.add:hover { background: #4a7fff; }
+.search { background: rgba(255, 255, 255, .07); border-color: var(--navy-line); color: var(--on-navy-3); }
+.search input { color: var(--on-navy); }
+.search input::placeholder { color: var(--on-navy-3); }
+.search:focus-within { border-color: #5b8cff; }
+
+.group-head { color: var(--on-navy-2); letter-spacing: .02em; }
+.group-head .count { color: var(--on-navy-3); }
+.group-unread { margin-left: auto; padding: 0 7px; border-radius: 9px; background: rgba(229, 68, 58, .18); color: #ff9d95; font-size: 11.5px; font-weight: 600; line-height: 18px; }
+.group-note { color: var(--on-navy-3); }
+.group-empty { border-color: var(--navy-line); color: var(--on-navy-2); }
+
+.ws { --row: var(--navy); }
+.ws:hover { --row: #1a3260; background: var(--row); }
+.ws.active { --row: #22407a; background: var(--row); box-shadow: inset 3px 0 0 #6f9bff; }
+.ws-name { color: var(--on-navy); }
+.ws.closed .ws-name { color: var(--on-navy-2); }
+.ws-sub { color: var(--on-navy-3); }
+.flag { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18); }
+.ws.closed .flag { background: linear-gradient(135deg, rgba(255, 255, 255, .14) 0 60%, rgba(255, 255, 255, .32) 60% 100%); color: var(--on-navy); }
+.flag .state { border-color: var(--navy); }
+.ws.active .flag .state { border-color: #22407a; }
+.side .pill.local { background: rgba(255, 184, 77, .16); color: #ffc66e; }
+.side .pill.ads { background: rgba(166, 120, 255, .22); color: #d4bcff; }
+.side .pill.ext { background: rgba(255, 255, 255, .1); color: var(--on-navy-2); }
+/* 标题栏（白底）上的标签 */
+.titlebar .pill.local { background: #fff3df; color: #a8640c; }
+.titlebar .pill.ads { background: var(--ads-soft); color: var(--ads); }
+.titlebar .pill.ext { background: var(--ext-soft); color: var(--ext); }
+.act { color: var(--on-navy-2); }
+.act:hover { background: rgba(255, 255, 255, .1); color: #fff; }
+.act.danger:hover { background: rgba(229, 68, 58, .2); color: #ff9d95; }
+
+/* 未读：头像右上角红点数字 + 行尾红色数字 */
+.flag .badge {
+  position: absolute; top: -6px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+  background: var(--red); color: #fff; border: 2px solid var(--navy); box-sizing: content-box;
+  font: 700 11px/18px var(--font); text-align: center; letter-spacing: 0;
+}
+.ws.active .flag .badge { border-color: #22407a; }
+.ws .flag .badge, .unread-item .flag .badge { display: none; }
+body.rail .ws .flag .badge { display: block; }
+.ws { grid-template-columns: 38px minmax(0, 1fr) auto; }
+.ws-count { justify-self: end; min-width: 22px; height: 20px; padding: 0 7px; border-radius: 10px; background: var(--red); color: #fff; font: 700 11.5px/20px var(--font); text-align: center; }
+.ws:hover .ws-count, .ws:focus-within .ws-count { visibility: hidden; }
+
+.side-foot { border-top-color: var(--navy-line); }
+.signal { background: rgba(255, 255, 255, .06); border-color: var(--navy-line); }
+.sig-text b { color: var(--on-navy); }
+.sig-text small { color: var(--on-navy-3); }
+.sig-dot { background: var(--on-navy-3); }
+.signal.on .sig-dot { background: #36d07f; box-shadow: 0 0 0 3px rgba(54, 208, 127, .2); }
+.signal.on .sig-text b span { color: #5fe0a0; }
+.tool { background: rgba(255, 255, 255, .06); border-color: var(--navy-line); color: var(--on-navy-2); }
+.tool:hover { background: rgba(255, 255, 255, .12); border-color: rgba(160, 186, 230, .3); color: #fff; }
+
+/* 收起的侧栏 */
+body.rail .group { border-top-color: var(--navy-line); }
+body.rail .ws { grid-template-columns: 38px; }
+body.rail .ws-count { display: none; }
+
+/* ---------- 标题栏 ---------- */
+.titlebar { background: #fff; border-bottom-color: var(--line); }
+.now-unread { flex: none; padding: 0 8px; border-radius: 10px; background: var(--red); color: #fff; font: 600 11.5px/20px var(--font); }
+.rail-btn:hover, .winctl button:hover { background: var(--mist); }
+
+/* ---------- 首页 ---------- */
+.home { padding: 32px 40px 48px; background: #f4f7fb; }
+.hero {
+  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 22px; align-items: center;
+  padding: 26px 30px; border-radius: 18px; overflow: hidden; color: #fff;
+  background: radial-gradient(520px 260px at 92% -30%, rgba(91, 140, 255, .55), transparent 70%), linear-gradient(120deg, var(--navy) 0%, var(--navy-3) 100%);
+  box-shadow: 0 14px 34px rgba(13, 31, 63, .22);
+}
+.hero-mark { width: 64px; height: 64px; border-radius: 16px; background: linear-gradient(135deg, #5b8cff 0 58%, #fff 58% 100%); box-shadow: 0 8px 20px rgba(0, 0, 0, .25); }
+.eyebrow { margin: 0 0 4px; font: 700 11px/1.2 var(--font); letter-spacing: .24em; color: #9fbcff; }
+.home .hero h1 { margin: 0; color: #fff; font-size: 30px; }
+.home .hero .lead { margin: 8px 0 0; max-width: 62ch; color: #c6d4ef; font-size: 13.5px; }
+.hero-stats { display: grid; grid-template-columns: repeat(2, minmax(88px, auto)); gap: 8px; }
+.hero-stats span { display: grid; padding: 9px 14px; border-radius: 12px; background: rgba(255, 255, 255, .09); color: #b8c8e8; font-size: 12px; }
+.hero-stats b { color: #fff; font: 600 22px/1.15 var(--display); font-variant-numeric: tabular-nums; }
+.hero-stats span.hot { background: rgba(229, 68, 58, .28); color: #ffd3cf; }
+
+.sec-head { display: flex; align-items: baseline; gap: 10px; margin: 28px 0 12px; }
+.sec-head h2 { margin: 0; font: 600 16px/1.3 var(--display); color: var(--ink); }
+.sec-head span { color: var(--ink-3); font-size: 12.5px; }
+
+.unread-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.unread-item { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: #fff; text-align: left; cursor: pointer; }
+.unread-item:hover { border-color: var(--c); box-shadow: 0 6px 18px rgba(21, 35, 61, .08); }
+.unread-item .flag .badge { border-color: #fff; }
+.ui-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ui-count { color: var(--red); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+
+.choices { grid-template-columns: repeat(3, minmax(0, 300px)); }
+.modal .choices { grid-template-columns: 1fr; }
+.modal .choice { grid-template-columns: 44px 1fr; }
+.choice { border-radius: 14px; border-color: var(--line); transition: box-shadow .15s, border-color .15s; }
+.choice:hover:not(:disabled) { box-shadow: 0 8px 22px rgba(21, 35, 61, .09), inset 0 0 0 1px var(--c); }
+.choice .pill.local { background: #fff3df; color: #a8640c; }
+.choice .pill.ads { background: var(--ads-soft); color: var(--ads); }
+.engines { margin-top: 0; padding: 16px 20px; border: 1px solid var(--line); border-top: 1px solid var(--line); border-radius: 14px; background: #fff; max-width: 760px; }
+.engines dd.ok { color: #1f8a4c; }
+
+/* ---------- 弹窗、按钮 ---------- */
+.btn.primary { background: var(--tide); border-color: var(--tide); }
+.btn.primary:hover { background: var(--tide-2); }
+.pick label:has(input:checked) { border-color: var(--tide); background: var(--tide-soft); }
+.setrow input[type=checkbox] { accent-color: var(--tide); }
+.spinner { border-top-color: var(--tide); }
+
+@media (max-width: 1180px) { .hero { grid-template-columns: auto minmax(0, 1fr); } .hero-stats { grid-column: 1 / -1; grid-template-columns: repeat(4, minmax(0, 1fr)); } }

@@ -1,0 +1,6 @@
+/* The window icon stays fixed. Both in-app surfaces follow the committed shell theme. */
+:root { --beyond-mark: url("brand-light.png"); }
+:root[data-theme="dark"] { --beyond-mark: url("brand-dark.png"); }
+.brand-art { display: block; background: var(--beyond-mark) center / contain no-repeat; }
+:root[data-theme] body .side .brand-art { filter: none; }
+.splash .sp-orb .brand-art { width: 72px; height: 72px; }

@@ -1,0 +1,59 @@
+<!doctype html>
+<html data-ui-revision="r18" lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Beyond 出海工作台</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="icons/icon-32.png">
+<link rel="stylesheet" href="home.css">
+</head>
+<body>
+<main>
+  <header class="band">
+    <svg class="band-art" viewBox="0 0 1200 220" preserveAspectRatio="xMaxYMax slice" aria-hidden="true">
+      <path d="M420 240C620 70 880 30 1240 110V240Z" fill="#fff" opacity=".07"/>
+      <path d="M620 240C800 120 1010 90 1240 180V240Z" fill="#fff" opacity=".08"/>
+      <path d="M640 200C760 128 890 104 1000 118S1140 168 1190 146" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2" stroke-dasharray="2 9" stroke-linecap="round"/>
+      <circle cx="640" cy="200" r="11" fill="#fff" opacity=".15"/><circle cx="640" cy="200" r="4" fill="#fff"/>
+      <circle cx="1000" cy="118" r="11" fill="#fff" opacity=".15"/><circle cx="1000" cy="118" r="4" fill="#fff"/>
+    </svg>
+    <div class="brand">
+      <img src="icons/icon-128.png" width="52" height="52" alt="">
+      <div>
+        <h1>工作台</h1>
+        <p><span id="label">这个窗口</span><span class="ok">翻译与客户跟进</span></p>
+      </div>
+    </div>
+    <div class="clock"><b id="time">--:--</b><span id="date"></span></div>
+  </header>
+
+  <label class="search">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+    <input id="q" type="search" placeholder="搜索平台，或者输入网址按回车打开" autocomplete="off" spellcheck="false" aria-label="搜索平台或输入网址">
+  </label>
+
+  <section aria-labelledby="hChat">
+    <div class="head"><h2 id="hChat">聊天平台</h2><span>点一下在当前标签页打开，常用的会排在前面</span></div>
+    <div class="grid" id="chat"></div>
+  </section>
+
+  <section aria-labelledby="hMine">
+    <div class="head"><h2 id="hMine">我的快捷入口</h2><span>常去的网站放这里，比如店铺后台、客户表格</span>
+      <button class="add" id="addLink" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>添加</button></div>
+    <form class="adder" id="adder" hidden>
+      <input id="lname" placeholder="名称，比如：Shopify 后台" maxlength="30" aria-label="名称">
+      <input id="lurl" placeholder="网址，比如：admin.shopify.com" aria-label="网址">
+      <button type="submit" class="primary">保存</button><button type="button" id="cancelLink">取消</button>
+      <p class="err" id="lerr"></p>
+    </form>
+    <div class="grid" id="mine"></div>
+  </section>
+
+  <section aria-labelledby="hTools">
+    <div class="head"><h2 id="hTools">工具</h2></div>
+    <div class="grid" id="tools"></div>
+  </section>
+</main>
+<script src="home.js"></script>
+</body>
+</html>

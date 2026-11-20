@@ -1,0 +1,140 @@
+<!doctype html>
+<html data-ui-revision="r7" lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>资料与备份 · Beyond Translator</title>
+<style>
+:root{--font:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;--bg:#f6f8fb;--card:#fff;--subtle:#f1f4f8;--line:#e3e8ef;--line2:#cbd3de;--ink:#0f1b2d;--ink2:#4a5a70;--muted:#7a889c;--accent:#2865d8;--accent2:#1f55bd;--accent-soft:#eaf1fd;--ok:#16805c;--ok-soft:#e7f5ef;--danger:#c23a4b;--danger-soft:#fdecee;--warn:#9a6a00;--warn-soft:#fff6df;--ring:0 0 0 3px rgba(40,101,216,.22);color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#111823;--card:#161f2c;--subtle:#1c2737;--line:#263243;--line2:#34445a;--ink:#e7edf5;--ink2:#a9b6c7;--muted:#7f8da1;--accent:#5b93f5;--accent2:#74a5f8;--accent-soft:#1d2f4d;--ok:#5fcf9f;--ok-soft:#173327;--danger:#f08592;--danger-soft:#3a1d24;--warn:#e7b85a;--warn-soft:#33290f;--ring:0 0 0 3px rgba(91,147,245,.32);color-scheme:dark}}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--ink);font:13.5px/1.6 var(--font);-webkit-font-smoothing:antialiased}
+header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;height:56px;padding:0 24px;background:var(--card);border-bottom:1px solid var(--line)}
+header b{font-size:14px;font-weight:650}header span{color:var(--muted)}
+main{max-width:860px;margin:0 auto;padding:24px 20px 60px;display:grid;gap:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px}
+h2{margin:0 0 4px;font-size:16px;font-weight:650;letter-spacing:-.01em}
+.lead{margin:0 0 14px;color:var(--ink2)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin:12px 0 4px}
+.stat{background:var(--subtle);border-radius:10px;padding:10px 12px}.stat b{display:block;font-size:20px;font-weight:650;line-height:1.3}.stat span{color:var(--muted);font-size:12px}
+.loc{display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.loc:first-of-type{border-top:0}
+.loc .t{font-weight:600}.loc .d{grid-column:1;color:var(--muted);font-size:12px}
+.path{grid-column:1;font-family:"Cascadia Mono",Consolas,monospace;font-size:12px;color:var(--ink2);overflow-wrap:anywhere;background:var(--subtle);border-radius:6px;padding:4px 8px}
+.loc button{grid-row:1 / span 3;grid-column:2}
+label.chk{display:flex;align-items:flex-start;gap:8px;padding:6px 0;cursor:pointer}label.chk input{margin-top:3px;accent-color:var(--accent)}label.chk small{display:block;color:var(--muted)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+input[type=password],input[type=text]{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;min-width:220px}
+input:focus-visible{outline:none;border-color:var(--accent);box-shadow:var(--ring)}
+button{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;font-weight:500;cursor:pointer}
+button:hover{background:var(--subtle);border-color:var(--line2)}button:disabled{opacity:.5;cursor:default}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}button.primary:hover{background:var(--accent2)}
+button.danger{color:var(--danger)}
+.note{margin-top:10px;padding:9px 12px;border-radius:9px;font-size:12.5px}
+.note.ok{background:var(--ok-soft);color:var(--ok)}.note.bad{background:var(--danger-soft);color:var(--danger)}.note.warn{background:var(--warn-soft);color:var(--warn)}.note.info{background:var(--accent-soft);color:var(--ink2)}
+.note:empty{display:none}
+.radio{display:grid;gap:4px;margin-top:6px}
+.muted{color:var(--muted)}
+.hidden{display:none!important}
+fieldset{border:0;margin:0;padding:0}
+</style>
+
+
+
+
+
+
+
+<style data-product-ui="r7">/* Generated from design-system/tokens.json. */
+:root[data-ui-revision]{--ds-canvas:#f5f6f8;--ds-surface:#ffffff;--ds-sidebar:#f9fafc;--ds-subtle:#f0f3f8;--ds-hover:#e9eef6;--ds-line:#e2e7ef;--ds-line-strong:#cbd3e1;--ds-text:#182237;--ds-secondary:#526078;--ds-muted:#5e6c80;--ds-accent:#496bea;--ds-accent-hover:#3657d3;--ds-accent-soft:#edf1ff;--ds-accent-text:#3655bd;--ds-on-accent:#ffffff;--ds-success:#15785e;--ds-success-soft:#e8f5ee;--ds-warning:#885b17;--ds-warning-soft:#fff4df;--ds-danger:#b93950;--ds-danger-soft:#fcecf0;--ds-outgoing:#edf1ff;--ds-outgoing-text:#243b71;--ds-shadow-sm:0 1px 2px #17233906, 0 2px 5px #17233903;--ds-shadow:0 20px 64px #18233926, 0 2px 8px #1823390d;--ds-overlay:#11182755;--ds-scrollbar:#bdc6d6;--ds-purple:#7450b8;--ds-purple-soft:#f0ebfb;--ds-teal:#14717d;--ds-teal-soft:#e7f3f5;--ds-font:"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;--ds-ring:0 0 0 3px color-mix(in srgb,var(--ds-accent) 14%,transparent);--ds-radius-small:6px;--ds-radius-control:8px;--ds-radius-card:12px;--ds-radius-dialog:16px;--ds-space-1:4px;--ds-space-2:8px;--ds-space-3:12px;--ds-space-4:16px;--ds-space-5:20px;--ds-space-6:24px;--ds-space-7:32px;--font:var(--ds-font);--bg:var(--ds-canvas);--panel:var(--ds-surface);--panel-2:var(--ds-subtle);--card:var(--ds-surface);--card-2:var(--ds-subtle);--sidebar:var(--ds-sidebar);--subtle:var(--ds-subtle);--hover:var(--ds-hover);--line:var(--ds-line);--line-2:var(--ds-line-strong);--line2:var(--ds-line-strong);--ink:var(--ds-text);--ink-2:var(--ds-secondary);--ink2:var(--ds-secondary);--ink-3:var(--ds-muted);--muted:var(--ds-muted);--brand:var(--ds-accent);--brand-2:var(--ds-accent-hover);--brand-soft:var(--ds-accent-soft);--on-brand:var(--ds-on-accent);--accent:var(--ds-accent);--accent2:var(--ds-accent-hover);--accent-hover:var(--ds-accent-hover);--accent-soft:var(--ds-accent-soft);--accent-text:var(--ds-accent-text);--ok:var(--ds-success);--ok-soft:var(--ds-success-soft);--warn:var(--ds-warning);--warn-soft:var(--ds-warning-soft);--danger:var(--ds-danger);--danger-soft:var(--ds-danger-soft);--ring:var(--ds-ring);--shadow:var(--ds-shadow);--shadow-sm:var(--ds-shadow-sm);--num:var(--ds-font);--shadow-lg:var(--ds-shadow);--bg-sidebar:var(--ds-sidebar);--bg-header:var(--ds-surface);--bg-hover:var(--ds-hover);--bg-active:var(--ds-accent-soft);--bg-input:var(--ds-subtle);--border:var(--ds-line);--text:var(--ds-text);--text-dim:var(--ds-secondary);--text-faint:var(--ds-muted);--bubble-in:var(--ds-surface);--bubble-out:var(--ds-outgoing);--unread:var(--ds-accent);--bt-shadow:var(--ds-shadow);--bt-brand:var(--ds-sidebar);--chrome:var(--ds-teal);--chrome-2:var(--ds-teal);--chrome-soft:var(--ds-teal-soft);--ads:var(--ds-purple);--ads-2:var(--ds-purple);--ads-soft:var(--ds-purple-soft);--ext:var(--ds-secondary);--ext-2:var(--ds-secondary);--ext-soft:var(--ds-subtle);color-scheme:light;}
+:root[data-ui-revision][data-theme=dark]{--ds-canvas:#101216;--ds-surface:#1a1d23;--ds-sidebar:#15181d;--ds-subtle:#22262e;--ds-hover:#2a303b;--ds-line:#2d3440;--ds-line-strong:#475266;--ds-text:#eef1f7;--ds-secondary:#b0bacb;--ds-muted:#929eb2;--ds-accent:#91a9ff;--ds-accent-hover:#afc0ff;--ds-accent-soft:#26334f;--ds-accent-text:#becdff;--ds-on-accent:#122142;--ds-success:#73d3b0;--ds-success-soft:#18392e;--ds-warning:#edc481;--ds-warning-soft:#382d1d;--ds-danger:#f59eaf;--ds-danger-soft:#40252f;--ds-outgoing:#293b61;--ds-outgoing-text:#ecf1ff;--ds-shadow-sm:0 1px 2px #0003, inset 0 1px 0 #ffffff03;--ds-shadow:0 24px 72px #0008, 0 2px 10px #0004;--ds-overlay:#03060ba6;--ds-scrollbar:#4c586b;--ds-purple:#bda3f4;--ds-purple-soft:#2d2640;--ds-teal:#79ced8;--ds-teal-soft:#1b353c;--ds-font:"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;--ds-ring:0 0 0 3px color-mix(in srgb,var(--ds-accent) 14%,transparent);--ds-radius-small:6px;--ds-radius-control:8px;--ds-radius-card:12px;--ds-radius-dialog:16px;--ds-space-1:4px;--ds-space-2:8px;--ds-space-3:12px;--ds-space-4:16px;--ds-space-5:20px;--ds-space-6:24px;--ds-space-7:32px;color-scheme:dark;}
+@media(prefers-color-scheme:dark){:root[data-ui-revision]:not([data-theme=light]){--ds-canvas:#101216;--ds-surface:#1a1d23;--ds-sidebar:#15181d;--ds-subtle:#22262e;--ds-hover:#2a303b;--ds-line:#2d3440;--ds-line-strong:#475266;--ds-text:#eef1f7;--ds-secondary:#b0bacb;--ds-muted:#929eb2;--ds-accent:#91a9ff;--ds-accent-hover:#afc0ff;--ds-accent-soft:#26334f;--ds-accent-text:#becdff;--ds-on-accent:#122142;--ds-success:#73d3b0;--ds-success-soft:#18392e;--ds-warning:#edc481;--ds-warning-soft:#382d1d;--ds-danger:#f59eaf;--ds-danger-soft:#40252f;--ds-outgoing:#293b61;--ds-outgoing-text:#ecf1ff;--ds-shadow-sm:0 1px 2px #0003, inset 0 1px 0 #ffffff03;--ds-shadow:0 24px 72px #0008, 0 2px 10px #0004;--ds-overlay:#03060ba6;--ds-scrollbar:#4c586b;--ds-purple:#bda3f4;--ds-purple-soft:#2d2640;--ds-teal:#79ced8;--ds-teal-soft:#1b353c;--ds-font:"Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;--ds-ring:0 0 0 3px color-mix(in srgb,var(--ds-accent) 14%,transparent);--ds-radius-small:6px;--ds-radius-control:8px;--ds-radius-card:12px;--ds-radius-dialog:16px;--ds-space-1:4px;--ds-space-2:8px;--ds-space-3:12px;--ds-space-4:16px;--ds-space-5:20px;--ds-space-6:24px;--ds-space-7:32px;color-scheme:dark;}}
+body{font-family:var(--ds-font);-webkit-font-smoothing:antialiased}button,input,textarea,select{font-family:inherit}button,input,textarea,select,a{-webkit-tap-highlight-color:transparent}button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}button:disabled{cursor:not-allowed}input::placeholder,textarea::placeholder{color:var(--ds-muted)}button,input,select,textarea{accent-color:var(--ds-accent)}::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{border:2px solid transparent;border-radius:8px;background:var(--ds-scrollbar);background-clip:padding-box}::-webkit-scrollbar-track{background:transparent}[role=button]:focus-visible{outline:2px solid var(--ds-accent);outline-offset:2px}::selection{background:color-mix(in srgb,var(--ds-accent) 22%,transparent)}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+/* R7: local account manager, Signal landing and data/backup pages. */
+body{font:13px/1.65 var(--ds-font);background:var(--ds-canvas);color:var(--ds-text)}
+.bt-appbar,body>header{height:62px;padding-inline:28px;background:var(--ds-surface);border-bottom:1px solid var(--ds-line);box-shadow:none}.bt-panel-brand strong{font-size:14px;font-weight:650;letter-spacing:-.01em}.bt-panel-brand img{width:30px;height:30px;border-radius:8px}.bt-crumb{font-size:12px;color:var(--ds-muted)}.version{font-size:10px;color:var(--ds-muted);border-color:var(--ds-line)}
+main{max-width:1180px;margin:auto;padding:32px 32px 48px}.page-head h1,h1{font-size:28px;font-weight:650;letter-spacing:-.03em;line-height:1.35}.lead{font-size:13px;line-height:1.8;color:var(--ds-secondary);margin-top:9px}.status-strip{padding:12px 15px;border:1px solid var(--ds-line);border-radius:9px;background:var(--ds-surface);font-size:12px;box-shadow:var(--ds-shadow-sm)}
+.bt-list-head{margin-top:28px;margin-bottom:16px}.bt-list-head h2{font-size:15px;font-weight:650;letter-spacing:-.01em}.section-hint{margin-left:8px;font-size:11px;font-weight:400;color:var(--ds-muted)}.bar{gap:8px}
+button,.button,input,select,textarea{font-family:var(--ds-font);font-size:13px;border-radius:8px;border-color:var(--ds-line-strong)}button{min-height:36px;border:1px solid var(--ds-accent);background:var(--ds-accent);color:var(--ds-on-accent);font-weight:500;box-shadow:var(--ds-shadow-sm);transition:background .13s,border-color .13s}button:hover{background:var(--ds-accent-hover)}
+button.ghost,button.secondary,button.plain{border:1px solid var(--ds-line-strong);background:var(--ds-surface);color:var(--ds-text)}button.ghost:hover,button.secondary:hover,button.plain:hover{background:var(--ds-hover);border-color:var(--ds-line-strong)}button.danger{background:var(--ds-danger-soft);color:var(--ds-danger);border-color:color-mix(in srgb,var(--ds-danger) 20%,var(--ds-line))}button:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+input,textarea,select{border:1px solid var(--ds-line-strong);background:var(--ds-surface);color:var(--ds-text);box-shadow:none}input::placeholder,textarea::placeholder{color:var(--ds-muted)}input:focus,textarea:focus,select:focus{border-color:var(--ds-accent);box-shadow:var(--ds-ring)}
+.account-card{padding:21px 22px;border:1px solid var(--ds-line);border-radius:12px;background:var(--ds-surface);box-shadow:var(--ds-shadow-sm)}.account-head h3,.account-name{font-size:15px;font-weight:650;letter-spacing:-.01em}.account-note-input{font-size:13px}.account-info{padding:12px 13px;border:1px solid var(--ds-line);border-radius:8px;background:var(--ds-subtle);font-size:11px;line-height:1.8;color:var(--ds-secondary)}.account-actions{gap:8px}.account-card details{border-color:var(--ds-line);font-size:12px}.account-card summary{font-size:12px}.badge,.status-badge{padding:2px 7px;border-radius:5px;font-size:10px;line-height:1.6}
+.settings,.bt-secondary-section{padding:10px 20px;border:1px solid var(--ds-line);border-radius:12px;background:var(--ds-surface);box-shadow:none}.settings>summary,.bt-secondary-section>summary{min-height:44px;font-size:13px}details{border-color:var(--ds-line)}
+#err:not(:empty),.error{padding:11px 14px;border:1px solid color-mix(in srgb,var(--ds-danger) 20%,var(--ds-line));border-radius:8px;background:var(--ds-danger-soft);color:var(--ds-danger);line-height:1.75}.note{border-radius:8px;font-size:12px}.muted,.hint,.meta{font-size:11px;line-height:1.8;color:var(--ds-muted)}.note.info{background:var(--ds-accent-soft);color:var(--ds-accent-text)}
+section.card,.card{border:1px solid var(--ds-line);border-radius:12px;background:var(--ds-surface);box-shadow:var(--ds-shadow-sm)}.workspace{font-size:13px;line-height:1.75;color:var(--ds-secondary)}.signal-mark{border-radius:12px;background:var(--ds-accent-soft);color:var(--ds-accent-text);box-shadow:none}.brand{color:var(--ds-text)}.brand small{color:var(--ds-muted)}.empty{padding:26px;border:1px dashed var(--ds-line-strong);border-radius:10px;background:var(--ds-subtle);font-size:13px;color:var(--ds-secondary)}
+@media(max-width:760px){main{padding:24px 18px}.bt-appbar,body>header{padding-inline:18px}.bt-list-head{gap:12px}.account-card{padding:17px}.account-actions{flex-wrap:wrap}.page-head h1,h1{font-size:25px}}
+section{background:var(--ds-surface);border-color:var(--ds-line);border-radius:12px}h2{font-size:15px}.stat{background:var(--ds-subtle)}</style>
+<style data-glass="r49">
+:root[data-ui-revision]{--ds-canvas:transparent;--ds-surface:rgba(255,255,255,.78);--ds-sidebar:rgba(255,255,255,.6);--ds-subtle:rgba(20,50,120,.06);--ds-hover:rgba(20,50,120,.08);--ds-line:rgba(20,70,160,.12);--ds-line-strong:rgba(20,70,160,.22);--ds-text:#0a1630;--ds-secondary:#3d5378;--ds-muted:#5f6f8e;--ds-accent:#0a64ff;--ds-accent-hover:#0052e0;--ds-accent-soft:rgba(10,100,255,.12);--ds-accent-text:#0052e0;--ds-on-accent:#fff}
+@media(prefers-color-scheme:dark){:root[data-ui-revision]:not([data-theme=light]){--ds-canvas:transparent;--ds-surface:rgba(10,20,46,.72);--ds-sidebar:rgba(8,16,38,.6);--ds-subtle:rgba(120,200,255,.07);--ds-hover:rgba(120,200,255,.09);--ds-line:rgba(120,210,255,.12);--ds-line-strong:rgba(120,210,255,.24);--ds-text:#eaf6ff;--ds-secondary:#b0c3e0;--ds-muted:#8095b8;--ds-accent:#00b8f0;--ds-accent-hover:#22c8ff;--ds-accent-soft:rgba(0,217,255,.14);--ds-accent-text:#5fe2ff;--ds-on-accent:#fff}}
+html,body{background:var(--bg)!important}
+/* R49「极光玻璃」：和出海指挥舱同一套科技感配色（深空 / 实验室白） */
+:root{--bg:#e8eef7;--card:rgba(255,255,255,.78);--subtle:rgba(20,50,120,.06);--line:rgba(20,70,160,.12);--line2:rgba(20,70,160,.22);--ink:#0a1630;--ink2:#3d5378;--muted:#6c7c99;--accent:#0a64ff;--accent2:#0052e0;--accent-soft:rgba(10,100,255,.12);--accent-text:#0052e0;--ring:0 0 0 4px rgba(10,100,255,.16);--g-a1:#7f9dff;--g-a2:#4cc2ff;--g-a3:#63f0ff;--g-grid:rgba(20,80,180,.06);--g-glow:rgba(10,100,255,.35)}
+@media(prefers-color-scheme:dark){:root{--bg:#02050d;--card:rgba(10,20,46,.72);--subtle:rgba(120,200,255,.07);--line:rgba(120,210,255,.12);--line2:rgba(120,210,255,.24);--ink:#eaf6ff;--ink2:#b0c3e0;--muted:#7d92b6;--accent:#00b8f0;--accent2:#22c8ff;--accent-soft:rgba(0,217,255,.14);--accent-text:#5fe2ff;--ring:0 0 0 4px rgba(0,217,255,.18);--g-a1:#4a2bff;--g-a2:#0068ff;--g-a3:#00d9ff;--g-grid:rgba(0,200,255,.05);--g-glow:rgba(0,217,255,.4)}}
+html,body{background:var(--bg)}
+body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;background:radial-gradient(60vmax 60vmax at 8% -10%,color-mix(in srgb,var(--g-a1) 50%,transparent),transparent 62%),radial-gradient(56vmax 56vmax at 100% 0%,color-mix(in srgb,var(--g-a2) 45%,transparent),transparent 60%),radial-gradient(50vmax 50vmax at 60% 115%,color-mix(in srgb,var(--g-a3) 30%,transparent),transparent 62%)}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background-image:linear-gradient(var(--g-grid) 1px,transparent 1px),linear-gradient(90deg,var(--g-grid) 1px,transparent 1px);background-size:44px 44px;-webkit-mask:radial-gradient(ellipse 80% 70% at 60% 40%,#000 20%,transparent 80%);mask:radial-gradient(ellipse 80% 70% at 60% 40%,#000 20%,transparent 80%)}
+body{position:relative;z-index:0}
+header{background:var(--card);-webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);border-bottom:1px solid var(--line)}
+.card,section.card,.panel,.box{border:1px solid var(--line2);border-radius:20px;-webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 24px 60px -24px rgba(0,0,0,.45),0 0 0 1px color-mix(in srgb,var(--accent) 12%,transparent)}
+button{border-radius:10px}
+button.primary{background:linear-gradient(135deg,var(--accent),var(--g-a3));border-color:transparent;color:#fff;box-shadow:0 8px 20px -8px var(--g-glow)}
+button.primary:hover{filter:brightness(1.08);background:linear-gradient(135deg,var(--accent),var(--g-a3))}
+</style>
+</head>
+<body>
+<header><b>资料与备份</b><span>/ 客户资料保存位置 · 导出 · 导入</span></header>
+<main>
+  <section id="where">
+    <h2>资料保存在哪里</h2>
+    <p class="lead">所有资料只保存在这台电脑上，不会上传。换电脑或给同事用时，用下面的“导出资料包”。</p>
+    <div class="stats" id="stats"></div>
+    <div id="locations"></div>
+    <div class="note info" id="whereNote"></div>
+  </section>
+
+  <section id="export">
+    <h2>导出资料包</h2>
+    <p class="lead">生成一个 .btpack 文件，可以拷到新电脑或发给同事，在那边的“导入资料包”里打开。</p>
+    <fieldset>
+      <label class="chk"><input type="checkbox" id="exCrm" checked><span>客户资料与跟进记录<small>WhatsApp / Messenger / Instagram 等网页平台的客户卡片和时间线</small></span></label>
+      <label class="chk"><input type="checkbox" id="exSettings" checked><span>翻译设置、术语、快捷回复<small>各平台的翻译通道、语言、语气、提示词、术语库和常用回复</small></span></label>
+      <label class="chk"><input type="checkbox" id="exKeys" checked><span>API 密钥<small>包含时资料包会用密码加密；导入时需要输入同一个密码</small></span></label>
+      <label class="chk" id="exLockRow"><input type="checkbox" id="exLock"><span>给资料包加密码<small>不含密钥时可选；含客户资料的文件建议加密</small></span></label>
+    </fieldset>
+    <div class="row" id="pwRow">
+      <input type="password" id="exPw" placeholder="设置密码（至少 6 位）" autocomplete="new-password">
+      <input type="password" id="exPw2" placeholder="再输一次" autocomplete="new-password">
+    </div>
+    <div class="row"><button class="primary" id="doExport">导出资料包</button><span class="muted" id="exSummary"></span></div>
+    <div class="note" id="exNote"></div>
+  </section>
+
+  <section id="import">
+    <h2>导入资料包</h2>
+    <p class="lead">导入前会自动保存当前资料，导入后不满意可以一键撤销。</p>
+    <div class="row"><input type="file" id="imFile" accept=".btpack,.json"></div>
+    <div class="row hidden" id="imPwRow"><input type="password" id="imPw" placeholder="资料包密码" autocomplete="off"><button id="imUnlock">解锁</button></div>
+    <div id="imPreview" class="hidden">
+      <div class="stats" id="imStats"></div>
+      <div id="imCrmBox">
+        <b>客户资料</b>
+        <div class="radio">
+          <label class="chk"><input type="radio" name="crmMode" value="merge" checked><span>合并（推荐）<small>本机已有的客户和记录都保留；补上资料包里的新客户、新跟进记录和本机空着的字段</small></span></label>
+          <label class="chk"><input type="radio" name="crmMode" value="replace"><span>以资料包为准<small>清空本机客户资料，换成资料包里的（导入前会自动备份）</small></span></label>
+          <label class="chk"><input type="radio" name="crmMode" value="skip"><span>不导入客户资料</span></label>
+        </div>
+      </div>
+      <div id="imSetBox">
+        <b>翻译设置、术语、快捷回复</b>
+        <label class="chk"><input type="checkbox" id="imSettings" checked><span>用资料包里的设置覆盖本机同一平台的设置<small id="imKeyHint"></small></span></label>
+      </div>
+      <div class="row"><button class="primary" id="doImport">开始导入</button></div>
+    </div>
+    <div class="note" id="imNote"></div>
+    <div class="row hidden" id="undoRow"><span class="muted" id="undoText"></span><button class="danger" id="doUndo">撤销上次导入</button></div>
+  </section>
+</main>
+<script src="bt-pack.js"></script>
+<script src="data.js"></script>
+</body>
+</html>

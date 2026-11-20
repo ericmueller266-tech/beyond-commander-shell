@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Beyond Translator · Signal 账号</title>
+<style>
+  /* Beyond Translator UI 5 · Signal account panel. One stylesheet; tokens shared with the chat toolbar. */
+  :root {
+    --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+    --bg: #f6f8fb; --card: #ffffff; --subtle: #f1f4f8; --hover: #e9eef5;
+    --line: #e3e8ef; --line2: #cbd3de;
+    --ink: #0f1b2d; --ink2: #4a5a70; --muted: #7a889c;
+    --accent: #2865d8; --accent2: #1f55bd; --accent-soft: #eaf1fd; --accent-text: #1f55bd;
+    --ok: #16805c; --ok-soft: #e8f6ef; --warn: #a15c07; --warn-soft: #fdf3e2; --danger: #c23a4b; --danger-soft: #fdecee;
+    --ring: 0 0 0 3px rgba(40,101,216,.22); --shadow: 0 1px 2px rgba(15,27,45,.04);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111823; --card: #161f2c; --subtle: #1c2737; --hover: #233044; --line: #263243; --line2: #34445a;
+      --ink: #e7edf5; --ink2: #a9b6c7; --muted: #7f8da1;
+      --accent: #5b93f5; --accent2: #74a5f8; --accent-soft: #1d2f4d; --accent-text: #9cc0ff;
+      --ok: #5fcf9f; --ok-soft: #173327; --warn: #f0b45c; --warn-soft: #33260f; --danger: #f08592; --danger-soft: #3a1d24;
+      --ring: 0 0 0 3px rgba(91,147,245,.32); --shadow: none;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html { background: var(--bg); }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.55 var(--font); -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent-text); text-underline-offset: 3px; }
+  h1 { margin: 0; font-size: 22px; line-height: 1.3; font-weight: 650; letter-spacing: -.02em; }
+  h2 { display: flex; align-items: baseline; gap: 8px; margin: 28px 0 12px; font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+  p { margin: 6px 0; }
+  .meta { font-size: 12px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; }
+  .section-hint { font-size: 12px; font-weight: 400; color: var(--muted); }
+  .url { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+
+  /* app bar */
+  .bt-appbar { position: sticky; top: 0; z-index: 10; height: 56px; display: flex; align-items: center; gap: 16px; padding: 0 24px; background: var(--card); border-bottom: 1px solid var(--line); }
+  .bt-appbar .bt-panel-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .bt-appbar .bt-panel-brand img { width: 28px; height: 28px; border-radius: 7px; flex: none; }
+  .bt-appbar .bt-panel-brand strong { font-size: 13.5px; font-weight: 650; letter-spacing: -.01em; white-space: nowrap; }
+  .bt-appbar .bt-crumb { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .bt-appbar .bt-crumb::before { content: "/"; margin: 0 8px 0 2px; color: var(--line2); }
+  .bt-appbar nav { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .bt-appbar nav a { display: inline-flex; align-items: center; height: 32px; padding: 0 10px; border-radius: 8px; color: var(--ink2); font-size: 12.5px; text-decoration: none; white-space: nowrap; }
+  .bt-appbar nav a:hover { background: var(--subtle); color: var(--ink); }
+  .version { margin-left: 6px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+  main { max-width: 1040px; margin: 0 auto; padding: 28px 24px 56px; }
+  .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+  .page-head .lead { margin: 4px 0 0; color: var(--ink2); font-size: 13px; }
+
+  /* environment strip */
+  .status-strip { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 10px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; font-size: 12.5px; box-shadow: var(--shadow); }
+  #health { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+  #health.ok { color: var(--ok); } #health.off { color: var(--warn); }
+  #accountCount { color: var(--ink2); font-variant-numeric: tabular-nums; }
+  .err { margin-top: 12px; padding: 10px 14px; border: 1px solid transparent; border-radius: 10px; background: var(--danger-soft); color: var(--danger); font-size: 12.5px; line-height: 1.6; }
+  .err div { margin-top: 2px; color: var(--ink2); }
+
+  /* buttons */
+  button, a.btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px; margin: 0;
+    border: 1px solid var(--accent); border-radius: 8px; background: var(--accent); color: #fff; font: 600 12.5px/1 var(--font);
+    text-decoration: none; cursor: pointer; white-space: nowrap; transition: background-color .12s, border-color .12s, color .12s;
+  }
+  button:hover:not(:disabled), a.btn:hover { background: var(--accent2); border-color: var(--accent2); }
+  button.ghost, a.ghost { background: var(--card); color: var(--ink); border-color: var(--line); font-weight: 500; }
+  button.ghost:hover:not(:disabled), a.ghost:hover { background: var(--subtle); border-color: var(--line2); }
+  button.danger { background: transparent; color: var(--danger); border-color: transparent; font-weight: 500; }
+  button.danger:hover:not(:disabled) { background: var(--danger-soft); border-color: transparent; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button:focus-visible, a:focus-visible, summary:focus-visible, input:focus-visible { outline: none; box-shadow: var(--ring); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+
+  /* inputs */
+  input.note, .note { display: block; width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: 13px/1.5 var(--font); transition: border-color .12s; }
+  input.note:hover { border-color: var(--line2); }
+  input.note:focus-visible { border-color: var(--accent); }
+  input[type=checkbox] { width: 16px; height: 16px; margin: 0 8px 0 0; vertical-align: -3px; accent-color: var(--accent); }
+  label { font-size: 13px; color: var(--ink); }
+
+  /* accounts toolbar: title, actions and search on one line */
+  .bt-list-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 28px 0 10px; }
+  .bt-list-head h2 { margin: 0 auto 0 0; }
+  .bt-list-head .bar { margin: 0; }
+  .search-row { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+  .search-row input { flex: 1; max-width: 360px; }
+  #actionNotice, #connectionStatus { margin: 0 0 8px; }
+  #connectionStatus { text-align: right; margin: -38px 0 14px auto; max-width: 50%; }
+
+  /* account cards */
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin: 10px 0; box-shadow: var(--shadow); }
+  .account-card { padding: 14px 18px; transition: border-color .12s; }
+  .account-card:hover { border-color: var(--line2); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .account-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
+  .account-title strong { font-size: 14px; font-weight: 650; letter-spacing: -.01em; }
+  input.account-note-input { display: inline-block; width: 220px; max-width: 100%; height: 30px; border-color: transparent; background: var(--subtle); font-size: 12.5px; }
+  input.account-note-input:hover { border-color: var(--line); }
+  input.account-note-input:focus-visible { background: var(--card); }
+  .badge { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--subtle); color: var(--ink2); white-space: nowrap; }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .badge.ok { background: var(--ok-soft); color: var(--ok); }
+  .badge.off { background: var(--subtle); color: var(--muted); }
+  .badge.busy { background: var(--accent-soft); color: var(--accent-text); }
+  .badge.bad { background: var(--danger-soft); color: var(--danger); }
+  .note-feedback { display: inline-flex; align-items: center; gap: 6px; }
+  .note-state { font-size: 11.5px; color: var(--muted); }
+  .note-state.error { color: var(--danger); }
+  .note-feedback button { height: 26px; padding: 0 8px; font-size: 12px; }
+  .account-actions { margin: 0; }
+  .lan-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--muted); }
+  .lan-links button { height: 28px; padding: 0 10px; font-size: 12px; }
+  .lan-links:empty { display: none; }
+  .account-notice:empty, .account-error:empty { display: none; }
+  .account-notice { margin-top: 8px; }
+
+  /* disclosure */
+  details { margin-top: 12px; }
+  summary { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; list-style: none; font-size: 12.5px; font-weight: 600; color: var(--ink2); }
+  summary::-webkit-details-marker { display: none; }
+  summary::before { content: ""; width: 10px; height: 6px; flex: none; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%237a889c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center; transform: rotate(-90deg); transition: transform .15s; }
+  details[open] > summary::before { transform: none; }
+  summary:hover { color: var(--ink); }
+  summary span { font-size: 12px; font-weight: 400; color: var(--muted); }
+  .account-card details { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
+  .account-card details p { margin: 6px 0; }
+  .account-info { margin: 10px 0; padding: 10px 12px; border-radius: 8px; background: var(--subtle); }
+  .settings, .bt-secondary-section { margin-top: 14px; padding: 4px 18px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); }
+  .settings[open], .bt-secondary-section[open] { padding-bottom: 18px; }
+  .settings > summary, .bt-secondary-section > summary { min-height: 48px; font-size: 13px; color: var(--ink); }
+  .settings > .card, .settings .card { background: var(--bg); box-shadow: none; margin: 12px 0; }
+  .settings > label, .settings > div > label { display: block; margin: 12px 0 0; }
+  .settings strong { font-size: 13px; font-weight: 650; }
+  .check { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .check:last-child { border-bottom: 0; }
+  .check strong.ok, .check strong.off { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; margin-right: 6px; border-radius: 999px; font-size: 11px; }
+  .check strong.ok { background: var(--ok-soft); color: var(--ok); }
+  .check strong.off { background: var(--warn-soft); color: var(--warn); }
+  .bt-secondary-section section h2 { margin-top: 8px; }
+  #remoteName { max-width: 220px; } #remoteUrl { flex: 1; min-width: 200px; }
+
+  /* share dialog */
+  dialog { width: calc(100% - 32px); max-width: 620px; max-height: calc(100dvh - 32px); overflow: auto; padding: 22px 24px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); box-shadow: 0 24px 64px rgba(10,18,32,.28); }
+  dialog::backdrop { background: rgba(10,18,32,.42); }
+  dialog label { display: block; margin: 14px 0 6px; font-size: 12.5px; font-weight: 500; color: var(--ink2); }
+  .share-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .share-heading h2 { margin: 0; font-size: 16px; }
+  .share-switch { display: flex !important; align-items: center; padding: 12px 14px; border-radius: 10px; background: var(--accent-soft); color: var(--ink) !important; font-weight: 600; }
+  .password-row { display: flex; gap: 8px; align-items: center; } .password-row input { min-width: 0; flex: 1; }
+  .field-hint { margin: 8px 0 14px; }
+  .share-address { margin: 10px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); overflow-wrap: anywhere; }
+  .share-address .bar { margin: 8px 0 0; } .address-value { margin-top: 4px; font-size: 13px; }
+  .share-help { margin-top: 14px; } #lanFingerprint { overflow-wrap: anywhere; } .other-addresses { margin: 10px 0; }
+
+  /* bound-app chooser (/?bind=1 and first open) */
+  .bt-bind main, main.bt-bind { max-width: 640px; }
+  #launchAccounts .card { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; }
+  #launchAccounts .card p { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+  #launchAccounts .card button { flex: none; }
+  #launchStatus { color: var(--ink2); }
+
+  @media (max-width: 720px) {
+    .bt-appbar { padding: 0 14px; gap: 10px; } .bt-appbar .bt-crumb, .bt-appbar nav a:first-child { display: none; }
+    main { padding: 20px 14px 40px; }
+    .page-head { flex-direction: column; align-items: flex-start; }
+    .status-strip { flex-direction: column; align-items: flex-start; gap: 4px; }
+    .bt-list-head h2 { width: 100%; }
+    #connectionStatus { margin: 0 0 10px; text-align: left; max-width: none; }
+    .account-actions { width: 100%; }
+    input.account-note-input { width: 100%; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  .proxy-row { margin: 12px 0; } .proxy-row label { display: block; margin-bottom: 6px; font-size: 12px; color: var(--ink2); } .proxy-row .row { gap: 8px; } .proxy-row input.note { flex: 1; min-width: 0; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; } .proxy-state { margin-top: 6px; } .proxy-state.bad { color: var(--danger); }
+</style>
+<style data-glass="r51">
+/* R51「极光玻璃」Signal 账号管理：和出海指挥舱同一套科技感配色（深空 / 实验室白） */
+:root{--hover:rgba(20,50,120,.08);--bg:#e8eef7;--card:rgba(255,255,255,.7);--card-solid:#fff;--subtle:rgba(20,50,120,.06);--line:rgba(20,70,160,.12);--line2:rgba(20,70,160,.22);--ink:#0a1630;--ink2:#3d5378;--muted:#6c7c99;--accent:#0a64ff;--accent2:#0052e0;--accent-soft:rgba(10,100,255,.12);--accent-text:#0052e0;--ok:#00a078;--ok-soft:rgba(0,184,138,.12);--warn:#b26a00;--warn-soft:rgba(255,170,0,.14);--danger:#e0144f;--danger-soft:rgba(240,20,90,.1);--ring:0 0 0 4px rgba(10,100,255,.16);--g-a1:#7f9dff;--g-a2:#4cc2ff;--g-a3:#63f0ff;--g-grid:rgba(20,80,180,.06);--g-glow:rgba(10,100,255,.35);--g-edge:rgba(255,255,255,.85);--g-grad:linear-gradient(135deg,#0a64ff,#00b4e6);--g-text:linear-gradient(110deg,#0a1630 0%,#0050ff 45%,#00b4e6 75%,#6a3dff 100%);--shadow:0 1px 0 rgba(255,255,255,.9) inset,0 10px 30px -16px rgba(16,60,140,.3)}
+@media(prefers-color-scheme:dark){:root{--hover:rgba(120,200,255,.09);--bg:#02050d;--card:rgba(10,20,46,.62);--card-solid:#0b1530;--subtle:rgba(120,200,255,.07);--line:rgba(120,210,255,.12);--line2:rgba(120,210,255,.24);--ink:#eaf6ff;--ink2:#b0c3e0;--muted:#7d92b6;--accent:#00b8f0;--accent2:#22c8ff;--accent-soft:rgba(0,217,255,.14);--accent-text:#5fe2ff;--ok:#00f0b0;--ok-soft:rgba(0,255,178,.1);--warn:#ffc04d;--warn-soft:rgba(255,190,60,.12);--danger:#ff5c93;--danger-soft:rgba(255,46,120,.14);--ring:0 0 0 4px rgba(0,217,255,.18);--g-a1:#4a2bff;--g-a2:#0068ff;--g-a3:#00d9ff;--g-grid:rgba(0,200,255,.05);--g-glow:rgba(0,217,255,.4);--g-edge:rgba(120,210,255,.15);--g-grad:linear-gradient(135deg,#0068ff,#00b8f0);--g-text:linear-gradient(110deg,#ffffff 0%,#a8f2ff 35%,#00d9ff 65%,#8f6bff 100%);--shadow:0 1px 0 rgba(160,230,255,.08) inset,0 18px 40px -20px rgba(0,0,0,.8)}}
+html,body{background:var(--bg)}
+body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;background:radial-gradient(60vmax 60vmax at 8% -10%,color-mix(in srgb,var(--g-a1) 50%,transparent),transparent 62%),radial-gradient(56vmax 56vmax at 100% 0%,color-mix(in srgb,var(--g-a2) 45%,transparent),transparent 60%),radial-gradient(50vmax 50vmax at 60% 115%,color-mix(in srgb,var(--g-a3) 30%,transparent),transparent 62%)}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background-image:linear-gradient(var(--g-grid) 1px,transparent 1px),linear-gradient(90deg,var(--g-grid) 1px,transparent 1px);background-size:44px 44px;-webkit-mask:radial-gradient(ellipse 80% 70% at 60% 40%,#000 20%,transparent 80%);mask:radial-gradient(ellipse 80% 70% at 60% 40%,#000 20%,transparent 80%)}
+body{position:relative;z-index:0}
+/* 顶栏：玻璃条，底边一道光 */
+.bt-appbar{background:var(--card);-webkit-backdrop-filter:blur(20px) saturate(160%);backdrop-filter:blur(20px) saturate(160%);border-bottom:1px solid var(--line);box-shadow:0 1px 0 color-mix(in srgb,var(--accent) 25%,transparent)}
+.bt-appbar nav a{border-radius:10px}.version{border-color:var(--line2)}
+main{max-width:1000px;padding-top:36px}
+/* 标题：没有底色，大字渐变 */
+.page-head{background:none!important;border:0;box-shadow:none;margin-bottom:20px}
+.page-head h1{font-size:30px;font-weight:650;letter-spacing:-.02em;background:var(--g-text);-webkit-background-clip:text;background-clip:text;color:transparent}
+.page-head .lead{color:var(--ink2);font-size:13.5px;margin-top:8px}
+/* 运行环境：玻璃胶囊 */
+.status-strip{border-radius:16px;border:1px solid var(--g-edge);background:var(--card);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);box-shadow:var(--shadow);padding:12px 18px}
+#health.ok::first-letter{color:var(--ok)}
+#health.ok{color:var(--ok);text-shadow:0 0 12px color-mix(in srgb,var(--ok) 50%,transparent)}
+/* 按钮 */
+button,a.btn{height:36px;border-radius:12px;border-color:transparent;background:var(--g-grad);box-shadow:0 8px 20px -10px var(--g-glow)}
+button:hover:not(:disabled),a.btn:hover{background:var(--g-grad);filter:brightness(1.08);border-color:transparent}
+button.ghost,a.ghost{background:var(--card);color:var(--ink);border:1px solid var(--line2);box-shadow:none;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+button.ghost:hover:not(:disabled),a.ghost:hover{background:var(--subtle);border-color:color-mix(in srgb,var(--accent) 45%,var(--line2));filter:none}
+button.danger{background:transparent;box-shadow:none}
+/* 输入框 */
+input.note,.note{height:36px;border-radius:12px;border:1px solid var(--line);background:var(--card);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+input.note:focus-visible{border-color:var(--accent);box-shadow:var(--ring)}
+input.account-note-input{background:var(--subtle);border-color:transparent}
+/* 账号卡片：玻璃，左边头像，悬停发光 */
+.card{border:1px solid var(--g-edge);border-radius:20px;background:var(--card);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);box-shadow:var(--shadow)}
+.account-card{padding:16px 20px;transition:border-color .18s,box-shadow .18s,transform .18s}
+.account-card:hover{border-color:color-mix(in srgb,var(--accent) 40%,var(--g-edge));box-shadow:var(--shadow),0 0 0 1px color-mix(in srgb,var(--accent) 18%,transparent),0 0 28px -10px var(--g-glow);transform:translateY(-1px)}
+.account-title strong{display:inline-flex;align-items:center;gap:10px;font-size:15px}
+.account-title strong::before{content:"S";display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--g-grad);color:#fff;font-size:15px;font-weight:700;box-shadow:0 6px 14px -6px var(--g-glow)}
+.badge{height:24px;padding:0 10px}
+.badge.ok{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ok) 30%,transparent)}
+.badge.ok::before{box-shadow:0 0 8px currentColor}
+.account-card details{border-top-color:var(--line)}
+.account-info{border-radius:12px;background:var(--subtle)}
+/* 折叠区：玻璃 */
+.settings,.bt-secondary-section{border:1px solid var(--g-edge);border-radius:20px;background:var(--card);-webkit-backdrop-filter:blur(18px) saturate(160%);backdrop-filter:blur(18px) saturate(160%);box-shadow:var(--shadow);padding:4px 20px}
+.settings > .card,.settings .card{background:var(--subtle);box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;border-color:var(--line)}
+.check{border-bottom-color:var(--line)}
+dialog{border-radius:20px;border:1px solid var(--g-edge);background:var(--card-solid);box-shadow:0 30px 80px -20px rgba(0,0,0,.6),0 0 0 1px color-mix(in srgb,var(--accent) 15%,transparent)}
+dialog::backdrop{background:rgba(2,6,16,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.share-switch{border-radius:12px}
+.share-address{border-radius:14px;background:var(--subtle)}
+</style>
+</head>
+<body>
+<header class="bt-appbar"><div class="bt-panel-brand"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIiB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJ0aWxlIiB4Mj0iMCIgeTI9IjEiPjxzdG9wIHN0b3AtY29sb3I9IiNmZmYiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNlZGY0ZmYiLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0iYXJjIiB4MT0iMCIgeTE9IjEiIHgyPSIxIiB5Mj0iMCI+PHN0b3Agc3RvcC1jb2xvcj0iIzA3NWRkZSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzY5YWRmZiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxyZWN0IHg9IjIwIiB5PSIyMCIgd2lkdGg9IjQ3MiIgaGVpZ2h0PSI0NzIiIHJ4PSIxMTQiIGZpbGw9InVybCgjdGlsZSkiLz48cmVjdCB4PSIyMSIgeT0iMjEiIHdpZHRoPSI0NzAiIGhlaWdodD0iNDcwIiByeD0iMTEzIiBmaWxsPSJub25lIiBzdHJva2U9IiNjZmRkZWQiIHN0cm9rZS13aWR0aD0iMiIvPjxwYXRoIGQ9Ik05OCAyOTVjODgtMTI2IDIwMy0xMjcgMzE1LTEydjU1QzI5NCAyMjAgMTkyIDIzNSA5OCAzMzhaIiBmaWxsPSIjNjlhOWZmIi8+PHBhdGggZD0iTTExNyAzNjJjNzAtMTMyIDE2Ny0yMTEgMjY1LTIwMiAxNyAyIDI5IDkgMzIgMTcgOCAxOC03IDQ0LTMxIDY0LTEyLTE4LTM3LTIwLTY1LTktNjYgMjYtMTI3IDc5LTIwMSAxMzBaIiBmaWxsPSJ1cmwoI2FyYykiLz48cGF0aCBkPSJNMTAyIDI5OGM1Ny0yNSAxMTEtMjggMTU4LTgiIGZpbGw9Im5vbmUiIHN0cm9rZT0iI2E3Y2ZmZiIgc3Ryb2tlLXdpZHRoPSI4IiBzdHJva2UtbGluZWNhcD0icm91bmQiIG9wYWNpdHk9Ii43NSIvPjwvc3ZnPgo=" alt="Beyond Translator 标志" width="28" height="28"><strong>Beyond Translator</strong><span class="bt-crumb">Signal 账号</span></div><nav aria-label="账号入口"><a href="/">返回此应用的账号</a><a href="/?bind=1">更换此应用绑定</a><span class="version">UI 5</span></nav></header>
+<main>
+  <header class="page-head"><div><h1>Signal 账号管理</h1><p class="lead">在这里添加账号、启动服务和打开聊天。账号在这台电脑上运行。</p></div></header>
+  <div class="status-strip"><span id="health" role="status">正在检查运行环境…</span><span id="accountCount"></span></div>
+  <div id="err" role="alert"></div>
+  <div class="bt-list-head"><h2>我的账号 <span class="section-hint">在这台电脑上运行</span></h2><div class="bar toolbar">
+    <button id="add">＋ 添加账号并扫码</button>
+    <button id="startAll" class="ghost">启动全部账号</button>
+    <button id="stopAll" class="ghost">停止全部账号</button>
+  </div></div>
+  <div class="meta" id="actionNotice" role="status">添加后自动打开新标签页，网页服务就绪后跳转。首次登录在聊天入口扫码。</div>
+  <div class="search-row"><input id="accountSearch" class="note" type="search" placeholder="搜索账号名或备注" aria-label="搜索账号名或备注" /><button id="refreshState" class="ghost">刷新状态</button></div>
+  <div id="connectionStatus" class="meta" role="status"></div>
+  <div id="list"></div><p id="emptySearch" class="meta" hidden>没有匹配的账号，请修改搜索内容。</p>
+  <details class="bt-secondary-section"><summary>连接其他电脑的账号</summary><section><h2>连接他人的账号 <span class="section-hint">同一局域网</span></h2><p class="meta">粘贴对方分享的网址，保存后点击“打开网页”，再输入对方提供的登录名和密码。</p><div class="row"><input aria-label="连接备注" id="remoteName" class="note" placeholder="备注，例如：张三的 Signal" maxlength="80"><input aria-label="对方分享的网址" id="remoteUrl" class="note" placeholder="https://192.168.1.169:17701/" type="url"><button id="remoteAdd">保存连接</button></div><p id="remoteFeedback" class="meta" role="status"></p><div id="remoteList"></div></section></details>
+  <dialog id="lanDialog" aria-labelledby="lanTitle">
+    <div class="share-heading"><h2 id="lanTitle">分享此账号</h2><button id="lanClose" class="ghost" type="button">关闭</button></div>
+    <p class="meta">让同一路由器下的人登录此账号，查看和收发消息。</p>
+    <label class="share-switch"><input id="lanEnabled" type="checkbox"> 允许他人通过局域网登录</label>
+    <label for="lanUsername">登录名</label><input id="lanUsername" class="note" maxlength="64" autocomplete="off" placeholder="给此账号设置一个登录名">
+    <label for="lanPassword">登录密码</label><div class="password-row"><input id="lanPassword" class="note" type="password" minlength="12" maxlength="256" autocomplete="new-password" placeholder="首次设置至少 12 位"><button id="lanPasswordToggle" class="ghost" type="button" aria-controls="lanPassword" aria-pressed="false">显示密码</button></div>
+    <p class="meta field-hint">已设过密码？留空即可保留。只把登录信息交给信任的人。</p>
+    <div class="bar"><button id="lanSave">保存设置</button><button id="lanFirewall" class="ghost">允许其他电脑连接</button></div>
+    <p class="meta">首次共享请点击“允许其他电脑连接”，并确认 Windows 防火墙授权。</p>
+    <p id="lanNotice" class="meta" role="status"></p><div id="lanResult" role="status"></div>
+    <details class="share-help"><summary>首次访问与连接帮助</summary><p class="meta">首次打开会提示证书不受信任。请核对下方证书指纹，与账号主人确认一致后再继续；不一致时不要输入密码。</p><div id="lanFingerprint" class="meta"></div><p class="meta">主人电脑和账号需保持运行。防火墙仅放行专用网络的本地子网。路由器换 IP 后需重新复制网址；可在路由器设置 DHCP 地址保留。</p></details>
+  </dialog>
+  <details class="settings"><summary>设置与运行环境 <span>自动启动 · 数据位置 · 动图设置</span></summary>
+    <div class="card" id="checks"></div>
+    <div class="card"><strong>本地语音转写环境</strong><p id="transcriptionCheckStatus" class="meta" role="status">尚未检查。聊天可以运行，不代表语音转写组件已经就绪。</p><button id="checkTranscription" class="ghost">检查转写环境</button><p class="meta">检查组件、模型文件，并试运行识别和音视频程序；不会上传录音。检查可能需要几秒。</p></div>
+
+  <label><input id="auto" type="checkbox"/> 登录 Windows 后自动启动面板后台</label>
+  <div><label><input id="autoAccounts" type="checkbox"/> 启动面板时自动启动全部账号</label></div>
+  <div class="meta" id="autoAccountsNotice" role="status">保存后下次启动面板生效；账号会依次启动，无需逐个点击。取消勾选不会关闭已运行账号。</div>
+  <div class="card" id="storageCard">
+    <strong>数据存储位置</strong>
+    <div class="meta" id="storageCurrent"></div>
+    <label for="storageTarget">迁移到新目录（例如 D:\SignalStorage）</label>
+    <input id="storageTarget" class="note" placeholder="D:\SignalStorage" autocomplete="off" />
+    <label><input id="storageCleanup" type="checkbox" checked /> 文件校验成功后清理旧目录，释放原磁盘空间</label>
+    <div class="bar"><button id="moveStorage" type="button">迁移数据</button></div>
+    <div class="meta">会停止所有账号，将账号数据、聊天附件、网页程序和备注一起迁移。请选择空目录；迁移完成后重新启动账户。</div>
+    <div class="meta" id="storageNotice" role="status"></div>
+  </div>
+    <div class="bar"><button id="exitPanel" class="ghost">退出管理面板</button><span class="meta">退出面板不会停止已经运行的账号。</span></div>
+  </details>
+</main>
+<script>
+if(!new URLSearchParams(location.search).has('manage')&&!new URLSearchParams(location.search).has('wait')){
+async function launchBoundApp(){
+ const key='signal.wavebox.binding.v1',pendingKey=key+'.pending';
+ const main=document.querySelector('main');main.classList?.add('bt-bind');
+ main.innerHTML='<h1>此应用的 Signal 账号</h1><p>首次绑定后，下次打开会直接进入聊天。每个工作区的 Signal 应用请使用独立 Cookie 容器。</p><p id="launchStatus" role="status">正在连接面板…</p><div id="launchActions" class="bar"></div><div id="launchAccounts"></div><p><a href="/?manage=1">账号管理与设置</a></p>';
+ const status=document.querySelector('#launchStatus'),actions=document.querySelector('#launchActions'),list=document.querySelector('#launchAccounts');
+ let busy=false,disposed=false,timer,deadline=Date.now()+180000,started=false;
+ window.addEventListener('pagehide',()=>{disposed=true;clearTimeout(timer);});
+ function button(text,fn,parent=actions){const b=document.createElement('button');b.textContent=text;b.type='button';b.onclick=async()=>{if(busy)return;busy=true;b.disabled=true;try{await fn();}catch(e){status.textContent=e.message;}finally{busy=false;b.disabled=false;}};parent.append(b);return b;}
+ async function call(path,body,method){const r=await fetch(path,{method:method||(body===undefined?'GET':'POST'),headers:{'X-Signal-Panel':'1','Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(60000)});const d=await r.json();if(!r.ok)throw Error(d.error||'面板请求失败');return d;}
+ function storageReady(){const probe=key+'.probe';localStorage.setItem(probe,'1');localStorage.removeItem(probe);}
+ function binding(){const raw=localStorage.getItem(key);if(!raw)return null;const b=JSON.parse(raw);if(!b||typeof b.name!=='string'||typeof b.url!=='string'||typeof b.dataDir!=='string')throw Error('账号绑定记录异常，请打开账号管理检查。');return b;}
+ async function bind(a){storageReady();await call('/api/accounts/'+encodeURIComponent(a.name),{autoStart:true},'PATCH');localStorage.setItem(key,JSON.stringify({name:a.name,url:a.url,dataDir:a.dataDir}));localStorage.removeItem(pendingKey);started=false;deadline=Date.now()+180000;}
+ function safeURL(value){const u=new URL(value);if(u.protocol!=='http:'||u.hostname!=='127.0.0.1'||u.username||u.password||u.pathname!=='/'||u.search||u.hash||u.origin===location.origin)throw Error('账号网址异常，已停止打开。');return u;}
+ function recover(){actions.replaceChildren();button('重新检测 / 启动',async()=>{started=false;deadline=Date.now()+180000;await check();});button('重新选择绑定',async()=>{localStorage.removeItem(key);await choose();});}
+ async function choose(){
+  clearTimeout(timer);actions.replaceChildren();list.replaceChildren();storageReady();const data=await call('/api/state');
+  status.textContent=localStorage.getItem(pendingKey)?'上次创建结果尚未确认，请先检查下方账号，避免重复创建。':'请选择此应用使用的账号。新账号将在此应用内显示扫码登录页面。';
+  button('创建新账号并绑定',createFresh);
+  if(localStorage.getItem(pendingKey))button('已检查，允许重新创建',async()=>{localStorage.removeItem(pendingKey);await choose();});
+  for(const a of data.accounts||[]){const card=document.createElement('section');card.className='card';const title=document.createElement('p');title.textContent=a.name+(a.note?' · '+a.note:'');card.append(title);button('绑定 '+a.name,async()=>{safeURL(a.url);await bind(a);await check();},card);list.append(card);}
+ }
+ async function createFresh(){
+  if(localStorage.getItem(pendingKey)){await choose();return;}
+  storageReady();localStorage.setItem(pendingKey,String(Date.now()));
+  status.textContent='正在创建此应用的 Signal 账号…';
+  try{const result=await call('/api/accounts',{});const a=result.accounts?.find(a=>a.name===result.addedAccountName);if(!a)throw Error('创建结果未确认');safeURL(a.url);await bind(a);await check();}
+  catch(e){await choose();status.textContent='创建或绑定结果未确认，请检查账号列表，勿重复添加。'+e.message;}
+ }
+ async function check(){
+  clearTimeout(timer);if(disposed)return;list.replaceChildren();actions.replaceChildren();
+  try{
+   const b=binding();if(!b){await createFresh();return;}
+   status.textContent='正在打开 '+b.name+'…';const data=await call('/api/state');if(disposed)return;
+   const a=data.accounts?.find(a=>a.name===b.name);
+   if(!a||a.url!==b.url||a.dataDir!==b.dataDir)throw Error('绑定账号已删除或位置发生变化，请重新选择。不会自动切换账号。');
+   const u=safeURL(a.url);
+   if(a.running){u.searchParams.set('panel',location.origin+'/?manage=1');location.replace(u.href);return;}
+   if(a.error)throw Error('账号启动失败：'+a.error+'。请在账号管理中检查并重新启动。');
+   if(Date.now()>deadline)throw Error('等待启动超时，请检查 Signal 窗口与账号管理。');
+   if(!a.starting&&!started){started=true;await call('/api/start',{name:a.name});}
+   status.textContent=a.name+' 正在启动，请稍候。首次登录将在聊天入口显示二维码。';timer=setTimeout(check,2000);
+  }catch(e){status.textContent=e.message;recover();}
+ }
+ try{storageReady();if(new URLSearchParams(location.search).has('bind'))await choose();else await check();}catch(e){status.textContent='无法保存此应用的账号绑定：'+e.message;}
+}
+launchBoundApp();
+
+}else{
+
+const waitingAccount = new URLSearchParams(location.search).get('wait');
+if (waitingAccount) {
+  document.title='等待打开 Signal 聊天';
+  document.querySelector('main').innerHTML='<h1>正在准备聊天</h1><p id="waitStatus" role="status"></p><button id="retryWait" hidden>重新检测</button><p><a href="/?manage=1" target="_blank" rel="noopener">打开账号面板</a></p>';
+  let deadline=Date.now()+180000, waitTimer, waitBusy=false;
+  const status=document.querySelector('#waitStatus'), retry=document.querySelector('#retryWait');
+  async function checkWait() {
+    if(waitBusy)return; waitBusy=true; clearTimeout(waitTimer); let again=true;
+    try {
+      if(Date.now()>deadline) { again=false; throw new Error('等待超时。请在面板检查账号，然后点击重新检测。'); }
+      const response=await fetch('/api/state',{headers:{'X-Signal-Panel':'1'},signal:AbortSignal.timeout(30000)});
+      if(!response.ok)throw new Error('暂时无法连接面板，正在重试…');
+      const data=await response.json(), account=data.accounts.find(a=>a.name===waitingAccount);
+      if(!account){again=false;throw new Error('找不到此账号，请回到面板检查。');}
+      if(account.running){
+        const url=new URL(account.url);
+        if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||url.username||url.password){again=false;throw new Error('账号网址异常，请回到面板检查。');}
+        again=false; window.opener=null; location.replace(url.href); return;
+      }
+      if(account.error){again=false;throw new Error('启动失败：'+account.error+'。请在面板重新启动后，再点击重新检测。');}
+      status.textContent=waitingAccount+' 正在启动。网页就绪后会自动打开；首次登录将在聊天入口显示二维码。';
+    }catch(e){status.textContent=e.message||'暂时无法连接面板，正在重试…';}
+    finally{waitBusy=false;retry.hidden=again;if(again)waitTimer=setTimeout(checkWait,2000);}
+  }
+  retry.onclick=()=>{deadline=Date.now()+180000;retry.hidden=true;checkWait();};
+  checkWait();
+} else {
+const $ = (s) => document.querySelector(s);
+async function api(path, opts) {
+  const headers = new Headers(opts?.headers);
+  headers.set('X-Signal-Panel', '1');
+  const res = await fetch(path, { ...opts, headers, signal: opts?.signal || (path === '/api/state' ? AbortSignal.timeout(60000) : undefined) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function checkRow(ok, title, detail, href, label) {
+  const action = ok || !href ? '' : `<a class="btn" href="${href}" target="_blank" rel="noopener">${label}</a>`;
+  return `<div class="check"><div><strong class="${ok ? 'ok' : 'off'}">${ok ? '已有' : '缺少'}</strong> ${title}<div class="meta">${esc(detail)}</div></div>${action}</div>`;
+}
+function renderChecks(v) {
+  const ready = v.signal && v.nodeOk && v.bridgeReady;
+  $('#health').textContent = ready ? '● 聊天运行环境正常' : '● 运行环境需要处理，请展开下方设置查看';
+  $('#health').className = ready ? 'ok' : 'off';
+  $('#accountCount').textContent = `${v.accounts.length} 个账号 · ${v.accounts.filter(a => a.running).length} 个已启动`;
+  if (!ready) $('.settings').open = true;
+  if (v.lastError) $('#err').innerHTML = '<div class="err">' + esc(v.lastError) + '</div>';
+  $('#checks').innerHTML = [
+    checkRow(!!v.signal, 'Signal 桌面版', v.signal || '未安装官方 Signal', 'https://signal.org/download/windows/', '下载 Signal'),
+    checkRow(!!v.nodeOk, 'Node.js 22 或更高', v.node ? (v.nodeVer + '  ' + v.node + (v.nodeDiagnostic ? ' ｜ ' + v.nodeDiagnostic : '')) : (v.nodeDiagnostic || '未找到可用版本'), 'https://nodejs.org/zh-cn/download', '下载 Node'),
+    checkRow(!!v.bridgeReady, '网页桥', v.bridgeReady ? '已从面板包解压' : (v.bridgeError || '没找到压缩包'), '', '')
+  ].join('');
+}
+function show(e) { const box = $('#err'); if (box) box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }
+let panelPollTimer = null, refreshTask = null, pollDelay = 10000, panelExited = false, busyCount = 0;
+const noteStates = new Map(), noteTimers = new Map(), noteWrites = new Map(), accountCards = new Map();
+const accountNotices = new Map();
+let currentAccounts = [], lanAccount = null;
+function schedulePoll() {
+  clearTimeout(panelPollTimer);
+  if (!panelExited) panelPollTimer = setTimeout(() => refresh().catch(() => {}), document.hidden ? Math.max(pollDelay, 30000) : pollDelay);
+}
+function refresh() {
+  if (refreshTask) return refreshTask;
+  refreshTask = refreshState().catch(e => {
+    pollDelay = 5000;
+    $('#connectionStatus').textContent = '暂时无法更新状态，将自动重试。当前显示的是上次结果。';
+    throw e;
+  }).finally(() => { refreshTask = null; schedulePoll(); });
+  return refreshTask;
+}
+async function refreshState() {
+  const v = await api('/api/state');
+  renderChecks(v);
+  if (v.transcriptionCheck) renderTranscriptionCheck(v.transcriptionCheck);
+  pollDelay = (v.pending || []).length || v.transcriptionCheck?.running ? 1500 : 10000;
+  $('#connectionStatus').textContent = '状态已更新 · ' + new Date().toLocaleTimeString('zh-CN');
+  const autoAccounts = $('#autoAccounts'); if (autoAccounts && !autoAccounts.disabled) autoAccounts.checked = !!v.autoStartAccounts;
+  const auto = $('#auto'); if (auto) auto.checked = !!v.autostart;
+  const storageCurrent = $('#storageCurrent');
+  if (storageCurrent) storageCurrent.textContent = '程序和备注：' + (v.storageRoot || '') + ' ｜ 账号数据：' + (v.storageDataRoot || '');
+  const storageNotice = $('#storageNotice');
+  if (storageNotice) storageNotice.textContent = v.storageNotice || '';
+  const gt = $('#giphyTitle');
+  if (gt) gt.textContent = v.giphySaved ? '动图密钥（Giphy）已保存' : '动图密钥（Giphy）未保存';
+  renderAccounts(v.accounts);
+}
+function replaceIfChanged(node, html) { if (node._html !== html) { node.innerHTML = html; node._html = html; } }
+function renderAccounts(accounts) {
+  currentAccounts = accounts;
+  const names = new Set(accounts.map(a => a.name));
+  for (const [name, card] of accountCards) if (!names.has(name)) {
+    card.remove(); accountCards.delete(name); noteStates.delete(name);
+    clearTimeout(noteTimers.get(name)); noteTimers.delete(name); accountNotices.delete(name);
+  }
+  for (const a of accounts) {
+    let card = accountCards.get(a.name);
+    if (!card) {
+      card = document.createElement('section'); card.className = 'card account-card'; card.dataset.account = a.name;
+      card.innerHTML = `<div class="row"><div class="account-title"><strong>${esc(a.name)}</strong><input class="note account-note-input" data-note="${esc(a.name)}" aria-label="${esc(a.name)} 的账号备注" placeholder="填写备注（自动保存）" /><span class="badge"></span><div class="note-feedback"><span class="note-state" role="status"></span><button class="ghost" data-note-retry="${esc(a.name)}" hidden>重试保存</button></div></div><div class="bar account-actions"></div></div><div class="lan-links"></div><div class="account-error"></div><div class="account-notice meta" role="status"></div><details data-more="${esc(a.name)}"><summary>账号设置</summary><p><label><input type="checkbox" data-win="${esc(a.name)}"/> 启动时显示 Signal 窗口（兼容处理时开启）</label></p><p><label><input type="checkbox" data-account-auto="${esc(a.name)}"/> 随面板自动启动此账号</label></p><div class="proxy-row"><label for="proxy-${esc(a.name)}">此账号的代理（单独出口 IP）</label><div class="row"><input class="note" id="proxy-${esc(a.name)}" data-proxy="${esc(a.name)}" placeholder="http://用户名:密码@主机:端口　或　主机:端口:用户名:密码" autocomplete="off" spellcheck="false"/><button class="ghost" data-proxy-save="${esc(a.name)}">保存代理</button></div><p class="meta proxy-state">留空表示直连。支持 HTTP / HTTPS / SOCKS5（可带账号密码）。保存后需重新启动此账号生效。</p></div><div class="account-info meta"></div><button class="danger" data-del="${esc(a.name)}">删除账号及本机数据</button></details>`;
+      accountCards.set(a.name, card); $('#list').append(card);
+      noteStates.set(a.name, { value:a.note || '', revision:0, saved:0, status:'', composing:false });
+      card.querySelector('[data-note]').value = a.note || '';
+    }
+    const badge = card.querySelector('.badge');
+    badge.textContent = a.starting ? '正在启动' : a.running ? '网页服务已就绪' : a.error ? '启动失败' : a.status === 'connecting' ? '正在连接' : '未启动';
+    badge.className = 'badge ' + (a.running ? 'ok' : a.starting ? 'off busy' : a.error ? 'off bad' : 'off');
+    replaceIfChanged(card.querySelector('.account-actions'),
+      (a.running ? `<a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">打开聊天</a><button class="ghost" data-stop="${esc(a.name)}">停止账号</button>` : `<button data-start="${esc(a.name)}" ${a.starting ? 'disabled data-unavailable' : ''}>${a.starting ? '启动中，请稍候…' : a.error ? '重新启动' : '启动账号'}</button>`) + `<button class="ghost" data-copy="${esc(a.url)}">复制网址</button>`);
+    replaceIfChanged(card.querySelector('.account-error'), a.error ? `<div class="err">${esc(a.error)}<div>账号数据已保留。处理上述问题后点击「重新启动」，不要重复添加账号。</div></div>` : '');
+    const autoCheckbox = card.querySelector('[data-account-auto]'); if (!autoCheckbox.disabled) autoCheckbox.checked = !!a.autoStart;
+    const checkbox = card.querySelector('[data-win]'); if (!checkbox.disabled) checkbox.checked = !!a.showWindow;
+    const proxyInput = card.querySelector('[data-proxy]'); if (proxyInput && document.activeElement !== proxyInput && !proxyInput.dataset.dirty) proxyInput.value = a.proxy || '';
+    replaceIfChanged(card.querySelector('.account-info'), `聊天网址：<span class="url">${esc(a.url)}</span><br>数据目录：${esc(a.dataDir)}<br>调试端口：${esc(a.cdpPort)}`);
+    card.querySelector('.account-notice').textContent = accountNotices.get(a.name) || '';
+    const lan = a.lan;
+    replaceIfChanged(card.querySelector('.lan-links'), `<button class="ghost" data-lan="${esc(a.name)}" ${a.running?'':'data-unavailable disabled'}>分享此账号</button>` + (lan?.enabled ? `<span>${lan.listening?'共享已开启':'共享未就绪'}</span>` + (lan.error?`<div class="err">${esc(lan.error)}</div>`:'') + lanAddresses(lan) + (!(lan.urls||[]).length?'<div>未找到私有 IPv4 地址，请检查网络连接。</div>':'') : `<span>${a.running?'共享已关闭':'启动账号后可设置共享'}</span>`));
+    renderNote(a.name);
+  }
+  let empty = $('#noAccounts');
+  if (!accounts.length && !empty) { empty = document.createElement('p'); empty.id='noAccounts'; empty.className='card'; empty.textContent='还没有账号。点击上方「添加账号并扫码」。'; $('#list').append(empty); }
+  if (accounts.length) empty?.remove();
+  filterAccounts(); applyBusy();
+}
+function filterAccounts() {
+  const query = $('#accountSearch').value.trim().toLocaleLowerCase(); let count = 0;
+  for (const [name, card] of accountCards) {
+    card.hidden = !((name + ' ' + (noteStates.get(name)?.value || '')).toLocaleLowerCase().includes(query));
+    if (!card.hidden) count++;
+  }
+  $('#emptySearch').hidden = !accountCards.size || count > 0;
+}
+function renderNote(name) {
+  const card=accountCards.get(name), state=noteStates.get(name); if (!card || !state) return;
+  const text=card.querySelector('.note-state'); text.textContent=state.status;
+  text.classList.toggle('error', !!state.error);
+  card.querySelector('[data-note-retry]').hidden = !state.error;
+}
+function applyBusy() {
+  document.querySelectorAll('button').forEach(b => b.disabled = busyCount > 0 || b.hasAttribute('data-unavailable'));
+}
+function busy(on) {
+  busyCount = Math.max(0, busyCount + (on ? 1 : -1)); applyBusy();
+}
+async function run(fn, accountName) {
+  $('#err').innerHTML = '';
+  busy(true);
+  try { await fn(); if ($('#list')) await refresh(); }
+  catch (e) { if (accountName) { accountNotices.set(accountName, '操作失败：' + e.message); const card=accountCards.get(accountName); if(card) card.querySelector('.account-notice').textContent=accountNotices.get(accountName); } else show(e); }
+  finally { busy(false); }
+}
+function renderTranscriptionCheck(v) {
+  const button = $('#checkTranscription'); button.toggleAttribute('data-unavailable', !!v.running); applyBusy();
+  $('#transcriptionCheckStatus').textContent = v.running ? '正在后台检查文件和组件，其他操作可以正常使用…' : v.ready
+    ? '基础检查通过（尚未验证实际音频转写）：组件位置：' + v.componentPath + (v.warning ? '。' + v.warning : '')
+    : '未就绪：' + (v.error || '没有找到完整的转写组件。请保留完整包的 bundled 文件夹，或在聊天网页的转写设置中下载安装。') + (v.warning ? ' ' + v.warning : '');
+}
+$('#checkTranscription').onclick = () => run(async () => {
+  $('#transcriptionCheckStatus').textContent = '正在检查文件并试运行组件，请稍候…';
+  try { renderTranscriptionCheck(await api('/api/transcription-check', { method:'POST' })); }
+  catch (e) { $('#transcriptionCheckStatus').textContent = '检测未完成：' + e.message; throw e; }
+});
+$('#moveStorage').onclick = () => run(async () => {
+  const target = $('#storageTarget').value.trim();
+  if (!target) throw new Error('请先填写目标目录，例如 D:\\SignalStorage');
+  await flushNotes();
+  clearTimeout(panelPollTimer);
+  $('#storageNotice').textContent = '正在停止账号、复制并校验数据，请勿关闭面板或断开磁盘。数据较多时需要等待。';
+  try {
+    await api('/api/storage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target, cleanup: $('#storageCleanup').checked }) });
+  } catch (e) { $('#storageNotice').textContent = '迁移未完成，请查看下方错误提示。'; throw e; }
+});
+// GIF key entry moved to the chat page's GIF picker; kept for older panels.
+if ($('#saveGiphy')) $('#saveGiphy').onclick = () => run(() => api('/api/giphy', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ key: $('#giphyKey').value }) }).then(() => { $('#giphyKey').value = ''; }));
+$('#add').onclick = () => {
+  const tab = window.open('about:blank', '_blank');
+  try { if(tab) { tab.document.title='正在准备 Signal 聊天'; tab.document.body.textContent='正在添加账号，请稍候…'; } } catch {}
+  return run(async () => {
+    $('#actionNotice').textContent = '正在添加账号并启动 Signal，请稍候…';
+    try {
+      const result = await api('/api/accounts', { method:'POST' });
+      if (!result.addedAccountName) throw new Error('未收到新账号标识，请确认面板已更新并重启');
+      let opened=false;
+      try { if(tab && !tab.closed) { tab.location.replace('/?wait=' + encodeURIComponent(result.addedAccountName)); opened=true; } } catch {}
+      $('#actionNotice').textContent = opened ? '新标签页会自动检测并打开聊天，刷新面板不会中断等待。首次登录将在聊天入口显示二维码。' : '账号已添加。服务就绪后点击「打开聊天」；可允许此面板弹出窗口。';
+    } catch(e) {
+      try { if(tab && !tab.closed) tab.document.body.textContent='操作未确认，请返回面板检查账号列表，不要重复添加。'; } catch {}
+      $('#actionNotice').textContent='请检查账号列表和错误提示，不要连续重复添加。'; throw e;
+    }
+  });
+};
+$('#startAll').onclick = () => run(() => api('/api/start', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' }));
+$('#stopAll').onclick = () => run(() => api('/api/stop', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' }));
+$('#exitPanel').onclick = () => run(async () => { await flushNotes(); await api('/api/exit', { method:'POST' }); panelExited=true; clearTimeout(panelPollTimer); document.body.innerHTML = '<main><h1>面板已退出</h1><p>已启动的 Signal 网页还在。日志保存在当前数据存储目录的 panel.log。再打开请双击启动文件。</p></main>'; });
+$('#list').onclick = (ev) => {
+  const t = ev.target.closest('button,a') || ev.target;
+  if(t.dataset.lan) { openLan(t.dataset.lan); return; }
+  if(t.dataset.noteRetry) { saveNote(t.dataset.noteRetry); return; }
+  if (t.dataset.copy) { navigator.clipboard.writeText(t.dataset.copy).then(() => { t.textContent = '已复制'; }).catch(() => show(new Error('复制失败，请在账号设置中手动复制网址'))); return; }
+  if (t.dataset.del) {
+    const name = t.dataset.del;
+    if (!confirm('永久删除 ' + name + ' 在本机的登录信息、聊天记录、附件、独立备注和转写结果，无法撤销。手机和其他账号不受影响。\n\n请先关闭该账号的网页标签。确定删除吗？')) return;
+    const confirmation = name;
+    run(async () => {
+      clearTimeout(noteTimers.get(name)); noteTimers.delete(name); await noteWrites.get(name);
+      await api('/api/accounts/' + encodeURIComponent(name), { method:'DELETE', headers:{'Content-Type':'application/json'}, body:JSON.stringify({confirmName:confirmation}) });
+    });
+  }
+  if (t.dataset.start) {
+    run(() => api('/api/start', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: t.dataset.start }) }).then(() => accountNotices.set(t.dataset.start, '已提交启动，请查看账号状态。')), t.dataset.start);
+  }
+  if (t.dataset.stop) {
+    run(() => api('/api/stop', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: t.dataset.stop }) }).then(() => accountNotices.set(t.dataset.stop, '已提交停止。')), t.dataset.stop);
+  }
+};
+$('#list').addEventListener('input', (ev) => { if (ev.target.dataset?.proxy) ev.target.dataset.dirty = '1'; });
+$('#list').addEventListener('click', (ev) => {
+  const b = ev.target.closest?.('[data-proxy-save]'); if (!b) return;
+  const name = b.dataset.proxySave, card = accountCards.get(name), input = card?.querySelector('[data-proxy]'), state = card?.querySelector('.proxy-state');
+  if (!input) return;
+  run(async () => {
+    try {
+      await api('/api/accounts/' + encodeURIComponent(name), {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({proxy:input.value.trim()})});
+      delete input.dataset.dirty;
+      const a = currentAccounts.find(x => x.name === name);
+      state.textContent = input.value.trim() ? (a?.running ? '代理已保存。请点「停止账号」再「启动账号」后生效。' : '代理已保存，下次启动此账号时生效。') : '已改为直连，重新启动此账号后生效。';
+      state.classList.remove('bad');
+    } catch (e) { state.textContent = '保存失败：' + e.message; state.classList.add('bad'); }
+  }, name);
+});
+$('#list').onchange = (ev) => {
+  const t = ev.target;
+  if (!t.dataset.win && !t.dataset.accountAuto) return;
+  const name=t.dataset.win || t.dataset.accountAuto;
+  const checked=t.checked; t.disabled=true;
+  run(async () => {
+    try { await api('/api/accounts/' + encodeURIComponent(name), {method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify(t.dataset.accountAuto ? {autoStart:checked} : {showWindow:checked})}); }
+    catch(e) { t.checked=!checked; throw e; }
+    finally { t.disabled=false; }
+  }, name);
+};
+function updateNote(input) {
+  const state=noteStates.get(input.dataset.note); if(!state) return;
+  if(state.value !== input.value) { state.value=input.value; state.revision++; state.error=false; state.status='待保存'; }
+  renderNote(input.dataset.note);
+}
+function queueNote(input) {
+  updateNote(input); const name=input.dataset.note, state=noteStates.get(name);
+  clearTimeout(noteTimers.get(name));
+  if(!state?.composing) noteTimers.set(name,setTimeout(()=>saveNote(name),500));
+}
+function saveNote(name) {
+  clearTimeout(noteTimers.get(name)); noteTimers.delete(name);
+  const state=noteStates.get(name); if(!state || state.composing) return Promise.resolve();
+  if(noteWrites.has(name)) return noteWrites.get(name);
+  const write=(async()=>{
+    while(state.saved < state.revision && !state.composing) {
+      const revision=state.revision, value=state.value;
+      state.status='保存中…'; state.error=false; renderNote(name);
+      try {
+        await api('/api/accounts/'+encodeURIComponent(name),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:value})});
+        state.saved=revision; state.status=state.saved===state.revision ? '已保存' : '待保存';
+      } catch(e) { state.error=true; state.status='保存失败，内容已保留，请重试'; break; }
+      finally { renderNote(name); }
+    }
+  })().finally(()=>noteWrites.delete(name));
+  noteWrites.set(name,write); return write;
+}
+async function flushNotes() {
+  await Promise.all([...noteStates.keys()].map(saveNote));
+  if([...noteStates.values()].some(s=>s.saved<s.revision)) throw new Error('还有备注未保存，请先重试保存，再执行此操作。');
+}
+$('#list').addEventListener('input',ev=>{if(ev.target.dataset.note)queueNote(ev.target);});
+$('#list').addEventListener('compositionstart',ev=>{const name=ev.target.dataset.note;if(name){noteStates.get(name).composing=true;clearTimeout(noteTimers.get(name));}});
+$('#list').addEventListener('compositionend',ev=>{const name=ev.target.dataset.note;if(name){noteStates.get(name).composing=false;queueNote(ev.target);}});
+$('#list').addEventListener('focusout',ev=>{if(ev.target.dataset.note){updateNote(ev.target);saveNote(ev.target.dataset.note);}});
+window.addEventListener('beforeunload',ev=>{if([...noteStates.values()].some(s=>s.saved<s.revision)){ev.preventDefault();ev.returnValue='';}});
+$('#accountSearch').addEventListener('input',filterAccounts);
+$('#refreshState').onclick=()=>refresh().catch(show);
+window.addEventListener('focus',()=>{if(!panelExited)refresh().catch(()=>{});});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!panelExited)refresh().catch(()=>{});});
+$('#autoAccounts').onchange = async () => {
+  const control = $('#autoAccounts');
+  const enabled = control.checked;
+  control.disabled = true;
+  try {
+    await api('/api/auto-start-accounts', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({enabled}) });
+    $('#autoAccountsNotice').textContent = enabled ? '已保存：下次启动面板时自动启动全部账号。现在需要启动可点击“启动全部”。' : '已保存：下次启动面板时不自动启动账号。';
+  } catch (e) { control.checked = !enabled; show(e); }
+  finally { control.disabled = false; }
+};
+$('#auto').onchange = () => run(() => api('/api/autostart', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ enabled: $('#auto').checked }) }));
+
+function lanAddresses(lan) {
+  const rows=(lan.urls||[]).map(x=>{try{return {...x,url:remoteUrl(x.url)};}catch{return null;}}).filter(Boolean);
+  const virtual=/本地连接\*|virtual|vmware|vEthernet|VPN|TUN|TAP|Clash|Mihomo|Wintun|Loopback|Docker|WSL/i;
+  const main=rows.filter(x=>!virtual.test(x.name)),other=rows.filter(x=>virtual.test(x.name));
+  const card=x=>`<div class="share-address"><strong>分享网址</strong> <span class="meta">${esc(x.name)}</span><div class="address-value">${esc(x.url)}</div><div class="bar"><a class="btn" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">打开网页</a><button class="ghost" data-copy="${esc(x.url)}">复制网址</button></div></div>`;
+  return main.map(card).join('')+(other.length?`<details class="other-addresses"><summary>其他连接地址（通常无需使用）</summary><p class="meta">热点、虚拟网卡等地址，仅在对应网络下使用。</p>${other.map(card).join('')}</details>`:'');
+}
+function renderLanResult(lan) {
+  $('#lanResult').innerHTML = (lan.error?`<p class="err">${esc(lan.error)}</p>`:'') + `<p><strong>${lan.enabled?(lan.listening?'已开启共享 · 可以发送网址给对方':'共享入口尚未就绪'):'共享已关闭'}</strong></p>` + (lan.enabled?lanAddresses(lan):'');
+  $('#lanFingerprint').textContent=lan.fingerprint?'证书 SHA-256 指纹：'+lan.fingerprint:'';
+}
+function hideLanPassword(){ $('#lanPassword').type='password';$('#lanPasswordToggle').textContent='显示密码';$('#lanPasswordToggle').setAttribute('aria-pressed','false'); }
+$('#lanPasswordToggle').onclick=()=>{const visible=$('#lanPassword').type==='password';$('#lanPassword').type=visible?'text':'password';$('#lanPasswordToggle').textContent=visible?'隐藏密码':'显示密码';$('#lanPasswordToggle').setAttribute('aria-pressed',String(visible));};
+$('#lanDialog').addEventListener('close',()=>{$('#lanPassword').value='';hideLanPassword();});
+function openLan(name) {
+  const account=currentAccounts.find(a=>a.name===name);if(!account?.running)return;
+  lanAccount=name;$('#lanNotice').textContent='';hideLanPassword();$('#lanTitle').textContent='分享 '+(account.note||name);
+  const lan=account.lan||{};$('#lanEnabled').checked=!!lan.enabled;$('#lanUsername').value=lan.username||'';$('#lanPassword').value='';renderLanResult(lan);$('#lanDialog').showModal();
+}
+$('#lanClose').onclick=()=>$('#lanDialog').close();
+$('#lanSave').onclick=()=>run(async()=>{
+  const data={enabled:$('#lanEnabled').checked,username:$('#lanUsername').value.trim(),password:$('#lanPassword').value};
+  $('#lanResult').textContent='正在保存，首次生成证书可能需要一些时间…';
+  try {const lan=await api('/api/lan/'+encodeURIComponent(lanAccount),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});$('#lanPassword').value='';hideLanPassword();renderLanResult(lan);}
+  catch(e){$('#lanResult').textContent=e.message;throw e;}
+});
+$('#lanFirewall').onclick=()=>run(async()=>{try{const r=await api('/api/lan/'+encodeURIComponent(lanAccount)+'/firewall',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});$('#lanNotice').textContent=r.message;}catch(e){$('#lanResult').textContent=e.message;throw e;}});
+$('#lanResult').onclick=ev=>{const value=ev.target.dataset.copy;if(value)navigator.clipboard.writeText(value).then(()=>{ev.target.textContent='已复制';}).catch(()=>{$('#lanResult').append(document.createTextNode('复制失败，请手动选中网址复制。'));});};
+function remoteUrl(value){
+  if(typeof value!=='string'||!value.trim())throw Error('请先粘贴对方分享的完整网址');
+  let u;try{u=new URL(value.trim());}catch{throw Error('网址格式不正确，请复制完整的 https:// 局域网网址');}
+  const parts=u.hostname.split('.').map(Number);
+  if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.pathname!=='/'||parts.length!==4||parts.some(n=>!Number.isInteger(n)||n<0||n>255)||!(parts[0]===10||parts[0]===172&&parts[1]>=16&&parts[1]<=31||parts[0]===192&&parts[1]===168))throw Error('请填写对方分享的 HTTPS 局域网网址（仅支持私有 IPv4 地址）');
+  return u.href;
+}
+let remoteConnections=[];
+try{const saved=JSON.parse(localStorage.getItem('signal.panel.lan.connections')||'[]');if(Array.isArray(saved))remoteConnections=saved.slice(0,100).filter(x=>{try{return typeof x.name==='string'&&x.name.length<=80&&remoteUrl(x.url);}catch{return false;}});}catch{}
+function renderRemotes(){
+  $('#remoteList').innerHTML=remoteConnections.map((x,i)=>`<div class="card row"><div><strong>${esc(x.name)}</strong><div class="meta">${esc(x.url)}</div></div><div><a class="btn" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer">打开网页</a> <button class="ghost" data-remote-remove="${i}">移除连接</button></div></div>`).join('')||'<p class="meta">还没有添加局域网连接。</p>';
+}
+function saveRemotes(){localStorage.setItem('signal.panel.lan.connections',JSON.stringify(remoteConnections));renderRemotes();}
+$('#remoteAdd').onclick=()=>{try{const name=$('#remoteName').value.trim(),url=remoteUrl($('#remoteUrl').value.trim());if(!name)throw Error('请填写连接备注');if(remoteConnections.length>=100)throw Error('连接列表已满，请先移除不用的连接');if(remoteConnections.some(x=>x.url===url))throw Error('此网址已添加');remoteConnections.push({name,url});saveRemotes();$('#remoteName').value='';$('#remoteUrl').value='';$('#remoteFeedback').textContent='已保存，点击下方“打开网页”即可登录。';$('#err').textContent='';}catch(e){$('#remoteFeedback').textContent=e.message;}};
+$('#remoteList').onclick=ev=>{const i=ev.target.dataset.remoteRemove;if(i!==undefined){remoteConnections.splice(Number(i),1);try{saveRemotes();}catch(e){show(e);}}};
+renderRemotes();
+
+refresh().catch(e => { $('#err').innerHTML = '<div class="err">' + esc(e.message) + '</div>'; });
+}
+
+}
+</script>
+</body>
+</html>

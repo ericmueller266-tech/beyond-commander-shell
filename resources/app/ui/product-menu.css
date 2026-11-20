@@ -1,0 +1,6 @@
+body.menu-window{font:12px/1.5 var(--ds-font);color:var(--ds-text)}
+body.menu-window .cm{padding:5px;border:1px solid var(--ds-line-strong);border-radius:10px;background:var(--ds-surface);box-shadow:var(--ds-shadow)}
+body.menu-window .cm-item{min-height:34px;padding:7px 11px;border-radius:6px;color:var(--ds-text);font-size:12px}
+body.menu-window .cm-item:hover,body.menu-window .cm-item:focus{background:var(--ds-hover)}
+body.menu-window .cm-item.danger{color:var(--ds-danger)}body.menu-window .cm-item.danger:hover{background:var(--ds-danger-soft)}
+body.menu-window .cm-sep{height:1px;margin:5px 4px;background:var(--ds-line)}

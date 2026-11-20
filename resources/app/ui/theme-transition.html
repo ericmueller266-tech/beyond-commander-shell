@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>同步主题</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'">
+<style>
+:root{color-scheme:light;--bg:#e8eef7;--text:#6c7c99;--accent:#0a64ff;--ring:rgba(20,70,160,.14)}
+:root[data-theme=dark]{color-scheme:dark;--bg:#02050d;--text:#7d92b6;--accent:#00d9ff;--ring:rgba(120,210,255,.15)}
+*{box-sizing:border-box}html,body{height:100%;margin:0;background:var(--bg)}
+body{display:grid;place-content:center;justify-items:center;gap:14px;color:var(--text);font:12.5px "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif;letter-spacing:.04em;user-select:none}
+.ring{position:relative;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle,var(--accent) 0 2.5px,transparent 3px),radial-gradient(circle,transparent 0 calc(50% - 1px),var(--ring) calc(50% - 1px) 50%,transparent 50%)}
+.ring::before,.ring::after{content:"";position:absolute;inset:0;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--accent);opacity:0;animation:sonar 1.8s cubic-bezier(.15,.6,.3,1) infinite}.ring::after{animation-delay:.9s}
+@keyframes sonar{0%{opacity:1;transform:scale(.12)}100%{opacity:0;transform:scale(1)}}@media(prefers-reduced-motion:reduce){.ring::before,.ring::after{animation:none}}
+</style></head><body><div class="ring" role="progressbar" aria-label="正在同步主题"></div><span role="status">正在同步主题…</span></body></html>
