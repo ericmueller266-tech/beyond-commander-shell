@@ -11,6 +11,19 @@ internal static partial class Core
     // C# 版自己的版本号（设置里显示、诊断包里带上）。翻译补丁、界面、Signal 网页桥的版本照旧从各自的文件读
     public const string BUILD = "commander-r67-csharp-a1";
 
+    // 第几次编译（编译时写进程序：67.0.<次数>），日志和设置里显示，分得清你装的是哪一版
+    static string buildRun()
+    {
+        try
+        {
+            string v = typeof(Core).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+                .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? "";
+            var m = Regex.Match(v, @"^\d+\.\d+\.(\d+)");
+            return m.Success && m.Groups[1].Value != "0" ? m.Groups[1].Value : "";
+        }
+        catch { return ""; }
+    }
+
     static UpdatePlan pendingUpdate;
 
     // JS 的 a.localeCompare(b, 'en', { numeric: true })：数字按大小比，其它按字母
@@ -57,7 +70,7 @@ internal static partial class Core
         string from = J.S(lu, "from"), to = J.S(lu, "to");
         return new
         {
-            build = BUILD, label = versionLabel(BUILD) + " C#版", patch, bridge = bridge != 0 ? "media." + bridge : "",
+            build = BUILD, label = versionLabel(BUILD) + " C#版" + (buildRun() != "" ? "（第 " + buildRun() + " 次编译）" : ""), patch, bridge = bridge != 0 ? "media." + bridge : "",
             lastUpdate = lu != null && J.Truthy(J.Get(lu, "at")) ? new { at = J.Clone(J.Get(lu, "at")), from, to, fromLabel = from != "" ? versionLabel(from) : "", toLabel = to != "" ? versionLabel(to) : "" } : null,
             electron = "C#/.NET " + Environment.Version, chromium = "WebView2 " + webviewVersion(), os = "Windows " + osRelease(),
         };

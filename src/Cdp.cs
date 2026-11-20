@@ -58,6 +58,7 @@ internal sealed class Cdp
     {
         JsonNode j; try { j = JsonNode.Parse(raw); } catch { return; }
         if (j == null) return;
+        Perf.Cdp(J.Truthy(J.Get(j, "method")) ? J.Str(J.Get(j, "method")) : "reply");
         if (J.Truthy(J.Get(j, "id")))
         {
             int id = (int)J.Num(J.Get(j, "id"));

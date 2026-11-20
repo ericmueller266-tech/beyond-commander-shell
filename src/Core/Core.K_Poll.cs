@@ -330,7 +330,12 @@ internal static partial class Core
             }
             else if (line.StartsWith("ERROR")) log("drag guard native error", Js.Slice(line, 5, 205));
         }
-        CommanderCaptionGuard.Emit = line => Js.Post(() => onLine(line));
+        // 卡顿记录：鼠标按下这一下进到拖动保护时已经晚了多久（直接记，不用排到界面线程）
+        CommanderCaptionGuard.Emit = line =>
+        {
+            if (line.StartsWith("HOOKLAG ")) { if (double.TryParse(line[8..], out var ms)) Perf.Hook(ms); return; }
+            Js.Post(() => onLine(line));
+        };
         nint hostAtStart = hostHwnd;
         int threadIdOf = 0;
         var th = new Thread(() =>

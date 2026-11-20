@@ -34,6 +34,7 @@ jobs:
           --self-contained true
           -p:PublishSingleFile=true
           -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:InformationalVersion=67.0.${{ github.run_number }}
           -o publish
 
       # 要装的文件：payload 分支（界面、翻译补丁、Signal 网页桥）+ 主程序

@@ -72,7 +72,11 @@ internal static class Bridge
     if (m.ev) for (const fn of (listeners.get(m.ev) || [])) { try { fn(m.v); } catch (err) { console.error(err); } }
   });
   const post = msg => { try { wv.postMessage(msg); } catch (err) { console.error(err); } };
-  const call = (name, ...a) => new Promise(resolve => { const id = ++seq; waiting.set(id, resolve); post({ c: name, id, a: a.map(v => v === undefined ? null : v) }); });
+  const call = (name, ...a) => new Promise(resolve => { const id = ++seq; waiting.set(id, resolve); post({ c: name, id, a: a.map(v => v === undefined ? null : v), t: Date.now() }); });
+  // 卡顿记录：页面自己卡了多久（每 0.1 秒看一次晚了多少），10 秒内超过 0.15 秒的报给指挥舱记日志
+  (() => { let last = performance.now(), worst = 0;
+    setInterval(() => { const now = performance.now(); worst = Math.max(worst, now - last - 100); last = now; }, 100);
+    setInterval(() => { if (worst >= 150) post({ c: '__perf', id: 0, a: [Math.round(worst)] }); worst = 0; }, 10000); })();
   window.__btPost = post;
   window.bt = {
     setAdsServiceMode: on => call('setAdsServiceMode', !!on),

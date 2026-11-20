@@ -149,7 +149,7 @@ internal static partial class Core
     static async Task WhenReady()
     {
         try { Directory.CreateDirectory(Path.GetDirectoryName(PID_FILE)); File.WriteAllText(PID_FILE, Environment.ProcessId.ToString()); } catch { }
-        log("build", BUILD); log("display", COMPAT_DISPLAY ? "compat (no gpu)" : "gpu");
+        log("build", BUILD, buildRun()); log("display", COMPAT_DISPLAY ? "compat (no gpu)" : "gpu");
         log("path check", "root " + (Paths.NON_ASCII.IsMatch(ROOT) ? "cn" : "ascii"), "temp " + (Paths.NON_ASCII.IsMatch(Environment.GetEnvironmentVariable("TEMP") ?? "") ? "cn" : "ascii"));
         // R25：主线程卡住检测（只记日志）：每秒醒一次，醒晚了 2 秒以上记一笔（电脑睡眠醒来也会晚，旁边会有 power suspend / resume）
         setInterval(() =>
@@ -159,6 +159,7 @@ internal static partial class Core
             lastNative = ""; longestNativeMs = 0;
         }, 1000);
         setInterval(() => { try { appLock.Idle(systemIdleSeconds()); } catch { } }, 15000);   // R24：离开电脑一会儿自动锁上
+        setInterval(() => Perf.Flush(10), 10000);   // 卡顿记录：有慢的才写日志（见 Perf.cs）
         traceStartupForeground();
         try { createWindow(); }
         catch (Exception e)

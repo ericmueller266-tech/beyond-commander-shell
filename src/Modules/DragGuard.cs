@@ -270,6 +270,9 @@ internal static class CommanderCaptionGuard {
       }
       if (kind != 0x0201) return CallNextHookEx(hook, code, message, data);
       MouseInfo mouse = (MouseInfo)Marshal.PtrToStructure(data, typeof(MouseInfo));
+      // 卡顿记录：这一下按下到传到这里晚了多久（整台电脑的鼠标都要经过这里）
+      uint hookLate = unchecked((uint)Environment.TickCount - mouse.time);
+      if (hookLate >= 100 && hookLate < 600000) Emit("HOOKLAG " + hookLate);
       IntPtr browser = BrowserUnderHost(WindowFromPoint(mouse.point));
       if (browser == IntPtr.Zero) return CallNextHookEx(hook, code, message, data);
       int packed = unchecked((int)((uint)(ushort)mouse.point.x | ((uint)(ushort)mouse.point.y << 16)));

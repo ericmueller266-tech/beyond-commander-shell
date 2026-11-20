@@ -165,11 +165,17 @@ internal sealed class MainForm : Form
         var args = new A(J.Get(m, "a") as JsonArray);
         if (c == "__drag") { StartDrag(args.S(0)); return; }
         if (c == "__key") { Core.OnHostKey(args[0]); return; }
+        if (c == "__perf") { Perf.Page(args.N0(0)); return; }
         long id = (long)J.N0(m, "id");
+        // 卡顿记录：界面发出请求到这里收到用了多久、处理用了多久
+        double sent = J.Num(J.Get(m, "t"));
+        double waited = double.IsFinite(sent) ? Math.Max(0, Js.Now - sent) : 0;
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         object result = null;
         try { result = await Core.HandleIpc(c, args); }
         catch (Exception ex) { Log.Write("ipc", c, ex.Message); }
         Reply(id, result);
+        Perf.Ipc(c ?? "?", waited, Perf.Ms(t0));
     }
 
     void StartDrag(string how)

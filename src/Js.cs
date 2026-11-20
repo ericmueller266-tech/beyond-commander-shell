@@ -23,8 +23,9 @@ internal static class Js
 
     public static void Init()
     {
-        Ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
-        if (SynchronizationContext.Current == null) SynchronizationContext.SetSynchronizationContext(Ui);
+        // 照常用 WinForms 的，只是包一层记排队 / 运行时间（找卡顿用，见 Perf.cs）
+        Ui = new TimedContext(SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext());
+        SynchronizationContext.SetSynchronizationContext(Ui);
         UiSched = TaskScheduler.FromCurrentSynchronizationContext();
         UiThreadId = Environment.CurrentManagedThreadId;
     }
@@ -37,14 +38,24 @@ internal static class Js
     public static JsTimer SetTimeout(Action fn, double ms = 0)
     {
         var h = new JsTimer();
-        Task.Delay(TimeSpan.FromMilliseconds(Math.Max(0, double.IsFinite(ms) ? ms : 0)))
+        double wait = Math.Max(0, double.IsFinite(ms) ? ms : 0);
+        long due = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(wait * System.Diagnostics.Stopwatch.Frequency / 1000);
+        Task.Delay(TimeSpan.FromMilliseconds(wait))
             .ContinueWith(_ =>
             {
                 if (h.Cancelled) return;
                 h.Cancelled = true;
+                LateBy(fn, due);
                 Safe(fn, "timer");
             }, CancellationToken.None, TaskContinuationOptions.None, UiSched);
         return h;
+    }
+
+    // 定时器到点后又等了多久才轮到（界面线程忙）
+    static void LateBy(Action fn, long due)
+    {
+        double late = (System.Diagnostics.Stopwatch.GetTimestamp() - due) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        if (late >= 150) Perf.Late(Perf.Name(fn), late);
     }
 
     public static void ClearTimeout(JsTimer t) { if (t != null) t.Cancelled = true; }
@@ -54,9 +65,12 @@ internal static class Js
         var h = new JsTimer();
         void Next()
         {
-            Task.Delay(TimeSpan.FromMilliseconds(Math.Max(1, ms))).ContinueWith(_ =>
+            double wait = Math.Max(1, ms);
+            long due = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(wait * System.Diagnostics.Stopwatch.Frequency / 1000);
+            Task.Delay(TimeSpan.FromMilliseconds(wait)).ContinueWith(_ =>
             {
                 if (h.Cancelled) return;
+                LateBy(fn, due);
                 Safe(fn, "interval");
                 if (!h.Cancelled) Next();
             }, CancellationToken.None, TaskContinuationOptions.None, UiSched);
@@ -69,7 +83,7 @@ internal static class Js
     public static void Post(Action fn)
     {
         if (Ui == null) { Safe(fn, "post"); return; }
-        Ui.Post(_ => Safe(fn, "post"), null);
+        Ui.Post(s => Safe((Action)s, "post"), fn);   // 把 fn 当 state 传：卡顿记录里能看到是哪一段
     }
 
     // 在界面线程上跑（已经在界面线程就直接跑）
@@ -82,8 +96,14 @@ internal static class Js
 
     public static void Safe(Action fn, string where)
     {
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         try { fn(); }
         catch (Exception e) { Log.Crash("uncaught", e); }
+        finally
+        {
+            // 排到界面线程的（post）由 TimedContext 记；定时器在这里记，名字准
+            if (where != "post") { double ms = Perf.Ms(t0); if (ms >= 60) Perf.Ran(where + " " + Perf.Name(fn), ms); }
+        }
     }
 
     // 不等结果的 Promise：出错只记日志（照 unhandledRejection）
