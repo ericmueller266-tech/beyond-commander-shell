@@ -1,0 +1,248 @@
+﻿; 出海指挥舱 安装包（Inno Setup 6）
+; 编译：.github/workflows/build.yml 把要装的文件放进 stage\（主程序 + payload 分支），再用 ISCC 编这个脚本。
+; 装：完整向导、默认 C:\BeyondCommander（可改）、不要管理员权限、桌面 / 开始菜单快捷方式、登记到“应用和功能”。
+; 卸：开始菜单“卸载出海指挥舱”或“应用和功能”。默认留着你的资料（设置、分身、客户跟进），问过你才删。
+
+#define AppName "出海指挥舱"
+#define ExeName "出海指挥舱.exe"
+#define AppVersion GetEnv("APP_VERSION")
+#if AppVersion == ""
+  #define AppVersion "67.0.0"
+#endif
+#define PayloadDir GetEnv("PAYLOAD_DIR")
+#if PayloadDir == ""
+  #define PayloadDir "..\stage"
+#endif
+
+[Setup]
+AppId={{43C1B5CC-4059-4BCC-AEEC-FFD299DAE0E9}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} R67 C#版
+AppPublisher=Beyond
+VersionInfoVersion={#AppVersion}
+VersionInfoProductName={#AppName}
+VersionInfoDescription={#AppName} 安装程序
+DefaultDirName=C:\BeyondCommander
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+DirExistsWarning=no
+UsePreviousAppDir=yes
+PrivilegesRequired=lowest
+AppMutex=BeyondCommanderShell
+CloseApplications=yes
+RestartApplications=no
+ArchitecturesAllowed=x64
+ArchitecturesInstallIn64BitMode=x64
+MinVersion=10.0
+OutputDir=..\out
+OutputBaseFilename=BeyondCommander-Setup
+SetupIconFile=..\app.ico
+UninstallDisplayIcon={app}\{#ExeName}
+UninstallDisplayName={#AppName}
+UninstallFilesDir={app}\uninstall
+Compression=lzma2/max
+SolidCompression=yes
+LZMAUseSeparateProcess=yes
+WizardStyle=modern
+SetupLogging=yes
+
+[Languages]
+Name: "chs"; MessagesFile: "compiler:Default.isl,ChineseSimplified.isl"
+
+[Messages]
+BeveledLabel=Beyond 出海指挥舱
+
+[Tasks]
+Name: "desktopicon"; Description: "在桌面创建快捷方式"; GroupDescription: "快捷方式："
+
+[Files]
+Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\{#AppName}"; Filename: "{app}\{#ExeName}"; WorkingDir: "{app}"
+Name: "{group}\卸载{#AppName}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#ExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#ExeName}"; Description: "打开出海指挥舱"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; 界面组件（WebView2）的缓存，不是你的资料
+Type: filesandordirs; Name: "{localappdata}\BeyondCommander"
+
+[Code]
+var
+  OldDir: String;
+  NoteLabel: TNewStaticText;
+  DeleteUserData: Boolean;
+
+// ---- 找电脑上原来的指挥舱（旧版不是用这个安装包装的）：桌面 / 开始菜单快捷方式指向的、文件夹里有 resources\app\ui 的
+function IsCommanderDir(const Dir: String): Boolean;
+begin
+  Result := (Dir <> '') and DirExists(AddBackslash(Dir) + 'resources\app\ui');
+end;
+
+function ShortcutTarget(const Lnk: String): String;
+var
+  Shell, Link: Variant;
+begin
+  Result := '';
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Link := Shell.CreateShortcut(Lnk);
+    Result := Link.TargetPath;
+  except
+    Result := '';
+  end;
+end;
+
+function ScanLinks(const Folder: String): String;
+var
+  F: TFindRec;
+  Target: String;
+begin
+  Result := '';
+  if not DirExists(Folder) then Exit;
+  if FindFirst(AddBackslash(Folder) + '*.lnk', F) then
+  begin
+    try
+      repeat
+        Target := ShortcutTarget(AddBackslash(Folder) + F.Name);
+        if (Target <> '') and (CompareText(ExtractFileExt(Target), '.exe') = 0) and FileExists(Target) and IsCommanderDir(ExtractFileDir(Target)) then
+          Result := ExtractFileDir(Target);
+      until (Result <> '') or (not FindNext(F));
+    finally
+      FindClose(F);
+    end;
+  end;
+end;
+
+function ScanFolderTree(const Folder: String): String;
+var
+  F: TFindRec;
+begin
+  Result := ScanLinks(Folder);
+  if (Result <> '') or (not DirExists(Folder)) then Exit;
+  if FindFirst(AddBackslash(Folder) + '*', F) then
+  begin
+    try
+      repeat
+        if ((F.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0) and (F.Name <> '.') and (F.Name <> '..') then
+          Result := ScanLinks(AddBackslash(Folder) + F.Name);
+      until (Result <> '') or (not FindNext(F));
+    finally
+      FindClose(F);
+    end;
+  end;
+end;
+
+function FindOldCommander(): String;
+begin
+  Result := ScanLinks(ExpandConstant('{userdesktop}'));
+  if Result = '' then Result := ScanLinks(ExpandConstant('{commondesktop}'));
+  if Result = '' then Result := ScanFolderTree(ExpandConstant('{userprograms}'));
+  if Result = '' then Result := ScanFolderTree(ExpandConstant('{commonprograms}'));
+end;
+
+procedure UpdateNote();
+var
+  Dir: String;
+begin
+  Dir := RemoveBackslashUnlessRoot(Trim(WizardForm.DirEdit.Text));
+  if (Dir <> '') and (FileExists(AddBackslash(Dir) + 'config.json') or DirExists(AddBackslash(Dir) + 'chrome_profiles')) then
+  begin
+    if FileExists(AddBackslash(Dir) + 'icudtl.dat') then
+      NoteLabel.Caption := '这里是你原来的指挥舱：设置、分身、客户跟进都会保留，只换程序。旧版的主程序会改名成“出海指挥舱-旧版.exe”留作备用。'
+    else
+      NoteLabel.Caption := '这个文件夹里有指挥舱的资料（设置、分身、客户跟进），都会保留，只更新程序。';
+  end
+  else if OldDir <> '' then
+    NoteLabel.Caption := '你电脑上原来的指挥舱在 ' + OldDir + '。装到别的位置是全新安装，原来的设置和分身不会带过来。'
+  else
+    NoteLabel.Caption := '';
+end;
+
+procedure DirChanged(Sender: TObject);
+begin
+  UpdateNote();
+end;
+
+procedure InitializeWizard();
+begin
+  OldDir := '';
+  // 用这个安装包装过的：沿用上次的位置（升级时不再问）。没装过：找原来的指挥舱，找到就默认装在原地
+  if WizardForm.PrevAppDir = '' then
+  begin
+    OldDir := FindOldCommander();
+    if OldDir <> '' then WizardForm.DirEdit.Text := OldDir;
+  end;
+  NoteLabel := TNewStaticText.Create(WizardForm);
+  NoteLabel.Parent := WizardForm.SelectDirPage;
+  NoteLabel.AutoSize := False;
+  NoteLabel.WordWrap := True;
+  NoteLabel.Left := WizardForm.DirEdit.Left;
+  NoteLabel.Top := WizardForm.DirEdit.Top + WizardForm.DirEdit.Height + ScaleY(14);
+  NoteLabel.Width := WizardForm.DirBrowseButton.Left + WizardForm.DirBrowseButton.Width - WizardForm.DirEdit.Left;
+  NoteLabel.Height := ScaleY(64);
+  NoteLabel.Font.Color := clGray;
+  WizardForm.DirEdit.OnChange := @DirChanged;
+  UpdateNote();
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpSelectDir then UpdateNote();
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  App: String;
+begin
+  if CurStep = ssInstall then
+  begin
+    // 装在旧版（Electron）的文件夹里：旧的主程序改名留作备用，想回旧版改回来就行
+    App := ExpandConstant('{app}');
+    if FileExists(App + '\icudtl.dat') and FileExists(App + '\出海指挥舱.exe') and (not FileExists(App + '\出海指挥舱-旧版.exe')) then
+      RenameFile(App + '\出海指挥舱.exe', App + '\出海指挥舱-旧版.exe');
+  end;
+end;
+
+// ---- 卸载：程序文件照常删；你的资料默认留着，问过你才删（只删指挥舱自己的那几样，不会整个文件夹乱删）
+procedure DeleteData(const App: String);
+begin
+  DeleteFile(App + '\config.json');
+  DeleteFile(App + '\config.json.bak');
+  DeleteFile(App + '\config.json.tmp');
+  DeleteFile(App + '\lock.json');
+  DeleteFile(App + '\crm-hub.json');
+  DeleteFile(App + '\crm-hub.json.bak');
+  DeleteFile(App + '\commander.log');
+  DeleteFile(App + '\commander.1.log');
+  DeleteFile(App + '\Signal-web\signal-update-report.txt');
+  DelTree(App + '\chrome_profiles', True, True, True);
+  DelTree(App + '\backups', True, True, True);
+  DelTree(App + '\LocalHY', True, True, True);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  App: String;
+begin
+  App := ExpandConstant('{app}');
+  if CurUninstallStep = usUninstall then
+  begin
+    DeleteUserData := False;
+    if not UninstallSilent() then
+      DeleteUserData := MsgBox('要不要连你的资料一起删掉？' + #13#10 +
+        '（设置、谷歌分身的登录状态和网页数据、客户跟进、备份、日志）' + #13#10#13#10 +
+        '点“否”会留在 ' + App + ' 里，以后重新安装还能接着用。',
+        mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+  end
+  else if CurUninstallStep = usPostUninstall then
+  begin
+    if DeleteUserData then DeleteData(App);
+    RemoveDir(App + '\Signal-web');
+    RemoveDir(App);
+  end;
+end;
