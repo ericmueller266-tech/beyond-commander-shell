@@ -12,6 +12,9 @@
     <AssemblyName>BeyondShell</AssemblyName>
     <RootNamespace>BeyondShell</RootNamespace>
     <Product>出海指挥舱</Product>
+    <!-- 直接顶替旧版：exe 文件名改成 出海指挥舱.exe（在编译流程里改），图标、任务管理器里的名字都和旧版一样 -->
+    <AssemblyTitle>出海指挥舱</AssemblyTitle>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- CS1998：没有 await 的 async；CS4014：不等结果的调用（照 JS 的“发出去不等”）；CA1416：只编 Windows -->

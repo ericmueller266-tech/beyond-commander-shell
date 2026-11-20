@@ -48,16 +48,18 @@ internal static partial class Core
     // R58：Ctrl+Alt+D 记下此刻（小框出现、输入法不对时按，不用点别处）
     public static void OnHotKey(int id) { if (id == HOTKEY_MARK) healthMark("hotkey"); }
 
-    // Electron 版就在同一个文件夹里开着：两个一起开会抢同一份设置、同一批浏览器资料
-    static bool electronRunningHere()
+    // 同一个文件夹里还有别的指挥舱在跑（旧版，或者改了名留着备用的那一份）：两个一起开会抢同一份设置、同一批浏览器资料
+    static bool otherCommanderRunning()
     {
         try
         {
+            uint self = (uint)Environment.ProcessId;
+            string root = ROOT.TrimEnd('\\');
             foreach (var r in SaverNative.snapshot())
             {
-                if (!string.Equals(r.exe, "出海指挥舱.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                if (r.pid == self || !r.exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
                 string img = W.ProcessImage(r.pid);
-                if (img != "" && string.Equals(Path.GetDirectoryName(img)?.TrimEnd('\\'), ROOT.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return true;
+                if (img != "" && string.Equals(Path.GetDirectoryName(img)?.TrimEnd('\\'), root, StringComparison.OrdinalIgnoreCase)) return true;
             }
         }
         catch { }
@@ -86,6 +88,13 @@ internal static partial class Core
             Environment.Exit(1); return;
         }
 
+        // 重新打开（装了更新、恢复了备份、改了显示模式）：先等上一个退干净
+        int at = Array.IndexOf(args ?? Array.Empty<string>(), "--after");
+        if (at >= 0 && at + 1 < args.Length && int.TryParse(args[at + 1], out int previous))
+        {
+            try { using var p = System.Diagnostics.Process.GetProcessById(previous); p.WaitForExit(20000); } catch { }
+        }
+
         // 只开一个：已经开着就把那个叫出来（照 requestSingleInstanceLock / second-instance）
         singleInstance = new Mutex(true, @"Local\BeyondCommanderShell", out bool first);
         if (!first)
@@ -93,9 +102,9 @@ internal static partial class Core
             try { using var ev = EventWaitHandle.OpenExisting(SHOW_EVENT); ev.Set(); } catch { }
             return;
         }
-        if (electronRunningHere())
+        if (otherCommanderRunning())
         {
-            MessageBox.Show("旧版指挥舱（出海指挥舱.exe）正在运行。两个版本不能同时开（会抢同一份设置和浏览器资料）：请先退出它，再打开这个版本。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show("另一个指挥舱正在运行（多半是旧版）。两个不能同时开（会抢同一份设置和浏览器资料）：请先退出它，再打开。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 

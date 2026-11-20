@@ -141,7 +141,8 @@ internal static partial class Core
             Log.FlushSync();
         }
         try { workspaceTray.Dispose(); } catch { }
-        if (relaunchAfterQuit) { try { Process.Start(new ProcessStartInfo { FileName = Paths.EXE, UseShellExecute = false, WorkingDirectory = ROOT }); } catch { } }   // 收尾时你又点开了指挥舱：收完重新打开
+        // 收尾时你又点开了指挥舱 / 装了更新 / 恢复了备份：收完重新打开。新的那个先等这个退干净（照 app.relaunch），不然撞上“只开一个”就直接退了
+        if (relaunchAfterQuit) { try { Process.Start(new ProcessStartInfo { FileName = Paths.EXE, UseShellExecute = false, WorkingDirectory = ROOT, ArgumentList = { "--after", Environment.ProcessId.ToString() } }); } catch { } }
         Environment.Exit(0);
     }
 
