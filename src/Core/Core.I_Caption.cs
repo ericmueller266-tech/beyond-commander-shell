@@ -27,6 +27,7 @@ internal static partial class Core
     static Grab grabScreen(int x, int y, int w, int h)
     {
         if (w <= 0 || h <= 0 || (long)w * h > 1 << 20) return null;
+        long t0 = Now;   // R68 诊断：截屏（GetDC(0)+BitBlt）会和显卡/桌面合成器同步，窗口一多、显卡忙时可能卡住几秒。卡顿排查要能看见它
         nint screenDc = W.GetDC(0); if (screenDc == 0) return null;
         nint memDc = 0, bmp = 0, old = 0;
         try
@@ -51,6 +52,7 @@ internal static partial class Core
             try { if (bmp != 0) W.DeleteObject(bmp); } catch { }
             try { if (memDc != 0) W.DeleteDC(memDc); } catch { }
             W.ReleaseDC(0, screenDc);
+            long ms = Now - t0; if (ms >= 150) log("slow native", "screen grab", ms, "ms", Js.OnUi ? "(ui thread)" : "(bg thread)");
         }
     }
 
@@ -210,10 +212,11 @@ internal static partial class Core
             }
             else
             {
+                long t0 = Now;
                 nint dc = W.GetDC(0);
                 uint px = 0xFFFFFFFF;
                 try { px = W.GetPixel(dc, sx, sy); if (px != 0xFFFFFFFF) { t.capColorS = hexColor(px); t.capColorAt = Now; t.capFgB = fgNow; t.capTheme = config.theme; } }
-                finally { W.ReleaseDC(0, dc); }
+                finally { W.ReleaseDC(0, dc); long ms = Now - t0; if (ms >= 150) log("slow native", "caption pixel", ms, "ms"); }
                 if (px != 0xFFFFFFFF) checkShownTheme(t, px);
             }
         }

@@ -17,8 +17,19 @@ internal static class LicenseGate
         string why = "";
         if (!string.IsNullOrWhiteSpace(existing) && License.Verify(existing, out why) != null) return true;
 
-        using var form = new ActivationForm(why);   // why = 之前那张授权失效的原因（过期 / 换了电脑），没有就空
-        return form.ShowDialog() == DialogResult.OK;
+        // 激活窗口放到单独的 STA 线程上跑。直接在主线程上 ShowDialog 会动到主线程的 COM 单元状态，
+        // 之后 WebView2 初始化就报 RPC_E_CHANGED_MODE(0x80010106)、整个卡死——第一次装、激活后那一次必崩。
+        // 放到自己的线程上弹，主线程的 COM 状态不受影响，WebView2 照常初始化。
+        bool ok = false;
+        var th = new Thread(() =>
+        {
+            try { using var form = new ActivationForm(why); ok = form.ShowDialog() == DialogResult.OK; }
+            catch (Exception e) { Log.Write("activation form", e.Message); }
+        }) { IsBackground = false, Name = "activation" };
+        th.SetApartmentState(ApartmentState.STA);
+        th.Start();
+        th.Join();
+        return ok;
     }
 
     public static bool Save(string code)
