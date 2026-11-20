@@ -9,7 +9,7 @@ namespace BeyondShell;
 internal static partial class Core
 {
     // C# 版自己的版本号（设置里显示、诊断包里带上）。翻译补丁、界面、Signal 网页桥的版本照旧从各自的文件读
-    public const string BUILD = "commander-r67-csharp-a1";
+    public const string BUILD = "commander-r67-csharp-a2";
 
     // 第几次编译（编译时写进程序：67.0.<次数>），日志和设置里显示，分得清你装的是哪一版
     static string buildRun()

@@ -19,6 +19,11 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- CS1998：没有 await 的 async；CS4014：不等结果的调用（照 JS 的“发出去不等”）；CA1416：只编 Windows -->
     <NoWarn>$(NoWarn);CS1998;CS4014;CA1416;CS0162;CS0168;CS0219;CS0414;CS0649;CS0169;CS8321</NoWarn>
+    <!-- 调试信息编进 exe：日志里的报错带上源代码行号，查问题快 -->
+    <DebugType>embedded</DebugType>
+    <!-- 垃圾回收在后台做，界面线程尽量不被整段停下 -->
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+    <TieredPGO>true</TieredPGO>
   </PropertyGroup>
 
   <ItemGroup>

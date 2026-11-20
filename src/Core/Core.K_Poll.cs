@@ -1,3 +1,7 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
@@ -200,8 +204,14 @@ internal static partial class Core
             .Where(x => J.Str(x["proc"]) is "chrome.exe" or "sunbrowser.exe").ToList();
     }
 
-    // ------------------------------------------------------------ 浏览器标题栏拖动 / 缩放联动（原 lock-browser-drag.ps1，现在在指挥舱里的一条后台线程上跑）
-    static Thread browserDragGuard; static readonly List<long> dragGuardRestarts = new();
+    // ------------------------------------------------------------ 浏览器标题栏拖动 / 缩放联动（原 lock-browser-drag.ps1）
+    // R67 C#：钩子放在守护小进程里跑（同一个 exe 带 --guard，见 Guard.cs），它同时守着嵌进来的浏览器窗口：
+    // 指挥舱万一崩溃 / 被结束，它把窗口恢复成普通窗口。这里负责启动它、读它报上来的每一行、把窗口清单发给它。
+    static Process browserDragGuard; static readonly List<long> dragGuardRestarts = new();
+    static BlockingCollection<string> guardQ; static ManualResetEventSlim guardDrained;
+    static bool guardEverReady;
+    static volatile string guardSnap = "";   // 最近一份窗口清单（崩溃时指挥舱自己也按它先救一次窗口）
+    static string guardSent = "";
     static nint gestureHwnd;
 
     static void refocusAfterGesture()
@@ -280,11 +290,11 @@ internal static partial class Core
     }
 
     static readonly Regex GBEGIN = new(@"^BEGIN (\d+) (2|1[0-7]) (-?\d+) (-?\d+)$"), GPOINT = new(@"^(POINT|END) (-?\d+) (-?\d+)$"), GFOCUS = new(@"^FOCUS (\d+) (-?\d+) (-?\d+) (\d+)$");
+    static readonly Regex GGESTURE = new("^(BEGIN|POINT|END|CANCEL)( |$)"), GMINPRESS = new(@"^MINPRESS \d+$");
 
     static void startBrowserDragGuard()
     {
-        if (hostHwnd == 0 || browserDragGuard != null) return;
-        bool ready = false;
+        if (hostHwnd == 0 || browserDragGuard != null || quitting) return;
         void clearGesture() => windowGroup?.Cancel();
         void handleGesture(string line)
         {
@@ -313,9 +323,11 @@ internal static partial class Core
         }
         void onLine(string line)
         {
-            if (line == "READY") { ready = true; log("drag guard ready"); }
-            else if (Regex.IsMatch(line, "^(BEGIN|POINT|END|CANCEL)( |$)")) { try { handleGesture(line); } catch (Exception e) { clearGesture(); log("host gesture error", e.Message); } }
-            else if (Regex.IsMatch(line, @"^MINPRESS \d+$"))
+            if (line == "READY") { guardEverReady = true; log("drag guard ready"); }
+            else if (line == "GUARD READY") log("guard ready");
+            else if (line == "HOOKS GAVE UP") toast("浏览器拖动/缩放联动已停止，当前仍使用位置恢复。", "warn");
+            else if (GGESTURE.IsMatch(line)) { try { handleGesture(line); } catch (Exception e) { clearGesture(); log("host gesture error", e.Message); } }
+            else if (GMINPRESS.IsMatch(line))
             {
                 var t = activeTab();
                 if (t != null && t.hwnd == (nint)long.Parse(line[9..]) && !overlay && !away()) { t.nativeMinEpoch = selectionEpoch; t.nativeMinUntil = Now + 1500; }
@@ -330,46 +342,147 @@ internal static partial class Core
             }
             else if (line.StartsWith("ERROR")) log("drag guard native error", Js.Slice(line, 5, 205));
         }
-        // 卡顿记录：鼠标按下这一下进到拖动保护时已经晚了多久（直接记，不用排到界面线程）
-        CommanderCaptionGuard.Emit = line =>
+        Process p;
+        try
         {
-            if (line.StartsWith("HOOKLAG ")) { if (double.TryParse(line[8..], out var ms)) Perf.Hook(ms); return; }
-            Js.Post(() => onLine(line));
-        };
-        nint hostAtStart = hostHwnd;
-        int threadIdOf = 0;
-        var th = new Thread(() =>
-        {
-            string err = null;
-            try { CommanderCaptionGuard.Run(Environment.ProcessId, (long)hostAtStart); }
-            catch (Exception e) { err = e.Message; }
-            Js.Post(() =>
+            var psi = new ProcessStartInfo(Paths.EXE)
             {
-                clearGesture();
-                log("drag guard exit", err ?? "0");
-                if (browserDragGuard != null && browserDragGuard.ManagedThreadId == threadIdOf) browserDragGuard = null; else return;
-                if (quitting) return;
-                // R16：意外退出先自己重启，10 分钟内重启 3 次都不行才提示
-                long now = Now; dragGuardRestarts.RemoveAll(x => now - x >= 600000);
-                if (dragGuardRestarts.Count < 3)
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = ROOT,
+                RedirectStandardInput = true, RedirectStandardOutput = true,
+                StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = new UTF8Encoding(false),
+            };
+            psi.ArgumentList.Add("--guard"); psi.ArgumentList.Add(Environment.ProcessId.ToString()); psi.ArgumentList.Add(((long)hostHwnd).ToString());
+            p = Process.Start(psi) ?? throw new Exception("没有启动");
+        }
+        catch (Exception e) { log("guard start failed", e.Message); guardRetry(); return; }
+        browserDragGuard = p;
+        var q = new BlockingCollection<string>(new ConcurrentQueue<string>(), 512);
+        var drained = new ManualResetEventSlim(false);
+        guardQ = q; guardDrained = drained;
+        // 发：单独一条线程写，守护进程卡住也不会卡住界面
+        var input = p.StandardInput;
+        new Thread(() =>
+        {
+            try { foreach (var s in q.GetConsumingEnumerable()) { input.Write(s); input.Write('\n'); input.Flush(); } }
+            catch { }
+            drained.Set();
+        }) { IsBackground = true, Name = "guard-send" }.Start();
+        // 收：一行一个事件，排到界面线程处理；卡顿记录（鼠标钩子晚了多久）直接记
+        var output = p.StandardOutput;
+        new Thread(() =>
+        {
+            try
+            {
+                string line;
+                while ((line = output.ReadLine()) != null)
                 {
-                    dragGuardRestarts.Add(now);
-                    int delay = 3000 * dragGuardRestarts.Count;
-                    log("drag guard restart in", delay);
-                    setTimeout(() => { if (!quitting && browserDragGuard == null) startBrowserDragGuard(); }, delay);
-                    return;
+                    if (line.StartsWith("HOOKLAG ", StringComparison.Ordinal)) { if (double.TryParse(line.AsSpan(8), NumberStyles.Float, CultureInfo.InvariantCulture, out var ms)) Perf.Hook(ms); continue; }
+                    string l = line;
+                    Js.Post(() => onLine(l));
                 }
-                toast(ready ? "浏览器拖动/缩放联动已停止，当前仍使用位置恢复。" : "浏览器拖动/缩放联动未启动，当前仍使用位置恢复。请发送日志排查。", "warn");
-            });
-        }) { IsBackground = true, Name = "drag-guard", Priority = ThreadPriority.Highest };
-        browserDragGuard = th;
-        th.Start();
-        threadIdOf = th.ManagedThreadId;
+            }
+            catch { }
+        }) { IsBackground = true, Name = "guard-read" }.Start();
+        p.EnableRaisingEvents = true;
+        p.Exited += (_, _) => Js.Post(() => onGuardExit(p));
+        guardSync(true);
     }
 
-    static void stopBrowserDragGuard()
+    // 守护进程没了：不是在退出就重启它（R16：10 分钟内 3 次都不行才提示）
+    static void onGuardExit(Process p)
     {
-        var th = browserDragGuard; browserDragGuard = null;
-        if (th != null) { try { CommanderCaptionGuard.Stop(); } catch { } }
+        int code = -1; try { code = p.ExitCode; } catch { }
+        if (browserDragGuard != p) { try { p.Dispose(); } catch { } return; }
+        browserDragGuard = null;
+        var q = guardQ; guardQ = null; try { q?.CompleteAdding(); } catch { }
+        try { p.Dispose(); } catch { }
+        windowGroup?.Cancel();
+        log("drag guard exit", code);
+        if (quitting) return;
+        guardRetry();
+    }
+
+    static void guardRetry()
+    {
+        long now = Now; dragGuardRestarts.RemoveAll(x => now - x >= 600000);
+        if (dragGuardRestarts.Count < 3)
+        {
+            dragGuardRestarts.Add(now);
+            int delay = 3000 * dragGuardRestarts.Count;
+            log("drag guard restart in", delay);
+            setTimeout(() => { if (!quitting && browserDragGuard == null) startBrowserDragGuard(); }, delay);
+            return;
+        }
+        toast(guardEverReady ? "浏览器拖动/缩放联动已停止，当前仍使用位置恢复。" : "浏览器拖动/缩放联动未启动，当前仍使用位置恢复。请发送日志排查。", "warn");
+    }
+
+    static void guardSend(string line)
+    {
+        var q = guardQ;
+        if (q == null) return;
+        try { if (!q.IsAddingCompleted) q.TryAdd(line); } catch { }
+    }
+
+    // 开始退出：先停钩子（守护进程继续守着窗口）
+    static void stopBrowserDragGuard() => guardSend("HOOKS OFF");
+
+    // 把“嵌进来的窗口原来什么样”发给守护进程（变了才发）。每半秒一次 + 加窗口时
+    static void guardSync(bool force = false)
+    {
+        var at = away() ? null : activeTab();
+        var sb = new StringBuilder();
+        foreach (var t in tabs)
+        {
+            if (t.hwnd == 0) continue;
+            var hr = t.home ?? new Rc(120, 120, 1280, 800);
+            if (sb.Length > 0) sb.Append(';');
+            sb.Append((long)t.hwnd).Append(',').Append(t.windowPid != 0 ? t.windowPid : win32.pid(t.hwnd)).Append(',').Append(t.style).Append(',').Append(t.exstyle).Append(',')
+              .Append(hr.x).Append(',').Append(hr.y).Append(',').Append(hr.w).Append(',').Append(hr.h).Append(',')
+              .Append(t == at ? "a" : "-").Append(t.lifted ? "l" : "").Append(t.parked ? "p" : "").Append(t.deferred ? "h" : "").Append(t.mode == "dock" ? "d" : "")
+              .Append(',').Append(t.type);
+        }
+        string snap = sb.ToString();
+        guardSnap = snap;
+        if (guardQ == null || (!force && snap == guardSent)) return;
+        guardSent = snap;
+        guardSend("SET " + snap);
+    }
+
+    // 正常退出的最后一步：告诉守护进程收工（还有没关掉的窗口就让它在指挥舱退出后恢复），等它收到
+    static void guardFinish()
+    {
+        var q = guardQ; var drained = guardDrained;
+        if (q == null) return;
+        try
+        {
+            guardSync(true);
+            guardSend(guardSnap == "" ? "BYE" : "EXIT");
+            q.CompleteAdding();
+            drained?.Wait(600);
+        }
+        catch { }
+    }
+
+    // 后台线程上的异常马上要让指挥舱退出了：子窗口会跟着指挥舱一起被销毁，先把它们放回桌面（最多 4 秒），剩下的交给守护进程
+    static int fatalOnce;
+    public static void OnFatal()
+    {
+        if (Interlocked.Exchange(ref fatalOnce, 1) != 0) return;
+        try
+        {
+            Log.Write("fatal: commander is going down, putting browser windows back on the desktop");
+            Log.FlushSync();
+            string snap = guardSnap;
+            if (!string.IsNullOrEmpty(snap))
+            {
+                List<string> notes = null;
+                var th = new Thread(() => { try { notes = Guard.Rescue(snap, 400); } catch { } }) { IsBackground = true, Name = "fatal-rescue" };
+                th.Start();
+                if (!th.Join(4000)) Log.Write("fatal rescue timed out");
+                if (notes != null) foreach (var n in notes) Log.Write("fatal rescue", n);
+            }
+        }
+        catch { }
+        try { Log.FlushSync(); } catch { }
     }
 }

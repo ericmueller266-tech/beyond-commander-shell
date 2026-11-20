@@ -147,6 +147,41 @@ internal static partial class Core
         Js.Fire(liftSwap(t, true, "focus"));
     }
 
+    // R67 C#：指挥舱要最小化 / 最大化 / 还原了（系统发的、自己按钮点的都走这里，在状态变之前调）。
+    // 浮起来的浏览器是单独的窗口，不会跟着指挥舱的动画一起缩放：最大化时它停在原来的大小、还原时它露在指挥舱外面、
+    // 从最小化还原时它要等指挥舱出来以后才冒出来。先把它收回指挥舱里面当子窗口，就和指挥舱是一体的；
+    // 变完以后照常摆好，你点进网页时再浮起来（输入法照常）。浏览器正忙就不动它（不能让指挥舱跟着卡住）。
+    static Tab hostStateRefocus;
+    public static void OnHostStateChanging(string kind)
+    {
+        try
+        {
+            if (quitting || mainWin == null || mainWin.IsDestroyed || themeSyncBusy) return;
+            var t = activeTab();
+            if (t == null || !t.lifted || t.liftBusy || !W.IsWindow(t.hwnd)) return;
+            if (!responsive(t.hwnd, 30)) { log("host state", kind, "browser busy, left floating"); return; }
+            bool typing = W.GetForegroundWindow() == t.hwnd;   // 你正在网页里：变完把键盘还给它
+            lowerNow(t, "host " + kind);
+            hostStateRefocus = typing && kind != "min" ? t : null;
+        }
+        catch (Exception e) { log("host state", kind, e.Message); }
+    }
+
+    // 状态变完了（OnWindowStateChanged 调）：把键盘还给网页；从最小化回来时把正在看的浏览器从省电 / 冻结里叫醒
+    static void afterHostStateChanged(FormWindowState prev, FormWindowState now)
+    {
+        var t = activeTab();
+        if (now == FormWindowState.Minimized) { hostStateRefocus = null; return; }
+        if (prev == FormWindowState.Minimized && t != null)
+        {
+            try { bgSaver?.wake(t); } catch { }
+            if (t.frozen) Js.Fire(Js.Catch(setFrozen(t, false)));
+        }
+        var r = hostStateRefocus; hostStateRefocus = null;
+        if (r != null && r == t)
+            setTimeout(() => { if (activeTab() == r && !r.lifted && !overlay && !away() && W.GetForegroundWindow() == hostHwnd) activate(r); }, 60);
+    }
+
     // 拖动 / 缩放指挥舱：一开始就盖上加载动画，浏览器先藏起来；松手后摆好再露出来
     // how：'press' 系统开始移动 / 改大小，'move' 已经在动，'guard' 拖动助手接管（由它报松手）
     static void hostGestureStart(string how = "move")

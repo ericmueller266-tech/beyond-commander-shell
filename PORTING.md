@@ -46,7 +46,7 @@
 - theme-coordinator.js → Modules/ThemeCoordinator.cs；theme-curtain.js → Core.R_Theme.cs 里的 ThemeCurtain
 - workspace-tray.js → Modules/WorkspaceTray.cs
 - window-group.js → Modules/WindowGroup.cs
-- lock-browser-drag.ps1 → Modules/DragGuard.cs（改在指挥舱进程里跑，不再起 PowerShell）
+- lock-browser-drag.ps1 → Modules/DragGuard.cs（不再起 PowerShell：在守护小进程里跑，见下面）
 - launch-hidden.ps1 → Core.J_AdsProc.cs 里的 HiddenLaunch（直接 CreateProcessW）
 - chrome-profiles.js、device-guard.cjs、task-limiter.js、bounded-map.js、sidebar-order.js → Modules/Small.cs
 - pinned-tabs.js、idle-config-save.js → Config.cs；health.js → Log.cs
@@ -59,3 +59,12 @@
 - 设置 → 版本显示 `R67 C#版`；诊断包的 版本.json 多一项 `shell`。
 - 右键菜单小窗口不能真透明：四周阴影的位置用窗口区域裁掉，只留圆角菜单。
 - 界面的 WebView2 关掉了后台降速（照 Electron 的 backgroundThrottling:false），菜单藏着时也能马上弹出来。
+- 守护小进程（`src/Guard.cs`）：同一个 exe 带 `--guard <进程号> <窗口>` 启动。全局鼠标 / 键盘钩子在它里面跑（和 Electron 版一样是单独的进程，指挥舱忙或在做内存回收都拖不慢整台电脑的鼠标）；
+  指挥舱每半秒把嵌进来的浏览器窗口“原来的样式 / 位置”发给它。指挥舱不是正常退出的（崩溃、被结束、卡死后被关掉），它把还在的窗口恢复成普通的带标题栏的窗口（正在看的照常显示、其余最小化到任务栏），结果写进 commander.log（`guard:` 开头）。
+- 后台线程的异常让指挥舱退出之前，先把嵌着的浏览器放回桌面（子窗口会跟着指挥舱一起被销毁，守护进程来不及救），日志先同步写盘（`fatal` 开头）。
+- 退出时（45 秒没关完就直接退的那种）还没关掉的浏览器：放回桌面，不再跟着指挥舱一起被销毁。
+- 程序目录里的 `commander.running`：开着时存在、正常退出删掉。下次打开还在 = 上次没正常退出：日志记 `previous run ended unexpectedly`，并从 Windows“应用程序”事件日志里把上次的崩溃 / 卡死记录抄进来（`previous run crash record` 开头，.NET 异常带完整调用栈）。
+- 最小化 / 最大化 / 还原（任务栏、Win 键、自己的按钮都算）：变之前先把浮起来的浏览器收回指挥舱里面，跟着一起动；最小化时不再把正在看的浏览器藏掉，还原时马上就在；“还原”回到最小化前的样子（之前最大化就还是最大化）。
+- 本机调试端口的 WebSocket 不走系统代理（照 Node 的 ws）；走系统代理的下载放到后台线程发起（代理探测不卡界面）。
+- 指挥舱显示着时计时器精度 1 毫秒（照 Chromium 在前台的做法），最小化 / 收到托盘时还给系统。
+- 编译：ReadyToRun（预先编成机器码，第一次用某个功能不再现场编译）、调试信息编进 exe（报错带行号）、垃圾回收尽量不停界面线程、正则缓存 256。

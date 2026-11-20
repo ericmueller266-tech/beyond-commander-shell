@@ -70,6 +70,8 @@ Filename: "{app}\{#ExeName}"; Description: "打开出海指挥舱"; WorkingDir: 
 [UninstallDelete]
 ; 界面组件（WebView2）的缓存，不是你的资料
 Type: filesandordirs; Name: "{localappdata}\BeyondCommander"
+; 指挥舱开着时的标记（用来发现“上次没正常退出”），不是你的资料
+Type: files; Name: "{app}\commander.running"
 
 [Code]
 var

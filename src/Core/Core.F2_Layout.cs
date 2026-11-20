@@ -57,6 +57,19 @@ internal static partial class Core
     }
 
     static bool away() => mainWin == null || mainWin.IsDestroyed || mainWin.IsMinimized || !mainWin.Visible;
+    static bool minimizedOnly() => mainWin != null && !mainWin.IsDestroyed && mainWin.Visible && mainWin.IsMinimized && !workspaceTray.Hidden();
+
+    // R67 C#：计时器精度。Windows 默认 15.6 毫秒一跳（setTimeout(16) 实际 31 毫秒、0.05 秒的维护循环实际 0.0625 秒）；
+    // Electron（Chromium）在前台时用 1 毫秒。指挥舱显示着时也用 1 毫秒，最小化 / 收到托盘时还给系统
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
+    static bool fineTimerOn;
+    static void fineTimers(bool on)
+    {
+        if (on == fineTimerOn) return;
+        fineTimerOn = on;
+        try { if (on) timeBeginPeriod(1); else timeEndPeriod(1); } catch { }
+    }
 
     // 只让正在显示的那一个挂在指挥舱下面，其它的停放成隐藏的独立窗口（共用输入队列会互相拖慢）
     static long parkProbeUntil;
@@ -216,7 +229,13 @@ internal static partial class Core
                 else if (x.wantShown != false || W.IsWindowVisible(x.hwnd)) showTab(x, false);
                 if (!x.parked && !x.deferred && x.mode == "child") x.parkPending = true;
             }
-        if (t == null || overlay || away() || awaitingHostRect) { if (t != null) showTab(t, false); return; }
+        if (t == null || overlay || away() || awaitingHostRect)
+        {
+            // R67 C#：只是最小化（不是收到托盘）：正在看的浏览器不去藏它——子窗口本来就跟着指挥舱看不见，独立窗口由系统跟着藏、跟着回来。
+            // 以前这里把它藏掉，还原时指挥舱先出来、浏览器要等重新摆一遍才露出来（一闪空白）
+            if (t != null && !(minimizedOnly() && !overlay && !awaitingHostRect)) showTab(t, false);
+            return;
+        }
         // R59i：拖动期间这里不碰它，松手后统一摆好、显示
         if (hostGesture && t.gestureHidden) return;
         var r = targetRect(t); if (r == null) return;
@@ -458,6 +477,7 @@ internal static partial class Core
         else if (mode == "dock") win32.dock(hwnd, hostHwnd); else win32.embed(hwnd, hostHwnd);
         t.launchRecord = p;
         tabs.Add(t);
+        guardSync();   // R67 C#：新嵌进来的窗口马上告诉守护进程
         if (themeSyncBusy || ((t.cdp ?? t.pipe) is Cdp ntc && nativeThemePreparing.Contains(ntc))) guardThemeActivation(t);
         rememberOpen(t.key);
         // 启动时恢复的窗口在后台打开，不抢画面

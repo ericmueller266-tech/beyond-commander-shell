@@ -256,6 +256,9 @@ internal static partial class Core
         else if (now == FormWindowState.Maximized) mode("maximized");
         else mode("normal");
         sendMax();
+        afterHostStateChanged(prev, now);   // R67 C#
+        fineTimers(!away());
+        guardSync();
     }
 
     // R19：Chrome 的窗口左、右、下各带一圈系统边框：摆放时把窗口往左多放出这一圈，再用窗口区域剪掉

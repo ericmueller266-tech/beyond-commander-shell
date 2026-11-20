@@ -25,7 +25,7 @@ internal static class Log
         {
             Buf.Add(Js.IsoNow() + " " + line + "\n");
             if (Buf.Count > 5000) Buf.RemoveRange(0, Buf.Count - 5000);   // 磁盘一直写不进去时不让内存越攒越多
-            if (!scheduled && !writing) { scheduled = true; ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(200); FlushSoon(); }); }
+            if (!scheduled && !writing) { scheduled = true; Later(); }
         }
     }
 
@@ -50,6 +50,9 @@ internal static class Log
         }
     }
 
+    // 攒 0.2 秒再写一批。用计时器等，不占着后台线程睡觉（以前每次都让一条后台线程干等 0.2 秒）
+    static void Later() => Task.Delay(200).ContinueWith(_ => FlushSoon(), TaskScheduler.Default);
+
     static void FlushSoon()
     {
         lock (Gate) { scheduled = false; if (writing || Buf.Count == 0) return; writing = true; }
@@ -69,7 +72,7 @@ internal static class Log
             lock (Gate)
             {
                 writing = false;
-                if (Buf.Count > 0 && !scheduled) { scheduled = true; ThreadPool.QueueUserWorkItem(_ => { Thread.Sleep(200); FlushSoon(); }); }
+                if (Buf.Count > 0 && !scheduled) { scheduled = true; Later(); }
             }
         }
     }

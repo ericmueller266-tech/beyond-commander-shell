@@ -4,7 +4,8 @@ using System.Runtime.InteropServices;
 
 namespace BeyondShell;
 
-// 浏览器标题栏拖动 / 缩放联动、输入法状态观察（原 lock-browser-drag.ps1 里的 C#，原样搬进来，在指挥舱自己的一条后台线程上跑）
+// 浏览器标题栏拖动 / 缩放联动、输入法状态观察（原 lock-browser-drag.ps1 里的 C#，原样搬进来）。
+// R67 C#：在守护小进程里跑（Guard.cs），每个事件一行，经 stdout 交给指挥舱（Core.K_Poll.cs 里的 startBrowserDragGuard）
 internal static class CommanderCaptionGuard {
   public static Action<string> Emit = delegate(string line) { };
   public static void Stop() { uint t = guardThread; if (t != 0) PostThreadMessageW(t, 0x0012 /* WM_QUIT */, UIntPtr.Zero, IntPtr.Zero); }
@@ -327,6 +328,12 @@ internal static class CommanderCaptionGuard {
         }
         else { TranslateMessage(ref msg); DispatchMessageW(ref msg); }
       }
-    } finally { KillTimer(IntPtr.Zero, timer); if (foregroundEvents != IntPtr.Zero) UnhookWinEvent(foregroundEvents); if (keyHook != IntPtr.Zero) UnhookWindowsHookEx(keyHook); UnhookWindowsHookEx(hook); GC.KeepAlive(keyProc); GC.KeepAlive(callback); }
+    } finally {
+      guardThread = 0; KillTimer(IntPtr.Zero, timer); if (foregroundEvents != IntPtr.Zero) UnhookWinEvent(foregroundEvents);
+      // 钩子都摘掉并清零：出错后重新 Run 时要能重新装上（以前键盘钩子的句柄没清，重来一次就再也装不上）
+      if (keyHook != IntPtr.Zero) UnhookWindowsHookEx(keyHook); keyHook = IntPtr.Zero; chordWindow = IntPtr.Zero; keyHookRetry = 0;
+      UnhookWindowsHookEx(hook); hook = IntPtr.Zero; gesture = 0; suppressRelease = false;
+      GC.KeepAlive(keyProc); GC.KeepAlive(callback);
+    }
   }
 }

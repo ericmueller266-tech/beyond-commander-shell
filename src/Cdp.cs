@@ -138,6 +138,9 @@ internal sealed class Cdp
     {
         var ws = new ClientWebSocket();
         ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(30);
+        // R67 C#：本机的调试端口直连，不走系统代理（照 Node 的 ws）。默认会走系统代理：开着“自动检测代理设置”时，
+        // 第一次连接和之后每隔两分钟都要在界面线程上同步等一次代理探测（可能好几秒）；开着代理软件时还可能被转到代理上连不通
+        ws.Options.Proxy = null;
         using (var cts = new CancellationTokenSource(timeoutMs))
         {
             try { await ws.ConnectAsync(new Uri(url), cts.Token); }

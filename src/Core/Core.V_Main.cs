@@ -59,11 +59,36 @@ internal static partial class Core
             {
                 if (r.pid == self || !r.exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
                 string img = W.ProcessImage(r.pid);
-                if (img != "" && string.Equals(Path.GetDirectoryName(img)?.TrimEnd('\\'), root, StringComparison.OrdinalIgnoreCase)) return true;
+                if (img != "" && string.Equals(Path.GetDirectoryName(img)?.TrimEnd('\\'), root, StringComparison.OrdinalIgnoreCase) && !isGuard(r.pid)) return true;
             }
         }
         catch { }
         return false;
+    }
+
+    // R67 C#：守护小进程（同一个 exe 带 --guard）不算“另一个指挥舱”：它开着一个带自己进程号的名字
+    static bool isGuard(uint pid)
+    {
+        try { if (Mutex.TryOpenExisting(Guard.MutexPrefix + pid, out var m)) { m.Dispose(); return true; } } catch { }
+        return false;
+    }
+
+    // 上一个指挥舱意外退出后，它的守护进程可能还在把浏览器窗口放回桌面：等它做完（最多 10 秒），免得和这次启动恢复窗口撞在一起
+    static void waitOldGuards()
+    {
+        try
+        {
+            uint self = (uint)Environment.ProcessId;
+            string root = ROOT.TrimEnd('\\');
+            foreach (var r in SaverNative.snapshot())
+            {
+                if (r.pid == self || !isGuard(r.pid)) continue;
+                string img = W.ProcessImage(r.pid);
+                if (img == "" || !string.Equals(Path.GetDirectoryName(img)?.TrimEnd('\\'), root, StringComparison.OrdinalIgnoreCase)) continue;
+                try { using var p = System.Diagnostics.Process.GetProcessById((int)r.pid); p.WaitForExit(10000); } catch { }
+            }
+        }
+        catch { }
     }
 
     static void registerIpc()
@@ -107,6 +132,13 @@ internal static partial class Core
             MessageBox.Show("另一个指挥舱正在运行（多半是旧版）。两个不能同时开（会抢同一份设置和浏览器资料）：请先退出它，再打开。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
+        waitOldGuards();
+
+        // R67 C#：流畅度相关的运行时设置
+        //  - 垃圾回收尽量不整段停下所有线程（界面线程不会因为回收卡一下）
+        //  - 正则缓存调大：代码里直接写的正则有九十多个，默认只缓存 15 个，用一次就重新解析一次
+        try { System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency; } catch { }
+        Regex.CacheSize = 256;
 
         Js.Init();
         initConfig();
@@ -150,6 +182,20 @@ internal static partial class Core
     {
         try { Directory.CreateDirectory(Path.GetDirectoryName(PID_FILE)); File.WriteAllText(PID_FILE, Environment.ProcessId.ToString()); } catch { }
         log("build", BUILD, buildRun()); log("display", COMPAT_DISPLAY ? "compat (no gpu)" : "gpu");
+        // R67 C#：上次不是正常退出的：记下来，并从 Windows 事件日志里把上次的崩溃 / 卡死记录抄进日志（后台查，不拖慢启动）
+        string previous = CrashInfo.Previous();
+        CrashInfo.Mark($"pid {Environment.ProcessId} started {Js.IsoNow()} build {BUILD} {buildRun()}");
+        if (previous != null)
+        {
+            log("previous run ended unexpectedly", previous);
+            var since = CrashInfo.StartedAt(previous);
+            Js.Fire(Task.Run(() =>
+            {
+                var found = CrashInfo.Events(since);
+                if (found.Count == 0) Log.Write("previous run crash record", "none in the Windows event log (ended by task manager / power loss / Windows shutdown?)");
+                foreach (var line in found) Log.Write("previous run crash record", line);
+            }));
+        }
         log("path check", "root " + (Paths.NON_ASCII.IsMatch(ROOT) ? "cn" : "ascii"), "temp " + (Paths.NON_ASCII.IsMatch(Environment.GetEnvironmentVariable("TEMP") ?? "") ? "cn" : "ascii"));
         // R25：主线程卡住检测（只记日志）：每秒醒一次，醒晚了 2 秒以上记一笔（电脑睡眠醒来也会晚，旁边会有 power suspend / resume）
         setInterval(() =>
@@ -171,6 +217,7 @@ internal static partial class Core
         }
         try { bool ok = RegisterHotKey(hostHwnd, HOTKEY_MARK, 0x0001 /* ALT */ | 0x0002 /* CONTROL */ | 0x4000 /* NOREPEAT */, 'D'); log("health hotkey", ok ? "ok" : "taken"); } catch { }
         startBrowserDragGuard();
+        setInterval(() => { if (!quitting) guardSync(); }, 500);   // R67 C#：窗口清单交给守护进程
         setInterval(() => { if (!quitting) Js.Fire(Js.Catch(refreshSignalHealth())); }, 10000);
         setInterval(() => Js.Fire(pollUnread()), 3000);
         setInterval(() => Js.Fire(navTick()), 1000);   // R42：自己的顶栏（只读当前显示的那个浏览器）

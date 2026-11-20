@@ -29,7 +29,9 @@ internal static partial class Core
             req.Content = new StringContent(body, Encoding.UTF8);
             req.Content.Headers.ContentType = new MediaTypeHeaderValue(headers != null && headers.TryGetValue("Content-Type", out var ctv) ? ctv.Split(';')[0] : "application/json");
         }
-        using var res = await (net ? httpNet : httpLocal).SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token);
+        // R67 C#：走系统代理的请求，代理是在发请求的线程上同步查的（开着“自动检测代理设置”时可能要几秒）：放到后台线程发，界面线程不等
+        using var res = net ? await Task.Run(() => httpNet.SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token))
+                            : await httpLocal.SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token);
         string text = await res.Content.ReadAsStringAsync(cts.Token);
         return new HttpRes { status = (int)res.StatusCode, ok = res.IsSuccessStatusCode, body = text, url = res.RequestMessage?.RequestUri?.ToString() ?? url };
     }
@@ -299,7 +301,7 @@ internal static partial class Core
             {
                 hy.step = label; hy.done = 0; hy.total = 0; hyPush(true);
                 using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                using var res = await httpNet.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hy.abort.Token);
+                using var res = await Task.Run(() => httpNet.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hy.abort.Token));
                 if (!res.IsSuccessStatusCode) throw new Exception("服务器返回 " + (int)res.StatusCode);
                 hy.total = res.Content.Headers.ContentLength ?? 0;
                 await using (var output = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, true))

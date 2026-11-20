@@ -21,6 +21,9 @@
 - 卸载：开始菜单“卸载出海指挥舱”或 Windows 设置 → 应用。程序文件照常删；你的资料（设置、分身、客户跟进、备份、日志）默认留着，问过你才删，而且只删指挥舱自己的那几样。
 - 同一个文件夹里不能同时开两个指挥舱（会抢同一份设置和浏览器资料）：新版发现另一个在跑会提示后退出。
 - 出了问题：设置 → 导出诊断包，或者把安装文件夹里的 `commander.log` 发过来。
+- 任务管理器里会看到两个“出海指挥舱”：一个是主程序，另一个是**守护小进程**（同一个 exe 带 `--guard` 启动）。它跑全局鼠标钩子（浏览器标题栏拖动联动），
+  并守着嵌进来的浏览器窗口：指挥舱万一崩溃 / 被结束，它把浏览器恢复成普通的带标题栏的窗口，不会留下没顶栏、拖不动的浏览器。
+- 上次没正常退出的话，下次打开会在 `commander.log` 里记下，并把 Windows 事件日志里上次的崩溃 / 卡死原因抄进来（`previous run crash record`）。
 
 需要：Windows 10 / 11 64 位；微软 Edge WebView2 运行库（Windows 11 自带，Windows 10 一般也装了；没有的话启动时会提示）。
 
@@ -33,7 +36,7 @@
 装了 .NET 8 SDK 的 Windows 上也可以只编主程序：
 
 ```
-dotnet publish BeyondShell.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+dotnet publish BeyondShell.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishReadyToRun=true -o publish
 ```
 
 ## 代码怎么对照

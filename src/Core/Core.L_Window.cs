@@ -98,6 +98,7 @@ internal static partial class Core
     public static void OnHostMovedOrResized(bool resized)
     {
         if (mainWin == null) return;
+        fineTimers(!away());
         scheduleLayout();
         if (resized) { clearTimeout(repaintTimer); repaintTimer = setTimeout(() => repaint(activeTab()), 350); }
     }
@@ -127,7 +128,22 @@ internal static partial class Core
     static void finishExit()
     {
         stopBrowserDragGuard();
-        foreach (var t in tabs) { try { if (t.lifted && !W.IsHungAppWindow(t.hwnd)) lowerNow(t, "quit"); } catch { } }   // R59；R66：卡死的不等它
+        // R67 C#：正常退出时窗口都已经关掉了。还有没关掉的（45 秒没关完就直接退的那种）：不再收回指挥舱里跟着一起被销毁，
+        // 而是放回桌面变成普通窗口（正在看的照常显示，其余最小化到任务栏），浏览器自己的数据不会因为窗口被销毁而来不及保存
+        try
+        {
+            guardSync();
+            string left = guardSnap;
+            if (left != "")
+            {
+                List<string> notes = null;
+                var th = new Thread(() => { try { notes = Guard.Rescue(left, 500); } catch { } }) { IsBackground = true, Name = "quit-release" };
+                th.Start();
+                if (!th.Join(5000)) log("quit release timed out");
+                if (notes != null) foreach (var n in notes) log("quit release", n);
+            }
+        }
+        catch (Exception e) { log("quit release", e.Message); }
         try { bgSaver?.restoreAll(); } catch { }   // R55：把降下来的优先级都恢复
         try { if (navDirty && string.IsNullOrEmpty(pendingRestore)) saveConfig(); } catch { }
         Log.FlushSync();
@@ -141,6 +157,9 @@ internal static partial class Core
             Log.FlushSync();
         }
         try { workspaceTray.Dispose(); } catch { }
+        CrashInfo.Clear();   // 正常退出：下次打开不用查上次为什么退出
+        guardFinish();
+        Log.FlushSync();
         // 收尾时你又点开了指挥舱 / 装了更新 / 恢复了备份：收完重新打开。新的那个先等这个退干净（照 app.relaunch），不然撞上“只开一个”就直接退了
         if (relaunchAfterQuit) { try { Process.Start(new ProcessStartInfo { FileName = Paths.EXE, UseShellExecute = false, WorkingDirectory = ROOT, ArgumentList = { "--after", Environment.ProcessId.ToString() } }); } catch { } }
         Environment.Exit(0);

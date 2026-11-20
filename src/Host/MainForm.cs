@@ -193,11 +193,14 @@ internal sealed class MainForm : Form
         catch { }
     }
 
-    public void ToggleMaximize() { if (WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal; else WindowState = FormWindowState.Maximized; }
-    public void Minimize() => WindowState = FormWindowState.Minimized;
-    public void Maximize() => WindowState = FormWindowState.Maximized;
-    public void Unmaximize() => WindowState = FormWindowState.Normal;
-    public void RestoreWin() { if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; }
+    // 最小化 / 最大化 / 还原：先让浮起来的浏览器回到指挥舱里面（Core.OnHostStateChanging），它就跟着指挥舱一起缩放、一起出现，
+    // 不会留在原地、露在指挥舱外面，或者还原后过一会儿才冒出来。直接用系统的 ShowWindow：
+    // “还原”回到最小化之前的样子（之前是最大化就还是最大化），不像 WindowState = Normal 那样把最大化也丢了。
+    public void ToggleMaximize() { if (IsMaximized) Unmaximize(); else Maximize(); }
+    public void Minimize() { if (IsDestroyed || IsMinimized) return; Core.OnHostStateChanging("min"); W.ShowWindow(Handle, W.SW.MINIMIZE); }
+    public void Maximize() { if (IsDestroyed || IsMaximized) return; Core.OnHostStateChanging("max"); W.ShowWindow(Handle, W.SW.MAXIMIZE); }
+    public void Unmaximize() { if (IsDestroyed || !IsMaximized) return; Core.OnHostStateChanging("restore"); W.ShowWindow(Handle, W.SW.RESTORE); }
+    public void RestoreWin() { if (!IsDestroyed && IsMinimized) W.ShowWindow(Handle, W.SW.RESTORE); }
     public void ShowInactive() { if (!Visible) { W.ShowWindow(Handle, W.SW.SHOWNOACTIVATE); Visible = true; } }
 
     // ---- 无边框（照 frame:false）：把标题栏去掉，左右下保留系统的透明拖拽边（Aero 贴边照常）
@@ -207,6 +210,11 @@ internal sealed class MainForm : Form
 
     [StructLayout(LayoutKind.Sequential)]
     struct NCCALCSIZE_PARAMS { public W.RECT r0, r1, r2; public nint lppos; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct WINDOWPOS { public nint hwnd, after; public int x, y, cx, cy; public uint flags; }
+    const int WM_WINDOWPOSCHANGING = 0x0046;
+    const int SC_MINIMIZE = 0xF020, SC_MAXIMIZE = 0xF030, SC_RESTORE = 0xF120;
+    const uint SWP_STATECHANGED = 0x8000;   // 系统内部用的标记：这次挪动是最小化 / 最大化 / 还原
 
     [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(nint hwnd, int flags);
     [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(nint hwnd);
@@ -248,6 +256,23 @@ internal sealed class MainForm : Form
                 base.WndProc(ref m);
                 Core.OnInputLangChange((long)m.WParam, (long)m.LParam);
                 return;
+            // 任务栏点一下、Win+↓、任务栏缩略图菜单……系统要最小化 / 最大化 / 还原指挥舱：动之前先把浮起来的浏览器收回来
+            case (int)W.WM_SYSCOMMAND:
+                {
+                    int sc = (int)((long)m.WParam & 0xFFF0);
+                    if (sc == SC_MINIMIZE) Core.OnHostStateChanging("min");
+                    else if (sc == SC_MAXIMIZE) Core.OnHostStateChanging("max");
+                    else if (sc == SC_RESTORE && IsMaximized) Core.OnHostStateChanging("restore");
+                }
+                break;
+            // 兜底：别的途径（显示桌面、Win+M 等）改状态时也一样
+            case WM_WINDOWPOSCHANGING:
+                if (m.LParam != 0)
+                {
+                    var wp = Marshal.PtrToStructure<WINDOWPOS>(m.LParam);
+                    if ((wp.flags & SWP_STATECHANGED) != 0) Core.OnHostStateChanging("state");
+                }
+                break;
             case (int)W.WM_ENTERSIZEMOVE:
                 Core.OnEnterSizeMove();
                 break;
@@ -303,7 +328,7 @@ internal sealed class MainForm : Form
         if (!Core.quitting)
         {
             e.Cancel = true;
-            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            RestoreWin();
             Send("askQuit", null);
             return;
         }

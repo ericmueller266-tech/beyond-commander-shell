@@ -25,7 +25,8 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET
+      # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET。
+      # ReadyToRun：编译时就把代码翻成机器码，第一次点某个功能时不用现场编译（第一次右键、第一次打开某个弹窗不再顿一下）
       - name: Publish
         run: >
           dotnet publish BeyondShell.csproj
@@ -34,6 +35,7 @@ jobs:
           --self-contained true
           -p:PublishSingleFile=true
           -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:PublishReadyToRun=true
           -p:InformationalVersion=67.0.${{ github.run_number }}
           -o publish
 
