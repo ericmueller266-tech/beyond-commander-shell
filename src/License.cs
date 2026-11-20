@@ -23,9 +23,9 @@ internal sealed class License
     // 公钥是否已配好（和占位串区分）
     public static bool Enabled => !string.IsNullOrEmpty(PublicKeyB64) && PublicKeyB64 != Placeholder;
 
-    // 是否真的拦。先留 false：装上不拦人，不打扰你调流畅度；签发工具照样能用、公钥已对上。
-    // 你说一声“开授权”，把这里改成 true 重新编译即可（编进程序里的开关，不是放文件，改不了、绕不过）。
-    public const bool Enforce = false;
+    // 是否真的拦。true = 开始拦人：没有有效授权码的，一打开就弹激活窗口。
+    // 编进程序里的开关，不是放文件，客户那边改不了、绕不过。要暂时关掉就改回 false 重编。
+    public const bool Enforce = true;
     public static bool Active => Enabled && Enforce;
 
     public sealed class Info
