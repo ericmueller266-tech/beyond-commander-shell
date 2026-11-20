@@ -131,6 +131,7 @@ internal sealed class Health
     sealed record Rule(System.Text.RegularExpressions.Regex re, string kind, Func<System.Text.RegularExpressions.Match, string> level, Func<System.Text.RegularExpressions.Match, string> text);
     static Rule R(string re, string kind, string level, string text) => new(new(re), kind, _ => level, _ => text);
     static Rule R(string re, string kind, Func<System.Text.RegularExpressions.Match, string> level, Func<System.Text.RegularExpressions.Match, string> text) => new(new(re), kind, level, text);
+    static Rule R(string re, string kind, string level, Func<System.Text.RegularExpressions.Match, string> text) => new(new(re), kind, _ => level, text);
 
     static readonly Rule[] LOG_RULES =
     {

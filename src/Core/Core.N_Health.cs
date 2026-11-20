@@ -1,0 +1,173 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+
+namespace BeyondShell;
+
+// main.js 第 4155~4250 行：R58 指挥舱体检（每 5 秒量一次内存、CPU、浏览器窗口有没有响应）
+internal static partial class Core
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct MEMORYSTATUSEX { public uint dwLength, dwMemoryLoad; public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual; }
+    [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX m);
+    [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+
+    static (ulong free, ulong total) memNow()
+    {
+        var m = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+        return GlobalMemoryStatusEx(ref m) ? (m.ullAvailPhys, m.ullTotalPhys) : (0UL, 0UL);
+    }
+
+    // 整台电脑的 CPU（照 health.js 的 cpuSampler：两次之间的差）
+    static (long idle, long total)? cpuPrev;
+    static int? healthCpu()
+    {
+        if (!GetSystemTimes(out long idle, out long kernel, out long user)) return null;
+        long total = kernel + user;   // kernel 里已经含 idle
+        int? r = cpuPrev != null && total > cpuPrev.Value.total ? (int)Math.Round(100 * (1 - (double)(idle - cpuPrev.Value.idle) / (total - cpuPrev.Value.total))) : null;
+        cpuPrev = (idle, total); return r;
+    }
+
+    // 指挥舱自己的 CPU（照 app.getAppMetrics：本进程 + 界面那几个 WebView2 进程）
+    static (TimeSpan cpu, long at)? appCpuPrev;
+    static int? appCpuNow()
+    {
+        try
+        {
+            var me = Process.GetCurrentProcess();
+            var cpu = me.TotalProcessorTime;
+            long at = Now;
+            int? r = appCpuPrev != null && at > appCpuPrev.Value.at ? (int)Math.Round((cpu - appCpuPrev.Value.cpu).TotalMilliseconds * 100.0 / (at - appCpuPrev.Value.at) / Math.Max(1, Environment.ProcessorCount)) : null;
+            appCpuPrev = (cpu, at); return r;
+        }
+        catch { return null; }
+    }
+
+    sealed class HealthNow { public (ulong free, ulong total, double pct)? mem; public int? cpu, appCpu; public List<string> hung = new(); public long at; }
+    static readonly HealthNow healthNow = new();
+    static int healthCpuHigh, healthAppHigh; static string healthLevelSent = "ok";
+    static readonly long appStartedAt = Js.Now;
+
+    static void healthSample()
+    {
+        try
+        {
+            var (free, total) = memNow(); double pct = total > 0 ? (double)free / total : 1;
+            healthNow.mem = (free, total, pct);
+            if (pct < 0.08) Health.Mon.Add("memory", "bad", "电脑内存快满了（只剩 " + (free / 1073741824.0).ToString("0.0") + " GB）——这时最容易整机卡死，可以关掉几个不用的窗口");
+            else if (pct < 0.15) Health.Mon.Add("memory", "warn", "电脑内存紧张（只剩 " + (free / 1073741824.0).ToString("0.0") + " GB）");
+            var cpu = healthCpu(); healthNow.cpu = cpu;
+            healthCpuHigh = cpu != null && cpu >= 90 ? healthCpuHigh + 1 : 0;
+            if (healthCpuHigh == 3) Health.Mon.Add("cpu", "warn", "电脑 CPU 连续 15 秒以上满载（" + cpu + "%）");
+            var appCpu = appCpuNow(); healthNow.appCpu = appCpu;
+            healthAppHigh = appCpu != null && appCpu >= 25 ? healthAppHigh + 1 : 0;
+            if (healthAppHigh == 3) Health.Mon.Add("app-cpu", "warn", "指挥舱自己占 CPU 偏高（" + appCpu + "%）");
+            healthNow.hung = new List<string>();
+            foreach (var t in tabs) if (W.IsWindow(t.hwnd) && W.IsHungAppWindow(t.hwnd)) { string n = !string.IsNullOrEmpty(t.name) ? t.name : t.type; healthNow.hung.Add(n); Health.Mon.Add("hung", "bad", "「" + n + "」没响应（卡住了）"); }
+            healthNow.at = Now;
+            string lv = Health.Mon.Level();
+            if (lv != healthLevelSent || healthDirty) { healthLevelSent = lv; healthDirty = false; try { push(); } catch { } }
+        }
+        catch { /* 体检本身出错不影响别的 */ }
+    }
+
+    // R61：“桌面突然黑一秒”最常见的原因是显卡驱动被 Windows 重置（系统日志 Display 4101）。每 10 分钟查一次最近 2 天的
+    sealed class GpuReset { public long at; public List<string> list = new(); public bool busy; }
+    static readonly GpuReset gpuReset = new();
+    static async Task checkGpuResets()
+    {
+        if (gpuReset.busy || Now - gpuReset.at < 600000) return;
+        gpuReset.busy = true;
+        try
+        {
+            string ps = "try { Get-WinEvent -FilterHashtable @{LogName='System'; Id=4101; StartTime=(Get-Date).AddDays(-2)} -MaxEvents 50 -ErrorAction Stop | ForEach-Object { $_.TimeCreated.ToUniversalTime().ToString('o') } } catch { }";
+            string output = await run("powershell.exe", new[] { "-NoProfile", "-NonInteractive", "-Command", ps }, 60000);
+            gpuReset.at = Now;
+            var list = Regex.Split(output, "\r?\n").Select(x => x.Trim()).Where(x => Regex.IsMatch(x, @"^\d{4}-\d\d-\d\dT")).Take(50).ToList();
+            var fresh = list.Where(x => !gpuReset.list.Contains(x)).ToList();
+            gpuReset.list = list;
+            foreach (var x in fresh)
+                if (DateTimeOffset.TryParse(x, out var when) && when.ToUnixTimeMilliseconds() > appStartedAt)
+                { Health.Mon.Add("gpu-reset", "bad", "显卡驱动被 Windows 重置了一次（屏幕会黑一下）。多半是显卡负担太重或驱动老：可以更新显卡驱动，或在设置里把背景改成静止"); log("gpu reset", x); healthDirty = true; }
+        }
+        finally { gpuReset.busy = false; }
+    }
+
+    static string gbStr(double n) => (n / 1073741824.0).ToString("0.0") + " GB";
+
+    static object healthSnapshot()
+    {
+        var checks = new List<object>();
+        var m = healthNow.mem;
+        if (m != null) checks.Add(new { id = "mem", name = "电脑内存", level = m.Value.pct < 0.08 ? "bad" : m.Value.pct < 0.15 ? "warn" : "ok", text = "可用 " + gbStr(m.Value.free) + " / 共 " + gbStr(m.Value.total) + (m.Value.pct < 0.15 ? "。内存不够时最容易整机卡死，关掉几个不用的窗口或程序" : ""), fix = m.Value.pct < 0.15 ? "taskmgr" : "" });
+        checks.Add(new { id = "cpu", name = "CPU", level = healthNow.cpu >= 90 ? "warn" : "ok", text = "整台电脑 " + (healthNow.cpu?.ToString() ?? "…") + "%，其中指挥舱自己 " + (healthNow.appCpu?.ToString() ?? "…") + "%（浏览器窗口另算）", fix = healthNow.cpu >= 90 ? "taskmgr" : "" });
+        int open = tabs.Count(t => t.type is "chrome" or "ads" or "bit");
+        checks.Add(new { id = "win", name = "浏览器窗口", level = healthNow.hung.Count > 0 ? "bad" : "ok", text = healthNow.hung.Count > 0 ? "没响应：" + string.Join("、", healthNow.hung) : "开着 " + open + " 个，都有响应" });
+        var t0 = activeTab();
+        string fw = hostHwnd != 0 && W.GetForegroundWindow() == hostHwnd ? focusWhere(t0) : "";
+        checks.Add(new { id = "focus", name = "键盘焦点", level = "ok", text = "现在：" + focusText(fw) + "（打开体检时焦点在体检窗口上是正常的，看下面的“最近焦点”）" });
+        var bl = bgSaver != null ? tabs.GroupBy(x => x.key ?? "").Select(g => bgSaver.levelOf(g.Last().windowPid)).ToList() : new List<string>();
+        checks.Add(new { id = "saver", name = "后台省电", level = "ok", text = bgSaver == null ? "这台电脑上用不了" : config.bgSaver == false ? "已关闭" : "开着：" + bl.Count(x => x == "saving") + " 个窗口在省电，" + bl.Count(x => x == "deep") + " 个深度静默", fix = bgSaver != null && config.bgSaver != false ? "saverOff" : "" });
+        { var lt = activeTab(); checks.Add(new { id = "imelift", name = "输入法兼容", level = "ok", text = lt == null ? "现在在首页" : lt.lifted ? "当前浏览器是独立窗口，输入法按正常浏览器处理" : "当前浏览器还是子窗口（点进网页后会换成独立窗口）" }); }
+        {
+            List<string> by(string s) => tabs.Where(x => (x.type is "chrome" or "ads" or "bit") && x.patchHealth == s).Select(x => !string.IsNullOrEmpty(x.name) ? x.name : x.type).ToList();
+            var off = by("offline"); var part = by("partial"); var unk = by("unknown");
+            checks.Add(new
+            {
+                id = "patch", name = "补丁状态", level = off.Count > 0 || part.Count > 0 ? "bad" : "ok",
+                text = (off.Count > 0 ? "没启用：" + string.Join("、", off) + "。" : "") + (part.Count > 0 ? "页面部分没就绪（刷新那个聊天页）：" + string.Join("、", part) + "。" : "") +
+                    (unk.Count > 0 ? "暂时查不到：" + string.Join("、", unk) + "（补丁后台闲着会休眠，点进去用一下就会刷新，一般不用管）。" : "") + (off.Count == 0 && part.Count == 0 && unk.Count == 0 ? "所有浏览器窗口的翻译补丁都正常" : ""),
+            });
+        }
+        {
+            int c(string k) => trHealth.counts.Count(x => x.kind == k && Now - x.at < 1800000);
+            int leak = c("leak"), site = c("site"), fail = c("fail"), blocked = c("blocked");
+            checks.Add(new
+            {
+                id = "translate", name = "翻译补丁", level = leak > 0 || site > 0 ? "bad" : fail > 0 ? "warn" : "ok",
+                text = (leak > 0 ? "中文发出去了 " + leak + " 条；" : "") + (site > 0 ? "网站改版禁止发送 " + site + " 次；" : "") + (fail > 0 ? "翻译失败 " + fail + " 次；" : "") + (blocked > 0 ? "拦下中文 " + blocked + " 次；" : "") +
+                    (leak > 0 || site > 0 || fail > 0 || blocked > 0 ? "（最近 30 分钟，具体哪个窗口看下面“最近发生的”）" : "最近 30 分钟没有翻译失败，也没有中文发出去"),
+            });
+        }
+        {
+            var top = topMemory(5); double sum = res.mem.Values.Sum(x => x.priv);
+            checks.Add(new
+            {
+                id = "bmem", name = "浏览器内存", level = res.guardOn ? "bad" : "ok",
+                text = res.memAt == 0 ? "还没量（每 30 秒量一次）" : (res.guardOn ? "内存快满，已让后台窗口紧急让出内存。" : "") + "浏览器窗口一共占 " + gb(sum) + (top.Count > 0 ? "；最多的：" + string.Join("、", top.Select(t => "「" + (!string.IsNullOrEmpty(t.name) ? t.name : t.type) + "」" + gb(res.mem[t.key].priv))) : ""),
+            });
+            int frozen = tabs.Count(t => t.frozen); if (frozen > 0) checks.Add(new { id = "frozen", name = "冻结的窗口", level = "ok", text = frozen + " 个深度静默的窗口已冻结（不占 CPU、不收新消息，切回去马上解冻）" });
+        }
+        string gpuLast = "";
+        if (gpuReset.list.Count > 0 && DateTimeOffset.TryParse(gpuReset.list[0], out var g0)) gpuLast = g0.ToLocalTime().ToString("yyyy/M/d HH:mm:ss");
+        checks.Add(new { id = "gpu", name = "显卡驱动", level = gpuReset.list.Count > 0 ? "warn" : "ok", text = gpuReset.at == 0 ? "还没查（打开指挥舱 1 分钟后查）" : gpuReset.list.Count > 0 ? "最近 2 天被 Windows 重置过 " + gpuReset.list.Count + " 次（屏幕黑一下就是这个），最近一次 " + gpuLast + "。可以更新显卡驱动，或在设置里把背景改成静止" : "最近 2 天没有被重置过" });
+        {
+            bool installed = hy.installed, running = hy.running, starting = hy.starting;
+            checks.Add(new { id = "hy", name = "本地混元翻译", level = installed && !running && !starting ? "warn" : "ok", text = !installed ? "没下载（用的是在线翻译）" : running ? (hy.busy ? "运行中，正在翻译" : "运行中") : starting ? "正在启动" : "没在运行" + (!string.IsNullOrEmpty(hy.error) ? "：" + hy.error : "") });
+        }
+        int stalls = Health.Mon.List().Where(x => x.kind == "stall" && Now - x.last < 600000).Sum(x => x.count);
+        checks.Add(new { id = "stall", name = "指挥舱卡顿", level = stalls > 0 ? "warn" : "ok", text = stalls > 0 ? "最近 10 分钟卡住过 " + stalls + " 次" : "最近 10 分钟没有卡住" });
+        return new
+        {
+            checks, level = Health.Mon.Level(),
+            issues = Health.Mon.List().Take(80).Select(x => new { x.kind, x.level, x.text, x.detail, x.first, x.last, x.count }).ToList(),
+            focus = focusHistory.AsEnumerable().Reverse().Select(f => new { at = f.at, text = focusText(f.where) }).ToList(),
+        };
+    }
+
+    // Ctrl+Alt+D：小框出现、输入法不对的那一刻按一下
+    static bool healthMark(string how)
+    {
+        try
+        {
+            nint fg = W.GetForegroundWindow(); var t = activeTab();
+            string where = hostHwnd != 0 && fg == hostHwnd ? focusWhere(t) : "";
+            string fgText = fg == 0 ? "没有" : fg == hostHwnd ? "指挥舱" : (t != null && W.IsChild(hostHwnd, fg)) ? "指挥舱里的浏览器" : "别的程序";
+            log("user mark", how, where != "" ? where : "commander-not-foreground", t != null ? "tab " + t.type : "home");
+            Health.Mon.Add("mark", "info", "你记下了这一刻：最前面的是" + fgText + "；键盘焦点" + focusText(where), string.Join(" → ", focusHistory.Skip(Math.Max(0, focusHistory.Count - 4)).Select(f => focusText(f.where))));
+            healthDirty = true; try { push(); } catch { }
+            return true;
+        }
+        catch { return false; }
+    }
+}

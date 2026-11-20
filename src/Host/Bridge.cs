@@ -13,6 +13,7 @@ internal sealed class A
     public string S(int i) => J.Str(this[i]);                   // 没有 = null
     public string Str(int i) => J.Str(this[i]) ?? "";          // String(x ?? '') 的样子（null/undefined → ''）
     public double N(int i) => J.Num(this[i]);                   // 不是数 = NaN
+    public double N0(int i) { double d = N(i); return double.IsFinite(d) ? d : 0; }   // Number(x) || 0
     public bool T(int i) => J.Truthy(this[i]);                  // !!x
     public bool IsBool(int i) => J.IsTrue(this[i]) || J.IsFalse(this[i]);
     public bool IsTrue(int i) => J.IsTrue(this[i]);
@@ -46,6 +47,7 @@ internal static class Bridge
             var prop = task.GetType().GetProperty("Result", BindingFlags.Public | BindingFlags.Instance);
             r = prop?.GetValue(task);
             if (r != null && r.GetType().Name == "VoidTaskResult") r = null;
+            if (r is Task) r = null;   // 返回的是“还在跑的事”（照 JS 里把 Promise 交回界面：拿不到内容）
         }
         return r;
     }

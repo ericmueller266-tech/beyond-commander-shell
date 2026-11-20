@@ -55,6 +55,7 @@ internal sealed class Tab
     public bool embedWarned;
 
     // ---- 显示 / 摆放
+    public bool frozenKnown;
     public bool deferred, parked, pendingReveal, lifted, liftBusy, frozen, frozenBusy, nativeBar, gestureHidden, hideAfterSwitch, tooBig;
     public bool? wantShown;
     public long pendingRevealAt, selectAt, pickedAt, busyUntil, revealedAt, placedAt, prewarmAt, liftedAt, liftFailAt, lowerAt, hideAfterSwitchAt;
@@ -77,7 +78,7 @@ internal sealed class Tab
     public bool settled;
     public JsTimer sizeCheckTimer, nudgeTimer;
     public JsonNode vpInfo;
-    public JsonNode liftExpect;
+    public Rc liftExpectR;
 
     // ---- 标题栏右上角那块（剪掉的按钮区）
     public int? capH;
@@ -123,7 +124,7 @@ internal sealed class Tab
     // ---- 其它
     public long unreadZeroSince;
     public long themeWrongAt;
-    public string themeCheckFor;
+    public long? themeCheckFor;
     public (string key, long at)? lastFixV;
     public object switchStatObj;
     public (nint focus, long layout, int native)? inputModeSampleV;

@@ -1,0 +1,203 @@
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+
+namespace BeyondShell;
+
+// main.js 第 5640~5731 行：托盘、启动（照 app.whenReady 里的顺序）
+internal static partial class Core
+{
+    // The tray is created only when requested, before the host is hidden.
+    static readonly WorkspaceTray workspaceTray = new(() => mainWin, () => quitting, hideTrayMembers, () => layout(), () => Js.Fire(shutdown()), () => toast("系统托盘暂不可用，指挥舱保持打开。", "warn"));
+    static void hideTrayMembers()
+    {
+        windowGroup?.Cancel(); placementQueue?.Clear(); pendingActivationId = null;
+        finishMenu(null);
+        foreach (var t in tabs)
+        {
+            if (t.hwnd == 0 || !W.IsWindow(t.hwnd)) continue;
+            t.wantShown = false;
+            W.ShowWindowAsync(t.hwnd, W.SW.HIDE);
+        }
+    }
+
+    // R63 兼容显示模式：有的电脑（显卡驱动 / 显示器）在指挥舱显示着时整个屏幕会黑一下。打开后指挥舱自己的界面不用显卡画
+    // （嵌在里面的浏览器是别的程序，不受影响）。只能在启动前定，所以改了要重启指挥舱。
+    static bool COMPAT_DISPLAY;
+
+    static PatchMonitor patchMonitor;
+    static Mutex singleInstance;
+    const string SHOW_EVENT = @"Local\BeyondCommanderShell-Show";
+
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(nint hwnd, int id, uint mods, uint vk);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(nint hwnd, int id);
+    const int HOTKEY_MARK = 1;
+
+    // 整台电脑多久没有键盘、鼠标操作（秒）：照 powerMonitor.getSystemIdleTime()
+    static double systemIdleSeconds()
+    {
+        var li = new W.LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<W.LASTINPUTINFO>() };
+        if (!W.GetLastInputInfo(ref li)) return 0;
+        return Math.Floor(unchecked(W.GetTickCount() - li.dwTime) / 1000.0);
+    }
+
+    // R24：电脑锁屏或睡眠时自动锁上（在锁屏设置里开关）
+    public static void OnSystemLock() { try { appLock?.SystemEvent("system lock"); } catch { } }
+    public static void OnSuspend() { log("power suspend"); try { appLock?.SystemEvent("suspend"); } catch { } }
+    public static void OnResume() { log("power resume"); stallTick = Now; }
+    // R58：Ctrl+Alt+D 记下此刻（小框出现、输入法不对时按，不用点别处）
+    public static void OnHotKey(int id) { if (id == HOTKEY_MARK) healthMark("hotkey"); }
+
+    // Electron 版就在同一个文件夹里开着：两个一起开会抢同一份设置、同一批浏览器资料
+    static bool electronRunningHere()
+    {
+        try
+        {
+            foreach (var r in SaverNative.snapshot())
+            {
+                if (!string.Equals(r.exe, "出海指挥舱.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                string img = W.ProcessImage(r.pid);
+                if (img != "" && string.Equals(Path.GetDirectoryName(img)?.TrimEnd('\\'), ROOT.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    static void registerIpc()
+    {
+        registerIpc1(); registerIpc2(); registerIpcTheme(); registerIpcMaint(); registerIpcMenu();
+    }
+
+    public static void Main(string[] args)
+    {
+        // Check before the singleton lock, session restore, native hooks, or service startup.
+        try
+        {
+            if (DeviceGuard.Blocked(Dns.GetHostName(), Environment.GetEnvironmentVariable("COMPUTERNAME")))
+            {
+                MessageBox.Show("此设备已被禁止启动指挥舱。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Environment.Exit(23); return;
+            }
+        }
+        catch
+        {
+            MessageBox.Show("无法读取设备限制或本机名称，请重新安装完整补丁。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Environment.Exit(1); return;
+        }
+
+        // 只开一个：已经开着就把那个叫出来（照 requestSingleInstanceLock / second-instance）
+        singleInstance = new Mutex(true, @"Local\BeyondCommanderShell", out bool first);
+        if (!first)
+        {
+            try { using var ev = EventWaitHandle.OpenExisting(SHOW_EVENT); ev.Set(); } catch { }
+            return;
+        }
+        if (electronRunningHere())
+        {
+            MessageBox.Show("旧版指挥舱（出海指挥舱.exe）正在运行。两个版本不能同时开（会抢同一份设置和浏览器资料）：请先退出它，再打开这个版本。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        Js.Init();
+        initConfig();
+        try { initAppLock(); }
+        catch (Exception e)
+        {
+            MessageBox.Show(e.Message, "指挥舱锁屏设置无法读取", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            Environment.Exit(1); return;
+        }
+        Log.OnHealthDirty = () => healthDirty = true;
+        COMPAT_DISPLAY = config.compatDisplay == true;
+        // R55：后台省电（没在看的浏览器窗口降低优先级，照常收消息）。R56c：电脑卡死后先停掉“让出内存”，只保留降优先级
+        try { bgSaver = new BackgroundSaver(a => log(a), () => { try { push(); } catch { } }, deepTrimAfterMs: long.MaxValue); log("background saver", "ready"); }
+        catch (Exception e) { log("background saver unavailable", e.Message); }
+        registerIpc();
+
+        // main.js 加载时就开始的几个循环
+        startPoll();
+        setInterval(healthSample, 5000);
+        setTimeout(() => Js.Fire(checkGpuResets()), 60000); setInterval(() => Js.Fire(checkGpuResets()), 600000);
+        setInterval(() => Js.Fire(Js.Catch(trHealthTick())), 20000);
+
+        // 第二次打开：把已经开着的叫出来；正在退出的话，退完再重新打开
+        var show = new EventWaitHandle(false, EventResetMode.AutoReset, SHOW_EVENT);
+        var listener = new Thread(() =>
+        {
+            while (true)
+            {
+                try { show.WaitOne(); } catch { return; }
+                Js.Post(() => { if (quitting) { relaunchAfterQuit = true; return; } workspaceTray.Restore(); });
+            }
+        }) { IsBackground = true, Name = "second-instance" };
+        listener.Start();
+
+        Log.MainLoaded = true;   // 到这里 main.js 加载完了：之后漏掉的错误只记日志
+        Js.Post(() => Js.Fire(WhenReady()));
+        Application.Run();
+    }
+
+    static async Task WhenReady()
+    {
+        try { Directory.CreateDirectory(Path.GetDirectoryName(PID_FILE)); File.WriteAllText(PID_FILE, Environment.ProcessId.ToString()); } catch { }
+        log("build", BUILD); log("display", COMPAT_DISPLAY ? "compat (no gpu)" : "gpu");
+        log("path check", "root " + (Paths.NON_ASCII.IsMatch(ROOT) ? "cn" : "ascii"), "temp " + (Paths.NON_ASCII.IsMatch(Environment.GetEnvironmentVariable("TEMP") ?? "") ? "cn" : "ascii"));
+        // R25：主线程卡住检测（只记日志）：每秒醒一次，醒晚了 2 秒以上记一笔（电脑睡眠醒来也会晚，旁边会有 power suspend / resume）
+        setInterval(() =>
+        {
+            long now = Now, late = now - stallTick - 1000; stallTick = now;
+            if (late >= 2000 && !quitting) log("main thread stall", late, "ms", "longest measured native", lastNative != "" ? lastNative : "-", longestNativeMs, "ms", "windows", tabs.Count, "pending", pending.Count);
+            lastNative = ""; longestNativeMs = 0;
+        }, 1000);
+        setInterval(() => { try { appLock.Idle(systemIdleSeconds()); } catch { } }, 15000);   // R24：离开电脑一会儿自动锁上
+        traceStartupForeground();
+        createWindow();
+        try { bool ok = RegisterHotKey(hostHwnd, HOTKEY_MARK, 0x0001 /* ALT */ | 0x0002 /* CONTROL */ | 0x4000 /* NOREPEAT */, 'D'); log("health hotkey", ok ? "ok" : "taken"); } catch { }
+        startBrowserDragGuard();
+        setInterval(() => { if (!quitting) Js.Fire(Js.Catch(refreshSignalHealth())); }, 10000);
+        setInterval(() => Js.Fire(pollUnread()), 3000);
+        setInterval(() => Js.Fire(navTick()), 1000);   // R42：自己的顶栏（只读当前显示的那个浏览器）
+        // Read extension-level evidence over the connection already owned by this session.
+        patchMonitor = new PatchMonitor(
+            extensionId: Regex.Match(HOME_URL, "^chrome-extension://([^/]+)/").Groups[1].Value,
+            connection: navConn,
+            isCurrent: t => !quitting && tabs.Contains(t),
+            changed: (t, status, alert) =>
+            {
+                t.patchHealth = status;
+                push();
+                if (!string.IsNullOrEmpty(alert)) toast($"「{t.name}」{alert}", status == "ready" ? "ok" : "warn");
+            },
+            // R64：没在看的窗口，冻结 / 深度静默的先不查（查一次会把补丁后台叫醒）；确认正常过的、在后台的 5 分钟查一次
+            shown: t => !away() && activeTab() == t,
+            sleeping: t => t.frozen || (bgSaver != null && bgSaver.levelOf(t.windowPid) == "deep"));
+        // R64：启动恢复那一阵先不查补丁、不同步客户跟进（每个都要连进浏览器），等窗口都开好了再查
+        setInterval(() => { if (!quitting && !restoringSession) Js.Fire(patchMonitor.tick(tabs)); }, 4000);
+        setTimeout(() => Js.Fire(crmSyncTick()), 8000); setInterval(() => { if (!restoringSession) Js.Fire(crmSyncTick()); }, 15000);   // R48：客户跟进跨浏览器同步
+        // R55：每 10 秒看一次哪些浏览器窗口在后台：切走 15 秒后降低优先级（常用的不降；深度静默的再低一档）
+        setInterval(() =>
+        {
+            if (bgSaver == null || quitting) return;
+            try { bgSaver.setEnabled(config.bgSaver != false, tabs); bgSaver.tick(tabs, away() ? null : activeTab(), config.bgModes ?? new Dictionary<string, string>()); }
+            catch (Exception e) { log("background saver", e.Message); }
+        }, 10000);
+        setTimeout(() => Js.Fire(Js.Catch(resourceTick())), 15000); setInterval(() => Js.Fire(Js.Catch(resourceTick())), 30000);   // R60：资源优化
+        setTimeout(autoBackup, 20000); setInterval(autoBackup, 6 * 3600000);   // R51：每天自动备份
+        // AdsPower 仅在用户点击环境或设置时启动，避免重启时弹出登录窗口。
+        // R65：谷歌分身只要找到 Chrome 就开始恢复，不再等 ADS / 比特的接口检测和环境列表；ADS / 比特那两条线在 restoreSession 里自己等检测做完。
+        enginesReady = Js.Catch(refreshEngines(), e => log("refresh", e.ToString()));
+        try { if (string.IsNullOrEmpty(engines.chrome)) engines.chrome = await findChrome(); } catch (Exception e) { log("find chrome", e.Message); }
+        // 等界面把显示区域的位置报上来，再恢复上次的窗口
+        for (int i = 0; i < 50 && hostRect == null; i++) await sleep(100);
+        restoringSession = true;
+        var restoring = Restore();
+        async Task Restore()
+        {
+            try { await restoreSession(); }
+            catch (Exception e) { log("restore", e.ToString()); }
+            finally { restoringSession = false; hyRestorePriority(); kickThemePrep(400); }
+        }
+        scheduleAdsStartup(restoring);
+        scheduleBitStartup(restoring);
+    }
+}

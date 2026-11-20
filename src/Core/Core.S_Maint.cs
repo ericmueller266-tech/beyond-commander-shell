@@ -1,0 +1,346 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace BeyondShell;
+
+// main.js 第 5181~5347 行：R51 维护（一键更新 / 撤销、导出诊断、每天自动备份）、版本号、资料与备份、窗口按钮
+internal static partial class Core
+{
+    // C# 版自己的版本号（设置里显示、诊断包里带上）。翻译补丁、界面、Signal 网页桥的版本照旧从各自的文件读
+    public const string BUILD = "commander-r67-csharp-a1";
+
+    static UpdatePlan pendingUpdate;
+
+    // JS 的 a.localeCompare(b, 'en', { numeric: true })：数字按大小比，其它按字母
+    static int naturalCompare(string a, string b)
+    {
+        var ra = Regex.Matches(a ?? "", @"\d+|\D+"); var rb = Regex.Matches(b ?? "", @"\d+|\D+");
+        for (int i = 0; i < Math.Min(ra.Count, rb.Count); i++)
+        {
+            string x = ra[i].Value, y = rb[i].Value; int c;
+            if (char.IsDigit(x[0]) && char.IsDigit(y[0])) { c = decimal.Parse(x).CompareTo(decimal.Parse(y)); }
+            else c = string.Compare(x, y, CultureInfo.InvariantCulture, CompareOptions.IgnoreCase);
+            if (c != 0) return c;
+        }
+        return ra.Count.CompareTo(rb.Count);
+    }
+
+    static string pickFile(string title, string filterName, string ext)
+    {
+        using var dlg = new OpenFileDialog { Title = title, Filter = $"{filterName} (*.{ext})|*.{ext}", Multiselect = false, CheckFileExists = true };
+        return dlg.ShowDialog(mainWin) == DialogResult.OK && !string.IsNullOrEmpty(dlg.FileName) ? dlg.FileName : null;
+    }
+    static string saveFile(string title, string defaultPath, string filterName, string ext)
+    {
+        using var dlg = new SaveFileDialog { Title = title, Filter = $"{filterName} (*.{ext})|*.{ext}", FileName = Path.GetFileName(defaultPath), InitialDirectory = Path.GetDirectoryName(defaultPath), OverwritePrompt = true, AddExtension = true, DefaultExt = ext };
+        return dlg.ShowDialog(mainWin) == DialogResult.OK && !string.IsNullOrEmpty(dlg.FileName) ? dlg.FileName : null;
+    }
+
+    // R67：设置里显示版本号
+    static string versionLabel(string build)
+    {
+        var m = Regex.Match(build ?? "", "^commander-r(\\d+)([a-z]?)(?:-(.*))?$");
+        if (!m.Success) return !string.IsNullOrEmpty(build) ? build : "未知";
+        var fix = Regex.Match(m.Groups[3].Value, "(?:^|-)fix(\\d+)$");
+        return "R" + m.Groups[1].Value + m.Groups[2].Value + (fix.Success ? "." + fix.Groups[1].Value : "");
+    }
+    static string osRelease() { var v = Environment.OSVersion.Version; return v.Major + "." + v.Minor + "." + v.Build; }
+    static string webviewVersion() { try { return mainWin?.Env?.BrowserVersionString ?? Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString(); } catch { return ""; } }
+
+    static object versionInfo()
+    {
+        string patch = ""; try { patch = J.Str(J.Get(JsonNode.Parse(File.ReadAllText(Path.Combine(PATCH_DIR, "manifest.json"), Encoding.UTF8)), "version")) ?? ""; } catch { }
+        int bridge = bridgeVersionOf(Path.Combine(ROOT, "Signal-web", "signalwebapp-main.zip"));
+        JsonObject lu = null; try { lu = Maint.lastUpdate(ROOT); } catch { }
+        string from = J.S(lu, "from"), to = J.S(lu, "to");
+        return new
+        {
+            build = BUILD, label = versionLabel(BUILD) + " C#版", patch, bridge = bridge != 0 ? "media." + bridge : "",
+            lastUpdate = lu != null && J.Truthy(J.Get(lu, "at")) ? new { at = J.Clone(J.Get(lu, "at")), from, to, fromLabel = from != "" ? versionLabel(from) : "", toLabel = to != "" ? versionLabel(to) : "" } : null,
+            electron = "C#/.NET " + Environment.Version, chromium = "WebView2 " + webviewVersion(), os = "Windows " + osRelease(),
+        };
+    }
+
+    static JsonObject diagState()
+    {
+        var o = new JsonObject
+        {
+            ["at"] = Js.IsoNow(),
+            ["versions"] = new JsonObject { ["electron"] = Environment.Version.ToString(), ["chrome"] = webviewVersion(), ["node"] = "", ["os"] = osRelease(), ["dpi"] = mainWin != null && !mainWin.IsDestroyed ? mainWin.ScaleFactor : 0 },
+            ["theme"] = config.theme, ["engines"] = J.Node(engines),
+        };
+        try { o["hy"] = J.Node(hyState()); } catch { o["hy"] = null; }
+        o["tabs"] = new JsonArray(tabs.Select(t => (JsonNode)new JsonObject
+        {
+            ["id"] = t.id, ["type"] = t.type, ["name"] = t.name, ["mode"] = t.mode, ["parked"] = t.parked, ["deferred"] = t.deferred, ["topH"] = t.topH.HasValue ? t.topH.Value : null,
+            ["nativeBar"] = t.nativeBar, ["inL"] = t.inL, ["conn"] = (t.pipe ?? t.cdp) != null, ["themePages"] = (t.cdp ?? t.pipe)?.pages != null ? (t.cdp ?? t.pipe).pages.Count : null,
+        }).ToArray());
+        o["workspaces"] = config.adsWorkspaces.Count + " ADS / " + config.bitWorkspaces.Count + " 比特";
+        o["activeId"] = activeId;
+        try { var hub = crmHub(); o["crmSync"] = new JsonObject { ["contacts"] = (J.Get(hub, "contacts") as JsonObject)?.Count ?? 0, ["browsers"] = (J.Get(hub, "bases") as JsonObject)?.Count ?? 0, ["rev"] = J.Clone(J.Get(hub, "rev")) }; } catch { o["crmSync"] = null; }
+        return o;
+    }
+
+    // 每天自动备份（启动时一次，之后每 6 小时看一次日期）
+    static void autoBackup() { try { if (!flushCrm()) return; var r = Maint.dailyBackup(ROOT); if (!r.skipped) log("daily backup", r.dir, r.files); } catch (Exception e) { log("daily backup failed", e.Message); } }
+
+    // ---- 资料与备份：指挥舱自己的设置（ADS 环境列表、备注、主题等）。不含 API Key 和本机路径（换电脑不适用）
+    static readonly string[] BACKUP_KEYS = { "mutedBrowsers", "autoLaunch", "bgModes", "bgSaver", "pinnedTabs", "ordinaryChrome", "notes", "aliases", "icons", "groups", "groupOf", "sidebarOrder", "adsWorkspaces", "adsHidden", "bitWorkspaces", "restoreOnStart", "theme" };
+
+    static void relaunchSoon() => setTimeout(() => { relaunchAfterQuit = true; Js.Fire(shutdown()); }, 600);   // 关掉浏览器、重新打开指挥舱
+
+    static void registerIpcMaint()
+    {
+        h("updatePick", a =>
+        {
+            string file = pickFile("选择出海指挥舱更新包", "更新包", "zip");
+            if (file == null) return new { cancelled = true };
+            try
+            {
+                var plan = Maint.planUpdate(file, ROOT); pendingUpdate = plan;
+                log("update plan", Path.GetFileName(plan.zipFile), plan.count, "files", plan.from, "->", plan.to);
+                return new
+                {
+                    ok = true, zip = Path.GetFileName(plan.zipFile), count = plan.count, from = plan.from, to = plan.to, signal = plan.signal, kept = plan.skipped.Count,
+                    older = plan.from != "" && plan.to != "" && naturalCompare(plan.to, plan.from) < 0,
+                };
+            }
+            catch (Exception e) { log("update plan failed", e.Message); return new { ok = false, error = e.Message }; }
+        });
+        h("updateApply", a =>
+        {
+            var plan = pendingUpdate; pendingUpdate = null;
+            if (plan == null) return new { ok = false, error = "请重新选择更新包" };
+            try
+            {
+                var res = Maint.applyUpdate(plan, ROOT);
+                try { Maint.pruneUpdates(ROOT); } catch { }
+                File.WriteAllText(Path.Combine(ROOT, "backups", "last-update.json"), J.Stringify(new { at = Now, from = res.from, to = res.to, signal = res.signal, readme = res.readme, shown = false }), new UTF8Encoding(false));
+                log("update applied", res.replaced, "replaced", res.added, "added", res.from, "->", res.to, res.dir);
+                relaunchSoon();
+                return new { ok = true, dir = res.dir, replaced = res.replaced, added = res.added, from = res.from, to = res.to, signal = res.signal, readme = res.readme };
+            }
+            catch (Exception e) { log("update failed", e.Message); return new { ok = false, error = e.Message }; }
+        });
+        h("versionInfo", a => versionInfo());
+        h("copyText", a =>
+        {
+            string text = Js.Slice(a.Str(0), 0, 4000);
+            try { if (text == "") Clipboard.Clear(); else Clipboard.SetText(text); return true; } catch { return false; }
+        });
+        h("updateLast", a =>
+        {
+            var u = Maint.lastUpdate(ROOT);
+            return u == null ? null : new { at = J.Clone(J.Get(u, "at")), zip = J.Clone(J.Get(u, "zip")), from = J.Clone(J.Get(u, "from")), to = J.Clone(J.Get(u, "to")), count = J.Arr(u, "replaced").Count + J.Arr(u, "added").Count };
+        });
+        h("updateRollback", a =>
+        {
+            var u = Maint.lastUpdate(ROOT); if (u == null) return new { ok = false, error = "没有可以撤销的更新" };
+            try { Maint.rollback(J.Str(J.Get(u, "dir")), ROOT); log("update rolled back", J.Str(J.Get(u, "zip")), J.Str(J.Get(u, "to")), "->", J.Str(J.Get(u, "from"))); relaunchSoon(); return new { ok = true, from = J.Str(J.Get(u, "to")), to = J.Str(J.Get(u, "from")) }; }
+            catch (Exception e) { log("rollback failed", e.Message); return new { ok = false, error = e.Message }; }
+        });
+        // 更新后重启：提示一下装好了；网页桥也有新版本的，问要不要现在更新
+        h("updateNotice", a =>
+        {
+            string f = Path.Combine(ROOT, "backups", "last-update.json");
+            try
+            {
+                var n = JsonNode.Parse(File.ReadAllText(f, Encoding.UTF8)) as JsonObject;
+                if (n == null || J.Truthy(n["shown"]) || Now - J.Num(n["at"]) > 30 * 60000 || !double.IsFinite(J.Num(n["at"]))) return null;
+                n["shown"] = true; File.WriteAllText(f, n.ToJsonString(J.Opts), new UTF8Encoding(false)); return n;
+            }
+            catch { return null; }
+        });
+        h("signalUpdateRun", a =>
+        {
+            string bat = Path.Combine(ROOT, "Signal-web", "更新并检查.bat");
+            if (!File.Exists(bat)) return new { ok = false, error = "找不到 Signal 更新脚本。" };
+            string error = openPath(bat);
+            return error != "" ? new { ok = false, error } : (object)new { ok = true };
+        });
+        h("diagExport", a =>
+        {
+            var d = DateTime.Now;
+            string file = saveFile("导出诊断包", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"出海指挥舱-诊断-{d:yyyyMMdd-HHmm}.zip"), "诊断包", "zip");
+            if (file == null) return new { cancelled = true };
+            Log.FlushSync();
+            JsonObject extra;
+            try
+            {
+                extra = new JsonObject
+                {
+                    ["state"] = diagState(), ["health"] = J.Node(Health.Mon.ExportSafe()), ["gpuResets"] = J.Node(gpuReset.list.ToList()), ["gpuChecked"] = gpuReset.at,
+                    ["versions"] = new JsonObject { ["bridge"] = bridgeVersionOf(Path.Combine(ROOT, "Signal-web", "signalwebapp-main.zip")), ["panel"] = panelBuildOf(Path.Combine(ROOT, "Signal-web", "SignalPanel.ps1")), ["shell"] = BUILD },
+                };
+            }
+            catch (Exception e) { extra = new JsonObject { ["state"] = new JsonObject { ["error"] = e.Message } }; }
+            File.WriteAllBytes(file, Maint.diagnosticZip(ROOT, extra));
+            log("diagnostic exported", file);
+            return new { ok = true, file };
+        });
+        h("backupNow", a =>
+        {
+            if (!flushCrm(true)) return new { ok = false, error = "客户跟进仍未写入磁盘，未创建备份。" };
+            saveConfig(); var r = Maint.dailyBackup(ROOT, manual: true); log("manual backup", r.dir); return new { ok = true, name = Path.GetFileName(r.dir) };
+        });
+        h("backupList", a => Maint.listBackups(ROOT).Select(b => new { name = b.name, files = b.files, at = b.at }).ToList());
+        h("backupRestore", a =>
+        {
+            // 设置还在内存里、退出过程中还会写：等指挥舱收完、最后一刻再把备份放回去，然后重新打开
+            string name = a.Str(0);
+            if (!Maint.listBackups(ROOT).Any(b => b.name == name && b.files.Count > 0)) return new { ok = false, error = "没找到可恢复的备份文件" };
+            pendingRestore = name; relaunchSoon(); return new { ok = true };
+        });
+        h("backupOpen", a => { string d = Path.Combine(ROOT, "backups", "daily"); Directory.CreateDirectory(d); openPath(d); return true; });
+        h("exportThemeDiagnostic", a =>
+        {
+            string file = saveFile("导出主题诊断", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Beyond-theme-diagnostic.json"), "主题诊断", "json");
+            if (file == null) return new { ok = false, cancelled = true };
+            File.WriteAllText(file, J.Stringify(themeDiagnostic(), true), new UTF8Encoding(false));
+            return new { ok = true };
+        });
+        // 右键菜单：系统菜单（显示在嵌入的浏览器上面）。返回点了哪一项（没点就是 null）
+        h("ctxMenu", a =>
+        {
+            var tcs = new TaskCompletionSource<object>();
+            bool done = false; void finish(object v) { if (!done) { done = true; tcs.TrySetResult(v); } }
+            ToolStripItem[] build(JsonNode list) => J.Items(list).Take(40).Select(it =>
+            {
+                if (J.Truthy(J.Get(it, "sep"))) return (ToolStripItem)new ToolStripSeparator();
+                if (J.Get(it, "sub") is JsonArray sub) { var m = new ToolStripMenuItem(J.S(it, "label")) { Enabled = !J.IsFalse(J.Get(it, "enabled")) }; m.DropDownItems.AddRange(build(sub)); return m; }
+                var mi = new ToolStripMenuItem(J.S(it, "label")) { Enabled = !J.IsFalse(J.Get(it, "enabled")), Checked = J.Truthy(J.Get(it, "checked")) };
+                string id = J.Str(J.Get(it, "id")) ?? "undefined";
+                mi.Click += (_, _) => finish(id);
+                return mi;
+            }).ToArray();
+            var tpl = build(a[0]);
+            if (tpl.Length == 0 || mainWin == null || mainWin.IsDestroyed) { finish(null); return tcs.Task; }
+            var menu = new ContextMenuStrip();
+            menu.Items.AddRange(tpl);
+            menu.Closed += (_, _) => setTimeout(() => { finish(null); try { menu.Dispose(); } catch { } }, 0);
+            menu.Show(Cursor.Position);
+            return tcs.Task;
+        });
+        h("exportConfig", a =>
+        {
+            var d = DateTime.Now;
+            string file = saveFile("导出指挥舱设置", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"出海指挥舱-设置备份-{d:yyyyMMdd}.json"), "指挥舱设置备份", "json");
+            if (file == null) return null;
+            var all = config.ToJson(); var picked = new JsonObject();
+            foreach (var k in BACKUP_KEYS) if (all.TryGetPropertyValue(k, out var v) && v != null) picked[k] = v.DeepClone();
+            var data = new JsonObject { ["app"] = "出海指挥舱", ["kind"] = "settings-backup", ["version"] = 1, ["exportedAt"] = Js.IsoNow(), ["config"] = picked };
+            File.WriteAllText(file, data.ToJsonString(J.Pretty), new UTF8Encoding(false));
+            toast($"已导出：{Path.GetFileName(file)}（ADS 环境 {config.adsWorkspaces.Count} 个，备注 {config.notes.Count} 条）", "ok");
+            return null;
+        });
+        h("importConfig", a => { importConfig(); return null; });
+        // 翻译器的“资料与备份”页：翻译设置、话术、客户资料存在每个浏览器自己的扩展里，所以在当前窗口里打开那一页
+        h("openDataPage", a => OpenDataPage());
+        async Task<object> OpenDataPage()
+        {
+            var t = activeTab() ?? tabs.FirstOrDefault(x => x.type is "chrome" or "ads" or "bit");
+            if (t == null || !(t.type is "chrome" or "ads" or "bit")) { toast("先打开一个 Chrome 分身、ADS 或比特环境：资料存在每个窗口自己里面，在哪个窗口打开就是哪个窗口的资料。", "warn"); return null; }
+            if (activeId != t.id) select(t.id, true);
+            if (t.ordinary)
+            {
+                openOrdinaryPage(t, DATA_URL);
+                toast("已请求打开这个分身的资料页。若 Chrome 提示找不到，请先启用 Beyond 扩展。"); return null;
+            }
+            if (t.type == "chrome" && t.pipe != null) await t.pipe.Send("Target.createTarget", new { url = DATA_URL }, 8000);
+            else if ((t.type is "ads" or "bit") && t.port != 0)
+            {
+                var res = await fetch($"http://127.0.0.1:{t.port}/json/new?{DATA_URL}", "PUT", 4000);
+                if (!res.ok) throw new Exception("没能在这个环境里打开资料页。");
+            }
+            else throw new Exception("这个窗口打不开资料页（不是指挥舱启动的）。");
+            toast($"已在「{t.name}」里打开“资料与备份”页。", "ok");
+            return null;
+        }
+        h("setEmbedMode", a => { config.embedMode = a.Str(0) == "child" ? "child" : "dock"; saveConfig(); push(); toast(config.embedMode == "child" ? "已切到兼容模式，之后打开的窗口生效。" : "已切回默认的停靠模式，之后打开的窗口生效。", "ok"); return null; });
+        h("win", a =>
+        {
+            string action = a.Str(0);
+            if (action == "tray") return workspaceTray.Hide();
+            if (action == "min") { log("host minimize from window control"); mainWin.Minimize(); }
+            else if (action == "max") { if (mainWin.IsMaximized) mainWin.Unmaximize(); else mainWin.Maximize(); }
+            return null;
+        });
+        h("quit", a => shutdown());
+    }
+
+    static void importConfig()
+    {
+        string file = pickFile("导入指挥舱设置", "指挥舱设置备份", "json");
+        if (file == null) return;
+        JsonNode data;
+        try { if (new FileInfo(file).Length > 10 * 1024 * 1024) throw new Exception("备份文件过大"); data = JsonNode.Parse(File.ReadAllText(file, Encoding.UTF8)); }
+        catch { throw new Exception("这个文件打不开，或者不是指挥舱的设置备份。"); }
+        if (data == null || J.Str(J.Get(data, "kind")) != "settings-backup" || !(J.Get(data, "config") is JsonObject || J.Get(data, "config") is JsonArray)) throw new Exception("这个文件不是指挥舱的设置备份。");
+        var c = J.Get(data, "config");
+        if (c is JsonArray) throw new Exception("备份配置格式无效。");
+        if (J.Get(c, "aliases") is JsonObject al)
+            foreach (var (k, v) in al) if (isWsKey(k) && J.IsStr(v)) config.aliases[k] = Js.Slice(J.Str(v).Trim(), 0, 60);
+        // 合并，不覆盖：已有的保留，备份里多出来的加进来；同一条备注以备份为准
+        int addedAds = 0, notes = 0;
+        if (J.Get(c, "notes") is JsonObject nt)
+            foreach (var (k, v) in nt) if (isWsKey(k) && J.IsStr(v) && J.Str(v) != "") { config.notes[k] = Js.Slice(J.Str(v), 0, 80); notes++; }
+        if (J.Get(c, "adsWorkspaces") is JsonArray aw)
+            foreach (var x in aw)
+            {
+                if (x == null || !J.Truthy(J.Get(x, "userId"))) continue;
+                string uid = J.Str(J.Get(x, "userId"));
+                if (config.adsWorkspaces.Any(w => w.userId == uid)) continue;
+                config.adsWorkspaces.Add(new AdsWs { userId = uid, name = J.S(x, "name"), serial = J.Str(J.Get(x, "serial")) ?? "" }); addedAds++;
+            }
+        if (J.Get(c, "bitWorkspaces") is JsonArray bw)
+            foreach (var x in bw)
+            {
+                if (x == null || !J.Truthy(J.Get(x, "id"))) continue;
+                string id = J.Str(J.Get(x, "id"));
+                if (config.bitWorkspaces.Any(w => w.id == id)) continue;
+                config.bitWorkspaces.Add(new BitWs { id = id, name = J.S(x, "name"), seq = J.Str(J.Get(x, "seq")) ?? "", remark = J.S(x, "remark") });
+            }
+        if (J.Get(c, "adsHidden") is JsonArray ah)
+            config.adsHidden = config.adsHidden.Concat(ah.Select(x => J.Str(x) ?? "null")).Distinct().Where(id => !config.adsWorkspaces.Any(w => w.userId == id)).ToList();
+        if (J.Get(c, "icons") is JsonObject ic)
+            foreach (var (k, v) in ic)
+            {
+                if (!isWsKey(k) || v is not JsonObject) continue;
+                string bg = J.S(v, "bg"), img = J.Str(J.Get(v, "img"));
+                config.icons[k] = new WsIcon
+                {
+                    bg = Regex.IsMatch(bg, "^#[0-9a-f]{6}$", RegexOptions.IgnoreCase) ? bg : "",
+                    text = Js.Chars(J.S(v, "text"), 2),
+                    img = J.IsStr(J.Get(v, "img")) && img.Length < 120000 && Regex.IsMatch(img, "^data:image/png;base64,[A-Za-z0-9+/=]+$") ? img : "",
+                };
+            }
+        if (J.Get(c, "groups") is JsonArray gs)
+            foreach (var g in gs)
+            {
+                if (g == null || !J.Truthy(J.Get(g, "id"))) continue;
+                string id = J.Str(J.Get(g, "id"));
+                if (config.groups.Any(x => x.id == id)) continue;
+                string nm = groupName(J.S(g, "name"));
+                config.groups.Add(new Group { id = id, name = nm != "" ? nm : "未命名分组" });
+            }
+        if (J.Get(c, "groupOf") is JsonObject go)
+            foreach (var (k, v) in go) { string gid = J.Str(v) ?? "null"; if (isWsKey(k) && config.groups.Any(g => g.id == gid)) config.groupOf[k] = gid; }
+        if (J.Get(c, "mutedBrowsers") is JsonArray mb) config.mutedBrowsers = Config.CleanMuted(mb);
+        if (J.Get(c, "pinnedTabs") is JsonObject pt) foreach (var (k, v) in PinnedTabs.CleanGroups(pt)) config.pinnedTabs[k] = v;
+        if (J.Get(c, "sidebarOrder") is JsonObject so) foreach (var (k, v) in SidebarOrder.Clean(so, config.groups)) config.sidebarOrder[k] = v;
+        if (J.Get(c, "ordinaryChrome") is JsonArray oc)
+        {
+            var known = new HashSet<string>(listProfiles().Select(n => "chrome:" + n.ToLowerInvariant()));
+            config.ordinaryChrome = oc.Select(J.Str).Where(k => k != null && known.Contains(k)).Distinct().ToList();
+        }
+        if (J.Get(c, "autoLaunch") is JsonObject alc)
+            foreach (var (k, v) in alc) if (J.IsTrue(v) && isWsKey(k)) config.autoLaunch[k] = true;
+        var ros = J.Get(c, "restoreOnStart"); if (J.IsTrue(ros) || J.IsFalse(ros)) config.restoreOnStart = J.IsTrue(ros);
+        string th = J.Str(J.Get(c, "theme"));
+        if (th is "dark" or "light") { config.theme = th; try { mainWin.BackColor = th == "dark" ? Color.FromArgb(2, 5, 13) : Color.FromArgb(232, 238, 247); } catch { } }
+        saveConfig(); syncAdsWorkspaces(); updateUnreadIndicator(Now, true); push();
+        toast($"已导入：新加 ADS 环境 {addedAds} 个，备注 {notes} 条。", "ok");
+    }
+}

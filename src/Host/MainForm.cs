@@ -53,7 +53,8 @@ internal sealed class MainForm : Form
     // ---- 界面
     public async Task InitWebAsync(bool compatDisplay)
     {
-        string args = "--disable-features=msSmartScreenProtection,msWebOOUI,msPdfOOUI --disable-pinch";
+        // 右键菜单小窗口藏着时也不降速（照 Electron 的 backgroundThrottling:false），下次打开马上就能出来
+        string args = "--disable-features=msSmartScreenProtection,msWebOOUI,msPdfOOUI --disable-pinch --disable-background-timer-throttling --disable-renderer-backgrounding";
         if (compatDisplay) args += " --disable-gpu --disable-gpu-compositing";
         var opts = new CoreWebView2EnvironmentOptions(args);
         Directory.CreateDirectory(Paths.WebViewData);
@@ -260,6 +261,9 @@ internal sealed class MainForm : Form
                 if ((int)m.WParam == 4 /*PBT_APMSUSPEND*/) Core.OnSuspend();
                 else if ((int)m.WParam == 0x12 /*PBT_APMRESUMEAUTOMATIC*/ || (int)m.WParam == 7 /*PBT_APMRESUMESUSPEND*/) Core.OnResume();
                 break;
+            case 0x0312 /* WM_HOTKEY */:
+                Core.OnHotKey((int)m.WParam);
+                return;
             case WM_DISPLAYCHANGE:
             case WM_DPICHANGED:
                 base.WndProc(ref m);
