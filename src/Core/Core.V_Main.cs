@@ -69,7 +69,7 @@ internal static partial class Core
         registerIpc1(); registerIpc2(); registerIpcTheme(); registerIpcMaint(); registerIpcMenu();
     }
 
-    public static void Main(string[] args)
+    public static void Start(string[] args)
     {
         // Check before the singleton lock, session restore, native hooks, or service startup.
         try

@@ -13,6 +13,6 @@ internal static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Crash("uncaught", e.ExceptionObject as Exception);
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Crash("unhandled rejection", e.Exception?.GetBaseException()); e.SetObserved(); };
         // 照 main.js 的启动顺序：设备检查 → 单实例 → 读配置 → 开窗口 → 后台的事
-        Core.Main(args);
+        Core.Start(args);
     }
 }

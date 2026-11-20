@@ -132,7 +132,8 @@ internal static class Maint
         try { plan.from = buildOf(File.ReadAllText(P(root, "resources/app/main.js"), Encoding.UTF8)); } catch { }
         plan.to = mainNew != null ? buildOf(Encoding.UTF8.GetString(mainNew.entry.data())) : "";
         var legacy = prefix == "" ? Regex.Match(Path.GetFileName(zipFile), @"^Beyond-R(\d+)\.(\d+)-to-R(\d+)\.(\d+)\.zip$", RegexOptions.IgnoreCase) : Match.Empty;
-        (string from, string to)? expected = header ?? (legacy.Success ? ("commander-r" + legacy.Groups[1].Value + "-steady-fix" + legacy.Groups[2].Value, "commander-r" + legacy.Groups[3].Value + "-steady-fix" + legacy.Groups[4].Value) : null);
+        (string from, string to)? expected = header;
+        if (expected == null && legacy.Success) expected = ("commander-r" + legacy.Groups[1].Value + "-steady-fix" + legacy.Groups[2].Value, "commander-r" + legacy.Groups[3].Value + "-steady-fix" + legacy.Groups[4].Value);
         if (expected != null && (plan.from != expected.Value.from || plan.to != expected.Value.to)) throw new Exception("增量包版本不匹配。当前版本：" + (plan.from != "" ? plan.from : "未知") + "；此包需要：" + expected.Value.from + "。");
         plan.readme = plan.files.Select(f => f.rel).FirstOrDefault(r => Regex.IsMatch(r, @"^先看我.*\.txt$")) ?? "";
         plan.signal = plan.files.Any(f => Regex.IsMatch(f.rel, @"^Signal-web/(signalwebapp-main\.zip|SignalPanel\.ps1|update-and-check\.ps1)$"));
