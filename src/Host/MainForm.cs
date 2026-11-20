@@ -51,11 +51,12 @@ internal sealed class MainForm : Form
     protected override void OnHandleDestroyed(EventArgs e) { destroyed = true; base.OnHandleDestroyed(e); }
 
     // ---- 界面
-    public async Task InitWebAsync(bool compatDisplay)
+    // displayArgs：显示方式对应的启动参数（Core.displayArgs()：兼容模式不用显卡 / 默认不走直接合成）
+    public async Task InitWebAsync(string displayArgs)
     {
         // 右键菜单小窗口藏着时也不降速（照 Electron 的 backgroundThrottling:false），下次打开马上就能出来
         string args = "--disable-features=msSmartScreenProtection,msWebOOUI,msPdfOOUI --disable-pinch --disable-background-timer-throttling --disable-renderer-backgrounding";
-        if (compatDisplay) args += " --disable-gpu --disable-gpu-compositing";
+        if (!string.IsNullOrEmpty(displayArgs)) args += " " + displayArgs;
         var opts = new CoreWebView2EnvironmentOptions(args);
         Directory.CreateDirectory(Paths.WebViewData);
         Env ??= await CoreWebView2Environment.CreateAsync(null, Paths.WebViewData, opts);
@@ -92,14 +93,14 @@ internal sealed class MainForm : Form
     }
 
     // 界面的浏览器进程整个没了：控件不能再用，换一个新的
-    public async Task RecreateWebAsync(bool compatDisplay)
+    public async Task RecreateWebAsync(string displayArgs)
     {
         try { Controls.Remove(Web); Web.Dispose(); } catch { }
         UiReady = false;
         Web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
         Controls.Add(Web);
         Web.SendToBack();
-        await InitWebAsync(compatDisplay);
+        await InitWebAsync(displayArgs);
     }
 
     public void Reload() { try { Web?.CoreWebView2?.Reload(); } catch (Exception e) { Log.Write("ui reload", e.Message); } }

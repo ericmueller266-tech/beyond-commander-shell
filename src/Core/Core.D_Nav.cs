@@ -410,7 +410,13 @@ internal static partial class Core
             Js.Fire(Prime());
             async Task Prime()
             {
+                long t0 = Now;
                 try { await Task.WhenAny(Js.Catch(readOwnBar(t)), sleep(700)); } catch { }
+                // R68 C#：JS 的 .then() 一定排到之后做；C# 的 await 碰上已经做完的任务会当场接着往下走。
+                // 浏览器还没连上调试接口时，读顶栏当场就返回 → 下面的 layout() → topGate → 又起一次 Prime → 又当场返回……
+                // 一层套一层直到栈溢出（0xC00000FD：第一次点开 ADS 窗口指挥舱就闪退）。这里一定先让出去，并且至少隔 0.1 秒再量下一次
+                long spent = Now - t0;
+                await sleep(spent < 100 ? 100 - spent : 0);
                 t.topPriming = false;
                 int v = topFromViewport(t);
                 if (v != 0 && t.topH == null) { log("own bar top", t.type, "- ->", v, "before show (page)"); t.topH = v; rememberTopH(t, v); t.clipKey = ""; }

@@ -371,8 +371,11 @@ internal sealed class IdleConfigSaver
     public Task Flush()
     {
         Clear(); if (running != null) return running;
-        running = Run();
-        return running;
+        // R68 C#：没东西要写时 Run 当场就做完了，它的 finally（running = null）比这里的赋值还早：
+        // 不能把已经结束的任务存回 running，不然以后每次 Flush 都直接拿它、再也不写
+        var t = Run();
+        running = t.IsCompleted ? null : t;
+        return t;
         async Task Run()
         {
             try { while (pending) { pending = false; await Write(); } }

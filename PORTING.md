@@ -67,12 +67,20 @@
 - 最小化 / 最大化 / 还原（任务栏、Win 键、自己的按钮都算）：变之前先把浮起来的浏览器收回指挥舱里面，跟着一起动；最小化时不再把正在看的浏览器藏掉，还原时马上就在；“还原”回到最小化前的样子（之前最大化就还是最大化）。
 - 本机调试端口的 WebSocket 不走系统代理（照 Node 的 ws）；走系统代理的下载放到后台线程发起（代理探测不卡界面）。
 - 指挥舱显示着时计时器精度 1 毫秒（照 Chromium 在前台的做法），最小化 / 收到托盘时还给系统。
+- 显示方式：默认照常用显卡，但界面不走 DirectComposition 直接合成（`--disable-direct-composition`）。别人电脑上“指挥舱显示着时其余窗口一起黑一下、开兼容模式就不黑”多半出在这一步（显卡驱动的硬件叠加层）。
+  设置里的“兼容显示模式”还是原来的意思（完全不用显卡）。程序目录放一个 `display-dcomp.on` 可以恢复直接合成（对照排查）。日志 `display` 一行写着用的哪种。
 - 编译：ReadyToRun（预先编成机器码，第一次用某个功能不再现场编译）、调试信息编进 exe（报错带行号）、垃圾回收尽量不停界面线程、正则缓存 256。
 
 ## C# 和 Electron / Node 语义不一样、搬的时候容易埋下的坑（已逐类排查）
 - WinForms 的窗口事件是**当场**发的（Electron 的 blur / focus 多是之后才到）：藏起正在用的菜单窗口时当场发 Deactivate，把这次的选择抢先填成“没选”（右键菜单点什么都没反应）。已改成先取结果再藏窗口。
 - `TaskCompletionSource` 默认在 `TrySetResult` 里**当场**跑后续代码（JS 的 Promise 是之后才跑）：全部改成 `RunContinuationsAsynchronously`。
 - `await Task.Delay(0)` 不会让出（JS 的 `await sleep(0)` 会）：`Js.Sleep(0)` 改成真的排到后面。
+- 更一般的：C# 的 `await` 碰上**已经做完**的任务会当场接着往下走（JS 的 `await` / `.then` 一定排到之后）。
+  - 会变成死循环套娃、栈溢出（0xC00000FD，进程当场没了、接不住）：第一次显示一个还没连上调试接口的 ADS 窗口时，
+    `layout → topGate → Prime`，读顶栏当场返回 → `layout` → 再起一次 `Prime` …… 这就是“点 ADS 窗口指挥舱闪退”。已改成先让出、至少隔 0.1 秒。
+  - 兜底：`layout / select / activate / updateCaption` 进来先看栈（`tooDeep`），快用完了就这次不做、16 毫秒后再做；`layout` 套到 6 层也一样。都会在日志里记 `stack deep` / `layout re-entered` 带调用链。
+  - 会把“已经结束”的任务存起来：`x = Run()` 而 `Run` 的 finally 里 `x = null`，当场做完时 finally 比赋值早。
+    AdsPower 启动（`ensureAdsReady`）先让出；后台写设置（`IdleConfigSaver.Flush`）只存还没做完的。
 - WebView2 的网页窗口属于 msedgewebview2.exe，不是指挥舱进程：按进程号认“指挥舱自己的界面”全认错了（切窗口、输入法握手时不把键盘交给网页，被挤到界面上的焦点也不放回网页）。改成按“在界面控件下面”认（`isOwnUi`）。
 - 界面一时没反应（RenderProcessUnresponsive）以前被当成崩溃整页重载：照 Electron 只记日志。
 - `List.Sort` 不稳定（JS 的 sort 稳定）：挑 AdsPower 主窗口改用稳定排序。

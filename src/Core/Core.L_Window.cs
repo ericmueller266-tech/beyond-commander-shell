@@ -28,12 +28,24 @@ internal static partial class Core
         Js.Fire(InitUi());
         async Task InitUi()
         {
-            try { await mainWin.InitWebAsync(COMPAT_DISPLAY); }
-            catch (Exception e)
+            for (int attempt = 1; ; attempt++)
             {
-                log("webview2 init failed", e.Message);
-                MessageBox.Show("界面组件（WebView2）没能启动：" + e.Message + "\n\n请安装或修复微软 Edge WebView2 运行库（微软官网搜索“WebView2 Runtime”下载），再打开指挥舱。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                quitting = true; finishExit();
+                try
+                {
+                    if (attempt == 1) await mainWin.InitWebAsync(displayArgs()); else await mainWin.RecreateWebAsync(displayArgs());
+                    if (attempt > 1) log("webview2 init ok on attempt", attempt);
+                    return;
+                }
+                catch (Exception e)
+                {
+                    log("webview2 init failed", attempt, e.Message);
+                    // R68：上一个指挥舱的界面进程（msedgewebview2）可能还没退干净，而且用的是另一种显示方式（更新、改显示模式后重开）：
+                    // 同一个数据文件夹不能同时用两种启动参数，等它退完再试两次，不行再报错
+                    if (attempt < 3 && !quitting && !mainWin.IsDestroyed) { await sleep(1500 * attempt); continue; }
+                    MessageBox.Show("界面组件（WebView2）没能启动：" + e.Message + "\n\n请安装或修复微软 Edge WebView2 运行库（微软官网搜索“WebView2 Runtime”下载），再打开指挥舱。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    quitting = true; finishExit();
+                    return;
+                }
             }
         }
     }
@@ -70,7 +82,7 @@ internal static partial class Core
             if (!quitting && !mainWin.IsDestroyed)
             {
                 log("ui reload"); hostLayoutEpoch++; awaitingHostRect = activeTab() != null; awaitingHostRectAt = Now;
-                if (reason == "BrowserProcessExited") Js.Fire(Js.Catch(mainWin.RecreateWebAsync(COMPAT_DISPLAY))); else mainWin.Reload();
+                if (reason == "BrowserProcessExited") Js.Fire(Js.Catch(mainWin.RecreateWebAsync(displayArgs()))); else mainWin.Reload();
             }
         }, 400 * uiCrashes.Count);
     }

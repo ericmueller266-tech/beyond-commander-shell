@@ -8,6 +8,7 @@ internal static partial class Core
     static void activate(Tab t, int tries = 0, long? fromIn = null)
     {
         long from = fromIn ?? Now;
+        if (tooDeep("activate", () => activate(t, tries, from))) return;   // R68 C#
         // R54b：每次切到这个窗口 / 指挥舱回到前台，都要真正“激活”一次浏览器
         if (t != null && tries == 0) t.needActivation = true;
         if (t != null && tries == 0) { try { bgSaver?.wake(t); } catch { } if (t.frozen) Js.Fire(setFrozen(t, false)); }   // R55 / R60
@@ -211,7 +212,29 @@ internal static partial class Core
     }
 
     static bool captionRefreshQueued;
+    // R68 C#：layout 里面又（经别的函数）当场调回 layout：正常最多套一两层。套到 6 层就是兜不住的循环了：
+    // 不再往里套，记一笔（带调用链），16 毫秒后再摆一次；栈快用完时（tooDeep）也一样
+    static int layoutDepth; static bool layoutRetryQueued; static long layoutNestLogAt;
     static void layout()
+    {
+        if (layoutDepth >= 6 || tooDeep("layout", null))
+        {
+            if (Now - layoutNestLogAt > 10000)
+            {
+                layoutNestLogAt = Now;
+                string chain = "";
+                try { chain = string.Join(" < ", new System.Diagnostics.StackTrace(1, false).GetFrames().Take(16).Select(f => f.GetMethod()?.Name ?? "?")); } catch { }
+                log("layout re-entered", layoutDepth, chain);
+            }
+            if (!layoutRetryQueued) { layoutRetryQueued = true; setTimeout(() => { layoutRetryQueued = false; layout(); }, 16); }
+            return;
+        }
+        layoutDepth++;
+        try { layoutCore(); }
+        finally { layoutDepth--; }
+    }
+
+    static void layoutCore()
     {
         // 切主题期间由主题事务管显示，改大小 / 状态的消息不能把窗口重新嵌回或停放
         if (themeSyncBusy) return;
@@ -415,6 +438,7 @@ internal static partial class Core
 
     static void select(int? id, bool byUser = false, Action publish = null)
     {
+        if (tooDeep("select", () => select(id, byUser, publish))) return;   // R68 C#
         publish ??= push;
         if (byUser) selectionEpoch++;
         var chosen = id == null ? null : tabs.FirstOrDefault(t => t.id == id);

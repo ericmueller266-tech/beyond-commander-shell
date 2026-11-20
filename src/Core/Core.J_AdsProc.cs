@@ -87,6 +87,9 @@ internal static partial class Core
             adsBoot = Boot();
             async Task Boot()
             {
+                // R68 C#：先让出去（照比特那边）。下面要是当场就做完 / 当场出错，finally 会在 adsBoot = Boot() 赋值之前把它清空，
+                // 赋值再把这个已经结束的任务存回去：以后每次都直接拿这个旧结果（旧的错），再也不重新启动 AdsPower
+                await Task.Yield();
                 try
                 {
                     await startAdsWithCommander(quiet);

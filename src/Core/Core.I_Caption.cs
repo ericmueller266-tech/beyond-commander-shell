@@ -176,6 +176,7 @@ internal static partial class Core
         if (themeSyncBusy && !duringTheme) return;
         if (mainWin == null || mainWin.IsDestroyed) return;
         if (!force && Now - capAt < 250) return;
+        if (tooDeep("caption", null)) return;   // R68 C#
         capAt = Now;
         var t = activeTab();
         if (t == null || (overlay && !duringTheme) || away() || !W.IsWindow(t.hwnd) || !W.IsWindowVisible(t.hwnd) || W.IsHungAppWindow(t.hwnd) || !clipWanted(t)) { sendCapFill(null); return; }

@@ -28,6 +28,24 @@ internal static partial class Core
     static void clearTimeout(JsTimer t) => Js.ClearTimeout(t);
     static JsTimer setInterval(Action fn, double ms) => Js.SetInterval(fn, ms);
 
+    // R68 C#：兜底。几个函数当场互相调用、越套越深（JS 里 await 一定先让出去，C# 里不一定）会把栈撑爆：
+    // 栈溢出在 .NET 里接不住，指挥舱当场没了（事件日志里是 0xC00000FD）。layout / select / activate 这几个总入口
+    // 进来时先看一眼：栈快用完了就这一次不往下做，16 毫秒后再做，并在日志里记下是从哪条路套进来的（10 秒最多记一次）
+    static long deepLogAt;
+    static bool tooDeep(string where, Action retry)
+    {
+        if (System.Runtime.CompilerServices.RuntimeHelpers.TryEnsureSufficientExecutionStack()) return false;
+        if (Now - deepLogAt > 10000)
+        {
+            deepLogAt = Now;
+            string chain = "";
+            try { chain = string.Join(" < ", new StackTrace(1, false).GetFrames().Take(16).Select(f => f.GetMethod()?.Name ?? "?")); } catch { }
+            log("stack deep", where, chain);
+        }
+        if (retry != null) setTimeout(retry, 16);
+        return true;
+    }
+
     // R62：两个 PowerShell 小助手运行时要临时编译一段 C#，编译用的是系统临时文件夹。
     // 用户名是中文时临时文件夹路径也是中文，在非中文系统语言的电脑上可能编译失败。这种电脑上给它们换一个纯英文的临时文件夹。
     static Dictionary<string, string> helperEnv()
