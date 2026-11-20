@@ -45,7 +45,10 @@ internal static partial class Core
         navSent = "";
         try { mainWin.Send("maximized", mainWin.IsMaximized); } catch { }   // R51：界面按这个决定要不要画外圈玻璃边
         if (!mainWin.Visible && !workspaceTray.Hidden()) { W.ShowWindow(hostHwnd, W.SW.SHOWNOACTIVATE); mainWin.Visible = true; }   // ready-to-show → showInactive
+        // R67 C#：右键菜单的小窗口提前在后台建好（WebView2 第一次建要几百毫秒，以前第一次右键要等它）
+        if (!menuPrewarmed) { menuPrewarmed = true; setTimeout(() => { try { if (!quitting && mainWin != null && !mainWin.IsDestroyed && menuWin == null) ensureMenuWin(); } catch (Exception e) { log("menu prewarm", e.Message); } }, 4000); }
     }
+    static bool menuPrewarmed;
 
     static void sendMax() { try { mainWin.Send("maximized", mainWin.IsMaximized); } catch { } }
 
