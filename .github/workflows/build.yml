@@ -93,16 +93,15 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          dotnet publish signer/Signer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o signer-publish
-          Copy-Item signer-publish/BeyondLicenseSigner.exe "授权码生成器.exe"
-          Get-Item "授权码生成器.exe" | Format-List Name, Length
+          dotnet publish signer/Signer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o signer-publish
+          Get-Item signer-publish/BeyondLicenseSigner.exe | Format-List Name, Length
 
       - name: Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
-          gh release create "build-${{ github.run_number }}" "out/BeyondCommander-Setup.exe#出海指挥舱安装包" "授权码生成器.exe#授权码生成器（你自己留着用）" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "出海指挥舱 C#版 安装包（第 ${{ github.run_number }} 次编译）" --notes-file dist/release-notes.md --latest
+          gh release create "build-${{ github.run_number }}" "out/BeyondCommander-Setup.exe#出海指挥舱安装包" "signer-publish/BeyondLicenseSigner.exe#授权码生成器（你自己留着用）" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "出海指挥舱 C#版 安装包（第 ${{ github.run_number }} 次编译）" --notes-file dist/release-notes.md --latest
 
       # 发布失败时才留一份在 Actions 里（3 天），免得白编
       - uses: actions/upload-artifact@v4
