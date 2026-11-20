@@ -9,27 +9,26 @@
 - **还没在真机上跑过**：接下来照着日志一项一项调。
 - 设置 → 版本 里显示 `R67 C#版`，一眼能分清现在开的是哪个版本。
 
-## 怎么用（直接顶替旧版）
+## 安装包
 
-编译出来的文件就叫 `出海指挥舱.exe`，图标、名字都和旧版一样，换上就能用，桌面快捷方式不用改。
+仓库的 **Releases** 里有编好的安装包 `BeyondCommander-Setup.exe`（每次推到 main 自动编一次，最新的那个标着 Latest）。
+里面是全部文件：主程序 `出海指挥舱.exe`、界面、翻译补丁、Signal 网页桥。
 
-1. 先退出旧版。
-2. 在指挥舱文件夹里，把旧的 `出海指挥舱.exe` 改名成 `出海指挥舱-旧版.exe`（留着备用）。
-3. 把新的 `出海指挥舱.exe` 放进同一个文件夹（这一层里有 `resources\app\ui`）。
-4. 照常双击打开。设置、分身、客户跟进、备份、锁屏 PIN 都是同一份。
-5. 想回旧版：删掉新的 `出海指挥舱.exe`，把 `出海指挥舱-旧版.exe` 改回原名。
-6. 出了问题：设置 → 导出诊断包，或者直接把文件夹里的 `commander.log` 发过来。
-
-两个版本不能同时开（会抢同一份设置和浏览器资料）：新版发现同一个文件夹里还有别的指挥舱在跑，会提示后退出。
+- 默认装到 `C:\BeyondCommander`，可以自己选位置；不要管理员权限。
+- 电脑上已经装过指挥舱的，会自动找到原来的文件夹（正在运行的、桌面 / 开始菜单快捷方式指向的）：装在原地会保留设置、分身、客户跟进，只换程序；旧版主程序改名成 `出海指挥舱-旧版.exe` 留作备用。
+- 装好后桌面和开始菜单都有“出海指挥舱”快捷方式。
+- 同一个文件夹里不能同时开两个指挥舱（会抢同一份设置和浏览器资料）：新版发现另一个在跑会提示后退出。
+- 出了问题：设置 → 导出诊断包，或者把安装文件夹里的 `commander.log` 发过来。
 
 需要：Windows 10 / 11 64 位；微软 Edge WebView2 运行库（Windows 11 自带，Windows 10 一般也装了；没有的话启动时会提示）。
 
-## 拿到 exe
+## 怎么编出来的
 
-推上来后 GitHub Actions 会在 Windows 上自动编译出**自带运行时的单文件 exe**（目标机器不用装 .NET）：
-仓库 **Actions → 最近一次 build → Artifacts → `出海指挥舱-新版`**（里面是 `出海指挥舱.exe` 和一份说明）。
+- `main` 分支：源代码。`BeyondShell.csproj` 是主程序，`installer/` 是安装程序（.NET Framework 4.7.2，Windows 自带）。
+- `payload` 分支：装进安装包的现成文件（界面、翻译补丁、Signal 网页桥），不含任何用户数据。
+- `.github/workflows/build.yml`：在 Windows 上编主程序（自带运行时的单文件 exe）和安装程序，把 payload 和主程序打成 zip 拼在安装程序后面，发到 Releases。
 
-装了 .NET 8 SDK 的 Windows 上也可以自己编：
+装了 .NET 8 SDK 的 Windows 上也可以只编主程序：
 
 ```
 dotnet publish BeyondShell.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish

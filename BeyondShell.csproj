@@ -22,6 +22,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- 安装程序是单独的项目；payload / stage / out 是编译流程里临时放文件的地方 -->
+    <Compile Remove="installer\**;payload\**;stage\**;out\**;installer-out\**" />
+    <None Remove="installer\**;payload\**;stage\**;out\**;installer-out\**" />
+    <EmbeddedResource Remove="installer\**;payload\**;stage\**;out\**;installer-out\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- 界面沿用 Electron 版的网页文件，用系统自带的 WebView2 显示 -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
   </ItemGroup>

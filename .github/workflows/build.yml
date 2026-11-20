@@ -5,17 +5,27 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+# 编好的安装包发到仓库的 Releases（不占 Actions 的存储额度）
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
+      # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
+      - uses: actions/checkout@v4
+        with:
+          ref: payload
+          path: payload
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
 
-      # 发布成一个自带运行时的单文件 exe：目标机器不用先装 .NET 就能双击运行
+      # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET
       - name: Publish
         run: >
           dotnet publish BeyondShell.csproj
@@ -26,16 +36,42 @@ jobs:
           -p:IncludeNativeLibrariesForSelfExtract=true
           -o publish
 
-      # 直接顶替旧版：文件名就叫 出海指挥舱.exe，附一份说明
+      # 安装程序：用 Windows 自带的 .NET Framework 运行，本身很小
+      - name: Build installer
+        run: dotnet build installer/Setup.csproj -c Release -o installer-out
+
+      # 安装包 = Setup.exe + 程序文件的 zip + 16 字节尾巴（"BCSETUP1" + zip 起点）
       - name: Pack
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force out | Out-Null
-          Copy-Item publish/BeyondShell.exe "out/出海指挥舱.exe"
-          Copy-Item "dist/先看我-新版.txt" out/
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force stage, out | Out-Null
+          Get-ChildItem payload -Force | Where-Object { $_.Name -notin @('.git', 'README-payload.md') } | Copy-Item -Destination stage -Recurse -Force
+          Copy-Item publish/BeyondShell.exe "stage/出海指挥舱.exe"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory("$PWD/stage", "$PWD/payload.zip", [System.IO.Compression.CompressionLevel]::Optimal, $false)
+          $stub = [System.IO.File]::ReadAllBytes("$PWD/installer-out/Setup.exe")
+          $out = [System.IO.File]::Create("$PWD/out/BeyondCommander-Setup.exe")
+          $out.Write($stub, 0, $stub.Length)
+          $zip = [System.IO.File]::OpenRead("$PWD/payload.zip"); $zip.CopyTo($out); $zip.Close()
+          $magic = [System.Text.Encoding]::ASCII.GetBytes('BCSETUP1'); $out.Write($magic, 0, 8)
+          $off = [System.BitConverter]::GetBytes([long]$stub.Length); $out.Write($off, 0, 8)
+          $out.Close()
+          Get-ChildItem stage -Recurse -File | Measure-Object -Property Length -Sum | Format-List Count, Sum
+          Get-Item out/BeyondCommander-Setup.exe | Format-List Name, Length
 
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          gh release create "build-${{ github.run_number }}" "out/BeyondCommander-Setup.exe#出海指挥舱安装包" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "出海指挥舱 C#版 安装包（第 ${{ github.run_number }} 次编译）" --notes-file dist/release-notes.md --latest
+
+      # 发布失败时才留一份在 Actions 里（3 天），免得白编
       - uses: actions/upload-artifact@v4
+        if: failure()
         with:
-          name: 出海指挥舱-新版
-          path: out/*
-          if-no-files-found: error
+          name: BeyondCommander-Setup
+          path: out/BeyondCommander-Setup.exe
+          retention-days: 3
+          if-no-files-found: ignore
