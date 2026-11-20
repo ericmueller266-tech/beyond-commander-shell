@@ -28,9 +28,9 @@
 
   <ItemGroup>
     <!-- 安装程序是单独的项目；payload / stage / out 是编译流程里临时放文件的地方 -->
-    <Compile Remove="installer\**;payload\**;stage\**;out\**;installer-out\**" />
-    <None Remove="installer\**;payload\**;stage\**;out\**;installer-out\**" />
-    <EmbeddedResource Remove="installer\**;payload\**;stage\**;out\**;installer-out\**" />
+    <Compile Remove="installer\**;payload\**;stage\**;out\**;installer-out\**;signer\**" />
+    <None Remove="installer\**;payload\**;stage\**;out\**;installer-out\**;signer\**" />
+    <EmbeddedResource Remove="installer\**;payload\**;stage\**;out\**;installer-out\**;signer\**" />
   </ItemGroup>
 
   <ItemGroup>

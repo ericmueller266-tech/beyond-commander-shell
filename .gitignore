@@ -3,3 +3,10 @@ obj/
 publish/
 *.user
 .vs/
+
+# 授权密钥 / 授权文件：绝不进仓库
+*.key
+授权私钥.key
+license.key
+授权记录.txt
+signer-publish/

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 授权码生成器：你自己用的小工具。和指挥舱共用同一份 License.cs（链接进来，保证签发和验证算法一致）。
+       私钥不在代码里，运行时从同目录的「授权私钥.key」读；这个 key 文件绝不进代码仓库，只我单独发给你。 -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>BeyondLicenseSigner</AssemblyName>
+    <RootNamespace>BeyondShell</RootNamespace>
+    <Product>出海指挥舱 授权码生成器</Product>
+    <AssemblyTitle>授权码生成器</AssemblyTitle>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <NoWarn>$(NoWarn);CA1416;CS1998</NoWarn>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 和指挥舱同一份授权算法 -->
+    <Compile Include="../src/License.cs" Link="License.cs" />
+  </ItemGroup>
+
+</Project>
