@@ -16,7 +16,10 @@ internal static class Perf
     sealed class Agg { public int n; public double max, sum; }
     static readonly object gate = new();
     static readonly Dictionary<string, Agg> slow = new(), ipcRun = new(), ipcWait = new();
-    static readonly Dictionary<string, int> cdp = new();
+    static readonly Dictionary<string, int> cdp = new(), calls = new();
+    sealed class SendAgg { public int n; public long bytes; public double ms; }
+    static readonly Dictionary<string, SendAgg> sends = new();
+    static int callTotal, sendTotal;
     static double queueMax, lateMax, pageLag, hookLag;
     static string queueWhat = "", lateWhat = "";
     static int posts, cdpTotal, hookLagCount;
@@ -56,6 +59,17 @@ internal static class Perf
     public static void Late(string what, double ms) { lock (gate) { if (ms > lateMax) { lateMax = ms; lateWhat = what; } } }
     public static void Ipc(string c, double waitMs, double runMs) { lock (gate) { if (waitMs >= 150) Add(ipcWait, c, waitMs); if (runMs >= 150) Add(ipcRun, c, runMs); } }
     public static void Cdp(string method) { lock (gate) { cdpTotal++; cdp[method] = cdp.TryGetValue(method, out var n) ? n + 1 : 1; } }
+    // 界面请求 / 发给界面的消息各多少条（查“你来我往停不下来”的循环）
+    public static void Called(string c) { lock (gate) { callTotal++; calls[c] = calls.TryGetValue(c, out var n) ? n + 1 : 1; } }
+    public static void Sent(string ch, int bytes, double ms)
+    {
+        lock (gate)
+        {
+            sendTotal++;
+            if (!sends.TryGetValue(ch, out var a)) sends[ch] = a = new SendAgg();
+            a.n++; a.bytes += bytes; a.ms += ms;
+        }
+    }
     public static void Page(double ms) { lock (gate) pageLag = Math.Max(pageLag, ms); }
     public static void Hook(double ms) { lock (gate) { hookLag = Math.Max(hookLag, ms); hookLagCount++; } }
 
@@ -73,7 +87,10 @@ internal static class Perf
             if (pageLag >= 150) lines.Add($"perf page lag max {R(pageLag)} ms");
             if (hookLagCount > 0) lines.Add($"perf input hook late max {R(hookLag)} ms x{hookLagCount}");
             if (cdpTotal >= windowSec * 40) lines.Add($"perf cdp {cdpTotal} msgs: " + string.Join(", ", cdp.OrderByDescending(x => x.Value).Take(6).Select(x => x.Key + " " + x.Value)));
-            slow.Clear(); ipcRun.Clear(); ipcWait.Clear(); cdp.Clear();
+            if (callTotal >= windowSec * 8) lines.Add($"perf ipc calls {callTotal}: " + string.Join(", ", calls.OrderByDescending(x => x.Value).Take(6).Select(x => x.Key + " " + x.Value)));
+            long sendBytes = sends.Values.Sum(x => x.bytes);
+            if (sendTotal >= windowSec * 8 || sendBytes >= 2_000_000) lines.Add($"perf ui sends {sendTotal} ({sendBytes / 1024} KB): " + string.Join(", ", sends.OrderByDescending(x => x.Value.bytes).Take(6).Select(x => $"{x.Key} {x.Value.n} {x.Value.bytes / 1024}KB {R(x.Value.ms)}ms")));
+            slow.Clear(); ipcRun.Clear(); ipcWait.Clear(); cdp.Clear(); calls.Clear(); sends.Clear(); callTotal = sendTotal = 0;
             queueMax = lateMax = pageLag = hookLag = 0; queueWhat = lateWhat = ""; posts = cdpTotal = hookLagCount = 0;
         }
         foreach (var l in lines) Log.Write(l);

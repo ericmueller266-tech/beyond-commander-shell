@@ -144,8 +144,11 @@ internal sealed class MainForm : Form
         if (IsDestroyed || Web?.CoreWebView2 == null) return;
         try
         {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             var msg = new JsonObject { ["ev"] = ch, ["v"] = J.Node(v) };
-            Web.CoreWebView2.PostWebMessageAsJson(msg.ToJsonString(J.Opts));
+            string json = msg.ToJsonString(J.Opts);
+            Web.CoreWebView2.PostWebMessageAsJson(json);
+            Perf.Sent(ch, json.Length, Perf.Ms(t0));
         }
         catch (Exception e) { Log.Write("ui send", ch, e.Message); }
     }
@@ -166,6 +169,7 @@ internal sealed class MainForm : Form
         if (c == "__drag") { StartDrag(args.S(0)); return; }
         if (c == "__key") { Core.OnHostKey(args[0]); return; }
         if (c == "__perf") { Perf.Page(args.N0(0)); return; }
+        Perf.Called(c ?? "?");
         long id = (long)J.N0(m, "id");
         // 卡顿记录：界面发出请求到这里收到用了多久、处理用了多久
         double sent = J.Num(J.Get(m, "t"));
