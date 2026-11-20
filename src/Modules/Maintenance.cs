@@ -37,7 +37,7 @@ internal static class Maint
             string name = Encoding.UTF8.GetString(buf, (int)p + 46, nlen);
             if ((flag & 1) != 0) throw new Exception("不支持加密的 zip：" + name);
             if (csize == 0xffffffff || usize == 0xffffffff) throw new Exception("不支持超过 4GB 的 zip");
-            var entry = new ZipItem { name = name, method = method, crc = crc, size = usize, dir = name.EndsWith("/") };
+            var entry = new ZipItem { name = name, method = method, crc = crc, size = usize, dir = name.EndsWith("/", StringComparison.Ordinal) };
             entry.data = () =>
             {
                 long start = off + 30 + U16(buf, off + 26) + U16(buf, off + 28);
@@ -109,19 +109,19 @@ internal static class Maint
         (string from, string to)? header = null;
         var entries = readZip(zipFile, comment =>
         {
-            if (comment.StartsWith("Beyond-Delta-v1 "))
+            if (comment.StartsWith("Beyond-Delta-v1 ", StringComparison.Ordinal))
             {
                 var parts = Regex.Match(comment, "^Beyond-Delta-v1 ([a-z0-9-]+) ([a-z0-9-]+)$");
                 if (!parts.Success) throw new Exception("增量包版本标记无效。");
                 header = (parts.Groups[1].Value, parts.Groups[2].Value);
             }
         }).Where(e => !e.dir).ToList();
-        string prefix = entries.Any(e => e.name.StartsWith("Beyond-workspace/")) ? "Beyond-workspace/" : "";
-        if (prefix == "" && !entries.Any(e => e.name.StartsWith("resources/app/"))) throw new Exception("这不是出海指挥舱的更新包（里面没有 Beyond-workspace 文件夹）");
+        string prefix = entries.Any(e => e.name.StartsWith("Beyond-workspace/", StringComparison.Ordinal)) ? "Beyond-workspace/" : "";
+        if (prefix == "" && !entries.Any(e => e.name.StartsWith("resources/app/", StringComparison.Ordinal))) throw new Exception("这不是出海指挥舱的更新包（里面没有 Beyond-workspace 文件夹）");
         var plan = new UpdatePlan { zipFile = zipFile };
         foreach (var e in entries)
         {
-            if (prefix != "" && !e.name.StartsWith(prefix)) continue;
+            if (prefix != "" && !e.name.StartsWith(prefix, StringComparison.Ordinal)) continue;
             string rel = e.name[prefix.Length..];
             if (rel == "" || Regex.IsMatch(rel, @"(^|/)\.\.(/|$)") || Regex.IsMatch(rel, @"^[\\/]|^[a-z]:", RegexOptions.IgnoreCase) || rel.Contains('\\') || Regex.IsMatch(rel, "[<>:\"|?*\\x00-\\x1f]")) throw new Exception("更新包里有不安全的路径：" + e.name);
             if (KEEP.Any(re => re.IsMatch(rel))) { plan.skipped.Add(rel); continue; }
@@ -269,7 +269,7 @@ internal static class Maint
         var days = names.Select(x => x.Length >= 10 ? x[..10] : x).Where(x => Regex.IsMatch(x, @"^\d{4}-\d{2}-\d{2}$")).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
         foreach (var old in days.Take(Math.Max(0, days.Count - keep)))
             foreach (var x in names)
-                if (old != preserveDay && x.StartsWith(old)) { try { string p = Path.Combine(bas, x); if (Directory.Exists(p)) Directory.Delete(p, true); else File.Delete(p); } catch { } }
+                if (old != preserveDay && x.StartsWith(old, StringComparison.Ordinal)) { try { string p = Path.Combine(bas, x); if (Directory.Exists(p)) Directory.Delete(p, true); else File.Delete(p); } catch { } }
         return new BackupDone { dir = dir, files = count };
     }
 
@@ -352,10 +352,10 @@ internal static class Maint
             var match = TIMES.Match(line);
             if (!match.Success) continue;
             string rest = match.Groups[2].Value;
-            string ev = EVENTS.FirstOrDefault(name => rest == name || rest.StartsWith(name + " ") || rest.StartsWith(name + "."));
+            string ev = EVENTS.FirstOrDefault(name => rest == name || rest.StartsWith(name + " ", StringComparison.Ordinal) || rest.StartsWith(name + ".", StringComparison.Ordinal));
             if (ev != null) { safe.Add(match.Groups[1].Value + " " + ev); continue; }
             // R54b：切窗口 / 输入法 / 卡顿的技术记录也带上。只留小写英文词和 5 位以内的数字，环境名、号码、窗口标题一律去掉
-            string tech = TECH.FirstOrDefault(name => rest.StartsWith(name + " "));
+            string tech = TECH.FirstOrDefault(name => rest.StartsWith(name + " ", StringComparison.Ordinal));
             if (tech != null) safe.Add(match.Groups[1].Value + " " + tech + " " + string.Join(" ", Regex.Split(rest[(tech.Length + 1)..], @"\s+").Where(w => Regex.IsMatch(w, "^[a-z][a-z0-9/_\\-]*$") || Regex.IsMatch(w, @"^-?\d{1,5}$"))));
         }
         return "采样行数 " + lines.Count + "，识别事件 " + safe.Count + "\n" + string.Join("\n", safe.Skip(Math.Max(0, safe.Count - 1500)));

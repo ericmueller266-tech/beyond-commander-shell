@@ -92,7 +92,7 @@ internal sealed class Config
         cfg.roundWindow = Tri(J.Get(c, "roundWindow")); cfg.ownBar = Tri(J.Get(c, "ownBar")); cfg.crmSync = Tri(J.Get(c, "crmSync"));
         if (J.Get(c, "bgModes") is JsonObject bm) cfg.bgModes = StrMap(bm);
 
-        foreach (var k in J.Items(J.Get(c, "ordinaryChrome"))) if (J.IsStr(k) && J.Str(k).StartsWith("chrome:") && !cfg.ordinaryChrome.Contains(J.Str(k))) cfg.ordinaryChrome.Add(J.Str(k));
+        foreach (var k in J.Items(J.Get(c, "ordinaryChrome"))) if (J.IsStr(k) && J.Str(k).StartsWith("chrome:", StringComparison.Ordinal) && !cfg.ordinaryChrome.Contains(J.Str(k))) cfg.ordinaryChrome.Add(J.Str(k));
         cfg.notes = StrMap(J.Get(c, "notes"));
         cfg.aliases = StrMap(J.Get(c, "aliases"));   // 自己起的显示名（按 key）
         // 旧版按分身名存的备注，搬到按 key 存

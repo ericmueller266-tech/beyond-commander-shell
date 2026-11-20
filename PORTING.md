@@ -68,3 +68,15 @@
 - 本机调试端口的 WebSocket 不走系统代理（照 Node 的 ws）；走系统代理的下载放到后台线程发起（代理探测不卡界面）。
 - 指挥舱显示着时计时器精度 1 毫秒（照 Chromium 在前台的做法），最小化 / 收到托盘时还给系统。
 - 编译：ReadyToRun（预先编成机器码，第一次用某个功能不再现场编译）、调试信息编进 exe（报错带行号）、垃圾回收尽量不停界面线程、正则缓存 256。
+
+## C# 和 Electron / Node 语义不一样、搬的时候容易埋下的坑（已逐类排查）
+- WinForms 的窗口事件是**当场**发的（Electron 的 blur / focus 多是之后才到）：藏起正在用的菜单窗口时当场发 Deactivate，把这次的选择抢先填成“没选”（右键菜单点什么都没反应）。已改成先取结果再藏窗口。
+- `TaskCompletionSource` 默认在 `TrySetResult` 里**当场**跑后续代码（JS 的 Promise 是之后才跑）：全部改成 `RunContinuationsAsynchronously`。
+- `await Task.Delay(0)` 不会让出（JS 的 `await sleep(0)` 会）：`Js.Sleep(0)` 改成真的排到后面。
+- WebView2 的网页窗口属于 msedgewebview2.exe，不是指挥舱进程：按进程号认“指挥舱自己的界面”全认错了（切窗口、输入法握手时不把键盘交给网页，被挤到界面上的焦点也不放回网页）。改成按“在界面控件下面”认（`isOwnUi`）。
+- 界面一时没反应（RenderProcessUnresponsive）以前被当成崩溃整页重载：照 Electron 只记日志。
+- `List.Sort` 不稳定（JS 的 sort 稳定）：挑 AdsPower 主窗口改用稳定排序。
+- `StartsWith` / `EndsWith` 默认按文化比较（ICU，慢，个别字符会被忽略）：全部改成按字节比较（Ordinal），和 JS 一样。
+- Node 的 fetch 默认跟随重定向：本机接口的 HttpClient 也跟随。
+- `Clipboard.SetText` 在剪贴板被别的程序占着时会抛错（Electron 不会）：多试几次，失败只记日志。
+- 已核对没问题的：边遍历边改集合（都先 ToList）、for 循环里的闭包、JsonNode 重复挂父节点（都 DeepClone）、相对路径、单文件发布取路径、后台线程碰界面、async void。

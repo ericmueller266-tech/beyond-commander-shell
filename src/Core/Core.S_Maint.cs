@@ -141,7 +141,7 @@ internal static partial class Core
         h("copyText", a =>
         {
             string text = Js.Slice(a.Str(0), 0, 4000);
-            try { if (text == "") Clipboard.Clear(); else Clipboard.SetText(text); return true; } catch { return false; }
+            return clipboardSet(text);
         });
         h("updateLast", a =>
         {
@@ -217,7 +217,7 @@ internal static partial class Core
         // 右键菜单：系统菜单（显示在嵌入的浏览器上面）。返回点了哪一项（没点就是 null）
         h("ctxMenu", a =>
         {
-            var tcs = new TaskCompletionSource<object>();
+            var tcs = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
             bool done = false; void finish(object v) { if (!done) { done = true; tcs.TrySetResult(v); } }
             ToolStripItem[] build(JsonNode list) => J.Items(list).Take(40).Select(it =>
             {

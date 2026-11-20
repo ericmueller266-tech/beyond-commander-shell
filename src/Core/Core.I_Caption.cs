@@ -17,7 +17,7 @@ internal static partial class Core
         capFillKey = key; mainWin.Send("capFill", f);
     }
 
-    static bool clipWanted(Tab t) => (t.type is "chrome" or "ads" or "bit" or "capture") && win32.cls(t.hwnd).StartsWith("Chrome_WidgetWin");
+    static bool clipWanted(Tab t) => (t.type is "chrome" or "ads" or "bit" or "capture") && win32.cls(t.hwnd).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal);
     static bool hasRgn(nint h) { nint r = W.CreateRectRgn(0, 0, 0, 0); try { return W.GetWindowRgn(h, r) != 0; } finally { W.DeleteObject(r); } }
     static bool ownsPoint(Tab t, int x, int y) { nint h = W.WindowFromPoint(new W.POINT { x = x, y = y }); return h == t.hwnd || (h != 0 && W.IsChild(t.hwnd, h)); }
     static int colorDist(uint a, uint b) => (int)(Math.Abs((int)(a & 255) - (int)(b & 255)) + Math.Abs((int)((a >> 8) & 255) - (int)((b >> 8) & 255)) + Math.Abs((int)((a >> 16) & 255) - (int)((b >> 16) & 255)));

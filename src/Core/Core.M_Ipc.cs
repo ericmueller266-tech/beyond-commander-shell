@@ -179,9 +179,9 @@ internal static partial class Core
         h("openWs", a =>
         {
             string key = a.Str(0);
-            if (key.StartsWith("chrome:")) { var n = listProfiles().FirstOrDefault(x => "chrome:" + x.ToLowerInvariant() == key); if (n != null) return openChrome(n); toast("找不到这个分身。", "warn"); return null; }
-            if (key.StartsWith("ads:")) { var ad = config.adsWorkspaces.FirstOrDefault(x => "ads:" + x.userId == key); return ad != null ? openAds(ad.userId, ad.name != "" ? ad.name : ("环境 " + ad.serial)) : null; }
-            if (key.StartsWith("bit:")) { var b = config.bitWorkspaces.FirstOrDefault(x => "bit:" + x.id == key); return b != null ? openBit(b.id, b.name != "" ? b.name : ("比特环境 " + b.seq)) : null; }
+            if (key.StartsWith("chrome:", StringComparison.Ordinal)) { var n = listProfiles().FirstOrDefault(x => "chrome:" + x.ToLowerInvariant() == key); if (n != null) return openChrome(n); toast("找不到这个分身。", "warn"); return null; }
+            if (key.StartsWith("ads:", StringComparison.Ordinal)) { var ad = config.adsWorkspaces.FirstOrDefault(x => "ads:" + x.userId == key); return ad != null ? openAds(ad.userId, ad.name != "" ? ad.name : ("环境 " + ad.serial)) : null; }
+            if (key.StartsWith("bit:", StringComparison.Ordinal)) { var b = config.bitWorkspaces.FirstOrDefault(x => "bit:" + x.id == key); return b != null ? openBit(b.id, b.name != "" ? b.name : ("比特环境 " + b.seq)) : null; }
             return null;
         });
         h("closeWs", a => { var t = tabs.FirstOrDefault(x => x.key == a.Str(0)); return t != null ? closeTab(t, true) : null; });
@@ -195,7 +195,7 @@ internal static partial class Core
         h("copyPatchFolder", a =>
         {
             if (!File.Exists(Path.Combine(PATCH_DIR, "manifest.json"))) throw new Exception("缺少 Beyond 扩展文件，请重新安装完整包。");
-            Clipboard.SetText(PATCH_DIR);
+            clipboardSet(PATCH_DIR);
             var t = tabs.FirstOrDefault(item => item.key == a.Str(0) && item.ordinary);
             if (t != null && !quitting)
             {

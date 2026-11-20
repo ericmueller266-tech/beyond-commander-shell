@@ -174,7 +174,8 @@ internal sealed class MenuWindow : Form
             foreach (var a in onLoaded.ToList()) { onLoaded.Remove(a); try { a(); } catch (Exception ex) { Log.Crash("uncaught", ex); } }
         };
         core.NewWindowRequested += (_, e) => e.Handled = true;
-        core.ProcessFailed += (_, e) => { if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive or CoreWebView2ProcessFailedKind.BrowserProcessExited) Gone?.Invoke(e.ProcessFailedKind.ToString()); };
+        // 只认真的没了（照 render-process-gone）；一时没反应不算，卡住的菜单由 1.5 秒的看门狗换成界面里的菜单
+        core.ProcessFailed += (_, e) => { if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.BrowserProcessExited) Gone?.Invoke(e.ProcessFailedKind.ToString()); };
         core.Navigate("https://beyond.ui/menu.html");
     }
 

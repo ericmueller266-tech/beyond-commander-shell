@@ -437,7 +437,7 @@ internal static partial class Core
     {
         if (mainWin == null || mainWin.IsDestroyed) return Task.FromResult(false);
         long token = ++themePaintSerial;
-        var tcs = new TaskCompletionSource<bool>();
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         JsTimer timer = null;
         themePaintWaiters[token] = value => { clearTimeout(timer); tcs.TrySetResult(value); };
         timer = setTimeout(() => { themePaintWaiters.Remove(token); tcs.TrySetResult(false); }, 1500);
@@ -617,7 +617,7 @@ internal sealed class ThemeCurtain
                 win.Web.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
                 win.Web.CoreWebView2.Settings.AreDevToolsEnabled = false;
                 win.Web.CoreWebView2.SetVirtualHostNameToFolderMapping("beyond.ui", Paths.UI_DIR, CoreWebView2HostResourceAccessKind.Allow);
-                var loaded = new TaskCompletionSource();
+                var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 win.Web.CoreWebView2.NavigationCompleted += (_, _) => loaded.TrySetResult();
                 win.Web.CoreWebView2.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith("https://beyond.ui/theme-transition.html", StringComparison.OrdinalIgnoreCase)) e.Cancel = true; };
                 win.Web.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;

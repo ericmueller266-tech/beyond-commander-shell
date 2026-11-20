@@ -35,13 +35,24 @@ internal static partial class Core
     sealed class FocusRec { public long at; public string where, tab; }
     static readonly List<FocusRec> focusHistory = new();   // R58：体检里看最近几次焦点去了哪
 
+    // R67 C#：键盘焦点是不是在指挥舱自己的界面里。Electron 的界面窗口属于指挥舱自己的进程；WebView2 的网页窗口却是
+    // msedgewebview2.exe 的（挂在界面控件下面的子窗口）。以前按“同一个进程”认，界面里的焦点全被当成“别的窗口”：
+    // 切窗口 / 输入法握手时不把键盘交给网页、被挤到界面上的焦点也不放回网页（打字跑到指挥舱上、左上角冒小框）
+    static bool isOwnUi(nint h)
+    {
+        if (h == 0 || h == hostHwnd) return false;
+        nint web = 0; try { if (mainWin != null && !mainWin.IsDestroyed && mainWin.Web != null && mainWin.Web.IsHandleCreated) web = mainWin.Web.Handle; } catch { }
+        if (web != 0 && (h == web || W.IsChild(web, h))) return true;
+        return W.IsChild(hostHwnd, h) && win32.pid(h) == (uint)Environment.ProcessId;
+    }
+
     static string focusWhere(Tab t)
     {
         nint f = W.ForegroundFocus();
         if (f == 0) return "none";
         if (f == hostHwnd) return "commander-frame";
         if (t != null && focusInsideBrowser(t, f)) return "browser " + t.type + " " + win32.cls(f);
-        if (W.IsChild(hostHwnd, f) && win32.pid(f) == (uint)Environment.ProcessId) return "commander-ui " + win32.cls(f);
+        if (isOwnUi(f)) return "commander-ui " + win32.cls(f);
         return "other " + win32.cls(f) + (W.IsChild(hostHwnd, f) ? " child-of-commander" : "");
     }
 
@@ -50,12 +61,12 @@ internal static partial class Core
         if (string.IsNullOrEmpty(where)) return "指挥舱不在最前面";
         if (where == "none") return "没有任何地方拿着键盘";
         if (where == "commander-frame") return "在指挥舱窗口上（不在任何输入框里）";
-        if (where.StartsWith("browser "))
+        if (where.StartsWith("browser ", StringComparison.Ordinal))
         {
             string kind = where.Split(' ')[1];
             return "在网页里（" + (kind switch { "chrome" => "谷歌分身", "ads" => "ADS 环境", "bit" => "比特环境", _ => kind }) + "）";
         }
-        if (where.StartsWith("commander-ui")) return "在指挥舱的界面里";
+        if (where.StartsWith("commander-ui", StringComparison.Ordinal)) return "在指挥舱的界面里";
         return "在别的窗口里" + (where.Contains("child-of-commander") ? "（嵌在指挥舱里的）" : "");
     }
 
@@ -243,7 +254,7 @@ internal static partial class Core
             intent.focus = target; return true;
         }
         if (fg != hostHwnd) return false;
-        if (before != 0 && before != hostHwnd && !(W.IsChild(hostHwnd, before) && win32.pid(before) == (uint)Environment.ProcessId)) return false;
+        if (before != 0 && before != hostHwnd && !isOwnUi(before)) return false;
         if (!afterToolbar && (!W.GetCursorPos(out var point) || !ownsPoint(t, point.x, point.y))) return false;
         if (!responsive(t.hwnd, 25)) return false;
         var remembered = t.editorFocusV;
@@ -332,15 +343,15 @@ internal static partial class Core
                 var t = activeTab();
                 if (t != null && t.hwnd == (nint)long.Parse(line[9..]) && !overlay && !away()) { t.nativeMinEpoch = selectionEpoch; t.nativeMinUntil = Now + 1500; }
             }
-            else if (line.StartsWith("INPUTSTATE ")) observeBrowserInputState(line);
-            else if (line.StartsWith("INPUTCHORD ")) observeInputShortcut(line);
+            else if (line.StartsWith("INPUTSTATE ", StringComparison.Ordinal)) observeBrowserInputState(line);
+            else if (line.StartsWith("INPUTCHORD ", StringComparison.Ordinal)) observeInputShortcut(line);
             else if (line == "INPUTREADY") log("input shortcut observer ready");
-            else if (line.StartsWith("FOCUS "))
+            else if (line.StartsWith("FOCUS ", StringComparison.Ordinal))
             {
                 var hit = GFOCUS.Match(line); var t = activeTab();
                 if (hit.Success && t != null && t.hwnd == (nint)long.Parse(hit.Groups[1].Value)) onBrowserPointer(t, new W.POINT { x = int.Parse(hit.Groups[2].Value), y = int.Parse(hit.Groups[3].Value) }, long.Parse(hit.Groups[4].Value));
             }
-            else if (line.StartsWith("ERROR")) log("drag guard native error", Js.Slice(line, 5, 205));
+            else if (line.StartsWith("ERROR", StringComparison.Ordinal)) log("drag guard native error", Js.Slice(line, 5, 205));
         }
         Process p;
         try

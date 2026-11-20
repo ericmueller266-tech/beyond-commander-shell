@@ -177,7 +177,7 @@ internal static partial class Core
                 foreach (var line in Regex.Split(output, "\r?\n"))
                 {
                     var m = Regex.Split(line.Trim(), @"\s+");
-                    if (m.Length >= 5 && Regex.IsMatch(m[3], "LISTEN", RegexOptions.IgnoreCase) && m[1].EndsWith(":" + p.port)) return uint.TryParse(m[4], out var v) ? v : 0;
+                    if (m.Length >= 5 && Regex.IsMatch(m[3], "LISTEN", RegexOptions.IgnoreCase) && m[1].EndsWith(":" + p.port, StringComparison.Ordinal)) return uint.TryParse(m[4], out var v) ? v : 0;
                 }
             }
         }
@@ -296,7 +296,7 @@ internal static partial class Core
         var cands = new List<AdsCand>();
         W.EnumWindows((h, _) =>
         {
-            if (pids.Contains(win32.pid(h)) && W.GetWindow(h, GW_OWNER) == 0 && win32.cls(h).StartsWith("Chrome_WidgetWin") && win32.title(h) != "")
+            if (pids.Contains(win32.pid(h)) && W.GetWindow(h, GW_OWNER) == 0 && win32.cls(h).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal) && win32.title(h) != "")
             {
                 W.GetWindowRect(h, out var rc);
                 long ex = win32.exstyle(h); bool icon = W.IsIconic(h);
@@ -310,7 +310,9 @@ internal static partial class Core
             return true;
         }, 0);
         double[] key(AdsCand c) => new double[] { c.bad ? 0 : 1, c.area >= 400 * 300 ? 1 : 0, c.vis ? 1 : 0, c.named ? 1 : 0, c.layered ? 0 : 1, c.area };
-        cands.Sort((a, b) => { var x = key(a); var y = key(b); for (int i = 0; i < x.Length; i++) if (x[i] != y[i]) return y[i].CompareTo(x[i]); return 0; });
+        // R67 C#：稳定排序（照 JS 的 sort）：条件完全一样的几个窗口保持原来的前后顺序（叠放顺序靠前的优先）。List.Sort 不稳定，会随机挑一个
+        int cmp(AdsCand a, AdsCand b) { var x = key(a); var y = key(b); for (int i = 0; i < x.Length; i++) if (x[i] != y[i]) return y[i].CompareTo(x[i]); return 0; }
+        cands = cands.OrderBy(c => c, Comparer<AdsCand>.Create(cmp)).ToList();
         if (!quiet) log("adsui candidates", J.Stringify(cands.Select(c => new { h = (long)c.h, c.title, c.vis, c.icon, c.ex, c.bad, c.layered, c.named, c.area })));
         return cands.Count > 0 ? cands[0].h : 0;
     }
@@ -357,11 +359,11 @@ internal static partial class Core
             if (!W.IsWindow(h)) break;
             if (W.IsHungAppWindow(h)) { r = "hung"; break; }
             r = await adsPressNew(new Tab { hwnd = h, loose = true });
-            if (r.StartsWith("ok")) break;
+            if (r.StartsWith("ok", StringComparison.Ordinal)) break;
         }
         log("ads press new", r);
         Js.Fire(watchAdsHung(h));
-        if (r.StartsWith("ok")) toast("已进入新建环境页面：填好指纹和代理点“确定”，新环境会自动加进左侧、直接打开工作台。", "ok");
+        if (r.StartsWith("ok", StringComparison.Ordinal)) toast("已进入新建环境页面：填好指纹和代理点“确定”，新环境会自动加进左侧、直接打开工作台。", "ok");
         else if (r == "hung") toast("AdsPower 没有响应（卡住了）。请退出 AdsPower 重新打开后再试。", "warn");
         else toast("没能自动进入新建页面，请点 AdsPower 左上角的“新建环境”。填好点“确定”，新环境会自动加进左侧、直接打开工作台。", "warn");
     }
@@ -453,7 +455,7 @@ internal static partial class Core
     static async Task waitExit(ChromeProc child, int ms)
     {
         if (child == null || child.HasExited) return;
-        var tcs = new TaskCompletionSource();
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         child.Exited += (_, _) => tcs.TrySetResult();
         await Task.WhenAny(tcs.Task, sleep(ms));
     }
@@ -527,7 +529,7 @@ internal static partial class Core
             var ordinaryRestores = new HashSet<Task>();
             Dictionary<string, string> chromeNames = null;
             string profileRoot = config.profilesRoot;
-            foreach (var key in keys.Where(k => k.StartsWith(prefix)).ToList())
+            foreach (var key in keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
             {
                 if (ordinaryRestores.Count >= 2) await Task.WhenAny(ordinaryRestores);
                 while (themeCoordinator.busy && !quitting) await sleep(100);
@@ -535,7 +537,7 @@ internal static partial class Core
                 if (!wanted(key)) { if (key == first) firstClaimed = true; continue; }
                 try
                 {
-                    if (key.StartsWith("chrome:"))
+                    if (key.StartsWith("chrome:", StringComparison.Ordinal))
                     {
                         if (profileRoot != config.profilesRoot) break;
                         chromeNames ??= listProfiles().GroupBy(n => "chrome:" + n.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.Last());
@@ -551,12 +553,12 @@ internal static partial class Core
                         }
                         else free();
                     }
-                    else if (key.StartsWith("ads:"))
+                    else if (key.StartsWith("ads:", StringComparison.Ordinal))
                     {
                         var item = config.adsWorkspaces.FirstOrDefault(a => "ads:" + a.userId == key);
                         if (item != null) { await slot(key); try { await openAds(item.userId, item.name, new AdsOpenOpts { quiet = true }); } finally { free(); } }
                     }
-                    else if (key.StartsWith("bit:"))
+                    else if (key.StartsWith("bit:", StringComparison.Ordinal))
                     {
                         var item = config.bitWorkspaces.FirstOrDefault(b => "bit:" + b.id == key);
                         if (item != null) { await slot(key); try { await openBit(item.id, item.name != "" ? item.name : ("比特环境 " + item.seq), true); } finally { free(); } }

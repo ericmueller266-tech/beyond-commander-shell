@@ -42,7 +42,7 @@ internal static class Perf
                 return hit.Success ? hit.Groups[1].Value : t;
             }
             var type = m.DeclaringType;
-            if (type == null || !(type.FullName ?? "").StartsWith("BeyondShell")) return "";
+            if (type == null || !(type.FullName ?? "").StartsWith("BeyondShell", StringComparison.Ordinal)) return "";
             return type.Name + "." + m.Name;
         }
         catch { return ""; }

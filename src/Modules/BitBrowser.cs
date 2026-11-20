@@ -20,7 +20,7 @@ internal sealed class BitCreated { public string id = "", seq = "", name = "", r
 internal sealed class BitBrowser
 {
     public const string DEFAULT_URL = "http://127.0.0.1:54345";
-    static readonly HttpClient http = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) }) { Timeout = Timeout.InfiniteTimeSpan };
+    static readonly HttpClient http = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = true, PooledConnectionLifetime = TimeSpan.FromMinutes(2) }) { Timeout = Timeout.InfiniteTimeSpan };
 
     readonly Func<Config> getConfig;
     readonly Action<object[]> log;

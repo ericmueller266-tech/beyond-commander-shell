@@ -266,9 +266,9 @@ internal static class SidebarOrder
         else
         {
             var w = workspaces.FirstOrDefault(item => item.key == source);
-            if (w == null || bucket == null || !groups.Contains(bucket) || (!bucket.StartsWith("g:") && bucket != w.type)) return null;
+            if (w == null || bucket == null || !groups.Contains(bucket) || (!bucket.StartsWith("g:", StringComparison.Ordinal) && bucket != w.type)) return null;
             keys = workspaces.Where(item => SectionOf(item) == bucket).Select(item => item.key).ToList();
-            newGroup = bucket.StartsWith("g:") ? bucket[2..] : null;
+            newGroup = bucket.StartsWith("g:", StringComparison.Ordinal) ? bucket[2..] : null;
         }
         saved.TryGetValue(bucket, out var savedBucket);
         keys = Ordered(keys, savedBucket, x => x).Where(k => k != source).ToList();

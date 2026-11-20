@@ -328,7 +328,7 @@ internal static partial class Core
     static void scheduleAdsStartup(Task restoring)
     {
         // 只给列表里有 ADS 环境的用户在后台准备 AdsPower：只用谷歌 / 只用比特的用户不去启动它，也不会弹“没找到 AdsPower”
-        if (config.adsWorkspaces.Count == 0 && !(config.lastOpen ?? new List<string>()).Any(k => (k ?? "").StartsWith("ads:"))) return;
+        if (config.adsWorkspaces.Count == 0 && !(config.lastOpen ?? new List<string>()).Any(k => (k ?? "").StartsWith("ads:", StringComparison.Ordinal))) return;
         bool started = false; var timers = new List<JsTimer>();
         void wake()
         {

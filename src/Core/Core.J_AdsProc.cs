@@ -19,7 +19,7 @@ internal static partial class Core
         return list;
     }
 
-    static async Task<List<uint>> adsPids() => (await processList()).Where(r => r.name.StartsWith("adspower")).Select(r => r.pid).ToList();
+    static async Task<List<uint>> adsPids() => (await processList()).Where(r => r.name.StartsWith("adspower", StringComparison.Ordinal)).Select(r => r.pid).ToList();
 
     // AdsPower 装在哪：记过的路径 → 正在运行的进程 → 卸载信息 → 常见安装位置。找到就记进 config.json
     static async Task<string> findAdsExe()

@@ -21,19 +21,19 @@ internal static partial class Core
         // Chromium 的 Chrome_RenderWidgetHostHWND 只是无障碍 / 点击测试的代理。只在确认过的浏览器框架里换算；真正的子编辑框保留
         public static nint inputTarget(Tab tab, nint hwnd)
         {
-            if (hwnd == 0 || !(tab.type is "chrome" or "ads" or "bit") || !cls(tab.hwnd).StartsWith("Chrome_WidgetWin")) return 0;
+            if (hwnd == 0 || !(tab.type is "chrome" or "ads" or "bit") || !cls(tab.hwnd).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal)) return 0;
             if (hwnd == tab.hwnd) return hwnd;
             if (!W.IsChild(tab.hwnd, hwnd)) return 0;
             if (cls(hwnd) != "Chrome_RenderWidgetHostHWND") return hwnd;
             nint parent = W.GetParent(hwnd);
             if (parent == tab.hwnd) return parent;
-            return parent != 0 && W.IsChild(tab.hwnd, parent) && cls(parent).StartsWith("Chrome_WidgetWin") ? parent : tab.hwnd;
+            return parent != 0 && W.IsChild(tab.hwnd, parent) && cls(parent).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal) ? parent : tab.hwnd;
         }
 
         // R19：Chrome 的窗口左、右、下各带一圈系统边框。嵌进指挥舱以后，左边这一圈夹在左侧栏和网页中间。量出它有多宽：窗口外框左边到网页区左边
         public static int leftInset(nint h)
         {
-            if (!cls(h).StartsWith("Chrome_WidgetWin")) return 0;
+            if (!cls(h).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal)) return 0;
             var p = new W.POINT();
             if (!W.GetWindowRect(h, out var wr) || !W.GetClientRect(h, out var cr) || !W.ClientToScreen(h, ref p)) return 0;
             int l = p.x - wr.left;
@@ -43,7 +43,7 @@ internal static partial class Core
         // R51：右边、下边那两圈边框也量出来
         public static (int r, int b) edgeInsets(nint h)
         {
-            if (!cls(h).StartsWith("Chrome_WidgetWin")) return (0, 0);
+            if (!cls(h).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal)) return (0, 0);
             var p = new W.POINT();
             if (!W.GetWindowRect(h, out var wr) || !W.GetClientRect(h, out var cr) || !W.ClientToScreen(h, ref p) || cr.right <= 0) return (0, 0);
             static int ok(int v) => v > 0 && v <= 48 ? v : 0;
@@ -69,7 +69,7 @@ internal static partial class Core
             W.EnumWindows((h, _) =>
             {
                 uint p = pid(h);
-                if (wanted.TryGetValue(p, out bool hid) && !found.ContainsKey(p) && (hid || W.IsWindowVisible(h)) && W.GetWindow(h, GW_OWNER) == 0 && cls(h).StartsWith("Chrome_WidgetWin") && title(h) != "") found[p] = h;
+                if (wanted.TryGetValue(p, out bool hid) && !found.ContainsKey(p) && (hid || W.IsWindowVisible(h)) && W.GetWindow(h, GW_OWNER) == 0 && cls(h).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal) && title(h) != "") found[p] = h;
                 return found.Count < wanted.Count;
             }, 0);
             return found;
@@ -80,7 +80,7 @@ internal static partial class Core
             nint found = 0;
             W.EnumWindows((h, _) =>
             {
-                if (pid(h) == p && (includeHidden || W.IsWindowVisible(h)) && W.GetWindow(h, GW_OWNER) == 0 && cls(h).StartsWith("Chrome_WidgetWin") && title(h) != "") { found = h; return false; }
+                if (pid(h) == p && (includeHidden || W.IsWindowVisible(h)) && W.GetWindow(h, GW_OWNER) == 0 && cls(h).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal) && title(h) != "") { found = h; return false; }
                 return true;
             }, 0);
             return found;
@@ -129,7 +129,7 @@ internal static partial class Core
             var r = physicalRect();   // 还是顶层窗口时先调成显示区的大小（原地改大小，不挪到屏幕外）
             // R19 / R20：连左边那圈边框一起算好；在屏幕外打开、还没显示过的浏览器量不到边框，先按上一个浏览器量到的宽度算
             int inL = leftInset(child);
-            if (inL == 0 && lastInL != 0 && cls(child).StartsWith("Chrome_WidgetWin")) inL = lastInL;
+            if (inL == 0 && lastInL != 0 && cls(child).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal)) inL = lastInL;
             // R48：藏原生顶栏时连顶栏那截一起算上
             var eg = edgeInsets(child);
             int inR = eg.r != 0 ? eg.r : inL, inB = eg.b != 0 ? eg.b : inL;

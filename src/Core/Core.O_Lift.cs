@@ -21,7 +21,7 @@ internal static partial class Core
         int id = ++coverSeq;
         try { mainWin.Send("imeCover", url != null ? new JsonObject { ["id"] = id, ["url"] = url } : null); } catch { return Task.FromResult(false); }
         if (url == null) return Task.FromResult(true);
-        var tcs = new TaskCompletionSource<bool>();
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         JsTimer tm = null;
         tm = setTimeout(() => { coverWait = null; tcs.TrySetResult(false); }, 150);
         coverWait = (id, () => { clearTimeout(tm); coverWait = null; tcs.TrySetResult(true); });

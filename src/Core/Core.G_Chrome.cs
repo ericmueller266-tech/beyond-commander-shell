@@ -116,7 +116,7 @@ internal static partial class Core
         p.child = child; p.pid = (uint)child.Pid;
         if (!ordinary) p.pipe = Cdp.ForPipe(child);
         TaskCompletionSource windowHandled = null;
-        if (ordinary && opts.restoring) { windowHandled = new TaskCompletionSource(); p.finishRestore = () => windowHandled.TrySetResult(); }
+        if (ordinary && opts.restoring) { windowHandled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); p.finishRestore = () => windowHandled.TrySetResult(); }
         pending.Add(p); push();
         if (!opts.quiet) toast($"正在启动 Chrome 分身「{name}」…");
         bool exited = false;

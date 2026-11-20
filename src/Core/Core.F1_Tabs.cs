@@ -435,7 +435,7 @@ internal static partial class Core
         {
             // 焦点不在它身上就不能发：它会把焦点抢过去，顺带把自己激活成前台窗口
             if (!takeFocus) return skip("no-focus");
-            if (originalFocus != 0 && originalFocus != hostHwnd && !(W.IsChild(hostHwnd, originalFocus) && win32.pid(originalFocus) == (uint)Environment.ProcessId)) return skip("focus-changed");
+            if (originalFocus != 0 && originalFocus != hostHwnd && !isOwnUi(originalFocus)) return skip("focus-changed");
             if (W.GetForegroundWindow() != hostHwnd) return skip("background");
             timedNative("focus", () => W.SetFocus(t.hwnd));
             originalFocus = readFocus();
@@ -480,7 +480,7 @@ internal static partial class Core
         {
             nint after = readFocus();
             bool ownFrame = after == 0 || after == hostHwnd ||
-                (returnedFromBrowser && !focusInsideBrowser(t, after) && W.IsChild(hostHwnd, after) && win32.pid(after) == (uint)Environment.ProcessId);
+                (returnedFromBrowser && !focusInsideBrowser(t, after) && isOwnUi(after));
             if (!t.addressEditing && W.IsWindow(originalFocus) && after != originalFocus && (after == t.hwnd || ownFrame))
             {
                 // R54e：焦点停在指挥舱窗口框上时打字会在左上角弹小拼音框：放回浏览器

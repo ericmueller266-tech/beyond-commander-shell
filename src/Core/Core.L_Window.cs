@@ -55,9 +55,12 @@ internal static partial class Core
     // R16：界面进程崩了：自动重载界面，浏览器不受影响
     public static void OnUiProcessFailed(string reason, int exitCode)
     {
+        // R67 C#：界面一时没反应（WebView2 报 RenderProcessUnresponsive）：照 Electron 的 'unresponsive' 只记一笔，不重载。
+        // 以前当成崩溃整页重载：电脑忙的时候界面会突然刷新一遍，开着的弹窗、填了一半的字都没了
+        if (reason == "RenderProcessUnresponsive") { log("ui unresponsive"); return; }
         log("ui process gone", reason, exitCode);
         if (quitting || mainWin.IsDestroyed) return;
-        if (reason != "RenderProcessExited" && reason != "RenderProcessUnresponsive" && reason != "BrowserProcessExited" && reason != "FrameRenderProcessExited") return;
+        if (reason != "RenderProcessExited" && reason != "BrowserProcessExited") return;   // 只有界面本身没了才重载（照 render-process-gone）
         modalOverlay = false; overlay = appLock.Locked;  // 崩溃前开着弹窗的话，会一直以为界面盖着浏览器
         long now = Now; uiCrashes = uiCrashes.Where(x => now - x < 300000).ToList();
         if (uiCrashes.Count >= 3) { log("ui reload gave up"); return; }

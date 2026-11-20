@@ -40,6 +40,18 @@ internal static partial class Core
     }
 
     // execFile：出错返回 ''（照 run()）
+    // R67 C#：写剪贴板。别的程序正占着剪贴板时 WinForms 会直接抛错（Electron 的 clipboard.writeText 不会）：多试几次，失败就算了，不让整个操作跟着失败
+    static bool clipboardSet(string text)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(text)) Clipboard.Clear();
+            else Clipboard.SetDataObject(text, true, 10, 50);
+            return true;
+        }
+        catch (Exception e) { log("clipboard", e.Message); return false; }
+    }
+
     public static async Task<string> run(string file, IEnumerable<string> args, int timeout = 30000, Dictionary<string, string> env = null, string cwd = null)
     {
         try
@@ -118,7 +130,7 @@ internal static partial class Core
 
     static string profilesRoot() => !string.IsNullOrEmpty(config.profilesRoot) ? config.profilesRoot : DEFAULT_PROFILES;
     static bool validName(string n) => ChromeProfiles.ValidName(n);
-    static bool isWsKey(string k) => k != null && (k.StartsWith("chrome:") || k.StartsWith("ads:") || k.StartsWith("bit:"));
+    static bool isWsKey(string k) => k != null && (k.StartsWith("chrome:", StringComparison.Ordinal) || k.StartsWith("ads:", StringComparison.Ordinal) || k.StartsWith("bit:", StringComparison.Ordinal));
 
     static void rememberOpen(string key)
     {

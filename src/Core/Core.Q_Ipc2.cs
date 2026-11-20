@@ -163,7 +163,7 @@ internal static partial class Core
         async Task Rename(string key, string name, bool syncAds)
         {
             if (name == "") { config.aliases.Remove(key); saveConfig(); push(); return; }
-            if (key.StartsWith("ads:") && syncAds && engines.ads)
+            if (key.StartsWith("ads:", StringComparison.Ordinal) && syncAds && engines.ads)
             {
                 string userId = key[4..];
                 await ads("/api/v1/user/update", new AdsOpts { body = new { user_id = userId, name } });

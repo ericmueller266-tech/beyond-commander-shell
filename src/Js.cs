@@ -92,7 +92,16 @@ internal static class Js
         if (OnUi) Safe(fn, "ui"); else Post(fn);
     }
 
-    public static Task Sleep(double ms) => Task.Delay(TimeSpan.FromMilliseconds(Math.Max(0, double.IsFinite(ms) ? ms : 0)));
+    // await sleep(ms)。R67 C#：sleep(0) 要真的让一下（照 JS 的 setTimeout(r, 0)）：先让排着的事（比如刚发出去的界面刷新）做完再接着往下。
+    // Task.Delay(0) 是“已经完成”的任务，await 它不会让，后面一大段同步的窗口操作会把界面刷新压到后面
+    public static Task Sleep(double ms)
+    {
+        double wait = Math.Max(0, double.IsFinite(ms) ? ms : 0);
+        if (wait > 0) return Task.Delay(TimeSpan.FromMilliseconds(wait));
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Post(() => tcs.TrySetResult());
+        return tcs.Task;
+    }
 
     public static void Safe(Action fn, string where)
     {

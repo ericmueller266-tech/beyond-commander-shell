@@ -15,7 +15,7 @@ internal static class Log
     static readonly Dictionary<string, int> ErrSeen = new();
 
     static string LogPath => Paths.LOG_PATH;
-    static string LogOld => Paths.LOG_PATH.EndsWith(".log") ? Paths.LOG_PATH[..^4] + ".1.log" : Paths.LOG_PATH + ".1";
+    static string LogOld => Paths.LOG_PATH.EndsWith(".log", StringComparison.Ordinal) ? Paths.LOG_PATH[..^4] + ".1.log" : Paths.LOG_PATH + ".1";
 
     public static void Write(params object[] a)
     {
