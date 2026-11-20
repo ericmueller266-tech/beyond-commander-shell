@@ -14,11 +14,14 @@ internal static partial class Core
 
     static void finishMenu(object v)
     {
+        // 先把“这次菜单的结果”拿走再藏窗口：藏起正在用的窗口时，WinForms 当场就发“失去焦点”（Deactivate），
+        // 那边又调一次 finishMenu(null)。以前结果还没拿走，就被那一次抢先填成“没选”——点哪一项都像没点（Electron 的 blur 是之后才到的）
+        var r = menuDone; menuDone = null;
         clearTimeout(menuWatch);
         if (menuSend != null && menuWin != null && !menuWin.IsDisposed) menuWin.OffLoaded(menuSend);
         menuSend = null;
         if (menuWin != null && !menuWin.IsDisposed && menuWin.Visible) menuWin.Hide();
-        var r = menuDone; menuDone = null; r?.TrySetResult(v);
+        r?.TrySetResult(v);
     }
 
     // R16：小窗口没在规定时间里报上大小（卡住 / 崩了）：这次用界面里的菜单，小窗口扔掉，下次重建
@@ -90,7 +93,7 @@ internal static partial class Core
             var p = new W.POINT(); W.ClientToScreen(mainWin.Handle, ref p);
             double k = mainWin.ScaleFactor * mainWin.ZoomFactor;      // 界面里的坐标（CSS 像素）→ 屏幕像素
             menuAt = (R(p.x + a.N0(1) * k), R(p.y + a.N0(2) * k));
-            var done = new TaskCompletionSource<object>();
+            var done = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);   // 回复界面排到之后做，不在藏窗口的半路上
             menuDone = done;
             var items = a[0]?.DeepClone(); string theme = a.Str(3);
             w.BackColor = theme == "dark" ? Color.FromArgb(2, 5, 13) : Color.FromArgb(232, 238, 247);

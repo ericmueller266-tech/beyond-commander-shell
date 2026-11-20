@@ -513,12 +513,18 @@ internal static partial class Core
     }
     static bool startHidden(string rel) => startHiddenFile(Path.Combine(ROOT, rel));
 
+    static string adsListError = "";   // R67 C#：读环境列表失败的原因（“添加已有 ADS 环境”里照实说，不再一律说“都加进来了”）
     static async Task loadAdsList()
     {
         adsList = new List<JsonObject>();
+        adsListError = "";
         if (!engines.ads) return;
-        try { adsList = J.Items(J.Get(await ads("/api/v1/user/list", Q(("page", "1"), ("page_size", "100"))), "list")).OfType<JsonObject>().ToList(); }
-        catch (Exception e) { log("ads list", e.Message); }
+        try
+        {
+            adsList = J.Items(J.Get(await ads("/api/v1/user/list", Q(("page", "1"), ("page_size", "100"))), "list")).OfType<JsonObject>().ToList();
+            log("ads list", adsList.Count, "environments");
+        }
+        catch (Exception e) { adsListError = e.Message; log("ads list", e.Message); }
         syncAdsWorkspaces();
     }
 

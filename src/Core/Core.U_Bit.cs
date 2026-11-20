@@ -20,11 +20,19 @@ internal static partial class Core
     sealed class BitTask { public Task task; public LaunchIntent launchIntent; }
     static readonly Dictionary<string, BitTask> bitOpening = new();
 
+    static string bitListError = "";   // R67 C#：读环境列表失败的原因
     static async Task loadBitList()
     {
         bitList = new List<BitProfile>();
+        bitListError = "";
         if (!engines.bit) return;
-        try { bitList = (await bit.listAll()).Select(BitBrowser.profileOf).Where(b => b.id != "").ToList(); } catch (Exception e) { log("bit list", e.Message); }
+        try
+        {
+            var raw = await bit.listAll();
+            bitList = raw.Select(BitBrowser.profileOf).Where(b => b.id != "").ToList();
+            log("bit list", raw.Count, "environments", bitList.Count, "with id");
+        }
+        catch (Exception e) { bitListError = e.Message; log("bit list", e.Message); }
         syncBitWorkspaces();
     }
 

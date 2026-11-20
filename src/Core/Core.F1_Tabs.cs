@@ -114,6 +114,7 @@ internal static partial class Core
             {
                 ["chrome"] = engines.chrome != "", ["chromePath"] = engines.chrome, ["ads"] = engines.ads, ["adsBase"] = engines.adsBase, ["adsInstalled"] = engines.adsInstalled,
                 ["bit"] = engines.bit, ["bitBase"] = bit.Base, ["bitInstalled"] = engines.bitInstalled, ["signal"] = engines.signal,
+                ["adsListError"] = adsListError, ["bitListError"] = bitListError,   // R67 C#
                 ["signalHealth"] = new JsonObject { ["label"] = signalHealth.label, ["ready"] = signalHealth.ready }, ["hy"] = J.Node(hyState()),
             },
             ["workspaces"] = workspaces,
