@@ -1393,7 +1393,7 @@ async function settings() {
   const compatText = () => {
     const want = compat.checked, now = S?.compatDisplayOn === true;
     compatNote.textContent = want === now
-      ? '新版默认已经换了一种更稳的显示方式（照常用显卡）。如果屏幕还会偶尔黑一下（最小化就不黑），再打开这个：指挥舱自己的界面完全不用显卡，背景极光和毛玻璃效果会关掉；里面的浏览器不受影响。'
+      ? '屏幕在用指挥舱时偶尔黑一下（最小化就不黑）可以打开。打开后指挥舱自己的界面不用显卡，背景极光和毛玻璃效果会关掉；里面的浏览器不受影响。'
       : '重启指挥舱后生效。';
     compatRestart.hidden = want === now;
   };
