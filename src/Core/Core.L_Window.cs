@@ -137,14 +137,8 @@ internal static partial class Core
         {
             guardSync();
             string left = guardSnap;
-            if (left != "")
-            {
-                List<string> notes = null;
-                var th = new Thread(() => { try { notes = Guard.Rescue(left, 500); } catch { } }) { IsBackground = true, Name = "quit-release" };
-                th.Start();
-                if (!th.Join(5000)) log("quit release timed out");
-                if (notes != null) foreach (var n in notes) log("quit release", n);
-            }
+            // 就在界面线程上做：子窗口改父窗口时系统可能要和指挥舱窗口打交道，放到别的线程等它会互相等住。卡死的窗口 Rescue 自己会跳过
+            if (left != "") foreach (var n in Guard.Rescue(left, 500)) log("quit release", n);
         }
         catch (Exception e) { log("quit release", e.Message); }
         try { bgSaver?.restoreAll(); } catch { }   // R55：把降下来的优先级都恢复
