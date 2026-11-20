@@ -1,0 +1,114 @@
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace BeyondShell;
+
+// main.js 第 1398~1479 行：R41 Signal 网页桥同步到旁边的 Beyond Translator、R40 Signal 账号自动启动、refreshEngines
+internal static partial class Core
+{
+    static readonly string[] SIGNAL_PANEL_SET = { "device-policy.json", "test-device-policy.ps1", "SignalPanel.ps1", "panel.html", "start-hidden.vbs", "update-and-check.ps1", "更新并检查.bat", "打开账户面板.bat", "account-delete.mjs", "storage-migrate.mjs",
+        "bt-audio-panel.ps1", "bt-workspaces.ps1", "bt-channel-library.cjs", "bt-signal.html", "bt-signal.js", "bt-signal.css", "bt-logo.png", "bt-tray.ico", "install-voice-runtime.ps1", "安装语音运行库.bat" };
+
+    // 从 zip 里读一个小文本文件（不解压整个包）
+    static string zipReadText(string file, string name)
+    {
+        using var z = ZipFile.OpenRead(file);
+        var e = z.GetEntry(name) ?? throw new Exception("not found in zip: " + name);
+        using var s = e.Open(); using var r = new StreamReader(s, new UTF8Encoding(false));
+        return r.ReadToEnd();
+    }
+
+    static int bridgeVersionOf(string zip)
+    {
+        try
+        {
+            var j = JsonNode.Parse(Regex.Replace(zipReadText(zip, "signalwebapp-main/package.json"), "^﻿", ""));
+            var m = Regex.Match(J.S(j, "version"), @"media\.(\d+)$"); return m.Success ? int.Parse(m.Groups[1].Value) : 0;
+        }
+        catch { return 0; }
+    }
+
+    static int panelBuildOf(string file)
+    {
+        try { var m = Regex.Match(File.ReadAllText(file, Encoding.UTF8), @"panelBuild = 'signal-panel-media(\d+)'"); return m.Success ? int.Parse(m.Groups[1].Value) : 0; }
+        catch { return 0; }
+    }
+
+    sealed class SyncResult { public int copied; public List<string> files; public (int bridge, int panel) mine, theirs; public string backup; }
+
+    static SyncResult syncTranslatorSignal(string src = null, string dst = null)
+    {
+        src ??= Path.Combine(ROOT, "Signal-web"); dst ??= Path.Combine(ROOT, "..", "Beyond Translator", "Signal-web");
+        try
+        {
+            if (!File.Exists(Path.Combine(dst, "SignalPanel.ps1")) || !File.Exists(Path.Combine(src, "SignalPanel.ps1")) || string.Equals(Path.GetFullPath(src), Path.GetFullPath(dst), StringComparison.OrdinalIgnoreCase)) return null;
+            var mine = (bridgeVersionOf(Path.Combine(src, "signalwebapp-main.zip")), panelBuildOf(Path.Combine(src, "SignalPanel.ps1")));
+            var theirs = (bridgeVersionOf(Path.Combine(dst, "signalwebapp-main.zip")), panelBuildOf(Path.Combine(dst, "SignalPanel.ps1")));
+            var files = new List<string>();
+            if (mine.Item2 != 0 && mine.Item2 > theirs.Item2) files.AddRange(SIGNAL_PANEL_SET.Where(f => File.Exists(Path.Combine(src, f))));
+            if (mine.Item1 != 0 && mine.Item1 > theirs.Item1) files.Add("signalwebapp-main.zip");
+            if (files.Count == 0) return new SyncResult { copied = 0, mine = mine, theirs = theirs };
+            string stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmss"), backup = Path.Combine(dst, "_同步前备份_" + stamp);
+            Directory.CreateDirectory(backup);
+            foreach (var f in files) if (File.Exists(Path.Combine(dst, f))) File.Copy(Path.Combine(dst, f), Path.Combine(backup, f), true);
+            foreach (var f in files) { string tmp = Path.Combine(dst, f + ".sync-tmp"); File.Copy(Path.Combine(src, f), tmp, true); File.Move(tmp, Path.Combine(dst, f), true); }
+            log("translator signal sync", "copied", files.Count, "bridge", theirs.Item1, "->", files.Contains("signalwebapp-main.zip") ? mine.Item1 : theirs.Item1, "panel", theirs.Item2, "->", files.Count > 1 || !files.Contains("signalwebapp-main.zip") ? mine.Item2 : theirs.Item2, "backup", backup);
+            return new SyncResult { copied = files.Count, files = files, mine = mine, theirs = theirs, backup = backup };
+        }
+        catch (Exception e) { log("translator signal sync failed", e.Message); return null; }
+    }
+
+    static bool signalAutoStartDone, translatorSyncDone;
+
+    static async Task<JsonNode> signalPanelCall(string route, string method = "GET", object body = null)
+    {
+        var headers = new Dictionary<string, string> { ["Origin"] = "http://127.0.0.1:7790", ["X-Signal-Panel"] = "1" };
+        string data = null;
+        if (body != null) { data = J.Stringify(body); headers["Content-Type"] = "application/json; charset=utf-8"; }
+        HttpRes res;
+        try { res = await fetch("http://127.0.0.1:7790" + route, method, 20000, headers, data); }
+        catch (TaskCanceledException) { throw new Exception("面板没回应"); }
+        if (res.status < 200 || res.status >= 300) throw new Exception("面板返回 " + res.status);
+        try { return J.ParseOrThrow(Regex.Replace(res.body, "^﻿", "")); }
+        catch { throw new Exception("面板回的内容读不懂"); }
+    }
+
+    static async Task signalAutoStart(bool panelWasUp)
+    {
+        if (signalAutoStartDone) return; signalAutoStartDone = true;
+        // 面板是指挥舱这次刚启动的：它自己会拉；等它起来后再核对一遍，漏掉的补上
+        for (int i = 0; i < 40 && !(await portOpen(7790)); i++) await sleep(1500);
+        if (!panelWasUp) await sleep(6000);
+        var st = await signalPanelCall("/api/state");
+        if (st == null || J.Get(st, "accounts") is not JsonArray accounts) { log("signal auto-start: not the expected panel"); return; }
+        var pend = new HashSet<string>(J.Items(J.Get(st, "pending")).Select(x => J.Str(x) ?? "null"));
+        bool autoAll = J.IsTrue(J.Get(st, "autoStartAccounts"));
+        var want = accounts.Where(a => a != null && J.Truthy(J.Get(a, "name")) && (autoAll || J.IsTrue(J.Get(a, "autoStart"))) && !J.IsTrue(J.Get(a, "running")) && !J.IsTrue(J.Get(a, "starting")) && !pend.Contains(J.Str(J.Get(a, "name")))).ToList();
+        foreach (var a in want) { try { await signalPanelCall("/api/start", "POST", new { name = J.Str(J.Get(a, "name")) }); } catch (Exception e) { log("signal auto-start", J.Str(J.Get(a, "name")), "failed", e.Message); } }
+        log("signal auto-start", "started", want.Count, "of", accounts.Count, "auto", accounts.Count(a => autoAll || J.IsTrue(J.Get(a, "autoStart"))), "panel was", panelWasUp ? "running" : "launched now");
+    }
+
+    static async Task refreshEngines()
+    {
+        var chromeT = findChrome(); var adsT = findAds(); var bitT = Js.Catch(bit.find(), false);
+        await Task.WhenAll(chromeT, adsT, bitT);
+        engines.chrome = chromeT.Result; engines.ads = adsT.Result; engines.bit = bitT.Result;
+        await loadAdsList();
+        await loadBitList();
+        Js.Fire(Js.Catch(detectInstalled(), e => log("detect installed", e.Message)));   // 后台查，不拖慢启动
+        engines.signal = await portOpen(7790);
+        bool panelWasUp = engines.signal;
+        Js.Fire(Js.Catch(refreshSignalHealth()));
+        if (!translatorSyncDone)
+        {
+            translatorSyncDone = true; var r = syncTranslatorSignal();
+            if (r != null && r.copied > 0) toast("已把 Signal 网页桥同步到 Beyond Translator（media." + r.mine.bridge + "）。翻译器下次启动时生效", "ok");   // R41
+        }
+        if (!engines.signal) startHidden("Signal-web\\start-hidden.vbs");
+        Js.Fire(Js.Catch(signalAutoStart(panelWasUp), e => log("signal auto-start failed", e.Message)));   // R40
+        Js.Fire(Js.Catch(hyStart(), e => log("hy start", e.Message)));   // R38
+        push();
+    }
+}

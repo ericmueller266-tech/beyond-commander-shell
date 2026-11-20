@@ -1,0 +1,133 @@
+using System.Reflection;
+using System.Text.Json.Nodes;
+
+namespace BeyondShell;
+
+// 界面调过来的参数（照 ipcRenderer.invoke 的 ...a）
+internal sealed class A
+{
+    readonly JsonArray a;
+    public A(JsonArray a) { this.a = a ?? new JsonArray(); }
+    public int Count => a.Count;
+    public JsonNode this[int i] => i >= 0 && i < a.Count ? a[i] : null;
+    public string S(int i) => J.Str(this[i]);                   // 没有 = null
+    public string Str(int i) => J.Str(this[i]) ?? "";          // String(x ?? '') 的样子（null/undefined → ''）
+    public double N(int i) => J.Num(this[i]);                   // 不是数 = NaN
+    public bool T(int i) => J.Truthy(this[i]);                  // !!x
+    public bool IsBool(int i) => J.IsTrue(this[i]) || J.IsFalse(this[i]);
+    public bool IsTrue(int i) => J.IsTrue(this[i]);
+    public bool IsNum(int i) => J.IsNum(this[i]);
+    public bool IsStr(int i) => J.IsStr(this[i]);
+    public bool Missing(int i) => this[i] == null;
+    // Number.isSafeInteger
+    public bool IsInt(int i) { if (!IsNum(i)) return false; double d = N(i); return d == Math.Floor(d) && Math.Abs(d) <= 9007199254740991; }
+    public int Int(int i) => IsNum(i) ? (int)N(i) : 0;
+}
+
+// window.bt：照 preload.js 一条一条对上。界面那边的 app.js 一个字不改。
+internal static class Bridge
+{
+    static readonly Dictionary<string, Func<A, object>> handlers = new();
+
+    // 注册（照 main.js 的 h(name, fn)）
+    public static void H(string name, Func<A, object> fn) => handlers[name] = fn;
+    public static void H(string name, Action<A> fn) => handlers[name] = a => { fn(a); return null; };
+
+    public static bool Has(string name) => handlers.ContainsKey(name);
+    public static IEnumerable<string> Names => handlers.Keys;
+
+    public static async Task<object> Invoke(string name, A args)
+    {
+        if (!handlers.TryGetValue(name, out var fn)) { Log.Write("ipc unknown", name); return null; }
+        object r = fn(args);
+        if (r is Task task)
+        {
+            await task;
+            var prop = task.GetType().GetProperty("Result", BindingFlags.Public | BindingFlags.Instance);
+            r = prop?.GetValue(task);
+            if (r != null && r.GetType().Name == "VoidTaskResult") r = null;
+        }
+        return r;
+    }
+
+    // 注入到界面里：先于 app.js 运行
+    public const string Shim = """
+(() => {
+  'use strict';
+  const wv = window.chrome && window.chrome.webview;
+  if (!wv || window.bt) return;
+  let seq = 0;
+  const waiting = new Map(), listeners = new Map();
+  wv.addEventListener('message', e => {
+    const m = e.data;
+    if (!m || typeof m !== 'object') return;
+    if (m.r !== undefined) {
+      const w = waiting.get(m.r); if (!w) return;
+      waiting.delete(m.r);
+      w(m.v === null ? null : m.v);
+      return;
+    }
+    if (m.ev) for (const fn of (listeners.get(m.ev) || [])) { try { fn(m.v); } catch (err) { console.error(err); } }
+  });
+  const post = msg => { try { wv.postMessage(msg); } catch (err) { console.error(err); } };
+  const call = (name, ...a) => new Promise(resolve => { const id = ++seq; waiting.set(id, resolve); post({ c: name, id, a: a.map(v => v === undefined ? null : v) }); });
+  window.__btPost = post;
+  window.bt = {
+    setAdsServiceMode: on => call('setAdsServiceMode', !!on),
+    state: () => call('state'), requestState: () => call('state', true), refresh: () => call('refresh'),
+    hostRect: r => call('hostRect', r), overlay: on => call('overlay', on),
+    select: id => call('select', id), prewarm: id => call('prewarm', id), closeTab: id => call('closeTab', id),
+    openWs: key => call('openWs', key), closeWs: key => call('closeWs', key), setNote: (key, note) => call('setNote', key, note), rename: (key, name, syncAds) => call('rename', key, name, !!syncAds), popupMenu: (items, x, y, theme) => call('popupMenu', items, x, y, theme), setIcon: (key, icon) => call('setIcon', key, icon),
+    moveSidebar: (bucket, source, anchor, edge) => call('moveSidebar', bucket, source, anchor, edge),
+    addGroup: n => call('addGroup', n), renameGroup: (id, n) => call('renameGroup', id, n), delGroup: id => call('delGroup', id), moveGroup: (id, d) => call('moveGroup', id, d), setGroup: (key, id) => call('setGroup', key, id),
+    setOrdinaryChrome: (key, on) => call('setOrdinaryChrome', key, on),
+    copyPatchFolder: key => call('copyPatchFolder', key),
+    newChrome: (name, note) => call('newChrome', name, note), deleteChrome: (name, root) => call('deleteChrome', name, root),
+    openAds: (id, name) => call('openAds', id, name),
+    reloadAds: () => call('reloadAds'), removeAds: id => call('removeAds', id), addAds: list => call('addAds', list), adsEditor: forNew => call('adsEditor', !!forNew),
+    detectInstalled: () => call('detectInstalled'), reloadBit: () => call('reloadBit'), addBit: list => call('addBit', list), removeBit: id => call('removeBit', id), createBit: opts => call('createBit', opts), bitEditor: () => call('bitEditor'), setBitConfig: opts => call('setBitConfig', opts),
+    captureList: () => call('captureList'), capture: list => call('capture', list),
+    pickPath: () => call('pickPath'), setKey: k => call('setKey', k), setRestore: on => call('setRestore', on), setTheme: t => call('setTheme', t), ctxMenu: items => call('ctxMenu', items),
+    exportThemeDiagnostic: () => call('exportThemeDiagnostic'), exportConfig: () => call('exportConfig'), importConfig: () => call('importConfig'), openDataPage: () => call('openDataPage'), setEmbedMode: m => call('setEmbedMode', m),
+    themePainted: token => call('themePainted', token),
+    hyInstall: () => call('hyInstall'), hyInstallRuntime: () => call('hyInstallRuntime'), hyCancel: () => call('hyCancel'), hyRemove: () => call('hyRemove'),
+    setBrowserNotifications: (key, enabled) => call('setBrowserNotifications', key, enabled),
+    setBgMode: (key, mode) => call('setBgMode', key, mode), setAutoLaunch: (key, on) => call('setAutoLaunch', key, !!on), healthSnapshot: () => call('healthSnapshot'), coverShown: id => call('coverShown', id), healthClear: () => call('healthClear'), healthMark: () => call('healthMark'), healthFix: id => call('healthFix', String(id)), setBgSaver: on => call('setBgSaver', !!on),
+    inputOwner: (action, id, epoch, at) => call('inputOwner', action, id, epoch, at),
+    repairChatInput: id => call('repairChatInput', id),
+    nav: (kind, arg) => call('nav', kind, arg),
+    appIcons: () => call('appIcons'),
+    updatePick: () => call('updatePick'), updateApply: () => call('updateApply'), updateLast: () => call('updateLast'), updateRollback: () => call('updateRollback'),
+    updateNotice: () => call('updateNotice'), signalUpdateRun: () => call('signalUpdateRun'), diagExport: () => call('diagExport'), versionInfo: () => call('versionInfo'), copyText: text => call('copyText', String(text || '')),
+    backupNow: () => call('backupNow'), backupList: () => call('backupList'), backupRestore: name => call('backupRestore', name), backupOpen: () => call('backupOpen'),
+    win: a => call('win', a), quit: () => call('quit'), setBadge: (d, n) => call('setBadge', d, n),
+    lockNow: () => call('lockNow'), unlock: pin => call('unlock', String(pin || '')), setLockPin: (pin, current) => call('setLockPin', String(pin || ''), String(current || '')),
+    clearLock: current => call('clearLock', String(current || '')), setLockAuto: min => call('setLockAuto', Number(min) || 0), setLockOnSystem: on => call('setLockOnSystem', !!on), setRoundWindow: on => call('setRoundWindow', !!on), setCompatDisplay: on => call('setCompatDisplay', !!on), restartCommander: () => call('restartCommander'),
+    on: (ch, fn) => { if (['state', 'selection', 'toast', 'maximized', 'askQuit', 'unreadTotal', 'capFill', 'imeCover', 'themeCommit', 'navbar', 'pagePointer'].includes(ch)) { if (!listeners.has(ch)) listeners.set(ch, []); listeners.get(ch).push(fn); } },
+  };
+  // 无边框窗口的拖动：照 Electron 的 -webkit-app-region。按住可拖的区域，交给主程序做系统拖动（双击 = 最大化 / 还原）
+  const region = el => {
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      const v = (cs.getPropertyValue('-webkit-app-region') || cs.getPropertyValue('app-region') || '').trim();
+      if (v === 'drag' || v === 'no-drag') return v;
+    }
+    return '';
+  };
+  const editable = el => !!(el && el.closest && el.closest('input, textarea, select, button, a, [contenteditable=""], [contenteditable="true"]'));
+  window.addEventListener('mousedown', ev => {
+    if (ev.button !== 0 || ev.defaultPrevented || editable(ev.target) || region(ev.target) !== 'drag') return;
+    if (ev.detail === 2) { post({ c: '__drag', a: ['dbl'] }); ev.preventDefault(); return; }
+    post({ c: '__drag', a: ['move', ev.screenX, ev.screenY] }); ev.preventDefault();
+  }, true);
+  // R36：before-input-event —— 记下在指挥舱自己的界面里按键的时间（见 ensureInputWake）
+  let lastKey = 0;
+  window.addEventListener('keydown', ev => {
+    const now = Date.now();
+    if (now - lastKey < 40 && !ev.ctrlKey && !ev.altKey) return;
+    lastKey = now;
+    post({ c: '__key', a: [{ type: 'keyDown', key: ev.key, code: ev.code, control: ev.ctrlKey, alt: ev.altKey, shift: ev.shiftKey, meta: ev.metaKey, isComposing: !!ev.isComposing, editable: editable(ev.target) || !!(ev.target && ev.target.isContentEditable) }] });
+  }, true);
+})();
+""";
+}

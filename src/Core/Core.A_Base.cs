@@ -1,0 +1,146 @@
+using System.Diagnostics;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace BeyondShell;
+
+// main.js 第 1~330 行：日志、配置、小工具。
+// 整个 main.js 搬成这一个 static partial class Core（分在 Core.*.cs 几个文件里），函数名、变量名都照原样，方便对照。
+internal static partial class Core
+{
+    public static bool IS_WIN = true;
+    static string ROOT => Paths.ROOT;
+    static string PATCH_DIR => Paths.PATCH_DIR;
+    static string CONFIG_PATH => Paths.CONFIG_PATH;
+    static string DEFAULT_PROFILES => Paths.DEFAULT_PROFILES;
+    static string PID_FILE => Paths.PID_FILE;
+    const string HOME_URL = Paths.HOME_URL;
+    const string DATA_URL = Paths.DATA_URL;
+
+    static void log(params object[] a) => Log.Write(a);
+    static bool healthDirty;
+
+    static Task sleep(double ms) => Js.Sleep(ms);
+    static bool exists(string p) => Paths.Exists(p);
+    static long Now => Js.Now;
+    static JsTimer setTimeout(Action fn, double ms = 0) => Js.SetTimeout(fn, ms);
+    static void clearTimeout(JsTimer t) => Js.ClearTimeout(t);
+    static JsTimer setInterval(Action fn, double ms) => Js.SetInterval(fn, ms);
+
+    // R62：两个 PowerShell 小助手运行时要临时编译一段 C#，编译用的是系统临时文件夹。
+    // 用户名是中文时临时文件夹路径也是中文，在非中文系统语言的电脑上可能编译失败。这种电脑上给它们换一个纯英文的临时文件夹。
+    static Dictionary<string, string> helperEnv()
+    {
+        string t = Environment.GetEnvironmentVariable("TEMP") ?? Environment.GetEnvironmentVariable("TMP") ?? "";
+        if (!Paths.NON_ASCII.IsMatch(t)) return null;
+        string dir = Path.Combine(Environment.GetEnvironmentVariable("ProgramData") ?? @"C:\ProgramData", "BeyondCommander", "tmp");
+        try { Directory.CreateDirectory(dir); } catch { return null; }
+        return new Dictionary<string, string> { ["TEMP"] = dir, ["TMP"] = dir };
+    }
+
+    // execFile：出错返回 ''（照 run()）
+    public static async Task<string> run(string file, IEnumerable<string> args, int timeout = 30000, Dictionary<string, string> env = null, string cwd = null)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo { FileName = file, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+            foreach (var a in args) psi.ArgumentList.Add(a);
+            if (env != null) foreach (var (k, v) in env) psi.Environment[k] = v;
+            if (cwd != null) psi.WorkingDirectory = cwd;
+            using var p = Process.Start(psi);
+            if (p == null) return "";
+            var outTask = p.StandardOutput.ReadToEndAsync();
+            var errTask = p.StandardError.ReadToEndAsync();
+            using var cts = new CancellationTokenSource(timeout);
+            try { await p.WaitForExitAsync(cts.Token); }
+            catch (OperationCanceledException) { try { p.Kill(true); } catch { } return ""; }
+            string output = await outTask; await errTask;
+            return p.ExitCode == 0 ? output : "";
+        }
+        catch { return ""; }
+    }
+
+    static async Task<bool> portOpen(int port)
+    {
+        try
+        {
+            using var c = new TcpClient();
+            var t = c.ConnectAsync("127.0.0.1", port);
+            var done = await Task.WhenAny(t, Task.Delay(500));
+            return done == t && !t.IsFaulted && c.Connected;
+        }
+        catch { return false; }
+    }
+
+    // ------------------------------------------------------------ 配置
+    public static Config config;
+    static bool navDirty;
+    static IdleConfigSaver navSaver;
+
+    static void initConfig()
+    {
+        config = Config.Load(CONFIG_PATH);
+        // “当前停在哪个窗口”“哪些窗口开着”这类导航记录：攒一下在后台写。其它设置仍然立刻同步保存
+        navSaver = new IdleConfigSaver(CONFIG_PATH, () => config.Serialize(), e => log("config idle save", e.Message), () => { navDirty = false; });
+        // 上次异常退出留下的后台保存临时文件
+        try
+        {
+            foreach (var f in Directory.EnumerateFiles(ROOT))
+                if (System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f), @"^config\.json\.idle-\d+-\d+\.(tmp|bak)$")) { try { File.Delete(f); } catch { } }
+        }
+        catch { }
+    }
+
+    static void saveNav() { navDirty = true; navSaver.Schedule(); }
+
+    static void saveConfig()
+    {
+        navSaver.Cancel(); navDirty = false;
+        string temp = CONFIG_PATH + ".tmp";
+        try
+        {
+            string data = config.Serialize();
+            using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                var b = Encoding.UTF8.GetBytes(data); fs.Write(b); fs.Flush(true);
+            }
+            if (exists(CONFIG_PATH)) File.Copy(CONFIG_PATH, CONFIG_PATH + ".bak", true);
+            File.Move(temp, CONFIG_PATH, true);
+        }
+        catch (Exception e)
+        {
+            try { File.Delete(temp); } catch { }
+            log("config", e.Message);
+            throw new Exception("设置保存失败，请检查程序目录是否可写及磁盘剩余空间。");
+        }
+    }
+
+    static string profilesRoot() => !string.IsNullOrEmpty(config.profilesRoot) ? config.profilesRoot : DEFAULT_PROFILES;
+    static bool validName(string n) => ChromeProfiles.ValidName(n);
+    static bool isWsKey(string k) => k != null && (k.StartsWith("chrome:") || k.StartsWith("ads:") || k.StartsWith("bit:"));
+
+    static void rememberOpen(string key)
+    {
+        if (!isWsKey(key) || config.lastOpen.Contains(key)) return;
+        config.lastOpen.Add(key); saveNav();
+    }
+
+    static void forgetOpen(string key)
+    {
+        if (!config.lastOpen.Contains(key)) return;
+        config.lastOpen = config.lastOpen.Where(k => k != key).ToList(); saveNav();
+    }
+
+    public static void OpenExternal(string url)
+    {
+        try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); } catch (Exception e) { log("open external", e.Message); }
+    }
+
+    // shell.openPath：成功返回 ''，失败返回错误文字
+    static string openPath(string p)
+    {
+        try { Process.Start(new ProcessStartInfo { FileName = p, UseShellExecute = true }); return ""; }
+        catch (Exception e) { return e.Message; }
+    }
+}

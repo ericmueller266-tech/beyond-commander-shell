@@ -1,0 +1,198 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace BeyondShell;
+
+// main.js 第 2438~2640 行：Chrome 分身——私有管道启动并装补丁（谷歌 137+ 不再支持 --load-extension）
+internal static partial class Core
+{
+    sealed class OpenOpts { public bool quiet, restoring; }
+
+    // 重新载入一个标签页（恢复出来的网页比翻译补丁先加载，重载一次补丁才生效）
+    static async Task reloadTarget(Cdp pipe, string targetId)
+    {
+        string sessionId = J.Str(J.Get(await pipe.Send("Target.attachToTarget", new { targetId, flatten = true }, 5000), "sessionId"));
+        try { await pipe.Send("Page.reload", new { }, 5000, sessionId); }
+        finally { await Js.Catch(pipe.Send("Target.detachFromTarget", new { sessionId }, 3000)); }
+    }
+
+    static bool isBlankUrl(string u) => string.IsNullOrEmpty(u) || u == "about:blank" || Regex.IsMatch(u, @"^chrome://(newtab|new-tab-page)/?$", RegexOptions.IgnoreCase) || Regex.IsMatch(u, "^chrome-search://", RegexOptions.IgnoreCase);
+
+    // 找正在用这个分身文件夹的 Chrome 主进程（看命令行里的 --user-data-dir）
+    static async Task<uint> chromePidForProfile(string dir)
+    {
+        string d = dir.Replace("'", "''");
+        string ps = $"$d = ('--user-data-dir=' + '{d}').ToLower(); Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | " +
+            "Where-Object { $_.CommandLine -and $_.CommandLine -notlike '*--type=*' -and ($_.CommandLine.ToLower().Replace('\"','') -match ([regex]::Escape($d) + '(\\s|$)')) } | Select-Object -First 1 -ExpandProperty ProcessId";   // 路径后面必须是空格或结尾
+        string output = await run("powershell.exe", new[] { "-NoProfile", "-Command", ps });
+        return uint.TryParse(output.Trim(), out var pid) ? pid : 0;
+    }
+
+    static async Task<bool> adoptRunningChrome(string dir, string name, string key, bool quiet, long? requestEpoch)
+    {
+        uint pid = await chromePidForProfile(dir);
+        if (pid == 0) return false;
+        log("adopt running chrome", name, pid);
+        pending.Add(new Tab { type = "chrome", name = name, key = key, dir = dir, pid = pid, pipe = null, child = null, deadline = Now + 15000, quiet = quiet, selectionEpoch = requestEpoch, patchError = "" }); push();
+        toast($"「{name}」上次没打开完整，一直在后台运行，已经接回来。", "ok");
+        return true;
+    }
+
+    // Chrome 分身意外退出：崩溃 / 刚打开 10 秒内就退出：提示并自动重开一次；用了一会儿后正常退出：只提示。2 分钟内最多自动重开 1 次
+    static readonly Dictionary<string, List<long>> chromeRestarts = new();
+    static void recoverChrome(string name, string key, long? code, long aliveMs, bool wasActive)
+    {
+        bool crashed = code != 0 && code != null;
+        string hex = crashed ? " 0x" + ((uint)code.Value).ToString("X") : "";
+        if (!crashed && aliveMs > 10000) { toast($"「{dispName(key, name)}」的 Chrome 已关闭。需要时在左侧再点一次。"); return; }
+        var recent = (chromeRestarts.TryGetValue(key, out var l) ? l : new List<long>()).Where(at => Now - at < 120000).ToList();
+        if (recent.Count >= 1)
+        {
+            log("chrome restart limit", name, code);
+            toast($"「{dispName(key, name)}」的 Chrome 又{(crashed ? "崩溃" : "退出")}了（{code}{hex}），已停止自动重开。可以在左侧再点一次；反复出现请把 commander.log 发过来。", "warn");
+            return;
+        }
+        recent.Add(Now); chromeRestarts[key] = recent;
+        long recoveryEpoch = selectionEpoch;
+        log("chrome auto restart", name, "code", code, "alive ms", aliveMs);
+        toast($"「{dispName(key, name)}」的 Chrome {(crashed ? "崩溃了" : "刚打开就退出了")}（{code}{hex}），正在重新打开…", "warn");
+        setTimeout(() =>
+        {
+            if (!quitting && !tabs.Any(t => t.key == key) && !pending.Any(p => p.key == key))
+                Js.Fire(Js.Catch(openChrome(name, new OpenOpts { quiet = !wasActive || selectionEpoch != recoveryEpoch || themeSyncBusy }), e => log("chrome auto restart", e.Message)));
+        }, 1500);
+    }
+
+    // 返回值：普通 Chrome 恢复时，等窗口接好的那个任务（restoreSession 用）
+    static async Task<Task> openChrome(string name, OpenOpts opts = null)
+    {
+        opts ??= new OpenOpts();
+        if (engines.chrome == "") { toast("这台电脑没有检测到谷歌 Chrome。", "warn"); return null; }
+        if (!validName(name)) { toast("名称不能为空，也不能包含 \\ / : * ? \" < > | 这些字符。", "warn"); return null; }
+        string key = "chrome:" + name.ToLowerInvariant();
+        var open = tabs.FirstOrDefault(t => t.key == key); if (open != null) { if (!opts.quiet) select(open.id, true); return null; }
+        long requestEpoch = opts.quiet ? selectionEpoch : ++selectionEpoch;
+        var starting = pending.FirstOrDefault(p => p.key == key);
+        if (starting != null)
+        {
+            if (!opts.quiet) { starting.quiet = false; starting.selectionEpoch = requestEpoch; }
+            return null;
+        }
+        string dir = Path.Combine(profilesRoot(), name);
+        if (deleting.Contains(name) || !ChromeProfiles.Identify(profilesRoot(), name))
+        {
+            if (!opts.quiet) toast("找不到可用的 Chrome 分身，请检查保存目录。", "warn");
+            return null;
+        }
+        bool ordinary = config.ordinaryChrome.Contains(key);
+        // Chromium 的单例会把这次启动交给已经在跑的别的会话：普通方式下绝不自动接那种窗口
+        if (ordinary && W.FindWindowExW(-3, 0, null, dir) != 0)
+        {
+            toast("这个分身已在其他窗口打开。可用“收进外部窗口”，或关闭该分身后再点这里。", "warn");
+            return null;
+        }
+        if (!ordinary) writeChromeScheme(dir);
+        string executable = engines.chrome;
+        var args = ordinary ? new List<string> { $"--user-data-dir={dir}" }.Concat(opts.quiet ? new[] { "--start-minimized" } : Array.Empty<string>()).ToList() : new List<string>();
+        if (!ordinary)
+        {
+            if (opts.quiet) args.Add("--start-minimized");
+            args.AddRange(new[]
+            {
+                $"--user-data-dir={dir}", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
+                // 带着 --remote-debugging-pipe 时 navigator.webdriver 会变成 true（WhatsApp 扫码关联时提示设备不安全）：这个参数让它恢复成 false
+                "--disable-blink-features=AutomationControlled",
+                SILENT_DEBUGGER,   // R48
+                "--proxy-bypass-list=<-loopback>", "--no-first-run", "--no-default-browser-check",
+                "--window-position=-32000,-32000", "--window-size=1280,800",
+                "--restore-last-session",   // 不带网址：带了网址 Chrome 就不恢复上次的标签页
+            });
+        }
+        ChromeProc child;
+        long started0 = Now;
+        var p = new Tab { type = "chrome", name = name, key = key, ordinary = ordinary, dir = dir, executable = executable, deadline = Now + 40000, patchError = "", quiet = opts.quiet, selectionEpoch = requestEpoch };
+        try { child = ChromeProc.Start(executable, args, !ordinary, opts.quiet); }
+        catch (Exception e) { toast("无法启动 Chrome：" + e.Message, "warn"); return null; }
+        p.child = child; p.pid = (uint)child.Pid;
+        if (!ordinary) p.pipe = Cdp.ForPipe(child);
+        TaskCompletionSource windowHandled = null;
+        if (ordinary && opts.restoring) { windowHandled = new TaskCompletionSource(); p.finishRestore = () => windowHandled.TrySetResult(); }
+        pending.Add(p); push();
+        if (!opts.quiet) toast($"正在启动 Chrome 分身「{name}」…");
+        bool exited = false;
+        child.Exited += (_, _) =>
+        {
+            long? code = child.ExitCode;
+            log("chrome process exit", name, child.Pid, "code", code, "signal", null);
+            exited = true;
+            var t = tabs.FirstOrDefault(x => x.child == child);
+            if (t != null)
+            {
+                bool wasActive = activeId == t.id;
+                vanish(t);
+                if (!quitting && (!ordinary || code != 0)) recoverChrome(name, key, code, Now - started0, wasActive);   // 意外退出：提示，必要时自动重开一次
+            }
+            if (!drop(p)) return;
+            if (ordinary)
+            {
+                if (!quitting) toast("普通 Chrome 窗口没有接入。请检查这个分身是否已经在别处打开。", "warn");
+                return;
+            }
+            // 刚启动就退出 = 这个分身已经有一个 Chrome 在跑（多半是上次没打开完整、留在屏幕外的那个）：找到它就直接接回来
+            Js.Fire(Adopt());
+            async Task Adopt() { bool ok = await adoptRunningChrome(dir, name, key, p.quiet, p.selectionEpoch); if (!ok) toast($"「{name}」已经在别处打开，请先关掉它再试。", "warn"); }
+        };
+        if (ordinary) return windowHandled?.Task;
+        // 窗口接入从启动时立即进行，不等待扩展或页面初始化
+        long started = Now;
+        await sleep(800);
+        if (exited || (!pending.Contains(p) && !tabs.Any(t => t.child == child))) return null;
+        try
+        {
+            await p.pipe.Send("Browser.getVersion", new { }, 10000);
+            log("chrome ready ms", Now - started);
+            string extId = J.Str(J.Get(await p.pipe.Send("Extensions.loadUnpacked", new { path = PATCH_DIR }), "id"));
+            p.patchLoaded = true;
+            await Js.Catch(p.pipe.Send("Extensions.setStorageItems", new { id = extId, storageArea = "local", values = new Dictionary<string, string> { ["bt:workspace:label"] = "Chrome · " + name } }));
+            var pages = J.Items(J.Get(await p.pipe.Send("Target.getTargets"), "targetInfos")).Where(x => J.Str(J.Get(x, "type")) == "page").ToList();
+            var restored = pages.Where(x => !isBlankUrl(J.S(x, "url"))).ToList();
+            if (restored.Count == 0)
+            {
+                // 复用已有标签，保留已接入的 HWND；不要创建新窗口后关闭旧窗口
+                if (pages.Count > 0)
+                {
+                    string sessionId = J.Str(J.Get(await p.pipe.Send("Target.attachToTarget", new { targetId = J.S(pages[0], "targetId"), flatten = true }, 5000), "sessionId"));
+                    try { await p.pipe.Send("Page.navigate", new { url = HOME_URL }, 10000, sessionId); }
+                    finally { await Js.Catch(p.pipe.Send("Target.detachFromTarget", new { sessionId }, 3000)); }
+                }
+                else await p.pipe.Send("Target.createTarget", new { url = HOME_URL, background = true });
+            }
+            else
+            {
+                // 补丁会处理已有的网页；保留标签和没发出去的草稿
+                log("restored tabs", name, restored.Count);
+                setTimeout(() => { if (!exited) Js.Fire(healPages(p.pipe, name, watchMs: 60000)); }, 2500);   // R17
+            }
+        }
+        catch (Exception e)
+        {
+            p.patchError = p.patchLoaded ? "" : e.Message;
+            log("chrome initialization failed", p.patchLoaded ? "tab setup" : "extension setup", e.Message);
+            if (!exited && tabs.Any(t => t.child == child)) toast(p.patchLoaded ? $"「{name}」已加载补丁，恢复页面未完成。" : $"「{name}」翻译补丁加载未确认，请检查扩展管理页。", "warn");
+        }
+        log("chrome initialization ms", Now - started, !string.IsNullOrEmpty(p.patchError) ? "failed" : "ok");
+        // 初始化只绑定网页主题
+        if (!exited) Js.Fire(Js.Catch(followTheme(p.pipe, name, true), e => log("theme", e.Message)));
+        return null;
+    }
+
+    static bool drop(Tab p)
+    {
+        int i = pending.IndexOf(p);
+        if (i < 0) return false;
+        pending.RemoveAt(i);
+        p.finishRestore?.Invoke();
+        p.finishRestore = null;
+        push(); return true;
+    }
+}

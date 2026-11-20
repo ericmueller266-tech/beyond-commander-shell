@@ -1,0 +1,304 @@
+using System.Runtime.InteropServices;
+using System.Text.Json.Nodes;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace BeyondShell;
+
+// 指挥舱主窗口（照 Electron 的 mainWin：frame:false、可改大小）。
+// 里面铺一个 WebView2 显示原来的界面；嵌进来的浏览器是这个窗口的子窗口，叠在界面上面。
+internal sealed class MainForm : Form
+{
+    public WebView2 Web;
+    public bool UiReady;
+    public CoreWebView2Environment Env;
+    bool destroyed;
+    FormWindowState lastState;
+
+    public MainForm(int width, int height, bool dark)
+    {
+        Text = "Beyond 出海指挥舱";
+        FormBorderStyle = FormBorderStyle.Sizable;
+        StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleMode = AutoScaleMode.None;
+        Size = new Size(width, height);
+        MinimumSize = new Size(Scale(520), Scale(360));
+        BackColor = dark ? Color.FromArgb(2, 5, 13) : Color.FromArgb(232, 238, 247);
+        ShowInTaskbar = true;
+        try
+        {
+            string ico = Path.Combine(Paths.UI_DIR, "icon.ico");
+            if (File.Exists(ico)) Icon = new Icon(ico);
+        }
+        catch { }
+
+        Web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
+        Controls.Add(Web);
+        lastState = WindowState;
+    }
+
+    int Scale(int v) => (int)Math.Round(v * (DeviceDpi / 96.0));
+
+    public bool IsDestroyed => destroyed || IsDisposed;
+    public bool IsMinimized => WindowState == FormWindowState.Minimized;
+    public bool IsMaximized => WindowState == FormWindowState.Maximized;
+    public bool IsFocused => !IsDestroyed && (W.GetActiveWindow() == Handle || W.GetForegroundWindow() == Handle);
+    public double ZoomFactor { get { try { return Web?.ZoomFactor ?? 1; } catch { return 1; } } }
+
+    // DPI 缩放（照 screen.getDisplayMatching(bounds).scaleFactor）
+    public double ScaleFactor { get { try { return W.GetDpiForWindow(Handle) / 96.0; } catch { return DeviceDpi / 96.0; } } }
+
+    protected override void OnHandleDestroyed(EventArgs e) { destroyed = true; base.OnHandleDestroyed(e); }
+
+    // ---- 界面
+    public async Task InitWebAsync(bool compatDisplay)
+    {
+        string args = "--disable-features=msSmartScreenProtection,msWebOOUI,msPdfOOUI --disable-pinch";
+        if (compatDisplay) args += " --disable-gpu --disable-gpu-compositing";
+        var opts = new CoreWebView2EnvironmentOptions(args);
+        Directory.CreateDirectory(Paths.WebViewData);
+        Env ??= await CoreWebView2Environment.CreateAsync(null, Paths.WebViewData, opts);
+        await Web.EnsureCoreWebView2Async(Env);
+        var core = Web.CoreWebView2;
+        var s = core.Settings;
+        bool dev = File.Exists(Path.Combine(Paths.ROOT, "devtools.on"));
+        s.AreDefaultContextMenusEnabled = dev;
+        s.AreDevToolsEnabled = dev;
+        s.AreBrowserAcceleratorKeysEnabled = dev;
+        s.IsStatusBarEnabled = false;
+        s.IsZoomControlEnabled = false;
+        s.IsPinchZoomEnabled = false;
+        s.IsSwipeNavigationEnabled = false;
+        s.IsGeneralAutofillEnabled = false;
+        s.IsPasswordAutosaveEnabled = false;
+        s.IsBuiltInErrorPageEnabled = true;
+        core.SetVirtualHostNameToFolderMapping("beyond.ui", Paths.UI_DIR, CoreWebView2HostResourceAccessKind.Allow);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(Bridge.Shim);
+        core.WebMessageReceived += OnWebMessage;
+        core.NewWindowRequested += (_, e) =>
+        {
+            e.Handled = true;
+            string url = e.Uri ?? "";
+            if (url.StartsWith("http:", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https:", StringComparison.OrdinalIgnoreCase)) Core.OpenExternal(url);
+        };
+        core.NavigationStarting += (_, e) =>
+        {
+            if (!e.Uri.StartsWith("https://beyond.ui/", StringComparison.OrdinalIgnoreCase)) { e.Cancel = true; Log.Write("ui navigation blocked"); }
+        };
+        core.NavigationCompleted += (_, e) => { UiReady = true; Core.OnUiLoaded(); };
+        core.ProcessFailed += (_, e) => Core.OnUiProcessFailed(e.ProcessFailedKind.ToString(), e.ExitCode);
+        core.Navigate("https://beyond.ui/index.html");
+    }
+
+    // 界面的浏览器进程整个没了：控件不能再用，换一个新的
+    public async Task RecreateWebAsync(bool compatDisplay)
+    {
+        try { Controls.Remove(Web); Web.Dispose(); } catch { }
+        UiReady = false;
+        Web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
+        Controls.Add(Web);
+        Web.SendToBack();
+        await InitWebAsync(compatDisplay);
+    }
+
+    public void Reload() { try { Web?.CoreWebView2?.Reload(); } catch (Exception e) { Log.Write("ui reload", e.Message); } }
+
+    public async Task<string> ExecJs(string script)
+    {
+        try { return Web?.CoreWebView2 == null ? null : await Web.CoreWebView2.ExecuteScriptAsync(script); }
+        catch { return null; }
+    }
+
+    // 任务栏闪一下（照 flashFrame）
+    [StructLayout(LayoutKind.Sequential)] struct FLASHWINFO { public uint cbSize; public nint hwnd; public uint dwFlags, uCount, dwTimeout; }
+    [DllImport("user32.dll")] static extern bool FlashWindowEx(ref FLASHWINFO fi);
+    public void FlashFrame(bool on)
+    {
+        if (IsDestroyed) return;
+        var fi = new FLASHWINFO { cbSize = (uint)Marshal.SizeOf<FLASHWINFO>(), hwnd = Handle, dwFlags = on ? 0x3u | 0xCu /* FLASHW_ALL | FLASHW_TIMERNOFG */ : 0u, uCount = on ? uint.MaxValue : 0, dwTimeout = 0 };
+        try { FlashWindowEx(ref fi); } catch { }
+    }
+
+    // 鼠标进到浏览器时，给界面发一个“鼠标挪到显示区中间”，把悬停提示清掉（照 sendInputEvent mouseMove）
+    public void SendMouseMove(double cssX, double cssY)
+    {
+        try
+        {
+            nint web = Web?.Handle ?? 0; if (web == 0) return;
+            nint target = 0;
+            W.EnumChildWindows(web, (h, _) => { if (W.Cls(h) == "Chrome_RenderWidgetHostHWND") { target = h; return false; } return true; }, 0);
+            if (target == 0) return;
+            double k = ScaleFactor * ZoomFactor;
+            var p = new W.POINT { x = (int)Math.Round(cssX * k), y = (int)Math.Round(cssY * k) };
+            W.ClientToScreen(Handle, ref p); W.ScreenToClient(target, ref p);
+            W.PostMessageW(target, 0x0200 /* WM_MOUSEMOVE */, 0, (nint)(((p.y & 0xffff) << 16) | (p.x & 0xffff)));
+        }
+        catch { }
+    }
+    public void FocusWeb() { try { Web?.Focus(); } catch { } }
+
+    // webContents.send(ch, v)
+    public void Send(string ch, object v)
+    {
+        if (IsDestroyed || Web?.CoreWebView2 == null) return;
+        try
+        {
+            var msg = new JsonObject { ["ev"] = ch, ["v"] = J.Node(v) };
+            Web.CoreWebView2.PostWebMessageAsJson(msg.ToJsonString(J.Opts));
+        }
+        catch (Exception e) { Log.Write("ui send", ch, e.Message); }
+    }
+
+    void Reply(long id, object v)
+    {
+        if (IsDestroyed || Web?.CoreWebView2 == null) return;
+        try { Web.CoreWebView2.PostWebMessageAsJson(new JsonObject { ["r"] = id, ["v"] = J.Node(v) }.ToJsonString(J.Opts)); }
+        catch (Exception e) { Log.Write("ui reply", e.Message); }
+    }
+
+    async void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        JsonNode m;
+        try { m = JsonNode.Parse(e.WebMessageAsJson); } catch { return; }
+        string c = J.Str(J.Get(m, "c"));
+        var args = new A(J.Get(m, "a") as JsonArray);
+        if (c == "__drag") { StartDrag(args.S(0)); return; }
+        if (c == "__key") { Core.OnHostKey(args[0]); return; }
+        long id = (long)J.N0(m, "id");
+        object result = null;
+        try { result = await Core.HandleIpc(c, args); }
+        catch (Exception ex) { Log.Write("ipc", c, ex.Message); }
+        Reply(id, result);
+    }
+
+    void StartDrag(string how)
+    {
+        if (how == "dbl") { ToggleMaximize(); return; }
+        try
+        {
+            W.ReleaseCapture();
+            W.SendMessageW(Handle, W.WM_NCLBUTTONDOWN, W.HTCAPTION, 0);
+        }
+        catch { }
+    }
+
+    public void ToggleMaximize() { if (WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal; else WindowState = FormWindowState.Maximized; }
+    public void Minimize() => WindowState = FormWindowState.Minimized;
+    public void Maximize() => WindowState = FormWindowState.Maximized;
+    public void Unmaximize() => WindowState = FormWindowState.Normal;
+    public void RestoreWin() { if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; }
+    public void ShowInactive() { if (!Visible) { W.ShowWindow(Handle, W.SW.SHOWNOACTIVATE); Visible = true; } }
+
+    // ---- 无边框（照 frame:false）：把标题栏去掉，左右下保留系统的透明拖拽边（Aero 贴边照常）
+    const int WM_NCCALCSIZE = 0x0083, WM_GETMINMAXINFO = 0x0024, WM_MOVING = 0x0216, WM_SIZING = 0x0214,
+        WM_QUERYENDSESSION = 0x0011, WM_ENDSESSION = 0x0016, WM_WTSSESSION_CHANGE = 0x02B1, WM_POWERBROADCAST = 0x0218,
+        WM_NCACTIVATE = 0x0086, WM_SETTINGCHANGE = 0x001A, WM_DISPLAYCHANGE = 0x007E, WM_DPICHANGED = 0x02E0;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct NCCALCSIZE_PARAMS { public W.RECT r0, r1, r2; public nint lppos; }
+
+    [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(nint hwnd, int flags);
+    [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(nint hwnd);
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        try { WTSRegisterSessionNotification(Handle, 0); } catch { }
+        // 让系统重新按新的边框算一次
+        W.SetWindowPos(Handle, 0, 0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOZORDER | W.SWP.FRAMECHANGED | W.SWP.NOACTIVATE);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        switch (m.Msg)
+        {
+            case WM_NCCALCSIZE:
+                if (m.WParam != 0)
+                {
+                    var p = Marshal.PtrToStructure<NCCALCSIZE_PARAMS>(m.LParam);
+                    uint dpi = 96; try { dpi = W.GetDpiForWindow(Handle); } catch { }
+                    int fx = W.GetSystemMetricsForDpi(32 /*SM_CXSIZEFRAME*/, dpi) + W.GetSystemMetricsForDpi(92 /*SM_CXPADDEDBORDER*/, dpi);
+                    int fy = W.GetSystemMetricsForDpi(33 /*SM_CYSIZEFRAME*/, dpi) + W.GetSystemMetricsForDpi(92, dpi);
+                    if (W.IsZoomed(Handle))
+                    {
+                        // 最大化时窗口比屏幕大一圈边框：四边都缩回来，内容不被切掉
+                        p.r0.left += fx; p.r0.right -= fx; p.r0.top += fy; p.r0.bottom -= fy;
+                    }
+                    else
+                    {
+                        p.r0.left += fx; p.r0.right -= fx; p.r0.bottom -= fy;   // 顶上不留（没有标题栏）
+                    }
+                    Marshal.StructureToPtr(p, m.LParam, false);
+                    m.Result = 0;
+                    return;
+                }
+                break;
+            case (int)W.WM_INPUTLANGCHANGE:
+                base.WndProc(ref m);
+                Core.OnInputLangChange((long)m.WParam, (long)m.LParam);
+                return;
+            case (int)W.WM_ENTERSIZEMOVE:
+                Core.OnEnterSizeMove();
+                break;
+            case (int)W.WM_EXITSIZEMOVE:
+                Core.OnExitSizeMove();
+                break;
+            case WM_MOVING:
+            case WM_SIZING:
+                Core.OnWillMoveOrResize();
+                break;
+            case WM_QUERYENDSESSION:
+                m.Result = 1;
+                return;
+            case WM_ENDSESSION:
+                if (m.WParam != 0) Core.OnSessionEnd();
+                break;
+            case WM_WTSSESSION_CHANGE:
+                if ((int)m.WParam == 7 /*WTS_SESSION_LOCK*/) Core.OnSystemLock();
+                break;
+            case WM_POWERBROADCAST:
+                if ((int)m.WParam == 4 /*PBT_APMSUSPEND*/) Core.OnSuspend();
+                else if ((int)m.WParam == 0x12 /*PBT_APMRESUMEAUTOMATIC*/ || (int)m.WParam == 7 /*PBT_APMRESUMESUSPEND*/) Core.OnResume();
+                break;
+            case WM_DISPLAYCHANGE:
+            case WM_DPICHANGED:
+                base.WndProc(ref m);
+                Core.OnDisplayMetricsChanged();
+                return;
+        }
+        base.WndProc(ref m);
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (WindowState != lastState)
+        {
+            var prev = lastState; lastState = WindowState;
+            Core.OnWindowStateChanged(prev, WindowState);
+        }
+        Core.OnHostMovedOrResized(true);
+    }
+
+    protected override void OnMove(EventArgs e) { base.OnMove(e); Core.OnHostMovedOrResized(false); }
+    protected override void OnActivated(EventArgs e) { base.OnActivated(e); Core.OnMainFocus(); }
+    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); Core.OnHostMovedOrResized(false); }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (!Core.quitting)
+        {
+            e.Cancel = true;
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Send("askQuit", null);
+            return;
+        }
+        base.OnFormClosing(e);
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        try { WTSUnRegisterSessionNotification(Handle); } catch { }
+        base.OnFormClosed(e);
+    }
+}

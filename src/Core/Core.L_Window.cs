@@ -1,0 +1,192 @@
+using System.Diagnostics;
+using System.Text.Json.Nodes;
+
+namespace BeyondShell;
+
+// main.js 第 3840~3970 行：主窗口、退出收尾
+internal static partial class Core
+{
+    public static bool quitting;
+    static bool relaunchAfterQuit; static string pendingRestore = "";
+    static List<long> uiCrashes = new();
+    static bool layoutQueued;
+    static JsTimer repaintTimer;
+
+    static void createWindow()
+    {
+        // R56：第一次打开的大小按屏幕来定：屏幕可用区域的 75%（最大 1440×900、最小 960×640），居中
+        var wa = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1040);
+        double dpiK = 1;
+        try { using var g = Graphics.FromHwnd(0); dpiK = g.DpiX / 96.0; } catch { }
+        int waW = (int)(wa.Width / dpiK), waH = (int)(wa.Height / dpiK);
+        int startW = Math.Max(Math.Min(960, waW), Math.Min(1440, R(waW * 0.75)));
+        int startH = Math.Max(Math.Min(640, waH), Math.Min(900, R(waH * 0.75)));
+        mainWin = new MainForm((int)(startW * dpiK), (int)(startH * dpiK), config.theme == "dark");
+        hostHwnd = mainWin.Handle;
+        initWindowGroup();
+        mainWin.Shown += (_, _) => { };
+        Js.Fire(InitUi());
+        async Task InitUi()
+        {
+            try { await mainWin.InitWebAsync(COMPAT_DISPLAY); }
+            catch (Exception e)
+            {
+                log("webview2 init failed", e.Message);
+                MessageBox.Show("界面组件（WebView2）没能启动：" + e.Message + "\n\n请安装或修复微软 Edge WebView2 运行库（微软官网搜索“WebView2 Runtime”下载），再打开指挥舱。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                quitting = true; finishExit();
+            }
+        }
+    }
+
+    // ---- 主窗口事件（MainForm 调过来）
+    public static void OnUiLoaded()
+    {
+        var t = activeTab(); if (t != null) t.addressEditing = false;
+        navSent = "";
+        try { mainWin.Send("maximized", mainWin.IsMaximized); } catch { }   // R51：界面按这个决定要不要画外圈玻璃边
+        if (!mainWin.Visible && !workspaceTray.Hidden()) { W.ShowWindow(hostHwnd, W.SW.SHOWNOACTIVATE); mainWin.Visible = true; }   // ready-to-show → showInactive
+    }
+
+    static void sendMax() { try { mainWin.Send("maximized", mainWin.IsMaximized); } catch { } }
+
+    // R16：界面进程崩了：自动重载界面，浏览器不受影响
+    public static void OnUiProcessFailed(string reason, int exitCode)
+    {
+        log("ui process gone", reason, exitCode);
+        if (quitting || mainWin.IsDestroyed) return;
+        if (reason != "RenderProcessExited" && reason != "RenderProcessUnresponsive" && reason != "BrowserProcessExited" && reason != "FrameRenderProcessExited") return;
+        modalOverlay = false; overlay = appLock.Locked;  // 崩溃前开着弹窗的话，会一直以为界面盖着浏览器
+        long now = Now; uiCrashes = uiCrashes.Where(x => now - x < 300000).ToList();
+        if (uiCrashes.Count >= 3) { log("ui reload gave up"); return; }
+        uiCrashes.Add(now);
+        setTimeout(() =>
+        {
+            if (!quitting && !mainWin.IsDestroyed)
+            {
+                log("ui reload"); hostLayoutEpoch++; awaitingHostRect = activeTab() != null; awaitingHostRectAt = Now;
+                if (reason == "BrowserProcessExited") Js.Fire(Js.Catch(mainWin.RecreateWebAsync(COMPAT_DISPLAY))); else mainWin.Reload();
+            }
+        }, 400 * uiCrashes.Count);
+    }
+
+    // R36：before-input-event —— 在指挥舱自己的界面里按键
+    public static void OnHostKey(JsonNode input)
+    {
+        if (input == null || J.Str(J.Get(input, "type")) != "keyDown") return;
+        hostKeyAt = Now; traceHostTyping(input);
+    }
+
+    public static void OnInputLangChange(long wParam, long lParam)
+    {
+        if ((lParam & 0x03ff) != 4) return;
+        var t = activeTab();
+        nint focus = W.ForegroundFocus();
+        if (t != null && t.mode == "child" && focusInsideBrowser(t, focus))
+        {
+            t.inputLayoutNotice = (lParam & 0xffffffffL, Now);
+            queueInputModeWake(t, focus);
+        }
+    }
+
+    // 拖动、改大小时这些事件一秒几十个：同一轮里只排一次 layout
+    static void scheduleLayout()
+    {
+        if (layoutQueued) return; layoutQueued = true;
+        setTimeout(() => { layoutQueued = false; layout(); }, 0);
+    }
+
+    public static void OnHostMovedOrResized(bool resized)
+    {
+        if (mainWin == null) return;
+        scheduleLayout();
+        if (resized) { clearTimeout(repaintTimer); repaintTimer = setTimeout(() => repaint(activeTab()), 350); }
+    }
+
+    // R59：拖动 / 缩放指挥舱时用截图代替浏览器；R59e：鼠标一按住标题栏 / 边框就盖上
+    public static void OnWillMoveOrResize() { try { if (!hostGesture) hostGestureStart(); } catch (Exception e) { log("ime lift gesture", e.Message); } }
+    public static void OnEnterSizeMove() { try { hostGestureStart("press"); } catch (Exception e) { log("ime lift gesture", e.Message); } }
+    public static void OnExitSizeMove() { try { hostGestureEnd(); } catch { } }
+
+    public static void OnDisplayMetricsChanged() => setTimeout(layout, 200);
+
+    public static void OnMainFocus()
+    {
+        if (mainWin == null) return;
+        mainWin.FlashFrame(false);
+        var tab = activeTab(); long epoch = selectionEpoch;
+        setTimeout(() =>
+        {
+            if (tab == null || activeTab() != tab || epoch != selectionEpoch || Now - tab.returnedFocusAt < 300) return;
+            refocus();
+        }, 0);
+    }
+
+    public static void OnSessionEnd() => Js.Fire(shutdown());   // Windows 关机 / 注销：不弹确认，直接收尾
+
+    // ---- 退出
+    static void finishExit()
+    {
+        stopBrowserDragGuard();
+        foreach (var t in tabs) { try { if (t.lifted && !W.IsHungAppWindow(t.hwnd)) lowerNow(t, "quit"); } catch { } }   // R59；R66：卡死的不等它
+        try { bgSaver?.restoreAll(); } catch { }   // R55：把降下来的优先级都恢复
+        try { if (navDirty && string.IsNullOrEmpty(pendingRestore)) saveConfig(); } catch { }
+        Log.FlushSync();
+        try { File.Delete(PID_FILE); } catch { }
+        bool crmSaved = flushCrm(true);
+        if (!crmSaved) MessageBox.Show("最后一次写入磁盘失败。请检查设备剩余空间和程序目录权限。" + (!string.IsNullOrEmpty(pendingRestore) ? "本次备份恢复已取消。" : ""), "客户跟进未能保存", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        if (crmSaved && !string.IsNullOrEmpty(pendingRestore))
+        {
+            try { var r = Maint.restoreBackup(ROOT, pendingRestore); log("backup restored", pendingRestore, r.restored, "saved current as", Path.GetFileName(r.before)); }
+            catch (Exception e) { log("backup restore failed", e.Message); MessageBox.Show(e.Message, "备份恢复失败", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            Log.FlushSync();
+        }
+        try { workspaceTray.Dispose(); } catch { }
+        if (relaunchAfterQuit) { try { Process.Start(new ProcessStartInfo { FileName = Paths.EXE, UseShellExecute = false, WorkingDirectory = ROOT }); } catch { } }   // 收尾时你又点开了指挥舱：收完重新打开
+        Environment.Exit(0);
+    }
+
+    // 退出：先把窗口藏起来，关浏览器、关 ADS 环境、关 AdsPower 在后台做；最多 45 秒，到点直接退出
+    static async Task shutdown()
+    {
+        if (quitting) return; quitting = true;
+        workspaceTray.Dispose();
+        foreach (var p in pending.ToList()) p.finishRestore?.Invoke();
+        windowGroup?.SetMode("closed"); placementQueue?.Clear();
+        themeCurtain?.destroy();
+        abortThemePreps("quitting"); themePrep.Clear(); clearTimeout(themePrepTimer); themePrepTimer = null;   // R25
+        stopBrowserDragGuard();
+        hyStop();   // R38
+        try { if (mainWin != null && !mainWin.IsDestroyed) mainWin.Hide(); } catch { }
+        var hardStop = setTimeout(() => { log("shutdown: 45s, exit anyway"); finishExit(); }, 45000);
+        static bool isAds(Tab x) => x.type == "ads";
+        static bool isBit(Tab x) => x.type == "bit";
+        var stoppedAds = tabs.Where(isAds).Select(t => t.userId).Concat(pending.Where(isAds).Select(p => p.userId)).ToList();
+        var stoppedBit = tabs.Where(isBit).Select(t => t.bitId).Concat(pending.Where(isBit).Select(p => p.bitId)).ToList();
+        var tabsNow = tabs.ToList(); var pendNow = pending.ToList();
+        await Task.WhenAll(
+            Task.WhenAll(tabsNow.Where(t => !isAds(t)).Select(t => Js.Catch(closeTab(t, false)))),   // 谷歌分身、比特环境：同时关
+            Task.WhenAll(pendNow.Where(isBit).Select(p => Js.Catch(bit.close(p.bitId)))),
+            Task.WhenAll(pendNow.Where(p => p.type == "chrome").Select(async p =>
+            {
+                if (!p.ordinary) { if (p.pipe != null) await Js.Catch(p.pipe.Send("Browser.close", new { }, 5000)); return; }
+                for (int attempt = 0; p.child != null && !p.child.HasExited && attempt < 20; attempt++)
+                {
+                    nint hwnd = win32.mainWindowOf(p.pid, true);
+                    if (hwnd != 0 && win32.pid(hwnd) == p.pid) { win32.close(hwnd); return; }
+                    await sleep(150);
+                }
+            })),
+            AdsLane());
+        async Task AdsLane()
+        {                                                 // ADS：嵌好的和还在打开的，排一队（接口限速）
+            foreach (var t in tabsNow.Where(isAds)) await Js.Catch(closeTab(t, false));
+            foreach (var p in pendNow.Where(isAds)) await Js.Catch(ads("/api/v1/browser/stop", Q(("user_id", p.userId))));
+        }
+        await Task.WhenAll(
+            Js.Catch(quitAds(stoppedAds), e => log("ads quit", e.Message)),
+            Js.Catch(quitBit(stoppedBit), e => log("bit quit", e.Message)));   // 比特 / AdsPower 随指挥舱退出（先等环境把数据存好）
+        clearTimeout(hardStop);
+        await Js.Catch(navSaver.Flush(), e => log("config idle save", e.Message));
+        finishExit();
+    }
+}
