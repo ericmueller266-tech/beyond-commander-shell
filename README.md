@@ -1,33 +1,35 @@
-# 出海指挥舱 · C# 外壳（重写）
+# 出海指挥舱 · C# 版外壳
 
-指挥舱外壳从 Electron 改用 C# / .NET（WinForms）重写。**只重写外壳**：翻译补丁（Chrome 扩展）和 Signal 网页桥（Node 程序）不动，照用。
+指挥舱外壳从 Electron 改用 C# / .NET 8（WinForms + WebView2）重写。**只重写外壳**：
+界面（`resources\app\ui`）、翻译补丁（`resources\app\patch`）、Signal 网页桥（`Signal-web`）原样沿用，一个字不改。
 
-## 当前进度：切片 R1 —— 多窗口骨架
+## 现在的状态
 
-- 左侧一列窗口；上面输入网址、「打开新窗口」可开多个；
-- 点列表项切换（当前这个铺满右边，其它藏起来），点 × 关闭；
-- 每个浏览器**自带的顶栏（标签页那条 + 最小化/关闭）自动藏掉**：量出它多高，把窗口上移那么多，顶栏推到可视区外被父窗口裁掉，只露网页——顶栏没了，也就没地方可拖；
-- 跟着主窗口缩放。
+- Electron 版 `main.js`（5731 行）和它用到的模块已经**全部搬完**，在 GitHub Actions（Windows）上**编译通过**。
+- **还没在真机上跑过**：接下来照着日志一项一项调。
+- 设置 → 版本 里显示 `R67 C#版`，一眼能分清现在开的是哪个版本。
 
-这是指挥舱的核心操作形态。往上还要叠：自己的顶栏（后退/前进/地址/标签）、输入法、主题同步、后台省电、翻译补丁接入、Signal、授权。每一层单独编译、单独在真机上验。
+## 怎么用
 
-R0（单窗口嵌入验证）已通过。
+1. **先退出 Electron 版**（`出海指挥舱.exe`）。两个版本不能同时开（会抢同一份设置和浏览器资料）；C# 版发现它开着会提示并退出。
+2. 把 `BeyondShell.exe` 放进指挥舱文件夹，和 `出海指挥舱.exe` 放在同一层（这一层里有 `resources\app\ui`）。
+3. 双击 `BeyondShell.exe`。设置、分身、客户跟进、备份、锁屏 PIN 都是同一份，随时可以换回 Electron 版。
+4. 出了问题：设置 → 导出诊断包，或者直接把文件夹里的 `commander.log` 发过来。
 
-## 怎么拿到可运行的 exe
+需要：Windows 10 / 11 64 位；微软 Edge WebView2 运行库（Windows 11 自带，Windows 10 一般也装了；没有的话启动时会提示）。
 
-推上来后，GitHub Actions 会在 Windows 上自动编译，产出一个**自带运行时的单文件 exe**（目标机器不用装 .NET）。在仓库的 **Actions → 最近一次 build → Artifacts → `BeyondShell-exe`** 下载。
+## 拿到 exe
 
-## 本地自己编译（可选）
+推上来后 GitHub Actions 会在 Windows 上自动编译出**自带运行时的单文件 exe**（目标机器不用装 .NET）：
+仓库 **Actions → 最近一次 build → Artifacts → `BeyondShell-exe`**。
 
-装了 .NET 8 SDK 的 Windows 上：
+装了 .NET 8 SDK 的 Windows 上也可以自己编：
 
 ```
 dotnet publish BeyondShell.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
 ```
 
-exe 在 `publish\BeyondShell.exe`。
+## 代码怎么对照
 
-## 说明
-
-- 文件名、路径都用纯英文（避免中文用户名/文件夹导致的问题）；窗口标题是中文。
-- 这是预览切片，不是指挥舱本体，没有翻译、Signal、授权等功能。
+`main.js` 搬成 `static partial class Core`（`src\Core\Core.*.cs`），函数名、变量名照原样（camelCase），方便逐段对照；
+各模块搬到 `src\Modules`。逐段对照表见 [PORTING.md](PORTING.md)。

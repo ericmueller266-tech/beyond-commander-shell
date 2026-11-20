@@ -151,7 +151,14 @@ internal static partial class Core
         }, 1000);
         setInterval(() => { try { appLock.Idle(systemIdleSeconds()); } catch { } }, 15000);   // R24：离开电脑一会儿自动锁上
         traceStartupForeground();
-        createWindow();
+        try { createWindow(); }
+        catch (Exception e)
+        {   // 主窗口都建不起来：不留一个看不见的进程在后台
+            log("create window failed", e.ToString());
+            Log.FlushSync();
+            MessageBox.Show("指挥舱窗口没能打开：" + e.Message + "\n\n详情见 commander.log", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            quitting = true; finishExit(); return;
+        }
         try { bool ok = RegisterHotKey(hostHwnd, HOTKEY_MARK, 0x0001 /* ALT */ | 0x0002 /* CONTROL */ | 0x4000 /* NOREPEAT */, 'D'); log("health hotkey", ok ? "ok" : "taken"); } catch { }
         startBrowserDragGuard();
         setInterval(() => { if (!quitting) Js.Fire(Js.Catch(refreshSignalHealth())); }, 10000);
