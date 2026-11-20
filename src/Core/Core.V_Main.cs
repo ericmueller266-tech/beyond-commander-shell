@@ -26,17 +26,17 @@ internal static partial class Core
     static bool COMPAT_DISPLAY;
 
     // R68 显示方式（指挥舱自己的界面，启动时定）：
-    //   compat     设置里开了兼容模式：不用显卡（--disable-gpu），最稳，但极光和毛玻璃会关掉、界面动起来慢
-    //   gpu        默认：照常用显卡画，只是不走 DirectComposition 直接合成（--disable-direct-composition）
-    //   gpu-dcomp  程序目录里放了 display-dcomp.on：和 Electron 版一样走直接合成（对照排查用）
-    // 为什么默认不走直接合成：别人电脑上“指挥舱显示着，其余窗口一起黑一下；最小化就不黑；开兼容模式就不黑”。
-    // 直接合成时界面画面可以被系统 / 显卡驱动单独放到硬件叠加层（MPO）上直接送显示器，个别驱动在叠加层切换时会把其余画面丢一帧 ——
-    // 这种症状外面（Electron / WebView2 的 N 卡闪黑）的已知解法就是这个参数。不走直接合成，指挥舱和普通窗口一样交给系统合成，显卡加速还在
+    //   gpu          默认：和 Electron 版一样，用显卡、走 DirectComposition 直接合成
+    //   compat       设置里开了兼容模式：不用显卡（--disable-gpu），最稳，但极光和毛玻璃会关掉、界面动起来慢
+    //   gpu-nodcomp  程序目录里放了 display-nodcomp.on：用显卡，但不走直接合成（--disable-direct-composition）
+    // build-19、20 曾把 gpu-nodcomp 当默认（想治别人电脑上“其余窗口一起黑一下”）。装上以后用户反映指挥舱变卡，
+    // 卡顿记录里指挥舱自己和界面网页都不忙，嫌疑最大的就是这个画面上的改动（还没确认），build-21 先改回默认走直接合成。
+    // 黑一下的电脑照旧开兼容模式；gpu-nodcomp 留着在那种电脑上对照试
     static string DISPLAY_MODE = "gpu";
     static string displayArgs() => DISPLAY_MODE switch
     {
         "compat" => "--disable-gpu --disable-gpu-compositing",
-        "gpu" => "--disable-direct-composition",
+        "gpu-nodcomp" => "--disable-direct-composition",
         _ => "",
     };
 
@@ -165,7 +165,7 @@ internal static partial class Core
         }
         Log.OnHealthDirty = () => healthDirty = true;
         COMPAT_DISPLAY = config.compatDisplay == true;
-        DISPLAY_MODE = COMPAT_DISPLAY ? "compat" : exists(Path.Combine(ROOT, "display-dcomp.on")) ? "gpu-dcomp" : "gpu";
+        DISPLAY_MODE = COMPAT_DISPLAY ? "compat" : exists(Path.Combine(ROOT, "display-nodcomp.on")) ? "gpu-nodcomp" : "gpu";
         // R55：后台省电（没在看的浏览器窗口降低优先级，照常收消息）。R56c：电脑卡死后先停掉“让出内存”，只保留降优先级
         try { bgSaver = new BackgroundSaver(a => log(a), () => { try { push(); } catch { } }, deepTrimAfterMs: long.MaxValue); log("background saver", "ready"); }
         catch (Exception e) { log("background saver unavailable", e.Message); }
@@ -197,7 +197,7 @@ internal static partial class Core
     static async Task WhenReady()
     {
         try { Directory.CreateDirectory(Path.GetDirectoryName(PID_FILE)); File.WriteAllText(PID_FILE, Environment.ProcessId.ToString()); } catch { }
-        log("build", BUILD, buildRun()); log("display", DISPLAY_MODE == "compat" ? "compat (no gpu)" : DISPLAY_MODE == "gpu" ? "gpu (no dcomp)" : "gpu (dcomp)");
+        log("build", BUILD, buildRun()); log("display", DISPLAY_MODE == "compat" ? "compat (no gpu)" : DISPLAY_MODE == "gpu-nodcomp" ? "gpu (no dcomp)" : "gpu");
         // R67 C#：上次不是正常退出的：记下来，并从 Windows 事件日志里把上次的崩溃 / 卡死记录抄进日志（后台查，不拖慢启动）
         string previous = CrashInfo.Previous();
         CrashInfo.Mark($"pid {Environment.ProcessId} started {Js.IsoNow()} build {BUILD} {buildRun()}");

@@ -137,7 +137,21 @@ internal sealed class MainForm : Form
         }
         catch { }
     }
-    public void FocusWeb() { try { Web?.Focus(); } catch { } }
+    // 把键盘焦点给界面网页（照 Electron 的 webContents.focus()：已经在网页里就什么都不做）。
+    // R68 C#：WinForms 的 Focus() 会先把焦点挪到控件自己的窗口、再由 WebView2 交还给网页，网页里正在用的输入框会收到一次 blur + focus。
+    // 点地址栏时：界面报“开始编辑” → 这里 Focus() → 地址栏 blur 再 focus → 界面又报“开始编辑” → …… 一秒来回几十次
+    // （日志里 10 秒 nav / inputOwner 各几百次，界面跟着一直重画顶栏）。焦点已经在网页里就不再动它
+    public void FocusWeb()
+    {
+        try
+        {
+            if (Web == null || Web.IsDisposed || !Web.IsHandleCreated) return;
+            nint web = Web.Handle, f = W.ForegroundFocus();
+            if (f != 0 && (f == web || W.IsChild(web, f))) return;
+            Web.Focus();
+        }
+        catch { }
+    }
 
     // webContents.send(ch, v)
     public void Send(string ch, object v)
