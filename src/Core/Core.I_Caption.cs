@@ -73,22 +73,44 @@ internal static partial class Core
         return best;
     }
 
-    static int measureCapH(Tab t, W.RECT rc, double k)
+    static bool measuringCaption;
+
+    static bool sameCaptionWindow(Tab t, long epoch, W.RECT rect, double scale)
     {
-        int cw = R(CAP_W * k);
-        int[] cols = { rc.right - Math.Max(2, R(3 * k)), rc.right - R(cw / 2.0), rc.right - cw + R(4 * k) };
-        int yTop = R(2 * k), yMin = R(24 * k), yMax = R(72 * k);
-        if (!cols.All(x => ownsPoint(t, x, rc.top + yTop) && ownsPoint(t, x, rc.top + yMax))) return 0;   // 被别的窗口挡着，量不准
-        int best;
-        int left = cols.Min(); var img = grabScreen(left, rc.top, cols.Max() - left + 1, yMax + 1);
-        if (img != null) best = scanCapH((x, y) => img.px(x - left, y), cols, yTop, yMin, yMax);
-        else
+        if (quitting || activeTab() != t || hostLayoutEpoch != epoch || !t.OwnsWindow ||
+            !W.IsWindowVisible(t.hwnd) || !W.GetWindowRect(t.hwnd, out var current)) return false;
+        return current.left == rect.left && current.top == rect.top && current.right == rect.right &&
+            current.bottom == rect.bottom && Math.Abs(W.GetDpiForWindow(t.hwnd) / 96.0 - scale) < 0.01;
+    }
+
+    static async Task measureCapH(Tab t, W.RECT rc, double k)
+    {
+        if (measuringCaption) return;
+        measuringCaption = true;
+        long epoch = hostLayoutEpoch;
+        try
         {
-            nint dc = W.GetDC(0);
-            try { best = scanCapH((x, y) => W.GetPixel(dc, x, rc.top + y), cols, yTop, yMin, yMax); }
-            finally { W.ReleaseDC(0, dc); }
+            int cw = R(CAP_W * k);
+            int[] cols = { rc.right - Math.Max(2, R(3 * k)), rc.right - R(cw / 2.0), rc.right - cw + R(4 * k) };
+            int yTop = R(2 * k), yMin = R(24 * k), yMax = R(72 * k);
+            bool visible() => cols.All(x => ownsPoint(t, x, rc.top + yTop) && ownsPoint(t, x, rc.top + yMax));
+            int height = 0;
+            if (visible())
+            {
+                int left = cols.Min(), width = cols.Max() - left + 1;
+                var img = await Task.Run(() => grabScreen(left, rc.top, width, yMax + 1));
+                if (!sameCaptionWindow(t, epoch, rc, k) || themeSyncBusy || overlay || !visible() || t.capH > 0) return;
+                if (img != null) height = scanCapH((x, y) => img.px(x - left, y), cols, yTop, yMin, yMax);
+            }
+            if (height < R(30 * k))
+            {
+                if (++t.capTries <= 12) return;
+                height = R(42 * k);
+            }
+            t.capH = height; t.capK = k;
+            scheduleLayout();
         }
-        return best >= R(30 * k) ? best : 0;      // 太小说明量偏了：先不剪，过一会儿再量
+        finally { measuringCaption = false; }
     }
 
     static void unclip(Tab t)
@@ -119,12 +141,7 @@ internal static partial class Core
             log("caption rescale dpi", t.type, R(t.capK * 96), R(k * 96), t.capH, h);
             t.capH = h; t.capK = k; t.capColorAt = 0;
         }
-        if ((t.capH == null || t.capH == 0) && measure)
-        {
-            int m = measureCapH(t, rc, k);
-            if (m != 0) { t.capH = m; t.capK = k; log("caption height", t.type, m, "dpi", R(k * 96)); }
-            else if (++t.capTries > 12) { t.capH = R(42 * k); t.capK = k; log("caption height fallback", t.type); }   // 一直量不出来：按 Chrome 标签栏常见高度
-        }
+        if ((t.capH == null || t.capH == 0) && measure) Js.Fire(measureCapH(t, rc, k));
         // 标签栏高度还没量出来：先只剪左边框（R19），右上角等量好了再剪
         bool cut = t.capH != null && t.capH != 0;
         if (!cut && l == 0 && rr == 0 && bb == 0) return null;
@@ -173,7 +190,9 @@ internal static partial class Core
         checkShownTheme(t, px);
     }
 
-    static void updateCaption(bool force = false, bool duringTheme = false)
+    static void updateCaption(bool force = false) => Js.Fire(updateCaptionAsync(force));
+
+    static async Task updateCaptionAsync(bool force, bool duringTheme = false)
     {
         if (themeSyncBusy && !duringTheme) return;
         if (mainWin == null || mainWin.IsDestroyed) return;
@@ -181,7 +200,7 @@ internal static partial class Core
         if (tooDeep("caption", null)) return;   // R68 C#
         capAt = Now;
         var t = activeTab();
-        if (t == null || (overlay && !duringTheme) || away() || !W.IsWindow(t.hwnd) || !W.IsWindowVisible(t.hwnd) || W.IsHungAppWindow(t.hwnd) || !clipWanted(t)) { sendCapFill(null); return; }
+        if (t == null || (overlay && !duringTheme) || away() || !t.OwnsWindow || !W.IsWindowVisible(t.hwnd) || W.IsHungAppWindow(t.hwnd) || !clipWanted(t)) { sendCapFill(null); return; }
         W.GetWindowRect(t.hwnd, out var rc);
         if (isFullscreen(t.hwnd, rc)) { unclip(t); sendCapFill(null); return; }   // 网页全屏：整个窗口都要显示
         double k = (W.GetDpiForWindow(t.hwnd) is uint d && d > 0 ? d : 96) / 96.0;
@@ -191,39 +210,24 @@ internal static partial class Core
         bool fresh = t.revealedAt != 0 && t.capColorAt - t.revealedAt < 1500 && now - t.capColorAt > 400;
         bool needColor = duringTheme || string.IsNullOrEmpty(t.capColorS) || fresh || t.capFgB != fgNow || t.capTheme != config.theme || now - t.capColorAt > 6000;
         int sx = rc.right - c.Value.cw - R(4 * k), sy = rc.top + R(2 * k);
-        if (needColor && ownsPoint(t, sx, sy))
+        if (!duringTheme) drawFill();
+        if (!needColor || !ownsPoint(t, sx, sy)) return;
+        string theme = config.theme;
+        long epoch = hostLayoutEpoch;
+        var sample = await captionReader().read(sx, sy);
+        if (sample.code != "sampled" || !sameCaptionWindow(t, epoch, rc, k) || away() ||
+            duringTheme != themeSyncBusy || (!duringTheme && overlay) || theme != config.theme ||
+            fgNow != (W.GetForegroundWindow() == hostHwnd) || !ownsPoint(t, sx, sy)) return;
+        applyCapPixel(t, sample.pixel, fgNow, theme);
+        drawFill();
+
+        void drawFill()
         {
-            // R66：复查（已经有颜色了）改到后台线程读；第一次 / 换主题时照旧当场读
-            var reader = duringTheme || string.IsNullOrEmpty(t.capColorS) ? null : captionReader();
-            if (reader != null)
-            {
-                if (!reader.busy)
-                {
-                    var tab = t; string theme = config.theme; bool fg = fgNow;
-                    Js.Fire(Read());
-                    async Task Read()
-                    {
-                        var res = await reader.read(sx, sy);
-                        if (res.code != "sampled" || quitting || activeTab() != tab || themeSyncBusy) return;
-                        string before = tab.capColorS; applyCapPixel(tab, res.pixel, fg, theme);
-                        if (tab.capColorS != before) updateCaption(true);   // 颜色变了马上补一次底色
-                    }
-                }
-            }
-            else
-            {
-                long t0 = Now;
-                nint dc = W.GetDC(0);
-                uint px = 0xFFFFFFFF;
-                try { px = W.GetPixel(dc, sx, sy); if (px != 0xFFFFFFFF) { t.capColorS = hexColor(px); t.capColorAt = Now; t.capFgB = fgNow; t.capTheme = config.theme; } }
-                finally { W.ReleaseDC(0, dc); long ms = Now - t0; if (ms >= 150) log("slow native", "caption pixel", ms, "ms"); }
-                if (px != 0xFFFFFFFF) checkShownTheme(t, px);
-            }
+            var r = physicalRect(); if (r == null) { sendCapFill(null); return; }
+            double s = mainWin.ScaleFactor * mainWin.ZoomFactor;
+            var o = new W.POINT { x = r.x, y = r.y }; W.ClientToScreen(hostHwnd, ref o);     // 显示区左上角在屏幕上的位置
+            static double q(double v) => Math.Round(v * 100) / 100;
+            sendCapFill(new JsonObject { ["x"] = q((rc.right - c.Value.cw - o.x) / s), ["y"] = q((rc.top - o.y) / s), ["w"] = q(c.Value.cw / s), ["h"] = q(c.Value.ch / s), ["color"] = !string.IsNullOrEmpty(t.capColorS) ? t.capColorS : "#dee1e6" });
         }
-        var r = physicalRect(); if (r == null) { sendCapFill(null); return; }
-        double s = mainWin.ScaleFactor * mainWin.ZoomFactor;
-        var o = new W.POINT { x = r.x, y = r.y }; W.ClientToScreen(hostHwnd, ref o);     // 显示区左上角在屏幕上的位置
-        static double q(double v) => Math.Round(v * 100) / 100;
-        sendCapFill(new JsonObject { ["x"] = q((rc.right - c.Value.cw - o.x) / s), ["y"] = q((rc.top - o.y) / s), ["w"] = q(c.Value.cw / s), ["h"] = q(c.Value.ch / s), ["color"] = !string.IsNullOrEmpty(t.capColorS) ? t.capColorS : "#dee1e6" });
     }
 }

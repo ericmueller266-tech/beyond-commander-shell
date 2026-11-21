@@ -313,10 +313,10 @@ internal static partial class Core
     // 让停靠窗口按现在的大小整块重画：先小 1 像素、再改回来
     static void repaint(Tab t)
     {
-        if (t == null || t.mode != "dock" || !W.IsWindow(t.hwnd)) return;
+        if (t == null || t.mode != "dock" || !t.OwnsWindow) return;
         var r = targetRect(t); if (r == null) return;
         W.SetWindowPos(t.hwnd, 0, r.x, r.y, Math.Max(50, r.w - 1), Math.Max(50, r.h - 1), W.SWP.NOZORDER | W.SWP.NOACTIVATE | W.SWP.ASYNC);
-        setTimeout(() => { if (W.IsWindow(t.hwnd) && activeTab() == t) { placeTab(t, r); t.lastFixV = ($"{r.x},{r.y},{r.w},{r.h}", Now); } }, 80);
+        setTimeout(() => { if (t.OwnsWindow && activeTab() == t) { placeTab(t, r); t.lastFixV = ($"{r.x},{r.y},{r.w},{r.h}", Now); } }, 80);
     }
 
     // 子窗口被拖离原位、被最大化/最小化：放回显示区
@@ -379,10 +379,13 @@ internal static partial class Core
         if (activeId == t.id) activeId = null;
         try
         {
-            if (t.mode == "dock") W.SetOwner(t.hwnd, 0); else W.SetParent(t.hwnd, 0);
-            W.SetStyle(t.hwnd, win32.savedStyle(t.style, t.hwnd));
-            W.SetExStyle(t.hwnd, t.exstyle);
-            W.SetWindowPos(t.hwnd, 0, 0, 0, 0, 0, W.SWP.NOZORDER | W.SWP.NOACTIVATE | W.SWP.FRAMECHANGED | W.SWP.NOMOVE | W.SWP.NOSIZE);
+            if (t.OwnsWindow)
+            {
+                if (t.mode == "dock") W.SetOwner(t.hwnd, 0); else W.SetParent(t.hwnd, 0);
+                W.SetStyle(t.hwnd, win32.savedStyle(t.style, t.hwnd));
+                W.SetExStyle(t.hwnd, t.exstyle);
+                W.SetWindowPos(t.hwnd, 0, 0, 0, 0, 0, W.SWP.NOZORDER | W.SWP.NOACTIVATE | W.SWP.FRAMECHANGED | W.SWP.NOMOVE | W.SWP.NOSIZE);
+            }
         }
         catch (Exception e) { log("dropHidden", e.Message); }
         layout(); push();

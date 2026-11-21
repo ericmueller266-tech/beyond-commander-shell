@@ -152,7 +152,13 @@ internal static partial class Core
         // 授权校验（离线，不连服务器）：没有有效授权就弹激活窗口；用户没激活就关掉 = 退出。
         // 还没配内置公钥时 License.Enabled 为 false，这一步直接放行，不影响开发和自测。
         try { if (!LicenseGate.Ensure()) { singleInstance?.ReleaseMutex(); return; } }
-        catch (Exception e) { Log.Write("license gate", e.Message); }
+        catch (Exception e)
+        {
+            Log.Write("license gate", e.Message);
+            singleInstance?.ReleaseMutex();
+            MessageBox.Show("无法完成授权校验。请重新启动指挥舱，若仍失败请查看 commander.log。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return;
+        }
 
         // R67 C#：流畅度相关的运行时设置
         //  - 垃圾回收尽量不整段停下所有线程（界面线程不会因为回收卡一下）

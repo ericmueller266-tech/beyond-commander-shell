@@ -208,18 +208,23 @@ internal static partial class Core
                 var tab = member.tab;
                 tab.placedAt = Now;
                 if (tab.switchStatObj is SwitchStat st0 && !member.reveal && tab.placedAt - st0.at < 1500) st0.moves++;
-                // R59c：切窗口时，趁它还藏着就换成独立窗口；R66：浏览器卡死时不换
-                if (member.reveal && !tab.lifted && !tab.liftBusy && liftWanted(tab) && !hostGesture && !themeSyncBusy && !W.IsWindowVisible(member.hwnd) && !W.IsHungAppWindow(member.hwnd))
+                // 先摆好当前窗口。输入焦点稳定后由 imeLiftTick 切换父窗口，避免每次快速选择都同步重挂。
+                timedNative("placement " + tab.type + " " + member.epoch, () =>
                 {
-                    try { if (liftNow(tab)) log("ime lift", "lift", tab.type, "reveal"); } catch (Exception e) { tab.liftFailAt = Now; log("ime lift", "lift failed", e.Message); }
-                }
-                if (tab.mode == "dock") win32.placeDock(member.hwnd, frame);
-                else if (tab.lifted) placeLiftedNow(tab, frame);   // R59：浮起来的按屏幕坐标摆
-                else { var f = embedFrame(tab, frame); if (topInset(tab) != 0) topClip(tab, f.w, f.h, topInset(tab)); win32.place(member.hwnd, f); }   // R42：先剪再挪
+                    if (tab.mode == "dock") win32.placeDock(member.hwnd, frame);
+                    else if (tab.lifted) placeLiftedNow(tab, frame);
+                    else
+                    {
+                        var f = embedFrame(tab, frame);
+                        int inset = topInset(tab);
+                        if (inset != 0) topClip(tab, f.w, f.h, inset);
+                        win32.place(member.hwnd, f);
+                    }
+                });
                 clearTimeout(tab.sizeCheckTimer);
                 tab.sizeCheckTimer = setTimeout(() =>
                 {
-                    if (activeTab() == tab && member.epoch == hostLayoutEpoch && !awaitingHostRect && !overlay && !away() && W.IsWindow(member.hwnd)) checkSize(tab, frame);
+                    if (activeTab() == tab && member.epoch == hostLayoutEpoch && !awaitingHostRect && !overlay && !away() && tab.OwnsWindow) checkSize(tab, frame);
                 }, 200);
                 if (member.reveal)
                 {
@@ -235,15 +240,15 @@ internal static partial class Core
                     tab.selectAt = 0;
                     if (tab.lifted)
                     {   // R59h：新的独立窗口放到还没藏的旧窗口上面
-                        var old = tabs.FirstOrDefault(o => o != tab && o.lifted && W.IsWindowVisible(o.hwnd));
-                        if (old != null) W.SetWindowPos(member.hwnd, W.GetWindow(old.hwnd, GW_HWNDPREV), 0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOACTIVATE);
+                        var old = tabs.FirstOrDefault(o => o != tab && o.lifted && o.OwnsWindow && W.IsWindowVisible(o.hwnd));
+                        if (old != null) timedNative("z-order " + member.epoch, () => W.SetWindowPos(member.hwnd, W.GetWindow(old.hwnd, GW_HWNDPREV), 0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOACTIVATE | W.SWP.ASYNC));
                     }
                     // R19：显示之前先把左边那圈边框剪掉
                     if ((tab.inL != 0 || tab.inR != 0 || tab.inB != 0 || topInset(tab) != 0) && clipWanted(tab))
                         clip(tab, new W.RECT { left = 0, top = 0, right = frame.w + tab.inL + tab.inR, bottom = frame.h + topInset(tab) + tab.inB }, (W.GetDpiForWindow(member.hwnd) is uint d && d > 0 ? d : 96) / 96.0, false);
-                    showTab(tab, true);
+                    timedNative("show " + member.epoch, () => showTab(tab, true));
                     nudgeVisibility(tab);
-                    if (pendingActivationId == tab.id) { pendingActivationId = null; if (hostKeyAt < tab.pickedAt) activate(tab); }   // R36：点完左侧马上在搜索框里打字的，不抢焦点
+                    if (pendingActivationId == tab.id) { pendingActivationId = null; if (hostKeyAt < tab.pickedAt) timedNative("activate " + member.epoch, () => activate(tab)); }   // R36：点完左侧马上在搜索框里打字的，不抢焦点
                 }
             },
             e => log("window placement error", e.Message));

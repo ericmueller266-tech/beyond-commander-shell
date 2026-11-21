@@ -459,7 +459,14 @@ internal static partial class Core
             var r = targetRect(t);
             if (r != null && !t.deferred && !t.parked)
             {
-                if (t.lifted) lowerNow(t, "theme"); var f = embedFrame(t, r); if (topInset(t) != 0) topClip(t, f.w, f.h, topInset(t)); win32.place(t.hwnd, f); showTab(t, true); nudgeVisibility(t);   // R45
+                if (t.lifted && !lowerNow(t, "theme")) placeLiftedNow(t, r);
+                else
+                {
+                    var f = embedFrame(t, r);
+                    if (topInset(t) != 0) topClip(t, f.w, f.h, topInset(t));
+                    win32.place(t.hwnd, f);
+                }
+                showTab(t, true); nudgeVisibility(t);
                 await sleep(120);
                 if (current() && clipWanted(t))
                 {
@@ -471,7 +478,8 @@ internal static partial class Core
                     for (int attempt = 0; attempt < 8; attempt++)
                     {
                         if (!current()) break;
-                        await themeCurtain.sample(point, () => updateCaption(true, true), options);
+                        themeCaption = null;
+                        await themeCurtain.sample(point, () => updateCaptionAsync(true, true), options);
                         if (!current()) break;
                         if (themeCaption != null && t.capTheme == mode) { string col = J.Str(themeCaption["color"]); stableSamples = col == previousColor ? stableSamples + 1 : 1; previousColor = col; if (stableSamples >= 2) break; }
                         await sleep(40);
@@ -642,20 +650,20 @@ internal sealed class ThemeCurtain
         await Task.Delay(40); check();
     }
 
-    public async Task sample(W.POINT point, Action read, ThemeOpts options)
+    public async Task sample(W.POINT point, Func<Task> read, ThemeOpts options)
     {
         long ticket = generation;
         void check() { options?.check(); if (ticket != generation) throw new Exception("theme-curtain-cancelled"); }
         check();
-        if (!live || !window.Visible) { read(); return; }
+        if (!live || !window.Visible) { await read(); return; }
         W.GetWindowRect(window.Handle, out var rc);
         int x = point.x - rc.left, y = point.y - rc.top;
-        if (x < 0 || y < 0 || x >= rc.right - rc.left || y >= rc.bottom - rc.top) { read(); return; }
+        if (x < 0 || y < 0 || x >= rc.right - rc.left || y >= rc.bottom - rc.top) { await read(); return; }
         // 只露出读颜色要用的那一个像素
         nint full = W.CreateRectRgn(0, 0, rc.right - rc.left, rc.bottom - rc.top), cut = W.CreateRectRgn(x, y, x + 1, y + 1);
         W.CombineRgn(full, full, cut, 4); W.DeleteObject(cut);
         if (W.SetWindowRgn(window.Handle, full, true) == 0) W.DeleteObject(full);
-        try { await Task.Delay(40); check(); read(); }
+        try { await Task.Delay(40); check(); await read(); check(); }
         finally { if (ticket == generation) clearRegion(); }
     }
 

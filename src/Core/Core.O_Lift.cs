@@ -30,45 +30,80 @@ internal static partial class Core
 
     static void clearCover(int ms = 0) { int id = coverSeq; setTimeout(() => { if (coverSeq == id) { try { mainWin.Send("imeCover", null); } catch { } } }, ms); }
 
-    // 子窗口 → 独立窗口（同样的位置、大小、剪裁）
-    static bool liftNow(Tab t)
+    static bool liftNow(Tab t) => changeLift(t, true);
+
+    static bool lowerNow(Tab t, string why)
     {
-        if (!W.GetWindowRect(t.hwnd, out var rc)) return false;
-        W.SetStyle(t.hwnd, (win32.style(t.hwnd) & ~WS_CHILD) | WS_POPUP);
-        W.SetParent(t.hwnd, 0);
-        W.SetOwner(t.hwnd, hostHwnd);
-        W.SetExStyle(t.hwnd, win32.exstyle(t.hwnd) & ~WS_EX_APPWINDOW);
-        // 叠放顺序：紧贴在指挥舱上面，不能放到所有程序最上面
-        nint prev = W.GetWindow(hostHwnd, GW_HWNDPREV);
-        for (int i = 0; prev != 0 && i < 64 && (prev == t.hwnd || tabs.Any(x => x.hwnd == prev)); i++) prev = W.GetWindow(prev, GW_HWNDPREV);
-        nint after = prev != 0 && (win32.exstyle(prev) & WS_EX_TOPMOST) == 0 ? prev : 0;
-        W.SetWindowPos(t.hwnd, after, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, W.SWP.NOACTIVATE | W.SWP.FRAMECHANGED);
-        t.lifted = true; t.liftedAt = Now; t.clipKey = "";
-        return true;
+        if (t == null || !t.lifted) return true;
+        bool ok = changeLift(t, false);
+        if (ok) log("ime lift", "lower", t.type, why ?? "");
+        return ok;
     }
 
-    // 独立窗口 → 子窗口（关窗口、停放、退出、换主题之前一定先换回来）
-    static void lowerNow(Tab t, string why)
+    static bool changeLift(Tab t, bool up)
     {
-        if (t == null || !t.lifted) return;
-        t.lifted = false; t.lowerAt = Now; t.clipKey = "";
+        if (t == null || !t.OwnsWindow || hostHwnd == 0 || !W.IsWindow(hostHwnd) ||
+            !W.GetWindowRect(t.hwnd, out var rect)) return false;
+        nint h = t.hwnd;
+        long style = W.Style(h), exStyle = W.ExStyle(h);
+        bool child = (style & WS_CHILD) != 0;
+        nint parent = child ? W.GetParent(h) : 0, owner = child ? 0 : W.GetWindow(h, W.GW_OWNER);
+        var origin = new W.POINT { x = rect.left, y = rect.top };
+        var previous = origin;
+        if (child && !W.ScreenToClient(parent, ref previous)) return false;
+        if (!up && !W.ScreenToClient(hostHwnd, ref origin)) return false;
+        string phase = up ? "lift" : "lower";
+        bool applied = false;
         try
         {
-            if (!W.IsWindow(t.hwnd)) return;
-            W.GetWindowRect(t.hwnd, out var rc);
-            var o = new W.POINT(); W.ClientToScreen(hostHwnd, ref o);
-            W.SetOwner(t.hwnd, 0);
-            W.SetStyle(t.hwnd, (win32.style(t.hwnd) & ~WS_POPUP) | WS_CHILD);
-            W.SetParent(t.hwnd, hostHwnd);
-            W.SetWindowPos(t.hwnd, 0, rc.left - o.x, rc.top - o.y, rc.right - rc.left, rc.bottom - rc.top, W.SWP.NOACTIVATE | W.SWP.FRAMECHANGED);
-            log("ime lift", "lower", t.type, why ?? "");
+            if (!up) W.SetOwner(h, 0);
+            W.SetStyle(h, up ? (style & ~WS_CHILD) | WS_POPUP : (style & ~WS_POPUP) | WS_CHILD);
+            timedNative(phase + " parent", () => W.SetParent(h, up ? 0 : hostHwnd));
+            nint after = 0;
+            if (up)
+            {
+                W.SetOwner(h, hostHwnd);
+                W.SetExStyle(h, exStyle & ~WS_EX_APPWINDOW);
+                nint prev = W.GetWindow(hostHwnd, GW_HWNDPREV);
+                for (int i = 0; prev != 0 && i < 64 && (prev == h || tabs.Any(x => x.hwnd == prev)); i++)
+                    prev = W.GetWindow(prev, GW_HWNDPREV);
+                if (prev != 0 && (W.ExStyle(prev) & WS_EX_TOPMOST) == 0) after = prev;
+            }
+            bool positioned = timedNative(phase + " position", () => W.SetWindowPos(h, after, origin.x, origin.y,
+                rect.right - rect.left, rect.bottom - rect.top, W.SWP.NOACTIVATE | W.SWP.FRAMECHANGED));
+            if (!positioned || !t.OwnsWindow) return false;
+            long mode = W.Style(h) & (WS_CHILD | WS_POPUP);
+            applied = up ? mode == WS_POPUP && W.GetWindow(h, W.GW_OWNER) == hostHwnd && (W.ExStyle(h) & WS_EX_APPWINDOW) == 0
+                         : mode == WS_CHILD && W.GetParent(h) == hostHwnd;
+            if (applied)
+            {
+                t.lifted = up;
+                if (up) t.liftedAt = Now; else t.lowerAt = Now;
+            }
+            return applied;
         }
-        catch (Exception e) { log("ime lift", "lower failed", t.type, e.Message); }
+        finally
+        {
+            t.clipKey = "";
+            if (!applied && t.OwnsWindow)
+            {
+                if ((W.Style(h) & WS_CHILD) == 0) W.SetOwner(h, 0);
+                W.SetStyle(h, style);
+                W.SetParent(h, parent);
+                if (!child) W.SetOwner(h, owner);
+                W.SetExStyle(h, exStyle);
+                W.SetWindowPos(h, 0, previous.x, previous.y, rect.right - rect.left, rect.bottom - rect.top,
+                    W.SWP.NOACTIVATE | W.SWP.NOZORDER | W.SWP.FRAMECHANGED);
+                t.lifted = (W.Style(h) & WS_CHILD) == 0 && W.GetWindow(h, W.GW_OWNER) == hostHwnd;
+                t.liftFailAt = Now;
+                log("ime lift", phase, "failed", t.type);
+            }
+        }
     }
 
     static async Task liftSwap(Tab t, bool up, string why)
     {
-        if (t == null || t.liftBusy || !W.IsWindow(t.hwnd) || (up ? t.lifted : !t.lifted)) return;
+        if (t == null || t.liftBusy || !t.OwnsWindow || (up ? t.lifted : !t.lifted)) return;
         if (!responsive(t.hwnd, 40)) { t.liftFailAt = Now; return; }
         t.liftBusy = true;
         try
@@ -78,7 +113,7 @@ internal static partial class Core
             if (up && (activeTab() != t || overlay || themeSyncBusy || hostGesture || away())) return;
             bool focusWasIn = focusInsideBrowser(t, W.ForegroundFocus());
             if (up) { if (!liftNow(t)) { t.liftFailAt = Now; log("ime lift", "lift failed", t.type); } else log("ime lift", "lift", t.type, why ?? ""); }
-            else lowerNow(t, why);
+            else if (!lowerNow(t, why)) return;
             if (visible)
             {
                 if (t.lifted) placeLiftedNow(t);
@@ -93,6 +128,7 @@ internal static partial class Core
     // 浮起来的窗口按显示区摆（屏幕坐标），叠放顺序不动
     static void placeLiftedNow(Tab t, Rc frame = null)
     {
+        if (!t.OwnsWindow) return;
         var r = frame ?? physicalRect(); if (r == null) return;
         var f = embedFrame(t, r); var o = new W.POINT(); W.ClientToScreen(hostHwnd, ref o);
         if (topInset(t) != 0) topClip(t, f.w, f.h, topInset(t));
