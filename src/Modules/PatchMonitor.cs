@@ -95,9 +95,10 @@ internal sealed class PatchMonitor
     public async Task tick(IList<Tab> tabsIn)
     {
         if (busy) return;
-        var tabs = tabsIn.ToList();
+        // 普通 Chrome 由用户在扩展管理页检查，没有检测连接，也不占每轮两个名额。
+        var tabs = tabsIn.Where(t => !t.ordinary && (t.type is "chrome" or "ads" or "bit")).ToList();
         long time = Js.Now;
-        foreach (var t in tabs) if (rec(t) == null && (t.type is "chrome" or "ads" or "bit")) watch(t);
+        foreach (var t in tabs) if (rec(t) == null) watch(t);
         // 切回来正在看的窗口：如果下次检查排得很远（后台时 5 分钟一次），提前到几秒后
         foreach (var t in tabs) { var r = rec(t); if (r != null && shown(t) && r.due - time > 60000) r.due = time + 3000; }
         var due = tabs.Where(t => rec(t) is Rec r && r.due <= time).OrderBy(t => rec(t).due).Take(2).ToList();
@@ -114,7 +115,7 @@ internal sealed class PatchMonitor
                 try { value = await inspect(tab, r); } catch { value = "unknown"; }
                 if (!isCurrent(tab) || rec(tab) != r) return;
                 accept(tab, r, value);
-                bool retry = r.count == 1 && (value is "unknown" or "partial" or "offline");
+                bool retry = r.count == 1 && ((value is "partial" or "offline") || (value == "unknown" && !r.everReady));
                 r.due = Js.Now + (retry ? 10000 : (r.everReady && !shown(tab)) ? 300000 : 60000);
             }));
         }
