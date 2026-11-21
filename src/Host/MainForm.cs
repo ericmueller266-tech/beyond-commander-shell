@@ -114,10 +114,12 @@ internal sealed class MainForm : Form
     // 任务栏闪一下（照 flashFrame）
     [StructLayout(LayoutKind.Sequential)] struct FLASHWINFO { public uint cbSize; public nint hwnd; public uint dwFlags, uCount, dwTimeout; }
     [DllImport("user32.dll")] static extern bool FlashWindowEx(ref FLASHWINFO fi);
+    bool taskbarFlashing;
     public void FlashFrame(bool on)
     {
-        if (IsDestroyed) return;
-        var fi = new FLASHWINFO { cbSize = (uint)Marshal.SizeOf<FLASHWINFO>(), hwnd = Handle, dwFlags = on ? 0x3u | 0xCu /* FLASHW_ALL | FLASHW_TIMERNOFG */ : 0u, uCount = on ? uint.MaxValue : 0, dwTimeout = 0 };
+        if (IsDestroyed || taskbarFlashing == on) return;
+        taskbarFlashing = on;
+        var fi = new FLASHWINFO { cbSize = (uint)Marshal.SizeOf<FLASHWINFO>(), hwnd = Handle, dwFlags = on ? 0x2u | 0xCu /* FLASHW_TRAY | FLASHW_TIMERNOFG */ : 0u, uCount = on ? uint.MaxValue : 0, dwTimeout = 0 };
         try { FlashWindowEx(ref fi); } catch { }
     }
 
