@@ -1146,24 +1146,7 @@ function createBTComposerAdapter() {
         return hits.length ? { chars: hits.join(''), message: `内容含中文或中文标点（${hits.join('')}），已拦截，未发送。请修改后重新核对。` } : null;
     }
     function leaksChinese(text) { return chineseProblem(text) !== null; }
-    // 中文拦截开关：只由这个开关决定，和输入框翻译通道是否关闭无关。
-    let approvedChinese = null;
-    function chineseAllowed() {
-        return !!approvedChinese && approvedChinese.until > Date.now() && valid(approvedChinese.draft);
-    }
-
-    function reviewedJapanese(text) {
-        const r=currentReview();
-        return cfg.lang==='ja' && r?.language==='ja' && r.checked===true && r.translated===text;
-    }
-    function leakBlocked(text) { return !chineseAllowed() && leaksChinese(text) && !reviewedJapanese(text); }
-    function needsReview() {
-        const r=currentReview();
-        return !!r && !r.checked && (r.warnings || (r.warnings=translationChecks(r.original,r.translated,r.language))).length>0;
-    }
-    document.addEventListener('bt-confirmed-ja-draft', e=>{
-        if(e.target===editor && (reviewedJapanese(value(editor)) || chineseAllowed()))e.preventDefault();
-    },true);
+    const leakBlocked = leaksChinese;
     function syncChinesePolicy() {
         try {
             paintHanChip?.();
@@ -1184,6 +1167,39 @@ function createBTComposerAdapter() {
     }
 
 
+    function toggleHan(event) {
+        if (!event.isTrusted) return;
+        saveHanMode(!hanConfirm);
+        notify(hanConfirm ? '已切换为“放中文”：含中文的消息发送前会单独确认，确认后直接发原文。' : '已恢复“拦中文”：含中文的消息发不出去，回车会先翻译。');
+    }
+    let manualDraft = null;
+    function manualMatches(button) {
+        return hanConfirm && manualDraft && manualDraft.button === button && strictGuardReady() &&
+            valid(manualDraft.snapshot) && buttonFor(manualDraft.snapshot.el) === button;
+    }
+    function manualChinese(target) {
+        if (!hanConfirm || manualDraft) return;
+        const el = sync(target);
+        changed();
+        if (!el || !leaksChinese(value(el))) return notify('请先在聊天框输入要确认的中文正文。');
+        if (!strictGuardReady() || composing || writing || outgoing || needsReview()) return notify('发送保护或草稿尚未就绪。');
+        const button = buttonFor(el);
+        if (!button || editors().length !== 1) return notify('无法确认唯一的聊天输入框和发送按钮。');
+        manualDraft = {button, snapshot:snapshot(el), clicked:false, submitted:false};
+        try { el.dispatchEvent(new Event('bt-review-single-body', {bubbles:true})); }
+        finally { manualDraft = null; }
+    }
+    document.addEventListener('bt-verify-manual-intent', e => {
+        if (manualMatches(e.target)) e.preventDefault();
+    },true);
+    function strictGuardReady() {
+        return !document.dispatchEvent(new Event('bt-strict-send-guard-ready', { cancelable: true }));
+    }
+    const guardUnavailable = '发送保护尚未就绪，已锁住发送。请重新加载补丁和聊天页。';
+    function needsReview() {
+        const r=currentReview();
+        return !!r && !r.checked && (r.warnings || (r.warnings=translationChecks(r.original,r.translated,r.language))).length>0;
+    }
     let ui, bar, tab, barLang, barTone, barMode, appearance = null, toast, confirmation, reverseBox, reverseText, recovery, recoveryText, settings;
     // UI 5.9 side rail / dock / composer strip state
     let rail = null, dock = null, dockTitle = null, strip = null, stripCss = '', stripRefs = {};
@@ -1387,7 +1403,7 @@ function createBTComposerAdapter() {
     }
     function scheduleReverse() { clearTimeout(reverseTimer); if (!composing) reverseTimer = setTimeout(() => runReverse(), 750); }
     function needsTranslation(text) {
-        if (cfg.draft === 'off' || chineseAllowed()) return false;
+        if (cfg.draft === 'off') return false;
         if (translated && valid(translated)) return false;
         return cfg.lang !== 'en' || leaksChinese(text) || /[\u3040-\u30ff\uac00-\ud7af\u0400-\u052f]/.test(text);
     }
@@ -1571,8 +1587,7 @@ function createBTComposerAdapter() {
         try { const cur = (await chrome.storage.local.get(btHealthKey))[btHealthKey]; await chrome.storage.local.set({ [btHealthKey]: (Array.isArray(cur) ? cur : []).concat(add).slice(-100) }); } catch {}
     }
     addEventListener('pagehide', () => { healthFlush(); });
-    // 中文外发检测：你按了回车 / 点了按钮之后 15 秒内，聊天里新出现一条“我”发的、含中文的消息，而这 30 秒里没在“放中文”确认框里点过确定 → 记一笔
-    let lastSendGestureAt = 0, lastChineseApprovedAt = 0;
+    let lastSendGestureAt = 0;
     const leakSeen = new Set();
     document.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && e.target?.closest?.('[contenteditable]:not([contenteditable="false"]),textarea,input')) lastSendGestureAt = Date.now(); }, true);
     const SEND_HINT = /send|发送|submit|enviar|senden|envoyer/i;
@@ -1583,7 +1598,7 @@ function createBTComposerAdapter() {
     function checkLeak(el, src) {
         try {
             const now = Date.now();
-            if (now - lastSendGestureAt > 15000 || now - lastChineseApprovedAt < 30000 || !leaksChinese(src) || leakSeen.has(src)) return;
+            if (now - lastSendGestureAt > 15000 || !leaksChinese(src) || leakSeen.has(src)) return;
             if (getSenderLabel(el) !== '我') return;
             leakSeen.add(src); if (leakSeen.size > 200) leakSeen.clear();
             healthEvent('leak'); btLog('中文外发', '检测到一条含中文的自己发出的消息（' + src.length + ' 字）');
@@ -2216,7 +2231,7 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
                 return;
             }
 
-            if (cfg.lang !== 'ja' && leaksChinese(result)) {
+            if (leaksChinese(result)) {
                 notify('译文仍含中文（可能没翻译成功），已拦截、未写入；请重试或更换通道');
                 translated = null;
                 lastOriginal = null;
@@ -2246,7 +2261,7 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
         } catch (e) {
             if (currentChat()) {
                 cancelConfirm();
-                if (typeof result === 'string' && !isRefusal(result, s.text) && (cfg.lang === 'ja' || !leaksChinese(result))) {
+                if (typeof result === 'string' && !isRefusal(result, s.text) && !leaksChinese(result)) {
                     observed = value(el); editRev++; translated = null;
                     recoveryText.value = result; recovery.hidden = false;
                 }
@@ -2278,17 +2293,16 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
             for (const el of editors()) { const pr = chineseProblem(value(el)); if (pr) { msg = pr.message; break; } }
         } catch {}
         if (cfg.draft === 'off') msg += '（输入翻译通道已关闭，可在右侧“翻译”里选择通道后按 Enter 翻译）';
-        msg += ' 如需直接发中文，点右侧栏的“拦中文”切换成“放中文”，之后发送前会逐条确认。';
         notify(msg);
     }
     function act(el, b) {
+        if (!strictGuardReady()) return notify(guardUnavailable);
         changed();
         const text = value(el);
         if (!text) return;
         if (composing) return notify('请先完成输入法选字');
         if (outgoing || writing) return notify('翻译或写入未完成，已阻止发送');
         if (needsReview()) return productivity?.open('review');
-        if (hanConfirm && leaksChinese(text) && !reviewedJapanese(text)) return confirmChinese(el);   // R55：放中文模式
         if (needsTranslation(text)) return void translateDraft(el, cfg.sendMode === 'direct');
         if (leakBlocked(text)) return blockLeak();
         if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
@@ -2329,6 +2343,7 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
     // 不含需要翻译的内容、不含中文、没有翻译 / 写入在进行；“发送前确认”模式下要先确认过（enterPass）。
     let enterPass = null;
     function nativeEnterReady(el) {
+        if (!strictGuardReady()) return false;
         changed();
         const text = value(el);
         if (!text || composing || outgoing || writing) return false;
@@ -2337,6 +2352,7 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
         return !(cfg.sendMode === 'strict' && (!pending || !valid(pending)));
     }
     function sendNow(el, b) {
+        if (!strictGuardReady()) return notify(guardUnavailable);
         if (needsReview()) return productivity?.open('review');
         const btn = buttonFor(el);
         if (!btn && EXTRA && !b) {
@@ -2389,10 +2405,9 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
         const el = list.find(x => x === target || (target instanceof Node && x.contains(target)));
         if (!el || !leakBlocked(value(el))) return;
         if (needsReview()) return productivity?.open('review');
-        if (hanConfirm) return confirmChinese(el);   // R55：放中文模式：确认这一条后发原文
         sync(el); changed(); cancelConfirm();
         if (composing) return notify('请先完成输入法选字');
-        if (cfg.draft === 'off') return notify('已阻止中文发送。请在右侧“翻译”里选择翻译通道再按 Enter 翻译，或点右侧栏“拦中文”切换成“放中文”（发送前逐条确认）。');
+        if (cfg.draft === 'off') return notify('已阻止中文发送。请在右侧“翻译”里选择翻译通道再按 Enter 翻译。');
         if (outgoing || writing) return;
         // 页面层的中文发送保护比这里先拿到回车，含中文的草稿都走这条路；
         // 以前这里不带“翻译后直接发送”，选了“回车翻译并直接发送”也要再按一次回车（等于没选）。
@@ -2404,6 +2419,27 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
         translateBlockedDraft(e.target);
     }, true);
 
+    document.addEventListener('bt-review-from-send-gesture', e => {
+        if (!hanConfirm || !composerAdapter.editorAt(e.target) || !strictGuardReady()) return;
+        e.preventDefault();
+        manualChinese(e.target);
+    },true);
+
+    function protectWithoutMain(e) {
+        if (own(e.target)) return;
+        if (e.type.startsWith('key') && e.key !== 'Enter') return;
+        if (strictGuardReady() || !composerAdapter.active()) return;
+        const selector = 'textarea,input:not([type]),input[type="text"],[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
+        const el = asElement(e.composedPath?.()[0] || e.target)?.closest(selector);
+        if (el && (isSearch(el) || el.closest('nav') || /recipient|收件人/i.test(el.getAttribute('placeholder') || ''))) return;
+        const isForm = e.type === 'submit' && editors().some(field => e.target.contains(field));
+        if (!el && !isForm && !composerAdapter.route(e.target)) return;
+        stop(e);
+        notify(guardUnavailable);
+    }
+    for (const event of ['beforeinput', 'paste', 'drop', 'keydown', 'keypress', 'keyup', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'submit']) {
+        window.addEventListener(event, protectWithoutMain, true);
+    }
     function possibleComposer(target) { return !!composerAdapter.editorAt(target); }
 
     window.addEventListener('keydown', e => {
@@ -2452,12 +2488,12 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
         if (EXTRA && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey && !buttonFor(el) && nativeEnterReady(el)) {
             const sentText = value(el);
             enterPass = null; cancelConfirm(); clearPreview(); watchSentEcho(el, sentText);
-            if (approvedChinese) { const permit=approvedChinese; setTimeout(()=>{if(approvedChinese===permit)approvedChinese=null;},0); }
             return;
         }
         stop(e);
         if (e.repeat) return;
         if (e.ctrlKey || e.altKey || e.metaKey) return notify('普通 Enter 翻译 / 发送，Shift+Enter 换行');
+        if (e.isTrusted && hanConfirm && leakBlocked(value(el))) return manualChinese(el);
         act(el);
     }, true);
 
@@ -2483,9 +2519,13 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
             // Ignore drafts in other composers; empty captions pass through.
             if (!value(el)) return;
             sync(el);
+            if (manualMatches(b) && !manualDraft.clicked) { manualDraft.clicked = true; return; }
             if (leakBlocked(value(el))) {
                 stop(e);
-                if (e.detail <= 1) translateBlockedDraft(el);
+                if (e.detail <= 1) {
+                    if (hanConfirm && e.isTrusted) manualChinese(el);
+                    else translateBlockedDraft(el);
+                }
                 return;
             }
             if (approved?.button === b && valid(approved.state)) return;
@@ -2508,6 +2548,10 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
         const submitted = e.submitter && composerAdapter.route(e.submitter);
         if (submitted?.kind === 'media') return;
         const list = submitted?.kind === 'text' ? [submitted.editor] : editors().filter(el => e.target.contains(el));
+        if (submitted?.kind === 'text' && manualMatches(e.submitter) && manualDraft.clicked && !manualDraft.submitted) {
+            manualDraft.submitted = true;
+            return;
+        }
         const chinese = list.filter(el => leakBlocked(value(el)));
         if (chinese.length) {
             stop(e);
@@ -3302,31 +3346,6 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         paintDock(); anchorStrip();
     });
 
-    function toggleHan(event) {
-        if (!event.isTrusted) return;
-        saveHanMode(!hanConfirm);
-        notify(hanConfirm ? '已切换为“放中文”：含中文的消息发送前会单独确认，确认后直接发原文。' : '已恢复“拦中文”：含中文的消息发不出去，回车会先翻译。');
-    }
-    // 放中文模式下：发送含中文的草稿前确认这一条，确认后发原文（沿用原来“只放行这一条”的流程）
-    function confirmChinese(el) {
-        sync(); changed();
-        el = el || editor; const text = value(el);
-        if (!el || !leaksChinese(text)) return;
-        if (composing || writing || outgoing || needsReview()) return notify('请先完成输入、翻译或译文核对。');
-        const draft = snapshot(el);
-        if (!confirm('确定把这条中文原文发给当前聊天吗？\n\n' + text) || !valid(draft)) return;
-        const btn = buttonFor(el);
-        if (!btn && !EXTRA) return siteChanged({why:'button',host:location.hostname});
-        const permit = {draft,until:Date.now()+10000};
-        approvedChinese = permit; lastChineseApprovedAt = Date.now();   // R59：自己确认过的中文不算外发
-        if (btn) {
-            try { sendNow(el, btn); } finally { approvedChinese = null; }
-        } else {
-            enterPass = draft;
-            notify('已确认这一条中文，请在 10 秒内按一次 Enter。改字或切换聊天后需重新确认。');
-            setTimeout(() => { if (approvedChinese === permit) approvedChinese = null; }, 10000);
-        }
-    }
     function setLang(v) {
         if (!LANGS.some(([c]) => c === v) || v === cfg.lang) return;
         cfg.lang = v; saveCfg(); scheduleReverse(); scheduleScan(); schedulePreview(); syncBar(); paintWebEnvironment();
@@ -3396,7 +3415,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
             const all = await chrome.storage.local.get(null), pad = n => String(n).padStart(2, '0'), d = new Date();
             const lines = ['Beyond Translator 错误日志', '版本：UI ' + BT_UI_VERSION, '导出时间：' + d.toLocaleString('zh-CN'), '浏览器：' + navigator.userAgent,
                 '屏幕：' + screen.width + 'x' + screen.height + '　窗口：' + innerWidth + 'x' + innerHeight, '导出页面：' + location.host,
-                '本站设置：输入=' + cfg.draft + ' 消息=' + cfg.bubble + ' 回翻=' + cfg.reverse + ' 发送语言=' + cfg.lang + ' 回车=' + cfg.sendMode + ' 边打边译=' + (cfg.livePreview !== false) + ' 中文拦截=逐条确认' + ' 侧边栏收起=' + !!cfg.barCollapsed, ''];
+                '本站设置：输入=' + cfg.draft + ' 消息=' + cfg.bubble + ' 回翻=' + cfg.reverse + ' 发送语言=' + cfg.lang + ' 回车=' + cfg.sendMode + ' 边打边译=' + (cfg.livePreview !== false) + ' 中文拦截=' + (hanConfirm ? '逐条确认' : '已开启') + '' + ' 侧边栏收起=' + !!cfg.barCollapsed, ''];
             let n = 0;
             for (const [k, v] of Object.entries(all).sort()) {
                 if (!k.startsWith('bt:log:') || !Array.isArray(v) || !v.length) continue;
@@ -3433,6 +3452,11 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         railButton('translate', '翻译', 'globe', () => openDock('translate'), '翻译设置：通道、发送语言、语气、回车发送方式');
         railButton('replies', '回复', 'toolbox', () => openDock('replies', { focus: true }), '快捷回复：点一下填入输入框');
         if (!POF) railButton('crm', '客户', 'user', () => { const open = crmOpen(); if (!open && cfg.dockOpen) { cfg.dockOpen = false; save(); } crmCommand(open ? 'close' : 'open'); setTimeout(() => { paintDock(); anchorStrip(); }, 0); }, '客户资料与跟进记录');
+        railButton('media', '18禁', 'toolbox', () => {
+            const el=sync(), identity=el && stamp(el);
+            if(!el || !strictGuardReady() || !globalThis.openBeyondMediaDraft) return notify('请先打开已识别且保护就绪的聊天。');
+            globalThis.openBeyondMediaDraft({editor:el,current:()=>el.isConnected && editor===el && stamp(el)===identity && strictGuardReady()});
+        }, '预览媒体并加入附件草稿');
         railButton('tools', '术语', 'book', () => { sync(); productivity?.open('terms'); }, '术语库、译文核对、修订记忆、常用回复管理');
         make('div', null, rail).className = 'bt-rail-spacer';
         const chip = make('button', null, rail);
@@ -3624,7 +3648,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         showPreview('翻译中…', 'wait');
         job.promise.then(out => {
             if (previewJob !== job || !valid(s)) return;
-            const bad = typeof out !== 'string' || !out.trim() || (cfg.lang !== 'ja' && leaksChinese(out)) || isRefusal(out, text) || (isAIProvider(cfg.draft) && looksLikeAnswer(out, text));
+            const bad = typeof out !== 'string' || !out.trim() || (leaksChinese(out)) || isRefusal(out, text) || (isAIProvider(cfg.draft) && looksLikeAnswer(out, text));
             showPreview(bad ? '这次预览不像正常译文，按 Enter 会重新翻译' : out, bad ? 'bad' : 'ok');
         }).catch(e => {
             if (previewJob === job && valid(s) && !/已取消/.test(e?.message || '')) showPreview('预览失败：' + (e?.message || '未知错误') + '（按 Enter 仍会正常翻译）', 'bad');
@@ -4439,6 +4463,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
             if (!cfg.barCollapsed && composerAdapter.active() && !document.documentElement.classList.contains('bt-railed')) applyBar();
         }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 
+        document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);
         window.addEventListener('pagehide', flushBubbleCache);
         window.addEventListener('resize', () => {
             syncToolbarHeight();

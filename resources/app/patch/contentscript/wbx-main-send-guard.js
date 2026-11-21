@@ -124,9 +124,61 @@ function createBTComposerAdapter() {
 }
 
 const adapter = createBTComposerAdapter();
+const acceptedEvents = new WeakSet();
+let pendingSubmission = null;
+function translatorReady() {
+    return !document.dispatchEvent(new Event('bt-strict-translator-ready', {cancelable:true}));
+}
+function manualRecipient(editor) {
+    const root = editor.closest('#main,[role="main"],main');
+    const heading = root?.querySelector('header [title],header h1,header h2,[role="heading"]');
+    const name = (heading?.getAttribute('title') || heading?.textContent || '').trim();
+    const path = location.pathname;
+    const thread = /\/(?:t|thread|conversations?|inbox|messages)\/([A-Za-z0-9_-]+)\/?$/.exec(path);
+    const explicitThread = thread && /[0-9]/.test(thread[1]) ? thread[1] : '';
+    if (location.hostname === 'web.whatsapp.com' && name && editor.closest('#main')) {
+        const ids = root.querySelectorAll('[data-id]');
+        const peer = globalThis.BTContactKey?.fromEvidence(Array.from(ids, n => n.getAttribute('data-id')), []);
+        return peer ? name + ' (' + peer + ')' : '';
+    }
+    return explicitThread ? (name ? name + ' (' + explicitThread + ')' : explicitThread) : '';
+}
+function manualContext(editor, button) {
+    if (!translatorReady() || !editor?.isConnected || adapter.editors().length !== 1 ||
+        adapter.route(button)?.editor !== editor || !chinese(editor)) return null;
+    if (button.dispatchEvent(new Event('bt-verify-manual-intent',{bubbles:true,cancelable:true}))) return null;
+    const scope = editor.closest('form,footer,[role="dialog"]') || editor.parentElement;
+    if (quoteInfo(editor).nodes.length || scope?.querySelector('[data-testid*="attachment-preview" i],[data-testid*="media-preview" i]') ||
+        [...(scope?.querySelectorAll('input[type="file"]') || [])].some(field => field.files?.length)) return null;
+    const recipient = manualRecipient(editor);
+    return recipient ? {recipient, body:adapter.text(editor), url:location.href} : null;
+}
+document.addEventListener('bt-review-single-body', e => {
+    const editor = adapter.editorAt(e.target), button = editor && adapter.buttonFor(editor);
+    if (!button || pendingSubmission) return;
+    const context = manualContext(editor,button);
+    if (!context) return notice('无法核实收件人、正文或保护状态。手动发送仅支持可识别会话中的纯文字。');
+    if (!window.confirm('仅发送这一条中文原文？\n收件人：' + context.recipient + '\n\n' + context.body)) return;
+    const current = () => {
+        const next = manualContext(editor,button);
+        return next && next.recipient === context.recipient && next.body === context.body && next.url === context.url;
+    };
+    if (!current()) return notice('草稿、聊天或保护状态已改变，未发送。');
+    const click = new MouseEvent('click', {bubbles:true,cancelable:true,composed:true});
+    acceptedEvents.add(click);
+    pendingSubmission = {button, current, form:button.form || button.closest('form')};
+    try { button.dispatchEvent(click); }
+    finally { acceptedEvents.delete(click); pendingSubmission = null; }
+}, true);
+window.addEventListener('submit', e => {
+    const p = pendingSubmission;
+    if (p && e.target === p.form && e.submitter === p.button && p.current()) {
+        acceptedEvents.add(e); pendingSubmission = null;
+    }
+},true);
 const forbidden = /[\p{Script=Han}\u2E80-\u2FDF\u3001-\u3003\u3005-\u3011\u3014-\u301F\u3030\u303D\u3100-\u312F\u31A0-\u31BF\u31C0-\u31EF\uFE10-\uFE1F\uFE30-\uFE6F\uFF01-\uFF60]/u;
 // No persistent DOM switch can authorize another message.
-const chinese = el => forbidden.test(adapter.text(el)) && el.dispatchEvent(new Event('bt-confirmed-ja-draft',{bubbles:true,cancelable:true}));
+const chinese = el => !!el && forbidden.test(adapter.text(el));
 let timer;
 function notice(message = '已阻止中文原文发送；翻译模块尚未响应，请检查翻译工具是否已加载。') {
     if (!document.body) return;
@@ -144,8 +196,9 @@ function block(e, preserveDefault = false) {
     if (!preserveDefault && e.cancelable) e.preventDefault();
     e.stopImmediatePropagation();
 }
-function translate(el) {
+function translate(el, gesture) {
     if (!el || !chinese(el)) return;
+    if (gesture?.isTrusted && !el.dispatchEvent(new Event('bt-review-from-send-gesture', {bubbles:true,cancelable:true}))) return;
     const unhandled = el.dispatchEvent(new Event('bt-request-draft-translation-v2', { bubbles: true, cancelable: true }));
     if (unhandled) notice();
 }
@@ -195,16 +248,17 @@ window.addEventListener('keydown', e => {
     block(e, editing || newline);
     if (editing || newline || e.repeat) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return notice('普通 Enter 翻译或确认发送，Shift+Enter 换行');
-    translate(el);
+    translate(el,e);
 }, true);
 window.addEventListener('keyup', e => {
     if (e.key === 'Enter' && chinese(adapter.editorAt(e.target))) e.stopImmediatePropagation();
 }, true);
 window.addEventListener('click', e => {
+    if (acceptedEvents.has(e)) return;
     const route = adapter.route(e.target);
     if (route?.kind === 'text' && chinese(route.editor)) {
         block(e);
-        if (e.detail <= 1) translate(route.editor);
+        if (e.detail <= 1) translate(route.editor,e);
     } else if (route?.kind === 'ambiguous' && route.editors.some(chinese)) {
         block(e); notice('当前发送区有多个文字输入框，请先逐个翻译中文后再发送');
     }
@@ -213,7 +267,6 @@ window.addEventListener('click', e => {
 // 以前只拦“点击”和回车，这种按钮会把中文直接发出去。现在这几个更早的动作也一并拦下；翻译仍由随后的“点击”触发。
 for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'touchstart', 'touchend']) {
     window.addEventListener(type, e => {
-        if (!e.isTrusted) return;
         const route = adapter.route(e.target);
         const pop = popupRoute(e.target);
         const candidates = pop.length ? pop : route?.kind==='text' ? [route.editor] : route?.editors || [];
@@ -224,6 +277,7 @@ for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'touchst
     }, true);
 }
 window.addEventListener('submit', e => {
+    if (acceptedEvents.has(e)) return;
     if (!adapter.active() || !e.target?.contains) return;
     const submitted = e.submitter && adapter.route(e.submitter);
     if (submitted?.kind === 'media') return;
@@ -279,15 +333,13 @@ function popupRoute(target) {
 const QUOTE_SEL = '[data-testid*="quote" i],[data-testid*="reply" i],[aria-label*="repl" i],[aria-label*="回复"],[aria-label*="回覆"],[aria-label*="返信"]';
 const QUOTE_SKIP = '.message-in,.message-out,[data-message-id],[role="row"],[role="log"],[data-testid="conversation-panel-messages"],[data-tr-owned]';
 const REPLY_HEAD = /^(?:replying to|reply to|正在回复|回复|回覆|正在回覆|返信先|返信中|responder a|respondiendo a|répondre à|antworten)/i;
-const QUOTE_UI = /^(?:关闭|關閉|取消|取消回复|取消回覆|你|您|我|引用|回复|回覆)$/;
-let quoteArmed = { key: '', until: 0 };
 // 按文本节点分段（不依赖 innerText 的换行：作者名和正文即使是并排的行内元素也能分开）
 function textSegments(c) {
     const out = [];
     const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
     for (let n = w.nextNode(); n; n = w.nextNode()) {
         const t = (n.nodeValue || '').trim();
-        if (!t || QUOTE_UI.test(t)) continue;
+        if (!t) continue;
         const pe = n.parentElement;
         if (!pe || pe.closest('button,[role="button"],svg,script,style,[data-tr-owned]')) continue;
         out.push(t);
@@ -311,46 +363,16 @@ function quoteInfo(editor) {
         // 引用框紧贴在输入框正上方；聊天记录里的引用不算。
         if (!r.width || !r.height || r.bottom > er.top + 8 || er.top - r.bottom > 200 || r.right <= er.left || r.left >= er.right) continue;
         const segs = textSegments(c);
-        if (!segs.length || (segs.length === 1 && REPLY_HEAD.test(segs[0]))) continue;
-        const body = segs.length >= 2 ? segs.slice(1) : segs; // 第一段通常是作者名/“正在回复”，不算正文
+        const body = segs;
         out.nodes.push(c.outerHTML.slice(0, 400));
         if (!out.chinese && body.some(l => forbidden.test(l))) { out.chinese = true; out.key = body.join('|'); }
     }
     return out;
 }
-function quoteSignature(editor,q){return JSON.stringify([q.key,adapter.text(editor),location.href,document.querySelector('#main header')?.textContent || document.querySelector('[role=main] h1,[role=main] h2')?.textContent || '']);}
-window.addEventListener('input',()=>{quoteArmed={key:'',until:0};},true);
-document.addEventListener('visibilitychange',()=>{quoteArmed={key:'',until:0};});
-let approvedFormSubmit = null;
 function quoteGate(editor, e) {
-    if (!editor) return false;
-    const q=quoteInfo(editor);if(!q.chinese)return false;
-    const signature=quoteSignature(editor,q);
-    if(e.type==='submit' && approvedFormSubmit?.editor===editor && approvedFormSubmit.signature===signature) {
-        approvedFormSubmit=null;return false;
-    }
-    if(quoteArmed.editor===editor&&quoteArmed.key===signature&&Date.now()<quoteArmed.until&&!e.repeat){
-        quoteArmed={key:'',until:0};
-        if(e.type!=='submit'){
-            const approval={editor,signature};
-            approvedFormSubmit=approval;
-            setTimeout(()=>{if(approvedFormSubmit===approval)approvedFormSubmit=null;},0);
-        }
-        return false;
-    }
+    if (!editor || !quoteInfo(editor).chinese) return false;
     block(e);
-    notice('引用消息含中文。若确实要发送，请先点下方确认，再点击原发送按钮；连续按回车不会放行。');
-    const box=document.getElementById('bt-main-guard-alert');
-    if(box){
-        const confirm=document.createElement('button');confirm.type='button';confirm.textContent='确认本次引用包含中文';confirm.style.cssText='display:block;margin-top:8px;padding:7px 10px;border:0;border-radius:5px;cursor:pointer';
-        confirm.addEventListener('click',event=>{
-            event.stopPropagation();if(event.isTrusted===false)return;
-            const current=quoteInfo(editor);
-            if(!editor.isConnected||!current.chinese||quoteSignature(editor,current)!==signature){quoteArmed={key:'',until:0};notice('消息或会话已改变，请重新核对后发送');return;}
-            quoteArmed={key:signature,editor,until:Date.now()+15000};
-            notice('已确认本次引用，请在 15 秒内点击原发送按钮。仅放行一次。');
-        });box.append(confirm);clearTimeout(timer);timer=setTimeout(()=>{box.hidden=true;},20000);
-    }
+    notice('引用中含汉字或中文标点，请移除引用后重新发送。');
     return true;
 }
 
@@ -374,15 +396,17 @@ window.addEventListener('keyup', e => {
     if (e.key === 'Enter' && chinese(popupEditorAt(e.target))) e.stopImmediatePropagation();
 }, true);
 window.addEventListener('click', e => {
+    if (acceptedEvents.has(e)) return;
     const list = popupRoute(e.target);
     if (list.length) {
         if (list.some(chinese)) { block(e); if (e.detail <= 1) notice(POPUP_MSG); return; }
-        if (list.length === 1) quoteGate(list[0], e);
+        list.some(el => quoteGate(el, e));
         return;
     }
     // 完整页面：翻译脚本确认后会用程序点击发送按钮，最终都会落到这里。
     const r = adapter.route(e.target);
-    if (r?.kind === 'text' && !chinese(r.editor)) quoteGate(r.editor, e);
+    if (r?.kind === 'text') quoteGate(r.editor, e);
+    else r?.editors.some(el => quoteGate(el, e));
 }, true);
 
 // ---- 调试探针：在页面控制台执行 localStorage['bt-guard-debug']='1' 后刷新，再用 __btGuardProbe() ----
@@ -402,25 +426,24 @@ try {
 /* /BEYOND GUARD EXT v1 */
 
 /* BEYOND GUARD EXT v2 (UI 5.12): 网站改版保护——聊天输入框没被翻译识别时，禁止把中文原文发出去 */
-const SC_HOSTS = /^(?:web\.whatsapp\.com|www\.messenger\.com|www\.facebook\.com|www\.instagram\.com|instagram\.com|voice\.google\.com|www\.textnow\.com|web\.snapchat\.com|www\.snapchat\.com)$/;
-const SC_EDIT = '[contenteditable]:not([contenteditable="false"]),textarea';
+const SC_EDIT = '[contenteditable]:not([contenteditable="false"]),textarea,[role="textbox"],input:not([type]),input[type="text"]';
 const SC_MSG = '已禁止发送：翻译没有识别到这个聊天输入框，可能是网站改版了。为防止中文原文直接发给客户，请先更新翻译器到最新版本。';
 const scHint = el => ['aria-label', 'aria-placeholder', 'placeholder', 'data-placeholder', 'title', 'data-testid', 'name'].map(k => el.getAttribute(k) || '').join(' ');
 function scBox(target) {
-    if (location.protocol !== 'https:' || !SC_HOSTS.test(location.hostname)) return null;
-    if (location.hostname === 'www.facebook.com' && !location.pathname.startsWith('/messages/')) return null;
-    if (popupSurface()) return null; // Facebook / Instagram 小窗由 EXT v1 处理
+    if (!adapter.active() && !popupSurface()) return null;
     const n = target?.nodeType === 1 ? target : target?.parentElement;
     const el = n?.closest(SC_EDIT);
     if (!el || el.closest('[data-tr-owned]') || el.disabled || el.readOnly || el.parentElement?.closest(SC_EDIT)) return null;
-    if (adapter.editorAt(el)) return null; // 已被翻译接管，正常流程
+    if (adapter.editorAt(el) || popupEditorAt(el)) return null; // 已被翻译接管，正常流程
     if (!el.isConnected || !el.getClientRects().length) return null;
     if (el.closest('[role="search"],#side,#pane-side,#conversationList,[data-testid="chat-list"],nav')) return null;
     const h = scHint(el);
     if (/search|搜索|搜尋|comment|评论|評論|feedback|反馈|反饋|recipient|收件人|subject|主题|e-?mail|password|密码/i.test(h)) return null;
-    const r = el.getBoundingClientRect();
-    if (r.width < 120) return null;
-    return /message|消息|訊息|信息|chat|text|reply|回复|メッセージ|메시지|mensaje|mensagem|nachricht|type/i.test(h) || r.top > innerHeight * 0.55 ? el : null;
+    if (popupSurface() && !el.closest('[role="dialog"]')) return null;
+    if (/^(?:www\.)?pof\.com$/.test(location.hostname) &&
+        !document.querySelector('#conversation-message-list,ul[title="message list"]') &&
+        !/message|inbox|conversation/i.test(location.pathname)) return null;
+    return el;
 }
 const scSendLike = target => {
     const n = target?.nodeType === 1 ? target : target?.parentElement;
@@ -438,31 +461,72 @@ function scReport(el, why) {
     if (unhandled && (why !== 'typing' || Date.now() - scLast > 10000)) notice(SC_MSG);
     scLast = Date.now();
 }
-window.addEventListener('keydown', e => {
-    if (e.key !== 'Enter') return;
-    const el = scBox(e.target);
-    if (!el || !chinese(el)) return;
-    const keep = e.isComposing || e.keyCode === 229 || (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey);
-    block(e, keep);
-    if (!keep && !e.repeat) scReport(el, 'enter');
-}, true);
-window.addEventListener('keyup', e => { if (e.key === 'Enter' && chinese(scBox(e.target))) e.stopImmediatePropagation(); }, true);
-window.addEventListener('click', e => {
-    const known = adapter.route(e.target);
-    if (known?.kind === 'text' || known?.kind === 'ambiguous' || !scSendLike(e.target)) return;
-    const boxes = [...document.querySelectorAll(SC_EDIT)].map(scBox).filter(el => el && chinese(el));
-    if (!boxes.length) return;
+function unknownFields(root) {
+    return [...root.querySelectorAll(SC_EDIT)].map(scBox).filter(Boolean);
+}
+function eventTarget(e) { return e.composedPath?.()[0] || e.target; }
+function lockUnknown(e) {
+    if (e.type.startsWith('key') && e.key !== 'Enter') return;
+    const el = scBox(eventTarget(e));
+    if (!el) return;
     block(e);
-    if (e.detail <= 1) scReport(boxes[0], 'click');
-}, true);
+    if (!e.repeat && Date.now() - scLast > 1500) scReport(el, 'unrecognized');
+}
+for (const type of ['beforeinput','paste','drop','keydown','keypress','keyup']) {
+    window.addEventListener(type, lockUnknown, true);
+}
+function protectControl(e) {
+    if (acceptedEvents.has(e)) return;
+    const target = eventTarget(e);
+    const b = target?.closest?.('button,[role="button"],input[type="submit"]');
+    if (!b || adapter.owned(b)) return;
+    const route = adapter.route(b);
+    const form = b.closest('form');
+    const explicitControl = (b.getAttribute('aria-label') || b.getAttribute('title') || b.innerText || '').trim();
+    if (!route && !scSendLike(b) && explicitControl && !b.matches('input[type="submit"],button[type="submit"]')) return;
+    const container = form || b.closest('footer,[role="dialog"],[class*="composer" i]') || b.parentElement;
+    const fields = container ? unknownFields(container) : [];
+    if (fields.length) { block(e); if (e.type === 'click') scReport(fields[0], 'click'); return; }
+    // Media buttons, including icon-only submits, may share a caption or quote with a form.
+    const associated = form ? adapter.editors().filter(el => form.contains(el)) :
+        route?.kind === 'media' ? adapter.editors().filter(el => el.closest('[role="dialog"],footer')?.contains(b)) : [];
+    if (associated.some(chinese) || associated.some(el => quoteInfo(el).chinese)) {
+        block(e); if (e.type === 'click') notice('发送区的文字或引用含汉字，已拦截。');
+    }
+}
+for (const type of ['pointerdown','mousedown','pointerup','mouseup','touchstart','touchend','click']) {
+    window.addEventListener(type, protectControl, true);
+}
 window.addEventListener('submit', e => {
+    if (acceptedEvents.has(e)) return;
     if (!e.target?.querySelectorAll) return;
-    const boxes = [...e.target.querySelectorAll(SC_EDIT)].map(scBox).filter(el => el && chinese(el));
-    if (boxes.length) { block(e); scReport(boxes[0], 'submit'); }
+    const fields = unknownFields(e.target);
+    if (fields.length) { block(e); scReport(fields[0], 'submit'); return; }
+    const editors = adapter.editors().filter(el => e.target.contains(el));
+    if (editors.some(chinese) || editors.some(el => quoteInfo(el).chinese)) block(e);
 }, true);
-document.addEventListener('input', e => {
-    const el = scBox(e.target);
-    if (el && chinese(el) && Date.now() - scLast > 10000) scReport(el, 'typing');
-}, true);
+for (const key of ['keypress','keyup']) {
+    window.addEventListener(key, e => {
+        if (!plainEnter(e)) return;
+        const el = chatEditor(eventTarget(e));
+        if (el && (chinese(el) || quoteInfo(el).chinese)) block(e);
+    },true);
+}
+document.addEventListener('bt-strict-send-guard-ready', e => e.preventDefault(), true);
+function lockUnready(e) {
+    if (e.type.startsWith('key') && e.key !== 'Enter') return;
+    const target = eventTarget(e);
+    if (adapter.owned(target) || translatorReady() || (!adapter.active() && !popupSurface())) return;
+    const field = chatEditor(target);
+    const send = !field && (adapter.sendButton(target) || popupRoute(target).length || (adapter.active() && scSendLike(target)));
+    const form = e.type === 'submit' && target?.querySelectorAll &&
+        [...target.querySelectorAll(SC_EDIT)].some(el => chatEditor(el));
+    if (!field && !send && !form) return;
+    block(e);
+    if (!e.repeat) notice('聊天保护尚未就绪，输入和发送已锁住。请刷新聊天页。');
+}
+for (const event of ['beforeinput','paste','drop','keydown','keypress','keyup','click','submit','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend']) {
+    window.addEventListener(event, lockUnready, true);
+}
 /* /BEYOND GUARD EXT v2 */
 })();

@@ -210,7 +210,7 @@ const guardedPatterns = chrome.runtime.getManifest().content_scripts
 const allowed = value => typeof value==='string' && guardedPatterns.some(prefix=>value.startsWith(prefix));
 function probePage() {
   const root=document.documentElement;if(!root)return;
-  const ok=!document.dispatchEvent(new Event('bt-guard-ping-v4',{cancelable:true}));   // R48：守卫在就会取消这个事件
+  const ok=!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true}));   // R48：守卫在就会取消这个事件
   let box=document.getElementById('bt-guard-missing');
   if(ok){box?.remove();return;}
   if(!box){
@@ -280,7 +280,7 @@ async function ensureScripts(tabId, url, attempt = 0) {
     if (!wanted.length) { if (checking.get(tabId) === ticket) failedTabs.delete(tabId); return; }
     eligible = true;
     const [probe] = await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},world:'ISOLATED',
-      func:() => ({url:location.href,loaded:Object.keys(globalThis.__btLoaded||{}),failed:Object.entries(globalThis.__btLoaded||{}).filter(([,status])=>status==='failed').map(([key])=>key),guard:!document.dispatchEvent(new Event('bt-guard-ping-v4',{cancelable:true}))})});
+      func:() => ({url:location.href,loaded:Object.keys(globalThis.__btLoaded||{}),failed:Object.entries(globalThis.__btLoaded||{}).filter(([,status])=>status==='failed').map(([key])=>key),guard:!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true}))})});
     if (!probe?.result) throw Error('no document');
     for (const g of wanted) {
       if (checking.get(tabId) !== ticket) return;
@@ -309,3 +309,33 @@ chrome.tabs.onRemoved.addListener(id => { clearTimeout(later.get(id)); later.del
 // 补丁刚装上（或者后台刚醒）：看一遍已经开着的页面
 chrome.tabs.query({}).then(tabs => { for (const t of tabs) if (t.id != null && t.status === 'complete') soon(t.id, t.url, 500); }).catch(() => {});
 })();
+
+// Only the installed content script can request media for an integrated chat.
+chrome.runtime.onMessage.addListener((m,sender,reply)=>{
+    if(m?.channel!=='bt-media-draft-v1')return;
+    const allowed=['web.whatsapp.com','www.messenger.com','www.facebook.com','instagram.com','www.instagram.com','voice.google.com','www.textnow.com','www.snapchat.com','web.snapchat.com','www.pof.com','pof.com'];
+    let page;try{page=new URL(sender.url);}catch{return;}
+    if(sender.id!==chrome.runtime.id || !sender.tab || page.protocol!=='https:' || !allowed.includes(page.hostname))return;
+    (async()=>{
+        const tabs=await chrome.tabs.query({url:'http://127.0.0.1/*'});
+        const ports=new Set([7701,7700,...tabs.map(t=>Number(new URL(t.url).port)).filter(p=>p>=7701&&p<7790)]);
+        const headers={'X-Beyond-Media':'1'};
+        let origin;
+        for(const port of ports){
+            const candidate='http://127.0.0.1:'+port;
+            try{const probe=await fetch(candidate+'/api/picker/ping',{headers,redirect:'error',signal:AbortSignal.timeout(700)});
+                if(probe.ok&&(await probe.json()).picker===1){origin=candidate;break;}
+            }catch{}
+        }
+        if(!origin)throw Error('请在 Signal 控制面板启动已更新的网页桥。');
+        let route;
+        if(m.action==='search')route='search?q='+encodeURIComponent(String(m.query||'').slice(0,120));
+        else if(m.action==='file' && /^[a-zA-Z0-9_-]{1,80}$/.test(m.id) && ['video','gif'].includes(m.format))
+            route='file?id='+encodeURIComponent(m.id)+'&format='+m.format;
+        else throw Error('媒体选择无效');
+        const res=await fetch(origin+'/api/picker/'+route,{headers,redirect:'error',signal:AbortSignal.timeout(115000)});
+        if(!res.ok)throw Error('媒体加载或转换失败，请检查网页桥和 FFmpeg。');
+        return res.json();
+    })().then(value=>reply({ok:true,value}),e=>reply({ok:false,error:e.message}));
+    return true;
+});
