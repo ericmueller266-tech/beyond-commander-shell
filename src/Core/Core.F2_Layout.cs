@@ -76,6 +76,7 @@ internal static partial class Core
     static long parkProbeUntil;
     static void parkTab(Tab x)
     {
+        if (x == null || !x.OwnsWindow) return;
         // R59g：独立窗口不用停放：藏起来就行
         if (x != null && x.lifted) { if (!x.hideAfterSwitch && W.IsWindowVisible(x.hwnd)) W.ShowWindow(x.hwnd, W.SW.HIDE); x.parkPending = false; return; }
         if (x == null || x.deferred || x.mode != "child" || x.parked || !W.IsWindow(x.hwnd)) return;
@@ -486,7 +487,9 @@ internal static partial class Core
         string mode = p.type is "chrome" or "ads" or "bit" ? "child" : p.type == "adsui" ? "dock" : (config.embedMode == "child" ? "child" : "dock");
         W.GetWindowRect(hwnd, out var rc);
         uint wpid = p.pid != 0 ? p.pid : (p.child != null ? (uint)p.child.Pid : 0);
-        if (wpid == 0) wpid = win32.pid(hwnd);
+        uint actualPid = win32.pid(hwnd);
+        if (actualPid == 0 || (wpid != 0 && wpid != actualPid)) return;
+        wpid = actualPid;
         var t = new Tab
         {
             id = ++seq, type = p.type, ordinary = p.ordinary, name = dispName(p.key, p.name), key = p.key, hwnd = hwnd, windowPid = wpid, mode = mode,

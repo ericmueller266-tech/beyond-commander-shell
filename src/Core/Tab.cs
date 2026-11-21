@@ -26,6 +26,7 @@ internal sealed class Tab
     public bool ordinary;
     public nint hwnd;
     public uint windowPid;
+    public bool OwnsWindow => hwnd != 0 && windowPid != 0 && W.Pid(hwnd) == windowPid;
     public string mode = "child";
     public Rc home;
     public long style, exstyle;
@@ -65,7 +66,7 @@ internal sealed class Tab
     public string clipKey = "";
     public int? topH;
     public int topHTries;
-    public bool topHLogged, topPriming;
+    public bool topHLogged;
     public long topHAt, topGateAt;
     public int? topCand;
     public long topCandAt;

@@ -171,6 +171,7 @@ internal static partial class Core
 
     static void showTab(Tab t, bool on)
     {
+        if (!t.OwnsWindow) return;
         t.wantShown = on;
         if (t.mode == "dock") W.ShowWindow(t.hwnd, on ? W.SW.SHOWNA : W.SW.HIDE);
         else win32.show(t.hwnd, on);
@@ -180,7 +181,7 @@ internal static partial class Core
     {
         if (reveal) { t.pendingReveal = true; t.pendingRevealAt = Now; }
         if (placementQueue == null) return;
-        placementQueue.Set(new GroupMember { hwnd = t.hwnd, pid = win32.pid(t.hwnd), tab = t, epoch = hostLayoutEpoch, reveal = t.pendingReveal }, r);
+        placementQueue.Set(new GroupMember { hwnd = t.hwnd, pid = t.windowPid, tab = t, epoch = hostLayoutEpoch, reveal = t.pendingReveal }, r);
     }
 
     sealed class SwitchStat { public long at; public long ms; public int moves; public bool pre; }
@@ -201,7 +202,7 @@ internal static partial class Core
         placementQueue = new PlacementQueue(
             member => !quitting && tabs.Contains(member.tab) && activeTab() == member.tab &&
                 !awaitingHostRect && member.epoch == hostLayoutEpoch && !member.tab.parked && !member.tab.deferred && !overlay && !themeSyncBusy && !away() &&
-                W.IsWindow(member.hwnd) && win32.pid(member.hwnd) == member.pid,
+                member.pid != 0 && W.IsWindow(member.hwnd) && win32.pid(member.hwnd) == member.pid,
             (member, frame) =>
             {
                 var tab = member.tab;
@@ -279,7 +280,7 @@ internal static partial class Core
     static Rc embedFrame(Tab t, Rc r) => withTopInset(withEdgeInsets(withLeftInset(r, measureLeftInset(t)), t), topInset(t));
 
     // R17：显示出来后由指挥舱自己发一个系统事件，Chrome 马上重判窗口有没有被挡住、开始绘制
-    const uint EVENT_SYSTEM_CAPTUREEND = 0x0009, EVENT_OBJECT_STATECHANGE = 0x800A;
+    // 重绘只发给登记过的浏览器窗口。
     static void nudgeVisibility(Tab t)
     {
         if (t == null || !(t.type is "chrome" or "ads" or "bit")) return;
@@ -288,10 +289,10 @@ internal static partial class Core
         void fire()
         {
             t.nudgeTimer = null;
-            if (activeTab() != t || !W.IsWindow(t.hwnd)) return;
+            if (activeTab() != t || !t.OwnsWindow) return;
             if (W.IsWindowVisible(t.hwnd))
             {   // 显示是异步的：真显示出来了再发
-                try { W.NotifyWinEvent(EVENT_SYSTEM_CAPTUREEND, hostHwnd, 0, 0); W.NotifyWinEvent(EVENT_OBJECT_STATECHANGE, hostHwnd, 0, 0); }
+                try { W.InvalidateRect(t.hwnd, 0, false); }
                 catch (Exception e) { log("visibility nudge", e.Message); }
                 // 第二次发完以后看一眼网页：没打开成功的替你刷新
                 if (round >= 1 && !checkedPages) { checkedPages = true; Js.Fire(healPages(t.pipe ?? t.cdp, t.name, visibleCheck: true)); }

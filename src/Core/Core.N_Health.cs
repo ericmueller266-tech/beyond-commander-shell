@@ -95,6 +95,46 @@ internal static partial class Core
 
     static string gbStr(double n) => (n / 1073741824.0).ToString("0.0") + " GB";
 
+    static (string level, string text) patchCheck(IEnumerable<Tab> openTabs, IEnumerable<Tab> openingTabs)
+    {
+        static bool browser(Tab t) => t.type is "chrome" or "ads" or "bit";
+        static string state(Tab t)
+        {
+            if (t.ordinary) return "manual";
+            if (t.frozen && (t.patchHealth is not ("partial" or "offline"))) return "paused";
+            return t.patchHealth switch
+            {
+                null or "" or "starting" => "starting",
+                "ready" or "enabled" or "offline" or "partial" => t.patchHealth,
+                _ => "unknown"
+            };
+        }
+
+        var windows = openTabs.Where(browser).Select(t => (tab: t, status: state(t)))
+            .Concat(openingTabs.Where(browser).Select(t => (tab: t, status: "starting")))
+            .DistinctBy(w => w.tab.key)
+            .ToLookup(w => w.status, w => string.IsNullOrWhiteSpace(w.tab.name) ? w.tab.type : w.tab.name);
+        if (windows.Count == 0) return ("ok", "尚未打开浏览器工作区。");
+
+        var notes = new List<string>();
+        void list(string status, string label)
+        {
+            if (windows.Contains(status)) notes.Add(label + string.Join("、", windows[status]) + "。");
+        }
+        list("offline", "扩展未启用，请检查扩展管理页：");
+        list("partial", "部分功能未就绪，请刷新聊天页：");
+        list("unknown", "暂时无法确认：");
+        list("starting", "等待首次检测：");
+        list("manual", "普通 Chrome 请在扩展管理页手动确认：");
+        list("paused", "窗口冻结，恢复后再检测：");
+        if (windows.Contains("enabled")) notes.Add($"已确认启用 {windows["enabled"].Count()} 个，后台就绪状态待确认。");
+        if (windows.Contains("ready")) notes.Add($"翻译补丁已就绪 {windows["ready"].Count()} 个。");
+
+        bool failed = windows.Contains("offline") || windows.Contains("partial");
+        bool unverified = windows.Contains("unknown") || windows.Contains("starting") || windows.Contains("manual");
+        return (failed ? "bad" : unverified ? "warn" : "ok", string.Join(" ", notes));
+    }
+
     static object healthSnapshot()
     {
         var checks = new List<object>();
@@ -110,14 +150,8 @@ internal static partial class Core
         checks.Add(new { id = "saver", name = "后台省电", level = "ok", text = bgSaver == null ? "这台电脑上用不了" : config.bgSaver == false ? "已关闭" : "开着：" + bl.Count(x => x == "saving") + " 个窗口在省电，" + bl.Count(x => x == "deep") + " 个深度静默", fix = bgSaver != null && config.bgSaver != false ? "saverOff" : "" });
         { var lt = activeTab(); checks.Add(new { id = "imelift", name = "输入法兼容", level = "ok", text = lt == null ? "现在在首页" : lt.lifted ? "当前浏览器是独立窗口，输入法按正常浏览器处理" : "当前浏览器还是子窗口（点进网页后会换成独立窗口）" }); }
         {
-            List<string> by(string s) => tabs.Where(x => (x.type is "chrome" or "ads" or "bit") && x.patchHealth == s).Select(x => !string.IsNullOrEmpty(x.name) ? x.name : x.type).ToList();
-            var off = by("offline"); var part = by("partial"); var unk = by("unknown");
-            checks.Add(new
-            {
-                id = "patch", name = "补丁状态", level = off.Count > 0 || part.Count > 0 ? "bad" : "ok",
-                text = (off.Count > 0 ? "没启用：" + string.Join("、", off) + "。" : "") + (part.Count > 0 ? "页面部分没就绪（刷新那个聊天页）：" + string.Join("、", part) + "。" : "") +
-                    (unk.Count > 0 ? "暂时查不到：" + string.Join("、", unk) + "（补丁后台闲着会休眠，点进去用一下就会刷新，一般不用管）。" : "") + (off.Count == 0 && part.Count == 0 && unk.Count == 0 ? "所有浏览器窗口的翻译补丁都正常" : ""),
-            });
+            var patch = patchCheck(tabs, pending);
+            checks.Add(new { id = "patch", name = "补丁状态", level = patch.level, text = patch.text });
         }
         {
             int c(string k) => trHealth.counts.Count(x => x.kind == k && Now - x.at < 1800000);

@@ -124,7 +124,7 @@ internal static partial class Core
         long now = Now; var t = activeTab();
         if (hostGesture && !hostGestureGuard && (W.GetAsyncKeyState(0x01) & 0x8000) == 0) hostGestureEnd();   // R59h：松手才结束
         // R59g：切走的窗口不再换回子窗口，就以“藏起来的独立窗口”待着；换主题时才全部换回去
-        foreach (var x in tabs) if (x.lifted && !x.liftBusy)
+        foreach (var x in tabs) if (x.lifted && !x.liftBusy && x.OwnsWindow)
             {
                 // 不该露出来的独立窗口自己冒出来了：马上藏回去
                 if ((x != t || overlay) && W.IsWindowVisible(x.hwnd))
@@ -136,7 +136,7 @@ internal static partial class Core
                 }
                 if (x == t || !W.IsWindowVisible(x.hwnd)) x.hideAfterSwitch = false;
             }
-        if (t == null) return;
+        if (t == null || !t.OwnsWindow) return;
         if (t.lifted)
         {
             if (themeSyncBusy) return;   // R61：换主题时由换主题那边在遮罩盖好以后统一换回

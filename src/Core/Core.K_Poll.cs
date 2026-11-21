@@ -147,7 +147,7 @@ internal static partial class Core
             foreach (var t in tabs.ToList())
             {
                 if (!sweepParked && t != selected && t.parked && !t.deferred) continue;
-                if (!W.IsWindow(t.hwnd))
+                if (!t.OwnsWindow)
                 {
                     vanish(t, false); removed = true;
                     // R66：ADS / 比特的浏览器窗口自己没了：多半是浏览器崩溃或被客户端关掉

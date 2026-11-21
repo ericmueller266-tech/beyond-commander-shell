@@ -15,7 +15,7 @@ internal static partial class Core
         finishMenu(null);
         foreach (var t in tabs)
         {
-            if (t.hwnd == 0 || !W.IsWindow(t.hwnd)) continue;
+            if (!t.OwnsWindow) continue;
             t.wantShown = false;
             W.ShowWindowAsync(t.hwnd, W.SW.HIDE);
         }
