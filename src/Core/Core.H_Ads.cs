@@ -108,7 +108,7 @@ internal static partial class Core
         {
             var launchArgs = new JsonArray();
             if (opts.quiet) launchArgs.Add("--start-minimized");
-            foreach (var a in new[] { $"--load-extension={PATCH_DIR}", "--silent-debugger-extension-api", "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }) launchArgs.Add(a);
+            foreach (var a in new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}", "--silent-debugger-extension-api", "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }) launchArgs.Add(a);
             var data = await ads("/api/v1/browser/start", Q(("user_id", userId), ("headless", "0"), ("ip_tab", "0" /* 不打开 IP 检测页 */), ("launch_args", launchArgs)));
             int port = (int)J.N0(data, "debug_port");
             var pend = new Tab { type = "ads", name = name, key = key, userId = userId, pid = 0, port = port, deadline = Now + 60000, nextScan = 0, quiet = opts.quiet, selectionEpoch = intent.epoch, launchIntent = intent };

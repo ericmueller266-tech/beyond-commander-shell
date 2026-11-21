@@ -151,6 +151,7 @@ internal static partial class Core
         {
             await p.pipe.Send("Browser.getVersion", new { }, 10000);
             log("chrome ready ms", Now - started);
+            await p.pipe.Send("Extensions.loadUnpacked", new { path = Path.Combine(Paths.APP_DIR, "send-guard") });
             string extId = J.Str(J.Get(await p.pipe.Send("Extensions.loadUnpacked", new { path = PATCH_DIR }), "id"));
             p.patchLoaded = true;
             await Js.Catch(p.pipe.Send("Extensions.setStorageItems", new { id = extId, storageArea = "local", values = new Dictionary<string, string> { ["bt:workspace:label"] = "Chrome · " + name } }));

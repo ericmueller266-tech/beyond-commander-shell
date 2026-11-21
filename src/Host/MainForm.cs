@@ -14,6 +14,7 @@ internal sealed class MainForm : Form
     public CoreWebView2Environment Env;
     bool destroyed;
     FormWindowState lastState;
+    public bool LastVisibleMaximized { get; private set; }
 
     public MainForm(int width, int height, bool dark)
     {
@@ -328,6 +329,7 @@ internal sealed class MainForm : Form
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
+        if (WindowState != FormWindowState.Minimized) LastVisibleMaximized = IsMaximized;
         if (WindowState != lastState)
         {
             var prev = lastState; lastState = WindowState;

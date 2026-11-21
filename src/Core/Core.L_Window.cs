@@ -21,7 +21,13 @@ internal static partial class Core
         int waW = (int)(wa.Width / dpiK), waH = (int)(wa.Height / dpiK);
         int startW = Math.Max(Math.Min(960, waW), Math.Min(1440, R(waW * 0.75)));
         int startH = Math.Max(Math.Min(640, waH), Math.Min(900, R(waH * 0.75)));
-        mainWin = new MainForm((int)(startW * dpiK), (int)(startH * dpiK), config.theme == "dark");
+        if (config.windowWidthDip > 0 && config.windowHeightDip > 0)
+        {
+            startW = Math.Clamp(config.windowWidthDip, Math.Min(520, waW), waW);
+            startH = Math.Clamp(config.windowHeightDip, Math.Min(360, waH), waH);
+        }
+        mainWin = new MainForm(R(startW * dpiK), R(startH * dpiK), config.theme == "dark");
+        if (config.windowMaximized) mainWin.WindowState = FormWindowState.Maximized;
         hostHwnd = mainWin.Handle;
         initWindowGroup();
         mainWin.Shown += (_, _) => { };
@@ -181,6 +187,18 @@ internal static partial class Core
     static async Task shutdown()
     {
         if (quitting) return; quitting = true;
+        if (mainWin != null && !mainWin.IsDestroyed && string.IsNullOrEmpty(pendingRestore))
+        {
+            Rectangle normal = mainWin.WindowState == FormWindowState.Normal ? mainWin.Bounds : mainWin.RestoreBounds;
+            if (normal.Width > 0 && normal.Height > 0)
+            {
+                double scale = Math.Max(1, mainWin.ScaleFactor);
+                config.windowWidthDip = R(normal.Width / scale);
+                config.windowHeightDip = R(normal.Height / scale);
+                config.windowMaximized = mainWin.LastVisibleMaximized;
+                navDirty = true;
+            }
+        }
         workspaceTray.Dispose();
         foreach (var p in pending.ToList()) p.finishRestore?.Invoke();
         windowGroup?.SetMode("closed"); placementQueue?.Clear();

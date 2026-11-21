@@ -99,9 +99,9 @@ internal static partial class Core
             var quietArgs = quiet ? new[] { "--start-minimized" } : Array.Empty<string>();
             var tries = new List<string[]>
             {
-                quietArgs.Concat(new[] { $"--load-extension={PATCH_DIR}", "--silent-debugger-extension-api", "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }).ToArray(),
-                quietArgs.Concat(new[] { $"--load-extension={PATCH_DIR}", "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }).ToArray(),
-                new[] { $"--load-extension={PATCH_DIR}" },
+                quietArgs.Concat(new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}", "--silent-debugger-extension-api", "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }).ToArray(),
+                quietArgs.Concat(new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}", "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }).ToArray(),
+                new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}" },
             };
             JsonNode data = null; int level = 0;
             for (; level < tries.Count; level++)

@@ -33,6 +33,8 @@ internal sealed class Config
     public int adsListV;
     public string embedMode = "child";
     public string theme = "light";
+    public int windowWidthDip, windowHeightDip;
+    public bool windowMaximized;
     public Dictionary<string, WsIcon> icons = new();
     public List<Group> groups = new();
     public Dictionary<string, List<string>> sidebarOrder = new();
@@ -53,6 +55,7 @@ internal sealed class Config
 
     static readonly HashSet<string> Known = new()
     {
+        "windowWidthDip","windowHeightDip","windowMaximized",
         "profilesRoot","chromePath","adsKey","adsUrl","bitUrl","bitKey","bitExe","bitWorkspaces","notes","adsWorkspaces","adsHidden","lastOpen",
         "restoreOnStart","adsServiceMode","ordinaryChrome","aliases","adsListV","embedMode","theme","icons","groups","sidebarOrder","groupOf",
         "navTopH","pinnedTabs","mutedBrowsers","autoLaunch","bgModes","bgSaver","lastActive","compatDisplay","roundWindow","ownBar","crmSync","adsExe","profileNotes",
@@ -117,6 +120,9 @@ internal sealed class Config
                 cfg.adsWorkspaces.Add(new AdsWs { userId = J.Str(J.Get(a, "userId")), name = J.S(a, "name"), serial = J.Get(a, "serial") == null ? "" : J.Str(J.Get(a, "serial")) });
         cfg.embedMode = Str(c, "embedMode") == "dock" ? "dock" : "child";   // 停靠方式窗口浮在上面、能被拖走：不用了，固定嵌成子窗口
         cfg.theme = Str(c, "theme") == "dark" ? "dark" : "light";
+        cfg.windowWidthDip = (int)J.N0(J.Get(c, "windowWidthDip"));
+        cfg.windowHeightDip = (int)J.N0(J.Get(c, "windowHeightDip"));
+        cfg.windowMaximized = J.IsTrue(J.Get(c, "windowMaximized"));
         if (J.Get(c, "icons") is JsonObject ic)
             foreach (var (k, v) in ic) if (v is JsonObject) cfg.icons[k] = new WsIcon { bg = J.S(v, "bg"), text = J.S(v, "text"), img = J.S(v, "img") };
         // 自定义分组：groups = [{ id, name }]，groupOf = { 工作区 key: 分组 id }
@@ -158,6 +164,9 @@ internal sealed class Config
         o["adsListV"] = adsListV;
         o["embedMode"] = embedMode;
         o["theme"] = theme;
+        o["windowWidthDip"] = windowWidthDip;
+        o["windowHeightDip"] = windowHeightDip;
+        o["windowMaximized"] = windowMaximized;
         o["icons"] = J.Node(icons);
         o["groups"] = J.Node(groups);
         o["sidebarOrder"] = J.Node(sidebarOrder);
