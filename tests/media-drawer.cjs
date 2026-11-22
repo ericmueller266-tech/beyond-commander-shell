@@ -14,7 +14,8 @@ test('drawer worker resolves a registered bridge, forwards exact query to the Si
  const calls=[],mem={};let listener;const chrome={runtime:{id:'ext',onMessage:{addListener:fn=>listener=fn}},tabs:{onRemoved:{addListener(){}}},storage:{session:{set:async o=>Object.assign(mem,o),get:async k=>({[k]:mem[k]}),remove:async k=>delete mem[k]}}};
  async function fetch(url,init){calls.push(url);if(url.endsWith('bt-media-bridges'))return Response.json({bridges:[{name:'test',url:'http://127.0.0.1:7703'},{url:'https://external.invalid'}]});
  if(url.includes('/search?'))return Response.json({sourceQuery:'fixture',results:[{id:'sample',title:'示例',preview:{url:'https://example.invalid/preview'},full:{url:'https://example.invalid/full'}}]});return Response.json({});}
- vm.runInNewContext(fs.readFileSync('background/worker.js','utf8').split('// The page may ask')[1].replace(/^.*?\n/,''),{chrome,URL,URLSearchParams,fetch,AbortSignal,Date,Uint8Array,btoa});
+ const worker=fs.readFileSync('background/worker.js','utf8');
+ vm.runInNewContext(worker.slice(worker.indexOf('const drawerSites=')),{chrome,URL,URLSearchParams,fetch,AbortSignal,Date,Uint8Array,btoa});
  const sender={id:'ext',url:'https://web.whatsapp.com/',tab:{id:2},frameId:0,documentId:'chatA'};
  const call=(m,s=sender)=>new Promise(resolve=>listener({channel:'bt-drawer-v2',account:0,...m},s,resolve));
  assert.deepEqual(Array.from((await call({action:'connect'})).value.accounts),['test']);
