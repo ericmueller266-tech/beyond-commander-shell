@@ -55,6 +55,10 @@ jobs:
           Get-ChildItem stage -Recurse -File | Measure-Object -Property Length -Sum | Format-List Count, Sum
 
       # 标准安装程序（Inno Setup）：向导、卸载、“应用和功能”里能看到
+      - name: Prepare signed offline WebView2 runtime
+        shell: pwsh
+        run: ./installer/Get-WebView2.ps1
+
       - name: Build installer
         shell: pwsh
         run: |
@@ -89,6 +93,10 @@ jobs:
           Get-Item out/BeyondCommander-Setup.exe | Format-List Name, Length
 
       # 授权码生成器（你自己用的小工具，和指挥舱共用同一份授权算法）。不含私钥——私钥单独发你，放在它同目录
+      - name: Smoke test first install as standard user
+        shell: pwsh
+        run: ./installer/Test-FirstInstallRunner.ps1
+
       - name: Build signer
         shell: pwsh
         run: |

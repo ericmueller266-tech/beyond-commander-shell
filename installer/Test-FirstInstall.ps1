@@ -1,0 +1,39 @@
+param([Parameter(Mandatory)][string]$Installer,[switch]$VerifyActivation)
+$ErrorActionPreference = 'Stop'
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = New-Object Security.Principal.WindowsPrincipal($identity)
+if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run under a standard user account.' }
+$dest = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\BeyondCommander'
+if (Test-Path -LiteralPath $dest) { throw 'First-install test requires a fresh profile.' }
+$setup = Start-Process -FilePath $Installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -PassThru -Wait
+if ($setup.ExitCode -ne 0) { throw "Setup exit $($setup.ExitCode)" }
+$program = Join-Path $dest '出海指挥舱.exe'
+if (!(Test-Path -LiteralPath $program)) { throw 'Default per-user install location missing.' }
+$child = Start-Process -FilePath $program -WorkingDirectory $dest -PassThru
+try {
+    $expires = (Get-Date).AddSeconds(60)
+    do {
+        Start-Sleep -Milliseconds 250
+        $child.Refresh()
+        if ($child.HasExited) { throw "First launch exited $($child.ExitCode)" }
+        if ($child.MainWindowTitle -like '*激活*') { break }
+    } while ((Get-Date) -lt $expires)
+    if ($child.MainWindowTitle -notlike '*激活*') { throw 'Activation dialog did not appear.' }
+    Write-Output 'PASS per-user offline setup and activation dialog'
+    if ($VerifyActivation) {
+        Write-Output '在测试窗口输入有权使用的授权码，继续验证 WebView2 主界面。'
+        $expires = (Get-Date).AddMinutes(5)
+        do {
+            Start-Sleep -Milliseconds 500
+            $child.Refresh()
+            if ($child.HasExited) { throw 'Application exited during activation' }
+            $log = Join-Path $dest 'commander.log'
+            $web = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=$($child.Id)"
+            if ($child.MainWindowTitle -eq 'Beyond 出海指挥舱' -and $child.Responding -and $web) { Write-Output 'PASS activated main window and WebView2 process'; return }
+        } while ((Get-Date) -lt $expires)
+        throw 'Activated main window and WebView2 did not become ready.'
+    }
+} finally {
+    if (!$child.HasExited) { $null = $child.CloseMainWindow(); if (!$child.WaitForExit(5000)) { $child.Kill() } }
+}
+

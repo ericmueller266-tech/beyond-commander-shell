@@ -1,6 +1,6 @@
-﻿; 出海指挥舱 安装包（Inno Setup 6）
+; 出海指挥舱 安装包（Inno Setup 6）
 ; 编译：.github/workflows/build.yml 把要装的文件放进 stage\（主程序 + payload 分支），再用 ISCC 编这个脚本。
-; 装：完整向导、默认 C:\BeyondCommander（可改）、不要管理员权限、桌面 / 开始菜单快捷方式、登记到“应用和功能”。
+; 装：完整向导、默认当前用户目录（可改）、不要管理员权限、桌面 / 开始菜单快捷方式、登记到“应用和功能”。
 ; 卸：开始菜单“卸载出海指挥舱”或“应用和功能”。默认留着你的资料（设置、分身、客户跟进），问过你才删。
 
 #define AppName "出海指挥舱"
@@ -23,7 +23,7 @@ AppPublisher=Beyond
 VersionInfoVersion={#AppVersion}
 VersionInfoProductName={#AppName}
 VersionInfoDescription={#AppName} 安装程序
-DefaultDirName=C:\BeyondCommander
+DefaultDirName={localappdata}\Programs\BeyondCommander
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 DirExistsWarning=no
@@ -57,6 +57,7 @@ BeveledLabel=Beyond 出海指挥舱
 Name: "desktopicon"; Description: "在桌面创建快捷方式"; GroupDescription: "快捷方式："
 
 [Files]
+Source: "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Flags: dontcopy nocompression
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -78,6 +79,55 @@ var
   OldDir: String;
   NoteLabel: TNewStaticText;
   DeleteUserData: Boolean;
+
+function RuntimeRegistered(const Root: Integer): Boolean;
+var
+  Version: String;
+  VersionValue: Int64;
+begin
+  Result := False;
+  if RegQueryStringValue(Root, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version) then
+    if StrToVersion(Trim(Version), VersionValue) then
+      Result := VersionValue <> 0;
+end;
+
+function HasWebView2(): Boolean;
+begin
+  Result := RuntimeRegistered(HKLM32) or RuntimeRegistered(HKCU);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code, Attempt: Integer;
+begin
+  Result := '';
+  if HasWebView2() then begin
+    Log('WebView2 Runtime already registered');
+    Exit;
+  end;
+  WizardForm.PreparingLabel.Caption := '正在为这台电脑安装 Microsoft Edge WebView2 Runtime…';
+  try
+    ExtractTemporaryFile('MicrosoftEdgeWebView2RuntimeInstallerX64.exe');
+    if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe'), '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+      Result := '无法启动 WebView2 安装程序。Windows 错误 ' + IntToStr(Code) + '。'
+    else begin
+      Log('WebView2 installer exit code: ' + IntToStr(Code));
+      if (Code = 3010) or (Code = 1641) then begin
+        NeedsRestart := True;
+        Result := 'WebView2 安装需要重启。请重启 Windows 后再次打开指挥舱安装包。';
+        Exit;
+      end;
+      for Attempt := 1 to 15 do begin
+        if HasWebView2() then Exit;
+        Sleep(1000);
+      end;
+      Result := '未检测到可用的 WebView2 Runtime（返回码 ' + IntToStr(Code) +
+        '）。请检查系统安装策略或手动安装微软 WebView2 x64 运行时，然后重试。';
+    end;
+  except
+    Result := '准备 WebView2 Runtime 失败：' + GetExceptionMessage;
+  end;
+end;
 
 // ---- 找电脑上原来的指挥舱（旧版不是用这个安装包装的）：桌面 / 开始菜单快捷方式指向的、文件夹里有 resources\app\ui 的
 function IsCommanderDir(const Dir: String): Boolean;
