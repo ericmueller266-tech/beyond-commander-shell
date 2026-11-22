@@ -4298,19 +4298,23 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         const memoryVariant=webVariant('bubble',src,to,contextMessages);
         const scope=webChatKey(),owner=el.closest('[data-message-id],[data-mid],[data-id]');
         const mid=owner?.getAttribute('data-message-id')||owner?.getAttribute('data-mid')||owner?.getAttribute('data-id')||'';
-        const archiveKey=scope ? JSON.stringify([scope,mid,src,to,mid?'':getBubbleCacheKey(src,to,contextMessages)]) : getBubbleCacheKey(src,to,contextMessages);
+        const envelope=el.closest('[data-pre-plain-text],[role="row"],[role="listitem"],li');
+        const time=envelope?.getAttribute('data-pre-plain-text')||envelope?.querySelector('time[datetime]')?.getAttribute('datetime')||'';
+        const threadRoute=/\/(?:t|direct\/t|messages\/t|conversations?)\/[^/]+/.test(location.pathname);
+        const anchored=!!scope&&(!!mid||!!time||threadRoute);
+        const archiveKey=anchored?JSON.stringify([scope,mid||time,src,to,mid?'':incoming]):JSON.stringify([scope,getBubbleCacheKey(src,to,contextMessages)]);
         const epochAtStart=cacheEpoch;
         const cached = !force && getCachedBubble(src, to,contextMessages);
 
         text.textContent = cached ? (cached === src ? '（译文与原文相同）' : cached) : '翻译中…';
         styleText(text);
 
-        const record = { stableMessage:!!mid, src, sig, historyKey, row, text, job: null, actions,to,contextMessages,memoryVariant,ready:!!cached,output:cached||'' };
+        const record = { stableMessage:anchored, src, sig, historyKey, row, text, job: null, actions,to,contextMessages,memoryVariant,ready:!!cached,output:cached||'' };
         records.set(el, record);
 
-        if (cached) {
-            if(cfg.persistCache!==false)void __btWrite({op:'bubble-seed',key:archiveKey,epoch:epochAtStart,text:cached}).catch(()=>{});
-            metric('bubble',cfg.bubble,'cache');return;
+        if(cached){
+            const manual=correctionFor(cfg.workbench,{scope,lane:'bubble',to,source:src,variant:memoryVariant});
+            if(manual||cfg.persistCache===false){metric('bubble',cfg.bubble,'cache');return;}
         }
         if (src.length > 12000) { text.textContent = '消息过长，请分段翻译'; return; }
 
@@ -4327,8 +4331,12 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
                 if(!force && cfg.persistCache!==false){
                     const saved=await __btWrite({op:'bubble-read',key:archiveKey,epoch:epochAtStart});
                     if(saved.text)return saved.text;
+                    if(cached){
+                        await __btWrite({op:'bubble-seed',key:archiveKey,epoch:epochAtStart,text:cached});
+                        return cached;
+                    }
                 }
-                if(cancelled)throw Error('已取消');
+                if(cancelled||sig!==configRev)throw Error('已取消');
                 activeJob=request(src,to,'bubble',force,contextMessages);
                 const out=await activeJob.promise;
                 if(cfg.persistCache!==false){try{await __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out});}catch{notify('本条译文未能存入历史记录，请检查浏览器存储空间');}}
