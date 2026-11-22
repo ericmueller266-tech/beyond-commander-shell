@@ -14,7 +14,7 @@
 仓库的 **Releases** 里有编好的安装包 `BeyondCommander-Setup.exe`（每次推到 main 自动编一次，最新的那个标着 Latest）。
 标准的 Windows 安装程序（Inno Setup）：向导、卸载程序、登记到“应用和功能”，里面是全部文件（主程序、界面、翻译补丁、Signal 网页桥）。
 
-- 默认装到 `C:\BeyondCommander`，可以改；不要管理员权限。
+- 默认装到 `%LOCALAPPDATA%\Programs\BeyondCommander`（通常为 `C:\Users\你的用户名\AppData\Local\Programs\BeyondCommander`），可以改；不要管理员权限。
 - 电脑上原来装过指挥舱的（旧版不是用安装包装的），会通过桌面 / 开始菜单的快捷方式找到原来的文件夹，默认装在原地：保留设置、分身、客户跟进，只换程序；旧版主程序改名成 `出海指挥舱-旧版.exe` 留作备用。
 - 用这个安装包装过以后再装新版：自动装回原来的位置。
 - 指挥舱开着时，安装 / 卸载会先请你关掉它（照“只开一个”用的同一个名字认）。
@@ -30,6 +30,7 @@
 ## 怎么编出来的
 
 - `main` 分支：源代码。`BeyondShell.csproj` 是主程序；`installer/BeyondCommander.iss` 是安装程序脚本（Inno Setup 6），`installer/lang/` 是中文界面的备用文字。
+- `migration/full-stability-installer`：迁移验收分支；推送后同样触发 GitHub Actions 构建，安装包发布到 Releases。
 - `payload` 分支：装进安装包的现成文件（界面、翻译补丁、Signal 网页桥），不含任何用户数据。
 - `.github/workflows/build.yml`：在 Windows 上编主程序（自带运行时的单文件 exe），和 payload 一起交给 Inno Setup 打成安装包，发到 Releases。
 
