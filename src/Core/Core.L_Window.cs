@@ -151,6 +151,7 @@ internal static partial class Core
     // ---- 退出
     static void finishExit()
     {
+        markClosing();
         stopBrowserDragGuard();
         // R67 C#：正常退出时窗口都已经关掉了。还有没关掉的（45 秒没关完就直接退的那种）：不再收回指挥舱里跟着一起被销毁，
         // 而是放回桌面变成普通窗口（正在看的照常显示，其余最小化到任务栏），浏览器自己的数据不会因为窗口被销毁而来不及保存
@@ -186,7 +187,7 @@ internal static partial class Core
     // 退出：先把窗口藏起来，关浏览器、关 ADS 环境、关 AdsPower 在后台做；最多 45 秒，到点直接退出
     static async Task shutdown()
     {
-        if (quitting) return; quitting = true;
+        if (quitting) return; markClosing(); quitting = true;
         if (mainWin != null && !mainWin.IsDestroyed && string.IsNullOrEmpty(pendingRestore))
         {
             Rectangle normal = mainWin.WindowState == FormWindowState.Normal ? mainWin.Bounds : mainWin.RestoreBounds;

@@ -42,6 +42,35 @@ internal static partial class Core
 
     static PatchMonitor patchMonitor;
     static Mutex singleInstance;
+    static EventWaitHandle closingSignal;
+    const string ClosingEvent = @"Local\BeyondCommanderShell-Closing";
+    static void markClosing() => closingSignal ??= new EventWaitHandle(true, EventResetMode.ManualReset, ClosingEvent);
+
+    static bool previousInstanceClosing()
+    {
+        try { using var marker = EventWaitHandle.OpenExisting(ClosingEvent); return marker.WaitOne(0); }
+        catch (WaitHandleCannotBeOpenedException) { return false; }
+    }
+
+    static bool claimInstance()
+    {
+        singleInstance = new Mutex(false, @"Local\BeyondCommanderShell");
+        var deadline = Environment.TickCount64 + 65000;
+        do
+        {
+            try { if (singleInstance.WaitOne(0)) return true; }
+            catch (AbandonedMutexException) { return true; }
+            if (!previousInstanceClosing())
+            {
+                try { using var show = EventWaitHandle.OpenExisting(SHOW_EVENT); show.Set(); } catch (WaitHandleCannotBeOpenedException) { }
+                return false;
+            }
+            try { if (singleInstance.WaitOne(300)) return true; }
+            catch (AbandonedMutexException) { return true; }
+        } while (Environment.TickCount64 < deadline);
+        MessageBox.Show("上一次退出仍在收尾。请稍后再打开；如果持续出现，请查看 commander.log。", "出海指挥舱");
+        return false;
+    }
     const string SHOW_EVENT = @"Local\BeyondCommanderShell-Show";
 
     [DllImport("user32.dll")] static extern bool RegisterHotKey(nint hwnd, int id, uint mods, uint vk);
@@ -74,7 +103,16 @@ internal static partial class Core
             {
                 if (r.pid == self || !r.exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
                 string img = W.ProcessImage(r.pid);
-                if (img != "" && string.Equals(Path.GetDirectoryName(img)?.TrimEnd('\\'), root, StringComparison.OrdinalIgnoreCase) && !isGuard(r.pid)) return true;
+                if (string.IsNullOrEmpty(img) || !string.Equals(Path.GetDirectoryName(img)?.TrimEnd('\\'), root, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(img, Paths.EXE, StringComparison.OrdinalIgnoreCase) || isGuard(r.pid)) continue;
+                // Current C# instances arbitrate through the mutex. Check only a legacy Commander executable here.
+                try
+                {
+                    var version = System.Diagnostics.FileVersionInfo.GetVersionInfo(img);
+                    if (string.Equals(version.OriginalFilename, "BeyondShell.dll", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (version.ProductName == "出海指挥舱" || version.FileDescription == "出海指挥舱" ||
+                        string.Equals(Path.GetFileName(img), "出海指挥舱-旧版.exe", StringComparison.OrdinalIgnoreCase)) return true;
+                } catch { }
             }
         }
         catch { }
@@ -136,12 +174,7 @@ internal static partial class Core
         }
 
         // 只开一个：已经开着就把那个叫出来（照 requestSingleInstanceLock / second-instance）
-        singleInstance = new Mutex(true, @"Local\BeyondCommanderShell", out bool first);
-        if (!first)
-        {
-            try { using var ev = EventWaitHandle.OpenExisting(SHOW_EVENT); ev.Set(); } catch { }
-            return;
-        }
+        if (!claimInstance()) return;
         if (otherCommanderRunning())
         {
             MessageBox.Show("另一个指挥舱正在运行（多半是旧版）。两个不能同时开（会抢同一份设置和浏览器资料）：请先退出它，再打开。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Warning);

@@ -27,7 +27,11 @@ jobs:
           path: payload
 
       - name: Test browser bubble history
-        run: node tests/web-bubble-history.cjs
+        run: node --test tests/*.cjs
+
+      - name: Test instance handoff
+        shell: pwsh
+        run: ./tests/commander-reopen.ps1
 
       - uses: actions/setup-dotnet@v4
         with:
