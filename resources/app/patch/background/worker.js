@@ -310,32 +310,35 @@ chrome.tabs.onRemoved.addListener(id => { clearTimeout(later.get(id)); later.del
 chrome.tabs.query({}).then(tabs => { for (const t of tabs) if (t.id != null && t.status === 'complete') soon(t.id, t.url, 500); }).catch(() => {});
 })();
 
-// Only the installed content script can request media for an integrated chat.
+// Bind a selection to the exact originating tab and document across worker restarts.
+const mediaSessionKey=id=>'media-popup:'+id;
+const mediaHosts=new Set(['web.whatsapp.com','www.messenger.com','www.facebook.com','www.instagram.com','instagram.com','voice.google.com','www.textnow.com','www.snapchat.com','web.snapchat.com','www.pof.com','pof.com']);
+const activeReturns=new Set();
+chrome.tabs.onRemoved.addListener(id=>{void chrome.storage.session.remove(mediaSessionKey(id));});
 chrome.runtime.onMessage.addListener((m,sender,reply)=>{
-    if(m?.channel!=='bt-media-draft-v1')return;
-    const allowed=['web.whatsapp.com','www.messenger.com','www.facebook.com','instagram.com','www.instagram.com','voice.google.com','www.textnow.com','www.snapchat.com','web.snapchat.com','www.pof.com','pof.com'];
-    let page;try{page=new URL(sender.url);}catch{return;}
-    if(sender.id!==chrome.runtime.id || !sender.tab || page.protocol!=='https:' || !allowed.includes(page.hostname))return;
-    (async()=>{
-        const tabs=await chrome.tabs.query({url:'http://127.0.0.1/*'});
-        const ports=new Set([7701,7700,...tabs.map(t=>Number(new URL(t.url).port)).filter(p=>p>=7701&&p<7790)]);
-        const headers={'X-Beyond-Media':'1'};
-        let origin;
-        for(const port of ports){
-            const candidate='http://127.0.0.1:'+port;
-            try{const probe=await fetch(candidate+'/api/picker/ping',{headers,redirect:'error',signal:AbortSignal.timeout(700)});
-                if(probe.ok&&(await probe.json()).picker===1){origin=candidate;break;}
-            }catch{}
-        }
-        if(!origin)throw Error('请在 Signal 控制面板启动已更新的网页桥。');
-        let route;
-        if(m.action==='search')route='search?q='+encodeURIComponent(String(m.query||'').slice(0,120));
-        else if(m.action==='file' && /^[a-zA-Z0-9_-]{1,80}$/.test(m.id) && ['video','gif'].includes(m.format))
-            route='file?id='+encodeURIComponent(m.id)+'&format='+m.format;
-        else throw Error('媒体选择无效');
-        const res=await fetch(origin+'/api/picker/'+route,{headers,redirect:'error',signal:AbortSignal.timeout(115000)});
-        if(!res.ok)throw Error('媒体加载或转换失败，请检查网页桥和 FFmpeg。');
-        return res.json();
-    })().then(value=>reply({ok:true,value}),e=>reply({ok:false,error:e.message}));
-    return true;
+ if(m?.channel!=='bt-media-session'||sender.id!==chrome.runtime.id||sender.frameId!==0||!sender.tab||!/^[-a-f0-9]{36}$/.test(m.ticket))return;
+ const page=new URL(sender.url);
+ (async()=>{
+   if(m.action==='open'&&page.protocol==='https:'&&mediaHosts.has(page.hostname)){
+     const popup=await chrome.windows.create({url:'about:blank',type:'popup',width:760,height:740});
+     const tab=popup.tabs?.[0]?.id;
+     if(tab==null)throw Error('无法打开媒体窗口');
+     try {
+       await chrome.storage.session.set({[mediaSessionKey(tab)]:{source:sender.tab.id,documentId:sender.documentId,ticket:m.ticket,until:Date.now()+1800000}});
+       await chrome.tabs.update(tab,{url:'http://127.0.0.1:7790/?mediaPicker=1#'+m.ticket});
+     }catch(e){await chrome.tabs.remove(tab);throw e;}
+     return;
+   }
+   if(m.action!=='return'||page.protocol!=='http:'||page.hostname!=='127.0.0.1'||page.pathname!=='/media-picker.html')throw Error('媒体窗口已失效');
+   const key=mediaSessionKey(sender.tab.id),session=(await chrome.storage.session.get(key))[key];
+   if(!session||session.ticket!==m.ticket||session.until<Date.now()||activeReturns.has(key))throw Error('请在当前聊天重新打开媒体库');
+   const file=m.file;
+   if(!file||!['image/gif','video/mp4','video/webm'].includes(file.contentType)||typeof file.base64!=='string'||!file.base64.length||file.base64.length>34952536)throw Error('文件格式或大小无效');
+   activeReturns.add(key);
+   try{
+     const response=await chrome.tabs.sendMessage(session.source,{channel:'bt-attach-draft',ticket:m.ticket,file},session.documentId?{documentId:session.documentId}:{frameId:0});
+     if(!response?.ok)throw Error(response?.error||'原聊天已变化，请重新选择');
+     await chrome.storage.session.remove(key);
+   }finally{activeReturns.delete(key);}
+ })().then(()=>reply({ok:true}),e=>reply({ok:false,error:e.message}));return true;
 });

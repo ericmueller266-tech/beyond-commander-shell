@@ -60,6 +60,19 @@ function patchSettings(current, base, next) {
   }
   return out;
 }
+let archiveDb;
+function bubbleHistory(origin,mode,key,value){
+ if(!archiveDb)archiveDb=new Promise((resolve,reject)=>{
+   const req=indexedDB.open('beyond-bubble-history',1);
+   req.onupgradeneeded=()=>req.result.createObjectStore('messages');
+   req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+ }).catch(error=>{archiveDb=null;throw error;});
+ return archiveDb.then(db=>new Promise((resolve,reject)=>{
+   const tx=db.transaction('messages',mode==='read'?'readonly':'readwrite'),store=tx.objectStore('messages');
+   const req=mode==='read'?store.get([origin,key]):mode==='save'?store.put(value,[origin,key]):store.delete(IDBKeyRange.bound([origin],[origin,[]]));
+   tx.oncomplete=()=>resolve(req.result);tx.onabort=tx.onerror=()=>reject(tx.error||Error('气泡历史存储失败'));
+ }));
+}
 function create(storage) {
   let tail=Promise.resolve(), pending=0;
   async function execute(m, origin) {
@@ -103,6 +116,15 @@ function create(storage) {
       }
       await storage.set({[CRM]:all});return {value:all,contact:m.key?all[m.key]:undefined};
     }
+    if(['bubble-read','bubble-save','bubble-seed'].includes(m.op)){
+      if(!safe(m.key)||m.op!=='bubble-read'&&(typeof m.text!=='string'||m.text.length>200000))throw Error('气泡记录无效');
+      const ek='bt:cache:epoch:'+origin;
+      if((Number((await storage.get(ek))[ek])||0)!==m.epoch)return {};
+      if(m.op==='bubble-read')return {text:await bubbleHistory(origin,'read',m.key)};
+      if(m.op==='bubble-seed'&&await bubbleHistory(origin,'read',m.key))return {};
+      await bubbleHistory(origin,'save',m.key,m.text);return {};
+    }
+    if(m.op==='cache-clear'&&typeof indexedDB!=='undefined')await bubbleHistory(origin,'clear');
     if (m.op === 'cache-merge' || m.op === 'cache-clear') {
       const key='gm:translate:chat-tr-bubble-cache:'+origin, epochKey='bt:cache:epoch:'+origin;
       const state=await storage.get([key,epochKey]), epoch=Number(state[epochKey])||0;

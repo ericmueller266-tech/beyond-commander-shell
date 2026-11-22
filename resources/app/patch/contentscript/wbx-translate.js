@@ -3301,7 +3301,11 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
     function railButton(id, label, icon, fn, title) {
         const b = make('button', null, rail);
         b.type = 'button'; b.className = 'bt-rail-btn'; b.dataset.btAction = id;
-        btIcon(icon, b); make('span', label, b).className = 'bt-rail-label';
+        if(id==='media'){
+            const mark=make('span','18',b);mark.setAttribute('aria-hidden','true');
+            mark.style.cssText='display:inline-grid;place-items:center;position:relative;box-sizing:border-box;width:25px;height:25px;flex:none;border:2px solid currentColor;border-radius:50%;color:#db3b51;font:800 13px/1 system-ui';
+            const slash=make('i',null,mark);slash.style.cssText='position:absolute;width:24px;height:2px;background:currentColor;transform:rotate(-45deg);border-radius:2px';
+        }else btIcon(icon,b); make('span', label, b).className = 'bt-rail-label';
         b.title = title || label; b.setAttribute('aria-label', label);
         b.addEventListener('click', fn);
         railBtns[id] = b;
@@ -3455,7 +3459,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         railButton('media', '18禁', 'toolbox', () => {
             const el=sync(), identity=el && stamp(el);
             if(!el || !strictGuardReady() || !globalThis.openBeyondMediaDraft) return notify('请先打开已识别且保护就绪的聊天。');
-            globalThis.openBeyondMediaDraft({editor:el,current:()=>el.isConnected && editor===el && stamp(el)===identity && strictGuardReady()});
+            globalThis.openBeyondMediaDraft({editor:el,notify,current:()=>el.isConnected && editor===el && stamp(el)===identity && strictGuardReady()});
         }, '预览媒体并加入附件草稿');
         railButton('tools', '术语', 'book', () => { sync(); productivity?.open('terms'); }, '术语库、译文核对、修订记忆、常用回复管理');
         make('div', null, rail).className = 'bt-rail-spacer';
@@ -4255,8 +4259,8 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         const historyKey = contextSignature(contextMessages);
         const existing = records.get(el);
         if (!force && existing?.ready && existing.src === src && existing.sig === sig && existing.row.isConnected &&
-            existing.contextMessages.length > contextMessages.length &&
-            contextMessages.every((line, i) => line === existing.contextMessages[existing.contextMessages.length - contextMessages.length + i])) return;
+            (existing.stableMessage || existing.contextMessages.length > contextMessages.length &&
+            contextMessages.every((line, i) => line === existing.contextMessages[existing.contextMessages.length - contextMessages.length + i]))) return;
         if (!force && existing && existing.src === src && existing.sig === sig && existing.historyKey === historyKey && existing.row.isConnected) return;
 
         let row, text, actions;
@@ -4292,22 +4296,44 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
 
         const to = HAN.test(src) && !/[\u3040-\u30ff\uac00-\ud7af]/.test(src) ? cfg.lang : 'zh-CN';
         const memoryVariant=webVariant('bubble',src,to,contextMessages);
+        const scope=webChatKey(),owner=el.closest('[data-message-id],[data-mid],[data-id]');
+        const mid=owner?.getAttribute('data-message-id')||owner?.getAttribute('data-mid')||owner?.getAttribute('data-id')||'';
+        const archiveKey=scope ? JSON.stringify([scope,mid,src,to,mid?'':getBubbleCacheKey(src,to,contextMessages)]) : getBubbleCacheKey(src,to,contextMessages);
+        const epochAtStart=cacheEpoch;
         const cached = !force && getCachedBubble(src, to,contextMessages);
 
         text.textContent = cached ? (cached === src ? '（译文与原文相同）' : cached) : '翻译中…';
         styleText(text);
 
-        const record = { src, sig, historyKey, row, text, job: null, actions,to,contextMessages,memoryVariant,ready:!!cached,output:cached||'' };
+        const record = { stableMessage:!!mid, src, sig, historyKey, row, text, job: null, actions,to,contextMessages,memoryVariant,ready:!!cached,output:cached||'' };
         records.set(el, record);
 
-        if (cached) { metric('bubble', cfg.bubble, 'cache'); return; }
+        if (cached) {
+            if(cfg.persistCache!==false)void __btWrite({op:'bubble-seed',key:archiveKey,epoch:epochAtStart,text:cached}).catch(()=>{});
+            metric('bubble',cfg.bubble,'cache');return;
+        }
         if (src.length > 12000) { text.textContent = '消息过长，请分段翻译'; return; }
 
         const fresh = () => el.isConnected && records.get(el) === record && original(el) === src && sig === configRev;
-        const pk = JSON.stringify([sig, to, src, historyKey]);
+        const pk = JSON.stringify([sig, archiveKey, historyKey]);
         let entry = !force && pendingBubbles.get(pk);
         if (!entry) {
-            const job = request(src, to, 'bubble', force, contextMessages);
+            let activeJob,cancelled=false;
+            const job={
+                get started(){return activeJob?.started;},get lostContext(){return activeJob?.lostContext;},
+                cancel(){cancelled=true;activeJob?.cancel();}
+            };
+            job.promise=(async()=>{
+                if(!force && cfg.persistCache!==false){
+                    const saved=await __btWrite({op:'bubble-read',key:archiveKey,epoch:epochAtStart});
+                    if(saved.text)return saved.text;
+                }
+                if(cancelled)throw Error('已取消');
+                activeJob=request(src,to,'bubble',force,contextMessages);
+                const out=await activeJob.promise;
+                if(cfg.persistCache!==false){try{await __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out});}catch{notify('本条译文未能存入历史记录，请检查浏览器存储空间');}}
+                return out;
+            })();
             entry = { job, watchers: 0, started: () => !!job.started };
             entry.promise = job.promise.then(out => {
                 if (!job.lostContext && sig === configRev && !correctionFor(cfg.workbench,{scope:webChatKey(),lane:'bubble',source:src,to,variant:memoryVariant})) setCachedBubble(src, to, out, contextMessages);

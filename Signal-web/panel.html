@@ -278,7 +278,34 @@ dialog::backdrop{background:rgba(2,6,16,.5);-webkit-backdrop-filter:blur(6px);ba
   </details>
 </main>
 <script>
-if(!new URLSearchParams(location.search).has('manage')&&!new URLSearchParams(location.search).has('wait')){
+if(new URLSearchParams(location.search).has('mediaPicker')){
+ const main=document.querySelector('main'),status=document.createElement('p'),choices=document.createElement('div');
+ const title=document.createElement('h1');title.textContent='18禁媒体';main.replaceChildren(title,status,choices);
+ const ticket=location.hash;
+ async function locate(){
+  choices.replaceChildren();status.textContent='正在连接 Signal 网页桥…';
+  try{
+   const res=await fetch('/api/state',{headers:{'X-Signal-Panel':'1'},cache:'no-store',signal:AbortSignal.timeout(10000)});
+   if(!res.ok)throw Error('无法读取面板状态');
+   const state=await res.json(),accounts=(state.accounts||[]).filter(a=>a.running || a.status==='ready' || a.status==='linking');
+   const available=[];
+   for(const account of accounts){
+    const url=new URL(account.url);
+    if(url.protocol==='http:' && url.hostname==='127.0.0.1' && !url.username && !url.password && Number(url.port)>1024)available.push({account,url});
+   }
+   const open=({url})=>{location.replace(url.origin+'/media-picker.html'+ticket);};
+   if(available.length===1){open(available[0]);return;}
+   if(!available.length)throw Error('当前没有运行的 Signal 网页桥。请先在控制面板启动一个账号，再点重新检测。');
+   status.textContent='选择要共用的 Signal 媒体库';
+   for(const item of available){const b=document.createElement('button');b.textContent=item.account.name;b.onclick=()=>open(item);choices.append(b);}
+  }catch(error){
+   status.textContent=error.message;
+   const retry=document.createElement('button');retry.textContent='重新检测';retry.onclick=locate;choices.append(retry);
+   const settings=document.createElement('a');settings.href='/?manage=1';settings.target='_blank';settings.rel='noopener';settings.textContent='打开 Signal 控制面板';choices.append(settings);
+  }
+ }
+ locate();
+}else if(!new URLSearchParams(location.search).has('manage')&&!new URLSearchParams(location.search).has('wait')){
 async function launchBoundApp(){
  const key='signal.wavebox.binding.v1',pendingKey=key+'.pending';
  const main=document.querySelector('main');main.classList?.add('bt-bind');
