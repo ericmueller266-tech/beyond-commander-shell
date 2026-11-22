@@ -1233,6 +1233,22 @@ public static class BtSignalPark {
             $res.Headers['X-Frame-Options'] = 'DENY'
             if ($path -eq '/api/bt-web-audio') { Invoke-BTWebAudio492 $req $res; continue }
             if ($path -eq '/api/bt-translation-library') { Invoke-BeyondTranslationLibrary $req $res; continue }
+            if ($path -eq '/api/bt-media-bridges') {
+                $origin = [string]$req.Headers['Origin']
+                $site = [string]$req.Headers['Sec-Fetch-Site']
+                $extension = $script:BeyondExtensionOrigins -ccontains $origin
+                $localClient = !$origin -and $site -ne 'cross-site' -and $req.Headers['X-Beyond-Media'] -eq '1'
+                if ($req.HttpMethod -ne 'GET' -or [string]$req.Headers['Host'] -ne '127.0.0.1:7790' -or ![Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address) -or (!$extension -and !$localClient)) {
+                    Send-Json $res @{ error='local-extension-only' } 403; continue
+                }
+                if ($extension) { $res.Headers['Access-Control-Allow-Origin'] = $origin; $res.Headers['Vary'] = 'Origin' }
+                $bridges = @(foreach ($account in (Get-Accounts)) {
+                    if ((Get-BridgeStatus $account) -in @('ready','linking')) {
+                        [pscustomobject]@{ name=[string]$account.name; url=('http://127.0.0.1:' + $account.webPort) }
+                    }
+                })
+                Send-Json $res @{ bridges=$bridges }; continue
+            }
             if ($path -eq '/api/bt-data-locations') { Invoke-BeyondDataLocations $req $res; continue }
             $origin = [string]$req.Headers['Origin']
             $entryNavigation = $req.HttpMethod -eq 'GET' -and $path -eq '/' -and

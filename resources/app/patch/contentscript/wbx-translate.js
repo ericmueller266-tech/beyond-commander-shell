@@ -64,10 +64,45 @@ function installVeniceModelPicker({make,parent,model,suggestions,provider,reques
  return {paint};
 }
 
-const __btWrite = async request => {
-  const result = await chrome.runtime.sendMessage({channel:'__bt_store_v41',request});
-  if (!result?.ok) throw Error(result?.error || '后台未完成保存，请重启软件后重试');
-  return result;
+let __historyWorker=true;
+const __archivePrefix='bt:bubble-compat:'+location.origin+':';
+async function __compatKey(request){
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(request.key));
+ return __archivePrefix+request.epoch+':'+Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+}
+const __btWrite=async request=>{
+ const archive=['bubble-read','bubble-seed','bubble-save'].includes(request.op);
+ if(archive&&__historyWorker){
+   const r=await chrome.runtime.sendMessage({channel:'__bt_store_v41',request});
+   if(r?.ok){
+     if(request.op!=='bubble-read'||r.text)return r;
+     const key=await __compatKey(request),old=(await chrome.storage.local.get(key))[key];
+     if(typeof old==='string'&&old){
+       const migrated=await chrome.runtime.sendMessage({channel:'__bt_store_v41',request:{...request,op:'bubble-seed',text:old}});
+       if(migrated?.ok)await chrome.storage.local.remove(key);
+       return {ok:true,text:old};
+     }
+     return r;
+   }
+   if(r?.error&&!/未知保存操作|unknown.*op/i.test(r.error))throw Error(r.error);
+   __historyWorker=false;
+ }
+ if(archive){
+   const key=await __compatKey(request),epochKey='bt:cache:epoch:'+location.origin;
+   const values=await chrome.storage.local.get([key,epochKey]);
+   if((Number(values[epochKey])||0)!==request.epoch)return {ok:true,stale:true};
+   if(request.op==='bubble-read')return {ok:true,text:values[key]};
+   if(request.op==='bubble-save'||values[key]===undefined)await chrome.storage.local.set({[key]:request.text});
+   return {ok:true};
+ }
+ const result=await chrome.runtime.sendMessage({channel:'__bt_store_v41',request});
+ if(!result?.ok)throw Error(result?.error||'后台未完成保存，请重新打开工作区后重试');
+ if(request.op==='cache-clear'){
+   const keys=chrome.storage.local.getKeys?await chrome.storage.local.getKeys():Object.keys(await chrome.storage.local.get(null));
+   const stale=keys.filter(k=>k.startsWith(__archivePrefix)&&Number(k.slice(__archivePrefix.length).split(':')[0])<result.epoch);
+   if(stale.length)await chrome.storage.local.remove(stale);
+ }
+ return result;
 };
 
 // Only load this module's existing keys; do not copy the whole Wavebox profile into a page content script.
@@ -2813,6 +2848,27 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
 html.bt-railed { --bt-rail-w: 60px; --bt-panel-w: 360px; --bt-dock-w: var(--bt-rail-w); }
 html.bt-railed.bt-dock-open, html.bt-railed[data-bt-crm="open"] { --bt-dock-w: calc(var(--bt-rail-w) + var(--bt-panel-w)); }
 html.bt-railed > body { width: calc(100% - var(--bt-dock-w)) !important; min-width: 0 !important; max-width: none !important; }
+html.bt-railed.bt-media-open{--bt-media-w:min(400px,calc(100vw - var(--bt-rail-w) - 32px));--bt-dock-w:calc(var(--bt-rail-w) + var(--bt-media-w))}
+html.bt-media-open #ct-ui #bt-rail{right:var(--bt-media-w)}
+#ct-ui #bt-media-drawer{box-sizing:border-box;position:fixed;inset:0 0 0 auto;width:var(--bt-media-w);display:flex;flex-direction:column;gap:12px;z-index:2147483000;padding:16px;background:var(--g-panel,var(--b-surface));color:var(--b-text);border-left:1px solid var(--b-line);font:13px/1.45 var(--b-font,system-ui);pointer-events:auto;overflow:auto}
+#ct-ui #bt-media-drawer [hidden]{display:none!important}
+#ct-ui #bt-media-drawer header,#ct-ui #bt-media-drawer form,.bt-media-sources,.bt-media-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#ct-ui #bt-media-drawer header{justify-content:space-between}#ct-ui #bt-media-drawer header strong{font-size:16px;font-weight:650}
+#ct-ui #bt-media-drawer :is(input,select,button){box-sizing:border-box;font:inherit;color:var(--b-text);background:var(--b-surface);border:1px solid var(--b-line);border-radius:8px;padding:6px 9px}
+#ct-ui #bt-media-drawer form input{flex:1;min-width:80px}#ct-ui #bt-media-drawer button{cursor:pointer}
+#ct-ui #bt-media-drawer form button,#ct-ui #bt-media-drawer .bt-media-actions button{color:white;background:var(--b-accent,#326dda)}
+#ct-ui #bt-media-drawer button[aria-pressed=true]{color:var(--b-accent-text);background:var(--b-accent-soft)}
+#ct-ui #bt-media-drawer p{margin:0;min-height:18px;color:var(--b-text-2);overflow-wrap:anywhere}
+#ct-ui #bt-media-drawer p button{margin-inline-start:6px}
+.bt-media-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:8px;align-content:start;overflow:auto;min-height:0}
+#ct-ui #bt-media-drawer .bt-media-tile{display:grid;align-content:start;text-align:start;gap:4px;padding:0 0 5px;overflow:hidden}
+.bt-media-tile>span:last-child{padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bt-media-thumb{display:grid;place-items:center;aspect-ratio:16/10;background:var(--b-hover);color:var(--b-text-2)}
+.bt-media-thumb img{width:100%;height:100%;object-fit:cover}
+.bt-media-preview{display:grid;gap:12px}.bt-media-preview>button{justify-self:start}.bt-media-preview :is(img,video){width:100%;max-height:48vh;object-fit:contain;border-radius:10px;background:#171a21}
+#ct-ui .bt-file-chip{position:fixed;bottom:80px;right:calc(var(--bt-rail-w,60px) + 10px);z-index:2147483002;padding:9px 12px;display:flex;gap:10px;border-radius:10px;border:1px solid var(--b-line);background:var(--b-surface);color:var(--b-text);pointer-events:auto}
+#ct-ui .bt-file-chip a{color:var(--b-accent-text)}
+
 /* keep the site's own popups inside the narrowed page; skipped on pages that scroll as a whole (fixed bars would scroll away) */
 html.bt-railed:not(.bt-docscroll) > body { transform: translateX(0); }
 #wa-crm-toggle { display: none !important; } /* 客户资料统一从右侧栏“客户”打开 */
@@ -3315,6 +3371,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
     function crmOpen() { return document.documentElement.getAttribute('data-bt-crm') === 'open'; }
     function crmCommand(cmd) { try { document.dispatchEvent(new CustomEvent('bt-crm-command', { detail: cmd })); } catch {} }
     function openDock(tabId, opts = {}) {
+        globalThis.closeBeyondMediaDraft?.();
         if (!DOCK_TABS[tabId]) tabId = 'translate';
         if (cfg.barCollapsed) setBarCollapsed(false);
         if (!opts.keep && cfg.dockOpen && cfg.dockTab === tabId && dockOpenTab()) { closeDock(); return; }
@@ -3340,12 +3397,13 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         if (dockTitle && dockTitle.textContent !== title) dockTitle.textContent = title;
         for (const [id, pane] of Object.entries(dockPanes)) { const hide = id !== cfg.dockTab; if (pane.hidden !== hide) pane.hidden = hide; }
         for (const [id, b] of Object.entries(railBtns)) {
-            const pressed = String(DOCK_TABS[id] ? on && cfg.dockTab === id : id === 'crm' ? crmOpen() : false);
+            const pressed = String(DOCK_TABS[id] ? on && cfg.dockTab === id : id === 'media' ? root.classList.contains('bt-media-open') : id === 'crm' ? crmOpen() : false);
             if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
         }
     }
     // The CRM panel (wbx-crm.js) shares the dock slot: opening one closes the other.
     document.addEventListener('bt-crm-state', e => {
+        if(e.detail==='open')globalThis.closeBeyondMediaDraft?.();
         if (e.detail === 'open' && cfg.dockOpen) { cfg.dockOpen = false; save(); }
         paintDock(); anchorStrip();
     });
@@ -3457,9 +3515,14 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         railButton('replies', '回复', 'toolbox', () => openDock('replies', { focus: true }), '快捷回复：点一下填入输入框');
         if (!POF) railButton('crm', '客户', 'user', () => { const open = crmOpen(); if (!open && cfg.dockOpen) { cfg.dockOpen = false; save(); } crmCommand(open ? 'close' : 'open'); setTimeout(() => { paintDock(); anchorStrip(); }, 0); }, '客户资料与跟进记录');
         railButton('media', '18禁', 'toolbox', () => {
-            const el=sync(), identity=el && stamp(el);
-            if(!el || !strictGuardReady() || !globalThis.openBeyondMediaDraft) return notify('请先打开已识别且保护就绪的聊天。');
-            globalThis.openBeyondMediaDraft({editor:el,notify,current:()=>el.isConnected && editor===el && stamp(el)===identity && strictGuardReady()});
+            const html=document.documentElement;
+            if(html.classList.contains('bt-media-open')){globalThis.closeBeyondMediaDraft?.();return;}
+            if(!globalThis.openBeyondMediaDraft)return notify('媒体栏组件尚未加载，请重新打开工作区');
+            closeDock();if(crmOpen())crmCommand('close');
+            const el=sync(),identity=el&&stamp(el);
+            html.classList.add('bt-media-open');paintDock();
+            globalThis.openBeyondMediaDraft({ui,editor:el,notify,current:()=>!!el&&el.isConnected&&editor===el&&stamp(el)===identity&&strictGuardReady(),
+                onClose:()=>{html.classList.remove('bt-media-open');paintDock();anchorStrip();}});
         }, '预览媒体并加入附件草稿');
         railButton('tools', '术语', 'book', () => { sync(); productivity?.open('terms'); }, '术语库、译文核对、修订记忆、常用回复管理');
         make('div', null, rail).className = 'bt-rail-spacer';
@@ -3577,6 +3640,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
     }
 
     function setBarCollapsed(c) {
+        if(c)globalThis.closeBeyondMediaDraft?.();
         cfg.barCollapsed = !!c;
         save();
         applyBar();
@@ -4329,10 +4393,10 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
             };
             job.promise=(async()=>{
                 if(!force && cfg.persistCache!==false){
-                    const saved=await __btWrite({op:'bubble-read',key:archiveKey,epoch:epochAtStart});
+                    let saved={};try{saved=await __btWrite({op:'bubble-read',key:archiveKey,epoch:epochAtStart});}catch{/* Existing storage may be offline. Still translate the message. */}
                     if(saved.text)return saved.text;
                     if(cached){
-                        await __btWrite({op:'bubble-seed',key:archiveKey,epoch:epochAtStart,text:cached});
+                        try{await __btWrite({op:'bubble-seed',key:archiveKey,epoch:epochAtStart,text:cached});}catch{/* the readable translation remains available */}
                         return cached;
                     }
                 }
