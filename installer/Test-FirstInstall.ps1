@@ -19,7 +19,10 @@ $setupLog = Join-Path $env:TEMP 'BeyondCommander-first-install.log'
 $dest = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\BeyondCommander'
 if (Test-Path -LiteralPath $dest) { throw 'First-install test requires a fresh profile.' }
 $setup = Start-Process -FilePath $Installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + $setupLog + '"') -PassThru -Wait
-if ($setup.ExitCode -ne 0) { if (Test-Path -LiteralPath $setupLog) { Get-Content -LiteralPath $setupLog -Tail 45 | Out-String | Write-Host }; throw "Setup exit $($setup.ExitCode)" }
+if ($setup.ExitCode -ne 0) {
+    $detail = if (Test-Path -LiteralPath $setupLog) { (Get-Content -LiteralPath $setupLog -Tail 35) -join [Environment]::NewLine } else { 'No setup log created.' }
+    throw "Setup exit $($setup.ExitCode). $detail"
+}
 $program = Join-Path $dest '出海指挥舱.exe'
 if (!(Test-Path -LiteralPath $program)) { throw 'Default per-user install location missing.' }
 $child = Start-Process -FilePath $program -WorkingDirectory $dest -PassThru
