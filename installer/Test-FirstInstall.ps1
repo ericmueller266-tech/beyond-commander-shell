@@ -5,10 +5,18 @@ $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run under a standard user account.' }
 # Secondary logon loads HKCU but can inherit the CI service's environment.
 # Rebuild profile paths from the new user's known folders before launching Setup.
-$profileHome = [Environment]::GetFolderPath('UserProfile')
-$env:USERPROFILE = $profileHome
-$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData',[Environment+SpecialFolderOption]::Create)
-$env:APPDATA = [Environment]::GetFolderPath('ApplicationData',[Environment+SpecialFolderOption]::Create)
+if ($env:GITHUB_ACTIONS -eq 'true') {
+    $profileKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\' + $identity.User.Value
+    $profileHome = [Environment]::ExpandEnvironmentVariables((Get-ItemPropertyValue -LiteralPath $profileKey -Name ProfileImagePath))
+    if (!(Test-Path -LiteralPath $profileHome -PathType Container)) { throw 'Standard user SID has no loaded profile' }
+    $env:USERPROFILE = $profileHome
+    $env:USERNAME = $identity.Name.Split('\')[-1]
+    $env:USERDOMAIN = $env:COMPUTERNAME
+    $env:HOMEDRIVE = [IO.Path]::GetPathRoot($profileHome).TrimEnd('\')
+    $env:HOMEPATH = $profileHome.Substring($env:HOMEDRIVE.Length)
+    $env:LOCALAPPDATA = Join-Path $profileHome 'AppData\Local'
+    $env:APPDATA = Join-Path $profileHome 'AppData\Roaming'
+}
 $env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
 $env:TMP = $env:TEMP
 $null = New-Item -Path $env:TEMP -ItemType Directory -Force
@@ -16,7 +24,7 @@ foreach ($folder in 'DesktopDirectory','Programs') {
     $null = [Environment]::GetFolderPath($folder,[Environment+SpecialFolderOption]::Create)
 }
 $setupLog = Join-Path $env:TEMP 'BeyondCommander-first-install.log'
-$dest = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\BeyondCommander'
+$dest = Join-Path $env:LOCALAPPDATA 'Programs\BeyondCommander'
 if (Test-Path -LiteralPath $dest) { throw 'First-install test requires a fresh profile.' }
 $setup = Start-Process -FilePath $Installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + $setupLog + '"') -PassThru -Wait
 if ($setup.ExitCode -ne 0) {
