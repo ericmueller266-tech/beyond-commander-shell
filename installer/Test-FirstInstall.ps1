@@ -3,10 +3,23 @@ $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run under a standard user account.' }
+# Secondary logon loads HKCU but can inherit the CI service's environment.
+# Rebuild profile paths from the new user's known folders before launching Setup.
+$profileHome = [Environment]::GetFolderPath('UserProfile')
+$env:USERPROFILE = $profileHome
+$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData',[Environment+SpecialFolderOption]::Create)
+$env:APPDATA = [Environment]::GetFolderPath('ApplicationData',[Environment+SpecialFolderOption]::Create)
+$env:TEMP = Join-Path $env:LOCALAPPDATA 'Temp'
+$env:TMP = $env:TEMP
+$null = New-Item -Path $env:TEMP -ItemType Directory -Force
+foreach ($folder in 'DesktopDirectory','Programs') {
+    $null = [Environment]::GetFolderPath($folder,[Environment+SpecialFolderOption]::Create)
+}
+$setupLog = Join-Path $env:TEMP 'BeyondCommander-first-install.log'
 $dest = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs\BeyondCommander'
 if (Test-Path -LiteralPath $dest) { throw 'First-install test requires a fresh profile.' }
-$setup = Start-Process -FilePath $Installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -PassThru -Wait
-if ($setup.ExitCode -ne 0) { throw "Setup exit $($setup.ExitCode)" }
+$setup = Start-Process -FilePath $Installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + $setupLog + '"') -PassThru -Wait
+if ($setup.ExitCode -ne 0) { if (Test-Path -LiteralPath $setupLog) { Get-Content -LiteralPath $setupLog -Tail 45 | Out-String | Write-Host }; throw "Setup exit $($setup.ExitCode)" }
 $program = Join-Path $dest '出海指挥舱.exe'
 if (!(Test-Path -LiteralPath $program)) { throw 'Default per-user install location missing.' }
 $child = Start-Process -FilePath $program -WorkingDirectory $dest -PassThru
