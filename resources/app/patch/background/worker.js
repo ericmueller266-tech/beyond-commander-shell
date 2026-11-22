@@ -325,7 +325,7 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
      if(tab==null)throw Error('无法打开媒体窗口');
      try {
        await chrome.storage.session.set({[mediaSessionKey(tab)]:{source:sender.tab.id,documentId:sender.documentId,ticket:m.ticket,until:Date.now()+1800000}});
-       await chrome.tabs.update(tab,{url:'http://127.0.0.1:7790/?mediaPicker=1#'+m.ticket});
+       await chrome.tabs.update(tab,{url:'http://127.0.0.1:7790/?manage=1&mediaPicker=1#'+m.ticket});
      }catch(e){await chrome.tabs.remove(tab);throw e;}
      return;
    }
