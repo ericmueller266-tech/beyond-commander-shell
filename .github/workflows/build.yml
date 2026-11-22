@@ -26,6 +26,9 @@ jobs:
           ref: payload
           path: payload
 
+      - name: Test browser bubble history
+        run: node tests/web-bubble-history.cjs
+
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
