@@ -2,7 +2,7 @@ name: build
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, migration/full-stability-installer ]
   workflow_dispatch:
 
 # 编好的安装包发到仓库的 Releases（不占 Actions 的存储额度）
