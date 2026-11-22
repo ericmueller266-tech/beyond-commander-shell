@@ -23,10 +23,20 @@ jobs:
       # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
       - uses: actions/checkout@v4
         with:
-          ref: payload
+          ref: 7e2044f1fcd720f093bc3cb37ac12efd6a2efaa7
           path: payload
 
-      - name: Test browser bubble history
+      - name: Record source and payload provenance
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sourceSha = (git rev-parse HEAD).Trim()
+          $payloadSha = (git -C payload rev-parse HEAD).Trim()
+          "source=$sourceSha" | Set-Content build-provenance.txt
+          "payload=$payloadSha" | Add-Content build-provenance.txt
+          "run=$env:GITHUB_RUN_NUMBER" | Add-Content build-provenance.txt
+          Get-Content build-provenance.txt
+
         run: node --test tests/*.cjs
 
       - name: Test instance handoff
@@ -59,7 +69,13 @@ jobs:
           New-Item -ItemType Directory -Force stage, out | Out-Null
           Get-ChildItem payload -Force | Where-Object { $_.Name -notin @('.git', 'README-payload.md') } | Copy-Item -Destination stage -Recurse -Force
           Copy-Item publish/BeyondShell.exe "stage/出海指挥舱.exe"
-          Get-ChildItem stage -Recurse -File | Measure-Object -Property Length -Sum | Format-List Count, Sum
+          $files = Get-ChildItem stage -Recurse -File | Sort-Object FullName
+          $sum = ($files | Measure-Object -Property Length -Sum).Sum
+          $maxBytes = 430MB
+          if ($sum -gt $maxBytes) { throw "Stage exceeds size budget: $sum bytes > $maxBytes bytes" }
+          $files | ForEach-Object { "{0}`t{1}" -f $_.Length, $_.FullName.Substring((Resolve-Path stage).Path.Length + 1) } | Set-Content stage-manifest.txt
+          "stageBytes=$sum" | Add-Content build-provenance.txt
+          Get-Content stage-manifest.txt
 
       # 标准安装程序（Inno Setup）：向导、卸载、“应用和功能”里能看到
       - name: Prepare signed offline WebView2 runtime
@@ -98,6 +114,8 @@ jobs:
           }
           if (-not $ok) { throw 'ISCC failed' }
           Get-Item out/BeyondCommander-Setup.exe | Format-List Name, Length
+          Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256 | Format-List
+          Copy-Item build-provenance.txt,stage-manifest.txt out -Force
 
       # 授权码生成器（你自己用的小工具，和指挥舱共用同一份授权算法）。不含私钥——私钥单独发你，放在它同目录
       - name: Smoke test first install as standard user
