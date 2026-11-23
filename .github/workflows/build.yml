@@ -37,6 +37,7 @@ jobs:
           "run=$env:GITHUB_RUN_NUMBER" | Add-Content build-provenance.txt
           Get-Content build-provenance.txt
 
+      - name: Test browser bubble history
         run: node --test tests/*.cjs
 
       - name: Test instance handoff
@@ -45,7 +46,7 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '8.0.408'
 
       # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET。
       # ReadyToRun：编译时就把代码翻成机器码，第一次点某个功能时不用现场编译（第一次右键、第一次打开某个弹窗不再顿一下）
