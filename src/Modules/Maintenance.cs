@@ -17,6 +17,10 @@ internal sealed class RestoreDone { public int restored; public string before; }
 
 internal static class Maint
 {
+    const int MaxZipEntries = 10000;
+    const long MaxZipExpandedBytes = 512L * 1024 * 1024;
+    const long MaxZipEntryBytes = 256L * 1024 * 1024;
+    const double MaxZipExpansionRatio = 250.0;
     // ---------- zip 读写（只用到普通 zip：不加密、不分卷、不超过 4GB）
     static uint U32(byte[] b, long p) => BitConverter.ToUInt32(b, checked((int)p));
     static int U16(byte[] b, long p) => BitConverter.ToUInt16(b, checked((int)p));
@@ -28,7 +32,8 @@ internal static class Maint
         while (e >= limit && (U32(buf, e) != 0x06054b50 || e + 22 + U16(buf, e + 20) != buf.Length)) e--;
         if (e < limit) throw new Exception("这不是完整的 zip 文件");
         onComment?.Invoke(Encoding.UTF8.GetString(buf, (int)e + 22, buf.Length - (int)e - 22));
-        int n = U16(buf, e + 10); long p = U32(buf, e + 16); var output = new List<ZipItem>();
+        int n = U16(buf, e + 10); if (n > MaxZipEntries) throw new Exception("zip 文件条目过多");
+        long p = U32(buf, e + 16), expanded = 0; var output = new List<ZipItem>();
         for (int i = 0; i < n; i++)
         {
             if (U32(buf, p) != 0x02014b50) throw new Exception("zip 文件已损坏");
@@ -36,7 +41,9 @@ internal static class Maint
             int nlen = U16(buf, p + 28), xlen = U16(buf, p + 30), clen = U16(buf, p + 32); long off = U32(buf, p + 42);
             string name = Encoding.UTF8.GetString(buf, (int)p + 46, nlen);
             if ((flag & 1) != 0) throw new Exception("不支持加密的 zip：" + name);
-            if (csize == 0xffffffff || usize == 0xffffffff) throw new Exception("不支持超过 4GB 的 zip");
+            if (csize == 0xffffffff || usize == 0xffffffff || usize > MaxZipEntryBytes || expanded > MaxZipExpandedBytes - usize) throw new Exception("zip 解压内容过大");
+            if (csize > 0 && usize / (double)csize > MaxZipExpansionRatio) throw new Exception("zip 压缩比异常，已拒绝");
+            expanded += usize;
             var entry = new ZipItem { name = name, method = method, crc = crc, size = usize, dir = name.EndsWith("/", StringComparison.Ordinal) };
             entry.data = () =>
             {

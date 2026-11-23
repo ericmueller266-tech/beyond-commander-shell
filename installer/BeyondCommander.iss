@@ -265,8 +265,8 @@ var
 begin
   if CurStep = ssInstall then
   begin
-    // 装在旧版（Electron）的文件夹里：旧的主程序改名留作备用，想回旧版改回来就行
     App := ExpandConstant('{app}');
+    // 新版安装包与旧 Electron 目录共存时，先保存旧程序；如果安装器中途失败，Inno 会保留旧版备份供人工回退
     if FileExists(App + '\icudtl.dat') and FileExists(App + '\出海指挥舱.exe') and (not FileExists(App + '\出海指挥舱-旧版.exe')) then
       RenameFile(App + '\出海指挥舱.exe', App + '\出海指挥舱-旧版.exe');
   end;
