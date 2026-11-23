@@ -3521,7 +3521,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
             closeDock();if(crmOpen())crmCommand('close');
             const el=sync(),identity=el&&stamp(el);
             html.classList.add('bt-media-open');paintDock();
-            globalThis.openBeyondMediaDraft({ui,editor:el,notify,current:()=>!!el&&el.isConnected&&editor===el&&stamp(el)===identity&&strictGuardReady(),
+            globalThis.openBeyondMediaDraft({ui,editor:el,editorInsertText:(text)=>{if(!el)return;el.focus();if('value' in el){el.value=text;el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}else{document.execCommand('insertText',false,text);el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}},notify,current:()=>!!el&&el.isConnected&&editor===el&&stamp(el)===identity&&strictGuardReady(),
                 onClose:()=>{html.classList.remove('bt-media-open');paintDock();anchorStrip();}});
         }, '预览媒体并加入附件草稿');
         railButton('tools', '术语', 'book', () => { sync(); productivity?.open('terms'); }, '术语库、译文核对、修订记忆、常用回复管理');
