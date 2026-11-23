@@ -35,7 +35,7 @@
 
   <ItemGroup>
     <!-- 界面沿用 Electron 版的网页文件，用系统自带的 WebView2 显示 -->
-    <PackageReference Include="Microsoft.Windows.SDK.NET.Ref" Version="10.0.19041.38" />
+    <FrameworkReference Include="Microsoft.Windows.SDK.NET.Ref" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
   </ItemGroup>
 
