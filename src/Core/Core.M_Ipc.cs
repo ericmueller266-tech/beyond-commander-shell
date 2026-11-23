@@ -234,7 +234,7 @@ internal static partial class Core
             if (!isWsKey(key) || !(mode is "keep" or "deep" or "auto")) throw new Exception("设置无效。");
             config.bgModes = new Dictionary<string, string>(config.bgModes ?? new()); if (mode == "auto") config.bgModes.Remove(key); else config.bgModes[key] = mode;
             saveConfig(); push();
-            toast(mode == "keep" ? "这个窗口切走也保持全速。" : mode == "deep" ? "这个窗口在后台会深度静默，消息照常收。" : "这个窗口切走 15 秒后自动省电，消息照常收。", "ok");
+            toast(mode == "keep" ? "这个窗口切走也保持全速。" : mode == "deep" ? "这个窗口在后台会暂停网页脚本，可能暂停实时消息；切回后立即恢复。" : "这个窗口切走 15 秒后自动省电，消息照常收。", "ok");
             return true;
         });
         // R56：右键“随指挥舱启动”

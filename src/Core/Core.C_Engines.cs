@@ -13,7 +13,7 @@ namespace BeyondShell;
 internal static partial class Core
 {
     // ---- HTTP：本机接口不走代理（照 Node 的 fetch）；下载走系统代理（照 Electron 的 net.fetch）
-    static readonly HttpClient httpLocal = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = true, PooledConnectionLifetime = TimeSpan.FromMinutes(2) }) { Timeout = Timeout.InfiniteTimeSpan };
+    static readonly HttpClient httpLocal = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) }) { Timeout = Timeout.InfiniteTimeSpan };
     static readonly HttpClient httpNet = new(new SocketsHttpHandler { UseProxy = true, AllowAutoRedirect = true, MaxAutomaticRedirections = 10 }) { Timeout = Timeout.InfiniteTimeSpan };
 
     sealed class HttpRes { public int status; public bool ok; public string body; public string url; public JsonNode Json() => J.Parse(body); }
@@ -177,10 +177,21 @@ internal static partial class Core
 
     static AdsOpts Q(params (string k, object v)[] q) { var o = new AdsOpts(); foreach (var (k, v) in q) o.query[k] = v; return o; }
 
-    static async Task<JsonNode> adsRequest(string p, AdsOpts o)
+    static string loopbackBase(string value)
     {
+        try
+        {
+            var u = new Uri(value.TrimEnd('/'));
+            if (u.Scheme != Uri.UriSchemeHttp || u.UserInfo.Length != 0) return "";
+            string h = u.Host.ToLowerInvariant();
+            return h is "127.0.0.1" or "localhost" or "::1" ? u.GetLeftPart(UriPartial.Authority) : "";
+        }
+        catch { return ""; }
+    }
+    static async Task<JsonNode> adsRequest(string p, AdsOpts o) {
+        string baseUrl = loopbackBase(engines.adsBase); if (baseUrl == "") throw new Exception("AdsPower 本地接口地址无效，已拒绝请求。");
         long wait = adsLast + 1100 - Now; if (wait > 0) await sleep(wait); adsLast = Now;   // AdsPower：每秒 1 次
-        var ub = new UriBuilder(engines.adsBase + p);
+        var ub = new UriBuilder(baseUrl + p);
         var qs = System.Web.HttpUtility.ParseQueryString(ub.Query);
         foreach (var (k, v) in o.query) qs[k] = v is string s ? s : J.Stringify(v);
         ub.Query = qs.ToString();
@@ -207,7 +218,7 @@ internal static partial class Core
         }
         catch { }
         cands.Add("http://127.0.0.1:50325"); cands.Add("http://local.adspower.net:50325");
-        foreach (var u in cands.Select(x => Regex.Replace(x, "/+$", "")).Distinct())
+        foreach (var u in cands.Select(x => loopbackBase(x)).Where(x => x != "").Distinct())
         {
             try
             {

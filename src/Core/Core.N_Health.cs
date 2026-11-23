@@ -170,7 +170,7 @@ internal static partial class Core
                 id = "bmem", name = "浏览器内存", level = res.guardOn ? "bad" : "ok",
                 text = res.memAt == 0 ? "还没量（每 30 秒量一次）" : (res.guardOn ? "内存快满，已让后台窗口紧急让出内存。" : "") + "浏览器窗口一共占 " + gb(sum) + (top.Count > 0 ? "；最多的：" + string.Join("、", top.Select(t => "「" + (!string.IsNullOrEmpty(t.name) ? t.name : t.type) + "」" + gb(res.mem[t.key].priv))) : ""),
             });
-            int frozen = tabs.Count(t => t.frozen); if (frozen > 0) checks.Add(new { id = "frozen", name = "冻结的窗口", level = "ok", text = frozen + " 个深度静默的窗口已冻结（不占 CPU、不收新消息，切回去马上解冻）" });
+            int frozen = tabs.Count(t => t.frozen); if (frozen > 0) checks.Add(new { id = "frozen", name = "冻结的窗口", level = "warn", text = frozen + " 个深度静默的窗口已冻结，网页脚本和实时消息可能暂停（切回后解冻）" });
         }
         string gpuLast = "";
         if (gpuReset.list.Count > 0 && DateTimeOffset.TryParse(gpuReset.list[0], out var g0)) gpuLast = g0.ToLocalTime().ToString("yyyy/M/d HH:mm:ss");
