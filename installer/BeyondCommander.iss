@@ -13,6 +13,7 @@
 #if PayloadDir == ""
   #define PayloadDir "..\stage"
 #endif
+#define MinimumWebView2Version "120.0.2210.55"
 
 [Setup]
 AppId={{43C1B5CC-4059-4BCC-AEEC-FFD299DAE0E9}
@@ -92,8 +93,19 @@ begin
 end;
 
 function HasWebView2(): Boolean;
+var
+  Version: String;
+  VersionValue, MinimumValue: Int64;
 begin
-  Result := RuntimeRegistered(HKLM32) or RuntimeRegistered(HKCU);
+  Result := False;
+  if not StrToVersion('{#MinimumWebView2Version}', MinimumValue) then Exit;
+  if RuntimeRegistered(HKLM32) or RuntimeRegistered(HKCU) then
+  begin
+    if RegQueryStringValue(HKLM32, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version) or
+       RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version) then
+      if StrToVersion(Trim(Version), VersionValue) then
+        Result := VersionValue >= MinimumValue;
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

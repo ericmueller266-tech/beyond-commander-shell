@@ -115,6 +115,7 @@ jobs:
           if (-not $ok) { throw 'ISCC failed' }
           Get-Item out/BeyondCommander-Setup.exe | Format-List Name, Length
           Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256 | Format-List
+          (Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256).Hash | Set-Content out/installer-sha256.txt
           Copy-Item build-provenance.txt,stage-manifest.txt out -Force
 
       # 授权码生成器（你自己用的小工具，和指挥舱共用同一份授权算法）。不含私钥——私钥单独发你，放在它同目录
@@ -134,7 +135,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
-          gh release create "build-${{ github.run_number }}" "out/BeyondCommander-Setup.exe#出海指挥舱安装包" "signer-publish/BeyondLicenseSigner.exe#授权码生成器（你自己留着用）" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "出海指挥舱 C#版 安装包（第 ${{ github.run_number }} 次编译）" --notes-file dist/release-notes.md --latest
+          gh release create "build-${{ github.run_number }}" "out/BeyondCommander-Setup.exe#出海指挥舱安装包" "out/installer-sha256.txt#安装包 SHA-256" "out/build-provenance.txt#构建来源" "out/stage-manifest.txt#文件构成清单" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "出海指挥舱 C#版 安装包（第 ${{ github.run_number }} 次编译）" --notes-file dist/release-notes.md --latest
 
       # 发布失败时才留一份在 Actions 里（3 天），免得白编
       - uses: actions/upload-artifact@v4
