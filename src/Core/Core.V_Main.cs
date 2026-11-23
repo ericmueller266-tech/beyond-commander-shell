@@ -200,6 +200,7 @@ internal static partial class Core
         Regex.CacheSize = 256;
 
         Js.Init();
+        try { ocrService = new OcrService(); log("ocr", "local service ready"); } catch (Exception e) { log("ocr", "unavailable", e.Message); }
         initConfig();
         try { initAppLock(); }
         catch (Exception e)

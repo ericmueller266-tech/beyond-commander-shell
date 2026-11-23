@@ -200,6 +200,8 @@ internal static partial class Core
                 navDirty = true;
             }
         }
+        try { ocrService?.Dispose(); } catch { }
+        ocrService = null;
         workspaceTray.Dispose();
         foreach (var p in pending.ToList()) p.finishRestore?.Invoke();
         windowGroup?.SetMode("closed"); placementQueue?.Clear();
