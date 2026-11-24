@@ -246,7 +246,7 @@ internal static partial class Core
                     }
                     // R19：显示之前先把左边那圈边框剪掉
                     if ((tab.inL != 0 || tab.inR != 0 || tab.inB != 0 || topInset(tab) != 0) && clipWanted(tab))
-                        clip(tab, new W.RECT { left = 0, top = 0, right = frame.w + tab.inL + tab.inR, bottom = frame.h + topInset(tab) + tab.inB }, (W.GetDpiForWindow(member.hwnd) is uint d && d > 0 ? d : 96) / 96.0, false);
+                        clip(tab, new W.RECT { left = 0, top = 0, right = frame.w + tab.inL + tab.inR, bottom = frame.h + topInset(tab) + tab.inB });
                     timedNative("show " + member.epoch, () => showTab(tab, true));
                     nudgeVisibility(tab);
                     if (pendingActivationId == tab.id) { pendingActivationId = null; if (hostKeyAt < tab.pickedAt) timedNative("activate " + member.epoch, () => activate(tab)); }   // R36：点完左侧马上在搜索框里打字的，不抢焦点

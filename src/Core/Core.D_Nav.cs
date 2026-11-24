@@ -563,7 +563,7 @@ internal static partial class Core
         switch (kind)
         {
             case "native":
-                t.nativeBar = !t.nativeBar; t.clipKey = ""; t.topHAt = 0; log("own bar native", t.type, t.nativeBar ? "shown" : "hidden");
+                unclip(t); t.nativeBar = !t.nativeBar; t.topHAt = 0; log("own bar native", t.type, t.nativeBar ? "shown" : "hidden");
                 layout(); push(); navSoon(300); return true;
             case "go":
                 {

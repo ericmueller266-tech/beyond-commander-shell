@@ -109,7 +109,7 @@ internal static class Bridge
     win: a => call('win', a), quit: () => call('quit'), setBadge: (d, n) => call('setBadge', d, n),
     lockNow: () => call('lockNow'), unlock: pin => call('unlock', String(pin || '')), setLockPin: (pin, current) => call('setLockPin', String(pin || ''), String(current || '')),
     clearLock: current => call('clearLock', String(current || '')), setLockAuto: min => call('setLockAuto', Number(min) || 0), setLockOnSystem: on => call('setLockOnSystem', !!on), setRoundWindow: on => call('setRoundWindow', !!on), setCompatDisplay: on => call('setCompatDisplay', !!on), restartCommander: () => call('restartCommander'),
-    on: (ch, fn) => { if (['state', 'selection', 'toast', 'maximized', 'askQuit', 'unreadTotal', 'capFill', 'imeCover', 'themeCommit', 'navbar', 'pagePointer'].includes(ch)) { if (!listeners.has(ch)) listeners.set(ch, []); listeners.get(ch).push(fn); } },
+    on: (ch, fn) => { if (['state', 'selection', 'toast', 'maximized', 'askQuit', 'unreadTotal', 'imeCover', 'themeCommit', 'navbar', 'pagePointer'].includes(ch)) { if (!listeners.has(ch)) listeners.set(ch, []); listeners.get(ch).push(fn); } },
   };
   // 无边框窗口的拖动：照 Electron 的 -webkit-app-region。按住可拖的区域，交给主程序做系统拖动（双击 = 最大化 / 还原）
   const region = el => {
@@ -121,6 +121,31 @@ internal static class Bridge
     return '';
   };
   const editable = el => !!(el && el.closest && el.closest('input, textarea, select, button, a, [contenteditable=""], [contenteditable="true"]'));
+  let sizing = null, resizeFrame = 0;
+  window.addEventListener('pointerdown', ev => {
+    const handle = ev.target.closest?.('#windowTopResize');
+    if (!handle || sizing || ev.button !== 0 || !ev.isPrimary) return;
+    handle.setPointerCapture(ev.pointerId);
+    sizing = { id: ev.pointerId, x: ev.screenX, y: ev.screenY, dx: 0, dy: 0 };
+    post({ c: '__resizeTop', a: ['begin', ev.pointerId, ev.target.dataset.edge || 'top'] });
+    ev.preventDefault();
+  }, true);
+  window.addEventListener('pointermove', ev => {
+    if (sizing?.id !== ev.pointerId) return;
+    sizing.dx = ev.screenX - sizing.x; sizing.dy = ev.screenY - sizing.y;
+    if (!resizeFrame) resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      if (sizing) post({ c: '__resizeTop', a: ['move', sizing.id, sizing.dx, sizing.dy] });
+    });
+  }, true);
+  function finishResize(ev) {
+    if (!sizing || (ev.pointerId != null && ev.pointerId !== sizing.id)) return;
+    if (ev.type === 'pointerup') { sizing.dx = ev.screenX - sizing.x; sizing.dy = ev.screenY - sizing.y; }
+    cancelAnimationFrame(resizeFrame); resizeFrame = 0;
+    post({ c: '__resizeTop', a: ['end', sizing.id, sizing.dx, sizing.dy] });
+    sizing = null;
+  }
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) window.addEventListener(name, finishResize, true);
   window.addEventListener('mousedown', ev => {
     if (ev.button !== 0 || ev.defaultPrevented || editable(ev.target) || region(ev.target) !== 'drag') return;
     if (ev.detail === 2) { post({ c: '__drag', a: ['dbl'] }); ev.preventDefault(); return; }

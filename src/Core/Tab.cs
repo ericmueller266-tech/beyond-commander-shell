@@ -81,10 +81,7 @@ internal sealed class Tab
     public JsonNode vpInfo;
     public Rc liftExpectR;
 
-    // ---- 标题栏右上角那块（剪掉的按钮区）
-    public int? capH;
-    public double capK;
-    public int capTries;
+    // 浏览器主题采样
     public string capColorS;
     public bool? capFgB;
     public string capTheme;
@@ -123,7 +120,8 @@ internal sealed class Tab
     public HashSet<string> boundPins;
 
     // ---- 其它
-    public long unreadZeroSince;
+    public long unreadRevision;
+    public bool unreadQueued, unreadReading;
     public long themeWrongAt;
     public long? themeCheckFor;
     public (string key, long at)? lastFixV;

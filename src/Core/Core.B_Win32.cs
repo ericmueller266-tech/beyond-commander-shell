@@ -89,12 +89,14 @@ internal static partial class Core
         // 还原保存的样式时去掉“最小化/最大化/可见/子窗口”这些状态位，状态交给 ShowWindow 处理
         public static long savedStyle(long st, nint child) => (st & ~(WS_VISIBLE | WS_MINIMIZE | WS_MAXIMIZE | WS_CHILD)) | (style(child) & WS_VISIBLE);
 
+        static long nativeButtonsToRemove(nint child) => cls(child).StartsWith("Chrome_WidgetWin", StringComparison.Ordinal) ? 0 : WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+
         // ---- 停靠
         public static void dock(nint child, nint host)
         {
             W.ShowWindow(child, W.SW.HIDE);
             if (W.IsZoomed(child) || W.IsIconic(child)) { W.ShowWindow(child, W.SW.SHOWNOACTIVATE); W.ShowWindow(child, W.SW.HIDE); }   // 最小化/最大化的先还原
-            long st = (style(child) & ~(WS_CHILD | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)) | WS_POPUP;
+            long st = (style(child) & ~(WS_CHILD | WS_CAPTION | WS_THICKFRAME | nativeButtonsToRemove(child))) | WS_POPUP;
             W.SetStyle(child, st);
             W.SetExStyle(child, exstyle(child) & ~WS_EX_APPWINDOW);   // 归属指挥舱后不进任务栏 / Alt+Tab
             W.SetOwner(child, host);                                  // 归属：跟着指挥舱最小化、永远在指挥舱上面
@@ -135,7 +137,7 @@ internal static partial class Core
             int inR = eg.r != 0 ? eg.r : inL, inB = eg.b != 0 ? eg.b : inL;
             if (r != null) W.SetWindowPos(child, 0, 0, 0, Math.Max(50, r.w + inL + inR), Math.Max(50, r.h + top + inB), W.SWP.NOZORDER | W.SWP.NOACTIVATE | W.SWP.NOMOVE);
             long st = style(child);
-            st = (st & ~(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX)) | WS_CHILD;
+            st = (st & ~(WS_POPUP | WS_CAPTION | WS_THICKFRAME | nativeButtonsToRemove(child))) | WS_CHILD;
             W.SetStyle(child, st);
             long ex = (exstyle(child) & ~WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW;      // 不进任务栏 / Alt+Tab
             W.SetExStyle(child, ex);

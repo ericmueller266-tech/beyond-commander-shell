@@ -40,6 +40,16 @@ internal sealed class MainForm : Form
 
     int Scale(int v) => (int)Math.Round(v * (DeviceDpi / 96.0));
 
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.Style &= ~(int)W.WS_CAPTION;
+            return cp;
+        }
+    }
+
     public bool IsDestroyed => destroyed || IsDisposed;
     public bool IsMinimized => WindowState == FormWindowState.Minimized;
     public bool IsMaximized => WindowState == FormWindowState.Maximized;
@@ -89,7 +99,7 @@ internal sealed class MainForm : Form
             if (!e.Uri.StartsWith("https://beyond.ui/", StringComparison.OrdinalIgnoreCase)) { e.Cancel = true; Log.Write("ui navigation blocked"); }
         };
         core.NavigationCompleted += (_, e) => { UiReady = true; Core.OnUiLoaded(); };
-        core.ProcessFailed += (_, e) => Core.OnUiProcessFailed(e.ProcessFailedKind.ToString(), e.ExitCode);
+        core.ProcessFailed += (_, e) => { EndTopResize(); Core.OnUiProcessFailed(e.ProcessFailedKind.ToString(), e.ExitCode); };
         core.Navigate("https://beyond.ui/index.html");
     }
 
@@ -184,6 +194,7 @@ internal sealed class MainForm : Form
         try { m = JsonNode.Parse(e.WebMessageAsJson); } catch { return; }
         string c = J.Str(J.Get(m, "c"));
         var args = new A(J.Get(m, "a") as JsonArray);
+        if (c == "__resizeTop") { ResizeTop(args); return; }
         if (c == "__drag") { StartDrag(args.S(0)); return; }
         if (c == "__key") { Core.OnHostKey(args[0]); return; }
         if (c == "__perf") { Perf.Page(args.N0(0)); return; }
@@ -200,13 +211,55 @@ internal sealed class MainForm : Form
         Perf.Ipc(c ?? "?", waited, Perf.Ms(t0));
     }
 
+    int? resizePointer;
+    Rectangle resizeOrigin;
+    double resizeScale;
+    string resizeEdge;
+
+    void ResizeTop(A args)
+    {
+        int pointer = (int)args.N0(1);
+        string action = args.S(0);
+        if (action == "begin")
+        {
+            if (WindowState != FormWindowState.Normal || resizePointer.HasValue) return;
+            resizePointer = pointer;
+            resizeOrigin = Bounds;
+            resizeScale = ScaleFactor;
+            resizeEdge = args.S(2);
+            Core.OnEnterSizeMove();
+            return;
+        }
+        if (resizePointer != pointer || action is not ("move" or "end")) return;
+        if (WindowState == FormWindowState.Normal)
+        {
+            int dx = (int)Math.Round(args.N0(2) * resizeScale), dy = (int)Math.Round(args.N0(3) * resizeScale);
+            int top = Math.Min(resizeOrigin.Top + dy, resizeOrigin.Bottom - MinimumSize.Height);
+            int left = resizeEdge == "top-left" ? Math.Min(resizeOrigin.Left + dx, resizeOrigin.Right - MinimumSize.Width) : resizeOrigin.Left;
+            int right = resizeEdge == "top-right" ? Math.Max(resizeOrigin.Right + dx, resizeOrigin.Left + MinimumSize.Width) : resizeOrigin.Right;
+            var target = Rectangle.FromLTRB(left, top, right, resizeOrigin.Bottom);
+            if (Bounds != target) Bounds = target;
+        }
+        if (action == "end") EndTopResize();
+    }
+
+    void EndTopResize()
+    {
+        if (!resizePointer.HasValue) return;
+        resizePointer = null;
+        Core.OnExitSizeMove();
+    }
+
     void StartDrag(string how)
     {
         if (how == "dbl") { ToggleMaximize(); return; }
         try
         {
+            if (!W.GetCursorPos(out var pointer)) return;
+            nint at = (ushort)pointer.x | ((int)(ushort)pointer.y << 16);
             W.ReleaseCapture();
-            W.SendMessageW(Handle, W.WM_NCLBUTTONDOWN, W.HTCAPTION, 0);
+            // Leave the WebView2 callback before Windows enters its modal sizing loop.
+            W.PostMessageW(Handle, W.WM_NCLBUTTONDOWN, W.HTCAPTION, at);
         }
         catch { }
     }
@@ -227,7 +280,7 @@ internal sealed class MainForm : Form
         WM_NCACTIVATE = 0x0086, WM_SETTINGCHANGE = 0x001A, WM_DISPLAYCHANGE = 0x007E, WM_DPICHANGED = 0x02E0;
 
     [StructLayout(LayoutKind.Sequential)]
-    struct NCCALCSIZE_PARAMS { public W.RECT r0, r1, r2; public nint lppos; }
+    struct MINMAXINFO { public W.POINT reserved, maxSize, maxPosition, minTrackSize, maxTrackSize; }
     [StructLayout(LayoutKind.Sequential)]
     struct WINDOWPOS { public nint hwnd, after; public int x, y, cx, cy; public uint flags; }
     const int WM_WINDOWPOSCHANGING = 0x0046;
@@ -249,27 +302,52 @@ internal sealed class MainForm : Form
     {
         switch (m.Msg)
         {
-            case WM_NCCALCSIZE:
-                if (m.WParam != 0)
+            case 0x0084: // WM_NCHITTEST: the custom caption leaves sizing to this window.
+                if (!W.IsZoomed(Handle) && W.GetWindowRect(Handle,out var bounds))
                 {
-                    var p = Marshal.PtrToStructure<NCCALCSIZE_PARAMS>(m.LParam);
-                    uint dpi = 96; try { dpi = W.GetDpiForWindow(Handle); } catch { }
-                    int fx = W.GetSystemMetricsForDpi(32 /*SM_CXSIZEFRAME*/, dpi) + W.GetSystemMetricsForDpi(92 /*SM_CXPADDEDBORDER*/, dpi);
-                    int fy = W.GetSystemMetricsForDpi(33 /*SM_CYSIZEFRAME*/, dpi) + W.GetSystemMetricsForDpi(92, dpi);
-                    if (W.IsZoomed(Handle))
+                    long packed = (long)m.LParam;
+                    int x = unchecked((short)packed), y = unchecked((short)(packed >> 16));
+                    uint dpi = W.GetDpiForWindow(Handle);
+                    int edge = Math.Max(4,W.GetSystemMetricsForDpi(33,dpi)+W.GetSystemMetricsForDpi(92,dpi));
+                    bool top=y<bounds.top+edge, bottom=y>=bounds.bottom-edge;
+                    if((top||bottom)&&x>=bounds.left&&x<bounds.right&&y>=bounds.top&&y<bounds.bottom)
                     {
-                        // 最大化时窗口比屏幕大一圈边框：四边都缩回来，内容不被切掉
-                        p.r0.left += fx; p.r0.right -= fx; p.r0.top += fy; p.r0.bottom -= fy;
+                        bool left=x<bounds.left+edge,right=x>=bounds.right-edge;
+                        m.Result=top?(left?13:right?14:12):(left?16:right?17:15);
+                        return;
                     }
-                    else
+                }
+                break;
+            case WM_GETMINMAXINFO:
+                {
+                    base.WndProc(ref m);
+                    var info = new W.MONITORINFO { cbSize = (uint)Marshal.SizeOf<W.MONITORINFO>() };
+                    if (W.GetMonitorInfoW(W.MonitorFromWindow(m.HWnd, 2), ref info))
                     {
-                        p.r0.left += fx; p.r0.right -= fx; p.r0.bottom -= fy;   // 顶上不留（没有标题栏）
+                        var limits = Marshal.PtrToStructure<MINMAXINFO>(m.LParam);
+                        limits.maxPosition = new W.POINT { x = info.rcWork.left - info.rcMonitor.left, y = info.rcWork.top - info.rcMonitor.top };
+                        limits.maxSize = new W.POINT { x = info.rcWork.right - info.rcWork.left, y = info.rcWork.bottom - info.rcWork.top };
+                        Marshal.StructureToPtr(limits, m.LParam, false);
                     }
-                    Marshal.StructureToPtr(p, m.LParam, false);
+                    return;
+                }
+            case WM_NCCALCSIZE:
+                {
+                    // Both message forms begin with the proposed client RECT.
+                    if (!W.IsZoomed(m.HWnd))
+                    {
+                        var client = Marshal.PtrToStructure<W.RECT>(m.LParam);
+                        uint dpi = W.GetDpiForWindow(m.HWnd);
+                        int padding = W.GetSystemMetricsForDpi(92, dpi);
+                        int side = W.GetSystemMetricsForDpi(32, dpi) + padding;
+                        client.left += side;
+                        client.right -= side;
+                        client.bottom -= W.GetSystemMetricsForDpi(33, dpi) + padding;
+                        Marshal.StructureToPtr(client, m.LParam, false);
+                    }
                     m.Result = 0;
                     return;
                 }
-                break;
             case (int)W.WM_INPUTLANGCHANGE:
                 base.WndProc(ref m);
                 Core.OnInputLangChange((long)m.WParam, (long)m.LParam);
@@ -339,6 +417,7 @@ internal sealed class MainForm : Form
     }
 
     protected override void OnMove(EventArgs e) { base.OnMove(e); Core.OnHostMovedOrResized(false); }
+    protected override void OnDeactivate(EventArgs e) { EndTopResize(); base.OnDeactivate(e); }
     protected override void OnActivated(EventArgs e) { base.OnActivated(e); Core.OnMainFocus(); }
     protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); Core.OnHostMovedOrResized(false); }
 

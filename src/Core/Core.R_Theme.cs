@@ -69,6 +69,8 @@ internal static partial class Core
         {
             string method = J.Str(J.Get(m, "method"));
             var p = J.Get(m, "params");
+            if (((method is "Target.targetInfoChanged" or "Target.targetCreated") && J.S(J.Get(p, "targetInfo"), "type") == "page") ||
+                method == "Target.targetDestroyed") unreadTargetChanged(cdp);
             if (method == "Target.attachedToTarget" && J.Str(J.At(p, "targetInfo", "type")) == "page")
             {
                 string sid = J.Str(J.Get(p, "sessionId")); cdp.pages.Add(sid); cdp.pageTarget[sid] = J.Str(J.At(p, "targetInfo", "targetId")); Js.Fire(emulate(cdp, sid));
@@ -84,6 +86,7 @@ internal static partial class Core
                 if (!string.IsNullOrEmpty(target)) setTimeout(() => { foreach (var (s2, t2) in cdp.pageTarget.ToList()) if (t2 == target && cdp.pages.Contains(s2)) Js.Fire(emulate(cdp, s2)); }, 30);
             }
         });
+        Js.Fire(Js.Catch(cdp.Send("Target.setDiscoverTargets", new { discover = true, filter = new[] { new { type = "page" } } }, 4000)));
         // R66：只挂网页。旧内核不认 filter 就按老办法
         try { await cdp.Send("Target.setAutoAttach", new { autoAttach = true, waitForDebuggerOnStart = false, flatten = true, filter = new[] { new { type = "page" } } }, 8000); }
         catch
@@ -433,7 +436,7 @@ internal static partial class Core
     static long themePaintSerial;
     static readonly Dictionary<long, Action<bool>> themePaintWaiters = new();
 
-    static Task<bool> commitThemePaint(string mode, JsonObject state, JsonObject caption)
+    static Task<bool> commitThemePaint(string mode, JsonObject state)
     {
         if (mainWin == null || mainWin.IsDestroyed) return Task.FromResult(false);
         long token = ++themePaintSerial;
@@ -441,16 +444,16 @@ internal static partial class Core
         JsTimer timer = null;
         themePaintWaiters[token] = value => { clearTimeout(timer); tcs.TrySetResult(value); };
         timer = setTimeout(() => { themePaintWaiters.Remove(token); tcs.TrySetResult(false); }, 1500);
-        mainWin.Send("themeCommit", new JsonObject { ["token"] = token, ["theme"] = mode, ["state"] = state, ["caption"] = caption?.DeepClone() });
+        mainWin.Send("themeCommit", new JsonObject { ["token"] = token, ["theme"] = mode, ["state"] = state });
         return tcs.Task;
     }
 
     static async Task presentTheme(string mode, JsonObject result, ThemeOpts options)
     {
         options.check();
-        result["paintConfirmed"] = await commitThemePaint(mode, snapshot(), null);
+        result["paintConfirmed"] = await commitThemePaint(mode, snapshot());
         options.check();
-        themeCaption = null;
+        sampledThemeColor = null;
         var t = activeTab();
         bool current() => !options.signal.Aborted && activeTab() == t && validThemeWindow(t) && !quitting && !away() && !awaitingHostRect;
         if (current() && !t.loose && !W.IsHungAppWindow(t.hwnd))
@@ -468,33 +471,31 @@ internal static partial class Core
                 }
                 showTab(t, true); nudgeVisibility(t);
                 await sleep(120);
-                if (current() && clipWanted(t))
+                if (current() && clipWanted(t) && topInset(t) == 0)
                 {
                     double k = (W.GetDpiForWindow(t.hwnd) is uint d && d > 0 ? d : 96) / 96.0;
-                    if (t.capH == null || t.capH == 0) { t.capH = R(42 * k); t.capK = k; }
                     W.GetWindowRect(t.hwnd, out var rc);
-                    var point = new W.POINT { x = rc.right - (R(CAP_W * k) + 2) - R(4 * k), y = rc.top + R(2 * k) };
+                    var point = new W.POINT { x = rc.right - R(144 * k), y = rc.top + R(2 * k) };
                     string previousColor = null; int stableSamples = 0;
                     for (int attempt = 0; attempt < 8; attempt++)
                     {
                         if (!current()) break;
-                        themeCaption = null;
+                        sampledThemeColor = null;
                         await themeCurtain.sample(point, () => updateCaptionAsync(true, true), options);
                         if (!current()) break;
-                        if (themeCaption != null && t.capTheme == mode) { string col = J.Str(themeCaption["color"]); stableSamples = col == previousColor ? stableSamples + 1 : 1; previousColor = col; if (stableSamples >= 2) break; }
+                        if (sampledThemeColor != null && t.capTheme == mode) { string col = sampledThemeColor; stableSamples = col == previousColor ? stableSamples + 1 : 1; previousColor = col; if (stableSamples >= 2) break; }
                         await sleep(40);
                     }
-                    result["captionConfirmed"] = themeCaption != null && t.capTheme == mode && stableSamples >= 2;
+                    result["captionConfirmed"] = sampledThemeColor != null && t.capTheme == mode && stableSamples >= 2;
                 }
                 options.check();
                 if (validThemeWindow(t) && (overlay || !current())) showTab(t, false);
             }
         }
         options.check();
-        result["paintConfirmed"] = (await commitThemePaint(mode, null, themeCaption)) && J.IsTrue(result["paintConfirmed"]);
+        result["paintConfirmed"] = (await commitThemePaint(mode, null)) && J.IsTrue(result["paintConfirmed"]);
         options.check();
         lastThemeTransition = new JsonObject { ["scheme"] = mode, ["stage"] = "complete", ["nativeFailures"] = result["failures"]?.DeepClone(), ["pageFailures"] = result["pageFailures"]?.DeepClone(), ["paintConfirmed"] = result["paintConfirmed"]?.DeepClone(), ["captionConfirmed"] = !J.IsFalse(result["captionConfirmed"]) };
-        capFillKey = themeCaption != null ? themeCaption.ToJsonString(J.Opts) : "";
     }
 
     static ThemeCurtain themeCurtain;
@@ -505,7 +506,7 @@ internal static partial class Core
             options.check();
             if (quitting || mainWin == null || mainWin.IsDestroyed) throw new Exception("theme-owner-closed");
             abortThemePreps("theme-manual-transition");
-            themeSyncBusy = true; themeCaption = null; windowGroup?.Cancel(); placementQueue?.Clear();
+            themeSyncBusy = true; sampledThemeColor = null; windowGroup?.Cancel(); placementQueue?.Clear();
             foreach (var t in tabs.ToList()) if (t.frozen) await setFrozen(t, false);   // R60：冻着的网页换不了主题：先解冻
             themeCurtain ??= new ThemeCurtain(mainWin);
             await themeCurtain.begin(themeValue(), options);

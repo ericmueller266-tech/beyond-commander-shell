@@ -212,7 +212,6 @@ internal static partial class Core
         busyBackoff(x); return false;
     }
 
-    static bool captionRefreshQueued;
     // R68 C#：layout 里面又（经别的函数）当场调回 layout：正常最多套一两层。套到 6 层就是兜不住的循环了：
     // 不再往里套，记一笔（带调用链），16 毫秒后再摆一次；栈快用完时（tooDeep）也一样
     static int layoutDepth; static bool layoutRetryQueued; static long layoutNestLogAt;
@@ -239,11 +238,6 @@ internal static partial class Core
     {
         // 切主题期间由主题事务管显示，改大小 / 状态的消息不能把窗口重新嵌回或停放
         if (themeSyncBusy) return;
-        if (!captionRefreshQueued)
-        {
-            captionRefreshQueued = true;
-            setTimeout(() => { captionRefreshQueued = false; updateCaption(true); }, 0);
-        }
         var t = activeTab();
         // 后台窗口已经藏好的不再重复发“隐藏”
         foreach (var x in tabs) if (x != t)
@@ -358,7 +352,7 @@ internal static partial class Core
         var want = embedFrame(t, r);
         if (Math.Abs(x - want.x) > 2 || Math.Abs(y - want.y) > 2 || w < want.w - 2 || h < want.h - 2) { placeTab(t, r); return; }
         // R19：左边框剪掉了没有（浏览器偶尔会自己把窗口区域重置掉）：没剪就当场补上
-        if ((t.inL != 0 || t.inR != 0 || t.inB != 0 || topInset(t) != 0) && clipWanted(t)) clip(t, rc, (W.GetDpiForWindow(t.hwnd) is uint d && d > 0 ? d : 96) / 96.0, false);
+        if ((t.inL != 0 || t.inR != 0 || t.inB != 0 || topInset(t) != 0) && clipWanted(t)) clip(t, rc);
         t.settled = true;
     }
 

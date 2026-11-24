@@ -198,33 +198,89 @@ internal static partial class Core
         return Regex.IsMatch(title ?? "", @"^\s*[(\[]\s*[•●]\s*[)\]]") ? 1 : 0;
     }
 
-    static async Task<List<string>> pageTitles(Tab t)
+    static int? targetUnread(JsonNode inventory)
     {
-        try
+        if (inventory is not JsonArray pages) return null;
+        var targets = pages.Where(p => J.S(p, "type") == "page").ToList();
+        if (targets.Count == 0) return null;
+        int total = 0;
+        foreach (var page in targets)
         {
-            var conn = (t.type == "chrome" && t.pipe != null) ? t.pipe : ((t.type is "ads" or "bit") && t.cdp != null) ? t.cdp : null;
-            if (conn != null)
-            {
-                try
-                {
-                    var r = await conn.Send("Target.getTargets", new { }, 3000);
-                    return J.Items(J.Get(r, "targetInfos")).Where(x => J.Str(J.Get(x, "type")) == "page").Select(x => J.Str(J.Get(x, "title"))).ToList();
-                }
-                catch { if (t.type == "chrome") throw; }   // ADS / 比特：调试连接断了，下面退回 HTTP
-            }
-            if ((t.type is "ads" or "bit") && t.port != 0)
-            {
-                var res = await fetch($"http://127.0.0.1:{t.port}/json/list", timeoutMs: 2500);
-                var list = J.Parse(res.body);
-                return J.Items(list).Where(x => J.Str(J.Get(x, "type")) == "page").Select(x => J.Str(J.Get(x, "title"))).ToList();
-            }
+            total += titleCount(J.S(page, "title"));
         }
-        catch { }
-        return W.IsWindow(t.hwnd) ? new List<string> { Regex.Replace(win32.title(t.hwnd), " - (Google Chrome|SunBrowser|BitBrowser|比特浏览器)$", "") } : new List<string>();
+        return total;
     }
 
-    static int unreadTotal; static bool unreadBusy;
-    static readonly List<(int n, long at)> unreadShown = new();      // 最近 1 分钟里显示过的未读总数
+    static async Task<int?> readUnread(Tab t)
+    {
+        var conn = navConn(t);
+        if (conn != null && !conn.Closed)
+        {
+            try { return targetUnread(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos")); }
+            catch { }
+        }
+        if ((t.type is "ads" or "bit") && t.port != 0)
+        {
+            var res = await fetch($"http://127.0.0.1:{t.port}/json/list", timeoutMs: 2500);
+            return targetUnread(J.Parse(res.body));
+        }
+        if (isBrowserTab(t) || !W.IsWindow(t.hwnd)) return null;
+        return titleCount(win32.title(t.hwnd));
+    }
+
+    static int unreadTotal;
+    static bool unreadBusy;
+    static readonly List<(int n, long at)> unreadShown = new();
+
+    static void queueUnread(Tab t)
+    {
+        if (t.unreadQueued) return;
+        t.unreadQueued = true;
+        setTimeout(() => { t.unreadQueued = false; Js.Fire(refreshUnread(t)); }, 120);
+    }
+
+    static void unreadTargetChanged(Cdp conn)
+    {
+        var t = tabs.FirstOrDefault(tab => navConn(tab) == conn);
+        if (t == null) return;
+        t.unreadRevision++;
+        queueUnread(t);
+    }
+
+    static JsTimer unreadPushTimer;
+    static void publishUnread()
+    {
+        if (unreadPushTimer != null) return;
+        unreadPushTimer = setTimeout(() => {
+            unreadPushTimer = null;
+            if (mainWin == null || mainWin.IsDestroyed) return;
+            updateUnreadIndicator(Now);
+            push();
+        }, 60);
+    }
+
+    static async Task refreshUnread(Tab t)
+    {
+        if (!tabs.Contains(t) || t.unreadReading || quitting) return;
+        if (t.frozen && t != activeTab()) return;
+        t.unreadReading = true;
+        var revision = t.unreadRevision;
+        try
+        {
+            var count = await readUnread(t);
+            if (revision == t.unreadRevision && tabs.Contains(t) && count.HasValue && count.Value != t.unread)
+            {
+                t.unread = count.Value;
+                publishUnread();
+            }
+        }
+        catch { } // Keep the last confirmed count while the browser is reconnecting.
+        finally
+        {
+            t.unreadReading = false;
+            if (revision != t.unreadRevision && tabs.Contains(t)) queueUnread(t);
+        }
+    }
 
     static async Task pollUnread()
     {
@@ -232,30 +288,13 @@ internal static partial class Core
         unreadBusy = true;
         try
         {
-            bool changed = false;
-            var list = tabs.Where(t => t.type != "adsui").ToList();
-            // R65：冻结着的后台窗口网页不动、标题也不会变，不去问它
-            var counts = await Bounded.Map(list, 3, async (t, _) => (t.frozen && t != activeTab()) ? t.unread : (await pageTitles(t)).Sum(titleCount));
-            // R27：没在看的窗口，未读数突然变成 0 先不当真（最多等 15 秒）
-            long now = Now; var seen = away() ? null : activeTab();
-            for (int i = 0; i < list.Count; i++)
-            {
-                var t = list[i];
-                if (!tabs.Contains(t)) continue;
-                int n = counts[i];
-                if (n == 0 && t.unread > 0 && t != seen)
-                {
-                    if (t.unreadZeroSince == 0) t.unreadZeroSince = now;
-                    if (now - t.unreadZeroSince < 15000) n = t.unread;
-                }
-                else t.unreadZeroSince = 0;
-                if (n != t.unread) { t.unread = n; changed = true; }
-            }
-            updateUnreadIndicator(now);
-            if (changed) push();
+            await Bounded.Map(tabs.Where(t => t.type != "adsui").ToList(), 3, async (t, _) => {
+                await refreshUnread(t);
+                return true;
+            });
+            updateUnreadIndicator(Now);
         }
-        catch (Exception e) { log("unread", e.Message); }
-        unreadBusy = false;
+        finally { unreadBusy = false; }
     }
 
     static void updateUnreadIndicator(long now, bool preferenceChanged = false)

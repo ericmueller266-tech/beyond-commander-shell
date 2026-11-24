@@ -150,7 +150,7 @@ internal static partial class Core
         if (refreshTopH(t)) { placeLiftedNow(t); return; }
         var e = t.liftExpectR;
         if (e != null && (Math.Abs(rc.left - e.x) > 2 || Math.Abs(rc.top - e.y) > 2 || Math.Abs(rc.right - rc.left - e.w) > 2 || Math.Abs(rc.bottom - rc.top - e.h) > 2)) { placeLiftedNow(t); return; }
-        if ((t.inL != 0 || t.inR != 0 || t.inB != 0 || topInset(t) != 0) && clipWanted(t)) clip(t, rc, (W.GetDpiForWindow(t.hwnd) is uint d && d > 0 ? d : 96) / 96.0, false);
+        if ((t.inL != 0 || t.inR != 0 || t.inB != 0 || topInset(t) != 0) && clipWanted(t)) clip(t, rc);
     }
 
     // 每一圈（0.05 秒）看一眼：该浮起的浮起，该放回的放回
