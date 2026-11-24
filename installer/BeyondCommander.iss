@@ -77,7 +77,7 @@ Type: files; Name: "{app}\Signal-web\test-device-policy.ps1"
 Type: files; Name: "{app}\Signal-web\device-policy.json"
 
 [Run]
-Filename: "{app}\{#ExeName}"; Description: "打开出海指挥舱"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#ExeName}"; Description: "打开出海指挥舱"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent; Check: CanOpenCommander
 
 [UninstallDelete]
 ; 界面组件（WebView2）的缓存，不是你的资料
@@ -230,6 +230,11 @@ end;
 function GetCustomSetupExitCode(): Integer;
 begin
   if BridgeFailed then Result := 1 else Result := 0;
+end;
+
+function CanOpenCommander(): Boolean;
+begin
+  Result := not BridgeFailed;
 end;
 
 // ---- 找电脑上原来的指挥舱（旧版不是用这个安装包装的）：桌面 / 开始菜单快捷方式指向的、文件夹里有 resources\app\ui 的

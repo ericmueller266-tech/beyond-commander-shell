@@ -8,13 +8,37 @@ if ($PSVersionTable.PSVersion.Major -le 5) {
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;
+using System.Text;
 public static class CommanderSetupWindow {
+    private delegate bool Visitor(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(Visitor visitor, IntPtr data);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-    public static extern IntPtr FindWindow(string cls, string caption);
+    private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int count);
     [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll", SetLastError=true)]
     public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
+    public static bool RequestExit(int pid) {
+        bool sent = false;
+        EnumWindows(delegate(IntPtr hwnd, IntPtr data) {
+            uint owner;
+            GetWindowThreadProcessId(hwnd, out owner);
+            if (owner != pid) return true;
+            var text = new StringBuilder(128);
+            GetWindowText(hwnd, text, text.Capacity);
+            switch (text.ToString()) {
+                case "Beyond 出海指挥舱":
+                    sent = PostMessage(hwnd, 0x16, new IntPtr(1), new IntPtr(1));
+                    break;
+                case "激活 · 出海指挥舱":
+                    sent = PostMessage(hwnd, 0x10, IntPtr.Zero, IntPtr.Zero);
+                    break;
+            }
+            return !sent;
+        }, IntPtr.Zero);
+        return sent;
+    }
 }
 '@
 $session = (Get-Process -Id $PID).SessionId
@@ -24,18 +48,9 @@ if (!$targets.Count) { exit 0 }
 $deadline = [DateTime]::UtcNow.AddSeconds(65)
 $requested = @{}
 do {
-    foreach ($caption in @('Beyond 出海指挥舱','激活 · 出海指挥舱')) {
-        $window = [CommanderSetupWindow]::FindWindow($null, $caption)
-        if ($window -eq [IntPtr]::Zero) { continue }
-        [uint32]$owner = 0
-        [void][CommanderSetupWindow]::GetWindowThreadProcessId($window, [ref]$owner)
-        $target = $targets | Where-Object { $_.Id -eq $owner -and !$_.HasExited }
-        if (!$target -or $requested[$target.Id]) { continue }
-        # Existing releases handle ENDSESSION_CLOSEAPP through their workspace shutdown path.
-        if ($caption -eq 'Beyond 出海指挥舱') {
-            $sent = [CommanderSetupWindow]::PostMessage($window,0x16,[IntPtr]1,[IntPtr]1)
-        } else { $sent = [CommanderSetupWindow]::PostMessage($window,0x10,[IntPtr]::Zero,[IntPtr]::Zero) }
-        if ($sent) { $requested[$target.Id] = $true }
+    foreach ($target in $targets) {
+        if ($target.HasExited -or $requested[$target.Id]) { continue }
+        if ([CommanderSetupWindow]::RequestExit($target.Id)) { $requested[$target.Id] = $true }
     }
     if (!@($targets | Where-Object { !$_.HasExited }).Count) { exit 0 }
     Start-Sleep -Milliseconds 250
