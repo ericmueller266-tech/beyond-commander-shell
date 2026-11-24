@@ -3,7 +3,8 @@ if (location.protocol === "https:" && (location.hostname === "web.whatsapp.com" 
 (async () => {
 const __NS = 'crm';
 // R31：页面里已经有一份在跑就不再跑（后台补装时据此判断）
-if ((globalThis.__btLoaded ||= {}).crm) return;
+// 上次初始化失败（标记为 'failed'）的允许重新跑一遍
+if ((globalThis.__btLoaded ||= {}).crm && globalThis.__btLoaded.crm !== 'failed') return;
 globalThis.__btLoaded.crm = Date.now();
 const __btWrite = async request => {
   const result = await chrome.runtime.sendMessage({channel:'__bt_store_v41',request});

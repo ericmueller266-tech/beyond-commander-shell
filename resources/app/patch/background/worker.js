@@ -272,32 +272,51 @@ const loadedKey = g => g.world === 'MAIN' ? (g.js.some(f => /send-guard/.test(f)
 const checking = new Map(), failedTabs = new Set();
 // Only a Boolean crosses the extension boundary. Page URLs and chat contents stay private.
 globalThis.btPatchPagesNeedAttention = () => failedTabs.size > 0;
+// 这些情况不是补丁坏了，只是页面此刻没法装：没加载完、断网出错页、被浏览器冻结或丢弃、标签已关。等页面好了再装，不算失败。
+const TRANSIENT = /error page|no tab|no frame|frame.*(removed|not found)|frozen|discarded|prerender|back.?forward|not.*ready|document.*(unload|not)|no document|tab was closed|receiving end/i;
+const RETRY_MS = [3000, 10000, 30000];
 async function ensureScripts(tabId, url, attempt = 0) {
   if (tabId == null) return;
   const ticket = {};
   checking.set(tabId, ticket);
-  let eligible = false;
+  let eligible = false, transient = false;
   try {
-    url = url || (await chrome.tabs.get(tabId)).url;
+    const tab = await chrome.tabs.get(tabId);
+    url = url || tab.url;
     const wanted = groups().filter(g => loadedKey(g) && matches(g, url));
     if (!wanted.length) { if (checking.get(tabId) === ticket) failedTabs.delete(tabId); return; }
     eligible = true;
+    // 冻结 / 丢弃的后台标签不去叫醒，等切回来（onActivated）再查；还在加载的等加载完（onCompleted）
+    if (tab.discarded || tab.frozen) { failedTabs.delete(tabId); return; }
+    if (tab.status !== 'complete') { transient = true; throw Error('not ready'); }
     const [probe] = await chrome.scripting.executeScript({target:{tabId,frameIds:[0]},world:'ISOLATED',
       func:() => ({url:location.href,loaded:Object.keys(globalThis.__btLoaded||{}),failed:Object.entries(globalThis.__btLoaded||{}).filter(([,status])=>status==='failed').map(([key])=>key),guard:!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true}))})});
-    if (!probe?.result) throw Error('no document');
+    if (!probe?.result) { transient = true; throw Error('no document'); }
+    const page = probe.result;
+    if (!/^https?:/.test(page.url)) { failedTabs.delete(tabId); return; }   // 出错页 / 空白页
+    let initFailed = false;
     for (const g of wanted) {
       if (checking.get(tabId) !== ticket) return;
-      const k = loadedKey(g), page = probe.result;
-      if (matches(g,page.url) && page.failed?.includes(k)) throw Error('initialization failed');
-      if (!matches(g,page.url) || (k === 'guard' ? page.guard : page.loaded.includes(k))) continue;
-      // Pin the repair to the document just inspected whenever the kernel supports it.
+      const k = loadedKey(g);
+      if (!matches(g,page.url)) continue;
+      const failed = page.failed?.includes(k);
+      if (failed) initFailed = true;
+      if (!failed && (k === 'guard' ? page.guard : page.loaded.includes(k))) continue;
+      // 初始化失败的那份：脚本开头认得 'failed' 标记，会重新跑一遍
       const target = probe.documentId ? {tabId,documentIds:[probe.documentId]} : {tabId,frameIds:[0]};
       await chrome.scripting.executeScript({target,world:g.world==='MAIN'?'MAIN':'ISOLATED',files:g.js});
     }
+    if (initFailed) throw Error('initialization failed');   // 补装过了，过一会儿再确认一次
     if (checking.get(tabId) === ticket) failedTabs.delete(tabId);
-  } catch {
+  } catch (error) {
     if (checking.get(tabId) !== ticket || !eligible) return;
-    if (attempt < 1) soon(tabId,'',3000,attempt + 1);
+    if (transient || TRANSIENT.test(String(error?.message || error))) {
+      // 页面暂时装不了：不算失败，过一会儿再看（最多等到下一次打开 / 切回来）
+      failedTabs.delete(tabId);
+      if (attempt < RETRY_MS.length) soon(tabId,'',RETRY_MS[attempt],attempt + 1);
+      return;
+    }
+    if (attempt < RETRY_MS.length) soon(tabId,'',RETRY_MS[attempt],attempt + 1);
     else failedTabs.add(tabId);
   } finally {
     if (checking.get(tabId) === ticket) checking.delete(tabId);

@@ -3,7 +3,8 @@ if (location.protocol === "https:" && (location.hostname === "web.whatsapp.com" 
 (async () => {
 const __NS = 'translate';
 // R31：页面里已经有一份在跑就不再跑（后台在“网页先打开、补丁后装上”或“站内跳进聊天页”时会补装）
-if ((globalThis.__btLoaded ||= {}).translate) return;
+// 上次初始化失败（标记为 'failed'）的允许重新跑一遍
+if ((globalThis.__btLoaded ||= {}).translate && globalThis.__btLoaded.translate !== 'failed') return;
 globalThis.__btLoaded.translate = Date.now();
 // Venice API adapter shared by Signal and the isolated website translator.
 const VENICE_CHAT_URL='https://api.venice.ai/api/v1/chat/completions';
