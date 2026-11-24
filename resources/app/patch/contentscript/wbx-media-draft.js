@@ -99,7 +99,7 @@
      const label=(n.getAttribute('aria-label')||n.textContent).trim();
      return !n.closest('#ct-ui')&&n.getClientRects().length&&(documentFile?/^(Document|文档|文件)$/i:/^(Photos? (?:&|and) videos?|照片和视频|相片和影片|照片和影片)$/i).test(label);
    });
-   if(!menuItem())readyAttach.click();
+   if(!menuItem())attachButton.click();
    for(let n=0;n<12&&!menuItem();n++)await new Promise(r=>setTimeout(r,70));
    const item=menuItem();
    if(!item||!current())throw Error('未能确认原聊天的附件菜单，请重新选择附件。');
