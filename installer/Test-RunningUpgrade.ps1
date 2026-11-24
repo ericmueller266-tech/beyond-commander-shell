@@ -44,10 +44,16 @@ try {
     $work = Join-Path $storage 'signalwebapp-main'
     [IO.File]::WriteAllText((Join-Path $work '.bridge-stamp'),'previous-bundle')
     [IO.File]::WriteAllText((Join-Path $work '.tldr-settings.json'),'{"overlayTest":true}')
-    $shell = Start-Process (Join-Path $dir '出海指挥舱.exe') -WindowStyle Hidden -PassThru
+    $shell = Start-Process (Join-Path $dir '出海指挥舱.exe') -WorkingDirectory $dir -WindowStyle Normal -PassThru
     $deadline = [DateTime]::UtcNow.AddSeconds(35)
-    do { $shell.Refresh(); if ($shell.MainWindowTitle -like '*激活*') { break }; Start-Sleep -Milliseconds 300 } while ([DateTime]::UtcNow -lt $deadline)
-    if ($shell.HasExited -or $shell.MainWindowTitle -notlike '*激活*') { throw 'Live commander fixture did not open' }
+    do {
+        $lock = $null
+        $running = [Threading.Mutex]::TryOpenExisting('Local\BeyondCommanderShell',[ref]$lock)
+        if ($lock) { $lock.Dispose() }
+        if ($shell.HasExited -or $running) { break }
+        Start-Sleep -Milliseconds 300
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if ($shell.HasExited -or !$running) { throw "Live commander did not acquire its instance lock (exit $($shell.ExitCode))." }
     Install 'overlay' $true
     $after = State
     if (!$old.HasExited -or !$shell.HasExited -or $after.panelBuild -ne 'signal-panel-media17' -or $after.bridgeVersion -ne '2.5.5-beyond-media.43' -or $after.bridgeError) { throw 'Previous process or version survived the upgrade' }
@@ -56,6 +62,7 @@ try {
     if (Test-Path (Join-Path $settings 'commander-upgrade.json')) { throw 'Upgrade is still pending' }
     'PASS running commander exited and running panel was replaced, with matching bundle and preserved settings'
 } finally {
+    if ($shell) { Write-Host "Commander fixture: pid $($shell.Id), exited $($shell.HasExited), title $($shell.MainWindowTitle)" }
     if ($storage -and (Test-Path (Join-Path $storage 'panel.log'))) { Get-Content (Join-Path $storage 'panel.log') -Tail 10 }
     try {
         $token = [IO.File]::ReadAllText((Join-Path $settings 'panel-token')).Trim()
