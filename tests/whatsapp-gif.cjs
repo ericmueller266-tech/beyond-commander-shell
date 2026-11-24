@@ -10,9 +10,9 @@ for (const gif of [true,false]) test('WhatsApp verifies its own draft for ' + (g
   class Input {}
   const field=Object.assign(new Input(),{type:'file',accept:gif?'*':'video/mp4',hasAttribute:()=>false,dispatchEvent(e){assert.equal(e.type,'change');assert.equal(this.files[0],file);delivered=true;}});
   const visible={getClientRects:()=>[{}],closest:()=>null};
-  const proof=Object.assign({},visible,{childElementCount:0,textContent:'clip.gif',src:'blob:test'});
+  const proof=Object.assign({},visible,{childElementCount:0,textContent:gif?'clip.gif':'',currentSrc:gif?'':'blob:test',src:gif?'':'blob:test'});
   const menu={...visible,getAttribute:()=>gif?'Document':'Photos & videos',click(){menuClicks++;listener({target:field,preventDefault(){}});}};
-  const panel={closest:()=>null,querySelectorAll(sel){if(sel.includes('button')||sel.includes('role="button"'))return [];if(!delivered)return [];if(sel.includes('aria-label'))return [visible];return [proof];}};
+  const panel={closest:()=>null,querySelectorAll(sel){if(sel.includes('button')||sel.includes('role="button"'))return [];if(!delivered)return [];if(sel.includes('aria-label'))return [visible];if(sel.includes('video'))return gif?[]:[proof];return [proof];}};
   const doc={querySelectorAll:sel=>sel.includes('menuitem')?[menu]:[panel],addEventListener(k,fn){listener=fn;},removeEventListener(){listener=null;}};
   const attach=Object.assign({...visible},{getAttribute:k=>k==='aria-label'?'Attach':'',textContent:'',click(){menuClicks++;}});
   const footer={querySelectorAll:sel=>sel.includes('button')?[attach]:[],querySelector:()=>attach};
