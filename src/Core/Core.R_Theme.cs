@@ -87,13 +87,34 @@ internal static partial class Core
         var v = await c.Send("Browser.getVersion", new { }, 3000);
         log("patch status kernel", type, J.Str(J.Get(v, "product")) ?? "?");
     }
+    // 比特 / ADS 的新内核（例如 Chrome 156）会在启动十几秒后把用 --load-extension 带进去的补丁停用。
+    // 发现被停用时，通过同一条调试连接把补丁重新装上（同一个文件夹，扩展 ID 不变）。每个窗口最多试 2 次。
+    static async Task repairPatch(Tab t, Cdp c)
+    {
+        if (t.type is not ("ads" or "bit") || t.patchRepairs >= 2) return;
+        t.patchRepairs++;
+        try
+        {
+            await c.Send("Extensions.loadUnpacked", new { path = Path.Combine(Paths.APP_DIR, "send-guard") }, 10000);
+            var r = await c.Send("Extensions.loadUnpacked", new { path = PATCH_DIR }, 10000);
+            log("patch repair", t.type, "reloaded", J.Str(J.Get(r, "id")) ?? "?", "try", t.patchRepairs);
+            patchMonitor.RecheckSoon(t, 4000);
+        }
+        catch (Exception e) { log("patch repair", t.type, "failed", e.Message, "try", t.patchRepairs); }
+    }
     static async Task installGuardLock(Cdp cdp, string sid, string label)
     {
         string js = GuardLockJs(); if (js == "") return;
         try
         {
             // 以后打开 / 刷新的网页：一开始就装上（新内核顺便装进当前页面）
-            await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = js, worldName = "bt_commander_lock", runImmediately = true }, 4000, sid);
+            int attempt = 1;
+            for (; ; attempt++)
+            {
+                try { await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = js, worldName = "bt_commander_lock", runImmediately = true }, attempt == 1 ? 8000 : 15000, sid); break; }
+                catch when (attempt < 4 && !quitting && cdp.pages?.Contains(sid) == true) { await sleep(3000 * attempt); }
+            }
+            if (attempt > 1) log("guard lock", label, "installed on attempt", attempt);
         }
         catch (Exception e)
         {

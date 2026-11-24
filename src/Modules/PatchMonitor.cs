@@ -7,7 +7,7 @@ namespace BeyondShell;
 // 照 patch-health.js：MV3 补丁后台闲着会休眠（正常）。只有扩展清单能证明补丁被关掉 / 不见了（后台睡着时也能查）。
 internal sealed class PatchMonitor
 {
-    sealed class Rec { public long due; public string status = "starting", previous = ""; public int count; public bool alerted, everReady, noInventory, seenInInventory; public Cdp conn; }
+    sealed class Rec { public long due; public string status = "starting", previous = ""; public int count; public bool alerted, everReady, noInventory, seenInInventory; public Cdp conn; public string evidence = ""; }
     readonly ConditionalWeakTable<Tab, Rec> records = new();
     readonly string extensionId, workerURL, workerCheck;
     readonly Func<Tab, Cdp> connection;
@@ -42,6 +42,8 @@ internal sealed class PatchMonitor
                 {
                     var ext = exts.FirstOrDefault(x => J.Str(J.Get(x, "id")) == extensionId);
                     if (ext != null) record.seenInInventory = true;
+                    // 记下扩展清单里看到的样子（停用原因等），方便查为什么装不上；不含网页内容
+                    record.evidence = ext != null ? "listed " + ext.ToJsonString() : "not listed (" + exts.Count + " extensions)";
                     if (ext != null && J.IsFalse(J.Get(ext, "enabled"))) return "offline";
                     installed = ext != null && J.IsTrue(J.Get(ext, "enabled")) ? true : ext != null ? (bool?)null : false;
                 }
@@ -91,6 +93,10 @@ internal sealed class PatchMonitor
         else if (r.alerted && value == "ready") { alert = "的补丁已恢复。"; r.alerted = false; }
         changed(tab, value, alert);
     }
+
+    public string Evidence(Tab t) => rec(t)?.evidence ?? "";
+    // 修过之后马上再查一次
+    public void RecheckSoon(Tab t, int ms) { var r = rec(t); if (r != null) { r.due = Js.Now + ms; r.count = 0; } }
 
     public async Task tick(IList<Tab> tabsIn)
     {

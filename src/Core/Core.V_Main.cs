@@ -276,7 +276,10 @@ internal static partial class Core
                 log("patch status", t.type, t.patchHealth ?? "-", "->", status);
                 // 没装上 / 查不到时顺便记下内核版本：旧内核、厂商策略是装不上补丁最常见的原因
                 if (status is "offline" or "unknown" or "partial" && navConn(t) is Cdp vc)
+                {
                     Js.Fire(Js.Catch(logKernel(vc, t.type)));
+                    if (status == "offline") { log("patch offline evidence", t.type, patchMonitor.Evidence(t)); Js.Fire(Js.Catch(repairPatch(t, vc), e => log("patch repair", t.type, e.Message))); }
+                }
                 t.patchHealth = status;
                 push();
                 if (!string.IsNullOrEmpty(alert)) toast($"「{t.name}」{alert}", status == "ready" ? "ok" : "warn");

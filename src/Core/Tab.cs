@@ -74,6 +74,7 @@ internal sealed class Tab
     public int inL, inR, inB;
     public long? hiddenSince;
     public string patchHealth = "";
+    public int patchRepairs;   // 补丁被停用后自动重装过几次
     public long returnedFocusAt;
     public bool needActivation;
     public bool settled;
