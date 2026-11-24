@@ -43,3 +43,26 @@ for (const kind of ['toggle','already-on','missing']) test('WhatsApp GIF switch:
   if(kind==='missing'){assert.match(message,/没有 GIF 开关/);assert.equal(clicks,0);}
   else {assert.match(message,/GIF 已加入/);assert.equal(clicks,kind==='toggle'?1:0);}
 });
+
+// “作为 GIF”：.gif 走“照片和视频”（WhatsApp 会转成真正的 GIF），不能走“文档”
+test('WhatsApp GIF goes through Photos & videos, not Document', async () => {
+  let delivered=false,listener,menuLabel='';
+  class Input {}
+  const file={name:'clip.gif',type:'image/gif'};
+  const field=Object.assign(new Input(),{type:'file',accept:'image/*,video/mp4,video/3gpp,video/quicktime',hasAttribute:()=>false,dispatchEvent(){delivered=true;}});
+  const visible={getClientRects:()=>[{}],closest:()=>null};
+  const proof=Object.assign({},visible,{childElementCount:0,textContent:'',currentSrc:'blob:gif',src:'blob:gif'});
+  const photos={...visible,getAttribute:()=>'照片和视频',textContent:'照片和视频',click(){menuLabel='photos';listener({target:field,preventDefault(){}});}};
+  const docs={...visible,getAttribute:()=>'文档',textContent:'文档',click(){menuLabel='document';}};
+  const panel={closest:()=>null,querySelectorAll(sel){if(sel.includes('aria-label^="Send '))return delivered?[visible]:[];if(!delivered)return [];if(sel.includes('img'))return [proof];return [];}};
+  const doc={querySelectorAll:sel=>sel.includes('menuitem')?[docs,photos]:sel.includes('role="dialog"')?[panel]:[],addEventListener(k,fn){listener=fn;},removeEventListener(){listener=null;}};
+  const attach=Object.assign({...visible},{getAttribute:k=>k==='aria-label'?'附加':'',textContent:'',click(){}});
+  const footer={querySelectorAll:sel=>sel.includes('button')?[attach]:[],querySelector:()=>attach};
+  const main={isConnected:true,closest:()=>null,querySelectorAll:()=>[]};
+  const editor={closest:sel=>sel==='footer'?footer:main};
+  const entry='globalThis.openBeyondMediaDraft=function(options){';
+  const ctx=vm.createContext({document:doc,HTMLInputElement:Input,Event,DataTransfer:class{files=[];items={add:f=>this.files.push(f)};},setTimeout,clearTimeout});
+  vm.runInContext(source.replace(entry,'globalThis.attachTest=attachWhatsApp;'+entry),ctx);
+  const message=await ctx.attachTest(file,{current:()=>true,resolveEditor:()=>editor,asGif:true,cancelled:()=>false});
+  assert.equal(menuLabel,'photos');assert.equal(delivered,true);assert.match(message,/GIF 已加入/);
+});
