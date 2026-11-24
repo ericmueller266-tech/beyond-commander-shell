@@ -84,14 +84,18 @@
    const documentFile=file.type==='image/gif', before=nativeDraftEvidence(main,file);
    if(before.size)throw Error('请先处理当前的 WhatsApp 附件草稿。');
    const transfer=new DataTransfer();transfer.items.add(file);
-   const attachButton=footer.querySelector('button[aria-label="Attach"],button[aria-label="附件"],button[aria-label="添加附件"]')||
-     footer.querySelector('[data-icon="plus-rounded"],[data-icon="plus"],[data-icon="clip"]')?.closest('button,[role="button"]');
-   if(!attachButton)throw Error('未找到 WhatsApp 的附件菜单。');
+   const buttonLabel=n=>[n.getAttribute('aria-label'),n.getAttribute('title'),n.getAttribute('data-testid'),n.getAttribute('data-icon'),n.textContent].filter(Boolean).join(' ').trim();
+   const isAttach=n=>{const label=buttonLabel(n);return /(attach|attachment|clip|paperclip|media|photo|file|附件|添加附件|媒体|照片|文件|相片|파일|adjuntar|pièce jointe)/i.test(label)||!!n.querySelector?.('[data-icon="clip"],[data-icon="plus"],[data-icon="plus-rounded"],[data-testid*="attach" i],[data-testid*="media" i]');};
+   const findAttach=()=>[...footer.querySelectorAll('button,[role="button"],[data-icon],[data-testid]')].find(n=>n.getClientRects().length&&!n.disabled&&!n.closest('[data-tr-owned]')&&isAttach(n));
+   const attachButton=findAttach();
+   if(!attachButton){for(let n=0;n<20&&!findAttach();n++)await new Promise(r=>setTimeout(r,100));}
+   const readyAttach=findAttach();
+   if(!readyAttach)throw Error('未找到 WhatsApp 的附件菜单，请确认当前聊天已加载后重试。');
    const menuItem=()=>[...document.querySelectorAll('[role="menuitem"]')].find(n=>{
      const label=(n.getAttribute('aria-label')||n.textContent).trim();
      return !n.closest('#ct-ui')&&n.getClientRects().length&&(documentFile?/^(Document|文档|文件)$/i:/^(Photos? (?:&|and) videos?|照片和视频|相片和影片|照片和影片)$/i).test(label);
    });
-   if(!menuItem())attachButton.click();
+   if(!menuItem())readyAttach.click();
    for(let n=0;n<12&&!menuItem();n++)await new Promise(r=>setTimeout(r,70));
    const item=menuItem();
    if(!item||!current())throw Error('未能确认原聊天的附件菜单，请重新选择附件。');
