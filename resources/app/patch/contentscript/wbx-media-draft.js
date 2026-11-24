@@ -85,12 +85,17 @@
    if(before.size)throw Error('请先处理当前的 WhatsApp 附件草稿。');
    const transfer=new DataTransfer();transfer.items.add(file);
    const buttonLabel=n=>[n.getAttribute('aria-label'),n.getAttribute('title'),n.getAttribute('data-testid'),n.getAttribute('data-icon'),n.textContent].filter(Boolean).join(' ').trim();
-   const isAttach=n=>{const label=buttonLabel(n);return /(attach|attachment|clip|paperclip|media|photo|file|附件|添加附件|媒体|照片|文件|相片|파일|adjuntar|pièce jointe)/i.test(label)||!!n.querySelector?.('[data-icon="clip"],[data-icon="plus"],[data-icon="plus-rounded"],[data-testid*="attach" i],[data-testid*="media" i]');};
+   // 中文版 WhatsApp 的“+”标签是“附加”，图标名也会换（plus-rounded / wds-ic-plus…），只要沾边就算
+   const isAttach=n=>{const label=buttonLabel(n);return /(attach|attachment|clip|paperclip|media|photo|file|plus|附件|附加|添加|加号|媒体|照片|文件|相片|파일|adjuntar|pièce jointe)/i.test(label)||!!n.querySelector?.('[data-icon*="clip" i],[data-icon*="plus" i],[data-icon*="attach" i],[data-testid*="attach" i],[data-testid*="media" i]');};
+   const notAttach=n=>/(emoji|sticker|gif|voice|ptt|mic|send|表情|贴纸|语音|发送|录音)/i.test(buttonLabel(n)+' '+[...(n.querySelectorAll?.('[data-icon]')||[])].map(x=>x.getAttribute('data-icon')).join(' '));
    const visibleNode=n=>typeof n.getClientRects==='function'&&n.getClientRects().length;
    const findAttach=()=>{
      const roots=[footer,main,...document.querySelectorAll('[role="dialog"],[data-testid*="drawer" i]')].filter(Boolean);
      for(const root of roots){if(typeof root.querySelectorAll!=='function')continue;const found=[...root.querySelectorAll('button,[role="button"],[data-icon],[data-testid]')].find(n=>visibleNode(n)&&!n.disabled&&!n.closest?.('[data-tr-owned]')&&isAttach(n));if(found)return found;}
-     return [...document.querySelectorAll('button,[role="button"],[data-icon],[data-testid]')].find(n=>visibleNode(n)&&!n.disabled&&!n.closest?.('[data-tr-owned]')&&isAttach(n));
+     const any=[...document.querySelectorAll('button,[role="button"],[data-icon],[data-testid]')].find(n=>visibleNode(n)&&!n.disabled&&!n.closest?.('[data-tr-owned]')&&isAttach(n));
+     if(any)return any;
+     // 认不出标签：取输入栏里第一个不是表情 / 贴纸 / 语音 / 发送的按钮（WhatsApp 的“+”排第一）。点错也只会打不开下面要核对的菜单
+     return [...footer.querySelectorAll('button,[role="button"]')].find(n=>visibleNode(n)&&!n.disabled&&!n.closest?.('[data-tr-owned]')&&!notAttach(n));
    };
    let attachButton=findAttach();
    for(let n=0;!attachButton&&n<20;n++){await new Promise(r=>setTimeout(r,100));attachButton=findAttach();}
