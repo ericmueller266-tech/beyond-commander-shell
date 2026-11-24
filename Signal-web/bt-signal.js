@@ -7,8 +7,17 @@
   function receive(e){if(e.source!==window||e.origin!==location.origin||e.data?.type!=='BT_SIGNAL_RESPONSE_V49'||e.data.nonce!==nonce)return;const value=e.data.value;value?.ok?finish(null,value):finish(Error(value?.error||'翻译器连接失败'));}
   window.addEventListener('message',receive);window.postMessage({type:'BT_SIGNAL_REQUEST_V49',action,nonce},location.origin);
  });}
+ function panelFetch(path, options = {}) {
+  const url = new URL(path, location.origin);
+  if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) throw Error('面板请求地址无效');
+  const token = document.querySelector('meta[name="bt-panel-token"]')?.content;
+  if (!token) throw Error('面板会话已失效，请刷新账号面板');
+  const headers = new Headers(options.headers);
+  headers.set('Authorization', 'Bearer ' + token);
+  return fetch(url, { ...options, headers, redirect: 'error' });
+}
  async function request(op,extra={}){const controller=new AbortController,timeout=setTimeout(()=>controller.abort(),15000);try{
-  const response=await fetch('/api/bt-workspace',{method:'POST',headers:{'Content-Type':'application/json','X-Signal-Panel':'1'},body:JSON.stringify({op,workspace,...extra}),signal:controller.signal});
+  const response=await panelFetch('/api/bt-workspace',{method:'POST',headers:{'Content-Type':'application/json','X-Signal-Panel':'1'},body:JSON.stringify({op,workspace,...extra}),signal:controller.signal});
   const value=await response.json();if(!response.ok)throw Error(value.error||'Signal 服务请求失败');return value;
  }catch(e){if(e.name==='AbortError')throw Error('服务响应超时。账号关联会保留，点击重试会继续连接同一个账号。');throw e;}finally{clearTimeout(timeout);}}
  function text(title,description){$('title').textContent=title;$('description').textContent=description;}

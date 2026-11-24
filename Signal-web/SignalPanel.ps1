@@ -27,6 +27,15 @@ if (-not $WorkerAccount) {
 $PanelScript = $MyInvocation.MyCommand.Path
 $Here = Split-Path -Parent $PanelScript
 $HtmlPath = Join-Path $Here 'panel.html'
+$PanelTokenPath = Join-Path $env:LOCALAPPDATA 'SignalWebPanel\panel-token'
+if ($panelInstanceOwned) {
+    $tokenBytes = New-Object byte[] 32
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($tokenBytes) } finally { $rng.Dispose() }
+    $script:PanelToken = [Convert]::ToBase64String($tokenBytes).TrimEnd('=').Replace('+','-').Replace('/','_')
+    New-Item -ItemType Directory -Force -Path (Split-Path $PanelTokenPath) | Out-Null
+    [IO.File]::WriteAllText($PanelTokenPath, $script:PanelToken, [Text.Encoding]::ASCII)
+}
 $StoragePointer = Join-Path $env:LOCALAPPDATA 'SignalWebPanel\storage-location.json'
 $Root = Join-Path $env:USERPROFILE 'signalwebapp'
 $DataRoot = Join-Path $env:USERPROFILE 'SignalData'
@@ -115,7 +124,23 @@ try {
         if ($s -match '^[^:\s/@]+:\d{1,5}$') { return 'http://' + $s }
         throw '代理格式无法识别。示例：http://用户名:密码@1.2.3.4:8000 或 1.2.3.4:8000:用户名:密码'
     }
-    function Save-Accounts($items) { Write-JsonList $ConfigPath $items }
+    function Acquire-AccountsLock {
+        $lock = $null; $lockPath = $ConfigPath + '.lock'; $deadline = (Get-Date).AddSeconds(5)
+        while (-not $lock) {
+            try { $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None') }
+            catch { if ((Get-Date) -gt $deadline) { throw '账号配置正在保存，请稍后重试' }; Start-Sleep -Milliseconds 40 }
+        }
+        return $lock
+    }
+    function Quote-WindowsArgument([string]$value) {
+        $s = [string]$value
+        if ($s -notmatch '[\s"]') { return $s }
+        return '"' + ($s -replace '(\\*)"', '$1$1\\"' -replace '(\\+)$', '$1$1') + '"'
+    }
+    function Save-Accounts($items) {
+        $lock = Acquire-AccountsLock
+        try { Write-JsonList $ConfigPath $items } finally { $lock.Dispose() }
+    }
     function Get-Runtime { return @(Read-JsonList $RuntimePath) }
     function Save-Runtime($items) { Write-JsonList $RuntimePath $items }
     function Update-Runtime($name, $row) {
@@ -490,6 +515,9 @@ try {
         if ((Get-BridgeStatus $account) -in @('ready', 'linking')) { return }
         $nativeRunning = Test-SignalOnDir $account.dataDir
         $signalPid = 0
+        $startedSignal = $false
+        $proc = $null
+        try {
         if ($nativeRunning) {
             if (-not (Test-Url "http://127.0.0.1:$($account.cdpPort)/json/version")) {
                 throw "$($account.name) 的 Signal 没有开放调试端口。请关闭该账号后重新启动。"
@@ -507,7 +535,7 @@ try {
                 if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) { throw "端口 $port 已被占用。请关闭占用它的程序后重试。" }
             }
             New-Item -ItemType Directory -Force -Path $account.dataDir | Out-Null
-            $argLine = '--remote-debugging-address=127.0.0.1 --user-data-dir="' + $account.dataDir + '" --remote-debugging-port=' + $account.cdpPort
+            $argLine = '--remote-debugging-address=127.0.0.1 --user-data-dir=' + (Quote-WindowsArgument $account.dataDir) + ' --remote-debugging-port=' + $account.cdpPort
             # Tray mode (the normal case): no GPU process. Signal still renders in software if the window is opened.
             if (-not $account.showWindow) { $argLine += ' --start-in-tray --disable-gpu' }
             # Keep the hidden (tray) renderer awake so new messages arrive without opening the window.
@@ -531,6 +559,7 @@ try {
                 foreach ($v in $proxyVars) { [Environment]::SetEnvironmentVariable($v, $savedEnv[$v], 'Process') }
             }
             $signalPid = $sig.Id
+            $startedSignal = $true
             $deadline = (Get-Date).AddSeconds(50)
             $up = $false
             while ((Get-Date) -lt $deadline) {
@@ -545,7 +574,7 @@ try {
         }
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = $node
-        $psi.Arguments = '"' + (Join-Path $Work 'src\server.js') + '" --signal-panel-account=' + $account.name 
+        $psi.Arguments = (Quote-WindowsArgument (Join-Path $Work 'src\server.js')) + ' --signal-panel-account=' + (Quote-WindowsArgument $account.name)
         $psi.WorkingDirectory = $Work
         $psi.UseShellExecute = $false
         $psi.CreateNoWindow = $true
@@ -569,6 +598,15 @@ try {
             Start-Sleep -Milliseconds 400
         }
         if (-not $webUp) { throw "$($account.name) 网页桥启动超时。请点关闭后重试。" }
+        } catch {
+            if ($proc) { try { if (-not $proc.HasExited) { $proc.Kill(); [void]$proc.WaitForExit(2000) } } catch {} }
+            if ($proc) { try { $proc.Dispose() } catch {} }
+            try { Update-Runtime $account.name $null } catch {}
+            if ($startedSignal -and $signalPid -gt 0) { Stop-PidQuiet $signalPid }
+            throw
+        } finally {
+            if ($proc) { try { $proc.Dispose() } catch {} }
+        }
     }
     function New-Account($workspace = $null) {
         $items = @(Get-Accounts)
@@ -1083,18 +1121,30 @@ public static class BtSignalPark {
         $res.OutputStream.Write($bytes, 0, $bytes.Length)
         $res.Close()
     }
-    function Send-Html($res) {
-        $bytes = [System.IO.File]::ReadAllBytes($HtmlPath)
+    function Send-Html($res, [string]$template = $HtmlPath) {
+        $html = [IO.File]::ReadAllText($template, [Text.Encoding]::UTF8)
+        $safeToken = [System.Net.WebUtility]::HtmlEncode($script:PanelToken)
+        $res.Headers['Cache-Control'] = 'no-store'
+        $html = $html.Replace('</head>', ('<meta name="bt-panel-token" content="' + $safeToken + '"></head>'))
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($html)
         $res.StatusCode = 200
         $res.ContentType = 'text/html; charset=utf-8'
         $res.OutputStream.Write($bytes, 0, $bytes.Length)
         $res.Close()
     }
+    function Test-PanelToken($req) {
+        $value = [string]$req.Headers['Authorization']
+        return $value -ceq ('Bearer ' + $script:PanelToken)
+    }
     function Read-Body($req) {
+        if ($req.ContentLength64 -lt 0 -or $req.ContentLength64 -gt 1048576) { throw '请求体过大或缺少长度' }
         $reader = New-Object System.IO.StreamReader($req.InputStream, [System.Text.Encoding]::UTF8)
-        $text = $reader.ReadToEnd()
-        if (-not $text) { return $null }
-        return $text | ConvertFrom-Json
+        try {
+            $text = $reader.ReadToEnd()
+            if ([Text.Encoding]::UTF8.GetByteCount($text) -gt 1048576) { throw '请求体过大' }
+            if (-not $text) { return $null }
+            return $text | ConvertFrom-Json
+        } finally { $reader.Dispose() }
     }
 
     # Read-only: where Beyond keeps its data on this computer (for the data page in the browser).
@@ -1257,12 +1307,18 @@ public static class BtSignalPark {
                 Send-Json $res @{ error = '拒绝其他网站访问本机账户面板' } 403
                 continue
             }
+            $isPanelToken = Test-PanelToken $req
+            $readOnlyApi = $path -in @('/api/state','/api/cockpit-health')
+            if ($path -notin @('/','/bt-signal.js','/bt-signal.css','/bt-logo.png') -and $path.StartsWith('/api/') -and -not $readOnlyApi -and -not $isPanelToken) {
+                Send-Json $res @{ error = '面板会话无效，请刷新账户面板' } 401
+                continue
+            }
             if ($path.StartsWith('/api/') -and $req.HttpMethod -ne 'GET' -and $req.Headers['X-Signal-Panel'] -ne '1') {
                 Send-Json $res @{ error = '请刷新账户面板后重试' } 403
                 continue
             }
             if ($path -eq '/' -and $req.HttpMethod -eq 'GET') {
-                if ($req.QueryString['manage'] -eq '1' -or $req.QueryString['wait']) { Send-Html $res } else { Send-BTSignalAsset $res 'bt-signal.html' }
+                if ($req.QueryString['manage'] -eq '1' -or $req.QueryString['wait'] -or $req.QueryString['workspace']) { Send-Html $res } else { Send-Html $res (Join-Path $Here 'bt-signal.html') }
                 continue
             }
             if ($path -in @('/bt-signal.js','/bt-signal.css','/bt-logo.png') -and $req.HttpMethod -eq 'GET') { Send-BTSignalAsset $res $path.Substring(1); continue }
@@ -1416,6 +1472,7 @@ public static class BtSignalPark {
 }
 finally {
     if(Get-Command Stop-BTWebAudio492 -ErrorAction SilentlyContinue){Stop-BTWebAudio492}
+    try { if ($panelInstanceOwned -and (Test-Path -LiteralPath $PanelTokenPath)) { Remove-Item -LiteralPath $PanelTokenPath -Force -ErrorAction SilentlyContinue } } catch {}
     if ($panelInstanceMutex) {
         if ($panelInstanceOwned) { try { $panelInstanceMutex.ReleaseMutex() } catch {} }
         $panelInstanceMutex.Dispose()

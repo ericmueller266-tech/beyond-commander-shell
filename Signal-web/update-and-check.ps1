@@ -28,7 +28,10 @@ function Panel-Get {
 function Panel-Post([string]$Route, $Body) {
     $json = $Body | ConvertTo-Json -Compress
     $bytes = [Text.Encoding]::UTF8.GetBytes($json)
-    Invoke-RestMethod -UseBasicParsing -Uri ($Prefix + $Route) -Method Post -Headers @{Origin=$Prefix;'X-Signal-Panel'='1'} -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 20
+    $headers = @{Origin=$Prefix;'X-Signal-Panel'='1'}
+    $tokenPath = Join-Path $env:LOCALAPPDATA 'SignalWebPanel\panel-token'
+    if (Test-Path -LiteralPath $tokenPath) { $headers.Authorization = 'Bearer ' + [IO.File]::ReadAllText($tokenPath).Trim() }
+    Invoke-RestMethod -UseBasicParsing -Uri ($Prefix + $Route) -MaximumRedirection 0 -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 20
 }
 try {
     Log-Line 'Signal media.42 update/check started. No message contents or API keys are collected.'

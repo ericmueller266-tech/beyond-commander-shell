@@ -1443,8 +1443,15 @@ let signalAutoStartDone = false, translatorSyncDone = false;
 function signalPanelCall(route, method = 'GET', body = null) {
   return new Promise((resolve, reject) => {
     const data = body ? Buffer.from(JSON.stringify(body)) : null;
+    const headers = { Origin: 'http://127.0.0.1:7790', 'X-Signal-Panel': '1' };
+    if (process.env.LOCALAPPDATA) {
+      try {
+        const token = fs.readFileSync(path.join(process.env.LOCALAPPDATA, 'SignalWebPanel', 'panel-token'), 'utf8').trim();
+        if (token) headers.Authorization = 'Bearer ' + token;
+      } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
     const req = require('http').request({ host: '127.0.0.1', port: 7790, path: route, method, timeout: 20000,
-      headers: { Origin: 'http://127.0.0.1:7790', 'X-Signal-Panel': '1', ...(data ? { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': data.length } : {}) } }, res => {
+      headers: { ...headers, ...(data ? { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': data.length } : {}) } }, res => {
       const parts = []; res.on('data', c => parts.push(c)); res.on('end', () => { if (res.statusCode < 200 || res.statusCode >= 300) return reject(new Error('面板返回 ' + res.statusCode)); try { resolve(JSON.parse(Buffer.concat(parts).toString('utf8').replace(/^\uFEFF/, ''))); } catch (e) { reject(new Error('面板回的内容读不懂')); } });
     });
     req.on('timeout', () => req.destroy(new Error('面板没回应'))); req.on('error', reject); if (data) req.write(data); req.end();

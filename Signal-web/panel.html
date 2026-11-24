@@ -278,6 +278,15 @@ dialog::backdrop{background:rgba(2,6,16,.5);-webkit-backdrop-filter:blur(6px);ba
   </details>
 </main>
 <script>
+function panelFetch(path, options = {}) {
+  const url = new URL(path, location.origin);
+  if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) throw Error('面板请求地址无效');
+  const token = document.querySelector('meta[name="bt-panel-token"]')?.content;
+  if (!token) throw Error('面板会话已失效，请刷新账号面板');
+  const headers = new Headers(options.headers);
+  headers.set('Authorization', 'Bearer ' + token);
+  return fetch(url, { ...options, headers, redirect: 'error' });
+}
 if(new URLSearchParams(location.search).has('mediaPicker')){
  const main=document.querySelector('main'),status=document.createElement('p'),choices=document.createElement('div');
  const title=document.createElement('h1');title.textContent='18禁媒体';main.replaceChildren(title,status,choices);
@@ -285,7 +294,7 @@ if(new URLSearchParams(location.search).has('mediaPicker')){
  async function locate(){
   choices.replaceChildren();status.textContent='正在连接 Signal 网页桥…';
   try{
-   const res=await fetch('/api/state',{headers:{'X-Signal-Panel':'1'},cache:'no-store',signal:AbortSignal.timeout(10000)});
+   const res=await panelFetch('/api/state',{headers:{'X-Signal-Panel':'1'},cache:'no-store',signal:AbortSignal.timeout(10000)});
    if(!res.ok)throw Error('无法读取面板状态');
    const state=await res.json(),accounts=(state.accounts||[]).filter(a=>a.running || a.status==='ready' || a.status==='linking');
    const available=[];
@@ -314,7 +323,7 @@ async function launchBoundApp(){
  let busy=false,disposed=false,timer,deadline=Date.now()+180000,started=false;
  window.addEventListener('pagehide',()=>{disposed=true;clearTimeout(timer);});
  function button(text,fn,parent=actions){const b=document.createElement('button');b.textContent=text;b.type='button';b.onclick=async()=>{if(busy)return;busy=true;b.disabled=true;try{await fn();}catch(e){status.textContent=e.message;}finally{busy=false;b.disabled=false;}};parent.append(b);return b;}
- async function call(path,body,method){const r=await fetch(path,{method:method||(body===undefined?'GET':'POST'),headers:{'X-Signal-Panel':'1','Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(60000)});const d=await r.json();if(!r.ok)throw Error(d.error||'面板请求失败');return d;}
+ async function call(path,body,method){const r=await panelFetch(path,{method:method||(body===undefined?'GET':'POST'),headers:{'X-Signal-Panel':'1','Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(60000)});const d=await r.json();if(!r.ok)throw Error(d.error||'面板请求失败');return d;}
  function storageReady(){const probe=key+'.probe';localStorage.setItem(probe,'1');localStorage.removeItem(probe);}
  function binding(){const raw=localStorage.getItem(key);if(!raw)return null;const b=JSON.parse(raw);if(!b||typeof b.name!=='string'||typeof b.url!=='string'||typeof b.dataDir!=='string')throw Error('账号绑定记录异常，请打开账号管理检查。');return b;}
  async function bind(a){storageReady();await call('/api/accounts/'+encodeURIComponent(a.name),{autoStart:true},'PATCH');localStorage.setItem(key,JSON.stringify({name:a.name,url:a.url,dataDir:a.dataDir}));localStorage.removeItem(pendingKey);started=false;deadline=Date.now()+180000;}
@@ -365,7 +374,7 @@ if (waitingAccount) {
     if(waitBusy)return; waitBusy=true; clearTimeout(waitTimer); let again=true;
     try {
       if(Date.now()>deadline) { again=false; throw new Error('等待超时。请在面板检查账号，然后点击重新检测。'); }
-      const response=await fetch('/api/state',{headers:{'X-Signal-Panel':'1'},signal:AbortSignal.timeout(30000)});
+      const response=await panelFetch('/api/state',{headers:{'X-Signal-Panel':'1'},signal:AbortSignal.timeout(30000)});
       if(!response.ok)throw new Error('暂时无法连接面板，正在重试…');
       const data=await response.json(), account=data.accounts.find(a=>a.name===waitingAccount);
       if(!account){again=false;throw new Error('找不到此账号，请回到面板检查。');}
@@ -386,7 +395,7 @@ const $ = (s) => document.querySelector(s);
 async function api(path, opts) {
   const headers = new Headers(opts?.headers);
   headers.set('X-Signal-Panel', '1');
-  const res = await fetch(path, { ...opts, headers, signal: opts?.signal || (path === '/api/state' ? AbortSignal.timeout(60000) : undefined) });
+  const res = await panelFetch(path, { ...opts, headers, signal: opts?.signal || (path === '/api/state' ? AbortSignal.timeout(60000) : undefined) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
