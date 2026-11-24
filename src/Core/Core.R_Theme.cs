@@ -60,6 +60,59 @@ internal static partial class Core
         setTimeout(() => { if (!quitting && cdp.pages.Contains(sid)) Js.Fire(Js.Catch(cdp.Send("Page.reload", new { }, 8000, sid), e => log("page crash reload failed", label, e.Message))); }, 1500);
     }
 
+    // 补丁兜底锁：由指挥舱通过调试连接直接放进每个网页（不依赖扩展有没有装上）。
+    // 扩展的发送保护和翻译都在时它什么都不做；任何一个不在，聊天页的输入和发送一律锁住。
+    // 放在单独的隔离环境里，网页自己的脚本看不到它。
+    static string guardLockJs;
+    static string GuardLockJs()
+    {
+        if (guardLockJs != null) return guardLockJs;
+        try
+        {
+            string src = File.ReadAllText(Path.Combine(PATCH_DIR, "contentscript", "wbx-input-lock.js"));
+            src = src.Replace("'发送保护尚未就绪，聊天操作已锁住。请等待加载或刷新此页。'",
+                "'这个窗口的翻译补丁（发送保护）没装上或没就绪，聊天已锁住，防止中文误发。请刷新此页；仍不行就在指挥舱里关掉这个窗口再重新打开。'");
+            // 和扩展自带的那份分开：用自己的提示条 id，两份同时在时只显示一个
+            src = src.Replace("if (!document.body || document.getElementById('bt-input-lock-status')) return;",
+                "if (!document.body || document.getElementById('bt-input-lock-status') || document.getElementById('bt-commander-lock-status')) return;");
+            src = src.Replace("document.getElementById('bt-input-lock-status')?.remove();", "document.getElementById('bt-commander-lock-status')?.remove();");
+            src = src.Replace("note.id = 'bt-input-lock-status';", "note.id = 'bt-commander-lock-status';");
+            guardLockJs = src;
+        }
+        catch (Exception e) { log("guard lock source", e.Message); guardLockJs = ""; }
+        return guardLockJs;
+    }
+    static async Task logKernel(Cdp c, string type)
+    {
+        var v = await c.Send("Browser.getVersion", new { }, 3000);
+        log("patch status kernel", type, J.Str(J.Get(v, "product")) ?? "?");
+    }
+    static async Task installGuardLock(Cdp cdp, string sid, string label)
+    {
+        string js = GuardLockJs(); if (js == "") return;
+        try
+        {
+            // 以后打开 / 刷新的网页：一开始就装上（新内核顺便装进当前页面）
+            await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = js, worldName = "bt_commander_lock", runImmediately = true }, 4000, sid);
+        }
+        catch (Exception e)
+        {
+            if (!cdp.guardLockLogged) { cdp.guardLockLogged = true; log("guard lock", label, e.Message); }
+            return;
+        }
+        try
+        {
+            // 旧内核不认 runImmediately：已经打开的页面手动装一次（脚本开头有防重复）
+            var tree = await cdp.Send("Page.getFrameTree", new { }, 3000, sid);
+            string frameId = J.Str(J.At(tree, "frameTree", "frame", "id"));
+            if (string.IsNullOrEmpty(frameId)) return;
+            var world = await cdp.Send("Page.createIsolatedWorld", new { frameId, worldName = "bt_commander_lock" }, 3000, sid);
+            double ctx = J.N0(world, "executionContextId");
+            if (ctx > 0) await cdp.Send("Runtime.evaluate", new { expression = js, contextId = (int)ctx }, 3000, sid);
+        }
+        catch { }
+    }
+
     // 跟着一个浏览器的所有网页：现有的和以后新开的
     static async Task followTheme(Cdp cdp, string label, bool schemeReady = false)
     {
@@ -75,6 +128,7 @@ internal static partial class Core
             {
                 string sid = J.Str(J.Get(p, "sessionId")); cdp.pages.Add(sid); cdp.pageTarget[sid] = J.Str(J.At(p, "targetInfo", "targetId")); Js.Fire(emulate(cdp, sid));
                 Js.Fire(Js.Catch(cdp.Send("Inspector.enable", new { }, 4000, sid)));   // R66：网页崩溃时能收到通知
+                Js.Fire(installGuardLock(cdp, sid, label));   // 补丁没装进这个浏览器时，聊天页也要锁住，防止中文误发
             }
             else if (method == "Inspector.targetCrashed" && J.Truthy(J.Get(m, "sessionId")) && cdp.pages.Contains(J.Str(J.Get(m, "sessionId")))) pageCrashed(cdp, J.Str(J.Get(m, "sessionId")), label);
             else if (method == "Target.detachedFromTarget")

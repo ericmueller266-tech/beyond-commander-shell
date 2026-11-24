@@ -28,6 +28,7 @@ internal sealed class Cdp
     public object tag;                                        // 其它挂件
     public Dictionary<string, Task<string>> navSess;          // 网页 id → 会话（顶栏用）
     public bool themeFollowing;
+    public bool guardLockLogged;                              // 补丁兜底锁装不上（只记一次日志）
     public bool schemeFixLogged;                              // R50：深浅色被清掉、重设过一次（只记一次日志）
     public string themeRetryScheme;                           // R14：这个主题已经在后台补过一次
 

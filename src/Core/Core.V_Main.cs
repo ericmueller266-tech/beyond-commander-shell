@@ -274,6 +274,9 @@ internal static partial class Core
             {
                 // 补丁状态每次变化记一行（只记浏览器类型和状态，不记网址 / 聊天内容），方便从日志查“补丁加载失败”
                 log("patch status", t.type, t.patchHealth ?? "-", "->", status);
+                // 没装上 / 查不到时顺便记下内核版本：旧内核、厂商策略是装不上补丁最常见的原因
+                if (status is "offline" or "unknown" or "partial" && navConn(t) is Cdp vc)
+                    Js.Fire(Js.Catch(logKernel(vc, t.type)));
                 t.patchHealth = status;
                 push();
                 if (!string.IsNullOrEmpty(alert)) toast($"「{t.name}」{alert}", status == "ready" ? "ok" : "warn");
