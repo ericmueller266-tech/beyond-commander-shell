@@ -14,7 +14,7 @@ for (const gif of [true,false]) test('WhatsApp verifies its own draft for ' + (g
   const menu={...visible,getAttribute:()=>gif?'Document':'Photos & videos',click(){menuClicks++;listener({target:field,preventDefault(){}});}};
   const panel={closest:()=>null,querySelectorAll(sel){if(sel.includes('aria-label^="Send '))return delivered?[visible]:[];if(sel.includes('button')||sel.includes('role="button"'))return [];if(!delivered)return [];if(sel.includes('video'))return gif?[]:[proof];return [proof];}};
   const doc={querySelectorAll:sel=>sel.includes('menuitem')?[menu]:[panel],addEventListener(k,fn){listener=fn;},removeEventListener(){listener=null;}};
-  const attach=Object.assign({...visible},{getAttribute:k=>k==='aria-label'?'Attach':'',textContent:'',click(){menuClicks++;}});
+  const attach=Object.assign({...visible},{getAttribute:k=>k==='aria-label'?(gif?'Attach':'附加'):'',textContent:'',click(){menuClicks++;}});
   const footer={querySelectorAll:sel=>sel.includes('button')?[attach]:[],querySelector:()=>attach};
   const main={isConnected:true,closest:()=>null,querySelectorAll:()=>[]};
   const editor={closest:sel=>sel==='footer'?footer:main};
