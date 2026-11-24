@@ -12,9 +12,11 @@ for (const gif of [true,false]) test('WhatsApp verifies its own draft for ' + (g
   const visible={getClientRects:()=>[{}],closest:()=>null};
   const proof=Object.assign({},visible,{childElementCount:0,textContent:'clip.gif',src:'blob:test'});
   const menu={...visible,getAttribute:()=>gif?'Document':'Photos & videos',click(){menuClicks++;listener({target:field,preventDefault(){}});}};
-  const panel={closest:()=>null,querySelectorAll(sel){if(!delivered)return [];if(sel.includes('aria-label'))return [visible];return [proof];}};
+  const panel={closest:()=>null,querySelectorAll(sel){if(sel.includes('button')||sel.includes('role="button"'))return [];if(!delivered)return [];if(sel.includes('aria-label'))return [visible];return [proof];}};
   const doc={querySelectorAll:sel=>sel.includes('menuitem')?[menu]:[panel],addEventListener(k,fn){listener=fn;},removeEventListener(){listener=null;}};
-  const main={isConnected:true,closest:()=>null,querySelectorAll:()=>[]},footer={querySelector:()=>({})};
+  const attach=Object.assign({...visible},{getAttribute:k=>k==='aria-label'?'Attach':'',textContent:'',click(){menuClicks++;}});
+  const footer={querySelectorAll:sel=>sel.includes('button')?[attach]:[],querySelector:()=>attach};
+  const main={isConnected:true,closest:()=>null,querySelectorAll:()=>[]};
   const editor={closest:sel=>sel==='footer'?footer:main};
   const file={name:gif?'clip.gif':'clip.mp4',type:gif?'image/gif':'video/mp4'};
   const entry='globalThis.openBeyondMediaDraft=function(options){';
