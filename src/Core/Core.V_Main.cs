@@ -272,6 +272,8 @@ internal static partial class Core
             isCurrent: t => !quitting && tabs.Contains(t),
             changed: (t, status, alert) =>
             {
+                // 补丁状态每次变化记一行（只记浏览器类型和状态，不记网址 / 聊天内容），方便从日志查“补丁加载失败”
+                log("patch status", t.type, t.patchHealth ?? "-", "->", status);
                 t.patchHealth = status;
                 push();
                 if (!string.IsNullOrEmpty(alert)) toast($"「{t.name}」{alert}", status == "ready" ? "ok" : "warn");
