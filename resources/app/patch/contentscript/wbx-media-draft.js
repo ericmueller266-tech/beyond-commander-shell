@@ -83,7 +83,7 @@
      options={...options,resolveEditor,current:()=>!!resolveEditor()&&options.guardReady()};
    }
    const {ui,onClose}=options,root=node('section',null,ui);root.id='bt-media-drawer';root.dataset.trOwned='1';root.ariaLabel='18禁媒体';
-   const header=node('header',null,root);node('strong','18禁媒体',header);const close=button(header,'关闭',()=>dismiss?.());close.ariaLabel='关闭媒体栏';
+   const header=node('header',null,root);node('strong','18禁',header);const close=button(header,'关闭',()=>dismiss?.());close.ariaLabel='关闭媒体栏';
    const form=node('form',null,root),input=node('input',null,form);input.type='search';input.placeholder='搜索视频或 GIF';input.ariaLabel='搜索媒体';const search=button(form,'搜索',()=>list());form.onsubmit=e=>{e.preventDefault();void list();};
    const sources=node('div',null,root);sources.className='bt-media-sources';
    const pick=node('select',null,root);pick.ariaLabel='媒体库账号';pick.hidden=true;
@@ -93,10 +93,46 @@
    const more=button(root,'加载更多',()=>list(true));more.hidden=true;
    let account=0,src='rg',offset=0,revision=0,view=0,closed=false,loading=false,connected=false,formatBusy=false;
    const urls=[],buttons=new Map();let playerUrl=null;
-   const call=async(action,values={})=>{const r=await chrome.runtime.sendMessage({channel:'bt-drawer-v2',action,account,...values});if(!r?.ok)throw Error(r?.error||'扩展尚未更新，请重新打开浏览器工作区');return r.value;};
+   let port=null,seq=0,useMessages=false,relay=null,relayName='',cancelRelayLoad=null;
+   const waiting=new Map();
+   function disconnect(){
+     const old=port;port=null;
+     for(const task of waiting.values())task.reject(Error('媒体连接已断开，请点重新连接。'));
+     waiting.clear();
+     if(old){try{old.disconnect();}catch{}}
+     cancelRelayLoad?.();cancelRelayLoad=null;
+     relay?.remove();relay=null;relayName='';
+   }
+   function openPort(){
+     if(port)return port;
+     const channel=chrome.runtime.connect({name:relayName||'beyond-media-drawer'});
+     port=channel;
+     channel.onMessage.addListener(msg=>{
+       const task=waiting.get(msg.seq);
+       if(task){waiting.delete(msg.seq);task.resolve(msg.result);}
+     });
+     channel.onDisconnect.addListener(()=>{
+       void chrome.runtime.lastError;
+       if(port===channel){connected=false;disconnect();}
+     });
+     return channel;
+   }
+   async function call(action,values={}){
+     const request={channel:'bt-drawer-v2',action,account,...values};
+     const channel=useMessages?null:openPort(),id=++seq;
+     const result=await new Promise((resolve,reject)=>{
+       const timer=setTimeout(()=>{waiting.delete(id);reject(Error('本机媒体服务响应超时，请重试。'));},action==='connect'?20000:action==='file'?120000:35000);
+       waiting.set(id,{resolve:r=>{clearTimeout(timer);resolve(r);},reject:e=>{clearTimeout(timer);reject(e);}});
+       try {if(channel)channel.postMessage({seq:id,request});else chrome.runtime.sendMessage(request).then(r=>{const task=waiting.get(id);waiting.delete(id);task?.resolve(r);},e=>{const task=waiting.get(id);waiting.delete(id);task?.reject(e);});}
+       catch(e){waiting.delete(id);clearTimeout(timer);reject(e);}
+     });
+     if(result?.ok===false)throw Object.assign(Error(result.error||'媒体服务未完成请求'),{serviceReply:true});
+     if(result?.ok!==true)throw Error('媒体扩展后台未应答');
+     return result.value;
+   }
    function resetPreview(){view++;formatBusy=false;preview.querySelector('video')?.pause();preview.replaceChildren();preview.hidden=true;if(playerUrl){URL.revokeObjectURL(playerUrl);playerUrl=null;}grid.hidden=false;}
    function releaseGrid(){for(const u of urls.splice(0))URL.revokeObjectURL(u);grid.replaceChildren();}
-   function cleanup(){if(closed)return;closed=true;revision++;resetPreview();releaseGrid();document.removeEventListener('keydown',escape,true);root.remove();dismiss=null;onClose();}
+   function cleanup(){if(closed)return;closed=true;revision++;disconnect();resetPreview();releaseGrid();document.removeEventListener('keydown',escape,true);root.remove();dismiss=null;onClose();}
    function escape(e){if(e.key==='Escape'&&root.contains(document.activeElement)){e.preventDefault();e.stopPropagation();if(!preview.hidden)back();else cleanup();}}
    dismiss=cleanup;document.addEventListener('keydown',escape,true);
    function back(){resetPreview();info.textContent=grid.children.length?'选择素材预览':'';more.hidden=!more.dataset.next;}
@@ -127,8 +163,8 @@
      if(!next){offset=0;releaseGrid();grid.scrollTop=0;}more.hidden=true;delete more.dataset.next;loading=true;info.textContent='正在搜索…';
      try{const data=await call('list',{src,q:input.value.trim(),offset});if(closed||revision!==token)return;
        const thumbs=[];
-       for(const item of data.items){const tile=button(grid,'',()=>select(item));tile.title=item.title;tile.className='bt-media-tile';
-         const frame=node('span','▷',tile);frame.className='bt-media-thumb';node('span',item.title,tile);
+       for(const item of data.items){const tile=button(grid,'',()=>select(item));tile.className='bt-media-tile';tile.ariaLabel=item.title||'预览素材';
+         const frame=node('span','▷',tile);frame.className='bt-media-thumb';if(item.title){tile.title=item.title;node('span',item.title,tile);}
          if(item.thumb)thumbs.push([frame,item.thumb]);}
        offset+=12;more.hidden=!data.more;if(data.more)more.dataset.next='1';
        info.textContent=data.warning==='translation-unavailable'?'中文关键词翻译暂不可用，可用英文重试。':data.warning==='giphy-key-missing'?'请先在 Signal 的 GIPHY 设置中填写密钥。':grid.children.length?'选择素材预览':'没有匹配的素材';
@@ -140,8 +176,34 @@
      }catch(e){if(!closed&&revision===token){info.textContent=e.message;button(info,'重试',()=>list());}}
      finally{if(revision===token)loading=false;}
    }
-   async function connect(){if(closed)return;loading=true;info.textContent='正在连接媒体库…';
-     try{const {accounts}=await call('connect');if(closed)return;connected=true;pick.replaceChildren();
+   async function connectService(){
+     // Existing browser profiles can run an older cached worker after an unpacked extension update.
+     // An acknowledged reply proves the worker implements discovery. Only replay this read.
+     useMessages=true;
+     try{return await call('connect');}
+     catch(first){
+       if(closed||first.serviceReply)throw first;
+       disconnect();useMessages=false;
+       const token=crypto.randomUUID();
+       relayName='bt-drawer-relay:'+token;
+       relay=document.createElement('iframe');
+       relay.hidden=true;relay.setAttribute('aria-hidden','true');relay.tabIndex=-1;
+       relay.src=chrome.runtime.getURL('drawer-relay.html')+'#'+token;
+       try{
+         await new Promise((resolve,reject)=>{
+           const finish=error=>{clearTimeout(timer);cancelRelayLoad=null;error?reject(error):resolve();};
+           const timer=setTimeout(()=>finish(Error('媒体组件加载超时')),3000);
+           cancelRelayLoad=()=>finish(Error('媒体栏已关闭'));
+           relay.onload=()=>finish();relay.onerror=()=>finish(Error('浏览器未能加载媒体组件'));
+           root.append(relay);
+         });
+         if(closed)throw Error('媒体栏已关闭');
+         return await call('connect');
+       }catch(error){disconnect();throw error;}
+     }
+   }
+   async function connect(){if(closed||loading)return;disconnect();connected=false;useMessages=false;loading=true;info.textContent='正在连接媒体库…';
+     try{const result=await connectService();const {accounts}=result;if(closed)return;connected=true;pick.replaceChildren();
        for(const [i,name] of accounts.entries()){const opt=node('option',name,pick);opt.value=String(i);}
        pick.hidden=accounts.length<2;await list();}
      catch(e){if(!closed){info.textContent=e.message;button(info,'重新连接',connect);}}
