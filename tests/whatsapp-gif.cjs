@@ -26,3 +26,20 @@ for (const gif of [true,false]) test('WhatsApp verifies its own draft for ' + (g
   guard=false;await assert.rejects(ctx.attachTest(file,opts));assert.equal(menuClicks,0);
   guard=true;const message=await ctx.attachTest(file,opts);assert.match(message,/WhatsApp/);assert.equal(menuClicks,1);assert.equal(delivered,true);assert.equal(listener,null);
 });
+
+// WhatsApp 网页版：发 .gif 文件只会变成“文件”消息，所以 GIF 改为短视频 + 打开 WhatsApp 预览里的 GIF 开关。
+for (const kind of ['toggle','already-on','missing']) test('WhatsApp GIF switch: ' + kind, async () => {
+  const attrs={'aria-label':'GIF','aria-pressed':kind==='already-on'?'true':'false'};
+  let clicks=0;
+  const toggle={getClientRects:()=>[{}],childElementCount:0,textContent:'',getAttribute:k=>attrs[k]??null,querySelectorAll:()=>[],
+    closest:sel=>sel.includes('role="dialog"')&&!sel.includes('#ct-ui')?{}:null,click(){clicks++;attrs['aria-pressed']='true';}};
+  const other={...toggle,getAttribute:k=>k==='aria-label'?'Send':null,click(){throw Error('wrong button');}};
+  const region={querySelectorAll:()=>kind==='missing'?[other]:[other,toggle]};
+  const doc={querySelectorAll:sel=>sel.includes('role="dialog"')?[region]:[]};
+  const entry='globalThis.openBeyondMediaDraft=function(options){';
+  const ctx=vm.createContext({document:doc,setTimeout,clearTimeout});
+  vm.runInContext(source.replace(entry,'globalThis.gifTest=switchWhatsAppGif;'+entry),ctx);
+  const message=await ctx.gifTest({cancelled:()=>false});
+  if(kind==='missing'){assert.match(message,/没有 GIF 开关/);assert.equal(clicks,0);}
+  else {assert.match(message,/GIF 已加入/);assert.equal(clicks,kind==='toggle'?1:0);}
+});
