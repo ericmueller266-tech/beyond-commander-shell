@@ -14,8 +14,8 @@ test('drawer worker resolves a registered bridge, forwards exact query to the Si
  const calls=[],mem={};let listener;const chrome={runtime:{id:'ext',onMessage:{addListener:fn=>listener=fn}},tabs:{onRemoved:{addListener(){}}},storage:{session:{set:async o=>Object.assign(mem,o),get:async k=>({[k]:mem[k]}),remove:async k=>delete mem[k]}}};
  async function fetch(url,init){calls.push(url);if(url.endsWith('bt-media-bridges'))return Response.json({bridges:[{name:'test',url:'http://127.0.0.1:7703'},{url:'https://external.invalid'}]});
  if(url.includes('/search?'))return Response.json({sourceQuery:'fixture',results:[{id:'sample',title:'示例',preview:{url:'https://example.invalid/preview'},full:{url:'https://example.invalid/full'}}]});return Response.json({});}
- const worker=fs.readFileSync('background/worker.js','utf8');
- vm.runInNewContext(worker.slice(worker.indexOf('const drawerSites=')),{chrome,URL,URLSearchParams,fetch,AbortSignal,Date,Uint8Array,btoa});
+ const worker=fs.readFileSync('background/drawer-service.js','utf8');
+ vm.runInNewContext(worker+'\nchrome.runtime.onMessage.addListener(handleDrawerRequest);',{chrome,URL,URLSearchParams,fetch,AbortSignal,Date,Uint8Array,btoa});
  const sender={id:'ext',url:'https://web.whatsapp.com/',tab:{id:2},frameId:0,documentId:'chatA'};
  const call=(m,s=sender)=>new Promise(resolve=>listener({channel:'bt-drawer-v2',account:0,...m},s,resolve));
  assert.deepEqual(Array.from((await call({action:'connect'})).value.accounts),['test']);
@@ -23,4 +23,38 @@ test('drawer worker resolves a registered bridge, forwards exact query to the Si
  assert(calls[1].startsWith('http://127.0.0.1:7703/api/adult-gif/search?'));assert.equal(new URL(calls[1]).searchParams.get('src'),'ph');
  assert.equal((await call({action:'file',id:'../',format:'gif'})).ok,false);
  assert.equal((await call({action:'list'}, {...sender,documentId:'new'})).ok,false);assert.equal(calls.length,2);
+});
+
+test('discovery switches to the embedded relay only for a missing background reply', async () => {
+  const source = fs.readFileSync('contentscript/wbx-media-draft.js', 'utf8');
+  const transport = source.slice(source.indexOf('   let port=null'), source.indexOf('   function resetPreview'));
+  const discovery = source.slice(source.indexOf('   async function connectService'), source.indexOf('   async function connect(){'));
+  let workerReply, onPacket, frames = 0;
+  const calls = [];
+  const runtime = {
+    sendMessage: async request => { calls.push('worker/' + request.action); return workerReply; },
+    getURL: name => 'chrome-extension://test/' + name,
+    connect: () => ({
+      onMessage: {addListener: fn => { onPacket = fn; }},
+      onDisconnect: {addListener() {}}, disconnect() {},
+      postMessage: ({seq,request}) => {
+        calls.push('relay/' + request.action);
+        onPacket({seq,result:{ok:true,value:{accounts:['fixture']}}});
+      },
+    }),
+  };
+  const api = vm.runInNewContext(
+    'let account=0, closed=false, connected=false;\n' + transport + discovery + '\n({connectService, call, disconnect})',
+    {chrome:{runtime},crypto:require('node:crypto').webcrypto,setTimeout,clearTimeout,
+      root:{append(frame){ frames++; frame.onload(); }},document:{createElement:()=>({setAttribute(){},remove(){}})}}
+  );
+  workerReply = {ok:false,error:'请先在 Signal 控制面板启动一个网页桥'};
+  await assert.rejects(api.connectService(), /启动一个网页桥/);
+  assert.equal(frames, 0);
+  workerReply = undefined;
+  assert.deepEqual(Array.from((await api.connectService()).accounts), ['fixture']);
+  await api.call('file', {id:'test',format:'gif'});
+  assert.deepEqual(calls, ['worker/connect','worker/connect','relay/connect','relay/file']);
+  assert.equal(frames, 1);
+  api.disconnect();
 });
