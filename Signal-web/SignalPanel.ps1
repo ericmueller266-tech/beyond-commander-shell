@@ -484,13 +484,17 @@ try {
         if ($text -match 'Database startup error|decrypt|无法打开') { return $text }
         return ''
     }
-    function Set-Autostart($enabled) {
+    function Test-Autostart {
         $startup = [Environment]::GetFolderPath('Startup')
-        $lnk = Join-Path $startup 'SignalPanel.lnk'
+        return ($startup -and (Test-Path -LiteralPath (Join-Path $startup 'SignalPanel.lnk')))
+    }
+    function Set-Autostart($enabled) {
         if (-not $enabled) {
-            if (Test-Path $lnk) { Remove-Item $lnk -Force }
+            if (Test-Autostart) { Remove-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Startup')) 'SignalPanel.lnk') -Force }
             return
         }
+        $startup = [Environment]::GetFolderPath('Startup',[Environment+SpecialFolderOption]::Create)
+        $lnk = Join-Path $startup 'SignalPanel.lnk'
         $wsh = New-Object -ComObject WScript.Shell
         $sc = $wsh.CreateShortcut($lnk)
         $sc.TargetPath = 'wscript.exe'
@@ -861,7 +865,7 @@ try {
             bridgeVersion = $(try { [string]((Get-Content -Raw -Encoding UTF8 (Join-Path $Work 'package.json') | ConvertFrom-Json).version) } catch { '' })
             bridgeReady = (Test-BridgeReady)
             bridgeError = [string]$script:bridgeError
-            autostart = (Test-Path (Join-Path ([Environment]::GetFolderPath('Startup')) 'SignalPanel.lnk'))
+            autostart = (Test-Autostart)
             lastError = [string]$script:lastError
             pending = @($script:pending)
             accounts = $rows
@@ -875,7 +879,7 @@ try {
 
     $prefix = "http://127.0.0.1:$PanelPort/"
     if (Test-Url $prefix) { exit 0 }
-    if (Test-Path (Join-Path ([Environment]::GetFolderPath('Startup')) 'SignalPanel.lnk')) { Set-Autostart $true }
+    if (Test-Autostart) { Set-Autostart $true }
     Resolve-Bridge | Out-Null
 
     $script:listener = New-Object System.Net.HttpListener
