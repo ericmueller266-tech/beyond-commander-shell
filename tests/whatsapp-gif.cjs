@@ -18,7 +18,7 @@ for (const gif of [true,false]) test('WhatsApp verifies its own draft for ' + (g
   const editor={closest:sel=>sel==='footer'?footer:main};
   const file={name:gif?'clip.gif':'clip.mp4',type:gif?'image/gif':'video/mp4'};
   const entry='globalThis.openBeyondMediaDraft=function(options){';
-  const ctx=vm.createContext({document:doc,HTMLInputElement:Input,Event,DataTransfer:class{files=[];items={add:f=>this.files.push(f)};}});
+  const ctx=vm.createContext({document:doc,HTMLInputElement:Input,Event,DataTransfer:class{files=[];items={add:f=>this.files.push(f)};},setTimeout,clearTimeout});
   vm.runInContext(source.replace(entry,'globalThis.attachTest=attachWhatsApp;'+entry),ctx);
   const opts={current:()=>guard,resolveEditor:()=>editor};
   guard=false;await assert.rejects(ctx.attachTest(file,opts));assert.equal(menuClicks,0);
