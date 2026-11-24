@@ -27,42 +27,8 @@ for (const gif of [true,false]) test('WhatsApp verifies its own draft for ' + (g
   guard=true;const message=await ctx.attachTest(file,opts);assert.match(message,/WhatsApp/);assert.equal(menuClicks,1);assert.equal(delivered,true);assert.equal(listener,null);
 });
 
-// WhatsApp 网页版：发 .gif 文件只会变成“文件”消息，所以 GIF 改为短视频 + 打开 WhatsApp 预览里的 GIF 开关。
-for (const kind of ['toggle','already-on','missing']) test('WhatsApp GIF switch: ' + kind, async () => {
-  const attrs={'aria-label':'GIF','aria-pressed':kind==='already-on'?'true':'false'};
-  let clicks=0;
-  const toggle={getClientRects:()=>[{}],childElementCount:0,textContent:'',getAttribute:k=>attrs[k]??null,querySelectorAll:()=>[],
-    closest:sel=>sel.includes('role="dialog"')&&!sel.includes('#ct-ui')?{}:null,click(){clicks++;attrs['aria-pressed']='true';}};
-  const other={...toggle,getAttribute:k=>k==='aria-label'?'Send':null,click(){throw Error('wrong button');}};
-  const region={querySelectorAll:()=>kind==='missing'?[other]:[other,toggle]};
-  const doc={querySelectorAll:sel=>sel.includes('role="dialog"')?[region]:[]};
-  const entry='globalThis.openBeyondMediaDraft=function(options){';
-  const ctx=vm.createContext({document:doc,setTimeout,clearTimeout});
-  vm.runInContext(source.replace(entry,'globalThis.gifTest=switchWhatsAppGif;'+entry),ctx);
-  const message=await ctx.gifTest({cancelled:()=>false});
-  if(kind==='missing'){assert.match(message,/没有 GIF 开关/);assert.equal(clicks,0);}
-  else {assert.match(message,/GIF 已加入/);assert.equal(clicks,kind==='toggle'?1:0);}
-});
-
-// “作为 GIF”：.gif 走“照片和视频”（WhatsApp 会转成真正的 GIF），不能走“文档”
-test('WhatsApp GIF goes through Photos & videos, not Document', async () => {
-  let delivered=false,listener,menuLabel='';
-  class Input {}
-  const file={name:'clip.gif',type:'image/gif'};
-  const field=Object.assign(new Input(),{type:'file',accept:'image/*,video/mp4,video/3gpp,video/quicktime',hasAttribute:()=>false,dispatchEvent(){delivered=true;}});
-  const visible={getClientRects:()=>[{}],closest:()=>null};
-  const proof=Object.assign({},visible,{childElementCount:0,textContent:'',currentSrc:'blob:gif',src:'blob:gif'});
-  const photos={...visible,getAttribute:()=>'照片和视频',textContent:'照片和视频',click(){menuLabel='photos';listener({target:field,preventDefault(){}});}};
-  const docs={...visible,getAttribute:()=>'文档',textContent:'文档',click(){menuLabel='document';}};
-  const panel={closest:()=>null,querySelectorAll(sel){if(sel.includes('aria-label^="Send '))return delivered?[visible]:[];if(!delivered)return [];if(sel.includes('img'))return [proof];return [];}};
-  const doc={querySelectorAll:sel=>sel.includes('menuitem')?[docs,photos]:sel.includes('role="dialog"')?[panel]:[],addEventListener(k,fn){listener=fn;},removeEventListener(){listener=null;}};
-  const attach=Object.assign({...visible},{getAttribute:k=>k==='aria-label'?'附加':'',textContent:'',click(){}});
-  const footer={querySelectorAll:sel=>sel.includes('button')?[attach]:[],querySelector:()=>attach};
-  const main={isConnected:true,closest:()=>null,querySelectorAll:()=>[]};
-  const editor={closest:sel=>sel==='footer'?footer:main};
-  const entry='globalThis.openBeyondMediaDraft=function(options){';
-  const ctx=vm.createContext({document:doc,HTMLInputElement:Input,Event,DataTransfer:class{files=[];items={add:f=>this.files.push(f)};},setTimeout,clearTimeout});
-  vm.runInContext(source.replace(entry,'globalThis.attachTest=attachWhatsApp;'+entry),ctx);
-  const message=await ctx.attachTest(file,{current:()=>true,resolveEditor:()=>editor,asGif:true,cancelled:()=>false});
-  assert.equal(menuLabel,'photos');assert.equal(delivered,true);assert.match(message,/GIF 已加入/);
+// WhatsApp 网页版不能把 .gif 发成动图（会变成文件或静态图）：媒体栏在 WhatsApp 只给“视频”。
+test('media drawer offers GIF only where the site keeps it animated', () => {
+  assert.match(source, /const gifOk=\['www\.messenger\.com','www\.facebook\.com'\]\.includes\(location\.hostname\);/);
+  assert.match(source, /gifOk\?\[\['gif','作为 GIF 加入草稿'\],\['video','作为视频加入草稿'\]\]:\[\['video','作为视频加入草稿'\]\]/);
 });

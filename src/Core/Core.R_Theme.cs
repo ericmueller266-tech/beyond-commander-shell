@@ -87,20 +87,42 @@ internal static partial class Core
         var v = await c.Send("Browser.getVersion", new { }, 3000);
         log("patch status kernel", type, J.Str(J.Get(v, "product")) ?? "?");
     }
-    // 比特 / ADS 的新内核（例如 Chrome 156）会在启动十几秒后把用 --load-extension 带进去的补丁停用。
-    // 发现被停用时，通过同一条调试连接把补丁重新装上（同一个文件夹，扩展 ID 不变）。每个窗口最多试 2 次。
+    // 比特 / ADS 的新内核（例如 Chrome 156）会在启动十几秒后把用 --load-extension 带进去的补丁停用（日志：enabled:false）。
+    // 修法：在这个浏览器里后台开一个扩展管理页，读出停用原因写日志；打开“开发者模式”（新内核只在开发者模式下允许解压的扩展），
+    // 再把补丁和发送保护重新启用。每个窗口最多试 2 次。
+    const string EXT_FIX_JS = @"(async () => {
+  const out = {};
+  const dp = chrome.developerPrivate, mg = chrome.management;
+  try { const all = await dp.getExtensionsInfo({ includeDisabled: true, includeTerminated: true });
+        out.ext = all.filter(e => /Beyond|指挥舱/.test(e.name)).map(e => ({ name: e.name, state: e.state, location: e.location, reasons: e.disableReasons }));
+        out.ids = all.filter(e => /Beyond|指挥舱/.test(e.name)).map(e => e.id); } catch (e) { out.infoErr = String(e && e.message || e); }
+  try { const pc = await dp.getProfileConfiguration(); out.dev = pc.inDeveloperMode; out.devControlled = pc.isDeveloperModeControlledByPolicy;
+        if (!pc.inDeveloperMode && !pc.isDeveloperModeControlledByPolicy) { await dp.updateProfileConfiguration({ inDeveloperMode: true }); out.devSet = true; } } catch (e) { out.devErr = String(e && e.message || e); }
+  for (const id of out.ids || []) { try { await mg.setEnabled(id, true); } catch (e) { out.enErr = String(e && e.message || e); } }
+  try { out.after = (await Promise.all((out.ids || []).map(id => mg.get(id)))).map(i => ({ name: i.name, enabled: i.enabled, reason: i.disabledReason })); } catch (e) { out.afterErr = String(e && e.message || e); }
+  return JSON.stringify(out);
+})()";
     static async Task repairPatch(Tab t, Cdp c)
     {
         if (t.type is not ("ads" or "bit") || t.patchRepairs >= 2) return;
         t.patchRepairs++;
+        string targetId = null;
         try
         {
-            await c.Send("Extensions.loadUnpacked", new { path = Path.Combine(Paths.APP_DIR, "send-guard") }, 10000);
-            var r = await c.Send("Extensions.loadUnpacked", new { path = PATCH_DIR }, 10000);
-            log("patch repair", t.type, "reloaded", J.Str(J.Get(r, "id")) ?? "?", "try", t.patchRepairs);
-            patchMonitor.RecheckSoon(t, 4000);
+            targetId = J.Str(J.Get(await c.Send("Target.createTarget", new { url = "chrome://extensions/", background = true }, 8000), "targetId"));
+            string sid = J.Str(J.Get(await c.Send("Target.attachToTarget", new { targetId, flatten = true }, 5000), "sessionId"));
+            JsonNode r = null;
+            for (int i = 0; i < 10; i++)   // 等扩展管理页加载好（chrome.developerPrivate 出现）
+            {
+                await sleep(500);
+                var ready = await c.Send("Runtime.evaluate", new { expression = "!!(globalThis.chrome && chrome.developerPrivate && chrome.management)", returnByValue = true }, 3000, sid);
+                if (J.IsTrue(J.At(ready, "result", "value"))) { r = await c.Send("Runtime.evaluate", new { expression = EXT_FIX_JS, awaitPromise = true, returnByValue = true }, 10000, sid); break; }
+            }
+            log("patch repair", t.type, "try", t.patchRepairs, r == null ? "extensions page not ready" : J.Str(J.At(r, "result", "value")) ?? J.At(r, "exceptionDetails")?.ToJsonString() ?? "?");
+            patchMonitor.RecheckSoon(t, 3000);
         }
         catch (Exception e) { log("patch repair", t.type, "failed", e.Message, "try", t.patchRepairs); }
+        finally { if (targetId != null) await Js.Catch(c.Send("Target.closeTarget", new { targetId }, 4000)); }
     }
     static async Task installGuardLock(Cdp cdp, string sid, string label)
     {
