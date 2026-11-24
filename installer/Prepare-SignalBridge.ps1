@@ -17,6 +17,11 @@ try {
         if ($LASTEXITCODE) { throw 'Source bundle validation failed' }
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn $patch
         if ($LASTEXITCODE) { throw 'Signal image filename patch does not match the source bundle' }
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-overlay.patch')
+        if ($LASTEXITCODE) { throw 'Signal overlay update does not match the source bundle' }
+        foreach ($obsolete in 'src/device-name-guard.js','src/device-policy.json','src/test-device-policy.ps1','test/device-name-guard.test.mjs') {
+            Remove-Item -LiteralPath (Join-Path $app $obsolete)
+        }
         node --test test/attachment-writer.test.mjs test/chat-time-media30.test.mjs
         if ($LASTEXITCODE) { throw 'Signal attachment regression tests failed' }
         node scripts/validate-bundle.mjs --write

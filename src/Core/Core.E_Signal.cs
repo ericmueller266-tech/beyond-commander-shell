@@ -8,7 +8,7 @@ namespace BeyondShell;
 // main.js 第 1398~1479 行：R41 Signal 网页桥同步到旁边的 Beyond Translator、R40 Signal 账号自动启动、refreshEngines
 internal static partial class Core
 {
-    static readonly string[] SIGNAL_PANEL_SET = { "device-policy.json", "test-device-policy.ps1", "SignalPanel.ps1", "panel.html", "start-hidden.vbs", "update-and-check.ps1", "更新并检查.bat", "打开账户面板.bat", "account-delete.mjs", "storage-migrate.mjs",
+    static readonly string[] SIGNAL_PANEL_SET = { "SignalPanel.ps1", "panel.html", "start-hidden.vbs", "update-and-check.ps1", "更新并检查.bat", "打开账户面板.bat", "account-delete.mjs", "storage-migrate.mjs",
         "bt-audio-panel.ps1", "bt-workspaces.ps1", "bt-channel-library.cjs", "bt-signal.html", "bt-signal.js", "bt-signal.css", "bt-logo.png", "bt-tray.ico", "install-voice-runtime.ps1", "安装语音运行库.bat" };
 
     // 从 zip 里读一个小文本文件（不解压整个包）

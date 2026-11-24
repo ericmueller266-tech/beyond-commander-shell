@@ -384,6 +384,7 @@ internal sealed class MainForm : Form
                 return;
             case WM_ENDSESSION:
                 if (m.WParam != 0) Core.OnSessionEnd();
+                if (((long)m.LParam & 1) != 0) { m.Result = 0; return; } // Installer restart: let shutdown finish and save workspaces.
                 break;
             case WM_WTSSESSION_CHANGE:
                 if ((int)m.WParam == 7 /*WTS_SESSION_LOCK*/) Core.OnSystemLock();

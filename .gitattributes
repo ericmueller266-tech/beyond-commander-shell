@@ -1,1 +1,2 @@
 installer/signal-image-names.patch text eol=lf
+installer/signal-overlay.patch -text

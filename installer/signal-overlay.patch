@@ -1,0 +1,118 @@
+diff --git a/package.json b/package.json
+index 2098b72..6f5e854 100644
+--- a/package.json
++++ b/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "signalwebapp",
+-  "version": "2.5.5-beyond-media.42",
++  "version": "2.5.5-beyond-media.43",
+   "private": true,
+   "type": "module",
+   "description": "A local web UI for Signal Desktop, bridged via the Chrome DevTools Protocol. Run Signal as a browser tab.",
+diff --git a/public/build-info.js b/public/build-info.js
+index f718685..97af4a6 100644
+--- a/public/build-info.js
++++ b/public/build-info.js
+@@ -1,4 +1,4 @@
+-export const BUILD = '2.5.5-beyond-media.42';
++export const BUILD = '2.5.5-beyond-media.43';
+ export function mountBuildInfo({document,api,clientRead=()=>null}) {
+  const root=document.querySelector('#btSettingsVersion')||document.querySelector('.sidebar');if(!root)return;
+  const versionLabel=BUILD+' · 18 GIF R6';
+diff --git a/scripts/autostart.ps1 b/scripts/autostart.ps1
+index 9b125c8..bee0f19 100644
+--- a/scripts/autostart.ps1
++++ b/scripts/autostart.ps1
+@@ -14,16 +14,6 @@ param(
+ )
+ 
+ $ErrorActionPreference = 'SilentlyContinue'
+-try {
+-    $check = Join-Path $PSScriptRoot '..\src\test-device-policy.ps1'
+-    if (-not (& $check)) {
+-        [Console]::Error.WriteLine('此设备已被禁止启动 Signal 工作区。')
+-        exit 23
+-    }
+-} catch {
+-    [Console]::Error.WriteLine('设备限制检查失败，请检查程序文件。')
+-    exit 1
+-}
+ 
+ $repo = Split-Path -Parent $PSScriptRoot  # scripts\.. = repo root
+ 
+diff --git a/scripts/launch-signal.ps1 b/scripts/launch-signal.ps1
+index cd1b339..848e119 100644
+--- a/scripts/launch-signal.ps1
++++ b/scripts/launch-signal.ps1
+@@ -9,16 +9,6 @@ param(
+   [switch]$ShowWindow
+ )
+ 
+-try {
+-    $check = Join-Path $PSScriptRoot '..\src\test-device-policy.ps1'
+-    if (-not (& $check)) {
+-        [Console]::Error.WriteLine('此设备已被禁止启动 Signal 工作区。')
+-        exit 23
+-    }
+-} catch {
+-    [Console]::Error.WriteLine('设备限制检查失败，请检查程序文件。')
+-    exit 1
+-}
+ 
+ if (-not (Test-Path $SignalPath)) {
+   Write-Error "Signal not found at $SignalPath. Pass -SignalPath '<path to Signal.exe>'."
+diff --git a/scripts/reboot.mjs b/scripts/reboot.mjs
+index 08c2141..6694a16 100644
+--- a/scripts/reboot.mjs
++++ b/scripts/reboot.mjs
+@@ -22,10 +22,6 @@ import net from 'node:net';
+ import path from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ 
+-import { assertDeviceAllowed } from '../src/device-name-guard.js';
+-
+-try { assertDeviceAllowed(); }
+-catch (error) { console.error(error.message); process.exit(23); }
+ 
+ const PORT = Number(process.env.PORT || 7700);
+ const HOST = '127.0.0.1';
+diff --git a/src/server.js b/src/server.js
+index 4c3be69..90b1346 100644
+--- a/src/server.js
++++ b/src/server.js
+@@ -36,15 +36,6 @@ import { localRequestAllowed } from './local-access.js';
+ import { SseHub } from './sse-hub.js';
+ import { LocalNotesStore } from './notes-store.js';
+ import { notePreview } from '../public/message-render.js';
+-import { assertDeviceAllowed } from './device-name-guard.js';
+-
+-// Stop BEFORE constructing any Signal bridge, local HTTP server, or LAN session.
+-try { assertDeviceAllowed(); }
+-catch (error) {
+-  console.error('[Signal 网页桥] ' + error.message);
+-  process.exit(23);
+-}
+-
+ const __dirname = path.dirname(fileURLToPath(import.meta.url));
+ const singleReviews = createSingleReviews(randomUUID);
+ const manualHealthy = () => bridge.status === 'ready' && bridge.cdp.isConnected && bridge.desktopNetwork?.state === 'online';
+diff --git a/start.bat b/start.bat
+index 0d47c58..a3e3421 100644
+--- a/start.bat
++++ b/start.bat
+@@ -14,14 +14,6 @@ if errorlevel 1 (
+   exit /b 1
+ )
+ 
+-REM Block banned Windows device names before launching anything.
+-node "%~dp0src\device-name-guard.js" --check
+-if errorlevel 1 (
+-  echo [BLOCKED] This computer is not allowed to run Signal Web.
+-  pause
+-  exit /b 23
+-)
+-
+ echo === Signal Web App ===
+ echo.
+ echo Launching Signal Desktop in the system tray with remote debugging...

@@ -1,4 +1,3 @@
-using System.Net;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 
@@ -151,21 +150,6 @@ internal static partial class Core
 
     public static void Start(string[] args)
     {
-        // Check before the singleton lock, session restore, native hooks, or service startup.
-        try
-        {
-            if (DeviceGuard.Blocked(Dns.GetHostName(), Environment.GetEnvironmentVariable("COMPUTERNAME")))
-            {
-                MessageBox.Show("此设备已被禁止启动指挥舱。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                Environment.Exit(23); return;
-            }
-        }
-        catch
-        {
-            MessageBox.Show("无法读取设备限制或本机名称，请重新安装完整补丁。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            Environment.Exit(1); return;
-        }
-
         // 重新打开（装了更新、恢复了备份、改了显示模式）：先等上一个退干净
         int at = Array.IndexOf(args ?? Array.Empty<string>(), "--after");
         if (at >= 0 && at + 1 < args.Length && int.TryParse(args[at + 1], out int previous))

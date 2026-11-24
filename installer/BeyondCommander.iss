@@ -32,8 +32,8 @@ DisableProgramGroupPage=yes
 DirExistsWarning=no
 UsePreviousAppDir=yes
 PrivilegesRequired=lowest
-AppMutex=BeyondCommanderShell
-CloseApplications=yes
+SetupMutex=Local\BeyondCommanderSetup
+CloseApplications=no
 RestartApplications=no
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
@@ -61,12 +61,20 @@ Name: "desktopicon"; Description: "在桌面创建快捷方式"; GroupDescriptio
 
 [Files]
 Source: "Verify-WebView2.ps1"; Flags: dontcopy
+Source: "Close-CommanderForSetup.ps1"; Flags: dontcopy
+Source: "Update-RunningBridge.ps1"; Flags: dontcopy
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#ExeName}"; WorkingDir: "{app}"
 Name: "{group}\卸载{#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#ExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[InstallDelete]
+Type: files; Name: "{app}\resources\app\device-guard.cjs"
+Type: files; Name: "{app}\resources\app\device-policy.json"
+Type: files; Name: "{app}\Signal-web\test-device-policy.ps1"
+Type: files; Name: "{app}\Signal-web\device-policy.json"
 
 [Run]
 Filename: "{app}\{#ExeName}"; Description: "打开出海指挥舱"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
@@ -83,6 +91,7 @@ var
   NoteLabel: TNewStaticText;
   DeleteUserData: Boolean;
   WebViewDownload: TDownloadWizardPage;
+  BridgePrepared, BridgeResumed, BridgeFailed, AppFilesInstalled: Boolean;
 
 function RuntimeMeetsMinimum(const Root: Integer; const MinimumValue: Int64): Boolean;
 var
@@ -104,7 +113,7 @@ begin
   Result := RuntimeMeetsMinimum(HKLM32, MinimumValue) or RuntimeMeetsMinimum(HKCU, MinimumValue);
 end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function EnsureWebView2(var NeedsRestart: Boolean): String;
 var
   Code, Attempt: Integer;
   InstallerPath: String;
@@ -159,6 +168,68 @@ begin
     DeleteFile(InstallerPath);
     Result := 'WebView2 下载或安装未完成：' + GetExceptionMessage + '。请检查网络后重试。';
   end;
+end;
+
+function SetupScript(const Name, Args: String): Boolean;
+var Code: Integer;
+begin
+  ExtractTemporaryFile(Name);
+  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\') + Name + '" ' + Args,
+    '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+  Log(Name + ' exit status ' + IntToStr(Code));
+end;
+
+function BridgeStep(const Phase: String): String;
+var ErrorFile: String; Detail: AnsiString;
+begin
+  ErrorFile := ExpandConstant('{tmp}\bridge-upgrade-error.txt');
+  DeleteFile(ErrorFile);
+  Result := '';
+  if not SetupScript('Update-RunningBridge.ps1', '-Phase ' + Phase +
+      ' -Directory "' + ExpandConstant('{app}\Signal-web') + '" -ErrorFile "' + ErrorFile + '"') then begin
+    Result := '账号网页桥更新未完成。';
+    if LoadStringFromFile(ErrorFile, Detail) then Result := Result + UTF8Decode(Detail);
+    Log(Result);
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var Running, Approved: Boolean; I: Integer;
+begin
+  Result := EnsureWebView2(NeedsRestart);
+  if Result <> '' then Exit;
+  Running := CheckForMutexes('Local\BeyondCommanderShell');
+  if Running then begin
+    Approved := False;
+    if WizardSilent then begin
+      for I := 1 to ParamCount do
+        if CompareText(ParamStr(I), '/CLOSEAPPLICATIONS') = 0 then Approved := True;
+    end else Approved := MsgBox('指挥舱正在运行，是否关闭并继续安装？' + #13#10 +
+      '将退出指挥舱、关闭它管理的浏览器工作区，并在更新后恢复原来运行的账号网页桥。',
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+    if not Approved then begin
+      Result := '你已保留正在运行的指挥舱。';
+      Exit;
+    end;
+  end;
+  if FileExists(ExpandConstant('{app}\Signal-web\SignalPanel.ps1')) then begin
+    WizardForm.PreparingLabel.Caption := '正在准备更新账号网页桥…';
+    Result := BridgeStep('Prepare');
+    if Result <> '' then Exit;
+    BridgePrepared := True;
+  end;
+  if Running then begin
+    WizardForm.PreparingLabel.Caption := '正在保存工作区并退出指挥舱…';
+    if not SetupScript('Close-CommanderForSetup.ps1', '-Executable "' + ExpandConstant('{app}\{#ExeName}') + '"') or
+       CheckForMutexes('Local\BeyondCommanderShell') then
+      Result := '指挥舱尚未完成退出，请稍后重试。如果运行的是另一安装目录的指挥舱，请先退出那个版本。';
+  end;
+end;
+
+function GetCustomSetupExitCode(): Integer;
+begin
+  if BridgeFailed then Result := 1 else Result := 0;
 end;
 
 // ---- 找电脑上原来的指挥舱（旧版不是用这个安装包装的）：桌面 / 开始菜单快捷方式指向的、文件夹里有 resources\app\ui 的
@@ -282,7 +353,7 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  App: String;
+  App, Problem: String;
 begin
   if CurStep = ssInstall then
   begin
@@ -290,7 +361,32 @@ begin
     // 新版安装包与旧 Electron 目录共存时，先保存旧程序；如果安装器中途失败，Inno 会保留旧版备份供人工回退
     if FileExists(App + '\icudtl.dat') and FileExists(App + '\出海指挥舱.exe') and (not FileExists(App + '\出海指挥舱-旧版.exe')) then
       RenameFile(App + '\出海指挥舱.exe', App + '\出海指挥舱-旧版.exe');
+  end else if CurStep = ssPostInstall then begin
+    AppFilesInstalled := True;
+    if BridgePrepared then begin
+      repeat
+        Problem := BridgeStep('Resume');
+        BridgeResumed := Problem = '';
+        BridgeFailed := not BridgeResumed;
+        if BridgeResumed or WizardSilent then Break;
+      until MsgBox(Problem + #13#10 + '程序文件已更新。是否重试恢复网页桥？', mbError, MB_YESNO) <> IDYES;
+    end;
   end;
+end;
+
+procedure DeinitializeSetup();
+var Problem: String;
+begin
+  if BridgePrepared and (not AppFilesInstalled) then begin
+    Problem := BridgeStep('Rollback');
+    if (Problem <> '') and (not WizardSilent) then MsgBox(Problem, mbError, MB_OK);
+  end;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := not CheckForMutexes('Local\BeyondCommanderShell');
+  if (not Result) and (not UninstallSilent()) then MsgBox('卸载前请先退出指挥舱。', mbInformation, MB_OK);
 end;
 
 // ---- 卸载：程序文件照常删；你的资料默认留着，问过你才删（只删指挥舱自己的那几样，不会整个文件夹乱删）

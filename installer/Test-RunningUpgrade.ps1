@@ -1,0 +1,61 @@
+﻿# Runs only on a disposable GitHub Windows runner with no user accounts configured.
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted runner required' }
+$root = Join-Path $env:RUNNER_TEMP 'Beyond upgrade test'
+$dir = Join-Path $root 'Commander'
+$bridge = Join-Path $dir 'Signal-web'
+$scriptPath = Join-Path $bridge 'SignalPanel.ps1'
+$setup = (Resolve-Path 'out/BeyondCommander-Setup.exe').Path
+$powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$base = 'http://127.0.0.1:7790'
+$settings = Join-Path $env:LOCALAPPDATA 'SignalWebPanel'
+if ((Test-Path $settings) -or (Test-Path $root) -or (Get-NetTCPConnection -LocalPort 7790 -State Listen -ErrorAction SilentlyContinue)) { throw 'Test profile is not empty' }
+function Install($name,$closeRunning) {
+    $log = Join-Path $root "$name.log"
+    $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' + $dir + '" /LOG="' + $log + '"'
+    if ($closeRunning) { $arguments += ' /CLOSEAPPLICATIONS' }
+    $proc = Start-Process $setup -ArgumentList $arguments -WindowStyle Hidden -PassThru
+    if (!$proc.WaitForExit(240000) -or $proc.ExitCode -ne 0) {
+        Get-Content $log -Tail 40
+        throw "Setup failed during $name"
+    }
+}
+function State { Invoke-RestMethod -Uri "$base/api/state" -TimeoutSec 3 -MaximumRedirection 0 }
+try {
+    [void][IO.Directory]::CreateDirectory($root)
+    Install 'initial' $false
+    $storage = Join-Path $root 'storage'
+    $data = Join-Path $root 'data'
+    foreach ($path in $storage,$data,$settings) { [void][IO.Directory]::CreateDirectory($path) }
+    @{version=1;root=$storage;dataRoot=$data} | ConvertTo-Json | Set-Content (Join-Path $settings 'storage-location.json') -Encoding utf8
+    $oldCode = [IO.File]::ReadAllText($scriptPath).Replace("panelBuild = 'signal-panel-media17'","panelBuild = 'old-panel-fixture'")
+    [IO.File]::WriteAllText($scriptPath,$oldCode,[Text.Encoding]::UTF8)
+    $old = Start-Process $powershell -ArgumentList ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$scriptPath+'" -SkipAutoStart') -WindowStyle Hidden -PassThru
+    $deadline = [DateTime]::UtcNow.AddMinutes(2)
+    do {
+        try { $before = State } catch { $before = $null }
+        if ($before -or $old.HasExited) { break }
+        Start-Sleep -Milliseconds 500
+    } while ([DateTime]::UtcNow -lt $deadline)
+    if ($before.panelBuild -ne 'old-panel-fixture' -or !$before.bridgeReady -or $before.bridgeError) { throw "Fixture did not start: $($before.bridgeError)" }
+    $work = Join-Path $storage 'signalwebapp-main'
+    [IO.File]::WriteAllText((Join-Path $work '.bridge-stamp'),'previous-bundle')
+    [IO.File]::WriteAllText((Join-Path $work '.tldr-settings.json'),'{"overlayTest":true}')
+    $shell = Start-Process (Join-Path $dir '出海指挥舱.exe') -WindowStyle Hidden -PassThru
+    $deadline = [DateTime]::UtcNow.AddSeconds(35)
+    do { $shell.Refresh(); if ($shell.MainWindowTitle -like '*激活*') { break }; Start-Sleep -Milliseconds 300 } while ([DateTime]::UtcNow -lt $deadline)
+    if ($shell.HasExited -or $shell.MainWindowTitle -notlike '*激活*') { throw 'Live commander fixture did not open' }
+    Install 'overlay' $true
+    $after = State
+    if (!$old.HasExited -or !$shell.HasExited -or $after.panelBuild -ne 'signal-panel-media17' -or $after.bridgeVersion -ne '2.5.5-beyond-media.43' -or $after.bridgeError) { throw 'Previous process or version survived the upgrade' }
+    if ($after.panelFileHash -ne (Get-FileHash $scriptPath).Hash -or [IO.File]::ReadAllText((Join-Path $work '.bridge-stamp')).Trim() -ne (Get-FileHash (Join-Path $bridge 'signalwebapp-main.zip')).Hash) { throw 'Running session does not match installed files' }
+    if (!(Get-Content (Join-Path $work '.tldr-settings.json') -Raw | ConvertFrom-Json).overlayTest) { throw 'Account settings were lost' }
+    if (Test-Path (Join-Path $settings 'commander-upgrade.json')) { throw 'Upgrade is still pending' }
+    'PASS running commander exited and running panel was replaced, with matching bundle and preserved settings'
+} finally {
+    if ($storage -and (Test-Path (Join-Path $storage 'panel.log'))) { Get-Content (Join-Path $storage 'panel.log') -Tail 10 }
+    try {
+        $token = [IO.File]::ReadAllText((Join-Path $settings 'panel-token')).Trim()
+        Invoke-RestMethod -Uri "$base/api/exit" -Method Post -Headers @{Origin=$base;'X-Signal-Panel'='1';Authorization="Bearer $token"} -TimeoutSec 5 | Out-Null
+    } catch {}
+}

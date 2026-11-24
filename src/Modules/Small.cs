@@ -24,26 +24,6 @@ internal sealed class AbortCtl
     public void ThrowIfAborted() { if (Aborted) throw Reason; }
 }
 
-// 设备黑名单：照 device-guard.cjs（NFKC + 小写比较本机名）。名单在程序里也带一份，删掉 json 也拦得住。
-internal static class DeviceGuard
-{
-    static readonly string[] BuiltIn = { "超越7", "超越⑦", "超越七" };
-    static string Normalize(string s) => (s ?? "").Trim().Normalize(NormalizationForm.FormKC).ToLowerInvariant();
-
-    // 返回 true = 被禁止。读不了名单（文件坏了）抛错
-    public static bool Blocked(string hostname, string environmentName)
-    {
-        var names = new HashSet<string>(BuiltIn.Select(Normalize));
-        string f = Path.Combine(Paths.APP_DIR, "device-policy.json");
-        if (File.Exists(f))
-        {
-            var j = JsonNode.Parse(File.ReadAllText(f, Encoding.UTF8)) as JsonArray ?? throw new Exception("device-policy.json");
-            foreach (var n in j) names.Add(Normalize(J.Str(n)));
-        }
-        return new[] { hostname, environmentName }.Any(n => names.Contains(Normalize(n)));
-    }
-}
-
 // 并发上限：照 task-limiter.js。占着的名额要等操作真的做完才放
 internal sealed class TaskLimiter
 {

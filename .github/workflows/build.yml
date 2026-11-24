@@ -23,7 +23,7 @@ jobs:
       # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
       - uses: actions/checkout@v4
         with:
-          ref: b9019cc0042d9f676c49728f92a916fd46bfe1e7
+          ref: fd5f034e1bf191c34e7d8f4a0a4208b810d9b5ed
           path: payload
 
       - name: Record source and payload provenance
@@ -120,6 +120,10 @@ jobs:
       - name: Smoke test first install as standard user
         shell: pwsh
         run: ./installer/Test-FirstInstallRunner.ps1
+
+      - name: Test upgrade with commander and Signal panel running
+        shell: pwsh
+        run: ./installer/Test-RunningUpgrade.ps1
 
       - name: Build signer
         shell: pwsh
