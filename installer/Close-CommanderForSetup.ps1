@@ -1,5 +1,10 @@
 ﻿param([Parameter(Mandatory)][string]$Executable)
 $ErrorActionPreference = 'Stop'
+# A PS7 launcher can pass its own module search path to Windows PowerShell.
+if ($PSVersionTable.PSVersion.Major -le 5) {
+    $systemModules = Join-Path $PSHOME 'Modules'
+    if (($env:PSModulePath -split ';')[0] -ne $systemModules) { $env:PSModulePath = $systemModules + ';' + $env:PSModulePath }
+}
 Add-Type @'
 using System;
 using System.Runtime.InteropServices;

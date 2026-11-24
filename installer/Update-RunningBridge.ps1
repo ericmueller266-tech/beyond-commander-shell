@@ -4,6 +4,11 @@
     [Parameter(Mandatory)][string]$ErrorFile
 )
 $ErrorActionPreference = 'Stop'
+# A PS7 launcher can pass its own module search path to Windows PowerShell.
+if ($PSVersionTable.PSVersion.Major -le 5) {
+    $systemModules = Join-Path $PSHOME 'Modules'
+    if (($env:PSModulePath -split ';')[0] -ne $systemModules) { $env:PSModulePath = $systemModules + ';' + $env:PSModulePath }
+}
 $Directory = [IO.Path]::GetFullPath($Directory)
 $panel = Join-Path $Directory 'SignalPanel.ps1'
 $base = 'http://127.0.0.1:7790'

@@ -30,14 +30,17 @@ try {
     @{version=1;root=$storage;dataRoot=$data} | ConvertTo-Json | Set-Content (Join-Path $settings 'storage-location.json') -Encoding utf8
     $oldCode = [IO.File]::ReadAllText($scriptPath).Replace("panelBuild = 'signal-panel-media17'","panelBuild = 'old-panel-fixture'")
     [IO.File]::WriteAllText($scriptPath,$oldCode,[Text.Encoding]::UTF8)
-    $old = Start-Process $powershell -ArgumentList ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$scriptPath+'" -SkipAutoStart') -WindowStyle Hidden -PassThru
+    $old = Start-Process $powershell -ArgumentList ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$scriptPath+'" -SkipAutoStart') -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $root 'old-panel.stderr')
     $deadline = [DateTime]::UtcNow.AddMinutes(2)
     do {
         try { $before = State } catch { $before = $null }
         if ($before -or $old.HasExited) { break }
         Start-Sleep -Milliseconds 500
     } while ([DateTime]::UtcNow -lt $deadline)
-    if ($before.panelBuild -ne 'old-panel-fixture' -or !$before.bridgeReady -or $before.bridgeError) { throw "Fixture did not start: $($before.bridgeError)" }
+    if ($before.panelBuild -ne 'old-panel-fixture' -or !$before.bridgeReady -or $before.bridgeError) {
+        Get-Content (Join-Path $root 'old-panel.stderr') -Tail 12
+        throw "Fixture did not start (exit $($old.ExitCode)): $($before.bridgeError)"
+    }
     $work = Join-Path $storage 'signalwebapp-main'
     [IO.File]::WriteAllText((Join-Path $work '.bridge-stamp'),'previous-bundle')
     [IO.File]::WriteAllText((Join-Path $work '.tldr-settings.json'),'{"overlayTest":true}')
