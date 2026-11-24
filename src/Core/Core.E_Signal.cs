@@ -65,6 +65,12 @@ internal static partial class Core
     static async Task<JsonNode> signalPanelCall(string route, string method = "GET", object body = null)
     {
         var headers = new Dictionary<string, string> { ["Origin"] = "http://127.0.0.1:7790", ["X-Signal-Panel"] = "1" };
+        var tokenPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SignalWebPanel", "panel-token");
+        if (File.Exists(tokenPath))
+        {
+            string token = (await File.ReadAllTextAsync(tokenPath)).Trim();
+            if (token.Length > 0) headers["Authorization"] = "Bearer " + token;
+        }
         string data = null;
         if (body != null) { data = J.Stringify(body); headers["Content-Type"] = "application/json; charset=utf-8"; }
         HttpRes res;

@@ -51,7 +51,13 @@ internal sealed class OcrService : IDisposable
     static async Task<string> Recognize(byte[] bytes)
     {
         using var ras = new InMemoryRandomAccessStream();
-        await ras.WriteAsync(bytes.AsBuffer()); ras.Seek(0);
+        using (var writer = new DataWriter(ras))
+        {
+            writer.WriteBytes(bytes);
+            await writer.StoreAsync();
+            writer.DetachStream();
+        }
+        ras.Seek(0);
         var decoder = await BitmapDecoder.CreateAsync(ras);
         using var bitmap = await decoder.GetSoftwareBitmapAsync();
         var engine = OcrEngine.TryCreateFromUserProfileLanguages() ?? throw new InvalidOperationException("Windows 未安装 OCR 语言包");
