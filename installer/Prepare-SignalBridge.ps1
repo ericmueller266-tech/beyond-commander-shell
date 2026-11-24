@@ -15,7 +15,7 @@ try {
     try {
         node scripts/validate-bundle.mjs
         if ($LASTEXITCODE) { throw 'Source bundle validation failed' }
-        git apply --no-index --whitespace=nowarn $patch
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn $patch
         if ($LASTEXITCODE) { throw 'Signal image filename patch does not match the source bundle' }
         node --test test/attachment-writer.test.mjs test/chat-time-media30.test.mjs
         if ($LASTEXITCODE) { throw 'Signal attachment regression tests failed' }
