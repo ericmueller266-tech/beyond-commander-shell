@@ -19,6 +19,9 @@ try {
         if ($LASTEXITCODE) { throw 'Signal image filename patch does not match the source bundle' }
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-overlay.patch')
         if ($LASTEXITCODE) { throw 'Signal overlay update does not match the source bundle' }
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'media-format.js') -Destination (Join-Path $app 'src/media-format.js') -Force
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'media-result.patch')
+        if ($LASTEXITCODE) { throw 'Signal media result patch does not match source bundle' }
         foreach ($obsolete in 'src/device-name-guard.js','src/device-policy.json','src/test-device-policy.ps1','test/device-name-guard.test.mjs') {
             Remove-Item -LiteralPath (Join-Path $app $obsolete)
         }

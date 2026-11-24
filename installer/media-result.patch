@@ -1,0 +1,18 @@
+diff --git a/src/server.js b/src/server.js
+--- a/src/server.js
++++ b/src/server.js
+@@ -489,5 +489,13 @@
+       }
+       const id=url.searchParams.get('id')||'',format=url.searchParams.get('format');
+       if(!/^[a-zA-Z0-9_-]{1,80}$/.test(id)||!['gif','video'].includes(format))return sendJson(res,400,{error:'invalid-selection'});
+-      return sendJson(res,200,await formatMedia(await adultGifs.media(id),format,transcription.runtime));
++      let source;
++      try { source = await adultGifs.media(id); }
++      catch { return sendJson(res,502,{error:'media-source'}); }
++      try { return sendJson(res,200,await formatMedia(source,format,transcription.runtime)); }
++      catch (error) {
++        const code = error.mediaError;
++        const status = code === 'busy' ? 409 : code === 'size' ? 413 : 422;
++        return sendJson(res,status,{error:['busy','size','not-animated'].includes(code)?code:'media-conversion'});
++      }
+     }
