@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net8.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <!-- 照 main.js 一段一段搬：JS 里到处是“可能没有”的值，开着可空检查只会刷满警告 -->
     <Nullable>disable</Nullable>
@@ -35,7 +35,6 @@
 
   <ItemGroup>
     <!-- 界面沿用 Electron 版的网页文件，用系统自带的 WebView2 显示 -->
-    <FrameworkReference Include="Microsoft.Windows.SDK.NET.Ref" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
   </ItemGroup>
 

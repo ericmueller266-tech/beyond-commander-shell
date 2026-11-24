@@ -1,0 +1,45 @@
+param([Parameter(Mandatory)][string]$BundleDirectory)
+$ErrorActionPreference = 'Stop'
+$directory = (Resolve-Path -LiteralPath $BundleDirectory).Path
+$patch = Join-Path $PSScriptRoot 'signal-image-names.patch'
+$seven = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
+if (!$seven) { $seven = Join-Path $env:ProgramFiles '7-Zip/7z.exe' }
+$tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
+$work = Join-Path $tempRoot ('beyond-signal-package-' + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $work | Out-Null
+try {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $directory 'signalwebapp-main.zip'), $work)
+    $app = Join-Path $work 'signalwebapp-main'
+    Push-Location $app
+    try {
+        node scripts/validate-bundle.mjs
+        if ($LASTEXITCODE) { throw 'Source bundle validation failed' }
+        git apply --no-index --whitespace=nowarn $patch
+        if ($LASTEXITCODE) { throw 'Signal image filename patch does not match the source bundle' }
+        node --test test/attachment-writer.test.mjs test/chat-time-media30.test.mjs
+        if ($LASTEXITCODE) { throw 'Signal attachment regression tests failed' }
+        node scripts/validate-bundle.mjs --write
+        if ($LASTEXITCODE) { throw 'Signal manifest generation failed' }
+        node scripts/validate-bundle.mjs
+        if ($LASTEXITCODE) { throw 'Updated Signal bundle validation failed' }
+    } finally { Pop-Location }
+    Push-Location $work
+    try {
+        foreach ($extension in 'zip','7z') {
+            $archive = Join-Path $work "signalwebapp-main.$extension"
+            & $seven a "-t$extension" -mx=5 -mmt=2 -bso0 $archive signalwebapp-main
+            if ($LASTEXITCODE) { throw "Failed to create $extension archive" }
+            & $seven t -bso0 $archive
+            if ($LASTEXITCODE) { throw "Failed to verify $extension archive" }
+        }
+        foreach ($extension in 'zip','7z') {
+            Copy-Item -LiteralPath (Join-Path $work "signalwebapp-main.$extension") -Destination $directory -Force
+        }
+    } finally { Pop-Location }
+} finally {
+    if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($work)).TrimEnd('\') -eq $tempRoot.TrimEnd('\') -and
+        [IO.Path]::GetFileName($work) -match '^beyond-signal-package-[a-f0-9]{32}$') {
+        Remove-Item -LiteralPath $work -Recurse -Force
+    }
+}

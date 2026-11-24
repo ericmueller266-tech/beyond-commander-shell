@@ -23,7 +23,7 @@ jobs:
       # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
       - uses: actions/checkout@v4
         with:
-          ref: c72bc94d40450728af4225ef9b05edfc1630b61c
+          ref: b9019cc0042d9f676c49728f92a916fd46bfe1e7
           path: payload
 
       - name: Record source and payload provenance
@@ -70,6 +70,7 @@ jobs:
           New-Item -ItemType Directory -Force stage, out | Out-Null
           Get-ChildItem payload -Force | Where-Object { $_.Name -notin @('.git', 'README-payload.md') } | Copy-Item -Destination stage -Recurse -Force
           Copy-Item publish/BeyondShell.exe "stage/出海指挥舱.exe"
+          ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web
           $files = Get-ChildItem stage -Recurse -File | Sort-Object FullName
           $sum = ($files | Measure-Object -Property Length -Sum).Sum
           $maxBytes = 430MB

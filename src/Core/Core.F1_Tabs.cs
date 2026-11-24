@@ -24,7 +24,6 @@ internal static partial class Core
 
     // ------------------------------------------------------------ 受控窗口
     public static MainForm mainWin;
-    static OcrService ocrService;
     public static nint hostHwnd;
     static HostRectIn hostRect;
     public static bool overlay;
