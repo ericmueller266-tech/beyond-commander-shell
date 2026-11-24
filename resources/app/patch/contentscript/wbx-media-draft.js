@@ -77,6 +77,28 @@
    }
    return evidence;
  }
+ // WhatsApp 预览里给短视频的 “GIF” 开关：打开后对方收到的是自动循环、无声的 GIF
+ async function switchWhatsAppGif(options){
+   const label=n=>[n.getAttribute('aria-label'),n.getAttribute('title'),n.getAttribute('data-icon'),n.getAttribute('data-testid'),n.childElementCount?'':n.textContent,
+     ...[...(n.querySelectorAll?.('[aria-label],[data-icon],[data-testid]')||[])].flatMap(c=>[c.getAttribute('aria-label'),c.getAttribute('data-icon'),c.getAttribute('data-testid')])].filter(Boolean).join(' ');
+   const isGif=n=>/(?:^|[^a-z])gif(?:[^a-z]|$)/i.test(label(n))&&!/sticker|贴纸|search|搜索/i.test(label(n));
+   const on=n=>[n,...(n.querySelectorAll?.('[aria-pressed],[aria-checked]')||[])].some(x=>x.getAttribute('aria-pressed')==='true'||x.getAttribute('aria-checked')==='true');
+   const find=()=>{
+     for(const region of document.querySelectorAll('[role="dialog"],[data-testid="drawer-middle"],#app')){
+       const hit=[...region.querySelectorAll('button,[role="button"],[role="switch"],[role="checkbox"]')].find(n=>n.getClientRects().length&&!n.closest('#ct-ui,[data-tr-owned],footer,.message-in,.message-out,#side,#pane-side')&&n.closest('[role="dialog"],[data-testid*="media" i],[data-testid="drawer-middle"]')&&isGif(n));
+       if(hit)return hit;
+     }
+     return null;
+   };
+   let toggle=null;
+   for(let n=0;n<30&&!toggle;n++){if(options.cancelled?.())throw Error('附件预览已关闭');toggle=find();if(!toggle)await new Promise(r=>setTimeout(r,100));}
+   if(!toggle)return '已作为视频加入草稿，但 WhatsApp 预览里没有 GIF 开关（视频可能太长），会以视频发出。可在预览里手动切换。';
+   if(on(toggle))return 'GIF 已加入 WhatsApp 草稿，请核对后发送';
+   toggle.click();
+   for(let n=0;n<10;n++){await new Promise(r=>setTimeout(r,80));const t=find()||toggle;if(on(t))return 'GIF 已加入 WhatsApp 草稿，请核对后发送';}
+   // 认不出开关状态：已经点过，请人工确认
+   return '已加入草稿并点了 WhatsApp 的 GIF 开关，请在预览里确认显示为 GIF 后再发送';
+ }
  async function attachWhatsApp(file,options){
    const {current,resolveEditor}=options;
    const editor=resolveEditor(),main=editor?.closest('#main,[role="main"]'),footer=editor?.closest('footer');
@@ -125,7 +147,11 @@
    const deadline=Date.now()+6000;
    while(Date.now()<deadline){
      if(options.cancelled?.())throw Error('附件预览已关闭');
-     if(main.isConnected&&[...nativeDraftEvidence(main,file)].some(el=>!before.has(el)))return documentFile?'GIF 原文件已加入 WhatsApp 文档草稿':'视频已加入 WhatsApp 附件草稿';
+     if(main.isConnected&&[...nativeDraftEvidence(main,file)].some(el=>!before.has(el))){
+       if(documentFile)return 'GIF 原文件已加入 WhatsApp 文档草稿';
+       if(!options.asGif)return '视频已加入 WhatsApp 附件草稿';
+       return await switchWhatsAppGif(options);
+     }
      await new Promise(r=>setTimeout(r,150));
    }
    throw Error('未检测到 WhatsApp 的附件预览。请核对当前草稿后再试。');
@@ -213,17 +239,19 @@
      try{const data=await call('preview',{url:item.full});if(closed||view!==token)return;
        const blob=decode(data);playerUrl=URL.createObjectURL(blob);const video=blob.type.startsWith('video/');const media=node(video?'video':'img',null,preview);
        media.src=playerUrl;if(video){media.controls=true;media.playsInline=true;}else media.alt=item.title;
-       info.textContent=location.hostname==='web.whatsapp.com'?'GIF 将以原文件加入 WhatsApp 文档草稿。':item.title;
+       info.textContent=item.title||'';
        const actions=node('div',null,preview);actions.className='bt-media-actions';
        for(const [format,label] of [['gif','作为 GIF 加入草稿'],['video','作为视频加入草稿']])button(actions,label,async()=>{
          if(formatBusy||closed||view!==token)return;
          if(!options.current()){info.textContent='请先打开并确认原聊天输入框，再重新选择附件。';return;}
          formatBusy=true;for(const b of actions.children)b.disabled=true;
-         try{info.textContent=format==='gif'?'正在准备 GIF 原文件…':'正在准备视频…';const data=await call('file',{id:item.id,format});if(closed||view!==token)return;
+         // WhatsApp 网页版发 .gif 文件只会变成“文件”消息；真正的 GIF 是短视频 + WhatsApp 自己的 GIF 开关。
+         const wa=location.hostname==='web.whatsapp.com',want=wa&&format==='gif'?'video':format;
+         try{info.textContent=format==='gif'?'正在准备 GIF…':'正在准备视频…';const data=await call('file',{id:item.id,format:want});if(closed||view!==token)return;
            const ext={'image/gif':'gif','video/mp4':'mp4','video/webm':'webm'}[data.contentType];
-           if(!ext||(ext==='gif')!==(format==='gif'))throw Error('返回的文件格式与选择不一致');
+           if(!ext||(ext==='gif')!==(want==='gif'))throw Error('返回的文件格式与选择不一致');
            const file=new File([decode(data)],'clip.'+ext,{type:data.contentType});
-           const message=location.hostname==='web.whatsapp.com'?await attachWhatsApp(file,{...options,cancelled:()=>closed||view!==token,current:()=>!closed&&view===token&&options.current()}):attach(file,options);
+           const message=location.hostname==='web.whatsapp.com'?await attachWhatsApp(file,{...options,asGif:format==='gif',cancelled:()=>closed||view!==token,current:()=>!closed&&view===token&&options.current()}):attach(file,options);
            if(!closed&&view===token){cleanup();options.notify(message);}}
          catch(e){if(!closed&&view===token)info.textContent=e.message;}
          finally{formatBusy=false;for(const b of actions.children)b.disabled=false;}
