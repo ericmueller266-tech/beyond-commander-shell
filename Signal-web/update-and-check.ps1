@@ -1,5 +1,10 @@
 ﻿# Explicit update operation. Never kills Signal or an arbitrary process.
 $ErrorActionPreference = 'Stop'
+# A PS7 launcher can pass its own module search path to Windows PowerShell.
+if ($PSVersionTable.PSVersion.Major -le 5) {
+    $systemModules = Join-Path $PSHOME 'Modules'
+    if (($env:PSModulePath -split ';')[0] -ne $systemModules) { $env:PSModulePath = $systemModules + ';' + $env:PSModulePath }
+}
 
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ReportPath = Join-Path $Here 'signal-update-report.txt'
