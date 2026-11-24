@@ -1,19 +1,9 @@
 ﻿# Explicit update operation. Never kills Signal or an arbitrary process.
 $ErrorActionPreference = 'Stop'
-try {
-    $check = Join-Path $PSScriptRoot 'test-device-policy.ps1'
-    if (-not (& $check)) {
-        [Console]::Error.WriteLine('此设备已被禁止启动 Signal 工作区。')
-        exit 23
-    }
-} catch {
-    [Console]::Error.WriteLine('设备限制检查失败，请检查程序文件。')
-    exit 1
-}
 
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ReportPath = Join-Path $Here 'signal-update-report.txt'
-$Expected = '2.5.5-beyond-media.42'
+$Expected = '2.5.5-beyond-media.43'
 $Prefix = 'http://127.0.0.1:7790'
 $Report = New-Object System.Collections.Generic.List[string]
 function Log-Line([string]$Text) {
@@ -34,7 +24,7 @@ function Panel-Post([string]$Route, $Body) {
     Invoke-RestMethod -UseBasicParsing -Uri ($Prefix + $Route) -MaximumRedirection 0 -Method Post -Headers $headers -ContentType 'application/json; charset=utf-8' -Body $bytes -TimeoutSec 20
 }
 try {
-    Log-Line 'Signal media.42 update/check started. No message contents or API keys are collected.'
+    Log-Line 'Signal media.43 update/check started. No message contents or API keys are collected.'
     $panel = Join-Path $Here 'SignalPanel.ps1'
     $tokens = $null; $parseErrors = $null
     [void][Management.Automation.Language.Parser]::ParseFile($panel,[ref]$tokens,[ref]$parseErrors)
@@ -85,7 +75,7 @@ try {
     }
     if (-not $after) { throw 'The new panel did not become available. Check panel.log in the configured storage directory.' }
     Log-Line ('Panel build: ' + [string]$after.panelBuild + '; installed bridge: ' + [string]$after.bridgeVersion)
-    if ($after.panelBuild -ne 'signal-panel-media16' -or $after.bridgeVersion -ne $Expected -or $after.bridgeError) { throw 'The running panel/bridge version check failed. Do not assume the update succeeded; check panel.log.' }
+    if ($after.panelBuild -ne 'signal-panel-media17' -or $after.bridgeVersion -ne $Expected -or $after.bridgeError) { throw 'The running panel/bridge version check failed. Do not assume the update succeeded; check panel.log.' }
     foreach ($name in $restart) {
         Panel-Post '/api/start' @{name=$name} | Out-Null
     }
@@ -101,10 +91,10 @@ try {
             } catch {}
             Start-Sleep -Milliseconds 500
         }
-        Log-Line ('Account ' + $name + ' actual bridge media.42: ' + $confirmed)
+        Log-Line ('Account ' + $name + ' actual bridge media.43: ' + $confirmed)
         if (-not $confirmed) { throw 'An account service has not confirmed the new build. Keep this report and check the panel before sending.' }
     }
-    Log-Line 'UPDATE VERIFIED. Refresh each chat with Ctrl+F5. The sidebar must show Signal media.42 and matching frontend/service.'
+    Log-Line 'UPDATE VERIFIED. Refresh each chat with Ctrl+F5. The sidebar must show Signal media.43 and matching frontend/service.'
     Log-Line 'If sending is still unconfirmed, click the sidebar version label to export signal-diagnostic.json.'
     exit 0
 } catch {

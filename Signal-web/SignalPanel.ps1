@@ -1,16 +1,6 @@
 ﻿param([string]$WorkerAccount = "", [string]$WorkerResult = "", [switch]$SkipAutoStart)
 # Signal account panel. Runs hidden. Failures are written to panel.log and a dialog.
 $ErrorActionPreference = 'Stop'
-try {
-    $check = Join-Path $PSScriptRoot 'test-device-policy.ps1'
-    if (-not (& $check)) {
-        [Console]::Error.WriteLine('此设备已被禁止启动 Signal 工作区。')
-        exit 23
-    }
-} catch {
-    [Console]::Error.WriteLine('设备限制检查失败，请检查程序文件。')
-    exit 1
-}
 
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 
@@ -25,6 +15,7 @@ if (-not $WorkerAccount) {
     if (-not $panelInstanceOwned) { $panelInstanceMutex.Dispose(); exit 0 }
 }
 $PanelScript = $MyInvocation.MyCommand.Path
+$panelFileHash = if ($panelInstanceOwned) { (Get-FileHash -LiteralPath $PanelScript -Algorithm SHA256).Hash }
 $Here = Split-Path -Parent $PanelScript
 $HtmlPath = Join-Path $Here 'panel.html'
 $PanelTokenPath = Join-Path $env:LOCALAPPDATA 'SignalWebPanel\panel-token'
@@ -336,8 +327,8 @@ try {
     }
     function Test-BridgeReady {
         return ((Test-Path -LiteralPath (Join-Path $Work 'src\server.js')) -and
-                (Test-Path -LiteralPath (Join-Path $Work 'src\device-name-guard.js')) -and
-                (Test-Path -LiteralPath (Join-Path $Work 'src\device-policy.json')))
+                (Test-Path -LiteralPath (Join-Path $Work 'src\bridge.js')) -and
+                (Test-Path -LiteralPath (Join-Path $Work 'bundle-manifest.json')))
     }
     function Stop-BridgeNodes {
         foreach ($row in @(Get-Runtime)) { Stop-BridgeProcess $row }
@@ -860,7 +851,8 @@ try {
             autoStartAccounts = ((Get-Settings).autoStartAccounts -eq $true)
             nodeOk = $nodeOk
             nodeDiagnostic = [string]$script:nodeDiagnostic
-            panelBuild = 'signal-panel-media16'
+            panelBuild = 'signal-panel-media17'
+            panelFileHash = $panelFileHash
             bridgeVersion = $(try { [string]((Get-Content -Raw -Encoding UTF8 (Join-Path $Work 'package.json') | ConvertFrom-Json).version) } catch { '' })
             bridgeReady = (Test-BridgeReady)
             bridgeError = [string]$script:bridgeError

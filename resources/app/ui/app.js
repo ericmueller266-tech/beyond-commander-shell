@@ -1282,12 +1282,19 @@ async function confirmRelease(x) {
 async function askQuit() {
   // 锁着时（任务栏上关窗口、Alt+F4）：和锁屏右上角的 × 一样，连着两次才退出；不弹看不见的确认框
   if (S?.locked) { $('lockClose').onclick(); return; }
+  const saved = store.get('cmd:closeAction', 'ask');
+  if (saved === 'quit') { await api.quit(); return; }
+  if (saved === 'tray' && await api.win('tray')) return;
+  const remember = el('input', { type: 'checkbox' });
   const action = await openModal('关闭出海指挥舱', [
     el('p', { text: '收进托盘后，当前工作区继续运行。点击右下角的指挥舱图标可恢复窗口。' }),
-    el('p', { text: '选择退出会关闭已打开的分身和环境，并释放收进来的外部窗口。' })
+    el('p', { text: '选择退出会关闭已打开的分身和环境，并释放收进来的外部窗口。' }),
+    el('label', {}, remember, ' 记住此选择')
   ], [btn('取消', () => closeModal(null)),
       btn('退出指挥舱', () => closeModal('quit')),
       btn('收进托盘', async () => { if (await api.win('tray')) closeModal('tray'); }, 'primary')]);
+  if (action !== 'quit' && action !== 'tray') return;
+  store.set('cmd:closeAction', remember.checked ? action : 'ask');
   if (action === 'quit') await api.quit();
 }
 
@@ -1369,6 +1376,10 @@ async function versionSection() {
       el('small', { text: !v ? '版本信息没读出来，重启指挥舱后再打开设置看看。' : (sub || '复制后发给我，我就知道你装的是哪个版本。') })));
 }
 async function settings() {
+  const closeAction = el('select', { 'aria-label': '点击关闭按钮时' },
+    ...[['ask', '每次询问'], ['tray', '收进托盘'], ['quit', '退出指挥舱']].map(([value, text]) => el('option', { value, text })));
+  closeAction.value = store.get('cmd:closeAction', 'ask');
+  closeAction.onchange = () => store.set('cmd:closeAction', closeAction.value);
   const restore = el('input', { type: 'checkbox', checked: S?.restoreOnStart !== false, 'aria-label': '启动时后台恢复上次的分身' });
   restore.addEventListener('change', () => api.setRestore(restore.checked));
   const service = el('input', { type: 'checkbox', checked: S?.adsServiceMode === true, 'aria-label': 'ADS 无界面服务启动' });
@@ -1417,6 +1428,7 @@ async function settings() {
       el('label', { class: 'setrow' }, el('b', { text: '背景极光流动' }), still, el('small', { text: '浏览器显示着时会自动停下。电脑卡的时候可以关掉，启动和打开窗口的动效不受影响。' })),
       el('div', { class: 'setrow' }, el('b', { text: '左侧栏宽度' }), btn('恢复默认', () => { setSideW(DEFAULT_W); }), el('small', { text: '拖动侧栏右边缘可以调宽窄，拖到很窄会收成只显示头像。' }))),
     el('div', { class: 'set-sec' }, el('h4', { text: '窗口' }),
+      el('label', { class: 'setrow' }, el('b', { text: '点击关闭按钮时' }), closeAction),
       el('label', { class: 'setrow' }, el('b', { text: '启动时后台恢复上次的分身' }), restore, el('small', { text: '自动启动上次的分身保持在线，不自动切换当前页面。' })),
       el('div', { class: 'setrow' }, el('b', { text: '谷歌 Chrome 分身保存目录' }), btn('更改', () => closeModal('path')), el('small', { text: S?.profilesRoot || '' })),
       !relevance(S).ads ? null : el('div', { class: 'setrow' }, el('b', { text: 'AdsPower API Key' }), btn(S?.hasKey ? '修改' : '填写', () => closeModal('key')),

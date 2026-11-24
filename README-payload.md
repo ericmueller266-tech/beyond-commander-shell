@@ -2,7 +2,7 @@
 
 这个分支只放装进安装包里的现成文件，不放源代码：
 
-- `resources/app`：界面（ui）、翻译补丁（patch）、设备名单等（照 Electron 版原样）
+- `resources/app`：界面（ui）、翻译补丁（patch）等（照 Electron 版原样）
 - `Signal-web`：Signal 网页桥和它自带的 Node 运行库
 - `包内用户数据存放位置.txt`、`出海指挥舱.ico`
 

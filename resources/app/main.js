@@ -7,18 +7,6 @@
 //       以及用户点“AdsPower 设置”时收进来的 AdsPower 客户端窗口；用户自己打开的浏览器一律不碰；
 //       退出时只关闭/归还本程序管理的窗口。
 const { app, BrowserWindow, ipcMain, dialog, screen, shell, clipboard, Menu, Tray, nativeTheme, nativeImage, globalShortcut } = require('electron');
-// Check before the singleton lock, session restore, native hooks, or service startup.
-try {
-  if (require('./device-guard.cjs')(require('node:os').hostname(), process.env.COMPUTERNAME)) {
-    dialog.showErrorBox('出海指挥舱', '此设备已被禁止启动指挥舱。');
-    app.exit(23);
-    return;
-  }
-} catch {
-  dialog.showErrorBox('出海指挥舱', '无法读取设备限制或本机名称，请重新安装完整补丁。');
-  app.exit(1);
-  return;
-}
 const path = require('node:path');
 const fs = require('node:fs');
 const SidebarOrder = require('./ui/sidebar-order');
@@ -1402,7 +1390,7 @@ async function navAction(kind, arg) {
 //   - 翻译器那边的网页桥版本比指挥舱旧：换成指挥舱的 signalwebapp-main.zip；
 //   - 翻译器那边的面板版本比指挥舱旧：把面板这一套文件（互相配套的）整套换成指挥舱的。
 // 只升不降；换之前把原文件存到 翻译器\Signal-web\_同步前备份_时间\。账号数据不在这些文件夹里，不受影响。旁边没有翻译器就什么都不做。
-const SIGNAL_PANEL_SET = ['device-policy.json', 'test-device-policy.ps1', 'SignalPanel.ps1', 'panel.html', 'start-hidden.vbs', 'update-and-check.ps1', '更新并检查.bat', '打开账户面板.bat', 'account-delete.mjs', 'storage-migrate.mjs',
+const SIGNAL_PANEL_SET = ['SignalPanel.ps1', 'panel.html', 'start-hidden.vbs', 'update-and-check.ps1', '更新并检查.bat', '打开账户面板.bat', 'account-delete.mjs', 'storage-migrate.mjs',
   'bt-audio-panel.ps1', 'bt-workspaces.ps1', 'bt-channel-library.cjs', 'bt-signal.html', 'bt-signal.js', 'bt-signal.css', 'bt-logo.png', 'bt-tray.ico', 'install-voice-runtime.ps1', '安装语音运行库.bat'];
 // 从 zip 里读一个小文本文件（不解压整个包）
 function zipReadText(file, name) {
