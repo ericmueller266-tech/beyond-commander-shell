@@ -413,21 +413,11 @@ body.merged .titlebar { display: none; }
 .winctl svg { width: 10px; height: 10px; stroke-width: 1; shape-rendering: crispEdges; }
 
 .host { position: relative; overflow: hidden; background: var(--canvas); }
-/* 浏览器右上角剪掉的那块：指挥舱自己的 最小化 / 最大化 / 关闭（样式同 Windows），底色跟着标签栏 */
 /* R59b：浏览器换成独立窗口 / 拖动、缩放指挥舱时盖在显示区上的加载动画（和“窗口载入中”同一个） */
 .ime-cover { position: absolute; inset: 0; z-index: 7; display: grid; place-items: center; background: var(--canvas); pointer-events: none; }
 .ime-cover[hidden] { display: none; }
 .ime-cover .g-load { position: relative; width: 300px; height: 196px; border-radius: 22px; border: 1px solid var(--g-edge, var(--line)); background: var(--g-glass, var(--surface));
   -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); box-shadow: var(--g-shadow); overflow: hidden; }
-.capfill { position: absolute; z-index: 6; display: flex; -webkit-app-region: no-drag; }
-.capfill button { display: grid; flex: 1 1 0; min-width: 0; place-items: center; padding: 0; border: 0; background: transparent; color: #1f1f1f; cursor: default; }
-.capfill.dark button { color: #f3f3f3; }
-.capfill button:hover { background: rgba(0, 0, 0, .07); }
-.capfill.dark button:hover { background: rgba(255, 255, 255, .1); }
-.capfill button:active { background: rgba(0, 0, 0, .12); }
-.capfill button.cap-close:hover, .capfill button.cap-close:active { background: #c42b1c; color: #fff; }
-.capfill button:focus-visible { outline: 2px solid var(--brass); outline-offset: -2px; }
-.capfill svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1; shape-rendering: crispEdges; }
 /* 浏览器还没显示出来时垫在下面的 */
 .host-wait { position: absolute; inset: 0; display: none; align-content: center; place-items: center; gap: 14px; color: var(--ink-3); font-size: 12.5px; letter-spacing: .04em; }
 .host.busy .host-wait { display: grid; }
@@ -933,7 +923,6 @@ body.navmode .msg { display: none; }
 body.navmode .now .nm { max-width: 140px; }
 body.navmode .now { min-width: 0; overflow: hidden; }   /* R47：窗口很窄时环境名先让出地方，地址栏和按钮不被挤出顶栏 */
 body.navmode .titlebar .pill { display: none; }   /* 省地方：环境类型的小标签不显示 */
-body.navmode .capfill button { visibility: hidden; }          /* 原生顶栏显示着时：右上角那块只当底色，按钮用指挥舱顶栏上的 */
 .nav { display: flex; align-items: center; gap: 2px; min-width: 0; height: 100%; padding: 0 2px; }
 .nav[hidden] { display: none; }
 .nav-btn { display: grid; place-items: center; flex: none; width: 30px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--ink-2); cursor: default; -webkit-app-region: no-drag; }
@@ -1050,3 +1039,12 @@ body.rail .side-msg { display: none !important; }
 .h-issues li small { grid-column: 3; color: var(--muted, #8a93a6); }
 .h-focus time, .h-issues time { color: var(--muted, #8a93a6); font-variant-numeric: tabular-nums; }
 .h-empty { margin: 0; color: var(--muted, #8a93a6); }
+
+#windowTopResize {
+  position: fixed; inset: 0 0 auto; height: 8px; z-index: 2147483647;
+  cursor: ns-resize; touch-action: none; user-select: none; -webkit-app-region: no-drag;
+}
+#windowTopResize i { position: absolute; top: 0; bottom: 0; width: 10px; }
+#windowTopResize [data-edge="top-left"] { left: 0; cursor: nwse-resize; }
+#windowTopResize [data-edge="top-right"] { right: 0; cursor: nesw-resize; }
+body.win-max #windowTopResize { display: none; }

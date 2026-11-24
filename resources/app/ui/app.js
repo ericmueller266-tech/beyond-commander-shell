@@ -6,7 +6,7 @@ let S = null;
 // Native Chromium windows and the Electron shell have separate focus owners.
 function bindWorkspaceFocus(doc, api, state) {
   const command = 'button, [role="button"], [role="tab"], [role="menuitem"]';
-  const toolbar = '.titlebar button, .navrow button, #capFill button';
+  const toolbar = '.titlebar button, .navrow button';
   const fields = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
   let owner = 'shell', lastShellIntent = 0;
   const notify = action => {
@@ -47,7 +47,7 @@ function bindWorkspaceFocus(doc, api, state) {
     }
   }, true);
   doc.addEventListener('click', e => {
-    if (e.detail > 0 && e.target.closest('#wMax, #capMax')) notify('toolbar');
+    if (e.detail > 0 && e.target.closest('#wMax')) notify('toolbar');
   });
   doc.addEventListener('keydown', e => {
     if (e.key === 'Tab') { claim('shell'); return; }
@@ -1601,10 +1601,7 @@ api.on('selection', delta => {
 api.on('toast', t => status(t.text, t.kind));
 api.on('maximized', m => {
   document.body.classList.toggle('win-max', !!m);   // R51：最大化时不画外圈玻璃边、四角也是直的
-  $('capMax').title = m ? '还原整个指挥舱' : '最大化整个指挥舱';
-  $('capMax').setAttribute('aria-label', $('capMax').title);
-  $('capMax').innerHTML = m ? '<svg viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y="2.5" width="7" height="7"/><path d="M2.5 2.5V.5h7v7h-2"/></svg>' : '<svg viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9"/></svg>';
-  $('wMax').innerHTML = $('capMax').innerHTML;   // R52：最大化后这个钮换成“还原”图标
+  $('wMax').innerHTML = m ? '<svg viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y="2.5" width="7" height="7"/><path d="M2.5 2.5V.5h7v7h-2"/></svg>' : '<svg viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9"/></svg>';
   $('wMax').title = m ? '还原指挥舱' : '最大化指挥舱';
   $('wMax').setAttribute('aria-label', $('wMax').title);
 });
@@ -1625,21 +1622,6 @@ function drawBadge(n) {
   g.fillText(t, 16, 17);
   return c.toDataURL('image/png');
 }
-// 浏览器右上角剪掉的那块（最小化/最大化/关闭按钮）露出来的地方：画一块和它标签栏同色的底
-// 浏览器右上角剪掉的那块：画指挥舱自己的 最小化 / 最大化 / 关闭（和 Windows 原生按钮一样），底色跟着标签栏
-function applyCaptionFill(f) {
-  const n = $('capFill');
-  if (!f) { n.hidden = true; return; }
-  for (const [k, v] of [['left', f.x + 'px'], ['top', f.y + 'px'], ['width', f.w + 'px'], ['height', f.h + 'px'], ['background', f.color]]) n.style.setProperty(k, v);
-  const c = String(f.color || '#ffffff').replace('#', ''), rgb = [0, 2, 4].map(i => parseInt(c.slice(i, i + 2), 16) || 0);
-  const frameDark = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000 < 128;
-  if (/^#[0-9a-f]{6}$/i.test(f.color || '')) { document.body.style.setProperty('--frame-color', f.color); document.body.style.setProperty('--frame-ink', frameDark ? '#eceef2' : '#1b2029'); }
-  // 侧栏顶部横带和浏览器标签栏一样高：两边连成一条
-  if (Number.isFinite(f.h) && f.h >= 30 && f.h <= 72) document.body.style.setProperty('--frame-h', Math.round(f.h) + 'px');
-  n.classList.toggle('dark', frameDark);   // 深色标签栏用白色图标
-  n.hidden = false;
-}
-api.on('capFill', applyCaptionFill);
 // R59b：浏览器换成独立窗口 / 拖动、缩放指挥舱的那一下，显示区盖上加载动画；画出来以后告诉主进程可以换了
 api.on('imeCover', c => {
   const n = $('imeCover');
@@ -1653,7 +1635,6 @@ api.on('imeCover', c => {
 api.on('themeCommit', payload => {
   if(!payload||!Number.isSafeInteger(payload.token))return;
   if(payload.state)render(payload.state);else applyTheme(payload.theme);
-  applyCaptionFill(payload.caption);
   requestAnimationFrame(()=>{
     // Finish only CSS transitions under the loading page, so the sidebar and
     // shared caption do not keep fading independently after it is removed.
@@ -1663,9 +1644,6 @@ api.on('themeCommit', payload => {
     requestAnimationFrame(()=>api.themePainted(payload.token));
   });
 });
-$('capMin').onclick = () => api.win('min');
-$('capMax').onclick = () => api.win('max');
-$('capClose').onclick = () => askQuit();
 $('btnRail2').onclick = () => $('btnRail').click();
 api.on('unreadTotal', n => { api.setBadge(drawBadge(n), n); });
 

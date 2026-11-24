@@ -10,6 +10,7 @@
 <script src="theme.js"></script>
 </head>
 <body>
+<div id="windowTopResize" aria-hidden="true"><i data-edge="top-left"></i><i data-edge="top-right"></i></div>
 <div class="app">
   <aside class="side" aria-label="窗口列表">
     <div class="side-head">
@@ -78,11 +79,6 @@
 
     <section class="host" id="host">
       <div class="ime-cover" id="imeCover" hidden></div>
-      <div class="capfill" id="capFill" hidden>
-        <button class="cap-min" id="capMin" aria-label="最小化整个指挥舱" title="最小化整个指挥舱"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10"/></svg></button>
-        <button class="cap-max" id="capMax" aria-label="最大化整个指挥舱" title="最大化整个指挥舱"><svg viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9"/></svg></button>
-        <button class="cap-close" id="capClose" aria-label="退出整个指挥舱" title="退出整个指挥舱"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10"/></svg></button>
-      </div>
       <div class="host-wait" id="hostWait"><div class="spinner" aria-hidden="true"></div><p>窗口载入中…</p></div>
       <div class="home" id="home">
         <div class="home-in">

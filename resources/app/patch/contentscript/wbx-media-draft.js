@@ -4,16 +4,72 @@
  globalThis.closeBeyondMediaDraft=()=>dismiss?.();
  function node(tag,text,parent){const el=document.createElement(tag);if(text!==null)el.textContent=text;parent?.append(el);return el;}
  function button(parent,label,fn){const b=node('button',label,parent);b.type='button';b.onclick=fn;return b;}
+ function whatsAppDraftTarget(){
+   const main=document.querySelector('#main')||document.querySelector('[role="main"]');
+   if(!main)return null;
+   const fields=[...main.querySelectorAll('footer [contenteditable="true"],[data-testid="conversation-compose-box-input"][contenteditable="true"]')].filter(el=>
+     !el.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"],[data-tr-owned]')&&
+     !el.parentElement?.closest('[contenteditable="true"]')&&el.getClientRects().length&&getComputedStyle(el).visibility==='visible');
+   if(fields.length!==1)return null;
+   const header=main.querySelector('header');
+   const title=header?.querySelector('[data-testid="conversation-info-header-chat-title"]');
+   const raw=(title?.textContent||header?.querySelector('span[title]')?.title||'').trim();
+   const digits=raw.replace(/[ ()\u00a0.-]/g,'');
+   const phone=/^\+[1-9]\d{5,14}$/.test(digits)?digits.slice(1):'';
+   const ids=[...main.querySelectorAll('[data-id]')].slice(-40).map(n=>n.dataset.id);
+   const links=[...(header?.querySelectorAll('a[href]')||[])].map(a=>a.href);
+   const peer=globalThis.BTContactKey?.fromEvidence(ids,links)||'';
+   const peerPhone=/^wa:(\d+)@c\.us$/.exec(peer)?.[1]||'';
+   if(phone&&peerPhone&&phone!==peerPhone)return null;
+   // New WhatsApp builds expose message IDs without a chat ID for saved contacts.
+   // Use only outer message containers and confirm the selected row against the chat header.
+   const anchors=new Set();
+   let selected=null;
+   if(!peer&&!phone){
+     const rows=document.querySelectorAll('#pane-side [aria-selected="true"]');
+     selected=rows.length===1?rows[0]:null;
+     if(!raw||!selected||selected.querySelector('span[title]')?.title?.trim()!==raw)return null;
+     for(const msg of main.querySelectorAll('[data-id][data-testid^="conv-msg-"]')){
+       const id=msg.dataset.id;
+       if(/^[0-9a-f]{16,64}$/i.test(id)&&msg.dataset.testid==='conv-msg-'+id&&!msg.parentElement?.closest('[data-testid^="conv-msg-"]'))anchors.add(id);
+     }
+     if(!anchors.size)return null;
+   }
+   return {el:fields[0],peer,phone:peerPhone||phone,raw,selected,anchors};
+ }
+ function bindWhatsAppDraft(){
+   const opened=whatsAppDraftTarget();
+   return ()=>{
+     if(!opened)return null;
+     const live=whatsAppDraftTarget();
+     if(!live||(opened.peer&&live.peer&&opened.peer!==live.peer)||(opened.phone&&live.phone&&opened.phone!==live.phone))return null;
+     if((opened.peer&&opened.peer===live.peer)||(opened.phone&&opened.phone===live.phone))return live.el;
+     if(opened.raw!==live.raw||!opened.anchors.size||!live.anchors.size)return null;
+     let matches=0;
+     for(const id of opened.anchors)if(live.anchors.has(id))matches++;
+     // A second independent anchor allows a rerender. A single message also needs the original row.
+     return matches>=2||(matches===1&&opened.selected===live.selected)?live.el:null;
+   };
+ }
  function decode(data){if(!data?.base64||data.base64.length>34952536)throw Error('文件无效或超过 25 MB');return new Blob([Uint8Array.from(atob(data.base64),c=>c.charCodeAt(0))],{type:data.contentType});}
- function attach(file,{editor,current}){
+ function attach(file,{editor,current,resolveEditor}){
+   if(resolveEditor)editor=resolveEditor();
    if(!editor||!current())throw Error('请在原聊天输入框就绪后重新打开媒体栏。');
    const form=editor.closest('form,footer,[data-testid*="composer"]');
    const supported=['web.whatsapp.com','www.messenger.com','www.facebook.com','www.instagram.com','instagram.com'].includes(location.hostname);
    const choices=form&&supported?[...form.querySelectorAll('input[type=file]:not([disabled]):not([capture])')].filter(n=>n.accept.split(',').some(a=>[file.type,file.type.split('/')[0]+'/*'].includes(a.trim().toLowerCase()))):[];
    clearAttachment?.();
-   if(choices.length===1){const transfer=new DataTransfer();transfer.items.add(file);choices[0].files=transfer.files;choices[0].dispatchEvent(new Event('change',{bubbles:true}));return;}
+   const gifDraft=location.hostname==='web.whatsapp.com'&&file.type==='image/gif';
+   if(!gifDraft&&choices.length===1){const transfer=new DataTransfer();transfer.items.add(file);choices[0].files=transfer.files;choices[0].dispatchEvent(new Event('change',{bubbles:true}));return;}
    const chip=node('aside',null,document.getElementById('ct-ui')||document.body);chip.className='bt-file-chip';chip.dataset.trOwned='1';
    const link=node('a','附件草稿 · '+file.name,chip),url=URL.createObjectURL(file);link.href=url;link.download=file.name;link.draggable=true;
+   if(gifDraft){
+     const preview=node('img',null,chip);preview.src=url;preview.alt='动图草稿预览';chip.prepend(preview);
+     link.textContent='保存 GIF 原文件';
+     node('small','可在聊天的文件附件中选择原文件',chip);
+     chip.classList.add('bt-gif-draft');
+   }
+   link.onclick=e=>{if(!current())e.preventDefault();};
    link.title='拖到附件区，或点此保存';
    link.ondragstart=e=>{if(!current()){e.preventDefault();return;}e.dataTransfer.items.add(file);};
    const timer=setInterval(()=>{if(!current())clearAttachment?.();},600);
@@ -22,6 +78,10 @@
  }
  globalThis.openBeyondMediaDraft=function(options){
    if(dismiss){dismiss();return;}
+   if(location.hostname==='web.whatsapp.com'){
+     const resolveEditor=bindWhatsAppDraft();
+     options={...options,resolveEditor,current:()=>!!resolveEditor()&&options.guardReady()};
+   }
    const {ui,onClose}=options,root=node('section',null,ui);root.id='bt-media-drawer';root.dataset.trOwned='1';root.ariaLabel='18禁媒体';
    const header=node('header',null,root);node('strong','18禁媒体',header);const close=button(header,'关闭',()=>dismiss?.());close.ariaLabel='关闭媒体栏';
    const form=node('form',null,root),input=node('input',null,form);input.type='search';input.placeholder='搜索视频或 GIF';input.ariaLabel='搜索媒体';const search=button(form,'搜索',()=>list());form.onsubmit=e=>{e.preventDefault();void list();};
@@ -52,7 +112,7 @@
          if(formatBusy||closed||view!==token)return;formatBusy=true;for(const b of actions.children)b.disabled=true;info.textContent='正在识别图片文字…';
          try{const bytes=new Uint8Array(await blob.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));const r=await call('ocr',{base64:btoa(binary),contentType:blob.type||'image/png'});if(closed||view!==token)return;if(!r?.text)throw Error('没有识别到文字');
            preview.querySelector('.bt-ocr-result')?.remove();const box=node('textarea',null,preview);box.className='bt-ocr-result';box.value=r.text;box.setAttribute('aria-label','识别出的图片文字');
-           button(preview,'复制识别文字',()=>navigator.clipboard?.writeText(box.value));button(preview,'插入当前输入框',()=>{if(!options.current()){info.textContent='请先打开聊天输入框';return;}options.insertText?.(box.value);info.textContent='已插入输入框，发送前仍会执行中文保护。'});info.textContent='识别完成，可复制或插入输入框。';
+           button(preview,'复制识别文字',()=>navigator.clipboard?.writeText(box.value));button(preview,'插入当前输入框',()=>{if(!options.current()){info.textContent='请先打开聊天输入框';return;}options.editorInsertText(box.value,options.resolveEditor?.()||options.editor);info.textContent='已插入输入框，发送前仍会执行中文保护。'});info.textContent='识别完成，可复制或插入输入框。';
          }catch(e){if(!closed&&view===token)info.textContent=e.message||'图片文字识别失败';}finally{formatBusy=false;for(const b of actions.children)b.disabled=false;}
        });
        for(const [format,label] of [['gif','作为 GIF 加入草稿'],['video','作为视频加入草稿']])button(actions,label,async()=>{
@@ -62,7 +122,7 @@
          try{const data=await call('file',{id:item.id,format});if(closed||view!==token)return;
            const ext={'image/gif':'gif','video/mp4':'mp4','video/webm':'webm'}[data.contentType];
            if(!ext||(ext==='gif')!==(format==='gif'))throw Error('返回的文件格式与选择不一致');
-           attach(new File([decode(data)],'clip.'+ext,{type:data.contentType}),options);cleanup();options.notify('附件已加入草稿');}
+           attach(new File([decode(data)],'clip.'+ext,{type:data.contentType}),options);cleanup();options.notify(format==='gif'&&location.hostname==='web.whatsapp.com'?'动图已在指挥舱草稿中打开':'附件已加入草稿');}
          catch(e){if(!closed&&view===token)info.textContent=e.message;}
          finally{formatBusy=false;for(const b of actions.children)b.disabled=false;}
        });

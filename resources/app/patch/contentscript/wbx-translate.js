@@ -2867,6 +2867,8 @@ html.bt-media-open #ct-ui #bt-rail{right:var(--bt-media-w)}
 .bt-media-thumb img{width:100%;height:100%;object-fit:cover}
 .bt-media-preview{display:grid;gap:12px}.bt-media-preview>button{justify-self:start}.bt-media-preview :is(img,video){width:100%;max-height:48vh;object-fit:contain;border-radius:10px;background:#171a21}
 #ct-ui .bt-file-chip{position:fixed;bottom:80px;right:calc(var(--bt-rail-w,60px) + 10px);z-index:2147483002;padding:9px 12px;display:flex;gap:10px;border-radius:10px;border:1px solid var(--b-line);background:var(--b-surface);color:var(--b-text);pointer-events:auto}
+#ct-ui .bt-gif-draft{max-width:min(300px,80vw);flex-wrap:wrap;align-items:center}
+#ct-ui .bt-gif-draft img{width:100%;height:auto;max-height:28vh;object-fit:contain}
 #ct-ui .bt-file-chip a{color:var(--b-accent-text)}
 
 /* keep the site's own popups inside the narrowed page; skipped on pages that scroll as a whole (fixed bars would scroll away) */
@@ -3521,7 +3523,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
             closeDock();if(crmOpen())crmCommand('close');
             const el=sync(),identity=el&&stamp(el);
             html.classList.add('bt-media-open');paintDock();
-            globalThis.openBeyondMediaDraft({ui,editor:el,editorInsertText:(text)=>{if(!el)return;el.focus();if('value' in el){el.value=text;el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}else{document.execCommand('insertText',false,text);el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}},notify,current:()=>!!el&&el.isConnected&&editor===el&&stamp(el)===identity&&strictGuardReady(),
+            globalThis.openBeyondMediaDraft({ui,editor:el,guardReady:strictGuardReady,editorInsertText:(text,el)=>{if(!el)return;el.focus();if('value' in el){el.value=text;el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}else{document.execCommand('insertText',false,text);el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:text}));}},notify,current:()=>!!el&&el.isConnected&&editor===el&&stamp(el)===identity&&strictGuardReady(),
                 onClose:()=>{html.classList.remove('bt-media-open');paintDock();anchorStrip();}});
         }, '预览媒体并加入附件草稿');
         railButton('tools', '术语', 'book', () => { sync(); productivity?.open('terms'); }, '术语库、译文核对、修订记忆、常用回复管理');
