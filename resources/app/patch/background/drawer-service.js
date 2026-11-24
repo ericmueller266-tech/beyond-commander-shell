@@ -3,14 +3,19 @@ const drawerSites=new Set(['web.whatsapp.com','www.messenger.com','www.facebook.
 const drawerHeaders={'X-Beyond-Media':'1'};
 async function drawerFetch(url,timeout=25000,headers=drawerHeaders){
  const r=await fetch(url,{headers,redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(timeout)});
- if(!r.ok)throw Error('媒体服务返回 '+r.status);return r;
+ if(!r.ok){
+   let code;try{code=(await r.json()).error;}catch{}
+   const errors=new Map([['busy','正在转换另一份附件，请稍后再试。'],['size','转换后的附件超过 25 MB。'],['not-animated','所选素材没有可用的动画帧。'],['media-source','素材服务未能提供原文件，请重新选择素材。'],['media-conversion','原文件未能转换成所选格式。']]);
+   throw Error(errors.get(code)||('媒体服务返回 '+r.status));
+ }
+ return r;
 }
 async function drawerBridgeList(){
  const p='http://127.0.0.1:7790';
  let rows;
  try{rows=(await (await drawerFetch(p+'/api/bt-media-bridges',9000)).json()).bridges;}
  catch{try{rows=(await (await drawerFetch(p+'/api/state',9000,{'X-Signal-Panel':'1'})).json()).accounts.filter(a=>a.running);}
- catch{throw Error('请从指挥舱启动 Signal 控制面板。更新后首次使用请重新打开面板。');}}
+ catch{throw Error('未能从本机 Signal 面板读取媒体库列表，请检查面板状态并重试。');}}
  return (rows||[]).flatMap(row=>{try{const u=new URL(row.url);
  if(u.protocol!=='http:'||u.hostname!=='127.0.0.1'||u.username||u.password||Number(u.port)<1024||u.port==='7790')return [];
  return [{name:String(row.name||'Signal').slice(0,60),origin:u.origin}];}catch{return [];}});

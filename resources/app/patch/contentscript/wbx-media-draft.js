@@ -14,7 +14,7 @@
    const header=main.querySelector('header');
    const title=header?.querySelector('[data-testid="conversation-info-header-chat-title"]');
    const raw=(title?.textContent||header?.querySelector('span[title]')?.title||'').trim();
-   const digits=raw.replace(/[ ()\u00a0.-]/g,'');
+   const digits=raw.replace(/\s*[(（](?:you|你|您|自己)[)）]$/i,'').replace(/[ ()\u00a0.-]/g,'');
    const phone=/^\+[1-9]\d{5,14}$/.test(digits)?digits.slice(1):'';
    const ids=[...main.querySelectorAll('[data-id]')].slice(-40).map(n=>n.dataset.id);
    const links=[...(header?.querySelectorAll('a[href]')||[])].map(a=>a.href);
@@ -51,7 +51,72 @@
      return matches>=2||(matches===1&&opened.selected===live.selected)?live.el:null;
    };
  }
- function decode(data){if(!data?.base64||data.base64.length>34952536)throw Error('文件无效或超过 25 MB');return new Blob([Uint8Array.from(atob(data.base64),c=>c.charCodeAt(0))],{type:data.contentType});}
+ function decode(data){
+   if(!data?.base64||data.base64.length>34952536)throw Error('文件无效或超过 25 MB');
+   const parts=[];
+   for(let offset=0;offset<data.base64.length;offset+=65536){
+     const chunk=atob(data.base64.slice(offset,offset+65536)),bytes=new Uint8Array(chunk.length);
+     for(let i=0;i<chunk.length;i++)bytes[i]=chunk.charCodeAt(i);
+     parts.push(bytes);
+   }
+   return new Blob(parts,{type:data.contentType});
+ }
+ function nativeDraftEvidence(main,file) {
+   const regions=[main,...document.querySelectorAll('[role="dialog"],[data-testid="drawer-middle"]')];
+   const evidence=new Set();
+   for(const region of regions){
+     if(!region || region.closest('#ct-ui,[data-tr-owned]'))continue;
+     const visible=n=>n.getClientRects().length&&!n.closest('#ct-ui,[data-tr-owned],[hidden],[aria-hidden="true"],.message-in,.message-out,[data-testid^="conv-msg-"]');
+     const send=[...region.querySelectorAll('[role="button"][aria-label^="Send "],button[aria-label^="Send "],button[aria-label^="发送"],button[aria-label="Send"],button[aria-label="发送"],[role="button"][aria-label="Send"],[data-icon="send"],[data-icon="wds-ic-send-filled"],[data-testid="send"]')].find(n=>visible(n)&&!n.closest('footer'));
+     if(!send)continue;
+     if(file.type==='image/gif'){
+       for(const n of region.querySelectorAll('span,div[title],p'))if(visible(n)&&n.childElementCount===0&&(n.textContent.trim()===file.name||n.title===file.name))evidence.add(n);
+     }else{
+       for(const n of region.querySelectorAll('video'))if(visible(n)&&/^(blob:|data:video\/)/.test(n.currentSrc||n.src||n.querySelector('source')?.src||''))evidence.add(n);
+     }
+   }
+   return evidence;
+ }
+ async function attachWhatsApp(file,options){
+   const {current,resolveEditor}=options;
+   const editor=resolveEditor(),main=editor?.closest('#main,[role="main"]'),footer=editor?.closest('footer');
+   if(!main||!footer||!current())throw Error('原聊天输入框或发送保护尚未就绪，请重新打开媒体栏。');
+   const documentFile=file.type==='image/gif', before=nativeDraftEvidence(main,file);
+   if(before.size)throw Error('请先处理当前的 WhatsApp 附件草稿。');
+   const transfer=new DataTransfer();transfer.items.add(file);
+   const attachButton=footer.querySelector('button[aria-label="Attach"],button[aria-label="附件"],button[aria-label="添加附件"]')||
+     footer.querySelector('[data-icon="plus-rounded"],[data-icon="plus"],[data-icon="clip"]')?.closest('button,[role="button"]');
+   if(!attachButton)throw Error('未找到 WhatsApp 的附件菜单。');
+   const menuItem=()=>[...document.querySelectorAll('[role="menuitem"]')].find(n=>{
+     const label=(n.getAttribute('aria-label')||n.textContent).trim();
+     return !n.closest('#ct-ui')&&n.getClientRects().length&&(documentFile?/^(Document|文档|文件)$/i:/^(Photos? (?:&|and) videos?|照片和视频|相片和影片|照片和影片)$/i).test(label);
+   });
+   if(!menuItem())attachButton.click();
+   for(let n=0;n<12&&!menuItem();n++)await new Promise(r=>setTimeout(r,70));
+   const item=menuItem();
+   if(!item||!current())throw Error('未能确认原聊天的附件菜单，请重新选择附件。');
+   // WhatsApp creates its file input in a portal when the menu item is clicked.
+   // Capture only that synchronous chooser, then let its own change handler build the draft.
+   let target=null;
+   function capture(e){
+     const field=e.target;
+     if(!(field instanceof HTMLInputElement)||field.type!=='file')return;
+     e.preventDefault();
+     const accepts=field.accept.toLowerCase().split(',').map(s=>s.trim());
+     if(!field.disabled&&!field.hasAttribute('capture')&&(documentFile?accepts.some(v=>['*','*/*',''].includes(v)):accepts.some(v=>v==='video/*'||v===file.type)))target=field;
+   }
+   document.addEventListener('click',capture,true);
+   try{item.click();}finally{document.removeEventListener('click',capture,true);}
+   if(!target||!current())throw Error('网页未打开所选类型的附件入口。');
+   target.files=transfer.files;target.dispatchEvent(new Event('change',{bubbles:true}));
+   const deadline=Date.now()+6000;
+   while(Date.now()<deadline){
+     if(options.cancelled?.())throw Error('附件预览已关闭');
+     if(main.isConnected&&[...nativeDraftEvidence(main,file)].some(el=>!before.has(el)))return documentFile?'GIF 原文件已加入 WhatsApp 文档草稿':'视频已加入 WhatsApp 附件草稿';
+     await new Promise(r=>setTimeout(r,150));
+   }
+   throw Error('未检测到 WhatsApp 的附件预览。请核对当前草稿后再试。');
+ }
  function attach(file,{editor,current,resolveEditor}){
    if(resolveEditor)editor=resolveEditor();
    if(!editor||!current())throw Error('请在原聊天输入框就绪后重新打开媒体栏。');
@@ -59,22 +124,15 @@
    const supported=['web.whatsapp.com','www.messenger.com','www.facebook.com','www.instagram.com','instagram.com'].includes(location.hostname);
    const choices=form&&supported?[...form.querySelectorAll('input[type=file]:not([disabled]):not([capture])')].filter(n=>n.accept.split(',').some(a=>[file.type,file.type.split('/')[0]+'/*'].includes(a.trim().toLowerCase()))):[];
    clearAttachment?.();
-   const gifDraft=location.hostname==='web.whatsapp.com'&&file.type==='image/gif';
-   if(!gifDraft&&choices.length===1){const transfer=new DataTransfer();transfer.items.add(file);choices[0].files=transfer.files;choices[0].dispatchEvent(new Event('change',{bubbles:true}));return;}
+   if(choices.length===1){const transfer=new DataTransfer();transfer.items.add(file);choices[0].files=transfer.files;choices[0].dispatchEvent(new Event('change',{bubbles:true}));return '已交给网页，请核对附件预览';}
    const chip=node('aside',null,document.getElementById('ct-ui')||document.body);chip.className='bt-file-chip';chip.dataset.trOwned='1';
    const link=node('a','附件草稿 · '+file.name,chip),url=URL.createObjectURL(file);link.href=url;link.download=file.name;link.draggable=true;
-   if(gifDraft){
-     const preview=node('img',null,chip);preview.src=url;preview.alt='动图草稿预览';chip.prepend(preview);
-     link.textContent='保存 GIF 原文件';
-     node('small','可在聊天的文件附件中选择原文件',chip);
-     chip.classList.add('bt-gif-draft');
-   }
    link.onclick=e=>{if(!current())e.preventDefault();};
    link.title='拖到附件区，或点此保存';
    link.ondragstart=e=>{if(!current()){e.preventDefault();return;}e.dataTransfer.items.add(file);};
    const timer=setInterval(()=>{if(!current())clearAttachment?.();},600);
    clearAttachment=()=>{clearInterval(timer);URL.revokeObjectURL(url);chip.remove();clearAttachment=null;};
-   button(chip,'移除',()=>clearAttachment?.());
+   button(chip,'移除',()=>clearAttachment?.());return '文件已备好，可保存后从聊天中添加';
  }
  globalThis.openBeyondMediaDraft=function(options){
    if(dismiss){dismiss();return;}
@@ -142,16 +200,18 @@
      try{const data=await call('preview',{url:item.full});if(closed||view!==token)return;
        const blob=decode(data);playerUrl=URL.createObjectURL(blob);const video=blob.type.startsWith('video/');const media=node(video?'video':'img',null,preview);
        media.src=playerUrl;if(video){media.controls=true;media.playsInline=true;}else media.alt=item.title;
-       info.textContent=item.title;
+       info.textContent=location.hostname==='web.whatsapp.com'?'GIF 将以原文件加入 WhatsApp 文档草稿。':item.title;
        const actions=node('div',null,preview);actions.className='bt-media-actions';
        for(const [format,label] of [['gif','作为 GIF 加入草稿'],['video','作为视频加入草稿']])button(actions,label,async()=>{
          if(formatBusy||closed||view!==token)return;
          if(!options.current()){info.textContent='请先打开并确认原聊天输入框，再重新选择附件。';return;}
          formatBusy=true;for(const b of actions.children)b.disabled=true;
-         try{const data=await call('file',{id:item.id,format});if(closed||view!==token)return;
+         try{info.textContent=format==='gif'?'正在准备 GIF 原文件…':'正在准备视频…';const data=await call('file',{id:item.id,format});if(closed||view!==token)return;
            const ext={'image/gif':'gif','video/mp4':'mp4','video/webm':'webm'}[data.contentType];
            if(!ext||(ext==='gif')!==(format==='gif'))throw Error('返回的文件格式与选择不一致');
-           attach(new File([decode(data)],'clip.'+ext,{type:data.contentType}),options);cleanup();options.notify(format==='gif'&&location.hostname==='web.whatsapp.com'?'动图已在指挥舱草稿中打开':'附件已加入草稿');}
+           const file=new File([decode(data)],'clip.'+ext,{type:data.contentType});
+           const message=location.hostname==='web.whatsapp.com'?await attachWhatsApp(file,{...options,cancelled:()=>closed||view!==token,current:()=>!closed&&view===token&&options.current()}):attach(file,options);
+           if(!closed&&view===token){cleanup();options.notify(message);}}
          catch(e){if(!closed&&view===token)info.textContent=e.message;}
          finally{formatBusy=false;for(const b of actions.children)b.disabled=false;}
        });
@@ -164,7 +224,7 @@
      try{const data=await call('list',{src,q:input.value.trim(),offset});if(closed||revision!==token)return;
        const thumbs=[];
        for(const item of data.items){const tile=button(grid,'',()=>select(item));tile.className='bt-media-tile';tile.ariaLabel=item.title||'预览素材';
-         const frame=node('span','▷',tile);frame.className='bt-media-thumb';if(item.title){tile.title=item.title;node('span',item.title,tile);}
+         const frame=node('div','▷',tile);frame.className='bt-media-thumb';if(item.title){tile.title=item.title;node('span',item.title,tile);}
          if(item.thumb)thumbs.push([frame,item.thumb]);}
        offset+=12;more.hidden=!data.more;if(data.more)more.dataset.next='1';
        info.textContent=data.warning==='translation-unavailable'?'中文关键词翻译暂不可用，可用英文重试。':data.warning==='giphy-key-missing'?'请先在 Signal 的 GIPHY 设置中填写密钥。':grid.children.length?'选择素材预览':'没有匹配的素材';

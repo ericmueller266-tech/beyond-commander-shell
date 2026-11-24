@@ -2860,12 +2860,12 @@ html.bt-media-open #ct-ui #bt-rail{right:var(--bt-media-w)}
 #ct-ui #bt-media-drawer button[aria-pressed=true]{color:var(--b-accent-text);background:var(--b-accent-soft)}
 #ct-ui #bt-media-drawer p{margin:0;min-height:18px;color:var(--b-text-2);overflow-wrap:anywhere}
 #ct-ui #bt-media-drawer p button{margin-inline-start:6px}
-.bt-media-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(125px,100%),1fr));gap:8px;align-content:start;overflow:auto;min-height:0}
-#ct-ui #bt-media-drawer .bt-media-tile{display:grid;align-content:start;text-align:start;gap:4px;padding:0 0 5px;overflow:hidden}
-.bt-media-tile>span:last-child{padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bt-media-thumb{display:grid;place-items:center;aspect-ratio:16/10;background:var(--b-hover);color:var(--b-text-2)}
-.bt-media-thumb img{width:100%;height:100%;object-fit:cover}
-.bt-media-preview{display:grid;gap:12px}.bt-media-preview>button{justify-self:start}.bt-media-preview :is(img,video){width:100%;max-height:48vh;object-fit:contain;border-radius:10px;background:#171a21}
+#ct-ui #bt-media-drawer .bt-media-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:max-content;gap:8px;align-content:start;overflow:auto;min-height:0}
+#ct-ui #bt-media-drawer .bt-media-tile{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;width:100%;height:auto;min-height:max-content;max-height:none;text-align:start;gap:4px;padding:0 0 5px;overflow:hidden}
+.bt-media-tile>span:not(.bt-media-thumb):last-child{padding:0 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#ct-ui #bt-media-drawer .bt-media-thumb{position:relative;display:grid;place-items:center;flex:none;width:100%;aspect-ratio:4/3;background:var(--b-hover);color:var(--b-text-2)}
+#ct-ui #bt-media-drawer .bt-media-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.bt-media-preview{display:grid;gap:12px}.bt-media-preview>button{justify-self:start}#ct-ui #bt-media-drawer .bt-media-preview :is(img,video){display:block;width:100%;height:auto;max-height:55vh;object-fit:contain;border-radius:10px;background:#171a21}
 #ct-ui .bt-file-chip{position:fixed;bottom:80px;right:calc(var(--bt-rail-w,60px) + 10px);z-index:2147483002;padding:9px 12px;display:flex;gap:10px;border-radius:10px;border:1px solid var(--b-line);background:var(--b-surface);color:var(--b-text);pointer-events:auto}
 #ct-ui .bt-gif-draft{max-width:min(300px,80vw);flex-wrap:wrap;align-items:center}
 #ct-ui .bt-gif-draft img{width:100%;height:auto;max-height:28vh;object-fit:contain}
@@ -4472,21 +4472,34 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
     }
 
     // ===== 失效自检：网站改版导致输入框或消息没被接管时，明确提示，而不是悄悄失效 =====
-    const health = { composerMissSince: 0, bubbleMissSince: 0, dismissed: '', box: null };
+    const health = { context: '', field: null, composerMissSince: 0, bubbleMissSince: 0, dismissed: '', box: null };
     function visibleEl(n) { try { return !!n && n.isConnected && n.getClientRects().length > 0 && !n.closest('[data-tr-owned]'); } catch { return false; } }
+    // An unrecognised search box or attachment caption is not a failed chat composer.
     function pageComposer() {
-        for (const n of document.querySelectorAll('footer [contenteditable="true"], [role="textbox"][contenteditable="true"], div[contenteditable="true"][aria-label], textarea[placeholder]')) {
-            if (visibleEl(n) && !n.closest('#ct-ui')) return n;
+        const selector = WA ? '#main footer [contenteditable="true"]' :
+            'gv-message-entry textarea, [data-testid="conversation-compose-box-input"], [data-testid="message-input"], [data-lexical-editor="true"][role="textbox"], textarea[placeholder]';
+        for (const el of document.querySelectorAll(selector)) {
+            if (!visibleEl(el) || el.closest('#ct-ui,[hidden],[aria-hidden="true"],[role="dialog"],[role="search"],nav,aside,header,#pane-side')) continue;
+            const label = [el.getAttribute('aria-label'),el.getAttribute('placeholder'),el.getAttribute('data-placeholder')].filter(Boolean).join(' ');
+            if (/search|搜索/i.test(label)) continue;
+            if (WA || el.closest('gv-message-entry') || /message|消息|发信|发言/i.test(label)) return el;
         }
         return null;
     }
-    function pageLooksLikeThread() {
-        if (IG && document.querySelector(IG_LIST + ' [role="presentation"], ' + IG_LIST + ' [dir="auto"]')) return true;
-        if (POF && document.querySelector('[data-testid="conversation-message-list-item"]')) return true;
-        if (IG || EXTRA) { try { const gl = genericList(); if (gl && genericTexts(gl).length >= 3) return true; } catch {} }
-        let n = 0;
-        for (const el of document.querySelectorAll('[data-pre-plain-text], [role="row"], [data-testid*="message"], [data-scope="messages_table"] [dir="auto"], [class*="message-in"], [class*="message-out"]')) {
-            if (visibleEl(el) && !churnOnly(el) && clean(el.textContent || '').length > 1 && ++n >= 3) return true;
+    function pageLooksLikeThread(composer) {
+        // Require authored message text in the active conversation. Generic rows also include
+        // dates, encryption banners, contact lists, attachment controls and empty states.
+        const pane = WA ? composer?.closest('#main') : IG ? document.querySelector(IG_LIST) :
+            POF ? document.querySelector(POF_LIST) : META ? document.querySelector('[data-scope="messages_table"]') : composer?.closest('main,[role="main"],.conversation,#conversation-scene');
+        if (!pane) return false;
+        const rowSelector = WA ? '.message-in,.message-out,[data-testid^="conv-msg-"]' :
+            POF ? '[data-testid="conversation-message-list-item"]' : '[data-message-id],gv-text-message-item,li.conversation-message';
+        for (const row of pane.querySelectorAll(rowSelector)) {
+            if (!visibleEl(row) || !onScreen(row)) continue;
+            const body = row.querySelector('[data-pre-plain-text] .selectable-text,.msg-text,.message-text,.msg-body,[data-testid="selectable-text"],.text,.content,[data-message-text]');
+            if (!body || !visibleEl(body) || body.closest('time,button,[role="status"],[role="note"],[data-tr-owned]')) continue;
+            const txt = original(body);
+            if (txt && txt.length > 1 && /\p{L}/u.test(txt) && !UI_LABEL.test(txt)) return true;
         }
         return false;
     }
@@ -4514,16 +4527,22 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
     function checkHealth() {
         if (document.hidden) return;
         try {
-            const now = Date.now(), composer = pageComposer(), adopted = !!sync();
+            const now = Date.now(), adopted = sync(), composer = pageComposer();
+            const field = adopted || composer, mark = stamp(field);
+            if (health.context !== mark || health.field !== field) {
+                health.composerMissSince = health.bubbleMissSince = 0;
+                if (health.box) health.box.hidden = true;
+                health.context = mark; health.field = field;
+            }
             // 1) 页面有输入框，但翻译没接管
             if (composer && !adopted && cfg.draft !== 'off') {
                 health.composerMissSince ||= now;
-                if (now - health.composerMissSince > 15000) showHealth('composer', '已打开聊天，但输入翻译没有接管输入框（网站可能改版）。现在按 Enter 不会先翻译，请先别发中文，并把诊断信息发给维护人员。');
+                if (now - health.composerMissSince > 15000) showHealth('composer', '当前聊天的输入翻译尚未就绪。可复制诊断信息。');
             } else { health.composerMissSince = 0; clearHealth('composer'); }
             // 2) 聊天里有消息，但一条都没被识别
-            if (adopted && cfg.bubble !== 'off' && records.size === 0 && pageLooksLikeThread()) {
-                let none = true; try { none = candidates().size === 0; } catch {}
-                if (none) { health.bubbleMissSince ||= now; if (now - health.bubbleMissSince > 20000) showHealth('bubble', '聊天里有消息，但消息翻译一条都没识别到（网站可能改版）。输入翻译不受影响；请把诊断信息发给维护人员。'); }
+            if (adopted && cfg.bubble !== 'off' && records.size === 0 && pageLooksLikeThread(adopted)) {
+                const none = candidates().size === 0;
+                if (none) { health.bubbleMissSince ||= now; if (now - health.bubbleMissSince > 20000) showHealth('bubble', '当前聊天有可见的文字消息，气泡翻译仍未识别。可复制诊断信息。'); }
                 else { health.bubbleMissSince = 0; clearHealth('bubble'); }
             } else { health.bubbleMissSince = 0; clearHealth('bubble'); }
         } catch (e) { console.warn('[BT-HEALTH] check failed', e); }
@@ -4532,6 +4551,10 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
     function boot() {
         if (TEXTNOW) applyAdblock();
         ensureUI(); sync(); applyBar();void pullWebLibrary();
+        document.addEventListener('visibilitychange', () => {
+            health.composerMissSince = health.bubbleMissSince = 0;
+            if (health.box) health.box.hidden = true;
+        });
         setInterval(checkHealth, 5000);
         setInterval(() => { if (!document.hidden && dockOpenTab() === 'translate') paintMetrics(); }, 1000);
         scheduleScan();
