@@ -108,13 +108,6 @@
        media.src=playerUrl;if(video){media.controls=true;media.playsInline=true;}else media.alt=item.title;
        info.textContent=item.title;
        const actions=node('div',null,preview);actions.className='bt-media-actions';
-       if(!video)button(actions,'识别图片文字',async()=>{
-         if(formatBusy||closed||view!==token)return;formatBusy=true;for(const b of actions.children)b.disabled=true;info.textContent='正在识别图片文字…';
-         try{const bytes=new Uint8Array(await blob.arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=32768)binary+=String.fromCharCode(...bytes.subarray(i,i+32768));const r=await call('ocr',{base64:btoa(binary),contentType:blob.type||'image/png'});if(closed||view!==token)return;if(!r?.text)throw Error('没有识别到文字');
-           preview.querySelector('.bt-ocr-result')?.remove();const box=node('textarea',null,preview);box.className='bt-ocr-result';box.value=r.text;box.setAttribute('aria-label','识别出的图片文字');
-           button(preview,'复制识别文字',()=>navigator.clipboard?.writeText(box.value));button(preview,'插入当前输入框',()=>{if(!options.current()){info.textContent='请先打开聊天输入框';return;}options.editorInsertText(box.value,options.resolveEditor?.()||options.editor);info.textContent='已插入输入框，发送前仍会执行中文保护。'});info.textContent='识别完成，可复制或插入输入框。';
-         }catch(e){if(!closed&&view===token)info.textContent=e.message||'图片文字识别失败';}finally{formatBusy=false;for(const b of actions.children)b.disabled=false;}
-       });
        for(const [format,label] of [['gif','作为 GIF 加入草稿'],['video','作为视频加入草稿']])button(actions,label,async()=>{
          if(formatBusy||closed||view!==token)return;
          if(!options.current()){info.textContent='请先打开并确认原聊天输入框，再重新选择附件。';return;}

@@ -348,11 +348,6 @@ chrome.runtime.onMessage.addListener((m,sender,reply)=>{
    const session=(await chrome.storage.session.get(key))[key],bridge=session?.list?.[m.account];
    if(!bridge||session.doc!==(sender.documentId||sender.url)||session.expires<Date.now())throw Error('连接已过期，请重新打开媒体栏。');
    const origin=bridge.origin;
-   if(m.action==='ocr'){
-     if(typeof m.base64!=='string'||m.base64.length>34952536||!/^image\/(png|jpeg|webp|bmp|gif)$/i.test(String(m.contentType||'')))throw Error('图片无效或格式不支持');
-     const r=await fetch('http://127.0.0.1:7791/ocr',{method:'POST',headers:{'Content-Type':m.contentType,'X-Beyond-Ocr':'1','Origin':chrome.runtime.getURL('').replace(/\/$/,'')},body:Uint8Array.from(atob(m.base64),c=>c.charCodeAt(0)),redirect:'error',credentials:'omit',signal:AbortSignal.timeout(30000)});
-     const data=await r.json().catch(()=>({}));if(!r.ok||!data.ok)throw Error(data.error||'本地 OCR 服务不可用');return {text:String(data.text||'').slice(0,20000)};
-   }
    if(m.action==='list'){
      const src=['rg','ph','gp','recent'].includes(m.src)?m.src:'rg',q=String(m.q||'').trim().slice(0,80);
      const offset=Math.min(1200,Math.max(0,Number(m.offset)||0)),route=src==='recent'?'/api/adult-gif/recent':'/api/adult-gif/search?'+new URLSearchParams({src,q,order:'trending',offset:String(offset),limit:'12'});
