@@ -80,10 +80,6 @@ jobs:
           Get-Content stage-manifest.txt
 
       # 标准安装程序（Inno Setup）：向导、卸载、“应用和功能”里能看到
-      - name: Prepare signed offline WebView2 runtime
-        shell: pwsh
-        run: ./installer/Get-WebView2.ps1
-
       - name: Build installer
         shell: pwsh
         run: |

@@ -14,6 +14,8 @@
   #define PayloadDir "..\stage"
 #endif
 #define MinimumWebView2Version "120.0.2210.55"
+#define WebView2Installer "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+#define WebView2Url "https://go.microsoft.com/fwlink/p/?LinkId=2124701"
 
 [Setup]
 AppId={{43C1B5CC-4059-4BCC-AEEC-FFD299DAE0E9}
@@ -58,7 +60,7 @@ BeveledLabel=Beyond 出海指挥舱
 Name: "desktopicon"; Description: "在桌面创建快捷方式"; GroupDescription: "快捷方式："
 
 [Files]
-Source: "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"; Flags: dontcopy nocompression
+Source: "Verify-WebView2.ps1"; Flags: dontcopy
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -80,8 +82,9 @@ var
   OldDir: String;
   NoteLabel: TNewStaticText;
   DeleteUserData: Boolean;
+  WebViewDownload: TDownloadWizardPage;
 
-function RuntimeRegistered(const Root: Integer): Boolean;
+function RuntimeMeetsMinimum(const Root: Integer; const MinimumValue: Int64): Boolean;
 var
   Version: String;
   VersionValue: Int64;
@@ -89,38 +92,54 @@ begin
   Result := False;
   if RegQueryStringValue(Root, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version) then
     if StrToVersion(Trim(Version), VersionValue) then
-      Result := VersionValue <> 0;
+      Result := VersionValue >= MinimumValue;
 end;
 
 function HasWebView2(): Boolean;
 var
-  Version: String;
-  VersionValue, MinimumValue: Int64;
+  MinimumValue: Int64;
 begin
   Result := False;
   if not StrToVersion('{#MinimumWebView2Version}', MinimumValue) then Exit;
-  if RuntimeRegistered(HKLM32) or RuntimeRegistered(HKCU) then
-  begin
-    if RegQueryStringValue(HKLM32, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version) or
-       RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Version) then
-      if StrToVersion(Trim(Version), VersionValue) then
-        Result := VersionValue >= MinimumValue;
-  end;
+  Result := RuntimeMeetsMinimum(HKLM32, MinimumValue) or RuntimeMeetsMinimum(HKCU, MinimumValue);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code, Attempt: Integer;
+  InstallerPath: String;
 begin
   Result := '';
   if HasWebView2() then begin
     Log('WebView2 Runtime already registered');
     Exit;
   end;
-  WizardForm.PreparingLabel.Caption := '正在为这台电脑安装 Microsoft Edge WebView2 Runtime…';
+  if not WizardSilent then
+    if MsgBox('指挥舱需要 Microsoft Edge WebView2。此电脑尚未安装，或版本过低。现在从微软下载并安装吗？',
+              mbConfirmation, MB_YESNO) <> IDYES then begin
+      Result := '需要 WebView2 才能继续。联网后可以重试，也可以先自行安装 Microsoft Edge WebView2 Runtime。';
+      Exit;
+    end;
+  InstallerPath := ExpandConstant('{tmp}\{#WebView2Installer}');
   try
-    ExtractTemporaryFile('MicrosoftEdgeWebView2RuntimeInstallerX64.exe');
-    if not Exec(ExpandConstant('{tmp}\MicrosoftEdgeWebView2RuntimeInstallerX64.exe'), '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    WebViewDownload.Clear;
+    WebViewDownload.Add('{#WebView2Url}', '{#WebView2Installer}', '');
+    WebViewDownload.Show;
+    try
+      WebViewDownload.Download;
+    finally
+      WebViewDownload.Hide;
+    end;
+    WizardForm.PreparingLabel.Caption := '正在验证微软签名并安装 WebView2…';
+    ExtractTemporaryFile('Verify-WebView2.ps1');
+    if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+                '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+                ExpandConstant('{tmp}\Verify-WebView2.ps1') + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
+      DeleteFile(InstallerPath);
+      Result := '下载文件未通过微软签名验证。请检查网络和系统证书后重试。';
+      Exit;
+    end;
+    if not Exec(InstallerPath, '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, Code) then
       Result := '无法启动 WebView2 安装程序。Windows 错误 ' + IntToStr(Code) + '。'
     else begin
       Log('WebView2 installer exit code: ' + IntToStr(Code));
@@ -137,7 +156,8 @@ begin
         '）。请检查系统安装策略或手动安装微软 WebView2 x64 运行时，然后重试。';
     end;
   except
-    Result := '准备 WebView2 Runtime 失败：' + GetExceptionMessage;
+    DeleteFile(InstallerPath);
+    Result := 'WebView2 下载或安装未完成：' + GetExceptionMessage + '。请检查网络后重试。';
   end;
 end;
 
@@ -234,6 +254,7 @@ end;
 
 procedure InitializeWizard();
 begin
+  WebViewDownload := CreateDownloadPage('下载 Microsoft Edge WebView2', '正在从微软下载指挥舱所需的界面组件。', nil);
   OldDir := '';
   // 用这个安装包装过的：沿用上次的位置（升级时不再问）。没装过：找原来的指挥舱，找到就默认装在原地
   if WizardForm.PrevAppDir = '' then

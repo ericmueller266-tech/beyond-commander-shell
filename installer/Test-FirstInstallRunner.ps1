@@ -28,7 +28,7 @@ try {
     if (Test-Path "$root\error.txt") { Get-Content "$root\error.txt"; throw 'Fresh profile smoke test failed' }
     if ($env:BEYOND_TEST_LICENSE) {
         if ($child.ExitCode -ne 0 -or !(Select-String -LiteralPath "$root\result.txt" -Pattern 'PASS activated main window and WebView2 process' -Quiet)) { throw "Activated first-install test incomplete ($($child.ExitCode))" }
-    } elseif ($child.ExitCode -ne 0 -or !(Select-String -LiteralPath "$root\result.txt" -Pattern 'PASS per-user offline setup and activation dialog' -Quiet)) { throw "Fresh profile test incomplete ($($child.ExitCode))" }
+    } elseif ($child.ExitCode -ne 0 -or !(Select-String -LiteralPath "$root\result.txt" -Pattern 'PASS per-user setup and activation dialog' -Quiet)) { throw "Fresh profile test incomplete ($($child.ExitCode))" }
     Get-Content "$root\result.txt"
 } finally {
     if ($child -and !$child.HasExited) { try { $child.Kill() } catch {} }

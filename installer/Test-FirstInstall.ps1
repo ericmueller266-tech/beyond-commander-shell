@@ -43,7 +43,7 @@ try {
         if ($child.MainWindowTitle -like '*激活*') { break }
     } while ((Get-Date) -lt $expires)
     if ($child.MainWindowTitle -notlike '*激活*') { throw 'Activation dialog did not appear.' }
-    Write-Output 'PASS per-user offline setup and activation dialog'
+    Write-Output 'PASS per-user setup and activation dialog'
     if ($VerifyActivation) {
         Write-Output '在测试窗口输入有权使用的授权码，继续验证 WebView2 主界面。'
         $expires = (Get-Date).AddMinutes(5)
