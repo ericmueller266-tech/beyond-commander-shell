@@ -88,7 +88,7 @@
    const isAttach=n=>{const label=buttonLabel(n);return /(attach|attachment|clip|paperclip|media|photo|file|附件|添加附件|媒体|照片|文件|相片|파일|adjuntar|pièce jointe)/i.test(label)||!!n.querySelector?.('[data-icon="clip"],[data-icon="plus"],[data-icon="plus-rounded"],[data-testid*="attach" i],[data-testid*="media" i]');};
    const findAttach=()=>{
      const roots=[footer,main,...document.querySelectorAll('[role="dialog"],[data-testid*="drawer" i]')].filter(Boolean);
-     for(const root of roots){const found=[...root.querySelectorAll('button,[role="button"],[data-icon],[data-testid]')].find(n=>n.getClientRects().length&&!n.disabled&&!n.closest('[data-tr-owned]')&&isAttach(n));if(found)return found;}
+     for(const root of roots){if(typeof root.querySelectorAll!=='function')continue;const found=[...root.querySelectorAll('button,[role="button"],[data-icon],[data-testid]')].find(n=>n.getClientRects().length&&!n.disabled&&!n.closest('[data-tr-owned]')&&isAttach(n));if(found)return found;}
      return [...document.querySelectorAll('button,[role="button"],[data-icon],[data-testid]')].find(n=>n.getClientRects().length&&!n.disabled&&!n.closest('[data-tr-owned]')&&isAttach(n)&&Math.abs(n.getBoundingClientRect().top-main.getBoundingClientRect().bottom)<180);
    };
    let attachButton=findAttach();
