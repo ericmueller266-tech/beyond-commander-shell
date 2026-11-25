@@ -1363,7 +1363,7 @@ async function versionSection() {
     `出海指挥舱 ${v.label}（${v.build || '未知'}）`,
     v.patch ? `翻译补丁 ${v.patch}` : '', v.bridge ? `Signal 网页桥 ${v.bridge}（随指挥舱附带的版本）` : '',
     lu ? `上次更新 ${fmtWhen(lu.at)}（${lu.from || '?'} → ${lu.to || '?'}）` : '',
-    `Electron ${v.electron} · Chromium ${v.chromium} · ${v.os}`,
+    `运行环境：${v.electron} · ${v.chromium} · ${v.os}`,
   ].filter(Boolean).join('\n') : '';
   const copy = btn('复制', async () => {
     if (!copyText) return;
