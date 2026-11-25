@@ -23,7 +23,7 @@ jobs:
       # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
       - uses: actions/checkout@v4
         with:
-          ref: c9e10d90c30b2ef9f31319bd0182433bd2a5016a
+          ref: 5b3ed7efc5b06622d6e41f518733867aa1660c7b
           path: payload
 
       - name: Record source and payload provenance
@@ -72,6 +72,11 @@ jobs:
       - name: Test Signal panel file recovery
         shell: powershell
         run: ./tests/signal-panel-store.ps1
+
+      # 安装包升级时找指挥舱主窗口：标题会变（有未读消息时是“(3) 出海指挥舱”），都要认得；弹窗不能被当成主窗口
+      - name: Test setup finds the commander window
+        shell: powershell
+        run: ./tests/setup-close-title.ps1
 
       # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET。
       # ReadyToRun：编译时就把代码翻成机器码，第一次点某个功能时不用现场编译（第一次右键、第一次打开某个弹窗不再顿一下）

@@ -104,6 +104,13 @@ internal static class BrandTheme
             f.Region = new Region(path);
         }
     }
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
+    // 深色主题：滚动条也用 Windows 的深色样式（系统不支持就保持原样）
+    public static void DarkScrollbars(Control c)
+    {
+        if (!Dark) return;
+        try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch { }
+    }
     // 有标题栏的窗口（激活窗口）：深色主题时把标题栏也变深
     public static void DarkTitleBar(Form f)
     {
@@ -220,8 +227,9 @@ internal sealed class BrandDialog : Form
     readonly List<(string text, DialogResult result)> choices = new();
     readonly int defaultIndex;
     readonly List<BrandButton> buttonsUi = new();
-    Control body;
-    Rectangle iconRect, titleRect;
+    Control body;                 // 正文：短的是 Label；长的是带内边距的框（fieldRect）里一个能滚动、能复制的 TextBox
+    TextBox bodyBox;
+    Rectangle iconRect, titleRect, fieldRect;
     string titleText;
     Font titleFont, bodyFont;
     bool laidOut;
@@ -231,7 +239,6 @@ internal sealed class BrandDialog : Form
         message = (text ?? "").Replace("\r\n", "\n").Replace("\n", "\r\n");
         this.caption = string.IsNullOrWhiteSpace(caption) ? "出海指挥舱" : caption;
         kind = icon;
-        Text = this.caption;
         FormBorderStyle = FormBorderStyle.None;
         AutoScaleMode = AutoScaleMode.None;
         MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false; KeyPreview = true;
@@ -258,6 +265,8 @@ internal sealed class BrandDialog : Form
             MessageBoxIcon.Question => "请确认",
             _ => "提示",
         };
+        // 任务栏上显示的名字。不能正好叫“出海指挥舱”：安装包升级时按这个名字找指挥舱主窗口
+        Text = titleText.Contains("出海指挥舱") ? titleText : titleText + " · 出海指挥舱";
     }
 
     // 尺寸按当前屏幕的缩放算（在 Load 里做；截图测试时直接调用）
@@ -278,17 +287,28 @@ internal sealed class BrandDialog : Form
         titleRect = new Rectangle(textLeft, titleTop, textWidth, titleSize.Height);
         int y = Math.Max(iconRect.Bottom, titleRect.Bottom) + S(10);
 
-        var bodySize = TextRenderer.MeasureText(g, message, bodyFont, new Size(textWidth, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+        var bodyLabel = new Label { Text = message, Font = bodyFont, ForeColor = p.Text, BackColor = Color.Transparent, AutoSize = false, UseMnemonic = false };
+        // 高度用 Label 自己的量法算：和它画字时的换行、留边完全一样。自己另外量的话，宽度差几个像素就会多折一行，最后一行被截掉看不见
+        int need = bodyLabel.GetPreferredSize(new Size(textWidth, 0)).Height;
         int maxBody = S(320);
-        if (bodySize.Height <= maxBody)
+        if (need <= maxBody)
         {
-            body = new Label { Text = message, Font = bodyFont, ForeColor = p.Text, BackColor = Color.Transparent, AutoSize = false, UseMnemonic = false, Location = new Point(textLeft, y), Size = new Size(textWidth, bodySize.Height + S(2)) };
-            y += bodySize.Height + S(2);
+            bodyLabel.Bounds = new Rectangle(textLeft, y, textWidth, need + S(2));
+            body = bodyLabel;
+            y += bodyLabel.Height;
         }
         else
         {
-            // 内容很长（比如出错详情）：放进可以滚动、可以选中复制的框里
-            body = new TextBox { Text = message, Font = bodyFont, ForeColor = p.FieldText, BackColor = p.Field, BorderStyle = BorderStyle.None, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = true, Location = new Point(textLeft, y), Size = new Size(textWidth, maxBody), TabStop = false };
+            // 内容很长（比如出错详情）：放进带内边距的深色框里，能滚动、能选中复制
+            bodyLabel.Dispose();
+            var field = new Panel { BackColor = p.Field, Bounds = new Rectangle(textLeft, y, textWidth, maxBody), Padding = new Padding(S(10), S(8), S(4), S(8)) };
+            bodyBox = new TextBox { Text = message, Font = bodyFont, ForeColor = p.FieldText, BackColor = p.Field, BorderStyle = BorderStyle.None, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, WordWrap = true, Dock = DockStyle.Fill, TabStop = false };
+            var box = bodyBox;
+            box.HandleCreated += (_, _) => BrandTheme.DarkScrollbars(box);
+            field.Controls.Add(box);
+            using (var rp = BrandTheme.Round(new RectangleF(0, 0, field.Width, field.Height), S(8))) field.Region = new Region(rp);
+            fieldRect = field.Bounds;
+            body = field;
             y += maxBody;
         }
         Controls.Add(body);
@@ -313,6 +333,13 @@ internal sealed class BrandDialog : Form
         CancelButton = buttonsUi[cancel >= 0 ? cancel : (choices.Count == 1 ? 0 : choices.Count - 1)];
         ClientSize = new Size(width, y + bh + pad);
     }
+
+    // 截图测试用：看排版有没有挤出边、字有没有被截掉
+    internal Control BodyControl => body;
+    internal TextBox BodyBox => bodyBox;
+    internal IReadOnlyList<BrandButton> ButtonsUi => buttonsUi;
+    internal Rectangle TitleRect => titleRect;
+    internal string FontName => bodyFont?.Name ?? "";
 
     protected override CreateParams CreateParams
     {
@@ -358,6 +385,12 @@ internal sealed class BrandDialog : Form
             TextRenderer.DrawText(g, glyph, gf, iconRect, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
         }
         if (titleFont != null) TextRenderer.DrawText(g, titleText, titleFont, titleRect, p.Title, TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+        if (fieldRect.Width > 0)
+        {   // 长内容框的细边
+            using var fe = new Pen(p.FieldEdge, Math.Max(1f, s));
+            using var fp = BrandTheme.Round(RectangleF.Inflate(fieldRect, 0.5f * s, 0.5f * s), 8.5f * s);
+            g.DrawPath(fe, fp);
+        }
         // 边框：一圈细细的亮边（Win11 上系统再画圆角）
         using var edge = new Pen(p.Edge, Math.Max(1f, s));
         using var border = BrandTheme.Round(new RectangleF(0.5f, 0.5f, ClientSize.Width - 1f, ClientSize.Height - 1f), 14f * s);
@@ -377,7 +410,7 @@ internal sealed class BrandDialog : Form
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (e.Control && e.KeyCode == Keys.C && !(body is TextBox tb && tb.SelectionLength > 0))
+        if (e.Control && e.KeyCode == Keys.C && !(bodyBox != null && bodyBox.SelectionLength > 0))
         {
             try { Clipboard.SetText(caption + "\r\n\r\n" + message); e.Handled = true; } catch { }
         }

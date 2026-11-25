@@ -179,8 +179,8 @@ internal static class Maint
         catch (Exception e)
         {
             try { rollback(dir, root); }
-            catch (Exception e2) { throw new Exception(e.Message + "；自动撤回也失败了：" + e2.Message + "（备份在 " + dir + "）"); }
-            throw new Exception("更新没装上，已经自动恢复原样：" + e.Message);
+            catch (Exception e2) { throw new Exception("更新没装上：" + Friendly.Why(e) + "。自动撤回也没成功：" + Friendly.Why(e2) + "。更新前的文件备份在 " + dir + "，请联系客服帮忙恢复。"); }
+            throw new Exception("更新没装上，已经自动恢复原样：" + Friendly.Why(e));
         }
     }
 

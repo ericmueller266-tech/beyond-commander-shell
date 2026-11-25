@@ -260,7 +260,7 @@ internal static partial class Core
         {   // 主窗口都建不起来：不留一个看不见的进程在后台
             log("create window failed", e.ToString());
             Log.FlushSync();
-            BrandDialog.Show("指挥舱窗口没能打开：" + e.Message + "\n\n请再打开一次；如果还是不行，请把程序目录里的 commander.log 发给客服。", "窗口没能打开", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            BrandDialog.Show("指挥舱窗口没能打开。请再打开一次；如果还是不行，请把程序目录里的 commander.log 发给客服。\n\n技术信息：" + e.Message, "窗口没能打开", MessageBoxButtons.OK, MessageBoxIcon.Error);
             quitting = true; finishExit(); return;
         }
         try { bool ok = RegisterHotKey(hostHwnd, HOTKEY_MARK, 0x0001 /* ALT */ | 0x0002 /* CONTROL */ | 0x4000 /* NOREPEAT */, 'D'); log("health hotkey", ok ? "ok" : "taken"); } catch { }

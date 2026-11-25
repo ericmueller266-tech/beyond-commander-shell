@@ -119,7 +119,7 @@ internal static partial class Core
             if (!string.IsNullOrEmpty(wsUrl)) connectAdsCdp(wsUrl, pend, name);
             if (opts.workbench) Js.Fire(Js.Catch(openWorkbenchTab(port, name), e => log("workbench tab", e.Message)));   // 新建的环境：进去就是工作台
         }
-        catch (Exception e) { toast("AdsPower 启动失败：" + e.Message, "warn"); push(); }
+        catch (Exception e) { toast("AdsPower 环境没能打开：" + Friendly.Why(e), "warn"); push(); }
     }
 
     // R26：浏览器刚启动时偶尔连不上：隔 1.5 秒、3 秒再试两次

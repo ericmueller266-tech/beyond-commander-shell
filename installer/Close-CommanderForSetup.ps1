@@ -9,6 +9,7 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 public static class CommanderSetupWindow {
     private delegate bool Visitor(IntPtr window, IntPtr data);
     [DllImport("user32.dll")]
@@ -16,28 +17,36 @@ public static class CommanderSetupWindow {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)]
     private static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int count);
     [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hwnd, int index);
+    [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     [DllImport("user32.dll", SetLastError=true)]
     public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
+    // The main window title changes while running: "Beyond 出海指挥舱" (older builds at start),
+    // "出海指挥舱", or "(3) 出海指挥舱" while there are unread messages. Prefer the resizable
+    // main window over any other window that happens to carry the same title.
+    private static readonly Regex MainTitle = new Regex(@"^(\(\d+\) )?(Beyond )?出海指挥舱$");
     public static bool RequestExit(int pid) {
-        bool sent = false;
+        IntPtr main = IntPtr.Zero, other = IntPtr.Zero, activation = IntPtr.Zero;
         EnumWindows(delegate(IntPtr hwnd, IntPtr data) {
             uint owner;
             GetWindowThreadProcessId(hwnd, out owner);
             if (owner != pid) return true;
             var text = new StringBuilder(128);
             GetWindowText(hwnd, text, text.Capacity);
-            switch (text.ToString()) {
-                case "Beyond 出海指挥舱":
-                    sent = PostMessage(hwnd, 0x16, new IntPtr(1), new IntPtr(1));
-                    break;
-                case "激活 · 出海指挥舱":
-                    sent = PostMessage(hwnd, 0x10, IntPtr.Zero, IntPtr.Zero);
-                    break;
+            string title = text.ToString();
+            if (MainTitle.IsMatch(title)) {
+                if ((GetWindowLong(hwnd, -16) & 0x00040000) != 0) { if (main == IntPtr.Zero) main = hwnd; }
+                else if (other == IntPtr.Zero) other = hwnd;
+            } else if (title == "激活 · 出海指挥舱" && activation == IntPtr.Zero) {
+                activation = hwnd;
             }
-            return !sent;
+            return true;
         }, IntPtr.Zero);
-        return sent;
+        if (main == IntPtr.Zero) main = other;
+        if (main != IntPtr.Zero) return PostMessage(main, 0x16, new IntPtr(1), new IntPtr(1));
+        if (activation != IntPtr.Zero) return PostMessage(activation, 0x10, IntPtr.Zero, IntPtr.Zero);
+        return false;
     }
 }
 '@

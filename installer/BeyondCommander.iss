@@ -54,7 +54,7 @@ SetupLogging=yes
 Name: "chs"; MessagesFile: "compiler:Default.isl,ChineseSimplified.isl"
 
 [Messages]
-BeveledLabel=Beyond 出海指挥舱
+BeveledLabel=出海指挥舱
 
 [Tasks]
 Name: "desktopicon"; Description: "在桌面创建快捷方式"; GroupDescription: "快捷方式："

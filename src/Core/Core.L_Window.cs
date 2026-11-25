@@ -48,7 +48,7 @@ internal static partial class Core
                     // R68：上一个指挥舱的界面进程（msedgewebview2）可能还没退干净，而且用的是另一种显示方式（更新、改显示模式后重开）：
                     // 同一个数据文件夹不能同时用两种启动参数，等它退完再试两次，不行再报错
                     if (attempt < 3 && !quitting && !mainWin.IsDestroyed) { await sleep(1500 * attempt); continue; }
-                    BrandDialog.Show("指挥舱的界面组件（微软 WebView2）没能启动：" + e.Message + "\n\n请到微软官网搜索“WebView2 Runtime”，下载安装（已经装过的选“修复”）后，再打开指挥舱。", "界面组件没能启动", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    BrandDialog.Show("指挥舱的界面组件（微软 WebView2）没能启动。\n\n请到微软官网搜索“WebView2 Runtime”，下载安装（已经装过的选“修复”）后，再打开指挥舱。\n\n技术信息：" + e.Message, "界面组件没能启动", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     quitting = true; finishExit();
                     return;
                 }
@@ -172,7 +172,7 @@ internal static partial class Core
         if (crmSaved && !string.IsNullOrEmpty(pendingRestore))
         {
             try { var r = Maint.restoreBackup(ROOT, pendingRestore); log("backup restored", pendingRestore, r.restored, "saved current as", Path.GetFileName(r.before)); }
-            catch (Exception e) { log("backup restore failed", e.Message); BrandDialog.Show(e.Message, "备份没能恢复", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            catch (Exception e) { log("backup restore failed", e.Message); BrandDialog.Show("这次没能从备份恢复：" + Friendly.Why(e) + "。" + (e.Message.StartsWith("恢复中断") ? "" : "\n\n现在的资料没有被改动。可以重新打开指挥舱，在“设置 → 资料与备份 → 从备份恢复…”里再试一次。"), "备份没能恢复", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             Log.FlushSync();
         }
         try { workspaceTray.Dispose(); } catch { }

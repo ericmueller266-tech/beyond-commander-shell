@@ -113,7 +113,7 @@ internal static partial class Core
                 catch (BitError e)
                 {   // 只有比特浏览器明确拒绝才降级；连不上之类的直接报错
                     log("bit open rejected", level);
-                    if (level == tries.Count - 1) throw new Exception("比特浏览器没能打开这个环境：" + e.Message + "。请在比特浏览器里把这个环境的内核更新到最新版后再试。");
+                    if (level == tries.Count - 1) throw new Exception("比特浏览器没能打开这个环境：" + Friendly.Why(e) + "。请在比特浏览器里把这个环境的内核更新到最新版后再试。");
                 }
             }
             if (data == null) throw new Exception("比特浏览器没有接受启动请求。请在比特浏览器里把这个环境的内核更新到最新版后再试。");
@@ -141,7 +141,7 @@ internal static partial class Core
             }
             if (workbench) Js.Fire(Js.Catch(openWorkbenchTab(port, name), e => log("workbench tab", e.Message)));   // 新建的环境：进去就是工作台
         }
-        catch (Exception e) { toast("比特浏览器启动环境失败：" + e.Message, "warn"); push(); }
+        catch (Exception e) { toast("比特浏览器环境没能打开：" + Friendly.Why(e), "warn"); push(); }
     }
 
     static async Task removeBit(string id)

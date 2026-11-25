@@ -121,7 +121,7 @@ internal static partial class Core
                     older = plan.from != "" && plan.to != "" && naturalCompare(plan.to, plan.from) < 0,
                 };
             }
-            catch (Exception e) { log("update plan failed", e.Message); return new { ok = false, error = e.Message }; }
+            catch (Exception e) { log("update plan failed", e.Message); return new { ok = false, error = Friendly.Why(e) }; }
         });
         h("updateApply", a =>
         {
@@ -136,7 +136,7 @@ internal static partial class Core
                 relaunchSoon();
                 return new { ok = true, dir = res.dir, replaced = res.replaced, added = res.added, from = res.from, to = res.to, signal = res.signal, readme = res.readme };
             }
-            catch (Exception e) { log("update failed", e.Message); return new { ok = false, error = e.Message }; }
+            catch (Exception e) { log("update failed", e.Message); return new { ok = false, error = Friendly.Why(e) }; }
         });
         h("versionInfo", a => versionInfo());
         h("copyText", a =>
@@ -153,7 +153,7 @@ internal static partial class Core
         {
             var u = Maint.lastUpdate(ROOT); if (u == null) return new { ok = false, error = "没有可以撤销的更新" };
             try { Maint.rollback(J.Str(J.Get(u, "dir")), ROOT); log("update rolled back", J.Str(J.Get(u, "zip")), J.Str(J.Get(u, "to")), "->", J.Str(J.Get(u, "from"))); relaunchSoon(); return new { ok = true, from = J.Str(J.Get(u, "to")), to = J.Str(J.Get(u, "from")) }; }
-            catch (Exception e) { log("rollback failed", e.Message); return new { ok = false, error = e.Message }; }
+            catch (Exception e) { log("rollback failed", e.Message); return new { ok = false, error = Friendly.Why(e) }; }
         });
         // 更新后重启：提示一下装好了；网页桥也有新版本的，问要不要现在更新
         h("updateNotice", a =>

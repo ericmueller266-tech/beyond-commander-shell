@@ -116,7 +116,7 @@ internal static partial class Core
         long started0 = Now;
         var p = new Tab { type = "chrome", name = name, key = key, ordinary = ordinary, dir = dir, executable = executable, deadline = Now + 40000, patchError = "", quiet = opts.quiet, selectionEpoch = requestEpoch };
         try { child = ChromeProc.Start(executable, args, !ordinary, opts.quiet); }
-        catch (Exception e) { toast("无法启动 Chrome：" + e.Message, "warn"); return null; }
+        catch (Exception e) { toast("谷歌 Chrome 分身没能打开：" + Friendly.Why(e), "warn"); return null; }
         p.child = child; p.pid = (uint)child.Pid;
         if (!ordinary) p.pipe = Cdp.ForPipe(child);
         TaskCompletionSource windowHandled = null;

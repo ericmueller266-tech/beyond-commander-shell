@@ -276,7 +276,7 @@ internal static partial class Core
                 if (asset != null && Regex.IsMatch(dl, @"^https://github\.com/")) urls.Add(dl); else why.Add("最新版里没有 win-cpu-x64 的压缩包");
             }
         }
-        catch (Exception e) { if (hy.abort.IsCancellationRequested) throw new Exception("已取消"); why.Add("接口连不上（" + Js.Slice(e.Message, 0, 80) + "）"); }
+        catch (Exception e) { if (hy.abort.IsCancellationRequested) throw new Exception("已取消"); why.Add("接口连不上（" + Js.Slice(Friendly.Why(e), 0, 80) + "）"); }
         if (urls.Count == 0)
         {
             try
@@ -285,7 +285,7 @@ internal static partial class Core
                 var m = Regex.Match(res.url ?? "", @"/releases/tag/(b\d{3,6})(?:$|[?#/])");
                 if (m.Success) urls.Add(hyRuntimeUrl(m.Groups[1].Value)); else why.Add("发布页没读出版本号");
             }
-            catch (Exception e) { if (hy.abort.IsCancellationRequested) throw new Exception("已取消"); why.Add("发布页连不上（" + Js.Slice(e.Message, 0, 80) + "）"); }
+            catch (Exception e) { if (hy.abort.IsCancellationRequested) throw new Exception("已取消"); why.Add("发布页连不上（" + Js.Slice(Friendly.Why(e), 0, 80) + "）"); }
         }
         if (why.Count > 0) log("hy runtime lookup", string.Join("; ", why), "candidates", urls.Count);
         if (!urls.Contains(hyRuntimeUrl(HY_PINNED_TAG))) urls.Add(hyRuntimeUrl(HY_PINNED_TAG));
@@ -372,7 +372,7 @@ internal static partial class Core
         }
         catch (Exception e)
         {
-            hy.error = e.Message == "已取消" ? "" : Js.Slice(e.Message, 0, 200); hy.step = "";
+            hy.error = e.Message == "已取消" ? "" : Js.Slice(Friendly.Why(e), 0, 200); hy.step = "";
             log("hy install", e.Message);
             if (e.Message != "已取消") toast("腾讯混元没下载成功：" + hy.error + "。可以再点一次；多半是这台电脑的网络到不了下载站。", "warn");
         }
@@ -417,7 +417,7 @@ internal static partial class Core
         }
         catch (Exception e)
         {
-            hy.error = e.Message == "已取消" ? "" : "运行库没装上：" + Js.Slice(e.Message, 0, 160); hy.step = "";
+            hy.error = e.Message == "已取消" ? "" : "运行库没装上：" + Js.Slice(Friendly.Why(e), 0, 160); hy.step = "";
             if (hy.error != "") toast(hy.error + "。也可以自己在微软官网搜“VC++ 运行库 x64”下载安装。", "warn");
         }
         finally { hy.busy = false; hy.abort = null; hyPush(true); }

@@ -136,7 +136,7 @@ internal static partial class Core
                 {
                     p.nextEmbedTry = Now + 2000;
                     log("pending embed failed", p.type, p.pid, h, e.Message);
-                    if (!p.embedWarned) { p.embedWarned = true; toast(e.Message, "warn"); }
+                    if (!p.embedWarned) { p.embedWarned = true; toast(Friendly.HasChinese(e.Message) ? Friendly.Why(e) : "浏览器窗口没能放进指挥舱：" + Friendly.Why(e), "warn"); }
                 }
             }
             long tickAt = Now; var selected = activeTab();

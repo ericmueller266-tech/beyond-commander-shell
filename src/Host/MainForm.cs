@@ -18,7 +18,7 @@ internal sealed class MainForm : Form
 
     public MainForm(int width, int height, bool dark)
     {
-        Text = "Beyond 出海指挥舱";
+        Text = "出海指挥舱";
         FormBorderStyle = FormBorderStyle.Sizable;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.None;

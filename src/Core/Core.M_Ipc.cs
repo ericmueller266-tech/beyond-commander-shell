@@ -17,7 +17,7 @@ internal static partial class Core
     {
         if (appLock != null && appLock.Locked && !LOCK_OK.Contains(name)) return null;
         try { return await Bridge.Invoke(name, args); }
-        catch (Exception e) { log(name, e.ToString()); toast(e.Message, "warn"); return null; }
+        catch (Exception e) { log(name, e.ToString()); toast(Friendly.Why(e), "warn"); return null; }
     }
 
     static void setNote(string key, string note)
@@ -151,13 +151,13 @@ internal static partial class Core
         async Task<object> NavIpc(string kind, JsonNode arg)
         {
             try { return await navAction(kind, arg); }
-            catch (Exception e) { log("own bar", kind, e.Message); toast("操作没成功：" + e.Message, "warn"); return false; }
+            catch (Exception e) { log("own bar", kind, e.Message); toast("操作没成功：" + Friendly.Why(e), "warn"); return false; }
         }
         h("overlay", a => { bool was = overlay; modalOverlay = a.T(0); overlay = modalOverlay || appLock.Locked; layout(); if (was && !overlay) refocusSoon(); return null; });
         h("lockNow", a => appLock.LockNow("manual"));
         h("unlock", a => appLock.Unlock(a.Str(0)));
-        h("setLockPin", a => { try { appLock.SetPin(a.Str(0), a.Str(1)); } catch (Exception e) { return new { ok = false, error = e.Message }; } push(); return new { ok = true }; });
-        h("clearLock", a => { try { appLock.Clear(a.Str(0)); } catch (Exception e) { return new { ok = false, error = e.Message }; } push(); return new { ok = true }; });
+        h("setLockPin", a => { try { appLock.SetPin(a.Str(0), a.Str(1)); } catch (Exception e) { return new { ok = false, error = Friendly.Why(e) }; } push(); return new { ok = true }; });
+        h("clearLock", a => { try { appLock.Clear(a.Str(0)); } catch (Exception e) { return new { ok = false, error = Friendly.Why(e) }; } push(); return new { ok = true }; });
         h("setLockAuto", a => { appLock.SetAuto(a.N(0)); push(); return appLock.Info(); });
         h("setRoundWindow", a => { config.roundWindow = a.T(0); saveConfig(); push(); return null; });   // R52c
         h("setCompatDisplay", a => { config.compatDisplay = a.T(0); saveConfig(); log("compat display set", a.T(0)); push(); return true; });   // R63：下次启动生效

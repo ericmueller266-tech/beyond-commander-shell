@@ -46,7 +46,7 @@ internal sealed class WorkspaceTray
                 menu.Items.Add("打开指挥舱", null, (_, _) => Restore());
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("退出指挥舱", null, (_, _) => { if (!stopping()) quit(); });
-                tray = new NotifyIcon { Text = "Beyond 出海指挥舱", Icon = LoadIcon(), ContextMenuStrip = menu, Visible = true };
+                tray = new NotifyIcon { Text = "出海指挥舱", Icon = LoadIcon(), ContextMenuStrip = menu, Visible = true };
                 tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Restore(); };
             }
             if (hidden) return true;

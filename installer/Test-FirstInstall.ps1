@@ -53,7 +53,7 @@ try {
             if ($child.HasExited) { throw 'Application exited during activation' }
             $log = Join-Path $dest 'commander.log'
             $web = Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=$($child.Id)"
-            if ($child.MainWindowTitle -eq 'Beyond 出海指挥舱' -and $child.Responding -and $web) { Write-Output 'PASS activated main window and WebView2 process'; return }
+            if ($child.MainWindowTitle -match '出海指挥舱$' -and $child.Responding -and $web) { Write-Output 'PASS activated main window and WebView2 process'; return }
         } while ((Get-Date) -lt $expires)
         throw 'Activated main window and WebView2 did not become ready.'
     }
