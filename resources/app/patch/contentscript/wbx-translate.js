@@ -3517,7 +3517,8 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         railButton('translate', '翻译', 'globe', () => openDock('translate'), '翻译设置：通道、发送语言、语气、回车发送方式');
         railButton('replies', '回复', 'toolbox', () => openDock('replies', { focus: true }), '快捷回复：点一下填入输入框');
         if (!POF) railButton('crm', '客户', 'user', () => { const open = crmOpen(); if (!open && cfg.dockOpen) { cfg.dockOpen = false; save(); } crmCommand(open ? 'close' : 'open'); setTimeout(() => { paintDock(); anchorStrip(); }, 0); }, '客户资料与跟进记录');
-        railButton('media', '18禁', 'toolbox', () => {
+        // R81：POF 不提供 18禁媒体栏
+        if (!POF) railButton('media', '18禁', 'toolbox', () => {
             const html=document.documentElement;
             if(html.classList.contains('bt-media-open')){globalThis.closeBeyondMediaDraft?.();return;}
             if(!globalThis.openBeyondMediaDraft)return notify('媒体栏组件尚未加载，请重新打开工作区');
