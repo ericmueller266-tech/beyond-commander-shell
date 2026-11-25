@@ -1,0 +1,174 @@
+name: translation-eval
+
+# 翻译准确性对比测试：同一批 700 道模拟题，分别用“优化前”“优化后”的代码，向真实的渠道发请求。
+# 只测不需要密钥的渠道：腾讯混元 Hy-MT2 1.8B Q4_K_M（本机 llama-server，和指挥舱同样的模型文件、同样的启动参数）、微软免费、谷歌免费。
+# 改 eval/run-request.txt 并推到 translation-accuracy 分支时运行；结果和报告提交回这个分支的 eval/results/。
+on:
+  push:
+    branches: [translation-accuracy]
+    paths: [eval/run-request.txt]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: translation-eval
+  cancel-in-progress: false
+
+env:
+  PAYLOAD_AFTER: payload-translation-accuracy
+  LLAMA_TAG: b9196
+  MODEL_URL: https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-Q4_K_M.gguf
+
+jobs:
+  hymt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [before, after]
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PAYLOAD_AFTER }}
+          path: payload
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: model
+          key: hy-mt2-1.8b-q4km-v1
+      - name: Download the model and llama.cpp
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p model llama
+          [ -s model/Hy-MT2-1.8B-Q4_K_M.gguf ] || curl -L --fail --retry 3 -o model/Hy-MT2-1.8B-Q4_K_M.gguf "$MODEL_URL"
+          ls -la model
+          gh release download "$LLAMA_TAG" -R ggml-org/llama.cpp -p "*bin-ubuntu-x64.zip" -D llama
+          unzip -q -o llama/*.zip -d llama
+          SERVER=$(find llama -name llama-server -type f | head -1)
+          chmod +x "$SERVER"
+          echo "SERVER=$SERVER" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$(cd "$(dirname "$SERVER")" && pwd)" >> "$GITHUB_ENV"
+      - name: Start llama-server (same arguments as the commander)
+        run: |
+          nohup "$SERVER" -m model/Hy-MT2-1.8B-Q4_K_M.gguf -c 8192 -np 2 --host 127.0.0.1 --port 8991 --jinja \
+            --temp 0.7 --top-p 0.6 --top-k 20 --repeat-penalty 1.05 -t "$(nproc)" > llama.log 2>&1 &
+          echo "LLAMA_PID=$!" >> "$GITHUB_ENV"
+          for i in $(seq 1 150); do curl -sf http://127.0.0.1:8991/health > /dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:8991/health || { tail -50 llama.log; exit 1; }
+      - name: Translate
+        run: |
+          LIMIT=$(grep -oP '^limit=\K\d+' eval/run-request.txt || echo 0)
+          node eval/run.mjs --channel hymt --version ${{ matrix.version }} --shard ${{ matrix.shard }}/4 --out results/hymt-${{ matrix.version }}-${{ matrix.shard }}.jsonl --core payload/resources/app/patch/contentscript/bt-translate-core.js --pid "$LLAMA_PID" --limit "$LIMIT"
+      - name: Record the machine
+        if: always()
+        run: |
+          mkdir -p results
+          { echo "nproc=$(nproc)"; lscpu | grep -E 'Model name|^CPU\(s\)' || true; free -m; "$SERVER" --version 2>&1 | head -3; } > results/machine-hymt-${{ matrix.version }}-${{ matrix.shard }}.txt || true
+          tail -80 llama.log > results/llama-hymt-${{ matrix.version }}-${{ matrix.shard }}.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: res-hymt-${{ matrix.version }}-${{ matrix.shard }}
+          path: results
+
+  free:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [edge, google]
+        version: [before, after]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PAYLOAD_AFTER }}
+          path: payload
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Translate
+        run: |
+          LIMIT=$(grep -oP '^limit=\K\d+' eval/run-request.txt || echo 0)
+          node eval/run.mjs --channel ${{ matrix.channel }} --version ${{ matrix.version }} --shard 0/1 --out results/${{ matrix.channel }}-${{ matrix.version }}-0.jsonl --core payload/resources/app/patch/contentscript/bt-translate-core.js --limit "$LIMIT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: res-${{ matrix.channel }}-${{ matrix.version }}
+          path: results
+
+  comet:
+    needs: [hymt, free]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [hymt-before, hymt-after, edge-before, edge-after, google-before, google-after]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: res-*
+          path: results
+          merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: comet-wmt22-da-v1
+      - name: Install COMET (CPU)
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --quiet unbabel-comet sacrebleu
+      - name: Score with COMET-22
+        run: python eval/score.py comet --results results --system ${{ matrix.system }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: comet-${{ matrix.system }}
+          path: results/comet-${{ matrix.system }}.json
+
+  report:
+    needs: [comet]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: translation-accuracy
+      - uses: actions/download-artifact@v4
+        with:
+          path: results
+          merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build the report
+        run: |
+          python -m pip install --quiet sacrebleu
+          OUT=eval/results/run-${{ github.run_number }}
+          python eval/score.py report --results results --out "$OUT"
+          mkdir -p "$OUT/raw"
+          cp results/*.jsonl results/*.summary.json results/*.txt results/*.log results/comet-*.json "$OUT/raw/" 2>/dev/null || true
+          printf 'run=%s\nsha=%s\npayload=%s\nllama=%s\n' "${{ github.run_id }}" "${{ github.sha }}" "$PAYLOAD_AFTER" "$LLAMA_TAG" > "$OUT/provenance.txt"
+          git -C . ls-remote origin "refs/heads/$PAYLOAD_AFTER" >> "$OUT/provenance.txt" || true
+      - name: Commit the results to the branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add eval/results
+          git commit -q -m "翻译准确性测试结果 run-${{ github.run_number }}"
+          for i in 1 2 3; do git pull -q --rebase origin translation-accuracy && git push -q origin HEAD:translation-accuracy && break; sleep 5; done
