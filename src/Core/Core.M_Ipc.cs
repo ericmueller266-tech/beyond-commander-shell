@@ -179,6 +179,7 @@ internal static partial class Core
         h("openWs", a =>
         {
             string key = a.Str(0);
+            if (!resourceOkToOpen(key)) return null;
             if (key.StartsWith("chrome:", StringComparison.Ordinal)) { var n = listProfiles().FirstOrDefault(x => "chrome:" + x.ToLowerInvariant() == key); if (n != null) return openChrome(n); toast("找不到这个分身。", "warn"); return null; }
             if (key.StartsWith("ads:", StringComparison.Ordinal)) { var ad = config.adsWorkspaces.FirstOrDefault(x => "ads:" + x.userId == key); return ad != null ? openAds(ad.userId, ad.name != "" ? ad.name : ("环境 " + ad.serial)) : null; }
             if (key.StartsWith("bit:", StringComparison.Ordinal)) { var b = config.bitWorkspaces.FirstOrDefault(x => "bit:" + x.id == key); return b != null ? openBit(b.id, b.name != "" ? b.name : ("比特环境 " + b.seq)) : null; }
@@ -209,6 +210,7 @@ internal static partial class Core
             string name = a.Str(0).Trim(); string note = a.S(1);
             if (!validName(name)) { toast("名称不能为空，也不能包含 \\ / : * ? \" < > | 这些字符。", "warn"); return null; }
             if (engines.chrome == "") { toast("这台电脑没有检测到谷歌 Chrome。", "warn"); return null; }
+            if (!resourceOkToOpen("chrome:" + name.ToLowerInvariant())) return null;
             ChromeProfiles.Create(profilesRoot(), name, DEFAULT_PROFILES);
             profileListing = null;
             // 删过的分身可能在恢复的备份里留下旧设置
