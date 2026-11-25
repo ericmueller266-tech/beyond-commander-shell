@@ -20,11 +20,13 @@ const TOP = (() => { try { return window.top === window; } catch { return false;
 // ---------- 和指挥舱之间的队列 ----------
 const queue = [], pending = new Map();
 let wake = null, seq = 0;
+// 指挥舱最后一次来取请求的时间：超过 45 秒没来 = 指挥舱断开了（例如异常退出），聊天要锁住（输入锁会问这里）
+let lastPump = Date.now();
 function post(message) {
   queue.push(message);
   if (wake) { const w = wake; wake = null; w(); }
 }
-globalThis.__btPump = () => queue.length ? Promise.resolve(queue.splice(0)) :
+globalThis.__btPump = () => (lastPump = Date.now(), queue.length) ? Promise.resolve(queue.splice(0)) :
   new Promise(resolve => {
     const timer = setTimeout(() => { if (wake === go) wake = null; resolve([]); }, 20000);   // 心跳：指挥舱据此知道页面还在
     const go = () => { clearTimeout(timer); resolve(queue.splice(0)); };
@@ -328,6 +330,8 @@ globalThis.__btRuntime = {
     if (TOP) { setInterval(watchUrl, 1000); addEventListener('popstate', watchUrl); addEventListener('hashchange', watchUrl); }
   },
   bgFetch,
-  host
+  host,
+  // 只有顶层页面和指挥舱直接通信；框架里的跟着顶层走
+  hostAlive: () => !TOP || Date.now() - lastPump < 45000
 };
 })();

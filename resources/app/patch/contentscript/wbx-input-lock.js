@@ -21,17 +21,22 @@
         const target = e.composedPath?.()[0] || e.target;
         if (!chatPage(target)) return;
         if (e.type.startsWith('key') && e.key !== 'Enter' && e.key !== ' ' && e.key?.length !== 1) return;
-        if (ready('bt-strict-send-guard-ready') && ready('bt-strict-translator-ready')) {
+        // 注入版：指挥舱断开（异常退出等）时补丁的翻译、存储都不工作了，也锁住。扩展版没有运行时，不查这一项
+        const hostOk = !globalThis.__btRuntime?.hostAlive || globalThis.__btRuntime.hostAlive();
+        if (hostOk && ready('bt-strict-send-guard-ready') && ready('bt-strict-translator-ready')) {
             document.getElementById('bt-input-lock-status')?.remove();
             return;
         }
         if (e.cancelable) e.preventDefault();
         e.stopImmediatePropagation();
-        if (!document.body || document.getElementById('bt-input-lock-status')) return;
+        const lockText = hostOk ? '发送保护尚未就绪，聊天操作已锁住。请等待加载或刷新此页。' : '与指挥舱的连接断开了，聊天操作已锁住，防止中文误发。请确认指挥舱正在运行；几秒内没恢复就刷新此页。';
+        const shown = document.getElementById('bt-input-lock-status');
+        if (shown) { if (shown.textContent !== lockText) shown.textContent = lockText; return; }
+        if (!document.body) return;
         const note = document.createElement('div');
         note.id = 'bt-input-lock-status';
         note.setAttribute('role','alert');
-        note.textContent = '发送保护尚未就绪，聊天操作已锁住。请等待加载或刷新此页。';
+        note.textContent = lockText;
         note.style.cssText = 'position:fixed;bottom:24px;left:20px;background:#8b1d27;color:white;padding:12px;z-index:2147483647;pointer-events:none';
         document.body.append(note);
     }
