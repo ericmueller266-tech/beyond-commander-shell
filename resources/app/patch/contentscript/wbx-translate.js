@@ -1332,6 +1332,8 @@ function createBTComposerAdapter() {
         node.style.fontFamily = FONTS[cfg.fontFamily] || '';
     }
     function notify(text) {
+        // 断网时的失败提示补一句原因（不然只看到“翻译失败 / 接口未返回”，不知道是网断了）
+        if (navigator.onLine === false && /失败|错误|超时|不可用|未返回|无法/.test(String(text)) && !/网络已断开/.test(String(text))) text = String(text) + '（当前网络已断开，请检查网络或代理）';
         if (/失败|错误|无法|未成功|未稳定|超时|异常|已阻止|已拦截|没有|不存在|请先|忙|不像正常/.test(String(text))) btLog('提示', text);
         ensureUI();
         if (!toast) return;
@@ -2226,7 +2228,7 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
 
     async function translateDraft(el, autoSend = false) {
         if (outgoing || writing) return notify('正在处理输入框，请稍候');
-        if (navigator.onLine === false) return notify('网络已断开，暂时不能翻译和发送（内容还在输入框里）。请检查网络或代理，恢复后再按 Enter。');
+        if (navigator.onLine === false && cfg.draft !== 'hymt') return notify('网络已断开，暂时不能翻译和发送（内容还在输入框里）。请检查网络或代理，恢复后再按 Enter。');
         if (!value(el)) return notify('请先输入要翻译的文字');
         if (value(el).length > 12000) return notify('文字过长，请分段翻译');
         changed(); cancelConfirm(); cancelReverse();
