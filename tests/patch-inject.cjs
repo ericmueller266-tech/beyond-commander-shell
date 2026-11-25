@@ -63,6 +63,29 @@ test('no extension is loaded once a profile is migrated', () => {
   assert.match(cs, /if \(!patchMigrated\(key\)\)\s*\{\s*await p\.pipe\.Send\("Extensions\.loadUnpacked"/);
 });
 
+test('page matching ignores the port like Chrome does (Signal pages on 127.0.0.1:<port>)', () => {
+  // 原来 http://127.0.0.1/* 不匹配 http://127.0.0.1:7790/…：Signal 页面上的补丁脚本从来没运行，
+  // 从工作台打开 Signal 一直停在“连不上指挥舱。请从工作台的 Signal 入口重新打开这一页。”
+  const noop = () => {};
+  function Document() {} Document.prototype.createElement = noop;
+  const win = { location: { href: 'http://127.0.0.1:7790/?workspace=1', origin: 'http://127.0.0.1:7790' }, Document,
+    document: { readyState: 'complete', hidden: false, documentElement: {}, addEventListener: noop },
+    MutationObserver: class { observe() {} }, addEventListener: noop, setInterval: noop, setTimeout, clearTimeout, crypto: require('node:crypto').webcrypto, console };
+  win.top = win; win.window = win;
+  const ctx = vm.createContext(win);
+  vm.runInContext(fs.readFileSync(path.join(patch, 'inject/bt-runtime.js'), 'utf8'), ctx);
+  const { matches } = ctx.__btRuntime;
+  const signal = manifest.content_scripts.find(g => g.js.includes('contentscript/bt-signal-integration.js')).matches;
+  for (const url of ['http://127.0.0.1:7790/?workspace=1', 'http://127.0.0.1:7790/?workspace=1&settings=1', 'http://127.0.0.1:43127/?panel=x'])
+    assert.ok(matches(signal, url), 'Signal page not matched: ' + url);
+  for (const url of ['http://127.0.0.10:7790/', 'https://127.0.0.1:7790/', 'http://127.0.0.1.example.com/'])
+    assert.ok(!matches(signal, url), 'matched a page that is not ours: ' + url);
+  assert.ok(matches(['https://web.whatsapp.com/*'], 'https://web.whatsapp.com/'));
+  assert.ok(!matches(['https://web.whatsapp.com/*'], 'https://web.whatsapp.com.example.com/'));
+  assert.ok(matches(['https://*.facebook.com/*'], 'https://facebook.com/messages/t/1'));
+  assert.ok(!matches(['http://localhost:8080/*'], 'http://localhost:9090/'), 'an explicit port still has to match');
+});
+
 test('main world bundle leaks no new globals on chat sites', () => {
   // 网页环境里只运行补丁原有的网页环境脚本；转接只在指挥舱自己的页面上启用
   const window = { top: null, location: { href: 'https://web.whatsapp.com/', origin: 'https://web.whatsapp.com' } };
