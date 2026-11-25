@@ -1,0 +1,32 @@
+diff --git a/public/chat-alignment.css b/public/chat-alignment.css
+index bec95cf..06fd092 100644
+--- a/public/chat-alignment.css
++++ b/public/chat-alignment.css
+@@ -27,3 +27,14 @@ html[data-ui-revision] .conversation-view .messages #messagesInner > .msg-row.in
+ html[data-ui-revision] .conversation-view .messages #messagesInner > .msg-row.outgoing {
+   align-self:flex-end !important; margin-left:auto !important; margin-right:0 !important;
+ }
++
++/* R81：客户跟进面板打开时，消息区给它让出位置。
++   以前只有窗口宽度 >=1100 才让位，窄一点时面板直接盖在消息区右侧，自己发的消息（靠右）右半边看不见，要拉宽窗口才能看全。 */
++#app .conversation-view.with-followup { --bt-followup-w: 320px; padding-right: var(--bt-followup-w) !important; }
++#app .conversation-view.with-followup > .followup-panel { width: var(--bt-followup-w) !important; max-width: var(--bt-followup-w) !important; }
++@media (max-width: 1000px) { #app .conversation-view.with-followup { --bt-followup-w: 270px; } }
++/* 实在太窄（消息区剩不到 300 像素）：面板还是盖在上面，用户看完关掉即可 */
++@media (max-width: 640px) {
++  #app .conversation-view.with-followup { padding-right: 0 !important; }
++  #app .conversation-view.with-followup > .followup-panel { width: min(88vw, 320px) !important; max-width: none !important; }
++}
+diff --git a/public/index.html b/public/index.html
+index 13d8368..a4e3fdf 100644
+--- a/public/index.html
++++ b/public/index.html
+@@ -15,7 +15,7 @@
+ <script defer src="/compact-shell.js?v=compact-r1-20261107"></script>
+ <link rel="stylesheet" href="/design-system.css?v=ui-r7">
+ <link rel="stylesheet" href="/product-ui.css?v=ui-r7">
+-<link rel="stylesheet" href="/chat-alignment.css?v=18gif-r5-20261107">
++<link rel="stylesheet" href="/chat-alignment.css?v=18gif-r5-20261107-r81">
+ <link rel="stylesheet" href="/adult-gif.css?v=18gif-r60-20261118">
+ <link rel="stylesheet" href="/compact-shell.css?v=compact-c3-20261107">
+ <link rel="stylesheet" href="/theme-polish.css?v=theme-c5-perf1">

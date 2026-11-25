@@ -22,6 +22,9 @@ try {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'media-format.js') -Destination (Join-Path $app 'src/media-format.js') -Force
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'media-result.patch')
         if ($LASTEXITCODE) { throw 'Signal media result patch does not match source bundle' }
+        # R81：客户跟进面板打开时消息区让位（窄窗口时面板盖住自己发的消息右半边）
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-followup-layout.patch')
+        if ($LASTEXITCODE) { throw 'Signal follow-up layout patch does not match source bundle' }
         foreach ($obsolete in 'src/device-name-guard.js','src/device-policy.json','src/test-device-policy.ps1','test/device-name-guard.test.mjs') {
             Remove-Item -LiteralPath (Join-Path $app $obsolete)
         }
