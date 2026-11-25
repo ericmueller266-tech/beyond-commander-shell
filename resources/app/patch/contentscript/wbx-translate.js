@@ -2226,6 +2226,7 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
 
     async function translateDraft(el, autoSend = false) {
         if (outgoing || writing) return notify('正在处理输入框，请稍候');
+        if (navigator.onLine === false) return notify('网络已断开，暂时不能翻译和发送（内容还在输入框里）。请检查网络或代理，恢复后再按 Enter。');
         if (!value(el)) return notify('请先输入要翻译的文字');
         if (value(el).length > 12000) return notify('文字过长，请分段翻译');
         changed(); cancelConfirm(); cancelReverse();
@@ -2331,8 +2332,13 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
         if (cfg.draft === 'off') msg += '（输入翻译通道已关闭，可在右侧“翻译”里选择通道后按 Enter 翻译）';
         notify(msg);
     }
+    // 发送前检查网络：断网时网站会把消息挂着转圈，恢复后才补发（可能发晚、发重、或发进已经切走的聊天）。
+    // 断网就不发，原文 / 译文留在输入框里，等网络恢复再按发送。
+    const offline = () => navigator.onLine === false;
+    const OFFLINE_MSG = '网络已断开，这条没有发出（内容还在输入框里）。请检查网络或代理，恢复后再发送。';
     function act(el, b) {
         if (!strictGuardReady()) return notify(guardUnavailable);
+        if (offline()) return notify(OFFLINE_MSG);
         changed();
         const text = value(el);
         if (!text) return;
@@ -2379,7 +2385,7 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
     // 不含需要翻译的内容、不含中文、没有翻译 / 写入在进行；“发送前确认”模式下要先确认过（enterPass）。
     let enterPass = null;
     function nativeEnterReady(el) {
-        if (!strictGuardReady()) return false;
+        if (!strictGuardReady() || offline()) return false;
         changed();
         const text = value(el);
         if (!text || composing || outgoing || writing) return false;
@@ -2389,6 +2395,7 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
     }
     function sendNow(el, b) {
         if (!strictGuardReady()) return notify(guardUnavailable);
+        if (offline()) { cancelConfirm(); return notify(OFFLINE_MSG); }
         if (needsReview()) return productivity?.open('review');
         const btn = buttonFor(el);
         if (!btn && EXTRA && !b) {
