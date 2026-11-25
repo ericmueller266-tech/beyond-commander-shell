@@ -124,27 +124,52 @@ internal sealed class PatchStore
 
     void Dirty()
     {
-        if (Core.quitting) { Save(); return; }   // 退出过程中：马上写，不留到之后（恢复备份是最后一步）
+        if (Core.quitting) { Save(true); return; }   // 退出过程中：马上写，不留到之后（恢复备份是最后一步）
         if (saveTimer != null) return;
-        saveTimer = Js.SetTimeout(() => { saveTimer = null; Save(); }, 800);
+        saveTimer = Js.SetTimeout(() => { saveTimer = null; Save(); }, 1500);
     }
 
-    public void Save()
+    // 序列化在界面线程（数据只在这里改），写盘放到后台线程；同一个文件的写盘按顺序排队
+    Task writing = Task.CompletedTask;
+    public void Save(bool wait = false)
     {
+        string json;
         try
         {
-            Directory.CreateDirectory(Dir);
-            var root = new JsonObject { ["key"] = key, ["migrated"] = migrated, ["migrateTries"] = migrateTries, ["migrateVersion"] = migrateVersion, ["savedAt"] = Js.IsoNow(), ["items"] = data.DeepClone() };
-            string tmp = file + ".tmp";
-            File.WriteAllText(tmp, root.ToJsonString(), new UTF8Encoding(false));
-            File.Move(tmp, file, true);
+            var head = new JsonObject { ["key"] = key, ["migrated"] = migrated, ["migrateTries"] = migrateTries, ["migrateVersion"] = migrateVersion, ["savedAt"] = Js.IsoNow() }.ToJsonString();
+            json = head.Substring(0, head.Length - 1) + ",\"items\":" + data.ToJsonString() + "}";   // 不复制整份数据（缓存多了会有好几 MB）
         }
-        catch (Exception e) { Log.Write("patch store save failed", key, e.Message); }
+        catch (Exception e) { Log.Write("patch store save failed", key, e.Message); return; }
+        string target = file, k = key;
+        writing = writing.ContinueWith(_ =>
+        {
+            try
+            {
+                Directory.CreateDirectory(Dir);
+                string tmp = target + ".tmp";
+                File.WriteAllText(tmp, json, new UTF8Encoding(false));
+                File.Move(tmp, target, true);
+            }
+            catch (Exception e) { Log.Write("patch store save failed", k, e.Message); }
+        }, TaskScheduler.Default);
+        if (wait) { try { writing.Wait(5000); } catch { } }
+    }
+
+    // 分身被删除：数据文件改名留档（不再加载；同名新分身不会看到旧的 API Key 和客户资料）
+    public static void Retire(string envKey)
+    {
+        foreach (var k in new[] { envKey, envKey + "#bubbles" })
+        {
+            if (all.TryGetValue(k, out var s)) { if (s.saveTimer != null) { Js.ClearTimeout(s.saveTimer); s.saveTimer = null; } s.Save(true); all.Remove(k); }
+            string f = FileFor(k);
+            try { if (File.Exists(f)) File.Move(f, f + ".deleted-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true); } catch (Exception e) { Log.Write("patch store retire failed", k, e.Message); }
+        }
     }
 
     // 退出时：没写完的马上写
     public static void FlushAll()
     {
-        foreach (var s in all.Values) if (s.saveTimer != null) { Js.ClearTimeout(s.saveTimer); s.saveTimer = null; s.Save(); }
+        foreach (var s in all.Values) if (s.saveTimer != null) { Js.ClearTimeout(s.saveTimer); s.saveTimer = null; s.Save(true); }
+        foreach (var s in all.Values) { try { s.writing.Wait(5000); } catch { } }   // 之前排着的写盘也等写完（之后可能要恢复备份）
     }
 }
