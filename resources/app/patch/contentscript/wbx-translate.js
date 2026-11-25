@@ -566,7 +566,7 @@ function createWorkbenchTabs(host){
   if(!scope){make('p','账号或聊天尚未就绪，请先打开一个聊天。',body);return;}
   const grid=make('div',undefined,body);grid.className='bp-review-grid';const lang=select(make,'当前聊天发送语言',grid,BT_WB_LANGUAGES,prefs.lang),tone=select(make,'当前聊天语气',grid,BT_TONES,prefs.tone),context=select(make,'翻译上下文条数',grid,[[0,'关闭，不附带上下文'],[1,'最近 1 条'],[2,'最近 2 条'],[3,'最近 3 条'],[4,'最近 4 条'],[8,'最近 8 条'],[12,'最近 12 条']],String(prefs.translationContext));
   const fields={};for(const [lane,title]of [['draft','输入翻译通道'],['bubble','消息翻译通道'],['reverse','中文回翻通道']])fields[lane]=select(make,title,grid,host.providers(),prefs[lane]);
-  make('p','消息上下文支持 AI 通道和本地腾讯混元。微软免费、谷歌免费和当前的 DeepL 通道只翻当前消息。智能回复的上下文条数单独设置。',body).className='bp-small';
+  make('p','消息上下文支持 AI 通道、本地腾讯混元和 DeepL（DeepL 只拿来理解，不翻译、不计费）。微软免费、谷歌免费只翻当前消息。智能回复的上下文条数单独设置。',body).className='bp-small';
   const preview=make('div',undefined,body);button('预览将附带的最近对话',body,()=>{preview.replaceChildren();const rows=host.contextPreview(Number(context.value));make('pre',rows.length?rows.join('\n'):'没有可附带的对话；检测通道不会携带聊天内容。',preview).className='bp-readonly';});
   const alias=field('工作区或账号标记',body,label.title,false,40),color=select(make,'标记颜色',body,BT_COLORS,label.color);const actions=make('div',undefined,body);actions.className='bp-row';
   async function save(asDefault=false){try{if(scope!==host.getChatScope())throw Error('聊天已切换，请重新打开设置');const next={...Object.fromEntries(Object.entries(fields).map(([k,n])=>[k,n.value])),lang:lang.value,tone:tone.value,translationContext:Number(context.value)};await host.saveSession(next,{asDefault,label:{title:alias.value,color:color.value}});message(asDefault?'已保存，后续新聊天将使用这些默认值':'当前聊天设置已保存');}catch(e){message(e.message,true);}}
@@ -978,7 +978,7 @@ function createBTComposerAdapter() {
     ];
 
     const defaults = {
-        draft: 'hymt',       // 输入翻译：默认腾讯混元（本地；没下载 / 没在运行时自动走微软免费 → 谷歌）。可选 off / edge / google / 各服务商
+        draft: 'hymt',       // 输入翻译：默认腾讯混元（本地；没下载 / 没在运行时先问用户要不要改用微软 / 谷歌，见“换渠道要用户同意”）。可选 off / edge / google / 各服务商
         bubble: 'hymt',      // 消息翻译
         reverse: 'hymt',     // 中文回翻
         lang: 'en',
@@ -1018,7 +1018,7 @@ function createBTComposerAdapter() {
         cfg.btLaneFixV1 = true;
     }
     // R46：本地离线翻译（MTranServer）删掉了，本地只留腾讯混元，默认也用它。选过“本地离线”的通道换成腾讯混元
-    // （混元没下载 / 没在运行时自动走微软免费 → 谷歌，和以前本地离线不通时一样）。每个聊天单独存的设置也一起换。
+    // （混元没下载 / 没在运行时先问用户要不要改用微软 / 谷歌）。每个聊天单独存的设置也一起换。
     const LOCAL_GONE = { draft: 'hymt', reverse: 'hymt', bubble: 'hymt' };
     if (!stored.btLocalGoneV1) {
         for (const l of LANES) if (cfg[l] === 'local') cfg[l] = LOCAL_GONE[l] || 'edge';
@@ -1690,7 +1690,7 @@ function createBTComposerAdapter() {
             }
         } else {
             // 选的通道没成、靠后备通道翻出来的：也记一条（不然你以为“腾讯混元”在工作，其实每次都绕了一圈）
-            if (task.trail?.length) failRecord(task, '所选通道没成，改走后备通道成功');
+            if (task.trail?.length) failRecord(task, '所选通道没成，用户同意后改用后备通道成功');
             metric(task.which, task.provider, 'done', { ms: performance.now() - (task.t0 || performance.now()), why: task.trail?.length ? '所选通道没成，这次是后备通道翻的：\n' + task.trail.join('\n') : '' });
             if (!task.lostContext) cache.set(task.cacheKey, out);
             if (cache.size > 500) cache.delete(cache.keys().next().value);
@@ -1726,9 +1726,10 @@ function createBTComposerAdapter() {
     // ===== 换渠道要用户同意 =====
     // 选的渠道没翻成时，不再自动把消息发给别的服务商：先告诉用户原因，并问要不要改用微软 / 谷歌。
     // 用户在这个网页里点了“改用××”，这个网页之后都可以用它兜底；同意只记在内存里，刷新网页后恢复原来的选择。
+    // 点了“不用”：这个网页里不再自动弹出同一个问题（不然每条消息没翻成都会再弹一次）；要用可以在右侧“翻译”里直接选，或刷新网页后再选。
     const CHANNEL_LABEL = { hymt: '腾讯混元', edge: '微软翻译', google: '谷歌翻译', ai: 'AI 通道' };
     const VENDOR = { edge: '微软', google: '谷歌' };
-    const consent = { edge: false, google: false };
+    const consent = { edge: false, google: false }, declined = { edge: false, google: false };
     let consentAsk = null, consentDraft = null;
     function needConsent(t, from, to, why) {
         if (t.done) return;
@@ -1739,7 +1740,7 @@ function createBTComposerAdapter() {
         askConsent(e.consent);
     }
     function askConsent(c) {
-        if (!c || consent[c.to] || consentAsk?.to === c.to) return;
+        if (!c || consent[c.to] || declined[c.to] || consentAsk?.to === c.to) return;
         consentAsk = c;
         ensureUI();
         if (!consentBox) return;
@@ -1761,7 +1762,13 @@ function createBTComposerAdapter() {
         const el = consentDraft; consentDraft = null;
         if (el && el === editor && visible(el) && value(el)) translateDraft(el, false);
     }
-    function declineConsent() { consentAsk = null; consentDraft = null; if (consentBox) consentBox.hidden = true; }
+    function declineConsent() {
+        const c = consentAsk; consentAsk = null; consentDraft = null;
+        if (consentBox) consentBox.hidden = true;
+        if (!c) return;
+        declined[c.to] = true;
+        notify('这个网页不再问；要用' + CHANNEL_LABEL[c.to] + '可以在右侧“翻译”里直接选');
+    }
     // 通道选择处说明内容会发到哪里（本机 / 哪家第三方）
     function laneDestination(provider) {
         if (!provider || provider === 'off') return '';
@@ -1776,10 +1783,8 @@ function createBTComposerAdapter() {
     }
 
     // ===== 微软翻译（免费，无需密钥）=====
-    // 先取一次短期令牌，再翻译。微软没翻成时，用户同意过才改用谷歌（见上面“换渠道要用户同意”）。
-    const EDGE_AUTH_URL = 'https://edge.microsoft.com/translate/auth';
-    const EDGE_API_URL = 'https://api-edge.cognitive.microsofttranslator.com/translate';
-    const edgeAuth = { token: '', exp: 0 };
+    // 用 Edge 浏览器自带翻译现在用的接口，一次请求直接拿译文（旧的“先取令牌”接口微软已停用，见翻译公共代码 TC.EDGE_URL）。
+    // 微软没翻成时，用户同意过才改用谷歌（见上面“换渠道要用户同意”）。
     // R37：刚失败过的那一步先跳过一会儿，直接走下一步。
     // 以前每条消息都把不通的通道从头再试一遍：本机引擎缺某个方向的模型时每条多等两次请求；引擎在加载模型时每条等满 20 秒
     //（消息是一条一条排队翻的，一屏消息能等上几分钟）；微软连不上时每条等到超时。现在失败一次就记下，过一会儿再试，成功了马上恢复。
@@ -1791,40 +1796,23 @@ function createBTComposerAdapter() {
     function startEdge(t) {
         const fallback = why => { if (t.done) return; if (typeof why === 'string') { failStep(t, '微软免费', why); t.edgeWhy = why; } clearTimeout(t.timer); t.transport = null; startRequest(t); };
         const skipped = stepSkip('edge'); if (skipped) return fallback(skipped);
-        const call = (o, ok) => {
-            if (t.done) return;
-            t.transport = GM.xmlHttpRequest({
-                ...o,
-                onload(res) { if (t.done) return; try { ok(res); } catch { fallback('回的内容里没有译文（' + res.status + '）'); } },
-                onerror: () => { stepFail('edge', 60000, '微软翻译刚才连不上'); fallback('连不上（这个浏览器环境的网络到不了微软翻译）'); },
-                ontimeout: () => { stepFail('edge', 60000, '微软翻译刚才超时没回应'); fallback('超时没回应'); },
-                onabort: () => finish(t, Error('已取消'))
-            });
-        };
-        const translate = token => call({
+        t.transport = GM.xmlHttpRequest({
             method: 'POST',
             // 原文明确是中文时告诉微软；其余交给微软自动识别
-            url: `${EDGE_API_URL}?${TC.edgeQuery(t.to, TC.sourceHint(t.text))}`,
-            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-            data: JSON.stringify([{ Text: t.text }]),
-            timeout: 8000
-        }, res => {
-            if (res.status === 401 && !t.edgeRetried) { t.edgeRetried = true; edgeAuth.token = ''; edgeAuth.exp = 0; return auth(); }
-            if (res.status < 200 || res.status >= 300) return fallback('翻译接口拒绝（' + res.status + '）');
-            const out = JSON.parse(res.responseText)?.[0]?.translations?.[0]?.text;
-            if (typeof out !== 'string' || !out.trim()) throw Error('empty');
-            stepOk('edge'); finish(t, null, out.trim());
+            url: TC.EDGE_URL + '?' + TC.edgeQuery(t.to, TC.sourceHint(t.text)),
+            headers: { 'Content-Type': 'application/json' },
+            data: TC.edgeBody(t.text),
+            timeout: 10000,
+            onload(res) {
+                if (t.done) return;
+                const r = TC.edgeParse(res.status, res.responseText || '');
+                if (!r.ok) { if (r.status >= 400) stepFail('edge', 30000, '微软翻译刚才' + r.error); return fallback(r.error); }
+                stepOk('edge'); finish(t, null, r.text);
+            },
+            onerror: () => { stepFail('edge', 60000, '微软翻译刚才连不上'); fallback('连不上（这个浏览器环境的网络到不了微软翻译）'); },
+            ontimeout: () => { stepFail('edge', 60000, '微软翻译刚才超时没回应'); fallback('超时没回应'); },
+            onabort: () => finish(t, Error('已取消'))
         });
-        const auth = () => {
-            if (edgeAuth.token && Date.now() < edgeAuth.exp) return translate(edgeAuth.token);
-            call({ method: 'GET', url: EDGE_AUTH_URL, timeout: 7000 }, res => {
-                const tok = String(res.responseText || '').trim();
-                if (res.status !== 200 || tok.length > 4096 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(tok)) return fallback('拿不到临时令牌（' + res.status + '）');
-                edgeAuth.token = tok; edgeAuth.exp = Date.now() + 8 * 60 * 1000;
-                translate(tok);
-            });
-        };
-        auth();
     }
 
     // R46：本地离线翻译（MTranServer）已删除：本地只留腾讯混元。选过“本地离线”的通道自动换掉（见设置迁移 btLocalGoneV1）。
