@@ -1,8 +1,8 @@
 diff --git a/public/chat-alignment.css b/public/chat-alignment.css
-index bec95cf..06fd092 100644
+index bec95cf..5605c91 100644
 --- a/public/chat-alignment.css
 +++ b/public/chat-alignment.css
-@@ -27,3 +27,14 @@ html[data-ui-revision] .conversation-view .messages #messagesInner > .msg-row.in
+@@ -27,3 +27,20 @@ html[data-ui-revision] .conversation-view .messages #messagesInner > .msg-row.in
  html[data-ui-revision] .conversation-view .messages #messagesInner > .msg-row.outgoing {
    align-self:flex-end !important; margin-left:auto !important; margin-right:0 !important;
  }
@@ -17,6 +17,12 @@ index bec95cf..06fd092 100644
 +  #app .conversation-view.with-followup { padding-right: 0 !important; }
 +  #app .conversation-view.with-followup > .followup-panel { width: min(88vw, 320px) !important; max-width: none !important; }
 +}
++
++/* R81：引用的消息里有很长的一行（例如联系人备注名）时，气泡被撑得比聊天区还宽，右半边被裁掉、底下出现横向滚动条。
++   引用框不再按自己的内容决定宽度（超长的一行显示省略号），气泡也允许缩到聊天区以内。 */
++#app .msg-row .bubble-wrap > .bubble { min-width: 0; max-width: 100%; }
++#app .msg-row .bubble .quote { contain: inline-size; min-width: 0; }
++#app .msg-row { min-width: 0; }
 diff --git a/public/index.html b/public/index.html
 index 13d8368..a4e3fdf 100644
 --- a/public/index.html
