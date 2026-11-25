@@ -8,7 +8,8 @@ internal static class ShotsProgram
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Console.OutputEncoding = System.Text.Encoding.UTF8;   // 日志里的中文按钮名不变成问号
+        // 日志里的中文按钮名不变成问号（这是窗口程序，没有控制台，不能设 Console.OutputEncoding：直接按 UTF-8 写到标准输出）
+        try { Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true }); } catch { }
         string outDir = args.Length > 0 ? args[0] : Path.Combine(Environment.CurrentDirectory, "brand-dialog-shots");
         Directory.CreateDirectory(outDir);
         string longDetail = "System.InvalidOperationException: 示例错误信息（截图用）\r\n" + string.Join("\r\n", Enumerable.Range(1, 30).Select(i => "   at BeyondShell.Core.Example" + i + "() in C:\\build\\src\\Core\\Example.cs:line " + (100 + i)));
