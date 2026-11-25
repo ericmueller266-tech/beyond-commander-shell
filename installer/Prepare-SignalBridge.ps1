@@ -34,11 +34,18 @@ try {
         # 界面名字统一成“出海指挥舱”（原来写的是 Beyond Translator）
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-branding.patch')
         if ($LASTEXITCODE) { throw 'Signal branding patch does not match source bundle' }
+        # 翻译准确性：Signal 用和网页聊天翻译同一份翻译公共代码（从翻译补丁复制，只维护一份），按官方说明调用腾讯混元和各家 AI；
+        # 微软免费改用现在的接口；选的通道没翻成时说清原因、不再自动改走别的服务；通道名字写明内容发到哪里
+        $core = Join-Path $directory '..\resources\app\patch\contentscript\bt-translate-core.js'
+        if (!(Test-Path -LiteralPath $core)) { throw 'Shared translation code (resources/app/patch/contentscript/bt-translate-core.js) is missing' }
+        Copy-Item -LiteralPath $core -Destination (Join-Path $app 'src/bt-translate-core.cjs') -Force
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-translation-accuracy.patch')
+        if ($LASTEXITCODE) { throw 'Signal translation accuracy patch does not match source bundle' }
         foreach ($obsolete in 'src/device-name-guard.js','src/device-policy.json','src/test-device-policy.ps1','test/device-name-guard.test.mjs') {
             Remove-Item -LiteralPath (Join-Path $app $obsolete)
         }
-        node --test test/attachment-writer.test.mjs test/chat-time-media30.test.mjs test/workspace-media29.test.mjs
-        if ($LASTEXITCODE) { throw 'Signal attachment regression tests failed' }
+        node --test test/attachment-writer.test.mjs test/chat-time-media30.test.mjs test/workspace-media29.test.mjs test/translation-failures.test.mjs test/translation-accuracy.test.mjs test/hymt-media34.test.mjs test/translation-deadline.test.mjs
+        if ($LASTEXITCODE) { throw 'Signal attachment / translation regression tests failed' }
         node scripts/validate-bundle.mjs --write
         if ($LASTEXITCODE) { throw 'Signal manifest generation failed' }
         node scripts/validate-bundle.mjs
