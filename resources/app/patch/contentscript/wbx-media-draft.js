@@ -130,14 +130,56 @@
    }
    throw Error('未检测到 WhatsApp 的附件预览。请核对当前草稿后再试。');
  }
- function attach(file,{editor,current,resolveEditor}){
+ // Messenger / Facebook 私信 / Instagram 私信：把文件交给网页自己的附件入口，像手动选了文件一样出现在输入框上方的附件预览里。
+ // 依次试：输入框附近的文件选择框 → 粘贴进输入框 → 拖放到聊天区；每一步都确认附件预览真的出现了才算成功。
+ const blobMedia=()=>new Set(document.querySelectorAll('img[src^="blob:"],video[src^="blob:"],video source[src^="blob:"],[style*="blob:"]'));
+ const ownUi=n=>!!n.closest?.('#ct-ui,[data-tr-owned],.bt-file-chip');
+ async function previewAppeared(before,cancelled,ms=3500){
+   for(let t=0;t<ms;t+=150){
+     if(cancelled?.())throw Error('附件预览已关闭');
+     await new Promise(r=>setTimeout(r,150));
+     for(const n of blobMedia())if(!before.has(n)&&!ownUi(n)&&n.getClientRects().length)return true;
+   }
+   return false;
+ }
+ function nearbyFileInputs(editor,file){
+   const kind=file.type.split('/')[0]+'/*',ok=n=>{const acc=(n.accept||'').split(',').map(a=>a.trim().toLowerCase()).filter(Boolean);return !acc.length||acc.includes(file.type)||acc.includes(kind)||acc.includes('*/*');};
+   // 从输入框往外找，最近一层里能收这种文件的选择框
+   for(let root=editor.parentElement,d=0;root&&d<12;root=root.parentElement,d++){
+     const list=[...root.querySelectorAll('input[type=file]:not([disabled]):not([capture])')].filter(n=>!ownUi(n)&&ok(n));
+     if(list.length)return list;
+   }
+   return [];
+ }
+ async function attach(file,{editor,current,resolveEditor,cancelled}){
    if(resolveEditor)editor=resolveEditor();
    if(!editor||!current())throw Error('请在原聊天输入框就绪后重新打开媒体栏。');
-   const form=editor.closest('form,footer,[data-testid*="composer"]');
    const supported=['web.whatsapp.com','www.messenger.com','www.facebook.com','www.instagram.com','instagram.com'].includes(location.hostname);
-   const choices=form&&supported?[...form.querySelectorAll('input[type=file]:not([disabled]):not([capture])')].filter(n=>n.accept.split(',').some(a=>[file.type,file.type.split('/')[0]+'/*'].includes(a.trim().toLowerCase()))):[];
    clearAttachment?.();
-   if(choices.length===1){const transfer=new DataTransfer();transfer.items.add(file);choices[0].files=transfer.files;choices[0].dispatchEvent(new Event('change',{bubbles:true}));return '已交给网页，请核对附件预览';}
+   if(supported){
+     const transfer=()=>{const t=new DataTransfer();t.items.add(file);return t;};
+     // 1. 文件选择框
+     for(const input of nearbyFileInputs(editor,file).slice(0,3)){
+       const before=blobMedia();
+       try{input.files=transfer().files;input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));}catch{continue;}
+       if(await previewAppeared(before,cancelled))return '已加入聊天附件，请核对预览后发送';
+       // 网页读完文件会把选择框清空：预览没认出来也算交上去了，别再粘贴一份造成重复
+       if(!input.files?.length)return '已交给网页，请核对附件预览后发送';
+     }
+     // 2. 粘贴进输入框
+     {
+       const before=blobMedia();
+       try{editor.focus();const data=transfer();editor.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));}catch{}
+       if(await previewAppeared(before,cancelled))return '已加入聊天附件，请核对预览后发送';
+     }
+     // 3. 拖放到聊天区
+     {
+       const before=blobMedia(),target=editor.closest('[role="main"],main,form')||editor;
+       try{const data=transfer();for(const type of ['dragenter','dragover','drop'])target.dispatchEvent(new DragEvent(type,{dataTransfer:data,bubbles:true,cancelable:true}));}catch{}
+       if(await previewAppeared(before,cancelled,4500))return '已加入聊天附件，请核对预览后发送';
+     }
+   }
+   // 都不行：留一个附件草稿，手动拖进去或保存后再添加
    const chip=node('aside',null,document.getElementById('ct-ui')||document.body);chip.className='bt-file-chip';chip.dataset.trOwned='1';
    const link=node('a','附件草稿 · '+file.name,chip),url=URL.createObjectURL(file);link.href=url;link.download=file.name;link.draggable=true;
    link.onclick=e=>{if(!current())e.preventDefault();};
@@ -145,7 +187,7 @@
    link.ondragstart=e=>{if(!current()){e.preventDefault();return;}e.dataTransfer.items.add(file);};
    const timer=setInterval(()=>{if(!current())clearAttachment?.();},600);
    clearAttachment=()=>{clearInterval(timer);URL.revokeObjectURL(url);chip.remove();clearAttachment=null;};
-   button(chip,'移除',()=>clearAttachment?.());return '文件已备好，可保存后从聊天中添加';
+   button(chip,'移除',()=>clearAttachment?.());return '网页没有接收附件：可把“附件草稿”拖进聊天，或点它保存后从聊天添加';
  }
  globalThis.openBeyondMediaDraft=function(options){
    if(dismiss){dismiss();return;}
@@ -226,7 +268,7 @@
            const ext={'image/gif':'gif','video/mp4':'mp4','video/webm':'webm'}[data.contentType];
            if(!ext||(ext==='gif')!==(format==='gif'))throw Error('返回的文件格式与选择不一致');
            const file=new File([decode(data)],'clip.'+ext,{type:data.contentType});
-           const message=location.hostname==='web.whatsapp.com'?await attachWhatsApp(file,{...options,cancelled:()=>closed||view!==token,current:()=>!closed&&view===token&&options.current()}):attach(file,options);
+           const message=location.hostname==='web.whatsapp.com'?await attachWhatsApp(file,{...options,cancelled:()=>closed||view!==token,current:()=>!closed&&view===token&&options.current()}):await attach(file,{...options,cancelled:()=>closed||view!==token});
            if(!closed&&view===token){cleanup();options.notify(message);}}
          catch(e){if(!closed&&view===token)info.textContent=e.message;}
          finally{formatBusy=false;for(const b of actions.children)b.disabled=false;}
