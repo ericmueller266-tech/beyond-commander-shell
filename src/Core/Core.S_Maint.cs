@@ -70,7 +70,8 @@ internal static partial class Core
         string from = J.S(lu, "from"), to = J.S(lu, "to");
         return new
         {
-            build = BUILD, label = versionLabel(BUILD) + " C#版" + (buildRun() != "" ? "（第 " + buildRun() + " 次编译）" : ""), patch, bridge = bridge != 0 ? "media." + bridge : "",
+            // 给客户看的版本号和安装包一致（67.0.编译次数）；技术细节（build）在“复制”出来的那段里
+            build = BUILD, label = buildRun() != "" && Regex.Match(BUILD ?? "", "^commander-r(\\d+)") is { Success: true } vm ? vm.Groups[1].Value + ".0." + buildRun() : versionLabel(BUILD), patch, bridge = bridge != 0 ? "media." + bridge : "",
             lastUpdate = lu != null && J.Truthy(J.Get(lu, "at")) ? new { at = J.Clone(J.Get(lu, "at")), from, to, fromLabel = from != "" ? versionLabel(from) : "", toLabel = to != "" ? versionLabel(to) : "" } : null,
             electron = "C#/.NET " + Environment.Version, chromium = "WebView2 " + webviewVersion(), os = "Windows " + osRelease(),
         };

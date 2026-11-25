@@ -3,7 +3,7 @@ $src=Get-Content (Join-Path $PSScriptRoot '../src/Core/Core.V_Main.cs') -Raw
 $a=$src.IndexOf('    static Mutex singleInstance;')
 $b=$src.IndexOf('    [DllImport',$a)
 $segment=$src.Substring($a,$b-$a).Replace('Local\BeyondCommanderShell','Local\BeyondFixture-'+[Guid]::NewGuid().ToString('N'))
-$segment=[regex]::Replace($segment,'MessageBox\.Show\([^\n]+\);','throw new Exception("handoff timeout");')
+$segment=[regex]::Replace($segment,'(MessageBox|BrandDialog)\.Show\([^\n]+\);','throw new Exception("handoff timeout");')
 $fixture=@'
 using System;
 using System.Threading;

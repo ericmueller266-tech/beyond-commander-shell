@@ -21,7 +21,7 @@
 AppId={{43C1B5CC-4059-4BCC-AEEC-FFD299DAE0E9}
 AppName={#AppName}
 AppVersion={#AppVersion}
-AppVerName={#AppName} R67 C#版
+AppVerName={#AppName} {#AppVersion}
 AppPublisher=Beyond
 VersionInfoVersion={#AppVersion}
 VersionInfoProductName={#AppName}
