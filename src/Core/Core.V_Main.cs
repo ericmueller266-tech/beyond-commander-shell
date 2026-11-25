@@ -294,6 +294,20 @@ internal static partial class Core
         }, 10000);
         setTimeout(() => Js.Fire(Js.Catch(resourceTick())), 15000); setInterval(() => Js.Fire(Js.Catch(resourceTick())), 30000);   // R60：资源优化
         setTimeout(autoBackup, 20000); setInterval(autoBackup, 6 * 3600000);   // R51：每天自动备份
+        // 本机敏感数据加密：旧版留下的明文（补丁数据、crm-hub.json、最近 7 天的备份）改成 DPAPI 加密（见 SecureFile）。
+        // 放在第一次自动备份之后，都在界面线程里做，不和备份 / 恢复抢文件。
+        setTimeout(() =>
+        {
+            if (quitting) return;
+            try
+            {
+                int live = PatchStore.EncryptLegacyFiles();
+                crmHub(); flushCrm(true);
+                int old = Maint.encryptLegacyBackups(ROOT);
+                if (live + old > 0) log("local data encrypted", "patch-data", live, "backups", old);
+            }
+            catch (Exception e) { log("local data encrypt failed", e.Message); }
+        }, 30000);
         // AdsPower 仅在用户点击环境或设置时启动，避免重启时弹出登录窗口。
         // R65：谷歌分身只要找到 Chrome 就开始恢复，不再等 ADS / 比特的接口检测和环境列表；ADS / 比特那两条线在 restoreSession 里自己等检测做完。
         enginesReady = Js.Catch(refreshEngines(), e => log("refresh", e.ToString()));

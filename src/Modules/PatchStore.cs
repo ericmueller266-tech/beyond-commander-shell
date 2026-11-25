@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 namespace BeyondShell;
 
 // 补丁的数据（原来存在每个浏览器环境的扩展存储 chrome.storage.local 里）：翻译设置、API Key、客户跟进、缓存……
-// 现在由指挥舱按环境分文件保存：<程序目录>\patch-data\<环境>.json。只在界面线程里用。
+// 现在由指挥舱按环境分文件保存：<程序目录>\patch-data\<环境>.json（用 Windows DPAPI 加密，见 SecureFile）。只在界面线程里用。
 internal sealed class PatchStore
 {
     public readonly string key, file;
@@ -38,9 +38,10 @@ internal sealed class PatchStore
     {
         key = envKey; file = FileFor(envKey);
         data = new JsonObject();
+        bool plain = false;
         try
         {
-            if (File.Exists(file) && JsonNode.Parse(File.ReadAllText(file, Encoding.UTF8)) is JsonObject root)
+            if (File.Exists(file) && JsonNode.Parse(SecureFile.ReadText(file, out plain)) is JsonObject root)
             {
                 migrated = J.IsTrue(J.Get(root, "migrated"));
                 migrateTries = (int)J.N0(root, "migrateTries");
@@ -54,7 +55,11 @@ internal sealed class PatchStore
             // 文件坏了：留一份备查，不覆盖
             Log.Write("patch store unreadable", envKey, e.Message);
             try { File.Copy(file, file + ".broken-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true); } catch { }
+            plain = false;
+            if (e is SecureFile.UnreadableException && !envKey.EndsWith("#bubbles", StringComparison.Ordinal))
+                Js.SetTimeout(() => Core.toast("这个浏览器的翻译设置和客户跟进是在别的电脑或别的 Windows 账号上加密保存的，这里解不开，已重新开始（原文件已留存）。换电脑请用“资料与备份”页导出、再导入。", "warn"), 0);
         }
+        if (plain) { Log.Write("patch store encrypt legacy", envKey); Dirty(); }   // 旧版明文：马上改存成加密的
     }
 
     public JsonObject Get(bool allKeys, IEnumerable<string> keys)
@@ -157,7 +162,7 @@ internal sealed class PatchStore
             {
                 Directory.CreateDirectory(Dir);
                 string tmp = target + ".tmp";
-                File.WriteAllText(tmp, json, new UTF8Encoding(false));
+                File.WriteAllBytes(tmp, SecureFile.Protect(json));   // 加密放在后台线程（几 MB 也只要几毫秒）
                 File.Move(tmp, target, true);
             }
             catch (Exception e) { Log.Write("patch store save failed", k, e.Message); }
@@ -165,6 +170,34 @@ internal sealed class PatchStore
         if (wait) { try { writing.Wait(5000); } catch { } }
     }
 
+
+    // 旧版明文的补丁数据文件就地改成加密的（还没打开过的环境；打开过的在读入时已经改存）
+    public static int EncryptLegacyFiles()
+    {
+        int n = 0;
+        try
+        {
+            if (!Directory.Exists(Dir)) return 0;
+            var loaded = new HashSet<string>(all.Values.Select(s => s.file), StringComparer.OrdinalIgnoreCase);
+            foreach (var f in Directory.EnumerateFiles(Dir, "*.json"))
+            {
+                if (loaded.Contains(f)) continue;
+                try
+                {
+                    var raw = File.ReadAllBytes(f);
+                    if (raw.Length == 0 || SecureFile.IsProtected(raw)) continue;
+                    string text = SecureFile.ReadText(f);
+                    JsonNode.Parse(text);   // 不是完整的 JSON 就不动它（读入时会按损坏处理）
+                    File.WriteAllBytes(f + ".tmp", SecureFile.Protect(text));
+                    File.Move(f + ".tmp", f, true);
+                    n++;
+                }
+                catch (Exception e) { Log.Write("patch store encrypt failed", Path.GetFileName(f), e.Message); }
+            }
+        }
+        catch { }
+        return n;
+    }
 
     // 退出时：没写完的马上写
     public static void FlushAll()

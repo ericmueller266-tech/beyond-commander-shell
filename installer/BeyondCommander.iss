@@ -408,6 +408,7 @@ begin
   DeleteFile(App + '\Signal-web\signal-update-report.txt');
   DelTree(App + '\chrome_profiles', True, True, True);
   DelTree(App + '\backups', True, True, True);
+  DelTree(App + '\patch-data', True, True, True);
   DelTree(App + '\LocalHY', True, True, True);
 end;
 

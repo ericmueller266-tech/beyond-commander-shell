@@ -132,11 +132,19 @@ internal static partial class Core
     static JsonObject crmHub()
     {
         if (crmSync.hub != null) return crmSync.hub;
-        JsonObject h = null;
+        JsonObject h = null; bool plain = false;
         foreach (var f in new[] { crmHubPath(), crmHubPath() + ".bak" })
         {
-            try { var v = JsonNode.Parse(File.ReadAllText(f, Encoding.UTF8)); if (crmObj(v) && crmObj(J.Get(v, "contacts"))) { h = (JsonObject)v; break; } } catch { }
+            if (!File.Exists(f)) continue;
+            try { var v = JsonNode.Parse(SecureFile.ReadText(f, out plain)); if (crmObj(v) && crmObj(J.Get(v, "contacts"))) { h = (JsonObject)v; break; } }
+            catch (Exception e)
+            {
+                // 解不开（换了电脑 / Windows 账号）或文件坏了：留一份备查，不让之后的保存把它覆盖掉
+                log("crm hub unreadable", Path.GetFileName(f), e.Message);
+                try { File.Copy(f, f + ".broken-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true); } catch { }
+            }
         }
+        if (h != null && plain) { log("crm hub encrypt legacy"); crmSync.dirty = true; }   // 旧版明文：下次保存时改成加密
         h ??= new JsonObject { ["v"] = 1, ["rev"] = 0, ["contacts"] = new JsonObject(), ["bases"] = new JsonObject() };
         if (!crmObj(J.Get(h, "bases"))) h["bases"] = new JsonObject();
         return crmSync.hub = h;
@@ -150,7 +158,7 @@ internal static partial class Core
         var h = crmHub(); string file = crmHubPath(), tmp = file + ".tmp";
         try
         {
-            File.WriteAllText(tmp, h.ToJsonString(J.Opts), new UTF8Encoding(false));
+            File.WriteAllBytes(tmp, SecureFile.Protect(h.ToJsonString(J.Opts)));   // DPAPI 加密（见 SecureFile）
             try { if (File.Exists(file)) File.Copy(file, file + ".bak", true); } catch { }
             File.Move(tmp, file, true);
             crmSync.dirty = false;

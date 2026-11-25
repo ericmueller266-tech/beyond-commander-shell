@@ -52,6 +52,10 @@ jobs:
         with:
           dotnet-version: '8.0.408'
 
+      # 本机数据加密（Windows DPAPI）：加密、解密、旧版明文兼容、坏文件拒绝
+      - name: Test local data encryption
+        run: dotnet run --project tests/securefile/SecureFileTest.csproj -c Release
+
       # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET。
       # ReadyToRun：编译时就把代码翻成机器码，第一次点某个功能时不用现场编译（第一次右键、第一次打开某个弹窗不再顿一下）
       - name: Publish

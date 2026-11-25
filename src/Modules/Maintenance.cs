@@ -251,6 +251,46 @@ internal static class Maint
         try { string pd = Path.Combine(dir, "patch-data"); if (Directory.Exists(pd)) list.AddRange(Directory.EnumerateFiles(pd, "*.json").Select(f => "patch-data\\" + Path.GetFileName(f)).OrderBy(x => x, StringComparer.Ordinal)); } catch { }
         return list;
     }
+    // 旧版留下的明文备份（patch-data\*.json、crm-hub.json）就地改成加密的；已经加密的跳过。启动后在后台跑一次。
+    public static int encryptLegacyBackups(string root)
+    {
+        int n = 0;
+        try
+        {
+            string bas = Path.Combine(root, "backups", "daily");
+            if (!Directory.Exists(bas)) return 0;
+            foreach (var dir in Directory.EnumerateDirectories(bas))
+            {
+                // 备份列表按文件夹的修改时间显示备份时间：改完文件后把文件夹时间还原
+                DateTime dirAt = Directory.GetLastWriteTimeUtc(dir), pdAt = default;
+                var files = new List<string>();
+                foreach (var f in new[] { "crm-hub.json", "crm-hub.json.bak" }) files.Add(Path.Combine(dir, f));
+                string pd = Path.Combine(dir, "patch-data");
+                if (Directory.Exists(pd)) { pdAt = Directory.GetLastWriteTimeUtc(pd); files.AddRange(Directory.EnumerateFiles(pd, "*.json")); }
+                foreach (var f in files)
+                {
+                    try
+                    {
+                        if (!File.Exists(f)) continue;
+                        var raw = File.ReadAllBytes(f);
+                        if (raw.Length == 0 || SecureFile.IsProtected(raw)) continue;
+                        string text = SecureFile.ReadText(f);
+                        string tmp = f + ".enc-tmp";
+                        File.WriteAllBytes(tmp, SecureFile.Protect(text));
+                        var mtime = File.GetLastWriteTimeUtc(f);
+                        File.Move(tmp, f, true);
+                        try { File.SetLastWriteTimeUtc(f, mtime); } catch { }
+                        n++;
+                    }
+                    catch { }
+                }
+                try { if (pdAt != default) Directory.SetLastWriteTimeUtc(pd, pdAt); Directory.SetLastWriteTimeUtc(dir, dirAt); } catch { }
+            }
+        }
+        catch { }
+        return n;
+    }
+
     public static BackupDone dailyBackup(string root, bool manual = false, DateTime? now = null, int keep = 7, string preserveDay = null)
     {
         string bas = Path.Combine(root, "backups", "daily"); var d = now ?? DateTime.Now;
