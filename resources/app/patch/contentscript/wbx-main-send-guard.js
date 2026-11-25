@@ -271,8 +271,6 @@ for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'touchst
         const pop = popupRoute(e.target);
         const candidates = pop.length ? pop : route?.kind==='text' ? [route.editor] : route?.editors || [];
         if (candidates.some(chinese)) { block(e); return; }
-        // Let the final click handle single-use quoted-message confirmation.
-        if (candidates.some(el=>quoteInfo(el).chinese)) { block(e); return; }
         if (!candidates.length && scSendLike(e.target) && [...document.querySelectorAll(SC_EDIT)].map(scBox).filter(Boolean).some(chinese)) block(e);
     }, true);
 }
@@ -369,7 +367,11 @@ function quoteInfo(editor) {
     }
     return out;
 }
+// R81：不再因为引用里有中文而拦。被引用的是对方（或自己已经发出）的消息，对方本来就看得到，
+// 拦了反而没法单独回复对方发来的中文消息。只检查自己要发出去的文字。
 function quoteGate(editor, e) {
+    return false;
+    // eslint-disable-next-line no-unreachable
     if (!editor || !quoteInfo(editor).chinese) return false;
     block(e);
     notice('引用中含汉字或中文标点，请移除引用后重新发送。');
