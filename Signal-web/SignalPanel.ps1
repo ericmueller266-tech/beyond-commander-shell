@@ -75,7 +75,21 @@ try {
         if (-not (Test-Path $path)) { return @() }
         $raw = Get-Content -Raw -Encoding UTF8 $path
         if (-not $raw -or -not $raw.Trim()) { return @() }
-        $data = $raw | ConvertFrom-Json
+        try { $data = $raw | ConvertFrom-Json }
+        catch {
+            # 文件内容坏了：报错里写清楚是哪个文件（原来只显示“无效的 JSON 基元”，看不出是哪个文件）
+            $why = $_.Exception.Message
+            $leaf = Split-Path -Leaf $path
+            $broken = $path + '.broken-' + (Get-Date -Format 'yyyyMMddHHmmss')
+            try { Copy-Item -LiteralPath $path -Destination $broken -Force } catch {}
+            if ($path -eq $RuntimePath) {
+                # runtime.json 只是“哪些账号正在运行”的记录，可以重建：备份后当作空的，账号照常启动
+                Write-Log ('runtime.json 内容损坏，已备份为 ' + (Split-Path -Leaf $broken) + ' 并重建：' + $why)
+                try { Write-AtomicText $path '[]' } catch {}   # 重写成空列表：之后再读不会每次都报错、每次都备份
+                return @()
+            }
+            throw ($leaf + ' 内容损坏（' + $why + '）。已备份为 ' + (Split-Path -Leaf $broken) + '，请把这个文件发给技术支持。')
+        }
         if ($null -eq $data) { return @() }
         $list = @($data)
         if ($list.Count -eq 1 -and $list[0] -is [System.Array]) { $list = @($list[0]) }
