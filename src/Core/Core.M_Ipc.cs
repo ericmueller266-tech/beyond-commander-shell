@@ -195,7 +195,7 @@ internal static partial class Core
         });
         h("copyPatchFolder", a =>
         {
-            if (!File.Exists(Path.Combine(PATCH_DIR, "manifest.json"))) throw new Exception("缺少 Beyond 扩展文件，请重新安装完整包。");
+            if (!File.Exists(Path.Combine(PATCH_DIR, "manifest.json"))) throw new Exception("缺少翻译补丁文件，请重新运行安装包修复。");
             clipboardSet(PATCH_DIR);
             var t = tabs.FirstOrDefault(item => item.key == a.Str(0) && item.ordinary);
             if (t != null && !quitting)

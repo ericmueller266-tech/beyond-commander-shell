@@ -258,8 +258,9 @@ internal static partial class Core
             if (activeId != t.id) select(t.id, true);
             if (t.ordinary)
             {
-                openOrdinaryPage(t, DATA_URL);
-                toast("已请求打开这个分身的资料页。若 Chrome 提示找不到，请先启用 Beyond 扩展。"); return null;
+                // 兼容模式（普通 Chrome）没有指挥舱提供的内置页面：打开手动装的翻译补丁里的同一页
+                openOrdinaryPage(t, "chrome-extension://" + EXT_ID + "/beyond-shell-v2/data.html");
+                toast("已在这个分身里打开“资料与备份”页。如果 Chrome 提示找不到页面，请先在左侧右键这个分身，选“手动装翻译补丁”。"); return null;
             }
             if (t.type == "chrome" && t.pipe != null) await t.pipe.Send("Target.createTarget", new { url = DATA_URL }, 8000);
             else if ((t.type is "ads" or "bit") && t.port != 0)

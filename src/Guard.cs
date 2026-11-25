@@ -91,7 +91,15 @@ internal static class Guard
                 }
             }) { IsBackground = true, Name = "guard-close" };
             closer.Start();
-            new Thread(() => { try { MessageBoxW(0, "指挥舱意外退出了。为防止中文误发，已关闭 ADS / 比特 / 谷歌分身的浏览器。\n\n请重新打开出海指挥舱，再从里面打开浏览器。", "出海指挥舱", 0x30 | 0x40000 /* MB_ICONWARNING | MB_TOPMOST */); } catch { } }) { IsBackground = false, Name = "guard-notice" }.Start();
+            // 指挥舱风格的弹窗（画不出来时自动退回系统弹窗）；窗口图标用指挥舱自己的
+            var notice = new Thread(() =>
+            {
+                try { BrandTheme.AppIcon ??= Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? ""); } catch { }
+                try { BrandDialog.Show("指挥舱意外退出了。为防止中文误发，已经关掉了 ADS、比特和谷歌分身的浏览器。\n\n请重新打开出海指挥舱，再从指挥舱里打开浏览器。", "指挥舱意外退出", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+                catch { try { MessageBoxW(0, "指挥舱意外退出了。为防止中文误发，已关闭 ADS / 比特 / 谷歌分身的浏览器。\n\n请重新打开出海指挥舱，再从里面打开浏览器。", "出海指挥舱", 0x30 | 0x40000); } catch { } }
+            }) { IsBackground = false, Name = "guard-notice" };
+            notice.SetApartmentState(ApartmentState.STA);   // 窗体要在 STA 线程上
+            notice.Start();
             closer.Join(15000);
         }
         List<string> notes = null;

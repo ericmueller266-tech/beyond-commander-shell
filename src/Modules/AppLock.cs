@@ -133,7 +133,7 @@ internal sealed class AppLock
             int auto = J.IsNum(am) && AUTO_MINUTES.Contains((int)J.Num(am)) && J.Num(am) == Math.Floor(J.Num(am)) ? (int)J.Num(am) : 10;
             return new Cfg { salt = salt, hash = hash, autoMinutes = auto, onSystemLock = !J.IsFalse(J.Get(j, "onSystemLock")) };
         }
-        catch { throw new Exception("lock.json 已损坏。请从 backups/daily 的有效备份恢复此文件，再打开指挥舱。"); }
+        catch { throw new Exception("锁屏设置文件（lock.json）损坏了。请到程序目录的 backups\\daily 文件夹里，把最近一天的 lock.json 复制回程序目录，再打开指挥舱；不会操作的话请联系客服。"); }
     }
 
     static string ToJson(Cfg c) => new JsonObject { ["v"] = 1, ["salt"] = c.salt, ["hash"] = c.hash, ["autoMinutes"] = c.autoMinutes, ["onSystemLock"] = c.onSystemLock }.ToJsonString(J.Pretty);

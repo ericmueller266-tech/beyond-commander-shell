@@ -391,7 +391,7 @@ internal static class Maint
     }
 
     static readonly string[] TECH = { "gpu reset", "hy runtime", "resource", "ime lift", "translate health", "user mark", "ime typing on commander", "background saver", "restore", "focus owner", "ime focus back from frame", "switch", "input wake side effect", "input wake ok", "input wake no reply", "input wake stopped", "input shortcut", "ime focus/caret", "slow reveal", "slow native", "frame inset", "own bar top", "hy exit", "hy error", "reload failed page" };
-    static readonly string[] EVENTS = { "main thread stall", "child process gone", "uncaught", "unhandled rejection", "input wake failed", "input wake gave up", "theme transition", "theme front slow", "ads startup", "shutdown", "refresh", "build", "UPDATE VERIFIED", "UPDATE NOT VERIFIED" };
+    static readonly string[] EVENTS = { "main thread stall", "child process gone", "uncaught", "unhandled rejection", "input wake failed", "input wake gave up", "theme transition", "theme front slow", "ads startup", "shutdown", "refresh", "build", "UPDATE VERIFIED", "UPDATE NOT VERIFIED", "更新已验证", "更新未验证" };
     static readonly Regex TIMES = new(@"^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{3}Z)?)[ ]+(.*)$");
 
     static string diagnosticLog(byte[] buffer)

@@ -145,7 +145,7 @@ internal sealed class Cdp
         using (var cts = new CancellationTokenSource(timeoutMs))
         {
             try { await ws.ConnectAsync(new Uri(url), cts.Token); }
-            catch (OperationCanceledException) { try { ws.Dispose(); } catch { } throw new Exception("调试连接超时"); }
+            catch (OperationCanceledException) { try { ws.Dispose(); } catch { } throw new Exception("连接浏览器超时（浏览器可能卡住了），请关掉这个窗口再重新打开"); }
         }
         var sendLock = new SemaphoreSlim(1, 1);
         Cdp api = null;

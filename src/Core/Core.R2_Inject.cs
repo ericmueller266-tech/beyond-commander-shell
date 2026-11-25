@@ -221,6 +221,21 @@ internal static partial class Core
                         await page.cdp.Send("Target.createTarget", new { url }, 8000);
                         break;
                     }
+                case "dataInfo":
+                    {
+                        // 资料与备份页：这个窗口的补丁资料保存在哪（指挥舱按窗口加密保存）
+                        var fi = new FileInfo(PatchStore.FileFor(key));
+                        v = new JsonObject { ["dir"] = PatchStore.Dir, ["bytes"] = fi.Exists ? fi.Length : 0, ["modified"] = fi.Exists ? fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm") : "" };
+                        break;
+                    }
+                case "openFolder":
+                    {
+                        // 资料与备份页的“打开文件夹”：只开已存在的本机文件夹，用资源管理器打开
+                        string path = J.Str(J.Get(d, "path")) ?? "";
+                        if (!Regex.IsMatch(path, @"^[A-Za-z]:\\") || path.Contains("..") || path.IndexOfAny(new[] { '"', '<', '>', '|', '*', '?' }) >= 0 || !Directory.Exists(path)) throw new Exception("这个文件夹不存在");
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + path + "\"") { UseShellExecute = false });
+                        break;
+                    }
                 default: throw new Exception("unknown op " + op);
             }
             await patchReply(page, ctx, id, true, v);

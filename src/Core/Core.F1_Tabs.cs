@@ -129,7 +129,7 @@ internal static partial class Core
             ["bitAll"] = new JsonArray(bitList.Take(500).Select(b => { var o = J.Node(b).AsObject(); o["added"] = bitAdded.Contains(b.id); return (JsonNode)o; }).ToArray()),
             ["profilesRoot"] = profilesRoot(),
             ["navMode"] = navWanted(activeTab()), ["activeId"] = activeId, ["layoutEpoch"] = hostLayoutEpoch, ["hasKey"] = config.adsKey != "", ["locked"] = appLock.Locked, ["lock"] = J.Node(appLock.Info()),
-            ["hasBitKey"] = config.bitKey != "", ["bitUrl"] = config.bitUrl ?? "", ["embedding"] = true, ["restoreOnStart"] = config.restoreOnStart != false, ["adsServiceMode"] = config.adsServiceMode == true,
+            ["hasBitKey"] = config.bitKey != "", ["bitUrl"] = config.bitUrl ?? "", ["embedding"] = true, ["restoreOnStart"] = config.restoreOnStart != false, ["noticeVersion"] = config.noticeVersion, ["adsServiceMode"] = config.adsServiceMode == true,
             ["roundWindow"] = config.roundWindow != false, ["compatDisplay"] = config.compatDisplay == true, ["compatDisplayOn"] = COMPAT_DISPLAY, ["embedMode"] = config.embedMode, ["theme"] = config.theme,
         };
     }

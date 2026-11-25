@@ -118,9 +118,9 @@ internal static partial class Core
             DialogResult r;
             try
             {
-                r = MessageBox.Show(mainWin,
-                "电脑资源紧张：" + why + "，已经开着 " + open + " 个浏览器。\n\n再开一个浏览器（大约还要 0.5~1 GB 内存）可能会卡顿、掉线，甚至整机卡死。\n建议先关掉几个暂时不用的浏览器或其他大型程序。\n\n仍然要打开吗？",
-                "出海指挥舱", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
+                r = BrandDialog.Show(mainWin,
+                "现在" + why + "，已经开着 " + open + " 个浏览器。\n\n再开一个浏览器（大约还要 0.5~1 GB 内存）可能会卡顿、掉线，甚至整台电脑卡死。建议先关掉几个暂时不用的浏览器或其他大型程序。\n\n仍然要打开吗？",
+                "电脑资源紧张", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2, new[] { "仍然打开", "先不打开" });
             }
             finally { resourceAsking = false; resourceAskedAt = Now; }
             log("resource warn answer", key, r == DialogResult.Yes ? "open" : "skip");

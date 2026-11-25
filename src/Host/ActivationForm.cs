@@ -67,10 +67,13 @@ internal sealed class ActivationForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false; MinimizeBox = false;
         AutoScaleMode = AutoScaleMode.Dpi;
-        BackColor = Color.FromArgb(2, 5, 13);
-        ForeColor = Color.FromArgb(222, 230, 242);
-        Font = new Font("Microsoft YaHei UI", 9.5f);
-        ClientSize = new Size(460, 430);
+        // 和指挥舱同一套颜色（深色「深空」/ 浅色「实验室白」，跟着 Windows 的深浅色），背景在 OnPaintBackground 里画
+        var p = BrandTheme.P;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = p.Top;
+        ForeColor = p.Title;
+        Font = BrandTheme.UiFont(9.5f);
+        ClientSize = new Size(460, 440);
         try { string ico = Path.Combine(Paths.UI_DIR, "icon.ico"); if (File.Exists(ico)) Icon = new Icon(ico); } catch { }
 
         var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(22, 20, 22, 18), ColumnCount = 1, BackColor = Color.Transparent };
@@ -78,7 +81,7 @@ internal sealed class ActivationForm : Form
         Controls.Add(root);
 
         Label L(string text, float size, bool dim = false, FontStyle style = FontStyle.Regular) =>
-            new Label { Text = text, AutoSize = true, Margin = new Padding(0, 0, 0, 6), MaximumSize = new Size(416, 0), ForeColor = dim ? Color.FromArgb(150, 165, 185) : ForeColor, Font = new Font(Font.FontFamily, size, style) };
+            new Label { Text = text, AutoSize = true, Margin = new Padding(0, 0, 0, 6), MaximumSize = new Size(416, 0), BackColor = Color.Transparent, ForeColor = dim ? p.Dim : (size >= 12f ? p.Title : p.Text), Font = BrandTheme.UiFont(size, style) };
 
         root.Controls.Add(L("激活出海指挥舱", 15f, false, FontStyle.Bold));
         if (!string.IsNullOrWhiteSpace(priorReason))
@@ -90,11 +93,12 @@ internal sealed class ActivationForm : Form
         var midBox = new TextBox
         {
             Text = mid, ReadOnly = true, Font = new Font("Consolas", 13f, FontStyle.Bold),
-            TextAlign = HorizontalAlignment.Center, BackColor = Color.FromArgb(15, 22, 36),
-            ForeColor = Color.FromArgb(120, 200, 255), BorderStyle = BorderStyle.FixedSingle,
+            TextAlign = HorizontalAlignment.Center, BackColor = p.Field,
+            ForeColor = BrandTheme.Dark ? p.Accent2 : p.Accent, BorderStyle = BorderStyle.FixedSingle,
             Width = 300, Margin = new Padding(0, 0, 0, 6),
         };
         var copyBtn = Btn("复制机器码", (_, _) => { try { Clipboard.SetText(mid); Flash(copySet: true); } catch { } });
+        copyBtn.Margin = new Padding(8, 0, 0, 0);
         var midRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 0, 0, 14), BackColor = Color.Transparent };
         midRow.Controls.Add(midBox); midRow.Controls.Add(copyBtn);
         root.Controls.Add(midRow);
@@ -103,18 +107,19 @@ internal sealed class ActivationForm : Form
         codeBox = new TextBox
         {
             Multiline = true, Width = 416, Height = 96, Font = new Font("Consolas", 9.5f),
-            BackColor = Color.FromArgb(15, 22, 36), ForeColor = ForeColor, BorderStyle = BorderStyle.FixedSingle,
+            BackColor = p.Field, ForeColor = p.FieldText, BorderStyle = BorderStyle.FixedSingle,
             ScrollBars = ScrollBars.Vertical, Margin = new Padding(0, 0, 0, 8),
         };
         root.Controls.Add(codeBox);
 
-        errLabel = new Label { Text = "", AutoSize = true, MaximumSize = new Size(416, 0), ForeColor = Color.FromArgb(255, 120, 120), Margin = new Padding(0, 0, 0, 10) };
+        errLabel = new Label { Text = "", AutoSize = true, MaximumSize = new Size(416, 0), BackColor = Color.Transparent, ForeColor = p.Hot, Margin = new Padding(0, 0, 0, 10) };
         root.Controls.Add(errLabel);
 
+        // 和指挥舱的弹窗一样：次按钮在左、主按钮在右
         var activate = Btn("激活", (_, _) => TryActivate(), primary: true);
         var quit = Btn("退出", (_, _) => { DialogResult = DialogResult.Cancel; Close(); });
         var btnRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Anchor = AnchorStyles.Right, Margin = new Padding(0), BackColor = Color.Transparent };
-        btnRow.Controls.Add(activate); btnRow.Controls.Add(quit);
+        btnRow.Controls.Add(quit); btnRow.Controls.Add(activate);
         root.Controls.Add(btnRow);
 
         AcceptButton = activate;
@@ -126,17 +131,21 @@ internal sealed class ActivationForm : Form
 
     Button Btn(string text, EventHandler onClick, bool primary = false)
     {
-        var b = new Button
+        // 指挥舱风格的按钮：主按钮渐变、次按钮描边
+        var b = new BrandButton(text, primary ? BrandButton.Kind.Primary : BrandButton.Kind.Secondary)
         {
-            Text = text, AutoSize = true, Padding = new Padding(14, 6, 14, 6), Margin = new Padding(6, 0, 0, 0),
-            FlatStyle = FlatStyle.Flat, Cursor = Cursors.Hand,
-            BackColor = primary ? Color.FromArgb(44, 120, 229) : Color.FromArgb(28, 38, 56),
-            ForeColor = primary ? Color.White : ForeColor,
+            Margin = new Padding(8, 0, 0, 0),
         };
-        b.FlatAppearance.BorderSize = 0;
+        // 尺寸按屏幕缩放算（文字宽度量出来已经是缩放后的像素）
+        float sc = DeviceDpi / 96f;
+        b.AutoSize = false;
+        b.Size = new Size(Math.Max((int)(96 * sc), TextRenderer.MeasureText(text, b.Font).Width + (int)(40 * sc)), (int)(34 * sc));
         b.Click += onClick;
         return b;
     }
+
+    protected override void OnPaintBackground(PaintEventArgs e) => BrandTheme.PaintBackground(e.Graphics, ClientRectangle);
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); BrandTheme.DarkTitleBar(this); }
 
     void TryActivate()
     {

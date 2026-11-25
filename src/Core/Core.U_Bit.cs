@@ -113,10 +113,10 @@ internal static partial class Core
                 catch (BitError e)
                 {   // 只有比特浏览器明确拒绝才降级；连不上之类的直接报错
                     log("bit open rejected", level);
-                    if (level == tries.Count - 1) throw new Exception("比特启动失败：" + e.Message + "。请检查内核和扩展策略。");
+                    if (level == tries.Count - 1) throw new Exception("比特浏览器没能打开这个环境：" + e.Message + "。请在比特浏览器里把这个环境的内核更新到最新版后再试。");
                 }
             }
-            if (data == null) throw new Exception("内核未接受包含翻译补丁的启动请求。请检查客户端扩展策略或更新内核后再启动。");
+            if (data == null) throw new Exception("比特浏览器没有接受启动请求。请在比特浏览器里把这个环境的内核更新到最新版后再试。");
             if (level > 0) log("bit open fell back", level);
             var portMatch = Regex.Match(J.S(data, "http"), @":(\d{2,5})(?:/|$)");   // “127.0.0.1:端口” 或 “http://127.0.0.1:端口/”
             int port = portMatch.Success ? int.Parse(portMatch.Groups[1].Value) : 0;

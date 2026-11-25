@@ -31,6 +31,9 @@ try {
         # 客户跟进 / 备注写盘前先落盘（fsync）：断电或强制关机后不会留下全 0 字节的坏文件
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-durable-writes.patch')
         if ($LASTEXITCODE) { throw 'Signal durable writes patch does not match source bundle' }
+        # 界面名字统一成“出海指挥舱”（原来写的是 Beyond Translator）
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-branding.patch')
+        if ($LASTEXITCODE) { throw 'Signal branding patch does not match source bundle' }
         foreach ($obsolete in 'src/device-name-guard.js','src/device-policy.json','src/test-device-policy.ps1','test/device-name-guard.test.mjs') {
             Remove-Item -LiteralPath (Join-Path $app $obsolete)
         }

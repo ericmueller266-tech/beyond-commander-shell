@@ -48,7 +48,7 @@ internal static partial class Core
                     // R68：上一个指挥舱的界面进程（msedgewebview2）可能还没退干净，而且用的是另一种显示方式（更新、改显示模式后重开）：
                     // 同一个数据文件夹不能同时用两种启动参数，等它退完再试两次，不行再报错
                     if (attempt < 3 && !quitting && !mainWin.IsDestroyed) { await sleep(1500 * attempt); continue; }
-                    MessageBox.Show("界面组件（WebView2）没能启动：" + e.Message + "\n\n请安装或修复微软 Edge WebView2 运行库（微软官网搜索“WebView2 Runtime”下载），再打开指挥舱。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    BrandDialog.Show("指挥舱的界面组件（微软 WebView2）没能启动：" + e.Message + "\n\n请到微软官网搜索“WebView2 Runtime”，下载安装（已经装过的选“修复”）后，再打开指挥舱。", "界面组件没能启动", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     quitting = true; finishExit();
                     return;
                 }
@@ -168,11 +168,11 @@ internal static partial class Core
         Log.FlushSync();
         try { File.Delete(PID_FILE); } catch { }
         bool crmSaved = flushCrm(true);
-        if (!crmSaved) MessageBox.Show("最后一次写入磁盘失败。请检查设备剩余空间和程序目录权限。" + (!string.IsNullOrEmpty(pendingRestore) ? "本次备份恢复已取消。" : ""), "客户跟进未能保存", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        if (!crmSaved) BrandDialog.Show("退出前最后一次保存客户跟进没写进磁盘。请检查磁盘剩余空间，以及程序目录能不能写入。" + (!string.IsNullOrEmpty(pendingRestore) ? "这次的“从备份恢复”已取消。" : ""), "客户跟进没能保存", MessageBoxButtons.OK, MessageBoxIcon.Error);
         if (crmSaved && !string.IsNullOrEmpty(pendingRestore))
         {
             try { var r = Maint.restoreBackup(ROOT, pendingRestore); log("backup restored", pendingRestore, r.restored, "saved current as", Path.GetFileName(r.before)); }
-            catch (Exception e) { log("backup restore failed", e.Message); MessageBox.Show(e.Message, "备份恢复失败", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            catch (Exception e) { log("backup restore failed", e.Message); BrandDialog.Show(e.Message, "备份没能恢复", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             Log.FlushSync();
         }
         try { workspaceTray.Dispose(); } catch { }

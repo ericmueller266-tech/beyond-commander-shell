@@ -1,0 +1,81 @@
+diff --git a/public/index.html b/public/index.html
+index a4e3fdf..7dbb550 100644
+--- a/public/index.html
++++ b/public/index.html
+@@ -3,7 +3,7 @@
+   <head>
+     <meta charset="utf-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1" />
+-    <title>Beyond Translator · Signal</title>
++    <title>出海指挥舱 · Signal</title>
+     <link rel="icon" href="/beyond-shell-logo.png" type="image/png" />
+     <script src="/theme.js?v=ui-r7"></script>
+     <link rel="stylesheet" href="/style.css?v=2.4.42-beyond-models.1" />
+@@ -29,7 +29,7 @@
+         <header class="sidebar-header">
+           <div class="brand">
+             <span class="logo"></span>
+-            <span class="bt-product-name">Beyond Translator<small>SIGNAL WORKSPACE</small></span>
++            <span class="bt-product-name">出海指挥舱<small>Signal 工作台</small></span>
+           </div>
+           <div class="status" id="status" title="连接状态">
+             <span class="status-dot" id="statusDot"></span>
+@@ -72,7 +72,7 @@
+       <main class="thread" id="thread">
+         <div class="empty-state" id="emptyState">
+           <div class="empty-logo"></div>
+-          <h2>Beyond Translator</h2>
++          <h2>出海指挥舱</h2>
+           <p>选择一个聊天，开始发送消息</p>
+           <p class="empty-sub" id="emptySub"></p><button type="button" class="bt-sidebar-empty" aria-controls="bt-conversation-sidebar" aria-expanded="false">打开会话列表</button>
+         </div>
+diff --git a/public/integration-nav.js b/public/integration-nav.js
+index e011d54..322ecf2 100644
+--- a/public/integration-nav.js
++++ b/public/integration-nav.js
+@@ -2,7 +2,7 @@ export function installSignalNavigation({login=false}={}){
+  if(document.getElementById('bt-signal-navigation'))return;
+  const sidebar=document.querySelector(login?'main':'.sidebar');if(!sidebar)return;
+  const nav=document.createElement('nav');nav.id='bt-signal-navigation';nav.className='bt-signal-navigation';
+- const label=document.createElement('small');label.textContent='Beyond Translator · Signal';nav.append(label);
++ const label=document.createElement('small');label.textContent='出海指挥舱 · Signal';nav.append(label);
+  const controls=document.createElement('div');nav.append(controls);
+  const home=document.createElement('button');home.type='button';home.textContent='返回工作台';controls.append(home);
+  const settings=document.createElement('a');settings.href='http://127.0.0.1:7790/?workspace=1&settings=1';settings.textContent='账号设置';controls.append(settings);
+diff --git a/public/login.html b/public/login.html
+index 3e221cb..905878e 100644
+--- a/public/login.html
++++ b/public/login.html
+@@ -1,4 +1,4 @@
+-<!doctype html><html data-ui-revision="r7" lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Beyond Translator · Signal 扫码</title><link rel="icon" href="/beyond-shell-logo.png" type="image/png"><script src="/theme.js?v=ui-r7"></script><link rel="stylesheet" href="/login.css?v=4.10.0"><link rel="stylesheet" href="/design-system.css?v=ui-r7">
++<!doctype html><html data-ui-revision="r7" lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>出海指挥舱 · Signal 扫码</title><link rel="icon" href="/beyond-shell-logo.png" type="image/png"><script src="/theme.js?v=ui-r7"></script><link rel="stylesheet" href="/login.css?v=4.10.0"><link rel="stylesheet" href="/design-system.css?v=ui-r7">
+ <link rel="stylesheet" href="/product-ui.css?v=ui-r7">
+ <link rel="stylesheet" href="/glass-theme.css?v=g1">
+-</head><body class="ui-login"><main><div class="brand"><img src="/beyond-shell-logo.png" width="32" height="32" alt="">Beyond Translator</div><h1>连接你的 Signal</h1><p>在手机 Signal 中打开「设置 → 已关联设备」，扫描下方二维码。</p><p id="status" role="status">正在连接账号…</p><img id="qr" alt="Signal 设备关联二维码" hidden><p id="nativeText"></p><div id="fields"></div><div id="actions"></div><p id="error" role="alert"></p><button id="retry" hidden>重新检测</button><p class="hint">扫码后如出现设备名称或同步选项，请在此页确认。完成后自动进入聊天。</p></main><a id="panel" href="http://127.0.0.1:7790/?manage=1">账号面板</a><script type="module" src="/login.js"></script></body></html>
++</head><body class="ui-login"><main><div class="brand"><img src="/beyond-shell-logo.png" width="32" height="32" alt="">出海指挥舱</div><h1>连接你的 Signal</h1><p>在手机 Signal 中打开「设置 → 已关联设备」，扫描下方二维码。</p><p id="status" role="status">正在连接账号…</p><img id="qr" alt="Signal 设备关联二维码" hidden><p id="nativeText"></p><div id="fields"></div><div id="actions"></div><p id="error" role="alert"></p><button id="retry" hidden>重新检测</button><p class="hint">扫码后如出现设备名称或同步选项，请在此页确认。完成后自动进入聊天。</p></main><a id="panel" href="http://127.0.0.1:7790/?manage=1">账号面板</a><script type="module" src="/login.js"></script></body></html>
+diff --git a/public/translation-failures.js b/public/translation-failures.js
+index ed2e342..d70ee6f 100644
+--- a/public/translation-failures.js
++++ b/public/translation-failures.js
+@@ -12,7 +12,7 @@ function read(store){try{const v=JSON.parse(store.getItem(KEY)||'[]');return Arr
+ export function recordFailure(entry,store=globalThis.localStorage){try{store.setItem(KEY,JSON.stringify(read(store).concat(entry).slice(-MAX)));}catch{}return entry;}
+ export function clearFailures(store=globalThis.localStorage){try{store.removeItem(KEY);}catch{}}
+ export function failureReport({build='',account='',settings='',store=globalThis.localStorage,now=new Date()}={}){
+- const rows=read(store),lines=['Beyond Translator · Signal 网页桥 翻译失败记录（不含聊天内容）','版本：'+build,'导出时间：'+now.toLocaleString('zh-CN'),'账号标记：'+account,'当前设置：'+settings,
++ const rows=read(store),lines=['出海指挥舱 · Signal 翻译失败记录（不含聊天内容）','版本：'+build,'导出时间：'+now.toLocaleString('zh-CN'),'账号标记：'+account,'当前设置：'+settings,
+   '说明：每条 = 时间、哪一类、选的通道、翻成什么语言、原文是否含中文和字数、结果；下面缩进的是每一步没成的原因。',
+   '“微软免费”通道：微软免费 → 谷歌免费。腾讯混元（本机 127.0.0.1:8991，在指挥舱首页下载）不通时：微软免费 → 谷歌免费。AI 通道没按要求翻译时：严格重试 → 微软免费 → 谷歌免费。',''];
+  for(const e of rows){lines.push(new Date(e.t).toLocaleString('zh-CN')+' '+(e.mode==='reply'?'智能回复':LANE[e.lane]||e.lane)+' 通道='+e.provider+' →'+e.to+' 原文'+(e.han?'含中文':'不含中文')+' '+e.len+' 字  '+e.outcome);for(const s of e.trail||[])lines.push('    '+clean(s));}
+diff --git a/public/translation-productivity.js b/public/translation-productivity.js
+index 37f2755..920d999 100644
+--- a/public/translation-productivity.js
++++ b/public/translation-productivity.js
+@@ -14,7 +14,7 @@ export function exportProductivity(value){const p=normalizeProductivity(value);r
+ export function mergeProductivity(current,raw){
+  const out=normalizeProductivity(current);if(typeof raw!=='string'||new TextEncoder().encode(raw).length>1048576)throw Error('请选择不超过 1 MB 的工具备份');
+  let data;try{data=JSON.parse(raw);}catch{throw Error('备份不是有效 JSON');}
+- if(data?.format!=='beyond-translation-tools'||data.version!==1||!Array.isArray(data.phrases)||!Array.isArray(data.terms))throw Error('不是 Beyond Translator 工具备份');const incoming=normalizeProductivity(data);let added=0,skipped=0;
++ if(data?.format!=='beyond-translation-tools'||data.version!==1||!Array.isArray(data.phrases)||!Array.isArray(data.terms))throw Error('这不是出海指挥舱的术语 / 快捷回复备份文件');const incoming=normalizeProductivity(data);let added=0,skipped=0;
+  for(const kind of ['phrases','terms']){const key=r=>JSON.stringify(kind==='phrases'?[r.title,r.body,r.group]:[r.source.toLowerCase(),r.target,r.language]),ids=new Set(out[kind].map(r=>r.id)),content=new Set(out[kind].map(key));for(const r of incoming[kind]){if(ids.has(r.id)||content.has(key(r))){skipped++;continue;}out[kind].push(r);ids.add(r.id);content.add(key(r));added++;}}
+  return{data:normalizeProductivity(out),added,skipped};
+ }

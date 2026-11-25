@@ -113,7 +113,9 @@ internal static class Log
         if (!MainLoaded && kind == "uncaught")
         {
             try { FlushSync(); } catch { }
-            try { MessageBox.Show(((e?.ToString()) ?? "").Length > 1500 ? e.ToString()[..1500] : e?.ToString() + "\n\n详情见 commander.log", "出海指挥舱启动失败", MessageBoxButtons.OK, MessageBoxIcon.Error); } catch { }
+            string detail = e?.ToString() ?? "";
+            if (detail.Length > 1500) detail = detail[..1500];
+            try { BrandDialog.Show("出海指挥舱没能启动。请再打开一次；如果还是打不开，请把程序目录里的 commander.log 发给客服。\n\n技术信息：\n" + detail, "出海指挥舱启动失败", MessageBoxButtons.OK, MessageBoxIcon.Error); } catch { }
             try { Environment.Exit(1); } catch { }
         }
     }

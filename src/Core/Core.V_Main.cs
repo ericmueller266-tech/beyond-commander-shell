@@ -67,7 +67,7 @@ internal static partial class Core
             try { if (singleInstance.WaitOne(300)) return true; }
             catch (AbandonedMutexException) { return true; }
         } while (Environment.TickCount64 < deadline);
-        MessageBox.Show("上一次退出仍在收尾。请稍后再打开；如果持续出现，请查看 commander.log。", "出海指挥舱");
+        BrandDialog.Show("上一次退出还在收尾，请过几秒再打开。如果一直这样，请把程序目录里的 commander.log 发给客服。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Information);
         return false;
     }
     const string SHOW_EVENT = @"Local\BeyondCommanderShell-Show";
@@ -161,7 +161,7 @@ internal static partial class Core
         if (!claimInstance()) return;
         if (otherCommanderRunning())
         {
-            MessageBox.Show("另一个指挥舱正在运行（多半是旧版）。两个不能同时开（会抢同一份设置和浏览器资料）：请先退出它，再打开。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            BrandDialog.Show("另一个指挥舱正在运行（多半是旧版本）。两个不能同时开，会抢同一份设置和浏览器资料：请先在右下角托盘里退出它，再打开。", "已经有一个指挥舱在运行", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
         waitOldGuards();
@@ -173,7 +173,7 @@ internal static partial class Core
         {
             Log.Write("license gate", e.Message);
             singleInstance?.ReleaseMutex();
-            MessageBox.Show("无法完成授权校验。请重新启动指挥舱，若仍失败请查看 commander.log。", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            BrandDialog.Show("授权没能校验完成。请重新打开指挥舱；如果还是不行，请把程序目录里的 commander.log 发给客服。", "授权校验失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
 
@@ -185,10 +185,14 @@ internal static partial class Core
 
         Js.Init();
         initConfig();
+        // 指挥舱风格的系统弹窗：跟着指挥舱的主题、用指挥舱的图标
+        BrandTheme.ModeSource = () => config?.theme;
+        BrandTheme.Logger = m => log(m);
+        try { string ico = Path.Combine(Paths.UI_DIR, "icon.ico"); if (File.Exists(ico)) BrandTheme.AppIcon = new Icon(ico); } catch { }
         try { initAppLock(); }
         catch (Exception e)
         {
-            MessageBox.Show(e.Message, "指挥舱锁屏设置无法读取", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            BrandDialog.Show(e.Message, "锁屏设置读不出来", MessageBoxButtons.OK, MessageBoxIcon.Error);
             Environment.Exit(1); return;
         }
         Log.OnHealthDirty = () => healthDirty = true;
@@ -256,7 +260,7 @@ internal static partial class Core
         {   // 主窗口都建不起来：不留一个看不见的进程在后台
             log("create window failed", e.ToString());
             Log.FlushSync();
-            MessageBox.Show("指挥舱窗口没能打开：" + e.Message + "\n\n详情见 commander.log", "出海指挥舱", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            BrandDialog.Show("指挥舱窗口没能打开：" + e.Message + "\n\n请再打开一次；如果还是不行，请把程序目录里的 commander.log 发给客服。", "窗口没能打开", MessageBoxButtons.OK, MessageBoxIcon.Error);
             quitting = true; finishExit(); return;
         }
         try { bool ok = RegisterHotKey(hostHwnd, HOTKEY_MARK, 0x0001 /* ALT */ | 0x0002 /* CONTROL */ | 0x4000 /* NOREPEAT */, 'D'); log("health hotkey", ok ? "ok" : "taken"); } catch { }

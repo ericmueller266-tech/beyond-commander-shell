@@ -4,3 +4,4 @@ installer/media-result.patch text eol=lf
 installer/signal-followup-layout.patch text eol=lf
 installer/signal-quote-chinese.patch text eol=lf
 installer/signal-durable-writes.patch text eol=lf
+installer/signal-branding.patch text eol=lf

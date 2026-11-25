@@ -158,6 +158,8 @@ internal static partial class Core
             return null;
         });
         h("setRestore", a => { config.restoreOnStart = a.T(0); saveConfig(); push(); return null; });
+        // 使用须知看过了：记下版本（以后内容大改时提高版本号，可以再给所有人弹一次）
+        h("noticeSeen", a => { int v = (int)a.N0(0); if (v > config.noticeVersion) { config.noticeVersion = v; saveConfig(); } return null; });
         // ---- 改名字：Chrome 分身只改指挥舱里显示的名字；ADS 环境可以顺便把 AdsPower 里的环境名一起改掉（syncAds）
         h("rename", a => Rename(a.Str(0), Js.Slice(a.Str(1).Trim(), 0, 60), a.T(2)));
         async Task Rename(string key, string name, bool syncAds)

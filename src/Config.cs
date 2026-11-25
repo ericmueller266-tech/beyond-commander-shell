@@ -51,6 +51,7 @@ internal sealed class Config
     public bool? ownBar;                         // !== false
     public bool? crmSync;                        // === false 才关
     public string adsExe;
+    public int noticeVersion;                    // 看过的“使用须知”版本：0 = 新用户还没看过（第一次打开时弹出）
     public JsonObject extra = new();             // 不认识的字段
 
     static readonly HashSet<string> Known = new()
@@ -58,7 +59,7 @@ internal sealed class Config
         "windowWidthDip","windowHeightDip","windowMaximized",
         "profilesRoot","chromePath","adsKey","adsUrl","bitUrl","bitKey","bitExe","bitWorkspaces","notes","adsWorkspaces","adsHidden","lastOpen",
         "restoreOnStart","adsServiceMode","ordinaryChrome","aliases","adsListV","embedMode","theme","icons","groups","sidebarOrder","groupOf",
-        "navTopH","pinnedTabs","mutedBrowsers","autoLaunch","bgModes","bgSaver","lastActive","compatDisplay","roundWindow","ownBar","crmSync","adsExe","profileNotes",
+        "navTopH","pinnedTabs","mutedBrowsers","autoLaunch","bgModes","bgSaver","lastActive","compatDisplay","roundWindow","ownBar","crmSync","adsExe","profileNotes","noticeVersion",
     };
 
     static bool? Tri(JsonNode n) => J.IsTrue(n) ? true : J.IsFalse(n) ? false : (bool?)null;
@@ -94,6 +95,8 @@ internal sealed class Config
         cfg.bgSaver = Tri(J.Get(c, "bgSaver")); cfg.compatDisplay = Tri(J.Get(c, "compatDisplay"));
         cfg.roundWindow = Tri(J.Get(c, "roundWindow")); cfg.ownBar = Tri(J.Get(c, "ownBar")); cfg.crmSync = Tri(J.Get(c, "crmSync"));
         if (J.Get(c, "bgModes") is JsonObject bm) cfg.bgModes = StrMap(bm);
+        // 使用须知：只给新用户自动弹。已经用过的（config.json 里已有设置）当作看过，需要时在设置里打开
+        cfg.noticeVersion = J.IsNum(J.Get(c, "noticeVersion")) ? (int)J.Num(J.Get(c, "noticeVersion")) : (c.Count > 0 ? 1 : 0);
 
         foreach (var k in J.Items(J.Get(c, "ordinaryChrome"))) if (J.IsStr(k) && J.Str(k).StartsWith("chrome:", StringComparison.Ordinal) && !cfg.ordinaryChrome.Contains(J.Str(k))) cfg.ordinaryChrome.Add(J.Str(k));
         cfg.notes = StrMap(J.Get(c, "notes"));
@@ -164,6 +167,7 @@ internal sealed class Config
         o["adsListV"] = adsListV;
         o["embedMode"] = embedMode;
         o["theme"] = theme;
+        o["noticeVersion"] = noticeVersion;
         o["windowWidthDip"] = windowWidthDip;
         o["windowHeightDip"] = windowHeightDip;
         o["windowMaximized"] = windowMaximized;
