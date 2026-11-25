@@ -1,6 +1,8 @@
 // 翻译准确性测试：用同一批题，分别按“优化前”“优化后”的代码向真实的翻译渠道发请求，记下译文、耗时、用量。
 // 用法：node eval/run.mjs --channel hymt|edge|google --version before|after|auto --shard 0/4 --out results/x.jsonl --core <bt-translate-core.js>
 // auto 只用于微软：优化后的接口，但不告诉原文语言（单独看“告诉原文语言”这一项有没有用）
+// repeat 只用于混元：优化后的代码再跑一遍。混元按官方参数随机采样（temperature 0.7），同样的代码两次结果也会有差别，
+// 用“优化后 vs 再跑一遍”的差别当噪声水平，看优化前后的差别是不是比噪声大
 // 腾讯混元：需要本机 127.0.0.1:8991 已经跑着 llama-server（和指挥舱同样的启动参数）；传 --pid 可记录它的 CPU 和内存。
 // 只测不需要密钥的渠道。付费 AI 渠道没有密钥，不在这里测，报告里写“未实测”。
 import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync } from "node:fs";
@@ -22,8 +24,9 @@ const channel = arg("channel"),
   pid = Number(arg("pid", "0")) || 0,
   limit = Number(arg("limit", "0")) || 0,
   pace = Number(arg("pace", channel === "hymt" ? "0" : "700"));
-if (!["hymt", "edge", "google"].includes(channel) || !["before", "after", "auto"].includes(version) || (version === "auto" && channel !== "edge")) {
-  console.error("usage: --channel hymt|edge|google --version before|after (|auto for edge)");
+if (!["hymt", "edge", "google"].includes(channel) || !["before", "after", "auto", "repeat"].includes(version) ||
+    (version === "auto" && channel !== "edge") || (version === "repeat" && channel !== "hymt")) {
+  console.error("usage: --channel hymt|edge|google --version before|after (|auto for edge, |repeat for hymt)");
   process.exit(2);
 }
 const core = require(corePath);

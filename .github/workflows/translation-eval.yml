@@ -27,7 +27,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        version: [before, after]
+        # repeat：优化后的代码再跑一遍，看混元随机采样本身的波动有多大
+        version: [before, after, repeat]
         shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
@@ -123,7 +124,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [hymt-before, hymt-after, edge-before, edge-after, edge-auto, google-before, google-after]
+        system: [hymt-before, hymt-after, hymt-repeat, edge-before, edge-after, edge-auto, google-before, google-after]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

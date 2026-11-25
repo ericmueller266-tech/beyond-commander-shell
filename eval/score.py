@@ -30,7 +30,7 @@ DIR_NAME = {("zh-CN", "en"): "中→英", ("en", "zh-CN"): "英→中", ("zh-CN"
 CAT_NAME = {"single": "单句", "long": "复杂长句", "colloquial": "口语习惯表达", "ambiguity": "多义歧义（带上下文）",
             "numbers": "数字日期单位专名"}
 CHANNEL_NAME = {"hymt": "腾讯混元 Hy-MT2 1.8B（本地）", "edge": "微软翻译（免费）", "google": "谷歌翻译（免费）"}
-VERSION_NAME = {"before": "优化前", "after": "优化后", "auto": "优化后（不告诉原文语言）"}
+VERSION_NAME = {"before": "优化前", "after": "优化后", "auto": "优化后（不告诉原文语言）", "repeat": "优化后（再跑一遍）"}
 
 
 def load_items():
@@ -281,6 +281,9 @@ def cmd_report(a):
             b, x = idx.get(ch + "-before"), idx.get(ch + "-" + ver)
             if b and x:
                 summary["paired"][ch + ":before→" + ver] = paired(b, x)
+    # 噪声水平：同样的代码跑两遍的差别（混元随机采样）
+    if idx.get("hymt-after") and idx.get("hymt-repeat"):
+        summary["paired"]["hymt:after→repeat"] = paired(idx["hymt-after"], idx["hymt-repeat"])
     with open(os.path.join(a.out, "summary.json"), "w", encoding="utf-8") as f:
         json.dump(summary, f, ensure_ascii=False, indent=1)
 
