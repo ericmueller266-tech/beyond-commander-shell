@@ -21,6 +21,9 @@ internal static class Guard
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(nint value);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(nint handle, uint ms);
+    [DllImport("kernel32.dll")] static extern bool TerminateProcess(nint handle, uint code);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int MessageBoxW(nint hwnd, string text, string caption, uint type);
+    const uint PROCESS_TERMINATE = 0x0001;
     const uint SYNCHRONIZE = 0x00100000, INFINITE = 0xFFFFFFFF;
 
     static readonly BlockingCollection<string> outQ = new(new ConcurrentQueue<string>(), 4096);
@@ -62,10 +65,37 @@ internal static class Guard
         string snap = registry;
         var entries = Parse(snap);
         if (entries.Count == 0) { if (!exiting) AppendLog($"guard: commander exited unexpectedly (exit code {Code(code)}), no browser windows to restore"); return 0; }
+        // R81：指挥舱异常退出后，网页和指挥舱断开，刷新 / 新开的聊天页没有中文拦截。为防止中文误发，
+        // ADS / 比特 / 谷歌分身的浏览器直接关掉（普通 Chrome 没有补丁，照旧恢复成普通窗口）
+        bool crash = !exiting;
+        var close = crash ? entries.Where(e => e.type is "ads" or "bit" or "chrome" && !e.flags.Contains('o')).ToList() : new List<Entry>();
+        string restoreSnap = crash ? string.Join(";", snap.Split(';', StringSplitOptions.RemoveEmptyEntries).Where(item => !close.Any(c => item.StartsWith(((long)c.hwnd).ToString(CultureInfo.InvariantCulture) + ",", StringComparison.Ordinal)))) : snap;
         AppendLog(exiting ? $"guard: commander quit with {entries.Count} window(s) still open, restoring them"
-                          : $"guard: commander exited unexpectedly (exit code {Code(code)}), restoring {entries.Count} browser window(s)");
+                          : $"guard: commander exited unexpectedly (exit code {Code(code)}), closing {close.Count} patched browser(s), restoring {entries.Count - close.Count} window(s)");
+        if (close.Count > 0)
+        {
+            var closer = new Thread(() =>
+            {
+                foreach (var e in close) { try { if (W.IsWindow(e.hwnd) && W.Pid(e.hwnd) == e.pid) W.PostMessageW(e.hwnd, W.WM_CLOSE, 0, 0); } catch { } }
+                Thread.Sleep(6000);
+                // 没关掉的（卡住 / 弹了“确定离开吗”）：直接结束这个浏览器
+                foreach (var e in close)
+                {
+                    try
+                    {
+                        if (!W.IsWindow(e.hwnd) || W.Pid(e.hwnd) != e.pid) { AppendLog($"guard: closed {e.type} {e.hwnd}"); continue; }
+                        nint p = W.OpenProcess(PROCESS_TERMINATE, false, e.pid);
+                        if (p != 0) { TerminateProcess(p, 1); W.CloseHandle(p); AppendLog($"guard: ended {e.type} {e.hwnd} (did not close in time)"); }
+                    }
+                    catch (Exception ex) { AppendLog("guard: close failed " + ex.Message); }
+                }
+            }) { IsBackground = true, Name = "guard-close" };
+            closer.Start();
+            new Thread(() => { try { MessageBoxW(0, "指挥舱意外退出了。为防止中文误发，已关闭 ADS / 比特 / 谷歌分身的浏览器。\n\n请重新打开出海指挥舱，再从里面打开浏览器。", "出海指挥舱", 0x30 | 0x40000 /* MB_ICONWARNING | MB_TOPMOST */); } catch { } }) { IsBackground = false, Name = "guard-notice" }.Start();
+            closer.Join(15000);
+        }
         List<string> notes = null;
-        var work = new Thread(() => { try { notes = Rescue(snap, 3000); } catch (Exception e) { notes = new() { "rescue failed " + e.Message }; } }) { IsBackground = true, Name = "guard-rescue" };
+        var work = new Thread(() => { try { notes = Rescue(restoreSnap, 3000); } catch (Exception e) { notes = new() { "rescue failed " + e.Message }; } }) { IsBackground = true, Name = "guard-rescue" };
         work.Start();
         if (!work.Join(20000)) AppendLog("guard: rescue still running after 20s, giving up (a browser window is not responding)");
         if (notes != null) foreach (var n in notes) AppendLog("guard: " + n);

@@ -449,7 +449,7 @@ internal static partial class Core
             if (sb.Length > 0) sb.Append(';');
             sb.Append((long)t.hwnd).Append(',').Append(t.windowPid != 0 ? t.windowPid : win32.pid(t.hwnd)).Append(',').Append(t.style).Append(',').Append(t.exstyle).Append(',')
               .Append(hr.x).Append(',').Append(hr.y).Append(',').Append(hr.w).Append(',').Append(hr.h).Append(',')
-              .Append(t == at ? "a" : "-").Append(t.lifted ? "l" : "").Append(t.parked ? "p" : "").Append(t.deferred ? "h" : "").Append(t.mode == "dock" ? "d" : "")
+              .Append(t == at ? "a" : "-").Append(t.lifted ? "l" : "").Append(t.parked ? "p" : "").Append(t.deferred ? "h" : "").Append(t.mode == "dock" ? "d" : "").Append(t.ordinary ? "o" : "")
               .Append(',').Append(t.type);
         }
         string snap = sb.ToString();
