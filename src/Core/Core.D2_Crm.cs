@@ -132,17 +132,30 @@ internal static partial class Core
     static JsonObject crmHub()
     {
         if (crmSync.hub != null) return crmSync.hub;
-        JsonObject h = null; bool plain = false;
-        foreach (var f in new[] { crmHubPath(), crmHubPath() + ".bak" })
+        JsonObject h = null; bool plain = false, fromBak = false, keptMain = false;
+        string main = crmHubPath();
+        foreach (var f in new[] { main, main + ".bak" })
         {
             if (!File.Exists(f)) continue;
-            try { var v = JsonNode.Parse(SecureFile.ReadText(f, out plain)); if (crmObj(v) && crmObj(J.Get(v, "contacts"))) { h = (JsonObject)v; break; } }
+            try
+            {
+                var v = JsonNode.Parse(SecureFile.ReadText(f, out plain));
+                if (!crmObj(v) || !crmObj(J.Get(v, "contacts"))) throw new IOException("不是有效的客户跟进数据");
+                h = (JsonObject)v; fromBak = f != main; break;
+            }
             catch (Exception e)
             {
-                // 解不开（换了电脑 / Windows 账号）或文件坏了：留一份备查，不让之后的保存把它覆盖掉
+                // 解不开（换了电脑 / Windows 账号）或文件坏了（断电留下全 0 的文件等）：留一份备查，再试 .bak
                 log("crm hub unreadable", Path.GetFileName(f), e.Message);
-                try { File.Copy(f, f + ".broken-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true); } catch { }
+                try { File.Copy(f, f + ".broken-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true); if (f == main) keptMain = true; } catch { }
             }
+        }
+        if (h != null && fromBak)
+        {
+            // 用上一份（.bak）恢复：坏的主文件已经留了副本，删掉它，免得下次保存时把它顶替成 .bak
+            log("crm hub restored from bak");
+            if (keptMain) { try { File.Delete(main); } catch { } }
+            crmSync.dirty = true;
         }
         if (h != null && plain) { log("crm hub encrypt legacy"); crmSync.dirty = true; }   // 旧版明文：下次保存时改成加密
         h ??= new JsonObject { ["v"] = 1, ["rev"] = 0, ["contacts"] = new JsonObject(), ["bases"] = new JsonObject() };
@@ -158,9 +171,8 @@ internal static partial class Core
         var h = crmHub(); string file = crmHubPath(), tmp = file + ".tmp";
         try
         {
-            File.WriteAllBytes(tmp, SecureFile.Protect(h.ToJsonString(J.Opts)));   // DPAPI 加密（见 SecureFile）
-            try { if (File.Exists(file)) File.Copy(file, file + ".bak", true); } catch { }
-            File.Move(tmp, file, true);
+            // DPAPI 加密（见 SecureFile）；真正落盘后再替换，上一份留成 .bak（见 DurableFile）
+            DurableFile.Write(file, SecureFile.Protect(h.ToJsonString(J.Opts)), keepBak: true);
             crmSync.dirty = false;
             if (crmSync.saveFailures > 0) toast("客户跟进已补存到磁盘。", "ok");
             crmSync.saveFailures = 0;

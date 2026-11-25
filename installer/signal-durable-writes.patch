@@ -1,0 +1,63 @@
+diff --git a/src/contact-store.js b/src/contact-store.js
+index 7534b94..39f0e6c 100644
+--- a/src/contact-store.js
++++ b/src/contact-store.js
+@@ -2,6 +2,9 @@ import {stableContactKey} from '../public/contact-identity.js';
+ import fs from 'node:fs';
+ import path from 'node:path';
+ import {createHash,randomUUID} from 'node:crypto';
++// Flush the temp file to disk before renaming: after a power cut or forced shutdown an unflushed
++// rename can leave a file of the right length that is all zero bytes (the follow-up record is lost).
++function syncFile(file){const fd=fs.openSync(file,'r+');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}}
+ export class ContactStore {
+  constructor(directory){
+   this.directory=directory;
+@@ -49,12 +52,12 @@ export class ContactStore {
+  // Follow-up records used to be keyed by Signal's conversation id. They are now keyed by the contact's
+  // stable identity (ACI / group id / username). On first use the old file is copied to the new key;
+  // the old file is kept untouched as a backup.
+- adopt(key,legacyId){if(!legacyId||key===legacyId)return;const target=this.file(key);if(fs.existsSync(target))return;const old=this.file(legacyId);let raw;try{raw=fs.readFileSync(old,'utf8');}catch(e){if(e.code==='ENOENT')return;throw e;}const v=JSON.parse(raw);if(!Number.isInteger(v.revision)||!v.fields||!Array.isArray(v.records))throw new Error('旧跟进资料无法读取，已阻止迁移');fs.mkdirSync(this.directory,{recursive:true});const tmp=target+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(tmp,JSON.stringify({...v,migratedFrom:legacyId}),{mode:0o600,flag:'wx'});fs.renameSync(tmp,target);this.rememberZone(path.basename(target),v);}finally{try{fs.unlinkSync(tmp);}catch{}}}
++ adopt(key,legacyId){if(!legacyId||key===legacyId)return;const target=this.file(key);if(fs.existsSync(target))return;const old=this.file(legacyId);let raw;try{raw=fs.readFileSync(old,'utf8');}catch(e){if(e.code==='ENOENT')return;throw e;}const v=JSON.parse(raw);if(!Number.isInteger(v.revision)||!v.fields||!Array.isArray(v.records))throw new Error('旧跟进资料无法读取，已阻止迁移');fs.mkdirSync(this.directory,{recursive:true});const tmp=target+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(tmp,JSON.stringify({...v,migratedFrom:legacyId}),{mode:0o600,flag:'wx'});syncFile(tmp);fs.renameSync(tmp,target);this.rememberZone(path.basename(target),v);}finally{try{fs.unlinkSync(tmp);}catch{}}}
+  read(id){try{const v=JSON.parse(fs.readFileSync(this.file(id),'utf8'));if(!Number.isInteger(v.revision)||!v.fields||!Array.isArray(v.records))throw new Error();return v;}catch(e){if(e.code==='ENOENT')return {revision:0,fields:{},records:[]};throw new Error('联系人资料无法读取，已阻止覆盖');}}
+  write(id,input){const old=this.read(id);if(input.revision!==old.revision){const e=new Error('资料已被其他页面修改，请重新载入后合并');e.statusCode=409;throw e;}
+  const fields={};for(const k of ['name','phone','job','platformId','email','city','timezone']){const v=input.fields?.[k]??'';if(typeof v!=='string'||v.length>2000)throw new Error('资料字段过长或格式无效');fields[k]=v;}
+  if(fields.timezone)try{new Intl.DateTimeFormat('zh-CN',{timeZone:fields.timezone});}catch{throw new Error('时区无效');}
+  if(!Array.isArray(input.records)||input.records.length>10000)throw new Error('跟进记录格式无效或过多');
+  const ids=new Set();const records=input.records.map(r=>{if(typeof r.id!=='string'||r.id.length>100||ids.has(r.id)||typeof r.content!=='string'||r.content.length>100000||!Number.isFinite(r.time))throw new Error('跟进记录格式无效');ids.add(r.id);return {id:r.id,content:r.content,time:r.time};});
+- const next={revision:old.revision+1,fields,records,updatedAt:Date.now()};fs.mkdirSync(this.directory,{recursive:true});const f=this.file(id),tmp=f+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(tmp,JSON.stringify(next),{mode:0o600});fs.renameSync(tmp,f);this.rememberZone(path.basename(f),next);}finally{try{fs.unlinkSync(tmp);}catch{}}return next;}
++ const next={revision:old.revision+1,fields,records,updatedAt:Date.now()};fs.mkdirSync(this.directory,{recursive:true});const f=this.file(id),tmp=f+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(tmp,JSON.stringify(next),{mode:0o600});syncFile(tmp);fs.renameSync(tmp,f);this.rememberZone(path.basename(f),next);}finally{try{fs.unlinkSync(tmp);}catch{}}return next;}
+ }
+diff --git a/src/notes-store.js b/src/notes-store.js
+index 2029e86..6e80d32 100644
+--- a/src/notes-store.js
++++ b/src/notes-store.js
+@@ -3,6 +3,13 @@ import path from 'node:path';
+ import { createHash, randomUUID } from 'node:crypto';
+ import { notePreview } from '../public/message-render.js';
+ 
++// Flush the temp file to disk before renaming (see contact-store.js): a note must not turn into a
++// zero-filled file after a power cut or forced shutdown.
++function syncFile(file) {
++  const fd = fs.openSync(file, 'r+');
++  try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
++}
++
+ function invalidNotes(cause) {
+   const error = new Error('备注文件无法读取，已暂停保存以保护原内容。请保留备注文件并检查文件。', { cause });
+   error.statusCode = 409;
+@@ -64,6 +71,7 @@ export class LocalNotesStore {
+     const file = this.file(id), temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
+     try {
+       fs.writeFileSync(temp, JSON.stringify({ version: 1, preview: notePreview(note) }) + '\n' + note, 'utf8');
++      syncFile(temp);
+       fs.renameSync(temp, file);
+     } finally { fs.rmSync(temp, { force: true }); }
+   }
+@@ -90,6 +98,7 @@ export function writeNotes(file, notes) {
+   const temp = `${file}.${process.pid}.tmp`;
+   try {
+     fs.writeFileSync(temp, JSON.stringify(notes, null, 2));
++    syncFile(temp);
+     fs.renameSync(temp, file);
+   } finally { fs.rmSync(temp, { force: true }); }
+ }

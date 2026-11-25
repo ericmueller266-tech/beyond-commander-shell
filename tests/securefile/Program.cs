@@ -43,6 +43,31 @@ try
 
     // 5. 两次加密同一内容，密文不同（DPAPI 每次随机）
     Check(!SecureFile.Protect(json).SequenceEqual(SecureFile.Protect(json)), "ciphertext randomized");
+
+    // 6. 断电留下的坏文件（空文件 / 全 0 字节）：按坏文件报出来（BlankException），不当成空的明文
+    string f6 = Path.Combine(dir, "blank.json");
+    foreach (var (bytes, label) in new[] { (new byte[0], "empty"), (new byte[512], "zero-filled"), (Encoding.ASCII.GetBytes("\0\0 \r\n\0"), "nul+whitespace") })
+    {
+        File.WriteAllBytes(f6, bytes);
+        bool blank = false; try { SecureFile.ReadText(f6); } catch (DurableFile.BlankException) { blank = true; }
+        Check(blank && DurableFile.IsBlank(bytes), "blank file rejected: " + label);
+    }
+    Check(!DurableFile.IsBlank(Encoding.ASCII.GetBytes(" {}")), "non-blank detected");
+
+    // 7. DurableFile：写入内容一致、不留临时文件；keepBak 时上一份留成 .bak；目录不存在会自动建
+    string f7 = Path.Combine(dir, "sub", "store.json");
+    DurableFile.Write(f7, Encoding.UTF8.GetBytes("first"), keepBak: true);
+    Check(File.ReadAllText(f7) == "first" && !File.Exists(f7 + ".bak") && !File.Exists(f7 + ".tmp"), "durable write creates file");
+    DurableFile.Write(f7, Encoding.UTF8.GetBytes("second"), keepBak: true);
+    Check(File.ReadAllText(f7) == "second" && File.ReadAllText(f7 + ".bak") == "first" && !File.Exists(f7 + ".tmp"), "durable write keeps previous as .bak");
+    DurableFile.WriteText(f7, "第三次");
+    var raw7 = File.ReadAllBytes(f7);
+    Check(raw7[0] != 0xEF && Encoding.UTF8.GetString(raw7) == "第三次" && File.ReadAllText(f7 + ".bak") == "first", "WriteText: UTF-8 without BOM, no .bak unless asked");
+    string f8 = Path.Combine(dir, "copy.bin"); DurableFile.Copy(f7, f8);
+    Check(File.ReadAllBytes(f8).SequenceEqual(raw7), "durable copy");
+    // 加密 + 落盘写的文件能解回来
+    DurableFile.Write(f7, SecureFile.Protect(json), keepBak: true);
+    Check(SecureFile.ReadText(f7) == json && !SecureFile.IsProtected(File.ReadAllBytes(f7 + ".bak")), "encrypted durable write round trip");
 }
 finally { try { Directory.Delete(dir, true); } catch { } }
 Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");

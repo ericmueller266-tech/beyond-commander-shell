@@ -51,9 +51,11 @@ internal static class SecureFile
     public static bool IsProtected(byte[] raw) => raw.Length >= MAGIC.Length && raw.AsSpan(0, MAGIC.Length).SequenceEqual(MAGIC);
 
     // 读：加密的解密；旧版明文原样返回（plain = true，调用方下次保存时会改成加密）
-    public static string ReadText(string path, out bool plain)
+    public static string ReadText(string path, out bool plain) => Decode(File.ReadAllBytes(path), out plain);
+    // 空文件 / 全 0 字节（断电没写完）直接按坏文件报出来，不当成“空的明文”
+    public static string Decode(byte[] raw, out bool plain)
     {
-        var raw = File.ReadAllBytes(path);
+        if (DurableFile.IsBlank(raw)) throw new DurableFile.BlankException();
         if (IsProtected(raw)) { plain = false; return Encoding.UTF8.GetString(Run(raw[MAGIC.Length..], false)); }
         plain = true;
         int skip = raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF ? 3 : 0;   // 和 ReadAllText 一样去掉 BOM

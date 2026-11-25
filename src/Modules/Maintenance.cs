@@ -107,7 +107,7 @@ internal static class Maint
 
     // ---------- 更新包
     // 你的资料（设置、锁屏 PIN、客户跟进中转、日志、各个分身的浏览器资料、腾讯混元模型、备份）更新包永远不碰
-    public static readonly Regex[] KEEP = new[] { @"^config\.json", @"^lock\.json$", @"^crm-hub\.json", @"^commander(\.\d+)?\.log", @"^chrome_profiles/", @"^LocalHY/", @"^backups/", @"\.exe$", @"^Signal-web/signal-update-report\.txt$" }
+    public static readonly Regex[] KEEP = new[] { @"^config\.json", @"^lock\.json", @"^crm-hub\.json", @"^patch-data/", @"^license\.key", @"^commander(\.\d+)?\.log", @"^chrome_profiles/", @"^LocalHY/", @"^backups/", @"\.exe$", @"^Signal-web/signal-update-report\.txt$" }
         .Select(s => new Regex(s, RegexOptions.IgnoreCase)).ToArray();
     public static string buildOf(string text) { var m = Regex.Match(text ?? "", @"log\('build', '([^']+)'\)"); return m.Success ? m.Groups[1].Value : ""; }
 
@@ -170,9 +170,8 @@ internal static class Maint
             foreach (var it in items)
             {
                 if (failAt == it.rel) throw new Exception("模拟写入失败");
-                string dst = P(root, it.rel), tmp = dst + ".update-tmp";
-                Directory.CreateDirectory(Path.GetDirectoryName(dst));
-                File.WriteAllBytes(tmp, it.data); File.Move(tmp, dst, true);
+                string dst = P(root, it.rel);
+                DurableFile.Write(dst, it.data);   // 真正落盘后再替换：更新到一半断电，不会留下全 0 的程序文件
                 if (sha(File.ReadAllBytes(dst)) != sha(it.data)) throw new Exception("写进去的文件核对不上：" + it.rel);
             }
             return new UpdateDone { ok = true, dir = dir, replaced = replaced.Count, added = added.Count, from = plan.from, to = plan.to, signal = plan.signal, readme = plan.readme };
@@ -193,7 +192,7 @@ internal static class Maint
             string rel = J.Str(r); if (string.IsNullOrEmpty(rel)) continue;
             string src = P(Path.Combine(dir, "files"), rel), dst = P(root, rel);
             Directory.CreateDirectory(Path.GetDirectoryName(dst));
-            string tmp = dst + ".rollback-tmp"; File.Copy(src, tmp, true); File.Move(tmp, dst, true);
+            DurableFile.Copy(src, dst);
         }
         foreach (var a in J.Items(J.Get(m, "added")))
         {
@@ -273,12 +272,10 @@ internal static class Maint
                     {
                         if (!File.Exists(f)) continue;
                         var raw = File.ReadAllBytes(f);
-                        if (raw.Length == 0 || SecureFile.IsProtected(raw)) continue;
-                        string text = SecureFile.ReadText(f);
-                        string tmp = f + ".enc-tmp";
-                        File.WriteAllBytes(tmp, SecureFile.Protect(text));
+                        if (DurableFile.IsBlank(raw) || SecureFile.IsProtected(raw)) continue;   // 坏文件 / 已加密的不动
+                        string text = SecureFile.Decode(raw, out _);
                         var mtime = File.GetLastWriteTimeUtc(f);
-                        File.Move(tmp, f, true);
+                        DurableFile.Write(f, SecureFile.Protect(text));
                         try { File.SetLastWriteTimeUtc(f, mtime); } catch { }
                         n++;
                     }
@@ -354,7 +351,8 @@ internal static class Maint
         var applied = new List<string>();
         try
         {
-            foreach (var f in files) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(stage, f))); File.Copy(Path.Combine(dir, f), Path.Combine(stage, f), true); }
+            // 先完整复制到暂存目录并落盘，再逐个改名放回（改名之后断电也不会留下全 0 的文件）
+            foreach (var f in files) DurableFile.Copy(Path.Combine(dir, f), Path.Combine(stage, f));
             foreach (var f in files) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, f))); File.Move(Path.Combine(stage, f), Path.Combine(root, f), true); applied.Add(f); }
             return new RestoreDone { restored = applied.Count, before = before.dir };
         }

@@ -103,14 +103,30 @@ internal sealed class AppLock
 
     Cfg Read()
     {
-        string raw;
-        try { raw = File.ReadAllText(file, Encoding.UTF8); }
+        string err;
+        try { return Parse(file); }   // 没有 lock.json = 没设锁
+        catch (Exception e) { err = e.Message; }
+        // 主文件坏了（多半是断电 / 强制关机留下的空文件）：用上一次保存前的那份（.bak）。还是你自己设的密码，不会因此解锁
+        Cfg c = null;
+        try { c = Parse(file + ".bak"); } catch { }
+        if (c == null) throw new Exception(err);
+        Log.Write("lock.json unreadable, restored from bak");
+        try { DurableFile.WriteText(file, ToJson(c)); } catch { }
+        return c;
+    }
+
+    // 文件不存在返回 null；读不了 / 内容不对抛出给用户看的提示
+    static Cfg Parse(string f)
+    {
+        byte[] raw;
+        try { raw = File.ReadAllBytes(f); }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
         catch { throw new Exception("无法读取 lock.json。请检查访问权限后重新打开指挥舱。"); }
         try
         {
-            var j = JsonNode.Parse(raw);
+            if (DurableFile.IsBlank(raw)) throw new Exception();
+            var j = JsonNode.Parse(Encoding.UTF8.GetString(raw).TrimStart('\uFEFF'));
             string salt = J.IsStr(J.Get(j, "salt")) ? J.Str(j, "salt") : null, hash = J.IsStr(J.Get(j, "hash")) ? J.Str(j, "hash") : null;
             if (salt == null || hash == null || !Js.Test("^[0-9a-f]{32}$", salt) || !Js.Test("^[0-9a-f]{64}$", hash)) throw new Exception();
             var am = J.Get(j, "autoMinutes");
@@ -120,27 +136,20 @@ internal sealed class AppLock
         catch { throw new Exception("lock.json 已损坏。请从 backups/daily 的有效备份恢复此文件，再打开指挥舱。"); }
     }
 
+    static string ToJson(Cfg c) => new JsonObject { ["v"] = 1, ["salt"] = c.salt, ["hash"] = c.hash, ["autoMinutes"] = c.autoMinutes, ["onSystemLock"] = c.onSystemLock }.ToJsonString(J.Pretty);
+
     void Commit(Cfg next)
     {
         if (next == null)
         {
             try { if (File.Exists(file)) File.Delete(file); }
             catch { throw new Exception("无法移除 lock.json，锁屏设置仍然有效。请检查程序目录权限。"); }
+            try { File.Delete(file + ".bak"); } catch { }   // 取消了锁：上一份也不留
         }
         else
         {
-            string tmp = file + ".tmp";
-            try
-            {
-                var o = new JsonObject { ["v"] = 1, ["salt"] = next.salt, ["hash"] = next.hash, ["autoMinutes"] = next.autoMinutes, ["onSystemLock"] = next.onSystemLock };
-                File.WriteAllText(tmp, o.ToJsonString(J.Pretty));
-                File.Move(tmp, file, true);
-            }
-            catch
-            {
-                try { File.Delete(tmp); } catch { }
-                throw new Exception("锁屏设置保存失败。请检查程序目录的写入权限和磁盘空间。");
-            }
+            try { DurableFile.WriteText(file, ToJson(next), keepBak: true); }   // 真正落盘后再替换，上一份留成 .bak
+            catch { throw new Exception("锁屏设置保存失败。请检查程序目录的写入权限和磁盘空间。"); }
         }
         cfg = next;
     }

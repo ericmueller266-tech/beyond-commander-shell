@@ -22,7 +22,7 @@ internal static partial class Core
             if (!exists(f))
             {   // 新分身还没有偏好文件：先建一个只含主题的
                 Directory.CreateDirectory(Path.GetDirectoryName(f));
-                File.WriteAllText(f, new JsonObject { ["browser"] = new JsonObject { ["theme"] = new JsonObject { ["color_scheme2"] = v, ["color_scheme"] = v } } }.ToJsonString(J.Opts), new UTF8Encoding(false));
+                DurableFile.WriteText(f, new JsonObject { ["browser"] = new JsonObject { ["theme"] = new JsonObject { ["color_scheme2"] = v, ["color_scheme"] = v } } }.ToJsonString(J.Opts));
                 return true;
             }
             var j = JsonNode.Parse(File.ReadAllText(f, Encoding.UTF8)) as JsonObject ?? throw new Exception("Preferences 格式不对");
@@ -30,7 +30,8 @@ internal static partial class Core
             if (browser["theme"] is not JsonObject theme) browser["theme"] = theme = new JsonObject();
             if (J.IsNum(theme["color_scheme2"]) && J.Num(theme["color_scheme2"]) == v && J.IsNum(theme["color_scheme"]) && J.Num(theme["color_scheme"]) == v) return true;
             theme["color_scheme2"] = v; theme["color_scheme"] = v;
-            File.WriteAllText(f, j.ToJsonString(J.Opts), new UTF8Encoding(false));
+            // 谷歌的偏好文件：先完整写好、落盘再替换（直接覆盖写到一半断电，分身的设置会被谷歌整个重置）
+            DurableFile.WriteText(f, j.ToJsonString(J.Opts));
             return true;
         }
         catch (Exception e) { log("chrome scheme", e.Message); return false; }

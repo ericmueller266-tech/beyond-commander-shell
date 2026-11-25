@@ -38,28 +38,52 @@ internal sealed class PatchStore
     {
         key = envKey; file = FileFor(envKey);
         data = new JsonObject();
-        bool plain = false;
-        try
+        bool plain = false, restored = false;
+        JsonObject root = null;
+        if (File.Exists(file))
         {
-            if (File.Exists(file) && JsonNode.Parse(SecureFile.ReadText(file, out plain)) is JsonObject root)
+            try { root = LoadRoot(file, out plain); }
+            catch (Exception e)
             {
-                migrated = J.IsTrue(J.Get(root, "migrated"));
-                migrateTries = (int)J.N0(root, "migrateTries");
-                migrateVersion = (int)J.N0(root, "migrateVersion");
-                if (J.Get(root, "items") is JsonObject items)
-                    foreach (var (k, v) in items.ToList()) data[k] = v?.DeepClone();
+                // 文件坏了：先留一份备查（不覆盖），再试上一次保存前的那份（.bak）
+                Log.Write("patch store unreadable", envKey, e.Message);
+                bool kept = false;
+                try { File.Copy(file, file + ".broken-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true); kept = true; } catch { }
+                try { root = LoadRoot(file + ".bak", out plain); restored = root != null; }
+                catch (Exception e2) { Log.Write("patch store bak unreadable", envKey, e2.Message); }
+                if (restored)
+                {
+                    Log.Write("patch store restored from bak", envKey);
+                    // 坏文件已经留了副本：删掉它，下次保存时 .bak 仍是这份完好的（不会被坏文件顶替）
+                    if (kept) { try { File.Delete(file); } catch { } }
+                }
+                else if (!envKey.EndsWith("#bubbles", StringComparison.Ordinal))
+                {
+                    string msg = e is SecureFile.UnreadableException
+                        ? "这个浏览器的翻译设置和客户跟进是在别的电脑或别的 Windows 账号上加密保存的，这里解不开，已重新开始（原文件已留存）。换电脑请用“资料与备份”页导出、再导入。"
+                        : "这个浏览器的翻译设置和客户跟进文件损坏了（多半是断电或强制关机），已重新开始（原文件已留存）。可以在设置里点“从备份恢复…”找回最近的自动备份。";
+                    Js.SetTimeout(() => Core.toast(msg, "warn"), 0);
+                }
             }
         }
-        catch (Exception e)
+        if (root != null)
         {
-            // 文件坏了：留一份备查，不覆盖
-            Log.Write("patch store unreadable", envKey, e.Message);
-            try { File.Copy(file, file + ".broken-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true); } catch { }
-            plain = false;
-            if (e is SecureFile.UnreadableException && !envKey.EndsWith("#bubbles", StringComparison.Ordinal))
-                Js.SetTimeout(() => Core.toast("这个浏览器的翻译设置和客户跟进是在别的电脑或别的 Windows 账号上加密保存的，这里解不开，已重新开始（原文件已留存）。换电脑请用“资料与备份”页导出、再导入。", "warn"), 0);
+            migrated = J.IsTrue(J.Get(root, "migrated"));
+            migrateTries = (int)J.N0(root, "migrateTries");
+            migrateVersion = (int)J.N0(root, "migrateVersion");
+            if (J.Get(root, "items") is JsonObject items)
+                foreach (var (k, v) in items.ToList()) data[k] = v?.DeepClone();
         }
-        if (plain) { Log.Write("patch store encrypt legacy", envKey); Dirty(); }   // 旧版明文：马上改存成加密的
+        if (plain) Log.Write("patch store encrypt legacy", envKey);
+        if (plain || restored) Dirty();   // 旧版明文 / 从 .bak 恢复的：马上按新格式写一份
+    }
+
+    // 读一个补丁数据文件：加密的先解密；空文件 / 全 0 字节 / 不是完整 JSON 都按坏文件抛出
+    static JsonObject LoadRoot(string f, out bool plain)
+    {
+        plain = false;
+        if (!File.Exists(f)) return null;
+        return JsonNode.Parse(SecureFile.ReadText(f, out plain)) as JsonObject ?? throw new IOException("不是有效的补丁数据");
     }
 
     public JsonObject Get(bool allKeys, IEnumerable<string> keys)
@@ -140,7 +164,13 @@ internal sealed class PatchStore
         foreach (var k in new[] { envKey, envKey + "#bubbles" })
         {
             if (all.TryGetValue(k, out var s)) { if (s.saveTimer != null) { Js.ClearTimeout(s.saveTimer); s.saveTimer = null; } try { s.writing.Wait(5000); } catch { } all.Remove(k); }
-            try { File.Delete(FileFor(k)); File.Delete(FileFor(k) + ".tmp"); } catch (Exception e) { Log.Write("patch store delete failed", k, e.Message); }
+            string f = FileFor(k);
+            try
+            {
+                foreach (var p in new[] { f, f + ".tmp", f + ".bak" }) File.Delete(p);
+                if (Directory.Exists(Dir)) foreach (var p in Directory.EnumerateFiles(Dir, Path.GetFileName(f) + ".broken-*")) File.Delete(p);
+            }
+            catch (Exception e) { Log.Write("patch store delete failed", k, e.Message); }
         }
     }
 
@@ -160,10 +190,8 @@ internal sealed class PatchStore
         {
             try
             {
-                Directory.CreateDirectory(Dir);
-                string tmp = target + ".tmp";
-                File.WriteAllBytes(tmp, SecureFile.Protect(json));   // 加密放在后台线程（几 MB 也只要几毫秒）
-                File.Move(tmp, target, true);
+                // 加密放在后台线程（几 MB 也只要几毫秒）；真正落盘后再替换，旧的一份留成 .bak（见 DurableFile）
+                DurableFile.Write(target, SecureFile.Protect(json), keepBak: true);
             }
             catch (Exception e) { Log.Write("patch store save failed", k, e.Message); }
         }, TaskScheduler.Default);
@@ -185,11 +213,10 @@ internal sealed class PatchStore
                 try
                 {
                     var raw = File.ReadAllBytes(f);
-                    if (raw.Length == 0 || SecureFile.IsProtected(raw)) continue;
-                    string text = SecureFile.ReadText(f);
+                    if (DurableFile.IsBlank(raw) || SecureFile.IsProtected(raw)) continue;   // 坏文件不动（打开时再按坏文件处理）
+                    string text = SecureFile.Decode(raw, out _);
                     JsonNode.Parse(text);   // 不是完整的 JSON 就不动它（读入时会按损坏处理）
-                    File.WriteAllBytes(f + ".tmp", SecureFile.Protect(text));
-                    File.Move(f + ".tmp", f, true);
+                    DurableFile.Write(f, SecureFile.Protect(text));
                     n++;
                 }
                 catch (Exception e) { Log.Write("patch store encrypt failed", Path.GetFileName(f), e.Message); }

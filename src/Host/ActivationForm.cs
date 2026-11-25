@@ -16,6 +16,18 @@ internal static class LicenseGate
         try { if (File.Exists(KeyPath)) existing = File.ReadAllText(KeyPath); } catch { }
         string why = "";
         if (!string.IsNullOrWhiteSpace(existing) && License.Verify(existing, out why) != null) return true;
+        // 授权文件坏了（断电留下的空文件等）：试上一次保存前的那份，有效就写回，不用客户重新输激活码
+        try
+        {
+            string bak = File.Exists(KeyPath + ".bak") ? File.ReadAllText(KeyPath + ".bak") : null;
+            if (!string.IsNullOrWhiteSpace(bak) && License.Verify(bak, out _) != null)
+            {
+                Log.Write("license key restored from bak");
+                try { DurableFile.WriteText(KeyPath, bak.Trim()); } catch { }
+                return true;
+            }
+        }
+        catch { }
 
         // 激活窗口放到单独的 STA 线程上跑。直接在主线程上 ShowDialog 会动到主线程的 COM 单元状态，
         // 之后 WebView2 初始化就报 RPC_E_CHANGED_MODE(0x80010106)、整个卡死——第一次装、激活后那一次必崩。
@@ -36,9 +48,7 @@ internal static class LicenseGate
     {
         try
         {
-            string tmp = KeyPath + ".tmp";
-            File.WriteAllText(tmp, code.Trim());
-            File.Move(tmp, KeyPath, true);
+            DurableFile.WriteText(KeyPath, code.Trim(), keepBak: true);   // 真正落盘后再替换，上一份留成 .bak
             return true;
         }
         catch (Exception e) { Log.Write("license save", e.Message); return false; }

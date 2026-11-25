@@ -28,6 +28,9 @@ try {
         # R81：引用里的中文不拦（引用的是对方已经看到的消息，否则没法单独回复对方发来的中文）
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-quote-chinese.patch')
         if ($LASTEXITCODE) { throw 'Signal quote Chinese patch does not match source bundle' }
+        # 客户跟进 / 备注写盘前先落盘（fsync）：断电或强制关机后不会留下全 0 字节的坏文件
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-durable-writes.patch')
+        if ($LASTEXITCODE) { throw 'Signal durable writes patch does not match source bundle' }
         foreach ($obsolete in 'src/device-name-guard.js','src/device-policy.json','src/test-device-policy.ps1','test/device-name-guard.test.mjs') {
             Remove-Item -LiteralPath (Join-Path $app $obsolete)
         }

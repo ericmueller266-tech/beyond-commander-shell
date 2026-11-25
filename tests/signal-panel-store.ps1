@@ -1,0 +1,89 @@
+﻿# Signal 面板读写账号 / 运行记录文件的测试：坏文件、全 0 字节（断电没写完）、空文件、用完好副本恢复。
+# 直接取 SignalPanel.ps1 里的函数来测（不启动面板），在 Windows PowerShell 5.1 上跑（和面板运行环境一样）。
+$ErrorActionPreference = 'Stop'
+$panel = (Resolve-Path 'payload/Signal-web/SignalPanel.ps1').Path
+$tokens = $null; $parseErrors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($panel, [ref]$tokens, [ref]$parseErrors)
+if ($parseErrors.Count) { throw ('SignalPanel.ps1 has syntax errors: ' + (($parseErrors | ForEach-Object { $_.Message }) -join '; ')) }
+$names = 'Write-Log', 'Read-JsonList', 'Read-LastGoodAccounts', 'Restore-Accounts', 'Write-AtomicText', 'Write-JsonList', 'Acquire-AccountsLock', 'Save-Accounts', 'Get-Accounts', 'Get-Runtime'
+$defs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $names -contains $n.Name }, $true))
+foreach ($name in $names) { if (-not ($defs | Where-Object { $_.Name -eq $name })) { throw "SignalPanel.ps1 no longer defines $name" } }
+foreach ($d in $defs) { . ([scriptblock]::Create($d.Extent.Text)) }
+
+$base = Join-Path ([IO.Path]::GetTempPath()) ('bt-panel-store-' + [Guid]::NewGuid().ToString('N'))
+$DataRoot = Join-Path $base 'SignalData'
+$storage = Join-Path $base 'signalwebapp'
+$ConfigPath = Join-Path $storage 'accounts.json'
+$RuntimePath = Join-Path $storage 'runtime.json'
+$LogPath = Join-Path $storage 'panel.log'
+New-Item -ItemType Directory -Force -Path $storage, (Join-Path $DataRoot 'Account2'), (Join-Path $DataRoot 'Account3') | Out-Null
+$script:fails = 0
+function Check($ok, $name) { if ($ok) { Write-Host "PASS $name" } else { Write-Host "FAIL $name"; $script:fails++ } }
+function Zero($path, $n) { [IO.File]::WriteAllBytes($path, (New-Object byte[] $n)) }
+function Broken($path) { @(Get-ChildItem -LiteralPath (Split-Path $path) -Filter ((Split-Path -Leaf $path) + '.broken-*')) }
+function LogText { if (Test-Path -LiteralPath $LogPath) { [IO.File]::ReadAllText($LogPath) } else { '' } }
+function Acct($name, $web, $cdp, $dir) { [pscustomobject]@{ name = $name; dataDir = $dir; webPort = $web; cdpPort = $cdp; showWindow = $false; autoStart = $true; note = '备注'; proxy = '' } }
+$two = @((Acct 'Account2' 7802 9302 (Join-Path $DataRoot 'Account2')), (Acct 'Account3' 7803 9303 (Join-Path $DataRoot 'Account3')))
+
+try {
+    # 1. runtime.json 全是 0 字节（客户电脑上“无效的 JSON 基元”就是这种）：当作空的、改写成 []、备份一份、记日志
+    Zero $RuntimePath 96
+    $r = @(Get-Runtime)
+    Check ($r.Count -eq 0) 'zero-filled runtime.json reads as empty'
+    Check ((([IO.File]::ReadAllText($RuntimePath)).Trim()) -eq '[]') 'zero-filled runtime.json rewritten as []'
+    Check ((Broken $RuntimePath).Count -eq 1) 'zero-filled runtime.json backed up once'
+    Check ((LogText) -match 'runtime\.json 内容损坏') 'runtime corruption logged'
+
+    # 2. runtime.json 是别的乱码
+    [IO.File]::WriteAllText($RuntimePath, '<html>oops</html>')
+    Start-Sleep -Milliseconds 1100   # 备份文件名精确到秒
+    Check (@(Get-Runtime).Count -eq 0) 'garbage runtime.json reads as empty'
+    Check ((([IO.File]::ReadAllText($RuntimePath)).Trim()) -eq '[]') 'garbage runtime.json rewritten'
+
+    # 3. 完好的 accounts.json：照常读；旧版没有完好副本 → 第一次读成功时补一份
+    Write-JsonList $ConfigPath $two
+    $a = @(Get-Accounts)
+    Check ($a.Count -eq 2 -and $a[0].name -eq 'Account2' -and $a[1].note -eq '备注') 'valid accounts.json reads'
+    Check (Test-Path -LiteralPath ($ConfigPath + '.last-good')) 'last-good copy seeded on first good read'
+
+    # 4. accounts.json 全是 0 字节：用完好副本恢复，并写回主文件
+    Zero $ConfigPath 300
+    $a = @(Get-Accounts)
+    Check ($a.Count -eq 2 -and $a[1].name -eq 'Account3') 'zero-filled accounts.json restored from last-good'
+    $back = @(([IO.File]::ReadAllText($ConfigPath)) | ConvertFrom-Json)
+    if ($back.Count -eq 1 -and $back[0] -is [System.Array]) { $back = @($back[0]) }
+    Check ($back.Count -eq 2) 'restored accounts written back to accounts.json'
+    Check ((LogText) -match '完好副本恢复') 'accounts restore logged'
+
+    # 5. accounts.json 变成空文件（0 字节）：同样恢复，不当成“没有账号”
+    [IO.File]::WriteAllBytes($ConfigPath, (New-Object byte[] 0))
+    Check (@(Get-Accounts).Count -eq 2) 'empty accounts.json restored from last-good'
+
+    # 6. 只有一个账号：保存、弄坏、恢复后仍是一个账号（PowerShell 会把单元素数组拆开）
+    Save-Accounts @($two[0])
+    Zero $ConfigPath 120
+    $a = @(Get-Accounts)
+    Check ($a.Count -eq 1 -and $a[0].name -eq 'Account2') 'single-account last-good restore'
+
+    # 7. 完好副本里的数据目录不在当前数据目录下（迁移过存储位置）：不能用它恢复，报出文件名
+    Write-JsonList ($ConfigPath + '.last-good') @((Acct 'Account9' 7809 9309 'C:\Elsewhere\Account9'))
+    Zero $ConfigPath 120
+    $msg = ''
+    try { Get-Accounts | Out-Null } catch { $msg = $_.Exception.Message }
+    Check ($msg -match 'accounts\.json 内容损坏' -and $msg -match '\.broken-') 'stale last-good rejected; error names the file'
+    # 同一个坏文件反复读：只备份一次
+    $before = (Broken $ConfigPath).Count
+    foreach ($i in 1..3) { try { Get-Accounts | Out-Null } catch { } }
+    Check ((Broken $ConfigPath).Count -eq $before) 'same broken file is backed up only once'
+
+    # 8. 写文件：内容完全一致、UTF-8 无 BOM、替换已有文件、不留临时文件
+    $f = Join-Path $storage 'atomic.json'
+    Write-AtomicText $f '{"a":"中文"}'
+    Write-AtomicText $f '{"b":"第二次"}'
+    $bytes = [IO.File]::ReadAllBytes($f)
+    Check (($bytes[0] -ne 0xEF) -and ([Text.Encoding]::UTF8.GetString($bytes) -eq '{"b":"第二次"}')) 'atomic write: exact UTF-8 content, no BOM, replaces'
+    Check (@(Get-ChildItem -LiteralPath $storage -Filter 'atomic.json.*').Count -eq 0) 'atomic write leaves no temp files'
+}
+finally { Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue }
+if ($script:fails) { throw "$($script:fails) Signal panel store test(s) failed" }
+Write-Host 'ALL PASS'
