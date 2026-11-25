@@ -1000,7 +1000,7 @@ html #bt-translation-productivity.bt-productivity{--bp-bg:var(--ds-surface);--bp
 
         if (!displayName) {
             const waNoId = CRM_SITE==='wa' && !!document.querySelector('#main header') && Date.now() >= waReadyAt;
-            const empty = make('div', CRM_SITE==='tn'?'未识别到这个 TextNow 对话的号码或会话编号。为避免同名串档，可在「查看所有客户」中查找旧记录。':CRM_SITE!=='wa'?'请先打开一个聊天':!document.querySelector('#main header')?'请先打开一个聊天':waNoId?'这个聊天没有读到客户编号（WhatsApp 页面里找不到号码）。可以先按聊天名称建档，或复制诊断信息发给 AI。':'正在确认会话编号…', body);
+            const empty = make('div', CRM_SITE==='tn'?'未识别到这个 TextNow 对话的号码或会话编号。为避免同名串档，可在「查看所有客户」中查找旧记录。':CRM_SITE!=='wa'?'请先打开一个聊天':!document.querySelector('#main header')?'请先打开一个聊天':waNoId?'这个聊天没有读到客户编号（WhatsApp 页面里找不到号码）。可以先按聊天名称建档，或复制诊断信息发给客服。':'正在确认会话编号…', body);
             if (waNoId) {
                 const label = waLabel();
                 if (btWaDiagLogged !== label) { btWaDiagLogged = label; btLog('客户识别', '没读到 WhatsApp 客户编号\n' + waDiagnostics()); }
@@ -1009,7 +1009,7 @@ html #bt-translation-productivity.bt-productivity{--bp-bg:var(--ds-surface);--bp
                     bind.title='以后打开同名聊天会自动显示这份资料；改了聊天名称后需要重新建档';
                     bind.onclick=()=>{waNameBind={...waNameBind,[label]:true};chrome.storage.local.set({[WA_BIND_KEY]:waNameBind}).catch(()=>{});waKeyMemo={root:null,quick:'',key:''};waEvidence='';refresh();setTimeout(refresh,900);};
                 }
-                const diag=make('button','复制识别诊断（发给 AI）',body);diag.type='button';diag.className='crm-btn secondary crm-block';
+                const diag=make('button','复制识别诊断（发给客服）',body);diag.type='button';diag.className='crm-btn secondary crm-block';
                 diag.onclick=async()=>{
                     const value=waDiagnostics(); diag.disabled=true;
                     let copied=false;
@@ -1017,7 +1017,7 @@ html #bt-translation-productivity.bt-productivity{--bp-bg:var(--ds-surface);--bp
                     if (!diag.isConnected) return;
                     waDiagText=value; waDiagCopied=copied; refresh();
                 };
-                if (waDiagText) { diag.textContent=waDiagCopied?'已复制，可直接粘贴发给 AI':'复制失败，可选中下方诊断文字手动复制'; const pre=make('pre',waDiagText,body);pre.style.cssText='white-space:pre-wrap;font-size:11px;max-height:220px;overflow:auto;margin-top:8px;user-select:text'; }
+                if (waDiagText) { diag.textContent=waDiagCopied?'已复制，可以直接粘贴发给客服':'复制失败，可选中下方诊断文字手动复制'; const pre=make('pre',waDiagText,body);pre.style.cssText='white-space:pre-wrap;font-size:11px;max-height:220px;overflow:auto;margin-top:8px;user-select:text'; }
             }
             const view=make('button','查看所有客户',body);view.type='button';view.className='crm-btn crm-block';view.onclick=showContactList;
             const backup=make('button','导出全部客户备份',body);backup.type='button';backup.className='crm-btn secondary crm-block';backup.onclick=()=>exportData();

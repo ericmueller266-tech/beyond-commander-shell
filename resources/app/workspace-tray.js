@@ -23,7 +23,7 @@ function createWorkspaceTray({ window, stopping, create, buildMenu, hideMembers,
     try {
       if (!tray || tray.isDestroyed()) {
         tray = create();
-        tray.setToolTip('Beyond 出海指挥舱');
+        tray.setToolTip('出海指挥舱');
         tray.setContextMenu(buildMenu([
           { label: '打开指挥舱', click: restore },
           { type: 'separator' },

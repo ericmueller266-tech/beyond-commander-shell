@@ -64,7 +64,7 @@
     } else {
       const prof = snap?.profile || {};
       const guess = prof.path || prof.profilePath || prof.dir || '';
-      const where = guess ? guess + '\\Local Extension Settings\\' + snap.extensionId : '%LOCALAPPDATA%\\BeyondTranslator-Test\\User Data\\<配置名>\\Local Extension Settings\\' + (snap?.extensionId || '');
+      const where = guess ? guess + '\\Local Extension Settings\\' + snap.extensionId : '浏览器的用户数据文件夹\\<配置名>\\Local Extension Settings\\' + (snap?.extensionId || '');
       box.append(location('网页平台资料', webDesc + (panel ? '' : ' 打开 Signal 账号面板后，这里会显示准确路径。') + ' 当前占用约 ' + fmtBytes(snap?.bytes) + '。', guess ? where : '', guess ? null : el('div', 'path', where)));
     }
     if (panel) {

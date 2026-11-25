@@ -1263,7 +1263,7 @@ function createBTComposerAdapter() {
     function refreshWebSessionControls(){refreshCustomLanes();syncBar();if(barTone)barTone.value=cfg.tone;paintWebEnvironment();}
     function applyWebSessionPreferences(){if(!webChatKey())return;msgListCache=null;msgListTime=0;Object.assign(cfg,chatPreferences(cfg.workbench,environmentScope(),webChatKey()));lastWebPreference=JSON.stringify(normalizeChatPreferences(cfg));configRev++;review=null;productivity?.invalidate();cancelConfirm();refreshWebSessionControls();}
     function webLabel(){return __btContextInfo.label||labelFor(cfg.workbench,environmentScope(),__btContextInfo.identified?'当前工作区':'工作区未识别');}
-    function paintWebEnvironment(){const label=webLabel(),language=LANGS.find(([id])=>id===cfg.lang)?.[1]||cfg.lang;if(rail){rail.dataset.workspaceColor=label.color;const brand=rail.querySelector('.bt-rail-brand');if(brand)brand.title='Beyond Translator UI '+BT_UI_VERSION+' · '+label.title+' · 发送语言：'+language;}if(bar){bar.dataset.workspaceColor=label.color;const n=bar.querySelector('.bt-ws-name');if(n)n.textContent=label.title;}if(tab){tab.dataset.color=label.color;tab.title='展开侧边栏 · '+label.title+' · '+language;}paintStripInfo();}
+    function paintWebEnvironment(){const label=webLabel(),language=LANGS.find(([id])=>id===cfg.lang)?.[1]||cfg.lang;if(rail){rail.dataset.workspaceColor=label.color;const brand=rail.querySelector('.bt-rail-brand');if(brand)brand.title='出海指挥舱 翻译补丁 '+BT_UI_VERSION+' · '+label.title+' · 发送语言：'+language;}if(bar){bar.dataset.workspaceColor=label.color;const n=bar.querySelector('.bt-ws-name');if(n)n.textContent=label.title;}if(tab){tab.dataset.color=label.color;tab.title='展开侧边栏 · '+label.title+' · '+language;}paintStripInfo();}
     const sharedLibrary=new TranslationLibraryClient(async payload=>{const result=await chrome.runtime.sendMessage({channel:'__bt_translation_library_v46',request:payload});if(!result?.ok)throw Error(result?.error||'本机统一库未连接');return result.value;},cfg.workbench.sharedRevision);
     async function mergeWebLibrary(deletedId=null){if(typeof deletedId==='string')dropPendingWebShared(deletedId);await flushPendingProfiles(cfg,sharedLibrary);const result=applyLibraryState(cfg,sharedLibrary.state);if(!result.changed)return;const old=cfg;cfg=result.next;if(!await saveCfg(result.affectsActive)){cfg=old;throw Error('统一配置已读取，但本页保存失败');}refreshWebSessionControls();}
     function dropPendingWebShared(id){const pending={...cfg.workbench.pendingShared};delete pending[id];cfg={...cfg,workbench:{...cfg.workbench,pendingShared:pending}};}
@@ -2375,7 +2375,7 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
             n.append(title, body, row); document.body.append(n);
         }
         n.firstChild.textContent = '⚠ 已禁止发送：' + name + ' 可能改版了';
-        n.children[1].textContent = reason + '。为防止中文原文直接发给客户，这次没有发出去。请更新翻译器到最新版本；更新前可以点“导出错误日志”，把文件发给 AI。';
+        n.children[1].textContent = reason + '。为防止中文原文直接发给客户，这次没有发出去。请把出海指挥舱更新到最新版本；更新前可以点“导出错误日志”，把文件发给客服。';
         n.hidden = false;
     }
     document.addEventListener('bt-site-changed-v1', e => {
@@ -3501,7 +3501,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
             const url = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/plain;charset=utf-8' }));
             const a = make('a', null, ui); a.href = url; a.download = '出海指挥舱-错误日志-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.txt';
             a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-            notify('日志已导出（' + n + ' 条），在浏览器的下载文件夹里，直接把文件发给 AI 即可');
+            notify('日志已导出（' + n + ' 条），在浏览器的下载文件夹里，把文件发给客服就行');
         } catch (e) { notify('导出日志失败：' + e.message); }
     }
     async function btClearLog() {
@@ -3631,8 +3631,8 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         check('livePreview', '边打边翻译', '停止打字约半秒就在输入框上方显示译文；按 Enter 时直接使用，几乎不用等。', true, () => { clearPreview(); schedulePreview(); });
         make('h4', '版本与问题反馈', bar);
         const about = make('div', null, bar); about.className = 'bt-about';
-        make('b', 'Beyond Translator · UI ' + BT_UI_VERSION, about);
-        make('small', '遇到问题时点“导出错误日志”，把下载的文件发给 AI。日志只在你点导出时才离开电脑，密钥会自动隐藏。', about);
+        make('b', '出海指挥舱 翻译补丁 ' + BT_UI_VERSION, about);
+        make('small', '遇到问题时点“导出错误日志”，把下载的文件发给客服。日志只在你点导出时才离开电脑，密钥会自动隐藏。', about);
         const aboutBtns = make('div', null, about); aboutBtns.className = 'bt-about-btns';
         button('导出错误日志', aboutBtns, () => btExportLog()).className = 'bt-primary';
         button('导出页面结构', aboutBtns, () => btExportStructure()).title = '消息翻译不工作、网站改版时用：只导出页面结构，不含聊天内容';
