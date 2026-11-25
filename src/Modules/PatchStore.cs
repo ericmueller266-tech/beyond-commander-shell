@@ -155,16 +155,6 @@ internal sealed class PatchStore
         if (wait) { try { writing.Wait(5000); } catch { } }
     }
 
-    // 分身被删除：数据文件改名留档（不再加载；同名新分身不会看到旧的 API Key 和客户资料）
-    public static void Retire(string envKey)
-    {
-        foreach (var k in new[] { envKey, envKey + "#bubbles" })
-        {
-            if (all.TryGetValue(k, out var s)) { if (s.saveTimer != null) { Js.ClearTimeout(s.saveTimer); s.saveTimer = null; } s.Save(true); all.Remove(k); }
-            string f = FileFor(k);
-            try { if (File.Exists(f)) File.Move(f, f + ".deleted-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true); } catch (Exception e) { Log.Write("patch store retire failed", k, e.Message); }
-        }
-    }
 
     // 退出时：没写完的马上写
     public static void FlushAll()

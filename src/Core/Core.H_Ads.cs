@@ -520,7 +520,6 @@ internal static partial class Core
             if (!string.Equals(Path.GetFullPath(profilesRoot()).TrimEnd('\\'), root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || current == null || current != identity) throw new Exception("目录状态已改变，请重新选择分身。");
             if (!Shell.Trash(dir)) throw new Exception("未能移入系统回收站。请检查磁盘和占用该分身的 Chrome 窗口。");
             forgetOpen(key);
-            PatchStore.Retire(key);   // R81：补丁数据也收起来
             config.ordinaryChrome = config.ordinaryChrome.Where(k => k != key).ToList();
             config.aliases.Remove(key); config.notes.Remove(key); config.icons.Remove(key); config.groupOf.Remove(key);
             config.pinnedTabs.Remove(key); config.mutedBrowsers = config.mutedBrowsers.Where(k => k != key).ToList(); config.bgModes?.Remove(key); config.autoLaunch.Remove(key);
