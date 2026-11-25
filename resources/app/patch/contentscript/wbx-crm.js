@@ -1219,8 +1219,9 @@ html #bt-translation-productivity.bt-productivity{--bp-bg:var(--ds-surface);--bp
         // —— 全部客户的备份（资料只存在本机，请定期备份）——
         const backup = make('details', null, body);
         backup.className = 'crm-backup';
-        try{backup.open=localStorage.getItem('bt.crm.backup-open')==='1';}catch{}
-        backup.addEventListener('toggle',()=>{try{localStorage.setItem('bt.crm.backup-open',backup.open?'1':'0');}catch{}});
+        // 不再把展开状态写进网站自己的 localStorage（网站能看到这个键）：存到补丁自己的存储
+        chrome.storage.local.get('bt:crm:backup-open').then(r=>{backup.open=r['bt:crm:backup-open']===true;}).catch(()=>{});
+        backup.addEventListener('toggle',()=>{chrome.storage.local.set({'bt:crm:backup-open':backup.open}).catch(()=>{});});
         make('summary', '全部客户 · 备份与导入', backup);
         for (const [text, fn] of [['导出全部备份', () => exportData()], ['导入全部备份', importData], ['查看所有客户', showContactList]]) {
             const b = make('button', text, backup);

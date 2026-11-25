@@ -62,6 +62,9 @@ function patchSettings(current, base, next) {
 }
 let archiveDb;
 function bubbleHistory(origin,mode,key,value){
+ // 注入版：这段代码在聊天网页的隔离环境里运行，IndexedDB 会是网站自己的（网站能看到）。改存到指挥舱。
+ const rt=globalThis.__btRuntime;
+ if(rt&&rt.host)return rt.host('bubble',{origin:String(origin),mode,key:key==null?null:String(key),value:value==null?null:String(value)});
  if(!archiveDb)archiveDb=new Promise((resolve,reject)=>{
    const req=indexedDB.open('beyond-bubble-history',1);
    req.onupgradeneeded=()=>req.result.createObjectStore('messages');
