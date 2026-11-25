@@ -240,7 +240,7 @@
        catch(e){waiting.delete(id);clearTimeout(timer);reject(e);}
      });
      if(result?.ok===false)throw Object.assign(Error(result.error||'媒体服务未完成请求'),{serviceReply:true});
-     if(result?.ok!==true)throw Error('媒体扩展后台未应答');
+     if(result?.ok!==true)throw Error('媒体服务没有响应，请刷新网页后再试');
      return result.value;
    }
    function resetPreview(){view++;formatBusy=false;preview.querySelector('video')?.pause();preview.replaceChildren();preview.hidden=true;if(playerUrl){URL.revokeObjectURL(playerUrl);playerUrl=null;}grid.hidden=false;}

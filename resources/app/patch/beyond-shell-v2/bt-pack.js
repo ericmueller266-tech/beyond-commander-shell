@@ -57,7 +57,7 @@
   }
 
   function validate(pack) {
-    if (!object(pack) || pack.format !== FORMAT) throw new Error('这不是 Beyond Translator 资料包');
+    if (!object(pack) || pack.format !== FORMAT) throw new Error('这不是出海指挥舱的资料包');
     if (pack.version !== VERSION) throw new Error('资料包版本不受支持，请更新软件后再导入');
     if (pack.crm !== undefined && !object(pack.crm)) throw new Error('资料包中的客户资料格式错误');
     if (pack.settings !== undefined) {

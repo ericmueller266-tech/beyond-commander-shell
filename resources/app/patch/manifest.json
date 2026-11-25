@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Beyond 翻译补丁",
+  "name": "出海指挥舱 翻译补丁",
   "version": "6.1.34",
-  "description": "Beyond 出海工作台随浏览器自动加载的翻译与客户跟进补丁。",
+  "description": "出海指挥舱的翻译、中文拦截与客户跟进补丁。",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAgwOMHfn51YXwVTmC0K2NKyGyeqe4+S2ToIRcHYcsQY3Uwa9xnJoIvKY69wEQWbKQdRtkgPEgw41AXoGcWAgPUwIQy4Gp8A5lLEqw/RGErm9OoTjrrEoA4byY1EtBD+nf2hf2lEADvuxH7VvIZK2wgHpfJW90+AunAKekw9HHH+c23BlT1TgapR+iejmOSViT9vWdeaBRSXvjynQQmUTVdj4LaP/1H5U6iG/HqGgDRPMIimqQgI4gQSgAkp7Ud1UHDJnR/C2sFi/9FuzrHLxUFnvM2B+Aq9D4A9TNTgbREDWtauDj+PYbTKcbTHi1PLWJ2fBBmCBv+5za+bW0+U2AWQIDAQAB",
   "icons": {
     "16": "icons/icon-16.png",

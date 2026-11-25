@@ -297,7 +297,7 @@ function exportProductivity(value){const p=normalizeProductivity(value);return J
 function mergeProductivity(current,raw){
  const out=normalizeProductivity(current);if(typeof raw!=='string'||new TextEncoder().encode(raw).length>1048576)throw Error('请选择不超过 1 MB 的工具备份');
  let data;try{data=JSON.parse(raw);}catch{throw Error('备份不是有效 JSON');}
- if(data?.format!=='beyond-translation-tools'||data.version!==1||!Array.isArray(data.phrases)||!Array.isArray(data.terms))throw Error('不是 Beyond Translator 工具备份');const incoming=normalizeProductivity(data);let added=0,skipped=0;
+ if(data?.format!=='beyond-translation-tools'||data.version!==1||!Array.isArray(data.phrases)||!Array.isArray(data.terms))throw Error('这不是出海指挥舱的术语 / 快捷回复备份文件');const incoming=normalizeProductivity(data);let added=0,skipped=0;
  for(const kind of ['phrases','terms']){const key=r=>JSON.stringify(kind==='phrases'?[r.title,r.body,r.group]:[r.source.toLowerCase(),r.target,r.language]),ids=new Set(out[kind].map(r=>r.id)),content=new Set(out[kind].map(key));for(const r of incoming[kind]){if(ids.has(r.id)||content.has(key(r))){skipped++;continue;}out[kind].push(r);ids.add(r.id);content.add(key(r));added++;}}
  return{data:normalizeProductivity(out),added,skipped};
 }
@@ -402,7 +402,7 @@ function createProductivityTools({parent=document.body,getValue,setValue,getCont
  let active='phrases',context='',previousFocus=null,editor=null,query='',saving=false,watcher=null,reviewWasVisible=false;const tabs={};
  for(const [id,title]of [['phrases','常用回复'],['terms','术语库'],['review','译文核对'],...extraTabs.map(t=>[t.id,t.label])])tabs[id]=button(title,nav,()=>{active=id;editor=null;query='';render();});
  const value=()=>normalizeProductivity(getValue()||{}),message=(text,error=false)=>{status.textContent=text;status.style.color=error?'#df785a':'';if(error)notify(text);};
- const exportButton=button('导出回复与术语',foot,()=>{try{const url=URL.createObjectURL(new Blob([exportProductivity(value())],{type:'application/json'})),a=make('a',undefined,root);a.href=url;a.download='Beyond-Translation-Tools.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);message('备份仅包含回复和术语，不包含密钥或聊天缓存');}catch(e){message(e.message,true);}});
+ const exportButton=button('导出回复与术语',foot,()=>{try{const url=URL.createObjectURL(new Blob([exportProductivity(value())],{type:'application/json'})),a=make('a',undefined,root);a.href=url;a.download='出海指挥舱-术语与快捷回复.json';a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);message('备份仅包含回复和术语，不包含密钥或聊天缓存');}catch(e){message(e.message,true);}});
  const file=make('input',undefined,foot);file.type='file';file.hidden=true;file.style.display='none';file.accept='.json,application/json';file.setAttribute('aria-label','导入回复与术语备份');const importButton=button('导入',foot,()=>file.click());file.onchange=async()=>{try{const f=file.files?.[0];if(!f)return;if(f.size>1048576)throw Error('请选择不超过 1 MB 的备份');const r=mergeProductivity(value(),await f.text());if(await persist(r.data)){editor=null;render();message('已合并 '+r.added+' 条，跳过 '+r.skipped+' 条重复项');}}catch(e){message(e.message,true);}finally{file.value='';}};
  async function persist(next){if(saving)return false;saving=true;root.setAttribute('aria-busy','true');for(const b of root.querySelectorAll('button'))b.disabled=true;try{if(await setValue(normalizeProductivity(next))===false)throw Error('保存失败，原有数据保留');return true;}catch(e){message(e.message,true);return false;}finally{saving=false;root.removeAttribute('aria-busy');for(const b of root.querySelectorAll('button'))b.disabled=false;}}
  function field(label,where,text='',multi=false,max=8000){const l=make('label',label,where),n=make(multi?'textarea':'input',undefined,l);n.value=text;n.maxLength=max;n.setAttribute('aria-label',label);return n;}
@@ -1218,7 +1218,7 @@ function createBTComposerAdapter() {
         const el = sync(target);
         changed();
         if (!el || !leaksChinese(value(el))) return notify('请先在聊天框输入要确认的中文正文。');
-        if (!strictGuardReady() || composing || writing || outgoing || needsReview()) return notify('发送保护或草稿尚未就绪。');
+        if (!strictGuardReady() || composing || writing || outgoing || needsReview()) return notify('发送保护还在准备，或输入框里的译文还没处理完，请稍等一下再发送。');
         const button = buttonFor(el);
         if (!button || editors().length !== 1) return notify('无法确认唯一的聊天输入框和发送按钮。');
         manualDraft = {button, snapshot:snapshot(el), clicked:false, submitted:false};
@@ -1263,7 +1263,7 @@ function createBTComposerAdapter() {
     function refreshWebSessionControls(){refreshCustomLanes();syncBar();if(barTone)barTone.value=cfg.tone;paintWebEnvironment();}
     function applyWebSessionPreferences(){if(!webChatKey())return;msgListCache=null;msgListTime=0;Object.assign(cfg,chatPreferences(cfg.workbench,environmentScope(),webChatKey()));lastWebPreference=JSON.stringify(normalizeChatPreferences(cfg));configRev++;review=null;productivity?.invalidate();cancelConfirm();refreshWebSessionControls();}
     function webLabel(){return __btContextInfo.label||labelFor(cfg.workbench,environmentScope(),__btContextInfo.identified?'当前工作区':'工作区未识别');}
-    function paintWebEnvironment(){const label=webLabel(),language=LANGS.find(([id])=>id===cfg.lang)?.[1]||cfg.lang;if(rail){rail.dataset.workspaceColor=label.color;const brand=rail.querySelector('.bt-rail-brand');if(brand)brand.title='Beyond Translator UI '+BT_UI_VERSION+' · '+label.title+' · 发送语言：'+language;}if(bar){bar.dataset.workspaceColor=label.color;const n=bar.querySelector('.bt-ws-name');if(n)n.textContent=label.title;}if(tab){tab.dataset.color=label.color;tab.title='展开 Beyond 侧边栏 · '+label.title+' · '+language;}paintStripInfo();}
+    function paintWebEnvironment(){const label=webLabel(),language=LANGS.find(([id])=>id===cfg.lang)?.[1]||cfg.lang;if(rail){rail.dataset.workspaceColor=label.color;const brand=rail.querySelector('.bt-rail-brand');if(brand)brand.title='Beyond Translator UI '+BT_UI_VERSION+' · '+label.title+' · 发送语言：'+language;}if(bar){bar.dataset.workspaceColor=label.color;const n=bar.querySelector('.bt-ws-name');if(n)n.textContent=label.title;}if(tab){tab.dataset.color=label.color;tab.title='展开侧边栏 · '+label.title+' · '+language;}paintStripInfo();}
     const sharedLibrary=new TranslationLibraryClient(async payload=>{const result=await chrome.runtime.sendMessage({channel:'__bt_translation_library_v46',request:payload});if(!result?.ok)throw Error(result?.error||'本机统一库未连接');return result.value;},cfg.workbench.sharedRevision);
     async function mergeWebLibrary(deletedId=null){if(typeof deletedId==='string')dropPendingWebShared(deletedId);await flushPendingProfiles(cfg,sharedLibrary);const result=applyLibraryState(cfg,sharedLibrary.state);if(!result.changed)return;const old=cfg;cfg=result.next;if(!await saveCfg(result.affectsActive)){cfg=old;throw Error('统一配置已读取，但本页保存失败');}refreshWebSessionControls();}
     function dropPendingWebShared(id){const pending={...cfg.workbench.pendingShared};delete pending[id];cfg={...cfg,workbench:{...cfg.workbench,pendingShared:pending}};}
@@ -1647,7 +1647,7 @@ function createBTComposerAdapter() {
             await failFlush();
             const all = await chrome.storage.local.get(null), pad = n => String(n).padStart(2, '0'), d = new Date();
             const LANE = { draft: '输入', bubble: '消息', reverse: '回翻' };
-            const lines = ['Beyond Translator 翻译失败记录（不含聊天内容）', '版本：UI ' + BT_UI_VERSION, '导出时间：' + d.toLocaleString('zh-CN'), '导出页面：' + location.host,
+            const lines = ['出海指挥舱 翻译失败记录（不含聊天内容）', '版本：UI ' + BT_UI_VERSION, '导出时间：' + d.toLocaleString('zh-CN'), '导出页面：' + location.host,
                 '本站设置：输入=' + cfg.draft + ' 消息=' + cfg.bubble + ' 回翻=' + cfg.reverse + ' 发送语言=' + cfg.lang,
                 '说明：每条 = 时间、哪一类、选的通道、翻成什么语言、原文是否含中文和字数、结果；下面缩进的是每一步没成的原因。', ''];
             let n = 0;
@@ -1662,7 +1662,7 @@ function createBTComposerAdapter() {
             }
             if (!n) lines.push('（暂无失败记录）');
             const url = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/plain;charset=utf-8' }));
-            const a = make('a', null, ui); a.href = url; a.download = 'Beyond-translate-failures-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.txt';
+            const a = make('a', null, ui); a.href = url; a.download = '出海指挥舱-翻译失败记录-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.txt';
             a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
             notify('翻译失败记录已导出（' + n + ' 条），在浏览器的下载文件夹里');
         } catch (e) { notify('导出失败记录失败：' + e.message); }
@@ -1981,13 +1981,13 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
                         } else {
                             out = data.choices?.[0]?.message?.content;
                         }
-                        if (typeof out !== 'string' || !out.trim()) throw Error('接口未返回有效内容');
+                        if (typeof out !== 'string' || !out.trim()) throw Error('翻译服务没有返回译文');
                         // 只清洗 AI 通道的输出；谷歌 / DeepL 的结果原样使用
                         out = (!isReply && p && p.provider !== 'deepl') ? cleanTranslation(out) : out.trim();
                         finish(t, null, out);
                     } catch (e) { finish(t, e); }
                 },
-                onerror: () => finish(t, Error('网络请求失败')),
+                onerror: () => finish(t, Error('连不上翻译服务（请检查网络或代理）')),
                 ontimeout: timeout,
                 onabort: () => finish(t, Error('已取消'))
             });
@@ -2304,7 +2304,7 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
                     observed = value(el); editRev++; translated = null;
                     recoveryText.value = result; recovery.hidden = false;
                 }
-                notify('未成功写入：' + e.message);
+                notify('译文没有填进输入框：' + String(e.message || '').replace(/[。.]+$/, '') + '。再按一次 Enter 重试，或在右侧“翻译”里换一个通道。');
             }
             lastOriginal = null;
         } finally {
@@ -3467,7 +3467,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         };
         genericList();
         walk(document.body, 0);
-        const head = ['Beyond Translator 页面结构（不含聊天内容）', '版本：UI ' + BT_UI_VERSION, '网站：' + location.hostname + location.pathname.replace(/\d{3,}/g, '#').slice(0, 60),
+        const head = ['出海指挥舱 页面结构（不含聊天内容）', '版本：UI ' + BT_UI_VERSION, '网站：' + location.hostname + location.pathname.replace(/\d{3,}/g, '#').slice(0, 60),
             '时间：' + new Date().toLocaleString('zh-CN'), '窗口：' + innerWidth + 'x' + innerHeight, '已识别消息：' + candidates().size + ' 条　已翻译：' + records.size + ' 条',
             '说明：T12中L = 这里有 12 个字（含中文和英文），文字内容不导出。', ''];
         return head.concat(lines.slice(0, max)).join('\n');
@@ -3478,16 +3478,16 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
             // 和“导出错误日志”同样的写法：BOM + Windows 换行（记事本直接能看中文），英文文件名
             const url = URL.createObjectURL(new Blob(['\ufeff' + text.replace(/\n/g, '\r\n')], { type: 'text/plain;charset=utf-8' }));
             const a = make('a', null, ui); a.href = url;
-            a.download = 'Beyond-page-structure-' + location.hostname.replace(/^www\./, '') + '-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.txt';
+            a.download = '出海指挥舱-页面结构-' + location.hostname.replace(/^www\./, '') + '-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.txt';
             a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-            notify('页面结构已导出（不含聊天内容），把下载的文件发给维护人员');
+            notify('页面结构已导出（不含聊天内容），请把下载的文件发给客服');
         } catch (e) { notify('导出页面结构失败：' + e.message); }
     }
     async function btExportLog() {
         try {
             await btLogFlush();
             const all = await chrome.storage.local.get(null), pad = n => String(n).padStart(2, '0'), d = new Date();
-            const lines = ['Beyond Translator 错误日志', '版本：UI ' + BT_UI_VERSION, '导出时间：' + d.toLocaleString('zh-CN'), '浏览器：' + navigator.userAgent,
+            const lines = ['出海指挥舱 错误日志', '版本：UI ' + BT_UI_VERSION, '导出时间：' + d.toLocaleString('zh-CN'), '浏览器：' + navigator.userAgent,
                 '屏幕：' + screen.width + 'x' + screen.height + '　窗口：' + innerWidth + 'x' + innerHeight, '导出页面：' + location.host,
                 '本站设置：输入=' + cfg.draft + ' 消息=' + cfg.bubble + ' 回翻=' + cfg.reverse + ' 发送语言=' + cfg.lang + ' 回车=' + cfg.sendMode + ' 边打边译=' + (cfg.livePreview !== false) + ' 中文拦截=' + (hanConfirm ? '逐条确认' : '已开启') + '' + ' 侧边栏收起=' + !!cfg.barCollapsed, ''];
             let n = 0;
@@ -3499,7 +3499,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
             }
             if (!n) lines.push('（暂无错误记录）');
             const url = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/plain;charset=utf-8' }));
-            const a = make('a', null, ui); a.href = url; a.download = 'Beyond-error-log-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.txt';
+            const a = make('a', null, ui); a.href = url; a.download = '出海指挥舱-错误日志-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.txt';
             a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
             notify('日志已导出（' + n + ' 条），在浏览器的下载文件夹里，直接把文件发给 AI 即可');
         } catch (e) { notify('导出日志失败：' + e.message); }
@@ -3521,7 +3521,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
     function buildBar() {
         // ---- rail ----
         rail = make('nav', null, ui);
-        rail.id = 'bt-rail'; rail.dataset.trOwned = '1'; rail.setAttribute('aria-label', 'Beyond Translator 侧边栏');
+        rail.id = 'bt-rail'; rail.dataset.trOwned = '1'; rail.setAttribute('aria-label', '出海指挥舱侧边栏');
         const brand = make('div', null, rail); brand.className = 'bt-rail-brand'; createToolbarMark(brand); brand.dataset.version = BT_UI_VERSION;
         railButton('translate', '翻译', 'globe', () => openDock('translate'), '翻译设置：通道、发送语言、语气、回车发送方式');
         railButton('replies', '回复', 'toolbox', () => openDock('replies', { focus: true }), '快捷回复：点一下填入输入框');
@@ -3530,7 +3530,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         if (!POF) railButton('media', '18禁', 'toolbox', () => {
             const html=document.documentElement;
             if(html.classList.contains('bt-media-open')){globalThis.closeBeyondMediaDraft?.();return;}
-            if(!globalThis.openBeyondMediaDraft)return notify('媒体栏组件尚未加载，请重新打开工作区');
+            if(!globalThis.openBeyondMediaDraft)return notify('媒体功能还没加载好，请刷新网页后再试');
             closeDock();if(crmOpen())crmCommand('close');
             const el=sync(),identity=el&&stamp(el);
             html.classList.add('bt-media-open');paintDock();
@@ -3569,7 +3569,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
 
         // ---- dock ----
         dock = make('aside', null, ui);
-        dock.id = 'bt-dock'; dock.dataset.trOwned = '1'; dock.hidden = true; dock.setAttribute('aria-label', 'Beyond 侧边面板');
+        dock.id = 'bt-dock'; dock.dataset.trOwned = '1'; dock.hidden = true; dock.setAttribute('aria-label', '出海指挥舱侧边面板');
         const head = make('header', null, dock);
         dockTitle = make('strong', '', head);
         const x = button('', head, () => { closeDock(); sync()?.focus(); });
@@ -3644,7 +3644,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         tab = make('button', null, ui);
         tab.id = 'ct-tab'; tab.dataset.trOwned = '1'; tab.type = 'button';
         btIcon('chevLeft', tab); make('span', 'B', tab);
-        tab.setAttribute('aria-label', '展开 Beyond 侧边栏');
+        tab.setAttribute('aria-label', '展开侧边栏');
         tab.addEventListener('click', () => setBarCollapsed(false));
 
         buildStrip();

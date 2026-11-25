@@ -20,7 +20,10 @@
     if (all[UNDO_KEY] && all[UNDO_KEY].at) undo = { at: all[UNDO_KEY].at };
     let bytes = 0;
     try { bytes = await chrome.storage.local.getBytesInUse(null); } catch { /* ignore */ }
-    return { storage: out, extensionId: chrome.runtime.id, profile: profile && typeof profile === 'object' ? profile : null, undo, bytes };
+    // 补丁由指挥舱直接注入时：资料由指挥舱按窗口加密保存，问它保存在哪
+    let location = null;
+    try { const rt = globalThis.__btRuntime; if (rt?.host) location = await rt.host('dataInfo', {}, 5000); } catch { /* 旧版指挥舱没有这个功能 */ }
+    return { storage: out, extensionId: chrome.runtime.id, profile: profile && typeof profile === 'object' ? profile : null, undo, bytes, location };
   }
 
   async function importPack(req) {
@@ -69,7 +72,9 @@
       if (op === 'undo-import') return undoImport();
       if (op === 'open-folder') {
         if (typeof message.path !== 'string' || !/^[A-Za-z]:\\/.test(message.path) || /\.\.|[<>|"*?]/.test(message.path)) throw new Error('路径无效');
-        await chrome.waveboxPrivate.openFolderInPlatformExplorer(message.path);
+        const rt = globalThis.__btRuntime;
+        if (rt?.host) await rt.host('openFolder', { path: message.path }, 8000);   // 指挥舱注入版：由指挥舱打开文件夹
+        else await chrome.waveboxPrivate.openFolderInPlatformExplorer(message.path);
         return { opened: true };
       }
       throw new Error('未知操作');

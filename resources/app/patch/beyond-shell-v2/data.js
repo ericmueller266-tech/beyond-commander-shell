@@ -53,8 +53,13 @@
       const res = await fetch('http://127.0.0.1:7790/api/bt-data-locations', { cache: 'no-store', signal: AbortSignal.timeout(4000) });
       if (res.ok) panel = await res.json();
     } catch { /* panel not running */ }
+    const info = snap?.location;   // 指挥舱注入版：资料由指挥舱按窗口加密保存
+    if (info && info.dir) {
+      box.append(location('这个窗口的资料', '这个窗口在网页平台（WhatsApp / Messenger / Instagram 等）里的客户资料、跟进记录、翻译设置和密钥，由出海指挥舱加密保存在这个文件夹里，只有这台电脑上的这个 Windows 账号能打开。要换电脑或给同事用，请用下面的“导出资料包”。当前占用约 ' + fmtBytes(info.bytes) + (info.modified ? '，最近修改 ' + info.modified : '') + '。', info.dir));
+    }
     const webDesc = '网页平台（WhatsApp / Messenger / Instagram 等）的客户资料、跟进记录、翻译设置和密钥都在这里。这是浏览器内部数据库文件，不能直接双击查看；要转移或查看内容，请用下面的“导出资料包”。';
-    if (panel && Array.isArray(panel.web) && panel.web.length) {
+    if (info && info.dir) { /* 已显示指挥舱保存的位置 */ }
+    else if (panel && Array.isArray(panel.web) && panel.web.length) {
       for (const w of panel.web) box.append(location('网页平台资料' + (panel.web.length > 1 ? '（配置：' + w.profile + '）' : ''), webDesc + ' 占用 ' + fmtBytes(w.bytes) + '，最近修改 ' + w.modified + '。', w.path));
     } else {
       const prof = snap?.profile || {};
@@ -109,7 +114,7 @@
       const pack = P.build(snap.storage, { crm: $('#exCrm').checked, settings: $('#exSettings').checked, keys }, { from: navigator.platform });
       const body = lock ? await P.encrypt(pack, $('#exPw').value) : pack;
       const blob = new Blob([JSON.stringify(body, null, lock ? 0 : 2)], { type: 'application/json' });
-      const a = el('a'); a.href = URL.createObjectURL(blob); a.download = 'Beyond资料-' + stamp() + '.btpack'; document.body.append(a); a.click(); a.remove();
+      const a = el('a'); a.href = URL.createObjectURL(blob); a.download = '出海指挥舱资料-' + stamp() + '.btpack'; document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 2000);
       const s = P.summarize(pack);
       note('#exNote', '已导出到“下载”文件夹：' + a.download + '。包含 ' + s.customers + ' 位客户、' + s.sites.length + ' 个平台的设置' + (keys ? '和 API 密钥' : '') + (lock ? '，已加密，请记住密码。' : '。文件未加密，请妥善保管。'), 'ok');

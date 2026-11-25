@@ -48,7 +48,7 @@ try {
     }
 } catch {
     Add-Type -AssemblyName System.Windows.Forms
-    [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, 'Signal 存储位置') | Out-Null
+    [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, '出海指挥舱 · Signal 数据位置') | Out-Null
     exit 1
 }
 $Work = Join-Path $Root 'signalwebapp-main' 
@@ -65,11 +65,11 @@ function Write-Log($msg) {
 function Show-Fail($msg) {
     Write-Log $msg
     Add-Type -AssemblyName System.Windows.Forms
-    [System.Windows.Forms.MessageBox]::Show($msg, 'Signal panel') | Out-Null
+    [System.Windows.Forms.MessageBox]::Show($msg, '出海指挥舱 · Signal') | Out-Null
 }
 
 try {
-    if (-not (Test-Path $HtmlPath)) { throw "Missing panel.html next to SignalPanel.ps1" }
+    if (-not (Test-Path $HtmlPath)) { throw "Signal 账号面板缺少文件（panel.html），请重新运行出海指挥舱安装包修复。" }
 
     # 读 JSON 列表（accounts.json / runtime.json）。文件坏了不能只报“无效的 JSON 基元”：
     # 说清楚是哪个文件；runtime.json 只是运行记录，直接重建；accounts.json 用上次保存的完好副本恢复。
@@ -591,10 +591,10 @@ try {
     function Start-One($account) {
         $signal = Find-Signal
         $node = Find-Node
-        if (-not $signal) { throw 'Signal.exe not found. Install official Signal Desktop first.' }
-        if (-not $node) { throw 'Node.js 22+ not found. Install Node LTS from https://nodejs.org/' }
+        if (-not $signal) { throw '这台电脑还没装官方 Signal 桌面版。请先到 signal.org 下载安装，再回来启动账号。' }
+        if (-not $node) { throw '缺少运行 Signal 网页服务需要的组件（Node.js）。请重新运行出海指挥舱安装包修复。' }
         $ver = & $node -v
-        if ($ver -notmatch '^v(\d+)' -or [int]$Matches[1] -lt 22) { throw "Node 22+ required, current $ver" }
+        if ($ver -notmatch '^v(\d+)' -or [int]$Matches[1] -lt 22) { throw "运行 Signal 网页服务需要的组件（Node.js）版本太旧（现在是 $ver，需要 22 或更高）。请重新运行出海指挥舱安装包修复。" }
         if (-not (Test-BridgeReady)) { throw '网页桥未安装，请重新打开面板。' }
         if ((Get-BridgeStatus $account) -in @('ready', 'linking')) { return }
         $nativeRunning = Test-SignalOnDir $account.dataDir
@@ -968,7 +968,7 @@ try {
 
     $script:listener = New-Object System.Net.HttpListener
     $script:listener.Prefixes.Add($prefix)
-    try { $script:listener.Start() } catch { throw "Panel port $PanelPort is in use." }
+    try { $script:listener.Start() } catch { throw "Signal 账号面板要用的端口 $PanelPort 被别的程序占用了。请重启电脑后再打开出海指挥舱。" }
     $script:exitRequested = $false
     # Start service only; the panel is already bookmarked in Wavebox.
     Write-Log 'panel started'
@@ -987,7 +987,7 @@ try {
     # Tray icon hidden: the panel now lives and dies with Beyond Translator (see Test-TranslatorAlive).
     # Create Signal-web\show-tray-icon.flag to bring the icon back.
     $script:notify.Visible = (Test-Path -LiteralPath (Join-Path $Here 'show-tray-icon.flag'))
-    $script:notify.Text = 'Beyond Translator · Signal'
+    $script:notify.Text = '出海指挥舱 · Signal'
     $menu = New-Object System.Windows.Forms.ContextMenuStrip
     $openItem = $menu.Items.Add('Signal 账号管理')
     $openItem.Add_Click({ Open-BTSignalManager })

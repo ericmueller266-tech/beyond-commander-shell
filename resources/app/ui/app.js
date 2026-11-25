@@ -321,6 +321,7 @@ function render(s, selectionOnly = false) {
   }
   S = s;
   renderLock(s);
+  maybeNotice(s);
   if (s.locked) { navViews.clear(); navState = null; }
   else {
     if (!selectionOnly) {
@@ -828,7 +829,7 @@ async function wsMenu(w) {
     open ? { id: 'close', icon: I.close, label: '关闭窗口…' } : null,
     { sep: true },
     w.type === 'chrome' ? { id: 'chromeMode', icon: I.gear, label: w.ordinary ? '启用全套补丁…' : '兼容选项：手动管理扩展…', enabled: w.state === 'closed' } : null,
-    w.type === 'chrome' && w.ordinary ? { id: 'setupPatch', icon: I.gear, label: '启用 Beyond 扩展…' } : null,
+    w.type === 'chrome' && w.ordinary ? { id: 'setupPatch', icon: I.gear, label: '手动装翻译补丁…' } : null,
     { id: 'notifications', icon: I.gear, label: w.muted ? '开启此浏览器通知' : '关闭此浏览器通知' },
     // R56：随指挥舱启动（打勾 = 每次打开指挥舱自动把这个窗口也打开）
     ['chrome', 'ads', 'bit'].includes(w.type) ? { id: 'autoLaunch', icon: I.gear, label: '随指挥舱启动', checked: !!S.autoLaunch?.[w.key] } : null,
@@ -865,7 +866,7 @@ async function wsMenu(w) {
   else if (id === 'chromeMode') {
     const ordinary = !w.ordinary;
     const ok = await confirmBox(ordinary ? '用普通 Chrome 打开这个分身？' : '为这个分身启用全套补丁？',
-      [el('p', { text: ordinary ? CHROME_MODE_HELP : '下次打开时自动加载 Beyond 扩展，并恢复指挥舱的跨窗口跟进同步和顶栏联动。' })], '切换');
+      [el('p', { text: ordinary ? CHROME_MODE_HELP : '下次打开时由指挥舱自动加载翻译补丁，并恢复跨窗口的客户跟进同步和顶栏联动。' })], '切换');
     if (ok && await api.setOrdinaryChrome(w.key, ordinary)) {
       if (ordinary) await setupChromePatch(w.key); else status('下次打开将自动加载全套补丁。', 'ok');
     }
@@ -979,15 +980,15 @@ async function addMenu() {
   const v = await openModal('添加窗口', box, [btn('取消', () => closeModal(null))], true);
   if (v === 'chrome') newChrome(); else if (v === 'adsNew') newAds(); else if (v === 'ads') addAds(); else if (v === 'bitNew') newBit(); else if (v === 'bit') addBit();
 }
-const CHROME_MODE_HELP = '普通模式保留这个分身的登录资料。首次在 Chrome 中启用 Beyond 扩展后，可以翻译消息、使用发送保护和记录客户跟进。顶栏主题由 Chrome 管理，跨窗口跟进同步请用增强模式。';
+const CHROME_MODE_HELP = '兼容模式：指挥舱不再自动给这个分身加载翻译补丁，登录资料照常保留。需要翻译、中文拦截和客户跟进时，要在 Chrome 里手动装一次翻译补丁；跨窗口的客户跟进同步和顶栏联动只有“全套补丁”模式才有。一般用不到这个模式，只在网页和补丁有冲突时临时用。';
 async function setupChromePatch(key) {
-  const v = await openModal('启用 Beyond 扩展', [
-    el('p', { text: '打开这个分身，在地址栏输入 chrome://extensions。如果 Beyond 翻译补丁已启用，直接返回聊天页面。' }),
-    el('p', { text: '首次安装时，打开“开发者模式”，点“加载已解压的扩展程序”，粘贴下面按钮复制的目录。安装后刷新聊天页面。' })
-  ], [btn('完成', () => closeModal(null)), btn('复制扩展目录', () => closeModal('copy'), 'primary')]);
+  const v = await openModal('手动装翻译补丁', [
+    el('p', { text: '打开这个分身，在地址栏输入 chrome://extensions。如果“出海指挥舱 翻译补丁”已经启用，直接回到聊天页面就行。' }),
+    el('p', { text: '第一次装：打开右上角的“开发者模式”，点“加载已解压的扩展程序”，粘贴下面按钮复制的文件夹位置。装好后刷新聊天页面。' })
+  ], [btn('完成', () => closeModal(null)), btn('复制补丁文件夹位置', () => closeModal('copy'), 'primary')]);
   if (v === 'copy') {
     const result = await api.copyPatchFolder(key);
-    if (result?.copied) status(result.requested ? '已复制扩展目录，并请求在对应分身中打开扩展管理页。' : '已复制扩展目录。打开这个分身，在地址栏输入 chrome://extensions。', 'ok');
+    if (result?.copied) status(result.requested ? '已复制补丁文件夹位置，并在这个分身里打开了扩展管理页。' : '已复制补丁文件夹位置。打开这个分身，在地址栏输入 chrome://extensions。', 'ok');
   }
 }
 async function newChrome() {
@@ -1373,8 +1374,61 @@ async function versionSection() {
   if (!v) copy.disabled = true;
   return el('div', { class: 'set-sec set-version' }, el('h4', { text: '版本' }),
     el('div', { class: 'setrow' }, el('b', { class: 'ver-main', text: main, title: v?.build || '' }), copy,
-      el('small', { text: !v ? '版本信息没读出来，重启指挥舱后再打开设置看看。' : (sub || '复制后发给我，我就知道你装的是哪个版本。') })));
+      el('small', { text: !v ? '版本信息没读出来，重启指挥舱后再打开设置看看。' : (sub || '联系客服时，点“复制”把版本信息一起发过去。') })));
 }
+// ---------- 使用须知：新用户第一次打开时弹一次；以后在“设置 → 帮助 → 使用须知”里随时再看
+// 内容大改时把 NOTICE_VERSION 加 1，所有人会再看到一次
+const NOTICE_VERSION = 1;
+const NOTICE_ICONS = {
+  diff: ['M12 3.5l2.3 6.2 6.2 2.3-6.2 2.3-2.3 6.2-2.3-6.2-6.2-2.3 6.2-2.3z'],
+  finger: ['M6.8 6.2A7.5 7.5 0 0 1 19.5 11.5v1.2', 'M4.6 9.4A7.5 7.5 0 0 1 5.4 7.8', 'M4.5 12.8v-1.3', 'M8.2 20.2a11 11 0 0 1-.9-4.4v-3.9a4.7 4.7 0 0 1 9.4 0v1', 'M12 11.8v4a7.6 7.6 0 0 0 2.3 5.3', 'M16.7 16.8a10.6 10.6 0 0 0 .5 3.2'],
+  chat: ['M5.5 5h13A1.5 1.5 0 0 1 20 6.5v8.5a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5v-3.5h0A1.5 1.5 0 0 1 4 15V6.5A1.5 1.5 0 0 1 5.5 5z', 'M8.5 10.5h7', 'M8.5 13h4.5'],
+};
+function noticeCard(icon, title, lead, points) {
+  return el('section', { class: 'nt-card' },
+    el('div', { class: 'nt-head' }, el('span', { class: 'nt-ico' }, svg(...NOTICE_ICONS[icon])), el('h4', { text: title })),
+    lead ? el('p', { class: 'nt-lead', text: lead }) : null,
+    el('ul', { class: 'nt-list' }, ...points.map(([b, t]) => el('li', {}, el('b', { text: b }), el('span', { text: t })))));
+}
+async function showNotice(first = false) {
+  const body = el('div', { class: 'notice' },
+    el('p', { class: 'nt-intro', text: first ? '欢迎使用出海指挥舱。开始之前花一分钟看看下面三点，用起来会更顺手。' : '出海指挥舱和其他翻译器的区别、指纹隔离和 Signal 的用法。' }),
+    noticeCard('diff', '和你以前用的翻译器有什么不同', null, [
+      ['中文不会误发', '默认“拦中文”：含中文（包括中文标点）的消息发不出去，按回车会先翻译。确实要发中文时，可以切换成“放中文”，每一条含中文的消息都要你单独确认才会发出。对方发来的中文消息，照样可以引用回复。'],
+      ['用真浏览器', '聊天网页在真的谷歌 Chrome、AdsPower、比特浏览器里打开，不是软件自带的仿制浏览器。翻译功能由指挥舱直接加进网页，不用另外装扩展。'],
+      ['资料留在本机', '聊天、客户跟进、翻译设置和 API Key 都加密保存在这台电脑上，我们没有服务器收集这些资料。翻译请求从你的电脑直接发给你选的翻译服务。'],
+      ['不按字数扣费', '可以用免费通道、你自己的 API Key，或在这台电脑上运行的腾讯混元翻译，翻多少都不额外收费。'],
+    ]),
+    noticeCard('finger', '指纹隔离：为什么交给 AdsPower 和比特浏览器', '平台判断几个账号是不是同一个人在用，主要看浏览器指纹（设备、显卡、字体、时区等）和 IP。', [
+      ['不自己改指纹', '很多翻译器是在自带的浏览器里，用脚本把这些参数改成别的值。改出来的指纹容易露出破绽，网站一旦发现参数被改过，反而会把它当成异常浏览器。'],
+      ['交给专业的', 'AdsPower 和比特是专门做指纹浏览器的：在浏览器内核里把每个环境的指纹、Cookie、缓存分开，配合每个环境自己的代理 IP，并且一直跟着平台的检测在更新。'],
+      ['怎么选', '需要防关联的账号，请在 ADS 或比特的环境里打开。谷歌分身只把登录和 Cookie 分开，用的是这台电脑本来的指纹和 IP，适合不怕关联的账号。'],
+    ]),
+    noticeCard('chat', 'Signal：网页同步，不是改过的桌面端', null, [
+      ['怎么运作', '每个 Signal 账号在后台运行官方的 Signal 桌面端，指挥舱把聊天同步到网页里，再加上翻译和中文拦截。桌面端程序本身没有任何改动。'],
+      ['功能范围', '网页里的功能没有桌面端全，但收发文字、图片、视频、语音，引用回复和翻译这些聊天常用功能都已经有了。'],
+      ['要用更多功能', '在电脑右下角的托盘里点开 Signal 图标，直接用桌面端操作。'],
+    ]),
+    first ? el('p', { class: 'nt-foot', text: '以后可以在“设置 → 帮助 → 使用须知”里再看这份说明。' }) : null);
+  await openModal('使用须知', body, [btn(first ? '我知道了，开始使用' : '关闭', () => closeModal(true), 'primary')], true);
+  if (first) {
+    if (S) S.noticeVersion = NOTICE_VERSION;
+    try { await api.noticeSeen?.(NOTICE_VERSION); } catch {}
+  }
+}
+// 第一次打开：启动动画放完、没有别的弹窗、没锁着的时候再弹
+let noticeQueued = false;
+function maybeNotice(s) {
+  if (noticeQueued || !s || typeof s.noticeVersion !== 'number' || s.noticeVersion >= NOTICE_VERSION) return;
+  noticeQueued = true;
+  const tryShow = () => {
+    if (!S || S.noticeVersion >= NOTICE_VERSION) return;
+    if (S.locked || !$('modalRoot').hidden) return setTimeout(tryShow, 1500);
+    showNotice(true);
+  };
+  setTimeout(tryShow, 2600);
+}
+
 async function settings() {
   const closeAction = el('select', { 'aria-label': '点击关闭按钮时' },
     ...[['ask', '每次询问'], ['tray', '收进托盘'], ['quit', '退出指挥舱']].map(([value, text]) => el('option', { value, text })));
@@ -1419,6 +1473,9 @@ async function settings() {
   compatText();
   const v = await openModal('设置', [
     await versionSection(),
+    el('div', { class: 'set-sec' }, el('h4', { text: '帮助' }),
+      el('div', { class: 'setrow' }, el('b', { text: '使用须知' }), btn('查看', () => closeModal('notice')),
+        el('small', { text: '指挥舱和其他翻译器的区别、为什么用 AdsPower 和比特做指纹隔离、Signal 怎么用。' }))),
     el('div', { class: 'set-sec' }, el('h4', { text: '外观' }),
       el('div', { class: 'setrow' }, el('b', { text: '主题' }), seg, el('small', { text: '记在指挥舱的设置里，重启后不会变回去。' })),
       el('div', { class: 'setrow' }, el('b', { text: '浏览器顶栏' }), btn('导出主题诊断', async () => { try { const r=await api.exportThemeDiagnostic();if(r?.ok)status('主题诊断已导出。','ok');else if(!r?.cancelled)status('主题诊断导出失败。','warn'); }catch{status('主题诊断导出失败。','warn');} }), el('small', { text: '导出最近一次同步结果，排查顶栏颜色未变化的问题。' })),
@@ -1448,15 +1505,16 @@ async function settings() {
     // R51：维护
     el('div', { class: 'set-sec' }, el('h4', { text: '更新与诊断' }),
       el('div', { class: 'setrow' }, el('b', { text: '导入更新包' }), btn('选择更新包…', () => closeModal('upd')),
-        el('small', { text: '选我发给你的 zip，不用自己解压。会先备份要换掉的文件，装好后自动重启；装不上会自动恢复原样。你的设置、客户资料、浏览器资料不会被动。' })),
+        el('small', { text: '选择客服发给你的更新包（zip 文件），不用自己解压。会先备份要换掉的文件，装好后自动重启；装不上会自动恢复原样。你的设置、客户资料、浏览器资料不会被动。' })),
       el('div', { class: 'setrow' }, el('b', { text: '撤销上次更新' }), btn('撤销…', () => closeModal('updUndo')),
         el('small', { text: '新版本有问题时用：换回更新前的文件并重启。' })),
       el('div', { class: 'setrow' }, el('b', { text: '指挥舱体检' }), btn('打开体检', () => closeModal('health')),
         el('small', { text: '看内存、CPU、浏览器窗口有没有卡住、键盘焦点在哪、最近出过什么异常。侧栏底部那个心电图按钮也能打开。' })),
       el('div', { class: 'setrow' }, el('b', { text: '导出诊断包' }), btn('导出…', () => closeModal('diag')),
-        el('small', { text: '把日志事件摘要、版本号、各浏览器状态打成一个文件，有问题直接发我。不含密钥、PIN、聊天内容和客户资料。' }))),
+        el('small', { text: '把日志摘要、版本号、各浏览器状态打成一个文件，遇到问题时发给客服。不含密钥、PIN、聊天内容和客户资料。' }))),
   ], [btn('完成', () => closeModal(null), 'primary')], true);
-  if (v === 'lockSet') lockDialog('set');
+  if (v === 'notice') showNotice(false);
+  else if (v === 'lockSet') lockDialog('set');
   else if (v === 'lockChange') lockDialog('change');
   else if (v === 'lockOff') lockDialog('off');
   else if (v === 'path') api.pickPath();
@@ -1488,7 +1546,7 @@ async function importUpdate() {
   status('正在安装更新…');
   const r = await api.updateApply();
   if (r?.ok) status(`更新装好了（换了 ${r.replaced} 个、新增 ${r.added} 个文件），正在重启…`, 'ok');
-  else confirmBox('更新没装上', [el('p', { text: r?.error || '未知原因' }), el('p', { class: 'hint', text: '已经恢复原样，可以继续用。把“导出诊断包”发我看看。' })], '知道了');
+  else confirmBox('更新没装上', [el('p', { text: r?.error || '未知原因' }), el('p', { class: 'hint', text: '已经恢复原样，可以继续用。可以在设置里“导出诊断包”发给客服。' })], '知道了');
 }
 async function undoUpdate() {
   const u = await api.updateLast();
