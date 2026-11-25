@@ -37,33 +37,33 @@ function Find-Nodes($root,$hasPanel) {
     foreach ($item in @(Get-CimInstance Win32_Process -Filter "Name='node.exe' AND SessionId=$session")) {
         if ($item.CommandLine -notmatch $pattern -or (!$hasPanel -and $item.ExecutablePath -ne $bundled)) { continue }
         $row = $rows | Where-Object { $_.bridgePid -eq $item.ProcessId } | Select-Object -First 1
-        if (!$row -or !$row.name) { throw '有网页桥正在启动，尚未登记账号，请稍后重试。' }
+        if (!$row -or !$row.name) { throw '有一个 Signal 账号正在启动，请等它启动完再重试。' }
         $proc = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
         if (!$proc) { continue }
-        if ($row.bridgeStartedUtc -and [long]$row.bridgeStartedUtc -ne $item.CreationDate.ToUniversalTime().Ticks) { throw '网页桥账号进程已变化，请重试。' }
-        if ($proc.StartTime.ToUniversalTime().ToString('yyyyMMddHHmmssfff') -ne $item.CreationDate.ToUniversalTime().ToString('yyyyMMddHHmmssfff')) { throw '网页桥进程已重启，请重试。' }
+        if ($row.bridgeStartedUtc -and [long]$row.bridgeStartedUtc -ne $item.CreationDate.ToUniversalTime().Ticks) { throw 'Signal 账号刚刚重新启动过，请再试一次。' }
+        if ($proc.StartTime.ToUniversalTime().ToString('yyyyMMddHHmmssfff') -ne $item.CreationDate.ToUniversalTime().ToString('yyyyMMddHHmmssfff')) { throw 'Signal 账号刚刚重新启动过，请再试一次。' }
         [pscustomobject]@{ Process=$proc; Name=[string]$row.name }
     }
 }
 function Prepare {
     if (!(Test-Path -LiteralPath $panel)) { return }
     $existing = @(Find-Panel)
-    if ($existing.Count -gt 1) { throw '有多个账号面板正在启动，请稍后重试。' }
+    if ($existing.Count -gt 1) { throw '有好几个 Signal 账号面板正在启动，请稍等一会儿再试。' }
     $before = $null
     if ($existing.Count) {
         $before = Get-State
-        if (!$before.storageRoot -or !$before.panelBuild -or !($before.PSObject.Properties.Name -contains 'accounts')) { throw '无法确认旧账号面板身份。' }
-        if (@($before.pending | Where-Object { $_ }).Count -or @($before.accounts | Where-Object starting).Count) { throw '有账号正在启动，请稍后重试。' }
+        if (!$before.storageRoot -or !$before.panelBuild -or !($before.PSObject.Properties.Name -contains 'accounts')) { throw '认不出正在运行的 Signal 账号面板。请先在电脑右下角托盘里退出 Signal 账号面板，再重新安装。' }
+        if (@($before.pending | Where-Object { $_ }).Count -or @($before.accounts | Where-Object starting).Count) { throw '有 Signal 账号正在启动，请等它启动完再重试。' }
         $root = $before.storageRoot
     } else {
-        if (Get-NetTCPConnection -LocalPort 7790 -State Listen -ErrorAction SilentlyContinue) { throw '7790 端口由另一面板或程序占用，无法确认属于本次安装目录。' }
+        if (Get-NetTCPConnection -LocalPort 7790 -State Listen -ErrorAction SilentlyContinue) { throw 'Signal 账号面板要用的 7790 端口被别的程序占着（可能是装在别的位置的指挥舱）。请先退出它，再重新安装。' }
         $root = Join-Path $env:USERPROFILE 'signalwebapp'
         $pointer = Join-Path $settings 'storage-location.json'
         if (Test-Path -LiteralPath $pointer) { $root = (Read-Json $pointer).root }
     }
     $nodes = @(Find-Nodes $root ($existing.Count -eq 1))
     if (!$existing.Count -and !$nodes.Count) { return }
-    if (Test-Path -LiteralPath (Join-Path $settings 'storage-location.json.migration-lock')) { throw '账号存储迁移中，请稍后重试。' }
+    if (Test-Path -LiteralPath (Join-Path $settings 'storage-location.json.migration-lock')) { throw 'Signal 账号资料正在搬到新位置，请等搬完再安装。' }
     $names = @(@($before.accounts | Where-Object running | ForEach-Object name) + @($nodes | ForEach-Object Name) + @($saved.accounts) | Where-Object { $_ } | Sort-Object -Unique)
     $record = @{ directory=$Directory; accounts=$names }
     [void][IO.Directory]::CreateDirectory($settings)
@@ -78,10 +78,10 @@ function Prepare {
             if ($confirmed.Count -ne 1 -or $confirmed[0].ProcessId -ne $old.Id -or $confirmed[0].CreationDate -ne $existing[0].CreationDate) { throw }
             $old.Kill()
         }
-        if (!$old.WaitForExit(20000)) { throw '旧账号面板未退出，请重试。' }
+        if (!$old.WaitForExit(20000)) { throw '旧版 Signal 账号面板没有退出，请再试一次。' }
     }
     foreach ($node in $nodes) {
-        if (!$node.Process.HasExited) { $node.Process.Kill(); if (!$node.Process.WaitForExit(8000)) { throw '旧账号网页桥仍在运行。' } }
+        if (!$node.Process.HasExited) { $node.Process.Kill(); if (!$node.Process.WaitForExit(8000)) { throw '旧版 Signal 网页端还在运行，没能关掉。' } }
     }
 }
 function Resume {
@@ -95,18 +95,18 @@ function Resume {
     }
     $deadline = [DateTime]::UtcNow.AddMinutes(2)
     do {
-        if ($process -and $process.HasExited) { throw '新版账号面板提前退出。请检查网页桥的 panel.log。' }
+        if ($process -and $process.HasExited) { throw '新版 Signal 账号面板一打开就退出了。请把 Signal 账号面板的日志（panel.log）发给客服。' }
         try { $state = Get-State } catch { $state = $null }
         if ($state) { break }
         Start-Sleep -Milliseconds 400
     } while ([DateTime]::UtcNow -lt $deadline)
     $legacyRollback = $Phase -eq 'Rollback' -and $process -and !$process.HasExited -and !$state.panelFileHash
-    if (!$state -or (!$legacyRollback -and $state.panelFileHash -ne $panelHash) -or !$state.bridgeReady -or $state.bridgeError) { throw ('账号面板或网页桥未就绪。' + $state.bridgeError) }
+    if (!$state -or (!$legacyRollback -and $state.panelFileHash -ne $panelHash) -or !$state.bridgeReady -or $state.bridgeError) { throw ('Signal 账号面板还没准备好。' + $state.bridgeError) }
     $stamp = Join-Path $state.storageRoot 'signalwebapp-main\.bridge-stamp'
-    if (!(Test-Path -LiteralPath $stamp) -or [IO.File]::ReadAllText($stamp).Trim() -ne $hash) { throw '运行目录与本次安装的网页桥内容不一致。' }
+    if (!(Test-Path -LiteralPath $stamp) -or [IO.File]::ReadAllText($stamp).Trim() -ne $hash) { throw '正在运行的 Signal 网页端和这次安装的文件对不上。' }
     foreach ($name in $saved.accounts) {
         $account = $state.accounts | Where-Object { $_.name -ceq $name } | Select-Object -First 1
-        if (!$account) { throw '待恢复的账号已不在面板中，请检查账号列表。' }
+        if (!$account) { throw '要重新打开的 Signal 账号已经不在账号列表里了，请打开 Signal 账号面板看一下。' }
         if (!$account.running -and !$account.starting) { Send-Panel '/api/start' @{name=$name} }
     }
     foreach ($name in $saved.accounts) {
@@ -117,13 +117,13 @@ function Resume {
             if ($state.bridgeVersion -and $build.build -eq $state.bridgeVersion) { break }
             Start-Sleep -Milliseconds 500
         } while ([DateTime]::UtcNow -lt $deadline)
-        if (!$build -or $build.build -ne $state.bridgeVersion) { throw '账号网页桥尚未报告新版，恢复记录已保留。' }
+        if (!$build -or $build.build -ne $state.bridgeVersion) { throw 'Signal 账号已经在重新启动，但还没换上新版网页端，可以再等一会儿重试。' }
     }
     [IO.File]::Delete($journal)
 }
 try {
     $saved = if (Test-Path -LiteralPath $journal) { Read-Json $journal }
-    if ($saved -and $saved.directory -ne $Directory) { throw '另一安装目录的账号面板正在更新。' }
+    if ($saved -and $saved.directory -ne $Directory) { throw '装在别的位置的指挥舱正在更新 Signal 账号面板，请等它装完再试。' }
     if ($Phase -eq 'Prepare') { Prepare } else { Resume }
     exit 0
 } catch {

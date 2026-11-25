@@ -188,7 +188,7 @@ begin
   Result := '';
   if not SetupScript('Update-RunningBridge.ps1', '-Phase ' + Phase +
       ' -Directory "' + ExpandConstant('{app}\Signal-web') + '" -ErrorFile "' + ErrorFile + '"') then begin
-    Result := '账号网页桥更新未完成。';
+    Result := 'Signal 网页端没能更新完成。';
     if LoadStringFromFile(ErrorFile, Detail) then Result := Result + UTF8Decode(Detail);
     Log(Result);
   end;
@@ -206,7 +206,7 @@ begin
       for I := 1 to ParamCount do
         if CompareText(ParamStr(I), '/CLOSEAPPLICATIONS') = 0 then Approved := True;
     end else Approved := MsgBox('指挥舱正在运行，是否关闭并继续安装？' + #13#10 +
-      '将退出指挥舱、关闭它管理的浏览器工作区，并在更新后恢复原来运行的账号网页桥。',
+      '会先保存并退出指挥舱、关掉它打开的浏览器窗口；装好后会重新打开原来在运行的 Signal 账号。',
       mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
     if not Approved then begin
       Result := '你已保留正在运行的指挥舱。';
@@ -214,13 +214,13 @@ begin
     end;
   end;
   if FileExists(ExpandConstant('{app}\Signal-web\SignalPanel.ps1')) then begin
-    WizardForm.PreparingLabel.Caption := '正在准备更新账号网页桥…';
+    WizardForm.PreparingLabel.Caption := '正在准备更新 Signal 网页端…';
     Result := BridgeStep('Prepare');
     if Result <> '' then Exit;
     BridgePrepared := True;
   end;
   if Running then begin
-    WizardForm.PreparingLabel.Caption := '正在保存工作区并退出指挥舱…';
+    WizardForm.PreparingLabel.Caption := '正在保存打开的窗口并退出指挥舱…';
     if not SetupScript('Close-CommanderForSetup.ps1', '-Executable "' + ExpandConstant('{app}\{#ExeName}') + '"') or
        CheckForMutexes('Local\BeyondCommanderShell') then
       Result := '指挥舱尚未完成退出，请稍后重试。如果运行的是另一安装目录的指挥舱，请先退出那个版本。';
@@ -374,7 +374,7 @@ begin
         BridgeResumed := Problem = '';
         BridgeFailed := not BridgeResumed;
         if BridgeResumed or WizardSilent then Break;
-      until MsgBox(Problem + #13#10 + '程序文件已更新。是否重试恢复网页桥？', mbError, MB_YESNO) <> IDYES;
+      until MsgBox(Problem + #13#10 + '指挥舱已经更新好了。要再试一次重新打开 Signal 账号吗？', mbError, MB_YESNO) <> IDYES;
     end;
   end;
 end;
