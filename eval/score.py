@@ -30,6 +30,7 @@ DIR_NAME = {("zh-CN", "en"): "中→英", ("en", "zh-CN"): "英→中", ("zh-CN"
 CAT_NAME = {"single": "单句", "long": "复杂长句", "colloquial": "口语习惯表达", "ambiguity": "多义歧义（带上下文）",
             "numbers": "数字日期单位专名"}
 CHANNEL_NAME = {"hymt": "腾讯混元 Hy-MT2 1.8B（本地）", "edge": "微软翻译（免费）", "google": "谷歌翻译（免费）"}
+VERSION_NAME = {"before": "优化前", "after": "优化后", "auto": "优化后（不告诉原文语言）"}
 
 
 def load_items():
@@ -163,13 +164,20 @@ def cmd_comet(a):
     from comet import download_model, load_from_checkpoint
 
     items = load_items()
-    sysrecs = load_results(a.results)[a.system]
-    model = load_from_checkpoint(download_model("Unbabel/wmt22-comet-da"))
+    sysrecs = load_results(a.results).get(a.system, {})
     ids = [i for i in items if i in sysrecs]
+    out_path = os.path.join(a.results, "comet-%s.json" % a.system)
+    if not ids:
+        # 这个系统没有结果（例如测试任务失败）：写一个空结果，报告里会显示“没有跑”
+        with open(out_path, "w", encoding="utf-8") as f:
+            json.dump({"model": "Unbabel/wmt22-comet-da", "system": a.system, "scores": {}}, f)
+        print(a.system, "no results")
+        return
+    model = load_from_checkpoint(download_model("Unbabel/wmt22-comet-da"))
     data = [{"src": items[i]["text"], "mt": sysrecs[i].get("out") or "", "ref": items[i]["ref"]} for i in ids]
     pred = model.predict(data, batch_size=16, gpus=0, progress_bar=False)
     scores = {i: (round(float(s), 4) if (sysrecs[i].get("out") or "").strip() else 0.0) for i, s in zip(ids, pred.scores)}
-    with open(os.path.join(a.results, "comet-%s.json" % a.system), "w", encoding="utf-8") as f:
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump({"model": "Unbabel/wmt22-comet-da", "system": a.system, "scores": scores}, f)
     print(a.system, "COMET mean", round(statistics.mean(scores.values()), 4))
 
@@ -189,8 +197,11 @@ def cmd_report(a):
     chrf = CHRF(word_order=2)
     rows = []
     for sysname, recs in sorted(systems.items()):
+        # 只算真正跑过的题（试跑只跑几道；某个分片任务中途失败时，没跑到的题不算“翻译失败”，在覆盖率里单独写出来）
         for iid, item in items.items():
             rec = recs.get(iid)
+            if rec is None:
+                continue
             rc = rule_checks(item, rec)
             out = (rec or {}).get("out") or ""
             seg_chrf = chrf.sentence_score(out, [item["ref"]]).score if out else 0.0
@@ -211,6 +222,7 @@ def cmd_report(a):
         hyps = [r["out"] for r in rs]
         refs = [items[r["id"]]["ref"] for r in rs]
         com = [r["comet"] for r in rs if r["comet"] is not None]
+        com_ok = [r["comet"] for r in okrs if r["comet"] is not None]
         num = [r for r in rs if r["checks"] is not None]
         return {
             "n": n,
@@ -219,8 +231,11 @@ def cmd_report(a):
             "complete": pct(sum(r["complete"] for r in rs), n),
             "clean": pct(sum(r["clean"] for r in rs), n),
             "numbers": pct(sum(r["checks"] for r in num), len(num)) if num else None,
+            # 两种口径：没翻成的记 0 分（整体能用程度）/ 只算翻成的（译文本身的质量）
             "chrf": round(chrf.corpus_score(hyps, [refs]).score, 2),
+            "chrfOk": round(chrf.corpus_score([r["out"] for r in okrs], [[items[r["id"]]["ref"] for r in okrs]]).score, 2) if okrs else None,
             "comet": round(statistics.mean(com), 4) if len(com) == n else None,
+            "cometOk": round(statistics.mean(com_ok), 4) if okrs and len(com_ok) == len(okrs) else None,
             "latMedian": round(statistics.median(lat)) if lat else None,
             "latP90": lat[min(len(lat) - 1, int(len(lat) * 0.9))] if lat else None,
             "cpuMsMean": round(statistics.mean([r["cpuMs"] for r in rs if r["cpuMs"] is not None])) if any(r["cpuMs"] is not None for r in rs) else None,
@@ -228,7 +243,7 @@ def cmd_report(a):
             "completionTokens": sum((r["usage"] or {}).get("completion_tokens", 0) for r in rs),
         }
 
-    summary = {"systems": {}, "testItems": len(items)}
+    summary = {"systems": {}, "testItems": len(items), "paired": {}}
     by_sys = defaultdict(list)
     for r in rows:
         by_sys[r["system"]].append(r)
@@ -240,9 +255,32 @@ def cmd_report(a):
             s["directions"][dname] = agg([r for r in rs if (r["src"], r["tgt"]) == d])
         for c, cname in CAT_NAME.items():
             s["categories"][cname] = agg([r for r in rs if r["cat"] == c])
+        s["coverage"] = {"ran": len(rs), "planned": len(items)}
         hwm = [x.get("proc", {}).get("end", {}) or {} for x in summaries.get(sysname, [])]
         s["peakRssMb"] = round(max((h.get("hwmKb") or 0) for h in hwm) / 1024) if hwm and any(h.get("hwmKb") for h in hwm) else None
         summary["systems"][sysname] = s
+    # 优化前后逐题对比：同一个渠道，只比两边都跑过的同一批题；数一数每道题变好、变差、一样各多少
+    def paired(rb, ra):
+        common = sorted(set(rb) & set(ra))
+        if not common:
+            return None
+        out = {"n": len(common)}
+        for metric in ("chrf", "comet"):
+            pairs = [(rb[i][metric], ra[i][metric]) for i in common if rb[i][metric] is not None and ra[i][metric] is not None]
+            if not pairs:
+                continue
+            eps = 0.5 if metric == "chrf" else 0.005
+            out[metric] = {"better": sum(1 for b, x in pairs if x - b > eps), "worse": sum(1 for b, x in pairs if b - x > eps),
+                           "same": sum(1 for b, x in pairs if abs(x - b) <= eps),
+                           "meanDiff": round(statistics.mean(x - b for b, x in pairs), 4 if metric == "comet" else 2)}
+        out["success"] = {"before": sum(rb[i]["ok"] for i in common), "after": sum(ra[i]["ok"] for i in common)}
+        return out
+    idx = {k: {r["id"]: r for r in v} for k, v in by_sys.items()}
+    for ch in CHANNEL_NAME:
+        for ver in ("after", "auto"):
+            b, x = idx.get(ch + "-before"), idx.get(ch + "-" + ver)
+            if b and x:
+                summary["paired"][ch + ":before→" + ver] = paired(b, x)
     with open(os.path.join(a.out, "summary.json"), "w", encoding="utf-8") as f:
         json.dump(summary, f, ensure_ascii=False, indent=1)
 
@@ -254,12 +292,15 @@ def cmd_report(a):
         f.write("题号,方向,类型,原文,上下文,参考译文(AI起草仅供参考),译文编号,译文,原意准确性(0-40),内容完整性(0-20),语法正确性(0-15),自然流畅度(0-15),术语及数字准确性(0-10),备注\n")
         esc = lambda s: '"' + str(s or "").replace('"', '""') + '"'
         for iid, item in items.items():
-            order = sysnames[:]
+            if not any(iid in systems.get(n, {}) for n in sysnames):
+                continue
+            # 没翻出来的不放进盲评表（这些直接按 0 分算，报告里单独写失败率），评审只看真正的译文
+            order = [n for n in sysnames if (systems.get(n, {}).get(iid, {}).get("out") or "").strip()]
             rnd.shuffle(order)
             for k, sname in enumerate(order):
                 code = "%s-%s" % (iid, chr(65 + k))
                 key[code] = sname
-                out = systems.get(sname, {}).get(iid, {}).get("out") or "（没有译文）"
+                out = systems[sname][iid]["out"]
                 f.write(",".join(esc(x) for x in [iid, DIR_NAME[(item["src"], item["tgt"])], CAT_NAME[item["cat"]], item["text"],
                                                    " / ".join(item["ctx"]), item["ref"], code, out, "", "", "", "", "", ""]) + "\n")
     with open(os.path.join(a.out, "human-review-key.json"), "w", encoding="utf-8") as f:

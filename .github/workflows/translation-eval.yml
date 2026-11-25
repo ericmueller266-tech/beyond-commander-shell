@@ -50,8 +50,13 @@ jobs:
           mkdir -p model llama
           [ -s model/Hy-MT2-1.8B-Q4_K_M.gguf ] || curl -L --fail --retry 3 -o model/Hy-MT2-1.8B-Q4_K_M.gguf "$MODEL_URL"
           ls -la model
-          gh release download "$LLAMA_TAG" -R ggml-org/llama.cpp -p "*bin-ubuntu-x64.zip" -D llama
-          unzip -q -o llama/*.zip -d llama
+          # llama.cpp 的 Linux CPU 版：按名字找（有的版本是 .zip，有的是 .tar.gz）；找不到就把所有文件名打出来
+          ASSETS=$(gh api "repos/ggml-org/llama.cpp/releases/tags/$LLAMA_TAG" --jq '.assets[].name')
+          ASSET=$(echo "$ASSETS" | grep -E -- '-bin-ubuntu-x64\.(zip|tar\.gz)$' | head -1 || true)
+          [ -n "$ASSET" ] || { echo "no ubuntu-x64 CPU build in $LLAMA_TAG:"; echo "$ASSETS"; exit 1; }
+          echo "llama.cpp asset: $ASSET"
+          gh release download "$LLAMA_TAG" -R ggml-org/llama.cpp -p "$ASSET" -D llama
+          case "$ASSET" in *.zip) unzip -q -o "llama/$ASSET" -d llama ;; *) tar -xzf "llama/$ASSET" -C llama ;; esac
           SERVER=$(find llama -name llama-server -type f | head -1)
           chmod +x "$SERVER"
           echo "SERVER=$SERVER" >> "$GITHUB_ENV"
@@ -87,6 +92,10 @@ jobs:
       matrix:
         channel: [edge, google]
         version: [before, after]
+        # 微软另跑一组“优化后的接口、不告诉原文语言”，单独看告诉原文语言有没有用（谷歌的优化前就是自动识别）
+        include:
+          - channel: edge
+            version: auto
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -114,7 +123,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [hymt-before, hymt-after, edge-before, edge-after, google-before, google-after]
+        system: [hymt-before, hymt-after, edge-before, edge-after, edge-auto, google-before, google-after]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

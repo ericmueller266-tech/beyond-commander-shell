@@ -1,5 +1,6 @@
 // 翻译准确性测试：用同一批题，分别按“优化前”“优化后”的代码向真实的翻译渠道发请求，记下译文、耗时、用量。
-// 用法：node eval/run.mjs --channel hymt|edge|google --version before|after --shard 0/4 --out results/x.jsonl --core <bt-translate-core.js>
+// 用法：node eval/run.mjs --channel hymt|edge|google --version before|after|auto --shard 0/4 --out results/x.jsonl --core <bt-translate-core.js>
+// auto 只用于微软：优化后的接口，但不告诉原文语言（单独看“告诉原文语言”这一项有没有用）
 // 腾讯混元：需要本机 127.0.0.1:8991 已经跑着 llama-server（和指挥舱同样的启动参数）；传 --pid 可记录它的 CPU 和内存。
 // 只测不需要密钥的渠道。付费 AI 渠道没有密钥，不在这里测，报告里写“未实测”。
 import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync } from "node:fs";
@@ -21,8 +22,8 @@ const channel = arg("channel"),
   pid = Number(arg("pid", "0")) || 0,
   limit = Number(arg("limit", "0")) || 0,
   pace = Number(arg("pace", channel === "hymt" ? "0" : "700"));
-if (!["hymt", "edge", "google"].includes(channel) || !["before", "after"].includes(version)) {
-  console.error("usage: --channel hymt|edge|google --version before|after");
+if (!["hymt", "edge", "google"].includes(channel) || !["before", "after", "auto"].includes(version) || (version === "auto" && channel !== "edge")) {
+  console.error("usage: --channel hymt|edge|google --version before|after (|auto for edge)");
   process.exit(2);
 }
 const core = require(corePath);
@@ -111,18 +112,30 @@ async function hymtAfter(it) {
 }
 
 // ===== 微软（免费） =====
+// 优化前：原来的写法，先取令牌（edge.microsoft.com/translate/auth）再请求 api-edge。2026 年 7–8 月起微软停用了这个接口，
+// 预计一条都翻不出来（产品里会悄悄改走谷歌）。照原样跑，如实记下结果。
 const edgeAuth = { token: "", exp: 0 };
 async function edgeToken() {
   if (edgeAuth.token && Date.now() < edgeAuth.exp) return edgeAuth.token;
   const res = await fetch("https://edge.microsoft.com/translate/auth", { signal: AbortSignal.timeout(10000) });
   const tok = (await res.text()).trim();
-  if (res.status !== 200 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(tok)) throw new Error("edge auth " + res.status);
+  if (res.status !== 200 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(tok))
+    throw Object.assign(new Error("edge auth " + res.status), { permanent: res.status >= 400 && res.status < 500 && res.status !== 429 });
   edgeAuth.token = tok;
   edgeAuth.exp = Date.now() + 8 * 60 * 1000;
   return tok;
 }
+// 优化后：Edge 浏览器自带翻译现在用的接口（产品里调的是同一份公共代码 core.EDGE_URL / edgeQuery / edgeBody / edgeParse）
+async function edgeNow(it) {
+  const query = core.edgeQuery(it.tgt, version === "auto" ? "" : core.sourceHint(it.text));
+  const r = await post(core.EDGE_URL + "?" + query, core.edgeBody(it.text), 15000);
+  const p = core.edgeParse(r.status, r.text);
+  if (!p.ok) return { out: "", error: p.error, retry: r.status === 429 || r.status >= 500, query };
+  return { out: p.text, error: "", query };
+}
 async function edge(it) {
-  const query = version === "before" ? base.edgeQuery(it.tgt) : core.edgeQuery(it.tgt, core.sourceHint(it.text));
+  if (version !== "before") return edgeNow(it);
+  const query = base.edgeQuery(it.tgt);
   const tok = await edgeToken();
   const r = await post("https://api-edge.cognitive.microsofttranslator.com/translate?" + query, [{ Text: it.text }], 15000, {
     Authorization: "Bearer " + tok,
@@ -162,7 +175,8 @@ for (const it of items) {
       row = await run(it);
     } catch (e) {
       // 混元超时就是这台机器算得太慢，算失败、不重试（和指挥舱一样）；免费渠道的网络错误重试
-      row = { out: "", error: String(e?.name === "TimeoutError" ? "超时" : e?.message || e), retry: channel !== "hymt" };
+      // 404 这类说明接口已经不在了：不重试（不然每题白等 9 秒）
+      row = { out: "", error: String(e?.name === "TimeoutError" ? "超时" : e?.message || e), retry: channel !== "hymt" && !e?.permanent };
     }
     // 网络抖动、限流：等一会儿再试（最多 3 次），不把云端网络问题算成翻译失败；两个版本规则一样
     if (row.retry && tries < 3) {

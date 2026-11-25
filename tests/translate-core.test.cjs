@@ -144,10 +144,21 @@ test("DeepL: context, source language and quality model are optional extras", ()
 });
 
 test("Microsoft and Google: source language only when the text is clearly Chinese", () => {
-  assert.equal(core.edgeQuery("en", core.sourceHint("你好")), "to=en&from=zh-Hans&api-version=3.0");
-  assert.equal(core.edgeQuery("zh-CN", core.sourceHint("Hola")), "to=zh-Hans&api-version=3.0");
+  assert.equal(core.edgeQuery("en", core.sourceHint("你好")), "from=zh-Hans&to=en&isEnterpriseClient=false");
+  assert.equal(core.edgeQuery("zh-CN", core.sourceHint("Hola")), "from=&to=zh-Hans&isEnterpriseClient=false");
   assert.equal(core.googleQuery("Hola", "zh-CN", core.sourceHint("Hola")), "client=gtx&sl=auto&tl=zh-CN&dt=t&q=Hola");
   assert.match(core.googleQuery("你好", "es", core.sourceHint("你好")), /^client=gtx&sl=zh-CN&tl=es/);
+});
+
+test("Microsoft: the endpoint Edge uses now (the old token endpoint answers 404 since mid-2026)", () => {
+  assert.equal(core.EDGE_URL, "https://edge.microsoft.com/translate/translatetext");
+  assert.equal(core.edgeBody('Say "hi"\nok'), '["Say \\"hi\\"\\nok"]', "body is a plain array of strings");
+  assert.deepEqual(core.edgeParse(200, '[{"detectedLanguage":{"language":"zh-Hans","score":1},"translations":[{"text":" Hello ","to":"en"}]}]'), { ok: true, status: 200, text: "Hello" });
+  assert.equal(core.edgeParse(200, "[]").ok, false);
+  assert.equal(core.edgeParse(200, "<html>").ok, false);
+  const denied = core.edgeParse(400, '{"error":{"code":400000,"message":"Request exceeds the maximum allowed translation size."}}');
+  assert.equal(denied.ok, false);
+  assert.match(denied.error, /400/);
 });
 
 test("cleaning AI output keeps real content", () => {

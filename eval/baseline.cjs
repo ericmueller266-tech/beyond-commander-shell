@@ -60,7 +60,8 @@ function hymtAccept(out, to) {
   if (/只需要输出翻译后的结果|only output the translated result/i.test(out)) return { out: "", why: "模型把提示词也输出了" };
   return { out, why: "" };
 }
-const hymtTimeout = (text) => 40000 + Math.min(40000, text.length * 60);
+// 原代码算的是 40 秒 + 每字 60 毫秒，但后台转发请求时最多等 45 秒（worker.js），实际生效的是两者中小的那个
+const hymtTimeout = (text) => Math.min(45000, 40000 + Math.min(40000, text.length * 60));
 
 const EDGE_LANG = { "zh-CN": "zh-Hans", tl: "fil" };
 const edgeQuery = (to) => `to=${encodeURIComponent(EDGE_LANG[to] || to)}&api-version=3.0`;
