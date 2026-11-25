@@ -160,7 +160,8 @@ internal sealed class Cdp
                 finally { sendLock.Release(); }
             });
         });
-        api.onClose = () => { try { _ = ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None); } catch { } };
+        // 浏览器已经断开时 CloseAsync 会失败：吃掉这个失败（不然日志里刷“unhandled rejection … invalid state”）
+        api.onClose = () => { try { ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None).ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); } catch { } };
         _ = Task.Run(async () =>
         {
             var buf = new byte[1 << 16];

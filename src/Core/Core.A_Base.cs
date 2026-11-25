@@ -97,6 +97,8 @@ internal static partial class Core
         {
             using var c = new TcpClient();
             var t = c.ConnectAsync("127.0.0.1", port);
+            // 连不上 / 超时后被取消的连接任务：吃掉它的失败（不然日志里刷“unhandled rejection SocketException 995 / 10061”）
+            _ = t.ContinueWith(x => _ = x.Exception, TaskContinuationOptions.OnlyOnFaulted);
             var done = await Task.WhenAny(t, Task.Delay(500));
             return done == t && !t.IsFaulted && c.Connected;
         }
