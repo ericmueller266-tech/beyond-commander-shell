@@ -1,3 +1,4 @@
 installer/signal-image-names.patch text eol=lf
 installer/signal-overlay.patch -text
 installer/media-result.patch text eol=lf
+installer/signal-followup-layout.patch text eol=lf
