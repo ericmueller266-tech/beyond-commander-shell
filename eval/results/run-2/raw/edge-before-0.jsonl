@@ -1,0 +1,6 @@
+{"id":"S001-zh-en","channel":"edge","version":"before","out":"","ok":false,"error":"edge auth 404","ms":124,"tries":1,"attempts":1,"finish":"","usage":null}
+{"id":"S001-es-zh","channel":"edge","version":"before","out":"","ok":false,"error":"edge auth 404","ms":51,"tries":1,"attempts":1,"finish":"","usage":null}
+{"id":"S001-en-es","channel":"edge","version":"before","out":"","ok":false,"error":"edge auth 404","ms":43,"tries":1,"attempts":1,"finish":"","usage":null}
+{"id":"S002-en-zh","channel":"edge","version":"before","out":"","ok":false,"error":"edge auth 404","ms":57,"tries":1,"attempts":1,"finish":"","usage":null}
+{"id":"S002-zh-es","channel":"edge","version":"before","out":"","ok":false,"error":"edge auth 404","ms":43,"tries":1,"attempts":1,"finish":"","usage":null}
+{"id":"S002-es-en","channel":"edge","version":"before","out":"","ok":false,"error":"edge auth 404","ms":43,"tries":1,"attempts":1,"finish":"","usage":null}

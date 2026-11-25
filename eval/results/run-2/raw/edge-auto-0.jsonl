@@ -1,0 +1,6 @@
+{"id":"S001-zh-en","channel":"edge","version":"auto","out":"I'm leaving at eight tomorrow morning.","ok":true,"error":"","ms":155,"tries":1,"attempts":1,"finish":"","usage":null,"query":"from=&to=en&isEnterpriseClient=false"}
+{"id":"S001-es-zh","channel":"edge","version":"auto","out":"明天早上八点我就要出门。","ok":true,"error":"","ms":53,"tries":1,"attempts":1,"finish":"","usage":null,"query":"from=&to=zh-Hans&isEnterpriseClient=false"}
+{"id":"S001-en-es","channel":"edge","version":"auto","out":"Mañana salgo de casa a las ocho de la mañana.","ok":true,"error":"","ms":98,"tries":1,"attempts":1,"finish":"","usage":null,"query":"from=&to=es&isEnterpriseClient=false"}
+{"id":"S002-en-zh","channel":"edge","version":"auto","out":"这家餐厅的汤太咸了。","ok":true,"error":"","ms":55,"tries":1,"attempts":1,"finish":"","usage":null,"query":"from=&to=zh-Hans&isEnterpriseClient=false"}
+{"id":"S002-zh-es","channel":"edge","version":"auto","out":"La sopa de este restaurante está demasiado salada.","ok":true,"error":"","ms":59,"tries":1,"attempts":1,"finish":"","usage":null,"query":"from=&to=es&isEnterpriseClient=false"}
+{"id":"S002-es-en","channel":"edge","version":"auto","out":"The soup at this restaurant is too salty.","ok":true,"error":"","ms":64,"tries":1,"attempts":1,"finish":"","usage":null,"query":"from=&to=en&isEnterpriseClient=false"}

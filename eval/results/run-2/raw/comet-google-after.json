@@ -1,0 +1,1 @@
+{"model": "Unbabel/wmt22-comet-da", "system": "google-after", "scores": {"S001-zh-en": 0.8291, "S001-es-zh": 0.9325, "S001-en-es": 0.9257, "S002-en-zh": 0.9783, "S002-zh-es": 0.9654, "S002-es-en": 0.9545}}

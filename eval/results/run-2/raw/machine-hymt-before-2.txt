@@ -1,0 +1,9 @@
+nproc=2
+CPU(s):                                  2
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+CPU(s) scaling MHz:                      135%
+               total        used        free      shared  buff/cache   available
+Mem:            7930        2197        3669          48        2381        5733
+Swap:           3071           0        3071
+version: 9196 (7ba22c6a0)
+built with GNU 11.4.0 for Linux x86_64

@@ -1,0 +1,6 @@
+{"id":"S001-zh-en","channel":"google","version":"after","out":"I'll go out at eight o'clock tomorrow morning.","ok":true,"error":"","ms":937,"tries":1,"attempts":1,"finish":"","usage":null,"query":"client=gtx&sl=zh-CN&tl=en&dt=t"}
+{"id":"S001-es-zh","channel":"google","version":"after","out":"明天早上八点我就离开家。","ok":true,"error":"","ms":1536,"tries":1,"attempts":1,"finish":"","usage":null,"query":"client=gtx&sl=auto&tl=zh-CN&dt=t"}
+{"id":"S001-en-es","channel":"google","version":"after","out":"Saldré de casa mañana a las ocho de la mañana.","ok":true,"error":"","ms":219,"tries":1,"attempts":1,"finish":"","usage":null,"query":"client=gtx&sl=auto&tl=es&dt=t"}
+{"id":"S002-en-zh","channel":"google","version":"after","out":"这家餐厅的汤太咸了。","ok":true,"error":"","ms":940,"tries":1,"attempts":1,"finish":"","usage":null,"query":"client=gtx&sl=auto&tl=zh-CN&dt=t"}
+{"id":"S002-zh-es","channel":"google","version":"after","out":"La sopa de este restaurante es demasiado salada.","ok":true,"error":"","ms":628,"tries":1,"attempts":1,"finish":"","usage":null,"query":"client=gtx&sl=zh-CN&tl=es&dt=t"}
+{"id":"S002-es-en","channel":"google","version":"after","out":"The soup at this restaurant is too salty.","ok":true,"error":"","ms":367,"tries":1,"attempts":1,"finish":"","usage":null,"query":"client=gtx&sl=auto&tl=en&dt=t"}

@@ -1,0 +1,80 @@
+0.04.153.587 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+0.04.153.591 I srv        update:  - cache state: 0 prompts, 0.000 MiB (limits: 8192.000 MiB, 8192 tokens, 8589934592 est)
+0.04.153.592 I srv  get_availabl: prompt cache update took 0.01 ms
+0.04.153.957 I slot launch_slot_: id  1 | task 0 | processing task, is_child = 0
+0.06.192.887 I slot print_timing: id  1 | task 0 | 
+prompt eval time =    1221.13 ms /    27 tokens (   45.23 ms per token,    22.11 tokens per second)
+       eval time =     817.77 ms /    12 tokens (   68.15 ms per token,    14.67 tokens per second)
+      total time =    2038.89 ms /    39 tokens
+0.06.194.936 I slot      release: id  1 | task 0 | stop processing: n_tokens = 38, truncated = 0
+0.06.194.952 I srv  update_slots: all slots are idle
+0.06.637.361 I srv  params_from_: Chat format: peg-native
+0.06.637.483 I slot get_availabl: id  1 | task -1 | selected slot by LCP similarity, sim_best = 0.214 (> 0.100 thold), f_keep = 0.158
+0.06.637.489 I srv  get_availabl: updating prompt cache
+0.06.637.536 W srv   prompt_save:  - saving prompt with length 38, total state size = 2.376 MiB (draft: 0.000 MiB)
+0.06.638.749 I srv          load:  - looking for better prompt, base f_keep = 0.158, sim = 0.214
+0.06.638.761 I srv        update:  - cache state: 1 prompts, 2.376 MiB (limits: 8192.000 MiB, 8192 tokens, 131006 est)
+0.06.638.763 I srv        update:    - prompt 0x5b1728f45f30:      38 tokens, checkpoints:  0,     2.376 MiB
+0.06.638.764 I srv  get_availabl: prompt cache update took 1.27 ms
+0.06.639.081 I slot launch_slot_: id  1 | task 13 | processing task, is_child = 0
+0.08.424.105 I slot print_timing: id  1 | task 13 | 
+prompt eval time =     839.96 ms /    22 tokens (   38.18 ms per token,    26.19 tokens per second)
+       eval time =     945.02 ms /    15 tokens (   63.00 ms per token,    15.87 tokens per second)
+      total time =    1784.98 ms /    37 tokens
+0.08.424.136 I slot      release: id  1 | task 13 | stop processing: n_tokens = 42, truncated = 0
+0.08.424.148 I srv  update_slots: all slots are idle
+0.08.431.353 I srv  params_from_: Chat format: peg-native
+0.08.431.602 I slot get_availabl: id  0 | task -1 | selected slot by LRU, t_last = -1
+0.08.431.606 I srv  get_availabl: updating prompt cache
+0.08.431.608 I srv          load:  - looking for better prompt, base f_keep = -1.000, sim = 0.000
+0.08.431.611 I srv        update:  - cache state: 1 prompts, 2.376 MiB (limits: 8192.000 MiB, 8192 tokens, 131006 est)
+0.08.431.612 I srv        update:    - prompt 0x5b1728f45f30:      38 tokens, checkpoints:  0,     2.376 MiB
+0.08.431.613 I srv  get_availabl: prompt cache update took 0.01 ms
+0.08.431.931 I slot launch_slot_: id  0 | task 29 | processing task, is_child = 0
+0.10.306.822 I slot print_timing: id  0 | task 29 | 
+prompt eval time =    1121.03 ms /    32 tokens (   35.03 ms per token,    28.55 tokens per second)
+       eval time =     753.81 ms /    12 tokens (   62.82 ms per token,    15.92 tokens per second)
+      total time =    1874.84 ms /    44 tokens
+0.10.309.389 I slot      release: id  0 | task 29 | stop processing: n_tokens = 43, truncated = 0
+0.10.309.404 I srv  update_slots: all slots are idle
+0.10.313.100 I srv  params_from_: Chat format: peg-native
+0.10.313.204 I slot get_availabl: id  1 | task -1 | selected slot by LCP similarity, sim_best = 0.222 (> 0.100 thold), f_keep = 0.143
+0.10.313.204 I srv  get_availabl: updating prompt cache
+0.10.313.230 W srv   prompt_save:  - saving prompt with length 42, total state size = 2.626 MiB (draft: 0.000 MiB)
+0.10.315.003 I srv          load:  - looking for better prompt, base f_keep = 0.143, sim = 0.222
+0.10.315.010 I srv          load:  - found better prompt with f_keep = 0.526, sim = 0.741
+0.10.315.328 I srv        update:  - cache state: 1 prompts, 2.626 MiB (limits: 8192.000 MiB, 8192 tokens, 131010 est)
+0.10.315.330 I srv        update:    - prompt 0x5b1727e93290:      42 tokens, checkpoints:  0,     2.626 MiB
+0.10.315.331 I srv  get_availabl: prompt cache update took 2.13 ms
+0.10.315.812 I slot launch_slot_: id  1 | task 42 | processing task, is_child = 0
+0.11.320.575 I slot print_timing: id  1 | task 42 | 
+prompt eval time =     385.66 ms /     7 tokens (   55.09 ms per token,    18.15 tokens per second)
+       eval time =     619.06 ms /    10 tokens (   61.91 ms per token,    16.15 tokens per second)
+      total time =    1004.72 ms /    17 tokens
+0.11.322.405 I slot      release: id  1 | task 42 | stop processing: n_tokens = 36, truncated = 0
+0.11.322.422 I srv  update_slots: all slots are idle
+0.11.326.822 I srv  params_from_: Chat format: peg-native
+0.11.326.917 I slot get_availabl: id  1 | task -1 | selected slot by LCP similarity, sim_best = 0.222 (> 0.100 thold), f_keep = 0.167
+0.11.326.918 I srv  get_availabl: updating prompt cache
+0.11.326.943 W srv   prompt_save:  - saving prompt with length 36, total state size = 2.251 MiB (draft: 0.000 MiB)
+0.11.327.262 I srv          load:  - looking for better prompt, base f_keep = 0.167, sim = 0.222
+0.11.327.264 I srv          load:  - found better prompt with f_keep = 0.452, sim = 0.704
+0.11.327.617 I srv        update:  - cache state: 1 prompts, 2.251 MiB (limits: 8192.000 MiB, 8192 tokens, 131003 est)
+0.11.327.623 I srv        update:    - prompt 0x5b1728f45f30:      36 tokens, checkpoints:  0,     2.251 MiB
+0.11.327.624 I srv  get_availabl: prompt cache update took 0.70 ms
+0.11.328.010 I slot launch_slot_: id  1 | task 53 | processing task, is_child = 0
+0.12.872.540 I slot print_timing: id  1 | task 53 | 
+prompt eval time =     374.37 ms /     8 tokens (   46.80 ms per token,    21.37 tokens per second)
+       eval time =    1170.13 ms /    18 tokens (   65.01 ms per token,    15.38 tokens per second)
+      total time =    1544.50 ms /    26 tokens
+0.12.872.569 I slot      release: id  1 | task 53 | stop processing: n_tokens = 44, truncated = 0
+0.12.872.579 I srv  update_slots: all slots are idle
+0.12.880.238 I srv  params_from_: Chat format: peg-native
+0.12.880.340 I slot get_availabl: id  0 | task -1 | selected slot by LCP similarity, sim_best = 0.719 (> 0.100 thold), f_keep = 0.535
+0.12.880.620 I slot launch_slot_: id  0 | task 72 | processing task, is_child = 0
+0.13.987.355 I slot print_timing: id  0 | task 72 | 
+prompt eval time =     402.60 ms /     9 tokens (   44.73 ms per token,    22.35 tokens per second)
+       eval time =     704.09 ms /    11 tokens (   64.01 ms per token,    15.62 tokens per second)
+      total time =    1106.69 ms /    20 tokens
+0.13.987.400 I slot      release: id  0 | task 72 | stop processing: n_tokens = 42, truncated = 0
+0.13.987.413 I srv  update_slots: all slots are idle

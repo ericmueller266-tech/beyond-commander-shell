@@ -1,0 +1,14 @@
+{
+ "channel": "edge",
+ "version": "auto",
+ "shard": 0,
+ "shards": 1,
+ "items": 6,
+ "ran": 6,
+ "failed": 0,
+ "core": "2026.11.25-2",
+ "proc": {
+  "start": null,
+  "end": null
+ }
+}
