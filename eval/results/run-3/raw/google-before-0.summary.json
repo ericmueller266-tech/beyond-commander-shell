@@ -1,0 +1,14 @@
+{
+ "channel": "google",
+ "version": "before",
+ "shard": 0,
+ "shards": 1,
+ "items": 700,
+ "ran": 700,
+ "failed": 0,
+ "core": "2026.11.25-2",
+ "proc": {
+  "start": null,
+  "end": null
+ }
+}

@@ -1,0 +1,8 @@
+nproc=2
+CPU(s):                                  2
+Model name:                              AMD EPYC 9V45 96-Core Processor
+               total        used        free      shared  buff/cache   available
+Mem:            7931        2556        3220          47        2472        5375
+Swap:           3071           0        3071
+version: 9196 (7ba22c6a0)
+built with GNU 11.4.0 for Linux x86_64

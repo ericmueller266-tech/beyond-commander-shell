@@ -1,0 +1,22 @@
+{
+ "channel": "hymt",
+ "version": "after",
+ "shard": 2,
+ "shards": 4,
+ "items": 175,
+ "ran": 175,
+ "failed": 0,
+ "core": "2026.11.25-2",
+ "proc": {
+  "start": {
+   "cpuMs": 1500,
+   "rssKb": 2417428,
+   "hwmKb": 2417428
+  },
+  "end": {
+   "cpuMs": 476190,
+   "rssKb": 2787560,
+   "hwmKb": 2787560
+  }
+ }
+}

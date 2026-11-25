@@ -1,0 +1,80 @@
+3.58.342.222 I srv        update:    - prompt 0x5dbf2970b110:     124 tokens, checkpoints:  0,     7.752 MiB
+3.58.342.222 I srv        update:    - prompt 0x7a7594006f50:     149 tokens, checkpoints:  0,     9.315 MiB
+3.58.342.223 I srv        update:    - prompt 0x5dbf29710d80:      46 tokens, checkpoints:  0,     2.876 MiB
+3.58.342.224 I srv        update:    - prompt 0x5dbf2a7d2eb0:      47 tokens, checkpoints:  0,     2.939 MiB
+3.58.342.224 I srv        update:    - prompt 0x5dbf2a7dda40:      55 tokens, checkpoints:  0,     3.439 MiB
+3.58.342.225 I srv        update:    - prompt 0x5dbf2a7d4b00:      43 tokens, checkpoints:  0,     2.689 MiB
+3.58.342.225 I srv        update:    - prompt 0x5dbf2971b0c0:      48 tokens, checkpoints:  0,     3.001 MiB
+3.58.342.225 I srv        update:    - prompt 0x5dbf299661b0:      47 tokens, checkpoints:  0,     2.939 MiB
+3.58.342.226 I srv        update:    - prompt 0x5dbf29929650:      49 tokens, checkpoints:  0,     3.064 MiB
+3.58.342.226 I srv        update:    - prompt 0x5dbf2970a760:      56 tokens, checkpoints:  0,     3.501 MiB
+3.58.342.227 I srv        update:    - prompt 0x7a75900023e0:      42 tokens, checkpoints:  0,     2.626 MiB
+3.58.342.227 I srv        update:    - prompt 0x5dbf29711800:      51 tokens, checkpoints:  0,     3.189 MiB
+3.58.342.228 I srv        update:    - prompt 0x7a759401e8e0:      74 tokens, checkpoints:  0,     4.627 MiB
+3.58.342.228 I srv        update:    - prompt 0x5dbf2b24deb0:      71 tokens, checkpoints:  0,     4.439 MiB
+3.58.342.229 I srv        update:    - prompt 0x5dbf29716c10:      72 tokens, checkpoints:  0,     4.502 MiB
+3.58.342.229 I srv        update:    - prompt 0x5dbf297153a0:      71 tokens, checkpoints:  0,     4.439 MiB
+3.58.342.230 I srv        update:    - prompt 0x5dbf297e9f00:      74 tokens, checkpoints:  0,     4.627 MiB
+3.58.342.231 I srv        update:    - prompt 0x5dbf29711b50:      52 tokens, checkpoints:  0,     3.251 MiB
+3.58.342.232 I srv        update:    - prompt 0x7a758c023ec0:      47 tokens, checkpoints:  0,     2.939 MiB
+3.58.342.232 I srv        update:    - prompt 0x7a759400cee0:      71 tokens, checkpoints:  0,     4.439 MiB
+3.58.342.233 I srv        update:    - prompt 0x5dbf29719b30:      49 tokens, checkpoints:  0,     3.064 MiB
+3.58.342.233 I srv        update:    - prompt 0x5dbf2977f3e0:      58 tokens, checkpoints:  0,     3.626 MiB
+3.58.342.234 I srv        update:    - prompt 0x5dbf29730720:      73 tokens, checkpoints:  0,     4.564 MiB
+3.58.342.234 I srv        update:    - prompt 0x5dbf29714190:      68 tokens, checkpoints:  0,     4.252 MiB
+3.58.342.235 I srv        update:    - prompt 0x5dbf2980e5e0:      59 tokens, checkpoints:  0,     3.689 MiB
+3.58.342.237 I srv        update:    - prompt 0x7a758c007210:      65 tokens, checkpoints:  0,     4.064 MiB
+3.58.342.238 I srv        update:    - prompt 0x5dbf2970f9b0:      57 tokens, checkpoints:  0,     3.564 MiB
+3.58.342.239 I srv        update:    - prompt 0x5dbf2b25aac0:      61 tokens, checkpoints:  0,     3.814 MiB
+3.58.342.239 I srv        update:    - prompt 0x5dbf2980f640:      81 tokens, checkpoints:  0,     5.064 MiB
+3.58.342.240 I srv        update:    - prompt 0x5dbf2971b010:      46 tokens, checkpoints:  0,     2.876 MiB
+3.58.342.240 I srv        update:    - prompt 0x5dbf2b25b820:      58 tokens, checkpoints:  0,     3.626 MiB
+3.58.342.241 I srv        update:    - prompt 0x7a758c0203d0:      61 tokens, checkpoints:  0,     3.814 MiB
+3.58.342.242 I srv        update:    - prompt 0x5dbf2970ae10:      50 tokens, checkpoints:  0,     3.126 MiB
+3.58.342.242 I srv        update:    - prompt 0x7a7594003460:      78 tokens, checkpoints:  0,     4.877 MiB
+3.58.342.243 I srv        update:    - prompt 0x5dbf2a7d2c90:      47 tokens, checkpoints:  0,     2.939 MiB
+3.58.342.243 I srv        update:    - prompt 0x5dbf298daf30:      60 tokens, checkpoints:  0,     3.751 MiB
+3.58.342.244 I srv        update:    - prompt 0x5dbf2981c140:      57 tokens, checkpoints:  0,     3.564 MiB
+3.58.342.244 I srv        update:    - prompt 0x5dbf2a7cfb40:      56 tokens, checkpoints:  0,     3.501 MiB
+3.58.342.245 I srv        update:    - prompt 0x5dbf2981bfe0:      48 tokens, checkpoints:  0,     3.001 MiB
+3.58.342.245 I srv        update:    - prompt 0x5dbf2981c090:      36 tokens, checkpoints:  0,     2.251 MiB
+3.58.342.245 I srv        update:    - prompt 0x5dbf2a19eb80:      64 tokens, checkpoints:  0,     4.001 MiB
+3.58.342.246 I srv        update:    - prompt 0x5dbf298db390:      52 tokens, checkpoints:  0,     3.251 MiB
+3.58.342.246 I srv        update:    - prompt 0x5dbf2977f620:      69 tokens, checkpoints:  0,     4.314 MiB
+3.58.342.247 I srv        update:    - prompt 0x7a75940178d0:      47 tokens, checkpoints:  0,     2.939 MiB
+3.58.342.248 I srv        update:    - prompt 0x5dbf2977e9f0:      41 tokens, checkpoints:  0,     2.564 MiB
+3.58.342.249 I srv        update:    - prompt 0x5dbf2b2547f0:      46 tokens, checkpoints:  0,     2.876 MiB
+3.58.342.250 I srv  get_availabl: prompt cache update took 24.09 ms
+3.58.342.608 I slot launch_slot_: id  1 | task 2848 | processing task, is_child = 0
+3.59.070.613 I slot print_timing: id  1 | task 2848 | 
+prompt eval time =     176.27 ms /     5 tokens (   35.25 ms per token,    28.37 tokens per second)
+       eval time =     551.69 ms /    12 tokens (   45.97 ms per token,    21.75 tokens per second)
+      total time =     727.97 ms /    17 tokens
+3.59.070.643 I slot      release: id  1 | task 2848 | stop processing: n_tokens = 35, truncated = 0
+3.59.070.657 I srv  update_slots: all slots are idle
+3.59.074.666 I srv  params_from_: Chat format: peg-native
+3.59.075.147 I slot get_availabl: id  1 | task -1 | selected slot by LCP similarity, sim_best = 0.679 (> 0.100 thold), f_keep = 0.543
+3.59.075.447 I slot launch_slot_: id  1 | task 2861 | processing task, is_child = 0
+3.59.908.367 I slot print_timing: id  1 | task 2861 | 
+prompt eval time =     310.29 ms /     9 tokens (   34.48 ms per token,    29.01 tokens per second)
+       eval time =     522.60 ms /    11 tokens (   47.51 ms per token,    21.05 tokens per second)
+      total time =     832.89 ms /    20 tokens
+3.59.908.401 I slot      release: id  1 | task 2861 | stop processing: n_tokens = 38, truncated = 0
+3.59.908.412 I srv  update_slots: all slots are idle
+3.59.911.943 I srv  params_from_: Chat format: peg-native
+3.59.912.043 I slot get_availabl: id  1 | task -1 | selected slot by LCP similarity, sim_best = 0.792 (> 0.100 thold), f_keep = 0.500
+3.59.912.344 I slot launch_slot_: id  1 | task 2873 | processing task, is_child = 0
+4.00.390.059 I slot print_timing: id  1 | task 2873 | 
+prompt eval time =     178.68 ms /     5 tokens (   35.74 ms per token,    27.98 tokens per second)
+       eval time =     299.00 ms /     7 tokens (   42.71 ms per token,    23.41 tokens per second)
+      total time =     477.68 ms /    12 tokens
+4.00.393.609 I srv  params_from_: Chat format: peg-native
+4.00.393.793 I slot      release: id  1 | task 2873 | stop processing: n_tokens = 30, truncated = 0
+4.00.393.825 I slot get_availabl: id  1 | task -1 | selected slot by LCP similarity, sim_best = 0.760 (> 0.100 thold), f_keep = 0.633
+4.00.394.148 I slot launch_slot_: id  1 | task 2881 | processing task, is_child = 0
+4.00.999.881 I slot print_timing: id  1 | task 2881 | 
+prompt eval time =     257.15 ms /     6 tokens (   42.86 ms per token,    23.33 tokens per second)
+       eval time =     348.53 ms /     8 tokens (   43.57 ms per token,    22.95 tokens per second)
+      total time =     605.68 ms /    14 tokens
+4.01.000.183 I slot      release: id  1 | task 2881 | stop processing: n_tokens = 32, truncated = 0
+4.01.000.216 I srv  update_slots: all slots are idle
