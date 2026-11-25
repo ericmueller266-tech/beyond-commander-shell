@@ -1853,8 +1853,8 @@ function createBTComposerAdapter() {
         const queuedAt = Date.now();
         hyRun(t, release => {
             if (t.done) return release();
-            // 排队太久（别的消息还在算）：这条先不等了，算这次没翻成，不算混元出错
-            if (t.laneName !== 'draft' && Date.now() - queuedAt > HY_WAIT_MAX) { release(); return fallback('混元正忙（前面还有消息在翻）'); }
+            // 排队太久（别的消息还在算）：用户在这个网页里同意过改用微软，这条就先用微软；没同意就接着等混元（不算没翻成，也不弹提示）
+            if (t.laneName !== 'draft' && Date.now() - queuedAt > HY_WAIT_MAX && consent.edge) { release(); return fallback('混元正忙（前面还有消息在翻）'); }
             const timeout = TC.hymtTimeout(t.text);
             TC.hymtTranslate({ text: t.text, to: t.to, context, post: (url, body, ms) => gmPost(t, url, body, ms), timeoutMs: timeout }).then(r => {
                 release();
