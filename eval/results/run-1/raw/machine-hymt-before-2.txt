@@ -1,0 +1,7 @@
+nproc=2
+CPU(s):                                  2
+Model name:                              AMD EPYC 7763 64-Core Processor
+               total        used        free      shared  buff/cache   available
+Mem:            7931         908        4997          45        2340        7022
+Swap:           3071           0        3071
+/home/runner/work/_temp/822066d1-0f65-4085-bcd3-94905f6282c1.sh: line 2: : command not found

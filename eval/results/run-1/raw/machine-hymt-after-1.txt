@@ -1,0 +1,7 @@
+nproc=2
+CPU(s):                                  2
+Model name:                              AMD EPYC 9V45 96-Core Processor
+               total        used        free      shared  buff/cache   available
+Mem:            7931         909        5002          47        2336        7022
+Swap:           3071           0        3071
+/home/runner/work/_temp/f574c3fe-e037-42ee-829b-029cb0f57c22.sh: line 2: : command not found

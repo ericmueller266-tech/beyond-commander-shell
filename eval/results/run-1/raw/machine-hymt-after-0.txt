@@ -1,0 +1,7 @@
+nproc=2
+CPU(s):                                  2
+Model name:                              Intel(R) Xeon(R) 6975P-C
+               total        used        free      shared  buff/cache   available
+Mem:            7775         843        4923          45        2315        6931
+Swap:              0           0           0
+/home/runner/work/_temp/b7e0ab3d-1a4d-4e29-bcad-a1bbb6fac4b5.sh: line 2: : command not found
