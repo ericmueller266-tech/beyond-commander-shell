@@ -1,0 +1,87 @@
+diff --git a/public/app.js b/public/app.js
+index c4a4e82..3268269 100644
+--- a/public/app.js
++++ b/public/app.js
+@@ -2532,7 +2532,7 @@ async function sendVoiceNote(id, recording) {
+ 
+ // Validate the current recipient and all outgoing text without a modal.
+ function validateOutgoingDraft(text) {
+- if(!requireSendTarget()||state.sending||workspaceTools?.reviewGuard?.()||blockChinese(text)||blockChinese(state.replyTo?.quote?.text||'',true))return false;
++ if(!requireSendTarget()||state.sending||workspaceTools?.reviewGuard?.()||blockChinese(text))return false;   // R81：引用里的中文不拦（引用的是对方已经看到的消息）
+  state.draftNeedsReview=false;
+  return true;
+ }
+diff --git a/public/han-guard.js b/public/han-guard.js
+index ee28cfa..62cd351 100644
+--- a/public/han-guard.js
++++ b/public/han-guard.js
+@@ -15,18 +15,19 @@ export function outgoingImageName(name, contentType, index = 0) {
+  return 'image-' + (index + 1) + (typeof ext === 'string' ? '.' + ext : '');
+ }
+ export function outgoingChineseProblem(payload, reviewedBody) {
+- const fields = [['正文', payload.body], ['引用文字', payload.quote?.text]];
++ // R81：引用的是对方（或自己已发出）的消息，对方本来就看得到，不检查引用里的中文，否则没法单独回复对方发来的中文消息
++ const fields = [['正文', payload.body]];
+  for (const preview of payload.preview || []) {
+   for (const key of ['title','description','url']) fields.push(['链接预览',preview[key]]);
+  }
+- for (const files of [payload.attachments, payload.quote?.attachments]) {
++ for (const files of [payload.attachments]) {
+   for (const file of files || []) {
+    fields.push(['附件名', file.fileName], ['附件说明', file.caption]);
+   }
+  }
+  for (const [label,text] of fields) {
+   if (label === '正文' && text === reviewedBody && typeof text === 'string' &&
+-      !payload.quote && !payload.attachments?.length && !payload.preview?.length) continue;
++      !payload.attachments?.length && !payload.preview?.length) continue;
+   const problem = chineseProblem(text);
+   if (problem) return {...problem, message:label + '：' + problem.message};
+  }
+diff --git a/test/chat-time-media30.test.mjs b/test/chat-time-media30.test.mjs
+index 50c9758..43cb140 100644
+--- a/test/chat-time-media30.test.mjs
++++ b/test/chat-time-media30.test.mjs
+@@ -67,16 +67,19 @@ test('actual timeline renderer updates bubble metadata and regrouping in place',
+  zones.receive('a','America/Los_Angeles',2);ctx.draw({messages,hasOlder:true});
+  assert.equal(ctx.renderedDays.size,1);assert.equal(first,ctx.renderedMessageRows.get('m1').row);assert.equal(first.time,'15:50');assert(ctx.state.hasOlder);
+ });
+-test('only the exact plain body can be confirmed; a quote, preview or media stays guarded',()=>{
++test('only the exact plain body can be confirmed; preview or media stays guarded; a quote is not checked',()=>{
+  const body='你好';
+  assert.ok(outgoingChineseProblem({body}));
+  assert.equal(outgoingChineseProblem({body},body),null);
+- for(const payload of [{body:'草稿改过'},{body,quote:{text:'引用'}},{body,preview:[{title:'预览'}]},{body,attachments:[{fileName:'hello.png'}]}]){
++ for(const payload of [{body:'草稿改过'},{body,preview:[{title:'预览'}]},{body,attachments:[{fileName:'hello.png'}]}]){
+   assert.ok(outgoingChineseProblem(payload,body));
+  }
+- for(const payload of [{body:'hi',attachments:[{caption:'附件说明'}]},{body:'hi',attachments:[{fileName:'名字.png'}]},{quote:{attachments:[{fileName:'引用.png'}]}}]){
++ for(const payload of [{body:'hi',attachments:[{caption:'附件说明'}]},{body:'hi',attachments:[{fileName:'名字.png'}]}]){
+   assert.ok(outgoingChineseProblem(payload));
+  }
++ // 单独回复对方发来的中文消息：引用里的中文不拦，自己写的英文照常发
++ assert.equal(outgoingChineseProblem({body:'ok',quote:{text:'你好',attachments:[{fileName:'引用.png'}]}}),null);
++ assert.ok(outgoingChineseProblem({body:'好的',quote:{text:'hello'}}));
+ });
+ test('manual tokens are scoped, expire, and are consumed even when context validation fails',async()=>{
+  const {createSingleReviews}=await import('../src/single-reviews.js');
+diff --git a/test/workspace-media29.test.mjs b/test/workspace-media29.test.mjs
+index d64e843..5928e95 100644
+--- a/test/workspace-media29.test.mjs
++++ b/test/workspace-media29.test.mjs
+@@ -20,13 +20,13 @@ test('reviewing Japanese quality does not authorize Han in the outgoing body',()
+  input.value='明天再说';assert(outgoingChineseProblem({body:input.value}));
+  input.value=env.review.translated;state.activeId='another';assert(outgoingChineseProblem({body:input.value}));
+ });
+-test('native queue checks explicitly approved plain body without exempting quote, preview or altered text',async()=>{
++test('native queue checks explicitly approved plain body without exempting preview or altered text',async()=>{
+  const body='明日また会いましょう。';let sends=0;
+  const win={reduxStore:{getState:()=>({conversations:{messagesLookup:{}}})},MessageCounter:{getNextCounter:()=>1}};
+  const conv={id:'a',attributes:{},async enqueueMessageForSend(){sends++;return {id:'queued'};}};
+  const checked=createSendConfirmation(win,outgoingChineseProblem);
+  const send=(payload,approved)=>checked(conv,'a',payload,false,approved);
+- for(const payload of [{body:'其他内容'}, {body,quote:{text:'中文引用'}}, {body,preview:[{description:'中文预览'}]}]){
++ for(const payload of [{body:'其他内容'}, {body,preview:[{description:'中文预览'}]}]){
+   assert.equal((await send(payload,body)).code,'blocked-chinese');
+  }
+  assert.equal((await send({body},null)).code,'blocked-chinese');assert.equal(sends,0);

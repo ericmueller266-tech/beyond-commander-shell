@@ -25,10 +25,13 @@ try {
         # R81：客户跟进面板打开时消息区让位（窄窗口时面板盖住自己发的消息右半边）
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-followup-layout.patch')
         if ($LASTEXITCODE) { throw 'Signal follow-up layout patch does not match source bundle' }
+        # R81：引用里的中文不拦（引用的是对方已经看到的消息，否则没法单独回复对方发来的中文）
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-quote-chinese.patch')
+        if ($LASTEXITCODE) { throw 'Signal quote Chinese patch does not match source bundle' }
         foreach ($obsolete in 'src/device-name-guard.js','src/device-policy.json','src/test-device-policy.ps1','test/device-name-guard.test.mjs') {
             Remove-Item -LiteralPath (Join-Path $app $obsolete)
         }
-        node --test test/attachment-writer.test.mjs test/chat-time-media30.test.mjs
+        node --test test/attachment-writer.test.mjs test/chat-time-media30.test.mjs test/workspace-media29.test.mjs
         if ($LASTEXITCODE) { throw 'Signal attachment regression tests failed' }
         node scripts/validate-bundle.mjs --write
         if ($LASTEXITCODE) { throw 'Signal manifest generation failed' }
