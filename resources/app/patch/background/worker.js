@@ -73,7 +73,8 @@ function isAllowedEndpoint(url, method) {
   if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.href.length > 8192) return false;
   // 微软免费翻译：令牌只允许 GET，翻译只允许带固定参数的 POST。
   if (url.hostname === 'edge.microsoft.com') return method === 'GET' && url.pathname === '/translate/auth' && !url.search;
-  if (url.hostname === 'api-edge.cognitive.microsofttranslator.com') return method === 'POST' && url.pathname === '/translate' && /^\?to=[A-Za-z-]{2,10}&api-version=3\.0$/.test(url.search);
+  // 原文明确是中文时会带 from=zh-Hans（告诉微软原文语言，很短的中文自动识别偶尔会错）
+  if (url.hostname === 'api-edge.cognitive.microsofttranslator.com') return method === 'POST' && url.pathname === '/translate' && /^\?to=[A-Za-z-]{2,10}(?:&from=[A-Za-z-]{2,10})?&api-version=3\.0$/.test(url.search);
   if (url.hostname === 'api.venice.ai') return !url.search && (method==='GET' && url.pathname==='/api/v1/models' || method==='POST' && url.pathname==='/api/v1/chat/completions');
   const pathOK = url.hostname === 'generativelanguage.googleapis.com'
     ? /^\/v1beta\/models\/(?:[a-zA-Z0-9_.~!-]|%[a-fA-F0-9]{2})+:generateContent$/.test(url.pathname)
@@ -91,7 +92,7 @@ const reg = async () => {
     // Explicit allowlist: no arbitrary MAIN-world injection via edited JSON.
     const allowed = new Map([
       ['wbx-crm', { js:['contentscript/bt-contact-key.js','contentscript/wbx-crm.js'], world:'ISOLATED', matches:['https://web.whatsapp.com/*','https://www.messenger.com/*','https://www.facebook.com/messages/*','https://www.instagram.com/*','https://instagram.com/*','https://voice.google.com/*','https://www.textnow.com/*','https://web.snapchat.com/*','https://www.snapchat.com/web*'] }],
-      ['wbx-translate', { js:['contentscript/wbx-translate.js','contentscript/bt-wa-transcription.js','contentscript/bt-web-transcription.js'], world:'ISOLATED', matches:['https://web.whatsapp.com/*','https://www.messenger.com/*','https://www.facebook.com/messages/*','https://www.instagram.com/*','https://instagram.com/*','https://voice.google.com/*','https://www.textnow.com/*','https://web.snapchat.com/*','https://www.snapchat.com/web*','https://www.pof.com/*','https://pof.com/*'] }],
+      ['wbx-translate', { js:['contentscript/bt-translate-core.js','contentscript/wbx-translate.js','contentscript/bt-wa-transcription.js','contentscript/bt-web-transcription.js'], world:'ISOLATED', matches:['https://web.whatsapp.com/*','https://www.messenger.com/*','https://www.facebook.com/messages/*','https://www.instagram.com/*','https://instagram.com/*','https://voice.google.com/*','https://www.textnow.com/*','https://web.snapchat.com/*','https://www.snapchat.com/web*','https://www.pof.com/*','https://pof.com/*'] }],
       ['wbx-guard-main', { js:'contentscript/wbx-main-send-guard.js', world:'MAIN', matches:['https://web.whatsapp.com/*','https://www.messenger.com/*','https://www.facebook.com/*','https://www.instagram.com/*','https://instagram.com/*','https://voice.google.com/*','https://www.textnow.com/*','https://web.snapchat.com/*','https://www.snapchat.com/web*','https://www.pof.com/*','https://pof.com/*'] }]
     ]);
     if (!Array.isArray(list) || list.length !== allowed.size || list.some(s => {
@@ -183,7 +184,9 @@ chrome.runtime.onConnect.addListener(port => {
       }
       if (u.hostname === 'api.anthropic.com') headers.set('anthropic-dangerous-direct-browser-access', 'true');
       const rawTimeout = Number(m.timeout);
-      const duration = Number.isFinite(rawTimeout) && rawTimeout > 0 ? Math.min(Math.max(rawTimeout,1000),45000) : 22000;
+      // 本机腾讯混元在 CPU 上跑，长句要多给时间（最多 2 分钟）；其余服务最多 45 秒
+      const localHy = u.protocol === 'http:' && u.hostname === '127.0.0.1' && u.port === '8991';
+      const duration = Number.isFinite(rawTimeout) && rawTimeout > 0 ? Math.min(Math.max(rawTimeout,1000),localHy ? 125000 : 45000) : 22000;
       timer = setTimeout(() => { timedOut = true; ac.abort(); }, duration);
       const r = await fetch(u.href, {
         method, headers, body: method === 'GET' ? undefined : m.data,

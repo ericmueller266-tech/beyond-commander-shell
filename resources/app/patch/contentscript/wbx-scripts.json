@@ -21,6 +21,7 @@
   {
     "id": "wbx-translate",
     "js": [
+      "contentscript/bt-translate-core.js",
       "contentscript/wbx-translate.js",
       "contentscript/bt-wa-transcription.js",
       "contentscript/bt-web-transcription.js"

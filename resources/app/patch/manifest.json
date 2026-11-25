@@ -83,6 +83,7 @@
       "js": [
         "contentscript/wbx-media-draft.js",
         "contentscript/bt-clipboard.js",
+        "contentscript/bt-translate-core.js",
         "contentscript/wbx-translate.js",
         "contentscript/bt-wa-transcription.js",
         "contentscript/bt-web-transcription.js"
