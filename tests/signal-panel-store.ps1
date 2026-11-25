@@ -82,7 +82,9 @@ try {
     Write-AtomicText $f '{"b":"第二次"}'
     $bytes = [IO.File]::ReadAllBytes($f)
     Check (($bytes[0] -ne 0xEF) -and ([Text.Encoding]::UTF8.GetString($bytes) -eq '{"b":"第二次"}')) 'atomic write: exact UTF-8 content, no BOM, replaces'
-    Check (@(Get-ChildItem -LiteralPath $storage -Filter 'atomic.json.*').Count -eq 0) 'atomic write leaves no temp files'
+    # 注意：Windows 的通配符 atomic.json.* 也会匹配 atomic.json 本身，要排除掉
+    $left = @(Get-ChildItem -LiteralPath $storage | Where-Object { $_.Name -like 'atomic.json?*' -and $_.Name -ne 'atomic.json' } | ForEach-Object { $_.Name })
+    Check ($left.Count -eq 0) ('atomic write leaves no temp files ' + ($left -join ','))
 }
 finally { Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue }
 if ($script:fails) { throw "$($script:fails) Signal panel store test(s) failed" }
