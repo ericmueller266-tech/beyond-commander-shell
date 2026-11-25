@@ -265,21 +265,16 @@ internal static partial class Core
         setInterval(() => { if (!quitting) Js.Fire(Js.Catch(refreshSignalHealth())); }, 10000);
         setInterval(() => Js.Fire(pollUnread()), 3000);
         setInterval(() => Js.Fire(navTick()), 1000);   // R42：自己的顶栏（只读当前显示的那个浏览器）
-        // Read extension-level evidence over the connection already owned by this session.
+        // R80：补丁由指挥舱直接注入网页：体检看聊天网页是否都注入好、中文发送保护在不在
         patchMonitor = new PatchMonitor(
-            extensionId: Regex.Match(HOME_URL, "^chrome-extension://([^/]+)/").Groups[1].Value,
-            connection: navConn,
+            inspector: inspectPatch,
             isCurrent: t => !quitting && tabs.Contains(t),
             changed: (t, status, alert) =>
             {
                 // 补丁状态每次变化记一行（只记浏览器类型和状态，不记网址 / 聊天内容），方便从日志查“补丁加载失败”
                 log("patch status", t.type, t.patchHealth ?? "-", "->", status);
-                // 没装上 / 查不到时顺便记下内核版本：旧内核、厂商策略是装不上补丁最常见的原因
-                if (status is "offline" or "unknown" or "partial" && navConn(t) is Cdp vc)
-                {
-                    Js.Fire(Js.Catch(logKernel(vc, t.type)));
-                    if (status == "offline") { log("patch offline evidence", t.type, patchMonitor.Evidence(t)); Js.Fire(Js.Catch(repairPatch(t, vc), e => log("patch repair", t.type, e.Message))); }
-                }
+                // 有问题时顺便记下内核版本
+                if (status is "partial" && navConn(t) is Cdp vc) Js.Fire(Js.Catch(logKernel(vc, t.type)));
                 t.patchHealth = status;
                 push();
                 if (!string.IsNullOrEmpty(alert)) toast($"「{t.name}」{alert}", status == "ready" ? "ok" : "warn");

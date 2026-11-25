@@ -123,11 +123,12 @@ internal static partial class Core
                 var conn = navConn(t); if (conn == null) continue;
                 try
                 {
-                    var list = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos")).Where(x => J.Str(J.Get(x, "type")) == "service_worker" && Regex.IsMatch(J.S(x, "url"), "^chrome-extension://[a-p]{32}/background/worker\\.js$")).ToList();
+                    // R80：补丁直接注入网页，健康记录从这个环境里一个已注入的聊天网页读（数据在指挥舱里）
+                    var page = patchPageFor(conn);
                     long since = trHealth.since.TryGetValue(t.key, out var s0) ? s0 : appStartedAt;
-                    foreach (var w in list)
+                    foreach (var w in page == null ? Array.Empty<PatchPage>() : new[] { page })
                     {
-                        JsonNode r = null; try { r = await workerEval(conn, J.S(w, "targetId"), trHealthJs(since), 4000); } catch { }
+                        JsonNode r = null; try { r = await patchEval(w, trHealthJs(since), 4000); } catch { }
                         if (J.At(r, "result", "value") is not JsonArray ev) continue;
                         long last = since;
                         foreach (var e in ev)

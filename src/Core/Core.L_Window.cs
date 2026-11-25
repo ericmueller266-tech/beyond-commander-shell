@@ -188,6 +188,7 @@ internal static partial class Core
     static async Task shutdown()
     {
         if (quitting) return; markClosing(); quitting = true;
+        PatchStore.FlushAll();   // R80：补丁数据马上写盘
         if (mainWin != null && !mainWin.IsDestroyed && string.IsNullOrEmpty(pendingRestore))
         {
             Rectangle normal = mainWin.WindowState == FormWindowState.Normal ? mainWin.Bounds : mainWin.RestoreBounds;

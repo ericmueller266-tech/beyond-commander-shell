@@ -1,0 +1,448 @@
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace BeyondShell;
+
+// 补丁不再作为浏览器扩展加载，改由指挥舱通过调试连接直接放进每个网页（R80）。
+//
+// 每个网页（ADS / 比特 / 谷歌分身里自动跟着的网页会话）：
+//   1. Page.enable，把 inject/bundle-isolated.js 放进名为 bt_patch 的隔离环境（网页自己的脚本看不到），
+//      inject/bundle-main.js 放进网页环境（原扩展里 world: MAIN 的脚本）。以后每次打开 / 刷新都会自动先放进去。
+//   2. 和隔离环境通信：不打开 Runtime 调试域（网页能检测到）。用一个一直挂着的 Runtime.evaluate(__btPump()) 取请求，
+//      用 Runtime.evaluate(__btReply(...)) 回复。请求有：存储读写、跨站请求、在网页环境运行函数、模拟键盘输入、打开网页。
+//   3. 指挥舱自己的页面（工作台首页、翻译数据页）用一个不存在的地址 https://beyond-commander.invalid/…，
+//      浏览器请求时由指挥舱直接从补丁文件夹回内容（Fetch 拦截，不走网络、不走代理）。
+//
+// 旧扩展里的数据：一个环境第一次用新版打开时，先按旧方式带上扩展，读出它存的全部数据搬到指挥舱（PatchStore），
+// 然后停用扩展、刷新网页。以后再打开就不带扩展了。
+internal static partial class Core
+{
+    public const string EXT_ID = "cpkfemlfalbifibiffapobllbcekbgmc";
+    public const string PAGE_HOST = "https://beyond-commander.invalid";
+    const string WORLD = "bt_patch";
+    static string injectIsolated, injectMain;
+    static bool injectLoadLogged;
+
+    sealed class PatchPage { public Cdp cdp; public string sid, label; public int ctx; public bool chat; public long helloAt; public string origin = ""; }
+    static readonly List<PatchPage> patchPages = new();
+
+    static bool LoadInjectBundle()
+    {
+        if (injectIsolated != null) return injectIsolated != "";
+        try
+        {
+            injectIsolated = File.ReadAllText(Path.Combine(PATCH_DIR, "inject", "bundle-isolated.js"), Encoding.UTF8);
+            injectMain = File.ReadAllText(Path.Combine(PATCH_DIR, "inject", "bundle-main.js"), Encoding.UTF8);
+            log("patch inject bundle", injectIsolated.Length / 1024, "KB +", injectMain.Length / 1024, "KB");
+        }
+        catch (Exception e) { injectIsolated = ""; injectMain = ""; if (!injectLoadLogged) { injectLoadLogged = true; log("patch inject bundle missing", e.Message); } }
+        return injectIsolated != "";
+    }
+
+    // 这个调试连接属于哪个环境（ADS / 比特 / 谷歌分身），用它的 key 分开存数据
+    static string envKeyFor(Cdp c)
+    {
+        if (c == null) return null;
+        var t = tabs.FirstOrDefault(x => x.cdp == c || x.pipe == c) ?? pending.FirstOrDefault(x => x.cdp == c || x.pipe == c);
+        return string.IsNullOrEmpty(t?.key) ? null : t.key;
+    }
+    static async Task<string> waitEnvKey(Cdp c)
+    {
+        for (int i = 0; i < 50; i++) { var k = envKeyFor(c); if (k != null) return k; await sleep(200); }
+        return null;
+    }
+
+    // 某个环境的旧扩展数据搬完了没有（没搬完的，启动时还要按旧方式带上扩展）
+    static bool patchMigrated(string envKey) => !string.IsNullOrEmpty(envKey) && PatchStore.Exists(envKey) && PatchStore.For(envKey).migrated;
+
+    // ---------------------------------------------------------------- 每个网页会话
+    static async Task injectPage(Cdp cdp, string sid, string label)
+    {
+        if (!LoadInjectBundle()) return;
+        string key = await waitEnvKey(cdp);
+        if (key == null) { log("patch inject", label, "no environment"); return; }
+        if (!patchMigrated(key)) { Js.Fire(Js.Catch(migratePatchData(cdp, key, label), e => log("patch migrate", label, e.Message))); return; }   // 搬完后会回来重新注入
+        if (patchPages.Any(p => p.cdp == cdp && p.sid == sid)) return;
+        var page = new PatchPage { cdp = cdp, sid = sid, label = label };
+        patchPages.Add(page);
+        try
+        {
+            await cdp.Send("Page.enable", new { }, 8000, sid);
+            await cdp.Send("Fetch.enable", new { patterns = new[] { new { urlPattern = PAGE_HOST + "/*", requestStage = "Request" } } }, 8000, sid);
+            await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = injectIsolated, worldName = WORLD, runImmediately = true }, 15000, sid);
+            await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = injectMain, runImmediately = true }, 15000, sid);
+        }
+        catch (Exception e) { log("patch inject", label, e.Message); patchPages.Remove(page); return; }
+        Js.Fire(Js.Catch(pumpPage(page), e => log("patch pump", label, e.Message)));
+        // 打开时就是指挥舱自己的页面（当时还没拦截，显示的是“打不开”）：现在刷新一次
+        try
+        {
+            var hist = await cdp.Send("Page.getNavigationHistory", new { }, 4000, sid);
+            int idx = (int)J.N0(hist, "currentIndex");
+            string url = J.Str(J.At(hist, "entries", idx, "url")) ?? "";
+            if (url.StartsWith(PAGE_HOST, StringComparison.Ordinal)) await cdp.Send("Page.reload", new { }, 4000, sid);
+        }
+        catch { }
+    }
+
+    static bool sessionAlive(PatchPage p) => !quitting && !p.cdp.Closed && p.cdp.pages?.Contains(p.sid) == true;
+
+    // 一直挂着取网页的请求；网页刷新 / 跳转后隔离环境会换一个，重新拿
+    static async Task pumpPage(PatchPage page)
+    {
+        int failures = 0;
+        while (sessionAlive(page))
+        {
+            int ctx;
+            try
+            {
+                var tree = await page.cdp.Send("Page.getFrameTree", new { }, 5000, page.sid);
+                string frameId = J.Str(J.At(tree, "frameTree", "frame", "id"));
+                var w = await page.cdp.Send("Page.createIsolatedWorld", new { frameId, worldName = WORLD }, 5000, page.sid);
+                ctx = (int)J.N0(w, "executionContextId");
+                if (ctx <= 0) throw new Exception("no context");
+                // 老内核不认 runImmediately：当前页面还没有运行时，就手动放一次（脚本自己防重复）
+                var has = await page.cdp.Send("Runtime.evaluate", new { contextId = ctx, expression = "typeof __btPump", returnByValue = true }, 5000, page.sid);
+                if (J.Str(J.At(has, "result", "value")) != "function")
+                {
+                    await page.cdp.Send("Runtime.evaluate", new { contextId = ctx, expression = injectIsolated }, 15000, page.sid);
+                    await page.cdp.Send("Runtime.evaluate", new { expression = injectMain }, 15000, page.sid);
+                }
+            }
+            catch
+            {
+                if (++failures > 40) { log("patch pump gave up", page.label); break; }
+                await sleep(Math.Min(3000, 250 * failures)); continue;
+            }
+            page.ctx = ctx;
+            for (;;)
+            {
+                JsonNode r;
+                try { r = await page.cdp.Send("Runtime.evaluate", new { contextId = ctx, expression = "__btPump()", awaitPromise = true, returnByValue = true }, 35000, page.sid); }
+                catch { break; }
+                if (J.Get(r, "exceptionDetails") != null) break;
+                failures = 0;
+                if (J.At(r, "result", "value") is JsonArray msgs)
+                    foreach (var m in msgs) Js.Fire(Js.Catch(handlePatchMessage(page, ctx, m), e => log("patch op", page.label, e.Message)));
+            }
+            if (page.ctx == ctx) page.ctx = 0;
+            await sleep(200);
+        }
+        patchPages.Remove(page);
+    }
+
+    static Task patchReply(PatchPage page, int ctx, double id, bool ok, JsonNode value)
+    {
+        if (id <= 0) return Task.CompletedTask;
+        string expr = "__btReply(" + J.Num(id) + "," + (ok ? "true" : "false") + "," + (value?.ToJsonString() ?? "null") + ")";
+        return Js.Catch(page.cdp.Send("Runtime.evaluate", new { contextId = ctx, expression = expr }, 15000, page.sid));
+    }
+
+    static readonly HashSet<string> DBG_ALLOWED = new() { "Input.dispatchKeyEvent", "Input.insertText" };
+
+    static async Task handlePatchMessage(PatchPage page, int ctx, JsonNode m)
+    {
+        double id = J.N0(m, "id");
+        string op = J.Str(J.Get(m, "op")) ?? "";
+        var d = J.Get(m, "data");
+        string key = envKeyFor(page.cdp);
+        try
+        {
+            JsonNode v = null;
+            switch (op)
+            {
+                case "hello":
+                    page.chat = true; page.helloAt = Now; page.origin = J.Str(J.Get(d, "url")) ?? "";
+                    return;
+                case "storage.get":
+                    v = store(key).Get(J.IsTrue(J.Get(d, "all")), J.Items(J.Get(d, "keys")).Select(x => J.Str(x)));
+                    break;
+                case "storage.set":
+                    broadcastStorage(key, store(key).Set(J.Get(d, "items") as JsonObject ?? new JsonObject()));
+                    break;
+                case "storage.remove":
+                    broadcastStorage(key, store(key).Remove(J.Items(J.Get(d, "keys")).Select(x => J.Str(x)).ToList()));
+                    break;
+                case "storage.clear":
+                    broadcastStorage(key, store(key).Clear());
+                    break;
+                case "storage.keys":
+                    v = new JsonArray(store(key).Keys().Select(k => (JsonNode)k).ToArray());
+                    break;
+                case "storage.bytes":
+                    v = store(key).Bytes(J.Get(d, "keys") is JsonArray ks ? ks.Select(x => J.Str(x)).ToList() : null);
+                    break;
+                case "fetch":
+                    v = await patchFetch(d);
+                    break;
+                case "execMain":
+                    {
+                        string src = J.Str(J.Get(d, "src")) ?? "";
+                        string args = J.Get(d, "args")?.ToJsonString() ?? "[]";
+                        var r = await page.cdp.Send("Runtime.evaluate", new { expression = "(" + src + ").apply(null," + args + ")", awaitPromise = true, returnByValue = true }, 30000, page.sid);
+                        if (J.Get(r, "exceptionDetails") != null) throw new Exception("页面脚本出错");
+                        v = J.At(r, "result", "value")?.DeepClone();
+                        break;
+                    }
+                case "dbg":
+                    {
+                        string method = J.Str(J.Get(d, "method")) ?? "";
+                        if (!DBG_ALLOWED.Contains(method)) throw new Exception("不支持的操作");
+                        v = (await page.cdp.Send(method, J.Get(d, "params")?.DeepClone() ?? new JsonObject(), 10000, page.sid))?.DeepClone() ?? new JsonObject();
+                        break;
+                    }
+                case "openUrl":
+                    {
+                        string url = J.Str(J.Get(d, "url")) ?? "";
+                        if (!Regex.IsMatch(url, "^(https?://|" + Regex.Escape(PAGE_HOST) + ")")) throw new Exception("地址无效");
+                        await page.cdp.Send("Target.createTarget", new { url }, 8000);
+                        break;
+                    }
+                default: throw new Exception("unknown op " + op);
+            }
+            await patchReply(page, ctx, id, true, v);
+        }
+        catch (Exception e) { await patchReply(page, ctx, id, false, e.Message); }
+    }
+
+    // 在某个环境里一个已注入补丁的网页的隔离环境里运行一段脚本（原来是问扩展后台）
+    static PatchPage patchPageFor(Cdp conn, bool needChat = true) =>
+        patchPages.Where(p => p.cdp == conn && p.ctx > 0 && (!needChat || p.chat)).OrderByDescending(p => p.helloAt).FirstOrDefault();
+    static async Task<JsonNode> patchEval(PatchPage p, string expression, int timeout = 8000) =>
+        await p.cdp.Send("Runtime.evaluate", new { contextId = p.ctx, expression, awaitPromise = true, returnByValue = true }, timeout, p.sid);
+
+    static PatchStore store(string key)
+    {
+        if (string.IsNullOrEmpty(key)) throw new Exception("还不知道这个网页属于哪个环境，请稍后再试");
+        return PatchStore.For(key);
+    }
+
+    // 同一个环境里所有打开的补丁网页都收到存储变化（chrome.storage.onChanged）
+    static void broadcastStorage(string key, JsonObject changes)
+    {
+        if (changes == null || changes.Count == 0) return;
+        string expr = "__btEvent('storage'," + changes.ToJsonString() + ")";
+        foreach (var p in patchPages.ToList())
+            if (p.ctx > 0 && envKeyFor(p.cdp) == key)
+                Js.Fire(Js.Catch(p.cdp.Send("Runtime.evaluate", new { contextId = p.ctx, expression = expr }, 15000, p.sid)));
+    }
+
+    // ---------------------------------------------------------------- 补丁体检：聊天网页都注入好了、中文发送保护在
+    static readonly Regex CHAT_URL = new(@"^https://(?:web\.whatsapp\.com/|www\.messenger\.com/|www\.facebook\.com/messages/|(?:www\.)?instagram\.com/direct/|voice\.google\.com/|www\.textnow\.com/messaging|web\.snapchat\.com/|www\.snapchat\.com/web|(?:www\.)?pof\.com/)", RegexOptions.IgnoreCase);
+    const string GUARD_PING_JS = "!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true}))";
+    static readonly Dictionary<string, long> injectRepairs = new();
+
+    static async Task<string> inspectPatch(Tab t)
+    {
+        var conn = navConn(t); if (conn == null || string.IsNullOrEmpty(t.key)) return "unknown";
+        if (!patchMigrated(t.key)) return "unknown";
+        var chats = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"))
+            .Where(x => J.Str(J.Get(x, "type")) == "page" && CHAT_URL.IsMatch(J.S(x, "url"))).ToList();
+        if (chats.Count == 0) return "enabled";
+        bool allOk = true;
+        foreach (var x in chats)
+        {
+            string tid = J.S(x, "targetId");
+            var page = patchPages.FirstOrDefault(p => p.cdp == conn && p.ctx > 0 && conn.pageTarget.TryGetValue(p.sid, out var pt) && pt == tid);
+            bool ok = false;
+            if (page != null) { try { ok = J.IsTrue(J.At(await patchEval(page, GUARD_PING_JS, 3000), "result", "value")); } catch { } }
+            if (!ok) { allOk = false; Js.Fire(Js.Catch(repairInjection(conn, tid, t.name), e => log("patch repair", t.type, e.Message))); }
+        }
+        return allOk ? "ready" : "partial";
+    }
+
+    // 某个聊天网页没注入好（或者中文发送保护不在）：重新注入并刷新这个网页；同一个网页 2 分钟内只修一次
+    static async Task repairInjection(Cdp conn, string targetId, string label)
+    {
+        if (injectRepairs.TryGetValue(targetId, out var at) && Now - at < 120000) return;
+        injectRepairs[targetId] = Now;
+        string sid = conn.pageTarget.FirstOrDefault(kv => kv.Value == targetId).Key;
+        if (sid == null || !conn.pages.Contains(sid)) return;
+        patchPages.RemoveAll(p => p.cdp == conn && p.sid == sid);
+        await injectPage(conn, sid, label);
+        await conn.Send("Page.reload", new { }, 4000, sid);
+        log("patch repair", label, "re-injected and reloaded a chat page");
+    }
+
+    // ---------------------------------------------------------------- 补丁的跨站请求：从本机发（不走环境代理）
+    static readonly HttpClient patchHttpNet = new(new SocketsHttpHandler { UseProxy = true, AllowAutoRedirect = true, MaxAutomaticRedirections = 10, AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = Timeout.InfiniteTimeSpan };
+    static readonly HttpClient patchHttpNetNoRedirect = new(new SocketsHttpHandler { UseProxy = true, AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = Timeout.InfiniteTimeSpan };
+    static readonly HttpClient patchHttpLocal = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
+    const long PATCH_FETCH_MAX = 40L * 1024 * 1024;
+
+    static async Task<JsonNode> patchFetch(JsonNode d)
+    {
+        string url = J.Str(J.Get(d, "url")) ?? "";
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http") || !string.IsNullOrEmpty(uri.UserInfo)) throw new Exception("请求地址无效");
+        bool loopback = uri.IsLoopback;
+        if (uri.Scheme == "http" && !loopback) throw new Exception("只允许 https 请求");
+        string method = (J.Str(J.Get(d, "method")) ?? "GET").ToUpperInvariant();
+        if (method is not ("GET" or "POST" or "PUT" or "DELETE" or "HEAD" or "PATCH")) throw new Exception("请求方式无效");
+        using var req = new HttpRequestMessage(new HttpMethod(method), uri);
+        var contentHeaders = new List<(string, string)>();
+        if (J.Get(d, "headers") is JsonObject hs)
+            foreach (var (k, hv) in hs)
+            {
+                string val = J.Str(hv) ?? ""; if (val.Contains('\r') || val.Contains('\n')) continue;
+                if (k.StartsWith("content-", StringComparison.OrdinalIgnoreCase)) contentHeaders.Add((k, val));
+                else if (!k.Equals("host", StringComparison.OrdinalIgnoreCase) && !k.Equals("cookie", StringComparison.OrdinalIgnoreCase)) req.Headers.TryAddWithoutValidation(k, val);
+            }
+        // 本机 Signal 面板只认原扩展的来源：照旧带上
+        if (loopback && uri.Port == 7790) { req.Headers.Remove("Origin"); req.Headers.TryAddWithoutValidation("Origin", "chrome-extension://" + EXT_ID); }
+        var body = J.Get(d, "body");
+        if (body != null && method != "GET" && method != "HEAD")
+        {
+            byte[] bytes = J.IsTrue(J.Get(d, "bodyB64")) ? Convert.FromBase64String(J.Str(body) ?? "") : Encoding.UTF8.GetBytes(J.Str(body) ?? "");
+            req.Content = new ByteArrayContent(bytes);
+            foreach (var (k, val) in contentHeaders) req.Content.Headers.TryAddWithoutValidation(k, val);
+        }
+        bool follow = (J.Str(J.Get(d, "redirect")) ?? "follow") == "follow";
+        var client = loopback ? patchHttpLocal : follow ? patchHttpNet : patchHttpNetNoRedirect;
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(125));
+        // 走系统代理的请求：查代理设置可能卡几秒，放到后台线程
+        using var res = await Task.Run(() => client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token));
+        int status = (int)res.StatusCode;
+        if (!follow && status >= 300 && status < 400) throw new Exception("请求被重定向");
+        if (res.Content.Headers.ContentLength > PATCH_FETCH_MAX) throw new Exception("返回内容过大");
+        byte[] data;
+        using (var ms = new MemoryStream())
+        {
+            await using var s = await res.Content.ReadAsStreamAsync(cts.Token);
+            var buf = new byte[81920]; int n;
+            while ((n = await s.ReadAsync(buf, cts.Token)) > 0) { ms.Write(buf, 0, n); if (ms.Length > PATCH_FETCH_MAX) throw new Exception("返回内容过大"); }
+            data = ms.ToArray();
+        }
+        var headers = new JsonObject();
+        foreach (var h in res.Headers.Concat(res.Content.Headers))
+            if (!headers.ContainsKey(h.Key.ToLowerInvariant())) headers[h.Key.ToLowerInvariant()] = string.Join(", ", h.Value);
+        return new JsonObject
+        {
+            ["status"] = status, ["statusText"] = res.ReasonPhrase ?? "", ["headers"] = headers,
+            ["url"] = res.RequestMessage?.RequestUri?.ToString() ?? url, ["body"] = Convert.ToBase64String(data)
+        };
+    }
+
+    // ---------------------------------------------------------------- 指挥舱自己的页面（工作台、翻译数据页）
+    static readonly Dictionary<string, string> PAGE_TYPES = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".html"] = "text/html; charset=utf-8", [".js"] = "text/javascript; charset=utf-8", [".css"] = "text/css; charset=utf-8",
+        [".json"] = "application/json; charset=utf-8", [".png"] = "image/png", [".svg"] = "image/svg+xml", [".ico"] = "image/x-icon",
+        [".woff2"] = "font/woff2", [".webp"] = "image/webp", [".jpg"] = "image/jpeg",
+    };
+    // Fetch.requestPaused（在 R_Theme 的事件里转过来）：只回补丁文件夹里的页面文件
+    static void patchPageRequest(Cdp cdp, string sid, JsonNode p)
+    {
+        string requestId = J.Str(J.Get(p, "requestId"));
+        string url = J.Str(J.At(p, "request", "url")) ?? "";
+        Js.Fire(Js.Catch(Run()));
+        async Task Run()
+        {
+            int status = 404; byte[] body = Encoding.UTF8.GetBytes("Not found"); string type = "text/plain; charset=utf-8";
+            try
+            {
+                if (url.StartsWith(PAGE_HOST + "/", StringComparison.Ordinal))
+                {
+                    string rel = Uri.UnescapeDataString(new Uri(url).AbsolutePath.TrimStart('/'));
+                    if (rel == "") rel = "home.html";
+                    string root = Path.GetFullPath(PATCH_DIR) + Path.DirectorySeparatorChar;
+                    string full = Path.GetFullPath(Path.Combine(PATCH_DIR, rel.Replace('/', Path.DirectorySeparatorChar)));
+                    if (full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && PAGE_TYPES.TryGetValue(Path.GetExtension(full), out var t) && File.Exists(full)
+                        && !rel.StartsWith("background/", StringComparison.OrdinalIgnoreCase))
+                    { body = await File.ReadAllBytesAsync(full); type = t; status = 200; }
+                }
+            }
+            catch { }
+            await cdp.Send("Fetch.fulfillRequest", new
+            {
+                requestId, responseCode = status,
+                responseHeaders = new[] { new { name = "Content-Type", value = type }, new { name = "Cache-Control", value = "no-store" } },
+                body = Convert.ToBase64String(body)
+            }, 8000, sid);
+        }
+    }
+
+    // ---------------------------------------------------------------- 旧扩展数据搬家
+    static readonly HashSet<string> migrating = new();
+    const string EXT_DISABLE_JS = @"(async () => {
+  const all = await chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true, includeTerminated: true });
+  const ours = all.filter(e => /Beyond|指挥舱/.test(e.name));
+  for (const e of ours) { try { await chrome.management.setEnabled(e.id, false); } catch {} }
+  return ours.length;
+})()";
+    const string EXT_ENABLE_JS = @"(async () => {
+  const dp = chrome.developerPrivate;
+  try { const pc = await dp.getProfileConfiguration(); if (!pc.inDeveloperMode && !pc.isDeveloperModeControlledByPolicy) await dp.updateProfileConfiguration({ inDeveloperMode: true }); } catch {}
+  const all = await dp.getExtensionsInfo({ includeDisabled: true, includeTerminated: true });
+  const ours = all.filter(e => /Beyond 翻译补丁/.test(e.name));
+  for (const e of ours) { try { await chrome.management.setEnabled(e.id, true); } catch {} }
+  return ours.length;
+})()";
+
+    // 在这个浏览器里后台开一个扩展管理页，跑一段脚本，再关掉
+    static async Task<JsonNode> extensionsPage(Cdp c, string js)
+    {
+        string targetId = null;
+        try
+        {
+            targetId = J.Str(J.Get(await c.Send("Target.createTarget", new { url = "chrome://extensions/", background = true }, 8000), "targetId"));
+            string sid = J.Str(J.Get(await c.Send("Target.attachToTarget", new { targetId, flatten = true }, 5000), "sessionId"));
+            for (int i = 0; i < 12; i++)
+            {
+                await sleep(500);
+                var ready = await c.Send("Runtime.evaluate", new { expression = "!!(globalThis.chrome && chrome.developerPrivate && chrome.management)", returnByValue = true }, 3000, sid);
+                if (J.IsTrue(J.At(ready, "result", "value")))
+                    return J.At(await c.Send("Runtime.evaluate", new { expression = js, awaitPromise = true, returnByValue = true }, 10000, sid), "result", "value");
+            }
+            return null;
+        }
+        finally { if (targetId != null) await Js.Catch(c.Send("Target.closeTarget", new { targetId }, 4000)); }
+    }
+
+    static async Task migratePatchData(Cdp cdp, string key, string label)
+    {
+        if (!migrating.Add(key)) return;
+        try
+        {
+            var st = PatchStore.For(key);
+            if (st.migrated) return;
+            JsonObject items = null;
+            // 等旧扩展的后台出现（最多 20 秒；新内核可能已经把扩展停用了，那就先重新启用一次）
+            for (int round = 0; round < 2 && items == null; round++)
+            {
+                for (int i = 0; i < 20 && items == null; i++)
+                {
+                    try
+                    {
+                        var list = J.Items(J.Get(await cdp.Send("Target.getTargets", new { }, 3000), "targetInfos"))
+                            .Where(x => J.Str(J.Get(x, "type")) == "service_worker" && J.S(x, "url") == "chrome-extension://" + EXT_ID + "/background/worker.js").ToList();
+                        foreach (var w in list)
+                        {
+                            var r = await workerEval(cdp, J.S(w, "targetId"), "chrome.storage.local.get(null)", 15000);
+                            if (J.At(r, "result", "value") is JsonObject o) { items = o; break; }
+                        }
+                    }
+                    catch { }
+                    if (items == null) await sleep(1000);
+                }
+                if (items == null && round == 0)
+                {
+                    log("patch migrate", label, "extension worker not found, enabling once");
+                    await Js.Catch(extensionsPage(cdp, EXT_ENABLE_JS));
+                }
+            }
+            if (items != null) st.Set(items);
+            st.MarkMigrated(); st.Save();
+            log("patch migrate", label, items != null ? "moved " + items.Count + " keys" : "no extension data found");
+            // 停用旧扩展，避免和注入的补丁同时运行；然后让已经打开的网页重新加载（加载时放进新的补丁）
+            await Js.Catch(extensionsPage(cdp, EXT_DISABLE_JS));
+            foreach (var sid in cdp.pages?.ToList() ?? new List<string>())
+            {
+                await injectPage(cdp, sid, label);
+                await Js.Catch(cdp.Send("Page.reload", new { }, 4000, sid));
+            }
+        }
+        finally { migrating.Remove(key); }
+    }
+}

@@ -1,0 +1,120 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace BeyondShell;
+
+// 补丁的数据（原来存在每个浏览器环境的扩展存储 chrome.storage.local 里）：翻译设置、API Key、客户跟进、缓存……
+// 现在由指挥舱按环境分文件保存：<程序目录>\patch-data\<环境>.json。只在界面线程里用。
+internal sealed class PatchStore
+{
+    public readonly string key, file;
+    readonly JsonObject data;
+    JsTimer saveTimer;
+    public bool migrated;          // 旧扩展里的数据已经搬过来了（或者确认没有可搬的）
+
+    static readonly Dictionary<string, PatchStore> all = new();
+    public static string Dir => Path.Combine(Paths.ROOT, "patch-data");
+
+    public static string FileFor(string envKey)
+    {
+        // 文件名只用环境 key 的哈希（key 里可能有不能当文件名的字符）；文件里另存原 key
+        string h = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(envKey))).Substring(0, 24).ToLowerInvariant();
+        return Path.Combine(Dir, h + ".json");
+    }
+    public static bool Exists(string envKey) => all.ContainsKey(envKey) || File.Exists(FileFor(envKey));
+
+    public static PatchStore For(string envKey)
+    {
+        if (all.TryGetValue(envKey, out var s)) return s;
+        s = new PatchStore(envKey);
+        all[envKey] = s;
+        return s;
+    }
+
+    PatchStore(string envKey)
+    {
+        key = envKey; file = FileFor(envKey);
+        data = new JsonObject();
+        try
+        {
+            if (File.Exists(file) && JsonNode.Parse(File.ReadAllText(file, Encoding.UTF8)) is JsonObject root)
+            {
+                migrated = J.IsTrue(J.Get(root, "migrated"));
+                if (J.Get(root, "items") is JsonObject items)
+                    foreach (var (k, v) in items.ToList()) data[k] = v?.DeepClone();
+            }
+        }
+        catch (Exception e)
+        {
+            // 文件坏了：留一份备查，不覆盖
+            Log.Write("patch store unreadable", envKey, e.Message);
+            try { File.Copy(file, file + ".broken-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true); } catch { }
+        }
+    }
+
+    public JsonObject Get(bool allKeys, IEnumerable<string> keys)
+    {
+        var o = new JsonObject();
+        foreach (var k in allKeys ? data.Select(p => p.Key).ToList() : keys)
+            if (k != null && data.TryGetPropertyValue(k, out var v) && !o.ContainsKey(k)) o[k] = v?.DeepClone();
+        return o;
+    }
+    public List<string> Keys() => data.Select(p => p.Key).ToList();
+    public long Bytes(IEnumerable<string> keys) =>
+        (keys == null ? data.Select(p => p.Key) : keys).Sum(k => data.TryGetPropertyValue(k, out var v) ? (long)k.Length + (v?.ToJsonString().Length ?? 4) : 0);
+
+    // 返回 chrome.storage.onChanged 的格式：{ key: { oldValue, newValue } }
+    public JsonObject Set(JsonObject items)
+    {
+        var changes = new JsonObject();
+        foreach (var (k, v) in items.ToList())
+        {
+            if (string.IsNullOrEmpty(k)) continue;
+            var ch = new JsonObject();
+            if (data.TryGetPropertyValue(k, out var old)) ch["oldValue"] = old?.DeepClone();
+            ch["newValue"] = v?.DeepClone();
+            data[k] = v?.DeepClone();
+            changes[k] = ch;
+        }
+        if (changes.Count > 0) Dirty();
+        return changes;
+    }
+    public JsonObject Remove(IEnumerable<string> keys)
+    {
+        var changes = new JsonObject();
+        foreach (var k in keys)
+            if (k != null && data.TryGetPropertyValue(k, out var old)) { changes[k] = new JsonObject { ["oldValue"] = old?.DeepClone() }; data.Remove(k); }
+        if (changes.Count > 0) Dirty();
+        return changes;
+    }
+    public JsonObject Clear() => Remove(Keys());
+
+    public void MarkMigrated() { migrated = true; Dirty(); }
+
+    void Dirty()
+    {
+        if (Core.quitting) { Save(); return; }   // 退出过程中：马上写，不留到之后（恢复备份是最后一步）
+        if (saveTimer != null) return;
+        saveTimer = Js.SetTimeout(() => { saveTimer = null; Save(); }, 800);
+    }
+
+    public void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir);
+            var root = new JsonObject { ["key"] = key, ["migrated"] = migrated, ["savedAt"] = Js.IsoNow(), ["items"] = data.DeepClone() };
+            string tmp = file + ".tmp";
+            File.WriteAllText(tmp, root.ToJsonString(), new UTF8Encoding(false));
+            File.Move(tmp, file, true);
+        }
+        catch (Exception e) { Log.Write("patch store save failed", key, e.Message); }
+    }
+
+    // 退出时：没写完的马上写
+    public static void FlushAll()
+    {
+        foreach (var s in all.Values) if (s.saveTimer != null) { Js.ClearTimeout(s.saveTimer); s.saveTimer = null; s.Save(); }
+    }
+}

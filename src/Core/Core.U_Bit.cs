@@ -97,11 +97,14 @@ internal static partial class Core
             // 有的比特浏览器版本会拒绝附加的启动参数（整个环境就打不开）：被明确拒绝时依次少带一些再试 ——
             // 逐步去掉可选参数，最后只请求完整补丁。窗口停放仍由已有连接处理。
             var quietArgs = quiet ? new[] { "--start-minimized" } : Array.Empty<string>();
+            // R80：补丁由指挥舱直接注入网页。只有旧扩展里的数据还没搬过来的环境，这一次还带上扩展（搬完就不再带）
+            var ext = patchMigrated(key) ? Array.Empty<string>() : new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}" };
+            var silent = ext.Length > 0 ? new[] { "--silent-debugger-extension-api" } : Array.Empty<string>();
             var tries = new List<string[]>
             {
-                quietArgs.Concat(new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}", "--silent-debugger-extension-api", "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }).ToArray(),
-                quietArgs.Concat(new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}", "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }).ToArray(),
-                new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}" },
+                quietArgs.Concat(ext).Concat(silent).Concat(new[] { "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }).ToArray(),
+                quietArgs.Concat(ext).Concat(new[] { "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }).ToArray(),
+                ext,
             };
             JsonNode data = null; int level = 0;
             for (; level < tries.Count; level++)

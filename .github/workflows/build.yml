@@ -23,7 +23,7 @@ jobs:
       # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
       - uses: actions/checkout@v4
         with:
-          ref: d1283b016f7040d9d05986ad06c6963e104352c9
+          ref: 03941fb1506f23a035cc7179b4b37a71c15a8b36
           path: payload
 
       - name: Record source and payload provenance
@@ -36,6 +36,10 @@ jobs:
           "payload=$payloadSha" | Add-Content build-provenance.txt
           "run=$env:GITHUB_RUN_NUMBER" | Add-Content build-provenance.txt
           Get-Content build-provenance.txt
+
+      # R80：补丁由指挥舱直接注入网页：把补丁脚本组装成注入包（装进安装包，指挥舱运行时读取）
+      - name: Build patch inject bundle
+        run: node tools/build-patch-bundle.cjs payload/resources/app/patch
 
       - name: Test browser bubble history
         run: node --test tests/*.cjs

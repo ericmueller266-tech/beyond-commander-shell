@@ -151,10 +151,15 @@ internal static partial class Core
         {
             await p.pipe.Send("Browser.getVersion", new { }, 10000);
             log("chrome ready ms", Now - started);
-            await p.pipe.Send("Extensions.loadUnpacked", new { path = Path.Combine(Paths.APP_DIR, "send-guard") });
-            string extId = J.Str(J.Get(await p.pipe.Send("Extensions.loadUnpacked", new { path = PATCH_DIR }), "id"));
+            // R80：补丁由指挥舱直接注入网页。旧扩展里的数据还没搬过来时，这一次照旧装上扩展（搬完就不再装）
+            if (!patchMigrated(key))
+            {
+                await p.pipe.Send("Extensions.loadUnpacked", new { path = Path.Combine(Paths.APP_DIR, "send-guard") });
+                string extId = J.Str(J.Get(await p.pipe.Send("Extensions.loadUnpacked", new { path = PATCH_DIR }), "id"));
+                await Js.Catch(p.pipe.Send("Extensions.setStorageItems", new { id = extId, storageArea = "local", values = new Dictionary<string, string> { ["bt:workspace:label"] = "Chrome · " + name } }));
+            }
+            else PatchStore.For(key).Set(new JsonObject { ["bt:workspace:label"] = "Chrome · " + name });
             p.patchLoaded = true;
-            await Js.Catch(p.pipe.Send("Extensions.setStorageItems", new { id = extId, storageArea = "local", values = new Dictionary<string, string> { ["bt:workspace:label"] = "Chrome · " + name } }));
             var pages = J.Items(J.Get(await p.pipe.Send("Target.getTargets"), "targetInfos")).Where(x => J.Str(J.Get(x, "type")) == "page").ToList();
             var restored = pages.Where(x => !isBlankUrl(J.S(x, "url"))).ToList();
             if (restored.Count == 0)

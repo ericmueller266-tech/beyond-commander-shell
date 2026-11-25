@@ -13,8 +13,8 @@ internal static class Paths
     public static string DEFAULT_PROFILES => Path.Combine(ROOT, "chrome_profiles");
     public static string LOG_PATH => Path.Combine(ROOT, "commander.log");
     public static readonly string PID_FILE;
-    public const string HOME_URL = "chrome-extension://cpkfemlfalbifibiffapobllbcekbgmc/home.html";
-    public const string DATA_URL = "chrome-extension://cpkfemlfalbifibiffapobllbcekbgmc/beyond-shell-v2/data.html";   // 翻译器的“资料与备份”页
+    public const string HOME_URL = "https://beyond-commander.invalid/home.html";   // R80：由指挥舱直接回内容（不走网络）
+    public const string DATA_URL = "https://beyond-commander.invalid/beyond-shell-v2/data.html";   // 翻译器的“资料与备份”页
     public static readonly string EXE;
 
     static Paths()

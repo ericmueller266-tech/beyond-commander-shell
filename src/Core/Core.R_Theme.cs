@@ -60,100 +60,10 @@ internal static partial class Core
         setTimeout(() => { if (!quitting && cdp.pages.Contains(sid)) Js.Fire(Js.Catch(cdp.Send("Page.reload", new { }, 8000, sid), e => log("page crash reload failed", label, e.Message))); }, 1500);
     }
 
-    // 补丁兜底锁：由指挥舱通过调试连接直接放进每个网页（不依赖扩展有没有装上）。
-    // 扩展的发送保护和翻译都在时它什么都不做；任何一个不在，聊天页的输入和发送一律锁住。
-    // 放在单独的隔离环境里，网页自己的脚本看不到它。
-    static string guardLockJs;
-    static string GuardLockJs()
-    {
-        if (guardLockJs != null) return guardLockJs;
-        try
-        {
-            string src = File.ReadAllText(Path.Combine(PATCH_DIR, "contentscript", "wbx-input-lock.js"));
-            src = src.Replace("'发送保护尚未就绪，聊天操作已锁住。请等待加载或刷新此页。'",
-                "'这个窗口的翻译补丁（发送保护）没装上或没就绪，聊天已锁住，防止中文误发。请刷新此页；仍不行就在指挥舱里关掉这个窗口再重新打开。'");
-            // 和扩展自带的那份分开：用自己的提示条 id，两份同时在时只显示一个
-            src = src.Replace("if (!document.body || document.getElementById('bt-input-lock-status')) return;",
-                "if (!document.body || document.getElementById('bt-input-lock-status') || document.getElementById('bt-commander-lock-status')) return;");
-            src = src.Replace("document.getElementById('bt-input-lock-status')?.remove();", "document.getElementById('bt-commander-lock-status')?.remove();");
-            src = src.Replace("note.id = 'bt-input-lock-status';", "note.id = 'bt-commander-lock-status';");
-            guardLockJs = src;
-        }
-        catch (Exception e) { log("guard lock source", e.Message); guardLockJs = ""; }
-        return guardLockJs;
-    }
     static async Task logKernel(Cdp c, string type)
     {
         var v = await c.Send("Browser.getVersion", new { }, 3000);
         log("patch status kernel", type, J.Str(J.Get(v, "product")) ?? "?");
-    }
-    // 比特 / ADS 的新内核（例如 Chrome 156）会在启动十几秒后把用 --load-extension 带进去的补丁停用（日志：enabled:false）。
-    // 修法：在这个浏览器里后台开一个扩展管理页，读出停用原因写日志；打开“开发者模式”（新内核只在开发者模式下允许解压的扩展），
-    // 再把补丁和发送保护重新启用。每个窗口最多试 2 次。
-    const string EXT_FIX_JS = @"(async () => {
-  const out = {};
-  const dp = chrome.developerPrivate, mg = chrome.management;
-  try { const all = await dp.getExtensionsInfo({ includeDisabled: true, includeTerminated: true });
-        out.ext = all.filter(e => /Beyond|指挥舱/.test(e.name)).map(e => ({ name: e.name, state: e.state, location: e.location, reasons: e.disableReasons }));
-        out.ids = all.filter(e => /Beyond|指挥舱/.test(e.name)).map(e => e.id); } catch (e) { out.infoErr = String(e && e.message || e); }
-  try { const pc = await dp.getProfileConfiguration(); out.dev = pc.inDeveloperMode; out.devControlled = pc.isDeveloperModeControlledByPolicy;
-        if (!pc.inDeveloperMode && !pc.isDeveloperModeControlledByPolicy) { await dp.updateProfileConfiguration({ inDeveloperMode: true }); out.devSet = true; } } catch (e) { out.devErr = String(e && e.message || e); }
-  for (const id of out.ids || []) { try { await mg.setEnabled(id, true); } catch (e) { out.enErr = String(e && e.message || e); } }
-  try { out.after = (await Promise.all((out.ids || []).map(id => mg.get(id)))).map(i => ({ name: i.name, enabled: i.enabled, reason: i.disabledReason })); } catch (e) { out.afterErr = String(e && e.message || e); }
-  return JSON.stringify(out);
-})()";
-    static async Task repairPatch(Tab t, Cdp c)
-    {
-        if (t.type is not ("ads" or "bit") || t.patchRepairs >= 2) return;
-        t.patchRepairs++;
-        string targetId = null;
-        try
-        {
-            targetId = J.Str(J.Get(await c.Send("Target.createTarget", new { url = "chrome://extensions/", background = true }, 8000), "targetId"));
-            string sid = J.Str(J.Get(await c.Send("Target.attachToTarget", new { targetId, flatten = true }, 5000), "sessionId"));
-            JsonNode r = null;
-            for (int i = 0; i < 10; i++)   // 等扩展管理页加载好（chrome.developerPrivate 出现）
-            {
-                await sleep(500);
-                var ready = await c.Send("Runtime.evaluate", new { expression = "!!(globalThis.chrome && chrome.developerPrivate && chrome.management)", returnByValue = true }, 3000, sid);
-                if (J.IsTrue(J.At(ready, "result", "value"))) { r = await c.Send("Runtime.evaluate", new { expression = EXT_FIX_JS, awaitPromise = true, returnByValue = true }, 10000, sid); break; }
-            }
-            log("patch repair", t.type, "try", t.patchRepairs, r == null ? "extensions page not ready" : J.Str(J.At(r, "result", "value")) ?? J.At(r, "exceptionDetails")?.ToJsonString() ?? "?");
-            patchMonitor.RecheckSoon(t, 3000);
-        }
-        catch (Exception e) { log("patch repair", t.type, "failed", e.Message, "try", t.patchRepairs); }
-        finally { if (targetId != null) await Js.Catch(c.Send("Target.closeTarget", new { targetId }, 4000)); }
-    }
-    static async Task installGuardLock(Cdp cdp, string sid, string label)
-    {
-        string js = GuardLockJs(); if (js == "") return;
-        try
-        {
-            // 以后打开 / 刷新的网页：一开始就装上（新内核顺便装进当前页面）
-            int attempt = 1;
-            for (; ; attempt++)
-            {
-                try { await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = js, worldName = "bt_commander_lock", runImmediately = true }, attempt == 1 ? 8000 : 15000, sid); break; }
-                catch when (attempt < 4 && !quitting && cdp.pages?.Contains(sid) == true) { await sleep(3000 * attempt); }
-            }
-            if (attempt > 1) log("guard lock", label, "installed on attempt", attempt);
-        }
-        catch (Exception e)
-        {
-            if (!cdp.guardLockLogged) { cdp.guardLockLogged = true; log("guard lock", label, e.Message); }
-            return;
-        }
-        try
-        {
-            // 旧内核不认 runImmediately：已经打开的页面手动装一次（脚本开头有防重复）
-            var tree = await cdp.Send("Page.getFrameTree", new { }, 3000, sid);
-            string frameId = J.Str(J.At(tree, "frameTree", "frame", "id"));
-            if (string.IsNullOrEmpty(frameId)) return;
-            var world = await cdp.Send("Page.createIsolatedWorld", new { frameId, worldName = "bt_commander_lock" }, 3000, sid);
-            double ctx = J.N0(world, "executionContextId");
-            if (ctx > 0) await cdp.Send("Runtime.evaluate", new { expression = js, contextId = (int)ctx }, 3000, sid);
-        }
-        catch { }
     }
 
     // 跟着一个浏览器的所有网页：现有的和以后新开的
@@ -171,8 +81,9 @@ internal static partial class Core
             {
                 string sid = J.Str(J.Get(p, "sessionId")); cdp.pages.Add(sid); cdp.pageTarget[sid] = J.Str(J.At(p, "targetInfo", "targetId")); Js.Fire(emulate(cdp, sid));
                 Js.Fire(Js.Catch(cdp.Send("Inspector.enable", new { }, 4000, sid)));   // R66：网页崩溃时能收到通知
-                Js.Fire(installGuardLock(cdp, sid, label));   // 补丁没装进这个浏览器时，聊天页也要锁住，防止中文误发
+                Js.Fire(Js.Catch(injectPage(cdp, sid, label), e => log("patch inject", label, e.Message)));   // R80：补丁由指挥舱直接注入网页
             }
+            else if (method == "Fetch.requestPaused" && J.Truthy(J.Get(m, "sessionId")) && cdp.pages.Contains(J.Str(J.Get(m, "sessionId")))) patchPageRequest(cdp, J.Str(J.Get(m, "sessionId")), p);
             else if (method == "Inspector.targetCrashed" && J.Truthy(J.Get(m, "sessionId")) && cdp.pages.Contains(J.Str(J.Get(m, "sessionId")))) pageCrashed(cdp, J.Str(J.Get(m, "sessionId")), label);
             else if (method == "Target.detachedFromTarget")
             {

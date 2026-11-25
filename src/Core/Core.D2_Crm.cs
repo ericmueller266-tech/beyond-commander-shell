@@ -184,20 +184,19 @@ internal static partial class Core
 
     static async Task<(string id, string sig)?> crmWorker(Cdp conn)
     {
-        var list = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"))
-            .Where(x => J.Str(J.Get(x, "type")) == "service_worker" && Regex.IsMatch(J.S(x, "url"), "^chrome-extension://[a-p]{32}/background/worker\\.js$")).ToList();
-        foreach (var x in list)
-        {
-            JsonNode r = null; try { r = await workerEval(conn, J.S(x, "targetId"), CRM_SIG_JS, 4000); } catch { }
-            var sig = J.At(r, "result", "value");
-            if (J.IsStr(sig) && J.Str(sig) != "") return (J.S(x, "targetId"), J.Str(sig));
-        }
-        return null;   // 补丁后台这会儿没在跑：下一轮再说
+        // R80：补丁改为直接注入网页，原扩展后台的代码在每个聊天网页的隔离环境里运行：找这个环境里一个已注入的聊天网页
+        var p = patchPageFor(conn);
+        if (p == null) return null;
+        JsonNode r = null; try { r = await patchEval(p, CRM_SIG_JS, 4000); } catch { }
+        var sig = J.At(r, "result", "value");
+        if (J.IsStr(sig) && J.Str(sig) != "") return (p.sid, J.Str(sig));
+        return null;   // 这个环境这会儿没有打开的聊天网页：下一轮再说
     }
 
     static async Task<JsonNode> crmEval(Cdp conn, string id, string expression)
     {
-        var r = await workerEval(conn, id, expression, 8000);
+        var p = patchPages.FirstOrDefault(x => x.cdp == conn && x.sid == id && x.ctx > 0) ?? throw new Exception("聊天网页已关闭");
+        var r = await patchEval(p, expression, 8000);
         var ex = J.Get(r, "exceptionDetails");
         if (ex != null) throw new Exception(J.Truthy(J.At(ex, "exception", "description")) ? J.Str(J.At(ex, "exception", "description")) : J.Truthy(J.Get(ex, "text")) ? J.Str(J.Get(ex, "text")) : "evaluate failed");
         return J.At(r, "result", "value");

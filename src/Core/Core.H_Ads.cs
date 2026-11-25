@@ -14,7 +14,7 @@ internal static partial class Core
     }
 
     // 在 ADS 环境里打开“工作台”导航页，并切到这个标签（PUT /json/new?网址，最多等 10 秒）
-    const string WORKBENCH_URL = "chrome-extension://cpkfemlfalbifibiffapobllbcekbgmc/home.html";
+    const string WORKBENCH_URL = Paths.HOME_URL;
     static async Task openWorkbenchTab(int port, string name)
     {
         if (port == 0) { log("workbench tab: no debug port", name); return; }
@@ -108,7 +108,9 @@ internal static partial class Core
         {
             var launchArgs = new JsonArray();
             if (opts.quiet) launchArgs.Add("--start-minimized");
-            foreach (var a in new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}", "--silent-debugger-extension-api", "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }) launchArgs.Add(a);
+            // R80：补丁由指挥舱直接注入网页。只有旧扩展里的数据还没搬过来的环境，这一次还带上扩展（搬完就不再带）
+            if (!patchMigrated(key)) foreach (var a in new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}", "--silent-debugger-extension-api" }) launchArgs.Add(a);
+            foreach (var a in new[] { "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }) launchArgs.Add(a);
             var data = await ads("/api/v1/browser/start", Q(("user_id", userId), ("headless", "0"), ("ip_tab", "0" /* 不打开 IP 检测页 */), ("launch_args", launchArgs)));
             int port = (int)J.N0(data, "debug_port");
             var pend = new Tab { type = "ads", name = name, key = key, userId = userId, pid = 0, port = port, deadline = Now + 60000, nextScan = 0, quiet = opts.quiet, selectionEpoch = intent.epoch, launchIntent = intent };

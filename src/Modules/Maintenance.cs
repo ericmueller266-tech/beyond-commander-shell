@@ -244,6 +244,13 @@ internal static class Maint
 
     // ---------- 每天自动备份：设置（含分组、备注、图标）、锁屏设置、客户跟进；留 7 天
     static readonly string[] DAILY = { "config.json", "config.json.bak", "lock.json", "crm-hub.json" };
+    // R80：补丁数据（翻译设置、API Key、客户跟进……）按环境存在 patch-data\*.json，也一起备份 / 恢复
+    static List<string> Daily(string dir)
+    {
+        var list = DAILY.Where(f => File.Exists(Path.Combine(dir, f))).ToList();
+        try { string pd = Path.Combine(dir, "patch-data"); if (Directory.Exists(pd)) list.AddRange(Directory.EnumerateFiles(pd, "*.json").Select(f => "patch-data\\" + Path.GetFileName(f)).OrderBy(x => x, StringComparer.Ordinal)); } catch { }
+        return list;
+    }
     public static BackupDone dailyBackup(string root, bool manual = false, DateTime? now = null, int keep = 7, string preserveDay = null)
     {
         string bas = Path.Combine(root, "backups", "daily"); var d = now ?? DateTime.Now;
@@ -260,10 +267,10 @@ internal static class Maint
         int count = 0;
         try
         {
-            foreach (var f in DAILY)
+            foreach (var f in Daily(root))
             {
                 string src = Path.Combine(root, f);
-                if (File.Exists(src)) { File.Copy(src, Path.Combine(dir, f), true); count++; }
+                if (File.Exists(src)) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, f))); File.Copy(src, Path.Combine(dir, f), true); count++; }
             }
         }
         catch
@@ -288,7 +295,7 @@ internal static class Maint
         return list.Select(name =>
         {
             string dir = Path.Combine(bas, name);
-            var files = DAILY.Where(f => File.Exists(Path.Combine(dir, f))).ToList();
+            var files = Daily(dir);
             double at = 0; try { at = new DateTimeOffset(Directory.GetLastWriteTimeUtc(dir)).ToUnixTimeMilliseconds(); } catch { }
             return new BackupInfo { name = name, dir = dir, files = files, at = at };
         }).ToList();
@@ -299,7 +306,7 @@ internal static class Maint
     {
         string dir = Path.Combine(root, "backups", "daily", name ?? "");
         if (!Regex.IsMatch(name ?? "", @"^\d{4}-\d{2}-\d{2}(_\d{6}(_\d{4,})?)?$") || !Directory.Exists(dir)) throw new Exception("没找到这个备份");
-        var files = DAILY.Where(f => File.Exists(Path.Combine(dir, f))).ToList();
+        var files = Daily(dir);
         if (files.Count == 0) throw new Exception("备份中没有可恢复的文件");
         var before = dailyBackup(root, manual: true, preserveDay: name[..10]);
         string stage = Path.Combine(root, ".restore-" + Guid.NewGuid().ToString("N")[..6]);
@@ -307,8 +314,8 @@ internal static class Maint
         var applied = new List<string>();
         try
         {
-            foreach (var f in files) File.Copy(Path.Combine(dir, f), Path.Combine(stage, f), true);
-            foreach (var f in files) { File.Move(Path.Combine(stage, f), Path.Combine(root, f), true); applied.Add(f); }
+            foreach (var f in files) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(stage, f))); File.Copy(Path.Combine(dir, f), Path.Combine(stage, f), true); }
+            foreach (var f in files) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, f))); File.Move(Path.Combine(stage, f), Path.Combine(root, f), true); applied.Add(f); }
             return new RestoreDone { restored = applied.Count, before = before.dir };
         }
         catch
@@ -320,7 +327,7 @@ internal static class Maint
                 try
                 {
                     string original = Path.Combine(before.dir, f), live = Path.Combine(root, f);
-                    if (File.Exists(original)) { File.Copy(original, Path.Combine(stage, f), true); File.Move(Path.Combine(stage, f), live, true); }
+                    if (File.Exists(original)) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(stage, f))); File.Copy(original, Path.Combine(stage, f), true); File.Move(Path.Combine(stage, f), live, true); }
                     else File.Delete(live);
                 }
                 catch { rollbackFailed = true; }
