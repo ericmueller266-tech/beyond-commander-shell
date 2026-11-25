@@ -492,7 +492,7 @@ internal static partial class Core
         finally { adsWatching = false; }
     }
 
-    // Chrome 分身：从电脑上彻底删除（先关窗口，等进程退出，再移入回收站）
+    // Chrome 分身：从电脑上永久删除（先关窗口，等进程退出，再删文件夹和它的补丁数据；不进回收站）
     static async Task waitExit(ChromeProc child, int ms)
     {
         if (child == null || child.HasExited) return;
@@ -518,15 +518,35 @@ internal static partial class Core
             if (t != null) { await closeTab(t, true); await waitExit(t.child, 15000); }
             string current = ChromeProfiles.Identify(root, name) ? ChromeProfiles.DirId(dir) : null;
             if (!string.Equals(Path.GetFullPath(profilesRoot()).TrimEnd('\\'), root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || current == null || current != identity) throw new Exception("目录状态已改变，请重新选择分身。");
-            if (!Shell.Trash(dir)) throw new Exception("未能移入系统回收站。请检查磁盘和占用该分身的 Chrome 窗口。");
+            if (!await deleteFolder(dir)) throw new Exception("未能删除分身文件夹。请关闭占用它的 Chrome 窗口后重试。");
+            PatchStore.Delete(key);   // 补丁数据（翻译设置、API Key、客户资料）一起永久删除
             forgetOpen(key);
             config.ordinaryChrome = config.ordinaryChrome.Where(k => k != key).ToList();
             config.aliases.Remove(key); config.notes.Remove(key); config.icons.Remove(key); config.groupOf.Remove(key);
             config.pinnedTabs.Remove(key); config.mutedBrowsers = config.mutedBrowsers.Where(k => k != key).ToList(); config.bgModes?.Remove(key); config.autoLaunch.Remove(key);
-            saveConfig(); toast("分身已移入系统回收站。", "ok");
+            saveConfig(); toast("分身已永久删除。", "ok");
         }
         finally { deleting.Remove(name); profileListing = null; push(); }
     }
+
+    // 永久删除文件夹：Chrome 刚退出时个别文件可能还占着，重试几次；只读文件先去掉只读
+    // 在后台线程删（分身文件夹可能有几百 MB，不能卡界面）
+    static Task<bool> deleteFolder(string dir) => Task.Run(() =>
+    {
+        for (int i = 0; i < 6; i++)
+        {
+            try
+            {
+                if (!Directory.Exists(dir)) return true;
+                foreach (var f in Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories))
+                    try { var a = File.GetAttributes(f); if ((a & FileAttributes.ReadOnly) != 0) File.SetAttributes(f, a & ~FileAttributes.ReadOnly); } catch { }
+                Directory.Delete(dir, true);
+                return true;
+            }
+            catch (Exception e) { if (i == 5) Log.Write("delete chrome folder failed", e.Message); Thread.Sleep(500); }
+        }
+        return !Directory.Exists(dir);
+    });
 
     static async Task removeAds(string userId)
     {

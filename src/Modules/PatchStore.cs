@@ -129,6 +129,16 @@ internal sealed class PatchStore
         saveTimer = Js.SetTimeout(() => { saveTimer = null; Save(); }, 1500);
     }
 
+    // 谷歌分身被删除：它的补丁数据一起永久删除
+    public static void Delete(string envKey)
+    {
+        foreach (var k in new[] { envKey, envKey + "#bubbles" })
+        {
+            if (all.TryGetValue(k, out var s)) { if (s.saveTimer != null) { Js.ClearTimeout(s.saveTimer); s.saveTimer = null; } try { s.writing.Wait(5000); } catch { } all.Remove(k); }
+            try { File.Delete(FileFor(k)); File.Delete(FileFor(k) + ".tmp"); } catch (Exception e) { Log.Write("patch store delete failed", k, e.Message); }
+        }
+    }
+
     // 序列化在界面线程（数据只在这里改），写盘放到后台线程；同一个文件的写盘按顺序排队
     Task writing = Task.CompletedTask;
     public void Save(bool wait = false)
