@@ -55,7 +55,7 @@ internal static partial class Core
     }
 
     // 某个环境的旧扩展数据搬完了没有（没搬完的，启动时还要按旧方式带上扩展）
-    static bool patchMigrated(string envKey) => !string.IsNullOrEmpty(envKey) && PatchStore.Exists(envKey) && PatchStore.For(envKey).migrated;
+    static bool patchMigrated(string envKey) => !string.IsNullOrEmpty(envKey) && PatchStore.Exists(envKey) && PatchStore.For(envKey).Migrated;
 
     // ---------------------------------------------------------------- 每个网页会话
     static async Task injectPage(Cdp cdp, string sid, string label)
@@ -71,10 +71,19 @@ internal static partial class Core
         {
             await cdp.Send("Page.enable", new { }, 8000, sid);
             await cdp.Send("Fetch.enable", new { patterns = new[] { new { urlPattern = PAGE_HOST + "/*", requestStage = "Request" } } }, 8000, sid);
-            await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = injectIsolated, worldName = WORLD, runImmediately = true }, 15000, sid);
-            await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = injectMain, runImmediately = true }, 15000, sid);
+            // 不用 runImmediately：后台被冻结的网页会让这一步一直等到超时。当前页面由取请求的循环自己放进去（会等网页解冻）
+            await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = injectIsolated, worldName = WORLD }, 20000, sid);
+            await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = injectMain }, 20000, sid);
         }
-        catch (Exception e) { log("patch inject", label, e.Message); patchPages.Remove(page); return; }
+        catch (Exception e)
+        {
+            log("patch inject", label, e.Message); patchPages.Remove(page);
+            // 网页忙 / 被冻结：过一会儿再试（最多 6 次），不能就这样没有保护
+            int tries = injectRetries.TryGetValue(sid, out var n) ? n + 1 : 1; injectRetries[sid] = tries;
+            if (tries <= 6 && cdp.pages?.Contains(sid) == true) Js.SetTimeout(() => Js.Fire(Js.Catch(injectPage(cdp, sid, label))), 4000 * tries);
+            return;
+        }
+        injectRetries.Remove(sid);
         Js.Fire(Js.Catch(pumpPage(page), e => log("patch pump", label, e.Message)));
         // 打开时就是指挥舱自己的页面（当时还没拦截，显示的是“打不开”）：现在刷新一次
         try
@@ -385,6 +394,7 @@ internal static partial class Core
 
     // ---------------------------------------------------------------- 旧扩展数据搬家
     static readonly HashSet<string> migrating = new();
+    static readonly Dictionary<string, int> injectRetries = new();
     // 这次没读到旧扩展（例如环境是从 ADS / 比特客户端直接打开的、没带扩展）：先注入保护，数据下次由指挥舱启动时再搬
     static readonly HashSet<string> injectBeforeMigration = new();
     const string EXT_DISABLE_JS = @"(async () => {
@@ -451,7 +461,7 @@ internal static partial class Core
         try
         {
             var st = PatchStore.For(key);
-            if (st.migrated) return;
+            if (st.Migrated) return;
             await sleep(1500);   // 浏览器刚启动：等扩展装好
             var (loaded, items) = await readExtensionStorage(cdp);
             if (!loaded)
@@ -478,7 +488,7 @@ internal static partial class Core
             }
             else
             {
-                if (items != null) st.SetMissing(items);
+                if (items != null) st.MergeLegacy(items, "gm:crm:wa-crm-data");
                 st.MarkMigrated(); st.Save();
                 injectBeforeMigration.Remove(key);
                 log("patch migrate", label, items != null ? "moved " + items.Count + " keys" : "no extension found (gave up after " + st.migrateTries + " tries)");

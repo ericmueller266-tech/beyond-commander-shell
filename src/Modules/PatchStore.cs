@@ -12,6 +12,7 @@ internal sealed class PatchStore
     readonly JsonObject data;
     JsTimer saveTimer;
     public bool migrated;          // 旧扩展里的数据已经搬过来了（或者确认没有可搬的）
+    public int migrateVersion;     // 2 = 用“打开扩展页面读存储”的方式搬过（build-80 只问扩展后台，后台睡着就当成没有数据，误标“已搬完”）
     public int migrateTries;       // 读不到旧扩展的次数（读不到时先注入保护，下次启动再试；试满几次就不再试）
 
     static readonly Dictionary<string, PatchStore> all = new();
@@ -43,6 +44,7 @@ internal sealed class PatchStore
             {
                 migrated = J.IsTrue(J.Get(root, "migrated"));
                 migrateTries = (int)J.N0(root, "migrateTries");
+                migrateVersion = (int)J.N0(root, "migrateVersion");
                 if (J.Get(root, "items") is JsonObject items)
                     foreach (var (k, v) in items.ToList()) data[k] = v?.DeepClone();
             }
@@ -99,8 +101,26 @@ internal sealed class PatchStore
         return add.Count > 0 ? Set(add) : new JsonObject();
     }
     public void Touch() => Dirty();
+    // 旧扩展里的数据搬进来：旧数据为准（用户原来的翻译设置、API Key），只有客户跟进按客户合并（新版里新记的客户保留）
+    public JsonObject MergeLegacy(JsonObject items, string crmKey)
+    {
+        var put = new JsonObject();
+        foreach (var (k, v) in items.ToList())
+        {
+            if (k == crmKey && v is JsonObject oldCrm && data.TryGetPropertyValue(k, out var cur) && cur is JsonObject newCrm)
+            {
+                var merged = (JsonObject)oldCrm.DeepClone();
+                foreach (var (ck, cv) in newCrm.ToList()) merged[ck] = cv?.DeepClone();
+                put[k] = merged;
+            }
+            else put[k] = v?.DeepClone();
+        }
+        return put.Count > 0 ? Set(put) : new JsonObject();
+    }
 
-    public void MarkMigrated() { migrated = true; Dirty(); }
+    public const int MIGRATE_VERSION = 2;
+    public bool Migrated => migrated && migrateVersion >= MIGRATE_VERSION;
+    public void MarkMigrated() { migrated = true; migrateVersion = MIGRATE_VERSION; Dirty(); }
 
     void Dirty()
     {
@@ -114,7 +134,7 @@ internal sealed class PatchStore
         try
         {
             Directory.CreateDirectory(Dir);
-            var root = new JsonObject { ["key"] = key, ["migrated"] = migrated, ["migrateTries"] = migrateTries, ["savedAt"] = Js.IsoNow(), ["items"] = data.DeepClone() };
+            var root = new JsonObject { ["key"] = key, ["migrated"] = migrated, ["migrateTries"] = migrateTries, ["migrateVersion"] = migrateVersion, ["savedAt"] = Js.IsoNow(), ["items"] = data.DeepClone() };
             string tmp = file + ".tmp";
             File.WriteAllText(tmp, root.ToJsonString(), new UTF8Encoding(false));
             File.Move(tmp, file, true);
