@@ -8,6 +8,7 @@ internal static class ShotsProgram
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        Console.OutputEncoding = System.Text.Encoding.UTF8;   // 日志里的中文按钮名不变成问号
         string outDir = args.Length > 0 ? args[0] : Path.Combine(Environment.CurrentDirectory, "brand-dialog-shots");
         Directory.CreateDirectory(outDir);
         string longDetail = "System.InvalidOperationException: 示例错误信息（截图用）\r\n" + string.Join("\r\n", Enumerable.Range(1, 30).Select(i => "   at BeyondShell.Core.Example" + i + "() in C:\\build\\src\\Core\\Example.cs:line " + (100 + i)));
@@ -26,6 +27,11 @@ internal static class ShotsProgram
                 BrandTheme.Mode = theme;
                 using var f = new BrandDialog(c.text, c.caption, c.b, c.i, c.d, c.labels);
                 f.LayoutNow();
+                // 真的显示一次（放在屏幕外）：正文 Label、TextBox 这些子控件要在窗口显示时才建出来，不显示的话截图里没有正文
+                f.StartPosition = FormStartPosition.Manual; f.ShowInTaskbar = false;
+                f.Show();
+                f.Location = new Point(-32000, -32000);
+                Application.DoEvents();
                 using var bmp = new Bitmap(f.Width, f.Height);
                 f.DrawToBitmap(bmp, new Rectangle(0, 0, f.Width, f.Height));
                 string file = Path.Combine(outDir, theme + "-" + c.name + ".png");
@@ -34,6 +40,7 @@ internal static class ShotsProgram
                 var bad = Check(f, bmp, theme == "dark", out string info);
                 Console.WriteLine((bad.Count == 0 ? "fit ok   " : "fit FAIL ") + theme + "-" + c.name + " font=" + f.FontName + info + (bad.Count == 0 ? "" : " :: " + string.Join("; ", bad)));
                 fails.AddRange(bad.Select(x => theme + "-" + c.name + ": " + x));
+                f.Hide();
                 n++;
             }
         if (fails.Count > 0) { foreach (var x in fails) Console.WriteLine("FAIL " + x); return 1; }
