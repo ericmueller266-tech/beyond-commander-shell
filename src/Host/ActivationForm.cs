@@ -147,6 +147,23 @@ internal sealed class ActivationForm : Form
     protected override void OnPaintBackground(PaintEventArgs e) => BrandTheme.PaintBackground(e.Graphics, ClientRectangle);
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); BrandTheme.DarkTitleBar(this); }
 
+    // 屏幕缩放调大（150%、200%）时字跟着变大，内容可能比窗口高、最下面的按钮被挡住：把窗口加高到放得下（不超过屏幕）
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        try
+        {
+            var root = Controls.OfType<TableLayoutPanel>().FirstOrDefault();
+            if (root == null) return;
+            int need = root.GetPreferredSize(new Size(ClientSize.Width, 0)).Height;
+            if (need <= ClientSize.Height) return;
+            int maxClient = Screen.FromControl(this).WorkingArea.Height - (Height - ClientSize.Height);
+            ClientSize = new Size(ClientSize.Width, Math.Min(need, maxClient));
+            CenterToScreen();
+        }
+        catch (Exception ex) { Log.Write("activation layout", ex.Message); }
+    }
+
     void TryActivate()
     {
         string code = codeBox.Text?.Trim() ?? "";
