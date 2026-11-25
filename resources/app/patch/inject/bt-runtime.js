@@ -282,7 +282,14 @@ function bridgeStyle(el) {
 }
 
 // ---------- 网址匹配（manifest 的 matches 写法） ----------
-const toRegex = p => new RegExp('^' + p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
+// 和 Chrome 一样：写法里没写端口的，任何端口都算。例如 http://127.0.0.1/* 也要匹配 Signal 页面 http://127.0.0.1:7790/…
+// （原来不认端口，Signal 页面上的补丁脚本一直没运行：从工作台打开 Signal 总是“连不上指挥舱”）
+const escapeRx = s => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+const toRegex = p => {
+  const m = /^([^:/]+):\/\/([^/]*)(\/.*)$/.exec(p);
+  if (!m || /:(?:\d+|\*)$/.test(m[2])) return new RegExp('^' + escapeRx(p) + '$');
+  return new RegExp('^' + escapeRx(m[1] + '://' + m[2]) + '(?::\\d+)?' + escapeRx(m[3]) + '$');
+};
 function matches(patterns, href) {
   return patterns.some(p => {
     try {
