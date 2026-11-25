@@ -2,9 +2,9 @@
  'use strict';
  const $=id=>document.getElementById(id),settingsMode=new URLSearchParams(location.search).get('settings')==='1';
  let workspace,view,busy=false,timer,stopped=false,deadline=0,startRequested=false,disposed=false;
- function native(action){return new Promise((resolve,reject)=>{const nonce=crypto.randomUUID(),timeout=setTimeout(()=>finish(Error('无法连接翻译器。请从工作台的 Signal 入口打开本页。')),6000);
+ function native(action){return new Promise((resolve,reject)=>{const nonce=crypto.randomUUID(),timeout=setTimeout(()=>finish(Error('连不上指挥舱。请从工作台的 Signal 入口重新打开这一页。')),6000);
   function finish(error,value){clearTimeout(timeout);window.removeEventListener('message',receive);error?reject(error):resolve(value);}
-  function receive(e){if(e.source!==window||e.origin!==location.origin||e.data?.type!=='BT_SIGNAL_RESPONSE_V49'||e.data.nonce!==nonce)return;const value=e.data.value;value?.ok?finish(null,value):finish(Error(value?.error||'翻译器连接失败'));}
+  function receive(e){if(e.source!==window||e.origin!==location.origin||e.data?.type!=='BT_SIGNAL_RESPONSE_V49'||e.data.nonce!==nonce)return;const value=e.data.value;value?.ok?finish(null,value):finish(Error(value?.error||'连不上指挥舱'));}
   window.addEventListener('message',receive);window.postMessage({type:'BT_SIGNAL_REQUEST_V49',action,nonce},location.origin);
  });}
  function panelFetch(path, options = {}) {
@@ -31,22 +31,22 @@
  async function refresh(){view=await request('resolve');await render();}
  async function render(){
   const a=view.account;$('choices').hidden=true;$('settings').hidden=!a||!settingsMode;
-  if(!a){screen('choose');text('为当前工作区连接 Signal','可以新建独立账号，也可以关联已有账号。已有账号只会在你明确选择后关联。');const choices=$('choices');choices.replaceChildren();choices.hidden=false;
+  if(!a){screen('choose');text('给这个窗口连接 Signal','可以新建独立账号，也可以关联已有账号。已有账号只会在你明确选择后关联。');const choices=$('choices');choices.replaceChildren();choices.hidden=false;
    for(const item of view.available||[]){const b=document.createElement('button');b.textContent='使用 '+(item.note||item.name);const sub=document.createElement('small');sub.textContent=item.name;b.append(sub);b.onclick=()=>run(async()=>{view=await request('bind',{name:item.name});startRequested=false;await render();});choices.append(b);}
    actions([['新建 Signal 账号',async()=>{view=await request('create');startRequested=false;await render();},true]]);return;
   }
   $('accountName').textContent='当前账号：'+a.name;$('autoStart').checked=a.autoStart;
-  if(settingsMode){screen('settings',a.starting?'starting':a.status);text('当前工作区的 Signal',a.starting?'正在启动账号…':a.status==='ready'?'已连接，可进入聊天。':a.status==='linking'?'等待扫码，使用手机 Signal 扫码关联。':'账号尚未运行，登录数据已保留。');
+  if(settingsMode){screen('settings',a.starting?'starting':a.status);text('这个窗口的 Signal',a.starting?'正在启动账号…':a.status==='ready'?'已连接，可进入聊天。':a.status==='linking'?'等待扫码，使用手机 Signal 扫码关联。':'账号尚未运行，登录数据已保留。');
    actions([[a.status==='linking'?'进入扫码':'进入聊天',async()=>{settingsModeNavigate();},true],...(a.starting||['ready','linking'].includes(a.status)?[['停止当前账号',async()=>{stopped=true;view=await request('stop');await render();}]]:[['启动当前账号',async()=>{stopped=false;view=await request('start');await render();}]])]);
    if(a.error){$('error').hidden=false;$('error').textContent=a.error;}schedule();return;
   }
-  if(['ready','linking'].includes(a.status)){screen('redirect');text(a.status==='linking'?'即将进入扫码':'正在打开聊天','当前工作区账号已就绪。');location.replace(chatURL(a));return;}
-  if(!view.nodeReady||!view.signalReady||!view.bridgeReady){screen('prep');text('Signal 需要完成运行准备',!view.signalReady?'请先安装 Signal Desktop，然后点击重试。':!view.nodeReady?(view.nodeDiagnostic||'未找到可用的 Node.js 22 或以上版本。'):(view.bridgeError||'网页桥尚未准备好，请重启翻译器后重试。'));actions([['重试',()=>connect(),true]]);return;}
-  if(a.error){screen('error');text('Signal 暂时无法连接','登录与工作区关联已保留。可以重试启动，或进入当前账号设置检查。');$('error').hidden=false;$('error').textContent=a.error;actions([['重新启动',async()=>{startRequested=true;deadline=Date.now()+180000;view=await request('start');await render();},true],['账号设置',()=>location.assign('/?workspace=1&settings=1')]]);return;}
+  if(['ready','linking'].includes(a.status)){screen('redirect');text(a.status==='linking'?'即将进入扫码':'正在打开聊天','这个窗口的 Signal 账号已经准备好了。');location.replace(chatURL(a));return;}
+  if(!view.nodeReady||!view.signalReady||!view.bridgeReady){screen('prep');text('Signal 需要完成运行准备',!view.signalReady?'请先安装 Signal Desktop，然后点击重试。':!view.nodeReady?(view.nodeDiagnostic||'未找到可用的 Node.js 22 或以上版本。'):(view.bridgeError||'Signal 网页端还没准备好，请重新打开指挥舱后再试。'));actions([['重试',()=>connect(),true]]);return;}
+  if(a.error){screen('error');text('Signal 暂时无法连接','登录状态和这个窗口绑定的账号都还在。可以重新启动，或者打开账号设置看看。');$('error').hidden=false;$('error').textContent=a.error;actions([['重新启动',async()=>{startRequested=true;deadline=Date.now()+180000;view=await request('start');await render();},true],['账号设置',()=>location.assign('/?workspace=1&settings=1')]]);return;}
   if(!startRequested&&!a.starting){startRequested=true;deadline=Date.now()+180000;view=await request('start');await render();return;}
   if(!deadline)deadline=Date.now()+180000;
-  if(Date.now()>deadline){screen('slow');text('连接耗时较长','账号关联已保存。可以继续等待，也可以打开账号设置查看状态。');actions([['继续等待',async()=>{deadline=Date.now()+180000;await refresh();},true],['账号设置',()=>location.assign('/?workspace=1&settings=1')]]);return;}
-  screen('starting');text('正在启动当前工作区的 Signal','正在连接桌面服务和网页桥。就绪后会自动进入扫码或聊天。');actions([['账号设置',()=>location.assign('/?workspace=1&settings=1')]]);schedule();
+  if(Date.now()>deadline){screen('slow');text('连接耗时较长','账号绑定已经保存。可以继续等，也可以打开账号设置看看状态。');actions([['继续等待',async()=>{deadline=Date.now()+180000;await refresh();},true],['账号设置',()=>location.assign('/?workspace=1&settings=1')]]);return;}
+  screen('starting');text('正在启动这个窗口的 Signal','正在连接 Signal 桌面端，准备好后会自动进入扫码或聊天。');actions([['账号设置',()=>location.assign('/?workspace=1&settings=1')]]);schedule();
  }
  function settingsModeNavigate(){location.assign('/?workspace=1');}
  async function connect(){

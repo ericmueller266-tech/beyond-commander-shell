@@ -415,7 +415,7 @@ function renderChecks(v) {
   $('#checks').innerHTML = [
     checkRow(!!v.signal, 'Signal 桌面版', v.signal || '未安装官方 Signal', 'https://signal.org/download/windows/', '下载 Signal'),
     checkRow(!!v.nodeOk, 'Node.js 22 或更高', v.node ? (v.nodeVer + '  ' + v.node + (v.nodeDiagnostic ? ' ｜ ' + v.nodeDiagnostic : '')) : (v.nodeDiagnostic || '未找到可用版本'), 'https://nodejs.org/zh-cn/download', '下载 Node'),
-    checkRow(!!v.bridgeReady, '网页桥', v.bridgeReady ? '已从面板包解压' : (v.bridgeError || '没找到压缩包'), '', '')
+    checkRow(!!v.bridgeReady, 'Signal 网页端', v.bridgeReady ? '已装好' : (v.bridgeError || '没找到安装文件，请重新运行指挥舱安装包'), '', '')
   ].join('');
 }
 function show(e) { const box = $('#err'); if (box) box.innerHTML = '<div class="err">' + esc(e.message) + '</div>'; }

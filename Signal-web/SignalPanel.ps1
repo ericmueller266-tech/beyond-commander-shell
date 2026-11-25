@@ -442,18 +442,18 @@ try {
             if (-not $server) { throw ('压缩包里没有 src\server.js: ' + $zipFile.FullName) }
             $srcRoot = $server.Directory.Parent.FullName
             foreach ($required in @('package.json', 'public\index.html', 'public\app.js', 'src\bridge.js', 'src\cdp.js', 'scripts\validate-bundle.mjs', 'bundle-manifest.json')) {
-                if (-not (Test-Path -LiteralPath (Join-Path $srcRoot $required))) { throw ('网页桥缺少文件: ' + $required) }
+                if (-not (Test-Path -LiteralPath (Join-Path $srcRoot $required))) { throw ('Signal 网页端的文件不全（缺少 ' + $required + '），请重新运行指挥舱安装包修复。') }
             }
             $node = Find-Node
-            if (-not $node) { throw '请先安装 Node.js 22 或更高版本，再更新网页桥。' }
+            if (-not $node) { throw '请先安装 Node.js 22 或更高版本，再更新 Signal 网页端。' }
             if ($node) {
                 $check = & $node (Join-Path $srcRoot 'scripts\validate-bundle.mjs') 2>&1
-                if ($LASTEXITCODE -ne 0) { throw ('网页桥完整性检查失败: ' + ($check | Out-String)) }
+                if ($LASTEXITCODE -ne 0) { throw ('Signal 网页端的文件检查没通过（文件不完整），请重新运行指挥舱安装包修复：' + ($check | Out-String)) }
                 $check = & $node (Join-Path $srcRoot 'src\server.js') --self-test 2>&1
-                if ($LASTEXITCODE -ne 0) { throw ('网页桥模块检查失败: ' + ($check | Out-String)) }
+                if ($LASTEXITCODE -ne 0) { throw ('Signal 网页端自检没通过，请重新运行指挥舱安装包修复：' + ($check | Out-String)) }
                 foreach ($file in @(Get-ChildItem (Join-Path $srcRoot 'src'), (Join-Path $srcRoot 'public') -Filter '*.js' -File)) {
                     $check = & $node --check $file.FullName 2>&1
-                    if ($LASTEXITCODE -ne 0) { throw ('网页桥语法检查失败: ' + $file.Name + ' ' + ($check | Out-String)) }
+                    if ($LASTEXITCODE -ne 0) { throw ('Signal 网页端的文件损坏（' + $file.Name + '），请重新运行指挥舱安装包修复：' + ($check | Out-String)) }
                 }
             }
             Stop-BridgeNodes
@@ -595,7 +595,7 @@ try {
         if (-not $node) { throw '缺少运行 Signal 网页服务需要的组件（Node.js）。请重新运行出海指挥舱安装包修复。' }
         $ver = & $node -v
         if ($ver -notmatch '^v(\d+)' -or [int]$Matches[1] -lt 22) { throw "运行 Signal 网页服务需要的组件（Node.js）版本太旧（现在是 $ver，需要 22 或更高）。请重新运行出海指挥舱安装包修复。" }
-        if (-not (Test-BridgeReady)) { throw '网页桥未安装，请重新打开面板。' }
+        if (-not (Test-BridgeReady)) { throw 'Signal 网页端还没装好，请重新打开 Signal 账号面板。' }
         if ((Get-BridgeStatus $account) -in @('ready', 'linking')) { return }
         $nativeRunning = Test-SignalOnDir $account.dataDir
         $signalPid = 0
@@ -672,16 +672,16 @@ try {
         $proc.StartInfo = $psi
         [void]$proc.Start()
         $bridgeInfo = Get-CimInstance Win32_Process -Filter "ProcessId=$($proc.Id)"
-        if (-not $bridgeInfo) { throw "$($account.name) 网页桥启动后立即退出，请检查端口和配置。" }
+        if (-not $bridgeInfo) { throw "$($account.name) 的网页端一启动就退出了（可能是端口被别的程序占用）。请点关闭按钮后再启动一次；还不行请把 panel.log 发给客服。" }
         Update-Runtime $account.name ([pscustomobject]@{ name = $account.name; signalPid = $signalPid; bridgePid = $proc.Id; bridgeStartedUtc = [string]$bridgeInfo.CreationDate.ToUniversalTime().Ticks })
         $webUp = $false
         $webDeadline = (Get-Date).AddSeconds(40)
         while ((Get-Date) -lt $webDeadline) {
-            if ($proc.HasExited) { throw "$($account.name) 网页桥已退出，请检查端口和配置。" }
+            if ($proc.HasExited) { throw "$($account.name) 的网页端启动时退出了（可能是端口被别的程序占用）。请点关闭按钮后再启动一次；还不行请把 panel.log 发给客服。" }
             if ((Get-BridgeStatus $account) -in @('ready', 'linking')) { $webUp = $true; break }
             Start-Sleep -Milliseconds 400
         }
-        if (-not $webUp) { throw "$($account.name) 网页桥启动超时。请点关闭后重试。" }
+        if (-not $webUp) { throw "$($account.name) 的网页端启动太久没有反应，请点关闭按钮后再启动一次。" }
         } catch {
             if ($proc) { try { if (-not $proc.HasExited) { $proc.Kill(); [void]$proc.WaitForExit(2000) } } catch {} }
             if ($proc) { try { $proc.Dispose() } catch {} }
@@ -734,7 +734,7 @@ try {
         foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction Stop)) {
             if (Test-SignalProcess $p $account.dataDir) { throw '账号进程尚未退出，请稍后重试删除' }
             $tag = '(?:^|\s)--signal-panel-account=' + [Regex]::Escape($name) + '(?=\s|$)'
-            if ($p.Name -eq 'node.exe' -and $p.CommandLine -match $tag) { throw '网页桥尚未退出，请稍后重试删除' }
+            if ($p.Name -eq 'node.exe' -and $p.CommandLine -match $tag) { throw 'Signal 网页端还没退出，请过几秒再删除' }
         }
         $output = & $node $helper --root $Root --dataRoot $DataRoot --name $name --confirmName $confirmName
         $code = $LASTEXITCODE
@@ -992,7 +992,7 @@ try {
     $openItem = $menu.Items.Add('Signal 账号管理')
     $openItem.Add_Click({ Open-BTSignalManager })
     $menu.Items.Add('-') | Out-Null
-    $quitItem = $menu.Items.Add('退出 Signal 网页桥')
+    $quitItem = $menu.Items.Add('退出 Signal 网页端')
     $quitItem.Add_Click({ $script:exitRequested = $true })
     $script:notify.ContextMenuStrip = $menu
     $script:notify.Add_MouseDoubleClick({ Open-BTSignalManager })
