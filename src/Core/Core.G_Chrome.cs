@@ -99,14 +99,18 @@ internal static partial class Core
             if (opts.quiet) args.Add("--start-minimized");
             args.AddRange(new[]
             {
-                $"--user-data-dir={dir}", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
+                $"--user-data-dir={dir}", "--remote-debugging-pipe",
                 // 带着 --remote-debugging-pipe 时 navigator.webdriver 会变成 true（WhatsApp 扫码关联时提示设备不安全）：这个参数让它恢复成 false
                 "--disable-blink-features=AutomationControlled",
-                SILENT_DEBUGGER,   // R48
+                // R81：上一个参数会让 Chrome 顶部弹“您使用的是不受支持的命令行标记……稳定性和安全性会有所下降”（只有用户看得到，网站看不到）。
+                // --test-type 是 ChromeDriver 用来关掉这条提示的同一个办法
+                "--test-type",
                 "--proxy-bypass-list=<-loopback>", "--no-first-run", "--no-default-browser-check",
                 "--window-position=-32000,-32000", "--window-size=1280,800",
                 "--restore-last-session",   // 不带网址：带了网址 Chrome 就不恢复上次的标签页
             });
+            // R80：只有旧扩展数据还没搬过来的分身，这一次还要装扩展（需要这两个参数）；搬完就不带
+            if (!patchMigrated(key)) args.AddRange(new[] { "--enable-unsafe-extension-debugging", SILENT_DEBUGGER });
         }
         ChromeProc child;
         long started0 = Now;
