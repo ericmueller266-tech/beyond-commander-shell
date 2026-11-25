@@ -12,6 +12,7 @@ internal sealed class PatchStore
     readonly JsonObject data;
     JsTimer saveTimer;
     public bool migrated;          // 旧扩展里的数据已经搬过来了（或者确认没有可搬的）
+    public int migrateTries;       // 读不到旧扩展的次数（读不到时先注入保护，下次启动再试；试满几次就不再试）
 
     static readonly Dictionary<string, PatchStore> all = new();
     public static string Dir => Path.Combine(Paths.ROOT, "patch-data");
@@ -41,6 +42,7 @@ internal sealed class PatchStore
             if (File.Exists(file) && JsonNode.Parse(File.ReadAllText(file, Encoding.UTF8)) is JsonObject root)
             {
                 migrated = J.IsTrue(J.Get(root, "migrated"));
+                migrateTries = (int)J.N0(root, "migrateTries");
                 if (J.Get(root, "items") is JsonObject items)
                     foreach (var (k, v) in items.ToList()) data[k] = v?.DeepClone();
             }
@@ -89,6 +91,14 @@ internal sealed class PatchStore
         return changes;
     }
     public JsonObject Clear() => Remove(Keys());
+    // 旧扩展的数据补进来：注入版这段时间里已经写过的键以注入版为准，只补没有的
+    public JsonObject SetMissing(JsonObject items)
+    {
+        var add = new JsonObject();
+        foreach (var (k, v) in items.ToList()) if (!data.ContainsKey(k)) add[k] = v?.DeepClone();
+        return add.Count > 0 ? Set(add) : new JsonObject();
+    }
+    public void Touch() => Dirty();
 
     public void MarkMigrated() { migrated = true; Dirty(); }
 
@@ -104,7 +114,7 @@ internal sealed class PatchStore
         try
         {
             Directory.CreateDirectory(Dir);
-            var root = new JsonObject { ["key"] = key, ["migrated"] = migrated, ["savedAt"] = Js.IsoNow(), ["items"] = data.DeepClone() };
+            var root = new JsonObject { ["key"] = key, ["migrated"] = migrated, ["migrateTries"] = migrateTries, ["savedAt"] = Js.IsoNow(), ["items"] = data.DeepClone() };
             string tmp = file + ".tmp";
             File.WriteAllText(tmp, root.ToJsonString(), new UTF8Encoding(false));
             File.Move(tmp, file, true);

@@ -63,7 +63,7 @@ internal static partial class Core
         if (!LoadInjectBundle()) return;
         string key = await waitEnvKey(cdp);
         if (key == null) { log("patch inject", label, "no environment"); return; }
-        if (!patchMigrated(key)) { Js.Fire(Js.Catch(migratePatchData(cdp, key, label), e => log("patch migrate", label, e.Message))); return; }   // 搬完后会回来重新注入
+        if (!patchMigrated(key) && !injectBeforeMigration.Contains(key)) { Js.Fire(Js.Catch(migratePatchData(cdp, key, label), e => log("patch migrate", label, e.Message))); return; }   // 搬完后会回来重新注入
         if (patchPages.Any(p => p.cdp == cdp && p.sid == sid)) return;
         var page = new PatchPage { cdp = cdp, sid = sid, label = label };
         patchPages.Add(page);
@@ -246,10 +246,11 @@ internal static partial class Core
     const string GUARD_PING_JS = "!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true}))";
     static readonly Dictionary<string, long> injectRepairs = new();
 
+    static readonly Dictionary<string, int> guardMisses = new();
     static async Task<string> inspectPatch(Tab t)
     {
         var conn = navConn(t); if (conn == null || string.IsNullOrEmpty(t.key)) return "unknown";
-        if (!patchMigrated(t.key)) return "unknown";
+        if (!patchMigrated(t.key) && !injectBeforeMigration.Contains(t.key)) return "unknown";
         var chats = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"))
             .Where(x => J.Str(J.Get(x, "type")) == "page" && CHAT_URL.IsMatch(J.S(x, "url"))).ToList();
         if (chats.Count == 0) return "enabled";
@@ -257,10 +258,17 @@ internal static partial class Core
         foreach (var x in chats)
         {
             string tid = J.S(x, "targetId");
-            var page = patchPages.FirstOrDefault(p => p.cdp == conn && p.ctx > 0 && conn.pageTarget.TryGetValue(p.sid, out var pt) && pt == tid);
-            bool ok = false;
-            if (page != null) { try { ok = J.IsTrue(J.At(await patchEval(page, GUARD_PING_JS, 3000), "result", "value")); } catch { } }
-            if (!ok) { allOk = false; Js.Fire(Js.Catch(repairInjection(conn, tid, t.name), e => log("patch repair", t.type, e.Message))); }
+            string sid = conn.pageTarget.FirstOrDefault(kv => kv.Value == tid).Key;
+            if (sid == null) continue;   // 还没接上这个网页
+            // 直接在网页里问中文发送保护在不在（不依赖和补丁的通信是否正常）
+            bool ok = false, answered = false;
+            try { var r = await conn.Send("Runtime.evaluate", new { expression = GUARD_PING_JS, returnByValue = true }, 3000, sid); ok = J.IsTrue(J.At(r, "result", "value")); answered = true; } catch { }
+            if (ok) { guardMisses.Remove(tid); continue; }
+            if (!answered) continue;     // 网页没回话（冻结 / 正在跳转）：这次不算
+            allOk = false;
+            // 连续两次都不在才修（刚跳转的网页一瞬间可能还没放进去）：重新注入并刷新
+            int n = guardMisses[tid] = guardMisses.TryGetValue(tid, out var m) ? m + 1 : 1;
+            if (n >= 2) Js.Fire(Js.Catch(repairInjection(conn, tid, t.name), e => log("patch repair", t.type, e.Message)));
         }
         return allOk ? "ready" : "partial";
     }
@@ -377,6 +385,8 @@ internal static partial class Core
 
     // ---------------------------------------------------------------- 旧扩展数据搬家
     static readonly HashSet<string> migrating = new();
+    // 这次没读到旧扩展（例如环境是从 ADS / 比特客户端直接打开的、没带扩展）：先注入保护，数据下次由指挥舱启动时再搬
+    static readonly HashSet<string> injectBeforeMigration = new();
     const string EXT_DISABLE_JS = @"(async () => {
   const all = await chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true, includeTerminated: true });
   const ours = all.filter(e => /Beyond|指挥舱/.test(e.name));
@@ -458,10 +468,22 @@ internal static partial class Core
                 log("patch migrate", label, "extension present but storage unreadable; will retry next launch");
                 return;
             }
-            if (items != null) st.Set(items);
-            st.MarkMigrated(); st.Save();
-            log("patch migrate", label, items != null ? "moved " + items.Count + " keys" : "no extension found");
-            if (!loaded) toast($"「{label}」旧版补丁里的设置没能读出来（扩展被浏览器停用）。中文拦截照常工作；翻译设置如有缺失请重新填写，旧数据仍保留在浏览器里。", "warn");
+            if (!loaded && ++st.migrateTries < 3)
+            {
+                // 读不到旧扩展：先注入保护（中文拦截不能等），不标记“已搬完”，下次由指挥舱启动这个环境时再搬
+                st.Touch(); st.Save();
+                injectBeforeMigration.Add(key);
+                log("patch migrate", label, "old extension not available, injecting now; will retry migration next launch (try " + st.migrateTries + ")");
+                toast($"「{label}」暂时没读到旧版补丁里的设置，中文拦截照常工作。下次从指挥舱打开这个环境时会再搬一次。", "warn");
+            }
+            else
+            {
+                if (items != null) st.SetMissing(items);
+                st.MarkMigrated(); st.Save();
+                injectBeforeMigration.Remove(key);
+                log("patch migrate", label, items != null ? "moved " + items.Count + " keys" : "no extension found (gave up after " + st.migrateTries + " tries)");
+                if (!loaded) toast($"「{label}」旧版补丁里的设置读不出来，已改用新版。翻译设置如有缺失请重新填写。", "warn");
+            }
             // 停用旧扩展，避免和注入的补丁同时运行；然后让已经打开的网页重新加载（加载时放进新的补丁）
             await Js.Catch(extensionsPage(cdp, EXT_DISABLE_JS));
             foreach (var sid in cdp.pages?.ToList() ?? new List<string>())
