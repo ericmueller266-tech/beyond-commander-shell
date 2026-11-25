@@ -71,35 +71,101 @@ function Show-Fail($msg) {
 try {
     if (-not (Test-Path $HtmlPath)) { throw "Missing panel.html next to SignalPanel.ps1" }
 
+    # 读 JSON 列表（accounts.json / runtime.json）。文件坏了不能只报“无效的 JSON 基元”：
+    # 说清楚是哪个文件；runtime.json 只是运行记录，直接重建；accounts.json 用上次保存的完好副本恢复。
     function Read-JsonList($path) {
-        if (-not (Test-Path $path)) { return @() }
-        $raw = Get-Content -Raw -Encoding UTF8 $path
-        if (-not $raw -or -not $raw.Trim()) { return @() }
-        try { $data = $raw | ConvertFrom-Json }
-        catch {
-            # 文件内容坏了：报错里写清楚是哪个文件（原来只显示“无效的 JSON 基元”，看不出是哪个文件）
-            $why = $_.Exception.Message
+        if (-not (Test-Path -LiteralPath $path)) { return @() }
+        $raw = Get-Content -Raw -Encoding UTF8 -LiteralPath $path
+        if (-not $raw -or -not $raw.Trim()) {
+            # accounts.json 正常保存时至少是 []：变成空文件只会是写到一半断电，用完好副本恢复
+            if ($path -eq $ConfigPath) {
+                $good = Read-LastGoodAccounts
+                if ($null -ne $good -and @($good).Count -gt 0) {
+                    Write-Log ('accounts.json 是空文件，用上次保存的完好副本恢复 ' + @($good).Count + ' 个账号')
+                    Restore-Accounts $good
+                    return @($good)
+                }
+            }
+            return @()
+        }
+        $why = ''
+        $data = $null
+        # 断电 / 强制关机时没写完的文件常常是“长度对、内容全是 0 字节”
+        if (-not $raw.Trim([char[]]@([char]0, ' ', "`t", "`r", "`n"))) { $why = '文件内容全是空字节（通常是断电或强制关机时没写完）' }
+        else {
+            try { $data = $raw | ConvertFrom-Json } catch { $why = $_.Exception.Message }
+        }
+        if ($why) {
             $leaf = Split-Path -Leaf $path
-            $broken = $path + '.broken-' + (Get-Date -Format 'yyyyMMddHHmmss')
-            try { Copy-Item -LiteralPath $path -Destination $broken -Force } catch {}
+            # 同一个坏文件只备份、只记日志一次（面板每隔几秒就会读一次账号列表）
+            $item = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+            $seenKey = $path + '|' + $(if ($item) { [string]$item.Length + '|' + [string]$item.LastWriteTimeUtc.Ticks } else { '' })
+            if (-not $script:brokenSeen) { $script:brokenSeen = @{} }
+            if (-not $script:brokenSeen.ContainsKey($seenKey)) {
+                $broken = $path + '.broken-' + (Get-Date -Format 'yyyyMMddHHmmss')
+                try { Copy-Item -LiteralPath $path -Destination $broken -Force } catch {}
+                $script:brokenSeen[$seenKey] = Split-Path -Leaf $broken
+                Write-Log ($leaf + ' 内容损坏，已备份为 ' + $script:brokenSeen[$seenKey] + '：' + $why)
+            }
+            $brokenName = $script:brokenSeen[$seenKey]
             if ($path -eq $RuntimePath) {
-                # runtime.json 只是“哪些账号正在运行”的记录，可以重建：备份后当作空的，账号照常启动
-                Write-Log ('runtime.json 内容损坏，已备份为 ' + (Split-Path -Leaf $broken) + ' 并重建：' + $why)
-                try { Write-AtomicText $path '[]' } catch {}   # 重写成空列表：之后再读不会每次都报错、每次都备份
+                # runtime.json 只是“哪些账号正在运行”的记录，可以重建：当作空的，账号照常启动
+                try { Write-AtomicText $path '[]' } catch {}   # 重写成空列表：之后再读不会每次都报错
                 return @()
             }
-            throw ($leaf + ' 内容损坏（' + $why + '）。已备份为 ' + (Split-Path -Leaf $broken) + '，请把这个文件发给技术支持。')
+            if ($path -eq $ConfigPath) {
+                $good = Read-LastGoodAccounts
+                if ($null -ne $good) {
+                    Write-Log ('accounts.json 用上次保存的完好副本恢复 ' + @($good).Count + ' 个账号')
+                    Restore-Accounts $good
+                    return @($good)
+                }
+            }
+            throw ($leaf + ' 内容损坏（' + $why + '）。已备份为 ' + $brokenName + '，请把这个文件发给技术支持。')
         }
         if ($null -eq $data) { return @() }
         $list = @($data)
         if ($list.Count -eq 1 -and $list[0] -is [System.Array]) { $list = @($list[0]) }
+        # 旧版本没有 accounts.json 的完好副本：第一次读成功时补一份
+        if ($path -eq $ConfigPath -and -not (Test-Path -LiteralPath ($ConfigPath + '.last-good'))) {
+            try { Write-JsonList ($ConfigPath + '.last-good') $list } catch {}
+        }
         return $list
+    }
+    # accounts.json 的完好副本：每次保存账号时一起写。只在每个账号的数据目录都在
+    # 当前数据目录下时才用（迁移存储位置后旧副本里的路径已经不对，不能拿来恢复）。
+    function Read-LastGoodAccounts {
+        $copy = $ConfigPath + '.last-good'
+        if (-not (Test-Path -LiteralPath $copy)) { return $null }
+        try {
+            $raw = Get-Content -Raw -Encoding UTF8 -LiteralPath $copy
+            if (-not $raw -or -not $raw.Trim([char[]]@([char]0, ' ', "`t", "`r", "`n"))) { return $null }
+            $list = @($raw | ConvertFrom-Json)
+            if ($list.Count -eq 1 -and $list[0] -is [System.Array]) { $list = @($list[0]) }
+            $base = [IO.Path]::GetFullPath($DataRoot).TrimEnd('\') + '\'
+            foreach ($a in $list) {
+                if (-not $a -or -not $a.name -or -not $a.dataDir) { return $null }
+                $dir = [IO.Path]::GetFullPath([string]$a.dataDir)
+                if (-not $dir.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { return $null }
+            }
+            return ,@($list)   # 逗号：空列表 / 单个账号也按数组原样返回（PowerShell 默认会把数组拆开）
+        } catch { return $null }
+    }
+    # 用完好副本写回 accounts.json：拿到账号配置锁再写，避免盖掉同时进行的保存；拿不到锁就只用不写
+    function Restore-Accounts($good) {
+        $lock = $null
+        try { $lock = Acquire-AccountsLock; Write-JsonList $ConfigPath $good }
+        catch { Write-Log ('accounts.json 恢复写回失败：' + $_.Exception.Message) }
+        finally { if ($lock) { $lock.Dispose() } }
     }
     function Write-AtomicText($path, $text) {
         $temp = $path + '.' + [Guid]::NewGuid().ToString('N') + '.tmp'
-        $utf8 = New-Object System.Text.UTF8Encoding $false
+        $bytes = (New-Object System.Text.UTF8Encoding $false).GetBytes([string]$text)
         try {
-            [System.IO.File]::WriteAllText($temp, $text, $utf8)
+            # 先把内容真正写进磁盘（WriteThrough + Flush(true)）再替换原文件。只写进系统缓存就替换的话，
+            # 断电 / 强制关机后可能留下“长度对、内容全是 0”的文件，之后一读就报“无效的 JSON 基元”。
+            $fs = New-Object System.IO.FileStream($temp, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None, 4096, [System.IO.FileOptions]::WriteThrough)
+            try { $fs.Write($bytes, 0, $bytes.Length); $fs.Flush($true) } finally { $fs.Dispose() }
             if (Test-Path -LiteralPath $path) {
                 # Windows PowerShell can coerce $null to an empty string for this
                 # .NET string argument. Use a real, unique backup path instead.
@@ -149,7 +215,11 @@ try {
     }
     function Save-Accounts($items) {
         $lock = Acquire-AccountsLock
-        try { Write-JsonList $ConfigPath $items } finally { $lock.Dispose() }
+        try {
+            Write-JsonList $ConfigPath $items
+            # 完好副本：accounts.json 以后万一坏了（断电等），用它恢复账号列表
+            try { Write-JsonList ($ConfigPath + '.last-good') $items } catch { Write-Log ('accounts.json 副本保存失败：' + $_.Exception.Message) }
+        } finally { $lock.Dispose() }
     }
     function Get-Runtime { return @(Read-JsonList $RuntimePath) }
     function Save-Runtime($items) { Write-JsonList $RuntimePath $items }
