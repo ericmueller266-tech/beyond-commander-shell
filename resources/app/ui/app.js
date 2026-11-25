@@ -1265,7 +1265,7 @@ async function confirmClose(w) {
 async function confirmDeleteChrome(w) {
   const root = S.profilesRoot;
   const ok = await confirmBox('确认删除这个分身吗？', [el('p', { text: `删除谷歌 Chrome 分身「${nm(w)}」。` }),
-    el('p', { class: 'warnbox', text: `文件夹将移入系统回收站：${root}\\${w.name}` }),
+    el('p', { class: 'warnbox', text: `将永久删除，无法恢复：文件夹 ${root}\\${w.name}，以及它的登录状态、翻译设置、API Key 和客户资料。` }),
     w.state === 'open' ? el('p', { text: '它现在开着，会先关闭再删除。' }) : null], '删除', true);
   if (ok) await api.deleteChrome(w.name, root);
 }
