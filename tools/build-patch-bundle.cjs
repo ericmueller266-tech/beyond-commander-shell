@@ -20,6 +20,9 @@ const BG_WORKER = ['background/drawer-service.js', 'background/worker.js'];
 const SOURCE_URL = rel => '\n//# sourceURL=beyond-patch/' + rel + '\n';
 // 每个文件包成一个函数：一个文件出错不影响其它文件（和浏览器里一个文件一个脚本一样）
 const fileFn = rel => JSON.stringify(rel) + ', function () {\n' + read(rel) + SOURCE_URL(rel) + '}';
+// 网页环境里的脚本不带 sourceURL：网页的报错处理能看到出错文件名，别让它看到补丁的文件名
+// 网页环境里的脚本拿到的 globalThis 是一个私有对象：它们之间共享的东西（BTContactKey）不挂到网页的 window 上，网页看不到
+const mainFileFn = rel => '"f"' + ', function (globalThis) {\n' + read(rel) + '\n}';
 // 后台代码里的 fetch 换成运行时的 bgFetch（跨站请求由指挥舱发）；importScripts 不需要（模块已经按顺序放进来了）
 const bgFn = rels => JSON.stringify(rels.join('+')) + ', function () { return (function (fetch, importScripts) {\n' +
   rels.map(rel => read(rel) + SOURCE_URL(rel)).join('\n;\n') + '\n}).call(globalThis, globalThis.__btRuntime.bgFetch, function () {}); }';
@@ -74,11 +77,12 @@ const outMain = [
   PAGE_SHIM,
   '(function () {',
   'var TOP; try { TOP = window.top === window; } catch (e) { TOP = false; }',
+  'var priv = {};',
   'function rx(p) { return new RegExp("^" + p.replace(/[.+?^${}()|[\\]\\\\]/g, "\\\\$&").replace(/\\*/g, ".*") + "$"); }',
   'function match(ps, h) { return ps.some(function (p) { try { return rx(p).test(h); } catch (e) { return false; } }); }',
-  'var groups = [' + main.map(({ def, files }) => '{ def: ' + JSON.stringify(def) + ', done: false, files: [' + files.map(f => '[' + fileFn(f) + ']').join(',\n') + '] }').join(',\n') + '];',
+  'var groups = [' + main.map(({ def, files }) => '{ def: ' + JSON.stringify(def) + ', done: false, files: [' + files.map(f => '[' + mainFileFn(f) + ']').join(',\n') + '] }').join(',\n') + '];',
   'function run() { var h = location.href; groups.forEach(function (g) { if (g.done || (!TOP && !g.def.allFrames) || !match(g.def.matches, h)) return; g.done = true;',
-  '  g.files.forEach(function (f) { try { f[1].call(window); } catch (e) { console.error("[bt] " + f[0], e); } }); }); }',
+  '  g.files.forEach(function (f) { try { f[1].call(window, priv); } catch (e) { void e; } }); }); }',
   'run(); if (TOP) { var last = location.href; setInterval(function () { if (location.href !== last) { last = location.href; run(); } }, 1000); }',
   '})();'
 ].join('\n');

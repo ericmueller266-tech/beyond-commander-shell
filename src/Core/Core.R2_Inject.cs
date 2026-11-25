@@ -113,8 +113,9 @@ internal static partial class Core
             }
             catch
             {
-                if (++failures > 40) { log("patch pump gave up", page.label); break; }
-                await sleep(Math.Min(3000, 250 * failures)); continue;
+                // 冻结的后台网页会一直超时：不放弃，慢慢重试，网页解冻后马上接上
+                if (++failures == 40) log("patch pump slow", page.label);
+                await sleep(Math.Min(5000, 250 * failures)); continue;
             }
             page.ctx = ctx;
             for (;;)
@@ -177,6 +178,17 @@ internal static partial class Core
                 case "fetch":
                     v = await patchFetch(d);
                     break;
+                case "bubble":
+                    {
+                        // 翻译气泡历史（原来在扩展的 IndexedDB 里）：按环境另存一个文件
+                        var bs = PatchStore.For(key + "#bubbles");
+                        string origin = J.Str(J.Get(d, "origin")) ?? "", mode = J.Str(J.Get(d, "mode")) ?? "";
+                        string bk = origin + "\n" + (J.Str(J.Get(d, "key")) ?? "");
+                        if (mode == "read") v = J.Get(bs.Get(false, new[] { bk }), bk)?.DeepClone();
+                        else if (mode == "save") { bs.Set(new JsonObject { [bk] = J.Str(J.Get(d, "value")) }); if (!bs.migrated) bs.MarkMigrated(); }
+                        else if (mode == "clear") bs.Remove(bs.Keys().Where(k => k.StartsWith(origin + "\n", StringComparison.Ordinal)).ToList());
+                        break;
+                    }
                 case "execMain":
                     {
                         string src = J.Str(J.Get(d, "src")) ?? "";
@@ -400,6 +412,29 @@ internal static partial class Core
         finally { if (targetId != null) await Js.Catch(c.Send("Target.closeTarget", new { targetId }, 4000)); }
     }
 
+    // 用扩展自己的页面读它的存储：扩展后台睡着了也能读（不依赖后台在不在）
+    static async Task<(bool loaded, JsonObject items)> readExtensionStorage(Cdp c)
+    {
+        string targetId = null;
+        try
+        {
+            targetId = J.Str(J.Get(await c.Send("Target.createTarget", new { url = "chrome-extension://" + EXT_ID + "/home.html", background = true }, 8000), "targetId"));
+            string sid = J.Str(J.Get(await c.Send("Target.attachToTarget", new { targetId, flatten = true }, 5000), "sessionId"));
+            for (int i = 0; i < 16; i++)
+            {
+                await sleep(500);
+                JsonNode ready = null;
+                try { ready = await c.Send("Runtime.evaluate", new { expression = "location.protocol==='chrome-extension:'&&!!(globalThis.chrome&&chrome.storage&&chrome.storage.local)", returnByValue = true }, 3000, sid); } catch { continue; }
+                if (!J.IsTrue(J.At(ready, "result", "value"))) continue;
+                var r = await c.Send("Runtime.evaluate", new { expression = "chrome.storage.local.get(null)", awaitPromise = true, returnByValue = true }, 30000, sid);
+                return (true, J.At(r, "result", "value") as JsonObject);
+            }
+            return (false, null);   // 扩展页面打不开 = 扩展没装上 / 被停用
+        }
+        catch { return (false, null); }
+        finally { if (targetId != null) await Js.Catch(c.Send("Target.closeTarget", new { targetId }, 4000)); }
+    }
+
     static async Task migratePatchData(Cdp cdp, string key, string label)
     {
         if (!migrating.Add(key)) return;
@@ -407,34 +442,26 @@ internal static partial class Core
         {
             var st = PatchStore.For(key);
             if (st.migrated) return;
-            JsonObject items = null;
-            // 等旧扩展的后台出现（最多 20 秒；新内核可能已经把扩展停用了，那就先重新启用一次）
-            for (int round = 0; round < 2 && items == null; round++)
+            await sleep(1500);   // 浏览器刚启动：等扩展装好
+            var (loaded, items) = await readExtensionStorage(cdp);
+            if (!loaded)
             {
-                for (int i = 0; i < 20 && items == null; i++)
-                {
-                    try
-                    {
-                        var list = J.Items(J.Get(await cdp.Send("Target.getTargets", new { }, 3000), "targetInfos"))
-                            .Where(x => J.Str(J.Get(x, "type")) == "service_worker" && J.S(x, "url") == "chrome-extension://" + EXT_ID + "/background/worker.js").ToList();
-                        foreach (var w in list)
-                        {
-                            var r = await workerEval(cdp, J.S(w, "targetId"), "chrome.storage.local.get(null)", 15000);
-                            if (J.At(r, "result", "value") is JsonObject o) { items = o; break; }
-                        }
-                    }
-                    catch { }
-                    if (items == null) await sleep(1000);
-                }
-                if (items == null && round == 0)
-                {
-                    log("patch migrate", label, "extension worker not found, enabling once");
-                    await Js.Catch(extensionsPage(cdp, EXT_ENABLE_JS));
-                }
+                // 新内核可能把扩展停用了：开发者模式 + 重新启用一次，再读
+                log("patch migrate", label, "extension page not available, enabling once");
+                await Js.Catch(extensionsPage(cdp, EXT_ENABLE_JS));
+                await sleep(1500);
+                (loaded, items) = await readExtensionStorage(cdp);
+            }
+            if (loaded && items == null)
+            {
+                // 扩展在，但这次没读出来：不标记“已搬完”。扩展照旧在保护这个环境，下次打开再搬
+                log("patch migrate", label, "extension present but storage unreadable; will retry next launch");
+                return;
             }
             if (items != null) st.Set(items);
             st.MarkMigrated(); st.Save();
-            log("patch migrate", label, items != null ? "moved " + items.Count + " keys" : "no extension data found");
+            log("patch migrate", label, items != null ? "moved " + items.Count + " keys" : "no extension found");
+            if (!loaded) toast($"「{label}」旧版补丁里的设置没能读出来（扩展被浏览器停用）。中文拦截照常工作；翻译设置如有缺失请重新填写，旧数据仍保留在浏览器里。", "warn");
             // 停用旧扩展，避免和注入的补丁同时运行；然后让已经打开的网页重新加载（加载时放进新的补丁）
             await Js.Catch(extensionsPage(cdp, EXT_DISABLE_JS));
             foreach (var sid in cdp.pages?.ToList() ?? new List<string>())

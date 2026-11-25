@@ -23,13 +23,16 @@ test('inject bundles compile', () => {
 });
 
 test('every manifest content script is in the right bundle', () => {
+  const src = f => fs.readFileSync(path.join(patch, f), 'utf8');
   for (const g of manifest.content_scripts) for (const f of g.js) {
-    const bundle = g.world === 'MAIN' ? main : iso;
-    assert.ok(bundle.includes('//# sourceURL=beyond-patch/' + f), f + ' missing from ' + (g.world === 'MAIN' ? 'main' : 'isolated') + ' bundle');
+    if (g.world === 'MAIN') assert.ok(main.includes(src(f)), f + ' missing from main bundle');
+    else assert.ok(iso.includes('//# sourceURL=beyond-patch/' + f), f + ' missing from isolated bundle');
   }
   // 中文发送保护必须在网页环境里，输入锁在隔离环境里
-  assert.ok(main.includes('beyond-patch/contentscript/wbx-main-send-guard.js'));
+  assert.ok(main.includes(src('contentscript/wbx-main-send-guard.js')));
   assert.ok(iso.includes('beyond-patch/contentscript/wbx-input-lock.js'));
+  // 网页环境里看不到补丁文件名（报错时网页能看到文件名）
+  assert.ok(!/beyond-patch|sourceURL|\[bt\]/.test(main.replace(src('contentscript/wbx-main-send-guard.js'), '').replace(src('contentscript/bt-contact-key.js'), '')));
 });
 
 test('background modules run with the proxied fetch', () => {
@@ -44,6 +47,14 @@ test('no detectable debugger domains are enabled by the commander', () => {
     assert.ok(!cs.includes('"' + domain + '"'), domain + ' must not be used');
   assert.ok(!/Runtime\.addBinding/.test(cs), 'bindings need Runtime.enable; use the pump instead');
   assert.match(cs, /addScriptToEvaluateOnNewDocument", new \{ source = injectIsolated, worldName = WORLD/);
+});
+
+test('background never uses the site storage', () => {
+  // 隔离环境和网站共用 IndexedDB / localStorage：网站能看到。补丁数据必须走指挥舱
+  const bg = fs.readFileSync(path.join(patch, 'background/bt-store.js'), 'utf8');
+  assert.match(bg, /if\(rt&&rt\.host\)return rt\.host\('bubble'/);
+  const crm = fs.readFileSync(path.join(patch, 'contentscript/wbx-crm.js'), 'utf8');
+  assert.ok(!/localStorage\.setItem/.test(crm), 'content scripts must not write the site localStorage');
 });
 
 test('no extension is loaded once a profile is migrated', () => {
