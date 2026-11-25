@@ -130,7 +130,7 @@
    }
    throw Error('未检测到 WhatsApp 的附件预览。请核对当前草稿后再试。');
  }
- // Messenger / Facebook 私信 / Instagram 私信：把文件交给网页自己的附件入口，像手动选了文件一样出现在输入框上方的附件预览里。
+ // 所有接入的网站（WhatsApp 另有专门流程）：把文件交给网页自己的附件入口，像手动选了文件一样出现在输入框上方的附件预览里。
  // 依次试：输入框附近的文件选择框 → 粘贴进输入框 → 拖放到聊天区；每一步都确认附件预览真的出现了才算成功。
  const blobMedia=()=>new Set(document.querySelectorAll('img[src^="blob:"],video[src^="blob:"],video source[src^="blob:"],[style*="blob:"]'));
  const ownUi=n=>!!n.closest?.('#ct-ui,[data-tr-owned],.bt-file-chip');
@@ -154,9 +154,9 @@
  async function attach(file,{editor,current,resolveEditor,cancelled}){
    if(resolveEditor)editor=resolveEditor();
    if(!editor||!current())throw Error('请在原聊天输入框就绪后重新打开媒体栏。');
-   const supported=['web.whatsapp.com','www.messenger.com','www.facebook.com','www.instagram.com','instagram.com'].includes(location.hostname);
+   // 所有接入的网站都试（Google Voice、TextNow、Snapchat、POF……不只 Meta 系）
    clearAttachment?.();
-   if(supported){
+   {
      const transfer=()=>{const t=new DataTransfer();t.items.add(file);return t;};
      // 1. 文件选择框
      for(const input of nearbyFileInputs(editor,file).slice(0,3)){
