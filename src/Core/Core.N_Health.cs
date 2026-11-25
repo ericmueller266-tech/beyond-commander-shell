@@ -97,11 +97,12 @@ internal static partial class Core
 
     // 多开前检查资源：用户手动打开一个还没开的浏览器时，内存或 CPU 已经很紧张就先问一句（多开把电脑拖死 = 卡顿、掉线）。
     // 每个浏览器大约要 0.5~1 GB 内存。返回 false = 用户选择先不打开。
-    static long resourceAskedAt;
+    static long resourceAskedAt; static bool resourceAsking;
     static bool resourceOkToOpen(string key)
     {
         try
         {
+            if (resourceAsking) return false;   // 弹窗还开着时又点了别的浏览器：先不开，等用户回答
             if (quitting || tabs.Any(t => t.key == key) || pending.Any(p => p.key == key)) return true;   // 已经开着 / 正在开：只是切过去
             var (free, total) = memNow();
             double pct = total > 0 ? (double)free / total : 1;
@@ -113,10 +114,16 @@ internal static partial class Core
             int open = tabs.Count(t => t.type is "chrome" or "ads" or "bit");
             string why = memLow ? "内存只剩 " + gbStr(free) + "（约 " + Math.Round(pct * 100) + "%）" : "CPU 已经满载（" + cpu + "%）";
             log("resource warn on open", key, why, "open", open);
-            var r = MessageBox.Show(mainWin,
+            resourceAsking = true; resourceAskedAt = Now;
+            DialogResult r;
+            try
+            {
+                r = MessageBox.Show(mainWin,
                 "电脑资源紧张：" + why + "，已经开着 " + open + " 个浏览器。\n\n再开一个浏览器（大约还要 0.5~1 GB 内存）可能会卡顿、掉线，甚至整机卡死。\n建议先关掉几个暂时不用的浏览器或其他大型程序。\n\n仍然要打开吗？",
                 "出海指挥舱", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2);
-            resourceAskedAt = Now;
+            }
+            finally { resourceAsking = false; resourceAskedAt = Now; }
+            log("resource warn answer", key, r == DialogResult.Yes ? "open" : "skip");
             return r == DialogResult.Yes;
         }
         catch (Exception e) { log("resource check", e.Message); return true; }   // 检查本身出错不挡用户

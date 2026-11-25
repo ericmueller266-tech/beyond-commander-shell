@@ -23,7 +23,7 @@ jobs:
       # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
       - uses: actions/checkout@v4
         with:
-          ref: 598c926bd377e146ead44fd93e7b3620571bef05
+          ref: c8aa9b1a2862746d20bfc6c25316e95fd56fc69f
           path: payload
 
       - name: Record source and payload provenance
