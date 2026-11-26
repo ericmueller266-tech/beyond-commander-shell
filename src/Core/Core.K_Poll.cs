@@ -159,6 +159,9 @@ internal static partial class Core
             if (gone.Count > 0) toast((gone.Count == 1 ? $"「{gone[0]}」的窗口" : $"「{string.Join("」「", gone.Take(3))}」{(gone.Count > 3 ? "等 " + gone.Count + " 个" : "")}窗口") + "关掉了。如果不是你关的，可能是浏览器崩溃了，在左边点它可以重新打开。", "warn");
             traceFocusOwner();
             imeLiftTick();   // R59
+            // 弹窗开着时浏览器不许露出来：监视器跟着弹窗开关；每一圈再兜底查一次（Core.F3_Cover.cs）
+            coverWatch(coverWanted());
+            if (coverWanted()) keepUnderDialog();
             updateCaption();
             clearHoverWhenInBrowser();
             retryNoActivate();

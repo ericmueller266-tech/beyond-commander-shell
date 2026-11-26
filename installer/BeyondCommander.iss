@@ -63,6 +63,8 @@ Name: "desktopicon"; Description: "在桌面创建快捷方式"; GroupDescriptio
 Source: "Verify-WebView2.ps1"; Flags: dontcopy
 Source: "Close-CommanderForSetup.ps1"; Flags: dontcopy
 Source: "Update-RunningBridge.ps1"; Flags: dontcopy
+; 卸载时用（见 [UninstallRun]）
+Source: "Update-RunningBridge.ps1"; DestDir: "{app}\uninstall"; Flags: ignoreversion
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -78,6 +80,11 @@ Type: files; Name: "{app}\Signal-web\device-policy.json"
 
 [Run]
 Filename: "{app}\{#ExeName}"; Description: "打开出海指挥舱"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent; Check: CanOpenCommander
+
+[UninstallRun]
+; 删文件之前先停掉这个文件夹里的 Signal 账号面板和 Signal 网页端：以前卸载后它们还在后台跑，
+; bundled\node\node.exe 删不掉，重装时卡在“DeleteFile failed; code 5 拒绝访问”
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\uninstall\Update-RunningBridge.ps1"" -Phase Stop -Directory ""{app}\Signal-web"" -ErrorFile ""{tmp}\bridge-stop-error.txt"""; Flags: runhidden waituntilterminated; RunOnceId: "StopSignalWeb"
 
 [UninstallDelete]
 ; 界面组件（WebView2）的缓存，不是你的资料
@@ -213,7 +220,9 @@ begin
       Exit;
     end;
   end;
-  if FileExists(ExpandConstant('{app}\Signal-web\SignalPanel.ps1')) then begin
+  // 这个文件夹里有 Signal-web 就做（脚本里没有要接管的就什么也不做）。以前要有 SignalPanel.ps1 才做：
+  // 卸载后 Signal 网页端还在后台跑着（文件删了、它占着的 node.exe 删不掉），重装就卡在“DeleteFile failed; code 5”
+  if DirExists(ExpandConstant('{app}\Signal-web')) then begin
     WizardForm.PreparingLabel.Caption := '正在准备更新 Signal 网页端…';
     Result := BridgeStep('Prepare');
     if Result <> '' then Exit;

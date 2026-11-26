@@ -61,6 +61,26 @@ try {
     if (!(Get-Content (Join-Path $work '.tldr-settings.json') -Raw | ConvertFrom-Json).overlayTest) { throw 'Account settings were lost' }
     if (Test-Path (Join-Path $settings 'commander-upgrade.json')) { throw 'Upgrade is still pending' }
     'PASS running commander exited and running panel was replaced, with matching bundle and preserved settings'
+
+    # Uninstall while the Signal panel and a process started from the bundled node.exe are running: the uninstaller
+    # stops both first, so their files are removed and a reinstall does not stop at "DeleteFile failed; code 5".
+    $bundledNode = Join-Path $bridge 'bundled\node\node.exe'
+    $stray = Start-Process $bundledNode -ArgumentList '-e "setInterval(() => {}, 1000)"' -WindowStyle Hidden -PassThru
+    $uninstaller = Join-Path $dir 'uninstall\unins000.exe'
+    if (!(Test-Path $uninstaller)) { throw 'Uninstaller not found' }
+    Start-Process $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' | Out-Null
+    $deadline = [DateTime]::UtcNow.AddMinutes(3)
+    while ((Test-Path $uninstaller) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
+    if (Test-Path $uninstaller) { throw 'Uninstall did not finish' }
+    $stray.Refresh()
+    if (!$stray.HasExited) { throw 'A process started from the bundled node.exe survived the uninstall' }
+    if (Test-Path $bundledNode) { throw 'The uninstall left bundled node.exe behind' }
+    $panelUp = $true
+    try { $null = State } catch { $panelUp = $false }
+    if ($panelUp) { throw 'The Signal panel survived the uninstall' }
+    Install 'reinstall' $false
+    if (!(Test-Path $bundledNode)) { throw 'Reinstall did not restore bundled node.exe' }
+    'PASS uninstall stopped the Signal panel and Signal web first, and a reinstall went through'
 } finally {
     if ($shell) { Write-Host "Commander fixture: pid $($shell.Id), exited $($shell.HasExited), title $($shell.MainWindowTitle)" }
     if ($storage -and (Test-Path (Join-Path $storage 'panel.log'))) { Get-Content (Join-Path $storage 'panel.log') -Tail 10 }

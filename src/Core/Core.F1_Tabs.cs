@@ -128,7 +128,7 @@ internal static partial class Core
             ["adsAll"] = new JsonArray(adsList.Take(100).Select(r => (JsonNode)new JsonObject { ["id"] = adsUserId(r), ["name"] = J.S(r, "name"), ["serial"] = adsSerial(r), ["group"] = J.S(r, "group_name"), ["added"] = added.Contains(adsUserId(r)) }).ToArray()),
             ["bitAll"] = new JsonArray(bitList.Take(500).Select(b => { var o = J.Node(b).AsObject(); o["added"] = bitAdded.Contains(b.id); return (JsonNode)o; }).ToArray()),
             ["profilesRoot"] = profilesRoot(),
-            ["navMode"] = navWanted(activeTab()), ["activeId"] = activeId, ["layoutEpoch"] = hostLayoutEpoch, ["hasKey"] = config.adsKey != "", ["locked"] = appLock.Locked, ["lock"] = J.Node(appLock.Info()),
+            ["navMode"] = navWanted(activeTab()), ["activeId"] = activeId, ["shownId"] = shownId(), ["layoutEpoch"] = hostLayoutEpoch, ["hasKey"] = config.adsKey != "", ["locked"] = appLock.Locked, ["lock"] = J.Node(appLock.Info()),
             ["hasBitKey"] = config.bitKey != "", ["bitUrl"] = config.bitUrl ?? "", ["embedding"] = true, ["restoreOnStart"] = config.restoreOnStart != false, ["noticeVersion"] = config.noticeVersion, ["adsServiceMode"] = config.adsServiceMode == true,
             ["roundWindow"] = config.roundWindow != false, ["compatDisplay"] = config.compatDisplay == true, ["compatDisplayOn"] = COMPAT_DISPLAY, ["embedMode"] = config.embedMode, ["theme"] = config.theme,
         };
@@ -142,7 +142,7 @@ internal static partial class Core
     static void sendSelection()
     {
         if (pushQueued || mainWin == null || mainWin.IsDestroyed || themeSyncBusy || appLock.Locked) { push(); return; }
-        mainWin.Send("selection", new JsonObject { ["activeId"] = activeId, ["layoutEpoch"] = hostLayoutEpoch, ["navMode"] = navWanted(activeTab()) });
+        mainWin.Send("selection", new JsonObject { ["activeId"] = activeId, ["shownId"] = shownId(), ["layoutEpoch"] = hostLayoutEpoch, ["navMode"] = navWanted(activeTab()) });
     }
 
     public static void toast(string text, string kind = "info")
@@ -160,6 +160,10 @@ internal static partial class Core
     static int R(double v) => (int)Math.Round(v, MidpointRounding.AwayFromZero);
 
     static Tab activeTab() => activeId == null ? null : tabs.FirstOrDefault(x => x.id == activeId);
+
+    // 正在看的窗口已经摆好、露出来了。界面据此撤掉垫在显示区下面的“窗口载入中”动画：
+    // 以前只要开着浏览器，动画就一直垫在下面，点进网页（浏览器换成独立窗口）、最小化再还原的那一两帧浏览器没画出来，动画就闪一下
+    static int? shownId() { var t = activeTab(); return t != null && !t.pendingReveal && t.revealedAt != 0 ? t.id : null; }
 
     // 显示区在屏幕上的位置（物理像素）：停靠模式用屏幕坐标，子窗口用指挥舱窗口内坐标
     static Rc targetRect(Tab t)
@@ -201,7 +205,7 @@ internal static partial class Core
             e => log("window group apply error", e.Message));
         placementQueue = new PlacementQueue(
             member => !quitting && tabs.Contains(member.tab) && activeTab() == member.tab &&
-                !awaitingHostRect && member.epoch == hostLayoutEpoch && !member.tab.parked && !member.tab.deferred && !overlay && !themeSyncBusy && !away() &&
+                !awaitingHostRect && member.epoch == hostLayoutEpoch && !member.tab.parked && !member.tab.deferred && !overlay && !themeSyncBusy && !away() && !(member.reveal && held(member.tab)) &&
                 member.pid != 0 && W.IsWindow(member.hwnd) && win32.pid(member.hwnd) == member.pid,
             (member, frame) =>
             {
@@ -247,6 +251,7 @@ internal static partial class Core
                     if ((tab.inL != 0 || tab.inR != 0 || tab.inB != 0 || topInset(tab) != 0) && clipWanted(tab))
                         clip(tab, new W.RECT { left = 0, top = 0, right = frame.w + tab.inL + tab.inR, bottom = frame.h + topInset(tab) + tab.inB });
                     timedNative("show " + member.epoch, () => showTab(tab, true));
+                    Js.Post(sendSelection);   // 告诉界面：这个窗口露出来了，撤掉下面的加载动画
                     nudgeVisibility(tab);
                     if (pendingActivationId == tab.id) { pendingActivationId = null; if (hostKeyAt < tab.pickedAt) timedNative("activate " + member.epoch, () => activate(tab)); }   // R36：点完左侧马上在搜索框里打字的，不抢焦点
                 }

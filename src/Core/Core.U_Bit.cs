@@ -123,6 +123,7 @@ internal static partial class Core
             // 进程号先从调试连接问浏览器要（最准）；3 秒内没拿到，再用比特浏览器返回的进程号
             double pidHint = J.N0(data, "pid");
             var pend = new Tab { type = "bit", name = name, key = key, bitId = id, pid = 0, pidHint = pidHint > 0 && pidHint < uint.MaxValue ? (uint)pidHint : 0, started = Now, port = port, deadline = Now + 60000, nextScan = 0, quiet = quiet, selectionEpoch = intent.epoch, launchIntent = intent };
+            pend.freshWorkbench = workbench;
             pending.Add(pend); push();
             string wsUrl = J.IsStr(J.Get(data, "ws")) ? J.Str(J.Get(data, "ws")) : "";
             if (wsUrl != "") Js.Fire(ConnectWs());

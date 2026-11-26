@@ -3,6 +3,9 @@ name: build
 on:
   push:
     branches: [ main, migration/full-stability-installer ]
+  # 合进正式分支之前先完整编一遍、跑全部测试（不发布）：修复分支上的问题在合并前就能发现
+  pull_request:
+    branches: [ migration/full-stability-installer ]
   workflow_dispatch:
 
 # 编好的安装包发到仓库的 Releases（不占 Actions 的存储额度）
@@ -11,19 +14,54 @@ permissions:
 
 # 连着推了好几次时只编最新的那一次（旧的那次直接取消），免得先推的后编完、把旧安装包标成“最新”
 concurrency:
-  group: build-main
+  group: ${{ github.event_name == 'pull_request' && format('build-pr-{0}', github.event.pull_request.number) || 'build-main' }}
   cancel-in-progress: true
 
+env:
+  # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
+  PAYLOAD_REF: 6a939019a05e44809dab2a154a6002056038d17f
+
 jobs:
+  # 真浏览器里的端到端检查：没通过就不编安装包、不发布
+  # - Signal 入口：真的 Signal 连接页 + 指挥舱注入的补丁，要认出浏览器窗口、进到聊天页（build-110 时一直“连不上指挥舱”）
+  # - 工作台显示区：浏览器已经显示出来时，下面不能还垫着“窗口载入中”加载动画（以前点进网页、最小化还原时会闪一下）
+  # - 登录 / 验证页：手机号、验证码框不能被当成“认不出的聊天输入框”锁住；聊天页上认不出的照样锁
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PAYLOAD_REF }}
+          path: payload
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install a browser for the checks
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Build patch inject bundle
+        run: node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Signal entry opens from the workbench
+        run: node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web
+      - name: No loading animation left under a shown browser
+        run: node tests/e2e/host-loading.cjs payload/resources/app/ui
+      # 登录 / 验证页（WhatsApp 扫码和输入手机号、Messenger 两步验证、Snapchat 验证码…）不能被发送保护锁住；
+      # 聊天页上认不出的输入框照样锁（build-115 时 WhatsApp 手机号打不进去）
+      - name: Login and verification pages are not locked by the send guard
+        run: node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject
+
   build:
+    needs: e2e
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
-      # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
       - uses: actions/checkout@v4
         with:
-          ref: 0d45fc0f780f4517cb143151a340c6e9a45bea5b
+          ref: ${{ env.PAYLOAD_REF }}
           path: payload
 
       - name: Record source and payload provenance
@@ -52,6 +90,15 @@ jobs:
         with:
           dotnet-version: '8.0.408'
 
+      # 弹窗盖着显示区时，别的程序的浏览器窗口自己冒出来也挡不住弹窗（设置页 / 添加窗口被刚打开的浏览器盖住）
+      - name: Test dialogs stay above browser windows
+        shell: pwsh
+        run: |
+          dotnet build tests/dialogcover/DialogCoverTest.csproj -c Release -o dialogcover-out
+          $p = Start-Process dialogcover-out/DialogCoverTest.exe -PassThru -Wait
+          Get-Content dialogcover-out/dialogcover-result.txt
+          if ($p.ExitCode -ne 0) { throw "dialog cover test failed ($($p.ExitCode))" }
+
       # 本机数据加密（Windows DPAPI）：加密、解密、旧版明文兼容、坏文件拒绝
       - name: Test local data encryption
         run: dotnet run --project tests/securefile/SecureFileTest.csproj -c Release
@@ -77,6 +124,12 @@ jobs:
       - name: Test setup finds the commander window
         shell: powershell
         run: ./tests/setup-close-title.ps1
+
+      # 升级 / 卸载前接管正在运行的 Signal 账号：同时开着两个以上账号、卸载后 Signal 网页端还在跑、卸载时先停掉。
+      # 和安装包一样用 Windows PowerShell 5.1 跑（两个以上账号时出错的就是 5.1 读 JSON 数组的毛病）
+      - name: Test Signal web takeover during setup and uninstall
+        shell: powershell
+        run: ./tests/bridge-upgrade-accounts.ps1
 
       # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET。
       # ReadyToRun：编译时就把代码翻成机器码，第一次点某个功能时不用现场编译（第一次右键、第一次打开某个弹窗不再顿一下）
@@ -163,6 +216,7 @@ jobs:
           Get-Item signer-publish/BeyondLicenseSigner.exe | Format-List Name, Length
 
       - name: Release
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
