@@ -462,12 +462,31 @@ export function createAdultGifService({fetcher = globalThis.fetch, translator = 
     }
     return out;
   }
+  // media.44：搜索页单独读。搜不到时 Pornhub 回 404 + “No Results Found”，页面上还放着一批不相干的热门动图
+  async function getSearchHtml(url) {
+    const r = await fetcher(url, {headers:PH_HEADERS, signal:AbortSignal.timeout(15000), redirect:'follow'});
+    if (r.status === 404) return {status:404, html:await r.text()};
+    if (!r.ok) throw failure('pornhub-http-' + r.status);
+    return {status:r.status, html:await r.text()};
+  }
   async function pornhubSearch(q, limit, offset, order) {
     const page = Math.floor(offset / limit) + 1;
-    const html = await getHtml(q ? `https://www.pornhub.com/gifs/search?search=${encodeURIComponent(q)}&page=${page}` : `https://www.pornhub.com/gifs${order === 'latest' ? '?o=mr&' : '?'}page=${page}`);
+    let html, counted = null;
+    if (q) {
+      const got = await getSearchHtml(`https://www.pornhub.com/gifs/search?search=${encodeURIComponent(q)}&page=${page}`);
+      // 搜不到：页面上那批热门动图不是搜索结果，一条也不显示
+      if (got.status === 404 || /No Results Found/i.test(got.html)) return {ok:true, results:[], count:0, page, pages:0, total:0, more:false, poweredBy:'Pornhub'};
+      html = got.html;
+      // 真正的结果页带“Showing 1-37 of 611416”这样的计数：结果是 Pornhub 自己按相关度搜出来的，标题里往往没有搜索词。
+      // 以前按标题筛，几乎全被筛掉（搜 blowjob 显示 0 条）。认不出是结果页时，才退回按标题筛（宁可少，不放不相干的）
+      const c = /Showing\s+\d+\s*-\s*\d+\s+of\s+([\d,]+)/i.exec(html);
+      counted = c ? Number(c[1].replace(/,/g, '')) || 0 : null;
+    } else {
+      html = await getHtml(`https://www.pornhub.com/gifs${order === 'latest' ? '?o=mr&' : '?'}page=${page}`);
+    }
     let list = parsePornhub(html), relaxedQuery = '';
     if (!list.length && !/gif/i.test(html)) throw failure('pornhub-unreadable');
-    if (q) list = list.filter(item => matchesQuery(item.title,q));
+    if (q && counted === null) list = list.filter(item => matchesQuery(item.title,q));
     const results = list.map(x => {
       const it = pack('ph', 'ph-' + x.id, x.title, x.poster || x.mp4, x.mp4 || x.webm, 0, 0);
       if (it && x.webm && x.mp4 && usableUrl(x.webm)) it.fullAlternates = [x.webm];   // mp4 打不开时预览改试 webm

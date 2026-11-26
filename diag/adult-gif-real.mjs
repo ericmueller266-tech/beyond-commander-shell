@@ -13,3 +13,9 @@ for (const src of ['rg', 'ph']) {
     } catch (e) { console.log(src, JSON.stringify(q), 'error', e.code || e.message); }
   }
 }
+// 第 2 页也要有、而且和第 1 页不重复
+for (const src of ['ph']) {
+  const a = await svc.search('kissing', 30, 0, 'trending', src), b = await svc.search('kissing', 30, 30, 'trending', src);
+  const ids = new Set(a.results.map((x) => x.id));
+  console.log(src, 'page2', JSON.stringify({ p1: a.results.length, p2: b.results.length, repeated: b.results.filter((x) => ids.has(x.id)).length, more1: a.more }));
+}
