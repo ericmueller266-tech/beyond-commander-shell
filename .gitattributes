@@ -7,3 +7,4 @@ installer/signal-durable-writes.patch text eol=lf
 installer/signal-branding.patch text eol=lf
 installer/signal-message-kinds.patch text eol=lf
 installer/signal-adult-gif-search.patch text eol=lf
+installer/signal-translation-accuracy.patch text eol=lf
