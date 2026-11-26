@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
-  PAYLOAD_REF: ce1567d6d2dfb5f5ff77bfd797ea9bbaaeb874d0
+  PAYLOAD_REF: 025f49a1663213a281fb13a24151ec3802c5b041
 
 jobs:
   # 真浏览器里的端到端检查：没通过就不编安装包、不发布
