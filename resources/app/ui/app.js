@@ -1392,6 +1392,33 @@ function noticeCard(icon, title, lead, points) {
     lead ? el('p', { class: 'nt-lead', text: lead }) : null,
     el('ul', { class: 'nt-list' }, ...points.map(([b, t]) => el('li', {}, el('b', { text: b }), el('span', { text: t })))));
 }
+async function commanderTour() {
+  const steps = [
+    ['认识首页', '首页的“待处理”汇总未读，“全部窗口”列出已添加的窗口。随时点左上角“出海指挥舱”回到这里。', '回到首页', () => $('btnHome').click()],
+    ['添加窗口', '在“添加窗口”里选谷歌分身，或选择你在用的 AdsPower、比特环境。已有窗口可以直接从侧栏打开。', '查看添加选项', addMenu],
+    ['切换工作窗口', '点左侧窗口名称切换当前工作窗口。需要整理时，可以把窗口放进分组；收起分组后仍能看到未读数。', '去看窗口列表', () => $('btnHome').click()],
+    ['使用 Signal', '侧栏的 Signal 显示连接状态。打开控制面板后，点“Signal 使用引导”了解扫码、启动账号和打开聊天。', '打开 Signal 控制面板', () => $('signalRow').querySelector('a').click()],
+    ['设置与帮助', '点侧栏齿轮打开设置。在“帮助”里可以重看引导，遇到问题可以从设置导出诊断包。', '打开设置', settings],
+  ];
+  let index = 0;
+  while (index < steps.length) {
+    const [title, instruction, label, visit] = steps[index];
+    const result = await openModal('指挥舱使用引导', [
+      el('h4', { text: title }),
+      el('p', { text: instruction }),
+      btn(label, () => closeModal('visit')),
+    ], [
+      btn('退出引导', () => closeModal(null)),
+      index > 0 && btn('上一步', () => closeModal('back')),
+      btn(index === steps.length - 1 ? '完成' : '下一步', () => closeModal('next'), 'primary'),
+    ]);
+    if (result === 'visit') return visit();
+    if (result === 'next') index++;
+    else if (result === 'back') index--;
+    else return;
+  }
+}
+
 async function showNotice(first = false) {
   const body = el('div', { class: 'notice' },
     el('p', { class: 'nt-intro', text: first ? '欢迎使用出海指挥舱。开始之前花一分钟看看下面三点，用起来会更顺手。' : '出海指挥舱和其他翻译器的区别、指纹隔离和 Signal 的用法。' }),
@@ -1412,10 +1439,11 @@ async function showNotice(first = false) {
       ['要用更多功能', '在电脑右下角的托盘里点开 Signal 图标，直接用桌面端操作。'],
     ]),
     first ? el('p', { class: 'nt-foot', text: '以后可以在“设置 → 帮助 → 使用须知”里再看这份说明。' }) : null);
-  await openModal('使用须知', body, [btn(first ? '我知道了，开始使用' : '关闭', () => closeModal(true), 'primary')], true);
+  const action = await openModal('使用须知', body, first ? [btn('跳过引导', () => closeModal(null)), btn('认识指挥舱', () => closeModal('tour'), 'primary')] : [btn('关闭', () => closeModal(null), 'primary')], true);
   if (first) {
     if (S) S.noticeVersion = NOTICE_VERSION;
     try { await api.noticeSeen?.(NOTICE_VERSION); } catch {}
+    if (action === 'tour') await commanderTour();
   }
 }
 // 第一次打开：启动动画放完、没有别的弹窗、没锁着的时候再弹
@@ -1476,6 +1504,7 @@ async function settings() {
   const v = await openModal('设置', [
     await versionSection(),
     el('div', { class: 'set-sec' }, el('h4', { text: '帮助' }),
+      el('div', { class: 'setrow' }, el('b', { text: '指挥舱使用引导' }), btn('开始引导', () => closeModal('tour'))),
       el('div', { class: 'setrow' }, el('b', { text: '使用须知' }), btn('查看', () => closeModal('notice')),
         el('small', { text: '指挥舱和其他翻译器的区别、为什么用 AdsPower 和比特做指纹隔离、Signal 怎么用。' }))),
     el('div', { class: 'set-sec' }, el('h4', { text: '外观' }),
@@ -1515,7 +1544,8 @@ async function settings() {
       el('div', { class: 'setrow' }, el('b', { text: '导出诊断包' }), btn('导出…', () => closeModal('diag')),
         el('small', { text: '把日志摘要、版本号、各浏览器状态打成一个文件，遇到问题时发给客服。不含密钥、PIN、聊天内容和客户资料。' }))),
   ], [btn('完成', () => closeModal(null), 'primary')], true);
-  if (v === 'notice') showNotice(false);
+  if (v === 'tour') await commanderTour();
+  else if (v === 'notice') showNotice(false);
   else if (v === 'lockSet') lockDialog('set');
   else if (v === 'lockChange') lockDialog('change');
   else if (v === 'lockOff') lockDialog('off');
