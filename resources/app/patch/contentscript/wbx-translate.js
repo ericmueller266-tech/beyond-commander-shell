@@ -1198,7 +1198,7 @@ function createBTComposerAdapter() {
         const r=currentReview();
         return !!r && !r.checked && (r.warnings || (r.warnings=translationChecks(r.original,r.translated,r.language))).length>0;
     }
-    let ui, bar, tab, barLang, barTone, barMode, appearance = null, toast, confirmation, reverseBox, reverseText, recovery, recoveryText, settings;
+    let ui, bar, tab, barLang, barTone, barMode, appearance = null, toast, confirmation, reverseBox, reverseText, recovery, recoveryText, settings, consentBox, consentText;
     // UI 5.9 side rail / dock / composer strip state
     let rail = null, dock = null, dockTitle = null, strip = null, stripCss = '', stripRefs = {};
     let previewLine = null, previewText = null, previewLabel = null, previewTimer = null, previewJob = null;
@@ -1678,56 +1678,95 @@ function createBTComposerAdapter() {
         return { method: 'POST', url: base, headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, data: params };
     }
 
+    // ===== 微软没翻成时，要用户同意才改用谷歌 =====
+    // 以前微软一失败就悄悄改走谷歌：用户选的是微软，内容却发给了谷歌，自己也不知道。现在先告诉用户原因，问要不要改用谷歌。
+    // 在这个网页里点了“改用谷歌翻译”：这个网页之后微软没翻成时可以用谷歌兜底；只记在内存里，刷新网页后恢复原来的选择。
+    // 点了“不用”：这个网页里不再弹同一个问题（不然每条消息没翻成都会再弹一次）；要用谷歌可以在右侧“翻译”里直接选。
+    const consent = { google: false }, declined = { google: false };
+    let consentAsk = null, consentDraft = null;
+    function needConsent(t, why) {
+        if (t.done) return;
+        clearTimeout(t.timer); t.transport = null;
+        const e = Error('微软翻译没翻成：' + String(why || '原因不明').replace(/[。.]+$/, ''));
+        e.consent = { from: 'edge', to: 'google', why };
+        finish(t, e);
+        askConsent(e.consent);
+    }
+    function askConsent(c) {
+        if (!c || consent.google || declined.google || consentAsk) return;
+        consentAsk = c;
+        ensureUI();
+        if (!consentBox) return;
+        btLog('翻译通道', '微软翻译不可用，询问是否改用谷歌：' + String(c.why || '').slice(0, 120));
+        consentText.textContent = '微软翻译现在用不了（' + String(c.why || '原因不明').replace(/[。.]+$/, '') + '）。\n' +
+            '要改用谷歌翻译吗？改用后，这个网页里要翻译的内容会发给谷歌（第三方服务）；刷新网页后恢复用微软。';
+        consentBox.hidden = false;
+    }
+    function acceptConsent() {
+        const c = consentAsk; consentAsk = null;
+        if (consentBox) consentBox.hidden = true;
+        if (!c) return;
+        consent.google = true;
+        btLog('翻译通道', '用户同意：这个网页微软没翻成时改用谷歌');
+        notify('这个网页先改用谷歌翻译，刷新网页后恢复用微软');
+        for (const r of records.values()) if (r.failed) r.sig = -1;   // 刚才没翻成的消息重新翻
+        scheduleScan();
+        const el = consentDraft; consentDraft = null;
+        if (el && el === editor && visible(el) && value(el)) translateDraft(el, false);   // 没翻成的输入框内容重新翻（只翻、不发送）
+    }
+    function declineConsent() {
+        const c = consentAsk; consentAsk = null; consentDraft = null;
+        if (consentBox) consentBox.hidden = true;
+        if (!c) return;
+        declined.google = true;
+        btLog('翻译通道', '用户选择不改用谷歌');
+        notify('这个网页不再问；要用谷歌可以在右侧“翻译”里直接选');
+    }
+    // 实际用的是哪家（选的和实际不一样、或者变了才记一行，不每条都记）
+    const channelSeen = new Map();
+    function noteChannel(t, used) {
+        const key = t.which + ':' + t.provider, prev = channelSeen.get(key);
+        if (prev === used) return;
+        channelSeen.set(key, used);
+        btLog('翻译通道', '[' + t.which + '] 选的=' + t.provider + ' 实际用=' + used);
+    }
+
     // ===== 微软翻译（免费，无需密钥）=====
-    // 先取一次短期令牌，再翻译；任何一步失败都自动回退到谷歌免费通道，不会让译文丢失。
-    const EDGE_AUTH_URL = 'https://edge.microsoft.com/translate/auth';
-    const EDGE_API_URL = 'https://api-edge.cognitive.microsofttranslator.com/translate';
+    // 用 Edge 浏览器自带翻译现在用的接口 edge.microsoft.com/translate/translatetext：不要令牌，一次 POST，请求体是字符串数组，
+    // 回的格式和微软翻译 v3 一样 [{ translations: [{ text }] }]。
+    // 旧写法“先 GET edge.microsoft.com/translate/auth 取令牌，再请求 api-edge.cognitive.microsofttranslator.com”从 2026 年 7–8 月起
+    // 取令牌一律 404（微软停了 Edge 136 以下版本的网页翻译），选“微软免费”的一条都翻不出来，以前还会悄悄改走谷歌。
+    // 注意：这是 Edge 浏览器用的接口，不是微软公开文档里的正式翻译服务（Azure Translator），微软可能再改；改了会在失败原因里看到状态码。
+    const EDGE_URL = 'https://edge.microsoft.com/translate/translatetext';
     const EDGE_LANG = { 'zh-CN': 'zh-Hans', tl: 'fil' };
-    const edgeAuth = { token: '', exp: 0 };
     // R37：刚失败过的那一步先跳过一会儿，直接走下一步。
-    // 以前每条消息都把不通的通道从头再试一遍：本机引擎缺某个方向的模型时每条多等两次请求；引擎在加载模型时每条等满 20 秒
-    //（消息是一条一条排队翻的，一屏消息能等上几分钟）；微软连不上时每条等到超时。现在失败一次就记下，过一会儿再试，成功了马上恢复。
     const stepDown = new Map();
     const stepSkip = key => { const d = stepDown.get(key); if (!d) return ''; if (Date.now() >= d.until) { stepDown.delete(key); return ''; } return d.why + '，这次先跳过（' + Math.ceil((d.until - Date.now()) / 1000) + ' 秒后再试）'; };
     const stepFail = (key, ms, why) => stepDown.set(key, { until: Date.now() + ms, why });
     const stepOk = key => stepDown.delete(key);
 
     function startEdge(t) {
-        const fallback = why => { if (t.done) return; if (typeof why === 'string') failStep(t, '微软免费', why); clearTimeout(t.timer); t.transport = null; startRequest(t); };
+        const fallback = why => { if (t.done) return; if (typeof why === 'string') { failStep(t, '微软免费', why); t.edgeWhy = why; } clearTimeout(t.timer); t.transport = null; startRequest(t); };
         const skipped = stepSkip('edge'); if (skipped) return fallback(skipped);
-        const call = (o, ok) => {
-            if (t.done) return;
-            t.transport = GM.xmlHttpRequest({
-                ...o,
-                onload(res) { if (t.done) return; try { ok(res); } catch { fallback('回的内容里没有译文（' + res.status + '）'); } },
-                onerror: () => { stepFail('edge', 60000, '微软翻译刚才连不上'); fallback('连不上（这个浏览器环境的网络到不了微软翻译）'); },
-                ontimeout: () => { stepFail('edge', 60000, '微软翻译刚才超时没回应'); fallback('超时没回应'); },
-                onabort: () => finish(t, Error('已取消'))
-            });
-        };
-        const translate = token => call({
+        // 原文明确是中文时告诉微软（很短的中文自动识别偶尔会错）；其余交给微软自动识别
+        const from = /[\u4e00-\u9fff]/.test(t.text) && !/[\u3040-\u30ff\uac00-\ud7af]/.test(t.text) ? 'zh-Hans' : '';
+        t.transport = GM.xmlHttpRequest({
             method: 'POST',
-            url: `${EDGE_API_URL}?to=${encodeURIComponent(EDGE_LANG[t.to] || t.to)}&api-version=3.0`,
-            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-            data: JSON.stringify([{ Text: t.text }]),
-            timeout: 8000
-        }, res => {
-            if (res.status === 401 && !t.edgeRetried) { t.edgeRetried = true; edgeAuth.token = ''; edgeAuth.exp = 0; return auth(); }
-            if (res.status < 200 || res.status >= 300) return fallback('翻译接口拒绝（' + res.status + '）');
-            const out = JSON.parse(res.responseText)?.[0]?.translations?.[0]?.text;
-            if (typeof out !== 'string' || !out.trim()) throw Error('empty');
-            stepOk('edge'); finish(t, null, out.trim());
+            url: EDGE_URL + '?from=' + encodeURIComponent(from) + '&to=' + encodeURIComponent(EDGE_LANG[t.to] || t.to) + '&isEnterpriseClient=false',
+            headers: { 'Content-Type': 'application/json' },
+            data: JSON.stringify([String(t.text)]),
+            timeout: 10000,
+            onload(res) {
+                if (t.done) return;
+                if (res.status < 200 || res.status >= 300) { if (res.status >= 400) stepFail('edge', 30000, '微软翻译刚才拒绝了（' + res.status + '）'); return fallback('翻译接口拒绝（' + res.status + '）'); }
+                let out; try { out = JSON.parse(res.responseText || '')?.[0]?.translations?.[0]?.text; } catch {}
+                if (typeof out !== 'string' || !out.trim()) return fallback('回的内容里没有译文（' + res.status + '）');
+                stepOk('edge'); noteChannel(t, 'edge'); finish(t, null, out.trim());
+            },
+            onerror: () => { stepFail('edge', 60000, '微软翻译刚才连不上'); fallback('连不上（这个浏览器环境的网络到不了微软翻译）'); },
+            ontimeout: () => { stepFail('edge', 60000, '微软翻译刚才超时没回应'); fallback('超时没回应'); },
+            onabort: () => finish(t, Error('已取消'))
         });
-        const auth = () => {
-            if (edgeAuth.token && Date.now() < edgeAuth.exp) return translate(edgeAuth.token);
-            call({ method: 'GET', url: EDGE_AUTH_URL, timeout: 7000 }, res => {
-                const tok = String(res.responseText || '').trim();
-                if (res.status !== 200 || tok.length > 4096 || !/^[\w-]+\.[\w-]+\.[\w-]+$/.test(tok)) return fallback('拿不到临时令牌（' + res.status + '）');
-                edgeAuth.token = tok; edgeAuth.exp = Date.now() + 8 * 60 * 1000;
-                translate(tok);
-            });
-        };
-        auth();
     }
 
     // R46：本地离线翻译（MTranServer）已删除：本地只留腾讯混元。选过“本地离线”的通道自动换掉（见设置迁移 btLocalGoneV1）。
@@ -1806,6 +1845,8 @@ function createBTComposerAdapter() {
         if ((t.provider === 'edge' || t.provider === 'hymt') && t.customPrompt !== 'reply') {
             if (t.provider === 'hymt' && !t.hymtStarted) { t.hymtStarted = true; return startHymt(t); }   // 没成就接着走：微软免费 → 谷歌免费
             if (!t.edgeStarted) { t.edgeStarted = true; return startEdge(t); }
+            // 微软没翻成：用户在这个网页里同意过才改用谷歌，否则问用户（不悄悄发给谷歌）
+            if (!consent.google) return needConsent(t, t.edgeWhy);
         }
         const p = t.options;
         const target = LANG_EN[t.to] || t.to;
@@ -1855,7 +1896,7 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
 
         if(p?.custom){options=buildCustomRequest(p,systemContent,userContent);}
         else if (!p) {
-            options = googleOptions(t);
+            options = googleOptions(t); noteChannel(t, 'google');
         } else if (p.provider === 'deepl') {
             if (!DEEPL_LANG[t.to]) { finish(t, Error('DeepL 不支持' + ((LANGS.find(([c]) => c === t.to) || [])[1] || t.to) + '，请为该语言改用微软、谷歌或 AI 通道')); return; }
             options = {
@@ -2266,6 +2307,7 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
                     observed = value(el); editRev++; translated = null;
                     recoveryText.value = result; recovery.hidden = false;
                 }
+                if (e?.consent) consentDraft = el;
                 notify('译文没有填进输入框：' + String(e.message || '').replace(/[。.]+$/, '') + '。再按一次 Enter 重试，或在右侧“翻译”里换一个通道。');
             }
             lastOriginal = null;
@@ -3022,6 +3064,9 @@ html.bt-railed #wa-crm-panel.collapsed { display: none !important; }
 #ct-reply .ct-reply-foot { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
 
 /* recovery */
+#ct-consent { left: calc((100vw - var(--bt-dock-w, 0px)) / 2); transform: translateX(-50%); bottom: 220px; width: min(460px, calc(100vw - 24px)); padding: 12px 14px !important; font-size: 12.5px; border-left: 3px solid var(--b-warn) !important; }
+#ct-consent p { margin: 0 0 10px; white-space: pre-line; line-height: 1.55; }
+#ct-consent .ct-consent-actions { display: flex; gap: 8px; justify-content: flex-end; }
 #ct-recovery { left: 50%; top: 15%; transform: translateX(-50%); width: min(440px, calc(100vw - 24px)); }
 #ct-recovery textarea { height: 150px; margin: 10px 0 !important; }
 #ct-recovery button { margin-right: 6px; }
@@ -3192,6 +3237,14 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         make('b', '智能回复 · 点选填入中文', rhead);
         button('✕', rhead, cancelReply);
         replyList = make('div', null, replyBox);
+
+        // 微软没翻成时问用户要不要改用谷歌（不悄悄发给谷歌）
+        consentBox = make('div', null, ui); consentBox.id = 'ct-consent'; consentBox.className = 'ct-panel'; consentBox.hidden = true;
+        consentBox.setAttribute('role', 'alertdialog'); consentBox.setAttribute('aria-label', '换翻译通道');
+        consentText = make('p', '', consentBox);
+        const consentRow = make('div', null, consentBox); consentRow.className = 'ct-consent-actions';
+        button('改用谷歌翻译', consentRow, acceptConsent).classList.add('bt-primary');
+        button('不用', consentRow, declineConsent);
 
         recovery = make('div', null, ui); recovery.id = 'ct-recovery'; recovery.className = 'ct-panel'; recovery.hidden = true;
         make('b', '替换失败：可复制译文', recovery);
@@ -4409,6 +4462,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
             .catch(e => {
                 if (!fresh()) return;
                 if (e.message === '已取消') { record.sig = -1; setTimeout(() => { if (records.get(el) === record) translateBubble(el); }, 0); return; }
+                record.failed = true;   // 用户同意改用谷歌后重新翻
                 text.textContent = '翻译失败：' + e.message;
             })
             .finally(() => { record.release(); if (records.get(el) === record) record.job = null; });

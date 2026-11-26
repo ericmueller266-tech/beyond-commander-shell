@@ -59,10 +59,9 @@ const API_PATHS = new Map([
   ['api.mistral.ai', '/v1/chat/completions'],
   ['geocoding-api.open-meteo.com', '/v1/search'],
   ['api.open-meteo.com', '/v1/forecast'],
-  ['edge.microsoft.com', '/translate/auth'],
-  ['api-edge.cognitive.microsofttranslator.com', '/translate']
+  ['edge.microsoft.com', '/translate/translatetext']
 ]);
-const GET_HOSTS = new Set(['translate.googleapis.com','geocoding-api.open-meteo.com','api.open-meteo.com','edge.microsoft.com']);
+const GET_HOSTS = new Set(['translate.googleapis.com','geocoding-api.open-meteo.com','api.open-meteo.com']);
 const WEATHER_HOSTS = new Set(['geocoding-api.open-meteo.com','api.open-meteo.com']);
 const HEADER_NAMES = new Set(['authorization','content-type','x-api-key','x-goog-api-key','anthropic-version']);
 function isAllowedEndpoint(url, method) {
@@ -71,9 +70,9 @@ function isAllowedEndpoint(url, method) {
     return method === 'POST' && url.pathname === '/v1/chat/completions' && !url.search;
   }
   if (url.protocol !== 'https:' || url.username || url.password || url.hash || url.href.length > 8192) return false;
-  // 微软免费翻译：令牌只允许 GET，翻译只允许带固定参数的 POST。
-  if (url.hostname === 'edge.microsoft.com') return method === 'GET' && url.pathname === '/translate/auth' && !url.search;
-  if (url.hostname === 'api-edge.cognitive.microsofttranslator.com') return method === 'POST' && url.pathname === '/translate' && /^\?to=[A-Za-z-]{2,10}&api-version=3\.0$/.test(url.search);
+  // 微软免费翻译：Edge 浏览器现在用的接口（旧的“先取令牌” edge.microsoft.com/translate/auth 和 api-edge.cognitive.microsofttranslator.com 已停用）。
+  // 只允许带固定参数的 POST；from 留空 = 自动识别，原文明确是中文时是 zh-Hans
+  if (url.hostname === 'edge.microsoft.com') return method === 'POST' && url.pathname === '/translate/translatetext' && /^\?from=(?:[A-Za-z-]{2,10})?&to=[A-Za-z-]{2,10}&isEnterpriseClient=false$/.test(url.search);
   if (url.hostname === 'api.venice.ai') return !url.search && (method==='GET' && url.pathname==='/api/v1/models' || method==='POST' && url.pathname==='/api/v1/chat/completions');
   const pathOK = url.hostname === 'generativelanguage.googleapis.com'
     ? /^\/v1beta\/models\/(?:[a-zA-Z0-9_.~!-]|%[a-fA-F0-9]{2})+:generateContent$/.test(url.pathname)
