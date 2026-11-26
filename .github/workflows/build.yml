@@ -19,12 +19,13 @@ concurrency:
 
 env:
   # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
-  PAYLOAD_REF: 0e44150535daa3aa74259f4ec14c253b80ea81cf
+  PAYLOAD_REF: 9bd7b16a1077272b8a28023e283fd97aa17f6a06
 
 jobs:
   # 真浏览器里的端到端检查：没通过就不编安装包、不发布
   # - Signal 入口：真的 Signal 连接页 + 指挥舱注入的补丁，要认出浏览器窗口、进到聊天页（build-110 时一直“连不上指挥舱”）
   # - 工作台显示区：浏览器已经显示出来时，下面不能还垫着“窗口载入中”加载动画（以前点进网页、最小化还原时会闪一下）
+  # - WhatsApp 登录页：手机号框不能被当成“认不出的聊天输入框”锁住
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -47,6 +48,9 @@ jobs:
         run: node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web
       - name: No loading animation left under a shown browser
         run: node tests/e2e/host-loading.cjs payload/resources/app/ui
+      # WhatsApp 登录页（扫码 / 输入手机号）不能被发送保护锁住；聊天页上认不出的输入框照样锁（build-115 时手机号打不进去）
+      - name: WhatsApp login page is not locked by the send guard
+        run: node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject
 
   build:
     needs: e2e
