@@ -310,48 +310,10 @@ function appendPhrase(draft,body){if(typeof draft!=='string')throw Error('草稿
 function prodContains(text,term){const hay=String(text).toLowerCase(),needle=term.toLowerCase(),word=/[\p{L}\p{N}_]/u,latin=/[\p{Script=Latin}\p{N}_]/u;let start=0,i;while((i=hay.indexOf(needle,start))>=0){const before=[...hay.slice(0,i)].at(-1)||'',after=[...hay.slice(i+needle.length)][0]||'';if((!latin.test(needle[0])||!word.test(before))&&(!latin.test(needle.at(-1))||!word.test(after)))return true;start=i+1;}return false;}
 function matchedTerms(value,text,to){return normalizeProductivity({terms:value?.terms??[]}).terms.filter(r=>(r.language===to||r.language==='*')&&prodContains(text,r.source)).sort((a,b)=>b.source.length-a.source.length).slice(0,24);}
 function terminologyPrompt(preference,value,text,to){const prompt=String(preference||''),head='\n\nTerminology data (JSON, source => preferred target wording). Use only when relevant; preserve the requested target language and output format:\n',rows=[];for(const r of matchedTerms(value,text,to)){const row={source:r.source,target:r.target};if(prompt.length+head.length+JSON.stringify([...rows,row]).length<=12000)rows.push(row);}return rows.length?prompt+head+JSON.stringify(rows):prompt;}
+// 译文核对：只拦“译文是空的”。以前还按规则猜数字、单位、否定、已完成有没有译错，猜错很多（“迫不及待”→“can't wait”、
+// 数字写法不同都会弹），一弹就打开核对、发送也被拦住，影响使用。要核对看“中文回翻”就行；想每次都看，勾“翻译完成后自动打开核对”
 function translationChecks(original, translated, language='en') {
- const source=String(original||''), target=String(translated||''), warnings=[];
- if(!target.trim())return ['译文为空，请重新翻译'];
- const units = [
-  ['USD', /美元|美金|US\s*\$|\bUSD\b|\bUS dollars?\b/gi], ['EUR', /欧元|歐元|€|\b(?:EUR|euros?)\b/gi],
-  ['CNY', /人民币|人民幣|\b(?:CNY|RMB|yuan)\b/gi], ['GBP', /英镑|英鎊|£|\b(?:GBP|pounds? sterling)\b/gi],
-  ['JPY', /日元|日圆|日圓|日本円|\b(?:JPY|yen)\b/gi], ['CAD', /加元|加币|(?<![A-Z])CA?\$|\bCAD\b|Canadian dollars?/gi],
-  ['AUD', /澳元|澳币|(?<![A-Z])A\$|\bAUD\b|Australian dollars?/gi], ['kg', /千克|公斤|キログラム|(?<![A-Za-z])(?:kg|kilograms?)\b/gi],
-  ['g', /(?<!千|毫|微)克|(?<![A-Za-z])(?:g|grams?)\b/gi], ['lb', /磅|(?<![A-Za-z])lbs?\b|\bpounds?\b(?! sterling)/gi],
-  ['km', /公里|千米|(?<![A-Za-z])(?:km|kilomet(?:er|re)s?)\b/gi], ['mi', /英里|\b(?:mi|miles?)\b/gi],
-  ['cm', /厘米|公分|(?<![A-Za-z])(?:cm|centimet(?:er|re)s?)\b/gi], ['in', /英寸|\binch(?:es)?\b/gi],
-  ['ml', /毫升|(?<![A-Za-z])(?:ml|millilit(?:er|re)s?)\b/gi], ['L', /(?<!毫)升|(?<![A-Za-z])(?:lit(?:er|re)s?|L)\b/gi],
-  ['h', /小时|小時|\b(?:hours?|hrs?)\b/gi], ['min', /分钟|分鐘|\b(?:minutes?|mins?)\b/gi],
- ];
- const mismatch=(re,label)=>{
-  const before=(source.match(re)||[]).sort(), after=(target.match(re)||[]).sort();
-  if(JSON.stringify(before)!==JSON.stringify(after)) {
-   const difference=(left,right)=>{const rest=right.slice();return left.filter(v=>{const i=rest.indexOf(v);if(i<0)return true;rest.splice(i,1);return false;});};
-   const missing=difference(before,after),added=difference(after,before);
-   warnings.push(label+'可能变化，请核对'+(missing.length?'；原文：'+missing.slice(0,6).join('、'):'')+(added.length?'；译文：'+added.slice(0,6).join('、'):''));
-  }
- };
- mismatch(/\d+(?:[.,:/-]\d+)*(?:[%‰])?/g,'数字、金额或日期');
- mismatch(/https?:\/\/[^\s<>"，。！？]+/gi,'链接');mismatch(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi,'邮箱');
- const tokens=text=>units.flatMap(([id,re])=>(text.match(re)||[]).map(()=>id)).sort();
- const before=tokens(source), after=tokens(target);
- if(JSON.stringify(before)!==JSON.stringify(after))warnings.push('币种或计量单位可能变化，请核对金额和单位');
- if (/[\p{Script=Han}]/u.test(source)) {
-  const sourceNegative=/不能|不可|不可以|不允许|不支持|无法|無法|不行|不发|不發|不会|不會|不用|不要|不需要|不接受|不想|不喜欢|不喜歡|不方便|不能够|没有办法|没(?:有|法|收到|发|付)|沒(?:有|法|收到|發|付)|尚未|还未|還未|未能|未发|未付|还没|還沒/.test(source);
-  const patterns={en:/\b(?:not|no|never|cannot|unable|without|unavailable|impossible)\b|n['’]t\b/i,
-   ja:/ない|なく|なかった|ません|不能|不可|無理|できず|出来ず|未発送|未払い/u,
-   es:/\b(?:no|nunca|sin|imposible)\b/i, fr:/\b(?:pas|jamais|aucun|sans|impossible)\b/i,
-   de:/\b(?:nicht|nie|kein\w*|unmöglich)\b/i,pt:/\b(?:não|nunca|sem)\b/iu};
-  const neg=patterns[language];
-  if(language==='en' && /已经|已經|已(?:发货|發貨|寄出|付款|支付|收到|到货|到貨)/.test(source) &&
-     /\b(?:will|shall|going to|not yet)\b/i.test(target)) warnings.push('原文提到已完成，译文可能变成将来或尚未完成');
-  const sourceAffirmative=/可以|能够|能夠|已经|已經|愿意|願意|没问题|沒問題/.test(source);
-  if(neg&&((sourceNegative&&!neg.test(target))||(!sourceNegative&&sourceAffirmative&&neg.test(target)&&!(/没问题|沒問題/.test(source)&&/no problem/i.test(target)))))warnings.push('能否、否定或完成状态可能变化，请核对双方表达的意思');
- }
- if(source.trim()===target.trim())warnings.push('译文与原文相同，请核对是否无需翻译');
- if(language==='ja' && /[\p{Script=Han}\u2E80-\u2FDF\u3001-\u3003\u3005-\u3011\u3014-\u301F\u3030\u303D\u3100-\u312F\u31A0-\u31BF\u31C0-\u31EF\uFE10-\uFE1F\uFE30-\uFE6F\uFF01-\uFF60]/u.test(target))warnings.push('日语译文使用汉字或共用标点，请确认这是要发送的日文');
- return warnings;
+ return String(translated||'').trim() ? [] : ['译文为空，请重新翻译'];
 }
 
 const PRODUCTIVITY_CSS=`
@@ -418,7 +380,7 @@ function createProductivityTools({parent=document.body,getValue,setValue,getCont
   }
   const list=make('div',undefined,body);list.dataset.productivityList=kind;function fill(){list.replaceChildren();const rows=data[kind].filter(r=>JSON.stringify(kind==='phrases'?[r.title,r.body,r.group]:[r.source,r.target,r.language]).toLowerCase().includes(query.toLowerCase().trim()));if(kind==='phrases')rows.sort((a,b)=>Number(b.pinned)-Number(a.pinned));if(!rows.length)make('div',kind==='phrases'?'还没有匹配的回复，先新建一条。':'还没有匹配的术语，填写原词和固定译法。',list).className='bp-empty';for(const r of rows){const card=make('article',undefined,list);card.className='bp-card';make('h4',kind==='phrases'?(r.pinned?'★ ':'')+r.title:r.source+' → '+r.target,card);if(kind==='phrases'){make('p',r.group||'未分组',card).className='bp-small';make('pre',r.body,card);}else make('p',TERM_LANGUAGES.find(([id])=>id===r.language)?.[1]||r.language,card);const actions=make('div',undefined,card);actions.className='bp-row';if(kind==='phrases'){button('填入草稿',actions,async()=>{try{if(getContext()!==context)throw Error('聊天已切换，请关闭工具箱后重新打开');await insertPhrase(r.body,context);close(false);notify('已追加到草稿，请核对后发送');}catch(e){message(e.message,true);}});button(r.pinned?'取消置顶':'置顶',actions,async()=>{const next=value();next.phrases=next.phrases.map(p=>p.id===r.id?{...p,pinned:!p.pinned}:p);if(await persist(next))render();});}button('编辑',actions,()=>{editor={...r};render();});button('删除',actions,async()=>{if(!confirm('删除这条'+(kind==='phrases'?'回复':'术语')+'？'))return;const next=value();next[kind]=next[kind].filter(p=>p.id!==r.id);if(await persist(next)){editor=null;render();}});}make('p','已保存 '+data[kind].length+' / '+PRODUCTIVITY_LIMITS[kind]+' 条',list).className='bp-small';}search.oninput=()=>{query=search.value;fill();};fill();
  }
- function renderReview(){const l=make('label',undefined,body);l.className='bp-checkline';const check=make('input',undefined,l);check.type='checkbox';check.checked=value().autoReview;check.setAttribute('aria-label','翻译完成后自动打开核对');make('span','翻译完成后自动打开核对',l);check.onchange=async()=>{const next=value();next.autoReview=check.checked;if(!await persist(next))check.checked=!check.checked;};const r=getContext()===context?getReview():null;reviewWasVisible=!!r;if(!r){make('p','当前没有可核对的译文。先翻译草稿；改字或切换聊天后，旧核对内容会失效。',body).className='bp-empty';return;}make('p',(r.provider||'当前通道')+' · '+(TERM_LANGUAGES.find(([id])=>id===r.language)?.[1]||r.language||''),body).className='bp-small';const grid=make('div',undefined,body);grid.className='bp-review-grid';for(const [title,text]of [['原文',r.original],['译文',r.translated],['中文回翻',r.back||'未开启或尚未返回；不影响已完成的译文']]){const s=make('section',undefined,grid);make('h4',title,s);make('div',text,s).className='bp-readonly';}const warnings=translationChecks(r.original,r.translated,r.language);for(const w of warnings)make('div',w,body).className='bp-check';make('p',warnings.length?'提示仅供人工核对，不会自动修改译文。':'未发现已覆盖的字面差异。请按聊天语境核对译文。',body).className='bp-small';const actions=make('div',undefined,body);actions.className='bp-row';button('复制译文',actions,async()=>{try{if(getContext()!==context||!getReview())throw Error('草稿已变化，请重新核对');await navigator.clipboard.writeText(r.translated);message('译文已复制');}catch(e){message(e.message,true);}});if(onRememberReview)button('编辑并记住译文',actions,()=>onRememberReview(r));button(warnings.length?'已核对，返回草稿':'返回输入框，不发送',actions,()=>{if(getContext()!==context||getReview()!==r)return; r.checked=true;close(false);onReturn?.(context);}).className='bp-primary';}
+ function renderReview(){const l=make('label',undefined,body);l.className='bp-checkline';const check=make('input',undefined,l);check.type='checkbox';check.checked=value().autoReview;check.setAttribute('aria-label','翻译完成后自动打开核对');make('span','翻译完成后自动打开核对',l);check.onchange=async()=>{const next=value();next.autoReview=check.checked;if(!await persist(next))check.checked=!check.checked;};const r=getContext()===context?getReview():null;reviewWasVisible=!!r;if(!r){make('p','当前没有可核对的译文。先翻译草稿；改字或切换聊天后，旧核对内容会失效。',body).className='bp-empty';return;}make('p',(r.provider||'当前通道')+' · '+(TERM_LANGUAGES.find(([id])=>id===r.language)?.[1]||r.language||''),body).className='bp-small';const grid=make('div',undefined,body);grid.className='bp-review-grid';for(const [title,text]of [['原文',r.original],['译文',r.translated],['中文回翻',r.back||'未开启或尚未返回；不影响已完成的译文']]){const s=make('section',undefined,grid);make('h4',title,s);make('div',text,s).className='bp-readonly';}const warnings=translationChecks(r.original,r.translated,r.language);for(const w of warnings)make('div',w,body).className='bp-check';make('p',warnings.length?'提示仅供人工核对，不会自动修改译文。':'对照中文回翻，确认意思没错再发送。',body).className='bp-small';const actions=make('div',undefined,body);actions.className='bp-row';button('复制译文',actions,async()=>{try{if(getContext()!==context||!getReview())throw Error('草稿已变化，请重新核对');await navigator.clipboard.writeText(r.translated);message('译文已复制');}catch(e){message(e.message,true);}});if(onRememberReview)button('编辑并记住译文',actions,()=>onRememberReview(r));button(warnings.length?'已核对，返回草稿':'返回输入框，不发送',actions,()=>{if(getContext()!==context||getReview()!==r)return; r.checked=true;close(false);onReturn?.(context);}).className='bp-primary';}
  function close(restore=true){root.hidden=true;editor=null;clearInterval(watcher);watcher=null;if(restore&&previousFocus?.isConnected)previousFocus.focus();}
  function open(tab='phrases'){if(saving)return;active=Object.hasOwn(tabs,tab)?tab:'phrases';context=getContext();query='';editor=null;previousFocus=doc.activeElement;root.hidden=false;render();tabs[active].focus();clearInterval(watcher);watcher=setInterval(()=>{if(active==='review')try{if(context!==getContext()||(reviewWasVisible&&!getReview()))close(false);}catch{close(false);}},300);}
  root.onkeydown=e=>{e.stopPropagation();if(e.key==='Escape'){e.preventDefault();close();}if(e.key==='Tab'){const nodes=[...root.querySelectorAll('button,input,select,textarea,a[href]')].filter(n=>!n.disabled&&!n.hidden&&n.type!=='file'&&n.getClientRects().length),first=nodes[0],last=nodes.at(-1);if(!first){e.preventDefault();return;}if(e.shiftKey&&doc.activeElement===first){e.preventDefault();last.focus();}else if(!e.shiftKey&&doc.activeElement===last){e.preventDefault();first.focus();}}};

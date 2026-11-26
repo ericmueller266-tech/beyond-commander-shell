@@ -3,9 +3,11 @@
     'use strict';
     function chatPage(target) {
         const host = location.hostname, path = location.pathname;
-        if (/^\/(?:login|accounts\/login|signup|register|checkpoint)(?:\/|$)/i.test(path)) return false;
+        if (/^\/(?:login|accounts\/login|signup|register|checkpoint|two_factor|recover|link|landing|code)(?:[/?#]|$)/i.test(path)) return false;
         if (document.querySelector('input[type="password"]')) return false;
-        if (host === 'web.whatsapp.com') return !!document.querySelector('#side,#pane-side,#main,[contenteditable="true"],[role="textbox"],textarea');
+        // 指挥舱自己的面板（翻译、客户跟进）里的输入框不算：不然扫码 / 输入手机号的登录页也被当成聊天页锁住
+        if (host === 'web.whatsapp.com') return [...document.querySelectorAll('#side,#pane-side,#main,[contenteditable="true"],[role="textbox"],textarea')]
+            .some(el => !el.closest('[data-tr-owned],#wa-crm-panel,#wa-crm-toggle,[data-crm-overlay]'));
         if (host === 'www.messenger.com' || host === 'web.snapchat.com') return true;
         if (host === 'www.facebook.com') return path.startsWith('/messages/') || !!target?.closest?.('[role="dialog"] [role="textbox"],[role="dialog"] footer');
         if (host.endsWith('instagram.com')) return path.startsWith('/direct/') || !!target?.closest?.('[role="dialog"] [role="textbox"],[role="dialog"] footer');

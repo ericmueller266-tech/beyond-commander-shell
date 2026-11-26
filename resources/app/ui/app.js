@@ -412,6 +412,8 @@ function renderRest(s, e) {
   const showing = s.activeId != null;
   $('home').hidden = showing;
   host.classList.toggle('busy', showing);
+  // 浏览器已经露出来了：撤掉垫在下面的“窗口载入中”（点进网页、最小化再还原时浏览器换窗口的那一两帧，不再闪出加载动画）
+  host.classList.toggle('shown', showing && s.shownId != null && s.shownId === s.activeId);
   if (!showing) renderHome(s);
   // 点了别的窗口（布局编号变了）：马上报位置，浏览器等着它才显示；只是未读数之类变了：下一帧再报，不在这里强制排版
   if (s.layoutEpoch !== reportedEpoch || (s.activeId ?? null) !== reportedActive) reportHostRect(); else sendRect();
@@ -1666,7 +1668,7 @@ api.on('selection', delta => {
   if (!S || S.locked || (id != null && !S.workspaces.some(w => w.tabId === id) && !S.external.some(w => w.id === id))) {
     api.requestState(); return;
   }
-  render({ ...S, activeId: id, navMode: delta.navMode, layoutEpoch: delta.layoutEpoch }, true);
+  render({ ...S, activeId: id, navMode: delta.navMode, layoutEpoch: delta.layoutEpoch, shownId: delta.shownId }, true);
 });
 api.on('toast', t => status(t.text, t.kind));
 api.on('maximized', m => {

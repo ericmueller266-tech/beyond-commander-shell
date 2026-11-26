@@ -1,7 +1,7 @@
 (()=>{
  'use strict';
  const $=id=>document.getElementById(id),settingsMode=new URLSearchParams(location.search).get('settings')==='1';
- let workspace,view,busy=false,timer,stopped=false,deadline=0,startRequested=false,disposed=false;
+ let workspace,view,busy=false,timer,stopped=false,deadline=0,prepDeadline=0,startRequested=false,disposed=false;
  function native(action){return new Promise((resolve,reject)=>{const nonce=crypto.randomUUID(),timeout=setTimeout(()=>finish(Error('连不上指挥舱。请从工作台的 Signal 入口重新打开这一页。')),6000);
   function finish(error,value){clearTimeout(timeout);window.removeEventListener('message',receive);error?reject(error):resolve(value);}
   function receive(e){if(e.source!==window||e.origin!==location.origin||e.data?.type!=='BT_SIGNAL_RESPONSE_V49'||e.data.nonce!==nonce)return;const value=e.data.value;value?.ok?finish(null,value):finish(Error(value?.error||'连不上指挥舱'));}
@@ -41,6 +41,8 @@
    if(a.error){$('error').hidden=false;$('error').textContent=a.error;}schedule();return;
   }
   if(['ready','linking'].includes(a.status)){screen('redirect');text(a.status==='linking'?'即将进入扫码':'正在打开聊天','这个窗口的 Signal 账号已经准备好了。');location.replace(chatURL(a));return;}
+  // Signal 网页端还在准备（指挥舱刚启动时）：显示“正在准备”自动等，不让你点重试；准备出错了才报
+  if(view.nodeReady&&view.signalReady&&!view.bridgeReady&&!view.bridgeError){if(!prepDeadline)prepDeadline=Date.now()+180000;if(Date.now()<prepDeadline){screen('starting');text('正在准备 Signal 网页端','指挥舱刚启动，Signal 网页端还在准备，好了会自动继续，不用操作。');actions([]);schedule();return;}}
   if(!view.nodeReady||!view.signalReady||!view.bridgeReady){screen('prep');text('Signal 需要完成运行准备',!view.signalReady?'请先安装 Signal Desktop，然后点击重试。':!view.nodeReady?(view.nodeDiagnostic||'未找到可用的 Node.js 22 或以上版本。'):(view.bridgeError||'Signal 网页端还没准备好，请重新打开指挥舱后再试。'));actions([['重试',()=>connect(),true]]);return;}
   if(a.error){screen('error');text('Signal 暂时无法连接','登录状态和这个窗口绑定的账号都还在。可以重新启动，或者打开账号设置看看。');$('error').hidden=false;$('error').textContent=a.error;actions([['重新启动',async()=>{startRequested=true;deadline=Date.now()+180000;view=await request('start');await render();},true],['账号设置',()=>location.assign('/?workspace=1&settings=1')]]);return;}
   if(!startRequested&&!a.starting){startRequested=true;deadline=Date.now()+180000;view=await request('start');await render();return;}
