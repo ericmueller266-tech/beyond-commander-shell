@@ -232,6 +232,24 @@ jobs:
           }
           exit 1
 
+      # 待审查的 PR：出一个“测试版”（预发布，不算正式版、不会被当成最新版），给人先装上试用；合并前不出正式版
+      - name: Test build for review
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "test-pr${{ github.event.pull_request.number }}-${{ github.run_number }}"
+          $notes = "测试版：PR #${{ github.event.pull_request.number }}（${{ github.head_ref }}），还没有通过代码审查，只供试用，不是正式版。源代码 ${{ github.event.pull_request.head.sha }}，补丁 ${{ env.PAYLOAD_REF }}。"
+          for ($i = 1; $i -le 5; $i++) {
+            gh release create $tag "out/BeyondCommander-Setup.exe#出海指挥舱安装包（测试版）" "out/installer-sha256.txt#安装包 SHA-256" "out/build-provenance.txt#构建来源" --repo "${{ github.repository }}" --target "${{ github.event.pull_request.head.sha }}" --prerelease --title "测试版 · PR #${{ github.event.pull_request.number }}（未审查）" --notes $notes
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Write-Host "test release attempt $i failed, retrying"
+            gh release delete $tag --repo "${{ github.repository }}" --yes --cleanup-tag 2>$null
+            Start-Sleep -Seconds (20 * $i)
+          }
+          exit 1
+
       # 发布失败时才留一份在 Actions 里（3 天），免得白编
       - uses: actions/upload-artifact@v4
         if: failure()
