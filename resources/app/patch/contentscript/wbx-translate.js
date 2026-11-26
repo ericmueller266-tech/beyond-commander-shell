@@ -235,6 +235,7 @@ function customSettingsFields({parent,make,model,format}){
 const PROMPT_LANES = [['draft','输入翻译'],['bubble','消息翻译'],['reverse','中文回翻'],['reply','智能回复']];
 const MAX_PROMPT_LENGTH = 12000;
 const isAIProvider = provider => Boolean(provider) && !['off','google','edge','local','hymt','deepl'].includes(provider);
+const supportsTranslationContext = provider => provider === 'hymt' || isAIProvider(provider);
 function normalizeModel(provider, value) {
   if (!isAIProvider(provider)) return '';
   if (typeof value !== 'string') throw Error('请填写服务商实际提供的模型 ID');
@@ -523,7 +524,7 @@ function createWorkbenchTabs(host){
   if(!scope){make('p','账号或聊天尚未就绪，请先打开一个聊天。',body);return;}
   const grid=make('div',undefined,body);grid.className='bp-review-grid';const lang=select(make,'当前聊天发送语言',grid,BT_WB_LANGUAGES,prefs.lang),tone=select(make,'当前聊天语气',grid,BT_TONES,prefs.tone),context=select(make,'翻译上下文条数',grid,[[0,'关闭，不附带上下文'],[1,'最近 1 条'],[2,'最近 2 条'],[3,'最近 3 条'],[4,'最近 4 条'],[8,'最近 8 条'],[12,'最近 12 条']],String(prefs.translationContext));
   const fields={};for(const [lane,title]of [['draft','输入翻译通道'],['bubble','消息翻译通道'],['reverse','中文回翻通道']])fields[lane]=select(make,title,grid,host.providers(),prefs[lane]);
-  make('p','消息上下文支持 AI 通道和本地腾讯混元。微软免费、谷歌免费和当前的 DeepL 通道只翻当前消息。智能回复的上下文条数单独设置。',body).className='bp-small';
+  make('p','气泡和输入框翻译都可以用最近的聊天记录理解语境，支持 AI 通道和本地腾讯混元。微软免费、谷歌免费和当前的 DeepL 通道只翻当前消息。智能回复的上下文条数单独设置。',body).className='bp-small';
   const preview=make('div',undefined,body);button('预览将附带的最近对话',body,()=>{preview.replaceChildren();const rows=host.contextPreview(Number(context.value));make('pre',rows.length?rows.join('\n'):'没有可附带的对话；检测通道不会携带聊天内容。',preview).className='bp-readonly';});
   const alias=field('工作区或账号标记',body,label.title,false,40),color=select(make,'标记颜色',body,BT_COLORS,label.color);const actions=make('div',undefined,body);actions.className='bp-row';
   async function save(asDefault=false){try{if(scope!==host.getChatScope())throw Error('聊天已切换，请重新打开设置');const next={...Object.fromEntries(Object.entries(fields).map(([k,n])=>[k,n.value])),lang:lang.value,tone:tone.value,translationContext:Number(context.value)};await host.saveSession(next,{asDefault,label:{title:alias.value,color:color.value}});message(asDefault?'已保存，后续新聊天将使用这些默认值':'当前聊天设置已保存');}catch(e){message(e.message,true);}}
@@ -1048,7 +1049,7 @@ function createBTComposerAdapter() {
 
     function getBubbleCacheKey(src, to,contextMessages=[]) {
         const hints=isAIProvider(cfg.bubble)?terminologyPrompt('',cfg.productivity,src,to):'';
-        return JSON.stringify([...(isAIProvider(cfg.bubble) || cfg.bubble === 'hymt' ? ['context-v2'] : []), channelSignature('bubble'), to, src,...(hints?[promptSignature(hints)]:[]),...(contextMessages.length?[contextSignature(contextMessages)]:[])]);
+        return JSON.stringify([...(supportsTranslationContext(cfg.bubble) ? ['context-v2'] : []), channelSignature('bubble'), to, src,...(hints?[promptSignature(hints)]:[]),...(contextMessages.length?[contextSignature(contextMessages)]:[])]);
     }
 
     function getCachedBubble(src, to,contextMessages=[]) {
@@ -1760,15 +1761,17 @@ function createBTComposerAdapter() {
         if (t.laneName === 'draft') hyQ.wait.unshift(item); else hyQ.wait.push(item);
     }
     const HY_WAIT_MAX = 25000;
-    function startHymt(t, noHistory = false) {
-        const raw = !noHistory && t.laneName === 'bubble' ? t.contextMessages || [] : [];
+    function startHymt(t, noHistory = false, retryLength = false) {
+        const initialTokens = Math.min(2048, Math.max(96, t.text.length * 4));
+        const maxTokens = retryLength ? Math.min(2048, initialTokens * 2) : initialTokens;
+        const raw = !noHistory && (t.laneName === 'bubble' || t.laneName === 'draft') ? t.contextMessages || [] : [];
         // 背景：从最新的往前取，总共不超过 2400 字（单条最多 600 字），按原来的先后顺序拼回去
         const history = []; let budget = 2400;
         for (let i = raw.length - 1; i >= 0 && budget > 0; i--) { let m = String(raw[i]); if (m.length > 600) m = m.slice(0, 600) + '…'; if (m.length > budget) break; history.unshift(m); budget -= m.length; }
         const prompt = history.length
-            ? '背景对话（仅供理解语境）：\n' + history.join('\n') + '\n\n' + hymtPrompt(t.text, t.to)
+            ? '以下是之前的对话，仅用于理解指代和语气。不要翻译或复述这些记录。\n' + history.join('\n') + '\n\n' + hymtPrompt(t.text, t.to)
             : hymtPrompt(t.text, t.to);
-        const fallback = why => { if (t.done) return; t.lostContext = raw.length > 0; failStep(t, '腾讯混元', why); clearTimeout(t.timer); t.transport = null; startRequest(t); };
+        const fallback = why => { if (t.done) return; if (t.contextMessages?.length) t.lostContext = true; failStep(t, '腾讯混元', why); clearTimeout(t.timer); t.transport = null; startRequest(t); };
         const skipped = stepSkip('hymt'); if (skipped) return fallback(skipped);
         const queuedAt = Date.now();
         hyRun(t, release => {
@@ -1779,15 +1782,25 @@ function createBTComposerAdapter() {
             t.transport = GM.xmlHttpRequest({
                 method: 'POST', url: HYMT_URL, headers: { 'Content-Type': 'application/json' }, timeout,
                 data: JSON.stringify({ model: HYMT_MODEL, stream: false, messages: [{ role: 'user', content: prompt }],
-                    temperature: 0.7, top_p: 0.6, top_k: 20, repeat_penalty: 1.05, max_tokens: Math.min(2048, Math.max(96, t.text.length * 4)) }),
+                    temperature: 0.7, top_p: 0.6, top_k: 20, repeat_penalty: 1.05, max_tokens: maxTokens }),
                 onload(res) {
                     release();
                     if (t.done) return;
                     if (res.status === 503) { stepFail('hymt', 8000, '混元模型刚才还在加载'); return fallback('模型还在加载（503）：指挥舱刚启动时要等几秒到几十秒'); }
-                    if ((res.status === 400 || res.status === 500) && history.length && /context|n_ctx|exceed|kv cache|too long/i.test(res.responseText || '')) { t.transport = null; return startHymt(t, true); }
+                    if ((res.status === 400 || res.status === 500) && history.length && /context|n_ctx|exceed|kv cache|too long/i.test(res.responseText || '')) { t.lostContext = true; t.transport = null; return startHymt(t, true, retryLength); }
                     if (res.status < 200 || res.status >= 300) { stepFail('hymt', 10000, '混元模型服务刚才报错（' + res.status + '）'); return fallback('模型服务报错（' + res.status + '）'); }
                     let out = '';
-                    try { out = String(JSON.parse(res.responseText)?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim(); } catch { return fallback('模型服务回的内容读不懂'); }
+                    try {
+                        const choice = JSON.parse(res.responseText)?.choices?.[0];
+                        if (choice?.finish_reason === 'length') {
+                            if (!retryLength && maxTokens < 2048) {
+                                t.transport = null;
+                                return startHymt(t, noHistory, true);
+                            }
+                            return fallback('模型达到长度上限，译文可能不完整');
+                        }
+                        if (typeof choice?.message?.content === 'string') out = choice.message.content.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+                    } catch { return fallback('模型服务回的内容读不懂'); }
                     if (!out) return fallback('模型没给出译文');
                     // 要翻成外语，出来的却还是中文 / 把提示词也抄了出来：不要，走下一步
                     if (t.to !== 'zh-CN' && t.to !== 'ja' && /[一-鿿]/.test(out)) return fallback('模型没翻成目标语言（译文里还有中文）');
@@ -2200,7 +2213,7 @@ IMPORTANT: a previous attempt answered or refused the message instead of transla
         let job=null,result,fallbackNote='',sendAfter=false;
         const currentChat = () => editor === el && visible(el) && epoch === s.epoch && configRev === s.config && stamp(el) === s.mark;
         try {
-        const contextMessages = isAIProvider(cfg.draft)?getRecentContext(el,cfg.translationContext):[];
+        const contextMessages = supportsTranslationContext(cfg.draft) ? getRecentContext(el, cfg.translationContext) : [];
         const memoryVariant=webVariant('draft',s.text,cfg.lang,contextMessages);
         const manual=correctionFor(cfg.workbench,{scope:webChatKey(),lane:'draft',source:s.text,to:cfg.lang,variant:memoryVariant});
         job = request(s.text, cfg.lang, 'draft', false, contextMessages);
@@ -3685,7 +3698,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         previewTimer = null;
         const el = sync(), text = value(el);
         if (!el || !text || composing || outgoing || writing || document.hidden || text.length > 3000 || !previewAllowed() || !needsTranslation(text)) return;
-        const s = snapshot(el), contextMessages = isAIProvider(cfg.draft) ? getRecentContext(el, cfg.translationContext) : [];
+        const s = snapshot(el), contextMessages = supportsTranslationContext(cfg.draft) ? getRecentContext(el, cfg.translationContext) : [];
         const job = request(text, cfg.lang, 'draft', false, contextMessages);
         previewJob = job; ensureUI();
         showPreview('翻译中…', 'wait');
@@ -4293,7 +4306,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
         if (!src) return;
         if (!records.has(el) && typeof checkLeak === 'function') checkLeak(el, src);   // R59
         const sig = configRev;
-        const supportsHistory = isAIProvider(cfg.bubble) || cfg.bubble === 'hymt';
+        const supportsHistory = supportsTranslationContext(cfg.bubble);
         const contextMessages = supportsHistory ? getRecentContext(el, cfg.translationContext) : [];
         const historyKey = contextSignature(contextMessages);
         const existing = records.get(el);
@@ -4378,7 +4391,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
                 if(cancelled||sig!==configRev)throw Error('已取消');
                 activeJob=request(src,to,'bubble',force,contextMessages);
                 const out=await activeJob.promise;
-                if(cfg.persistCache!==false){try{await __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out});}catch{notify('本条译文未能存入历史记录，请检查浏览器存储空间');}}
+                if(!activeJob.lostContext && cfg.persistCache!==false){try{await __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out});}catch{notify('本条译文未能存入历史记录，请检查浏览器存储空间');}}
                 return out;
             })();
             entry = { job, watchers: 0, started: () => !!job.started };
@@ -4400,8 +4413,8 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
                 if (fresh()) {
                     text.textContent = out === src ? '（译文与原文相同）' : out;
                     if (mine.job.lostContext) {
-                        const note = make('small', ' · 备用通道未使用上下文', text);
-                        note.title = '本地模型暂不可用。可在模型就绪后点刷新。';
+                        const note = make('small', ' · 本次译文未使用上下文', text);
+                        note.title = '本次只翻译了当前消息。可点刷新重新尝试带上下文翻译。';
                     }
                     record.ready=true;record.output=out;
                 }
@@ -4430,7 +4443,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
                 found.add(el);
             }
         }
-        if (cfg.translationContext > 0 && (isAIProvider(cfg.bubble) || cfg.bubble === 'hymt')) {
+        if (cfg.translationContext > 0 && supportsTranslationContext(cfg.bubble)) {
             msgListCache = [...found].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
             msgListTime = Date.now();
         }
