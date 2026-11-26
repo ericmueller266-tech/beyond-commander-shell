@@ -1,0 +1,59 @@
+// 本机测试用：用 Node 模拟指挥舱的注入和桥接（和 C# 里 PatchInject 的做法一致），在 Chromium 里跑假 WhatsApp 页面
+const {chromium}=require('playwright');
+const fs=require('fs'),path=require('path');
+const inj=path.resolve(process.argv[2]);
+const ISO=fs.readFileSync(path.join(inj,'bundle-isolated.js'),'utf8'),MAIN=fs.readFileSync(path.join(inj,'bundle-main.js'),'utf8');
+const store={};
+const hooks={};
+async function attach(s, log){
+  await s.send('Page.enable');
+  await s.send('Fetch.enable',{patterns:[{urlPattern:'https://beyond-commander.invalid/*',requestStage:'Request'}]});
+  s.on('Fetch.requestPaused',async e=>{const rel=new URL(e.request.url).pathname.slice(1)||'home.html';const f=path.join(inj,'..',rel);
+    let body,code=200;try{body=fs.readFileSync(f);}catch{body=Buffer.from('nf');code=404;}
+    const t={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg+xml'}[path.extname(f)]||'application/octet-stream';
+    await s.send('Fetch.fulfillRequest',{requestId:e.requestId,responseCode:code,responseHeaders:[{name:'Content-Type',value:t}],body:body.toString('base64')}).catch(()=>{});});
+  await s.send('Page.addScriptToEvaluateOnNewDocument',{source:ISO,worldName:'bt_patch',runImmediately:true});
+  await s.send('Page.addScriptToEvaluateOnNewDocument',{source:MAIN,runImmediately:true});
+  const contexts=new Set();
+  (async function pump(){
+    for(;;){
+      let ctx;
+      try{const {frameTree}=await s.send('Page.getFrameTree');ctx=(await s.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'})).executionContextId;}
+      catch(e){return;}
+      contexts.add(ctx);
+      for(;;){
+        let r;
+        try{r=await s.send('Runtime.evaluate',{contextId:ctx,expression:'typeof __btPump==="function"?__btPump():null',awaitPromise:true,returnByValue:true});}
+        catch(e){break;}
+        if(r.exceptionDetails){log.push('pump exception '+r.exceptionDetails.text);break;}
+        const msgs=r.result.value; if(msgs===null){await new Promise(r=>setTimeout(r,200));break;}
+        for(const m of msgs) handle(m,ctx).catch(()=>{});
+      }
+      contexts.delete(ctx);
+      await new Promise(r=>setTimeout(r,150));
+    }
+  })();
+  async function reply(ctx,id,ok,v){if(!id)return;await s.send('Runtime.evaluate',{contextId:ctx,expression:`__btReply(${id},${ok},${JSON.stringify(v===undefined?null:v)})`}).catch(()=>{});}
+  async function handle(m,ctx){
+    log.push(m.op);
+    try{
+      let v;
+      switch(m.op){
+        case 'hello': return;
+        case 'storage.get': v={};for(const k of m.data.all?Object.keys(store):m.data.keys)if(k in store)v[k]=store[k];break;
+        case 'storage.set': {const ch={};for(const [k,val] of Object.entries(m.data.items)){ch[k]={oldValue:store[k],newValue:val};store[k]=val;}
+          for(const c of contexts)s.send('Runtime.evaluate',{contextId:c,expression:`__btEvent("storage",${JSON.stringify(ch)})`}).catch(()=>{});break;}
+        case 'storage.remove': for(const k of m.data.keys)delete store[k];break;
+        case 'storage.keys': v=Object.keys(store);break;
+        case 'storage.bytes': v=JSON.stringify(store).length;break;
+        case 'fetch': if(hooks.fetch){v=await hooks.fetch(m.data);break;} v={status:200,statusText:'OK',headers:{'content-type':'application/json'},url:m.data.url,body:Buffer.from(JSON.stringify({proxied:m.data.url})).toString('base64')};break;
+        case 'execMain': {const r=await s.send('Runtime.evaluate',{expression:`(${m.data.src}).apply(null,${JSON.stringify(m.data.args)})`,awaitPromise:true,returnByValue:true});v=r.result.value;break;}
+        case 'dbg': v=await s.send(m.data.method,m.data.params);break;
+        case 'workspace': if(hooks.workspace){v=await hooks.workspace(m.data);break;} throw Error('unknown op workspace');
+        default: throw Error('unknown op '+m.op);
+      }
+      await reply(ctx,m.id,true,v);
+    }catch(e){await reply(ctx,m.id,false,String(e.message||e));}
+  }
+}
+module.exports={attach,store,hooks};

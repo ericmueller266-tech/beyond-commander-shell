@@ -1,0 +1,141 @@
+diff --git a/src/adult-gif-service.js b/src/adult-gif-service.js
+index ea770e5..73feb63 100644
+--- a/src/adult-gif-service.js
++++ b/src/adult-gif-service.js
+@@ -441,10 +441,26 @@ export function createAdultGifService({fetcher = globalThis.fetch, translator =
+   // R6.1：每条只在它自己的那一块 HTML 里找图片、编号和标题。
+   // 以前在前后 4000 个字符里找“第一个”封面图，常常拿到前一条的封面：列表里看到的和点进去播放的不是同一个。
+   // 现在：编号取自视频地址本身；封面必须在同一块里、而且和视频是同一个编号，否则列表里直接用视频本身预览（保证一致）。
++  // media.44：每条动图在哪个列表里。页面顶部的导航菜单（ul.dropdownPhotosList / gifsMenuItems）每页都放着几条热门动图，
++  // 不是本页内容：以前一起读进来，搜什么都混着同样那几条。搜索页只认结果列表 ul.gifsSearch
++  // 某个 class 的 <ul> 在页面里从哪到哪（数着里面嵌套的 <ul>，找到它自己的 </ul>：结果列表里的广告块也有小列表）
++  function ulRanges(html, cls) {
++    const out = [], open = new RegExp('<ul\\b[^>]*\\sclass="[^"]*\\b' + cls + '\\b[^"]*"[^>]*>', 'g'); let m;
++    while ((m = open.exec(html))) {
++      const tag = /<(\/?)ul\b[^>]*>/gi; tag.lastIndex = m.index + m[0].length;
++      let depth = 1, t = null;
++      while (depth && (t = tag.exec(html))) depth += t[1] ? -1 : 1;
++      out.push([m.index, depth || !t ? html.length : t.index]);
++    }
++    return out;
++  }
++  const inside = (ranges, at) => ranges.some(([a, b]) => at > a && at < b);
+   function parsePornhub(html) {
+     const out = [], seenIds = new Set();
++    const menus = [...ulRanges(html, 'dropdownPhotosList'), ...ulRanges(html, 'gifsMenuItems')], results = ulRanges(html, 'gifsSearch');
+     const re = /data-mp4="([^"]+)"/g; let m;
+     while ((m = re.exec(html))) {
++      if (inside(menus, m.index) || (results.length && !inside(results, m.index))) continue;
+       const mp4 = decodeHtml(m[1]);
+       const liStart = html.lastIndexOf('<li', m.index), next = html.indexOf('<li', m.index);
+       const start = liStart >= 0 && m.index - liStart < 4000 ? liStart : Math.max(0, m.index - 1200);
+@@ -462,12 +478,31 @@ export function createAdultGifService({fetcher = globalThis.fetch, translator =
+     }
+     return out;
+   }
++  // media.44：搜索页单独读。搜不到时 Pornhub 回 404 + “No Results Found”，页面上还放着一批不相干的热门动图
++  async function getSearchHtml(url) {
++    const r = await fetcher(url, {headers:PH_HEADERS, signal:AbortSignal.timeout(15000), redirect:'follow'});
++    if (r.status === 404) return {status:404, html:await r.text()};
++    if (!r.ok) throw failure('pornhub-http-' + r.status);
++    return {status:r.status, html:await r.text()};
++  }
+   async function pornhubSearch(q, limit, offset, order) {
+     const page = Math.floor(offset / limit) + 1;
+-    const html = await getHtml(q ? `https://www.pornhub.com/gifs/search?search=${encodeURIComponent(q)}&page=${page}` : `https://www.pornhub.com/gifs${order === 'latest' ? '?o=mr&' : '?'}page=${page}`);
++    let html, counted = null;
++    if (q) {
++      const got = await getSearchHtml(`https://www.pornhub.com/gifs/search?search=${encodeURIComponent(q)}&page=${page}`);
++      // 搜不到：页面上那批热门动图不是搜索结果，一条也不显示
++      if (got.status === 404 || /No Results Found/i.test(got.html)) return {ok:true, results:[], count:0, page, pages:0, total:0, more:false, poweredBy:'Pornhub'};
++      html = got.html;
++      // 真正的结果页带“Showing 1-37 of 611416”这样的计数：结果是 Pornhub 自己按相关度搜出来的，标题里往往没有搜索词。
++      // 以前按标题筛，几乎全被筛掉（搜 blowjob 显示 0 条）。认不出是结果页时，才退回按标题筛（宁可少，不放不相干的）
++      const c = /Showing\s+\d+\s*-\s*\d+\s+of\s+([\d,]+)/i.exec(html);
++      counted = c ? Number(c[1].replace(/,/g, '')) || 0 : null;
++    } else {
++      html = await getHtml(`https://www.pornhub.com/gifs${order === 'latest' ? '?o=mr&' : '?'}page=${page}`);
++    }
+     let list = parsePornhub(html), relaxedQuery = '';
+     if (!list.length && !/gif/i.test(html)) throw failure('pornhub-unreadable');
+-    if (q) list = list.filter(item => matchesQuery(item.title,q));
++    if (q && counted === null) list = list.filter(item => matchesQuery(item.title,q));
+     const results = list.map(x => {
+       const it = pack('ph', 'ph-' + x.id, x.title, x.poster || x.mp4, x.mp4 || x.webm, 0, 0);
+       if (it && x.webm && x.mp4 && usableUrl(x.webm)) it.fullAlternates = [x.webm];   // mp4 打不开时预览改试 webm
+diff --git a/test/adult-gif-search-media44.test.mjs b/test/adult-gif-search-media44.test.mjs
+new file mode 100644
+index 0000000..c6408e4
+--- /dev/null
++++ b/test/adult-gif-search-media44.test.mjs
+@@ -0,0 +1,70 @@
++// media.44：Pornhub 动图搜索。真实页面（2026-11-26 在 GitHub 服务器上实测）：
++// - 有结果：200，“Most Relevant … Results”，“Showing 1-37 of 611416”，37 条，标题里往往没有搜索词
++//   （以前按标题筛，几乎全被筛掉：搜什么都显示 0 条）
++// - 没结果：404，“No Results Found”，页面上还放着 41 条不相干的热门动图（不能当结果显示）
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import { createAdultGifService } from '../src/adult-gif-service.js';
++
++const item = (id, title) => `<li><a href="/gif/${id}"><video data-mp4="https://dl.phncdn.com/pics/gifs/${id}a.mp4" data-webm="https://dl.phncdn.com/pics/gifs/${id}a.webm"></video><span data-gif-title="${title}">x</span></a></li>`;
++const service = (pages) => createAdultGifService({ fetcher: async (u) => {
++  const url = String(u);
++  for (const [prefix, status, html] of pages) if (url.startsWith(prefix)) return new Response(html, { status });
++  throw new Error('unexpected ' + url);
++} });
++
++test('a real Pornhub results page is shown as is, even when the titles do not contain the search word', async () => {
++  const html = '<h2>Most Relevant Porn GIFs Results: &quot;kissing&quot;</h2><div>Showing 1-3 of 611416</div><ul class="gifs">' +
++    item('11111111', 'Morning together') + item('22222222', 'Couple on the sofa') + item('33333333', 'So sweet') + '</ul>';
++  const r = await service([['https://www.pornhub.com/gifs/search?search=kissing&page=1', 200, html]]).search('kissing', 30, 0, 'trending', 'ph');
++  assert.deepEqual([...r.results].map((x) => x.id), ['ph-11111111', 'ph-22222222', 'ph-33333333']);
++  assert.equal(r.more, true);
++});
++
++test('no results: the unrelated popular GIFs on Pornhub’s 404 page are not shown, and it is not an error', async () => {
++  const html = '<h2>No Results Found</h2><ul class="gifs">' + item('44444444', 'Popular one') + item('55555555', 'Popular two') + '</ul>';
++  const r = await service([['https://www.pornhub.com/gifs/search?search=zzzqqq', 404, html]]).search('zzzqqq', 30, 0, 'trending', 'ph');
++  assert.deepEqual([...r.results], []);
++  assert.equal(r.more, false);
++  const r200 = await service([['https://www.pornhub.com/gifs/search?search=zzzqqq', 200, html]]).search('zzzqqq', 30, 0, 'trending', 'ph');
++  assert.deepEqual([...r200.results], [], 'the same page served with 200 is still "no results"');
++});
++
++test('an unrecognised page layout falls back to the cautious title check', async () => {
++  const html = '<div>gifs</div><ul>' + item('66666666', 'Kissing in the rain') + item('77777777', 'Unrelated') + '</ul>';
++  const r = await service([['https://www.pornhub.com/gifs/search?search=kissing', 200, html]]).search('kissing', 30, 0, 'trending', 'ph');
++  assert.deepEqual([...r.results].map((x) => x.id), ['ph-66666666']);
++});
++
++test('other Pornhub errors are still errors (not silently empty)', async () => {
++  await assert.rejects(service([['https://www.pornhub.com/gifs/search?search=kissing', 503, 'busy']]).search('kissing', 30, 0, 'trending', 'ph'), /pornhub-http-503/);
++});
++
++test('blocked words are still refused before anything is requested', async () => {
++  let asked = 0;
++  const svc = createAdultGifService({ fetcher: async () => { asked++; return new Response('', { status: 200 }); } });
++  const r = await svc.search('teen', 30, 0, 'trending', 'ph');
++  assert.equal(r.queryWarning, 'blocked-term');
++  assert.equal(asked, 0);
++});
++
++test('the popular GIFs in Pornhub’s top menu are never mixed into a page’s results', async () => {
++  // 真实结构：导航菜单 ul.dropdownPhotosList.gifsMenuItems 里 4 条热门；结果在 ul.gifs.gifsSearch 里
++  const menu = '<ul class="dropdownPhotosList gifsMenuItems">' + item('90000001', 'Menu hot 1') + item('90000002', 'Menu hot 2') + '</ul>';
++  const results = '<ul class="gifs row-4-thumbs gifsSearch gifLink">' + item('11111111', 'One') + item('22222222', 'Two') + '</ul>';
++  const search = menu + '<h2>Most Relevant Porn GIFs Results: &quot;kissing&quot;</h2><div>Showing 1-2 of 19143</div>' + results;
++  const r = await service([['https://www.pornhub.com/gifs/search?search=kissing', 200, search]]).search('kissing', 30, 0, 'trending', 'ph');
++  assert.deepEqual([...r.results].map((x) => x.id), ['ph-11111111', 'ph-22222222']);
++  const popular = menu + '<h2>This Month&#039;s Top Rated GIFs</h2><ul class="gifs row-4-thumbs gifLink">' + item('33333333', 'Top') + '</ul>';
++  const hot = await service([['https://www.pornhub.com/gifs?page=1', 200, popular]]).search('', 30, 0, 'trending', 'ph');
++  assert.deepEqual([...hot.results].map((x) => x.id), ['ph-33333333']);
++});
++
++test('a small list nested inside the results (an ad block) does not hide the results that follow it', async () => {
++  const results = '<ul class="gifs row-4-thumbs gifsSearch gifLink">' + item('11111111', 'One') +
++    '<li class="ad"><ul class="adLinks"><li>a</li><li>b</li></ul></li>' + item('22222222', 'Two') + item('33333333', 'Three') + '</ul>';
++  const after = '<ul class="related">' + item('44444444', 'Not a result') + '</ul>';
++  const html = '<h2>Most Relevant Porn GIFs Results: &quot;x&quot;</h2><div>Showing 1-3 of 305697</div>' + results + after;
++  const r = await service([['https://www.pornhub.com/gifs/search?search=kissing', 200, html]]).search('kissing', 30, 0, 'trending', 'ph');
++  assert.deepEqual([...r.results].map((x) => x.id), ['ph-11111111', 'ph-22222222', 'ph-33333333']);
++});

@@ -17,16 +17,46 @@ concurrency:
   group: ${{ github.event_name == 'pull_request' && format('build-pr-{0}', github.event.pull_request.number) || 'build-main' }}
   cancel-in-progress: true
 
+env:
+  # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
+  PAYLOAD_REF: 0e44150535daa3aa74259f4ec14c253b80ea81cf
+
 jobs:
+  # 真浏览器里的端到端检查：没通过就不编安装包、不发布
+  # - Signal 入口：真的 Signal 连接页 + 指挥舱注入的补丁，要认出浏览器窗口、进到聊天页（build-110 时一直“连不上指挥舱”）
+  # - 工作台显示区：浏览器已经显示出来时，下面不能还垫着“窗口载入中”加载动画（以前点进网页、最小化还原时会闪一下）
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PAYLOAD_REF }}
+          path: payload
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install a browser for the checks
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Build patch inject bundle
+        run: node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Signal entry opens from the workbench
+        run: node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web
+      - name: No loading animation left under a shown browser
+        run: node tests/e2e/host-loading.cjs payload/resources/app/ui
+
   build:
+    needs: e2e
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
-      # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
       - uses: actions/checkout@v4
         with:
-          ref: 0e44150535daa3aa74259f4ec14c253b80ea81cf
+          ref: ${{ env.PAYLOAD_REF }}
           path: payload
 
       - name: Record source and payload provenance
