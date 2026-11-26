@@ -1821,7 +1821,7 @@ function createBTComposerAdapter() {
             TC.hymtTranslate({ text: t.text, to: t.to, context, post: (url, body, ms) => gmPost(t, url, body, ms), timeoutMs: timeout }).then(r => {
                 release();
                 if (t.done) return;
-                if (r.ok) { stepOk('hymt'); finish(t, null, r.text); return; }
+                if (r.ok) { t.lostContext = r.lostContext === true; stepOk('hymt'); finish(t, null, r.text); return; }
                 if (r.status === 503) { stepFail('hymt', 8000, '混元模型刚才还在加载'); return fallback('模型还在加载：指挥舱刚启动时要等几秒到几十秒'); }
                 if (r.status) stepFail('hymt', 10000, '混元模型服务刚才报错（' + r.status + '）');
                 fallback(r.error);
@@ -4443,7 +4443,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
                 if(cancelled||sig!==configRev)throw Error('已取消');
                 activeJob=request(src,to,'bubble',force,contextMessages,null,{author:incoming?'them':'me'});
                 const out=await activeJob.promise;
-                if(cfg.persistCache!==false){try{await __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out});}catch{notify('本条译文未能存入历史记录，请检查浏览器存储空间');}}
+                if(!activeJob.lostContext && cfg.persistCache!==false){try{await __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out});}catch{notify('本条译文未能存入历史记录，请检查浏览器存储空间');}}
                 return out;
             })();
             entry = { job, watchers: 0, started: () => !!job.started };
@@ -4465,8 +4465,8 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
                 if (fresh()) {
                     text.textContent = out === src ? '（译文与原文相同）' : out;
                     if (mine.job.lostContext) {
-                        const note = make('small', ' · 备用通道未使用上下文', text);
-                        note.title = '本地模型暂不可用。可在模型就绪后点刷新。';
+                        const note = make('small', ' · 本次译文未使用上下文', text);
+                        note.title = '本次只翻译了当前消息。可点刷新重新尝试带上下文翻译。';
                     }
                     record.ready=true;record.output=out;
                 }
