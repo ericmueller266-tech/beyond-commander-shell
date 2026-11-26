@@ -19,12 +19,13 @@ concurrency:
 
 env:
   # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
-  PAYLOAD_REF: 0e44150535daa3aa74259f4ec14c253b80ea81cf
+  PAYLOAD_REF: 025f49a1663213a281fb13a24151ec3802c5b041
 
 jobs:
   # 真浏览器里的端到端检查：没通过就不编安装包、不发布
   # - Signal 入口：真的 Signal 连接页 + 指挥舱注入的补丁，要认出浏览器窗口、进到聊天页（build-110 时一直“连不上指挥舱”）
   # - 工作台显示区：浏览器已经显示出来时，下面不能还垫着“窗口载入中”加载动画（以前点进网页、最小化还原时会闪一下）
+  # - 登录 / 验证页：手机号、验证码框不能被当成“认不出的聊天输入框”锁住；聊天页上认不出的照样锁
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -47,6 +48,10 @@ jobs:
         run: node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web
       - name: No loading animation left under a shown browser
         run: node tests/e2e/host-loading.cjs payload/resources/app/ui
+      # 登录 / 验证页（WhatsApp 扫码和输入手机号、Messenger 两步验证、Snapchat 验证码…）不能被发送保护锁住；
+      # 聊天页上认不出的输入框照样锁（build-115 时 WhatsApp 手机号打不进去）
+      - name: Login and verification pages are not locked by the send guard
+        run: node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject
 
   build:
     needs: e2e
@@ -110,6 +115,12 @@ jobs:
       - name: Test setup finds the commander window
         shell: powershell
         run: ./tests/setup-close-title.ps1
+
+      # 升级 / 卸载前接管正在运行的 Signal 账号：同时开着两个以上账号、卸载后 Signal 网页端还在跑、卸载时先停掉。
+      # 和安装包一样用 Windows PowerShell 5.1 跑（两个以上账号时出错的就是 5.1 读 JSON 数组的毛病）
+      - name: Test Signal web takeover during setup and uninstall
+        shell: powershell
+        run: ./tests/bridge-upgrade-accounts.ps1
 
       # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET。
       # ReadyToRun：编译时就把代码翻成机器码，第一次点某个功能时不用现场编译（第一次右键、第一次打开某个弹窗不再顿一下）

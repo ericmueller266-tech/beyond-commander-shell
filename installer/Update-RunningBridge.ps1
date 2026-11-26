@@ -1,5 +1,5 @@
 ﻿param(
-    [Parameter(Mandatory)][ValidateSet('Prepare','Resume','Rollback')][string]$Phase,
+    [Parameter(Mandatory)][ValidateSet('Prepare','Resume','Rollback','Stop')][string]$Phase,
     [Parameter(Mandatory)][string]$Directory,
     [Parameter(Mandatory)][string]$ErrorFile
 )
@@ -15,7 +15,13 @@ $base = 'http://127.0.0.1:7790'
 $session = (Get-Process -Id $PID).SessionId
 $settings = Join-Path $env:LOCALAPPDATA 'SignalWebPanel'
 $journal = Join-Path $settings 'commander-upgrade.json'
-function Read-Json($file) { Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json }
+# Windows PowerShell 5.1 的 ConvertFrom-Json 把整个 JSON 数组当成“一个对象”交出来：@(Read-Json runtime.json) 会变成
+# 只有一项、这一项又是整个数组。两个以上 Signal 账号开着时，下面按进程号找到的“那一行”其实是所有行，
+# 取 bridgeStartedUtc 得到一串值，安装就停在“无法将 System.Object[] 转换为 System.Int64”。这里把数组展开成一行一项。
+function Read-Json($file) {
+    $value = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($value -is [System.Array]) { foreach ($one in $value) { $one } } else { $value }
+}
 function Find-Panel {
     $pattern = '(?i)\s-file\s+(?:"' + [regex]::Escape($panel) + '"|' + [regex]::Escape($panel) + ')(?:\s+-SkipAutoStart)?\s*$'
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe' AND SessionId=$session" | Where-Object { $_.CommandLine -match $pattern }
@@ -36,17 +42,20 @@ function Find-Nodes($root,$hasPanel) {
     $rows = @(Read-Json $records)
     foreach ($item in @(Get-CimInstance Win32_Process -Filter "Name='node.exe' AND SessionId=$session")) {
         if ($item.CommandLine -notmatch $pattern -or (!$hasPanel -and $item.ExecutablePath -ne $bundled)) { continue }
-        $row = $rows | Where-Object { $_.bridgePid -eq $item.ProcessId } | Select-Object -First 1
+        $row = $rows | Where-Object { $_ -and $_.bridgePid -eq $item.ProcessId } | Select-Object -First 1
         if (!$row -or !$row.name) { throw '有一个 Signal 账号正在启动，请等它启动完再重试。' }
         $proc = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
         if (!$proc) { continue }
-        if ($row.bridgeStartedUtc -and [long]$row.bridgeStartedUtc -ne $item.CreationDate.ToUniversalTime().Ticks) { throw 'Signal 账号刚刚重新启动过，请再试一次。' }
+        $started = @($row.bridgeStartedUtc)[0]
+        if ($started -and [long]$started -ne $item.CreationDate.ToUniversalTime().Ticks) { throw 'Signal 账号刚刚重新启动过，请再试一次。' }
         if ($proc.StartTime.ToUniversalTime().ToString('yyyyMMddHHmmssfff') -ne $item.CreationDate.ToUniversalTime().ToString('yyyyMMddHHmmssfff')) { throw 'Signal 账号刚刚重新启动过，请再试一次。' }
         [pscustomobject]@{ Process=$proc; Name=[string]$row.name }
     }
 }
+# 升级前：先接管这个文件夹里正在运行的 Signal 账号面板和 Signal 网页端，记下在运行的账号，装完再打开。
+# 以前这个文件夹里没有 SignalPanel.ps1 就直接跳过（以为没装过）。可卸载完它们还在后台跑着（文件删了，进程还在），
+# 重装时网页端一直占着 bundled\node\node.exe，安装停在“DeleteFile failed; code 5 拒绝访问”。现在照样找、照样停。
 function Prepare {
-    if (!(Test-Path -LiteralPath $panel)) { return }
     $existing = @(Find-Panel)
     if ($existing.Count -gt 1) { throw '有好几个 Signal 账号面板正在启动，请稍等一会儿再试。' }
     $before = $null
@@ -56,13 +65,14 @@ function Prepare {
         if (@($before.pending | Where-Object { $_ }).Count -or @($before.accounts | Where-Object starting).Count) { throw '有 Signal 账号正在启动，请等它启动完再重试。' }
         $root = $before.storageRoot
     } else {
-        if (Get-NetTCPConnection -LocalPort 7790 -State Listen -ErrorAction SilentlyContinue) { throw 'Signal 账号面板要用的 7790 端口被别的程序占着（可能是装在别的位置的指挥舱）。请先退出它，再重新安装。' }
+        # 只在这里已经装着面板时才查端口（全新安装 / 卸载后重装时不拦：那时 7790 上的是别处的程序，跟这次安装无关）
+        if ((Test-Path -LiteralPath $panel) -and (Get-NetTCPConnection -LocalPort 7790 -State Listen -ErrorAction SilentlyContinue)) { throw 'Signal 账号面板要用的 7790 端口被别的程序占着（可能是装在别的位置的指挥舱）。请先退出它，再重新安装。' }
         $root = Join-Path $env:USERPROFILE 'signalwebapp'
         $pointer = Join-Path $settings 'storage-location.json'
         if (Test-Path -LiteralPath $pointer) { $root = (Read-Json $pointer).root }
     }
     $nodes = @(Find-Nodes $root ($existing.Count -eq 1))
-    if (!$existing.Count -and !$nodes.Count) { return }
+    if (!$existing.Count -and !$nodes.Count) { Stop-BundledNode; return }
     if (Test-Path -LiteralPath (Join-Path $settings 'storage-location.json.migration-lock')) { throw 'Signal 账号资料正在搬到新位置，请等搬完再安装。' }
     $names = @(@($before.accounts | Where-Object running | ForEach-Object name) + @($nodes | ForEach-Object Name) + @($saved.accounts) | Where-Object { $_ } | Sort-Object -Unique)
     $record = @{ directory=$Directory; accounts=$names }
@@ -82,6 +92,17 @@ function Prepare {
     }
     foreach ($node in $nodes) {
         if (!$node.Process.HasExited) { $node.Process.Kill(); if (!$node.Process.WaitForExit(8000)) { throw '旧版 Signal 网页端还在运行，没能关掉。' } }
+    }
+    Stop-BundledNode
+}
+# 面板和各账号的网页端都停了以后，还在用这个文件夹里 bundled\node\node.exe 的（面板留下的辅助进程等）也停掉：
+# 不然这个文件替换不了，安装停在“DeleteFile failed; code 5”。只认这个文件夹里的 node.exe，别处的 Node.js 不碰
+function Stop-BundledNode {
+    $bundled = Join-Path $Directory 'bundled\node\node.exe'
+    foreach ($item in @(Get-CimInstance Win32_Process -Filter "Name='node.exe' AND SessionId=$session")) {
+        if ($item.ExecutablePath -ne $bundled) { continue }
+        $proc = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
+        if ($proc -and !$proc.HasExited) { try { $proc.Kill() } catch {}; [void]$proc.WaitForExit(8000) }
     }
 }
 function Resume {
@@ -121,7 +142,21 @@ function Resume {
     }
     [IO.File]::Delete($journal)
 }
+# 卸载：先停掉这个文件夹里的 Signal 账号面板和 Signal 网页端，卸载才删得掉它们占着的文件（以前卸载后它们还在后台跑，
+# bundled\node\node.exe 删不掉，重装时报“DeleteFile failed; code 5”）。尽力而为：哪一步不行就直接结束进程，不拦卸载。
+function Stop-All {
+    foreach ($item in @(Find-Panel)) {
+        $old = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
+        if (!$old) { continue }
+        # 先请它正常退出（只在 7790 端口确实是它在听时才发，不能把别处的面板关掉）
+        $listening = @(Get-NetTCPConnection -LocalPort 7790 -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -eq $old.Id }).Count
+        if ($listening) { try { Send-Panel '/api/exit' @{} } catch {} }
+        if (!$old.WaitForExit($(if ($listening) { 15000 } else { 0 }))) { try { $old.Kill() } catch {}; [void]$old.WaitForExit(5000) }
+    }
+    Stop-BundledNode
+}
 try {
+    if ($Phase -eq 'Stop') { Stop-All; exit 0 }
     $saved = if (Test-Path -LiteralPath $journal) { Read-Json $journal }
     if ($saved -and $saved.directory -ne $Directory) { throw '装在别的位置的指挥舱正在更新 Signal 账号面板，请等它装完再试。' }
     if ($Phase -eq 'Prepare') { Prepare } else { Resume }
