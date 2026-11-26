@@ -420,7 +420,14 @@ body.merged .titlebar { display: none; }
   -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); box-shadow: var(--g-shadow); overflow: hidden; }
 /* 浏览器还没显示出来时垫在下面的 */
 .host-wait { position: absolute; inset: 0; display: none; align-content: center; place-items: center; gap: 14px; color: var(--ink-3); font-size: 12.5px; letter-spacing: .04em; }
-.host.busy .host-wait { display: grid; }
+.host.busy .host-wait { display: grid; animation: host-wait-in .2s ease-out .35s both; }
+/* 浏览器已经露出来了就不再垫着：点进网页、最小化再还原时浏览器换窗口的那一两帧，下面只是背景色，不再闪出加载动画。
+   打开、切换窗口时也要等 0.35 秒还没好才显示，快的切换看不到它 */
+.host.busy.shown .host-wait { display: none; }
+@keyframes host-wait-in { from { opacity: 0; } }
+/* 玻璃主题的显示区是透明的（露出彩色背景）：浏览器显示着时垫一块和网页接近的纯色，换窗口的那一两帧不显眼 */
+:root[data-theme="light"] body .host.busy.shown { background: #ffffff; }
+:root[data-theme="dark"] body .host.busy.shown { background: #151A23; }
 .host-wait p { margin: 0; }
 .spinner { position: relative; width: 64px; height: 64px; border-radius: 50%;
   background: radial-gradient(circle, var(--sonar) 0 2.5px, transparent 3px), radial-gradient(circle, transparent 0 calc(50% - 1px), var(--scope-ring) calc(50% - 1px) 50%, transparent 50%); }
