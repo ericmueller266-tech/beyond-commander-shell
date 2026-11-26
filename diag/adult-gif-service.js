@@ -441,10 +441,20 @@ export function createAdultGifService({fetcher = globalThis.fetch, translator = 
   // R6.1：每条只在它自己的那一块 HTML 里找图片、编号和标题。
   // 以前在前后 4000 个字符里找“第一个”封面图，常常拿到前一条的封面：列表里看到的和点进去播放的不是同一个。
   // 现在：编号取自视频地址本身；封面必须在同一块里、而且和视频是同一个编号，否则列表里直接用视频本身预览（保证一致）。
+  // media.44：每条动图在哪个列表里。页面顶部的导航菜单（ul.dropdownPhotosList / gifsMenuItems）每页都放着几条热门动图，
+  // 不是本页内容：以前一起读进来，搜什么都混着同样那几条。搜索页只认结果列表 ul.gifsSearch
+  function listClass(html, at) {
+    const open = html.lastIndexOf('<ul', at);
+    if (open < 0 || html.lastIndexOf('</ul>', at) > open) return '';
+    return (/\sclass="([^"]*)"/.exec(html.slice(open, html.indexOf('>', open) + 1)) || ['', ''])[1];
+  }
   function parsePornhub(html) {
     const out = [], seenIds = new Set();
+    const searchPage = /<ul[^>]*\sclass="[^"]*\bgifsSearch\b/.test(html);
     const re = /data-mp4="([^"]+)"/g; let m;
     while ((m = re.exec(html))) {
+      const list = listClass(html, m.index);
+      if (/\b(?:dropdownPhotosList|gifsMenuItems)\b/.test(list) || (searchPage && !/\bgifsSearch\b/.test(list))) continue;
       const mp4 = decodeHtml(m[1]);
       const liStart = html.lastIndexOf('<li', m.index), next = html.indexOf('<li', m.index);
       const start = liStart >= 0 && m.index - liStart < 4000 ? liStart : Math.max(0, m.index - 1200);
