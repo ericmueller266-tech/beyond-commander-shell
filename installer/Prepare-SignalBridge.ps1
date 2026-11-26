@@ -34,10 +34,13 @@ try {
         # 界面名字统一成“出海指挥舱”（原来写的是 Beyond Translator）
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-branding.patch')
         if ($LASTEXITCODE) { throw 'Signal branding patch does not match source bundle' }
+        # media.44：对方发来的贴纸、投票、礼物徽章、付款、对动态的回应、置顶消息都要显示；认不出的消息明确提示，不再是空气泡
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-message-kinds.patch')
+        if ($LASTEXITCODE) { throw 'Signal message kinds patch does not match source bundle' }
         foreach ($obsolete in 'src/device-name-guard.js','src/device-policy.json','src/test-device-policy.ps1','test/device-name-guard.test.mjs') {
             Remove-Item -LiteralPath (Join-Path $app $obsolete)
         }
-        node --test test/attachment-writer.test.mjs test/chat-time-media30.test.mjs test/workspace-media29.test.mjs
+        node --test test/attachment-writer.test.mjs test/chat-time-media30.test.mjs test/workspace-media29.test.mjs test/message-kinds-media44.test.mjs test/native-compat.test.mjs test/read-quotes.test.mjs
         if ($LASTEXITCODE) { throw 'Signal attachment regression tests failed' }
         node scripts/validate-bundle.mjs --write
         if ($LASTEXITCODE) { throw 'Signal manifest generation failed' }

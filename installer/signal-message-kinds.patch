@@ -1,0 +1,707 @@
+diff --git a/public/app.js b/public/app.js
+index 3268269..dea2bbd 100644
+--- a/public/app.js
++++ b/public/app.js
+@@ -605,6 +605,23 @@ function mediaBox(att) {
+   return { w: Math.max(1, Math.round(att.width * scale)), h: Math.max(1, Math.round(att.height * scale)) };
+ }
+ 
++// media.44：贴纸。图片来自 /api/stickers/:id（和附件一样由 Signal 解密）；还没下载好、下载失败时也要让人看出来对方发了贴纸
++function stickerEl(msg) {
++  const s = msg.sticker;
++  if (!s) return null;
++  const label = (s.emoji ? s.emoji + ' ' : '') + '贴纸';
++  const fallback = why => el('div', { class: 'sticker-fallback', text: label + why });
++  if (!s.ready) return fallback(s.failed ? '（下载失败，请在 Signal 桌面端查看）' : '（还在下载…）');
++  const img = el('img', { class: 'sticker-img', src: `/api/stickers/${encodeURIComponent(msg.id)}`, alt: label, title: label, loading: 'lazy', draggable: 'false' });
++  img.addEventListener('error', () => img.replaceWith(fallback('（没加载出来，请在 Signal 桌面端查看）')));
++  return img;
++}
++// 只有一张贴纸的消息：和 Signal 一样不画气泡底色
++function isStickerOnly(msg) {
++  return !!msg.sticker && msg.sticker.ready && !msg.isViewOnce && !msg.deletedForEveryone && !msg.quote &&
++    !(msg.text && msg.text.trim()) && !(msg.attachments || []).length && !msg.contentNotice;
++}
++
+ // Render one attachment by kind. Bytes come from /api/attachments/:id/:index,
+ // which serves the renderer-decrypted file. Falls back to a chip for
+ // pending/errored/unsupported attachments (or if the media fails to load).
+@@ -1039,7 +1056,7 @@ function messageRow(msg, prev, isGroup) {
+   }
+ 
+   const bubble = el('div', { class: 'bubble' });
+-  const parts = { quote: [], attachments: [], text: [], notice: [], preview: [], placeholder: [] };
++  const parts = { quote: [], sticker: [], attachments: [], text: [], notice: [], preview: [], placeholder: [] };
+   row._bubbleParts = parts;
+ 
+   // What this message replies to, above everything else in the bubble — a
+@@ -1050,6 +1067,8 @@ function messageRow(msg, prev, isGroup) {
+   if (msg.isViewOnce) {
+     bubble.appendChild(el('div', { class: 'view-once', text: '👁 阅后即焚媒体' }));
+   } else {
++    const sticker = stickerEl(msg);
++    if (sticker) { parts.sticker.push(sticker); bubble.appendChild(sticker); }
+     for (let i = 0; i < (msg.attachments || []).length; i++) {
+       const attachment = attachmentEl(msg, msg.attachments[i], i);
+       parts.attachments.push(attachment); bubble.appendChild(attachment);
+@@ -1072,6 +1091,7 @@ function messageRow(msg, prev, isGroup) {
+     const placeholder = document.createTextNode(' ');
+     parts.placeholder.push(placeholder); bubble.appendChild(placeholder);
+   }
++  bubble.classList.toggle('sticker-only', isStickerOnly(msg));
+   applyJumbo(bubble, msg);
+   appendBubble(row, msg, bubble);
+ 
+@@ -1088,6 +1108,9 @@ function updateMessageContent(row, previous, msg) {
+   if (JSON.stringify(previous.quote) !== JSON.stringify(msg.quote)) {
+     const quote = quoteEl(msg); parts.quote = quote ? [quote] : [];
+   }
++  if (JSON.stringify(previous.sticker || null) !== JSON.stringify(msg.sticker || null) || !parts.sticker) {
++    const sticker = stickerEl(msg); parts.sticker = sticker ? [sticker] : [];
++  }
+   if (JSON.stringify(previous.attachments || []) !== JSON.stringify(msg.attachments || [])) {
+     parts.attachments = (msg.attachments || []).map((att, i) => attachmentEl(msg, att, i));
+   }
+@@ -1098,17 +1121,19 @@ function updateMessageContent(row, previous, msg) {
+     const preview = linkPreviewEl(msg); parts.preview = preview ? [preview] : [];
+   }
+   if (previous.contentNotice !== msg.contentNotice || previous.isErased !== msg.isErased) parts.notice = msg.contentNotice && !msg.isErased ? [el('div', { class: 'message-content-notice', text: msg.contentNotice })] : [];
+-  let desired = [...parts.quote, ...parts.attachments, ...parts.text, ...(parts.notice || []), ...parts.preview];
++  let desired = [...parts.quote, ...parts.sticker, ...parts.attachments, ...parts.text, ...(parts.notice || []), ...parts.preview];
+   if (!desired.length) {
+     if (!parts.placeholder.length) parts.placeholder = [document.createTextNode(' ')];
+     desired = parts.placeholder;
+   } else parts.placeholder = [];
+   reconcileOwnedMessageContent(bubble, old, desired, disposeMessageRow);
++  bubble.classList.toggle('sticker-only', isStickerOnly(msg));
+   applyJumbo(bubble, msg);
+ }
+ 
+ function messageMetaEl(msg) {
+   const meta = el('div', { class: 'msg-meta' });
++  if (msg.pinned) meta.appendChild(el('span', { class: 'pinned-label', text: '📌 已置顶' }));
+   if (msg.edited) meta.appendChild(el('span', { class: 'edited-label', text: '已编辑' }));
+   meta.appendChild(document.createTextNode(chatZones.clock(msg.conversationId || msg._conversationId || state.activeId).time(msg.timestamp)));
+   if (msg.direction === 'outgoing') {
+@@ -1735,6 +1760,10 @@ function disposeMessageRow(row) {
+ let renderedAsGroup = false;
+ function renderMessages(data) {
+   state.messages = data.messages || [];
++  // 置顶消息：只有服务端读回来的数据里才有；换了聊天又没带的就清空
++  if (Object.prototype.hasOwnProperty.call(data, 'pinned')) state.pinned = Array.isArray(data.pinned) ? data.pinned : [];
++  else if (renderedConversationId !== state.activeId) state.pinned = [];
++  renderPinnedBar();
+   const inner = $('#messagesInner');
+   let layoutChanged = renderedConversationId !== state.activeId;
+   if (renderedConversationId !== state.activeId) {
+@@ -1772,6 +1801,13 @@ function renderMessages(data) {
+       if (!record || record.structureSig !== sig) { layoutChanged = true; record = { row: callRecordRow(msg), model: { ...msg }, structureSig: sig, contentSig: sig, metaSig: sig, reactionSig: sig, groupingSig: sig }; renderedMessageRows.set(key, record); }
+       desired.push(record.row); usedRows.add(key); prev = null; continue;
+     }
++    // media.44：置顶了一条消息、结束了投票：和通话记录一样居中显示一行
++    if (msg.direction === 'system' && msg.systemNote) {
++      const key = msg.id || `missing-id:${index}`, sig = 'note:' + clock.zone + ':' + JSON.stringify(msg.systemNote) + ':' + msg.timestamp;
++      let record = renderedMessageRows.get(key);
++      if (!record || record.structureSig !== sig) { layoutChanged = true; record = { row: systemNoteRow(msg), model: { ...msg }, structureSig: sig, contentSig: sig, metaSig: sig, reactionSig: sig, groupingSig: sig }; renderedMessageRows.set(key, record); }
++      desired.push(record.row); usedRows.add(key); prev = null; continue;
++    }
+     if (msg.direction === 'system') continue;
+     const key = msg.id || `missing-id:${index}`;
+     const contentSig = messageContentSignature(msg);
+@@ -2292,6 +2328,56 @@ function callRecordText(call) {
+     default: return (inc === false ? '去电' : inc ? '来电' : '通话') + ' · ' + kind;
+   }
+ }
++function systemNoteRow(msg) {
++  const note = msg.systemNote || {};
++  const row = el('div', { class: 'msg-row call-record system-note' });
++  if (msg.id) row.dataset.mid = msg.id;
++  row.appendChild(el('div', { class: 'call-pill' }, [
++    el('span', { class: 'call-ico', 'aria-hidden': 'true', text: note.icon || '·' }),
++    el('span', { class: 'call-txt', text: note.text || '' }),
++    el('span', { class: 'call-time', text: chatZones.clock(msg.conversationId || msg._conversationId || state.activeId).time(msg.timestamp) }),
++  ]));
++  return row;
++}
++
++// ---------- media.44：置顶消息条 ----------
++// 和 Signal 一样：聊天最上面一条，显示被置顶的消息（最多 3 条，按置顶先后，最新的在最后）；
++// 点一下跳到那条消息，有多条时同时换到下一条
++let pinnedFor = null, pinnedShown = 0;
++function renderPinnedBar() {
++  const list = state.activeId && Array.isArray(state.pinned) ? state.pinned : [];
++  let bar = document.getElementById('pinnedBar');
++  if (!list.length) { if (bar) bar.hidden = true; pinnedFor = null; return; }
++  if (!bar) {
++    const messages = $('#messages');
++    if (!messages || !messages.parentNode) return;
++    bar = el('button', { id: 'pinnedBar', class: 'pinned-bar', type: 'button', translate: 'no' });
++    bar.addEventListener('click', openPinnedMessage);
++    messages.parentNode.insertBefore(bar, messages);
++  }
++  if (pinnedFor !== state.activeId) { pinnedFor = state.activeId; pinnedShown = list.length - 1; }
++  if (pinnedShown > list.length - 1) pinnedShown = list.length - 1;
++  const p = list[pinnedShown];
++  const text = p.loaded ? (p.author ? p.author + '：' : '') + (p.preview || '消息') : '这条置顶消息还没加载，请在 Signal 桌面端查看';
++  bar.hidden = false;
++  bar.title = list.length > 1 ? '点一下跳到这条消息，同时换到下一条置顶' : '点一下跳到这条消息';
++  bar.replaceChildren(
++    el('span', { class: 'pinned-ico', 'aria-hidden': 'true', text: '📌' }),
++    el('span', { class: 'pinned-body' }, [
++      el('span', { class: 'pinned-head', text: '置顶消息' + (list.length > 1 ? ` ${pinnedShown + 1}/${list.length}` : '') }),
++      el('span', { class: 'pinned-text', text }),
++    ]),
++  );
++}
++function openPinnedMessage() {
++  const list = Array.isArray(state.pinned) ? state.pinned : [];
++  if (!list.length) return;
++  const p = list[Math.min(pinnedShown, list.length - 1)];
++  if (rowByMid(p.messageId)) flashMessageRow(p.messageId);
++  else toast('这条置顶消息比较早，网页里还没加载到：往上翻一翻聊天记录，或在 Signal 桌面端查看');
++  if (list.length > 1) { pinnedShown = (pinnedShown - 1 + list.length) % list.length; renderPinnedBar(); }
++}
++
+ function callRecordRow(msg) {
+   const call = msg.call || {};
+   const bad = call.status === 'missed' || (call.status === 'declined' && call.incoming !== false);
+diff --git a/public/glass-theme.css b/public/glass-theme.css
+index dd8ad64..b3b06b7 100644
+--- a/public/glass-theme.css
++++ b/public/glass-theme.css
+@@ -184,3 +184,20 @@
+ :root[data-theme="dark"] body #app .composer-safety[data-state=on] > strong { color: #5fe0b0; background: rgba(40, 220, 150, .12); box-shadow: inset 0 0 0 1px rgba(40, 220, 150, .3); }
+ :root[data-theme="light"] body #app .composer-safety[data-state=off] > strong { color: #a85d00; background: rgba(240, 150, 20, .14); box-shadow: inset 0 0 0 1px rgba(240, 150, 20, .4); }
+ :root[data-theme="dark"] body #app .composer-safety[data-state=off] > strong { color: #ffc266; background: rgba(255, 170, 40, .14); box-shadow: inset 0 0 0 1px rgba(255, 170, 40, .4); }
++
++/* media.44：贴纸、置顶消息条；名片 / 投票 / 礼物 / 付款这些说明文字按行显示 */
++#app .sticker-img { display: block; width: 128px; height: 128px; object-fit: contain; }
++#app .sticker-fallback { font-size: 13px; line-height: 1.6; }
++#app .bubble.sticker-only { background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; }
++#app .bubble .message-content-notice { white-space: pre-line; }
++#app .msg-meta .pinned-label { margin-right: 6px; }
++#app .pinned-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 7px 20px; margin: 0;
++  border: 0; border-bottom: 1px solid var(--ds-border, rgba(127, 127, 127, .22)); background: var(--ds-subtle, rgba(127, 127, 127, .07));
++  color: inherit; font: inherit; text-align: left; cursor: pointer; }
++#app .pinned-bar[hidden] { display: none; }
++#app .pinned-bar:hover { background: color-mix(in srgb, var(--ds-accent, #3a76f0) 9%, transparent); }
++#app .pinned-bar:focus-visible { outline: 2px solid var(--ds-accent, #3a76f0); outline-offset: -2px; }
++#app .pinned-bar .pinned-ico { flex: 0 0 auto; font-size: 14px; }
++#app .pinned-bar .pinned-body { display: flex; flex-direction: column; min-width: 0; }
++#app .pinned-bar .pinned-head { font-size: 11px; font-weight: 650; color: var(--ds-accent-text, var(--ds-accent, #3a76f0)); }
++#app .pinned-bar .pinned-text { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+diff --git a/public/message-render.js b/public/message-render.js
+index c3bded9..5f7e797 100644
+--- a/public/message-render.js
++++ b/public/message-render.js
+@@ -2,14 +2,14 @@
+ // add their own nodes to the message body, and those nodes belong to the user.
+ export function messageContentSignature(msg) {
+   return JSON.stringify([
+-    msg.direction, msg.type, msg.text, msg.bodyRanges || [], msg.contentNotice || null,
++    msg.direction, msg.type, msg.text, msg.bodyRanges || [], msg.contentNotice || null, msg.sticker || null,
+     msg.attachments || [], msg.preview || [], msg.quote || null,
+     !!msg.deletedForEveryone, !!msg.isViewOnce, !!msg.isErased,
+   ]);
+ }
+ 
+ export function messageMetaSignature(msg) {
+-  return JSON.stringify([msg.status, msg.timestamp, !!msg.edited]);
++  return JSON.stringify([msg.status, msg.timestamp, !!msg.edited, !!msg.pinned]);
+ }
+ 
+ export function messageStructureSignature(msg) {
+diff --git a/src/bridge.js b/src/bridge.js
+index 5292d86..1b0d1c6 100644
+--- a/src/bridge.js
++++ b/src/bridge.js
+@@ -162,7 +162,7 @@ export class SignalBridge extends EventEmitter {
+   async _call(method, ...args) {
+     await this._ensureInjected();
+     const argList = args.map((a) => JSON.stringify(a === undefined ? null : a)).join(', ');
+-    const readOnly = ['ping', 'getNickname', 'listConversations', 'getAvatar', 'getAttachment', 'getPreviewImage', 'getQuoteThumbnail', 'transcriptionSource', 'mediaAccess'].includes(method);
++    const readOnly = ['ping', 'getNickname', 'listConversations', 'getAvatar', 'getAttachment', 'getPreviewImage', 'getQuoteThumbnail', 'getSticker', 'transcriptionSource', 'mediaAccess'].includes(method);
+     try {
+       return await this.cdp.evaluate(`window.__sb.${method}(${argList})`, { retryOnContextLoss: readOnly });
+     } catch (error) {
+@@ -228,6 +228,11 @@ export class SignalBridge extends EventEmitter {
+     return this._call('getPreviewImage', messageId, index);
+   }
+ 
++  // media.44: the image of a sticker message (message.sticker.data).
++  getSticker(messageId) {
++    return this._call('getSticker', messageId);
++  }
++
+   // Thumbnail beside a quoted reply: message.quote.attachments[0].thumbnail.
+   getQuoteThumbnail(messageId) {
+     return this._call('getQuoteThumbnail', messageId);
+diff --git a/src/page-api.js b/src/page-api.js
+index 872ece5..c0f8e1c 100644
+--- a/src/page-api.js
++++ b/src/page-api.js
+@@ -699,6 +699,149 @@ export const INSTALL_SCRIPT = `(function () {
+     return { incoming: incoming, video: video, group: group, status: status, duration: dur };
+   }
+ 
++  // media.44：对方发来的贴纸、名片、礼物徽章、付款、投票、对动态的回应…… 网页端以前只认文字和附件，
++  // 这些消息在网页上只是一个空气泡，看不出对方发过东西。字段名照 Signal 桌面端源码
++  // （ts/model-types.std.ts、types/Stickers、Polls、Payment、EmbeddedContact、GiftBadgeStates，8.39）。
++  function cleanText(v, max) {
++    if (typeof v !== 'string') return '';
++    var s = v.replace(/\\s+/g, ' ').trim();
++    return max && s.length > max ? s.slice(0, max) + '…' : s;
++  }
++
++  // 贴纸：Signal 自己也是把 sticker.data 当图片画（getAttachmentsForMessage）；data 下载好以前没有 path
++  function describeSticker(s) {
++    if (!s || typeof s !== 'object') return null;
++    var d = s.data && typeof s.data === 'object' ? s.data : null;
++    return {
++      emoji: cleanText(s.emoji, 16),
++      width: Number((d && d.width) || s.width) || null,
++      height: Number((d && d.height) || s.height) || null,
++      ready: !!(d && d.path && !d.pending && !d.error),
++      failed: !!(d && d.error),
++    };
++  }
++  function stickerMedia(m) {
++    var d = m && m.sticker && m.sticker.data;
++    if (!d || typeof d !== 'object') return null;
++    // 贴纸不一定带 contentType，Signal 自己按 image/webp 处理
++    return d.contentType ? d : Object.assign({}, d, { contentType: 'image/webp' });
++  }
++
++  // 联系人名片：只提示有名片，不把名片里的名字、号码、邮箱交给网页（原有的隐私约定，见“官方834兼容性对照”和 native-compat 测试）
++  function contactLines(list, incoming) {
++    if (!Array.isArray(list) || !list.length) return null;
++    return '👤 ' + (incoming ? '对方发来' : '你发出了') + (list.length > 1 ? ' ' + list.length + ' 张' : '一张') +
++      '联系人名片（为保护隐私，网页端不显示名片内容，请在 Signal 桌面端或手机上查看）';
++  }
++
++  // 投票：和 Signal 一样，每个人只算最后一次投票（voteCount 大的；一样大取时间新的），还在发送中的投票不算
++  function describePoll(p) {
++    if (!p || typeof p !== 'object' || typeof p.question !== 'string') return null;
++    var options = Array.isArray(p.options) ? p.options.map(function (o) {
++      return cleanText(typeof o === 'string' ? o : o && (o.text || o.title), 120);
++    }) : [];
++    var latest = {};
++    (Array.isArray(p.votes) ? p.votes : []).forEach(function (v) {
++      if (!v || v.sendStateByConversationId || !v.fromConversationId) return;
++      var cur = latest[v.fromConversationId];
++      if (!cur || v.voteCount > cur.voteCount || (v.voteCount === cur.voteCount && v.timestamp > cur.timestamp)) latest[v.fromConversationId] = v;
++    });
++    var counts = options.map(function () { return 0; }), voters = 0;
++    Object.keys(latest).forEach(function (k) {
++      var seen = {}, any = false;
++      (Array.isArray(latest[k].optionIndexes) ? latest[k].optionIndexes : []).forEach(function (i) {
++        if (!seen[i] && i >= 0 && i < counts.length) { seen[i] = 1; counts[i]++; any = true; }
++      });
++      if (any) voters++;
++    });
++    var lines = ['📊 投票：' + (cleanText(p.question, 300) || '（没有题目）')];
++    options.forEach(function (t, i) { lines.push('· ' + (t || '（空选项）') + '（' + counts[i] + ' 票）'); });
++    lines.push((p.allowMultiple ? '可多选 · ' : '') + voters + ' 人投了票 · ' +
++      (p.terminatedAt ? '投票已结束' : '要投票请在手机或 Signal 桌面端操作'));
++    return lines.join('\\n');
++  }
++
++  // 付款（MobileCoin）：kind 1 付款通知 / 2 请对方开通付款 / 3 已开通付款
++  function paymentNotice(p, incoming) {
++    if (!p || typeof p !== 'object') return null;
++    if (p.kind === 1) {
++      var amount = cleanText(p.amountMob, 40), note = cleanText(p.note, 200);
++      return '💳 ' + (incoming ? '收到一笔 Signal 付款' : '你发出了一笔 Signal 付款') + (amount ? '：' + amount + ' MOB' : '') +
++        '（金额和详情请在手机 Signal 上查看）' + (note ? '\\n备注：' + note : '');
++    }
++    if (p.kind === 2) return '💳 ' + (incoming ? '对方请你在 Signal 里开通付款功能（请在手机上操作）' : '你请对方开通 Signal 付款功能');
++    if (p.kind === 3) return '💳 ' + (incoming ? '对方已开通 Signal 付款功能' : '你已开通 Signal 付款功能');
++    return '💳 Signal 付款消息（请在手机 Signal 上查看）';
++  }
++
++  // 消息正文以外、要用文字说明的内容（名片、投票、礼物、付款、对动态的回应 / 回复）
++  function contentNotices(m, incoming) {
++    var out = [];
++    var contacts = contactLines(m.contact, incoming);
++    if (contacts) out.push(contacts);
++    var poll = describePoll(m.poll);
++    if (poll) out.push(poll);
++    if (m.giftBadge && typeof m.giftBadge === 'object') {
++      out.push('🎁 ' + (incoming ? '对方送了你一个 Signal 礼物徽章（请在手机 Signal 上打开领取）' : '你送出了一个 Signal 礼物徽章') +
++        (m.giftBadge.state === 'Failed' ? '（领取失败）' : ''));
++    }
++    var pay = m.payment ? paymentNotice(m.payment, incoming) : null;
++    if (pay) out.push(pay);
++    if (m.storyReaction && typeof m.storyReaction === 'object') {
++      var emoji = cleanText(m.storyReaction.emoji, 16);
++      out.push(incoming ? '对你的动态回应了 ' + (emoji || '一个表情') : '你回应了对方的动态 ' + (emoji || ''));
++    } else if (m.storyId) {
++      out.push(incoming ? '↩ 回复了你的动态' : '↩ 你回复了对方的动态');
++    }
++    return out;
++  }
++
++  // 系统消息里要显示的：置顶、结束投票（其余系统消息照旧不显示）
++  function systemNote(m) {
++    var who = function () {
++      var a = resolveAuthor(m.sourceServiceId || m.source);
++      return a ? (a.isMe ? '你' : a.title) : '对方';
++    };
++    if (m.type === 'pinned-message-notification') return { icon: '📌', text: who() + ' 置顶了一条消息' };
++    if (m.type === 'poll-terminate') {
++      var q = m.pollTerminateNotification ? cleanText(m.pollTerminateNotification.question, 120) : '';
++      return { icon: '📊', text: who() + ' 结束了投票' + (q ? '：' + q : '') };
++    }
++    return null;
++  }
++
++  // 置顶消息条：一句话说清是谁的什么消息
++  function pinPreview(m) {
++    if (m.deletedForEveryone) return '此消息已删除';
++    if (m.isViewOnce) return '阅后即焚媒体';
++    var text = cleanText(formatBody(m.body || '', m.bodyRanges).text, 120);
++    if (text) return text;
++    if (m.sticker) return (cleanText(m.sticker.emoji, 16) ? cleanText(m.sticker.emoji, 16) + ' ' : '') + '贴纸';
++    var a = Array.isArray(m.attachments) ? m.attachments[0] : null;
++    if (a) {
++      var ct = String(a.contentType || '');
++      return ct.indexOf('image/') === 0 ? '图片' : ct.indexOf('video/') === 0 ? '视频' : ct.indexOf('audio/') === 0 ? '语音' : '文件' + (a.fileName ? '：' + cleanText(a.fileName, 60) : '');
++    }
++    if (m.poll && typeof m.poll.question === 'string') return '投票：' + cleanText(m.poll.question, 100);
++    if (Array.isArray(m.contact) && m.contact.length) return '联系人名片';
++    return '消息';
++  }
++  function describePins(mbc, lookup, id) {
++    var list = mbc && Array.isArray(mbc.pinnedMessages) ? mbc.pinnedMessages : [];
++    var now = Date.now(), out = [];
++    list.forEach(function (p) {
++      if (!p || !p.messageId || (p.conversationId && p.conversationId !== id) || (p.expiresAt && p.expiresAt <= now)) return;
++      var m = lookup && lookup[p.messageId];
++      if (m && m.conversationId && m.conversationId !== id) return;
++      var author = '';
++      if (m) author = m.type === 'outgoing' ? '你' : (resolveAuthorTitle(m.sourceServiceId || m.source) || '对方');
++      out.push({ messageId: p.messageId, pinnedAt: Number(p.pinnedAt) || 0, expiresAt: p.expiresAt || null,
++        loaded: !!m, author: author, preview: m ? pinPreview(m) : '' });
++    });
++    out.sort(function (a, b) { return a.pinnedAt - b.pinnedAt; });
++    return out.slice(-3);
++  }
++
+   function formatMessage(m) {
+     if (!m) return null;
+     var direction = m.type === 'incoming' ? 'incoming'
+@@ -725,6 +868,14 @@ export const INSTALL_SCRIPT = `(function () {
+     // into the raw m.preview, so dropping an entry here would point the card's
+     // image request at the wrong one. A null entry renders as no card.
+     var preview = Array.isArray(m.preview) ? m.preview.map(describePreview) : [];
++    var sticker = direction === 'system' ? null : describeSticker(m.sticker);
++    var notices = direction === 'system' ? [] : contentNotices(m, direction === 'incoming');
++    // 保险：正文、附件、贴纸、说明、链接卡片都没有的消息（Signal 以后新加的消息类型也一样），
++    // 也要明确告诉用户对方发过东西，不能是一个空气泡
++    if (direction !== 'system' && !(formatted.text && formatted.text.trim()) && !attachments.length && !sticker &&
++        !notices.length && !preview.some(Boolean) && !m.deletedForEveryone && !m.isViewOnce && !m.isErased) {
++      notices.push('这条消息的内容网页端暂时显示不了，请在 Signal 桌面端或手机上查看。');
++    }
+     return {
+       id: m.id,
+       conversationId: m.conversationId,
+@@ -732,7 +883,9 @@ export const INSTALL_SCRIPT = `(function () {
+       type: m.type,
+       text: formatted.text,
+       call: describeCall(m),
+-      contentNotice: Array.isArray(m.contact) && m.contact.length ? '联系人名片 · 请在 Signal 桌面端查看详情' : null,
++      systemNote: direction === 'system' ? systemNote(m) : null,
++      sticker: sticker,
++      contentNotice: notices.length ? notices.join('\\n\\n') : null,
+       // Formatting only (mentions are already inlined into the text above), with
+       // offsets realigned to it.
+       bodyRanges: formatted.styles,
+@@ -929,10 +1082,15 @@ export const INSTALL_SCRIPT = `(function () {
+       var convRedux = s.conversations.conversationLookup[id];
+       if (convRedux && convRedux.id !== id) return { error: 'recipient-mismatch' };
+       var metrics = mbc && mbc.metrics ? mbc.metrics : null;
++      // media.44：置顶消息（Signal 8.x：messagesByConversation[id].pinnedMessages，被置顶的消息也放进了 messagesLookup）
++      var pinned = describePins(mbc, lookup, id), pinnedIds = {};
++      pinned.forEach(function (p) { pinnedIds[p.messageId] = true; });
++      messages.forEach(function (fm) { if (pinnedIds[fm.id]) fm.pinned = true; });
+       return {
+         conversation: convRedux ? formatConversation(convRedux)
+           : { id: id, title: (conv.getTitle ? conv.getTitle() : 'Unknown'), type: conv.get('type') },
+         messages: messages,
++        pinned: pinned,
+         sync: {caughtUp:sync492.caughtUp(conv,id),checkedAt:Date.now()},
+         oldestLoaded: ids.length ? ids[0] : null,
+         hasOlder: metrics ? (metrics.oldest && ids.length && metrics.oldest.id !== ids[0]) : false,
+@@ -972,6 +1130,7 @@ export const INSTALL_SCRIPT = `(function () {
+       if (kind === 'attachment') a = (m.attachments || [])[index];
+       else if (kind === 'preview') a = ((m.preview || [])[index] || {}).image;
+       else if (kind === 'quote') a = (((m.quote || {}).attachments || [])[0] || {}).thumbnail;
++      else if (kind === 'sticker') a = stickerMedia(m);
+       else return { ok: false, error: 'invalid-media-kind' };
+       if (thumbnail) a = a && a.thumbnail;
+       if (!a || a.pending || a.error || !a.path) return { ok: false, error: 'media-unavailable' };
+@@ -997,6 +1156,21 @@ export const INSTALL_SCRIPT = `(function () {
+       }
+     },
+ 
++    // media.44：贴纸图片。和附件一样的解密路径（sticker.data 就是一个普通附件）
++    getSticker: async function (messageId) {
++      try {
++        var lookup = window.reduxStore.getState().conversations.messagesLookup || {};
++        var m = lookup[messageId];
++        if (!m) return { ok: false, error: 'message-not-loaded' };
++        var a = stickerMedia(m);
++        if (!a) return { ok: false, error: 'no-sticker' };
++        if (a.error) return { ok: false, error: 'attachment-not-found' };
++        return await fetchMessageMedia(messageId, a);
++      } catch (e) {
++        return { ok: false, error: String(e) };
++      }
++    },
++
+     // The hero image of a link preview. Same decrypt path as any attachment —
+     // it *is* an ordinary v2 encrypted attachment, just hanging off
+     // message.preview[index].image instead of message.attachments[index].
+diff --git a/src/page-sync.js b/src/page-sync.js
+index 01c7090..b0ffa8d 100644
+--- a/src/page-sync.js
++++ b/src/page-sync.js
+@@ -75,7 +75,8 @@ export function installPageSync492(win, push) {
+     return {caughtUp:caughtUp(model,id),checkedAt:Date.now()};
+   }
+   function caughtUp(model,id){const p=sync.probes.get(id);return !behind(model,id)||!!p?.exhausted&&p.tail===tail(id).id&&p.marker===markerKey(model,id);}
+-  function changed(a,b){return a?.messageIds!==b?.messageIds||a?.metrics?.newest?.id!==b?.metrics?.newest?.id;}
++  // media.44：置顶 / 取消置顶 / 置顶到期也要刷新聊天（置顶消息条）
++  function changed(a,b){return a?.messageIds!==b?.messageIds||a?.metrics?.newest?.id!==b?.metrics?.newest?.id||a?.pinnedMessages!==b?.pinnedMessages;}
+   sync.unsubscribe=win.reduxStore.subscribe(()=>{
+     try{
+       const current=snapshot(),dirty=new Set();
+diff --git a/src/server.js b/src/server.js
+index 63dcd01..1bde031 100644
+--- a/src/server.js
++++ b/src/server.js
+@@ -767,6 +767,22 @@ const handler = async (req, res) => {
+       return serveBuffer(req, res, out.entry.buf, out.entry.contentType, key);
+     }
+ 
++    // /api/stickers/:messageId   media.44：贴纸图片
++    m = pathname.match(/^\/api\/stickers\/([^/]+)$/);
++    if (m && req.method === 'GET') {
++      const messageId = decodeURIComponent(m[1]);
++      // 和 'prev:' 'quote:' 一样：消息编号是 UUID，没有 ':'，不会和别的缓存键撞
++      const key = `sticker:${messageId}`;
++      const out = await messageMediaCache.load(key, () => bridge.mediaAccess(messageId, 'sticker', 0), () => bridge.getSticker(messageId));
++      if (out.error) {
++        const code = out.error === 'too-large' ? 413
++          : (out.error === 'pending' || out.error === 'no-path') ? 409
++          : 404;
++        return sendJson(res, code, { error: out.error });
++      }
++      return serveBuffer(req, res, out.entry.buf, out.entry.contentType, key);
++    }
++
+     // /api/link-preview/warm   { text }  -> start Signal fetching a preview for
+     // links in text the user is still typing. Fire-and-forget; the result waits
+     // in Signal's own slot until the send picks it up.
+diff --git a/test/chat-time-media30.test.mjs b/test/chat-time-media30.test.mjs
+index 43cb140..aab28af 100644
+--- a/test/chat-time-media30.test.mjs
++++ b/test/chat-time-media30.test.mjs
+@@ -60,7 +60,7 @@ test('actual timeline renderer updates bubble metadata and regrouping in place',
+  const ctx={Event,chatZones:zones,state:{activeId:'a'},renderedConversationId:'a',renderedMessageRows:new Map(),renderedDays:new Map(),
+   $:s=>s==='#messagesInner'?inner:older,el:(tag,props)=>({textContent:props.text}),messageContentSignature:()=>'',messageStructureSignature:()=>'',messageMetaSignature:()=>'',messageReactionSignature:()=>'',
+   rowHasSelection492:()=>false,messageMetaEl:m=>zones.clock('a').time(m.timestamp),messageRow:m=>{const row={time:zones.clock('a').time(m.timestamp),querySelector(){return{replaceWith(newTime){row.time=newTime;}}}};return row;},
+-  updateMessageGrouping(){},reconcileMessageNodes:(node,desired)=>node.childNodes=desired,disposeMessageRow(){}};
++  updateMessageGrouping(){},renderPinnedBar(){},reconcileMessageNodes:(node,desired)=>node.childNodes=desired,disposeMessageRow(){}};
+  vm.createContext(ctx);vm.runInContext(code.slice(code.indexOf('let renderedAsGroup'),code.indexOf('// Stops an in-flight'))+';this.draw=renderMessages;',ctx);
+  zones.receive('a','UTC',1);ctx.draw({messages,hasOlder:true});const first=ctx.renderedMessageRows.get('m1').row;
+  assert.equal(ctx.renderedDays.size,2);assert.equal(first.time,'23:50');
+diff --git a/test/message-kinds-media44.test.mjs b/test/message-kinds-media44.test.mjs
+new file mode 100644
+index 0000000..f0c4dfb
+--- /dev/null
++++ b/test/message-kinds-media44.test.mjs
+@@ -0,0 +1,183 @@
++// media.44：对方发来的贴纸、投票、礼物徽章、付款、对动态的回应、置顶消息，网页端都要看得到；
++// 认不出的消息也要明确提示，不能是一个空气泡。用生产的 INSTALL_SCRIPT 在模拟的 Signal 桌面端里跑（数据全是虚构的）。
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import vm from 'node:vm';
++import fs from 'node:fs';
++import { INSTALL_SCRIPT } from '../src/page-api.js';
++import { messageContentSignature, messageMetaSignature } from '../public/message-render.js';
++
++function page(messages, { pinned = [], extra = {} } = {}) {
++  const people = { alice: { id: 'alice', title: 'Alice' }, me: { id: 'me', title: 'Me', isMe: true } };
++  const conv = { id: 'a', get: () => 0, getTitle: () => 'Alice' };
++  const lookup = { ...Object.fromEntries(messages.map((m) => [m.id, m])), ...extra };
++  const state = { conversations: {
++    messagesLookup: lookup,
++    messagesByConversation: { a: { messageIds: messages.map((m) => m.id), pinnedMessages: pinned } },
++    conversationLookup: { a: { id: 'a' }, alice: people.alice, me: people.me },
++  } };
++  const fetched = [];
++  const window = {
++    reduxStore: { getState: () => state, subscribe: () => () => {} },
++    ConversationController: {
++      get: (id) => (id === 'a' ? conv : people[id] ? { id, getTitle: () => people[id].title } : null),
++      getOurConversationId: () => 'me',
++    },
++  };
++  const ctx = { window, setTimeout, console, btoa: (s) => Buffer.from(s, 'binary').toString('base64'),
++    fetch: async (url) => { fetched.push(url); return { ok: true, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer }; } };
++  vm.createContext(ctx);
++  vm.runInContext(INSTALL_SCRIPT, ctx);
++  return { api: window.__sb, fetched };
++}
++const msg = (id, extra = {}) => ({ id, type: 'incoming', conversationId: 'a', sourceServiceId: 'alice', sent_at: 1000, body: '', attachments: [], ...extra });
++const read = async (rows, opts) => {
++  const { api } = page(rows, opts);
++  const r = await api.getMessages('a', { peek: true });
++  assert.equal(r.error, undefined, JSON.stringify(r));
++  return r;
++};
++const byId = (r, id) => r.messages.find((m) => m.id === id);
++
++test('stickers are shown as images (or say they are still downloading) instead of an empty bubble', async () => {
++  const sticker = (data) => ({ packId: 'p', stickerId: 1, packKey: 'k', emoji: '😀', data });
++  const r = await read([
++    msg('ready', { sticker: sticker({ path: 'ab/cd', version: 2, localKey: 'LK', size: 3, width: 512, height: 512 }) }),
++    msg('pending', { sticker: sticker({ pending: true }) }),
++    msg('nodata', { sticker: { packId: 'p', stickerId: 2, packKey: 'k' } }),
++    msg('failed', { sticker: sticker({ error: true }) }),
++  ]);
++  assert.deepEqual({ ...byId(r, 'ready').sticker }, { emoji: '😀', width: 512, height: 512, ready: true, failed: false });
++  assert.equal(byId(r, 'ready').contentNotice, null, 'a sticker needs no extra notice');
++  assert.equal(byId(r, 'pending').sticker.ready, false);
++  assert.equal(byId(r, 'nodata').sticker.ready, false);
++  assert.equal(byId(r, 'failed').sticker.failed, true);
++  assert.doesNotMatch(JSON.stringify(r), /packKey|"k"|LK/, 'sticker keys never leave Signal');
++});
++
++test('sticker bytes come through the same decrypt path as attachments, typed image/webp by default', async () => {
++  const rows = [msg('s', { sticker: { packId: 'p', stickerId: 1, packKey: 'k', data: { path: 'ab/cd', version: 2, localKey: 'LK', size: 3 } } }),
++    msg('p', { sticker: { packId: 'p', stickerId: 1, packKey: 'k', data: { pending: true } } })];
++  const { api, fetched } = page(rows);
++  const access = api.mediaAccess('s', 'sticker', 0);
++  assert.equal(access.ok, true);
++  const out = await api.getSticker('s');
++  assert.equal(out.ok, true);
++  assert.equal(out.contentType, 'image/webp');
++  assert.equal(out.base64, 'AQID');
++  assert.equal(fetched[0], 'attachment://v2/ab/cd?size=3&key=LK&contentType=image%2Fwebp');
++  assert.equal(api.mediaAccess('p', 'sticker', 0).ok, false);
++  assert.equal((await api.getSticker('p')).ok, false);
++  assert.equal((await api.getSticker('missing')).ok, false);
++});
++
++test('gift badges, payments, story reactions and story replies say what was sent', async () => {
++  const r = await read([
++    msg('gift', { giftBadge: { state: 'Unopened', level: 100, expiration: 1, id: undefined, receiptCredentialPresentation: 'x' } }),
++    msg('pay', { payment: { kind: 1, note: 'thanks', amountMob: '1.5' } }),
++    msg('ask', { type: 'outgoing', payment: { kind: 2 } }),
++    msg('react', { storyReaction: { emoji: '❤️', targetAuthorAci: 'me', targetTimestamp: 1 } }),
++    msg('reply', { storyId: 'story-1', body: 'nice' }),
++  ]);
++  assert.match(byId(r, 'gift').contentNotice, /礼物徽章/);
++  assert.match(byId(r, 'pay').contentNotice, /收到一笔 Signal 付款：1\.5 MOB/);
++  assert.match(byId(r, 'pay').contentNotice, /备注：thanks/);
++  assert.match(byId(r, 'ask').contentNotice, /你请对方开通/);
++  assert.match(byId(r, 'react').contentNotice, /对你的动态回应了 ❤️/);
++  assert.equal(byId(r, 'reply').text, 'nice');
++  assert.match(byId(r, 'reply').contentNotice, /回复了你的动态/);
++});
++
++test('polls show the question, options and votes counted the way Signal counts them', async () => {
++  const votes = [
++    { fromConversationId: 'x', optionIndexes: [0], voteCount: 1, timestamp: 1 },
++    { fromConversationId: 'x', optionIndexes: [1], voteCount: 2, timestamp: 2 }, // x changed their vote: only the latest counts
++    { fromConversationId: 'y', optionIndexes: [1, 1], voteCount: 1, timestamp: 3 }, // duplicate index counts once
++    { fromConversationId: 'me', optionIndexes: [0], voteCount: 1, timestamp: 4, sendStateByConversationId: {} }, // still sending
++  ];
++  const r = await read([
++    msg('poll', { poll: { question: 'Lunch?', options: ['Pizza', 'Sushi'], allowMultiple: false, votes } }),
++    msg('ended', { poll: { question: 'Done?', options: ['Yes'], allowMultiple: true, terminatedAt: 5 } }),
++  ]);
++  const text = byId(r, 'poll').contentNotice;
++  assert.match(text, /投票：Lunch\?/);
++  assert.match(text, /Pizza（0 票）/);
++  assert.match(text, /Sushi（2 票）/);
++  assert.match(text, /2 人投了票/);
++  assert.match(byId(r, 'ended').contentNotice, /可多选/);
++  assert.match(byId(r, 'ended').contentNotice, /投票已结束/);
++});
++
++test('contact cards are announced without exposing the card (existing privacy rule)', async () => {
++  const r = await read([msg('card', { contact: [{ name: { givenName: 'PRIVATE_NAME' }, number: [{ value: 'PRIVATE_PHONE', type: 1 }] }] })]);
++  assert.match(byId(r, 'card').contentNotice, /对方发来一张联系人名片/);
++  assert.doesNotMatch(JSON.stringify(r), /PRIVATE_/);
++});
++
++test('anything else with nothing to show says so; deleted, view-once and ordinary messages are left alone', async () => {
++  const r = await read([
++    msg('unknown', { someFutureFeature: { x: 1 } }),
++    msg('blank', { body: '   ' }),
++    msg('deleted', { deletedForEveryone: true }),
++    msg('once', { isViewOnce: true }),
++    msg('text', { body: 'hello' }),
++    msg('photo', { attachments: [{ contentType: 'image/png', path: 'p', size: 1 }] }),
++  ]);
++  for (const id of ['unknown', 'blank']) assert.match(byId(r, id).contentNotice, /网页端暂时显示不了.*Signal 桌面端或手机/, id);
++  for (const id of ['deleted', 'once', 'text', 'photo']) assert.equal(byId(r, id).contentNotice, null, id);
++  assert.equal(byId(r, 'text').sticker, null);
++});
++
++test('pin and poll-ended notices appear in the chat; other system messages stay hidden', async () => {
++  const r = await read([
++    msg('pin1', { type: 'pinned-message-notification', pinMessage: { targetAuthorAci: 'alice', targetSentTimestamp: 1 } }),
++    msg('pin2', { type: 'pinned-message-notification', sourceServiceId: 'me', pinMessage: { targetAuthorAci: 'alice', targetSentTimestamp: 1 } }),
++    msg('end', { type: 'poll-terminate', pollTerminateNotification: { question: 'Lunch?', pollTimestamp: 1 } }),
++    msg('group', { type: 'group-v2-change' }),
++  ]);
++  assert.deepEqual({ ...byId(r, 'pin1').systemNote }, { icon: '📌', text: 'Alice 置顶了一条消息' });
++  assert.equal(byId(r, 'pin2').systemNote.text, '你 置顶了一条消息');
++  assert.equal(byId(r, 'end').systemNote.text, 'Alice 结束了投票：Lunch?');
++  assert.equal(byId(r, 'group').systemNote, null);
++  for (const id of ['pin1', 'end']) assert.equal(byId(r, id).contentNotice, null, 'system notices are not message bubbles');
++});
++
++test('pinned messages: newest last, at most three, expired ones dropped, pinned rows marked', async () => {
++  const now = Date.now();
++  const rows = [msg('t1', { body: 'hello' }), msg('t2', { type: 'outgoing', attachments: [{ contentType: 'image/png' }] }), msg('t3', { body: 'plain' })];
++  const pinned = [
++    { id: 1, conversationId: 'a', messageId: 't2', pinnedAt: 200, expiresAt: null },
++    { id: 2, conversationId: 'a', messageId: 't1', pinnedAt: 100, expiresAt: now + 60000 },
++    { id: 3, conversationId: 'a', messageId: 't3', pinnedAt: 300, expiresAt: now - 1000 },
++    { id: 4, conversationId: 'a', messageId: 'old', pinnedAt: 50, expiresAt: null },
++    { id: 5, conversationId: 'a', messageId: 'notloaded', pinnedAt: 400, expiresAt: null },
++    { id: 6, conversationId: 'b', messageId: 't3', pinnedAt: 500, expiresAt: null },
++  ];
++  const r = await read(rows, { pinned, extra: { old: msg('old', { body: 'early pin' }) } });
++  assert.deepEqual([...r.pinned].map((p) => p.messageId), ['t1', 't2', 'notloaded']);
++  const [p1, p2, p3] = r.pinned;
++  assert.equal(p1.author, 'Alice'); assert.equal(p1.preview, 'hello'); assert.equal(p1.loaded, true);
++  assert.equal(p2.author, '你'); assert.equal(p2.preview, '图片');
++  assert.equal(p3.loaded, false);
++  assert.equal(byId(r, 't1').pinned, true);
++  assert.equal(byId(r, 't2').pinned, true);
++  assert.equal(byId(r, 't3').pinned, undefined, 'an expired pin is not marked');
++  const none = await read([msg('x', { body: 'hi' })]);
++  assert.deepEqual([...none.pinned], []);
++});
++
++test('the page redraws when a sticker finishes downloading or a message is pinned', () => {
++  const base = { id: 'm', direction: 'incoming', type: 'incoming', text: '' };
++  assert.notEqual(messageContentSignature({ ...base, sticker: { ready: false } }), messageContentSignature({ ...base, sticker: { ready: true } }));
++  assert.notEqual(messageMetaSignature({ status: null, timestamp: 1 }), messageMetaSignature({ status: null, timestamp: 1, pinned: true }));
++  const sync = fs.readFileSync(new URL('../src/page-sync.js', import.meta.url), 'utf8');
++  assert.match(sync, /a\?\.pinnedMessages!==b\?\.pinnedMessages/, 'pinning or unpinning must refresh the open chat');
++});
++
++test('the sticker image route is served read-only through the media cache', () => {
++  const server = fs.readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
++  const bridge = fs.readFileSync(new URL('../src/bridge.js', import.meta.url), 'utf8');
++  assert.match(server, /\/\^\\\/api\\\/stickers\\\/\(\[\^\/\]\+\)\$\//);
++  assert.match(server, /bridge\.mediaAccess\(messageId, 'sticker', 0\), \(\) => bridge\.getSticker\(messageId\)/);
++  assert.match(bridge, /'getQuoteThumbnail', 'getSticker'/);
++});

@@ -3,6 +3,9 @@ name: build
 on:
   push:
     branches: [ main, migration/full-stability-installer ]
+  # 合进正式分支之前先完整编一遍、跑全部测试（不发布）：修复分支上的问题在合并前就能发现
+  pull_request:
+    branches: [ migration/full-stability-installer ]
   workflow_dispatch:
 
 # 编好的安装包发到仓库的 Releases（不占 Actions 的存储额度）
@@ -11,7 +14,7 @@ permissions:
 
 # 连着推了好几次时只编最新的那一次（旧的那次直接取消），免得先推的后编完、把旧安装包标成“最新”
 concurrency:
-  group: build-main
+  group: ${{ github.event_name == 'pull_request' && format('build-pr-{0}', github.event.pull_request.number) || 'build-main' }}
   cancel-in-progress: true
 
 jobs:
@@ -23,7 +26,7 @@ jobs:
       # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
       - uses: actions/checkout@v4
         with:
-          ref: 552f95d27cf41c6c192ec0affc0998c5eb7dd11d
+          ref: 0e44150535daa3aa74259f4ec14c253b80ea81cf
           path: payload
 
       - name: Record source and payload provenance
@@ -163,6 +166,7 @@ jobs:
           Get-Item signer-publish/BeyondLicenseSigner.exe | Format-List Name, Length
 
       - name: Release
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
