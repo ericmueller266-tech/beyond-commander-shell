@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
-  PAYLOAD_REF: 025f49a1663213a281fb13a24151ec3802c5b041
+  PAYLOAD_REF: 71b3a243ed3f6695dec7a225aee812d94bba33bd
 
 jobs:
   # 真浏览器里的端到端检查：没通过就不编安装包、不发布
@@ -89,6 +89,15 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.408'
+
+      # 弹窗盖着显示区时，别的程序的浏览器窗口自己冒出来也挡不住弹窗（设置页 / 添加窗口被刚打开的浏览器盖住）
+      - name: Test dialogs stay above browser windows
+        shell: pwsh
+        run: |
+          dotnet build tests/dialogcover/DialogCoverTest.csproj -c Release -o dialogcover-out
+          $p = Start-Process dialogcover-out/DialogCoverTest.exe -PassThru -Wait
+          Get-Content dialogcover-out/dialogcover-result.txt
+          if ($p.ExitCode -ne 0) { throw "dialog cover test failed ($($p.ExitCode))" }
 
       # 本机数据加密（Windows DPAPI）：加密、解密、旧版明文兼容、坏文件拒绝
       - name: Test local data encryption

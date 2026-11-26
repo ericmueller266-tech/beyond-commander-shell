@@ -6,7 +6,7 @@ namespace BeyondShell;
 // main.js 第 2438~2640 行：Chrome 分身——私有管道启动并装补丁（谷歌 137+ 不再支持 --load-extension）
 internal static partial class Core
 {
-    sealed class OpenOpts { public bool quiet, restoring; }
+    sealed class OpenOpts { public bool quiet, restoring, fresh; }   // fresh：刚新建的分身（等工作台加载好再露出来）
 
     // 重新载入一个标签页（恢复出来的网页比翻译补丁先加载，重载一次补丁才生效）
     static async Task reloadTarget(Cdp pipe, string targetId)
@@ -121,6 +121,7 @@ internal static partial class Core
         if (!ordinary) p.pipe = Cdp.ForPipe(child);
         TaskCompletionSource windowHandled = null;
         if (ordinary && opts.restoring) { windowHandled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); p.finishRestore = () => windowHandled.TrySetResult(); }
+        p.freshWorkbench = opts.fresh && !ordinary;
         pending.Add(p); push();
         if (!opts.quiet) toast($"正在启动 Chrome 分身「{name}」…");
         bool exited = false;

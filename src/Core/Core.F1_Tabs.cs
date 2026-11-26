@@ -205,7 +205,7 @@ internal static partial class Core
             e => log("window group apply error", e.Message));
         placementQueue = new PlacementQueue(
             member => !quitting && tabs.Contains(member.tab) && activeTab() == member.tab &&
-                !awaitingHostRect && member.epoch == hostLayoutEpoch && !member.tab.parked && !member.tab.deferred && !overlay && !themeSyncBusy && !away() &&
+                !awaitingHostRect && member.epoch == hostLayoutEpoch && !member.tab.parked && !member.tab.deferred && !overlay && !themeSyncBusy && !away() && !(member.reveal && held(member.tab)) &&
                 member.pid != 0 && W.IsWindow(member.hwnd) && win32.pid(member.hwnd) == member.pid,
             (member, frame) =>
             {
