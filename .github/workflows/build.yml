@@ -111,6 +111,12 @@ jobs:
         shell: powershell
         run: ./tests/setup-close-title.ps1
 
+      # 升级 / 卸载前接管正在运行的 Signal 账号：同时开着两个以上账号、卸载后 Signal 网页端还在跑、卸载时先停掉。
+      # 和安装包一样用 Windows PowerShell 5.1 跑（两个以上账号时出错的就是 5.1 读 JSON 数组的毛病）
+      - name: Test Signal web takeover during setup and uninstall
+        shell: powershell
+        run: ./tests/bridge-upgrade-accounts.ps1
+
       # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET。
       # ReadyToRun：编译时就把代码翻成机器码，第一次点某个功能时不用现场编译（第一次右键、第一次打开某个弹窗不再顿一下）
       - name: Publish
