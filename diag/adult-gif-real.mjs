@@ -19,3 +19,11 @@ for (const src of ['ph']) {
   const ids = new Set(a.results.map((x) => x.id));
   console.log(src, 'page2', JSON.stringify({ p1: a.results.length, p2: b.results.length, repeated: b.results.filter((x) => ids.has(x.id)).length, more1: a.more }));
 }
+// 页面本身是什么（被屏蔽 / 年龄验证 / 正常）
+const PH = { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36', accept: 'text/html', cookie: 'age_verified=1; accessAgeDisclaimerPH=1; platform=pc', referer: 'https://www.pornhub.com/' };
+for (const u of ['https://www.pornhub.com/gifs?page=1', 'https://www.pornhub.com/gifs/search?search=kissing&page=1']) {
+  try { const r = await fetch(u, { headers: PH }); const h = await r.text();
+    console.log('ph page', JSON.stringify({ u: u.replace('https://www.pornhub.com', ''), status: r.status, final: r.url.replace('https://www.pornhub.com', ''), len: h.length, mp4: (h.match(/data-mp4="/g) || []).length,
+      showing: (/Showing\s+\d+\s*-\s*\d+\s+of\s+[\d,]+/i.exec(h) || [''])[0], heads: [...h.matchAll(/<h[12][^>]*>([\s\S]{0,100}?)<\/h[12]>/g)].map((x) => x[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(5, 9) }));
+  } catch (e) { console.log('ph page error', e.message); }
+}
