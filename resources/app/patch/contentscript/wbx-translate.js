@@ -333,16 +333,22 @@ function translationChecks(original, translated, language='en') {
  const before=tokens(source), after=tokens(target);
  if(JSON.stringify(before)!==JSON.stringify(after))warnings.push('币种或计量单位可能变化，请核对金额和单位');
  if (/[\p{Script=Han}]/u.test(source)) {
-  const sourceNegative=/不能|不可|不可以|不允许|不支持|无法|無法|不行|不发|不發|不会|不會|不用|不要|不需要|不接受|不想|不喜欢|不喜歡|不方便|不能够|没有办法|没(?:有|法|收到|发|付)|沒(?:有|法|收到|發|付)|尚未|还未|還未|未能|未发|未付|还没|還沒/.test(source);
+  // 带“不 / 没”但意思是肯定的说法（迫不及待、忍不住、不客气…），英文里带 not / can't 但意思是肯定的（can't wait、no problem…）：
+  // 先去掉再比，不然“我已经迫不及待…”→“I can't wait…”也会被当成“否定变了”误弹核对
+  const plainSource=source.replace(/迫不及待|迫不急待|等不及|忍不住|不得不|不错|不錯|不客气|不客氣|不用谢|不用謝|不好意思|差不多|了不起|不见不散|不見不散|没关系|沒關係|没事|沒事|不管怎样|无论如何/g,'');
+  const plainTarget=target.replace(/\b(?:can(?:no|')?t|cannot|couldn['’]t) wait\b|\bcan['’]?t help\b|\bno (?:problem|worries|doubt)\b|\bnot (?:only|bad|at all)\b|\bnever mind\b|\bno matter\b|\bnothing but\b/gi,'');
+  const sourceNegative=/不能|不可|不可以|不允许|不支持|无法|無法|不行|不发|不發|不会|不會|不用|不要|不需要|不接受|不想|不喜欢|不喜歡|不方便|不能够|没有办法|没(?:有|法|收到|发|付)|沒(?:有|法|收到|發|付)|尚未|还未|還未|未能|未发|未付|还没|還沒/.test(plainSource);
   const patterns={en:/\b(?:not|no|never|cannot|unable|without|unavailable|impossible)\b|n['’]t\b/i,
    ja:/ない|なく|なかった|ません|不能|不可|無理|できず|出来ず|未発送|未払い/u,
    es:/\b(?:no|nunca|sin|imposible)\b/i, fr:/\b(?:pas|jamais|aucun|sans|impossible)\b/i,
    de:/\b(?:nicht|nie|kein\w*|unmöglich)\b/i,pt:/\b(?:não|nunca|sem)\b/iu};
   const neg=patterns[language];
-  if(language==='en' && /已经|已經|已(?:发货|發貨|寄出|付款|支付|收到|到货|到貨)/.test(source) &&
-     /\b(?:will|shall|going to|not yet)\b/i.test(target)) warnings.push('原文提到已完成，译文可能变成将来或尚未完成');
-  const sourceAffirmative=/可以|能够|能夠|已经|已經|愿意|願意|没问题|沒問題/.test(source);
-  if(neg&&((sourceNegative&&!neg.test(target))||(!sourceNegative&&sourceAffirmative&&neg.test(target)&&!(/没问题|沒問題/.test(source)&&/no problem/i.test(target)))))warnings.push('能否、否定或完成状态可能变化，请核对双方表达的意思');
+  // “已完成”要是真说一件事办完了（已发货、已经付款了…）；“我已经迫不及待…”这种不算。译文里有过去式 / 完成式就不弹
+  const doneVerb='(?:发货|發貨|寄出|发出|發出|付款|支付|付了|收到|到货|到貨|完成|处理|處理|退款|退了|发了|發了|寄了|安排|下单|下單)';
+  if(language==='en' && new RegExp('已'+doneVerb+'|已经.{0,6}?'+doneVerb+'|已經.{0,6}?'+doneVerb+'|已经[^，。！？,.!?]{0,8}了|已經[^，。！？,.!?]{0,8}了').test(plainSource) &&
+     /\b(?:will|shall|going to|not yet)\b/i.test(target) && !/\b(?:already|has|have|had|was|were|did|\w+ed)\b/i.test(target)) warnings.push('原文提到已完成，译文可能变成将来或尚未完成');
+  const sourceAffirmative=/可以|能够|能夠|已经|已經|愿意|願意|没问题|沒問題/.test(plainSource);
+  if(neg&&((sourceNegative&&!neg.test(plainTarget))||(!sourceNegative&&sourceAffirmative&&neg.test(plainTarget)&&!(/没问题|沒問題/.test(source)&&/no problem/i.test(target)))))warnings.push('能否、否定或完成状态可能变化，请核对双方表达的意思');
  }
  if(source.trim()===target.trim())warnings.push('译文与原文相同，请核对是否无需翻译');
  if(language==='ja' && /[\p{Script=Han}\u2E80-\u2FDF\u3001-\u3003\u3005-\u3011\u3014-\u301F\u3030\u303D\u3100-\u312F\u31A0-\u31BF\u31C0-\u31EF\uFE10-\uFE1F\uFE30-\uFE6F\uFF01-\uFF60]/u.test(target))warnings.push('日语译文使用汉字或共用标点，请确认这是要发送的日文');
