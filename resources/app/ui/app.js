@@ -1392,6 +1392,39 @@ function noticeCard(icon, title, lead, points) {
     lead ? el('p', { class: 'nt-lead', text: lead }) : null,
     el('ul', { class: 'nt-list' }, ...points.map(([b, t]) => el('li', {}, el('b', { text: b }), el('span', { text: t })))));
 }
+async function showStarterGuide(first = false) {
+  const sample = el('p', { class: 'nt-foot', 'aria-live': 'polite', text: '示例消息：When can you ship?' });
+  const reveal = btn('查看示例译文', () => {
+    sample.textContent = 'When can you ship?　你们什么时候能发货？';
+    reveal.disabled = true;
+  });
+  const body = el('div', { class: 'notice' },
+    noticeCard('diff', '打开聊天窗口', null, [
+      ['有窗口', '在首页“全部窗口”里打开已有窗口，进入聊天网页。'],
+      ['第一次用', '点“添加窗口”，选择要使用的浏览器，再登录聊天账号。'],
+    ]),
+    noticeCard('chat', '读懂对方的消息', null, [
+      ['看气泡', '在支持翻译的聊天页，开启消息翻译后，译文会出现在消息旁。'],
+    ]),
+    sample, reveal,
+    noticeCard('chat', '用中文写回复', null, [
+      ['选语言', '在翻译设置的“当前聊天发送语言”里选择对方使用的语言。'],
+      ['看译文', '默认“拦中文”模式下，输入中文后按回车开始翻译。首次练习可以用自己的测试聊天。'],
+    ]),
+    el('p', { class: 'nt-foot', text: '以后可以在“设置 → 帮助 → 新手引导”里再看。' }));
+  const action = await openModal('新手引导', body, [
+    btn(first ? '跳过' : '关闭', () => closeModal(null)),
+    btn('使用须知', () => closeModal('notice')),
+    btn('回到首页', () => closeModal('home'), 'primary'),
+  ], true);
+  if (first) {
+    if (S) S.noticeVersion = NOTICE_VERSION;
+    try { await api.noticeSeen?.(NOTICE_VERSION); } catch {}
+  }
+  if (action === 'notice') await showNotice();
+  if (action === 'home') $('btnHome')?.click();
+}
+
 async function showNotice(first = false) {
   const body = el('div', { class: 'notice' },
     el('p', { class: 'nt-intro', text: first ? '欢迎使用出海指挥舱。开始之前花一分钟看看下面三点，用起来会更顺手。' : '出海指挥舱和其他翻译器的区别、指纹隔离和 Signal 的用法。' }),
@@ -1426,7 +1459,7 @@ function maybeNotice(s) {
   const tryShow = () => {
     if (!S || S.noticeVersion >= NOTICE_VERSION) return;
     if (S.locked || !$('modalRoot').hidden) return setTimeout(tryShow, 1500);
-    showNotice(true);
+    showStarterGuide(true);
   };
   setTimeout(tryShow, 2600);
 }
@@ -1476,6 +1509,7 @@ async function settings() {
   const v = await openModal('设置', [
     await versionSection(),
     el('div', { class: 'set-sec' }, el('h4', { text: '帮助' }),
+      el('div', { class: 'setrow' }, el('b', { text: '新手引导' }), btn('打开引导', () => closeModal('guide'))),
       el('div', { class: 'setrow' }, el('b', { text: '使用须知' }), btn('查看', () => closeModal('notice')),
         el('small', { text: '指挥舱和其他翻译器的区别、为什么用 AdsPower 和比特做指纹隔离、Signal 怎么用。' }))),
     el('div', { class: 'set-sec' }, el('h4', { text: '外观' }),
@@ -1515,7 +1549,8 @@ async function settings() {
       el('div', { class: 'setrow' }, el('b', { text: '导出诊断包' }), btn('导出…', () => closeModal('diag')),
         el('small', { text: '把日志摘要、版本号、各浏览器状态打成一个文件，遇到问题时发给客服。不含密钥、PIN、聊天内容和客户资料。' }))),
   ], [btn('完成', () => closeModal(null), 'primary')], true);
-  if (v === 'notice') showNotice(false);
+  if (v === 'guide') showStarterGuide();
+  else if (v === 'notice') showNotice(false);
   else if (v === 'lockSet') lockDialog('set');
   else if (v === 'lockChange') lockDialog('change');
   else if (v === 'lockOff') lockDialog('off');
