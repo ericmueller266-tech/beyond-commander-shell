@@ -431,6 +431,24 @@ try {
 const SC_EDIT = '[contenteditable]:not([contenteditable="false"]),textarea,[role="textbox"],input:not([type]),input[type="text"]';
 const SC_MSG = '已禁止发送：翻译没有识别到这个聊天输入框，可能是网站改版了。为防止中文原文直接发给客户，请先更新翻译器到最新版本。';
 const scHint = el => ['aria-label', 'aria-placeholder', 'placeholder', 'data-placeholder', 'title', 'data-testid', 'name'].map(k => el.getAttribute(k) || '').join(' ');
+// 登录 / 关联设备的页面（扫码、输入手机号、输入配对码）上没有聊天，只有手机号这种框。以前把手机号框当成
+// “认不出的聊天输入框”整个锁住：号码打不进去、Next 点不了，还弹“WhatsApp 可能改版了”“聊天保护尚未就绪”。
+// WhatsApp：登录相关的网址（/login 等），或者页面上聊天界面一样都没有（聊天列表、打开的聊天、可编辑的输入区）——
+// 网站改版、认不出聊天输入框时照样拦：聊天页上总有聊天列表或可编辑的输入区。
+const SC_CHAT_UI = '#side,#pane-side,#main,[data-testid="chat-list"],[aria-label="Chat list" i],[aria-label="聊天列表"],' +
+    '[contenteditable]:not([contenteditable="false"]),textarea,[role="textbox"]';
+function scLoginPage() {
+    if (location.hostname !== 'web.whatsapp.com') return false;
+    if (/^\/(?:login|link|landing|code)(?:[/?#]|$)/i.test(location.pathname)) return true;
+    for (const el of document.querySelectorAll(SC_CHAT_UI)) if (!adapter.owned(el)) return false;   // 指挥舱自己的面板不算
+    return true;
+}
+// 手机号、验证码这种框（任何网站）：聊天输入框不会是这样
+const SC_AUTH = /phone|手机|手機|电话|電話|telephone|\btel\b|mobile number|verification|验证码|驗證碼|one[- ]time|passcode/i;
+function scAuthField(el) {
+    const mode = (el.getAttribute('inputmode') || '').toLowerCase(), auto = (el.getAttribute('autocomplete') || '').toLowerCase();
+    return mode === 'tel' || mode === 'numeric' || /(?:^|\s)(?:tel|one-time-code)/.test(auto) || SC_AUTH.test(scHint(el));
+}
 function scBox(target) {
     if (!adapter.active() && !popupSurface()) return null;
     const n = target?.nodeType === 1 ? target : target?.parentElement;
@@ -439,6 +457,7 @@ function scBox(target) {
     if (adapter.editorAt(el) || popupEditorAt(el)) return null; // 已被翻译接管，正常流程
     if (!el.isConnected || !el.getClientRects().length) return null;
     if (el.closest('[role="search"],#side,#pane-side,#conversationList,[data-testid="chat-list"],nav')) return null;
+    if (scAuthField(el) || scLoginPage()) return null;
     const h = scHint(el);
     if (/search|搜索|搜尋|comment|评论|評論|feedback|反馈|反饋|recipient|收件人|subject|主题|e-?mail|password|密码/i.test(h)) return null;
     if (popupSurface() && !el.closest('[role="dialog"]')) return null;
