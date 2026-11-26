@@ -4,18 +4,18 @@ function ConvertTo-BTPart([string]$value) {
 }
 function Get-BTWorkspace($value) {
     if (-not $value -or $value.profileId -isnot [string] -or $value.partitionId -isnot [string] -or $value.identityId -isnot [string] -or
-        $value.profileId.Length -lt 1 -or $value.profileId.Length -gt 256 -or $value.partitionId.Length -gt 256 -or $value.identityId.Length -gt 256) { throw '工作区信息无效，请从翻译器工作台进入 Signal。' }
+        $value.profileId.Length -lt 1 -or $value.profileId.Length -gt 256 -or $value.partitionId.Length -gt 256 -or $value.identityId.Length -gt 256) { throw '这个窗口的信息不完整，请从指挥舱工作台重新打开 Signal。' }
     $scope = 'bt49:' + (ConvertTo-BTPart $value.profileId) + ':' + (ConvertTo-BTPart $value.partitionId)
-    if ($value.scope -cne $scope) { throw '工作区标识不匹配，未更改账号。' }
+    if ($value.scope -cne $scope) { throw '窗口标识对不上，账号没有改动。' }
     $label = [string]$value.label
     if ($label.Length -gt 120) { $label = $label.Substring(0,120) }
     return [pscustomobject]@{ version=1; scope=$scope; profileId=$value.profileId; identityId=$value.identityId; partitionId=$value.partitionId; label=$label }
 }
 function Get-BTBound($workspace) {
     $found = @(Get-Accounts | Where-Object { $_.btWorkspace -and $_.btWorkspace.scope -ceq $workspace.scope })
-    if ($found.Count -gt 1) { throw '当前工作区关联了多个账号，请在账号管理中检查；未自动切换账号。' }
+    if ($found.Count -gt 1) { throw '这个窗口绑定了多个 Signal 账号，请在账号管理里检查；没有自动切换账号。' }
     if ($found.Count -eq 1) {
-        if ($found[0].btWorkspace.profileId -cne $workspace.profileId -or $found[0].btWorkspace.partitionId -cne $workspace.partitionId) { throw '账号工作区记录不一致。' }
+        if ($found[0].btWorkspace.profileId -cne $workspace.profileId -or $found[0].btWorkspace.partitionId -cne $workspace.partitionId) { throw '账号和窗口的绑定记录对不上，请在账号管理里检查。' }
         return $found[0]
     }
     return $null
@@ -46,11 +46,11 @@ function Invoke-BTWorkspace($body) {
             if (-not $account) { $name = New-Account $workspace; $account = Get-BTBound $workspace }
         }
         'bind' {
-            if ($account -and $account.name -cne [string]$body.name) { throw '当前工作区已有账号，未覆盖原关联。' }
+            if ($account -and $account.name -cne [string]$body.name) { throw '这个窗口已经绑定了账号，原来的绑定没有改动。' }
             if (-not $account) {
                 $items = @(Get-Accounts)
                 $target = @($items | Where-Object { $_.name -ceq [string]$body.name })
-                if ($target.Count -ne 1 -or $target[0].btWorkspace) { throw '账号不存在或已属于其他工作区。' }
+                if ($target.Count -ne 1 -or $target[0].btWorkspace) { throw '账号不存在，或者已经绑定到别的窗口。' }
                 $account = $target[0]
                 if ($body.legacy -and ($body.legacy.name -cne $account.name -or $body.legacy.url.TrimEnd('/') -cne "http://127.0.0.1:$($account.webPort)" -or $body.legacy.dataDir -cne $account.dataDir)) { throw '旧账号记录与当前配置不同，未自动迁移。请手动核对后选择。' }
                 $account | Add-Member -Force -NotePropertyName btWorkspace -NotePropertyValue $workspace
@@ -59,7 +59,7 @@ function Invoke-BTWorkspace($body) {
             }
         }
         'start' {
-            if (-not $account) { throw '当前工作区还没有 Signal 账号。' }
+            if (-not $account) { throw '这个窗口还没有 Signal 账号。' }
             if ((Get-BridgeStatus $account) -notin @('ready','linking') -and $script:pending -notcontains $account.name) {
                 [void]$script:accountErrors.Remove([string]$account.name)
                 $script:startQueue += [string]$account.name
@@ -73,7 +73,7 @@ function Invoke-BTWorkspace($body) {
             foreach ($item in $items) { if ($item.name -ceq $account.name) { $item | Add-Member -Force -NotePropertyName autoStart -NotePropertyValue $body.autoStart } }
             Save-Accounts $items
         }
-        default { throw '未知的工作区请求。' }
+        default { throw '不支持的请求。' }
     }
     return Get-BTWorkspaceView $workspace
 }

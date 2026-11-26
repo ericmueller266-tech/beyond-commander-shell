@@ -17,9 +17,9 @@ function Get-BTWebAudio492 {
     if($script:btWebAudio492 -and -not $script:btWebAudio492.process.HasExited){return $script:btWebAudio492.ready}
     Stop-BTWebAudio492
     $node=Find-Node
-    if(-not $node){throw '未找到 Node.js 22+，请先检查翻译器运行环境'}
+    if(-not $node){throw '缺少运行网页语音需要的组件（Node.js 22 或更高版本）。请重新运行出海指挥舱安装包修复。'}
     $server=Join-Path $Work 'src\web-audio-server.js'
-    if(-not(Test-Path -LiteralPath $server)){throw '网页语音组件尚未更新，请退出旧面板后从总启动器重开'}
+    if(-not(Test-Path -LiteralPath $server)){throw '网页语音组件还没更新好，请退出指挥舱后重新打开。'}
     $readyPath=Join-Path $Root ('web-audio-'+[Guid]::NewGuid().ToString('N')+'.json')
     $psi=New-Object Diagnostics.ProcessStartInfo
     $psi.FileName=$node
@@ -52,7 +52,7 @@ function Invoke-BTWebAudio492($req,$res) {
     }
     if(-not [Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address) -or [string]$req.Headers['Host'] -ne '127.0.0.1:7790' -or
         -not ($script:BeyondExtensionOrigins -ccontains $origin) -or $req.Headers['X-Beyond-Audio'] -ne '1' -or $req.HttpMethod -ne 'POST'){
-        Send-Json $res @{error='语音接口仅供本机翻译器使用'} 403;return
+        Send-Json $res @{error='语音接口仅供本机指挥舱使用'} 403;return
     }
     $res.Headers['Access-Control-Allow-Origin']=$origin;$res.Headers['Vary']='Origin'
     if($req.ContentLength64 -lt 0 -or $req.ContentLength64 -gt 37748736){Send-Json $res @{error='语音请求过大'} 413;return}

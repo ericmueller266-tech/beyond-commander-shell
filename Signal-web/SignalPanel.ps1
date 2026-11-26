@@ -1238,7 +1238,7 @@ public static class BtSignalPark {
         # Wavebox build and the Chrome/AdsPower patch build of Beyond.
         $extensionOrigin = if ($script:BeyondExtensionOrigins -ccontains $origin) { $origin } else { $script:BeyondExtensionOrigins[0] }
         if (-not [System.Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address) -or [string]$req.Headers['Host'] -ne '127.0.0.1:7790' -or $origin -ne $extensionOrigin) {
-            Send-Json $res @{ error = '仅供本机翻译器读取' } 403
+            Send-Json $res @{ error = '仅供本机指挥舱读取' } 403
             return
         }
         $res.Headers['Access-Control-Allow-Origin'] = $origin
@@ -1272,7 +1272,7 @@ public static class BtSignalPark {
         if (-not [System.Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address) -or
             [string]$req.Headers['Host'] -ne '127.0.0.1:7790' -or
             (-not $trustedOrigin -and -not $trustedClient)) {
-            Send-Json $res @{ error='统一通道库仅供本机翻译器使用' } 403
+            Send-Json $res @{ error='统一通道库仅供本机指挥舱使用' } 403
             return
         }
         if ($trustedOrigin) {
@@ -1408,7 +1408,7 @@ public static class BtSignalPark {
             }
             if ($path -in @('/bt-signal.js','/bt-signal.css','/bt-logo.png') -and $req.HttpMethod -eq 'GET') { Send-BTSignalAsset $res $path.Substring(1); continue }
             if ($path -eq '/api/bt-workspace' -and $req.HttpMethod -eq 'POST') {
-                if ($req.ContentLength64 -gt 16384 -or $req.ContentLength64 -lt 0) { Send-Json $res @{ error='工作区请求过大或缺少长度' } 413; continue }
+                if ($req.ContentLength64 -gt 16384 -or $req.ContentLength64 -lt 0) { Send-Json $res @{ error='请求内容过大或缺少长度' } 413; continue }
                 Send-Json $res (Invoke-BTWorkspace (Read-Body $req)); continue
             }
             if ($path -eq '/api/cockpit-health' -and $req.HttpMethod -eq 'GET') { Send-Json $res (Get-CockpitHealth); continue }
