@@ -1,0 +1,71 @@
+// 微软免费翻译（紧急修复）：用真的补丁、假的 WhatsApp 聊天页、假的网络回应
+// 1. 微软用新接口（edge.microsoft.com/translate/translatetext，POST，不要令牌），不再请求停用的旧接口
+// 2. 微软没翻成：不悄悄改用谷歌——谷歌一次都没被请求，弹出“要改用谷歌翻译吗”，输入框里还是原文
+// 3. 用户点“改用谷歌翻译”后才请求谷歌，译文写进输入框
+// 4. 日志记下实际用的通道（实际用=edge / google）和用户的选择
+// 5. 刷新网页后恢复用微软：微软正常时直接用微软的译文，谷歌不被请求
+// 用法：node tests/e2e/ms-translate-consent.cjs <补丁 inject 文件夹>
+const { chromium } = require('playwright');
+const { attach, hooks, store } = require('./inject-host.cjs');
+const failures = [];
+const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) failures.push(what); };
+const PAGE = `<!doctype html><meta charset="utf-8"><title>WhatsApp</title>
+<div id="app"><div id="side"><div id="pane-side"><div role="row">Alice</div></div></div>
+<div id="main"><header><span title="Alice">Alice</span></header><div role="application" class="msgs"></div>
+<footer><div contenteditable="true" role="textbox" aria-label="Type a message" id="box" style="min-height:24px;border:1px solid #ccc"></div>
+<button type="button" aria-label="Send" id="send">send</button></footer></div></div>`;
+const b64 = s => Buffer.from(s).toString('base64');
+const reply = (url, status, body) => ({ status, statusText: '', headers: { 'content-type': 'application/json' }, url, body: b64(body) });
+let edgeMode = 'fail', seen = [];
+hooks.fetch = async d => {
+  const u = new URL(d.url); seen.push({ host: u.host, path: u.pathname, search: u.search, method: d.method, body: d.body });
+  if (u.host === 'edge.microsoft.com' && u.pathname === '/translate/translatetext')
+    return edgeMode === 'ok' ? reply(d.url, 200, JSON.stringify([{ translations: [{ text: 'Hello, see you tomorrow', to: 'en' }] }])) : reply(d.url, 500, 'busy');
+  if (u.host === 'translate.googleapis.com') return reply(d.url, 200, JSON.stringify([[['See you tomorrow (google)', '你好，明天见']]]));
+  return reply(d.url, 502, 'unreachable');   // 腾讯混元（本机没启动）等
+};
+(async () => {
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  await ctx.route('https://web.whatsapp.com/**', r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: PAGE }));
+  const page = await ctx.newPage();
+  const s = await ctx.newCDPSession(page); await attach(s, []);
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  const box = () => page.evaluate(() => document.getElementById('box').innerText.trim());
+  const logText = () => JSON.stringify(Object.entries(store).filter(([k]) => k.startsWith('bt:log:')).map(([, v]) => v));
+  async function type(text) { await page.click('#box'); await page.keyboard.insertText(text); await page.waitForTimeout(300); await page.keyboard.press('Enter'); }
+
+  await page.goto('https://web.whatsapp.com/'); await page.waitForTimeout(2000);
+  await type('你好，明天见'); await page.waitForTimeout(3000);
+  const edge = seen.filter(x => x.host === 'edge.microsoft.com');
+  check(edge.length > 0 && edge.every(x => x.method === 'POST' && x.path === '/translate/translatetext'), '微软用新接口（POST translatetext）');
+  check(edge.some(x => /from=zh-Hans&to=en&isEnterpriseClient=false/.test(x.search) && x.body === '["你好，明天见"]'), '请求参数和内容对：' + JSON.stringify(edge[0] || null));
+  check(!seen.some(x => x.host === 'api-edge.cognitive.microsofttranslator.com' || x.path === '/translate/auth'), '不再请求停用的旧接口');
+  check(!seen.some(x => x.host === 'translate.googleapis.com'), '微软没翻成：没有悄悄请求谷歌');
+  const ask = await page.evaluate(() => { const b = document.getElementById('ct-consent'); return b && !b.hidden ? b.innerText : ''; });
+  check(/微软翻译现在用不了/.test(ask) && /改用谷歌翻译/.test(ask), '弹出“要改用谷歌翻译吗”：' + ask.replace(/\s+/g, ' ').slice(0, 120));
+  check(await box() === '你好，明天见', '输入框里还是原文（没有写进别家的译文）');
+
+  await page.evaluate(() => [...document.querySelectorAll('#ct-consent button')].find(b => b.textContent === '改用谷歌翻译').click());
+  await page.waitForTimeout(3000);
+  check(seen.some(x => x.host === 'translate.googleapis.com'), '同意后才请求谷歌');
+  check(/See you tomorrow \(google\)/.test(await box()), '同意后谷歌的译文写进输入框：' + await box());
+  await page.waitForTimeout(3500);   // 日志 3 秒写一次
+  const log1 = logText();
+  check(/实际用=google/.test(log1), '日志记下实际用了谷歌');
+  check(/用户同意/.test(log1) && /询问是否改用谷歌/.test(log1), '日志记下询问和用户的选择');
+
+  // 刷新网页：恢复用微软；微软正常时直接用微软
+  edgeMode = 'ok'; seen = [];
+  await page.goto('https://web.whatsapp.com/'); await page.waitForTimeout(2000);
+  await type('你好，明天见'); await page.waitForTimeout(3000);
+  check(/Hello, see you tomorrow/.test(await box()), '微软正常：用微软的译文：' + await box());
+  check(!seen.some(x => x.host === 'translate.googleapis.com'), '微软正常：谷歌一次都没被请求');
+  await page.waitForTimeout(3500);
+  check(/实际用=edge/.test(logText()), '日志记下实际用了微软');
+
+  if (errors.length) failures.push('页面脚本出错：' + errors.slice(0, 3).join(' | '));
+  await browser.close();
+  if (failures.length) { console.error('失败：\n- ' + failures.join('\n- ')); process.exit(1); }
+  console.log('通过');
+})().catch(e => { console.error(e); process.exit(1); });

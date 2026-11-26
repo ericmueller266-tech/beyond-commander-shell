@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
-  PAYLOAD_REF: 71b3a243ed3f6695dec7a225aee812d94bba33bd
+  PAYLOAD_REF: 55ffb0d3b30dc52791732497e60c71030cff7b10
 
 jobs:
   # 真浏览器里的端到端检查：没通过就不编安装包、不发布
@@ -52,6 +52,13 @@ jobs:
       # 聊天页上认不出的输入框照样锁（build-115 时 WhatsApp 手机号打不进去）
       - name: Login and verification pages are not locked by the send guard
         run: node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject
+      # 微软免费翻译：用新接口；微软没翻成时不悄悄改用谷歌，要用户同意；日志记实际用的通道（旧补丁上这个检查失败）
+      - name: Microsoft translation asks before switching to Google
+        run: node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject
+      # 连真的微软接口实测各个方向（结果在运行摘要里）。微软临时不通不挡出包，但要人工看结果
+      - name: Microsoft free translation live check
+        continue-on-error: true
+        run: node tests/live/microsoft-translate.cjs
 
   build:
     needs: e2e
