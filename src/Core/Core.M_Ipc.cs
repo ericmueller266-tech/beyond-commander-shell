@@ -217,7 +217,7 @@ internal static partial class Core
             string key = "chrome:" + name.ToLowerInvariant();
             if (config.ordinaryChrome.Contains(key)) setOrdinaryChrome(key, false);
             if (!string.IsNullOrEmpty(note)) setNote(key, note);
-            return openChrome(name);
+            return openChrome(name, new OpenOpts { fresh = true });
         });
         h("setBrowserNotifications", a =>
         {

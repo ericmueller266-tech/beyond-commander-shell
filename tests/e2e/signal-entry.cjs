@@ -8,7 +8,7 @@ const { attach, hooks } = require('./inject-host.cjs');
 const web = path.resolve(process.argv[3]);
 const seen = [], failures = [];
 const check = (ok, what) => { if (!ok) failures.push(what); };
-let chatPort = 0;
+let chatPort = 0, prepLeft = 2;
 function serve(handler) {
   return new Promise(r => { const srv = http.createServer(handler); srv.listen(0, '127.0.0.1', () => r(srv)); });
 }
@@ -20,8 +20,10 @@ function serve(handler) {
       let body = ''; req.on('data', c => body += c); req.on('end', () => {
         const b = JSON.parse(body); seen.push({ op: b.op, workspace: b.workspace, auth: req.headers.authorization });
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ workspace: b.workspace, account: { name: 'Account3', url: 'http://127.0.0.1:' + chatPort, status: 'ready', autoStart: true },
-          available: [], signalReady: true, nodeReady: true, bridgeReady: true }));
+        // 指挥舱刚启动时网页端还在准备：前两次回“还没准备好”，页面要自己等着，不能停在“请重试”
+        const preparing = prepLeft > 0 && b.op === 'resolve'; if (preparing) prepLeft--;
+        res.end(JSON.stringify({ workspace: b.workspace, account: { name: 'Account3', url: 'http://127.0.0.1:' + chatPort, status: preparing ? 'stopped' : 'ready', autoStart: true },
+          available: [], signalReady: true, nodeReady: true, bridgeReady: !preparing }));
       });
       return;
     }
@@ -49,11 +51,12 @@ function serve(handler) {
   await page.goto(url);
   // 页面认出环境后会去面板查账号，账号 ready 就跳到聊天页
   let ok = false;
-  for (let i = 0; i < 40 && !ok; i++) { await page.waitForTimeout(250); ok = page.url().startsWith('http://127.0.0.1:' + chatPort); }
+  for (let i = 0; i < 80 && !ok; i++) { await page.waitForTimeout(250); ok = page.url().startsWith('http://127.0.0.1:' + chatPort); }
   const errText = ok ? '' : await page.locator('#error').textContent().catch(() => '');
   console.log('1 打开 Signal 入口：' + (ok ? '认出环境，进了聊天页 ' + page.url() : '没进去，页面报错：' + errText));
   console.log('  发给面板的：', JSON.stringify(seen[0] || null));
   check(ok, '打开 Signal 入口没有进到聊天页：' + errText);
+  check(prepLeft === 0, '网页端还在准备时没有自己等着再问');
   check(seen[0]?.op === 'resolve' && /^bt49:/.test(seen[0]?.workspace?.scope || ''), '没有把浏览器窗口告诉 Signal 面板');
   if (ok) {
     await page.waitForTimeout(1200);

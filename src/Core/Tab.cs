@@ -63,7 +63,9 @@ internal sealed class Tab
     public int busyTries;
     public bool parkPending, parkLogged, hungLogged, hideLogged, sizeLogged;
     public long parkRetryAt;
-    public long coverHideAt, coverLogAt;   // 弹窗开着时它自己冒出来：上次藏它 / 上次记日志的时间
+    public long coverHideAt, coverLogAt;
+    public long holdUntil;          // 先别露出来，等网页好了（Core.F4_Hold.cs）
+    public bool freshWorkbench;     // 新建的窗口：等工作台加载好再露出来   // 弹窗开着时它自己冒出来：上次藏它 / 上次记日志的时间
     public string clipKey = "";
     public int? topH;
     public int topHTries;

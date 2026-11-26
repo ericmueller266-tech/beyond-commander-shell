@@ -262,6 +262,7 @@ internal static partial class Core
         catch (Exception e) { showTab(t, false); if (activeId == t.id) activeId = null; log("embed failed", t.type, t.hwnd, e.Message); toast(e.Message, "warn"); push(); return; }
         if (t.deferred || t.parked) return;
         if (topGate(t)) return;   // R45：先量好原生顶栏多高再显示
+        if (held(t) && (t.wantShown != true || !W.IsWindowVisible(t.hwnd))) return;   // 等网页好了再露出来（Core.F4_Hold.cs），显示区先放加载动画
         bool reveal = t.wantShown != true || t.pendingReveal || !W.IsWindowVisible(t.hwnd) || pendingActivationId == t.id;
         placeTab(t, r, reveal);
     }
@@ -504,7 +505,9 @@ internal static partial class Core
         }
         else if (mode == "dock") win32.dock(hwnd, hostHwnd); else win32.embed(hwnd, hostHwnd);
         t.launchRecord = p;
+        t.freshWorkbench = p.freshWorkbench;
         tabs.Add(t);
+        holdNewWindow(t);
         guardSync();   // R67 C#：新嵌进来的窗口马上告诉守护进程
         if (themeSyncBusy || ((t.cdp ?? t.pipe) is Cdp ntc && nativeThemePreparing.Contains(ntc))) guardThemeActivation(t);
         rememberOpen(t.key);
