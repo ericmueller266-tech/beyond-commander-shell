@@ -63,6 +63,7 @@ internal sealed class Tab
     public int busyTries;
     public bool parkPending, parkLogged, hungLogged, hideLogged, sizeLogged;
     public long parkRetryAt;
+    public long coverHideAt, coverLogAt;   // 弹窗开着时它自己冒出来：上次藏它 / 上次记日志的时间
     public string clipKey = "";
     public int? topH;
     public int topHTries;

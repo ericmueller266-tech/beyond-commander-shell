@@ -252,6 +252,7 @@ internal static partial class Core
             // R67 C#：只是最小化（不是收到托盘）：正在看的浏览器不去藏它——子窗口本来就跟着指挥舱看不见，独立窗口由系统跟着藏、跟着回来。
             // 以前这里把它藏掉，还原时指挥舱先出来、浏览器要等重新摆一遍才露出来（一闪空白）
             if (t != null && !(minimizedOnly() && !overlay && !awaitingHostRect)) showTab(t, false);
+            if (overlay) { coverWithUi(); coverWatch(true); }   // 弹窗盖着：界面层排到浏览器上面，浏览器自己冒出来也挡不住弹窗
             return;
         }
         // R59i：拖动期间这里不碰它，松手后统一摆好、显示
@@ -493,10 +494,13 @@ internal static partial class Core
             home = homeRect(rc), style = win32.style(hwnd), exstyle = win32.exstyle(hwnd), pipe = p.pipe, child = p.child, cdp = p.cdp, userId = p.userId, bitId = p.bitId, port = p.port, unread = 0,
         };
         bool selectedLaunch = !p.quiet && (p.selectionEpoch == null || p.selectionEpoch == selectionEpoch);
-        if (!selectedLaunch || themeSyncBusy)
+        // 弹窗开着时新开的窗口（刚加完窗口马上点设置 / 再点“添加窗口”）：也先不嵌进来，藏着待在屏幕外（启动时就在屏幕外），
+        // 浏览器启动中自己再显示一次也看不见；弹窗关了照常嵌进来、显示。以前当场嵌进显示区，它一自己显示就盖住弹窗
+        if (!selectedLaunch || themeSyncBusy || overlay)
         {
             // 后台恢复或落后于用户点击的启动，只登记并隐藏；用户选中之前不 SetParent、不显示、不激活
             W.ShowWindowAsync(hwnd, W.SW.HIDE); t.deferred = true; t.wantShown = false;
+            if (overlay && selectedLaunch) log("tab deferred under dialog", p.type);
         }
         else if (mode == "dock") win32.dock(hwnd, hostHwnd); else win32.embed(hwnd, hostHwnd);
         t.launchRecord = p;

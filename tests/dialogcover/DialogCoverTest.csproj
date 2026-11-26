@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 弹窗盖着显示区时，别的程序的浏览器窗口自己冒出来也挡不住弹窗（DialogCover.cs）的 Windows 实测 -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>BeyondShell</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Native.cs" />
+    <Compile Include="../../src/Modules/DialogCover.cs" />
+  </ItemGroup>
+</Project>
