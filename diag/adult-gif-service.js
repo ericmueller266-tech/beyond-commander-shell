@@ -443,18 +443,24 @@ export function createAdultGifService({fetcher = globalThis.fetch, translator = 
   // 现在：编号取自视频地址本身；封面必须在同一块里、而且和视频是同一个编号，否则列表里直接用视频本身预览（保证一致）。
   // media.44：每条动图在哪个列表里。页面顶部的导航菜单（ul.dropdownPhotosList / gifsMenuItems）每页都放着几条热门动图，
   // 不是本页内容：以前一起读进来，搜什么都混着同样那几条。搜索页只认结果列表 ul.gifsSearch
-  function listClass(html, at) {
-    const open = html.lastIndexOf('<ul', at);
-    if (open < 0 || html.lastIndexOf('</ul>', at) > open) return '';
-    return (/\sclass="([^"]*)"/.exec(html.slice(open, html.indexOf('>', open) + 1)) || ['', ''])[1];
+  // 某个 class 的 <ul> 在页面里从哪到哪（数着里面嵌套的 <ul>，找到它自己的 </ul>：结果列表里的广告块也有小列表）
+  function ulRanges(html, cls) {
+    const out = [], open = new RegExp('<ul\\b[^>]*\\sclass="[^"]*\\b' + cls + '\\b[^"]*"[^>]*>', 'g'); let m;
+    while ((m = open.exec(html))) {
+      const tag = /<(\/?)ul\b[^>]*>/gi; tag.lastIndex = m.index + m[0].length;
+      let depth = 1, t = null;
+      while (depth && (t = tag.exec(html))) depth += t[1] ? -1 : 1;
+      out.push([m.index, depth || !t ? html.length : t.index]);
+    }
+    return out;
   }
+  const inside = (ranges, at) => ranges.some(([a, b]) => at > a && at < b);
   function parsePornhub(html) {
     const out = [], seenIds = new Set();
-    const searchPage = /<ul[^>]*\sclass="[^"]*\bgifsSearch\b/.test(html);
+    const menus = [...ulRanges(html, 'dropdownPhotosList'), ...ulRanges(html, 'gifsMenuItems')], results = ulRanges(html, 'gifsSearch');
     const re = /data-mp4="([^"]+)"/g; let m;
     while ((m = re.exec(html))) {
-      const list = listClass(html, m.index);
-      if (/\b(?:dropdownPhotosList|gifsMenuItems)\b/.test(list) || (searchPage && !/\bgifsSearch\b/.test(list))) continue;
+      if (inside(menus, m.index) || (results.length && !inside(results, m.index))) continue;
       const mp4 = decodeHtml(m[1]);
       const liStart = html.lastIndexOf('<li', m.index), next = html.indexOf('<li', m.index);
       const start = liStart >= 0 && m.index - liStart < 4000 ? liStart : Math.max(0, m.index - 1200);
