@@ -118,6 +118,7 @@ const KIND = {
   chrome: { c: 'var(--chrome)', c2: 'var(--chrome-2)', soft: 'var(--chrome-soft)', label: '谷歌 Chrome' },
   ads: { c: 'var(--ads)', c2: 'var(--ads-2)', soft: 'var(--ads-soft)', label: 'AdsPower' },
   bit: { c: 'var(--bit)', c2: 'var(--bit-2)', soft: 'var(--bit-soft)', label: '比特浏览器' },
+  signal: { c: '#3868ef', c2: '#5684ff', soft: '#eaf0ff', label: '本地 Signal' },
   capture: { c: 'var(--ext)', c2: 'var(--ext-2)', soft: 'var(--ext-soft)', label: '外部窗口' },
   adsui: { c: 'var(--ads)', c2: 'var(--ads-2)', soft: 'var(--ads-soft)', label: 'AdsPower 客户端' },
 };
@@ -372,7 +373,7 @@ function buildList(s, e, q, list) {
   // R55：没分组的窗口单独成一组“未分组”，固定在最下面（可以收起，收起来也显示未读数）；
   // 组里面仍按谷歌 / ADS / 比特排，拖动排序、拖进别的分组都和以前一样。
   const loose = s.workspaces.filter(w => !inCustom(w));
-  const looseShown = ['chrome','ads','bit'].map(type => [type, sorted(loose.filter(w=>w.type===type),type)
+  const looseShown = ['chrome','ads','bit','signal'].map(type => [type, sorted(loose.filter(w=>w.type===type),type)
       .filter(w=>matches(q,nm(w),w.name,w.note,w.serial,w.seq,w.remark))]).filter(([,rows]) => rows.length);
   if (looseShown.length) {
     const box = group('ungrouped', groups.length ? '未分组' : '全部窗口', loose.length, sumUnread(loose), { fixed: true });
@@ -544,6 +545,8 @@ function row(w) {
     ? [el('span', { class: 'pill local', text: w.ordinary ? '普通 Chrome' : '本机 IP', title: w.ordinary ? '独立资料 · 浏览器原生顶栏' : LOCAL_NOTE }), w.note ? el('span', { class: 'note', text: w.note }) : null]
     : w.type === 'bit'
     ? [el('span', { class: 'pill bit', text: '#' + (w.seq || '-'), title: '比特浏览器编号 ' + (w.seq || '-') }), (w.note || w.remark) ? el('span', { class: 'note', text: w.note || w.remark }) : null]
+    : w.type === 'signal'
+    ? [el('span', { class: 'pill local', text: '本地 Signal', title: w.accountId }), w.note ? el('span', { class: 'note', text: w.note }) : null]
     : [el('span', { class: 'pill ads', text: '#' + (w.serial || '-'), title: 'AdsPower 编号 ' + (w.serial || '-') }), w.note ? el('span', { class: 'note', text: w.note }) : null];
   const patchLabels = {offline:'补丁未启用', partial:'页面补丁未就绪'};   // R59：“待确认”多半是补丁后台在休眠，不在侧栏挂标签了，体检里能看到
   const patchLabel = patchLabels[w.patchHealth];
@@ -605,7 +608,7 @@ setInterval(() => { if (!$('home').hidden) tickClock(); }, 15000);
 // R55：首页“全部窗口”里每个打开的浏览器窗口后面标出后台运行方式：保持活跃 / 自动省电 / 深度静默，
 // 正在省电或已静默时再加“中”字样。右键窗口 → 后台运行 可以改。
 function bgTag(w) {
-  if (!['chrome', 'ads', 'bit'].includes(w.type) || S?.bgSaver === false || S?.bgSaverReady === false) return null;
+  if (!['chrome', 'ads', 'bit', 'signal'].includes(w.type) || S?.bgSaver === false || S?.bgSaverReady === false) return null;
   const mode = S?.bgModes?.[w.key] || 'auto', level = S?.bgLevels?.[w.key] || 'normal';
   const text = mode === 'keep' ? '保持活跃' : mode === 'deep' ? (w.frozen ? '已冻结' : level === 'deep' ? '已静默' : '深度静默') : (level === 'saving' ? '省电中' : '自动省电');
   return el('span', { class: 'bg-tag ' + (mode === 'keep' ? 'keep' : mode === 'deep' ? 'deep' : 'auto') + (level !== 'normal' ? ' now' : ''), text, title: '后台运行方式（右键窗口 → 后台运行 可以改）' });
@@ -716,6 +719,7 @@ function scopeSectors(s) {
   return [
     { name: '谷歌分身', items: s.workspaces.filter(w => w.type === 'chrome' && !inCustom(w)) },
     { name: 'ADS 环境', items: s.workspaces.filter(w => w.type === 'ads' && !inCustom(w)) },
+    { name: '本地 Signal', items: s.workspaces.filter(w => w.type === 'signal' && !inCustom(w)) },
     { name: '比特环境', items: s.workspaces.filter(w => w.type === 'bit' && !inCustom(w)) },
     ...groups.map(g => ({ name: g.name, items: s.workspaces.filter(w => w.group === g.id) })),
     { name: '外部窗口', items: s.external.map(x => ({ ...x, state: 'open', tabId: x.id })) },
@@ -834,11 +838,11 @@ async function wsMenu(w) {
     { sep: true },
     w.type === 'chrome' ? { id: 'chromeMode', icon: I.gear, label: w.ordinary ? '启用全套补丁…' : '兼容选项：手动管理扩展…', enabled: w.state === 'closed' } : null,
     w.type === 'chrome' && w.ordinary ? { id: 'setupPatch', icon: I.gear, label: '手动装翻译补丁…' } : null,
-    { id: 'notifications', icon: I.gear, label: w.muted ? '开启此浏览器通知' : '关闭此浏览器通知' },
+    { id: 'notifications', icon: I.gear, label: w.type === 'signal' ? (w.muted ? '开启账号通知' : '关闭账号通知') : w.muted ? '开启此浏览器通知' : '关闭此浏览器通知' },
     // R56：随指挥舱启动（打勾 = 每次打开指挥舱自动把这个窗口也打开）
-    ['chrome', 'ads', 'bit'].includes(w.type) ? { id: 'autoLaunch', icon: I.gear, label: '随指挥舱启动', checked: !!S.autoLaunch?.[w.key] } : null,
+    ['chrome', 'ads', 'bit', 'signal'].includes(w.type) ? { id: 'autoLaunch', icon: I.gear, label: '随指挥舱启动', checked: !!S.autoLaunch?.[w.key] } : null,
     // R55：后台运行方式。默认切走 15 秒后自动省电（照常收消息）；常用的设“保持活跃”；不急的设“深度静默”
-    ['chrome', 'ads', 'bit'].includes(w.type) ? { icon: I.gear, label: '后台运行：' + ({ keep: '保持活跃', deep: '深度静默' }[S.bgModes?.[w.key]] || '自动省电'), sub: [
+    ['chrome', 'ads', 'bit', 'signal'].includes(w.type) ? { icon: I.gear, label: '后台运行：' + ({ keep: '保持活跃', deep: '深度静默' }[S.bgModes?.[w.key]] || '自动省电'), sub: [
       { id: 'bg:auto', label: '自动省电（切走 15 秒后让出 CPU，照常收消息）', checked: !S.bgModes?.[w.key] },
       { id: 'bg:keep', label: '保持活跃（常用窗口，切走也全速）', checked: S.bgModes?.[w.key] === 'keep' },
       { id: 'bg:deep', label: '深度静默（切走 1 分钟后冻结网页，几乎不占 CPU；不收新消息，切回来马上更新）', checked: S.bgModes?.[w.key] === 'deep' },
@@ -856,9 +860,10 @@ async function wsMenu(w) {
     ] },
     w.type === 'ads' ? { id: 'adsui', icon: I.gear, label: '在 AdsPower 里改代理、指纹' } : null,
     w.type === 'bit' ? { id: 'bitui', icon: I.gear, label: '在比特浏览器里改代理、指纹' } : null,
-    open ? { id: 'data', icon: I.data, label: '这个窗口的资料与备份' } : null,
+    w.type === 'signal' ? { icon: I.data, label: '这个账号的资料与备份', sub: [{ id: 'folder', label: '打开资料文件夹' }, { id: 'backup', label: '备份本机账号资料…' }] } : open ? { id: 'data', icon: I.data, label: '这个窗口的资料与备份' } : null,
     { sep: true },
     w.type === 'chrome' ? { id: 'del', icon: I.trash, label: '删除分身…', danger: true } : { id: 'remove', icon: I.remove, label: '从列表移除…', danger: true },
+    w.type === 'signal' ? { id: 'deleteNative', icon: I.trash, label: '删除本地账号资料…', danger: true } : null,
   ].filter(Boolean);
   const id = await ctxMenu(items);
   if (id === 'open') openOrSelect(w);
@@ -886,6 +891,16 @@ async function wsMenu(w) {
   else if (id === 'adsui') { status(`在 AdsPower 里找到编号 ${w.serial || '-'} 的环境，点“编辑”即可改代理和指纹。`); api.adsEditor(); }
   else if (id === 'bitui') { status(`在比特浏览器里找到编号 ${w.seq || '-'} 的环境，点“编辑”即可改代理和指纹。`); api.bitEditor(); }
   else if (id === 'data') { await api.select(w.tabId); api.openDataPage(); }
+  else if ((id === 'folder' || id === 'backup') && w.type === 'signal') await api.manageNativeSignal(w.accountId, id);
+  else if (id === 'deleteNative' && w.type === 'signal') {
+    if (await confirmBox('删除本地 Signal 账号资料？', [el('p', { text: '账号标识：' + w.accountId }),
+      el('p', { class: 'warnbox', text: '将这个账号在本机的聊天记录、登录资料和设置移到回收站。请先退出该账号。' })], '删除这个账号的资料', true))
+      await api.manageNativeSignal(w.accountId, 'delete');
+  }
+  else if (id === 'remove' && w.type === 'signal') {
+    if (await confirmBox('从列表移除「' + nm(w) + '」？', [el('p', { text: '关闭窗口并保留登录和聊天资料。可从“添加 Signal”重新添加。' })], '移除'))
+      await api.manageNativeSignal(w.accountId, 'hide');
+  }
   else if (id === 'del') confirmDeleteChrome(w);
   else if (id === 'remove') (w.type === 'bit' ? confirmRemoveBit(w) : confirmRemoveAds(w));
 }
@@ -1267,7 +1282,7 @@ function squareImage(file) {
 
 // ---------- 行内操作（都先二次确认）
 async function renameWs(w) {
-  const f = field('名称', nm(w), w.type === 'chrome' ? `只改指挥舱里显示的名字，分身文件夹（${w.name}）不变。留空恢复原名。` : '留空恢复 AdsPower 里的原名。');
+  const f = field('名称', nm(w), w.type === 'chrome' ? `只改指挥舱里显示的名字，分身文件夹（${w.name}）不变。留空恢复原名。` : w.type === 'signal' ? '只改显示名。留空恢复账号标识。' : '留空恢复原名。');
   const sync = el('input', { type: 'checkbox', checked: true, 'aria-label': '同时改 AdsPower 里的名字' });
   const syncRow = w.type === 'ads' ? el('label', { class: 'check-row' }, sync, el('span', { text: '同时改 AdsPower 里的环境名称' })) : null;
   f.input.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.isComposing) closeModal(f.input.value.trim()); });
@@ -1282,7 +1297,7 @@ async function editNote(w) {
   if (v !== null && v !== undefined) await api.setNote(w.key, v);
 }
 async function confirmClose(w) {
-  const ok = await confirmBox('确认关闭吗？', [el('p', { text: `关闭「${nm(w)}」的窗口。` }), el('p', { text: w.type === 'chrome' ? '登录状态和资料会保存好，下次点它会重新打开。' : w.type === 'bit' ? '环境会通过比特浏览器正常关闭，下次点它会重新打开。' : '环境会通过 AdsPower 正常关闭，下次点它会重新打开。' })], '关闭');
+  const ok = await confirmBox('确认关闭吗？', [el('p', { text: `关闭「${nm(w)}」的窗口。` }), el('p', { text: ['chrome', 'signal'].includes(w.type) ? '登录状态和资料会保存好，下次点它会重新打开。' : w.type === 'bit' ? '环境会通过比特浏览器正常关闭，下次点它会重新打开。' : '环境会通过 AdsPower 正常关闭，下次点它会重新打开。' })], '关闭');
   if (ok) await api.closeWs(w.key);
 }
 async function confirmDeleteChrome(w) {

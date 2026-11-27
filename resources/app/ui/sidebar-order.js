@@ -1,6 +1,6 @@
 'use strict';
 const SidebarOrder = (() => {
-  const sections = groups => ['chrome', 'ads', 'bit', ...groups.map(g => 'g:' + g.id), 'ext'];
+  const sections = groups => ['chrome', 'ads', 'bit', 'signal', ...groups.map(g => 'g:' + g.id), 'ext'];
   const sectionOf = w => w.group ? 'g:' + w.group : w.type;
 
   function ordered(items, saved, keyOf) {
@@ -21,7 +21,7 @@ const SidebarOrder = (() => {
     for (const [id, keys] of Object.entries(value || {})) {
       if (!Array.isArray(keys) || (id !== 'sections' && !validSections.has(id))) continue;
       result[id] = [...new Set(keys.filter(k => typeof k === 'string' &&
-        (id === 'sections' ? validSections.has(k) : /^(chrome|ads|bit):.+/.test(k))))];
+        (id === 'sections' ? validSections.has(k) : /^(chrome|ads|bit|native-signal):.+/.test(k))))];
     }
     return result;
   }
