@@ -92,51 +92,9 @@ internal static partial class Core
         h("state", a => { if (a.IsTrue(0)) { push(); return null; } return snapshot(); });
         h("refresh", a => refreshEngines());
         // 点“添加窗口”时顺手再查一次：指挥舱开着的时候新装了 AdsPower / 比特浏览器，不用重启
-        string NativeExe() => Path.Combine(ROOT, "NativeSignal", "Beyond Signal Preview.exe");
-        h("nativeSignalProfiles", a => {
-            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BeyondCommanderNative", "accounts");
-            var ids = Directory.Exists(root) ? Directory.EnumerateDirectories(root, "account-*")
-                .Select(path => Path.GetFileName(path).Substring(8))
-                .Where(id => System.Text.RegularExpressions.Regex.IsMatch(id, @"\A[a-z0-9]{1,32}\z"))
-                .OrderBy(id => id).ToArray() : Array.Empty<string>();
-            return new { available = File.Exists(NativeExe()), ids };
-        });
-        var openingNative = new HashSet<string>();
+        h("nativeSignalProfiles", a => { RefreshNativeProfiles(); return new { available = File.Exists(NativeExe()), ids = NativeIds.OrderBy(id => id).ToArray() }; });
         h("openNativeSignal", a => OpenNativeSignal(a.Str(0)));
-        async Task<bool> OpenNativeSignal(string id)
-        {
-            if (!System.Text.RegularExpressions.Regex.IsMatch(id ?? "", @"\A[a-z0-9]{1,32}\z")) throw new Exception("本地账号标识无效。");
-            string exe = NativeExe();
-            if (!File.Exists(exe)) throw new Exception("本地 Signal 桌面端未安装。");
-            string key = "native-signal:" + id;
-            var tab = tabs.FirstOrDefault(t => t.key == key);
-            if (tab != null && W.IsWindow(tab.hwnd)) { select(tab.id, true); return true; }
-            if (!openingNative.Add(key)) return false;
-            try
-            {
-                long epoch = ++selectionEpoch;
-                string marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "BeyondCommanderNative", "accounts", "account-" + id, "commander-window.txt");
-                var start = new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe), UseShellExecute = false };
-                start.Environment["BEYOND_SIGNAL_ACCOUNT"] = id;
-                using var child = Process.Start(start);
-                if (child == null) throw new Exception("无法启动本地 Signal。");
-                long deadline = Now + 90000;
-                while (!quitting && Now < deadline)
-                {
-                    await sleep(180);
-                    if (quitting) return false;
-                    var hwnd = NativeSignalWindow(marker, exe, out var pid);
-                    if (hwnd == 0 || !W.IsWindowVisible(hwnd) || W.IsHungAppWindow(hwnd)) continue;
-                    addTab(new Tab { key = key, type = "signal", name = "Signal · " + id,
-                        pid = pid, selectionEpoch = epoch }, hwnd);
-                    if (tabs.Any(t => t.key == key && t.hwnd == hwnd)) return true;
-                }
-                if (!quitting) throw new Exception("未能接入该账号的 Signal 窗口，请重新打开。");
-                return false;
-            }
-            finally { openingNative.Remove(key); }
-        }
+        h("manageNativeSignal", a => ManageNativeSignal(a.Str(0), a.Str(1)));
         h("detectInstalled", a => DetectInstalledIpc());
         async Task<object> DetectInstalledIpc()
         {
@@ -202,6 +160,8 @@ internal static partial class Core
         h("repairChatInput", a =>
         {
             var t = activeTab();
+            if (t?.type == "signal" && a.IsNum(0) && t.id == a.N(0) && !overlay && !t.parked && W.IsWindowVisible(t.hwnd))
+            { activate(t); var target = W.ForegroundFocus(); if (focusInsideBrowser(t, target)) queueInputModeWake(t, target, false, true); return true; }
             if (t == null || !a.IsNum(0) || t.id != a.N(0) || t.mode != "child" || overlay || themeSyncBusy ||
                 t.parked || t.deferred || W.GetForegroundWindow() != hostHwnd ||
                 !W.IsWindowVisible(t.hwnd) || W.GetParent(t.hwnd) != hostHwnd)
@@ -248,6 +208,7 @@ internal static partial class Core
         {
             string key = a.Str(0);
             if (!resourceOkToOpen(key)) return null;
+            if (key.StartsWith("native-signal:", StringComparison.Ordinal)) return OpenNativeSignal(key.Substring("native-signal:".Length));
             if (key.StartsWith("chrome:", StringComparison.Ordinal)) { var n = listProfiles().FirstOrDefault(x => "chrome:" + x.ToLowerInvariant() == key); if (n != null) return openChrome(n); toast("找不到这个分身。", "warn"); return null; }
             if (key.StartsWith("ads:", StringComparison.Ordinal)) { var ad = config.adsWorkspaces.FirstOrDefault(x => "ads:" + x.userId == key); return ad != null ? openAds(ad.userId, ad.name != "" ? ad.name : ("环境 " + ad.serial)) : null; }
             if (key.StartsWith("bit:", StringComparison.Ordinal)) { var b = config.bitWorkspaces.FirstOrDefault(x => "bit:" + x.id == key); return b != null ? openBit(b.id, b.name != "" ? b.name : ("比特环境 " + b.seq)) : null; }
@@ -291,6 +252,11 @@ internal static partial class Core
         {
             string key = a.Str(0);
             if (!isWsKey(key) || !a.IsBool(1)) throw new Exception("浏览器无效。");
+            if (key.StartsWith("native-signal:", StringComparison.Ordinal))
+            {
+                var mute = Path.Combine(NativeDir(key.Substring("native-signal:".Length)), "commander-muted");
+                if (a.IsTrue(1)) File.Delete(mute); else File.WriteAllText(mute, "");
+            }
             var old = config.mutedBrowsers;
             config.mutedBrowsers = old.Where(k => k != key).ToList();
             if (!a.IsTrue(1)) config.mutedBrowsers.Add(key);

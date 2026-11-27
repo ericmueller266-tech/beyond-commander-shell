@@ -37,6 +37,11 @@ $start.UseShellExecute = $false
 $start.Environment['BEYOND_SIGNAL_ACCOUNT'] = $account
 $previousDpi = [WindowProbe]::SetThreadDpiAwarenessContext([IntPtr]::new(-4))
 $form = [Windows.Forms.Form]::new()
+$officialKeys = @('HKCU:\Software\Classes\sgnl\shell\open\command', 'HKCU:\Software\Classes\signalcaptcha\shell\open\command')
+function Read-OfficialHandlers {
+    foreach ($key in $officialKeys) { if (Test-Path $key) { [string](Get-Item $key).GetValue('') } else { '<unregistered>' } }
+}
+$beforeHandlers = @(Read-OfficialHandlers)
 $child = $null
 try {
     $form.ClientSize = [Drawing.Size]::new(1200, 820)
@@ -59,6 +64,7 @@ try {
         Start-Sleep -Milliseconds 200
     }
     if ($window -eq [IntPtr]::Zero) { throw 'Packaged Signal did not publish a visible main window' }
+    if ((Read-OfficialHandlers) -join '|' -ne ($beforeHandlers -join '|')) { throw 'Fork changed official Signal protocol handlers' }
     $viewport = $form.RectangleToScreen($form.ClientRectangle)
     [WindowProbe]::Dock($window, $form.Handle, $viewport.X, $viewport.Y, $viewport.Width, $viewport.Height)
     $form.Left += 16
@@ -70,3 +76,4 @@ try {
     $form.Dispose()
     [void][WindowProbe]::SetThreadDpiAwarenessContext($previousDpi)
 }
+

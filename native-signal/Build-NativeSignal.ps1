@@ -12,6 +12,7 @@ try {
   git apply --check (Join-Path $PSScriptRoot 'desktop-v8.36.0.patch')
   git apply (Join-Path $PSScriptRoot 'desktop-v8.36.0.patch')
   git apply (Join-Path $PSScriptRoot 'host-window.patch')
+  git apply (Join-Path $PSScriptRoot 'identity.patch')
   node -e "const fs=require('fs'),p=require('./package.json'); delete p.build.win.signtoolOptions; fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
   pnpm install --frozen-lockfile
   node --test app/commanderTranslation.test.node.ts

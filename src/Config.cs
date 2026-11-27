@@ -24,6 +24,7 @@ internal sealed class Config
     public List<BitWs> bitWorkspaces = new();
     public Dictionary<string, string> notes = new();
     public List<AdsWs> adsWorkspaces = new();
+    public List<string> nativeHidden = new();
     public List<string> adsHidden = new();
     public List<string> lastOpen = new();
     public bool? restoreOnStart = true;      // 用法：!== false
@@ -57,7 +58,7 @@ internal sealed class Config
     static readonly HashSet<string> Known = new()
     {
         "windowWidthDip","windowHeightDip","windowMaximized",
-        "profilesRoot","chromePath","adsKey","adsUrl","bitUrl","bitKey","bitExe","bitWorkspaces","notes","adsWorkspaces","adsHidden","lastOpen",
+        "profilesRoot","chromePath","adsKey","adsUrl","bitUrl","bitKey","bitExe","bitWorkspaces","notes","adsWorkspaces","adsHidden","nativeHidden","lastOpen",
         "restoreOnStart","adsServiceMode","ordinaryChrome","aliases","adsListV","embedMode","theme","icons","groups","sidebarOrder","groupOf",
         "navTopH","pinnedTabs","mutedBrowsers","autoLaunch","bgModes","bgSaver","lastActive","compatDisplay","roundWindow","ownBar","crmSync","adsExe","profileNotes","noticeVersion",
     };
@@ -74,7 +75,7 @@ internal sealed class Config
     public static List<string> CleanMuted(JsonNode keys)
     {
         var r = new List<string>();
-        foreach (var k in J.Items(keys)) { if (!J.IsStr(k)) continue; string s = J.Str(k); if (Regex.IsMatch(s, "^(chrome|ads|bit):.+", RegexOptions.Singleline) && !r.Contains(s)) r.Add(s); }
+        foreach (var k in J.Items(keys)) { if (!J.IsStr(k)) continue; string s = J.Str(k); if (Regex.IsMatch(s, "^(chrome|ads|bit|native-signal):.+", RegexOptions.Singleline) && !r.Contains(s)) r.Add(s); }
         return r;
     }
 
@@ -107,6 +108,7 @@ internal sealed class Config
         foreach (var b in J.Items(J.Get(c, "bitWorkspaces")))
             if (b is JsonObject && J.Truthy(J.Get(b, "id")))
                 cfg.bitWorkspaces.Add(new BitWs { id = J.Str(J.Get(b, "id")), name = J.S(b, "name"), seq = J.Get(b, "seq") == null ? "" : J.Str(J.Get(b, "seq")), remark = J.S(b, "remark") });
+        foreach (var h in J.Items(J.Get(c, "nativeHidden"))) cfg.nativeHidden.Add(J.Str(h));
         foreach (var h in J.Items(J.Get(c, "adsHidden"))) cfg.adsHidden.Add(J.Str(h) ?? "null");
         var lastOpenRaw = J.Items(J.Get(c, "lastOpen")).ToList();
         var ads = J.Items(J.Get(c, "adsWorkspaces")).ToList();
@@ -145,7 +147,7 @@ internal sealed class Config
         cfg.pinnedTabs = PinnedTabs.CleanGroups(J.Get(c, "pinnedTabs"));
         cfg.mutedBrowsers = CleanMuted(J.Get(c, "mutedBrowsers"));
         if (J.Get(c, "autoLaunch") is JsonObject al)
-            foreach (var (k, v) in al) if (J.IsTrue(v) && Regex.IsMatch(k, "^(chrome|ads|bit):")) cfg.autoLaunch[k] = true;
+            foreach (var (k, v) in al) if (J.IsTrue(v) && Regex.IsMatch(k, "^(chrome|ads|bit|native-signal):")) cfg.autoLaunch[k] = true;
 
         foreach (var (k, v) in c) if (!Known.Contains(k)) cfg.extra[k] = v?.DeepClone();
         return cfg;
@@ -158,7 +160,7 @@ internal sealed class Config
             ["profilesRoot"] = profilesRoot, ["chromePath"] = chromePath, ["adsKey"] = adsKey, ["adsUrl"] = adsUrl,
             ["bitUrl"] = bitUrl, ["bitKey"] = bitKey, ["bitExe"] = bitExe,
             ["bitWorkspaces"] = J.Node(bitWorkspaces), ["notes"] = J.Node(notes), ["adsWorkspaces"] = J.Node(adsWorkspaces),
-            ["adsHidden"] = J.Node(adsHidden), ["lastOpen"] = J.Node(lastOpen),
+            ["nativeHidden"] = J.Node(nativeHidden), ["adsHidden"] = J.Node(adsHidden), ["lastOpen"] = J.Node(lastOpen),
             ["restoreOnStart"] = restoreOnStart, ["adsServiceMode"] = adsServiceMode,
         };
         foreach (var (k, v) in extra) o[k] = v?.DeepClone();
@@ -196,7 +198,7 @@ internal sealed class Config
 // R48 置顶标签：照 pinned-tabs.js
 internal static class PinnedTabs
 {
-    static bool OwnKey(string key) => key != null && Regex.IsMatch(key, "^(chrome|ads|bit):.+", RegexOptions.Singleline);
+    static bool OwnKey(string key) => key != null && Regex.IsMatch(key, "^(chrome|ads|bit|native-signal):.+", RegexOptions.Singleline);
 
     public static string RestoreUrl(string value)
     {

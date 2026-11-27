@@ -105,6 +105,14 @@ internal static partial class Core
             string key = "bit:" + b.id;
             workspaces.Add(merge(new JsonObject { ["key"] = key, ["type"] = "bit", ["name"] = b.name != "" ? b.name : ("比特环境 " + b.seq), ["alias"] = get(config.aliases, key), ["seq"] = b.seq, ["bitId"] = b.id, ["remark"] = b.remark, ["note"] = get(config.notes, key), ["icon"] = iconOf(key), ["group"] = groupOf(key) }, wsState(key, open, starting)));
         }
+        starting.UnionWith(openingNative);
+        foreach (var id in NativeIds.Except(config.nativeHidden).OrderBy(id => id))
+        {
+            string key = "native-signal:" + id;
+            workspaces.Add(merge(new JsonObject { ["key"] = key, ["type"] = "signal", ["accountId"] = id,
+                ["name"] = "Signal · " + id, ["alias"] = get(config.aliases, key), ["note"] = get(config.notes, key),
+                ["icon"] = iconOf(key), ["group"] = groupOf(key) }, wsState(key, open, starting)));
+        }
         var hl = Health.Mon.List();
         var bgLevels = new JsonObject();
         if (bgSaver != null) foreach (var t in tabs.Where(t => !string.IsNullOrEmpty(t.key))) bgLevels[t.key] = bgSaver.levelOf(t.windowPid);
@@ -596,8 +604,9 @@ internal static partial class Core
         if (shortcut) clearTimeout(t.modeWakeTimer);
         long epoch = selectionEpoch; string target = t.navActive;
         bool eligible() => selectionEpoch == epoch && t.navActive == target && !quitting && !overlay && !themeSyncBusy && activeTab() == t &&
-            t.mode == "child" && !t.parked && !t.deferred && W.GetForegroundWindow() == hostHwnd &&
-            W.ForegroundFocus() == focus && W.IsWindowVisible(t.hwnd) && W.GetParent(t.hwnd) == hostHwnd;
+            !t.parked && !t.deferred && W.ForegroundFocus() == focus && W.IsWindowVisible(t.hwnd) &&
+            ((t.mode == "child" && W.GetForegroundWindow() == hostHwnd && W.GetParent(t.hwnd) == hostHwnd) ||
+             (manual && t.type == "signal" && W.GetWindow(t.hwnd, 4) == hostHwnd && W.GetForegroundWindow() == t.hwnd));
         void setTimer(JsTimer v) { if (shortcut) t.shortcutWakeTimer = v; else t.modeWakeTimer = v; }
         void runAttempt(int attempt)
         {

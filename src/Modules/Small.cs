@@ -194,7 +194,7 @@ internal static class ChromeProfiles
 internal sealed class SideWs { public string key, type, group; }
 internal static class SidebarOrder
 {
-    public static List<string> Sections(IList<Group> groups) => new List<string> { "chrome", "ads", "bit" }.Concat(groups.Select(g => "g:" + g.id)).Append("ext").ToList();
+    public static List<string> Sections(IList<Group> groups) => new List<string> { "chrome", "ads", "bit", "signal" }.Concat(groups.Select(g => "g:" + g.id)).Append("ext").ToList();
     public static string SectionOf(SideWs w) => !string.IsNullOrEmpty(w.group) ? "g:" + w.group : w.type;
 
     public static List<T> Ordered<T>(List<T> items, List<string> saved, Func<T, string> keyOf)
@@ -222,7 +222,7 @@ internal static class SidebarOrder
             {
                 if (!J.IsStr(k)) continue;
                 string s = J.Str(k);
-                bool ok = id == "sections" ? valid.Contains(s) : Regex.IsMatch(s, "^(chrome|ads|bit):.+", RegexOptions.Singleline);
+                bool ok = id == "sections" ? valid.Contains(s) : Regex.IsMatch(s, "^(chrome|ads|bit|native-signal):.+", RegexOptions.Singleline);
                 if (ok && !list.Contains(s)) list.Add(s);
             }
             result[id] = list;

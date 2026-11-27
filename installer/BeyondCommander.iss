@@ -68,6 +68,12 @@ Source: "Update-RunningBridge.ps1"; Flags: dontcopy
 Source: "Update-RunningBridge.ps1"; DestDir: "{app}\uninstall"; Flags: ignoreversion
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\beyond-commander-signal"; ValueType: string; ValueData: "URL:Beyond Commander Signal"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\beyond-commander-signal"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\beyond-commander-signal\shell\open\command"; ValueType: string; ValueData: """{app}\NativeSignal\Beyond Signal Preview.exe"" -- ""%1"""
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.beyondcommander.signalpreview"; ValueType: string; ValueName: "DisplayName"; ValueData: "出海指挥舱 · Signal"; Flags: uninsdeletekey
+
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#ExeName}"; WorkingDir: "{app}"
 Name: "{group}\卸载{#AppName}"; Filename: "{uninstallexe}"
@@ -372,6 +378,18 @@ begin
   if CurPageID = wpSelectDir then UpdateNote();
 end;
 
+procedure RestoreSignalHandler(const Scheme: String);
+var Key, Command, Expected, Official: String;
+begin
+  Key := 'Software\Classes\' + Scheme + '\shell\open\command';
+  Expected := '"' + ExpandConstant('{app}\NativeSignal\Beyond Signal Preview.exe') + '"';
+  Official := ExpandConstant('{localappdata}\Programs\signal-desktop\Signal.exe');
+  if FileExists(Official) and RegQueryStringValue(HKCU, Key, '', Command) and
+     ((CompareText(Trim(Command), Expected + ' "%1"') = 0) or
+      (CompareText(Trim(Command), Expected + ' -- "%1"') = 0)) then
+    RegWriteStringValue(HKCU, Key, '', '"' + Official + '" "%1"');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   App, Problem: String;
@@ -383,6 +401,8 @@ begin
     if FileExists(App + '\icudtl.dat') and FileExists(App + '\出海指挥舱.exe') and (not FileExists(App + '\出海指挥舱-旧版.exe')) then
       RenameFile(App + '\出海指挥舱.exe', App + '\出海指挥舱-旧版.exe');
   end else if CurStep = ssPostInstall then begin
+    RestoreSignalHandler('sgnl');
+    RestoreSignalHandler('signalcaptcha');
     AppFilesInstalled := True;
     if BridgePrepared then begin
       repeat

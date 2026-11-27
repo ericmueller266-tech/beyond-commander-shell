@@ -65,7 +65,7 @@ internal sealed class MemInfo { public double priv, ws; public int processes; }
 internal sealed class BackgroundSaver
 {
     const uint NORMAL = 0x20, BELOW = 0x4000, IDLE = 0x40;
-    static readonly HashSet<string> BROWSER_TYPES = new() { "chrome", "ads", "bit" };
+    static readonly HashSet<string> BROWSER_TYPES = new() { "chrome", "ads", "bit", "signal" };
     sealed class St { public string level; public long since, trimmedAt; public int count; }
     readonly Dictionary<uint, St> state = new();
     bool enabled = true;
