@@ -483,7 +483,7 @@ internal static partial class Core
         if (p.launchIntent != null) { p.quiet = p.launchIntent.quiet; p.selectionEpoch = p.launchIntent.epoch; }
         if (tabs.Any(t => t.hwnd == hwnd || (!string.IsNullOrEmpty(p.key) && t.key == p.key))) { log("duplicate window ignored", p.type, p.key, hwnd); return; }
         // AdsPower 客户端自己的界面一律用停靠方式；浏览器窗口（Chrome 分身 / ADS 环境）用子窗口
-        string mode = p.type is "chrome" or "ads" or "bit" or "signal" ? "child" : p.type == "adsui" ? "dock" : (config.embedMode == "child" ? "child" : "dock");
+        string mode = p.type is "chrome" or "ads" or "bit" ? "child" : p.type is "adsui" or "signal" ? "dock" : (config.embedMode == "child" ? "child" : "dock");
         W.GetWindowRect(hwnd, out var rc);
         uint wpid = p.pid != 0 ? p.pid : (p.child != null ? (uint)p.child.Pid : 0);
         uint actualPid = win32.pid(hwnd);

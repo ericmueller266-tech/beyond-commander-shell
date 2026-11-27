@@ -96,10 +96,18 @@ internal static partial class Core
         {
             W.ShowWindow(child, W.SW.HIDE);
             if (W.IsZoomed(child) || W.IsIconic(child)) { W.ShowWindow(child, W.SW.SHOWNOACTIVATE); W.ShowWindow(child, W.SW.HIDE); }   // 最小化/最大化的先还原
-            long st = (style(child) & ~(WS_CHILD | WS_CAPTION | WS_THICKFRAME | nativeButtonsToRemove(child))) | WS_POPUP;
+            long originalStyle = style(child), originalExStyle = exstyle(child);
+            long st = (originalStyle & ~(WS_CHILD | WS_CAPTION | WS_THICKFRAME | nativeButtonsToRemove(child))) | WS_POPUP;
             W.SetStyle(child, st);
             W.SetExStyle(child, exstyle(child) & ~WS_EX_APPWINDOW);   // 归属指挥舱后不进任务栏 / Alt+Tab
-            W.SetOwner(child, host);                                  // 归属：跟着指挥舱最小化、永远在指挥舱上面
+            W.SetOwner(child, host);
+            if (W.GetWindow(child, 4 /* GW_OWNER */) != host)
+            {
+                W.SetStyle(child, originalStyle);
+                W.SetExStyle(child, originalExStyle);
+                W.ShowWindow(child, W.SW.SHOWNOACTIVATE);
+                throw new Exception("窗口未能停靠到指挥舱。");
+            }                                  // 归属：跟着指挥舱最小化、永远在指挥舱上面
             W.SetWindowPos(child, 0, 0, 0, 0, 0, W.SWP.NOZORDER | W.SWP.NOACTIVATE | W.SWP.FRAMECHANGED | W.SWP.NOMOVE | W.SWP.NOSIZE);
         }
 
