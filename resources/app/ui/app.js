@@ -590,6 +590,7 @@ function choiceButtons(onPick) {
       choice('ads', 'A', '添加 ADS 环境', '选择 AdsPower 里已有的环境，支持一次添加多个。', '指纹、代理由 AdsPower 管理', 'ads', !!(e.ads || e.adsInstalled), 'ads')] : []),
     ...(rel.bit ? [
       choice('bit', 'B', '添加比特环境', '选择比特浏览器里已有的环境，支持一次添加多个。', '指纹、代理由比特浏览器管理', 'bit', true, 'bit')] : []),
+    choice('signal', 'S', '添加 Signal', '打开本地改版桌面端，每个账号使用独立资料。', '本地桌面端', 'local', true, 'nativeSignal'),
     missing.length ? el('p', { class: 'choices-hint', text: `没检测到 ${missing.join('、')}。装好后点＋时会自动检测，这里就会出现对应的选项（也可以在设置里点“重新检测”）。` }) : null,
   ].filter(Boolean);
 }
@@ -653,7 +654,7 @@ function renderHome(s) {
   $('homeStart').hidden = all.length > 0;
   for (const id of ['secUnread', 'secAll', 'heroStats']) $(id).hidden = !all.length;
   if (!all.length && !APP_ICONS) loadAppIcons().then(v => { if (v && S) renderHome(S); });
-  if (!all.length) $('homeChoices').replaceChildren(...choiceButtons(v => v === 'chrome' ? newChrome() : v === 'adsNew' ? newAds() : v === 'bitNew' ? newBit() : v === 'bit' ? addBit() : addAds()));
+  if (!all.length) $('homeChoices').replaceChildren(...choiceButtons(v => v === 'nativeSignal' ? addNativeSignal() : v === 'chrome' ? newChrome() : v === 'adsNew' ? newAds() : v === 'bitNew' ? newBit() : v === 'bit' ? addBit() : addAds()));
   const e = s.engines;
   const eng = (name, ok, text, stateLabel) => el('span', { class: 'engine' + (ok ? ' ok' : ''), title: name + '：' + text }, el('i'), el('b', { text: name }), stateLabel || !ok ? el('span', { text: stateLabel || '未连接' }) : null);
   const rel = relevance(s);
@@ -967,6 +968,23 @@ function field(label, value = '', placeholder = '') {
 }
 
 // ---------- 添加窗口：两个选项
+async function addNativeSignal() {
+  const profiles = await api.nativeSignalProfiles?.();
+  if (!profiles?.available) return status('本地 Signal 桌面端尚未安装，请使用带本地桌面端的试用包。', 'warn');
+  const id = field('本地账号标识', '', '例如 work1，下次用相同标识打开这个账号');
+  const list = el('div', { class: 'choices' }, ...profiles.ids.map(key =>
+    btn(key, () => closeModal(key))));
+  const err = el('p', { class: 'err' });
+  const selected = await openModal('本地 Signal 桌面端', [list, id.node, err], [
+    btn('取消', () => closeModal(null)), btn('打开账号', () => {
+      const key = id.input.value.trim().toLowerCase();
+      if (!/^[a-z0-9]{1,32}$/.test(key)) { err.textContent = '请输入 1 至 32 位字母或数字。'; return; }
+      closeModal(key);
+    }, 'primary')
+  ]);
+  if (selected) await api.openNativeSignal(selected);
+}
+
 async function addMenu() {
   const box = el('div', { class: 'choices' }, choiceButtons(x => closeModal(x)));
   if (!APP_ICONS) loadAppIcons().then(v => { if (v && box.isConnected) box.replaceChildren(...choiceButtons(x => closeModal(x))); });
@@ -980,6 +998,7 @@ async function addMenu() {
     }).catch(() => {});
   }
   const v = await openModal('添加窗口', box, [btn('取消', () => closeModal(null))], true);
+  if (v === 'nativeSignal') return addNativeSignal();
   if (v === 'chrome') newChrome(); else if (v === 'adsNew') newAds(); else if (v === 'ads') addAds(); else if (v === 'bitNew') newBit(); else if (v === 'bit') addBit();
 }
 const CHROME_MODE_HELP = '兼容模式：指挥舱不再自动给这个分身加载翻译补丁，登录资料照常保留。需要翻译、中文拦截和客户跟进时，要在 Chrome 里手动装一次翻译补丁；跨窗口的客户跟进同步和顶栏联动只有“全套补丁”模式才有。一般用不到这个模式，只在网页和补丁有冲突时临时用。';
