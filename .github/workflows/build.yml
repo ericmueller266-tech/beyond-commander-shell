@@ -2,10 +2,10 @@ name: build
 
 on:
   push:
-    branches: [ main, migration/full-stability-installer ]
+    branches: [ main ]
   # 合进正式分支之前先完整编一遍、跑全部测试（不发布）：修复分支上的问题在合并前就能发现
   pull_request:
-    branches: [ migration/full-stability-installer ]
+    branches: [ main, migration/full-stability-installer ]
   workflow_dispatch:
 
 # 编好的安装包发到仓库的 Releases（不占 Actions 的存储额度）
@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
-  PAYLOAD_REF: 0d099cdfdf359069137e976813b2c39ecf96a580
+  PAYLOAD_REF: c91db769add92954c8ff1ccad0de6b0c20d5e037
 
 jobs:
   # 真浏览器里的端到端检查：没通过就不编安装包、不发布
@@ -52,6 +52,9 @@ jobs:
       # 聊天页上认不出的输入框照样锁（build-115 时 WhatsApp 手机号打不进去）
       - name: Login and verification pages are not locked by the send guard
         run: node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject
+
+      - name: Microsoft translation asks before switching to Google
+        run: node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject
 
   build:
     needs: e2e
@@ -163,6 +166,19 @@ jobs:
           Get-Content stage-manifest.txt
 
       # 标准安装程序（Inno Setup）：向导、卸载、“应用和功能”里能看到
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Build native Signal from pinned upstream
+        shell: pwsh
+        run: |
+          npm install -g pnpm@11.24.0
+          ./native-signal/Build-NativeSignal.ps1 -Destination (Join-Path $PWD 'stage/NativeSignal')
+          "nativeSignal=9825e3d4dd695eb1231f84f3598fdd4ee75416f7" | Add-Content build-provenance.txt
+          Get-ChildItem stage/NativeSignal -Recurse -File | ForEach-Object { "{0} {1}" -f $_.Length,$_.FullName.Substring((Resolve-Path stage).Path.Length+1) } | Add-Content stage-manifest.txt
+      - name: Verify packaged Signal main window can be embedded
+        shell: pwsh
+        run: ./native-signal/Test-HostedWindow.ps1 -Executable 'stage/NativeSignal/Beyond Signal Preview.exe'
       - name: Build installer
         shell: pwsh
         run: |
