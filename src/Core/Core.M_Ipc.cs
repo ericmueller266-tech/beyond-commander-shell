@@ -64,11 +64,79 @@ internal static partial class Core
         using var _ = Process.Start(psi);
     }
 
+    static nint NativeSignalWindow(string marker, string exe, out uint pid)
+    {
+        pid = 0;
+        try
+        {
+            if (!File.Exists(marker)) return 0;
+            var fields = File.ReadAllText(marker).Split(' ');
+            if (fields.Length != 2 || !int.TryParse(fields[0], out int owner) || owner <= 0 ||
+                !uint.TryParse(fields[1], out var raw)) return 0;
+            nint hwnd = (nint)raw;
+            if (!W.IsWindow(hwnd) || win32.pid(hwnd) != (uint)owner) return 0;
+            using var process = Process.GetProcessById(owner);
+            if (!string.Equals(process.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase) ||
+                File.GetLastWriteTimeUtc(marker) < process.StartTime.ToUniversalTime()) return 0;
+            pid = (uint)owner;
+            return hwnd;
+        }
+        catch (IOException) { return 0; }
+        catch (ArgumentException) { return 0; }
+        catch (InvalidOperationException) { return 0; }
+        catch (System.ComponentModel.Win32Exception) { return 0; }
+    }
+
     static void registerIpc1()
     {
         h("state", a => { if (a.IsTrue(0)) { push(); return null; } return snapshot(); });
         h("refresh", a => refreshEngines());
         // 点“添加窗口”时顺手再查一次：指挥舱开着的时候新装了 AdsPower / 比特浏览器，不用重启
+        string NativeExe() => Path.Combine(ROOT, "NativeSignal", "Beyond Signal Preview.exe");
+        h("nativeSignalProfiles", a => {
+            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BeyondCommanderNative", "accounts");
+            var ids = Directory.Exists(root) ? Directory.EnumerateDirectories(root, "account-*")
+                .Select(path => Path.GetFileName(path).Substring(8))
+                .Where(id => System.Text.RegularExpressions.Regex.IsMatch(id, @"\A[a-z0-9]{1,32}\z"))
+                .OrderBy(id => id).ToArray() : Array.Empty<string>();
+            return new { available = File.Exists(NativeExe()), ids };
+        });
+        var openingNative = new HashSet<string>();
+        h("openNativeSignal", a => OpenNativeSignal(a.Str(0)));
+        async Task<bool> OpenNativeSignal(string id)
+        {
+            if (!System.Text.RegularExpressions.Regex.IsMatch(id ?? "", @"\A[a-z0-9]{1,32}\z")) throw new Exception("本地账号标识无效。");
+            string exe = NativeExe();
+            if (!File.Exists(exe)) throw new Exception("本地 Signal 桌面端未安装。");
+            string key = "native-signal:" + id;
+            var tab = tabs.FirstOrDefault(t => t.key == key);
+            if (tab != null && W.IsWindow(tab.hwnd)) { select(tab.id, true); return true; }
+            if (!openingNative.Add(key)) return false;
+            try
+            {
+                long epoch = ++selectionEpoch;
+                string marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    "BeyondCommanderNative", "accounts", "account-" + id, "commander-window.txt");
+                var start = new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe), UseShellExecute = false };
+                start.Environment["BEYOND_SIGNAL_ACCOUNT"] = id;
+                using var child = Process.Start(start);
+                if (child == null) throw new Exception("无法启动本地 Signal。");
+                long deadline = Now + 90000;
+                while (!quitting && Now < deadline)
+                {
+                    await sleep(180);
+                    if (quitting) return false;
+                    var hwnd = NativeSignalWindow(marker, exe, out var pid);
+                    if (hwnd == 0 || !W.IsWindowVisible(hwnd) || W.IsHungAppWindow(hwnd)) continue;
+                    addTab(new Tab { key = key, type = "signal", name = "Signal · " + id,
+                        pid = pid, selectionEpoch = epoch }, hwnd);
+                    if (tabs.Any(t => t.key == key && t.hwnd == hwnd)) return true;
+                }
+                if (!quitting) throw new Exception("未能接入该账号的 Signal 窗口，请重新打开。");
+                return false;
+            }
+            finally { openingNative.Remove(key); }
+        }
         h("detectInstalled", a => DetectInstalledIpc());
         async Task<object> DetectInstalledIpc()
         {
