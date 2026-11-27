@@ -69,6 +69,25 @@ internal static partial class Core
         h("state", a => { if (a.IsTrue(0)) { push(); return null; } return snapshot(); });
         h("refresh", a => refreshEngines());
         // 点“添加窗口”时顺手再查一次：指挥舱开着的时候新装了 AdsPower / 比特浏览器，不用重启
+        string NativeExe() => Path.Combine(ROOT, "NativeSignal", "Beyond Signal Preview.exe");
+        h("nativeSignalProfiles", a => {
+            var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BeyondCommanderNative", "accounts");
+            var ids = Directory.Exists(root) ? Directory.EnumerateDirectories(root, "account-*")
+                .Select(path => Path.GetFileName(path).Substring(8))
+                .Where(id => System.Text.RegularExpressions.Regex.IsMatch(id, @"\A[a-z0-9]{1,32}\z"))
+                .OrderBy(id => id).ToArray() : Array.Empty<string>();
+            return new { available = File.Exists(NativeExe()), ids };
+        });
+        h("openNativeSignal", a => {
+            string id = a.Str(0);
+            if (!System.Text.RegularExpressions.Regex.IsMatch(id ?? "", @"\A[a-z0-9]{1,32}\z")) throw new Exception("本地账号标识无效。");
+            string exe = NativeExe();
+            if (!File.Exists(exe)) throw new Exception("本地 Signal 桌面端未安装。");
+            var start = new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe), UseShellExecute = false };
+            start.Environment["BEYOND_SIGNAL_ACCOUNT"] = id;
+            using var child = Process.Start(start);
+            return child != null;
+        });
         h("detectInstalled", a => DetectInstalledIpc());
         async Task<object> DetectInstalledIpc()
         {
