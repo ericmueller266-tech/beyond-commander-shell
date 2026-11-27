@@ -1,0 +1,508 @@
+diff --git a/app/commanderTranslation.node.ts b/app/commanderTranslation.node.ts
+new file mode 100644
+index 0000000..ef7fb54
+--- /dev/null
++++ b/app/commanderTranslation.node.ts
+@@ -0,0 +1,62 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++import { join } from 'node:path';
++
++export function commanderProfile(root: string, account: string): string {
++  if (!/^[a-z0-9]{1,32}$/.test(account)) throw Error('Invalid account');
++  return join(root, 'BeyondCommanderNative', 'accounts', 'account-' + account);
++}
++
++const languageNames = new Map([
++  ['zh', '简体中文'],
++  ['en', '英语'],
++  ['es', '西班牙语'],
++  ['fr', '法语'],
++  ['pt', '葡萄牙语'],
++  ['ja', '日语'],
++]);
++
++export async function translateLocally(
++  text: unknown,
++  target: unknown,
++  post = fetch
++): Promise<string> {
++  const language = typeof target === 'string' && languageNames.get(target);
++  if (
++    !language ||
++    typeof text !== 'string' ||
++    !text.trim() ||
++    text.length > 4000
++  ) {
++    throw Error('Invalid translation request');
++  }
++  const response = await post('http://127.0.0.1:8991/v1/chat/completions', {
++    method: 'POST',
++    redirect: 'error',
++    signal: AbortSignal.timeout(60000),
++    headers: { 'Content-Type': 'application/json' },
++    body: JSON.stringify({
++      model: 'Hy-MT2-1.8B',
++      stream: false,
++      max_tokens: 2048,
++      temperature: 0.7,
++      top_p: 0.6,
++      top_k: 20,
++      repeat_penalty: 1.05,
++      messages: [
++        {
++          role: 'user',
++          content: '将以下文本翻译为' + language + '，只输出译文：\n\n' + text,
++        },
++      ],
++    }),
++  });
++  if (!response.ok) throw Error('Local model unavailable');
++  const choice = (await response.json()).choices?.[0];
++  if (
++    choice?.finish_reason !== 'stop' ||
++    typeof choice.message?.content !== 'string' ||
++    !choice.message.content.trim()
++  )
++    throw Error('Incomplete translation');
++  return choice.message.content.trim();
++}
+diff --git a/app/commanderTranslation.test.node.ts b/app/commanderTranslation.test.node.ts
+new file mode 100644
+index 0000000..36f7ff2
+--- /dev/null
++++ b/app/commanderTranslation.test.node.ts
+@@ -0,0 +1,67 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++import assert from 'node:assert/strict';
++import test from 'node:test';
++import {
++  commanderProfile,
++  translateLocally,
++} from './commanderTranslation.node.ts';
++
++test('accounts are stable, distinct, and cannot select another directory', () => {
++  assert.notEqual(
++    commanderProfile('/profiles', 'first'),
++    commanderProfile('/profiles', 'second')
++  );
++  assert.equal(
++    commanderProfile('/profiles', 'first'),
++    commanderProfile('/profiles', 'first')
++  );
++  for (const id of ['', '../first', 'First', 'a/b', 'a'.repeat(33)]) {
++    assert.throws(() => commanderProfile('/profiles', id));
++  }
++});
++
++test('a translation sends only the requested text to the local endpoint', async () => {
++  const result = await translateLocally(
++    'Same price?',
++    'zh',
++    async (url, init) => {
++      assert.equal(url, 'http://127.0.0.1:8991/v1/chat/completions');
++      assert.equal(init?.redirect, 'error');
++      const body = JSON.parse(String(init?.body));
++      assert.equal(body.messages.length, 1);
++      assert.ok(body.messages[0].content.endsWith('Same price?'));
++      return Response.json({
++        choices: [
++          { finish_reason: 'stop', message: { content: '价格一样吗？' } },
++        ],
++      });
++    }
++  );
++  assert.equal(result, '价格一样吗？');
++});
++
++test('invalid input, truncation, empty text and offline responses return no translation', async () => {
++  for (const text of ['', ' '.repeat(5), 'A'.repeat(4001)]) {
++    await assert.rejects(translateLocally(text, 'en', () => assert.fail()));
++  }
++  await assert.rejects(
++    translateLocally('hello', 'unsupported', () => assert.fail())
++  );
++  for (const [finish_reason, content] of [
++    ['length', 'partial'],
++    ['stop', '  '],
++  ]) {
++    await assert.rejects(
++      translateLocally('hello', 'zh', async () =>
++        Response.json({ choices: [{ finish_reason, message: { content } }] })
++      )
++    );
++  }
++  await assert.rejects(
++    translateLocally(
++      'hello',
++      'zh',
++      async () => new Response(null, { status: 503 })
++    )
++  );
++});
+diff --git a/app/main.main.ts b/app/main.main.ts
+index 62e7029..48fc85a 100644
+--- a/app/main.main.ts
++++ b/app/main.main.ts
+@@ -70,6 +70,7 @@ import {
+ 
+ // Very important to put before the single instance check, since it is based on the
+ //   userData directory. (see requestSingleInstanceLock below)
++import { translateLocally } from './commanderTranslation.node.ts';
+ import * as userConfig from './user_config.main.ts';
+ 
+ // We generally want to pull in our own modules after this point, after the user
+@@ -1070,6 +1071,18 @@ async function createWindow() {
+ }
+ 
+ // Renderer asks if we are done with the database
++if (process.env.BEYOND_SIGNAL_ACCOUNT) {
++  ipc.handle('commander:translate', (event, text: unknown, target: unknown) => {
++    if (
++      !mainWindow ||
++      event.sender !== mainWindow.webContents ||
++      event.senderFrame !== mainWindow.webContents.mainFrame
++    )
++      throw Error('Invalid caller');
++    return translateLocally(text, target);
++  });
++}
++
+ ipc.handle('database-ready', async () => {
+   if (!sqlInitPromise) {
+     log.error('database-ready requested, but sqlInitPromise is falsey');
+@@ -1257,6 +1270,7 @@ async function readyForUpdates() {
+       settingsChannel !== undefined,
+       'SettingsChannel must be initialized'
+     );
++    if (process.env.BEYOND_SIGNAL_ACCOUNT) return;
+     await updater.start({
+       canRunSilently: async () => {
+         const canRestartInTray = OS.isLinux()
+diff --git a/app/user_config.main.ts b/app/user_config.main.ts
+index f96fe70..019b9a0 100644
+--- a/app/user_config.main.ts
++++ b/app/user_config.main.ts
+@@ -1,39 +1,21 @@
+ // Copyright 2017 Signal Messenger, LLC
+ // SPDX-License-Identifier: AGPL-3.0-only
+ 
++import { commanderProfile } from './commanderTranslation.node.ts';
+ import { join } from 'node:path';
+ import { mkdirSync } from 'node:fs';
+ import { app } from 'electron';
+ 
+ import { start } from './base_config.node.ts';
+-import config from './config.main.ts';
+-import * as Errors from '../ts/types/errors.std.ts';
+-import OS from '../ts/util/os/osMain.node.ts';
+ 
+-let userData: string | undefined;
+-// Use separate data directory for benchmarks & development
+-if (config.has('storagePath')) {
+-  userData = String(config.get('storagePath'));
+-} else if (config.has('storageProfile')) {
+-  userData = join(
+-    app.getPath('appData'),
+-    // oxlint-disable-next-line typescript/restrict-template-expressions
+-    `Signal-${config.get('storageProfile')}`
+-  );
+-} else if (OS.isAppImage()) {
+-  userData = join(app.getPath('appData'), `${app.getName()} AppImage`);
+-}
+-
+-if (userData !== undefined) {
+-  try {
+-    mkdirSync(userData, { recursive: true });
+-  } catch (error) {
+-    // oxlint-disable-next-line no-console
+-    console.error('Failed to create userData', Errors.toLogFormat(error));
+-  }
+-
+-  app.setPath('userData', userData);
+-}
++// Even launching the prototype directly must select an isolated profile.
++process.env.BEYOND_SIGNAL_ACCOUNT ??= 'default';
++const userData = commanderProfile(
++  app.getPath('appData'),
++  process.env.BEYOND_SIGNAL_ACCOUNT
++);
++mkdirSync(userData, { recursive: true });
++app.setPath('userData', userData);
+ 
+ // Use console.log because logger isn't fully initialized yet
+ // oxlint-disable-next-line no-console
+diff --git a/package.json b/package.json
+index fb825f3..804fba4 100644
+--- a/package.json
++++ b/package.json
+@@ -2,7 +2,7 @@
+   "$schema": "./package.schema.json",
+   "private": true,
+   "name": "signal-desktop",
+-  "productName": "Signal",
++  "productName": "Beyond Signal Preview",
+   "description": "Private messaging from your desktop",
+   "desktopName": "signal.desktop",
+   "repository": "https://github.com/signalapp/Signal-Desktop.git",
+@@ -378,7 +378,7 @@
+     }
+   },
+   "build": {
+-    "appId": "org.whispersystems.signal-desktop",
++    "appId": "com.beyondcommander.signalpreview",
+     "mac": {
+       "artifactName": "${name}-mac-${arch}-${version}.${ext}",
+       "category": "public.app-category.social-networking",
+diff --git a/ts/components/CommanderTranslation.dom.tsx b/ts/components/CommanderTranslation.dom.tsx
+new file mode 100644
+index 0000000..8de7330
+--- /dev/null
++++ b/ts/components/CommanderTranslation.dom.tsx
+@@ -0,0 +1,110 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++import { useRef, useState, type JSX } from 'react';
++
++type Props = {
++  read: () => string | undefined;
++  onStart?: (source: string) => void;
++  onCancel?: () => void;
++  apply?: (value: string) => void;
++};
++
++export function CommanderTranslation({
++  read,
++  apply,
++  onStart,
++  onCancel,
++}: Props): JSX.Element {
++  const [target, setTarget] = useState(apply ? 'en' : 'zh');
++  const [busy, setBusy] = useState(false);
++  const [notice, setNotice] = useState('');
++  const [preview, setPreview] = useState<{ original: string; text: string }>();
++  const pending = useRef(false);
++  async function translate(): Promise<void> {
++    if (pending.current) return;
++    setPreview(undefined);
++    const original = read();
++    if (!original?.trim() || original.length > 4000) {
++      setNotice('请选择 1 至 4000 个字符的纯文本。');
++      return;
++    }
++    onStart?.(original);
++    pending.current = true;
++    setBusy(true);
++    setNotice('本地混元翻译中…');
++    try {
++      if (!window.commanderTranslate) throw Error();
++      const text = await window.commanderTranslate(original, target);
++      setPreview({ original, text });
++      setNotice('');
++    } catch {
++      setNotice('本地翻译未完成，可检查指挥舱里的混元状态后重试。');
++    } finally {
++      pending.current = false;
++      setBusy(false);
++    }
++  }
++  return (
++    <div
++      onClick={event => event.stopPropagation()}
++      role="group"
++      aria-label="本地翻译"
++    >
++      {apply && (
++        <select
++          aria-label="翻译目标语言"
++          value={target}
++          disabled={busy}
++          onChange={event => {
++            setTarget(event.target.value);
++            setPreview(undefined);
++          }}
++        >
++          <option value="en">英语</option>
++          <option value="es">西班牙语</option>
++          <option value="fr">法语</option>
++          <option value="pt">葡萄牙语</option>
++          <option value="ja">日语</option>
++        </select>
++      )}
++      <button
++        type="button"
++        disabled={busy}
++        onClick={() => {
++          void translate();
++        }}
++      >
++        {apply ? '预览草稿译文' : '译成中文'}
++      </button>
++      {onCancel && (
++        <button
++          type="button"
++          disabled={busy}
++          onClick={() => {
++            onCancel();
++            setPreview(undefined);
++            setNotice('已退出翻译，可自行编辑或发送。');
++          }}
++        >
++          退出翻译
++        </button>
++      )}
++      <div role="status">{notice || preview?.text}</div>
++      {apply && preview && (
++        <button
++          type="button"
++          onClick={() => {
++            if (read() === preview.original) {
++              apply(preview.text);
++              setNotice('已填入，请核对后发送。');
++            } else {
++              setNotice('草稿已变化，请重新翻译。');
++            }
++            setPreview(undefined);
++          }}
++        >
++          采用译文
++        </button>
++      )}
++    </div>
++  );
++}
+diff --git a/ts/components/CompositionArea.dom.tsx b/ts/components/CompositionArea.dom.tsx
+index f9ed277..d05cdc6 100644
+--- a/ts/components/CompositionArea.dom.tsx
++++ b/ts/components/CompositionArea.dom.tsx
+@@ -11,6 +11,7 @@ import {
+   useState,
+   type JSX,
+ } from 'react';
++import { CommanderTranslation } from './CommanderTranslation.dom.tsx';
+ import classNames from 'classnames';
+ import type { ReadonlyDeep } from 'type-fest';
+ import { tinykeys } from 'tinykeys';
+@@ -382,6 +383,7 @@ export const CompositionArea = memo(function CompositionArea({
+   const [isPollModalOpen, setIsPollModalOpen] = useState(false);
+   const [isShareContactDialogOpen, setIsShareContactDialogOpen] =
+     useState(false);
++  const guardedDrafts = useRef(new Map<string, string>());
+   const inputApiRef = useRef<InputApi | null>(null);
+   const fileInputRef = useRef<null | HTMLInputElement>(null);
+   const photoVideoInputRef = useRef<null | HTMLInputElement>(null);
+@@ -420,7 +422,7 @@ export const CompositionArea = memo(function CompositionArea({
+       bodyRanges: DraftBodyRanges,
+       timestamp: number
+     ): boolean => {
+-      if (!canSend) {
++      if (!canSend || guardedDrafts.current.get(conversationId) === message) {
+         return false;
+       }
+ 
+@@ -1357,6 +1359,24 @@ export const CompositionArea = memo(function CompositionArea({
+           'CompositionArea__row--padded': !isViewOnceActive && large,
+         })}
+       >
++        {window.commanderTranslate &&
++          !isDisabled &&
++          !isViewOnceActive &&
++          !draftEditMessage &&
++          !draftAttachments.length && (
++            <CommanderTranslation
++              key={JSON.stringify([conversationId, sendCounter])}
++              read={() => inputApiRef.current?.readPlainDraft()}
++              onStart={source =>
++                guardedDrafts.current.set(conversationId, source)
++              }
++              onCancel={() => guardedDrafts.current.delete(conversationId)}
++              apply={value => {
++                inputApiRef.current?.setContents(value, [], true);
++                guardedDrafts.current.delete(conversationId);
++              }}
++            />
++          )}
+         {!large ? leftHandSideButtonsFragment : null}
+         <div className="CompositionArea__input">
+           <CompositionInput
+diff --git a/ts/components/CompositionInput.dom.tsx b/ts/components/CompositionInput.dom.tsx
+index 65d0589..7b00707 100644
+--- a/ts/components/CompositionInput.dom.tsx
++++ b/ts/components/CompositionInput.dom.tsx
+@@ -130,6 +130,7 @@ function usePreservedFocusVisibleWithin() {
+ }
+ 
+ export type InputApi = {
++  readPlainDraft: () => string | undefined;
+   focus: () => void;
+   hasFocus: () => boolean;
+   insertEmoji: (emojiSelection: FunEmojiSelection) => void;
+@@ -412,6 +413,10 @@ export function CompositionInput(props: Props): ReactElement {
+     return {
+       focus,
+       hasFocus,
++      readPlainDraft: () => {
++        const draft = getTextAndRanges();
++        return draft.bodyRanges.length ? undefined : draft.text;
++      },
+       insertEmoji,
+       setContents,
+       reset,
+diff --git a/ts/components/conversation/Message.dom.tsx b/ts/components/conversation/Message.dom.tsx
+index 3edd229..3e36605 100644
+--- a/ts/components/conversation/Message.dom.tsx
++++ b/ts/components/conversation/Message.dom.tsx
+@@ -31,6 +31,7 @@ import type { ViewStoryActionCreatorType } from '../../state/ducks/stories.prelo
+ import { ReadStatus } from '../../messages/MessageReadStatus.std.ts';
+ import { Avatar, AvatarSize } from '../Avatar.dom.tsx';
+ import { AvatarSpacer } from '../AvatarSpacer.dom.tsx';
++import { CommanderTranslation } from '../CommanderTranslation.dom.tsx';
+ import { MessageBodyReadMore } from './MessageBodyReadMore.dom.tsx';
+ import { MessageMetadata } from './MessageMetadata.dom.tsx';
+ import { MessageTextMetadataSpacer } from './MessageTextMetadataSpacer.dom.tsx';
+@@ -2432,6 +2433,20 @@ export class Message extends PureComponent<Props, State> {
+             textAttachment={textAttachment}
+           />
+         )}
++        {window.commanderTranslate &&
++          messageStatusContents == null &&
++          direction === 'incoming' &&
++          !deletedForEveryone &&
++          !this.props.isTapToView &&
++          this.#areLinksEnabled() &&
++          !bodyRanges?.length &&
++          !textAttachment &&
++          text && (
++            <CommanderTranslation
++              key={JSON.stringify([id, text])}
++              read={() => text}
++            />
++          )}
+         {this.#getMetadataPlacement() === MetadataPlacement.InlineWithText && (
+           <MessageTextMetadataSpacer metadataWidth={metadataWidth} />
+         )}
+diff --git a/ts/window.d.ts b/ts/window.d.ts
+index de00d24..8176d5d 100644
+--- a/ts/window.d.ts
++++ b/ts/window.d.ts
+@@ -160,6 +160,7 @@ declare global {
+     getSfuUrl: () => string;
+     getIceServerOverride: () => string;
+     getSocketStatus: () => SocketStatuses;
++    commanderTranslate?: (text: string, target: string) => Promise<string>;
+     getTitle: () => string;
+     waitForEmptyEventQueue: () => Promise<void>;
+     getVersion: () => string;
+diff --git a/ts/windows/main/phase1-ipc.preload.ts b/ts/windows/main/phase1-ipc.preload.ts
+index bf9c83b..3fb98db 100644
+--- a/ts/windows/main/phase1-ipc.preload.ts
++++ b/ts/windows/main/phase1-ipc.preload.ts
+@@ -61,6 +61,10 @@ window.Whisper = {
+ };
+ window.ConversationController = new ConversationController();
+ window.platform = process.platform;
++if (process.env.BEYOND_SIGNAL_ACCOUNT) {
++  window.commanderTranslate = (text, target) =>
++    ipc.invoke('commander:translate', text, target);
++}
+ window.getTitle = () => title;
+ window.getAppInstance = () => config.appInstance;
+ window.getVersion = () => config.version;
