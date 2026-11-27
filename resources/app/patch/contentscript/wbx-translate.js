@@ -1693,6 +1693,13 @@ function createBTComposerAdapter() {
     const VENDOR = { edge: '微软', google: '谷歌' };
     const consent = { edge: false, google: false }, declined = { edge: false, google: false };
     let consentAsk = null, consentDraft = null;
+    const lastChannel = new Map();
+    function noteChannel(task, used) {
+        const key = task.which + ':' + task.provider;
+        if (lastChannel.get(key) === used) return;
+        lastChannel.set(key, used);
+        btLog('翻译通道', '[' + task.which + '] 选的=' + task.provider + ' 实际用=' + used);
+    }
     function needConsent(t, from, to, why) {
         if (t.done) return;
         clearTimeout(t.timer); t.transport = null;
@@ -1709,6 +1716,7 @@ function createBTComposerAdapter() {
         consentText.textContent = (CHANNEL_LABEL[c.from] || '所选通道') + '这次没翻成（' + String(c.why || '原因不明').replace(/[。.]+$/, '') + '）。\n' +
             '要改用' + CHANNEL_LABEL[c.to] + '吗？改用后，这个网页里要翻译的内容会发给' + VENDOR[c.to] + '（第三方服务）；刷新网页后恢复原来的选择。' +
             (c.from === 'hymt' ? '\n只想在本机翻译：在指挥舱首页下载并启动“腾讯混元”。' : '');
+        btLog('翻译通道', CHANNEL_LABEL[c.from] + '不可用，询问是否改用' + VENDOR[c.to]);
         consentYes.textContent = '改用' + CHANNEL_LABEL[c.to];
         consentBox.hidden = false;
     }
@@ -1717,6 +1725,7 @@ function createBTComposerAdapter() {
         if (consentBox) consentBox.hidden = true;
         if (!c) return;
         consent[c.to] = true;
+        btLog('翻译通道', '用户同意改用' + VENDOR[c.to]);
         notify('这个网页先改用' + CHANNEL_LABEL[c.to] + '，刷新网页后恢复原来的选择');
         // 刚才没翻成的消息重新翻；没翻成的输入框内容重新翻（只翻、不发送）
         for (const r of records.values()) if (r.failed) r.sig = -1;
@@ -1729,6 +1738,7 @@ function createBTComposerAdapter() {
         if (consentBox) consentBox.hidden = true;
         if (!c) return;
         declined[c.to] = true;
+        btLog('翻译通道', '用户选择不改用' + VENDOR[c.to]);
         notify('这个网页不再问；要用' + CHANNEL_LABEL[c.to] + '可以在右侧“翻译”里直接选');
     }
     // 通道选择处说明内容会发到哪里（本机 / 哪家第三方）
@@ -1769,7 +1779,7 @@ function createBTComposerAdapter() {
                 if (t.done) return;
                 const r = TC.edgeParse(res.status, res.responseText || '');
                 if (!r.ok) { if (r.status >= 400) stepFail('edge', 30000, '微软翻译刚才' + r.error); return fallback(r.error); }
-                stepOk('edge'); finish(t, null, r.text);
+                stepOk('edge'); noteChannel(t, 'edge'); finish(t, null, r.text);
             },
             onerror: () => { stepFail('edge', 60000, '微软翻译刚才连不上'); fallback('连不上（这个浏览器环境的网络到不了微软翻译）'); },
             ontimeout: () => { stepFail('edge', 60000, '微软翻译刚才超时没回应'); fallback('超时没回应'); },
@@ -1821,7 +1831,7 @@ function createBTComposerAdapter() {
             TC.hymtTranslate({ text: t.text, to: t.to, context, post: (url, body, ms) => gmPost(t, url, body, ms), timeoutMs: timeout }).then(r => {
                 release();
                 if (t.done) return;
-                if (r.ok) { t.lostContext = r.lostContext === true; stepOk('hymt'); finish(t, null, r.text); return; }
+                if (r.ok) { t.lostContext = r.lostContext === true; stepOk('hymt'); noteChannel(t, 'hymt'); finish(t, null, r.text); return; }
                 if (r.status === 503) { stepFail('hymt', 8000, '混元模型刚才还在加载'); return fallback('模型还在加载：指挥舱刚启动时要等几秒到几十秒'); }
                 if (r.status) stepFail('hymt', 10000, '混元模型服务刚才报错（' + r.status + '）');
                 fallback(r.error);
@@ -1987,6 +1997,7 @@ function createBTComposerAdapter() {
                         // 只清洗 AI 通道的输出（去掉思考过程、标签、多余的引号；原文本来有的保留）；谷歌 / DeepL 的结果原样使用
                         out = (!isReply && p && p.provider !== 'deepl') ? TC.cleanOutput(out, t.text) : out.trim();
                         if (!out) throw Error('翻译服务没有返回译文');
+                        noteChannel(t, p?.provider || 'google');
                         finish(t, null, out);
                     } catch (e) { finish(t, e); }
                 },
