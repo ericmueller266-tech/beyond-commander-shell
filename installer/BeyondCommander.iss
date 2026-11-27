@@ -62,6 +62,7 @@ Name: "desktopicon"; Description: "在桌面创建快捷方式"; GroupDescriptio
 [Files]
 Source: "Verify-WebView2.ps1"; Flags: dontcopy
 Source: "Close-CommanderForSetup.ps1"; Flags: dontcopy
+Source: "Check-NativeSignalUpgrade.ps1"; Flags: dontcopy
 Source: "Update-RunningBridge.ps1"; Flags: dontcopy
 ; 卸载时用（见 [UninstallRun]）
 Source: "Update-RunningBridge.ps1"; DestDir: "{app}\uninstall"; Flags: ignoreversion
@@ -206,6 +207,12 @@ var Running, Approved: Boolean; I: Integer;
 begin
   Result := EnsureWebView2(NeedsRestart);
   if Result <> '' then Exit;
+  if DirExists(ExpandConstant('{app}\NativeSignal')) then begin
+    if not SetupScript('Check-NativeSignalUpgrade.ps1', '-Directory "' + ExpandConstant('{app}\NativeSignal') + '"') then begin
+      Result := '本地 Signal 文件正在使用，或当前用户没有替换权限。请在系统托盘退出 Beyond Signal Preview 的所有账号，然后重试。若已退出，请检查安装目录的修改权限。';
+      Exit;
+    end;
+  end;
   Running := CheckForMutexes('Local\BeyondCommanderShell');
   if Running then begin
     Approved := False;

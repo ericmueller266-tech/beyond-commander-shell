@@ -24,6 +24,16 @@ function State { Invoke-RestMethod -Uri "$base/api/state" -TimeoutSec 3 -Maximum
 try {
     [void][IO.Directory]::CreateDirectory($root)
     Install 'initial' $false
+    # Reproduce build-135: a bundled .pak denies delete sharing even without a visible window.
+    $pak = Join-Path $dir 'NativeSignal\chrome_100_percent.pak'
+    $held = [IO.File]::Open($pak, 'Open', 'Read', 'Read')
+    try {
+        $blockedLog = Join-Path $root 'blocked-native.log'
+        $blocked = Start-Process $setup -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' + $dir + '" /LOG="' + $blockedLog + '"') -PassThru
+        if (!$blocked.WaitForExit(120000) -or $blocked.ExitCode -eq 0) { throw 'Setup did not stop before replacing a locked native resource' }
+        if (!(Select-String -LiteralPath $blockedLog -SimpleMatch 'Check-NativeSignalUpgrade.ps1 exit status 1' -Quiet)) { throw 'Native lock was not caught during preparation' }
+    } finally { $held.Dispose() }
+    # The overlay install below must now succeed once the handle is released.
     $storage = Join-Path $root 'storage'
     $data = Join-Path $root 'data'
     foreach ($path in $storage,$data,$settings) { [void][IO.Directory]::CreateDirectory($path) }
