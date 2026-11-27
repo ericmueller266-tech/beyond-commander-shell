@@ -253,14 +253,200 @@ index fb825f3..804fba4 100644
      "mac": {
        "artifactName": "${name}-mac-${arch}-${version}.${ext}",
        "category": "public.app-category.social-networking",
+diff --git a/stylesheets/components/ConversationView.scss b/stylesheets/components/ConversationView.scss
+index 9d76d16..ec932c2 100644
+--- a/stylesheets/components/ConversationView.scss
++++ b/stylesheets/components/ConversationView.scss
+@@ -51,3 +51,49 @@
+     z-index: variables.$z-index-above-base;
+   }
+ }
++
++.CommanderRail-layout {
++  box-sizing: border-box;
++  padding-right: 52px;
++}
++.CommanderRail {
++  position: absolute;
++  top: 0;
++  right: 0;
++  bottom: 0;
++  width: 52px;
++  display: flex;
++  flex-direction: column;
++  gap: 6px;
++  padding: 8px 3px;
++  background: var(--axo-color-surface-primary);
++  z-index: 3;
++  border-left: 1px solid color-mix(in srgb, currentColor 16%, transparent);
++  button,
++  select {
++    color: inherit;
++    background: var(--axo-color-surface-primary);
++    border-radius: 6px;
++    padding: 6px;
++  }
++  button {
++    cursor: pointer;
++  }
++  section {
++    position: absolute;
++    top: 8px;
++    right: 54px;
++    width: 210px;
++    display: grid;
++    gap: 12px;
++    padding: 14px;
++    border-radius: 10px;
++    background: var(--axo-color-surface-primary);
++    box-shadow: 0 4px 24px #0004;
++  }
++  label {
++    display: flex;
++    gap: 8px;
++    align-items: center;
++  }
++}
+diff --git a/ts/components/CommanderRail.dom.tsx b/ts/components/CommanderRail.dom.tsx
+new file mode 100644
+index 0000000..9fcc10d
+--- /dev/null
++++ b/ts/components/CommanderRail.dom.tsx
+@@ -0,0 +1,124 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++import { useState, useSyncExternalStore, type JSX } from 'react';
++
++const languages = {
++  en: '英语',
++  es: '西班牙语',
++  fr: '法语',
++  pt: '葡萄牙语',
++  ja: '日语',
++};
++const preferences = {
++  target: 'en',
++  automatic: false,
++  large: false,
++  collapsed: false,
++};
++type Preferences = typeof preferences;
++const storageKey = 'commander.translation.preferences.v1';
++function restore(): Preferences {
++  try {
++    const data = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
++    return {
++      target: Object.hasOwn(languages, data.target) ? data.target : 'en',
++      automatic: data.automatic === true,
++      large: data.large === true,
++      collapsed: data.collapsed === true,
++    };
++  } catch {
++    return preferences;
++  }
++}
++let current = restore();
++const listeners = new Set<() => void>();
++function subscribe(listener: () => void) {
++  listeners.add(listener);
++  return () => {
++    listeners.delete(listener);
++  };
++}
++function save(changes: Partial<Preferences>) {
++  current = { ...current, ...changes };
++  try {
++    localStorage.setItem(storageKey, JSON.stringify(current));
++  } catch {
++    /* session preferences still apply */
++  }
++  listeners.forEach(listener => listener());
++}
++export function useCommanderSettings(): Preferences {
++  return useSyncExternalStore(subscribe, () => current);
++}
++export function CommanderRail(): JSX.Element {
++  const prefs = useCommanderSettings();
++  const [pane, setPane] = useState<'翻译' | '外观'>();
++  return (
++    <aside className="CommanderRail" aria-label="出海指挥舱侧边栏">
++      {!prefs.collapsed && (
++        <>
++          {(['翻译', '外观'] as const).map(label => (
++            <button
++              type="button"
++              key={label}
++              aria-expanded={pane === label}
++              onClick={() => setPane(pane === label ? undefined : label)}
++            >
++              {label}
++            </button>
++          ))}
++        </>
++      )}
++      <button
++        type="button"
++        onClick={() => {
++          setPane(undefined);
++          save({ collapsed: !prefs.collapsed });
++        }}
++      >
++        {prefs.collapsed ? '展开' : '收起'}
++      </button>
++      {!prefs.collapsed && pane && (
++        <section aria-label={pane + '设置'}>
++          <strong>{pane}设置</strong>
++          {pane === '翻译' ? (
++            <>
++              <label>
++                发送语言
++                <select
++                  value={prefs.target}
++                  onChange={e => save({ target: e.target.value })}
++                >
++                  {Object.entries(languages).map(([id, label]) => (
++                    <option value={id} key={id}>
++                      {label}
++                    </option>
++                  ))}
++                </select>
++              </label>
++              <label>
++                <input
++                  type="checkbox"
++                  checked={prefs.automatic}
++                  onChange={e => save({ automatic: e.target.checked })}
++                />{' '}
++                自动翻译可见气泡
++              </label>
++            </>
++          ) : (
++            <label>
++              <input
++                type="checkbox"
++                checked={prefs.large}
++                onChange={e => save({ large: e.target.checked })}
++              />{' '}
++              放大译文字体
++            </label>
++          )}
++          <button type="button" onClick={() => setPane(undefined)}>
++            关闭
++          </button>
++        </section>
++      )}
++    </aside>
++  );
++}
 diff --git a/ts/components/CommanderTranslation.dom.tsx b/ts/components/CommanderTranslation.dom.tsx
 new file mode 100644
-index 0000000..8de7330
+index 0000000..1ac5dbd
 --- /dev/null
 +++ b/ts/components/CommanderTranslation.dom.tsx
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,128 @@
 +// SPDX-License-Identifier: AGPL-3.0-only
-+import { useRef, useState, type JSX } from 'react';
++import { useEffect, useEffectEvent, useRef, useState, type JSX } from 'react';
++
++import { useCommanderSettings } from './CommanderRail.dom.tsx';
 +
 +type Props = {
 +  read: () => string | undefined;
@@ -275,10 +461,17 @@ index 0000000..8de7330
 +  onStart,
 +  onCancel,
 +}: Props): JSX.Element {
-+  const [target, setTarget] = useState(apply ? 'en' : 'zh');
++  const settings = useCommanderSettings();
++  const target = apply ? settings.target : 'zh';
++  const anchor = useRef<HTMLDivElement>(null);
++  const attempted = useRef(false);
 +  const [busy, setBusy] = useState(false);
 +  const [notice, setNotice] = useState('');
-+  const [preview, setPreview] = useState<{ original: string; text: string }>();
++  const [preview, setPreview] = useState<{
++    original: string;
++    text: string;
++    target: string;
++  }>();
 +  const pending = useRef(false);
 +  async function translate(): Promise<void> {
 +    if (pending.current) return;
@@ -295,7 +488,7 @@ index 0000000..8de7330
 +    try {
 +      if (!window.commanderTranslate) throw Error();
 +      const text = await window.commanderTranslate(original, target);
-+      setPreview({ original, text });
++      setPreview({ original, text, target });
 +      setNotice('');
 +    } catch {
 +      setNotice('本地翻译未完成，可检查指挥舱里的混元状态后重试。');
@@ -304,29 +497,31 @@ index 0000000..8de7330
 +      setBusy(false);
 +    }
 +  }
++  const onVisible = useEffectEvent(() => {
++    if (!attempted.current && !pending.current && !preview) {
++      attempted.current = true;
++      void translate();
++    }
++  });
++  useEffect(() => {
++    if (apply || !settings.automatic || !anchor.current) return undefined;
++    const observer = new IntersectionObserver(entries => {
++      if (entries.some(entry => entry.isIntersecting)) {
++        observer.disconnect();
++        onVisible();
++      }
++    });
++    observer.observe(anchor.current);
++    return () => observer.disconnect();
++  }, [apply, settings.automatic]);
++  const visiblePreview = preview?.target === target ? preview : undefined;
 +  return (
 +    <div
++      ref={anchor}
 +      onClick={event => event.stopPropagation()}
 +      role="group"
 +      aria-label="本地翻译"
 +    >
-+      {apply && (
-+        <select
-+          aria-label="翻译目标语言"
-+          value={target}
-+          disabled={busy}
-+          onChange={event => {
-+            setTarget(event.target.value);
-+            setPreview(undefined);
-+          }}
-+        >
-+          <option value="en">英语</option>
-+          <option value="es">西班牙语</option>
-+          <option value="fr">法语</option>
-+          <option value="pt">葡萄牙语</option>
-+          <option value="ja">日语</option>
-+        </select>
-+      )}
 +      <button
 +        type="button"
 +        disabled={busy}
@@ -349,13 +544,20 @@ index 0000000..8de7330
 +          退出翻译
 +        </button>
 +      )}
-+      <div role="status">{notice || preview?.text}</div>
-+      {apply && preview && (
++      <div role="status">
++        {notice ||
++          (settings.large ? (
++            <big>{visiblePreview?.text}</big>
++          ) : (
++            visiblePreview?.text
++          ))}
++      </div>
++      {apply && visiblePreview && (
 +        <button
 +          type="button"
 +          onClick={() => {
-+            if (read() === preview.original) {
-+              apply(preview.text);
++            if (read() === visiblePreview.original) {
++              apply(visiblePreview.text);
 +              setNotice('已填入，请核对后发送。');
 +            } else {
 +              setNotice('草稿已变化，请重新翻译。');
@@ -446,6 +648,30 @@ index 65d0589..7b00707 100644
        insertEmoji,
        setContents,
        reset,
+diff --git a/ts/components/conversation/ConversationView.dom.tsx b/ts/components/conversation/ConversationView.dom.tsx
+index 6ca56ea..9b5e0a2 100644
+--- a/ts/components/conversation/ConversationView.dom.tsx
++++ b/ts/components/conversation/ConversationView.dom.tsx
+@@ -7,6 +7,7 @@ import {
+   type DragEvent,
+   type ClipboardEvent,
+ } from 'react';
++import { CommanderRail } from '../CommanderRail.dom.tsx';
+ import classNames from 'classnames';
+ import { useEscapeHandling } from '../../hooks/useEscapeHandling.dom.ts';
+ import { getSuggestedFilename } from '../../util/Attachment.std.ts';
+@@ -165,9 +166,11 @@ export function ConversationView({
+       <div
+         className={classNames('ConversationPanel', {
+           ConversationPanel__hidden: shouldHideConversationView,
++          'CommanderRail-layout': Boolean(window.commanderTranslate),
+         })}
+       >
+         {isSignalConvo ? <SignalConversationBackground /> : null}
++        {window.commanderTranslate && <CommanderRail />}
+         <div className="ConversationView__header">
+           {renderConversationHeader(conversationId)}
+         </div>
 diff --git a/ts/components/conversation/Message.dom.tsx b/ts/components/conversation/Message.dom.tsx
 index 3edd229..3e36605 100644
 --- a/ts/components/conversation/Message.dom.tsx
