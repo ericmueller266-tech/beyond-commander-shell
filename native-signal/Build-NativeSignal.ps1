@@ -4,6 +4,7 @@ $PSNativeCommandUseErrorActionPreference = $true
 $destinationPath = [IO.Path]::GetFullPath($Destination)
 if (Test-Path $destinationPath) { throw "Choose a new output directory: $destinationPath" }
 $work = Join-Path ([IO.Path]::GetTempPath()) ('commander-signal-' + [guid]::NewGuid().ToString('N'))
+if ($env:GITHUB_ACTIONS) { $work = Join-Path ([IO.Path]::GetPathRoot($env:GITHUB_WORKSPACE)) 'sn' }
 git clone --branch v8.36.0 --depth 1 https://github.com/signalapp/Signal-Desktop.git $work
 Push-Location $work
 try {
