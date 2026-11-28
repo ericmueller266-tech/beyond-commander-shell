@@ -1,0 +1,1989 @@
+diff --git a/app/commanderChannels.main.ts b/app/commanderChannels.main.ts
+index 4854e5b..847736a 100644
+--- a/app/commanderChannels.main.ts
++++ b/app/commanderChannels.main.ts
+@@ -3,32 +3,49 @@ import { app, safeStorage } from 'electron';
+ import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+ import { join } from 'node:path';
+ 
+-type Provider = 'local' | 'edge' | 'google' | 'deepl' | 'openai' | 'custom';
++import { choices, endpoints, isAI } from '../ts/util/commanderProviders.std.ts';
++import tc from './bt-translate-core.cjs';
++type Provider = keyof typeof choices;
+ type Config = {
+   provider: Provider;
++  prompt?: string;
++  format?: string;
+   model: string;
+   url: string;
+   keys: Partial<Record<Provider, string>>;
+ };
+-const names = ['local', 'edge', 'google', 'deepl', 'openai', 'custom'];
++const names = Object.keys(choices);
+ const defaults: Config = { provider: 'local', model: '', url: '', keys: {} };
+-function file() {
+-  return join(app.getPath('userData'), 'commander-channels.bin');
++function file(lane: string) {
++  if (!['default', 'draft', 'bubble', 'reverse', 'reply'].includes(lane))
++    throw Error('Invalid lane');
++  return join(
++    app.getPath('userData'),
++    lane === 'default'
++      ? 'commander-channels.bin'
++      : 'commander-channels-' + lane + '.bin'
++  );
+ }
+-function load(): Config {
+-  if (!existsSync(file())) return defaults;
+-  return JSON.parse(safeStorage.decryptString(readFileSync(file())));
++function load(lane: string): Config {
++  const path = file(lane);
++  if (!existsSync(path)) return lane === 'default' ? defaults : load('default');
++  return JSON.parse(safeStorage.decryptString(readFileSync(path)));
+ }
+-export function channelSettings() {
+-  const { keys, ...config } = load();
++export function channelSettings(lane = 'default') {
++  const { keys, ...config } = load(lane);
+   return { ...config, configured: Object.keys(keys) };
+ }
+-export function saveChannel(value: {
+-  provider: Provider;
+-  model: string;
+-  url: string;
+-  key: string;
+-}) {
++export function saveChannel(
++  value: {
++    provider: Provider;
++    prompt?: string;
++    format?: string;
++    model: string;
++    url: string;
++    key: string;
++  },
++  lane = 'default'
++) {
+   if (
+     !value ||
+     !names.includes(value.provider) ||
+@@ -48,36 +65,48 @@ export function saveChannel(value: {
+     )
+       throw Error('Use an HTTPS completion endpoint');
+   }
+-  if (['openai', 'custom'].includes(value.provider) && !value.model.trim())
++  if (isAI(value.provider) && !value.model.trim())
+     throw Error('Model required');
+-  const old = load(),
++  const old = load(lane),
+     keys = { ...old.keys };
+   if (value.provider === 'custom' && old.url !== value.url) delete keys.custom;
+   if (value.key.trim()) keys[value.provider] = value.key.trim();
+-  if (['openai', 'deepl'].includes(value.provider) && !keys[value.provider])
++  if (
++    (value.provider === 'deepl' ||
++      (isAI(value.provider) && value.provider !== 'custom')) &&
++    !keys[value.provider]
++  )
+     throw Error('API key required');
+   const data = {
+     provider: value.provider,
++    prompt:
++      typeof value.prompt === 'string'
++        ? value.prompt.trim().slice(0, 2000)
++        : old.prompt,
++    format: value.format === 'responses' ? 'responses' : 'chat',
+     model: value.model.trim(),
+     url: value.provider === 'custom' ? value.url : old.url,
+     keys,
+   };
+-  const path = file();
++  const path = file(lane);
+   writeFileSync(
+     path + '.tmp',
+     safeStorage.encryptString(JSON.stringify(data)),
+     { mode: 0o600 }
+   );
+   renameSync(path + '.tmp', path);
+-  return channelSettings();
++  return channelSettings(lane);
+ }
+ export async function translateOnline(
+   text: string,
+   target: string,
+   terms: unknown,
+-  history: unknown
++  history: unknown,
++  lane = 'default'
+ ): Promise<string | undefined> {
+-  const c = load();
++  const c = load(lane);
++  if (lane === 'reply' && !isAI(c.provider))
++    throw Error('智能回复需要 AI 通道');
+   if (c.provider === 'local') return undefined;
+   const code = target === 'zh' ? 'zh-CN' : target;
+   const post = async (
+@@ -140,34 +169,107 @@ export async function translateOnline(
+     );
+     out = data?.translations?.[0]?.text;
+   } else {
+-    const targetName = target === 'zh' ? 'Simplified Chinese' : target;
+-    const instruction =
+-      'Translate the user message into ' +
+-      targetName +
+-      '. Return only the complete translation. Preserve names, numbers and meaning.' +
+-      (typeof terms === 'string' && terms
+-        ? '\nTerminology:\n' + terms.slice(0, 1200)
+-        : '') +
+-      (typeof history === 'string' && history
+-        ? '\nEarlier messages for context only:\n' + history.slice(-2400)
+-        : '');
+-    const key = c.keys[c.provider];
+-    const data = await post(
+-      c.provider === 'openai'
+-        ? 'https://api.openai.com/v1/chat/completions'
+-        : c.url,
+-      {
+-        model: c.model,
+-        messages: [
+-          { role: 'system', content: instruction },
+-          { role: 'user', content: text },
+-        ],
+-      },
+-      key ? { Authorization: 'Bearer ' + key } : {}
+-    );
+-    const choice = data?.choices?.[0];
+-    if (choice?.finish_reason !== 'stop') throw Error('Incomplete translation');
+-    out = choice.message?.content;
++    const ctx =
++      typeof history === 'string' ? history.slice(-2400).split('\n') : [];
++    if (typeof terms === 'string' && terms.trim())
++      ctx.push('参考术语：' + terms.slice(0, 1200));
++    const { system: baseSystem, user } =
++      lane === 'reply'
++        ? {
++            system:
++              'Suggest three distinct replies in Simplified Chinese. Return a JSON array of three strings.',
++            user: [...ctx, text].join('\n'),
++          }
++        : tc.aiPrompt({
++            provider: c.provider,
++            model: c.model,
++            to: code,
++            text,
++            context: ctx,
++          });
++    const system = c.prompt ? baseSystem + '\n' + c.prompt : baseSystem;
++    const key = c.keys[c.provider] ?? '';
++    const url =
++      c.provider === 'custom'
++        ? c.url
++        : endpoints[c.provider as keyof typeof endpoints];
++    const messages = [
++      { role: 'system', content: system },
++      { role: 'user', content: user },
++    ];
++    if (c.provider === 'anthropic') {
++      const data = await post(
++        url,
++        {
++          model: c.model,
++          system,
++          max_tokens: 4096,
++          messages: messages.slice(1),
++        },
++        { 'x-api-key': key, 'anthropic-version': '2023-06-01' }
++      );
++      if (data.stop_reason !== 'end_turn') throw Error('Incomplete response');
++      out = data.content
++        ?.filter((part: { type: string }) => part.type === 'text')
++        .map((part: { text: string }) => part.text)
++        .join('');
++    } else if (c.provider === 'gemini') {
++      const data = await post(
++        url + '/' + encodeURIComponent(c.model) + ':generateContent',
++        {
++          systemInstruction: { parts: [{ text: system }] },
++          contents: [{ role: 'user', parts: [{ text: user }] }],
++        },
++        { 'x-goog-api-key': key }
++      );
++      const answer = data.candidates?.[0];
++      if (answer?.finishReason !== 'STOP') throw Error('Incomplete response');
++      out = answer.content?.parts
++        ?.filter((part: { thought?: boolean }) => !part.thought)
++        .map((part: { text?: string }) => part.text ?? '')
++        .join('');
++    } else if (c.provider === 'cohere') {
++      const data = await post(
++        url,
++        { model: c.model, messages },
++        { Authorization: 'Bearer ' + key }
++      );
++      if (String(data.finish_reason).toUpperCase() !== 'COMPLETE')
++        throw Error('Incomplete response');
++      out = data.message?.content
++        ?.map((p: { text?: string }) => p.text ?? '')
++        .join('');
++    } else if (
++      c.format === 'responses' &&
++      (c.provider === 'openai' || c.provider === 'custom')
++    ) {
++      const data = await post(
++        c.provider === 'openai' ? 'https://api.openai.com/v1/responses' : url,
++        { model: c.model, instructions: system, input: user },
++        key ? { Authorization: 'Bearer ' + key } : {}
++      );
++      if (data.status !== 'completed') throw Error('Incomplete response');
++      out = data.output
++        ?.filter((item: { type: string }) => item.type === 'message')
++        .flatMap(
++          (item: { content: Array<{ type: string; text?: string }> }) =>
++            item.content
++        )
++        .filter((part: { type: string }) => part.type === 'output_text')
++        .map((part: { text: string }) => part.text)
++        .join('');
++    } else {
++      const data = await post(
++        url,
++        { model: c.model, messages },
++        key ? { Authorization: 'Bearer ' + key } : {}
++      );
++      const answer = data.choices?.[0];
++      if (answer?.finish_reason !== 'stop') throw Error('Incomplete response');
++      out = answer.message?.content;
++    }
++    if (lane !== 'reply' && typeof out === 'string')
++      out = tc.cleanOutput(out, text);
+   }
+   if (typeof out !== 'string' || !out.trim()) throw Error('Empty translation');
+   return out.trim();
+diff --git a/app/commanderRail.main.ts b/app/commanderRail.main.ts
+index 9abbd60..239cc51 100644
+--- a/app/commanderRail.main.ts
++++ b/app/commanderRail.main.ts
+@@ -79,13 +79,13 @@ export function attachCommanderRail(owner: BrowserWindow, root: string): void {
+   }
+   ipcMain.on('commander:scope', scope);
+   ipcMain.on('commander:size', size);
+-  ipcMain.handle('commander:rail-config', (e, value) => {
++  ipcMain.handle('commander:rail-config', (e, value, lane) => {
+     if (
+       e.sender !== rail.webContents ||
+       e.senderFrame !== rail.webContents.mainFrame
+     )
+       throw Error('Invalid caller');
+-    return value === undefined ? channelSettings() : saveChannel(value);
++    return value === undefined ? channelSettings(lane) : saveChannel(value, lane);
+   });
+   ipcMain.handle('commander:rail-fill', async (e, id, text) => {
+     if (
+diff --git a/app/commanderTranslation.node.ts b/app/commanderTranslation.node.ts
+index 5356c76..7c3dfbd 100644
+--- a/app/commanderTranslation.node.ts
++++ b/app/commanderTranslation.node.ts
+@@ -1,4 +1,6 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
++import tc from './bt-translate-core.cjs';
++import { languages } from '../ts/util/commanderSend.std.ts';
+ import { join } from 'node:path';
+ 
+ export function commanderProfile(root: string, account: string): string {
+@@ -6,15 +8,6 @@ export function commanderProfile(root: string, account: string): string {
+   return join(root, 'BeyondCommanderNative', 'accounts', 'account-' + account);
+ }
+ 
+-const languageNames = new Map([
+-  ['zh', '简体中文'],
+-  ['en', '英语'],
+-  ['es', '西班牙语'],
+-  ['fr', '法语'],
+-  ['pt', '葡萄牙语'],
+-  ['ja', '日语'],
+-]);
+-
+ export async function translateLocally(
+   text: unknown,
+   target: unknown,
+@@ -22,55 +15,33 @@ export async function translateLocally(
+   terms: unknown = '',
+   history: unknown = ''
+ ): Promise<string> {
+-  const language = typeof target === 'string' && languageNames.get(target);
+   if (
+-    !language ||
+     typeof text !== 'string' ||
+     !text.trim() ||
+-    text.length > 4000
+-  ) {
++    text.length > 12000 ||
++    typeof target !== 'string' ||
++    (target !== 'zh' && !Object.hasOwn(languages, target))
++  )
+     throw Error('Invalid translation request');
+-  }
+-  const response = await post('http://127.0.0.1:8991/v1/chat/completions', {
+-    method: 'POST',
+-    redirect: 'error',
+-    signal: AbortSignal.timeout(60000),
+-    headers: { 'Content-Type': 'application/json' },
+-    body: JSON.stringify({
+-      model: 'Hy-MT2-1.8B',
+-      stream: false,
+-      max_tokens: 2048,
+-      temperature: 0.7,
+-      top_p: 0.6,
+-      top_k: 20,
+-      repeat_penalty: 1.05,
+-      messages: [
+-        {
+-          role: 'user',
+-          content:
+-            (typeof history === 'string' && history
+-              ? '以下对话仅用于理解语境，不要翻译：\n' +
+-                history.slice(-2400) +
+-                '\n\n'
+-              : '') +
+-            (typeof terms === 'string' && terms.trim()
+-              ? '参考术语：\n' + terms.slice(0, 1200) + '\n\n'
+-              : '') +
+-            '将以下文本翻译为' +
+-            language +
+-            '，只输出译文：\n\n' +
+-            text,
+-        },
+-      ],
+-    }),
++  const context = typeof history === 'string' ? history.split('\n') : [];
++  if (typeof terms === 'string' && terms.trim())
++    context.push('参考术语：' + terms.slice(0, 1200));
++  const result = await tc.hymtTranslate({
++    text,
++    to: target === 'zh' ? 'zh-CN' : target,
++    context,
++    timeoutMs: tc.hymtTimeout(text),
++    post: async (url: string, body: unknown, ms: number) => {
++      const res = await post(url, {
++        method: 'POST',
++        redirect: 'error',
++        signal: AbortSignal.timeout(ms),
++        headers: { 'Content-Type': 'application/json' },
++        body: JSON.stringify(body),
++      });
++      return { status: res.status, text: await res.text() };
++    },
+   });
+-  if (!response.ok) throw Error('Local model unavailable');
+-  const choice = (await response.json()).choices?.[0];
+-  if (
+-    choice?.finish_reason !== 'stop' ||
+-    typeof choice.message?.content !== 'string' ||
+-    !choice.message.content.trim()
+-  )
+-    throw Error('Incomplete translation');
+-  return choice.message.content.trim();
++  if (!result.ok) throw Error(result.error);
++  return result.text;
+ }
+diff --git a/app/commanderTranslation.test.node.ts b/app/commanderTranslation.test.node.ts
+index 36f7ff2..a849268 100644
+--- a/app/commanderTranslation.test.node.ts
++++ b/app/commanderTranslation.test.node.ts
+@@ -41,7 +41,7 @@ test('a translation sends only the requested text to the local endpoint', async
+ });
+ 
+ test('invalid input, truncation, empty text and offline responses return no translation', async () => {
+-  for (const text of ['', ' '.repeat(5), 'A'.repeat(4001)]) {
++  for (const text of ['', ' '.repeat(5), 'A'.repeat(12001)]) {
+     await assert.rejects(translateLocally(text, 'en', () => assert.fail()));
+   }
+   await assert.rejects(
+diff --git a/app/main.main.ts b/app/main.main.ts
+index db3a84f..598ad8d 100644
+--- a/app/main.main.ts
++++ b/app/main.main.ts
+@@ -57,6 +57,7 @@ import * as uploadDebugLog from '../ts/logging/uploadDebugLog.node.ts';
+ import { explodePromise } from '../ts/util/explodePromise.std.ts';
+ 
+ import './startup_config.main.ts';
++import {languages as commanderLanguages} from '../ts/util/commanderSend.std.ts';
+ import { commanderToastRoute } from './commanderToast.node.ts';
+ 
+ import type { RendererConfigType } from '../ts/types/RendererConfig.std.ts';
+@@ -1081,14 +1082,14 @@ async function createWindow() {
+ 
+ // Renderer asks if we are done with the database
+ if (process.env.BEYOND_SIGNAL_ACCOUNT) {
+-  ipc.handle('commander:channel', (event, value) => {
++  ipc.handle('commander:channel', (event, value, lane) => {
+     if (
+       !mainWindow ||
+       event.sender !== mainWindow.webContents ||
+       event.senderFrame !== mainWindow.webContents.mainFrame
+     )
+       throw Error('Invalid caller');
+-    return value === undefined ? channelSettings() : saveChannel(value);
++    return value === undefined ? channelSettings(lane) : saveChannel(value, lane);
+   });
+   ipc.handle(
+     'commander:translate',
+@@ -1097,7 +1098,8 @@ if (process.env.BEYOND_SIGNAL_ACCOUNT) {
+       text: unknown,
+       target: unknown,
+       terms: unknown,
+-      history: unknown
++      history: unknown,
++      lane = 'default'
+     ) => {
+       if (
+         !mainWindow ||
+@@ -1108,13 +1110,13 @@ if (process.env.BEYOND_SIGNAL_ACCOUNT) {
+       if (
+         typeof text !== 'string' ||
+         !text.trim() ||
+-        text.length > 4000 ||
++        text.length > 12000 ||
+         typeof target !== 'string' ||
+-        !['zh', 'en', 'es', 'fr', 'pt', 'ja'].includes(target)
++        (target!=='zh' && !Object.hasOwn(commanderLanguages,target))
+       )
+         throw Error('Invalid translation');
+       return (
+-        (await translateOnline(text, target, terms, history)) ??
++        (await translateOnline(text, target, terms, history, lane)) ??
+         translateLocally(text, target, fetch, terms, history)
+       );
+     }
+diff --git a/test/commander-flow.e2e.cjs b/test/commander-flow.e2e.cjs
+new file mode 100644
+index 0000000..402e7a3
+--- /dev/null
++++ b/test/commander-flow.e2e.cjs
+@@ -0,0 +1,107 @@
++const { chromium } = require('playwright');
++const { rolldown } = require('rolldown');
++const assert = require('node:assert/strict');
++const http = require('node:http');
++(async () => {
++  const bundle = await rolldown({
++    input: 'test/commander-flow.fixture.tsx',
++    transform: {
++      jsx: { runtime: 'automatic' },
++      define: { 'process.env.NODE_ENV': '"production"' },
++    },
++  });
++  const { output } = await bundle.generate({ format: 'iife' });
++  await bundle.close();
++  const server = http.createServer((req, res) => {
++    if (req.url === '/app.js') {
++      res.setHeader('Content-Type', 'text/javascript');
++      res.end(output[0].code);
++    } else {
++      res.setHeader('Content-Type', 'text/html; charset=utf-8');
++      res.end(
++        '<!doctype html><meta charset="utf-8"><div id="root"></div><script src="/app.js"></script>'
++      );
++    }
++  });
++  await new Promise(r => server.listen(0, '127.0.0.1', r));
++  let browser;
++  try {
++    browser = await chromium.launch(
++      process.env.CHROMIUM_PATH
++        ? { executablePath: process.env.CHROMIUM_PATH }
++        : {}
++    );
++    const page = await browser.newPage();
++    page.on('pageerror', e => console.error(e));
++    await page.goto('http://127.0.0.1:' + server.address().port);
++    await page.locator('#draft').waitFor();
++    await page.getByText('你好', { exact: true }).waitFor();
++    await page.getByRole('button', { name: '智能回复', exact: true }).click();
++    await page.getByRole('button', { name: '请发详情', exact: true }).waitFor();
++    const box = page.locator('#draft'),
++      sent = page.locator('#sent');
++    const press = () => box.press('Enter');
++    const translated = () =>
++      page.waitForFunction(() =>
++        document.querySelector('#draft').value.startsWith('translated')
++      );
++    await box.fill('明天见');
++    await press();
++    await translated();
++    assert.equal(await sent.textContent(), '');
++    await page.getByText('恢复原文', { exact: true }).click();
++    assert.equal(await box.inputValue(), '明天见');
++    await press();
++    await translated();
++    await press();
++    assert.equal(await sent.textContent(), 'a|translated 3');
++    await page
++      .getByRole('button', { name: '翻译', exact: true })
++      .first()
++      .click();
++    const mode = page.getByLabel('发送方式', { exact: true });
++    await mode.selectOption('strict');
++    await box.fill('新消息');
++    await press();
++    await translated();
++    await press();
++    await page.getByText('请再按一次回车，确认发送。').waitFor();
++    await press();
++    await mode.selectOption('direct');
++    await box.fill('你好');
++    await press();
++    await page.waitForFunction(
++      () => document.querySelector('#sent').textContent === 'a|translated 2'
++    );
++    await box.fill('失败');
++    await press();
++    await page.getByText(/翻译未完成，/).waitFor();
++    assert.equal(await box.inputValue(), '失败');
++    await box.fill('另一条');
++    await press();
++    await box.fill('编辑后');
++    await page.waitForTimeout(180);
++    assert.equal(await box.inputValue(), '编辑后');
++    await press();
++    await page.locator('#switch').click();
++    await page.waitForTimeout(180);
++    assert.equal(await box.inputValue(), '');
++    assert.equal(await sent.textContent(), 'a|translated 2');
++    const language = page.getByLabel('当前聊天的发送语言', {exact:true});
++    await language.selectOption('fr');
++    assert.equal(await page.locator('#language').textContent(), 'fr');
++    await page.locator('#switch').click();
++    assert.equal(await page.locator('#language').textContent(), 'en');
++    await page.locator('#switch').click();
++    assert.equal(await language.inputValue(), 'fr');
++    console.log(
++      'PASS incoming bubble, quick/strict/direct, undo, failure, edit and chat switch'
++    );
++  } finally {
++    if (browser) await browser.close();
++    server.close();
++  }
++})().catch(e => {
++  console.error(e);
++  process.exitCode = 1;
++});
+diff --git a/test/commander-flow.fixture.tsx b/test/commander-flow.fixture.tsx
+new file mode 100644
+index 0000000..9dedfee
+--- /dev/null
++++ b/test/commander-flow.fixture.tsx
+@@ -0,0 +1,116 @@
++import React, { useRef, useState } from 'react';
++import { createRoot } from 'react-dom/client';
++import { CommanderTranslation } from '../ts/components/CommanderTranslation.dom.tsx';
++import {
++  CommanderRail,
++  useCommanderSettings,
++} from '../ts/components/CommanderRail.dom.tsx';
++import { SendFlow, matches, type Stamp } from '../ts/util/commanderSend.std.ts';
++window.reduxStore = {
++  getState: () => ({
++    conversations: { messagesByConversation: {}, messagesLookup: {} },
++  }),
++} as typeof window.reduxStore;
++window.commanderChannel = async (_value, lane) => ({
++  provider: lane === 'reply' ? 'openai' : 'local',
++  url: '',
++  model: '',
++});
++window.commanderTranslate = async (text, _target, _terms, _history, lane) => {
++  await new Promise(r => setTimeout(r, 100));
++  if (lane === 'reply')
++    return JSON.stringify(['可以的', '明天见面', '请发详情']);
++  if (text === '失败') throw Error('offline');
++  return text === 'hello' ? '你好' : 'translated ' + text.length;
++};
++function Fixture() {
++  const el = useRef<HTMLTextAreaElement>(null),
++    rev = useRef(0),
++    flow = useRef(new SendFlow());
++  const [chat, setChat] = useState('a'),
++    [sent, send] = useState(''),
++    [count, counter] = useState(0);
++  const prefs = useCommanderSettings(chat);
++  function stamp(): Stamp {
++    return {
++      chat,
++      revision: rev.current,
++      text: el.current!.value,
++      target: prefs.target,
++      mode: prefs.sendMode,
++    };
++  }
++  function submit() {
++    const snap = stamp(),
++      action = flow.current.decide(snap, prefs.guardChinese);
++    if (action !== 'send') {
++      window.dispatchEvent(
++        new CustomEvent('commander-translate-draft', {
++          detail: { action, stamp: snap },
++        })
++      );
++      return;
++    }
++    send(chat + '|' + snap.text);
++    el.current!.value = '';
++    counter(n => n + 1);
++  }
++  return (
++    <>
++      <CommanderRail conversationId={chat} />
++      <output id="language">{prefs.target}</output>
++      <button
++        id="switch"
++        onClick={() => {
++          setChat(chat === 'a' ? 'b' : 'a');
++          el.current!.value = '';
++        }}
++      >
++        switch
++      </button>
++      <CommanderTranslation
++        key={'bubble' + chat}
++        conversationId={chat}
++        messageId="msg"
++        read={() => 'hello'}
++      />
++      <textarea
++        id="draft"
++        ref={el}
++        onChange={() => {
++          rev.current++;
++          window.dispatchEvent(
++            new CustomEvent('commander-draft-changed', { detail: chat })
++          );
++        }}
++        onKeyDown={e => {
++          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
++            e.preventDefault();
++            submit();
++          }
++        }}
++      />
++      <CommanderTranslation
++        key={chat + count}
++        conversationId={chat}
++        read={() => el.current?.value}
++        revision={() => rev.current}
++        apply={(text, source) => {
++          if (!matches(source, stamp())) return false;
++          el.current!.value = text;
++          rev.current++;
++          flow.current.translated = stamp();
++          if (source.mode === 'direct') submit();
++          return true;
++        }}
++        undo={source => {
++          el.current!.value = source;
++          rev.current++;
++          flow.current = new SendFlow();
++        }}
++      />
++      <output id="sent">{sent}</output>
++    </>
++  );
++}
++createRoot(document.getElementById('root')!).render(<Fixture />);
+diff --git a/ts/components/CommanderChannels.dom.tsx b/ts/components/CommanderChannels.dom.tsx
+index 7a0218b..e008c3f 100644
+--- a/ts/components/CommanderChannels.dom.tsx
++++ b/ts/components/CommanderChannels.dom.tsx
+@@ -1,15 +1,38 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ import { useEffect, useState, type JSX } from 'react';
+-const choices = {
+-  local: '本地混元',
+-  edge: '微软免费',
+-  google: '谷歌免费',
+-  deepl: 'DeepL',
+-  openai: 'OpenAI',
+-  custom: '兼容 Chat Completions 的 HTTPS 接口',
+-};
++import { choices, isAI } from '../util/commanderProviders.std.ts';
+ export function CommanderChannels(): JSX.Element {
++  const [lane, setLane] = useState('default');
++  return (
++    <>
++      <label>
++        用途
++        <select
++          aria-label="用途"
++          value={lane}
++          onChange={e => setLane(e.target.value)}
++        >
++          {Object.entries({
++            default: '默认通道',
++            draft: '输入翻译',
++            bubble: '消息翻译',
++            reverse: '中文回翻',
++            reply: '智能回复',
++          }).map(([key, label]) => (
++            <option key={key} value={key}>
++              {label}
++            </option>
++          ))}
++        </select>
++      </label>
++      <ChannelForm key={lane} lane={lane} />
++    </>
++  );
++}
++function ChannelForm({ lane }: { lane: string }): JSX.Element {
+   const [provider, setProvider] = useState('local'),
++    [prompt, setPrompt] = useState(''),
++    [format, setFormat] = useState('chat'),
+     [model, setModel] = useState(''),
+     [url, setUrl] = useState(''),
+     [key, setKey] = useState(''),
+@@ -18,10 +41,12 @@ export function CommanderChannels(): JSX.Element {
+   useEffect(() => {
+     let live = true;
+     window
+-      .commanderChannel?.()
++      .commanderChannel?.(undefined, lane)
+       .then(c => {
+         if (live) {
+           setProvider(c.provider);
++          setPrompt(c.prompt ?? '');
++          setFormat(c.format ?? 'chat');
+           setModel(c.model);
+           setUrl(c.url);
+           setReady(true);
+@@ -33,7 +58,7 @@ export function CommanderChannels(): JSX.Element {
+     return () => {
+       live = false;
+     };
+-  }, []);
++  }, [lane]);
+   return (
+     <>
+       <label>
+@@ -61,12 +86,21 @@ export function CommanderChannels(): JSX.Element {
+         </label>
+       )}
+       {['openai', 'custom'].includes(provider) && (
++        <label>
++          接口协议
++          <select value={format} onChange={e => setFormat(e.target.value)}>
++            <option value="chat">Chat Completions</option>
++            <option value="responses">Responses</option>
++          </select>
++        </label>
++      )}
++      {isAI(provider) && (
+         <label>
+           模型 ID
+           <input value={model} onChange={e => setModel(e.target.value)} />
+         </label>
+       )}
+-      {['deepl', 'openai', 'custom'].includes(provider) && (
++      {(provider === 'deepl' || isAI(provider)) && (
+         <label>
+           API Key
+           <input
+@@ -78,6 +112,16 @@ export function CommanderChannels(): JSX.Element {
+           />
+         </label>
+       )}
++      {isAI(provider) && (
++        <label>
++          本用途的补充提示词
++          <textarea
++            maxLength={2000}
++            value={prompt}
++            onChange={e => setPrompt(e.target.value)}
++          />
++        </label>
++      )}
+       {provider !== 'local' && (
+         <p>
+           保存后，待翻译的消息将发给所选服务。启用前文时，支持上下文的通道也会收到前文。
+@@ -88,7 +132,10 @@ export function CommanderChannels(): JSX.Element {
+         disabled={!ready}
+         onClick={async () => {
+           try {
+-            await window.commanderChannel?.({ provider, model, url, key });
++            await window.commanderChannel?.(
++              { provider, format, prompt, model, url, key },
++              lane
++            );
+             setKey('');
+             setMsg('通道已保存。');
+           } catch {
+@@ -98,6 +145,14 @@ export function CommanderChannels(): JSX.Element {
+       >
+         保存通道
+       </button>
++      <details>
++        <summary>通道使用说明</summary>
++        <p>
++          默认通道供各用途沿用。需要单独配置时，在上方选择输入翻译、消息翻译、中文回翻或智能回复，设置后点保存。智能回复需要
++          AI
++          通道，点建议只会填入空草稿。边打边译默认使用免费通道，付费预览可在翻译设置里打开。
++        </p>
++      </details>
+       <span role="status">{msg}</span>
+     </>
+   );
+diff --git a/ts/components/CommanderRail.dom.tsx b/ts/components/CommanderRail.dom.tsx
+index e1583d5..dc1109d 100644
+--- a/ts/components/CommanderRail.dom.tsx
++++ b/ts/components/CommanderRail.dom.tsx
+@@ -1,22 +1,29 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+-import { useEffect, useState, useSyncExternalStore, type JSX } from 'react';
++import {
++  useEffect,
++  useState,
++  useMemo,
++  useSyncExternalStore,
++  type JSX,
++} from 'react';
+ 
+ import { CommanderLibraryPanel } from './CommanderLibraryPanel.dom.tsx';
+ import { CommanderChannels } from './CommanderChannels.dom.tsx';
+ const sections = ['翻译', '回复', '客户', '术语', 'API', '外观'] as const;
+-const languages = {
+-  en: '英语',
+-  es: '西班牙语',
+-  fr: '法语',
+-  pt: '葡萄牙语',
+-  ja: '日语',
+-};
++import { languages, type SendMode } from '../util/commanderSend.std.ts';
+ const preferences = {
+   target: 'en',
+-  automatic: false,
++  automatic: true,
++  sendMode: 'quick' as SendMode,
++  livePreview: true,
++  paidPreview: false,
+   history: 0,
++  replyHistory: 4,
+   guardChinese: true,
+   large: false,
++  font: 'system',
++  fontSize: 0,
++  color: '',
+   collapsed: false,
+ };
+ type Preferences = typeof preferences;
+@@ -26,9 +33,27 @@ function restore(): Preferences {
+     const data = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
+     return {
+       target: Object.hasOwn(languages, data.target) ? data.target : 'en',
++      replyHistory: [0, 2, 4, 8].includes(data.replyHistory)
++        ? data.replyHistory
++        : 4,
+       history: [0, 2, 4, 8].includes(data.history) ? data.history : 0,
+       guardChinese: data.guardChinese !== false,
+-      automatic: data.automatic === true,
++      automatic: data.automatic !== false,
++      sendMode:
++        data.sendMode === 'strict' || data.sendMode === 'direct'
++          ? data.sendMode
++          : 'quick',
++      livePreview: data.livePreview !== false,
++      paidPreview: data.paidPreview === true,
++      font: ['system', '微软雅黑', '宋体'].includes(data.font)
++        ? data.font
++        : 'system',
++      fontSize: [10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 28].includes(
++        data.fontSize
++      )
++        ? data.fontSize
++        : 0,
++      color: /^#[0-9a-f]{6}$/i.test(data.color) ? data.color : '',
+       large: data.large === true,
+       collapsed: data.collapsed === true,
+     };
+@@ -45,7 +70,7 @@ function subscribe(listener: () => void) {
+   };
+ }
+ window.addEventListener('storage', e => {
+-  if (e.key === storageKey) {
++  if (e.key === storageKey || e.key?.startsWith(chatLanguagePrefix)) {
+     current = restore();
+     listeners.forEach(l => l());
+   }
+@@ -59,8 +84,27 @@ function save(changes: Partial<Preferences>) {
+   }
+   listeners.forEach(listener => listener());
+ }
+-export function useCommanderSettings(): Preferences {
+-  return useSyncExternalStore(subscribe, () => current);
++const chatLanguagePrefix = storageKey + '.language.';
++function chatLanguage(id?: string) {
++  if (!id) return '';
++  try {
++    const code = localStorage.getItem(chatLanguagePrefix + id);
++    return code && Object.hasOwn(languages, code) ? code : '';
++  } catch {
++    return '';
++  }
++}
++export function currentSettings(id?: string) {
++  const target = chatLanguage(id);
++  return target ? { ...current, target } : current;
++}
++export function useCommanderSettings(id?: string): Preferences {
++  const global = useSyncExternalStore(subscribe, () => current);
++  const target = useSyncExternalStore(subscribe, () => chatLanguage(id));
++  return useMemo(
++    () => (target ? { ...global, target } : global),
++    [global, target]
++  );
+ }
+ export function CommanderRail({
+   conversationId,
+@@ -115,7 +159,75 @@ export function CommanderRail({
+           {pane === '翻译' ? (
+             <>
+               <label>
+-                发送语言
++                发送方式
++                <select
++                  aria-label="发送方式"
++                  value={prefs.sendMode}
++                  onChange={e => save({ sendMode: e.target.value as SendMode })}
++                >
++                  <option value="quick">回车翻译，再回车发送</option>
++                  <option value="direct">回车翻译并直接发送</option>
++                  <option value="strict">发送前再确认一次</option>
++                </select>
++              </label>
++              <details>
++                <summary>发送方式使用说明</summary>
++                <p>
++                  输入需要翻译的纯文字，按回车或点发送。默认先把译文填进输入框，再按回车发送。选择“直接发送”后，译文填入即可发出；选择“再确认一次”后，按提示多按一次回车。
++                </p>
++                <p>
++                  尚未发送时，点“恢复原文”可以继续修改。切换聊天或编辑草稿后，旧的翻译结果不会覆盖新输入。
++                </p>
++              </details>
++              <label>
++                <input
++                  type="checkbox"
++                  checked={prefs.livePreview}
++                  onChange={e => save({ livePreview: e.target.checked })}
++                />
++                边打边译
++              </label>
++              <label>
++                <input
++                  type="checkbox"
++                  checked={prefs.paidPreview}
++                  onChange={e => save({ paidPreview: e.target.checked })}
++                />
++                允许付费通道预览草稿
++              </label>
++              <label>
++                当前聊天的发送语言
++                <select
++                  aria-label="当前聊天的发送语言"
++                  value={chatLanguage(conversationId)}
++                  onChange={e => {
++                    try {
++                      if (e.target.value)
++                        localStorage.setItem(
++                          chatLanguagePrefix + conversationId,
++                          e.target.value
++                        );
++                      else
++                        localStorage.removeItem(
++                          chatLanguagePrefix + conversationId
++                        );
++                      current = { ...current };
++                      listeners.forEach(l => l());
++                    } catch {
++                      setWarning('当前聊天的语言未保存。');
++                    }
++                  }}
++                >
++                  <option value="">沿用默认语言</option>
++                  {Object.entries(languages).map(([id, label]) => (
++                    <option value={id} key={id}>
++                      {label}
++                    </option>
++                  ))}
++                </select>
++              </label>
++              <label>
++                默认发送语言
+                 <select
+                   value={prefs.target}
+                   onChange={e => save({ target: e.target.value })}
+@@ -135,6 +247,19 @@ export function CommanderRail({
+                 />{' '}
+                 自动翻译可见气泡
+               </label>
++              <label>
++                智能回复参考前文
++                <select
++                  value={prefs.replyHistory}
++                  onChange={e => save({ replyHistory: Number(e.target.value) })}
++                >
++                  {[0, 2, 4, 8].map(n => (
++                    <option key={n} value={n}>
++                      {n ? n + ' 条' : '关闭'}
++                    </option>
++                  ))}
++                </select>
++              </label>
+               <label>
+                 参考前文
+                 <select
+@@ -179,14 +304,50 @@ export function CommanderRail({
+               }
+             />
+           ) : (
+-            <label>
+-              <input
+-                type="checkbox"
+-                checked={prefs.large}
+-                onChange={e => save({ large: e.target.checked })}
+-              />{' '}
+-              放大译文字体
+-            </label>
++            <>
++              <label>
++                译文字体
++                <select
++                  value={prefs.font}
++                  onChange={e => save({ font: e.target.value })}
++                >
++                  {['system', '微软雅黑', '宋体'].map(f => (
++                    <option value={f} key={f}>
++                      {f === 'system' ? '系统默认' : f}
++                    </option>
++                  ))}
++                </select>
++              </label>
++              <label>
++                字号
++                <select
++                  value={prefs.fontSize}
++                  onChange={e =>
++                    save({ fontSize: Number(e.target.value), large: false })
++                  }
++                >
++                  <option value={0}>{prefs.large ? '放大' : '默认'}</option>
++                  {[10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24, 26, 28].map(
++                    n => (
++                      <option key={n} value={n}>
++                        {n}
++                      </option>
++                    )
++                  )}
++                </select>
++              </label>
++              <label>
++                译文颜色
++                <input
++                  type="color"
++                  value={prefs.color || '#506077'}
++                  onChange={e => save({ color: e.target.value })}
++                />
++              </label>
++              <button type="button" onClick={() => save({ color: '' })}>
++                颜色跟随主题
++              </button>
++            </>
+           )}
+           <button type="button" onClick={() => setPane(undefined)}>
+             关闭
+diff --git a/ts/components/CommanderTranslation.dom.tsx b/ts/components/CommanderTranslation.dom.tsx
+index 4404b45..06576a5 100644
+--- a/ts/components/CommanderTranslation.dom.tsx
++++ b/ts/components/CommanderTranslation.dom.tsx
+@@ -1,7 +1,20 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+-import { useEffect, useEffectEvent, useRef, useState, type JSX } from 'react';
++import {
++  useEffect,
++  useLayoutEffect,
++  useEffectEvent,
++  useRef,
++  useState,
++  type JSX,
++} from 'react';
+ 
+-import { useCommanderSettings } from './CommanderRail.dom.tsx';
++import {
++  matches,
++  needsTranslation,
++  type Stamp,
++} from '../util/commanderSend.std.ts';
++import { isAI } from '../util/commanderProviders.std.ts';
++import { currentSettings, useCommanderSettings } from './CommanderRail.dom.tsx';
+ 
+ import {
+   correctionKey,
+@@ -13,20 +26,20 @@ type Props = {
+   conversationId: string;
+   messageId?: string;
+   read: () => string | undefined;
+-  onStart?: (source: string) => void;
+-  onCancel?: () => void;
+-  apply?: (value: string) => void;
++  revision?: () => number;
++  undo?: (original: string, translated: string) => void;
++  apply?: (value: string, stamp: Stamp) => boolean;
+ };
+ 
+ export function CommanderTranslation({
+   read,
+   apply,
+-  onStart,
++  revision: readRevision,
+   conversationId,
+   messageId,
+-  onCancel,
++  undo,
+ }: Props): JSX.Element {
+-  const settings = useCommanderSettings();
++  const settings = useCommanderSettings(conversationId);
+   const target = apply ? settings.target : 'zh';
+   const anchor = useRef<HTMLDivElement>(null);
+   const attempted = useRef(false);
+@@ -40,17 +53,126 @@ export function CommanderTranslation({
+   const [revision, setRevision] = useState<string>();
+   const [back, setBack] = useState('');
+   const pending = useRef(false);
+-  async function translate(): Promise<void> {
+-    if (pending.current) return;
++  const operation = useRef<{ stamp?: Stamp; commit: boolean } | undefined>(
++    undefined
++  );
++  const cached = useRef<{ stamp: Stamp; text: string } | undefined>(undefined);
++  const mounted = useRef(true);
++  useLayoutEffect(() => {
++    mounted.current = true;
++    return () => {
++      mounted.current = false;
++      operation.current = undefined;
++    };
++  }, []);
++  function stampNow(): Stamp {
++    const prefs = currentSettings(conversationId);
++    return {
++      chat: conversationId,
++      text: read() ?? '',
++      revision: readRevision?.() ?? -1,
++      target: prefs.target,
++      mode: prefs.sendMode,
++    };
++  }
++  const [replies, setReplies] = useState<string[]>([]);
++  const [replyStatus, setReplyStatus] = useState('');
++  const [replyBusy, setReplyBusy] = useState(false);
++  function context(limit: number): string {
++    const state = window.reduxStore.getState().conversations;
++    const ids = state.messagesByConversation[conversationId]?.messageIds ?? [];
++    const end = messageId ? ids.indexOf(messageId) : ids.length;
++    return;
++    limit && end > 0
++      ? ids
++          .slice(Math.max(0, end - limit), end)
++          .map(id => state.messagesLookup[id])
++          .filter(
++            m =>
++              m &&
++              m.conversationId === conversationId &&
++              (m.type === 'incoming' || m.type === 'outgoing') &&
++              !m.deletedForEveryone &&
++              !m.isErased &&
++              !m.isViewOnce &&
++              !m.bodyRanges?.length &&
++              m.body
++          )
++          .map(
++            m =>
++              (m?.type === 'outgoing' ? '我：' : '对方：') +
++              m?.body?.slice(0, 300)
++          )
++          .join('\n')
++      : '';
++  }
++  async function suggest() {
++    const source = read();
++    if (!source || !messageId || replyBusy) return;
++    setReplies([]);
++    setReplyBusy(true);
++    try {
++      const channel = await window.commanderChannel?.(undefined, 'reply');
++      if (!mounted.current) return;
++      if (!channel || !isAI(channel.provider)) {
++        setReplyStatus('请先在右栏 API 的「智能回复」用途选择 AI 通道。');
++        return;
++      }
++      setReplyStatus('正在生成回复建议…');
++      const raw = await window.commanderTranslate?.(
++        source,
++        'zh',
++        '',
++        context(settings.replyHistory),
++        'reply'
++      );
++      if (!mounted.current || read() !== source) return;
++      const json = raw?.match(/\[[\s\S]*\]/)?.[0];
++      let rows: unknown = raw?.split(/\n+/);
++      if (json) {
++        try {
++          rows = JSON.parse(json);
++        } catch {}
++      }
++      const options = Array.isArray(rows)
++        ? rows
++            .filter(
++              (v): v is string =>
++                typeof v === 'string' && /\p{Script=Han}/u.test(v)
++            )
++            .map(v => v.replace(/^\s*(?:\d+[.)、]|[-•])\s*/, '').trim())
++            .filter(v => v.length <= 2000)
++            .slice(0, 3)
++        : [];
++      if (!options.length) throw Error();
++      setReplies(options);
++      setReplyStatus('选择建议可填入中文草稿。');
++    } catch {
++      if (mounted.current) setReplyStatus('生成失败，请检查 AI 通道后重试。');
++    } finally {
++      if (mounted.current) setReplyBusy(false);
++    }
++  }
++  async function translate(stamp?: Stamp, commit = false): Promise<void> {
++    if (stamp && !matches(stamp, stampNow())) return;
++    if (
++      pending.current &&
++      (!stamp || matches(operation.current?.stamp, stamp))
++    ) {
++      if (commit && operation.current) operation.current.commit = true;
++      return;
++    }
++    const request = { stamp, commit };
++    operation.current = request;
+     setPreview(undefined);
+     const original = read();
+-    if (!original?.trim() || original.length > 4000) {
+-      setNotice('请选择 1 至 4000 个字符的纯文本。');
++    if (!original?.trim() || original.length > 12000) {
++      setNotice('请选择 1 至 12000 个字符的纯文本。');
+       return;
+     }
+     setBack('');
+     setRevision(undefined);
+-    onStart?.(original);
++
+     pending.current = true;
+     setBusy(true);
+     setNotice('正在翻译…');
+@@ -60,62 +182,120 @@ export function CommanderTranslation({
+       const manual = readLibrary('correction', conversationId).find(
+         row => row.key === key
+       );
+-      const state = window.reduxStore.getState().conversations;
+-      const ids =
+-        state.messagesByConversation[conversationId]?.messageIds ?? [];
+-      const end = messageId ? ids.indexOf(messageId) : ids.length;
+-      const history =
+-        settings.history && end > 0
+-          ? ids
+-              .slice(Math.max(0, end - settings.history), end)
+-              .map(id => state.messagesLookup[id])
+-              .filter(
+-                m =>
+-                  m &&
+-                  m.conversationId === conversationId &&
+-                  (m.type === 'incoming' || m.type === 'outgoing') &&
+-                  !m.deletedForEveryone &&
+-                  !m.isErased &&
+-                  !m.isViewOnce &&
+-                  !m.bodyRanges?.length &&
+-                  m.body
+-              )
+-              .map(
+-                m =>
+-                  (m?.type === 'outgoing' ? '我：' : '对方：') +
+-                  m?.body?.slice(0, 300)
+-              )
+-              .join('\n')
+-          : '';
++      const history = context(settings.history);
+       const text =
+         manual?.value ??
++        (stamp && matches(cached.current?.stamp, stamp)
++          ? cached.current?.text
++          : undefined) ??
+         (await window.commanderTranslate(
+           original,
+           target,
+           terminology(original, target),
+-          history
++          history,
++          apply ? 'draft' : 'bubble'
+         ));
++      if (
++        !mounted.current ||
++        operation.current !== request ||
++        (stamp && !matches(stamp, stampNow()))
++      )
++        return;
++      if (stamp && apply) {
++        if (target !== 'ja' && /[\p{Script=Han}]/u.test(text))
++          throw Error('译文仍含中文');
++        cached.current = { stamp, text };
++        if (request.commit && !apply(text, stamp)) {
++          setNotice('草稿已变化，原文已保留。');
++          return;
++        }
++      }
+       setPreview({ original, text, target });
+       setNotice('');
+     } catch {
+-      setNotice('翻译未完成，请检查右栏 API 通道设置后重试。');
++      if (mounted.current && operation.current === request)
++        setNotice('翻译未完成，请检查右栏 API 通道设置后重试。');
+     } finally {
+-      pending.current = false;
+-      setBusy(false);
++      if (mounted.current && operation.current === request) {
++        pending.current = false;
++        setBusy(false);
++      }
+     }
+   }
+-  const onDraftRequest = useEffectEvent(() => {
+-    void translate();
++  const onRequest = useEffectEvent((e: Event) => {
++    const { stamp, action } = (e as CustomEvent).detail;
++    if (stamp.chat !== conversationId) return;
++    if (action === 'confirm') {
++      setNotice('请再按一次回车，确认发送。');
++      return;
++    }
++    void translate(stamp, true);
+   });
+-  useEffect(() => {
+-    if (!apply) return undefined;
+-    function request(e: Event) {
+-      if ((e as CustomEvent).detail === conversationId) onDraftRequest();
++  const idle = useEffectEvent(async () => {
++    const snap = stampNow();
++    if (
++      cached.current?.text === snap.text ||
++      !settings.livePreview ||
++      !settings.guardChinese ||
++      !snap.text.trim() ||
++      snap.text.length > 3000 ||
++      !needsTranslation(snap.text, snap.target)
++    )
++      return;
++    try {
++      const channel = await window.commanderChannel?.(undefined, 'draft');
++      if (
++        mounted.current &&
++        channel &&
++        (settings.paidPreview ||
++          ['local', 'edge', 'google'].includes(channel.provider)) &&
++        matches(snap, stampNow())
++      )
++        await translate(snap);
++    } catch {
++      /* Explicit submit reports errors. */
+     }
++  });
++  const hasEditor = Boolean(apply);
++  useEffect(() => {
++    if (!hasEditor) return undefined;
++    let timer: ReturnType<typeof setTimeout> | undefined;
++    let composing = false;
++    const request = (e: Event) => {
++      clearTimeout(timer);
++      if (!composing) onRequest(e);
++    };
++    const changed = (e: Event) => {
++      if ((e as CustomEvent).detail !== conversationId) return;
++      clearTimeout(timer);
++      if (!composing)
++        timer = setTimeout(() => {
++          void idle();
++        }, 800);
++    };
++    const start = () => {
++      composing = true;
++      clearTimeout(timer);
++    };
++    const end = () => {
++      composing = false;
++      clearTimeout(timer);
++      timer = setTimeout(() => {
++        void idle();
++      }, 800);
++    };
+     window.addEventListener('commander-translate-draft', request);
+-    return () =>
++    window.addEventListener('commander-draft-changed', changed);
++    window.addEventListener('compositionstart', start);
++    window.addEventListener('compositionend', end);
++    return () => {
++      clearTimeout(timer);
+       window.removeEventListener('commander-translate-draft', request);
+-  }, [conversationId, apply]);
++      window.removeEventListener('commander-draft-changed', changed);
++      window.removeEventListener('compositionstart', start);
++      window.removeEventListener('compositionend', end);
++    };
++  }, [conversationId, hasEditor]);
+   const onVisible = useEffectEvent(() => {
+     if (!attempted.current && !pending.current && !preview) {
+       attempted.current = true;
+@@ -141,35 +321,31 @@ export function CommanderTranslation({
+       role="group"
+       aria-label="本地翻译"
+     >
+-      <button
+-        type="button"
+-        disabled={busy}
+-        onClick={() => {
+-          void translate();
+-        }}
+-      >
+-        {apply ? '预览草稿译文' : '译成中文'}
+-      </button>
+-      {onCancel && (
++      {!apply && (!settings.automatic || (!busy && notice)) && (
+         <button
+           type="button"
+           disabled={busy}
+           onClick={() => {
+-            onCancel();
+-            setPreview(undefined);
+-            setNotice('已退出翻译，可自行编辑或发送。');
++            void translate();
+           }}
+         >
+-          退出翻译
++          {notice ? '重试翻译' : '翻译'}
+         </button>
+       )}
+       <div role="status">
+-        {notice ||
+-          (settings.large ? (
+-            <big>{visiblePreview?.text}</big>
+-          ) : (
+-            visiblePreview?.text
+-          ))}
++        {notice || (
++          <span
++            style={{
++              fontFamily:
++                settings.font === 'system' ? undefined : settings.font,
++              fontSize:
++                settings.fontSize || (settings.large ? 'larger' : undefined),
++              color: settings.color || undefined,
++            }}
++          >
++            {visiblePreview?.text}
++          </span>
++        )}
+       </div>
+       {visiblePreview && (
+         <>
+@@ -217,6 +393,34 @@ export function CommanderTranslation({
+           )}
+         </>
+       )}
++      {messageId && (
++        <div>
++          <button type="button" disabled={replyBusy} onClick={suggest}>
++            {replies.length ? '重新生成回复' : '智能回复'}
++          </button>
++          {replies.map((text, i) => (
++            <button
++              key={i}
++              type="button"
++              onClick={() => {
++                const filled = !window.dispatchEvent(
++                  new CustomEvent('commander-fill-draft', {
++                    detail: { conversationId, text },
++                    cancelable: true,
++                  })
++                );
++                setReplyStatus(
++                  filled ? '已填入，可继续编辑。' : '请先处理当前草稿。'
++                );
++                if (filled) setReplies([]);
++              }}
++            >
++              {text}
++            </button>
++          ))}
++          <span role="status">{replyStatus}</span>
++        </div>
++      )}
+       {apply && visiblePreview && (
+         <button
+           type="button"
+@@ -226,7 +430,10 @@ export function CommanderTranslation({
+             try {
+               const out = await window.commanderTranslate?.(
+                 visiblePreview.text,
+-                'zh'
++                'zh',
++                '',
++                '',
++                'reverse'
+               );
+               setBack(out || '回翻未完成');
+             } catch {
+@@ -240,20 +447,16 @@ export function CommanderTranslation({
+         </button>
+       )}
+       {apply && visiblePreview && back && <p>{back}</p>}
+-      {apply && visiblePreview && (
++      {undo && visiblePreview && read() === visiblePreview.text && (
+         <button
+           type="button"
+           onClick={() => {
+-            if (read() === visiblePreview.original) {
+-              apply(visiblePreview.text);
+-              setNotice('已填入，请核对后发送。');
+-            } else {
+-              setNotice('草稿已变化，请重新翻译。');
+-            }
++            undo(visiblePreview.original, visiblePreview.text);
+             setPreview(undefined);
++            setNotice('已恢复原文。');
+           }}
+         >
+-          采用译文
++          恢复原文
+         </button>
+       )}
+     </div>
+diff --git a/ts/components/CompositionArea.dom.tsx b/ts/components/CompositionArea.dom.tsx
+index f25840e..02f72e4 100644
+--- a/ts/components/CompositionArea.dom.tsx
++++ b/ts/components/CompositionArea.dom.tsx
+@@ -11,7 +11,8 @@ import {
+   useState,
+   type JSX,
+ } from 'react';
+-import { useCommanderSettings } from './CommanderRail.dom.tsx';
++import { matches, SendFlow, type Stamp } from '../util/commanderSend.std.ts';
++import { useCommanderSettings, currentSettings } from './CommanderRail.dom.tsx';
+ import { CommanderTranslation } from './CommanderTranslation.dom.tsx';
+ import classNames from 'classnames';
+ import type { ReadonlyDeep } from 'type-fest';
+@@ -384,8 +385,8 @@ export const CompositionArea = memo(function CompositionArea({
+   const [isPollModalOpen, setIsPollModalOpen] = useState(false);
+   const [isShareContactDialogOpen, setIsShareContactDialogOpen] =
+     useState(false);
+-  const { guardChinese } = useCommanderSettings();
+-  const guardedDrafts = useRef(new Map<string, string>());
++  const prefs = useCommanderSettings(conversationId);
++  const flow = useRef(new SendFlow());
+   const inputApiRef = useRef<InputApi | null>(null);
+   useEffect(() => {
+     if (
+@@ -450,7 +451,7 @@ export const CompositionArea = memo(function CompositionArea({
+     (draftEditMessage == null && draftAttachments.length !== 0);
+ 
+   // Draft attachments should finish loading
+-  if (draftAttachments.some(attachment => attachment.pending)) {
++  if (draftAttachments.some((attachment) => attachment.pending)) {
+     canSend = false;
+   }
+ 
+@@ -460,23 +461,34 @@ export const CompositionArea = memo(function CompositionArea({
+       bodyRanges: DraftBodyRanges,
+       timestamp: number
+     ): boolean => {
++      if (!canSend) return false;
++      const editor = inputApiRef.current;
+       if (
++        editor &&
+         window.commanderTranslate &&
+-        guardChinese &&
+-        /[\p{Script=Han}]/u.test(message) &&
+-        guardedDrafts.current.get(conversationId) !== '\u0000' + message
++        message.trim() &&
++        !bodyRanges.length &&
++        !draftAttachments.length &&
++        !editedMessageId &&
++        !isViewOnce
+       ) {
+-        window.dispatchEvent(
+-          new CustomEvent('commander-translate-draft', {
+-            detail: conversationId,
+-          })
+-        );
+-        return false;
+-      }
+-      if (!canSend || guardedDrafts.current.get(conversationId) === message) {
+-        return false;
++        const stamp: Stamp = {
++          text: message,
++          revision: editor.draftRevision(),
++          chat: conversationId,
++          target: prefs.target,
++          mode: prefs.sendMode,
++        };
++        const action = flow.current.decide(stamp, prefs.guardChinese);
++        if (action !== 'send') {
++          window.dispatchEvent(
++            new CustomEvent('commander-translate-draft', {
++              detail: { stamp, action },
++            })
++          );
++          return false;
++        }
+       }
+-
+       if (editedMessageId) {
+         sendEditedMessage(conversationId, {
+           bodyRanges,
+@@ -501,7 +513,7 @@ export const CompositionArea = memo(function CompositionArea({
+     },
+     [
+       conversationId,
+-      guardChinese,
++      prefs,
+       canSend,
+       draftAttachments,
+       editedMessageId,
+@@ -704,7 +716,7 @@ export const CompositionArea = memo(function CompositionArea({
+   ]);
+ 
+   const handleToggleLarge = useCallback(() => {
+-    setLarge(l => !l);
++    setLarge((l) => !l);
+   }, [setLarge]);
+ 
+   const shouldShowMicrophone =
+@@ -1016,7 +1028,7 @@ export const CompositionArea = memo(function CompositionArea({
+     }
+     event.preventDefault();
+     event.stopPropagation();
+-    setLarge(x => !x);
++    setLarge((x) => !x);
+   });
+ 
+   const onEditLastMessageShortcut = useEffectEvent((event: KeyboardEvent) => {
+@@ -1399,7 +1411,7 @@ export const CompositionArea = memo(function CompositionArea({
+               onAddAttachment={launchFilePicker}
+               onClickAttachment={maybeEditAttachment}
+               onClose={() => onClearAttachments(conversationId)}
+-              onCloseAttachment={attachment => {
++              onCloseAttachment={(attachment) => {
+                 removeAttachment(conversationId, attachment);
+               }}
+             />
+@@ -1420,13 +1432,38 @@ export const CompositionArea = memo(function CompositionArea({
+               key={JSON.stringify([conversationId, sendCounter])}
+               conversationId={conversationId}
+               read={() => inputApiRef.current?.readPlainDraft()}
+-              onStart={source =>
+-                guardedDrafts.current.set(conversationId, source)
+-              }
+-              onCancel={() => guardedDrafts.current.delete(conversationId)}
+-              apply={value => {
+-                inputApiRef.current?.setContents(value, [], true);
+-                guardedDrafts.current.set(conversationId, '\u0000' + value);
++              revision={() => inputApiRef.current?.draftRevision() ?? -1}
++              undo={(original, result) => {
++                const editor = inputApiRef.current;
++                if (editor?.readPlainDraft() !== result) return;
++                editor.setContents(original, [], true);
++                flow.current = new SendFlow();
++                editor.focus();
++              }}
++              apply={(text, stamp) => {
++                const editor = inputApiRef.current,
++                  now = currentSettings(conversationId);
++                if (
++                  !editor ||
++                  !matches(stamp, {
++                    text: editor.readPlainDraft() ?? '',
++                    revision: editor.draftRevision(),
++                    chat: conversationId,
++                    target: now.target,
++                    mode: now.sendMode,
++                  })
++                )
++                  return false;
++                editor.setContents(text, [], true);
++                if (editor.readPlainDraft() !== text) return false;
++                flow.current.translated = {
++                  ...stamp,
++                  text,
++                  revision: editor.draftRevision(),
++                };
++                editor.focus();
++                if (stamp.mode === 'direct') editor.submit();
++                return true;
+               }}
+             />
+           )}
+diff --git a/ts/components/CompositionInput.dom.tsx b/ts/components/CompositionInput.dom.tsx
+index 7b00707..a065d5a 100644
+--- a/ts/components/CompositionInput.dom.tsx
++++ b/ts/components/CompositionInput.dom.tsx
+@@ -130,6 +130,7 @@ function usePreservedFocusVisibleWithin() {
+ }
+ 
+ export type InputApi = {
++  draftRevision: () => number;
+   readPlainDraft: () => string | undefined;
+   focus: () => void;
+   hasFocus: () => boolean;
+@@ -243,6 +244,7 @@ export function CompositionInput(props: Props): ReactElement {
+ 
+   const emojiCompletionRef = useRef<EmojiCompletion>(undefined);
+   const mentionCompletionRef = useRef<MentionCompletion>(undefined);
++  const revision = useRef(0);
+   const quillRef = useRef<Quill>(undefined);
+ 
+   const propsRef = useRef<Props>(props);
+@@ -259,7 +261,9 @@ export function CompositionInput(props: Props): ReactElement {
+     bodyRanges: HydratedBodyRangesType
+   ): Delta => {
+     const textLength = text.length;
+-    const preparedRanges = bodyRanges.filter(range => range.start < textLength);
++    const preparedRanges = bodyRanges.filter(
++      (range) => range.start < textLength
++    );
+     const nodes = collapseRangesToDisplayNodes(text, preparedRanges);
+     const opsWithFormattingAndMentions = insertFormattingAndMentionsOps(nodes);
+     const opsWithEmojis = insertEmojiOps(opsWithFormattingAndMentions, {});
+@@ -293,7 +297,7 @@ export function CompositionInput(props: Props): ReactElement {
+ 
+     return {
+       text,
+-      bodyRanges: bodyRanges.filter(range => {
++      bodyRanges: bodyRanges.filter((range) => {
+         if (BodyRange.isMention(range)) {
+           return true;
+         }
+@@ -413,6 +417,7 @@ export function CompositionInput(props: Props): ReactElement {
+     return {
+       focus,
+       hasFocus,
++      draftRevision: () => revision.current,
+       readPlainDraft: () => {
+         const draft = getTextAndRanges();
+         return draft.bodyRanges.length ? undefined : draft.text;
+@@ -670,6 +675,11 @@ export function CompositionInput(props: Props): ReactElement {
+   };
+ 
+   const onChange = (): void => {
++    revision.current++;
++    if (window.commanderTranslate && conversationId)
++      window.dispatchEvent(
++        new CustomEvent('commander-draft-changed', { detail: conversationId })
++      );
+     const quill = quillRef.current;
+ 
+     const { text, bodyRanges } = getTextAndRanges();
+@@ -814,7 +824,7 @@ export function CompositionInput(props: Props): ReactElement {
+     }
+ 
+     const currentMemberAcis = currentMembers
+-      .map(m => m.serviceId)
++      .map((m) => m.serviceId)
+       .filter(isNotNil)
+       .filter(isAciString);
+ 
+@@ -824,7 +834,7 @@ export function CompositionInput(props: Props): ReactElement {
+   };
+ 
+   const memberIdList = useMemo(() => {
+-    return JSON.stringify(sortedGroupMembers?.map(mem => mem.id));
++    return JSON.stringify(sortedGroupMembers?.map((mem) => mem.id));
+   }, [sortedGroupMembers]);
+   const previousMemberIdList = usePreviousDeprecated(undefined, memberIdList);
+ 
+@@ -939,7 +949,7 @@ export function CompositionInput(props: Props): ReactElement {
+           formats={getQuillFormats()}
+           placeholder={placeholder || i18n('icu:sendMessage')}
+           readOnly={disabled || isViewOnceActive}
+-          ref={element => {
++          ref={(element) => {
+             if (!element) {
+               return;
+             }
+diff --git a/ts/util/commanderProviders.std.ts b/ts/util/commanderProviders.std.ts
+new file mode 100644
+index 0000000..2446e44
+--- /dev/null
++++ b/ts/util/commanderProviders.std.ts
+@@ -0,0 +1,35 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++export const endpoints = {
++  openai: 'https://api.openai.com/v1/chat/completions',
++  openrouter: 'https://openrouter.ai/api/v1/chat/completions',
++  deepseek: 'https://api.deepseek.com/chat/completions',
++  groq: 'https://api.groq.com/openai/v1/chat/completions',
++  together: 'https://api.together.xyz/v1/chat/completions',
++  fireworks: 'https://api.fireworks.ai/inference/v1/chat/completions',
++  mistral: 'https://api.mistral.ai/v1/chat/completions',
++  venice: 'https://api.venice.ai/api/v1/chat/completions',
++  anthropic: 'https://api.anthropic.com/v1/messages',
++  gemini: 'https://generativelanguage.googleapis.com/v1beta/models',
++  cohere: 'https://api.cohere.com/v2/chat',
++};
++export const choices = {
++  local: '本地混元',
++  edge: '微软免费',
++  google: '谷歌免费',
++  deepl: 'DeepL',
++  openai: 'OpenAI',
++  openrouter: 'OpenRouter',
++  deepseek: 'DeepSeek',
++  groq: 'Groq',
++  together: 'Together AI',
++  fireworks: 'Fireworks AI',
++  mistral: 'Mistral',
++  venice: 'Venice AI',
++  anthropic: 'Claude',
++  gemini: 'Gemini',
++  cohere: 'Cohere',
++  custom: '自定义 HTTPS 接口',
++};
++export function isAI(provider: string) {
++  return Object.hasOwn(endpoints, provider) || provider === 'custom';
++}
+diff --git a/ts/util/commanderSend.std.ts b/ts/util/commanderSend.std.ts
+new file mode 100644
+index 0000000..7d3a731
+--- /dev/null
++++ b/ts/util/commanderSend.std.ts
+@@ -0,0 +1,64 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++export type SendMode = 'quick' | 'direct' | 'strict';
++export type Stamp = {
++  chat: string;
++  text: string;
++  revision: number;
++  target: string;
++  mode: SendMode;
++};
++export function matches(a: Stamp | undefined, b: Stamp) {
++  return (
++    a?.chat === b.chat &&
++    a.revision === b.revision &&
++    a.text === b.text &&
++    a.mode === b.mode &&
++    a.target === b.target
++  );
++}
++export function needsTranslation(text: string, target: string) {
++  return (
++    target !== 'en' ||
++    /[\p{Script=Han}\u3040-\u30ff\uac00-\ud7af\u0400-\u052f]/u.test(text)
++  );
++}
++export class SendFlow {
++  translated?: Stamp;
++  confirmation?: Stamp;
++  decide(s: Stamp, enabled: boolean) {
++    if (
++      enabled &&
++      needsTranslation(s.text, s.target) &&
++      !matches(this.translated, s)
++    )
++      return 'translate';
++    if (s.mode === 'strict' && !matches(this.confirmation, s)) {
++      this.confirmation = s;
++      return 'confirm';
++    }
++    this.confirmation = undefined;
++    this.translated = undefined;
++    return 'send';
++  }
++}
++export const languages: Record<string, string> = {
++  en: '英语',
++  ja: '日语',
++  ko: '韩语',
++  es: '西班牙语',
++  fr: '法语',
++  de: '德语',
++  pt: '葡萄牙语',
++  ru: '俄语',
++  it: '意大利语',
++  nl: '荷兰语',
++  pl: '波兰语',
++  tr: '土耳其语',
++  ar: '阿拉伯语',
++  id: '印尼语',
++  vi: '越南语',
++  th: '泰语',
++  ms: '马来语',
++  hi: '印地语',
++  tl: '菲律宾语',
++};
+diff --git a/ts/window.d.ts b/ts/window.d.ts
+index d964d9d..7f7577b 100644
+--- a/ts/window.d.ts
++++ b/ts/window.d.ts
+@@ -168,16 +168,19 @@ declare global {
+       fill: (id: string, text: string) => Promise<boolean>;
+     };
+     commanderChannel?: (value?: {
++      prompt?: string;
++      format?: string;
+       provider: string;
+       model: string;
+       url: string;
+       key: string;
+-    }) => Promise<{ provider: string; model: string; url: string }>;
++    }, lane?: string) => Promise<{ provider: string; model: string; url: string; format?:string; prompt?: string }>;
+     commanderTranslate?: (
+       text: string,
+       target: string,
+       terms?: string,
+-      history?: string
++      history?: string,
++      lane?: string
+     ) => Promise<string>;
+     getTitle: () => string;
+     waitForEmptyEventQueue: () => Promise<void>;
+diff --git a/ts/windows/commander/preload.preload.ts b/ts/windows/commander/preload.preload.ts
+index ad8d1d7..37bb1e6 100644
+--- a/ts/windows/commander/preload.preload.ts
++++ b/ts/windows/commander/preload.preload.ts
+@@ -1,7 +1,7 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+ import { contextBridge, ipcRenderer as ipc } from 'electron';
+-contextBridge.exposeInMainWorld('commanderChannel', (value?: unknown) =>
+-  ipc.invoke('commander:rail-config', value)
++contextBridge.exposeInMainWorld('commanderChannel', (value?: unknown, lane?: string) =>
++  ipc.invoke('commander:rail-config', value, lane)
+ );
+ contextBridge.exposeInMainWorld('commanderSide', {
+   onScope: (callback: (id: string) => void) =>
+diff --git a/ts/windows/main/phase1-ipc.preload.ts b/ts/windows/main/phase1-ipc.preload.ts
+index 8a15837..e9e7a63 100644
+--- a/ts/windows/main/phase1-ipc.preload.ts
++++ b/ts/windows/main/phase1-ipc.preload.ts
+@@ -71,9 +71,9 @@ if (process.env.BEYOND_SIGNAL_ACCOUNT) {
+       })
+     )
+   );
+-  window.commanderChannel = value => ipc.invoke('commander:channel', value);
+-  window.commanderTranslate = (text, target, terms, history) =>
+-    ipc.invoke('commander:translate', text, target, terms, history);
++  window.commanderChannel = (value, lane) => ipc.invoke('commander:channel', value, lane);
++  window.commanderTranslate = (text, target, terms, history, lane) =>
++    ipc.invoke('commander:translate', text, target, terms, history, lane);
+ }
+ window.getTitle = () => title;
+ window.getAppInstance = () => config.appInstance;
