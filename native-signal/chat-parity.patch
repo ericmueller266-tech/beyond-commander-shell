@@ -1,0 +1,1128 @@
+diff --git a/app/commanderTranslation.node.ts b/app/commanderTranslation.node.ts
+index 5356c76..7c3dfbd 100644
+--- a/app/commanderTranslation.node.ts
++++ b/app/commanderTranslation.node.ts
+@@ -1,4 +1,6 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
++import tc from './bt-translate-core.cjs';
++import { languages } from '../ts/util/commanderSend.std.ts';
+ import { join } from 'node:path';
+ 
+ export function commanderProfile(root: string, account: string): string {
+@@ -6,15 +8,6 @@ export function commanderProfile(root: string, account: string): string {
+   return join(root, 'BeyondCommanderNative', 'accounts', 'account-' + account);
+ }
+ 
+-const languageNames = new Map([
+-  ['zh', '简体中文'],
+-  ['en', '英语'],
+-  ['es', '西班牙语'],
+-  ['fr', '法语'],
+-  ['pt', '葡萄牙语'],
+-  ['ja', '日语'],
+-]);
+-
+ export async function translateLocally(
+   text: unknown,
+   target: unknown,
+@@ -22,55 +15,33 @@ export async function translateLocally(
+   terms: unknown = '',
+   history: unknown = ''
+ ): Promise<string> {
+-  const language = typeof target === 'string' && languageNames.get(target);
+   if (
+-    !language ||
+     typeof text !== 'string' ||
+     !text.trim() ||
+-    text.length > 4000
+-  ) {
++    text.length > 12000 ||
++    typeof target !== 'string' ||
++    (target !== 'zh' && !Object.hasOwn(languages, target))
++  )
+     throw Error('Invalid translation request');
+-  }
+-  const response = await post('http://127.0.0.1:8991/v1/chat/completions', {
+-    method: 'POST',
+-    redirect: 'error',
+-    signal: AbortSignal.timeout(60000),
+-    headers: { 'Content-Type': 'application/json' },
+-    body: JSON.stringify({
+-      model: 'Hy-MT2-1.8B',
+-      stream: false,
+-      max_tokens: 2048,
+-      temperature: 0.7,
+-      top_p: 0.6,
+-      top_k: 20,
+-      repeat_penalty: 1.05,
+-      messages: [
+-        {
+-          role: 'user',
+-          content:
+-            (typeof history === 'string' && history
+-              ? '以下对话仅用于理解语境，不要翻译：\n' +
+-                history.slice(-2400) +
+-                '\n\n'
+-              : '') +
+-            (typeof terms === 'string' && terms.trim()
+-              ? '参考术语：\n' + terms.slice(0, 1200) + '\n\n'
+-              : '') +
+-            '将以下文本翻译为' +
+-            language +
+-            '，只输出译文：\n\n' +
+-            text,
+-        },
+-      ],
+-    }),
++  const context = typeof history === 'string' ? history.split('\n') : [];
++  if (typeof terms === 'string' && terms.trim())
++    context.push('参考术语：' + terms.slice(0, 1200));
++  const result = await tc.hymtTranslate({
++    text,
++    to: target === 'zh' ? 'zh-CN' : target,
++    context,
++    timeoutMs: tc.hymtTimeout(text),
++    post: async (url: string, body: unknown, ms: number) => {
++      const res = await post(url, {
++        method: 'POST',
++        redirect: 'error',
++        signal: AbortSignal.timeout(ms),
++        headers: { 'Content-Type': 'application/json' },
++        body: JSON.stringify(body),
++      });
++      return { status: res.status, text: await res.text() };
++    },
+   });
+-  if (!response.ok) throw Error('Local model unavailable');
+-  const choice = (await response.json()).choices?.[0];
+-  if (
+-    choice?.finish_reason !== 'stop' ||
+-    typeof choice.message?.content !== 'string' ||
+-    !choice.message.content.trim()
+-  )
+-    throw Error('Incomplete translation');
+-  return choice.message.content.trim();
++  if (!result.ok) throw Error(result.error);
++  return result.text;
+ }
+diff --git a/app/commanderTranslation.test.node.ts b/app/commanderTranslation.test.node.ts
+index 36f7ff2..a849268 100644
+--- a/app/commanderTranslation.test.node.ts
++++ b/app/commanderTranslation.test.node.ts
+@@ -41,7 +41,7 @@ test('a translation sends only the requested text to the local endpoint', async
+ });
+ 
+ test('invalid input, truncation, empty text and offline responses return no translation', async () => {
+-  for (const text of ['', ' '.repeat(5), 'A'.repeat(4001)]) {
++  for (const text of ['', ' '.repeat(5), 'A'.repeat(12001)]) {
+     await assert.rejects(translateLocally(text, 'en', () => assert.fail()));
+   }
+   await assert.rejects(
+diff --git a/app/main.main.ts b/app/main.main.ts
+index db3a84f..463af0c 100644
+--- a/app/main.main.ts
++++ b/app/main.main.ts
+@@ -57,6 +57,7 @@ import * as uploadDebugLog from '../ts/logging/uploadDebugLog.node.ts';
+ import { explodePromise } from '../ts/util/explodePromise.std.ts';
+ 
+ import './startup_config.main.ts';
++import {languages as commanderLanguages} from '../ts/util/commanderSend.std.ts';
+ import { commanderToastRoute } from './commanderToast.node.ts';
+ 
+ import type { RendererConfigType } from '../ts/types/RendererConfig.std.ts';
+@@ -1108,9 +1109,9 @@ if (process.env.BEYOND_SIGNAL_ACCOUNT) {
+       if (
+         typeof text !== 'string' ||
+         !text.trim() ||
+-        text.length > 4000 ||
++        text.length > 12000 ||
+         typeof target !== 'string' ||
+-        !['zh', 'en', 'es', 'fr', 'pt', 'ja'].includes(target)
++        (target!=='zh' && !Object.hasOwn(commanderLanguages,target))
+       )
+         throw Error('Invalid translation');
+       return (
+diff --git a/test/commander-flow.e2e.cjs b/test/commander-flow.e2e.cjs
+new file mode 100644
+index 0000000..128923f
+--- /dev/null
++++ b/test/commander-flow.e2e.cjs
+@@ -0,0 +1,31 @@
++const {chromium}=require('playwright');
++const {rolldown}=require('rolldown');
++const assert=require('node:assert/strict');
++const http=require('node:http');
++(async()=>{
++ const bundle=await rolldown({input:'test/commander-flow.fixture.tsx',transform:{jsx:{runtime:'automatic'},define:{'process.env.NODE_ENV':'"production"'}}});
++ const {output}=await bundle.generate({format:'iife'});await bundle.close();
++ const server=http.createServer((req,res)=>{if(req.url==='/app.js'){res.setHeader('Content-Type','text/javascript');res.end(output[0].code);}else res.end('<meta charset="utf-8"><div id="root"></div><script src="/app.js"></script>');});
++ await new Promise(r=>server.listen(0,'127.0.0.1',r));
++ let browser;
++ try{
++ browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{});
++ const page=await browser.newPage();page.on('pageerror',e=>console.error(e));
++ await page.goto('http://127.0.0.1:'+server.address().port);
++ await page.getByText('你好',{exact:true}).waitFor();
++ const box=page.locator('#draft'), sent=page.locator('#sent');
++ const press=()=>box.press('Enter');
++ const translated=()=>page.waitForFunction(()=>document.querySelector('#draft').value.startsWith('translated'));
++ await box.fill('明天见');await press();await translated();assert.equal(await sent.textContent(),'');
++ await page.getByText('恢复原文',{exact:true}).click();assert.equal(await box.inputValue(),'明天见');
++ await press();await translated();await press();assert.equal(await sent.textContent(),'a|translated 3');
++ await page.getByRole('button',{name:'翻译',exact:true}).first().click();
++ const mode=page.getByLabel('发送方式',{exact:true});
++ await mode.selectOption('strict');await box.fill('新消息');await press();await translated();await press();await page.getByText('请再按一次回车，确认发送。').waitFor();await press();
++ await mode.selectOption('direct');await box.fill('你好');await press();await page.waitForFunction(()=>document.querySelector('#sent').textContent==='a|translated 2');
++ await box.fill('失败');await press();await page.getByText(/翻译未完成，/).waitFor();assert.equal(await box.inputValue(),'失败');
++ await box.fill('另一条');await press();await box.fill('编辑后');await page.waitForTimeout(180);assert.equal(await box.inputValue(),'编辑后');
++ await press();await page.locator('#switch').click();await page.waitForTimeout(180);assert.equal(await box.inputValue(),'');assert.equal(await sent.textContent(),'a|translated 2');
++ console.log('PASS incoming bubble, quick/strict/direct, undo, failure, edit and chat switch');
++ }finally{if(browser)await browser.close();server.close();}
++})().catch(e=>{console.error(e);process.exitCode=1;});
+diff --git a/test/commander-flow.fixture.tsx b/test/commander-flow.fixture.tsx
+new file mode 100644
+index 0000000..bec6083
+--- /dev/null
++++ b/test/commander-flow.fixture.tsx
+@@ -0,0 +1,113 @@
++import React, { useRef, useState } from 'react';
++import { createRoot } from 'react-dom/client';
++import { CommanderTranslation } from '../ts/components/CommanderTranslation.dom.tsx';
++import {
++  CommanderRail,
++  useCommanderSettings,
++} from '../ts/components/CommanderRail.dom.tsx';
++import { SendFlow, matches, type Stamp } from '../ts/util/commanderSend.std.ts';
++window.reduxStore = {
++  getState: () => ({
++    conversations: { messagesByConversation: {}, messagesLookup: {} },
++  }),
++} as typeof window.reduxStore;
++window.commanderChannel = async () => ({
++  provider: 'local',
++  url: '',
++  model: '',
++});
++window.commanderTranslate = async (text) => {
++  await new Promise((r) => setTimeout(r, 100));
++  if (text === '失败') throw Error('offline');
++  return text === 'hello' ? '你好' : 'translated ' + text.length;
++};
++function Fixture() {
++  const prefs = useCommanderSettings(),
++    el = useRef<HTMLTextAreaElement>(null),
++    rev = useRef(0),
++    flow = useRef(new SendFlow());
++  const [chat, setChat] = useState('a'),
++    [sent, send] = useState(''),
++    [count, counter] = useState(0);
++  function stamp(): Stamp {
++    return {
++      chat,
++      revision: rev.current,
++      text: el.current!.value,
++      target: prefs.target,
++      mode: prefs.sendMode,
++    };
++  }
++  function submit() {
++    const snap = stamp(),
++      action = flow.current.decide(snap, prefs.guardChinese);
++    if (action !== 'send') {
++      window.dispatchEvent(
++        new CustomEvent('commander-translate-draft', {
++          detail: { action, stamp: snap },
++        })
++      );
++      return;
++    }
++    send(chat + '|' + snap.text);
++    el.current!.value = '';
++    counter((n) => n + 1);
++  }
++  return (
++    <>
++      <CommanderRail conversationId={chat} />
++      <button
++        id="switch"
++        onClick={() => {
++          setChat(chat === 'a' ? 'b' : 'a');
++          el.current!.value = '';
++        }}
++      >
++        switch
++      </button>
++      <CommanderTranslation
++        key={'bubble' + chat}
++        conversationId={chat}
++        messageId="msg"
++        read={() => 'hello'}
++      />
++      <textarea
++        id="draft"
++        ref={el}
++        onChange={() => {
++          rev.current++;
++          window.dispatchEvent(
++            new CustomEvent('commander-draft-changed', { detail: chat })
++          );
++        }}
++        onKeyDown={(e) => {
++          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
++            e.preventDefault();
++            submit();
++          }
++        }}
++      />
++      <CommanderTranslation
++        key={chat + count}
++        conversationId={chat}
++        read={() => el.current?.value}
++        revision={() => rev.current}
++        apply={(text, source) => {
++          if (!matches(source, stamp())) return false;
++          el.current!.value = text;
++          rev.current++;
++          flow.current.translated = stamp();
++          if (source.mode === 'direct') submit();
++          return true;
++        }}
++        undo={(source) => {
++          el.current!.value = source;
++          rev.current++;
++          flow.current = new SendFlow();
++        }}
++      />
++      <output id="sent">{sent}</output>
++    </>
++  );
++}
++createRoot(document.getElementById('root')!).render(<Fixture />);
+diff --git a/ts/components/CommanderRail.dom.tsx b/ts/components/CommanderRail.dom.tsx
+index e1583d5..4a1d5a3 100644
+--- a/ts/components/CommanderRail.dom.tsx
++++ b/ts/components/CommanderRail.dom.tsx
+@@ -4,16 +4,13 @@ import { useEffect, useState, useSyncExternalStore, type JSX } from 'react';
+ import { CommanderLibraryPanel } from './CommanderLibraryPanel.dom.tsx';
+ import { CommanderChannels } from './CommanderChannels.dom.tsx';
+ const sections = ['翻译', '回复', '客户', '术语', 'API', '外观'] as const;
+-const languages = {
+-  en: '英语',
+-  es: '西班牙语',
+-  fr: '法语',
+-  pt: '葡萄牙语',
+-  ja: '日语',
+-};
++import { languages, type SendMode } from '../util/commanderSend.std.ts';
+ const preferences = {
+   target: 'en',
+-  automatic: false,
++  automatic: true,
++  sendMode: 'quick' as SendMode,
++  livePreview: true,
++  paidPreview: false,
+   history: 0,
+   guardChinese: true,
+   large: false,
+@@ -28,7 +25,13 @@ function restore(): Preferences {
+       target: Object.hasOwn(languages, data.target) ? data.target : 'en',
+       history: [0, 2, 4, 8].includes(data.history) ? data.history : 0,
+       guardChinese: data.guardChinese !== false,
+-      automatic: data.automatic === true,
++      automatic: data.automatic !== false,
++      sendMode:
++        data.sendMode === 'strict' || data.sendMode === 'direct'
++          ? data.sendMode
++          : 'quick',
++      livePreview: data.livePreview !== false,
++      paidPreview: data.paidPreview === true,
+       large: data.large === true,
+       collapsed: data.collapsed === true,
+     };
+@@ -44,10 +47,10 @@ function subscribe(listener: () => void) {
+     listeners.delete(listener);
+   };
+ }
+-window.addEventListener('storage', e => {
++window.addEventListener('storage', (e) => {
+   if (e.key === storageKey) {
+     current = restore();
+-    listeners.forEach(l => l());
++    listeners.forEach((l) => l());
+   }
+ });
+ function save(changes: Partial<Preferences>) {
+@@ -57,7 +60,10 @@ function save(changes: Partial<Preferences>) {
+   } catch {
+     /* session preferences still apply */
+   }
+-  listeners.forEach(listener => listener());
++  listeners.forEach((listener) => listener());
++}
++export function currentSettings() {
++  return current;
+ }
+ export function useCommanderSettings(): Preferences {
+   return useSyncExternalStore(subscribe, () => current);
+@@ -88,7 +94,7 @@ export function CommanderRail({
+       )}
+       {!prefs.collapsed && (
+         <>
+-          {sections.map(label => (
++          {sections.map((label) => (
+             <button
+               type="button"
+               key={label}
+@@ -114,11 +120,49 @@ export function CommanderRail({
+           <strong>{pane}设置</strong>
+           {pane === '翻译' ? (
+             <>
++              <label>
++                发送方式
++                <select
++                  value={prefs.sendMode}
++                  onChange={(e) =>
++                    save({ sendMode: e.target.value as SendMode })
++                  }
++                >
++                  <option value="quick">回车翻译，再回车发送</option>
++                  <option value="direct">回车翻译并直接发送</option>
++                  <option value="strict">发送前再确认一次</option>
++                </select>
++              </label>
++              <details>
++                <summary>发送方式使用说明</summary>
++                <p>
++                  输入需要翻译的纯文字，按回车或点发送。默认先把译文填进输入框，再按回车发送。选择“直接发送”后，译文填入即可发出；选择“再确认一次”后，按提示多按一次回车。
++                </p>
++                <p>
++                  尚未发送时，点“恢复原文”可以继续修改。切换聊天或编辑草稿后，旧的翻译结果不会覆盖新输入。
++                </p>
++              </details>
++              <label>
++                <input
++                  type="checkbox"
++                  checked={prefs.livePreview}
++                  onChange={(e) => save({ livePreview: e.target.checked })}
++                />
++                边打边译
++              </label>
++              <label>
++                <input
++                  type="checkbox"
++                  checked={prefs.paidPreview}
++                  onChange={(e) => save({ paidPreview: e.target.checked })}
++                />
++                允许付费通道预览草稿
++              </label>
+               <label>
+                 发送语言
+                 <select
+                   value={prefs.target}
+-                  onChange={e => save({ target: e.target.value })}
++                  onChange={(e) => save({ target: e.target.value })}
+                 >
+                   {Object.entries(languages).map(([id, label]) => (
+                     <option value={id} key={id}>
+@@ -131,7 +175,7 @@ export function CommanderRail({
+                 <input
+                   type="checkbox"
+                   checked={prefs.automatic}
+-                  onChange={e => save({ automatic: e.target.checked })}
++                  onChange={(e) => save({ automatic: e.target.checked })}
+                 />{' '}
+                 自动翻译可见气泡
+               </label>
+@@ -139,9 +183,9 @@ export function CommanderRail({
+                 参考前文
+                 <select
+                   value={prefs.history}
+-                  onChange={e => save({ history: Number(e.target.value) })}
++                  onChange={(e) => save({ history: Number(e.target.value) })}
+                 >
+-                  {[0, 2, 4, 8].map(n => (
++                  {[0, 2, 4, 8].map((n) => (
+                     <option key={n} value={n}>
+                       {n ? n + ' 条' : '关闭'}
+                     </option>
+@@ -152,7 +196,7 @@ export function CommanderRail({
+                 <input
+                   type="checkbox"
+                   checked={prefs.guardChinese}
+-                  onChange={e => save({ guardChinese: e.target.checked })}
++                  onChange={(e) => save({ guardChinese: e.target.checked })}
+                 />
+                 发送前拦截中文原文
+               </label>
+@@ -183,7 +227,7 @@ export function CommanderRail({
+               <input
+                 type="checkbox"
+                 checked={prefs.large}
+-                onChange={e => save({ large: e.target.checked })}
++                onChange={(e) => save({ large: e.target.checked })}
+               />{' '}
+               放大译文字体
+             </label>
+diff --git a/ts/components/CommanderTranslation.dom.tsx b/ts/components/CommanderTranslation.dom.tsx
+index 4404b45..fdf437b 100644
+--- a/ts/components/CommanderTranslation.dom.tsx
++++ b/ts/components/CommanderTranslation.dom.tsx
+@@ -1,7 +1,19 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+-import { useEffect, useEffectEvent, useRef, useState, type JSX } from 'react';
++import {
++  useEffect,
++  useLayoutEffect,
++  useEffectEvent,
++  useRef,
++  useState,
++  type JSX,
++} from 'react';
+ 
+-import { useCommanderSettings } from './CommanderRail.dom.tsx';
++import {
++  matches,
++  needsTranslation,
++  type Stamp,
++} from '../util/commanderSend.std.ts';
++import { currentSettings, useCommanderSettings } from './CommanderRail.dom.tsx';
+ 
+ import {
+   correctionKey,
+@@ -13,18 +25,18 @@ type Props = {
+   conversationId: string;
+   messageId?: string;
+   read: () => string | undefined;
+-  onStart?: (source: string) => void;
+-  onCancel?: () => void;
+-  apply?: (value: string) => void;
++  revision?: () => number;
++  undo?: (original: string, translated: string) => void;
++  apply?: (value: string, stamp: Stamp) => boolean;
+ };
+ 
+ export function CommanderTranslation({
+   read,
+   apply,
+-  onStart,
++  revision: readRevision,
+   conversationId,
+   messageId,
+-  onCancel,
++  undo,
+ }: Props): JSX.Element {
+   const settings = useCommanderSettings();
+   const target = apply ? settings.target : 'zh';
+@@ -40,17 +52,48 @@ export function CommanderTranslation({
+   const [revision, setRevision] = useState<string>();
+   const [back, setBack] = useState('');
+   const pending = useRef(false);
+-  async function translate(): Promise<void> {
+-    if (pending.current) return;
++  const operation = useRef<{ stamp?: Stamp; commit: boolean } | undefined>(
++    undefined
++  );
++  const cached = useRef<{ stamp: Stamp; text: string } | undefined>(undefined);
++  const mounted = useRef(true);
++  useLayoutEffect(() => {
++    mounted.current = true;
++    return () => {
++      mounted.current = false;
++      operation.current = undefined;
++    };
++  }, []);
++  function stampNow(): Stamp {
++    const prefs = currentSettings();
++    return {
++      chat: conversationId,
++      text: read() ?? '',
++      revision: readRevision?.() ?? -1,
++      target: prefs.target,
++      mode: prefs.sendMode,
++    };
++  }
++  async function translate(stamp?: Stamp, commit = false): Promise<void> {
++    if (stamp && !matches(stamp, stampNow())) return;
++    if (
++      pending.current &&
++      (!stamp || matches(operation.current?.stamp, stamp))
++    ) {
++      if (commit && operation.current) operation.current.commit = true;
++      return;
++    }
++    const request = { stamp, commit };
++    operation.current = request;
+     setPreview(undefined);
+     const original = read();
+-    if (!original?.trim() || original.length > 4000) {
+-      setNotice('请选择 1 至 4000 个字符的纯文本。');
++    if (!original?.trim() || original.length > 12000) {
++      setNotice('请选择 1 至 12000 个字符的纯文本。');
+       return;
+     }
+     setBack('');
+     setRevision(undefined);
+-    onStart?.(original);
++
+     pending.current = true;
+     setBusy(true);
+     setNotice('正在翻译…');
+@@ -58,7 +101,7 @@ export function CommanderTranslation({
+       if (!window.commanderTranslate) throw Error();
+       const key = correctionKey(apply ? 'draft' : 'bubble', target, original);
+       const manual = readLibrary('correction', conversationId).find(
+-        row => row.key === key
++        (row) => row.key === key
+       );
+       const state = window.reduxStore.getState().conversations;
+       const ids =
+@@ -68,9 +111,9 @@ export function CommanderTranslation({
+         settings.history && end > 0
+           ? ids
+               .slice(Math.max(0, end - settings.history), end)
+-              .map(id => state.messagesLookup[id])
++              .map((id) => state.messagesLookup[id])
+               .filter(
+-                m =>
++                (m) =>
+                   m &&
+                   m.conversationId === conversationId &&
+                   (m.type === 'incoming' || m.type === 'outgoing') &&
+@@ -81,7 +124,7 @@ export function CommanderTranslation({
+                   m.body
+               )
+               .map(
+-                m =>
++                (m) =>
+                   (m?.type === 'outgoing' ? '我：' : '对方：') +
+                   m?.body?.slice(0, 300)
+               )
+@@ -89,33 +132,116 @@ export function CommanderTranslation({
+           : '';
+       const text =
+         manual?.value ??
++        (stamp && matches(cached.current?.stamp, stamp)
++          ? cached.current?.text
++          : undefined) ??
+         (await window.commanderTranslate(
+           original,
+           target,
+           terminology(original, target),
+           history
+         ));
++      if (
++        !mounted.current ||
++        operation.current !== request ||
++        (stamp && !matches(stamp, stampNow()))
++      )
++        return;
++      if (stamp && apply) {
++        if (target !== 'ja' && /[\p{Script=Han}]/u.test(text))
++          throw Error('译文仍含中文');
++        cached.current = { stamp, text };
++        if (request.commit && !apply(text, stamp)) {
++          setNotice('草稿已变化，原文已保留。');
++          return;
++        }
++      }
+       setPreview({ original, text, target });
+       setNotice('');
+     } catch {
+-      setNotice('翻译未完成，请检查右栏 API 通道设置后重试。');
++      if (mounted.current && operation.current === request)
++        setNotice('翻译未完成，请检查右栏 API 通道设置后重试。');
+     } finally {
+-      pending.current = false;
+-      setBusy(false);
++      if (mounted.current && operation.current === request) {
++        pending.current = false;
++        setBusy(false);
++      }
+     }
+   }
+-  const onDraftRequest = useEffectEvent(() => {
+-    void translate();
++  const onRequest = useEffectEvent((e: Event) => {
++    const { stamp, action } = (e as CustomEvent).detail;
++    if (stamp.chat !== conversationId) return;
++    if (action === 'confirm') {
++      setNotice('请再按一次回车，确认发送。');
++      return;
++    }
++    void translate(stamp, true);
+   });
+-  useEffect(() => {
+-    if (!apply) return undefined;
+-    function request(e: Event) {
+-      if ((e as CustomEvent).detail === conversationId) onDraftRequest();
++  const idle = useEffectEvent(async () => {
++    const snap = stampNow();
++    if (
++      cached.current?.text === snap.text ||
++      !settings.livePreview ||
++      !settings.guardChinese ||
++      !snap.text.trim() ||
++      snap.text.length > 3000 ||
++      !needsTranslation(snap.text, snap.target)
++    )
++      return;
++    try {
++      const channel = await window.commanderChannel?.();
++      if (
++        mounted.current &&
++        channel &&
++        (settings.paidPreview ||
++          ['local', 'edge', 'google'].includes(channel.provider)) &&
++        matches(snap, stampNow())
++      )
++        await translate(snap);
++    } catch {
++      /* Explicit submit reports errors. */
+     }
++  });
++  const hasEditor = Boolean(apply);
++  useEffect(() => {
++    if (!hasEditor) return undefined;
++    let timer: ReturnType<typeof setTimeout> | undefined;
++    let composing = false;
++    const request = (e: Event) => {
++      clearTimeout(timer);
++      if (!composing) onRequest(e);
++    };
++    const changed = (e: Event) => {
++      if ((e as CustomEvent).detail !== conversationId) return;
++      clearTimeout(timer);
++      if (!composing)
++        timer = setTimeout(() => {
++          void idle();
++        }, 800);
++    };
++    const start = () => {
++      composing = true;
++      clearTimeout(timer);
++    };
++    const end = () => {
++      composing = false;
++      clearTimeout(timer);
++      timer = setTimeout(() => {
++        void idle();
++      }, 800);
++    };
+     window.addEventListener('commander-translate-draft', request);
+-    return () =>
++    window.addEventListener('commander-draft-changed', changed);
++    window.addEventListener('compositionstart', start);
++    window.addEventListener('compositionend', end);
++    return () => {
++      clearTimeout(timer);
+       window.removeEventListener('commander-translate-draft', request);
+-  }, [conversationId, apply]);
++      window.removeEventListener('commander-draft-changed', changed);
++      window.removeEventListener('compositionstart', start);
++      window.removeEventListener('compositionend', end);
++    };
++  }, [conversationId, hasEditor]);
+   const onVisible = useEffectEvent(() => {
+     if (!attempted.current && !pending.current && !preview) {
+       attempted.current = true;
+@@ -124,8 +250,8 @@ export function CommanderTranslation({
+   });
+   useEffect(() => {
+     if (apply || !settings.automatic || !anchor.current) return undefined;
+-    const observer = new IntersectionObserver(entries => {
+-      if (entries.some(entry => entry.isIntersecting)) {
++    const observer = new IntersectionObserver((entries) => {
++      if (entries.some((entry) => entry.isIntersecting)) {
+         observer.disconnect();
+         onVisible();
+       }
+@@ -137,30 +263,19 @@ export function CommanderTranslation({
+   return (
+     <div
+       ref={anchor}
+-      onClick={event => event.stopPropagation()}
++      onClick={(event) => event.stopPropagation()}
+       role="group"
+       aria-label="本地翻译"
+     >
+-      <button
+-        type="button"
+-        disabled={busy}
+-        onClick={() => {
+-          void translate();
+-        }}
+-      >
+-        {apply ? '预览草稿译文' : '译成中文'}
+-      </button>
+-      {onCancel && (
++      {!apply && (!settings.automatic || (!busy && notice)) && (
+         <button
+           type="button"
+           disabled={busy}
+           onClick={() => {
+-            onCancel();
+-            setPreview(undefined);
+-            setNotice('已退出翻译，可自行编辑或发送。');
++            void translate();
+           }}
+         >
+-          退出翻译
++          {notice ? '重试翻译' : '翻译'}
+         </button>
+       )}
+       <div role="status">
+@@ -185,7 +300,7 @@ export function CommanderTranslation({
+                 aria-label="修订译文"
+                 maxLength={4000}
+                 value={revision}
+-                onChange={e => setRevision(e.target.value)}
++                onChange={(e) => setRevision(e.target.value)}
+               />
+               <button
+                 type="button"
+@@ -240,20 +355,16 @@ export function CommanderTranslation({
+         </button>
+       )}
+       {apply && visiblePreview && back && <p>{back}</p>}
+-      {apply && visiblePreview && (
++      {undo && visiblePreview && read() === visiblePreview.text && (
+         <button
+           type="button"
+           onClick={() => {
+-            if (read() === visiblePreview.original) {
+-              apply(visiblePreview.text);
+-              setNotice('已填入，请核对后发送。');
+-            } else {
+-              setNotice('草稿已变化，请重新翻译。');
+-            }
++            undo(visiblePreview.original, visiblePreview.text);
+             setPreview(undefined);
++            setNotice('已恢复原文。');
+           }}
+         >
+-          采用译文
++          恢复原文
+         </button>
+       )}
+     </div>
+diff --git a/ts/components/CompositionArea.dom.tsx b/ts/components/CompositionArea.dom.tsx
+index f25840e..6be1bd0 100644
+--- a/ts/components/CompositionArea.dom.tsx
++++ b/ts/components/CompositionArea.dom.tsx
+@@ -11,7 +11,8 @@ import {
+   useState,
+   type JSX,
+ } from 'react';
+-import { useCommanderSettings } from './CommanderRail.dom.tsx';
++import { matches, SendFlow, type Stamp } from '../util/commanderSend.std.ts';
++import { useCommanderSettings, currentSettings } from './CommanderRail.dom.tsx';
+ import { CommanderTranslation } from './CommanderTranslation.dom.tsx';
+ import classNames from 'classnames';
+ import type { ReadonlyDeep } from 'type-fest';
+@@ -384,8 +385,8 @@ export const CompositionArea = memo(function CompositionArea({
+   const [isPollModalOpen, setIsPollModalOpen] = useState(false);
+   const [isShareContactDialogOpen, setIsShareContactDialogOpen] =
+     useState(false);
+-  const { guardChinese } = useCommanderSettings();
+-  const guardedDrafts = useRef(new Map<string, string>());
++  const prefs = useCommanderSettings();
++  const flow = useRef(new SendFlow());
+   const inputApiRef = useRef<InputApi | null>(null);
+   useEffect(() => {
+     if (
+@@ -450,7 +451,7 @@ export const CompositionArea = memo(function CompositionArea({
+     (draftEditMessage == null && draftAttachments.length !== 0);
+ 
+   // Draft attachments should finish loading
+-  if (draftAttachments.some(attachment => attachment.pending)) {
++  if (draftAttachments.some((attachment) => attachment.pending)) {
+     canSend = false;
+   }
+ 
+@@ -460,23 +461,34 @@ export const CompositionArea = memo(function CompositionArea({
+       bodyRanges: DraftBodyRanges,
+       timestamp: number
+     ): boolean => {
++      if (!canSend) return false;
++      const editor = inputApiRef.current;
+       if (
++        editor &&
+         window.commanderTranslate &&
+-        guardChinese &&
+-        /[\p{Script=Han}]/u.test(message) &&
+-        guardedDrafts.current.get(conversationId) !== '\u0000' + message
++        message.trim() &&
++        !bodyRanges.length &&
++        !draftAttachments.length &&
++        !editedMessageId &&
++        !isViewOnce
+       ) {
+-        window.dispatchEvent(
+-          new CustomEvent('commander-translate-draft', {
+-            detail: conversationId,
+-          })
+-        );
+-        return false;
+-      }
+-      if (!canSend || guardedDrafts.current.get(conversationId) === message) {
+-        return false;
++        const stamp: Stamp = {
++          text: message,
++          revision: editor.draftRevision(),
++          chat: conversationId,
++          target: prefs.target,
++          mode: prefs.sendMode,
++        };
++        const action = flow.current.decide(stamp, prefs.guardChinese);
++        if (action !== 'send') {
++          window.dispatchEvent(
++            new CustomEvent('commander-translate-draft', {
++              detail: { stamp, action },
++            })
++          );
++          return false;
++        }
+       }
+-
+       if (editedMessageId) {
+         sendEditedMessage(conversationId, {
+           bodyRanges,
+@@ -501,7 +513,7 @@ export const CompositionArea = memo(function CompositionArea({
+     },
+     [
+       conversationId,
+-      guardChinese,
++      prefs,
+       canSend,
+       draftAttachments,
+       editedMessageId,
+@@ -704,7 +716,7 @@ export const CompositionArea = memo(function CompositionArea({
+   ]);
+ 
+   const handleToggleLarge = useCallback(() => {
+-    setLarge(l => !l);
++    setLarge((l) => !l);
+   }, [setLarge]);
+ 
+   const shouldShowMicrophone =
+@@ -1016,7 +1028,7 @@ export const CompositionArea = memo(function CompositionArea({
+     }
+     event.preventDefault();
+     event.stopPropagation();
+-    setLarge(x => !x);
++    setLarge((x) => !x);
+   });
+ 
+   const onEditLastMessageShortcut = useEffectEvent((event: KeyboardEvent) => {
+@@ -1399,7 +1411,7 @@ export const CompositionArea = memo(function CompositionArea({
+               onAddAttachment={launchFilePicker}
+               onClickAttachment={maybeEditAttachment}
+               onClose={() => onClearAttachments(conversationId)}
+-              onCloseAttachment={attachment => {
++              onCloseAttachment={(attachment) => {
+                 removeAttachment(conversationId, attachment);
+               }}
+             />
+@@ -1420,13 +1432,38 @@ export const CompositionArea = memo(function CompositionArea({
+               key={JSON.stringify([conversationId, sendCounter])}
+               conversationId={conversationId}
+               read={() => inputApiRef.current?.readPlainDraft()}
+-              onStart={source =>
+-                guardedDrafts.current.set(conversationId, source)
+-              }
+-              onCancel={() => guardedDrafts.current.delete(conversationId)}
+-              apply={value => {
+-                inputApiRef.current?.setContents(value, [], true);
+-                guardedDrafts.current.set(conversationId, '\u0000' + value);
++              revision={() => inputApiRef.current?.draftRevision() ?? -1}
++              undo={(original, result) => {
++                const editor = inputApiRef.current;
++                if (editor?.readPlainDraft() !== result) return;
++                editor.setContents(original, [], true);
++                flow.current = new SendFlow();
++                editor.focus();
++              }}
++              apply={(text, stamp) => {
++                const editor = inputApiRef.current,
++                  now = currentSettings();
++                if (
++                  !editor ||
++                  !matches(stamp, {
++                    text: editor.readPlainDraft() ?? '',
++                    revision: editor.draftRevision(),
++                    chat: conversationId,
++                    target: now.target,
++                    mode: now.sendMode,
++                  })
++                )
++                  return false;
++                editor.setContents(text, [], true);
++                if (editor.readPlainDraft() !== text) return false;
++                flow.current.translated = {
++                  ...stamp,
++                  text,
++                  revision: editor.draftRevision(),
++                };
++                editor.focus();
++                if (stamp.mode === 'direct') editor.submit();
++                return true;
+               }}
+             />
+           )}
+diff --git a/ts/components/CompositionInput.dom.tsx b/ts/components/CompositionInput.dom.tsx
+index 7b00707..a065d5a 100644
+--- a/ts/components/CompositionInput.dom.tsx
++++ b/ts/components/CompositionInput.dom.tsx
+@@ -130,6 +130,7 @@ function usePreservedFocusVisibleWithin() {
+ }
+ 
+ export type InputApi = {
++  draftRevision: () => number;
+   readPlainDraft: () => string | undefined;
+   focus: () => void;
+   hasFocus: () => boolean;
+@@ -243,6 +244,7 @@ export function CompositionInput(props: Props): ReactElement {
+ 
+   const emojiCompletionRef = useRef<EmojiCompletion>(undefined);
+   const mentionCompletionRef = useRef<MentionCompletion>(undefined);
++  const revision = useRef(0);
+   const quillRef = useRef<Quill>(undefined);
+ 
+   const propsRef = useRef<Props>(props);
+@@ -259,7 +261,9 @@ export function CompositionInput(props: Props): ReactElement {
+     bodyRanges: HydratedBodyRangesType
+   ): Delta => {
+     const textLength = text.length;
+-    const preparedRanges = bodyRanges.filter(range => range.start < textLength);
++    const preparedRanges = bodyRanges.filter(
++      (range) => range.start < textLength
++    );
+     const nodes = collapseRangesToDisplayNodes(text, preparedRanges);
+     const opsWithFormattingAndMentions = insertFormattingAndMentionsOps(nodes);
+     const opsWithEmojis = insertEmojiOps(opsWithFormattingAndMentions, {});
+@@ -293,7 +297,7 @@ export function CompositionInput(props: Props): ReactElement {
+ 
+     return {
+       text,
+-      bodyRanges: bodyRanges.filter(range => {
++      bodyRanges: bodyRanges.filter((range) => {
+         if (BodyRange.isMention(range)) {
+           return true;
+         }
+@@ -413,6 +417,7 @@ export function CompositionInput(props: Props): ReactElement {
+     return {
+       focus,
+       hasFocus,
++      draftRevision: () => revision.current,
+       readPlainDraft: () => {
+         const draft = getTextAndRanges();
+         return draft.bodyRanges.length ? undefined : draft.text;
+@@ -670,6 +675,11 @@ export function CompositionInput(props: Props): ReactElement {
+   };
+ 
+   const onChange = (): void => {
++    revision.current++;
++    if (window.commanderTranslate && conversationId)
++      window.dispatchEvent(
++        new CustomEvent('commander-draft-changed', { detail: conversationId })
++      );
+     const quill = quillRef.current;
+ 
+     const { text, bodyRanges } = getTextAndRanges();
+@@ -814,7 +824,7 @@ export function CompositionInput(props: Props): ReactElement {
+     }
+ 
+     const currentMemberAcis = currentMembers
+-      .map(m => m.serviceId)
++      .map((m) => m.serviceId)
+       .filter(isNotNil)
+       .filter(isAciString);
+ 
+@@ -824,7 +834,7 @@ export function CompositionInput(props: Props): ReactElement {
+   };
+ 
+   const memberIdList = useMemo(() => {
+-    return JSON.stringify(sortedGroupMembers?.map(mem => mem.id));
++    return JSON.stringify(sortedGroupMembers?.map((mem) => mem.id));
+   }, [sortedGroupMembers]);
+   const previousMemberIdList = usePreviousDeprecated(undefined, memberIdList);
+ 
+@@ -939,7 +949,7 @@ export function CompositionInput(props: Props): ReactElement {
+           formats={getQuillFormats()}
+           placeholder={placeholder || i18n('icu:sendMessage')}
+           readOnly={disabled || isViewOnceActive}
+-          ref={element => {
++          ref={(element) => {
+             if (!element) {
+               return;
+             }
+diff --git a/ts/util/commanderSend.std.ts b/ts/util/commanderSend.std.ts
+new file mode 100644
+index 0000000..7d3a731
+--- /dev/null
++++ b/ts/util/commanderSend.std.ts
+@@ -0,0 +1,64 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++export type SendMode = 'quick' | 'direct' | 'strict';
++export type Stamp = {
++  chat: string;
++  text: string;
++  revision: number;
++  target: string;
++  mode: SendMode;
++};
++export function matches(a: Stamp | undefined, b: Stamp) {
++  return (
++    a?.chat === b.chat &&
++    a.revision === b.revision &&
++    a.text === b.text &&
++    a.mode === b.mode &&
++    a.target === b.target
++  );
++}
++export function needsTranslation(text: string, target: string) {
++  return (
++    target !== 'en' ||
++    /[\p{Script=Han}\u3040-\u30ff\uac00-\ud7af\u0400-\u052f]/u.test(text)
++  );
++}
++export class SendFlow {
++  translated?: Stamp;
++  confirmation?: Stamp;
++  decide(s: Stamp, enabled: boolean) {
++    if (
++      enabled &&
++      needsTranslation(s.text, s.target) &&
++      !matches(this.translated, s)
++    )
++      return 'translate';
++    if (s.mode === 'strict' && !matches(this.confirmation, s)) {
++      this.confirmation = s;
++      return 'confirm';
++    }
++    this.confirmation = undefined;
++    this.translated = undefined;
++    return 'send';
++  }
++}
++export const languages: Record<string, string> = {
++  en: '英语',
++  ja: '日语',
++  ko: '韩语',
++  es: '西班牙语',
++  fr: '法语',
++  de: '德语',
++  pt: '葡萄牙语',
++  ru: '俄语',
++  it: '意大利语',
++  nl: '荷兰语',
++  pl: '波兰语',
++  tr: '土耳其语',
++  ar: '阿拉伯语',
++  id: '印尼语',
++  vi: '越南语',
++  th: '泰语',
++  ms: '马来语',
++  hi: '印地语',
++  tl: '菲律宾语',
++};
