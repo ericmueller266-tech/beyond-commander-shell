@@ -1,8 +1,8 @@
 diff --git a/app/commanderChannels.main.ts b/app/commanderChannels.main.ts
-index 4854e5b..40f7ad2 100644
+index 4854e5b..847736a 100644
 --- a/app/commanderChannels.main.ts
 +++ b/app/commanderChannels.main.ts
-@@ -3,32 +3,47 @@ import { app, safeStorage } from 'electron';
+@@ -3,32 +3,49 @@ import { app, safeStorage } from 'electron';
  import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
  import { join } from 'node:path';
  
@@ -12,6 +12,7 @@ index 4854e5b..40f7ad2 100644
 +type Provider = keyof typeof choices;
  type Config = {
    provider: Provider;
++  prompt?: string;
 +  format?: string;
    model: string;
    url: string;
@@ -55,6 +56,7 @@ index 4854e5b..40f7ad2 100644
 +export function saveChannel(
 +  value: {
 +    provider: Provider;
++    prompt?: string;
 +    format?: string;
 +    model: string;
 +    url: string;
@@ -65,7 +67,7 @@ index 4854e5b..40f7ad2 100644
    if (
      !value ||
      !names.includes(value.provider) ||
-@@ -48,36 +63,44 @@ export function saveChannel(value: {
+@@ -48,36 +65,48 @@ export function saveChannel(value: {
      )
        throw Error('Use an HTTPS completion endpoint');
    }
@@ -86,6 +88,10 @@ index 4854e5b..40f7ad2 100644
      throw Error('API key required');
    const data = {
      provider: value.provider,
++    prompt:
++      typeof value.prompt === 'string'
++        ? value.prompt.trim().slice(0, 2000)
++        : old.prompt,
 +    format: value.format === 'responses' ? 'responses' : 'chat',
      model: value.model.trim(),
      url: value.provider === 'custom' ? value.url : old.url,
@@ -117,7 +123,7 @@ index 4854e5b..40f7ad2 100644
    if (c.provider === 'local') return undefined;
    const code = target === 'zh' ? 'zh-CN' : target;
    const post = async (
-@@ -140,34 +163,106 @@ export async function translateOnline(
+@@ -140,34 +169,107 @@ export async function translateOnline(
      );
      out = data?.translations?.[0]?.text;
    } else {
@@ -153,7 +159,7 @@ index 4854e5b..40f7ad2 100644
 +      typeof history === 'string' ? history.slice(-2400).split('\n') : [];
 +    if (typeof terms === 'string' && terms.trim())
 +      ctx.push('参考术语：' + terms.slice(0, 1200));
-+    const { system, user } =
++    const { system: baseSystem, user } =
 +      lane === 'reply'
 +        ? {
 +            system:
@@ -167,6 +173,7 @@ index 4854e5b..40f7ad2 100644
 +            text,
 +            context: ctx,
 +          });
++    const system = c.prompt ? baseSystem + '\n' + c.prompt : baseSystem;
 +    const key = c.keys[c.provider] ?? '';
 +    const url =
 +      c.provider === 'custom'
@@ -450,10 +457,10 @@ index db3a84f..598ad8d 100644
      }
 diff --git a/test/commander-flow.e2e.cjs b/test/commander-flow.e2e.cjs
 new file mode 100644
-index 0000000..0382fd1
+index 0000000..402e7a3
 --- /dev/null
 +++ b/test/commander-flow.e2e.cjs
-@@ -0,0 +1,100 @@
+@@ -0,0 +1,107 @@
 +const { chromium } = require('playwright');
 +const { rolldown } = require('rolldown');
 +const assert = require('node:assert/strict');
@@ -543,6 +550,13 @@ index 0000000..0382fd1
 +    await page.waitForTimeout(180);
 +    assert.equal(await box.inputValue(), '');
 +    assert.equal(await sent.textContent(), 'a|translated 2');
++    const language = page.getByLabel('当前聊天的发送语言', {exact:true});
++    await language.selectOption('fr');
++    assert.equal(await page.locator('#language').textContent(), 'fr');
++    await page.locator('#switch').click();
++    assert.equal(await page.locator('#language').textContent(), 'en');
++    await page.locator('#switch').click();
++    assert.equal(await language.inputValue(), 'fr');
 +    console.log(
 +      'PASS incoming bubble, quick/strict/direct, undo, failure, edit and chat switch'
 +    );
@@ -556,10 +570,10 @@ index 0000000..0382fd1
 +});
 diff --git a/test/commander-flow.fixture.tsx b/test/commander-flow.fixture.tsx
 new file mode 100644
-index 0000000..de0761c
+index 0000000..9dedfee
 --- /dev/null
 +++ b/test/commander-flow.fixture.tsx
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,116 @@
 +import React, { useRef, useState } from 'react';
 +import { createRoot } from 'react-dom/client';
 +import { CommanderTranslation } from '../ts/components/CommanderTranslation.dom.tsx';
@@ -586,13 +600,13 @@ index 0000000..de0761c
 +  return text === 'hello' ? '你好' : 'translated ' + text.length;
 +};
 +function Fixture() {
-+  const prefs = useCommanderSettings(),
-+    el = useRef<HTMLTextAreaElement>(null),
++  const el = useRef<HTMLTextAreaElement>(null),
 +    rev = useRef(0),
 +    flow = useRef(new SendFlow());
 +  const [chat, setChat] = useState('a'),
 +    [sent, send] = useState(''),
 +    [count, counter] = useState(0);
++  const prefs = useCommanderSettings(chat);
 +  function stamp(): Stamp {
 +    return {
 +      chat,
@@ -620,6 +634,7 @@ index 0000000..de0761c
 +  return (
 +    <>
 +      <CommanderRail conversationId={chat} />
++      <output id="language">{prefs.target}</output>
 +      <button
 +        id="switch"
 +        onClick={() => {
@@ -676,10 +691,10 @@ index 0000000..de0761c
 +}
 +createRoot(document.getElementById('root')!).render(<Fixture />);
 diff --git a/ts/components/CommanderChannels.dom.tsx b/ts/components/CommanderChannels.dom.tsx
-index 7a0218b..59c36ee 100644
+index 7a0218b..e008c3f 100644
 --- a/ts/components/CommanderChannels.dom.tsx
 +++ b/ts/components/CommanderChannels.dom.tsx
-@@ -1,15 +1,37 @@
+@@ -1,15 +1,38 @@
  // SPDX-License-Identifier: AGPL-3.0-only
  import { useEffect, useState, type JSX } from 'react';
 -const choices = {
@@ -721,11 +736,12 @@ index 7a0218b..59c36ee 100644
 +}
 +function ChannelForm({ lane }: { lane: string }): JSX.Element {
    const [provider, setProvider] = useState('local'),
++    [prompt, setPrompt] = useState(''),
 +    [format, setFormat] = useState('chat'),
      [model, setModel] = useState(''),
      [url, setUrl] = useState(''),
      [key, setKey] = useState(''),
-@@ -18,10 +40,11 @@ export function CommanderChannels(): JSX.Element {
+@@ -18,10 +41,12 @@ export function CommanderChannels(): JSX.Element {
    useEffect(() => {
      let live = true;
      window
@@ -734,11 +750,12 @@ index 7a0218b..59c36ee 100644
        .then(c => {
          if (live) {
            setProvider(c.provider);
++          setPrompt(c.prompt ?? '');
 +          setFormat(c.format ?? 'chat');
            setModel(c.model);
            setUrl(c.url);
            setReady(true);
-@@ -33,7 +56,7 @@ export function CommanderChannels(): JSX.Element {
+@@ -33,7 +58,7 @@ export function CommanderChannels(): JSX.Element {
      return () => {
        live = false;
      };
@@ -747,7 +764,7 @@ index 7a0218b..59c36ee 100644
    return (
      <>
        <label>
-@@ -61,12 +84,21 @@ export function CommanderChannels(): JSX.Element {
+@@ -61,12 +86,21 @@ export function CommanderChannels(): JSX.Element {
          </label>
        )}
        {['openai', 'custom'].includes(provider) && (
@@ -770,23 +787,65 @@ index 7a0218b..59c36ee 100644
          <label>
            API Key
            <input
-@@ -88,7 +120,10 @@ export function CommanderChannels(): JSX.Element {
+@@ -78,6 +112,16 @@ export function CommanderChannels(): JSX.Element {
+           />
+         </label>
+       )}
++      {isAI(provider) && (
++        <label>
++          本用途的补充提示词
++          <textarea
++            maxLength={2000}
++            value={prompt}
++            onChange={e => setPrompt(e.target.value)}
++          />
++        </label>
++      )}
+       {provider !== 'local' && (
+         <p>
+           保存后，待翻译的消息将发给所选服务。启用前文时，支持上下文的通道也会收到前文。
+@@ -88,7 +132,10 @@ export function CommanderChannels(): JSX.Element {
          disabled={!ready}
          onClick={async () => {
            try {
 -            await window.commanderChannel?.({ provider, model, url, key });
 +            await window.commanderChannel?.(
-+              { provider, format, model, url, key },
++              { provider, format, prompt, model, url, key },
 +              lane
 +            );
              setKey('');
              setMsg('通道已保存。');
            } catch {
+@@ -98,6 +145,14 @@ export function CommanderChannels(): JSX.Element {
+       >
+         保存通道
+       </button>
++      <details>
++        <summary>通道使用说明</summary>
++        <p>
++          默认通道供各用途沿用。需要单独配置时，在上方选择输入翻译、消息翻译、中文回翻或智能回复，设置后点保存。智能回复需要
++          AI
++          通道，点建议只会填入空草稿。边打边译默认使用免费通道，付费预览可在翻译设置里打开。
++        </p>
++      </details>
+       <span role="status">{msg}</span>
+     </>
+   );
 diff --git a/ts/components/CommanderRail.dom.tsx b/ts/components/CommanderRail.dom.tsx
-index e1583d5..56ee7e8 100644
+index e1583d5..dc1109d 100644
 --- a/ts/components/CommanderRail.dom.tsx
 +++ b/ts/components/CommanderRail.dom.tsx
-@@ -4,19 +4,20 @@ import { useEffect, useState, useSyncExternalStore, type JSX } from 'react';
+@@ -1,22 +1,29 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+-import { useEffect, useState, useSyncExternalStore, type JSX } from 'react';
++import {
++  useEffect,
++  useState,
++  useMemo,
++  useSyncExternalStore,
++  type JSX,
++} from 'react';
+ 
  import { CommanderLibraryPanel } from './CommanderLibraryPanel.dom.tsx';
  import { CommanderChannels } from './CommanderChannels.dom.tsx';
  const sections = ['翻译', '回复', '客户', '术语', 'API', '外观'] as const;
@@ -815,7 +874,7 @@ index e1583d5..56ee7e8 100644
    collapsed: false,
  };
  type Preferences = typeof preferences;
-@@ -26,9 +27,27 @@ function restore(): Preferences {
+@@ -26,9 +33,27 @@ function restore(): Preferences {
      const data = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
      return {
        target: Object.hasOwn(languages, data.target) ? data.target : 'en',
@@ -844,21 +903,50 @@ index e1583d5..56ee7e8 100644
        large: data.large === true,
        collapsed: data.collapsed === true,
      };
-@@ -59,6 +78,9 @@ function save(changes: Partial<Preferences>) {
+@@ -45,7 +70,7 @@ function subscribe(listener: () => void) {
+   };
+ }
+ window.addEventListener('storage', e => {
+-  if (e.key === storageKey) {
++  if (e.key === storageKey || e.key?.startsWith(chatLanguagePrefix)) {
+     current = restore();
+     listeners.forEach(l => l());
+   }
+@@ -59,8 +84,27 @@ function save(changes: Partial<Preferences>) {
    }
    listeners.forEach(listener => listener());
  }
-+export function currentSettings() {
-+  return current;
+-export function useCommanderSettings(): Preferences {
+-  return useSyncExternalStore(subscribe, () => current);
++const chatLanguagePrefix = storageKey + '.language.';
++function chatLanguage(id?: string) {
++  if (!id) return '';
++  try {
++    const code = localStorage.getItem(chatLanguagePrefix + id);
++    return code && Object.hasOwn(languages, code) ? code : '';
++  } catch {
++    return '';
++  }
 +}
- export function useCommanderSettings(): Preferences {
-   return useSyncExternalStore(subscribe, () => current);
++export function currentSettings(id?: string) {
++  const target = chatLanguage(id);
++  return target ? { ...current, target } : current;
++}
++export function useCommanderSettings(id?: string): Preferences {
++  const global = useSyncExternalStore(subscribe, () => current);
++  const target = useSyncExternalStore(subscribe, () => chatLanguage(id));
++  return useMemo(
++    () => (target ? { ...global, target } : global),
++    [global, target]
++  );
  }
-@@ -114,6 +136,43 @@ export function CommanderRail({
-           <strong>{pane}设置</strong>
+ export function CommanderRail({
+   conversationId,
+@@ -115,7 +159,75 @@ export function CommanderRail({
            {pane === '翻译' ? (
              <>
-+              <label>
+               <label>
+-                发送语言
 +                发送方式
 +                <select
 +                  aria-label="发送方式"
@@ -895,10 +983,43 @@ index e1583d5..56ee7e8 100644
 +                />
 +                允许付费通道预览草稿
 +              </label>
-               <label>
-                 发送语言
++              <label>
++                当前聊天的发送语言
++                <select
++                  aria-label="当前聊天的发送语言"
++                  value={chatLanguage(conversationId)}
++                  onChange={e => {
++                    try {
++                      if (e.target.value)
++                        localStorage.setItem(
++                          chatLanguagePrefix + conversationId,
++                          e.target.value
++                        );
++                      else
++                        localStorage.removeItem(
++                          chatLanguagePrefix + conversationId
++                        );
++                      current = { ...current };
++                      listeners.forEach(l => l());
++                    } catch {
++                      setWarning('当前聊天的语言未保存。');
++                    }
++                  }}
++                >
++                  <option value="">沿用默认语言</option>
++                  {Object.entries(languages).map(([id, label]) => (
++                    <option value={id} key={id}>
++                      {label}
++                    </option>
++                  ))}
++                </select>
++              </label>
++              <label>
++                默认发送语言
                  <select
-@@ -135,6 +194,19 @@ export function CommanderRail({
+                   value={prefs.target}
+                   onChange={e => save({ target: e.target.value })}
+@@ -135,6 +247,19 @@ export function CommanderRail({
                  />{' '}
                  自动翻译可见气泡
                </label>
@@ -918,7 +1039,7 @@ index e1583d5..56ee7e8 100644
                <label>
                  参考前文
                  <select
-@@ -179,14 +251,50 @@ export function CommanderRail({
+@@ -179,14 +304,50 @@ export function CommanderRail({
                }
              />
            ) : (
@@ -978,7 +1099,7 @@ index e1583d5..56ee7e8 100644
            <button type="button" onClick={() => setPane(undefined)}>
              关闭
 diff --git a/ts/components/CommanderTranslation.dom.tsx b/ts/components/CommanderTranslation.dom.tsx
-index 4404b45..cbba446 100644
+index 4404b45..06576a5 100644
 --- a/ts/components/CommanderTranslation.dom.tsx
 +++ b/ts/components/CommanderTranslation.dom.tsx
 @@ -1,7 +1,20 @@
@@ -1004,7 +1125,7 @@ index 4404b45..cbba446 100644
  
  import {
    correctionKey,
-@@ -13,18 +26,18 @@ type Props = {
+@@ -13,20 +26,20 @@ type Props = {
    conversationId: string;
    messageId?: string;
    read: () => string | undefined;
@@ -1026,8 +1147,11 @@ index 4404b45..cbba446 100644
 -  onCancel,
 +  undo,
  }: Props): JSX.Element {
-   const settings = useCommanderSettings();
+-  const settings = useCommanderSettings();
++  const settings = useCommanderSettings(conversationId);
    const target = apply ? settings.target : 'zh';
+   const anchor = useRef<HTMLDivElement>(null);
+   const attempted = useRef(false);
 @@ -40,17 +53,126 @@ export function CommanderTranslation({
    const [revision, setRevision] = useState<string>();
    const [back, setBack] = useState('');
@@ -1047,7 +1171,7 @@ index 4404b45..cbba446 100644
 +    };
 +  }, []);
 +  function stampNow(): Stamp {
-+    const prefs = currentSettings();
++    const prefs = currentSettings(conversationId);
 +    return {
 +      chat: conversationId,
 +      text: read() ?? '',
@@ -1445,7 +1569,7 @@ index 4404b45..cbba446 100644
        )}
      </div>
 diff --git a/ts/components/CompositionArea.dom.tsx b/ts/components/CompositionArea.dom.tsx
-index f25840e..6be1bd0 100644
+index f25840e..02f72e4 100644
 --- a/ts/components/CompositionArea.dom.tsx
 +++ b/ts/components/CompositionArea.dom.tsx
 @@ -11,7 +11,8 @@ import {
@@ -1464,7 +1588,7 @@ index f25840e..6be1bd0 100644
      useState(false);
 -  const { guardChinese } = useCommanderSettings();
 -  const guardedDrafts = useRef(new Map<string, string>());
-+  const prefs = useCommanderSettings();
++  const prefs = useCommanderSettings(conversationId);
 +  const flow = useRef(new SendFlow());
    const inputApiRef = useRef<InputApi | null>(null);
    useEffect(() => {
@@ -1583,7 +1707,7 @@ index f25840e..6be1bd0 100644
 +              }}
 +              apply={(text, stamp) => {
 +                const editor = inputApiRef.current,
-+                  now = currentSettings();
++                  now = currentSettings(conversationId);
 +                if (
 +                  !editor ||
 +                  !matches(stamp, {
@@ -1807,20 +1931,21 @@ index 0000000..7d3a731
 +  tl: '菲律宾语',
 +};
 diff --git a/ts/window.d.ts b/ts/window.d.ts
-index d964d9d..a25d7ab 100644
+index d964d9d..7f7577b 100644
 --- a/ts/window.d.ts
 +++ b/ts/window.d.ts
-@@ -168,16 +168,18 @@ declare global {
+@@ -168,16 +168,19 @@ declare global {
        fill: (id: string, text: string) => Promise<boolean>;
      };
      commanderChannel?: (value?: {
++      prompt?: string;
 +      format?: string;
        provider: string;
        model: string;
        url: string;
        key: string;
 -    }) => Promise<{ provider: string; model: string; url: string }>;
-+    }, lane?: string) => Promise<{ provider: string; model: string; url: string; format?:string }>;
++    }, lane?: string) => Promise<{ provider: string; model: string; url: string; format?:string; prompt?: string }>;
      commanderTranslate?: (
        text: string,
        target: string,
