@@ -112,6 +112,10 @@ internal sealed class Tab
     // ---- 自己的顶栏
     public string navActive;
     public List<JsonObject> navPages;
+    public bool navReady;
+    public int navMisses;
+    public long navRetryAt;
+    public string navRetryUrl;
     public JsonNode navView;
     public long navRevision;
     public List<string> navOrder;

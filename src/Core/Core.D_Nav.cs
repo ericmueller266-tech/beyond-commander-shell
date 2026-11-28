@@ -11,6 +11,34 @@ internal static partial class Core
     static Cdp navConn(Tab t) => t == null ? null : (t.type == "chrome" && t.pipe != null) ? t.pipe : ((t.type == "ads" || t.type == "bit") && t.cdp != null) ? t.cdp : null;
     static bool navWanted(Tab t) => t != null && !t.ordinary && NAV_TYPES.Contains(t.type) && config.ownBar != false;
 
+    static bool navVisible(Tab t) => navWanted(t) && t.navReady;
+
+    static void navAvailability(Tab t, bool ready)
+    {
+        if (t.navReady == ready) return;
+        t.navReady = ready;
+        t.clipKey = "";
+        if (activeTab() == t) { scheduleLayout(); push(); }
+    }
+
+    static async Task retryNavConnection(Tab t)
+    {
+        var record = t.launchRecord;
+        if (record == null || string.IsNullOrEmpty(record.navRetryUrl) || Now < t.navRetryAt || !t.OwnsWindow) return;
+        t.navRetryAt = Now + 5000;
+        var previous = navConn(t);
+        if (previous != null && !previous.Closed) return;
+        try
+        {
+            var restored = await wsCdp(record.navRetryUrl);
+            if (quitting || !tabs.Contains(t) || !t.OwnsWindow || navConn(t) != previous) { restored.Close(); return; }
+            t.cdp = record.cdp = restored;
+            t.navSig = null; t.navCheckAt = 0;
+            Js.Fire(Js.Catch(followTheme(restored, t.name, false)));
+        }
+        catch { /* Retry the original endpoint on a later active poll. */ }
+    }
+
     // R45：量到的顶栏高度存进设置（按环境，另外每种浏览器存一个最近的值）
     static int? savedTopH(Tab t)
     {
@@ -51,7 +79,7 @@ internal static partial class Core
 
     static int topInset(Tab t)
     {
-        if (!navWanted(t) || t.nativeBar || t.mode == "dock" || !clipWanted(t)) return 0;
+        if (!navVisible(t) || t.nativeBar || t.mode == "dock" || !clipWanted(t)) return 0;
         return t.topH ?? savedTopH(t) ?? 0;
     }
 
@@ -380,19 +408,34 @@ internal static partial class Core
         bool current() => activeTab() == t && navWanted(t) && !away() && !appLock.Locked;
         try
         {
+            var existing = navConn(t);
+            if (existing == null || existing.Closed) await retryNavConnection(t);
+            if (!current()) return;
             var view = await readOwnBar(t);
             if (current())
             {
                 if (view == null || (J.IsTrue(J.Get(view, "supported")) && J.Str(J.Get(view, "active")) != t.navActive)) navSoon(0);
-                else { t.navView = view; navSend(view); }
+                else if (J.IsTrue(J.Get(view, "supported")) && !string.IsNullOrEmpty(J.S(view, "active")))
+                {
+                    t.navMisses = 0; t.navErrLogged = false;
+                    t.navView = view; navAvailability(t, true); navSend(view);
+                }
+                else unavailable();
             }
         }
         catch (Exception e)
         {
             if (!t.navErrLogged) { t.navErrLogged = true; log("own bar read", t.type, e.Message); }
-            if (current()) navSend(new JsonObject { ["tabId"] = t.id, ["supported"] = false, ["nativeBar"] = t.nativeBar, ["hidden"] = topInset(t) > 0, ["tabs"] = new JsonArray() });
+            if (current()) unavailable();
         }
         finally { t.navPolling = false; }
+        void unavailable()
+        {
+            if (++t.navMisses < 2 && t.navReady) return;
+            navAvailability(t, false);
+            t.navView = null;
+            navSend(null);
+        }
     }
 
     // R45：第一次点开一个浏览器时，显示之前先量顶栏

@@ -136,7 +136,7 @@ internal static partial class Core
             ["adsAll"] = new JsonArray(adsList.Take(100).Select(r => (JsonNode)new JsonObject { ["id"] = adsUserId(r), ["name"] = J.S(r, "name"), ["serial"] = adsSerial(r), ["group"] = J.S(r, "group_name"), ["added"] = added.Contains(adsUserId(r)) }).ToArray()),
             ["bitAll"] = new JsonArray(bitList.Take(500).Select(b => { var o = J.Node(b).AsObject(); o["added"] = bitAdded.Contains(b.id); return (JsonNode)o; }).ToArray()),
             ["profilesRoot"] = profilesRoot(),
-            ["navMode"] = navWanted(activeTab()), ["activeId"] = activeId, ["shownId"] = shownId(), ["layoutEpoch"] = hostLayoutEpoch, ["hasKey"] = config.adsKey != "", ["locked"] = appLock.Locked, ["lock"] = J.Node(appLock.Info()),
+            ["navMode"] = navVisible(activeTab()), ["activeId"] = activeId, ["shownId"] = shownId(), ["layoutEpoch"] = hostLayoutEpoch, ["hasKey"] = config.adsKey != "", ["locked"] = appLock.Locked, ["lock"] = J.Node(appLock.Info()),
             ["hasBitKey"] = config.bitKey != "", ["bitUrl"] = config.bitUrl ?? "", ["embedding"] = true, ["restoreOnStart"] = config.restoreOnStart != false, ["noticeVersion"] = config.noticeVersion, ["adsServiceMode"] = config.adsServiceMode == true,
             ["roundWindow"] = config.roundWindow != false, ["compatDisplay"] = config.compatDisplay == true, ["compatDisplayOn"] = COMPAT_DISPLAY, ["embedMode"] = config.embedMode, ["theme"] = config.theme,
         };
@@ -150,7 +150,7 @@ internal static partial class Core
     static void sendSelection()
     {
         if (pushQueued || mainWin == null || mainWin.IsDestroyed || themeSyncBusy || appLock.Locked) { push(); return; }
-        mainWin.Send("selection", new JsonObject { ["activeId"] = activeId, ["shownId"] = shownId(), ["layoutEpoch"] = hostLayoutEpoch, ["navMode"] = navWanted(activeTab()) });
+        mainWin.Send("selection", new JsonObject { ["activeId"] = activeId, ["shownId"] = shownId(), ["layoutEpoch"] = hostLayoutEpoch, ["navMode"] = navVisible(activeTab()) });
     }
 
     public static void toast(string text, string kind = "info")
