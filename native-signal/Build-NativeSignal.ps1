@@ -20,6 +20,7 @@ try {
   node -e "const fs=require('fs'),p=require('./package.json'); delete p.build.win.signtoolOptions; fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
   pnpm install --frozen-lockfile
   node --test app/commanderTranslation.test.node.ts
+  node test/commander-storage.cjs
   if ($env:GITHUB_ACTIONS) {
     $env:CHROMIUM_PATH = Join-Path ${env:ProgramFiles(x86)} 'Microsoft/Edge/Application/msedge.exe'
     node test/commander-flow.e2e.cjs

@@ -1,18 +1,184 @@
+diff --git a/app/commanderCache.main.ts b/app/commanderCache.main.ts
+new file mode 100644
+index 0000000..c913f3a
+--- /dev/null
++++ b/app/commanderCache.main.ts
+@@ -0,0 +1,149 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++import { app, dialog, safeStorage, type BrowserWindow } from 'electron';
++import { createHash } from 'node:crypto';
++import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
++import { readFile, writeFile, stat } from 'node:fs/promises';
++import { join } from 'node:path';
++
++type Entry = [string, string];
++const limit = 800;
++const maxBytes = 8 * 1024 * 1024;
++function hash(input: string) {
++  return createHash('sha256').update(input).digest('hex');
++}
++const account = () =>
++  hash('native-signal:' + process.env.BEYOND_SIGNAL_ACCOUNT);
++function path() {
++  return join(app.getPath('userData'), 'commander-translations.bin');
++}
++function entries(value: unknown): Entry[] {
++  if (
++    !Array.isArray(value) ||
++    value.length > limit ||
++    value.some(
++      row =>
++        !Array.isArray(row) ||
++        row.length !== 2 ||
++        typeof row[0] !== 'string' ||
++        !/^[a-f0-9]{64}$/.test(row[0]) ||
++        typeof row[1] !== 'string' ||
++        !row[1].trim() ||
++        row[1].length > 32000
++    )
++  )
++    throw Error('翻译缓存条目无效');
++  return value as Entry[];
++}
++let active: { enabled: boolean; rows: Map<string, string> } | undefined;
++let generation = 0;
++function state() {
++  if (!active) {
++    const data = existsSync(path())
++      ? JSON.parse(safeStorage.decryptString(readFileSync(path())))
++      : { enabled: true, entries: [] };
++    active = {
++      enabled: data.enabled !== false,
++      rows: new Map(entries(data.entries)),
++    };
++  }
++  return active;
++}
++function commit(enabled: boolean, rows: Map<string, string>) {
++  let list = [...rows].slice(-limit);
++  while (Buffer.byteLength(JSON.stringify(list)) > maxBytes - 1024)
++    list = list.slice(Math.max(1, Math.ceil(list.length / 16)));
++  const file = path();
++  writeFileSync(
++    file + '.tmp',
++    safeStorage.encryptString(JSON.stringify({ enabled, entries: list })),
++    { mode: 0o600 }
++  );
++  renameSync(file + '.tmp', file);
++  active = { enabled, rows: new Map(list) };
++}
++export async function cachedTranslation(
++  parts: unknown[],
++  request: () => Promise<string>
++) {
++  const key = hash(JSON.stringify(parts));
++  const epoch = generation;
++  try {
++    const s = state();
++    if (!s.enabled) return request();
++    const saved = s.rows.get(key);
++    if (saved) return saved;
++  } catch {
++    return request();
++  }
++  const result = await request();
++  if (result.trim() && result.length <= 32000 && epoch === generation) {
++    try {
++      const s = state();
++      if (s.enabled) commit(true, new Map(s.rows).set(key, result));
++    } catch {
++      /* Translation remains usable if disk is full. */
++    }
++  }
++  return result;
++}
++export async function cacheAction(rail: BrowserWindow, action: string) {
++  let note = '';
++  const epoch = generation;
++  if (action === 'export') {
++    const { filePath } = await dialog.showSaveDialog(rail, {
++      defaultPath: 'Signal-译文缓存.json',
++      filters: [{ name: 'JSON', extensions: ['json'] }],
++    });
++    if (filePath) {
++      await writeFile(
++        filePath,
++        JSON.stringify({
++          format: 'beyond-native-translations',
++          version: 1,
++          account: account(),
++          entries: [...state().rows],
++        })
++      );
++      note = '译文缓存已导出。';
++    }
++  } else if (action === 'import') {
++    const res = await dialog.showOpenDialog(rail, {
++      properties: ['openFile'],
++      filters: [{ name: 'JSON', extensions: ['json'] }],
++    });
++    if (!res.canceled) {
++      const file = res.filePaths[0];
++      if ((await stat(file)).size > maxBytes) throw Error('文件超过 8 MB');
++      const raw = JSON.parse(await readFile(file, 'utf8'));
++      if (
++        raw.format !== 'beyond-native-translations' ||
++        raw.version !== 1 ||
++        raw.account !== account()
++      )
++        throw Error('需要当前 Signal 账号的缓存备份');
++      const imported = entries(raw.entries);
++      if (epoch !== generation) throw Error('缓存设置已变化，请重新导入');
++      const s = state();
++      commit(s.enabled, new Map([...imported, ...s.rows]));
++      note = '已合并，已有译文优先保留。';
++    }
++  } else if (action === 'clear') {
++    const res = await dialog.showMessageBox(rail, {
++      type: 'question',
++      message: '清空这个 Signal 账号的翻译缓存？',
++      buttons: ['取消', '清空'],
++      cancelId: 0,
++      defaultId: 0,
++    });
++    if (res.response === 1) {
++      commit(state().enabled, new Map());
++      generation++;
++      note = '已清空';
++    }
++  } else if (action === 'enable' || action === 'disable') {
++    commit(action === 'enable', state().rows);
++    generation++;
++  } else if (action !== 'status') throw Error('Unknown cache action');
++  const s = state();
++  return { enabled: s.enabled, count: s.rows.size, note };
++}
 diff --git a/app/commanderChannels.main.ts b/app/commanderChannels.main.ts
-index 4854e5b..847736a 100644
+index 4854e5b..924a8bd 100644
 --- a/app/commanderChannels.main.ts
 +++ b/app/commanderChannels.main.ts
-@@ -3,32 +3,49 @@ import { app, safeStorage } from 'electron';
+@@ -2,82 +2,274 @@
+ import { app, safeStorage } from 'electron';
  import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
  import { join } from 'node:path';
++import { randomUUID } from 'node:crypto';
  
 -type Provider = 'local' | 'edge' | 'google' | 'deepl' | 'openai' | 'custom';
 +import { choices, endpoints, isAI } from '../ts/util/commanderProviders.std.ts';
++import {
++  normalizeCustomProfile,
++  buildCustomRequest,
++  extractCustomText,
++} from '../ts/util/commanderCustom.std.js';
++import { TranslationLibraryClient } from './commanderShared.std.js';
++import { translateLocally } from './commanderTranslation.node.ts';
 +import tc from './bt-translate-core.cjs';
 +type Provider = keyof typeof choices;
  type Config = {
    provider: Provider;
 +  prompt?: string;
++  authMode?: string;
++  addressMode?: string;
 +  format?: string;
    model: string;
    url: string;
@@ -23,6 +189,14 @@ index 4854e5b..847736a 100644
  const defaults: Config = { provider: 'local', model: '', url: '', keys: {} };
 -function file() {
 -  return join(app.getPath('userData'), 'commander-channels.bin');
+-}
+-function load(): Config {
+-  if (!existsSync(file())) return defaults;
+-  return JSON.parse(safeStorage.decryptString(readFileSync(file())));
+-}
+-export function channelSettings() {
+-  const { keys, ...config } = load();
+-  return { ...config, configured: Object.keys(keys) };
 +function file(lane: string) {
 +  if (!['default', 'draft', 'bubble', 'reverse', 'reply'].includes(lane))
 +    throw Error('Invalid lane');
@@ -33,79 +207,260 @@ index 4854e5b..847736a 100644
 +      : 'commander-channels-' + lane + '.bin'
 +  );
  }
--function load(): Config {
--  if (!existsSync(file())) return defaults;
--  return JSON.parse(safeStorage.decryptString(readFileSync(file())));
-+function load(lane: string): Config {
-+  const path = file(lane);
-+  if (!existsSync(path)) return lane === 'default' ? defaults : load('default');
-+  return JSON.parse(safeStorage.decryptString(readFileSync(path)));
- }
--export function channelSettings() {
--  const { keys, ...config } = load();
-+export function channelSettings(lane = 'default') {
-+  const { keys, ...config } = load(lane);
-   return { ...config, configured: Object.keys(keys) };
- }
 -export function saveChannel(value: {
--  provider: Provider;
++type SavedKey = {
++  id: string;
+   provider: Provider;
 -  model: string;
 -  url: string;
--  key: string;
++  name: string;
+   key: string;
 -}) {
++  url: string;
++  model: string;
++  authMode?: string;
++  addressMode?: string;
++  format: string;
++};
++type Account = { lanes: Record<string, Config>; named: SavedKey[] };
++const lanes = ['default', 'draft', 'bubble', 'reverse', 'reply'];
++function accountFile() {
++  return join(app.getPath('userData'), 'commander-provider-library.bin');
++}
++function readAccount(): Account {
++  const path = accountFile();
++  if (existsSync(path))
++    return JSON.parse(safeStorage.decryptString(readFileSync(path)));
++  const data: Account = { lanes: {}, named: [] };
++  for (const lane of lanes) {
++    const old = file(lane);
++    if (!existsSync(old)) continue;
++    const c: Config = JSON.parse(safeStorage.decryptString(readFileSync(old)));
++    data.lanes[lane] = c;
++    for (const provider of Object.keys(c.keys) as Provider[]) {
++      const key = c.keys[provider];
++      if (!key) continue;
++      const url = provider === 'custom' ? c.url : '';
++      if (
++        !data.named.some(
++          k => k.provider === provider && k.key === key && k.url === url
++        )
++      )
++        data.named.push({
++          provider,
++          key,
++          url,
++          id: randomUUID(),
++          name: '原有密钥',
++          model: c.provider === provider ? c.model : '',
++          format: c.format ?? 'chat',
++        });
++    }
++  }
++  persist(data);
++  return data;
++}
++function persist(data: Account) {
++  const path = accountFile();
++  writeFileSync(
++    path + '.tmp',
++    safeStorage.encryptString(JSON.stringify(data)),
++    { mode: 0o600 }
++  );
++  renameSync(path + '.tmp', path);
++}
++function load(lane: string, data = readAccount()): Config {
++  if (!lanes.includes(lane)) throw Error('Invalid lane');
++  return data.lanes[lane] ?? data.lanes.default ?? defaults;
++}
++function selected(lane: string, data: Account, route?: unknown): Config {
++  const base = load(lane, data);
++  if (!route) return base;
++  if (route === 'local' || route === 'edge' || route === 'google')
++    return { ...base, provider: route };
++  const k = data.named.find(v => v.id === route);
++  if (!k) throw Error('当前聊天选择的通道已被删除，请重新选择');
++  return {
++    ...base,
++    provider: k.provider,
++    keys: { [k.provider]: k.key },
++    model: k.model,
++    url: k.url,
++    format: k.format,
++    authMode: k.authMode,
++    addressMode: k.addressMode,
++  };
++}
++export function channelSettings(lane = 'default', route?: unknown) {
++  const data = readAccount();
++  const { keys, ...config } = selected(lane, data, route);
++  const active = data.named.find(
++    k =>
++      k.provider === config.provider &&
++      (keys[k.provider] ?? '') === k.key &&
++      (k.provider !== 'custom' || k.url === config.url)
++  );
++  return {
++    ...config,
++    activeId: active?.id ?? '',
++    configured: Object.keys(keys),
++    named: data.named.map(({ key, ...entry }) => entry),
++  };
++}
 +export function saveChannel(
 +  value: {
 +    provider: Provider;
-+    prompt?: string;
-+    format?: string;
 +    model: string;
 +    url: string;
 +    key: string;
++    prompt?: string;
++    authMode?: string;
++    addressMode?: string;
++    format?: string;
++    keyId?: string;
++    keyName?: string;
++    removeKey?: boolean;
 +  },
 +  lane = 'default'
 +) {
    if (
      !value ||
      !names.includes(value.provider) ||
-@@ -48,36 +65,48 @@ export function saveChannel(value: {
-     )
-       throw Error('Use an HTTPS completion endpoint');
+     typeof value.model !== 'string' ||
+     typeof value.url !== 'string' ||
+-    typeof value.key !== 'string'
++    typeof value.key !== 'string' ||
++    value.key.length > 4096 ||
++    (value.keyName?.length ?? 0) > 60
+   )
+     throw Error('Invalid channel');
+-  if (value.provider === 'custom') {
+-    const parsed = new URL(value.url);
+-    if (
+-      parsed.protocol !== 'https:' ||
+-      parsed.username ||
+-      parsed.password ||
+-      parsed.search ||
+-      parsed.hash
+-    )
+-      throw Error('Use an HTTPS completion endpoint');
++  const data = readAccount(),
++    old = load(lane, data);
++  const entry = value.keyId
++    ? data.named.find(
++        e => e.id === value.keyId && e.provider === value.provider
++      )
++    : undefined;
++  if (value.keyId && !entry) throw Error('密钥已变化，请重新打开设置');
++  if (value.removeKey) {
++    if (!entry) throw Error('请选择要删除的密钥');
++    data.named = data.named.filter(k => k.id !== entry.id);
++    for (const c of Object.values(data.lanes))
++      if (
++        c.keys[entry.provider] === entry.key &&
++        (entry.provider !== 'custom' || c.url === entry.url)
++      )
++        delete c.keys[entry.provider];
++    persist(data);
++    return channelSettings(lane);
++  }
++  const keys = { ...old.keys },
++    provider = value.provider;
++  if (provider === 'custom') {
++    if (old.url !== value.url) delete keys.custom;
++    if (entry && entry.url !== value.url && !value.key.trim())
++      throw Error('更换地址时请重新输入密钥');
    }
 -  if (['openai', 'custom'].includes(value.provider) && !value.model.trim())
-+  if (isAI(value.provider) && !value.model.trim())
-     throw Error('Model required');
+-    throw Error('Model required');
 -  const old = load(),
-+  const old = load(lane),
-     keys = { ...old.keys };
-   if (value.provider === 'custom' && old.url !== value.url) delete keys.custom;
-   if (value.key.trim()) keys[value.provider] = value.key.trim();
+-    keys = { ...old.keys };
+-  if (value.provider === 'custom' && old.url !== value.url) delete keys.custom;
+-  if (value.key.trim()) keys[value.provider] = value.key.trim();
 -  if (['openai', 'deepl'].includes(value.provider) && !keys[value.provider])
++  if (isAI(provider) && !value.model.trim()) throw Error('Model required');
++  if (entry) keys[provider] = entry.key;
++  if (value.key.trim()) keys[provider] = value.key.trim();
 +  if (
-+    (value.provider === 'deepl' ||
-+      (isAI(value.provider) && value.provider !== 'custom')) &&
-+    !keys[value.provider]
++    (provider === 'deepl' || (isAI(provider) && provider !== 'custom')) &&
++    !keys[provider]
 +  )
      throw Error('API key required');
-   const data = {
-     provider: value.provider,
+-  const data = {
+-    provider: value.provider,
++  const format =
++    provider === 'custom'
++      ? value.format || 'chat'
++      : value.format === 'responses'
++        ? 'responses'
++        : 'chat';
++  const authMode = value.authMode ?? entry?.authMode ?? 'auto',
++    addressMode = value.addressMode ?? entry?.addressMode ?? 'full';
++  if (provider === 'custom')
++    normalizeCustomProfile('custom:00000000-0000-4000-8000-000000000000', {
++      name: '自定义',
++      baseUrl: value.url,
++      apiFormat: format,
++      model: value.model,
++      key: keys[provider] ?? '',
++      authMode,
++      addressMode,
++    });
++  const key = keys[provider];
++  if (key || provider === 'custom') {
++    const url = provider === 'custom' ? value.url : '';
++    const prior =
++      entry ??
++      data.named.find(
++        k => k.provider === provider && k.url === url && k.key === key
++      );
++    const next = {
++      id: prior?.id ?? randomUUID(),
++      provider,
++      url,
++      key: key ?? '',
++      model: value.model.trim(),
++      format,
++      authMode,
++      addressMode,
++      name: value.keyName?.trim() || prior?.name || '常用密钥',
++    };
++    if (prior) {
++      // Every lane using this credential sees rotations; never move a credential to a different endpoint.
++      for (const c of Object.values(data.lanes))
++        if (
++          c.keys[provider] === prior.key &&
++          (provider !== 'custom' || c.url === prior.url)
++        ) {
++          if (prior.url === url) c.keys[provider] = key;
++          else delete c.keys[provider];
++        }
++      Object.assign(prior, next);
++    } else data.named.push(next);
++  }
++  data.lanes[lane] = {
++    provider,
++    authMode,
++    addressMode,
+     model: value.model.trim(),
+-    url: value.provider === 'custom' ? value.url : old.url,
++    url: provider === 'custom' ? value.url : old.url,
+     keys,
++    format,
 +    prompt:
 +      typeof value.prompt === 'string'
 +        ? value.prompt.trim().slice(0, 2000)
 +        : old.prompt,
-+    format: value.format === 'responses' ? 'responses' : 'chat',
-     model: value.model.trim(),
-     url: value.provider === 'custom' ? value.url : old.url,
-     keys,
    };
 -  const path = file();
-+  const path = file(lane);
-   writeFileSync(
-     path + '.tmp',
-     safeStorage.encryptString(JSON.stringify(data)),
-     { mode: 0o600 }
-   );
-   renameSync(path + '.tmp', path);
+-  writeFileSync(
+-    path + '.tmp',
+-    safeStorage.encryptString(JSON.stringify(data)),
+-    { mode: 0o600 }
+-  );
+-  renameSync(path + '.tmp', path);
 -  return channelSettings();
++  persist(data);
 +  return channelSettings(lane);
  }
  export async function translateOnline(
@@ -114,16 +469,17 @@ index 4854e5b..847736a 100644
    terms: unknown,
 -  history: unknown
 +  history: unknown,
-+  lane = 'default'
++  lane = 'default',
++  route?: unknown
  ): Promise<string | undefined> {
 -  const c = load();
-+  const c = load(lane);
++  const c = selected(lane, readAccount(), route);
 +  if (lane === 'reply' && !isAI(c.provider))
 +    throw Error('智能回复需要 AI 通道');
    if (c.provider === 'local') return undefined;
    const code = target === 'zh' ? 'zh-CN' : target;
    const post = async (
-@@ -140,34 +169,107 @@ export async function translateOnline(
+@@ -140,35 +332,232 @@ export async function translateOnline(
      );
      out = data?.translations?.[0]?.text;
    } else {
@@ -183,7 +539,24 @@ index 4854e5b..847736a 100644
 +      { role: 'system', content: system },
 +      { role: 'user', content: user },
 +    ];
-+    if (c.provider === 'anthropic') {
++    if (c.provider === 'custom') {
++      const req = buildCustomRequest(
++        {
++          provider: 'custom:00000000-0000-4000-8000-000000000000',
++          name: '自定义',
++          baseUrl: c.url,
++          apiFormat: c.format ?? 'chat',
++          model: c.model,
++          key,
++          authMode: c.authMode ?? 'auto',
++          addressMode: c.addressMode ?? 'full',
++        },
++        system,
++        user
++      );
++      const data = await post(req.url, JSON.parse(req.data), req.headers);
++      out = extractCustomText(data, c.format ?? 'chat');
++    } else if (c.provider === 'anthropic') {
 +      const data = await post(
 +        url,
 +        {
@@ -225,10 +598,7 @@ index 4854e5b..847736a 100644
 +      out = data.message?.content
 +        ?.map((p: { text?: string }) => p.text ?? '')
 +        .join('');
-+    } else if (
-+      c.format === 'responses' &&
-+      (c.provider === 'openai' || c.provider === 'custom')
-+    ) {
++    } else if (c.format === 'responses' && c.provider === 'openai') {
 +      const data = await post(
 +        c.provider === 'openai' ? 'https://api.openai.com/v1/responses' : url,
 +        { model: c.model, instructions: system, input: user },
@@ -259,15 +629,144 @@ index 4854e5b..847736a 100644
    }
    if (typeof out !== 'string' || !out.trim()) throw Error('Empty translation');
    return out.trim();
+ }
++
++const shared = new TranslationLibraryClient(async (body: unknown) => {
++  const response = await fetch(
++    'http://127.0.0.1:7790/api/bt-translation-library',
++    {
++      method: 'POST',
++      headers: { 'Content-Type': 'application/json', 'X-Beyond-Channels': '1' },
++      credentials: 'omit',
++      redirect: 'error',
++      body: JSON.stringify(body),
++      signal: AbortSignal.timeout(15000),
++    }
++  );
++  if (!response.ok)
++    throw Error(
++      response.status === 409
++        ? '统一库已变化，请刷新'
++        : '统一库未连接，请打开本机 Signal 面板'
++    );
++  const raw = await response.text();
++  if (raw.length > 2 * 1024 * 1024) throw Error('库文件过大');
++  return JSON.parse(raw);
++});
++export async function channelAction(
++  lane: string,
++  action: string,
++  id: string,
++  revision: number
++) {
++  const config = load(lane);
++  if (action === 'diagnose') {
++    const start = Date.now();
++    await (async () =>
++      (await translateOnline(
++        'Hello',
++        'en',
++        '',
++        '',
++        lane === 'reply' ? 'reply' : lane
++      )) ?? translateLocally('Hello', 'en'))();
++    return { note: '检测通过 · ' + (Date.now() - start) + ' 毫秒', rows: [] };
++  }
++  await shared.pull();
++  if (action === 'publish') {
++    const c = channelSettings(lane);
++    if (!isAI(config.provider) && config.provider !== 'deepl')
++      throw Error('请选择可共享的服务商');
++    const key = config.keys[config.provider] ?? '';
++    const remoteId =
++      config.provider === 'custom'
++        ? 'custom:' + (c.activeId || id)
++        : config.provider;
++    if (!remoteId || !/^(?:[a-z]+|custom:[0-9a-f-]{36})$/.test(remoteId))
++      throw Error('请先保存当前通道');
++    const row = shared.state.items.find(
++      (v: { id: string }) => v.id === remoteId
++    );
++    if ((row?.revision ?? 0) !== revision)
++      throw Error('统一库版本已变化，请刷新后再保存');
++    await shared.put(
++      remoteId,
++      {
++        name: c.named.find(k => k.id === c.activeId)?.name ?? config.provider,
++        key,
++        model: config.model,
++        baseUrl: config.provider === 'custom' ? config.url : '',
++        apiFormat: config.format ?? 'chat',
++        authMode: config.authMode ?? 'auto',
++        addressMode: config.addressMode ?? 'full',
++      },
++      revision
++    );
++  } else if (action === 'use' || action === 'remove') {
++    const row = shared.state.items.find((v: { id: string }) => v.id === id);
++    if (!row || row.revision !== revision)
++      throw Error('统一通道已变化，请刷新');
++    if (action === 'remove') await shared.remove(id, revision);
++    else {
++      const p = row.profile;
++      saveChannel(
++        {
++          provider: id.startsWith('custom:') ? 'custom' : (id as Provider),
++          model: p.model,
++          url: p.baseUrl,
++          key: p.key,
++          keyName: p.name,
++          format: p.apiFormat,
++          authMode: p.authMode,
++          addressMode: p.addressMode,
++        },
++        lane
++      );
++    }
++  } else if (action !== 'list') throw Error('未知操作');
++  return {
++    note: action === 'list' ? '已读取统一库。' : '已保存。',
++    rows: shared.state.items.map(
++      (r: {
++        id: string;
++        revision: number;
++        profile: { name: string; model: string };
++      }) => ({
++        id: r.id,
++        revision: r.revision,
++        name: r.profile.name || r.id,
++        model: r.profile.model,
++      })
++    ),
++  };
++}
 diff --git a/app/commanderRail.main.ts b/app/commanderRail.main.ts
-index 9abbd60..239cc51 100644
+index 9abbd60..4abd199 100644
 --- a/app/commanderRail.main.ts
 +++ b/app/commanderRail.main.ts
-@@ -79,13 +79,13 @@ export function attachCommanderRail(owner: BrowserWindow, root: string): void {
+@@ -3,7 +3,8 @@ import { renameSync, writeFileSync } from 'node:fs';
+ import { app, BrowserWindow, ipcMain, screen } from 'electron';
+ import { join } from 'node:path';
+ import { outsideRail } from './commanderRailBounds.node.ts';
+-import { channelSettings, saveChannel } from './commanderChannels.main.ts';
++import { cacheAction } from './commanderCache.main.ts';
++import { channelSettings, saveChannel, channelAction } from './commanderChannels.main.ts';
+ export function attachCommanderRail(owner: BrowserWindow, root: string): void {
+   if (process.platform === 'win32') {
+     const file = join(app.getPath('userData'), 'commander-window.txt');
+@@ -79,14 +80,27 @@ export function attachCommanderRail(owner: BrowserWindow, root: string): void {
    }
    ipcMain.on('commander:scope', scope);
    ipcMain.on('commander:size', size);
 -  ipcMain.handle('commander:rail-config', (e, value) => {
++  ipcMain.handle('commander:channel-action',(e,lane,action,id,revision)=>{
++    if(e.sender!==rail.webContents||e.senderFrame!==rail.webContents.mainFrame)throw Error('Invalid caller');
++    return channelAction(lane,action,id,revision);
++  });
++  ipcMain.handle('commander:cache', (e,action) => {
++    if(e.sender !== rail.webContents || e.senderFrame !== rail.webContents.mainFrame)throw Error('Invalid caller');
++    return cacheAction(rail,action);
++  });
 +  ipcMain.handle('commander:rail-config', (e, value, lane) => {
      if (
        e.sender !== rail.webContents ||
@@ -277,8 +776,65 @@ index 9abbd60..239cc51 100644
 -    return value === undefined ? channelSettings() : saveChannel(value);
 +    return value === undefined ? channelSettings(lane) : saveChannel(value, lane);
    });
++  const fills=new Map<number,(ok:boolean)=>void>();let sequence=0;
++  function acknowledge(e:Electron.IpcMainEvent,seq:number,ok:unknown){
++    if(e.sender===owner.webContents && e.senderFrame===owner.webContents.mainFrame)fills.get(seq)?.(ok===true);
++  }
++  ipcMain.on('commander:filled',acknowledge);
    ipcMain.handle('commander:rail-fill', async (e, id, text) => {
      if (
+       e.sender !== rail.webContents ||
+@@ -94,11 +108,15 @@ export function attachCommanderRail(owner: BrowserWindow, root: string): void {
+       !page ||
+       id !== page ||
+       typeof text !== 'string' ||
+-      text.length > 2000
++      text.length > 8000
+     )
+       return false;
+-    owner.webContents.send('commander:fill', id, text);
+-    return true;
++    const seq=++sequence;
++    return new Promise<boolean>(resolve=>{
++      const done=(ok:boolean)=>{clearTimeout(timer);fills.delete(seq);resolve(ok);};
++      const timer=setTimeout(()=>done(false),3000);fills.set(seq,done);
++      owner.webContents.send('commander:fill',id,text,seq);
++    });
+   });
+   rail.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+   rail.webContents.on('will-navigate', e => e.preventDefault());
+@@ -120,6 +138,8 @@ export function attachCommanderRail(owner: BrowserWindow, root: string): void {
+   owner.once('closed', () => {
+     ipcMain.off('commander:scope', scope);
+     ipcMain.off('commander:size', size);
++    ipcMain.off('commander:filled',acknowledge);for(const done of fills.values())done(false);
++    ipcMain.removeHandler('commander:cache');ipcMain.removeHandler('commander:channel-action');
+     ipcMain.removeHandler('commander:rail-config');
+     ipcMain.removeHandler('commander:rail-fill');
+     screen.off('display-metrics-changed', place);
+diff --git a/app/commanderShared.std.js b/app/commanderShared.std.js
+new file mode 100644
+index 0000000..b4628a6
+--- /dev/null
++++ b/app/commanderShared.std.js
+@@ -0,0 +1,17 @@
++function validateLibrarySnapshot(state){
++ if(state?.version!==1||!Number.isSafeInteger(state.revision)||state.revision<0||!Array.isArray(state.items)||state.items.length>200)throw Error('统一库返回格式错误');
++ const ids=new Set();for(const row of state.items){if(!row||typeof row.id!=='string'||!(/^(openai|anthropic|gemini|deepl|groq|openrouter|deepseek|together|fireworks|mistral|cohere|venice)$/.test(row.id)||/^custom:[0-9a-f-]{36}$/i.test(row.id))||ids.has(row.id)||!Number.isSafeInteger(row.revision)||row.revision<1||row.revision>state.revision||!row.profile||typeof row.profile!=='object'||Array.isArray(row.profile))throw Error('统一库条目无效');ids.add(row.id);for(const [k,max]of [['name',60],['key',4096],['model',200],['baseUrl',2048],['apiFormat',20],['authMode',20],['addressMode',20]])if(typeof row.profile[k]!=='string'||row.profile[k].length>max||/[\u0000-\u001f\u007f]/u.test(row.profile[k]))throw Error('统一库通道字段无效');}
++ return state;
++}
++class TranslationLibraryClient{
++ constructor(transport,minimumRevision=0){this.transport=transport;this.minimumRevision=minimumRevision;this.state={version:1,revision:0,items:[]};this.connected=false;this.lastError='尚未连接统一通道库';this.pending=Promise.resolve();}
++ async pull(){try{const state=validateLibrarySnapshot(await this.transport({op:'read'}));if(state.revision<this.minimumRevision)throw Error('统一库版本回退，已保留本页配置，请检查面板存储位置');this.minimumRevision=state.revision;this.state=state;this.connected=true;this.lastError='';return state;}catch(e){this.connected=false;this.lastError=e.message||'统一通道库未连接';throw e;}}
++ versions(){return Object.fromEntries(this.state.items.map(row=>[row.id,row.revision]));}
++ profiles(){return Object.fromEntries(this.state.items.map(row=>[row.id,structuredClone(row.profile)]));}
++ async put(id,profile,baseRevision=this.versions()[id]||0){return this.mutate([{id,baseRevision,profile}]);}
++ async remove(id){return this.mutate([{id,baseRevision:this.versions()[id]||0,profile:null}]);}
++ async importProfiles(profiles){return this.mutate(Object.entries(profiles).map(([id,profile])=>({id,baseRevision:this.versions()[id]||0,profile})));}
++ async mutate(changes){const run=async()=>{try{const state=validateLibrarySnapshot(await this.transport({op:'mutate',changes}));if(state.revision<this.minimumRevision)throw Error('统一库保存返回无效');this.minimumRevision=state.revision;this.state=state;this.connected=true;this.lastError='';return state;}catch(e){this.lastError=e.message||'统一库保存失败';throw e;}};const work=this.pending.then(run,run);this.pending=work.catch(()=>{});return work;}
++}
++
++export {TranslationLibraryClient};
 diff --git a/app/commanderTranslation.node.ts b/app/commanderTranslation.node.ts
 index 5356c76..7c3dfbd 100644
 --- a/app/commanderTranslation.node.ts
@@ -400,7 +956,7 @@ index 36f7ff2..a849268 100644
    }
    await assert.rejects(
 diff --git a/app/main.main.ts b/app/main.main.ts
-index db3a84f..598ad8d 100644
+index db3a84f..c996592 100644
 --- a/app/main.main.ts
 +++ b/app/main.main.ts
 @@ -57,6 +57,7 @@ import * as uploadDebugLog from '../ts/logging/uploadDebugLog.node.ts';
@@ -411,12 +967,20 @@ index db3a84f..598ad8d 100644
  import { commanderToastRoute } from './commanderToast.node.ts';
  
  import type { RendererConfigType } from '../ts/types/RendererConfig.std.ts';
-@@ -1081,14 +1082,14 @@ async function createWindow() {
+@@ -76,6 +77,7 @@ import {
+   saveChannel,
+   translateOnline,
+ } from './commanderChannels.main.ts';
++import { cachedTranslation } from './commanderCache.main.ts';
+ import { attachCommanderRail } from './commanderRail.main.ts';
+ import { translateLocally } from './commanderTranslation.node.ts';
+ import * as userConfig from './user_config.main.ts';
+@@ -1081,14 +1083,14 @@ async function createWindow() {
  
  // Renderer asks if we are done with the database
  if (process.env.BEYOND_SIGNAL_ACCOUNT) {
 -  ipc.handle('commander:channel', (event, value) => {
-+  ipc.handle('commander:channel', (event, value, lane) => {
++  ipc.handle('commander:channel', (event, value, lane,route) => {
      if (
        !mainWindow ||
        event.sender !== mainWindow.webContents ||
@@ -424,21 +988,21 @@ index db3a84f..598ad8d 100644
      )
        throw Error('Invalid caller');
 -    return value === undefined ? channelSettings() : saveChannel(value);
-+    return value === undefined ? channelSettings(lane) : saveChannel(value, lane);
++    return value === undefined ? channelSettings(lane,route) : saveChannel(value, lane);
    });
    ipc.handle(
      'commander:translate',
-@@ -1097,7 +1098,8 @@ if (process.env.BEYOND_SIGNAL_ACCOUNT) {
+@@ -1097,7 +1099,8 @@ if (process.env.BEYOND_SIGNAL_ACCOUNT) {
        text: unknown,
        target: unknown,
        terms: unknown,
 -      history: unknown
 +      history: unknown,
-+      lane = 'default'
++      lane = 'default', cacheScope?: unknown,route?:unknown
      ) => {
        if (
          !mainWindow ||
-@@ -1108,13 +1110,13 @@ if (process.env.BEYOND_SIGNAL_ACCOUNT) {
+@@ -1108,15 +1111,17 @@ if (process.env.BEYOND_SIGNAL_ACCOUNT) {
        if (
          typeof text !== 'string' ||
          !text.trim() ||
@@ -449,18 +1013,25 @@ index db3a84f..598ad8d 100644
 +        (target!=='zh' && !Object.hasOwn(commanderLanguages,target))
        )
          throw Error('Invalid translation');
-       return (
+-      return (
 -        (await translateOnline(text, target, terms, history)) ??
-+        (await translateOnline(text, target, terms, history, lane)) ??
-         translateLocally(text, target, fetch, terms, history)
-       );
+-        translateLocally(text, target, fetch, terms, history)
+-      );
++      const translate = async () => (await translateOnline(text,target,terms,history,lane,route)) ?? translateLocally(text,target,fetch,terms,history);
++      if(lane==='bubble' && typeof cacheScope==='string' && cacheScope.length <= 512) {
++        const {provider,model,format,url,prompt} = channelSettings(lane,route);
++        return cachedTranslation([cacheScope,text,target,terms,history,provider,model,format,url,prompt],translate);
++      }
++      return translate();
      }
+   );
+ }
 diff --git a/test/commander-flow.e2e.cjs b/test/commander-flow.e2e.cjs
 new file mode 100644
-index 0000000..402e7a3
+index 0000000..4d7524a
 --- /dev/null
 +++ b/test/commander-flow.e2e.cjs
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,128 @@
 +const { chromium } = require('playwright');
 +const { rolldown } = require('rolldown');
 +const assert = require('node:assert/strict');
@@ -550,13 +1121,34 @@ index 0000000..402e7a3
 +    await page.waitForTimeout(180);
 +    assert.equal(await box.inputValue(), '');
 +    assert.equal(await sent.textContent(), 'a|translated 2');
-+    const language = page.getByLabel('当前聊天的发送语言', {exact:true});
++    const language = page.getByLabel('当前聊天的发送语言', { exact: true });
 +    await language.selectOption('fr');
 +    assert.equal(await page.locator('#language').textContent(), 'fr');
 +    await page.locator('#switch').click();
 +    assert.equal(await page.locator('#language').textContent(), 'en');
 +    await page.locator('#switch').click();
 +    assert.equal(await language.inputValue(), 'fr');
++    await page.getByRole('button', { name: '回复', exact: true }).click();
++    await page.getByLabel('回复标题').fill('欢迎');
++    await page.getByLabel('回复正文').fill('很高兴认识你');
++    await page.getByRole('button', { name: '保存回复', exact: true }).click();
++    await page.getByRole('button', { name: '置顶', exact: true }).click();
++    await page.getByText('★ 欢迎', { exact: true }).waitFor();
++    await page.getByRole('button', { name: '术语', exact: true }).click();
++    const backup = {
++      format: 'beyond-translation-tools',
++      version: 1,
++      phrases: [],
++      terms: [{ id: 'case', source: 'PO', target: '采购单', language: '*' }],
++    };
++    await page
++      .getByLabel('导入回复与术语')
++      .setInputFiles({
++        name: 'web.json',
++        mimeType: 'application/json',
++        buffer: Buffer.from(JSON.stringify(backup)),
++      });
++    await page.getByText('采购单', { exact: true }).waitFor();
 +    console.log(
 +      'PASS incoming bubble, quick/strict/direct, undo, failure, edit and chat switch'
 +    );
@@ -570,10 +1162,10 @@ index 0000000..402e7a3
 +});
 diff --git a/test/commander-flow.fixture.tsx b/test/commander-flow.fixture.tsx
 new file mode 100644
-index 0000000..9dedfee
+index 0000000..0ed6252
 --- /dev/null
 +++ b/test/commander-flow.fixture.tsx
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,133 @@
 +import React, { useRef, useState } from 'react';
 +import { createRoot } from 'react-dom/client';
 +import { CommanderTranslation } from '../ts/components/CommanderTranslation.dom.tsx';
@@ -581,10 +1173,24 @@ index 0000000..9dedfee
 +  CommanderRail,
 +  useCommanderSettings,
 +} from '../ts/components/CommanderRail.dom.tsx';
-+import { SendFlow, matches, type Stamp } from '../ts/util/commanderSend.std.ts';
++import {
++  SendFlow,
++  matches,
++  variant,
++  type Stamp,
++} from '../ts/util/commanderSend.std.ts';
 +window.reduxStore = {
 +  getState: () => ({
-+    conversations: { messagesByConversation: {}, messagesLookup: {} },
++    conversations: {
++      messagesByConversation: { a: { messageIds: ['earlier', 'msg'] } },
++      messagesLookup: {
++        earlier: {
++          conversationId: 'a',
++          type: 'incoming',
++          body: 'prior fixture',
++        },
++      },
++    },
 +  }),
 +} as typeof window.reduxStore;
 +window.commanderChannel = async (_value, lane) => ({
@@ -594,6 +1200,8 @@ index 0000000..9dedfee
 +});
 +window.commanderTranslate = async (text, _target, _terms, _history, lane) => {
 +  await new Promise(r => setTimeout(r, 100));
++  if (lane === 'reply' && !_history?.includes('prior fixture'))
++    throw Error('Missing configured conversation context');
 +  if (lane === 'reply')
 +    return JSON.stringify(['可以的', '明天见面', '请发详情']);
 +  if (text === '失败') throw Error('offline');
@@ -614,6 +1222,7 @@ index 0000000..9dedfee
 +      text: el.current!.value,
 +      target: prefs.target,
 +      mode: prefs.sendMode,
++      variant: variant(prefs),
 +    };
 +  }
 +  function submit() {
@@ -690,11 +1299,150 @@ index 0000000..9dedfee
 +  );
 +}
 +createRoot(document.getElementById('root')!).render(<Fixture />);
+diff --git a/test/commander-storage.cjs b/test/commander-storage.cjs
+new file mode 100644
+index 0000000..00bc43d
+--- /dev/null
++++ b/test/commander-storage.cjs
+@@ -0,0 +1,133 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++const assert = require('node:assert/strict');
++const { registerHooks } = require('node:module');
++const { mkdtempSync, readFileSync, writeFileSync, rmSync } = require('node:fs');
++const { join } = require('node:path');
++const { tmpdir } = require('node:os');
++const { pathToFileURL } = require('node:url');
++const dir = mkdtempSync(join(tmpdir(), 'commander-storage-')),
++  backup = join(dir, 'export.json');
++const moduleSource = `export const app={getPath:()=>${JSON.stringify(dir)}},safeStorage={encryptString:t=>Buffer.from(t),decryptString:b=>b.toString()},dialog={showSaveDialog:async()=>({filePath:${JSON.stringify(backup)}}),showOpenDialog:async()=>({filePaths:[${JSON.stringify(backup)}]}),showMessageBox:async()=>({response:1})};`;
++registerHooks({
++  resolve(name, ctx, next) {
++    return name === 'electron'
++      ? {
++          shortCircuit: true,
++          url: 'data:text/javascript,' + encodeURIComponent(moduleSource),
++        }
++      : next(name, ctx);
++  },
++});
++const local = path => import(pathToFileURL(join(process.cwd(), path)).href);
++async function run() {
++  process.env.BEYOND_SIGNAL_ACCOUNT = 'fixture';
++  writeFileSync(
++    join(dir, 'commander-channels.bin'),
++    JSON.stringify({
++      provider: 'openai',
++      model: 'existing',
++      url: '',
++      keys: { openai: 'example-existing-key' },
++    })
++  );
++  const { channelSettings, saveChannel, translateOnline } = await local(
++    'app/commanderChannels.main.ts'
++  );
++  const cfg = {
++    provider: 'openai',
++    url: '',
++    model: 'chosen',
++    key: 'example-second-key',
++    keyName: '备用',
++  };
++  const old = channelSettings('bubble');
++  assert.equal(old.named.length, 1);
++  assert.ok(!JSON.stringify(old).includes('example-existing-key'));
++  const saved = saveChannel(cfg, 'draft');
++  assert.equal(saved.named.length, 2);
++  global.fetch = async (url, req) => {
++    assert.equal(req.headers.Authorization, 'Bearer example-second-key');
++    return Response.json({
++      choices: [{ finish_reason: 'stop', message: { content: 'hello' } }],
++    });
++  };
++  assert.equal(
++    await translateOnline('你好', 'en', '', '', 'bubble', saved.activeId),
++    'hello'
++  );
++  assert.equal(channelSettings('bubble').activeId, old.activeId);
++  assert.throws(() =>
++    saveChannel(
++      { ...cfg, provider: 'custom', url: 'http://example.com', key: '' },
++      'draft'
++    )
++  );
++  saveChannel(
++    { ...cfg, key: '', keyId: saved.activeId, removeKey: true },
++    'draft'
++  );
++  assert.equal(channelSettings().named.length, 1);
++  await assert.rejects(
++    translateOnline('你好', 'en', '', '', 'draft', saved.activeId)
++  );
++  const { cachedTranslation, cacheAction } = await local(
++    'app/commanderCache.main.ts'
++  );
++  let count = 0;
++  const lookup = () =>
++    cachedTranslation(['chat', 'message', '原文'], async () => {
++      count++;
++      return '译文';
++    });
++  assert.equal(await lookup(), '译文');
++  await lookup();
++  assert.equal(count, 1);
++  await cacheAction({}, 'export');
++  assert.equal(JSON.parse(readFileSync(backup)).entries.length, 1);
++  assert.ok(!readFileSync(backup, 'utf8').includes('原文'));
++  await cacheAction({}, 'clear');
++  assert.equal((await cacheAction({}, 'status')).count, 0);
++  await cacheAction({}, 'import');
++  await lookup();
++  assert.equal(count, 1);
++  const bad = JSON.parse(readFileSync(backup));
++  bad.account = 'other';
++  writeFileSync(backup, JSON.stringify(bad));
++  await assert.rejects(cacheAction({}, 'import'));
++  let finish;
++  const inflight = cachedTranslation(
++    ['other'],
++    () =>
++      new Promise(resolve => {
++        finish = resolve;
++      })
++  );
++  await cacheAction({}, 'clear');
++  finish('旧译文');
++  await inflight;
++  assert.equal((await cacheAction({}, 'status')).count, 0);
++  const { mergeProductivity, exportProductivity } = await local(
++    'ts/util/commanderProductivity.std.js'
++  );
++  const sample = {
++    phrases: [
++      { id: 'p', title: '招呼', body: '你好', group: '客户', pinned: true },
++    ],
++    terms: [{ id: 't', source: 'PO', target: '采购单', language: '*' }],
++  };
++  const merged = mergeProductivity({}, exportProductivity(sample));
++  assert.equal(merged.added, 2);
++  assert.equal(
++    mergeProductivity(merged.data, exportProductivity(sample)).skipped,
++    2
++  );
++  console.log(
++    'PASS legacy key migration, named credentials, route isolation, deletion, cache backup, account checks, clear while translating, web backup roundtrip'
++  );
++}
++run()
++  .catch(e => {
++    console.error(e);
++    process.exitCode = 1;
++  })
++  .finally(() => rmSync(dir, { recursive: true, force: true }));
 diff --git a/ts/components/CommanderChannels.dom.tsx b/ts/components/CommanderChannels.dom.tsx
-index 7a0218b..e008c3f 100644
+index 7a0218b..82bff01 100644
 --- a/ts/components/CommanderChannels.dom.tsx
 +++ b/ts/components/CommanderChannels.dom.tsx
-@@ -1,15 +1,38 @@
+@@ -1,27 +1,135 @@
  // SPDX-License-Identifier: AGPL-3.0-only
  import { useEffect, useState, type JSX } from 'react';
 -const choices = {
@@ -731,17 +1479,96 @@ index 7a0218b..e008c3f 100644
 +        </select>
 +      </label>
 +      <ChannelForm key={lane} lane={lane} />
++      <CacheTools />
 +    </>
 +  );
 +}
++function CacheTools(): JSX.Element {
++  const [info, setInfo] = useState<{
++    enabled: boolean;
++    count: number;
++    note: string;
++  }>();
++  const [busy, setBusy] = useState(false),
++    [error, setError] = useState('');
++  async function act(action: string) {
++    setBusy(true);
++    setError('');
++    try {
++      setInfo(await window.commanderSide?.cache(action));
++    } catch (e) {
++      setError('操作失败：' + String(e));
++    } finally {
++      setBusy(false);
++    }
++  }
++  useEffect(() => {
++    void act('status');
++  }, []);
++  return (
++    <details>
++      <summary>翻译缓存 · 备份与清理</summary>
++      <p>
++        当前账号已缓存 {info?.count ?? 0} 条译文。备份包含译文，请妥善保存。
++      </p>
++      <label>
++        <input
++          type="checkbox"
++          disabled={!info || busy}
++          checked={info?.enabled ?? false}
++          onChange={e => void act(e.target.checked ? 'enable' : 'disable')}
++        />
++        保存消息译文缓存
++      </label>
++      {Object.entries({
++        export: '导出翻译缓存',
++        import: '导入翻译缓存',
++        clear: '清理翻译缓存',
++      }).map(([action, title]) => (
++        <button
++          key={action}
++          type="button"
++          disabled={busy || !info}
++          onClick={() => void act(action)}
++        >
++          {title}
++        </button>
++      ))}
++      <span role="status">{error || info?.note}</span>
++    </details>
++  );
++}
++type Named = {
++  authMode?: string;
++  addressMode?: string;
++  id: string;
++  name: string;
++  provider: string;
++  model: string;
++  url: string;
++  format: string;
++};
 +function ChannelForm({ lane }: { lane: string }): JSX.Element {
++  const [rows, setRows] = useState<
++      Array<{ id: string; revision: number; name: string; model: string }>
++    >([]),
++    [refresh, setRefresh] = useState(0),
++    [synced, setSynced] = useState(false),
++    [busy, setBusy] = useState(false);
++  const [authMode, setAuth] = useState('auto'),
++    [addressMode, setAddress] = useState('full');
    const [provider, setProvider] = useState('local'),
 +    [prompt, setPrompt] = useState(''),
 +    [format, setFormat] = useState('chat'),
      [model, setModel] = useState(''),
      [url, setUrl] = useState(''),
++    [named, setNamed] = useState<Named[]>([]),
++    [keyId, setId] = useState(''),
++    [keyName, setName] = useState(''),
++    [show, setShow] = useState(false),
      [key, setKey] = useState(''),
-@@ -18,10 +41,12 @@ export function CommanderChannels(): JSX.Element {
+     [msg, setMsg] = useState(''),
+     [ready, setReady] = useState(false);
    useEffect(() => {
      let live = true;
      window
@@ -749,22 +1576,65 @@ index 7a0218b..e008c3f 100644
 +      .commanderChannel?.(undefined, lane)
        .then(c => {
          if (live) {
++          setNamed(c.named ?? []);
++          setId(c.activeId ?? '');
++          setName(c.named?.find(k => k.id === c.activeId)?.name ?? '');
            setProvider(c.provider);
 +          setPrompt(c.prompt ?? '');
++          setAuth(c.authMode ?? 'auto');
++          setAddress(c.addressMode ?? 'full');
 +          setFormat(c.format ?? 'chat');
            setModel(c.model);
            setUrl(c.url);
            setReady(true);
-@@ -33,7 +58,7 @@ export function CommanderChannels(): JSX.Element {
+@@ -33,7 +141,29 @@ export function CommanderChannels(): JSX.Element {
      return () => {
        live = false;
      };
 -  }, []);
-+  }, [lane]);
++  }, [lane, refresh]);
++  async function action(name: string, id = '', revision = 0) {
++    if (!window.commanderSide || busy) return;
++    setBusy(true);
++    try {
++      const r = await window.commanderSide.channelAction(
++        lane,
++        name,
++        id,
++        revision
++      );
++      setMsg(r.note);
++      if (name !== 'diagnose') {
++        setRows(r.rows);
++        setSynced(true);
++      }
++      if (name === 'use') setRefresh(n => n + 1);
++    } catch (e) {
++      setMsg(String(e));
++    } finally {
++      setBusy(false);
++    }
++  }
    return (
      <>
        <label>
-@@ -61,12 +86,21 @@ export function CommanderChannels(): JSX.Element {
+@@ -43,6 +173,9 @@ export function CommanderChannels(): JSX.Element {
+           value={provider}
+           onChange={e => {
+             setProvider(e.target.value);
++            setId('');
++            setName('');
++            setShow(false);
+             setKey('');
+             setMsg('');
+           }}
+@@ -56,21 +189,137 @@ export function CommanderChannels(): JSX.Element {
+       </label>
+       {provider === 'custom' && (
+         <label>
+-          完整请求地址
++          接口地址
+           <input value={url} onChange={e => setUrl(e.target.value)} />
          </label>
        )}
        {['openai', 'custom'].includes(provider) && (
@@ -773,8 +1643,43 @@ index 7a0218b..e008c3f 100644
 +          <select value={format} onChange={e => setFormat(e.target.value)}>
 +            <option value="chat">Chat Completions</option>
 +            <option value="responses">Responses</option>
++            {provider === 'custom' && (
++              <>
++                <option value="anthropic">Messages</option>
++                <option value="gemini">GenerateContent</option>
++              </>
++            )}
 +          </select>
 +        </label>
++      )}
++      {provider === 'custom' && (
++        <>
++          <label>
++            地址类型
++            <select
++              value={addressMode}
++              onChange={e => setAddress(e.target.value)}
++            >
++              <option value="auto">自动补齐协议路径</option>
++              <option value="full">完整接口 URL</option>
++            </select>
++          </label>
++          <label>
++            认证类型
++            <select value={authMode} onChange={e => setAuth(e.target.value)}>
++              {[
++                'auto',
++                'bearer',
++                'api-key',
++                'x-api-key',
++                'x-goog-api-key',
++                'none',
++              ].map(v => (
++                <option key={v}>{v}</option>
++              ))}
++            </select>
++          </label>
++        </>
 +      )}
 +      {isAI(provider) && (
          <label>
@@ -784,10 +1689,87 @@ index 7a0218b..e008c3f 100644
        )}
 -      {['deepl', 'openai', 'custom'].includes(provider) && (
 +      {(provider === 'deepl' || isAI(provider)) && (
++        <>
++          <label>
++            已保存的密钥
++            <select
++              aria-label="已保存的密钥"
++              value={keyId}
++              onChange={e => {
++                const k = named.find(x => x.id === e.target.value);
++                setId(k?.id ?? '');
++                setKey('');
++                setName(k?.name ?? '');
++                setShow(false);
++                if (k) {
++                  setAuth(k.authMode ?? 'auto');
++                  setAddress(k.addressMode ?? 'full');
++                  setFormat(k.format);
++                  setModel(k.model);
++                  if (provider === 'custom') setUrl(k.url);
++                }
++              }}
++            >
++              <option value="">添加或沿用密钥</option>
++              {named
++                .filter(k => k.provider === provider)
++                .map(k => (
++                  <option key={k.id} value={k.id}>
++                    {k.name}
++                  </option>
++                ))}
++            </select>
++          </label>
++          <label>
++            密钥名称
++            <input
++              maxLength={60}
++              value={keyName}
++              onChange={e => setName(e.target.value)}
++            />
++          </label>
++          <button type="button" onClick={() => setShow(!show)}>
++            {show ? '隐藏输入' : '显示输入'}
++          </button>
++          <button
++            type="button"
++            disabled={!keyId}
++            onClick={async () => {
++              if (
++                !window.confirm(
++                  '要删除这把密钥吗？使用它的用途需要重新选择密钥。'
++                )
++              )
++                return;
++              try {
++                const c = await window.commanderChannel?.(
++                  { provider, model, url, key: '', keyId, removeKey: true },
++                  lane
++                );
++                setNamed(c?.named ?? []);
++                setId('');
++                setKey('');
++                setName('');
++                setMsg('密钥已删除。');
++              } catch {
++                setMsg('删除失败，请重新打开设置。');
++              }
++            }}
++          >
++            删除选中密钥
++          </button>
++        </>
++      )}
++      {(provider === 'deepl' || isAI(provider)) && (
          <label>
            API Key
            <input
-@@ -78,6 +112,16 @@ export function CommanderChannels(): JSX.Element {
+-            type="password"
++            type={show ? 'text' : 'password'}
+             autoComplete="off"
+             value={key}
+             placeholder="留空沿用已保存的密钥"
+@@ -78,6 +327,16 @@ export function CommanderChannels(): JSX.Element {
            />
          </label>
        )}
@@ -804,22 +1786,96 @@ index 7a0218b..e008c3f 100644
        {provider !== 'local' && (
          <p>
            保存后，待翻译的消息将发给所选服务。启用前文时，支持上下文的通道也会收到前文。
-@@ -88,7 +132,10 @@ export function CommanderChannels(): JSX.Element {
+@@ -88,8 +347,26 @@ export function CommanderChannels(): JSX.Element {
          disabled={!ready}
          onClick={async () => {
            try {
 -            await window.commanderChannel?.({ provider, model, url, key });
-+            await window.commanderChannel?.(
-+              { provider, format, prompt, model, url, key },
++            const c = await window.commanderChannel?.(
++              {
++                provider,
++                format,
++                prompt,
++                model,
++                url,
++                key,
++                keyId,
++                keyName,
++                authMode,
++                addressMode,
++              },
 +              lane
 +            );
              setKey('');
++            setNamed(c?.named ?? []);
++            setId(c?.activeId ?? '');
++            setName(c?.named?.find(k => k.id === c.activeId)?.name ?? '');
++            setShow(false);
              setMsg('通道已保存。');
            } catch {
-@@ -98,6 +145,14 @@ export function CommanderChannels(): JSX.Element {
+             setMsg('保存失败，请检查地址、模型和密钥。');
+@@ -98,6 +375,72 @@ export function CommanderChannels(): JSX.Element {
        >
          保存通道
        </button>
++      <button
++        type="button"
++        disabled={busy || !ready}
++        onClick={() => void action('diagnose')}
++      >
++        检测已保存通道（固定短句 Hello）
++      </button>
++      <details>
++        <summary>本机统一通道库</summary>
++        <p>
++          网页和 Signal
++          可通过本机面板交换通道配置和密钥。先刷新，再选择要使用或保存的通道。
++        </p>
++        <button
++          type="button"
++          disabled={busy}
++          onClick={() => void action('list')}
++        >
++          刷新统一库
++        </button>
++        <button
++          type="button"
++          disabled={!synced || busy}
++          onClick={() => {
++            const id = provider === 'custom' ? 'custom:' + keyId : provider;
++            if (window.confirm('将本用途已保存的配置及密钥写入本机统一库？'))
++              void action(
++                'publish',
++                id,
++                rows.find(r => r.id === id)?.revision ?? 0
++              );
++          }}
++        >
++          将已保存通道写入统一库
++        </button>
++        {rows.map(r => (
++          <div key={r.id}>
++            {r.name} · {r.model}{' '}
++            <button
++              type="button"
++              disabled={busy}
++              onClick={() => void action('use', r.id, r.revision)}
++            >
++              用于当前用途
++            </button>
++            <button
++              type="button"
++              disabled={busy}
++              onClick={() => {
++                if (window.confirm('从本机统一库删除这个通道？'))
++                  void action('remove', r.id, r.revision);
++              }}
++            >
++              删除统一条目
++            </button>
++          </div>
++        ))}
++      </details>
 +      <details>
 +        <summary>通道使用说明</summary>
 +        <p>
@@ -831,11 +1887,54 @@ index 7a0218b..e008c3f 100644
        <span role="status">{msg}</span>
      </>
    );
+diff --git a/ts/components/CommanderLibraryPanel.dom.tsx b/ts/components/CommanderLibraryPanel.dom.tsx
+index f7fd9a7..8ffbccc 100644
+--- a/ts/components/CommanderLibraryPanel.dom.tsx
++++ b/ts/components/CommanderLibraryPanel.dom.tsx
+@@ -34,7 +34,9 @@ export function CommanderLibraryPanel({
+     <>
+       {rows.map(row => (
+         <div key={row.key}>
+-          <strong>{row.key}</strong>
++          <strong>
++            {kind === 'correction' ? JSON.parse(row.key)[2] : row.key}
++          </strong>
+           <p>{row.value}</p>
+           {kind === 'reply' && (
+             <button
+@@ -67,8 +69,15 @@ export function CommanderLibraryPanel({
+         </div>
+       ))}
+       <label>
+-        {kind === 'term' ? '原词' : '名称'}
++        {kind === 'correction'
++          ? name
++            ? JSON.parse(name)[2]
++            : '选择一条修订进行编辑'
++          : kind === 'term'
++            ? '原词'
++            : '名称'}
+         <input
++          hidden={kind === 'correction'}
+           maxLength={120}
+           value={name}
+           onChange={e => setName(e.target.value)}
+@@ -79,7 +88,9 @@ export function CommanderLibraryPanel({
+           ? '指定译法'
+           : kind === 'customer'
+             ? '跟进备注'
+-            : '回复内容'}
++            : kind === 'correction'
++              ? '修订译文'
++              : '回复内容'}
+         <textarea
+           maxLength={2000}
+           value={value}
 diff --git a/ts/components/CommanderRail.dom.tsx b/ts/components/CommanderRail.dom.tsx
-index e1583d5..dc1109d 100644
+index e1583d5..74840ba 100644
 --- a/ts/components/CommanderRail.dom.tsx
 +++ b/ts/components/CommanderRail.dom.tsx
-@@ -1,22 +1,29 @@
+@@ -1,22 +1,41 @@
  // SPDX-License-Identifier: AGPL-3.0-only
 -import { useEffect, useState, useSyncExternalStore, type JSX } from 'react';
 +import {
@@ -846,9 +1945,10 @@ index e1583d5..dc1109d 100644
 +  type JSX,
 +} from 'react';
  
++import { CommanderToolsPanel } from './CommanderToolsPanel.dom.tsx';
  import { CommanderLibraryPanel } from './CommanderLibraryPanel.dom.tsx';
  import { CommanderChannels } from './CommanderChannels.dom.tsx';
- const sections = ['翻译', '回复', '客户', '术语', 'API', '外观'] as const;
+-const sections = ['翻译', '回复', '客户', '术语', 'API', '外观'] as const;
 -const languages = {
 -  en: '英语',
 -  es: '西班牙语',
@@ -856,11 +1956,23 @@ index e1583d5..dc1109d 100644
 -  pt: '葡萄牙语',
 -  ja: '日语',
 -};
++const sections = [
++  '翻译',
++  '回复',
++  '客户',
++  '术语',
++  '修订',
++  'API',
++  '外观',
++] as const;
 +import { languages, type SendMode } from '../util/commanderSend.std.ts';
  const preferences = {
    target: 'en',
 -  automatic: false,
++  tone: 'custom',
++  routes: { draft: '', bubble: '', reverse: '', reply: '' },
 +  automatic: true,
++  autoReview: false,
 +  sendMode: 'quick' as SendMode,
 +  livePreview: true,
 +  paidPreview: false,
@@ -874,17 +1986,22 @@ index e1583d5..dc1109d 100644
    collapsed: false,
  };
  type Preferences = typeof preferences;
-@@ -26,9 +33,27 @@ function restore(): Preferences {
+@@ -25,10 +44,31 @@ function restore(): Preferences {
+   try {
      const data = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
      return {
++      tone: data.tone ?? 'custom',
++      routes: { ...preferences.routes, ...data.routes },
        target: Object.hasOwn(languages, data.target) ? data.target : 'en',
+-      history: [0, 2, 4, 8].includes(data.history) ? data.history : 0,
 +      replyHistory: [0, 2, 4, 8].includes(data.replyHistory)
 +        ? data.replyHistory
 +        : 4,
-       history: [0, 2, 4, 8].includes(data.history) ? data.history : 0,
++      history: [0, 1, 2, 3, 4, 8, 12].includes(data.history) ? data.history : 0,
        guardChinese: data.guardChinese !== false,
 -      automatic: data.automatic === true,
 +      automatic: data.automatic !== false,
++      autoReview: data.autoReview === true,
 +      sendMode:
 +        data.sendMode === 'strict' || data.sendMode === 'direct'
 +          ? data.sendMode
@@ -903,7 +2020,7 @@ index e1583d5..dc1109d 100644
        large: data.large === true,
        collapsed: data.collapsed === true,
      };
-@@ -45,7 +70,7 @@ function subscribe(listener: () => void) {
+@@ -45,7 +85,7 @@ function subscribe(listener: () => void) {
    };
  }
  window.addEventListener('storage', e => {
@@ -912,7 +2029,7 @@ index e1583d5..dc1109d 100644
      current = restore();
      listeners.forEach(l => l());
    }
-@@ -59,8 +84,27 @@ function save(changes: Partial<Preferences>) {
+@@ -59,8 +99,41 @@ function save(changes: Partial<Preferences>) {
    }
    listeners.forEach(listener => listener());
  }
@@ -928,25 +2045,85 @@ index e1583d5..dc1109d 100644
 +    return '';
 +  }
 +}
++function chatRaw(id?: string) {
++  return id
++    ? (localStorage.getItem(chatLanguagePrefix + 'prefs.' + id) ?? '{}')
++    : '{}';
++}
++function scoped(global: Preferences, id?: string): Preferences {
++  let settings: Partial<Preferences> = {};
++  try {
++    settings = JSON.parse(chatRaw(id));
++  } catch {}
++  return {
++    ...global,
++    ...settings,
++    routes: { ...global.routes, ...settings.routes },
++    target: chatLanguage(id) || global.target,
++  };
++}
 +export function currentSettings(id?: string) {
-+  const target = chatLanguage(id);
-+  return target ? { ...current, target } : current;
++  return scoped(current, id);
 +}
 +export function useCommanderSettings(id?: string): Preferences {
 +  const global = useSyncExternalStore(subscribe, () => current);
-+  const target = useSyncExternalStore(subscribe, () => chatLanguage(id));
-+  return useMemo(
-+    () => (target ? { ...global, target } : global),
-+    [global, target]
-+  );
++  const raw = useSyncExternalStore(subscribe, () => chatRaw(id)),
++    target = useSyncExternalStore(subscribe, () => chatLanguage(id));
++  return useMemo(() => scoped(global, id), [global, id, raw, target]);
  }
  export function CommanderRail({
    conversationId,
-@@ -115,7 +159,75 @@ export function CommanderRail({
+@@ -68,8 +141,37 @@ export function CommanderRail({
+   conversationId: string;
+ }): JSX.Element {
+   const prefs = useCommanderSettings();
++  const chat = useCommanderSettings(conversationId);
++  const [savedKeys, setKeys] = useState<
++    Array<{ id: string; name: string; provider: string }>
++  >([]);
++  function saveChat(change: Partial<Preferences>) {
++    try {
++      localStorage.setItem(
++        chatLanguagePrefix + 'prefs.' + conversationId,
++        JSON.stringify({ ...JSON.parse(chatRaw(conversationId)), ...change })
++      );
++      current = { ...current };
++      listeners.forEach(l => l());
++    } catch {
++      setWarning('聊天设置未保存。');
++    }
++  }
+   const [pane, setPane] = useState<(typeof sections)[number]>();
+   const [warning, setWarning] = useState('');
++  useEffect(() => {
++    let live = true;
++    if (pane === '翻译')
++      window
++        .commanderChannel?.()
++        .then(c => {
++          if (live) setKeys(c.named ?? []);
++        })
++        .catch(() => {});
++    return () => {
++      live = false;
++    };
++  }, [pane]);
+   useEffect(() => {
+     window.commanderSide?.size(Boolean(pane) && !prefs.collapsed);
+   }, [pane, prefs.collapsed]);
+@@ -115,7 +217,178 @@ export function CommanderRail({
            {pane === '翻译' ? (
              <>
                <label>
 -                发送语言
++                <input
++                  type="checkbox"
++                  checked={prefs.autoReview}
++                  onChange={e => save({ autoReview: e.target.checked })}
++                />
++                自动打开草稿译文核对
++              </label>
++              <label>
 +                发送方式
 +                <select
 +                  aria-label="发送方式"
@@ -1015,11 +2192,106 @@ index e1583d5..dc1109d 100644
 +                </select>
 +              </label>
 +              <label>
++                当前聊天语气
++                <select
++                  value={chat.tone}
++                  onChange={e => saveChat({ tone: e.target.value })}
++                >
++                  {Object.entries({
++                    custom: '跟随提示词',
++                    natural: '自然简短',
++                    formal: '商务正式',
++                    faithful: '忠实直译',
++                  }).map(([id, n]) => (
++                    <option value={id} key={id}>
++                      {n}
++                    </option>
++                  ))}
++                </select>
++              </label>
++              {(['draft', 'bubble', 'reverse', 'reply'] as const).map(l => (
++                <label key={l}>
++                  当前聊天 ·{' '}
++                  {
++                    {
++                      draft: '输入通道',
++                      bubble: '消息通道',
++                      reverse: '回翻通道',
++                      reply: '智能回复通道',
++                    }[l]
++                  }
++                  <select
++                    value={chat.routes[l]}
++                    onChange={e =>
++                      saveChat({
++                        routes: { ...chat.routes, [l]: e.target.value },
++                      })
++                    }
++                  >
++                    <option value="">沿用用途设置</option>
++                    {l !== 'reply' &&
++                      Object.entries({
++                        local: '本地混元',
++                        edge: '微软免费',
++                        google: '谷歌免费',
++                      }).map(([v, n]) => (
++                        <option value={v} key={v}>
++                          {n}
++                        </option>
++                      ))}
++                    {savedKeys.map(k => (
++                      <option value={k.id} key={k.id}>
++                        {k.name} · {k.provider}
++                      </option>
++                    ))}
++                  </select>
++                </label>
++              ))}
++              <label>
++                本聊天参考前文
++                <select
++                  value={chat.history}
++                  onChange={e => saveChat({ history: Number(e.target.value) })}
++                >
++                  {[0, 1, 2, 3, 4, 8, 12].map(n => (
++                    <option value={n} key={n}>
++                      {n} 条
++                    </option>
++                  ))}
++                </select>
++              </label>
++              <button
++                type="button"
++                onClick={() =>
++                  save({
++                    tone: chat.tone,
++                    routes: chat.routes,
++                    history: chat.history,
++                    target: chat.target,
++                  })
++                }
++              >
++                设为新聊天默认
++              </button>
++              <button
++                type="button"
++                onClick={() => {
++                  localStorage.removeItem(chatLanguagePrefix + conversationId);
++                  localStorage.removeItem(
++                    chatLanguagePrefix + 'prefs.' + conversationId
++                  );
++                  current = { ...current };
++                  listeners.forEach(l => l());
++                }}
++              >
++                恢复此聊天默认
++              </button>
++              <label>
 +                默认发送语言
                  <select
                    value={prefs.target}
                    onChange={e => save({ target: e.target.value })}
-@@ -135,6 +247,19 @@ export function CommanderRail({
+@@ -135,6 +408,19 @@ export function CommanderRail({
                  />{' '}
                  自动翻译可见气泡
                </label>
@@ -1039,8 +2311,43 @@ index e1583d5..dc1109d 100644
                <label>
                  参考前文
                  <select
-@@ -179,14 +304,50 @@ export function CommanderRail({
-               }
+@@ -159,34 +445,69 @@ export function CommanderRail({
+             </>
+           ) : pane === 'API' ? (
+             <CommanderChannels />
+-          ) : pane === '术语' || pane === '回复' || pane === '客户' ? (
++          ) : pane === '回复' || pane === '术语' ? (
++            <CommanderToolsPanel
++              key={pane + conversationId}
++              chat={conversationId}
++              phrases={pane === '回复'}
++            />
++          ) : pane === '修订' ? (
++            <CommanderLibraryPanel
++              kind="correction"
++              scope={conversationId}
++              conversationId={conversationId}
++            />
++          ) : pane === '客户' ? (
+             <CommanderLibraryPanel
+-              key={JSON.stringify([conversationId, pane, prefs.target])}
++              kind="customer"
++              scope={conversationId}
+               conversationId={conversationId}
+-              scope={
+-                pane === '术语'
+-                  ? prefs.target
+-                  : pane === '客户'
+-                    ? conversationId
+-                    : ''
+-              }
+-              kind={
+-                pane === '术语'
+-                  ? 'term'
+-                  : pane === '客户'
+-                    ? 'customer'
+-                    : 'reply'
+-              }
              />
            ) : (
 -            <label>
@@ -1098,11 +2405,275 @@ index e1583d5..dc1109d 100644
            )}
            <button type="button" onClick={() => setPane(undefined)}>
              关闭
+diff --git a/ts/components/CommanderToolsPanel.dom.tsx b/ts/components/CommanderToolsPanel.dom.tsx
+new file mode 100644
+index 0000000..59f8eae
+--- /dev/null
++++ b/ts/components/CommanderToolsPanel.dom.tsx
+@@ -0,0 +1,258 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++import { useState, type JSX } from 'react';
++import {
++  readTools,
++  saveTools,
++  type Phrase,
++  type Term,
++  type Tools,
++} from './commanderTools.dom.ts';
++import {
++  mergeProductivity,
++  exportProductivity,
++  TERM_LANGUAGES,
++} from '../util/commanderProductivity.std.js';
++export function CommanderToolsPanel({
++  chat,
++  phrases,
++}: {
++  chat: string;
++  phrases: boolean;
++}): JSX.Element {
++  const [data, setData] = useState(readTools),
++    [search, setSearch] = useState(''),
++    [msg, setMsg] = useState('');
++  const empty = () => ({
++    id: '',
++    title: '',
++    body: '',
++    group: '',
++    pinned: false,
++    source: '',
++    target: '',
++    language: 'en',
++  });
++  const [form, setForm] = useState(empty);
++  function change(update: (d: Tools) => Tools) {
++    try {
++      const next = update(readTools());
++      saveTools(next);
++      setData(next);
++      setMsg('已保存。');
++      return true;
++    } catch (e) {
++      setMsg(String(e));
++      return false;
++    }
++  }
++  function store() {
++    const id = form.id || crypto.randomUUID();
++    if (
++      change(d =>
++        phrases
++          ? {
++              ...d,
++              phrases: [...d.phrases.filter(r => r.id !== id), { ...form, id }],
++            }
++          : {
++              ...d,
++              terms: [...d.terms.filter(r => r.id !== id), { ...form, id }],
++            }
++      )
++    )
++      setForm(empty());
++  }
++  function edit(row: Phrase | Term) {
++    setForm({ ...empty(), ...row });
++  }
++  const rows = phrases
++    ? data.phrases.slice().sort((a, b) => Number(b.pinned) - Number(a.pinned))
++    : data.terms;
++  return (
++    <>
++      <label>
++        搜索
++        <input
++          type="search"
++          value={search}
++          onChange={e => setSearch(e.target.value)}
++        />
++      </label>
++      {rows
++        .filter(r =>
++          ('title' in r
++            ? [r.title, r.body, r.group]
++            : [r.source, r.target, r.language]
++          )
++            .join(' ')
++            .toLowerCase()
++            .includes(search.toLowerCase())
++        )
++        .map(r => (
++          <div key={r.id}>
++            <strong>
++              {'title' in r ? (r.pinned ? '★ ' : '') + r.title : r.source}
++            </strong>
++            <p>{'title' in r ? r.body : r.target}</p>
++            {'title' in r && (
++              <>
++                <small>{r.group}</small>
++                <button
++                  type="button"
++                  onClick={async () => {
++                    try {
++                      const ok = await window.commanderSide?.fill(chat, r.body);
++                      setMsg(
++                        ok ? '已追加到当前草稿。' : '草稿不可用，请先打开聊天。'
++                      );
++                    } catch {
++                      setMsg('填入失败。');
++                    }
++                  }}
++                >
++                  填入草稿
++                </button>
++                <button
++                  type="button"
++                  onClick={() =>
++                    change(d => ({
++                      ...d,
++                      phrases: d.phrases.map(p =>
++                        p.id === r.id ? { ...p, pinned: !p.pinned } : p
++                      ),
++                    }))
++                  }
++                >
++                  {r.pinned ? '取消置顶' : '置顶'}
++                </button>
++              </>
++            )}
++            <button type="button" onClick={() => edit(r)}>
++              编辑
++            </button>
++            <button
++              type="button"
++              onClick={() =>
++                change(d => ({
++                  ...d,
++                  phrases: d.phrases.filter(p => !phrases || p.id !== r.id),
++                  terms: d.terms.filter(p => phrases || p.id !== r.id),
++                }))
++              }
++            >
++              删除
++            </button>
++          </div>
++        ))}
++      {phrases ? (
++        <>
++          <label>
++            回复标题
++            <input
++              maxLength={80}
++              value={form.title}
++              onChange={e => setForm({ ...form, title: e.target.value })}
++            />
++          </label>
++          <label>
++            分组
++            <input
++              maxLength={40}
++              value={form.group}
++              onChange={e => setForm({ ...form, group: e.target.value })}
++            />
++          </label>
++          <label>
++            回复正文
++            <textarea
++              maxLength={8000}
++              value={form.body}
++              onChange={e => setForm({ ...form, body: e.target.value })}
++            />
++          </label>
++        </>
++      ) : (
++        <>
++          <label>
++            原词
++            <input
++              maxLength={100}
++              value={form.source}
++              onChange={e => setForm({ ...form, source: e.target.value })}
++            />
++          </label>
++          <label>
++            固定译法
++            <input
++              maxLength={160}
++              value={form.target}
++              onChange={e => setForm({ ...form, target: e.target.value })}
++            />
++          </label>
++          <label>
++            目标语言
++            <select
++              value={form.language}
++              onChange={e => setForm({ ...form, language: e.target.value })}
++            >
++              {TERM_LANGUAGES.map(([id, label]: string[]) => (
++                <option key={id} value={id}>
++                  {label}
++                </option>
++              ))}
++            </select>
++          </label>
++        </>
++      )}
++      <button type="button" onClick={store}>
++        保存{phrases ? '回复' : '术语'}
++      </button>
++      <button type="button" onClick={() => setForm(empty())}>
++        新建
++      </button>
++      <button
++        type="button"
++        onClick={() => {
++          try {
++            const url = URL.createObjectURL(
++              new Blob([exportProductivity(readTools())], {
++                type: 'application/json',
++              })
++            );
++            const a = document.createElement('a');
++            a.href = url;
++            a.download = '出海指挥舱-术语与快捷回复.json';
++            a.click();
++            setTimeout(() => URL.revokeObjectURL(url), 1000);
++          } catch (e) {
++            setMsg(String(e));
++          }
++        }}
++      >
++        导出回复与术语
++      </button>
++      <label>
++        导入回复与术语
++        <input
++          type="file"
++          accept=".json"
++          onChange={async e => {
++            const f = e.target.files?.[0];
++            e.target.value = '';
++            if (!f) return;
++            try {
++              if (f.size > 1048576) throw Error('文件超过 1 MB');
++              const r = mergeProductivity(readTools(), await f.text());
++              saveTools(r.data);
++              setData(r.data);
++              setMsg('已合并 ' + r.added + ' 条，跳过 ' + r.skipped + ' 条。');
++            } catch (err) {
++              setMsg(String(err));
++            }
++          }}
++        />
++      </label>
++      <span role="status">{msg}</span>
++    </>
++  );
++}
 diff --git a/ts/components/CommanderTranslation.dom.tsx b/ts/components/CommanderTranslation.dom.tsx
-index 4404b45..06576a5 100644
+index 4404b45..8622c0d 100644
 --- a/ts/components/CommanderTranslation.dom.tsx
 +++ b/ts/components/CommanderTranslation.dom.tsx
-@@ -1,7 +1,20 @@
+@@ -1,7 +1,21 @@
  // SPDX-License-Identifier: AGPL-3.0-only
 -import { useEffect, useEffectEvent, useRef, useState, type JSX } from 'react';
 +import {
@@ -1118,6 +2689,7 @@ index 4404b45..06576a5 100644
 +import {
 +  matches,
 +  needsTranslation,
++  variant,
 +  type Stamp,
 +} from '../util/commanderSend.std.ts';
 +import { isAI } from '../util/commanderProviders.std.ts';
@@ -1125,9 +2697,11 @@ index 4404b45..06576a5 100644
  
  import {
    correctionKey,
-@@ -13,20 +26,20 @@ type Props = {
+@@ -12,21 +26,23 @@ import {
+ type Props = {
    conversationId: string;
    messageId?: string;
++  retainTranslation?: boolean;
    read: () => string | undefined;
 -  onStart?: (source: string) => void;
 -  onCancel?: () => void;
@@ -1145,6 +2719,7 @@ index 4404b45..06576a5 100644
    conversationId,
    messageId,
 -  onCancel,
++  retainTranslation,
 +  undo,
  }: Props): JSX.Element {
 -  const settings = useCommanderSettings();
@@ -1152,8 +2727,11 @@ index 4404b45..06576a5 100644
    const target = apply ? settings.target : 'zh';
    const anchor = useRef<HTMLDivElement>(null);
    const attempted = useRef(false);
-@@ -40,17 +53,126 @@ export function CommanderTranslation({
+@@ -38,19 +54,146 @@ export function CommanderTranslation({
+     target: string;
+   }>();
    const [revision, setRevision] = useState<string>();
++  const [reviewOpen, setReviewOpen] = useState(false);
    const [back, setBack] = useState('');
    const pending = useRef(false);
 -  async function translate(): Promise<void> {
@@ -1178,8 +2756,12 @@ index 4404b45..06576a5 100644
 +      revision: readRevision?.() ?? -1,
 +      target: prefs.target,
 +      mode: prefs.sendMode,
++      variant: variant(prefs),
 +    };
 +  }
++  const replyDraft = useRef<{ text: string; rev: number } | undefined>(
++    undefined
++  );
 +  const [replies, setReplies] = useState<string[]>([]);
 +  const [replyStatus, setReplyStatus] = useState('');
 +  const [replyBusy, setReplyBusy] = useState(false);
@@ -1187,8 +2769,7 @@ index 4404b45..06576a5 100644
 +    const state = window.reduxStore.getState().conversations;
 +    const ids = state.messagesByConversation[conversationId]?.messageIds ?? [];
 +    const end = messageId ? ids.indexOf(messageId) : ids.length;
-+    return;
-+    limit && end > 0
++    return limit && end > 0
 +      ? ids
 +          .slice(Math.max(0, end - limit), end)
 +          .map(id => state.messagesLookup[id])
@@ -1214,10 +2795,22 @@ index 4404b45..06576a5 100644
 +  async function suggest() {
 +    const source = read();
 +    if (!source || !messageId || replyBusy) return;
++    const draft: {
++      conversationId: string;
++      result?: { text: string; rev: number };
++    } = { conversationId };
++    window.dispatchEvent(
++      new CustomEvent('commander-read-draft', { detail: draft })
++    );
++    replyDraft.current = draft.result;
 +    setReplies([]);
 +    setReplyBusy(true);
 +    try {
-+      const channel = await window.commanderChannel?.(undefined, 'reply');
++      const channel = await window.commanderChannel?.(
++        undefined,
++        'reply',
++        settings.routes.reply
++      );
 +      if (!mounted.current) return;
 +      if (!channel || !isAI(channel.provider)) {
 +        setReplyStatus('请先在右栏 API 的「智能回复」用途选择 AI 通道。');
@@ -1229,7 +2822,9 @@ index 4404b45..06576a5 100644
 +        'zh',
 +        '',
 +        context(settings.replyHistory),
-+        'reply'
++        'reply',
++        undefined,
++        settings.routes.reply
 +      );
 +      if (!mounted.current || read() !== source) return;
 +      const json = raw?.match(/\[[\s\S]*\]/)?.[0];
@@ -1284,7 +2879,7 @@ index 4404b45..06576a5 100644
      pending.current = true;
      setBusy(true);
      setNotice('正在翻译…');
-@@ -60,62 +182,120 @@ export function CommanderTranslation({
+@@ -60,62 +203,144 @@ export function CommanderTranslation({
        const manual = readLibrary('correction', conversationId).find(
          row => row.key === key
        );
@@ -1324,10 +2919,26 @@ index 4404b45..06576a5 100644
          (await window.commanderTranslate(
            original,
            target,
-           terminology(original, target),
+-          terminology(original, target),
 -          history
++          [
++            terminology(original, target),
++            (
++              {
++                natural: '语气自然简短',
++                formal: '语气商务正式',
++                faithful: '忠实直译',
++              } as Record<string, string>
++            )[settings.tone],
++          ]
++            .filter(Boolean)
++            .join('\n'),
 +          history,
-+          apply ? 'draft' : 'bubble'
++          apply ? 'draft' : 'bubble',
++          !apply && retainTranslation && messageId
++            ? JSON.stringify([conversationId, messageId])
++            : undefined,
++          settings.routes[apply ? 'draft' : 'bubble']
          ));
 +      if (
 +        !mounted.current ||
@@ -1345,6 +2956,7 @@ index 4404b45..06576a5 100644
 +        }
 +      }
        setPreview({ original, text, target });
++      if (apply) setReviewOpen(settings.autoReview);
        setNotice('');
      } catch {
 -      setNotice('翻译未完成，请检查右栏 API 通道设置后重试。');
@@ -1386,7 +2998,11 @@ index 4404b45..06576a5 100644
 +    )
 +      return;
 +    try {
-+      const channel = await window.commanderChannel?.(undefined, 'draft');
++      const channel = await window.commanderChannel?.(
++        undefined,
++        'draft',
++        settings.routes.draft
++      );
 +      if (
 +        mounted.current &&
 +        channel &&
@@ -1410,6 +3026,10 @@ index 4404b45..06576a5 100644
 +    };
 +    const changed = (e: Event) => {
 +      if ((e as CustomEvent).detail !== conversationId) return;
++      setReviewOpen(false);
++      setPreview(undefined);
++      setBack('');
++      setRevision(undefined);
 +      clearTimeout(timer);
 +      if (!composing)
 +        timer = setTimeout(() => {
@@ -1444,7 +3064,7 @@ index 4404b45..06576a5 100644
    const onVisible = useEffectEvent(() => {
      if (!attempted.current && !pending.current && !preview) {
        attempted.current = true;
-@@ -141,35 +321,31 @@ export function CommanderTranslation({
+@@ -141,35 +366,31 @@ export function CommanderTranslation({
        role="group"
        aria-label="本地翻译"
      >
@@ -1496,7 +3116,7 @@ index 4404b45..06576a5 100644
        </div>
        {visiblePreview && (
          <>
-@@ -217,6 +393,34 @@ export function CommanderTranslation({
+@@ -217,6 +438,75 @@ export function CommanderTranslation({
            )}
          </>
        )}
@@ -1512,7 +3132,11 @@ index 4404b45..06576a5 100644
 +              onClick={() => {
 +                const filled = !window.dispatchEvent(
 +                  new CustomEvent('commander-fill-draft', {
-+                    detail: { conversationId, text },
++                    detail: {
++                      conversationId,
++                      text,
++                      expected: replyDraft.current,
++                    },
 +                    cancelable: true,
 +                  })
 +                );
@@ -1528,22 +3152,68 @@ index 4404b45..06576a5 100644
 +          <span role="status">{replyStatus}</span>
 +        </div>
 +      )}
++      {apply && visiblePreview && (
++        <>
++          <button type="button" onClick={() => setReviewOpen(!reviewOpen)}>
++            译文核对
++          </button>
++          {reviewOpen && (
++            <section aria-label="译文核对">
++              <strong>原文</strong>
++              <p>{visiblePreview.original}</p>
++              <strong>译文</strong>
++              <p>{visiblePreview.text}</p>
++              {back && (
++                <>
++                  <strong>中文回翻</strong>
++                  <p>{back}</p>
++                </>
++              )}
++              <button
++                type="button"
++                onClick={async () => {
++                  try {
++                    await navigator.clipboard.writeText(visiblePreview.text);
++                    setNotice('已复制译文。');
++                  } catch {
++                    setNotice('复制失败。');
++                  }
++                }}
++              >
++                复制译文
++              </button>
++              <button type="button" onClick={() => setReviewOpen(false)}>
++                完成核对
++              </button>
++            </section>
++          )}
++        </>
++      )}
        {apply && visiblePreview && (
          <button
            type="button"
-@@ -226,7 +430,10 @@ export function CommanderTranslation({
+@@ -224,11 +514,18 @@ export function CommanderTranslation({
+           onClick={async () => {
+             setBusy(true);
              try {
++              const source = stampNow();
                const out = await window.commanderTranslate?.(
                  visiblePreview.text,
 -                'zh'
 +                'zh',
 +                '',
 +                '',
-+                'reverse'
++                'reverse',
++                undefined,
++                settings.routes.reverse
                );
-               setBack(out || '回翻未完成');
+-              setBack(out || '回翻未完成');
++              if (mounted.current && matches(source, stampNow()))
++                setBack(out || '回翻未完成');
              } catch {
-@@ -240,20 +447,16 @@ export function CommanderTranslation({
+               setBack('回翻未完成，请重试。');
+             } finally {
+@@ -240,20 +537,16 @@ export function CommanderTranslation({
          </button>
        )}
        {apply && visiblePreview && back && <p>{back}</p>}
@@ -1569,7 +3239,7 @@ index 4404b45..06576a5 100644
        )}
      </div>
 diff --git a/ts/components/CompositionArea.dom.tsx b/ts/components/CompositionArea.dom.tsx
-index f25840e..02f72e4 100644
+index f25840e..7aaadbc 100644
 --- a/ts/components/CompositionArea.dom.tsx
 +++ b/ts/components/CompositionArea.dom.tsx
 @@ -11,7 +11,8 @@ import {
@@ -1577,7 +3247,7 @@ index f25840e..02f72e4 100644
    type JSX,
  } from 'react';
 -import { useCommanderSettings } from './CommanderRail.dom.tsx';
-+import { matches, SendFlow, type Stamp } from '../util/commanderSend.std.ts';
++import { matches, SendFlow, variant,type Stamp } from '../util/commanderSend.std.ts';
 +import { useCommanderSettings, currentSettings } from './CommanderRail.dom.tsx';
  import { CommanderTranslation } from './CommanderTranslation.dom.tsx';
  import classNames from 'classnames';
@@ -1593,7 +3263,40 @@ index f25840e..02f72e4 100644
    const inputApiRef = useRef<InputApi | null>(null);
    useEffect(() => {
      if (
-@@ -450,7 +451,7 @@ export const CompositionArea = memo(function CompositionArea({
+@@ -400,21 +401,28 @@ export const CompositionArea = memo(function CompositionArea({
+     function fill(event: Event) {
+       const { detail } = event as CustomEvent<{
+         conversationId: string;
+-        text: string;
++        text: string; append?:boolean;expected?:{text:string;rev:number};
+       }>;
+       const editor = inputApiRef.current;
+       if (
+         detail?.conversationId !== conversationId ||
+         typeof detail.text !== 'string' ||
+         !editor ||
+-        editor.readPlainDraft() !== ''
++        typeof editor.readPlainDraft() !== 'string' || (!detail.append && (detail.expected ? detail.expected.rev!==editor.draftRevision() || detail.expected.text!==editor.readPlainDraft() : editor.readPlainDraft()!==''))
+       )
+         return;
+-      editor.setContents(detail.text, [], true);
++      const original=detail.append?(editor.readPlainDraft()??''):'';
++      const next=original+(original&&!original.endsWith('\n')?'\n':'')+detail.text;
++      if(next.length>12000)return;
++      editor.setContents(next, [], true);
++      if(editor.readPlainDraft()!==next)return;
+       event.preventDefault();
+     }
++    function inspect(e:Event){const d=(e as CustomEvent).detail;const editor=inputApiRef.current;
++      if(d?.conversationId===conversationId && editor){const text=editor.readPlainDraft();if(typeof text==='string')d.result={text,rev:editor.draftRevision()};}}
++    window.addEventListener('commander-read-draft',inspect);
+     window.addEventListener('commander-fill-draft', fill);
+-    return () => window.removeEventListener('commander-fill-draft', fill);
++    return () => {window.removeEventListener('commander-fill-draft', fill);window.removeEventListener('commander-read-draft',inspect);};
+   }, [
+     conversationId,
+     isDisabled,
+@@ -450,7 +458,7 @@ export const CompositionArea = memo(function CompositionArea({
      (draftEditMessage == null && draftAttachments.length !== 0);
  
    // Draft attachments should finish loading
@@ -1602,7 +3305,7 @@ index f25840e..02f72e4 100644
      canSend = false;
    }
  
-@@ -460,23 +461,34 @@ export const CompositionArea = memo(function CompositionArea({
+@@ -460,23 +468,34 @@ export const CompositionArea = memo(function CompositionArea({
        bodyRanges: DraftBodyRanges,
        timestamp: number
      ): boolean => {
@@ -1634,7 +3337,7 @@ index f25840e..02f72e4 100644
 +          revision: editor.draftRevision(),
 +          chat: conversationId,
 +          target: prefs.target,
-+          mode: prefs.sendMode,
++          mode: prefs.sendMode,variant:variant(prefs),
 +        };
 +        const action = flow.current.decide(stamp, prefs.guardChinese);
 +        if (action !== 'send') {
@@ -1650,7 +3353,7 @@ index f25840e..02f72e4 100644
        if (editedMessageId) {
          sendEditedMessage(conversationId, {
            bodyRanges,
-@@ -501,7 +513,7 @@ export const CompositionArea = memo(function CompositionArea({
+@@ -501,7 +520,7 @@ export const CompositionArea = memo(function CompositionArea({
      },
      [
        conversationId,
@@ -1659,7 +3362,7 @@ index f25840e..02f72e4 100644
        canSend,
        draftAttachments,
        editedMessageId,
-@@ -704,7 +716,7 @@ export const CompositionArea = memo(function CompositionArea({
+@@ -704,7 +723,7 @@ export const CompositionArea = memo(function CompositionArea({
    ]);
  
    const handleToggleLarge = useCallback(() => {
@@ -1668,7 +3371,7 @@ index f25840e..02f72e4 100644
    }, [setLarge]);
  
    const shouldShowMicrophone =
-@@ -1016,7 +1028,7 @@ export const CompositionArea = memo(function CompositionArea({
+@@ -1016,7 +1035,7 @@ export const CompositionArea = memo(function CompositionArea({
      }
      event.preventDefault();
      event.stopPropagation();
@@ -1677,7 +3380,7 @@ index f25840e..02f72e4 100644
    });
  
    const onEditLastMessageShortcut = useEffectEvent((event: KeyboardEvent) => {
-@@ -1399,7 +1411,7 @@ export const CompositionArea = memo(function CompositionArea({
+@@ -1399,7 +1418,7 @@ export const CompositionArea = memo(function CompositionArea({
                onAddAttachment={launchFilePicker}
                onClickAttachment={maybeEditAttachment}
                onClose={() => onClearAttachments(conversationId)}
@@ -1686,7 +3389,7 @@ index f25840e..02f72e4 100644
                  removeAttachment(conversationId, attachment);
                }}
              />
-@@ -1420,13 +1432,38 @@ export const CompositionArea = memo(function CompositionArea({
+@@ -1420,13 +1439,38 @@ export const CompositionArea = memo(function CompositionArea({
                key={JSON.stringify([conversationId, sendCounter])}
                conversationId={conversationId}
                read={() => inputApiRef.current?.readPlainDraft()}
@@ -1715,7 +3418,7 @@ index f25840e..02f72e4 100644
 +                    revision: editor.draftRevision(),
 +                    chat: conversationId,
 +                    target: now.target,
-+                    mode: now.sendMode,
++                    mode: now.sendMode,variant:variant(now),
 +                  })
 +                )
 +                  return false;
@@ -1819,6 +3522,232 @@ index 7b00707..a065d5a 100644
              if (!element) {
                return;
              }
+diff --git a/ts/components/commanderLibrary.dom.ts b/ts/components/commanderLibrary.dom.ts
+index be94df6..f61143c 100644
+--- a/ts/components/commanderLibrary.dom.ts
++++ b/ts/components/commanderLibrary.dom.ts
+@@ -1,3 +1,4 @@
++import { matchedTerms } from '../util/commanderProductivity.std.js';
+ // SPDX-License-Identifier: AGPL-3.0-only
+ export type LibraryKind = 'reply' | 'term' | 'customer' | 'correction';
+ type Row = { key: string; value: string };
+@@ -38,6 +39,22 @@ export function correctionKey(
+   return JSON.stringify([lane, target, text]);
+ }
+ export function terminology(text: string, target: string): string {
++  const raw = localStorage.getItem('commander.productivity.v1');
++  if (raw) {
++    const tools = JSON.parse(raw);
++    const to = target === 'zh' ? 'zh-CN' : target;
++    const matches = matchedTerms(tools, text, to);
++    if (
++      matches.length ||
++      ['en', 'zh-CN', 'ja', 'ko', 'es', 'fr', 'de', 'pt', 'ru'].includes(to)
++    )
++      return matches
++        .map(
++          (r: { source: string; target: string }) => r.source + ' → ' + r.target
++        )
++        .join('\n')
++        .slice(0, 1200);
++  }
+   return readLibrary('term', target)
+     .filter(row => text.includes(row.key))
+     .slice(0, 12)
+diff --git a/ts/components/commanderTools.dom.ts b/ts/components/commanderTools.dom.ts
+new file mode 100644
+index 0000000..b164dc2
+--- /dev/null
++++ b/ts/components/commanderTools.dom.ts
+@@ -0,0 +1,65 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++import { normalizeProductivity } from '../util/commanderProductivity.std.js';
++import { readLibrary } from './commanderLibrary.dom.ts';
++export type Phrase = {
++  id: string;
++  title: string;
++  body: string;
++  group: string;
++  pinned: boolean;
++};
++export type Term = {
++  id: string;
++  source: string;
++  target: string;
++  language: string;
++};
++export type Tools = { phrases: Phrase[]; terms: Term[]; autoReview: boolean };
++const key = 'commander.productivity.v1';
++export function readTools(): Tools {
++  const raw = localStorage.getItem(key);
++  if (raw) return normalizeProductivity(JSON.parse(raw));
++  // Keep existing libraries intact. Continue to use oversized legacy rows from the original library.
++  const phrases = readLibrary('reply')
++    .filter(r => r.key.length <= 80 && r.value.length <= 8000)
++    .slice(0, 200)
++    .map(r => ({
++      id: crypto.randomUUID(),
++      title: r.key,
++      body: r.value,
++      group: '',
++      pinned: false,
++    }));
++  const terms: Term[] = [];
++  for (const language of [
++    'en',
++    'zh-CN',
++    'ja',
++    'ko',
++    'es',
++    'fr',
++    'de',
++    'pt',
++    'ru',
++    '*',
++  ]) {
++    for (const r of readLibrary(
++      'term',
++      language === 'zh-CN' ? 'zh' : language
++    )) {
++      if (r.key.length <= 100 && r.value.length <= 160 && terms.length < 300)
++        terms.push({
++          id: crypto.randomUUID(),
++          source: r.key,
++          target: r.value,
++          language,
++        });
++    }
++  }
++  const value = normalizeProductivity({ terms, phrases });
++  localStorage.setItem(key, JSON.stringify(value));
++  return value;
++}
++export function saveTools(value: Tools) {
++  localStorage.setItem(key, JSON.stringify(normalizeProductivity(value)));
++}
+diff --git a/ts/components/conversation/Message.dom.tsx b/ts/components/conversation/Message.dom.tsx
+index f8415b5..3335b6e 100644
+--- a/ts/components/conversation/Message.dom.tsx
++++ b/ts/components/conversation/Message.dom.tsx
+@@ -2446,6 +2446,7 @@ export class Message extends PureComponent<Props, State> {
+               key={JSON.stringify([id, text])}
+               conversationId={this.props.conversationId}
+               messageId={id}
++              retainTranslation={!this.props.expirationLength && !this.props.expirationTimestamp}
+               read={() => text}
+             />
+           )}
+diff --git a/ts/util/commanderCustom.std.js b/ts/util/commanderCustom.std.js
+new file mode 100644
+index 0000000..0973729
+--- /dev/null
++++ b/ts/util/commanderCustom.std.js
+@@ -0,0 +1,73 @@
++// Shared with the web translation provider adapter.
++const CUSTOM_PROTOCOLS=[['chat','OpenAI 兼容 · Chat Completions'],['responses','OpenAI 兼容 · Responses'],['anthropic','Claude 兼容 · Messages'],['gemini','Gemini · GenerateContent']];
++const NEW_CUSTOM_CHANNEL='__new_custom_channel__';
++const isCustomProvider=id=>typeof id==='string'&&/^custom:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id);
++function customProviderOptions(profiles){return Object.entries(profiles||{}).filter(([id])=>isCustomProvider(id)).map(([id,p])=>[id,String(p?.name||'自定义通道').slice(0,60)]);}
++function newCustomProfile(profiles){const rows=customProviderOptions(profiles),names=new Set(rows.map(x=>x[1]));let n=rows.length+1;while(names.has('自定义通道 '+n))n++;return{id:'custom:'+crypto.randomUUID(),profile:{name:'自定义通道 '+n,baseUrl:'',apiFormat:'chat',authMode:'auto',key:'',model:''}};}
++function normalizeCustomProfile(id,p={}){
++ if(!isCustomProvider(id)||!p||typeof p!=='object')throw Error('自定义通道标识无效');
++ const name=typeof p.name==='string'?p.name.trim():'';if(!name||name.length>60)throw Error('请填写 1–60 个字符的通道名称');
++ const apiFormat=p.apiFormat||'chat';if(!CUSTOM_PROTOCOLS.some(([v])=>v===apiFormat))throw Error('请选择支持的接口协议');
++ const authMode=p.authMode||'auto';if(!['auto','bearer','api-key','x-api-key','x-goog-api-key','none'].includes(authMode))throw Error('认证类型无效');
++ if(typeof p.key!=='string'||p.key.length>4096||/[\r\n\u0000]/.test(p.key))throw Error('API Key 格式无效');const key=p.key.trim();
++ if(['bearer','api-key','x-api-key','x-goog-api-key'].includes(authMode)&&!key)throw Error('当前认证类型需要填写 API Key');
++ let model=typeof p.model==='string'?p.model.trim():'';if(apiFormat==='gemini')model=model.replace(/^models\//,'');
++ if(!model||model.length>200||/[\s\u0000-\u001f\u007f]/u.test(model)||model.includes('://'))throw Error('请填写有效的模型 ID，不能包含空格或接口网址');
++ if(typeof p.baseUrl!=='string'||p.baseUrl.length>2000)throw Error('请填写有效的接口地址');
++ const addressMode=p.addressMode||'auto';if(!['auto','full'].includes(addressMode))throw Error('地址类型无效');
++ const baseUrl=p.baseUrl.trim();const url=customEndpoint(baseUrl,apiFormat,model,addressMode);
++ return{provider:id,name,baseUrl,addressMode,apiFormat,authMode,key,model,url};
++}
++function validateCustomURL(value){
++ let url;try{url=new URL(value);}catch{throw Error('接口地址须为完整的 HTTPS 网址');}
++ if(url.protocol!=='https:'||url.username||url.password||url.hash||url.href.length>2400)throw Error('自定义接口须使用 HTTPS，地址中不能包含账号、密码或片段');
++ const host=url.hostname.toLowerCase().replace(/^\[|\]$/g,'');
++ if(!host.includes('.')||host.endsWith('.')||host.endsWith('.localhost')||host.endsWith('.local')||host.endsWith('.internal')||host.endsWith('.lan')||host.includes(':'))throw Error('请使用可公开访问的 HTTPS 接口域名');
++ if(/^\d+\.\d+\.\d+\.\d+$/.test(host))throw Error('自定义接口请填写域名地址');
++ for(const [k,v]of url.searchParams)if(k!=='api-version'||!/^[-\w.]{1,100}$/.test(v))throw Error('地址查询参数仅支持 api-version，请将 API Key 填入密钥栏');
++ return url;
++}
++function customEndpoint(base,protocol,model,addressMode='auto'){
++ const u=validateCustomURL(base),p=u.pathname.replace(/\/+$/,'');
++ if(addressMode==='full'&&protocol!=='gemini'){if(!p)throw Error('完整接口地址需要包含接口路径');return u.href;}
++ const endings={chat:'/chat/completions',responses:'/responses',anthropic:'/messages'};
++ const known=/\/(?:chat\/completions|responses|messages)$|:generateContent$/;
++ if(known.test(p)){
++  if(protocol==='gemini'){if(!/:generateContent$/.test(p))throw Error('接口地址与 Gemini 协议不一致');}
++  else if(!p.endsWith(endings[protocol]))throw Error('接口地址与所选协议不一致');
++ }else if(protocol==='gemini'){
++  u.pathname=(p||'/v1beta')+(/\/models$/.test(p)?'':'/models')+'/'+encodeURIComponent(model)+':generateContent';
++ }else{
++  u.pathname=(p?( /\/v\d+(?:beta)?$/.test(p)?p:p+'/v1'):'/v1')+endings[protocol];
++ }
++ // A full Gemini URL always follows the selected model rather than a stale pasted ID.
++ if(protocol==='gemini'&&/:generateContent$/.test(p))u.pathname=p.replace(/\/[^/]+:generateContent$/,'/'+encodeURIComponent(model)+':generateContent');
++ return u.href;
++}
++function customHeaders(profile){
++ const h={'Content-Type':'application/json'};
++ if(profile.apiFormat==='anthropic')h['anthropic-version']='2023-06-01';
++ if(!profile.key||profile.authMode==='none')return h;
++ if(['api-key','x-api-key','x-goog-api-key'].includes(profile.authMode))h[profile.authMode]=profile.key;
++ else if(profile.authMode==='bearer'||['chat','responses'].includes(profile.apiFormat))h.Authorization='Bearer '+profile.key;
++ else if(profile.apiFormat==='anthropic')h['x-api-key']=profile.key;
++ else h['x-goog-api-key']=profile.key;
++ return h;
++}
++function buildCustomRequest(profile,system,user){
++ const p=normalizeCustomProfile(profile.provider,profile);let body;
++ if(p.apiFormat==='responses')body={model:p.model,instructions:system,input:user,store:false,stream:false};
++ else if(p.apiFormat==='anthropic')body={model:p.model,max_tokens:4096,system,messages:[{role:'user',content:user}],stream:false};
++ else if(p.apiFormat==='gemini')body={systemInstruction:{parts:[{text:system}]},contents:[{role:'user',parts:[{text:user}]}]};
++ else body={model:p.model,messages:[{role:'system',content:system},{role:'user',content:user}],stream:false};
++ return{method:'POST',url:p.url,headers:customHeaders(p),data:JSON.stringify(body),customChannel:p.provider};
++}
++function extractCustomText(data,protocol){
++ if(data?.status==='incomplete'||data?.stop_reason==='max_tokens'||data?.candidates?.[0]?.finishReason==='MAX_TOKENS'||data?.choices?.[0]?.finish_reason==='length')throw Error('模型输出未完成，请重试或更换模型');
++ if(protocol==='responses')return data?.output?.filter(x=>x.type==='message'&&x.role==='assistant').flatMap(x=>x.content||[]).filter(x=>x.type==='output_text').map(x=>x.text||'').join('\n');
++ if(protocol==='anthropic')return data?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n');
++ if(protocol==='gemini')return data?.candidates?.[0]?.content?.parts?.filter(x=>!x.thought).map(x=>x.text||'').join('');
++ const content=data?.choices?.[0]?.message?.content;return Array.isArray(content)?content.filter(x=>x.type==='text'||x.type==='output_text').map(x=>x.text||'').join('\n'):content;
++}
++
++export {CUSTOM_PROTOCOLS,normalizeCustomProfile,buildCustomRequest,extractCustomText};
+diff --git a/ts/util/commanderProductivity.std.js b/ts/util/commanderProductivity.std.js
+new file mode 100644
+index 0000000..ae1e97d
+--- /dev/null
++++ b/ts/util/commanderProductivity.std.js
+@@ -0,0 +1,26 @@
++// Shared with the web translation toolbox.
++const PRODUCTIVITY_LIMITS={phrases:200,terms:300,bytes:1048576};
++const TERM_LANGUAGES=[['en','英语'],['zh-CN','简体中文'],['ja','日语'],['ko','韩语'],['es','西班牙语'],['fr','法语'],['de','德语'],['pt','葡萄牙语'],['ru','俄语'],['*','所有目标语言']];
++const prodText=(v,max,label,optional=false)=>{if(typeof v!=='string'||v.length>max||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(v)||(!optional&&!v.trim()))throw Error(label+'格式无效，最多 '+max+' 个字符');return v.trim();};
++function normalizeProductivity(value={}){
++ if(!value||typeof value!=='object'||Array.isArray(value))throw Error('工具数据格式无效');
++ const phrases=value.phrases??[],terms=value.terms??[],ids=new Set();
++ if(!Array.isArray(phrases)||!Array.isArray(terms)||phrases.length>200||terms.length>300)throw Error('最多 200 条回复和 300 条术语');
++ const id=(r,kind)=>{const s=prodText(r?.id,100,'标识');if(!/^[\w-]+$/.test(s)||ids.has(kind+s))throw Error('重复或无效标识');ids.add(kind+s);return s;};
++ const out={version:1,autoReview:value.autoReview===true,phrases:phrases.map(r=>({id:id(r,'p'),title:prodText(r.title,80,'标题'),body:prodText(r.body,8000,'正文'),group:prodText(r.group??'',40,'分组',true),pinned:r.pinned===true})),terms:terms.map(r=>{if(!TERM_LANGUAGES.some(([v])=>v===r.language))throw Error('术语语言无效');return{id:id(r,'t'),source:prodText(r.source,100,'原词'),target:prodText(r.target,160,'译法'),language:r.language};})};
++ if(new TextEncoder().encode(JSON.stringify(out)).length>1048576)throw Error('工具数据超过 1 MB');return out;
++}
++function exportProductivity(value){const p=normalizeProductivity(value);return JSON.stringify({format:'beyond-translation-tools',version:1,phrases:p.phrases,terms:p.terms},null,2);}
++function mergeProductivity(current,raw){
++ const out=normalizeProductivity(current);if(typeof raw!=='string'||new TextEncoder().encode(raw).length>1048576)throw Error('请选择不超过 1 MB 的工具备份');
++ let data;try{data=JSON.parse(raw);}catch{throw Error('备份不是有效 JSON');}
++ if(data?.format!=='beyond-translation-tools'||data.version!==1||!Array.isArray(data.phrases)||!Array.isArray(data.terms))throw Error('这不是出海指挥舱的术语 / 快捷回复备份文件');const incoming=normalizeProductivity(data);let added=0,skipped=0;
++ for(const kind of ['phrases','terms']){const key=r=>JSON.stringify(kind==='phrases'?[r.title,r.body,r.group]:[r.source.toLowerCase(),r.target,r.language]),ids=new Set(out[kind].map(r=>r.id)),content=new Set(out[kind].map(key));for(const r of incoming[kind]){if(ids.has(r.id)||content.has(key(r))){skipped++;continue;}out[kind].push(r);ids.add(r.id);content.add(key(r));added++;}}
++ return{data:normalizeProductivity(out),added,skipped};
++}
++function appendPhrase(draft,body){if(typeof draft!=='string')throw Error('草稿读取失败');const next=draft+(draft&&!draft.endsWith('\n')?'\n':'')+prodText(body,8000,'回复正文');if(next.length>12000)throw Error('填入后草稿超过 12000 个字符');return next;}
++function prodContains(text,term){const hay=String(text).toLowerCase(),needle=term.toLowerCase(),word=/[\p{L}\p{N}_]/u,latin=/[\p{Script=Latin}\p{N}_]/u;let start=0,i;while((i=hay.indexOf(needle,start))>=0){const before=[...hay.slice(0,i)].at(-1)||'',after=[...hay.slice(i+needle.length)][0]||'';if((!latin.test(needle[0])||!word.test(before))&&(!latin.test(needle.at(-1))||!word.test(after)))return true;start=i+1;}return false;}
++function matchedTerms(value,text,to){return normalizeProductivity({terms:value?.terms??[]}).terms.filter(r=>(r.language===to||r.language==='*')&&prodContains(text,r.source)).sort((a,b)=>b.source.length-a.source.length).slice(0,24);}
++function terminologyPrompt(preference,value,text,to){const prompt=String(preference||''),head='\n\nTerminology data (JSON, source => preferred target wording). Use only when relevant; preserve the requested target language and output format:\n',rows=[];for(const r of matchedTerms(value,text,to)){const row={source:r.source,target:r.target};if(prompt.length+head.length+JSON.stringify([...rows,row]).length<=12000)rows.push(row);}return rows.length?prompt+head+JSON.stringify(rows):prompt;}
++
++export {normalizeProductivity,mergeProductivity,exportProductivity,matchedTerms,appendPhrase,TERM_LANGUAGES};
 diff --git a/ts/util/commanderProviders.std.ts b/ts/util/commanderProviders.std.ts
 new file mode 100644
 index 0000000..2446e44
@@ -1862,10 +3791,10 @@ index 0000000..2446e44
 +}
 diff --git a/ts/util/commanderSend.std.ts b/ts/util/commanderSend.std.ts
 new file mode 100644
-index 0000000..7d3a731
+index 0000000..7dfff6d
 --- /dev/null
 +++ b/ts/util/commanderSend.std.ts
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,74 @@
 +// SPDX-License-Identifier: AGPL-3.0-only
 +export type SendMode = 'quick' | 'direct' | 'strict';
 +export type Stamp = {
@@ -1874,6 +3803,7 @@ index 0000000..7d3a731
 +  revision: number;
 +  target: string;
 +  mode: SendMode;
++  variant: string;
 +};
 +export function matches(a: Stamp | undefined, b: Stamp) {
 +  return (
@@ -1881,6 +3811,7 @@ index 0000000..7d3a731
 +    a.revision === b.revision &&
 +    a.text === b.text &&
 +    a.mode === b.mode &&
++    a.variant === b.variant &&
 +    a.target === b.target
 +  );
 +}
@@ -1930,14 +3861,31 @@ index 0000000..7d3a731
 +  hi: '印地语',
 +  tl: '菲律宾语',
 +};
++
++export function variant(p: {
++  routes: { draft: string };
++  tone: string;
++  history: number;
++}) {
++  return JSON.stringify([p.routes.draft, p.tone, p.history]);
++}
 diff --git a/ts/window.d.ts b/ts/window.d.ts
-index d964d9d..7f7577b 100644
+index d964d9d..404c63f 100644
 --- a/ts/window.d.ts
 +++ b/ts/window.d.ts
-@@ -168,16 +168,19 @@ declare global {
+@@ -162,22 +162,28 @@ declare global {
+     getSocketStatus: () => SocketStatuses;
+     commanderScope?: (id: string) => void;
+     commanderSide?: {
++      channelAction:(lane:string,action:string,id:string,revision:number)=>Promise<{note:string;rows:Array<{id:string;name:string;model:string;revision:number}>}>;
++      cache: (action:string)=>Promise<{enabled:boolean;count:number;note:string}>;
+       onScope: (callback: (id: string) => void) => void;
+       onNoRoom: (callback: () => void) => () => void;
+       size: (wide: boolean) => void;
        fill: (id: string, text: string) => Promise<boolean>;
      };
      commanderChannel?: (value?: {
++      authMode?:string;addressMode?:string;keyId?:string;keyName?:string;removeKey?:boolean;
 +      prompt?: string;
 +      format?: string;
        provider: string;
@@ -1945,22 +3893,22 @@ index d964d9d..7f7577b 100644
        url: string;
        key: string;
 -    }) => Promise<{ provider: string; model: string; url: string }>;
-+    }, lane?: string) => Promise<{ provider: string; model: string; url: string; format?:string; prompt?: string }>;
++    }, lane?: string,route?:string) => Promise<{ provider: string; model: string; url: string; format?:string; prompt?: string;authMode?:string;addressMode?:string;activeId?:string;named?:Array<{id:string;provider:string;name:string;url:string;model:string;format:string;authMode?:string;addressMode?:string}> }>;
      commanderTranslate?: (
        text: string,
        target: string,
        terms?: string,
 -      history?: string
 +      history?: string,
-+      lane?: string
++      lane?: string, cacheScope?: string,route?:string
      ) => Promise<string>;
      getTitle: () => string;
      waitForEmptyEventQueue: () => Promise<void>;
 diff --git a/ts/windows/commander/preload.preload.ts b/ts/windows/commander/preload.preload.ts
-index ad8d1d7..37bb1e6 100644
+index ad8d1d7..e1d9d3b 100644
 --- a/ts/windows/commander/preload.preload.ts
 +++ b/ts/windows/commander/preload.preload.ts
-@@ -1,7 +1,7 @@
+@@ -1,9 +1,11 @@
  // SPDX-License-Identifier: AGPL-3.0-only
  import { contextBridge, ipcRenderer as ipc } from 'electron';
 -contextBridge.exposeInMainWorld('commanderChannel', (value?: unknown) =>
@@ -1969,21 +3917,37 @@ index ad8d1d7..37bb1e6 100644
 +  ipc.invoke('commander:rail-config', value, lane)
  );
  contextBridge.exposeInMainWorld('commanderSide', {
++  channelAction:(lane:string,action:string,id:string,revision:number)=>ipc.invoke('commander:channel-action',lane,action,id,revision),
++  cache: (action:string) => ipc.invoke('commander:cache',action),
    onScope: (callback: (id: string) => void) =>
+     ipc.on('commander:scope', (_e, id) => callback(id)) && undefined,
+   onNoRoom: (callback: () => void) => {
 diff --git a/ts/windows/main/phase1-ipc.preload.ts b/ts/windows/main/phase1-ipc.preload.ts
-index 8a15837..e9e7a63 100644
+index 8a15837..c846618 100644
 --- a/ts/windows/main/phase1-ipc.preload.ts
 +++ b/ts/windows/main/phase1-ipc.preload.ts
-@@ -71,9 +71,9 @@ if (process.env.BEYOND_SIGNAL_ACCOUNT) {
+@@ -63,17 +63,17 @@ window.ConversationController = new ConversationController();
+ window.platform = process.platform;
+ if (process.env.BEYOND_SIGNAL_ACCOUNT) {
+   window.commanderScope = id => ipc.send('commander:scope', id);
+-  ipc.on('commander:fill', (_event, conversationId, text) =>
+-    window.dispatchEvent(
++  ipc.on('commander:fill', (_event, conversationId, text, seq) =>
++    ipc.send('commander:filled',seq,!window.dispatchEvent(
+       new CustomEvent('commander-fill-draft', {
+-        detail: { conversationId, text },
++        detail: { conversationId, text, append:true },
+         cancelable: true,
        })
-     )
+-    )
++    ))
    );
 -  window.commanderChannel = value => ipc.invoke('commander:channel', value);
 -  window.commanderTranslate = (text, target, terms, history) =>
 -    ipc.invoke('commander:translate', text, target, terms, history);
-+  window.commanderChannel = (value, lane) => ipc.invoke('commander:channel', value, lane);
-+  window.commanderTranslate = (text, target, terms, history, lane) =>
-+    ipc.invoke('commander:translate', text, target, terms, history, lane);
++  window.commanderChannel = (value, lane,route) => ipc.invoke('commander:channel', value, lane,route);
++  window.commanderTranslate = (text, target, terms, history, lane, cacheScope,route) =>
++    ipc.invoke('commander:translate', text, target, terms, history, lane, cacheScope,route);
  }
  window.getTitle = () => title;
  window.getAppInstance = () => config.appInstance;
