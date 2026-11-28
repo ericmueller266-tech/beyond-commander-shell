@@ -1931,10 +1931,10 @@ index f7fd9a7..8ffbccc 100644
            maxLength={2000}
            value={value}
 diff --git a/ts/components/CommanderRail.dom.tsx b/ts/components/CommanderRail.dom.tsx
-index e1583d5..74840ba 100644
+index e1583d5..c8fcf81 100644
 --- a/ts/components/CommanderRail.dom.tsx
 +++ b/ts/components/CommanderRail.dom.tsx
-@@ -1,22 +1,41 @@
+@@ -1,22 +1,42 @@
  // SPDX-License-Identifier: AGPL-3.0-only
 -import { useEffect, useState, useSyncExternalStore, type JSX } from 'react';
 +import {
@@ -1973,6 +1973,7 @@ index e1583d5..74840ba 100644
 +  routes: { draft: '', bubble: '', reverse: '', reply: '' },
 +  automatic: true,
 +  autoReview: false,
++  autoReverse: true,
 +  sendMode: 'quick' as SendMode,
 +  livePreview: true,
 +  paidPreview: false,
@@ -1986,7 +1987,7 @@ index e1583d5..74840ba 100644
    collapsed: false,
  };
  type Preferences = typeof preferences;
-@@ -25,10 +44,31 @@ function restore(): Preferences {
+@@ -25,10 +45,32 @@ function restore(): Preferences {
    try {
      const data = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
      return {
@@ -2002,6 +2003,7 @@ index e1583d5..74840ba 100644
 -      automatic: data.automatic === true,
 +      automatic: data.automatic !== false,
 +      autoReview: data.autoReview === true,
++      autoReverse: data.autoReverse !== false,
 +      sendMode:
 +        data.sendMode === 'strict' || data.sendMode === 'direct'
 +          ? data.sendMode
@@ -2020,7 +2022,7 @@ index e1583d5..74840ba 100644
        large: data.large === true,
        collapsed: data.collapsed === true,
      };
-@@ -45,7 +85,7 @@ function subscribe(listener: () => void) {
+@@ -45,7 +87,7 @@ function subscribe(listener: () => void) {
    };
  }
  window.addEventListener('storage', e => {
@@ -2029,7 +2031,7 @@ index e1583d5..74840ba 100644
      current = restore();
      listeners.forEach(l => l());
    }
-@@ -59,8 +99,41 @@ function save(changes: Partial<Preferences>) {
+@@ -59,8 +101,41 @@ function save(changes: Partial<Preferences>) {
    }
    listeners.forEach(listener => listener());
  }
@@ -2073,7 +2075,7 @@ index e1583d5..74840ba 100644
  }
  export function CommanderRail({
    conversationId,
-@@ -68,8 +141,37 @@ export function CommanderRail({
+@@ -68,8 +143,37 @@ export function CommanderRail({
    conversationId: string;
  }): JSX.Element {
    const prefs = useCommanderSettings();
@@ -2111,11 +2113,19 @@ index e1583d5..74840ba 100644
    useEffect(() => {
      window.commanderSide?.size(Boolean(pane) && !prefs.collapsed);
    }, [pane, prefs.collapsed]);
-@@ -115,7 +217,178 @@ export function CommanderRail({
+@@ -115,7 +219,186 @@ export function CommanderRail({
            {pane === '翻译' ? (
              <>
                <label>
 -                发送语言
++                <input
++                  type="checkbox"
++                  checked={prefs.autoReverse}
++                  onChange={e => save({ autoReverse: e.target.checked })}
++                />
++                自动中文回翻
++              </label>
++              <label>
 +                <input
 +                  type="checkbox"
 +                  checked={prefs.autoReview}
@@ -2291,7 +2301,7 @@ index e1583d5..74840ba 100644
                  <select
                    value={prefs.target}
                    onChange={e => save({ target: e.target.value })}
-@@ -135,6 +408,19 @@ export function CommanderRail({
+@@ -135,6 +418,19 @@ export function CommanderRail({
                  />{' '}
                  自动翻译可见气泡
                </label>
@@ -2311,7 +2321,7 @@ index e1583d5..74840ba 100644
                <label>
                  参考前文
                  <select
-@@ -159,34 +445,69 @@ export function CommanderRail({
+@@ -159,34 +455,69 @@ export function CommanderRail({
              </>
            ) : pane === 'API' ? (
              <CommanderChannels />
@@ -2670,10 +2680,10 @@ index 0000000..59f8eae
 +  );
 +}
 diff --git a/ts/components/CommanderTranslation.dom.tsx b/ts/components/CommanderTranslation.dom.tsx
-index 4404b45..8622c0d 100644
+index 4404b45..ce6601b 100644
 --- a/ts/components/CommanderTranslation.dom.tsx
 +++ b/ts/components/CommanderTranslation.dom.tsx
-@@ -1,7 +1,21 @@
+@@ -1,7 +1,26 @@
  // SPDX-License-Identifier: AGPL-3.0-only
 -import { useEffect, useEffectEvent, useRef, useState, type JSX } from 'react';
 +import {
@@ -2692,12 +2702,17 @@ index 4404b45..8622c0d 100644
 +  variant,
 +  type Stamp,
 +} from '../util/commanderSend.std.ts';
++import {
++  translateWithConsent,
++  FallbackOffer,
++  allowFallback,
++} from '../util/commanderFallback.dom.ts';
 +import { isAI } from '../util/commanderProviders.std.ts';
 +import { currentSettings, useCommanderSettings } from './CommanderRail.dom.tsx';
  
  import {
    correctionKey,
-@@ -12,21 +26,23 @@ import {
+@@ -12,21 +31,23 @@ import {
  type Props = {
    conversationId: string;
    messageId?: string;
@@ -2727,11 +2742,17 @@ index 4404b45..8622c0d 100644
    const target = apply ? settings.target : 'zh';
    const anchor = useRef<HTMLDivElement>(null);
    const attempted = useRef(false);
-@@ -38,19 +54,146 @@ export function CommanderTranslation({
+@@ -38,19 +59,153 @@ export function CommanderTranslation({
      target: string;
    }>();
    const [revision, setRevision] = useState<string>();
 +  const [reviewOpen, setReviewOpen] = useState(false);
++  const [offer, setOffer] = useState<{
++    to: 'edge' | 'google';
++    reason: string;
++    stamp?: Stamp;
++    reverse?: boolean;
++  }>();
    const [back, setBack] = useState('');
    const pending = useRef(false);
 -  async function translate(): Promise<void> {
@@ -2865,6 +2886,7 @@ index 4404b45..8622c0d 100644
 +    const request = { stamp, commit };
 +    operation.current = request;
      setPreview(undefined);
++    setOffer(undefined);
      const original = read();
 -    if (!original?.trim() || original.length > 4000) {
 -      setNotice('请选择 1 至 4000 个字符的纯文本。');
@@ -2879,7 +2901,7 @@ index 4404b45..8622c0d 100644
      pending.current = true;
      setBusy(true);
      setNotice('正在翻译…');
-@@ -60,62 +203,144 @@ export function CommanderTranslation({
+@@ -60,62 +215,184 @@ export function CommanderTranslation({
        const manual = readLibrary('correction', conversationId).find(
          row => row.key === key
        );
@@ -2913,10 +2935,11 @@ index 4404b45..8622c0d 100644
 +      const history = context(settings.history);
        const text =
          manual?.value ??
+-        (await window.commanderTranslate(
 +        (stamp && matches(cached.current?.stamp, stamp)
 +          ? cached.current?.text
 +          : undefined) ??
-         (await window.commanderTranslate(
++        (await translateWithConsent(
            original,
            target,
 -          terminology(original, target),
@@ -2958,10 +2981,13 @@ index 4404b45..8622c0d 100644
        setPreview({ original, text, target });
 +      if (apply) setReviewOpen(settings.autoReview);
        setNotice('');
-     } catch {
+-    } catch {
 -      setNotice('翻译未完成，请检查右栏 API 通道设置后重试。');
-+      if (mounted.current && operation.current === request)
++    } catch (error) {
++      if (mounted.current && operation.current === request) {
++        if (error instanceof FallbackOffer) setOffer({ ...error.offer, stamp });
 +        setNotice('翻译未完成，请检查右栏 API 通道设置后重试。');
++      }
      } finally {
 -      pending.current = false;
 -      setBusy(false);
@@ -3015,6 +3041,41 @@ index 4404b45..8622c0d 100644
 +      /* Explicit submit reports errors. */
      }
 +  });
++  const reverseKey = useRef('');
++  const autoReverse = useEffectEvent(async (force = false) => {
++    const snap = stampNow();
++    if (
++      (!settings.autoReverse && !force) ||
++      document.hidden ||
++      !snap.text.trim() ||
++      snap.text.length > 12000 ||
++      !/[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(
++        snap.text
++      )
++    )
++      return;
++    const key = JSON.stringify([snap, settings.routes.reverse]);
++    if (!force && key === reverseKey.current) return;
++    reverseKey.current = key;
++    try {
++      const text = await translateWithConsent(
++        snap.text,
++        'zh',
++        '',
++        '',
++        'reverse',
++        undefined,
++        settings.routes.reverse
++      );
++      if (mounted.current && matches(snap, stampNow())) setBack(text);
++    } catch (e) {
++      if (mounted.current && matches(snap, stampNow())) {
++        setBack('回翻失败，可重新核对。');
++        if (e instanceof FallbackOffer)
++          setOffer({ ...e.offer, stamp: snap, reverse: true });
++      }
++    }
++  });
 +  const hasEditor = Boolean(apply);
 +  useEffect(() => {
 +    if (!hasEditor) return undefined;
@@ -3026,6 +3087,7 @@ index 4404b45..8622c0d 100644
 +    };
 +    const changed = (e: Event) => {
 +      if ((e as CustomEvent).detail !== conversationId) return;
++      setOffer(undefined);
 +      setReviewOpen(false);
 +      setPreview(undefined);
 +      setBack('');
@@ -3034,6 +3096,7 @@ index 4404b45..8622c0d 100644
 +      if (!composing)
 +        timer = setTimeout(() => {
 +          void idle();
++          void autoReverse();
 +        }, 800);
 +    };
 +    const start = () => {
@@ -3045,6 +3108,7 @@ index 4404b45..8622c0d 100644
 +      clearTimeout(timer);
 +      timer = setTimeout(() => {
 +        void idle();
++        void autoReverse();
 +      }, 800);
 +    };
      window.addEventListener('commander-translate-draft', request);
@@ -3064,7 +3128,7 @@ index 4404b45..8622c0d 100644
    const onVisible = useEffectEvent(() => {
      if (!attempted.current && !pending.current && !preview) {
        attempted.current = true;
-@@ -141,35 +366,31 @@ export function CommanderTranslation({
+@@ -141,36 +418,56 @@ export function CommanderTranslation({
        role="group"
        aria-label="本地翻译"
      >
@@ -3114,9 +3178,34 @@ index 4404b45..8622c0d 100644
 +          </span>
 +        )}
        </div>
++      {offer && (
++        <div role="status">
++          <p>
++            {offer.reason}。改用{offer.to === 'edge' ? '微软' : '谷歌'}
++            后，待翻译文字会发给该服务。允许范围为本次打开的 Signal 客户端。
++          </p>
++          <button
++            type="button"
++            onClick={() => {
++              const saved = offer;
++              setOffer(undefined);
++              if (saved.stamp && !matches(saved.stamp, stampNow())) return;
++              allowFallback(saved.to);
++              if (saved.reverse) void autoReverse(true);
++              else void translate(saved.stamp, false);
++            }}
++          >
++            改用{offer.to === 'edge' ? '微软' : '谷歌'}翻译
++          </button>
++          <button type="button" onClick={() => setOffer(undefined)}>
++            保留原通道
++          </button>
++        </div>
++      )}
        {visiblePreview && (
          <>
-@@ -217,6 +438,75 @@ export function CommanderTranslation({
+           <button
+@@ -217,6 +514,75 @@ export function CommanderTranslation({
            )}
          </>
        )}
@@ -3192,7 +3281,7 @@ index 4404b45..8622c0d 100644
        {apply && visiblePreview && (
          <button
            type="button"
-@@ -224,11 +514,18 @@ export function CommanderTranslation({
+@@ -224,11 +590,18 @@ export function CommanderTranslation({
            onClick={async () => {
              setBusy(true);
              try {
@@ -3213,11 +3302,13 @@ index 4404b45..8622c0d 100644
              } catch {
                setBack('回翻未完成，请重试。');
              } finally {
-@@ -240,20 +537,16 @@ export function CommanderTranslation({
+@@ -239,21 +612,17 @@ export function CommanderTranslation({
+           回翻核对
          </button>
        )}
-       {apply && visiblePreview && back && <p>{back}</p>}
+-      {apply && visiblePreview && back && <p>{back}</p>}
 -      {apply && visiblePreview && (
++      {apply && back && <p>中文回翻 · {back}</p>}
 +      {undo && visiblePreview && read() === visiblePreview.text && (
          <button
            type="button"
@@ -3637,6 +3728,105 @@ index f8415b5..3335b6e 100644
                read={() => text}
              />
            )}
+diff --git a/ts/test-mock/messaging/commander_translation_test.node.ts b/ts/test-mock/messaging/commander_translation_test.node.ts
+new file mode 100644
+index 0000000..71e82b4
+--- /dev/null
++++ b/ts/test-mock/messaging/commander_translation_test.node.ts
+@@ -0,0 +1,72 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++import assert from 'node:assert/strict';
++import { createServer } from 'node:http';
++import { randomUUID } from 'node:crypto';
++import { expect } from 'playwright/test';
++import { Bootstrap, type App } from '../bootstrap.node.ts';
++import {
++  typeIntoInput,
++  waitForEnabledComposer,
++  waitForNonProfileKeyUpdateMessage,
++} from '../helpers.node.ts';
++
++describe('Commander native Signal conversations', function () {
++  this.timeout(240000);
++  it('renders an incoming translation and delivers the translated draft to the linked mock contact', async () => {
++    const previous = process.env.BEYOND_SIGNAL_ACCOUNT;
++    process.env.BEYOND_SIGNAL_ACCOUNT = randomUUID().replaceAll('-', '');
++    const bootstrap = new Bootstrap({ contactCount: 1 });
++    let app: App | undefined;
++    const inference = createServer(async (req, res) => {
++      if (req.method !== 'POST' || req.url !== '/v1/chat/completions') {
++        res.writeHead(404).end();
++        return;
++      }
++      let raw = '';
++      for await (const chunk of req) raw += chunk;
++      const text = JSON.parse(raw).messages.at(-1).content;
++      const out = text.includes('晚点聊') ? 'Talk later.' : '收到你的问候';
++      res.setHeader('Content-Type', 'application/json');
++      res.end(
++        JSON.stringify({
++          choices: [{ finish_reason: 'stop', message: { content: out } }],
++        })
++      );
++    });
++    try {
++      await new Promise<void>((resolve, reject) => {
++        inference.once('error', reject);
++        inference.listen(8991, '127.0.0.1', resolve);
++      });
++      await bootstrap.init();
++      app = await bootstrap.link();
++      const [contact] = bootstrap.contacts;
++      assert.ok(contact);
++      const page = await app.getWindow();
++      await contact.sendText(bootstrap.desktop, 'Hello from the test device');
++      await page
++        .locator('#LeftPane')
++        .getByText('Hello from the test device', { exact: true })
++        .click();
++      await page.getByText('收到你的问候', { exact: true }).waitFor();
++      const editor = await waitForEnabledComposer(page);
++      await typeIntoInput(editor, '晚点聊', '');
++      await editor.press('Enter');
++      await expect(editor).toHaveText('Talk later.');
++      await editor.press('Enter');
++      const received = await waitForNonProfileKeyUpdateMessage(contact);
++      assert.equal(received.body, 'Talk later.');
++    } finally {
++      try {
++        await app?.close();
++      } finally {
++        await bootstrap.teardown();
++        inference.closeAllConnections();
++        if (inference.listening)
++          await new Promise(resolve => inference.close(resolve));
++        if (previous === undefined) delete process.env.BEYOND_SIGNAL_ACCOUNT;
++        else process.env.BEYOND_SIGNAL_ACCOUNT = previous;
++      }
++    }
++  });
++});
+diff --git a/ts/test-mock/playwright.node.ts b/ts/test-mock/playwright.node.ts
+index 818d751..6fedc16 100644
+--- a/ts/test-mock/playwright.node.ts
++++ b/ts/test-mock/playwright.node.ts
+@@ -313,6 +313,16 @@ export class App extends EventEmitter {
+   }
+ 
+   public async getWindow(): Promise<Page> {
++    if(process.env.BEYOND_SIGNAL_ACCOUNT){
++      // The auxiliary settings window can load before the conversation window.
++      const until=Date.now()+30000;
++      while(Date.now()<until){
++        const main=this.#app.windows().find(page=>page.url().split(/[?#]/)[0].endsWith('/background.html'));
++        if(main)return main;
++        await new Promise(resolve=>setTimeout(resolve,100));
++      }
++      throw Error('Signal conversation window did not load: '+this.#app.windows().map(p=>p.url().split('?')[0]).join(', '));
++    }
+     return this.#app.firstWindow();
+   }
+ 
 diff --git a/ts/util/commanderCustom.std.js b/ts/util/commanderCustom.std.js
 new file mode 100644
 index 0000000..0973729
@@ -3716,6 +3906,64 @@ index 0000000..0973729
 +}
 +
 +export {CUSTOM_PROTOCOLS,normalizeCustomProfile,buildCustomRequest,extractCustomText};
+diff --git a/ts/util/commanderFallback.dom.ts b/ts/util/commanderFallback.dom.ts
+new file mode 100644
+index 0000000..1b7d2b0
+--- /dev/null
++++ b/ts/util/commanderFallback.dom.ts
+@@ -0,0 +1,52 @@
++// SPDX-License-Identifier: AGPL-3.0-only
++type Args = Parameters<NonNullable<Window['commanderTranslate']>>;
++type Offer = { from: string; to: 'edge' | 'google'; reason: string };
++const allowed = new Set<string>();
++export class FallbackOffer extends Error {
++  offer: Offer;
++  constructor(offer: Offer) {
++    super(offer.reason);
++    this.offer = offer;
++  }
++}
++export function allowFallback(to: string) {
++  allowed.add(to);
++}
++export async function translateWithConsent(...args: Args): Promise<string> {
++  if (!window.commanderTranslate) throw Error('翻译未连接');
++  const [text, target, terms, history, lane = 'default', scope, route] = args;
++  try {
++    return await window.commanderTranslate(...args);
++  } catch (initial) {
++    if (lane === 'reply') throw initial;
++    let error = initial;
++    const channel = await window.commanderChannel?.(undefined, lane, route);
++    let from = channel?.provider;
++    if (from !== 'local' && from !== 'edge') throw error;
++    const next: Array<'edge' | 'google'> =
++      from === 'local' ? ['edge', 'google'] : ['google'];
++    for (const to of next) {
++      if (!allowed.has(to))
++        throw new FallbackOffer({
++          from,
++          to,
++          reason: String(error).slice(-220),
++        });
++      try {
++        return await window.commanderTranslate(
++          text,
++          target,
++          '',
++          '',
++          lane,
++          scope,
++          to
++        );
++      } catch (e) {
++        error = e;
++        from = to;
++      }
++    }
++    throw error;
++  }
++}
 diff --git a/ts/util/commanderProductivity.std.js b/ts/util/commanderProductivity.std.js
 new file mode 100644
 index 0000000..ae1e97d

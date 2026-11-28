@@ -26,6 +26,13 @@ try {
     node test/commander-flow.e2e.cjs
   }
   pnpm run build:dev
+  if ($env:GITHUB_ACTIONS) {
+    $beforeNodeEnv = $env:NODE_ENV
+    try {
+      $env:NODE_ENV = 'production'
+      pnpm exec mocha --timeout 240000 ts/test-mock/messaging/commander_translation_test.node.ts
+    } finally { $env:NODE_ENV = $beforeNodeEnv }
+  }
   pnpm run build:release --win dir --x64 --publish=never
   $app = Join-Path $work 'release/win-unpacked'
   if (!(Test-Path (Join-Path $app 'Beyond Signal Preview.exe'))) { throw 'Native executable missing' }
