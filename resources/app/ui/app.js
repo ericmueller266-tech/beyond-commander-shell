@@ -1672,6 +1672,8 @@ const defaultCommanderName = '出海指挥舱';
 function showCommanderName(value) {
   const name = (typeof value === 'string' && value.trim()) || defaultCommanderName;
   $('commanderName').textContent = name;
+  $('lockTitle').textContent = name + '已锁定';
+  document.title = name;
   $('btnHome').title = name + ' · 回到首页（右键改名）';
 }
 async function editCommanderName() {
@@ -1681,7 +1683,7 @@ async function editCommanderName() {
   f.input.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); closeModal(f.input.value); }
   });
-  const value = await openModal('修改指挥舱名称', [f.node, el('p', {text:'显示在这台电脑的左上角。清空并保存即可恢复默认名称。'})], [
+  const value = await openModal('修改指挥舱名称', [f.node, el('p', {text:'显示在这台电脑的左上角、启动页和锁屏页。清空并保存即可恢复默认名称。'})], [
     btn('取消', () => closeModal(null)), btn('保存', () => closeModal(f.input.value), 'primary')
   ]);
   if (typeof value !== 'string') return;

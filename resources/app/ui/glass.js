@@ -15,7 +15,8 @@
 
   // ---- 启动
   const NS = 'http://www.w3.org/2000/svg';
-  const splash = mk('div', 'splash'); splash.setAttribute('role', 'status'); splash.setAttribute('aria-label', '出海指挥舱正在启动');
+  const name = $('commanderName').textContent;
+  const splash = mk('div', 'splash'); splash.setAttribute('role', 'status'); splash.setAttribute('aria-label', name + '正在启动');
   const inner = mk('div', 'sp-in', splash), orb = mk('div', 'sp-orb', inner);
   const ring = document.createElementNS(NS, 'svg'); ring.setAttribute('class', 'sp-ring'); ring.setAttribute('viewBox', '0 0 160 160'); ring.setAttribute('aria-hidden', 'true');
   ring.innerHTML = '<defs><linearGradient id="spGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--g-a1)"/><stop offset=".5" stop-color="var(--g-a2)"/><stop offset="1" stop-color="var(--g-a3)"/></linearGradient></defs><rect x="2" y="2" width="156" height="156" rx="46" pathLength="600"/>';
@@ -23,7 +24,7 @@
   const logo = document.querySelector('.brand-art');
   if (logo) orb.append(logo.cloneNode(false));
   const h1 = mk('h1', '', inner);
-  [...'出海指挥舱'].forEach((ch, i) => { const s = mk('span', '', h1); s.textContent = ch; s.style.animationDelay = (0.35 + i * 0.07) + 's'; });
+  Array.from(name).forEach((ch, i) => { const s = mk('span', '', h1); s.textContent = ch; s.style.animationDelay = (0.35 + i * Math.min(0.07, 0.6 / name.length)) + 's'; });
   const sub = mk('p', 'sp-sub', inner); sub.textContent = '正在点亮工作台…';
   const track = mk('div', 'sp-track', inner), bar = mk('i', '', track);
   document.body.append(splash);

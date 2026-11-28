@@ -311,14 +311,14 @@ body.g-home-in #secAll { animation: g-up .6s .16s cubic-bezier(.2, .8, .2, 1) bo
 /* ---------- 启动 ---------- */
 .splash { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; background: transparent; -webkit-app-region: drag; }
 .splash::before { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--g-base) 55%, transparent); -webkit-backdrop-filter: blur(40px) saturate(150%); backdrop-filter: blur(40px) saturate(150%); }
-.splash .sp-in { position: relative; display: grid; justify-items: center; gap: 18px; }
+.splash .sp-in { max-width: calc(100% - 48px); min-width: 0; position: relative; display: grid; justify-items: center; gap: 18px; }
 .splash .sp-orb { position: relative; width: 132px; height: 132px; display: grid; place-items: center; border-radius: 40px; border: 1px solid var(--g-edge);
   background: var(--g-glass-2); -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); box-shadow: var(--g-shadow), 0 30px 80px -20px color-mix(in srgb, var(--g-a1) 70%, transparent);
   animation: sp-orb 1s cubic-bezier(.16, 1, .3, 1) both; }
 .splash .sp-orb svg.logo { width: 72px; height: 72px; filter: drop-shadow(0 8px 18px color-mix(in srgb, var(--g-a2) 60%, transparent)); }
 .splash .sp-ring { position: absolute; inset: -14px; width: calc(100% + 28px); height: calc(100% + 28px); }
 .splash .sp-ring rect { fill: none; stroke: url(#spGrad); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 600; stroke-dashoffset: 600; animation: sp-draw 1.4s .25s cubic-bezier(.65, 0, .35, 1) forwards; }
-.splash h1 { margin: 6px 0 0; font: 300 34px/1.1 "Segoe UI Variable Display", var(--font); letter-spacing: .14em; color: var(--g-ink); }
+.splash h1 { max-width: 100%; overflow-wrap: anywhere; text-align: center; margin: 6px 0 0; font: 300 34px/1.1 "Segoe UI Variable Display", var(--font); letter-spacing: .14em; color: var(--g-ink); }
 .splash h1 span { display: inline-block; opacity: 0; transform: translateY(12px); filter: blur(6px); animation: sp-char .7s cubic-bezier(.2, .8, .2, 1) forwards; }
 .splash .sp-sub { min-height: 20px; margin: 0; color: var(--g-ink-2); font-size: 13px; letter-spacing: .06em; opacity: 0; animation: sp-fade .6s .9s forwards; }
 .splash .sp-track { width: 220px; height: 3px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, var(--g-ink) 10%, transparent); opacity: 0; animation: sp-fade .5s .8s forwards; }
