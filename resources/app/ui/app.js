@@ -1429,7 +1429,7 @@ function noticeCard(icon, title, lead, points) {
 }
 async function commanderTour() {
   const steps = [
-    ['认识首页', '首页的“待处理”汇总未读，“全部窗口”列出已添加的窗口。随时点左上角“出海指挥舱”回到这里。', '回到首页', () => $('btnHome').click()],
+    ['认识首页', '首页的“待处理”汇总未读，“全部窗口”列出已添加的窗口。点左上角名称回到首页，右键名称可改名。', '回到首页', () => $('btnHome').click()],
     ['添加窗口', '在“添加窗口”里选谷歌分身，或选择你在用的 AdsPower、比特环境。已有窗口可以直接从侧栏打开。', '查看添加选项', addMenu],
     ['切换工作窗口', '点左侧窗口名称切换当前工作窗口。需要整理时，可以把窗口放进分组；收起分组后仍能看到未读数。', '去看窗口列表', () => $('btnHome').click()],
     ['添加本地 Signal', '点左上角 ＋ → 添加 Signal，选账号或输入新标识。首次扫码后，从左侧账号行打开。右键账号可重命名、移动分组、备份或移除。', '查看添加选项', addMenu],
@@ -1545,6 +1545,7 @@ async function settings() {
       el('div', { class: 'setrow' }, el('b', { text: '使用须知' }), btn('查看', () => closeModal('notice')),
         el('small', { text: '指挥舱和其他翻译器的区别、为什么用 AdsPower 和比特做指纹隔离、Signal 怎么用。' }))),
     el('div', { class: 'set-sec' }, el('h4', { text: '外观' }),
+      el('div', { class: 'setrow' }, el('b', { text: '指挥舱名称' }), btn('修改…', () => closeModal('brandName')), el('small', { text: $('commanderName').textContent })),
       el('div', { class: 'setrow' }, el('b', { text: '主题' }), seg, el('small', { text: '记在指挥舱的设置里，重启后不会变回去。' })),
       el('div', { class: 'setrow' }, el('b', { text: '浏览器顶栏' }), btn('导出主题诊断', async () => { try { const r=await api.exportThemeDiagnostic();if(r?.ok)status('主题诊断已导出。','ok');else if(!r?.cancelled)status('主题诊断导出失败。','warn'); }catch{status('主题诊断导出失败。','warn');} }), el('small', { text: '导出最近一次同步结果，排查顶栏颜色未变化的问题。' })),
       el('label', { class: 'setrow' }, el('b', { text: '窗口玻璃边' }), round, el('small', { text: '不是最大化时，窗口外面一圈发光玻璃边。不喜欢可以关掉。' })),
@@ -1581,7 +1582,8 @@ async function settings() {
       el('div', { class: 'setrow' }, el('b', { text: '导出诊断包' }), btn('导出…', () => closeModal('diag')),
         el('small', { text: '把日志摘要、版本号、各浏览器状态打成一个文件，遇到问题时发给客服。不含密钥、PIN、聊天内容和客户资料。' }))),
   ], [btn('完成', () => closeModal(null), 'primary')], true);
-  if (v === 'tour') await commanderTour();
+  if (v === 'brandName') await editCommanderName();
+  else if (v === 'tour') await commanderTour();
   else if (v === 'notice') showNotice(false);
   else if (v === 'lockSet') lockDialog('set');
   else if (v === 'lockChange') lockDialog('change');
@@ -1666,6 +1668,30 @@ $('btnRail').onclick = () => setRail(!document.body.classList.contains('rail'));
     hoverTimer = setTimeout(() => { if (hoverId === id) api.prewarm?.(id); }, 120);
   });
 }
+const defaultCommanderName = '出海指挥舱';
+function showCommanderName(value) {
+  const name = (typeof value === 'string' && value.trim()) || defaultCommanderName;
+  $('commanderName').textContent = name;
+  $('btnHome').title = name + ' · 回到首页（右键改名）';
+}
+async function editCommanderName() {
+  const saved = store.get('cmd:displayName', '');
+  const f = field('指挥舱名称', saved, defaultCommanderName);
+  f.input.maxLength = 40;
+  f.input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); closeModal(f.input.value); }
+  });
+  const value = await openModal('修改指挥舱名称', [f.node, el('p', {text:'显示在这台电脑的左上角。清空并保存即可恢复默认名称。'})], [
+    btn('取消', () => closeModal(null)), btn('保存', () => closeModal(f.input.value), 'primary')
+  ]);
+  if (typeof value !== 'string') return;
+  const name = value.trim();
+  try { localStorage.setItem('cmd:displayName', JSON.stringify(name)); }
+  catch { status('名称未保存，请检查本机存储空间。', 'warn'); return; }
+  showCommanderName(name);
+}
+showCommanderName(store.get('cmd:displayName', ''));
+$('btnHome').oncontextmenu = e => { e.preventDefault(); void editCommanderName(); };
 $('btnHome').onclick = () => api.select(null);
 $('dkUnread').onclick = () => api.select(null);   // 点总未读：回首页看待处理
 $('dkUnread').onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); api.select(null); } };
