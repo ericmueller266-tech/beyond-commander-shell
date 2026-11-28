@@ -25,6 +25,20 @@ const UI = path.resolve(process.argv[2]);
   });
   await page.goto('file://' + path.join(UI, 'index.html'));
   await page.waitForTimeout(400);
+  const assert = require('node:assert/strict');
+  async function rename(value, button) {
+    await page.locator('#btnHome').click({button:'right'});
+    await page.getByRole('textbox', {name:'指挥舱名称'}).fill(value);
+    await page.getByRole('button', {name:button, exact:true}).click();
+  }
+  await rename('我的工作台', '保存');
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById('commanderName')?.textContent === '我的工作台');
+  await rename('不保存', '取消');
+  assert.equal(await page.locator('#commanderName').textContent(), '我的工作台');
+  assert.equal(await page.locator('#btnHome #brandCount').count(), 1);
+  await rename(' ', '保存');
+  assert.equal(await page.locator('#commanderName').textContent(), '出海指挥舱');
   const look = () => page.evaluate(() => {
     const cs = getComputedStyle(document.getElementById('hostWait'));
     return { display: cs.display, opacity: Number(cs.opacity) };
