@@ -118,7 +118,6 @@ const KIND = {
   chrome: { c: 'var(--chrome)', c2: 'var(--chrome-2)', soft: 'var(--chrome-soft)', label: '谷歌 Chrome' },
   ads: { c: 'var(--ads)', c2: 'var(--ads-2)', soft: 'var(--ads-soft)', label: 'AdsPower' },
   bit: { c: 'var(--bit)', c2: 'var(--bit-2)', soft: 'var(--bit-soft)', label: '比特浏览器' },
-  signal: { c: '#3868ef', c2: '#5684ff', soft: '#eaf0ff', label: '本地 Signal' },
   capture: { c: 'var(--ext)', c2: 'var(--ext-2)', soft: 'var(--ext-soft)', label: '外部窗口' },
   adsui: { c: 'var(--ads)', c2: 'var(--ads-2)', soft: 'var(--ads-soft)', label: 'AdsPower 客户端' },
 };
@@ -545,8 +544,6 @@ function row(w) {
     ? [el('span', { class: 'pill local', text: w.ordinary ? '普通 Chrome' : '本机 IP', title: w.ordinary ? '独立资料 · 浏览器原生顶栏' : LOCAL_NOTE }), w.note ? el('span', { class: 'note', text: w.note }) : null]
     : w.type === 'bit'
     ? [el('span', { class: 'pill bit', text: '#' + (w.seq || '-'), title: '比特浏览器编号 ' + (w.seq || '-') }), (w.note || w.remark) ? el('span', { class: 'note', text: w.note || w.remark }) : null]
-    : w.type === 'signal'
-    ? [el('span', { class: 'pill local', text: '本地 Signal', title: w.accountId }), w.note ? el('span', { class: 'note', text: w.note }) : null]
     : [el('span', { class: 'pill ads', text: '#' + (w.serial || '-'), title: 'AdsPower 编号 ' + (w.serial || '-') }), w.note ? el('span', { class: 'note', text: w.note }) : null];
   const patchLabels = {offline:'补丁未启用', partial:'页面补丁未就绪'};   // R59：“待确认”多半是补丁后台在休眠，不在侧栏挂标签了，体检里能看到
   const patchLabel = patchLabels[w.patchHealth];
@@ -594,7 +591,6 @@ function choiceButtons(onPick) {
       choice('ads', 'A', '添加 ADS 环境', '选择 AdsPower 里已有的环境，支持一次添加多个。', '指纹、代理由 AdsPower 管理', 'ads', !!(e.ads || e.adsInstalled), 'ads')] : []),
     ...(rel.bit ? [
       choice('bit', 'B', '添加比特环境', '选择比特浏览器里已有的环境，支持一次添加多个。', '指纹、代理由比特浏览器管理', 'bit', true, 'bit')] : []),
-    choice('signal', 'S', '添加 Signal', '打开本地改版桌面端，每个账号使用独立资料。', '本地桌面端', 'local', true, 'nativeSignal'),
     missing.length ? el('p', { class: 'choices-hint', text: `没检测到 ${missing.join('、')}。装好后点＋时会自动检测，这里就会出现对应的选项（也可以在设置里点“重新检测”）。` }) : null,
   ].filter(Boolean);
 }
@@ -658,7 +654,7 @@ function renderHome(s) {
   $('homeStart').hidden = all.length > 0;
   for (const id of ['secUnread', 'secAll', 'heroStats']) $(id).hidden = !all.length;
   if (!all.length && !APP_ICONS) loadAppIcons().then(v => { if (v && S) renderHome(S); });
-  if (!all.length) $('homeChoices').replaceChildren(...choiceButtons(v => v === 'nativeSignal' ? addNativeSignal() : v === 'chrome' ? newChrome() : v === 'adsNew' ? newAds() : v === 'bitNew' ? newBit() : v === 'bit' ? addBit() : addAds()));
+  if (!all.length) $('homeChoices').replaceChildren(...choiceButtons(v => v === 'chrome' ? newChrome() : v === 'adsNew' ? newAds() : v === 'bitNew' ? newBit() : v === 'bit' ? addBit() : addAds()));
   const e = s.engines;
   const eng = (name, ok, text, stateLabel) => el('span', { class: 'engine' + (ok ? ' ok' : ''), title: name + '：' + text }, el('i'), el('b', { text: name }), stateLabel || !ok ? el('span', { text: stateLabel || '未连接' }) : null);
   const rel = relevance(s);
@@ -719,7 +715,6 @@ function scopeSectors(s) {
   return [
     { name: '谷歌分身', items: s.workspaces.filter(w => w.type === 'chrome' && !inCustom(w)) },
     { name: 'ADS 环境', items: s.workspaces.filter(w => w.type === 'ads' && !inCustom(w)) },
-    { name: '本地 Signal', items: s.workspaces.filter(w => w.type === 'signal' && !inCustom(w)) },
     { name: '比特环境', items: s.workspaces.filter(w => w.type === 'bit' && !inCustom(w)) },
     ...groups.map(g => ({ name: g.name, items: s.workspaces.filter(w => w.group === g.id) })),
     { name: '外部窗口', items: s.external.map(x => ({ ...x, state: 'open', tabId: x.id })) },
@@ -838,7 +833,7 @@ async function wsMenu(w) {
     { sep: true },
     w.type === 'chrome' ? { id: 'chromeMode', icon: I.gear, label: w.ordinary ? '启用全套补丁…' : '兼容选项：手动管理扩展…', enabled: w.state === 'closed' } : null,
     w.type === 'chrome' && w.ordinary ? { id: 'setupPatch', icon: I.gear, label: '手动装翻译补丁…' } : null,
-    { id: 'notifications', icon: I.gear, label: w.type === 'signal' ? (w.muted ? '开启账号通知' : '关闭账号通知') : w.muted ? '开启此浏览器通知' : '关闭此浏览器通知' },
+    { id: 'notifications', icon: I.gear, label: w.muted ? '开启此浏览器通知' : '关闭此浏览器通知' },
     // R56：随指挥舱启动（打勾 = 每次打开指挥舱自动把这个窗口也打开）
     ['chrome', 'ads', 'bit', 'signal'].includes(w.type) ? { id: 'autoLaunch', icon: I.gear, label: '随指挥舱启动', checked: !!S.autoLaunch?.[w.key] } : null,
     // R55：后台运行方式。默认切走 15 秒后自动省电（照常收消息）；常用的设“保持活跃”；不急的设“深度静默”
@@ -860,10 +855,9 @@ async function wsMenu(w) {
     ] },
     w.type === 'ads' ? { id: 'adsui', icon: I.gear, label: '在 AdsPower 里改代理、指纹' } : null,
     w.type === 'bit' ? { id: 'bitui', icon: I.gear, label: '在比特浏览器里改代理、指纹' } : null,
-    w.type === 'signal' ? { icon: I.data, label: '这个账号的资料与备份', sub: [{ id: 'folder', label: '打开资料文件夹' }, { id: 'backup', label: '备份本机账号资料…' }] } : open ? { id: 'data', icon: I.data, label: '这个窗口的资料与备份' } : null,
+    open ? { id: 'data', icon: I.data, label: '这个窗口的资料与备份' } : null,
     { sep: true },
     w.type === 'chrome' ? { id: 'del', icon: I.trash, label: '删除分身…', danger: true } : { id: 'remove', icon: I.remove, label: '从列表移除…', danger: true },
-    w.type === 'signal' ? { id: 'deleteNative', icon: I.trash, label: '删除本地账号资料…', danger: true } : null,
   ].filter(Boolean);
   const id = await ctxMenu(items);
   if (id === 'open') openOrSelect(w);
@@ -891,16 +885,6 @@ async function wsMenu(w) {
   else if (id === 'adsui') { status(`在 AdsPower 里找到编号 ${w.serial || '-'} 的环境，点“编辑”即可改代理和指纹。`); api.adsEditor(); }
   else if (id === 'bitui') { status(`在比特浏览器里找到编号 ${w.seq || '-'} 的环境，点“编辑”即可改代理和指纹。`); api.bitEditor(); }
   else if (id === 'data') { await api.select(w.tabId); api.openDataPage(); }
-  else if ((id === 'folder' || id === 'backup') && w.type === 'signal') await api.manageNativeSignal(w.accountId, id);
-  else if (id === 'deleteNative' && w.type === 'signal') {
-    if (await confirmBox('删除本地 Signal 账号资料？', [el('p', { text: '账号标识：' + w.accountId }),
-      el('p', { class: 'warnbox', text: '将这个账号在本机的聊天记录、登录资料和设置移到回收站。请先退出该账号。' })], '删除这个账号的资料', true))
-      await api.manageNativeSignal(w.accountId, 'delete');
-  }
-  else if (id === 'remove' && w.type === 'signal') {
-    if (await confirmBox('从列表移除「' + nm(w) + '」？', [el('p', { text: '关闭窗口并保留登录和聊天资料。可从“添加 Signal”重新添加。' })], '移除'))
-      await api.manageNativeSignal(w.accountId, 'hide');
-  }
   else if (id === 'del') confirmDeleteChrome(w);
   else if (id === 'remove') (w.type === 'bit' ? confirmRemoveBit(w) : confirmRemoveAds(w));
 }
@@ -984,23 +968,6 @@ function field(label, value = '', placeholder = '') {
 }
 
 // ---------- 添加窗口：两个选项
-async function addNativeSignal() {
-  const profiles = await api.nativeSignalProfiles?.();
-  if (!profiles?.available) return status('本地 Signal 桌面端尚未安装，请使用带本地桌面端的试用包。', 'warn');
-  const id = field('本地账号标识', '', '例如 work1，下次用相同标识打开这个账号');
-  const list = el('div', { class: 'choices' }, ...profiles.ids.map(key =>
-    btn(key, () => closeModal(key))));
-  const err = el('p', { class: 'err' });
-  const selected = await openModal('本地 Signal 桌面端', [list, id.node, err], [
-    btn('取消', () => closeModal(null)), btn('打开账号', () => {
-      const key = id.input.value.trim().toLowerCase();
-      if (!/^[a-z0-9]{1,32}$/.test(key)) { err.textContent = '请输入 1 至 32 位字母或数字。'; return; }
-      closeModal(key);
-    }, 'primary')
-  ]);
-  if (selected) await api.openNativeSignal(selected);
-}
-
 async function addMenu() {
   const box = el('div', { class: 'choices' }, choiceButtons(x => closeModal(x)));
   if (!APP_ICONS) loadAppIcons().then(v => { if (v && box.isConnected) box.replaceChildren(...choiceButtons(x => closeModal(x))); });
@@ -1014,7 +981,6 @@ async function addMenu() {
     }).catch(() => {});
   }
   const v = await openModal('添加窗口', box, [btn('取消', () => closeModal(null))], true);
-  if (v === 'nativeSignal') return addNativeSignal();
   if (v === 'chrome') newChrome(); else if (v === 'adsNew') newAds(); else if (v === 'ads') addAds(); else if (v === 'bitNew') newBit(); else if (v === 'bit') addBit();
 }
 const CHROME_MODE_HELP = '兼容模式：指挥舱不再自动给这个分身加载翻译补丁，登录资料照常保留。需要翻译、中文拦截和客户跟进时，要在 Chrome 里手动装一次翻译补丁；跨窗口的客户跟进同步和顶栏联动只有“全套补丁”模式才有。一般用不到这个模式，只在网页和补丁有冲突时临时用。';
@@ -1282,7 +1248,7 @@ function squareImage(file) {
 
 // ---------- 行内操作（都先二次确认）
 async function renameWs(w) {
-  const f = field('名称', nm(w), w.type === 'chrome' ? `只改指挥舱里显示的名字，分身文件夹（${w.name}）不变。留空恢复原名。` : w.type === 'signal' ? '只改显示名。留空恢复账号标识。' : '留空恢复原名。');
+  const f = field('名称', nm(w), w.type === 'chrome' ? `只改指挥舱里显示的名字，分身文件夹（${w.name}）不变。留空恢复原名。` : '留空恢复原名。');
   const sync = el('input', { type: 'checkbox', checked: true, 'aria-label': '同时改 AdsPower 里的名字' });
   const syncRow = w.type === 'ads' ? el('label', { class: 'check-row' }, sync, el('span', { text: '同时改 AdsPower 里的环境名称' })) : null;
   f.input.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.isComposing) closeModal(f.input.value.trim()); });
@@ -1432,7 +1398,6 @@ async function commanderTour() {
     ['认识首页', '首页的“待处理”汇总未读，“全部窗口”列出已添加的窗口。点左上角名称回到首页，右键名称可改名。', '回到首页', () => $('btnHome').click()],
     ['添加窗口', '在“添加窗口”里选谷歌分身，或选择你在用的 AdsPower、比特环境。已有窗口可以直接从侧栏打开。', '查看添加选项', addMenu],
     ['切换工作窗口', '点左侧窗口名称切换当前工作窗口。需要整理时，可以把窗口放进分组；收起分组后仍能看到未读数。', '去看窗口列表', () => $('btnHome').click()],
-    ['添加本地 Signal', '点左上角 ＋ → 添加 Signal，选账号或输入新标识。首次扫码后，从左侧账号行打开。右键账号可重命名、移动分组、备份或移除。', '查看添加选项', addMenu],
     ['使用 Signal 网页桥', '侧栏的 Signal 状态会打开网页桥控制面板。点“Signal 使用引导”查看扫码和启动步骤。', '打开 Signal 控制面板', () => $('signalRow').querySelector('a').click()],
     ['设置与帮助', '点侧栏齿轮打开设置。在“帮助”里可以重看引导，遇到问题可以从设置导出诊断包。', '打开设置', settings],
   ];
@@ -1471,9 +1436,6 @@ async function showNotice(first = false) {
     ]),
     noticeCard('chat', 'Signal 账号从哪里打开？', null, [
       ['使用网页桥', '点侧栏的 Signal 状态打开控制面板。在“我的账号”启动账号，再点“打开聊天”。'],
-      ['添加本地桌面端', '点左上角 ＋ → 添加 Signal，选择已有账号或输入新的账号标识。第一次打开时，用手机 Signal 的“已关联的设备”扫码。下次点侧栏账号名称即可打开。'],
-      ['管理本地账号', '右键侧栏里的账号可以重命名、编辑备注、换图标、移到分组或上下移动。“从列表移除”保留资料；“删除本地账号资料…”会把这个账号在本机的资料移到回收站。'],
-      ['通知和更新', '指挥舱自带的 Signal 随指挥舱升级。点通知会打开对应的客户端。覆盖安装前，请从系统托盘退出正在运行的本地 Signal。'],
     ]),
     first ? el('p', { class: 'nt-foot', text: '以后可以在“设置 → 帮助 → 使用须知”里再看这份说明。' }) : null);
   const action = await openModal('使用须知', body, first ? [btn('跳过引导', () => closeModal(null)), btn('认识指挥舱', () => closeModal('tour'), 'primary')] : [btn('关闭', () => closeModal(null), 'primary')], true);
