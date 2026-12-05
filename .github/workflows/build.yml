@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
-  PAYLOAD_REF: ec6869e7384600c8969d1c1b2db9ce684085f552
+  PAYLOAD_REF: 80e21a86a5a8f498967acdd1309775153431e73d
 
 jobs:
   # 真浏览器里的端到端检查：没通过就不编安装包、不发布
@@ -169,16 +169,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24.22.3'
-      - name: Build native Signal from pinned upstream
-        shell: pwsh
-        run: |
-          npm install -g pnpm@11.24.0
-          ./native-signal/Build-NativeSignal.ps1 -Destination (Join-Path $PWD 'stage/NativeSignal')
-          "nativeSignal=9825e3d4dd695eb1231f84f3598fdd4ee75416f7" | Add-Content build-provenance.txt
-          Get-ChildItem stage/NativeSignal -Recurse -File | ForEach-Object { "{0} {1}" -f $_.Length,$_.FullName.Substring((Resolve-Path stage).Path.Length+1) } | Add-Content stage-manifest.txt
-      - name: Verify packaged Signal main window can be embedded
-        shell: pwsh
-        run: ./native-signal/Test-HostedWindow.ps1 -Executable 'stage/NativeSignal/Beyond Signal Preview.exe'
       - name: Build installer
         shell: pwsh
         run: |
@@ -274,3 +264,4 @@ jobs:
           path: out/BeyondCommander-Setup.exe
           retention-days: 3
           if-no-files-found: ignore
+

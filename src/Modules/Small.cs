@@ -222,7 +222,7 @@ internal static class SidebarOrder
             {
                 if (!J.IsStr(k)) continue;
                 string s = J.Str(k);
-                bool ok = id == "sections" ? valid.Contains(s) : Regex.IsMatch(s, "^(chrome|ads|bit|native-signal):.+", RegexOptions.Singleline);
+                bool ok = id == "sections" ? valid.Contains(s) : Regex.IsMatch(s, "^(chrome|ads|bit):.+", RegexOptions.Singleline);
                 if (ok && !list.Contains(s)) list.Add(s);
             }
             result[id] = list;
@@ -265,3 +265,4 @@ internal static class SidebarOrder
         return new MoveResult { order = order, newGroup = newGroup };
     }
 }
+

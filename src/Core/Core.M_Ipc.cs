@@ -64,37 +64,11 @@ internal static partial class Core
         using var _ = Process.Start(psi);
     }
 
-    static nint NativeSignalWindow(string marker, string exe, out uint pid)
-    {
-        pid = 0;
-        try
-        {
-            if (!File.Exists(marker)) return 0;
-            var fields = File.ReadAllText(marker).Split(' ');
-            if (fields.Length != 2 || !int.TryParse(fields[0], out int owner) || owner <= 0 ||
-                !uint.TryParse(fields[1], out var raw)) return 0;
-            nint hwnd = (nint)raw;
-            if (!W.IsWindow(hwnd) || win32.pid(hwnd) != (uint)owner) return 0;
-            using var process = Process.GetProcessById(owner);
-            if (!string.Equals(process.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase) ||
-                File.GetLastWriteTimeUtc(marker) < process.StartTime.ToUniversalTime()) return 0;
-            pid = (uint)owner;
-            return hwnd;
-        }
-        catch (IOException) { return 0; }
-        catch (ArgumentException) { return 0; }
-        catch (InvalidOperationException) { return 0; }
-        catch (System.ComponentModel.Win32Exception) { return 0; }
-    }
-
     static void registerIpc1()
     {
         h("state", a => { if (a.IsTrue(0)) { push(); return null; } return snapshot(); });
         h("refresh", a => refreshEngines());
         // 点“添加窗口”时顺手再查一次：指挥舱开着的时候新装了 AdsPower / 比特浏览器，不用重启
-        h("nativeSignalProfiles", a => { RefreshNativeProfiles(); return new { available = File.Exists(NativeExe()), ids = NativeIds.OrderBy(id => id).ToArray() }; });
-        h("openNativeSignal", a => OpenNativeSignal(a.Str(0)));
-        h("manageNativeSignal", a => ManageNativeSignal(a.Str(0), a.Str(1)));
         h("detectInstalled", a => DetectInstalledIpc());
         async Task<object> DetectInstalledIpc()
         {
@@ -208,7 +182,6 @@ internal static partial class Core
         {
             string key = a.Str(0);
             if (!resourceOkToOpen(key)) return null;
-            if (key.StartsWith("native-signal:", StringComparison.Ordinal)) return OpenNativeSignal(key.Substring("native-signal:".Length));
             if (key.StartsWith("chrome:", StringComparison.Ordinal)) { var n = listProfiles().FirstOrDefault(x => "chrome:" + x.ToLowerInvariant() == key); if (n != null) return openChrome(n); toast("找不到这个分身。", "warn"); return null; }
             if (key.StartsWith("ads:", StringComparison.Ordinal)) { var ad = config.adsWorkspaces.FirstOrDefault(x => "ads:" + x.userId == key); return ad != null ? openAds(ad.userId, ad.name != "" ? ad.name : ("环境 " + ad.serial)) : null; }
             if (key.StartsWith("bit:", StringComparison.Ordinal)) { var b = config.bitWorkspaces.FirstOrDefault(x => "bit:" + x.id == key); return b != null ? openBit(b.id, b.name != "" ? b.name : ("比特环境 " + b.seq)) : null; }
@@ -252,11 +225,6 @@ internal static partial class Core
         {
             string key = a.Str(0);
             if (!isWsKey(key) || !a.IsBool(1)) throw new Exception("浏览器无效。");
-            if (key.StartsWith("native-signal:", StringComparison.Ordinal))
-            {
-                var mute = Path.Combine(NativeDir(key.Substring("native-signal:".Length)), "commander-muted");
-                if (a.IsTrue(1)) File.Delete(mute); else File.WriteAllText(mute, "");
-            }
             var old = config.mutedBrowsers;
             config.mutedBrowsers = old.Where(k => k != key).ToList();
             if (!a.IsTrue(1)) config.mutedBrowsers.Add(key);
@@ -328,3 +296,4 @@ internal static class IconTools
         return "data:image/png;base64," + Convert.ToBase64String(ms.ToArray());
     }
 }
+

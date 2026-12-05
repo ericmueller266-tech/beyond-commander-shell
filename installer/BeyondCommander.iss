@@ -68,18 +68,17 @@ Source: "Update-RunningBridge.ps1"; Flags: dontcopy
 Source: "Update-RunningBridge.ps1"; DestDir: "{app}\uninstall"; Flags: ignoreversion
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-[Registry]
-Root: HKCU; Subkey: "Software\Classes\beyond-commander-signal"; ValueType: string; ValueData: "URL:Beyond Commander Signal"; Flags: uninsdeletekey
-Root: HKCU; Subkey: "Software\Classes\beyond-commander-signal"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKCU; Subkey: "Software\Classes\beyond-commander-signal\shell\open\command"; ValueType: string; ValueData: """{app}\NativeSignal\Beyond Signal Preview.exe"" -- ""%1"""
-Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.beyondcommander.signalpreview"; ValueType: string; ValueName: "DisplayName"; ValueData: "出海指挥舱 · Signal"; Flags: uninsdeletekey
-
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#ExeName}"; WorkingDir: "{app}"
 Name: "{group}\卸载{#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#ExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\beyond-commander-signal"; Flags: deletekey
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\com.beyondcommander.signalpreview"; Flags: deletekey
+
 [InstallDelete]
+Type: filesandordirs; Name: "{app}\NativeSignal"
 Type: files; Name: "{app}\resources\app\device-guard.cjs"
 Type: files; Name: "{app}\resources\app\device-policy.json"
 Type: files; Name: "{app}\Signal-web\test-device-policy.ps1"
@@ -469,3 +468,4 @@ begin
     RemoveDir(App);
   end;
 end;
+

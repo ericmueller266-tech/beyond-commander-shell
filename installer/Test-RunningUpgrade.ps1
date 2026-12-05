@@ -26,6 +26,9 @@ try {
     Install 'initial' $false
     # Reproduce build-135: a bundled .pak denies delete sharing even without a visible window.
     $pak = Join-Path $dir 'NativeSignal\chrome_100_percent.pak'
+    if (Test-Path (Split-Path $pak)) { throw 'Clean install unexpectedly includes native Signal' }
+    [void][IO.Directory]::CreateDirectory((Split-Path $pak))
+    [IO.File]::WriteAllText($pak,'retired-client-fixture')
     $held = [IO.File]::Open($pak, 'Open', 'Read', 'Read')
     try {
         $blockedLog = Join-Path $root 'blocked-native.log'
@@ -65,6 +68,7 @@ try {
     } while ([DateTime]::UtcNow -lt $deadline)
     if ($shell.HasExited -or !$running) { throw "Live commander did not acquire its instance lock (exit $($shell.ExitCode))." }
     Install 'overlay' $true
+    if (Test-Path (Split-Path $pak)) { throw 'Upgrade left retired native client files' }
     $after = State
     if (!$old.HasExited -or !$shell.HasExited -or $after.panelBuild -ne 'signal-panel-media17' -or $after.bridgeVersion -ne '2.5.5-beyond-media.43' -or $after.bridgeError) { throw 'Previous process or version survived the upgrade' }
     if ($after.panelFileHash -ne (Get-FileHash $scriptPath).Hash -or [IO.File]::ReadAllText((Join-Path $work '.bridge-stamp')).Trim() -ne (Get-FileHash (Join-Path $bridge 'signalwebapp-main.zip')).Hash) { throw 'Running session does not match installed files' }
@@ -99,3 +103,4 @@ try {
         Invoke-RestMethod -Uri "$base/api/exit" -Method Post -Headers @{Origin=$base;'X-Signal-Panel'='1';Authorization="Bearer $token"} -TimeoutSec 5 | Out-Null
     } catch {}
 }
+

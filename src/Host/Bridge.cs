@@ -91,8 +91,6 @@ internal static class Bridge
     newChrome: (name, note) => call('newChrome', name, note), deleteChrome: (name, root) => call('deleteChrome', name, root),
     openAds: (id, name) => call('openAds', id, name),
     reloadAds: () => call('reloadAds'), removeAds: id => call('removeAds', id), addAds: list => call('addAds', list), adsEditor: forNew => call('adsEditor', !!forNew),
-    manageNativeSignal: (id, action) => call('manageNativeSignal', id, action),
-    nativeSignalProfiles: () => call('nativeSignalProfiles'), openNativeSignal: key => call('openNativeSignal', key),
     detectInstalled: () => call('detectInstalled'), reloadBit: () => call('reloadBit'), addBit: list => call('addBit', list), removeBit: id => call('removeBit', id), createBit: opts => call('createBit', opts), bitEditor: () => call('bitEditor'), setBitConfig: opts => call('setBitConfig', opts),
     captureList: () => call('captureList'), capture: list => call('capture', list),
     pickPath: () => call('pickPath'), setKey: k => call('setKey', k), setRestore: on => call('setRestore', on), noticeSeen: v => call('noticeSeen', Number(v) || 0), setTheme: t => call('setTheme', t), ctxMenu: items => call('ctxMenu', items),
@@ -164,3 +162,4 @@ internal static class Bridge
 })();
 """;
 }
+

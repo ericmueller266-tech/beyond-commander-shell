@@ -150,7 +150,7 @@ internal static partial class Core
 
     static string profilesRoot() => !string.IsNullOrEmpty(config.profilesRoot) ? config.profilesRoot : DEFAULT_PROFILES;
     static bool validName(string n) => ChromeProfiles.ValidName(n);
-    static bool isWsKey(string k) => k != null && (k.StartsWith("native-signal:", StringComparison.Ordinal) || k.StartsWith("chrome:", StringComparison.Ordinal) || k.StartsWith("ads:", StringComparison.Ordinal) || k.StartsWith("bit:", StringComparison.Ordinal));
+    static bool isWsKey(string k) => k != null && (k.StartsWith("chrome:", StringComparison.Ordinal) || k.StartsWith("ads:", StringComparison.Ordinal) || k.StartsWith("bit:", StringComparison.Ordinal));
 
     static void rememberOpen(string key)
     {
@@ -176,3 +176,4 @@ internal static partial class Core
         catch (Exception e) { return e.Message; }
     }
 }
+

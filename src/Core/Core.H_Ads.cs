@@ -568,7 +568,7 @@ internal static partial class Core
     static async Task restoreSession()
     {
         // R56b：只要有一个窗口勾了“随指挥舱启动”，启动时就只开打勾的这些；一个都没勾：照旧按“启动时恢复上次的窗口”
-        var auto = config.autoLaunch.Where(kv => kv.Value && Regex.IsMatch(kv.Key, "^(chrome|ads|bit|native-signal):")).Select(kv => kv.Key).ToList();
+        var auto = config.autoLaunch.Where(kv => kv.Value && Regex.IsMatch(kv.Key, "^(chrome|ads|bit):")).Select(kv => kv.Key).ToList();
         bool useAuto = auto.Count > 0;
         bool wanted(string key) => useAuto ? (config.autoLaunch.TryGetValue(key, out var v) && v) : (config.restoreOnStart != false && config.lastOpen.Contains(key));
         var keys = useAuto ? auto : config.restoreOnStart == false ? new List<string>() : config.lastOpen.ToList();
@@ -620,12 +620,6 @@ internal static partial class Core
                         var item = config.adsWorkspaces.FirstOrDefault(a => "ads:" + a.userId == key);
                         if (item != null) { await slot(key); try { await openAds(item.userId, item.name, new AdsOpenOpts { quiet = true }); } finally { free(); } }
                     }
-                    else if (prefix == "native-signal:")
-                    {
-                        string id = key.Substring(prefix.Length);
-                        if (NativeIds.Contains(id) && !config.nativeHidden.Contains(id))
-                        { await slot(key); try { await OpenNativeSignal(id, true); } finally { free(); } }
-                    }
                     else if (key.StartsWith("bit:", StringComparison.Ordinal))
                     {
                         var item = config.bitWorkspaces.FirstOrDefault(b => "bit:" + b.id == key);
@@ -638,7 +632,7 @@ internal static partial class Core
             await Task.WhenAll(ordinaryRestores.ToList());
         }
         long t0 = Now;
-        await Task.WhenAll(lane("chrome:"), lane("ads:"), lane("bit:"), lane("native-signal:"));
+        await Task.WhenAll(lane("chrome:"), lane("ads:"), lane("bit:"));
         log("restore done", keys.Count, "windows", Now - t0, "ms");
         hyRestorePriority();
         push();
@@ -661,3 +655,4 @@ internal static class Shell
         return r == 0 && op.fAnyOperationsAborted == 0 && !Directory.Exists(path) && !File.Exists(path);
     }
 }
+

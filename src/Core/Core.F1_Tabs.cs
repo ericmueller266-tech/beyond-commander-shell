@@ -105,14 +105,6 @@ internal static partial class Core
             string key = "bit:" + b.id;
             workspaces.Add(merge(new JsonObject { ["key"] = key, ["type"] = "bit", ["name"] = b.name != "" ? b.name : ("比特环境 " + b.seq), ["alias"] = get(config.aliases, key), ["seq"] = b.seq, ["bitId"] = b.id, ["remark"] = b.remark, ["note"] = get(config.notes, key), ["icon"] = iconOf(key), ["group"] = groupOf(key) }, wsState(key, open, starting)));
         }
-        starting.UnionWith(openingNative);
-        foreach (var id in NativeIds.Except(config.nativeHidden).OrderBy(id => id))
-        {
-            string key = "native-signal:" + id;
-            workspaces.Add(merge(new JsonObject { ["key"] = key, ["type"] = "signal", ["accountId"] = id,
-                ["name"] = "Signal · " + id, ["alias"] = get(config.aliases, key), ["note"] = get(config.notes, key),
-                ["icon"] = iconOf(key), ["group"] = groupOf(key) }, wsState(key, open, starting)));
-        }
         var hl = Health.Mon.List();
         var bgLevels = new JsonObject();
         if (bgSaver != null) foreach (var t in tabs.Where(t => !string.IsNullOrEmpty(t.key))) bgLevels[t.key] = bgSaver.levelOf(t.windowPid);
@@ -658,3 +650,4 @@ internal static partial class Core
         t.inputWakeTimer = setTimeout(() => { if (activeTab() == t && t.navActive == target && t.pickedAt == pickedAt && hostKeyAt < from) ensureInputWake(t, why, true); }, ms);
     }
 }
+
