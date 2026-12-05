@@ -3,26 +3,11 @@ const api=window.commanderCrm;
 const account=await api.account();
 if(!/^[a-z0-9]{1,32}$/.test(account)) throw Error('无效账号');
 const dataKey='gm:crm:wa-crm-data', baseKey='native-crm-sync-base';
-const db=await new Promise((resolve,reject)=>{
-  const q=indexedDB.open('commander-customer-followup',1);
-  q.onupgradeneeded=()=>q.result.createObjectStore('values');
-  q.onsuccess=()=>resolve(q.result); q.onerror=()=>reject(q.error);
-});
 const listeners=new Set();
 const storage={
-  async get(keys) {
-    const store=db.transaction('values').objectStore('values');
-    const rows=await Promise.all([].concat(keys).map(key=>new Promise((resolve,reject)=>{
-      const q=store.get(key);q.onsuccess=()=>resolve([key,q.result]);q.onerror=()=>reject(q.error);
-    })));
-    return Object.fromEntries(rows.filter(([,v])=>v!==undefined));
-  },
+  get: keys => api.read([].concat(keys)),
   async set(values) {
-    await new Promise((resolve,reject)=>{
-      const tx=db.transaction('values','readwrite');
-      tx.oncomplete=resolve;tx.onerror=tx.onabort=()=>reject(tx.error);
-      for(const [k,v] of Object.entries(values)) tx.objectStore('values').put(v,k);
-    });
+    await api.write(values);
     const changes=Object.fromEntries(Object.entries(values).map(([k,newValue])=>[k,{newValue}]));
     for(const fn of listeners) fn(changes,'local');
   }
@@ -55,7 +40,7 @@ async function chooseImport(message){
     const btn=document.createElement('button');btn.textContent=text;btn.onclick=()=>dialog.close(val);dialog.append(btn);
   }
   document.body.append(dialog);dialog.showModal();
-  return new Promise(resolve=>dialog.onclose=()=>{const val=dialog.returnValue;dialog.remove();resolve(val);});
+  return new Promise(resolve=>dialog.onclose=()=>{const val=dialog.returnValue;dialog.remove();resolve(val||null);});
 }
 // Build 146 stored multiple named notes per conversation without timestamps.
 if(!(await storage.get('migrated146')).migrated146){

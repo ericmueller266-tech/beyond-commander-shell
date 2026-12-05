@@ -16,7 +16,9 @@ const script=fs.readFileSync('bundles/dom/commander-crm.js');
   page.setDefaultTimeout(7000);
   page.on('pageerror',e=>console.error(e));
   await page.addInitScript(()=>{
-    window.commanderCrm={account:async()=>'demo',sync:async()=>({}),folder:async()=>{}};
+    window.commanderCrm={account:async()=>'demo',sync:async()=>({}),folder:async()=>{},
+      read:async keys=>Object.fromEntries(keys.filter(k=>localStorage.getItem(k)!==null).map(k=>[k,JSON.parse(localStorage.getItem(k))])),
+      write:async values=>Object.entries(values).forEach(([k,v])=>localStorage.setItem(k,JSON.stringify(v)))};
     document.documentElement && (document.documentElement.dataset.crmTitle='示例');
     localStorage.setItem(JSON.stringify(['commander-library','customer','first']),JSON.stringify([{key:'旧客户',value:'旧备注'}]));
   });

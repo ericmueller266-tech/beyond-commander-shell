@@ -14,8 +14,14 @@ const a=source.indexOf('const GM ='), b=source.indexOf("(() => {\n    'use stric
 if(a<0||b<a)throw Error('Missing CRM network adapter');
 source=source.slice(0,a)+`const GM={xmlHttpRequest(o){fetch(o.url,{credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal:AbortSignal.timeout(o.timeout)}).then(async r=>o.onload({status:r.status,responseText:await r.text()})).catch(o.onerror);}};\n`+source.slice(b);
 replace('globalThis.btCopyText(text)','navigator.clipboard.writeText(text)');
+const siteStart=source.indexOf('const CRM_SITE = (function () {');
+const siteEnd=source.indexOf('const CRM_FLOAT_STYLE',siteStart);
+if(siteStart<0||siteEnd<0) throw Error('Missing CRM site adapter');
+source=source.slice(0,siteStart)+"const CRM_SITE = 'signal';\n    "+source.slice(siteEnd);
 replace("const p = location.pathname;","if (CRM_SITE === 'signal') return nativeKey();\n        const p = location.pathname;");
-replace('const h = location.hostname;',"const h = 'native-signal'; if (h === 'native-signal') return 'signal';");
+replace("const tag = key.indexOf('ig:')", "const tag = key.startsWith('signal:') ? 'Signal' : key.indexOf('ig:')");
+replace('资料保存位置 · 完整备份（含翻译设置和密钥）','打开本地 Signal 账号资料目录');
+replace('点上面的按钮可以看到具体保存在哪个文件夹，并导出给新电脑或同事。','单个客户和全部客户均可导出 JSON。要备份整个账号，请从托盘退出该账号，再到指挥舱的本地 Signal 账号管理中选择备份。');
 replace('const label = crmGuessLabel();','const label = nativeLabel;');
 replace('const mode = prompt(', 'const mode = await chooseImport(');
 replace('if (!toggle) return;',"if (!toggle || CRM_SITE === 'signal') return;");
