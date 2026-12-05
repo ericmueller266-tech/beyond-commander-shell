@@ -236,9 +236,9 @@ dialog::backdrop{background:rgba(2,6,16,.5);-webkit-backdrop-filter:blur(6px);ba
   <details class="bt-secondary-section">
     <summary>Signal 使用引导</summary>
     <section aria-label="Signal 使用引导">
-      <p>这里管理 Signal 网页桥账号。要使用指挥舱自带的 Signal 桌面端，请回到指挥舱，点左上角“＋”→“添加 Signal”。</p>
+      <p>从指挥舱左下角或首页右上角点 Signal，即可回到这里。多个账号可以同时运行，每个运行账号都有带编号的网页桥托盘图标，点击图标可直接进入对应的聊天。</p>
       <p><strong>第一次添加网页桥账号</strong>　点“＋ 添加账号并扫码”。等聊天入口显示二维码后，用手机 Signal 的关联设备功能扫码。</p>
-      <p><strong>使用已有账号</strong>　在“我的账号”找名字或备注。已停止的账号先点“启动账号”，等“打开聊天”出现后再进入。</p>
+      <p><strong>使用已有账号</strong>　在“我的账号”找名字或备注。点“打开聊天”即可进入，已停止的账号会自动启动。</p>
       <p><strong>切换账号</strong>　回到“我的账号”，打开另一个账号。点“停止账号”会停止该账号的服务；只想离开管理页面时，可以直接关掉面板窗口。</p>
     </section>
   </details>
@@ -390,7 +390,7 @@ if (waitingAccount) {
       if(account.running){
         const url=new URL(account.url);
         if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||url.username||url.password){again=false;throw new Error('账号网址异常，请回到面板检查。');}
-        again=false; window.opener=null; location.replace(url.href); return;
+        url.searchParams.set('panel',location.origin+'/?manage=1'); again=false; window.opener=null; location.replace(url.href); return;
       }
       if(account.error){again=false;throw new Error('启动失败：'+account.error+'。请在面板重新启动后，再点击重新检测。');}
       status.textContent=waitingAccount+' 正在启动。网页就绪后会自动打开；首次登录将在聊天入口显示二维码。';
@@ -473,7 +473,7 @@ function renderAccounts(accounts) {
     let card = accountCards.get(a.name);
     if (!card) {
       card = document.createElement('section'); card.className = 'card account-card'; card.dataset.account = a.name;
-      card.innerHTML = `<div class="row"><div class="account-title"><strong>${esc(a.name)}</strong><input class="note account-note-input" data-note="${esc(a.name)}" aria-label="${esc(a.name)} 的账号备注" placeholder="填写备注（自动保存）" /><span class="badge"></span><div class="note-feedback"><span class="note-state" role="status"></span><button class="ghost" data-note-retry="${esc(a.name)}" hidden>重试保存</button></div></div><div class="bar account-actions"></div></div><div class="lan-links"></div><div class="account-error"></div><div class="account-notice meta" role="status"></div><details data-more="${esc(a.name)}"><summary>账号设置</summary><p><label><input type="checkbox" data-win="${esc(a.name)}"/> 启动时显示 Signal 窗口（兼容处理时开启）</label></p><p><label><input type="checkbox" data-account-auto="${esc(a.name)}"/> 随面板自动启动此账号</label></p><div class="proxy-row"><label for="proxy-${esc(a.name)}">此账号的代理（单独出口 IP）</label><div class="row"><input class="note" id="proxy-${esc(a.name)}" data-proxy="${esc(a.name)}" placeholder="http://用户名:密码@主机:端口　或　主机:端口:用户名:密码" autocomplete="off" spellcheck="false"/><button class="ghost" data-proxy-save="${esc(a.name)}">保存代理</button></div><p class="meta proxy-state">留空表示直连。支持 HTTP / HTTPS / SOCKS5（可带账号密码）。保存后需重新启动此账号生效。</p></div><div class="account-info meta"></div><button class="danger" data-del="${esc(a.name)}">删除账号及本机数据</button></details>`;
+      card.innerHTML = `<div class="row"><div class="account-title"><strong>${a.trayNumber ? '#'+esc(a.trayNumber)+' · ' : ''}${esc(a.name)}</strong><input class="note account-note-input" data-note="${esc(a.name)}" aria-label="${esc(a.name)} 的账号备注" placeholder="填写备注（自动保存）" /><span class="badge"></span><div class="note-feedback"><span class="note-state" role="status"></span><button class="ghost" data-note-retry="${esc(a.name)}" hidden>重试保存</button></div></div><div class="bar account-actions"></div></div><div class="lan-links"></div><div class="account-error"></div><div class="account-notice meta" role="status"></div><details data-more="${esc(a.name)}"><summary>账号设置</summary><p><label><input type="checkbox" data-win="${esc(a.name)}"/> 启动时显示 Signal 窗口（兼容处理时开启）</label></p><p><label><input type="checkbox" data-account-auto="${esc(a.name)}"/> 随面板自动启动此账号</label></p><div class="proxy-row"><label for="proxy-${esc(a.name)}">此账号的代理（单独出口 IP）</label><div class="row"><input class="note" id="proxy-${esc(a.name)}" data-proxy="${esc(a.name)}" placeholder="http://用户名:密码@主机:端口　或　主机:端口:用户名:密码" autocomplete="off" spellcheck="false"/><button class="ghost" data-proxy-save="${esc(a.name)}">保存代理</button></div><p class="meta proxy-state">留空表示直连。支持 HTTP / HTTPS / SOCKS5（可带账号密码）。保存后需重新启动此账号生效。</p></div><div class="account-info meta"></div><button class="danger" data-del="${esc(a.name)}">删除账号及本机数据</button></details>`;
       accountCards.set(a.name, card); $('#list').append(card);
       noteStates.set(a.name, { value:a.note || '', revision:0, saved:0, status:'', composing:false });
       card.querySelector('[data-note]').value = a.note || '';
@@ -482,7 +482,7 @@ function renderAccounts(accounts) {
     badge.textContent = a.starting ? '正在启动' : a.running ? '网页服务已就绪' : a.error ? '启动失败' : a.status === 'connecting' ? '正在连接' : '未启动';
     badge.className = 'badge ' + (a.running ? 'ok' : a.starting ? 'off busy' : a.error ? 'off bad' : 'off');
     replaceIfChanged(card.querySelector('.account-actions'),
-      (a.running ? `<a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">打开聊天</a><button class="ghost" data-stop="${esc(a.name)}">停止账号</button>` : `<button data-start="${esc(a.name)}" ${a.starting ? 'disabled data-unavailable' : ''}>${a.starting ? '启动中，请稍候…' : a.error ? '重新启动' : '启动账号'}</button>`) + `<button class="ghost" data-copy="${esc(a.url)}">复制网址</button>`);
+      (a.running ? `<a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">打开聊天</a><button class="ghost" data-stop="${esc(a.name)}">停止账号</button>` : `<button data-start="${esc(a.name)}" ${a.starting ? 'disabled data-unavailable' : ''}>${a.starting ? '启动中，请稍候…' : a.error ? '重试并打开聊天' : '打开聊天'}</button>`) + `<button class="ghost" data-copy="${esc(a.url)}">复制网址</button>`);
     replaceIfChanged(card.querySelector('.account-error'), a.error ? `<div class="err">${esc(a.error)}<div>账号数据已保留。处理上述问题后点击「重新启动」，不要重复添加账号。</div></div>` : '');
     const autoCheckbox = card.querySelector('[data-account-auto]'); if (!autoCheckbox.disabled) autoCheckbox.checked = !!a.autoStart;
     const checkbox = card.querySelector('[data-win]'); if (!checkbox.disabled) checkbox.checked = !!a.showWindow;
@@ -558,7 +558,8 @@ $('#add').onclick = () => {
       if (!result.addedAccountName) throw new Error('未收到新账号标识，请确认面板已更新并重启');
       let opened=false;
       try { if(tab && !tab.closed) { tab.location.replace('/?wait=' + encodeURIComponent(result.addedAccountName)); opened=true; } } catch {}
-      $('#actionNotice').textContent = opened ? '新标签页会自动检测并打开聊天，刷新面板不会中断等待。首次登录将在聊天入口显示二维码。' : '账号已添加。服务就绪后点击「打开聊天」；可允许此面板弹出窗口。';
+      if (!opened) { location.assign('/?wait=' + encodeURIComponent(result.addedAccountName)); return; }
+      $('#actionNotice').textContent = '已添加账号。新标签页会自动打开聊天，首次登录请用手机 Signal 扫码。';
     } catch(e) {
       try { if(tab && !tab.closed) tab.document.body.textContent='操作未确认，请返回面板检查账号列表，不要重复添加。'; } catch {}
       $('#actionNotice').textContent='请检查账号列表和错误提示，不要连续重复添加。'; throw e;
@@ -583,7 +584,14 @@ $('#list').onclick = (ev) => {
     });
   }
   if (t.dataset.start) {
-    run(() => api('/api/start', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: t.dataset.start }) }).then(() => accountNotices.set(t.dataset.start, '已提交启动，请查看账号状态。')), t.dataset.start);
+    const name=t.dataset.start;
+    const tab=window.open('about:blank','_blank');
+    run(async()=>{
+      try {
+        await api('/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+        (tab && !tab.closed ? tab : window).location.replace('/?wait='+encodeURIComponent(name));
+      } catch(e){ if(tab && !tab.closed)tab.close(); throw e; }
+    },name);
   }
   if (t.dataset.stop) {
     run(() => api('/api/stop', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: t.dataset.stop }) }).then(() => accountNotices.set(t.dataset.stop, '已提交停止。')), t.dataset.stop);

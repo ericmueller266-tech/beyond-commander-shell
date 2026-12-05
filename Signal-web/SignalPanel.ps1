@@ -908,6 +908,11 @@ try {
         })
         return [pscustomobject]@{ schema = 'beyond.signal.health.v1'; accounts = $rows }
     }
+    function Get-AccountNumber($account) {
+        if ([string]$account.name -match '^Account(\d+)$') { return $Matches[1] }
+        if ($account.webPort -eq 7700) { return '1' }
+        return [string]$account.webPort
+    }
     function Get-View {
         Update-TranscriptionCheck
         $signal = Find-Signal
@@ -919,6 +924,7 @@ try {
             $status = Get-BridgeStatus $a
             $rows += [pscustomobject]@{
                 name = $a.name
+                trayNumber = Get-AccountNumber $a
                 dataDir = $a.dataDir
                 cdpPort = $a.cdpPort
                 webPort = $a.webPort
@@ -944,7 +950,7 @@ try {
             autoStartAccounts = ((Get-Settings).autoStartAccounts -eq $true)
             nodeOk = $nodeOk
             nodeDiagnostic = [string]$script:nodeDiagnostic
-            panelBuild = 'signal-panel-media17'
+            panelBuild = 'signal-panel-media18'
             panelFileHash = $panelFileHash
             bridgeVersion = $(try { [string]((Get-Content -Raw -Encoding UTF8 (Join-Path $Work 'package.json') | ConvertFrom-Json).version) } catch { '' })
             bridgeReady = (Test-BridgeReady)
@@ -996,6 +1002,86 @@ try {
     $quitItem.Add_Click({ $script:exitRequested = $true })
     $script:notify.ContextMenuStrip = $menu
     $script:notify.Add_MouseDoubleClick({ Open-BTSignalManager })
+
+    # Account launchers belong to the bridge. The official desktop's tray icons
+    # and notification handlers stay under Signal's control.
+    Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Runtime.InteropServices;
+public static class SignalAccountBadge {
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);
+    public static Icon Draw(Icon brand, string number) {
+        using (var bmp = new Bitmap(48,48))
+        using (var g = Graphics.FromImage(bmp))
+        using (var bg = new SolidBrush(Color.FromArgb(23,70,178)))
+        using (var rim = new Pen(Color.White,2))
+        using (var format = new StringFormat { Alignment=StringAlignment.Center, LineAlignment=StringAlignment.Center })
+        using (var font = new Font("Segoe UI", number.Length <= 2 ? 22 : number.Length == 3 ? 16 : 12, FontStyle.Bold, GraphicsUnit.Pixel)) {
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
+            g.DrawIcon(brand,new Rectangle(0,0,39,39));
+            var rect=new Rectangle(10,19,37,28);
+            g.FillEllipse(bg,rect); g.DrawEllipse(rim,rect);
+            g.DrawString(number,font,Brushes.White,rect,format);
+            var h=bmp.GetHicon();
+            try { using(var borrowed=Icon.FromHandle(h)) return (Icon)borrowed.Clone(); }
+            finally { DestroyIcon(h); }
+        }
+    }
+}
+'@
+    $script:accountTrays = @{}
+    $script:trayNextCheck = [datetime]::MinValue
+    function Remove-AccountTray($name) {
+        $icon = $script:accountTrays[$name]
+        $icon.Visible = $false
+        $picture = $icon.Icon
+        $icon.Dispose()
+        $picture.Dispose()
+        $script:accountTrays.Remove($name)
+    }
+    function Update-AccountTrays {
+        if ([datetime]::UtcNow -lt $script:trayNextCheck) { return }
+        $script:trayNextCheck = [datetime]::UtcNow.AddSeconds(4)
+        try {
+            $runtime = @{}
+            foreach ($row in @(Get-Runtime)) { $runtime[[string]$row.name] = $row }
+            $live = @{}
+            foreach ($account in @(Get-Accounts)) {
+                $name = [string]$account.name
+                $row = $runtime[$name]
+                if (!$row -or (As-Int $row.bridgePid) -le 0) { continue }
+                $proc = Get-Process -Id ([int]$row.bridgePid) -ErrorAction SilentlyContinue
+                if (!$proc) { continue }
+                try {
+                    if ($proc.ProcessName -ne 'node') { continue }
+                    if ($row.bridgeStartedUtc -and [Math]::Abs($proc.StartTime.ToUniversalTime().Ticks - [long]$row.bridgeStartedUtc) -gt 10000) { continue }
+                } finally { $proc.Dispose() }
+                $live[$name] = $true
+                $number = Get-AccountNumber $account
+                if (!$script:accountTrays.ContainsKey($name)) {
+                    $pic = [SignalAccountBadge]::Draw($script:brandTrayIcon,$number)
+                    $icon = New-Object System.Windows.Forms.NotifyIcon
+                    $icon.Icon = $pic
+                    $icon.Tag = $name
+                    $icon.Add_MouseClick({ param($sender,$eventArgs)
+                        if ($eventArgs.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
+                            Start-Process ("http://127.0.0.1:${PanelPort}/?wait=" + [uri]::EscapeDataString([string]$sender.Tag))
+                        }
+                    })
+                    $script:accountTrays[$name] = $icon
+                }
+                $icon = $script:accountTrays[$name]
+                $tip = ("Signal #" + $number + " · " + $name + " " + [string]$account.note).Trim()
+                $icon.Text = $tip.Substring(0,[Math]::Min(63,$tip.Length))
+                $icon.Visible = $true
+            }
+            foreach ($name in @($script:accountTrays.Keys)) { if (!$live.ContainsKey($name)) { Remove-AccountTray $name } }
+        } catch { Write-Log ('account tray: ' + $_.Exception.Message) }
+    }
 
     # ---- Lifecycle bound to Beyond Translator ----
     # Once Beyond Translator (Application\wavebox.exe in this install) has been seen running, the panel
@@ -1346,8 +1432,10 @@ public static class BtSignalPark {
     while ($script:listener.IsListening -and -not $script:exitRequested) {
         Update-TranscriptionCheck
         Pump-StartQueue
+        Update-AccountTrays
         $async = $script:listener.BeginGetContext($null, $null)
         while (-not $async.IsCompleted -and -not $script:exitRequested) {
+            Update-AccountTrays
             Test-TranslatorAlive
             Update-SignalParking
             Update-TranscriptionCheck
@@ -1548,6 +1636,7 @@ public static class BtSignalPark {
     }
     Stop-TranscriptionCheck
     Stop-BTWebAudio492
+    if ($script:accountTrays) { foreach ($name in @($script:accountTrays.Keys)) { Remove-AccountTray $name } }
     try { $script:notify.Visible = $false; $script:notify.Dispose(); $script:brandTrayIcon.Dispose() } catch {}
     try { $script:listener.Stop() } catch {}
     Write-Log 'panel exited'

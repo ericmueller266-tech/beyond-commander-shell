@@ -390,7 +390,7 @@ function renderRest(s, e) {
   // Signal
   $('signalRow').classList.toggle('on', signalState(e).ready);
   $('sigState').textContent = signalState(e).label;
-  $('signalRow').title = 'Signal · ' + signalState(e).label;
+  $('signalRow').title = '打开 Signal 网页桥账号管理 · ' + signalState(e).label;
 
   // 标题栏：当前窗口
   const cur = s.workspaces.find(w => w.tabId != null && w.tabId === s.activeId) || s.external.find(x => x.id === s.activeId);
@@ -663,7 +663,8 @@ function renderHome(s) {
     ...(rel.ads ? [eng('AdsPower', e.ads, e.ads ? '已连接，随指挥舱启动和退出' : '没连上，点 ADS 环境会自动启动；或打开并登录后在设置里点“重新检测”')] : []),
     ...(rel.bit ? [eng('比特浏览器', e.bit, e.bit ? '已连接，随指挥舱启动和退出' : '没连上，点比特环境会自动启动；或打开并登录后在设置里点“重新检测”')] : []),
     hyChip(e.hy),
-    eng('Signal', signalState(e).ready, signalState(e).label, signalState(e).label));
+    el('a', { class: 'engine engine-btn' + (signalState(e).ready ? ' ok' : ''), href: $('signalRow').href, target: '_blank', rel: 'noopener', title: '打开 Signal 网页桥账号管理', style: 'text-decoration:none' },
+      el('i'), el('b', { text:'Signal' }), el('span', { text:signalState(e).label })));
 }
 // R38：腾讯混元本地翻译模型（可选）。点这个标签：没下载 → 问要不要下载；下载中 → 可以取消；下载好了 → 看状态 / 删除
 function hyChip(h) {
@@ -1398,7 +1399,7 @@ async function commanderTour() {
     ['认识首页', '首页的“待处理”汇总未读，“全部窗口”列出已添加的窗口。点左上角名称回到首页，右键名称可改名。', '回到首页', () => $('btnHome').click()],
     ['添加窗口', '在“添加窗口”里选谷歌分身，或选择你在用的 AdsPower、比特环境。已有窗口可以直接从侧栏打开。', '查看添加选项', addMenu],
     ['切换工作窗口', '点左侧窗口名称切换当前工作窗口。需要整理时，可以把窗口放进分组；收起分组后仍能看到未读数。', '去看窗口列表', () => $('btnHome').click()],
-    ['使用 Signal 网页桥', '侧栏的 Signal 状态会打开网页桥控制面板。点“Signal 使用引导”查看扫码和启动步骤。', '打开 Signal 控制面板', () => $('signalRow').querySelector('a').click()],
+    ['使用 Signal 网页桥', '侧栏的 Signal 状态会打开网页桥控制面板。点“Signal 使用引导”查看扫码和启动步骤。', '打开 Signal 控制面板', () => $('signalRow').click()],
     ['设置与帮助', '点侧栏齿轮打开设置。在“帮助”里可以重看引导，遇到问题可以从设置导出诊断包。', '打开设置', settings],
   ];
   let index = 0;

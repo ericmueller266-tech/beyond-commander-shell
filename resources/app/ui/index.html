@@ -35,13 +35,13 @@
     <div class="side-msg" id="sideMsg" role="status" aria-live="polite"></div>
 
     <div class="side-foot">
-      <div class="signal" id="signalRow" title="Signal：桥接桌面端，无需指纹隔离。想挂代理需要在电脑上自己设置。">
+      <a class="signal" id="signalRow" href="http://127.0.0.1:7790/?manage=1" target="_blank" rel="noopener" style="color:inherit;text-decoration:none" title="打开 Signal 网页桥账号管理">
         <span class="sig-dot" aria-hidden="true"></span>
         <div class="sig-text">
           <b>Signal <span id="sigState">检测中</span></b>
-          <small><a href="http://127.0.0.1:7790/" target="_blank" rel="noopener" style="color:inherit">打开 Signal 控制面板</a></small>
+          <small>打开账号管理</small>
         </div>
-      </div>
+      </a>
       <div class="tools">
         <button class="tool" id="btnAdsUi" title="打开 AdsPower 客户端，在里面改代理和指纹"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>ADS 设置</button>
         <button class="tool icon" id="btnCapture" title="收进外部窗口" aria-label="收进外部窗口"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M12 8.5v7M8.5 12l3.5 3.5 3.5-3.5"/></svg></button>
