@@ -41,7 +41,7 @@ try {
     $data = Join-Path $root 'data'
     foreach ($path in $storage,$data,$settings) { [void][IO.Directory]::CreateDirectory($path) }
     @{version=1;root=$storage;dataRoot=$data} | ConvertTo-Json | Set-Content (Join-Path $settings 'storage-location.json') -Encoding utf8
-    $oldCode = [IO.File]::ReadAllText($scriptPath).Replace("panelBuild = 'signal-panel-media17'","panelBuild = 'old-panel-fixture'")
+    $oldCode = [IO.File]::ReadAllText($scriptPath).Replace("panelBuild = 'signal-panel-media18'","panelBuild = 'old-panel-fixture'")
     [IO.File]::WriteAllText($scriptPath,$oldCode,[Text.Encoding]::UTF8)
     $old = Start-Process $powershell -ArgumentList ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$scriptPath+'" -SkipAutoStart') -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $root 'old-panel.stderr')
     $deadline = [DateTime]::UtcNow.AddMinutes(2)
@@ -70,7 +70,7 @@ try {
     Install 'overlay' $true
     if (Test-Path (Split-Path $pak)) { throw 'Upgrade left retired native client files' }
     $after = State
-    if (!$old.HasExited -or !$shell.HasExited -or $after.panelBuild -ne 'signal-panel-media17' -or $after.bridgeVersion -ne '2.5.5-beyond-media.43' -or $after.bridgeError) { throw 'Previous process or version survived the upgrade' }
+    if (!$old.HasExited -or !$shell.HasExited -or $after.panelBuild -ne 'signal-panel-media18' -or $after.bridgeVersion -ne '2.5.5-beyond-media.43' -or $after.bridgeError) { throw 'Previous process or version survived the upgrade' }
     if ($after.panelFileHash -ne (Get-FileHash $scriptPath).Hash -or [IO.File]::ReadAllText((Join-Path $work '.bridge-stamp')).Trim() -ne (Get-FileHash (Join-Path $bridge 'signalwebapp-main.zip')).Hash) { throw 'Running session does not match installed files' }
     if (!(Get-Content (Join-Path $work '.tldr-settings.json') -Raw | ConvertFrom-Json).overlayTest) { throw 'Account settings were lost' }
     if (Test-Path (Join-Path $settings 'commander-upgrade.json')) { throw 'Upgrade is still pending' }

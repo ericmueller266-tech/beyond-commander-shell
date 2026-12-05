@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
-  PAYLOAD_REF: 80e21a86a5a8f498967acdd1309775153431e73d
+  PAYLOAD_REF: b6144de7ffa50472147dd322166a509fc7f570c7
 
 jobs:
   # 真浏览器里的端到端检查：没通过就不编安装包、不发布
@@ -46,6 +46,8 @@ jobs:
         run: node tools/build-patch-bundle.cjs payload/resources/app/patch
       - name: Signal entry opens from the workbench
         run: node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web
+      - name: Open new and stopped bridge accounts from management
+        run: node tests/e2e/signal-account-manager.cjs
       - name: No loading animation left under a shown browser
         run: node tests/e2e/host-loading.cjs payload/resources/app/ui
       # 登录 / 验证页（WhatsApp 扫码和输入手机号、Messenger 两步验证、Snapchat 验证码…）不能被发送保护锁住；
@@ -122,6 +124,9 @@ jobs:
       - name: Test Signal panel file recovery
         shell: powershell
         run: ./tests/signal-panel-store.ps1
+      - name: Verify numbered Signal bridge tray icons
+        shell: powershell
+        run: ./tests/signal-tray.ps1
 
       # 安装包升级时找指挥舱主窗口：标题会变（有未读消息时是“(3) 出海指挥舱”），都要认得；弹窗不能被当成主窗口
       - name: Test setup finds the commander window
