@@ -16,6 +16,7 @@ try {
   git apply (Join-Path $PSScriptRoot 'host-window.patch')
   git apply (Join-Path $PSScriptRoot 'identity.patch')
   git apply (Join-Path $PSScriptRoot 'chat-parity.patch')
+  git apply (Join-Path $PSScriptRoot 'customer-followup.patch')
   Copy-Item -LiteralPath $translationCore -Destination 'app/bt-translate-core.cjs'
   node -e "const fs=require('fs'),p=require('./package.json'); delete p.build.win.signtoolOptions; fs.writeFileSync('package.json',JSON.stringify(p,null,2))"
   pnpm install --frozen-lockfile
@@ -26,6 +27,9 @@ try {
     node test/commander-flow.e2e.cjs
   }
   pnpm run build:dev
+  $patchRoot = Split-Path (Split-Path $translationCore)
+  node (Join-Path $PSScriptRoot 'crm/build.cjs') $patchRoot $work
+  if ($env:GITHUB_ACTIONS) { node (Join-Path $PSScriptRoot 'crm/test.cjs') }
   if ($env:GITHUB_ACTIONS) {
     $beforeNodeEnv = $env:NODE_ENV
     try {
@@ -38,3 +42,4 @@ try {
   if (!(Test-Path (Join-Path $app 'Beyond Signal Preview.exe'))) { throw 'Native executable missing' }
   Copy-Item $app $destinationPath -Recurse
 } finally { Pop-Location }
+

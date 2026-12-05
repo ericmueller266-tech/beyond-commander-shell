@@ -70,6 +70,7 @@ internal static partial class Core
             if (!System.Text.RegularExpressions.Regex.IsMatch(id ?? "", @"\A[a-z0-9]{1,32}\z")) throw new Exception("本地账号标识无效。");
             string exe = NativeExe();
             if (!File.Exists(exe)) throw new Exception("本地 Signal 桌面端未安装。");
+            StartNativeCrm(id);
             string key = "native-signal:" + id;
             if (busyNative.Contains(key)) throw new Exception("账号资料正在使用。");
             if (!quiet && config.nativeHidden.Remove(id)) saveConfig();
@@ -103,3 +104,4 @@ internal static partial class Core
             finally { openingNative.Remove(key); RefreshNativeProfiles(); push(); }
         }
 }
+
