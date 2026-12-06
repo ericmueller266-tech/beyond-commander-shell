@@ -31,13 +31,13 @@ html[data-wallpaper] .aurora::before { display:none }
 :root[data-wallpaper][data-theme] body :is(.sec-head,.all-clear) {background:var(--wall-rail)}
 #signalPlus { display:none }
 /* Match the actual browser region. The outline remains outside its HWND. */
-:root[data-theme] body.navmode:not(.single-signal):not(.browser-native) #host {
+:root[data-theme] body.navmode:not(.browser-native) #host {
   margin:7px 11px 11px 7px;border-radius:16px;
   outline:1px solid color-mix(in srgb,var(--reading-surface) 72%,transparent);
   box-shadow:0 4px 14px #192e6024;
 }
 @media(max-width:920px),(max-height:560px) {
-  :root[data-theme] body.navmode:not(.single-signal):not(.browser-native) #host {
+  :root[data-theme] body.navmode:not(.browser-native) #host {
     margin:4px 6px 6px 4px;border-radius:10px;
   }
 }

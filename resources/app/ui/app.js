@@ -1502,6 +1502,65 @@ async function signalSettings() {
   }
   if (result === 'settings') return settings();
 }
+async function networkReview() {
+  const note=el('p',{class:'hint',text:'正在读取网络连接…'});
+  const explanation=el('p',{class:'hint',text:'本机每 15 秒抽查已建立的 TCP 连接，包括局域网。无法看到代理后的最终去向、UDP 或所有短连接。未标记不等于恶意，未命中也不能排除远控。'});
+  const filter=el('input',{type:'search',placeholder:'搜索程序、IP 或端口','aria-label':'搜索连接'});
+  const list=el('div',{class:'set-sec'}), tabs=el('div',{class:'btn-row'});
+  let data=null,view=0,limit=40,busy=false;
+  const labels=['当前连接','待核实记录','已确认例外'];
+  async function change(key,label){
+    if(busy)return;
+    busy=true;
+    let ok=false;
+    try{ok=await api.netRule(key,label);}catch{}
+    finally{busy=false;}
+    if(!note.isConnected)return;
+    await refresh();
+    if(!ok)note.textContent='例外未更改。可能已取消、连接已变化，或本机无法保存。';
+  }
+  function draw(){
+    if(!data)return;
+    const groups=[data.current.rows,data.history,data.rules];
+    tabs.replaceChildren(...labels.map((s,i)=>btn(s+' · '+groups[i].length,()=>{view=i;limit=40;draw()},i===view?'primary':'')));
+    const query=filter.value.trim().toLowerCase();
+    const entries=groups[view].filter(r=>(r.file+' '+r.ip+' '+r.port+' '+(r.reason||r.label)).toLowerCase().includes(query));
+    list.replaceChildren();
+    if(view===1)list.append(el('small',{text:'本次运行保留最近 24 小时、最多 500 条，退出后清空。'}));
+    if(!entries.length)list.append(el('p',{class:'hint',text:'没有可显示的记录。'}));
+    for(const r of entries.slice(0,limit)){
+      const actions=el('div',{class:'btn-row'});
+      if(view===2)actions.append(btn('移除例外',()=>change(r.key,'')));
+      if(view===0 && r.hash && r.level>0 && r.level<3 && !r.reason.startsWith('历史风险'))
+        for(const role of ['自己的代理','超级眼管理端']) actions.append(btn(role,()=>change(r.key,role)));
+      const summary=(r.reason||r.label)+(r.seen?' · '+new Date(r.seen).toLocaleString()+' · PID '+r.pid:'');
+      const line=el('div',{class:'setrow'},el('b',{text:r.file.split('\\').pop()}),actions,
+        el('small',{text:(r.ip.includes(':')?'['+r.ip+']':r.ip)+':'+r.port+' · '+summary}),
+        el('small',{text:r.file,title:r.hash||''}));
+      line.style.overflowWrap='anywhere';
+      if(r.level>=2)line.style.borderLeft='3px solid '+(r.level>=3?'#ce3449':'#cb811e');
+      list.append(line);
+    }
+    if(entries.length>limit)list.append(btn('显示更多',()=>{limit+=40;draw()}));
+  }
+  async function refresh(){
+    if(busy)return;
+    busy=true;
+    try{
+      data=await api.netConnections();
+      const s=data.current;
+      note.textContent=(s.partial?'连接检查不完整。':'快照 '+new Date(s.time).toLocaleTimeString()+'。')+
+        (s.uncheckedFiles?s.uncheckedFiles+' 条连接未核实文件指纹。':'')+
+        (data.rulesError?'本机例外读取失败。':'仅确认你核实过的程序、文件指纹、IP 和端口组合。');
+      draw();
+    }catch{data=null;tabs.replaceChildren();list.replaceChildren();note.textContent='检查失败，无法判断网络风险。';}
+    finally{busy=false;}
+  }
+  filter.oninput=()=>{limit=40;draw()};
+  const result=openModal('电脑安全 · 外部连接',[explanation,note,tabs,filter,list],
+    [btn('返回设置',()=>closeModal('back')),btn('刷新',refresh),btn('关闭',()=>closeModal(null),'primary')],true);
+  refresh();if(await result==='back')await settings();
+}
 async function settings() {
   const closeAction = el('select', { 'aria-label': '点击关闭按钮时' },
     ...[['ask', '每次询问'], ['tray', '收进托盘'], ['quit', '退出指挥舱']].map(([value, text]) => el('option', { value, text })));
@@ -1574,6 +1633,8 @@ async function settings() {
         el('small', { text: (S?.engines?.bit ? '已连接（' + (S.engines.bitBase || '') + '）。' : '未连接。') + '默认 127.0.0.1:54345，以比特浏览器“设置 → 本地 API”里显示的为准；随指挥舱自动启动和退出。' })),
       el('div', { class: 'setrow' }, el('b', { text: '重新检测 Chrome、AdsPower、比特浏览器、Signal' }), btn('重新检测', () => closeModal('refresh')), el('small', { text: '刚装好或刚打开它们之后点一下。' }))),
     el('div', { class: 'set-sec' }, el('h4', {text:'电脑安全'}),
+      el('div',{class:'setrow'},el('b',{text:'外部连接'}),btn('查看连接与例外',()=>closeModal('network')),
+        el('small',{text:'核对联网程序、风险地址和本机已确认的代理或超级眼管理端。'})),
       el('div',{class:'setrow'},el('b',{text:'登录前检查'}),
         btn('重新检查',async e=>{
           const b=e.currentTarget;b.disabled=true;b.textContent='检查中…';
@@ -1603,6 +1664,7 @@ async function settings() {
   if (v === 'signalAccounts') return signalSettings();
   if (v === 'brandName') await editCommanderName();
   if (v === 'personalize') await CommanderAppearance.edit();
+  if (v === 'network') await networkReview();
   else if (v === 'tour') await commanderTour();
   else if (v === 'notice') showNotice(false);
   else if (v === 'lockSet') lockDialog('set');
