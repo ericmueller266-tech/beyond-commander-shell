@@ -1,33 +1,38 @@
-$ErrorActionPreference = 'Stop'
-$path = (Resolve-Path 'payload/Signal-web/SignalPanel.ps1').Path
-$tokens = $null; $errorsFound = $null
-$ast = [Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errorsFound)
-if ($errorsFound.Count) { throw ($errorsFound -join '; ') }
-$names = 'Get-AccountNumber','Remove-AccountTray','Update-AccountTrays','As-Int'
-foreach ($f in $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $names -contains $n.Name},$true)) {
-    . ([scriptblock]::Create($f.Extent.Text))
+﻿$ErrorActionPreference='Stop'
+$path=(Resolve-Path 'payload/Signal-web/SignalPanel.ps1').Path
+$errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile($path,[ref]$null,[ref]$errors)
+if($errors){throw $errors[0]}
+foreach($name in 'Test-SignalProcess','Get-AccountNumber','Remove-AccountTray','Update-AccountTrays'){
+    $definition=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
+    . ([scriptblock]::Create($definition.Extent.Text))
 }
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-$compile = $ast.Find({param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Add-Type' -and $n.Extent.Text.Contains('class SignalAccountBadge')},$true)
+$compile = $ast.Find({param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Add-Type' -and $n.Extent.Text.Contains('class AccountTrayBadge')},$true)
+if (!$compile) { throw 'Native account badge implementation missing' }
 . ([scriptblock]::Create($compile.Extent.Text))
-$accountTrays = @{}
-$brandTrayIcon = New-Object Drawing.Icon -ArgumentList (Resolve-Path 'payload/Signal-web/bt-tray.ico').Path
-$node = Start-Process node.exe -ArgumentList '-e "setInterval(()=>{},10000)"' -WindowStyle Hidden -PassThru
-$rows = @('Account2','Account13')
-function Get-Accounts { foreach($name in $rows){ [pscustomobject]@{name=$name;note='test';webPort=7701} } }
-function Get-Runtime { foreach($name in $rows){ [pscustomobject]@{name=$name;bridgePid=$node.Id} } }
-function Write-Log($msg) { throw $msg }
-try {
-    $trayNextCheck = [datetime]::MinValue
-    Update-AccountTrays
-    if ($accountTrays.Count -ne 2 -or !$accountTrays['Account2'].Visible -or $accountTrays['Account13'].Text -notmatch '#13' -or $accountTrays['Account13'].Tag -ne 'Account13') { throw 'Account badges not mapped correctly' }
-    $rows = @('Account13')
-    $trayNextCheck = [datetime]::MinValue
-    Update-AccountTrays
-    if ($accountTrays.Count -ne 1 -or $accountTrays.ContainsKey('Account2')) { throw 'Stopped account still has a tray entry' }
-} finally {
-    foreach($name in @($accountTrays.Keys)){ Remove-AccountTray $name }
-    $brandTrayIcon.Dispose()
-    Stop-Process -Id $node.Id -ErrorAction SilentlyContinue
+$script:accountTrays=@{}
+$script:accounts=@(4,40|ForEach-Object { [pscustomobject]@{name="Account$_";dataDir="C:\Test Data\Account$_"} })
+function Get-Accounts { $script:accounts }
+function Get-Process { param($Name,$ErrorAction)
+    foreach($p in $script:procs){$item=[pscustomobject]@{Id=$p.ProcessId};$item|Add-Member ScriptMethod Dispose {}; $item}
 }
+function Get-CimInstance { param($ClassName,$Filter,$ErrorAction) $script:procs }
+function Write-Log($message){throw $message}
+function Proc($id,$argsLine){[pscustomobject]@{Name='Signal.exe';ProcessId=$id;CommandLine=$argsLine}}
+function Tick { $script:trayNextPaint=$script:trayNextCheck=[datetime]::MinValue; Update-AccountTrays }
+$script:procs=@((Proc 104 'Signal.exe --user-data-dir="C:\Test Data\Account4"'),
+    (Proc 140 'Signal.exe --user-data-dir="C:\Test Data\Account40"'),
+    (Proc 204 'Signal.exe --type=renderer --user-data-dir="C:\Test Data\Account4"'),
+    (Proc 444 'Signal.exe --user-data-dir="C:\Test Data\Account444"'))
+Tick
+if($accountTrays.Count -ne 2 -or $accountTrays.Account4.ProcessId -ne 104 -or $accountTrays.Account40.Number -ne '40'){throw 'wrong mapping'}
+$retired=$accountTrays.Account4.Badge
+$script:procs=@($script:procs|Where-Object ProcessId -ne 104);Tick
+if(!$retired.IsDisposed -or $accountTrays.ContainsKey('Account4') -or $accountTrays.Account40.Badge.IsDisposed){throw 'incorrect cleanup'}
+$script:procs+=Proc 304 'Signal.exe --user-data-dir="C:\Test Data\Account4"';Tick
+if($accountTrays.Account4.ProcessId -ne 304){throw 'failed rebinding'}
+$src=[IO.File]::ReadAllText($path);$from=$src.IndexOf('public sealed class AccountTrayBadge');$to=$src.IndexOf('# ---- Lifecycle bound',$from)
+if($src.Substring($from,$to-$from) -match 'NotifyIcon\s*$|Add_MouseClick|Start-Process|http://|NIM_ADD'){throw 'account tray owns a launcher'}
+'PASS: two desktops, profile prefix collisions, renderer exclusion, account exit and restart.'
