@@ -138,7 +138,7 @@ internal static class SecurityCheck
         readonly bool startup;
         readonly Label heading=new(){Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
         readonly LinkLabel reportLink=new(){AutoSize=true,Anchor=AnchorStyles.Right,Visible=false};
-        bool expanded;
+        bool expanded,displayedThreat;
         readonly TextBox details=new(){Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,BorderStyle=BorderStyle.None,TabStop=false};
         readonly CheckBox remember=new(){Dock=DockStyle.Fill,Text="以后直接打开，排查转到后台（账号可能先登录，高风险仍会提醒）"};
         readonly BrandButton ok=new("继续打开",BrandButton.Kind.Primary);
@@ -207,6 +207,7 @@ internal static class SecurityCheck
             if(Threat){heading.ForeColor=BrandTheme.P.Hot;remember.Enabled=false;heading.Text=Blocked?"高风险 · 请立即断网，不要登录":"高风险 · 已选择仅本次使用";}
             if(!current.IsCompleted){if(!Threat)heading.Text=phase;return;}
             if(displayed==current){
+                if(current.IsCompletedSuccessfully && Threat!=displayedThreat)ShowReport(current.Result);
                 if(Blocked){ok.Visible=ok.Enabled=true;ok.Text="仍要使用";}
                 return;
             }
@@ -227,7 +228,13 @@ internal static class SecurityCheck
         void ShowReport(SecurityReport report)
         {
             reportLink.Text=expanded?"返回摘要":"查看完整报告";
-            details.Text=(expanded?report.Detail():report.StartupSummary()).ReplaceLineEndings("\r\n");
+            displayedThreat=Threat;
+            string body=expanded?report.Detail():report.StartupSummary();
+            if(displayedThreat&&!report.high){
+                const string alert="检查完成后发现高风险。请立即断网，用可信手机核查关联设备，并联系管理员。";
+                body=expanded?alert+"\n\n以下为此前完成的检查记录。\n"+body:alert;
+            }
+            details.Text=body.ReplaceLineEndings("\r\n");
             details.Select(0,0);details.ScrollToCaret();
         }
     }

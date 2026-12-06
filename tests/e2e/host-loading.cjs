@@ -76,6 +76,21 @@ const UI = path.resolve(process.argv[2]);
   await search.press('Escape');
   assert.equal(await search.inputValue(), '');
   await page.evaluate(() => window.__ls.state(window.__S));
+  await page.evaluate(() => {
+    const tile = document.querySelector('#allTiles .tile[title="美国客户-01"]');
+    tile.focus();
+    window.__firstTile = tile;
+    window.__firstFlag = tile.firstElementChild;
+    window.__ls.state({...window.__S, workspaces:[window.__S.workspaces[0], {...window.__S.workspaces[1], unread:7}]});
+  });
+  assert.equal(await page.evaluate(() => document.activeElement === window.__firstTile &&
+    window.__firstTile.firstElementChild === window.__firstFlag), true);
+  assert.equal(await page.locator('#allTiles .tile[title="英国客户"] .ws-count').textContent(), '7');
+  await page.evaluate(() => window.__ls.state({...window.__S,workspaces:[]}));
+  assert.equal(await page.locator('#allTiles .tile').count(), 0);
+  assert.equal(await page.locator('#allTiles .tiles-empty').count(), 1);
+  await page.evaluate(() => window.__ls.state(window.__S));
+  assert.equal(await page.locator('#allTiles .tile').count(), 2);
   async function rename(value, button) {
     await page.locator('#btnHome').click({button:'right'});
     await page.getByRole('textbox', {name:'指挥舱名称'}).fill(value);
