@@ -104,11 +104,10 @@ internal static class Program
             int posts = 0; long dockAt = 0; hideAt = 0;
             using var watcher = new ShowWatcher(h =>
             {
-                if (h != host && h != browser && h != dock) return;
                 DialogCover.RaiseUi(host, uiH);
                 if (DialogCover.HideShown(browser, ref hideAt, Now)) posts++;
                 DialogCover.HideShown(dock, ref dockAt, Now);
-            });
+            }, h => h == host || h == browser || h == dock);
             Check(watcher.Start(), "监视器装上了");
 
             // 2) 浏览器自己显示出来、排到最上面
