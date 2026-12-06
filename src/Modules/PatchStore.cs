@@ -175,7 +175,8 @@ internal sealed class PatchStore
     }
 
     // 序列化在界面线程（数据只在这里改），写盘放到后台线程；同一个文件的写盘按顺序排队
-    Task writing = Task.CompletedTask;
+    Task<bool> writing = Task.FromResult(true);
+    bool serializationFailed;
     public void Save(bool wait = false)
     {
         string json;
@@ -184,7 +185,8 @@ internal sealed class PatchStore
             var head = new JsonObject { ["key"] = key, ["migrated"] = migrated, ["migrateTries"] = migrateTries, ["migrateVersion"] = migrateVersion, ["savedAt"] = Js.IsoNow() }.ToJsonString();
             json = head.Substring(0, head.Length - 1) + ",\"items\":" + data.ToJsonString() + "}";   // 不复制整份数据（缓存多了会有好几 MB）
         }
-        catch (Exception e) { Log.Write("patch store save failed", key, e.Message); return; }
+        catch (Exception e) { serializationFailed = true; Log.Write("patch store save failed", key, e.Message); return; }
+        serializationFailed = false;
         string target = file, k = key;
         writing = writing.ContinueWith(_ =>
         {
@@ -192,8 +194,9 @@ internal sealed class PatchStore
             {
                 // 加密放在后台线程（几 MB 也只要几毫秒）；真正落盘后再替换，旧的一份留成 .bak（见 DurableFile）
                 DurableFile.Write(target, SecureFile.Protect(json), keepBak: true);
+                return true;
             }
-            catch (Exception e) { Log.Write("patch store save failed", k, e.Message); }
+            catch (Exception e) { Log.Write("patch store save failed", k, e.Message); return false; }
         }, TaskScheduler.Default);
         if (wait) { try { writing.Wait(5000); } catch { } }
     }
@@ -224,6 +227,24 @@ internal sealed class PatchStore
         }
         catch { }
         return n;
+    }
+
+    public static async Task<bool> FlushForBackup()
+    {
+        var writes = new List<Task<bool>>();
+        foreach (var store in all.Values)
+        {
+            if (store.saveTimer != null || store.serializationFailed || (store.writing.IsCompletedSuccessfully && !store.writing.Result))
+            {
+                if (store.saveTimer != null) Js.ClearTimeout(store.saveTimer);
+                store.saveTimer = null;
+                store.Save();
+            }
+            if (store.serializationFailed) return false;
+            writes.Add(store.writing);
+        }
+        try { return (await Task.WhenAll(writes).WaitAsync(TimeSpan.FromSeconds(15))).All(saved => saved); }
+        catch (TimeoutException) { return false; }
     }
 
     // 退出时：没写完的马上写

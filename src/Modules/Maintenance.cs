@@ -108,9 +108,30 @@ internal static class Maint
         return outp.ToArray();
     }
 
-    static string sha(byte[] b) => Convert.ToHexString(SHA256.HashData(b)).ToLowerInvariant();
     static string stamp(DateTime? d0 = null) { var d = d0 ?? DateTime.Now; return d.ToString("yyyyMMdd-HHmmss"); }
     static string P(string root, string rel) => Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
+
+    static string UpdatePath(string root, string rel)
+    {
+        if (string.IsNullOrEmpty(rel) || rel.Length > 4096 || rel.Contains('\\'))
+            throw new InvalidDataException("更新包路径无效。");
+        string target = Path.GetFullPath(root);
+        foreach (var name in rel.Split('/'))
+        {
+            if (name.Length == 0 || name.EndsWith('.') || name.EndsWith(' ') ||
+                name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])(?:\.|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                throw new InvalidDataException("更新包包含 Windows 无法安全使用的文件名。");
+            target = Path.Combine(target, name);
+            try {
+                if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException("更新路径包含重定向目录或文件。");
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
+        return target;
+    }
 
     // ---------- 更新包
     // 你的资料（设置、锁屏 PIN、客户跟进中转、日志、各个分身的浏览器资料、腾讯混元模型、备份）更新包永远不碰
@@ -133,12 +154,14 @@ internal static class Maint
         string prefix = entries.Any(e => e.name.StartsWith("Beyond-workspace/", StringComparison.Ordinal)) ? "Beyond-workspace/" : "";
         if (prefix == "" && !entries.Any(e => e.name.StartsWith("resources/app/", StringComparison.Ordinal))) throw new Exception("这不是出海指挥舱的更新包（里面没有 Beyond-workspace 文件夹）");
         var plan = new UpdatePlan { zipFile = zipFile };
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var e in entries)
         {
             if (prefix != "" && !e.name.StartsWith(prefix, StringComparison.Ordinal)) continue;
             string rel = e.name[prefix.Length..];
-            if (rel == "" || Regex.IsMatch(rel, @"(^|/)\.\.(/|$)") || Regex.IsMatch(rel, @"^[\\/]|^[a-z]:", RegexOptions.IgnoreCase) || rel.Contains('\\') || Regex.IsMatch(rel, "[<>:\"|?*\\x00-\\x1f]")) throw new Exception("更新包里有不安全的路径：" + e.name);
+            UpdatePath(root, rel);
             if (KEEP.Any(re => re.IsMatch(rel))) { plan.skipped.Add(rel); continue; }
+            if (!names.Add(rel)) throw new InvalidDataException("更新包包含重复文件。");
             plan.files.Add(new UpdateFile { rel = rel, entry = e });
         }
         if (plan.files.Count == 0) throw new Exception("更新包是空的");
@@ -160,40 +183,69 @@ internal static class Maint
     {
         if (plan.expectedFrom != null && plan.expectedFrom != buildOf(File.ReadAllText(P(root, "resources/app/main.js"), Encoding.UTF8)))
             throw new Exception("预览后程序版本已改变，请重新选择更新包。");
-        string dir = Path.Combine(root, "backups", "update-" + stamp()), saved = Path.Combine(dir, "files");
+        string name = "update-" + stamp();
+        string dir = UpdatePath(root, "backups/" + name);
+        for (int suffix = 1; Directory.Exists(dir); suffix++)
+            dir = UpdatePath(root, "backups/" + name + "-" + suffix.ToString("D6"));
+        string saved = Path.Combine(dir, "files");
         Directory.CreateDirectory(saved);
         var replaced = new List<string>(); var added = new List<string>();
+        bool wroteManifest = false;
         try
         {
-            var items = plan.files.Select(f => (f.rel, data: f.entry.data())).ToList();   // 先全部解出来、校验通过再动硬盘
-            foreach (var it in items)
+            foreach (var it in plan.files)
             {
-                string dst = P(root, it.rel);
-                if (File.Exists(dst) || Directory.Exists(dst)) { Directory.CreateDirectory(Path.GetDirectoryName(P(saved, it.rel))); File.Copy(dst, P(saved, it.rel), true); replaced.Add(it.rel); }
+                string dst = UpdatePath(root, it.rel);
+                DurableFile.Write(UpdatePath(dir, "staged/" + it.rel), it.entry.data());
+                if (File.Exists(dst)) { DurableFile.Copy(dst, UpdatePath(saved, it.rel)); replaced.Add(it.rel); }
+                else if (Directory.Exists(dst)) throw new IOException("文件位置已被目录占用。");
                 else added.Add(it.rel);
             }
             var manifest = new JsonObject { ["at"] = Js.IsoNow(), ["zip"] = Path.GetFileName(plan.zipFile), ["from"] = plan.from, ["to"] = plan.to, ["replaced"] = J.Node(replaced), ["added"] = J.Node(added), ["signal"] = plan.signal };
-            File.WriteAllText(Path.Combine(dir, "manifest.json"), manifest.ToJsonString(J.Pretty), new UTF8Encoding(false));
-            foreach (var it in items)
+            DurableFile.WriteText(Path.Combine(dir, "manifest.json"), manifest.ToJsonString(J.Pretty));
+            wroteManifest = true;
+            foreach (var it in plan.files)
             {
                 if (failAt == it.rel) throw new Exception("模拟写入失败");
-                string dst = P(root, it.rel);
-                DurableFile.Write(dst, it.data);   // 真正落盘后再替换：更新到一半断电，不会留下全 0 的程序文件
-                if (sha(File.ReadAllBytes(dst)) != sha(it.data)) throw new Exception("写进去的文件核对不上：" + it.rel);
+                string dst = UpdatePath(root, it.rel), staged = UpdatePath(dir, "staged/" + it.rel);
+                DurableFile.Copy(staged, dst);
+                using var expected = File.OpenRead(staged);
+                using var actual = File.OpenRead(dst);
+                if (!SHA256.HashData(actual).AsSpan().SequenceEqual(SHA256.HashData(expected)))
+                    throw new IOException("写进去的文件核对不上：" + it.rel);
             }
             return new UpdateDone { ok = true, dir = dir, replaced = replaced.Count, added = added.Count, from = plan.from, to = plan.to, signal = plan.signal, readme = plan.readme };
         }
         catch (Exception e)
         {
+            if (!wroteManifest) throw new IOException("更新包准备失败，原文件保留。", e);
             try { rollback(dir, root); }
             catch (Exception e2) { throw new Exception("更新没装上：" + Friendly.Why(e) + "。自动撤回也没成功：" + Friendly.Why(e2) + "。更新前的文件备份在 " + dir + "，请联系客服帮忙恢复。"); }
             throw new Exception("更新没装上，已经自动恢复原样：" + Friendly.Why(e));
+        }
+        finally {
+            try { Directory.Delete(wroteManifest ? Path.Combine(dir,"staged") : dir, true); } catch { }
         }
     }
 
     public static JsonNode rollback(string dir, string root)
     {
+        var folder = Path.GetFileName(Path.TrimEndingDirectorySeparator(dir));
+        if (!IsUpdateFolder(folder) || !Path.GetFullPath(dir).Equals(UpdatePath(root, "backups/"+folder), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("没有找到有效的更新备份。");
+        UpdatePath(dir, "manifest.json");
         var m = JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "manifest.json"), Encoding.UTF8));
+        foreach (var field in new[] {"replaced", "added"})
+        {
+            if (m?[field] is not JsonArray entries) throw new InvalidDataException("更新备份清单不完整。");
+            foreach (var item in entries)
+            {
+                var rel = J.Str(item);
+                UpdatePath(root, rel);
+                if (KEEP.Any(re => re.IsMatch(rel))) throw new InvalidDataException("更新备份含有受保护的资料路径。");
+                if (field == "replaced" && !File.Exists(UpdatePath(dir, "files/"+rel))) throw new IOException("用于撤销的备份文件不完整。");
+            }
+        }
         foreach (var r in J.Items(J.Get(m, "replaced")))
         {
             string rel = J.Str(r); if (string.IsNullOrEmpty(rel)) continue;
@@ -215,9 +267,10 @@ internal static class Maint
         return m;
     }
 
+    static bool IsUpdateFolder(string name) => Regex.IsMatch(name, @"^update-\d{8}-\d{6}(?:-\d{6})?$");
     static List<string> updateDirs(string root)
     {
-        try { return Directory.EnumerateDirectories(Path.Combine(root, "backups")).Select(Path.GetFileName).Where(n => Regex.IsMatch(n, @"^update-\d{8}-\d{6}$")).OrderBy(n => n, StringComparer.Ordinal).ToList(); }
+        try { return Directory.EnumerateDirectories(Path.Combine(root, "backups")).Select(Path.GetFileName).Where(IsUpdateFolder).OrderBy(n => n, StringComparer.Ordinal).ToList(); }
         catch { return new List<string>(); }
     }
 
@@ -232,8 +285,8 @@ internal static class Maint
             {
                 var m = JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "manifest.json"), Encoding.UTF8)) as JsonObject;
                 if (m == null) continue;
-                var r = new JsonObject { ["dir"] = dir };
-                foreach (var (k, v) in m) r[k] = v?.DeepClone();
+                var r = m.DeepClone().AsObject();
+                r["dir"] = dir;
                 return r;
             }
             catch { }

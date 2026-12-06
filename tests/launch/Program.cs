@@ -95,6 +95,21 @@ internal static partial class Core
             var report = reader.ReadToEnd();
             if (!report.Contains("user mark") || report.Contains(note)) throw new Exception("Diagnostic redaction failed");
             Console.WriteLine("PASS concurrent saves, interrupted backup, retry, restore, and diagnostic privacy");
+            const string first="resources/app/ui/fixture.txt",second="resources/app/ui/addition.txt";
+            string live = Path.Combine(root,first), extra = Path.Combine(root,second), archive = Path.Combine(root,"update.zip");
+            DurableFile.WriteText(live,"original");
+            File.WriteAllBytes(archive,Maint.writeZip([(first,"new"u8.ToArray()),(second,"added"u8.ToArray())]));
+            var plan=Maint.planUpdate(archive,root);
+            bool interrupted=false;
+            try { Maint.applyUpdate(plan,root,second); }
+            catch (Exception e) when (e.Message.Contains("已经自动恢复")) { interrupted=true; }
+            if (!interrupted || File.ReadAllText(live)!="original" || File.Exists(extra))
+                throw new Exception("Interrupted update was not restored");
+            var applied=Maint.applyUpdate(plan,root);
+            if(File.ReadAllText(live)!="new" || !File.Exists(extra)) throw new Exception("Update did not apply");
+            Maint.rollback(applied.dir,root);
+            if(File.ReadAllText(live)!="original" || File.Exists(extra)) throw new Exception("Manual update rollback failed");
+            Console.WriteLine("PASS staged ZIP update, automatic rollback and manual rollback");
         } finally { Directory.Delete(root,true); }
     }
 }

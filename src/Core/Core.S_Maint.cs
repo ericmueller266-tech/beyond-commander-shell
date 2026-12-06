@@ -209,7 +209,7 @@ internal static partial class Core
         {
             if (!flushCrm(true)) return new { ok = false, error = "客户跟进仍未写入磁盘，未创建备份。" };
             saveConfig();
-            PatchStore.FlushAll();
+            if (!await PatchStore.FlushForBackup()) return new { ok = false, error = "翻译资料仍未写入磁盘，请稍后重试备份。" };
             var r = await Task.Run(() => Maint.dailyBackup(ROOT, manual: true));
             log("manual backup", r.dir); return new { ok = true, name = Path.GetFileName(r.dir) };
         }
