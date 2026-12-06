@@ -27,7 +27,7 @@ internal sealed class CommanderPet : Form
     readonly Memory memory;
     Bitmap skin;
     PetSurface surface;
-    string skinData, nickname = "", speech = "", motion = "";
+    string nickname = "", speech = "", motion = "";
     long actionUntil, speechUntil, nextGreeting;
     int bodySize, phase, lastUnread;
     bool suspended, pressed, dragged, quiet, disposed;
@@ -68,26 +68,29 @@ internal sealed class CommanderPet : Form
     }
     public void Configure(string name,int size,bool left,string png,bool quietAlerts)
     {
-        nickname=string.IsNullOrWhiteSpace(name)?"小搭档":name[..Math.Min(24,name.Length)];
-        AccessibleName=nickname+" · 指挥舱桌宠"; bodySize=Math.Clamp(size,36,144); quiet=quietAlerts;
-        if(png!=null && skinData!=png){
+        if(png!=null){
             Bitmap next=null;
             if(!string.IsNullOrEmpty(png)){
                 const string prefix="data:image/png;base64,";
                 if(!png.StartsWith(prefix,StringComparison.Ordinal)||png.Length>5000000)throw new InvalidDataException("桌宠图片无效");
-                var bytes=Convert.FromBase64String(png[prefix.Length..]);
-                if(bytes.Length<24 || !bytes.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10}) ||
+                var encoded=png.AsSpan(prefix.Length);
+                var bytes=new byte[encoded.Length/4*3];
+                if(!Convert.TryFromBase64Chars(encoded,bytes,out int length))
+                    throw new InvalidDataException("桌宠图片编码无效");
+                if(length<24 || !bytes.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10}) ||
                     System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16,4)) != 768 ||
                     System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20,4)) is not (936 or 1144))throw new InvalidDataException("桌宠图片尺寸无效");
-                using var stream=new MemoryStream(bytes);using var decoded=new Bitmap(stream);next=new Bitmap(decoded);
+                using var stream=new MemoryStream(bytes,0,length,false);using var decoded=new Bitmap(stream);next=new Bitmap(decoded);
             }
-            skin?.Dispose();skin=next;skinData=png;
+            skin?.Dispose();skin=next;
         }
+        nickname=string.IsNullOrWhiteSpace(name)?"小搭档":name[..Math.Min(24,name.Length)];
+        AccessibleName=nickname+" · 指挥舱桌宠"; bodySize=Math.Clamp(size,36,144); quiet=quietAlerts;
         if(memory.Left!=left){memory.Left=left;memory.X=left ? .08 : .92;Save();}
         Follow(null,EventArgs.Empty);
     }
     void DpiChangedWithOwner(object sender,DpiChangedEventArgs e)=>Follow(sender,e);
-    public void SuspendPet(bool value){suspended=value;Follow(null,EventArgs.Empty);}
+    public void SuspendPet(bool value){if(suspended==value)return;suspended=value;Follow(null,EventArgs.Empty);}
     void Follow(object sender,EventArgs e)
     {
         if(bodySize==0 || suspended || !cockpit.Visible || cockpit.WindowState==FormWindowState.Minimized){
@@ -98,7 +101,10 @@ internal sealed class CommanderPet : Form
         var area=cockpit.RectangleToScreen(cockpit.ClientRectangle);
         Location=new Point(area.Left+(int)Math.Round(Math.Max(0,area.Width-Width)*memory.X),
             area.Top+(int)Math.Round(Math.Max(0,area.Height-Height)*memory.Y));
-        if(!Visible)Show();timer.Start();RenderPet();
+        bool repaint=!Visible || sender==null || surface?.Size!=ClientSize;
+        if(!Visible)Show();
+        timer.Start();
+        if(repaint)RenderPet();
     }
     void Save()
     {
@@ -140,8 +146,11 @@ internal sealed class CommanderPet : Form
         // Only raise the pet if that particular popup is covering it in the active cockpit.
         nint page=workspace();
         if(page!=0 && W.IsWindowVisible(page) && W.GetWindow(page,W.GW_OWNER)==cockpit.Handle && !actions.Visible){
-            for(nint above=W.GetWindow(Handle,W.GW_HWNDPREV); above!=0; above=W.GetWindow(above,W.GW_HWNDPREV)){
-                if(above!=page)continue;
+            // Limit traversal to the cockpit group, even when other windows reorder.
+            int limit=128;
+            for(nint below=W.GetWindow(page,2 /* GW_HWNDNEXT */);
+                below!=0 && below!=cockpit.Handle && limit-- > 0; below=W.GetWindow(below,2)){
+                if(below!=Handle)continue;
                 nint previous=W.GetWindow(page,W.GW_HWNDPREV);
                 W.SetWindowPos(Handle,previous,0,0,0,0,W.SWP.NOMOVE|W.SWP.NOSIZE|W.SWP.NOACTIVATE|0x0200 /* NOOWNERZORDER */);
                 break;
@@ -151,7 +160,12 @@ internal sealed class CommanderPet : Form
         int count=unread();
         if(count!=lastUnread && count>lastUnread && !quiet && !memory.Sleeping && Now>=speechUntil)
             Say("notice","有 "+count+" 条未读，右键可以查看。");
-        lastUnread=count;timer.Interval=Now<actionUntil ? 120 : skin!=null ? (memory.Sleeping ? 480 : 180) : memory.Sleeping ? 1100 : 700;RenderPet();
+        lastUnread=count;
+        nint fg=W.GetForegroundWindow();
+        bool background=fg!=cockpit.Handle && fg!=page && !actions.Visible;
+        timer.Interval=Now<actionUntil || pressed ? 120 : background ? 950 :
+            memory.Sleeping ? 650 : skin!=null ? 180 : 700;
+        RenderPet();
     }
     protected override void OnMouseEnter(EventArgs e)
     {

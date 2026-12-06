@@ -419,6 +419,7 @@ internal static partial class Core
                 {
                     t.navMisses = 0; t.navErrLogged = false;
                     t.navView = view; navAvailability(t, true); navSend(view);
+                    Js.Fire(SyncSignalWallpaper(t, view));
                 }
                 else unavailable();
             }

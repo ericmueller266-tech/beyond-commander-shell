@@ -13,7 +13,7 @@ async function run(){
       await new Promise(resolve=>setTimeout(resolve,40));
     }
   }
-  await page.addInitScript(()=>{window.petCalls=[];window.bt=new Proxy({}, {get:(o,k)=>k==='configurePet'?async(...args)=>{window.petCalls.push(args);return true;}:k==='on'?()=>{}:()=>Promise.resolve(null)});localStorage.setItem('cmd:theme','light');});
+  await page.addInitScript(()=>{window.wallFrame=null;window.petCalls=[];window.bt=new Proxy({}, {get:(o,k)=>k==='signalWallpaper'?async(...a)=>{window.wallFrame=a;return true;}:k==='configurePet'?async(...args)=>{window.petCalls.push(args);return true;}:k==='on'?()=>{}:()=>Promise.resolve(null)});localStorage.setItem('cmd:theme','light');});
   const failures=[];page.on('pageerror',e=>failures.push(String(e)));
   await page.route('https://beyond.ui/**',async route=>{
     const f=path.basename(new URL(route.request().url()).pathname)||'index.html';
@@ -46,6 +46,11 @@ async function run(){
   await page.getByLabel('原图做动效',{exact:true}).setInputFiles(image);
   await until(()=>!!document.querySelector('[aria-label="我的桌宠"]').value);
   await until(()=>window.petCalls.some(call=>call[0]&&call[4]?.startsWith('data:image/png;')));
+  await until(()=>window.wallFrame?.[0]?.startsWith('data:image/webp;'));
+  const previousFrame=await page.evaluate(()=>window.wallFrame[0]);
+  await page.getByLabel('壁纸虚化').fill('4');
+  await until(src=>window.wallFrame[0]!==src,previousFrame);
+  assert.equal(await page.locator('.overview').evaluate(n=>getComputedStyle(n).filter),'none');
   const photoId=await page.getByLabel('我的桌宠').inputValue();
   await page.getByLabel('照片配色 · 奶橘',{exact:true}).setInputFiles(image);
   await until(id=>document.querySelector('[aria-label="我的桌宠"]').value!==id,photoId);
@@ -119,6 +124,21 @@ async function run(){
   await page.getByText('已生成，保存即可使用。').waitFor();
   assert.equal(await page.getByLabel('图像 API 密钥').inputValue(),'');
   assert.equal(await page.evaluate(()=>localStorage.getItem('cmd:appearance:v1').includes('test-only')),false);
+  const native=fs.readFileSync(path.resolve(__dirname,'../../src/Core/Core.SignalWallpaper.cs'),'utf8');
+  const apply=native.split('const string ApplySignalWallpaper = """')[1].split('""";')[0].trim();
+  const chat=await browser.newPage();
+  const markup='<html data-theme="light"><body><div id="app"><main id="thread"><div id="messages"></div></main></div></body></html>';
+  await chat.route('**/*',route=>route.fulfill({body:markup,contentType:'text/html'}));
+  for(const url of ['http://127.0.0.1:7703/','https://example.test/']){
+    await chat.goto(url);
+    const update=async image=>chat.evaluate('('+apply+').apply(document,'+JSON.stringify(['test',image,52,1.2,1.1,.2,.1])+')');
+    await update(previousFrame);
+    const hasWall=await chat.locator('#app').evaluate(n=>getComputedStyle(n).backgroundImage.includes('data:image/webp'));
+    assert.equal(hasWall,url.startsWith('http://127.'));
+    await update('');
+    assert.equal(await chat.locator('#app').evaluate(n=>getComputedStyle(n).backgroundImage),'none');
+  }
+  await chat.close();
   assert.deepEqual(failures,[]);console.log('PASS: settings entry, wallpaper and derived color, logo, pet, unread, reload, cancellation and reset.');
  }finally{await browser.close();}
 }
