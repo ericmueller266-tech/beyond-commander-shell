@@ -98,7 +98,14 @@ internal static partial class Core
     }
 
     // 每天自动备份（启动时一次，之后每 6 小时看一次日期）
-    static void autoBackup() { try { if (!flushCrm()) return; var r = Maint.dailyBackup(ROOT); if (!r.skipped) log("daily backup", r.dir, r.files); } catch (Exception e) { log("daily backup failed", e.Message); } }
+    static async void autoBackup()
+    {
+        try {
+            if (quitting || !flushCrm()) return;
+            var backup = await Task.Run(() => Maint.dailyBackup(ROOT));
+            if (!backup.skipped) log("daily backup", backup.dir, backup.files);
+        } catch (Exception e) { log("daily backup failed", e.Message); }
+    }
 
     // ---- 资料与备份：指挥舱自己的设置（ADS 环境列表、备注、主题等）。不含 API Key 和本机路径（换电脑不适用）
     static readonly string[] BACKUP_KEYS = { "mutedBrowsers", "autoLaunch", "bgModes", "bgSaver", "pinnedTabs", "ordinaryChrome", "notes", "aliases", "icons", "groups", "groupOf", "sidebarOrder", "adsWorkspaces", "adsHidden", "bitWorkspaces", "restoreOnStart", "theme" };
@@ -176,7 +183,8 @@ internal static partial class Core
             string error = openPath(bat);
             return error != "" ? new { ok = false, error } : (object)new { ok = true };
         });
-        h("diagExport", a =>
+        h("diagExport", _ => ExportDiagnostic());
+        async Task<object> ExportDiagnostic()
         {
             var d = DateTime.Now;
             string file = saveFile("导出诊断包", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"出海指挥舱-诊断-{d:yyyyMMdd-HHmm}.zip"), "诊断包", "zip");
@@ -192,15 +200,19 @@ internal static partial class Core
                 };
             }
             catch (Exception e) { extra = new JsonObject { ["state"] = new JsonObject { ["error"] = e.Message } }; }
-            File.WriteAllBytes(file, Maint.diagnosticZip(ROOT, extra));
+            await Task.Run(() => DurableFile.Write(file, Maint.diagnosticZip(ROOT, extra)));
             log("diagnostic exported", file);
             return new { ok = true, file };
-        });
-        h("backupNow", a =>
+        }
+        h("backupNow", _ => SaveManualBackup());
+        async Task<object> SaveManualBackup()
         {
             if (!flushCrm(true)) return new { ok = false, error = "客户跟进仍未写入磁盘，未创建备份。" };
-            saveConfig(); var r = Maint.dailyBackup(ROOT, manual: true); log("manual backup", r.dir); return new { ok = true, name = Path.GetFileName(r.dir) };
-        });
+            saveConfig();
+            if (!await PatchStore.FlushForBackup()) return new { ok = false, error = "翻译资料仍未写入磁盘，请稍后重试备份。" };
+            var r = await Task.Run(() => Maint.dailyBackup(ROOT, manual: true));
+            log("manual backup", r.dir); return new { ok = true, name = Path.GetFileName(r.dir) };
+        }
         h("backupList", a => Maint.listBackups(ROOT).Select(b => new { name = b.name, files = b.files, at = b.at }).ToList());
         h("backupRestore", a =>
         {

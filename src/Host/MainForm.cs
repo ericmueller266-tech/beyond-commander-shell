@@ -12,6 +12,8 @@ internal sealed class MainForm : Form
     public WebView2 Web;
     public bool UiReady;
     public CoreWebView2Environment Env;
+    CoreWebView2 messageSource;
+    TaskCompletionSource<bool> firstRender;
     bool destroyed;
     FormWindowState lastState;
     public bool LastVisibleMaximized { get; private set; }
@@ -67,12 +69,12 @@ internal sealed class MainForm : Form
     public async Task InitWebAsync(string displayArgs)
     {
         // 右键菜单小窗口藏着时也不降速（照 Electron 的 backgroundThrottling:false），下次打开马上就能出来
-        string args = "--disable-features=msSmartScreenProtection,msWebOOUI,msPdfOOUI --disable-pinch --disable-background-timer-throttling --disable-renderer-backgrounding";
+        string args = "--disable-features=msWebOOUI,msPdfOOUI --disable-pinch --disable-background-timer-throttling --disable-renderer-backgrounding";
         if (!string.IsNullOrEmpty(displayArgs)) args += " " + displayArgs;
         var opts = new CoreWebView2EnvironmentOptions(args);
         Directory.CreateDirectory(Paths.WebViewData);
-        Env ??= await CoreWebView2Environment.CreateAsync(null, Paths.WebViewData, opts);
-        await Web.EnsureCoreWebView2Async(Env);
+        Env ??= await CoreWebView2Environment.CreateAsync(null, Paths.WebViewData, opts).WaitAsync(TimeSpan.FromSeconds(30));
+        await Web.EnsureCoreWebView2Async(Env).WaitAsync(TimeSpan.FromSeconds(30));
         var core = Web.CoreWebView2;
         var s = core.Settings;
         bool dev = File.Exists(Path.Combine(Paths.ROOT, "devtools.on"));
@@ -87,7 +89,11 @@ internal sealed class MainForm : Form
         s.IsPasswordAutosaveEnabled = false;
         s.IsBuiltInErrorPageEnabled = true;
         core.SetVirtualHostNameToFolderMapping("beyond.ui", Paths.UI_DIR, CoreWebView2HostResourceAccessKind.Allow);
-        await core.AddScriptToExecuteOnDocumentCreatedAsync(Bridge.Shim);
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(Bridge.Shim).WaitAsync(TimeSpan.FromSeconds(15));
+        messageSource = core;
+        firstRender = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rendered = firstRender;
+        var navigation = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         core.WebMessageReceived += OnWebMessage;
         core.NewWindowRequested += (_, e) =>
         {
@@ -99,14 +105,35 @@ internal sealed class MainForm : Form
         {
             if (!e.Uri.StartsWith("https://beyond.ui/", StringComparison.OrdinalIgnoreCase)) { e.Cancel = true; Log.Write("ui navigation blocked"); }
         };
-        core.NavigationCompleted += (_, e) => { UiReady = true; Core.OnUiLoaded(); };
-        core.ProcessFailed += (_, e) => { EndTopResize(); Core.OnUiProcessFailed(e.ProcessFailedKind.ToString(), e.ExitCode); };
+        core.NavigationCompleted += (_, e) =>
+        {
+            if (core != messageSource) return;
+            if (!e.IsSuccess || e.HttpStatusCode >= 400)
+            {
+                navigation.TrySetException(new IOException($"指挥舱首页加载失败，HTTP {e.HttpStatusCode}，{e.WebErrorStatus}"));
+                return;
+            }
+            navigation.TrySetResult(true);
+        };
+        core.ProcessFailed += (_, e) => {
+            if (core != messageSource) return;
+            EndTopResize();
+            if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)
+                rendered.TrySetException(new IOException("首页进程已退出"));
+            Core.OnUiProcessFailed(e.ProcessFailedKind.ToString(), e.ExitCode);
+        };
         core.Navigate("https://beyond.ui/index.html");
+        await navigation.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        await rendered.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        UiReady = true;
+        Core.OnUiLoaded();
     }
 
     // 界面的浏览器进程整个没了：控件不能再用，换一个新的
     public async Task RecreateWebAsync(string displayArgs)
     {
+        messageSource = null;
+        Env = null;
         try { Controls.Remove(Web); Web.Dispose(); } catch { }
         UiReady = false;
         Web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
@@ -191,11 +218,16 @@ internal sealed class MainForm : Form
 
     async void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if(!Uri.TryCreate(e.Source,UriKind.Absolute,out var origin) ||
+        if(sender != messageSource || !Uri.TryCreate(e.Source,UriKind.Absolute,out var origin) ||
            origin.Scheme!="https" || origin.Host!="beyond.ui" || !origin.IsDefaultPort || origin.UserInfo!="")return;
         JsonNode m;
         try { m = JsonNode.Parse(e.WebMessageAsJson); } catch { return; }
         string c = J.Str(J.Get(m, "c"));
+        if (c == "__uiReady" && origin.AbsolutePath == "/index.html" && !UiReady)
+        {
+            firstRender.TrySetResult(true);
+            return;
+        }
         var args = new A(J.Get(m, "a") as JsonArray);
         if (c == "__resizeTop") { ResizeTop(args); return; }
         if (c == "__drag") { StartDrag(args.S(0)); return; }

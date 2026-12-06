@@ -269,7 +269,7 @@ internal static partial class Core
         setInterval(() => { try { appLock.Idle(systemIdleSeconds()); } catch { } }, 15000);   // R24：离开电脑一会儿自动锁上
         setInterval(() => Perf.Flush(10), 10000);   // 卡顿记录：有慢的才写日志（见 Perf.cs）
         traceStartupForeground();
-        try { createWindow(); }
+        try { await createWindow(); if (quitting) return; }
         catch (Exception e)
         {   // 主窗口都建不起来：不留一个看不见的进程在后台
             log("create window failed", e.ToString());
@@ -313,15 +313,15 @@ internal static partial class Core
         setTimeout(() => Js.Fire(Js.Catch(resourceTick())), 15000); setInterval(() => Js.Fire(Js.Catch(resourceTick())), 30000);   // R60：资源优化
         setTimeout(autoBackup, 20000); setInterval(autoBackup, 6 * 3600000);   // R51：每天自动备份
         // 本机敏感数据加密：旧版留下的明文（补丁数据、crm-hub.json、最近 7 天的备份）改成 DPAPI 加密（见 SecureFile）。
-        // 放在第一次自动备份之后，都在界面线程里做，不和备份 / 恢复抢文件。
-        setTimeout(() =>
+        // 只在界面线程取活跃工作区状态。备份目录的迁移与备份、恢复共用互斥锁。
+        setTimeout(async () =>
         {
             if (quitting) return;
             try
             {
                 int live = PatchStore.EncryptLegacyFiles();
                 crmHub(); flushCrm(true);
-                int old = Maint.encryptLegacyBackups(ROOT);
+                int old = await Task.Run(() => Maint.encryptLegacyBackups(ROOT));
                 if (live + old > 0) log("local data encrypted", "patch-data", live, "backups", old);
             }
             catch (Exception e) { log("local data encrypt failed", e.Message); }

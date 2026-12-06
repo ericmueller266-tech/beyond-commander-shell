@@ -129,20 +129,13 @@ internal static partial class Core
     static void saveConfig()
     {
         navSaver.Cancel(); navDirty = false;
-        string temp = CONFIG_PATH + ".tmp";
         try
         {
-            string data = config.Serialize();
-            using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                var b = Encoding.UTF8.GetBytes(data); fs.Write(b); fs.Flush(true);
-            }
-            if (exists(CONFIG_PATH)) File.Copy(CONFIG_PATH, CONFIG_PATH + ".bak", true);
-            File.Move(temp, CONFIG_PATH, true);
+            DurableFile.WriteText(CONFIG_PATH, config.Serialize(), keepBak: true);
         }
         catch (Exception e)
         {
-            try { File.Delete(temp); } catch { }
+            navDirty = true;
             log("config", e.Message);
             throw new Exception("设置保存失败，请检查程序目录是否可写及磁盘剩余空间。");
         }

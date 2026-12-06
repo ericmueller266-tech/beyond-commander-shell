@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
-  PAYLOAD_REF: 83324802daf0bc296110fabb24711a4b40f00c7c
+  PAYLOAD_REF: 9130ba62439537840f086d85accf73542b711b51
 
 jobs:
   # 真浏览器里的端到端检查：没通过就不编安装包、不发布
@@ -114,6 +114,19 @@ jobs:
       # 本机数据加密（Windows DPAPI）：加密、解密、旧版明文兼容、坏文件拒绝
       - name: Test local data encryption
         run: dotnet run --project tests/securefile/SecureFileTest.csproj -c Release
+
+      - name: Test interrupted backups and native homepage startup
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o launch-smoke
+          if ($LASTEXITCODE) { throw 'LaunchSmoke build failed' }
+          New-Item -ItemType Directory -Force launch-smoke/resources/app | Out-Null
+          Copy-Item payload/resources/app/ui launch-smoke/resources/app/ui -Recurse
+          & ./launch-smoke/LaunchSmoke.exe --files
+          if ($LASTEXITCODE) { throw 'Storage regression' }
+          & ./launch-smoke/LaunchSmoke.exe
+          if ($LASTEXITCODE) { throw 'Native homepage regression' }
 
       # 指挥舱风格的系统弹窗：画成图片上传（看深色 / 浅色效果，不影响编译结果）
       - name: Render brand dialogs
@@ -215,6 +228,9 @@ jobs:
           Get-Item out/BeyondCommander-Setup.exe | Format-List Name, Length
           Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256 | Format-List
           (Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256).Hash | Set-Content out/installer-sha256.txt
+          $signature = Get-AuthenticodeSignature out/BeyondCommander-Setup.exe
+          "installerAuthenticode=$($signature.Status)" | Add-Content build-provenance.txt
+          Write-Host "Installer Authenticode: $($signature.Status)"
           Copy-Item build-provenance.txt,stage-manifest.txt out -Force
 
       # 授权码生成器（你自己用的小工具，和指挥舱共用同一份授权算法）。不含私钥——私钥单独发你，放在它同目录
