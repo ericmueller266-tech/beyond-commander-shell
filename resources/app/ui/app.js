@@ -361,9 +361,17 @@ function renderSidebar(s, sameData = false) {
     return;
   }
   if (sig !== listSig) searchRows.clear();
+  const focused = document.activeElement;
+  let restoreFocus = '';
+  if (!s.locked && $('modalRoot').hidden && list.contains(focused)) {
+    if (focused.dataset.workspace) restoreFocus = '[data-workspace="' + CSS.escape(focused.dataset.workspace) + '"]';
+    else if (focused.dataset.tab) restoreFocus = '.ws[data-tab="' + CSS.escape(focused.dataset.tab) + '"]';
+    else if (focused.matches('.group-head')) restoreFocus = '[data-section="' + CSS.escape(focused.parentElement.dataset.section) + '"] > .group-head';
+  }
   const next = document.createDocumentFragment();
   buildList(s, q, next);
   list.replaceChildren(next);
+  if (restoreFocus) (list.querySelector(restoreFocus) || $('search')).focus({preventScroll:true});
   activeRow = list.querySelector('.ws.active');
   listSig = sig;
   listQuery = q;
