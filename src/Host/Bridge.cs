@@ -97,6 +97,8 @@ internal static class Bridge
     exportThemeDiagnostic: () => call('exportThemeDiagnostic'), exportConfig: () => call('exportConfig'), importConfig: () => call('importConfig'), openDataPage: () => call('openDataPage'), setEmbedMode: m => call('setEmbedMode', m),
     signalWallpaper: (...args) => call('signalWallpaper',...args),
     deviceCheck: () => call('deviceCheck'),
+    netConnections: () => call('netConnections'),
+    netRule: (id,label) => call('netRule',id,label),
     configurePet: (...args) => call('configurePet', ...args),
     generatePetPortrait: (key,png) => call('generatePetPortrait', key,png),
     openPetGallery: () => call('openPetGallery'),

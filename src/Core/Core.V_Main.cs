@@ -150,7 +150,7 @@ internal static partial class Core
 
     static bool deviceBlocked()
     {
-        if (!DeviceCheck.Blocked) return false;
+        if (!DeviceCheck.Blocked && !ConnectionWatch.Blocked) return false;
         toast("本次运行发现过活动威胁，请先别登录。处理后重启指挥舱。", "warn");
         return true;
     }
@@ -191,7 +191,7 @@ internal static partial class Core
         try { System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency; } catch { }
         Regex.CacheSize = 256;
 
-        if (!DeviceCheck.BeforeStart()) { singleInstance?.ReleaseMutex(); return; }
+        if (!DeviceCheck.BeforeStart() || !ConnectionWatch.BeforeAccounts()) { singleInstance?.ReleaseMutex(); return; }
         Js.Init();
         initConfig();
         // 指挥舱风格的系统弹窗：跟着指挥舱的主题、用指挥舱的图标
@@ -216,6 +216,7 @@ internal static partial class Core
         startPoll();
         setInterval(healthSample, 5000);
         setInterval(() => { if (!quitting) Js.Fire(DeviceCheck.Review(true)); }, 60000);
+        setInterval(() => { if (!quitting) Js.Fire(ConnectionWatch.Poll(m=>toast(m,"warn"),()=>appLock.Locked)); }, 15000);
         setTimeout(() => Js.Fire(checkGpuResets()), 60000); setInterval(() => Js.Fire(checkGpuResets()), 600000);
         setInterval(() => Js.Fire(Js.Catch(trHealthTick())), 20000);
 
