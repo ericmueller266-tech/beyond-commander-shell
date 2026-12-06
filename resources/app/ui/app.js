@@ -1553,6 +1553,7 @@ async function settings() {
       el('div', { class: 'setrow' }, el('b', { text: '使用须知' }), btn('查看', () => closeModal('notice')),
         el('small', { text: '指挥舱和其他翻译器的区别、为什么用 AdsPower 和比特做指纹隔离、Signal 怎么用。' }))),
     el('div', { class: 'set-sec' }, el('h4', { text: '外观' }),
+      CommanderAppearance.wallpaperRow(),
       el('div', { class: 'setrow' }, el('b', { text: '个性化' }), btn('壁纸、标志与桌宠', () => closeModal('personalize'))),
       el('div', { class: 'setrow' }, el('b', { text: '指挥舱名称' }), btn('修改…', () => closeModal('brandName')), el('small', { text: $('commanderName').textContent })),
       el('div', { class: 'setrow' }, el('b', { text: '主题' }), seg, el('small', { text: '记在指挥舱的设置里，重启后不会变回去。' })),

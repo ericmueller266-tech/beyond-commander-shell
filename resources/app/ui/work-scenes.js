@@ -76,7 +76,7 @@ const WorkScenes = (() => {
     });
     const toolbar=el('div',{class:'appearance-actions'},el('b',{text:'工具栏'}));
     for(const [id,text] of Object.entries(tools))toolbar.append(el('label',{},el('input',{type:'checkbox',checked:!s.hideTools.includes(id),onchange:()=>{toggle(s.hideTools,id);change();}}),text));
-    return el('fieldset',{},el('legend',{text:'工作场景与首页布局'}),actions,rows,toolbar,
+    return el('div',{class:'set-sec'},el('h4',{text:'工作场景与首页布局'}),actions,rows,toolbar,
       el('label',{},el('input',{type:'checkbox',checked:s.quiet,onchange:e=>{s.quiet=e.target.checked;change();}}),'隐藏桌宠提醒圆点'));
   }
   return {clean,apply,editor};
