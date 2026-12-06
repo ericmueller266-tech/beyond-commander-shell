@@ -148,6 +148,13 @@ internal static partial class Core
         registerIpc1(); registerIpc2(); registerIpcTheme(); registerIpcMaint(); registerIpcMenu();
     }
 
+    static bool deviceBlocked()
+    {
+        if (!DeviceCheck.Blocked) return false;
+        toast("本次运行发现过活动威胁，请先别登录。处理后重启指挥舱。", "warn");
+        return true;
+    }
+
     public static void Start(string[] args)
     {
         // 重新打开（装了更新、恢复了备份、改了显示模式）：先等上一个退干净
@@ -165,6 +172,7 @@ internal static partial class Core
             return;
         }
         waitOldGuards();
+        if (!DeviceCheck.BeforeStart()) { singleInstance?.ReleaseMutex(); return; }
 
         // 授权校验（离线，不连服务器）：没有有效授权就弹激活窗口；用户没激活就关掉 = 退出。
         // 还没配内置公钥时 License.Enabled 为 false，这一步直接放行，不影响开发和自测。
@@ -206,6 +214,7 @@ internal static partial class Core
         // main.js 加载时就开始的几个循环
         startPoll();
         setInterval(healthSample, 5000);
+        setInterval(() => { if (!quitting) Js.Fire(DeviceCheck.Review(true)); }, 60000);
         setTimeout(() => Js.Fire(checkGpuResets()), 60000); setInterval(() => Js.Fire(checkGpuResets()), 600000);
         setInterval(() => Js.Fire(Js.Catch(trHealthTick())), 20000);
 

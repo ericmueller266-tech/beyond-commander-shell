@@ -66,6 +66,7 @@ internal static partial class Core
     // 返回值：普通 Chrome 恢复时，等窗口接好的那个任务（restoreSession 用）
     static async Task<Task> openChrome(string name, OpenOpts opts = null)
     {
+        if (deviceBlocked()) return null;
         opts ??= new OpenOpts();
         if (engines.chrome == "") { toast("这台电脑没有检测到谷歌 Chrome。", "warn"); return null; }
         if (!validName(name)) { toast("名称不能为空，也不能包含 \\ / : * ? \" < > | 这些字符。", "warn"); return null; }

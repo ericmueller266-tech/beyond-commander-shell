@@ -66,6 +66,7 @@ internal static partial class Core
 
     static Task openAds(string userId, string name, AdsOpenOpts opts = null)
     {
+        if (deviceBlocked()) return Task.CompletedTask;
         opts ??= new AdsOpenOpts();
         string key = userId;
         long epoch = opts.quiet ? selectionEpoch : ++selectionEpoch;

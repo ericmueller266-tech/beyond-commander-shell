@@ -99,8 +99,15 @@ internal static partial class Core
         sheet.replaceSync(`
           :root { --cockpit-paper:#111c32 }
           :root[data-theme="light"] { --cockpit-paper:#fff }
-          :root body #app {
-            background:url("${image}") ${-x*100}vw ${-y*100}vh / ${w*100}vw ${h*100}vh no-repeat !important;
+          html:root[data-theme], html:root[data-theme] body, :root body #app {
+            background:url("${image}") ${-x*100}vw ${-y*100}vh / ${w*100}vw ${h*100}vh no-repeat fixed !important;
+          }
+          @media (min-width:820px) and (min-height:500px) {
+            :root body #app {
+              margin:10px 14px 14px; width:calc(100vw - 28px); height:calc(100vh - 24px);
+              box-sizing:border-box;border:1px solid rgba(255,255,255,.5);
+              border-radius:18px;overflow:hidden;
+            }
           }
           :root body #app #thread {
             background:color-mix(in srgb,var(--cockpit-paper) ${opacity}%,transparent) !important;
@@ -109,7 +116,13 @@ internal static partial class Core
             background:transparent !important;backdrop-filter:none !important;
           }
           :root body #app .sidebar {
-            background:color-mix(in srgb,var(--cockpit-paper) ${Math.min(96,opacity+16)}%,transparent) !important;
+            background:color-mix(in srgb,var(--cockpit-paper) ${Math.min(96,opacity+12)}%,transparent) !important;
+            backdrop-filter:none !important;
+          }
+          :root body #app #thread :is(.thread-header,.composer),
+          :root body #app .sidebar :is(.sidebar-header,#btSettingsFooter) {
+            background:color-mix(in srgb,var(--cockpit-paper) 44%,transparent) !important;
+            box-shadow:none !important;
             backdrop-filter:none !important;
           }
         `);
