@@ -66,3 +66,11 @@ html[data-custom-logo][data-theme] { --beyond-mark:var(--user-logo) }
 .appearance-fields .feedback:not(:empty) {
   position:sticky;bottom:0;padding:8px 12px;border-radius:12px;background:var(--reading-hover);color:var(--g-ink);font-size:12px
 }
+
+.pet-choices { display:flex; gap:10px; justify-content:center; margin:12px 0 }
+:root[data-theme] body .pet-choices .btn { display:grid;justify-items:center;gap:4px;min-width:min(108px,25vw);height:auto;padding:9px 12px;border-radius:14px;border:1px solid var(--g-edge-2) }
+.pet-icon { display:block;width:56px;height:56px;background-size:112px 112px;background-repeat:no-repeat }
+:root[data-theme] body .pet-choices [aria-pressed=true] { border-color:var(--g-accent);background:var(--g-accent-soft);color:var(--g-accent) }
+.pet-ai { margin:8px 0; padding:10px 12px;border-radius:12px;background:var(--reading-canvas);font-size:13px }
+.pet-ai summary { cursor:pointer;color:var(--g-ink-2) }
+.pet-ai input[type=password] { min-height:34px;border-radius:10px;border:1px solid var(--g-edge-2);background:var(--reading-surface);color:var(--g-ink);padding:4px 9px }

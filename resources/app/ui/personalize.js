@@ -1,7 +1,7 @@
 'use strict';
 const CommanderAppearance = (() => {
   const key = 'cmd:appearance:v1';
-  const defaults = {wall:'',logo:'',petImage:'',petSkin:'',accent:'',sample:'',position:50,surface:88,pet:false,name:'小搭档',size:54,left:false};
+  const defaults = {wall:'',logo:'',petImage:'',petSkin:'',breed:'cat',accent:'',sample:'',position:50,surface:88,pet:false,name:'奶橘',size:84,left:false};
   const root = document.documentElement;
   const validImage = s => typeof s === 'string' && s.length <= 2300000 && /^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(s);
   const color = s => /^#[a-f0-9]{6}$/i.test(s || '') ? s : '';
@@ -9,11 +9,12 @@ const CommanderAppearance = (() => {
     const p = {...defaults};
     for (const k of ['wall','logo','petImage']) if(validImage(value[k])) p[k] = value[k];
     for (const k of ['sample','accent']) p[k] = color(value[k]);
-    for (const [k,min,max] of [['position',0,100],['surface',75,98],['size',36,90]])
+    for (const [k,min,max] of [['position',0,100],['surface',75,98],['size',36,144]])
       if(Number.isFinite(value[k])) p[k] = Math.max(min,Math.min(max,value[k]));
     if(typeof value.name === 'string' && value.name.trim()) p.name=value.name.trim().slice(0,24);
     p.pet=value.pet===true; p.left=value.left===true;
     if(typeof value.petSkin==="string" && /^[a-f0-9-]{36}$/i.test(value.petSkin))p.petSkin=value.petSkin;
+    if(Object.hasOwn(PetLibrary.breeds,value.breed))p.breed=value.breed;
     p.scenes=WorkScenes.clean(value.scenes);
     return p;
   }
@@ -39,7 +40,7 @@ const CommanderAppearance = (() => {
       }
       return legacyAsset;
     }
-    return null;
+    return PetLibrary.builtin(p.breed);
   }
   // The owner window draws the pet even when a native browser covers the WebView.
   function updatePet(p){
@@ -160,7 +161,9 @@ const CommanderAppearance = (() => {
           draft[k]?btn('移除',()=>{++version;save.disabled=false;draft[k]='';if(k==='wall')draft.sample='';apply(draft);draw();}):null);
       }
       function adopt(asset){
-        selectedAsset=asset;currentAsset=asset;draft.petSkin=asset?.id||'';draft.petImage='';
+        selectedAsset=currentAsset=asset;
+        if(asset?.breed)draft.breed=asset.breed;
+        draft.petSkin=asset?.breed?'':(asset?.id||'');draft.petImage='';
         draft.name=asset?asset.name.slice(0,24):defaults.name;
         apply(draft);draw();
       }
@@ -169,7 +172,7 @@ const CommanderAppearance = (() => {
           const file=input.files[0];if(!file)return;
           const ticket=++version;save.disabled=true;feedback.textContent='正在准备桌宠预览…';
           try{
-            const asset=await PetLibrary[kind](file);
+            const asset=kind==='cartoon'?await PetLibrary.photo(file,draft.breed):await PetLibrary[kind](file);
             if(!alive||ticket!==version)return;
             staged.set(asset.id,asset);adopt(asset);feedback.textContent='桌宠已生成预览，保存后加入我的桌宠。';
           }catch(e){if(alive&&ticket===version)feedback.textContent='桌宠导入失败：'+e.message;}
@@ -179,12 +182,45 @@ const CommanderAppearance = (() => {
       }
       const selector=el('select',{'aria-label':'我的桌宠',onchange:async e=>{
         const id=e.target.value,ticket=++version;save.disabled=true;
-        try{const asset=staged.get(id)||(id?await PetLibrary.get(id):null);
+        try{const asset=staged.get(id)||(id?await PetLibrary.get(id):await PetLibrary.builtin(draft.breed));
           if(alive&&ticket===version)adopt(asset);
         }catch(err){if(alive&&ticket===version)feedback.textContent=err.message;}
         finally{if(alive&&ticket===version)save.disabled=false;}
-      }},el('option',{value:'',text:'指挥舱小猫'}),...[...library,...staged.values()].filter(a=>!removed.has(a.id)).map(a=>el('option',{value:a.id,text:a.name})));
+      }},el('option',{value:'',text:draft.petImage?'原有桌宠':'Q 版 · '+PetLibrary.breeds[draft.breed]}),...[...library,...staged.values()].filter(a=>!removed.has(a.id)).map(a=>el('option',{value:a.id,text:a.name})));
       selector.value=draft.petSkin||'';
+      async function useBreed(breed){
+        const ticket=++version;save.disabled=true;
+        try{const asset=await PetLibrary.builtin(breed);if(alive&&version===ticket)adopt(asset);}
+        catch(e){feedback.textContent=e.message;}
+        finally{if(alive&&version===ticket)save.disabled=false;}
+      }
+      const choices=el('div',{class:'pet-choices'},...Object.entries(PetLibrary.breeds).map(([id,name])=>{
+        const button=btn('',()=>useBreed(id));
+        const art=el('span',{class:'pet-icon'});art.style.backgroundImage='url("pet-'+id+'.webp")';
+        button.append(art,name);button.setAttribute('aria-pressed',String(!draft.petSkin&&!draft.petImage&&id===draft.breed));
+        return button;
+      }));
+      const secret=el('input',{type:'password',autocomplete:'off',placeholder:'OpenAI API 密钥','aria-label':'图像 API 密钥'});
+      const reference=el('input',{type:'file',hidden:true,accept:'image/jpeg,image/png,image/webp','aria-label':'AI 参考照片'});
+      const chooseReference=btn('选参考照片',()=>reference.click());
+      reference.onchange=()=>{chooseReference.textContent=reference.files[0]?.name.slice(0,20)||'选参考照片';};
+      const generate=btn('上传并生成',async()=>{
+        const file=reference.files[0];
+        if(!file||!secret.value.trim()){feedback.textContent='请先选择参考照片并填写密钥。';return;}
+        const ticket=++version;save.disabled=generate.disabled=true;
+        feedback.textContent='正在生成 Q 版形象，可能需要几分钟。生成成功后会存入我的桌宠。';
+        try{
+          const pending=PetLibrary.portrait(file,secret.value);secret.value='';
+          const asset=await pending;
+          await PetLibrary.commit([asset],[]);
+          if(!alive||ticket!==version){status('新形象已存入我的桌宠。');return;}
+          library.push({id:asset.id,name:asset.name});adopt(asset);feedback.textContent='已生成，保存即可使用。';
+        }catch(e){if(alive)feedback.textContent=e.message;else status(e.message,'warn');}
+        finally{generate.disabled=false;if(alive&&ticket===version)save.disabled=false;}
+      },'primary');
+      const ai=el('details',{class:'pet-ai'},el('summary',{text:'用 AI 按照片重绘 Q 版形象'}),
+        el('p',{class:'muted',text:'点击上传后，照片将发送给 OpenAI，按你的 API 账号计费。密钥仅用于本次生成。'}),
+        el('div',{class:'appearance-actions'},secret,reference,chooseReference,generate));
       const preview=el('div',{class:'pet-preview',role:'img','aria-label':'桌宠待机预览'});
       if(selectedAsset){preview.style.backgroundImage='url("'+selectedAsset.png+'")';preview.style.backgroundSize='768px auto';}
       else preview.hidden=true;
@@ -225,7 +261,7 @@ const CommanderAppearance = (() => {
         finally{if(alive&&ticket===version)save.disabled=false;}
       }});
       function exportTheme(){
-        const blob=new Blob([JSON.stringify({format:'beyond.theme',version:1,appearance:{...normalize(draft),...(selectedAsset?{petAsset:{name:selectedAsset.name,png:selectedAsset.png}}:{})}})],{type:'application/json'});
+        const blob=new Blob([JSON.stringify({format:'beyond.theme',version:1,appearance:{...normalize(draft),...(selectedAsset&&!selectedAsset.breed?{petAsset:{name:selectedAsset.name,png:selectedAsset.png}}:{})}})],{type:'application/json'});
         const url=URL.createObjectURL(blob),link=el('a',{href:url,download:'指挥舱主题.json'});
         document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
       }
@@ -234,17 +270,17 @@ const CommanderAppearance = (() => {
           choose('选择壁纸','wall'),el('div',{class:'appearance-actions'},label('强调色',accent),btn('随壁纸取色',()=>{draft.accent='';apply(draft);draw();})),
           slider('画面重心','position',0,100),slider('面板底色','surface',75,98)),
         group('品牌图标',choose('选择指挥舱 Logo','logo'),btn('自定义桌面快捷方式图标',()=>shortcutTool(feedback))),
-        group('指挥舱桌宠',label('显示桌宠',el('input',{type:'checkbox',checked:draft.pet,onchange:e=>{draft.pet=e.target.checked;apply(draft);draw();}})),
-          ...(draft.pet?[label('我的桌宠',selector),preview,
-            el('div',{class:'pet-tools'},importPet('用照片生成','photo','image/jpeg,image/png,image/webp'),
-              importPet('用照片配色生成小猫','cartoon','image/jpeg,image/png,image/webp'),
+        group('指挥舱桌宠',label('显示桌宠',el('input',{type:'checkbox',checked:draft.pet,onchange:e=>{draft.pet=e.target.checked;apply(draft);draw();if(draft.pet&&!selectedAsset&&!draft.petSkin&&!draft.petImage)useBreed(draft.breed);}})),
+          ...(draft.pet?[choices,label('我的桌宠',selector),preview,
+            el('div',{class:'pet-tools'},importPet('原图做动效','photo','image/jpeg,image/png,image/webp'),
+              importPet('照片配色 · '+PetLibrary.breeds[draft.breed],'cartoon','image/jpeg,image/png,image/webp'),
               importPet('导入宠物包','pack','.zip'),btn('下载更多桌宠',()=>window.bt.openPetGallery()),
               ...(draft.petSkin?[btn('移出我的桌宠',()=>{
-              const id=draft.petSkin;staged.delete(id);removed.add(id);adopt(null);
+              const id=draft.petSkin;staged.delete(id);removed.add(id);useBreed(draft.breed);
               feedback.textContent='保存后移除，取消可保留原来的桌宠。';
             })]:[])),
-            el('p',{class:'muted',text:'左键摸摸，拖动挪位置，右键喂食、玩耍或休息。'}),label('名字',el('input',{type:'text',maxlength:24,value:draft.name,oninput:e=>{draft.name=e.target.value;apply(draft);}})),
-            slider('大小','size',36,90),label('靠左停放',el('input',{type:'checkbox',checked:draft.left,onchange:e=>{draft.left=e.target.checked;apply(draft);}}))]:[])),
+            el('p',{class:'muted',text:'左键摸摸，拖动挪位置，右键喂食、玩耍或休息。'}),ai,label('名字',el('input',{type:'text',maxlength:24,value:draft.name,oninput:e=>{draft.name=e.target.value;apply(draft);}})),
+            slider('大小','size',36,144),label('靠左停放',el('input',{type:'checkbox',checked:draft.left,onchange:e=>{draft.left=e.target.checked;apply(draft);}}))]:[])),
         WorkScenes.editor(draft.scenes,()=>{apply(draft);draw();},feedback),
         group('主题包',el('div',{class:'appearance-actions'},pack,btn('导入预览',()=>pack.click()),btn('导出主题包',exportTheme))),
         feedback);

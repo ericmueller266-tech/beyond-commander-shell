@@ -97,58 +97,77 @@ const PetLibrary = (() => {
     const crop=canvas(r-l+1,b-t+1);crop.getContext('2d').drawImage(c,l,t,crop.width,crop.height,0,0,crop.width,crop.height);
     return crop;
   }
-  // Build an articulated character from the subject palette. Eyes, ears, paws
-  // and tail move independently so a photograph can also become an illustrated pet.
-  function illustrated(sprite){
-    const fac=new FastAverageColor();
-    const fur=fac.getColor(sprite,{algorithm:'dominant'}).hex;
-    const rgb=fac.getColor(sprite,{algorithm:'sqrt'}).value;
-    fac.destroy();
-    const mix=(light,weight)=>'rgb('+rgb.slice(0,3).map((c,i)=>Math.round(c*(1-weight)+light[i]*weight)).join(',')+')';
-    const belly=mix([255,245,226],.78), ink=mix([35,27,39],.82), stripe=mix([68,42,48],.36);
-    const atlas=canvas(W*8,H*9),g=atlas.getContext('2d');
-    function oval(x,y,rx,ry,color){g.fillStyle=color;g.beginPath();g.ellipse(x,y,rx,ry,0,0,Math.PI*2);g.fill();}
-    function curve(color,width,x,y,x1,y1,x2,y2,x3,y3){
-      g.strokeStyle=color;g.lineWidth=width;g.lineCap='round';g.beginPath();g.moveTo(x,y);g.bezierCurveTo(x1,y1,x2,y2,x3,y3);g.stroke();
-    }
-    function ear(x,flip,twitch){
-      g.save();g.translate(x,24);g.scale(flip,1);g.rotate(twitch);
-      g.fillStyle=fur;g.beginPath();g.moveTo(-11,6);g.quadraticCurveTo(-13,-22,-8,-20);g.lineTo(10,0);g.fill();
-      g.fillStyle='#efa4a7';g.beginPath();g.moveTo(-7,0);g.lineTo(-8,-13);g.lineTo(2,-2);g.fill();g.restore();
-    }
-    for(let row=0;row<9;row++)for(let col=0;col<8;col++){
-      const t=col*Math.PI/4, w=Math.sin(t), swing=Math.cos(t), stride=[1,2,7].includes(row);
-      const sleep=row===6, leap=row===4, pat=row===3, nibble=row===8;
-      g.save();g.translate(col*W,row*H);
-      oval(48,93,26-(leap?4*(1-swing):0),3,'rgba(28,32,48,.12)');
-      g.translate(0,-(leap?7:stride?2:1)*(1-swing)+(sleep?5:0));
-      if(row===2){g.translate(W,0);g.scale(-1,1);}
-      curve(stripe,9,59,77,84,90,90,64+w*6,79+w*4,57);
-      oval(48,71,24,20,fur);oval(47,76,15,12,belly);
-      oval(34+3*(stride?w:0),88,11,5.5,belly);oval(61-3*(stride?w:0),87,10,5.5,belly);
-      g.save();g.translate(48,41+(nibble?3*w:0));g.rotate((pat?.10:.037)*w);g.scale(1,sleep?.83:1);g.translate(-48,-41);
-      ear(28,1,.06*w);ear(68,-1,-.06*w);
-      oval(48,41,32,23,fur);oval(48,51,18,10,belly);
-      for(const x of [39,48,57])curve(stripe,2.5,x,21,x,24,x+1,25,x+1,27);
-      for(const x of [33,62]){
-        if(sleep||pat||col===7)curve(ink,2.5,x-4,40,x-2,43,x+2,43,x+4,40);
-        else{oval(x,40,3.2,4.6,ink);oval(x-.8,38.7,.9,1,'white');}
+  const breeds={cat:'奶橘',dog:'柯基',bunny:'蜜桃兔'};
+  let builtIn;
+  async function sheet(breed){
+    if(!Object.hasOwn(breeds,breed))throw Error('未知的桌宠造型。');
+    const img=new Image();img.src='pet-'+breed+'.webp';await img.decode();return img;
+  }
+  function chibi(sheetImage,palette){
+    const size=224, frames=[];
+    for(let i=0;i<4;i++){
+      const tile=canvas(size,size),ctx=tile.getContext('2d',{willReadFrequently:true});
+      const w=sheetImage.width/2,h=sheetImage.height/2;
+      ctx.drawImage(sheetImage,i%2*w,Math.floor(i/2)*h,w,h,0,0,size,size);
+      const img=ctx.getImageData(0,0,size,size),p=img.data;
+      if(palette){
+        // Recolor the orange fur only, keeping highlights, face, outline and scarf.
+        for(let j=0;j<p.length;j+=4){
+          const r=p[j],g=p[j+1],b=p[j+2];
+          if(r<115||r<=g||g-b<13||r-b<35)continue;
+          const amount=Math.min(1,(r-b-24)/68);
+          const light=(r+g+b)/3;
+          for(let k=0;k<3;k++)p[j+k]=p[j+k]*(1-amount)+amount*Math.max(32,Math.min(255,palette[k]*.72+60+(light-170)*.90));
+        }
+        ctx.putImageData(img,0,0);
       }
-      oval(48,48,3.8,2.4,'#cc848a');
-      curve(ink,1.6,48,50,48,54,45,55,43,53);
-      curve(ink,1.6,48,50,48,54,51,55,53,53);
-      g.restore();
-      if(pat)oval(68,67-8*(1-swing),7,8,belly);
-      g.restore();
+      frames.push(subject(tile));
+    }
+    const atlas=canvas(W*8,H*9),g=atlas.getContext('2d');
+    for(let row=0;row<9;row++)for(let col=0;col<8;col++){
+      const running=row===1||row===2||row===7, sleeping=row===6;
+      const pose=sleeping?3:row===3?1:row===4||running?2:0;
+      const pic=frames[pose], a=col*Math.PI/4, wave=Math.sin(a), up=(1-Math.cos(a))/2;
+      const scale=Math.min(82/pic.width,87/pic.height);
+      const w=pic.width*scale,h=pic.height*scale;
+      g.save();g.beginPath();g.rect(col*W,row*H,W,H);g.clip();
+      g.translate(col*W+48,row*H+97-up*(running?8:row===4?6:1));
+      g.rotate(wave*(running?.07:row===3?.075:sleeping?0:.015));
+      g.scale(row===2?-1:1,1+wave*(sleeping?.028:row===8?.045:.015));
+      g.drawImage(pic,-w/2,-h,w,h);g.restore();
     }
     return atlas;
   }
-  async function photo(file,cartoon=false){
+  async function builtin(breed='cat'){
+    if(builtIn?.breed===breed)return builtIn;
+    const asset=skin(breeds[breed],chibi(await sheet(breed)));
+    builtIn={...asset,id:'builtin-'+breed,breed};return builtIn;
+  }
+  async function portrait(file,key){
+    if(!key.trim())throw Error('请输入自己的 OpenAI API 密钥。');
+    if(file.size>maxBytes||!['image/png','image/webp','image/jpeg'].includes(file.type))throw Error('请选择 16 MB 以内的图片。');
+    const bmp=await createImageBitmap(file);
+    let png;
+    try{
+      const scale=Math.min(1,960/Math.max(bmp.width,bmp.height));
+      const c=canvas(Math.max(1,Math.round(bmp.width*scale)),Math.max(1,Math.round(bmp.height*scale)));
+      c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);png=c.toDataURL('image/png');
+    }finally{bmp.close();}
+    const result=await window.bt.generatePetPortrait(key.trim(),png);
+    if(!result?.png)throw Error(result?.error||'未收到图像。');
+    const img=new Image();img.src=result.png;await img.decode();
+    return skin(file.name.replace(/\.[^.]+$/,'')+' · Q版',chibi(img));
+  }
+  async function photo(file,breed=''){
     if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>maxBytes)throw Error('请选择 16 MB 以内的 PNG、JPG 或 WebP。');
     const bmp=await createImageBitmap(file);
     try{
       const sprite=subject(bmp);
-      if(cartoon)return skin(file.name.replace(/\.[^.]+$/,'')+' · 小猫',illustrated(sprite));
+      if(breed){
+        const fac=new FastAverageColor();
+        const palette=fac.getColor(sprite,{algorithm:'dominant'}).value;fac.destroy();
+        return skin(file.name.replace(/\.[^.]+$/,'')+' · '+breeds[breed],chibi(await sheet(breed),palette));
+      }
       const atlas=canvas(W*8,H*9),g=atlas.getContext('2d');
       const scale=Math.min(72/sprite.width,76/sprite.height),w=sprite.width*scale,h=sprite.height*scale;
       for(let row=0;row<9;row++)for(let col=0;col<8;col++){
@@ -162,6 +181,6 @@ const PetLibrary = (() => {
       return skin(file.name.replace(/\.[^.]+$/,''),atlas);
     }finally{bmp.close();}
   }
-  return {photo,cartoon:file=>photo(file,true),pack,get,commit,list};
+  return {photo,portrait,builtin,breeds,pack,get,commit,list};
 })();
 
