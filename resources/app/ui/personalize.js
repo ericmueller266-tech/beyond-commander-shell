@@ -1,7 +1,7 @@
 'use strict';
 const CommanderAppearance = (() => {
   const key = 'cmd:appearance:v1';
-  const defaults = {wall:'',logo:'',petImage:'',petSkin:'',breed:'cat',accent:'',sample:'',position:50,surface:88,pet:false,name:'奶橘',size:84,left:false};
+  const defaults = {wall:'',logo:'',petImage:'',petSkin:'',breed:'cat',accent:'',sample:'',position:50,surface:52,blur:16,pet:false,name:'奶橘',size:84,left:false};
   const root = document.documentElement;
   const validImage = s => typeof s === 'string' && s.length <= 2300000 && /^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(s);
   const color = s => /^#[a-f0-9]{6}$/i.test(s || '') ? s : '';
@@ -9,9 +9,12 @@ const CommanderAppearance = (() => {
     const p = {...defaults};
     for (const k of ['wall','logo','petImage']) if(validImage(value[k])) p[k] = value[k];
     for (const k of ['sample','accent']) p[k] = color(value[k]);
-    for (const [k,min,max] of [['position',0,100],['surface',75,98],['size',36,144]])
+    for (const [k,min,max] of [['position',0,100],['surface',32,88],['blur',0,36],['size',36,144]])
       if(Number.isFinite(value[k])) p[k] = Math.max(min,Math.min(max,value[k]));
     if(typeof value.name === 'string' && value.name.trim()) p.name=value.name.trim().slice(0,24);
+    // Migrate old near-opaque defaults while preserving relative slider choices.
+    if(!Number.isFinite(value.blur)&&Number.isFinite(value.surface))
+      p.surface=Math.min(88,Math.max(32,52+value.surface-88));
     p.pet=value.pet===true; p.left=value.left===true;
     if(typeof value.petSkin==="string" && /^[a-f0-9-]{36}$/i.test(value.petSkin))p.petSkin=value.petSkin;
     if(Object.hasOwn(PetLibrary.breeds,value.breed))p.breed=value.breed;
@@ -79,6 +82,50 @@ const CommanderAppearance = (() => {
     if(value)root.style.setProperty(name,'url("'+value+'")');
     else root.style.removeProperty(name);
   }
+  let wallState, wallTimer, frameVersion=0, lastSource='', lastCrop='', frame='', lastSignal='';
+  function renderWall(p){
+    wallState=p;
+    clearTimeout(wallTimer);
+    const ticket=++frameVersion;
+    wallTimer=setTimeout(async()=>{
+      const host=document.getElementById('host');
+      if(!host||!innerWidth||!innerHeight)return;
+      const w=innerWidth,h=innerHeight;
+      const crop=[w,h,p.position,p.blur].join(',');
+      try{
+        if(!p.wall){
+          frame=lastSource=lastCrop='';imageVar('--wall-frame','');
+        }else if(p.wall!==lastSource||crop!==lastCrop){
+          const source=p.wall,img=new Image();img.src=source;await img.decode();
+          if(ticket!==frameVersion)return;
+          // Rasterize once after a resize or slider change. No live per-panel blur.
+          const scale=Math.min(devicePixelRatio,(p.blur?1080:1920)/Math.max(w,h));
+          const c=document.createElement('canvas');
+          c.width=Math.max(1,Math.round(w*scale));c.height=Math.max(1,Math.round(h*scale));
+          const ctx=c.getContext('2d'), radius=p.blur*scale, pad=Math.ceil(radius*3);
+          const ratio=Math.max((c.width+2*pad)/img.width,(c.height+2*pad)/img.height);
+          const dw=img.width*ratio,dh=img.height*ratio;
+          ctx.filter='blur('+radius+'px)';
+          ctx.drawImage(img,(c.width-dw)/2,(c.height+2*pad-dh)*p.position/100-pad,dw,dh);
+          frame=c.toDataURL('image/webp',.90);lastCrop=crop;lastSource=source;
+          imageVar('--wall-frame',frame);lastSignal='';
+        }
+        const box=host.getBoundingClientRect();
+        if(!box.width||!box.height)return;
+        const geometry=[p.surface,w/box.width,h/box.height,box.left/box.width,box.top/box.height];
+        const tag=frame?geometry.join(','):'clear';
+        if(tag!==lastSignal && window.bt?.signalWallpaper){
+          const ok=await window.bt.signalWallpaper(frame,...geometry);
+          if(ok&&ticket===frameVersion)lastSignal=tag;
+        }
+      }catch(e){if(ticket===frameVersion)status('壁纸预览失败，试试其他图片。','warn');}
+    },90);
+  }
+  document.addEventListener('DOMContentLoaded',()=>{
+    const host=document.getElementById('host');
+    if(host)new ResizeObserver(()=>renderWall(wallState)).observe(host);
+    window.addEventListener('resize',()=>renderWall(wallState));
+  },{once:true});
   function apply(p) {
     WorkScenes.apply(p.scenes,switchTo);
     imageVar('--user-wall',p.wall); imageVar('--user-logo',p.logo);
@@ -87,7 +134,7 @@ const CommanderAppearance = (() => {
     root.toggleAttribute('data-custom-accent',!!c);
     if(c){root.style.setProperty('--user-light',readable(c,true));root.style.setProperty('--user-dark',readable(c,false));}
     root.style.setProperty('--user-position',p.position+'%');root.style.setProperty('--user-surface',p.surface+'%');
-    updatePet(p);
+    renderWall(p);updatePet(p);
   }
   const palette=new FastAverageColor();
   async function readImage(file,wall) {
@@ -124,7 +171,7 @@ const CommanderAppearance = (() => {
   async function edit() {
     let draft=structuredClone(saved), alive=true, version=0;
     let library=[], staged=new Map(), removed=new Set(), selectedAsset=null;
-    try{library=await PetLibrary.list();selectedAsset=await resolveAsset(draft);}catch(e){status(e.message,'warn');}
+    try{library=await PetLibrary.list();if(draft.pet||draft.petSkin||draft.petImage)selectedAsset=await resolveAsset(draft);}catch(e){status(e.message,'warn');}
     const fields=el('div',{class:'appearance-fields'}), feedback=el('p',{class:'feedback',role:'status'});
     const save=btn('保存',async()=>{
       save.disabled=true;
@@ -212,7 +259,14 @@ const CommanderAppearance = (() => {
         try{
           const pending=PetLibrary.portrait(file,secret.value);secret.value='';
           const asset=await pending;
-          await PetLibrary.commit([asset],[]);
+          try{await PetLibrary.commit([asset],[]);}
+          catch{
+            if(alive){
+              staged.set(asset.id,asset);adopt(asset);
+              feedback.textContent='形象已生成，桌宠库写入失败。可重试保存或导出主题包，无需重新付费生成。';
+            }else status('形象已生成，但桌宠库存储失败。','warn');
+            return;
+          }
           if(!alive||ticket!==version){status('新形象已存入我的桌宠。');return;}
           library.push({id:asset.id,name:asset.name});adopt(asset);feedback.textContent='已生成，保存即可使用。';
         }catch(e){if(alive)feedback.textContent=e.message;else status(e.message,'warn');}
@@ -268,7 +322,7 @@ const CommanderAppearance = (() => {
       fields.replaceChildren(
         group('壁纸主题',el('div',{class:'preview'},el('span',{},el('i'),document.getElementById('commanderName').textContent)),
           choose('选择壁纸','wall'),el('div',{class:'appearance-actions'},label('强调色',accent),btn('随壁纸取色',()=>{draft.accent='';apply(draft);draw();})),
-          slider('画面重心','position',0,100),slider('面板底色','surface',75,98)),
+          slider('画面重心','position',0,100),slider('壁纸虚化','blur',0,36),slider('面板不透明度','surface',32,88)),
         group('品牌图标',choose('选择指挥舱 Logo','logo'),btn('自定义桌面快捷方式图标',()=>shortcutTool(feedback))),
         group('指挥舱桌宠',label('显示桌宠',el('input',{type:'checkbox',checked:draft.pet,onchange:e=>{draft.pet=e.target.checked;apply(draft);draw();if(draft.pet&&!selectedAsset&&!draft.petSkin&&!draft.petImage)useBreed(draft.breed);}})),
           ...(draft.pet?[choices,label('我的桌宠',selector),preview,

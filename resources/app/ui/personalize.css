@@ -1,13 +1,30 @@
+/* The shell and the Signal viewport sample the same pre-blurred frame. */
 html[data-wallpaper] .aurora {
-  background: var(--user-wall) center var(--user-position,50%) / cover no-repeat;
+  background: var(--wall-frame,none) center / 100% 100% no-repeat,var(--g-base);
 }
 html[data-wallpaper] .aurora > i, html[data-wallpaper] .aurora::after,
 html[data-wallpaper] .aurora::before { display:none }
-html[data-wallpaper][data-theme] body .home { background:transparent }
-html[data-wallpaper][data-theme] body :is(.overview,.side,.tile,.all-clear,.unread-item,.sec-head,.titlebar) {
-  background:color-mix(in srgb,var(--reading-surface) var(--user-surface,88%),transparent);
+:root[data-wallpaper][data-theme] body {
+  --wall-glass:color-mix(in srgb,var(--reading-surface) var(--user-surface,52%),transparent);
+  --wall-rail:color-mix(in srgb,var(--reading-surface) min(96%,calc(var(--user-surface,52%) + 12%)),transparent);
 }
-html[data-wallpaper][data-theme] .sec-head { border-radius:10px; padding:4px 10px }
+:root[data-wallpaper][data-theme] body :is(.home,.main,.host) { background:transparent }
+:root[data-wallpaper][data-theme] body :is(.overview,.tile,.tile.closed,.choice,.all-clear,.unread-item,.sec-head,.scene-switch) {
+  background:var(--wall-glass);backdrop-filter:none;
+}
+:root[data-wallpaper][data-theme] body :is(.titlebar,.side,.navrow) {
+  background:var(--wall-rail);backdrop-filter:none;
+}
+:root[data-wallpaper][data-theme] body .overview::before { background:none }
+:root[data-wallpaper][data-theme] body :is(.sec-head,.overview,.side) {
+  --g-ink-3:var(--g-ink-2);
+}
+:root[data-wallpaper][data-theme] body .sec-head { border-radius:10px;padding:4px 10px }
+:root[data-wallpaper][data-theme] body .appearance-fields .preview {
+  background:var(--wall-frame,none) center / cover no-repeat;
+  aspect-ratio:3.8;min-height:96px;
+}
+:root[data-wallpaper][data-theme] body .appearance-fields .preview span { background:var(--wall-rail) }
 html[data-custom-accent][data-theme] {
   --g-accent:var(--user-light); --g-accent-2:var(--user-light);
   --g-accent-soft:color-mix(in srgb,var(--g-accent) 15%,transparent);
