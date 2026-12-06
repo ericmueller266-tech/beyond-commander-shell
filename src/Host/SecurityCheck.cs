@@ -5,21 +5,21 @@ namespace BeyondShell;
 internal static class SecurityCheck
 {
     static readonly string pref=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "BeyondCommander","background-security-check.v1");
+        "BeyondCommander","background-security-check.v2");
     static readonly object sync=new();
     static volatile Task<SecurityReport> task;
     static volatile string phase="";
     static volatile bool blocked;
-    internal static bool Blocked => blocked || DeviceCheck.Blocked || ConnectionWatch.Blocked;
+    static bool Threat => blocked || DeviceCheck.Blocked || ConnectionWatch.Blocked;
+    internal static bool Blocked => Threat && !RiskConsent.Current.Accepted(true);
     static bool Fast {
-        get {try{return new FileInfo(pref).Length==1 && File.ReadAllText(pref)=="1";}catch{return false;}}
+        get {try{return new FileInfo(pref).Length<=4096 && SecureFile.ReadText(pref,out var plain)=="first-review-v2:background" && !plain;}catch{return false;}}
     }
     internal static bool Reset(){try{if(File.Exists(pref))File.Delete(pref);return !Fast;}catch{return false;}}
     static bool Remember(){
         try{
             Directory.CreateDirectory(Path.GetDirectoryName(pref));
-            var tmp=pref+"."+Guid.NewGuid().ToString("N");
-            File.WriteAllText(tmp,"1");File.Move(tmp,pref,true);
+            DurableFile.Write(pref,SecureFile.Protect("first-review-v2:background"));
             return Fast;
         }catch{return false;}
     }
@@ -45,19 +45,22 @@ internal static class SecurityCheck
                     if(report.parts.Count!=8 || report.parts.Values.Any(x=>!x.complete))throw new IOException();
                 }catch{
                     report.partial=true;
-                    report.warnings.Add("PowerShell 未完成采集。可能受系统策略、权限或超时限制。请联系管理员，不要关闭系统防护。");
+                    report.limits.Add("PowerShell 采集未完成。请管理员核实 Windows PowerShell 是否可用，以及策略、权限或超时情况。");
                 }
                 try{
                     if(report.parts.Values.Any(p=>p.events.Any(e=>e.Contains("#1116 ")||e.Contains("#1118 ")||e.Contains("#1119 "))))
                         report.warnings.Add("最近 7 天有威胁或处置失败记录，请核对保护历史记录。");
                     if(report.parts.TryGetValue("远程桌面登录与重连",out var rdp)&&rdp.events.Count>0)
                         report.warnings.Add("最近有远程桌面会话，请对照下方时间和地址核实是否本人或管理员操作。");
+                    report.ReviewTemporaryPrograms(Path.GetTempPath());
                     report.CheckFiles(token,s=>phase=s,Hit);
+                }catch{report.partial=true;report.limits.Add("部分文件无法检查。");}
+                try{
                     phase="正在复核实时防护和网络连接…";
                     await report.Signals(Hit);
-                }catch{report.partial=true;report.warnings.Add("部分文件或连接无法检查。");}
-                if(token.IsCancellationRequested){report.partial=true;report.warnings.Add("检查已中止或超过时限，有项目未完成。");}
-                report.high|=Blocked;
+                }catch{report.partial=true;report.limits.Add("系统防护或网络连接检查未完成。");}
+                if(token.IsCancellationRequested){report.partial=true;report.limits.Add("检查已中止或超过时限，有项目未完成。");}
+                report.high|=Threat;
                 Log.Write("startup-check",report.high?"risk":report.partial?"partial":"reviewed",
                     "files",report.checkedFiles,"of",report.files.Count);
                 return report;
@@ -69,8 +72,12 @@ internal static class SecurityCheck
     internal static bool Startup()
     {
         bool fast=Fast;
-        if(!DeviceCheck.BeforeStart(true) || !ConnectionWatch.BeforeAccounts(true))return false;
-        if(fast){Begin();return !Blocked;}
+        bool QuickReview(){
+            bool device=DeviceCheck.BeforeStart(true);
+            bool network=ConnectionWatch.BeforeAccounts(true);
+            return device && network && !Threat;
+        }
+        if(fast && QuickReview()){Begin();return true;}
         // Keep pre-WebView2 dialogs on their own STA.
         bool yes=false;
         var thread=new Thread(()=>{
@@ -80,11 +87,27 @@ internal static class SecurityCheck
             }catch{BrandDialog.Show("无法显示安全检查，请先别登录，联系管理员。","电脑安全检查");}
         }){IsBackground=true};
         thread.SetApartmentState(ApartmentState.STA);thread.Start();thread.Join();
-        if(!yes||Blocked)return false;
+        if(!yes)return false;
         // A user can leave the confirmation open overnight. Recheck active threats.
-        return DeviceCheck.BeforeStart(true) && ConnectionWatch.BeforeAccounts(true) && !Blocked;
+        return QuickReview() || ConfirmRisk(Threat);
     }
-    internal static object Status()=>new {fast=Fast,busy=task?.IsCompleted==false,summary=Blocked?"发现高风险，请断网":
+    static bool ConfirmRisk(bool threat)
+    {
+        bool wasAccepted=RiskConsent.Current.Accepted(threat);
+        bool accepted=RiskConsent.Current.Confirm(threat,step=>{
+            string risk=threat?"本机报告活动威胁或命中已知恶意文件。":"本次排查仍有无法核实的安全项目。";
+            string message=step==1?risk+" 建议退出并查杀。继续可能恢复已登录账号，聊天内容和账号可能被他人控制。"
+                :"再次确认：继续会允许本次打开真实账号，风险仍然存在。此决定只对本次运行有效。";
+            return BrandDialog.Show(message,step==1?"风险确认（1/2）":"风险确认（2/2）",MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2,[step==1?"仍要使用":"仅本次使用","取消"])==DialogResult.Yes;
+        });
+        if(accepted&&!wasAccepted){
+            Reset();
+            Log.Write("startup-check","explicit-session-override",threat?"confirmed-threat":"unverified");
+        }
+        return accepted;
+    }
+    internal static object Status()=>new {fast=Fast,busy=task?.IsCompleted==false,summary=Threat&&RiskConsent.Current.Accepted(true)?"高风险 · 已选择仅本次使用":Blocked?"发现高风险，请断网":
         task?.IsCompletedSuccessfully==true?task.Result.Summary:phase};
 
     internal static bool Review(IWin32Window owner)
@@ -97,9 +120,9 @@ internal static class SecurityCheck
     internal static void Notify(Action<string> hint)
     {
         if(reviewing)return;
-        if(blocked&&!alerted){
+        if(Blocked&&!alerted){
             alerted=true;
-            BrandDialog.Show("深度排查发现活动威胁或已知恶意样本。请立即断网，停止登录，用可信手机解除这台电脑的关联。现有会话未自动断开。请在设置 → 电脑安全查看报告。","高风险 · 暂停新开工作区",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            BrandDialog.Show("发现活动威胁或已知恶意样本。请立即断网，停止登录，用可信手机解除这台电脑的关联。现有会话未自动断开。可以在设置 → 电脑安全的排查报告中查看证据或选择仅本次使用。","高风险 · 暂停新开工作区",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
         var current=task;
         if(current==null||current==notified||!current.IsCompleted)return;
@@ -147,8 +170,11 @@ internal static class SecurityCheck
             ok.Visible=remember.Visible=startup;ok.Enabled=remember.Enabled=false;
             CancelButton=exit;
             ok.Click+=(_,_)=>{
-                if(Blocked||current?.IsCompletedSuccessfully!=true||current.Result.high)return;
-                if(remember.Checked&&!Remember())BrandDialog.Show("偏好未能保存，下次仍会显示通知。","电脑安全检查");
+                if(current?.IsCompleted!=true)return;
+                bool confirmed=Threat || (current.IsCompletedSuccessfully && current.Result.high);
+                bool overrideNeeded=confirmed||!current.IsCompletedSuccessfully||current.Result.AdmissionIssue!=null;
+                if(overrideNeeded && !ConfirmRisk(confirmed))return;
+                if(!overrideNeeded && remember.Checked&&!Remember())BrandDialog.Show("偏好未能保存，下次仍会显示通知。","电脑安全检查");
                 DialogResult=DialogResult.OK;
             };
             retry.Click+=(_,_)=>Start(true);
@@ -167,20 +193,26 @@ internal static class SecurityCheck
         }
         void UpdateStatus()
         {
-            if(Blocked){heading.ForeColor=BrandTheme.P.Hot;ok.Enabled=remember.Enabled=false;heading.Text="高风险 · 请立即断网，不要登录";}
+            if(Threat){heading.ForeColor=BrandTheme.P.Hot;remember.Enabled=false;heading.Text=Blocked?"高风险 · 请立即断网，不要登录":"高风险 · 已选择仅本次使用";}
             if(!current.IsCompleted){if(!Blocked)heading.Text=phase;return;}
-            if(displayed==current)return;
+            if(displayed==current){
+                if(Blocked){ok.Visible=ok.Enabled=true;ok.Text="仍要使用";}
+                return;
+            }
             displayed=current;notified=current;
             retry.Enabled=true;
-            if(!current.IsCompletedSuccessfully){heading.Text="排查失败";details.Text="请先别登录，重新排查或联系管理员。";return;}
+            if(!current.IsCompletedSuccessfully){heading.Text="未能完成排查";details.Text="请先别登录，重新排查或联系管理员。";ok.Visible=ok.Enabled=startup||Blocked;ok.Text="仍要使用";return;}
             var r=current.Result;
-            if(!Blocked)heading.Text=r.Summary;
+            if(!Threat)heading.Text=r.Summary;
             else alerted=true;
-            details.Text=(startup&&!Blocked?"继续可能自动登录已保存的账号。选择后台排查后，结果出来前就可能登录。\r\n\r\n":"")
+            var issue=r.AdmissionIssue;
+            if(startup&&!Blocked&&issue!=null)heading.Text="暂缓登录 · 请先完成核实";
+            details.Text=(startup&&issue!=null?issue+"\r\n\r\n":startup&&!Blocked?"继续可能自动登录已保存的账号。选择后台排查后，结果出来前就可能登录。\r\n\r\n":"")
                 + r.Detail().ReplaceLineEndings("\r\n");
             details.Select(0,0);details.ScrollToCaret();
-            ok.Enabled=remember.Enabled=startup&&!Blocked&&!r.high;
-            ok.Text=r.partial||r.warnings.Count>0?"已核实，继续":"继续打开";
+            remember.Enabled=startup&&!Threat&&issue==null;
+            ok.Visible=ok.Enabled=startup||Blocked;
+            ok.Text=Threat||issue!=null?"仍要使用":r.partial||r.warnings.Count>0?"已核实，继续":"继续打开";
         }
     }
 }

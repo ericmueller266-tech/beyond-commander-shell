@@ -16,6 +16,40 @@ Check(State.NoActiveReport,quick:-1,full:7);
 Check(State.NoActiveReport);
 Console.WriteLine("PASS device status");
 {
+    var consent=new RiskConsent();
+    if(consent.Confirm(true,_=>false)||consent.Confirm(true,step=>step==1)||consent.Accepted(true))
+        throw new Exception("Cancelled threat confirmation was accepted");
+    var prompts=new List<int>();
+    if(!consent.Confirm(false,step=>{prompts.Add(step);return true;})||
+       !prompts.SequenceEqual([1,2])||consent.Accepted(true))
+        throw new Exception("Unverified coverage authorized a confirmed threat");
+    prompts.Clear();
+    if(!consent.Confirm(true,step=>{prompts.Add(step);return true;})||
+       !prompts.SequenceEqual([1,2])||new RiskConsent().Accepted(true))
+        throw new Exception("Confirmed threat must require two session-only decisions");
+    if(!TrustedUi.IsPage("https://beyond.ui/index.html","index.html")||
+       new[]{"https://beyond.ui/other.html","https://beyond.ui:434/index.html","https://example.org/index.html",
+       "https://beyond.ui/index.html.extra","http://beyond.ui/index.html"}.Any(url=>TrustedUi.IsPage(url,"index.html")))
+        throw new Exception("Untrusted document reached the workbench");
+    var assembly=System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(new("UiFixture"),System.Reflection.Emit.AssemblyBuilderAccess.Run);
+    var ctor=typeof(System.Reflection.AssemblyMetadataAttribute).GetConstructor([typeof(string),typeof(string)]);
+    string dir=Directory.CreateTempSubdirectory("CommanderUiFixture-").FullName;
+    try{
+        foreach(var name in new[]{"index.html","menu.html","app.js"}){
+            byte[] bytes=System.Text.Encoding.UTF8.GetBytes(name);
+            File.WriteAllBytes(Path.Combine(dir,name),bytes);
+            assembly.SetCustomAttribute(new System.Reflection.Emit.CustomAttributeBuilder(ctor,
+                ["Beyond.Ui/"+name,Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))]));
+        }
+        TrustedUi.Verify(dir,assembly);
+        File.WriteAllText(Path.Combine(dir,"app.js"),"changed fixture");
+        try{TrustedUi.Verify(dir,assembly);throw new Exception("Modified UI accepted");}catch(InvalidDataException){}
+        File.Delete(Path.Combine(dir,"app.js"));
+        try{TrustedUi.Verify(dir,assembly);throw new Exception("Missing UI accepted");}catch(FileNotFoundException){}
+    }finally{Directory.Delete(dir,true);}
+    Console.WriteLine("PASS session risk confirmations and UI integrity");
+}
+{
     var file=Path.GetTempFileName();
     var data=Guid.NewGuid().ToByteArray();
     var digest=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(data));
@@ -31,13 +65,50 @@ Console.WriteLine("PASS device status");
             throw new Exception("Risk, deduplication or privacy regression");
     }finally{Net.Samples.Remove(digest);File.Delete(file);}
     var psi=SecurityInventory.StartInfo();
-    psi.ArgumentList[4]=SecurityInventory.Script[..SecurityInventory.Script.IndexOf("Read-CommanderEventLog 'Defender",StringComparison.Ordinal)]
-        +"beginPart 'test'\nitem '\"C:\\example name.exe\" -flag' $true\ndonePart";
+    psi.ArgumentList[4]=SecurityInventory.Script[..SecurityInventory.Script.IndexOf("beginPart '运行进程'",StringComparison.Ordinal)] + """
+
+        beginPart 'fixture'
+        item '"C:\example name.exe" -flag' $true
+        item 'C:\Tools\powershell.exe' $false '-NoLogo -NoProfile -File "C:\demo folder\task.ps1" ignored'
+        item 'pwsh -File C:\demo\startup.ps1' $true
+        item 'C:\Tools\pwsh.exe' $false '-Command "example -File C:\private\inline.ps1"'
+        item 'C:\Tools\pwsh.exe' $false '-File \\example.invalid\share\remote.ps1'
+        donePart
+        Read-CommanderEventLog 'missing fixture' 'BeyondCommander-NoSuchFixtureChannel' 'EventID=1' $false
+        beginPart 'after missing channel'
+        item 'C:\test\remaining.exe' $false
+        donePart
+        """;
     using var process=System.Diagnostics.Process.Start(psi);
     var stdout=await process.StandardOutput.ReadToEndAsync();
     await process.WaitForExitAsync();
-    if(process.ExitCode!=0||!stdout.Contains("file|"+Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(@"C:\example name.exe"))))
-        throw new Exception("PowerShell parser or path quoting regression");
+    if(process.ExitCode!=0)throw new Exception("PowerShell fixture failed");
+    var parsed=new SecurityReport();
+    foreach(var line in stdout.Split('\n',StringSplitOptions.RemoveEmptyEntries)){
+        var fields=line.TrimEnd('\r').Split('|',2);
+        parsed.Add(fields[0],System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(fields[1])));
+    }
+    if(!parsed.files.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals([
+        @"C:\example name.exe",@"C:\Tools\powershell.exe",@"C:\Tools\pwsh.exe",
+        @"C:\demo folder\task.ps1",@"C:\demo\startup.ps1",@"C:\test\remaining.exe"])||
+        parsed.parts["missing fixture"].limit==null||!parsed.partial||parsed.warnings.Count!=0)
+        throw new Exception("PowerShell path extraction or missing log handling failed");
+    parsed.SetProtection(State.Unknown);
+    if(!parsed.Summary.Contains("无法确认"))throw new Exception("Unknown protection not disclosed");
+    parsed.SetProtection(State.ProtectionOff);
+    if(!parsed.Summary.Contains("未开启"))throw new Exception("Inactive protection not disclosed");
+    var persistence=new SecurityReport();
+    foreach(var group in new[]{"运行进程","计划任务"}){
+        persistence.Add("section",group);
+        persistence.Add("file",@"C:\Users\demo\Temp\both.exe");
+        persistence.Add("file",@"C:\Users\demo\TempFiles\elsewhere.exe");
+        persistence.Add("file",@"C:\Users\demo\Temp\..\elsewhere.exe");
+        persistence.Add("file",group=="运行进程"?@"C:\Users\demo\Temp\running.exe":@"C:\Users\demo\Temp\task.exe");
+    }
+    persistence.ReviewTemporaryPrograms(@"C:\Users\demo\Temp");
+    if(persistence.warnings.Count!=1||!persistence.warnings[0].Contains("both.exe")||
+        persistence.high||persistence.Detail(false).Contains("both.exe"))
+        throw new Exception("Unexpected temporary program finding");
     Console.WriteLine("PASS safety report and PowerShell fixture");
 }
 if(args.Contains("--inventory")){

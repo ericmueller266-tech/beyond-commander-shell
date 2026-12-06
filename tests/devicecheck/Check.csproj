@@ -12,6 +12,7 @@
     <Compile Include="../../src/Host/ConnectionWatch.cs" Link="ConnectionWatch.cs" />
     <Compile Include="../../src/Host/SecurityInventory.cs" Link="SecurityInventory.cs" />
     <Compile Include="../../src/Host/SecurityReport.cs" Link="SecurityReport.cs" />
+    <Compile Include="../../src/Host/TrustedUi.cs" Link="TrustedUi.cs" />
     <Compile Include="../../src/Native.cs" Link="Native.cs" />
   </ItemGroup>
 </Project>

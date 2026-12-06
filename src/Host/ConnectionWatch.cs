@@ -223,7 +223,7 @@ internal static class ConnectionWatch
     static bool Warn(Row risk,bool startup)
     {
         if(risk.level==4)blocked=true;
-        var advice=risk.level==4?"请立即断网，停止登录，用可信手机解除这台电脑的关联，联系管理员取证。已暂停新开工作区，现有连接未自动断开。"
+        var advice=risk.level==4?"请立即断网，停止登录，用可信手机解除这台电脑的关联，联系管理员取证。"+(RiskConsent.Current.Accepted(true)?"你已选择仅本次带风险使用。":"已暂停新开工作区，现有连接未自动断开。")
             :"历史地址可能已换人使用，不能单凭此项确认中毒。先别登录，请管理员核查。";
         Log.Write("network-risk",DateTimeOffset.UtcNow.ToString("O"),risk.level==4?"sample":"endpoint");
         bool confirm=startup&&!Blocked;
@@ -234,6 +234,7 @@ internal static class ConnectionWatch
     }
     internal static bool BeforeAccounts(bool unified=false)=>Task.Run(async()=>{
         var s=await Read();
+        if(unified)return !s.partial&&!Blocked&&!s.rows.Any(r=>r.level>=3);
         foreach(var row in s.rows.Where(r=>r.level>=3)){
             if(row.level==3 && notified.Contains(row.key))continue;
             notified.Add(row.key);

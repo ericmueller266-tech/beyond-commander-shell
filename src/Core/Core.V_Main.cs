@@ -151,7 +151,7 @@ internal static partial class Core
     static bool deviceBlocked()
     {
         if (!SecurityCheck.Blocked) return false;
-        toast("本次运行发现过活动威胁，请先别登录。处理后重启指挥舱。", "warn");
+        toast("发现高风险，已暂停新开工作区。请在设置 → 电脑安全查看报告。", "warn");
         return true;
     }
 
@@ -172,7 +172,16 @@ internal static partial class Core
             return;
         }
         waitOldGuards();
-        if (!DeviceCheck.BeforeActivation()) { singleInstance?.ReleaseMutex(); return; }
+        try { TrustedUi.Verify(Paths.UI_DIR,typeof(Core).Assembly); }
+        catch(Exception e) {
+            Log.Write("ui-integrity",e.GetType().Name);
+            singleInstance?.ReleaseMutex();
+            BrandDialog.Show("关键界面文件缺失、已变更或无法读取。请从正式发布页下载完整安装包覆盖安装，再重新检查。","启动已停止 · 程序文件校验失败",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            return;
+        }
+        DeviceCheck.BeforeActivation(true);
+        bool reviewedBeforeActivation=DeviceCheck.Blocked;
+        if (reviewedBeforeActivation && !SecurityCheck.Startup()) { singleInstance?.ReleaseMutex(); return; }
 
         // 授权校验（离线，不连服务器）：没有有效授权就弹激活窗口；用户没激活就关掉 = 退出。
         // 还没配内置公钥时 License.Enabled 为 false，这一步直接放行，不影响开发和自测。
@@ -191,7 +200,7 @@ internal static partial class Core
         try { System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency; } catch { }
         Regex.CacheSize = 256;
 
-        if (!SecurityCheck.Startup()) { singleInstance?.ReleaseMutex(); return; }
+        if (!reviewedBeforeActivation && !SecurityCheck.Startup()) { singleInstance?.ReleaseMutex(); return; }
         Js.Init();
         initConfig();
         // 指挥舱风格的系统弹窗：跟着指挥舱的主题、用指挥舱的图标

@@ -1,8 +1,24 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Diagnostics.Eventing.Reader;
+using System.Runtime.InteropServices;
 
 namespace BeyondShell;
+
+// Only lives in this process. Incomplete coverage cannot authorize a subsequently confirmed threat.
+internal sealed class RiskConsent
+{
+    internal static readonly RiskConsent Current=new();
+    volatile bool acceptedUncertain, acceptedThreat;
+    internal bool Accepted(bool threat)=>acceptedThreat || (!threat && acceptedUncertain);
+    internal bool Confirm(bool threat,Func<int,bool> ask)
+    {
+        if(Accepted(threat))return true;
+        if(!ask(1)||!ask(2))return false;
+        if(threat)acceptedThreat=true;else acceptedUncertain=true;
+        return true;
+    }
+}
 
 // Local read-only Defender status. Never enumerate file paths, terminate processes,
 // elevate privileges, or accept commands from a web page.
@@ -15,6 +31,21 @@ internal static class DeviceCheck
     static bool reviewing;
     static Task<State> pending;
     static readonly object Sync = new();
+    [DllImport("wscapi.dll",ExactSpelling=true)]
+    static extern int WscGetSecurityProviderHealth(uint providers,out int health);
+    internal static bool AntivirusReportedHealthy()
+    {
+        // WSC_SECURITY_PROVIDER_ANTIVIRUS = 4, GOOD = 0. S_FALSE means service unavailable.
+        try{return WscGetSecurityProviderHealth(4,out int health)==0 && health==0;}
+        catch(DllNotFoundException){return false;}
+        catch(EntryPointNotFoundException){return false;}
+    }
+    internal static async Task<bool> HealthyAlternateReport(State state)
+    {
+        if(state is not (State.Unknown or State.ProtectionOff))return false;
+        try{return await Task.Run(AntivirusReportedHealthy).WaitAsync(TimeSpan.FromSeconds(4));}
+        catch(TimeoutException){return false;}
+    }
 
     internal static State Assess(bool active, bool complete, bool protectedNow, long days, long quick, long full)
     {
@@ -104,11 +135,11 @@ internal static class DeviceCheck
     // Stop an active threat even before offline activation. Defer advisory
     // prompts until immediately before account services are allowed to start.
     static long? checkedAt;
-    internal static bool BeforeActivation() => Task.Run(async () => {
+    internal static bool BeforeActivation(bool unified=false) => Task.Run(async () => {
         var state = await Query();
         checkedAt = Environment.TickCount64;
         Record(state,"pre-activation");
-        return state != State.Threat || Explain(state,true);
+        return unified || state != State.Threat || Explain(state,true);
     }).GetAwaiter().GetResult();
 
     internal static bool BeforeStart(bool unified = false) => Task.Run(async () => {
@@ -117,7 +148,7 @@ internal static class DeviceCheck
         if (pending?.IsCompletedSuccessfully == true && pending.Result == State.Threat)
             state = State.Threat;
         Record(state,"startup");
-        if (unified && state != State.Threat) return !Blocked;
+        if (unified) return !Blocked && (state==State.NoActiveReport || await HealthyAlternateReport(state));
         bool proceed = Explain(state,true);
         if (proceed && state != State.NoActiveReport)
         {
@@ -160,7 +191,7 @@ internal static class DeviceCheck
         };
         bool overrideAllowed = startup && state != State.Threat;
         string guide = "\n\n若发现远控迹象，请立即断网并联系管理员取证。排查时打开「病毒和威胁防护」→「扫描选项」→「完全扫描」，按建议隔离威胁。若涉及公司授权的监控软件，请交管理员核实，勿自行放行。";
-        string tail = !startup ? (Blocked ? "\n\n本次已暂停新开浏览器工作区，现有会话未断开。处理后请重启指挥舱。" : "") : overrideAllowed
+        string tail = !startup ? (Blocked ? (RiskConsent.Current.Accepted(true)?"\n\n你已选择仅本次带风险使用。":"\n\n本次已暂停新开浏览器工作区，现有会话未断开。") : "") : overrideAllowed
             ? "\n\n仅在已自行核实且没有远控迹象时继续。继续可能自动登录已保存的账号。"
             : "\n\n本次不会启动工作区。处理后请重新打开指挥舱。";
         var result = BrandDialog.Show(reason + guide + tail, "电脑安全检查",
