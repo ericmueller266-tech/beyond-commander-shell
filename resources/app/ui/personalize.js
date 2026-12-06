@@ -128,6 +128,10 @@ const CommanderAppearance = (() => {
     const save=btn('保存',async()=>{
       save.disabled=true;
       try{
+        if(selectedAsset&&draft.petSkin&&draft.name.trim()&&selectedAsset.name!==draft.name.trim()){
+          selectedAsset={...selectedAsset,name:draft.name.trim()};currentAsset=selectedAsset;
+          staged.set(selectedAsset.id,selectedAsset);
+        }
         if(staged.size)await PetLibrary.commit(staged.values(),[]);
         if(!alive)return;
         draft.name=draft.name.trim()||defaults.name;
@@ -157,7 +161,7 @@ const CommanderAppearance = (() => {
       }
       function adopt(asset){
         selectedAsset=asset;currentAsset=asset;draft.petSkin=asset?.id||'';draft.petImage='';
-        if(asset)draft.name=asset.name.slice(0,24);
+        draft.name=asset?asset.name.slice(0,24):defaults.name;
         apply(draft);draw();
       }
       function importPet(title,kind,accept){
@@ -232,13 +236,13 @@ const CommanderAppearance = (() => {
         group('品牌图标',choose('选择指挥舱 Logo','logo'),btn('自定义桌面快捷方式图标',()=>shortcutTool(feedback))),
         group('指挥舱桌宠',label('显示桌宠',el('input',{type:'checkbox',checked:draft.pet,onchange:e=>{draft.pet=e.target.checked;apply(draft);draw();}})),
           ...(draft.pet?[label('我的桌宠',selector),preview,
-            ...(draft.petSkin?[btn('移出我的桌宠',()=>{
+            el('div',{class:'pet-tools'},importPet('用照片生成','photo','image/jpeg,image/png,image/webp'),
+              importPet('用照片配色生成小猫','cartoon','image/jpeg,image/png,image/webp'),
+              importPet('导入宠物包','pack','.zip'),btn('下载更多桌宠',()=>window.bt.openPetGallery()),
+              ...(draft.petSkin?[btn('移出我的桌宠',()=>{
               const id=draft.petSkin;staged.delete(id);removed.add(id);adopt(null);
               feedback.textContent='保存后移除，取消可保留原来的桌宠。';
-            })]:[]),
-            el('div',{class:'appearance-actions'},importPet('用照片生成','photo','image/jpeg,image/png,image/webp'),
-              importPet('用照片配色生成小猫','cartoon','image/jpeg,image/png,image/webp'),
-              importPet('导入宠物包','pack','.zip'),btn('下载更多桌宠',()=>window.bt.openPetGallery())),
+            })]:[])),
             el('p',{class:'muted',text:'左键摸摸，拖动挪位置，右键喂食、玩耍或休息。'}),label('名字',el('input',{type:'text',maxlength:24,value:draft.name,oninput:e=>{draft.name=e.target.value;apply(draft);}})),
             slider('大小','size',36,90),label('靠左停放',el('input',{type:'checkbox',checked:draft.left,onchange:e=>{draft.left=e.target.checked;apply(draft);}}))]:[])),
         WorkScenes.editor(draft.scenes,()=>{apply(draft);draw();},feedback),

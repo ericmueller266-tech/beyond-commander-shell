@@ -46,3 +46,23 @@ html[data-custom-logo][data-theme] { --beyond-mark:var(--user-logo) }
 .custom-layout > .overview.card-half .hero {grid-template-columns:minmax(0,1fr)}
 
 @media(max-width:900px){.custom-layout > .card-half {grid-column:1/-1}}
+
+:root[data-theme] body :is(.appearance-fields,.scene-switch) :is(select,input[type=text]) {
+  min-height:34px; min-width:0; max-width:min(240px,44vw); padding:5px 12px;
+  font:inherit; font-size:13px; color:var(--g-ink); background-color:var(--reading-canvas);
+  border:1px solid var(--g-edge-2); border-radius:12px;
+}
+:root[data-theme] body :is(.appearance-fields,.scene-switch) select {
+  appearance:none; padding-right:32px; cursor:pointer;
+  background-image:linear-gradient(45deg,transparent 50%,var(--g-ink-2) 50%),
+    linear-gradient(135deg,var(--g-ink-2) 50%,transparent 50%);
+  background-position:calc(100% - 16px) center,calc(100% - 11px) center;
+  background-size:5px 5px; background-repeat:no-repeat;
+}
+.appearance-fields :is(select,input[type=text]):focus-visible { outline:2px solid var(--g-accent);outline-offset:2px }
+.appearance-fields .setrow :is(input[type=text],select,input[type=range]) { width:min(196px,42vw);accent-color:var(--g-accent) }
+.appearance-fields .pet-tools { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-block:10px }
+.appearance-fields .pet-tools + .muted { text-align:center;margin:2px 0 10px }
+.appearance-fields .feedback:not(:empty) {
+  position:sticky;bottom:0;padding:8px 12px;border-radius:12px;background:var(--reading-hover);color:var(--g-ink);font-size:12px
+}
