@@ -101,6 +101,15 @@ Console.WriteLine("PASS device status");
         throw new Exception("Startup summary hid incomplete checks or unavailable protection");
     parsed.SetProtection(State.ProtectionOff);
     if(!parsed.Summary.Contains("未开启"))throw new Exception("Inactive protection not disclosed");
+    foreach(var state in new[]{State.Unknown,State.ProtectionOff}){
+        parsed.SetProtection(state,true);
+        if(!parsed.Summary.Contains("安全中心报告防护正常")||!parsed.partial||parsed.AdmissionIssue==null||
+            parsed.Detail().Contains("请管理员确认本机有可用的杀毒软件"))
+            throw new Exception("Incorrect alternate protection or incomplete inventory guidance");
+        parsed.high=true;
+        if(!parsed.Summary.StartsWith("高风险"))throw new Exception("Alternate protection hid a confirmed threat");
+        parsed.high=false;
+    }
     var persistence=new SecurityReport();
     foreach(var group in new[]{"运行进程","计划任务"}){
         persistence.Add("section",group);

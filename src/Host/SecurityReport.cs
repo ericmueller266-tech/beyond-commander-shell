@@ -45,6 +45,8 @@ internal sealed class SecurityReport
     public bool high;
     public string Summary=>high ? "高风险 · 请先断网，不要登录" :
         warnings.Count>0 ? "有记录需要核实 · 请先别登录" :
+        antivirusHealthy && protection is (DeviceCheck.State.Unknown or DeviceCheck.State.ProtectionOff)
+            ? "安全中心报告防护正常 · 部分排查记录需核实" :
         protection==DeviceCheck.State.ProtectionOff ? "Defender 实时防护未开启 · 请先核实电脑防护" :
         protection==DeviceCheck.State.Unknown ? "无法确认系统防护状态 · 请先核实再登录" :
         partial || limits.Count>0 ? "排查未覆盖全部项目 · 请核实后再登录" : "本次未发现已知高风险线索";
@@ -180,7 +182,7 @@ internal sealed class SecurityReport
             DeviceCheck.State.ScanDue=>"未核实近 7 天快速或完全扫描记录",
             _=>"未能读取完整的 Defender 状态。精简系统可能缺少组件，也可能受权限限制。"
         };
-        if(securityCenterHealthy)device+=" Windows 安全中心报告防病毒产品状态正常。";
+        if(securityCenterHealthy)device+=" "+DeviceCheck.AlternateStatus+"。";
         partial|=state!=DeviceCheck.State.NoActiveReport;
         if(state==DeviceCheck.State.RecentAlert)warnings.Add(device);
     }
@@ -205,7 +207,7 @@ internal sealed class SecurityReport
         var b=new StringBuilder().AppendLine(Summary).AppendLine($"{started:yyyy-MM-dd HH:mm:ss} 本机时间").AppendLine(device).AppendLine(network);
         if(high)b.AppendLine((RiskConsent.Current.Accepted(true)?"已选择仅本次带风险使用。":"默认暂停新开工作区。")+"现有会话未自动断开。请用可信手机解除涉事设备关联，联系管理员取证。");
         b.AppendLine(protection is DeviceCheck.State.Unknown or DeviceCheck.State.ProtectionOff
-            ?"请管理员确认本机有可用的杀毒软件并完成扫描。若已出现非本人操作，请先断网，用可信设备核查已关联设备。"
+            ?(antivirusHealthy?"请在已安装的杀毒软件中查看扫描结果。":"请管理员确认本机有可用的杀毒软件并完成扫描。")+"若已出现非本人操作，请先断网，用可信设备核查已关联设备。"
             :"异常操作请先断网。用 Windows 安全中心或公司杀毒软件做完全扫描，查阅保护历史记录。");
         foreach(var limit in limits)b.AppendLine(limit);
         if(privateDetails)foreach(var line in hits.Take(40).Concat(warnings.Take(24)))b.AppendLine(line);

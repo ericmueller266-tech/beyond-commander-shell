@@ -91,6 +91,18 @@ const UI = path.resolve(process.argv[2]);
   assert.equal(await page.locator('#allTiles .tiles-empty').count(), 1);
   await page.evaluate(() => window.__ls.state(window.__S));
   assert.equal(await page.locator('#allTiles .tile').count(), 2);
+  await search.fill('客户');
+  await search.press('ArrowDown');
+  const focusedAccount = await page.evaluate(() => document.activeElement.dataset.workspace);
+  await page.evaluate(() => window.__ls.state({...window.__S,workspaces:[
+    {...window.__S.workspaces[0],unread:2},window.__S.workspaces[1]]}));
+  assert.ok(focusedAccount);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.workspace), focusedAccount);
+  await page.evaluate(key => window.__ls.state({...window.__S,workspaces:
+    window.__S.workspaces.filter(w => w.key !== key)}), focusedAccount);
+  assert.equal(await search.evaluate(el => el === document.activeElement), true);
+  await search.press('Escape');
+  await page.evaluate(() => window.__ls.state(window.__S));
   async function rename(value, button) {
     await page.locator('#btnHome').click({button:'right'});
     await page.getByRole('textbox', {name:'指挥舱名称'}).fill(value);

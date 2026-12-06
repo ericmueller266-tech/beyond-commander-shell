@@ -30,6 +30,9 @@ internal static class DeviceCheck
     internal static bool Blocked { get; private set; }
     static bool reviewing;
     static Task<State> pending;
+    static Task<bool> pendingSecurityCenter;
+    static bool lastAlternate;
+    internal const string AlternateStatus="Windows 安全中心报告防病毒产品状态正常";
     static readonly object Sync = new();
     [DllImport("wscapi.dll",ExactSpelling=true)]
     static extern int WscGetSecurityProviderHealth(uint providers,out int health);
@@ -43,7 +46,13 @@ internal static class DeviceCheck
     internal static async Task<bool> HealthyAlternateReport(State state)
     {
         if(state is not (State.Unknown or State.ProtectionOff))return false;
-        try{return await Task.Run(AntivirusReportedHealthy).WaitAsync(TimeSpan.FromSeconds(4));}
+        Task<bool> query;
+        lock(Sync){
+            if(pendingSecurityCenter==null||pendingSecurityCenter.IsCompleted)
+                pendingSecurityCenter=Task.Run(AntivirusReportedHealthy);
+            query=pendingSecurityCenter;
+        }
+        try{return await query.WaitAsync(TimeSpan.FromSeconds(4));}
         catch(TimeoutException){return false;}
     }
 
@@ -148,7 +157,10 @@ internal static class DeviceCheck
         if (pending?.IsCompletedSuccessfully == true && pending.Result == State.Threat)
             state = State.Threat;
         Record(state,"startup");
-        if (unified) return !Blocked && (state==State.NoActiveReport || await HealthyAlternateReport(state));
+        if (unified){
+            lastAlternate=await HealthyAlternateReport(state);
+            return !Blocked && (state==State.NoActiveReport || lastAlternate);
+        }
         bool proceed = Explain(state,true);
         if (proceed && state != State.NoActiveReport)
         {
@@ -168,18 +180,20 @@ internal static class DeviceCheck
         reviewing = true;
         try {
             var state = await Query();
-            if (periodic && state == last && (state != State.RecentAlert || shownAlertId == Interlocked.Read(ref alertId))) return true;
+            bool alternate=await HealthyAlternateReport(state);
+            if (periodic && state == last && alternate==lastAlternate && (state != State.RecentAlert || shownAlertId == Interlocked.Read(ref alertId))) return true;
+            lastAlternate=alternate;
             Record(state,periodic ? "change" : "manual");
-            if (!periodic || state != State.NoActiveReport) Explain(state,false);
+            if (!periodic || (state != State.NoActiveReport && !alternate)) Explain(state,false,alternate);
             return true;
         }
         finally { reviewing = false; }
     }
 
-    static bool Explain(State state, bool startup)
+    static bool Explain(State state, bool startup, bool alternate=false)
     {
         if (startup && state == State.NoActiveReport) return true;
-        var reason = state switch
+        var reason = alternate ? AlternateStatus+"。可在已安装的杀毒软件中查看最近的扫描结果。" : state switch
         {
             State.Threat => "Defender 报告了仍在活动的威胁。请先断网，停止登录账号，联系管理员。",
             State.RecentAlert => "Defender 在过去 24 小时有威胁或处置失败记录。威胁可能已隔离，当前安全状况仍需核实。请先别登录，检查「保护历史记录」及实时防护。",
@@ -196,7 +210,7 @@ internal static class DeviceCheck
             : "\n\n本次不会启动工作区。处理后请重新打开指挥舱。";
         var result = BrandDialog.Show(reason + guide + tail, "电脑安全检查",
             overrideAllowed ? MessageBoxButtons.YesNoCancel : MessageBoxButtons.OKCancel,
-            state == State.NoActiveReport ? MessageBoxIcon.Information : MessageBoxIcon.Warning,
+            !Blocked && (state == State.NoActiveReport || alternate) ? MessageBoxIcon.Information : MessageBoxIcon.Warning,
             overrideAllowed ? MessageBoxDefaultButton.Button3 : MessageBoxDefaultButton.Button2,
             overrideAllowed ? new[] { "安全中心", "已核实，继续", "退出" }
                 : new[] { "安全中心", startup ? "退出" : "关闭" });
