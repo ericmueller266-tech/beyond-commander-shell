@@ -13,7 +13,7 @@ async function run(){
       await new Promise(resolve=>setTimeout(resolve,40));
     }
   }
-  await page.addInitScript(()=>{window.wallFrame=null;window.petCalls=[];window.bt=new Proxy({}, {get:(o,k)=>k==='signalWallpaper'?async(...a)=>{window.wallFrame=a;return true;}:k==='configurePet'?async(...args)=>{window.petCalls.push(args);return true;}:k==='on'?()=>{}:()=>Promise.resolve(null)});localStorage.setItem('cmd:theme','light');});
+  await page.addInitScript(()=>{window.wallFrame=null;window.petCalls=[];window.bt=new Proxy({}, {get:(o,k)=>k==='signalWallpaper'?async(...a)=>{window.wallFrame=a;return true;}:k==='configurePet'?async(...args)=>{window.petCalls.push(args);return true;}:k==='netConnections'?async()=>({current:{rows:[{level:1,reason:'未标记',key:'fixture',ip:'192.0.2.1',port:443,file:'proxy.exe',hash:'test'}],time:Date.now()},history:[],rules:[]}):k==='on'?()=>{}:()=>Promise.resolve(null)});localStorage.setItem('cmd:theme','light');});
   const failures=[];page.on('pageerror',e=>failures.push(String(e)));
   await page.route('https://beyond.ui/**',async route=>{
     const f=path.basename(new URL(route.request().url()).pathname)||'index.html';
@@ -28,6 +28,13 @@ async function run(){
   };
   const image={name:'palette.png',mimeType:'image/png',buffer:fs.readFileSync(path.join(ui,'brand-light.png'))};
   await page.locator('#btnSettings').evaluate(n=>n.click());
+  await page.getByRole('button',{name:'重新检查',exact:true}).click();
+  await until(()=>document.body.textContent.includes('无法确认防护状态'));
+  await page.getByRole('button',{name:'查看连接与例外'}).click();
+  await page.getByRole('button',{name:'超级眼管理端'}).waitFor();
+  await page.getByLabel('搜索连接').fill('missing');
+  assert.equal(await page.getByRole('button',{name:'超级眼管理端'}).count(),0);
+  await page.getByRole('button',{name:'返回设置'}).click();
   await page.locator('.setrow').filter({hasText:'壁纸主题'}).locator('input[type=file]').setInputFiles(image);
   await until(()=>JSON.parse(localStorage.getItem('cmd:appearance:v1'))?.wall);
   await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
@@ -36,6 +43,8 @@ async function run(){
     if(flag)await until(flag);
     await page.getByText('已预览，保存后下次打开仍会使用。').waitFor();
   }
+  await page.getByRole('button',{name:'雪山湖面'}).click();
+  await page.getByText('已预览雪山湖面，保存后生效。').waitFor();
   await upload(0,()=>document.documentElement.hasAttribute('data-wallpaper'));
   await upload(1,()=>document.documentElement.hasAttribute('data-custom-logo'));
   await page.getByLabel('显示桌宠').check();await until(()=>window.petCalls.some(call=>call[0]&&call[4]?.startsWith('data:image/png;')));
@@ -48,8 +57,15 @@ async function run(){
   await until(()=>window.petCalls.some(call=>call[0]&&call[4]?.startsWith('data:image/png;')));
   await until(()=>window.wallFrame?.[0]?.startsWith('data:image/webp;'));
   const previousFrame=await page.evaluate(()=>window.wallFrame[0]);
-  await page.getByLabel('壁纸虚化').fill('4');
-  await until(src=>window.wallFrame[0]!==src,previousFrame);
+  assert.equal(await page.getByLabel('壁纸虚化').count(),0);
+  assert.equal(await page.locator('.aurora').first().evaluate(n=>getComputedStyle(n).filter),'none');
+  await page.evaluate(()=>{
+    const body=document.body, saved=body.className;
+    try{
+      body.classList.add('navmode','single-signal');
+      if(getComputedStyle(document.querySelector('#host')).borderRadius!=='16px')throw Error('Signal outer corner');
+    }finally{body.className=saved;}
+  });
   assert.equal(await page.locator('.overview').evaluate(n=>getComputedStyle(n).filter),'none');
   const photoId=await page.getByLabel('我的桌宠').inputValue();
   await page.getByLabel('照片配色 · 奶橘',{exact:true}).setInputFiles(image);
@@ -150,6 +166,10 @@ async function run(){
     if(hasWall){
       for(const theme of ['light','dark']){
         await chat.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+        for(const selector of ['.thread-header','.composer']){
+          assert.equal(await chat.locator(selector).first().evaluate(n=>getComputedStyle(n).backdropFilter),'none');
+          assert.match(await chat.locator(selector).first().evaluate(n=>getComputedStyle(n).backgroundColor),/0\.44/);
+        }
         for(const id of ['messages','emptyState','conversationView']){
           assert.equal(await chat.locator('#'+id).evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
         }

@@ -46,6 +46,7 @@ internal sealed class MainForm : Form
         {
             var cp = base.CreateParams;
             cp.Style &= ~(int)W.WS_CAPTION;
+            cp.Style |= 0x02000000; // WS_CLIPCHILDREN: parent erases must not paint over WebView2.
             return cp;
         }
     }
@@ -190,6 +191,8 @@ internal sealed class MainForm : Form
 
     async void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
+        if(!Uri.TryCreate(e.Source,UriKind.Absolute,out var origin) ||
+           origin.Scheme!="https" || origin.Host!="beyond.ui" || !origin.IsDefaultPort || origin.UserInfo!="")return;
         JsonNode m;
         try { m = JsonNode.Parse(e.WebMessageAsJson); } catch { return; }
         string c = J.Str(J.Get(m, "c"));

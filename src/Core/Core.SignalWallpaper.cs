@@ -98,9 +98,13 @@ internal static partial class Core
         sheet.cockpitWall=true;
         sheet.replaceSync(`
           :root { --cockpit-paper:#111c32 }
-          :root[data-theme="light"] { --cockpit-paper:#fff }
+          :root[data-theme="light"] { --cockpit-paper:#edf4ff }
+          html:root[data-theme], html:root[data-theme] body, :root body #app {
+            background:url("${image}") ${-x*100}vw ${-y*100}vh / ${w*100}vw ${h*100}vh no-repeat fixed !important;
+          }
           :root body #app {
-            background:url("${image}") ${-x*100}vw ${-y*100}vh / ${w*100}vw ${h*100}vh no-repeat !important;
+            margin:0;width:100vw;height:100vh;box-sizing:border-box;
+            border:none;border-radius:0;overflow:hidden;
           }
           :root body #app #thread {
             background:color-mix(in srgb,var(--cockpit-paper) ${opacity}%,transparent) !important;
@@ -109,7 +113,13 @@ internal static partial class Core
             background:transparent !important;backdrop-filter:none !important;
           }
           :root body #app .sidebar {
-            background:color-mix(in srgb,var(--cockpit-paper) ${Math.min(96,opacity+16)}%,transparent) !important;
+            background:color-mix(in srgb,var(--cockpit-paper) ${Math.min(96,opacity+12)}%,transparent) !important;
+            backdrop-filter:none !important;
+          }
+          :root body #app #thread :is(.thread-header,.composer),
+          :root body #app .sidebar :is(.sidebar-header,#btSettingsFooter) {
+            background:color-mix(in srgb,var(--cockpit-paper) 44%,transparent) !important;
+            box-shadow:none !important;
             backdrop-filter:none !important;
           }
         `);

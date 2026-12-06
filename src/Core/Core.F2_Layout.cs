@@ -455,6 +455,15 @@ internal static partial class Core
             }
         }
         windowGroup?.Cancel(); placementQueue?.Clear();
+        // Hide the previous account immediately. Delay detachment briefly on
+        // fast switches to avoid rebuilding browser and host composition surfaces.
+        var leaving=activeTab();
+        if(nextId!=activeId && leaving!=null && leaving.OwnsWindow) {
+            leaving.hideAfterSwitch=false;
+            if(leaving.lifted)showTab(leaving,false);
+            if(leaving.mode=="child" && !leaving.lifted && !leaving.parked)
+                leaving.parkRetryAt=Math.Max(leaving.parkRetryAt,Now+1300);
+        }
         if (nextId != activeId) { if (chosen != null) { chosen.addressEditing = false; chosen.shellEditing = false; } hostLayoutEpoch++; awaitingHostRect = nextId != null; awaitingHostRectAt = Now; }
         activeId = nextId;
         pendingActivationId = byUser ? activeId : null;
@@ -467,7 +476,8 @@ internal static partial class Core
         var cur = activeTab();
         if (cur != null && isWsKey(cur.key) && config.lastActive != cur.key) { config.lastActive = cur.key; saveNav(); }   // 下次启动恢复后停在这个窗口
         if (byUser && !awaitingHostRect && !(activeTab()?.pendingReveal ?? false)) { pendingActivationId = null; activate(activeTab()); }
-        var tt = activeTab(); if (tt != null && tt.mode == "dock") setTimeout(() => { if (activeTab() == tt && !awaitingHostRect && !tt.pendingReveal) repaint(tt); }, 300);
+        // Do not shrink then expand a healthy docked window on every switch.
+        // Geometry repair remains in keepEmbedded().
     }
 
     // 窗口原来在桌面上的位置：放回桌面时用；在屏幕外 / 太小就用默认位置

@@ -29,18 +29,12 @@ internal static partial class Core
         on = on && coverWanted();
         if (on == (coverWatcher?.Running ?? false)) return;
         if (!on) { coverWatcher?.Stop(); return; }
-        coverWatcher ??= new ShowWatcher(onCoverEvent);
+        coverWatcher ??= new ShowWatcher(_ => keepUnderDialog(),
+            hwnd => hwnd == hostHwnd || tabs.Any(t => t.hwnd == hwnd));
         if (!coverWatcher.Start()) log("dialog cover", "watch unavailable");
     }
 
     // 有窗口显示出来 / 叠放顺序变了（系统事件，在界面线程上）：是指挥舱或我们的窗口才处理
-    static void onCoverEvent(nint hwnd)
-    {
-        if (!coverWanted()) return;
-        if (hwnd != hostHwnd && !tabs.Any(t => t.hwnd == hwnd)) return;
-        keepUnderDialog();
-    }
-
     // 弹窗开着：界面层排回最上面，冒出来的窗口藏回去（维护循环每一圈、监视器一有动静都调）
     static void keepUnderDialog()
     {

@@ -43,9 +43,21 @@ internal sealed class ShowWatcher : IDisposable
 
     readonly WinEventProc proc;   // 一直拿着：回调期间不能被回收
     readonly Action<nint> onEvent;
+    readonly Func<nint,bool> tracked;
+    readonly System.Windows.Forms.Timer settle = new() { Interval = 100 };
+    nint pending;
     nint hook;
 
-    public ShowWatcher(Action<nint> onEvent) { this.onEvent = onEvent; proc = Callback; }
+    public ShowWatcher(Action<nint> onEvent, Func<nint,bool> tracked)
+    {
+        this.onEvent = onEvent;
+        this.tracked = tracked;
+        proc = Callback;
+        settle.Tick += (_, _) => {
+            settle.Stop();
+            try { if (Running && tracked(pending)) onEvent(pending); } catch { }
+        };
+    }
     public bool Running => hook != 0;
 
     public bool Start()
@@ -56,6 +68,8 @@ internal sealed class ShowWatcher : IDisposable
 
     public void Stop()
     {
+        settle.Stop();
+        pending = 0;
         if (hook == 0) return;
         UnhookWinEvent(hook); hook = 0;
     }
@@ -64,8 +78,15 @@ internal sealed class ShowWatcher : IDisposable
     {
         if (ev == EVENT_OBJECT_SHOW && (idObject != 0 /* OBJID_WINDOW */ || idChild != 0)) return;   // 光标、插入符这些不管
         if (ev != EVENT_OBJECT_SHOW && ev != EVENT_OBJECT_REORDER) return;
-        try { onEvent(hwnd); } catch { }   // 系统回调里不能抛异常
+        try {
+            if (!Running || !tracked(hwnd)) return;
+            onEvent(hwnd);
+            // A browser can raise its HWND after SHOW has already been delivered.
+            // Windows may attribute the subsequent reorder to our own parent and filter it out.
+            pending = hwnd;
+            if (Running && !settle.Enabled) settle.Start();
+        } catch { }   // 系统回调里不能抛异常
     }
 
-    public void Dispose() => Stop();
+    public void Dispose() { Stop(); settle.Dispose(); }
 }

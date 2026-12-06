@@ -15,7 +15,7 @@ internal sealed class Rc
 }
 
 // 界面报上来的显示区（CSS 像素）
-internal sealed class HostRectIn { public double x, y, w, h; public long epoch; public int? activeId; }
+internal sealed class HostRectIn { public double x, y, w, h, radius; public long epoch; public int? activeId; }
 
 // main.js 的 tabs[] 和 pending[] 里的对象：JS 里随手往上挂字段，这里先列全（两种共用一个类）
 internal sealed class Tab
