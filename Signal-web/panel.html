@@ -287,6 +287,22 @@ dialog::backdrop{background:rgba(2,6,16,.5);-webkit-backdrop-filter:blur(6px);ba
   </details>
 </main>
 <script>
+const inCockpitSettings = window.parent !== window && location.search === '?manage=1&embed=cockpit';
+if (inCockpitSettings) window.parent.postMessage('bt-signal-settings-ready', 'https://beyond.ui');
+function confirmDeletion(message) {
+  if (!inCockpitSettings) return Promise.resolve(window.confirm(message));
+  const dialog = document.createElement('dialog'), text = document.createElement('p');
+  const cancel = document.createElement('button'), remove = document.createElement('button');
+  text.textContent = message;
+  cancel.textContent = '取消'; cancel.autofocus = true;
+  remove.textContent = '确认永久删除';
+  cancel.onclick = () => dialog.close(); remove.onclick = () => dialog.close('delete');
+  dialog.append(text, cancel, remove); document.body.append(dialog);
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => { dialog.remove(); resolve(dialog.returnValue === 'delete'); }, {once:true});
+    dialog.showModal();
+  });
+}
 function panelFetch(path, options = {}) {
   const url = new URL(path, location.origin);
   if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) throw Error('面板请求地址无效');
@@ -549,13 +565,17 @@ $('#moveStorage').onclick = () => run(async () => {
 // GIF key entry moved to the chat page's GIF picker; kept for older panels.
 if ($('#saveGiphy')) $('#saveGiphy').onclick = () => run(() => api('/api/giphy', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ key: $('#giphyKey').value }) }).then(() => { $('#giphyKey').value = ''; }));
 $('#add').onclick = () => {
-  const tab = window.open('about:blank', '_blank');
+  const tab = inCockpitSettings ? null : window.open('about:blank', '_blank');
   try { if(tab) { tab.document.title='正在准备 Signal 聊天'; tab.document.body.textContent='正在添加账号，请稍候…'; } } catch {}
   return run(async () => {
     $('#actionNotice').textContent = '正在添加账号并启动 Signal，请稍候…';
     try {
       const result = await api('/api/accounts', { method:'POST' });
       if (!result.addedAccountName) throw new Error('未收到新账号标识，请确认面板已更新并重启');
+      if (inCockpitSettings) {
+        $('#actionNotice').textContent = '已添加账号。启动完成后可在列表里打开聊天。';
+        return;
+      }
       let opened=false;
       try { if(tab && !tab.closed) { tab.location.replace('/?wait=' + encodeURIComponent(result.addedAccountName)); opened=true; } } catch {}
       if (!opened) { location.assign('/?wait=' + encodeURIComponent(result.addedAccountName)); return; }
@@ -569,14 +589,14 @@ $('#add').onclick = () => {
 $('#startAll').onclick = () => run(() => api('/api/start', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' }));
 $('#stopAll').onclick = () => run(() => api('/api/stop', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' }));
 $('#exitPanel').onclick = () => run(async () => { await flushNotes(); await api('/api/exit', { method:'POST' }); panelExited=true; clearTimeout(panelPollTimer); document.body.innerHTML = '<main><h1>面板已退出</h1><p>已经启动的 Signal 账号不受影响。要再打开账号管理，请从出海指挥舱里打开 Signal。</p></main>'; });
-$('#list').onclick = (ev) => {
+$('#list').onclick = async (ev) => {
   const t = ev.target.closest('button,a') || ev.target;
   if(t.dataset.lan) { openLan(t.dataset.lan); return; }
   if(t.dataset.noteRetry) { saveNote(t.dataset.noteRetry); return; }
   if (t.dataset.copy) { navigator.clipboard.writeText(t.dataset.copy).then(() => { t.textContent = '已复制'; }).catch(() => show(new Error('复制失败，请在账号设置中手动复制网址'))); return; }
   if (t.dataset.del) {
     const name = t.dataset.del;
-    if (!confirm('永久删除 ' + name + ' 在本机的登录信息、聊天记录、附件、独立备注和转写结果，无法撤销。手机和其他账号不受影响。\n\n请先关闭该账号的网页标签。确定删除吗？')) return;
+    if (!await confirmDeletion('永久删除 ' + name + ' 在本机的登录信息、聊天记录、附件、独立备注和转写结果，无法撤销。手机和其他账号不受影响。\n\n请先关闭该账号的网页标签。确定删除吗？')) return;
     const confirmation = name;
     run(async () => {
       clearTimeout(noteTimers.get(name)); noteTimers.delete(name); await noteWrites.get(name);
@@ -585,10 +605,11 @@ $('#list').onclick = (ev) => {
   }
   if (t.dataset.start) {
     const name=t.dataset.start;
-    const tab=window.open('about:blank','_blank');
+    const tab=inCockpitSettings ? null : window.open('about:blank','_blank');
     run(async()=>{
       try {
         await api('/api/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name})});
+        if (inCockpitSettings) return;
         (tab && !tab.closed ? tab : window).location.replace('/?wait='+encodeURIComponent(name));
       } catch(e){ if(tab && !tab.closed)tab.close(); throw e; }
     },name);

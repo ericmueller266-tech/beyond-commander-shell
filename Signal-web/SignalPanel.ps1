@@ -621,7 +621,7 @@ try {
             New-Item -ItemType Directory -Force -Path $account.dataDir | Out-Null
             $argLine = '--remote-debugging-address=127.0.0.1 --user-data-dir=' + (Quote-WindowsArgument $account.dataDir) + ' --remote-debugging-port=' + $account.cdpPort
             # Tray mode (the normal case): no GPU process. Signal still renders in software if the window is opened.
-            if (-not $account.showWindow) { $argLine += ' --start-in-tray --disable-gpu' }
+            if (-not $account.showWindow) { $argLine += ' --start-in-tray --disable-gpu' } else { $argLine += ' --use-tray-icon' }
             # Keep the hidden (tray) renderer awake so new messages arrive without opening the window.
             # IntensiveWakeUpThrottling: after ~5 minutes hidden, Chromium only wakes chained timers once a minute,
             # which is what made a tray Signal look "stuck" until shown. Switching it off keeps sync real-time
@@ -1003,85 +1003,197 @@ try {
     $script:notify.ContextMenuStrip = $menu
     $script:notify.Add_MouseDoubleClick({ Open-BTSignalManager })
 
-    # Account launchers belong to the bridge. The official desktop's tray icons
-    # and notification handlers stay under Signal's control.
-    Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
+    Add-Type -ReferencedAssemblies System.Drawing,System.Windows.Forms,Accessibility -TypeDefinition @'
 using System;
+using Accessibility;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Text;
 using System.Runtime.InteropServices;
-public static class SignalAccountBadge {
-    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);
-    public static Icon Draw(Icon brand, string number) {
-        using (var bmp = new Bitmap(48,48))
-        using (var g = Graphics.FromImage(bmp))
-        using (var bg = new SolidBrush(Color.FromArgb(23,70,178)))
-        using (var rim = new Pen(Color.White,2))
-        using (var format = new StringFormat { Alignment=StringAlignment.Center, LineAlignment=StringAlignment.Center })
-        using (var font = new Font("Segoe UI", number.Length <= 2 ? 22 : number.Length == 3 ? 16 : 12, FontStyle.Bold, GraphicsUnit.Pixel)) {
-            g.SmoothingMode=SmoothingMode.AntiAlias;
-            g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
-            g.DrawIcon(brand,new Rectangle(0,0,39,39));
-            var rect=new Rectangle(10,19,37,28);
-            g.FillEllipse(bg,rect); g.DrawEllipse(rim,rect);
-            g.DrawString(number,font,Brushes.White,rect,format);
-            var h=bmp.GetHicon();
-            try { using(var borrowed=Icon.FromHandle(h)) return (Icon)borrowed.Clone(); }
-            finally { DestroyIcon(h); }
+using System.Text;
+using System.Windows.Forms;
+
+// Paint just the number. Explorer and Signal retain the icon, unread artwork,
+// callback window and context menu. No synthetic tray clicks are needed.
+public sealed class AccountTrayBadge : Form {
+    [StructLayout(LayoutKind.Sequential)]
+    struct Identifier { public int size; public IntPtr window; public uint id; public Guid guid; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct TrayBounds { public int left, top, right, bottom; }
+    [DllImport("shell32")] static extern int Shell_NotifyIconGetRect(ref Identifier key, out TrayBounds bounds);
+    [DllImport("user32", CharSet=CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr previous, string type, string title);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
+    [DllImport("user32")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr window,uint flags);
+    [DllImport("user32", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window,StringBuilder name,int length);
+    [DllImport("user32")] static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int width,int height,uint flags);
+    [DllImport("user32")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+    [DllImport("user32")] static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("oleacc")] static extern int AccessibleObjectFromPoint(Point point,
+        [MarshalAs(UnmanagedType.Interface)] out IAccessible accessible, out object child);
+    const string HostClass = "Electron_NotifyIconHostWindow";
+    readonly int pid;
+    readonly string number;
+    IntPtr host;
+    uint iconId;
+    DateTime nextSearch;
+    DateTime nextCheck;
+    Point checkedPoint;
+    IntPtr checkedSurface;
+    bool isSignalItem;
+    Rectangle last;
+
+    public AccountTrayBadge(int pid,string number) {
+        this.pid=pid; this.number=number;
+        FormBorderStyle=FormBorderStyle.None; ShowInTaskbar=false;
+        StartPosition=FormStartPosition.Manual; AutoScaleMode=AutoScaleMode.None;
+        BackColor=Color.FromArgb(36,78,184); Opacity=0.99; DoubleBuffered=true;
+        AccessibleName="Signal #"+number;
+    }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams { get {
+        var cp=base.CreateParams;
+        cp.ExStyle |= 0x08000000 | 0x80000 | 0x80 | 0x20; // no activate, layered, tool window, click-through
+        return cp;
+    }}
+    protected override void OnPaint(PaintEventArgs e) {
+        base.OnPaint(e);
+        using(var font=new Font("Segoe UI",Math.Max(6,ClientSize.Height-2),FontStyle.Bold,GraphicsUnit.Pixel))
+            TextRenderer.DrawText(e.Graphics,number,font,ClientRectangle,Color.White,
+                TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPadding|TextFormatFlags.SingleLine);
+    }
+    static string ClassOf(IntPtr w) {
+        var name=new StringBuilder(100);
+        return GetClassName(w,name,name.Capacity)>0?name.ToString():"";
+    }
+    bool IsSignalButton(IntPtr surface,Point point) {
+        if(surface==checkedSurface && point==checkedPoint && DateTime.UtcNow<nextCheck)return isSignalItem;
+        checkedSurface=surface;checkedPoint=point;nextCheck=DateTime.UtcNow.AddSeconds(1);
+        IAccessible item=null;object child;
+        try {
+            isSignalItem=AccessibleObjectFromPoint(point,out item,out child)==0 && item!=null &&
+                (item.get_accName(child)??"").IndexOf("Signal",StringComparison.OrdinalIgnoreCase)>=0;
+        } catch(COMException){isSignalItem=false;}
+        finally {if(item!=null && Marshal.IsComObject(item))Marshal.ReleaseComObject(item);}
+        return isSignalItem;
+    }
+    bool Locate(out TrayBounds bounds) {
+        bounds=new TrayBounds();
+        int owner;
+        if(host!=IntPtr.Zero && GetWindowThreadProcessId(host,out owner)!=0 && owner==pid && ClassOf(host)==HostClass){
+            var key=new Identifier{size=Marshal.SizeOf(typeof(Identifier)),window=host,id=iconId};
+            if(Shell_NotifyIconGetRect(ref key,out bounds)==0)return true;
         }
+        if(DateTime.UtcNow<nextSearch)return false;
+        nextSearch=DateTime.UtcNow.AddSeconds(3);host=IntPtr.Zero;
+        IntPtr w=IntPtr.Zero;
+        while((w=FindWindowEx(IntPtr.Zero,w,HostClass,null))!=IntPtr.Zero) {
+            GetWindowThreadProcessId(w,out owner);
+            if(owner!=pid)continue;
+            var key=new Identifier{size=Marshal.SizeOf(typeof(Identifier)),window=w};
+            // Electron starts at 2; re-enabling its tray allocates the next ID.
+            for(uint id=2;id<66;id++){
+                key.id=id;
+                int result=Shell_NotifyIconGetRect(ref key,out bounds);
+                if(result==0){host=w;iconId=id;return true;}
+            }
+        }
+        return false;
+    }
+    public void RefreshPosition() {
+        IntPtr previous=IntPtr.Zero;
+        try {
+            try { previous=SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch(EntryPointNotFoundException){}
+            TrayBounds b;
+            if(!Locate(out b)||b.right<=b.left||b.bottom<=b.top){if(Visible)Hide();return;}
+            var center=new Point((b.left+b.right)/2,(b.top+b.bottom)/2);
+            Point sample=new Point(center.X,b.top+(b.bottom-b.top)/4);
+            IntPtr surface=GetAncestor(WindowFromPoint(sample),2);
+            string type=ClassOf(surface);
+            if(type!="Shell_TrayWnd" && type!="Shell_SecondaryTrayWnd" && type!="NotifyIconOverflowWindow" && type!="TopLevelWindowForOverflowXamlIsland"){
+                if(Visible)Hide();return;
+            }
+            // Some shells return the overflow chevron bounds for collapsed icons.
+            if((type=="Shell_TrayWnd" || type=="Shell_SecondaryTrayWnd") && !IsSignalButton(surface,sample)){
+                if(Visible)Hide();return;
+            }
+            uint dpi=96;try { dpi=GetDpiForWindow(surface); } catch(EntryPointNotFoundException){}
+            int scale=(int)Math.Max(96u,dpi);
+            int icon=Math.Min(Math.Min(b.right-b.left,b.bottom-b.top),16*scale/96);
+            int height=Math.Min(icon,Math.Max(8,9*scale/96));
+            int width=Math.Min(b.right-b.left,Math.Max(height,(number.Length*6+2)*scale/96));
+            var rect=new Rectangle(center.X+(icon+1)/2-width,center.Y+(icon+1)/2-height,width,height);
+            if(!Visible || last!=rect) {
+                if(!Visible){Bounds=rect;Show();}
+                SetWindowPos(Handle,new IntPtr(-1),rect.X,rect.Y,rect.Width,rect.Height,0x10);
+                last=rect;
+            }
+        } finally { if(previous!=IntPtr.Zero)SetThreadDpiAwarenessContext(previous); }
     }
 }
+
 '@
     $script:accountTrays = @{}
     $script:trayNextCheck = [datetime]::MinValue
+    $script:trayLastSignature = $null
+    $script:trayNextPaint = [datetime]::MinValue
     function Remove-AccountTray($name) {
-        $icon = $script:accountTrays[$name]
-        $icon.Visible = $false
-        $picture = $icon.Icon
-        $icon.Dispose()
-        $picture.Dispose()
+        $script:accountTrays[$name].Badge.Dispose()
         $script:accountTrays.Remove($name)
     }
     function Update-AccountTrays {
-        if ([datetime]::UtcNow -lt $script:trayNextCheck) { return }
-        $script:trayNextCheck = [datetime]::UtcNow.AddSeconds(4)
-        try {
-            $runtime = @{}
-            foreach ($row in @(Get-Runtime)) { $runtime[[string]$row.name] = $row }
-            $live = @{}
-            foreach ($account in @(Get-Accounts)) {
-                $name = [string]$account.name
-                $row = $runtime[$name]
-                if (!$row -or (As-Int $row.bridgePid) -le 0) { continue }
-                $proc = Get-Process -Id ([int]$row.bridgePid) -ErrorAction SilentlyContinue
-                if (!$proc) { continue }
+        $now = [datetime]::UtcNow
+        if ($now -lt $script:trayNextPaint) { return }
+        $script:trayNextPaint = $now.AddMilliseconds(220)
+        if ($now -ge $script:trayNextCheck) {
+            $script:trayNextCheck = $now.AddSeconds(4)
+            try {
+                $accounts = @(Get-Accounts)
+                $tasks = @(Get-Process -Name Signal -ErrorAction SilentlyContinue)
                 try {
-                    if ($proc.ProcessName -ne 'node') { continue }
-                    if ($row.bridgeStartedUtc -and [Math]::Abs($proc.StartTime.ToUniversalTime().Ticks - [long]$row.bridgeStartedUtc) -gt 10000) { continue }
-                } finally { $proc.Dispose() }
-                $live[$name] = $true
-                $number = Get-AccountNumber $account
-                if (!$script:accountTrays.ContainsKey($name)) {
-                    $pic = [SignalAccountBadge]::Draw($script:brandTrayIcon,$number)
-                    $icon = New-Object System.Windows.Forms.NotifyIcon
-                    $icon.Icon = $pic
-                    $icon.Tag = $name
-                    $icon.Add_MouseClick({ param($sender,$eventArgs)
-                        if ($eventArgs.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
-                            Start-Process ("http://127.0.0.1:${PanelPort}/?wait=" + [uri]::EscapeDataString([string]$sender.Tag))
+                    $ids = @($tasks | ForEach-Object { $_.Id } | Sort-Object)
+                } finally { foreach ($task in $tasks) { $task.Dispose() } }
+                $profiles = @($accounts | ForEach-Object { @($_.name,$_.dataDir,(Get-AccountNumber $_)) -join '|' })
+                $signature = ($ids -join ',') + ';' + ($profiles -join ';')
+                if ($script:trayLastSignature -ne $signature) {
+                    $processes = @()
+                    if ($ids.Count -and $accounts.Count) {
+                        $processes = @(Get-CimInstance Win32_Process -Filter "Name='Signal.exe'" -ErrorAction Stop |
+                            Where-Object { $_.CommandLine -and $_.CommandLine -notmatch '(?:^|\s)--type=' })
+                    }
+                    $live = @{}
+                    foreach ($account in $accounts) {
+                        $matchesForAccount = @($processes | Where-Object { Test-SignalProcess $_ $account.dataDir })
+                        if ($matchesForAccount.Count -ne 1) { continue }
+                        $name = [string]$account.name
+                        $number = Get-AccountNumber $account
+                        $processId = [int]$matchesForAccount[0].ProcessId
+                        $live[$name] = $true
+                        $entry = $script:accountTrays[$name]
+                        if ($entry -and ($entry.ProcessId -ne $processId -or $entry.Number -ne $number)) {
+                            Remove-AccountTray $name
+                            $entry = $null
                         }
-                    })
-                    $script:accountTrays[$name] = $icon
+                        if (!$entry) {
+                            $script:accountTrays[$name] = @{
+                                ProcessId = $processId; Number = $number
+                                Badge = [AccountTrayBadge]::new($processId,[string]$number)
+                            }
+                        }
+                    }
+                    foreach ($name in @($script:accountTrays.Keys)) {
+                        if (!$live.ContainsKey($name)) { Remove-AccountTray $name }
+                    }
+                    $script:trayLastSignature = $signature
                 }
-                $icon = $script:accountTrays[$name]
-                $tip = ("Signal #" + $number + " · " + $name + " " + [string]$account.note).Trim()
-                $icon.Text = $tip.Substring(0,[Math]::Min(63,$tip.Length))
-                $icon.Visible = $true
+            } catch {
+                $script:trayNextCheck = $now.AddSeconds(30)
+                Write-Log ('Signal tray account lookup: ' + $_.Exception.Message)
             }
-            foreach ($name in @($script:accountTrays.Keys)) { if (!$live.ContainsKey($name)) { Remove-AccountTray $name } }
-        } catch { Write-Log ('account tray: ' + $_.Exception.Message) }
+        }
+        foreach ($entry in $script:accountTrays.Values) {
+            $entry.Badge.RefreshPosition()
+        }
     }
+
 
     # ---- Lifecycle bound to Beyond Translator ----
     # Once Beyond Translator (Application\wavebox.exe in this install) has been seen running, the panel
@@ -1453,7 +1565,15 @@ public static class BtSignalPark {
             $path = $req.Url.AbsolutePath
             $res.Headers['Cache-Control'] = 'no-store'
             $res.Headers['X-Content-Type-Options'] = 'nosniff'
-            $res.Headers['X-Frame-Options'] = 'DENY'
+            $settingsFrame = $req.HttpMethod -ceq 'GET' -and $req.RawUrl -ceq '/?manage=1&embed=cockpit' -and
+                $req.Headers['Host'] -ceq '127.0.0.1:7790' -and [Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address) -and
+                $req.Headers['Sec-Fetch-Mode'] -ceq 'navigate' -and $req.Headers['Sec-Fetch-Dest'] -ceq 'iframe' -and
+                $req.Headers['Referer'] -ceq 'https://beyond.ui/'
+            if ($settingsFrame) {
+                $res.Headers['Content-Security-Policy'] = 'frame-ancestors https://beyond.ui'
+            } else {
+                $res.Headers['X-Frame-Options'] = 'DENY'
+            }
             if ($path -eq '/api/bt-web-audio') { Invoke-BTWebAudio492 $req $res; continue }
             if ($path -eq '/api/bt-translation-library') { Invoke-BeyondTranslationLibrary $req $res; continue }
             if ($path -eq '/api/bt-media-bridges') {
@@ -1476,7 +1596,7 @@ public static class BtSignalPark {
             $origin = [string]$req.Headers['Origin']
             $entryNavigation = $req.HttpMethod -eq 'GET' -and $path -eq '/' -and
                 $req.Headers['Sec-Fetch-Mode'] -eq 'navigate' -and $req.Headers['Sec-Fetch-Dest'] -eq 'document'
-            if (-not $entryNavigation -and (($origin -and $origin -ne $prefix.TrimEnd('/')) -or $req.Headers['Sec-Fetch-Site'] -eq 'cross-site')) {
+            if (-not $entryNavigation -and -not $settingsFrame -and (($origin -and $origin -ne $prefix.TrimEnd('/')) -or $req.Headers['Sec-Fetch-Site'] -eq 'cross-site')) {
                 Send-Json $res @{ error = '拒绝其他网站访问本机账户面板' } 403
                 continue
             }
