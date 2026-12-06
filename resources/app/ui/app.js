@@ -646,6 +646,46 @@ function autoTag(w) {
   if (!S?.autoLaunch?.[w.key]) return null;
   return el('span', { class: 'bg-tag auto-launch', text: '随启动', title: '随指挥舱启动（右键窗口可以改）' });
 }
+const homeTiles = new Map();
+function renderHomeTiles(tiles, s) {
+  const grid = $('allTiles');
+  if (!tiles.length) {
+    homeTiles.clear();
+    if (!grid.firstElementChild?.classList.contains('tiles-empty')) grid.replaceChildren(el('p', {class:'tiles-empty', text:'还没有窗口。'}));
+    return;
+  }
+  const keyOf = w => w.key ?? w.id;
+  const keys = new Set(tiles.map(keyOf));
+  for (const [key, tile] of homeTiles) if (!keys.has(key)) { tile.node.remove(); homeTiles.delete(key); }
+  if (grid.firstElementChild?.classList.contains('tiles-empty')) grid.firstElementChild.remove();
+  let cursor = grid.firstElementChild;
+  for (const w of tiles) {
+    const key = keyOf(w);
+    let tile = homeTiles.get(key);
+    if (!tile) {
+      tile = {node:el('button'), fields:[]};
+      tile.node.onclick = () => openOrSelect(tile.workspace);
+      tile.node.oncontextmenu = ev => { ev.preventDefault(); const item = tile.workspace; item.key ? wsMenu(item) : extMenu(item); };
+      homeTiles.set(key,tile);
+    }
+    tile.workspace = w;
+    const on = w.state === 'open', starting = w.state === 'starting';
+    const name = nm(w), sub = on ? '运行中' : starting ? '正在打开…' : subText(w);
+    const fields = [name, sub, w.state, w.type, w.unread, w.icon?.img, w.icon?.text, w.icon?.bg, !!w.icon, w.frozen,
+      s.bgSaver, s.bgSaverReady, s.bgModes?.[w.key], s.bgLevels?.[w.key], s.autoLaunch?.[w.key]];
+    if (fields.some((value, i) => value !== tile.fields[i])) {
+      tile.fields = fields;
+      const button = paint(tile.node,w.type);
+      button.className = 'tile ' + (on ? 'open' : starting ? 'starting' : 'closed');
+      button.title = name;
+      button.replaceChildren(...[flag(w.type,name,w.state,w.unread || 0,w.icon),
+        el('span',{class:'t-text'},el('span',{class:'t-name',text:name}),el('span',{class:'t-sub' + (on ? ' on' : ''),text:sub},on ? bgTag(w) : null,autoTag(w))),
+        countPill(w.unread || 0)].filter(Boolean));
+    }
+    if (tile.node !== cursor) grid.insertBefore(tile.node,cursor);
+    cursor = tile.node.nextElementSibling;
+  }
+}
 function renderHome(s) {
   tickClock();
   // R54e：右键“关闭此浏览器通知”的窗口，首页的未读总数、“待处理”、“最多的是”都不再算它（以前首页特意把它的未读又加了回来）
@@ -676,12 +716,7 @@ function renderHome(s) {
   const order = { open: 0, starting: 1, closed: 2 };
   const tiles = all.slice().sort((a, b) => (order[a.state] ?? 2) - (order[b.state] ?? 2) || a.name.localeCompare(b.name, 'zh'));
   $('allSum').textContent = all.length ? String(all.length) : '';
-  $('allTiles').replaceChildren(...(tiles.length ? tiles.map(w => {
-    const on = w.state === 'open', st = w.state === 'starting';
-    return paint(el('button', { class: 'tile ' + (on ? 'open' : st ? 'starting' : 'closed'), title: nm(w), onclick: () => openOrSelect(w), oncontextmenu: menuFor(w) },
-      flag(w.type, nm(w), w.state, w.unread || 0, w.icon),
-      el('span', { class: 't-text' }, el('span', { class: 't-name', text: nm(w) }), el('span', { class: 't-sub' + (on ? ' on' : ''), text: on ? '运行中' : st ? '正在打开…' : subText(w) }, on ? bgTag(w) : null, autoTag(w))), countPill(w.unread || 0)), w.type);
-  }) : [el('p', { class: 'tiles-empty', text: '还没有窗口。' })]));
+  renderHomeTiles(tiles, s);
   // 还一个窗口都没有：只摊开“从这里开始”的三个选项，其它空的区块先不显示
   $('homeStart').hidden = all.length > 0;
   for (const id of ['secUnread', 'secAll', 'heroStats']) $(id).hidden = !all.length;
