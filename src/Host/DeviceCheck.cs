@@ -40,6 +40,12 @@ internal static class DeviceCheck
         catch(DllNotFoundException){return false;}
         catch(EntryPointNotFoundException){return false;}
     }
+    internal static async Task<bool> HealthyAlternateReport(State state)
+    {
+        if(state is not (State.Unknown or State.ProtectionOff))return false;
+        try{return await Task.Run(AntivirusReportedHealthy).WaitAsync(TimeSpan.FromSeconds(4));}
+        catch(TimeoutException){return false;}
+    }
 
     internal static State Assess(bool active, bool complete, bool protectedNow, long days, long quick, long full)
     {
@@ -142,7 +148,7 @@ internal static class DeviceCheck
         if (pending?.IsCompletedSuccessfully == true && pending.Result == State.Threat)
             state = State.Threat;
         Record(state,"startup");
-        if (unified) return !Blocked;
+        if (unified) return !Blocked && (state==State.NoActiveReport || await HealthyAlternateReport(state));
         bool proceed = Explain(state,true);
         if (proceed && state != State.NoActiveReport)
         {

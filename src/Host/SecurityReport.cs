@@ -149,11 +149,7 @@ internal sealed class SecurityReport
     {
         var connections=ConnectionWatch.Read();
         var state=await DeviceCheck.Query();
-        bool healthy=false;
-        if(state is DeviceCheck.State.ProtectionOff or DeviceCheck.State.Unknown){
-            try{healthy=await Task.Run(DeviceCheck.AntivirusReportedHealthy).WaitAsync(TimeSpan.FromSeconds(4));}
-            catch(TimeoutException){}
-        }
+        bool healthy=await DeviceCheck.HealthyAlternateReport(state);
         SetProtection(state,healthy);
         if(protection==DeviceCheck.State.Threat||DeviceCheck.Blocked||ConnectionWatch.Blocked){
             high=true;hits.Add("本次运行发现过活动威胁或已知恶意样本。");hit();
