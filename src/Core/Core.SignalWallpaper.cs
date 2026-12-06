@@ -98,15 +98,16 @@ internal static partial class Core
         sheet.cockpitWall=true;
         sheet.replaceSync(`
           :root { --cockpit-paper:#111c32 }
-          :root[data-theme="light"] { --cockpit-paper:#fff }
+          :root[data-theme="light"] { --cockpit-paper:#edf4ff }
           html:root[data-theme], html:root[data-theme] body, :root body #app {
             background:url("${image}") ${-x*100}vw ${-y*100}vh / ${w*100}vw ${h*100}vh no-repeat fixed !important;
           }
           @media (min-width:820px) and (min-height:500px) {
             :root body #app {
-              margin:10px 14px 14px; width:calc(100vw - 28px); height:calc(100vh - 24px);
+              margin:10px 14px 14px 5px; width:calc(100vw - 19px); height:calc(100vh - 24px);
               box-sizing:border-box;border:1px solid rgba(255,255,255,.5);
-              border-radius:18px;overflow:hidden;
+              border-radius:16px;overflow:hidden;
+              box-shadow:inset 0 1px 2px #ffffffab,0 4px 14px #192e6024;
             }
           }
           :root body #app #thread {
