@@ -105,7 +105,8 @@ internal static class SecurityCheck
         if(current==null||current==notified||!current.IsCompleted)return;
         notified=current;
         if(!current.IsCompletedSuccessfully)hint("安全检查未完成，请在设置 → 电脑安全核实。");
-        else if(!Blocked&&current.Result.warnings.Count>0)hint("安全检查有记录待核实，详见设置 → 电脑安全。");
+        else if(!Blocked && (current.Result.partial || current.Result.warnings.Count>0))
+            hint(current.Result.Summary+"，详见设置 → 电脑安全。");
     }
     internal static void Cancel(){lock(sync)stop?.Cancel();}
 

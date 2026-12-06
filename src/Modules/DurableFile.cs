@@ -8,27 +8,34 @@ namespace BeyondShell;
 // 这里：先写临时文件并 WriteThrough + Flush(true) 落盘，再替换；keepBak 时把被替换的旧文件留成 .bak（上一份完好的）。
 internal static class DurableFile
 {
+    static readonly object[] commitLocks = Enumerable.Range(0, 64).Select(_ => new object()).ToArray();
     public static void Write(string path, byte[] data, bool keepBak = false)
+        => Commit(path, output => output.Write(data), keepBak);
+
+    static void Commit(string path, Action<FileStream> write, bool keepBak)
     {
         string dir = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        string tmp = path + ".tmp";
+        string tmp = Path.Combine(dir, ".beyond-" + Guid.NewGuid().ToString("N") + ".tmp");
         try
         {
-            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.WriteThrough))
             {
-                fs.Write(data, 0, data.Length);
+                write(fs);
                 fs.Flush(true);
             }
-            if (keepBak && File.Exists(path))
+            var index = (uint)StringComparer.OrdinalIgnoreCase.GetHashCode(Path.GetFullPath(path)) % commitLocks.Length;
+            lock (commitLocks[index])
             {
-                try { File.Replace(tmp, path, path + ".bak", true); return; }
-                catch (IOException) { }                    // 有的磁盘 / 网络盘不支持 ReplaceFile：退回普通替换
-                catch (PlatformNotSupportedException) { }
-                catch (UnauthorizedAccessException) { }
-                try { File.Copy(path, path + ".bak", true); } catch { }
+                if (keepBak && File.Exists(path))
+                {
+                    try { File.Replace(tmp, path, path + ".bak", true); return; }
+                    catch (IOException) { }
+                    catch (PlatformNotSupportedException) { }
+                    File.Copy(path, path + ".bak", true);
+                }
+                File.Move(tmp, path, true);
             }
-            File.Move(tmp, path, true);
         }
         finally
         {
@@ -40,7 +47,11 @@ internal static class DurableFile
         Write(path, new UTF8Encoding(false).GetBytes(text ?? ""), keepBak);
 
     // 复制一个文件（安装 / 同步用）：同样先落盘再替换
-    public static void Copy(string src, string dst) => Write(dst, File.ReadAllBytes(src));
+    public static void Copy(string src, string dst)
+    {
+        using var input = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 65536, FileOptions.SequentialScan);
+        Commit(dst, output => input.CopyTo(output), false);
+    }
 
     // 断电留下的坏文件：空文件，或者内容全是 0 字节
     public static bool IsBlank(byte[] raw)

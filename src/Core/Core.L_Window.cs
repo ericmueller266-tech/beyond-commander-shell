@@ -10,9 +10,10 @@ internal static partial class Core
     static bool relaunchAfterQuit; static string pendingRestore = "";
     static List<long> uiCrashes = new();
     static bool layoutQueued;
+    static bool initializingUi, recoveringUi;
     static JsTimer repaintTimer;
 
-    static void createWindow()
+    static async Task createWindow()
     {
         // R56：第一次打开的大小按屏幕来定：屏幕可用区域的 75%（最大 1440×900、最小 960×640），居中
         var wa = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1040);
@@ -31,7 +32,9 @@ internal static partial class Core
         hostHwnd = mainWin.Handle;
         initWindowGroup();
         mainWin.Shown += (_, _) => { };
-        Js.Fire(InitUi());
+        initializingUi = true;
+        try { await InitUi(); }
+        finally { initializingUi = false; }
         async Task InitUi()
         {
             for (int attempt = 1; ; attempt++)
@@ -48,7 +51,7 @@ internal static partial class Core
                     // R68：上一个指挥舱的界面进程（msedgewebview2）可能还没退干净，而且用的是另一种显示方式（更新、改显示模式后重开）：
                     // 同一个数据文件夹不能同时用两种启动参数，等它退完再试两次，不行再报错
                     if (attempt < 3 && !quitting && !mainWin.IsDestroyed) { await sleep(1500 * attempt); continue; }
-                    BrandDialog.Show("指挥舱的界面组件（微软 WebView2）没能启动。\n\n请到微软官网搜索“WebView2 Runtime”，下载安装（已经装过的选“修复”）后，再打开指挥舱。\n\n技术信息：" + e.Message, "界面组件没能启动", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    BrandDialog.Show("首页未能打开。请先用正式安装包覆盖修复指挥舱；若仍提示 WebView2 错误，再修复 Microsoft Edge WebView2 Runtime。\n\n技术信息：" + e.Message, "指挥舱启动失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     quitting = true; finishExit();
                     return;
                 }
@@ -77,19 +80,34 @@ internal static partial class Core
         // 以前当成崩溃整页重载：电脑忙的时候界面会突然刷新一遍，开着的弹窗、填了一半的字都没了
         if (reason == "RenderProcessUnresponsive") { log("ui unresponsive"); return; }
         log("ui process gone", reason, exitCode);
-        if (quitting || mainWin.IsDestroyed) return;
+        if (quitting || mainWin.IsDestroyed || initializingUi || recoveringUi) return;
         if (reason != "RenderProcessExited" && reason != "BrowserProcessExited") return;   // 只有界面本身没了才重载（照 render-process-gone）
         modalOverlay = false; overlay = appLock.Locked;  // 崩溃前开着弹窗的话，会一直以为界面盖着浏览器
         long now = Now; uiCrashes = uiCrashes.Where(x => now - x < 300000).ToList();
-        if (uiCrashes.Count >= 3) { log("ui reload gave up"); return; }
-        uiCrashes.Add(now);
-        setTimeout(() =>
+        recoveringUi = true;
+        if (uiCrashes.Count >= 3)
         {
-            if (!quitting && !mainWin.IsDestroyed)
+            var retry = BrandDialog.Show("首页在五分钟内多次退出。是否重新加载指挥舱界面？", "界面恢复",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (retry != DialogResult.Yes) { recoveringUi = false; return; }
+            uiCrashes.Clear();
+        }
+        uiCrashes.Add(now);
+        setTimeout(async () =>
+        {
+            try
             {
+                if (quitting || mainWin.IsDestroyed) return;
                 log("ui reload"); hostLayoutEpoch++; awaitingHostRect = activeTab() != null; awaitingHostRectAt = Now;
-                if (reason == "BrowserProcessExited") Js.Fire(Js.Catch(mainWin.RecreateWebAsync(displayArgs()))); else mainWin.Reload();
+                await mainWin.RecreateWebAsync(displayArgs());
             }
+            catch (Exception e)
+            {
+                log("ui recovery failed", e.Message);
+                if (!quitting && !mainWin.IsDestroyed)
+                    setTimeout(() => OnUiProcessFailed("BrowserProcessExited", exitCode), 100);
+            }
+            finally { recoveringUi = false; }
         }, 400 * uiCrashes.Count);
     }
 

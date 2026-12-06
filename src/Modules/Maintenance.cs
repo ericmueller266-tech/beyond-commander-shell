@@ -27,7 +27,11 @@ internal static class Maint
 
     public static List<ZipItem> readZip(string file, Action<string> onComment = null)
     {
-        byte[] buf = File.ReadAllBytes(file); long e = buf.Length - 22;
+        using var archive = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (archive.Length < 22 || archive.Length > MaxZipExpandedBytes) throw new IOException("更新包大小超出支持范围");
+        byte[] buf = new byte[checked((int)archive.Length)];
+        archive.ReadExactly(buf);
+        long e = buf.Length - 22;
         long limit = Math.Max(0, e - 65535);
         while (e >= limit && (U32(buf, e) != 0x06054b50 || e + 22 + U16(buf, e + 20) != buf.Length)) e--;
         if (e < limit) throw new Exception("这不是完整的 zip 文件");
@@ -50,6 +54,7 @@ internal static class Maint
                 long start = off + 30 + U16(buf, off + 26) + U16(buf, off + 28);
                 if (start < 0 || start + csize > buf.Length) throw new Exception("zip 文件已损坏（下载不完整？）：" + name);
                 byte[] d;
+                if (method == 0 && csize != usize) throw new IOException("更新包文件长度不一致");
                 if (method == 0) d = buf.AsSpan((int)start, (int)csize).ToArray();
                 else if (method == 8)
                 {
@@ -57,7 +62,9 @@ internal static class Maint
                     {
                         using var src = new MemoryStream(buf, (int)start, (int)csize, false);
                         using var inf = new DeflateStream(src, CompressionMode.Decompress);
-                        using var dst = new MemoryStream(); inf.CopyTo(dst); d = dst.ToArray();
+                        d = new byte[checked((int)usize)];
+                        inf.ReadExactly(d);
+                        if (inf.ReadByte() != -1) throw new InvalidDataException();
                     }
                     catch { throw new Exception("zip 文件已损坏（下载不完整？）：" + name); }
                 }
@@ -243,6 +250,7 @@ internal static class Maint
 
     // ---------- 每天自动备份：设置（含分组、备注、图标）、锁屏设置、客户跟进；留 7 天
     static readonly string[] DAILY = { "config.json", "config.json.bak", "lock.json", "crm-hub.json" };
+    static readonly object dailyLock = new();
     // R80：补丁数据（翻译设置、API Key、客户跟进……）按环境存在 patch-data\*.json，也一起备份 / 恢复
     static List<string> Daily(string dir)
     {
@@ -252,6 +260,10 @@ internal static class Maint
     }
     // 旧版留下的明文备份（patch-data\*.json、crm-hub.json）就地改成加密的；已经加密的跳过。启动后在后台跑一次。
     public static int encryptLegacyBackups(string root)
+    {
+        lock (dailyLock) return EncryptLegacyBackupsCore(root);
+    }
+    static int EncryptLegacyBackupsCore(string root)
     {
         int n = 0;
         try
@@ -290,6 +302,10 @@ internal static class Maint
 
     public static BackupDone dailyBackup(string root, bool manual = false, DateTime? now = null, int keep = 7, string preserveDay = null)
     {
+        lock (dailyLock) return DailyBackupCore(root, manual, now, keep, preserveDay);
+    }
+    static BackupDone DailyBackupCore(string root, bool manual, DateTime? now, int keep, string preserveDay)
+    {
         string bas = Path.Combine(root, "backups", "daily"); var d = now ?? DateTime.Now;
         string day = d.ToString("yyyy-MM-dd");
         string prefix = manual ? day + "_" + stamp(d)[9..] : day;
@@ -298,21 +314,26 @@ internal static class Maint
         for (int seq = 0; ; seq++)
         {
             dir = Path.Combine(bas, seq != 0 ? prefix + "_" + seq.ToString().PadLeft(4, '0') : prefix);
-            if (!Directory.Exists(dir) && !File.Exists(dir)) { Directory.CreateDirectory(dir); break; }
+            if (!Directory.Exists(dir) && !File.Exists(dir)) break;
             if (!manual) return new BackupDone { dir = dir, skipped = true };
         }
         int count = 0;
+        string stage = Path.Combine(bas, ".pending-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(stage);
         try
         {
             foreach (var f in Daily(root))
             {
                 string src = Path.Combine(root, f);
-                if (File.Exists(src)) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dir, f))); File.Copy(src, Path.Combine(dir, f), true); count++; }
+                DurableFile.Copy(src, Path.Combine(stage, f));
+                count++;
             }
+            if (count == 0) throw new IOException("尚无可备份的资料，请保存设置后重试。");
+            Directory.Move(stage, dir);
         }
         catch
         {
-            try { Directory.Delete(dir, true); } catch { }
+            try { Directory.Delete(stage, true); } catch { }
             throw;
         }
         // 保留最近 7 天（同一天手动备份的也算在那一天里）
@@ -340,6 +361,10 @@ internal static class Maint
 
     // 从备份恢复：先把现在的再备份一份（恢复错了还能回来），再把备份里的文件放回去
     public static RestoreDone restoreBackup(string root, string name)
+    {
+        lock (dailyLock) return RestoreBackupCore(root, name);
+    }
+    static RestoreDone RestoreBackupCore(string root, string name)
     {
         string dir = Path.Combine(root, "backups", "daily", name ?? "");
         if (!Regex.IsMatch(name ?? "", @"^\d{4}-\d{2}-\d{2}(_\d{6}(_\d{4,})?)?$") || !Directory.Exists(dir)) throw new Exception("没找到这个备份");
@@ -406,9 +431,9 @@ internal static class Maint
             string rest = match.Groups[2].Value;
             string ev = EVENTS.FirstOrDefault(name => rest == name || rest.StartsWith(name + " ", StringComparison.Ordinal) || rest.StartsWith(name + ".", StringComparison.Ordinal));
             if (ev != null) { safe.Add(match.Groups[1].Value + " " + ev); continue; }
-            // R54b：切窗口 / 输入法 / 卡顿的技术记录也带上。只留小写英文词和 5 位以内的数字，环境名、号码、窗口标题一律去掉
+            // 技术事件只导出时间和已知名称；其参数可能是客户写的窗口名或标记。
             string tech = TECH.FirstOrDefault(name => rest.StartsWith(name + " ", StringComparison.Ordinal));
-            if (tech != null) safe.Add(match.Groups[1].Value + " " + tech + " " + string.Join(" ", Regex.Split(rest[(tech.Length + 1)..], @"\s+").Where(w => Regex.IsMatch(w, "^[a-z][a-z0-9/_\\-]*$") || Regex.IsMatch(w, @"^-?\d{1,5}$"))));
+            if (tech != null) safe.Add(match.Groups[1].Value + " " + tech);
         }
         return "采样行数 " + lines.Count + "，识别事件 " + safe.Count + "\n" + string.Join("\n", safe.Skip(Math.Max(0, safe.Count - 1500)));
     }
