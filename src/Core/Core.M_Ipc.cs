@@ -27,7 +27,7 @@ internal static partial class Core
         saveConfig(); push();
     }
 
-    static bool sameRect(HostRectIn a, HostRectIn b) => a != null && a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h;
+    static bool sameRect(HostRectIn a, HostRectIn b) => a != null && a.x == b.x && a.y == b.y && a.w == b.w && a.h == b.h && a.radius == b.radius;
     static bool layoutSettled()
     {
         if (themeSyncBusy || overlay || away()) return false;
@@ -89,6 +89,8 @@ internal static partial class Core
             if (r == null) return null;
             var rr = new HostRectIn { x = J.Num(J.Get(r, "x")), y = J.Num(J.Get(r, "y")), w = J.Num(J.Get(r, "w")), h = J.Num(J.Get(r, "h")), epoch = (long)J.N0(r, "epoch") };
             var aid = J.Get(r, "activeId");
+            var radius = J.N0(r, "radius");
+            rr.radius = double.IsFinite(radius) ? Math.Clamp(radius,0,16) : 0;
             int? rActive = aid == null ? null : (int?)J.Num(aid);
             if (!J.IsNum(J.Get(r, "epoch")) || J.Num(J.Get(r, "epoch")) != hostLayoutEpoch || rActive != activeId || !new[] { rr.x, rr.y, rr.w, rr.h }.All(double.IsFinite) || !J.IsNum(J.Get(r, "x")) || !J.IsNum(J.Get(r, "y")) || !J.IsNum(J.Get(r, "w")) || !J.IsNum(J.Get(r, "h")) || rr.w <= 0 || rr.h <= 0) return null;
             // 位置没变、窗口也都在该在的状态时，不再重新摆一遍窗口

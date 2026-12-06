@@ -63,10 +63,15 @@ internal static partial class Core
     // R42：原生顶栏藏起来时：窗口上面那一截（顶栏）整条剪掉
     static bool topClip(Tab t, int ww, int wh, int H)
     {
-        int l = t.inL, rr = t.inR, bb = t.inB; string key = $"top:{ww},{wh},{H},{l},{rr},{bb}";
+        int l = t.inL, rr = t.inR, bb = t.inB;
+        int radius = H > 0 && mainWin != null && hostRect != null
+            ? R(hostRect.radius * mainWin.ScaleFactor * mainWin.ZoomFactor) : 0;
+        string key = $"top:{ww},{wh},{H},{l},{rr},{bb},{radius}";
         if (key == t.clipKey && hasRgn(t.hwnd)) return true;
         if (!responsive(t.hwnd, 30)) return false;
-        nint rgn = W.CreateRectRgn(l, H, ww - rr, wh - bb);
+        // Reuse the existing clip and its cache. Never clear the region on allocation failure.
+        nint rgn = BrowserRegion.Create(l,H,ww-rr,wh-bb,radius);
+        if (rgn == 0) return false;
         if (timedNative("clip", () => W.SetWindowRgn(t.hwnd, rgn, true)) != 0) { t.clipKey = key; return true; }
         W.DeleteObject(rgn); log("clip failed", t.type); return false;
     }

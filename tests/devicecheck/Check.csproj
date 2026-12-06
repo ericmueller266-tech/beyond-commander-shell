@@ -7,4 +7,5 @@
     <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
   </PropertyGroup>
   <ItemGroup><Compile Include="../../src/Host/DeviceCheck.cs" Link="DeviceCheck.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../src/Host/BrowserRegion.cs" Link="BrowserRegion.cs" /></ItemGroup>
 </Project>

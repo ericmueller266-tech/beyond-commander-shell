@@ -15,6 +15,20 @@ Check(State.NoActiveReport,quick:-1,full:7);
 Check(State.NoActiveReport);
 Console.WriteLine("PASS device status");
 if(args.Contains("--probe")) Console.WriteLine(await Query());
+foreach(int radius in new[]{0,10,16,24,32}){
+    nint region=BrowserRegion.Create(6,100,810,650,radius);
+    try {
+        if(region==0 || Contains(region,6,100)!=(radius==0) || Contains(region,809,649)!=(radius==0)
+           || Contains(region,409,99) || Contains(region,810,370) || Contains(region,409,650)
+           || !Contains(region,409,100) || !Contains(region,809,370) || !Contains(region,409,649))
+            throw new Exception("Unexpected native browser bounds, radius "+radius);
+    } finally { if(region!=0) DeleteObject(region); }
+}
+Console.WriteLine("PASS native rounded browser regions");
+[System.Runtime.InteropServices.DllImport("gdi32.dll",EntryPoint="PtInRegion")]
+static extern bool Contains(nint region,int x,int y);
+[System.Runtime.InteropServices.DllImport("gdi32.dll")]
+static extern bool DeleteObject(nint region);
 
 namespace BeyondShell {
     static class Log { public static void Write(params object[] args) {} }

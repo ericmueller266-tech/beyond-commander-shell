@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
-  PAYLOAD_REF: bbf13404e9d1b424a3ed5bad815db0f03c790cbf
+  PAYLOAD_REF: 7acce7aa457da33645dedbe10670078ac19fcaf5
 
 jobs:
   # 真浏览器里的端到端检查：没通过就不编安装包、不发布
@@ -96,7 +96,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.408'
-      - name: Check login safety decisions
+      - name: Check login safety decisions and native browser regions
         run: dotnet run --project tests/devicecheck -c Release
 
       # 弹窗盖着显示区时，别的程序的浏览器窗口自己冒出来也挡不住弹窗（设置页 / 添加窗口被刚打开的浏览器盖住）
