@@ -216,6 +216,7 @@ jobs:
         run: ./installer/Test-FirstInstallRunner.ps1
 
       - name: Test upgrade with commander and Signal panel running
+        timeout-minutes: 10
         shell: pwsh
         run: ./installer/Test-RunningUpgrade.ps1
 

@@ -11,6 +11,7 @@ $base = 'http://127.0.0.1:7790'
 $settings = Join-Path $env:LOCALAPPDATA 'SignalWebPanel'
 if ((Test-Path $settings) -or (Test-Path $root) -or (Get-NetTCPConnection -LocalPort 7790 -State Listen -ErrorAction SilentlyContinue)) { throw 'Test profile is not empty' }
 function Install($name,$closeRunning) {
+    Write-Host "Starting install fixture: $name"
     $log = Join-Path $root "$name.log"
     $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' + $dir + '" /LOG="' + $log + '"'
     if ($closeRunning) { $arguments += ' /CLOSEAPPLICATIONS' }
@@ -24,6 +25,7 @@ function State { Invoke-RestMethod -Uri "$base/api/state" -TimeoutSec 3 -Maximum
 try {
     [void][IO.Directory]::CreateDirectory($root)
     Install 'initial' $false
+    Write-Host 'Clean install verified; simulating previous-version file lock'
     # Reproduce build-135: a bundled .pak denies delete sharing even without a visible window.
     $pak = Join-Path $dir 'NativeSignal\chrome_100_percent.pak'
     if (Test-Path (Split-Path $pak)) { throw 'Clean install unexpectedly includes native Signal' }
@@ -43,7 +45,8 @@ try {
     @{version=1;root=$storage;dataRoot=$data} | ConvertTo-Json | Set-Content (Join-Path $settings 'storage-location.json') -Encoding utf8
     $oldCode = [IO.File]::ReadAllText($scriptPath).Replace("panelBuild = 'signal-panel-media18'","panelBuild = 'old-panel-fixture'")
     [IO.File]::WriteAllText($scriptPath,$oldCode,[Text.Encoding]::UTF8)
-    $old = Start-Process $powershell -ArgumentList ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$scriptPath+'" -SkipAutoStart') -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $root 'old-panel.stderr')
+    Write-Host 'Starting old account panel fixture'
+    $old = Start-Process $powershell -ArgumentList ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$scriptPath+'" -SkipAutoStart') -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $root 'old-panel.stderr') -RedirectStandardOutput (Join-Path $root 'old-panel.stdout')
     $deadline = [DateTime]::UtcNow.AddMinutes(2)
     do {
         try { $before = State } catch { $before = $null }
@@ -96,7 +99,7 @@ try {
     if (!(Test-Path $bundledNode)) { throw 'Reinstall did not restore bundled node.exe' }
     'PASS uninstall stopped the Signal panel and Signal web first, and a reinstall went through'
 } finally {
-    if ($shell) { Write-Host "Commander fixture: pid $($shell.Id), exited $($shell.HasExited), title $($shell.MainWindowTitle)" }
+    if ($shell) { Write-Host "Commander fixture: pid $($shell.Id), exited $($shell.HasExited)" }
     if ($storage -and (Test-Path (Join-Path $storage 'panel.log'))) { Get-Content (Join-Path $storage 'panel.log') -Tail 10 }
     try {
         $token = [IO.File]::ReadAllText((Join-Path $settings 'panel-token')).Trim()
