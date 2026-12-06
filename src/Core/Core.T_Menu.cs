@@ -123,6 +123,7 @@ internal sealed class MenuWindow : Form
 
     const string SHIM = """
         (() => {
+          if (window !== window.top || location.origin !== 'https://beyond.ui' || location.pathname !== '/menu.html') return;
           const ls = [];
           const post = m => { try { chrome.webview.postMessage(m); } catch {} };
           window.menuApi = {
@@ -164,10 +165,15 @@ internal sealed class MenuWindow : Form
         core.Settings.AreBrowserAcceleratorKeysEnabled = false;
         core.Settings.IsZoomControlEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
-        core.SetVirtualHostNameToFolderMapping("beyond.ui", Paths.UI_DIR, CoreWebView2HostResourceAccessKind.Allow);
+        core.Settings.AreHostObjectsAllowed = false;
+        core.SetVirtualHostNameToFolderMapping("beyond.ui", Paths.UI_DIR, CoreWebView2HostResourceAccessKind.Deny);
         await core.AddScriptToExecuteOnDocumentCreatedAsync(SHIM);
-        core.WebMessageReceived += (_, e) => { JsonNode m; try { m = JsonNode.Parse(e.WebMessageAsJson); } catch { return; } Message?.Invoke(m); };
-        core.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith("https://beyond.ui/menu.html", StringComparison.OrdinalIgnoreCase)) e.Cancel = true; else Loading = true; };
+        core.WebMessageReceived += (_, e) => {
+            if(!TrustedUi.IsPage(e.Source,"menu.html"))return;
+            JsonNode m; try { m = JsonNode.Parse(e.WebMessageAsJson); } catch { return; }
+            Message?.Invoke(m);
+        };
+        core.NavigationStarting += (_, e) => { if (!TrustedUi.IsPage(e.Uri,"menu.html")) e.Cancel = true; else Loading = true; };
         core.NavigationCompleted += (_, e) =>
         {
             Loading = false;

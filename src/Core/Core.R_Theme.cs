@@ -634,10 +634,12 @@ internal sealed class ThemeCurtain
                 await win.Web.EnsureCoreWebView2Async(owner.Env);
                 win.Web.CoreWebView2.Settings.AreDefaultContextMenusEnabled = false;
                 win.Web.CoreWebView2.Settings.AreDevToolsEnabled = false;
-                win.Web.CoreWebView2.SetVirtualHostNameToFolderMapping("beyond.ui", Paths.UI_DIR, CoreWebView2HostResourceAccessKind.Allow);
+                win.Web.CoreWebView2.Settings.AreHostObjectsAllowed = false;
+                win.Web.CoreWebView2.Settings.IsWebMessageEnabled = false;
+                win.Web.CoreWebView2.SetVirtualHostNameToFolderMapping("beyond.ui", Paths.UI_DIR, CoreWebView2HostResourceAccessKind.Deny);
                 var loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 win.Web.CoreWebView2.NavigationCompleted += (_, _) => loaded.TrySetResult();
-                win.Web.CoreWebView2.NavigationStarting += (_, e) => { if (!e.Uri.StartsWith("https://beyond.ui/theme-transition.html", StringComparison.OrdinalIgnoreCase)) e.Cancel = true; };
+                win.Web.CoreWebView2.NavigationStarting += (_, e) => { if (!TrustedUi.IsPage(e.Uri,"theme-transition.html")) e.Cancel = true; };
                 win.Web.CoreWebView2.NewWindowRequested += (_, e) => e.Handled = true;
                 win.Web.CoreWebView2.Navigate("https://beyond.ui/theme-transition.html");
                 await loaded.Task;

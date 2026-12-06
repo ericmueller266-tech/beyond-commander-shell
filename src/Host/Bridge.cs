@@ -56,6 +56,7 @@ internal static class Bridge
     public const string Shim = """
 (() => {
   'use strict';
+  if (window !== window.top || location.origin !== 'https://beyond.ui' || location.pathname !== '/index.html') return;
   const wv = window.chrome && window.chrome.webview;
   if (!wv || window.bt) return;
   let seq = 0;

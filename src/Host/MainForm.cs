@@ -88,7 +88,8 @@ internal sealed class MainForm : Form
         s.IsGeneralAutofillEnabled = false;
         s.IsPasswordAutosaveEnabled = false;
         s.IsBuiltInErrorPageEnabled = true;
-        core.SetVirtualHostNameToFolderMapping("beyond.ui", Paths.UI_DIR, CoreWebView2HostResourceAccessKind.Allow);
+        s.AreHostObjectsAllowed = false;
+        core.SetVirtualHostNameToFolderMapping("beyond.ui", Paths.UI_DIR, CoreWebView2HostResourceAccessKind.Deny);
         await core.AddScriptToExecuteOnDocumentCreatedAsync(Bridge.Shim).WaitAsync(TimeSpan.FromSeconds(15));
         messageSource = core;
         firstRender = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -103,7 +104,7 @@ internal sealed class MainForm : Form
         };
         core.NavigationStarting += (_, e) =>
         {
-            if (!e.Uri.StartsWith("https://beyond.ui/", StringComparison.OrdinalIgnoreCase)) { e.Cancel = true; Log.Write("ui navigation blocked"); }
+            if (!TrustedUi.IsPage(e.Uri,"index.html")) { e.Cancel = true; Log.Write("ui navigation blocked"); }
         };
         core.NavigationCompleted += (_, e) =>
         {
@@ -218,12 +219,11 @@ internal sealed class MainForm : Form
 
     async void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if(sender != messageSource || !Uri.TryCreate(e.Source,UriKind.Absolute,out var origin) ||
-           origin.Scheme!="https" || origin.Host!="beyond.ui" || !origin.IsDefaultPort || origin.UserInfo!="")return;
+        if(sender != messageSource || !TrustedUi.IsPage(e.Source,"index.html"))return;
         JsonNode m;
         try { m = JsonNode.Parse(e.WebMessageAsJson); } catch { return; }
         string c = J.Str(J.Get(m, "c"));
-        if (c == "__uiReady" && origin.AbsolutePath == "/index.html" && !UiReady)
+        if (c == "__uiReady" && !UiReady)
         {
             firstRender.TrySetResult(true);
             return;

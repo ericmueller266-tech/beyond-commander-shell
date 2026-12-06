@@ -38,4 +38,20 @@
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
   </ItemGroup>
 
+  <!-- Bind the shipped UI code to this build. The Windows release job checks out the pinned payload before publishing. -->
+  <Target Name="RecordTrustedUi" BeforeTargets="GetAssemblyAttributes">
+    <ItemGroup>
+      <_TrustedUi Include="payload/resources/app/ui/*.html;payload/resources/app/ui/*.js;payload/resources/app/ui/*.css" />
+    </ItemGroup>
+    <Error Condition="'$(PublishSingleFile)' == 'true' And (!Exists('payload/resources/app/ui/index.html') Or !Exists('payload/resources/app/ui/app.js') Or !Exists('payload/resources/app/ui/menu.html'))" Text="Official UI payload is incomplete." />
+    <GetFileHash Files="@(_TrustedUi)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_UiHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>Beyond.Ui/%(_UiHash.Filename)%(_UiHash.Extension)</_Parameter1>
+        <_Parameter2>%(_UiHash.FileHash)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
 </Project>

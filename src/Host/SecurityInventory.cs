@@ -20,13 +20,7 @@ internal static class SecurityInventory
       emit 'section' $name
     }
     function donePart { emit 'count' ([string]$script:n+','+$script:miss) }
-    function item($raw,$command) {
-      $script:n++
-      $path=[Environment]::ExpandEnvironmentVariables([string]$raw).Trim()
-      if ($command) {
-        if ($path -match '^"([^"]+)"') { $path=$Matches[1] }
-        elseif($path -match '^(.+?\.(exe|sys|dll|com))(\s|$)') { $path=$Matches[1] }
-      }
+    function candidate($path) {
       $path=$path.Trim([char]34)
       if($path.StartsWith('\??\')){$path=$path.Substring(4)}
       if($path -match '^\\SystemRoot\\'){$path=[Environment]::GetFolderPath('Windows')+$path.Substring(11)}
@@ -34,11 +28,27 @@ internal static class SecurityInventory
       if($path -notmatch '^[A-Za-z]:\\[^:\r\n"]+\.(exe|sys|dll|com|scr|ps1|bat|cmd|vbs|js)$' -or $path.Length -gt 2048){$script:miss++;return}
       if($script:seen.Add($path)){emit 'file' $path}
     }
+    function item($raw,$command,$parameters='') {
+      $script:n++
+      $path=[Environment]::ExpandEnvironmentVariables([string]$raw).Trim()
+      if ($command -and $path -match '^(?:"([^"]+)"|((?:powershell|pwsh)(?:\.exe)?|.+?\.(?:exe|sys|dll|com|scr|ps1|cmd|bat|vbs|js)))(?:\s+([\s\S]*))?$') {
+        $parameters=$Matches[3]
+        $path=if($Matches[1]){$Matches[1]}else{$Matches[2]}
+      }
+      candidate $path
+      if($parameters -and $path.Trim([char]34) -match '(?:^|\\)(?:powershell|pwsh)(?:\.exe)?$'){
+        # Read only a literal -File operand. Never expand expressions, execute or print arguments.
+        if($parameters -match '^\s*(?:(?:-(?:NoProfile|NonInteractive|NoLogo|STA|MTA)\s+)|(?:-(?:ExecutionPolicy|WindowStyle)\s+(?:\w+|"\w+")\s+))*-File\s+(?:"([^"]+)"|([^\s"]+))(?:\s|$)'){
+          $operand=if($Matches[1]){$Matches[1]}else{$Matches[2]}
+          if($operand -match '\.ps1$'){candidate ([Environment]::ExpandEnvironmentVariables($operand))}else{$script:miss++}
+        }else{$script:miss++}
+      }
+    }
     function Read-CommanderEventLog($name,$channel,$events,$rdp){
       beginPart $name
       try {
         $cfg=[Diagnostics.Eventing.Reader.EventLogConfiguration]::new($channel)
-        if(!$cfg.IsEnabled){$script:miss++}
+        if(!$cfg.IsEnabled){$script:miss++;emit 'limit' '日志已停用，停用期间缺少记录。'}
         $cfg.Dispose()
         $q=[Diagnostics.Eventing.Reader.EventLogQuery]::new($channel,[Diagnostics.Eventing.Reader.PathType]::LogName,('*[System[('+ $events +') and TimeCreated[timediff(@SystemTime)<=604800000]]]'))
         $q.ReverseDirection=$true
@@ -67,14 +77,14 @@ internal static class SecurityInventory
             }finally{$evt.Dispose()}
           }
         }finally{$reader.Dispose()}
-      }catch{$script:miss++}
+      }catch{$script:miss++;emit 'limit' '无法读取此日志，请核实日志组件和读取权限。'}
       donePart
     }
-    Read-CommanderEventLog 'Defender 告警与实时防护关闭' 'Microsoft-Windows-Windows Defender/Operational' 'EventID=1116 or EventID=1118 or EventID=1119 or EventID=5001' $false
-    Read-CommanderEventLog '远程桌面登录与重连' 'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational' 'EventID=21 or EventID=25' $true
-    Read-CommanderEventLog '新装服务与系统日志清除' 'System' 'EventID=7045 or EventID=104' $false
     beginPart '运行进程'
-    $procs=[Diagnostics.Process]::GetProcesses()
+    $procs=@()
+    $processListRead=$false
+    try{$procs=[Diagnostics.Process]::GetProcesses();$processListRead=$true}
+    catch{$script:miss++;emit 'limit' '无法读取进程列表。'}
     foreach($p in $procs){try{item $p.MainModule.FileName $false}catch{$script:miss++}}
     donePart
     beginPart '注册表启动项与启动目录'
@@ -93,27 +103,28 @@ internal static class SecurityInventory
         $dir=[Environment]::GetFolderPath($folder,[Environment+SpecialFolderOption]::DoNotVerify)
         if($dir -notmatch '^[a-z]:\\' -or [IO.DriveInfo]::new($dir.Substring(0,3)).DriveType -ne 'Fixed'){throw 'skip'}
         $part=[IO.DirectoryInfo]::new($dir)
-        while($part){if(($part.Attributes -band 1024) -ne 0){throw 'skip'};$part=$part.Parent}
+        while($part){if(([IO.File]::GetAttributes($part.FullName) -band 1024) -ne 0){throw 'skip'};$part=$part.Parent}
         foreach($f in [IO.Directory]::EnumerateFiles($dir)){
           if([IO.Path]::GetFileName($f) -ne 'desktop.ini'){item $f $false}
         }
-      }catch{$script:miss++}
+      }catch [IO.DirectoryNotFoundException]{}catch [IO.FileNotFoundException]{}
+      catch{$script:miss++;emit 'limit' '无法完整读取启动目录。'}
     }
     donePart
     beginPart '计划任务'
     function tasks($folder){
       try{
         foreach($task in $folder.GetTasks(1)){
-          try{foreach($a in $task.Definition.Actions){if($a.Type -eq 0){item $a.Path $false}else{$script:miss++}}}catch{$script:miss++}
+          try{foreach($a in $task.Definition.Actions){if($a.Type -eq 0){item $a.Path $false $a.Arguments}else{$script:miss++}}}catch{$script:miss++}
         }
         foreach($sub in $folder.GetFolders(0)){tasks $sub}
-      }catch{$script:miss++}
+      }catch{$script:miss++;emit 'limit' '无法完整枚举计划任务目录。'}
     }
     try{
       $sched=[Activator]::CreateInstance([type]::GetTypeFromProgID('Schedule.Service'))
       $sched.Connect()
       tasks ($sched.GetFolder('\'))
-    }catch{$script:miss++}
+    }catch{$script:miss++;emit 'limit' '无法读取计划任务服务。'}
     donePart
     beginPart '服务、服务 DLL 与驱动'
     try{
@@ -132,7 +143,11 @@ internal static class SecurityInventory
       $services.Dispose()
     }catch{$script:miss++}
     donePart
+    Read-CommanderEventLog 'Defender 告警与实时防护关闭' 'Microsoft-Windows-Windows Defender/Operational' 'EventID=1116 or EventID=1118 or EventID=1119 or EventID=5001' $false
+    Read-CommanderEventLog '远程桌面登录与重连' 'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational' 'EventID=21 or EventID=25' $true
+    Read-CommanderEventLog '新装服务与系统日志清除' 'System' 'EventID=7045 or EventID=104' $false
     beginPart '已加载模块'
+    if(!$processListRead){$script:miss++;emit 'limit' '无法取得进程列表以核对模块。'}
     foreach($p in $procs){
       try{foreach($module in $p.Modules){
         if(!$script:seen.Contains($module.FileName)){item $module.FileName $false}
