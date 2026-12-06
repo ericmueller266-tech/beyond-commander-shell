@@ -252,10 +252,15 @@ internal static class Maint
     static readonly string[] DAILY = { "config.json", "config.json.bak", "lock.json", "crm-hub.json" };
     static readonly object dailyLock = new();
     // R80：补丁数据（翻译设置、API Key、客户跟进……）按环境存在 patch-data\*.json，也一起备份 / 恢复
-    static List<string> Daily(string dir)
+    static List<string> Daily(string dir, bool requireComplete = false)
     {
         var list = DAILY.Where(f => File.Exists(Path.Combine(dir, f))).ToList();
-        try { string pd = Path.Combine(dir, "patch-data"); if (Directory.Exists(pd)) list.AddRange(Directory.EnumerateFiles(pd, "*.json").Select(f => "patch-data\\" + Path.GetFileName(f)).OrderBy(x => x, StringComparer.Ordinal)); } catch { }
+        try {
+            string pd = Path.Combine(dir, "patch-data");
+            list.AddRange(Directory.EnumerateFiles(pd, "*.json").Select(f => Path.Combine("patch-data", Path.GetFileName(f))).OrderBy(x => x, StringComparer.Ordinal));
+        }
+        catch (DirectoryNotFoundException) { }
+        catch when (!requireComplete) { }
         return list;
     }
     // 旧版留下的明文备份（patch-data\*.json、crm-hub.json）就地改成加密的；已经加密的跳过。启动后在后台跑一次。
@@ -322,7 +327,7 @@ internal static class Maint
         Directory.CreateDirectory(stage);
         try
         {
-            foreach (var f in Daily(root))
+            foreach (var f in Daily(root, requireComplete: true))
             {
                 string src = Path.Combine(root, f);
                 DurableFile.Copy(src, Path.Combine(stage, f));
@@ -368,7 +373,7 @@ internal static class Maint
     {
         string dir = Path.Combine(root, "backups", "daily", name ?? "");
         if (!Regex.IsMatch(name ?? "", @"^\d{4}-\d{2}-\d{2}(_\d{6}(_\d{4,})?)?$") || !Directory.Exists(dir)) throw new Exception("没找到这个备份");
-        var files = Daily(dir);
+        var files = Daily(dir, requireComplete: true);
         if (files.Count == 0) throw new Exception("备份中没有可恢复的文件");
         var before = dailyBackup(root, manual: true, preserveDay: name[..10]);
         string stage = Path.Combine(root, ".restore-" + Guid.NewGuid().ToString("N")[..6]);
