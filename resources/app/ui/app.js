@@ -1880,7 +1880,14 @@ api.on('maximized', m => {
   $('wMax').setAttribute('aria-label', $('wMax').title);
 });
 api.on('askQuit', askQuit);
-api.state().then(s => { if (s) { document.body.classList.toggle('no-round', s.roundWindow === false); document.body.classList.toggle('g-compat', s.compatDisplayOn === true); render(s); } sendRect(); });
+api.state().then(s => {
+  if (!s) return;
+  document.body.classList.toggle('no-round', s.roundWindow === false);
+  document.body.classList.toggle('g-compat', s.compatDisplayOn === true);
+  render(s);
+  sendRect();
+  window.chrome?.webview?.postMessage?.({c:'__uiReady'});
+});
 
 
 // ---------- 任务栏角标：主进程报总未读数，这里画一个红色圆形数字，交回去显示在任务栏图标上
