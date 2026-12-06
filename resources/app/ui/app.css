@@ -1055,3 +1055,9 @@ body.rail .side-msg { display: none !important; }
 #windowTopResize [data-edge="top-left"] { left: 0; cursor: nwse-resize; }
 #windowTopResize [data-edge="top-right"] { right: 0; cursor: nesw-resize; }
 body.win-max #windowTopResize { display: none; }
+
+:where(button#signalRow) { appearance: none; border: 0; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.modal.wide:has(.signal-settings) { width: min(980px, 100%); }
+.signal-settings iframe { width: 100%; height: min(68vh, 720px); border: 0; border-radius: 8px; background: var(--surface); }
+.signal-settings [hidden] { display: none; }
+.signal-feedback { display: grid; justify-items: start; gap: 10px; }

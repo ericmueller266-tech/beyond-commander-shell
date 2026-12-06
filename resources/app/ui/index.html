@@ -2,7 +2,7 @@
 <html data-ui-revision="r49" lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-src http://127.0.0.1:7790">
 <title>出海指挥舱</title>
 <link rel="stylesheet" href="app.css">
 <link rel="stylesheet" href="glass.css">
@@ -35,13 +35,13 @@
     <div class="side-msg" id="sideMsg" role="status" aria-live="polite"></div>
 
     <div class="side-foot">
-      <a class="signal" id="signalRow" href="http://127.0.0.1:7790/?manage=1" target="_blank" rel="noopener" style="color:inherit;text-decoration:none" title="打开 Signal 网页桥账号管理">
+      <button type="button" class="signal" id="signalRow" title="在设置中打开 Signal 账号管理">
         <span class="sig-dot" aria-hidden="true"></span>
         <div class="sig-text">
           <b>Signal <span id="sigState">检测中</span></b>
           <small>打开账号管理</small>
         </div>
-      </a>
+      </button>
       <div class="tools">
         <button class="tool" id="btnAdsUi" title="打开 AdsPower 客户端，在里面改代理和指纹"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>ADS 设置</button>
         <button class="tool icon" id="btnCapture" title="收进外部窗口" aria-label="收进外部窗口"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M12 8.5v7M8.5 12l3.5 3.5 3.5-3.5"/></svg></button>

@@ -390,7 +390,7 @@ function renderRest(s, e) {
   // Signal
   $('signalRow').classList.toggle('on', signalState(e).ready);
   $('sigState').textContent = signalState(e).label;
-  $('signalRow').title = '打开 Signal 网页桥账号管理 · ' + signalState(e).label;
+  $('signalRow').title = '在设置中打开 Signal 账号管理 · ' + signalState(e).label;
 
   // 标题栏：当前窗口
   const cur = s.workspaces.find(w => w.tabId != null && w.tabId === s.activeId) || s.external.find(x => x.id === s.activeId);
@@ -663,7 +663,7 @@ function renderHome(s) {
     ...(rel.ads ? [eng('AdsPower', e.ads, e.ads ? '已连接，随指挥舱启动和退出' : '没连上，点 ADS 环境会自动启动；或打开并登录后在设置里点“重新检测”')] : []),
     ...(rel.bit ? [eng('比特浏览器', e.bit, e.bit ? '已连接，随指挥舱启动和退出' : '没连上，点比特环境会自动启动；或打开并登录后在设置里点“重新检测”')] : []),
     hyChip(e.hy),
-    el('a', { class: 'engine engine-btn' + (signalState(e).ready ? ' ok' : ''), href: $('signalRow').href, target: '_blank', rel: 'noopener', title: '打开 Signal 网页桥账号管理', style: 'text-decoration:none' },
+    el('button', { class: 'engine engine-btn' + (signalState(e).ready ? ' ok' : ''), type: 'button', onclick: signalSettings, title: '在设置中打开 Signal 账号管理' },
       el('i'), el('b', { text:'Signal' }), el('span', { text:signalState(e).label })));
 }
 // R38：腾讯混元本地翻译模型（可选）。点这个标签：没下载 → 问要不要下载；下载中 → 可以取消；下载好了 → 看状态 / 删除
@@ -1399,7 +1399,7 @@ async function commanderTour() {
     ['认识首页', '首页的“待处理”汇总未读，“全部窗口”列出已添加的窗口。点左上角名称回到首页，右键名称可改名。', '回到首页', () => $('btnHome').click()],
     ['添加窗口', '在“添加窗口”里选谷歌分身，或选择你在用的 AdsPower、比特环境。已有窗口可以直接从侧栏打开。', '查看添加选项', addMenu],
     ['切换工作窗口', '点左侧窗口名称切换当前工作窗口。需要整理时，可以把窗口放进分组；收起分组后仍能看到未读数。', '去看窗口列表', () => $('btnHome').click()],
-    ['使用 Signal 网页桥', '侧栏的 Signal 状态会打开网页桥控制面板。点“Signal 使用引导”查看扫码和启动步骤。', '打开 Signal 控制面板', () => $('signalRow').click()],
+    ['使用 Signal 网页桥', '侧栏的 Signal 状态会打开设置中的账号管理。点“Signal 使用引导”查看扫码和启动步骤。', '打开 Signal 控制面板', () => $('signalRow').click()],
     ['设置与帮助', '点侧栏齿轮打开设置。在“帮助”里可以重看引导，遇到问题可以从设置导出诊断包。', '打开设置', settings],
   ];
   let index = 0;
@@ -1459,6 +1459,49 @@ function maybeNotice(s) {
   setTimeout(tryShow, 2600);
 }
 
+async function signalSettings() {
+  const origin = 'http://127.0.0.1:7790';
+  const box = el('div', { class: 'signal-settings' });
+  const notice = el('p', { role: 'status' });
+  const retry = btn('重新连接', connect);
+  const feedback = el('div', { class: 'signal-feedback' }, notice, retry);
+  box.append(feedback);
+  let frame, timer;
+  function connect() {
+    clearTimeout(timer);
+    frame?.remove();
+    feedback.hidden = false;
+    retry.hidden = true;
+    notice.textContent = '正在连接本机 Signal 面板…';
+    frame = el('iframe', { title: 'Signal 账号管理', hidden: true, referrerpolicy: 'origin',
+      sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox',
+      allow: 'clipboard-write', src: origin + '/?manage=1&embed=cockpit' });
+    box.append(frame);
+    timer = setTimeout(() => {
+      notice.textContent = '尚未连上内置账号管理。请确认本机 Signal 面板已启动并已更新。';
+      retry.hidden = false;
+    }, 7000);
+  }
+  function ready(event) {
+    if (event.origin !== origin || event.source !== frame?.contentWindow || event.data !== 'bt-signal-settings-ready') return;
+    clearTimeout(timer);
+    feedback.hidden = true;
+    frame.hidden = false;
+  }
+  window.addEventListener('message', ready);
+  let result;
+  try {
+    const closed = openModal('设置 · Signal 账号管理', [box], [
+      btn('返回设置', () => closeModal('settings'), 'ghost'), btn('关闭', () => closeModal(null), 'primary')], true);
+    connect();
+    result = await closed;
+  } finally {
+    clearTimeout(timer);
+    window.removeEventListener('message', ready);
+    frame?.remove();
+  }
+  if (result === 'settings') return settings();
+}
 async function settings() {
   const closeAction = el('select', { 'aria-label': '点击关闭按钮时' },
     ...[['ask', '每次询问'], ['tray', '收进托盘'], ['quit', '退出指挥舱']].map(([value, text]) => el('option', { value, text })));
@@ -1503,6 +1546,8 @@ async function settings() {
   compatText();
   const v = await openModal('设置', [
     await versionSection(),
+    el('div', { class: 'set-sec' }, el('h4', { text: 'Signal' }),
+      el('div', { class: 'setrow' }, el('b', { text: '账号管理' }), btn('打开', () => closeModal('signalAccounts')))),
     el('div', { class: 'set-sec' }, el('h4', { text: '帮助' }),
       el('div', { class: 'setrow' }, el('b', { text: '指挥舱使用引导' }), btn('开始引导', () => closeModal('tour'))),
       el('div', { class: 'setrow' }, el('b', { text: '使用须知' }), btn('查看', () => closeModal('notice')),
@@ -1545,6 +1590,7 @@ async function settings() {
       el('div', { class: 'setrow' }, el('b', { text: '导出诊断包' }), btn('导出…', () => closeModal('diag')),
         el('small', { text: '把日志摘要、版本号、各浏览器状态打成一个文件，遇到问题时发给客服。不含密钥、PIN、聊天内容和客户资料。' }))),
   ], [btn('完成', () => closeModal(null), 'primary')], true);
+  if (v === 'signalAccounts') return signalSettings();
   if (v === 'brandName') await editCommanderName();
   else if (v === 'tour') await commanderTour();
   else if (v === 'notice') showNotice(false);
@@ -1676,6 +1722,7 @@ function paintClientButton(s) {
   b.title = rel.ads ? '打开 AdsPower 客户端，在里面改代理和指纹' : '打开比特浏览器，在里面改代理和指纹';
 }
 $('btnCapture').onclick = capture;
+$('signalRow').onclick = signalSettings;
 $('btnSettings').onclick = settings;
 $('btnHealth').onclick = () => healthPanel();
 $('btnTheme').onclick = () => requestTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
