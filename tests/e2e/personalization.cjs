@@ -38,10 +38,16 @@ async function run(){
   }
   await upload(0,()=>document.documentElement.hasAttribute('data-wallpaper'));
   await upload(1,()=>document.documentElement.hasAttribute('data-custom-logo'));
-  await page.getByLabel('显示桌宠').check();await page.getByLabel('用照片生成',{exact:true}).setInputFiles(image);
+  await page.getByLabel('显示桌宠').check();await until(()=>window.petCalls.some(call=>call[0]&&call[4]?.startsWith('data:image/png;')));
+  for(const name of ['柯基','蜜桃兔','奶橘']){
+    await page.getByRole('button',{name,exact:true}).click();
+    await until(name=>window.petCalls.at(-1)?.[1]===name,name);
+  }
+  await page.getByLabel('原图做动效',{exact:true}).setInputFiles(image);
+  await until(()=>!!document.querySelector('[aria-label="我的桌宠"]').value);
   await until(()=>window.petCalls.some(call=>call[0]&&call[4]?.startsWith('data:image/png;')));
   const photoId=await page.getByLabel('我的桌宠').inputValue();
-  await page.getByLabel('用照片配色生成小猫',{exact:true}).setInputFiles(image);
+  await page.getByLabel('照片配色 · 奶橘',{exact:true}).setInputFiles(image);
   await until(id=>document.querySelector('[aria-label="我的桌宠"]').value!==id,photoId);
   const cartoonId=await page.getByLabel('我的桌宠').inputValue();
   const fixture=process.env.BEYOND_TEST_PET_PACK;
@@ -95,6 +101,24 @@ async function run(){
   await page.getByRole('button',{name:'保存',exact:true}).click();await page.locator('#modalRoot').waitFor({state:'hidden'});
   await page.reload();assert.equal(await page.locator('html[data-wallpaper]').count(),1);
   assert.equal(await page.locator('.overview.scene-hidden').count(),1);
+  // Exercise the AI flow without sending a picture or using a paid API.
+  await page.evaluate(()=>document.querySelector('.splash')?.remove());await enter();
+  await page.getByText('用 AI 按照片重绘 Q 版形象').click();
+  await page.evaluate(()=>{
+    const original=window.bt;
+    window.bt=new Proxy({}, {get:(o,k)=>k==='generatePetPortrait'?async(secret,png)=>{
+      if(secret!=='test-only'||!png.startsWith('data:image/png;'))throw Error('missing reference');
+      const img=new Image();img.src='pet-dog.webp';await img.decode();
+      const c=document.createElement('canvas');c.width=c.height=512;c.getContext('2d').drawImage(img,0,0);
+      return {png:c.toDataURL()};
+    }:original[k]});
+  });
+  await page.getByLabel('图像 API 密钥').fill('test-only');
+  await page.getByLabel('AI 参考照片').setInputFiles(image);
+  await page.getByRole('button',{name:'上传并生成'}).click();
+  await page.getByText('已生成，保存即可使用。').waitFor();
+  assert.equal(await page.getByLabel('图像 API 密钥').inputValue(),'');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('cmd:appearance:v1').includes('test-only')),false);
   assert.deepEqual(failures,[]);console.log('PASS: settings entry, wallpaper and derived color, logo, pet, unread, reload, cancellation and reset.');
  }finally{await browser.close();}
 }

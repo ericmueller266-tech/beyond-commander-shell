@@ -210,6 +210,7 @@ internal static partial class Core
             pendingRestore = name; relaunchSoon(); return new { ok = true };
         });
         h("backupOpen", a => { string d = Path.Combine(ROOT, "backups", "daily"); Directory.CreateDirectory(d); openPath(d); return true; });
+        h("generatePetPortrait", a => PetPortrait.Generate(a.Str(0),a.Str(1)));
         h("openPetGallery", a => {
             using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://pets.ydb-qdrant.tech/") { UseShellExecute = true });
             return process != null;

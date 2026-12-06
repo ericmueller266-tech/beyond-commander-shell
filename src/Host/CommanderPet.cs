@@ -28,7 +28,7 @@ internal sealed class CommanderPet : Form
     Bitmap skin;
     PetSurface surface;
     string skinData, nickname = "", speech = "", motion = "";
-    long actionUntil, speechUntil;
+    long actionUntil, speechUntil, nextGreeting;
     int bodySize, phase, lastUnread;
     bool suspended, pressed, dragged, quiet, disposed;
     Point down, origin;
@@ -43,6 +43,9 @@ internal sealed class CommanderPet : Form
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None; SetStyle(ControlStyles.Opaque, true);
         Owner = cockpit; Cursor = Cursors.Hand;
+        var info=new ToolStripMenuItem { Enabled=false };
+        actions.Items.Add(info);
+        actions.Opening += (_,_) => { Age();info.Text=$"{nickname}   饱腹 {memory.Food} · 精力 {memory.Energy}"; };
         actions.Items.Add("摸摸头", null, (_,_) => Interact("pat"));
         actions.Items.Add("喂小鱼", null, (_,_) => Interact("feed"));
         actions.Items.Add("玩毛线球", null, (_,_) => Interact("play"));
@@ -66,7 +69,7 @@ internal sealed class CommanderPet : Form
     public void Configure(string name,int size,bool left,string png,bool quietAlerts)
     {
         nickname=string.IsNullOrWhiteSpace(name)?"小搭档":name[..Math.Min(24,name.Length)];
-        AccessibleName=nickname+" · 指挥舱桌宠"; bodySize=Math.Clamp(size,36,90); quiet=quietAlerts;
+        AccessibleName=nickname+" · 指挥舱桌宠"; bodySize=Math.Clamp(size,36,144); quiet=quietAlerts;
         if(png!=null && skinData!=png){
             Bitmap next=null;
             if(!string.IsNullOrEmpty(png)){
@@ -150,6 +153,14 @@ internal sealed class CommanderPet : Form
             Say("notice","有 "+count+" 条未读，右键可以查看。");
         lastUnread=count;timer.Interval=Now<actionUntil ? 120 : skin!=null ? (memory.Sleeping ? 480 : 180) : memory.Sleeping ? 1100 : 700;RenderPet();
     }
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        if(pressed || memory.Sleeping || Now<nextGreeting || Now<speechUntil)return;
+        nextGreeting=Now+12000;
+        motion="hello";phase=0;actionUntil=Now+1050;
+        timer.Interval=120;RenderPet();
+    }
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);if(e.Button!=MouseButtons.Left)return;
@@ -198,7 +209,7 @@ internal sealed class CommanderPet : Form
         g.TranslateTransform((190-bodySize)/2f,38-jump);g.ScaleTransform(bodySize/100f,bodySize/100f);
         if(skin!=null){
             int row = dragged && pressed ? (Cursor.Position.X < down.X ? 2 : 1) : memory.Sleeping ? 6 :
-                active ? motion switch { "play" => 4, "pat" => 3, "feed" => 8, "notice" => 3, _ => 0 } : 0;
+                active ? motion switch { "play" => 4, "pat" => 3, "feed" => 8, "notice" or "hello" => 3, _ => 0 } : 0;
             int column = phase % 8;
             if(row==0 && skin.Height==1144 && !pressed){
                 Point pointer=PointToClient(Cursor.Position);
