@@ -170,10 +170,15 @@ function mergedTop(s) {
 }
 // 侧栏只在显示的内容真的变了才重建（以前每次状态推送——包括切换窗口、来一条新消息——都整表拆掉重建）。
 // 只是换了选中的窗口：原地改一下高亮。
-let listSig = '', nowSig = '';
+let listSig = '', listQuery = null, nowSig = '', activeRow = null;
+// Reuse account rows while the user narrows and clears the same search.
+const searchRows = new Map();
 const iconSig = i => i ? [i.bg || '', i.text || '', i.img ? i.img.length + ':' + i.img.slice(-32) : ''].join('|') : '';
 function markActive(list, activeId) {
-  for (const n of list.querySelectorAll('.ws[data-tab]')) n.classList.toggle('active', Number(n.dataset.tab) === activeId);
+  if (activeRow && Number(activeRow.dataset.tab) === activeId) return;
+  activeRow?.classList.remove('active');
+  activeRow = Number.isSafeInteger(activeId) ? list.querySelector('.ws[data-tab="' + activeId + '"]') : null;
+  activeRow?.classList.add('active');
 }
 let lockedId, seenUnread = new Map();
 // 侧栏总览仪表：总未读、在线数 / 总数、三路连接灯
@@ -338,30 +343,56 @@ function render(s, selectionOnly = false) {
   document.body.classList.toggle('navmode', !!s.navMode);
   // R47：切到浏览器、顶栏数据还没到时：两排先占好位置（按钮先灰着），数据到了再填，界面不跳
   if (navState && navState.tabId === s.activeId) renderNav(navState); else navPlaceholder(!!s.navMode);
-  const e = s.engines, q = $('search').value.trim().toLowerCase();
+  const e = s.engines;
   renderRest(s, e);  // Report the new host rectangle before rebuilding a long sidebar.
-  const list = $('list');
-  const sig = selectionOnly ? listSig : JSON.stringify([q, s.theme, [...collapsed], !!e.chrome, !!e.ads, !!e.bit, !!e.adsInstalled, !!e.bitInstalled, s.sidebarOrder, s.groups, s.workspaces.map(w => ({ ...w, actualUnread:undefined, icon: iconSig(w.icon) })), s.external]);
-  if (sidebarDrag || sig === listSig) markActive(list, s.activeId);
-  else { listSig = sig; list.replaceChildren(); buildList(s, e, q, list); seenUnread = new Map(s.workspaces.map(w => [w.key, w.unread || 0])); }
+  renderSidebar(s, selectionOnly);
   if (s.activeId !== lockedId) {
     lockedId = s.activeId;
-    const a = list.querySelector('.ws.active');
+    const a = activeRow;
     if (a) { a.classList.add('locking'); setTimeout(() => a.classList.remove('locking'), 320); }
   }
   if (!selectionOnly) { renderDeck(s, e); checkPendingIcon(s); }
 }
-function buildList(s, e, q, list) {
-
-  const groups = s.groups || [], inCustom = w => w.group && groups.some(g => g.id === w.group);
+function renderSidebar(s, sameData = false) {
+  const list = $('list'), q = $('search').value.trim().toLowerCase();
+  const sig = sameData ? listSig : JSON.stringify([s.theme, [...collapsed], s.sidebarOrder, s.groups, s.workspaces.map(w => ({ ...w, actualUnread:undefined, icon: iconSig(w.icon) })), s.external]);
+  if (sidebarDrag || (sig === listSig && q === listQuery)) {
+    markActive(list, s.activeId);
+    return;
+  }
+  if (sig !== listSig) searchRows.clear();
+  const next = document.createDocumentFragment();
+  buildList(s, q, next);
+  list.replaceChildren(next);
+  activeRow = list.querySelector('.ws.active');
+  listSig = sig;
+  listQuery = q;
+  seenUnread = new Map(s.workspaces.map(w => [w.key, w.unread || 0]));
+}
+function buildList(s, q, list) {
+  const groups = s.groups || [], buckets = new Map(groups.map(g => [g.id, []]));
+  const loose = [];
+  for (const w of s.workspaces) (buckets.get(w.group) || loose).push(w);
+  const match = w => matches(q, nm(w), w.name, w.note, w.serial, w.seq, w.remark);
+  function workspaceRow(w) {
+    let node = searchRows.get(w.key);
+    if (!node) { node = row(w); searchRows.set(w.key, node); }
+    else {
+      node.classList.toggle('active', w.state === 'open' && w.tabId === s.activeId);
+      node.classList.remove('fresh');
+    }
+    return node;
+  }
   const sorted = (items, id) => SidebarOrder.ordered(items, s.sidebarOrder?.[id], w => w.key);
   const sumUnread = items => items.reduce((a,w)=>a + (w.unread || 0),0);
   // 自定义分组（谷歌、ADS 都能放；收起来也照样显示未读数）
   for (const g of groups) {
-    const items = s.workspaces.filter(w => w.group === g.id);
-    const sec = group('g:' + g.id, g.name, items.length, sumUnread(items), { custom: g });
+    const items = buckets.get(g.id);
+    const shown = q ? items.filter(match) : items;
+    if (q && !shown.length) continue;
+    const sec = group('g:' + g.id, g.name, shown.length, sumUnread(shown), { custom: g });
     if (!items.length) sec.append(el('p', { class: 'group-empty', text: '把左侧的窗口拖到这里，或者右键窗口 → 移到分组。' }));
-    for (const w of sorted(items, 'g:' + g.id).filter(w => matches(q, nm(w), w.name, w.note, w.serial, w.seq, w.remark))) sec.append(row(w));
+    if (!sec.classList.contains('collapsed')) for (const w of sorted(shown, 'g:' + g.id)) sec.append(workspaceRow(w));
     list.append(sec);
   }
 
@@ -371,20 +402,21 @@ function buildList(s, e, q, list) {
   }
   // R55：没分组的窗口单独成一组“未分组”，固定在最下面（可以收起，收起来也显示未读数）；
   // 组里面仍按谷歌 / ADS / 比特排，拖动排序、拖进别的分组都和以前一样。
-  const loose = s.workspaces.filter(w => !inCustom(w));
-  const looseShown = ['chrome','ads','bit','signal'].map(type => [type, sorted(loose.filter(w=>w.type===type),type)
-      .filter(w=>matches(q,nm(w),w.name,w.note,w.serial,w.seq,w.remark))]).filter(([,rows]) => rows.length);
+  const visibleLoose = q ? loose.filter(match) : loose;
+  const looseShown = ['chrome','ads','bit','signal'].map(type => [type, sorted(visibleLoose.filter(w=>w.type===type),type)]).filter(([,rows]) => rows.length);
   if (looseShown.length) {
-    const box = group('ungrouped', groups.length ? '未分组' : '全部窗口', loose.length, sumUnread(loose), { fixed: true });
-    for (const [type, rows] of looseShown) {
+    const box = group('ungrouped', groups.length ? '未分组' : '全部窗口', visibleLoose.length, sumUnread(visibleLoose), { fixed: true });
+    if (!box.classList.contains('collapsed')) for (const [type, rows] of looseShown) {
       const sec=group(type,'',0,0,{flat:true,accept:type});
-      for (const w of rows) sec.append(row(w));
+      for (const w of rows) sec.append(workspaceRow(w));
       box.append(sec);
     }
     list.append(box);
   }
   for (const x of s.external.filter(x=>matches(q,x.name))) list.append(extRow(x));
-  list.append(el('button', { class: 'add-group', onclick: () => newGroup() }, svg('M12 5v14M5 12h14'), '新建分组'));
+  if (!q) list.append(el('button', { class: 'add-group', onclick: () => newGroup() }, svg('M12 5v14M5 12h14'), '新建分组'));
+  else if (!list.childElementCount) list.append(el('p', { class:'group-empty', role:'status', text:'没有匹配的账号或窗口' }),
+    el('button', {class:'add-group', onclick:clearWorkspaceSearch}, '清除搜索'));
 }
 function renderRest(s, e) {
   // Signal
@@ -428,7 +460,7 @@ function group(id, title, count, unread, opts = {}) {
   const sec = el(opts.flat ? 'div' : 'section', { 'data-section': id, class: (opts.flat ? 'flat-accounts' : 'group') + (shut ? ' collapsed' : '') + (opts.custom ? ' custom' : '') });
   const head = opts.flat ? null : el('button', { class: 'group-head', 'aria-expanded': String(!shut), title: (shut ? '展开' : '收起') + (opts.fixed ? '' : '（拖动分组标题可以调整顺序，或右键 → 上移 / 下移分组）'), draggable: opts.fixed ? null : 'true',
     ondragstart: ev => { if (opts.fixed) return ev.preventDefault(); startSidebarDrag(ev, 'section', id); }, ondragend: endSidebarDrag,
-    onclick: () => { collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id); store.set('cmd:collapsed', [...collapsed]); render(S); },
+    onclick: () => { collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id); store.set('cmd:collapsed', [...collapsed]); renderSidebar(S); },
     oncontextmenu: ev => { ev.preventDefault(); if (!opts.fixed) groupMenu(id, opts.custom); } },
     svg(...I.chev), el('span', { class: 'gname', text: title }), el('span', { class: 'count', text: String(count) }),
     unread > 0 ? el('span', { class: 'group-unread', title: `${unread} 条未读`, text: badgeText(unread) }) : null);
@@ -504,7 +536,7 @@ async function newGroup(moveKey) {
   if (id) status(`已新建分组「${name}」。` + (moveKey ? '' : '把窗口拖进去，或者右键窗口 → 移到分组。'), 'ok');
 }
 async function groupMenu(section, g) {
-  const list = [...$('list').querySelectorAll('.group.custom[data-section]')].map(node => node.dataset.section);
+  const list = SidebarOrder.ordered((S.groups || []).map(g => 'g:' + g.id), S.sidebarOrder?.sections, id => id);
   const i = list.indexOf(section);
   const items = [{ id: 'up', icon: I.up, label: '上移分组', enabled: i > 0 }, { id: 'down', icon: I.down, label: '下移分组', enabled: i >= 0 && i < list.length - 1 }];
   if (g) items.push({ sep: true }, { id: 'rename', icon: I.edit, label: '重命名…' }, { id: 'del', icon: I.trash, label: '删除分组…', danger: true });
@@ -1858,7 +1890,21 @@ function setSideW(w, save = true) {
     if (ev.key === 'ArrowLeft') { ev.preventDefault(); setSideW(cur - 16); } else if (ev.key === 'ArrowRight') { ev.preventDefault(); setSideW(cur + 16); }
   });
 })();
-$('search').addEventListener('input', () => S && render(S));
+function clearWorkspaceSearch() {
+  const input = $('search');
+  input.value = '';
+  if (S) renderSidebar(S, true);
+  input.focus();
+}
+$('search').addEventListener('input', () => { if (S) renderSidebar(S, true); });
+$('search').addEventListener('keydown', ev => {
+  if (!S || S.locked || !$('modalRoot').hidden || !ev.target.value.trim() || ev.isComposing || ev.keyCode === 229 || ev.repeat) return;
+  if (ev.key === 'Escape') { ev.preventDefault(); clearWorkspaceSearch(); return; }
+  if (ev.key !== 'ArrowDown' && ev.key !== 'Enter') return;
+  const rows = $('list').querySelectorAll('.ws');
+  if (ev.key === 'ArrowDown' && rows.length) { ev.preventDefault(); rows[0].focus(); }
+  if (ev.key === 'Enter' && rows.length === 1) { ev.preventDefault(); rows[0].click(); }
+});
 $('wMin').onclick = () => api.win('min');
 $('wMax').onclick = () => api.win('max');
 $('wClose').onclick = askQuit;
