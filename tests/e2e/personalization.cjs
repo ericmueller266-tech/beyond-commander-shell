@@ -127,16 +127,37 @@ async function run(){
   const native=fs.readFileSync(path.resolve(__dirname,'../../src/Core/Core.SignalWallpaper.cs'),'utf8');
   const apply=native.split('const string ApplySignalWallpaper = """')[1].split('""";')[0].trim();
   const chat=await browser.newPage();
-  const markup='<html data-theme="light"><body><div id="app"><main id="thread"><div id="messages"></div></main></div></body></html>';
-  await chat.route('**/*',route=>route.fulfill({body:markup,contentType:'text/html'}));
+  // Load the packaged bridge HTML and styles, with no account scripts or network.
+  const unpack=require(path.join(ui,'fflate.js'));
+  const bundle=fs.readFileSync(path.resolve(ui,'../../../Signal-web/signalwebapp-main.zip'));
+  const files=unpack.unzipSync(bundle,{filter:entry=>entry.name.endsWith('/public/index.html')||entry.name.endsWith('.css')});
+  const base='signalwebapp-main/public/';
+  const markup=Buffer.from(files[base+'index.html']).toString().replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
+  await chat.route('**/*',route=>{
+    const file=new URL(route.request().url()).pathname.slice(1);
+    if(!file)return route.fulfill({body:markup,contentType:'text/html'});
+    const data=files[base+file];
+    return data?route.fulfill({body:Buffer.from(data),contentType:'text/css'}):route.abort();
+  });
   for(const url of ['http://127.0.0.1:7703/','https://example.test/']){
     await chat.goto(url);
     const update=async image=>chat.evaluate('('+apply+').apply(document,'+JSON.stringify(['test',image,52,1.2,1.1,.2,.1])+')');
+    await chat.evaluate(()=>document.documentElement.dataset.theme='light');
+    const original=await chat.locator('#app').evaluate(n=>getComputedStyle(n).backgroundImage);
     await update(previousFrame);
     const hasWall=await chat.locator('#app').evaluate(n=>getComputedStyle(n).backgroundImage.includes('data:image/webp'));
     assert.equal(hasWall,url.startsWith('http://127.'));
+    if(hasWall){
+      for(const theme of ['light','dark']){
+        await chat.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
+        for(const id of ['messages','emptyState','conversationView']){
+          assert.equal(await chat.locator('#'+id).evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
+        }
+      }
+      await chat.evaluate(()=>document.documentElement.dataset.theme='light');
+    }
     await update('');
-    assert.equal(await chat.locator('#app').evaluate(n=>getComputedStyle(n).backgroundImage),'none');
+    assert.equal(await chat.locator('#app').evaluate(n=>getComputedStyle(n).backgroundImage),original);
   }
   await chat.close();
   assert.deepEqual(failures,[]);console.log('PASS: settings entry, wallpaper and derived color, logo, pet, unread, reload, cancellation and reset.');

@@ -402,7 +402,10 @@ internal static partial class Core
             themeAssertAt = Now; var c = themeConn(t);
             if (c != null && c.themeFollowing && c.pages != null) foreach (var sid in c.pages.ToList()) Js.Fire(assertScheme(c, sid));
         }
-        if (!navWanted(t) || away() || appLock.Locked) { navSend(null); return; }
+        if (!navWanted(t) || away() || appLock.Locked) {
+            if (t!=null && !away() && !appLock.Locked && signalFrame!=null) Js.Fire(SyncNativeSignalWallpaper(t));
+            navSend(null); return;
+        }
         if (t.navPolling) return;
         t.navPolling = true;
         bool current() => activeTab() == t && navWanted(t) && !away() && !appLock.Locked;

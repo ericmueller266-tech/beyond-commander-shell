@@ -12,6 +12,29 @@ internal static partial class Core
     static int verifiedPort;
     static long verifyUntil;
 
+    static long nextNativeCheck;
+    static bool nativeCheckBusy;
+
+    // When the user opts out of the shell's tab bar, discover visible Signal
+    // pages on the existing connection without changing the active tab.
+    static async Task SyncNativeSignalWallpaper(Tab tab)
+    {
+        var connection=navConn(tab);
+        if(tab==null || tab.ordinary || connection==null || connection.Closed || signalFrame==null ||
+            nativeCheckBusy || Now<nextNativeCheck)return;
+        nativeCheckBusy=true;nextNativeCheck=Now+3000;
+        try {
+            var pages=J.Get(await connection.Send("Target.getTargets",new {},2000),"targetInfos");
+            foreach(var page in J.Items(pages).Where(navPage)){
+                if(activeTab()!=tab || appLock.Locked || away())break;
+                string url=J.S(page,"url");
+                if(!url.StartsWith("http://127.0.0.1:",StringComparison.Ordinal))continue;
+                await SyncSignalWallpaper(tab,new JsonObject{["active"]=J.S(page,"targetId"),["url"]=url});
+            }
+        }catch{nextNativeCheck=Now+10000;}
+        finally{nativeCheckBusy=false;}
+    }
+
     static bool SetSignalWallpaper(A args)
     {
         string image=args.Str(0);
@@ -21,7 +44,7 @@ internal static partial class Core
         if (image.Length==0 && signalFrame==null) return true;
         signalFrame=new WallpaperFrame(Guid.NewGuid().ToString("N"),image,Math.Clamp(args.Int(1),32,88),
             Math.Clamp(args.N0(2),1,16),Math.Clamp(args.N0(3),1,16),Math.Clamp(args.N0(4),0,16),Math.Clamp(args.N0(5),0,16));
-        nextWallCheck=0;
+        nextWallCheck=nextNativeCheck=0;
         navSoon();
         return true;
     }
@@ -40,7 +63,7 @@ internal static partial class Core
         wallBusy=true;checkedTarget=target;nextWallCheck=Now+2500;
         string documentId=null;
         try {
-            string probe=$"location.origin==='http://127.0.0.1:{url.Port}' && location.pathname==='/' && document.querySelector('#app #thread #messages') && document.querySelector('#conversationList') && document.documentElement.dataset.cockpitWall!=='{frame.Stamp}' ? document : null";
+            string probe=$"location.origin==='http://127.0.0.1:{url.Port}' && location.pathname==='/' && !document.hidden && document.querySelector('#app #thread #messages') && document.querySelector('#conversationList') && document.documentElement.dataset.cockpitWall!=='{frame.Stamp}' ? document : null";
             var state=await navCall(connection,target,"Runtime.evaluate",new {expression=probe},1800);
             documentId=J.Str(J.At(state,"result","objectId"));
             if(string.IsNullOrEmpty(documentId))return;
@@ -51,7 +74,7 @@ internal static partial class Core
                 }
                 verifiedPort=url.Port;verifyUntil=Now+30000;
             }
-            if(activeTab()!=tab || tab.navActive!=target || appLock.Locked || signalFrame!=frame)return;
+            if(activeTab()!=tab || (navWanted(tab) && tab.navActive!=target) || appLock.Locked || signalFrame!=frame)return;
             var arguments=new object[]{new {value=frame.Stamp}, new {value=frame.Image}, new {value=frame.Opacity},
                 new {value=frame.Width}, new {value=frame.Height}, new {value=frame.Left}, new {value=frame.Top}};
             await navCall(connection,target,"Runtime.callFunctionOn",new {
