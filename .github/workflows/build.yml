@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
-  PAYLOAD_REF: 082e25c673e9184c9b7fa32cc891ab58a9b07f79
+  PAYLOAD_REF: 83324802daf0bc296110fabb24711a4b40f00c7c
 
 jobs:
   # 真浏览器里的端到端检查：没通过就不编安装包、不发布
@@ -97,7 +97,7 @@ jobs:
         with:
           dotnet-version: '8.0.408'
       - name: Check login safety decisions and native browser regions
-        run: dotnet run --project tests/devicecheck -c Release
+        run: dotnet run --project tests/devicecheck -c Release -- --inventory
 
       # 弹窗盖着显示区时，别的程序的浏览器窗口自己冒出来也挡不住弹窗（设置页 / 添加窗口被刚打开的浏览器盖住）
       - name: Test dialogs stay above browser windows
@@ -261,6 +261,24 @@ jobs:
           exit 1
 
       # 待审查的 PR：出一个“测试版”（预发布，不算正式版、不会被当成最新版），给人先装上试用；合并前不出正式版
+      - name: Verify latest release and uploaded installer digest
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256).Hash
+          for ($i=0; $i -lt 6; $i++) {
+            $r = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" | ConvertFrom-Json
+            $a = $r.assets | Where-Object name -eq 'BeyondCommander-Setup.exe'
+            if ($r.tag_name -eq "build-$env:GITHUB_RUN_NUMBER" -and !$r.prerelease -and !$r.draft -and $a.digest -eq "sha256:$hash") {
+              Write-Host "Verified $($a.browser_download_url) $($a.size) $hash"
+              exit 0
+            }
+            Start-Sleep -Seconds 5
+          }
+          throw "Could not verify the published installer"
+
       - name: Test build for review
         if: github.event_name == 'pull_request'
         env:

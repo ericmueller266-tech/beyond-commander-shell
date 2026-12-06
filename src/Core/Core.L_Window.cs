@@ -151,6 +151,7 @@ internal static partial class Core
     // ---- 退出
     static void finishExit()
     {
+        SecurityCheck.Cancel();
         markClosing();
         stopBrowserDragGuard();
         // R67 C#：正常退出时窗口都已经关掉了。还有没关掉的（45 秒没关完就直接退的那种）：不再收回指挥舱里跟着一起被销毁，

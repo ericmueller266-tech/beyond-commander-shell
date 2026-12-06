@@ -232,13 +232,15 @@ internal static class ConnectionWatch
             confirm?MessageBoxDefaultButton.Button2:MessageBoxDefaultButton.Button1,confirm?["已核实，继续","退出"]:null);
         return confirm && answer==DialogResult.Yes;
     }
-    internal static bool BeforeAccounts()=>Task.Run(async()=>{
+    internal static bool BeforeAccounts(bool unified=false)=>Task.Run(async()=>{
         var s=await Read();
         foreach(var row in s.rows.Where(r=>r.level>=3)){
+            if(row.level==3 && notified.Contains(row.key))continue;
             notified.Add(row.key);
             if(!Warn(row,true))return false;
         }
-        if(!s.partial)return true;
+        if(Blocked)return false;
+        if(!s.partial||unified)return true;
         partialShown=true;
         return BrandDialog.Show("网络连接检查不完整。请先别登录，核实后再继续。继续可能自动登录已保存的账号。",
             "无法核实网络连接",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2,

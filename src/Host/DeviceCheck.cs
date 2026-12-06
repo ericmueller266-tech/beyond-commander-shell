@@ -111,12 +111,13 @@ internal static class DeviceCheck
         return state != State.Threat || Explain(state,true);
     }).GetAwaiter().GetResult();
 
-    internal static bool BeforeStart() => Task.Run(async () => {
+    internal static bool BeforeStart(bool unified = false) => Task.Run(async () => {
         var state = checkedAt is long time && Environment.TickCount64-time<5000
             ? last : await Query();
         if (pending?.IsCompletedSuccessfully == true && pending.Result == State.Threat)
             state = State.Threat;
         Record(state,"startup");
+        if (unified && state != State.Threat) return !Blocked;
         bool proceed = Explain(state,true);
         if (proceed && state != State.NoActiveReport)
         {

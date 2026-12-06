@@ -150,7 +150,7 @@ internal static partial class Core
 
     static bool deviceBlocked()
     {
-        if (!DeviceCheck.Blocked && !ConnectionWatch.Blocked) return false;
+        if (!SecurityCheck.Blocked) return false;
         toast("本次运行发现过活动威胁，请先别登录。处理后重启指挥舱。", "warn");
         return true;
     }
@@ -191,7 +191,7 @@ internal static partial class Core
         try { System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency; } catch { }
         Regex.CacheSize = 256;
 
-        if (!DeviceCheck.BeforeStart() || !ConnectionWatch.BeforeAccounts()) { singleInstance?.ReleaseMutex(); return; }
+        if (!SecurityCheck.Startup()) { singleInstance?.ReleaseMutex(); return; }
         Js.Init();
         initConfig();
         // 指挥舱风格的系统弹窗：跟着指挥舱的主题、用指挥舱的图标
@@ -215,6 +215,7 @@ internal static partial class Core
         // main.js 加载时就开始的几个循环
         startPoll();
         setInterval(healthSample, 5000);
+        setInterval(() => { if (!quitting && !appLock.Locked) SecurityCheck.Notify(m=>toast(m,"warn")); }, 2000);
         setInterval(() => { if (!quitting) Js.Fire(DeviceCheck.Review(true)); }, 60000);
         setInterval(() => { if (!quitting) Js.Fire(ConnectionWatch.Poll(m=>toast(m,"warn"),()=>appLock.Locked)); }, 15000);
         setTimeout(() => Js.Fire(checkGpuResets()), 60000); setInterval(() => Js.Fire(checkGpuResets()), 600000);
@@ -257,6 +258,8 @@ internal static partial class Core
         }
         log("path check", "root " + (Paths.NON_ASCII.IsMatch(ROOT) ? "cn" : "ascii"), "temp " + (Paths.NON_ASCII.IsMatch(Environment.GetEnvironmentVariable("TEMP") ?? "") ? "cn" : "ascii"));
         // R25：主线程卡住检测（只记日志）：每秒醒一次，醒晚了 2 秒以上记一笔（电脑睡眠醒来也会晚，旁边会有 power suspend / resume）
+        // Offline activation and the pre-start review intentionally wait for user input.
+        stallTick=Now;
         setInterval(() =>
         {
             long now = Now, late = now - stallTick - 1000; stallTick = now;
