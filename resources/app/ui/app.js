@@ -148,7 +148,7 @@ let reportedEpoch, reportedActive;
 function reportHostRect() {
   reportedEpoch = S?.layoutEpoch; reportedActive = S?.activeId ?? null;
   const r = host.getBoundingClientRect();
-  api.hostRect({ x:r.left, y:r.top, w:r.width, h:r.height, epoch:S?.layoutEpoch, activeId:S?.activeId ?? null });
+  api.hostRect({ x:r.left, y:r.top, w:r.width, h:r.height, radius:parseFloat(getComputedStyle(host).borderTopLeftRadius)||0, epoch:S?.layoutEpoch, activeId:S?.activeId ?? null });
 }
 function sendRect() {
   cancelAnimationFrame(rectTimer);
@@ -2028,6 +2028,7 @@ function renderNav(v) {
   const n = $('nav'), on = !!(S && S.navMode && v && v.tabId === S.activeId);
   if (!on) { navPlaceholder(!!(S && S.navMode)); return; }
   n.hidden = false; $('navRow').hidden = false;
+  document.body.classList.toggle('browser-native',!!v.nativeBar);
   // A single local Signal chat needs no second row. Retain the new-tab
   // control in the address bar and restore the strip on other pages.
   document.body.classList.toggle('single-signal',v.tabs?.length===1 &&
@@ -2136,6 +2137,7 @@ $('navTabs').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(
 
 // R47：顶栏数据还没到：先把两排摆出来（按钮灰着、标签行空着），高度和有数据时一样
 function navPlaceholder(on) {
+  document.body.classList.remove('browser-native');
   document.body.classList.remove('single-signal');
   $('nav').hidden = !on; $('navRow').hidden = !on; if (!on) return;
   for (const id of ['navBack', 'navFwd', 'navReload', 'navNew']) $(id).disabled = true;
