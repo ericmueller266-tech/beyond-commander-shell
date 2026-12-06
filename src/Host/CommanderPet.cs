@@ -30,7 +30,7 @@ internal sealed class CommanderPet : Form
     string skinData, nickname = "", speech = "", motion = "";
     long actionUntil, speechUntil;
     int bodySize, phase, lastUnread;
-    bool suspended, pressed, dragged, quiet;
+    bool suspended, pressed, dragged, quiet, disposed;
     Point down, origin;
     static long Now => Environment.TickCount64;
 
@@ -237,7 +237,8 @@ internal sealed class CommanderPet : Form
     }
     protected override void Dispose(bool disposing)
     {
-        if(disposing){
+        if(disposing && !disposed){
+            disposed=true;
             cockpit.LocationChanged-=Follow;cockpit.SizeChanged-=Follow;cockpit.VisibleChanged-=Follow;cockpit.DpiChanged-=DpiChangedWithOwner;
             timer.Dispose();actions.Dispose();skin?.Dispose();surface?.Dispose();
         }
