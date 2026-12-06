@@ -26,6 +26,7 @@ internal sealed class License
     // 是否真的拦。true = 开始拦人：没有有效授权码的，一打开就弹激活窗口。
     // 编进程序里的开关，不是放文件，客户那边改不了、绕不过。要暂时关掉就改回 false 重编。
     public const bool Enforce = true;
+    public const string Generation = "2";
     public static bool Active => Enabled && Enforce;
 
     public sealed class Info
@@ -85,7 +86,7 @@ internal sealed class License
     }
 
     static byte[] PayloadBytes(Info info) =>
-        Encoding.UTF8.GetBytes($"1|{B64U(Encoding.UTF8.GetBytes(info.Name ?? ""))}|{info.Machine ?? ""}|{info.Expiry}|{info.Issued}");
+        Encoding.UTF8.GetBytes($"{Generation}|{B64U(Encoding.UTF8.GetBytes(info.Name ?? ""))}|{info.Machine ?? ""}|{info.Expiry}|{info.Issued}");
 
     // ---- 签发：授权码生成器用（传入私钥 PKCS#8 的字节）
     public static string Sign(Info info, byte[] pkcs8PrivateKey)
@@ -107,7 +108,8 @@ internal sealed class License
     }
 
     // ---- 验证：指挥舱用。通过返回 Info；不通过返回 null 并给出中文原因
-    public static Info Verify(string code, out string reason)
+    public static Info Verify(string code, out string reason) => VerifySigned(code, PublicKeyB64, out reason);
+    internal static Info VerifySigned(string code, string issuerPublicKey, out string reason)
     {
         reason = "";
         if (string.IsNullOrWhiteSpace(code)) { reason = "没有授权码"; return null; }
@@ -122,7 +124,7 @@ internal sealed class License
         try
         {
             using var ec = ECDsa.Create();
-            ec.ImportSubjectPublicKeyInfo(Convert.FromBase64String(PublicKeyB64), out _);
+            ec.ImportSubjectPublicKeyInfo(Convert.FromBase64String(issuerPublicKey), out _);
             ok = ec.VerifyData(payload, sig, HashAlgorithmName.SHA256);
         }
         catch { reason = "授权码无效"; return null; }
@@ -132,13 +134,16 @@ internal sealed class License
         try
         {
             var p = Encoding.UTF8.GetString(payload).Split('|');
-            if (p.Length < 5 || p[0] != "1") { reason = "授权码版本不支持，请让对方用新版生成器重发"; return null; }
+            if (p[0] == "1") { reason = "本次升级需要重新激活，请联系授权方获取新版授权码。"; return null; }
+            if (p.Length != 5 || p[0] != Generation) { reason = "授权码版本不支持，请联系授权方"; return null; }
+            if (!long.TryParse(p[3], out var expiry) || expiry < 0 || expiry > 253402300799L ||
+                !long.TryParse(p[4], out var issued) || issued <= 0) { reason = "授权码日期无效"; return null; }
             info = new Info
             {
                 Name = Encoding.UTF8.GetString(UnB64U(p[1])),
                 Machine = p[2],
-                Expiry = long.TryParse(p[3], out var e) ? e : 0,
-                Issued = long.TryParse(p[4], out var i) ? i : 0,
+                Expiry = expiry,
+                Issued = issued,
             };
         }
         catch { reason = "授权码格式不对"; return null; }

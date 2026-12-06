@@ -208,6 +208,17 @@ internal static partial class Core
             pendingRestore = name; relaunchSoon(); return new { ok = true };
         });
         h("backupOpen", a => { string d = Path.Combine(ROOT, "backups", "daily"); Directory.CreateDirectory(d); openPath(d); return true; });
+        h("openShortcutAppearance", a =>
+        {
+            var script = Path.Combine(ROOT, "Signal-web", "ShortcutAppearance.ps1");
+            if (!File.Exists(script)) return false;
+            var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
+                { UseShellExecute = false, CreateNoWindow = true };
+            foreach (string arg in new[] { "-NoProfile", "-STA", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", script })
+                start.ArgumentList.Add(arg);
+            using var process = System.Diagnostics.Process.Start(start);
+            return process != null;
+        });
         h("exportThemeDiagnostic", a =>
         {
             string file = saveFile("导出主题诊断", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Beyond-theme-diagnostic.json"), "主题诊断", "json");

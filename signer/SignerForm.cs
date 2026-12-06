@@ -20,7 +20,7 @@ internal sealed class SignerForm : Form
 
     public SignerForm()
     {
-        Text = "授权码生成器 · 出海指挥舱";
+        Text = $"授权码生成器 · 出海指挥舱 · 第 {License.Generation} 代";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false;
@@ -82,8 +82,7 @@ internal sealed class SignerForm : Form
         {
             if (!File.Exists(path)) { SetNoKey($"没找到私钥文件。请把「{KeyName}」放到本程序同一个文件夹，或点下面「选择私钥文件…」。"); return; }
             priv = Convert.FromBase64String(File.ReadAllText(path).Trim());
-            // 试签一下，确认私钥能用
-            _ = License.Sign(new License.Info { Name = "test" }, priv);
+            if (License.PublicKeyOf(priv) != License.PublicKeyB64) { SetNoKey("这把私钥与指挥舱不匹配，请选择原配授权私钥。"); return; }
             keyPath = path;
             status.ForeColor = Color.FromArgb(22, 140, 70);
             status.Text = "私钥已加载 ✓（" + Path.GetFileName(path) + "）。生成的授权码对应的公钥请确认已装进指挥舱。";

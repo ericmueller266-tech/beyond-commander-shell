@@ -95,6 +95,7 @@ internal static class Bridge
     captureList: () => call('captureList'), capture: list => call('capture', list),
     pickPath: () => call('pickPath'), setKey: k => call('setKey', k), setRestore: on => call('setRestore', on), noticeSeen: v => call('noticeSeen', Number(v) || 0), setTheme: t => call('setTheme', t), ctxMenu: items => call('ctxMenu', items),
     exportThemeDiagnostic: () => call('exportThemeDiagnostic'), exportConfig: () => call('exportConfig'), importConfig: () => call('importConfig'), openDataPage: () => call('openDataPage'), setEmbedMode: m => call('setEmbedMode', m),
+    openShortcutAppearance: () => call('openShortcutAppearance'),
     themePainted: token => call('themePainted', token),
     hyInstall: () => call('hyInstall'), hyInstallRuntime: () => call('hyInstallRuntime'), hyCancel: () => call('hyCancel'), hyRemove: () => call('hyRemove'),
     setBrowserNotifications: (key, enabled) => call('setBrowserNotifications', key, enabled),
