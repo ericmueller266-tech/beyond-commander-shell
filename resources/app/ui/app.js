@@ -1573,6 +1573,14 @@ async function settings() {
       !relevance(S).bit ? null : el('div', { class: 'setrow' }, el('b', { text: '比特浏览器' }), btn('接口与 Key', () => closeModal('bit')),
         el('small', { text: (S?.engines?.bit ? '已连接（' + (S.engines.bitBase || '') + '）。' : '未连接。') + '默认 127.0.0.1:54345，以比特浏览器“设置 → 本地 API”里显示的为准；随指挥舱自动启动和退出。' })),
       el('div', { class: 'setrow' }, el('b', { text: '重新检测 Chrome、AdsPower、比特浏览器、Signal' }), btn('重新检测', () => closeModal('refresh')), el('small', { text: '刚装好或刚打开它们之后点一下。' }))),
+    el('div', { class: 'set-sec' }, el('h4', {text:'电脑安全'}),
+      el('div',{class:'setrow'},el('b',{text:'登录前检查'}),
+        btn('重新检查',async e=>{
+          const b=e.currentTarget;b.disabled=true;b.textContent='检查中…';
+          try{if(!await api.deviceCheck())throw Error();}
+          catch{status('无法确认防护状态，请先别登录，在 Windows 安全中心检查。','warn');}
+          finally{b.disabled=false;b.textContent='重新检查';}
+        }),el('small',{text:'启动时读取 Defender 的活动威胁和防护状态。仅在本机检查，无法排除未知木马。'}))),
     lockSection(),
     el('div', { class: 'set-sec' }, el('h4', { text: '资料与备份' }),
       el('div', { class: 'setrow' }, el('b', { text: '指挥舱设置' }), el('div', { class: 'btn-row' }, btn('导出…', () => closeModal('export')), btn('导入…', () => closeModal('import'))),

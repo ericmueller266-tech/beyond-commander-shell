@@ -1,5 +1,6 @@
-/* The shell and the Signal viewport sample the same pre-blurred frame. */
+/* Both surfaces use the same sharp frame. */
 html[data-wallpaper] .aurora {
+  filter:none !important;
   background: var(--wall-frame,none) center / 100% 100% no-repeat,var(--g-base);
 }
 html[data-wallpaper] .aurora > i, html[data-wallpaper] .aurora::after,
@@ -16,6 +17,18 @@ html[data-wallpaper] .aurora::before { display:none }
   background:var(--wall-rail);backdrop-filter:none;
 }
 :root[data-wallpaper][data-theme] body .overview::before { background:none }
+:root[data-wallpaper][data-theme] body :is(.overview,.side,.all-clear,.titlebar,.navrow) {
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.48),0 5px 18px rgba(18,34,72,.12);
+}
+:root[data-wallpaper][data-theme] body :is(.titlebar,.navrow) {
+  margin:5px 8px 2px;border-radius:12px;
+}
+:root[data-wallpaper][data-theme] body .navrow::after {display:none}
+:root[data-wallpaper][data-theme] body .scope::before {
+  border:1px solid color-mix(in srgb,var(--g-ink) 50%,transparent);
+  box-shadow:0 0 12px rgba(18,34,72,.16);
+}
+:root[data-wallpaper][data-theme] body :is(.sec-head,.all-clear) {background:var(--wall-rail)}
 :root[data-wallpaper][data-theme] body :is(.home,.side,.titlebar,.navrow) {
   --g-ink-2:color-mix(in srgb,var(--g-ink) 88%,var(--reading-surface));
   --g-ink-3:var(--g-ink-2);--ink-2:var(--g-ink-2);--ink-3:var(--g-ink-2);
