@@ -63,6 +63,8 @@ Console.WriteLine("PASS device status");
         r.CheckFiles(default,_=>{},()=>alarms++);
         if(!r.high||!r.partial||alarms!=1||r.checkedFiles!=1||r.Detail(false).Contains(file))
             throw new Exception("Risk, deduplication or privacy regression");
+        if(!r.StartupSummary().Contains("立即断网")||!r.StartupSummary().Contains(digest))
+            throw new Exception("Startup summary hid the confirmed threat or its evidence");
     }finally{Net.Samples.Remove(digest);File.Delete(file);}
     var psi=SecurityInventory.StartInfo();
     psi.ArgumentList[4]=SecurityInventory.Script[..SecurityInventory.Script.IndexOf("beginPart '运行进程'",StringComparison.Ordinal)] + """
@@ -95,6 +97,8 @@ Console.WriteLine("PASS device status");
         throw new Exception("PowerShell path extraction or missing log handling failed");
     parsed.SetProtection(State.Unknown);
     if(!parsed.Summary.Contains("无法确认"))throw new Exception("Unknown protection not disclosed");
+    if(!parsed.StartupSummary().Contains("missing fixture")||!parsed.StartupSummary().Contains("未能读取"))
+        throw new Exception("Startup summary hid incomplete checks or unavailable protection");
     parsed.SetProtection(State.ProtectionOff);
     if(!parsed.Summary.Contains("未开启"))throw new Exception("Inactive protection not disclosed");
     var persistence=new SecurityReport();

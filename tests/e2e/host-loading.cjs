@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 const path = require('path');
 const UI = path.resolve(process.argv[2]);
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({executablePath: process.env.BEYOND_TEST_BROWSER});
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(() => {
@@ -20,12 +20,62 @@ const UI = path.resolve(process.argv[2]);
       profilesRoot: 'D:\\profiles', activeId: null, hasKey: false, embedding: true, restoreOnStart: true,
     };
     window.__ls = {}; window.__S = S;
-    const fn = (name) => () => Promise.resolve(name === 'state' ? S : null);
+    window.__calls = [];
+    const fn = (name) => (...args) => {
+      if (name === 'select' || name === 'openWs') window.__calls.push([name, ...args]);
+      return Promise.resolve(name === 'state' ? S : null);
+    };
     window.bt = new Proxy({}, { get: (_, k) => (k === 'then' ? undefined : k === 'on' ? (ch, f) => { window.__ls[ch] = f; } : fn(k)) });
   });
   await page.goto('file://' + path.join(UI, 'index.html'));
   await page.waitForTimeout(400);
   const assert = require('node:assert/strict');
+  const search = page.locator('#search');
+  const rows = page.locator('#list .ws');
+  await page.evaluate(() => {
+    const s = window.__S;
+    window.__ls.state({...s, groups:[{id:'g',name:'测试组'}], external:[{id:42,name:'外部窗口',type:'other'}],
+      workspaces:[{...s.workspaces[0],group:'g',unread:2},s.workspaces[1],
+        {key:'chrome:c',type:'chrome',name:'离线窗口',state:'closed'},
+        {key:'chrome:d',type:'chrome',name:'正在载入',state:'starting'}]});
+    window.__tile = document.querySelector('#allTiles .tile');
+  });
+  const group = page.locator('[data-section="g:g"]');
+  await group.locator('.group-head').click();
+  assert.equal(await group.locator('.ws').count(), 0);
+  assert.equal(await group.locator('.group-unread').textContent(), '2');
+  await search.fill('客户');
+  assert.equal(await rows.count(), 2);
+  await search.press('Enter');
+  await search.press('ArrowDown');
+  assert.equal(await rows.first().evaluate(n => n === document.activeElement), true);
+  await search.fill('美国');
+  await search.dispatchEvent('keydown', {key:'Enter', isComposing:true});
+  assert.deepEqual(await page.evaluate(() => window.__calls), []);
+  await search.press('Enter');
+  await search.fill('正在载入');
+  await search.press('Enter');
+  await search.fill('离线窗口');
+  await search.press('Enter');
+  await search.fill('外部窗口');
+  await search.press('Enter');
+  assert.deepEqual(await page.evaluate(() => window.__calls), [['select',1],['openWs','chrome:c'],['select',42]]);
+  await search.fill('无此账号');
+  assert.equal(await rows.count(), 0);
+  await page.getByRole('button', {name:'清除搜索'}).click();
+  assert.equal(await group.locator('.ws').count(), 0);
+  assert.equal(await page.evaluate(() => !!window.__tile && window.__tile === document.querySelector('#allTiles .tile')), true);
+  await search.fill('美国');
+  await page.evaluate(() => {
+    const s = window.__S;
+    window.__ls.state({...s,activeId:1,workspaces:[{...s.workspaces[0],unread:5}, s.workspaces[1]]});
+  });
+  assert.equal(await rows.count(), 1);
+  assert.equal(await rows.first().getAttribute('data-tab'), '1');
+  assert.equal(await rows.first().evaluate(n => n.matches('.active.hot') && n.title.includes('5 条未读')), true);
+  await search.press('Escape');
+  assert.equal(await search.inputValue(), '');
+  await page.evaluate(() => window.__ls.state(window.__S));
   async function rename(value, button) {
     await page.locator('#btnHome').click({button:'right'});
     await page.getByRole('textbox', {name:'指挥舱名称'}).fill(value);

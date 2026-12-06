@@ -184,6 +184,22 @@ internal sealed class SecurityReport
         partial|=state!=DeviceCheck.State.NoActiveReport;
         if(state==DeviceCheck.State.RecentAlert)warnings.Add(device);
     }
+    internal string StartupSummary()
+    {
+        var text=new StringBuilder();
+        if(high)text.AppendLine("请立即断网，用可信手机检查并解除陌生关联设备，再联系管理员处理。");
+        else if(AdmissionIssue is string issue)text.AppendLine(issue);
+        else if(partial || warnings.Count>0)text.AppendLine("请先核实以下结果，再决定是否打开已保存的账号。");
+        else text.AppendLine("可以继续打开指挥舱。已保存的账号可能会自动登录。");
+        var reasons=hits.Concat(warnings).Concat(limits)
+            .Concat(parts.Where(g=>g.Value.limit!=null || !g.Value.complete || g.Value.missed+g.Value.skipped>0)
+                .Select(g=>g.Key+" · "+(g.Value.limit??(!g.Value.complete?"未完成":$"未核实 {g.Value.missed+g.Value.skipped} 项"))))
+            .Distinct().Take(4).ToArray();
+        text.AppendLine().AppendLine(device);
+        foreach(var reason in reasons.Take(3))text.AppendLine(reason);
+        if(reasons.Length>3)text.AppendLine("其余记录见完整报告。");
+        return text.ToString().TrimEnd();
+    }
     internal string Detail(bool privateDetails=true)
     {
         var b=new StringBuilder().AppendLine(Summary).AppendLine($"{started:yyyy-MM-dd HH:mm:ss} 本机时间").AppendLine(device).AppendLine(network);
