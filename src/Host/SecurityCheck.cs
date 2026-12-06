@@ -137,8 +137,10 @@ internal static class SecurityCheck
     {
         readonly bool startup;
         readonly Label heading=new(){Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
+        readonly LinkLabel reportLink=new(){AutoSize=true,Anchor=AnchorStyles.Right,Visible=false};
+        bool expanded,displayedThreat;
         readonly TextBox details=new(){Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,BorderStyle=BorderStyle.None,TabStop=false};
-        readonly CheckBox remember=new(){Dock=DockStyle.Fill,Text="以后不再弹此通知，改为后台排查（高风险仍会提醒）"};
+        readonly CheckBox remember=new(){Dock=DockStyle.Fill,Text="以后直接打开，排查转到后台（账号可能先登录，高风险仍会提醒）"};
         readonly BrandButton ok=new("继续打开",BrandButton.Kind.Primary);
         readonly BrandButton retry=new("重新排查",BrandButton.Kind.Secondary);
         readonly System.Windows.Forms.Timer timer=new(){Interval=250};
@@ -146,6 +148,7 @@ internal static class SecurityCheck
         public CheckWindow(bool startup)
         {
             this.startup=startup;
+            expanded=!startup;
             var p=BrandTheme.P;
             AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
             Text="电脑安全检查 · 出海指挥舱";StartPosition=FormStartPosition.CenterScreen;
@@ -159,6 +162,12 @@ internal static class SecurityCheck
             rows.RowStyles.Add(new RowStyle(SizeType.Absolute,startup?46:12));
             rows.RowStyles.Add(new RowStyle(SizeType.Absolute,46));
             heading.Font=BrandTheme.UiFont(12,FontStyle.Bold);heading.ForeColor=p.Title;
+            var header=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            header.Controls.Add(heading,0,0);header.Controls.Add(reportLink,1,0);
+            reportLink.LinkColor=p.Title;
+            reportLink.Click+=(_,_)=>{expanded=!expanded;ShowReport(current.Result);};
             details.BackColor=p.Field;details.ForeColor=p.FieldText;
             var box=new Panel{Dock=DockStyle.Fill,Padding=new Padding(12),BackColor=p.Field};box.Controls.Add(details);
             var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft,WrapContents=false,Margin=Padding.Empty};
@@ -178,7 +187,7 @@ internal static class SecurityCheck
                 DialogResult=DialogResult.OK;
             };
             retry.Click+=(_,_)=>Start(true);
-            rows.Controls.Add(heading,0,0);rows.Controls.Add(box,0,1);
+            rows.Controls.Add(header,0,0);rows.Controls.Add(box,0,1);
             rows.Controls.Add(remember,0,2);rows.Controls.Add(buttons,0,3);Controls.Add(rows);
             timer.Tick+=(_,_)=>UpdateStatus();
             Shown+=(_,_)=>{BrandTheme.DarkTitleBar(this);Start(false);timer.Start();exit.Focus();};
@@ -187,6 +196,8 @@ internal static class SecurityCheck
         void Start(bool again)
         {
             current=Begin(again);displayed=null;
+            reportLink.Visible=false;
+            heading.ForeColor=BrandTheme.P.Title;
             ok.Enabled=remember.Enabled=retry.Enabled=false;
             details.Text="正在本机只读检查。不会上传报告、停止进程或修改系统防护。\r\n\r\n"+(startup?"排查结束前不会启动账号工作区。":"关闭此窗口后，排查将在后台继续。");
             UpdateStatus();
@@ -194,25 +205,37 @@ internal static class SecurityCheck
         void UpdateStatus()
         {
             if(Threat){heading.ForeColor=BrandTheme.P.Hot;remember.Enabled=false;heading.Text=Blocked?"高风险 · 请立即断网，不要登录":"高风险 · 已选择仅本次使用";}
-            if(!current.IsCompleted){if(!Blocked)heading.Text=phase;return;}
+            if(!current.IsCompleted){if(!Threat)heading.Text=phase;return;}
             if(displayed==current){
+                if(current.IsCompletedSuccessfully && Threat!=displayedThreat)ShowReport(current.Result);
                 if(Blocked){ok.Visible=ok.Enabled=true;ok.Text="仍要使用";}
                 return;
             }
             displayed=current;notified=current;
             retry.Enabled=true;
-            if(!current.IsCompletedSuccessfully){heading.Text="未能完成排查";details.Text="请先别登录，重新排查或联系管理员。";ok.Visible=ok.Enabled=startup||Blocked;ok.Text="仍要使用";return;}
+            if(!current.IsCompletedSuccessfully){if(!Threat)heading.Text="未能完成排查";details.Text="本次排查未完成。请先别登录，重新排查或联系管理员。";ok.Visible=ok.Enabled=startup||Blocked;ok.Text="仍要使用";return;}
             var r=current.Result;
             if(!Threat)heading.Text=r.Summary;
             else alerted=true;
             var issue=r.AdmissionIssue;
-            if(startup&&!Blocked&&issue!=null)heading.Text="暂缓登录 · 请先完成核实";
-            details.Text=(startup&&issue!=null?issue+"\r\n\r\n":startup&&!Blocked?"继续可能自动登录已保存的账号。选择后台排查后，结果出来前就可能登录。\r\n\r\n":"")
-                + r.Detail().ReplaceLineEndings("\r\n");
-            details.Select(0,0);details.ScrollToCaret();
+            if(startup&&!Threat&&issue!=null)heading.Text="暂缓登录 · 请先完成核实";
+            ShowReport(r);
+            reportLink.Visible=startup;
             remember.Enabled=startup&&!Threat&&issue==null;
             ok.Visible=ok.Enabled=startup||Blocked;
             ok.Text=Threat||issue!=null?"仍要使用":r.partial||r.warnings.Count>0?"已核实，继续":"继续打开";
+        }
+        void ShowReport(SecurityReport report)
+        {
+            reportLink.Text=expanded?"返回摘要":"查看完整报告";
+            displayedThreat=Threat;
+            string body=expanded?report.Detail():report.StartupSummary();
+            if(displayedThreat&&!report.high){
+                const string alert="检查完成后发现高风险。请立即断网，用可信手机核查关联设备，并联系管理员。";
+                body=expanded?alert+"\n\n以下为此前完成的检查记录。\n"+body:alert;
+            }
+            details.Text=body.ReplaceLineEndings("\r\n");
+            details.Select(0,0);details.ScrollToCaret();
         }
     }
 }

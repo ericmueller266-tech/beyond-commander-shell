@@ -63,6 +63,8 @@ Console.WriteLine("PASS device status");
         r.CheckFiles(default,_=>{},()=>alarms++);
         if(!r.high||!r.partial||alarms!=1||r.checkedFiles!=1||r.Detail(false).Contains(file))
             throw new Exception("Risk, deduplication or privacy regression");
+        if(!r.StartupSummary().Contains("立即断网")||!r.StartupSummary().Contains(digest))
+            throw new Exception("Startup summary hid the confirmed threat or its evidence");
     }finally{Net.Samples.Remove(digest);File.Delete(file);}
     var psi=SecurityInventory.StartInfo();
     psi.ArgumentList[4]=SecurityInventory.Script[..SecurityInventory.Script.IndexOf("beginPart '运行进程'",StringComparison.Ordinal)] + """
@@ -95,8 +97,19 @@ Console.WriteLine("PASS device status");
         throw new Exception("PowerShell path extraction or missing log handling failed");
     parsed.SetProtection(State.Unknown);
     if(!parsed.Summary.Contains("无法确认"))throw new Exception("Unknown protection not disclosed");
+    if(!parsed.StartupSummary().Contains("missing fixture")||!parsed.StartupSummary().Contains("未能读取"))
+        throw new Exception("Startup summary hid incomplete checks or unavailable protection");
     parsed.SetProtection(State.ProtectionOff);
     if(!parsed.Summary.Contains("未开启"))throw new Exception("Inactive protection not disclosed");
+    foreach(var state in new[]{State.Unknown,State.ProtectionOff}){
+        parsed.SetProtection(state,true);
+        if(!parsed.Summary.Contains("安全中心报告防护正常")||!parsed.partial||parsed.AdmissionIssue==null||
+            parsed.Detail().Contains("请管理员确认本机有可用的杀毒软件"))
+            throw new Exception("Incorrect alternate protection or incomplete inventory guidance");
+        parsed.high=true;
+        if(!parsed.Summary.StartsWith("高风险"))throw new Exception("Alternate protection hid a confirmed threat");
+        parsed.high=false;
+    }
     var persistence=new SecurityReport();
     foreach(var group in new[]{"运行进程","计划任务"}){
         persistence.Add("section",group);
