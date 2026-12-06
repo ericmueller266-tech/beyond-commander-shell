@@ -172,7 +172,7 @@ internal static partial class Core
             return;
         }
         waitOldGuards();
-        if (!DeviceCheck.BeforeStart()) { singleInstance?.ReleaseMutex(); return; }
+        if (!DeviceCheck.BeforeActivation()) { singleInstance?.ReleaseMutex(); return; }
 
         // 授权校验（离线，不连服务器）：没有有效授权就弹激活窗口；用户没激活就关掉 = 退出。
         // 还没配内置公钥时 License.Enabled 为 false，这一步直接放行，不影响开发和自测。
@@ -191,6 +191,7 @@ internal static partial class Core
         try { System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency; } catch { }
         Regex.CacheSize = 256;
 
+        if (!DeviceCheck.BeforeStart()) { singleInstance?.ReleaseMutex(); return; }
         Js.Init();
         initConfig();
         // 指挥舱风格的系统弹窗：跟着指挥舱的主题、用指挥舱的图标

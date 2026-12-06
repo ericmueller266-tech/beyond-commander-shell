@@ -101,8 +101,21 @@ internal static class DeviceCheck
         Log.Write("device-check", DateTimeOffset.UtcNow.ToString("O"),
             typeof(DeviceCheck).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion, phase, state.ToString());
     }
-    internal static bool BeforeStart() => Task.Run(async () => {
+    // Stop an active threat even before offline activation. Defer advisory
+    // prompts until immediately before account services are allowed to start.
+    static long? checkedAt;
+    internal static bool BeforeActivation() => Task.Run(async () => {
         var state = await Query();
+        checkedAt = Environment.TickCount64;
+        Record(state,"pre-activation");
+        return state != State.Threat || Explain(state,true);
+    }).GetAwaiter().GetResult();
+
+    internal static bool BeforeStart() => Task.Run(async () => {
+        var state = checkedAt is long time && Environment.TickCount64-time<5000
+            ? last : await Query();
+        if (pending?.IsCompletedSuccessfully == true && pending.Result == State.Threat)
+            state = State.Threat;
         Record(state,"startup");
         bool proceed = Explain(state,true);
         if (proceed && state != State.NoActiveReport)
