@@ -29,6 +29,44 @@ html[data-wallpaper] .aurora::before { display:none }
   box-shadow:0 0 12px rgba(18,34,72,.16);
 }
 :root[data-wallpaper][data-theme] body :is(.sec-head,.all-clear) {background:var(--wall-rail)}
+#signalPlus { display:none }
+html[data-wallpaper] body.single-signal #navRow { display:none }
+html[data-wallpaper] body.single-signal #signalPlus { display:inline-flex }
+:root[data-wallpaper][data-theme] body:not(.merged) .titlebar {
+  margin:9px 10px 3px 5px;border-radius:9px;
+}
+:root[data-wallpaper][data-theme] body:not(.merged) .main {grid-template-rows:calc(var(--band-h) + 12px) minmax(0,1fr)}
+:root[data-wallpaper][data-theme] body.navmode:not(.merged) .main {grid-template-rows:calc(var(--band-h) + 12px) auto minmax(0,1fr)}
+:root[data-wallpaper][data-theme] body .side {margin-right:5px}
+:root[data-wallpaper][data-theme] body .side .row strong {font-size:15px}
+:root[data-wallpaper][data-theme] body :is(.overview,.side,.all-clear) {
+  border-radius:18px;
+  box-shadow:inset 0 1px 2px #ffffffab,inset 0 0 0 1px #ffffff60,0 6px 18px #192e6024;
+}
+:root[data-wallpaper][data-theme="light"] body {
+  --reading-surface:#edf4ff;
+}
+:root[data-wallpaper][data-theme] body .overview {
+  background:linear-gradient(160deg,#ffffff14,transparent 60%),var(--wall-glass);
+}
+:root[data-wallpaper][data-theme] body :is(.stat,.engine,.winctl button) {
+  background:var(--wall-rail);
+  box-shadow:inset 0 1px 1px #ffffff96,0 3px 12px #192e601a;
+}
+:root[data-wallpaper][data-theme] body .winctl .close:hover {background:#cb384b;color:white}
+:root[data-wallpaper][data-theme] body .scope::before {background:none;border:none;box-shadow:none}
+:root[data-wallpaper][data-theme] body .scope::after {
+  content:"";position:absolute;inset:5%;border-radius:50%;pointer-events:none;
+  border:1.5px solid color-mix(in srgb,var(--g-ink) 65%,transparent);
+  box-shadow:inset 0 0 16px #192e6020,0 0 7px #192e6040;
+}
+:root[data-wallpaper][data-theme] body .scope .arc {opacity:0}
+@media(min-width:1181px) {
+  :root[data-wallpaper][data-theme] body .scope {width:clamp(270px,min(31vw,53vh),480px);margin-right:2vw}
+  :root[data-wallpaper][data-theme] body .scope::after {inset:3%}
+  :root[data-wallpaper][data-theme] body .home {padding:12px 14px 32px 20px}
+  :root[data-wallpaper][data-theme] body .home-in {gap:16px}
+}
 :root[data-wallpaper][data-theme] body :is(.home,.side,.titlebar,.navrow) {
   --g-ink-2:color-mix(in srgb,var(--g-ink) 88%,var(--reading-surface));
   --g-ink-3:var(--g-ink-2);--ink-2:var(--g-ink-2);--ink-3:var(--g-ink-2);

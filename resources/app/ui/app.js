@@ -2028,6 +2028,16 @@ function renderNav(v) {
   const n = $('nav'), on = !!(S && S.navMode && v && v.tabId === S.activeId);
   if (!on) { navPlaceholder(!!(S && S.navMode)); return; }
   n.hidden = false; $('navRow').hidden = false;
+  // A single local Signal chat needs no second row. Retain the new-tab
+  // control in the address bar and restore the strip on other pages.
+  document.body.classList.toggle('single-signal',v.tabs?.length===1 &&
+    /^http:\/\/127\.0\.0\.1:\d+\/\?/.test(v.url||'') &&
+    new URLSearchParams(v.url.split('?')[1]).get('chat')==='1');
+  if(!$('signalPlus')){
+    const plus=$('navNew').cloneNode(true);plus.id='signalPlus';
+    plus.onclick=()=>$('navNew').click();$('navNative').before(plus);
+  }
+  $('signalPlus').disabled=!v.supported;
   $('navBack').disabled = !v.canBack; $('navFwd').disabled = !v.canFwd; $('navReload').disabled = !v.active;
   if (navEditing && (navEditing.tabId !== v.tabId || (v.supported && navEditing.target !== v.active))) $('navAddr').blur();
   $('navAddr').disabled = !navEditing && !(v.supported && v.active);
@@ -2126,6 +2136,7 @@ $('navTabs').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(
 
 // R47：顶栏数据还没到：先把两排摆出来（按钮灰着、标签行空着），高度和有数据时一样
 function navPlaceholder(on) {
+  document.body.classList.remove('single-signal');
   $('nav').hidden = !on; $('navRow').hidden = !on; if (!on) return;
   for (const id of ['navBack', 'navFwd', 'navReload', 'navNew']) $(id).disabled = true;
   $('navAddr').disabled = true;
