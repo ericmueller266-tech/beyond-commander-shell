@@ -31,7 +31,7 @@ Console.WriteLine("PASS device status");
             throw new Exception("Risk, deduplication or privacy regression");
     }finally{Net.Samples.Remove(digest);File.Delete(file);}
     var psi=SecurityInventory.StartInfo();
-    psi.ArgumentList[4]=SecurityInventory.Script[..SecurityInventory.Script.IndexOf("history 'Defender",StringComparison.Ordinal)]
+    psi.ArgumentList[4]=SecurityInventory.Script[..SecurityInventory.Script.IndexOf("Read-CommanderEventLog 'Defender",StringComparison.Ordinal)]
         +"beginPart 'test'\nitem '\"C:\\example name.exe\" -flag' $true\ndonePart";
     using var process=System.Diagnostics.Process.Start(psi);
     var stdout=await process.StandardOutput.ReadToEndAsync();

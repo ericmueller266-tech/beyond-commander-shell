@@ -34,7 +34,7 @@ internal static class SecurityInventory
       if($path -notmatch '^[A-Za-z]:\\[^:\r\n"]+\.(exe|sys|dll|com|scr|ps1|bat|cmd|vbs|js)$' -or $path.Length -gt 2048){$script:miss++;return}
       if($script:seen.Add($path)){emit 'file' $path}
     }
-    function history($name,$channel,$events,$rdp){
+    function Read-CommanderEventLog($name,$channel,$events,$rdp){
       beginPart $name
       try {
         $cfg=[Diagnostics.Eventing.Reader.EventLogConfiguration]::new($channel)
@@ -70,9 +70,9 @@ internal static class SecurityInventory
       }catch{$script:miss++}
       donePart
     }
-    history 'Defender 告警与实时防护关闭' 'Microsoft-Windows-Windows Defender/Operational' 'EventID=1116 or EventID=1118 or EventID=1119 or EventID=5001' $false
-    history '远程桌面登录与重连' 'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational' 'EventID=21 or EventID=25' $true
-    history '新装服务与系统日志清除' 'System' 'EventID=7045 or EventID=104' $false
+    Read-CommanderEventLog 'Defender 告警与实时防护关闭' 'Microsoft-Windows-Windows Defender/Operational' 'EventID=1116 or EventID=1118 or EventID=1119 or EventID=5001' $false
+    Read-CommanderEventLog '远程桌面登录与重连' 'Microsoft-Windows-TerminalServices-LocalSessionManager/Operational' 'EventID=21 or EventID=25' $true
+    Read-CommanderEventLog '新装服务与系统日志清除' 'System' 'EventID=7045 or EventID=104' $false
     beginPart '运行进程'
     $procs=[Diagnostics.Process]::GetProcesses()
     foreach($p in $procs){try{item $p.MainModule.FileName $false}catch{$script:miss++}}
