@@ -1,0 +1,54 @@
+html[data-wallpaper] .aurora {
+  background: var(--user-wall) center var(--user-position,50%) / cover no-repeat;
+}
+html[data-wallpaper] .aurora > i, html[data-wallpaper] .aurora::after,
+html[data-wallpaper] .aurora::before { display:none }
+html[data-wallpaper][data-theme] body .home { background:transparent }
+html[data-wallpaper][data-theme] body :is(.overview,.side,.tile,.all-clear,.unread-item,.sec-head,.titlebar) {
+  background:color-mix(in srgb,var(--reading-surface) var(--user-surface,88%),transparent);
+}
+html[data-wallpaper][data-theme] .sec-head { border-radius:10px; padding:4px 10px }
+html[data-custom-accent][data-theme] {
+  --g-accent:var(--user-light); --g-accent-2:var(--user-light);
+  --g-accent-soft:color-mix(in srgb,var(--g-accent) 15%,transparent);
+  --g-a1:var(--g-accent); --g-a2:var(--g-accent); --g-a3:var(--g-accent);
+  --g-text-grad:linear-gradient(105deg,var(--g-ink),var(--g-accent));
+  --g-line-grad:linear-gradient(90deg,transparent,var(--g-accent),transparent);
+}
+html[data-custom-accent][data-theme=dark] { --g-accent:var(--user-dark); --g-accent-2:var(--user-dark) }
+html[data-custom-accent][data-theme] body :is(.btn.primary,.add) { background:var(--user-light); color:white }
+html[data-custom-accent][data-theme] body .side .ws.active { box-shadow:inset 3px 0 var(--g-accent) }
+html[data-custom-logo][data-theme] { --beyond-mark:var(--user-logo) }
+.appearance-fields { display:grid; gap:14px }
+.appearance-fields fieldset { display:grid; gap:10px; border:1px solid var(--g-edge-2); border-radius:14px; padding:12px 15px; margin:0; min-width:0 }
+.appearance-fields legend { font-weight:650; color:var(--g-ink); padding:0 6px }
+.appearance-fields label,.appearance-actions { display:flex; align-items:center; gap:9px; flex-wrap:wrap }
+.appearance-fields label > span:first-child { min-width:5em }
+.appearance-fields input[type=text] { max-width:14em }
+.appearance-fields .preview { display:flex; align-items:center; gap:12px; min-height:70px; border-radius:10px; padding:10px; background:var(--user-wall,none) center var(--user-position,50%)/cover,var(--g-base) }
+.appearance-fields .preview span { display:inline-flex; gap:8px; align-items:center; padding:7px 12px; border-radius:8px; color:var(--g-ink); background:var(--reading-surface) }
+.appearance-fields .preview i { width:24px; height:24px; background:var(--beyond-mark) center/contain no-repeat }
+.appearance-fields .feedback { margin:0; min-height:1.5em }
+.commander-pet { position:absolute; right:18px; bottom:16px; z-index:3; display:grid; justify-items:end; gap:6px; pointer-events:none }
+.commander-pet.left { left:18px;right:auto;justify-items:start }
+.commander-pet[hidden],.commander-pet [hidden],#home[hidden] ~ .commander-pet,body.locked .commander-pet { display:none }
+.commander-pet button { pointer-events:auto; cursor:pointer }
+.pet-face { position:relative; width:var(--pet-size,54px);height:var(--pet-size,54px);border:1px solid var(--g-edge-2);border-radius:50%; background:var(--reading-surface); box-shadow:var(--g-shadow-sm); font-size:calc(var(--pet-size,54px)*.58);padding:0;line-height:1 }
+.pet-face img { width:100%;height:100%;object-fit:contain;border-radius:inherit }
+.pet-face.attention::after { content:''; background:var(--g-hot); border:2px solid var(--reading-surface); width:9px;height:9px;border-radius:50%;position:absolute;right:0;top:0 }
+.pet-bubble { max-width:min(240px,60vw); border-radius:14px;border:1px solid var(--g-edge-2); padding:10px 12px; background:var(--reading-surface);color:var(--g-ink);box-shadow:var(--g-shadow-sm) }
+.pet-bubble p { margin:0 0 6px }
+@media(prefers-reduced-motion:no-preference){.pet-face:hover { transform:translateY(-2px) }}
+.scene-hidden {display:none!important}
+.scene-switch,.scene-card,.scene-cards {display:flex;align-items:center;gap:8px}
+.scene-switch {grid-column:1/-1;align-self:start;justify-self:start;background:var(--reading-surface);color:var(--g-ink);border-radius:10px;padding:6px 12px}
+.scene-cards {display:grid;gap:6px}
+.scene-card {padding:5px;border-bottom:1px solid var(--g-edge-2)}
+.scene-card label {flex:1}.scene-grip {cursor:grab;padding-inline:4px}
+:root[data-theme] body .home-in.custom-layout {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;align-items:start}
+.custom-layout > * {grid-column:1/-1;min-width:0}
+.custom-layout > .card-half {grid-column:span 1}
+.custom-layout > #homeStart {order:4}
+.custom-layout > .overview.card-half .hero {grid-template-columns:minmax(0,1fr)}
+html[data-quiet-pet] .pet-face.attention::after {display:none}
+@media(max-width:900px){.custom-layout > .card-half {grid-column:1/-1}}

@@ -1553,6 +1553,7 @@ async function settings() {
       el('div', { class: 'setrow' }, el('b', { text: '使用须知' }), btn('查看', () => closeModal('notice')),
         el('small', { text: '指挥舱和其他翻译器的区别、为什么用 AdsPower 和比特做指纹隔离、Signal 怎么用。' }))),
     el('div', { class: 'set-sec' }, el('h4', { text: '外观' }),
+      el('div', { class: 'setrow' }, el('b', { text: '个性化' }), btn('壁纸、标志与桌宠', () => closeModal('personalize'))),
       el('div', { class: 'setrow' }, el('b', { text: '指挥舱名称' }), btn('修改…', () => closeModal('brandName')), el('small', { text: $('commanderName').textContent })),
       el('div', { class: 'setrow' }, el('b', { text: '主题' }), seg, el('small', { text: '记在指挥舱的设置里，重启后不会变回去。' })),
       el('div', { class: 'setrow' }, el('b', { text: '浏览器顶栏' }), btn('导出主题诊断', async () => { try { const r=await api.exportThemeDiagnostic();if(r?.ok)status('主题诊断已导出。','ok');else if(!r?.cancelled)status('主题诊断导出失败。','warn'); }catch{status('主题诊断导出失败。','warn');} }), el('small', { text: '导出最近一次同步结果，排查顶栏颜色未变化的问题。' })),
@@ -1592,6 +1593,7 @@ async function settings() {
   ], [btn('完成', () => closeModal(null), 'primary')], true);
   if (v === 'signalAccounts') return signalSettings();
   if (v === 'brandName') await editCommanderName();
+  if (v === 'personalize') await CommanderAppearance.edit();
   else if (v === 'tour') await commanderTour();
   else if (v === 'notice') showNotice(false);
   else if (v === 'lockSet') lockDialog('set');

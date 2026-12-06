@@ -1023,6 +1023,7 @@ public sealed class AccountTrayBadge : Form {
     [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
     [DllImport("user32")] static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32")] static extern IntPtr GetAncestor(IntPtr window,uint flags);
+    [DllImport("user32")] static extern IntPtr GetWindow(IntPtr window,uint command);
     [DllImport("user32", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr window,StringBuilder name,int length);
     [DllImport("user32")] static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int width,int height,uint flags);
     [DllImport("user32")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -1040,10 +1041,21 @@ public sealed class AccountTrayBadge : Form {
     IntPtr checkedSurface;
     bool isSignalItem;
     Rectangle last;
+    // Explorer can raise its overflow flyout without changing a single icon's bounds.
+    // A visible topmost badge can therefore be completely behind the flyout.
+    static bool CoveredByTray(IntPtr badge, IntPtr tray) {
+        IntPtr above=badge;
+        for(int i=0;i<256;i++) {
+            above=GetWindow(above,3); // GW_HWNDPREV: the next window above us
+            if(above==IntPtr.Zero)return false;
+            if(above==tray)return true;
+        }
+        return false;
+    }
 
     public AccountTrayBadge(int pid,string number) {
         this.pid=pid; this.number=number;
-        FormBorderStyle=FormBorderStyle.None; ShowInTaskbar=false;
+        FormBorderStyle=FormBorderStyle.None; ShowInTaskbar=false; TopMost=true;
         StartPosition=FormStartPosition.Manual; AutoScaleMode=AutoScaleMode.None;
         BackColor=Color.FromArgb(36,78,184); Opacity=0.99; DoubleBuffered=true;
         AccessibleName="Signal #"+number;
@@ -1121,10 +1133,11 @@ public sealed class AccountTrayBadge : Form {
             int height=Math.Min(icon,Math.Max(8,9*scale/96));
             int width=Math.Min(b.right-b.left,Math.Max(height,(number.Length*6+2)*scale/96));
             var rect=new Rectangle(center.X+(icon+1)/2-width,center.Y+(icon+1)/2-height,width,height);
-            if(!Visible || last!=rect) {
+            if(!Visible || last!=rect || CoveredByTray(Handle,surface)) {
                 if(!Visible){Bounds=rect;Show();}
-                SetWindowPos(Handle,new IntPtr(-1),rect.X,rect.Y,rect.Width,rect.Height,0x10);
-                last=rect;
+                // HWND_TOP explicitly raises the existing topmost window within its band.
+                if(SetWindowPos(Handle,IntPtr.Zero,rect.X,rect.Y,rect.Width,rect.Height,0x10))
+                    last=rect;
             }
         } finally { if(previous!=IntPtr.Zero)SetThreadDpiAwarenessContext(previous); }
     }
