@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Host/PetSurface.cs" />
+    <Compile Include="../../src/Native.cs" />
+    <Compile Include="../../src/Modules/DurableFile.cs" />
+    <Compile Include="../../src/Host/CommanderPet.cs" />
+  </ItemGroup>
+</Project>

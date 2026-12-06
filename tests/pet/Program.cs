@@ -1,0 +1,66 @@
+using System.Reflection;
+using System.Text.Json;
+namespace BeyondShell;
+
+internal static class Log { public static void Write(params object[] args) {} }
+
+internal static class Program
+{
+    static void Check(bool condition, string name)
+    {
+        if (!condition) throw new Exception(name);
+        Console.WriteLine("PASS " + name);
+    }
+    static void Invoke(Form pet, string name, params object[] args) =>
+        typeof(CommanderPet).GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic).Invoke(pet,args);
+
+    [STAThread]
+    static void Main()
+    {
+        string path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");
+        try {
+            using var owner=new Form { Size=new Size(820,600), StartPosition=FormStartPosition.Manual, Location=new Point(20,20) };
+            using var page=new Panel { Dock=DockStyle.Fill };
+            owner.Controls.Add(page);owner.Show();
+            using var dock=new Form { FormBorderStyle=FormBorderStyle.None, ShowInTaskbar=false, Bounds=owner.RectangleToScreen(owner.ClientRectangle) };
+            nint active=page.Handle;
+            using var pet=new CommanderPet(owner,path,()=>1,()=>{},()=>active);
+            pet.Configure("栗子",70,false,"",false);
+            Application.DoEvents();
+            Check(pet.Visible && pet.Owner==owner && !pet.ShowInTaskbar,"owned companion over embedded child");
+            Check(pet.LastFramePresented,"Windows accepted the transparent animation surface");
+            var petHandle=pet.Handle;
+            dock.Show(owner);active=dock.Handle;
+            W.SetWindowPos(dock.Handle,0,0,0,0,0,W.SWP.NOMOVE|W.SWP.NOSIZE|W.SWP.NOACTIVATE);
+            W.SetForegroundWindow(dock.Handle);
+            Invoke(pet,"TickPet");
+            Check(pet.Visible && pet.Handle==petHandle,"same companion after switching to docked workspace");
+            bool above=false;
+            for(nint h=W.GetWindow(dock.Handle,W.GW_HWNDPREV);h!=0;h=W.GetWindow(h,W.GW_HWNDPREV))if(h==pet.Handle){above=true;break;}
+            Check(above,"companion above docked browser");
+            dock.Hide();active=page.Handle;
+            var click=new MouseEventArgs(MouseButtons.Left,1,90,75,0);
+            Invoke(pet,"OnMouseDown",click);
+            var original=pet.Location;
+            var cursor=Cursor.Position;
+            // Supply the previous pointer sample without moving the user's cursor.
+            typeof(CommanderPet).GetField("down",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(pet,new Point(cursor.X+110,cursor.Y+75));
+            Invoke(pet,"OnMouseMove",click);Invoke(pet,"OnMouseUp",click);
+            Check(original!=pet.Location,"drag moves the companion");
+            foreach(string action in new[]{"pat","feed","play","rest"})Invoke(pet,"Interact",action);
+            var state=JsonSerializer.Deserialize<CommanderPet.Memory>(File.ReadAllText(path));
+            Check(state.Sleeping && state.Food==81 && state.Energy==68,"feeding, playing and sleep persist");
+            var afterDrag=pet.Location;
+            pet.SuspendPet(true);Check(!pet.Visible,"locked cockpit hides companion");
+            pet.SuspendPet(false);Check(pet.Visible,"unlock restores companion");
+            owner.Hide();Check(!pet.Visible,"tray hides companion");
+            owner.Show();Check(pet.Visible,"restoring owner restores companion");
+            pet.Dispose();
+            using var restored=new CommanderPet(owner,path,()=>0,()=>{},()=>active);
+            restored.Configure("栗子",70,false,"",false);
+            Check(restored.Location==afterDrag,"drag position survives restart");
+            owner.Location=new Point(owner.Left+12,owner.Top+9);
+            Check(restored.Location==new Point(afterDrag.X+12,afterDrag.Y+9),"companion follows owner");
+        }finally { File.Delete(path); }
+    }
+}

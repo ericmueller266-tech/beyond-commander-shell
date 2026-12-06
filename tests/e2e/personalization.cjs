@@ -5,7 +5,7 @@ async function run(){
  const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER || undefined,headless:true});
  try{
   const page=await browser.newPage({viewport:{width:1100,height:850}});page.setDefaultTimeout(6000);
-  await page.addInitScript(()=>{window.bt=new Proxy({}, {get:(o,k)=>k==='on'?()=>{}:()=>Promise.resolve(null)});localStorage.setItem('cmd:theme','light');});
+  await page.addInitScript(()=>{window.petCalls=[];window.bt=new Proxy({}, {get:(o,k)=>k==='configurePet'?async(...args)=>{window.petCalls.push(args);return true;}:k==='on'?()=>{}:()=>Promise.resolve(null)});localStorage.setItem('cmd:theme','light');});
   const failures=[];page.on('pageerror',e=>failures.push(String(e)));
   await page.route('https://beyond.ui/**',async route=>{
     const f=path.basename(new URL(route.request().url()).pathname)||'index.html';
@@ -18,8 +18,11 @@ async function run(){
     await page.locator('#btnSettings').evaluate(n=>n.click());
     await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
   };
-  await enter();
   const image={name:'palette.png',mimeType:'image/png',buffer:fs.readFileSync(path.join(ui,'brand-light.png'))};
+  await page.locator('#btnSettings').evaluate(n=>n.click());
+  await page.locator('.setrow').filter({hasText:'壁纸主题'}).locator('input[type=file]').setInputFiles(image);
+  await page.waitForFunction(()=>JSON.parse(localStorage.getItem('cmd:appearance:v1'))?.wall);
+  await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
   async function upload(index,flag){
     await page.locator('.appearance-fields input[type=file]').nth(index).setInputFiles(image);
     if(flag)await page.waitForFunction(flag);
@@ -27,7 +30,29 @@ async function run(){
   }
   await upload(0,()=>document.documentElement.hasAttribute('data-wallpaper'));
   await upload(1,()=>document.documentElement.hasAttribute('data-custom-logo'));
-  await page.getByLabel('显示桌宠').check();await upload(2,()=>document.querySelector('.pet-face img'));
+  await page.getByLabel('显示桌宠').check();await page.getByLabel('用照片生成',{exact:true}).setInputFiles(image);
+  await page.waitForFunction(()=>window.petCalls.some(call=>call[0]&&call[4]?.startsWith('data:image/png;')));
+  const photoId=await page.getByLabel('我的桌宠').inputValue();
+  await page.getByLabel('用照片配色生成小猫',{exact:true}).setInputFiles(image);
+  await page.waitForFunction(id=>document.querySelector('[aria-label="我的桌宠"]').value!==id,photoId);
+  const cartoonId=await page.getByLabel('我的桌宠').inputValue();
+  const fixture=process.env.BEYOND_TEST_PET_PACK;
+  const real=fixture?fs.readFileSync(fixture):Buffer.from(await page.evaluate(()=>{
+    const atlas=document.createElement('canvas');atlas.width=1536;atlas.height=2288;
+    const ctx=atlas.getContext('2d');
+    for(let row=0;row<11;row++)for(let col=0;col<6;col++){ctx.fillStyle=col%2?'red':'green';ctx.fillRect(192*col+16,208*row+16,40,60);}
+    const image=Uint8Array.from(atob(atlas.toDataURL('image/png').split(',')[1]),c=>c.charCodeAt(0));
+    return [...fflate.zipSync({'sample/pet.json':fflate.strToU8(JSON.stringify({displayName:'Sample',spritesheetPath:'spritesheet.png'})),'sample/spritesheet.png':image})];
+  }));
+  await page.getByLabel('导入宠物包',{exact:true}).setInputFiles({name:'sample.zip',mimeType:'application/zip',buffer:real});
+  await page.waitForFunction(id=>document.querySelector('[aria-label="我的桌宠"]').value!==id,cartoonId);
+  const packId=await page.getByLabel('我的桌宠').inputValue();assert(packId&&packId!==photoId);
+  await page.getByLabel('我的桌宠').selectOption(photoId);
+  await page.getByLabel('名字',{exact:true}).evaluate(n=>n.blur());
+  await page.waitForFunction(()=>document.querySelector('.pet-preview')?.style.backgroundImage.includes('data:image/png'));
+  await page.getByLabel('导入宠物包',{exact:true}).setInputFiles({name:'bad.zip',mimeType:'application/zip',buffer:Buffer.from('broken')});
+  await page.getByText(/桌宠导入失败/).waitFor();
+  assert.equal(await page.getByLabel('我的桌宠').inputValue(),photoId);
   await page.getByLabel('名字',{exact:true}).fill('栗子');
   await page.getByLabel('场景名称',{exact:true}).fill('夜班');
   await page.getByRole('button',{name:'复制为新场景'}).click();
@@ -39,19 +64,19 @@ async function run(){
   const pack=fs.readFileSync(await (await downloading).path());
   const serialized=JSON.parse(pack);assert.equal(serialized.appearance.scenes.active,'夜班');
   assert.deepEqual(Object.keys(serialized).sort(),['appearance','format','version']);
-  await page.getByRole('button',{name:'保存',exact:true}).click();
-  assert(await page.locator('.pet-face').getAttribute('title')==='栗子');
+  await page.getByRole('button',{name:'保存',exact:true}).click();await page.locator('#modalRoot').waitFor({state:'hidden'});
+  await page.waitForFunction(()=>window.petCalls.at(-1)?.[1]==='栗子');
   assert((await page.locator('.aurora').evaluate(n=>getComputedStyle(n).backgroundImage)).includes('data:image/webp'));
-  await page.reload();await page.locator('.pet-face[title="栗子"]').waitFor({state:'attached'});
+  await page.reload();await page.waitForFunction(()=>window.petCalls.some(a=>a[0]&&a[1]==='栗子'&&a[4]?.startsWith('data:image/png')));
+  assert.equal(await page.evaluate(()=>PetLibrary.list().then(a=>a.length)),3);
   assert.equal(await page.locator('.overview.scene-hidden').count(),1);
   assert.equal(await page.locator('#secAll.card-half').count(),1);
   await page.getByLabel('切换工作场景').selectOption('默认');assert.equal(await page.locator('.overview.scene-hidden').count(),0);
   await page.evaluate(()=>{document.querySelector('.splash')?.remove();document.querySelector('#dkUnread b').textContent='7';});
-  await page.locator('.pet-face.attention').waitFor();await page.locator('.pet-face').click();
-  await page.getByText('有 7 条未读消息。').waitFor();
+  assert.equal(await page.locator('.commander-pet,.pet-face').count(),0);
   await enter();await page.getByRole('button',{name:'恢复默认',exact:true}).click();await page.getByRole('button',{name:'取消',exact:true}).click();
   assert(await page.locator('html[data-wallpaper]').count()===1);
-  await enter();await page.getByRole('button',{name:'恢复默认',exact:true}).click();await page.getByRole('button',{name:'保存',exact:true}).click();
+  await enter();await page.getByRole('button',{name:'恢复默认',exact:true}).click();await page.getByRole('button',{name:'保存',exact:true}).click();await page.locator('#modalRoot').waitFor({state:'hidden'});
   await page.reload();assert.equal(await page.locator('html[data-wallpaper],html[data-custom-logo],.pet-face').count(),0);
   await page.evaluate(()=>document.querySelector('.splash')?.remove());await enter();
   const importer=page.locator('input[accept*="application/json"]');
@@ -59,7 +84,7 @@ async function run(){
   await page.getByText(/导入失败/).waitFor();
   await importer.setInputFiles({name:'theme.json',mimeType:'application/json',buffer:pack});
   await page.getByText('已预览导入的主题包，保存后生效。').waitFor();
-  await page.getByRole('button',{name:'保存',exact:true}).click();
+  await page.getByRole('button',{name:'保存',exact:true}).click();await page.locator('#modalRoot').waitFor({state:'hidden'});
   await page.reload();assert.equal(await page.locator('html[data-wallpaper]').count(),1);
   assert.equal(await page.locator('.overview.scene-hidden').count(),1);
   assert.deepEqual(failures,[]);console.log('PASS: settings entry, wallpaper and derived color, logo, pet, unread, reload, cancellation and reset.');

@@ -105,6 +105,8 @@ internal static partial class Core
 
     static void relaunchSoon() => setTimeout(() => { relaunchAfterQuit = true; Js.Fire(shutdown()); }, 600);   // 关掉浏览器、重新打开指挥舱
 
+    static CommanderPet desktopPet;
+
     static void registerIpcMaint()
     {
         h("updatePick", a =>
@@ -208,6 +210,18 @@ internal static partial class Core
             pendingRestore = name; relaunchSoon(); return new { ok = true };
         });
         h("backupOpen", a => { string d = Path.Combine(ROOT, "backups", "daily"); Directory.CreateDirectory(d); openPath(d); return true; });
+        h("openPetGallery", a => {
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://pets.ydb-qdrant.tech/") { UseShellExecute = true });
+            return process != null;
+        });
+        h("configurePet", a => {
+            if (!a.IsTrue(0)) { desktopPet?.Dispose(); desktopPet = null; return true; }
+            desktopPet ??= new CommanderPet(mainWin, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "BeyondCommander", "pet-state.json"), () => unreadTotal, () => select(tabs.FirstOrDefault(t => t.unread > 0)?.id, true, sendSelection), () => activeTab()?.hwnd ?? 0);
+            desktopPet.SuspendPet(appLock?.Locked == true);
+            desktopPet.Configure(a.Str(1), a.Int(2), a.IsTrue(3), a.S(4), a.IsTrue(5));
+            return true;
+        });
         h("openShortcutAppearance", a =>
         {
             var script = Path.Combine(ROOT, "Signal-web", "ShortcutAppearance.ps1");

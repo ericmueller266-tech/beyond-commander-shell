@@ -19,7 +19,7 @@ concurrency:
 
 env:
   # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
-  PAYLOAD_REF: b029bab3c888401967434406a07991a13ab2fc56
+  PAYLOAD_REF: 21fc56bd6c80b544d36b507c88a18a42d7fa30e1
 
 jobs:
   # 真浏览器里的端到端检查：没通过就不编安装包、不发布
@@ -105,6 +105,9 @@ jobs:
           $p = Start-Process dialogcover-out/DialogCoverTest.exe -PassThru -Wait
           Get-Content dialogcover-out/dialogcover-result.txt
           if ($p.ExitCode -ne 0) { throw "dialog cover test failed ($($p.ExitCode))" }
+
+      - name: Test owned pet window, persistence and docked workspaces
+        run: dotnet run --project tests/pet/PetWindowTest.csproj -c Release
 
       # 本机数据加密（Windows DPAPI）：加密、解密、旧版明文兼容、坏文件拒绝
       - name: Test local data encryption
