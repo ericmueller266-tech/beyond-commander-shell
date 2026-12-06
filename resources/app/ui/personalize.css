@@ -30,6 +30,14 @@ html[data-wallpaper] .aurora::before { display:none }
 }
 :root[data-wallpaper][data-theme] body :is(.sec-head,.all-clear) {background:var(--wall-rail)}
 #signalPlus { display:none }
+/* Keep a stable neutral backing while native child windows swap. */
+:root[data-theme] body #host.busy,
+:root[data-theme] body #host.busy.shown {
+  background:var(--reading-canvas);transition:none;
+}
+:root[data-theme] body .ov-top {flex-wrap:wrap;row-gap:10px}
+:root[data-theme] body .ov-top .today {white-space:nowrap;flex-shrink:0}
+:root[data-theme] body .ov-top .engines {max-width:100%;min-width:0}
 /* Match the actual browser region. The outline remains outside its HWND. */
 :root[data-theme] body.navmode:not(.browser-native) #host {
   margin:7px 11px 11px 7px;border-radius:16px;

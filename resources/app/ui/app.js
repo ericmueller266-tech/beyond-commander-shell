@@ -1561,6 +1561,29 @@ async function networkReview() {
     [btn('返回设置',()=>closeModal('back')),btn('刷新',refresh),btn('关闭',()=>closeModal(null),'primary')],true);
   refresh();if(await result==='back')await settings();
 }
+function securityRow(){
+  const info=el('small',{text:'正在读取本次排查状态…'});
+  const restore=btn('恢复启动提示',async()=>{
+    try{if(!await api.securityReset())throw Error();await refresh();}
+    catch{info.textContent='未能恢复启动提示，请重试。';}
+  });
+  restore.hidden=true;
+  const review=btn('查看报告 / 重新排查',async()=>{
+    review.disabled=true;
+    try{if(!await api.securityReport())throw Error();await refresh();}
+    catch{info.textContent='无法打开报告，请先别登录，联系管理员。';}
+    finally{review.disabled=false;}
+  });
+  async function refresh(){
+    try{
+      const r=await api.securityStatus();if(!r)throw Error();
+      restore.hidden=!r.fast;
+      info.textContent=(r.fast?'启动后后台排查':'启动前排查并确认')+' · '+(r.summary||'暂无结果');
+    }catch{info.textContent='安全排查状态未知。';}
+  }
+  refresh();
+  return el('div',{class:'setrow'},el('b',{text:'远控风险排查'}),el('div',{class:'btn-row'},review,restore),info);
+}
 async function settings() {
   const closeAction = el('select', { 'aria-label': '点击关闭按钮时' },
     ...[['ask', '每次询问'], ['tray', '收进托盘'], ['quit', '退出指挥舱']].map(([value, text]) => el('option', { value, text })));
@@ -1633,6 +1656,7 @@ async function settings() {
         el('small', { text: (S?.engines?.bit ? '已连接（' + (S.engines.bitBase || '') + '）。' : '未连接。') + '默认 127.0.0.1:54345，以比特浏览器“设置 → 本地 API”里显示的为准；随指挥舱自动启动和退出。' })),
       el('div', { class: 'setrow' }, el('b', { text: '重新检测 Chrome、AdsPower、比特浏览器、Signal' }), btn('重新检测', () => closeModal('refresh')), el('small', { text: '刚装好或刚打开它们之后点一下。' }))),
     el('div', { class: 'set-sec' }, el('h4', {text:'电脑安全'}),
+      securityRow(),
       el('div',{class:'setrow'},el('b',{text:'外部连接'}),btn('查看连接与例外',()=>closeModal('network')),
         el('small',{text:'核对联网程序、风险地址和本机已确认的代理或超级眼管理端。'})),
       el('div',{class:'setrow'},el('b',{text:'登录前检查'}),
