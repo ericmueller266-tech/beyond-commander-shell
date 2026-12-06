@@ -128,7 +128,7 @@ const CommanderAppearance = (() => {
   },{once:true});
   function apply(p) {
     WorkScenes.apply(p.scenes,switchTo);
-    imageVar('--user-wall',p.wall); imageVar('--user-logo',p.logo);
+    imageVar('--user-logo',p.logo);
     root.toggleAttribute('data-wallpaper',!!p.wall); root.toggleAttribute('data-custom-logo',!!p.logo);
     const c=p.accent || (p.wall && p.sample);
     root.toggleAttribute('data-custom-accent',!!c);
@@ -175,18 +175,24 @@ const CommanderAppearance = (() => {
     const fields=el('div',{class:'appearance-fields'}), feedback=el('p',{class:'feedback',role:'status'});
     const save=btn('保存',async()=>{
       save.disabled=true;
+      fields.inert=true;
+      const ticket=++version;
       try{
         if(selectedAsset&&draft.petSkin&&draft.name.trim()&&selectedAsset.name!==draft.name.trim()){
           selectedAsset={...selectedAsset,name:draft.name.trim()};currentAsset=selectedAsset;
           staged.set(selectedAsset.id,selectedAsset);
         }
         if(staged.size)await PetLibrary.commit(staged.values(),[]);
-        if(!alive)return;
+        if(!alive||ticket!==version)return;
         draft.name=draft.name.trim()||defaults.name;
         localStorage.setItem(key,JSON.stringify(draft));saved=draft;
-        if(removed.size)await PetLibrary.commit([],removed);
         closeModal('save');
-      }catch{feedback.textContent='个性化未保存，本机存储空间不足或不可用。';save.disabled=false;}
+        if(removed.size){
+          try{await PetLibrary.commit([],removed);}
+          catch{status('外观已保存，但旧桌宠移除失败。可再次打开个性化重试。','warn');}
+        }
+      }catch{feedback.textContent='个性化未保存，本机存储空间不足或不可用。';}
+      finally{fields.inert=false;if(alive&&version===ticket)save.disabled=false;}
     },'primary');
     function draw(){
       const group=(title,...children)=>el('div',{class:'set-sec'},el('h4',{text:title}),...children);

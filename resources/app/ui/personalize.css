@@ -16,8 +16,10 @@ html[data-wallpaper] .aurora::before { display:none }
   background:var(--wall-rail);backdrop-filter:none;
 }
 :root[data-wallpaper][data-theme] body .overview::before { background:none }
-:root[data-wallpaper][data-theme] body :is(.sec-head,.overview,.side) {
-  --g-ink-3:var(--g-ink-2);
+:root[data-wallpaper][data-theme] body :is(.home,.side,.titlebar,.navrow) {
+  --g-ink-2:color-mix(in srgb,var(--g-ink) 88%,var(--reading-surface));
+  --g-ink-3:var(--g-ink-2);--ink-2:var(--g-ink-2);--ink-3:var(--g-ink-2);
+  --s-ink-2:var(--g-ink-2);--s-ink-3:var(--g-ink-2);
 }
 :root[data-wallpaper][data-theme] body .sec-head { border-radius:10px;padding:4px 10px }
 :root[data-wallpaper][data-theme] body .appearance-fields .preview {
