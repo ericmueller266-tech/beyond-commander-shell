@@ -498,7 +498,7 @@ function renderAccounts(accounts) {
     badge.textContent = a.starting ? '正在启动' : a.running ? '网页服务已就绪' : a.error ? '启动失败' : a.status === 'connecting' ? '正在连接' : '未启动';
     badge.className = 'badge ' + (a.running ? 'ok' : a.starting ? 'off busy' : a.error ? 'off bad' : 'off');
     replaceIfChanged(card.querySelector('.account-actions'),
-      (a.running ? `<a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">打开聊天</a><button class="ghost" data-stop="${esc(a.name)}">停止账号</button>` : `<button data-start="${esc(a.name)}" ${a.starting ? 'disabled data-unavailable' : ''}>${a.starting ? '启动中，请稍候…' : a.error ? '重试并打开聊天' : '打开聊天'}</button>`) + `<button class="ghost" data-copy="${esc(a.url)}">复制网址</button>`);
+      (a.running ? `<a class="btn" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">打开聊天</a><button class="ghost" data-stop="${esc(a.name)}">停止账号</button>` : `<button data-start="${esc(a.name)}" ${a.starting ? 'disabled data-unavailable' : ''}>${a.starting ? '启动中，请稍候…' : a.error ? '重试并打开聊天' : '打开聊天'}</button>`) + `<button class="ghost" data-copy="${esc(a.url)}">复制网址</button>${/^Account[0-9]+$/.test(a.name) ? `<button class="ghost" data-shortcut="${esc(a.name)}">创建桌面快捷方式</button>` : ''}`);
     replaceIfChanged(card.querySelector('.account-error'), a.error ? `<div class="err">${esc(a.error)}<div>账号数据已保留。处理上述问题后点击「重新启动」，不要重复添加账号。</div></div>` : '');
     const autoCheckbox = card.querySelector('[data-account-auto]'); if (!autoCheckbox.disabled) autoCheckbox.checked = !!a.autoStart;
     const checkbox = card.querySelector('[data-win]'); if (!checkbox.disabled) checkbox.checked = !!a.showWindow;
@@ -593,6 +593,17 @@ $('#list').onclick = async (ev) => {
   const t = ev.target.closest('button,a') || ev.target;
   if(t.dataset.lan) { openLan(t.dataset.lan); return; }
   if(t.dataset.noteRetry) { saveNote(t.dataset.noteRetry); return; }
+  if (t.dataset.shortcut) {
+    const name = t.dataset.shortcut;
+    return run(async () => {
+      const result = await api('/api/desktop-shortcut', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({name})});
+      const notice = '已在 Windows 桌面创建「' + result.fileName + '」。双击即可打开此账号的 Signal 桌面端。'
+        + (result.usesPanelProxy ? ' 独立打开时请核对网络设置，面板配置的代理仅随面板启动生效。' : '');
+      accountNotices.set(name, notice);
+      const card = accountCards.get(name);
+      if (card) card.querySelector('.account-notice').textContent = notice;
+    }, name);
+  }
   if (t.dataset.copy) { navigator.clipboard.writeText(t.dataset.copy).then(() => { t.textContent = '已复制'; }).catch(() => show(new Error('复制失败，请在账号设置中手动复制网址'))); return; }
   if (t.dataset.del) {
     const name = t.dataset.del;
