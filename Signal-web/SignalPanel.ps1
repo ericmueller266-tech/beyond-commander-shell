@@ -717,6 +717,62 @@ try {
         Save-Accounts $items
         return "Account$n"
     }
+    function Initialize-DesktopShortcut {
+        if ('Beyond.SignalDesktopLink' -as [type]) { return }
+        Add-Type -Language CSharp -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+namespace Beyond {
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    class ShellLinkObject { }
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, IntPtr data, uint flags);
+        void GetIDList(out IntPtr pidl);
+        void SetIDList(IntPtr pidl);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder value, int size);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string value);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder value, int size);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string value);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder value, int size);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string value);
+        void GetHotkey(out short key);
+        void SetHotkey(short key);
+        void GetShowCmd(out int cmd);
+        void SetShowCmd(int cmd);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+        void Resolve(IntPtr window, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+    }
+    public static class SignalDesktopLink {
+        public static string Description(string file) {
+            var link = (IShellLinkW)new ShellLinkObject();
+            try {
+                ((IPersistFile)link).Load(file, 0);
+                var value = new StringBuilder(260);
+                link.GetDescription(value, value.Capacity);
+                return value.ToString();
+            } finally { Marshal.FinalReleaseComObject(link); }
+        }
+        public static void Write(string file, string target, string arguments, string description) {
+            var link = (IShellLinkW)new ShellLinkObject();
+            try {
+                link.SetPath(target);
+                link.SetArguments(arguments);
+                link.SetWorkingDirectory(System.IO.Path.GetDirectoryName(target));
+                link.SetIconLocation(target, 0);
+                link.SetDescription(description);
+                ((IPersistFile)link).Save(file, true);
+            } finally { Marshal.FinalReleaseComObject(link); }
+        }
+    }
+}
+'@
+    }
     function Save-DesktopShortcut($account, [string]$desktop, [switch]$UpdateExisting) {
         $name = [string]$account.name
         if ($name -cnotmatch '^Account[0-9]+$') { throw '请选择已有的多开账号' }
@@ -725,9 +781,9 @@ try {
         $path = Join-Path $desktop $fileName
         $exists = [IO.File]::Exists($path)
         if ($UpdateExisting -and !$exists) { return }
-        $marker = "Signal Desktop · $name · 出海指挥舱"
-        $shell = New-Object -ComObject WScript.Shell
-        if ($exists -and $shell.CreateShortcut($path).Description -cne $marker) {
+        $marker = "BeyondCommander Signal Desktop - $name"
+        Initialize-DesktopShortcut
+        if ($exists -and [Beyond.SignalDesktopLink]::Description($path) -cne $marker) {
             if ($UpdateExisting) { return }
             throw "桌面已有同名快捷方式，请先重命名：$fileName"
         }
@@ -742,13 +798,8 @@ try {
         }
         $temp = Join-Path $desktop ('.signal-' + [guid]::NewGuid().ToString('N') + '.lnk')
         try {
-            $link = $shell.CreateShortcut($temp)
-            $link.TargetPath = $exe
-            $link.Arguments = '--user-data-dir=' + (Quote-WindowsArgument $dir)
-            $link.WorkingDirectory = [IO.Path]::GetDirectoryName($exe)
-            $link.IconLocation = $exe + ',0'
-            $link.Description = $marker
-            $link.Save()
+            $arguments = '--user-data-dir=' + (Quote-WindowsArgument $dir)
+            [Beyond.SignalDesktopLink]::Write($temp,$exe,$arguments,$marker)
             if ($exists) { [IO.File]::Replace($temp,$path,[Management.Automation.Language.NullString]::Value) }
             else { [IO.File]::Move($temp,$path) }
         } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
