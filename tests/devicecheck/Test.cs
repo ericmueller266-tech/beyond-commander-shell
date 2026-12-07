@@ -16,6 +16,28 @@ Check(State.NoActiveReport,quick:-1,full:7);
 Check(State.NoActiveReport);
 Console.WriteLine("PASS device status");
 {
+    var now=DateTimeOffset.Now;
+    var watch=new DesktopSession();
+    foreach(bool remoteLogin in new[]{false,true}){
+        var ordinary=DesktopSession.Classify(false,remoteLogin);
+        if(ordinary!=(remoteLogin?DesktopSession.Mode.RemoteLogin:DesktopSession.Mode.NoSignal))
+            throw new Exception("Remote login classification");
+        watch.Update(ordinary,now);
+        if(watch.TakeNotice()!=null)throw new Exception("Ordinary session reported as shared");
+        watch.Update(DesktopSession.Classify(true,remoteLogin),now);
+        if(watch.TakeNotice()!=DesktopSession.SharedMessage)throw new Exception("Missing active sharing notice");
+        watch.Update(DesktopSession.Mode.Unavailable,now);
+        watch.Update(DesktopSession.Mode.Shared,now);
+        if(watch.TakeNotice()!=null)throw new Exception("Repeated notice for uninterrupted sharing");
+    }
+    watch.Update(DesktopSession.Mode.NoSignal,now);
+    watch.Update(DesktopSession.Mode.Shared,now);
+    watch.Update(DesktopSession.Mode.NoSignal,now);
+    if(watch.TakeNotice(true)!=null || watch.TakeNotice()?.Contains("曾被远程")!=true || watch.TakeNotice()!=null)
+        throw new Exception("Sharing during lock must produce one historical notice after unlock");
+    Console.WriteLine("PASS desktop sharing, remote login, repeated and ended sessions; Windows reports "+DesktopSession.Read());
+}
+{
     var consent=new RiskConsent();
     if(consent.Confirm(true,_=>false)||consent.Confirm(true,step=>step==1)||consent.Accepted(true))
         throw new Exception("Cancelled threat confirmation was accepted");

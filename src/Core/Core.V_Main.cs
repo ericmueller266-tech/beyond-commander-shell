@@ -180,7 +180,7 @@ internal static partial class Core
             return;
         }
         DeviceCheck.BeforeActivation(true);
-        bool reviewedBeforeActivation=DeviceCheck.Blocked;
+        bool reviewedBeforeActivation=DeviceCheck.Blocked || DesktopSession.Current.Refresh()==DesktopSession.Mode.Shared;
         if (reviewedBeforeActivation && !SecurityCheck.Startup()) { singleInstance?.ReleaseMutex(); return; }
 
         // 授权校验（离线，不连服务器）：没有有效授权就弹激活窗口；用户没激活就关掉 = 退出。
@@ -224,7 +224,11 @@ internal static partial class Core
         // main.js 加载时就开始的几个循环
         startPoll();
         setInterval(healthSample, 5000);
-        setInterval(() => { if (!quitting && !appLock.Locked) SecurityCheck.Notify(m=>toast(m,"warn")); }, 2000);
+        setInterval(() => {
+            if (quitting) return;
+            DesktopSession.Current.Refresh();
+            if (!appLock.Locked) SecurityCheck.Notify(m=>toast(m,"warn"));
+        }, 2000);
         setInterval(() => { if (!quitting) Js.Fire(DeviceCheck.Review(true)); }, 60000);
         setInterval(() => { if (!quitting) Js.Fire(ConnectionWatch.Poll(m=>toast(m,"warn"),()=>appLock.Locked)); }, 15000);
         setTimeout(() => Js.Fire(checkGpuResets()), 60000); setInterval(() => Js.Fire(checkGpuResets()), 600000);

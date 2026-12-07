@@ -10,6 +10,7 @@
   <ItemGroup><Compile Include="../../src/Host/BrowserRegion.cs" Link="BrowserRegion.cs" /></ItemGroup>
   <ItemGroup>
     <Compile Include="../../src/Host/ConnectionWatch.cs" Link="ConnectionWatch.cs" />
+    <Compile Include="../../src/Host/DesktopSession.cs" Link="DesktopSession.cs" />
     <Compile Include="../../src/Host/SecurityInventory.cs" Link="SecurityInventory.cs" />
     <Compile Include="../../src/Host/SecurityReport.cs" Link="SecurityReport.cs" />
     <Compile Include="../../src/Host/TrustedUi.cs" Link="TrustedUi.cs" />
