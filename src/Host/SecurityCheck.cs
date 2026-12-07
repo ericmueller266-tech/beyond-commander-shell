@@ -77,7 +77,7 @@ internal static class SecurityCheck
             bool network=ConnectionWatch.BeforeAccounts(true);
             return device && network && !Threat;
         }
-        if(fast && QuickReview()){Begin();return true;}
+        if(fast && QuickReview() && DesktopSession.Current.Refresh()!=DesktopSession.Mode.Shared){Begin();return true;}
         // Keep pre-WebView2 dialogs on their own STA.
         bool yes=false;
         var thread=new Thread(()=>{
@@ -117,12 +117,18 @@ internal static class SecurityCheck
         try{using var f=new CheckWindow(false); f.ShowDialog(owner);return true;}
         finally{reviewing=false;}
     }
+    static bool showingSessionNotice;
     internal static void Notify(Action<string> hint)
     {
-        if(reviewing)return;
+        if(reviewing || showingSessionNotice)return;
         if(Blocked&&!alerted){
             alerted=true;
             BrandDialog.Show("发现活动威胁或已知恶意样本。请立即断网，停止登录，用可信手机解除这台电脑的关联。现有会话未自动断开。可以在设置 → 电脑安全的排查报告中查看证据或选择仅本次使用。","高风险 · 暂停新开工作区",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }
+        if(DesktopSession.Current.TakeNotice() is string notice){
+            showingSessionNotice=true;
+            try{BrandDialog.Show(notice,"Windows 远程会话提醒 · "+DateTime.Now.ToString("HH:mm"),MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+            finally{showingSessionNotice=false;}
         }
         var current=task;
         if(current==null||current==notified||!current.IsCompleted)return;
@@ -137,6 +143,8 @@ internal static class SecurityCheck
     {
         readonly bool startup;
         readonly Label heading=new(){Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
+        readonly Label session=new(){AutoSize=true,Anchor=AnchorStyles.Left|AnchorStyles.Right,Padding=new Padding(0,0,0,8)};
+        DesktopSession.Mode? displayedSession;
         readonly LinkLabel reportLink=new(){AutoSize=true,Anchor=AnchorStyles.Right,Visible=false};
         bool expanded,displayedThreat;
         readonly TextBox details=new(){Dock=DockStyle.Fill,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical,BorderStyle=BorderStyle.None,TabStop=false};
@@ -155,9 +163,10 @@ internal static class SecurityCheck
             FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;MinimizeBox=false;
             BackColor=p.Top;ForeColor=p.Text;Font=BrandTheme.UiFont(10);ClientSize=new Size(610,430);
             if(BrandTheme.AppIcon!=null)Icon=BrandTheme.AppIcon;
-            var rows=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(18,8,18,12)};
+            var rows=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=5,Padding=new Padding(18,8,18,12)};
             rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
             rows.RowStyles.Add(new RowStyle(SizeType.Absolute,50));
+            rows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             rows.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             rows.RowStyles.Add(new RowStyle(SizeType.Absolute,startup?46:12));
             rows.RowStyles.Add(new RowStyle(SizeType.Absolute,46));
@@ -184,11 +193,12 @@ internal static class SecurityCheck
                 bool overrideNeeded=confirmed||!current.IsCompletedSuccessfully||current.Result.AdmissionIssue!=null;
                 if(overrideNeeded && !ConfirmRisk(confirmed))return;
                 if(!overrideNeeded && remember.Checked&&!Remember())BrandDialog.Show("偏好未能保存，下次仍会显示通知。","电脑安全检查");
+                if(displayedSession==DesktopSession.Mode.Shared)DesktopSession.Current.TakeNotice(onlyIfCurrentlyShared:true);
                 DialogResult=DialogResult.OK;
             };
             retry.Click+=(_,_)=>Start(true);
-            rows.Controls.Add(header,0,0);rows.Controls.Add(box,0,1);
-            rows.Controls.Add(remember,0,2);rows.Controls.Add(buttons,0,3);Controls.Add(rows);
+            rows.Controls.Add(header,0,0);rows.Controls.Add(session,0,1);rows.Controls.Add(box,0,2);
+            rows.Controls.Add(remember,0,3);rows.Controls.Add(buttons,0,4);Controls.Add(rows);
             timer.Tick+=(_,_)=>UpdateStatus();
             Shown+=(_,_)=>{BrandTheme.DarkTitleBar(this);Start(false);timer.Start();exit.Focus();};
             FormClosed+=(_,_)=>{timer.Dispose();if(startup&&DialogResult!=DialogResult.OK)Cancel();};
@@ -204,6 +214,12 @@ internal static class SecurityCheck
         }
         void UpdateStatus()
         {
+            var mode=DesktopSession.Current.Refresh();
+            if(displayedSession!=mode){
+                displayedSession=mode;
+                session.Text=DesktopSession.Describe(mode);
+                session.ForeColor=mode==DesktopSession.Mode.Shared?BrandTheme.P.Hot:BrandTheme.P.FieldText;
+            }
             if(Threat){heading.ForeColor=BrandTheme.P.Hot;remember.Enabled=false;heading.Text=Blocked?"高风险 · 请立即断网，不要登录":"高风险 · 已选择仅本次使用";}
             if(!current.IsCompleted){if(!Threat)heading.Text=phase;return;}
             if(displayed==current){
