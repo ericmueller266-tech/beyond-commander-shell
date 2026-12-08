@@ -83,7 +83,7 @@ jobs:
       # 客户跟进防丢：换编号自动合并、同名旧记录提示合并、找回记录（回收站），合并不覆盖
       - name: Follow-up records are never lost
         run: |
-          node tests/crm-no-loss.cjs payload/resources/app/patch
+          node tests/e2e/crm-store.cjs payload/resources/app/patch
           node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject
 
       - name: Microsoft translation asks before switching to Google
