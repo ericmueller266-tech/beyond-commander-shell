@@ -103,6 +103,7 @@ internal static class Bridge
     syncCommanderName: name => call('syncCommanderName', name),
     aiScanChannels: () => call('aiScanChannels'),
     aiKeys: () => call('aiKeys'),
+    chromeShortcut: name => call('chromeShortcut', name),
     aiKeySave: record => call('aiKeySave', record),
     aiKeyRemove: id => call('aiKeyRemove', id),
     aiKeysImport: () => call('aiKeysImport'),

@@ -532,6 +532,8 @@ begin
   DeleteFile(App + '\commander.1.log');
   DeleteFile(App + '\Signal-web\signal-update-report.txt');
   DelTree(App + '\chrome_profiles', True, True, True);
+  // 谷歌分身已经删了：在指挥舱里建的分身桌面快捷方式（“名称 - 谷歌分身”）也删掉，免得留下打不开的图标
+  DelTree(ExpandConstant('{userdesktop}') + '\* - 谷歌分身.lnk', False, True, False);
   DelTree(App + '\backups', True, True, True);
   DelTree(App + '\patch-data', True, True, True);
   DelTree(App + '\LocalHY', True, True, True);
@@ -551,7 +553,8 @@ begin
     if not UninstallSilent() then
       DeleteUserData := MsgBox('要不要连你的资料一起删掉？' + #13#10 +
         '（设置、谷歌分身的登录状态和网页数据、客户跟进、备份、日志、自定义名称和图标、桌宠）' + #13#10#13#10 +
-        '点“否”会留在 ' + App + ' 里，以后重新安装还能接着用。',
+        '点“否”会留在 ' + App + ' 里，以后重新安装还能接着用；' + #13#10 +
+        '在指挥舱里给谷歌分身建的桌面快捷方式也照样能直接用 Chrome 打开分身。',
         mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
   end
   else if CurUninstallStep = usPostUninstall then

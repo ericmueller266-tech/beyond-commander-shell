@@ -146,7 +146,7 @@ internal static partial class Core
 
     static void registerIpc()
     {
-        registerIpc1(); registerIpc2(); registerIpcTheme(); registerIpcMaint(); registerIpcMenu(); registerIpcAiScan();
+        registerIpc1(); registerIpc2(); registerIpcTheme(); registerIpcMaint(); registerIpcMenu(); registerIpcAiScan(); registerIpcShortcut();
     }
 
     public static void Start(string[] args)
