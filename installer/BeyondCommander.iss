@@ -528,6 +528,7 @@ begin
   DeleteFile(App + '\crm-hub.json.bak');
   DeleteFile(App + '\ai-keys.json');
   DeleteFile(App + '\ai-keys.json.bak');
+  DeleteFile(App + '\ai-keys-signal.json');
   DeleteFile(App + '\commander.log');
   DeleteFile(App + '\commander.1.log');
   DeleteFile(App + '\Signal-web\signal-update-report.txt');

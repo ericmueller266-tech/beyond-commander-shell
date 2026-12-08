@@ -17,13 +17,13 @@ internal static partial class Core
         h("aiKeys", _ => AiKeys.Masked());
         h("aiKeySave", a =>
         {
-            try { string id = AiKeys.Save(a[0]); refreshSharedKeys(); log("ai key saved"); return (object)new { ok = true, id }; }
+            try { string id = AiKeys.Save(a[0]); refreshSharedKeys(); log("ai key saved"); Js.Fire(syncSignalKeys("save")); return (object)new { ok = true, id }; }
             catch (Exception e) { return new { ok = false, error = e.Message }; }
         });
-        h("aiKeyRemove", a => { AiKeys.Remove(a.Str(0)); refreshSharedKeys(); log("ai key removed"); return true; });
+        h("aiKeyRemove", a => { AiKeys.Remove(a.Str(0)); refreshSharedKeys(); log("ai key removed"); Js.Fire(syncSignalKeys("remove")); return true; });
         h("aiKeysImport", _ =>
         {
-            try { int added = AiKeys.ImportFromEnvironments(); if (added > 0) refreshSharedKeys(); return (object)new { ok = true, added }; }
+            try { int added = AiKeys.ImportFromEnvironments(); if (added > 0) { refreshSharedKeys(); Js.Fire(syncSignalKeys("import")); } return (object)new { ok = true, added }; }
             catch (Exception e) { log("ai keys import", e.GetType().Name); return new { ok = false, added = 0 }; }
         });
 

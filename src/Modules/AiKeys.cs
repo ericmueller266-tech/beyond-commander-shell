@@ -131,7 +131,7 @@ internal static class AiKeys
     }
 
     // 统一密钥在翻译设置里的样子：自定义接口用一个固定的 custom:<uuid> 通道（由统一密钥的 id 算出来，每次一样）
-    static string ProfileId(JsonObject r)
+    internal static string ProfileId(JsonObject r)
     {
         if (J.S(r, "provider") != "custom") return J.S(r, "provider");
         var h = SHA256.HashData(Encoding.UTF8.GetBytes(J.S(r, "id"))).AsSpan(0, 16).ToArray();
@@ -142,6 +142,19 @@ internal static class AiKeys
         CustomId.IsMatch(profileId) && globals.Any(r => ProfileId(r) == profileId);
 
     // 读：把统一密钥叠加到环境自己的翻译设置上（不改存着的那份）
+    // Signal 网页端的“统一通道库”里放的样子（name 最多 60 字）
+    internal static JsonObject LibraryProfile(JsonObject g)
+    {
+        string name = "指挥舱 · " + J.S(g, "name");
+        bool custom = J.S(g, "provider") == "custom";
+        return new JsonObject
+        {
+            ["name"] = name.Length > 60 ? name[..60] : name, ["key"] = J.S(g, "key"), ["model"] = J.S(g, "model"),
+            ["apiFormat"] = custom ? J.S(g, "apiFormat") : "chat", ["baseUrl"] = custom ? J.S(g, "baseUrl") : "",
+            ["addressMode"] = "auto", ["authMode"] = "auto",
+        };
+    }
+
     public static JsonNode Overlay(JsonNode stored)
     {
         var globals = All();
