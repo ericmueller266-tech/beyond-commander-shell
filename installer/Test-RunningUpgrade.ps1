@@ -40,10 +40,19 @@ try {
     } finally { $held.Dispose() }
     # The overlay install below must now succeed once the handle is released.
     $storage = Join-Path $root 'storage'
-    $data = Join-Path $root 'data'
+    $data = Join-Path $root '账号 data'
     foreach ($path in $storage,$data,$settings) { [void][IO.Directory]::CreateDirectory($path) }
     @{version=1;root=$storage;dataRoot=$data} | ConvertTo-Json | Set-Content (Join-Path $settings 'storage-location.json') -Encoding utf8
-    $oldCode = [IO.File]::ReadAllText($scriptPath).Replace("panelBuild = 'signal-panel-media18'","panelBuild = 'old-panel-fixture'")
+    # Stand-in desktop executable records exactly which profile Explorer opens after uninstall.
+    $probeDir = Join-Path $env:LOCALAPPDATA 'Programs\signal-desktop'
+    $probe = Join-Path $probeDir 'Signal.exe'
+    if (Test-Path -LiteralPath $probe) { throw 'Desktop executable fixture already exists' }
+    [void][IO.Directory]::CreateDirectory($probeDir)
+    $source = Join-Path $root 'probe.cs'
+    [IO.File]::WriteAllText($source,'using System; using System.IO; class Probe { static void Main(string[] args) { File.WriteAllLines(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"profile-args.txt"),args); } }')
+    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/out:$probe" $source
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot compile desktop shortcut fixture' }
+    $oldCode = [IO.File]::ReadAllText($scriptPath).Replace("panelBuild = 'signal-panel-media19'","panelBuild = 'old-panel-fixture'")
     [IO.File]::WriteAllText($scriptPath,$oldCode,[Text.Encoding]::UTF8)
     Write-Host 'Starting old account panel fixture'
     $old = Start-Process $powershell -ArgumentList ('-NoProfile -STA -ExecutionPolicy Bypass -File "'+$scriptPath+'" -SkipAutoStart') -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $root 'old-panel.stderr') -RedirectStandardOutput (Join-Path $root 'old-panel.stdout')
@@ -73,12 +82,24 @@ try {
     Install 'overlay' $true
     if (Test-Path (Split-Path $pak)) { throw 'Upgrade left retired native client files' }
     $after = State
-    if (!$old.HasExited -or !$shell.HasExited -or $after.panelBuild -ne 'signal-panel-media18' -or $after.bridgeVersion -ne '2.5.5-beyond-media.43' -or $after.bridgeError) { throw 'Previous process or version survived the upgrade' }
+    if (!$old.HasExited -or !$shell.HasExited -or $after.panelBuild -ne 'signal-panel-media19' -or $after.bridgeVersion -ne '2.5.5-beyond-media.43' -or $after.bridgeError) { throw 'Previous process or version survived the upgrade' }
     if ($after.panelFileHash -ne (Get-FileHash $scriptPath).Hash -or [IO.File]::ReadAllText((Join-Path $work '.bridge-stamp')).Trim() -ne (Get-FileHash (Join-Path $bridge 'signalwebapp-main.zip')).Hash) { throw 'Running session does not match installed files' }
     if (!(Get-Content (Join-Path $work '.tldr-settings.json') -Raw | ConvertFrom-Json).overlayTest) { throw 'Account settings were lost' }
     if (Test-Path (Join-Path $settings 'commander-upgrade.json')) { throw 'Upgrade is still pending' }
     'PASS running commander exited and running panel was replaced, with matching bundle and preserved settings'
 
+    $profileDir = Join-Path $data 'Account42'
+    [void][IO.Directory]::CreateDirectory($profileDir)
+    $fixtureAccount = @{name='Account42';dataDir=$profileDir;cdpPort=19242;webPort=17742;autoStart=$false}
+    ConvertTo-Json -InputObject @($fixtureAccount) | Set-Content (Join-Path $storage 'accounts.json') -Encoding utf8
+    $headers = @{Origin=$base;'X-Signal-Panel'='1';Authorization='Bearer '+[IO.File]::ReadAllText((Join-Path $settings 'panel-token')).Trim()}
+    $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+    $lnk = Join-Path $desktop 'Signal - Account42.lnk'
+    if (Test-Path -LiteralPath $lnk) { throw 'Shortcut fixture already exists' }
+    foreach ($attempt in 1..2) {
+        $reply = Invoke-RestMethod "$base/api/desktop-shortcut" -Method Post -Headers $headers -ContentType 'application/json' -Body '{"name":"Account42"}'
+        if ($reply.fileName -ne 'Signal - Account42.lnk' -or !(Test-Path -LiteralPath $lnk)) { throw 'Missing account shortcut' }
+    }
     # Uninstall while the Signal panel and a process started from the bundled node.exe are running: the uninstaller
     # stops both first, so their files are removed and a reinstall does not stop at "DeleteFile failed; code 5".
     $bundledNode = Join-Path $bridge 'bundled\node\node.exe'
@@ -95,6 +116,15 @@ try {
     $panelUp = $true
     try { $null = State } catch { $panelUp = $false }
     if ($panelUp) { throw 'The Signal panel survived the uninstall' }
+    $saved = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+    if ($saved.TargetPath -ine $probe -or $saved.WorkingDirectory -ine $probeDir -or !(Test-Path -LiteralPath $profileDir)) { throw 'Uninstall broke standalone Signal target or profile' }
+    Start-Process -FilePath $lnk
+    $record = Join-Path $probeDir 'profile-args.txt'
+    $deadline = [DateTime]::UtcNow.AddSeconds(15)
+    do { Start-Sleep -Milliseconds 150 } until ([IO.File]::Exists($record) -or [DateTime]::UtcNow -gt $deadline)
+    $received = [IO.File]::ReadAllLines($record)
+    if ($received.Count -ne 1 -or $received[0] -cne "--user-data-dir=$profileDir") { throw 'Shortcut launched with unexpected account or extra arguments' }
+    'PASS desktop shortcut launches its original profile after Commander uninstall'
     Install 'reinstall' $false
     if (!(Test-Path $bundledNode)) { throw 'Reinstall did not restore bundled node.exe' }
     'PASS uninstall stopped the Signal panel and Signal web first, and a reinstall went through'

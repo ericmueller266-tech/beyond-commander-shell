@@ -232,9 +232,9 @@ internal static class ConnectionWatch
             confirm?MessageBoxDefaultButton.Button2:MessageBoxDefaultButton.Button1,confirm?["已核实，继续","退出"]:null);
         return confirm && answer==DialogResult.Yes;
     }
-    internal static bool BeforeAccounts(bool unified=false)=>Task.Run(async()=>{
+    internal static bool BeforeAccounts(bool unified=false, bool allowIncomplete=false)=>Task.Run(async()=>{
         var s=await Read();
-        if(unified)return !s.partial&&!Blocked&&!s.rows.Any(r=>r.level>=3);
+        if(unified)return (allowIncomplete||!s.partial)&&!Blocked&&!s.rows.Any(r=>r.level>=3);
         foreach(var row in s.rows.Where(r=>r.level>=3)){
             if(row.level==3 && notified.Contains(row.key))continue;
             notified.Add(row.key);
