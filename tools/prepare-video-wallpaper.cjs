@@ -76,7 +76,7 @@ const MODULE = `
         const id='v-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
         await put(id,file);
         return {src:poster,sample:palette.getColor(c,{algorithm:'dominant'}).hex,video:id,
-          note:Math.min(w,h)>1080?'这个视频超过 1080p，集成显卡的电脑上可能会卡，建议换成 1080p 以内的。':''};
+          note:(Math.min(w,h)>1080?'这个视频超过 1080p，集成显卡的电脑上可能会卡，建议换成 1080p 以内的。':'')+(root.hasAttribute('data-smooth')?'流畅模式开着，动态壁纸只显示第一帧；想让它动起来，到 设置 → 流畅与省电 把流畅模式关掉。':'')};
       }finally{URL.revokeObjectURL(src);}
     }
     document.addEventListener('visibilitychange',tick);
