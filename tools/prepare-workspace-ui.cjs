@@ -20,4 +20,5 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
 edit(web+'wbx-translate.js',s=>trimReview(s).replace("if(needsReview()||cfg.productivity.autoReview)productivity?.open('review');",'').replaceAll("if (needsReview()) return productivity?.open('review');","if (needsReview()) return notify('译文为空，请重新翻译');").replace('请先核对原文和译文，再决定是否发送','译文为空，请重新翻译'));
 edit(ui+'theme.js',s=>s.replace('w >= 200 && w <= 440','w >= 150 && w <= 480'));
 edit(ui+'app.js',s=>s.replace("  document.body.classList.toggle('rail', on);", "  if (!auto) store.set('cmd:rail', !!on);\n  document.body.classList.toggle('rail', on);").replace("else if (lastType === 'adsui' && railAuto) setRail(false)", "else if (lastType === 'adsui' && railAuto) setRail(store.get('cmd:rail', false))").replace("  const h = $('sideResize');","  setRail(store.get('cmd:rail', false));\n  const h = $('sideResize');").replace("  document.title = name;", "  document.title = name;\n  api.syncCommanderName?.(name);").replace('显示在这台电脑的左上角、启动页和锁屏页。','应用到指挥舱、桌面快捷方式、任务栏和托盘。'));
+require('./prepare-badge-color.cjs')(ui);
 } else throw Error('Expected app or signal');
