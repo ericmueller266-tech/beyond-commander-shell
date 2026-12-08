@@ -71,6 +71,9 @@ jobs:
       # 顶栏扩展按钮（拼图）：列出扩展，弹扩展自己的弹窗，弹不出来显示原生顶栏
       - name: Top bar extension button
         run: node tests/e2e/ext-button.cjs payload/resources/app/ui
+      # 动态壁纸：导入视频，只在首页播放，切走 / 流畅模式暂停，重开还在
+      - name: Video wallpaper
+        run: node tests/e2e/video-wallpaper.cjs payload/resources/app/ui
       - name: 18+ media clip trimming
         run: node tests/e2e/adult-clip.cjs
       # 同一个网页只跑一份翻译：两个隔离环境都放了翻译脚本时（旧扩展 + 注入），第二份不能再跑（POF 翻译两排、发不出去）
