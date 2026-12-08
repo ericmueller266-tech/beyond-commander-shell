@@ -16,6 +16,7 @@ async function until(page, fn, timeout = 8000) {
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.addInitScript(() => {
       const S = { engines: { chrome: true, hy: {} }, workspaces: [], external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1, profilesRoot: 'D:\\p', activeId: null, embedding: true };
+      localStorage.setItem('cmd:smooth', JSON.stringify('off'));   // 4 核的测试机上“自动”会打开流畅模式（视频本来就该暂停）
       const impl = { state: async () => S, signalWallpaper: async () => true, configurePet: async () => true };
       window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? () => {} : impl[k] || (() => Promise.resolve(null)) });
     });
@@ -49,6 +50,10 @@ async function until(page, fn, timeout = 8000) {
     await page.evaluate(() => document.documentElement.setAttribute('data-smooth', ''));
     await until(page, () => document.querySelector('.aurora .wall-video').paused, 4000);
     await page.evaluate(() => document.documentElement.removeAttribute('data-smooth'));
+    // 自动模式在配置低的电脑上打开流畅模式，视频不播
+    assert.ok(await page.evaluate(() => { localStorage.setItem('cmd:smooth', JSON.stringify('on')); applySmooth(); return document.documentElement.hasAttribute('data-smooth'); }));
+    await until(page, () => document.querySelector('.aurora .wall-video').paused, 4000);
+    await page.evaluate(() => { localStorage.setItem('cmd:smooth', JSON.stringify('off')); applySmooth(); });
     // 重开：视频从本机存储读回来接着播
     await page.reload(); await page.evaluate(() => document.querySelector('.splash')?.remove());
     await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && v.src.startsWith('blob:') && !v.paused; });
