@@ -125,8 +125,9 @@ internal static class AiScan
     foreach($dir in $places){
       if(!$dir -or !(Test-Path -LiteralPath $dir)){continue}
       try{
-        $found+=Get-ChildItem -LiteralPath $dir -Recurse -Depth 2 -File -Force -ErrorAction SilentlyContinue -Include *.exe,*.dll,*.scr,*.ps1,*.vbs,*.js,*.bat,*.cmd,*.hta,*.lnk |
-          Where-Object { $_.CreationTime -gt $since -or $_.LastWriteTime -gt $since } |
+        # 按扩展名过滤要用 Where-Object：-Include 和 -LiteralPath 一起用时在 PowerShell 5.1 里不生效
+        $found+=Get-ChildItem -LiteralPath $dir -Recurse -Depth 2 -File -Force -ErrorAction SilentlyContinue |
+          Where-Object { $_.Extension -match '^\.(exe|dll|scr|ps1|vbs|js|bat|cmd|hta|lnk)$' -and ($_.CreationTime -gt $since -or $_.LastWriteTime -gt $since) } |
           Where-Object { $_.FullName -notmatch '\\(Google\\Chrome|Microsoft\\Edge|Microsoft\\EdgeWebView|Packages|Microsoft\\WindowsApps|BeyondCommander\\WebView2|npm-cache|pip\\cache)\\' } |
           ForEach-Object { $_.LastWriteTime.ToString('MM-dd HH:mm')+' | '+$_.FullName+' | '+[int]($_.Length/1KB)+' KB | '+(Signer $_.FullName) }
       }catch{}

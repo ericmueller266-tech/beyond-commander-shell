@@ -29,6 +29,11 @@ foreach ($section in '## 系统', '## 连接外网的程序', '## 远程控制�
     if (-not ($lines | Where-Object { $_.StartsWith($section) })) { throw "Missing section: $section" }
 }
 if ($report -match '读取失败：.*(无法识别|is not recognized|ParserError)') { throw 'A collector command is not available on Windows PowerShell 5.1' }
+$recent = $report.Substring($report.IndexOf('## 最近 14 天新出现'))
+$recent = $recent.Substring(0, $recent.IndexOf('## 正在运行但没有有效签名的程序'))
+foreach ($line in ($recent -split '\r?\n' | Where-Object { $_ -match ' \| ' })) {
+    if ($line -notmatch '\.(exe|dll|scr|ps1|vbs|js|bat|cmd|hta|lnk) \| ') { throw "Recent-files section lists a non-program file: $line" }
+}
 if ($report.Length -gt 400000) { throw "Report too large: $($report.Length)" }
 Write-Host ($report.Substring(0, [Math]::Min(4000, $report.Length)))
 'PASS AI scan collector runs read-only to the end under Windows PowerShell 5.1'
