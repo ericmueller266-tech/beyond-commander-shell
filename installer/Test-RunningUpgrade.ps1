@@ -25,6 +25,20 @@ function State { Invoke-RestMethod -Uri "$base/api/state" -TimeoutSec 3 -Maximum
 try {
     [void][IO.Directory]::CreateDirectory($root)
     Install 'initial' $false
+    # Renamed main shortcut (what ShortcutAppearance.ps1 -RenameOnly does after the customer renames the commander):
+    # an overlay install must not add a second default-named one, and uninstall must not leave the renamed one behind.
+    $desktopDir = [Environment]::GetFolderPath('DesktopDirectory')
+    $defaultLink = Join-Path $desktopDir '出海指挥舱.lnk'
+    $renamedLink = Join-Path $desktopDir '我的指挥舱 测试.lnk'
+    if (!(Test-Path -LiteralPath $defaultLink)) { throw 'Initial install did not create the desktop shortcut' }
+    if ((New-Object -ComObject WScript.Shell).CreateShortcut($defaultLink).TargetPath -ine (Join-Path $dir '出海指挥舱.exe')) { throw 'Desktop shortcut points somewhere else' }
+    Move-Item -LiteralPath $defaultLink -Destination $renamedLink
+    $appearance = Join-Path $env:LOCALAPPDATA 'BeyondCommander\Appearance'
+    [void][IO.Directory]::CreateDirectory($appearance)
+    # Marker = the name the commander itself shows (default here), so the fixture commander started below leaves the link alone
+    [IO.File]::WriteAllText((Join-Path $appearance 'shortcut-name.txt'),'出海指挥舱')
+    $keepFixture = Join-Path $env:LOCALAPPDATA 'BeyondCommander\keep-on-uninstall-fixture.txt'
+    [IO.File]::WriteAllText($keepFixture,'customer settings live next to this file')
     Write-Host 'Clean install verified; simulating previous-version file lock'
     # Reproduce build-135: a bundled .pak denies delete sharing even without a visible window.
     $pak = Join-Path $dir 'NativeSignal\chrome_100_percent.pak'
@@ -87,6 +101,10 @@ try {
     if (!(Get-Content (Join-Path $work '.tldr-settings.json') -Raw | ConvertFrom-Json).overlayTest) { throw 'Account settings were lost' }
     if (Test-Path (Join-Path $settings 'commander-upgrade.json')) { throw 'Upgrade is still pending' }
     'PASS running commander exited and running panel was replaced, with matching bundle and preserved settings'
+    if (!(Test-Path -LiteralPath $renamedLink)) { throw 'Overlay install removed the renamed desktop shortcut' }
+    if (Test-Path -LiteralPath $defaultLink) { throw 'Overlay install added a second, default-named desktop shortcut' }
+    if (Test-Path -LiteralPath (Join-Path $bridge 'signalwebapp-main.7z')) { throw 'Unused Signal web .7z archive is still installed' }
+    'PASS overlay install kept the renamed desktop shortcut without adding a duplicate'
 
     $profileDir = Join-Path $data 'Account42'
     [void][IO.Directory]::CreateDirectory($profileDir)
@@ -125,6 +143,10 @@ try {
     $received = [IO.File]::ReadAllLines($record)
     if ($received.Count -ne 1 -or $received[0] -cne "--user-data-dir=$profileDir") { throw 'Shortcut launched with unexpected account or extra arguments' }
     'PASS desktop shortcut launches its original profile after Commander uninstall'
+    if (Test-Path -LiteralPath $renamedLink) { throw 'Uninstall left the renamed commander shortcut on the desktop' }
+    if (!(Test-Path -LiteralPath $keepFixture)) { throw 'Uninstall without deleting data removed the commander settings folder' }
+    if (Test-Path -LiteralPath (Join-Path $appearance 'shortcut-name.txt')) { throw 'Uninstall kept the shortcut-renamed marker, so a reinstall would not rename again' }
+    'PASS uninstall removed the renamed shortcut and kept the customer settings folder'
     Install 'reinstall' $false
     if (!(Test-Path $bundledNode)) { throw 'Reinstall did not restore bundled node.exe' }
     'PASS uninstall stopped the Signal panel and Signal web first, and a reinstall went through'

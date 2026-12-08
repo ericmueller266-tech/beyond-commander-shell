@@ -64,16 +64,15 @@ try {
     } finally { Pop-Location }
     Push-Location $work
     try {
-        foreach ($extension in 'zip','7z') {
-            $archive = Join-Path $work "signalwebapp-main.$extension"
-            & $seven a "-t$extension" -mx=5 -mmt=2 -bso0 $archive signalwebapp-main
-            if ($LASTEXITCODE) { throw "Failed to create $extension archive" }
-            & $seven t -bso0 $archive
-            if ($LASTEXITCODE) { throw "Failed to verify $extension archive" }
-        }
-        foreach ($extension in 'zip','7z') {
-            Copy-Item -LiteralPath (Join-Path $work "signalwebapp-main.$extension") -Destination $directory -Force
-        }
+        # 只打 zip：指挥舱、网页桥面板、升级脚本都只读 signalwebapp-main.zip。
+        # 以前还多打一份内容相同的 .7z（约 13 MB），没有任何地方用到；payload 里带的旧 .7z 也删掉，免得装进去一份没打补丁的旧包
+        $archive = Join-Path $work 'signalwebapp-main.zip'
+        & $seven a -tzip -mx=5 -mmt=2 -bso0 $archive signalwebapp-main
+        if ($LASTEXITCODE) { throw 'Failed to create zip archive' }
+        & $seven t -bso0 $archive
+        if ($LASTEXITCODE) { throw 'Failed to verify zip archive' }
+        Copy-Item -LiteralPath $archive -Destination $directory -Force
+        Remove-Item -LiteralPath (Join-Path $directory 'signalwebapp-main.7z') -Force -ErrorAction SilentlyContinue
     } finally { Pop-Location }
 } finally {
     if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($work)).TrimEnd('\') -eq $tempRoot.TrimEnd('\') -and
