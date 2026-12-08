@@ -717,6 +717,94 @@ try {
         Save-Accounts $items
         return "Account$n"
     }
+    function Initialize-DesktopShortcut {
+        if ('Beyond.SignalDesktopLink' -as [type]) { return }
+        Add-Type -Language CSharp -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+namespace Beyond {
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    class ShellLinkObject { }
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, IntPtr data, uint flags);
+        void GetIDList(out IntPtr pidl);
+        void SetIDList(IntPtr pidl);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder value, int size);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string value);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder value, int size);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string value);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder value, int size);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string value);
+        void GetHotkey(out short key);
+        void SetHotkey(short key);
+        void GetShowCmd(out int cmd);
+        void SetShowCmd(int cmd);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder path, int size, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+        void Resolve(IntPtr window, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string path);
+    }
+    public static class SignalDesktopLink {
+        public static string Description(string file) {
+            var link = (IShellLinkW)new ShellLinkObject();
+            try {
+                ((IPersistFile)link).Load(file, 0);
+                var value = new StringBuilder(260);
+                link.GetDescription(value, value.Capacity);
+                return value.ToString();
+            } finally { Marshal.FinalReleaseComObject(link); }
+        }
+        public static void Write(string file, string target, string arguments, string description) {
+            var link = (IShellLinkW)new ShellLinkObject();
+            try {
+                link.SetPath(target);
+                link.SetArguments(arguments);
+                link.SetWorkingDirectory(System.IO.Path.GetDirectoryName(target));
+                link.SetIconLocation(target, 0);
+                link.SetDescription(description);
+                ((IPersistFile)link).Save(file, true);
+            } finally { Marshal.FinalReleaseComObject(link); }
+        }
+    }
+}
+'@
+    }
+    function Save-DesktopShortcut($account, [string]$desktop, [switch]$UpdateExisting) {
+        $name = [string]$account.name
+        if ($name -cnotmatch '^Account[0-9]+$') { throw '请选择已有的多开账号' }
+        if (!$desktop -or ![IO.Directory]::Exists($desktop)) { throw '无法找到当前 Windows 用户的桌面' }
+        $fileName = "Signal - $name.lnk"
+        $path = Join-Path $desktop $fileName
+        $exists = [IO.File]::Exists($path)
+        if ($UpdateExisting -and !$exists) { return }
+        $marker = "BeyondCommander Signal Desktop - $name"
+        Initialize-DesktopShortcut
+        if ($exists -and [Beyond.SignalDesktopLink]::Description($path) -cne $marker) {
+            if ($UpdateExisting) { return }
+            throw "桌面已有同名快捷方式，请先重命名：$fileName"
+        }
+        $dir = [string]$account.dataDir
+        if (!$dir -or ![IO.Directory]::Exists($dir) -or
+            [IO.Path]::GetFullPath($dir) -ine [IO.Path]::GetFullPath((Join-Path $DataRoot $name))) {
+            throw '找不到此账号的资料目录，请先核对面板中的存储位置'
+        }
+        $exe = Find-Signal
+        if (!$exe -or [IO.Path]::GetFileName($exe) -ine 'Signal.exe' -or ![IO.File]::Exists($exe)) {
+            throw '未找到官方 Signal Desktop，请先安装后重试'
+        }
+        $temp = Join-Path $desktop ('.signal-' + [guid]::NewGuid().ToString('N') + '.lnk')
+        try {
+            $arguments = '--user-data-dir=' + (Quote-WindowsArgument $dir)
+            [Beyond.SignalDesktopLink]::Write($temp,$exe,$arguments,$marker)
+            if ($exists) { [IO.File]::Replace($temp,$path,[Management.Automation.Language.NullString]::Value) }
+            else { [IO.File]::Move($temp,$path) }
+        } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
+        return $fileName
+    }
     function Remove-Account($name, $confirmName) {
         if ($name -cne $confirmName -or $name -notmatch '^Account[0-9]+$') { throw '请准确输入账号名称确认删除' }
         $accounts = @(Get-Accounts)
@@ -891,6 +979,12 @@ try {
         $script:LogPath = Join-Path $script:Root 'panel.log'
         $script:storageNotice = if ($result.cleaned) { '迁移完成，旧目录已清理。请重新启动账户并刷新聊天网页。' } else { '迁移完成，新位置已启用；旧目录仍保留，尚未释放原磁盘空间。' }
         if ($result.warnings.Count -gt 0) { $script:storageNotice += ' ' + ($result.warnings -join '；') }
+        $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+        foreach ($a in @(Get-Accounts)) {
+            if ($a.name -cnotmatch '^Account[0-9]+$') { continue }
+            try { $null = Save-DesktopShortcut $a $desktop -UpdateExisting }
+            catch { $script:storageNotice += " 请重新为 $($a.name) 创建桌面快捷方式。" }
+        }
         Write-Log $script:storageNotice
         return $result
     }
@@ -950,7 +1044,7 @@ try {
             autoStartAccounts = ((Get-Settings).autoStartAccounts -eq $true)
             nodeOk = $nodeOk
             nodeDiagnostic = [string]$script:nodeDiagnostic
-            panelBuild = 'signal-panel-media18'
+            panelBuild = 'signal-panel-media19'
             panelFileHash = $panelFileHash
             bridgeVersion = $(try { [string]((Get-Content -Raw -Encoding UTF8 (Join-Path $Work 'package.json') | ConvertFrom-Json).version) } catch { '' })
             bridgeReady = (Test-BridgeReady)
@@ -1680,6 +1774,14 @@ public static class BtSignalPark {
                 $view = Get-View
                 $view | Add-Member -NotePropertyName addedAccountName -NotePropertyValue $newName -Force
                 Send-Json $res $view
+                continue
+            }
+            if ($path -eq '/api/desktop-shortcut' -and $req.HttpMethod -eq 'POST') {
+                $body = Read-Body $req
+                $found = @(Get-Accounts | Where-Object { $_.name -ceq $body.name })
+                if ($found.Count -ne 1) { Send-Json $res @{ error='找不到唯一对应的账号，请刷新面板后重试' } 400; continue }
+                $file = Save-DesktopShortcut $found[0] ([Environment]::GetFolderPath('DesktopDirectory'))
+                Send-Json $res @{ fileName=$file; usesPanelProxy=[bool]$found[0].proxy }
                 continue
             }
             if ($path -eq '/api/start' -and $req.HttpMethod -eq 'POST') {

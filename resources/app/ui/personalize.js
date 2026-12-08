@@ -1,7 +1,7 @@
 'use strict';
 const CommanderAppearance = (() => {
   const key = 'cmd:appearance:v1';
-  const defaults = {wall:'',logo:'',petImage:'',petSkin:'',breed:'cat',accent:'',sample:'',position:50,surface:52,blur:16,pet:false,name:'奶橘',size:84,left:false};
+  const defaults = {wall:'',logo:'',petImage:'',petSkin:'',breed:'cat',accent:'',sample:'',position:50,surface:52,blur:0,pet:false,name:'奶橘',size:84,left:false};
   const root = document.documentElement;
   const validImage = s => typeof s === 'string' && s.length <= 2300000 && /^data:image\/(?:png|webp|jpeg);base64,[A-Za-z0-9+/]+=*$/.test(s);
   const color = s => /^#[a-f0-9]{6}$/i.test(s || '') ? s : '';
@@ -9,7 +9,8 @@ const CommanderAppearance = (() => {
     const p = {...defaults};
     for (const k of ['wall','logo','petImage']) if(validImage(value[k])) p[k] = value[k];
     for (const k of ['sample','accent']) p[k] = color(value[k]);
-    for (const [k,min,max] of [['position',0,100],['surface',32,88],['blur',0,36],['size',36,144]])
+    // Ignore saved blur on every load/import. Retain zero as the surface migration marker.
+    for (const [k,min,max] of [['position',0,100],['surface',32,88],['size',36,144]])
       if(Number.isFinite(value[k])) p[k] = Math.max(min,Math.min(max,value[k]));
     if(typeof value.name === 'string' && value.name.trim()) p.name=value.name.trim().slice(0,24);
     // Migrate old near-opaque defaults while preserving relative slider choices.
@@ -91,7 +92,7 @@ const CommanderAppearance = (() => {
       const host=document.getElementById('host');
       if(!host||!innerWidth||!innerHeight)return;
       const w=innerWidth,h=innerHeight;
-      const crop=[w,h,p.position,p.blur].join(',');
+      const crop=[w,h,p.position,devicePixelRatio].join(',');
       try{
         if(!p.wall){
           frame=lastSource=lastCrop='';imageVar('--wall-frame','');
@@ -99,14 +100,13 @@ const CommanderAppearance = (() => {
           const source=p.wall,img=new Image();img.src=source;await img.decode();
           if(ticket!==frameVersion)return;
           // Rasterize once after a resize or slider change. No live per-panel blur.
-          const scale=Math.min(devicePixelRatio,(p.blur?1080:1920)/Math.max(w,h));
+          const scale=Math.min(devicePixelRatio,1920/Math.max(w,h));
           const c=document.createElement('canvas');
           c.width=Math.max(1,Math.round(w*scale));c.height=Math.max(1,Math.round(h*scale));
-          const ctx=c.getContext('2d'), radius=p.blur*scale, pad=Math.ceil(radius*3);
-          const ratio=Math.max((c.width+2*pad)/img.width,(c.height+2*pad)/img.height);
+          const ctx=c.getContext('2d');
+          const ratio=Math.max(c.width/img.width,c.height/img.height);
           const dw=img.width*ratio,dh=img.height*ratio;
-          ctx.filter='blur('+radius+'px)';
-          ctx.drawImage(img,(c.width-dw)/2,(c.height+2*pad-dh)*p.position/100-pad,dw,dh);
+          ctx.drawImage(img,(c.width-dw)/2,(c.height-dh)*p.position/100,dw,dh);
           frame=c.toDataURL('image/webp',.90);lastCrop=crop;lastSource=source;
           imageVar('--wall-frame',frame);lastSignal='';
         }
@@ -327,8 +327,20 @@ const CommanderAppearance = (() => {
       }
       fields.replaceChildren(
         group('壁纸主题',el('div',{class:'preview'},el('span',{},el('i'),document.getElementById('commanderName').textContent)),
+          btn('雪山湖面',async()=>{
+            const ticket=++version;save.disabled=true;
+            try{
+              const img=new Image();img.src='alpine.jpg';await img.decode();
+              if(!alive||version!==ticket)return;
+              const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;
+              c.getContext('2d').drawImage(img,0,0);
+              Object.assign(draft,{wall:c.toDataURL('image/webp',.94),sample:'#455dbb',accent:'',position:50,surface:44});
+              apply(draft);draw();feedback.textContent='已预览雪山湖面，保存后生效。';
+            }catch{feedback.textContent='无法加载雪山壁纸。';}
+            finally{if(alive&&version===ticket)save.disabled=false;}
+          }),
           choose('选择壁纸','wall'),el('div',{class:'appearance-actions'},label('强调色',accent),btn('随壁纸取色',()=>{draft.accent='';apply(draft);draw();})),
-          slider('画面重心','position',0,100),slider('壁纸虚化','blur',0,36),slider('面板不透明度','surface',32,88)),
+          slider('画面重心','position',0,100),slider('面板不透明度','surface',32,88)),
         group('品牌图标',choose('选择指挥舱 Logo','logo'),btn('自定义桌面快捷方式图标',()=>shortcutTool(feedback))),
         group('指挥舱桌宠',label('显示桌宠',el('input',{type:'checkbox',checked:draft.pet,onchange:e=>{draft.pet=e.target.checked;apply(draft);draw();if(draft.pet&&!selectedAsset&&!draft.petSkin&&!draft.petImage)useBreed(draft.breed);}})),
           ...(draft.pet?[choices,label('我的桌宠',selector),preview,

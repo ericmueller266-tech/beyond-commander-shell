@@ -148,7 +148,7 @@ let reportedEpoch, reportedActive;
 function reportHostRect() {
   reportedEpoch = S?.layoutEpoch; reportedActive = S?.activeId ?? null;
   const r = host.getBoundingClientRect();
-  api.hostRect({ x:r.left, y:r.top, w:r.width, h:r.height, epoch:S?.layoutEpoch, activeId:S?.activeId ?? null });
+  api.hostRect({ x:r.left, y:r.top, w:r.width, h:r.height, radius:parseFloat(getComputedStyle(host).borderTopLeftRadius)||0, epoch:S?.layoutEpoch, activeId:S?.activeId ?? null });
 }
 function sendRect() {
   cancelAnimationFrame(rectTimer);
@@ -170,10 +170,15 @@ function mergedTop(s) {
 }
 // 侧栏只在显示的内容真的变了才重建（以前每次状态推送——包括切换窗口、来一条新消息——都整表拆掉重建）。
 // 只是换了选中的窗口：原地改一下高亮。
-let listSig = '', nowSig = '';
+let listSig = '', listQuery = null, nowSig = '', activeRow = null;
+// Reuse account rows while the user narrows and clears the same search.
+const searchRows = new Map();
 const iconSig = i => i ? [i.bg || '', i.text || '', i.img ? i.img.length + ':' + i.img.slice(-32) : ''].join('|') : '';
 function markActive(list, activeId) {
-  for (const n of list.querySelectorAll('.ws[data-tab]')) n.classList.toggle('active', Number(n.dataset.tab) === activeId);
+  if (activeRow && Number(activeRow.dataset.tab) === activeId) return;
+  activeRow?.classList.remove('active');
+  activeRow = Number.isSafeInteger(activeId) ? list.querySelector('.ws[data-tab="' + activeId + '"]') : null;
+  activeRow?.classList.add('active');
 }
 let lockedId, seenUnread = new Map();
 // 侧栏总览仪表：总未读、在线数 / 总数、三路连接灯
@@ -338,30 +343,64 @@ function render(s, selectionOnly = false) {
   document.body.classList.toggle('navmode', !!s.navMode);
   // R47：切到浏览器、顶栏数据还没到时：两排先占好位置（按钮先灰着），数据到了再填，界面不跳
   if (navState && navState.tabId === s.activeId) renderNav(navState); else navPlaceholder(!!s.navMode);
-  const e = s.engines, q = $('search').value.trim().toLowerCase();
+  const e = s.engines;
   renderRest(s, e);  // Report the new host rectangle before rebuilding a long sidebar.
-  const list = $('list');
-  const sig = selectionOnly ? listSig : JSON.stringify([q, s.theme, [...collapsed], !!e.chrome, !!e.ads, !!e.bit, !!e.adsInstalled, !!e.bitInstalled, s.sidebarOrder, s.groups, s.workspaces.map(w => ({ ...w, actualUnread:undefined, icon: iconSig(w.icon) })), s.external]);
-  if (sidebarDrag || sig === listSig) markActive(list, s.activeId);
-  else { listSig = sig; list.replaceChildren(); buildList(s, e, q, list); seenUnread = new Map(s.workspaces.map(w => [w.key, w.unread || 0])); }
+  renderSidebar(s, selectionOnly);
   if (s.activeId !== lockedId) {
     lockedId = s.activeId;
-    const a = list.querySelector('.ws.active');
+    const a = activeRow;
     if (a) { a.classList.add('locking'); setTimeout(() => a.classList.remove('locking'), 320); }
   }
   if (!selectionOnly) { renderDeck(s, e); checkPendingIcon(s); }
 }
-function buildList(s, e, q, list) {
-
-  const groups = s.groups || [], inCustom = w => w.group && groups.some(g => g.id === w.group);
+function renderSidebar(s, sameData = false) {
+  const list = $('list'), q = $('search').value.trim().toLowerCase();
+  const sig = sameData ? listSig : JSON.stringify([s.theme, [...collapsed], s.sidebarOrder, s.groups, s.workspaces.map(w => ({ ...w, actualUnread:undefined, icon: iconSig(w.icon) })), s.external]);
+  if (sidebarDrag || (sig === listSig && q === listQuery)) {
+    markActive(list, s.activeId);
+    return;
+  }
+  if (sig !== listSig) searchRows.clear();
+  const focused = document.activeElement;
+  let restoreFocus = '';
+  if (!s.locked && $('modalRoot').hidden && list.contains(focused)) {
+    if (focused.dataset.workspace) restoreFocus = '[data-workspace="' + CSS.escape(focused.dataset.workspace) + '"]';
+    else if (focused.dataset.tab) restoreFocus = '.ws[data-tab="' + CSS.escape(focused.dataset.tab) + '"]';
+    else if (focused.matches('.group-head')) restoreFocus = '[data-section="' + CSS.escape(focused.parentElement.dataset.section) + '"] > .group-head';
+  }
+  const next = document.createDocumentFragment();
+  buildList(s, q, next);
+  list.replaceChildren(next);
+  if (restoreFocus) (list.querySelector(restoreFocus) || $('search')).focus({preventScroll:true});
+  activeRow = list.querySelector('.ws.active');
+  listSig = sig;
+  listQuery = q;
+  seenUnread = new Map(s.workspaces.map(w => [w.key, w.unread || 0]));
+}
+function buildList(s, q, list) {
+  const groups = s.groups || [], buckets = new Map(groups.map(g => [g.id, []]));
+  const loose = [];
+  for (const w of s.workspaces) (buckets.get(w.group) || loose).push(w);
+  const match = w => matches(q, nm(w), w.name, w.note, w.serial, w.seq, w.remark);
+  function workspaceRow(w) {
+    let node = searchRows.get(w.key);
+    if (!node) { node = row(w); searchRows.set(w.key, node); }
+    else {
+      node.classList.toggle('active', w.state === 'open' && w.tabId === s.activeId);
+      node.classList.remove('fresh');
+    }
+    return node;
+  }
   const sorted = (items, id) => SidebarOrder.ordered(items, s.sidebarOrder?.[id], w => w.key);
   const sumUnread = items => items.reduce((a,w)=>a + (w.unread || 0),0);
   // 自定义分组（谷歌、ADS 都能放；收起来也照样显示未读数）
   for (const g of groups) {
-    const items = s.workspaces.filter(w => w.group === g.id);
-    const sec = group('g:' + g.id, g.name, items.length, sumUnread(items), { custom: g });
+    const items = buckets.get(g.id);
+    const shown = q ? items.filter(match) : items;
+    if (q && !shown.length) continue;
+    const sec = group('g:' + g.id, g.name, shown.length, sumUnread(shown), { custom: g });
     if (!items.length) sec.append(el('p', { class: 'group-empty', text: '把左侧的窗口拖到这里，或者右键窗口 → 移到分组。' }));
-    for (const w of sorted(items, 'g:' + g.id).filter(w => matches(q, nm(w), w.name, w.note, w.serial, w.seq, w.remark))) sec.append(row(w));
+    if (!sec.classList.contains('collapsed')) for (const w of sorted(shown, 'g:' + g.id)) sec.append(workspaceRow(w));
     list.append(sec);
   }
 
@@ -371,20 +410,21 @@ function buildList(s, e, q, list) {
   }
   // R55：没分组的窗口单独成一组“未分组”，固定在最下面（可以收起，收起来也显示未读数）；
   // 组里面仍按谷歌 / ADS / 比特排，拖动排序、拖进别的分组都和以前一样。
-  const loose = s.workspaces.filter(w => !inCustom(w));
-  const looseShown = ['chrome','ads','bit','signal'].map(type => [type, sorted(loose.filter(w=>w.type===type),type)
-      .filter(w=>matches(q,nm(w),w.name,w.note,w.serial,w.seq,w.remark))]).filter(([,rows]) => rows.length);
+  const visibleLoose = q ? loose.filter(match) : loose;
+  const looseShown = ['chrome','ads','bit','signal'].map(type => [type, sorted(visibleLoose.filter(w=>w.type===type),type)]).filter(([,rows]) => rows.length);
   if (looseShown.length) {
-    const box = group('ungrouped', groups.length ? '未分组' : '全部窗口', loose.length, sumUnread(loose), { fixed: true });
-    for (const [type, rows] of looseShown) {
+    const box = group('ungrouped', groups.length ? '未分组' : '全部窗口', visibleLoose.length, sumUnread(visibleLoose), { fixed: true });
+    if (!box.classList.contains('collapsed')) for (const [type, rows] of looseShown) {
       const sec=group(type,'',0,0,{flat:true,accept:type});
-      for (const w of rows) sec.append(row(w));
+      for (const w of rows) sec.append(workspaceRow(w));
       box.append(sec);
     }
     list.append(box);
   }
   for (const x of s.external.filter(x=>matches(q,x.name))) list.append(extRow(x));
-  list.append(el('button', { class: 'add-group', onclick: () => newGroup() }, svg('M12 5v14M5 12h14'), '新建分组'));
+  if (!q) list.append(el('button', { class: 'add-group', onclick: () => newGroup() }, svg('M12 5v14M5 12h14'), '新建分组'));
+  else if (!list.childElementCount) list.append(el('p', { class:'group-empty', role:'status', text:'没有匹配的账号或窗口' }),
+    el('button', {class:'add-group', onclick:clearWorkspaceSearch}, '清除搜索'));
 }
 function renderRest(s, e) {
   // Signal
@@ -428,7 +468,7 @@ function group(id, title, count, unread, opts = {}) {
   const sec = el(opts.flat ? 'div' : 'section', { 'data-section': id, class: (opts.flat ? 'flat-accounts' : 'group') + (shut ? ' collapsed' : '') + (opts.custom ? ' custom' : '') });
   const head = opts.flat ? null : el('button', { class: 'group-head', 'aria-expanded': String(!shut), title: (shut ? '展开' : '收起') + (opts.fixed ? '' : '（拖动分组标题可以调整顺序，或右键 → 上移 / 下移分组）'), draggable: opts.fixed ? null : 'true',
     ondragstart: ev => { if (opts.fixed) return ev.preventDefault(); startSidebarDrag(ev, 'section', id); }, ondragend: endSidebarDrag,
-    onclick: () => { collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id); store.set('cmd:collapsed', [...collapsed]); render(S); },
+    onclick: () => { collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id); store.set('cmd:collapsed', [...collapsed]); renderSidebar(S); },
     oncontextmenu: ev => { ev.preventDefault(); if (!opts.fixed) groupMenu(id, opts.custom); } },
     svg(...I.chev), el('span', { class: 'gname', text: title }), el('span', { class: 'count', text: String(count) }),
     unread > 0 ? el('span', { class: 'group-unread', title: `${unread} 条未读`, text: badgeText(unread) }) : null);
@@ -504,7 +544,7 @@ async function newGroup(moveKey) {
   if (id) status(`已新建分组「${name}」。` + (moveKey ? '' : '把窗口拖进去，或者右键窗口 → 移到分组。'), 'ok');
 }
 async function groupMenu(section, g) {
-  const list = [...$('list').querySelectorAll('.group.custom[data-section]')].map(node => node.dataset.section);
+  const list = SidebarOrder.ordered((S.groups || []).map(g => 'g:' + g.id), S.sidebarOrder?.sections, id => id);
   const i = list.indexOf(section);
   const items = [{ id: 'up', icon: I.up, label: '上移分组', enabled: i > 0 }, { id: 'down', icon: I.down, label: '下移分组', enabled: i >= 0 && i < list.length - 1 }];
   if (g) items.push({ sep: true }, { id: 'rename', icon: I.edit, label: '重命名…' }, { id: 'del', icon: I.trash, label: '删除分组…', danger: true });
@@ -614,6 +654,46 @@ function autoTag(w) {
   if (!S?.autoLaunch?.[w.key]) return null;
   return el('span', { class: 'bg-tag auto-launch', text: '随启动', title: '随指挥舱启动（右键窗口可以改）' });
 }
+const homeTiles = new Map();
+function renderHomeTiles(tiles, s) {
+  const grid = $('allTiles');
+  if (!tiles.length) {
+    homeTiles.clear();
+    if (!grid.firstElementChild?.classList.contains('tiles-empty')) grid.replaceChildren(el('p', {class:'tiles-empty', text:'还没有窗口。'}));
+    return;
+  }
+  const keyOf = w => w.key ?? w.id;
+  const keys = new Set(tiles.map(keyOf));
+  for (const [key, tile] of homeTiles) if (!keys.has(key)) { tile.node.remove(); homeTiles.delete(key); }
+  if (grid.firstElementChild?.classList.contains('tiles-empty')) grid.firstElementChild.remove();
+  let cursor = grid.firstElementChild;
+  for (const w of tiles) {
+    const key = keyOf(w);
+    let tile = homeTiles.get(key);
+    if (!tile) {
+      tile = {node:el('button'), fields:[]};
+      tile.node.onclick = () => openOrSelect(tile.workspace);
+      tile.node.oncontextmenu = ev => { ev.preventDefault(); const item = tile.workspace; item.key ? wsMenu(item) : extMenu(item); };
+      homeTiles.set(key,tile);
+    }
+    tile.workspace = w;
+    const on = w.state === 'open', starting = w.state === 'starting';
+    const name = nm(w), sub = on ? '运行中' : starting ? '正在打开…' : subText(w);
+    const fields = [name, sub, w.state, w.type, w.unread, w.icon?.img, w.icon?.text, w.icon?.bg, !!w.icon, w.frozen,
+      s.bgSaver, s.bgSaverReady, s.bgModes?.[w.key], s.bgLevels?.[w.key], s.autoLaunch?.[w.key]];
+    if (fields.some((value, i) => value !== tile.fields[i])) {
+      tile.fields = fields;
+      const button = paint(tile.node,w.type);
+      button.className = 'tile ' + (on ? 'open' : starting ? 'starting' : 'closed');
+      button.title = name;
+      button.replaceChildren(...[flag(w.type,name,w.state,w.unread || 0,w.icon),
+        el('span',{class:'t-text'},el('span',{class:'t-name',text:name}),el('span',{class:'t-sub' + (on ? ' on' : ''),text:sub},on ? bgTag(w) : null,autoTag(w))),
+        countPill(w.unread || 0)].filter(Boolean));
+    }
+    if (tile.node !== cursor) grid.insertBefore(tile.node,cursor);
+    cursor = tile.node.nextElementSibling;
+  }
+}
 function renderHome(s) {
   tickClock();
   // R54e：右键“关闭此浏览器通知”的窗口，首页的未读总数、“待处理”、“最多的是”都不再算它（以前首页特意把它的未读又加了回来）
@@ -644,12 +724,7 @@ function renderHome(s) {
   const order = { open: 0, starting: 1, closed: 2 };
   const tiles = all.slice().sort((a, b) => (order[a.state] ?? 2) - (order[b.state] ?? 2) || a.name.localeCompare(b.name, 'zh'));
   $('allSum').textContent = all.length ? String(all.length) : '';
-  $('allTiles').replaceChildren(...(tiles.length ? tiles.map(w => {
-    const on = w.state === 'open', st = w.state === 'starting';
-    return paint(el('button', { class: 'tile ' + (on ? 'open' : st ? 'starting' : 'closed'), title: nm(w), onclick: () => openOrSelect(w), oncontextmenu: menuFor(w) },
-      flag(w.type, nm(w), w.state, w.unread || 0, w.icon),
-      el('span', { class: 't-text' }, el('span', { class: 't-name', text: nm(w) }), el('span', { class: 't-sub' + (on ? ' on' : ''), text: on ? '运行中' : st ? '正在打开…' : subText(w) }, on ? bgTag(w) : null, autoTag(w))), countPill(w.unread || 0)), w.type);
-  }) : [el('p', { class: 'tiles-empty', text: '还没有窗口。' })]));
+  renderHomeTiles(tiles, s);
   // 还一个窗口都没有：只摊开“从这里开始”的三个选项，其它空的区块先不显示
   $('homeStart').hidden = all.length > 0;
   for (const id of ['secUnread', 'secAll', 'heroStats']) $(id).hidden = !all.length;
@@ -1502,6 +1577,88 @@ async function signalSettings() {
   }
   if (result === 'settings') return settings();
 }
+async function networkReview() {
+  const note=el('p',{class:'hint',text:'正在读取网络连接…'});
+  const explanation=el('p',{class:'hint',text:'本机每 15 秒抽查已建立的 TCP 连接，包括局域网。无法看到代理后的最终去向、UDP 或所有短连接。未标记不等于恶意，未命中也不能排除远控。'});
+  const filter=el('input',{type:'search',placeholder:'搜索程序、IP 或端口','aria-label':'搜索连接'});
+  const list=el('div',{class:'set-sec'}), tabs=el('div',{class:'btn-row'});
+  let data=null,view=0,limit=40,busy=false;
+  const labels=['当前连接','待核实记录','已确认例外'];
+  async function change(key,label){
+    if(busy)return;
+    busy=true;
+    let ok=false;
+    try{ok=await api.netRule(key,label);}catch{}
+    finally{busy=false;}
+    if(!note.isConnected)return;
+    await refresh();
+    if(!ok)note.textContent='例外未更改。可能已取消、连接已变化，或本机无法保存。';
+  }
+  function draw(){
+    if(!data)return;
+    const groups=[data.current.rows,data.history,data.rules];
+    tabs.replaceChildren(...labels.map((s,i)=>btn(s+' · '+groups[i].length,()=>{view=i;limit=40;draw()},i===view?'primary':'')));
+    const query=filter.value.trim().toLowerCase();
+    const entries=groups[view].filter(r=>(r.file+' '+r.ip+' '+r.port+' '+(r.reason||r.label)).toLowerCase().includes(query));
+    list.replaceChildren();
+    if(view===1)list.append(el('small',{text:'本次运行保留最近 24 小时、最多 500 条，退出后清空。'}));
+    if(!entries.length)list.append(el('p',{class:'hint',text:'没有可显示的记录。'}));
+    for(const r of entries.slice(0,limit)){
+      const actions=el('div',{class:'btn-row'});
+      if(view===2)actions.append(btn('移除例外',()=>change(r.key,'')));
+      if(view===0 && r.hash && r.level>0 && r.level<3 && !r.reason.startsWith('历史风险'))
+        for(const role of ['自己的代理','超级眼管理端']) actions.append(btn(role,()=>change(r.key,role)));
+      const summary=(r.reason||r.label)+(r.seen?' · '+new Date(r.seen).toLocaleString()+' · PID '+r.pid:'');
+      const line=el('div',{class:'setrow'},el('b',{text:r.file.split('\\').pop()}),actions,
+        el('small',{text:(r.ip.includes(':')?'['+r.ip+']':r.ip)+':'+r.port+' · '+summary}),
+        el('small',{text:r.file,title:r.hash||''}));
+      line.style.overflowWrap='anywhere';
+      if(r.level>=2)line.style.borderLeft='3px solid '+(r.level>=3?'#ce3449':'#cb811e');
+      list.append(line);
+    }
+    if(entries.length>limit)list.append(btn('显示更多',()=>{limit+=40;draw()}));
+  }
+  async function refresh(){
+    if(busy)return;
+    busy=true;
+    try{
+      data=await api.netConnections();
+      const s=data.current;
+      note.textContent=(s.partial?'连接检查不完整。':'快照 '+new Date(s.time).toLocaleTimeString()+'。')+
+        (s.uncheckedFiles?s.uncheckedFiles+' 条连接未核实文件指纹。':'')+
+        (data.rulesError?'本机例外读取失败。':'仅确认你核实过的程序、文件指纹、IP 和端口组合。');
+      draw();
+    }catch{data=null;tabs.replaceChildren();list.replaceChildren();note.textContent='检查失败，无法判断网络风险。';}
+    finally{busy=false;}
+  }
+  filter.oninput=()=>{limit=40;draw()};
+  const result=openModal('电脑安全 · 外部连接',[explanation,note,tabs,filter,list],
+    [btn('返回设置',()=>closeModal('back')),btn('刷新',refresh),btn('关闭',()=>closeModal(null),'primary')],true);
+  refresh();if(await result==='back')await settings();
+}
+function securityRow(){
+  const info=el('small',{text:'正在读取本次排查状态…'});
+  const restore=btn('恢复启动提示',async()=>{
+    try{if(!await api.securityReset())throw Error();await refresh();}
+    catch{info.textContent='未能恢复启动提示，请重试。';}
+  });
+  restore.hidden=true;
+  const review=btn('查看报告 / 重新排查',async()=>{
+    review.disabled=true;
+    try{if(!await api.securityReport())throw Error();await refresh();}
+    catch{info.textContent='无法打开报告，请先别登录，联系管理员。';}
+    finally{review.disabled=false;}
+  });
+  async function refresh(){
+    try{
+      const r=await api.securityStatus();if(!r)throw Error();
+      restore.hidden=!r.fast;
+      info.textContent=(r.fast?'启动后后台排查':'启动前排查并确认')+' · '+(r.summary||'暂无结果');
+    }catch{info.textContent='安全排查状态未知。';}
+  }
+  refresh();
+  return el('div',{class:'setrow'},el('b',{text:'远控风险排查'}),el('div',{class:'btn-row'},review,restore),info);
+}
 async function settings() {
   const closeAction = el('select', { 'aria-label': '点击关闭按钮时' },
     ...[['ask', '每次询问'], ['tray', '收进托盘'], ['quit', '退出指挥舱']].map(([value, text]) => el('option', { value, text })));
@@ -1573,6 +1730,17 @@ async function settings() {
       !relevance(S).bit ? null : el('div', { class: 'setrow' }, el('b', { text: '比特浏览器' }), btn('接口与 Key', () => closeModal('bit')),
         el('small', { text: (S?.engines?.bit ? '已连接（' + (S.engines.bitBase || '') + '）。' : '未连接。') + '默认 127.0.0.1:54345，以比特浏览器“设置 → 本地 API”里显示的为准；随指挥舱自动启动和退出。' })),
       el('div', { class: 'setrow' }, el('b', { text: '重新检测 Chrome、AdsPower、比特浏览器、Signal' }), btn('重新检测', () => closeModal('refresh')), el('small', { text: '刚装好或刚打开它们之后点一下。' }))),
+    el('div', { class: 'set-sec' }, el('h4', {text:'电脑安全'}),
+      securityRow(),
+      el('div',{class:'setrow'},el('b',{text:'外部连接'}),btn('查看连接与例外',()=>closeModal('network')),
+        el('small',{text:'核对联网程序、风险地址和本机已确认的代理或超级眼管理端。'})),
+      el('div',{class:'setrow'},el('b',{text:'登录前检查'}),
+        btn('重新检查',async e=>{
+          const b=e.currentTarget;b.disabled=true;b.textContent='检查中…';
+          try{if(!await api.deviceCheck())throw Error();}
+          catch{status('无法确认防护状态，请先别登录，在 Windows 安全中心检查。','warn');}
+          finally{b.disabled=false;b.textContent='重新检查';}
+        }),el('small',{text:'启动时读取 Defender 的活动威胁和防护状态。仅在本机检查，无法排除未知木马。'}))),
     lockSection(),
     el('div', { class: 'set-sec' }, el('h4', { text: '资料与备份' }),
       el('div', { class: 'setrow' }, el('b', { text: '指挥舱设置' }), el('div', { class: 'btn-row' }, btn('导出…', () => closeModal('export')), btn('导入…', () => closeModal('import'))),
@@ -1595,6 +1763,7 @@ async function settings() {
   if (v === 'signalAccounts') return signalSettings();
   if (v === 'brandName') await editCommanderName();
   if (v === 'personalize') await CommanderAppearance.edit();
+  if (v === 'network') await networkReview();
   else if (v === 'tour') await commanderTour();
   else if (v === 'notice') showNotice(false);
   else if (v === 'lockSet') lockDialog('set');
@@ -1764,7 +1933,21 @@ function setSideW(w, save = true) {
     if (ev.key === 'ArrowLeft') { ev.preventDefault(); setSideW(cur - 16); } else if (ev.key === 'ArrowRight') { ev.preventDefault(); setSideW(cur + 16); }
   });
 })();
-$('search').addEventListener('input', () => S && render(S));
+function clearWorkspaceSearch() {
+  const input = $('search');
+  input.value = '';
+  if (S) renderSidebar(S, true);
+  input.focus();
+}
+$('search').addEventListener('input', () => { if (S) renderSidebar(S, true); });
+$('search').addEventListener('keydown', ev => {
+  if (!S || S.locked || !$('modalRoot').hidden || !ev.target.value.trim() || ev.isComposing || ev.keyCode === 229 || ev.repeat) return;
+  if (ev.key === 'Escape') { ev.preventDefault(); clearWorkspaceSearch(); return; }
+  if (ev.key !== 'ArrowDown' && ev.key !== 'Enter') return;
+  const rows = $('list').querySelectorAll('.ws');
+  if (ev.key === 'ArrowDown' && rows.length) { ev.preventDefault(); rows[0].focus(); }
+  if (ev.key === 'Enter' && rows.length === 1) { ev.preventDefault(); rows[0].click(); }
+});
 $('wMin').onclick = () => api.win('min');
 $('wMax').onclick = () => api.win('max');
 $('wClose').onclick = askQuit;
@@ -1786,7 +1969,14 @@ api.on('maximized', m => {
   $('wMax').setAttribute('aria-label', $('wMax').title);
 });
 api.on('askQuit', askQuit);
-api.state().then(s => { if (s) { document.body.classList.toggle('no-round', s.roundWindow === false); document.body.classList.toggle('g-compat', s.compatDisplayOn === true); render(s); } sendRect(); });
+api.state().then(s => {
+  if (!s) return;
+  document.body.classList.toggle('no-round', s.roundWindow === false);
+  document.body.classList.toggle('g-compat', s.compatDisplayOn === true);
+  render(s);
+  sendRect();
+  window.chrome?.webview?.postMessage?.({c:'__uiReady'});
+});
 
 
 // ---------- 任务栏角标：主进程报总未读数，这里画一个红色圆形数字，交回去显示在任务栏图标上
@@ -2020,6 +2210,17 @@ function renderNav(v) {
   const n = $('nav'), on = !!(S && S.navMode && v && v.tabId === S.activeId);
   if (!on) { navPlaceholder(!!(S && S.navMode)); return; }
   n.hidden = false; $('navRow').hidden = false;
+  document.body.classList.toggle('browser-native',!!v.nativeBar);
+  // A single local Signal chat needs no second row. Retain the new-tab
+  // control in the address bar and restore the strip on other pages.
+  document.body.classList.toggle('single-signal',v.tabs?.length===1 &&
+    /^http:\/\/127\.0\.0\.1:\d+\/\?/.test(v.url||'') &&
+    new URLSearchParams(v.url.split('?')[1]).get('chat')==='1');
+  if(!$('signalPlus')){
+    const plus=$('navNew').cloneNode(true);plus.id='signalPlus';
+    plus.onclick=()=>$('navNew').click();$('navNative').before(plus);
+  }
+  $('signalPlus').disabled=!v.supported;
   $('navBack').disabled = !v.canBack; $('navFwd').disabled = !v.canFwd; $('navReload').disabled = !v.active;
   if (navEditing && (navEditing.tabId !== v.tabId || (v.supported && navEditing.target !== v.active))) $('navAddr').blur();
   $('navAddr').disabled = !navEditing && !(v.supported && v.active);
@@ -2118,6 +2319,8 @@ $('navTabs').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(
 
 // R47：顶栏数据还没到：先把两排摆出来（按钮灰着、标签行空着），高度和有数据时一样
 function navPlaceholder(on) {
+  document.body.classList.remove('browser-native');
+  document.body.classList.remove('single-signal');
   $('nav').hidden = !on; $('navRow').hidden = !on; if (!on) return;
   for (const id of ['navBack', 'navFwd', 'navReload', 'navNew']) $(id).disabled = true;
   $('navAddr').disabled = true;
