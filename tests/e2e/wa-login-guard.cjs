@@ -66,14 +66,25 @@ const CHAT = [
   }
   for (const [label, url, body] of CHAT) {
     await open(url, body);
+    await page.evaluate(() => { window.__enters = 0; document.addEventListener('keydown', e => { if (e.key === 'Enter') window.__enters++; }); });
+    // 认不出的输入框：英文随便打、回车照常（群名、简介、搜索这类框不再被锁）
+    await page.click('#odd');
+    await page.keyboard.type('hello');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    check(await page.inputValue('#odd') === 'hello', label + '：认不出的输入框能打英文');
+    check(await page.evaluate(() => window.__enters) === 1 && !(await alerts()).length, label + '：没有中文时回车照常、不弹提示');
+    // 有中文：打字不拦，回车（发出去）拦下并提示
+    await page.fill('#odd', '');
     await page.click('#odd');
     await page.keyboard.type('你好');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
     const odd = await page.inputValue('#odd');
-    check(odd === '', label + '：认不出的聊天输入框照样锁住（现在是 "' + odd + '"）');
+    check(odd === '你好', label + '：认不出的输入框里能打中文（现在是 "' + odd + '"）');
+    check(await page.evaluate(() => window.__enters) === 1, label + '：带中文按回车被拦下');
     const shown = await alerts();
-    check(shown.some(t => /改版/.test(t)), label + '：照样提示“可能改版了”' + (shown.length ? '' : '（没有提示）'));
+    check(shown.some(t => /改版/.test(t)), label + '：带中文要发出去时提示“可能改版了”' + (shown.length ? '' : '（没有提示）'));
     await page.click('#phone');
     await page.keyboard.type('8572447681');
     const phone = await page.inputValue('#phone');
@@ -97,9 +108,11 @@ const CHAT = [
   await page.click('#save');
   check(await page.evaluate(() => window.__submits) === 1, '可以保存新联系人');
   check(!(await alerts()).length, '添加联系人没有触发聊天报警');
+  await page.evaluate(() => { window.__enters = 0; document.addEventListener('keydown', e => { if (e.key === 'Enter') window.__enters++; }); });
   await page.click('#chat');
   await page.keyboard.insertText('你好');
-  check(await page.inputValue('#chat') === '', '同一页面的未知聊天输入框继续受保护');
+  await page.keyboard.press('Enter');
+  check(await page.evaluate(() => window.__enters) === 0, '同一页面的聊天输入框：带中文回车照样拦下');
 
   // Right-hand contact pane uses plain text headings and floating field labels.
   await open('https://web.whatsapp.com/', `<div id="app"><div id="side"><div id="pane-side"><div role="row">Alice</div></div></div>
@@ -116,9 +129,25 @@ const CHAT = [
   }
   await page.click('#new-save');
   check(await page.evaluate(() => window.__submits) === 1 && !(await alerts()).length, '右侧表单保存且无误报');
+  await page.evaluate(() => { window.__enters = 0; document.addEventListener('keydown', e => { if (e.key === 'Enter') window.__enters++; }); });
   await page.click('#other-chat');
   await page.keyboard.insertText('你好');
-  check(await page.inputValue('#other-chat') === '', '表单旁边的聊天框仍受保护');
+  await page.keyboard.press('Enter');
+  check(await page.evaluate(() => window.__enters) === 0, '表单旁边的聊天框：带中文回车照样拦下');
+  // 用户截图的 WhatsApp 结构：聊天输入框认得出来时，左侧抽屉（个人资料“关于”）、搜索框里写中文按回车都不拦、不弹
+  await open('https://web.whatsapp.com/', `<div id="app"><div data-testid="drawer-left"><div><span>关于</span><div contenteditable="true" role="textbox" id="about"></div></div></div>
+    <div id="side"><input type="text" role="textbox" aria-label="搜索或开始新聊天" id="search"></div>
+    <div id="main"><header><span title="Alice">Alice</span></header>
+    <footer><div data-testid="compose-box"><div role="textbox" contenteditable="true" data-testid="conversation-compose-box-input" aria-label="输入要向 Alice 发送的消息" id="compose"></div></div></footer></div></div>`);
+  await page.evaluate(() => { window.__enters = 0; document.addEventListener('keydown', e => { if (e.key === 'Enter') window.__enters++; }); });
+  for (const id of ['about', 'search']) {
+    await page.click('#' + id);
+    await page.keyboard.insertText('你好世界');
+    await page.keyboard.press('Enter');
+  }
+  await page.waitForTimeout(300);
+  check(await page.evaluate(() => window.__enters) === 2, 'WhatsApp 资料抽屉、搜索框：中文回车不拦');
+  check(!(await alerts()).length, 'WhatsApp 资料抽屉、搜索框：不弹“改版 / 未就绪”');
   if (errors.length) failures.push('页面脚本出错：' + errors.slice(0, 3).join(' | '));
   await browser.close();
   if (failures.length) { console.error('失败：\n- ' + failures.join('\n- ')); process.exit(1); }
