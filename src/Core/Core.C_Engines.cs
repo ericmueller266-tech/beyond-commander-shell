@@ -424,10 +424,23 @@ internal static partial class Core
         return hyState();
     }
 
+    // server.log 只能有一个写入口：模型运行时由 hyLogStream 写（模型输出也走它），
+    // 否则另开一个只读共享的句柄会因为文件已被写入而失败，“hy health timeout”这类诊断就丢了
+    static readonly object hyLogGate = new();
+    static FileStream hyLogStream;
+
     static void hyLaunchLog(string message)
     {
-        string line = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ") + " " + message + Environment.NewLine;
-        try { File.AppendAllText(Path.Combine(HY_DIR, "server.log"), line); }
+        var bytes = Encoding.UTF8.GetBytes(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ") + " " + message + Environment.NewLine);
+        try
+        {
+            lock (hyLogGate)
+            {
+                if (hyLogStream != null) { hyLogStream.Write(bytes); hyLogStream.Flush(); return; }
+                using var file = new FileStream(Path.Combine(HY_DIR, "server.log"), FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                file.Write(bytes);
+            }
+        }
         catch (Exception e) { log("hy log unavailable", e.GetType().Name); }
     }
 
@@ -474,7 +487,8 @@ internal static partial class Core
         FileStream logFile = null;
         try { logFile = new FileStream(Path.Combine(HY_DIR, "server.log"), FileMode.Append, FileAccess.Write, FileShare.ReadWrite); }
         catch (Exception e) { log("hy log unavailable", e.GetType().Name); }
-        var gate = new object();
+        lock (hyLogGate) hyLogStream = logFile;   // 旧句柄（如有）由它自己那次 observeExit 关掉
+        var gate = hyLogGate;
         async Task pump(StreamReader reader)
         {
             var buffer = new char[4096];
@@ -497,7 +511,8 @@ internal static partial class Core
         async Task observeExit()
         {
             await child.WaitForExitAsync();
-            try { await drained; } finally { logFile?.Dispose(); }
+            try { await drained; }
+            finally { lock (hyLogGate) { if (hyLogStream == logFile) hyLogStream = null; logFile?.Dispose(); } }
             uint exit = unchecked((uint)child.ExitCode);
             hyLaunchLog("hy exit " + exit);
             if (hy.child != child) return;

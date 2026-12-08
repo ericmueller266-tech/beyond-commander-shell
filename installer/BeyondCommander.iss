@@ -83,6 +83,8 @@ Type: files; Name: "{app}\resources\app\device-guard.cjs"
 Type: files; Name: "{app}\resources\app\device-policy.json"
 Type: files; Name: "{app}\Signal-web\test-device-policy.ps1"
 Type: files; Name: "{app}\Signal-web\device-policy.json"
+; 以前多装的一份 Signal 网页桥 .7z 包（和 zip 内容相同，没有地方用到）
+Type: files; Name: "{app}\Signal-web\signalwebapp-main.7z"
 
 [Run]
 Filename: "{app}\{#ExeName}"; Description: "打开出海指挥舱"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent; Check: CanOpenCommander
@@ -93,8 +95,17 @@ Filename: "{app}\{#ExeName}"; Description: "打开出海指挥舱"; WorkingDir: 
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\uninstall\Update-RunningBridge.ps1"" -Phase Stop -Directory ""{app}\Signal-web"" -ErrorFile ""{tmp}\bridge-stop-error.txt"""; Flags: runhidden waituntilterminated; RunOnceId: "StopSignalWeb"
 
 [UninstallDelete]
-; 界面组件（WebView2）的缓存，不是你的资料
-Type: filesandordirs; Name: "{localappdata}\BeyondCommander"
+; 界面组件（WebView2）的缓存，不是你的资料。
+; 注意：{localappdata}\BeyondCommander 里还有界面设置（名称、侧栏、关闭方式）、自定义图标、桌宠、连接规则，
+; 这些算你的资料：只有卸载时选了“连资料一起删”才删（见 DeleteData）
+Type: filesandordirs; Name: "{localappdata}\BeyondCommander\WebView2\EBWebView\Default\Cache"
+Type: filesandordirs; Name: "{localappdata}\BeyondCommander\WebView2\EBWebView\Default\Code Cache"
+Type: filesandordirs; Name: "{localappdata}\BeyondCommander\WebView2\EBWebView\Default\GPUCache"
+Type: filesandordirs; Name: "{localappdata}\BeyondCommander\WebView2\EBWebView\Default\DawnGraphiteCache"
+Type: filesandordirs; Name: "{localappdata}\BeyondCommander\WebView2\EBWebView\Default\DawnWebGPUCache"
+Type: filesandordirs; Name: "{localappdata}\BeyondCommander\WebView2\EBWebView\GrShaderCache"
+Type: filesandordirs; Name: "{localappdata}\BeyondCommander\WebView2\EBWebView\GraphiteDawnCache"
+Type: filesandordirs; Name: "{localappdata}\BeyondCommander\WebView2\EBWebView\ShaderCache"
 ; 指挥舱开着时的标记（用来发现“上次没正常退出”），不是你的资料
 Type: files; Name: "{app}\commander.running"
 
@@ -389,6 +400,81 @@ begin
     RegWriteStringValue(HKCU, Key, '', '"' + Official + '" "%1"');
 end;
 
+// ---- 快捷方式：指挥舱里改了名字以后，桌面上的“出海指挥舱.lnk”会被改成新名字（ShortcutAppearance.ps1 -RenameOnly）。
+// 安装包只认原名，所以：覆盖安装时会再建一个原名的（桌面出现两个），卸载时改过名的那个删不掉（点了找不到程序）。
+// 主快捷方式 = 指向本目录主程序、没有参数（Signal 账号快捷方式带参数，不算）
+// 用 Shell.Application 读：WScript.Shell 按系统 ANSI 代码页读路径，英文系统上“出海指挥舱.exe”这样的目标会读成空
+function IsMainShortcut(const Lnk, Exe: String): Boolean;
+var
+  Shell, Folder, Item, Link: Variant;
+  Target, Args: String;
+begin
+  Result := False;
+  try
+    Shell := CreateOleObject('Shell.Application');
+    Folder := Shell.NameSpace(ExtractFileDir(Lnk));
+    Item := Folder.ParseName(ExtractFileName(Lnk));
+    if not Item.IsLink then Exit;
+    Link := Item.GetLink;
+    Target := Link.Path;
+    Args := Link.Arguments;
+    Result := (CompareText(Target, Exe) = 0) and (Trim(Args) = '');
+  except
+    Result := False;
+  end;
+end;
+
+// 删掉 Folder 里指向本程序、但名字不是 KeepName 的主快捷方式；KeepName 为空就全删。返回删了几个
+function RemoveMainShortcuts(const Folder, Exe, KeepName: String): Integer;
+var
+  F: TFindRec;
+  Names: TArrayOfString;
+  I: Integer;
+begin
+  Result := 0;
+  if not DirExists(Folder) then Exit;
+  SetArrayLength(Names, 0);
+  if FindFirst(AddBackslash(Folder) + '*.lnk', F) then
+  begin
+    try
+      repeat
+        if (CompareText(F.Name, KeepName) <> 0) and IsMainShortcut(AddBackslash(Folder) + F.Name, Exe) then
+        begin
+          SetArrayLength(Names, GetArrayLength(Names) + 1);
+          Names[GetArrayLength(Names) - 1] := AddBackslash(Folder) + F.Name;
+        end;
+      until not FindNext(F);
+    finally
+      FindClose(F);
+    end;
+  end;
+  for I := 0 to GetArrayLength(Names) - 1 do
+    if DeleteFile(Names[I]) then Result := Result + 1;
+end;
+
+// 覆盖安装：桌面上已经有改过名的主快捷方式时，把这次新建的原名快捷方式删掉，只留客户改好名的那个
+procedure DropDuplicateDesktopLink(const Folder, Exe: String);
+var
+  DefaultLink: String;
+  F: TFindRec;
+  Renamed: Boolean;
+begin
+  DefaultLink := AddBackslash(Folder) + '{#AppName}.lnk';
+  if (not FileExists(DefaultLink)) or (not IsMainShortcut(DefaultLink, Exe)) then Exit;
+  Renamed := False;
+  if FindFirst(AddBackslash(Folder) + '*.lnk', F) then
+  begin
+    try
+      repeat
+        Renamed := (CompareText(F.Name, '{#AppName}.lnk') <> 0) and IsMainShortcut(AddBackslash(Folder) + F.Name, Exe);
+      until Renamed or (not FindNext(F));
+    finally
+      FindClose(F);
+    end;
+  end;
+  if Renamed then DeleteFile(DefaultLink);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   App, Problem: String;
@@ -400,6 +486,8 @@ begin
     if FileExists(App + '\icudtl.dat') and FileExists(App + '\出海指挥舱.exe') and (not FileExists(App + '\出海指挥舱-旧版.exe')) then
       RenameFile(App + '\出海指挥舱.exe', App + '\出海指挥舱-旧版.exe');
   end else if CurStep = ssPostInstall then begin
+    DropDuplicateDesktopLink(ExpandConstant('{userdesktop}'), ExpandConstant('{app}\{#ExeName}'));
+    DropDuplicateDesktopLink(ExpandConstant('{commondesktop}'), ExpandConstant('{app}\{#ExeName}'));
     RestoreSignalHandler('sgnl');
     RestoreSignalHandler('signalcaptcha');
     AppFilesInstalled := True;
@@ -445,11 +533,14 @@ begin
   DelTree(App + '\backups', True, True, True);
   DelTree(App + '\patch-data', True, True, True);
   DelTree(App + '\LocalHY', True, True, True);
+  // 界面设置、自定义图标、桌宠、连接规则（和 WebView2 的其余数据）
+  DelTree(ExpandConstant('{localappdata}\BeyondCommander'), True, True, True);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   App: String;
+  Removed: Integer;
 begin
   App := ExpandConstant('{app}');
   if CurUninstallStep = usUninstall then
@@ -457,12 +548,18 @@ begin
     DeleteUserData := False;
     if not UninstallSilent() then
       DeleteUserData := MsgBox('要不要连你的资料一起删掉？' + #13#10 +
-        '（设置、谷歌分身的登录状态和网页数据、客户跟进、备份、日志）' + #13#10#13#10 +
+        '（设置、谷歌分身的登录状态和网页数据、客户跟进、备份、日志、自定义名称和图标、桌宠）' + #13#10#13#10 +
         '点“否”会留在 ' + App + ' 里，以后重新安装还能接着用。',
         mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
   end
   else if CurUninstallStep = usPostUninstall then
   begin
+    // 改过名的桌面快捷方式（原名的那个 Inno 自己会删）
+    Removed := RemoveMainShortcuts(ExpandConstant('{userdesktop}'), App + '\{#ExeName}', '');
+    Removed := Removed + RemoveMainShortcuts(ExpandConstant('{commondesktop}'), App + '\{#ExeName}', '');
+    if Removed > 0 then Log('removed renamed desktop shortcuts: ' + IntToStr(Removed));
+    // 快捷方式没了，下次装回来要按指挥舱里的名字重新改一次：清掉“已经改过名”的记号
+    DeleteFile(ExpandConstant('{localappdata}\BeyondCommander\Appearance\shortcut-name.txt'));
     if DeleteUserData then DeleteData(App);
     RemoveDir(App + '\Signal-web');
     RemoveDir(App);

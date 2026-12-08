@@ -197,7 +197,7 @@ internal static partial class Core
                 extra = new JsonObject
                 {
                     ["state"] = diagState(), ["health"] = J.Node(Health.Mon.ExportSafe()), ["gpuResets"] = J.Node(gpuReset.list.ToList()), ["gpuChecked"] = gpuReset.at,
-                    ["versions"] = new JsonObject { ["bridge"] = bridgeVersionOf(Path.Combine(ROOT, "Signal-web", "signalwebapp-main.zip")), ["panel"] = panelBuildOf(Path.Combine(ROOT, "Signal-web", "SignalPanel.ps1")), ["shell"] = BUILD },
+                    ["versions"] = new JsonObject { ["bridge"] = bridgeVersionOf(Path.Combine(ROOT, "Signal-web", "signalwebapp-main.zip")), ["panel"] = panelBuildOf(Path.Combine(ROOT, "Signal-web", "SignalPanel.ps1")), ["shell"] = buildRun() != "" ? BUILD + "+" + buildRun() : BUILD },
                 };
             }
             catch (Exception e) { extra = new JsonObject { ["state"] = new JsonObject { ["error"] = e.Message } }; }
