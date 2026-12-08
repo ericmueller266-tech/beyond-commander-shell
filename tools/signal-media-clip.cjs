@@ -64,6 +64,11 @@ const CSS = `
 `;
 
 module.exports = function signalMediaClip(app) {
+  // 转换失败时把 FFmpeg 自己说的原因带出来（以前只有“退出码 4294967274”，看不出哪里不对）
+  edit(path.join(app, 'src/transcription-runtime.js'), [
+    ["        reject(new Error(message));\n      }\n      else resolve({ code, diagnostic: tail });",
+     "        reject(Object.assign(new Error(message), { diagnostic: tail }));\n      }\n      else resolve({ code, diagnostic: tail });"],
+  ]);
   edit(path.join(app, 'src/server.js'), [
     ["import {formatMedia} from './media-format.js';",
      "import {formatMedia} from './media-format.js';\nconst clipFromQuery = p => p.has('start') ? {start: p.get('start'), end: p.get('end')} : null;"],
