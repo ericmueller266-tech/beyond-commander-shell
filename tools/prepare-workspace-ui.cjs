@@ -27,5 +27,6 @@ edit(ui+'app.js',s=>s.replace("  document.body.classList.toggle('rail', on);", "
 require('./prepare-badge-color.cjs')(ui);
 require('./remove-security-ui.cjs')(ui);
 require('./prepare-ai-scan.cjs')(ui);
+require('./prepare-engine-chips.cjs')(ui);
 require('./translator-single-instance.cjs')(path.join(directory, 'patch'));
 } else throw Error('Expected app or signal');
