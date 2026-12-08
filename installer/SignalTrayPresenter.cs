@@ -250,6 +250,8 @@ public sealed class AccountTrayIcon : IDisposable
             }
             host = IntPtr.Zero;
         }
+        // 没找到（Signal 关了托盘图标、还在启动）：15 秒后再找，别一直挨个试
+        nextSearch = DateTime.UtcNow.AddSeconds(15);
         return false;
     }
     // Signal 的日志：logs 文件夹里最新的 .log，读最后一段，找最后一次“setting unread count to N”

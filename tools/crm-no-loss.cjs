@@ -70,6 +70,10 @@ const CLIENT_HELPERS = `
         try {const r=await __btWrite({op:'crm-merge',from,into,fromBase:normalizeContact(loadAll()[from])});__store[__k(KEY)]=r.value;sessions.delete(from);sessions.delete(into);return true;}
         catch(e){btLog('客户资料','合并未完成：'+e.message);setStatus('合并未完成：'+e.message);return false;}
     }
+    // 同名但不是同一个人：点过“不是同一个人”就不再提示
+    const CRM_NOT_SAME = 'bt:crm-not-same';
+    let crmNotSame = {};
+    chrome.storage.local.get(CRM_NOT_SAME).then(r => { if (r[CRM_NOT_SAME] && typeof r[CRM_NOT_SAME] === 'object') crmNotSame = { ...r[CRM_NOT_SAME], ...crmNotSame }; }).catch(() => {});
     const crmSitePrefix = key => String(key).split(':')[0] + ':';
     const crmNorm = v => str(v).normalize('NFKC').replace(/\\s+/g, ' ').trim().toLowerCase();
     function crmSessionBusy(key) { const o = sessions.get(key); return !!(o && (o.dirty || o.saving || o.newRecord || Object.keys(o.editing).length)); }
@@ -136,16 +140,20 @@ const SUGGEST = `        {
             const live = crmLabelCache.key === displayName ? crmNorm(crmLabelCache.label) : '', all = loadAll(), prefix = crmSitePrefix(displayName);
             const cands = live.length < 2 ? [] : Object.keys(all).filter(k => k !== displayName && k !== displayLabel && k.startsWith(prefix) && isObj(all[k])
                 && (k === 'wa:name:' + crmLabelCache.label || crmNorm(all[k].siteLabel) === live || crmNorm(all[k].name) === live)).slice(0, 3);
-            for (const k of cands) {
+            for (const k of cands.filter(k => !crmNotSame[displayName + '|' + k])) {
                 const c = normalizeContact(all[k]);
-                const b = make('button', '发现同名旧记录（' + c.records.length + ' 条跟进）· 合并到这里', body); b.type = 'button'; b.className = 'crm-btn small secondary crm-block';
+                const row = make('div', null, body); row.className = 'crm-same-row';
+                const b = make('button', '发现同名旧记录（' + c.records.length + ' 条跟进）· 合并到这里', row); b.type = 'button'; b.className = 'crm-btn small secondary';
                 b.title = crmPreview(c);
                 b.onclick = async () => { if (!await saveSession(s)) return; if (!confirm('请先核对是不是同一个客户。\\n把旧记录 “' + crmListName(k, c) + '” 合并到当前会话？\\n当前已有的内容不变；原资料会放进回收站，随时可以再找回。')) return; if (await crmMerge(k, s.key)) refresh(); };
+                const no = make('button', '不是同一个人', row); no.type = 'button'; no.className = 'crm-btn small secondary';
+                no.onclick = () => { crmNotSame = { ...crmNotSame, [displayName + '|' + k]: 1 }; chrome.storage.local.set({ [CRM_NOT_SAME]: crmNotSame }).catch(() => {}); row.remove(); };
             }
         }
 `;
 
-const CSS = `.crm-recover-search { width: 100%; box-sizing: border-box; margin: 8px 0; }
+const CSS = `.crm-same-row { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+        .crm-recover-search { width: 100%; box-sizing: border-box; margin: 8px 0; }
         .crm-recover-head { font-size: 12px; font-weight: 600; opacity: .72; margin: 10px 0 4px; }
 `;
 

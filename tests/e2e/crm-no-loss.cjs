@@ -23,6 +23,7 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
       'wa:15551234567@c.us': { name: 'Anna Brown', siteLabel: 'Anna', records: [{ id: 'new1', time: 1710000000000, content: 'sent catalog' }] },
       'msgr:123': { name: '', siteLabel: 'Bob Smith', records: [{ id: 'm1', time: 1700000000000, content: 'old thread note' }] },
       'msgr:555': { name: 'Carol', siteLabel: 'Carol', records: [] },
+      'msgr:888': { name: '', siteLabel: 'Bob Smith', records: [{ id: 'z1', time: 1600000000000, content: 'another bob' }] },
     },
     'bt:wa-lid-alias': { '88001122@lid': '15551234567@c.us' },
   });
@@ -53,10 +54,16 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   check(await page.locator('#wa-crm-body').getByText('asked about prices').count() > 0, 'WhatsApp：面板里显示并过来的旧跟进');
 
   await openPanel('https://www.messenger.com/e2ee/t/777', MSGR);
+  // 另一个同名但不是同一人的记录：点“不是同一个人”后不再提示
+  check(await page.locator('#wa-crm-body button', { hasText: '发现同名旧记录' }).count() === 2, 'Messenger：两条同名旧记录都提示');
+  await page.locator('#wa-crm-body .crm-same-row').filter({ has: page.locator('[title*="another bob"]') }).getByRole('button', { name: '不是同一个人' }).click();
+  await page.waitForTimeout(500);
+  check(await page.locator('#wa-crm-body button', { hasText: '发现同名旧记录' }).count() === 1, '不是同一个人：这条不再提示');
+  check(!!store['bt:crm-not-same']?.['msgr:777|msgr:888'], '记住了“不是同一个人”');
   const suggest = page.locator('#wa-crm-body button', { hasText: '发现同名旧记录' });
   check(await suggest.count() === 1, 'Messenger 加密聊天换了编号：提示同名旧记录');
   await suggest.click(); await page.waitForTimeout(1500);
-  check(!store[CRM]['msgr:123'] && (store[CRM]['msgr:777']?.records || []).some(r => r.id === 'm1'), 'Messenger：确认后旧记录合并到新会话');
+  check(!store[CRM]['msgr:123'] && (store[CRM]['msgr:777']?.records || []).some(r => r.id === 'm1') && !!store[CRM]['msgr:888'], 'Messenger：确认后旧记录合并到新会话，另一个同名的不动');
 
   await page.locator('#wa-crm-body button', { hasText: '找回记录' }).click();
   await page.waitForSelector('#crm-recover');

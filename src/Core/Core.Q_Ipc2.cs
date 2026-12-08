@@ -20,7 +20,7 @@ internal static partial class Core
         h("healthFix", a =>
         {
             string id = a.Str(0);
-            if (id == "taskmgr") { try { Process.Start(new ProcessStartInfo { FileName = "taskmgr.exe", UseShellExecute = true }); } catch { } return true; }
+            if (id == "taskmgr") { try { Process.Start(new ProcessStartInfo { FileName = "taskmgr.exe", UseShellExecute = true })?.Dispose(); } catch { } return true; }
             if (id == "saverOff") { config.bgSaver = false; saveConfig(); try { bgSaver?.setEnabled(false, tabs); } catch { } push(); toast("后台省电已关闭（设置里可以再打开）。", "ok"); return true; }
             return false;
         });
