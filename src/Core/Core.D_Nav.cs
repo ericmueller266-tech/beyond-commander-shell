@@ -448,23 +448,47 @@ internal static partial class Core
         if (!navWanted(t) || t.nativeBar || t.mode == "dock" || t.topH != null || !clipWanted(t)) return false;
         int h = measureTopH(t);
         if (h != 0) { log("own bar top", t.type, "- ->", h, "before show"); t.topH = h; rememberTopH(t, h); t.clipKey = ""; return false; }
-        if (savedTopH(t) != null) return false;                       // 有存的值：先按它显示
-        if (t.topGateAt != 0) return Now - t.topGateAt < 800;
-        t.topGateAt = Now;
-        setTimeout(() => { if (activeTab() == t) scheduleLayout(); }, 820);
-        Js.Fire(Prime());
-        async Task Prime()
+        // 量不到（浏览器还没把内容区建出来）：不再先按原样露出来等 0.8 秒——那样会先看到浏览器自己的顶栏、量完再剪掉，跳一下。
+        // 改由第一次显示时在“看不见”的状态下量（topMeasureInPlace），显示区这段时间一直是加载动画
+        return false;
+    }
+
+    // 第一次显示这个浏览器、还没量过它自己的顶栏：先把窗口整个剪成看不见再显示（浏览器照常排版、建出内容区），
+    // 量到顶栏高度后直接剪成最终的样子再露出来。量不到（2.5 秒）就按存的高度 / 原样显示，和以前一样
+    static bool topMeasureWanted(Tab t) =>
+        !t.topMeasured && t.topH == null && navVisible(t) && !t.nativeBar && t.mode == "child" && !t.lifted && clipWanted(t);
+
+    static void topMeasureInPlace(Tab t)
+    {
+        t.topMeasured = true;
+        nint empty = W.CreateRectRgn(0, 0, 0, 0);
+        if (empty == 0 || timedNative("measure hide", () => W.SetWindowRgn(t.hwnd, empty, false)) == 0) { if (empty != 0) W.DeleteObject(empty); t.pendingReveal = true; scheduleLayout(); return; }
+        t.clipKey = "measuring";
+        timedNative("measure show", () => showTab(t, true));
+        long start = Now;
+        setTimeout(poll, 30);
+        void poll()
         {
-            try { await Task.WhenAny(Js.Catch(readOwnBar(t)), sleep(700)); } catch { }
-            if (!tabs.Contains(t) || quitting) return;
-            int v = topFromViewport(t);
-            if (v == 0 || t.topH != null) return;
-            t.topH = v;
-            rememberTopH(t, v);
-            t.clipKey = "";
+            if (quitting || !tabs.Contains(t) || !W.IsWindow(t.hwnd)) return;
+            int h = measureTopH(t);
+            if (h == 0 && Now - start < 2500 && activeTab() == t) { setTimeout(poll, 50); return; }
+            if (h != 0)
+            {
+                log("own bar top", t.type, "- ->", h, "measured hidden", Now - start, "ms");
+                t.topH = h; rememberTopH(t, h);
+                // 窗口保持看不见；接下来的摆放按量到的高度挪好位置、换成最终的剪裁（topClip）再显示，中间不露出原生顶栏
+                t.clipKey = "";
+                // 指挥舱顶栏这时又不显示了（连接断开）：摆放不会剪顶栏，先把“看不见”撤掉，免得窗口一直看不见
+                if (!navVisible(t)) timedNative("unclip", () => W.SetWindowRgn(t.hwnd, 0, true));
+            }
+            else
+            {
+                log("own bar measure timeout", t.type, activeTab() == t ? "" : "switched away");
+                if (t.clipKey == "measuring") { timedNative("unclip", () => W.SetWindowRgn(t.hwnd, 0, true)); t.clipKey = ""; }
+            }
+            t.pendingReveal = true;
             if (activeTab() == t) scheduleLayout();
         }
-        return true;
     }
 
     static void navSoon(int ms = 150) { clearTimeout(navTimer); navTimer = setTimeout(() => { navTimer = null; Js.Fire(navTick()); }, ms); }
