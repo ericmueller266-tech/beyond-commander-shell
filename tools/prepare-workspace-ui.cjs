@@ -31,6 +31,7 @@ require('./prepare-ai-scan.cjs')(ui);
 require('./prepare-engine-chips.cjs')(ui);
 require('./prepare-ai-keys.cjs')(ui);
 require('./prepare-chrome-shortcut.cjs')(ui);
+require('./prepare-ext-button.cjs')(ui);
 require('./translator-single-instance.cjs')(path.join(directory, 'patch'));
 require('./translator-perf.cjs')(path.join(directory, 'patch'));
 require('./input-lock-login.cjs')(path.join(directory, 'patch'));
