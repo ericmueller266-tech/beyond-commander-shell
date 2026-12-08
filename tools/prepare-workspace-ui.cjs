@@ -13,6 +13,7 @@ if (mode === 'signal') {
  const signal = path.join(directory, 'public') + path.sep;
  require('./signal-media-clip.cjs')(directory);
  require('./signal-chat-split.cjs')(directory);
+ require('./signal-ui-fixes.cjs')(directory);
  edit(path.join(directory,'test/workspace-media29.test.mjs'), source => source.replace(
    'productivity:{open:x=>calls.push(x)}',
    "toast:x=>calls.push(x),productivity:{open:()=>assert.fail('review panel must stay closed')}"
