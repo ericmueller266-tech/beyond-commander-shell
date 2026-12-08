@@ -149,13 +149,6 @@ internal static partial class Core
         registerIpc1(); registerIpc2(); registerIpcTheme(); registerIpcMaint(); registerIpcMenu();
     }
 
-    static bool deviceBlocked()
-    {
-        if (!SecurityCheck.Blocked) return false;
-        toast("发现高风险，已暂停新开工作区。请在设置 → 电脑安全查看报告。", "warn");
-        return true;
-    }
-
     public static void Start(string[] args)
     {
         // 重新打开（装了更新、恢复了备份、改了显示模式）：先等上一个退干净
@@ -180,10 +173,6 @@ internal static partial class Core
             BrandDialog.Show("关键界面文件缺失、已变更或无法读取。请从正式发布页下载完整安装包覆盖安装，再重新检查。","启动已停止 · 程序文件校验失败",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             return;
         }
-        DeviceCheck.BeforeActivation(true);
-        bool reviewedBeforeActivation=DeviceCheck.Blocked || DesktopSession.Current.Refresh()==DesktopSession.Mode.Shared;
-        if (reviewedBeforeActivation && !SecurityCheck.Startup()) { singleInstance?.ReleaseMutex(); return; }
-
         // 授权校验（离线，不连服务器）：没有有效授权就弹激活窗口；用户没激活就关掉 = 退出。
         // 还没配内置公钥时 License.Enabled 为 false，这一步直接放行，不影响开发和自测。
         try { if (!LicenseGate.Ensure()) { singleInstance?.ReleaseMutex(); return; } }
@@ -201,7 +190,6 @@ internal static partial class Core
         try { System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency; } catch { }
         Regex.CacheSize = 256;
 
-        if (!reviewedBeforeActivation && !SecurityCheck.Startup()) { singleInstance?.ReleaseMutex(); return; }
         Js.Init();
         initConfig();
         // 指挥舱风格的系统弹窗：跟着指挥舱的主题、用指挥舱的图标
@@ -225,13 +213,6 @@ internal static partial class Core
         // main.js 加载时就开始的几个循环
         startPoll();
         setInterval(healthSample, 5000);
-        setInterval(() => {
-            if (quitting) return;
-            DesktopSession.Current.Refresh();
-            if (!appLock.Locked) SecurityCheck.Notify(m=>toast(m,"warn"));
-        }, 2000);
-        setInterval(() => { if (!quitting) Js.Fire(DeviceCheck.Review(true)); }, 60000);
-        setInterval(() => { if (!quitting) Js.Fire(ConnectionWatch.Poll(m=>toast(m,"warn"),()=>appLock.Locked)); }, 15000);
         setTimeout(() => Js.Fire(checkGpuResets()), 60000); setInterval(() => Js.Fire(checkGpuResets()), 600000);
         setInterval(() => Js.Fire(Js.Catch(trHealthTick())), 20000);
 

@@ -13,7 +13,7 @@ async function run(){
       await new Promise(resolve=>setTimeout(resolve,40));
     }
   }
-  await page.addInitScript(()=>{window.wallFrame=null;window.petCalls=[];window.bt=new Proxy({}, {get:(o,k)=>k==='signalWallpaper'?async(...a)=>{window.wallFrame=a;return true;}:k==='configurePet'?async(...args)=>{window.petCalls.push(args);return true;}:k==='netConnections'?async()=>({current:{rows:[{level:1,reason:'未标记',key:'fixture',ip:'192.0.2.1',port:443,file:'proxy.exe',hash:'test'}],time:Date.now()},history:[],rules:[]}):k==='on'?()=>{}:()=>Promise.resolve(null)});localStorage.setItem('cmd:theme','light');});
+  await page.addInitScript(()=>{window.wallFrame=null;window.petCalls=[];window.bt=new Proxy({}, {get:(o,k)=>k==='signalWallpaper'?async(...a)=>{window.wallFrame=a;return true;}:k==='configurePet'?async(...args)=>{window.petCalls.push(args);return true;}:k==='on'?()=>{}:()=>Promise.resolve(null)});localStorage.setItem('cmd:theme','light');});
   const failures=[];page.on('pageerror',e=>failures.push(String(e)));
   await page.route('https://beyond.ui/**',async route=>{
     const f=path.basename(new URL(route.request().url()).pathname)||'index.html';
@@ -28,13 +28,10 @@ async function run(){
   };
   const image={name:'palette.png',mimeType:'image/png',buffer:fs.readFileSync(path.join(ui,'brand-light.png'))};
   await page.locator('#btnSettings').evaluate(n=>n.click());
-  await page.getByRole('button',{name:'重新检查',exact:true}).click();
-  await until(()=>document.body.textContent.includes('无法确认防护状态'));
-  await page.getByRole('button',{name:'查看连接与例外'}).click();
-  await page.getByRole('button',{name:'超级眼管理端'}).waitFor();
-  await page.getByLabel('搜索连接').fill('missing');
-  assert.equal(await page.getByRole('button',{name:'超级眼管理端'}).count(),0);
-  await page.getByRole('button',{name:'返回设置'}).click();
+  // 电脑安全已移除：设置页里不能再有这一段和它的按钮
+  await page.locator('.setrow').filter({hasText:'壁纸主题'}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'电脑安全'}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'查看连接与例外'}).count(),0);
   await page.locator('.setrow').filter({hasText:'壁纸主题'}).locator('input[type=file]').setInputFiles(image);
   await until(()=>JSON.parse(localStorage.getItem('cmd:appearance:v1'))?.wall);
   await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
