@@ -40,7 +40,7 @@ try {
     } finally { $held.Dispose() }
     # The overlay install below must now succeed once the handle is released.
     $storage = Join-Path $root 'storage'
-    $data = Join-Path $root 'data'
+    $data = Join-Path $root '账号 data'
     foreach ($path in $storage,$data,$settings) { [void][IO.Directory]::CreateDirectory($path) }
     @{version=1;root=$storage;dataRoot=$data} | ConvertTo-Json | Set-Content (Join-Path $settings 'storage-location.json') -Encoding utf8
     # Stand-in desktop executable records exactly which profile Explorer opens after uninstall.

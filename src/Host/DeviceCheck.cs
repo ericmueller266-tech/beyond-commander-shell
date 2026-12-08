@@ -151,7 +151,7 @@ internal static class DeviceCheck
         return unified || state != State.Threat || Explain(state,true);
     }).GetAwaiter().GetResult();
 
-    internal static bool BeforeStart(bool unified = false) => Task.Run(async () => {
+    internal static bool BeforeStart(bool unified = false, bool allowIncomplete = false) => Task.Run(async () => {
         var state = checkedAt is long time && Environment.TickCount64-time<5000
             ? last : await Query();
         if (pending?.IsCompletedSuccessfully == true && pending.Result == State.Threat)
@@ -159,6 +159,7 @@ internal static class DeviceCheck
         Record(state,"startup");
         if (unified){
             lastAlternate=await HealthyAlternateReport(state);
+            if (allowIncomplete) return !Blocked && state is not (State.Threat or State.RecentAlert);
             return !Blocked && (state==State.NoActiveReport || lastAlternate);
         }
         bool proceed = Explain(state,true);

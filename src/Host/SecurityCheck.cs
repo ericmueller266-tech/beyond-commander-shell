@@ -72,12 +72,12 @@ internal static class SecurityCheck
     internal static bool Startup()
     {
         bool fast=Fast;
-        bool QuickReview(){
-            bool device=DeviceCheck.BeforeStart(true);
-            bool network=ConnectionWatch.BeforeAccounts(true);
+        bool QuickReview(bool allowIncomplete=false){
+            bool device=DeviceCheck.BeforeStart(true,allowIncomplete);
+            bool network=ConnectionWatch.BeforeAccounts(true,allowIncomplete);
             return device && network && !Threat;
         }
-        if(fast && QuickReview() && DesktopSession.Current.Refresh()!=DesktopSession.Mode.Shared){Begin();return true;}
+        if(fast && QuickReview(allowIncomplete:true) && DesktopSession.Current.Refresh()!=DesktopSession.Mode.Shared){Begin();return true;}
         // Keep pre-WebView2 dialogs on their own STA.
         bool yes=false;
         var thread=new Thread(()=>{
@@ -102,7 +102,6 @@ internal static class SecurityCheck
                 MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2,[step==1?"仍要使用":"仅本次使用","取消"])==DialogResult.Yes;
         });
         if(accepted&&!wasAccepted){
-            Reset();
             Log.Write("startup-check","explicit-session-override",threat?"confirmed-threat":"unverified");
         }
         return accepted;
@@ -184,15 +183,16 @@ internal static class SecurityCheck
             var center=new BrandButton("安全中心",BrandButton.Kind.Secondary);
             center.Click+=(_,_)=>{try{Process.Start(new ProcessStartInfo("windowsdefender://threat"){UseShellExecute=true});}
                 catch{BrandDialog.Show("请从开始菜单打开 Windows 安全中心或公司杀毒软件。","无法打开安全中心");}};
-            foreach(var b in new[]{exit,ok,retry,center}){b.Size=new Size(112,36);buttons.Controls.Add(b);}
-            ok.Visible=remember.Visible=startup;ok.Enabled=remember.Enabled=false;
+            foreach(var b in new[]{exit,ok,retry,center}){b.Size=new Size(112,36);b.BackColor=p.Top;buttons.Controls.Add(b);}
+            ok.Visible=remember.Visible=startup;ok.Enabled=false;remember.Checked=Fast;
             CancelButton=exit;
             ok.Click+=(_,_)=>{
                 if(current?.IsCompleted!=true)return;
                 bool confirmed=Threat || (current.IsCompletedSuccessfully && current.Result.high);
                 bool overrideNeeded=confirmed||!current.IsCompletedSuccessfully||current.Result.AdmissionIssue!=null;
                 if(overrideNeeded && !ConfirmRisk(confirmed))return;
-                if(!overrideNeeded && remember.Checked&&!Remember())BrandDialog.Show("偏好未能保存，下次仍会显示通知。","电脑安全检查");
+                if(startup && remember.Checked!=Fast && !(remember.Checked?Remember():Reset()))
+                    BrandDialog.Show("启动偏好未能保存。","电脑安全检查");
                 if(displayedSession==DesktopSession.Mode.Shared)DesktopSession.Current.TakeNotice(onlyIfCurrentlyShared:true);
                 DialogResult=DialogResult.OK;
             };
@@ -208,7 +208,7 @@ internal static class SecurityCheck
             current=Begin(again);displayed=null;
             reportLink.Visible=false;
             heading.ForeColor=BrandTheme.P.Title;
-            ok.Enabled=remember.Enabled=retry.Enabled=false;
+            ok.Enabled=retry.Enabled=false;
             details.Text="正在本机只读检查。不会上传报告、停止进程或修改系统防护。\r\n\r\n"+(startup?"排查结束前不会启动账号工作区。":"关闭此窗口后，排查将在后台继续。");
             UpdateStatus();
         }
@@ -220,7 +220,7 @@ internal static class SecurityCheck
                 session.Text=DesktopSession.Describe(mode);
                 session.ForeColor=mode==DesktopSession.Mode.Shared?BrandTheme.P.Hot:BrandTheme.P.FieldText;
             }
-            if(Threat){heading.ForeColor=BrandTheme.P.Hot;remember.Enabled=false;heading.Text=Blocked?"高风险 · 请立即断网，不要登录":"高风险 · 已选择仅本次使用";}
+            if(Threat){heading.ForeColor=BrandTheme.P.Hot;heading.Text=Blocked?"高风险 · 请立即断网，不要登录":"高风险 · 已选择仅本次使用";}
             if(!current.IsCompleted){if(!Threat)heading.Text=phase;return;}
             if(displayed==current){
                 if(current.IsCompletedSuccessfully && Threat!=displayedThreat)ShowReport(current.Result);
@@ -237,7 +237,6 @@ internal static class SecurityCheck
             if(startup&&!Threat&&issue!=null)heading.Text="暂缓登录 · 请先完成核实";
             ShowReport(r);
             reportLink.Visible=startup;
-            remember.Enabled=startup&&!Threat&&issue==null;
             ok.Visible=ok.Enabled=startup||Blocked;
             ok.Text=Threat||issue!=null?"仍要使用":r.partial||r.warnings.Count>0?"已核实，继续":"继续打开";
         }

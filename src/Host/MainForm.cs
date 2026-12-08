@@ -15,6 +15,8 @@ internal sealed class MainForm : Form
     CoreWebView2 messageSource;
     TaskCompletionSource<bool> firstRender;
     bool destroyed;
+    Icon windowIcon;
+    string loadedIconPath;
     FormWindowState lastState;
     public bool LastVisibleMaximized { get; private set; }
 
@@ -28,12 +30,7 @@ internal sealed class MainForm : Form
         MinimumSize = new Size(Scale(520), Scale(360));
         BackColor = dark ? Color.FromArgb(2, 5, 13) : Color.FromArgb(232, 238, 247);
         ShowInTaskbar = true;
-        try
-        {
-            string ico = Path.Combine(Paths.UI_DIR, "icon.ico");
-            if (File.Exists(ico)) Icon = new Icon(ico);
-        }
-        catch { }
+        RefreshWindowIcon();
 
         Web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
         Controls.Add(Web);
@@ -41,6 +38,31 @@ internal sealed class MainForm : Form
     }
 
     int Scale(int v) => (int)Math.Round(v * (DeviceDpi / 96.0));
+
+    internal void RefreshWindowIcon()
+    {
+        string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeyondCommander", "Appearance");
+        string marker = Path.Combine(directory, "window-icon.txt");
+        string selected = Path.Combine(Paths.UI_DIR, "icon.ico");
+        try
+        {
+            if (File.Exists(marker))
+            {
+                string leaf = File.ReadAllText(marker).Trim();
+                if (System.Text.RegularExpressions.Regex.IsMatch(leaf, @"\Aicon-[a-fA-F0-9]{64}\.ico\z") &&
+                    File.Exists(Path.Combine(directory, leaf))) selected = Path.Combine(directory, leaf);
+            }
+            if (selected == loadedIconPath || !File.Exists(selected)) return;
+            using var stream = File.OpenRead(selected);
+            using var fromFile = new Icon(stream);
+            var next = (Icon)fromFile.Clone();
+            var previous = windowIcon;
+            Icon = windowIcon = next;
+            loadedIconPath = selected;
+            previous?.Dispose();
+        }
+        catch (Exception ex) { Log.Write("window icon", ex.GetType().Name); }
+    }
 
     protected override CreateParams CreateParams
     {
@@ -456,7 +478,7 @@ internal sealed class MainForm : Form
 
     protected override void OnMove(EventArgs e) { base.OnMove(e); Core.OnHostMovedOrResized(false); }
     protected override void OnDeactivate(EventArgs e) { EndTopResize(); base.OnDeactivate(e); }
-    protected override void OnActivated(EventArgs e) { base.OnActivated(e); Core.OnMainFocus(); }
+    protected override void OnActivated(EventArgs e) { base.OnActivated(e); RefreshWindowIcon(); Core.OnMainFocus(); }
     protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); Core.OnHostMovedOrResized(false); }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -475,5 +497,6 @@ internal sealed class MainForm : Form
     {
         try { WTSUnRegisterSessionNotification(Handle); } catch { }
         base.OnFormClosed(e);
+        windowIcon?.Dispose();
     }
 }

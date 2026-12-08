@@ -37,7 +37,7 @@ const CHAT = [
 ];
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   let html = '';
   for (const host of ['web.whatsapp.com', 'www.messenger.com', 'web.snapchat.com'])
@@ -79,6 +79,27 @@ const CHAT = [
     const phone = await page.inputValue('#phone');
     check(phone === '8572447681', label + '：手机号框不锁（现在是 "' + phone + '"）');
   }
+
+  await open('https://web.whatsapp.com/', `<div id="app"><div id="side"></div>
+    <div id="main"><header>Alice</header><div class="message-in">新联系人</div>
+    <footer><input id="chat" aria-label="名字"></footer></div>
+    <div><header><span>新联系人</span></header><form>
+      <label for="given">名字</label><input id="given">
+      <div><span>姓氏</span><div contenteditable="true" role="textbox" id="family"></div></div>
+      <input aria-label="用户名" id="user"><input type="tel" aria-label="电话号码" id="number">
+      <button type="submit" id="save">保存</button>
+    </form></div></div>`);
+  for (const [id, value] of [['given','小明'],['family','王'],['user','example'],['number','12345']]) {
+    await page.locator('#' + id).click();
+    await page.keyboard.insertText(value);
+    check(await page.locator('#' + id).evaluate(el => (el.value ?? el.textContent)) === value, '新联系人可以填写 ' + id);
+  }
+  await page.click('#save');
+  check(await page.evaluate(() => window.__submits) === 1, '可以保存新联系人');
+  check(!(await alerts()).length, '添加联系人没有触发聊天报警');
+  await page.click('#chat');
+  await page.keyboard.insertText('你好');
+  check(await page.inputValue('#chat') === '', '同一页面的未知聊天输入框继续受保护');
 
   if (errors.length) failures.push('页面脚本出错：' + errors.slice(0, 3).join(' | '));
   await browser.close();
