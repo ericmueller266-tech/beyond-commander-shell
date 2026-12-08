@@ -406,12 +406,15 @@ end;
 function IsMainShortcut(const Lnk, Exe: String): Boolean;
 var
   Shell, Link: Variant;
+  Target, Args: String;
 begin
   Result := False;
   try
     Shell := CreateOleObject('WScript.Shell');
     Link := Shell.CreateShortcut(Lnk);
-    Result := (CompareText(Link.TargetPath, Exe) = 0) and (Trim(Link.Arguments) = '');
+    Target := Link.TargetPath;
+    Args := Link.Arguments;
+    Result := (CompareText(Target, Exe) = 0) and (Trim(Args) = '');
   except
     Result := False;
   end;
