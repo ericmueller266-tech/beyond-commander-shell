@@ -31,7 +31,12 @@ try {
     $defaultLink = Join-Path $desktopDir '出海指挥舱.lnk'
     $renamedLink = Join-Path $desktopDir '我的指挥舱 测试.lnk'
     if (!(Test-Path -LiteralPath $defaultLink)) { throw 'Initial install did not create the desktop shortcut' }
-    if ((New-Object -ComObject WScript.Shell).CreateShortcut($defaultLink).TargetPath -ine (Join-Path $dir '出海指挥舱.exe')) { throw 'Desktop shortcut points somewhere else' }
+    $linkTarget = (New-Object -ComObject WScript.Shell).CreateShortcut($defaultLink).TargetPath
+    $expectedTarget = Join-Path $dir '出海指挥舱.exe'
+    if ($linkTarget -ine $expectedTarget) {
+        Get-ChildItem -LiteralPath $desktopDir -Filter *.lnk | ForEach-Object { Write-Host ("desktop link: {0} -> {1}" -f $_.Name, (New-Object -ComObject WScript.Shell).CreateShortcut($_.FullName).TargetPath) }
+        throw "Desktop shortcut points somewhere else: '$linkTarget' (expected '$expectedTarget')"
+    }
     Move-Item -LiteralPath $defaultLink -Destination $renamedLink
     $appearance = Join-Path $env:LOCALAPPDATA 'BeyondCommander\Appearance'
     [void][IO.Directory]::CreateDirectory($appearance)
