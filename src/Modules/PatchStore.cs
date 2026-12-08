@@ -158,6 +158,30 @@ internal sealed class PatchStore
         saveTimer = Js.SetTimeout(() => { saveTimer = null; Save(); }, 1500);
     }
 
+    // 只读：所有环境里以 prefix 开头的条目（AI 排查用来找翻译里已保存的 API 密钥）。
+    // 已打开的环境用内存里的最新数据；没打开的直接读文件，读不了就跳过，不登记、不写盘。只在界面线程里用。
+    public static List<JsonNode> ReadAll(string prefix)
+    {
+        var found = new List<JsonNode>();
+        var loadedFiles = new HashSet<string>(all.Values.Select(s => s.file), StringComparer.OrdinalIgnoreCase);
+        foreach (var s in all.Values)
+            foreach (var (k, v) in s.data)
+                if (k.StartsWith(prefix, StringComparison.Ordinal) && v != null) found.Add(v.DeepClone());
+        if (!Directory.Exists(Dir)) return found;
+        foreach (var f in Directory.EnumerateFiles(Dir, "*.json"))
+        {
+            if (loadedFiles.Contains(f)) continue;
+            try
+            {
+                if (LoadRoot(f, out _) is JsonObject root && J.Get(root, "items") is JsonObject items)
+                    foreach (var (k, v) in items)
+                        if (k.StartsWith(prefix, StringComparison.Ordinal) && v != null) found.Add(v.DeepClone());
+            }
+            catch { }
+        }
+        return found;
+    }
+
     // 谷歌分身被删除：它的补丁数据一起永久删除
     public static void Delete(string envKey)
     {
