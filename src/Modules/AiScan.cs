@@ -248,6 +248,17 @@ internal static class AiScan
             c = c with { id = Id(c.provider, c.url, c.key) };
             if (seen.Add(c.id)) list.Add(c);
         }
+        // 指挥舱统一的密钥排在最前面
+        foreach (var g in AiKeys.All())
+        {
+            string gp = J.S(g, "provider");
+            if (gp == "custom")
+            {
+                var prof = new JsonObject { ["name"] = "指挥舱 · " + J.S(g, "name"), ["apiFormat"] = J.S(g, "apiFormat"), ["baseUrl"] = J.S(g, "baseUrl"), ["model"] = J.S(g, "model"), ["authMode"] = "auto", ["addressMode"] = "auto" };
+                add("custom:00000000-0000-0000-0000-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(J.S(g, "id"))))[..12].ToLowerInvariant(), "", J.S(g, "key"), J.S(g, "model"), prof);
+            }
+            else add(gp, "指挥舱 · " + J.S(g, "name"), J.S(g, "key"), J.S(g, "model"), null);
+        }
         foreach (var cfg in PatchStore.ReadAll("gm:translate:chat-tr-all-v3:"))
         {
             JsonNode node = cfg is JsonValue v && v.TryGetValue<string>(out var s) ? J.Parse(s) : cfg;

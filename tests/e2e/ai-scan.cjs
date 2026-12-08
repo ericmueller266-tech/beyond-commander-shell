@@ -45,7 +45,7 @@ async function open(browser, channels, answers) {
       assert.equal(await page.locator('#engines > *').last().textContent(), '电脑排查');
       await chip.click();
       await page.getByText('还没找到可用的 AI 密钥').waitFor();
-      await page.getByRole('button', { name: '知道了' }).click();
+      await page.getByRole('button', { name: '关闭' }).click();
       assert.equal(await page.evaluate(() => window.__collects), 0);
       assert.deepEqual(errors, []);
       await page.close();

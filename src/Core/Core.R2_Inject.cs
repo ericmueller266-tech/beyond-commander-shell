@@ -167,11 +167,19 @@ internal static partial class Core
                     page.chat = true; page.helloAt = Now; page.origin = J.Str(J.Get(d, "url")) ?? "";
                     return;
                 case "storage.get":
-                    v = store(key).Get(J.IsTrue(J.Get(d, "all")), J.Items(J.Get(d, "keys")).Select(x => J.Str(x)));
+                    v = withSharedKeys(store(key).Get(J.IsTrue(J.Get(d, "all")), J.Items(J.Get(d, "keys")).Select(x => J.Str(x))));
                     break;
                 case "storage.set":
-                    broadcastStorage(key, store(key).Set(J.Get(d, "items") as JsonObject ?? new JsonObject()));
-                    break;
+                    {
+                        // 指挥舱统一的 AI 密钥是读的时候叠加上去的：存的时候去掉，不往环境自己的设置里写一份
+                        var items = J.Get(d, "items") as JsonObject ?? new JsonObject();
+                        var envStore = store(key);
+                        foreach (var (itemKey, incoming) in items.ToList())
+                            if (itemKey.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal))
+                                items[itemKey] = AiKeys.Strip(incoming, J.Get(envStore.Get(false, new[] { itemKey }), itemKey))?.DeepClone();
+                        broadcastStorage(key, envStore.Set(items));
+                        break;
+                    }
                 case "storage.remove":
                     broadcastStorage(key, store(key).Remove(J.Items(J.Get(d, "keys")).Select(x => J.Str(x)).ToList()));
                     break;
@@ -256,9 +264,33 @@ internal static partial class Core
     }
 
     // 同一个环境里所有打开的补丁网页都收到存储变化（chrome.storage.onChanged）
+    static JsonObject withSharedKeys(JsonObject items)
+    {
+        foreach (var (k, value) in items.ToList())
+            if (k.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal)) items[k] = AiKeys.Overlay(value)?.DeepClone();
+        return items;
+    }
+
+    // 统一的 AI 密钥改了：所有打开着的补丁网页马上拿到叠加后的新设置
+    static void refreshSharedKeys()
+    {
+        foreach (var env in patchPages.Select(p => envKeyFor(p.cdp)).Where(k => !string.IsNullOrEmpty(k)).Distinct().ToList())
+        {
+            var s = PatchStore.For(env);
+            var changes = new JsonObject();
+            foreach (var k in s.Keys().Where(name => name.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal)))
+                changes[k] = new JsonObject { ["newValue"] = J.Get(s.Get(false, new[] { k }), k)?.DeepClone() };
+            broadcastStorage(env, changes);
+        }
+    }
+
     static void broadcastStorage(string key, JsonObject changes)
     {
         if (changes == null || changes.Count == 0) return;
+        foreach (var (k, change) in changes.ToList())
+            if (k.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal) && change is JsonObject c)
+                foreach (var side in new[] { "newValue", "oldValue" })
+                    if (c[side] != null) c[side] = AiKeys.Overlay(c[side])?.DeepClone();
         string expr = "__btEvent('storage'," + changes.ToJsonString() + ")";
         foreach (var p in patchPages.ToList())
             if (p.ctx > 0 && envKeyFor(p.cdp) == key)
