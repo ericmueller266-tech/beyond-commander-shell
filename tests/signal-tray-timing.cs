@@ -16,6 +16,7 @@ public sealed class AccountTrayBadge : IDisposable
     public bool IsDisposed { get; private set; }
     public AccountTrayBadge(int pid,string number) {}
     public void ShellChanged() { changes++; }
+    public void HideBadge() {}
     public void RefreshPosition() { thread=Thread.CurrentThread.ManagedThreadId; drawn.Set(); }
     public void Dispose() { IsDisposed=true; closed.Set(); }
 }
