@@ -231,6 +231,11 @@ internal static partial class Core
                 {
                     if (activeTab() == tab && member.epoch == hostLayoutEpoch && !awaitingHostRect && !overlay && !away() && tab.OwnsWindow) checkSize(tab, frame);
                 }, 200);
+                if (member.reveal && topMeasureWanted(tab))
+                {   // 还没量过原生顶栏：先在看不见的状态下量，量完再走下面的显示流程（显示区一直是加载动画）
+                    timedNative("measure " + member.epoch, () => topMeasureInPlace(tab));
+                    return;
+                }
                 if (member.reveal)
                 {
                     tab.pendingReveal = false;
