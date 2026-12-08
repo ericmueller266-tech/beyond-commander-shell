@@ -6,7 +6,7 @@ const path = require('node:path');
 // - 视频文件存在本机（IndexedDB），设置里只存编号和第一帧画面；侧栏、Signal 网页的壁纸用第一帧（静止的）
 // - 超过 1080p 的提示会比较吃显卡
 function edit(file, pairs) {
-  let s = fs.readFileSync(file, 'utf8');
+  let s = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
   for (const [from, to, mark] of pairs) {
     if (s.includes(mark)) continue;
     if (s.split(from).length !== 2) throw Error(path.basename(file) + ' changed shape; update tools/prepare-video-wallpaper.cjs: ' + from.slice(0, 60));

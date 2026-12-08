@@ -8,7 +8,7 @@ const BASE = 'position:fixed;left:50%;transform:translateX(-50%);z-index:2147483
   'font:13.5px/1.6 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;padding:11px 16px;';
 const WAIT = BASE.replace('ACCENT', '#f5a524'), ALERT = BASE.replace('ACCENT', '#f0525f');
 function edit(file, pairs) {
-  let s = fs.readFileSync(file, 'utf8');
+  let s = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
   for (const [from, to] of pairs) {
     if (s.includes(to)) continue;
     if (s.split(from).length !== 2) throw Error(path.basename(file) + ' changed shape; update tools/patch-notice-style.cjs: ' + from.slice(0, 60));
@@ -25,7 +25,7 @@ module.exports = function patchNoticeStyle(patch) {
     "n.style.cssText = 'position:fixed;bottom:92px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#8b1d27;color:white;padding:11px 16px;border-radius:9px;font:14px sans-serif;max-width:90vw';",
     "n.style.cssText = '" + WAIT + "bottom:92px';"]]);
   const tr = path.join(cs, 'wbx-translate.js');
-  let s = fs.readFileSync(tr, 'utf8');
+  let s = fs.readFileSync(tr, 'utf8').replace(/\r\n/g, '\n');
   const m = s.match(/n\.id = 'bt-site-changed'; n\.dataset\.trOwned = '1'; n\.setAttribute\('role', 'alert'\);\n\s*n\.style\.cssText = '([^']*)';/);
   if (!m) { if (!s.includes(ALERT)) throw Error('wbx-translate.js changed shape; update tools/patch-notice-style.cjs (site changed notice)'); }
   else s = s.replace(m[0], m[0].replace(m[1], ALERT + 'bottom:96px;z-index:2147483646;padding:14px 16px'));

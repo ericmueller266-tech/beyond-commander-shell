@@ -8,7 +8,7 @@ const path = require('node:path');
 // - 新闻：Google 新闻搜这个城市最近 7 天的标题，点开看原文
 // 只把城市名和坐标发给这些公开服务；不定位客户、不看监控。
 function edit(file, pairs) {
-  let s = fs.readFileSync(file, 'utf8');
+  let s = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
   for (const [from, to, mark] of pairs) {
     if (s.includes(mark)) continue;
     if (s.split(from).length !== 2) throw Error(path.basename(file) + ' changed shape; update tools/crm-city-info.cjs: ' + from.slice(0, 60));

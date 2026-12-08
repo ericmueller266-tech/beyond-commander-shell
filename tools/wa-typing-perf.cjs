@@ -6,7 +6,7 @@ const path = require('node:path');
 // 2. 把输入框里的字变化当成“聊天内容变了”，350 毫秒后把所有气泡扫一遍。
 // 改成：还在同一个聊天、同一个输入框里打字时直接用已知的输入框（换聊天、换输入框照旧重新找）；输入框自己的变化不触发扫气泡。
 function edit(file, pairs) {
-  let s = fs.readFileSync(file, 'utf8');
+  let s = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
   for (const [from, to, mark] of pairs) {
     if (s.includes(mark)) continue;
     if (s.split(from).length !== 2) throw Error(path.basename(file) + ' changed shape; update tools/wa-typing-perf.cjs: ' + from.slice(0, 60));

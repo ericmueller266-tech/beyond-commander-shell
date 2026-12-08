@@ -4,7 +4,7 @@ const path = require('node:path');
 // Signal 网页端聊天记录导出：可以分卷——按天 / 按周 / 按月，或者每卷多少字，一次导出好几个 TXT（打成一个 zip 下载）。
 // 每卷开头写清第几卷、日期范围、条数；一条消息不会被拆到两卷里。
 function edit(file, pairs) {
-  let s = fs.readFileSync(file, 'utf8');
+  let s = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
   for (const [from, to, mark] of pairs) {
     if (s.includes(mark)) continue;
     if (s.split(from).length !== 2) throw Error(path.basename(file) + ' changed shape; update tools/signal-chat-split.cjs: ' + from.slice(0, 60));
@@ -77,7 +77,7 @@ module.exports = function signalChatSplit(app) {
   const pub = path.join(app, 'public');
   edit(path.join(pub, 'chat-export.js'), [['export function installTranscriptCopy(', SPLIT + 'export function installTranscriptCopy(', 'export function saveChatSplit(']]);
   const hist = path.join(pub, 'history.js');
-  let s = fs.readFileSync(hist, 'utf8');
+  let s = fs.readFileSync(hist, 'utf8').replace(/\r\n/g, '\n');
   if (!s.includes('saveChatSplit')) {
     const imp = s.match(/import \{([^}]*)\} from '\.\/chat-export\.js';/);
     if (!imp || !/saveChat/.test(imp[1])) throw Error('history.js changed shape; update tools/signal-chat-split.cjs (import)');

@@ -5,7 +5,7 @@ const path = require('node:path');
 // 改成左边分类、右边内容，上面能搜；每一项照原样（按钮、开关、说明都不变），只是放到合适的分类里。
 // 新增「流畅模式」：自动（默认，按电脑配置判断）/ 开 / 关。打开后关掉毛玻璃、背景动画、动态壁纸，集成显卡的旧电脑更顺。
 function edit(file, pairs) {
-  let s = fs.readFileSync(file, 'utf8');
+  let s = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
   for (const [from, to, mark] of pairs) {
     if (s.includes(mark)) continue;
     if (s.split(from).length !== 2) throw Error(path.basename(file) + ' changed shape; update tools/prepare-settings-layout.cjs: ' + from.slice(0, 60));
