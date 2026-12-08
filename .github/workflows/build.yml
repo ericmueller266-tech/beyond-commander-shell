@@ -74,6 +74,11 @@ jobs:
       # 聊天页上认不出的输入框照样锁（build-115 时 WhatsApp 手机号打不进去）
       - name: Login and verification pages are not locked by the send guard
         run: node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject
+      # 客户跟进防丢：换编号自动合并、同名旧记录提示合并、找回记录（回收站），合并不覆盖
+      - name: Follow-up records are never lost
+        run: |
+          node tests/crm-no-loss.cjs payload/resources/app/patch
+          node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject
 
       - name: Microsoft translation asks before switching to Google
         run: node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject

@@ -33,4 +33,5 @@ require('./prepare-ai-keys.cjs')(ui);
 require('./translator-single-instance.cjs')(path.join(directory, 'patch'));
 require('./translator-perf.cjs')(path.join(directory, 'patch'));
 require('./input-lock-login.cjs')(path.join(directory, 'patch'));
+require('./crm-no-loss.cjs')(path.join(directory, 'patch'));
 } else throw Error('Expected app or signal');
