@@ -65,6 +65,8 @@ jobs:
       # 首页「AI 密钥」：收集已有的、添加、修改不回显、删除；电脑排查没密钥时可直接去添加
       - name: Shared AI keys on the home page
         run: node tests/e2e/ai-keys.cjs payload/resources/app/ui
+      - name: 18+ media clip trimming
+        run: node tests/e2e/adult-clip.cjs
       # 同一个网页只跑一份翻译：两个隔离环境都放了翻译脚本时（旧扩展 + 注入），第二份不能再跑（POF 翻译两排、发不出去）
       - name: One translator per page across isolated worlds
         run: node tests/e2e/translator-single-instance.cjs payload/resources/app/patch
@@ -76,8 +78,30 @@ jobs:
       - name: Microsoft translation asks before switching to Google
         run: node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject
 
+  # 精简版 FFmpeg（Signal 网页桥转 GIF / MP4、裁剪片段）：在 Linux 上交叉编译成 Windows 程序，编过的按配置缓存起来
+  ffmpeg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-out
+          key: ffmpeg-${{ hashFiles('tools/ffmpeg/build.sh') }}
+      - name: Build FFmpeg for Windows
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mingw-w64 nasm make
+          ./tools/ffmpeg/build.sh "$PWD/ffmpeg-out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg
+          path: ffmpeg-out
+
   build:
-    needs: e2e
+    needs: [e2e, ffmpeg]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -198,6 +222,11 @@ jobs:
           -p:InformationalVersion=67.0.${{ github.run_number }}
           -o publish
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg
+          path: ffmpeg-bin
+
       # 要装的文件：payload 分支（界面、翻译补丁、Signal 网页桥）+ 主程序
       - name: Stage files
         shell: pwsh
@@ -208,6 +237,11 @@ jobs:
           Copy-Item publish/BeyondShell.exe "stage/出海指挥舱.exe"
           Copy-Item installer/ShortcutAppearance.ps1 stage/Signal-web/ShortcutAppearance.ps1 -Force
           ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web
+          # 精简版 FFmpeg：Signal 网页桥在 bundled\media\ffmpeg.exe 找它（转 GIF / MP4、裁剪片段），先确认能用
+          New-Item -ItemType Directory -Force stage/Signal-web/bundled/media | Out-Null
+          Copy-Item ffmpeg-bin/ffmpeg.exe, ffmpeg-bin/ffmpeg-LICENSE.txt stage/Signal-web/bundled/media -Force
+          $encoders = & stage/Signal-web/bundled/media/ffmpeg.exe -hide_banner -encoders 2>&1 | Out-String
+          if ($encoders -notmatch 'h264_mf' -or $encoders -notmatch '\bgif\b') { throw 'Bundled FFmpeg is missing the GIF or H.264 encoder' }
           $files = Get-ChildItem stage -Recurse -File | Sort-Object FullName
           $sum = ($files | Measure-Object -Property Length -Sum).Sum
           $maxBytes = 430MB
