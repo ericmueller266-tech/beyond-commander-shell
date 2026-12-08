@@ -7,7 +7,7 @@ namespace BeyondShell;
 // 1）新建的窗口（新建谷歌分身、新建 ADS / 比特环境）：等工作台带着补丁加载好。以前窗口先露出来，工作台还是空白 / 打不开
 // 2）窗口里有 Signal 网页（本机 127.0.0.1）而 Signal 网页端还没起来（指挥舱刚启动时最常见）：等它起来，把打开失败的网页刷新好再露出来。
 //    以前先露出“无法访问此网站”，要自己刷新
-// 最多等一段时间（工作台 15 秒、Signal 90 秒），到点照常显示，不会一直卡着
+// 最多等一段时间（工作台 25 秒、Signal 90 秒），到点照常显示，不会一直卡着
 internal static partial class Core
 {
     static bool held(Tab t) => t != null && t.holdUntil > Now;
@@ -41,22 +41,34 @@ internal static partial class Core
         }
     }
 
-    // 工作台网页已经带着补丁画出来了
-    static async Task<bool> workbenchReady(Tab t)
+    // 工作台网页已经带着补丁画出来了，而且指挥舱自己的顶栏也接上了（不然露出来的是浏览器原生的标签栏和地址栏）。
+    // 工作台在指挥舱接管请求之前就开始加载的，会停在“无法访问此网站”（DNS_PROBE_FINISHED_NXDOMAIN）：等的时候顺手刷新它
+    static async Task<bool> workbenchReady(Tab t, long since)
     {
         var conn = t.cdp ?? t.pipe; if (conn == null) return false;
         var pages = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"))
             .Where(x => J.Str(J.Get(x, "type")) == "page" && J.S(x, "url").StartsWith("https://beyond-commander.invalid/", StringComparison.OrdinalIgnoreCase)).ToList();
+        bool ready = false;
         foreach (var x in pages)
         {
-            var r = await navCall(conn, J.S(x, "targetId"), "Runtime.evaluate", new
+            string tid = J.S(x, "targetId");
+            var r = await navCall(conn, tid, "Runtime.evaluate", new
             {
-                expression = "location.href.startsWith('https://beyond-commander.invalid/') && document.readyState === 'complete' && !!document.getElementById('chat')",
+                expression = "location.href.startsWith('chrome-error:') ? 'error' : location.href.startsWith('https://beyond-commander.invalid/') && document.readyState === 'complete' && !!document.getElementById('chat') ? 'ready' : 'loading'",
                 returnByValue = true
             }, 2000);
-            if (J.IsTrue(J.At(r, "result", "value"))) return true;
+            string state = J.Str(J.At(r, "result", "value"));
+            if (state == "ready") { ready = true; break; }
+            if (state == "error" && Now - since > 1500 && Now - t.workbenchHealAt > 3000)
+            {
+                t.workbenchHealAt = Now;
+                log("reveal hold", "workbench failed to load, reloading", t.type);
+                try { await navCall(conn, tid, "Page.reload", new { }, 4000); } catch { }
+            }
         }
-        return false;
+        if (!ready) return false;
+        // 指挥舱顶栏：要用自己顶栏的窗口，等它接上（最多再等到整体超时），这样露出来时原生顶栏已经剪掉了
+        return !navWanted(t) || t.nativeBar || t.navReady;
     }
 
     // 窗口里的本机网页（Signal）都连得上了吗；网页列表还没出来时先等一会儿（最多 3 秒）
@@ -80,8 +92,10 @@ internal static partial class Core
     {
         if (t == null || !(t.type is "chrome" or "ads" or "bit")) return;
         long since = Now;
-        if (t.freshWorkbench) holdReveal(t, "workbench", 15000, () => workbenchReady(t));
-        else holdReveal(t, "local pages", 90000, () => localPagesReachable(t, since), async () =>
+        if (t.freshWorkbench) holdReveal(t, "workbench", 25000, () => workbenchReady(t, since));   // 弱电脑上第一次启动慢，多给一点时间
+        // 打开已有的窗口：本机网页（Signal）连得上，并且指挥舱顶栏接上了（最多等 8 秒，接不上就照原样显示）再露出来
+        else holdReveal(t, "local pages", 90000, async () => await localPagesReachable(t, since) &&
+            (!navWanted(t) || t.nativeBar || t.navReady || Now - since > 8000), async () =>
         {
             var conn = t.cdp ?? t.pipe;
             if (conn != null) await healPages(conn, t.name);   // 打开失败的本机网页刷新一遍
