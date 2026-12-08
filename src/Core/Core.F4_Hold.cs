@@ -43,12 +43,16 @@ internal static partial class Core
 
     // 工作台网页已经带着补丁画出来了，而且指挥舱自己的顶栏也接上了（不然露出来的是浏览器原生的标签栏和地址栏）。
     // 工作台在指挥舱接管请求之前就开始加载的，会停在“无法访问此网站”（DNS_PROBE_FINISHED_NXDOMAIN）：等的时候顺手刷新它
-    static async Task<bool> workbenchReady(Tab t, long since)
+    static async Task<bool> workbenchReady(Tab t, long since) =>
+        await workbenchState(t, since) == "ready" && (!navWanted(t) || t.nativeBar || t.navReady);
+
+    // 窗口里的工作台网页："none" 没有工作台网页；"ready" 加载好了；"waiting" 还在加载 / 打不开（打不开的顺手刷新）
+    static async Task<string> workbenchState(Tab t, long since)
     {
-        var conn = t.cdp ?? t.pipe; if (conn == null) return false;
+        var conn = t.cdp ?? t.pipe; if (conn == null) return "waiting";
         var pages = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"))
             .Where(x => J.Str(J.Get(x, "type")) == "page" && J.S(x, "url").StartsWith("https://beyond-commander.invalid/", StringComparison.OrdinalIgnoreCase)).ToList();
-        bool ready = false;
+        if (pages.Count == 0) return "none";
         foreach (var x in pages)
         {
             string tid = J.S(x, "targetId");
@@ -58,7 +62,7 @@ internal static partial class Core
                 returnByValue = true
             }, 2000);
             string state = J.Str(J.At(r, "result", "value"));
-            if (state == "ready") { ready = true; break; }
+            if (state == "ready") return "ready";
             if (state == "error" && Now - since > 1500 && Now - t.workbenchHealAt > 3000)
             {
                 t.workbenchHealAt = Now;
@@ -66,9 +70,7 @@ internal static partial class Core
                 try { await navCall(conn, tid, "Page.reload", new { }, 4000); } catch { }
             }
         }
-        if (!ready) return false;
-        // 指挥舱顶栏：要用自己顶栏的窗口，等它接上（最多再等到整体超时），这样露出来时原生顶栏已经剪掉了
-        return !navWanted(t) || t.nativeBar || t.navReady;
+        return "waiting";
     }
 
     // 窗口里的本机网页（Signal）都连得上了吗；网页列表还没出来时先等一会儿（最多 3 秒）
@@ -94,7 +96,9 @@ internal static partial class Core
         long since = Now;
         if (t.freshWorkbench) holdReveal(t, "workbench", 25000, () => workbenchReady(t, since));   // 弱电脑上第一次启动慢，多给一点时间
         // 打开已有的窗口：本机网页（Signal）连得上，并且指挥舱顶栏接上了（最多等 8 秒，接不上就照原样显示）再露出来
+        // 已有窗口里开着工作台的，也要等工作台加载好（打不开就刷新，最多 25 秒）；以前只看 Signal 网页，工作台还停在“无法访问此网站”就露出来了
         else holdReveal(t, "local pages", 90000, async () => await localPagesReachable(t, since) &&
+            (Now - since > 25000 || await workbenchState(t, since) != "waiting") &&
             (!navWanted(t) || t.nativeBar || t.navReady || Now - since > 8000), async () =>
         {
             var conn = t.cdp ?? t.pipe;
