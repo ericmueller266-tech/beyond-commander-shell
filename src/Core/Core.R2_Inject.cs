@@ -241,7 +241,7 @@ internal static partial class Core
                         // 资料与备份页的“打开文件夹”：只开已存在的本机文件夹，用资源管理器打开
                         string path = J.Str(J.Get(d, "path")) ?? "";
                         if (!Regex.IsMatch(path, @"^[A-Za-z]:\\") || path.Contains("..") || path.IndexOfAny(new[] { '"', '<', '>', '|', '*', '?' }) >= 0 || !Directory.Exists(path)) throw new Exception("这个文件夹不存在");
-                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + path + "\"") { UseShellExecute = false });
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + path + "\"") { UseShellExecute = false })?.Dispose();
                         break;
                     }
                 default: throw new Exception("unknown op " + op);

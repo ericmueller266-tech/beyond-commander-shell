@@ -159,13 +159,13 @@ internal static partial class Core
 
     public static void OpenExternal(string url)
     {
-        try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true }); } catch (Exception e) { log("open external", e.Message); }
+        try { Process.Start(new ProcessStartInfo { FileName = url, UseShellExecute = true })?.Dispose(); } catch (Exception e) { log("open external", e.Message); }
     }
 
     // shell.openPath：成功返回 ''，失败返回错误文字
     static string openPath(string p)
     {
-        try { Process.Start(new ProcessStartInfo { FileName = p, UseShellExecute = true }); return ""; }
+        try { Process.Start(new ProcessStartInfo { FileName = p, UseShellExecute = true })?.Dispose(); return ""; }
         catch (Exception e) { return e.Message; }
     }
 }

@@ -570,7 +570,7 @@ internal static partial class Core
     static bool startHiddenFile(string f)
     {
         if (!exists(f)) return false;
-        try { Process.Start(new ProcessStartInfo { FileName = "wscript.exe", ArgumentList = { f }, WorkingDirectory = Path.GetDirectoryName(f), UseShellExecute = false, CreateNoWindow = true }); return true; }
+        try { Process.Start(new ProcessStartInfo { FileName = "wscript.exe", ArgumentList = { f }, WorkingDirectory = Path.GetDirectoryName(f), UseShellExecute = false, CreateNoWindow = true })?.Dispose(); return true; }
         catch { return false; }
     }
     static bool startHidden(string rel) => startHiddenFile(Path.Combine(ROOT, rel));
