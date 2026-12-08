@@ -50,27 +50,47 @@ internal static class ExtensionManifests
         return "";
     }
 
+    // 先按 Chrome 自己的扩展记录（Preferences / Secure Preferences 里的 extensions.settings）列：
+    // 网上应用店装的在 Extensions\<编号>\<版本>；“加载已解压的扩展”装在别处（记录里是完整路径）。
+    // 读不到记录时退回扫 Extensions 文件夹。
     public static List<Item> Read(string profile)
     {
         var list = new List<Item>();
-        string root = Path.Combine(profile, "Extensions");
-        if (!Directory.Exists(root)) return list;
         var settings = Settings(profile);
-        foreach (var extDir in Directory.GetDirectories(root))
+        string root = Path.Combine(profile, "Extensions");
+        var seen = new HashSet<string>();
+        foreach (var (id, setting) in settings)
         {
-            string id = Path.GetFileName(extDir);
-            if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^[a-p]{32}$")) continue;
-            if (settings.Count > 0 && (!settings.TryGetValue(id, out var setting) || Disabled(setting))) continue;
-            string version = Directory.GetDirectories(extDir).OrderByDescending(d => File.GetLastWriteTimeUtc(Path.Combine(d, "manifest.json"))).FirstOrDefault();
-            if (version == null) continue;
-            var manifest = Load(Path.Combine(version, "manifest.json"));
-            var action = J.Get(manifest, "action") ?? J.Get(manifest, "browser_action");
-            if (action == null) continue;
-            string name = Localize(version, manifest, J.S(manifest, "short_name") != "" ? J.S(manifest, "short_name") : J.S(manifest, "name"));
-            if (string.IsNullOrEmpty(name)) name = Localize(version, manifest, J.S(manifest, "name"));
-            if (string.IsNullOrEmpty(name)) continue;
-            list.Add(new Item { id = id, name = name, popup = J.S(action, "default_popup").TrimStart('/') });
+            if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^[a-p]{32}$") || Disabled(setting)) continue;
+            double loc = J.IsNum(J.Get(setting, "location")) ? J.Num(J.Get(setting, "location")) : 0;
+            if (loc is 5 or 10) continue;   // Chrome 自带的组件
+            string rel = J.S(setting, "path");
+            string dir = rel == "" ? null : Path.IsPathRooted(rel) ? rel : Path.Combine(root, rel);
+            var manifest = dir != null ? Load(Path.Combine(dir, "manifest.json")) : null;
+            manifest ??= J.Get(setting, "manifest");
+            var item = Make(id, dir ?? "", manifest);
+            if (item != null) { list.Add(item); seen.Add(id); }
         }
+        if (settings.Count == 0 && Directory.Exists(root))
+            foreach (var extDir in Directory.GetDirectories(root))
+            {
+                string id = Path.GetFileName(extDir);
+                if (seen.Contains(id) || !System.Text.RegularExpressions.Regex.IsMatch(id, "^[a-p]{32}$")) continue;
+                string version = Directory.GetDirectories(extDir).OrderByDescending(d => File.GetLastWriteTimeUtc(Path.Combine(d, "manifest.json"))).FirstOrDefault();
+                if (version == null) continue;
+                var item = Make(id, version, Load(Path.Combine(version, "manifest.json")));
+                if (item != null) list.Add(item);
+            }
         return list;
+    }
+
+    static Item Make(string id, string dir, JsonNode manifest)
+    {
+        var action = J.Get(manifest, "action") ?? J.Get(manifest, "browser_action") ?? J.Get(manifest, "page_action");
+        if (manifest == null || action == null || J.Get(manifest, "theme") != null) return null;
+        string name = Localize(dir, manifest, J.S(manifest, "short_name") != "" ? J.S(manifest, "short_name") : J.S(manifest, "name"));
+        if (string.IsNullOrEmpty(name)) name = Localize(dir, manifest, J.S(manifest, "name"));
+        if (string.IsNullOrEmpty(name)) name = J.S(manifest, "name").StartsWith("__MSG_") ? id : J.S(manifest, "name");
+        return new Item { id = id, name = name, popup = J.S(action, "default_popup").TrimStart('/') };
     }
 }

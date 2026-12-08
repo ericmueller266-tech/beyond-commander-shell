@@ -81,7 +81,15 @@ export async function formatMedia(file, format, runtime, clipInput = null) {
       '-format_whitelist','gif,mov,matroska,webm,webp_pipe','-i','source',
       ...(clip ? ['-ss',String(clip.start),'-t',String(Math.round((clip.end - clip.start) * 100) / 100)] : []),
       '-map','0:v:0','-an'];
-    const run = args => runProcess(ffmpeg,[...input,...args,'-threads','2','-y',fileName],{cwd:dir,timeout:120000});
+    const run = async args => {
+      try { return await runProcess(ffmpeg,[...input,...args,'-threads','2','-y',fileName],{cwd:dir,timeout:120000}); }
+      catch (error) {
+        // FFmpeg 自己说的原因（最后一行有内容的输出）一起显示、写进日志
+        const reason = String(error.diagnostic || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean).pop() || '';
+        if (reason) console.error('[media-format] ffmpeg failed:', args.join(' '), '\n' + String(error.diagnostic).slice(-1500));
+        throw Object.assign(Error('媒体转换失败' + (reason ? '：' + reason.slice(0, 160) : '：' + error.message)), {mediaError:'media-conversion', diagnostic:error.diagnostic});
+      }
+    };
     if (gif) await run(['-filter_complex',GIF_FILTER,'-loop','0']);
     else {
       // 用户自己装的完整版 FFmpeg 有 libx264；安装包自带的精简版用 Windows 自带的 H.264 编码器（h264_mf）

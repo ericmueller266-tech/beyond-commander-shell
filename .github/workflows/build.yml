@@ -117,6 +117,19 @@ jobs:
         with:
           name: ffmpeg
           path: ffmpeg-out
+      # 测试用的真实样本（H.264 MP4、VP9 WebM、动图 GIF），给 Windows 构建机用自带的 FFmpeg 真转一遍
+      - name: Make media samples
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          mkdir -p media-samples
+          ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=25 -t 4 -c:v libx264 -profile:v high -pix_fmt yuv420p -movflags +faststart media-samples/sample.mp4
+          ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=25 -t 4 -c:v libvpx-vp9 -b:v 300k media-samples/sample.webm
+          ffmpeg -v error -f lavfi -i testsrc2=size=320x180:rate=10 -t 3 media-samples/sample.gif
+          ls -la media-samples
+      - uses: actions/upload-artifact@v4
+        with:
+          name: media-samples
+          path: media-samples
 
   build:
     needs: [e2e, ffmpeg]
@@ -244,6 +257,10 @@ jobs:
         with:
           name: ffmpeg
           path: ffmpeg-bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-samples
+          path: media-samples
 
       # 要装的文件：payload 分支（界面、翻译补丁、Signal 网页桥）+ 主程序
       - name: Stage files
@@ -260,6 +277,11 @@ jobs:
           Copy-Item ffmpeg-bin/ffmpeg.exe, ffmpeg-bin/ffmpeg-LICENSE.txt stage/Signal-web/bundled/media -Force
           $encoders = & stage/Signal-web/bundled/media/ffmpeg.exe -hide_banner -encoders 2>&1 | Out-String
           if ($encoders -notmatch 'h264_mf' -or $encoders -notmatch '\bgif\b') { throw 'Bundled FFmpeg is missing the GIF or H.264 encoder' }
+          # 用自带的 FFmpeg 真转一遍（和 Signal 网页桥发 18 禁动图同一段代码）
+          $probe = Join-Path $env:RUNNER_TEMP 'bridge-probe'
+          Expand-Archive -LiteralPath stage/Signal-web/signalwebapp-main.zip -DestinationPath $probe -Force
+          node tests/win/media-format-real.mjs (Join-Path $probe 'signalwebapp-main') stage/Signal-web/bundled/media media-samples
+          if ($LASTEXITCODE) { throw 'Bundled FFmpeg could not convert the media samples' }
           $files = Get-ChildItem stage -Recurse -File | Sort-Object FullName
           $sum = ($files | Measure-Object -Property Length -Sum).Sum
           $maxBytes = 430MB

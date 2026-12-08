@@ -42,7 +42,7 @@ internal static partial class Core
             }
             catch { }
         }
-        return all.Values.Where(e => !ownExtension(e.name)).OrderBy(e => e.name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        return all.Values.OrderBy(e => e.name, StringComparer.CurrentCultureIgnoreCase).ToList();   // 指挥舱自己的翻译扩展也列出来（原生顶栏里看得到，这里也该有）
     }
 
     static async Task<bool> extEvalOpen(Cdp conn, string target)
