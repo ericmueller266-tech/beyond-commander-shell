@@ -238,6 +238,7 @@ internal static partial class Core
                 }
                 if (member.reveal)
                 {
+                    bool firstShow = tab.revealedAt == 0;
                     tab.pendingReveal = false;
                     tab.revealedAt = Now;
                     if (tab.selectAt != 0 && tab.revealedAt - tab.selectAt > 400) log("slow reveal", tab.type, tab.revealedAt - tab.selectAt, "ms");
@@ -254,11 +255,31 @@ internal static partial class Core
                         if (old != null) timedNative("z-order " + member.epoch, () => W.SetWindowPos(member.hwnd, W.GetWindow(old.hwnd, GW_HWNDPREV), 0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOACTIVATE | W.SWP.ASYNC));
                     }
                     // R19：显示之前先把左边那圈边框剪掉
-                    if ((tab.inL != 0 || tab.inR != 0 || tab.inB != 0 || topInset(tab) != 0) && clipWanted(tab))
-                        clip(tab, new W.RECT { left = 0, top = 0, right = frame.w + tab.inL + tab.inR, bottom = frame.h + topInset(tab) + tab.inB });
-                    timedNative("show " + member.epoch, () => showTab(tab, true));
-                    Js.Post(sendSelection);   // 告诉界面：这个窗口露出来了，撤掉下面的加载动画
-                    nudgeVisibility(tab);
+                    var clipRect = new W.RECT { left = 0, top = 0, right = frame.w + tab.inL + tab.inR, bottom = frame.h + topInset(tab) + tab.inB };
+                    bool wantClip = (tab.inL != 0 || tab.inR != 0 || tab.inB != 0 || topInset(tab) != 0) && clipWanted(tab);
+                    if (firstShow && tab.mode != "dock" && !tab.lifted)
+                    {
+                        // 新窗口第一次露出来：浏览器刚从隐藏变可见、又刚改了大小，第一帧还没画好时那块是黑的（“刚创建时有黑边”）。
+                        // 先用空区域显示（浏览器在画、屏幕上看不见），等它按新大小画好再露出来；这期间加载动画一直盖着
+                        nint hidden = W.CreateRectRgn(0, 0, 0, 0);
+                        if (hidden != 0 && timedNative("paint first " + member.epoch, () => W.SetWindowRgn(tab.hwnd, hidden, false)) != 0) tab.clipKey = "first-paint";
+                        else if (hidden != 0) W.DeleteObject(hidden);
+                        timedNative("show " + member.epoch, () => showTab(tab, true));
+                        nudgeVisibility(tab);
+                        setTimeout(() =>
+                        {
+                            if (quitting || !tabs.Contains(tab) || !tab.OwnsWindow || tab.clipKey != "first-paint") { Js.Post(sendSelection); return; }
+                            if (wantClip) clip(tab, clipRect); else unclip(tab);
+                            Js.Post(sendSelection);   // 画好了：撤掉加载动画
+                        }, 260);
+                    }
+                    else
+                    {
+                        if (wantClip) clip(tab, clipRect);
+                        timedNative("show " + member.epoch, () => showTab(tab, true));
+                        Js.Post(sendSelection);   // 告诉界面：这个窗口露出来了，撤掉下面的加载动画
+                        nudgeVisibility(tab);
+                    }
                     if (pendingActivationId == tab.id) { pendingActivationId = null; if (hostKeyAt < tab.pickedAt) timedNative("activate " + member.epoch, () => activate(tab)); }   // R36：点完左侧马上在搜索框里打字的，不抢焦点
                 }
             },
