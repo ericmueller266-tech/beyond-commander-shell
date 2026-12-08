@@ -8,6 +8,7 @@ namespace BeyondShell;
 // main.js 第 5181~5347 行：R51 维护（一键更新 / 撤销、导出诊断、每天自动备份）、版本号、资料与备份、窗口按钮
 internal static partial class Core
 {
+    static readonly SemaphoreSlim shortcutNameLock = new(1, 1);
     // C# 版自己的版本号（设置里显示、诊断包里带上）。翻译补丁、界面、Signal 网页桥的版本照旧从各自的文件读
     public const string BUILD = "commander-r67-csharp-a2";
 
@@ -242,6 +243,28 @@ internal static partial class Core
             desktopPet.Configure(a.Str(1), a.Int(2), a.IsTrue(3), a.S(4), a.IsTrue(5));
             return true;
         });
+        async Task<object> syncName(A a)
+        {
+            var name = a.Str(0).Trim();
+            if (name.Length is 0 or > 40 || name.Any(char.IsControl)) return false;
+            mainWin.SetDisplayName(name);
+            workspaceTray.RefreshAppearance();
+            await shortcutNameLock.WaitAsync();
+            try
+            {
+                if (name != mainWin.DisplayName) return true;
+                string script = Path.Combine(ROOT, "Signal-web", "ShortcutAppearance.ps1");
+                string marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeyondCommander", "Appearance", "shortcut-name.txt");
+                if (File.Exists(marker) && File.ReadAllText(marker) == name) return true;
+                if (!File.Exists(script)) return false;
+                string result = await run(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
+                    new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-RenameOnly" },
+                    env: new() { ["BEYOND_SHORTCUT_NAME"] = name });
+                return result.Trim() == "OK";
+            }
+            finally { shortcutNameLock.Release(); }
+        }
+        h("syncCommanderName", a => syncName(a));
         h("openShortcutAppearance", a =>
         {
             var script = Path.Combine(ROOT, "Signal-web", "ShortcutAppearance.ps1");

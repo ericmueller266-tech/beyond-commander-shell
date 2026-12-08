@@ -1,0 +1,23 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const [mode, directory] = process.argv.slice(2);
+function edit(file, transform) {
+    const source = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+    fs.writeFileSync(file, transform(source));
+}
+function trimReview(s){
+ return s.replace(",['review','译文核对']",'').replaceAll('术语库、译文核对、','术语库、').replaceAll('；草稿可从译文核对窗口进入修订','')
+ .replace(/if\(active==='review'\)return renderReview\(\);/g,'').replace(/^ function renderReview\(\)[\s\S]*?(?=^ function close\()/m,'');
+}
+if (mode === 'signal') {
+ const signal = path.join(directory, 'public') + path.sep;
+edit(signal+'translation-productivity.js',trimReview);
+edit(signal+'translation-workbench-ui.js',trimReview);
+edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',tools,()=>productivity.open('review'));",'').replace("if(needsReview()||cfg.productivity.autoReview)productivity.open('review');",'').replace("productivity.open('review');return true;","toast('译文为空，请重新翻译',true);return true;").replace('请核对原文和译文，确认后可继续发送','译文为空，请重新翻译'));
+} else if (mode === 'app') {
+ const ui = path.join(directory, 'ui') + path.sep;
+ const web = path.join(directory, 'patch/contentscript') + path.sep;
+edit(web+'wbx-translate.js',s=>trimReview(s).replace("if(needsReview()||cfg.productivity.autoReview)productivity?.open('review');",'').replaceAll("if (needsReview()) return productivity?.open('review');","if (needsReview()) return notify('译文为空，请重新翻译');").replace('请先核对原文和译文，再决定是否发送','译文为空，请重新翻译'));
+edit(ui+'theme.js',s=>s.replace('w >= 200 && w <= 440','w >= 150 && w <= 480'));
+edit(ui+'app.js',s=>s.replace("  document.body.classList.toggle('rail', on);", "  if (!auto) store.set('cmd:rail', !!on);\n  document.body.classList.toggle('rail', on);").replace("else if (lastType === 'adsui' && railAuto) setRail(false)", "else if (lastType === 'adsui' && railAuto) setRail(store.get('cmd:rail', false))").replace("  const h = $('sideResize');","  setRail(store.get('cmd:rail', false));\n  const h = $('sideResize');").replace("  document.title = name;", "  document.title = name;\n  api.syncCommanderName?.(name);").replace('显示在这台电脑的左上角、启动页和锁屏页。','应用到指挥舱、桌面快捷方式、任务栏和托盘。'));
+} else throw Error('Expected app or signal');

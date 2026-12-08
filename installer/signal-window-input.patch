@@ -1,0 +1,44 @@
+diff --git a/public/workspace-tools.js b/public/workspace-tools.js
+--- a/public/workspace-tools.js
++++ b/public/workspace-tools.js
+@@ -118,3 +118,30 @@
+  const safety=document.querySelector('.composer-safety');
+- if(safety){safety.setAttribute('role','button');safety.tabIndex=0;const flip=()=>{hanBox.checked=!hanBox.checked;hanBox.onchange();};safety.addEventListener('click',flip);safety.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();flip();}});}
++ if(safety){
++  safety.setAttribute('role','button');
++  safety.tabIndex=0;
++  const flip=()=>{hanBox.checked=!hanBox.checked;hanBox.onchange();};
++  let press=null, released=false;
++  const reset=()=>{press=null;released=false;};
++  const near=e=>press && e.pointerId===press.id &&
++    Math.hypot(e.screenX-press.x,e.screenY-press.y)<5 &&
++    window.screenX===press.windowX && window.screenY===press.windowY;
++  safety.addEventListener('pointerdown',e=>{
++    reset();
++    if(e.isTrusted && e.isPrimary && e.button===0)
++      press={id:e.pointerId,x:e.screenX,y:e.screenY,windowX:window.screenX,windowY:window.screenY};
++  });
++  window.addEventListener('pointermove',e=>{if(press && e.pointerId===press.id && !near(e))reset();},true);
++  window.addEventListener('pointerup',e=>{released=!!(near(e) && safety.contains(e.target));press=null;},true);
++  window.addEventListener('pointercancel',reset,true);
++  window.addEventListener('blur',reset);
++  safety.addEventListener('click',e=>{
++    const clicked=e.isTrusted && (released || e.detail===0);
++    reset();
++    if(clicked)flip();
++  });
++  safety.addEventListener('keydown',e=>{
++    if(e.isTrusted && !e.repeat && !e.isComposing && !e.ctrlKey && !e.altKey && !e.metaKey &&
++       (e.key==='Enter'||e.key===' ')){e.preventDefault();flip();}
++  });
++ }
+  function paintHan(){if(safety){const on=!chineseAllowed();safety.dataset.state=on?'on':'off';safety.setAttribute('aria-pressed',String(on));const strong=safety.querySelector('strong'),hint=safety.querySelector('span');if(strong)strong.textContent=on?'中文发送保护':'中文逐条确认';if(hint)hint.textContent=on?'含中文会拦截 · 点击切换为逐条确认':'每条中文发送前单独确认 · 点击恢复默认拦截';safety.title=on?'点击切换为中文逐条确认':'点击开启中文发送保护';}
+diff --git a/public/unread-badge.js b/public/unread-badge.js
+--- a/public/unread-badge.js
++++ b/public/unread-badge.js
+@@ -12,3 +12,4 @@
+   return (conversations) => {
+-    const count = unreadTotal(conversations);
++    const count = unreadTotal(conversations);
++    if (env.document.documentElement) env.document.documentElement.dataset.signalUnread = String(count);
+     const title = count ? `(${count}) Signal` : 'Signal';

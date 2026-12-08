@@ -101,6 +101,24 @@ const CHAT = [
   await page.keyboard.insertText('你好');
   check(await page.inputValue('#chat') === '', '同一页面的未知聊天输入框继续受保护');
 
+  // Right-hand contact pane uses plain text headings and floating field labels.
+  await open('https://web.whatsapp.com/', `<div id="app"><div id="side"><div id="pane-side"><div role="row">Alice</div></div></div>
+    <div id="main"><section><div><button>×</button><span>新联系人</span></div><form>
+    <div><span>名字</span><div><div><div><div><input id="new-name"></div></div></div></div></div>
+    <div><span>姓氏</span><div contenteditable="true" id="new-family"></div></div>
+    <label>用户名<input id="new-user"></label><label>电话号码<input type="tel"></label>
+    <footer><button type="submit" id="new-save">保存</button></footer></form></section>
+    <footer><input id="other-chat" aria-label="名字"></footer></div></div>`);
+  for (const [id, value] of [['new-name','小明'],['new-family','王'],['new-user','example']]) {
+    await page.locator('#'+id).click();
+    await page.keyboard.insertText(value);
+    check(await page.locator('#'+id).evaluate(el => (el.value ?? el.textContent)) === value, '右侧联系人面板 ' + id);
+  }
+  await page.click('#new-save');
+  check(await page.evaluate(() => window.__submits) === 1 && !(await alerts()).length, '右侧表单保存且无误报');
+  await page.click('#other-chat');
+  await page.keyboard.insertText('你好');
+  check(await page.inputValue('#other-chat') === '', '表单旁边的聊天框仍受保护');
   if (errors.length) failures.push('页面脚本出错：' + errors.slice(0, 3).join(' | '));
   await browser.close();
   if (failures.length) { console.error('失败：\n- ' + failures.join('\n- ')); process.exit(1); }

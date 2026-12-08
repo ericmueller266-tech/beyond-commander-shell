@@ -487,6 +487,11 @@ internal static class Maint
             var match = TIMES.Match(line);
             if (!match.Success) continue;
             string rest = match.Groups[2].Value;
+            if (Regex.IsMatch(rest, @"^hy (exit [0-9]{1,10}|start failed -?[0-9]{1,11}|runtime missing(?: [0-9]+)?|starting|port busy|health failed|health timeout|ready)$"))
+            {
+                safe.Add(match.Groups[1].Value + " " + rest);
+                continue;
+            }
             string ev = EVENTS.FirstOrDefault(name => rest == name || rest.StartsWith(name + " ", StringComparison.Ordinal) || rest.StartsWith(name + ".", StringComparison.Ordinal));
             if (ev != null) { safe.Add(match.Groups[1].Value + " " + ev); continue; }
             // 技术事件只导出时间和已知名称；其参数可能是客户写的窗口名或标记。
@@ -524,7 +529,7 @@ internal static class Maint
         string theme = J.Str(J.Get(state, "theme"));
         if (theme is "light" or "dark") r["theme"] = theme;
         r["engines"] = scalar(J.Get(state, "engines"), "chrome", "ads", "bit", "signal", "adsInstalled", "bitInstalled");
-        r["hy"] = scalar(J.Get(state, "hy"), "installed", "running", "busy", "progress");
+        r["hy"] = scalar(J.Get(state, "hy"), "installed", "running", "busy", "starting", "needRuntime", "progress");
         r["crmSync"] = scalar(J.Get(state, "crmSync"), "contacts", "browsers", "rev");
         r["tabs"] = tabs;
         return r;

@@ -48,6 +48,10 @@ try {
         # media.44：18禁 GIF 的 Pornhub 搜索（以前搜什么都是 0 条；顶部菜单里的热门动图混进结果）
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-adult-gif-search.patch')
         if ($LASTEXITCODE) { throw 'Signal adult GIF search patch does not match source bundle' }
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-window-input.patch')
+        if ($LASTEXITCODE) { throw 'Signal input and unread patch does not match source bundle' }
+        node (Join-Path $PSScriptRoot '../tools/prepare-workspace-ui.cjs') signal $app
+        if ($LASTEXITCODE) { throw 'Signal toolbox update failed' }
         foreach ($obsolete in 'src/device-name-guard.js','src/device-policy.json','src/test-device-policy.ps1','test/device-name-guard.test.mjs') {
             Remove-Item -LiteralPath (Join-Path $app $obsolete)
         }

@@ -330,7 +330,7 @@ internal static partial class Core
             if (m2.Success && windowGroup != null)
             {
                 var point = new W.POINT { x = int.Parse(m2.Groups[2].Value), y = int.Parse(m2.Groups[3].Value) };
-                if (m2.Groups[1].Value == "END") { if (windowGroup.End(point)) log("host gesture end"); try { hostGestureEnd(); } catch { } refocusAfterGesture(); }
+                if (m2.Groups[1].Value == "END") { if (windowGroup.End(point)) { log("host gesture end"); rememberWindow(); } try { hostGestureEnd(); } catch { } refocusAfterGesture(); }
                 else windowGroup.Point(point);
             }
             else if (line == "CANCEL") { clearGesture(); try { hostGestureEnd(); } catch { } refocusAfterGesture(); }

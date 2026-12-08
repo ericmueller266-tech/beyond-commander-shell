@@ -48,6 +48,7 @@ internal static class W
     [DllImport(U)] public static extern bool AllowSetForegroundWindow(int pid);
     [DllImport(U)] public static extern short GetAsyncKeyState(int vk);
     [DllImport(U)] public static extern nint MonitorFromWindow(nint hwnd, uint flags);
+    [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
     [DllImport(U)] public static extern nint MonitorFromPoint(POINT pt, uint flags);
     [DllImport(U)] public static extern bool GetMonitorInfoW(nint mon, ref MONITORINFO mi);
     [DllImport(U)] public static extern bool ClientToScreen(nint hwnd, ref POINT p);

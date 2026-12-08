@@ -28,10 +28,12 @@ internal sealed class WorkspaceTray
         if (t != null) { try { t.Visible = false; t.ContextMenuStrip?.Dispose(); t.Dispose(); } catch { } }
     }
 
-    static Icon LoadIcon()
+    internal void RefreshAppearance()
     {
-        try { string f = Path.Combine(Paths.UI_DIR, "icon.ico"); if (File.Exists(f)) return new Icon(f); } catch { }
-        return SystemIcons.Application;
+        var win = window();
+        if (tray == null || win == null) return;
+        tray.Icon = win.Icon ?? SystemIcons.Application;
+        tray.Text = win.DisplayName;
     }
 
     public bool Hide()
@@ -46,9 +48,11 @@ internal sealed class WorkspaceTray
                 menu.Items.Add("打开指挥舱", null, (_, _) => Restore());
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("退出指挥舱", null, (_, _) => { if (!stopping()) quit(); });
-                tray = new NotifyIcon { Text = "出海指挥舱", Icon = LoadIcon(), ContextMenuStrip = menu, Visible = true };
+                tray = new NotifyIcon { Text = win.DisplayName, Icon = win.Icon ?? SystemIcons.Application, ContextMenuStrip = menu, Visible = true };
                 tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Restore(); };
             }
+            win.RefreshWindowIcon();
+            RefreshAppearance();
             if (hidden) return true;
             hidden = true;
             hideMembers();

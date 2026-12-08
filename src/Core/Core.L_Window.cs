@@ -16,18 +16,27 @@ internal static partial class Core
     static async Task createWindow()
     {
         // R56：第一次打开的大小按屏幕来定：屏幕可用区域的 75%（最大 1440×900、最小 960×640），居中
-        var wa = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1040);
+        var display = Screen.AllScreens.FirstOrDefault(screen => screen.DeviceName == config.windowDisplay) ?? Screen.PrimaryScreen;
+        var wa = display?.WorkingArea ?? new Rectangle(0, 0, 1920, 1040);
         double dpiK = 1;
-        try { using var g = Graphics.FromHwnd(0); dpiK = g.DpiX / 96.0; } catch { }
+        var monitor = W.MonitorFromPoint(new W.POINT { x = wa.Left + wa.Width / 2, y = wa.Top + wa.Height / 2 }, 2);
+        if (W.GetDpiForMonitor(monitor, 0, out var dpi, out _) == 0 && dpi > 0) dpiK = dpi / 96.0;
         int waW = (int)(wa.Width / dpiK), waH = (int)(wa.Height / dpiK);
-        int startW = Math.Max(Math.Min(960, waW), Math.Min(1440, R(waW * 0.75)));
-        int startH = Math.Max(Math.Min(640, waH), Math.Min(900, R(waH * 0.75)));
+        double startW = Math.Max(Math.Min(960, waW), Math.Min(1440, R(waW * 0.75)));
+        double startH = Math.Max(Math.Min(640, waH), Math.Min(900, R(waH * 0.75)));
         if (config.windowWidthDip > 0 && config.windowHeightDip > 0)
         {
             startW = Math.Clamp(config.windowWidthDip, Math.Min(520, waW), waW);
             startH = Math.Clamp(config.windowHeightDip, Math.Min(360, waH), waH);
         }
         mainWin = new MainForm(R(startW * dpiK), R(startH * dpiK), config.theme == "dark");
+        if (!string.IsNullOrEmpty(config.windowDisplay))
+        {
+            mainWin.StartPosition = FormStartPosition.Manual;
+            mainWin.Location = new Point(
+                wa.Left + Math.Clamp(R(config.windowLeftDip * dpiK), 0, Math.Max(0, wa.Width - mainWin.Width)),
+                wa.Top + Math.Clamp(R(config.windowTopDip * dpiK), 0, Math.Max(0, wa.Height - mainWin.Height)));
+        }
         if (config.windowMaximized) mainWin.WindowState = FormWindowState.Maximized;
         hostHwnd = mainWin.Handle;
         initWindowGroup();
@@ -131,6 +140,22 @@ internal static partial class Core
     }
 
     // 拖动、改大小时这些事件一秒几十个：同一轮里只排一次 layout
+    static void rememberWindow()
+    {
+        if (mainWin == null || mainWin.IsDestroyed || navSaver == null || !string.IsNullOrEmpty(pendingRestore)) return;
+        var normal = mainWin.WindowState == FormWindowState.Normal ? mainWin.Bounds : mainWin.RestoreBounds;
+        if (normal.Width <= 0 || normal.Height <= 0) return;
+        var screen = Screen.FromRectangle(normal);
+        double scale = Math.Max(1, mainWin.ScaleFactor);
+        config.windowDisplay = screen.DeviceName;
+        config.windowLeftDip = (normal.Left - screen.WorkingArea.Left) / scale;
+        config.windowTopDip = (normal.Top - screen.WorkingArea.Top) / scale;
+        config.windowWidthDip = normal.Width / scale;
+        config.windowHeightDip = normal.Height / scale;
+        config.windowMaximized = mainWin.LastVisibleMaximized;
+        saveNav();
+    }
+
     static void scheduleLayout()
     {
         if (layoutQueued) return; layoutQueued = true;
@@ -148,7 +173,7 @@ internal static partial class Core
     // R59：拖动 / 缩放指挥舱时用截图代替浏览器；R59e：鼠标一按住标题栏 / 边框就盖上
     public static void OnWillMoveOrResize() { try { if (!hostGesture) hostGestureStart(); } catch (Exception e) { log("ime lift gesture", e.Message); } }
     public static void OnEnterSizeMove() { try { hostGestureStart("press"); } catch (Exception e) { log("ime lift gesture", e.Message); } }
-    public static void OnExitSizeMove() { try { hostGestureEnd(); } catch { } }
+    public static void OnExitSizeMove() { try { hostGestureEnd(); if (mainWin?.Visible == true) rememberWindow(); } catch { } }
 
     public static void OnDisplayMetricsChanged() => setTimeout(layout, 200);
 
@@ -208,18 +233,7 @@ internal static partial class Core
     {
         if (quitting) return; markClosing(); quitting = true;
         PatchStore.FlushAll();   // R80：补丁数据马上写盘
-        if (mainWin != null && !mainWin.IsDestroyed && string.IsNullOrEmpty(pendingRestore))
-        {
-            Rectangle normal = mainWin.WindowState == FormWindowState.Normal ? mainWin.Bounds : mainWin.RestoreBounds;
-            if (normal.Width > 0 && normal.Height > 0)
-            {
-                double scale = Math.Max(1, mainWin.ScaleFactor);
-                config.windowWidthDip = R(normal.Width / scale);
-                config.windowHeightDip = R(normal.Height / scale);
-                config.windowMaximized = mainWin.LastVisibleMaximized;
-                navDirty = true;
-            }
-        }
+        rememberWindow();
         workspaceTray.Dispose();
         foreach (var p in pending.ToList()) p.finishRestore?.Invoke();
         windowGroup?.SetMode("closed"); placementQueue?.Clear();

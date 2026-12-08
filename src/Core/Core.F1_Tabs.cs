@@ -268,6 +268,7 @@ internal static partial class Core
         if (now == FormWindowState.Minimized) { log("host minimized"); mode("minimized"); }
         else if (now == FormWindowState.Maximized) mode("maximized");
         else mode("normal");
+        if (mainWin.Visible && now != FormWindowState.Minimized && !quitting) rememberWindow();
         sendMax();
         afterHostStateChanged(prev, now);   // R67 C#
         fineTimers(!away());

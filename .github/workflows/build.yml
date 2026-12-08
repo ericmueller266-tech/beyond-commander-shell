@@ -44,6 +44,8 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Prepare WhatsApp contact form guards
         run: node tools/prepare-wa-contacts.cjs payload/resources/app
+      - name: Prepare sidebar and translation toolbox
+        run: node tools/prepare-workspace-ui.cjs app payload/resources/app
       - name: Build patch inject bundle
         run: node tools/build-patch-bundle.cjs payload/resources/app/patch
       - name: Signal entry opens from the workbench
@@ -87,6 +89,8 @@ jobs:
       # R80：补丁由指挥舱直接注入网页：把补丁脚本组装成注入包（装进安装包，指挥舱运行时读取）
       - name: Prepare WhatsApp contact form guards
         run: node tools/prepare-wa-contacts.cjs payload/resources/app
+      - name: Prepare sidebar and translation toolbox
+        run: node tools/prepare-workspace-ui.cjs app payload/resources/app
       - name: Build patch inject bundle
         run: node tools/build-patch-bundle.cjs payload/resources/app/patch
 

@@ -39,6 +39,11 @@ internal sealed class MainForm : Form
 
     int Scale(int v) => (int)Math.Round(v * (DeviceDpi / 96.0));
 
+    internal string DisplayName { get; private set; } = "出海指挥舱";
+    int titleUnread;
+    internal void SetDisplayName(string name) { DisplayName = name; SetTitleUnread(titleUnread); }
+    internal void SetTitleUnread(int count) { titleUnread = count; Text = count > 0 ? $"({count}) {DisplayName}" : DisplayName; }
+
     internal void RefreshWindowIcon()
     {
         string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeyondCommander", "Appearance");
@@ -59,6 +64,7 @@ internal sealed class MainForm : Form
             var previous = windowIcon;
             Icon = windowIcon = next;
             loadedIconPath = selected;
+            Core.RefreshTrayAppearance();
             previous?.Dispose();
         }
         catch (Exception ex) { Log.Write("window icon", ex.GetType().Name); }

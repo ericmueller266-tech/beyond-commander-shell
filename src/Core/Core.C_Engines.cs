@@ -424,16 +424,35 @@ internal static partial class Core
         return hyState();
     }
 
+    static void hyLaunchLog(string message)
+    {
+        string line = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ") + " " + message + Environment.NewLine;
+        try { File.AppendAllText(Path.Combine(HY_DIR, "server.log"), line); }
+        catch (Exception e) { log("hy log unavailable", e.GetType().Name); }
+    }
+
     static async Task hyStart()
     {
         hy.installed = hyExe() != "" && hyModelOk();
         if (!hy.installed || hy.child != null || hy.starting || quitting) return;
         {
             var miss = hyRuntimeMissing();
-            if (miss.Count > 0) { hy.needRuntime = true; hy.error = "这台电脑缺少微软 VC++ 运行库（" + string.Join("、", miss) + "），腾讯混元启动不了。点“腾讯混元”可以一键安装"; log("hy runtime missing", miss.Count); hyPush(true); return; }
+            if (miss.Count > 0) { hyLaunchLog("hy runtime missing " + string.Join(",", miss)); hy.needRuntime = true; hy.error = "这台电脑缺少微软 VC++ 运行库（" + string.Join("、", miss) + "），腾讯混元启动不了。点“腾讯混元”可以一键安装"; log("hy runtime missing", miss.Count); hyPush(true); return; }
             hy.needRuntime = false;
         }
-        if (await portOpen(HY_PORT)) { hy.running = true; hyPush(true); return; }   // 已经在跑
+        hy.starting = true;
+        try
+        {
+            if (await portOpen(HY_PORT))
+            {
+                var health = await fetch($"http://127.0.0.1:{HY_PORT}/health", timeoutMs: 1500);
+                hy.running = health.ok && J.S(J.Parse(health.body), "status") == "ok";
+                hy.error = hy.running ? "" : "8991 端口已占用，模型健康检查未通过";
+                hyLaunchLog(hy.running ? "hy ready" : "hy port busy");
+                hy.starting = false; hyPush(true); return;
+            }
+        }
+        catch (Exception e) { hy.starting = false; hy.error = "模型健康检查失败：" + Friendly.Why(e); hyLaunchLog("hy health failed"); hyPush(true); return; }
         string exe = hyExe(); hy.starting = true; hy.error = "";
         int threads = Math.Max(2, Math.Min(4, Environment.ProcessorCount / 2));
         // R62：路径里有中文时 llama-server 读命令行会乱码：改成从程序所在目录出发的相对路径
@@ -442,32 +461,47 @@ internal static partial class Core
         if (string.IsNullOrEmpty(modelArg) || Paths.NON_ASCII.IsMatch(modelArg) || Path.IsPathRooted(modelArg)) { hyCwd = HY_DIR; modelArg = HY_MODEL_FILE; }
         var args = new[] { "-m", modelArg, "-c", "8192", "-np", "2", "--host", "127.0.0.1", "--port", HY_PORT.ToString(), "--jinja", "--temp", "0.7", "--top-p", "0.6", "--top-k", "20", "--repeat-penalty", "1.05", "-t", threads.ToString() };
         Process child;
+        try { var path = Path.Combine(HY_DIR, "server.log"); if (File.Exists(path) && new FileInfo(path).Length > 2 * 1024 * 1024) File.Move(path, path + ".1", true); } catch (IOException) { }
+        hyLaunchLog("hy starting");
         try
         {
             var psi = new ProcessStartInfo { FileName = exe, WorkingDirectory = hyCwd, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = false };
             foreach (var a in args) psi.ArgumentList.Add(a);
             child = Process.Start(psi);
             if (child == null) throw new Exception("进程没有启动");
-            FileStream logFile = null;
-            try { logFile = new FileStream(Path.Combine(HY_DIR, "server.log"), FileMode.Create, FileAccess.Write, FileShare.ReadWrite); } catch { }
-            var gate = new object();
-            void pump(StreamReader r) => _ = Task.Run(async () =>
-            {
-                var buf = new char[4096];
-                try { while (true) { int n = await r.ReadAsync(buf, 0, buf.Length); if (n <= 0) break; if (logFile != null) { var b = Encoding.UTF8.GetBytes(buf, 0, n); lock (gate) { logFile.Write(b); logFile.Flush(); } } } }
-                catch { }
-            });
-            pump(child.StandardOutput); pump(child.StandardError);
-            child.EnableRaisingEvents = true;
-            child.Exited += (_, _) => { try { lock (gate) logFile?.Dispose(); } catch { } };
         }
-        catch (Exception e) { hy.starting = false; hy.error = "启动不了：" + e.Message; log("hy start", e.Message); hyPush(true); return; }
+        catch (Exception e) { hy.starting = false; hy.error = "启动不了：" + e.Message; hyLaunchLog("hy start failed " + e.HResult); log("hy start", e.Message); hyPush(true); return; }
+        FileStream logFile = null;
+        try { logFile = new FileStream(Path.Combine(HY_DIR, "server.log"), FileMode.Append, FileAccess.Write, FileShare.ReadWrite); }
+        catch (Exception e) { log("hy log unavailable", e.GetType().Name); }
+        var gate = new object();
+        async Task pump(StreamReader reader)
+        {
+            var buffer = new char[4096];
+            try
+            {
+                int count;
+                while ((count = await reader.ReadAsync(buffer, 0, buffer.Length).ConfigureAwait(false)) > 0)
+                {
+                    if (logFile == null) continue;
+                    var bytes = Encoding.UTF8.GetBytes(buffer, 0, count);
+                    lock (gate) { logFile.Write(bytes); logFile.Flush(); }
+                }
+            }
+            catch (IOException) { }
+        }
+        var drained = Task.WhenAll(pump(child.StandardOutput), pump(child.StandardError));
         hy.child = child; log("hy starting", threads, "threads", Paths.NON_ASCII.IsMatch(HY_MODEL) ? "non-ascii-path" : "ascii-path");
         // R66：启动恢复窗口那一阵先让混元低一档，恢复完再调回普通
         if (restoringSession) { try { if (ProcNative.SetPriority((uint)child.Id, 0x4000 /* BELOW_NORMAL */)) { hy.lowered = child.Id; log("hy priority", "below-normal while restoring"); } } catch { } }
-        child.Exited += (_, _) => Js.Post(() =>
+        async Task observeExit()
         {
-            if (hy.child == child) hy.child = null;
+            await child.WaitForExitAsync();
+            try { await drained; } finally { logFile?.Dispose(); }
+            uint exit = unchecked((uint)child.ExitCode);
+            hyLaunchLog("hy exit " + exit);
+            if (hy.child != child) return;
+            hy.child = null;
             bool was = hy.running; hy.running = false; hy.starting = false;
             int code = 0; try { code = child.ExitCode; } catch { }
             if (!quitting && !hy.removing)
@@ -479,13 +513,15 @@ internal static partial class Core
                 log("hy exit", u);
             }
             hyPush(true);
-        });
+        }
+        Js.Fire(observeExit());
         for (int i = 0; i < 90 && hy.child == child && !quitting; i++)   // 加载模型要几秒到几十秒
         {
             await sleep(1500);
-            try { var r = await fetch($"http://127.0.0.1:{HY_PORT}/health", timeoutMs: 1200); if (r.ok) { hy.running = true; hy.starting = false; log("hy ready"); hyPush(true); return; } } catch { }
+            try { var r = await fetch($"http://127.0.0.1:{HY_PORT}/health", timeoutMs: 1200); if (hy.child == child && r.ok && J.S(J.Parse(r.body), "status") == "ok") { hy.running = true; hy.starting = false; log("hy ready"); hyPush(true); return; } } catch { }
         }
-        hy.starting = false; hyPush(true);
+        if (hy.child == child && !quitting) { hy.error = "模型在等待时间内未就绪，请查看 LocalHY\\server.log"; hyLaunchLog("hy health timeout"); }
+        if (hy.child == child) { hy.starting = false; hyPush(true); }
     }
 
     static void hyStop() { var c = hy.child; hy.child = null; hy.running = false; if (c != null) { try { c.Kill(); } catch { } } }

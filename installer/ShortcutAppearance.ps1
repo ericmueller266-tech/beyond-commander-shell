@@ -1,4 +1,5 @@
-﻿$ErrorActionPreference='Stop'
+﻿param([switch]$RenameOnly)
+$ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 function Write-ShortcutIcon([string]$imagePath,[string]$directory) {
     [void][IO.Directory]::CreateDirectory($directory)
@@ -95,6 +96,41 @@ function Save-WindowIcon($directory,$leaf) {
         [IO.File]::WriteAllText($temp,$leaf)
         [CommanderIconNotify]::Publish($temp,$marker)
     }finally{if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}}
+}
+function Sync-CommanderLinkName([string]$directory,[string]$exe,[string]$name) {
+    if (![IO.Directory]::Exists($directory)) { return }
+    $shell=New-Object -ComObject WScript.Shell
+    try {
+        foreach ($f in @(Get-ChildItem -LiteralPath $directory -File -Filter '*.lnk')) {
+            $link=$shell.CreateShortcut($f.FullName)
+            try {
+                if ($link.TargetPath -ine $exe -or $link.Arguments) { continue }
+                $leaf=($name -replace '[<>:"/\\|?*\x00-\x1f]','_').TrimEnd(' ','.')
+                if (!$leaf) { $leaf='出海指挥舱' }
+                if ($leaf -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)') { $leaf='_'+$leaf }
+                $dest=Join-Path $directory ($leaf+'.lnk')
+                $i=2
+                while ($dest -ine $f.FullName -and [IO.File]::Exists($dest)) { $dest=Join-Path $directory ("$leaf ($i).lnk");$i++ }
+                $link.Description=$name
+                $link.Save()
+                if ($dest -ine $f.FullName) { [IO.File]::Move($f.FullName,$dest) }
+                [CommanderIconNotify]::Item($dest)
+            } finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($link) }
+        }
+    } finally { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell) }
+}
+if ($RenameOnly) {
+    $name=$env:BEYOND_SHORTCUT_NAME
+    if (!$name -or $name.Length -gt 40) { throw '无效的显示名称' }
+    $exe=Join-Path (Split-Path $PSScriptRoot -Parent) '出海指挥舱.exe'
+    $pins=Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+    Sync-CommanderLinkName ([Environment]::GetFolderPath('DesktopDirectory')) $exe $name
+    Sync-CommanderLinkName $pins $exe $name
+    $directory=Join-Path $env:LOCALAPPDATA 'BeyondCommander\Appearance'
+    [void][IO.Directory]::CreateDirectory($directory)
+    [IO.File]::WriteAllText((Join-Path $directory 'shortcut-name.txt'),$name)
+    'OK'
+    return
 }
 if($MyInvocation.InvocationName -ne '.'){
     $root=Split-Path $PSScriptRoot -Parent

@@ -106,6 +106,7 @@ internal static class Bridge
     configurePet: (...args) => call('configurePet', ...args),
     generatePetPortrait: (key,png) => call('generatePetPortrait', key,png),
     openPetGallery: () => call('openPetGallery'),
+    syncCommanderName: name => call('syncCommanderName', name),
     openShortcutAppearance: () => call('openShortcutAppearance'),
     themePainted: token => call('themePainted', token),
     hyInstall: () => call('hyInstall'), hyInstallRuntime: () => call('hyInstallRuntime'), hyCancel: () => call('hyCancel'), hyRemove: () => call('hyRemove'),

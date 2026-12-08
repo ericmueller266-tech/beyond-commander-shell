@@ -202,7 +202,36 @@ internal static partial class Core
         return Regex.IsMatch(title ?? "", @"^\s*[(\[]\s*[•●]\s*[)\]]") ? 1 : 0;
     }
 
-    static int? targetUnread(JsonNode inventory)
+    const string SignalUnread = """
+        (() => {
+          const value = document.documentElement.dataset.signalUnread;
+          return value != null && /^\d+$/.test(value) ? Number(value) : null;
+        })()
+        """;
+    const string WhatsAppUnread = """
+        (() => {
+          const icon = document.querySelector('[data-icon="chat-selected"], [data-icon="chat-outline"], [data-icon="chats-filled"], [data-icon="chats-outline"]');
+          const button = icon?.closest('button,[role="button"],[role="tab"]') ??
+            document.querySelector('button[aria-label^="Chats"],button[aria-label^="聊天"],[role="tab"][aria-label^="Chats"]');
+          if (!button && !document.querySelector('#pane-side')) return null;
+          for (const text of [button?.getAttribute('aria-label'), button?.innerText]) {
+            const match = (text || '').match(/(?:^|[^\d])([0-9]{1,6})(?:\+)?(?:$|[^\d])/);
+            if (match) return Number(match[1]);
+          }
+          // Some layouts only expose an unread count on each visible conversation.
+          // This is a lower bound when the list is virtualized.
+          let rows = 0;
+          for (const row of document.querySelectorAll('#pane-side [role="row"], #pane-side [role="listitem"]')) {
+            const mark = row.querySelector('[data-testid="icon-unread-count"],[aria-label*="unread message" i],[aria-label*="条未读消息"],[aria-label*="則未讀訊息"]');
+            if (!mark) continue;
+            const match = (mark.getAttribute('aria-label') || mark.textContent || '').match(/[0-9]+/);
+            rows += match ? Number(match[0]) : 1;
+          }
+          return rows || null;
+        })()
+        """;
+
+    static async Task<int?> targetUnread(JsonNode inventory, Cdp connection = null)
     {
         if (inventory is not JsonArray pages) return null;
         var targets = pages.Where(p => J.S(p, "type") == "page").ToList();
@@ -210,7 +239,21 @@ internal static partial class Core
         int total = 0;
         foreach (var page in targets)
         {
-            total += titleCount(J.S(page, "title"));
+            int count = titleCount(J.S(page, "title"));
+            if (connection != null && Uri.TryCreate(J.S(page, "url"), UriKind.Absolute, out var url))
+            {
+                string probe = url.Scheme == "https" && url.Host == "web.whatsapp.com" ? WhatsAppUnread :
+                    url.Scheme == "http" && url.Host == "127.0.0.1" && url.AbsolutePath == "/" ? SignalUnread : null;
+                if (probe != null && (probe == SignalUnread || count == 0))
+                {
+                    try { var response = await navCall(connection, J.S(page, "targetId"), "Runtime.evaluate",
+                        new { expression = probe, returnByValue = true }, 1200);
+                    if (J.At(response, "result", "value") is JsonValue v && v.TryGetValue<int>(out int n) && n >= 0)
+                        count = n; }
+                    catch { /* A closing page must not discard counts from other tabs. */ }
+                }
+            }
+            total += count;
         }
         return total;
     }
@@ -220,15 +263,16 @@ internal static partial class Core
         var conn = navConn(t);
         if (conn != null && !conn.Closed)
         {
-            try { return targetUnread(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos")); }
+            try { return await targetUnread(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"), conn); }
             catch { }
         }
         if ((t.type is "ads" or "bit") && t.port != 0)
         {
             var res = await fetch($"http://127.0.0.1:{t.port}/json/list", timeoutMs: 2500);
-            return targetUnread(J.Parse(res.body));
+            return await targetUnread(J.Parse(res.body));
         }
-        if (isBrowserTab(t) || !W.IsWindow(t.hwnd)) return null;
+        if (!t.OwnsWindow || !W.IsWindow(t.hwnd)) return null;
+        if (isBrowserTab(t) && !t.ordinary && titleCount(win32.title(t.hwnd)) == 0) return null;
         return titleCount(win32.title(t.hwnd));
     }
 
@@ -311,7 +355,7 @@ internal static partial class Core
         bool grew = total > Math.Max(unreadTotal, unreadShown.Count > 0 ? unreadShown.Max(x => x.n) : int.MinValue);
         unreadShown.Add((preferenceChanged ? total : unreadTotal, now));
         unreadTotal = total;
-        mainWin.Text = total != 0 ? $"({total}) 出海指挥舱" : "出海指挥舱";
+        mainWin.SetTitleUnread(total);
         mainWin.Send("unreadTotal", total);          // 界面画任务栏角标图片，再交回 setBadge
         nint fg = W.GetForegroundWindow();
         bool looking = mainWin.IsFocused || (fg != 0 && (fg == hostHwnd || tabs.Any(t => t.hwnd == fg)));   // 正在用指挥舱里的浏览器打字时不闪任务栏

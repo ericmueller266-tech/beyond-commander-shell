@@ -12,6 +12,7 @@ internal static partial class Core
         if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) != "LaunchSmoke" ||
             !File.Exists(Path.Combine(AppContext.BaseDirectory,"resources","app","ui","index.html")))
             throw new InvalidOperationException("Run from a staged LaunchSmoke build with UI assets.");
+        if (args.Contains("--layout")) return LayoutTest();
         Environment.SetEnvironmentVariable("LOCALAPPDATA", Path.Combine(AppContext.BaseDirectory, "test-profile"));
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
@@ -59,6 +60,48 @@ internal static partial class Core
         return result;
     }
 
+    static int LayoutTest()
+    {
+        Environment.SetEnvironmentVariable("LOCALAPPDATA", Path.Combine(AppContext.BaseDirectory,"layout-profile"));
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Js.Init();
+        initConfig(); initAppLock(); registerIpc();
+        var result = 1;
+        Js.Post(async () => {
+            try {
+                await createWindow();
+                mainWin.WindowState = FormWindowState.Normal;
+                var wa = Screen.FromControl(mainWin).WorkingArea;
+                var bounds = new Rectangle(wa.Left + 17, wa.Top + 23, Math.Min(800,wa.Width-35),Math.Min(610,wa.Height-45));
+                mainWin.Bounds = bounds;
+                OnExitSizeMove();
+                await navSaver.Flush();
+                await mainWin.ExecJs("setSideW(155); setRail(true)");
+                mainWin.Hide(); mainWin.Dispose(); mainWin=null;
+                initConfig();
+                await createWindow();
+                if (mainWin.Bounds != bounds) throw new Exception($"Expected {bounds}, got {mainWin.Bounds}");
+                if (await mainWin.ExecJs("document.body.classList.contains('rail') && document.documentElement.style.getPropertyValue('--side-w') === '155px'")!="true")
+                    throw new Exception("Left sidebar was not restored");
+                mainWin.SetDisplayName("测试工作台"); mainWin.SetTitleUnread(3);
+                if(mainWin.Text!="(3) 测试工作台")throw new Exception("Unread title lost name");
+                if(!workspaceTray.Hide() || !workspaceTray.Restore())throw new Exception("Tray lifecycle failed");
+                Console.WriteLine("PASS reconstructed native main window bounds, 155px sidebar, rail mode, custom title and tray restore");
+                if(File.Exists(Path.Combine(HY_DIR,"runtime","llama-server.exe"))){
+                    if(await portOpen(HY_PORT))throw new Exception("Fixture port is busy");
+                    await hyStart();
+                    for(int i=0;i<40 && hy.child!=null;i++)await sleep(50);
+                    var recorded=File.ReadAllText(Path.Combine(HY_DIR,"server.log"));
+                    if(hy.child!=null || hy.running || !recorded.Contains("hy exit 23"))throw new Exception("Silent exit lost: "+hy.error);
+                    Console.WriteLine("PASS silent model process exit 23 recorded");
+                }
+                result=0;
+            } catch (Exception e) { Console.Error.WriteLine(e); }
+            finally {quitting=true;workspaceTray.Dispose();mainWin?.Dispose();Application.ExitThread();}
+        });
+        Application.Run();
+        return result;
+    }
     static async Task CheckPage()
     {
         if (!mainWin.UiReady || !mainWin.Visible) throw new Exception("Home is not ready or visible");
