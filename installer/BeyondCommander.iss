@@ -403,16 +403,20 @@ end;
 // ---- 快捷方式：指挥舱里改了名字以后，桌面上的“出海指挥舱.lnk”会被改成新名字（ShortcutAppearance.ps1 -RenameOnly）。
 // 安装包只认原名，所以：覆盖安装时会再建一个原名的（桌面出现两个），卸载时改过名的那个删不掉（点了找不到程序）。
 // 主快捷方式 = 指向本目录主程序、没有参数（Signal 账号快捷方式带参数，不算）
+// 用 Shell.Application 读：WScript.Shell 按系统 ANSI 代码页读路径，英文系统上“出海指挥舱.exe”这样的目标会读成空
 function IsMainShortcut(const Lnk, Exe: String): Boolean;
 var
-  Shell, Link: Variant;
+  Shell, Folder, Item, Link: Variant;
   Target, Args: String;
 begin
   Result := False;
   try
-    Shell := CreateOleObject('WScript.Shell');
-    Link := Shell.CreateShortcut(Lnk);
-    Target := Link.TargetPath;
+    Shell := CreateOleObject('Shell.Application');
+    Folder := Shell.NameSpace(ExtractFileDir(Lnk));
+    Item := Folder.ParseName(ExtractFileName(Lnk));
+    if not Item.IsLink then Exit;
+    Link := Item.GetLink;
+    Target := Link.Path;
     Args := Link.Arguments;
     Result := (CompareText(Target, Exe) = 0) and (Trim(Args) = '');
   except
