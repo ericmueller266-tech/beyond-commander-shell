@@ -13,18 +13,19 @@ internal static partial class Core
     {
         h("aiScanChannels", _ => AiScan.Channels().Select(c => new { c.id, c.label, c.model }).ToList());
 
-        h("aiScanCollect", async _ =>
+        async Task<object> collect()
         {
             aiScanRunning ??= Task.Run(() => AiScan.Collect(CancellationToken.None));
             var running = aiScanRunning;
-            try { string report = await running; log("ai scan collected", report.Length); return (object)new { ok = true, report }; }
+            try { string report = await running; log("ai scan collected", report.Length); return new { ok = true, report }; }
             catch (Exception e) { log("ai scan collect failed", e.GetType().Name); return new { ok = false, error = "收集没能完成：" + Friendly.Why(e) }; }
             finally { if (aiScanRunning == running) aiScanRunning = null; }
-        });
+        }
+        h("aiScanCollect", _ => collect());
 
-        h("aiScanAsk", async a =>
+        async Task<object> ask(A a)
         {
-            if (aiScanAsking) return (object)new { ok = false, error = "上一个问题还在等 AI 回复" };
+            if (aiScanAsking) return new { ok = false, error = "上一个问题还在等 AI 回复" };
             var channel = AiScan.Channels().FirstOrDefault(c => c.id == a.Str(0));
             if (channel == null) return new { ok = false, error = "找不到这个密钥，可能已在翻译设置里删除" };
             string model = a.Str(1).Trim();
@@ -55,6 +56,7 @@ internal static partial class Core
             catch (TaskCanceledException) { return new { ok = false, error = "AI 超过 3 分钟没有回复，请稍后再试或换个模型" }; }
             catch (Exception e) { log("ai scan ask error", e.GetType().Name); return new { ok = false, error = "连不上 AI 服务：" + Friendly.Why(e) }; }
             finally { aiScanAsking = false; }
-        });
+        }
+        h("aiScanAsk", a => ask(a));
     }
 }
