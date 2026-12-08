@@ -1,0 +1,49 @@
+// 客户所在地：填了城市点「当地动态」→ 自动填时区、天气、美国官方预警、地震、新闻都显示；只请求这几个公开服务。
+// 用法：node tests/e2e/crm-city.cjs <补丁 inject 文件夹>
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const { attach, store, hooks } = require('./inject-host.cjs');
+const CRM = 'gm:crm:wa-crm-data';
+const json = (url, v, type = 'application/json') => ({ status: 200, statusText: 'OK', headers: { 'content-type': type }, url, body: Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64') });
+(async () => {
+  Object.assign(store, { [CRM]: { 'msgr:42': { name: 'Dan', city: 'Houston', siteLabel: 'Dan', records: [] } } });
+  const asked = [];
+  hooks.fetch = async d => {
+    const u = d.url; asked.push(new URL(u).host + (d.headers?.['user-agent'] ? ' UA' : ''));
+    if (u.includes('geocoding-api')) return json(u, { results: [{ name: 'Houston', admin1: 'Texas', country: 'United States', country_code: 'US', latitude: 29.76, longitude: -95.36, timezone: 'America/Chicago' }] });
+    if (u.includes('api.open-meteo.com')) return json(u, { current: { temperature_2m: 31, weather_code: 2 }, daily: { time: ['2026-12-08', '2026-12-09', '2026-12-10'], weather_code: [2, 95, 3], temperature_2m_max: [32, 33, 30], temperature_2m_min: [22, 23, 21], precipitation_sum: [0, 60, 0], snowfall_sum: [0, 0, 0], wind_gusts_10m_max: [20, 30, 20] } });
+    if (u.includes('earthquake.usgs.gov')) return json(u, { features: [{ properties: { mag: 4.6, place: '50 km W of Somewhere, TX', time: Date.now() - 3600e3, url: 'https://earthquake.usgs.gov/earthquakes/eventpage/x' }, geometry: { coordinates: [-95.9, 29.8, 10] } }] });
+    if (u.includes('api.weather.gov')) return json(u, { features: [{ properties: { event: 'Flash Flood Warning', areaDesc: 'Harris, TX', ends: new Date(Date.now() + 7200e3).toISOString() } }] });
+    if (u.includes('news.google.com')) return json(u, '<rss><channel><item><title>Houston opens new port terminal - Houston Chronicle</title><link>https://news.google.com/rss/articles/abc</link><pubDate>Mon, 07 Dec 2026 10:00:00 GMT</pubDate><source>Houston Chronicle</source></item></channel></rss>', 'application/rss+xml');
+    return { status: 404, statusText: 'NF', headers: {}, url: u, body: '' };
+  };
+  const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || undefined });
+  const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+  await ctx.route('https://www.messenger.com/**', route => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8',
+    body: '<!doctype html><meta charset="utf-8"><div role="navigation"></div><div role="main"><h2 style="margin-left:40%">Dan</h2><div role="textbox" contenteditable="true"></div></div>' }));
+  const page = await ctx.newPage();
+  const s = await ctx.newCDPSession(page); await attach(s, []);
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.goto('https://www.messenger.com/t/42');
+  await page.waitForSelector('#wa-crm-toggle', { state: 'attached', timeout: 15000 });
+  await page.waitForTimeout(1200);
+  await page.evaluate(() => document.getElementById('wa-crm-toggle').click());
+  await page.waitForTimeout(1500);
+  await page.locator('#wa-crm-body button', { hasText: '当地动态' }).click();
+  const box = page.locator('#wa-crm-body .crm-city');
+  await box.getByText('当地新闻').waitFor({ timeout: 8000 });
+  const text = await box.textContent();
+  assert.match(text, /Houston，Texas，United States/);
+  assert.match(text, /Flash Flood Warning/, 'US official alert');
+  assert.match(text, /4\.6 级/, 'earthquake');
+  assert.match(text, /Houston opens new port terminal — Houston Chronicle/, 'news headline');
+  assert.match(await page.locator('#wa-crm-body [data-local-time]').textContent(), /当地时间/, 'timezone filled from the city');
+  assert.equal(await page.locator('#wa-crm-body select').first().inputValue(), 'America/Chicago');
+  assert.ok(asked.includes('api.weather.gov UA'), 'NWS gets a User-Agent');
+  assert.deepEqual([...new Set(asked.map(a => a.replace(' UA', '')))].filter(h => !h.startsWith('127.0.0.1')).sort(), ['api.open-meteo.com', 'api.weather.gov', 'earthquake.usgs.gov', 'geocoding-api.open-meteo.com', 'news.google.com']);
+  await page.waitForTimeout(1500);
+  assert.equal(store[CRM]['msgr:42'].timezone, 'America/Chicago', 'timezone saved');
+  assert.deepEqual(errors, []);
+  await browser.close();
+  console.log('PASS customer city: local time, weather, official alerts, earthquakes, news');
+})().catch(e => { console.error(e); process.exit(1); });
