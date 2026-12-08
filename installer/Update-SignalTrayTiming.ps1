@@ -20,8 +20,9 @@ function Replace-Once([string]$text,[string]$from,[string]$to) {
 $class = 'public sealed class AccountTrayBadge : Form {'
 $source = Replace-Once $source $class ($presenter + "`n`n" + $class)
 $refresh = '    public void RefreshPosition() {'
-$source = Replace-Once $source $refresh ("    public void ShellChanged() { nextSearch = nextCheck = DateTime.MinValue; }`n" + $refresh)
-$source = Replace-Once $source 'Badge = [AccountTrayBadge]::new' 'Badge = [SignalTrayPresenter]::new'
+$source = Replace-Once $source $refresh ("    public void ShellChanged() { nextSearch = nextCheck = DateTime.MinValue; }`n    public void HideBadge() { if (Visible) Hide(); }`n" + $refresh)
+# 托盘图标本身画编号、读未读数要用这个账号的数据文件夹（日志在里面）
+$source = Replace-Once $source 'Badge = [AccountTrayBadge]::new($processId,[string]$number)' 'Badge = [SignalTrayPresenter]::new($processId,[string]$number,[string]$account.dataDir)'
 $source = Replace-Once $source '        foreach ($entry in $script:accountTrays.Values) {
             $entry.Badge.RefreshPosition()
         }' ''

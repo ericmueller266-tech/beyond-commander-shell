@@ -1,0 +1,104 @@
+const fs = require('node:fs');
+const path = require('node:path');
+
+// 首页右上角「AI 密钥」：和「电脑排查」并排。在这里填一次，所有分身的网页翻译和电脑排查都能用。
+// 密钥只在指挥舱进程里（加密保存）；界面只拿到打码后的列表，编辑时不回显密钥。
+const AI_KEY_PROVIDERS = [
+  ['openai', 'OpenAI', 'gpt-4.1-mini'], ['anthropic', 'Claude (Anthropic)', 'claude-sonnet-4-5'], ['gemini', 'Gemini', 'gemini-2.5-flash'],
+  ['deepseek', 'DeepSeek', 'deepseek-flash'], ['openrouter', 'OpenRouter', 'openai/gpt-4.1-mini'], ['groq', 'Groq', 'openai/gpt-oss-20b'],
+  ['together', 'Together AI', 'openai/gpt-oss-120b'], ['fireworks', 'Fireworks AI', ''], ['mistral', 'Mistral', 'mistral-small-2603'],
+  ['venice', 'Venice AI（威尼斯）', ''], ['custom', '自定义接口（OpenAI / Claude / Gemini 兼容）', ''],
+];
+let aiKeyCount = null;
+function aiKeysChip() {
+  const chip = el('button', { type: 'button', class: 'engine engine-btn ai-keys-chip' + (aiKeyCount ? ' ok' : ''), title: 'AI 密钥：填一次，所有分身的网页翻译和电脑排查都能用', onclick: () => aiKeysPanel() },
+    el('i'), el('b', { text: 'AI 密钥' }), aiKeyCount === 0 ? el('span', { text: '未填写' }) : null);
+  if (aiKeyCount === null) api.aiKeys().then(list => { aiKeyCount = (list || []).length; if (S) render(S); }).catch(() => {});
+  return chip;
+}
+async function aiKeysPanel(note) {
+  let list = [];
+  try { list = (await api.aiKeys()) || []; } catch {}
+  if (!list.length && !note) {
+    try { const r = await api.aiKeysImport(); if (r?.added) { list = (await api.aiKeys()) || []; note = '已把各分身翻译设置里填过的 ' + r.added + ' 个密钥收集到这里。'; } } catch {}
+  }
+  aiKeyCount = list.length; if (S) render(S);
+  const label = p => (AI_KEY_PROVIDERS.find(x => x[0] === p) || [p, p])[1];
+  const rows = list.length ? list.map(k => el('div', { class: 'setrow ai-key-row' },
+      el('b', { text: (k.provider === 'custom' ? '自定义' : label(k.provider)) + ' · ' + k.name }),
+      el('div', { class: 'btn-row' }, btn('修改', () => closeModal({ edit: k })), btn('删除', () => closeModal({ remove: k }))),
+      el('small', { text: k.mask + (k.model ? ' · 模型 ' + k.model : '') + (k.baseUrl ? ' · ' + k.baseUrl : '') })))
+    : [el('p', { class: 'hint', text: '还没有填写 AI 密钥。' })];
+  const v = await openModal('AI 密钥', [
+    note && note.trim() ? el('p', { class: 'ai-key-note', text: note }) : null,
+    el('p', { text: '在这里填一次，所有谷歌分身、ADS、比特环境里的网页翻译和「电脑排查」都能用。某个分身在自己的翻译设置里单独填了密钥的，那个分身优先用它自己的。' }),
+    ...rows,
+    el('p', { class: 'hint', text: '密钥用 Windows 加密保存在这台电脑上，换电脑要重新填。不要把密钥发到聊天里。' })],
+    [btn('关闭', () => closeModal(null)), btn('添加密钥', () => closeModal({ add: true }), 'primary')], true);
+  if (!v) return;
+  if (v.remove) {
+    if (await confirmBox('删除这个密钥？', [el('p', { text: label(v.remove.provider) + ' · ' + v.remove.name + '（' + v.remove.mask + '）。用它翻译的分身会改用自己设置里的密钥；都没有的话翻译会提示填写密钥。' })], '删除', true)) {
+      await api.aiKeyRemove(v.remove.id); return aiKeysPanel('已删除。');
+    }
+    return aiKeysPanel(' ');
+  }
+  const saved = await aiKeyEditor(v.edit || null);
+  return aiKeysPanel(saved ? '已保存，所有分身马上就能用。' : ' ');
+}
+async function aiKeyEditor(existing) {
+  const provider = el('select', { class: 'ai-scan-select', 'aria-label': 'AI 服务' }, ...AI_KEY_PROVIDERS.map(([v, t]) => el('option', { value: v, text: t })));
+  provider.value = existing?.provider || 'deepseek';
+  if (existing) provider.disabled = true;
+  const name = field('名称（自己认得就行）', existing?.name || '', '比如：公司 DeepSeek');
+  const key = el('input', { type: 'password', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'API Key', placeholder: existing ? '已填写；不改就留空' : '粘贴 API Key' });
+  const model = field('模型（可留空，用默认）', existing?.model || '', '');
+  const format = el('select', { class: 'ai-scan-select', 'aria-label': '接口协议' },
+    ...[['chat', 'OpenAI 兼容 · Chat Completions'], ['anthropic', 'Claude 兼容 · Messages'], ['gemini', 'Gemini · GenerateContent']].map(([v, t]) => el('option', { value: v, text: t })));
+  format.value = existing?.apiFormat || 'chat';
+  const base = field('接口地址（HTTPS）', existing?.baseUrl || '', 'https://api.example.com/v1');
+  const customBox = el('div', { class: 'ai-key-custom' }, el('label', { class: 'field' }, el('span', { text: '接口协议' }), format), base.node);
+  const error = el('p', { class: 'ai-scan-error', role: 'alert' });
+  const paint = () => {
+    const p = AI_KEY_PROVIDERS.find(x => x[0] === provider.value);
+    model.input.placeholder = p?.[2] ? '默认 ' + p[2] : '填写模型 ID';
+    customBox.hidden = provider.value !== 'custom';
+  };
+  provider.addEventListener('change', paint); paint();
+  let result = false;
+  const save = async () => {
+    error.textContent = '';
+    const record = { id: existing?.id || '', provider: provider.value, name: name.input.value.trim(), key: key.value.trim(), model: model.input.value.trim(), apiFormat: format.value, baseUrl: base.input.value.trim() };
+    if (!existing && !record.key) { error.textContent = '请粘贴 API Key'; return; }
+    let r = null; try { r = await api.aiKeySave(record); } catch {}
+    if (r?.ok) { result = true; closeModal(true); } else error.textContent = r?.error || '没保存上，请重试';
+  };
+  await openModal(existing ? '修改 AI 密钥' : '添加 AI 密钥', [
+    el('label', { class: 'field' }, el('span', { text: 'AI 服务' }), provider), name.node,
+    el('label', { class: 'field' }, el('span', { text: 'API Key' }), key), model.node, customBox, error],
+    [btn('取消', () => closeModal(null)), btn('保存', () => save(), 'primary')]);
+  return result;
+}
+
+const CSS = `
+/* AI 密钥 */
+.ai-key-row small { word-break: break-all; }
+.ai-key-note { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--brass-soft); color: var(--ink); }
+.ai-key-note:empty, .ai-key-note:is([data-blank]) { display: none; }
+.ai-key-custom { display: grid; gap: 12px; }
+.ai-key-custom[hidden] { display: none; }
+`;
+
+module.exports = function prepareAiKeys(ui) {
+  const app = path.join(ui, 'app.js'), css = path.join(ui, 'app.css');
+  let source = fs.readFileSync(app, 'utf8').replace(/\r\n/g, '\n');
+  if (source.includes('function aiKeysChip()')) return;
+  const chipCall = '    scanChip());', fnAnchor = 'function scanChip() {';
+  const noKey = "el('p', { class: 'hint', text: '还没找到可用的 AI 密钥。请先在任意聊天窗口的翻译设置里添加 OpenAI、Claude、Gemini 或 DeepSeek 等密钥，再回来点「电脑排查」。' })],\n      [btn('知道了', () => closeModal(null), 'primary')]);";
+  for (const a of [chipCall, fnAnchor, noKey]) if (source.split(a).length !== 2) throw Error('AI scan UI changed shape; update tools/prepare-ai-keys.cjs: ' + a.slice(0, 40));
+  source = source.replace(chipCall, '    aiKeysChip(), scanChip());')
+    .replace(fnAnchor, 'const AI_KEY_PROVIDERS = ' + JSON.stringify(AI_KEY_PROVIDERS) + ';\nlet aiKeyCount = null;\n' +
+      [aiKeysChip, aiKeysPanel, aiKeyEditor].map(f => f.toString()).join('\n') + '\n' + fnAnchor)
+    .replace(noKey, "el('p', { class: 'hint', text: '还没找到可用的 AI 密钥。点首页右上角的「AI 密钥」添加一个（OpenAI、Claude、Gemini、DeepSeek 等），所有分身的网页翻译也能一起用。' })],\n      [btn('关闭', () => closeModal(null)), btn('去添加', () => closeModal('keys'), 'primary')]).then(v => { if (v === 'keys') aiKeysPanel(); });");
+  fs.writeFileSync(app, source);
+  fs.appendFileSync(css, CSS);
+};

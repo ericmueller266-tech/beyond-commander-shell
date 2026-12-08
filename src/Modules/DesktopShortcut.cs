@@ -1,0 +1,78 @@
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+
+namespace BeyondShell;
+
+// 谷歌分身的桌面快捷方式：直接用电脑上的 Chrome 打开这个分身文件夹（--user-data-dir），不经过指挥舱。
+// 卸载指挥舱时选了保留资料，分身文件夹还在，快捷方式照样能用。
+// 用 IShellLinkW 写：路径、名称里有中文也不会乱码（WScript.Shell 在英文系统上会把中文路径写坏）。
+internal static class DesktopShortcut
+{
+    public const string Suffix = " - 谷歌分身.lnk";
+
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink { }
+
+    [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
+    interface IShellLinkW
+    {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder file, int size, IntPtr data, uint flags);
+        void GetIDList(out IntPtr list);
+        void SetIDList(IntPtr list);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder name, int size);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string name);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder dir, int size);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string dir);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder args, int size);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string args);
+        void GetHotkey(out short key);
+        void SetHotkey(short key);
+        void GetShowCmd(out int cmd);
+        void SetShowCmd(int cmd);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] System.Text.StringBuilder path, int size, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string path, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+        void Resolve(IntPtr window, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
+    }
+
+    // 文件名里不能有的字符换成下划线
+    public static string FileName(string display)
+    {
+        var bad = Path.GetInvalidFileNameChars();
+        string clean = new string((display ?? "").Select(c => bad.Contains(c) ? '_' : c).ToArray()).Trim().TrimEnd('.');
+        if (clean.Length == 0) clean = "分身";
+        if (clean.Length > 60) clean = clean[..60];
+        return clean + Suffix;
+    }
+
+    // Chrome 命令行参数：路径带引号；末尾的反斜杠会把引号转义掉，先去掉
+    public static string Arguments(string profileDir) => "--user-data-dir=\"" + profileDir.TrimEnd('\\', '/') + "\"";
+
+    // 图标：Chrome 自己给分身生成的头像图标（有就用），没有就用 Chrome 的图标
+    public static string Icon(string profileDir, string chrome)
+    {
+        foreach (var sub in new[] { "Default", "" })
+        {
+            string ico = Path.Combine(profileDir, sub, "Google Profile.ico");
+            if (File.Exists(ico)) return ico;
+        }
+        return chrome;
+    }
+
+    public static string Create(string desktop, string display, string chrome, string profileDir)
+    {
+        string path = Path.Combine(desktop, FileName(display));
+        var link = (IShellLinkW)new ShellLink();
+        try
+        {
+            link.SetPath(chrome);
+            link.SetArguments(Arguments(profileDir));
+            link.SetWorkingDirectory(Path.GetDirectoryName(chrome) ?? "");
+            link.SetDescription("用 Chrome 打开谷歌分身「" + display + "」（出海指挥舱）");
+            link.SetIconLocation(Icon(profileDir, chrome), 0);
+            ((IPersistFile)link).Save(path, true);
+        }
+        finally { Marshal.FinalReleaseComObject(link); }
+        return path;
+    }
+}

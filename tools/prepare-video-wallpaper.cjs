@@ -1,0 +1,123 @@
+const fs = require('node:fs');
+const path = require('node:path');
+
+// 动态壁纸：壁纸可以导入 MP4 / WebM 视频。按集成显卡的旧电脑来省：
+// - 只在首页露出来、窗口没最小化时播放；切到浏览器、最小化、用电池、系统要求减少动画、流畅模式时暂停，停在第一帧
+// - 视频文件存在本机（IndexedDB），设置里只存编号和第一帧画面；侧栏、Signal 网页的壁纸用第一帧（静止的）
+// - 超过 1080p 的提示会比较吃显卡
+function edit(file, pairs) {
+  let s = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  for (const [from, to, mark] of pairs) {
+    if (s.includes(mark)) continue;
+    if (s.split(from).length !== 2) throw Error(path.basename(file) + ' changed shape; update tools/prepare-video-wallpaper.cjs: ' + from.slice(0, 60));
+    s = s.replace(from, to);
+  }
+  fs.writeFileSync(file, s);
+}
+
+const MODULE = `
+  // ---- 动态壁纸（视频）
+  const WallVideo=(()=>{
+    const DB='cmd-wall-video',STORE='files';
+    function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error||Error('本机存储不可用'));});}
+    async function tx(mode,fn){const d=await db();try{return await new Promise((resolve,reject)=>{const t=d.transaction(STORE,mode),req=fn(t.objectStore(STORE));t.oncomplete=()=>resolve(req?.result);t.onerror=t.onabort=()=>reject(t.error||Error('本机存储写入失败'));});}finally{d.close();}}
+    const put=(id,blob)=>tx('readwrite',s=>s.put(blob,id)), get=id=>tx('readonly',s=>s.get(id));
+    async function keepOnly(ids){const keys=await tx('readonly',s=>s.getAllKeys());await tx('readwrite',s=>{for(const k of keys||[])if(!ids.includes(k))s.delete(k);return null;});}
+    let video=null,current='',url='',want=null,battery=null,position=50;
+    navigator.getBattery?.().then(b=>{battery=b;b.addEventListener('chargingchange',tick);}).catch(()=>{});
+    const reduce=matchMedia('(prefers-reduced-motion: reduce)');reduce.addEventListener?.('change',tick);
+    function element(){
+      if(video?.isConnected)return video;
+      const host=document.querySelector('.aurora');if(!host)return null;
+      video=document.createElement('video');video.className='wall-video';video.muted=true;video.loop=true;video.playsInline=true;
+      video.disablePictureInPicture=true;video.setAttribute('aria-hidden','true');video.preload='auto';
+      host.append(video);if(url)video.src=url;return video;
+    }
+    function playable(){
+      const home=document.getElementById('home');
+      return !!current&&!document.hidden&&!!home&&!home.hidden&&!!home.getClientRects().length&&!reduce.matches&&
+        !(battery&&!battery.charging)&&!root.hasAttribute('data-smooth');
+    }
+    function tick(){
+      const v=element();if(!v||!url)return;
+      v.style.objectPosition='50% '+position+'%';
+      if(playable()){root.setAttribute('data-wall-video','');if(v.paused)v.play().catch(()=>{});}
+      else{if(!v.paused)v.pause();if(!current)root.removeAttribute('data-wall-video');}
+    }
+    async function show(id,pos){
+      position=pos;want=id||'';
+      if(want===current){tick();return;}
+      if(url){URL.revokeObjectURL(url);url='';}
+      current='';root.removeAttribute('data-wall-video');
+      if(video){video.pause();video.removeAttribute('src');video.load();}
+      if(!want)return;
+      const ticket=want;let blob=null;
+      try{blob=await get(ticket);}catch{}
+      if(want!==ticket||!blob)return;
+      current=ticket;url=URL.createObjectURL(blob);
+      const v=element();if(v){v.src=url;v.currentTime=0;}
+      tick();
+    }
+    // 导入：检查格式、读出第一帧当静态画面
+    async function read(file){
+      if(!['video/mp4','video/webm'].includes(file.type))throw Error('动态壁纸请选择 MP4 或 WebM 视频。');
+      if(file.size>200*1024*1024)throw Error('视频超过 200 MB，请先压缩或剪短。');
+      const probe=document.createElement('video');probe.muted=true;probe.preload='auto';
+      const src=URL.createObjectURL(file);
+      try{
+        await new Promise((resolve,reject)=>{probe.onloadeddata=resolve;probe.onerror=()=>reject(Error('这个视频打不开，换成 H.264 编码的 MP4 试试。'));probe.src=src;});
+        probe.currentTime=Math.min(0.5,(probe.duration||1)/2);
+        await new Promise(r=>{probe.onseeked=r;setTimeout(r,1500);});
+        const w=probe.videoWidth,h=probe.videoHeight;if(!w||!h)throw Error('读不到视频画面。');
+        const scale=Math.min(1,1920/Math.max(w,h)),c=document.createElement('canvas');
+        c.width=Math.round(w*scale);c.height=Math.round(h*scale);c.getContext('2d').drawImage(probe,0,0,c.width,c.height);
+        const poster=c.toDataURL('image/webp',.82);
+        if(!validImage(poster))throw Error('读不到视频画面。');
+        const id='v-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+        await put(id,file);
+        return {src:poster,sample:palette.getColor(c,{algorithm:'dominant'}).hex,video:id,
+          note:(Math.min(w,h)>1080?'这个视频超过 1080p，集成显卡的电脑上可能会卡，建议换成 1080p 以内的。':'')+(root.hasAttribute('data-smooth')?'流畅模式开着，动态壁纸只显示第一帧；想让它动起来，到 设置 → 流畅与省电 把流畅模式关掉。':'')};
+      }finally{URL.revokeObjectURL(src);}
+    }
+    document.addEventListener('visibilitychange',tick);
+    setInterval(tick,1500);
+    return {show,read,keepOnly};
+  })();
+  async function readWall(file){return file.type.startsWith('video/')?WallVideo.read(file):{...await readImage(file,true),video:''};}
+`;
+
+module.exports = function prepareVideoWallpaper(ui) {
+  const file = path.join(ui, 'personalize.js');
+  edit(file, [
+    ["const defaults = {wall:'',", "const defaults = {wallVideo:'',wall:'',", "wallVideo:''"],
+    ["    p.pet=value.pet===true; p.left=value.left===true;\n",
+     "    p.pet=value.pet===true; p.left=value.left===true;\n    if(p.wall&&typeof value.wallVideo==='string'&&/^v-[a-z0-9]{4,24}$/.test(value.wallVideo))p.wallVideo=value.wallVideo;\n", "p.wallVideo=value.wallVideo"],
+    ["  const palette=new FastAverageColor();\n", "  const palette=new FastAverageColor();\n" + MODULE, "const WallVideo="],
+    ["    renderWall(p);updatePet(p);\n", "    renderWall(p);updatePet(p);WallVideo.show(p.wallVideo,p.position);\n", "WallVideo.show(p.wallVideo"],
+    // 设置里的「导入壁纸」
+    ["    const picker=el('input',{type:'file',hidden:true,accept:'image/jpeg,image/png,image/webp'});\n    picker.onchange=async()=>{\n      const file=picker.files[0];if(!file)return;\n      try{const {src,sample}=await readImage(file,true);\n        const next={...saved,wall:src,sample,accent:''};\n        localStorage.setItem(key,JSON.stringify(next));saved=next;apply(saved);status('壁纸主题已应用。');",
+     "    const picker=el('input',{type:'file',hidden:true,accept:'image/jpeg,image/png,image/webp,video/mp4,video/webm'});\n    picker.onchange=async()=>{\n      const file=picker.files[0];if(!file)return;\n      try{const {src,sample,video,note}=await readWall(file);\n        const next={...saved,wall:src,sample,accent:'',wallVideo:video};\n        localStorage.setItem(key,JSON.stringify(next));saved=next;apply(saved);WallVideo.keepOnly([saved.wallVideo]).catch(()=>{});status(note||(video?'动态壁纸已应用（只在首页播放，切到浏览器时暂停）。':'壁纸主题已应用。'),note?'warn':'info');",
+     "readWall(file);\n        const next={...saved,wall:src"],
+    ["btn('导入壁纸',()=>picker.click())", "btn('导入壁纸（图片或视频）',()=>picker.click())", "导入壁纸（图片或视频）"],
+    // 个性化窗口里的「选择壁纸」
+    ["        const input=el('input',{type:'file',hidden:true,accept:'image/jpeg,image/png,image/webp',onchange:async()=>{\n          const file=input.files[0];if(!file)return;\n          const ticket=++version;save.disabled=true;\n          try{const result=await readImage(file,k==='wall'); if(!alive||ticket!==version)return;\n            draft[k]=result.src;if(k==='wall'){draft.sample=result.sample;draft.accent='';}\n            apply(draft);draw();feedback.textContent='已预览，保存后下次打开仍会使用。';",
+     "        const input=el('input',{type:'file',hidden:true,accept:k==='wall'?'image/jpeg,image/png,image/webp,video/mp4,video/webm':'image/jpeg,image/png,image/webp',onchange:async()=>{\n          const file=input.files[0];if(!file)return;\n          const ticket=++version;save.disabled=true;\n          try{const result=k==='wall'?await readWall(file):await readImage(file,false); if(!alive||ticket!==version)return;\n            draft[k]=result.src;if(k==='wall'){draft.sample=result.sample;draft.accent='';draft.wallVideo=result.video||'';}\n            apply(draft);draw();feedback.textContent=result.note||(result.video?'已预览动态壁纸：只在首页播放，切到浏览器、最小化、用电池时暂停。保存后生效。':'已预览，保存后下次打开仍会使用。');",
+     "draft.wallVideo=result.video||'';"],
+    ["draft[k]?btn('移除',()=>{++version;save.disabled=false;draft[k]='';if(k==='wall')draft.sample='';",
+     "draft[k]?btn('移除',()=>{++version;save.disabled=false;draft[k]='';if(k==='wall'){draft.sample='';draft.wallVideo='';}", "draft.wallVideo='';}"],
+    ["Object.assign(draft,{wall:c.toDataURL('image/webp',.94),", "Object.assign(draft,{wallVideo:'',wall:c.toDataURL('image/webp',.94),", "{wallVideo:'',wall:c.toDataURL"],
+    ["choose('选择壁纸','wall')", "choose('选择壁纸（图片或视频）','wall')", "选择壁纸（图片或视频）"],
+    // 保存后清掉不用的视频；取消时也只留正在用的
+    ["        localStorage.setItem(key,JSON.stringify(draft));saved=draft;\n        closeModal('save');",
+     "        localStorage.setItem(key,JSON.stringify(draft));saved=draft;\n        WallVideo.keepOnly([saved.wallVideo]).catch(()=>{});\n        closeModal('save');", "WallVideo.keepOnly([saved.wallVideo]).catch(()=>{});\n        closeModal"],
+  ]);
+  // 视频从本机存储读出来是 blob: 地址，界面的安全策略要允许它
+  edit(path.join(ui, 'index.html'), [["img-src 'self' data:;", "img-src 'self' data:; media-src 'self' blob:;", "media-src 'self' blob:"]]);
+  const css = path.join(ui, 'personalize.css');
+  let c = fs.readFileSync(css, 'utf8');
+  if (!c.includes('.wall-video')) fs.appendFileSync(css, `
+/* 动态壁纸：视频铺满背景层；没在播放时看到的是第一帧（--wall-frame） */
+.aurora .wall-video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:none; }
+html[data-wallpaper][data-wall-video] .aurora .wall-video { display:block; }
+`);
+};

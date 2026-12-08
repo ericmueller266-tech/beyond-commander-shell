@@ -13,6 +13,20 @@ internal static partial class Core
     {
         h("aiScanChannels", _ => AiScan.Channels().Select(c => new { c.id, c.label, c.model }).ToList());
 
+        // 统一的 AI 密钥（首页「AI 密钥」）：界面只拿到打码后的列表
+        h("aiKeys", _ => AiKeys.Masked());
+        h("aiKeySave", a =>
+        {
+            try { string id = AiKeys.Save(a[0]); refreshSharedKeys(); log("ai key saved"); Js.Fire(syncSignalKeys("save")); return (object)new { ok = true, id }; }
+            catch (Exception e) { return new { ok = false, error = e.Message }; }
+        });
+        h("aiKeyRemove", a => { AiKeys.Remove(a.Str(0)); refreshSharedKeys(); log("ai key removed"); Js.Fire(syncSignalKeys("remove")); return true; });
+        h("aiKeysImport", _ =>
+        {
+            try { int added = AiKeys.ImportFromEnvironments(); if (added > 0) { refreshSharedKeys(); Js.Fire(syncSignalKeys("import")); } return (object)new { ok = true, added }; }
+            catch (Exception e) { log("ai keys import", e.GetType().Name); return new { ok = false, added = 0 }; }
+        });
+
         async Task<object> collect()
         {
             aiScanRunning ??= Task.Run(() => AiScan.Collect(CancellationToken.None));

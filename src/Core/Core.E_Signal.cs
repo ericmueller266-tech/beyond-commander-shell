@@ -87,6 +87,7 @@ internal static partial class Core
         // 面板是指挥舱这次刚启动的：它自己会拉；等它起来后再核对一遍，漏掉的补上
         for (int i = 0; i < 40 && !(await portOpen(7790)); i++) await sleep(1500);
         if (!panelWasUp) await sleep(6000);
+        Js.Fire(syncSignalKeys("startup"));   // 首页的 AI 密钥同步给 Signal 网页端
         var st = await signalPanelCall("/api/state");
         if (st == null || J.Get(st, "accounts") is not JsonArray accounts) { log("signal auto-start: not the expected panel"); return; }
         var pend = new HashSet<string>(J.Items(J.Get(st, "pending")).Select(x => J.Str(x) ?? "null"));

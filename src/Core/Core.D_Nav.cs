@@ -624,6 +624,10 @@ internal static partial class Core
             }
             navSoon(); return new { ok = true };
         }
+        if (kind == "extensions")
+            return (await navExtensions(t, conn)).Select(e => new { e.id, e.name, e.popup }).ToList();
+        if (kind == "extOpen")
+            return await navExtensionOpen(t, conn, J.Str(J.Get(arg, "id")), J.Str(J.Get(arg, "popup")));
         string target = t.navActive;
         JsonNode value = arg;
         if (scoped)

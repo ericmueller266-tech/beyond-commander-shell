@@ -11,6 +11,8 @@ function trimReview(s){
 }
 if (mode === 'signal') {
  const signal = path.join(directory, 'public') + path.sep;
+ require('./signal-media-clip.cjs')(directory);
+ require('./signal-chat-split.cjs')(directory);
  edit(path.join(directory,'test/workspace-media29.test.mjs'), source => source.replace(
    'productivity:{open:x=>calls.push(x)}',
    "toast:x=>calls.push(x),productivity:{open:()=>assert.fail('review panel must stay closed')}"
@@ -27,5 +29,17 @@ edit(ui+'app.js',s=>s.replace("  document.body.classList.toggle('rail', on);", "
 require('./prepare-badge-color.cjs')(ui);
 require('./remove-security-ui.cjs')(ui);
 require('./prepare-ai-scan.cjs')(ui);
+require('./prepare-engine-chips.cjs')(ui);
+require('./prepare-ai-keys.cjs')(ui);
+require('./prepare-chrome-shortcut.cjs')(ui);
+require('./prepare-ext-button.cjs')(ui);
+require('./prepare-video-wallpaper.cjs')(ui);
+require('./prepare-settings-layout.cjs')(ui);
 require('./translator-single-instance.cjs')(path.join(directory, 'patch'));
+require('./translator-perf.cjs')(path.join(directory, 'patch'));
+require('./wa-typing-perf.cjs')(path.join(directory, 'patch'));
+require('./input-lock-login.cjs')(path.join(directory, 'patch'));
+require('./crm-no-loss.cjs')(path.join(directory, 'patch'));
+require('./crm-city-info.cjs')(path.join(directory, 'patch'));
+require('./patch-notice-style.cjs')(path.join(directory, 'patch'));
 } else throw Error('Expected app or signal');

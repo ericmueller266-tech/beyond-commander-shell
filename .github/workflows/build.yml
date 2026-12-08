@@ -59,6 +59,26 @@ jobs:
       # 首页「电脑排查」：入口在状态那排；发送前先给用户看报告；结论去掉 Markdown；追问、重试、取消
       - name: AI computer check entry, preview and follow-up
         run: node tests/e2e/ai-scan.cjs payload/resources/app/ui
+      # 首页 AdsPower、比特浏览器状态能点：直接填 API Key / 本地接口
+      - name: AdsPower and Bit status chips open their API dialogs
+        run: node tests/e2e/engine-chips.cjs payload/resources/app/ui
+      # 首页「AI 密钥」：收集已有的、添加、修改不回显、删除；电脑排查没密钥时可直接去添加
+      - name: Shared AI keys on the home page
+        run: node tests/e2e/ai-keys.cjs payload/resources/app/ui
+      # 谷歌分身右键「创建桌面快捷方式」（卸载指挥舱后保留资料也能用）
+      - name: Chrome profile desktop shortcut
+        run: node tests/e2e/chrome-shortcut.cjs payload/resources/app/ui
+      # 顶栏扩展按钮（拼图）：列出扩展，弹扩展自己的弹窗，弹不出来显示原生顶栏
+      - name: Top bar extension button
+        run: node tests/e2e/ext-button.cjs payload/resources/app/ui
+      # 动态壁纸：导入视频，只在首页播放，切走 / 流畅模式暂停，重开还在
+      - name: Video wallpaper
+        run: node tests/e2e/video-wallpaper.cjs payload/resources/app/ui
+      # 设置界面：左边分类、右边内容、能搜；流畅模式
+      - name: Settings layout and smooth mode
+        run: node tests/e2e/settings-layout.cjs payload/resources/app/ui
+      - name: 18+ media clip trimming
+        run: node tests/e2e/adult-clip.cjs
       # 同一个网页只跑一份翻译：两个隔离环境都放了翻译脚本时（旧扩展 + 注入），第二份不能再跑（POF 翻译两排、发不出去）
       - name: One translator per page across isolated worlds
         run: node tests/e2e/translator-single-instance.cjs payload/resources/app/patch
@@ -66,12 +86,40 @@ jobs:
       # 聊天页上认不出的输入框照样锁（build-115 时 WhatsApp 手机号打不进去）
       - name: Login and verification pages are not locked by the send guard
         run: node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject
+      # 客户跟进防丢：换编号自动合并、同名旧记录提示合并、找回记录（回收站），合并不覆盖
+      - name: Follow-up records are never lost
+        run: |
+          node tests/e2e/crm-store.cjs payload/resources/app/patch
+          node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject
+          node tests/e2e/crm-city.cjs payload/resources/app/patch/inject
 
       - name: Microsoft translation asks before switching to Google
         run: node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject
 
+  # 精简版 FFmpeg（Signal 网页桥转 GIF / MP4、裁剪片段）：在 Linux 上交叉编译成 Windows 程序，编过的按配置缓存起来
+  ffmpeg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-out
+          key: ffmpeg-${{ hashFiles('tools/ffmpeg/build.sh') }}
+      - name: Build FFmpeg for Windows
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mingw-w64 nasm make
+          ./tools/ffmpeg/build.sh "$PWD/ffmpeg-out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg
+          path: ffmpeg-out
+
   build:
-    needs: e2e
+    needs: [e2e, ffmpeg]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -192,6 +240,11 @@ jobs:
           -p:InformationalVersion=67.0.${{ github.run_number }}
           -o publish
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg
+          path: ffmpeg-bin
+
       # 要装的文件：payload 分支（界面、翻译补丁、Signal 网页桥）+ 主程序
       - name: Stage files
         shell: pwsh
@@ -202,6 +255,11 @@ jobs:
           Copy-Item publish/BeyondShell.exe "stage/出海指挥舱.exe"
           Copy-Item installer/ShortcutAppearance.ps1 stage/Signal-web/ShortcutAppearance.ps1 -Force
           ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web
+          # 精简版 FFmpeg：Signal 网页桥在 bundled\media\ffmpeg.exe 找它（转 GIF / MP4、裁剪片段），先确认能用
+          New-Item -ItemType Directory -Force stage/Signal-web/bundled/media | Out-Null
+          Copy-Item ffmpeg-bin/ffmpeg.exe, ffmpeg-bin/ffmpeg-LICENSE.txt stage/Signal-web/bundled/media -Force
+          $encoders = & stage/Signal-web/bundled/media/ffmpeg.exe -hide_banner -encoders 2>&1 | Out-String
+          if ($encoders -notmatch 'h264_mf' -or $encoders -notmatch '\bgif\b') { throw 'Bundled FFmpeg is missing the GIF or H.264 encoder' }
           $files = Get-ChildItem stage -Recurse -File | Sort-Object FullName
           $sum = ($files | Measure-Object -Property Length -Sum).Sum
           $maxBytes = 430MB

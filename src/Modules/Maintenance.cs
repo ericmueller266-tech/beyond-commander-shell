@@ -135,7 +135,7 @@ internal static class Maint
 
     // ---------- 更新包
     // 你的资料（设置、锁屏 PIN、客户跟进中转、日志、各个分身的浏览器资料、腾讯混元模型、备份）更新包永远不碰
-    public static readonly Regex[] KEEP = new[] { @"^config\.json", @"^lock\.json", @"^crm-hub\.json", @"^patch-data/", @"^license\.key", @"^commander(\.\d+)?\.log", @"^chrome_profiles/", @"^LocalHY/", @"^backups/", @"\.exe$", @"^Signal-web/signal-update-report\.txt$" }
+    public static readonly Regex[] KEEP = new[] { @"^config\.json", @"^lock\.json", @"^crm-hub\.json", @"^ai-keys\.json", @"^ai-keys-signal\.json", @"^patch-data/", @"^license\.key", @"^commander(\.\d+)?\.log", @"^chrome_profiles/", @"^LocalHY/", @"^backups/", @"\.exe$", @"^Signal-web/signal-update-report\.txt$" }
         .Select(s => new Regex(s, RegexOptions.IgnoreCase)).ToArray();
     public static string buildOf(string text) { var m = Regex.Match(text ?? "", @"log\('build', '([^']+)'\)"); return m.Success ? m.Groups[1].Value : ""; }
 

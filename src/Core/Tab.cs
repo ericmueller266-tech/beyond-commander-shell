@@ -71,7 +71,8 @@ internal sealed class Tab
     public int topHTries;
     public bool topHLogged;
     public long topHAt, topGateAt;
-    public bool topMeasured;   // 第一次显示前已经（在看不见的状态下）量过原生顶栏
+    public bool topMeasured;
+    public long workbenchHealAt;   // 上次因为工作台打不开而刷新它的时间   // 第一次显示前已经（在看不见的状态下）量过原生顶栏
     public int? topCand;
     public long topCandAt;
     public string topVia;

@@ -46,6 +46,24 @@ if($accountTrays.Account4.ProcessId -ne 304){throw 'failed rebinding'}
 $from=$src.IndexOf('public sealed class SignalTrayPresenter');$to=$src.IndexOf('# ---- Lifecycle bound',$from)
 if($src.Substring($from,$to-$from) -match 'NotifyIcon\s*$|Add_MouseClick|Start-Process|http://|NIM_ADD'){throw 'account tray owns a launcher'}
 'PASS: two desktops, profile prefix collisions, renderer exclusion, account exit and restart.'
+# 托盘图标画编号：未读数从 Signal 日志里读最后一次；图标是彩色圆底 + 编号，有未读时右上角是红点
+$logDir=[IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ('beyond-tray-log-'+[guid]::NewGuid().ToString('N'))))
+try {
+    $log=Join-Path $logDir.FullName 'main.log'
+    [IO.File]::WriteAllText($log,'{"msg":"System tray service: setting unread count to 3"}'+"`n"+'{"msg":"other"}'+"`n"+'{"msg":"System tray service: setting unread count to 12"}'+"`n")
+    if([AccountTrayIcon]::LastUnread($log) -ne 12){throw 'unread count not read from the Signal log'}
+    [IO.File]::WriteAllText($log,'{"msg":"started"}')
+    if([AccountTrayIcon]::LastUnread($log) -ne -1){throw 'missing unread count must stay unknown'}
+} finally { $logDir.Delete($true) }
+$plain=[AccountTrayIcon]::Draw('4',0,24); $alert=[AccountTrayIcon]::Draw('4',5,24)
+try {
+    if($plain.Width -ne 24 -or $plain.GetPixel(2,12).A -lt 200){throw 'account icon is not a filled circle'}
+    $corner=$alert.GetPixel(19,5)
+    if($corner.R -lt 200 -or $corner.G -gt 90){throw 'unread dot missing'}
+    if($plain.GetPixel(19,5).R -gt 150 -and $plain.GetPixel(19,5).G -lt 90){throw 'unread dot drawn without unread messages'}
+    if(([AccountTrayIcon]::Draw('5',0,16)).GetPixel(2,8).ToArgb() -eq $plain.GetPixel(2,12).ToArgb()){throw 'accounts 4 and 5 share a colour'}
+} finally { $plain.Dispose(); $alert.Dispose() }
+'PASS: numbered tray icon (colour per account, unread dot from the Signal log)'
 foreach($name in @($script:accountTrays.Keys)){Remove-AccountTray $name}
 [SignalTrayPresenter]::Shutdown()
 $probe=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'signal-tray-timing.cs'))
