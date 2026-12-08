@@ -54,6 +54,13 @@ internal static partial class Core
         if (!up && !W.ScreenToClient(hostHwnd, ref origin)) return false;
         string phase = up ? "lift" : "lower";
         bool applied = false;
+        // 换父窗口的那一下，窗口会先按旧坐标出现在错的地方（浮起时：在显示区里的坐标被当成屏幕坐标，跑到屏幕左上角；
+        // 放回时反过来），然后才挪到位。集成显卡、笔记本上这一帧会被画出来，看到指挥舱外面闪一下。
+        // 换之前先把窗口剪成看不见（不隐藏：隐藏会让浏览器停画、焦点和输入法状态也会变），挪好位置、剪好顶栏再露出来
+        nint hidden = W.CreateRectRgn(0, 0, 0, 0);
+        bool cloaked = hidden != 0 && W.SetWindowRgn(h, hidden, false) != 0;
+        if (!cloaked && hidden != 0) W.DeleteObject(hidden);
+        if (cloaked) t.clipKey = "lift-hidden";
         try
         {
             if (!up) W.SetOwner(h, 0);
@@ -79,11 +86,15 @@ internal static partial class Core
             {
                 t.lifted = up;
                 if (up) t.liftedAt = Now; else t.lowerAt = Now;
+                // 已经在新位置了：马上换回正常的剪裁（剪掉原生顶栏 / 边框；不用剪的就整个露出来）
+                if (cloaked && W.GetWindowRect(h, out var now)) clip(t, now);
             }
             return applied;
         }
         finally
         {
+            // 还停在“看不见”的状态（没换成 / 剪裁失败）：撤掉，宁可露出原生顶栏也不能让浏览器看不见；之后的维护会重新剪好
+            if (cloaked && t.clipKey == "lift-hidden" && t.OwnsWindow) W.SetWindowRgn(h, 0, true);
             t.clipKey = "";
             if (!applied && t.OwnsWindow)
             {
