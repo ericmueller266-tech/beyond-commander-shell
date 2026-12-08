@@ -59,6 +59,9 @@ jobs:
       # 首页「电脑排查」：入口在状态那排；发送前先给用户看报告；结论去掉 Markdown；追问、重试、取消
       - name: AI computer check entry, preview and follow-up
         run: node tests/e2e/ai-scan.cjs payload/resources/app/ui
+      # 首页「AI 密钥」：收集已有的、添加、修改不回显、删除；电脑排查没密钥时可直接去添加
+      - name: Shared AI keys on the home page
+        run: node tests/e2e/ai-keys.cjs payload/resources/app/ui
       # 同一个网页只跑一份翻译：两个隔离环境都放了翻译脚本时（旧扩展 + 注入），第二份不能再跑（POF 翻译两排、发不出去）
       - name: One translator per page across isolated worlds
         run: node tests/e2e/translator-single-instance.cjs payload/resources/app/patch

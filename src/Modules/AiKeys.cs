@@ -1,0 +1,208 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace BeyondShell;
+
+// 指挥舱统一的 AI 密钥：在首页填一次，所有环境的网页翻译、电脑排查都能用（Signal 网页端见 SharedFile）。
+// 保存：<程序目录>\ai-keys.json，Windows DPAPI 加密（只有这台电脑的这个 Windows 账号能解开）。
+// 给网页翻译用的方式：补丁读自己的翻译设置时，指挥舱在返回的设置里“叠加”这些密钥（Overlay）；
+// 补丁存设置时再把叠加进去的去掉（Strip），所以各环境自己的设置文件里不会多出一份，改了 / 删了统一的密钥马上处处生效。
+// 记录格式和翻译补丁的“已保存的密钥”一样：{ id, provider, name, key, model, apiFormat, baseUrl, addressMode, authMode }
+internal static class AiKeys
+{
+    public const string TranslateConfigPrefix = "gm:translate:chat-tr-all-v3:";
+    const string IdPrefix = "commander-";
+    static string FilePath => Path.Combine(Paths.ROOT, "ai-keys.json");
+    static List<JsonObject> cache;
+
+    // 翻译补丁支持、并且能拿来做电脑排查的服务（DeepL 只能翻译，Cohere 的接口格式不同，先不放）
+    public static readonly string[] Providers = { "openai", "anthropic", "gemini", "deepseek", "openrouter", "groq", "together", "fireworks", "mistral", "venice", "custom" };
+    static readonly Regex CustomId = new("^custom:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$");
+
+    public static List<JsonObject> All()
+    {
+        if (cache != null) return cache.Select(r => (JsonObject)r.DeepClone()).ToList();
+        var list = new List<JsonObject>();
+        try
+        {
+            if (File.Exists(FilePath) && JsonNode.Parse(SecureFile.ReadText(FilePath)) is JsonArray rows)
+                foreach (var r in rows) if (r is JsonObject o && Valid(o)) list.Add(o);
+        }
+        catch (Exception e) { Log.Write("ai keys unreadable", e.GetType().Name); }
+        cache = list;
+        return cache.Select(r => (JsonObject)r.DeepClone()).ToList();
+    }
+
+    static bool Valid(JsonObject r)
+    {
+        string id = J.S(r, "id"), provider = J.S(r, "provider"), key = J.S(r, "key");
+        if (!id.StartsWith(IdPrefix, StringComparison.Ordinal) || key.Length is 0 or > 4096 || key.Any(char.IsControl)) return false;
+        return provider == "custom" ? J.S(r, "baseUrl") != "" && J.S(r, "model") != "" : Providers.Contains(provider);
+    }
+
+    static void Write(List<JsonObject> list)
+    {
+        var rows = new JsonArray(list.Select(r => (JsonNode)r.DeepClone()).ToArray());
+        DurableFile.Write(FilePath, SecureFile.Protect(rows.ToJsonString()), keepBak: true);
+        cache = list;
+    }
+
+    // 界面只拿到打码后的信息，拿不到密钥本身
+    public static object Masked() => All().Select(r => new
+    {
+        id = J.S(r, "id"), provider = J.S(r, "provider"), name = J.S(r, "name"), model = J.S(r, "model"),
+        baseUrl = J.S(r, "baseUrl"), apiFormat = J.S(r, "apiFormat"), mask = Mask(J.S(r, "key")),
+    }).ToList();
+
+    public static string Mask(string key) => key.Length > 8 ? "•••• " + key[^4..] : "••••••••";
+
+    // 新增或修改（id 为空 = 新增；key 为空 = 不改密钥）
+    public static string Save(JsonNode input)
+    {
+        string provider = J.S(input, "provider"), id = J.S(input, "id");
+        if (!Providers.Contains(provider)) throw new Exception("请选择 AI 服务");
+        var list = All();
+        var old = id == "" ? null : list.FirstOrDefault(r => J.S(r, "id") == id);
+        if (id != "" && old == null) throw new Exception("这个密钥已经不在了，请刷新后再试");
+        string key = J.S(input, "key").Trim();
+        if (key == "") key = old == null ? "" : J.S(old, "key");
+        if (key.Length is 0 or > 4096 || key.Any(char.IsControl)) throw new Exception("请填写有效的 API Key");
+        string name = J.S(input, "name").Trim();
+        if (name.Length > 60) throw new Exception("名称最多 60 个字");
+        string model = J.S(input, "model").Trim();
+        if (model.Length > 200 || Regex.IsMatch(model, @"[\s\u0000-\u001f]") || model.Contains("://")) throw new Exception("模型名称无效");
+        var record = new JsonObject
+        {
+            ["id"] = old != null ? id : IdPrefix + Guid.NewGuid().ToString("N")[..12],
+            ["provider"] = provider, ["name"] = name == "" ? "常用密钥" : name, ["key"] = key, ["model"] = model,
+            ["apiFormat"] = "chat", ["baseUrl"] = "", ["addressMode"] = "auto", ["authMode"] = "auto",
+        };
+        if (provider == "custom")
+        {
+            string format = J.S(input, "apiFormat");
+            if (format is not ("chat" or "anthropic" or "gemini")) throw new Exception("请选择接口协议");
+            if (model == "") throw new Exception("自定义接口要填写模型名称");
+            string baseUrl = J.S(input, "baseUrl").Trim();
+            AiScan.CustomEndpoint(baseUrl, format, model, "auto");   // 地址不对会抛出说明
+            record["apiFormat"] = format; record["baseUrl"] = baseUrl;
+        }
+        if (old != null) list[list.IndexOf(old)] = record; else list.Add(record);
+        if (list.Count > 50) throw new Exception("最多保存 50 个密钥");
+        Write(list);
+        return J.S(record, "id");
+    }
+
+    public static void Remove(string id)
+    {
+        var list = All();
+        if (list.RemoveAll(r => J.S(r, "id") == id) > 0) Write(list);
+    }
+
+    // 把各环境翻译设置里已经填过的密钥收集过来（只加没有的，不动原来的）
+    public static int ImportFromEnvironments()
+    {
+        var list = All();
+        var known = new HashSet<string>(list.Select(r => J.S(r, "provider") + "\n" + J.S(r, "key")));
+        int added = 0;
+        foreach (var cfg in PatchStore.ReadAll(TranslateConfigPrefix))
+        {
+            var node = cfg is JsonValue v && v.TryGetValue<string>(out var s) ? J.Parse(s) : cfg;
+            var profiles = J.Get(node, "profiles") as JsonObject;
+            var found = new List<(string provider, string name, string key, string model, JsonNode profile)>();
+            if (J.Get(node, "savedKeys") is JsonArray rows)
+                foreach (var r in rows) { string p = J.S(r, "provider"); found.Add((p, J.S(r, "name"), J.S(r, "key"), J.S(r, "model"), p.StartsWith("custom:") ? J.Get(profiles, p) : null)); }
+            if (profiles != null)
+                foreach (var (p, prof) in profiles) found.Add((p, "", J.S(prof, "key"), J.S(prof, "model"), prof));
+            foreach (var f in found)
+            {
+                string key = (f.key ?? "").Trim();
+                if (key == "") continue;
+                bool custom = f.provider.StartsWith("custom:");
+                string provider = custom ? "custom" : f.provider;
+                if (!Providers.Contains(provider) || !known.Add(provider + "\n" + key)) continue;
+                var input = new JsonObject { ["provider"] = provider, ["name"] = custom ? J.S(f.profile, "name") : f.name == "" ? "从翻译设置导入" : f.name, ["key"] = key, ["model"] = f.model };
+                if (custom) { input["apiFormat"] = J.S(f.profile, "apiFormat"); input["baseUrl"] = J.S(f.profile, "baseUrl"); }
+                try { Save(input); added++; } catch { }
+            }
+        }
+        return added;
+    }
+
+    // 统一密钥在翻译设置里的样子：自定义接口用一个固定的 custom:<uuid> 通道（由统一密钥的 id 算出来，每次一样）
+    static string ProfileId(JsonObject r)
+    {
+        if (J.S(r, "provider") != "custom") return J.S(r, "provider");
+        var h = SHA256.HashData(Encoding.UTF8.GetBytes(J.S(r, "id"))).AsSpan(0, 16).ToArray();
+        string x = Convert.ToHexString(h).ToLowerInvariant();
+        return $"custom:{x[..8]}-{x[8..12]}-{x[12..16]}-{x[16..20]}-{x[20..32]}";
+    }
+    static bool IsCommanderProfile(string profileId, List<JsonObject> globals) =>
+        CustomId.IsMatch(profileId) && globals.Any(r => ProfileId(r) == profileId);
+
+    // 读：把统一密钥叠加到环境自己的翻译设置上（不改存着的那份）
+    public static JsonNode Overlay(JsonNode stored)
+    {
+        var globals = All();
+        if (globals.Count == 0 || stored is not JsonObject cfg) return stored;
+        var o = (JsonObject)cfg.DeepClone();
+        var saved = J.Get(o, "savedKeys") as JsonArray ?? new JsonArray();
+        var keep = saved.Where(r => !J.S(r, "id").StartsWith(IdPrefix, StringComparison.Ordinal)).Select(r => r.DeepClone()).ToList();
+        var profiles = J.Get(o, "profiles") as JsonObject ?? new JsonObject();
+        foreach (var g in globals)
+        {
+            string pid = ProfileId(g);
+            keep.Add(new JsonObject
+            {
+                ["id"] = J.S(g, "id"), ["provider"] = pid, ["name"] = "指挥舱 · " + J.S(g, "name"), ["key"] = J.S(g, "key"), ["model"] = J.S(g, "model"),
+                ["apiFormat"] = J.S(g, "apiFormat"), ["baseUrl"] = J.S(g, "baseUrl"), ["addressMode"] = "auto", ["authMode"] = "auto",
+            });
+            var p = J.Get(profiles, pid) as JsonObject;
+            if (J.S(g, "provider") == "custom")
+            {
+                if (p == null) profiles[pid] = new JsonObject
+                {
+                    ["name"] = "指挥舱 · " + J.S(g, "name"), ["baseUrl"] = J.S(g, "baseUrl"), ["apiFormat"] = J.S(g, "apiFormat"),
+                    ["authMode"] = "auto", ["addressMode"] = "auto", ["key"] = J.S(g, "key"), ["model"] = J.S(g, "model"),
+                };
+            }
+            else if (p == null) profiles[pid] = new JsonObject { ["key"] = J.S(g, "key"), ["model"] = J.S(g, "model") };
+            else if (J.S(p, "key") == "") { p["key"] = J.S(g, "key"); if (J.S(p, "model") == "" && J.S(g, "model") != "") p["model"] = J.S(g, "model"); }
+        }
+        o["savedKeys"] = new JsonArray(keep.ToArray());
+        o["profiles"] = profiles;
+        return o;
+    }
+
+    // 存：把叠加进去的去掉。previous = 环境里原来存着的那份（叠加之前）
+    public static JsonNode Strip(JsonNode incoming, JsonNode previous)
+    {
+        var globals = All();
+        if (globals.Count == 0 || incoming is not JsonObject cfg) return incoming;
+        var o = (JsonObject)cfg.DeepClone();
+        if (J.Get(o, "savedKeys") is JsonArray saved)
+            o["savedKeys"] = new JsonArray(saved.Where(r => !J.S(r, "id").StartsWith(IdPrefix, StringComparison.Ordinal)).Select(r => r.DeepClone()).ToArray());
+        var before = J.Get(previous, "profiles") as JsonObject;
+        if (J.Get(o, "profiles") is JsonObject profiles)
+        {
+            foreach (var (pid, p) in profiles.ToList())
+            {
+                if (IsCommanderProfile(pid, globals))
+                {   // 统一密钥的自定义通道：环境里原来没有、用户也没改过地址和密钥，就不存
+                    var g = globals.First(r => ProfileId(r) == pid);
+                    if (J.Get(before, pid) == null && J.S(p, "key") == J.S(g, "key") && J.S(p, "baseUrl") == J.S(g, "baseUrl")) profiles.Remove(pid);
+                    continue;
+                }
+                // 环境里这个服务原来没填密钥、现在的密钥就是统一的那个：是叠加进去的，不存
+                if (p is JsonObject po && J.S(po, "key") != "" && J.S(J.Get(before, pid), "key") == "" &&
+                    globals.Any(g => ProfileId(g) == pid && J.S(g, "key") == J.S(po, "key")))
+                {
+                    po["key"] = "";
+                    if (J.Get(before, pid) == null && po.Count <= 2) profiles.Remove(pid);
+                }
+            }
+        }
+        return o;
+    }
+}
