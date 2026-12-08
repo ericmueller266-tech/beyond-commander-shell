@@ -56,6 +56,9 @@ jobs:
         run: node tests/e2e/host-loading.cjs payload/resources/app/ui
       - name: Test wallpaper, pet, scene switching and theme import/export
         run: node tests/e2e/personalization.cjs payload/resources/app/ui
+      # 同一个网页只跑一份翻译：两个隔离环境都放了翻译脚本时（旧扩展 + 注入），第二份不能再跑（POF 翻译两排、发不出去）
+      - name: One translator per page across isolated worlds
+        run: node tests/e2e/translator-single-instance.cjs payload/resources/app/patch
       # 登录 / 验证页（WhatsApp 扫码和输入手机号、Messenger 两步验证、Snapchat 验证码…）不能被发送保护锁住；
       # 聊天页上认不出的输入框照样锁（build-115 时 WhatsApp 手机号打不进去）
       - name: Login and verification pages are not locked by the send guard
