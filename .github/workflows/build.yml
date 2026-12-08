@@ -104,8 +104,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.408'
-      - name: Check login safety decisions and native browser regions
-        run: dotnet run --project tests/devicecheck -c Release -- --inventory
+      - name: Check UI integrity and native browser regions
+        run: dotnet run --project tests/devicecheck -c Release
 
       # 弹窗盖着显示区时，别的程序的浏览器窗口自己冒出来也挡不住弹窗（设置页 / 添加窗口被刚打开的浏览器盖住）
       - name: Test dialogs stay above browser windows

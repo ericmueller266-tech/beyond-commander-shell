@@ -451,8 +451,6 @@ internal sealed class MainForm : Form
                 break;
             case WM_WTSSESSION_CHANGE:
                 if ((int)m.WParam == 7 /*WTS_SESSION_LOCK*/) Core.OnSystemLock();
-                // Re-read the OS metrics. The window message itself is not evidence of sharing.
-                DesktopSession.Current.Refresh();
                 break;
             case WM_POWERBROADCAST:
                 if ((int)m.WParam == 4 /*PBT_APMSUSPEND*/) Core.OnSuspend();

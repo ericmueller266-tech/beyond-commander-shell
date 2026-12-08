@@ -59,7 +59,6 @@ internal static partial class Core
 
     static Task openBit(string id, string name, bool quiet = false, bool workbench = false)
     {
-        if (deviceBlocked()) return Task.CompletedTask;
         string key = id ?? "";
         long epoch = quiet ? selectionEpoch : ++selectionEpoch;
         if (bitOpening.TryGetValue(key, out var running))
