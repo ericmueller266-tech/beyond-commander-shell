@@ -80,7 +80,7 @@ export async function formatMedia(file, format, runtime, clipInput = null) {
     const input = ['-nostdin','-loglevel','error','-threads','2','-filter_threads','1','-protocol_whitelist','file,pipe',
       '-format_whitelist','gif,mov,matroska,webm,webp_pipe','-i','source',
       ...(clip ? ['-ss',String(clip.start),'-t',String(Math.round((clip.end - clip.start) * 100) / 100)] : []),
-      '-map','0:v:0','-an'];
+      '-an'];
     const run = async args => {
       try { return await runProcess(ffmpeg,[...input,...args,'-threads','2','-y',fileName],{cwd:dir,timeout:120000}); }
       catch (error) {
@@ -90,10 +90,10 @@ export async function formatMedia(file, format, runtime, clipInput = null) {
         throw Object.assign(Error('媒体转换失败' + (reason ? '：' + reason.slice(0, 160) : '：' + error.message)), {mediaError:'media-conversion', diagnostic:error.diagnostic});
       }
     };
-    if (gif) await run(['-filter_complex',GIF_FILTER,'-loop','0']);
+    if (gif) await run(['-filter_complex','[0:v:0]'+GIF_FILTER,'-loop','0']);   // 滤镜自己接第一个视频流（不能再加 -map 0:v:0：流被占用后滤镜拿不到画面，FFmpeg 报参数无效）
     else {
       // 用户自己装的完整版 FFmpeg 有 libx264；安装包自带的精简版用 Windows 自带的 H.264 编码器（h264_mf）
-      const common = ['-vf',VIDEO_SCALE,'-pix_fmt','yuv420p','-movflags','+faststart'];
+      const common = ['-map','0:v:0','-vf',VIDEO_SCALE,'-pix_fmt','yuv420p','-movflags','+faststart'];
       try { await run(['-c:v','libx264','-preset','veryfast','-crf','26',...common]); }
       catch { await run(['-c:v','h264_mf','-b:v','1800k',...common]); }
     }
