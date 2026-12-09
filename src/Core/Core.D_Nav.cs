@@ -13,9 +13,16 @@ internal static partial class Core
 
     static bool navVisible(Tab t) => navWanted(t) && t.navReady;
 
+    // 界面上要不要留出指挥舱自己的顶栏：接上了，或者还在等接上（浏览器自己的顶栏已经按记住的高度裁掉）。
+    // 以前只在接上以后才留：之前那段时间顶栏整条消失，浏览器铺满整块（刚显示、还没画出来时就是一整块白，录屏 / 截图），
+    // 接上后顶栏出现、浏览器往下挪一次。现在一开始就留着位置，先显示空的顶栏（按钮灰着），接上后填内容
+    static bool navShown(Tab t) => navVisible(t) || (navWanted(t) && !t.nativeBar && topInset(t) > 0);
+
     static void navAvailability(Tab t, bool ready)
     {
         if (t.navReady == ready) return;
+        // 顶栏接上 / 断开记进日志（以前不记：窗口白屏、顶栏消失时看不出是不是这里）
+        log("own bar", ready ? "attached" : "lost", t.type, t.name, t.revealedAt == 0 ? "not shown yet" : (Now - t.revealedAt) + " ms after shown");
         t.navReady = ready;
         if (ready) t.navSeen = true;
         t.clipKey = "";
@@ -88,7 +95,7 @@ internal static partial class Core
         if (early && t.revealedAt != 0 && !t.navEarlyTimer)
         {   // 15 秒到了还没连上：重新排一次版，改回显示浏览器自己的顶栏
             t.navEarlyTimer = true;
-            setTimeout(() => { if (!t.navReady && tabs.Contains(t)) { t.clipKey = ""; if (activeTab() == t) scheduleLayout(); } }, 15500);
+            setTimeout(() => { if (!t.navReady && tabs.Contains(t)) { log("own bar", "gave up waiting, showing the browser's own bar", t.type, t.name); t.clipKey = ""; if (activeTab() == t) { scheduleLayout(); push(); } } }, 15500);
         }
         return t.topH ?? savedTopH(t) ?? 0;
     }
@@ -430,7 +437,7 @@ internal static partial class Core
                 if (view == null || (J.IsTrue(J.Get(view, "supported")) && J.Str(J.Get(view, "active")) != t.navActive)) navSoon(0);
                 else if (J.IsTrue(J.Get(view, "supported")) && !string.IsNullOrEmpty(J.S(view, "active")))
                 {
-                    t.navMisses = 0; t.navErrLogged = false;
+                    t.navMisses = 0; t.navMissSince = 0; t.navErrLogged = false;
                     t.navView = view; navAvailability(t, true); navSend(view);
                     Js.Fire(SyncSignalWallpaper(t, view));
                 }
@@ -445,7 +452,10 @@ internal static partial class Core
         finally { t.navPolling = false; }
         void unavailable()
         {
+            // 偶尔读不到（电脑满载、网页卡一下）：已经接上的顶栏先按上次的内容留着，连续 6 秒都读不到才收起
+            if (t.navMissSince == 0) t.navMissSince = Now;
             if (++t.navMisses < 2 && t.navReady) return;
+            if (t.navReady && Now - t.navMissSince < 6000) return;
             navAvailability(t, false);
             t.navView = null;
             navSend(null);
