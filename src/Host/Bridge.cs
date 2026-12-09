@@ -112,6 +112,7 @@ internal static class Bridge
     aiScanCollect: () => call('aiScanCollect'),
     aiScanAsk: (id, model, messages) => call('aiScanAsk', id, model, messages),
     openShortcutAppearance: () => call('openShortcutAppearance'),
+    shortcutIcon: o => call('shortcutIcon', o),
     themePainted: token => call('themePainted', token),
     hyInstall: () => call('hyInstall'), hyInstallRuntime: () => call('hyInstallRuntime'), hyCancel: () => call('hyCancel'), hyRemove: () => call('hyRemove'),
     setBrowserNotifications: (key, enabled) => call('setBrowserNotifications', key, enabled),

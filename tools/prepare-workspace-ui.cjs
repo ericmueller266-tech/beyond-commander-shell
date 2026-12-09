@@ -34,6 +34,7 @@ require('./prepare-engine-chips.cjs')(ui);
 require('./prepare-ai-keys.cjs')(ui);
 require('./prepare-chrome-shortcut.cjs')(ui);
 require('./prepare-release-window.cjs')(ui);
+require('./prepare-shortcut-icon.cjs')(ui);
 require('./prepare-ext-button.cjs')(ui);
 require('./prepare-video-wallpaper.cjs')(ui);
 require('./prepare-settings-layout.cjs')(ui);

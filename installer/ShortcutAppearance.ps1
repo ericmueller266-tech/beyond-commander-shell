@@ -1,4 +1,4 @@
-﻿param([switch]$RenameOnly)
+﻿param([switch]$RenameOnly,[string]$Apply='',[switch]$Reset)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 function Write-ShortcutIcon([string]$imagePath,[string]$directory) {
@@ -132,6 +132,27 @@ if ($RenameOnly) {
     'OK'
     return
 }
+function Set-CommanderIcon([string]$exe,[string]$icon){
+    if(![IO.File]::Exists($exe)){throw '找不到指挥舱主程序。'}
+    Set-CommanderDesktopIcon ([Environment]::GetFolderPath('DesktopDirectory')) $exe $icon
+    $leaf=if($icon -ieq $exe){'default'}else{[IO.Path]::GetFileName($icon)}
+    Save-WindowIcon (Join-Path $env:LOCALAPPDATA 'BeyondCommander\Appearance') $leaf
+    $pins=Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
+    if([IO.Directory]::Exists($pins)){Set-CommanderDesktopIcon $pins $exe $icon $false}
+}
+# 指挥舱设置面板里直接换图标（不弹窗口）：-Apply <图片或 ICO>，-Reset 恢复默认
+if($Apply -or $Reset){
+    $exe=Join-Path (Split-Path $PSScriptRoot -Parent) '出海指挥舱.exe'
+    try{
+        if($Reset){Set-CommanderIcon $exe $exe}
+        else{
+            if(![IO.File]::Exists($Apply)){throw '找不到选中的图片。'}
+            Set-CommanderIcon $exe (Write-ShortcutIcon $Apply (Join-Path $env:LOCALAPPDATA 'BeyondCommander\Appearance'))
+        }
+        'OK'
+    }catch{'ERR '+$_.Exception.Message}
+    return
+}
 if($MyInvocation.InvocationName -ne '.'){
     $root=Split-Path $PSScriptRoot -Parent
     $exe=Join-Path $root '出海指挥舱.exe'
@@ -143,12 +164,7 @@ if($MyInvocation.InvocationName -ne '.'){
     $info=New-Object Windows.Forms.Label;$info.AutoEllipsis=$true;$info.SetBounds(16,64,310,30);$info.Text='应用到桌面快捷方式和任务栏图标。'
     $form.Controls.AddRange(@($pick,$reset,$info))
     function Apply-Icon($icon){
-        if(![IO.File]::Exists($exe)){throw '找不到指挥舱主程序。'}
-        Set-CommanderDesktopIcon ([Environment]::GetFolderPath('DesktopDirectory')) $exe $icon
-        $leaf=if($icon -ieq $exe){'default'}else{[IO.Path]::GetFileName($icon)}
-        Save-WindowIcon (Join-Path $env:LOCALAPPDATA 'BeyondCommander\Appearance') $leaf
-        $pins=Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar'
-        if([IO.Directory]::Exists($pins)){Set-CommanderDesktopIcon $pins $exe $icon $false}
+        Set-CommanderIcon $exe $icon
         $info.Text='桌面快捷方式和任务栏图标已更新。'
     }
     $pick.Add_Click({

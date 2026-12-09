@@ -57,8 +57,16 @@ internal static class LicenseGate
 
 internal sealed class ActivationForm : Form
 {
+    // 和现在的指挥舱界面同一套：平的浅色（或深色）底、白色圆角卡片、细灰边、深色主按钮。跟着 Windows 的深浅色。
+    static readonly bool D = BrandTheme.Dark;
+    static Color C(int rgb) => Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255);
+    internal static readonly Color Bg = D ? C(0x0f141f) : C(0xf4f6fb), Card = D ? C(0x182031) : C(0xffffff), Edge = D ? C(0x2a3448) : C(0xdfe5ee),
+        Ink = D ? C(0xe8eefa) : C(0x0f172a), Sub = D ? C(0x9aa8c0) : C(0x5b6780), Faint = D ? C(0x6f7d96) : C(0x8a94a6),
+        Mono = D ? C(0x7cc4ff) : C(0x0a4fd6), Bad = C(0xe11d48), Ok = C(0x059669), Badge = D ? C(0x243049) : C(0xeef2f8);
+
     readonly TextBox codeBox;
     readonly Label errLabel;
+    readonly FlatBtn copyBtn;
 
     public ActivationForm(string priorReason)
     {
@@ -67,84 +75,92 @@ internal sealed class ActivationForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         MaximizeBox = false; MinimizeBox = false;
         AutoScaleMode = AutoScaleMode.Dpi;
-        // 和指挥舱同一套颜色（深色「深空」/ 浅色「实验室白」，跟着 Windows 的深浅色），背景在 OnPaintBackground 里画
-        var p = BrandTheme.P;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
-        BackColor = p.Top;
-        ForeColor = p.Title;
+        BackColor = Bg; ForeColor = Ink;
         Font = BrandTheme.UiFont(9.5f);
-        ClientSize = new Size(460, 440);
+        ClientSize = new Size(480, 470);
         try { string ico = Path.Combine(Paths.UI_DIR, "icon.ico"); if (File.Exists(ico)) Icon = new Icon(ico); } catch { }
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(22, 20, 22, 18), ColumnCount = 1, BackColor = Color.Transparent };
-        root.RowStyles.Clear();
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24, 22, 24, 20), ColumnCount = 1, BackColor = Bg, AutoSize = false };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         Controls.Add(root);
+        const int W = 432;
 
-        Label L(string text, float size, bool dim = false, FontStyle style = FontStyle.Regular) =>
-            new Label { Text = text, AutoSize = true, Margin = new Padding(0, 0, 0, 6), MaximumSize = new Size(416, 0), BackColor = Color.Transparent, ForeColor = dim ? p.Dim : (size >= 12f ? p.Title : p.Text), Font = BrandTheme.UiFont(size, style) };
+        Label L(string text, float size, Color color, FontStyle style = FontStyle.Regular, int bottom = 0) =>
+            new Label { Text = text, AutoSize = true, MaximumSize = new Size(W, 0), Margin = new Padding(0, 0, 0, bottom), BackColor = Color.Transparent, ForeColor = color, Font = BrandTheme.UiFont(size, style) };
 
-        root.Controls.Add(L("激活出海指挥舱", 15f, false, FontStyle.Bold));
+        // 顶部：标志 + 标题 + 一句说明
+        var head = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, RowCount = 2, Margin = new Padding(0, 0, 0, 16), BackColor = Color.Transparent };
+        var logo = new PictureBox { Size = new Size(40, 40), SizeMode = PictureBoxSizeMode.Zoom, Margin = new Padding(0, 2, 12, 0), BackColor = Color.Transparent };
+        try { string png = Path.Combine(Paths.UI_DIR, D ? "brand-dark.png" : "brand-light.png"); if (File.Exists(png)) { using var fs = File.OpenRead(png); logo.Image = Image.FromStream(fs); } } catch { }
+        head.Controls.Add(logo, 0, 0); head.SetRowSpan(logo, 2);
+        head.Controls.Add(L("激活出海指挥舱", 14f, Ink, FontStyle.Bold), 1, 0);
+        head.Controls.Add(L("这台电脑还没有授权。按下面两步操作，一分钟就好。", 9f, Sub), 1, 1);
+        root.Controls.Add(head);
+
         if (!string.IsNullOrWhiteSpace(priorReason))
-            root.Controls.Add(L("原来的授权已失效：" + priorReason, 9f, true));
-
-        root.Controls.Add(L("① 把下面这台电脑的「机器码」发给卖家：", 10f));
-
-        var mid = License.MachineId();
-        var midBox = new TextBox
         {
-            Text = mid, ReadOnly = true, Font = new Font("Consolas", 13f, FontStyle.Bold),
-            TextAlign = HorizontalAlignment.Center, BackColor = p.Field,
-            ForeColor = BrandTheme.Dark ? p.Accent2 : p.Accent, BorderStyle = BorderStyle.FixedSingle,
-            Width = 300, Margin = new Padding(0, 0, 0, 6),
-        };
-        var copyBtn = Btn("复制机器码", (_, _) => { try { Clipboard.SetText(mid); Flash(copySet: true); } catch { } });
-        copyBtn.Margin = new Padding(8, 0, 0, 0);
-        var midRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0, 0, 0, 14), BackColor = Color.Transparent };
-        midRow.Controls.Add(midBox); midRow.Controls.Add(copyBtn);
-        root.Controls.Add(midRow);
+            var why = L("原来的授权已失效：" + priorReason, 9f, Bad, FontStyle.Regular, 12);
+            root.Controls.Add(why);
+        }
 
-        root.Controls.Add(L("② 把拿到的「授权码」粘贴到下面，点激活：", 10f));
+        // 第 1 步：机器码
+        var mid = License.MachineId();
+        var step1 = new CardPanel { Width = W, Height = 104, Margin = new Padding(0, 0, 0, 12) };
+        step1.Controls.Add(Step("1", "把这台电脑的机器码发给卖家", 14));
+        var midLabel = new Label { Text = mid, AutoSize = false, Location = new Point(16, 48), Size = new Size(W - 150, 36), TextAlign = ContentAlignment.MiddleLeft, Font = new Font("Consolas", 14f, FontStyle.Bold), ForeColor = Mono, BackColor = Card, AutoEllipsis = true };
+        step1.Controls.Add(midLabel);
+        copyBtn = new FlatBtn("复制机器码", false) { Location = new Point(W - 126, 50), Size = new Size(110, 32) };
+        copyBtn.Click += (_, _) => { try { Clipboard.SetText(mid); Flash(); } catch { } };
+        step1.Controls.Add(copyBtn);
+        root.Controls.Add(step1);
+
+        // 第 2 步：授权码
+        var step2 = new CardPanel { Width = W, Height = 168, Margin = new Padding(0, 0, 0, 10) };
+        step2.Controls.Add(Step("2", "把卖家给你的授权码粘贴到这里", 14));
+        var field = new CardPanel { Location = new Point(16, 46), Size = new Size(W - 32, 104), Fill = Bg, Radius = 8, Padding = new Padding(10, 8, 6, 8) };
         codeBox = new TextBox
         {
-            Multiline = true, Width = 416, Height = 96, Font = new Font("Consolas", 9.5f),
-            BackColor = p.Field, ForeColor = p.FieldText, BorderStyle = BorderStyle.FixedSingle,
-            ScrollBars = ScrollBars.Vertical, Margin = new Padding(0, 0, 0, 8),
+            Multiline = true, Dock = DockStyle.Fill, Font = new Font("Consolas", 9.5f), BorderStyle = BorderStyle.None,
+            BackColor = Bg, ForeColor = Ink, ScrollBars = ScrollBars.Vertical,
         };
-        root.Controls.Add(codeBox);
+        codeBox.TextChanged += (_, _) => { if (errLabel != null) errLabel.Text = ""; };
+        field.Controls.Add(codeBox);
+        step2.Controls.Add(field);
+        root.Controls.Add(step2);
 
-        errLabel = new Label { Text = "", AutoSize = true, MaximumSize = new Size(416, 0), BackColor = Color.Transparent, ForeColor = p.Hot, Margin = new Padding(0, 0, 0, 10) };
+        errLabel = new Label { Text = "", AutoSize = true, MaximumSize = new Size(W, 0), BackColor = Color.Transparent, ForeColor = Bad, Margin = new Padding(2, 0, 0, 10), Font = BrandTheme.UiFont(9f) };
         root.Controls.Add(errLabel);
 
-        // 和指挥舱的弹窗一样：次按钮在左、主按钮在右
-        var activate = Btn("激活", (_, _) => TryActivate(), primary: true);
-        var quit = Btn("退出", (_, _) => { DialogResult = DialogResult.Cancel; Close(); });
+        // 和指挥舱的弹窗一样：次按钮在左、主按钮在右，靠右
+        var activate = new FlatBtn("激活", true) { Size = new Size(96, 34), Margin = new Padding(8, 0, 0, 0) };
+        activate.Click += (_, _) => TryActivate();
+        var quit = new FlatBtn("退出", false) { Size = new Size(84, 34), Margin = new Padding(0) };
+        quit.Click += (_, _) => { DialogResult = DialogResult.Cancel; Close(); };
         var btnRow = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Anchor = AnchorStyles.Right, Margin = new Padding(0), BackColor = Color.Transparent };
         btnRow.Controls.Add(quit); btnRow.Controls.Add(activate);
         root.Controls.Add(btnRow);
-
-        AcceptButton = activate;
-        copyNormalText = copyBtn.Text; copyRef = copyBtn;
+        AcceptButton = null;   // 授权码框是多行的，回车换行，不直接提交
+        Shown += (_, _) => codeBox.Focus();
     }
 
-    Button copyRef; string copyNormalText;
-    void Flash(bool copySet) { if (copyRef != null) { copyRef.Text = copySet ? "已复制 ✓" : copyNormalText; var t = new System.Windows.Forms.Timer { Interval = 1200 }; t.Tick += (_, _) => { t.Stop(); t.Dispose(); if (copyRef != null) copyRef.Text = copyNormalText; }; t.Start(); } }
-
-    Button Btn(string text, EventHandler onClick, bool primary = false)
+    // 卡片左上角：圆形步骤编号 + 标题
+    Control Step(string n, string title, int top)
     {
-        // 指挥舱风格的按钮：主按钮渐变、次按钮描边
-        var b = new BrandButton(text, primary ? BrandButton.Kind.Primary : BrandButton.Kind.Secondary)
-        {
-            Margin = new Padding(8, 0, 0, 0),
-        };
-        // 尺寸按屏幕缩放算（文字宽度量出来已经是缩放后的像素）
-        float sc = DeviceDpi / 96f;
-        b.AutoSize = false;
-        b.Size = new Size(Math.Max((int)(96 * sc), TextRenderer.MeasureText(text, b.Font).Width + (int)(40 * sc)), (int)(34 * sc));
-        b.Click += onClick;
-        return b;
+        var row = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.LeftToRight, Location = new Point(14, top), BackColor = Card, Margin = new Padding(0), WrapContents = false };
+        row.Controls.Add(new StepBadge(n) { Margin = new Padding(0, 1, 8, 0) });
+        row.Controls.Add(new Label { Text = title, AutoSize = true, Margin = new Padding(0, 2, 0, 0), BackColor = Card, ForeColor = Ink, Font = BrandTheme.UiFont(10f, FontStyle.Bold) });
+        return row;
     }
 
-    protected override void OnPaintBackground(PaintEventArgs e) => BrandTheme.PaintBackground(e.Graphics, ClientRectangle);
+    void Flash()
+    {
+        copyBtn.Text = "已复制 ✓"; copyBtn.Invalidate();
+        var t = new System.Windows.Forms.Timer { Interval = 1400 };
+        t.Tick += (_, _) => { t.Stop(); t.Dispose(); copyBtn.Text = "复制机器码"; copyBtn.Invalidate(); };
+        t.Start();
+    }
+
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); BrandTheme.DarkTitleBar(this); }
 
     // 屏幕缩放调大（150%、200%）时字跟着变大，内容可能比窗口高、最下面的按钮被挡住：把窗口加高到放得下（不超过屏幕）
@@ -167,10 +183,69 @@ internal sealed class ActivationForm : Form
     void TryActivate()
     {
         string code = codeBox.Text?.Trim() ?? "";
+        if (code == "") { errLabel.Text = "请先粘贴授权码。"; codeBox.Focus(); return; }
         var info = License.Verify(code, out string why);
-        if (info == null) { errLabel.Text = string.IsNullOrEmpty(why) ? "授权码无效。" : why; return; }
+        if (info == null) { errLabel.Text = string.IsNullOrEmpty(why) ? "授权码无效，请确认复制完整。" : why; return; }
         if (!LicenseGate.Save(code)) { errLabel.Text = "授权保存失败，请用管理员身份运行，或检查程序目录是否可写。"; return; }
         DialogResult = DialogResult.OK;
         Close();
+    }
+
+    // 圆角卡片（白底细灰边）
+    internal sealed class CardPanel : Panel
+    {
+        public Color Fill = Card; public int Radius = 12;
+        public CardPanel() { SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true); BackColor = Bg; }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            float sc = DeviceDpi / 96f;
+            using var path = BrandTheme.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), Radius * sc);
+            using (var b = new SolidBrush(Fill)) g.FillPath(b, path);
+            using (var pen = new Pen(Edge, 1f)) g.DrawPath(pen, path);
+        }
+        protected override void OnParentBackColorChanged(EventArgs e) { base.OnParentBackColorChanged(e); Invalidate(); }
+    }
+
+    // 步骤编号小圆
+    sealed class StepBadge : Control
+    {
+        public StepBadge(string n) { Text = n; Size = new Size(22, 22); SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true); BackColor = Card; Font = BrandTheme.UiFont(8.5f, FontStyle.Bold); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var b = new SolidBrush(Badge)) g.FillEllipse(b, 0, 0, Width - 1, Height - 1);
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, Ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+    }
+
+    // 平的按钮：主按钮深色实底，次按钮白底细灰边（和指挥舱弹窗的「保存 / 取消」一样）
+    internal sealed class FlatBtn : Button
+    {
+        readonly bool primary; bool hover, press;
+        public FlatBtn(string text, bool primary)
+        {
+            this.primary = primary; Text = text; Cursor = Cursors.Hand; TabStop = true;
+            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; Font = BrandTheme.UiFont(9.5f, primary ? FontStyle.Bold : FontStyle.Regular);
+        }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = press = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { press = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { press = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.Clear(Parent?.BackColor ?? Bg);
+            float sc = DeviceDpi / 96f;
+            Color fill = primary ? (D ? C(0xe8eefa) : C(0x111827)) : Card, text = primary ? (D ? C(0x0f141f) : Color.White) : Ink;
+            if (hover) fill = primary ? (D ? C(0xffffff) : C(0x1f2937)) : (D ? C(0x202a3e) : C(0xf3f6fb));
+            if (press) fill = primary ? (D ? C(0xcfd8ea) : C(0x000000)) : (D ? C(0x27324a) : C(0xe9eef6));
+            using var path = BrandTheme.Round(new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), 8 * sc);
+            using (var b = new SolidBrush(fill)) g.FillPath(b, path);
+            if (!primary) using (var pen = new Pen(Edge, 1f)) g.DrawPath(pen, path);
+            if (Focused && ShowFocusCues) using (var pen = new Pen(Mono, 1.5f)) g.DrawPath(pen, path);
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, Enabled ? text : Faint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
     }
 }

@@ -270,6 +270,44 @@ internal static partial class Core
             using var process = System.Diagnostics.Process.Start(start);
             return process != null;
         });
+        // 设置面板里换桌面快捷方式 / 任务栏图标：{op:"get"} 取当前图标预览；{op:"set", data, name} 用面板里选的图片；{op:"reset"} 恢复默认
+        h("shortcutIcon", a => shortcutIcon(a));
+        static async Task<object> shortcutIcon(A a)
+        {
+            string op = J.S(a[0], "op"), dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeyondCommander", "Appearance");
+            if (op == "get")
+            {
+                string marker = Path.Combine(dir, "window-icon.txt"), leaf = File.Exists(marker) ? File.ReadAllText(marker).Trim() : "";
+                string file = leaf is "" or "default" || leaf.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ? "" : Path.Combine(dir, leaf);
+                return file != "" && File.Exists(file) && new FileInfo(file).Length < 2_000_000 ? new { icon = "data:image/x-icon;base64," + Convert.ToBase64String(File.ReadAllBytes(file)) } : new { icon = (string)null };
+            }
+            string script = Path.Combine(ROOT, "Signal-web", "ShortcutAppearance.ps1");
+            if (!File.Exists(script)) throw new Exception("找不到图标工具，请重新安装指挥舱。");
+            var args = new List<string> { "-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", script };
+            string upload = null;
+            try
+            {
+                if (op == "reset") args.Add("-Reset");
+                else if (op == "set")
+                {
+                    string data = J.S(a[0], "data"), ext = Path.GetExtension(J.S(a[0], "name")).ToLowerInvariant();
+                    if (ext is not (".ico" or ".png" or ".jpg" or ".jpeg" or ".bmp")) throw new Exception("请选 ICO、PNG、JPG 或 BMP 图片。");
+                    int comma = data.IndexOf(',');
+                    byte[] bytes; try { bytes = Convert.FromBase64String(comma >= 0 ? data[(comma + 1)..] : data); } catch { throw new Exception("图片读不出来，请换一张。"); }
+                    if (bytes.Length is 0 or > 8_000_000) throw new Exception("图片太大了（最大 8 MB）。");
+                    Directory.CreateDirectory(dir);
+                    upload = Path.Combine(dir, "upload-" + Guid.NewGuid().ToString("N") + ext);
+                    File.WriteAllBytes(upload, bytes);
+                    args.Add("-Apply"); args.Add(upload);
+                }
+                else throw new Exception("图标操作无效。");
+                string result = (await run(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"), args, 60000)).Trim();
+                string last = result.Split('\n').Select(x => x.Trim()).LastOrDefault(x => x != "") ?? "";
+                if (last == "OK") return await shortcutIcon(new A(new JsonArray(new JsonObject { ["op"] = "get" })));
+                throw new Exception(last.StartsWith("ERR ", StringComparison.Ordinal) ? last[4..] : "图标没能更新，请稍后再试。");
+            }
+            finally { try { if (upload != null && File.Exists(upload)) File.Delete(upload); } catch { } }
+        }
         h("exportThemeDiagnostic", a =>
         {
             string file = saveFile("导出主题诊断", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Beyond-theme-diagnostic.json"), "主题诊断", "json");
