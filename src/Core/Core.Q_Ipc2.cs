@@ -150,6 +150,29 @@ internal static partial class Core
             return null;
         });
         h("setKey", a => { config.adsKey = a.S(0)?.Trim() ?? ""; if (config.adsKey == "") config.adsServiceMode = false; saveConfig(); toast(config.adsKey != "" ? "Key 已保存在本机 config.json。" : "已清除 Key。", "ok"); push(); return null; });
+        // AdsPower 设置：本地接口地址（可以只填端口）+ API Key。和比特浏览器的设置一样，保存后立刻按新地址重连
+        h("setAdsConfig", a => SetAdsConfig(a[0]));
+        async Task<object> SetAdsConfig(JsonNode opts)
+        {
+            if (J.IsStr(J.Get(opts, "url")))
+            {
+                string u = J.Str(J.Get(opts, "url")).Trim();
+                if (u != "")
+                {
+                    if (System.Text.RegularExpressions.Regex.IsMatch(u, @"^\d{2,5}$")) u = "127.0.0.1:" + u;
+                    if (!u.Contains("://")) u = "http://" + u;
+                    string b = loopbackBase(u);
+                    if (b == "") { toast("AdsPower 本地接口只能填本机地址，比如 127.0.0.1:50325 或只填端口 50325。", "warn"); return new { ok = false }; }
+                    u = b;
+                }
+                config.adsUrl = u;
+            }
+            if (J.IsStr(J.Get(opts, "key"))) { config.adsKey = J.Str(J.Get(opts, "key")).Trim(); if (config.adsKey == "") config.adsServiceMode = false; }
+            saveConfig();
+            engines.ads = await findAds(); push();
+            toast(engines.ads ? "AdsPower 已连上（" + engines.adsBase + "）。" : "AdsPower 还没连上：请确认客户端已打开并登录，地址和端口与 ADS「API」页面里显示的一致。", engines.ads ? "ok" : "warn");
+            return new { ok = engines.ads };
+        }
         h("setBadge", a =>
         {
             if (mainWin == null || mainWin.IsDestroyed) return null;

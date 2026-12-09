@@ -38,8 +38,9 @@ require('./prepare-chrome-shortcut.cjs')(ui);
 require('./prepare-release-window.cjs')(ui);
 require('./prepare-shortcut-icon.cjs')(ui);
 require('./prepare-notice-text.cjs')(ui);
+require('./prepare-ads-settings.cjs')(ui);
 require('./signal-wall-steady.cjs')(ui);
-require('./prepare-ext-button.cjs')(ui);
+// 顶栏扩展按钮已删除（用户要求）：要用扩展时点「显示原生顶栏」，在浏览器自己的拼图里操作
 require('./prepare-video-wallpaper.cjs')(ui);
 require('./prepare-settings-layout.cjs')(ui);
 require('./translator-single-instance.cjs')(path.join(directory, 'patch'));

@@ -68,9 +68,6 @@ jobs:
       # 谷歌分身右键「创建桌面快捷方式」（卸载指挥舱后保留资料也能用）
       - name: Chrome profile desktop shortcut
         run: node tests/e2e/chrome-shortcut.cjs payload/resources/app/ui
-      # 顶栏扩展按钮（拼图）：列出扩展，弹扩展自己的弹窗，弹不出来显示原生顶栏
-      - name: Top bar extension button
-        run: node tests/e2e/ext-button.cjs payload/resources/app/ui
       # 动态壁纸：导入视频，只在首页播放，切走 / 流畅模式暂停，重开还在
       - name: Video wallpaper
         run: node tests/e2e/video-wallpaper.cjs payload/resources/app/ui
