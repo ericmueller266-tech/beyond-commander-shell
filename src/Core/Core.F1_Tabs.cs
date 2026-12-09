@@ -121,6 +121,7 @@ internal static partial class Core
             },
             ["workspaces"] = workspaces,
             ["mutedBrowsers"] = J.Node(config.mutedBrowsers), ["autoLaunch"] = J.Node(config.autoLaunch),
+            ["greenMode"] = greenGlobal, ["greenOverrides"] = J.Get(config.extra, "greenOverrides")?.DeepClone() as JsonObject ?? new JsonObject(),
             ["health"] = new JsonObject { ["level"] = Health.Mon.Level(), ["n"] = hl.Count(x => x.kind != "mark" && x.level != "info" && Now - x.last < 600000) },
             ["bgModes"] = J.Node(config.bgModes ?? new Dictionary<string, string>()), ["bgSaver"] = config.bgSaver != false, ["bgSaverReady"] = bgSaver != null, ["bgLevels"] = bgLevels,
             ["groups"] = J.Node(config.groups),

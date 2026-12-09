@@ -25,7 +25,56 @@ internal static partial class Core
     static string injectIsolated, injectMain;
     static bool injectLoadLogged;
 
-    sealed class PatchPage { public Cdp cdp; public string sid, label; public int ctx; public bool chat, fetchReady; public long helloAt; public string origin = ""; }
+    sealed class PatchPage { public Cdp cdp; public string sid, label; public int ctx; public bool chat, fetchReady; public long helloAt; public string origin = ""; public bool green; public string isoId, mainId; }
+
+    // ---------------------------------------------------------------- 绿色模式（只多开）
+    // 打开后，这个浏览器的网页里不放任何指挥舱脚本：没有翻译、发送前检查、客户跟进、转写、指挥舱通知，只保留多开和窗口管理。
+    // 指挥舱自己的页面（工作台，PAGE_HOST）照常能用：脚本先看地址，只在工作台里运行，聊天网站里什么都不做。
+    // 设置存在 config.extra：greenMode（全局开关）、greenOverrides（单个窗口例外：key → true / false）。
+    static bool greenGlobal => J.IsTrue(J.Get(config.extra, "greenMode"));
+    static bool? greenOverride(string key)
+    {
+        var v = key == null ? null : J.Get(J.Get(config.extra, "greenOverrides"), key);
+        return J.IsTrue(v) ? true : J.IsFalse(v) ? false : null;
+    }
+    static bool greenFor(string key) => greenOverride(key) ?? greenGlobal;
+    static string greenIsolated, greenMain;
+    static string onlyOnOwnPages(string src) =>
+        "if(location.origin===" + System.Text.Json.JsonSerializer.Serialize(PAGE_HOST) + ")(0,eval)(" + System.Text.Json.JsonSerializer.Serialize(src) + ");";
+    static (string iso, string main) injectSources(bool green)
+    {
+        if (!green) return (injectIsolated, injectMain);
+        greenIsolated ??= onlyOnOwnPages(injectIsolated); greenMain ??= onlyOnOwnPages(injectMain);
+        return (greenIsolated, greenMain);
+    }
+    // 切换了绿色模式：已经接上的网页换成对应的脚本，并刷新一次（已经放进网页的脚本拿不出来，只能刷新）
+    static async Task applyGreen()
+    {
+        foreach (var p in patchPages.ToList())
+        {
+            string key = envKeyFor(p.cdp); if (key == null) continue;
+            bool want = greenFor(key); if (want == p.green) continue;
+            try
+            {
+                if (p.isoId != null) await p.cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = p.isoId }, 8000, p.sid);
+                if (p.mainId != null) await p.cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = p.mainId }, 8000, p.sid);
+                if (!want && !patchMigrated(key) && !injectBeforeMigration.Contains(key))
+                {
+                    // 这个环境的旧数据还没搬：走正常的注入流程（会先搬数据）
+                    patchPages.Remove(p);
+                    await injectPage(p.cdp, p.sid, p.label);
+                    continue;
+                }
+                var (iso, main) = injectSources(want);
+                p.isoId = J.Str(J.Get(await p.cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = iso, worldName = WORLD }, 20000, p.sid), "identifier"));
+                p.mainId = J.Str(J.Get(await p.cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = main }, 20000, p.sid), "identifier"));
+                p.green = want;
+                await p.cdp.Send("Page.reload", new { }, 4000, p.sid);
+                log("green mode", p.label, want ? "on" : "off");
+            }
+            catch (Exception e) { log("green mode", p.label, e.Message); }
+        }
+    }
     static readonly List<PatchPage> patchPages = new();
 
     static bool LoadInjectBundle()
@@ -63,9 +112,11 @@ internal static partial class Core
         if (!LoadInjectBundle()) return;
         string key = await waitEnvKey(cdp);
         if (key == null) { log("patch inject", label, "no environment"); return; }
-        if (!patchMigrated(key) && !injectBeforeMigration.Contains(key)) { Js.Fire(Js.Catch(migratePatchData(cdp, key, label), e => log("patch migrate", label, e.Message))); return; }   // 搬完后会回来重新注入
+        bool green = greenFor(key);
+        if (!green && !patchMigrated(key) && !injectBeforeMigration.Contains(key)) { Js.Fire(Js.Catch(migratePatchData(cdp, key, label), e => log("patch migrate", label, e.Message))); return; }   // 搬完后会回来重新注入
         if (patchPages.Any(p => p.cdp == cdp && p.sid == sid)) return;
-        var page = new PatchPage { cdp = cdp, sid = sid, label = label };
+        var page = new PatchPage { cdp = cdp, sid = sid, label = label, green = green };
+        var (srcIso, srcMain) = injectSources(green);
         patchPages.Add(page);
         try
         {
@@ -73,8 +124,8 @@ internal static partial class Core
             await cdp.Send("Fetch.enable", new { patterns = new[] { new { urlPattern = PAGE_HOST + "/*", requestStage = "Request" } } }, 8000, sid);
             page.fetchReady = true;   // 指挥舱自己的页面（工作台）从这里开始能打开
             // 不用 runImmediately：后台被冻结的网页会让这一步一直等到超时。当前页面由取请求的循环自己放进去（会等网页解冻）
-            await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = injectIsolated, worldName = WORLD }, 20000, sid);
-            await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = injectMain }, 20000, sid);
+            page.isoId = J.Str(J.Get(await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = srcIso, worldName = WORLD }, 20000, sid), "identifier"));
+            page.mainId = J.Str(J.Get(await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = srcMain }, 20000, sid), "identifier"));
         }
         catch (Exception e)
         {
@@ -110,6 +161,8 @@ internal static partial class Core
             {
                 var tree = await page.cdp.Send("Page.getFrameTree", new { }, 5000, page.sid);
                 string frameId = J.Str(J.At(tree, "frameTree", "frame", "id"));
+                // 绿色模式：只有指挥舱自己的页面（工作台）有脚本；别的网页不建隔离环境、不取请求，过一会儿再看是不是到了工作台
+                if (page.green && !(J.Str(J.At(tree, "frameTree", "frame", "url")) ?? "").StartsWith(PAGE_HOST, StringComparison.Ordinal)) { await sleep(2000); continue; }
                 var w = await page.cdp.Send("Page.createIsolatedWorld", new { frameId, worldName = WORLD }, 5000, page.sid);
                 ctx = (int)J.N0(w, "executionContextId");
                 if (ctx <= 0) throw new Exception("no context");
@@ -117,8 +170,9 @@ internal static partial class Core
                 var has = await page.cdp.Send("Runtime.evaluate", new { contextId = ctx, expression = "typeof __btPump", returnByValue = true }, 5000, page.sid);
                 if (J.Str(J.At(has, "result", "value")) != "function")
                 {
-                    await page.cdp.Send("Runtime.evaluate", new { contextId = ctx, expression = injectIsolated }, 15000, page.sid);
-                    await page.cdp.Send("Runtime.evaluate", new { expression = injectMain }, 15000, page.sid);
+                    var (iso, main) = injectSources(page.green);
+                    await page.cdp.Send("Runtime.evaluate", new { contextId = ctx, expression = iso }, 15000, page.sid);
+                    await page.cdp.Send("Runtime.evaluate", new { expression = main }, 15000, page.sid);
                 }
             }
             catch
@@ -311,6 +365,7 @@ internal static partial class Core
     static async Task<string> inspectPatch(Tab t)
     {
         var conn = navConn(t); if (conn == null || string.IsNullOrEmpty(t.key)) return "unknown";
+        if (greenFor(t.key)) return "enabled";   // 绿色模式：本来就不放补丁，不算缺失、不去修
         if (!patchMigrated(t.key) && !injectBeforeMigration.Contains(t.key)) return "unknown";
         var chats = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"))
             .Where(x => J.Str(J.Get(x, "type")) == "page" && CHAT_URL.IsMatch(J.S(x, "url"))).ToList();
