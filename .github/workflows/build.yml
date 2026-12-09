@@ -282,6 +282,15 @@ jobs:
           Get-ChildItem payload -Force | Where-Object { $_.Name -notin @('.git', 'README-payload.md') } | Copy-Item -Destination stage -Recurse -Force
           Copy-Item publish/BeyondShell.exe "stage/出海指挥舱.exe"
           Copy-Item installer/ShortcutAppearance.ps1 stage/Signal-web/ShortcutAppearance.ps1 -Force
+          # 旧版 Electron 留下、C# 版从不加载的文件（只在代码注释里提到）：不装给客户。
+          # 其中 lock-browser-drag.ps1 / launch-hidden.ps1 是现场编译 C#、全局钩子、隐藏启动的 PowerShell，最容易被杀毒软件误报。
+          # main.js 保留：旧的增量更新包靠它核对版本号
+          $legacy = 'app-lock.js','background-saver.js','bit-browser.js','bounded-map.js','caption-pixel-reader.js','chrome-profiles.js','health.js',
+                    'idle-config-save.js','launch-hidden.ps1','lock-browser-drag.ps1','maintenance.js','menu-preload.js','patch-health.js','pinned-tabs.js',
+                    'preload.js','signal-health.js','task-limiter.js','theme-coordinator.js','theme-curtain.js','window-group.js','workspace-tray.js','package.json','node_modules'
+          foreach ($name in $legacy) { $p = Join-Path stage/resources/app $name; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
+          # 手动双击用的旧入口（设置面板里已经能换图标；它还是「隐藏 + 绕过执行策略」的老写法）
+          Remove-Item -LiteralPath 'stage/Signal-web/自定义桌面图标.cmd' -Force -ErrorAction SilentlyContinue
           ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web
           node tools/signal-panel-entry.cjs stage/Signal-web
           # 脚本里现场编译的 C#（Add-Type）提前编译成 DLL：客户电脑上不再调用编译器（杀毒软件很警惕这种写法）
