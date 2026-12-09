@@ -1,0 +1,89 @@
+// 顶栏时间：每个浏览器分别设置显示哪个时区；点开菜单能看其他时区、添加 / 移除时区、隐藏。
+// 用真的 ui/index.html + app.js，假的主进程接口。任何一步不对就失败（退出码 1）。
+// 用法：node tests/e2e/nav-clock.cjs <payload 里的 ui 文件夹> [截图保存位置]
+const { chromium } = require('playwright');
+const path = require('path');
+const assert = require('node:assert/strict');
+const UI = path.resolve(process.argv[2]);
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.BEYOND_TEST_BROWSER });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, timezoneId: 'Asia/Shanghai' });
+  const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    const S = {
+      engines: { chrome: true, chromePath: 'C:\\chrome.exe', ads: true, signal: true },
+      workspaces: [
+        { key: 'chrome:a', type: 'chrome', name: '美国客户', note: '', state: 'open', tabId: 1 },
+        { key: 'ads:k1', type: 'ads', name: '英国客户', note: '', state: 'open', tabId: 2 },
+      ],
+      external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1,
+      profilesRoot: 'D:\\profiles', activeId: 1, navMode: true, hasKey: false, embedding: true,
+    };
+    window.__ls = {}; window.__S = S; window.__menus = []; window.__picks = [];
+    const fn = (name) => (...args) => {
+      if (name === 'popupMenu') { window.__menus.push(args[0]); return Promise.resolve(window.__picks.shift() ?? null); }
+      return Promise.resolve(name === 'state' ? S : null);
+    };
+    window.bt = new Proxy({}, { get: (_, k) => (k === 'then' ? undefined : k === 'on' ? (ch, f) => { window.__ls[ch] = f; } : fn(k)) });
+  });
+  await page.goto('file://' + path.join(UI, 'index.html'));
+  await page.waitForTimeout(400);
+  const nav = (tabId) => page.evaluate((id) => { window.__ls.state({ ...window.__S, activeId: id }); window.__ls.navbar({ tabId: id, url: 'https://web.whatsapp.com/', supported: true, active: true, tabs: [] }); }, tabId);
+  await nav(1);
+  const clock = page.locator('#navClock');
+  assert.equal(await clock.isVisible(), true, '顶栏要有时间');
+  const local = await page.evaluate(() => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Shanghai' }).format(new Date()));
+  assert.equal((await clock.innerText()).replace(/\s+/g, ':'), local, '默认显示本机时间');
+
+  // 浏览器 1 加上纽约，顶栏换成纽约时间
+  await page.evaluate(() => window.__picks.push('add:America/New_York'));
+  await clock.click(); await page.waitForTimeout(100);
+  const menu = await page.evaluate(() => window.__menus.at(-1));
+  assert.ok(menu.some(i => i.id === 'add' && i.sub.some(g => g.sub && g.sub.some(z => z.label === '纽约'))), '菜单里能添加纽约');
+  const ny = await page.evaluate(() => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/New_York' }).format(new Date()));
+  assert.equal((await clock.innerText()).replace(/\s+/g, ':'), ny, '换成纽约时间');
+  assert.match(await clock.getAttribute('title'), /^纽约 /);
+
+  // 菜单列出两个时区，当前显示的打勾，右边有时间
+  await clock.click(); await page.waitForTimeout(100);
+  const m2 = await page.evaluate(() => window.__menus.at(-1));
+  const shown = m2.filter(i => i.id && i.id.startsWith('show:'));
+  assert.deepEqual(shown.map(i => i.id), ['show:', 'show:America/New_York']);
+  assert.equal(shown[1].checked, true); assert.equal(shown[1].label, '纽约'); assert.match(shown[1].hint, /^周. \d\d:\d\d · UTC−[45]$/);
+
+  // 浏览器 2 不受影响，还是本机时间；切回浏览器 1 还是纽约
+  await nav(2);
+  assert.equal((await clock.innerText()).replace(/\s+/g, ':'), local, '另一个浏览器各管各的');
+  await nav(1);
+  assert.equal((await clock.innerText()).replace(/\s+/g, ':'), ny);
+
+  // 隐藏：只剩一个时钟图标；再点能重新显示
+  await page.evaluate(() => window.__picks.push('hide'));
+  await clock.click(); await page.waitForTimeout(100);
+  assert.equal(await clock.locator('svg').count(), 1); assert.equal((await clock.innerText()).trim(), '');
+  await page.evaluate(() => window.__picks.push('hide'));
+  await clock.click(); await page.waitForTimeout(100);
+  assert.equal((await clock.innerText()).replace(/\s+/g, ':'), ny);
+
+  // 移除纽约：回到本机时间
+  await page.evaluate(() => window.__picks.push('del:America/New_York'));
+  await clock.click(); await page.waitForTimeout(100);
+  assert.equal((await clock.innerText()).replace(/\s+/g, ':'), local);
+
+  // 重开指挥舱也记得（按浏览器的稳定编号存）
+  await page.evaluate(() => window.__picks.push('add:Europe/London'));
+  await clock.click(); await page.waitForTimeout(100);
+  await page.reload(); await page.waitForTimeout(400); await nav(1);
+  assert.match(await page.locator('#navClock').getAttribute('title'), /^伦敦 /);
+  await nav(2);
+  assert.match(await page.locator('#navClock').getAttribute('title'), /^本机时间 /);
+
+  if (process.argv[3]) {
+    await nav(1);
+    const r = await page.locator('#nav').boundingBox();
+    await page.screenshot({ path: process.argv[3], clip: { x: r.x + r.width - 260, y: r.y - 6, width: 260, height: r.height + 12 } });
+  }
+  assert.deepEqual(errors, []);
+  console.log('nav-clock: ok');
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
