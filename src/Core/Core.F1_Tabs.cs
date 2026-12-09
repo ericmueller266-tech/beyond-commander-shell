@@ -303,12 +303,29 @@ internal static partial class Core
     }
 
     // R19：Chrome 的窗口左、右、下各带一圈系统边框：摆放时把窗口往左多放出这一圈，再用窗口区域剪掉
+    // 同一种浏览器、同一个缩放比例下量到的边框（左 / 右 / 下）：给还没显示过的新窗口先用
+    static readonly Dictionary<string, (int l, int r, int b)> lastInsets = new();
     static int measureLeftInset(Tab t)
     {
         int l = win32.leftInset(t.hwnd);
+        var eg = win32.edgeInsets(t.hwnd);
+        // 还没显示过的浏览器量不到边框（得到 0），第一次显示后才量到真实值（150% 缩放下 ADS 是 11），窗口要再挪一次：
+        // 看起来就是新打开的窗口切过去时「跳一下」（日志：frame inset ads 0 -> 11，switch ... moves 2）。
+        // 先用同类浏览器上次量到的值，显示后量到的照常更新。
+        string insetKey = t.type + "@" + W.GetDpiForWindow(t.hwnd);
+        bool browser = t.type is "chrome" or "ads" or "bit";
+        if (browser && !lastInsets.ContainsKey(insetKey) && config.navTopH.TryGetValue("inset:" + insetKey + ":l", out int sl) &&
+            config.navTopH.TryGetValue("inset:" + insetKey + ":r", out int sr) && config.navTopH.TryGetValue("inset:" + insetKey + ":b", out int sb))
+            lastInsets[insetKey] = (sl, sr, sb);   // 上次运行量到、存在设置里的（和顶栏高度存在一起）
+        if (browser && l == 0 && eg.r == 0 && eg.b == 0 && t.revealedAt == 0 && lastInsets.TryGetValue(insetKey, out var known)) { l = known.l; eg = (known.r, known.b); }
+        else if (browser && (l != 0 || eg.r != 0 || eg.b != 0) && (!lastInsets.TryGetValue(insetKey, out var had) || had != (l, eg.r, eg.b)))
+        {
+            lastInsets[insetKey] = (l, eg.r, eg.b);
+            config.navTopH["inset:" + insetKey + ":l"] = l; config.navTopH["inset:" + insetKey + ":r"] = eg.r; config.navTopH["inset:" + insetKey + ":b"] = eg.b;
+            saveNav();
+        }
         if (l != 0) win32.lastInL = l;                                  // R20：给还没显示过的浏览器嵌入时参考
         if (l != t.inL) { log("frame inset", t.type, t.inL, "->", l, "dpi", W.GetDpiForWindow(t.hwnd)); t.inL = l; t.clipKey = ""; }
-        var eg = win32.edgeInsets(t.hwnd);
         if (eg.r != t.inR || eg.b != t.inB) { log("frame inset rb", t.type, t.inR + "/" + t.inB, "->", eg.r + "/" + eg.b); t.inR = eg.r; t.inB = eg.b; t.clipKey = ""; }
         return l;
     }
