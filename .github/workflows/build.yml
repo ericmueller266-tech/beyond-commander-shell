@@ -96,7 +96,9 @@ jobs:
       - name: Translation settings merge across pages
         run: node tests/settings-merge.cjs
       - name: New WhatsApp message ids (voice transcription, customer number)
-        run: node tests/e2e/wa-bare-ids.cjs payload/resources/app/patch/inject
+        run: |
+          node tests/e2e/wa-bare-ids.cjs payload/resources/app/patch/inject
+          node tests/e2e/wa-media-check.cjs payload/resources/app/patch/background
       - name: Page notifications go to the commander
         run: node tests/e2e/page-notify.cjs payload/resources/app/patch/inject
 

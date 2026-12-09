@@ -37,6 +37,11 @@ module.exports = function waBareIds(patch) {
     ["if(typeof owner==='string'&&/^(true|false)_/.test(owner)&&owner!==messageId)return;",
      "if(typeof owner==='string'&&/^(true|false)_/.test(owner)&&owner!==messageId&&!owner.endsWith('_'+messageId))return;"],
     ["||!/^(true|false)_/.test(message.messageId)||", "||!" + ID_OK + ".test(message.messageId)||"],
+    // 「这条消息还有没有语音 / 视频」也要认新版结构：没认出来就会误报「原语音消息已删除或不可用，已隐藏转写结果」（视频消息全中）
+    [`[data-icon="msg-video"],[data-icon="video-download"]';`,
+     `[data-icon="msg-video"],[data-icon="video-download"],[data-testid="video-content"],[data-testid="ptt_audio_body"]';`],
+    ["return hasVoice?{ok:true,messageId}:{ok:false,error:'原语音消息已删除或不可用，已隐藏转写结果'};",
+     "return hasVoice?{ok:true,messageId}:{ok:false,error:isVideo?'原视频消息已删除或不可用，已隐藏转写结果':'原语音消息已删除或不可用，已隐藏转写结果'};"],
   ]);
   edit(path.join(cs, 'bt-contact-key.js'), [
     ["function fromEvidence(messageIds, headerLinks, aliases) {\n  const { cus, lid, grp } = parse(messageIds);",
