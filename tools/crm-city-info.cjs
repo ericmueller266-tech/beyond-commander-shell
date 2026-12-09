@@ -29,14 +29,19 @@ const HELPERS = `
     async function crmCityInfo(city) {
         const k = city.toLowerCase(), hit = crmCityCache.get(k);
         if (hit && Date.now() - hit.at < 30 * 60 * 1000) return hit.v;
-        const geo = (await crmJson('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(city) + '&count=1&language=zh'))?.results?.[0];
+        // 中文地名用来显示，英文地名用来搜新闻（以前拿“麻薩諸塞州”这种中文名去搜英文新闻，总是“没有找到”）
+        const [zh, en] = await Promise.all([
+            crmJson('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(city) + '&count=1&language=zh'),
+            crmJson('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(city) + '&count=1&language=en')]);
+        const geo = zh?.results?.[0], geoEn = en?.results?.[0] || geo;
         if (!geo) return null;
         const lat = geo.latitude, lon = geo.longitude, v = { place: [geo.name, geo.admin1, geo.country].filter(Boolean).join('，'), tz: geo.timezone || '', us: geo.country_code === 'US', lat, lon };
         const [wx, quakes, alerts, rss] = await Promise.all([
             crmJson('https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon + '&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_gusts_10m_max&forecast_days=3&timezone=auto'),
             crmJson('https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=' + lat + '&longitude=' + lon + '&maxradiuskm=300&minmagnitude=4&orderby=time&limit=5&starttime=' + new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)),
             v.us ? crmJson('https://api.weather.gov/alerts/active?point=' + lat.toFixed(4) + ',' + lon.toFixed(4), { 'User-Agent': 'BeyondCommander (follow-up panel)', Accept: 'application/geo+json' }) : Promise.resolve(null),
-            crmGet('https://news.google.com/rss/search?q=' + encodeURIComponent('"' + geo.name + '"' + (geo.admin1 ? ' ' + geo.admin1 : '') + ' when:7d') + '&hl=en-US&gl=US&ceid=US:en'),
+            // 当地的大事都要（事故、治安、政策、灾害……）：只按城市名搜最近 7 天，不限类别
+            crmGet('https://news.google.com/rss/search?q=' + encodeURIComponent('"' + geoEn.name + '"' + (geoEn.admin1 && geoEn.admin1 !== geoEn.name ? ' ' + geoEn.admin1 : '') + ' when:7d') + '&hl=en-US&gl=US&ceid=US:en'),
         ]);
         if (wx?.current) v.weather = { temp: wx.current.temperature_2m, desc: weatherCodeToText(wx.current.weather_code) };
         const d = wx?.daily;
@@ -61,7 +66,7 @@ const HELPERS = `
         if (rss) {
             try {
                 const doc = new DOMParser().parseFromString(rss, 'text/xml');
-                v.news = [...doc.querySelectorAll('item')].slice(0, 6).map(it => ({ title: it.querySelector('title')?.textContent || '', link: it.querySelector('link')?.textContent || '',
+                v.news = [...doc.querySelectorAll('item')].slice(0, 8).map(it => ({ title: it.querySelector('title')?.textContent || '', link: it.querySelector('link')?.textContent || '',
                     source: it.querySelector('source')?.textContent || '', time: Date.parse(it.querySelector('pubDate')?.textContent || '') || 0 }))
                     .filter(n => n.title && /^https:\\/\\//.test(n.link));
             } catch { }

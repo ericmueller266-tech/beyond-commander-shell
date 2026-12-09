@@ -625,7 +625,15 @@ internal static partial class Core
             navSoon(); return new { ok = true };
         }
         if (kind == "extensions")
-            return (await navExtensions(t, conn)).Select(e => new { e.id, e.name, e.popup }).ToList();
+            return (await navExtensions(t, conn)).Select(e => new { e.id, e.name, e.popup, e.off }).ToList();
+        if (kind == "extManage")
+        {
+            // 打开 chrome://extensions（开 / 关扩展都在这里）
+            var r = await conn.Send("Target.createTarget", new { url = "chrome://extensions/" }, 6000);
+            string tid = J.Str(J.Get(r, "targetId"));
+            if (!string.IsNullOrEmpty(tid)) { t.navActive = tid; t.navCheckAt = Now; try { await conn.Send("Target.activateTarget", new { targetId = tid }, 4000); } catch { } }
+            navBack2Page(t); return true;
+        }
         if (kind == "extOpen")
             return await navExtensionOpen(t, conn, J.Str(J.Get(arg, "id")), J.Str(J.Get(arg, "popup")));
         string target = t.navActive;
