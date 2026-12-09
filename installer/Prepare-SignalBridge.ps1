@@ -52,7 +52,10 @@ try {
         if ($LASTEXITCODE) { throw 'Signal input and unread patch does not match source bundle' }
         node (Join-Path $PSScriptRoot '../tools/prepare-workspace-ui.cjs') signal $app
         if ($LASTEXITCODE) { throw 'Signal toolbox update failed' }
-        foreach ($obsolete in 'src/device-name-guard.js','src/device-policy.json','src/test-device-policy.ps1','test/device-name-guard.test.mjs') {
+        # 网页桥原作者开发时用的启动脚本（重启 Signal 带调试端口、开机自启、start.bat），指挥舱从来不用（Signal 由账号面板自己启动）。
+        # 火绒把 launch-signal.ps1 报成「下载者木马 PS.NetLoader」（结束进程 + 隐藏启动带调试端口 + 联网请求），不随安装包带给客户
+        foreach ($obsolete in 'src/device-name-guard.js','src/device-policy.json','src/test-device-policy.ps1','test/device-name-guard.test.mjs',
+                              'scripts/launch-signal.ps1','scripts/autostart.ps1','scripts/install-autostart.ps1','install-autostart.bat','start.bat') {
             Remove-Item -LiteralPath (Join-Path $app $obsolete)
         }
         node --test test/attachment-writer.test.mjs test/chat-time-media30.test.mjs test/workspace-media29.test.mjs test/translation-failures.test.mjs test/translation-accuracy.test.mjs test/hymt-media34.test.mjs test/translation-deadline.test.mjs test/message-kinds-media44.test.mjs test/native-compat.test.mjs test/read-quotes.test.mjs test/adult-gif-search-media44.test.mjs test/adult-gif-sources-r6.test.mjs test/adult-gif-service.test.mjs test/chat-split.test.mjs
