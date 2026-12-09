@@ -3,9 +3,12 @@ name: build
 on:
   push:
     branches: [ main ]
+    # 只改说明文档（README 等 .md）不重新打包，省构建时长
+    paths-ignore: [ '**.md' ]
   # 合进正式分支之前先完整编一遍、跑全部测试（不发布）：修复分支上的问题在合并前就能发现
   pull_request:
     branches: [ main, migration/full-stability-installer ]
+    paths-ignore: [ '**.md' ]
   workflow_dispatch:
 
 # 编好的安装包发到仓库的 Releases（不占 Actions 的存储额度）

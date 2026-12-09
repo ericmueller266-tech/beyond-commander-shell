@@ -1,51 +1,51 @@
-# 出海指挥舱 · C# 版外壳
+# 出海指挥舱
 
-指挥舱外壳从 Electron 改用 C# / .NET 8（WinForms + WebView2）重写。**只重写外壳**：
-界面（`resources\app\ui`）、翻译补丁（`resources\app\patch`）、Signal 网页桥（`Signal-web`）原样沿用，一个字不改。
+一个窗口管理多个出海聊天账号的 Windows 桌面程序。把谷歌 Chrome 分身、AdsPower、比特浏览器的窗口直接嵌进指挥舱，
+在聊天网页里加上翻译、发送前检查、客户跟进等功能。
 
-## 现在的状态
+## 能做什么
 
-- Electron 版 `main.js`（5731 行）和它用到的模块已经**全部搬完**，在 GitHub Actions（Windows）上**编译通过**。
-- **还没在真机上跑过**：接下来照着日志一项一项调。
-- 设置 → 版本 里显示 `R67 C#版`，一眼能分清现在开的是哪个版本。
+- **多账号集中管理**：左侧列出所有账号，一键切换；支持谷歌 Chrome 分身、AdsPower、比特浏览器环境，浏览器窗口直接嵌在指挥舱里，跟着移动、缩放。
+- **接入的网站**：WhatsApp、Messenger、Facebook、Instagram、Google Voice、TextNow、Snapchat、POF，以及 Signal（本机网页桥，账号不托管到别人的服务器）。
+- **翻译**
+  - 气泡翻译：对方发来的外文自动翻成中文显示在气泡下面。
+  - 输入框翻译：打中文，按回车翻成外文写进输入框，核对后再发。
+  - 通道可选：微软、谷歌免费通道，本机离线的腾讯混元（Hy-MT2，8 位模型），或填自己的 AI API 密钥（想要更好的翻译效果，推荐用 AI）。
+  - 翻错了可以「修正并记住」，以后同样的话按你改的翻。
+- **发送前检查**：输入框里还有中文、译文没核对时拦下来，防止把中文误发给外国客户。
+- **客户跟进**：给联系人记备注、标签、跟进状态，按手机号认人，换设备、换名字也对得上。
+- **语音 / 视频转写**：WhatsApp 等网站的语音和视频可以转成文字再翻译（先播放一下让它加载，再点「转写」）。
+- **统一通知**：各网页的新消息由指挥舱在右下角弹出，点一下跳到对应的账号窗口。
+- **顶栏时间**：每个浏览器可以单独设置显示哪个时区，点开看其他时区。
+- **个性化**：壁纸、浅色 / 深色主题、自定义桌面快捷方式的图标和名字，桌宠。
+- **电脑排查**：一键检查启动项、外网连接、远程控制软件等，生成报告。
 
-## Signal 网页桥
+## 安装
 
-点击左下角或首页右上角的「Signal 在线」直接进入账号管理。新账号点「添加账号并扫码」，用手机关联；已有账号点「打开聊天」，系统会按需启动。每个运行账号有独立的网页桥托盘图标，右下角编号和账号卡片一致，悬停查看备注，单击进入对应聊天。官方 Signal 的托盘图标可能同时显示。首次使用可在控制面板查看「Signal 使用引导」。
+在仓库的 **Releases** 下载最新的 `BeyondCommander-Setup.exe`（标着 Latest 的那个），双击安装。
 
-## 安装包
+- 需要 Windows 10 / 11 64 位，以及微软 Edge WebView2 运行库（Windows 11 自带，Windows 10 一般也有；没有的话启动时会提示）。
+- 默认装到 `%LOCALAPPDATA%\Programs\BeyondCommander`，可以改；不需要管理员权限。
+- 第一次打开需要授权：把激活页上的机器码发给卖家，拿到授权码粘贴进去。
+- 升级：直接装新版，会装回原来的位置，设置、分身、客户跟进都保留。
+- 卸载：开始菜单「卸载出海指挥舱」，或 Windows 设置 → 应用。你的资料（设置、分身、客户跟进、备份、日志）默认保留，问过你才删。
+- 程序没有数字签名，第一次运行时 Windows 或杀毒软件可能提醒「未知发布者」，选择「仍要运行」或把安装目录加进信任区即可。
 
-仓库的 **Releases** 里有编好的安装包 `BeyondCommander-Setup.exe`（每次推到 main 自动编一次，最新的那个标着 Latest）。
-标准的 Windows 安装程序（Inno Setup）：向导、卸载程序、登记到“应用和功能”，里面是全部文件（主程序、界面、翻译补丁、Signal 网页桥）。
+## 使用小提示
 
-- 默认装到 `%LOCALAPPDATA%\Programs\BeyondCommander`（通常为 `C:\Users\你的用户名\AppData\Local\Programs\BeyondCommander`），可以改；不要管理员权限。
-- 电脑上原来装过指挥舱的（旧版不是用安装包装的），会通过桌面 / 开始菜单的快捷方式找到原来的文件夹，默认装在原地：保留设置、分身、客户跟进，只换程序；旧版主程序改名成 `出海指挥舱-旧版.exe` 留作备用。
-- 用这个安装包装过以后再装新版：自动装回原来的位置。
-- 指挥舱开着时，安装 / 卸载会先请你关掉它（照“只开一个”用的同一个名字认）。
-- 卸载：开始菜单“卸载出海指挥舱”或 Windows 设置 → 应用。程序文件照常删；你的资料（设置、分身、客户跟进、备份、日志）默认留着，问过你才删，而且只删指挥舱自己的那几样。
-- 同一个文件夹里不能同时开两个指挥舱（会抢同一份设置和浏览器资料）：新版发现另一个在跑会提示后退出。
-- 出了问题：设置 → 导出诊断包，或者把安装文件夹里的 `commander.log` 发过来。
-- 任务管理器里会看到两个“出海指挥舱”：一个是主程序，另一个是**守护小进程**（同一个 exe 带 `--guard` 启动）。它跑全局鼠标钩子（浏览器标题栏拖动联动），
-  并守着嵌进来的浏览器窗口：指挥舱万一崩溃 / 被结束，它把浏览器恢复成普通的带标题栏的窗口，不会留下没顶栏、拖不动的浏览器。
-- 上次没正常退出的话，下次打开会在 `commander.log` 里记下，并把 Windows 事件日志里上次的崩溃 / 卡死原因抄进来（`previous run crash record`）。
+- 任务管理器里会看到两个「出海指挥舱」：一个是主程序，另一个是守护小进程。指挥舱万一意外退出，它会把嵌进来的浏览器恢复成普通窗口，不会留下拖不动、关不掉的窗口。
+- 遇到问题：设置 → 导出诊断包；网页上的问题可以在翻译设置里点「导出错误日志」「导出页面结构」，把文件发给客服。
 
-需要：Windows 10 / 11 64 位；微软 Edge WebView2 运行库（Windows 11 自带，Windows 10 一般也装了；没有的话启动时会提示）。
+## 开发
 
-## 怎么编出来的
+- `main` 分支：源代码。主程序是 C# / .NET 8（WinForms + WebView2），`BeyondShell.csproj`；源码在 `src/`。
+- `payload` 分支：装进安装包的界面、网页补丁和 Signal 网页桥；构建时由 `tools/` 下的脚本在它上面做修改。
+- `installer/`：Inno Setup 6 安装程序脚本和安装、升级时用的辅助脚本。
+- `tests/`：单元测试和界面 / 网页测试。
+- `.github/workflows/build.yml`：在 GitHub Actions 上编译主程序、跑全部测试、打安装包；合并到 `main` 后自动发布到 Releases。
 
-- `main` 分支：源代码。`BeyondShell.csproj` 是主程序；`installer/BeyondCommander.iss` 是安装程序脚本（Inno Setup 6），`installer/lang/` 是中文界面的备用文字。
-- `migration/full-stability-installer`：迁移验收分支；推送后同样触发 GitHub Actions 构建，安装包发布到 Releases。
-- `payload` 分支：装进安装包的现成文件（界面、翻译补丁、Signal 网页桥），不含任何用户数据。
-- `.github/workflows/build.yml`：在 Windows 上编主程序（自带运行时的单文件 exe），和 payload 一起交给 Inno Setup 打成安装包，发到 Releases。
-
-装了 .NET 8 SDK 的 Windows 上也可以只编主程序：
+装了 .NET 8 SDK 的 Windows 上可以只编主程序：
 
 ```
 dotnet publish BeyondShell.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishReadyToRun=true -o publish
 ```
-
-## 代码怎么对照
-
-`main.js` 搬成 `static partial class Core`（`src\Core\Core.*.cs`），函数名、变量名照原样（camelCase），方便逐段对照；
-各模块搬到 `src\Modules`。逐段对照表见 [PORTING.md](PORTING.md)。
-
