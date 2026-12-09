@@ -42,7 +42,8 @@ const RESIZE = `
 `;
 const CSS = `
 /* 左侧联系人栏拖动改宽度 */
-#app > .sidebar { position: relative; }
+/* 只在宽窗口生效：窄窗口（≤760 像素）时联系人栏是左边滑出来的抽屉（position: fixed），不能改成 relative，否则会占住左边一大块空白 */
+@media (min-width: 761px) { #app > .sidebar { position: relative; } }
 .bt-side-resize { position: absolute; top: 0; right: -3px; width: 7px; height: 100%; cursor: col-resize; z-index: 20; }
 .bt-side-resize:hover, body.bt-side-resizing .bt-side-resize { background: color-mix(in srgb, var(--accent, #2f6fed) 35%, transparent); }
 body.bt-side-resizing { cursor: col-resize; user-select: none; }
