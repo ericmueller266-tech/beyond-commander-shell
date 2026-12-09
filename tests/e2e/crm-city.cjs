@@ -7,9 +7,11 @@ const CRM = 'gm:crm:wa-crm-data';
 const json = (url, v, type = 'application/json') => ({ status: 200, statusText: 'OK', headers: { 'content-type': type }, url, body: Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64') });
 (async () => {
   Object.assign(store, { [CRM]: { 'msgr:42': { name: 'Dan', city: 'Houston', siteLabel: 'Dan', records: [] } } });
-  const asked = [];
+  const asked = []; let newsQuery = '';
   hooks.fetch = async d => {
     const u = d.url; asked.push(new URL(u).host + (d.headers?.['user-agent'] ? ' UA' : ''));
+    if (u.includes('geocoding-api') && u.includes('language=zh')) return json(u, { results: [{ name: '休斯敦', admin1: '得克萨斯州', country: '美国', country_code: 'US', latitude: 29.76, longitude: -95.36, timezone: 'America/Chicago' }] });
+    if (u.includes('news.google.com')) newsQuery = new URL(u).searchParams.get('q');
     if (u.includes('geocoding-api')) return json(u, { results: [{ name: 'Houston', admin1: 'Texas', country: 'United States', country_code: 'US', latitude: 29.76, longitude: -95.36, timezone: 'America/Chicago' }] });
     if (u.includes('api.open-meteo.com')) return json(u, { current: { temperature_2m: 31, weather_code: 2 }, daily: { time: ['2026-12-08', '2026-12-09', '2026-12-10'], weather_code: [2, 95, 3], temperature_2m_max: [32, 33, 30], temperature_2m_min: [22, 23, 21], precipitation_sum: [0, 60, 0], snowfall_sum: [0, 0, 0], wind_gusts_10m_max: [20, 30, 20] } });
     if (u.includes('earthquake.usgs.gov')) return json(u, { features: [{ properties: { mag: 4.6, place: '50 km W of Somewhere, TX', time: Date.now() - 3600e3, url: 'https://earthquake.usgs.gov/earthquakes/eventpage/x' }, geometry: { coordinates: [-95.9, 29.8, 10] } }] });
@@ -33,7 +35,8 @@ const json = (url, v, type = 'application/json') => ({ status: 200, statusText: 
   const box = page.locator('#wa-crm-body .crm-city');
   await box.getByText('当地新闻').waitFor({ timeout: 8000 });
   const text = await box.textContent();
-  assert.match(text, /Houston，Texas，United States/);
+  assert.match(text, /休斯敦，得克萨斯州，美国/, 'place shown in Chinese');
+  assert.equal(newsQuery, '"Houston" Texas when:7d', 'news searched with English names');
   assert.match(text, /Flash Flood Warning/, 'US official alert');
   assert.match(text, /4\.6 级/, 'earthquake');
   assert.match(text, /Houston opens new port terminal — Houston Chronicle/, 'news headline');
