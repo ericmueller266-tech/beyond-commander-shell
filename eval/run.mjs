@@ -24,8 +24,10 @@ const channel = arg("channel"),
   pid = Number(arg("pid", "0")) || 0,
   limit = Number(arg("limit", "0")) || 0,
   pace = Number(arg("pace", channel === "hymt" ? "0" : "700"));
-if (!["hymt", "edge", "google"].includes(channel) || !["before", "after", "auto", "repeat"].includes(version) ||
-    (version === "auto" && channel !== "edge") || (version === "repeat" && channel !== "hymt")) {
+// v-xxx 只用于混元：产品里现在的代码（同 after），用来比较不同的模型精度 / 采样温度（见 .github/workflows/hymt-variants.yml）
+const variant = /^v-[a-z0-9]+$/.test(version);
+if (!["hymt", "edge", "google"].includes(channel) || (!variant && !["before", "after", "auto", "repeat"].includes(version)) ||
+    (version === "auto" && channel !== "edge") || ((version === "repeat" || variant) && channel !== "hymt")) {
   console.error("usage: --channel hymt|edge|google --version before|after (|auto for edge, |repeat for hymt)");
   process.exit(2);
 }
@@ -60,7 +62,10 @@ function procSample() {
   }
 }
 
+// HY_TEMP：覆盖混元请求里的 temperature（比较采样温度用）
+const hyTemp = process.env.HY_TEMP ? Number(process.env.HY_TEMP) : null;
 async function post(url, body, timeoutMs, headers = {}) {
+  if (hyTemp !== null && Number.isFinite(hyTemp) && body && typeof body === "object" && "temperature" in body) body = { ...body, temperature: hyTemp };
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...headers },
@@ -161,7 +166,7 @@ async function google(it) {
   return { out: out.trim(), error: out.trim() ? "" : "空结果", query: query.replace(/&q=.*/, "") };
 }
 
-const run = { hymt: version === "before" ? hymtBefore : hymtAfter, edge, google }[channel];
+const run = { hymt: version === "before" ? hymtBefore : hymtAfter, edge, google }[channel];   // v-xxx 也走 hymtAfter
 console.log(`[${channel} ${version}] shard ${shard}/${shards}: ${items.length} items (${done.size} already done), core ${core.VERSION}`);
 const start = procSample();
 let n = 0,
