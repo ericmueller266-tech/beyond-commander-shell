@@ -64,7 +64,7 @@ internal static partial class Core
             if (type == "chrome")
             {
                 if (!await waitProcessExit(pid, 12000) && await chromePidForProfile(dir) != 0) throw new Exception("指挥舱里的这个分身还没关干净，请稍等几秒再试。");
-                Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { "--user-data-dir=" + dir, "--restore-last-session", "--no-first-run", "--no-default-browser-check" } })?.Dispose();
+                Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { "--user-data-dir=" + dir, "--profile-directory=" + lastProfileDir(dir), "--restore-last-session", "--no-first-run", "--no-default-browser-check" } })?.Dispose();
             }
             else if (type == "ads")
             {

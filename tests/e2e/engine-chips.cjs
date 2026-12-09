@@ -14,22 +14,24 @@ const UI = path.resolve(process.argv[2]);
         sidebarOrder: [], theme: 'light', layoutEpoch: 1, profilesRoot: 'D:\\p', activeId: null, embedding: true, hasKey: false, bitUrl: '127.0.0.1:54345' };
       window.__calls = [];
       const impl = { state: async () => S, setKey: async k => { window.__calls.push(['setKey', k]); return true; },
-        setBitConfig: async v => { window.__calls.push(['setBitConfig', v]); return true; } };
+        setBitConfig: async v => { window.__calls.push(['setBitConfig', v]); return true; },
+        setAdsConfig: async v => { window.__calls.push(['setAdsConfig', v]); return true; } };
       window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? () => {} : impl[k] || (() => Promise.resolve(null)) });
     });
     await page.goto('file://' + path.join(UI, 'index.html'));
     await page.evaluate(() => document.querySelector('.splash')?.remove());
     const engines = page.locator('#engines');
     await engines.getByRole('button', { name: /AdsPower/ }).click();
+    await page.getByLabel('本地接口地址').fill('50326');   // AdsPower 也能填本地接口端口（以前只有 Key）
     await page.getByRole('textbox', { name: 'API Key' }).fill('ads-key-123');
-    await page.getByRole('button', { name: '保存' }).click();
+    await page.getByRole('button', { name: '保存并连接' }).click();
     await page.locator('#modalRoot').waitFor({ state: 'hidden' });
     await engines.getByRole('button', { name: /比特浏览器/ }).click();
     await page.getByLabel('本地接口地址').fill('127.0.0.1:54346');
     await page.getByRole('button', { name: '保存并连接' }).click();
     await page.locator('#modalRoot').waitFor({ state: 'hidden' });
     const calls = await page.evaluate(() => window.__calls);
-    assert.deepEqual(calls[0], ['setKey', 'ads-key-123']);
+    assert.deepEqual(calls[0], ['setAdsConfig', { url: '50326', key: 'ads-key-123' }]);
     assert.equal(calls[1][0], 'setBitConfig'); assert.equal(calls[1][1].url, '127.0.0.1:54346');
     assert.match(await engines.getByRole('button', { name: /AdsPower/ }).getAttribute('title'), /填写 API Key/);
     assert.deepEqual(errors, []);

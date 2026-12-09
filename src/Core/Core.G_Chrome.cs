@@ -18,6 +18,23 @@ internal static partial class Core
 
     static bool isBlankUrl(string u) => string.IsNullOrEmpty(u) || u == "about:blank" || Regex.IsMatch(u, @"^chrome://(newtab|new-tab-page)/?$", RegexOptions.IgnoreCase) || Regex.IsMatch(u, "^chrome-search://", RegexOptions.IgnoreCase);
 
+    // 分身里用 Chrome 自己的「添加」建过几个个人资料、又开着「启动时显示」时，单独打开 Chrome 会先弹「谁在使用 Chrome?」。
+    // 释放成独立窗口、普通模式打开时直接指定上次用的那个（Local State 里的 profile.last_used，读不到就用 Default）
+    static string lastProfileDir(string dir)
+    {
+        try
+        {
+            string file = Path.Combine(dir, "Local State");
+            if (File.Exists(file))
+            {
+                string last = J.Str(J.At(System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file)), "profile", "last_used")) ?? "";
+                if (last != "" && last.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && Directory.Exists(Path.Combine(dir, last))) return last;
+            }
+        }
+        catch (Exception e) { log("chrome last profile", e.Message); }
+        return "Default";
+    }
+
     // 找正在用这个分身文件夹的 Chrome 主进程（看命令行里的 --user-data-dir）
     static async Task<uint> chromePidForProfile(string dir)
     {
@@ -93,7 +110,7 @@ internal static partial class Core
         }
         if (!ordinary) writeChromeScheme(dir);
         string executable = engines.chrome;
-        var args = ordinary ? new List<string> { $"--user-data-dir={dir}" }.Concat(opts.quiet ? new[] { "--start-minimized" } : Array.Empty<string>()).ToList() : new List<string>();
+        var args = ordinary ? new List<string> { $"--user-data-dir={dir}", "--profile-directory=" + lastProfileDir(dir) }.Concat(opts.quiet ? new[] { "--start-minimized" } : Array.Empty<string>()).ToList() : new List<string>();
         if (!ordinary)
         {
             if (opts.quiet) args.Add("--start-minimized");
