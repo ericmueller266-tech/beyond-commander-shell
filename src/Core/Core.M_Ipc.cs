@@ -238,6 +238,33 @@ internal static partial class Core
             toast(mode == "keep" ? "这个窗口切走也保持全速。" : mode == "deep" ? "这个窗口在后台会暂停网页脚本，可能暂停实时消息；切回后立即恢复。" : "这个窗口切走 15 秒后自动省电，消息照常收。", "ok");
             return true;
         });
+        // 绿色模式（只多开）：{ global: bool } 全局开关；{ key, value: true / false / null } 单个窗口例外（null = 跟随全局）
+        h("setGreenMode", a =>
+        {
+            var o = a[0] as JsonObject ?? new JsonObject();
+            string msg = null;
+            if (J.Has(o, "global"))
+            {
+                bool on = J.IsTrue(J.Get(o, "global"));
+                config.extra["greenMode"] = on;
+                msg = on ? "绿色模式已开启：浏览器网页里不再放指挥舱的任何功能（单独设置过的窗口除外），已打开的网页会刷新一次。"
+                         : "绿色模式已关闭：翻译、发送前检查等功能恢复（单独设置过的窗口除外），已打开的网页会刷新一次。";
+            }
+            if (J.IsStr(J.Get(o, "key")))
+            {
+                string key = J.Str(J.Get(o, "key"));
+                if (!isWsKey(key)) throw new Exception("设置无效。");
+                var ov = J.Get(config.extra, "greenOverrides")?.DeepClone() as JsonObject ?? new JsonObject();
+                var v = J.Get(o, "value");
+                if (J.IsTrue(v) || J.IsFalse(v)) ov[key] = J.IsTrue(v); else ov.Remove(key);
+                config.extra["greenOverrides"] = ov;
+                msg = greenFor(key) ? "这个窗口已改为绿色模式（只多开，不放指挥舱功能），网页会刷新一次。" : "这个窗口已恢复指挥舱功能（翻译、发送前检查等），网页会刷新一次。";
+            }
+            saveConfig(); push();
+            Js.Fire(Js.Catch(applyGreen(), e => log("green mode", e.Message)));
+            if (msg != null) toast(msg);
+            return true;
+        });
         // R56：右键“随指挥舱启动”
         h("setAutoLaunch", a =>
         {
