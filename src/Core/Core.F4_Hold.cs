@@ -51,8 +51,13 @@ internal static partial class Core
     {
         var conn = t.cdp ?? t.pipe; if (conn == null) return "waiting";
         var pages = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"))
-            .Where(x => J.Str(J.Get(x, "type")) == "page" && J.S(x, "url").StartsWith("https://beyond-commander.invalid/", StringComparison.OrdinalIgnoreCase)).ToList();
+            .Where(x => J.Str(J.Get(x, "type")) == "page" && (J.S(x, "url").StartsWith("https://beyond-commander.invalid/", StringComparison.OrdinalIgnoreCase) ||
+                // 打不开的工作台：有的 Chrome 版本地址报成 chrome-error://，标题是网址 beyond-commander.invalid
+                (J.S(x, "url").StartsWith("chrome-error:", StringComparison.OrdinalIgnoreCase) && J.S(x, "title").Contains("beyond-commander.invalid", StringComparison.OrdinalIgnoreCase)))).ToList();
         if (pages.Count == 0) return "none";
+        // 每个工作台网页都看一遍：浏览器刚启动、指挥舱还没接管请求时就开始加载的那个会停在“无法访问此网站”，
+        // 指挥舱随后又开了一个好的。以前只要有一个好的就算准备好，露出来的却正是打不开的那个（截图：DNS_PROBE_FINISHED_NXDOMAIN）
+        var ready = new List<string>(); var failed = new List<string>();
         foreach (var x in pages)
         {
             string tid = J.S(x, "targetId");
@@ -62,13 +67,22 @@ internal static partial class Core
                 returnByValue = true
             }, 2000);
             string state = J.Str(J.At(r, "result", "value"));
-            if (state == "ready") return "ready";
-            if (state == "error" && Now - since > 1500 && Now - t.workbenchHealAt > 3000)
-            {
-                t.workbenchHealAt = Now;
-                log("reveal hold", "workbench failed to load, reloading", t.type);
-                try { await navCall(conn, tid, "Page.reload", new { }, 4000); } catch { }
-            }
+            if (state == "ready") ready.Add(tid); else if (state == "error") failed.Add(tid);
+        }
+        if (failed.Count == 0) return ready.Count > 0 ? "ready" : "waiting";
+        if (ready.Count > 0)
+        {
+            // 已经有好的工作台：打不开的那个是多出来的，关掉，切到好的那个
+            log("reveal hold", "closing failed duplicate workbench", t.type, failed.Count);
+            foreach (var tid in failed) await Js.Catch(conn.Send("Target.closeTarget", new { targetId = tid }, 3000));
+            await Js.Catch(conn.Send("Target.activateTarget", new { targetId = ready[0] }, 3000));
+            return "waiting";   // 下一轮再确认
+        }
+        if (Now - since > 1500 && Now - t.workbenchHealAt > 3000)
+        {
+            t.workbenchHealAt = Now;
+            log("reveal hold", "workbench failed to load, reloading", t.type);
+            foreach (var tid in failed) { try { await navCall(conn, tid, "Page.reload", new { }, 4000); } catch { } }
         }
         return "waiting";
     }
