@@ -104,6 +104,9 @@ const CSS = `
 .modal .setrow select:focus { outline: none; border-color: var(--ds-accent, var(--tide)); box-shadow: var(--ds-ring, none); }
 .modal .setrow input[type=checkbox]:not(:checked) { background: var(--ds-line-strong, #c9ced6); }
 @media (max-width: 680px) { .settings2 { grid-template-columns: 1fr; } .set-nav { position: static; flex-direction: row; flex-wrap: wrap; } .set-search { flex: 1 0 100%; } }
+/* ---------- 左侧栏变窄时底部按钮放不下：先缩小一点，还放不下就换行（以前最右边的“设置”会被挤到看不见） */
+.side .side-foot .tools { flex-wrap: wrap; row-gap: 4px; }
+.side .side-foot .tools .tool.icon { flex: 0 1 31px; min-width: 26px; }
 /* ---------- 流畅模式：不用毛玻璃和背景动画（和兼容显示模式一样的画法，但界面照常用显卡） */
 body.g-smooth { --g-blur: none; }
 body.g-smooth *, body.g-smooth *::before, body.g-smooth *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
