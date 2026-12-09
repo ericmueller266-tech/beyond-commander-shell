@@ -112,7 +112,7 @@ function Resume {
     $panelHash = (Get-FileHash -LiteralPath $panel -Algorithm SHA256).Hash
     $existing = @(Find-Panel)
     if (!$existing.Count) {
-        $process = Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList ('-STA -NoProfile -ExecutionPolicy Bypass -File "'+$panel+'" -SkipAutoStart') -WorkingDirectory $Directory -WindowStyle Hidden -PassThru
+        $process = Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList ('-STA -NoProfile -ExecutionPolicy RemoteSigned -File "'+$panel+'" -SkipAutoStart') -WorkingDirectory $Directory -WindowStyle Hidden -PassThru
     }
     $deadline = [DateTime]::UtcNow.AddMinutes(2)
     do {

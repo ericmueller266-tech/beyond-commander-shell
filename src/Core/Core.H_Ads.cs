@@ -185,10 +185,21 @@ internal static partial class Core
             }
         }
         // 兜底：按命令行找：--user-data-dir 路径里有一段正好是环境编号（或“编号_后缀”）；找到不止一个进程就不认
-        string id = (p.userId ?? "").Replace("'", "''");
-        string ps = $"$id='{id}'\nGet-CimInstance Win32_Process -Filter \"Name='SunBrowser.exe'\" | Where-Object {{ $_.CommandLine -notlike '*--type=*' -and $_.CommandLine -match '--user-data-dir=(?:\"([^\"]+)\"|(\\S+))' -and (($seg = ($Matches[1] + $Matches[2]) -split '[\\\\/]') -contains $id -or ($seg | Where-Object {{ $_ -like \"${{id}}_*\" }})) }} | ForEach-Object {{ $_.ProcessId }}";
-        string outp = await run("powershell.exe", new[] { "-NoProfile", "-Command", ps }, 4000);
-        var pids = new HashSet<uint>(Regex.Split(outp, "\r?\n").Select(s => s.Trim()).Where(s => Regex.IsMatch(s, @"^\d+$")).Select(uint.Parse).Where(n => n > 0));
+        // 直接读进程命令行，不再开 PowerShell（规则和以前一样）
+        string id = p.userId ?? "";
+        var pids = new HashSet<uint>();
+        if (id != "")
+            await Task.Run(() =>
+            {
+                var dirArg = new Regex("--user-data-dir=(?:\"([^\"]+)\"|(\\S+))", RegexOptions.IgnoreCase);
+                foreach (var (pid, cmd) in W.CommandLines("SunBrowser.exe"))
+                {
+                    if (cmd.Contains("--type=", StringComparison.OrdinalIgnoreCase)) continue;
+                    var m = dirArg.Match(cmd); if (!m.Success) continue;
+                    var seg = (m.Groups[1].Value + m.Groups[2].Value).Split('\\', '/');
+                    if (seg.Any(x => x.Equals(id, StringComparison.OrdinalIgnoreCase) || x.StartsWith(id + "_", StringComparison.OrdinalIgnoreCase))) pids.Add(pid);
+                }
+            });
         return pids.Count == 1 ? pids.First() : 0;
     }
 

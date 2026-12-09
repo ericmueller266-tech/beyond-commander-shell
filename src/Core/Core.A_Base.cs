@@ -70,6 +70,20 @@ internal static partial class Core
         catch (Exception e) { log("clipboard", e.Message); return false; }
     }
 
+    // 运行指挥舱自带的 PowerShell 脚本：执行策略用 RemoteSigned（本机自己的脚本照常能跑），
+    // 不用杀毒软件最警惕的「Bypass + 隐藏窗口 + 编码命令」写法。只有脚本被标成「从网上下载的」（RemoteSigned 会拦）时才用 Bypass。
+    internal static readonly string PS_EXE = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+    internal static string psPolicy(string script)
+    {
+        try { using var zone = new FileStream(script + ":Zone.Identifier", FileMode.Open, FileAccess.Read); return "Bypass"; }
+        catch { return "RemoteSigned"; }
+    }
+    internal static List<string> psFileArgs(string script, IEnumerable<string> before, IEnumerable<string> after = null)
+    {
+        var args = new List<string>(before) { "-ExecutionPolicy", psPolicy(script), "-File", script };
+        if (after != null) args.AddRange(after);
+        return args;
+    }
     public static async Task<string> run(string file, IEnumerable<string> args, int timeout = 30000, Dictionary<string, string> env = null, string cwd = null)
     {
         try

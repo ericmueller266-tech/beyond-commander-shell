@@ -180,6 +180,43 @@ internal static class W
         finally { CloseHandle(h); }
     }
 
+    // 读另一个进程的启动命令行（以前要开 PowerShell 跑 Get-CimInstance Win32_Process，杀毒软件看着像在侦察电脑）。
+    // 只要「查询有限信息」权限，Windows 8.1 起支持。读不到返回 null
+    [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(nint process, int infoClass, nint info, int length, out int returned);
+    [StructLayout(LayoutKind.Sequential)] struct UNICODE_STRING { public ushort Length, MaximumLength; public nint Buffer; }
+    public static string CommandLineOf(uint pid)
+    {
+        nint h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (h == 0) return null;
+        try
+        {
+            NtQueryInformationProcess(h, 60 /* ProcessCommandLineInformation */, 0, 0, out int need);
+            if (need <= 0 || need > (1 << 20)) return null;
+            nint buf = Marshal.AllocHGlobal(need);
+            try
+            {
+                if (NtQueryInformationProcess(h, 60, buf, need, out _) != 0) return null;
+                var us = Marshal.PtrToStructure<UNICODE_STRING>(buf);
+                return us.Buffer == 0 ? "" : Marshal.PtrToStringUni(us.Buffer, us.Length / 2);
+            }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+        catch { return null; }
+        finally { CloseHandle(h); }
+    }
+    // 按程序名列出正在运行的进程和它们的命令行（读不到命令行的跳过）
+    public static List<(uint pid, string cmd)> CommandLines(string exeName)
+    {
+        var list = new List<(uint, string)>();
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exeName)))
+            using (p)
+            {
+                string cmd = CommandLineOf((uint)p.Id);
+                if (!string.IsNullOrEmpty(cmd)) list.Add(((uint)p.Id, cmd));
+            }
+        return list;
+    }
+
     // 系统空闲了多少秒（powerMonitor.getSystemIdleTime）
     public static double IdleSeconds()
     {

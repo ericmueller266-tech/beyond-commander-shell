@@ -38,11 +38,14 @@ internal static partial class Core
     // 找正在用这个分身文件夹的 Chrome 主进程（看命令行里的 --user-data-dir）
     static async Task<uint> chromePidForProfile(string dir)
     {
-        string d = dir.Replace("'", "''");
-        string ps = $"$d = ('--user-data-dir=' + '{d}').ToLower(); Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | " +
-            "Where-Object { $_.CommandLine -and $_.CommandLine -notlike '*--type=*' -and ($_.CommandLine.ToLower().Replace('\"','') -match ([regex]::Escape($d) + '(\\s|$)')) } | Select-Object -First 1 -ExpandProperty ProcessId";   // 路径后面必须是空格或结尾
-        string output = await run("powershell.exe", new[] { "-NoProfile", "-Command", ps });
-        return uint.TryParse(output.Trim(), out var pid) ? pid : 0;
+        // 直接读进程命令行，不再开 PowerShell（规则和以前一样：主进程（没有 --type=）、--user-data-dir 正好是这个文件夹）
+        var want = new Regex(Regex.Escape(("--user-data-dir=" + dir).ToLowerInvariant()) + @"(\s|$)");
+        return await Task.Run(() =>
+        {
+            foreach (var (pid, cmd) in W.CommandLines("chrome.exe"))
+                if (!cmd.Contains("--type=", StringComparison.OrdinalIgnoreCase) && want.IsMatch(cmd.ToLowerInvariant().Replace("\"", ""))) return pid;
+            return 0u;
+        });
     }
 
     static async Task<bool> adoptRunningChrome(string dir, string name, string key, bool quiet, long? requestEpoch)

@@ -80,8 +80,25 @@ internal static partial class Core
         gpuReset.busy = true;
         try
         {
-            string ps = "try { Get-WinEvent -FilterHashtable @{LogName='System'; Id=4101; StartTime=(Get-Date).AddDays(-2)} -MaxEvents 50 -ErrorAction Stop | ForEach-Object { $_.TimeCreated.ToUniversalTime().ToString('o') } } catch { }";
-            string output = await run("powershell.exe", new[] { "-NoProfile", "-NonInteractive", "-Command", ps }, 60000);
+            // 直接读系统日志，不再开 PowerShell 跑 Get-WinEvent（每 10 分钟一次，杀毒软件会一直看到可疑的 PowerShell）
+            string output = await Task.Run(() =>
+            {
+                var sb = new System.Text.StringBuilder();
+                try
+                {
+                    var q = new System.Diagnostics.Eventing.Reader.EventLogQuery("System", System.Diagnostics.Eventing.Reader.PathType.LogName,
+                        "*[System[(EventID=4101) and TimeCreated[timediff(@SystemTime) <= 172800000]]]") { ReverseDirection = true };
+                    using var reader = new System.Diagnostics.Eventing.Reader.EventLogReader(q);
+                    for (int n = 0; n < 50; n++)
+                    {
+                        using var ev = reader.ReadEvent();
+                        if (ev == null) break;
+                        if (ev.TimeCreated is DateTime t) sb.AppendLine(t.ToUniversalTime().ToString("o"));
+                    }
+                }
+                catch { }
+                return sb.ToString();
+            });
             gpuReset.at = Now;
             var list = Regex.Split(output, "\r?\n").Select(x => x.Trim()).Where(x => Regex.IsMatch(x, @"^\d{4}-\d\d-\d\dT")).Take(50).ToList();
             var fresh = list.Where(x => !gpuReset.list.Contains(x)).ToList();
