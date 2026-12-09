@@ -36,7 +36,9 @@ const UI = path.resolve(process.argv[2]);
   const box = page.getByLabel('绿色模式（只多开）');
   assert.equal(await box.count(), 1, '设置里有绿色模式开关');
   assert.equal(await box.isChecked(), false);
-  // 开关是自绘的（真正的勾选框是隐藏的）：点它所在的那一行，和用户一样
+  // 设置分了几页：先切到开关所在的那一页；开关是自绘的（真正的勾选框是隐藏的），点它所在的那一行，和用户一样
+  const group = await box.evaluate(b => b.closest('.set-panel')?.dataset.group);
+  if (group) await page.locator('.set-tab[data-group="' + group + '"]').click();
   await page.locator('label.setrow', { has: box }).click();
   await page.waitForTimeout(100);
   assert.deepEqual(await calls('setGreenMode'), [[{ global: true }]], '打勾 = 全局开');
