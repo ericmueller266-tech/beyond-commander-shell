@@ -56,6 +56,14 @@ internal static partial class Core
         if (t.type == "chrome" && engines.chrome == "" && string.IsNullOrEmpty(t.executable)) throw new Exception("这台电脑没有检测到谷歌 Chrome。");
         string type = t.type, name = dispName(key, t.name), dir = t.dir, userId = t.userId, bitId = t.bitId, exe = !string.IsNullOrEmpty(t.executable) ? t.executable : engines.chrome;
         uint pid = t.pid != 0 ? t.pid : t.windowPid;
+        // 谷歌分身的文件夹：和打开、收回时一样按名字算（以前用的 t.dir 是空的，Chrome 不带分身文件夹启动，
+        // 打开的是电脑上平时用的那个 Chrome，不是这个分身。日志：chrome last profile Value cannot be null）
+        if (type == "chrome")
+        {
+            var n = listProfiles().FirstOrDefault(x => "chrome:" + x.ToLowerInvariant() == key);
+            if (n != null) dir = Path.Combine(profilesRoot(), n);
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) throw new Exception("找不到这个分身的文件夹，没有释放。");
+        }
         releasedKeys.Add(key);   // 先记上：关掉的这一下不当成“浏览器自己退出了”去自动重开
         log("release window", type, name);
         await closeTab(t, true);
