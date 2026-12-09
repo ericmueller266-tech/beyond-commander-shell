@@ -41,6 +41,7 @@ internal sealed class Tab
     public uint pid, pidHint;
     public long deadline, nextScan, started;
     public string dir, executable, patchError = "";
+    public string extDir;   // ADS / 比特：从浏览器进程的 --user-data-dir 找到的资料文件夹（读扩展列表用）
     public bool quiet, patchLoaded;
     public long? selectionEpoch;
     public LaunchIntent launchIntent;
@@ -114,7 +115,7 @@ internal sealed class Tab
     // ---- 自己的顶栏
     public string navActive;
     public List<JsonObject> navPages;
-    public bool navReady;
+    public bool navReady, navSeen, navEarlyTimer;   // navSeen：自己的顶栏连上过（连上之前先用记住的顶栏高度裁掉浏览器自己的顶栏）
     public int navMisses;
     public long navRetryAt;
     public string navRetryUrl;

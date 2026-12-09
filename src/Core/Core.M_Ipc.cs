@@ -213,6 +213,8 @@ internal static partial class Core
             string key = "chrome:" + name.ToLowerInvariant();
             if (config.ordinaryChrome.Contains(key)) setOrdinaryChrome(key, false);
             if (!string.IsNullOrEmpty(note)) setNote(key, note);
+            // 新建的分身没有旧版扩展数据可搬：直接记成“已搬完”，不再按旧方式装扩展、开扩展管理页（以前第一次打开会多出一个“扩展程序”标签、还拖慢打开）
+            try { var st = PatchStore.For(key); if (!st.Migrated) st.MarkMigrated(); } catch (Exception e) { log("new profile store", e.Message); }
             return openChrome(name, new OpenOpts { fresh = true });
         });
         h("setBrowserNotifications", a =>

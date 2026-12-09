@@ -15,53 +15,155 @@ function edit(file, pairs) {
 }
 
 function trimmer(video, limits) {
-  // 片段选择：两个拖动条（起点 / 终点），只循环播放选中的部分
-  const wrap = document.createElement('div'); wrap.className = 'adult-clip';
-  const label = document.createElement('div'); label.className = 'adult-clip-label';
-  const mk = name => { const r = document.createElement('input'); r.type = 'range'; r.min = '0'; r.step = '0.1'; r.setAttribute('aria-label', name); return r; };
-  const startR = mk('片段起点'), endR = mk('片段终点');
-  const row = (text, r) => { const l = document.createElement('label'); l.className = 'adult-clip-row'; const s = document.createElement('span'); s.textContent = text; l.append(s, r); return l; };
-  wrap.append(label, row('起点', startR), row('终点', endR));
-  wrap.hidden = true;
-  let duration = 0;
-  const fmt = v => (Math.round(v * 10) / 10).toFixed(1) + ' 秒';
+  // 照片式片段选择（和 Windows「照片」里裁剪视频一样）：缩略图时间轴、两个拖柄、选中段高亮、播放头，只循环播放选中的部分。
+  // 整个函数会被原样抄进 Signal 网页桥和其他网站的 18 禁抽屉里，所以用到的东西（包括样式）都写在函数里面。
+  const d = document;
+  const mk = (tag, cls, parent) => { const e = d.createElement(tag); if (cls) e.className = cls; if (parent) parent.append(e); return e; };
+  const wrap = mk('div', 'adult-clip'); wrap.hidden = true;
+  mk('style', null, wrap).textContent = `
+.adult-clip{display:grid;gap:8px;padding:10px 0 2px;font:12px/1.4 system-ui,"Microsoft YaHei UI",sans-serif;color:inherit;user-select:none;-webkit-user-select:none}
+.adult-clip[hidden]{display:none}
+.adult-clip-bar{display:grid;grid-template-columns:36px minmax(0,1fr);gap:10px;align-items:center}
+.adult-clip-play{width:36px;height:36px;border-radius:50%;border:0;display:grid;place-items:center;cursor:pointer;color:#fff;background:#2f6fed;box-shadow:0 4px 12px -4px rgba(47,111,237,.7);padding:0}
+.adult-clip-play:hover{background:#255fd6}.adult-clip-play svg{width:16px;height:16px;fill:currentColor}
+.adult-clip-track{position:relative;height:54px;border-radius:10px;background:#0e1320;cursor:pointer;touch-action:none;overflow:visible}
+.adult-clip-strip{position:absolute;inset:0;width:100%;height:100%;border-radius:10px;display:block;opacity:.95}
+.adult-clip-dim{position:absolute;top:0;bottom:0;background:rgba(8,11,20,.62);pointer-events:none}
+.adult-clip-dim.l{left:0;border-radius:10px 0 0 10px}.adult-clip-dim.r{right:0;border-radius:0 10px 10px 0}
+.adult-clip-sel{position:absolute;top:-3px;bottom:-3px;border:3px solid #2f6fed;border-left-width:0;border-right-width:0;box-sizing:border-box;cursor:grab;box-shadow:0 0 0 1px rgba(255,255,255,.25)}
+.adult-clip-sel:active{cursor:grabbing}
+.adult-clip-h{position:absolute;top:-3px;bottom:-3px;width:14px;background:#2f6fed;cursor:ew-resize;display:grid;place-items:center;outline:none}
+.adult-clip-h.s{left:-14px;border-radius:8px 0 0 8px}.adult-clip-h.e{right:-14px;border-radius:0 8px 8px 0}
+.adult-clip-h::after{content:"";width:2px;height:18px;border-radius:2px;background:rgba(255,255,255,.9)}
+.adult-clip-h:focus-visible{box-shadow:0 0 0 3px rgba(47,111,237,.45)}
+.adult-clip-head{position:absolute;top:-6px;bottom:-6px;width:3px;margin-left:-1.5px;border-radius:2px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.35),0 1px 4px rgba(0,0,0,.4);pointer-events:none}
+.adult-clip-info{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;padding-left:46px;opacity:.85}
+.adult-clip-info .m{text-align:center;font-weight:600}.adult-clip-info .e{text-align:right}
+.adult-clip-info b{font-variant-numeric:tabular-nums;font-weight:600}
+.adult-clip-over .m{color:#e5484d}
+`;
+  const bar = mk('div', 'adult-clip-bar', wrap);
+  const play = mk('button', 'adult-clip-play', bar); play.type = 'button';
+  const track = mk('div', 'adult-clip-track', bar);
+  const strip = mk('canvas', 'adult-clip-strip', track);
+  const dimL = mk('div', 'adult-clip-dim l', track), dimR = mk('div', 'adult-clip-dim r', track);
+  const sel = mk('div', 'adult-clip-sel', track);
+  const hs = mk('div', 'adult-clip-h s', sel), he = mk('div', 'adult-clip-h e', sel);
+  const head = mk('div', 'adult-clip-head', track);
+  const info = mk('div', 'adult-clip-info', wrap);
+  const left = mk('span', 's', info), mid = mk('span', 'm', info), right = mk('span', 'e', info);
+  const label = mid; label.className = 'm adult-clip-label';
+  for (const [h, name] of [[hs, '片段起点'], [he, '片段终点']]) { h.tabIndex = 0; h.setAttribute('role', 'slider'); h.setAttribute('aria-label', name); h.setAttribute('aria-valuemin', '0'); }
+  const ICON = { play: 'M8 5.5v13l11-6.5z', pause: 'M7 5h4v14H7zM13 5h4v14h-4z' };
+  const setIcon = k => { play.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICON[k] + '"/></svg>'; play.setAttribute('aria-label', k === 'play' ? '播放' : '暂停'); };
+  setIcon('play');
+  let duration = 0, a = 0, b = 0, ready = false;
+  const MIN = 0.5;
+  const r1 = v => Math.round(v * 10) / 10;
+  const fmt = v => { v = Math.max(0, r1(v)); const m = Math.floor(v / 60), s = v - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); };
+  const pct = v => (duration ? v / duration * 100 : 0) + '%';
   const paint = () => {
-    const a = +startR.value, b = +endR.value, len = b - a;
-    label.textContent = '片段：' + fmt(a) + ' – ' + fmt(b) + '（共 ' + fmt(len) + '）' + (len > limits.gif + 0.01 ? '  · GIF 最长 ' + limits.gif + ' 秒' : '');
-    label.classList.toggle('adult-clip-over', len > limits.gif + 0.01);
+    dimL.style.width = pct(a); dimR.style.width = pct(duration - b);
+    sel.style.left = pct(a); sel.style.width = pct(b - a);
+    hs.setAttribute('aria-valuemax', String(r1(duration))); he.setAttribute('aria-valuemax', String(r1(duration)));
+    hs.setAttribute('aria-valuenow', String(r1(a))); he.setAttribute('aria-valuenow', String(r1(b)));
+    hs.setAttribute('aria-valuetext', fmt(a)); he.setAttribute('aria-valuetext', fmt(b));
+    const len = b - a, over = len > limits.gif + 0.01;
+    left.innerHTML = ''; left.append('起点 ', Object.assign(d.createElement('b'), { textContent: fmt(a) }));
+    right.innerHTML = ''; right.append('终点 ', Object.assign(d.createElement('b'), { textContent: fmt(b) }));
+    mid.textContent = '已选 ' + r1(len).toFixed(1) + ' 秒' + (over ? ' · GIF 最长 ' + limits.gif + ' 秒' : '');
+    info.classList.toggle('adult-clip-over', over); wrap.classList.toggle('adult-clip-over', over);
+    paintHead();
   };
-  const ready = () => {
-    duration = video.duration;
+  const paintHead = () => { if (duration) head.style.left = pct(Math.min(duration, Math.max(0, +video.currentTime || 0))); };
+  const seek = t => { try { video.currentTime = t; } catch {} paintHead(); };
+  const set = (s, e, which) => {
+    s = Math.max(0, Math.min(s, duration)); e = Math.max(0, Math.min(e, duration));
+    if (e - s < MIN) { if (which === 's') s = Math.max(0, e - MIN); else e = Math.min(duration, s + MIN); }
+    a = r1(s); b = r1(e); paint();
+  };
+  const loop = () => { if (!ready) return; const t = +video.currentTime || 0; if (t >= b - 0.02 || t < a - 0.3) seek(a); else paintHead(); };
+  // 拖动：拖柄改起点 / 终点；拖中间平移整段；点空白处跳到那里（落在选中范围里）
+  let drag = null;
+  const timeAt = x => { const r = track.getBoundingClientRect(); return r.width ? Math.max(0, Math.min(1, (x - r.left) / r.width)) * duration : 0; };
+  track.addEventListener('pointerdown', ev => {
+    if (!ready || ev.button > 0) return;
+    ev.preventDefault();
+    const kind = ev.target === hs ? 's' : ev.target === he ? 'e' : ev.target === sel ? 'move' : 'seek';
+    const wasPlaying = typeof video.paused === 'boolean' && !video.paused;
+    drag = { kind, x0: ev.clientX, t0: timeAt(ev.clientX), a0: a, b0: b, wasPlaying };
+    if (kind !== 'seek' && wasPlaying) try { video.pause(); } catch {}
+    try { track.setPointerCapture(ev.pointerId); } catch {}
+    if (kind === 'seek') seek(Math.max(a, Math.min(b - 0.05, drag.t0)));
+    (kind === 's' ? hs : kind === 'e' ? he : null)?.focus?.();
+  });
+  track.addEventListener('pointermove', ev => {
+    if (!drag) return;
+    const t = timeAt(ev.clientX), dt = t - drag.t0;
+    if (drag.kind === 's') { set(drag.a0 + dt, b, 's'); seek(a); }
+    else if (drag.kind === 'e') { set(a, drag.b0 + dt, 'e'); seek(Math.max(a, b - 0.05)); }
+    else if (drag.kind === 'move') { const len = drag.b0 - drag.a0; const s = Math.max(0, Math.min(duration - len, drag.a0 + dt)); a = r1(s); b = r1(s + len); paint(); seek(a); }
+    else seek(Math.max(a, Math.min(b - 0.05, t)));
+  });
+  const end = () => { if (!drag) return; const was = drag.wasPlaying, kind = drag.kind; drag = null; if (kind !== 'seek') seek(a); if (was) try { const p = video.play(); p?.catch?.(() => {}); } catch {} };
+  track.addEventListener('pointerup', end); track.addEventListener('pointercancel', end);
+  // 键盘：左右键 0.1 秒，按住 Shift 1 秒
+  for (const [h, which] of [[hs, 's'], [he, 'e']]) h.addEventListener('keydown', ev => {
+    const step = (ev.shiftKey ? 1 : 0.1) * (ev.key === 'ArrowLeft' || ev.key === 'ArrowDown' ? -1 : ev.key === 'ArrowRight' || ev.key === 'ArrowUp' ? 1 : 0);
+    if (!step) return; ev.preventDefault();
+    if (which === 's') { set(a + step, b, 's'); seek(a); } else { set(a, b + step, 'e'); seek(Math.max(a, b - 0.05)); }
+  });
+  play.addEventListener('click', () => { try { if (video.paused) { if ((+video.currentTime || 0) < a || video.currentTime >= b - 0.05) seek(a); video.play()?.catch?.(() => {}); } else video.pause(); } catch {} });
+  video.addEventListener('play', () => setIcon('pause')); video.addEventListener('pause', () => setIcon('play'));
+  video.addEventListener('timeupdate', loop);
+  video.addEventListener('seeked', paintHead);   // 真视频跳转是异步的：跳完再把播放头放到位
+  let raf = 0; const tick = () => { raf = 0; if (!wrap.isConnected && ready) return; loop(); if (typeof video.paused === 'boolean' && !video.paused && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(tick); };
+  video.addEventListener('play', () => { if (!raf && typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(tick); });
+  // 时间轴缩略图：另开一个静音的同源视频逐帧截图（取不到就只显示深色底）
+  async function thumbs() {
+    if (typeof HTMLVideoElement === 'undefined' || !(video instanceof HTMLVideoElement)) return;
+    const src = video.currentSrc || video.src; if (!src) return;
+    await new Promise(r => requestAnimationFrame(() => r()));
+    const w = track.clientWidth, h = track.clientHeight; if (!w || !h) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    strip.width = Math.round(w * dpr); strip.height = Math.round(h * dpr);
+    const g = strip.getContext('2d'); if (!g) return;
+    const v = d.createElement('video'); v.muted = true; v.preload = 'auto'; v.playsInline = true; v.crossOrigin = video.crossOrigin; v.src = src;
+    try {
+      await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = no; setTimeout(no, 8000); });
+      const ratio = (v.videoWidth / v.videoHeight) || 1.6, n = Math.max(3, Math.min(14, Math.round(w / (h * ratio))));
+      const cw = strip.width / n;
+      for (let i = 0; i < n; i++) {
+        if (!wrap.isConnected) break;
+        await new Promise((ok, no) => { v.onseeked = ok; v.onerror = no; v.currentTime = Math.min(duration - 0.05, (i + 0.5) * duration / n); setTimeout(ok, 1500); });
+        const sw = v.videoWidth, sh = v.videoHeight, want = cw / strip.height;
+        let sx = 0, sy = 0, cwid = sw, chei = sh;
+        if (sw / sh > want) { cwid = sh * want; sx = (sw - cwid) / 2; } else { chei = sw / want; sy = (sh - chei) / 2; }
+        g.drawImage(v, sx, sy, cwid, chei, Math.round(i * cw), 0, Math.ceil(cw), strip.height);
+      }
+    } catch {}
+    finally { v.removeAttribute('src'); try { v.load(); } catch {} }
+  }
+  const start = () => {
+    duration = +video.duration;
     if (!Number.isFinite(duration) || duration < 1) return;
-    for (const r of [startR, endR]) r.max = String(Math.round(duration * 10) / 10);
-    startR.value = '0'; endR.value = String(Math.min(duration, limits.gif));
-    wrap.hidden = false; paint();
+    a = 0; b = r1(Math.min(duration, limits.gif)); ready = true; wrap.hidden = false; paint();
+    if (typeof video.paused === 'boolean' && !video.paused) setIcon('pause');
+    thumbs();
   };
-  startR.addEventListener('input', () => { if (+startR.value > +endR.value - 0.5) startR.value = String(Math.max(0, +endR.value - 0.5)); video.currentTime = +startR.value; paint(); });
-  endR.addEventListener('input', () => { if (+endR.value < +startR.value + 0.5) endR.value = String(Math.min(duration, +startR.value + 0.5)); video.currentTime = Math.max(+startR.value, +endR.value - 1); paint(); });
-  video.addEventListener('timeupdate', () => { if (!wrap.hidden && (video.currentTime >= +endR.value || video.currentTime < +startR.value - 0.3)) video.currentTime = +startR.value; });
-  if (video.readyState >= 1) ready(); else video.addEventListener('loadedmetadata', ready, { once: true });
+  if (video.readyState >= 1) start(); else video.addEventListener('loadedmetadata', start, { once: true });
   return {
     node: wrap,
+    set(s, e) { set(s, e); seek(a); },
     clip(format) {
-      if (wrap.hidden) return null;
-      const start = +startR.value, end = +endR.value, limit = format === 'gif' ? limits.gif : limits.video;
-      if (end - start > limit + 0.01) throw Error(format === 'gif' ? 'GIF 最长 ' + limits.gif + ' 秒，请把片段缩短一些' : '视频片段最长 ' + limits.video + ' 秒');
-      if (start <= 0.05 && end >= duration - 0.05) return null;   // 整段：不裁
-      return { start, end };
+      if (!ready) return null;
+      const limit = format === 'gif' ? limits.gif : limits.video;
+      if (b - a > limit + 0.01) throw Error(format === 'gif' ? 'GIF 最长 ' + limits.gif + ' 秒，请把片段缩短一些' : '视频片段最长 ' + limits.video + ' 秒');
+      if (a <= 0.05 && b >= duration - 0.05) return null;   // 整段：不裁
+      return { start: a, end: b };
     },
   };
 }
-
-const CSS = `
-/* 18 禁动图：片段选择 */
-.adult-clip { display: grid; gap: 6px; padding: 8px 2px 2px; }
-.adult-clip[hidden] { display: none; }
-.adult-clip-label { font-size: 12px; color: var(--text-muted, #667085); }
-.adult-clip-label.adult-clip-over { color: var(--danger, #c23b3b); }
-.adult-clip-row { display: grid; grid-template-columns: 34px 1fr; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted, #667085); }
-.adult-clip-row input[type=range] { width: 100%; accent-color: var(--accent, #2f6fed); }
-`;
 
 module.exports = function signalMediaClip(app) {
   // 转换失败时把 FFmpeg 自己说的原因带出来（以前只有“退出码 4294967274”，看不出哪里不对）
@@ -104,8 +206,5 @@ module.exports = function signalMediaClip(app) {
     ["function mediaNodeForGif(g, className = 'gif-preview-img') {",
      'function adultClipTrimmer' + trimmer.toString().slice('function trimmer'.length) + "\n\nfunction mediaNodeForGif(g, className = 'gif-preview-img') {"],
   ]);
-  const css = path.join(app, 'public/adult-gif.css');
-  const current = fs.readFileSync(css, 'utf8');
-  if (!current.includes('.adult-clip ')) fs.appendFileSync(css, CSS);
 };
 module.exports.trimmer = trimmer;

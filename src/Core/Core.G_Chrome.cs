@@ -172,6 +172,8 @@ internal static partial class Core
                 // 复用已有标签，保留已接入的 HWND；不要创建新窗口后关闭旧窗口
                 if (pages.Count > 0)
                 {
+                    // 先等这个浏览器的网页装好拦截（最多 3 秒），再打开工作台：不然 Chrome 会真的去找 beyond-commander.invalid，先显示“无法访问此网站”
+                    for (int i = 0; i < 30 && patchMigrated(key) && !patchPages.Any(pp => pp.cdp == p.pipe && pp.fetchReady); i++) await sleep(100);
                     string sessionId = J.Str(J.Get(await p.pipe.Send("Target.attachToTarget", new { targetId = J.S(pages[0], "targetId"), flatten = true }, 5000), "sessionId"));
                     try { await p.pipe.Send("Page.navigate", new { url = HOME_URL }, 10000, sessionId); }
                     finally { await Js.Catch(p.pipe.Send("Target.detachFromTarget", new { sessionId }, 3000)); }

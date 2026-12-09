@@ -1,0 +1,158 @@
+name: hymt-variants
+
+# 混元配置对比：同一批 700 道模拟题、产品里现在的翻译代码，比较模型精度（Q4_K_M / Q8_0）× 采样温度（0.7 / 0.2）
+# 的准确度（COMET-22、chrF++，自动指标）和速度。改 eval/variant-request.txt 并推到 hymt-variants 分支时运行，也可以手动运行。
+on:
+  push:
+    branches: [hymt-variants]
+    paths: [eval/variant-request.txt]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hymt-variants
+  cancel-in-progress: false
+
+env:
+  PAYLOAD_REF: 954ab0eb14f46b3b1ee066d1cda60ee428f6f799
+  LLAMA_TAG: b9196
+
+jobs:
+  hymt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [q4t07, q8t07, q4t02, q8t02]
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PAYLOAD_REF }}
+          path: payload
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Pick the model and temperature
+        run: |
+          case "${{ matrix.variant }}" in q4*) Q=Q4_K_M ;; q8*) Q=Q8_0 ;; esac
+          case "${{ matrix.variant }}" in *t07) T=0.7 ;; *t02) T=0.2 ;; esac
+          echo "QUANT=$Q" >> "$GITHUB_ENV"; echo "HY_TEMP=$T" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: model
+          key: hy-mt2-1.8b-${{ env.QUANT }}-v1
+      - name: Download the model and llama.cpp
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p model llama
+          F=model/Hy-MT2-1.8B-$QUANT.gguf
+          [ -s "$F" ] || curl -L --fail --retry 3 -o "$F" "https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF/resolve/main/Hy-MT2-1.8B-$QUANT.gguf"
+          ls -la model
+          ASSETS=$(gh api "repos/ggml-org/llama.cpp/releases/tags/$LLAMA_TAG" --jq '.assets[].name')
+          ASSET=$(echo "$ASSETS" | grep -E -- '-bin-ubuntu-x64\.(zip|tar\.gz)$' | head -1 || true)
+          [ -n "$ASSET" ] || { echo "no ubuntu-x64 CPU build in $LLAMA_TAG:"; echo "$ASSETS"; exit 1; }
+          gh release download "$LLAMA_TAG" -R ggml-org/llama.cpp -p "$ASSET" -D llama
+          case "$ASSET" in *.zip) unzip -q -o "llama/$ASSET" -d llama ;; *) tar -xzf "llama/$ASSET" -C llama ;; esac
+          SERVER=$(find llama -name llama-server -type f | head -1)
+          chmod +x "$SERVER"
+          echo "SERVER=$SERVER" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$(cd "$(dirname "$SERVER")" && pwd)" >> "$GITHUB_ENV"
+      - name: Start llama-server (commander arguments, this variant's model and temperature)
+        run: |
+          nohup "$SERVER" -m "model/Hy-MT2-1.8B-$QUANT.gguf" -c 8192 -np 2 --host 127.0.0.1 --port 8991 --jinja \
+            --temp "$HY_TEMP" --top-p 0.6 --top-k 20 --repeat-penalty 1.05 -t "$(nproc)" > llama.log 2>&1 &
+          echo "LLAMA_PID=$!" >> "$GITHUB_ENV"
+          for i in $(seq 1 150); do curl -sf http://127.0.0.1:8991/health > /dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:8991/health || { tail -50 llama.log; exit 1; }
+      - name: Translate
+        run: |
+          LIMIT=$(grep -oP '^limit=\K\d+' eval/variant-request.txt || echo 0)
+          node eval/run.mjs --channel hymt --version v-${{ matrix.variant }} --shard ${{ matrix.shard }}/4 --limit "$LIMIT" --pid "$LLAMA_PID" \
+            --out results/hymt-v-${{ matrix.variant }}-${{ matrix.shard }}.jsonl --core payload/resources/app/patch/contentscript/bt-translate-core.js
+      - name: Record the machine
+        if: always()
+        run: |
+          mkdir -p results
+          { echo "variant=${{ matrix.variant }} quant=$QUANT temp=$HY_TEMP nproc=$(nproc)"; lscpu | grep -E 'Model name|^CPU\(s\)' || true; free -m; } > results/machine-v-${{ matrix.variant }}-${{ matrix.shard }}.txt || true
+          tail -60 llama.log > results/llama-v-${{ matrix.variant }}-${{ matrix.shard }}.log || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: res-v-${{ matrix.variant }}-${{ matrix.shard }}
+          path: results
+
+  comet:
+    needs: [hymt]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [hymt-v-q4t07, hymt-v-q8t07, hymt-v-q4t02, hymt-v-q8t02]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: res-v-*
+          path: results
+          merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: comet-wmt22-da-v1
+      - name: Install COMET (CPU)
+        run: |
+          python -m pip install --quiet --upgrade pip
+          python -m pip install --quiet torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --quiet unbabel-comet sacrebleu
+      - name: Score with COMET-22
+        run: python eval/score.py comet --results results --system ${{ matrix.system }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: comet-${{ matrix.system }}
+          path: results/comet-${{ matrix.system }}.json
+
+  report:
+    needs: [comet]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: results
+          merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build the report
+        run: |
+          python -m pip install --quiet sacrebleu
+          OUT=eval/results/variants-${{ github.run_number }}
+          python eval/variants.py --results results --out "$OUT"
+          mkdir -p "$OUT/raw"
+          cp results/hymt-v-*.jsonl results/comet-hymt-v-*.json results/machine-v-*.txt "$OUT/raw/" 2>/dev/null || true
+          printf 'run=%s\nsha=%s\npayload=%s\nllama=%s\n' "${{ github.run_id }}" "${{ github.sha }}" "$PAYLOAD_REF" "$LLAMA_TAG" > "$OUT/provenance.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: variants-report
+          path: eval/results/variants-${{ github.run_number }}
+      - name: Commit the results to the branch
+        if: github.ref == 'refs/heads/hymt-variants'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add eval/results
+          git commit -q -m "混元配置对比结果 variants-${{ github.run_number }}"
+          for i in 1 2 3; do git pull -q --rebase origin hymt-variants && git push -q origin HEAD:hymt-variants && break; sleep 5; done

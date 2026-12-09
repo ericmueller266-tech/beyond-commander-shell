@@ -17,6 +17,7 @@ internal static partial class Core
     {
         if (t.navReady == ready) return;
         t.navReady = ready;
+        if (ready) t.navSeen = true;
         t.clipKey = "";
         if (activeTab() == t) { scheduleLayout(); push(); }
     }
@@ -77,9 +78,18 @@ internal static partial class Core
         return bestTop >= 20 * k && bestTop <= 260 * k ? bestTop.Value : 0;
     }
 
+    // 用户反馈：谷歌 / ADS / 比特每次打开都先露出浏览器自己的顶栏闪一下。顶栏高度早就按窗口、按浏览器种类记住了，
+    // 但以前要等指挥舱自己的顶栏连上才用。现在窗口一出现就用记住的高度裁掉；15 秒还没连上才退回显示浏览器自己的顶栏。
     static int topInset(Tab t)
     {
-        if (!navVisible(t) || t.nativeBar || t.mode == "dock" || !clipWanted(t)) return 0;
+        if (!navWanted(t) || t.nativeBar || t.mode == "dock" || !clipWanted(t)) return 0;
+        bool early = !t.navReady && !t.navSeen && (t.revealedAt == 0 || Now - t.revealedAt < 15000);
+        if (!t.navReady && !early) return 0;
+        if (early && t.revealedAt != 0 && !t.navEarlyTimer)
+        {   // 15 秒到了还没连上：重新排一次版，改回显示浏览器自己的顶栏
+            t.navEarlyTimer = true;
+            setTimeout(() => { if (!t.navReady && tabs.Contains(t)) { t.clipKey = ""; if (activeTab() == t) scheduleLayout(); } }, 15500);
+        }
         return t.topH ?? savedTopH(t) ?? 0;
     }
 

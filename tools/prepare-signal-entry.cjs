@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // 工作台点 Signal：先问「打开已有账号」还是「新建账号」。
-// 已有账号 → Signal 面板 /?bind=1（列出账号，选一个绑到这个浏览器）；新建账号 → /?bind=new（直接添加新账号、进扫码页）。
+// 已有账号 → Signal 账号管理 /?manage=1（列出所有账号，点「打开聊天」）；新建账号 → /?bind=new（直接添加新账号、进扫码页）。
 // 面板那边认 bind=new 的改动见 tools/signal-panel-entry.cjs。
 function edit(file, pairs) {
   let s = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
@@ -29,7 +29,7 @@ function signalChoice(tile, p) {
   const opt = (ico, title, desc, q) => el('button', { type: 'button', class: 'sg-opt', onclick: () => go(q) },
     el('span', { class: 'sg-ico' }, icon(ico)), el('span', { class: 'sg-txt' }, el('b', { text: title }), el('small', { text: desc })), el('span', { class: 'sg-go' }, icon(['M9.5 6.5l5.5 5.5-5.5 5.5'])));
   const box = el('div', { class: 'sg-choice', role: 'menu', 'aria-label': '打开 Signal' },
-    opt(['M8.5 11a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z', 'M3 19.5a5.5 5.5 0 0 1 11 0', 'M16 5.2a3.2 3.2 0 0 1 0 5.6', 'M17.5 14.4a5.5 5.5 0 0 1 3.5 5.1'], '打开已有账号', '选一个登录过的账号', '?bind=1'),
+    opt(['M8.5 11a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z', 'M3 19.5a5.5 5.5 0 0 1 11 0', 'M16 5.2a3.2 3.2 0 0 1 0 5.6', 'M17.5 14.4a5.5 5.5 0 0 1 3.5 5.1'], '打开已有账号', '进账号管理，选一个账号打开聊天', '?manage=1'),
     opt(['M12 5v14', 'M5 12h14'], '新建账号', '扫码登录一个新账号', '?bind=new'));
   const r = tile.getBoundingClientRect();
   box.style.width = r.width + 'px';

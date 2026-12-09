@@ -57,13 +57,21 @@ try {
 } finally { $logDir.Delete($true) }
 $plain=[AccountTrayIcon]::Draw('4',0,24); $alert=[AccountTrayIcon]::Draw('4',5,24)
 try {
-    if($plain.Width -ne 24 -or $plain.GetPixel(2,12).A -lt 200){throw 'account icon is not a filled circle'}
-    $corner=$alert.GetPixel(19,5)
+    # 图标：Signal 官方图标（测试里没有 Signal，用退回的蓝色圆底）+ 右下角深色编号标签；有未读时右上角红点
+    $edge=$plain.GetPixel(2,12)
+    if($plain.Width -ne 24 -or $edge.A -lt 200 -or $edge.B -lt 180 -or $edge.R -gt 120){throw 'account icon base is missing'}
+    $tag=$plain.GetPixel(12,17)
+    if($tag.A -lt 200 -or $tag.R -gt 90 -or $tag.B -gt 120){throw 'account number tag missing in the bottom-right corner'}
+    $corner=$alert.GetPixel(19,4)
     if($corner.R -lt 200 -or $corner.G -gt 90){throw 'unread dot missing'}
-    if($plain.GetPixel(19,5).R -gt 150 -and $plain.GetPixel(19,5).G -lt 90){throw 'unread dot drawn without unread messages'}
-    if(([AccountTrayIcon]::Draw('5',0,16)).GetPixel(2,8).ToArgb() -eq $plain.GetPixel(2,12).ToArgb()){throw 'accounts 4 and 5 share a colour'}
+    if($plain.GetPixel(19,4).R -gt 150 -and $plain.GetPixel(19,4).G -lt 90){throw 'unread dot drawn without unread messages'}
+    $official=New-Object System.Drawing.Bitmap 32,32
+    $og=[System.Drawing.Graphics]::FromImage($official); $og.Clear([System.Drawing.Color]::FromArgb(255,0,200,0)); $og.Dispose()
+    $withBase=[AccountTrayIcon]::Draw('4',0,24,$official)
+    if($withBase.GetPixel(4,4).G -lt 180 -or $withBase.GetPixel(4,4).R -gt 60){throw 'official Signal icon is not used as the base'}
+    $withBase.Dispose(); $official.Dispose()
 } finally { $plain.Dispose(); $alert.Dispose() }
-'PASS: numbered tray icon (colour per account, unread dot from the Signal log)'
+'PASS: tray icon (official Signal icon + number tag, unread dot from the Signal log)'
 foreach($name in @($script:accountTrays.Keys)){Remove-AccountTray $name}
 [SignalTrayPresenter]::Shutdown()
 $probe=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'signal-tray-timing.cs'))

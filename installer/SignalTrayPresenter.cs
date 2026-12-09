@@ -206,7 +206,6 @@ public sealed class AccountTrayIcon : IDisposable
     [DllImport("user32")] static extern bool DestroyIcon(IntPtr icon);
     [DllImport("user32")] static extern uint GetDpiForSystem();
     const uint Modify = 1, IconFlag = 2, TipFlag = 4, ShowTip = 0x80;
-    static readonly int[] palette = { 0x2F6FED, 0x16A34A, 0x9333EA, 0xEA580C, 0x0891B2, 0xDB2777, 0x4F46E5, 0xCA8A04 };
     readonly int pid;
     readonly string number;
     readonly string logs;
@@ -288,37 +287,68 @@ public sealed class AccountTrayIcon : IDisposable
             return digits == 0 ? -1 : value;
         }
     }
-    public static System.Drawing.Bitmap Draw(string number, int unread, int size)
+    // 托盘图标：底图就是 Signal 官方的程序图标（从正在运行的 Signal.exe 取），只在角落加东西区分：
+    //   右下角深色小标签写账号编号（最多两位），有未读时右上角一个带白边的红点。取不到官方图标时退回成蓝色圆底。
+    // （这里会被 Windows PowerShell 5.1 的 Add-Type 编译：只能用 C# 5 写法）
+    System.Drawing.Bitmap baseIcon; bool baseTried;
+    System.Drawing.Bitmap BaseIcon()
+    {
+        if (baseTried) return baseIcon;
+        baseTried = true;
+        try {
+            using (var p = System.Diagnostics.Process.GetProcessById(pid)) {
+                string exe = p.MainModule.FileName;
+                using (var ic = System.Drawing.Icon.ExtractAssociatedIcon(exe)) if (ic != null) baseIcon = ic.ToBitmap();
+            }
+        } catch { }
+        return baseIcon;
+    }
+    public static System.Drawing.Bitmap Draw(string number, int unread, int size) { return Draw(number, unread, size, null); }
+    public static System.Drawing.Bitmap Draw(string number, int unread, int size, System.Drawing.Image official)
     {
         var bitmap = new System.Drawing.Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        int n; int.TryParse(number, out n);
-        var color = System.Drawing.Color.FromArgb(255, System.Drawing.Color.FromArgb(palette[Math.Abs(n) % palette.Length]));
         using (var g = System.Drawing.Graphics.FromImage(bitmap)) {
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             g.Clear(System.Drawing.Color.Transparent);
-            using (var fill = new System.Drawing.SolidBrush(color)) g.FillEllipse(fill, 0, 0, size - 1, size - 1);
-            string label = number.Length > 3 ? number.Substring(number.Length - 3) : number;
-            float em = size * (label.Length <= 1 ? 0.72f : label.Length == 2 ? 0.58f : 0.42f);
-            using (var font = new System.Drawing.Font("Segoe UI", em, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel))
-            using (var format = new System.Drawing.StringFormat()) {
-                format.Alignment = format.LineAlignment = System.Drawing.StringAlignment.Center;
-                g.DrawString(label, font, System.Drawing.Brushes.White, new System.Drawing.RectangleF(0, size * 0.04f, size, size), format);
-            }
-            if (unread > 0) {
-                float dot = size * 0.5f;
-                using (var ring = new System.Drawing.SolidBrush(System.Drawing.Color.White)) g.FillEllipse(ring, size - dot - 0.5f, -0.5f, dot + 1, dot + 1);
-                using (var red = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(230, 40, 40))) g.FillEllipse(red, size - dot, 0, dot, dot);
-                if (size >= 20) {
-                    using (var font = new System.Drawing.Font("Segoe UI", dot * 0.72f, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel))
-                    using (var format = new System.Drawing.StringFormat()) {
-                        format.Alignment = format.LineAlignment = System.Drawing.StringAlignment.Center;
-                        g.DrawString(unread > 9 ? "9+" : unread.ToString(), font, System.Drawing.Brushes.White, new System.Drawing.RectangleF(size - dot, dot * 0.04f, dot, dot), format);
-                    }
+            if (official != null) g.DrawImage(official, new System.Drawing.Rectangle(0, 0, size, size));
+            else using (var blue = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(255, 0x3A, 0x76, 0xF0))) g.FillEllipse(blue, 0, 0, size - 1, size - 1);
+            float ring = Math.Max(1f, size * 0.06f);
+            // 右下角编号标签
+            string label = (number ?? "").Length > 2 ? number.Substring(number.Length - 2) : (number ?? "");
+            if (label.Length > 0) {
+                float bh = size * 0.56f;
+                using (var font = new System.Drawing.Font("Segoe UI", bh * 0.80f, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel))
+                using (var format = new System.Drawing.StringFormat(System.Drawing.StringFormat.GenericTypographic)) {
+                    float tw = g.MeasureString(label, font, 100, format).Width;
+                    float bw = Math.Max(bh, tw + bh * 0.42f), x = size - bw, y = size - bh;
+                    using (var outline = RoundRect(x - ring, y - ring, bw + ring, bh + ring, (bh + ring) / 2))
+                    using (var white = new System.Drawing.SolidBrush(System.Drawing.Color.White)) g.FillPath(white, outline);
+                    using (var pill = RoundRect(x, y, bw, bh, bh / 2))
+                    using (var dark = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(255, 0x11, 0x18, 0x27))) g.FillPath(dark, pill);
+                    format.Alignment = format.LineAlignment = System.Drawing.StringAlignment.Center;
+                    g.DrawString(label, font, System.Drawing.Brushes.White, new System.Drawing.RectangleF(x, y + bh * 0.02f, bw, bh), format);
                 }
+            }
+            // 右上角未读红点
+            if (unread > 0) {
+                float dot = size * 0.36f;
+                using (var white = new System.Drawing.SolidBrush(System.Drawing.Color.White)) g.FillEllipse(white, size - dot - ring, 0f, dot + ring, dot + ring);
+                using (var red = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(255, 0xEF, 0x44, 0x44))) g.FillEllipse(red, size - dot - ring / 2, ring / 2, dot, dot);
             }
         }
         return bitmap;
+    }
+    static System.Drawing.Drawing2D.GraphicsPath RoundRect(float x, float y, float w, float h, float r)
+    {
+        var p = new System.Drawing.Drawing2D.GraphicsPath();
+        float d = Math.Min(r * 2, Math.Min(w, h));
+        p.AddArc(x, y, d, d, 180, 90); p.AddArc(x + w - d, y, d, d, 270, 90);
+        p.AddArc(x + w - d, y + h - d, d, d, 0, 90); p.AddArc(x, y + h - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
     }
     // true：图标已经换成带编号的（不需要再叠编号小窗）
     public bool Refresh(bool shellChanged)
@@ -335,7 +365,7 @@ public sealed class AccountTrayIcon : IDisposable
             if (shown != unread || current == IntPtr.Zero) {
                 uint dpi = 96;
                 try { dpi = GetDpiForSystem(); } catch (EntryPointNotFoundException) { }
-                using (var bitmap = Draw(number, unread, (int)Math.Max(16, Math.Round(16.0 * dpi / 96)))) {
+                using (var bitmap = Draw(number, unread, (int)Math.Max(16, Math.Round(16.0 * dpi / 96)), BaseIcon())) {
                     var next = bitmap.GetHicon();
                     if (current != IntPtr.Zero) DestroyIcon(current);
                     current = next;
@@ -354,6 +384,7 @@ public sealed class AccountTrayIcon : IDisposable
         if (disposed) return;
         disposed = true;
         if (current != IntPtr.Zero) { DestroyIcon(current); current = IntPtr.Zero; }
+        if (baseIcon != null) { baseIcon.Dispose(); baseIcon = null; }
     }
 }
 

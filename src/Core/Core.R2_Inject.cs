@@ -25,7 +25,7 @@ internal static partial class Core
     static string injectIsolated, injectMain;
     static bool injectLoadLogged;
 
-    sealed class PatchPage { public Cdp cdp; public string sid, label; public int ctx; public bool chat; public long helloAt; public string origin = ""; }
+    sealed class PatchPage { public Cdp cdp; public string sid, label; public int ctx; public bool chat, fetchReady; public long helloAt; public string origin = ""; }
     static readonly List<PatchPage> patchPages = new();
 
     static bool LoadInjectBundle()
@@ -71,6 +71,7 @@ internal static partial class Core
         {
             await cdp.Send("Page.enable", new { }, 8000, sid);
             await cdp.Send("Fetch.enable", new { patterns = new[] { new { urlPattern = PAGE_HOST + "/*", requestStage = "Request" } } }, 8000, sid);
+            page.fetchReady = true;   // 指挥舱自己的页面（工作台）从这里开始能打开
             // 不用 runImmediately：后台被冻结的网页会让这一步一直等到超时。当前页面由取请求的循环自己放进去（会等网页解冻）
             await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = injectIsolated, worldName = WORLD }, 20000, sid);
             await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = injectMain }, 20000, sid);
@@ -244,6 +245,10 @@ internal static partial class Core
                         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + path + "\"") { UseShellExecute = false })?.Dispose();
                         break;
                     }
+                case "notify":
+                    // 网页通知：由指挥舱自己在右下角弹（见 Core.W5_Notify.cs）
+                    pageNotice(page, d);
+                    break;
                 default: throw new Exception("unknown op " + op);
             }
             await patchReply(page, ctx, id, true, v);
