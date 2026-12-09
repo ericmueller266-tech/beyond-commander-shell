@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace BeyondShell;
 
@@ -49,6 +51,62 @@ internal static partial class Core
         }
     }
 
+    // ---- 释放 / 收回时恢复开着的网页（ADS、比特：重新打开后开什么，原本看它们自己环境的设置）
+    // 关之前记下开着的网页，重新打开后缺哪个补开哪个（已经开着的不重复开）。谷歌分身用 Chrome 自己的「恢复上次的标签页」。
+    static readonly Dictionary<string, List<string>> releasedUrls = new();
+    static readonly Dictionary<string, int> releasedPorts = new();
+    static bool keepUrl(string u) =>
+        Regex.IsMatch(u ?? "", "^https?://", RegexOptions.IgnoreCase) && !u.StartsWith(PAGE_HOST, StringComparison.OrdinalIgnoreCase) && !isAdsStartUrl(u);
+    static string sameUrl(string u) { u = u ?? ""; int h = u.IndexOf('#'); if (h >= 0) u = u[..h]; return u.TrimEnd('/').ToLowerInvariant(); }
+    static async Task<List<string>> openUrls(Cdp c)
+    {
+        var list = new List<string>();
+        if (c == null) return list;
+        try
+        {
+            foreach (var x in J.Items(J.Get(await c.Send("Target.getTargets", new { }, 3000), "targetInfos")))
+                if (J.Str(J.Get(x, "type")) == "page" && keepUrl(J.S(x, "url"))) list.Add(J.S(x, "url"));
+        }
+        catch (Exception e) { log("release tabs read", e.Message); }
+        return list.Distinct().Take(20).ToList();
+    }
+    static async Task<List<string>> openUrls(int port)
+    {
+        var list = new List<string>();
+        if (port == 0) return list;
+        try
+        {
+            var res = await fetch($"http://127.0.0.1:{port}/json/list", "GET", 2500);
+            if (res.ok) foreach (var x in J.Items(res.Json())) if (J.Str(J.Get(x, "type")) == "page" && keepUrl(J.S(x, "url"))) list.Add(J.S(x, "url"));
+        }
+        catch { }
+        return list.Distinct().Take(20).ToList();
+    }
+    // 等浏览器起来（最多 30 秒），再把缺的网页补开
+    static async Task reopenMissing(int port, List<string> want, string label)
+    {
+        if (port == 0 || want == null || want.Count == 0) return;
+        for (int i = 0; i < 60 && !quitting; i++)
+        {
+            HttpRes res = null;
+            try { res = await fetch($"http://127.0.0.1:{port}/json/list", "GET", 2000); } catch { }
+            if (res?.ok == true)
+            {
+                await sleep(2500);   // 浏览器自己恢复的标签页先出来，免得重复开
+                var have = new HashSet<string>((await openUrls(port)).Select(sameUrl));
+                int opened = 0;
+                foreach (var u in want.Where(u => !have.Contains(sameUrl(u))))
+                {
+                    try { if ((await fetch($"http://127.0.0.1:{port}/json/new?{u}", "PUT", 3000)).ok) opened++; } catch { }
+                }
+                log("reopen tabs", label, opened, "of", want.Count);
+                return;
+            }
+            await sleep(500);
+        }
+        log("reopen tabs: browser did not come up", label);
+    }
+
     static async Task<object> releaseWs(string key)
     {
         var t = tabs.FirstOrDefault(x => x.key == key);
@@ -56,6 +114,15 @@ internal static partial class Core
         if (t.type == "chrome" && engines.chrome == "" && string.IsNullOrEmpty(t.executable)) throw new Exception("这台电脑没有检测到谷歌 Chrome。");
         string type = t.type, name = dispName(key, t.name), dir = t.dir, userId = t.userId, bitId = t.bitId, exe = !string.IsNullOrEmpty(t.executable) ? t.executable : engines.chrome;
         uint pid = t.pid != 0 ? t.pid : t.windowPid;
+        // 谷歌分身的文件夹：和打开、收回时一样按名字算（以前用的 t.dir 是空的，Chrome 不带分身文件夹启动，
+        // 打开的是电脑上平时用的那个 Chrome，不是这个分身。日志：chrome last profile Value cannot be null）
+        if (type == "chrome")
+        {
+            var n = listProfiles().FirstOrDefault(x => "chrome:" + x.ToLowerInvariant() == key);
+            if (n != null) dir = Path.Combine(profilesRoot(), n);
+            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) throw new Exception("找不到这个分身的文件夹，没有释放。");
+        }
+        var urls = type == "chrome" ? new List<string>() : await openUrls(navConn(t));
         releasedKeys.Add(key);   // 先记上：关掉的这一下不当成“浏览器自己退出了”去自动重开
         log("release window", type, name);
         await closeTab(t, true);
@@ -69,12 +136,19 @@ internal static partial class Core
             else if (type == "ads")
             {
                 await adsWaitClosed(userId);
-                await ads("/api/v1/browser/start", Q(("user_id", userId)));
+                var started = await ads("/api/v1/browser/start", Q(("user_id", userId)));
+                int port = (int)J.N0(started, "debug_port");
+                releasedUrls[key] = urls; releasedPorts[key] = port;
+                Js.Fire(Js.Catch(reopenMissing(port, urls, name), e => log("reopen tabs", e.Message)));
             }
             else
             {
                 await sleep(2000);
-                await bit.open(bitId, null);
+                var opened = await bit.open(bitId, null);
+                var pm = Regex.Match(J.S(opened, "http"), @":(\d{2,5})(?:/|$)");
+                int port = pm.Success ? int.Parse(pm.Groups[1].Value) : 0;
+                releasedUrls[key] = urls; releasedPorts[key] = port;
+                Js.Fire(Js.Catch(reopenMissing(port, urls, name), e => log("reopen tabs", e.Message)));
             }
         }
         catch (Exception e)
@@ -107,7 +181,13 @@ internal static partial class Core
                     if (!await waitProcessExit(pid, 15000)) { toast("外面那个「" + dispName(key, n) + "」还开着（可能有没关的对话框），请先把它关掉再点。", "warn"); return null; }
                 }
             }
-            else if (key.StartsWith("ads:", StringComparison.Ordinal))
+            else if (key.StartsWith("ads:", StringComparison.Ordinal) || key.StartsWith("bit:", StringComparison.Ordinal))
+            {
+                // 外面开着时可能又开了 / 关了网页：先按现在开着的记下（问不到就用释放时记的）
+                var now = await openUrls(releasedPorts.TryGetValue(key, out var rp) ? rp : 0);
+                if (now.Count > 0) releasedUrls[key] = now;
+            }
+            if (key.StartsWith("ads:", StringComparison.Ordinal))
             {
                 string id = key[4..];
                 try { await ads("/api/v1/browser/stop", Q(("user_id", id))); } catch { }
@@ -121,6 +201,20 @@ internal static partial class Core
         }
         catch (Exception e) { log("reclaim close failed", e.Message); }
         releasedKeys.Remove(key); push();
-        return openByKeyNow(key);
+        var result = openByKeyNow(key);
+        if (releasedUrls.Remove(key, out var want) && want.Count > 0)
+            Js.Fire(Js.Catch(reopenAfterReclaim(key, want), e => log("reopen tabs", e.Message)));
+        releasedPorts.Remove(key);
+        return result;
+    }
+    // 收回到指挥舱：等这个窗口在指挥舱里打开（拿到调试端口，最多 60 秒），再补开缺的网页
+    static async Task reopenAfterReclaim(string key, List<string> want)
+    {
+        for (int i = 0; i < 120 && !quitting; i++)
+        {
+            var t = tabs.FirstOrDefault(x => x.key == key && x.port != 0);
+            if (t != null) { await reopenMissing(t.port, want, t.name); return; }
+            await sleep(500);
+        }
     }
 }
