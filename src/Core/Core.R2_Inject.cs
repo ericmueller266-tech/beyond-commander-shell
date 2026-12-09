@@ -244,6 +244,10 @@ internal static partial class Core
                         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + path + "\"") { UseShellExecute = false })?.Dispose();
                         break;
                     }
+                case "notify":
+                    // 网页通知：由指挥舱自己在右下角弹（见 Core.W5_Notify.cs）
+                    pageNotice(page, d);
+                    break;
                 default: throw new Exception("unknown op " + op);
             }
             await patchReply(page, ctx, id, true, v);

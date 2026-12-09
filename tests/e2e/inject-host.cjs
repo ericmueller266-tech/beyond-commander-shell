@@ -50,6 +50,7 @@ async function attach(s, log){
         case 'execMain': {const r=await s.send('Runtime.evaluate',{expression:`(${m.data.src}).apply(null,${JSON.stringify(m.data.args)})`,awaitPromise:true,returnByValue:true});v=r.result.value;break;}
         case 'dbg': v=await s.send(m.data.method,m.data.params);break;
         case 'workspace': if(hooks.workspace){v=await hooks.workspace(m.data);break;} throw Error('unknown op workspace');
+        case 'notify': if(hooks.notify)await hooks.notify(m.data); v=true; break;
         default: throw Error('unknown op '+m.op);
       }
       await reply(ctx,m.id,true,v);
