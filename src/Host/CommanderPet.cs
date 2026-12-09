@@ -85,19 +85,21 @@ internal sealed class CommanderPet : Form
             skin?.Dispose();skin=next;
         }
         nickname=string.IsNullOrWhiteSpace(name)?"小搭档":name[..Math.Min(24,name.Length)];
-        AccessibleName=nickname+" · 指挥舱桌宠"; bodySize=Math.Clamp(size,36,144); quiet=quietAlerts;
+        AccessibleName=nickname+" · 指挥舱桌宠"; bodySize=Math.Clamp(size,36,240); quiet=quietAlerts;
         if(memory.Left!=left){memory.Left=left;memory.X=left ? .08 : .92;Save();}
         Follow(null,EventArgs.Empty);
     }
     void DpiChangedWithOwner(object sender,DpiChangedEventArgs e)=>Follow(sender,e);
     public void SuspendPet(bool value){if(suspended==value)return;suspended=value;Follow(null,EventArgs.Empty);}
+    // 窗口宽度：桌宠调大以后跟着变宽（最小 190，放得下说话气泡）
+    int BoxWidth=>Math.Max(190,bodySize+40);
     void Follow(object sender,EventArgs e)
     {
         if(bodySize==0 || suspended || !cockpit.Visible || cockpit.WindowState==FormWindowState.Minimized){
             timer.Stop();actions.Close();Hide();return;
         }
         double dpi=cockpit.DeviceDpi/96d;
-        Size=new Size((int)Math.Round(190*dpi),(int)Math.Round((bodySize+43)*dpi));
+        Size=new Size((int)Math.Round(BoxWidth*dpi),(int)Math.Round((bodySize+43)*dpi));
         var area=cockpit.RectangleToScreen(cockpit.ClientRectangle);
         Location=new Point(area.Left+(int)Math.Round(Math.Max(0,area.Width-Width)*memory.X),
             area.Top+(int)Math.Round(Math.Max(0,area.Height-Height)*memory.Y));
@@ -212,7 +214,7 @@ internal sealed class CommanderPet : Form
         g.SmoothingMode=SmoothingMode.AntiAlias;
         float scale=cockpit.DeviceDpi/96f;g.ScaleTransform(scale,scale);
         if(Now<speechUntil){
-            var bounds=new RectangleF(2,1,186,29);
+            var bounds=new RectangleF((BoxWidth-186)/2f,1,186,29);
             using var white=new SolidBrush(Color.FromArgb(255,250,236));g.FillRoundedRectangleCompat(white,bounds,10);
             using var text=new SolidBrush(Color.FromArgb(61,44,36));using var font=new Font("Microsoft YaHei UI",9,GraphicsUnit.Point);
             using var format=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center};
@@ -220,7 +222,7 @@ internal sealed class CommanderPet : Form
         }
         bool active=Now<actionUntil,play=active&&motion=="play";
         float jump=play?(float)Math.Abs(Math.Sin(phase*.65))*9:active&&motion=="feed"?phase%2*2:0;
-        g.TranslateTransform((190-bodySize)/2f,38-jump);g.ScaleTransform(bodySize/100f,bodySize/100f);
+        g.TranslateTransform((BoxWidth-bodySize)/2f,38-jump);g.ScaleTransform(bodySize/100f,bodySize/100f);
         if(skin!=null){
             int row = dragged && pressed ? (Cursor.Position.X < down.X ? 2 : 1) : memory.Sleeping ? 6 :
                 active ? motion switch { "play" => 4, "pat" => 3, "feed" => 8, "notice" or "hello" => 3, _ => 0 } : 0;
