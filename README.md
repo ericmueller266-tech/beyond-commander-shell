@@ -22,7 +22,7 @@
 
 ## 安装
 
-在仓库的 **Releases** 下载最新的 `BeyondCommander-Setup.exe`（标着 Latest 的那个），双击安装。
+在公开的下载仓库 [beyond-commander-releases](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/latest) 下载最新的 `BeyondCommander-Setup.exe`，双击安装。
 
 - 需要 Windows 10 / 11 64 位，以及微软 Edge WebView2 运行库（Windows 11 自带，Windows 10 一般也有；没有的话启动时会提示）。
 - 默认装到 `%LOCALAPPDATA%\Programs\BeyondCommander`，可以改；不需要管理员权限。
