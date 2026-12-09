@@ -114,7 +114,7 @@ internal sealed class Tab
     // ---- 自己的顶栏
     public string navActive;
     public List<JsonObject> navPages;
-    public bool navReady;
+    public bool navReady, navSeen, navEarlyTimer;   // navSeen：自己的顶栏连上过（连上之前先用记住的顶栏高度裁掉浏览器自己的顶栏）
     public int navMisses;
     public long navRetryAt;
     public string navRetryUrl;
