@@ -21,7 +21,6 @@ async function aiScan() {
   const model = el('input', { type: 'text', value: channels[0].model || '', spellcheck: 'false', 'aria-label': '模型' });
   pick.addEventListener('change', () => { const c = channels.find(x => x.id === pick.value); if (c) model.value = c.model || ''; });
   const note = el('textarea', { class: 'ai-scan-input', rows: '3', 'aria-label': '补充说明', placeholder: '选填：最近装过什么软件、发现了什么异常' });
-  note.value = '这台电脑装有超级眼监控，管理端通过局域网查看屏幕。';
   const start = await openModal('电脑排查', [intro,
     el('label', { class: 'field' }, el('span', { text: '用哪个 AI' }), pick),
     el('label', { class: 'field' }, el('span', { text: '模型（建议用能力强的，可以改）' }), model),
