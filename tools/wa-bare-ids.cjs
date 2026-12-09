@@ -19,10 +19,21 @@ function edit(file, pairs) {
 }
 module.exports = function waBareIds(patch) {
   const cs = path.join(patch, 'contentscript');
+  // 新版消息结构：语音是 ptt_audio_body +「播放语音消息」按钮（没有以前的 ptt / audio 图标），视频是 video-content；
+  // 带消息编号的是整行宽的外框，转写块要放进气泡里（以前放在外框里，跑到了聊天区左下角）
+  const VOICE_MARK = 'audio,[data-icon^="ptt"],[data-icon^="audio"],[data-testid="ptt_audio_body"],button[aria-label*="播放语音"],button[aria-label*="Play voice"]';
   edit(path.join(cs, 'bt-wa-transcription.js'), [
     ["if(!id||!/^(true|false)_/.test(id)||icon.closest(quote)", "if(!id||!" + ID_OK + ".test(id)||icon.closest(quote)"],
+    [`button[aria-label*="Play voice"],button[aria-label*="播放语音"]';`, `button[aria-label*="Play voice"],button[aria-label*="播放语音"],[data-testid="ptt_audio_body"]';`],
+    [`const video='video,[data-icon="media-play"],[data-icon="msg-video"],[data-icon="video-download"]';`,
+     `const video='video,[data-icon="media-play"],[data-icon="msg-video"],[data-icon="video-download"],[data-testid="video-content"]';`],
+    [`const isVideo=!row.querySelector('audio,[data-icon^="ptt"],[data-icon^="audio"]');`, `const isVideo=!row.querySelector('` + VOICE_MARK + `');`],
+    ["entries.set(messageId,item);row.append(root);",
+     "entries.set(messageId,item);const box=row.querySelector('[data-testid=\"msg-container\"]'),bubble=box&&[...box.children].find(c=>c.tagName==='DIV'&&c.querySelector('audio,video,canvas,img,[role=\"slider\"],[data-testid=\"video-content\"],[data-testid=\"ptt_audio_body\"]'));(bubble||row).append(root);"],
   ]);
   edit(path.join(patch, 'background', 'bt-wa-audio.js'), [
+    [`const isVideo=!row.querySelector('audio,[data-icon^="ptt"],[data-icon^="audio"]')&&!!row.querySelector('video,[data-icon="media-play"],[data-icon="msg-video"],[data-icon="video-download"]');`,
+     `const isVideo=!row.querySelector('` + VOICE_MARK + `')&&!!row.querySelector('video,[data-icon="media-play"],[data-icon="msg-video"],[data-icon="video-download"],[data-testid="video-content"]');`],
     ["if(typeof owner==='string'&&/^(true|false)_/.test(owner)&&owner!==messageId)return;",
      "if(typeof owner==='string'&&/^(true|false)_/.test(owner)&&owner!==messageId&&!owner.endsWith('_'+messageId))return;"],
     ["||!/^(true|false)_/.test(message.messageId)||", "||!" + ID_OK + ".test(message.messageId)||"],

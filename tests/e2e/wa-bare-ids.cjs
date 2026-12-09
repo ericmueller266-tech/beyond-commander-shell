@@ -8,12 +8,13 @@ const { attach, store } = require('./inject-host.cjs');
 const CRM = 'gm:crm:wa-crm-data';
 const failures = [];
 const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) failures.push(what); };
-const row = (id, inner) => `<div role="row"><div data-testid="conv-msg-${id}" data-id="${id}"><div data-testid="msg-container">${inner}</div></div></div>`;
+const row = (id, inner) => `<div role="row"><div data-testid="conv-msg-${id}" data-id="${id}"><div><div data-testid="msg-container"><span data-testid="tail-out"></span><div class="bubble">${inner}</div><div class="side"><div role="button" aria-label="react"></div></div></div></div></div></div>`;
+const VIDEO = `<div role="button" data-testid="video-content"><button aria-label="播放视频"><svg></svg></button></div>`;
 const VOICE = `<div data-testid="ptt_audio_body"><button type="button" aria-label="播放语音消息"><svg></svg></button><span aria-label="语音消息"></span><div role="slider" aria-valuemax="2"><canvas></canvas></div></div>`;
 const TEXT = `<div class="copyable-text"><span data-testid="selectable-text" dir="ltr"><span>Chinese</span></span></div>`;
 const WA = (title, extra = '') => `<!doctype html><meta charset="utf-8"><title>WhatsApp</title><div id="app"><div id="side"><div id="pane-side"><div role="row">x</div></div></div>
   <div id="main"><header data-testid="conversation-header"><span dir="auto" data-testid="conversation-info-header-chat-title">${title}</span></header>
-  <div data-testid="conversation-panel-messages">${row('3EB0A5A4C1D2E3F4', VOICE)}${row('3EB0D86DC2A7FFB1B9A', TEXT)}</div>
+  <div data-testid="conversation-panel-messages">${row('3EB0A5A4C1D2E3F4', VOICE)}${row('3EB0D86DC2A7FFB1B9A', TEXT)}${row('3EB0VIDEO00000001', VIDEO)}</div>
   <footer><div role="textbox" contenteditable="true" data-testid="conversation-compose-box-input" aria-label="输入要向“${title}”发送的消息"><p><br></p></div></footer></div></div>${extra}`;
 (async () => {
   Object.assign(store, {
@@ -33,6 +34,10 @@ const WA = (title, extra = '') => `<!doctype html><meta charset="utf-8"><title>W
   const voiceRow = page.locator('[data-id="3EB0A5A4C1D2E3F4"]');
   check(await voiceRow.locator('.bt-wa-transcription').count() === 1, '新格式编号的语音消息挂上了转写');
   check(await page.locator('[data-id="3EB0D86DC2A7FFB1B9A"] .bt-wa-transcription').count() === 0, '文字消息不挂转写');
+  if (process.env.WA_SHOT) await voiceRow.screenshot({ path: process.env.WA_SHOT });
+  check(await voiceRow.locator('.bubble > .bt-wa-transcription').count() === 1, '转写块在语音气泡里面（不在整行外框上）');
+  check((await voiceRow.locator('.bt-wa-transcription button').first().textContent()) === '转写英文', '语音的按钮写「转写英文」（不是「转写视频」）');
+  check((await page.locator('[data-id="3EB0VIDEO00000001"] .bt-wa-transcription button').first().textContent().catch(() => '')) === '转写视频', '新版视频消息也能认出，按钮写「转写视频」');
 
   await page.waitForSelector('#wa-crm-toggle', { state: 'attached', timeout: 15000 });
   await page.evaluate(() => document.getElementById('wa-crm-toggle').click());
