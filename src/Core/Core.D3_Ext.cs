@@ -26,11 +26,32 @@ internal static partial class Core
         return map;
     }
 
+    // ADS / 比特浏览器这个环境的资料文件夹（主进程命令行里的 --user-data-dir），按窗口记住
+    static async Task<string> browserDataDir(Tab t)
+    {
+        if (t.extDir != null) return t.extDir;
+        uint pid = t.windowPid != 0 ? t.windowPid : t.pid;
+        if (pid == 0) return null;
+        try
+        {
+            string cmd = await run("powershell.exe", new[] { "-NoProfile", "-Command", $"(Get-CimInstance Win32_Process -Filter \"ProcessId={pid}\").CommandLine" }, 15000);
+            var m = Regex.Match(cmd ?? "", "--user-data-dir=(?:\"([^\"]+)\"|(\\S+))", RegexOptions.IgnoreCase);
+            string dir = m.Success ? (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Trim() : "";
+            t.extDir = dir != "" && Directory.Exists(dir) ? dir : "";
+            if (t.extDir == "") log("extensions: no profile dir", t.type, pid);
+        }
+        catch (Exception e) { log("extensions profile dir", e.Message); return null; }
+        return t.extDir;
+    }
+
     static async Task<List<ExtensionManifests.Item>> navExtensions(Tab t, Cdp conn)
     {
         var all = new Dictionary<string, ExtensionManifests.Item>();
-        if (t.type == "chrome" && !string.IsNullOrEmpty(t.dir))
-            foreach (var e in await Task.Run(() => ExtensionManifests.Read(Path.Combine(t.dir, "Default")))) all[e.id] = e;
+        // 谷歌分身：资料文件夹就是分身文件夹。ADS / 比特：从浏览器进程的启动参数找（以前只能列后台在跑的扩展，
+        // 沉浸式翻译这类后台会睡着的新式扩展就漏了，菜单里说“没有装”）
+        string profile = t.type == "chrome" && !string.IsNullOrEmpty(t.dir) ? t.dir : await browserDataDir(t);
+        if (!string.IsNullOrEmpty(profile))
+            foreach (var e in await Task.Run(() => ExtensionManifests.Read(Path.Combine(profile, "Default")))) all[e.id] = e;
         foreach (var (id, target) in await extWorkers(conn))
         {
             if (all.TryGetValue(id, out var known)) { known.off = false; continue; }   // 后台在跑，肯定是开着的

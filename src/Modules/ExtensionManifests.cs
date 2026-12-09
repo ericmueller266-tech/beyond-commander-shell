@@ -68,6 +68,13 @@ internal static class ExtensionManifests
             string rel = J.S(setting, "path");
             string dir = rel == "" ? null : Path.IsPathRooted(rel) ? rel : Path.Combine(root, rel);
             var manifest = dir != null ? Load(Path.Combine(dir, "manifest.json")) : null;
+            // 记录里没写路径（新版 Chrome 有时不写）或路径不对：到 Extensions\<编号>\ 里找最新的版本
+            if (manifest == null && Directory.Exists(Path.Combine(root, id)))
+            {
+                string newest = Directory.GetDirectories(Path.Combine(root, id)).Where(d => File.Exists(Path.Combine(d, "manifest.json")))
+                    .OrderByDescending(d => File.GetLastWriteTimeUtc(Path.Combine(d, "manifest.json"))).FirstOrDefault();
+                if (newest != null) { dir = newest; manifest = Load(Path.Combine(newest, "manifest.json")); }
+            }
             manifest ??= J.Get(setting, "manifest");
             var item = Make(id, dir ?? "", manifest);
             if (item != null) { item.off = off; list.Add(item); seen.Add(id); }

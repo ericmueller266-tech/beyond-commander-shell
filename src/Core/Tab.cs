@@ -41,6 +41,7 @@ internal sealed class Tab
     public uint pid, pidHint;
     public long deadline, nextScan, started;
     public string dir, executable, patchError = "";
+    public string extDir;   // ADS / 比特：从浏览器进程的 --user-data-dir 找到的资料文件夹（读扩展列表用）
     public bool quiet, patchLoaded;
     public long? selectionEpoch;
     public LaunchIntent launchIntent;
