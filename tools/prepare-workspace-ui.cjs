@@ -39,6 +39,7 @@ require('./prepare-release-window.cjs')(ui);
 require('./prepare-shortcut-icon.cjs')(ui);
 require('./prepare-notice-text.cjs')(ui);
 require('./prepare-ads-settings.cjs')(ui);
+require('./prepare-hy-upgrade.cjs')(ui);
 require('./signal-wall-steady.cjs')(ui);
 // 顶栏扩展按钮已删除（用户要求）：要用扩展时点「显示原生顶栏」，在浏览器自己的拼图里操作
 require('./prepare-video-wallpaper.cjs')(ui);
@@ -56,6 +57,7 @@ require('./wa-bare-ids.cjs')(path.join(directory, 'patch'));
 require('./media-drawer-clip.cjs')(path.join(directory, 'patch'));
 require('./prepare-page-notify.cjs')(path.join(directory, 'patch'));
 require('./crm-no-loss.cjs')(path.join(directory, 'patch'));
+require('./settings-merge.cjs')(path.join(directory, 'patch'));
 require('./crm-city-info.cjs')(path.join(directory, 'patch'));
 require('./patch-notice-style.cjs')(path.join(directory, 'patch'));
 } else throw Error('Expected app or signal');
