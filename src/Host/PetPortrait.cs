@@ -17,6 +17,52 @@ internal static class PetPortrait
         shut waving, bottom left playing with paws or hands up, bottom right asleep curled up. No
         other objects, no text, no labels, no panels, no lines, no shadows, no scenery.
         """;
+    static readonly string[] Models={"gpt-image-2.5-sunburst","gpt-image-2.6-sunburst"};
+    // 发一次请求。返回 (图片, 出错说明, 换下一个模型再试)
+    static async Task<(string? png,string error,bool tryNext)> Once(string key,byte[] bytes,string model)
+    {
+        const string prefix="data:image/png;base64,";
+        using var req=new HttpRequestMessage(HttpMethod.Post,"https://api.openai.com/v1/images/edits");
+        req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key.Trim());
+        using var form=new MultipartFormDataContent();
+        var file=new ByteArrayContent(bytes);
+        file.Headers.ContentType=new MediaTypeHeaderValue("image/png");
+        form.Add(file,"image","reference.png");
+        form.Add(new StringContent(model),"model");
+        form.Add(new StringContent("1024x1024"),"size");
+        form.Add(new StringContent("medium"),"quality");
+        form.Add(new StringContent("transparent"),"background");
+        form.Add(new StringContent("png"),"output_format");
+        form.Add(new StringContent(Brief),"prompt");
+        req.Content=form;
+        using var response=await Client.SendAsync(req);
+        string body=await response.Content.ReadAsStringAsync();
+        int status=(int)response.StatusCode;
+        if(response.IsSuccessStatusCode){
+            using var doc=JsonDocument.Parse(body);
+            return (prefix+doc.RootElement.GetProperty("data")[0].GetProperty("b64_json").GetString(),"",false);
+        }
+        string code="",param="",message="";
+        try{
+            using var doc=JsonDocument.Parse(body);
+            if(doc.RootElement.TryGetProperty("error",out var e)&&e.ValueKind==JsonValueKind.Object){
+                string Str(string n)=>e.TryGetProperty(n,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??"":"";
+                code=Str("code");param=Str("param");message=Str("message");
+            }
+        }catch{}
+        bool modelProblem=status is 404 or 410 || param=="model" || code is "model_not_found" or "model_retired" ||
+            message.Contains("model",StringComparison.OrdinalIgnoreCase)&&status==400&&code!="moderation_blocked";
+        if(modelProblem)return (null,"这个账号用不了图像模型 "+model+"（"+status+"）",true);
+        if(code=="moderation_blocked"||message.Contains("safety",StringComparison.OrdinalIgnoreCase))
+            return (null,"照片没通过图像服务的安全检查，换一张只有宠物、没有人脸的照片再试（"+status+"）",false);
+        if(code=="organization_verification_required"||message.Contains("verif",StringComparison.OrdinalIgnoreCase))
+            return (null,"这个 OpenAI 账号需要先在 OpenAI 后台完成组织验证才能用图像模型（"+status+"）",false);
+        string reason=status switch {
+            401=>"API 密钥无效",403=>"账号无权使用图像模型",429=>"额度不足或请求过于频繁",
+            400=>"图像服务未接受这张照片，换一张清楚的 PNG / JPG 照片再试",_=>"图像服务暂时不可用"
+        };
+        return (null,reason+"（"+status+"）",false);
+    }
     static int pending;
     public static async Task<object> Generate(string key,string image)
     {
@@ -26,30 +72,17 @@ internal static class PetPortrait
             return new {error="请检查图片和 API 密钥。"};
         if(Interlocked.Exchange(ref pending,1)!=0)return new {error="上一张桌宠还在生成，请稍候。"};
         try {
-            using var req=new HttpRequestMessage(HttpMethod.Post,"https://api.openai.com/v1/images/edits");
-            req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key.Trim());
-            using var form=new MultipartFormDataContent();
-            var file=new ByteArrayContent(Convert.FromBase64String(image[prefix.Length..]));
-            file.Headers.ContentType=new MediaTypeHeaderValue("image/png");
-            form.Add(file,"image","reference.png");
-            form.Add(new StringContent("gpt-image-1.5"),"model");
-            form.Add(new StringContent("1024x1024"),"size");
-            form.Add(new StringContent("medium"),"quality");
-            form.Add(new StringContent("transparent"),"background");
-            form.Add(new StringContent("png"),"output_format");
-            form.Add(new StringContent(Brief),"prompt");
-            req.Content=form;
-            using var response=await Client.SendAsync(req);
-            if(!response.IsSuccessStatusCode){
-                string reason=(int)response.StatusCode switch {
-                    401=>"API 密钥无效",403=>"账号无权使用图像模型",429=>"额度不足或请求过于频繁",
-                    400=>"图像服务未接受这张照片或请求",_=>"图像服务暂时不可用"
-                };
-                return new {error=reason+"（"+(int)response.StatusCode+"）"};
+            byte[] bytes=Convert.FromBase64String(image[prefix.Length..]);
+            // gpt-image-1.5 已在 2026-12-01 被 OpenAI 下线（之后一律报错）。先用 2.5 Sunburst（官方写明支持透明背景），
+            // 它不能用时再试默认的 2.6 Sunburst。
+            string last="图像服务暂时不可用";
+            foreach(var model in Models){
+                var (png,error,tryNext)=await Once(key,bytes,model);
+                if(png!=null)return new {png};
+                last=error;
+                if(!tryNext)break;
             }
-            using var doc=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            var encoded=doc.RootElement.GetProperty("data")[0].GetProperty("b64_json").GetString();
-            return new {png=prefix+encoded};
+            return new {error=last};
         }catch(OperationCanceledException){return new {error="生成超时，请先查看 API 用量。"};}
         catch(Exception){return new {error="未能取得图像，请检查服务连接和 API 用量。"};}
         finally{Interlocked.Exchange(ref pending,0);}
