@@ -75,6 +75,7 @@ internal static partial class Core
     {
         if (open.TryGetValue(key, out var t)) return new JsonObject { ["state"] = "open", ["tabId"] = t.id, ["unread"] = t.unread, ["patchHealth"] = t.frozen ? "" : (t.patchHealth ?? ""), ["frozen"] = t.frozen };   // R60：冻着的窗口补丁查不到是正常的
         if (starting.Contains(key)) return new JsonObject { ["state"] = "starting", ["tabId"] = null };
+        if (releasedKeys.Contains(key)) return new JsonObject { ["state"] = "released", ["tabId"] = null };   // 释放成独立窗口了，在指挥舱外面跑
         return new JsonObject { ["state"] = "closed", ["tabId"] = null, ["restored"] = restoredKeys.Contains(key) };
     }
 

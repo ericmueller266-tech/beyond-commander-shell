@@ -92,6 +92,8 @@ jobs:
           node tests/e2e/crm-store.cjs payload/resources/app/patch
           node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject
           node tests/e2e/crm-city.cjs payload/resources/app/patch/inject
+      - name: New WhatsApp message ids (voice transcription, customer number)
+        run: node tests/e2e/wa-bare-ids.cjs payload/resources/app/patch/inject
 
       - name: Microsoft translation asks before switching to Google
         run: node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject

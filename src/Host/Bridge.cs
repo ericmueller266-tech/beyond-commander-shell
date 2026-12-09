@@ -104,6 +104,8 @@ internal static class Bridge
     aiScanChannels: () => call('aiScanChannels'),
     aiKeys: () => call('aiKeys'),
     chromeShortcut: name => call('chromeShortcut', name),
+    releaseWs: key => call('releaseWs', key),
+    reclaimWs: key => call('reclaimWs', key),
     aiKeySave: record => call('aiKeySave', record),
     aiKeyRemove: id => call('aiKeyRemove', id),
     aiKeysImport: () => call('aiKeysImport'),
