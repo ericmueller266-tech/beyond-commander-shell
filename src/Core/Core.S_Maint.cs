@@ -251,8 +251,8 @@ internal static partial class Core
                 string marker = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeyondCommander", "Appearance", "shortcut-name.txt");
                 if (File.Exists(marker) && File.ReadAllText(marker) == name) return true;
                 if (!File.Exists(script)) return false;
-                string result = await run(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
-                    new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script, "-RenameOnly" },
+                string result = await run(PS_EXE,
+                    psFileArgs(script, new[] { "-NoProfile", "-NonInteractive" }, new[] { "-RenameOnly" }),
                     env: new() { ["BEYOND_SHORTCUT_NAME"] = name });
                 return result.Trim() == "OK";
             }
@@ -263,9 +263,9 @@ internal static partial class Core
         {
             var script = Path.Combine(ROOT, "Signal-web", "ShortcutAppearance.ps1");
             if (!File.Exists(script)) return false;
-            var start = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
-                { UseShellExecute = false, CreateNoWindow = true };
-            foreach (string arg in new[] { "-NoProfile", "-STA", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", script })
+            // 不建控制台窗口就看不到黑框，不需要再加「-WindowStyle Hidden」
+            var start = new System.Diagnostics.ProcessStartInfo(PS_EXE) { UseShellExecute = false, CreateNoWindow = true };
+            foreach (string arg in psFileArgs(script, new[] { "-NoProfile", "-STA" }))
                 start.ArgumentList.Add(arg);
             using var process = System.Diagnostics.Process.Start(start);
             return process != null;
@@ -283,7 +283,7 @@ internal static partial class Core
             }
             string script = Path.Combine(ROOT, "Signal-web", "ShortcutAppearance.ps1");
             if (!File.Exists(script)) throw new Exception("找不到图标工具，请重新安装指挥舱。");
-            var args = new List<string> { "-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass", "-File", script };
+            var args = psFileArgs(script, new[] { "-NoProfile", "-NonInteractive", "-STA" });
             string upload = null;
             try
             {
@@ -301,7 +301,7 @@ internal static partial class Core
                     args.Add("-Apply"); args.Add(upload);
                 }
                 else throw new Exception("图标操作无效。");
-                string result = (await run(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"), args, 60000)).Trim();
+                string result = (await run(PS_EXE, args, 60000)).Trim();
                 string last = result.Split('\n').Select(x => x.Trim()).LastOrDefault(x => x != "") ?? "";
                 if (last == "OK") return await shortcutIcon(new A(new JsonArray(new JsonObject { ["op"] = "get" })));
                 throw new Exception(last.StartsWith("ERR ", StringComparison.Ordinal) ? last[4..] : "图标没能更新，请稍后再试。");

@@ -5,17 +5,17 @@ $source = Get-Content (Join-Path $PSScriptRoot '../src/Modules/AiScan.cs') -Raw 
 $m = [regex]::Match($source, 'internal const string Script = """\r?\n([\s\S]*?)\r?\n    """;')
 if (-not $m.Success) { throw 'AiScan.Script not found' }
 $script = ($m.Groups[1].Value -split '\r?\n' | ForEach-Object { if ($_.StartsWith('    ')) { $_.Substring(4) } else { $_ } }) -join "`n"
-if ($script.Length -ge 32000) { throw "Collector script is too long for one environment variable: $($script.Length)" }
 $errors = $null
 [void][Management.Automation.PSParser]::Tokenize($script, [ref]$errors)
 if ($errors.Count) { throw ('Collector script has syntax errors: ' + ($errors | ForEach-Object { $_.Message + ' @' + $_.Token.StartLine }) -join '; ') }
-$boot = "Invoke-Expression ([Environment]::GetEnvironmentVariable('BEYOND_AI_SCAN_SCRIPT'))"
+# 和指挥舱一样：写成带 BOM 的 .ps1 文件，用 RemoteSigned 正常运行（不再用 Bypass / 编码命令 / Invoke-Expression）
+$file = Join-Path ([IO.Path]::GetTempPath()) 'beyond-computer-check.ps1'
+[IO.File]::WriteAllText($file, $script, (New-Object Text.UTF8Encoding $true))
 $psi = New-Object Diagnostics.ProcessStartInfo (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe')
-$psi.Arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($boot))
+$psi.Arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $file + '"'
 $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
 $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
 $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
-$psi.EnvironmentVariables['BEYOND_AI_SCAN_SCRIPT'] = $script
 $timer = [Diagnostics.Stopwatch]::StartNew()
 $child = [Diagnostics.Process]::Start($psi)
 $out = $child.StandardOutput.ReadToEndAsync(); $err = $child.StandardError.ReadToEndAsync()

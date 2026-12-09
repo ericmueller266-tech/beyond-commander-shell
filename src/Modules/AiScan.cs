@@ -165,11 +165,13 @@ internal static class AiScan
             RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
             StandardOutputEncoding = Encoding.UTF8,
         };
-        // 脚本放在这个子进程自己的环境变量里，命令行只带一小段启动代码：整段脚本编码后会超过命令行长度上限，也不落地成文件
-        const string boot = "Invoke-Expression ([Environment]::GetEnvironmentVariable('BEYOND_AI_SCAN_SCRIPT'))";
-        foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand",
-                     Convert.ToBase64String(Encoding.Unicode.GetBytes(boot)) }) psi.ArgumentList.Add(arg);
-        psi.Environment["BEYOND_AI_SCAN_SCRIPT"] = Script;
+        // 脚本写成一个普通的 .ps1 文件再正常运行（RemoteSigned）。以前用「Bypass + 编码命令 + Invoke-Expression」从环境变量里执行，
+        // 查的内容一样，但这几样凑在一起是杀毒软件最警惕的写法，容易被误杀。脚本内容是编进程序的常量，每次运行前重写一遍。
+        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeyondCommander", "scan");
+        Directory.CreateDirectory(folder);
+        string file = Path.Combine(folder, "computer-check.ps1");
+        File.WriteAllText(file, Script, new UTF8Encoding(true));   // 带 BOM：Windows PowerShell 5.1 才按 UTF-8 读中文
+        foreach (var arg in Core.psFileArgs(file, new[] { "-NoLogo", "-NoProfile", "-NonInteractive" })) psi.ArgumentList.Add(arg);
         psi.Environment["PSModulePath"] = Path.Combine(dir, "Modules");
         using var child = Process.Start(psi) ?? throw new IOException("PowerShell 没有启动");
         child.StandardInput.Close();

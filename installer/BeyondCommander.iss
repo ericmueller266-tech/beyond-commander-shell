@@ -92,7 +92,7 @@ Filename: "{app}\{#ExeName}"; Description: "打开出海指挥舱"; WorkingDir: 
 [UninstallRun]
 ; 删文件之前先停掉这个文件夹里的 Signal 账号面板和 Signal 网页端：以前卸载后它们还在后台跑，
 ; bundled\node\node.exe 删不掉，重装时卡在“DeleteFile failed; code 5 拒绝访问”
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\uninstall\Update-RunningBridge.ps1"" -Phase Stop -Directory ""{app}\Signal-web"" -ErrorFile ""{tmp}\bridge-stop-error.txt"""; Flags: runhidden waituntilterminated; RunOnceId: "StopSignalWeb"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File ""{app}\uninstall\Update-RunningBridge.ps1"" -Phase Stop -Directory ""{app}\Signal-web"" -ErrorFile ""{tmp}\bridge-stop-error.txt"""; Flags: runhidden waituntilterminated; RunOnceId: "StopSignalWeb"
 
 [UninstallDelete]
 ; 界面组件（WebView2）的缓存，不是你的资料。
@@ -166,7 +166,7 @@ begin
     WizardForm.PreparingLabel.Caption := '正在验证微软签名并安装 WebView2…';
     ExtractTemporaryFile('Verify-WebView2.ps1');
     if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-                '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+                '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' +
                 ExpandConstant('{tmp}\Verify-WebView2.ps1') + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
       DeleteFile(InstallerPath);
       Result := '下载文件未通过微软签名验证。请检查网络和系统证书后重试。';
@@ -199,7 +199,7 @@ var Code: Integer;
 begin
   ExtractTemporaryFile(Name);
   Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\') + Name + '" ' + Args,
+    '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + ExpandConstant('{tmp}\') + Name + '" ' + Args,
     '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
   Log(Name + ' exit status ' + IntToStr(Code));
 end;
