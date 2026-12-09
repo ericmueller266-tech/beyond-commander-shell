@@ -103,17 +103,48 @@ internal static partial class Core
         return true;
     }
 
+    // 窗口里的网页都已经有内容了吗（还在加载的那种是一整块白）。问不到的（电脑太卡、网页冻着）当成还没好
+    static async Task<bool> pagesPainted(Tab t)
+    {
+        var conn = t.cdp ?? t.pipe; if (conn == null) return false;
+        var pages = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"))
+            .Where(x => J.Str(J.Get(x, "type")) == "page" && Regex.IsMatch(J.S(x, "url"), "^https?:", RegexOptions.IgnoreCase)).ToList();
+        foreach (var x in pages)
+        {
+            try
+            {
+                var r = await navCall(conn, J.S(x, "targetId"), "Runtime.evaluate", new
+                {
+                    expression = "document.readyState !== 'loading' && !!document.body && document.body.getBoundingClientRect().height > 0",
+                    returnByValue = true
+                }, 2000);
+                if (J.At(r, "result", "value") is not JsonValue v || !v.TryGetValue(out bool ok) || !ok) return false;
+            }
+            catch { return false; }
+        }
+        return true;
+    }
+
     // 刚接进来的窗口：该等的就先等着再露出来
     static void holdNewWindow(Tab t)
     {
         if (t == null || !(t.type is "chrome" or "ads" or "bit")) return;
-        long since = Now;
+        long since = Now, shownFrom = 0;
         if (t.freshWorkbench) holdReveal(t, "workbench", 25000, () => workbenchReady(t, since));   // 弱电脑上第一次启动慢，多给一点时间
         // 打开已有的窗口：本机网页（Signal）连得上，并且指挥舱顶栏接上了（最多等 8 秒，接不上就照原样显示）再露出来
         // 已有窗口里开着工作台的，也要等工作台加载好（打不开就刷新，最多 25 秒）；以前只看 Signal 网页，工作台还停在“无法访问此网站”就露出来了
-        else holdReveal(t, "local pages", 90000, async () => await localPagesReachable(t, since) &&
-            (Now - since > 25000 || await workbenchState(t, since) != "waiting") &&
-            (!navWanted(t) || t.nativeBar || t.navReady || Now - since > 8000), async () =>
+        // 顶栏只给正在看的窗口接（D_Nav.navTick）：后台恢复的窗口以前每个都干等满 8 秒。现在“等顶栏”和“等网页画出来”
+        // 都只从这个窗口被点开那一刻开始算；后台的窗口反正看不见，一直放着加载动画就好，点开后顶栏一两百毫秒就接上。
+        // 以前时间一到就露出来：电脑满载时网页还在加载，露出来的是一整块白（录屏：POF 窗口白几秒到几十秒）
+        else holdReveal(t, "local pages", 90000, async () =>
+        {
+            if (activeTab() == t) { if (shownFrom == 0) shownFrom = Now; } else shownFrom = 0;
+            long shown = shownFrom == 0 ? 0 : Now - shownFrom;
+            return await localPagesReachable(t, since) &&
+                (Now - since > 25000 || await workbenchState(t, since) != "waiting") &&
+                (!navWanted(t) || t.nativeBar || t.navReady || shown > 8000) &&
+                (shown > 30000 || await pagesPainted(t));
+        }, async () =>
         {
             var conn = t.cdp ?? t.pipe;
             if (conn != null) await healPages(conn, t.name);   // 打开失败的本机网页刷新一遍
