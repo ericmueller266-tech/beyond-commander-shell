@@ -87,15 +87,23 @@ internal static partial class Core
     {
         h("popupMenu", a =>
         {
+            if (mainWin == null || mainWin.IsDestroyed) { finishMenu(null); return Task.FromResult<object>(null); }
+            var p = new W.POINT(); W.ClientToScreen(mainWin.Handle, ref p);
+            double k = mainWin.ScaleFactor * mainWin.ZoomFactor;      // 界面里的坐标（CSS 像素）→ 屏幕像素
+            return popupMenuAt(a[0]?.DeepClone(), R(p.x + a.N0(1) * k), R(p.y + a.N0(2) * k), a.Str(3));
+        });
+    }
+
+    // 在屏幕上某一点弹出指挥舱样式的菜单（界面右键菜单、桌宠右键菜单共用）。返回选中的 id；没选是 null；小窗口用不了时是 {fallback:true}
+    internal static Task<object> popupMenuAt(JsonNode items, int sx, int sy, string theme)
+    {
+        {
             finishMenu(null);
             if (mainWin == null || mainWin.IsDestroyed) return Task.FromResult<object>(null);
             var w = ensureMenuWin();
-            var p = new W.POINT(); W.ClientToScreen(mainWin.Handle, ref p);
-            double k = mainWin.ScaleFactor * mainWin.ZoomFactor;      // 界面里的坐标（CSS 像素）→ 屏幕像素
-            menuAt = (R(p.x + a.N0(1) * k), R(p.y + a.N0(2) * k));
+            menuAt = (sx, sy);
             var done = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);   // 回复界面排到之后做，不在藏窗口的半路上
             menuDone = done;
-            var items = a[0]?.DeepClone(); string theme = a.Str(3);
             w.BackColor = theme == "dark" ? Color.FromArgb(2, 5, 13) : Color.FromArgb(232, 238, 247);
             void watch(int ms) { clearTimeout(menuWatch); menuWatch = setTimeout(() => { if (menuDone == done && menuWin == w) menuFallback($"no answer in {ms}ms"); }, ms); }
             Action send = null;
@@ -106,7 +114,7 @@ internal static partial class Core
             };
             if (w.Loading) { menuSend = send; w.OnceLoaded(send); watch(6000); } else send();
             return done.Task;
-        });
+        }
     }
 }
 

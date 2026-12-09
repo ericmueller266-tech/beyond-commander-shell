@@ -233,6 +233,8 @@ internal static partial class Core
             if (!a.IsTrue(0)) { desktopPet?.Dispose(); desktopPet = null; return true; }
             desktopPet ??= new CommanderPet(mainWin, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "BeyondCommander", "pet-state.json"), () => unreadTotal, () => select(tabs.FirstOrDefault(t => t.unread > 0)?.id, true, sendSelection), () => activeTab()?.hwnd ?? 0);
+            desktopPet.StyledMenu ??= (items, at) => popupMenuAt(items, at.X, at.Y, themeValue());
+            desktopPet.DarkTheme ??= () => themeValue() == "dark";
             desktopPet.SuspendPet(appLock?.Locked == true);
             desktopPet.Configure(a.Str(1), a.Int(2), a.IsTrue(3), a.S(4), a.IsTrue(5));
             return true;

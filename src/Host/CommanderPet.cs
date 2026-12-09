@@ -30,6 +30,12 @@ internal sealed class CommanderPet : Form
     string nickname = "", speech = "", motion = "";
     long actionUntil, speechUntil, nextGreeting;
     int bodySize, phase, lastUnread;
+    bool styledMenuOpen;
+    bool MenuOpen=>styledMenuOpen||actions.Visible;
+    // 指挥舱样式的菜单（和指挥舱里的右键菜单同一个小窗口）。没有时退回系统菜单
+    public Func<System.Text.Json.Nodes.JsonArray,Point,Task<object>> StyledMenu;
+    // 跟着指挥舱的浅色 / 深色主题画说话气泡
+    public Func<bool> DarkTheme;
     bool suspended, pressed, dragged, quiet, disposed;
     Point down, origin;
     static long Now => Environment.TickCount64;
@@ -53,7 +59,6 @@ internal sealed class CommanderPet : Form
         actions.Items.Add(new ToolStripSeparator());
         inbox = (ToolStripMenuItem)actions.Items.Add("查看待处理窗口", null, (_,_) => openInbox());
         actions.Opening += (_,_) => { rest.Text = memory.Sleeping ? "叫醒它" : "打个盹"; inbox.Enabled = unread()>0; };
-        ContextMenuStrip = actions;
         timer.Interval = 700; timer.Tick += (_,_) => TickPet();
         cockpit.LocationChanged += Follow; cockpit.SizeChanged += Follow; cockpit.VisibleChanged += Follow;
         cockpit.DpiChanged += DpiChangedWithOwner;
@@ -147,7 +152,7 @@ internal sealed class CommanderPet : Form
         // A docked browser can be an owned popup instead of a child HWND.
         // Only raise the pet if that particular popup is covering it in the active cockpit.
         nint page=workspace();
-        if(page!=0 && W.IsWindowVisible(page) && W.GetWindow(page,W.GW_OWNER)==cockpit.Handle && !actions.Visible){
+        if(page!=0 && W.IsWindowVisible(page) && W.GetWindow(page,W.GW_OWNER)==cockpit.Handle && !MenuOpen){
             // Limit traversal to the cockpit group, even when other windows reorder.
             int limit=128;
             for(nint below=W.GetWindow(page,2 /* GW_HWNDNEXT */);
@@ -164,7 +169,7 @@ internal sealed class CommanderPet : Form
             Say("notice","有 "+count+" 条未读，右键可以查看。");
         lastUnread=count;
         nint fg=W.GetForegroundWindow();
-        bool background=fg!=cockpit.Handle && fg!=page && !actions.Visible;
+        bool background=fg!=cockpit.Handle && fg!=page && !MenuOpen;
         timer.Interval=Now<actionUntil || pressed ? 120 : background ? 950 :
             memory.Sleeping ? 650 : skin!=null ? 180 : 700;
         RenderPet();
@@ -194,9 +199,37 @@ internal sealed class CommanderPet : Form
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {
-        base.OnMouseUp(e);if(!pressed || e.Button!=MouseButtons.Left)return;
+        base.OnMouseUp(e);
+        if(e.Button==MouseButtons.Right && !pressed){_=OpenMenu(Cursor.Position);return;}
+        if(!pressed || e.Button!=MouseButtons.Left)return;
         pressed=false;Capture=false;if(dragged)Save();else Interact("pat");
     }
+    async Task OpenMenu(Point at)
+    {
+        if(MenuOpen)return;
+        Age();
+        if(StyledMenu==null){OpenNativeMenu(at);return;}
+        var items=new System.Text.Json.Nodes.JsonArray(
+            Item("info",$"{nickname} · 饱腹 {memory.Food} · 精力 {memory.Energy}",false),
+            new System.Text.Json.Nodes.JsonObject{["sep"]=true},
+            Item("pat","摸摸头"),Item("feed","喂小鱼"),Item("play","玩毛线球"),
+            Item("rest",memory.Sleeping?"叫醒它":"打个盹"),
+            new System.Text.Json.Nodes.JsonObject{["sep"]=true},
+            Item("inbox","查看待处理窗口",unread()>0));
+        object v;
+        styledMenuOpen=true;
+        try{v=await StyledMenu(items,at);}catch{v=null;}
+        finally{styledMenuOpen=false;}
+        if(IsDisposed)return;
+        if(v is System.Text.Json.Nodes.JsonObject o && o["fallback"]!=null){OpenNativeMenu(at);return;}
+        switch(v as string){
+            case "pat":Interact("pat");break; case "feed":Interact("feed");break; case "play":Interact("play");break;
+            case "rest":Interact("rest");break; case "inbox":openInbox();break;
+        }
+    }
+    static System.Text.Json.Nodes.JsonObject Item(string id,string label,bool enabled=true)=>
+        new(){["id"]=id,["label"]=label,["enabled"]=enabled};
+    void OpenNativeMenu(Point at){if(!actions.Visible)actions.Show(at);}
     protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);if(pressed&&!Capture){pressed=false;if(dragged)Save();}}
     internal bool LastFramePresented { get; private set; }
     void RenderPet()
@@ -215,8 +248,10 @@ internal sealed class CommanderPet : Form
         float scale=cockpit.DeviceDpi/96f;g.ScaleTransform(scale,scale);
         if(Now<speechUntil){
             var bounds=new RectangleF((BoxWidth-186)/2f,1,186,29);
-            using var white=new SolidBrush(Color.FromArgb(255,250,236));g.FillRoundedRectangleCompat(white,bounds,10);
-            using var text=new SolidBrush(Color.FromArgb(61,44,36));using var font=new Font("Microsoft YaHei UI",9,GraphicsUnit.Point);
+            bool dark=DarkTheme?.Invoke()==true;
+            using var white=new SolidBrush(dark?Color.FromArgb(28,33,44):Color.FromArgb(255,255,255));g.FillRoundedRectangleCompat(white,bounds,10);
+            using(var edge=new Pen(dark?Color.FromArgb(58,68,88):Color.FromArgb(214,223,238),1f))g.DrawRoundedRectangleCompat(edge,bounds,10);
+            using var text=new SolidBrush(dark?Color.FromArgb(232,237,246):Color.FromArgb(24,32,48));using var font=new Font("Microsoft YaHei UI",9,GraphicsUnit.Point);
             using var format=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center};
             g.DrawString(speech,font,text,bounds,format);
         }
@@ -278,5 +313,10 @@ internal static class PetPainting
         using var p=new GraphicsPath();int d=radius*2;
         p.AddArc(r.X,r.Y,d,d,180,90);p.AddArc(r.Right-d,r.Y,d,d,270,90);
         p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.X,r.Bottom-d,d,d,90,90);p.CloseFigure();g.FillPath(brush,p);
+    }
+    internal static void DrawRoundedRectangleCompat(this Graphics g,Pen pen,RectangleF r,int radius){
+        using var p=new GraphicsPath();int d=radius*2;
+        p.AddArc(r.X,r.Y,d,d,180,90);p.AddArc(r.Right-d,r.Y,d,d,270,90);
+        p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.X,r.Bottom-d,d,d,90,90);p.CloseFigure();g.DrawPath(pen,p);
     }
 }
