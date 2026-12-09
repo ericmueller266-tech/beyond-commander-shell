@@ -27,8 +27,8 @@ for (const gif of [true,false]) test('WhatsApp verifies its own draft for ' + (g
   guard=true;const message=await ctx.attachTest(file,opts);assert.match(message,/WhatsApp/);assert.equal(menuClicks,1);assert.equal(delivered,true);assert.equal(listener,null);
 });
 
-// WhatsApp 网页版不能把 .gif 发成动图（会变成文件或静态图）：媒体栏在 WhatsApp 只给“视频”。
+// WhatsApp 网页版不能把 .gif 发成动图（会变成静态图）：媒体栏在 WhatsApp 只给“视频”。GIF 只给 Messenger、Facebook、Google Voice。
 test('media drawer offers GIF only where the site keeps it animated', () => {
-  assert.match(source, /const gifOk=\['www\.messenger\.com','www\.facebook\.com'\]\.includes\(location\.hostname\);/);
+  assert.match(source, /const gifOk=\['www\.messenger\.com','www\.facebook\.com','voice\.google\.com'\]\.includes\(location\.hostname\);/);
   assert.match(source, /gifOk\?\[\['gif','作为 GIF 加入草稿'\],\['video','作为视频加入草稿'\]\]:\[\['video','作为视频加入草稿'\]\]/);
 });

@@ -4,7 +4,7 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
-    sealed record WallpaperFrame(string Stamp,string Image,int Opacity,double Width,double Height,double Left,double Top);
+    sealed record WallpaperFrame(string Stamp,string Image,int Opacity,double Width,double Height,double Left,double Top,double Aspect);
     static WallpaperFrame signalFrame;
     static bool wallBusy;
     static string checkedTarget;
@@ -43,7 +43,8 @@ internal static partial class Core
             || !System.Buffers.Text.Base64.IsValid(image.AsSpan(prefix.Length)))) return false;
         if (image.Length==0 && signalFrame==null) return true;
         signalFrame=new WallpaperFrame(Guid.NewGuid().ToString("N"),image,Math.Clamp(args.Int(1),32,88),
-            Math.Clamp(args.N0(2),1,16),Math.Clamp(args.N0(3),1,16),Math.Clamp(args.N0(4),0,16),Math.Clamp(args.N0(5),0,16));
+            Math.Clamp(args.N0(2),1,16),Math.Clamp(args.N0(3),1,16),Math.Clamp(args.N0(4),0,16),Math.Clamp(args.N0(5),0,16),
+            args.N0(6) is > 0.05 and < 20 ? args.N0(6) : 0);   // 显示区域的高/宽：有了就全部按页面宽度换算，切回窗口时页面高度跳一下壁纸也不会被拉伸
         nextWallCheck=nextNativeCheck=0;
         navSoon();
         return true;
@@ -76,7 +77,7 @@ internal static partial class Core
             }
             if(activeTab()!=tab || (navWanted(tab) && tab.navActive!=target) || appLock.Locked || signalFrame!=frame)return;
             var arguments=new object[]{new {value=frame.Stamp}, new {value=frame.Image}, new {value=frame.Opacity},
-                new {value=frame.Width}, new {value=frame.Height}, new {value=frame.Left}, new {value=frame.Top}};
+                new {value=frame.Width}, new {value=frame.Height}, new {value=frame.Left}, new {value=frame.Top}, new {value=frame.Aspect}};
             await navCall(connection,target,"Runtime.callFunctionOn",new {
                 objectId=documentId,functionDeclaration=ApplySignalWallpaper,arguments,returnByValue=true
             });
@@ -90,17 +91,20 @@ internal static partial class Core
     }
 
     const string ApplySignalWallpaper = """
-    function(stamp,image,opacity,w,h,x,y){
+    function(stamp,image,opacity,w,h,x,y,aspect){
       if(this!==document || location.hostname!=='127.0.0.1' || !document.querySelector('#app #thread #messages'))return;
       const sheets=document.adoptedStyleSheets.filter(s=>!s.cockpitWall);
       if(image){
+        // 只按页面宽度（vw）换算并保持原比例：切回窗口那一下浏览器页面高度会短暂变化，按 vh 算壁纸就会被竖着拉伸（看起来像抖一下）
+        const pos=aspect>0?`${-x*100}vw ${-y*aspect*100}vw`:`${-x*100}vw ${-y*100}vh`;
+        const size=aspect>0?`${w*100}vw ${h*aspect*100}vw`:`${w*100}vw ${h*100}vh`;
         const sheet=new CSSStyleSheet();
         sheet.cockpitWall=true;
         sheet.replaceSync(`
           :root { --cockpit-paper:#111c32 }
           :root[data-theme="light"] { --cockpit-paper:#edf4ff }
           html:root[data-theme], html:root[data-theme] body, :root body #app {
-            background:url("${image}") ${-x*100}vw ${-y*100}vh / ${w*100}vw ${h*100}vh no-repeat fixed !important;
+            background:url("${image}") ${pos} / ${size} no-repeat fixed !important;
           }
           :root body #app {
             margin:0;width:100vw;height:100vh;box-sizing:border-box;
