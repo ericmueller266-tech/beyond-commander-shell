@@ -288,32 +288,53 @@ public sealed class AccountTrayIcon : IDisposable
             return digits == 0 ? -1 : value;
         }
     }
+    // 托盘图标：Signal 蓝的圆角聊天气泡（左下角一个小尾巴），中间白色账号编号；有未读时右上角带白边的红点（图标够大时点里写未读数）。
+    // 所有账号同一个颜色，一眼看出都是 Signal，靠编号区分。（这里会被 Windows PowerShell 5.1 的 Add-Type 编译：只能用 C# 5 写法）
     public static System.Drawing.Bitmap Draw(string number, int unread, int size)
     {
         var bitmap = new System.Drawing.Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        int n; int.TryParse(number, out n);
-        var color = System.Drawing.Color.FromArgb(255, System.Drawing.Color.FromArgb(palette[Math.Abs(n) % palette.Length]));
+        var blue = System.Drawing.Color.FromArgb(255, 0x3A, 0x76, 0xF0);
+        var blueDark = System.Drawing.Color.FromArgb(255, 0x2C, 0x5F, 0xD0);
         using (var g = System.Drawing.Graphics.FromImage(bitmap)) {
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             g.Clear(System.Drawing.Color.Transparent);
-            using (var fill = new System.Drawing.SolidBrush(color)) g.FillEllipse(fill, 0, 0, size - 1, size - 1);
-            string label = number.Length > 3 ? number.Substring(number.Length - 3) : number;
-            float em = size * (label.Length <= 1 ? 0.72f : label.Length == 2 ? 0.58f : 0.42f);
+            float pad = size * 0.03f, w = size - pad * 2, h = size * 0.80f - pad, r = size * 0.26f;
+            using (var path = new System.Drawing.Drawing2D.GraphicsPath()) {
+                // 圆角气泡
+                float x = pad, y = pad, d = r * 2;
+                path.AddArc(x, y, d, d, 180, 90);
+                path.AddArc(x + w - d, y, d, d, 270, 90);
+                path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+                // 底边往左走到尾巴，尾巴尖朝左下
+                path.AddLine(x + w - r, y + h, x + size * 0.42f, y + h);
+                path.AddLine(x + size * 0.42f, y + h, x + size * 0.10f, size - pad);
+                path.AddLine(x + size * 0.10f, size - pad, x + size * 0.20f, y + h - size * 0.02f);
+                path.AddArc(x, y + h - d, d, d, 90, 90);
+                path.CloseFigure();
+                using (var fill = new System.Drawing.Drawing2D.LinearGradientBrush(new System.Drawing.RectangleF(0, 0, size, size), blue, blueDark, 90f)) g.FillPath(fill, path);
+            }
+            // 有未读时编号往左下挪一点、两位数再小一号，给右上角的红点让位置
+            string label = number.Length > 2 ? number.Substring(number.Length - 2) : number;
+            bool badge = unread > 0;
+            float em = size * (label.Length <= 1 ? 0.60f : badge ? 0.44f : 0.50f);
+            float dx = badge ? -size * (label.Length <= 1 ? 0.10f : 0.07f) : 0f, dy = size * (badge ? 0.03f : 0.01f);
             using (var font = new System.Drawing.Font("Segoe UI", em, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel))
             using (var format = new System.Drawing.StringFormat()) {
                 format.Alignment = format.LineAlignment = System.Drawing.StringAlignment.Center;
-                g.DrawString(label, font, System.Drawing.Brushes.White, new System.Drawing.RectangleF(0, size * 0.04f, size, size), format);
+                g.DrawString(label, font, System.Drawing.Brushes.White, new System.Drawing.RectangleF(pad + dx, pad + dy, w, h), format);
             }
-            if (unread > 0) {
-                float dot = size * 0.5f;
-                using (var ring = new System.Drawing.SolidBrush(System.Drawing.Color.White)) g.FillEllipse(ring, size - dot - 0.5f, -0.5f, dot + 1, dot + 1);
-                using (var red = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(230, 40, 40))) g.FillEllipse(red, size - dot, 0, dot, dot);
-                if (size >= 20) {
-                    using (var font = new System.Drawing.Font("Segoe UI", dot * 0.72f, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel))
+            if (badge) {
+                float dot = size * (size >= 24 ? 0.42f : 0.34f), ring = Math.Max(1f, size * 0.06f);
+                using (var white = new System.Drawing.SolidBrush(System.Drawing.Color.White)) g.FillEllipse(white, size - dot - ring, 0f, dot + ring, dot + ring);
+                using (var red = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(255, 0xEF, 0x44, 0x44))) g.FillEllipse(red, size - dot - ring / 2, ring / 2, dot, dot);
+                if (size >= 24) {
+                    string count = unread > 9 ? "9+" : unread.ToString();
+                    using (var font = new System.Drawing.Font("Segoe UI", dot * (count.Length > 1 ? 0.62f : 0.70f), System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Pixel))
                     using (var format = new System.Drawing.StringFormat()) {
                         format.Alignment = format.LineAlignment = System.Drawing.StringAlignment.Center;
-                        g.DrawString(unread > 9 ? "9+" : unread.ToString(), font, System.Drawing.Brushes.White, new System.Drawing.RectangleF(size - dot, dot * 0.04f, dot, dot), format);
+                        g.DrawString(count, font, System.Drawing.Brushes.White, new System.Drawing.RectangleF(size - dot - ring / 2, ring / 2, dot, dot), format);
                     }
                 }
             }

@@ -57,13 +57,16 @@ try {
 } finally { $logDir.Delete($true) }
 $plain=[AccountTrayIcon]::Draw('4',0,24); $alert=[AccountTrayIcon]::Draw('4',5,24)
 try {
-    if($plain.Width -ne 24 -or $plain.GetPixel(2,12).A -lt 200){throw 'account icon is not a filled circle'}
-    $corner=$alert.GetPixel(19,5)
+    # 新图标：Signal 蓝的聊天气泡 + 白色编号；有未读时右上角红点（24 像素时红点里写未读数，所以取红点边缘的像素）
+    $edge=$plain.GetPixel(2,12)
+    if($plain.Width -ne 24 -or $edge.A -lt 200 -or $edge.B -lt 180 -or $edge.R -gt 120){throw 'account icon is not a filled Signal-blue bubble'}
+    $corner=$alert.GetPixel(15,4)
     if($corner.R -lt 200 -or $corner.G -gt 90){throw 'unread dot missing'}
-    if($plain.GetPixel(19,5).R -gt 150 -and $plain.GetPixel(19,5).G -lt 90){throw 'unread dot drawn without unread messages'}
-    if(([AccountTrayIcon]::Draw('5',0,16)).GetPixel(2,8).ToArgb() -eq $plain.GetPixel(2,12).ToArgb()){throw 'accounts 4 and 5 share a colour'}
+    if($plain.GetPixel(15,4).R -gt 150 -and $plain.GetPixel(15,4).G -lt 90){throw 'unread dot drawn without unread messages'}
+    $five=([AccountTrayIcon]::Draw('5',0,16)).GetPixel(2,7)
+    if($five.B -lt 180 -or $five.R -gt 120){throw 'every account uses the same Signal blue'}
 } finally { $plain.Dispose(); $alert.Dispose() }
-'PASS: numbered tray icon (colour per account, unread dot from the Signal log)'
+'PASS: numbered tray icon (Signal-blue bubble, unread dot from the Signal log)'
 foreach($name in @($script:accountTrays.Keys)){Remove-AccountTray $name}
 [SignalTrayPresenter]::Shutdown()
 $probe=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'signal-tray-timing.cs'))
