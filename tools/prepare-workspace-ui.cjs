@@ -51,6 +51,7 @@ require('./input-lock-login.cjs')(path.join(directory, 'patch'));
 require('./send-guard-relax.cjs')(path.join(directory, 'patch'));
 require('./structure-export-ids.cjs')(path.join(directory, 'patch'));
 require('./prepare-home-icons.cjs')(directory);
+require('./signal-tab-row.cjs')(directory);
 require('./prepare-nav-clock.cjs')(directory);
 require('./prepare-signal-entry.cjs')(path.join(directory, 'patch'));
 require('./wa-bare-ids.cjs')(path.join(directory, 'patch'));
