@@ -46,7 +46,9 @@ test('no detectable debugger domains are enabled by the commander', () => {
   for (const domain of ['Runtime.enable', 'Console.enable', 'Debugger.enable', 'Network.enable', 'Log.enable'])
     assert.ok(!cs.includes('"' + domain + '"'), domain + ' must not be used');
   assert.ok(!/Runtime\.addBinding/.test(cs), 'bindings need Runtime.enable; use the pump instead');
-  assert.match(cs, /addScriptToEvaluateOnNewDocument", new \{ source = injectIsolated, worldName = WORLD/);
+  // 绿色模式下换成只在指挥舱自己页面运行的版本，但仍然放在隔离环境里
+  assert.match(cs, /addScriptToEvaluateOnNewDocument", new \{ source = (injectIsolated|srcIso|iso), worldName = WORLD/);
+  assert.match(cs, /greenIsolated \?\?= onlyOnOwnPages\(injectIsolated\)/);
 });
 
 test('background never uses the site storage', () => {
