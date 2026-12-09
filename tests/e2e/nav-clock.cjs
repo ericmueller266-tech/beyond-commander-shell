@@ -32,16 +32,17 @@ const UI = path.resolve(process.argv[2]);
   await nav(1);
   const clock = page.locator('#navClock');
   assert.equal(await clock.isVisible(), true, '顶栏要有时间');
-  const local = await page.evaluate(() => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Shanghai' }).format(new Date()));
-  assert.equal((await clock.innerText()).replace(/\s+/g, ':'), local, '默认显示本机时间');
+  // 每次比对时现算预期时间（测试跑的过程中可能刚好跨过一分钟）
+  const at = (z) => page.evaluate((zone) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: zone }).format(new Date()), z);
+  const shows = async (z, msg) => { for (let i = 0; i < 3; i++) { const got = (await clock.innerText()).replace(/\s+/g, ':'); if (got === await at(z)) return; await page.waitForTimeout(1100); } assert.equal((await clock.innerText()).replace(/\s+/g, ':'), await at(z), msg); };
+  await shows('Asia/Shanghai', '默认显示本机时间');
 
   // 浏览器 1 加上纽约，顶栏换成纽约时间
   await page.evaluate(() => window.__picks.push('add:America/New_York'));
   await clock.click(); await page.waitForTimeout(100);
   const menu = await page.evaluate(() => window.__menus.at(-1));
   assert.ok(menu.some(i => i.id === 'add' && i.sub.some(g => g.sub && g.sub.some(z => z.label === '纽约'))), '菜单里能添加纽约');
-  const ny = await page.evaluate(() => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/New_York' }).format(new Date()));
-  assert.equal((await clock.innerText()).replace(/\s+/g, ':'), ny, '换成纽约时间');
+  await shows('America/New_York', '换成纽约时间');
   assert.match(await clock.getAttribute('title'), /^纽约 /);
 
   // 菜单列出两个时区，当前显示的打勾，右边有时间
@@ -53,9 +54,9 @@ const UI = path.resolve(process.argv[2]);
 
   // 浏览器 2 不受影响，还是本机时间；切回浏览器 1 还是纽约
   await nav(2);
-  assert.equal((await clock.innerText()).replace(/\s+/g, ':'), local, '另一个浏览器各管各的');
+  await shows('Asia/Shanghai', '另一个浏览器各管各的');
   await nav(1);
-  assert.equal((await clock.innerText()).replace(/\s+/g, ':'), ny);
+  await shows('America/New_York');
 
   // 隐藏：只剩一个时钟图标；再点能重新显示
   await page.evaluate(() => window.__picks.push('hide'));
@@ -63,12 +64,12 @@ const UI = path.resolve(process.argv[2]);
   assert.equal(await clock.locator('svg').count(), 1); assert.equal((await clock.innerText()).trim(), '');
   await page.evaluate(() => window.__picks.push('hide'));
   await clock.click(); await page.waitForTimeout(100);
-  assert.equal((await clock.innerText()).replace(/\s+/g, ':'), ny);
+  await shows('America/New_York');
 
   // 移除纽约：回到本机时间
   await page.evaluate(() => window.__picks.push('del:America/New_York'));
   await clock.click(); await page.waitForTimeout(100);
-  assert.equal((await clock.innerText()).replace(/\s+/g, ':'), local);
+  await shows('Asia/Shanghai');
 
   // 重开指挥舱也记得（按浏览器的稳定编号存）
   await page.evaluate(() => window.__picks.push('add:Europe/London'));
