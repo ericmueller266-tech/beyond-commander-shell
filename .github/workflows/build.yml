@@ -56,7 +56,9 @@ jobs:
         run: node tests/e2e/host-loading.cjs payload/resources/app/ui
       # 顶栏时间：每个浏览器分别设置显示哪个时区
       - name: Top-bar clock per browser
-        run: node tests/e2e/nav-clock.cjs payload/resources/app/ui
+        run: |
+          node tests/e2e/nav-clock.cjs payload/resources/app/ui
+          node tests/e2e/signal-tab-row.cjs payload/resources/app/ui
       - name: Test wallpaper, pet, scene switching and theme import/export
         run: node tests/e2e/personalization.cjs payload/resources/app/ui
       # 首页「电脑排查」：入口在状态那排；发送前先给用户看报告；结论去掉 Markdown；追问、重试、取消
