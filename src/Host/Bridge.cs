@@ -114,7 +114,7 @@ internal static class Bridge
     openShortcutAppearance: () => call('openShortcutAppearance'),
     shortcutIcon: o => call('shortcutIcon', o),
     themePainted: token => call('themePainted', token),
-    hyInstall: () => call('hyInstall'), hyInstallRuntime: () => call('hyInstallRuntime'), hyCancel: () => call('hyCancel'), hyRemove: () => call('hyRemove'),
+    hyInstall: () => call('hyInstall'), hyInstallRuntime: () => call('hyInstallRuntime'), hyCancel: () => call('hyCancel'), hyUpgrade: () => call('hyUpgrade'), hyRemove: () => call('hyRemove'),
     setBrowserNotifications: (key, enabled) => call('setBrowserNotifications', key, enabled),
     setBgMode: (key, mode) => call('setBgMode', key, mode), setAutoLaunch: (key, on) => call('setAutoLaunch', key, !!on), healthSnapshot: () => call('healthSnapshot'), coverShown: id => call('coverShown', id), healthClear: () => call('healthClear'), healthMark: () => call('healthMark'), healthFix: id => call('healthFix', String(id)), setBgSaver: on => call('setBgSaver', !!on),
     inputOwner: (action, id, epoch, at) => call('inputOwner', action, id, epoch, at),

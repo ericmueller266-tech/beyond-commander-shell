@@ -103,6 +103,7 @@ internal static partial class Core
         h("hyInstall", a => { Js.Fire(hyInstall()); return hyState(); });
         h("hyInstallRuntime", a => { Js.Fire(hyInstallRuntime()); return hyState(); });   // R61：不等下载完，进度通过状态推送
         h("hyCancel", a => hyCancel());
+        h("hyUpgrade", a => { Js.Fire(hyUpgrade()); return hyState(); });
         h("hyRemove", a => hyRemove());
         h("appIcons", a => AppIcons());
         async Task<object> AppIcons()

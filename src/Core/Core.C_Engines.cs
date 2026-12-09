@@ -235,10 +235,15 @@ internal static partial class Core
     static string HY_DIR => Path.Combine(ROOT, "LocalHY");
     static string HY_RUNTIME => Path.Combine(HY_DIR, "runtime");
     const int HY_PORT = 8991;
-    const string HY_MODEL_FILE = "Hy-MT2-1.8B-Q4_K_M.gguf";
+    // 模型精度：新装下 8 位（Q8_0，约 1.9 GB，比以前的 4 位准）。以前装了 4 位的继续用 4 位，点「腾讯混元」可以升级到 8 位
+    const string HY_Q8 = "Hy-MT2-1.8B-Q8_0.gguf", HY_Q4 = "Hy-MT2-1.8B-Q4_K_M.gguf";
+    const long HY_Q8_MIN = 1500L * 1024 * 1024, HY_Q4_MIN = 900L * 1024 * 1024;
+    static bool hyFileOk(string file, long min) { try { return new FileInfo(Path.Combine(HY_DIR, file)).Length >= min; } catch { return false; } }
+    static string HY_MODEL_FILE => hyFileOk(HY_Q8, HY_Q8_MIN) || !hyFileOk(HY_Q4, HY_Q4_MIN) ? HY_Q8 : HY_Q4;
     static string HY_MODEL => Path.Combine(HY_DIR, HY_MODEL_FILE);
-    const long HY_MODEL_MIN = 900L * 1024 * 1024;
-    static readonly string[] HY_MODEL_URLS = new[] { "https://huggingface.co", "https://hf-mirror.com" }.Select(h => $"{h}/tencent/Hy-MT2-1.8B-GGUF/resolve/main/{HY_MODEL_FILE}?download=true").ToArray();
+    static long HY_MODEL_MIN => HY_MODEL_FILE == HY_Q8 ? HY_Q8_MIN : HY_Q4_MIN;
+    static string[] hyModelUrls(string file) => new[] { "https://huggingface.co", "https://hf-mirror.com" }.Select(h => $"{h}/tencent/Hy-MT2-1.8B-GGUF/resolve/main/{file}?download=true").ToArray();
+    static int hyPrecision() => hyFileOk(HY_Q8, HY_Q8_MIN) ? 8 : hyFileOk(HY_Q4, HY_Q4_MIN) ? 4 : 0;
     const string HY_RELEASE_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest";
     sealed class HyState { public bool installed, running, busy, starting, needRuntime, removing; public string step = "", error = ""; public long done, total, pushAt; public Process child; public CancellationTokenSource abort; public int lowered; }
     static readonly HyState hy = new();
@@ -298,7 +303,41 @@ internal static partial class Core
     {
         needRuntime = hy.needRuntime, installed = hy.installed, running = hy.running, busy = hy.busy, starting = hy.starting, step = hy.step,
         pct = hy.total > 0 ? Math.Min(100, (int)Math.Floor(hy.done * 100.0 / hy.total)) : 0, mb = (long)Math.Round(hy.done / 1048576.0), error = hy.error, dir = HY_DIR,
+        bits = hyPrecision(),
     };
+
+    static void hyCheckGguf(string file)
+    {
+        var head = new byte[4];
+        using (var f = File.OpenRead(file)) f.ReadExactly(head, 0, 4);
+        if (Encoding.Latin1.GetString(head) != "GGUF") { File.Delete(file); throw new Exception("下载到的不是模型文件"); }
+    }
+
+    // 以前装的 4 位 → 8 位：先在旁边下好、校验（这期间照常用 4 位翻译），再停掉、换上 8 位、删掉 4 位、重新启动
+    static async Task<object> hyUpgrade()
+    {
+        if (hy.busy || hyPrecision() != 4) return hyState();
+        hy.busy = true; hy.error = ""; hy.abort = new CancellationTokenSource(); hyPush(true);
+        try
+        {
+            string q8 = Path.Combine(HY_DIR, HY_Q8);
+            await hyDownload(hyModelUrls(HY_Q8), q8, "下载 8 位模型（约 1.9 GB）", HY_Q8_MIN);
+            hyCheckGguf(q8);
+            log("hy upgraded", HY_Q8, new FileInfo(q8).Length);
+            hyStop(); await sleep(800);
+            for (int i = 0; i < 6; i++) { try { File.Delete(Path.Combine(HY_DIR, HY_Q4)); break; } catch { await sleep(300); } }
+            hy.step = ""; toast("腾讯混元已换成 8 位模型，正在重新启动。", "ok");
+            Js.Fire(hyStart());
+        }
+        catch (Exception e)
+        {
+            hy.error = e.Message == "已取消" ? "" : Js.Slice(Friendly.Why(e), 0, 200); hy.step = "";
+            log("hy upgrade", e.Message);
+            if (e.Message != "已取消") toast("8 位模型没下载成功：" + hy.error + "。现在继续用原来的 4 位模型，可以稍后再试。", "warn");
+        }
+        finally { hy.busy = false; hy.abort = null; hyPush(true); }
+        return hyState();
+    }
 
     static void hyPush(bool force = false) { long now = Now; if (!force && now - hy.pushAt < 700) return; hy.pushAt = now; try { push(); } catch { } }
 
@@ -361,11 +400,10 @@ internal static partial class Core
             }
             if (!hyModelOk())
             {
-                await hyDownload(HY_MODEL_URLS, HY_MODEL, "下载模型（约 1.1 GB）", HY_MODEL_MIN);
-                var head = new byte[4];
-                using (var f = File.OpenRead(HY_MODEL)) f.ReadExactly(head, 0, 4);
-                if (Encoding.Latin1.GetString(head) != "GGUF") { File.Delete(HY_MODEL); throw new Exception("下载到的不是模型文件"); }
-                log("hy model ready", new FileInfo(HY_MODEL).Length);
+                string q8 = Path.Combine(HY_DIR, HY_Q8);
+                await hyDownload(hyModelUrls(HY_Q8), q8, "下载模型（约 1.9 GB）", HY_Q8_MIN);
+                hyCheckGguf(q8);
+                log("hy model ready", HY_Q8, new FileInfo(q8).Length);
             }
             hy.installed = true; hy.step = ""; toast("腾讯混元翻译模型已下载好，正在启动。", "ok");
             Js.Fire(hyStart());
