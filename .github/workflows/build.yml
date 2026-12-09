@@ -274,6 +274,7 @@ jobs:
           Copy-Item publish/BeyondShell.exe "stage/出海指挥舱.exe"
           Copy-Item installer/ShortcutAppearance.ps1 stage/Signal-web/ShortcutAppearance.ps1 -Force
           ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web
+          node tools/signal-panel-entry.cjs stage/Signal-web
           # 精简版 FFmpeg：Signal 网页桥在 bundled\media\ffmpeg.exe 找它（转 GIF / MP4、裁剪片段），先确认能用
           New-Item -ItemType Directory -Force stage/Signal-web/bundled/media | Out-Null
           Copy-Item ffmpeg-bin/ffmpeg.exe, ffmpeg-bin/ffmpeg-LICENSE.txt stage/Signal-web/bundled/media -Force

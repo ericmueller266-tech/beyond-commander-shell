@@ -33,7 +33,7 @@ module.exports = function prepareShortcutIcon(ui) {
     };
     window.bt.shortcutIcon?.({op:'get'}).then(show,()=>{});
     const row=el('div',{class:'sc-icon-row'},el('span',{class:'sc-icon-tile'},prev),el('div',{class:'sc-icon-main'},el('b',{text:'桌面快捷方式图标'}),note),
-      el('span',{class:'sc-icon-actions'},btn('选择图片或 ICO',()=>picker.click()),btn('恢复默认',()=>run({op:'reset'},'已恢复默认图标。'))));
+      el('span',{class:'sc-icon-actions'},btn('选择图片或 ICO',()=>picker.click()),btn('恢复默认图标',()=>run({op:'reset'},'已恢复默认图标。'))));
     return row;
   }
   function wallpaperRow(){`],
