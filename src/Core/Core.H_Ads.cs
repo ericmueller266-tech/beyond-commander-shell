@@ -630,6 +630,15 @@ internal static partial class Core
         string first = config.lastActive;
         log("restore", useAuto ? "auto-launch" : "last-open", keys.Count);
         if (keys.Count == 0) return;
+        // 设了锁屏 PIN：等解锁以后再开。以前边输 PIN 边在后台开浏览器，新开的浏览器窗口会抢走键盘，
+        // 输的数字一部分跑到别的窗口里（甚至聊天网页里），PIN 一直输不对
+        if (appLock.Locked)
+        {
+            log("restore", "waiting for unlock");
+            while (appLock.Locked && !quitting) await sleep(300);
+            if (quitting) return;
+            await sleep(600);   // 让锁屏先收起来
+        }
         if (first != null && keys.Contains(first)) { keys.Remove(first); keys.Insert(0, first); }
         // R64：三条线合起来同一时间最多开 2 个；上次最后在看的那个排第一个
         const int RESTORE_PARALLEL = 2;
