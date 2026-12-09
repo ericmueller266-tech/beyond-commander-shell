@@ -7,7 +7,7 @@ namespace BeyondShell;
 // 停用的、已卸载待清理的不列。名字是 __MSG_xxx__ 的到 _locales 里找（先中文）。
 internal static class ExtensionManifests
 {
-    internal sealed class Item { public string id, name, popup; }
+    internal sealed class Item { public string id, name, popup; public bool off; }
 
     static readonly JsonDocumentOptions Loose = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
 
@@ -61,7 +61,8 @@ internal static class ExtensionManifests
         var seen = new HashSet<string>();
         foreach (var (id, setting) in settings)
         {
-            if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^[a-p]{32}$") || Disabled(setting)) continue;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^[a-p]{32}$")) continue;
+            bool off = Disabled(setting);   // 关着的也列出来，标“已关闭”（以前不列，全关着时只显示“没有装”，让人摸不着头脑）
             double loc = J.IsNum(J.Get(setting, "location")) ? J.Num(J.Get(setting, "location")) : 0;
             if (loc is 5 or 10) continue;   // Chrome 自带的组件
             string rel = J.S(setting, "path");
@@ -69,7 +70,7 @@ internal static class ExtensionManifests
             var manifest = dir != null ? Load(Path.Combine(dir, "manifest.json")) : null;
             manifest ??= J.Get(setting, "manifest");
             var item = Make(id, dir ?? "", manifest);
-            if (item != null) { list.Add(item); seen.Add(id); }
+            if (item != null) { item.off = off; list.Add(item); seen.Add(id); }
         }
         if (settings.Count == 0 && Directory.Exists(root))
             foreach (var extDir in Directory.GetDirectories(root))

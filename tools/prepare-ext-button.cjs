@@ -33,10 +33,13 @@ $('navExt').onclick = async () => {
     if (S.activeId !== tabId) return;
     const r = $('navExt').getBoundingClientRect();
     ctxPoint = { x: Math.round(r.left), y: Math.round(r.bottom + 2) };
+    // 开着的在前、能点；关着的灰着标“已关闭”（到“管理扩展程序”里打开）
     const items = Array.isArray(list) && list.length
-      ? list.map(x => ({ id: 'ext:' + x.id, label: x.name }))
+      ? list.map(x => x.off ? { id: 'off:' + x.id, label: x.name + '（已关闭）', enabled: false } : { id: 'ext:' + x.id, label: x.name })
       : [{ id: 'none', label: Array.isArray(list) ? '这个浏览器没有装带按钮的扩展' : '读不到扩展列表', enabled: false }];
-    const pick = await ctxMenu([...items, { sep: true }, { id: 'native', icon: I.gear, label: navState?.nativeBar ? '藏起原生顶栏' : '显示原生顶栏（在原生的拼图里操作）' }]);
+    const pick = await ctxMenu([...items, { sep: true }, { id: 'manage', icon: I.gear, label: '管理扩展程序（打开 / 关闭扩展）' },
+      { id: 'native', icon: I.gear, label: navState?.nativeBar ? '藏起原生顶栏' : '显示原生顶栏（在原生的拼图里操作）' }]);
+    if (pick === 'manage') return api.nav('extManage', {tabId});
     if (pick === 'native') return api.nav('native', {tabId});
     if (!pick || !pick.startsWith('ext:') || S.activeId !== tabId) return;
     const x = list.find(e => 'ext:' + e.id === pick);

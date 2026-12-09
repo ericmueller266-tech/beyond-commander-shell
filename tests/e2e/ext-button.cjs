@@ -17,7 +17,7 @@ const UI = path.resolve(process.argv[2]);
       const impl = { state: async () => S,
         popupMenu: async items => { window.__menus.push(items); return window.__pick; },
         nav: async (kind, arg) => { window.__calls.push([kind, arg]);
-          if (kind === 'extensions') return [{ id: 'a'.repeat(32), name: 'MetaMask', popup: 'popup.html' }, { id: 'b'.repeat(32), name: 'Grammarly', popup: '' }];
+          if (kind === 'extensions') return [{ id: 'a'.repeat(32), name: 'MetaMask', popup: 'popup.html' }, { id: 'b'.repeat(32), name: 'Grammarly', popup: '' }, { id: 'c'.repeat(32), name: 'NordPass', popup: 'p.html', off: true }];
           if (kind === 'extOpen') return arg.id === 'a'.repeat(32) ? { ok: true } : { ok: false, native: true };
           return true; } };
       window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? (ev, fn) => { window.__on[ev] = fn; } : impl[k] || (() => Promise.resolve(null)) });
@@ -31,12 +31,17 @@ const UI = path.resolve(process.argv[2]);
     await page.evaluate(() => document.getElementById('navExt').click());
     await page.waitForFunction(() => window.__calls.some(c => c[0] === 'extOpen'));
     const menu = await page.evaluate(() => window.__menus[0].map(i => i.label || (i.sep ? '-' : '')));
-    assert.deepEqual(menu.slice(0, 2), ['MetaMask', 'Grammarly']);
+    assert.deepEqual(menu.slice(0, 3), ['MetaMask', 'Grammarly', 'NordPass（已关闭）']);
+    assert.equal(await page.evaluate(() => window.__menus[0][2].enabled), false, 'disabled extension is greyed');
+    assert.ok(menu.includes('管理扩展程序（打开 / 关闭扩展）'));
     const open = await page.evaluate(() => window.__calls.find(c => c[0] === 'extOpen')[1]);
     assert.equal(open.popup, 'popup.html'); assert.equal(open.tabId, 5);
     await page.evaluate(() => { window.__pick = 'ext:' + 'b'.repeat(32); });
     await page.evaluate(() => document.getElementById('navExt').click());
     await page.waitForFunction(() => /拼图图标/.test(document.getElementById('msg').textContent));
+    await page.evaluate(() => { window.__pick = 'manage'; });
+    await page.evaluate(() => document.getElementById('navExt').click());
+    await page.waitForFunction(() => window.__calls.some(c => c[0] === 'extManage'));
     assert.deepEqual(errors, []);
     console.log('PASS top bar extension button lists extensions and opens their popup');
   } finally { await browser.close(); }

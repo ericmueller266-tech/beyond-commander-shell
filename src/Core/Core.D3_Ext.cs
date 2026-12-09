@@ -33,7 +33,7 @@ internal static partial class Core
             foreach (var e in await Task.Run(() => ExtensionManifests.Read(Path.Combine(t.dir, "Default")))) all[e.id] = e;
         foreach (var (id, target) in await extWorkers(conn))
         {
-            if (all.ContainsKey(id)) continue;
+            if (all.TryGetValue(id, out var known)) { known.off = false; continue; }   // 后台在跑，肯定是开着的
             try
             {
                 var r = await navCall(conn, target, "Runtime.evaluate", new { expression = EXT_MANIFEST_JS, returnByValue = true }, 3000);
@@ -42,7 +42,7 @@ internal static partial class Core
             }
             catch { }
         }
-        return all.Values.OrderBy(e => e.name, StringComparer.CurrentCultureIgnoreCase).ToList();   // 指挥舱自己的翻译扩展也列出来（原生顶栏里看得到，这里也该有）
+        return all.Values.OrderBy(e => e.off).ThenBy(e => e.name, StringComparer.CurrentCultureIgnoreCase).ToList();   // 指挥舱自己的翻译扩展也列出来（原生顶栏里看得到，这里也该有）
     }
 
     static async Task<bool> extEvalOpen(Cdp conn, string target)
