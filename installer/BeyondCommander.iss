@@ -66,7 +66,9 @@ Source: "Check-NativeSignalUpgrade.ps1"; Flags: dontcopy
 Source: "Update-RunningBridge.ps1"; Flags: dontcopy
 ; 卸载时用（见 [UninstallRun]）
 Source: "Update-RunningBridge.ps1"; DestDir: "{app}\uninstall"; Flags: ignoreversion
-Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PayloadDir}\*"; Excludes: "\Signal-web\precompiled\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; 预编译的 DLL：文件名带源码指纹，同名就是同一份。已经有就不覆盖（升级时正在运行的 Signal 面板锁着它也不会装不上）
+Source: "{#PayloadDir}\Signal-web\precompiled\*"; DestDir: "{app}\Signal-web\precompiled"; Flags: onlyifdoesntexist skipifsourcedoesntexist
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#ExeName}"; WorkingDir: "{app}"
