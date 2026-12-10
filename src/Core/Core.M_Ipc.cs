@@ -164,7 +164,7 @@ internal static partial class Core
         h("setLockPin", a => { try { appLock.SetPin(a.Str(0), a.Str(1)); } catch (Exception e) { return new { ok = false, error = Friendly.Why(e) }; } push(); return new { ok = true }; });
         h("clearLock", a => { try { appLock.Clear(a.Str(0)); } catch (Exception e) { return new { ok = false, error = Friendly.Why(e) }; } push(); return new { ok = true }; });
         h("setLockAuto", a => { appLock.SetAuto(a.N(0)); push(); return appLock.Info(); });
-        h("setRoundWindow", a => { config.roundWindow = a.T(0); saveConfig(); mainWin?.SetRounded(config.roundWindow != false); push(); return null; });   // R52c
+        h("setRoundWindow", a => { config.roundWindow = a.T(0); saveConfig(); push(); return null; });   // R52c
         h("setCompatDisplay", a => { config.compatDisplay = a.T(0); saveConfig(); log("compat display set", a.T(0)); push(); return true; });   // R63：下次启动生效
         h("restartCommander", a => { log("restart requested"); setTimeout(() => { relaunchAfterQuit = true; Js.Fire(shutdown()); }, 300); return true; });
         h("setLockOnSystem", a => { appLock.SetOnSystem(a.T(0)); push(); return appLock.Info(); });

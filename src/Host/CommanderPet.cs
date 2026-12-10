@@ -167,7 +167,7 @@ internal sealed class CommanderPet : Form
             timer.Stop();Hide();return;
         }
         double dpi=cockpit.DeviceDpi/96d;
-        Size=new Size((int)Math.Round(190*dpi),(int)Math.Round((bodySize+43)*dpi));
+        Size=new Size((int)Math.Round(190*dpi),(int)Math.Round((bodySize+56)*dpi));
         var area=cockpit.RectangleToScreen(cockpit.ClientRectangle);
         Location=new Point(area.Left+(int)Math.Round(Math.Max(0,area.Width-Width)*memory.X),
             area.Top+(int)Math.Round(Math.Max(0,area.Height-Height)*memory.Y));
@@ -201,14 +201,14 @@ internal sealed class CommanderPet : Form
     void Interact(string action)
     {
         Age();
+        // 睡着时点了别的动作：先醒过来再做（以前只回一句“右键可以叫醒我”，看起来像点了没反应）
+        if(memory.Sleeping && action!="rest")memory.Sleeping=false;
         if(!BuiltIn.Contains(action)){
             if(!custom.TryGetValue(action,out var a))return;
-            if(memory.Sleeping){Say("rest","呼噜……右键可以叫醒我。");return;}
             memory.Food=Math.Clamp(memory.Food+a.Food,0,100);memory.Energy=Math.Clamp(memory.Energy+a.Energy,0,100);
             Say("x:"+a.Id,a.Say.Length>0?a.Say[dice.Next(a.Say.Length)]:"",a.Seconds);Save();return;
         }
         if(action=="rest"){memory.Sleeping=!memory.Sleeping;Say("rest",memory.Sleeping?Line("rest","呼噜……陪我安静一会儿。"):"醒啦，伸个懒腰！");}
-        else if(memory.Sleeping){Say("rest","呼噜……右键可以叫醒我。");}
         else if(action=="feed"){
             bool full=memory.Food>=94;memory.Food=Math.Min(100,memory.Food+20);
             Say("feed",full?"肚子圆滚滚，留到下次吧！":Line("feed","咔哧！小鱼真香。"));
@@ -292,15 +292,18 @@ internal sealed class CommanderPet : Form
         g.SmoothingMode=SmoothingMode.AntiAlias;
         float scale=cockpit.DeviceDpi/96f;g.ScaleTransform(scale,scale);
         if(Now<speechUntil){
-            var bounds=new RectangleF(2,1,186,29);
-            using var white=new SolidBrush(Color.FromArgb(255,250,236));g.FillRoundedRectangleCompat(white,bounds,10);
+            // 一行放不下就换行（最多两行，再长用省略号），气泡跟着变高，贴着桌宠头顶
             using var text=new SolidBrush(Color.FromArgb(61,44,36));using var font=new Font("Microsoft YaHei UI",9,GraphicsUnit.Point);
-            using var format=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center};
-            g.DrawString(speech,font,text,bounds,format);
+            using var format=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center,Trimming=StringTrimming.EllipsisCharacter};
+            var need=g.MeasureString(speech,font,174,format);
+            float h=Math.Clamp(need.Height+10,29,44);
+            var bounds=new RectangleF(2,46-h,186,h);
+            using var white=new SolidBrush(Color.FromArgb(255,250,236));g.FillRoundedRectangleCompat(white,bounds,10);
+            g.DrawString(speech,font,text,new RectangleF(8,bounds.Y+3,174,h-6),format);
         }
         bool active=Now<actionUntil,play=active&&motion=="play";
         float jump=play?(float)Math.Abs(Math.Sin(phase*.65))*9:active&&motion=="feed"?phase%2*2:0;
-        g.TranslateTransform((190-bodySize)/2f,38-jump);g.ScaleTransform(bodySize/100f,bodySize/100f);
+        g.TranslateTransform((190-bodySize)/2f,51-jump);g.ScaleTransform(bodySize/100f,bodySize/100f);
         if(skin!=null){
             int rows = skin.Height/104;
             int Built(string id,int row) => custom.TryGetValue(id,out var o) && o.Row>=0 ? o.Row : row;
