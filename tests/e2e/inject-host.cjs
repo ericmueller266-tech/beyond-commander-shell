@@ -51,7 +51,7 @@ async function attach(s, log){
         case 'dbg': v=await s.send(m.data.method,m.data.params);break;
         case 'workspace': if(hooks.workspace){v=await hooks.workspace(m.data);break;} throw Error('unknown op workspace');
         case 'notify': if(hooks.notify)await hooks.notify(m.data); v=true; break;
-        default: throw Error('unknown op '+m.op);
+        default: if(hooks[m.op]){v=await hooks[m.op](m.data);break;} throw Error('unknown op '+m.op);
       }
       await reply(ctx,m.id,true,v);
     }catch(e){await reply(ctx,m.id,false,String(e.message||e));}

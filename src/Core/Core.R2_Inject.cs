@@ -291,6 +291,10 @@ internal static partial class Core
                         v = new JsonObject { ["dir"] = PatchStore.Dir, ["bytes"] = fi.Exists ? fi.Length : 0, ["modified"] = fi.Exists ? fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm") : "" };
                         break;
                     }
+                case "listenStart": case "listenStop": case "listenStatus": case "listenCancel": case "listenInstall":
+                    // 聊天页翻译侧栏的「录音转写」（Core.W6_Listen.cs）
+                    v = await listenOp(op);
+                    break;
                 case "openFolder":
                     {
                         // 资料与备份页的“打开文件夹”：只开已存在的本机文件夹，用资源管理器打开
@@ -299,10 +303,6 @@ internal static partial class Core
                         System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "\"" + path + "\"") { UseShellExecute = false })?.Dispose();
                         break;
                     }
-                case "notify":
-                    // 网页通知：由指挥舱自己在右下角弹（见 Core.W5_Notify.cs）
-                    pageNotice(page, d);
-                    break;
                 default: throw new Exception("unknown op " + op);
             }
             await patchReply(page, ctx, id, true, v);

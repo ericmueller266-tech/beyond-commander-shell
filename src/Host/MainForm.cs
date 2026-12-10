@@ -39,6 +39,45 @@ internal sealed class MainForm : Form
 
     int Scale(int v) => (int)Math.Round(v * (DeviceDpi / 96.0));
 
+    // ---- 圆角窗口（设置里「窗口玻璃边」开着、窗口没最大化时）
+    // Windows 11：让系统画平滑圆角。Windows 10 系统不带：把窗口四个角裁成圆的（边缘没有抗锯齿，150% 缩放下基本看不出）。
+    // 裁了以后系统左右下那圈看不见的拖拽边就没了：这时窗口不留边框，改由界面四周的细条来拖大小（EdgeResize，和顶边一样）
+    static readonly bool Win11Corners = Environment.OSVersion.Version.Build >= 22000;
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(nint hwnd, int attr, ref int value, int size);
+    [DllImport("gdi32.dll")] static extern nint CreateRoundRectRgn(int l, int t, int r, int b, int w, int h);
+    bool roundWanted = true, edgeMode;
+    Size regionSize;
+    public bool EdgeResize => edgeMode;
+    public event Action EdgeResizeChanged;
+    public void SetRounded(bool on) { roundWanted = on; ApplyCorners(true); }
+    void ApplyCorners(bool force = false)
+    {
+        if (!IsHandleCreated || destroyed) return;
+        if (Win11Corners)
+        {
+            int v = roundWanted ? 2 : 1;   // DWMWCP_ROUND / DWMWCP_DONOTROUND
+            try { DwmSetWindowAttribute(Handle, 33, ref v, 4); } catch { }
+            return;
+        }
+        bool edge = roundWanted && WindowState == FormWindowState.Normal;
+        if (edge != edgeMode)
+        {
+            edgeMode = edge;
+            W.SetWindowPos(Handle, 0, 0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOZORDER | W.SWP.FRAMECHANGED | W.SWP.NOACTIVATE);
+            try { EdgeResizeChanged?.Invoke(); } catch { }
+            force = true;
+        }
+        if (edge)
+        {
+            if (!force && Size == regionSize) return;
+            regionSize = Size;
+            int r = Scale(10);
+            nint rgn = CreateRoundRectRgn(0, 0, Width + 1, Height + 1, r * 2, r * 2);
+            if (W.SetWindowRgn(Handle, rgn, true) == 0) W.DeleteObject(rgn);
+        }
+        else if (regionSize != Size.Empty) { regionSize = Size.Empty; W.SetWindowRgn(Handle, 0, true); }
+    }
+
     internal string DisplayName { get; private set; } = "出海指挥舱";
     int titleUnread;
     internal void SetDisplayName(string name) { DisplayName = name; SetTitleUnread(titleUnread); }
@@ -297,10 +336,14 @@ internal sealed class MainForm : Form
         if (WindowState == FormWindowState.Normal)
         {
             int dx = (int)Math.Round(args.N0(2) * resizeScale), dy = (int)Math.Round(args.N0(3) * resizeScale);
-            int top = Math.Min(resizeOrigin.Top + dy, resizeOrigin.Bottom - MinimumSize.Height);
-            int left = resizeEdge == "top-left" ? Math.Min(resizeOrigin.Left + dx, resizeOrigin.Right - MinimumSize.Width) : resizeOrigin.Left;
-            int right = resizeEdge == "top-right" ? Math.Max(resizeOrigin.Right + dx, resizeOrigin.Left + MinimumSize.Width) : resizeOrigin.Right;
-            var target = Rectangle.FromLTRB(left, top, right, resizeOrigin.Bottom);
+            // 边：top / bottom / left / right，角：top-left、bottom-right 等（Windows 10 圆角时四周都由界面拖）
+            string edge = resizeEdge ?? "top";
+            var o = resizeOrigin;
+            int top = edge.Contains("top") ? Math.Min(o.Top + dy, o.Bottom - MinimumSize.Height) : o.Top;
+            int bottom = edge.Contains("bottom") ? Math.Max(o.Bottom + dy, o.Top + MinimumSize.Height) : o.Bottom;
+            int left = edge.Contains("left") ? Math.Min(o.Left + dx, o.Right - MinimumSize.Width) : o.Left;
+            int right = edge.Contains("right") ? Math.Max(o.Right + dx, o.Left + MinimumSize.Width) : o.Right;
+            var target = Rectangle.FromLTRB(left, top, right, bottom);
             if (Bounds != target) Bounds = target;
         }
         if (action == "end") EndTopResize();
@@ -359,6 +402,7 @@ internal sealed class MainForm : Form
         try { WTSRegisterSessionNotification(Handle, 0); } catch { }
         // 让系统重新按新的边框算一次
         W.SetWindowPos(Handle, 0, 0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOZORDER | W.SWP.FRAMECHANGED | W.SWP.NOACTIVATE);
+        ApplyCorners(true);
     }
 
     protected override void WndProc(ref Message m)
@@ -397,7 +441,8 @@ internal sealed class MainForm : Form
             case WM_NCCALCSIZE:
                 {
                     // Both message forms begin with the proposed client RECT.
-                    if (!W.IsZoomed(m.HWnd))
+                    // 圆角（Windows 10）时不留系统边框：整个窗口都是界面，四周由界面的细条拖大小
+                    if (!W.IsZoomed(m.HWnd) && !edgeMode)
                     {
                         var client = Marshal.PtrToStructure<W.RECT>(m.LParam);
                         uint dpi = W.GetDpiForWindow(m.HWnd);
@@ -477,6 +522,7 @@ internal sealed class MainForm : Form
             var prev = lastState; lastState = WindowState;
             Core.OnWindowStateChanged(prev, WindowState);
         }
+        ApplyCorners();
         Core.OnHostMovedOrResized(true);
     }
 
