@@ -45,6 +45,7 @@ require('./signal-wall-steady.cjs')(ui);
 require('./prepare-video-wallpaper.cjs')(ui);
 require('./prepare-settings-layout.cjs')(ui);
 require('./prepare-pet-actions.cjs')(ui);
+require('./prepare-window-edges.cjs')(ui);
 require('./translator-single-instance.cjs')(path.join(directory, 'patch'));
 require('./translator-perf.cjs')(path.join(directory, 'patch'));
 require('./wa-typing-perf.cjs')(path.join(directory, 'patch'));
