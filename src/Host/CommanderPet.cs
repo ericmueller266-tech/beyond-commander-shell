@@ -32,6 +32,7 @@ internal sealed class CommanderPet : Form
     static readonly string[] BuiltIn = { "pat", "feed", "play", "rest" };
     readonly Dictionary<string, PetAction> custom = new();
     List<string> menuOrder = new();
+    string clickAction = "pat";   // 左键点它做什么（桌宠包 / 个性化里可以改）
     static readonly Random dice = new();
     Bitmap skin;
     PetSurface surface;
@@ -93,7 +94,7 @@ internal sealed class CommanderPet : Form
     // actions: [{ id, label, row, seconds, say: [..], food, energy }]，menu: ["pat","feed","自定义id","-",...]
     void SetBehavior(string json)
     {
-        custom.Clear();menuOrder=new();
+        custom.Clear();menuOrder=new();clickAction="pat";
         JsonNode doc=null;
         try{doc=string.IsNullOrWhiteSpace(json)?null:JsonNode.Parse(json);}catch(System.Text.Json.JsonException){}
         if(doc?["actions"] is JsonArray list)foreach(var item in list.Take(24)){
@@ -112,6 +113,8 @@ internal sealed class CommanderPet : Form
             else if((BuiltIn.Contains(id) || custom.ContainsKey(id) && custom[id].Label.Length>0) && !menuOrder.Contains(id))menuOrder.Add(id);
         }
         while(menuOrder.Count>0 && menuOrder[^1]=="-")menuOrder.RemoveAt(menuOrder.Count-1);
+        string click=Text(doc?["click"],32);
+        if(BuiltIn.Contains(click) || custom.ContainsKey(click))clickAction=click;
         if(menuOrder.Count==0){
             menuOrder.AddRange(BuiltIn);
             var extra=custom.Values.Where(x=>!BuiltIn.Contains(x.Id) && x.Label.Length>0).Select(x=>x.Id).ToList();
@@ -270,7 +273,7 @@ internal sealed class CommanderPet : Form
         base.OnMouseUp(e);
         if(e.Button==MouseButtons.Right && !pressed){OpenMenu(Cursor.Position);return;}
         if(!pressed || e.Button!=MouseButtons.Left)return;
-        pressed=false;Capture=false;if(dragged)Save();else Interact("pat");
+        pressed=false;Capture=false;if(dragged)Save();else Interact(clickAction);
     }
     protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);if(pressed&&!Capture){pressed=false;if(dragged)Save();}}
     internal bool LastFramePresented { get; private set; }

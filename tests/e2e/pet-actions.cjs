@@ -80,6 +80,19 @@ const ui=path.resolve(process.argv[2]);
     await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
     await page.locator('.pet-menu-row').first().waitFor();
     assert.equal(await page.locator('.pet-menu-row').count(),4);
+    // 左键点它：改成「跳个舞」，保存后交给桌宠窗口
+    await page.getByLabel('左键点它').selectOption('dance');
+    await page.getByRole('button',{name:'保存',exact:true}).click();await page.locator('#modalRoot').waitFor({state:'hidden'});
+    await page.waitForFunction(()=>window.petCalls.some(c=>c[6]&&JSON.parse(c[6]).click==='dance'));
+    // 内置桌宠：复制成自己的就能加动作
+    await page.locator('#btnSettings').evaluate(n=>n.click());
+    await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
+    await page.locator('.pet-choices button').filter({hasText:'柯基'}).click();
+    await page.getByRole('button',{name:'复制成我的桌宠，自由加动作'}).click();
+    await page.locator('.pet-menu-row').first().waitFor();
+    await page.getByRole('button',{name:'用模板做新动作'}).click();
+    await page.getByText(/已加进右键菜单/).waitFor();
+    assert.equal(await page.locator('.pet-menu-row').count(),5);
     assert.deepEqual(failures,[]);
     console.log('pet-actions: ok');
   }finally{await browser.close();}

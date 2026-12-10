@@ -43,7 +43,9 @@ const CLEAN = `
       else if((BUILT_IN.includes(id)||ids.has(id))&&!menu.includes(id))menu.push(id);
     }
     while(menu[menu.length-1]==='-')menu.pop();
-    return actions.length||menu.length?{actions,menu}:null;
+    const click=text(raw.click,32),out={actions,menu};
+    if(click&&click!=='pat'&&(BUILT_IN.includes(click)||ids.has(click)))out.click=click;
+    return actions.length||menu.length||out.click?out:null;
   }
 `;
 
@@ -62,16 +64,28 @@ const EDITOR = `
       const BUILT_IN_LABELS={pat:'摸摸头',feed:'喂小鱼',play:'玩毛线球',rest:'打个盹'};
       const BUILT_IN_ROWS={pat:3,feed:8,play:4,rest:6};
       function petMenuEditor(){
-        const asset=selectedAsset;if(!asset||asset.breed||!draft.petSkin)return null;
+        const asset=selectedAsset;if(!asset)return null;
+        // 内置的奶橘 / 柯基 / 蜜桃兔：复制一份到「我的桌宠」，就能随便加动作、改菜单
+        if(asset.breed||!draft.petSkin){
+          const copy=btn('复制成我的桌宠，自由加动作',()=>{
+            const mine={id:crypto.randomUUID(),name:asset.name,png:asset.png,rows:asset.rows||9};
+            staged.set(mine.id,mine);library.push({id:mine.id,name:mine.name});adopt(mine);
+            feedback.textContent='已复制成「'+mine.name+'」，现在可以加动作、改右键菜单，保存后生效。';
+          });
+          return el('details',{class:'pet-ai pet-menu',open:true},el('summary',{text:'右键菜单和动作'}),
+            el('p',{class:'muted',text:'内置桌宠先复制成自己的，就能加新动作、改名字和台词、排菜单顺序。'}),el('div',{class:'appearance-actions'},copy));
+        }
         const rowsNow=()=>Math.max(9,Math.min(16,selectedAsset.rows||9)),rows=rowsNow();
         const behavior=asset.behavior||{actions:[],menu:[]};
         const byId=new Map((behavior.actions||[]).map(a=>[a.id,a]));
         let order=(behavior.menu||[]).filter(id=>id!=='-');
         if(!order.length)order=['pat','feed','play','rest',...(behavior.actions||[]).filter(a=>!BUILT_IN_LABELS[a.id]).map(a=>a.id)];
         const entries=order.map(id=>({id,...(byId.get(id)||{})}));
+        let clickId=behavior.click||'pat';
         function commit(redraw){
           const actions=entries.map(e=>{const a={...e};if(BUILT_IN_LABELS[e.id]){if(a.label===BUILT_IN_LABELS[e.id])delete a.label;if(a.row===BUILT_IN_ROWS[e.id])delete a.row;}return a;});
-          const next=PetLibrary.cleanBehavior({actions,menu:entries.map(e=>e.id)},rowsNow());
+          if(!entries.some(e=>e.id===clickId))clickId='pat';
+          const next=PetLibrary.cleanBehavior({actions,menu:entries.map(e=>e.id),click:clickId},rowsNow());
           selectedAsset={...selectedAsset,behavior:next||{actions:[],menu:[]}};staged.set(selectedAsset.id,selectedAsset);
           feedback.textContent='右键菜单已修改，保存后生效。';if(redraw)draw();
         }
@@ -87,6 +101,12 @@ const EDITOR = `
           return el('div',{class:'pet-menu-row'},name,motion,line,el('span',{class:'pet-menu-move'},up,down,drop));
         }));
         const newId=()=>'a'+Math.random().toString(36).slice(2,10);
+        // 左键点它做什么：菜单里任意一项（默认摸摸头）
+        const clickSel=el('select',{'aria-label':'左键点它',onchange:e=>{clickId=e.target.value;commit();}},
+          ...entries.map(e=>el('option',{value:e.id,text:e.label||BUILT_IN_LABELS[e.id]||e.id})));
+        if(!entries.some(e=>e.id==='pat'))clickSel.prepend(el('option',{value:'pat',text:BUILT_IN_LABELS.pat}));
+        clickSel.value=clickId;
+        const clicker=el('div',{class:'appearance-actions'},el('b',{text:'左键点它'}),clickSel);
         const add=btn('添加菜单项',()=>{entries.push({id:newId(),label:'新动作',row:3,seconds:1.5});commit(true);});
         // 做新动作：模板（免费、马上出来）或 AI 画（用自己的 OpenAI 密钥）。做好的动作接到图集后面，自动加进右键菜单
         async function grow(make,label,controls){
@@ -121,9 +141,9 @@ const EDITOR = `
           el('p',{class:'muted',text:full?'图集已经有 16 行动作，不能再加新的了。':'AI 画动作会把桌宠待机的样子发给 OpenAI，按你的 API 账号计费。'+(savedOpenAi?'使用指挥舱里保存的 OpenAI 密钥（'+savedOpenAi.mask+'）。':'')}));
         const hidden=Object.keys(BUILT_IN_LABELS).filter(id=>!entries.some(e=>e.id===id));
         const restore=hidden.length?btn('加回内置动作',()=>{for(const id of hidden)entries.push({id});commit(true);}):null;
-        return el('details',{class:'pet-ai pet-menu',open:!!asset.behavior},el('summary',{text:'右键菜单和动作'}),
+        return el('details',{class:'pet-ai pet-menu',open:true},el('summary',{text:'右键菜单和动作'}),
           el('p',{class:'muted',text:'每一项：菜单里的名字、桌宠做哪一行动作、说的话。桌宠包（pet.json）可以自带这些，也能在这里改。'}),
-          list,el('div',{class:'appearance-actions'},add,restore),makers);
+          clicker,list,el('div',{class:'appearance-actions'},add,restore),makers);
       }
 `;
 
