@@ -142,7 +142,7 @@ internal static class Bridge
   const editable = el => !!(el && el.closest && el.closest('input, textarea, select, button, a, [contenteditable=""], [contenteditable="true"]'));
   let sizing = null, resizeFrame = 0;
   window.addEventListener('pointerdown', ev => {
-    const handle = ev.target.closest?.('#windowTopResize, #windowEdgeResize');
+    const handle = ev.target.closest?.('#windowTopResize');
     if (!handle || sizing || ev.button !== 0 || !ev.isPrimary) return;
     handle.setPointerCapture(ev.pointerId);
     sizing = { id: ev.pointerId, x: ev.screenX, y: ev.screenY, dx: 0, dy: 0 };

@@ -78,6 +78,13 @@ internal static class Program
             Invoke(restored,"OpenMenu",Cursor.Position);
             labels=shown.OfType<JsonObject>().Select(x=>(string)x["label"]).Where(x=>x!=null).ToList();
             Check(labels.Contains("摸摸头") && labels.Contains("喂小鱼") && labels.Contains("玩毛线球"),"a pet without a pack keeps the built-in menu");
+            // 睡着时点「喂小鱼」：先醒过来再喂（以前只说“右键可以叫醒我”，像没反应）
+            var before=JsonSerializer.Deserialize<CommanderPet.Memory>(File.ReadAllText(path));
+            if(!before.Sleeping){Invoke(restored,"Interact","rest");before=JsonSerializer.Deserialize<CommanderPet.Memory>(File.ReadAllText(path));}
+            Check(before.Sleeping,"pet is asleep before the check");
+            answer="feed";Invoke(restored,"OpenMenu",Cursor.Position);
+            var after=JsonSerializer.Deserialize<CommanderPet.Memory>(File.ReadAllText(path));
+            Check(!after.Sleeping && after.Food==Math.Min(100,before.Food+20),"an action while asleep wakes it and runs the action");
         }finally { File.Delete(path); }
     }
 }
