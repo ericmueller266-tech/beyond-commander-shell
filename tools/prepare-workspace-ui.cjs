@@ -44,6 +44,7 @@ require('./signal-wall-steady.cjs')(ui);
 // 顶栏扩展按钮已删除（用户要求）：要用扩展时点「显示原生顶栏」，在浏览器自己的拼图里操作
 require('./prepare-video-wallpaper.cjs')(ui);
 require('./prepare-settings-layout.cjs')(ui);
+require('./modal-toast.cjs')(ui);
 require('./prepare-pet-actions.cjs')(ui);
 require('./translator-single-instance.cjs')(path.join(directory, 'patch'));
 require('./translator-perf.cjs')(path.join(directory, 'patch'));

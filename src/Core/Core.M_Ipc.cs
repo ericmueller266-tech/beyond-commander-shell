@@ -247,8 +247,10 @@ internal static partial class Core
             {
                 bool on = J.IsTrue(J.Get(o, "global"));
                 config.extra["greenMode"] = on;
-                msg = on ? "绿色模式已开启：浏览器网页里不再放指挥舱的任何功能（单独设置过的窗口除外），已打开的网页会刷新一次。"
-                         : "绿色模式已关闭：翻译、发送前检查等功能恢复（单独设置过的窗口除外），已打开的网页会刷新一次。";
+                int own = (J.Get(config.extra, "greenOverrides") as JsonObject)?.Count ?? 0;
+                msg = (on ? "绿色模式已开启：浏览器网页里不再放指挥舱的任何功能，已打开的网页会刷新一次。"
+                          : "绿色模式已关闭：翻译、发送前检查等功能恢复，已打开的网页会刷新一次。")
+                      + (own > 0 ? "有 " + own + " 个窗口单独设置过，不跟这个开关（右键窗口 → 绿色模式 → 跟随全局设置 可以改回来）。" : "");
             }
             if (J.IsStr(J.Get(o, "key")))
             {
