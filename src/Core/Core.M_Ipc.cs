@@ -247,10 +247,10 @@ internal static partial class Core
             {
                 bool on = J.IsTrue(J.Get(o, "global"));
                 config.extra["greenMode"] = on;
-                int own = (J.Get(config.extra, "greenOverrides") as JsonObject)?.Count ?? 0;
-                msg = (on ? "绿色模式已开启：浏览器网页里不再放指挥舱的任何功能，已打开的网页会刷新一次。"
-                          : "绿色模式已关闭：翻译、发送前检查等功能恢复，已打开的网页会刷新一次。")
-                      + (own > 0 ? "有 " + own + " 个窗口单独设置过，不跟这个开关（右键窗口 → 绿色模式 → 跟随全局设置 可以改回来）。" : "");
+                // 总开关管所有窗口：以前右键单独设置过的（包括设成“关”的）一并清掉，全部跟总开关；之后还想例外，再右键单独设
+                config.extra["greenOverrides"] = new JsonObject();
+                msg = on ? "绿色模式已开启：所有浏览器窗口的网页里都不放指挥舱的功能，已打开的网页会刷新一次。"
+                         : "绿色模式已关闭：所有浏览器窗口恢复翻译、发送前检查等功能，已打开的网页会刷新一次。";
             }
             if (J.IsStr(J.Get(o, "key")))
             {
