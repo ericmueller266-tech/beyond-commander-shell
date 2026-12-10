@@ -133,7 +133,7 @@ internal static partial class Core
             ["profilesRoot"] = profilesRoot(),
             ["navMode"] = navShown(activeTab()), ["activeId"] = activeId, ["shownId"] = shownId(), ["layoutEpoch"] = hostLayoutEpoch, ["hasKey"] = config.adsKey != "", ["locked"] = appLock.Locked, ["lock"] = J.Node(appLock.Info()),
             ["hasBitKey"] = config.bitKey != "", ["bitUrl"] = config.bitUrl ?? "", ["embedding"] = true, ["restoreOnStart"] = config.restoreOnStart != false, ["noticeVersion"] = config.noticeVersion, ["adsServiceMode"] = config.adsServiceMode == true,
-            ["roundWindow"] = config.roundWindow != false, ["edgeResize"] = mainWin?.EdgeResize == true, ["compatDisplay"] = config.compatDisplay == true, ["compatDisplayOn"] = COMPAT_DISPLAY, ["embedMode"] = config.embedMode, ["theme"] = config.theme,
+            ["roundWindow"] = config.roundWindow != false, ["compatDisplay"] = config.compatDisplay == true, ["compatDisplayOn"] = COMPAT_DISPLAY, ["embedMode"] = config.embedMode, ["theme"] = config.theme,
         };
     }
 

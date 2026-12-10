@@ -30,8 +30,6 @@ internal static partial class Core
             startH = Math.Clamp(config.windowHeightDip, Math.Min(360, waH), waH);
         }
         mainWin = new MainForm(R(startW * dpiK), R(startH * dpiK), config.theme == "dark");
-        mainWin.SetRounded(config.roundWindow != false);
-        mainWin.EdgeResizeChanged += () => { try { push(); } catch { } };
         if (!string.IsNullOrEmpty(config.windowDisplay))
         {
             mainWin.StartPosition = FormStartPosition.Manual;
