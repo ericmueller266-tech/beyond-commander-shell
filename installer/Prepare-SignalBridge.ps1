@@ -50,6 +50,10 @@ try {
         if ($LASTEXITCODE) { throw 'Signal adult GIF search patch does not match source bundle' }
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-window-input.patch')
         if ($LASTEXITCODE) { throw 'Signal input and unread patch does not match source bundle' }
+        # 导出 / 检索全部聊天记录后 Signal 里留着整段历史：聊天页只取最近 150 条（往上翻每次多 100 条），
+        # 以前每次点开、每来一条新消息都把几千条全部传过来重画，聊天记录多的人点进去就卡
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-message-window.patch')
+        if ($LASTEXITCODE) { throw 'Signal message window patch does not match source bundle' }
         node (Join-Path $PSScriptRoot '../tools/prepare-workspace-ui.cjs') signal $app
         if ($LASTEXITCODE) { throw 'Signal toolbox update failed' }
         # 网页桥原作者开发时用的启动脚本（重启 Signal 带调试端口、开机自启、start.bat），指挥舱从来不用（Signal 由账号面板自己启动）。
@@ -58,7 +62,7 @@ try {
                               'scripts/launch-signal.ps1','scripts/autostart.ps1','scripts/install-autostart.ps1','install-autostart.bat','start.bat') {
             Remove-Item -LiteralPath (Join-Path $app $obsolete)
         }
-        node --test test/attachment-writer.test.mjs test/chat-time-media30.test.mjs test/workspace-media29.test.mjs test/translation-failures.test.mjs test/translation-accuracy.test.mjs test/hymt-media34.test.mjs test/translation-deadline.test.mjs test/message-kinds-media44.test.mjs test/native-compat.test.mjs test/read-quotes.test.mjs test/adult-gif-search-media44.test.mjs test/adult-gif-sources-r6.test.mjs test/adult-gif-service.test.mjs test/chat-split.test.mjs
+        node --test test/attachment-writer.test.mjs test/message-window.test.mjs test/chat-time-media30.test.mjs test/workspace-media29.test.mjs test/translation-failures.test.mjs test/translation-accuracy.test.mjs test/hymt-media34.test.mjs test/translation-deadline.test.mjs test/message-kinds-media44.test.mjs test/native-compat.test.mjs test/read-quotes.test.mjs test/adult-gif-search-media44.test.mjs test/adult-gif-sources-r6.test.mjs test/adult-gif-service.test.mjs test/chat-split.test.mjs
         if ($LASTEXITCODE) { throw 'Signal attachment / translation / message regression tests failed' }
         # 测试跑完以后，去掉运行时用不到的东西：原作者的修复说明 / 对照文档 / 补丁文件、测试、开发用的小脚本（指挥舱和网页桥都不读）
         $devOnly = @('test','README.md','scripts/reboot.mjs','scripts/reboot.sh','scripts/gen-emoji-map.mjs') +
