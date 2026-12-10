@@ -34,7 +34,6 @@
   async function addAiMotion(asset,text,key){
     text=String(text||'').trim().slice(0,60);
     if(!text)throw Error('先写一句话：让它做什么动作。');
-    if(!String(key||'').trim())throw Error('请输入自己的 OpenAI API 密钥。');
     const pic=await idleOf(asset),ref=canvas(512,512),r=ref.getContext('2d');
     r.imageSmoothingQuality='high';r.drawImage(pic,64,48,W*4,H*4);
     const result=await window.bt.generatePetAction(String(key).trim(),ref.toDataURL('image/png'),text);

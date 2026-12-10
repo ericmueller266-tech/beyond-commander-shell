@@ -48,6 +48,15 @@ const CLEAN = `
 `;
 
 const EDITOR = `
+      // 填过的 OpenAI 密钥存进指挥舱首页「AI 密钥」（加密保存），桌宠的 AI 形象、AI 动作以后都直接用
+      async function rememberOpenAi(key){
+        try{
+          const r=await window.bt.aiKeySave({provider:'openai',name:'OpenAI（桌宠）',key,model:''});
+          if(!r?.ok)throw Error(r?.error||'没有保存成功');
+          savedOpenAi=(await window.bt.aiKeys()).find(k=>k.provider==='openai')||{mask:''};
+          return true;
+        }catch(e){feedback.textContent='密钥没有保存：'+e.message;return false;}
+      }
       // 右键菜单：每一项的名字、做哪个动作、说什么，可以排顺序、删掉、加新动作（保存后生效）
       const ROW_NAMES=['待机','向右跑','向左跑','挥手','跳跃','第 6 行','睡觉','奔跑','吃东西'];
       const BUILT_IN_LABELS={pat:'摸摸头',feed:'喂小鱼',play:'玩毛线球',rest:'打个盹'};
@@ -93,17 +102,23 @@ const EDITOR = `
         const kinds=el('select',{'aria-label':'动作模板'},...Object.entries(PetLibrary.motions).map(([k,v])=>el('option',{value:k,text:v})));
         const fromTemplate=btn('用模板做新动作',()=>grow(()=>PetLibrary.addMotion(selectedAsset,kinds.value),PetLibrary.motions[kinds.value],[fromTemplate,kinds]));
         const wish=el('input',{type:'text',maxlength:60,placeholder:'让它做什么，例如：抱着爱心转圈','aria-label':'AI 动作描述'});
-        const aiKey=el('input',{type:'password',autocomplete:'off',placeholder:'OpenAI API 密钥','aria-label':'AI 动作密钥'});
-        const fromAi=btn('AI 画动作',()=>{
-          const text=wish.value.trim(),key=aiKey.value;aiKey.value='';
+        // 密钥：用指挥舱首页「AI 密钥」里保存的 OpenAI 密钥；没有就在这里填一次，自动存进去，以后不用再填
+        const aiKey=savedOpenAi?null:el('input',{type:'password',autocomplete:'off',placeholder:'OpenAI API 密钥（填一次就保存）','aria-label':'AI 动作密钥'});
+        const fromAi=btn('AI 画动作',async()=>{
+          const text=wish.value.trim();
+          if(aiKey){
+            const key=aiKey.value.trim();
+            if(!key){feedback.textContent='请填写 OpenAI API 密钥，填一次就会保存在指挥舱里。';return;}
+            if(!await rememberOpenAi(key))return;
+          }
           feedback.textContent='AI 正在画 8 帧动作，可能要一两分钟，按你的 API 账号计费…';
-          grow(()=>PetLibrary.addAiMotion(selectedAsset,text,key),text||'新动作',[fromAi,wish,aiKey]);
+          grow(()=>PetLibrary.addAiMotion(selectedAsset,text,''),text||'新动作',[fromAi,wish,...(aiKey?[aiKey]:[])]);
         },'primary');
         const full=rowsNow()>=16;if(full){fromTemplate.disabled=fromAi.disabled=true;}
         const makers=el('div',{class:'pet-menu-make'},
           el('div',{class:'appearance-actions'},el('b',{text:'做新动作'}),kinds,fromTemplate),
           el('div',{class:'appearance-actions'},el('b',{text:'AI 画动作'}),wish,aiKey,fromAi),
-          el('p',{class:'muted',text:full?'图集已经有 16 行动作，不能再加新的了。':'AI 画动作会把桌宠待机的样子发给 OpenAI，按你的 API 账号计费；密钥只用这一次。'}));
+          el('p',{class:'muted',text:full?'图集已经有 16 行动作，不能再加新的了。':'AI 画动作会把桌宠待机的样子发给 OpenAI，按你的 API 账号计费。'+(savedOpenAi?'使用指挥舱里保存的 OpenAI 密钥（'+savedOpenAi.mask+'）。':'')}));
         const hidden=Object.keys(BUILT_IN_LABELS).filter(id=>!entries.some(e=>e.id===id));
         const restore=hidden.length?btn('加回内置动作',()=>{for(const id of hidden)entries.push({id});commit(true);}):null;
         return el('details',{class:'pet-ai pet-menu',open:!!asset.behavior},el('summary',{text:'右键菜单和动作'}),
@@ -119,6 +134,7 @@ module.exports = function preparePetActions(ui) {
      "      if(bitmap.width!==1536 || bitmap.height%208 || bitmap.height/208<9 || bitmap.height/208>16)throw Error('支持每行 8 格、9～16 行的宠物图集（每格 192×208）。');", 'pack size'],
     ["      return skin(meta.displayName||meta.id,atlas);",
      "      const behavior=cleanBehavior(meta,rows);\n      return {...skin(meta.displayName||meta.id,atlas),rows,...(behavior?{behavior}:{})};", 'pack behavior'],
+    ["    if(!key.trim())throw Error('请输入自己的 OpenAI API 密钥。');\n", "    // 密钥可以不填：主程序用首页「AI 密钥」里保存的 OpenAI 密钥\n", 'portrait key optional'],
     ["  return {photo,portrait,builtin,breeds,pack,get,commit,list};", "  return {photo,portrait,builtin,breeds,pack,get,commit,list,cleanBehavior,motions:MOTIONS,addMotion,addAiMotion};", 'export'],
   ]);
   edit(path.join(ui, 'personalize.js'), [
@@ -136,6 +152,15 @@ module.exports = function preparePetActions(ui) {
     ["      function adopt(asset){", EDITOR + "      function adopt(asset){", 'editor'],
     ["            el('p',{class:'muted',text:'左键摸摸，拖动挪位置，右键喂食、玩耍或休息。'}),ai,",
      "            el('p',{class:'muted',text:'左键摸摸，拖动挪位置，右键喂食、玩耍或休息。'}),petMenuEditor(),ai,", 'editor place'],
+    ["    try{library=await PetLibrary.list();", "    let savedOpenAi=null;\n    try{savedOpenAi=(await window.bt.aiKeys?.()||[]).find(k=>k.provider==='openai')||null;}catch{}\n    try{library=await PetLibrary.list();", 'saved key'],
+    ["      const secret=el('input',{type:'password',autocomplete:'off',placeholder:'OpenAI API 密钥','aria-label':'图像 API 密钥'});",
+     "      const secret=el('input',{type:'password',autocomplete:'off',placeholder:savedOpenAi?'已用指挥舱保存的密钥（'+savedOpenAi.mask+'），不用填':'OpenAI API 密钥（填一次就保存）','aria-label':'图像 API 密钥'});", 'portrait key field'],
+    ["        if(!file||!secret.value.trim()){feedback.textContent='请先选择参考照片并填写密钥。';return;}",
+     "        if(!file||(!secret.value.trim()&&!savedOpenAi)){feedback.textContent='请先选择参考照片并填写密钥。';return;}\n        if(secret.value.trim()&&!await rememberOpenAi(secret.value.trim()))return;", 'portrait key check'],
+    ["          const pending=PetLibrary.portrait(file,secret.value);secret.value='';",
+     "          const pending=PetLibrary.portrait(file,'');secret.value='';", 'portrait use saved'],
+    ["        el('p',{class:'muted',text:'点击上传后，照片将发送给 OpenAI，按你的 API 账号计费。密钥仅用于本次生成。'}),",
+     "        el('p',{class:'muted',text:'点击上传后，照片将发送给 OpenAI，按你的 API 账号计费。密钥保存在指挥舱首页「AI 密钥」里（加密），以后不用再填。'}),", 'portrait note'],
   ]);
   const css = path.join(ui, 'personalize.css');
   let c = fs.readFileSync(css, 'utf8');

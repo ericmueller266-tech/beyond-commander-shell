@@ -56,6 +56,9 @@ internal static class AiKeys
         baseUrl = J.S(r, "baseUrl"), apiFormat = J.S(r, "apiFormat"), mask = Mask(J.S(r, "key")),
     }).ToList();
 
+    // 桌宠的 AI 形象 / AI 动作用：首页「AI 密钥」里保存的第一个 OpenAI 密钥（没有就是 null）。密钥只在主程序里用，不交给界面
+    public static string OpenAiKey() => All().Where(r => J.S(r, "provider") == "openai").Select(r => J.S(r, "key")).FirstOrDefault(k => k.Length > 0);
+
     public static string Mask(string key) => key.Length > 8 ? "•••• " + key[^4..] : "••••••••";
 
     // 新增或修改（id 为空 = 新增；key 为空 = 不改密钥）

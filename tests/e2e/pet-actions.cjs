@@ -13,7 +13,11 @@ const ui=path.resolve(process.argv[2]);
         const c=document.createElement('canvas');c.width=1536;c.height=1024;const g=c.getContext('2d');
         for(let i=0;i<8;i++){g.fillStyle=`hsl(${i*45},80%,50%)`;g.beginPath();g.ellipse((i%4)*384+192,Math.floor(i/4)*512+300,90,140,0,0,7);g.fill();}
         return {png:c.toDataURL('image/png')};};
-      window.bt=new Proxy({},{get:(o,k)=>k==='configurePet'?async(...a)=>{window.petCalls.push(a);return true;}:k==='generatePetAction'?fakeAi:k==='on'?()=>{}:()=>Promise.resolve(null)});});
+      // 指挥舱首页「AI 密钥」：一开始没有 OpenAI 密钥
+      window.savedKeys=[];
+      const aiKeys=async()=>window.savedKeys.map(k=>({id:k.id,provider:k.provider,mask:'•••• '+k.key.slice(-4)}));
+      const aiKeySave=async r=>{window.savedKeys.push({...r,id:'commander-1'});return {ok:true,id:'commander-1'};};
+      window.bt=new Proxy({},{get:(o,k)=>k==='configurePet'?async(...a)=>{window.petCalls.push(a);return true;}:k==='generatePetAction'?fakeAi:k==='aiKeys'?aiKeys:k==='aiKeySave'?aiKeySave:k==='on'?()=>{}:()=>Promise.resolve(null)});});
     await page.route('https://beyond.ui/**',async r=>{const f=path.basename(new URL(r.request().url()).pathname)||'index.html',src=path.join(ui,f);if(fs.existsSync(src))await r.fulfill({path:src});else await r.abort();});
     await page.goto('https://beyond.ui/index.html');
     await page.evaluate(()=>document.querySelector('.splash')?.remove());
@@ -47,8 +51,11 @@ const ui=path.resolve(process.argv[2]);
     await page.getByLabel('AI 动作密钥').fill('sk-test');
     await page.getByRole('button',{name:'AI 画动作'}).click();
     await page.getByText('新动作「抱着爱心转圈」已加进右键菜单').waitFor();
-    assert.deepEqual(await page.evaluate(()=>window.aiCalls.map(c=>[c[0],c[1],c[2]])),[['sk-test','data:image/png;base64,','抱着爱心转圈']]);
-    assert.equal(await page.getByLabel('AI 动作密钥').inputValue(),'','key is not kept');
+    // 填的密钥存进指挥舱；画图时界面不带密钥，主程序用存好的
+    assert.deepEqual(await page.evaluate(()=>window.aiCalls.map(c=>[c[0],c[1],c[2]])),[['','data:image/png;base64,','抱着爱心转圈']]);
+    assert.deepEqual(await page.evaluate(()=>window.savedKeys.map(k=>[k.provider,k.key])),[['openai','sk-test']]);
+    assert.equal(await page.getByLabel('AI 动作密钥').count(),0,'saved key: no key field any more');
+    await page.getByText('使用指挥舱里保存的 OpenAI 密钥（•••• test）').waitFor();
     const made=await page.locator('.pet-menu-row').evaluateAll(list=>list.slice(-2).map(r=>[r.querySelector('input').value,r.querySelector('select').value,r.querySelectorAll('select option').length]));
     assert.deepEqual(made,[['转圈','12',14],['抱着爱心转圈','13',14]],'new rows 13 and 14 picked for the new actions');
     for(let i=0;i<2;i++)await page.locator('.pet-menu-row').last().getByRole('button',{name:'删除'}).click();
