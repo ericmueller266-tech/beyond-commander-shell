@@ -99,6 +99,7 @@ internal static class Bridge
     signalWallpaper: (...args) => call('signalWallpaper',...args),
     configurePet: (...args) => call('configurePet', ...args),
     generatePetPortrait: (key,png) => call('generatePetPortrait', key,png),
+    generatePetAction: (key,png,action) => call('generatePetAction', key,png,action),
     openPetGallery: () => call('openPetGallery'),
     syncCommanderName: name => call('syncCommanderName', name),
     aiScanChannels: () => call('aiScanChannels'),

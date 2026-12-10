@@ -1,5 +1,6 @@
 using System.Drawing.Drawing2D;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace BeyondShell;
 
@@ -22,9 +23,17 @@ internal sealed class CommanderPet : Form
     readonly Action openInbox;
     readonly Func<nint> workspace;
     readonly System.Windows.Forms.Timer timer = new();
-    readonly ContextMenuStrip actions = new();
-    readonly ToolStripMenuItem rest, inbox;
+    // 右键菜单用指挥舱自己的菜单窗口（和界面里的右键菜单同一套样式、跟随深浅色），不再用 Windows 自带的灰色菜单
+    readonly Func<JsonArray, Point, Task<object>> showMenu;
+    bool menuOpen;
     readonly Memory memory;
+    // 桌宠包（pet.json）里自定义的动作和右键菜单。内置动作：pat 摸摸头、feed 喂小鱼、play 玩毛线球、rest 打个盹
+    public sealed record PetAction(string Id, string Label, int Row, double Seconds, string[] Say, int Food, int Energy);
+    static readonly string[] BuiltIn = { "pat", "feed", "play", "rest" };
+    readonly Dictionary<string, PetAction> custom = new();
+    List<string> menuOrder = new();
+    string clickAction = "pat";   // 左键点它做什么（桌宠包 / 个性化里可以改）
+    static readonly Random dice = new();
     Bitmap skin;
     PetSurface surface;
     string nickname = "", speech = "", motion = "";
@@ -34,26 +43,15 @@ internal sealed class CommanderPet : Form
     Point down, origin;
     static long Now => Environment.TickCount64;
 
-    public CommanderPet(Form cockpit, string file, Func<int> unread, Action openInbox, Func<nint> workspace)
+    public CommanderPet(Form cockpit, string file, Func<int> unread, Action openInbox, Func<nint> workspace, Func<JsonArray, Point, Task<object>> showMenu)
     {
-        this.cockpit = cockpit; this.file = file; this.unread = unread; this.openInbox = openInbox; this.workspace = workspace;
+        this.cockpit = cockpit; this.file = file; this.unread = unread; this.openInbox = openInbox; this.workspace = workspace; this.showMenu = showMenu;
         try { memory = JsonSerializer.Deserialize<Memory>(File.ReadAllText(file)) ?? new(); }
         catch { memory = new(); }
         memory.X = Math.Clamp(memory.X,0,1); memory.Y = Math.Clamp(memory.Y,0,1);
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None; SetStyle(ControlStyles.Opaque, true);
         Owner = cockpit; Cursor = Cursors.Hand;
-        var info=new ToolStripMenuItem { Enabled=false };
-        actions.Items.Add(info);
-        actions.Opening += (_,_) => { Age();info.Text=$"{nickname}   饱腹 {memory.Food} · 精力 {memory.Energy}"; };
-        actions.Items.Add("摸摸头", null, (_,_) => Interact("pat"));
-        actions.Items.Add("喂小鱼", null, (_,_) => Interact("feed"));
-        actions.Items.Add("玩毛线球", null, (_,_) => Interact("play"));
-        rest = (ToolStripMenuItem)actions.Items.Add("打个盹", null, (_,_) => Interact("rest"));
-        actions.Items.Add(new ToolStripSeparator());
-        inbox = (ToolStripMenuItem)actions.Items.Add("查看待处理窗口", null, (_,_) => openInbox());
-        actions.Opening += (_,_) => { rest.Text = memory.Sleeping ? "叫醒它" : "打个盹"; inbox.Enabled = unread()>0; };
-        ContextMenuStrip = actions;
         timer.Interval = 700; timer.Tick += (_,_) => TickPet();
         cockpit.LocationChanged += Follow; cockpit.SizeChanged += Follow; cockpit.VisibleChanged += Follow;
         cockpit.DpiChanged += DpiChangedWithOwner;
@@ -66,8 +64,9 @@ internal sealed class CommanderPet : Form
         if(m.Msg==0x21){m.Result=(IntPtr)3;return;} // MA_NOACTIVATE: a pat must not steal the chat caret.
         base.WndProc(ref m);
     }
-    public void Configure(string name,int size,bool left,string png,bool quietAlerts)
+    public void Configure(string name,int size,bool left,string png,bool quietAlerts,string behavior=null)
     {
+        if(behavior!=null)SetBehavior(behavior);
         if(png!=null){
             Bitmap next=null;
             if(!string.IsNullOrEmpty(png)){
@@ -77,9 +76,11 @@ internal sealed class CommanderPet : Form
                 var bytes=new byte[encoded.Length/4*3];
                 if(!Convert.TryFromBase64Chars(encoded,bytes,out int length))
                     throw new InvalidDataException("桌宠图片编码无效");
+                // 每格 96×104、每行 8 格；标准 9 行或 11 行，自定义动作的桌宠包最多 16 行
+                uint pngHeight=length<24?0:System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20,4));
                 if(length<24 || !bytes.AsSpan(0,8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10}) ||
                     System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16,4)) != 768 ||
-                    System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20,4)) is not (936 or 1144))throw new InvalidDataException("桌宠图片尺寸无效");
+                    pngHeight%104!=0 || pngHeight/104 is < 9 or > 16)throw new InvalidDataException("桌宠图片尺寸无效");
                 using var stream=new MemoryStream(bytes,0,length,false);using var decoded=new Bitmap(stream);next=new Bitmap(decoded);
             }
             skin?.Dispose();skin=next;
@@ -89,12 +90,81 @@ internal sealed class CommanderPet : Form
         if(memory.Left!=left){memory.Left=left;memory.X=left ? .08 : .92;Save();}
         Follow(null,EventArgs.Empty);
     }
+    // pet.json 的 actions / menu（界面那边先清理过，这里再按同样的规矩清理一遍）：
+    // actions: [{ id, label, row, seconds, say: [..], food, energy }]，menu: ["pat","feed","自定义id","-",...]
+    void SetBehavior(string json)
+    {
+        custom.Clear();menuOrder=new();clickAction="pat";
+        JsonNode doc=null;
+        try{doc=string.IsNullOrWhiteSpace(json)?null:JsonNode.Parse(json);}catch(System.Text.Json.JsonException){}
+        if(doc?["actions"] is JsonArray list)foreach(var item in list.Take(24)){
+            if(item is not JsonObject a)continue;
+            string id=Text(a["id"],32);
+            if(id.Length==0 || id=="inbox" || id=="-" || custom.ContainsKey(id))continue;
+            int row=Int(a["row"],-1);
+            if(row is < 0 or > 15)row=BuiltIn.Contains(id)?-1:3;
+            var say=(a["say"] is JsonArray lines?lines.Select(x=>Text(x,40)):new[]{Text(a["say"],40)}).Where(x=>x.Length>0).Take(8).ToArray();
+            custom[id]=new PetAction(id,Text(a["label"],16),row,Math.Clamp(Num(a["seconds"],1.5),.5,10),say,
+                Math.Clamp(Int(a["food"],0),-50,50),Math.Clamp(Int(a["energy"],0),-50,50));
+        }
+        if(doc?["menu"] is JsonArray order)foreach(var item in order.Take(32)){
+            string id=Text(item,32);
+            if(id=="-"){if(menuOrder.Count>0 && menuOrder[^1]!="-")menuOrder.Add("-");}
+            else if((BuiltIn.Contains(id) || custom.ContainsKey(id) && custom[id].Label.Length>0) && !menuOrder.Contains(id))menuOrder.Add(id);
+        }
+        while(menuOrder.Count>0 && menuOrder[^1]=="-")menuOrder.RemoveAt(menuOrder.Count-1);
+        string click=Text(doc?["click"],32);
+        if(BuiltIn.Contains(click) || custom.ContainsKey(click))clickAction=click;
+        if(menuOrder.Count==0){
+            menuOrder.AddRange(BuiltIn);
+            var extra=custom.Values.Where(x=>!BuiltIn.Contains(x.Id) && x.Label.Length>0).Select(x=>x.Id).ToList();
+            if(extra.Count>0){menuOrder.Add("-");menuOrder.AddRange(extra);}
+        }
+        static string Text(JsonNode n,int max){string v=n is JsonValue j && j.TryGetValue(out string t)?t.Trim():"";v=new string(v.Where(c=>!char.IsControl(c)).ToArray());return v.Length>max?v[..max]:v;}
+        static double Num(JsonNode n,double fallback)=>n is JsonValue j && j.TryGetValue(out double d) && double.IsFinite(d)?d:fallback;
+        static int Int(JsonNode n,int fallback){double d=Num(n,double.NaN);return double.IsNaN(d)?fallback:(int)Math.Round(Math.Clamp(d,-1000,1000));}
+    }
+    string LabelOf(string id)=>custom.TryGetValue(id,out var a) && a.Label.Length>0?a.Label:id switch{
+        "pat"=>"摸摸头","feed"=>"喂小鱼","play"=>"玩毛线球","rest"=>"打个盹",_=>id};
+    // 菜单图标：24×24 线条（和指挥舱界面菜单同一种画法）
+    static readonly Dictionary<string,string[]> Icons = new(){
+        ["pat"]=new[]{"M12 20s-7-4.4-7-9.5A3.8 3.8 0 0 1 12 8a3.8 3.8 0 0 1 7 2.5C19 15.6 12 20 12 20z"},
+        ["feed"]=new[]{"M3 12c3-4.5 9-6 13 0-4 6-10 4.5-13 0z","M16 12l5-3.5v7z"},
+        ["play"]=new[]{"M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z","M4 9c5 1 11 1 16 0","M4.5 15.5c5-1.5 10-1.5 15 0"},
+        ["rest"]=new[]{"M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"},
+        ["wake"]=new[]{"M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8z","M12 2v2","M12 20v2","M4.9 4.9l1.4 1.4","M17.7 17.7l1.4 1.4","M2 12h2","M20 12h2"},
+        ["custom"]=new[]{"M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"},
+        ["inbox"]=new[]{"M4 13l2.5-7h11l2.5 7v5H4z","M4 13h5l1 2h4l1-2h5"},
+    };
+    async void OpenMenu(Point at)
+    {
+        if(menuOpen || showMenu==null)return;
+        Age();
+        var items=new JsonArray{ new JsonObject{["id"]="",["label"]=nickname,["hint"]=$"饱腹 {memory.Food} · 精力 {memory.Energy}",["enabled"]=false}, new JsonObject{["sep"]=true} };
+        foreach(var id in menuOrder){
+            if(id=="-"){items.Add(new JsonObject{["sep"]=true});continue;}
+            bool wake=id=="rest" && memory.Sleeping;
+            items.Add(new JsonObject{["id"]=id,["label"]=wake?"叫醒它":LabelOf(id),
+                ["icon"]=new JsonArray((Icons[wake?"wake":BuiltIn.Contains(id)?id:"custom"]).Select(x=>(JsonNode)x).ToArray())});
+        }
+        int count=unread();
+        items.Add(new JsonObject{["sep"]=true});
+        items.Add(new JsonObject{["id"]="inbox",["label"]="查看待处理窗口",["hint"]=count>0?count+" 条":"",["enabled"]=count>0,
+            ["icon"]=new JsonArray(Icons["inbox"].Select(x=>(JsonNode)x).ToArray())});
+        menuOpen=true;
+        object picked=null;
+        try{picked=await showMenu(items,at);}
+        catch(Exception e) when(e is InvalidOperationException or ObjectDisposedException){Log.Write("pet menu",e.Message);}
+        finally{menuOpen=false;}
+        if(disposed || picked is not string choice || choice.Length==0)return;
+        if(choice=="inbox")openInbox();else Interact(choice);
+    }
     void DpiChangedWithOwner(object sender,DpiChangedEventArgs e)=>Follow(sender,e);
     public void SuspendPet(bool value){if(suspended==value)return;suspended=value;Follow(null,EventArgs.Empty);}
     void Follow(object sender,EventArgs e)
     {
         if(bodySize==0 || suspended || !cockpit.Visible || cockpit.WindowState==FormWindowState.Minimized){
-            timer.Stop();actions.Close();Hide();return;
+            timer.Stop();Hide();return;
         }
         double dpi=cockpit.DeviceDpi/96d;
         Size=new Size((int)Math.Round(190*dpi),(int)Math.Round((bodySize+43)*dpi));
@@ -121,23 +191,31 @@ internal sealed class CommanderPet : Form
             memory.Updated=now;
         }else if(memory.Updated>now)memory.Updated=now;
     }
-    void Say(string action,string message)
+    void Say(string action,string message,double seconds=1.5)
     {
-        motion=action;speech=message;phase=0;actionUntil=Now+1500;speechUntil=Now+3500;
+        motion=action;speech=message;phase=0;actionUntil=Now+(long)(seconds*1000);speechUntil=message.Length>0?Now+Math.Max(3500,(long)(seconds*1000)):0;
         timer.Interval=90;RenderPet();
     }
+    // 内置动作在桌宠包里改了名字 / 台词 / 动作行时，用桌宠包里的台词
+    string Line(string id,string fallback)=>custom.TryGetValue(id,out var a) && a.Say.Length>0?a.Say[dice.Next(a.Say.Length)]:fallback;
     void Interact(string action)
     {
         Age();
-        if(action=="rest"){memory.Sleeping=!memory.Sleeping;Say("rest",memory.Sleeping?"呼噜……陪我安静一会儿。":"醒啦，伸个懒腰！");}
+        if(!BuiltIn.Contains(action)){
+            if(!custom.TryGetValue(action,out var a))return;
+            if(memory.Sleeping){Say("rest","呼噜……右键可以叫醒我。");return;}
+            memory.Food=Math.Clamp(memory.Food+a.Food,0,100);memory.Energy=Math.Clamp(memory.Energy+a.Energy,0,100);
+            Say("x:"+a.Id,a.Say.Length>0?a.Say[dice.Next(a.Say.Length)]:"",a.Seconds);Save();return;
+        }
+        if(action=="rest"){memory.Sleeping=!memory.Sleeping;Say("rest",memory.Sleeping?Line("rest","呼噜……陪我安静一会儿。"):"醒啦，伸个懒腰！");}
         else if(memory.Sleeping){Say("rest","呼噜……右键可以叫醒我。");}
         else if(action=="feed"){
             bool full=memory.Food>=94;memory.Food=Math.Min(100,memory.Food+20);
-            Say("feed",full?"肚子圆滚滚，留到下次吧！":"咔哧！小鱼真香。");
+            Say("feed",full?"肚子圆滚滚，留到下次吧！":Line("feed","咔哧！小鱼真香。"));
         }else if(action=="play"){
             if(memory.Energy<12)Say("rest","玩累啦，想打个盹。");
-            else{memory.Energy-=12;memory.Food=Math.Max(0,memory.Food-5);Say("play","接住啦！再丢一次？");}
-        }else Say("pat",memory.Food<30?"蹭蹭你……想吃小鱼。":memory.Energy<25?"陪我坐会儿吧，有点困。":"呼噜呼噜，喜欢这样摸摸头。");
+            else{memory.Energy-=12;memory.Food=Math.Max(0,memory.Food-5);Say("play",Line("play","接住啦！再丢一次？"));}
+        }else Say("pat",memory.Food<30?"蹭蹭你……想吃小鱼。":memory.Energy<25?"陪我坐会儿吧，有点困。":Line("pat","呼噜呼噜，喜欢这样摸摸头。"));
         Save();
     }
     void TickPet()
@@ -145,7 +223,7 @@ internal sealed class CommanderPet : Form
         // A docked browser can be an owned popup instead of a child HWND.
         // Only raise the pet if that particular popup is covering it in the active cockpit.
         nint page=workspace();
-        if(page!=0 && W.IsWindowVisible(page) && W.GetWindow(page,W.GW_OWNER)==cockpit.Handle && !actions.Visible){
+        if(page!=0 && W.IsWindowVisible(page) && W.GetWindow(page,W.GW_OWNER)==cockpit.Handle && !menuOpen){
             // Limit traversal to the cockpit group, even when other windows reorder.
             int limit=128;
             for(nint below=W.GetWindow(page,2 /* GW_HWNDNEXT */);
@@ -162,7 +240,7 @@ internal sealed class CommanderPet : Form
             Say("notice","有 "+count+" 条未读，右键可以查看。");
         lastUnread=count;
         nint fg=W.GetForegroundWindow();
-        bool background=fg!=cockpit.Handle && fg!=page && !actions.Visible;
+        bool background=fg!=cockpit.Handle && fg!=page && !menuOpen;
         timer.Interval=Now<actionUntil || pressed ? 120 : background ? 950 :
             memory.Sleeping ? 650 : skin!=null ? 180 : 700;
         RenderPet();
@@ -192,8 +270,10 @@ internal sealed class CommanderPet : Form
     }
     protected override void OnMouseUp(MouseEventArgs e)
     {
-        base.OnMouseUp(e);if(!pressed || e.Button!=MouseButtons.Left)return;
-        pressed=false;Capture=false;if(dragged)Save();else Interact("pat");
+        base.OnMouseUp(e);
+        if(e.Button==MouseButtons.Right && !pressed){OpenMenu(Cursor.Position);return;}
+        if(!pressed || e.Button!=MouseButtons.Left)return;
+        pressed=false;Capture=false;if(dragged)Save();else Interact(clickAction);
     }
     protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);if(pressed&&!Capture){pressed=false;if(dragged)Save();}}
     internal bool LastFramePresented { get; private set; }
@@ -222,8 +302,12 @@ internal sealed class CommanderPet : Form
         float jump=play?(float)Math.Abs(Math.Sin(phase*.65))*9:active&&motion=="feed"?phase%2*2:0;
         g.TranslateTransform((190-bodySize)/2f,38-jump);g.ScaleTransform(bodySize/100f,bodySize/100f);
         if(skin!=null){
-            int row = dragged && pressed ? (Cursor.Position.X < down.X ? 2 : 1) : memory.Sleeping ? 6 :
-                active ? motion switch { "play" => 4, "pat" => 3, "feed" => 8, "notice" or "hello" => 3, _ => 0 } : 0;
+            int rows = skin.Height/104;
+            int Built(string id,int row) => custom.TryGetValue(id,out var o) && o.Row>=0 ? o.Row : row;
+            int row = dragged && pressed ? (Cursor.Position.X < down.X ? 2 : 1) : memory.Sleeping ? Built("rest",6) :
+                active ? motion switch { "play" => Built("play",4), "pat" => Built("pat",3), "feed" => Built("feed",8), "notice" or "hello" => 3,
+                    _ when motion.StartsWith("x:",StringComparison.Ordinal) && custom.TryGetValue(motion[2..],out var c) => c.Row, _ => 0 } : 0;
+            if(row>=rows)row=0;
             int column = phase % 8;
             if(row==0 && skin.Height==1144 && !pressed){
                 Point pointer=PointToClient(Cursor.Position);
@@ -265,7 +349,7 @@ internal sealed class CommanderPet : Form
         if(disposing && !disposed){
             disposed=true;
             cockpit.LocationChanged-=Follow;cockpit.SizeChanged-=Follow;cockpit.VisibleChanged-=Follow;cockpit.DpiChanged-=DpiChangedWithOwner;
-            timer.Dispose();actions.Dispose();skin?.Dispose();surface?.Dispose();
+            timer.Dispose();skin?.Dispose();surface?.Dispose();
         }
         base.Dispose(disposing);
     }

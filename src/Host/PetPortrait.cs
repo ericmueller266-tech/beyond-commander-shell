@@ -17,9 +17,18 @@ internal static class PetPortrait
         shut waving, bottom left playing with paws or hands up, bottom right asleep curled up. No
         other objects, no text, no labels, no panels, no lines, no shadows, no scenery.
         """;
+    // 自定义动作：照着桌宠现在的样子，画它做某个动作的 8 帧（4 列 × 2 行），指挥舱切成 8 格接到图集后面
+    internal static string ActionBrief(string action) => $"""
+        The reference image shows one cute desktop companion character. Keep it EXACTLY the same character:
+        same design, colors, markings, outfit, proportions and art style. Draw a transparent sprite sheet with
+        4 columns and 2 rows: 8 animation frames, read left to right then top to bottom, of this character
+        doing this action: "{action}". Frames form a smooth loop (frame 8 leads back to frame 1). The same size
+        in every frame, full body centered in its cell with 12% empty padding, feet on the same baseline.
+        No other characters, no text, no labels, no grid lines, no panels, no shadows, no scenery.
+        """;
     static readonly string[] Models={"gpt-image-2.5-sunburst","gpt-image-2.6-sunburst"};
     // 发一次请求。返回 (图片, 出错说明, 换下一个模型再试)
-    static async Task<(string? png,string error,bool tryNext)> Once(string key,byte[] bytes,string model)
+    static async Task<(string? png,string error,bool tryNext)> Once(string key,byte[] bytes,string model,string brief=null,string size="1024x1024")
     {
         const string prefix="data:image/png;base64,";
         using var req=new HttpRequestMessage(HttpMethod.Post,"https://api.openai.com/v1/images/edits");
@@ -29,11 +38,11 @@ internal static class PetPortrait
         file.Headers.ContentType=new MediaTypeHeaderValue("image/png");
         form.Add(file,"image","reference.png");
         form.Add(new StringContent(model),"model");
-        form.Add(new StringContent("1024x1024"),"size");
+        form.Add(new StringContent(size),"size");
         form.Add(new StringContent("medium"),"quality");
         form.Add(new StringContent("transparent"),"background");
         form.Add(new StringContent("png"),"output_format");
-        form.Add(new StringContent(Brief),"prompt");
+        form.Add(new StringContent(brief??Brief),"prompt");
         req.Content=form;
         using var response=await Client.SendAsync(req);
         string body=await response.Content.ReadAsStringAsync();
@@ -64,9 +73,18 @@ internal static class PetPortrait
         return (null,reason+"（"+status+"）",false);
     }
     static int pending;
-    public static async Task<object> Generate(string key,string image)
+    public static Task<object> GenerateAction(string key,string image,string action)
+    {
+        action=new string((action??"").Where(c=>!char.IsControl(c) && c!='"').ToArray()).Trim();
+        if(action.Length is 0 or > 60)return Task.FromResult<object>(new {error="请用一句话（60 字以内）写清楚要做什么动作。"});
+        return Generate(key,image,ActionBrief(action),"1536x1024");
+    }
+    public static async Task<object> Generate(string key,string image,string brief=null,string size="1024x1024")
     {
         const string prefix="data:image/png;base64,";
+        // 没填密钥：用指挥舱首页「AI 密钥」里保存的 OpenAI 密钥
+        if(string.IsNullOrWhiteSpace(key))key=AiKeys.OpenAiKey()??"";
+        if(string.IsNullOrWhiteSpace(key))return new {error="没有可用的 OpenAI 密钥：在首页「AI 密钥」里添加一个，或在这里填写。"};
         if(string.IsNullOrWhiteSpace(key) || key.Length>512 || key.Any(char.IsControl) ||
            image.Length>6000000 || !image.StartsWith(prefix,StringComparison.Ordinal))
             return new {error="请检查图片和 API 密钥。"};
@@ -77,7 +95,7 @@ internal static class PetPortrait
             // 它不能用时再试默认的 2.6 Sunburst。
             string last="图像服务暂时不可用";
             foreach(var model in Models){
-                var (png,error,tryNext)=await Once(key,bytes,model);
+                var (png,error,tryNext)=await Once(key,bytes,model,brief,size);
                 if(png!=null)return new {png};
                 last=error;
                 if(!tryNext)break;

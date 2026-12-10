@@ -225,6 +225,7 @@ internal static partial class Core
         h("backupOpen", a => { string d = Path.Combine(ROOT, "backups", "daily"); Directory.CreateDirectory(d); openPath(d); return true; });
         h("signalWallpaper", a => SetSignalWallpaper(a));
         h("generatePetPortrait", a => PetPortrait.Generate(a.Str(0),a.Str(1)));
+        h("generatePetAction", a => PetPortrait.GenerateAction(a.Str(0),a.Str(1),a.Str(2)));
         h("openPetGallery", a => {
             using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://pets.ydb-qdrant.tech/") { UseShellExecute = true });
             return process != null;
@@ -232,9 +233,11 @@ internal static partial class Core
         h("configurePet", a => {
             if (!a.IsTrue(0)) { desktopPet?.Dispose(); desktopPet = null; return true; }
             desktopPet ??= new CommanderPet(mainWin, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "BeyondCommander", "pet-state.json"), () => unreadTotal, () => select(tabs.FirstOrDefault(t => t.unread > 0)?.id, true, sendSelection), () => activeTab()?.hwnd ?? 0);
+                "BeyondCommander", "pet-state.json"), () => unreadTotal, () => select(tabs.FirstOrDefault(t => t.unread > 0)?.id, true, sendSelection), () => activeTab()?.hwnd ?? 0,
+                (items, at) => showMenuAt(items, at.X, at.Y, themeValue()));
             desktopPet.SuspendPet(appLock?.Locked == true);
-            desktopPet.Configure(a.Str(1), a.Int(2), a.IsTrue(3), a.S(4), a.IsTrue(5));
+            // 第 7 个参数：桌宠包里的自定义动作和右键菜单（JSON；null 表示不变）
+            desktopPet.Configure(a.Str(1), a.Int(2), a.IsTrue(3), a.S(4), a.IsTrue(5), a.S(6));
             return true;
         });
         async Task<object> syncName(A a)

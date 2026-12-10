@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 namespace BeyondShell;
 
 internal static class Log { public static void Write(params object[] args) {} }
@@ -24,7 +25,7 @@ internal static class Program
             owner.Controls.Add(page);owner.Show();
             using var dock=new Form { FormBorderStyle=FormBorderStyle.None, ShowInTaskbar=false, Bounds=owner.RectangleToScreen(owner.ClientRectangle) };
             nint active=page.Handle;
-            using var pet=new CommanderPet(owner,path,()=>1,()=>{},()=>active);
+            using var pet=new CommanderPet(owner,path,()=>1,()=>{},()=>active,(items,at)=>Task.FromResult<object>(null));
             pet.Configure("栗子",70,false,"",false);
             Application.DoEvents();
             Check(pet.Visible && pet.Owner==owner && !pet.ShowInTaskbar,"owned companion over embedded child");
@@ -56,11 +57,27 @@ internal static class Program
             owner.Hide();Check(!pet.Visible,"tray hides companion");
             owner.Show();Check(pet.Visible,"restoring owner restores companion");
             pet.Dispose();
-            using var restored=new CommanderPet(owner,path,()=>0,()=>{},()=>active);
+            JsonArray shown=null;string answer=null;
+            using var restored=new CommanderPet(owner,path,()=>0,()=>{},()=>active,(items,at)=>{shown=items;return Task.FromResult<object>(answer);});
             restored.Configure("栗子",70,false,"",false);
             Check(restored.Location==afterDrag,"drag position survives restart");
             owner.Location=new Point(owner.Left+12,owner.Top+9);
             Check(restored.Location==new Point(afterDrag.X+12,afterDrag.Y+9),"companion follows owner");
+            // 右键菜单：指挥舱的菜单（JSON 菜单项），桌宠包里自定义的动作和顺序
+            Invoke(restored,"Interact","rest");   // 叫醒（上面睡着了）
+            restored.Configure("栗子",70,false,null,false,
+                "{\"actions\":[{\"id\":\"dance\",\"label\":\"跳个舞\",\"row\":4,\"say\":[\"看我转圈！\"],\"food\":-3,\"seconds\":2},{\"id\":\"pat\",\"label\":\"揉揉脸\"}],\"menu\":[\"pat\",\"dance\",\"-\",\"rest\",\"bogus\"]}");
+            Invoke(restored,"OpenMenu",Cursor.Position);
+            var labels=shown?.OfType<JsonObject>().Select(x=>(string)x["label"]).Where(x=>x!=null).ToList()??new();
+            Check(labels.Contains("揉揉脸") && labels.Contains("跳个舞") && labels.Contains("打个盹") && !labels.Contains("喂小鱼") && !labels.Contains("bogus"),"menu follows the pet pack");
+            Check(labels.IndexOf("揉揉脸")<labels.IndexOf("跳个舞") && labels.IndexOf("跳个舞")<labels.IndexOf("打个盹") && labels.Last()=="查看待处理窗口","menu keeps the pack order and ends with the inbox");
+            int food=JsonSerializer.Deserialize<CommanderPet.Memory>(File.ReadAllText(path)).Food;
+            answer="dance";Invoke(restored,"OpenMenu",Cursor.Position);
+            Check(JsonSerializer.Deserialize<CommanderPet.Memory>(File.ReadAllText(path)).Food==Math.Max(0,food-3),"picking a custom action runs it");
+            restored.Configure("栗子",70,false,null,false,"");
+            Invoke(restored,"OpenMenu",Cursor.Position);
+            labels=shown.OfType<JsonObject>().Select(x=>(string)x["label"]).Where(x=>x!=null).ToList();
+            Check(labels.Contains("摸摸头") && labels.Contains("喂小鱼") && labels.Contains("玩毛线球"),"a pet without a pack keeps the built-in menu");
         }finally { File.Delete(path); }
     }
 }
