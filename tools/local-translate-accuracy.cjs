@@ -119,8 +119,8 @@ const HELPERS = MARK + `
 const PROMPT_OLD = `  function hymtPrompt(text, to, background = "") {
     const zh = hymtChineseTemplate(text, to);
 `;
-const PROMPT_NEW = `  function hymtPrompt(text, to, background = "", refs = []) {
-    const zh = hymtChineseTemplate(text, to);
+const PROMPT_NEW = `  function hymtPrompt(text, to, background = "", refs = [], english = false) {
+    const zh = !english && hymtChineseTemplate(text, to);
     if (Array.isArray(refs) && refs.length) {
       // 官方“参考译法”模板（README：Terminology Intervention）
       return zh
@@ -139,11 +139,11 @@ const HYMT_NEW = `  async function hymtTranslate({ text, to, context = [], terms
       attempts = 0;
     const usage = { prompt_tokens: 0, completion_tokens: 0 };
     // 翻一次（被截断且不是在重复：放大输出上限再翻一次；背景太长装不下：去掉背景再翻）
-    async function once(useRefs) {
+    async function once(useRefs, english = false) {
       let attempt = 0;
       for (;;) {
         attempts++;
-        const r = await post(HYMT.url, hymtBody(text, to, { background: useBackground && !useRefs.length ? background : "", refs: useRefs, attempt }), timeoutMs);
+        const r = await post(HYMT.url, hymtBody(text, to, { background: useBackground && !useRefs.length ? background : "", refs: useRefs, attempt, english }), timeoutMs);
         if ((r.status === 400 || r.status === 500) && useBackground && !useRefs.length && /context|n_ctx|exceed|kv cache|too long/i.test(r.text || "")) {
           useBackground = false;
           continue;
@@ -169,6 +169,19 @@ const HYMT_NEW = `  async function hymtTranslate({ text, to, context = [], terms
     }
     let run = await once(refs);
     if (run.fail) return { ...run.fail, attempts, usage };
+    // 模型把提示词抄了出来（小模型偶尔这样，中文翻粤语、带着中文背景时多见）：先去掉背景再翻；还不行换英文模板再翻一次
+    const echoed = (x) => !x.fail && /提示词/.test(x.error || "");
+    if (echoed(run) && useBackground) {
+      useBackground = false;
+      const again = await once(refs);
+      if (again.fail) return { ...again.fail, attempts, usage };
+      run = again;
+    }
+    if (echoed(run)) {
+      const again = await once(refs, true);
+      if (again.fail) return { ...again.fail, attempts, usage };
+      run = again;
+    }
     let checked = false;
     // 数字、网址等丢了：作为“原样保留”的参考再翻一次，取丢得少的那次
     if (!run.error && run.missing.length) {
@@ -209,8 +222,8 @@ module.exports = function localTranslateAccuracy(patchDir) {
   swap('    backgroundItemChars: 600,\n  };\n', '    backgroundItemChars: 600,\n    maxRefs: 8,\n  };\n' +
     HELPERS.replace('__IDIOMS__', () => idioms.slice(at).trim()), 'HYMT 配置');
   swap(PROMPT_OLD, PROMPT_NEW, 'hymtPrompt');
-  swap('function hymtBody(text, to, { background = "", attempt = 0 } = {}) {', 'function hymtBody(text, to, { background = "", refs = [], attempt = 0 } = {}) {', 'hymtBody');
-  swap('content: hymtPrompt(text, to, background) }', 'content: hymtPrompt(text, to, background, refs) }', 'hymtBody 提示词');
+  swap('function hymtBody(text, to, { background = "", attempt = 0 } = {}) {', 'function hymtBody(text, to, { background = "", refs = [], attempt = 0, english = false } = {}) {', 'hymtBody');
+  swap('content: hymtPrompt(text, to, background) }', 'content: hymtPrompt(text, to, background, refs, english) }', 'hymtBody 提示词');
   swap('|背景对话（仅供理解语境）/i;', '|背景对话（仅供理解语境）|参考下面的翻译|Reference the following translations/i;', 'HY_PROMPT_ECHO');
   const a = s.indexOf('  async function hymtTranslate({');
   const b = s.indexOf('  // ===== AI 通道：提示词 =====');

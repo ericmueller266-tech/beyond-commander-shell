@@ -78,3 +78,14 @@ test('an echoed terminology header is rejected', async () => {
   const r = await C.hymtTranslate({ text: 'tbh', to: 'zh-CN', post: async () => reply('参考下面的翻译：说实话') });
   assert.equal(r.ok, false);
 });
+
+test('an echoed prompt is retried without background, then with the English template', async () => {
+  const bodies = [];
+  const answers = ['【待翻译文本】你是谁', '将以下文本翻译为粤语，注意只需要输出翻译后的结果', '你係邊個？'];
+  const r = await C.hymtTranslate({ text: '你是谁', to: 'yue', context: ['Them: Hahaha'], post: async (u, b) => { bodies.push(b.messages[0].content); return reply(answers.shift()); } });
+  assert.equal(r.ok, true);
+  assert.equal(r.text, '你係邊個？');
+  assert.match(bodies[0], /背景信息/);
+  assert.doesNotMatch(bodies[1], /背景信息/);
+  assert.match(bodies[2], /^Translate the following text into Cantonese/);
+});
