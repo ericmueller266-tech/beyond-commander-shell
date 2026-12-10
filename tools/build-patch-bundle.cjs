@@ -13,7 +13,7 @@ const read = rel => fs.readFileSync(path.join(patchDir, rel), 'utf8');
 const manifest = JSON.parse(read('manifest.json'));
 
 // 原扩展后台：worker.js 用 importScripts 依次加载这些模块；drawer-service.js 的函数要和 worker.js 在同一个作用域
-const BG_MODULES = ['background/bt-log.js', 'background/bt-wa-audio.js', 'background/bt-web-audio.js', 'background/bt-remote-host.js',
+const BG_MODULES = ['background/bt-log.js', 'background/bt-remote-host.js',
   'background/bt-store.js', 'background/bt-custom-channels.js', 'beyond-shell-v2/bt-pack.js', 'background/bt-data.js'];
 const BG_WORKER = ['background/drawer-service.js', 'background/worker.js'];
 

@@ -1,5 +1,5 @@
 // WhatsApp 2026-12 改版：消息 data-id 只剩 3EB0…（真实页面结构里抄来的形状）
-// 1. 语音消息（ptt_audio_body + 「播放语音消息」按钮）能挂上「转写英文」
+// 1. 聊天页里不再挂原来的语音 / 视频转写（改用翻译侧栏的「录音」，不碰网页）
 // 2. 客户跟进：标题是手机号时按手机号认出客户，老资料照常显示
 // 3. 存了名字的联系人：网页环境从 WhatsApp 自己拿当前聊天（私密编号 + 手机号），客户跟进按手机号认出
 // 用法：node tests/e2e/wa-bare-ids.cjs <补丁 inject 文件夹>
@@ -32,12 +32,8 @@ const WA = (title, extra = '') => `<!doctype html><meta charset="utf-8"><title>W
   html = WA('+1 (857) 822-8667'); await page.goto('https://web.whatsapp.com/');
   await page.waitForTimeout(3000);
   const voiceRow = page.locator('[data-id="3EB0A5A4C1D2E3F4"]');
-  check(await voiceRow.locator('.bt-wa-transcription').count() === 1, '新格式编号的语音消息挂上了转写');
-  check(await page.locator('[data-id="3EB0D86DC2A7FFB1B9A"] .bt-wa-transcription').count() === 0, '文字消息不挂转写');
-  if (process.env.WA_SHOT) await voiceRow.screenshot({ path: process.env.WA_SHOT });
-  check(await voiceRow.locator('.bubble > .bt-wa-transcription').count() === 1, '转写块在语音气泡里面（不在整行外框上）');
-  check((await voiceRow.locator('.bt-wa-transcription button').first().textContent()) === '转写英文', '语音的按钮写「转写英文」（不是「转写视频」）');
-  check((await page.locator('[data-id="3EB0VIDEO00000001"] .bt-wa-transcription button').first().textContent().catch(() => '')) === '转写视频', '新版视频消息也能认出，按钮写「转写视频」');
+  check(await page.locator('.bt-wa-transcription, .bt-web-transcription').count() === 0, '语音、视频消息下面不再挂原来的转写');
+  check(await page.locator('#bt-rail [data-bt-action="listen"]').count() === 1, '侧栏有「录音」');
 
   await page.waitForSelector('#wa-crm-toggle', { state: 'attached', timeout: 15000 });
   await page.evaluate(() => document.getElementById('wa-crm-toggle').click());

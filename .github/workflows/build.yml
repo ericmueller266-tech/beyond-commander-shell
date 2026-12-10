@@ -109,8 +109,6 @@ jobs:
       - name: New WhatsApp message ids (voice transcription, customer number)
         run: |
           node tests/e2e/wa-bare-ids.cjs payload/resources/app/patch/inject
-          node tests/e2e/wa-media-check.cjs payload/resources/app/patch/background
-          node tests/e2e/wa-voice-capture.cjs payload/resources/app/patch
 
       - name: Microsoft translation asks before switching to Google
         run: node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject
