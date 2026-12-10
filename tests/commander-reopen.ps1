@@ -11,10 +11,11 @@ public static class TestSingleton {
  BODY
  public static void Check() {
    using var old = new Mutex(true, ClosingEvent.Replace("-Closing",""));
-   using var show = new EventWaitHandle(false,EventResetMode.AutoReset,SHOW_EVENT);
+   // The secondary launch arrives before the owner starts listening.
    bool claimed = true;
    var normal = new Thread(()=>{ claimed=claimInstance(); });
    normal.Start();normal.Join();
+   using var show = EventWaitHandle.OpenExisting(SHOW_EVENT);
    if(claimed||!show.WaitOne(500))throw new Exception("existing owner did not receive activation");
    markClosing();
    var started=new ManualResetEventSlim(false);

@@ -42,6 +42,7 @@ internal static partial class Core
 
     static PatchMonitor patchMonitor;
     static Mutex singleInstance;
+    static EventWaitHandle showRequest;
     static EventWaitHandle closingSignal;
     const string ClosingEvent = @"Local\BeyondCommanderShell-Closing";
     static void markClosing() => closingSignal ??= new EventWaitHandle(true, EventResetMode.ManualReset, ClosingEvent);
@@ -54,6 +55,7 @@ internal static partial class Core
 
     static bool claimInstance()
     {
+        showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, SHOW_EVENT);
         singleInstance = new Mutex(false, @"Local\BeyondCommanderShell");
         var deadline = Environment.TickCount64 + 65000;
         do
@@ -62,7 +64,7 @@ internal static partial class Core
             catch (AbandonedMutexException) { return true; }
             if (!previousInstanceClosing())
             {
-                try { using var show = EventWaitHandle.OpenExisting(SHOW_EVENT); show.Set(); } catch (WaitHandleCannotBeOpenedException) { }
+                showRequest.Set();
                 return false;
             }
             try { if (singleInstance.WaitOne(300)) return true; }
@@ -217,13 +219,13 @@ internal static partial class Core
         setInterval(() => Js.Fire(Js.Catch(trHealthTick())), 20000);
 
         // 第二次打开：把已经开着的叫出来；正在退出的话，退完再重新打开
-        var show = new EventWaitHandle(false, EventResetMode.AutoReset, SHOW_EVENT);
+        var show = showRequest;
         var listener = new Thread(() =>
         {
             while (true)
             {
                 try { show.WaitOne(); } catch { return; }
-                Js.Post(() => { if (quitting) { relaunchAfterQuit = true; return; } workspaceTray.Restore(); });
+                Js.Post(() => { if (quitting) { relaunchAfterQuit = true; return; } if (!workspaceTray.Restore()) pendingShowRequest = true; });
             }
         }) { IsBackground = true, Name = "second-instance" };
         listener.Start();
@@ -232,6 +234,8 @@ internal static partial class Core
         Js.Post(() => Js.Fire(WhenReady()));
         Application.Run();
     }
+
+    static bool pendingShowRequest;
 
     static async Task WhenReady()
     {
@@ -264,7 +268,7 @@ internal static partial class Core
         setInterval(() => { try { appLock.Idle(systemIdleSeconds()); } catch { } }, 15000);   // R24：离开电脑一会儿自动锁上
         setInterval(() => Perf.Flush(10), 10000);   // 卡顿记录：有慢的才写日志（见 Perf.cs）
         traceStartupForeground();
-        try { await createWindow(); if (quitting) return; }
+        try { await createWindow(); if (quitting) return; if (pendingShowRequest) { pendingShowRequest = false; workspaceTray.Restore(); } }
         catch (Exception e)
         {   // 主窗口都建不起来：不留一个看不见的进程在后台
             log("create window failed", e.ToString());

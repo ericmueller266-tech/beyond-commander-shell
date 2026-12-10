@@ -300,6 +300,8 @@ jobs:
           # 手动双击用的旧入口（设置面板里已经能换图标；它还是「隐藏 + 绕过执行策略」的老写法）
           Remove-Item -LiteralPath 'stage/Signal-web/自定义桌面图标.cmd' -Force -ErrorAction SilentlyContinue
           ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/signal-node-repair.ps1 stage/Signal-web
+          if ($LASTEXITCODE) { throw "Signal Node recovery tests failed" }
           node tools/signal-panel-entry.cjs stage/Signal-web
           # 脚本里现场编译的 C#（Add-Type）提前编译成 DLL：客户电脑上不再调用编译器（杀毒软件很警惕这种写法）
           powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File tools/Precompile-AddType.ps1 -Files stage/Signal-web/SignalPanel.ps1,stage/Signal-web/ShortcutAppearance.ps1
@@ -316,7 +318,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Bundled FFmpeg could not convert the media samples' }
           $files = Get-ChildItem stage -Recurse -File | Sort-Object FullName
           $sum = ($files | Measure-Object -Property Length -Sum).Sum
-          $maxBytes = 430MB
+          $maxBytes = 430MB + (Get-Item stage/Signal-web/bundled/repair/node.bin).Length
           if ($sum -gt $maxBytes) { throw "Stage exceeds size budget: $sum bytes > $maxBytes bytes" }
           $files | ForEach-Object { "{0}`t{1}" -f $_.Length, $_.FullName.Substring((Resolve-Path stage).Path.Length + 1) } | Set-Content stage-manifest.txt
           "stageBytes=$sum" | Add-Content build-provenance.txt

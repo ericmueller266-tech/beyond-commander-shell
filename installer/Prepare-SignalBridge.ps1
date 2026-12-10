@@ -2,6 +2,8 @@ param([Parameter(Mandatory)][string]$BundleDirectory)
 $ErrorActionPreference = 'Stop'
 $directory = (Resolve-Path -LiteralPath $BundleDirectory).Path
 & (Join-Path $PSScriptRoot 'Update-SignalTrayTiming.ps1') -PanelPath (Join-Path $directory 'SignalPanel.ps1')
+node (Join-Path $PSScriptRoot '../tools/prepare-signal-node.cjs') $directory
+if ($LASTEXITCODE) { throw 'Signal Node recovery preparation failed' }
 $patch = Join-Path $PSScriptRoot 'signal-image-names.patch'
 $seven = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
 if (!$seven) { $seven = Join-Path $env:ProgramFiles '7-Zip/7z.exe' }
