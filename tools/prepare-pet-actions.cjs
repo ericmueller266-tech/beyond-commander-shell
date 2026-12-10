@@ -54,7 +54,7 @@ const EDITOR = `
       const BUILT_IN_ROWS={pat:3,feed:8,play:4,rest:6};
       function petMenuEditor(){
         const asset=selectedAsset;if(!asset||asset.breed||!draft.petSkin)return null;
-        const rows=Math.max(9,Math.min(16,asset.rows||9));
+        const rowsNow=()=>Math.max(9,Math.min(16,selectedAsset.rows||9)),rows=rowsNow();
         const behavior=asset.behavior||{actions:[],menu:[]};
         const byId=new Map((behavior.actions||[]).map(a=>[a.id,a]));
         let order=(behavior.menu||[]).filter(id=>id!=='-');
@@ -62,7 +62,7 @@ const EDITOR = `
         const entries=order.map(id=>({id,...(byId.get(id)||{})}));
         function commit(redraw){
           const actions=entries.map(e=>{const a={...e};if(BUILT_IN_LABELS[e.id]){if(a.label===BUILT_IN_LABELS[e.id])delete a.label;if(a.row===BUILT_IN_ROWS[e.id])delete a.row;}return a;});
-          const next=PetLibrary.cleanBehavior({actions,menu:entries.map(e=>e.id)},rows);
+          const next=PetLibrary.cleanBehavior({actions,menu:entries.map(e=>e.id)},rowsNow());
           selectedAsset={...selectedAsset,behavior:next||{actions:[],menu:[]}};staged.set(selectedAsset.id,selectedAsset);
           feedback.textContent='右键菜单已修改，保存后生效。';if(redraw)draw();
         }
@@ -77,29 +77,57 @@ const EDITOR = `
           up.disabled=i===0;down.disabled=i===entries.length-1;up.title='上移';down.title='下移';
           return el('div',{class:'pet-menu-row'},name,motion,line,el('span',{class:'pet-menu-move'},up,down,drop));
         }));
-        const add=btn('添加动作',()=>{entries.push({id:'a'+Math.random().toString(36).slice(2,10),label:'新动作',row:Math.min(rows-1,9<rows?9:3),seconds:1.5});commit(true);});
+        const newId=()=>'a'+Math.random().toString(36).slice(2,10);
+        const add=btn('添加菜单项',()=>{entries.push({id:newId(),label:'新动作',row:3,seconds:1.5});commit(true);});
+        // 做新动作：模板（免费、马上出来）或 AI 画（用自己的 OpenAI 密钥）。做好的动作接到图集后面，自动加进右键菜单
+        async function grow(make,label,controls){
+          controls.forEach(c=>c.disabled=true);save.disabled=true;
+          try{
+            const res=await make();
+            selectedAsset={...selectedAsset,png:res.png,rows:res.rows};
+            entries.push({id:newId(),label:label.slice(0,16),row:res.row,seconds:2});commit(true);
+            feedback.textContent='新动作「'+label.slice(0,16)+'」已加进右键菜单，保存后生效。';
+          }catch(e){feedback.textContent='没做成：'+e.message;}
+          finally{controls.forEach(c=>c.disabled=false);save.disabled=false;}
+        }
+        const kinds=el('select',{'aria-label':'动作模板'},...Object.entries(PetLibrary.motions).map(([k,v])=>el('option',{value:k,text:v})));
+        const fromTemplate=btn('用模板做新动作',()=>grow(()=>PetLibrary.addMotion(selectedAsset,kinds.value),PetLibrary.motions[kinds.value],[fromTemplate,kinds]));
+        const wish=el('input',{type:'text',maxlength:60,placeholder:'让它做什么，例如：抱着爱心转圈','aria-label':'AI 动作描述'});
+        const aiKey=el('input',{type:'password',autocomplete:'off',placeholder:'OpenAI API 密钥','aria-label':'AI 动作密钥'});
+        const fromAi=btn('AI 画动作',()=>{
+          const text=wish.value.trim(),key=aiKey.value;aiKey.value='';
+          feedback.textContent='AI 正在画 8 帧动作，可能要一两分钟，按你的 API 账号计费…';
+          grow(()=>PetLibrary.addAiMotion(selectedAsset,text,key),text||'新动作',[fromAi,wish,aiKey]);
+        },'primary');
+        const full=rowsNow()>=16;if(full){fromTemplate.disabled=fromAi.disabled=true;}
+        const makers=el('div',{class:'pet-menu-make'},
+          el('div',{class:'appearance-actions'},el('b',{text:'做新动作'}),kinds,fromTemplate),
+          el('div',{class:'appearance-actions'},el('b',{text:'AI 画动作'}),wish,aiKey,fromAi),
+          el('p',{class:'muted',text:full?'图集已经有 16 行动作，不能再加新的了。':'AI 画动作会把桌宠待机的样子发给 OpenAI，按你的 API 账号计费；密钥只用这一次。'}));
         const hidden=Object.keys(BUILT_IN_LABELS).filter(id=>!entries.some(e=>e.id===id));
         const restore=hidden.length?btn('加回内置动作',()=>{for(const id of hidden)entries.push({id});commit(true);}):null;
         return el('details',{class:'pet-ai pet-menu',open:!!asset.behavior},el('summary',{text:'右键菜单和动作'}),
           el('p',{class:'muted',text:'每一项：菜单里的名字、桌宠做哪一行动作、说的话。桌宠包（pet.json）可以自带这些，也能在这里改。'}),
-          list,el('div',{class:'appearance-actions'},add,restore));
+          list,el('div',{class:'appearance-actions'},add,restore),makers);
       }
 `;
 
 module.exports = function preparePetActions(ui) {
   edit(path.join(ui, 'pet-library.js'), [
-    ["  function canvas(w,h){", CLEAN + "  function canvas(w,h){", 'cleanBehavior'],
+    ["  function canvas(w,h){", CLEAN + fs.readFileSync(path.join(__dirname, 'assets', 'pet-motions.js'), 'utf8') + "  function canvas(w,h){", 'cleanBehavior + motions'],
     ["      if(bitmap.width!==1536 || ![1872,2288].includes(bitmap.height))throw Error('支持 8×9 或 8×11 的标准 Codex 宠物图集。');",
      "      if(bitmap.width!==1536 || bitmap.height%208 || bitmap.height/208<9 || bitmap.height/208>16)throw Error('支持每行 8 格、9～16 行的宠物图集（每格 192×208）。');", 'pack size'],
     ["      return skin(meta.displayName||meta.id,atlas);",
      "      const behavior=cleanBehavior(meta,rows);\n      return {...skin(meta.displayName||meta.id,atlas),rows,...(behavior?{behavior}:{})};", 'pack behavior'],
-    ["  return {photo,portrait,builtin,breeds,pack,get,commit,list};", "  return {photo,portrait,builtin,breeds,pack,get,commit,list,cleanBehavior};", 'export'],
+    ["  return {photo,portrait,builtin,breeds,pack,get,commit,list};", "  return {photo,portrait,builtin,breeds,pack,get,commit,list,cleanBehavior,motions:MOTIONS,addMotion,addAiMotion};", 'export'],
   ]);
   edit(path.join(ui, 'personalize.js'), [
     ["        const key=JSON.stringify([p.pet,p.name,p.size,p.left,id,quiet]);",
-     "        const behavior=asset?.behavior?JSON.stringify(asset.behavior):'';\n        const key=JSON.stringify([p.pet,p.name,p.size,p.left,id,quiet,behavior]);", 'update key'],
+     "        const behavior=asset?.behavior?JSON.stringify(asset.behavior):'';\n        const key=JSON.stringify([p.pet,p.name,p.size,p.left,id,quiet,behavior,(asset?.png||'').length,(asset?.png||'').slice(-64)]);", 'update key'],
     ["        const ok=await window.bt.configurePet(p.pet,p.name,p.size,p.left,lastSkin===id?null:(asset?.png||''),quiet);",
-     "        const ok=await window.bt.configurePet(p.pet,p.name,p.size,p.left,lastSkin===id?null:(asset?.png||''),quiet,behavior);", 'configure'],
+     "        // 同一只桌宠加了新动作，图集变了也要重发（以前只在换桌宠时发图）\n        const png=asset?.png||'',samePng=lastSkin===id&&lastPetPng===png;\n        const ok=await window.bt.configurePet(p.pet,p.name,p.size,p.left,samePng?null:png,quiet,behavior);", 'configure'],
+    ["        if(ok){lastSettings=key;lastSkin=p.pet?id:null;}", "        if(ok){lastSettings=key;lastSkin=p.pet?id:null;lastPetPng=p.pet?png:'';}", 'remember png'],
+    ["  let saved=load(), updateTimer, revision=0, lastSettings='', lastSkin=null;", "  let saved=load(), updateTimer, revision=0, lastSettings='', lastSkin=null, lastPetPng='';", 'png state'],
     ["        if(staged.size)await PetLibrary.commit(staged.values(),[]);",
      "        if(selectedAsset&&staged.has(selectedAsset.id))currentAsset=selectedAsset=staged.get(selectedAsset.id);\n        if(staged.size)await PetLibrary.commit(staged.values(),[]);", 'save'],
     ["            try{if(bmp.width!==768||![936,1144].includes(bmp.height))throw Error('桌宠图集尺寸无效。');}\n            finally{bmp.close();}\n            asset={id:crypto.randomUUID(),name:String(embedded.name||next.name).slice(0,48),png:embedded.png};",
@@ -118,6 +146,10 @@ module.exports = function preparePetActions(ui) {
 .pet-menu-row { display:grid; grid-template-columns:minmax(80px,1fr) minmax(86px,.8fr) minmax(120px,1.6fr) auto; gap:6px; align-items:center }
 .appearance-fields .pet-menu-row input, .pet-menu-row select { width:100%; max-width:none; min-width:0; min-height:32px; border-radius:10px; border:1px solid var(--g-edge-2); background:var(--reading-surface); color:var(--g-ink); padding:3px 8px; font:inherit; font-size:12.5px }
 .pet-menu-move { display:flex; gap:4px }
+.pet-menu-make { display:grid; gap:8px; margin-top:12px; padding-top:10px; border-top:1px solid var(--g-edge-2) }
+.pet-menu-make .appearance-actions > b { min-width:5.5em; font-weight:600; color:var(--g-ink-2) }
+.pet-menu-make input, .pet-menu-make select { min-height:32px; border-radius:10px; border:1px solid var(--g-edge-2); background:var(--reading-surface); color:var(--g-ink); padding:3px 9px; font:inherit; font-size:12.5px }
+.appearance-fields .pet-menu-make input[type=text] { flex:1; min-width:12em; max-width:none }
 :root[data-theme] body .pet-menu-move .btn { min-width:0; height:30px; padding:0 9px; font-size:12px }
 `;
     fs.writeFileSync(css, c);

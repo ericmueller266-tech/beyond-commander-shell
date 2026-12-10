@@ -7,7 +7,13 @@ const ui=path.resolve(process.argv[2]);
   try{
     const page=await browser.newPage({viewport:{width:1100,height:900}});page.setDefaultTimeout(8000);
     const failures=[];page.on('pageerror',e=>failures.push(String(e)));
-    await page.addInitScript(()=>{window.petCalls=[];window.bt=new Proxy({},{get:(o,k)=>k==='configurePet'?async(...a)=>{window.petCalls.push(a);return true;}:k==='on'?()=>{}:()=>Promise.resolve(null)});});
+    await page.addInitScript(()=>{window.petCalls=[];window.aiCalls=[];
+      // 假的 AI：画一张 4×2 的 8 帧图（每格一个彩色角色，背景透明）
+      const fakeAi=async(key,png,action)=>{window.aiCalls.push([key,png.slice(0,22),action]);
+        const c=document.createElement('canvas');c.width=1536;c.height=1024;const g=c.getContext('2d');
+        for(let i=0;i<8;i++){g.fillStyle=`hsl(${i*45},80%,50%)`;g.beginPath();g.ellipse((i%4)*384+192,Math.floor(i/4)*512+300,90,140,0,0,7);g.fill();}
+        return {png:c.toDataURL('image/png')};};
+      window.bt=new Proxy({},{get:(o,k)=>k==='configurePet'?async(...a)=>{window.petCalls.push(a);return true;}:k==='generatePetAction'?fakeAi:k==='on'?()=>{}:()=>Promise.resolve(null)});});
     await page.route('https://beyond.ui/**',async r=>{const f=path.basename(new URL(r.request().url()).pathname)||'index.html',src=path.join(ui,f);if(fs.existsSync(src))await r.fulfill({path:src});else await r.abort();});
     await page.goto('https://beyond.ui/index.html');
     await page.evaluate(()=>document.querySelector('.splash')?.remove());
@@ -33,7 +39,20 @@ const ui=path.resolve(process.argv[2]);
     assert.equal(rows[1][1],'10');assert.equal(rows[0][2],12,'all 12 rows can be picked');
     // 在个性化里改：改名字、加一个动作、上移
     await page.locator('.pet-menu-row').nth(2).locator('input').first().fill('睡一觉');
-    await page.getByRole('button',{name:'添加动作'}).click();
+    // 用模板做一个新动作、再让 AI 画一个：图集多两行，菜单多两项
+    await page.getByLabel('动作模板').selectOption('spin');
+    await page.getByRole('button',{name:'用模板做新动作'}).click();
+    await page.getByText('新动作「转圈」已加进右键菜单').waitFor();
+    await page.getByLabel('AI 动作描述').fill('抱着爱心转圈');
+    await page.getByLabel('AI 动作密钥').fill('sk-test');
+    await page.getByRole('button',{name:'AI 画动作'}).click();
+    await page.getByText('新动作「抱着爱心转圈」已加进右键菜单').waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.aiCalls.map(c=>[c[0],c[1],c[2]])),[['sk-test','data:image/png;base64,','抱着爱心转圈']]);
+    assert.equal(await page.getByLabel('AI 动作密钥').inputValue(),'','key is not kept');
+    const made=await page.locator('.pet-menu-row').evaluateAll(list=>list.slice(-2).map(r=>[r.querySelector('input').value,r.querySelector('select').value,r.querySelectorAll('select option').length]));
+    assert.deepEqual(made,[['转圈','12',14],['抱着爱心转圈','13',14]],'new rows 13 and 14 picked for the new actions');
+    for(let i=0;i<2;i++)await page.locator('.pet-menu-row').last().getByRole('button',{name:'删除'}).click();
+    await page.getByRole('button',{name:'添加菜单项'}).click();
     await page.locator('.pet-menu-row').nth(3).locator('input').first().fill('转个圈');
     await page.locator('.pet-menu-row').nth(3).locator('input').nth(1).fill('晕了晕了');
     await page.locator('.pet-menu-row').nth(3).getByRole('button',{name:'↑'}).click();
@@ -46,6 +65,9 @@ const ui=path.resolve(process.argv[2]);
     const spin=behavior.actions.find(a=>a.label==='转个圈');assert.deepEqual(spin.say,['晕了晕了']);
     assert.equal(behavior.actions.find(a=>a.id==='dance').row,10);
     assert.ok(await page.evaluate(()=>window.petCalls.some(c=>c[4]?.startsWith('data:image/png;base64,'))),'atlas sent with the pet');
+    // 保存后的图集是 14 行（原来 12 行 + 两个新动作），桌宠窗口收到的就是它
+    const height=await page.evaluate(async()=>{const c=window.petCalls.filter(c=>c[4]?.startsWith('data:')).at(-1);const i=new Image();i.src=c[4];await i.decode();return [i.width,i.height];});
+    assert.deepEqual(height,[768,104*14]);
     // 重新打开个性化：保存过的菜单还在
     await page.locator('#btnSettings').evaluate(n=>n.click());
     await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
