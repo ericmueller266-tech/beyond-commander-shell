@@ -62,6 +62,7 @@ require('./wa-voice-capture.cjs')(path.join(directory, 'patch'));
 require('./translation-selectable.cjs')(path.join(directory, 'patch'));
 require('./translation-keep-bottom.cjs')(path.join(directory, 'patch'));
 require('./composer-less-cover.cjs')(path.join(directory, 'patch'));
+require('./prepare-listen.cjs')(path.join(directory, 'patch'));
 require('./media-drawer-clip.cjs')(path.join(directory, 'patch'));
 require('./crm-no-loss.cjs')(path.join(directory, 'patch'));
 require('./settings-merge.cjs')(path.join(directory, 'patch'));

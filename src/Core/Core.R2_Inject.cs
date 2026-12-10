@@ -291,6 +291,10 @@ internal static partial class Core
                         v = new JsonObject { ["dir"] = PatchStore.Dir, ["bytes"] = fi.Exists ? fi.Length : 0, ["modified"] = fi.Exists ? fi.LastWriteTime.ToString("yyyy-MM-dd HH:mm") : "" };
                         break;
                     }
+                case "listenStart": case "listenStop": case "listenStatus": case "listenCancel": case "listenInstall":
+                    // 聊天页翻译侧栏的「录音转写」（Core.W6_Listen.cs）
+                    v = await listenOp(op);
+                    break;
                 case "openFolder":
                     {
                         // 资料与备份页的“打开文件夹”：只开已存在的本机文件夹，用资源管理器打开

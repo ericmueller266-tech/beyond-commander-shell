@@ -1,0 +1,223 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+
+namespace BeyondShell;
+
+// 录电脑正在放出来的声音（Windows 的“环回录音”：录默认扬声器 / 耳机的输出，不录麦克风，也不碰任何网页）。
+// 边录边压成 16 kHz 单声道（语音识别用这个就够了），10 分钟约 19 MB；只放在内存里，不写硬盘。
+// 没有声音在放的时候 Windows 不送数据：静音的那几段自然就被跳过了，录到的只有有声音的部分。
+internal sealed class LoopbackRecorder : IDisposable
+{
+    public const int OutRate = 16000;
+    public const int MaxSeconds = 600;
+    const float SoundPeak = 0.02f;   // 约 -34 dB：比这响才算“有声音”
+
+    readonly object gate = new();
+    readonly List<short> samples = new();
+    readonly Stopwatch clock = Stopwatch.StartNew();
+    Thread thread;
+    volatile bool stopping;
+    long lastSoundMs = -1, firstSoundMs = -1;
+
+    public string Error { get; private set; } = "";
+    public bool Interrupted { get; private set; }
+    public bool Running => thread?.IsAlive == true;
+    public bool HeardSound => firstSoundMs >= 0;
+    // 一开始（按下后不到半秒）就有声音：多半是先放的、后按的录制，开头可能没录全
+    public bool StartedMidSound => firstSoundMs >= 0 && firstSoundMs < 500;
+    public long MsSinceSound => lastSoundMs < 0 ? clock.ElapsedMilliseconds : clock.ElapsedMilliseconds - lastSoundMs;
+    public long ElapsedMs => clock.ElapsedMilliseconds;
+    public float Level { get; private set; }
+    public double Seconds { get { lock (gate) return samples.Count / (double)OutRate; } }
+
+    public void Start()
+    {
+        if (thread != null) throw new InvalidOperationException("已经在录了");
+        clock.Restart();
+        thread = new Thread(Run) { IsBackground = true, Name = "loopback-record" };
+        thread.SetApartmentState(ApartmentState.MTA);
+        thread.Start();
+    }
+
+    public void Stop() { stopping = true; thread?.Join(3000); }
+    public void Dispose() => Stop();
+
+    // 录到的声音：16 kHz、16 位、单声道的 WAV
+    public byte[] Wav()
+    {
+        short[] pcm; lock (gate) pcm = samples.ToArray();
+        using var ms = new MemoryStream(44 + pcm.Length * 2);
+        using var w = new BinaryWriter(ms);
+        int data = pcm.Length * 2;
+        w.Write("RIFF"u8); w.Write(36 + data); w.Write("WAVE"u8);
+        w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(OutRate); w.Write(OutRate * 2); w.Write((short)2); w.Write((short)16);
+        w.Write("data"u8); w.Write(data);
+        foreach (var s in pcm) w.Write(s);
+        w.Flush();
+        return ms.ToArray();
+    }
+
+    // ---- 录音线程
+    double ratio, nextOut, inPos, acc; int accCount;
+
+    void Push(float s)
+    {
+        acc += s; accCount++; inPos += 1;
+        if (inPos < nextOut) return;
+        nextOut += ratio;
+        // 把这一小段平均成一个点（相当于先滤掉高频再降采样），够语音识别用
+        double v = acc / accCount; acc = 0; accCount = 0;
+        short x = (short)Math.Clamp(Math.Round(v * 32767), short.MinValue, short.MaxValue);
+        lock (gate) samples.Add(x);
+    }
+
+    void Run()
+    {
+        object enumObj = null, clientObj = null, captureObj = null;
+        IMMDevice device = null;
+        nint mix = 0;
+        bool started = false;
+        IAudioClient client = null;
+        try
+        {
+            enumObj = new MMDeviceEnumeratorCom();
+            var enumerator = (IMMDeviceEnumerator)enumObj;
+            int hr = enumerator.GetDefaultAudioEndpoint(0 /* eRender */, 1 /* eMultimedia */, out device);
+            if (hr < 0 || device == null) { Error = hr == unchecked((int)0x80070490) ? "这台电脑没有可用的扬声器 / 耳机" : "找不到放声音的设备（" + Hex(hr) + "）"; return; }
+            var iid = typeof(IAudioClient).GUID;
+            hr = device.Activate(ref iid, 0x17 /* CLSCTX_ALL */, 0, out clientObj);
+            if (hr < 0) { Error = "打不开声音设备（" + Hex(hr) + "），检查 Windows 音频服务是否开着"; return; }
+            client = (IAudioClient)clientObj;
+            hr = client.GetMixFormat(out mix);
+            if (hr < 0 || mix == 0) { Error = "读不到声音格式（" + Hex(hr) + "）"; return; }
+
+            int tag = (ushort)Marshal.ReadInt16(mix, 0), channels = (ushort)Marshal.ReadInt16(mix, 2), rate = Marshal.ReadInt32(mix, 4);
+            int block = (ushort)Marshal.ReadInt16(mix, 12), bits = (ushort)Marshal.ReadInt16(mix, 14);
+            bool isFloat = tag == 3;
+            if (tag == 0xFFFE)
+            {
+                var sub = Marshal.PtrToStructure<Guid>(mix + 24);
+                isFloat = sub == new Guid("00000003-0000-0010-8000-00aa00389b71");
+                if (!isFloat && sub != new Guid("00000001-0000-0010-8000-00aa00389b71")) { Error = "不支持这种声音格式"; return; }
+            }
+            else if (tag != 1 && tag != 3) { Error = "不支持这种声音格式"; return; }
+            if (channels < 1 || rate < 8000 || block < channels || (isFloat ? bits != 32 : bits is not (16 or 24 or 32))) { Error = "不支持这种声音格式"; return; }
+            ratio = rate / (double)OutRate; nextOut = ratio;
+
+            hr = client.Initialize(0 /* shared */, 0x00020000 /* LOOPBACK */, 10_000_000 /* 1 秒缓冲 */, 0, mix, 0);
+            if (hr < 0) { Error = "没能开始录音（" + Hex(hr) + "）"; return; }
+            var capIid = typeof(IAudioCaptureClient).GUID;
+            hr = client.GetService(ref capIid, out captureObj);
+            if (hr < 0) { Error = "没能开始录音（" + Hex(hr) + "）"; return; }
+            var capture = (IAudioCaptureClient)captureObj;
+            hr = client.Start();
+            if (hr < 0) { Error = "没能开始录音（" + Hex(hr) + "）"; return; }
+            started = true;
+
+            byte[] buf = new byte[block * rate];
+            while (!stopping)
+            {
+                Thread.Sleep(10);
+                hr = capture.GetNextPacketSize(out int packet);
+                if (hr < 0) { Fail(hr); break; }
+                while (packet > 0 && !stopping)
+                {
+                    hr = capture.GetBuffer(out nint data, out int frames, out int flags, out _, out _);
+                    if (hr < 0) { Fail(hr); stopping = true; break; }
+                    int bytes = frames * block;
+                    if (bytes > buf.Length) buf = new byte[bytes];
+                    bool silent = (flags & 0x2) != 0;
+                    if (!silent && bytes > 0) Marshal.Copy(data, buf, 0, bytes);
+                    float peak = 0;
+                    for (int i = 0; i < frames; i++)
+                    {
+                        float s = 0;
+                        if (!silent)
+                        {
+                            int at = i * block;
+                            for (int c = 0; c < channels; c++)
+                            {
+                                int o = at + c * (bits / 8);
+                                s += isFloat ? BitConverter.ToSingle(buf, o)
+                                    : bits == 16 ? BitConverter.ToInt16(buf, o) / 32768f
+                                    : bits == 24 ? ((buf[o] | (buf[o + 1] << 8) | (buf[o + 2] << 16)) << 8 >> 8) / 8388608f
+                                    : BitConverter.ToInt32(buf, o) / 2147483648f;
+                            }
+                            s /= channels;
+                        }
+                        float a = Math.Abs(s); if (a > peak) peak = a;
+                        Push(s);
+                    }
+                    capture.ReleaseBuffer(frames);
+                    if (peak >= SoundPeak) { long now = clock.ElapsedMilliseconds; lastSoundMs = now; if (firstSoundMs < 0) firstSoundMs = now; }
+                    Level = Math.Max(peak, Level * 0.85f);
+                    if (Seconds >= MaxSeconds) { stopping = true; break; }
+                    hr = capture.GetNextPacketSize(out packet);
+                    if (hr < 0) { Fail(hr); stopping = true; break; }
+                }
+                if (packet == 0) Level *= 0.85f;
+            }
+        }
+        catch (COMException e) { Error = "录音出错（" + Hex(e.HResult) + "）"; }
+        catch (InvalidCastException) { Error = "这台电脑的系统不支持录电脑声音"; }
+        catch (Exception e) { Error = "录音出错：" + e.Message; }
+        finally
+        {
+            try { if (started) client?.Stop(); } catch { }
+            if (mix != 0) Marshal.FreeCoTaskMem(mix);
+            foreach (var o in new[] { captureObj, clientObj, (object)device, enumObj })
+                if (o != null && Marshal.IsComObject(o)) { try { Marshal.ReleaseComObject(o); } catch { } }
+            Level = 0;
+        }
+    }
+
+    void Fail(int hr)
+    {
+        Interrupted = true;
+        // AUDCLNT_E_DEVICE_INVALIDATED：耳机 / 音箱被拔掉或换了默认设备
+        Error = hr == unchecked((int)0x88890004) ? "录到一半声音设备变了（耳机或音箱拔掉 / 换了）" : "录音中断（" + Hex(hr) + "）";
+    }
+
+    static string Hex(int hr) => "0x" + hr.ToString("X8");
+
+    // ---- Windows Core Audio（只声明用到的方法，顺序和系统的接口一致）
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCom { }
+
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out nint devices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+    }
+
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, int clsCtx, nint activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
+    }
+
+    [ComImport, Guid("1CB9AD4C-DBFA-4c32-B178-C2F568A703B2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioClient
+    {
+        [PreserveSig] int Initialize(int shareMode, int streamFlags, long bufferDuration, long periodicity, nint format, nint sessionGuid);
+        [PreserveSig] int GetBufferSize(out int frames);
+        [PreserveSig] int GetStreamLatency(out long latency);
+        [PreserveSig] int GetCurrentPadding(out int frames);
+        [PreserveSig] int IsFormatSupported(int shareMode, nint format, out nint closest);
+        [PreserveSig] int GetMixFormat(out nint format);
+        [PreserveSig] int GetDevicePeriod(out long defaultPeriod, out long minimumPeriod);
+        [PreserveSig] int Start();
+        [PreserveSig] int Stop();
+        [PreserveSig] int Reset();
+        [PreserveSig] int SetEventHandle(nint handle);
+        [PreserveSig] int GetService(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object service);
+    }
+
+    [ComImport, Guid("C8ADBD64-E71E-48a0-A4DE-185C395CD317"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioCaptureClient
+    {
+        [PreserveSig] int GetBuffer(out nint data, out int frames, out int flags, out long devicePosition, out long qpcPosition);
+        [PreserveSig] int ReleaseBuffer(int frames);
+        [PreserveSig] int GetNextPacketSize(out int frames);
+    }
+}
