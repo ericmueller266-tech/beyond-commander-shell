@@ -66,6 +66,7 @@ jobs:
           node tests/e2e/translation-select.cjs payload/resources/app
           node tests/e2e/translation-bottom.cjs payload/resources/app
           node tests/e2e/composer-less-cover.cjs payload/resources/app
+          node tests/e2e/pet-actions.cjs payload/resources/app/ui
       - name: Test wallpaper, pet, scene switching and theme import/export
         run: node tests/e2e/personalization.cjs payload/resources/app/ui
       # 首页「电脑排查」：入口在状态那排；发送前先给用户看报告；结论去掉 Markdown；追问、重试、取消

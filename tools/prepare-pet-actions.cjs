@@ -1,0 +1,125 @@
+const fs = require('node:fs');
+const path = require('node:path');
+
+// 桌宠：AI 做的桌宠包（ZIP 里的 pet.json + 图集）可以自带动作和右键菜单，导入后也能在个性化里自己改。
+// pet.json 新增（都可以不写）：
+//   "actions": [{ "id": "dance", "label": "跳个舞", "row": 9, "seconds": 2, "say": ["看我转圈！"], "food": 0, "energy": -5 }]
+//     id 用 pat / feed / play / rest 时是改内置动作的名字、动作行和台词
+//   "menu": ["pat", "dance", "-", "feed", "rest"]      右键菜单的顺序，"-" 是分隔线
+// 图集：每格 192×208、每行 8 格，标准 9 / 11 行，自定义动作可以放在后面的行，最多 16 行。
+function edit(file, pairs) {
+  let s = fs.readFileSync(file, 'utf8');
+  for (const [from, to, what] of pairs) {
+    if (s.includes(to)) continue;
+    if (!s.includes(from)) throw Error(path.basename(file) + ' changed shape (' + what + '); update tools/prepare-pet-actions.cjs');
+    s = s.replace(from, to);
+  }
+  fs.writeFileSync(file, s);
+}
+
+const CLEAN = `
+  // pet.json 里的自定义动作和右键菜单：只留认得的字段，长度和数量都有上限
+  const BUILT_IN=['pat','feed','play','rest'];
+  function cleanBehavior(raw,rows=9){
+    if(!raw||typeof raw!=='object')return null;
+    const text=(v,max)=>typeof v==='string'?v.replace(/[\\u0000-\\u001f\\u007f]/g,'').trim().slice(0,max):'';
+    const num=(v,min,max,fallback)=>Number.isFinite(v)?Math.max(min,Math.min(max,v)):fallback;
+    const actions=[],ids=new Set();
+    for(const a of Array.isArray(raw.actions)?raw.actions.slice(0,24):[]){
+      const id=text(a?.id,32);
+      if(!/^[\\w-]{1,32}$/.test(id)||id==='inbox'||ids.has(id))continue;
+      const builtIn=BUILT_IN.includes(id),label=text(a.label,16);
+      if(!builtIn&&!label)continue;
+      const row=Number.isInteger(a.row)&&a.row>=0&&a.row<rows?a.row:(builtIn?undefined:3);
+      const say=(Array.isArray(a.say)?a.say:[a.say]).map(x=>text(x,40)).filter(Boolean).slice(0,8);
+      const item={id};if(label)item.label=label;if(row!==undefined)item.row=row;if(say.length)item.say=say;
+      if(!builtIn){item.seconds=num(a.seconds,.5,10,1.5);const food=num(a.food,-50,50,0),energy=num(a.energy,-50,50,0);if(food)item.food=Math.round(food);if(energy)item.energy=Math.round(energy);}
+      ids.add(id);actions.push(item);
+    }
+    const menu=[];
+    for(const v of Array.isArray(raw.menu)?raw.menu.slice(0,32):[]){
+      const id=text(v,32);
+      if(id==='-'){if(menu.length&&menu[menu.length-1]!=='-')menu.push('-');}
+      else if((BUILT_IN.includes(id)||ids.has(id))&&!menu.includes(id))menu.push(id);
+    }
+    while(menu[menu.length-1]==='-')menu.pop();
+    return actions.length||menu.length?{actions,menu}:null;
+  }
+`;
+
+const EDITOR = `
+      // 右键菜单：每一项的名字、做哪个动作、说什么，可以排顺序、删掉、加新动作（保存后生效）
+      const ROW_NAMES=['待机','向右跑','向左跑','挥手','跳跃','第 6 行','睡觉','奔跑','吃东西'];
+      const BUILT_IN_LABELS={pat:'摸摸头',feed:'喂小鱼',play:'玩毛线球',rest:'打个盹'};
+      const BUILT_IN_ROWS={pat:3,feed:8,play:4,rest:6};
+      function petMenuEditor(){
+        const asset=selectedAsset;if(!asset||asset.breed||!draft.petSkin)return null;
+        const rows=Math.max(9,Math.min(16,asset.rows||9));
+        const behavior=asset.behavior||{actions:[],menu:[]};
+        const byId=new Map((behavior.actions||[]).map(a=>[a.id,a]));
+        let order=(behavior.menu||[]).filter(id=>id!=='-');
+        if(!order.length)order=['pat','feed','play','rest',...(behavior.actions||[]).filter(a=>!BUILT_IN_LABELS[a.id]).map(a=>a.id)];
+        const entries=order.map(id=>({id,...(byId.get(id)||{})}));
+        function commit(redraw){
+          const actions=entries.map(e=>{const a={...e};if(BUILT_IN_LABELS[e.id]){if(a.label===BUILT_IN_LABELS[e.id])delete a.label;if(a.row===BUILT_IN_ROWS[e.id])delete a.row;}return a;});
+          const next=PetLibrary.cleanBehavior({actions,menu:entries.map(e=>e.id)},rows);
+          selectedAsset={...selectedAsset,behavior:next||{actions:[],menu:[]}};staged.set(selectedAsset.id,selectedAsset);
+          feedback.textContent='右键菜单已修改，保存后生效。';if(redraw)draw();
+        }
+        const rowOptions=()=>Array.from({length:rows},(_,i)=>el('option',{value:String(i),text:ROW_NAMES[i]||('第 '+(i+1)+' 行')}));
+        const list=el('div',{class:'pet-menu-list'},...entries.map((e,i)=>{
+          const name=el('input',{type:'text',maxlength:16,value:e.label||BUILT_IN_LABELS[e.id]||'','aria-label':'菜单名字',oninput:ev=>{e.label=ev.target.value.trim();commit();}});
+          const motion=el('select',{'aria-label':'做哪个动作',onchange:ev=>{e.row=Number(ev.target.value);commit();}},...rowOptions());
+          motion.value=String(Number.isInteger(e.row)?e.row:(BUILT_IN_ROWS[e.id]??3));
+          const line=el('input',{type:'text',maxlength:40,value:(e.say||[])[0]||'',placeholder:BUILT_IN_LABELS[e.id]?'说的话（不填用默认）':'说的话（可不填）','aria-label':'说的话',oninput:ev=>{e.say=ev.target.value.trim()?[ev.target.value.trim()]:[];commit();}});
+          const move=(d)=>{const j=i+d;if(j<0||j>=entries.length)return;[entries[i],entries[j]]=[entries[j],entries[i]];commit(true);};
+          const up=btn('↑',()=>move(-1)),down=btn('↓',()=>move(1)),drop=btn('删除',()=>{entries.splice(i,1);commit(true);});
+          up.disabled=i===0;down.disabled=i===entries.length-1;up.title='上移';down.title='下移';
+          return el('div',{class:'pet-menu-row'},name,motion,line,el('span',{class:'pet-menu-move'},up,down,drop));
+        }));
+        const add=btn('添加动作',()=>{entries.push({id:'a'+Math.random().toString(36).slice(2,10),label:'新动作',row:Math.min(rows-1,9<rows?9:3),seconds:1.5});commit(true);});
+        const hidden=Object.keys(BUILT_IN_LABELS).filter(id=>!entries.some(e=>e.id===id));
+        const restore=hidden.length?btn('加回内置动作',()=>{for(const id of hidden)entries.push({id});commit(true);}):null;
+        return el('details',{class:'pet-ai pet-menu',open:!!asset.behavior},el('summary',{text:'右键菜单和动作'}),
+          el('p',{class:'muted',text:'每一项：菜单里的名字、桌宠做哪一行动作、说的话。桌宠包（pet.json）可以自带这些，也能在这里改。'}),
+          list,el('div',{class:'appearance-actions'},add,restore));
+      }
+`;
+
+module.exports = function preparePetActions(ui) {
+  edit(path.join(ui, 'pet-library.js'), [
+    ["  function canvas(w,h){", CLEAN + "  function canvas(w,h){", 'cleanBehavior'],
+    ["      if(bitmap.width!==1536 || ![1872,2288].includes(bitmap.height))throw Error('支持 8×9 或 8×11 的标准 Codex 宠物图集。');",
+     "      if(bitmap.width!==1536 || bitmap.height%208 || bitmap.height/208<9 || bitmap.height/208>16)throw Error('支持每行 8 格、9～16 行的宠物图集（每格 192×208）。');", 'pack size'],
+    ["      return skin(meta.displayName||meta.id,atlas);",
+     "      const behavior=cleanBehavior(meta,rows);\n      return {...skin(meta.displayName||meta.id,atlas),rows,...(behavior?{behavior}:{})};", 'pack behavior'],
+    ["  return {photo,portrait,builtin,breeds,pack,get,commit,list};", "  return {photo,portrait,builtin,breeds,pack,get,commit,list,cleanBehavior};", 'export'],
+  ]);
+  edit(path.join(ui, 'personalize.js'), [
+    ["        const key=JSON.stringify([p.pet,p.name,p.size,p.left,id,quiet]);",
+     "        const behavior=asset?.behavior?JSON.stringify(asset.behavior):'';\n        const key=JSON.stringify([p.pet,p.name,p.size,p.left,id,quiet,behavior]);", 'update key'],
+    ["        const ok=await window.bt.configurePet(p.pet,p.name,p.size,p.left,lastSkin===id?null:(asset?.png||''),quiet);",
+     "        const ok=await window.bt.configurePet(p.pet,p.name,p.size,p.left,lastSkin===id?null:(asset?.png||''),quiet,behavior);", 'configure'],
+    ["        if(staged.size)await PetLibrary.commit(staged.values(),[]);",
+     "        if(selectedAsset&&staged.has(selectedAsset.id))currentAsset=selectedAsset=staged.get(selectedAsset.id);\n        if(staged.size)await PetLibrary.commit(staged.values(),[]);", 'save'],
+    ["            try{if(bmp.width!==768||![936,1144].includes(bmp.height))throw Error('桌宠图集尺寸无效。');}\n            finally{bmp.close();}\n            asset={id:crypto.randomUUID(),name:String(embedded.name||next.name).slice(0,48),png:embedded.png};",
+     "            let rows=9;\n            try{if(bmp.width!==768||bmp.height%104||bmp.height/104<9||bmp.height/104>16)throw Error('桌宠图集尺寸无效。');rows=bmp.height/104;}\n            finally{bmp.close();}\n            const behavior=PetLibrary.cleanBehavior(embedded.behavior,rows);\n            asset={id:crypto.randomUUID(),name:String(embedded.name||next.name).slice(0,48),png:embedded.png,rows,...(behavior?{behavior}:{})};", 'theme import'],
+    ["{petAsset:{name:selectedAsset.name,png:selectedAsset.png}}", "{petAsset:{name:selectedAsset.name,png:selectedAsset.png,...(selectedAsset.behavior?{behavior:selectedAsset.behavior}:{})}}", 'theme export'],
+    ["      function adopt(asset){", EDITOR + "      function adopt(asset){", 'editor'],
+    ["            el('p',{class:'muted',text:'左键摸摸，拖动挪位置，右键喂食、玩耍或休息。'}),ai,",
+     "            el('p',{class:'muted',text:'左键摸摸，拖动挪位置，右键喂食、玩耍或休息。'}),petMenuEditor(),ai,", 'editor place'],
+  ]);
+  const css = path.join(ui, 'personalize.css');
+  let c = fs.readFileSync(css, 'utf8');
+  if (!c.includes('.pet-menu-row')) {
+    c += `
+/* 桌宠右键菜单编辑：一行一项（名字 / 动作 / 说的话 / 排序删除） */
+.pet-menu-list { display:grid; gap:6px; margin:8px 0 }
+.pet-menu-row { display:grid; grid-template-columns:minmax(80px,1fr) minmax(86px,.8fr) minmax(120px,1.6fr) auto; gap:6px; align-items:center }
+.appearance-fields .pet-menu-row input, .pet-menu-row select { width:100%; max-width:none; min-width:0; min-height:32px; border-radius:10px; border:1px solid var(--g-edge-2); background:var(--reading-surface); color:var(--g-ink); padding:3px 8px; font:inherit; font-size:12.5px }
+.pet-menu-move { display:flex; gap:4px }
+:root[data-theme] body .pet-menu-move .btn { min-width:0; height:30px; padding:0 9px; font-size:12px }
+`;
+    fs.writeFileSync(css, c);
+  }
+};
