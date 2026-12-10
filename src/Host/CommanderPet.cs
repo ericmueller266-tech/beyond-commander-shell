@@ -156,8 +156,8 @@ internal sealed class CommanderPet : Form
         try{picked=await showMenu(items,at);}
         catch(Exception e) when(e is InvalidOperationException or ObjectDisposedException){Log.Write("pet menu",e.Message);}
         finally{menuOpen=false;}
-        if(disposed || picked is not string id || id.Length==0)return;
-        if(id=="inbox")openInbox();else Interact(id);
+        if(disposed || picked is not string choice || choice.Length==0)return;
+        if(choice=="inbox")openInbox();else Interact(choice);
     }
     void DpiChangedWithOwner(object sender,DpiChangedEventArgs e)=>Follow(sender,e);
     public void SuspendPet(bool value){if(suspended==value)return;suspended=value;Follow(null,EventArgs.Empty);}
