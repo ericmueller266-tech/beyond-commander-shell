@@ -8,7 +8,8 @@ const path = require('node:path');
 //   "menu": ["pat", "dance", "-", "feed", "rest"]      右键菜单的顺序，"-" 是分隔线
 // 图集：每格 192×208、每行 8 格，标准 9 / 11 行，自定义动作可以放在后面的行，最多 16 行。
 function edit(file, pairs) {
-  let s = fs.readFileSync(file, 'utf8');
+  // Windows 上取出来的文件是 CRLF 换行：统一成 LF 再找（多行的匹配才对得上）
+  let s = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
   for (const [from, to, what] of pairs) {
     if (s.includes(to)) continue;
     if (!s.includes(from)) throw Error(path.basename(file) + ' changed shape (' + what + '); update tools/prepare-pet-actions.cjs');
@@ -183,7 +184,7 @@ module.exports = function preparePetActions(ui) {
      "        el('p',{class:'muted',text:'点击上传后，照片将发送给 OpenAI，按你的 API 账号计费。密钥保存在指挥舱首页「AI 密钥」里（加密），以后不用再填。'}),", 'portrait note'],
   ]);
   const css = path.join(ui, 'personalize.css');
-  let c = fs.readFileSync(css, 'utf8');
+  let c = fs.readFileSync(css, 'utf8').replace(/\r\n/g, '\n');
   if (!c.includes('.pet-menu-row')) {
     c += `
 /* 桌宠右键菜单编辑：一行一项（名字 / 动作 / 说的话 / 排序删除） */
