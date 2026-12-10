@@ -83,7 +83,8 @@ const ui=path.resolve(process.argv[2]);
     // 左键点它：改成「跳个舞」，保存后交给桌宠窗口
     await page.getByLabel('左键点它').selectOption('dance');
     await page.getByRole('button',{name:'保存',exact:true}).click();await page.locator('#modalRoot').waitFor({state:'hidden'});
-    await page.waitForFunction(()=>window.petCalls.some(c=>c[6]&&JSON.parse(c[6]).click==='dance'));
+    for(let t=Date.now();!await page.evaluate(()=>window.petCalls.some(c=>c[6]&&JSON.parse(c[6]).click==='dance'));){
+      if(Date.now()-t>6000)throw Error('left-click choice did not reach the pet');await page.waitForTimeout(50);}
     // 内置桌宠：复制成自己的就能加动作
     await page.locator('#btnSettings').evaluate(n=>n.click());
     await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
