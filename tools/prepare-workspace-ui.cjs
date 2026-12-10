@@ -62,7 +62,6 @@ require('./translation-selectable.cjs')(path.join(directory, 'patch'));
 require('./translation-keep-bottom.cjs')(path.join(directory, 'patch'));
 require('./composer-less-cover.cjs')(path.join(directory, 'patch'));
 require('./media-drawer-clip.cjs')(path.join(directory, 'patch'));
-require('./prepare-page-notify.cjs')(path.join(directory, 'patch'));
 require('./crm-no-loss.cjs')(path.join(directory, 'patch'));
 require('./settings-merge.cjs')(path.join(directory, 'patch'));
 require('./crm-city-info.cjs')(path.join(directory, 'patch'));
