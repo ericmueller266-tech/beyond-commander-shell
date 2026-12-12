@@ -20,6 +20,16 @@ module.exports = function translationDialogue(patch) {
     ["v === 'off' ? t : shortProvider(t)", "v === 'off' || isCustomProvider(v) ? t : shortProvider(t)"],
     ["make('option', shortProvider(tx), sel)", "make('option', isCustomProvider(v)?tx:shortProvider(tx), sel)"],
     ["make('option',shortProvider(t),sel)", "make('option',isCustomProvider(v)?t:shortProvider(t),sel)"],
+    ["// The latest choice also becomes this account's default, so chats opened later start with it.", "// 仅在用户主动设为新聊天默认时修改工作区默认值。"],
+    ["const next={...workbench,defaultsByScope:{...workbench.defaultsByScope,[scope]:normalizeChatPreferences(prefs)},chats:", "const next={...workbench,chats:"],
+    ["cfg={...cfg,...next,workbench:nextWB};if(!await saveCfg())", "cfg={...cfg,...next,workbench:rememberChat(nextWB,environmentScope(),webChatKey(),next)};if(!await saveCfg())"],
+    ["const snapshot=structuredClone(cfg);", "const snapshot=structuredClone(cfg),savingChat=webChatKey();"],
+    ["savedCfg=structuredClone(snapshot);lastWebPreference=", "savedCfg=structuredClone(snapshot);if(savingChat===webChatKey())lastWebPreference="],
+    ["return JSON.stringify([location.href, clean(title)]);",`// 单页聊天可能复用同一个 URL。只认输入框所在会话的稳定标识，不读取消息正文。
+        const thread=el?.closest('[data-conversation-id],[data-thread-id],[data-chat-id]');
+        const id=thread?.getAttribute('data-conversation-id')||thread?.getAttribute('data-thread-id')||thread?.getAttribute('data-chat-id');
+        if(id&&!WA)return JSON.stringify([location.origin,'thread',id]);
+        return JSON.stringify([location.href, clean(title)]);`],
     ["if(changes[cacheEpochKey]){", "if(changes['commander:keys'])void reloadCommanderKeys();\n        if(changes[cacheEpochKey]){"],
     ["function refreshWebSessionControls(){",`let commanderRevision=0;
     async function reloadCommanderKeys(){

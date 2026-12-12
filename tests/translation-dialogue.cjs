@@ -55,3 +55,19 @@ test('live global channel rename and removal preserve local channels and draft s
  fresh={};await sandbox.reloadCommanderKeys();assert.equal(cfg.profiles['custom:1'],undefined);
  assert.equal(cfg.profiles.mine.name,'local');assert.equal(count,3);
 });
+
+test('one contact cannot change another contact or the default language',()=>{
+ const state={TextEncoder,location:{href:'https://chat.example/inbox',origin:'https://chat.example'},WA:false,clean:x=>x};
+ const stamp=source.slice(source.indexOf('function stamp(el) {'),source.indexOf('function sync(target) {'));
+ vm.runInNewContext(langs.replace('const BT_WB_LANGUAGES','var BT_WB_LANGUAGES')+'\n'+block+'\n'+stamp,state);
+ function chat(id){return state.stamp({closest:s=>s.includes('data-thread-id')?{getAttribute:a=>a==='data-thread-id'?id:null}:{querySelector:()=>null}})}
+ const a=chat('a'), b=chat('b');assert.notEqual(a,b);
+ let wb=state.normalizeWorkbench({defaultsByScope:{account:{lang:'en'}}});
+ wb=state.rememberChat(wb,'account',a,{lang:'es'});
+ assert.equal(state.chatPreferences(wb,'account',b).lang,'en');
+ wb=state.rememberChat(wb,'account',b,{lang:'fr'});
+ wb=state.normalizeWorkbench(JSON.parse(JSON.stringify(wb)));
+ assert.equal(state.chatPreferences(wb,'account',a).lang,'es');
+ assert.equal(state.chatPreferences(wb,'account',b).lang,'fr');
+ assert.equal(state.chatPreferences(wb,'account',chat('new')).lang,'en');
+});
