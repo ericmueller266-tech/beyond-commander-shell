@@ -9,6 +9,8 @@ namespace BeyondShell;
 internal static partial class Core
 {
     static bool liftWanted(Tab t) => t != null && t.mode == "child" && (t.type is "chrome" or "ads" or "bit");   // R59f：固定打开
+    static Tab gestureOwner;
+    static int gestureGeneration;
     static bool hostGestureGuard, hostGesture; static long hostGestureEndAt; static JsTimer hostGestureTimer; static int coverSeq;
     static (int id, Action done)? coverWait;
 
@@ -242,6 +244,7 @@ internal static partial class Core
         if (t == null || !(t.lifted || liftWanted(t)) || mainWin.IsMaximized) return;
         if (!hostGesture)
         {
+            gestureOwner = t; gestureGeneration++;
             hostGesture = true; hostGestureGuard = how == "guard"; log("ime lift", "gesture start", how);
             t.gestureRefocus = Now - t.fgAt < 1500;
             if (W.IsWindowVisible(t.hwnd) && !t.liftBusy)
@@ -264,17 +267,28 @@ internal static partial class Core
         clearTimeout(hostGestureTimer);
         if (!hostGesture) return;
         hostGesture = false; hostGestureEndAt = Now; log("ime lift", "gesture end");
-        var t = activeTab();
+        // 拖动期间可能收到切换账号请求。先同步清掉原窗口的隐藏标记，再按当前选择恢复。
+        var t = gestureOwner;
+        gestureOwner = null;
+        int generation = gestureGeneration;
+        bool hidden = t?.gestureHidden == true;
+        bool refocus = t?.gestureRefocus == true;
+        if (t != null) { t.gestureHidden = false; t.gestureRefocus = false; }
         setTimeout(() =>
         {
-            if (t != null && t.gestureHidden)
+            if (generation != gestureGeneration || quitting) return;
+            if (hidden && activeTab() == t && t.OwnsWindow && !overlay && !away())
             {
-                t.gestureHidden = false;
-                if (activeTab() == t && !overlay && !away()) { try { var r = physicalRect(); if (r != null) placeTab(t, r, true); } catch { } }   // R59c：按新位置摆好再露出来
-                // 拖之前你在网页里打字：松手后把键盘还给网页
-                if (t.gestureRefocus) setTimeout(() => { if (activeTab() == t && t.lifted && W.IsWindowVisible(t.hwnd) && W.GetForegroundWindow() == hostHwnd) W.SetForegroundWindow(t.hwnd); }, 150);
+                try { var r = physicalRect(); if (r != null) placeTab(t, r, true); else scheduleLayout(); }
+                catch { scheduleLayout(); }
+                if (refocus) setTimeout(() => {
+                    if (!quitting && generation == gestureGeneration && activeTab() == t && t.OwnsWindow &&
+                        t.lifted && !overlay && !away() && W.IsWindowVisible(t.hwnd) &&
+                        W.GetForegroundWindow() == hostHwnd) W.SetForegroundWindow(t.hwnd);
+                }, 150);
             }
-            clearCover(150);   // 松手就撤
+            else if (hidden) scheduleLayout();
+            clearCover(150);
         }, 0);
     }
 }

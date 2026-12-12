@@ -241,7 +241,7 @@ internal sealed class CommanderPet : Form
         }
         double dpi=cockpit.DeviceDpi/96d;
         Size=new Size((int)Math.Round(190*dpi),(int)Math.Round((bodySize+56)*dpi));
-        var area=cockpit.RectangleToScreen(cockpit.ClientRectangle);
+        var area=roam?Screen.FromControl(cockpit).WorkingArea:cockpit.RectangleToScreen(cockpit.ClientRectangle);
         Location=new Point(area.Left+(int)Math.Round(Math.Max(0,area.Width-Width)*memory.X),
             area.Top+(int)Math.Round(Math.Max(0,area.Height-Height)*memory.Y));
         bool repaint=!Visible || sender==null || surface?.Size!=ClientSize;

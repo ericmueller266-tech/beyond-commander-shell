@@ -1,5 +1,12 @@
 # 出海指挥舱开发交接 · 2026-12-12
 
+## 358 后的修复（优先于下方旧记录）
+
+- Core.O_Lift 将手势与起始账号绑定，结束时同步清理，并用序号阻止旧回调影响下一次拖动。Core.D_Nav 在隐藏测量失败时保留 3 秒冷却，常规轮询仍继续，后续重新显示可重试。复测拖动中切账号、连续两次拖动、弹窗焦点，以及启动时切账号。
+- 下载改成仅同源并沿用浏览器登录状态，低内存或未报告内存的设备同一时间一个加速任务、两路、8–64 MiB，其他设备最多两任务、每个四路、8–128 MiB。超出范围走原生下载。旧版“不带 Cookie、512 MiB”已失效。tests/e2e/parallel-download.cjs 覆盖同一 URL 按会话返回不同文件、超限回退、乱序合并与实体变更、IME 提交去重、GV 图文正文。
+- 桌宠漫游位置读写均使用当前显示器工作区。tests/pet 增加拖动后隐藏再显示位置断言。输入法去重仅针对同一编辑器 30ms 内两类等长交叉提交事件，不保存正文。GV 测试使用模拟页面结构，请在客户实机复测实际 DOM。
+- 工作流链接见 [正式构建](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/workflows/build.yml)。注意独立公开仓库需要 RELEASES_TOKEN。
+
 ## 正式版 67.0.358 已发布
 
 [构建 358](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/48996790076) 的 ffmpeg、e2e、Windows build 全部成功。正式源码提交 5bd3f5e1fa6eaea834dce10a2a7fc779eaf08ae1。[正式发布页](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-358) 的 BeyondCommander-Setup.exe 为 136226603 字节，SHA-256 为 8199806e8842440d1288de0fad78c1ca47e8c0d6bb3bf57daea0121eb814ea79。安装和运行中升级、上传后摘要校验均通过。**独立公开仓库没有同步**，日志明确提示 RELEASES_TOKEN 未设置。下次公开分发前先处理凭据，不要直接重跑已发布的同名标签。

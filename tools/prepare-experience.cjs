@@ -1,5 +1,29 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
+// 只在同一次输入法提交中忽略重复通知，不保留输入内容。
+function compositionFilter(){
+  let lastTarget=null,lastType='',lastLength=0,lastTime=-Infinity,reset;
+  return e=>{
+    if(!e.data || e.isComposing || (e.type==='input' && !['insertText','insertFromComposition'].includes(e.inputType)))return 0;
+    const length=Array.from(e.data).length;
+    const duplicate=lastTarget===e.target && lastType!==e.type && lastLength===length &&
+      e.timeStamp>=lastTime && e.timeStamp-lastTime<30;
+    clearTimeout(reset);
+    lastTarget=duplicate?null:e.target;
+    if(lastTarget)reset=setTimeout(()=>{lastTarget=null;},30);
+    lastType=e.type;lastLength=length;lastTime=e.timeStamp;
+    return duplicate?0:length;
+  };
+}
+
+// 媒体和正文常在一个容器内，只剔除非正文子节点，保留图注。
+function voiceBody(el){
+  const skip='img,video,audio,time,button,[role="button"],[hidden],[aria-hidden="true"],.cdk-visually-hidden,.visually-hidden,.sr-only,[class*="timestamp" i],[data-tr-owned]';
+  const copy=el.cloneNode(true);
+  copy.querySelectorAll(skip+', [class*="attachment" i]:not([class*="caption" i])').forEach(n=>n.remove());
+  copy.querySelectorAll('br').forEach(n=>n.replaceWith(String.fromCharCode(10)));
+  return copy.textContent.trim();
+}
 module.exports=function prepare(directory){
   function modify(file,pairs){
     const p=path.join(directory,file);
@@ -25,13 +49,14 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
     ["if (any) post({ id: 0, op: 'hello'",`if(any && TOP && !globalThis.__petCountInstalled){
     globalThis.__petCountInstalled=true;
     let count=0,timer;
+    const committed=(${compositionFilter.toString()})();
     const record=e=>{
       const el=e.target;
       if(!e.isTrusted||!document.hasFocus()||!el?.matches?.('textarea,[contenteditable=true],[contenteditable=""]')||
          el.closest('[autocomplete="one-time-code"],[autocomplete*="password"],[aria-secret=true]'))return;
-      if(e.type==='input'&&(e.isComposing||e.inputType!=='insertText'))return;
-      if(!e.data)return;
-      count=Math.min(500,count+Array.from(e.data).length);
+      const length=committed(e);
+      if(!length)return;
+      count=Math.min(500,count+length);
       if(!timer)timer=setTimeout(()=>{post({id:0,op:'petTyping',data:{count}});count=0;timer=null;},1500);
     };
     document.addEventListener('input',record,true);
@@ -55,14 +80,17 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
   if (action==='moveLeft')`]
   ]);
   modify('patch/contentscript/wbx-translate.js',[
-    ['const EXTRA_TEXT = \'gv-text-message-item .content,',`const EXTRA_TEXT = 'gv-text-message-item .text,gv-message-item .message-text,gv-text-message-item .content,`],
+    ['const original = el => {',`${voiceBody.toString()}
+    const original = el => {
+        if(location.hostname==='voice.google.com' && el?.closest?.('gv-text-message-item,gv-message-item'))return clean(voiceBody(el));`],
+    ['const EXTRA_TEXT = \'gv-text-message-item .content,',`const EXTRA_TEXT = 'gv-text-message-item .text,gv-message-item .message-text,gv-text-message-item [class*="caption" i],gv-message-item [class*="caption" i],gv-text-message-item .content,`],
     ['if (!(el.closest(EXTRA_ROW) || inGeneric)) return false;',`if (!(el.closest(EXTRA_ROW) || inGeneric)) return false;
             if(location.hostname==='voice.google.com'){
                 const row=el.closest('gv-text-message-item,gv-message-item');
-                if(!row || el===row || el.closest('time,button,[role="button"],[hidden],.cdk-visually-hidden,.visually-hidden,.sr-only,[class*="attachment" i],[class*="timestamp" i]'))return false;
+                if(!row || el===row || (el.closest('[class*="attachment" i]')&&!el.closest('[class*="caption" i]')) || el.closest('time,button,[role="button"],[hidden],.cdk-visually-hidden,.visually-hidden,.sr-only,[class*="timestamp" i]'))return false;
                 const box=el.getBoundingClientRect();
                 if(box.width<=2 || box.height<=2 || getComputedStyle(el).visibility==='hidden')return false;
-                if(el.querySelector('img,video,audio,time,.cdk-visually-hidden,.sr-only'))return false;
+                if(!voiceBody(el))return false;
                 if(!el.innerText?.trim())return false;
             }`]
   ]);
@@ -109,3 +137,6 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
               }),`]
   ]);
 };
+
+module.exports.compositionFilter=compositionFilter;
+module.exports.voiceBody=voiceBody;

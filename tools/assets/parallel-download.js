@@ -2,6 +2,9 @@
 function installDownloads(host) {
   if (location.protocol !== 'https:') return;
   let busy=false;
+  // 组装时保留分段 Blob；低内存设备将较大文件交给浏览器直接写盘。
+  const lowMemory=(navigator.deviceMemory||4)<=4;
+  const maxBytes=(lowMemory?64:128)*1024*1024;
   const allowed=/\.(?:zip|7z|rar|tar|gz|mp4|mov|mkv|webm|mp3|wav|flac|pdf|png|jpe?g|webp|iso)$/i;
   function save(url,name){
     const a=document.createElement('a');
@@ -16,11 +19,11 @@ function installDownloads(host) {
       try {
         const headers={Range:'bytes='+from+'-'+to};
         if(tag)headers['If-Range']=tag;
-        const response=await fetch(url,{headers,signal:abort.signal,credentials:'omit',
+        const response=await fetch(url,{headers,signal:abort.signal,credentials:'same-origin',mode:'same-origin',
           redirect:'error',cache:'no-store',referrerPolicy:'no-referrer'});
         const get=k=>response.headers.get(k);
         const etag=get('etag'),size=Number(get('content-range')?.split('/')[1]);
-        if(response.status!==206 || !Number.isSafeInteger(size) || size<8388608 || size>536870912 ||
+        if(response.status!==206 || !Number.isSafeInteger(size) || size<8388608 || size>maxBytes ||
           get('content-range')!=='bytes '+from+'-'+to+'/'+size ||
           Number(get('content-length'))!==to-from+1 ||
           !etag || !/^"[^"]+"$/.test(etag) || (tag && (etag!==tag||size!==total)) ||
@@ -35,7 +38,7 @@ function installDownloads(host) {
     }
     try {
       const {size,etag}=await range(0,0);
-      plan=await host('download',{step:'start',size},3000);
+      plan=await host('download',{step:'start',size,lowMemory},3000);
       if(!plan?.token)throw Error('busy');
       const panel=document.createElement('div');
       panel.style.cssText='position:fixed;right:18px;bottom:18px;z-index:2147483647';
@@ -60,7 +63,7 @@ function installDownloads(host) {
         }
         throw Error('stopped');
       }
-      await Promise.all(Array.from({length:plan.workers},worker));
+      await Promise.all(Array.from({length:Math.min(lowMemory?2:4,plan.workers)},worker));
       let bytes=0;const ordered=[];
       for(const [offset,blob] of [...parts].sort((a,b)=>a[0]-b[0])){
         if(bytes!==offset)throw Error('gap');
@@ -68,7 +71,7 @@ function installDownloads(host) {
       }
       if(stop||bytes!==size||abort.signal.aborted)throw Error('incomplete');
       const link=URL.createObjectURL(new Blob(ordered,{type:'application/octet-stream'}));
-      try{save(link,name);}finally{setTimeout(()=>URL.revokeObjectURL(link),60000);}
+      try{save(link,name);}finally{setTimeout(()=>URL.revokeObjectURL(link),10000);}
     }catch{
       abort.abort();
       if(!stop)save(url,name);

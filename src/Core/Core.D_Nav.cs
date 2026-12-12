@@ -476,14 +476,13 @@ internal static partial class Core
     // 第一次显示这个浏览器、还没量过它自己的顶栏：先把窗口整个剪成看不见再显示（浏览器照常排版、建出内容区），
     // 量到顶栏高度后直接剪成最终的样子再露出来。量不到（2.5 秒）就按存的高度 / 原样显示，和以前一样
     static bool topMeasureWanted(Tab t) =>
-        !t.topMeasured && t.topH == null && navVisible(t) && !t.nativeBar && t.mode == "child" && !t.lifted && clipWanted(t);
+        !t.topMeasuring && Now >= t.topRetryAfter && t.topH == null && navVisible(t) && !t.nativeBar && t.mode == "child" && !t.lifted && clipWanted(t);
 
     static void topMeasureInPlace(Tab t)
     {
-        t.topMeasured = true;
         var measuringWindow = t.hwnd;
         nint empty = W.CreateRectRgn(0, 0, 0, 0);
-        if (empty == 0 || timedNative("measure hide", () => W.SetWindowRgn(t.hwnd, empty, false)) == 0) { if (empty != 0) W.DeleteObject(empty); t.pendingReveal = true; scheduleLayout(); return; }
+        if (empty == 0 || timedNative("measure hide", () => W.SetWindowRgn(t.hwnd, empty, false)) == 0) { if (empty != 0) W.DeleteObject(empty); t.topRetryAfter = Now + 3000; t.pendingReveal = true; scheduleLayout(); return; }
         t.topMeasuring = true;
         t.clipKey = "measuring";
         timedNative("measure show", () => showTab(t, true));
@@ -492,18 +491,19 @@ internal static partial class Core
         void poll()
         {
             if (quitting || !tabs.Contains(t)) return;
-            if (t.hwnd != measuringWindow || !t.OwnsWindow) { t.topMeasuring = t.topMeasured = false; return; }
+            if (t.hwnd != measuringWindow || !t.OwnsWindow) { t.topMeasuring = false; t.topRetryAfter = 0; if (activeTab() == t && t.OwnsWindow) scheduleLayout(); return; }
             if (activeTab() != t)
             {
                 // 切走不算测量完成。保留空裁剪，重新选中再量，避免后台窗口闪现。
                 t.topMeasuring = false;
-                t.topMeasured = t.topH != null;
+                t.topRetryAfter = 0;
                 if (!navVisible(t)) unclip(t);
                 t.pendingReveal = true;
                 log("own bar measure paused", t.type);
                 return;
             }
-            int h = measureTopH(t);
+            int h = t.topH ?? measureTopH(t);
+            if (h == 0 && Now - start >= 400) h = topFromViewport(t);
             if (h == 0 && Now - start < 2500 && activeTab() == t) { setTimeout(poll, 50); return; }
             t.topMeasuring = false;
             if (h != 0)
@@ -517,7 +517,9 @@ internal static partial class Core
             }
             else
             {
-                log("own bar measure timeout", t.type, activeTab() == t ? "" : "switched away");
+                // 先放行本次显示，正常轮询会继续量；下次重新选中可重试隐藏测量。
+                t.topRetryAfter = Now + 3000;
+                log("own bar measure timeout", t.type);
                 if (t.clipKey == "measuring" && topInset(t) == 0) { timedNative("unclip", () => W.SetWindowRgn(t.hwnd, 0, true)); t.clipKey = ""; }
             }
             t.pendingReveal = true;

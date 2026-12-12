@@ -83,6 +83,14 @@ internal static class Program
             if(!before.Sleeping){Invoke(restored,"Interact","rest");before=JsonSerializer.Deserialize<CommanderPet.Memory>(File.ReadAllText(path));}
             Check(before.Sleeping,"pet is asleep before the check");
             answer="feed";Invoke(restored,"OpenMenu",Cursor.Position);
+            restored.Configure("栗子",70,false,null,false,"{\"roam\":true}");
+            Invoke(restored,"OnMouseDown",click);
+            cursor=Cursor.Position;
+            typeof(CommanderPet).GetField("down",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(restored,new Point(cursor.X+80,cursor.Y+60));
+            Invoke(restored,"OnMouseMove",click);Invoke(restored,"OnMouseUp",click);
+            var roamingPosition=restored.Location;
+            restored.SuspendPet(true);restored.SuspendPet(false);
+            Check(restored.Location==roamingPosition,"roaming position survives hide and restore");
             var after=JsonSerializer.Deserialize<CommanderPet.Memory>(File.ReadAllText(path));
             Check(!after.Sleeping && after.Food==Math.Min(100,before.Food+20),"an action while asleep wakes it and runs the action");
         }finally { File.Delete(path); }

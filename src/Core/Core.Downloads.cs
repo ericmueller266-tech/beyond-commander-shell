@@ -27,11 +27,12 @@ internal static partial class Core
             string op=J.S(input,"step");
             if(op=="start"){
                 double size=J.N0(input,"size");
-                if(!double.IsFinite(size)||size<8*MiB||size>512*MiB||size!=Math.Truncate(size)||
-                    current.Count>=2||current.ContainsKey(page))return null;
+                bool small=J.IsTrue(J.Get(input,"lowMemory"));
+                if(!double.IsFinite(size)||size<8*MiB||size>(small?64:128)*MiB||size!=Math.Truncate(size)||
+                    current.Count>=(small?1:2)||current.ContainsKey(page))return null;
                 var plan=new DownloadPlan(ctx,(int)size);
                 current.Add(page,plan);
-                return new JsonObject {["token"]=plan.token, ["workers"]=Math.Min(4,(plan.length+Chunk-1)/Chunk)};
+                return new JsonObject {["token"]=plan.token, ["workers"]=Math.Min(small?2:4,(plan.length+Chunk-1)/Chunk)};
             }
             if(!current.TryGetValue(page,out var job)||job.token!=J.S(input,"token"))return null;
             if(op=="end"){current.Remove(page);return JsonValue.Create(true);}
