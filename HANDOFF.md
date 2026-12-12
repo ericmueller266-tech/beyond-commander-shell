@@ -1,4 +1,17 @@
-# 出海指挥舱开发交接 · 2026-12-12
+# 出海指挥舱开发交接 · 2026-12-12 · 待完成正式发布
+
+**正式版仍为 67.0.392**。两次优化提交均在 main 上使用 [checks-only]，未出包。不要把 393 或 394 当作正式版本。
+
+- [393](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49041289072) 提交 808894c803773d17104ad28d575c5a3746ecda4f，初次及重跑均未获运行机器。含 Google Voice 新修复的 [394](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49042346935) 提交 0954d07a676915f66c3a4a9b17e49c12499f3667，同样零步骤失败。连接器不能读取检查注释。请在登录 GitHub 后查 Annotations。不要擅自调整计费、公开仓库、移除检查或绕过升级验证。恢复后先重跑 394 全部失败任务，确认三个作业全部通过并核对 main，再只改发布说明和工作流注释触发正式版，等发布、摘要和安装窗口验证成功后更新交接。
+- 用户偏好简洁。不要增加首页或聊天侧栏常驻按钮、原文恢复按钮或例行弹窗。固定标签重复问题按用户要求搁置。不自动进入会话、不自动点击未读、不代发或自动回复、不增加聊天列表扫描。未改变用户原先主动配置的发送方式。不得声称绝对没有封号风险。
+- 补丁缺失只尝试恢复注册，不在巡检、迁移、绿色模式切换或崩溃后自动刷新聊天页。用户确认后才允许修复中心和侧栏重载。限制本机错误页恢复，减少 WhatsApp 未读扫描，不遍历每行。无汇总数字的布局可能少报。延迟重绘复查窗口归属、位置和选择状态。切换时不缓存前一个客户的聊天截图。深度静默跳过识别出的聊天站点。仍需真实低配设备、AdsPower 和比特回归。
+- 设置 → 流畅与省电新增档位。指挥舱体检 → 故障修复中心提供本地布局复检、明确确认的重载、摘要导出和按用户选择调用预设模型列表检测链路。摘要只导出检查项状态等，不替换原始完整诊断包。网页扩展 Ctrl+Z 安全检查、AI 称呼和提示词回显检查。地址识别仍依赖站点会话标识。Signal 保留原有行为。桌宠独立计数、进度、进化预览和 AI 阶段图，迁移时第一个激活的资产继承旧累计字数。未调用真实付费生成服务。漫游状态下接收侧栏已有未读行坐标，不操作网站。
+- Google Voice 真实结构为 gv-message-list → gv-message-item → .message-row.outgoing → .bubble-container → .subject-content-container.bubble → div[dir=auto] → gv-annotation.content。旧流程按输入框宽度筛掉右侧短信，也可能排除无布局框的正文。tools/comfort.cjs 在 prepare-experience 和 draft-shortcut 后处理最终脚本。tests/e2e/gv-layout.cjs 使用合成数据和模拟服务，覆盖收发三条、排除侧栏和隐藏说明、无重复请求。用户导出的原始结构没有上传。桌面的旧参考脚本未找到。
+- 本地 Windows Release 编译 -warnaserror、桌宠原生测试、模拟网页快捷键、桌宠设置和修复中心、Google Voice 测试及 681 节点匿名重放通过。尚无 GitHub 完整结果，未用客户账号实测。
+
+---
+
+## 已发布版本 392 的交接
 
 **当前正式版 [67.0.392](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-392)** · [下载安装包](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/download/build-392/BeyondCommander-Setup.exe) · 136327769 字节 · sha256:a9e85f0019757ad89b24c73b4d1cc1f7b6712c85668d087f236ee069251511f9
 
