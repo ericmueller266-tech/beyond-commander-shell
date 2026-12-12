@@ -417,7 +417,7 @@ jobs:
           }
           exit 1
 
-      # 正式包发布后，重新下载并比对安装包摘要。
+      # 发布后比对本机构建产物与 GitHub 返回的安装包摘要。
       - name: Verify latest release and uploaded installer digest
         if: github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]')
         env:
