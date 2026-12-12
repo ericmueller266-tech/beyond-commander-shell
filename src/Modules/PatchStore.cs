@@ -258,28 +258,38 @@ internal sealed class PatchStore
         return n;
     }
 
-    public static async Task<bool> FlushForBackup()
+    static Task<bool>[] QueueWrites()
     {
         var writes = new List<Task<bool>>();
         foreach (var store in all.Values)
         {
-            if (store.saveTimer != null || store.serializationFailed || (store.writing.IsCompletedSuccessfully && !store.writing.Result))
+            if (store.saveTimer != null || store.serializationFailed || (store.writing.IsCompleted && (!store.writing.IsCompletedSuccessfully || !store.writing.Result)))
             {
                 if (store.saveTimer != null) Js.ClearTimeout(store.saveTimer);
                 store.saveTimer = null;
                 store.Save();
             }
-            if (store.serializationFailed) return false;
+            if (store.serializationFailed) writes.Add(Task.FromResult(false));
             writes.Add(store.writing);
         }
-        try { return (await Task.WhenAll(writes).WaitAsync(TimeSpan.FromSeconds(15))).All(saved => saved); }
-        catch (TimeoutException) { return false; }
+        return writes.ToArray();
     }
 
-    // 退出时：没写完的马上写
-    public static void FlushAll()
+    public static async Task<bool> FlushForBackup()
     {
-        foreach (var s in all.Values) if (s.saveTimer != null) { Js.ClearTimeout(s.saveTimer); s.saveTimer = null; s.Save(true); }
-        foreach (var s in all.Values) { try { s.writing.Wait(5000); } catch { } }   // 之前排着的写盘也等写完（之后可能要恢复备份）
+        try { return (await Task.WhenAll(QueueWrites()).WaitAsync(TimeSpan.FromSeconds(15))).All(saved => saved); }
+        catch (Exception e) { Log.Write("patch backup flush failed", e.GetType().Name); return false; }
+    }
+
+    // 最后一次检查必须在界面线程上同步完成。写入任务使用后台调度器，不依赖界面线程。
+    // 所有文件共享等待上限，任何一个失败、超时或仍未序列化都禁止开始恢复。
+    public static bool FlushAll(int timeoutMs = 5000)
+    {
+        try
+        {
+            var writes = Task.WhenAll(QueueWrites());
+            return writes.Wait(timeoutMs) && writes.Result.All(saved => saved);
+        }
+        catch (Exception e) { Log.Write("patch shutdown flush failed", e.GetType().Name); return false; }
     }
 }

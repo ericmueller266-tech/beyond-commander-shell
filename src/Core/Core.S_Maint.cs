@@ -215,13 +215,15 @@ internal static partial class Core
             log("manual backup", r.dir); return new { ok = true, name = Path.GetFileName(r.dir) };
         }
         h("backupList", a => Maint.listBackups(ROOT).Select(b => new { name = b.name, files = b.files, at = b.at }).ToList());
-        h("backupRestore", a =>
+        h("backupRestore", a => RestoreWhenSaved(a));
+        async Task<object> RestoreWhenSaved(A a)
         {
             // 设置还在内存里、退出过程中还会写：等指挥舱收完、最后一刻再把备份放回去，然后重新打开
             string name = a.Str(0);
             if (!Maint.listBackups(ROOT).Any(b => b.name == name && b.files.Count > 0)) return new { ok = false, error = "没找到可恢复的备份文件" };
+            if (!await PatchStore.FlushForBackup()) return new { ok = false, error = "翻译资料尚未写入磁盘，未开始恢复。请稍后重试。" };
             pendingRestore = name; relaunchSoon(); return new { ok = true };
-        });
+        }
         h("backupOpen", a => { string d = Path.Combine(ROOT, "backups", "daily"); Directory.CreateDirectory(d); openPath(d); return true; });
         h("signalWallpaper", a => SetSignalWallpaper(a));
         h("generatePetPortrait", a => PetPortrait.Generate(a.Str(0),a.Str(1),PetPortrait.Style(a.Str(2))));

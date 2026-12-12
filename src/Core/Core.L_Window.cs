@@ -213,7 +213,14 @@ internal static partial class Core
         try { File.Delete(PID_FILE); } catch { }
         bool crmSaved = flushCrm(true);
         if (!crmSaved) BrandDialog.Show("退出前最后一次保存客户跟进没写进磁盘。请检查磁盘剩余空间，以及程序目录能不能写入。" + (!string.IsNullOrEmpty(pendingRestore) ? "这次的“从备份恢复”已取消。" : ""), "客户跟进没能保存", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        if (crmSaved && !string.IsNullOrEmpty(pendingRestore))
+        bool patchesSaved = PatchStore.FlushAll();
+        if (!patchesSaved)
+        {
+            log("patch shutdown flush incomplete");
+            if (!string.IsNullOrEmpty(pendingRestore))
+                BrandDialog.Show("翻译设置或客户跟进尚未写入磁盘，已取消恢复备份。请检查磁盘空间和目录权限后重试。", "备份没能恢复", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        if (crmSaved && patchesSaved && !string.IsNullOrEmpty(pendingRestore))
         {
             try { var r = Maint.restoreBackup(ROOT, pendingRestore); log("backup restored", pendingRestore, r.restored, "saved current as", Path.GetFileName(r.before)); }
             catch (Exception e) { log("backup restore failed", e.Message); BrandDialog.Show("这次没能从备份恢复：" + Friendly.Why(e) + "。" + (e.Message.StartsWith("恢复中断") ? "" : "\n\n现在的资料没有被改动。可以重新打开指挥舱，在“设置 → 资料与备份 → 从备份恢复…”里再试一次。"), "备份没能恢复", MessageBoxButtons.OK, MessageBoxIcon.Error); }
