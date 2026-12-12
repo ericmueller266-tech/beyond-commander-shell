@@ -46,7 +46,9 @@ const CLEAN = `
     while(menu[menu.length-1]==='-')menu.pop();
     const click=text(raw.click,32),out={actions,menu};
     if(click&&click!=='pat'&&(BUILT_IN.includes(click)||ids.has(click)))out.click=click;
-    return actions.length||menu.length||out.click?out:null;
+        for(const key of ['idle','drag'])if(Number.isInteger(raw[key])&&raw[key]>=0&&raw[key]<rows)out[key]=raw[key];
+    if(raw.roam===true)out.roam=true;
+    return actions.length||menu.length||out.click||out.roam||out.idle!=null||out.drag!=null?out:null;
   }
 `;
 
@@ -86,7 +88,7 @@ const EDITOR = `
         function commit(redraw){
           const actions=entries.map(e=>{const a={...e};if(BUILT_IN_LABELS[e.id]){if(a.label===BUILT_IN_LABELS[e.id])delete a.label;if(a.row===BUILT_IN_ROWS[e.id])delete a.row;}return a;});
           if(!entries.some(e=>e.id===clickId))clickId='pat';
-          const next=PetLibrary.cleanBehavior({actions,menu:entries.map(e=>e.id),click:clickId},rowsNow());
+          const next=PetLibrary.cleanBehavior({...behavior,actions,menu:entries.map(e=>e.id),click:clickId},rowsNow());
           selectedAsset={...selectedAsset,behavior:next||{actions:[],menu:[]}};staged.set(selectedAsset.id,selectedAsset);
           feedback.textContent='右键菜单已修改，保存后生效。';if(redraw)draw();
         }
@@ -107,6 +109,16 @@ const EDITOR = `
           ...entries.map(e=>el('option',{value:e.id,text:e.label||BUILT_IN_LABELS[e.id]||e.id})));
         if(!entries.some(e=>e.id==='pat'))clickSel.prepend(el('option',{value:'pat',text:BUILT_IN_LABELS.pat}));
         clickSel.value=clickId;
+        function preset(key,label){
+          const sel=el('select',{'aria-label':label},el('option',{value:'',text:'默认'}),
+            ...Array.from({length:rows},(_,i)=>el('option',{value:String(i),text:entries.find(e=>e.row===i)?.label||'图集动作 '+(i+1)})));
+          sel.value=behavior[key]??'';
+          sel.onchange=()=>{behavior[key]=sel.value===''?null:Number(sel.value);commit(false);};
+          return el('label',{},label,sel);
+        }
+        const roam=el('input',{type:'checkbox','aria-label':'空闲时全屏漫游'});
+        roam.checked=!!behavior.roam;
+        roam.onchange=()=>{behavior.roam=roam.checked;commit(false);};
         const clicker=el('div',{class:'appearance-actions'},el('b',{text:'左键点它'}),clickSel);
         const add=btn('添加菜单项',()=>{entries.push({id:newId(),label:'新动作',row:3,seconds:1.5});commit(true);});
         // 做新动作：模板（免费、马上出来）或 AI 画（用自己的 OpenAI 密钥）。做好的动作接到图集后面，自动加进右键菜单
@@ -122,29 +134,29 @@ const EDITOR = `
         }
         const kinds=el('select',{'aria-label':'动作模板'},...Object.entries(PetLibrary.motions).map(([k,v])=>el('option',{value:k,text:v})));
         const fromTemplate=btn('用模板做新动作',()=>grow(()=>PetLibrary.addMotion(selectedAsset,kinds.value),PetLibrary.motions[kinds.value],[fromTemplate,kinds]));
-        const wish=el('input',{type:'text',maxlength:60,placeholder:'让它做什么，例如：抱着爱心转圈','aria-label':'AI 动作描述'});
+        const wish=el('input',{type:'text',maxlength:60,placeholder:'动作名称含「绕屏」或「喷火」可触发屏幕特效','aria-label':'AI 动作描述'});
         // 密钥：用指挥舱首页「AI 密钥」里保存的 OpenAI 密钥；没有就在这里填一次，自动存进去，以后不用再填
         const aiKey=savedOpenAi?null:el('input',{type:'password',autocomplete:'off',placeholder:'OpenAI API 密钥（填一次就保存）','aria-label':'AI 动作密钥'});
         const fromAi=btn('AI 画动作',async()=>{
           const text=wish.value.trim();
-          if(aiKey){
+          if(aiKey&&!providerChoice.value){
             const key=aiKey.value.trim();
             if(!key){feedback.textContent='请填写 OpenAI API 密钥，填一次就会保存在指挥舱里。';return;}
             if(!await rememberOpenAi(key))return;
           }
           feedback.textContent='AI 正在画 8 帧动作，可能要一两分钟，按你的 API 账号计费…';
-          grow(()=>PetLibrary.addAiMotion(selectedAsset,text,''),text||'新动作',[fromAi,wish,...(aiKey?[aiKey]:[])]);
+          grow(()=>PetLibrary.addAiMotion(selectedAsset,text,providerChoice.value),text||'新动作',[fromAi,wish,...(aiKey?[aiKey]:[])]);
         },'primary');
         const full=rowsNow()>=16;if(full){fromTemplate.disabled=fromAi.disabled=true;}
         const makers=el('div',{class:'pet-menu-make'},
           el('div',{class:'appearance-actions'},el('b',{text:'做新动作'}),kinds,fromTemplate),
           el('div',{class:'appearance-actions'},el('b',{text:'AI 画动作'}),wish,aiKey,fromAi),
-          el('p',{class:'muted',text:full?'图集已经有 16 行动作，不能再加新的了。':'AI 画动作会把桌宠待机的样子发给 OpenAI，按你的 API 账号计费。'+(savedOpenAi?'使用指挥舱里保存的 OpenAI 密钥（'+savedOpenAi.mask+'）。':'')}));
+          el('p',{class:'muted',text:full?'图集已经有 16 行动作，不能再加新的了。':'AI 画动作会把桌宠待机的样子发给所选服务，按你的 API 账号计费。'+(savedOpenAi&&!activeImage?'使用指挥舱里保存的 OpenAI 密钥（'+savedOpenAi.mask+'）。':'')}));
         const hidden=Object.keys(BUILT_IN_LABELS).filter(id=>!entries.some(e=>e.id===id));
         const restore=hidden.length?btn('加回内置动作',()=>{for(const id of hidden)entries.push({id});commit(true);}):null;
         return el('details',{class:'pet-ai pet-menu',open:true},el('summary',{text:'右键菜单和动作'}),
           el('p',{class:'muted',text:'每一项：菜单里的名字、桌宠做哪一行动作、说的话。桌宠包（pet.json）可以自带这些，也能在这里改。'}),
-          clicker,list,el('div',{class:'appearance-actions'},add,restore),makers);
+          clicker,el('div',{class:'appearance-actions'},preset('idle','待机'),preset('drag','拖动'),el('label',{},roam,'空闲时全屏漫游')),list,el('div',{class:'appearance-actions'},add,restore),makers);
       }
 `;
 

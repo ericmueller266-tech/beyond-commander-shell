@@ -96,6 +96,15 @@ internal static partial class Core
             }
         });
         Js.Fire(Js.Catch(cdp.Send("Target.setDiscoverTargets", new { discover = true, filter = new[] { new { type = "page" } } }, 4000)));
+        // 每次浏览器会话只配置一次，浏览器自行保留下载上下文和同名文件处理。
+        try
+        {
+            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "出海指挥舱");
+            Directory.CreateDirectory(downloads);
+            Js.Fire(Js.Catch(cdp.Send("Browser.setDownloadBehavior", new { behavior="allow", downloadPath=downloads }, 5000),
+                _ => log("shared downloads unavailable")));
+        }
+        catch (Exception e) { log("shared downloads unavailable", e.GetType().Name); }
         // R66：只挂网页。旧内核不认 filter 就按老办法
         try { await cdp.Send("Target.setAutoAttach", new { autoAttach = true, waitForDebuggerOnStart = false, flatten = true, filter = new[] { new { type = "page" } } }, 8000); }
         catch

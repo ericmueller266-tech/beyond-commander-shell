@@ -56,6 +56,12 @@ async function aiKeyEditor(existing) {
     ...[['chat', 'OpenAI 兼容 · Chat Completions'], ['anthropic', 'Claude 兼容 · Messages'], ['gemini', 'Gemini · GenerateContent']].map(([v, t]) => el('option', { value: v, text: t })));
   format.value = existing?.apiFormat || 'chat';
   const base = field('接口地址（HTTPS）', existing?.baseUrl || '', 'https://api.example.com/v1');
+  const host = field('SOCKS5 主机（留空关闭）',existing?.proxyHost||'','127.0.0.1');
+  const port = field('端口',existing?.proxyPort||'','1080');
+  const user = field('代理账号',existing?.proxyUser||'','可选');
+  const password = field('代理密码','',existing?.hasProxyPassword?'地址和账号不变时留空沿用':'可选');
+  password.input.type='password'; password.input.autocomplete='new-password';
+  const proxy = el('details',{},el('summary',{text:'SOCKS5 代理 · 翻译和桌宠'}),host.node,port.node,user.node,password.node);
   const customBox = el('div', { class: 'ai-key-custom' }, el('label', { class: 'field' }, el('span', { text: '接口协议' }), format), base.node);
   const error = el('p', { class: 'ai-scan-error', role: 'alert' });
   const paint = () => {
@@ -67,14 +73,14 @@ async function aiKeyEditor(existing) {
   let result = false;
   const save = async () => {
     error.textContent = '';
-    const record = { id: existing?.id || '', provider: provider.value, name: name.input.value.trim(), key: key.value.trim(), model: model.input.value.trim(), apiFormat: format.value, baseUrl: base.input.value.trim() };
+    const record = { proxyHost:host.input.value, proxyPort:port.input.value, proxyUser:user.input.value, proxyPassword:password.input.value, id: existing?.id || '', provider: provider.value, name: name.input.value.trim(), key: key.value.trim(), model: model.input.value.trim(), apiFormat: format.value, baseUrl: base.input.value.trim() };
     if (!existing && !record.key) { error.textContent = '请粘贴 API Key'; return; }
     let r = null; try { r = await api.aiKeySave(record); } catch {}
     if (r?.ok) { result = true; closeModal(true); } else error.textContent = r?.error || '没保存上，请重试';
   };
   await openModal(existing ? '修改 AI 密钥' : '添加 AI 密钥', [
     el('label', { class: 'field' }, el('span', { text: 'AI 服务' }), provider), name.node,
-    el('label', { class: 'field' }, el('span', { text: 'API Key' }), key), model.node, customBox, error],
+    el('label', { class: 'field' }, el('span', { text: 'API Key' }), key), model.node, customBox, proxy, error],
     [btn('取消', () => closeModal(null)), btn('保存', () => save(), 'primary')]);
   return result;
 }

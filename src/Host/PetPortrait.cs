@@ -26,12 +26,19 @@ internal static class PetPortrait
         in every frame, full body centered in its cell with 12% empty padding, feet on the same baseline.
         No other characters, no text, no labels, no grid lines, no panels, no shadows, no scenery.
         """;
+    internal static string Style(string description)
+    {
+        if (string.IsNullOrWhiteSpace(description)) return Brief;
+        return "Use the subject in the reference photo. Keep recognizable features. Art direction: "
+            + description.Trim()[..Math.Min(600,description.Trim().Length)]
+            + ". Required format: square transparent 2x2 sprite sheet. Show the same full character in each cell with 10% padding. Top left idle, top right waving, bottom left playing, bottom right asleep. No grid, text, background or labels.";
+    }
     static readonly string[] Models={"gpt-image-2.5-sunburst","gpt-image-2.6-sunburst"};
     // 发一次请求。返回 (图片, 出错说明, 换下一个模型再试)
-    static async Task<(string? png,string error,bool tryNext)> Once(string key,byte[] bytes,string model,string brief=null,string size="1024x1024")
+    static async Task<(string png,string error,bool tryNext)> Once(string key,byte[] bytes,string model,string endpoint,string brief=null,string size="1024x1024")
     {
         const string prefix="data:image/png;base64,";
-        using var req=new HttpRequestMessage(HttpMethod.Post,"https://api.openai.com/v1/images/edits");
+        using var req=new HttpRequestMessage(HttpMethod.Post,endpoint);
         req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key.Trim());
         using var form=new MultipartFormDataContent();
         var file=new ByteArrayContent(bytes);
@@ -44,7 +51,8 @@ internal static class PetPortrait
         form.Add(new StringContent("png"),"output_format");
         form.Add(new StringContent(brief??Brief),"prompt");
         req.Content=form;
-        using var response=await Client.SendAsync(req);
+        using var routed=AiKeys.ProxyFor(req);
+        using var response=await (routed??Client).SendAsync(req);
         string body=await response.Content.ReadAsStringAsync();
         int status=(int)response.StatusCode;
         if(response.IsSuccessStatusCode){
@@ -82,6 +90,22 @@ internal static class PetPortrait
     public static async Task<object> Generate(string key,string image,string brief=null,string size="1024x1024")
     {
         const string prefix="data:image/png;base64,";
+        string endpoint="https://api.openai.com/v1/images/edits";
+        string[] models=Models;
+        if(key?.StartsWith("@saved:",StringComparison.Ordinal)==true)
+        {
+            var record=AiKeys.All().FirstOrDefault(r=>J.S(r,"id")==key[7..]);
+            if(record==null || J.S(record,"provider")!="custom" || J.S(record,"apiFormat")!="chat")
+                return new {error="请选择已保存的 OpenAI 兼容图像接口。"};
+            string address=J.S(record,"baseUrl").TrimEnd('/');
+            if(!Uri.TryCreate(address,UriKind.Absolute,out var url)||url.Scheme!="https"||url.UserInfo!=""||url.Query!=""||url.Fragment!="")
+                return new {error="图像接口请使用 HTTPS 地址。"};
+            if(address.EndsWith("/chat/completions"))address=address[..^17];
+            endpoint=address.EndsWith("/images/edits")?address:address+"/images/edits";
+            models=new[]{J.S(record,"model")};
+            key=J.S(record,"key");
+            if(key=="")return new {error="自定义密钥不可用。"};
+        }
         // 没填密钥：用指挥舱首页「AI 密钥」里保存的 OpenAI 密钥
         if(string.IsNullOrWhiteSpace(key))key=AiKeys.OpenAiKey()??"";
         if(string.IsNullOrWhiteSpace(key))return new {error="没有可用的 OpenAI 密钥：在首页「AI 密钥」里添加一个，或在这里填写。"};
@@ -94,8 +118,8 @@ internal static class PetPortrait
             // gpt-image-1.5 已在 2026-12-01 被 OpenAI 下线（之后一律报错）。先用 2.5 Sunburst（官方写明支持透明背景），
             // 它不能用时再试默认的 2.6 Sunburst。
             string last="图像服务暂时不可用";
-            foreach(var model in Models){
-                var (png,error,tryNext)=await Once(key,bytes,model,brief,size);
+            foreach(var model in models){
+                var (png,error,tryNext)=await Once(key,bytes,model,endpoint,brief,size);
                 if(png!=null)return new {png};
                 last=error;
                 if(!tryNext)break;

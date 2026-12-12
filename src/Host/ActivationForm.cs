@@ -81,7 +81,7 @@ internal sealed class ActivationForm : Form
         ClientSize = new Size(480, 470);
         try { string ico = Path.Combine(Paths.UI_DIR, "icon.ico"); if (File.Exists(ico)) Icon = new Icon(ico); } catch { }
 
-        var root = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(24, 22, 24, 20), ColumnCount = 1, BackColor = Bg, AutoSize = false };
+        var root = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(24, 22, 24, 20), ColumnCount = 1, BackColor = Bg, AutoSize = false };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         Controls.Add(root);
         const int W = 432;
@@ -141,7 +141,17 @@ internal sealed class ActivationForm : Form
         btnRow.Controls.Add(quit); btnRow.Controls.Add(activate);
         root.Controls.Add(btnRow);
         AcceptButton = null;   // 授权码框是多行的，回车换行，不直接提交
-        Shown += (_, _) => codeBox.Focus();
+        void FitCards()
+        {
+            int gap = Math.Max(6, DeviceDpi / 12);
+            int top = step1.Controls[0].Bottom + gap;
+            midLabel.Top = copyBtn.Top = top;
+            step1.Height = Math.Max(midLabel.Bottom, copyBtn.Bottom) + 2 * gap;
+            field.Top = step2.Controls[0].Bottom + gap;
+            step2.Height = field.Bottom + 2 * gap;
+        }
+        DpiChanged += (_, _) => BeginInvoke((Action)FitCards);
+        Shown += (_, _) => { FitCards(); codeBox.Focus(); };
     }
 
     // 卡片左上角：圆形步骤编号 + 标题

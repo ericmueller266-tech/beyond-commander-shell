@@ -481,17 +481,31 @@ internal static partial class Core
     static void topMeasureInPlace(Tab t)
     {
         t.topMeasured = true;
+        var measuringWindow = t.hwnd;
         nint empty = W.CreateRectRgn(0, 0, 0, 0);
         if (empty == 0 || timedNative("measure hide", () => W.SetWindowRgn(t.hwnd, empty, false)) == 0) { if (empty != 0) W.DeleteObject(empty); t.pendingReveal = true; scheduleLayout(); return; }
+        t.topMeasuring = true;
         t.clipKey = "measuring";
         timedNative("measure show", () => showTab(t, true));
         long start = Now;
         setTimeout(poll, 30);
         void poll()
         {
-            if (quitting || !tabs.Contains(t) || !W.IsWindow(t.hwnd)) return;
+            if (quitting || !tabs.Contains(t)) return;
+            if (t.hwnd != measuringWindow || !t.OwnsWindow) { t.topMeasuring = t.topMeasured = false; return; }
+            if (activeTab() != t)
+            {
+                // 切走不算测量完成。保留空裁剪，重新选中再量，避免后台窗口闪现。
+                t.topMeasuring = false;
+                t.topMeasured = t.topH != null;
+                if (!navVisible(t)) unclip(t);
+                t.pendingReveal = true;
+                log("own bar measure paused", t.type);
+                return;
+            }
             int h = measureTopH(t);
             if (h == 0 && Now - start < 2500 && activeTab() == t) { setTimeout(poll, 50); return; }
+            t.topMeasuring = false;
             if (h != 0)
             {
                 log("own bar top", t.type, "- ->", h, "measured hidden", Now - start, "ms");
@@ -504,7 +518,7 @@ internal static partial class Core
             else
             {
                 log("own bar measure timeout", t.type, activeTab() == t ? "" : "switched away");
-                if (t.clipKey == "measuring") { timedNative("unclip", () => W.SetWindowRgn(t.hwnd, 0, true)); t.clipKey = ""; }
+                if (t.clipKey == "measuring" && topInset(t) == 0) { timedNative("unclip", () => W.SetWindowRgn(t.hwnd, 0, true)); t.clipKey = ""; }
             }
             t.pendingReveal = true;
             if (activeTab() == t) scheduleLayout();
@@ -665,6 +679,35 @@ internal static partial class Core
         }
         switch (kind)
         {
+            case "structure":
+            {
+                if (!scoped || string.IsNullOrEmpty(target) || J.S(arg,"target") != target) return false;
+                // 仅收集节点关系和语义属性。禁止正文、链接、表单值、账号标识和任意脚本。
+                const string expression = """
+                    (()=>{
+                      const nodes=[],seen=new Set();
+                      function walk(el,parent,depth){
+                        if(!el||depth>65||nodes.length>=9000||seen.has(el))return;
+                        seen.add(el);
+                        const tag=el.localName;
+                        if(['script','style','noscript','link','meta','template'].includes(tag))return;
+                        const item={tag,parent},i=nodes.push(item)-1;
+                        for(const k of ['role','type','contenteditable','dir']){
+                          const v=el.getAttribute(k);
+                          if(v && /^[a-z-]{1,30}$/.test(v))item[k]=v;
+                        }
+                        item.classes=Array.from(el.classList).filter(c=>/^[a-z_-]{2,45}$/i.test(c)).slice(0,5);
+                        if(el.shadowRoot){item.shadow=true;for(const c of el.shadowRoot.children)walk(c,i,depth+1);}
+                        for(const c of el.children){if(nodes.length>=9000)break;walk(c,i,depth+1);}
+                      }
+                      walk(document.body,-1,0);
+                      return JSON.stringify({format:1,host:location.hostname,nodes,limited:nodes.length>=9000});
+                    })()
+                    """;
+                var snapshot=await navCall(conn,target,"Runtime.evaluate",new {expression,returnByValue=true},8000);
+                if(activeTab()!=t || t.navActive!=target)return false;
+                return J.Str(J.At(snapshot,"result","value")) ?? "";
+            }
             case "native":
                 unclip(t); t.nativeBar = !t.nativeBar; t.topHAt = 0; log("own bar native", t.type, t.nativeBar ? "shown" : "hidden");
                 layout(); push(); navSoon(300); return true;
@@ -709,9 +752,16 @@ internal static partial class Core
                     catch (Exception e) { if (Regex.IsMatch(e.Message, "No target with given id found", RegexOptions.IgnoreCase)) return forgetNavTarget(t, conn, id); throw; }
                     forgetNavTarget(t, conn, id); return true;
                 }
+            case "neat":
+            case "neatExtension":
             case "new":
                 {
-                    var r = await conn.Send("Target.createTarget", new { url = "chrome://newtab/" }, 6000);
+                    string pageUrl = kind switch {
+                        "neat" => "https://www.neatdownloadmanager.com/index.php/en/about",
+                        "neatExtension" => "https://chromewebstore.google.com/detail/neatdownloadmanager-exten/cpcifbdmkopohnnofedkjghjiclmhdah",
+                        _ => "chrome://newtab/"
+                    };
+                    var r = await conn.Send("Target.createTarget", new { url = pageUrl }, 6000);
                     string tid = J.Str(J.Get(r, "targetId"));
                     if (!string.IsNullOrEmpty(tid)) { t.navActive = tid; t.navCheckAt = Now; try { await conn.Send("Target.activateTarget", new { targetId = tid }, 4000); } catch { } }
                     navBack2Page(t); return true;

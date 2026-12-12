@@ -102,7 +102,7 @@ internal static partial class Core
             var silent = ext.Length > 0 ? new[] { "--silent-debugger-extension-api" } : Array.Empty<string>();
             var tries = new List<string[]>
             {
-                quietArgs.Concat(ext).Concat(silent).Concat(new[] { "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }).ToArray(),
+                quietArgs.Concat(ext).Concat(silent).Concat(new[] { "--enable-features=ParallelDownloading", "--disable-features=Translate", "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }).ToArray(),
                 quietArgs.Concat(ext).Concat(new[] { "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }).ToArray(),
                 ext,
             };

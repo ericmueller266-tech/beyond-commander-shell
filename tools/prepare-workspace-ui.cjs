@@ -70,4 +70,5 @@ require('./crm-no-loss.cjs')(path.join(directory, 'patch'));
 require('./settings-merge.cjs')(path.join(directory, 'patch'));
 require('./crm-city-info.cjs')(path.join(directory, 'patch'));
 require('./patch-notice-style.cjs')(path.join(directory, 'patch'));
+require('./prepare-experience.cjs')(directory);
 } else throw Error('Expected app or signal');

@@ -53,6 +53,8 @@ internal static class AiKeys
     public static object Masked() => All().Select(r => new
     {
         id = J.S(r, "id"), provider = J.S(r, "provider"), name = J.S(r, "name"), model = J.S(r, "model"),
+        proxyHost = J.S(r,"proxyHost"), proxyPort = J.S(r,"proxyPort"), proxyUser = J.S(r,"proxyUser"),
+        hasProxyPassword = J.S(r,"proxyPassword") != "",
         baseUrl = J.S(r, "baseUrl"), apiFormat = J.S(r, "apiFormat"), mask = Mask(J.S(r, "key")),
     }).ToList();
 
@@ -91,10 +93,46 @@ internal static class AiKeys
             AiScan.CustomEndpoint(baseUrl, format, model, "auto");   // 地址不对会抛出说明
             record["apiFormat"] = format; record["baseUrl"] = baseUrl;
         }
+        string host = J.S(input,"proxyHost").Trim().Trim('[',']');
+        if (host != "")
+        {
+            if (Uri.CheckHostName(host) == UriHostNameType.Unknown ||
+                !int.TryParse(J.S(input,"proxyPort"),out int port) || port is <1 or >65535)
+                throw new Exception("请检查 SOCKS5 主机和端口");
+            string user=J.S(input,"proxyUser").Trim(), password=J.S(input,"proxyPassword");
+            if (password=="" && old!=null && host==J.S(old,"proxyHost") && port.ToString()==J.S(old,"proxyPort") && user==J.S(old,"proxyUser"))
+                password=J.S(old,"proxyPassword");
+            if ((user=="") != (password=="") || Encoding.UTF8.GetByteCount(user)>255 || Encoding.UTF8.GetByteCount(password)>255)
+                throw new Exception("代理账号和密码请同时填写或同时留空，每项最多 255 字节");
+            record["proxyHost"]=host; record["proxyPort"]=port.ToString();
+            record["proxyUser"]=user; record["proxyPassword"]=password;
+        }
         if (old != null) list[list.IndexOf(old)] = record; else list.Add(record);
         if (list.Count > 50) throw new Exception("最多保存 50 个密钥");
         Write(list);
         return J.S(record, "id");
+    }
+
+    // 仅匹配请求实际使用的密钥，绝不改变全局代理。禁用重定向以免带出认证头。
+    internal static System.Net.Http.HttpClient ProxyFor(System.Net.Http.HttpRequestMessage req)
+    {
+        if(req.RequestUri.IsLoopback) return null;
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach(var header in new[]{"Authorization","x-api-key","x-goog-api-key","api-key"})
+            if(req.Headers.TryGetValues(header,out var values))
+                foreach(string value in values) keys.Add(value[(value.IndexOf(' ')+1)..].Trim());
+        foreach(string pair in req.RequestUri.Query.TrimStart('?').Split('&'))
+            if(pair.StartsWith("key=",StringComparison.Ordinal)) keys.Add(Uri.UnescapeDataString(pair[4..]));
+        if(keys.Count==0)return null;
+        var matches=All().Where(r=>keys.Contains(J.S(r,"key"))).ToList();
+        if(!matches.Any(r=>J.S(r,"proxyHost")!=""))return null;
+        if(matches.Count!=1)throw new InvalidOperationException("多个记录使用相同的代理密钥，请合并重复记录");
+        var row=matches[0];
+        var proxy=new System.Net.WebProxy(new UriBuilder("socks5",J.S(row,"proxyHost"),int.Parse(J.S(row,"proxyPort"))).Uri);
+        if(J.S(row,"proxyUser")!="") proxy.Credentials=new System.Net.NetworkCredential(J.S(row,"proxyUser"),J.S(row,"proxyPassword"));
+        return new System.Net.Http.HttpClient(new System.Net.Http.SocketsHttpHandler {
+            Proxy=proxy, UseProxy=true, AllowAutoRedirect=false, AutomaticDecompression=System.Net.DecompressionMethods.All
+        }) {Timeout=TimeSpan.FromMinutes(6),MaxResponseContentBufferSize=16*1024*1024};
     }
 
     public static void Remove(string id)

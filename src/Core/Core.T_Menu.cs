@@ -20,7 +20,12 @@ internal static partial class Core
         clearTimeout(menuWatch);
         if (menuSend != null && menuWin != null && !menuWin.IsDisposed) menuWin.OffLoaded(menuSend);
         menuSend = null;
-        if (menuWin != null && !menuWin.IsDisposed && menuWin.Visible) menuWin.Hide();
+        if (menuWin != null && !menuWin.IsDisposed && menuWin.Visible) {
+            // 菜单主动收起时归还焦点。用户已经切到其他应用时不抢前台。
+            if (r != null && W.GetForegroundWindow() == menuWin.Handle && hostHwnd != 0 && !W.IsIconic(hostHwnd))
+                W.SetForegroundWindow(hostHwnd);
+            menuWin.Hide();
+        }
         r?.TrySetResult(v);
     }
 
@@ -68,7 +73,7 @@ internal static partial class Core
         double x = at.x - PAD + 2 * dpr, y = at.y - PAD + 2 * dpr;
         if (x + w > wa.Right) x = Math.Max(wa.X, at.x - w + PAD);           // 右边放不下：往左翻
         if (y + hgt > wa.Bottom) y = Math.Max(wa.Y, wa.Bottom - hgt);       // 下面放不下：往上挪
-        W.SetWindowPos(menuWin.Handle, 0 /* HWND_TOP */, R(x), R(y), w, hgt, W.SWP.NOACTIVATE);
+        W.SetWindowPos(menuWin.Handle, 0 /* HWND_TOP */, R(x), R(y), w, hgt, W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER);
         // 不能透明：四周留给阴影的地方裁掉，只留圆角的菜单
         if (J.Get(sz, "r") is JsonArray r && r.Count == 4)
         {

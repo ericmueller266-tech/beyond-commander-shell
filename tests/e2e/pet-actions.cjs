@@ -56,6 +56,23 @@ const ui=path.resolve(process.argv[2]);
     assert.deepEqual(await page.evaluate(()=>window.savedKeys.map(k=>[k.provider,k.key])),[['openai','sk-test']]);
     assert.equal(await page.getByLabel('AI 动作密钥').count(),0,'saved key: no key field any more');
     await page.getByText('使用指挥舱里保存的 OpenAI 密钥（•••• test）').waitFor();
+    await page.getByLabel('空闲时全屏漫游').check();
+    await page.getByLabel('待机',{exact:true}).selectOption('12');
+    await page.getByLabel('拖动',{exact:true}).selectOption('13');
+    const [download]=await Promise.all([
+      page.waitForEvent('download'),page.getByRole('button',{name:'导出桌宠和动作'}).click()
+    ]);
+    const packed=fs.readFileSync(await download.path());
+    assert(!packed.includes(Buffer.from('sk-test')));
+    const imported=await page.evaluate(async base64=>{
+      const bytes=Uint8Array.from(atob(base64),c=>c.charCodeAt(0));
+      const asset=await PetLibrary.pack(new File([bytes],'pet.zip'));
+      return asset.behavior;
+    },packed.toString('base64'));
+    assert.equal(imported.roam,true);
+    assert.equal(imported.idle,12);
+    assert.equal(imported.drag,13);
+    assert(imported.actions.some(a=>a.label==='抱着爱心转圈' && a.row===13));
     const made=await page.locator('.pet-menu-row').evaluateAll(list=>list.slice(-2).map(r=>[r.querySelector('input').value,r.querySelector('select').value,r.querySelectorAll('select option').length]));
     assert.deepEqual(made,[['转圈','12',14],['抱着爱心转圈','13',14]],'new rows 13 and 14 picked for the new actions');
     for(let i=0;i<2;i++)await page.locator('.pet-menu-row').last().getByRole('button',{name:'删除'}).click();

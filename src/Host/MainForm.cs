@@ -353,10 +353,16 @@ internal sealed class MainForm : Form
     [DllImport("wtsapi32.dll")] static extern bool WTSRegisterSessionNotification(nint hwnd, int flags);
     [DllImport("wtsapi32.dll")] static extern bool WTSUnRegisterSessionNotification(nint hwnd);
 
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(nint window, int attribute, ref uint value, int size);
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
         try { WTSRegisterSessionNotification(Handle, 0); } catch { }
+        // Windows 11 DWMWA_BORDER_COLOR = DWMWA_COLOR_NONE。旧版系统忽略不支持的属性。
+        uint noBorder = 0xfffffffe;
+        DwmSetWindowAttribute(Handle, 34, ref noBorder, sizeof(uint));
         // 让系统重新按新的边框算一次
         W.SetWindowPos(Handle, 0, 0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOZORDER | W.SWP.FRAMECHANGED | W.SWP.NOACTIVATE);
     }

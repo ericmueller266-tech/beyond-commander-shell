@@ -30,7 +30,8 @@ internal static partial class Core
             req.Content.Headers.ContentType = new MediaTypeHeaderValue(headers != null && headers.TryGetValue("Content-Type", out var ctv) ? ctv.Split(';')[0] : "application/json");
         }
         // R67 C#：走系统代理的请求，代理是在发请求的线程上同步查的（开着“自动检测代理设置”时可能要几秒）：放到后台线程发，界面线程不等
-        using var res = net ? await Task.Run(() => httpNet.SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token))
+        using var routed = net ? AiKeys.ProxyFor(req) : null;
+        using var res = net ? await Task.Run(() => (routed ?? httpNet).SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token))
                             : await httpLocal.SendAsync(req, HttpCompletionOption.ResponseContentRead, cts.Token);
         string text = await res.Content.ReadAsStringAsync(cts.Token);
         return new HttpRes { status = (int)res.StatusCode, ok = res.IsSuccessStatusCode, body = text, url = res.RequestMessage?.RequestUri?.ToString() ?? url };

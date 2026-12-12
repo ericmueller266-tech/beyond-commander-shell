@@ -218,6 +218,9 @@ internal static partial class Core
             JsonNode v = null;
             switch (op)
             {
+                case "petTyping":
+                    if(page.chat && !page.green && page.ctx==ctx)desktopPet?.AddTyping((int)J.N0(d,"count"));
+                    return;
                 case "hello":
                     page.chat = true; page.helloAt = Now; page.origin = J.Str(J.Get(d, "url")) ?? "";
                     return;
@@ -435,7 +438,8 @@ internal static partial class Core
             foreach (var (k, val) in contentHeaders) req.Content.Headers.TryAddWithoutValidation(k, val);
         }
         bool follow = (J.Str(J.Get(d, "redirect")) ?? "follow") == "follow";
-        var client = loopback ? patchHttpLocal : follow ? patchHttpNet : patchHttpNetNoRedirect;
+        using var proxyClient = AiKeys.ProxyFor(req);
+        var client = proxyClient ?? (loopback ? patchHttpLocal : follow ? patchHttpNet : patchHttpNetNoRedirect);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(125));
         // 走系统代理的请求：查代理设置可能卡几秒，放到后台线程
         using var res = await Task.Run(() => client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token));

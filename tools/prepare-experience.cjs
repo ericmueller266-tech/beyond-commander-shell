@@ -1,0 +1,110 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path');
+module.exports=function prepare(directory){
+  function modify(file,pairs){
+    const p=path.join(directory,file);
+    let s=fs.readFileSync(p,'utf8').replace(/\r\n/g,'\n');
+    for(const [a,b] of pairs){
+      if(!s.includes(a))throw Error(file+' missing anchor '+a);
+      s=s.replace(a,b);
+    }
+    new (require('node:vm').Script)(s,{filename:file});
+    fs.writeFileSync(p,s);
+  }
+  fs.appendFileSync(path.join(directory,'ui/glass.css'),`
+:root { --rim: 2px; }
+body:not(.win-max):not(.no-round):not(.menu-window)::before {
+  background:linear-gradient(135deg,var(--g-a2),var(--g-a1)); opacity:.34;
+}
+body:not(.win-max):not(.no-round):not(.menu-window)::after,
+body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; }
+.pet-ai textarea { box-sizing:border-box; width:100%; padding:9px; resize:vertical; color:inherit; background:var(--reading-surface); border:1px solid var(--g-edge-2); border-radius:8px; }
+`);
+  modify('patch/inject/bt-runtime.js',[
+    ["if (any) post({ id: 0, op: 'hello'",`if(any && TOP && !globalThis.__petCountInstalled){
+    globalThis.__petCountInstalled=true;
+    let count=0,timer;
+    const record=e=>{
+      const el=e.target;
+      if(!e.isTrusted||!document.hasFocus()||!el?.matches?.('textarea,[contenteditable=true],[contenteditable=""]')||
+         el.closest('[autocomplete="one-time-code"],[autocomplete*="password"],[aria-secret=true]'))return;
+      if(e.type==='input'&&(e.isComposing||e.inputType!=='insertText'))return;
+      if(!e.data)return;
+      count=Math.min(500,count+Array.from(e.data).length);
+      if(!timer)timer=setTimeout(()=>{post({id:0,op:'petTyping',data:{count}});count=0;timer=null;},1500);
+    };
+    document.addEventListener('input',record,true);
+    document.addEventListener('compositionend',record,true);
+  }
+  if (any) post({ id: 0, op: 'hello'`]
+  ]);
+  modify('ui/app.js',[
+    ["const action = await ctxMenu(tab.pinId ? [",`const downloads=[{id:'neat',label:'Neat 下载器官网'},{id:'neatExtension',label:'安装 Neat 浏览器扩展…'}];
+  const structure={id:'structure',label:'导出当前页面结构（不含正文）',enabled:tab.id===navState?.active};
+  const action = await ctxMenu(tab.pinId ? [structure,...downloads,`],
+    ["[{id:'pin',label:'固定标签页'}]", "[structure,...downloads,{id:'pin',label:'固定标签页'}]"],
+    ["if (action==='moveLeft')",`if(action==='neat'||action==='neatExtension')return request(action);
+  if(action==='structure'){
+    const data=await request('structure');
+    if(typeof data!=='string'||!data.startsWith('{'))return status('无法导出，请选中已加载的网页重试');
+    const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+    const a=document.createElement('a');a.download='页面结构.json';a.href=url;a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);return;
+  }
+  if (action==='moveLeft')`]
+  ]);
+  modify('patch/contentscript/wbx-translate.js',[
+    ['const EXTRA_TEXT = \'gv-text-message-item .content,',`const EXTRA_TEXT = 'gv-text-message-item .text,gv-message-item .message-text,gv-text-message-item .content,`],
+    ['if (!(el.closest(EXTRA_ROW) || inGeneric)) return false;',`if (!(el.closest(EXTRA_ROW) || inGeneric)) return false;
+            if(location.hostname==='voice.google.com'){
+                const row=el.closest('gv-text-message-item,gv-message-item');
+                if(!row || el===row || el.closest('time,button,[role="button"],[hidden],.cdk-visually-hidden,.visually-hidden,.sr-only,[class*="attachment" i],[class*="timestamp" i]'))return false;
+                const box=el.getBoundingClientRect();
+                if(box.width<=2 || box.height<=2 || getComputedStyle(el).visibility==='hidden')return false;
+                if(el.querySelector('img,video,audio,time,.cdk-visually-hidden,.sr-only'))return false;
+                if(!el.innerText?.trim())return false;
+            }`]
+  ]);
+  modify('ui/pet-library.js',[
+    ['function portrait(file,key)',"function portrait(file,key,style='')"],
+    ['generatePetPortrait(key.trim(),png)','generatePetPortrait(key.trim(),png,style)'],
+    ["+' · Q版'", "+(style?' · 定制':' · Q版')"]
+  ]);
+  modify('ui/personalize.js',[
+    ['let savedOpenAi=null;',`let customImages=[],activeImage='',description='';
+    try{customImages=(await window.bt.aiKeys?.()||[]).filter(k=>k.provider==='custom'&&k.apiFormat==='chat');}catch{}
+    let savedOpenAi=null;`],
+    ["const secret=el('input'",`const providerChoice=el('select',{'aria-label':'桌宠图像服务'},
+        el('option',{value:'',text:'OpenAI'}),
+        ...customImages.map(k=>el('option',{value:'@saved:'+k.id,text:k.name+' · '+k.model+' · '+k.baseUrl})));
+      providerChoice.value=activeImage;
+      const effect=el('textarea',{maxlength:600,rows:3,placeholder:'效果描述，例如水彩写实、自然比例、待机时收起翅膀。留空使用默认 Q 版。','aria-label':'桌宠效果描述'});
+      effect.value=description;effect.oninput=()=>description=effect.value;
+      providerChoice.onchange=()=>{activeImage=providerChoice.value;draw();};
+      const secret=el('input'`],
+    ["const reference=el('input'",`secret.hidden=!!activeImage;
+      const reference=el('input'`],
+    ['!secret.value.trim()&&!savedOpenAi','!activeImage&&!secret.value.trim()&&!savedOpenAi'],
+    ["PetLibrary.portrait(file,'')","PetLibrary.portrait(file,activeImage,description.trim())"],
+    ["const aiKey=savedOpenAi?null:", "const aiKey=(savedOpenAi||activeImage)?null:"],
+    ['正在生成 Q 版形象','正在生成桌宠形象'],
+    ['用 AI 按照片重绘 Q 版形象','AI 定制形象与风格'],
+    ['点击上传后，照片将发送给 OpenAI','照片和动作参考图将发给所选服务。可在首页 AI 密钥添加自定义兼容接口（需支持 /images/edits 和透明 PNG），生成费用'],
+    ["el('div',{class:'appearance-actions'},secret,reference", "effect,el('div',{class:'appearance-actions'},secret,reference"],
+    ['petMenuEditor(),ai,', "el('label',{class:'field'},'图像与动作服务',providerChoice),petMenuEditor(),ai,"],
+    ["importPet('导入宠物包','pack','.zip'),",`importPet('导入宠物包','pack','.zip'),btn('导出桌宠和动作',async()=>{
+                try{
+                  const asset=selectedAsset;
+                  if(!asset?.png)throw Error('请先选择桌宠');
+                  const image=new Image();image.src=asset.png;await image.decode();
+                  const atlas=document.createElement('canvas');atlas.width=1536;atlas.height=image.height*2;
+                  const ctx=atlas.getContext('2d');ctx.imageSmoothingEnabled=false;ctx.drawImage(image,0,0,atlas.width,atlas.height);
+                  const png=await new Promise(resolve=>atlas.toBlob(resolve,'image/png'));
+                  const meta={displayName:asset.name||draft.name,spritesheetPath:'spritesheet.png',...PetLibrary.cleanBehavior(asset.behavior,image.height/104)};
+                  const zip=fflate.zipSync({'pet.json':new TextEncoder().encode(JSON.stringify(meta)),'spritesheet.png':new Uint8Array(await png.arrayBuffer())},{level:0});
+                  const url=URL.createObjectURL(new Blob([zip],{type:'application/zip'}));
+                  const a=document.createElement('a');a.download='桌宠.zip';a.href=url;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+                }catch(e){feedback.textContent='导出失败：'+e.message;}
+              }),`]
+  ]);
+};

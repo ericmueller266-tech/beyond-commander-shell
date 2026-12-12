@@ -77,7 +77,7 @@ internal static partial class Core
                 if (prev != 0 && (W.ExStyle(prev) & WS_EX_TOPMOST) == 0) after = prev;
             }
             bool positioned = timedNative(phase + " position", () => W.SetWindowPos(h, after, origin.x, origin.y,
-                rect.right - rect.left, rect.bottom - rect.top, W.SWP.NOACTIVATE | W.SWP.FRAMECHANGED));
+                rect.right - rect.left, rect.bottom - rect.top, W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER | W.SWP.FRAMECHANGED));
             if (!positioned || !t.OwnsWindow) return false;
             long mode = W.Style(h) & (WS_CHILD | WS_POPUP);
             applied = up ? mode == WS_POPUP && W.GetWindow(h, W.GW_OWNER) == hostHwnd && (W.ExStyle(h) & WS_EX_APPWINDOW) == 0
@@ -143,7 +143,7 @@ internal static partial class Core
         var r = frame ?? physicalRect(); if (r == null) return;
         var f = embedFrame(t, r); var o = new W.POINT(); W.ClientToScreen(hostHwnd, ref o);
         if (topInset(t) != 0) topClip(t, f.w, f.h, topInset(t));
-        W.SetWindowPos(t.hwnd, 0, f.x + o.x, f.y + o.y, Math.Max(50, f.w), Math.Max(50, f.h), W.SWP.NOZORDER | W.SWP.NOACTIVATE | W.SWP.ASYNC);
+        W.SetWindowPos(t.hwnd, 0, f.x + o.x, f.y + o.y, Math.Max(50, f.w), Math.Max(50, f.h), W.SWP.NOZORDER | W.SWP.NOOWNERZORDER | W.SWP.NOACTIVATE | W.SWP.ASYNC);
         t.liftExpectR = new Rc(f.x + o.x, f.y + o.y, Math.Max(50, f.w), Math.Max(50, f.h));
     }
 
@@ -247,8 +247,13 @@ internal static partial class Core
             if (W.IsWindowVisible(t.hwnd) && !t.liftBusy)
             {
                 string url = grabCover();
-                if (url != null) { Js.Fire(showCover(url)); W.ShowWindow(t.hwnd, W.SW.HIDE); t.gestureHidden = true; }
-                if (t.lifted) lowerNow(t, "gesture");
+                // 先挂回子窗口，避免隐藏前台独立窗口时系统激活其他程序。
+                if (lowerNow(t, "gesture") && url != null && t.OwnsWindow)
+                {
+                    Js.Fire(showCover(url));
+                    W.ShowWindow(t.hwnd, W.SW.HIDE);
+                    t.gestureHidden = true;
+                }
             }
         }
         // R59h：只认松手：鼠标左键放开、系统报移动结束

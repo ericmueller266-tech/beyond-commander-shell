@@ -116,6 +116,8 @@ internal static partial class Core
         var args = ordinary ? new List<string> { $"--user-data-dir={dir}", "--profile-directory=" + lastProfileDir(dir) }.Concat(opts.quiet ? new[] { "--start-minimized" } : Array.Empty<string>()).ToList() : new List<string>();
         if (!ordinary)
         {
+            args.Add("--enable-features=ParallelDownloading");
+            args.Add("--disable-features=Translate");
             if (opts.quiet) args.Add("--start-minimized");
             args.AddRange(new[]
             {

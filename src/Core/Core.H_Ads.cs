@@ -110,7 +110,7 @@ internal static partial class Core
             if (opts.quiet) launchArgs.Add("--start-minimized");
             // R80：补丁由指挥舱直接注入网页。只有旧扩展里的数据还没搬过来的环境，这一次还带上扩展（搬完就不再带）
             if (!patchMigrated(key)) foreach (var a in new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}", "--silent-debugger-extension-api" }) launchArgs.Add(a);
-            foreach (var a in new[] { "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }) launchArgs.Add(a);
+            foreach (var a in new[] { "--enable-features=ParallelDownloading", "--disable-features=Translate", "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }) launchArgs.Add(a);
             var data = await ads("/api/v1/browser/start", Q(("user_id", userId), ("headless", "0"), ("ip_tab", "0" /* 不打开 IP 检测页 */), ("launch_args", launchArgs)));
             int port = (int)J.N0(data, "debug_port");
             var pend = new Tab { type = "ads", name = name, key = key, userId = userId, pid = 0, port = port, deadline = Now + 60000, nextScan = 0, quiet = opts.quiet, selectionEpoch = intent.epoch, launchIntent = intent };

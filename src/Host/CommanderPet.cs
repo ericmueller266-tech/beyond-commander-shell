@@ -12,6 +12,7 @@ internal sealed class CommanderPet : Form
         public double X { get; set; } = .92;
         public double Y { get; set; } = .76;
         public bool Left { get; set; }
+        public long Typed { get; set; }
         public int Food { get; set; } = 66;
         public int Energy { get; set; } = 80;
         public bool Sleeping { get; set; }
@@ -38,7 +39,75 @@ internal sealed class CommanderPet : Form
     PetSurface surface;
     string nickname = "", speech = "", motion = "";
     long actionUntil, speechUntil, nextGreeting;
-    int bodySize, phase, lastUnread;
+    int bodySize, phase, lastUnread, idleRow, dragRow=-1;
+    bool roam,walking,dirty;
+    long flightStart;
+    Point home;
+    FlameWindow flame;
+
+    // 独立小面积透明层：火焰可以超出宠物图集，不拦截鼠标，也不创建全屏位图。
+    sealed class FlameWindow:Form
+    {
+        readonly PetSurface pixels;
+        protected override bool ShowWithoutActivation=>true;
+        protected override CreateParams CreateParams { get {var cp=base.CreateParams;cp.ExStyle|=0x080800a0;return cp;} }
+        public FlameWindow(Form owner)
+        {
+            FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
+            Owner=owner;AutoScaleMode=AutoScaleMode.None;ClientSize=new Size(280,96);
+            pixels=new PetSurface(ClientSize);
+        }
+        public void Draw(Point mouth,bool left,int tick)
+        {
+            Location=new Point(mouth.X-(left?280:0),mouth.Y-48);
+            if(!Visible)Show();
+            pixels.Paint(Handle,g=>{
+                g.SmoothingMode=SmoothingMode.AntiAlias;
+                if(left){g.TranslateTransform(280,0);g.ScaleTransform(-1,1);}
+                for(int i=30;i>=0;i--){
+                    float r=5+i*.82f,x=i*8,y=48+(float)Math.Sin(tick*.6-i*.35)*i*.36f;
+                    using var outer=new SolidBrush(Color.FromArgb(158-i*4,255,75+i*3,10));
+                    g.FillEllipse(outer,x-r,y-r,2*r,2*r);
+                    if(i<23)g.FillEllipse(Brushes.Gold,x-r*.5f,y-r*.5f,r,r);
+                }
+            });
+        }
+        protected override void Dispose(bool disposing){if(disposing)pixels?.Dispose();base.Dispose(disposing);}
+    }
+    void Fly()
+    {
+        if(flightStart==0)return;
+        double u=(Now-flightStart)/8000d;
+        if(u>=1){Location=home;flightStart=0;return;}
+        var area=Screen.FromControl(cockpit).WorkingArea;
+        double theta=u*Math.Tau,weight=Math.Min(1,Math.Min(u,1-u)*6);
+        double x=area.X+Math.Max(0,area.Width-Width)*(.5-.48*Math.Cos(theta));
+        double y=area.Y+Math.Max(0,area.Height-Height)*(.5-.48*Math.Sin(theta));
+        Location=new Point((int)(home.X+(x-home.X)*weight),(int)(home.Y+(y-home.Y)*weight));
+    }
+    Point destination;
+    long nextWalk=Now+15000,nextSave;
+    int Stage => memory.Typed>=20000?3:memory.Typed>=5000?2:memory.Typed>=1000?1:0;
+    internal void AddTyping(int count)
+    {
+        if(suspended||disposed||!Visible||count<1||count>500)return;
+        memory.Typed=Math.Clamp(memory.Typed,0,1_000_000_000)+count;
+        dirty=true;
+    }
+    void Wander(bool background)
+    {
+        if(!roam||background||pressed||menuOpen||memory.Sleeping||Now<actionUntil)return;
+        if(!walking){
+            if(Now<nextWalk||Now<speechUntil||Bounds.Contains(Cursor.Position))return;
+            var area=Screen.FromControl(cockpit).WorkingArea;
+            destination=new Point(area.Left+dice.Next(Math.Max(1,area.Width-Width)),area.Top+dice.Next(Math.Max(1,area.Height-Height)));
+            walking=true;
+        }
+        int dx=destination.X-Left,dy=destination.Y-Top;
+        double distance=Math.Sqrt((double)dx*dx+(double)dy*dy);
+        if(distance<9){walking=false;nextWalk=Now+dice.Next(15000,35000);return;}
+        Location=new Point(Left+(int)Math.Round(dx*9/distance),Top+(int)Math.Round(dy*9/distance));
+    }
     bool suspended, pressed, dragged, quiet, disposed;
     Point down, origin;
     static long Now => Environment.TickCount64;
@@ -97,6 +166,10 @@ internal sealed class CommanderPet : Form
         custom.Clear();menuOrder=new();clickAction="pat";
         JsonNode doc=null;
         try{doc=string.IsNullOrWhiteSpace(json)?null:JsonNode.Parse(json);}catch(System.Text.Json.JsonException){}
+        roam=doc?["roam"] is JsonValue flag && flag.TryGetValue(out bool on) && on;
+        idleRow=Math.Clamp(Int(doc?["idle"],0),0,15);
+        dragRow=Math.Clamp(Int(doc?["drag"],-1),-1,15);
+        walking=false;
         if(doc?["actions"] is JsonArray list)foreach(var item in list.Take(24)){
             if(item is not JsonObject a)continue;
             string id=Text(a["id"],32);
@@ -140,7 +213,7 @@ internal sealed class CommanderPet : Form
     {
         if(menuOpen || showMenu==null)return;
         Age();
-        var items=new JsonArray{ new JsonObject{["id"]="",["label"]=nickname,["hint"]=$"饱腹 {memory.Food} · 精力 {memory.Energy}",["enabled"]=false}, new JsonObject{["sep"]=true} };
+        var items=new JsonArray{ new JsonObject{["id"]="",["label"]=nickname,["hint"]=$"饱腹 {memory.Food} · 精力 {memory.Energy} · {memory.Typed} 字",["enabled"]=false}, new JsonObject{["sep"]=true} };
         foreach(var id in menuOrder){
             if(id=="-"){items.Add(new JsonObject{["sep"]=true});continue;}
             bool wake=id=="rest" && memory.Sleeping;
@@ -164,7 +237,7 @@ internal sealed class CommanderPet : Form
     void Follow(object sender,EventArgs e)
     {
         if(bodySize==0 || suspended || !cockpit.Visible || cockpit.WindowState==FormWindowState.Minimized){
-            timer.Stop();Hide();return;
+            flightStart=0;flame?.Hide();timer.Stop();Hide();return;
         }
         double dpi=cockpit.DeviceDpi/96d;
         Size=new Size((int)Math.Round(190*dpi),(int)Math.Round((bodySize+56)*dpi));
@@ -206,6 +279,9 @@ internal sealed class CommanderPet : Form
         if(!BuiltIn.Contains(action)){
             if(!custom.TryGetValue(action,out var a))return;
             memory.Food=Math.Clamp(memory.Food+a.Food,0,100);memory.Energy=Math.Clamp(memory.Energy+a.Energy,0,100);
+            if(a.Label.Contains("绕屏")||a.Label.Contains("全屏飞")||a.Label.Contains("绕着全屏")){
+                home=Location;flightStart=Now;walking=false;
+            }
             Say("x:"+a.Id,a.Say.Length>0?a.Say[dice.Next(a.Say.Length)]:"",a.Seconds);Save();return;
         }
         if(action=="rest"){memory.Sleeping=!memory.Sleeping;Say("rest",memory.Sleeping?Line("rest","呼噜……陪我安静一会儿。"):"醒啦，伸个懒腰！");}
@@ -241,7 +317,12 @@ internal sealed class CommanderPet : Form
         lastUnread=count;
         nint fg=W.GetForegroundWindow();
         bool background=fg!=cockpit.Handle && fg!=page && !menuOpen;
-        timer.Interval=Now<actionUntil || pressed ? 120 : background ? 950 :
+        if(dirty && Now>=nextSave){Save();dirty=false;nextSave=Now+30000;}
+        if(flightStart!=0){
+            if(background||menuOpen||pressed){flightStart=0;Location=home;}
+            else Fly();
+        }else Wander(background);
+        timer.Interval=flightStart!=0 ? 40 : walking&&!background&&!pressed&&!menuOpen&&!memory.Sleeping ? 50 : Now<actionUntil || pressed ? 120 : background ? 950 :
             memory.Sleeping ? 650 : skin!=null ? 180 : 700;
         RenderPet();
     }
@@ -256,14 +337,14 @@ internal sealed class CommanderPet : Form
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);if(e.Button!=MouseButtons.Left)return;
-        pressed=true;dragged=false;down=Cursor.Position;origin=Location;Capture=true;
+        flightStart=0;walking=false;nextWalk=Now+20000;pressed=true;dragged=false;down=Cursor.Position;origin=Location;Capture=true;
     }
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);if(!pressed)return;
         Point p=Cursor.Position;int dx=p.X-down.X,dy=p.Y-down.Y;
         if(!dragged && Math.Abs(dx)<SystemInformation.DragSize.Width/2 && Math.Abs(dy)<SystemInformation.DragSize.Height/2)return;
-        dragged=true;var area=cockpit.RectangleToScreen(cockpit.ClientRectangle);
+        dragged=true;var area=roam?Screen.FromControl(cockpit).WorkingArea:cockpit.RectangleToScreen(cockpit.ClientRectangle);
         int w=Math.Max(0,area.Width-Width), h=Math.Max(0,area.Height-Height);
         int x=Math.Clamp(origin.X+dx-area.X,0,w), y=Math.Clamp(origin.Y+dy-area.Y,0,h);
         Location=new Point(area.X+x,area.Y+y);memory.X=w>0?(double)x/w:0;memory.Y=h>0?(double)y/h:0;
@@ -283,6 +364,12 @@ internal sealed class CommanderPet : Form
         try {
             if(surface==null || surface.Size!=ClientSize){surface?.Dispose();surface=null;surface=new PetSurface(ClientSize);}
             LastFramePresented=surface.Paint(Handle, DrawPet);
+            if(Now<actionUntil && motion.StartsWith("x:") && custom.TryGetValue(motion[2..],out var skill) && skill.Label.Contains("喷火")){
+                flame??=new FlameWindow(this);
+                var zone=Screen.FromControl(cockpit).WorkingArea;
+                bool left=Left+Width/2>zone.Left+zone.Width/2;
+                flame.Draw(new Point(Left+Width/2+(left?-1:1)*bodySize/4,Top+Height*2/3),left,phase);
+            }else flame?.Hide();
         }catch(Exception e) when(e is System.ComponentModel.Win32Exception or System.Runtime.InteropServices.ExternalException or ArgumentException){
             LastFramePresented=false;Log.Write("pet surface",e.Message);
         }
@@ -303,13 +390,14 @@ internal sealed class CommanderPet : Form
         }
         bool active=Now<actionUntil,play=active&&motion=="play";
         float jump=play?(float)Math.Abs(Math.Sin(phase*.65))*9:active&&motion=="feed"?phase%2*2:0;
-        g.TranslateTransform((190-bodySize)/2f,51-jump);g.ScaleTransform(bodySize/100f,bodySize/100f);
+        float grown=bodySize*(1+Stage*.05f);
+        g.TranslateTransform((190-grown)/2f,51-jump-(grown-bodySize));g.ScaleTransform(grown/100f,grown/100f);
         if(skin!=null){
             int rows = skin.Height/104;
             int Built(string id,int row) => custom.TryGetValue(id,out var o) && o.Row>=0 ? o.Row : row;
-            int row = dragged && pressed ? (Cursor.Position.X < down.X ? 2 : 1) : memory.Sleeping ? Built("rest",6) :
+            int row = dragged && pressed ? (dragRow>=0?dragRow:Cursor.Position.X < down.X ? 2 : 1) : memory.Sleeping ? Built("rest",6) :
                 active ? motion switch { "play" => Built("play",4), "pat" => Built("pat",3), "feed" => Built("feed",8), "notice" or "hello" => 3,
-                    _ when motion.StartsWith("x:",StringComparison.Ordinal) && custom.TryGetValue(motion[2..],out var c) => c.Row, _ => 0 } : 0;
+                    _ when motion.StartsWith("x:",StringComparison.Ordinal) && custom.TryGetValue(motion[2..],out var c) => c.Row, _ => 0 } : walking ? (destination.X<Left?2:1) : idleRow;
             if(row>=rows)row=0;
             int column = phase % 8;
             if(row==0 && skin.Height==1144 && !pressed){
@@ -324,6 +412,12 @@ internal sealed class CommanderPet : Form
             g.InterpolationMode=InterpolationMode.HighQualityBicubic;
             g.DrawImage(skin, new Rectangle(4,0,92,100), new Rectangle(column*96,row*104,96,104), GraphicsUnit.Pixel);
         }else DrawCat(g,memory.Sleeping,active&&motion=="pat",phase);
+        if(Stage>0){
+            using var gold=new SolidBrush(Stage==1?Color.SandyBrown:Stage==2?Color.Silver:Color.Gold);
+            g.FillPolygon(gold,new Point[]{new(34,5),new(30,-9),new(41,-3),new(48,-15),new(56,-3),new(66,-9),new(62,5)});
+            if(Stage>=2)g.FillEllipse(Brushes.DeepSkyBlue,45,-5,6,6);
+            if(Stage==3){g.FillEllipse(Brushes.Gold,17,11,6,6);g.FillEllipse(Brushes.Gold,77,5,5,5);}
+        }
         if(play){using var ball=new SolidBrush(Color.Coral);g.FillEllipse(ball,80,77+phase%3,15,15);}
         if(active && motion=="feed"){using var snack=new SolidBrush(Color.FromArgb(90,177,198));g.FillEllipse(snack,64,52+phase%3,17,9);g.FillPolygon(snack,new Point[]{new(78,56),new(86,51),new(85,61)});}
         if(active && motion=="pat"){using var heart=new SolidBrush(Color.FromArgb(232,103,132));g.FillEllipse(heart,70,7,8,8);g.FillEllipse(heart,77,7,8,8);g.FillPolygon(heart,new Point[]{new(70,12),new(85,12),new(78,21)});}
@@ -350,9 +444,10 @@ internal sealed class CommanderPet : Form
     protected override void Dispose(bool disposing)
     {
         if(disposing && !disposed){
+            if(dirty)Save();
             disposed=true;
             cockpit.LocationChanged-=Follow;cockpit.SizeChanged-=Follow;cockpit.VisibleChanged-=Follow;cockpit.DpiChanged-=DpiChangedWithOwner;
-            timer.Dispose();skin?.Dispose();surface?.Dispose();
+            flame?.Dispose();timer.Dispose();skin?.Dispose();surface?.Dispose();
         }
         base.Dispose(disposing);
     }
