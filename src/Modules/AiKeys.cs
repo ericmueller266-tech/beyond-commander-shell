@@ -80,6 +80,7 @@ internal static class AiKeys
     {
         id = J.S(r, "id"), provider = J.S(r, "provider"), name = J.S(r, "name"), model = J.S(r, "model"),
         proxyHost = J.S(r,"proxyHost"), proxyPort = J.S(r,"proxyPort"), proxyUser = J.S(r,"proxyUser"),
+        quotaPath=J.S(r,"quotaPath"), quotaField=J.S(r,"quotaField"), quotaUnit=J.S(r,"quotaUnit"),
         hasProxyPassword = J.S(r,"proxyPassword") != "",
         baseUrl = J.S(r, "baseUrl"), apiFormat = J.S(r, "apiFormat"), mask = Mask(J.S(r, "key")),
     }).ToList();
@@ -123,6 +124,7 @@ internal static class AiKeys
             string baseUrl = J.S(input, "baseUrl").Trim();
             AiScan.CustomEndpoint(baseUrl, format, model, "auto");   // 地址不对会抛出说明
             record["apiFormat"] = format; record["baseUrl"] = baseUrl;
+            AiBalance.Configure(record,input);
         }
         string host = J.S(input,"proxyHost").Trim().Trim('[',']');
         if (host != "")
@@ -158,7 +160,11 @@ internal static class AiKeys
         var matches=All().Where(r=>keys.Contains(J.S(r,"key"))).ToList();
         if(!matches.Any(r=>J.S(r,"proxyHost")!=""))return null;
         if(matches.Count!=1)throw new InvalidOperationException("多个记录使用相同的代理密钥，请合并重复记录");
-        var row=matches[0];
+        return ChannelProxy(matches[0]);
+    }
+    internal static System.Net.Http.HttpClient ChannelProxy(JsonObject row)
+    {
+        if(J.S(row,"proxyHost")=="")return null;
         var proxy=new System.Net.WebProxy(new UriBuilder("socks5",J.S(row,"proxyHost"),int.Parse(J.S(row,"proxyPort"))).Uri);
         if(J.S(row,"proxyUser")!="") proxy.Credentials=new System.Net.NetworkCredential(J.S(row,"proxyUser"),J.S(row,"proxyPassword"));
         return new System.Net.Http.HttpClient(new System.Net.Http.SocketsHttpHandler {

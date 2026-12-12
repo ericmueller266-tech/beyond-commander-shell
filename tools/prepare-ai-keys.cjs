@@ -16,6 +16,34 @@ function aiKeysChip() {
   if (aiKeyCount === null) api.aiKeys().then(list => { aiKeyCount = (list || []).length; if (S) render(S); }).catch(() => {});
   return chip;
 }
+function aiQuotaRow(k){
+  const row=el('div',{class:'ai-quota'});
+  const supported=['deepseek','openrouter','venice'].includes(k.provider)||(k.provider==='custom'&&k.quotaPath);
+  if(!supported){
+    row.classList.add('muted');
+    row.textContent=k.provider==='custom'?'额度未配置 · 修改中可设置查询接口':'暂无余额查询 · 请到服务商后台查看';
+    return row;
+  }
+  const info=el('div',{'aria-live':'polite'}),value=el('strong'),time=el('span');
+  info.append(value,time);
+  const paint=error=>{
+    const last=aiQuotas.get(k.id);
+    value.textContent=error||last?.text||'尚未查询额度';
+    time.textContent=last?(error?'上次成功 · '+last.text+' · ':'更新于 ')+last.at:'';
+  };
+  const refresh=btn('刷新额度',async()=>{
+    if(refresh.disabled)return;
+    refresh.disabled=true;refresh.textContent='查询中…';
+    try{
+      const result=await api.aiBalance(k.id);
+      if(!row.isConnected)return;
+      if(result?.text)aiQuotas.set(k.id,{text:result.text,at:new Date().toLocaleString('zh-CN',{hour12:false})});
+      paint(result?.text?'':result?.error||'查询失败，请稍后重试');
+    }catch{paint('查询失败，请稍后重试');}
+    finally{refresh.disabled=false;refresh.textContent='刷新额度';}
+  });
+  paint();row.append(info,refresh);return row;
+}
 async function aiKeysPanel(note) {
   let list = [];
   try {
@@ -33,7 +61,7 @@ async function aiKeysPanel(note) {
   const rows = list.length ? list.map(k => el('div', { class: 'setrow ai-key-row' },
       el('b', { text: (k.provider === 'custom' ? '自定义' : label(k.provider)) + ' · ' + k.name }),
       el('div', { class: 'btn-row' }, btn('修改', () => closeModal({ edit: k })), btn('删除', () => closeModal({ remove: k }))),
-      el('small', { text: k.mask + (k.model ? ' · 模型 ' + k.model : '') + (k.baseUrl ? ' · ' + k.baseUrl : '') })))
+      el('small', { text: k.mask + (k.model ? ' · 模型 ' + k.model : '') + (k.baseUrl ? ' · ' + k.baseUrl : '') }),aiQuotaRow(k)))
     : [el('p', { class: 'hint', text: '还没有填写 AI 密钥。' })];
   const v = await openModal('AI 密钥', [
     note && note.trim() ? el('p', { class: 'ai-key-note', text: note }) : null,
@@ -44,7 +72,7 @@ async function aiKeysPanel(note) {
   if (!v) return;
   if (v.remove) {
     if (await confirmBox('删除这个密钥？', [el('p', { text: label(v.remove.provider) + ' · ' + v.remove.name + '（' + v.remove.mask + '）。用它翻译的分身会改用自己设置里的密钥；都没有的话翻译会提示填写密钥。' })], '删除', true)) {
-      await api.aiKeyRemove(v.remove.id); return aiKeysPanel('已删除。');
+      await api.aiKeyRemove(v.remove.id); aiQuotas.delete(v.remove.id); return aiKeysPanel('已删除。');
     }
     return aiKeysPanel(' ');
   }
@@ -72,7 +100,14 @@ async function aiKeyEditor(existing) {
     el('div',{class:'ai-key-custom'},host.node,port.node,user.node,password.node),
     el('p',{class:'muted',text:'仅用于此密钥的指挥舱请求。账号和密码可同时留空。'}));
   proxy.open=!!existing?.proxyHost;
-  const customBox = el('div', { class: 'ai-key-custom' }, el('label', { class: 'field' }, el('span', { text: '接口协议' }), format), base.node);
+  const quotaPath=field('查询路径',existing?.quotaPath||'','例如 /user/balance');
+  const quotaField=field('剩余额度字段',existing?.quotaField||'','例如 data.remaining');
+  const quotaUnit=field('额度单位',existing?.quotaUnit||'','例如 USD、次、Token');
+  const quota=el('details',{class:'ai-key-proxy'},el('summary',{text:'额度查询（可选）'}),
+    el('p',{class:'hint',text:'使用本通道密钥向同一站点发送 GET 请求。按服务商文档填写，不要粘贴密钥。三个字段全部留空可关闭。'}),
+    quotaPath.node,el('div',{class:'ai-key-custom'},quotaField.node,quotaUnit.node));
+  quota.open=!!existing?.quotaPath;
+  const customBox = el('div', { class: 'ai-key-custom' }, el('label', { class: 'field' }, el('span', { text: '接口协议' }), format), base.node,quota);
   const error = el('p', { class: 'ai-scan-error', role: 'alert' });
   const paint = () => {
     const p = AI_KEY_PROVIDERS.find(x => x[0] === provider.value);
@@ -89,11 +124,11 @@ async function aiKeyEditor(existing) {
   let result = false;
   const save = async () => {
     error.textContent = '';
-    const record = { proxyHost:host.input.value, proxyPort:port.input.value, proxyUser:user.input.value, proxyPassword:password.input.value, id: existing?.id || '', provider: provider.value, name: name.input.value.trim(), key: key.value.trim(), model: model.input.value.trim(), apiFormat: format.value, baseUrl: base.input.value.trim() };
+    const record = { quotaPath:quotaPath.input.value,quotaUnit:quotaUnit.input.value,quotaField:quotaField.input.value,proxyHost:host.input.value, proxyPort:port.input.value, proxyUser:user.input.value, proxyPassword:password.input.value, id: existing?.id || '', provider: provider.value, name: name.input.value.trim(), key: key.value.trim(), model: model.input.value.trim(), apiFormat: format.value, baseUrl: base.input.value.trim() };
     if(record.provider==='custom'&&!record.name){error.textContent='请填写全局通道名称'; name.input.focus();return;}
     if (!existing && !record.key) { error.textContent = '请粘贴 API Key'; return; }
     let r = null; try { r = await api.aiKeySave(record); } catch {}
-    if (r?.ok) { result = true; closeModal(true); } else error.textContent = r?.error || '没保存上，请重试';
+    if (r?.ok) { aiQuotas.delete(existing?.id||r.id); result = true; closeModal(true); } else error.textContent = r?.error || '没保存上，请重试';
   };
   await openModal(existing ? '修改 AI 密钥' : '添加 AI 密钥', [
     el('label', { class: 'field' }, el('span', { text: 'AI 服务' }), provider), name.node,
@@ -104,7 +139,14 @@ async function aiKeyEditor(existing) {
 
 const CSS = `
 /* AI 密钥 */
-.ai-key-row small { word-break: break-all; }
+.ai-key-row small { word-break: break-all; grid-column:1/-1; }
+.ai-key-row > b {overflow-wrap:anywhere}
+.ai-key-row .ai-quota {grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;background:var(--brass-soft);padding:9px 12px;border-radius:12px;margin-top:7px;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.ai-key-row .ai-quota.muted {padding:0;background:none;font-size:12px;color:var(--g-ink-2,var(--ink-2))}
+.ai-quota strong,.ai-quota span {display:block}
+.ai-quota span {font-size:12px;color:var(--g-ink-2,var(--ink-2))}
+.ai-quota button.btn {font-size:12px;min-height:30px;padding:5px 10px}
+.ai-key-custom details[open] > .field {display:block;margin-top:10px}
 .ai-key-note { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--brass-soft); color: var(--ink); }
 .ai-key-note:empty, .ai-key-note:is([data-blank]) { display: none; }
 .ai-key-custom { display: grid; gap: 12px; }
@@ -125,7 +167,7 @@ module.exports = function prepareAiKeys(ui) {
   for (const a of [chipCall, fnAnchor, noKey]) if (source.split(a).length !== 2) throw Error('AI scan UI changed shape; update tools/prepare-ai-keys.cjs: ' + a.slice(0, 40));
   source = source.replace(chipCall, '    aiKeysChip(), scanChip());')
     .replace(fnAnchor, 'const AI_KEY_PROVIDERS = ' + JSON.stringify(AI_KEY_PROVIDERS) + ';\nlet aiKeyCount = null;\n' +
-      [aiKeysChip, aiKeysPanel, aiKeyEditor].map(f => f.toString()).join('\n') + '\n' + fnAnchor)
+      'const aiQuotas=new Map();\n'+[aiKeysChip, aiQuotaRow, aiKeysPanel, aiKeyEditor].map(f => f.toString()).join('\n') + '\n' + fnAnchor)
     .replace(noKey, "el('p', { class: 'hint', text: '还没找到可用的 AI 密钥。点首页右上角的「AI 密钥」添加一个（OpenAI、Claude、Gemini、DeepSeek 等），所有分身的网页翻译也能一起用。' })],\n      [btn('关闭', () => closeModal(null)), btn('去添加', () => closeModal('keys'), 'primary')]).then(v => { if (v === 'keys') aiKeysPanel(); });");
   fs.writeFileSync(app, source);
   fs.appendFileSync(css, CSS);

@@ -2,6 +2,20 @@ using System.Reflection;
 using System.Text.Json.Nodes;
 var cdp=Assembly.Load("BeyondShell").GetType("BeyondShell.Cdp",true)!;
 var client=Activator.CreateInstance(cdp,(Action<string>)(_=>{}));
+var quotaType=cdp.Assembly.GetType("BeyondShell.AiBalance",true)!;
+object Quota(string method,params object[] args)=>quotaType.GetMethod(method,BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,args)!;
+string ParseQuota(string provider,string json)=> (string)Quota("Parse",new JsonObject{["provider"]=provider,["quotaField"]="data.0.balance",["quotaUnit"]="次"},JsonNode.Parse(json)!);
+if(ParseQuota("deepseek","""{"balance_infos":[{"total_balance":"0.00","currency":"CNY"},{"total_balance":"2.1","currency":"USD"}]}""")!="账户余额 0 CNY · 2.1 USD" ||
+   ParseQuota("openrouter","""{"data":{"limit_remaining":null}}""")!="密钥未设限额，账户余额未知" ||
+   ParseQuota("openrouter","""{"data":{"limit_remaining":0}}""")!="密钥剩余 0 Credits" ||
+   ParseQuota("venice","""{"data":{"balances":{"USD":10.1,"DIEM":5}}}""")!="账户余额 10.1 USD · 5 DIEM" ||
+   ParseQuota("custom","""{"data":[{"balance":"16"}]}""")!="剩余 16 次")throw new Exception("Quota parser");
+foreach(string url in new[]{"//other.invalid","https://other.invalid","/../x","/x?key=1","/x#abc","/a%2Fb","/user/balance"}){
+    var endpoint=Quota("Endpoint",new JsonObject{["provider"]="custom",["baseUrl"]="https://example.invalid/v1",["quotaPath"]=url});
+    if(url=="/user/balance"?endpoint?.ToString()!="https://example.invalid/user/balance":endpoint!=null)throw new Exception("Quota endpoint");
+}
+try{ParseQuota("custom","{}");throw new Exception("Missing balance shown as valid");}catch(TargetInvocationException ex)when(ex.InnerException is FormatException){}
+Console.WriteLine("PASS quotas: zero, unset limit, mixed units, invalid fields, same origin");
 int callbacks=0;
 cdp.GetField("onClose")!.SetValue(client,(Action)(()=>callbacks++));
 for(int i=0;i<3;i++)cdp.GetMethod("Close")!.Invoke(client,null);

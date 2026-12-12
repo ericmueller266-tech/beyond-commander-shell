@@ -13,7 +13,9 @@ const UI = path.resolve(process.argv[2]);
       const S = { engines: { chrome: true, hy: {} }, workspaces: [], external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1, profilesRoot: 'D:\\p', activeId: null, embedding: true };
       window.__keys = []; window.__saves = []; window.__imports = 0;
       const mask = k => '•••• ' + k.slice(-4);
+      window.charges=[];
       const impl = {
+        aiBalance:async id=>{window.charges.push(id);return window.charges.length===1?{text:'账户余额 0 CNY'}:{error:'查询超时'};},
         state: async () => S,
         aiKeys: async () => window.__keys.map(k => ({ id: k.id, provider: k.provider, name: k.name, model: k.model, baseUrl: k.baseUrl, apiFormat: k.apiFormat, mask: mask(k.key) })),
         aiKeysImport: async () => { window.__imports++; return { ok: true, added: 0 }; },
@@ -45,18 +47,32 @@ const UI = path.resolve(process.argv[2]);
     await page.getByText('已保存，所有分身马上就能用。').waitFor();
     await page.getByText('•••• 1234').waitFor();
     assert.equal(await page.locator('#modalBody').textContent().then(t => t.includes('sk-test')), false, 'the key itself is never shown');
+    assert.deepEqual(await page.evaluate(()=>window.charges),[]);
+    const refresh=page.getByRole('button',{name:'刷新额度'});
+    await refresh.click();
+    await page.getByText('账户余额 0 CNY',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.charges),['commander-0']);
+    await refresh.click();
+    await page.getByText('查询超时').waitFor();
+    await page.getByText(/上次成功 · 账户余额 0 CNY/).waitFor();
     // 修改：不填密钥 = 不改
     await page.getByRole('button', { name: '修改' }).click();
     assert.equal(await page.getByRole('textbox', { name: 'API Key' }).inputValue(), '');
     await page.getByRole('textbox', { name: /模型/ }).fill('deepseek-v4-pro');
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await page.getByText(/模型 deepseek-v4-pro/).waitFor();
+    await page.getByText('尚未查询额度').waitFor();
     const edit = await page.evaluate(() => window.__saves.at(-1));
     assert.equal(edit.key, ''); assert.equal(edit.id, 'commander-0');
     // 自定义接口要填地址
     await page.getByRole('button', { name: '添加密钥' }).click();
     await page.getByLabel('AI 服务').selectOption('custom');
     await page.getByRole('textbox', { name: /接口地址/ }).waitFor();
+    await page.getByText('额度查询（可选）').click();
+    await page.getByLabel('查询路径').fill('/user/balance');
+    await page.getByLabel('剩余额度字段').fill('data.remaining');
+    await page.getByLabel('额度单位').fill('USD');
+    assert.ok(await page.locator('.modal').evaluate(m=>m.scrollWidth<=m.clientWidth));
     await page.getByRole('button', { name: '取消' }).click();
     // 删除
     await page.getByRole('button', { name: '删除' }).click();
