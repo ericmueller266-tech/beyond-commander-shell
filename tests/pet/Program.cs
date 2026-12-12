@@ -73,6 +73,13 @@ internal static class Program
             }
             answer="look:-1";Invoke(restored,"ChooseLook",Cursor.Position);
             Check(restored.Look==2,"follow growth restores final look");
+            restored.Configure("第二只",70,false,"",false,growth,"another");
+            Check(restored.Stage==0 && restored.Look==0,"new pet starts independently");
+            restored.AddTyping(2);
+            restored.Configure("栗子",70,false,"",false,growth,"test-pet");
+            Check(restored.Stage==2 && restored.Look==2,"switching pets preserves progress");
+            restored.Performance="eco";
+            Invoke(restored,"TickPet");
             answer=null;
             restored.Configure("栗子",70,false,"",false,"");
             Check(restored.Location==afterDrag,"drag position survives restart");

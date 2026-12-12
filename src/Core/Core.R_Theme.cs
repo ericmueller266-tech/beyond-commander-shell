@@ -46,7 +46,7 @@ internal static partial class Core
     }
     static Task emulate(Cdp cdp, string sessionId) => Js.Catch(cdp.Send("Emulation.setEmulatedMedia", new { features = new[] { new { name = "prefers-color-scheme", value = themeValue() } } }, 5000, sessionId));
 
-    // R66：网页的渲染进程崩溃了：1.5 秒后自动刷新；同一个网页 10 分钟里最多自动刷 3 次
+    // R66：网页的渲染进程崩溃了：只记录并通知，避免未经确认刷新页面
     static readonly Dictionary<string, List<long>> crashReloads = new();
     static readonly List<string> crashOrder = new();
     static void pageCrashed(Cdp cdp, string sid, string label)
@@ -57,8 +57,8 @@ internal static partial class Core
         if (!crashReloads.ContainsKey(target)) crashOrder.Add(target);
         crashReloads[target] = recent.Append(now).ToList();
         if (crashReloads.Count > 200) { crashReloads.Remove(crashOrder[0]); crashOrder.RemoveAt(0); }
-        log("page crashed", label, "reload", recent.Count + 1);
-        setTimeout(() => { if (!quitting && cdp.pages.Contains(sid)) Js.Fire(Js.Catch(cdp.Send("Page.reload", new { }, 8000, sid), e => log("page crash reload failed", label, e.Message))); }, 1500);
+        log("page crashed",label,"manual recovery required");
+        if(recent.Count==0)toast("浏览器页面已崩溃，请确认当前页面后手动刷新。","warn");
     }
 
     static async Task logKernel(Cdp c, string type)

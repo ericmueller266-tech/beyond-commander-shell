@@ -38,6 +38,7 @@ internal static partial class Core
         {
             var (conn, pages) = await resPages(t);
             if (conn == null) return;
+            if(on && (activeTab()==t || pages.Any(p=>CHAT_URL.IsMatch(J.S(p,"url")??""))))return;
             foreach (var p in pages) await Js.Catch(navCall(conn, J.S(p, "targetId"), "Page.setWebLifecycleState", new { state = on ? "frozen" : "active" }, 4000));
             bool? was = t.frozenKnown ? t.frozen : null; t.frozen = on; t.frozenKnown = true; if (on || pages.Count > 0) log("resource", on ? "freeze" : "unfreeze", t.type, pages.Count);
             if ((was ?? false) != on) { try { push(); } catch { } }

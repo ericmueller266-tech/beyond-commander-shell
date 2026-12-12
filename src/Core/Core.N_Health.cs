@@ -234,7 +234,10 @@ internal static partial class Core
         checks.Add(new { id = "stall", name = "指挥舱卡顿", level = stalls > 0 ? "warn" : "ok", text = stalls > 0 ? "最近 10 分钟卡住过 " + stalls + " 次" : "最近 10 分钟没有卡住" });
         return new
         {
-            checks, level = Health.Mon.Level(),
+            checks, level = Health.Mon.Level(), performance=comfortMode,
+            gallery=desktopPet?.Gallery(),
+            embedded=tabs.Count(t=>isBrowserTab(t) && t.OwnsWindow),
+            disconnected=tabs.Count(t=>isBrowserTab(t) && (!t.OwnsWindow || navConn(t)==null)),
             issues = Health.Mon.List().Take(80).Select(x => new { x.kind, x.level, x.text, x.detail, x.first, x.last, x.count }).ToList(),
             focus = focusHistory.AsEnumerable().Reverse().Select(f => new { at = f.at, text = focusText(f.where) }).ToList(),
         };

@@ -232,11 +232,16 @@ internal static partial class Core
             using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://pets.ydb-qdrant.tech/") { UseShellExecute = true });
             return process != null;
         });
+        h("petNoticeAt",a=>{
+            if (!away() && !overlay && appLock?.Locked!=true && unreadTotal>0)desktopPet?.NoticeAt(a.Int(0),a.Int(1));
+            return true;
+        });
         h("configurePet", a => {
             if (!a.IsTrue(0)) { desktopPet?.Dispose(); desktopPet = null; return true; }
             desktopPet ??= new CommanderPet(mainWin, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "BeyondCommander", "pet-state.json"), () => unreadTotal, () => select(tabs.FirstOrDefault(t => t.unread > 0)?.id, true, sendSelection), () => activeTab()?.hwnd ?? 0,
                 (items, at) => showMenuAt(items, at.X, at.Y, themeValue()));
+            desktopPet.Performance=comfortMode;
             desktopPet.SuspendPet(appLock?.Locked == true);
             // 第 7 个参数：桌宠包里的自定义动作和右键菜单（JSON；null 表示不变）
             desktopPet.Configure(a.Str(1), a.Int(2), a.IsTrue(3), a.S(4), a.IsTrue(5), a.S(6), a.S(7));

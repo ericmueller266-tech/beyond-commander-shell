@@ -97,6 +97,7 @@ internal static class Bridge
     pickPath: () => call('pickPath'), setKey: k => call('setKey', k), setAdsConfig: o => call('setAdsConfig', o), setGreenMode: o => call('setGreenMode', o), setRestore: on => call('setRestore', on), noticeSeen: v => call('noticeSeen', Number(v) || 0), setTheme: t => call('setTheme', t), ctxMenu: items => call('ctxMenu', items),
     exportThemeDiagnostic: () => call('exportThemeDiagnostic'), exportConfig: () => call('exportConfig'), importConfig: () => call('importConfig'), openDataPage: () => call('openDataPage'), setEmbedMode: m => call('setEmbedMode', m),
     signalWallpaper: (...args) => call('signalWallpaper',...args),
+    petNoticeAt: (x,y) => call('petNoticeAt',x,y),
     configurePet: (...args) => call('configurePet', ...args),
     generatePetPortrait: (key,png,style,model='') => call('generatePetPortrait', key,png,style,model),
     generatePetAction: (key,png,action,model='') => call('generatePetAction', key,png,action,model),

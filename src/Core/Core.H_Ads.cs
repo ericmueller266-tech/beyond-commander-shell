@@ -228,16 +228,8 @@ internal static partial class Core
             const match = (text || '').match(/(?:^|[^\d])([0-9]{1,6})(?:\+)?(?:$|[^\d])/);
             if (match) return Number(match[1]);
           }
-          // Some layouts only expose an unread count on each visible conversation.
-          // This is a lower bound when the list is virtualized.
-          let rows = 0;
-          for (const row of document.querySelectorAll('#pane-side [role="row"], #pane-side [role="listitem"]')) {
-            const mark = row.querySelector('[data-testid="icon-unread-count"],[aria-label*="unread message" i],[aria-label*="条未读消息"],[aria-label*="則未讀訊息"]');
-            if (!mark) continue;
-            const match = (mark.getAttribute('aria-label') || mark.textContent || '').match(/[0-9]+/);
-            rows += match ? Number(match[0]) : 1;
-          }
-          return rows || null;
+          // 不遍历或点击会话，未提供汇总数时沿用标题计数。
+          return null;
         })()
         """;
 

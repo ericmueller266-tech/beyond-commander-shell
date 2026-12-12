@@ -380,6 +380,7 @@ internal static partial class Core
     static async Task<ScanOut> scanPages(Cdp conn)
     {
         var pages = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 4000), "targetInfos")).Where(x => J.Str(J.Get(x, "type")) == "page" && Regex.IsMatch(J.S(x, "url"), "^https?:", RegexOptions.IgnoreCase)).ToList();
+        pages=pages.Where(p=>isLocalUrl(J.S(p,"url"))).ToList();
         var output = new ScanOut { total = pages.Count };
         foreach (var x in pages)
         {
@@ -406,7 +407,7 @@ internal static partial class Core
         if (last is string || (watchMs == 0 && Now - (last is long l ? l : 0) < 4000)) return Task.FromResult(0);
         healState.AddOrUpdate(conn, "running");
         long until = Now + watchMs; var tries = new Dictionary<string, int>();
-        int cap(JsonNode x) => isLocalUrl(J.S(x, "url")) ? 3 : 2;
+        int cap(JsonNode x) => isLocalUrl(J.S(x, "url")) ? 3 : 0;
         int reloaded = 0; bool first = true;
         return Run();
         async Task<int> Run()
@@ -431,7 +432,7 @@ internal static partial class Core
                             if (!await portOpen(port)) { waiting = true; continue; }
                         }
                         tries[id] = n + 1;
-                        try { await reloadTarget(conn, id); reloaded++; log("reload failed page", name, local ? new Uri(url).Authority : "web", n + 1); } catch { }
+                        try { await reloadTarget(conn, id, url); reloaded++; log("reload failed page", name, local ? new Uri(url).Authority : "web", n + 1); } catch { }
                     }
                     bool more = waiting || scan.failed.Any(x => (tries.TryGetValue(J.S(x, "targetId"), out var c) ? c : 0) < cap(x));
                     if (!more || quitting || Now >= until) break;

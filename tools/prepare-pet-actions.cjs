@@ -102,10 +102,24 @@ const EDITOR = `
         }
         const levels=structuredClone(behavior.stages||[{name:'成长',at:1000,fx:'stars'},{name:'成熟',at:5000,fx:'ring'},{name:'最终形态',at:20000,fx:'stars'}]);
         const growth=el('details',{class:'pet-ai pet-growth'},el('summary',{text:'成长与进化'}));
+        const chart=el('p',{class:'muted',role:'status',text:'成长图鉴 · 启用这只桌宠后可查看当前进度'});
+        growth.append(chart);
+        let progress=null;
+        function updateChart(){
+          if(progress==null)return;
+          const done=levels.filter(s=>s.at<=progress).length,next=levels[done];
+          chart.textContent='成长图鉴 · 已解锁 '+(1+done)+' / '+(1+levels.length)+' · 累计 '+progress+' 字'+(next?' · 距下一阶段 '+(next.at-progress)+' 字':' · 已全部解锁');
+        }
+        growth.addEventListener('toggle',async()=>{
+          if(!growth.open)return;
+          try{const g=(await window.bt.healthSnapshot())?.gallery;
+            if(g?.asset===asset.id){progress=g.typed;updateChart();}
+          }catch{}
+        });
         const cards=el('div');
         const info=el('p',{class:'muted',role:'status'});
         function changeLevel(){
-          behavior.stages=levels;
+          updateChart();behavior.stages=levels;
           commit(false);info.textContent='保存后生效。';feedback.textContent='已修改桌宠成长设置。';
         }
         const moreLevel=btn('添加进化阶段',()=>{
@@ -158,13 +172,54 @@ const EDITOR = `
               }catch(e){paintLevels();info.textContent='未更换形象。'+e.message;}
               finally{upload.disabled=false;}
             };
+            const see=btn('预览进化',async()=>{
+              if(!stage.rgba){
+                const source=new Image();source.src=asset.png;await source.decode();
+                ctx.clearRect(0,0,96,104);ctx.drawImage(source,0,0,96,104,0,0,96,104);
+                ctx.font='20px sans-serif';ctx.fillStyle=['#cf8e49','#97a4be','#ffbc1c','#1abfaa','#c37eef'][i];ctx.fillText('♛',38,20);
+              }
+              preview.hidden=false;
+              if(stage.fx!=='off'&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+                preview.animate([{transform:'scale(1)'},{transform:'scale(.72)',filter:'brightness(1.65)'},{transform:'scale(1)'}],1600);
+                const spark=el('span',{text:stage.fx==='stars'?'✦ ✧ ✦':'◯','aria-hidden':'true'});
+                spark.style.cssText='position:absolute;color:#efaa19;pointer-events:none;font-size:20px';
+                preview.after(spark);spark.animate([{opacity:0,transform:'scale(.4)'},{opacity:1},{opacity:0,transform:'scale(1.45)'}],1600).onfinish=()=>spark.remove();
+              }
+            });
+            const idea=el('input',{type:'text',value:stage.name,maxlength:480,'aria-label':tag+' 进化描述'});
+            const form=el('div',{},label('进化特征',idea),el('p',{class:'muted',text:'确认生成会把初始形象和描述发给当前图像服务，可能产生费用。'}));
+            form.hidden=true;
+            const ai=btn('AI 生成形象',async()=>{
+              const model=selectedModel(),service=activeImage;
+              if(model===null)return;
+              if(!service&&!savedOpenAi){info.textContent='请先在首页添加图像服务密钥。';return;}
+              if(form.hidden){form.hidden=false;ai.textContent='确认生成';idea.focus();return;}
+              const style=idea.value;
+              if(!style?.trim()||!growth.isConnected)return;
+              ai.disabled=true;info.textContent='正在生成'+tag+'形象…';
+              try{
+                const source=new Image();source.src=asset.png;await source.decode();
+                const ref=el('canvas',{width:192,height:208});
+                ref.getContext('2d').drawImage(source,0,0,96,104,0,0,192,208);
+                const result=await window.bt.generatePetPortrait(service,ref.toDataURL('image/png'),'保留参考角色的身份、主色和特征。每格为同一角色的第 '+(i+2)+' 阶段形象，透明背景。'+style.trim().slice(0,480),model);
+                if(!result?.png)throw Error('生成失败，请确认模型支持图像编辑。');
+                const img=new Image();img.src=result.png;await img.decode();
+                if(!growth.isConnected||!cards.contains(preview)||selectedAsset?.id!==asset.id)return;
+                const w=96,h=96;
+                ctx.clearRect(0,0,96,104);ctx.drawImage(img,0,0,img.width/2,img.height/2,0,4,w,h);
+                const data=ctx.getImageData(0,0,96,104).data;
+                if(!data.some((x,j)=>j%4===3&&x>10))throw Error('未生成可见形象。');
+                stage.rgba=btoa(String.fromCharCode(...data));preview.hidden=false;reset.disabled=false;changeLevel();
+              }catch(e){info.textContent=e.message||'生成失败，原形象已保留。';}
+              finally{ai.disabled=false;form.hidden=true;ai.textContent='AI 生成形象';}
+            });
             const drop=btn('移除阶段',()=>{levels.splice(i,1);changeLevel();paintLevels();});
             drop.disabled=levels.length===1;
             cards.append(el('h4',{text:tag}),label('阶段名称',name),label('累计字数',at),label('进化动画',fx),
-              el('div',{class:'appearance-actions'},preview,file,upload,reset,drop));
+              el('div',{class:'appearance-actions'},preview,file,upload,see),el('details',{class:'pet-ai'},el('summary',{text:'更多设置'}),form,el('div',{class:'appearance-actions'},ai,reset,drop)));
           });
         }
-        growth.append(el('p',{class:'muted',text:'第 1 阶段为原始形象。按指挥舱累计输入字数解锁，最多 6 个阶段。右键桌宠 → 显示外观，可换回已解锁形象。'}),
+        growth.append(el('p',{class:'muted',text:'第 1 阶段为原始形象。按这只桌宠的累计输入字数解锁，最多 6 个阶段。右键桌宠 → 显示外观，可换回已解锁形象。'}),
           el('p',{class:'muted',text:'默认沿用原动作并增加装饰。可上传透明背景图片作为新形象，静态图仅有浮动和特效。'}),cards,moreLevel,info);
         paintLevels();
         const rowOptions=()=>Array.from({length:rows},(_,i)=>el('option',{value:String(i),text:ROW_NAMES[i]||('第 '+(i+1)+' 行')}));

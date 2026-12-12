@@ -13,6 +13,7 @@ internal sealed class CommanderPet : Form
         public double Y { get; set; } = .76;
         public bool Left { get; set; }
         public Dictionary<string,int> Looks { get; set; }=new();
+        public Dictionary<string,long> Progress { get; set; }=new();
         public long Typed { get; set; }
         public int Food { get; set; } = 66;
         public int Energy { get; set; } = 80;
@@ -91,6 +92,7 @@ internal sealed class CommanderPet : Form
     sealed record FormStage(int At,string Name,string Effect,Bitmap Portrait);
     readonly List<FormStage> levels=new();
     string petKey="default";
+    bool linked;
     long evolutionEnd;
     int previousLook;
     internal int Stage => levels.Count(x=>memory.Typed>=x.At);
@@ -166,6 +168,16 @@ internal sealed class CommanderPet : Form
             }
         }
     }
+    internal string Performance { get; set; }="balanced";
+    internal object Gallery()=>new {asset=petKey,typed=memory.Typed,stage=Stage,look=Look,automatic=PinnedLook<0,
+        levels=levels.Select(x=>new {name=x.Name,at=x.At}).ToArray()};
+    internal void NoticeAt(int x,int y){
+        if(!roam||quiet||suspended||!Visible||pressed||menuOpen||memory.Sleeping||flightStart!=0||Evolving||x<0||y<0||x>10000||y>10000)return;
+        var area=Screen.FromControl(cockpit).WorkingArea;
+        var p=cockpit.PointToScreen(new Point(cockpit.ClientSize.Width*x/10000,cockpit.ClientSize.Height*y/10000));
+        destination=new Point(Math.Clamp(p.X,area.Left,Math.Max(area.Left,area.Right-Width)),Math.Clamp(p.Y-Height/2,area.Top,Math.Max(area.Top,area.Bottom-Height)));
+        walking=true;
+    }
     void Wander(bool background)
     {
         if(!roam||background||pressed||menuOpen||memory.Sleeping||Now<actionUntil)return;
@@ -173,6 +185,14 @@ internal sealed class CommanderPet : Form
             if(Now<nextWalk||Now<speechUntil||Bounds.Contains(Cursor.Position))return;
             var area=Screen.FromControl(cockpit).WorkingArea;
             destination=new Point(area.Left+dice.Next(Math.Max(1,area.Width-Width)),area.Top+dice.Next(Math.Max(1,area.Height-Height)));
+            int route=dice.Next(5);
+            if(route==1)destination.Y=area.Bottom-Height;
+            if(route==2)destination.X=area.Left;
+            if(route==3&&area.Contains(Cursor.Position)){
+                var mouse=Cursor.Position;
+                destination=new Point(Math.Clamp(mouse.X+32,area.Left,Math.Max(area.Left,area.Right-Width)),
+                    Math.Clamp(mouse.Y+36,area.Top,Math.Max(area.Top,area.Bottom-Height)));
+            }
             walking=true;
         }
         int dx=destination.X-Left,dy=destination.Y-Top;
@@ -208,7 +228,15 @@ internal sealed class CommanderPet : Form
     }
     public void Configure(string name,int size,bool left,string png,bool quietAlerts,string behavior=null,string assetId=null)
     {
-        if(assetId!=null)petKey=assetId.Length is >0 and <=128?assetId:"default";
+        string nextKey=assetId==null?petKey:assetId.Length is >0 and <=128?assetId:"default";
+        if(!linked || nextKey!=petKey){
+            memory.Progress??=new();
+            if(linked)memory.Progress[petKey]=memory.Typed;
+            petKey=nextKey;
+            if(memory.Progress.Count>0)memory.Typed=memory.Progress.GetValueOrDefault(petKey);
+            memory.Progress[petKey]=memory.Typed;
+            linked=true;dirty=true;
+        }
         if(behavior!=null)SetBehavior(behavior);
         if(png!=null){
             Bitmap next=null;
@@ -330,6 +358,7 @@ internal sealed class CommanderPet : Form
     }
     void Save()
     {
+        if(linked)memory.Progress[petKey]=memory.Typed;
         try{Directory.CreateDirectory(Path.GetDirectoryName(file)!);DurableFile.WriteText(file,JsonSerializer.Serialize(memory));}
         catch(IOException){}catch(UnauthorizedAccessException){}
     }
@@ -400,9 +429,11 @@ internal sealed class CommanderPet : Form
         if(flightStart!=0){
             if(background||menuOpen||pressed){flightStart=0;Location=home;}
             else Fly();
-        }else Wander(background);
+        }else if(!Evolving) Wander(background);
         timer.Interval=Evolving || flightStart!=0 ? 40 : walking&&!background&&!pressed&&!menuOpen&&!memory.Sleeping ? 50 : Now<actionUntil || pressed ? 120 : background ? 950 :
             memory.Sleeping ? 650 : skin!=null ? 180 : 700;
+        if(Performance=="eco")timer.Interval=Math.Max(timer.Interval,background?1600:pressed||walking||Evolving||flightStart!=0?80:Now<actionUntil?150:320);
+        else if(Performance=="smooth" && !background && !pressed && !memory.Sleeping && timer.Interval==180)timer.Interval=135;
         RenderPet();
     }
     protected override void OnMouseEnter(EventArgs e)

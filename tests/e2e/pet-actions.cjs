@@ -17,10 +17,17 @@ const ui=path.resolve(process.argv[2]);
       window.savedKeys=[];
       const aiKeys=async()=>window.savedKeys.map(k=>({id:k.id,provider:k.provider,mask:'•••• '+k.key.slice(-4)}));
       const aiKeySave=async r=>{window.savedKeys.push({...r,id:'commander-1'});return {ok:true,id:'commander-1'};};
-      window.bt=new Proxy({},{get:(o,k)=>k==='configurePet'?async(...a)=>{window.petCalls.push(a);return true;}:k==='generatePetAction'?fakeAi:k==='aiKeys'?aiKeys:k==='aiKeySave'?aiKeySave:k==='on'?()=>{}:()=>Promise.resolve(null)});});
+      window.localCalls=[];window.bt=new Proxy({},{get:(o,k)=>k==='healthSnapshot'?async()=>({checks:[{id:'patch',name:'补丁状态',level:'ok',text:'正常'}],focus:[],issues:[],embedded:1,disconnected:0}):k==='healthFix'?async v=>{window.localCalls.push(v);return true;}:k==='configurePet'?async(...a)=>{window.petCalls.push(a);return true;}:k==='generatePetAction'?fakeAi:k==='aiKeys'?aiKeys:k==='aiKeySave'?aiKeySave:k==='on'?()=>{}:()=>Promise.resolve(null)});});
     await page.route('https://beyond.ui/**',async r=>{const f=path.basename(new URL(r.request().url()).pathname)||'index.html',src=path.join(ui,f);if(fs.existsSync(src))await r.fulfill({path:src});else await r.abort();});
     await page.goto('https://beyond.ui/index.html');
     await page.evaluate(()=>document.querySelector('.splash')?.remove());
+    await page.locator('#btnHealth').evaluate(n=>n.click());
+    await page.getByRole('button',{name:'故障修复中心'}).click();
+    await page.getByLabel('性能模式',{exact:true}).selectOption('eco');
+    assert.equal(await page.evaluate(()=>document.documentElement.hasAttribute('data-smooth')),true);
+    await page.getByLabel('性能模式',{exact:true}).selectOption('balanced');
+    await page.getByRole('button',{name:'修复布局并复检'}).click();
+    await page.waitForFunction(()=>window.localCalls.includes('repairLocal'));
     await page.locator('#btnSettings').evaluate(n=>n.click());
     await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
     await page.getByLabel('显示桌宠').check();
@@ -92,15 +99,18 @@ const ui=path.resolve(process.argv[2]);
     await page.getByLabel('空闲时全屏漫游').check();
     await page.getByLabel('待机',{exact:true}).selectOption('12');
     await page.getByLabel('拖动',{exact:true}).selectOption('13');
-    await page.locator('.pet-growth summary').click();
+    await page.locator('.pet-growth > summary').click();
     await page.getByRole('button',{name:'添加进化阶段'}).click();
+    await page.getByRole('button',{name:'预览进化'}).first().click();
+    await page.locator('.pet-growth canvas').first().waitFor({state:'visible'});
+    assert.equal(await page.getByRole('button',{name:'AI 生成形象'}).count(),0,'advanced actions stay collapsed');
     await page.getByLabel('第 2 阶段 名称').fill('幼龙');
     await page.getByLabel('第 2 阶段 字数').fill('25');
     await page.getByLabel('第 2 阶段 动画').selectOption('ring');
     const img=await page.evaluate(()=>{const c=document.createElement('canvas');c.getContext('2d').fillRect(0,0,150,150);return c.toDataURL().split(',')[1];});
     for(const n of [2,3]){
       await page.getByLabel('第 '+n+' 阶段 图片').setInputFiles({name:'look.png',mimeType:'image/png',buffer:Buffer.from(img,'base64')});
-      await page.locator('.pet-growth canvas').nth(n-2).waitFor({state:'visible'});
+      await page.waitForFunction(i=>!document.querySelectorAll('.pet-growth canvas')[i].hidden&&Array.from(document.querySelectorAll('.pet-growth button')).filter(b=>b.textContent==='恢复默认形象')[i].disabled===false,n-2);
     }
     const [download]=await Promise.all([
       page.waitForEvent('download'),page.getByRole('button',{name:'导出桌宠和动作'}).click()

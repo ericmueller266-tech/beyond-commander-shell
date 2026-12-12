@@ -1,0 +1,67 @@
+const comfortKey='commander:comfort:v1';
+function comfort(mode){
+  if(!['eco','balanced','smooth'].includes(mode))mode='balanced';
+  document.documentElement.dataset.comfort=mode;
+  try{localStorage.setItem(comfortKey,mode);}catch{}
+  applySmooth();
+  window.dispatchEvent(new Event('commander-comfort'));
+  Promise.resolve(api?.healthFix?.(mode)).catch(()=>{});
+}
+document.addEventListener('DOMContentLoaded',()=>{try{comfort(localStorage.getItem(comfortKey));}catch{}},{once:true});
+async function recoveryCenter(){
+  let h;try{h=await api.healthSnapshot();}catch{}
+  if(!h?.checks)return status('体检数据暂时不可用。');
+  const mode=el('select',{'aria-label':'性能模式'},...['节能','均衡','流畅'].map((text,i)=>el('option',{text,value:['eco','balanced','smooth'][i]})));
+  mode.value=document.documentElement.dataset.comfort||'balanced';
+  const hint=el('p',{class:'hint'});
+  const explain=()=>hint.textContent=({eco:'暂停动态壁纸，简化玻璃效果，降低桌宠和后台巡检频率。',balanced:'按窗口状态调整壁纸播放和桌宠帧率。',smooth:'提高桌宠待机帧率，保留当前外观。'})[mode.value]+' 不会自动切换会话或替你发送消息。';
+  explain();mode.onchange=()=>{comfort(mode.value);explain();};
+  const active=S?.activeId,target=navState?.active;
+  const report=el('p',{class:'hint',role:'status',text:'已接入 '+(h.embedded||0)+' 个浏览器窗口，连接异常 '+(h.disconnected||0)+' 个。'});
+  const tools=el('div',{class:'appearance-actions',style:'display:flex;flex-wrap:wrap;gap:8px'},
+    btn('修复布局并复检',()=>closeModal('local'),'primary'),
+    btn('重新载入当前补丁',()=>closeModal('patch')),
+    btn('导出脱敏摘要',()=>{
+      const summary={created:new Date().toISOString(),mode:mode.value,connected:h.embedded,disconnected:h.disconnected,
+        checks:h.checks.map(({id,level})=>({id,level}))};
+      const a=document.createElement('a');a.download='指挥舱体检摘要.json';
+      a.href=URL.createObjectURL(new Blob([JSON.stringify(summary,null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+      report.textContent='摘要仅包含检查项状态、窗口数量、性能模式和生成时间。';
+    }));
+  let keys=[];try{keys=await api.aiKeys()||[];}catch{}
+  const rows=keys.map(k=>{
+    const result=el('span',{class:'h-text',text:k.proxyHost?'使用 SOCKS5':'直接连接'});
+    const probe=btn('检测连接',async()=>{
+      probe.disabled=true;const start=performance.now();result.textContent='正在检测…';
+      try{
+        const r=await api.aiModels({id:k.id,provider:k.provider,key:'',proxyHost:k.proxyHost||'',proxyPort:k.proxyPort||'',proxyUser:k.proxyUser||'',proxyPassword:''});
+        result.textContent=(r?.models?.length?'已连接':r?.error||'未取得模型列表')+' · '+Math.round(performance.now()-start)+' ms'+(k.proxyHost?' · SOCKS5':'');
+      }catch{result.textContent='连接失败，请检查网络和密钥';}
+      finally{probe.disabled=false;}
+    });
+    return el('div',{class:'h-row'},el('b',{text:k.name||k.provider}),result,probe);
+  });
+  const action=await openModal('故障修复中心',[el('div',{class:'health'},
+    el('label',{class:'setrow'},el('b',{text:'性能模式'}),mode),hint,report,
+    el('div',{class:'h-rows'},...h.checks.filter(x=>['win','patch','gpu','translate','stall'].includes(x.id)).map(c=>el('div',{class:'h-row','data-level':c.level},el('b',{text:c.name}),el('span',{class:'h-text',text:c.text})))),
+    tools,el('h5',{text:'API 与代理'}),el('p',{class:'hint',text:rows.length?'点击检测才会通过该密钥的连接配置请求模型列表，不发送聊天内容。部分服务不支持此项。':'暂无可检测的密钥。'}),...rows)],
+    [btn('返回体检',()=>closeModal('back')),btn('关闭',()=>closeModal(null))],true);
+  if(action==='back')return healthPanel();
+  if(action==='local'){
+    if(active!==S?.activeId)return status('窗口已切换，请重新打开体检。');
+    return status(await api.healthFix('repairLocal')?'已安排布局修复和补丁复检，未刷新网页。':'当前窗口忙，请稍后重试。');
+  }
+  if(action==='patch'){
+    if(!target||active!==S?.activeId||navState?.tabId!==active||target!==navState.active)return status('请先打开要修复的网页。');
+    if(!await confirmBox('重新载入当前补丁？',[el('p',{text:'当前标签页将刷新，未发送的草稿可能丢失。请先保存输入内容。'})],'重新载入'))return;
+    if(active!==S?.activeId||navState?.active!==target||navState?.tabId!==active)return status('页面已切换，未刷新。');
+    try{status(await api.nav('reloadPatch',{tabId:active,target})?'已请求重新载入当前标签页。':'未刷新，请检查补丁模式。');}catch{status('当前网页无法重新载入。');}
+  }
+}
+
+function comfortPicker(){
+  const picker=el('select',{'aria-label':'性能模式'},...['节能','均衡','流畅'].map((text,i)=>el('option',{text,value:['eco','balanced','smooth'][i]})));
+  picker.value=document.documentElement.dataset.comfort||'balanced';
+  picker.onchange=()=>comfort(picker.value);
+  return el('label',{class:'setrow'},el('b',{text:'性能模式'}),picker,el('small',{text:'调整桌宠与后台巡检。节能档始终关闭动态壁纸和玻璃效果，其他档沿用下面的流畅模式设置。'}));
+}

@@ -247,8 +247,8 @@ internal static partial class Core
             {
                 bool on = J.IsTrue(J.Get(o, "global"));
                 config.extra["greenMode"] = on;
-                msg = on ? "绿色模式已开启：浏览器网页里不再放指挥舱的任何功能（单独设置过的窗口除外），已打开的网页会刷新一次。"
-                         : "绿色模式已关闭：翻译、发送前检查等功能恢复（单独设置过的窗口除外），已打开的网页会刷新一次。";
+                msg = on ? "绿色模式已开启：浏览器网页里不再放指挥舱的任何功能（单独设置过的窗口除外），已打开的网页请保存草稿后手动刷新生效。"
+                         : "绿色模式已关闭：翻译、发送前检查等功能恢复（单独设置过的窗口除外），已打开的网页请保存草稿后手动刷新生效。";
             }
             if (J.IsStr(J.Get(o, "key")))
             {
@@ -258,7 +258,7 @@ internal static partial class Core
                 var v = J.Get(o, "value");
                 if (J.IsTrue(v) || J.IsFalse(v)) ov[key] = J.IsTrue(v); else ov.Remove(key);
                 config.extra["greenOverrides"] = ov;
-                msg = greenFor(key) ? "这个窗口已改为绿色模式（只多开，不放指挥舱功能），网页会刷新一次。" : "这个窗口已恢复指挥舱功能（翻译、发送前检查等），网页会刷新一次。";
+                msg = greenFor(key) ? "这个窗口已改为绿色模式（只多开，不放指挥舱功能），保存草稿后手动刷新生效。" : "这个窗口已恢复指挥舱功能（翻译、发送前检查等），保存草稿后手动刷新生效。";
             }
             saveConfig(); push();
             Js.Fire(Js.Catch(applyGreen(), e => log("green mode", e.Message)));

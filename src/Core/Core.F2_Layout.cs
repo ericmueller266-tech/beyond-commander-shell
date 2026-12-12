@@ -282,7 +282,7 @@ internal static partial class Core
     // 停靠的窗口被拖离就立刻拉回
     static void keepDocked(Tab t)
     {
-        if (awaitingHostRect || t.pendingReveal) return;
+        if (awaitingHostRect || t.pendingReveal || activeTab()!=t || !t.OwnsWindow || away() || overlay || themeSyncBusy) return;
         var want = targetRect(t); if (want == null) return;
         if (!W.IsWindowVisible(t.hwnd))
         {
@@ -309,10 +309,15 @@ internal static partial class Core
     // 让停靠窗口按现在的大小整块重画：先小 1 像素、再改回来
     static void repaint(Tab t)
     {
-        if (t == null || t.mode != "dock" || !t.OwnsWindow) return;
+        if (t == null || t.mode != "dock" || !t.OwnsWindow || activeTab()!=t || away() || overlay || themeSyncBusy || awaitingHostRect) return;
+        var handle=t.hwnd; var epoch=selectionEpoch;
         var r = targetRect(t); if (r == null) return;
         W.SetWindowPos(t.hwnd, 0, r.x, r.y, Math.Max(50, r.w - 1), Math.Max(50, r.h - 1), W.SWP.NOZORDER | W.SWP.NOACTIVATE | W.SWP.ASYNC);
-        setTimeout(() => { if (t.OwnsWindow && activeTab() == t) { placeTab(t, r); t.lastFixV = ($"{r.x},{r.y},{r.w},{r.h}", Now); } }, 80);
+        setTimeout(() => {
+            if(epoch!=selectionEpoch || t.hwnd!=handle || !t.OwnsWindow || activeTab()!=t || away() || overlay || themeSyncBusy || awaitingHostRect)return;
+            var current=targetRect(t);if(current==null)return;
+            placeTab(t,current);t.lastFixV=($"{current.x},{current.y},{current.w},{current.h}",Now);
+        }, 40);
     }
 
     // 子窗口被拖离原位、被最大化/最小化：放回显示区

@@ -95,7 +95,7 @@ internal static partial class Core
         if (scanning || hostHwnd == 0) return;
         // R55：省 CPU：你在用别的程序、或者指挥舱最小化着，而且没有窗口正在打开 / 等着显示时，改成 0.25 秒一次
         pollTick++;
-        if (pollTick % 5 != 0 && mainWin != null && !mainWin.IsDestroyed && pending.Count == 0 && !awaitingHostRect && !(activeTab()?.pendingReveal ?? false) && (away() || !mainWin.IsFocused)) return;
+        if (pollTick % (comfortMode=="eco"?10:5) != 0 && mainWin != null && !mainWin.IsDestroyed && pending.Count == 0 && !awaitingHostRect && !(activeTab()?.pendingReveal ?? false) && (away() || !mainWin.IsFocused)) return;
         scanning = true;
         try
         {

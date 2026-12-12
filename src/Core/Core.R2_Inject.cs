@@ -47,7 +47,7 @@ internal static partial class Core
         greenIsolated ??= onlyOnOwnPages(injectIsolated); greenMain ??= onlyOnOwnPages(injectMain);
         return (greenIsolated, greenMain);
     }
-    // 切换了绿色模式：已经接上的网页换成对应的脚本，并刷新一次（已经放进网页的脚本拿不出来，只能刷新）
+    // 仅更新下一次加载的注册。当前文档等用户自行刷新，以免丢失输入。
     static async Task applyGreen()
     {
         foreach (var p in patchPages.ToList())
@@ -69,7 +69,6 @@ internal static partial class Core
                 p.isoId = J.Str(J.Get(await p.cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = iso, worldName = WORLD }, 20000, p.sid), "identifier"));
                 p.mainId = J.Str(J.Get(await p.cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = main }, 20000, p.sid), "identifier"));
                 p.green = want;
-                await p.cdp.Send("Page.reload", new { }, 4000, p.sid);
                 log("green mode", p.label, want ? "on" : "off");
             }
             catch (Exception e) { log("green mode", p.label, e.Message); }
@@ -158,7 +157,7 @@ internal static partial class Core
             var hist = await cdp.Send("Page.getNavigationHistory", new { }, 4000, sid);
             int idx = (int)J.N0(hist, "currentIndex");
             string url = J.Str(J.At(hist, "entries", idx, "url")) ?? "";
-            if (url.StartsWith(PAGE_HOST, StringComparison.Ordinal)) await cdp.Send("Page.reload", new { }, 4000, sid);
+            if (url.StartsWith(PAGE_HOST + "/", StringComparison.Ordinal)) await cdp.Send("Page.reload", new { }, 4000, sid);
         }
         catch { }
     }
@@ -408,7 +407,7 @@ internal static partial class Core
             if (ok) { guardMisses.Remove(tid); continue; }
             if (!answered) continue;     // 网页没回话（冻结 / 正在跳转）：这次不算
             allOk = false;
-            // 连续两次都不在才修（刚跳转的网页一瞬间可能还没放进去）：重新注入并刷新
+            // 只补缺失的注册，不刷新、重复注入或操作聊天内容。
             int n = guardMisses[tid] = guardMisses.TryGetValue(tid, out var m) ? m + 1 : 1;
             if (n >= 2) Js.Fire(Js.Catch(repairInjection(conn, tid, t.name), e => log("patch repair", t.type, e.Message)));
         }
@@ -419,7 +418,7 @@ internal static partial class Core
     static async Task<bool> reloadPatchPage(Cdp conn,string sid,string target,string label,Tab owner)
     {
         string key=envKeyFor(conn);
-        if (sid==null || key==null || greenFor(key) || !reloadingPatch.Add((conn,sid))) return false;
+        if (owner==null || sid==null || key==null || greenFor(key) || !reloadingPatch.Add((conn,sid))) return false;
         try
         {
             if (!patchMigrated(key) && !injectBeforeMigration.Contains(key)) return false;
@@ -437,15 +436,18 @@ internal static partial class Core
         finally { reloadingPatch.Remove((conn,sid)); }
     }
 
-    // 某个聊天网页没注入好（或者中文发送保护不在）：重新注入并刷新这个网页；同一个网页 2 分钟内只修一次
+    // 仅恢复缺失的注入会话。当前文档仍异常时让用户决定是否刷新。
     static async Task repairInjection(Cdp conn, string targetId, string label)
     {
         if (injectRepairs.TryGetValue(targetId, out var at) && Now - at < 120000) return;
         injectRepairs[targetId] = Now;
         string sid = conn.pageTarget.FirstOrDefault(kv => kv.Value == targetId).Key;
         if (sid == null || !conn.pages.Contains(sid)) return;
-        if (!await reloadPatchPage(conn,sid,targetId,label,null)) { injectRepairs.Remove(targetId); return; }
-        log("patch repair", label, "reloaded chat with registered scripts");
+        if (patchPages.Any(p=>p.cdp==conn && p.sid==sid)) return;
+        var key=envKeyFor(conn);
+        if(key==null || greenFor(key))return;
+        await injectPage(conn,sid,label,false);
+        log("patch repair","registration checked without page reload");
     }
 
     // ---------------------------------------------------------------- 补丁的跨站请求：从本机发（不走环境代理）
@@ -648,12 +650,11 @@ internal static partial class Core
                 log("patch migrate", label, items != null ? "moved " + items.Count + " keys" : "no extension found (gave up after " + st.migrateTries + " tries)");
                 if (!loaded) toast($"「{label}」旧版补丁里的设置读不出来，已改用新版。翻译设置如有缺失请重新填写。", "warn");
             }
-            // 停用旧扩展，避免和注入的补丁同时运行；然后让已经打开的网页重新加载（加载时放进新的补丁）
+            // 停用旧扩展，避免和注入的补丁同时运行；当前网页保持原状
             await Js.Catch(extensionsPage(cdp, EXT_DISABLE_JS));
             foreach (var sid in cdp.pages?.ToList() ?? new List<string>())
             {
-                await injectPage(cdp, sid, label);
-                await Js.Catch(cdp.Send("Page.reload", new { }, 4000, sid));
+                await injectPage(cdp, sid, label, false);
             }
         }
         finally { migrating.Remove(key); }

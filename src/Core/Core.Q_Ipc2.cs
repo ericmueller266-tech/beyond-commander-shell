@@ -11,6 +11,7 @@ internal static partial class Core
     static string groupName(string n) => Js.Slice((n ?? "").Trim(), 0, 30);
     static string dispName(string key, string fallback) => config.aliases.TryGetValue(key ?? "", out var a) && !string.IsNullOrEmpty(a) ? a : fallback;
 
+    static string comfortMode="balanced";
     static void registerIpc2()
     {
         h("healthSnapshot", a => healthSnapshot());
@@ -20,6 +21,23 @@ internal static partial class Core
         h("healthFix", a =>
         {
             string id = a.Str(0);
+            if(id is "eco" or "balanced" or "smooth"){
+                comfortMode=id;
+                if(desktopPet!=null)desktopPet.Performance=id;
+                return true;
+            }
+            if(id=="repairLocal"){
+                var tab=activeTab();
+                if(quitting || restoringSession || themeSyncBusy || awaitingHostRect || appLock?.Locked==true)return false;
+                if(tab!=null && isBrowserTab(tab))patchMonitor?.RecheckSoon(tab,0);
+                var epoch=selectionEpoch;
+                setTimeout(()=>{
+                    if(quitting || restoringSession || epoch!=selectionEpoch || tab!=activeTab() || tab==null ||
+                       away() || overlay || themeSyncBusy || awaitingHostRect || !tab.OwnsWindow || appLock?.Locked==true)return;
+                    layout();
+                },250);
+                return true;
+            }
             if (id == "taskmgr") { try { Process.Start(new ProcessStartInfo { FileName = "taskmgr.exe", UseShellExecute = true })?.Dispose(); } catch { } return true; }
             if (id == "saverOff") { config.bgSaver = false; saveConfig(); try { bgSaver?.setEnabled(false, tabs); } catch { } push(); toast("后台省电已关闭（设置里可以再打开）。", "ok"); return true; }
             return false;

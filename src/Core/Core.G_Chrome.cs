@@ -8,11 +8,17 @@ internal static partial class Core
 {
     sealed class OpenOpts { public bool quiet, restoring, fresh; }   // fresh：刚新建的分身（等工作台加载好再露出来）
 
-    // 重新载入一个标签页（恢复出来的网页比翻译补丁先加载，重载一次补丁才生效）
-    static async Task reloadTarget(Cdp pipe, string targetId)
+    // 只允许恢复仍停留在原地址的本地加载错误页。
+    static async Task reloadTarget(Cdp pipe, string targetId, string expected)
     {
         string sessionId = J.Str(J.Get(await pipe.Send("Target.attachToTarget", new { targetId, flatten = true }, 5000), "sessionId"));
-        try { await pipe.Send("Page.reload", new { }, 5000, sessionId); }
+        try {
+            if(!isLocalUrl(expected))return;
+            var info=await pipe.Send("Target.getTargetInfo",new {targetId},3000);
+            if(J.Str(J.At(info,"targetInfo","url"))!=expected)return;
+            var state=await pipe.Send("Runtime.evaluate",new {expression="location.protocol === 'chrome-error:'",returnByValue=true},2500,sessionId);
+            if(J.IsTrue(J.At(state,"result","value")))await pipe.Send("Page.reload", new { }, 5000, sessionId);
+        }
         finally { await Js.Catch(pipe.Send("Target.detachFromTarget", new { sessionId }, 3000)); }
     }
 

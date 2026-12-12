@@ -40,7 +40,7 @@ internal sealed class PatchMonitor
         string alert = "";
         if (bad && !r.alerted)
         {
-            alert = "的聊天网页补丁没装好，已自动重装并刷新。仍提示时请关掉这个窗口再打开。";
+            alert = "的发送保护未确认。请暂停发送，保存草稿后右键此窗口选择「重新载入补丁」。";
             r.alerted = true;
         }
         else if (r.alerted && value == "ready") { alert = "的补丁已恢复。"; r.alerted = false; }
