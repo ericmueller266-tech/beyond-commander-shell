@@ -15,6 +15,7 @@ const UI = path.resolve(process.argv[2]);
       const mask = k => '•••• ' + k.slice(-4);
       window.charges=[];
       const impl = {
+        aiModels:async input=>input.provider==='deepseek'?{models:['test-text','deepseek-v4-pro']}:{error:'模拟服务离线'},
         aiBalance:async id=>{window.charges.push(id);return window.charges.length===1?{text:'账户余额 0 CNY'}:{error:'查询超时'};},
         state: async () => S,
         aiKeys: async () => window.__keys.map(k => ({ id: k.id, provider: k.provider, name: k.name, model: k.model, baseUrl: k.baseUrl, apiFormat: k.apiFormat, mask: mask(k.key) })),
@@ -58,7 +59,16 @@ const UI = path.resolve(process.argv[2]);
     // 修改：不填密钥 = 不改
     await page.getByRole('button', { name: '修改' }).click();
     assert.equal(await page.getByRole('textbox', { name: 'API Key' }).inputValue(), '');
-    await page.getByRole('textbox', { name: /模型/ }).fill('deepseek-v4-pro');
+    const models=page.getByRole('combobox',{name:'模型',exact:true});
+    await models.selectOption('deepseek-flash');
+    await page.getByRole('button',{name:'刷新模型'}).click();
+    await page.getByText(/服务商返回 2 个/).waitFor();
+    assert.equal(await models.inputValue(),'deepseek-flash');
+    await models.selectOption('test-text');
+    await models.selectOption('@manual');
+    const manual=page.getByLabel('手动输入模型 ID',{exact:true});
+    assert.equal(await manual.inputValue(),'test-text');
+    await manual.fill('deepseek-v4-pro');
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await page.getByText(/模型 deepseek-v4-pro/).waitFor();
     await page.getByText('尚未查询额度').waitFor();
@@ -66,7 +76,10 @@ const UI = path.resolve(process.argv[2]);
     assert.equal(edit.key, ''); assert.equal(edit.id, 'commander-0');
     // 自定义接口要填地址
     await page.getByRole('button', { name: '添加密钥' }).click();
+    await models.selectOption('deepseek-flash');
     await page.getByLabel('AI 服务').selectOption('custom');
+    assert.equal(await models.isVisible(),false);
+    assert.equal(await page.getByLabel('模型 ID（必填）').inputValue(),'');
     await page.getByRole('textbox', { name: /接口地址/ }).waitFor();
     await page.getByText('额度查询（可选）').click();
     await page.getByLabel('查询路径').fill('/user/balance');

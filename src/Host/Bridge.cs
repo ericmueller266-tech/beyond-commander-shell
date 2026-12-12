@@ -103,7 +103,7 @@ internal static class Bridge
     openPetGallery: () => call('openPetGallery'),
     syncCommanderName: name => call('syncCommanderName', name),
     aiScanChannels: () => call('aiScanChannels'),
-    aiKeys: () => call('aiKeys'), aiBalance: id => call('aiBalance',id),
+    aiKeys: () => call('aiKeys'), aiModels: opts => call('aiModels',opts), aiBalance: id => call('aiBalance',id),
     chromeShortcut: name => call('chromeShortcut', name),
     releaseWs: key => call('releaseWs', key),
     reclaimWs: key => call('reclaimWs', key),

@@ -126,6 +126,15 @@ internal static class AiKeys
             record["apiFormat"] = format; record["baseUrl"] = baseUrl;
             AiBalance.Configure(record,input);
         }
+        ApplyProxy(record,input,old);
+        if (old != null) list[list.IndexOf(old)] = record; else list.Add(record);
+        if (list.Count > 50) throw new Exception("最多保存 50 个密钥");
+        Write(list);
+        return J.S(record, "id");
+    }
+
+    internal static void ApplyProxy(JsonObject record,JsonNode input,JsonObject old)
+    {
         string host = J.S(input,"proxyHost").Trim().Trim('[',']');
         if (host != "")
         {
@@ -140,10 +149,6 @@ internal static class AiKeys
             record["proxyHost"]=host; record["proxyPort"]=port.ToString();
             record["proxyUser"]=user; record["proxyPassword"]=password;
         }
-        if (old != null) list[list.IndexOf(old)] = record; else list.Add(record);
-        if (list.Count > 50) throw new Exception("最多保存 50 个密钥");
-        Write(list);
-        return J.S(record, "id");
     }
 
     // 仅匹配请求实际使用的密钥，绝不改变全局代理。禁用重定向以免带出认证头。

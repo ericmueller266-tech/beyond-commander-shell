@@ -109,12 +109,53 @@ async function aiKeyEditor(existing) {
   quota.open=!!existing?.quotaPath;
   const customBox = el('div', { class: 'ai-key-custom' }, el('label', { class: 'field' }, el('span', { text: '接口协议' }), format), base.node,quota);
   const error = el('p', { class: 'ai-scan-error', role: 'alert' });
+  let version=0,previousProvider='',live=null;
+  const choices=el('select',{class:'ai-scan-select','aria-label':'模型'});
+  const note=el('small',{class:'hint','aria-live':'polite'});
+  const refresh=btn('刷新模型',async()=>{
+    const ticket=++version;
+    refresh.disabled=true;note.textContent='正在查询服务商…';
+    try{
+      const result=await api.aiModels({id:existing?.id||'',provider:provider.value,key:key.value.trim(),
+        proxyHost:host.input.value,proxyPort:port.input.value,proxyUser:user.input.value,proxyPassword:password.input.value});
+      if(ticket!==version||!choices.isConnected)return;
+      if(!result?.models?.length){note.textContent=result?.error||'没有获取到模型，可手动填写';return;}
+      live=result.models;renderModels(choices.value==='@manual');
+    }catch{if(ticket===version)note.textContent='查询失败，可手动填写';}
+    finally{if(ticket===version)refresh.disabled=false;}
+  });
+  const picker=el('div',{class:'ai-model-picker'},el('span',{text:'模型'}),el('div',{},choices,refresh),note);
+  function renderModels(manual=false){
+    const current=model.input.value.trim(),list=live||aiModelPresets[provider.value]||[];
+    const items=[...new Set([...list,current].filter(Boolean))];
+    choices.replaceChildren(el('option',{value:'',text:'使用默认模型'}),
+      ...items.map(id=>el('option',{value:id,text:id+(!list.includes(id)?'（已填写）':'')})),
+      el('option',{value:'@manual',text:'手动输入模型 ID…'}));
+    choices.value=manual?'@manual':current;
+    choices.title=choices.selectedOptions[0]?.text||'';
+    picker.hidden=provider.value==='custom';
+    model.node.hidden=!picker.hidden&&!manual;
+    note.textContent=live?'服务商返回 '+live.length+' 个候选模型，实际权限以调用结果为准。':existing?'预设列表 · 可用已保存的密钥刷新。':'预设列表 · 填写密钥后可刷新服务商模型。';
+  }
+  choices.onchange=()=>{
+    const manual=choices.value==='@manual';
+    if(!manual)model.input.value=choices.value;
+    choices.title=choices.selectedOptions[0].text;
+    model.node.hidden=!manual;
+    if(manual)model.input.focus();
+  };
+  for(const input of [key,host.input,port.input,user.input,password.input])input.addEventListener('input',()=>{
+    version++;refresh.disabled=false;
+    if(live||note.textContent){live=null;renderModels(choices.value==='@manual');}
+  });
   const paint = () => {
+    if(previousProvider&&previousProvider!==provider.value){key.value='';model.input.value='';}
+    previousProvider=provider.value;version++;live=null;refresh.disabled=false;renderModels();
     const p = AI_KEY_PROVIDERS.find(x => x[0] === provider.value);
     model.input.placeholder = p?.[2] ? '默认 ' + p[2] : '填写模型 ID';
     customBox.hidden = provider.value !== 'custom';
     name.node.querySelector('span').textContent = customBox.hidden ? '名称（自己认得就行）' : '全局通道名称';
-    const modelLabel=customBox.hidden?'模型（可留空，用默认）':'模型 ID（必填）';
+    const modelLabel=customBox.hidden?'手动输入模型 ID':'模型 ID（必填）';
     model.node.querySelector('span').textContent=modelLabel;
     model.input.setAttribute('aria-label',modelLabel);
     name.input.setAttribute('aria-label',name.node.querySelector('span').textContent); name.input.maxLength=60;
@@ -132,13 +173,19 @@ async function aiKeyEditor(existing) {
   };
   await openModal(existing ? '修改 AI 密钥' : '添加 AI 密钥', [
     el('label', { class: 'field' }, el('span', { text: 'AI 服务' }), provider), name.node,
-    el('label', { class: 'field' }, el('span', { text: 'API Key' }), key), model.node, customBox, proxy, error],
+    el('label', { class: 'field' }, el('span', { text: 'API Key' }), key), picker, model.node, customBox, proxy, error],
     [btn('取消', () => closeModal(null)), btn('保存', () => save(), 'primary')]);
   return result;
 }
 
 const CSS = `
 /* AI 密钥 */
+.ai-model-picker {min-width:0;display:grid;gap:6px}
+.ai-model-picker[hidden],.ai-model-picker + .field[hidden] {display:none!important}
+.ai-model-picker > span {color:var(--g-ink-2,var(--ink-2));font-size:13px;font-weight:600}
+.ai-model-picker > div {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.ai-model-picker select {width:100%;min-width:0;text-overflow:ellipsis}
+.ai-model-picker .hint {margin:0;font-size:12px;line-height:1.45}
 .ai-key-row small { word-break: break-all; grid-column:1/-1; }
 .ai-key-row > b {overflow-wrap:anywhere}
 .ai-key-row .ai-quota {grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;background:var(--brass-soft);padding:9px 12px;border-radius:12px;margin-top:7px;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
@@ -165,9 +212,14 @@ module.exports = function prepareAiKeys(ui) {
   const chipCall = '    scanChip());', fnAnchor = 'function scanChip() {';
   const noKey = "el('p', { class: 'hint', text: '还没找到可用的 AI 密钥。请先在任意聊天窗口的翻译设置里添加 OpenAI、Claude、Gemini 或 DeepSeek 等密钥，再回来点「电脑排查」。' })],\n      [btn('知道了', () => closeModal(null), 'primary')]);";
   for (const a of [chipCall, fnAnchor, noKey]) if (source.split(a).length !== 2) throw Error('AI scan UI changed shape; update tools/prepare-ai-keys.cjs: ' + a.slice(0, 40));
+  const translate=fs.readFileSync(path.join(ui,'../patch/contentscript/wbx-translate.js'),'utf8');
+  const lists=translate.match(/const MODEL_LISTS = \{([^}]+)\}/)?.[1];
+  if(!lists)throw Error('Translation model presets missing');
+  const presets=Object.fromEntries([...lists.matchAll(/(\w+):\s*\[([^\]]*)\]/g)].map(m=>[m[1],[...m[2].matchAll(/'([^']+)'/g)].map(t=>t[1])]));
+  if(!presets.deepseek?.length)throw Error('Missing DeepSeek presets');
   source = source.replace(chipCall, '    aiKeysChip(), scanChip());')
     .replace(fnAnchor, 'const AI_KEY_PROVIDERS = ' + JSON.stringify(AI_KEY_PROVIDERS) + ';\nlet aiKeyCount = null;\n' +
-      'const aiQuotas=new Map();\n'+[aiKeysChip, aiQuotaRow, aiKeysPanel, aiKeyEditor].map(f => f.toString()).join('\n') + '\n' + fnAnchor)
+      'const aiQuotas=new Map(),aiModelPresets='+JSON.stringify(presets)+';\n'+[aiKeysChip, aiQuotaRow, aiKeysPanel, aiKeyEditor].map(f => f.toString()).join('\n') + '\n' + fnAnchor)
     .replace(noKey, "el('p', { class: 'hint', text: '还没找到可用的 AI 密钥。点首页右上角的「AI 密钥」添加一个（OpenAI、Claude、Gemini、DeepSeek 等），所有分身的网页翻译也能一起用。' })],\n      [btn('关闭', () => closeModal(null)), btn('去添加', () => closeModal('keys'), 'primary')]).then(v => { if (v === 'keys') aiKeysPanel(); });");
   fs.writeFileSync(app, source);
   fs.appendFileSync(css, CSS);

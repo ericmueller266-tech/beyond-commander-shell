@@ -16,6 +16,13 @@ foreach(string url in new[]{"//other.invalid","https://other.invalid","/../x","/
 }
 try{ParseQuota("custom","{}");throw new Exception("Missing balance shown as valid");}catch(TargetInvocationException ex)when(ex.InnerException is FormatException){}
 Console.WriteLine("PASS quotas: zero, unset limit, mixed units, invalid fields, same origin");
+var modelType=cdp.Assembly.GetType("BeyondShell.AiModels",true)!;
+string[] Models(string service,string json)=>(string[])modelType.GetMethod("Parse",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{service,JsonNode.Parse(json)!})!;
+if(!Models("deepseek","""{"data":[{"id":"text-v1"},{"id":"text-v1"},{"id":"https://bad"},{"id":"embed-v1"},{"id":"off","active":false}]}""").SequenceEqual(new[]{"text-v1"})||
+   !Models("gemini","""{"models":[{"name":"models/gemini-test","supportedGenerationMethods":["generateContent"]},{"name":"models/other","supportedGenerationMethods":["embedContent"]}]}""").SequenceEqual(new[]{"gemini-test"})||
+   !Models("together","""[{"id":"vendor/name","type":"chat"},{"id":"other","type":"image"}]""").SequenceEqual(new[]{"vendor/name"}))
+    throw new Exception("Unexpected model list");
+Console.WriteLine("PASS text model list validation and filtering");
 int callbacks=0;
 cdp.GetField("onClose")!.SetValue(client,(Action)(()=>callbacks++));
 for(int i=0;i<3;i++)cdp.GetMethod("Close")!.Invoke(client,null);

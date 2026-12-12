@@ -14,6 +14,7 @@ internal static partial class Core
         h("aiScanChannels", _ => AiScan.Channels().Select(c => new { c.id, c.label, c.model }).ToList());
 
         // 统一的 AI 密钥（首页「AI 密钥」）：界面只拿到打码后的列表
+        h("aiModels", a => AiModels.Query(a[0]));
         h("aiBalance", a => AiBalance.Query(a.Str(0)));
         h("aiKeys", _ => AiKeys.Masked());
         h("aiKeySave", a =>
