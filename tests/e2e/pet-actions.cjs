@@ -51,6 +51,18 @@ const ui=path.resolve(process.argv[2]);
       });
       assert.deepEqual(layout,[3,true,true,true,true],theme+' pet controls and status');
     }
+    const stock=await page.evaluate(()=>[...document.querySelectorAll('#modalBody select,#modalBody input:not([type=file])')]
+      .filter(n=>n.offsetWidth&&getComputedStyle(n).appearance==='auto').map(n=>n.type));
+    assert.deepEqual(stock,[],'no unstyled controls in personalization');
+    if(await page.evaluate(()=>CSS.supports('appearance','base-select')&&CSS.supports('selector(select:open)'))){
+      const idle=page.getByLabel('待机',{exact:true});
+      assert.equal(await idle.evaluate(n=>getComputedStyle(n).appearance),'base-select');
+      await idle.click();
+      await page.locator('#modalBody select:open').waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('#modalBody select:open').waitFor({state:'hidden'});
+      assert.ok(await idle.isVisible(),'closing a picker must keep the settings open');
+    }
     await page.setViewportSize({width:1100,height:900});
     await page.evaluate(()=>delete document.documentElement.dataset.theme);
     const rows=await page.locator('.pet-menu-row').evaluateAll(list=>list.map(r=>[r.querySelector('input').value,r.querySelector('select').value,r.querySelectorAll('select option').length]));

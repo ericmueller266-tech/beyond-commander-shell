@@ -61,6 +61,8 @@ module.exports=function prepare(directory){
     new (require('node:vm').Script)(s,{filename:file});
     fs.writeFileSync(p,s);
   }
+  fs.appendFileSync(path.join(directory,'ui/personalize.css'),
+    fs.readFileSync(path.join(__dirname,'assets/settings-controls.css'),'utf8'));
   fs.appendFileSync(path.join(directory,'ui/glass.css'),`
 :root { --rim: 2px; }
 body:not(.win-max):not(.no-round):not(.menu-window)::before {
@@ -123,6 +125,8 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
   if (any) post({ id: 0, op: 'hello'`]
   ]);
   modify('ui/app.js',[
+    ["if (ev.key === 'Escape' && !$('modalRoot').hidden) closeModal(null);",
+     "if (ev.key === 'Escape' && !ev.isComposing && !$('modalRoot').hidden && !(CSS.supports('selector(select:open)') && document.querySelector('#modalBody select:open'))) closeModal(null);"],
     ["const action = await ctxMenu(tab.pinId ? [",`const downloads=[{id:'neat',label:'Neat 下载器官网'},{id:'neatExtension',label:'安装 Neat 浏览器扩展…'}];
   const structure={id:'structure',label:'导出当前页面结构（不含正文）',enabled:tab.id===navState?.active};
   const action = await ctxMenu(tab.pinId ? [structure,...downloads,`],

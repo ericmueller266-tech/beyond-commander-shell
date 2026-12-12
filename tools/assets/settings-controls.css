@@ -1,0 +1,76 @@
+
+/* 仅指挥舱自己的表单。首次渲染没有 data-theme 时，也保持同一套控件。 */
+:root body :is(#modalBody,.scene-switch) select {
+  appearance:none; box-sizing:border-box; min-height:34px; max-width:100%; min-width:0;
+  padding:4px 32px 4px 11px; border:1px solid var(--g-edge-2,var(--line-2)); border-radius:10px;
+  color:var(--g-ink); background-color:var(--reading-canvas,var(--fill)); font:inherit; cursor:pointer;
+  background-image:linear-gradient(45deg,transparent 50%,var(--g-ink-2) 50%),linear-gradient(135deg,var(--g-ink-2) 50%,transparent 50%);
+  background-position:calc(100% - 16px) center,calc(100% - 11px) center;
+  background-size:5px 5px; background-repeat:no-repeat; text-overflow:ellipsis;
+}
+:root body .modal .field > select { width:100%; min-width:0 }
+.modal .scene-card { flex-wrap:wrap }
+.modal .scene-card > label { min-width:6em; overflow-wrap:anywhere }
+.modal .scene-card > select { flex:none }
+:root body #modalBody .scene-card select { min-width:88px }
+:root body #modalBody .appearance-actions select { min-width:112px }
+:root body #modalBody .pet-menu-row select { padding-left:8px; padding-right:26px }
+.modal :is(input[type=text],input[type=password],input[type=search],textarea) { appearance:none; font-family:inherit }
+:root body #modalBody :is(.ai-key-custom,.field,.bit-proxy) input:not(:focus) {
+  border:1px solid var(--g-edge-2); color:var(--g-ink); background:var(--reading-canvas,var(--fill)); border-radius:10px;
+}
+.modal .scene-cards { grid-template-columns:minmax(0,1fr) }
+.modal .appearance-fields .appearance-actions > label { cursor:pointer }
+.modal label:has(> input[type=checkbox]):not(.setrow,.pick label,.check-row) {
+  display:flex; align-items:center; gap:8px; cursor:pointer; min-height:30px;
+}
+.modal input[type=checkbox]:not(.setrow input,.pick input,.check-row input) {
+  appearance:none; display:inline-grid; place-content:center; flex:none; width:17px; height:17px;
+  margin:0; border:1.5px solid var(--ink-3); border-radius:5px; background:var(--reading-surface,var(--surface)); cursor:pointer;
+}
+.modal input[type=checkbox]:not(.setrow input,.pick input,.check-row input):checked {
+  background:var(--g-accent); border-color:var(--g-accent);
+}
+.modal input[type=checkbox]:not(.setrow input,.pick input,.check-row input):checked::after {
+  content:""; width:8px; height:4px; margin-top:-2px; border:solid white; border-width:0 0 2px 2px; transform:rotate(-45deg);
+}
+.modal input[type=range] { appearance:none; background:transparent; height:28px; margin:0; cursor:pointer }
+.modal input[type=range]::-webkit-slider-runnable-track {
+  height:5px; border-radius:8px; background:color-mix(in srgb,var(--g-accent) 22%,var(--g-edge-2));
+}
+.modal input[type=range]::-webkit-slider-thumb {
+  appearance:none; width:16px; height:16px; margin-top:-5.5px; border-radius:50%;
+  border:2px solid var(--reading-surface,var(--surface)); background:var(--g-accent); box-shadow:0 0 0 1px var(--g-accent);
+}
+.modal input[type=color] {
+  appearance:none; padding:4px; width:64px; height:34px; border:1px solid var(--g-edge-2);
+  border-radius:10px; background:var(--reading-canvas,var(--fill)); cursor:pointer;
+}
+.modal input[type=color]::-webkit-color-swatch-wrapper { padding:0 }
+.modal input[type=color]::-webkit-color-swatch { border:1px solid var(--g-edge-2); border-radius:6px }
+.modal-body > input[type=color] { width:100%; height:44px }
+:root body :is(#modalBody,.scene-switch) :is(select,textarea,input):focus-visible {
+  outline:2px solid var(--g-accent); outline-offset:2px;
+}
+:root body :is(#modalBody,.scene-switch) :is(select,input,textarea):disabled { opacity:.6; cursor:not-allowed }
+@supports (appearance:base-select) {
+  :root body :is(#modalBody,.scene-switch) select,
+  :root body :is(#modalBody,.scene-switch) select::picker(select) { appearance:base-select }
+  :root body :is(#modalBody,.scene-switch) select { align-items:center; white-space:nowrap; overflow:hidden }
+  :root body :is(#modalBody,.scene-switch) select::picker-icon { display:none }
+  :root body :is(#modalBody,.scene-switch) select::picker(select) {
+    padding:5px; margin-block:4px; max-height:min(44vh,340px); max-width:calc(100vw - 32px);
+    background:var(--reading-surface,var(--surface)); color:var(--g-ink); border-radius:12px;
+    border:1px solid var(--g-edge-2); box-shadow:var(--shadow-dialog); font:inherit;
+  }
+  :root body :is(#modalBody,.scene-switch) option {
+    padding:7px 10px; min-height:32px; border-radius:8px; overflow-wrap:anywhere; white-space:normal;
+  }
+  :root body :is(#modalBody,.scene-switch) option:checked { color:var(--g-accent); background:var(--g-accent-soft) }
+  :root body :is(#modalBody,.scene-switch) option:is(:hover,:focus-visible) { background:var(--reading-hover,var(--fill)) }
+}
+@media (forced-colors:active) {
+  .modal input[type=checkbox]:checked { border:2px solid Highlight; background:Highlight; forced-color-adjust:none }
+  .modal input[type=range]::-webkit-slider-thumb { background:Highlight; border-color:CanvasText }
+  .modal input[type=range]::-webkit-slider-runnable-track { background:CanvasText }
+}
