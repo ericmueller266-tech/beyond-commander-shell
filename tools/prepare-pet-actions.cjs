@@ -48,7 +48,15 @@ const CLEAN = `
     if(click&&click!=='pat'&&(BUILT_IN.includes(click)||ids.has(click)))out.click=click;
         for(const key of ['idle','drag'])if(Number.isInteger(raw[key])&&raw[key]>=0&&raw[key]<rows)out[key]=raw[key];
     if(raw.roam===true)out.roam=true;
-    return actions.length||menu.length||out.click||out.roam||out.idle!=null||out.drag!=null?out:null;
+    const stages=[];
+    for(const s of Array.isArray(raw.stages)?raw.stages.slice(0,5):[]){
+      if(!Number.isInteger(s?.at)||s.at<1||s.at>100000000||s.at<=(stages.at(-1)?.at||0))continue;
+      const stage={at:s.at,name:text(s.name,12)||'进化 '+(stages.length+1),fx:['off','ring'].includes(s.fx)?s.fx:'stars'};
+      if(typeof s.rgba==='string'&&s.rgba.length===53248&&/^[a-zA-Z0-9+/]+$/.test(s.rgba))stage.rgba=s.rgba;
+      stages.push(stage);
+    }
+    if(stages.length)out.stages=stages;
+    return out.stages||actions.length||menu.length||out.click||out.roam||out.idle!=null||out.drag!=null?out:null;
   }
 `;
 
@@ -92,6 +100,73 @@ const EDITOR = `
           selectedAsset={...selectedAsset,behavior:next||{actions:[],menu:[]}};staged.set(selectedAsset.id,selectedAsset);
           feedback.textContent='右键菜单已修改，保存后生效。';if(redraw)draw();
         }
+        const levels=structuredClone(behavior.stages||[{name:'成长',at:1000,fx:'stars'},{name:'成熟',at:5000,fx:'ring'},{name:'最终形态',at:20000,fx:'stars'}]);
+        const growth=el('details',{class:'pet-ai pet-growth'},el('summary',{text:'成长与进化'}));
+        const cards=el('div');
+        const info=el('p',{class:'muted',role:'status'});
+        function changeLevel(){
+          behavior.stages=levels;
+          commit(false);info.textContent='保存后生效。';feedback.textContent='已修改桌宠成长设置。';
+        }
+        const moreLevel=btn('添加进化阶段',()=>{
+          const at=levels.at(-1).at;
+          if(levels.length>=5||at>=100000000)return;
+          levels.push({at:Math.min(100000000,at+1000),name:'进化 '+(levels.length+1),fx:'stars'});
+          changeLevel();paintLevels();
+        });
+        function paintLevels(){
+          cards.replaceChildren();
+          moreLevel.disabled=levels.length>=5||levels.at(-1).at>=100000000;
+          levels.forEach((stage,i)=>{
+            const tag='第 '+(i+2)+' 阶段';
+            const name=el('input',{type:'text',maxlength:12,value:stage.name,'aria-label':tag+' 名称',oninput:e=>{stage.name=e.target.value.trim();changeLevel();}});
+            const at=el('input',{type:'text',inputmode:'numeric',maxlength:9,value:String(stage.at),'aria-label':tag+' 字数'});
+            at.onchange=()=>{
+              const n=Number(at.value),min=(levels[i-1]?.at||0)+1,max=(levels[i+1]?.at||100000001)-1;
+              if(!Number.isInteger(n)||n<min||n>max){
+                at.value=String(stage.at);info.textContent=tag+' 需填写 '+min+' 到 '+max+' 之间的整数。';return;
+              }
+              stage.at=n;changeLevel();moreLevel.disabled=levels.length>=5||levels.at(-1).at>=100000000;
+            };
+            const fx=el('select',{'aria-label':tag+' 动画'},...['星光绽放','光环扩散','关闭动画'].map((text,k)=>el('option',{text,value:['stars','ring','off'][k]})));
+            fx.value=stage.fx;fx.onchange=()=>{stage.fx=fx.value;changeLevel();};
+            const preview=el('canvas',{width:96,height:104});
+            preview.style.cssText='width:48px;height:52px;flex:none';
+            const ctx=preview.getContext('2d',{willReadFrequently:true});
+            preview.hidden=!stage.rgba;
+            if(stage.rgba)ctx.putImageData(new ImageData(Uint8ClampedArray.from(atob(stage.rgba),c=>c.charCodeAt(0)),96,104),0,0);
+            const file=el('input',{type:'file',accept:'image/png,image/webp,image/jpeg',hidden:true,'aria-label':tag+' 图片'});
+            file.style.display='none';
+            const upload=btn('选择形象',()=>file.click());
+            const reset=btn('恢复默认形象',()=>{delete stage.rgba;changeLevel();paintLevels();});
+            reset.disabled=!stage.rgba;
+            file.onchange=async()=>{
+              const pic=file.files[0];file.value='';if(!pic)return;
+              upload.disabled=true;
+              try{
+                if(pic.size>8388608||!['image/png','image/webp','image/jpeg'].includes(pic.type))throw Error('请选择 8 MB 以内的 PNG、WebP 或 JPG。');
+                const image=await createImageBitmap(pic);
+                try{
+                  if(image.width*image.height>16777216)throw Error('请选择 1600 万像素以内的图片。');
+                  if(!cards.contains(preview)||!growth.isConnected||selectedAsset?.id!==asset.id)return;
+                  const k=Math.min(96/image.width,104/image.height),w=image.width*k,h=image.height*k;
+                  ctx.clearRect(0,0,96,104);ctx.drawImage(image,(96-w)/2,(104-h)/2,w,h);
+                  const pixels=ctx.getImageData(0,0,96,104).data;
+                  if(!pixels.some((x,j)=>j%4===3&&x>10))throw Error('图片是透明的，请重新选择。');
+                  stage.rgba=btoa(String.fromCharCode(...pixels));preview.hidden=false;reset.disabled=false;changeLevel();
+                }finally{image.close();}
+              }catch(e){paintLevels();info.textContent='未更换形象。'+e.message;}
+              finally{upload.disabled=false;}
+            };
+            const drop=btn('移除阶段',()=>{levels.splice(i,1);changeLevel();paintLevels();});
+            drop.disabled=levels.length===1;
+            cards.append(el('h4',{text:tag}),label('阶段名称',name),label('累计字数',at),label('进化动画',fx),
+              el('div',{class:'appearance-actions'},preview,file,upload,reset,drop));
+          });
+        }
+        growth.append(el('p',{class:'muted',text:'第 1 阶段为原始形象。按指挥舱累计输入字数解锁，最多 6 个阶段。右键桌宠 → 显示外观，可换回已解锁形象。'}),
+          el('p',{class:'muted',text:'默认沿用原动作并增加装饰。可上传透明背景图片作为新形象，静态图仅有浮动和特效。'}),cards,moreLevel,info);
+        paintLevels();
         const rowOptions=()=>Array.from({length:rows},(_,i)=>el('option',{value:String(i),text:ROW_NAMES[i]||('第 '+(i+1)+' 行')}));
         const list=el('div',{class:'pet-menu-list'},...entries.map((e,i)=>{
           const name=el('input',{type:'text',maxlength:16,value:e.label||BUILT_IN_LABELS[e.id]||'','aria-label':'菜单名字',oninput:ev=>{e.label=ev.target.value.trim();commit();}});
@@ -158,12 +233,13 @@ const EDITOR = `
         return el('details',{class:'pet-ai pet-menu',open:true},el('summary',{text:'右键菜单和动作'}),
           el('p',{class:'muted',text:'关闭漫游时，桌宠会留在你放置的位置。'}),
           clicker,preset('idle','待机'),preset('drag','拖动'),label('空闲时全屏漫游',roam),
-          el('h4',{text:'右键菜单'}),el('p',{class:'muted',text:'依次设置菜单名称、对应动作和台词。台词留空时使用默认内容。'}),list,el('div',{class:'appearance-actions'},add,restore),makers);
+          growth,el('h4',{text:'右键菜单'}),el('p',{class:'muted',text:'依次设置菜单名称、对应动作和台词。台词留空时使用默认内容。'}),list,el('div',{class:'appearance-actions'},add,restore),makers);
       }
 `;
 
 module.exports = function preparePetActions(ui) {
   edit(path.join(ui, 'pet-library.js'), [
+    ["    },65536);","    },393216);", 'stage portraits in pet.json'],
     ["  function canvas(w,h){", CLEAN + fs.readFileSync(path.join(__dirname, 'assets', 'pet-motions.js'), 'utf8') + "  function canvas(w,h){", 'cleanBehavior + motions'],
     ["      if(bitmap.width!==1536 || ![1872,2288].includes(bitmap.height))throw Error('支持 8×9 或 8×11 的标准 Codex 宠物图集。');",
      "      if(bitmap.width!==1536 || bitmap.height%208 || bitmap.height/208<9 || bitmap.height/208>16)throw Error('支持每行 8 格、9～16 行的宠物图集（每格 192×208）。');", 'pack size'],
@@ -176,7 +252,7 @@ module.exports = function preparePetActions(ui) {
     ["        const key=JSON.stringify([p.pet,p.name,p.size,p.left,id,quiet]);",
      "        const behavior=asset?.behavior?JSON.stringify(asset.behavior):'';\n        const key=JSON.stringify([p.pet,p.name,p.size,p.left,id,quiet,behavior,(asset?.png||'').length,(asset?.png||'').slice(-64)]);", 'update key'],
     ["        const ok=await window.bt.configurePet(p.pet,p.name,p.size,p.left,lastSkin===id?null:(asset?.png||''),quiet);",
-     "        // 同一只桌宠加了新动作，图集变了也要重发（以前只在换桌宠时发图）\n        const png=asset?.png||'',samePng=lastSkin===id&&lastPetPng===png;\n        const ok=await window.bt.configurePet(p.pet,p.name,p.size,p.left,samePng?null:png,quiet,behavior);", 'configure'],
+     "        // 同一只桌宠加了新动作，图集变了也要重发（以前只在换桌宠时发图）\n        const png=asset?.png||'',samePng=lastSkin===id&&lastPetPng===png;\n        const ok=await window.bt.configurePet(p.pet,p.name,p.size,p.left,samePng?null:png,quiet,behavior,id);", 'configure'],
     ["        if(ok){lastSettings=key;lastSkin=p.pet?id:null;}", "        if(ok){lastSettings=key;lastSkin=p.pet?id:null;lastPetPng=p.pet?png:'';}", 'remember png'],
     ["  let saved=load(), updateTimer, revision=0, lastSettings='', lastSkin=null;", "  let saved=load(), updateTimer, revision=0, lastSettings='', lastSkin=null, lastPetPng='';", 'png state'],
     ["        if(staged.size)await PetLibrary.commit(staged.values(),[]);",

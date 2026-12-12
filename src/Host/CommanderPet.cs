@@ -12,6 +12,7 @@ internal sealed class CommanderPet : Form
         public double X { get; set; } = .92;
         public double Y { get; set; } = .76;
         public bool Left { get; set; }
+        public Dictionary<string,int> Looks { get; set; }=new();
         public long Typed { get; set; }
         public int Food { get; set; } = 66;
         public int Energy { get; set; } = 80;
@@ -87,12 +88,83 @@ internal sealed class CommanderPet : Form
     }
     Point destination;
     long nextWalk=Now+15000,nextSave;
-    int Stage => memory.Typed>=20000?3:memory.Typed>=5000?2:memory.Typed>=1000?1:0;
+    sealed record FormStage(int At,string Name,string Effect,Bitmap Portrait);
+    readonly List<FormStage> levels=new();
+    string petKey="default";
+    long evolutionEnd;
+    int previousLook;
+    internal int Stage => levels.Count(x=>memory.Typed>=x.At);
+    int PinnedLook => memory.Looks.TryGetValue(petKey,out var n) && n>=0 && n<=Stage?n:-1;
+    internal int Look => PinnedLook>=0?PinnedLook:Stage;
+    internal bool Evolving => Now<evolutionEnd;
+    string LevelName(int n)=>n==0?"初始形象":levels[n-1].Name;
+    void ClearLevels(){
+        foreach(var level in levels)level.Portrait?.Dispose();
+        levels.Clear();evolutionEnd=0;
+    }
+    static Bitmap ReadPortrait(string raw){
+        if(raw?.Length!=53248)return null;
+        var bytes=new byte[96*104*4];
+        if(!Convert.TryFromBase64String(raw,bytes,out int size)||size!=bytes.Length)return null;
+        for(int i=0;i<size;i+=4)(bytes[i],bytes[i+2])=(bytes[i+2],bytes[i]);
+        var b=new Bitmap(96,104,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        var data=b.LockBits(new Rectangle(0,0,96,104),System.Drawing.Imaging.ImageLockMode.WriteOnly,b.PixelFormat);
+        try{System.Runtime.InteropServices.Marshal.Copy(bytes,0,data.Scan0,size);}finally{b.UnlockBits(data);}
+        return b;
+    }
+    void LoadLevels(JsonNode doc){
+        ClearLevels();
+        if(doc?["stages"] is JsonArray list)foreach(var node in list.Take(5)){
+            if(node is not JsonObject item || item["at"] is not JsonValue v || !v.TryGetValue<int>(out var at) ||
+               at<= (levels.LastOrDefault()?.At??0) || at>100000000)continue;
+            string Get(string k)=>item[k] is JsonValue value && value.TryGetValue<string>(out var s)?s:"";
+            string name=new string(Get("name").Where(c=>!char.IsControl(c)).Take(12).ToArray()).Trim();
+            levels.Add(new(at,name.Length==0?"进化 "+(levels.Count+1):name,Get("fx") switch{"off"=>"off","ring"=>"ring",_=>"stars"},ReadPortrait(Get("rgba"))));
+        }
+        if(levels.Count==0)levels.AddRange(new FormStage[]{new(1000,"成长","stars",null),new(5000,"成熟","ring",null),new(20000,"最终形态","stars",null)});
+    }
+    async Task ChooseLook(Point at){
+        string key=petKey;
+        var options=new JsonArray();
+        for(int i=-1;i<=Stage;i++)
+            options.Add(new JsonObject{["id"]="look:"+i,["label"]=(PinnedLook==i?"✓  ":"")+(i<0?"跟随成长":LevelName(i)),
+                ["hint"]=i<0?"自动更新":i==0?"第 1 阶段":"第 "+(i+1)+" 阶段"});
+        menuOpen=true;
+        try{
+            if(await showMenu(options,at) is not string s || disposed || key!=petKey || !s.StartsWith("look:",StringComparison.Ordinal) ||
+               !int.TryParse(s[5..],out int n)||n< -1||n>Stage)return;
+            if(n<0)memory.Looks.Remove(key);else memory.Looks[key]=n;
+            evolutionEnd=0;Save();RenderPet();
+        }catch(Exception e) when(e is InvalidOperationException or ObjectDisposedException){Log.Write("pet look",e.Message);}
+        finally{menuOpen=false;}
+    }
+    static void DrawEvolution(Graphics g,float t,bool ring){
+        float glow=MathF.Sin(MathF.PI*t);
+        using var halo=new Pen(Color.FromArgb((int)(210*glow),255,207,82),2.2f);
+        if(ring){
+            for(int j=0;j<3;j++){
+                float r=10+((t+j/3f)%1)*39;
+                g.DrawEllipse(halo,50-r,50-r,r*2,r*2);
+            }
+        }else{
+            for(int j=0;j<12;j++){
+                float a=j*MathF.PI/6+3*t,r=14+33*glow,x=50+r*MathF.Cos(a),y=50+r*MathF.Sin(a),d=4*glow;
+                g.DrawLine(halo,x-d,y,x+d,y);g.DrawLine(halo,x,y-d,x,y+d);
+            }
+        }
+    }
     internal void AddTyping(int count)
     {
         if(suspended||disposed||!Visible||count<1||count>500)return;
+        int old=Stage;
         memory.Typed=Math.Clamp(memory.Typed,0,1_000_000_000)+count;
         dirty=true;
+        if(Stage>old){
+            Save();
+            if(PinnedLook<0 && levels[Stage-1].Effect!="off"){
+                previousLook=old;evolutionEnd=Now+1600;timer.Interval=40;
+            }
+        }
     }
     void Wander(bool background)
     {
@@ -117,6 +189,7 @@ internal sealed class CommanderPet : Form
         this.cockpit = cockpit; this.file = file; this.unread = unread; this.openInbox = openInbox; this.workspace = workspace; this.showMenu = showMenu;
         try { memory = JsonSerializer.Deserialize<Memory>(File.ReadAllText(file)) ?? new(); }
         catch { memory = new(); }
+        memory.Looks??=new();LoadLevels(null);
         memory.X = Math.Clamp(memory.X,0,1); memory.Y = Math.Clamp(memory.Y,0,1);
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None; SetStyle(ControlStyles.Opaque, true);
@@ -133,8 +206,9 @@ internal sealed class CommanderPet : Form
         if(m.Msg==0x21){m.Result=(IntPtr)3;return;} // MA_NOACTIVATE: a pat must not steal the chat caret.
         base.WndProc(ref m);
     }
-    public void Configure(string name,int size,bool left,string png,bool quietAlerts,string behavior=null)
+    public void Configure(string name,int size,bool left,string png,bool quietAlerts,string behavior=null,string assetId=null)
     {
+        if(assetId!=null)petKey=assetId.Length is >0 and <=128?assetId:"default";
         if(behavior!=null)SetBehavior(behavior);
         if(png!=null){
             Bitmap next=null;
@@ -166,6 +240,8 @@ internal sealed class CommanderPet : Form
         custom.Clear();menuOrder=new();clickAction="pat";
         JsonNode doc=null;
         try{doc=string.IsNullOrWhiteSpace(json)?null:JsonNode.Parse(json);}catch(System.Text.Json.JsonException){}
+        if(doc is not JsonObject)doc=null;
+        LoadLevels(doc);
         roam=doc?["roam"] is JsonValue flag && flag.TryGetValue(out bool on) && on;
         idleRow=Math.Clamp(Int(doc?["idle"],0),0,15);
         dragRow=Math.Clamp(Int(doc?["drag"],-1),-1,15);
@@ -214,6 +290,8 @@ internal sealed class CommanderPet : Form
         if(menuOpen || showMenu==null)return;
         Age();
         var items=new JsonArray{ new JsonObject{["id"]="",["label"]=nickname,["hint"]=$"饱腹 {memory.Food} · 精力 {memory.Energy} · {memory.Typed} 字",["enabled"]=false}, new JsonObject{["sep"]=true} };
+        string progress=Stage<levels.Count?$"距下一阶段 {levels[Stage].At-memory.Typed} 字":"已达最终阶段";
+        items.Add(new JsonObject{["id"]=":appearance",["label"]="显示外观 · "+LevelName(Look),["hint"]=progress});
         foreach(var id in menuOrder){
             if(id=="-"){items.Add(new JsonObject{["sep"]=true});continue;}
             bool wake=id=="rest" && memory.Sleeping;
@@ -230,6 +308,7 @@ internal sealed class CommanderPet : Form
         catch(Exception e) when(e is InvalidOperationException or ObjectDisposedException){Log.Write("pet menu",e.Message);}
         finally{menuOpen=false;}
         if(disposed || picked is not string choice || choice.Length==0)return;
+        if(choice==":appearance"){await ChooseLook(at);return;}
         if(choice=="inbox")openInbox();else Interact(choice);
     }
     void DpiChangedWithOwner(object sender,DpiChangedEventArgs e)=>Follow(sender,e);
@@ -322,7 +401,7 @@ internal sealed class CommanderPet : Form
             if(background||menuOpen||pressed){flightStart=0;Location=home;}
             else Fly();
         }else Wander(background);
-        timer.Interval=flightStart!=0 ? 40 : walking&&!background&&!pressed&&!menuOpen&&!memory.Sleeping ? 50 : Now<actionUntil || pressed ? 120 : background ? 950 :
+        timer.Interval=Evolving || flightStart!=0 ? 40 : walking&&!background&&!pressed&&!menuOpen&&!memory.Sleeping ? 50 : Now<actionUntil || pressed ? 120 : background ? 950 :
             memory.Sleeping ? 650 : skin!=null ? 180 : 700;
         RenderPet();
     }
@@ -390,9 +469,15 @@ internal sealed class CommanderPet : Form
         }
         bool active=Now<actionUntil,play=active&&motion=="play";
         float jump=play?(float)Math.Abs(Math.Sin(phase*.65))*9:active&&motion=="feed"?phase%2*2:0;
-        float grown=bodySize*(1+Stage*.05f);
+        float t=evolutionEnd==0?1:Math.Clamp(1-(evolutionEnd-Now)/1600f,0,1);
+        int visible=t<.5f ? previousLook:Look;
+        var portrait=visible>0?levels[visible-1].Portrait:null;
+        float grown=bodySize*(1+Math.Min(visible,3)*.05f)*(1-.28f*MathF.Pow(MathF.Sin(t*MathF.PI),6));
         g.TranslateTransform((190-grown)/2f,51-jump-(grown-bodySize));g.ScaleTransform(grown/100f,grown/100f);
-        if(skin!=null){
+        if(portrait!=null){
+            float lift=2f*MathF.Sin(phase*.4f);
+            g.DrawImage(portrait,new RectangleF(4,lift,92,100));
+        }else if(skin!=null){
             int rows = skin.Height/104;
             int Built(string id,int row) => custom.TryGetValue(id,out var o) && o.Row>=0 ? o.Row : row;
             int row = dragged && pressed ? (dragRow>=0?dragRow:Cursor.Position.X < down.X ? 2 : 1) : memory.Sleeping ? Built("rest",6) :
@@ -412,12 +497,13 @@ internal sealed class CommanderPet : Form
             g.InterpolationMode=InterpolationMode.HighQualityBicubic;
             g.DrawImage(skin, new Rectangle(4,0,92,100), new Rectangle(column*96,row*104,96,104), GraphicsUnit.Pixel);
         }else DrawCat(g,memory.Sleeping,active&&motion=="pat",phase);
-        if(Stage>0){
-            using var gold=new SolidBrush(Stage==1?Color.SandyBrown:Stage==2?Color.Silver:Color.Gold);
+        if(visible>0 && portrait==null){
+            using var gold=new SolidBrush(visible==1?Color.SandyBrown:visible==2?Color.Silver:visible==3?Color.Gold:visible==4?Color.Turquoise:Color.Orchid);
             g.FillPolygon(gold,new Point[]{new(34,5),new(30,-9),new(41,-3),new(48,-15),new(56,-3),new(66,-9),new(62,5)});
-            if(Stage>=2)g.FillEllipse(Brushes.DeepSkyBlue,45,-5,6,6);
-            if(Stage==3){g.FillEllipse(Brushes.Gold,17,11,6,6);g.FillEllipse(Brushes.Gold,77,5,5,5);}
+            if(visible>=2)g.FillEllipse(Brushes.DeepSkyBlue,45,-5,6,6);
+            if(visible>=3){g.FillEllipse(Brushes.Gold,17,11,6,6);g.FillEllipse(Brushes.Gold,77,5,5,5);}
         }
+        if(t<1 && Stage>0)DrawEvolution(g,t,levels[Stage-1].Effect=="ring");
         if(play){using var ball=new SolidBrush(Color.Coral);g.FillEllipse(ball,80,77+phase%3,15,15);}
         if(active && motion=="feed"){using var snack=new SolidBrush(Color.FromArgb(90,177,198));g.FillEllipse(snack,64,52+phase%3,17,9);g.FillPolygon(snack,new Point[]{new(78,56),new(86,51),new(85,61)});}
         if(active && motion=="pat"){using var heart=new SolidBrush(Color.FromArgb(232,103,132));g.FillEllipse(heart,70,7,8,8);g.FillEllipse(heart,77,7,8,8);g.FillPolygon(heart,new Point[]{new(70,12),new(85,12),new(78,21)});}
@@ -447,7 +533,7 @@ internal sealed class CommanderPet : Form
             if(dirty)Save();
             disposed=true;
             cockpit.LocationChanged-=Follow;cockpit.SizeChanged-=Follow;cockpit.VisibleChanged-=Follow;cockpit.DpiChanged-=DpiChangedWithOwner;
-            flame?.Dispose();timer.Dispose();skin?.Dispose();surface?.Dispose();
+            ClearLevels();flame?.Dispose();timer.Dispose();skin?.Dispose();surface?.Dispose();
         }
         base.Dispose(disposing);
     }

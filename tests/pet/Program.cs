@@ -59,7 +59,22 @@ internal static class Program
             pet.Dispose();
             JsonArray shown=null;string answer=null;
             using var restored=new CommanderPet(owner,path,()=>0,()=>{},()=>active,(items,at)=>{shown=items;return Task.FromResult<object>(answer);});
-            restored.Configure("栗子",70,false,"",false);
+            string growth=JsonSerializer.Serialize(new {stages=new[]{new {at=2,name="幼龙",fx="ring",rgba=new string('A',53248)},new {at=5,name="成年",fx="stars",rgba=""}}});
+            restored.Configure("栗子",70,false,"",false,growth,"test-pet");
+            restored.AddTyping(2);
+            Check(restored.Stage==1 && restored.Look==1 && restored.Evolving,"typing unlocks evolution");
+            Invoke(restored,"RenderPet");
+            answer="look:0";Invoke(restored,"ChooseLook",Cursor.Position);
+            restored.AddTyping(3);
+            Check(restored.Stage==2 && restored.Look==0 && !restored.Evolving,"first look stays pinned while leveling");
+            using(var reopened=new CommanderPet(owner,path,()=>0,()=>{},()=>active,null)){
+                reopened.Configure("栗子",70,false,"",false,growth,"test-pet");
+                Check(reopened.Stage==2 && reopened.Look==0,"pin survives restart");
+            }
+            answer="look:-1";Invoke(restored,"ChooseLook",Cursor.Position);
+            Check(restored.Look==2,"follow growth restores final look");
+            answer=null;
+            restored.Configure("栗子",70,false,"",false,"");
             Check(restored.Location==afterDrag,"drag position survives restart");
             owner.Location=new Point(owner.Left+12,owner.Top+9);
             Check(restored.Location==new Point(afterDrag.X+12,afterDrag.Y+9),"companion follows owner");

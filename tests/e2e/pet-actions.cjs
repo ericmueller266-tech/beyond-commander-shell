@@ -92,6 +92,16 @@ const ui=path.resolve(process.argv[2]);
     await page.getByLabel('空闲时全屏漫游').check();
     await page.getByLabel('待机',{exact:true}).selectOption('12');
     await page.getByLabel('拖动',{exact:true}).selectOption('13');
+    await page.locator('.pet-growth summary').click();
+    await page.getByRole('button',{name:'添加进化阶段'}).click();
+    await page.getByLabel('第 2 阶段 名称').fill('幼龙');
+    await page.getByLabel('第 2 阶段 字数').fill('25');
+    await page.getByLabel('第 2 阶段 动画').selectOption('ring');
+    const img=await page.evaluate(()=>{const c=document.createElement('canvas');c.getContext('2d').fillRect(0,0,150,150);return c.toDataURL().split(',')[1];});
+    for(const n of [2,3]){
+      await page.getByLabel('第 '+n+' 阶段 图片').setInputFiles({name:'look.png',mimeType:'image/png',buffer:Buffer.from(img,'base64')});
+      await page.locator('.pet-growth canvas').nth(n-2).waitFor({state:'visible'});
+    }
     const [download]=await Promise.all([
       page.waitForEvent('download'),page.getByRole('button',{name:'导出桌宠和动作'}).click()
     ]);
@@ -102,6 +112,11 @@ const ui=path.resolve(process.argv[2]);
       const asset=await PetLibrary.pack(new File([bytes],'pet.zip'));
       return asset.behavior;
     },packed.toString('base64'));
+    assert.equal(imported.stages.length,4);
+    assert.equal(imported.stages[0].name,'幼龙');
+    assert.equal(imported.stages[0].at,25);
+    assert.equal(imported.stages[0].fx,'ring');
+    assert.equal(imported.stages[1].rgba.length,53248);
     assert.equal(imported.roam,true);
     assert.equal(imported.idle,12);
     assert.equal(imported.drag,13);
@@ -118,6 +133,7 @@ const ui=path.resolve(process.argv[2]);
     const deadline=Date.now()+6000;let call;
     while(Date.now()<deadline){call=await page.evaluate(()=>window.petCalls.at(-1));if(call?.[6]?.includes('转个圈'))break;await page.waitForTimeout(50);}
     const behavior=JSON.parse(call[6]);
+    assert.equal(behavior.stages[0].at,25);
     const label=id=>behavior.actions.find(a=>a.id===id)?.label;
     assert.deepEqual(behavior.menu.map(id=>label(id)||id),['揉揉脸','跳个舞','转个圈','睡一觉'],'edited menu order and names reach the pet window');
     const spin=behavior.actions.find(a=>a.label==='转个圈');assert.deepEqual(spin.say,['晕了晕了']);

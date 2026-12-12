@@ -239,7 +239,7 @@ internal static partial class Core
                 (items, at) => showMenuAt(items, at.X, at.Y, themeValue()));
             desktopPet.SuspendPet(appLock?.Locked == true);
             // 第 7 个参数：桌宠包里的自定义动作和右键菜单（JSON；null 表示不变）
-            desktopPet.Configure(a.Str(1), a.Int(2), a.IsTrue(3), a.S(4), a.IsTrue(5), a.S(6));
+            desktopPet.Configure(a.Str(1), a.Int(2), a.IsTrue(3), a.S(4), a.IsTrue(5), a.S(6), a.S(7));
             return true;
         });
         async Task<object> syncName(A a)
