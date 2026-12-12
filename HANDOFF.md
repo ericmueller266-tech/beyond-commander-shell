@@ -1,6 +1,12 @@
 # 出海指挥舱开发交接 · 2026-12-12
 
-## 正式版 67.0.359（优先于下方旧记录）
+## 359 后第二轮修复（优先于下方旧记录）
+
+- tools/assets/parallel-download.js 回退时区分文件与网页。只有原链接指定 download 且服务器确认文件类型时才沿用下载名。检测到重定向、HTML 或错误时以普通链接打开。已在本机 HTTPS 验证普通链接、显式下载、302 跳转到登录页及普通小文件的原指定文件名。仍需客户环境复测登录态、代理和下载站点差异。
+- Core.B_Win32、Core.F1_Tabs 和 Core.R_Theme 调整浏览器停靠、切换与遮罩的 NOOWNERZORDER；跨窗口切换先检查双方 owner，跳过自身定位和借用置顶窗口层级。重点在多应用叠放、快速切换账号、时区菜单和跨屏拖动时验证，尤其关注一体机。
+- tools/prepare-experience.cjs 的 voiceBody 读取实际 DOM 的可见文本，按块元素和 br 换行，附件内保留 caption、figcaption。compositionFilter 在 30ms 内按同一编辑器交叉事件与短时内容指纹去重，不保存正文。tests/e2e/parallel-download.cjs 有对应回归场景。GV 仍需用客户实际 DOM 验证。
+
+## 正式版 67.0.359
 
 [GitHub Actions 359](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49001828387) 全部通过，包括普通用户首次安装、运行中升级和发布摘要校验。[正式发布页](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-359) 对应源码 8125a8136a34cf7e921864752250a5d11f2c7d08，安装包 SHA-256 为 9e2a60d3a46a340258b79ef3a1369203cf55c2885e701d1ef4d1f73af370e81d。本次 RELEASES_TOKEN 仍未配置，独立公开仓库跳过同步。
 

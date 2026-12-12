@@ -618,7 +618,7 @@ internal sealed class ThemeCurtain
         if (owner.IsDestroyed || !owner.Visible || owner.IsMinimized) { window.Hide(); return; }
         var b = contentBounds();
         // 放在同一个主人名下所有窗口的最上面（抬起来的浏览器也是归属指挥舱的弹出窗口）
-        W.SetWindowPos(window.Handle, 0 /* HWND_TOP */, b.X, b.Y, b.Width, b.Height, W.SWP.NOACTIVATE);
+        W.SetWindowPos(window.Handle, 0 /* HWND_TOP */, b.X, b.Y, b.Width, b.Height, W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER);
         if (!window.Visible) { W.ShowWindow(window.Handle, W.SW.SHOWNOACTIVATE); window.Visible = true; }
     }
 

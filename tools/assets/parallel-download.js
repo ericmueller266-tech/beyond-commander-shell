@@ -10,7 +10,9 @@ function installDownloads(host) {
     const a=document.createElement('a');
     a.href=url;a.download=name;a.rel='noopener';a.referrerPolicy='no-referrer';a.click();
   }
-  async function run(url,name){
+  async function run(url,name,requestedName,referrerPolicy){
+    // 回退时只有原链接显式请求下载、且探测确认是文件，才允许指定下载名。
+    let confirmedFile=false;
     busy=true;
     const abort=new AbortController(),parts=new Map();
     let plan,bar,stop=false,completed=0;
@@ -20,10 +22,12 @@ function installDownloads(host) {
         const headers={Range:'bytes='+from+'-'+to};
         if(tag)headers['If-Range']=tag;
         const response=await fetch(url,{headers,signal:abort.signal,credentials:'same-origin',mode:'same-origin',
-          redirect:'error',cache:'no-store',referrerPolicy:'no-referrer'});
+          redirect:'manual',cache:'no-store',referrerPolicy});
         const get=k=>response.headers.get(k);
+        const mime=(get('content-type')||'').split(';')[0].trim().toLowerCase();
+        confirmedFile=response.ok && /^(?:audio|image|video)\/|^application\/(?:octet-stream|pdf|zip|gzip|x-zip-compressed|x-7z-compressed|x-tar|x-rar-compressed|vnd\.rar|x-iso9660-image)$/.test(mime);
         const etag=get('etag'),size=Number(get('content-range')?.split('/')[1]);
-        if(response.status!==206 || !Number.isSafeInteger(size) || size<8388608 || size>maxBytes ||
+        if(!confirmedFile || response.status!==206 || !Number.isSafeInteger(size) || size<8388608 || size>maxBytes ||
           get('content-range')!=='bytes '+from+'-'+to+'/'+size ||
           Number(get('content-length'))!==to-from+1 ||
           !etag || !/^"[^"]+"$/.test(etag) || (tag && (etag!==tag||size!==total)) ||
@@ -74,7 +78,13 @@ function installDownloads(host) {
       try{save(link,name);}finally{setTimeout(()=>URL.revokeObjectURL(link),10000);}
     }catch{
       abort.abort();
-      if(!stop)save(url,name);
+      if(!stop){
+        const link=document.createElement('a');
+        link.href=url;link.referrerPolicy=referrerPolicy;
+        link.target='_self';
+        if(confirmedFile && requestedName!==null)link.download=requestedName;
+        link.click();
+      }
     }finally{
       bar?.remove();parts.clear();busy=false;
       if(plan?.token)host('download',{step:'end',token:plan.token},3000).catch(()=>{});
@@ -94,7 +104,7 @@ function installDownloads(host) {
     try{name=a.download||decodeURIComponent(filename);}catch{return;}
     if(!allowed.test(filename)||!allowed.test(name)||name.length>180||/[\\/:*?"<>|\u0000-\u001f\u202a-\u202e]/.test(name))return;
     e.preventDefault();
-    void run(url.href,name);
+    void run(url.href,name,a.getAttribute('download'),a.relList.contains('noreferrer')?'no-referrer':a.referrerPolicy);
   });
 }
 module.exports=installDownloads;

@@ -117,7 +117,7 @@ internal static partial class Core
             nint prev = W.GetWindow(hostHwnd, GW_HWNDPREV);
             for (int i = 0; prev != 0 && i < 64 && (prev == child || tabs.Any(t => t.hwnd == prev)); i++) prev = W.GetWindow(prev, GW_HWNDPREV);
             nint after = prev != 0 && (exstyle(prev) & WS_EX_TOPMOST) == 0 ? prev : 0 /* HWND_TOP */;
-            W.SetWindowPos(child, after, r.x, r.y, Math.Max(50, r.w), Math.Max(50, r.h), W.SWP.NOACTIVATE | W.SWP.ASYNC);
+            W.SetWindowPos(child, after, r.x, r.y, Math.Max(50, r.w), Math.Max(50, r.h), W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER | W.SWP.ASYNC);
         }
 
         // 解除停靠。back：放回桌面并显示；否则藏到屏幕外（随后关闭）
@@ -156,8 +156,8 @@ internal static partial class Core
             W.SetWindowPos(child, 0, 0, 0, 0, 0, W.SWP.NOZORDER | W.SWP.NOACTIVATE | W.SWP.FRAMECHANGED | W.SWP.NOMOVE | W.SWP.NOSIZE);
         }
 
-        public static void place(nint child, Rc r) => W.SetWindowPos(child, 0 /* HWND_TOP：盖在界面渲染层之上 */, r.x, r.y, Math.Max(50, r.w), Math.Max(50, r.h), W.SWP.NOACTIVATE | W.SWP.ASYNC);
-        public static void raise(nint child) => W.SetWindowPos(child, 0, 0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOACTIVATE | W.SWP.ASYNC);
+        public static void place(nint child, Rc r) => W.SetWindowPos(child, 0 /* HWND_TOP：盖在界面渲染层之上 */, r.x, r.y, Math.Max(50, r.w), Math.Max(50, r.h), W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER | W.SWP.ASYNC);
+        public static void raise(nint child) => W.SetWindowPos(child, 0, 0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER | W.SWP.ASYNC);
         public static void show(nint child, bool on) => W.ShowWindowAsync(child, on ? W.SW.SHOWNA : W.SW.HIDE);
 
         // 嵌进来的浏览器变成子窗口后收不到“窗口被激活”的消息：给焦点时顺手告诉它“你是激活的”（握手在 activate() 里做）

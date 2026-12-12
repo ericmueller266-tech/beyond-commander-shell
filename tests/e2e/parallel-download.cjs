@@ -17,9 +17,15 @@ const install=require('../../tools/assets/parallel-download.js');
   assert.equal(count({...event,type:'compositionend',timeStamp:142}),0);
   assert.equal(count({...event,timeStamp:155,data:'a'}),1);
   assert.equal(count({...event,timeStamp:156,data:'a'}),1);
+  assert.equal(count({...event,type:'compositionend',timeStamp:200,data:'好'}),1);
+  assert.equal(count({...event,timeStamp:220,data:'!'}),1,'punctuation after composition is distinct');
+  assert.equal(count({...event,type:'compositionend',timeStamp:240,data:'你'}),1,'different one-character composition');
   await page.setContent('<div id="msg"><span class="cdk-visually-hidden">Your message</span><img><span>Hi</span><time>11:30</time><div data-tr-owned>译文</div></div><div id="photo"><img><span class="attachment">Photo</span></div>');
   assert.equal(await page.locator('#msg').evaluate(voiceBody),'Hi');
   assert.equal(await page.locator('#photo').evaluate(voiceBody),'');
+  await page.setContent('<div id="body"><div>First</div><div>Second</div><span style="display:none">Private hint</span><time>11:30</time></div><div id="two">See <span class="attachment">Photo<img><span class="caption">my photo</span></span></div>');
+  assert.equal(await page.locator('#body').evaluate(voiceBody),'First\nSecond');
+  assert.equal(await page.locator('#two').evaluate(voiceBody),'See\nmy photo');
   console.log('PASS composition and Google Voice text with media');
   const file=Buffer.alloc(8*1024*1024+777);
   for(let i=0;i<file.length;i++)file[i]=(i*19)%251;
@@ -67,6 +73,18 @@ const install=require('../../tools/assets/parallel-download.js');
   await page.locator('a').click();
   assert.equal(await page.evaluate(()=>window.wasPrevented),false);
   assert.equal(ranges.length,total);
+  // New page uses native navigation, without the fallback click stub above.
+  const expired=await browser.newPage();
+  await expired.route('https://expired.test/**',r=>r.fulfill({contentType:'text/html',
+    body:r.request().url().endsWith('/')?'<a download="item.zip" href="/item.zip">expired</a>':'<h1>Sign in</h1>'}));
+  let unexpected=0;
+  expired.on('download',()=>unexpected++);
+  await expired.goto('https://expired.test/');
+  await expired.evaluate('('+install.toString()+')(()=>{})');
+  await expired.locator('a').click();
+  await expired.getByRole('heading',{name:'Sign in'}).waitFor({timeout:5000});
+  assert.equal(unexpected,0,'login page must never be saved as a ZIP');
+  await expired.close();
   console.log('PASS parallel file, out-of-order ranges, changed entity fallback, signed link bypass');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

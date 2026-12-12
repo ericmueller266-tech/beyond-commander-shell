@@ -256,7 +256,19 @@ internal static partial class Core
                     if (tab.lifted)
                     {   // R59h：新的独立窗口放到还没藏的旧窗口上面
                         var old = tabs.FirstOrDefault(o => o != tab && o.lifted && o.OwnsWindow && W.IsWindowVisible(o.hwnd));
-                        if (old != null) timedNative("z-order " + member.epoch, () => W.SetWindowPos(member.hwnd, W.GetWindow(old.hwnd, GW_HWNDPREV), 0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOACTIVATE | W.SWP.ASYNC));
+                        if (old != null && W.GetWindow(old.hwnd, GW_OWNER) == hostHwnd &&
+                            W.GetWindow(member.hwnd, GW_OWNER) == hostHwnd)
+                        {
+                            var above = W.GetWindow(old.hwnd, GW_HWNDPREV);
+                            // 不借用置顶窗口的层级，也不改变主窗口相对其他程序的位置。
+                            if (above != member.hwnd)
+                            {
+                                if (above != 0 && (W.ExStyle(above) & WS_EX_TOPMOST) != 0) above = 0;
+                                timedNative("z-order " + member.epoch, () => W.SetWindowPos(member.hwnd, above,
+                                    0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOACTIVATE |
+                                    W.SWP.NOOWNERZORDER | W.SWP.ASYNC));
+                            }
+                        }
                     }
                     // R19：显示之前先把左边那圈边框剪掉
                     var clipRect = new W.RECT { left = 0, top = 0, right = frame.w + tab.inL + tab.inR, bottom = frame.h + topInset(tab) + tab.inB };

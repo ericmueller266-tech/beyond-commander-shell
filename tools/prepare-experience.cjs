@@ -2,16 +2,19 @@
 const fs=require('node:fs'),path=require('node:path');
 // 只在同一次输入法提交中忽略重复通知，不保留输入内容。
 function compositionFilter(){
-  let lastTarget=null,lastType='',lastLength=0,lastTime=-Infinity,reset;
+  let lastTarget=null,lastType='',lastSignature=0,lastTime=-Infinity,reset;
   return e=>{
     if(!e.data || e.isComposing || (e.type==='input' && !['insertText','insertFromComposition'].includes(e.inputType)))return 0;
     const length=Array.from(e.data).length;
-    const duplicate=lastTarget===e.target && lastType!==e.type && lastLength===length &&
+    // 等长的不同输入（例如中文后紧接标点）也应分别计数。仅在去重窗口内比较指纹。
+    let signature=0;
+    for(let i=0;i<e.data.length;i++)signature=signature*65537+e.data.charCodeAt(i)>>>0;
+    const duplicate=lastTarget===e.target && lastType!==e.type && lastSignature===signature &&
       e.timeStamp>=lastTime && e.timeStamp-lastTime<30;
     clearTimeout(reset);
     lastTarget=duplicate?null:e.target;
-    if(lastTarget)reset=setTimeout(()=>{lastTarget=null;},30);
-    lastType=e.type;lastLength=length;lastTime=e.timeStamp;
+    reset=setTimeout(()=>{lastTarget=null;lastSignature=0;},30);
+    lastType=e.type;lastSignature=signature;lastTime=e.timeStamp;
     return duplicate?0:length;
   };
 }
@@ -19,10 +22,33 @@ function compositionFilter(){
 // 媒体和正文常在一个容器内，只剔除非正文子节点，保留图注。
 function voiceBody(el){
   const skip='img,video,audio,time,button,[role="button"],[hidden],[aria-hidden="true"],.cdk-visually-hidden,.visually-hidden,.sr-only,[class*="timestamp" i],[data-tr-owned]';
-  const copy=el.cloneNode(true);
-  copy.querySelectorAll(skip+', [class*="attachment" i]:not([class*="caption" i])').forEach(n=>n.remove());
-  copy.querySelectorAll('br').forEach(n=>n.replaceWith(String.fromCharCode(10)));
-  return copy.textContent.trim();
+  const attachment='[class*="attachment" i]';
+  const caption='[class*="caption" i],figcaption';
+  const lines=[];
+  let current='';
+  function flush(force=false){
+    if(force||current.trim())lines.push(current.trim());
+    current='';
+  }
+  function walk(node,inAttachment){
+    if(node.nodeType===3){
+      if(!inAttachment)current+=node.nodeValue;
+      return;
+    }
+    if(node.nodeType!==1 || node.matches(skip))return;
+    const css=getComputedStyle(node);
+    if(css.display==='none'||css.visibility==='hidden'||css.visibility==='collapse'||css.contentVisibility==='hidden')return;
+    const isCaption=node.matches(caption);
+    const suppress=!isCaption && (inAttachment||node.matches(attachment));
+    if(node.localName==='br'){if(!suppress)flush(true);return;}
+    const block=isCaption||['block','flex','grid','list-item','table-row','flow-root'].includes(css.display);
+    if(block)flush();
+    for(const child of node.childNodes)walk(child,suppress);
+    if(block)flush();
+  }
+  if(el.closest(skip))return '';
+  walk(el,false);flush();
+  return lines.join(String.fromCharCode(10)).trim();
 }
 module.exports=function prepare(directory){
   function modify(file,pairs){
@@ -83,13 +109,17 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
     ['const original = el => {',`${voiceBody.toString()}
     const original = el => {
         if(location.hostname==='voice.google.com' && el?.closest?.('gv-text-message-item,gv-message-item'))return clean(voiceBody(el));`],
-    ['const EXTRA_TEXT = \'gv-text-message-item .content,',`const EXTRA_TEXT = 'gv-text-message-item .text,gv-message-item .message-text,gv-text-message-item [class*="caption" i],gv-message-item [class*="caption" i],gv-text-message-item .content,`],
+    ['const EXTRA_TEXT = \'gv-text-message-item .content,',`const EXTRA_TEXT = 'gv-text-message-item .text,gv-message-item .message-text,gv-text-message-item [class*="caption" i],gv-message-item [class*="caption" i],gv-message-item figcaption,gv-text-message-item figcaption,gv-text-message-item .content,`],
+    ["if (!pofWhole.has(el) && ", "if (location.hostname!=='voice.google.com' && !pofWhole.has(el) && "],
     ['if (!(el.closest(EXTRA_ROW) || inGeneric)) return false;',`if (!(el.closest(EXTRA_ROW) || inGeneric)) return false;
             if(location.hostname==='voice.google.com'){
                 const row=el.closest('gv-text-message-item,gv-message-item');
-                if(!row || el===row || (el.closest('[class*="attachment" i]')&&!el.closest('[class*="caption" i]')) || el.closest('time,button,[role="button"],[hidden],.cdk-visually-hidden,.visually-hidden,.sr-only,[class*="timestamp" i]'))return false;
+                if(!row || el===row || (el.closest('[class*="attachment" i]')&&!el.closest('[class*="caption" i],figcaption')) || el.closest('time,button,[role="button"],[hidden],.cdk-visually-hidden,.visually-hidden,.sr-only,[class*="timestamp" i]'))return false;
                 const box=el.getBoundingClientRect();
                 if(box.width<=2 || box.height<=2 || getComputedStyle(el).visibility==='hidden')return false;
+                // 一个消息正文仅插入一份译文，图注已由外层正文合并。
+                const parentBody=el.parentElement?.closest('.content,.message-text,.text');
+                if(parentBody && row.contains(parentBody) && parentBody.matches(EXTRA_TEXT) && !parentBody.closest('[class*="attachment" i]'))return false;
                 if(!voiceBody(el))return false;
                 if(!el.innerText?.trim())return false;
             }`]
