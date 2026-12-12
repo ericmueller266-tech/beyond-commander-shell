@@ -761,15 +761,9 @@ internal static partial class Core
                     catch (Exception e) { if (Regex.IsMatch(e.Message, "No target with given id found", RegexOptions.IgnoreCase)) return forgetNavTarget(t, conn, id); throw; }
                     forgetNavTarget(t, conn, id); return true;
                 }
-            case "neat":
-            case "neatExtension":
             case "new":
                 {
-                    string pageUrl = kind switch {
-                        "neat" => "https://www.neatdownloadmanager.com/index.php/en/about",
-                        "neatExtension" => "https://chromewebstore.google.com/detail/neatdownloadmanager-exten/cpcifbdmkopohnnofedkjghjiclmhdah",
-                        _ => "chrome://newtab/"
-                    };
+                    const string pageUrl = "chrome://newtab/";
                     var r = await conn.Send("Target.createTarget", new { url = pageUrl }, 6000);
                     string tid = J.Str(J.Get(r, "targetId"));
                     if (!string.IsNullOrEmpty(tid)) { t.navActive = tid; t.navCheckAt = Now; try { await conn.Send("Target.activateTarget", new { targetId = tid }, 4000); } catch { } }

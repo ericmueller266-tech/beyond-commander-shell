@@ -153,12 +153,10 @@ async function bitSettings() {`],
     ["openModal('AdsPower', [url.node", "openModal(clientEntry('打开 AdsPower',()=>api.openAdsClient()), [url.node"],
     ["if (ev.key === 'Escape' && !$('modalRoot').hidden) closeModal(null);",
      "if (ev.key === 'Escape' && !ev.isComposing && !$('modalRoot').hidden && !(CSS.supports('selector(select:open)') && document.querySelector('#modalBody select:open'))) closeModal(null);"],
-    ["const action = await ctxMenu(tab.pinId ? [",`const downloads=[{id:'neat',label:'Neat 下载器官网'},{id:'neatExtension',label:'安装 Neat 浏览器扩展…'}];
-  const structure={id:'structure',label:'导出当前页面结构（不含正文）',enabled:tab.id===navState?.active};
-  const action = await ctxMenu(tab.pinId ? [structure,...downloads,`],
-    ["[{id:'pin',label:'固定标签页'}]", "[structure,...downloads,{id:'pin',label:'固定标签页'}]"],
-    ["if (action==='moveLeft')",`if(action==='neat'||action==='neatExtension')return request(action);
-  if(action==='structure'){
+    ["const action = await ctxMenu(tab.pinId ? [",`const structure={id:'structure',label:'导出当前页面结构（不含正文）',enabled:tab.id===navState?.active};
+  const action = await ctxMenu(tab.pinId ? [structure,`],
+    ["[{id:'pin',label:'固定标签页'}]", "[structure,{id:'pin',label:'固定标签页'}]"],
+    ["if (action==='moveLeft')",`if(action==='structure'){
     const data=await request('structure');
     if(typeof data!=='string'||!data.startsWith('{'))return status('无法导出，请选中已加载的网页重试');
     const url=URL.createObjectURL(new Blob([data],{type:'application/json'}));

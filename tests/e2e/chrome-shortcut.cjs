@@ -48,6 +48,16 @@ const UI = path.resolve(process.argv[2]);
     await modal.getByRole('button',{name:'重新载入',exact:true}).click();
     await page.waitForFunction(()=>window.reloads.length===1);
     assert.deepEqual(await page.evaluate(()=>window.reloads),[{tabId:5,target:'target-fixture'}]);
+    await page.evaluate(async()=>{
+      window.__pick=null;
+      for(const pinId of [null,'pin'])await navTabMenu(new MouseEvent('contextmenu'),5,{id:'target-fixture',pinId});
+    });
+    const menus=await page.evaluate(()=>window.__menus.slice(-2));
+    for(const items of menus){
+      assert.equal(items[0],'structure');
+      assert.ok(!items.some(id=>/^neat/i.test(id)));
+    }
+    assert.ok(menus[0].includes('pin')&&menus[1].includes('unpin'));
     assert.deepEqual(errors, []);
     console.log('PASS Chrome profile context menu creates a desktop shortcut');
   } finally { await browser.close(); }
