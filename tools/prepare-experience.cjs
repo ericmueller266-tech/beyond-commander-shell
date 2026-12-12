@@ -76,10 +76,19 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
     globalThis.__petCountInstalled=true;
     let count=0,timer;
     const committed=(${compositionFilter.toString()})();
+    const composing=new WeakSet();
     const record=e=>{
       const el=e.target;
-      if(!e.isTrusted||!document.hasFocus()||!el?.matches?.('textarea,[contenteditable=true],[contenteditable=""]')||
+      if(!document.hasFocus()||!el?.matches?.('textarea,[contenteditable=true],[contenteditable=""]')||
          el.closest('[autocomplete="one-time-code"],[autocomplete*="password"],[aria-secret=true]'))return;
+      if(e.type==='input'){
+        if(!e.isTrusted)return;
+        if(e.isComposing){composing.add(el);return;}
+      }else{
+        // Chromium 有时仅将前面的组合输入标为可信。未见真实输入时不接受合成的结束事件。
+        const seen=composing.delete(el);
+        if(!seen&&!e.isTrusted)return;
+      }
       const length=committed(e);
       if(!length)return;
       count=Math.min(500,count+length);
@@ -111,6 +120,7 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
         if(location.hostname==='voice.google.com' && el?.closest?.('gv-text-message-item,gv-message-item'))return clean(voiceBody(el));`],
     ['const EXTRA_TEXT = \'gv-text-message-item .content,',`const EXTRA_TEXT = 'gv-text-message-item .text,gv-message-item .message-text,gv-text-message-item [class*="caption" i],gv-message-item [class*="caption" i],gv-message-item figcaption,gv-text-message-item figcaption,gv-text-message-item .content,`],
     ["if (!pofWhole.has(el) && ", "if (location.hostname!=='voice.google.com' && !pofWhole.has(el) && "],
+    ["if (!pofWhole.has(el) && ", "if (!(location.hostname==='voice.google.com' && el.matches(EXTRA_TEXT)) && !pofWhole.has(el) && "],
     ['if (!(el.closest(EXTRA_ROW) || inGeneric)) return false;',`if (!(el.closest(EXTRA_ROW) || inGeneric)) return false;
             if(location.hostname==='voice.google.com'){
                 const row=el.closest('gv-text-message-item,gv-message-item');

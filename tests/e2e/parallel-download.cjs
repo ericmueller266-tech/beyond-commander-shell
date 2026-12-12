@@ -27,6 +27,36 @@ const install=require('../../tools/assets/parallel-download.js');
   assert.equal(await page.locator('#body').evaluate(voiceBody),'First\nSecond');
   assert.equal(await page.locator('#two').evaluate(voiceBody),'See\nmy photo');
   console.log('PASS composition and Google Voice text with media');
+  // 用实际生成的消息判断函数覆盖二次过滤，并在 Chromium 中触发完整的输入法事件序列。
+  const app=require('node:path').resolve(process.argv[2]||'payload/resources/app/patch');
+  const translated=fs.readFileSync(app+'/contentscript/wbx-translate.js','utf8');
+  const runtime=fs.readFileSync(app+'/inject/bt-runtime.js','utf8');
+  const gv=await browser.newPage();
+  await gv.route('https://voice.google.com/**',r=>r.fulfill({contentType:'text/html',body:'<main></main><textarea></textarea>'}));
+  await gv.goto('https://voice.google.com/u/0/messages');
+  const declarations=translated.split('\n').filter(line=>/const (EXTRA_TEXT|EXTRA_ROW|UI_LABEL|clean) =/.test(line)).join('\n');
+  const extract=name=>{
+    const at=translated.indexOf(name);assert.notEqual(at,-1);
+    return translated.slice(at,translated.indexOf('\n    }',at)+6);
+  };
+  const body=translated.slice(translated.indexOf('function voiceBody(el)'),translated.indexOf('const original = el =>'));
+  await gv.evaluate('(()=>{const $$=(sel,el)=>[...el.querySelectorAll(sel)],own=()=>false,POF=false,IG=false,WA=false,META=false,EXTRA=true,genericListEl=null,pofWhole=new WeakSet();'+declarations+body+extract('const original = el =>')+';'+extract('function isMessageText(el, keep')+';window.messages=()=>[...document.querySelectorAll(EXTRA_TEXT+",div[dir=auto]")].filter(el=>isMessageText(el,true)).map(original)})()');
+  const texts=await gv.evaluate(()=>{
+    document.querySelector('main').innerHTML='<gv-text-message-item><div class="content"><div dir="auto">First</div><div dir="auto">Second</div></div></gv-text-message-item><gv-text-message-item><div class="content"><div class="attachment"><img><div class="caption" dir="auto">Hello</div></div></div></gv-text-message-item>';
+    return window.messages();
+  });
+  assert.deepEqual(texts,['First\nSecond','Hello']);
+  const counter=runtime.slice(runtime.indexOf('if(any && TOP'),runtime.indexOf("if (any) post({ id: 0, op: 'hello'"));
+  await gv.evaluate('(()=>{const any=true,TOP=true;window.counts=[];const post=m=>counts.push(m.data);'+counter+'})()');
+  await gv.focus('textarea');
+  const cdp=await gv.context().newCDPSession(gv);
+  await cdp.send('Input.imeSetComposition',{text:'好',selectionStart:1,selectionEnd:1});
+  await cdp.send('Input.insertText',{text:'好'});
+  await gv.keyboard.insertText('!');
+  await gv.waitForFunction(()=>window.counts.length>0,null,{timeout:6000});
+  assert.equal(await gv.inputValue('textarea'),'好!');
+  assert.deepEqual(await gv.evaluate(()=>window.counts),[{count:2}]);
+  await gv.close();
   const file=Buffer.alloc(8*1024*1024+777);
   for(let i=0;i<file.length;i++)file[i]=(i*19)%251;
   let ranges=[],direct=0,change=false,oversize=false;

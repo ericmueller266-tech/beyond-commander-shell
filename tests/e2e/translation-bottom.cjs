@@ -8,7 +8,7 @@ const assert = require('node:assert');
   const app = path.resolve(process.argv[2] || 'payload/resources/app');
   const src = fs.readFileSync(path.join(app, 'patch', 'contentscript', 'wbx-translate.js'), 'utf8');
   const block = (src.match(/\/\* BT_TRANSLATION_BOTTOM_V1 \*\/[\s\S]*?\/\* \/BT_TRANSLATION_BOTTOM_V1 \*\//) || [''])[0];
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
   const page = await browser.newPage();
   const msgs = Array.from({ length: 40 }, (_, i) => `<div class="msg" style="padding:6px;margin:4px;background:#eee">message ${i}</div>`).join('');
   await page.setContent(`<script>${block}</script>
@@ -30,6 +30,16 @@ const assert = require('node:assert');
   await page.waitForTimeout(600);
   assert.ok(await gap() <= 2, 'not at the bottom after translations were added, gap ' + await gap());
 
+  // 贴底后在同一帧再次撑高，前一次 scroll 通知到达时高度已不同。
+  await page.evaluate(async()=>{
+    const rows=[...document.querySelectorAll('.ct-row span')];
+    for(let batch=0;batch<4;batch++){
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      for(const row of rows.slice(batch*10,batch*10+10))row.textContent+=' extra text'.repeat(35);
+    }
+  });
+  await page.waitForTimeout(250);
+  assert.ok(await gap()<=2,'batched translations lost the bottom');
   // 2）往上翻着看：加新的译文不把人拉到底部
   await page.evaluate(() => { document.getElementById('list').scrollTop = 200; });
   await page.waitForTimeout(100);
