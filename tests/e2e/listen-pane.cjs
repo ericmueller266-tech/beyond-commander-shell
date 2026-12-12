@@ -33,6 +33,15 @@ for (const op of ['listenStatus', 'listenStart', 'listenStop', 'listenCancel', '
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto('https://web.whatsapp.com/');
   const rail = page.locator('#bt-rail [data-bt-action="listen"]');
+  const more=page.locator('#bt-rail [data-bt-action="more"]');
+  await more.waitFor({timeout:15000});
+  const lanes=await page.locator('#bt-dock .ct-group select').evaluateAll(nodes=>nodes.map(n=>Array.from(n.options).map(o=>o.value)));
+  check(lanes.filter(ids=>ids.includes('hymt')&&ids.includes('google')&&ids.includes('edge')&&ids.includes('off')&&ids.length===4).length>=3,'未填密钥时三个翻译选择器只提供基础通道');
+  check(!await rail.isVisible(),'录音默认收在更多里');
+  await more.click();
+  const pin=page.getByRole('button',{name:'固定录音',exact:true});
+  await pin.click();
+  await more.click();
   await rail.waitFor({ timeout: 15000 });
   check(true, 'sidebar has the 录音 button');
   await rail.click();

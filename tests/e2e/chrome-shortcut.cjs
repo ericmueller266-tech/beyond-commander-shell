@@ -57,7 +57,7 @@ const UI = path.resolve(process.argv[2]);
       assert.equal(items[0],'structure');
       assert.ok(!items.some(id=>/^neat/i.test(id)));
     }
-    assert.ok(menus[0].includes('pin')&&menus[1].includes('unpin'));
+    assert.ok(menus[0].includes('pin')&&menus[1].includes('unpin')&&menus[1].includes('manageTab')&&!menus[1].includes('moveLeft'));
     assert.deepEqual(errors, []);
     console.log('PASS Chrome profile context menu creates a desktop shortcut');
   } finally { await browser.close(); }

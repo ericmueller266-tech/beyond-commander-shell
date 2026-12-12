@@ -125,6 +125,13 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
   if (any) post({ id: 0, op: 'hello'`]
   ]);
   modify('ui/app.js',[
+    ["    {id:'moveLeft',label:'向左移动'", "    {id:'manageTab',label:'标签管理',sub:[{id:'moveLeft',label:'向左移动'"],
+    ["{id:'pinIcon',label:'更改图标…',icon:I.image},", "{id:'pinIcon',label:'更改图标…',icon:I.image}]},"],
+    ["    aiKeysChip(), scanChip());",`    aiKeysChip(), scanChip());
+  for(const chip of $('engines').children){
+    if(chip.classList.contains('ok')&&!chip.classList.contains('ai-keys-chip'))chip.classList.add('engine-ready');
+    if(!chip.classList.contains('ok')&&!chip.classList.contains('ai-keys-chip')&&chip.querySelector('span')?.textContent==='未连接')chip.classList.add('engine-attention');
+  }`],
     ["    open && w.tabId === S.activeId ? { id: 'repairInput'",`    open && !w.ordinary && ['chrome','ads','bit'].includes(w.type) ? { id:'reloadPatch',icon:I.gear,label:'重新载入补丁' } : null,
     open && w.tabId === S.activeId ? { id: 'repairInput'`],
     ["  else if (id === 'repairInput')",`  else if (id === 'reloadPatch') {

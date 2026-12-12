@@ -180,6 +180,11 @@ async function aiKeyEditor(existing) {
 
 const CSS = `
 /* AI 密钥 */
+#engines.engines{align-items:center;max-width:100%;min-width:0;gap:5px}
+#engines .engine-ready{background:transparent;box-shadow:none;border-color:transparent;padding-inline:6px}
+#engines .engine-attention{background:var(--brass-soft);font-weight:600}
+#engines .engine-ready:hover{background:var(--brass-soft)}
+@media(min-width:1080px){#engines.engines{flex-wrap:nowrap;overflow-x:auto;justify-content:safe flex-end;scrollbar-width:thin}#engines.engines>.engine{flex:none}}
 .ai-model-picker {min-width:0;display:grid;gap:6px}
 .ai-model-picker[hidden],.ai-model-picker + .field[hidden] {display:none!important}
 .ai-model-picker > span {color:var(--g-ink-2,var(--ink-2));font-size:13px;font-weight:600}

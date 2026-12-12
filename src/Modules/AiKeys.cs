@@ -231,7 +231,8 @@ internal static class AiKeys
     // Signal 网页端的“统一通道库”里放的样子（name 最多 60 字）
     internal static JsonObject LibraryProfile(JsonObject g)
     {
-        string name = J.S(g, "provider") == "custom" ? J.S(g, "name") : "指挥舱 · " + J.S(g, "name");
+        string name = J.S(g, "name");
+        if (J.S(g,"provider")!="custom" && name=="常用密钥") name="";
         bool custom = J.S(g, "provider") == "custom";
         return new JsonObject
         {
@@ -263,8 +264,8 @@ internal static class AiKeys
                 if (p == null) profiles[pid] = LibraryProfile(g);
                 else if (p is JsonObject local) local["name"] = J.S(g, "name");
             }
-            else if (p == null) profiles[pid] = new JsonObject { ["key"] = J.S(g, "key"), ["model"] = J.S(g, "model") };
-            else if (J.S(p, "key") == "") { p["key"] = J.S(g, "key"); if (J.S(p, "model") == "" && J.S(g, "model") != "") p["model"] = J.S(g, "model"); }
+            else if (p == null) profiles[pid] = LibraryProfile(g);
+            else if (J.S(p, "key") == "") { p["key"] = J.S(g, "key"); if(J.S(p,"name")=="")p["name"]=J.S(LibraryProfile(g),"name"); if (J.S(p, "model") == "" && J.S(g, "model") != "") p["model"] = J.S(g, "model"); }
         }
         o["savedKeys"] = new JsonArray(keep.ToArray());
         o["profiles"] = profiles;
@@ -294,6 +295,9 @@ internal static class AiKeys
                 if (p is JsonObject po && J.S(po, "key") != "" && J.S(J.Get(before, pid), "key") == "" &&
                     globals.Any(g => ProfileId(g) == pid && J.S(g, "key") == J.S(po, "key")))
                 {
+                    var shared=globals.First(g=>ProfileId(g)==pid&&J.S(g,"key")==J.S(po,"key"));
+                    if(J.Get(before,pid)==null && JsonNode.DeepEquals(po,LibraryProfile(shared))) { profiles.Remove(pid); continue; }
+                    if(J.S(J.Get(before,pid),"name")=="" && J.S(po,"name")==J.S(LibraryProfile(shared),"name"))po.Remove("name");
                     po["key"] = "";
                     if (J.Get(before, pid) == null && po.Count <= 2) profiles.Remove(pid);
                 }

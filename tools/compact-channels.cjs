@@ -1,0 +1,89 @@
+const fs=require('node:fs'),path=require('node:path');
+function compactProviders(providers,profiles,custom) {
+    const free=['google',providers.some(([id])=>id==='edge')?'edge':'local','hymt'];
+    return [...providers,...custom].filter(([id])=>free.includes(id)||!!String(profiles?.[id]?.key||'').trim()||
+      (id.startsWith('custom:')&&profiles?.[id]?.authMode==='none'&&profiles[id].baseUrl&&profiles[id].model))
+      .map(([id,label])=>[id,free.includes(id)?label:String(profiles[id]?.name||'').trim()||label]);
+}
+function smallRail(){
+    const ids=['crm','media','listen','tools','settings','appearance'].filter(id=>railBtns[id]);
+    const storeKey='bt:rail:pins:v1';
+    let pins=new Set(),changed=false;
+    const panel=make('div',null,ui);
+    panel.id='bt-more-tools';panel.hidden=true;panel.dataset.trOwned='1';
+    panel.setAttribute('role','group');panel.setAttribute('aria-label','更多工具');
+    panel.style.cssText='position:fixed;z-index:2147483020;right:calc(var(--bt-rail-w,60px) + 10px);top:86px;max-height:calc(100vh - 110px);overflow:auto;width:min(230px,calc(100vw - 85px));padding:10px;box-sizing:border-box;border-radius:16px;border:1px solid var(--b-line);background:var(--b-surface);box-shadow:0 8px 36px #13244030;pointer-events:auto';
+    const more=railButton('more','更多','toolbox',()=>show(panel.hidden),'更多工具与固定入口');
+    delete railBtns.more;
+    railBtns.replies.after(more);
+    more.querySelector('svg')?.remove();
+    const dots=make('strong','•••',more);more.prepend(dots);dots.style.cssText='letter-spacing:2px;font-size:15px;line-height:20px';
+    function show(open){panel.hidden=!open;panel.style.setProperty('display',open?'block':'none','important');more.setAttribute('aria-expanded',String(open));}
+    const toggles=new Map();
+    function paint(){
+        for(const id of ids){
+            const pinned=pins.has(id);
+            if(pinned)railBtns[id].style.removeProperty('display');else railBtns[id].style.setProperty('display','none','important');
+            const pin=toggles.get(id);
+            pin.textContent=pinned?'取消固定':'固定';
+            pin.setAttribute('aria-pressed',String(pinned));
+        }
+    }
+    for(const id of ids){
+        const source=railBtns[id],label=source.getAttribute('aria-label');
+        const row=make('div',null,panel);row.style.cssText='display:flex;align-items:center;gap:6px;padding:3px 0';
+        const action=button(label,row,()=>{show(false);source.click();});
+        action.title=source.title;action.style.cssText='flex:1;text-align:left;padding-inline:10px;min-height:32px';
+        const pin=button('固定',row,async()=>{
+            changed=true;
+            if(pins.has(id))pins.delete(id);else pins.add(id);
+            paint();
+            try{await chrome.storage.local.set({[storeKey]:[...pins]});}catch{notify('本次固定生效，未能保存到本机');}
+        });
+        pin.setAttribute('aria-label','固定'+label);pin.style.cssText='font-size:12px;min-width:68px;color:var(--b-accent-text)';
+        toggles.set(id,pin);
+    }
+    paint();show(false);
+    chrome.storage.local.get([storeKey]).then(data=>{
+        if(!changed&&Array.isArray(data?.[storeKey])){pins=new Set(data[storeKey]);paint();}
+    }).catch(()=>{});
+    document.addEventListener('pointerdown',ev=>{
+        if(!panel.hidden&&!ev.composedPath().includes(panel)&&!ev.composedPath().includes(more))show(false);
+    },true);
+    document.addEventListener('keydown',ev=>{if(!panel.hidden&&ev.key==='Escape'){show(false);more.focus();}},true);
+}
+function web(file){
+    let s=fs.readFileSync(file,'utf8');
+    if(s.includes('function compactProviders('))return;
+    function change(a,b){
+        const next=s.replace(a,()=>b);
+        if(next===s)throw Error('Missing web anchor '+a);
+        s=next;
+    }
+    change('function fillLaneOptions(sel, offLabel) {',compactProviders+'\n'+smallRail+'\n    function fillLaneOptions(sel, offLabel) {');
+    change(/\.\.\.PROVIDERS,\s*\.\.\.customProviderOptions\(cfg\.profiles\)/g,'...compactProviders(PROVIDERS,cfg.profiles,customProviderOptions(cfg.profiles))');
+    change("const sig = want.map(([v]) => v).join('|');","const sig = JSON.stringify(want);");
+    change('        // ---- dock ----','        smallRail();\n        // ---- dock ----');
+    change('if (r && r.sel.value !== cfg[w]) r.sel.value = cfg[w];',"if(r){const chosen=Array.from(r.sel.options).some(o=>o.value===cfg[w])?cfg[w]:'off';if(r.sel.value!==chosen)r.sel.value=chosen;}");
+    change(/sel\.value\s*=\s*cfg\[which\];/g,"sel.value=Array.from(sel.options).some(o=>o.value===cfg[which])?cfg[which]:'off';");
+    fs.writeFileSync(file,s);
+}
+module.exports={web,compactProviders};
+
+module.exports.signal=function signal(dir){
+    const file=path.join(dir,'workspace-tools.js');
+    let s=fs.readFileSync(file,'utf8');
+    if(s.includes('function compactProviders('))return;
+    const anchor='const laneSelects={};const providerValues=';
+    if(!s.includes(anchor)||!s.includes('...PROVIDERS,...customProviderOptions(cfg.profiles)'))throw Error('Signal channel choices changed');
+    s=s.replace(anchor,()=>compactProviders+'\n '+anchor)
+       .replace('...PROVIDERS,...customProviderOptions(cfg.profiles)','...compactProviders(PROVIDERS,cfg.profiles,customProviderOptions(cfg.profiles))')
+       .replace('node.value=cfg[lane];',"node.value=providerValues().some(([id])=>id===cfg[lane])?cfg[lane]:'off';")
+       .replace('select(label,bar,providerValues(),cfg[lane],','select(label,bar,providerValues(),providerValues().some(([id])=>id===cfg[lane])?cfg[lane]:"off",')
+       .replace('find(isCustomProvider)||PROVIDERS.find','find(isCustomProvider)||customProviderOptions(cfg.profiles)[0]?.[0]||PROVIDERS.find');
+    fs.writeFileSync(file,s);
+    const workbench=path.join(dir,'translation-workbench.js');
+    const src=fs.readFileSync(workbench,'utf8');
+    const result=src.replace('const next={...workbench,defaultsByScope:{...workbench.defaultsByScope,[scope]:normalizeChatPreferences(prefs)},chats:', 'const next={...workbench,chats:');
+    if(result!==src)fs.writeFileSync(workbench,result);
+};

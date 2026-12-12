@@ -42,19 +42,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Inspect packaged Signal channel selectors
-        run: |
-          python - <<'PY'
-          from zipfile import ZipFile
-          import re
-          with ZipFile('payload/Signal-web/signalwebapp-main.zip') as z:
-            for p in z.namelist():
-              if not re.search(r'/public/[^/]+\.js$',p):continue
-              lines=z.read(p).decode('utf8').splitlines()
-              for i,l in enumerate(lines):
-                if re.search(r'PROVIDERS|customProviderOptions|refreshCustomLanes|needsProviderSetup|providers:|function (changeLane|syncBar|rememberChat|pull.*Library|applyLibraryState)|\bproviderOptions\b|function .*LaneOptions',l):
-                  print('SELECTOR',p.split('/')[-1],i+1,l[:700])
-          PY
       - name: Install a browser for the checks
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.49.1

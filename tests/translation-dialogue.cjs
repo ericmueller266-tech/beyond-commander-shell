@@ -71,3 +71,13 @@ test('one contact cannot change another contact or the default language',()=>{
  assert.equal(state.chatPreferences(wb,'account',b).lang,'fr');
  assert.equal(state.chatPreferences(wb,'account',chat('new')).lang,'en');
 });
+
+test('web and Signal lanes only offer free and configured providers',()=>{
+ const {compactProviders}=require('../tools/compact-channels.cjs');
+ for(const ms of ['edge','local']){
+  const options=[['google','谷歌'],[ms,'微软'],['hymt','混元'],['deepseek','DeepSeek'],['openai','OpenAI']];
+  const custom=[['custom:a','编辑器']];
+  assert.deepEqual(compactProviders(options,{},custom),options.slice(0,3));
+  assert.deepEqual(compactProviders(options,{openai:{key:'old'},deepseek:{key:'global',name:'工作'},'custom:a':{name:'自定义名',key:'local'}},custom).slice(3),[['deepseek','工作'],['openai','OpenAI'],['custom:a','自定义名']]);
+ }
+});
