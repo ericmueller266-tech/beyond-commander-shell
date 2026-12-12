@@ -192,15 +192,17 @@ async function bitSettings() {`],
     }catch{}
     let savedOpenAi=null;`],
     ["localStorage.setItem(key,JSON.stringify(draft));saved=draft;",`localStorage.setItem(key,JSON.stringify(draft));saved=draft;
-        localStorage.setItem(modelStore,JSON.stringify({service:activeImage,models:Object.fromEntries(petModelChoices)}));`],
+        const remembered=[...petModelChoices].filter(([,m])=>m.length<=200&&!/\\s/.test(m)&&!m.includes('://'));
+        localStorage.setItem(modelStore,JSON.stringify({service:activeImage,models:Object.fromEntries(remembered)}));`],
     ["const secret=el('input'",`const providerChoice=el('select',{'aria-label':'桌宠图像服务'},
         el('option',{value:'',text:'OpenAI'}),
-        ...customImages.map(k=>el('option',{value:'@saved:'+k.id,text:k.name+' · '+k.model+' · '+k.baseUrl})));
+        ...customImages.map(k=>el('option',{value:'@saved:'+k.id,text:k.name,title:k.name+' · '+k.model+' · '+k.baseUrl})));
       providerChoice.value=activeImage;
       const modelSelect=el('select',{'aria-label':'桌宠图像模型'});
       const modelInput=el('input',{type:'text',maxlength:200,placeholder:'服务商提供的模型 ID','aria-label':'自定义图像模型 ID'});
       const manualRow=label('自定义模型 ID',modelInput);
       function showModels(){
+        providerChoice.title=providerChoice.selectedOptions[0]?.title||'OpenAI';
         const profile=customImages.find(k=>'@saved:'+k.id===activeImage);
         const ids=profile?[...new Set(customImages.filter(k=>k.baseUrl===profile.baseUrl).map(k=>k.model).filter(Boolean))]:['gpt-image-2.5-sunburst','gpt-image-2.6-sunburst'];
         const current=petModelChoices.get(activeImage)||'';

@@ -22,8 +22,11 @@ internal static partial class Core
         return J.Get(v, "value");
     }
 
+    // 保存时面板可能未启动，等现有健康检查确认它上线再补同步。
+    static long retrySignalKeysAt;
     static async Task syncSignalKeys(string why)
     {
+        retrySignalKeysAt = Now + 30000;
         if (!await portOpen(7790)) return;
         await signalKeysGate.WaitAsync();
         try
@@ -54,6 +57,7 @@ internal static partial class Core
             }
             if (changes.Count > 0) await signalLibrary(new JsonObject { ["op"] = "mutate", ["changes"] = changes });
             DurableFile.Write(signalKeysRecord, Encoding.UTF8.GetBytes(next.ToJsonString()));
+            retrySignalKeysAt = 0;
             if (changes.Count > 0) log("signal keys synced", why, changes.Count);
         }
         catch (Exception e) { log("signal keys sync failed", why, e.Message); }

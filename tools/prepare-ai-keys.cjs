@@ -79,6 +79,9 @@ async function aiKeyEditor(existing) {
     model.input.placeholder = p?.[2] ? '默认 ' + p[2] : '填写模型 ID';
     customBox.hidden = provider.value !== 'custom';
     name.node.querySelector('span').textContent = customBox.hidden ? '名称（自己认得就行）' : '全局通道名称';
+    const modelLabel=customBox.hidden?'模型（可留空，用默认）':'模型 ID（必填）';
+    model.node.querySelector('span').textContent=modelLabel;
+    model.input.setAttribute('aria-label',modelLabel);
     name.input.setAttribute('aria-label',name.node.querySelector('span').textContent); name.input.maxLength=60;
     name.input.placeholder=customBox.hidden?'比如：公司 DeepSeek':'显示在 Signal 和网页翻译的通道列表中';
   };

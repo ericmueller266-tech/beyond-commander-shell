@@ -95,6 +95,8 @@ internal static partial class Core
             catch (Exception error) { signalCache.Clear(); return new() { ready = false, label = IsConnRefused(error) ? "面板离线" : "面板状态待确认" }; }
             if (J.Str(J.Get(panel, "schema")) != "beyond.signal.health.v1" || J.Get(panel, "accounts") is not JsonArray rowsArr)
             { signalCache.Clear(); return new() { ready = false, label = "面板状态待确认" }; }
+            if (retrySignalKeysAt != 0 && Now >= retrySignalKeysAt && signalKeysGate.CurrentCount > 0 && !quitting)
+                Js.Fire(Js.Catch(syncSignalKeys("reconnect")));
             var rows = rowsArr.ToList();
             if (rows.Count == 0) { signalCache.Clear(); return new() { ready = false, label = "未添加账号" }; }
             var candidates = rows.Where(row => row != null && (J.Truthy(J.Get(row, "managed")) || J.Truthy(J.Get(row, "starting"))) && portOK(J.Get(row, "webPort")) && portOK(J.Get(row, "cdpPort"))).ToList();
