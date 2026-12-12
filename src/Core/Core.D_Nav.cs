@@ -681,6 +681,13 @@ internal static partial class Core
         }
         switch (kind)
         {
+            case "reloadPatch":
+            {
+                if (!scoped || string.IsNullOrEmpty(target) || J.S(arg,"target")!=target) return false;
+                if (greenFor(t.key)) { toast("绿色模式已停用补丁，请先关闭绿色模式。","warn"); return false; }
+                string session=conn.pageTarget.FirstOrDefault(x=>x.Value==target).Key;
+                return await reloadPatchPage(conn,session,target,t.name,t);
+            }
             case "structure":
             {
                 if (!scoped || string.IsNullOrEmpty(target) || J.S(arg,"target") != target) return false;

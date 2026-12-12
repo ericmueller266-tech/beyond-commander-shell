@@ -125,6 +125,18 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
   if (any) post({ id: 0, op: 'hello'`]
   ]);
   modify('ui/app.js',[
+    ["    open && w.tabId === S.activeId ? { id: 'repairInput'",`    open && !w.ordinary && ['chrome','ads','bit'].includes(w.type) ? { id:'reloadPatch',icon:I.gear,label:'重新载入补丁' } : null,
+    open && w.tabId === S.activeId ? { id: 'repairInput'`],
+    ["  else if (id === 'repairInput')",`  else if (id === 'reloadPatch') {
+    const target=navState?.active;
+    if(!target || S.activeId!==w.tabId || navState.tabId!==w.tabId){status('请先切换到这个窗口，等网页打开后再试。');return;}
+    if(!await confirmBox('重新载入补丁？',[el('p',{text:'将刷新「'+nm(w)+'」当前标签页，未发送的文字可能丢失。请先保存输入内容。其他标签页不受影响。'})],'重新载入'))return;
+    try{
+      if(await api.nav('reloadPatch',{tabId:w.tabId,target}))status('正在刷新当前网页并重新载入补丁…');
+      else status('未刷新。请确认当前标签页没有切换，且补丁已启用。');
+    }catch{status('网页暂时没有响应，请稍后重试。');}
+  }
+  else if (id === 'repairInput')`],
     ["$('modalTitle').textContent = title;", "if(title instanceof Node)$('modalTitle').replaceChildren(title);else $('modalTitle').textContent=title;"],
     ["async function bitSettings() {",`function clientEntry(text,launch){
   const button=btn(text,async()=>{

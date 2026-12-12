@@ -11,10 +11,10 @@ const UI = path.resolve(process.argv[2]);
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.addInitScript(() => {
       const S = { engines: { chrome: true, hy: {} }, external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1,
-        profilesRoot: 'D:\\p', activeId: null, embedding: true,
+        profilesRoot: 'D:\\p', activeId: 5, embedding: true,
         workspaces: [{ key: 'chrome:客户 A', type: 'chrome', name: '客户 A', state: 'open', tabId: 5 }, { key: 'ads:k1', type: 'ads', name: 'ads one', state: 'closed', serial: 1 }] };
       window.__calls = []; window.__menus = [];
-      const impl = { state: async () => S,
+      window.reloads=[];const impl = { nav: async (kind,arg)=>{if(kind==='reloadPatch')window.reloads.push(arg);return true;},state: async () => S,
         popupMenu: async items => { window.__menus.push(items.map(i => i.id || i.label || (i.sep ? '-' : ''))); return window.__pick; },
         chromeShortcut: async name => { window.__calls.push(name); return { ok: true, file: '客户 A - 谷歌分身.lnk', open: true }; } };
       window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? () => {} : impl[k] || (() => Promise.resolve(null)) });
@@ -37,6 +37,17 @@ const UI = path.resolve(process.argv[2]);
     assert.match(await modal.textContent(), /先在指挥舱里关掉它/);
     await modal.getByRole('button', { name: '知道了' }).click();
     await modal.waitFor({ state: 'hidden' });
+    await page.evaluate(()=>{window.__pick='reloadPatch';navState={tabId:5,active:'target-fixture',tabs:[]};});
+    const profile=page.locator('.ws',{hasText:'客户 A'}).first();
+    await profile.click({button:'right'});
+    await modal.getByText(/未发送的文字/).waitFor();
+    assert.ok(await page.evaluate(()=>window.__menus.at(-1).includes('reloadPatch')));
+    await modal.getByRole('button',{name:'取消'}).click();
+    assert.deepEqual(await page.evaluate(()=>window.reloads),[]);
+    await profile.click({button:'right'});
+    await modal.getByRole('button',{name:'重新载入',exact:true}).click();
+    await page.waitForFunction(()=>window.reloads.length===1);
+    assert.deepEqual(await page.evaluate(()=>window.reloads),[{tabId:5,target:'target-fixture'}]);
     assert.deepEqual(errors, []);
     console.log('PASS Chrome profile context menu creates a desktop shortcut');
   } finally { await browser.close(); }

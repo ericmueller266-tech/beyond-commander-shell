@@ -79,11 +79,12 @@ internal static partial class Core
 
     static bool LoadInjectBundle()
     {
-        if (injectIsolated != null) return injectIsolated != "";
+        if (!string.IsNullOrEmpty(injectIsolated) && !string.IsNullOrEmpty(injectMain)) return true;
         try
         {
             injectIsolated = File.ReadAllText(Path.Combine(PATCH_DIR, "inject", "bundle-isolated.js"), Encoding.UTF8);
             injectMain = File.ReadAllText(Path.Combine(PATCH_DIR, "inject", "bundle-main.js"), Encoding.UTF8);
+            if (string.IsNullOrWhiteSpace(injectIsolated) || string.IsNullOrWhiteSpace(injectMain)) throw new InvalidDataException("empty patch bundle");
             log("patch inject bundle", injectIsolated.Length / 1024, "KB +", injectMain.Length / 1024, "KB");
         }
         catch (Exception e) { injectIsolated = ""; injectMain = ""; if (!injectLoadLogged) { injectLoadLogged = true; log("patch inject bundle missing", e.Message); } }
@@ -107,11 +108,23 @@ internal static partial class Core
     static bool patchMigrated(string envKey) => !string.IsNullOrEmpty(envKey) && PatchStore.Exists(envKey) && PatchStore.For(envKey).Migrated;
 
     // ---------------------------------------------------------------- 每个网页会话
-    static async Task injectPage(Cdp cdp, string sid, string label)
+    static void retryInjection(Cdp cdp, string sid, string label)
     {
-        if (!LoadInjectBundle()) return;
+        int tries = injectRetries.TryGetValue(sid, out var n) ? n + 1 : 1;
+        if (quitting || cdp.Closed || cdp.pages?.Contains(sid) != true || tries > 6) { injectRetries.Remove(sid); return; }
+        injectRetries[sid] = tries;
+        Js.SetTimeout(() => {
+            if (!injectRetries.TryGetValue(sid,out int current) || current != tries) return;
+            if (quitting || cdp.Closed || cdp.pages?.Contains(sid) != true) { injectRetries.Remove(sid); return; }
+            Js.Fire(Js.Catch(injectPage(cdp, sid, label)));
+        }, 4000 * tries);
+    }
+    static async Task injectPage(Cdp cdp, string sid, string label, bool reloadOwn = true)
+    {
+        if (!LoadInjectBundle()) { retryInjection(cdp,sid,label); return; }
         string key = await waitEnvKey(cdp);
-        if (key == null) { log("patch inject", label, "no environment"); return; }
+        if (key == null) { log("patch inject", label, "no environment"); retryInjection(cdp,sid,label); return; }
+        if (quitting || cdp.Closed || cdp.pages?.Contains(sid) != true) return;
         bool green = greenFor(key);
         if (!green && !patchMigrated(key) && !injectBeforeMigration.Contains(key)) { Js.Fire(Js.Catch(migratePatchData(cdp, key, label), e => log("patch migrate", label, e.Message))); return; }   // 搬完后会回来重新注入
         if (patchPages.Any(p => p.cdp == cdp && p.sid == sid)) return;
@@ -131,12 +144,14 @@ internal static partial class Core
         {
             log("patch inject", label, e.Message); patchPages.Remove(page);
             // 网页忙 / 被冻结：过一会儿再试（最多 6 次），不能就这样没有保护
-            int tries = injectRetries.TryGetValue(sid, out var n) ? n + 1 : 1; injectRetries[sid] = tries;
-            if (tries <= 6 && cdp.pages?.Contains(sid) == true) Js.SetTimeout(() => Js.Fire(Js.Catch(injectPage(cdp, sid, label))), 4000 * tries);
+            retryInjection(cdp,sid,label);
+            // 第二段脚本注册失败时回收已经注册的第一段，避免下一次导航运行两次。
+            if (page.isoId != null) await Js.Catch(cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = page.isoId }, 3000, sid));
             return;
         }
         injectRetries.Remove(sid);
         Js.Fire(Js.Catch(pumpPage(page), e => log("patch pump", label, e.Message)));
+        if (!reloadOwn) return;
         // 打开时就是指挥舱自己的页面（当时还没拦截，显示的是“打不开”）：现在刷新一次
         try
         {
@@ -148,7 +163,7 @@ internal static partial class Core
         catch { }
     }
 
-    static bool sessionAlive(PatchPage p) => !quitting && !p.cdp.Closed && p.cdp.pages?.Contains(p.sid) == true;
+    static bool sessionAlive(PatchPage p) => patchPages.Contains(p) && !quitting && !p.cdp.Closed && p.cdp.pages?.Contains(p.sid) == true;
 
     // 一直挂着取网页的请求；网页刷新 / 跳转后隔离环境会换一个，重新拿
     static async Task pumpPage(PatchPage page)
@@ -181,13 +196,14 @@ internal static partial class Core
                 if (++failures == 40) log("patch pump slow", page.label);
                 await sleep(Math.Min(5000, 250 * failures)); continue;
             }
+            if (!sessionAlive(page)) break;
             page.ctx = ctx;
-            for (;;)
+            while (sessionAlive(page))
             {
                 JsonNode r;
                 try { r = await page.cdp.Send("Runtime.evaluate", new { contextId = ctx, expression = "__btPump()", awaitPromise = true, returnByValue = true }, 35000, page.sid); }
                 catch { break; }
-                if (J.Get(r, "exceptionDetails") != null) break;
+                if (!sessionAlive(page) || J.Get(r, "exceptionDetails") != null) break;
                 failures = 0;
                 if (J.At(r, "result", "value") is JsonArray msgs)
                     foreach (var m in msgs) Js.Fire(Js.Catch(handlePatchMessage(page, ctx, m), e => log("patch op", page.label, e.Message)));
@@ -385,7 +401,7 @@ internal static partial class Core
         {
             string tid = J.S(x, "targetId");
             string sid = conn.pageTarget.FirstOrDefault(kv => kv.Value == tid).Key;
-            if (sid == null) continue;   // 还没接上这个网页
+            if (sid == null) { allOk = false; continue; }   // 还没接上，不能报告补丁正常
             // 直接在网页里问中文发送保护在不在（不依赖和补丁的通信是否正常）
             bool ok = false, answered = false;
             try { var r = await conn.Send("Runtime.evaluate", new { expression = GUARD_PING_JS, returnByValue = true }, 3000, sid); ok = J.IsTrue(J.At(r, "result", "value")); answered = true; } catch { }
@@ -399,6 +415,28 @@ internal static partial class Core
         return allOk ? "ready" : "partial";
     }
 
+    static readonly HashSet<(Cdp,string)> reloadingPatch = new();
+    static async Task<bool> reloadPatchPage(Cdp conn,string sid,string target,string label,Tab owner)
+    {
+        string key=envKeyFor(conn);
+        if (sid==null || key==null || greenFor(key) || !reloadingPatch.Add((conn,sid))) return false;
+        try
+        {
+            if (!patchMigrated(key) && !injectBeforeMigration.Contains(key)) return false;
+            // 脚本按会话注册，刷新会重建文档。复用健康注册，避免重复挂载、重复取消息。
+            await injectPage(conn,sid,label,false);
+            var p=patchPages.FirstOrDefault(x=>x.cdp==conn && x.sid==sid);
+            if (p==null || p.green || !sessionAlive(p) || string.IsNullOrEmpty(p.isoId) || string.IsNullOrEmpty(p.mainId)
+                || !conn.pageTarget.TryGetValue(sid,out var tid) || tid!=target || greenFor(key)) return false;
+            if (owner!=null && (activeTab()!=owner || navConn(owner)!=conn || owner.navActive!=target)) return false;
+            await conn.Send("Page.reload",new {},5000,sid);
+            injectRepairs[target] = Now;
+            guardMisses.Remove(target);
+            return true;
+        }
+        finally { reloadingPatch.Remove((conn,sid)); }
+    }
+
     // 某个聊天网页没注入好（或者中文发送保护不在）：重新注入并刷新这个网页；同一个网页 2 分钟内只修一次
     static async Task repairInjection(Cdp conn, string targetId, string label)
     {
@@ -406,10 +444,8 @@ internal static partial class Core
         injectRepairs[targetId] = Now;
         string sid = conn.pageTarget.FirstOrDefault(kv => kv.Value == targetId).Key;
         if (sid == null || !conn.pages.Contains(sid)) return;
-        patchPages.RemoveAll(p => p.cdp == conn && p.sid == sid);
-        await injectPage(conn, sid, label);
-        await conn.Send("Page.reload", new { }, 4000, sid);
-        log("patch repair", label, "re-injected and reloaded a chat page");
+        if (!await reloadPatchPage(conn,sid,targetId,label,null)) { injectRepairs.Remove(targetId); return; }
+        log("patch repair", label, "reloaded chat with registered scripts");
     }
 
     // ---------------------------------------------------------------- 补丁的跨站请求：从本机发（不走环境代理）
