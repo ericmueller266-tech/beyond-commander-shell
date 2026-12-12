@@ -15,8 +15,13 @@ internal static class DurableFile
     // 删除分身时取消该实例尚未提交的写入。临时文件仍在后台写，只有最终替换和取消互斥。
     internal sealed class PendingWrites
     {
-        internal bool Cancelled { get; private set; }
-        public void Cancel() { lock (this) Cancelled = true; }
+        readonly object gate = new();
+        bool cancelled;
+        public void Cancel() { lock (gate) cancelled = true; }
+        internal void IfActive(Action commit)
+        {
+            lock (gate) { if (!cancelled) commit(); }
+        }
         public void Write(string path, byte[] bytes) => Commit(path, output => output.Write(bytes), true, this);
     }
 
@@ -36,7 +41,7 @@ internal static class DurableFile
             lock (commitLocks[index])
             {
                 if (pending == null) Replace();
-                else lock (pending) { if (!pending.Cancelled) Replace(); }
+                else pending.IfActive(Replace);
             }
             void Replace()
             {

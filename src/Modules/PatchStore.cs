@@ -277,7 +277,7 @@ internal sealed class PatchStore
 
     public static async Task<bool> FlushForBackup()
     {
-        try { return (await Task.WhenAll(QueueWrites()).WaitAsync(TimeSpan.FromSeconds(15))).All(saved => saved); }
+        try { return (await Task.WhenAll(QueueWrites()).WaitAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false)).All(saved => saved); }
         catch (Exception e) { Log.Write("patch backup flush failed", e.GetType().Name); return false; }
     }
 
