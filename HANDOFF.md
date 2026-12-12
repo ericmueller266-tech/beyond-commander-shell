@@ -1,6 +1,31 @@
 # 出海指挥舱开发交接 · 2026-12-12
 
-**最新正式版 [67.0.389](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-389) 已发布**。[安装包](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/download/build-389/BeyondCommander-Setup.exe) 共 136245133 字节，sha256:f606e6f8e37d94a2722780c356c7c39f14b253fdd7aa4bc6483c8b63f38ba267。发布提交 cc69a9ef1fb1f068e044f3d21647a1fb238774c9。 三个作业通过，上传包 SHA-256 已核对。未配置 RELEASES_TOKEN，跳过公共下载镜像。
+**当前正式版 [67.0.392](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-392)** · [下载安装包](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/download/build-392/BeyondCommander-Setup.exe) · 136327769 字节 · sha256:a9e85f0019757ad89b24c73b4d1cc1f7b6712c85668d087f236ee069251511f9
+
+- 正式发布提交 3a48229b71f83da3313c07e7b8bc024ef967e9a5。[GitHub 正式构建](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49037858405) 三个作业均通过，上传文件的摘要核对成功。未设置 RELEASES_TOKEN，独立公开下载镜像跳过同步。
+- 390 先验证了安装器。[391 合并后完整自检](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49036915747) 提交 2546efd0c9b96f67c221943336dda64275d84df7 全绿后才发版。相对 391 只改了发版说明与一行工作流注释。后续沿用 main、[checks-only] 预检和只发正式版的流程。更新交接文档不会触发重新打包。
+
+## 安装向导与桌宠成长
+
+- 安装器换用出海指挥舱品牌插图和分步标题，常驻显示免费使用、个人制作和反馈说明。沿用 Windows 原生安装控件及安全确认框。
+- 在「个性化 → 我的桌宠 → 右键菜单和动作 → 成长与进化」中设置阶段名称、累计输入字数、形象和进化动画。使用内置桌宠时，请先复制成自己的桌宠。
+- 含初始形象最多 6 个阶段。默认按 1,000、5,000、20,000 字进化。可选星光绽放、光环扩散或关闭动画。自定义静态图片有浮动与特效，不包含整套动作图集。
+- 右键桌宠选择「显示外观」，可固定以前的形象或恢复「跟随成长」。沿用本机累计字数。桌宠包携带阶段设置和图片，不会带走本机的成长进度。
+- 升级前建议先保存工作和聊天草稿。
+
+## 这次需要特别注意
+
+- 389 仅有安装向导 HTML 和 PDF 预览，用户安装后反馈仍是旧界面。这次调整 installer/BeyondCommander.iss、installer/Build-WizardArt.ps1 和构建步骤，生成品牌 BMP、蓝色步骤标题、全程免费提示面板及完成页插图。安装器使用 Inno 原生控件，保留原生系统同意框，和 HTML 预览的圆角、按钮、特殊确认页会有差别。installer/Test-Wizard.ps1 启动真正的成品，读取首屏可见控件并上传 installer-window 截图。没有人工逐页复核客户机器的缩放布局，不能以静默安装通过代替视觉验收。
+- 桌宠每个自定义资产保存 stages，每阶段存累计字数、名称、动画和可选 96×104 RGBA 图。最多 5 个升级门槛，严格递增，pet.json 上限 384 KiB。tools/prepare-pet-actions.cjs 负责界面、导入与清理，tools/prepare-experience.cjs 沿用清理后的元数据导出。选择形象时建议用透明 PNG。新静态图使用浮动与特效，不能自动生成整套动作帧。默认形象沿用动作图集。星光和光环持续 1.6 秒，升级触发，不会每次启动重播。
+- src/Core/Core.S_Maint.cs 将 assetId 传给 src/Host/CommanderPet.cs。沿用本机 pet-state.json 的 Typed 计数，不记录文字内容。Looks 按资产 ID 保存固定外观，0 为初始，跟随时移除键。固定后继续累计，升级时保持外观。分享包不带本机解锁状态和固定选择。测试见 tests/pet/Program.cs 与 tests/e2e/pet-actions.cjs。
+- 用户明确说固定标签重启后重复暂不处理，没有改标签逻辑。若重启排查，先看 src/Config.cs 的 PinnedTabs.Compose 和 src/Core/Core.D_Nav.cs 的 openPinnedTab，注意不能把同站不同会话合并。上次主界面美化稿不实施。客户低配一体机、第三方浏览器窗口层级和真实账号仍需实机验证。
+- 以下 389 及更早的安装向导状态仅为历史记录。
+
+---
+
+## 历史记录 · 389
+
+**当时的正式版 [67.0.389](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-389) 已发布**。[安装包](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/download/build-389/BeyondCommander-Setup.exe) 共 136245133 字节，sha256:f606e6f8e37d94a2722780c356c7c39f14b253fdd7aa4bc6483c8b63f38ba267。发布提交 cc69a9ef1fb1f068e044f3d21647a1fb238774c9。 三个作业通过，上传包 SHA-256 已核对。未配置 RELEASES_TOKEN，跳过公共下载镜像。
 
 ## 输入框翻译快捷键
 
