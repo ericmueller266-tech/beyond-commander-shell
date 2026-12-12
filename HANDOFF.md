@@ -1,6 +1,8 @@
 # 出海指挥舱开发交接 · 2026-12-12
 
-## 358 后的修复（优先于下方旧记录）
+## 正式版 67.0.359（优先于下方旧记录）
+
+[GitHub Actions 359](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49001828387) 全部通过，包括普通用户首次安装、运行中升级和发布摘要校验。[正式发布页](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-359) 对应源码 8125a8136a34cf7e921864752250a5d11f2c7d08，安装包 SHA-256 为 9e2a60d3a46a340258b79ef3a1369203cf55c2885e701d1ef4d1f73af370e81d。本次 RELEASES_TOKEN 仍未配置，独立公开仓库跳过同步。
 
 - Core.O_Lift 将手势与起始账号绑定，结束时同步清理，并用序号阻止旧回调影响下一次拖动。Core.D_Nav 在隐藏测量失败时保留 3 秒冷却，常规轮询仍继续，后续重新显示可重试。复测拖动中切账号、连续两次拖动、弹窗焦点，以及启动时切账号。
 - 下载改成仅同源并沿用浏览器登录状态，低内存或未报告内存的设备同一时间一个加速任务、两路、8–64 MiB，其他设备最多两任务、每个四路、8–128 MiB。超出范围走原生下载。旧版“不带 Cookie、512 MiB”已失效。tests/e2e/parallel-download.cjs 覆盖同一 URL 按会话返回不同文件、超限回退、乱序合并与实体变更、IME 提交去重、GV 图文正文。
