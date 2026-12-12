@@ -30,26 +30,6 @@ jobs:
   # - Signal 入口：真的 Signal 连接页 + 指挥舱注入的补丁，要认出浏览器窗口、进到聊天页（build-110 时一直“连不上指挥舱”）
   # - 工作台显示区：浏览器已经显示出来时，下面不能还垫着“窗口载入中”加载动画（以前点进网页、最小化还原时会闪一下）
   # - 登录 / 验证页：手机号、验证码框不能被当成“认不出的聊天输入框”锁住；聊天页上认不出的照样锁
-  packaged-ui:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.PAYLOAD_REF }}
-          sparse-checkout: Signal-web/signalwebapp-main.zip
-          sparse-checkout-cone-mode: false
-      - name: Check original Signal UI boundaries
-        run: |
-          python - <<'PY'
-          from zipfile import ZipFile
-          import re
-          with ZipFile('Signal-web/signalwebapp-main.zip') as z:
-            for p in z.namelist():
-              if not re.search(r'/public/(workspace-tools|translation-workbench(-ui)?)\.js$',p):continue
-              for i,l in enumerate(z.read(p).decode().splitlines()):
-                if (p.endswith('workspace-tools.js') and (139<=i+1<=185 or re.search(r'openSettings|密钥|通道库|defaultsByScope|rememberChat|保存设置|saveCurrent|settings\b|apiKey',l))) or (p.endswith('translation-workbench.js') and 47<=i+1<=52) or (p.endswith('translation-workbench-ui.js') and re.search('通道库|密钥|API|统一库',l)):
-                  print('UIREF',p.split('/')[-1],i+1,l[:3500])
-          PY
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 15

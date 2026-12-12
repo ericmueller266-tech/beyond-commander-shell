@@ -39,6 +39,16 @@ for (const op of ['listenStatus', 'listenStart', 'listenStop', 'listenCancel', '
   check(lanes.filter(ids=>ids.includes('hymt')&&ids.includes('google')&&ids.includes('edge')&&ids.includes('off')&&ids.length===4).length>=3,'未填密钥时三个翻译选择器只提供基础通道');
   check(!await rail.isVisible(),'录音默认收在更多里');
   await more.click();
+  check(await page.locator('#bt-more-tools').getByText('API',{exact:true}).count()===0,'不显示重复 API 入口');
+  await page.locator('#bt-more-tools').getByText('偏好',{exact:true}).click();
+  const prefs=page.locator('#ct-settings');
+  await prefs.waitFor();
+  check(await prefs.locator('input[type=password],.key-card').count()===0,'翻译偏好不挂载密钥表单');
+  await prefs.locator('summary').filter({hasText:'自定义提示词'}).click();
+  await prefs.locator('textarea').first().fill('保持自然');
+  await prefs.getByRole('button',{name:'保存设置并关闭'}).click();
+  await prefs.waitFor({state:'detached',timeout:5000});
+  await more.click();
   const pin=page.getByRole('button',{name:'固定录音',exact:true});
   await pin.click();
   await more.click();

@@ -66,7 +66,7 @@ function web(file){
     change('        // ---- dock ----','        smallRail();\n        // ---- dock ----');
     change('if (r && r.sel.value !== cfg[w]) r.sel.value = cfg[w];',"if(r){const chosen=Array.from(r.sel.options).some(o=>o.value===cfg[w])?cfg[w]:'off';if(r.sel.value!==chosen)r.sel.value=chosen;}");
     change(/sel\.value\s*=\s*cfg\[which\];/g,"sel.value=Array.from(sel.options).some(o=>o.value===cfg[which])?cfg[which]:'off';");
-    fs.writeFileSync(file,s);
+    fs.writeFileSync(file,removeLibrary(preferences(s,false)));
 }
 module.exports={web,compactProviders};
 
@@ -81,9 +81,54 @@ module.exports.signal=function signal(dir){
        .replace('node.value=cfg[lane];',"node.value=providerValues().some(([id])=>id===cfg[lane])?cfg[lane]:'off';")
        .replace('select(label,bar,providerValues(),cfg[lane],','select(label,bar,providerValues(),providerValues().some(([id])=>id===cfg[lane])?cfg[lane]:"off",')
        .replace('find(isCustomProvider)||PROVIDERS.find','find(isCustomProvider)||customProviderOptions(cfg.profiles)[0]?.[0]||PROVIDERS.find');
-    fs.writeFileSync(file,s);
+    s=s.replace("cfg={...cfg,...next,workbench:nextWB};if(!saveCfg())","cfg={...cfg,...next,workbench:rememberChat(nextWB,environmentScope(),chatKey(),next)};if(!saveCfg())");
+    fs.writeFileSync(file,preferences(s,true));
+    const libraryFile=path.join(dir,'translation-workbench-ui.js');
+    fs.writeFileSync(libraryFile,removeLibrary(fs.readFileSync(libraryFile,'utf8')));
     const workbench=path.join(dir,'translation-workbench.js');
     const src=fs.readFileSync(workbench,'utf8');
     const result=src.replace('const next={...workbench,defaultsByScope:{...workbench.defaultsByScope,[scope]:normalizeChatPreferences(prefs)},chats:', 'const next={...workbench,chats:');
     if(result!==src)fs.writeFileSync(workbench,result);
 };
+function preferences(source,signal){
+    const begin=source.indexOf("function openSettings(initial)");
+    const first=source.indexOf("保存一次，下次直接选择。",begin);
+    const last=source.indexOf('const ctxLabel',first);
+    const end=source.indexOf(signal?'function snap()':"settings.append(footer);",last);
+    if(begin<0||first<0||last<0||end<0)throw Error('Cannot find translation settings boundaries');
+    const before=source.slice(begin,source.lastIndexOf('\n',first)+1);
+    const body=source.slice(last,end);
+    const save=`
+        ${signal?'el':'make'}('p','通道和密钥请在指挥舱首页「AI 密钥」管理。',settings);
+        async function saveCurrent(close=false){
+            try{
+                const prompts=Object.fromEntries(Object.entries(promptFields).map(([lane,node])=>{
+                    const value=validatePrompt(node.value);tonePrompt(value,cfg.tone);return [lane,value];
+                }));
+                const old=cfg;
+                cfg={...cfg,prompts,context:Math.max(0,Math.min(8,Number(ctx.value)||0))};
+                if(!await saveCfg()){cfg=old;return false;}
+                ${signal?'if(close)settings.hidden=true;refreshSessionControls();':'if(close){settings.remove();settings=null;}syncBar();scheduleReverse();scheduleScan();'}
+                return true;
+            }catch(e){${signal?'toast(e.message,true)':'notify(e.message)'};return false;}
+        }
+        `;
+    const next=(before+save+body)
+        .replaceAll('密钥与翻译设置','翻译偏好')
+        .replace(/key\.value\s*=\s*'';/g,'')
+        .replace(/\bpaint\(\);/g,'')
+        .replace(/ *\/\/ UI 5:[^\n]+\n/,'')
+        .replace(/ *remove\.classList\.add\([^\n]+\n/,'');
+    if(/key-card|saveKeyRecord|\bkey\.value|\bremoveChannel\b|\bsharedLibrary\.put/.test(next))throw Error('Key controls left in translation preferences');
+    return (source.slice(0,begin)+next+source.slice(end))
+       .replace("button('密钥与设置',bar","button('翻译偏好',bar")
+       .replace("railButton('settings', 'API', 'key', () => openSettings(), '翻译服务商、密钥与提示词')",
+          "railButton('settings', '偏好', 'type', () => openSettings(), '翻译偏好、提示词与缓存')")
+       .replace('settings?.refreshCommanderOptions?.(affected);','');
+}
+function removeLibrary(s){
+    const result=s.replace(/tabs:\s*\[chat,\s*library,\s*memory\]/,'tabs:[chat,memory]');
+    if(result===s)throw Error('Unexpected workbench tabs');
+    return result;
+}
+module.exports.preferences=preferences;
