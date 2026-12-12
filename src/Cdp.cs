@@ -84,7 +84,7 @@ internal sealed class Cdp
         try { onClose?.Invoke(); } catch { }
     }
 
-    public void Close() { try { onClose?.Invoke(); } catch { } Fail(new Exception("调试连接已关闭")); }
+    public void Close() => Fail(new Exception("调试连接已关闭"));
 
     // ---- Chrome 私有管道：子进程的 3 号读、4 号写，消息之间用 \0 隔开
     public static Cdp ForPipe(ChromeProc child)
@@ -92,6 +92,7 @@ internal sealed class Cdp
         var outQ = new BlockingCollection<byte[]>();
         Cdp api = null;
         api = new Cdp(raw => { if (!outQ.IsAddingCompleted) outQ.Add(Encoding.UTF8.GetBytes(raw + "\0")); });
+        api.onClose = () => { try { outQ.CompleteAdding(); } catch (ObjectDisposedException) { } };
         void Disconnected() => Js.OnUiThread(() => api.Fail(new Exception("Chrome 调试管道已断开")));
         var writer = new Thread(() =>
         {
@@ -100,6 +101,7 @@ internal sealed class Cdp
                 foreach (var b in outQ.GetConsumingEnumerable()) { child.Pipe3.Write(b, 0, b.Length); child.Pipe3.Flush(); }
             }
             catch { Disconnected(); }
+            finally { Js.Post(() => outQ.Dispose()); }
         }) { IsBackground = true, Name = "cdp-pipe-write" };
         writer.Start();
         var reader = new Thread(() =>
@@ -126,11 +128,11 @@ internal sealed class Cdp
                 }
             }
             catch { }
+            finally { try { child.Pipe4?.Dispose(); } catch { } }
             Disconnected();
         }) { IsBackground = true, Name = "cdp-pipe-read" };
         reader.Start();
         child.Exited += (_, _) => Disconnected();
-        api.onClose = () => { try { outQ.CompleteAdding(); } catch { } };
         return api;
     }
 
@@ -146,6 +148,7 @@ internal sealed class Cdp
         {
             try { await ws.ConnectAsync(new Uri(url), cts.Token); }
             catch (OperationCanceledException) { try { ws.Dispose(); } catch { } throw new Exception("连接浏览器超时（浏览器可能卡住了），请关掉这个窗口再重新打开"); }
+            catch { ws.Dispose(); throw; }
         }
         var sendLock = new SemaphoreSlim(1, 1);
         Cdp api = null;
@@ -160,8 +163,24 @@ internal sealed class Cdp
                 finally { sendLock.Release(); }
             });
         });
-        // 浏览器已经断开时 CloseAsync 会失败：吃掉这个失败（不然日志里刷“unhandled rejection … invalid state”）
-        api.onClose = () => { try { ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None).ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted); } catch { } };
+        // 只发关闭帧，接收仍交给原有读取循环。连接无响应时也要释放套接字。
+        async Task CloseTransport()
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            try
+            {
+                await sendLock.WaitAsync(timeout.Token).ConfigureAwait(false);
+                try
+                {
+                    if (ws.State is WebSocketState.Open or WebSocketState.CloseReceived)
+                        await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token).ConfigureAwait(false);
+                }
+                finally { sendLock.Release(); }
+            }
+            catch (Exception) { /* 对端可能已经断开 */ }
+            finally { ws.Dispose(); }
+        }
+        api.onClose = () => _ = CloseTransport();
         _ = Task.Run(async () =>
         {
             var buf = new byte[1 << 16];

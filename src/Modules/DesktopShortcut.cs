@@ -62,6 +62,8 @@ internal static class DesktopShortcut
     public static string Create(string desktop, string display, string chrome, string profileDir)
     {
         string path = Path.Combine(desktop, FileName(display));
+        // 先写独立文件，再以不覆盖的方式移入桌面。同名的旧链接可能属于其他分身或其他安装目录。
+        string temp = Path.Combine(desktop, "." + Guid.NewGuid().ToString("N") + ".lnk");
         var link = (IShellLinkW)new ShellLink();
         try
         {
@@ -70,9 +72,21 @@ internal static class DesktopShortcut
             link.SetWorkingDirectory(Path.GetDirectoryName(chrome) ?? "");
             link.SetDescription("用 Chrome 打开谷歌分身「" + display + "」（出海指挥舱）");
             link.SetIconLocation(Icon(profileDir, chrome), 0);
-            ((IPersistFile)link).Save(path, true);
+            ((IPersistFile)link).Save(temp, true);
+            for (int i = 2; ; i++)
+            {
+                try { File.Move(temp, path); break; }
+                catch (IOException) when (i <= 999 && File.Exists(path))
+                {
+                    path = Path.Combine(desktop, FileName(display)[..^Suffix.Length] + " (" + i + ")" + Suffix);
+                }
+            }
         }
-        finally { Marshal.FinalReleaseComObject(link); }
+        finally
+        {
+            Marshal.FinalReleaseComObject(link);
+            try { File.Delete(temp); } catch (IOException) { }
+        }
         return path;
     }
 }

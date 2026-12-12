@@ -65,6 +65,15 @@ try
     Check(raw7[0] != 0xEF && Encoding.UTF8.GetString(raw7) == "第三次" && File.ReadAllText(f7 + ".bak") == "first", "WriteText: UTF-8 without BOM, no .bak unless asked");
     string f8 = Path.Combine(dir, "copy.bin"); DurableFile.Copy(f7, f8);
     Check(File.ReadAllBytes(f8).SequenceEqual(raw7), "durable copy");
+    var previous = new DurableFile.PendingWrites();
+    var current = new DurableFile.PendingWrites();
+    var profile = Path.Combine(dir, "profile.json");
+    previous.Cancel();
+    previous.Write(profile, Encoding.UTF8.GetBytes("stale"));
+    Check(!File.Exists(profile), "deleted profile stays deleted after a delayed write");
+    current.Write(profile, Encoding.UTF8.GetBytes("new"));
+    previous.Write(profile, Encoding.UTF8.GetBytes("stale"));
+    Check(File.ReadAllText(profile) == "new" && !File.Exists(profile + ".bak"), "new profile survives old writer");
     // 加密 + 落盘写的文件能解回来
     DurableFile.Write(f7, SecureFile.Protect(json), keepBak: true);
     Check(SecureFile.ReadText(f7) == json && !SecureFile.IsProtected(File.ReadAllBytes(f7 + ".bak")), "encrypted durable write round trip");

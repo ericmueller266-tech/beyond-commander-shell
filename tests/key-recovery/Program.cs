@@ -1,5 +1,12 @@
 using System.Reflection;
 using System.Text.Json.Nodes;
+var cdp=Assembly.Load("BeyondShell").GetType("BeyondShell.Cdp",true)!;
+var client=Activator.CreateInstance(cdp,(Action<string>)(_=>{}));
+int callbacks=0;
+cdp.GetField("onClose")!.SetValue(client,(Action)(()=>callbacks++));
+for(int i=0;i<3;i++)cdp.GetMethod("Close")!.Invoke(client,null);
+if(callbacks!=1)throw new Exception("Repeated connection cleanup");
+Console.WriteLine("PASS connection cleanup runs once");
 var type=Assembly.Load("BeyondShell").GetType("BeyondShell.AiKeys",true)!;
 var path=(string)type.GetProperty("FilePath",BindingFlags.NonPublic|BindingFlags.Static)!.GetValue(null)!;
 if(path!=Path.Combine(AppContext.BaseDirectory,"ai-keys.json") || File.Exists(path) || File.Exists(path+".bak"))throw new Exception("Unsafe fixture path");

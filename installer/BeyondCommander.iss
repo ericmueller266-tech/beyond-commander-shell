@@ -545,6 +545,54 @@ begin
 end;
 
 // ---- 卸载：程序文件照常删；你的资料默认留着，问过你才删（只删指挥舱自己的那几样，不会整个文件夹乱删）
+// 仅清理由本程序生成、且直接指向本次卸载目录下分身的链接。
+function IsProfileShortcut(const Lnk, Profiles: String): Boolean;
+var
+  Shell, Folder, Item, Link: Variant;
+  Target, Args, Description, Profile, Prefix: String;
+begin
+  Result := False;
+  try
+    Shell := CreateOleObject('Shell.Application');
+    Folder := Shell.NameSpace(ExtractFileDir(Lnk));
+    Item := Folder.ParseName(ExtractFileName(Lnk));
+    if not Item.IsLink then Exit;
+    Link := Item.GetLink;
+    Target := Link.Path;
+    Args := Link.Arguments;
+    Description := Link.Description;
+    Prefix := '--user-data-dir="';
+    if CompareText(ExtractFileName(Target), 'chrome.exe') <> 0 then Exit;
+    if Pos('用 Chrome 打开谷歌分身「', Description) <> 1 then Exit;
+    if Pos('」（出海指挥舱）', Description) = 0 then Exit;
+    if (Pos(Prefix, Args) <> 1) or (Copy(Args, Length(Args), 1) <> '"') then Exit;
+    Profile := Copy(Args, Length(Prefix) + 1, Length(Args) - Length(Prefix) - 1);
+    if (Pos('"', Profile) > 0) or (ExtractFileName(Profile) = '') then Exit;
+    Result := (CompareText(ExtractFileDir(Profile), Profiles) = 0) and DirExists(Profile);
+  except
+    Result := False;
+  end;
+end;
+
+procedure RemoveProfileShortcuts(const Profiles: String);
+var
+  Desktop, Lnk: String;
+  F: TFindRec;
+begin
+  Desktop := AddBackslash(ExpandConstant('{userdesktop}'));
+  if FindFirst(Desktop + '* - 谷歌分身.lnk', F) then
+  begin
+    try
+      repeat
+        Lnk := Desktop + F.Name;
+        if IsProfileShortcut(Lnk, Profiles) then DeleteFile(Lnk);
+      until not FindNext(F);
+    finally
+      FindClose(F);
+    end;
+  end;
+end;
+
 procedure DeleteData(const App: String);
 begin
   DeleteFile(App + '\config.json');
@@ -559,9 +607,8 @@ begin
   DeleteFile(App + '\commander.log');
   DeleteFile(App + '\commander.1.log');
   DeleteFile(App + '\Signal-web\signal-update-report.txt');
+  RemoveProfileShortcuts(App + '\chrome_profiles');
   DelTree(App + '\chrome_profiles', True, True, True);
-  // 谷歌分身已经删了：在指挥舱里建的分身桌面快捷方式（“名称 - 谷歌分身”）也删掉，免得留下打不开的图标
-  DelTree(ExpandConstant('{userdesktop}') + '\* - 谷歌分身.lnk', False, True, False);
   DelTree(App + '\backups', True, True, True);
   DelTree(App + '\patch-data', True, True, True);
   DelTree(App + '\LocalHY', True, True, True);

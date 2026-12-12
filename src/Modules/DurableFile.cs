@@ -12,7 +12,15 @@ internal static class DurableFile
     public static void Write(string path, byte[] data, bool keepBak = false)
         => Commit(path, output => output.Write(data), keepBak);
 
-    static void Commit(string path, Action<FileStream> write, bool keepBak)
+    // 删除分身时取消该实例尚未提交的写入。临时文件仍在后台写，只有最终替换和取消互斥。
+    internal sealed class PendingWrites
+    {
+        internal bool Cancelled { get; private set; }
+        public void Cancel() { lock (this) Cancelled = true; }
+        public void Write(string path, byte[] bytes) => Commit(path, output => output.Write(bytes), true, this);
+    }
+
+    static void Commit(string path, Action<FileStream> write, bool keepBak, PendingWrites pending = null)
     {
         string dir = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -26,6 +34,11 @@ internal static class DurableFile
             }
             var index = (uint)StringComparer.OrdinalIgnoreCase.GetHashCode(Path.GetFullPath(path)) % commitLocks.Length;
             lock (commitLocks[index])
+            {
+                if (pending == null) Replace();
+                else lock (pending) { if (!pending.Cancelled) Replace(); }
+            }
+            void Replace()
             {
                 if (keepBak && File.Exists(path))
                 {

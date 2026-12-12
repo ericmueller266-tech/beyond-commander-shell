@@ -11,6 +11,7 @@ internal sealed class PatchStore
     public readonly string key, file;
     readonly JsonObject data;
     JsTimer saveTimer;
+    readonly DurableFile.PendingWrites pending = new();
     public bool migrated;          // 旧扩展里的数据已经搬过来了（或者确认没有可搬的）
     public int migrateVersion;     // 2 = 用“打开扩展页面读存储”的方式搬过（build-80 只问扩展后台，后台睡着就当成没有数据，误标“已搬完”）
     public int migrateTries;       // 读不到旧扩展的次数（读不到时先注入保护，下次启动再试；试满几次就不再试）
@@ -187,7 +188,11 @@ internal sealed class PatchStore
     {
         foreach (var k in new[] { envKey, envKey + "#bubbles" })
         {
-            if (all.TryGetValue(k, out var s)) { if (s.saveTimer != null) { Js.ClearTimeout(s.saveTimer); s.saveTimer = null; } try { s.writing.Wait(5000); } catch { } all.Remove(k); }
+            if (all.Remove(k, out var s))
+            {
+                if (s.saveTimer != null) { Js.ClearTimeout(s.saveTimer); s.saveTimer = null; }
+                s.pending.Cancel();
+            }
             string f = FileFor(k);
             try
             {
@@ -217,7 +222,7 @@ internal sealed class PatchStore
             try
             {
                 // 加密放在后台线程（几 MB 也只要几毫秒）；真正落盘后再替换，旧的一份留成 .bak（见 DurableFile）
-                DurableFile.Write(target, SecureFile.Protect(json), keepBak: true);
+                pending.Write(target, SecureFile.Protect(json));
                 return true;
             }
             catch (Exception e) { Log.Write("patch store save failed", k, e.Message); return false; }
