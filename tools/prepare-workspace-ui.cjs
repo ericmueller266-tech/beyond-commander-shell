@@ -23,6 +23,7 @@ edit(signal+'translation-workbench-ui.js',trimReview);
 edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',tools,()=>productivity.open('review'));",'').replace("if(needsReview()||cfg.productivity.autoReview)productivity.open('review');",'').replace("productivity.open('review');return true;","toast('译文未通过发送检查，请检查输入框',true);return true;").replace('请核对原文和译文，确认后可继续发送','译文为空，请重新翻译'));
  require('./signal-review-relax.cjs')(directory);
  require('./compact-channels.cjs').signal(signal);
+ require('./draft-shortcut.cjs').signal(signal+'workspace-tools.js');
  require('./signal-login-wording.cjs')(directory);   // 要在上面把核对面板换成提示之后
 } else if (mode === 'app') {
  const ui = path.join(directory, 'ui') + path.sep;
@@ -73,4 +74,5 @@ require('./settings-merge.cjs')(path.join(directory, 'patch'));
 require('./crm-city-info.cjs')(path.join(directory, 'patch'));
 require('./patch-notice-style.cjs')(path.join(directory, 'patch'));
 require('./prepare-experience.cjs')(directory);
+require('./draft-shortcut.cjs').web(web+'wbx-translate.js');
 } else throw Error('Expected app or signal');
