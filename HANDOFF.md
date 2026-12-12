@@ -18,3 +18,7 @@ Core.O_Lift 先降为子窗口再隐藏，定位时保留所有者层级。Core.
 ## 验证
 
 本地对选定源码运行 dotnet build、tests/pet，使用固定 payload 执行 prepare-wa-contacts、prepare-workspace-ui 和 build-patch-bundle。tests/e2e/pet-actions.cjs 用本机 Chrome 运行，增加 ZIP 导出后重读并验证动作、预设和不带密钥。完整正式版结果查本次提交的 GitHub Actions 与 Releases。优先处理失败的 job，再继续实机回归。不要把构建成功当作实机复现通过。
+
+## 内置下载引擎与构建记录
+
+357 因 tests/e2e/personalization.cjs 仍查找原来的 Q 版按钮而中止，未发布。随后同步测试标签。用户明确要求下载引擎源码内置，不附带第三方下载进程。Core.Downloads.cs 调度每个任务最多四路、整机最多两任务，tools/assets/parallel-download.js 在浏览器隔离上下文走原浏览器网络，按 4 MiB 分段，核对强 ETag、Content-Range、长度和顺序。适用正常注入的顶层 HTTPS 页面、同源无参数链接，明确 download 的受支持文件和直接压缩包链接，8–512 MiB。探测不带 Cookie。其他下载由浏览器处理。绿色模式不注入。关闭源标签会中断合并前的下载，暂不支持跨重启续传。测试 tests/e2e/parallel-download.cjs 用真实浏览器和模拟调度验证乱序分段、版本变化回退、临时链接绕过，仍需实机验证大文件、断网、取消、登录和代理。

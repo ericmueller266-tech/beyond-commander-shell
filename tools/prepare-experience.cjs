@@ -21,6 +21,7 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
 .pet-ai textarea { box-sizing:border-box; width:100%; padding:9px; resize:vertical; color:inherit; background:var(--reading-surface); border:1px solid var(--g-edge-2); border-radius:8px; }
 `);
   modify('patch/inject/bt-runtime.js',[
+    ["// ---------- chrome.runtime.lastError", "if(TOP && location.origin!==PAGE_HOST) ("+require('./assets/parallel-download.js').toString()+")(host);\n// ---------- chrome.runtime.lastError"],
     ["if (any) post({ id: 0, op: 'hello'",`if(any && TOP && !globalThis.__petCountInstalled){
     globalThis.__petCountInstalled=true;
     let count=0,timer;

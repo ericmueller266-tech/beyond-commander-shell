@@ -121,7 +121,7 @@ async function run(){
   assert.equal(await page.locator('.overview.scene-hidden').count(),1);
   // Exercise the AI flow without sending a picture or using a paid API.
   await page.evaluate(()=>document.querySelector('.splash')?.remove());await enter();
-  await page.getByText('用 AI 按照片重绘 Q 版形象').click();
+  await page.getByText('AI 定制形象与风格').click();
   await page.evaluate(()=>{
     const original=window.bt;
     // 填的密钥存进指挥舱首页「AI 密钥」，生成时界面不带密钥（主程序用存好的）

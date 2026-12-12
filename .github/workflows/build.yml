@@ -66,6 +66,7 @@ jobs:
           node tests/e2e/translation-select.cjs payload/resources/app
           node tests/e2e/translation-bottom.cjs payload/resources/app
           node tests/e2e/composer-less-cover.cjs payload/resources/app
+          node tests/e2e/parallel-download.cjs
           node tests/e2e/pet-actions.cjs payload/resources/app/ui
           node tests/e2e/listen-pane.cjs payload/resources/app/patch/inject
       - name: Test wallpaper, pet, scene switching and theme import/export
