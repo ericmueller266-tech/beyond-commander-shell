@@ -68,7 +68,30 @@ body:not(.win-max):not(.no-round):not(.menu-window)::before {
 }
 body:not(.win-max):not(.no-round):not(.menu-window)::after,
 body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; }
-.pet-ai textarea { box-sizing:border-box; width:100%; padding:9px; resize:vertical; color:inherit; background:var(--reading-surface); border:1px solid var(--g-edge-2); border-radius:8px; }
+.modal :is(.pet-ai,.ai-key-proxy) > summary { display:flex; align-items:center; justify-content:space-between; min-height:32px; font-size:13px; color:var(--g-ink,var(--ink)); font-weight:600; cursor:pointer; list-style:none }
+.modal :is(.pet-ai,.ai-key-proxy) > summary::after { content:""; width:7px; height:7px; margin-right:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg) }
+.modal :is(.pet-ai,.ai-key-proxy)[open] > summary::after { transform:rotate(225deg) }
+:root body .modal .ai-key-proxy input:not(:focus) { border:1px solid var(--g-edge-2,var(--line-2)); background:var(--reading-canvas,var(--fill)); color:var(--g-ink,var(--ink)); border-radius:10px }
+.modal .pet-ai[open] > summary { margin-bottom:6px }
+.modal .pet-ai .setrow { min-height:48px; padding-block:7px }
+.modal .pet-ai h4 { margin:16px 0 4px }
+.modal .pet-ai .muted { margin-bottom:8px; overflow-wrap:anywhere }
+.modal .pet-ai .appearance-actions { row-gap:8px }
+.modal .pet-ai .appearance-actions input[type=password] { flex:1 1 148px; min-width:0; max-width:100% }
+.modal .pet-ai .pet-menu-make input[type=text] { min-width:0; flex:2 1 180px }
+.modal .pet-ai .pet-menu-make { gap:12px }
+.modal .pet-ai .pet-menu-row { grid-template-columns:minmax(0,1fr) minmax(0,.9fr) minmax(0,1.55fr) auto; gap:8px }
+:root body .modal .pet-menu-row :is(select,input[type=text]) { min-width:0; width:100%; max-width:100%; box-sizing:border-box }
+.modal .appearance-fields,.modal .appearance-fields .set-sec { min-width:0; grid-template-columns:minmax(0,1fr) }
+.modal .modal-actions:has(.feedback) { align-items:center; flex-wrap:wrap }
+.modal-actions .feedback { margin:0 auto 0 0; min-width:0; flex:1 1 180px; font-size:12px; line-height:1.5; max-height:4.5em; overflow:auto; overflow-wrap:anywhere; color:var(--g-ink-2,var(--ink-2)) }
+.modal-actions .feedback:empty { display:none }
+@media(max-width:650px){
+ .modal .pet-ai .pet-menu-row { grid-template-columns:repeat(2,minmax(0,1fr)); padding:8px 0; border-bottom:1px solid var(--line) }
+ .modal .pet-menu-move { justify-content:flex-end }
+ .modal-actions .feedback { flex-basis:100% }
+}
+.pet-ai textarea { font:inherit; line-height:1.6; box-sizing:border-box; width:100%; padding:9px; resize:vertical; color:inherit; background:var(--reading-surface); border:1px solid var(--g-edge-2); border-radius:8px; }
 `);
   modify('patch/inject/bt-runtime.js',[
     ["// ---------- chrome.runtime.lastError", "if(TOP && location.origin!==PAGE_HOST) ("+require('./assets/parallel-download.js').toString()+")(host);\n// ---------- chrome.runtime.lastError"],
@@ -149,18 +172,26 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
       providerChoice.value=activeImage;
       const effect=el('textarea',{maxlength:600,rows:3,placeholder:'效果描述，例如水彩写实、自然比例、待机时收起翅膀。留空使用默认 Q 版。','aria-label':'桌宠效果描述'});
       effect.value=description;effect.oninput=()=>description=effect.value;
-      providerChoice.onchange=()=>{activeImage=providerChoice.value;draw();};
+      providerChoice.onchange=()=>{
+        activeImage=providerChoice.value;
+        const actionKey=fields.querySelector('[aria-label="AI 动作密钥"]');
+        for(const input of [secret,actionKey])if(input){input.hidden=!!activeImage;if(activeImage)input.value='';}
+        const hint=fields.querySelector('.pet-saved-key');
+        if(hint)hint.hidden=!!activeImage;
+      };
       const secret=el('input'`],
     ["const reference=el('input'",`secret.hidden=!!activeImage;
       const reference=el('input'`],
     ['!secret.value.trim()&&!savedOpenAi','!activeImage&&!secret.value.trim()&&!savedOpenAi'],
     ["PetLibrary.portrait(file,'')","PetLibrary.portrait(file,activeImage,description.trim())"],
-    ["const aiKey=savedOpenAi?null:", "const aiKey=(savedOpenAi||activeImage)?null:"],
+    ["const fromAi=btn(","if(aiKey)aiKey.hidden=!!activeImage;\n        const fromAi=btn("],
     ['正在生成 Q 版形象','正在生成桌宠形象'],
     ['用 AI 按照片重绘 Q 版形象','AI 定制形象与风格'],
-    ['点击上传后，照片将发送给 OpenAI','照片和动作参考图将发给所选服务。可在首页 AI 密钥添加自定义兼容接口（需支持 /images/edits 和透明 PNG），生成费用'],
+    ['点击上传后，照片将发送给 OpenAI','参考照片会发给所选服务。自定义接口需支持 /images/edits 和透明 PNG'],
     ["el('div',{class:'appearance-actions'},secret,reference", "effect,el('div',{class:'appearance-actions'},secret,reference"],
-    ['petMenuEditor(),ai,', "el('label',{class:'field'},'图像与动作服务',providerChoice),petMenuEditor(),ai,"],
+    ['petMenuEditor(),ai,', "label('图像与动作服务',providerChoice),petMenuEditor(),ai,"],
+    [",\n        feedback);\n    }\n    draw();",");\n    }\n    draw();"],
+    ["openModal('个性化',fields,[btn","openModal('个性化',fields,[feedback,btn"],
     ["importPet('导入宠物包','pack','.zip'),",`importPet('导入宠物包','pack','.zip'),btn('导出桌宠和动作',async()=>{
                 try{
                   const asset=selectedAsset;

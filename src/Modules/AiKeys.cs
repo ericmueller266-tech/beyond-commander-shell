@@ -15,6 +15,8 @@ internal static class AiKeys
     public const string TranslateConfigPrefix = "gm:translate:chat-tr-all-v3:";
     const string IdPrefix = "commander-";
     static string FilePath => Path.Combine(Paths.ROOT, "ai-keys.json");
+    static readonly object Gate = new();
+    static byte[] cachedBytes;
     static List<JsonObject> cache;
 
     // 翻译补丁支持、并且能拿来做电脑排查的服务（DeepL 只能翻译，Cohere 的接口格式不同，先不放）
@@ -23,16 +25,38 @@ internal static class AiKeys
 
     public static List<JsonObject> All()
     {
-        if (cache != null) return cache.Select(r => (JsonObject)r.DeepClone()).ToList();
-        var list = new List<JsonObject>();
-        try
+        lock (Gate)
         {
-            if (File.Exists(FilePath) && JsonNode.Parse(SecureFile.ReadText(FilePath)) is JsonArray rows)
-                foreach (var r in rows) if (r is JsonObject o && Valid(o)) list.Add(o);
+            try
+            {
+                byte[] bytes;
+                try { bytes = File.ReadAllBytes(FilePath); }
+                catch (FileNotFoundException) when (cache == null && !File.Exists(FilePath + ".bak"))
+                {
+                    return new List<JsonObject>(); // 首次使用
+                }
+                // 缓存只复用同一份文件的解密结果。读失败不视为删除，更不能以旧备份重新启用已撤销的密钥。
+                if (cache == null || !bytes.AsSpan().SequenceEqual(cachedBytes))
+                {
+                    if (JsonNode.Parse(SecureFile.Decode(bytes, out _)) is not JsonArray rows)
+                        throw new InvalidDataException();
+                    var list = new List<JsonObject>();
+                    foreach (var row in rows)
+                    {
+                        if (row is not JsonObject record || !Valid(record)) throw new InvalidDataException();
+                        list.Add(record);
+                    }
+                    cache = list;
+                    cachedBytes = bytes;
+                }
+                return cache.Select(r => (JsonObject)r.DeepClone()).ToList();
+            }
+            catch (Exception e)
+            {
+                Log.Write("ai keys unreadable", e.GetType().Name);
+                throw new InvalidDataException("无法读取 AI 密钥，已暂停写入。请检查原 Windows 账号及 ai-keys.json 文件。");
+            }
         }
-        catch (Exception e) { Log.Write("ai keys unreadable", e.GetType().Name); }
-        cache = list;
-        return cache.Select(r => (JsonObject)r.DeepClone()).ToList();
     }
 
     static bool Valid(JsonObject r)
@@ -45,7 +69,9 @@ internal static class AiKeys
     static void Write(List<JsonObject> list)
     {
         var rows = new JsonArray(list.Select(r => (JsonNode)r.DeepClone()).ToArray());
-        DurableFile.Write(FilePath, SecureFile.Protect(rows.ToJsonString()), keepBak: true);
+        var bytes = SecureFile.Protect(rows.ToJsonString());
+        DurableFile.Write(FilePath, bytes, keepBak: true);
+        cachedBytes = bytes;
         cache = list;
     }
 
@@ -65,6 +91,11 @@ internal static class AiKeys
 
     // 新增或修改（id 为空 = 新增；key 为空 = 不改密钥）
     public static string Save(JsonNode input)
+    {
+        lock (Gate) return SaveLocked(input);
+    }
+
+    static string SaveLocked(JsonNode input)
     {
         string provider = J.S(input, "provider"), id = J.S(input, "id");
         if (!Providers.Contains(provider)) throw new Exception("请选择 AI 服务");
@@ -137,8 +168,11 @@ internal static class AiKeys
 
     public static void Remove(string id)
     {
-        var list = All();
-        if (list.RemoveAll(r => J.S(r, "id") == id) > 0) Write(list);
+        lock (Gate)
+        {
+            var list = All();
+            if (list.RemoveAll(r => J.S(r, "id") == id) > 0) Write(list);
+        }
     }
 
     // 把各环境翻译设置里已经填过的密钥收集过来（只加没有的，不动原来的）

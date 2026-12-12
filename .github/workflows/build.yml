@@ -207,6 +207,9 @@ jobs:
         run: dotnet run --project tests/pet/PetWindowTest.csproj -c Release
 
       # 本机数据加密（Windows DPAPI）：加密、解密、旧版明文兼容、坏文件拒绝
+      - name: Test unreadable key storage and recovery
+        run: dotnet run --project tests/key-recovery/KeyRecovery.csproj -c Release
+
       - name: Test local data encryption
         run: dotnet run --project tests/securefile/SecureFileTest.csproj -c Release
 

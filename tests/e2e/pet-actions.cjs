@@ -37,6 +37,22 @@ const ui=path.resolve(process.argv[2]);
     }));
     await page.getByLabel('导入宠物包',{exact:true}).setInputFiles({name:'pet.zip',mimeType:'application/zip',buffer:zip});
     await page.locator('.pet-menu-row').first().waitFor();
+    for(const [width,theme] of [[900,'light'],[560,'dark']]){
+      await page.setViewportSize({width,height:620});
+      await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+      await page.locator('.pet-menu').evaluate(e=>e.scrollIntoView({block:'start'}));
+      const layout=await page.evaluate(()=>{
+        const area=document.querySelector('#modalBody'), feedback=document.querySelector('#modalActions .feedback');
+        const boxes=[...document.querySelectorAll('.pet-menu > .setrow select')].map(s=>s.getBoundingClientRect());
+        const roam=document.querySelector('.pet-menu > .setrow input[type=checkbox]');
+        return [boxes.length,boxes.every(b=>b.height>=30&&Math.abs(b.right-boxes[0].right)<2),
+          !!roam&&roam.offsetWidth>=30,area.scrollWidth<=area.clientWidth+1,
+          !!feedback&&feedback.getBoundingClientRect().top>=area.getBoundingClientRect().bottom];
+      });
+      assert.deepEqual(layout,[3,true,true,true,true],theme+' pet controls and status');
+    }
+    await page.setViewportSize({width:1100,height:900});
+    await page.evaluate(()=>delete document.documentElement.dataset.theme);
     const rows=await page.locator('.pet-menu-row').evaluateAll(list=>list.map(r=>[r.querySelector('input').value,r.querySelector('select').value,r.querySelectorAll('select option').length]));
     assert.deepEqual(rows.map(r=>r[0]),['揉揉脸','跳个舞','打个盹'],'menu from the pack (bad and unknown entries dropped)');
     if(process.env.PET_SHOT){await page.locator('.pet-menu').scrollIntoViewIfNeeded();const b=await page.locator('.pet-menu').boundingBox();await page.screenshot({path:process.env.PET_SHOT,clip:{x:b.x-20,y:b.y-150,width:b.width+40,height:b.height+260}});}

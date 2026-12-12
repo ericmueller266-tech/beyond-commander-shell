@@ -18,7 +18,13 @@ function aiKeysChip() {
 }
 async function aiKeysPanel(note) {
   let list = [];
-  try { list = (await api.aiKeys()) || []; } catch {}
+  try {
+    list = await api.aiKeys();
+    if (!Array.isArray(list)) throw new Error();
+  } catch {
+    return openModal('无法读取 AI 密钥', [el('p', { text: '已暂停写入和导入。请检查原 Windows 账号及 ai-keys.json 文件，保留原件和备份。' })],
+      [btn('关闭', () => closeModal(null))]);
+  }
   if (!list.length && !note) {
     try { const r = await api.aiKeysImport(); if (r?.added) { list = (await api.aiKeys()) || []; note = '已把各分身翻译设置里填过的 ' + r.added + ' 个密钥收集到这里。'; } } catch {}
   }
@@ -61,7 +67,11 @@ async function aiKeyEditor(existing) {
   const user = field('代理账号',existing?.proxyUser||'','可选');
   const password = field('代理密码','',existing?.hasProxyPassword?'地址和账号不变时留空沿用':'可选');
   password.input.type='password'; password.input.autocomplete='new-password';
-  const proxy = el('details',{},el('summary',{text:'SOCKS5 代理 · 翻译和桌宠'}),host.node,port.node,user.node,password.node);
+  port.input.inputMode='numeric';
+  const proxy = el('details',{class:'ai-key-proxy'},el('summary',{text:'SOCKS5 代理'}),
+    el('div',{class:'ai-key-custom'},host.node,port.node,user.node,password.node),
+    el('p',{class:'muted',text:'仅用于此密钥的指挥舱请求。账号和密码可同时留空。'}));
+  proxy.open=!!existing?.proxyHost;
   const customBox = el('div', { class: 'ai-key-custom' }, el('label', { class: 'field' }, el('span', { text: '接口协议' }), format), base.node);
   const error = el('p', { class: 'ai-scan-error', role: 'alert' });
   const paint = () => {
@@ -92,6 +102,11 @@ const CSS = `
 .ai-key-note:empty, .ai-key-note:is([data-blank]) { display: none; }
 .ai-key-custom { display: grid; gap: 12px; }
 .ai-key-custom[hidden] { display: none; }
+.ai-key-proxy { min-width:0; border-top:1px solid var(--g-edge-2,var(--line)); padding-top:10px }
+.ai-key-proxy .ai-key-custom { grid-template-columns:minmax(0,1fr) minmax(0,1fr); margin:10px 0 8px }
+.ai-key-proxy :is(.field,input) { min-width:0; width:100% }
+.ai-key-proxy .muted { font-size:12px; color:var(--ink-3) }
+@media(max-width:440px){.ai-key-proxy .ai-key-custom {grid-template-columns:minmax(0,1fr)}}
 `;
 
 module.exports = function prepareAiKeys(ui) {
