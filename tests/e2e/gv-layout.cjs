@@ -29,6 +29,8 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  console.log('GV rows:',rows.length,'requests:',requests.length);
  assert.equal(rows.filter(r=>r.length===1&&r[0].includes('中文译文')).length,3);
  assert.equal(await page.locator('.threads .ct-row, aside .ct-row,.cdk-visually-hidden .ct-row').count(),0);
+ assert.equal(await page.locator('gv-message-item .bubble > .ct-row[translate="no"]').count(),3);
+ assert.equal(await page.locator('gv-message-item .ct-row > span').first().evaluate(el=>getComputedStyle(el).overflowWrap),'anywhere');
  assert.equal(requests.length,3);
  assert.deepEqual(requests.flatMap(x=>JSON.parse(x)).sort(),['Meet me at the cafe','Okay','We made it over to text']);
  assert.equal(await page.locator('gv-message-item .outgoing .ct-row').count(),2);

@@ -41,7 +41,18 @@ module.exports=(ui,web)=>{
   ["if (!keep && !(POF && el.closest(POF_LIST))) {","if (!keep && !(POF && el.closest(POF_LIST)) && !(location.hostname==='voice.google.com' && el.closest('gv-message-list gv-message-item .message-row'))) {"],
   ["if (bubbleItself(el)) { row.classList.add","if ((location.hostname==='voice.google.com' && el.matches('gv-message-list gv-message-item .subject-content-container.bubble')) || bubbleItself(el)) { row.classList.add"],
   ["const igList = IG ? document.querySelector(IG_LIST) : null;","if(location.hostname==='voice.google.com')for(const list of document.querySelectorAll('gv-message-list'))roots.push(list);\n        const igList = IG ? document.querySelector(IG_LIST) : null;"],
-  ["function isIncoming(el) {\n        return getSenderLabel(el)", "function isIncoming(el) {\n        if(location.hostname==='voice.google.com'&&el.closest('gv-message-item .message-row.outgoing'))return false;\n        if(location.hostname==='voice.google.com'&&el.closest('gv-message-item .message-row.incoming'))return true;\n        return getSenderLabel(el)"],
+  ["function getSenderLabel(el) {\n        return senderBySite(el)", "function getSenderLabel(el) {\n        if(location.hostname==='voice.google.com'&&el.closest('gv-message-item .message-row.outgoing'))return '我';\n        if(location.hostname==='voice.google.com'&&el.closest('gv-message-item .message-row.incoming'))return '对方';\n        return senderBySite(el)"],
+  ["text = make('span', '', row);\n            if ((location.hostname==='voice.google.com'",`text = make('span', '', row);
+            if(location.hostname==='voice.google.com'){
+                row.translate=false;
+                row.style.minWidth='0';
+                row.style.maxWidth='100%';
+                row.style.boxSizing='border-box';
+                text.style.whiteSpace='pre-wrap';
+                text.style.overflowWrap='anywhere';
+                text.dir='auto';
+            }
+            if ((location.hostname==='voice.google.com'`],
   ['    async function undoTranslation() {',asset('draft-recovery')+'\n    async function undoTranslation() {'],
   ["check('livePreview', '边打边翻译'",asset('draft-recovery-panel')+"\n        check('livePreview', '边打边翻译'"],
   ["if(!webChatKey())return;msgListCache=null;","if(!webChatKey())return;if(addressField)addressField.value=chatAddress();msgListCache=null;"],
