@@ -1,10 +1,33 @@
 # 出海指挥舱开发交接 · 2026-12-12
 
+**最新正式版 [67.0.389](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-389) 已发布**。[安装包](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/download/build-389/BeyondCommander-Setup.exe) 共 136245133 字节，sha256:f606e6f8e37d94a2722780c356c7c39f14b253fdd7aa4bc6483c8b63f38ba267。发布提交 cc69a9ef1fb1f068e044f3d21647a1fb238774c9。 三个作业通过，上传包 SHA-256 已核对。未配置 RELEASES_TOKEN，跳过公共下载镜像。
+
+## 输入框翻译快捷键
+
+- 保留原有默认行为。网页右侧「翻译 → 发送 → 回车」，Signal 输入框翻译栏「回车」，改选「快捷键翻译，点击发送」。点击「快捷键 F8」后按新组合。支持 F2、F4、F7、F8、F9 或 Alt 加字母或数字，可叠加 Ctrl 或 Shift，排除 AltGraph。
+- 开启后普通回车在已接入的聊天输入框内不发送，Shift+Enter 换行，快捷键只替换草稿。用户确认后点击发送。切换会话、输入法组字、按键重复、译文返回前继续打字、翻译失败和手动点击发送都应列入回归。外观维持原样。
+- 实现和接入见 tools/draft-shortcut.cjs、tools/prepare-workspace-ui.cjs。tests/e2e/draft-shortcut.cjs 使用模拟 WhatsApp、Signal 和翻译响应。未验证客户机的真实账号、插件冲突及系统快捷键占用。
+- [387 全量预检](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49029575860) 通过。388 在运行中升级步骤超过 10 分钟仍无结果，随后取消，原因未确认。仅调整工作流注释后[重新构建 389](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49032684217)，保留安装和覆盖升级检查。若复发先检查执行器和最后一个安装测试阶段的日志。
+
+## 下一位开发者先看这里
+
+- 只走 GitHub main 正式版。开发提交用 `[checks-only]`。最后一次完整绿灯后，再用普通提交发版，不能跳过安装升级检查。构建使用工作流固定的 payload 提交，编辑 tools 下转换脚本，别直接改 stage 或下载包里的生成代码。
+- 首页「AI 密钥」统一管理通道、名称、模型、代理和余额。预设模型来自网页翻译的 MODEL_LISTS，点刷新才向固定服务端发请求。候选项不保证账号权限。AiModels.cs 读取文本模型，AiBalance.cs 按通道查额度，沿用代理配置且禁重定向。余额手动刷新，内存缓存上次结果，改密钥后失效。DeepSeek、Venice 为账户级，OpenRouter 为密钥限额。自定义仅支持同源 HTTPS GET、点分 JSON 字段和用户填写的单位。没有统一余额接口的服务明确提示查后台。不得记录原始响应或密钥。
+- Signal 和网页的密钥编辑表单及统一通道库入口已移除。旧配置保留，免费选项包括谷歌、微软和本地混元，另保留关闭。注意 Signal 微软 ID 为 local，网页为 edge。tools/compact-channels.cjs 在 prepare-workspace-ui.cjs 两条构建路径中生效。网页聊天侧栏顺序为翻译、回复、客户、录音、更多，POF 原本不显示客户。偏好只管提示词、上下文和缓存。首页服务正常状态弱化，固定标签右键第一项仍是导出当前页面结构，管理操作在子菜单里。
+- 新网页首次读取和已打开网页刷新全局配置见 Core.R2_Inject.cs。Signal 面板离线时由健康轮询恢复同步。既有单独密钥优先。网页与 Signal 都要按聊天保存语言，只有明确要求才改默认。优先回归新聊天默认、会话切换时草稿取消和异步写入。网页识别依赖 URL、WhatsApp 标题或稳定会话属性，未提供独立标识的网站仍可能串用设置。
+- 网页翻译并发上限 3，后台 2，本地混元串行。减少上下文重复计算及存储等待，混元带背景时回显指令在原时限内精简重试，普通 AI 检测指令回显。错误译文仍需拦截，保留切换服务前的同意流程。没有真实付费 API 压测，勿承诺延迟数字。
+- 修复补丁读取和环境就绪重试、旧消息循环退出以及重复注册。侧栏右键「重新载入补丁」会提示保存输入后刷新当前标签，要求当前窗口、指挥舱导航、目标标签与会话一致，绿色模式不注入。AdsPower 和比特设置可以唤起客户端，ADS 无界面服务仍需先退出。保留内置下载引擎，移除两个 Neat 入口。仅符合条件的同源 HTTPS 下载走分段，不承诺所有链接提速。
+- 桌宠形象和动作按服务选择模型，允许手填 ID，显式选择后不切换模型。安装向导十页设计及免费声明本轮仅预览，未替换正式安装器。作者名是「超越3」，个人制作。
+- 验证覆盖浏览器模拟数据、配置、密钥恢复、Windows 安装和升级。没有客户低配一体机、真实 AdsPower/比特托盘、真实聊天账号和各家密钥，仍需现场回归。临时核对 Signal 包内原始 UI 的检查步骤已从最终流程移除。历史日志与测试资料不要复制进安装包。
+
+
+## 以下为历史版本 370 及以前
+
 **最新正式版 [67.0.370](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-370) 已发布**。发布提交 3a2ecafe443f472932f282e5c09c665a3d952a26。[GitHub Actions](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49014533075) 三项作业成功。与 369 相比仅修改一行工作流注释。安装包 136197242 字节，GitHub 返回的摘要与构建产物一致。工作流使用 GitHub Release 资产元数据比对，不是另行下载后计算哈希。独立公开仓库缺少 RELEASES_TOKEN，未同步。
 
 [下载正式安装包](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/download/build-370/BeyondCommander-Setup.exe) · SHA-256 `fc8800c2dfdb7d1be30882bb058b99d9ae4852729332ab85c3c384fa11a8e1c2`
 
-## 当前交接以本节为准
+## 370 时的交接（历史）
 
 - 用户指定 GitHub main、只发正式包，先自检修复再发布。代码提交保留 [checks-only]，确认完整工作流通过后才提交只改注释的普通提交发布。只改 .md 不重新打包。
 - [369 发布前全量验证](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49013329613) 对应 29780468e3181bdf9b191958b93d4af36b6fa067。77 个步骤成功，包含 30 个 e2e 作业步骤、9 个媒体作业步骤、38 个 Windows 构建步骤。数字按 Actions 步骤统计，包含准备与清理。366 在确认恢复备份写入风险后取消，367、368 被后续自检取代。
