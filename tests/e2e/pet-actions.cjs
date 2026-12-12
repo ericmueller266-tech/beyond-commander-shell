@@ -9,7 +9,7 @@ const ui=path.resolve(process.argv[2]);
     const failures=[];page.on('pageerror',e=>failures.push(String(e)));
     await page.addInitScript(()=>{window.petCalls=[];window.aiCalls=[];
       // 假的 AI：画一张 4×2 的 8 帧图（每格一个彩色角色，背景透明）
-      const fakeAi=async(key,png,action)=>{window.aiCalls.push([key,png.slice(0,22),action]);
+      const fakeAi=async(key,png,action,model)=>{window.aiCalls.push([key,png.slice(0,22),action,model]);
         const c=document.createElement('canvas');c.width=1536;c.height=1024;const g=c.getContext('2d');
         for(let i=0;i<8;i++){g.fillStyle=`hsl(${i*45},80%,50%)`;g.beginPath();g.ellipse((i%4)*384+192,Math.floor(i/4)*512+300,90,140,0,0,7);g.fill();}
         return {png:c.toDataURL('image/png')};};
@@ -75,12 +75,17 @@ const ui=path.resolve(process.argv[2]);
     await page.getByLabel('动作模板').selectOption('spin');
     await page.getByRole('button',{name:'用模板做新动作'}).click();
     await page.getByText('新动作「转圈」已加进右键菜单').waitFor();
+    const models=page.getByLabel('桌宠图像模型',{exact:true});
+    await models.selectOption('@manual');
+    await page.getByLabel('自定义图像模型 ID').fill('example-image-v1');
     await page.getByLabel('AI 动作描述').fill('抱着爱心转圈');
     await page.getByLabel('AI 动作密钥').fill('sk-test');
     await page.getByRole('button',{name:'AI 画动作'}).click();
     await page.getByText('新动作「抱着爱心转圈」已加进右键菜单').waitFor();
     // 填的密钥存进指挥舱；画图时界面不带密钥，主程序用存好的
     assert.deepEqual(await page.evaluate(()=>window.aiCalls.map(c=>[c[0],c[1],c[2]])),[['','data:image/png;base64,','抱着爱心转圈']]);
+    assert.equal(await page.evaluate(()=>window.aiCalls[0][3]),'example-image-v1');
+    assert.equal(await page.getByLabel('自定义图像模型 ID').inputValue(),'example-image-v1');
     assert.deepEqual(await page.evaluate(()=>window.savedKeys.map(k=>[k.provider,k.key])),[['openai','sk-test']]);
     assert.equal(await page.getByLabel('AI 动作密钥').count(),0,'saved key: no key field any more');
     await page.getByText('使用指挥舱里保存的 OpenAI 密钥（•••• test）').waitFor();
@@ -109,6 +114,7 @@ const ui=path.resolve(process.argv[2]);
     await page.locator('.pet-menu-row').nth(3).locator('input').nth(1).fill('晕了晕了');
     await page.locator('.pet-menu-row').nth(3).getByRole('button',{name:'↑'}).click();
     await page.getByRole('button',{name:'保存',exact:true}).click();await page.locator('#modalRoot').waitFor({state:'hidden'});
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cmd:pet-image-models:v1')).models['']),'example-image-v1');
     const deadline=Date.now()+6000;let call;
     while(Date.now()<deadline){call=await page.evaluate(()=>window.petCalls.at(-1));if(call?.[6]?.includes('转个圈'))break;await page.waitForTimeout(50);}
     const behavior=JSON.parse(call[6]);

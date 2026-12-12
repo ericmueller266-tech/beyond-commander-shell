@@ -12,8 +12,8 @@ const UI = path.resolve(process.argv[2]);
     await page.addInitScript(() => {
       const S = { engines: { chrome: true, ads: false, adsInstalled: true, bit: true, hy: {} }, workspaces: [], external: [], adsAll: [], bitAll: [], groups: [],
         sidebarOrder: [], theme: 'light', layoutEpoch: 1, profilesRoot: 'D:\\p', activeId: null, embedding: true, hasKey: false, bitUrl: '127.0.0.1:54345' };
-      window.__calls = [];
-      const impl = { state: async () => S, setKey: async k => { window.__calls.push(['setKey', k]); return true; },
+      window.__calls = []; window.opened = [];
+      const impl = { openAdsClient: async()=>window.opened.push("ads"), bitEditor: async()=>window.opened.push("bit"), state: async () => S, setKey: async k => { window.__calls.push(['setKey', k]); return true; },
         setBitConfig: async v => { window.__calls.push(['setBitConfig', v]); return true; },
         setAdsConfig: async v => { window.__calls.push(['setAdsConfig', v]); return true; } };
       window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? () => {} : impl[k] || (() => Promise.resolve(null)) });
@@ -23,11 +23,16 @@ const UI = path.resolve(process.argv[2]);
     const engines = page.locator('#engines');
     await engines.getByRole('button', { name: /AdsPower/ }).click();
     await page.getByLabel('本地接口地址').fill('50326');   // AdsPower 也能填本地接口端口（以前只有 Key）
-    await page.getByRole('textbox', { name: 'API Key' }).fill('ads-key-123');
+    await page.getByLabel('API Key').fill('ads-key-123');
+    await page.getByRole('button',{name:'打开 AdsPower'}).click();
+    assert.deepEqual(await page.evaluate(()=>[window.opened,window.__calls]),[['ads'],[]]);
+    assert.equal(await page.getByLabel('API Key').inputValue(),'ads-key-123');
     await page.getByRole('button', { name: '保存并连接' }).click();
     await page.locator('#modalRoot').waitFor({ state: 'hidden' });
     await engines.getByRole('button', { name: /比特浏览器/ }).click();
     await page.getByLabel('本地接口地址').fill('127.0.0.1:54346');
+    await page.getByRole('button',{name:'打开比特浏览器'}).click();
+    assert.deepEqual(await page.evaluate(()=>window.opened),['ads','bit']);
     await page.getByRole('button', { name: '保存并连接' }).click();
     await page.locator('#modalRoot').waitFor({ state: 'hidden' });
     const calls = await page.evaluate(() => window.__calls);

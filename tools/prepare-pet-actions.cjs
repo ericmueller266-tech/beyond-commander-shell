@@ -138,14 +138,15 @@ const EDITOR = `
         // 密钥：用指挥舱首页「AI 密钥」里保存的 OpenAI 密钥；没有就在这里填一次，自动存进去，以后不用再填
         const aiKey=savedOpenAi?null:el('input',{type:'password',autocomplete:'off',placeholder:'OpenAI API 密钥','aria-label':'AI 动作密钥'});
         const fromAi=btn('AI 画动作',async()=>{
-          const text=wish.value.trim();
+          const text=wish.value.trim(),model=selectedModel(),service=providerChoice.value;
+          if(model===null)return;
           if(aiKey&&!providerChoice.value){
             const key=aiKey.value.trim();
             if(!key){feedback.textContent='请填写 OpenAI API 密钥，填一次就会保存在指挥舱里。';return;}
             if(!await rememberOpenAi(key))return;
           }
           feedback.textContent='AI 正在画 8 帧动作，可能要一两分钟，按你的 API 账号计费…';
-          grow(()=>PetLibrary.addAiMotion(selectedAsset,text,providerChoice.value),text||'新动作',[fromAi,wish,...(aiKey?[aiKey]:[])]);
+          grow(()=>PetLibrary.addAiMotion(selectedAsset,text,service,model),text||'新动作',[fromAi,wish,...(aiKey?[aiKey]:[])]);
         },'primary');
         const full=rowsNow()>=16;if(full){fromTemplate.disabled=fromAi.disabled=true;}
         const makers=el('div',{class:'pet-menu-make'},

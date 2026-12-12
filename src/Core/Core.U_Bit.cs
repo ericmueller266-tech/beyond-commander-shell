@@ -201,6 +201,7 @@ internal static partial class Core
             {
                 if (Now - bitUserAt < 60000 || bitLoginWait) break;   // 你刚主动打开过 / 正在等你登录：不藏
                 if (Now >= next) { next = Now + 2500; pids = await Js.Catch(bit.clientPids(), new List<uint>()); }
+                if (Now >= bitHideUntil || Now - bitUserAt < 60000 || bitLoginWait) break;
                 foreach (var h in bitClientWindows(pids)) if (W.IsWindowVisible(h) && !W.IsHungAppWindow(h)) { W.ShowWindowAsync(h, W.SW.HIDE); log("bit client hidden to tray"); }
                 await sleep(150);
             }
@@ -290,7 +291,7 @@ internal static partial class Core
     // 打开比特浏览器客户端（改代理、指纹）：没开就正常启动，开着就把主界面拿到前面
     static async Task openBitClient()
     {
-        bitUserAt = Now;
+        bitUserAt = Now; bitHideUntil = 0;
         var pids = await Js.Catch(bit.clientPids(), new List<uint>());
         if (pids.Count > 0)
         {

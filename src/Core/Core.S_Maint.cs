@@ -226,8 +226,8 @@ internal static partial class Core
         }
         h("backupOpen", a => { string d = Path.Combine(ROOT, "backups", "daily"); Directory.CreateDirectory(d); openPath(d); return true; });
         h("signalWallpaper", a => SetSignalWallpaper(a));
-        h("generatePetPortrait", a => PetPortrait.Generate(a.Str(0),a.Str(1),PetPortrait.Style(a.Str(2))));
-        h("generatePetAction", a => PetPortrait.GenerateAction(a.Str(0),a.Str(1),a.Str(2)));
+        h("generatePetPortrait", a => PetPortrait.Generate(a.Str(0),a.Str(1),PetPortrait.Style(a.Str(2)),selectedModel:a.Str(3)));
+        h("generatePetAction", a => PetPortrait.GenerateAction(a.Str(0),a.Str(1),a.Str(2),a.Str(3)));
         h("openPetGallery", a => {
             using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://pets.ydb-qdrant.tech/") { UseShellExecute = true });
             return process != null;

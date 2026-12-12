@@ -133,6 +133,7 @@ const PROMPT_NEW = `  function hymtPrompt(text, to, background = "", refs = []) 
 `;
 
 const HYMT_NEW = `  async function hymtTranslate({ text, to, context = [], terms = [], post, timeoutMs = 60000 }) {
+    const deadline = Date.now() + timeoutMs;
     const refs = hymtRefs(text, to, terms);
     const background = !refs.length && Array.isArray(context) && context.length ? hymtBackground(context) : "";
     let useBackground = !!background,
@@ -142,8 +143,11 @@ const HYMT_NEW = `  async function hymtTranslate({ text, to, context = [], terms
     async function once(useRefs) {
       let attempt = 0;
       for (;;) {
+        const remaining = deadline - Date.now();
+        if (attempts >= 2 || remaining <= 0)
+          return { fail: { ok: false, error: "本次翻译未完成，请重试" } };
         attempts++;
-        const r = await post(HYMT.url, hymtBody(text, to, { background: useBackground && !useRefs.length ? background : "", refs: useRefs, attempt }), timeoutMs);
+        const r = await post(HYMT.url, hymtBody(text, to, { background: useBackground && !useRefs.length ? background : "", refs: useRefs, attempt }), remaining);
         if ((r.status === 400 || r.status === 500) && useBackground && !useRefs.length && /context|n_ctx|exceed|kv cache|too long/i.test(r.text || "")) {
           useBackground = false;
           continue;
@@ -159,11 +163,17 @@ const HYMT_NEW = `  async function hymtTranslate({ text, to, context = [], terms
         const last = hymtParse(data);
         usage.prompt_tokens += last.usage?.prompt_tokens || 0;
         usage.completion_tokens += last.usage?.completion_tokens || 0;
-        if (last.truncated && !last.repetitive && attempt === 0) {
+        if (last.truncated && !last.repetitive && attempt === 0 && attempts < 2) {
           attempt = 1;
           continue;
         }
-        const error = hymtProblem(last, to);
+        // 只丢弃确定是模型指令的回复。原文中本来就有的标签应保留。
+        if (!last.truncated && promptEcho(last.text, text) && attempts < 2 && (useBackground || useRefs.length)) {
+          useBackground = false;
+          useRefs = [];
+          continue;
+        }
+        const error = hymtProblem(last, to, text);
         return { last, error, missing: error ? [] : missingTokens(text, last.text) };
       }
     }
@@ -171,7 +181,7 @@ const HYMT_NEW = `  async function hymtTranslate({ text, to, context = [], terms
     if (run.fail) return { ...run.fail, attempts, usage };
     let checked = false;
     // 数字、网址等丢了：作为“原样保留”的参考再翻一次，取丢得少的那次
-    if (!run.error && run.missing.length) {
+    if (!run.error && run.missing.length && attempts < 2 && Date.now() < deadline) {
       checked = true;
       const keep = run.missing.slice(0, HYMT.maxRefs).map((t) => [t, t]);
       const again = await once([...keep, ...refs].slice(0, HYMT.maxRefs + keep.length));
@@ -212,6 +222,21 @@ module.exports = function localTranslateAccuracy(patchDir) {
   swap('function hymtBody(text, to, { background = "", attempt = 0 } = {}) {', 'function hymtBody(text, to, { background = "", refs = [], attempt = 0 } = {}) {', 'hymtBody');
   swap('content: hymtPrompt(text, to, background) }', 'content: hymtPrompt(text, to, background, refs) }', 'hymtBody 提示词');
   swap('|背景对话（仅供理解语境）/i;', '|背景对话（仅供理解语境）|参考下面的翻译|Reference the following translations/i;', 'HY_PROMPT_ECHO');
+  swap('function hymtProblem(parsed, to) {', String.raw`function promptEcho(output, source) {
+    const original = String(source || "").toLowerCase();
+    const markers = String(output || "").match(new RegExp(HY_PROMPT_ECHO.source, "ig")) || [];
+    return markers.some(marker => !original.includes(marker.toLowerCase()));
+  }
+  function hymtProblem(parsed, to, source = "") {`, 'promptEcho');
+  swap('if (HY_PROMPT_ECHO.test(parsed.text))', 'if (promptEcho(parsed.text, source))', '原文中的标签');
+  // AI 只清除完整回显的指令块，不能把问题原文当译文发送。
+  swap('    const src = String(source || "").trim();\n    text = text.replace(/^(?:PREVIOUS MESSAGES|Earlier messages)',
+    '    const src = String(source || "").trim();\n    if (echoedInstruction(text, src)) return "";\n    text = text.replace(/^(?:PREVIOUS MESSAGES|Earlier messages)', 'AI 模板回显');
+  swap('  function cleanOutput(out, source = "") {', String.raw`  function echoedInstruction(out, src) {
+    const marker = /# Message to translate(?: \(written by [^)]*\))?\s*<source>|You translate chat messages into [^\n]+\n+## Style guide|<rules>[\s\S]*?<\/rules>\s*<context>|只需要输出翻译后的结果，不要额外解释|only output the translated result without any additional explanation/i;
+    return marker.test(out) && !marker.test(src);
+  }
+  function cleanOutput(out, source = "") {`, 'AI 回显检测');
   const a = s.indexOf('  async function hymtTranslate({');
   const b = s.indexOf('  // ===== AI 通道：提示词 =====');
   if (a < 0 || b < a) throw new Error('local-translate-accuracy: 找不到 hymtTranslate');

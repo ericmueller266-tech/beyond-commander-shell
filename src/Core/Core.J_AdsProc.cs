@@ -130,6 +130,7 @@ internal static partial class Core
                     }
                     nextNativeLookup = now + (h != 0 ? 1000 : 150);
                 }
+                if (Now >= adsMinUntil || Now - adsUserAt < 60000 || adsLoginWait) break;
                 if (h != 0 && W.IsWindow(h) && win32.pid(h) == ownerPid)
                 {
                     guardAdsActivation(h);

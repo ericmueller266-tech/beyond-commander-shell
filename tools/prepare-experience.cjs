@@ -125,6 +125,20 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
   if (any) post({ id: 0, op: 'hello'`]
   ]);
   modify('ui/app.js',[
+    ["$('modalTitle').textContent = title;", "if(title instanceof Node)$('modalTitle').replaceChildren(title);else $('modalTitle').textContent=title;"],
+    ["async function bitSettings() {",`function clientEntry(text,launch){
+  const button=btn(text,async()=>{
+    if(button.disabled)return;
+    button.disabled=true;
+    try{await launch()}catch{status('打开失败，请检查客户端是否正在运行。')}finally{button.disabled=false}
+  });
+  const row=el('span',{},el('span',{text:text.slice(2).trim()}),button);
+  row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap';
+  return row;
+}
+async function bitSettings() {`],
+    ["openModal('比特浏览器', [url.node", "openModal(clientEntry('打开比特浏览器',()=>api.bitEditor()), [url.node"],
+    ["openModal('AdsPower', [url.node", "openModal(clientEntry('打开 AdsPower',()=>api.openAdsClient()), [url.node"],
     ["if (ev.key === 'Escape' && !$('modalRoot').hidden) closeModal(null);",
      "if (ev.key === 'Escape' && !ev.isComposing && !$('modalRoot').hidden && !(CSS.supports('selector(select:open)') && document.querySelector('#modalBody select:open'))) closeModal(null);"],
     ["const action = await ctxMenu(tab.pinId ? [",`const downloads=[{id:'neat',label:'Neat 下载器官网'},{id:'neatExtension',label:'安装 Neat 浏览器扩展…'}];
@@ -162,22 +176,60 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
             }`]
   ]);
   modify('ui/pet-library.js',[
-    ['function portrait(file,key)',"function portrait(file,key,style='')"],
-    ['generatePetPortrait(key.trim(),png)','generatePetPortrait(key.trim(),png,style)'],
+    ['function portrait(file,key)',"function portrait(file,key,style='',model='')"],
+    ['generatePetPortrait(key.trim(),png)','generatePetPortrait(key.trim(),png,style,model)'],
     ["+' · Q版'", "+(style?' · 定制':' · Q版')"]
   ]);
   modify('ui/personalize.js',[
     ['let savedOpenAi=null;',`let customImages=[],activeImage='',description='';
     try{customImages=(await window.bt.aiKeys?.()||[]).filter(k=>k.provider==='custom'&&k.apiFormat==='chat');}catch{}
+    const modelStore='cmd:pet-image-models:v1',petModelChoices=new Map();
+    const services=['',...customImages.map(k=>'@saved:'+k.id)];
+    try{
+      const last=JSON.parse(localStorage.getItem(modelStore)||'{}');
+      if(services.includes(last.service))activeImage=last.service;
+      for(const s of services)if(typeof last.models?.[s]==='string')petModelChoices.set(s,last.models[s]);
+    }catch{}
     let savedOpenAi=null;`],
+    ["localStorage.setItem(key,JSON.stringify(draft));saved=draft;",`localStorage.setItem(key,JSON.stringify(draft));saved=draft;
+        localStorage.setItem(modelStore,JSON.stringify({service:activeImage,models:Object.fromEntries(petModelChoices)}));`],
     ["const secret=el('input'",`const providerChoice=el('select',{'aria-label':'桌宠图像服务'},
         el('option',{value:'',text:'OpenAI'}),
         ...customImages.map(k=>el('option',{value:'@saved:'+k.id,text:k.name+' · '+k.model+' · '+k.baseUrl})));
       providerChoice.value=activeImage;
+      const modelSelect=el('select',{'aria-label':'桌宠图像模型'});
+      const modelInput=el('input',{type:'text',maxlength:200,placeholder:'服务商提供的模型 ID','aria-label':'自定义图像模型 ID'});
+      const manualRow=label('自定义模型 ID',modelInput);
+      function showModels(){
+        const profile=customImages.find(k=>'@saved:'+k.id===activeImage);
+        const ids=profile?[...new Set(customImages.filter(k=>k.baseUrl===profile.baseUrl).map(k=>k.model).filter(Boolean))]:['gpt-image-2.5-sunburst','gpt-image-2.6-sunburst'];
+        const current=petModelChoices.get(activeImage)||'';
+        modelSelect.replaceChildren(el('option',{value:'',text:profile?'跟随密钥 · '+profile.model:'自动选择'}),
+          ...ids.map(m=>el('option',{value:m,text:m})),el('option',{value:'@manual',text:'手动输入模型 ID…'}));
+        modelSelect.value=current&&!ids.includes(current)?'@manual':current;
+        modelInput.value=modelSelect.value==='@manual'?current:'';
+        manualRow.hidden=modelSelect.value!=='@manual';
+        modelSelect.title=modelSelect.selectedOptions[0].text;
+      }
+      function selectedModel(){
+        const value=modelSelect.value==='@manual'?modelInput.value.trim():modelSelect.value;
+        if(modelSelect.value==='@manual'&&(!value||/\\s/.test(value)||value.includes('://'))){
+          feedback.textContent='请填写服务商提供的图像模型 ID。';modelInput.focus();return null;
+        }
+        return value;
+      }
+      modelSelect.onchange=()=>{
+        manualRow.hidden=modelSelect.value!=='@manual';
+        modelSelect.title=modelSelect.selectedOptions[0].text;
+        petModelChoices.set(activeImage,manualRow.hidden?modelSelect.value:modelInput.value.trim());
+        if(!manualRow.hidden)modelInput.focus();
+      };
+      modelInput.oninput=()=>petModelChoices.set(activeImage,modelInput.value.trim());
+      showModels();
       const effect=el('textarea',{maxlength:600,rows:3,placeholder:'效果描述，例如水彩写实、自然比例、待机时收起翅膀。留空使用默认 Q 版。','aria-label':'桌宠效果描述'});
       effect.value=description;effect.oninput=()=>description=effect.value;
       providerChoice.onchange=()=>{
-        activeImage=providerChoice.value;
+        activeImage=providerChoice.value;showModels();
         const actionKey=fields.querySelector('[aria-label="AI 动作密钥"]');
         for(const input of [secret,actionKey])if(input){input.hidden=!!activeImage;if(activeImage)input.value='';}
         const hint=fields.querySelector('.pet-saved-key');
@@ -187,13 +239,14 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
     ["const reference=el('input'",`secret.hidden=!!activeImage;
       const reference=el('input'`],
     ['!secret.value.trim()&&!savedOpenAi','!activeImage&&!secret.value.trim()&&!savedOpenAi'],
-    ["PetLibrary.portrait(file,'')","PetLibrary.portrait(file,activeImage,description.trim())"],
+    ["const file=reference.files[0];","const file=reference.files[0],model=selectedModel(),service=activeImage;if(model===null)return;"],
+    ["PetLibrary.portrait(file,'')","PetLibrary.portrait(file,service,description.trim(),model)"],
     ["const fromAi=btn(","if(aiKey)aiKey.hidden=!!activeImage;\n        const fromAi=btn("],
     ['正在生成 Q 版形象','正在生成桌宠形象'],
     ['用 AI 按照片重绘 Q 版形象','AI 定制形象与风格'],
     ['点击上传后，照片将发送给 OpenAI','参考照片会发给所选服务。自定义接口需支持 /images/edits 和透明 PNG'],
     ["el('div',{class:'appearance-actions'},secret,reference", "effect,el('div',{class:'appearance-actions'},secret,reference"],
-    ['petMenuEditor(),ai,', "label('图像与动作服务',providerChoice),petMenuEditor(),ai,"],
+    ['petMenuEditor(),ai,', "label('图像与动作服务',providerChoice),label('图像模型',modelSelect),manualRow,el('p',{class:'muted',text:'形象与动作共用此模型。手动指定后，生成失败不会自动切换模型。'}),petMenuEditor(),ai,"],
     [",\n        feedback);\n    }\n    draw();",");\n    }\n    draw();"],
     ["openModal('个性化',fields,[btn","openModal('个性化',fields,[feedback,btn"],
     ["importPet('导入宠物包','pack','.zip'),",`importPet('导入宠物包','pack','.zip'),btn('导出桌宠和动作',async()=>{

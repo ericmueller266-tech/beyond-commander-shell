@@ -31,12 +31,12 @@
       g.translate(x+48+dx,y+py+dy);g.rotate(rot);g.scale(flip*sx*k,sy*k);g.drawImage(pic,-48,-py);
     });
   }
-  async function addAiMotion(asset,text,key){
+  async function addAiMotion(asset,text,key,model=''){
     text=String(text||'').trim().slice(0,60);
     if(!text)throw Error('先写一句话：让它做什么动作。');
     const pic=await idleOf(asset),ref=canvas(512,512),r=ref.getContext('2d');
     r.imageSmoothingQuality='high';r.drawImage(pic,64,48,W*4,H*4);
-    const result=await window.bt.generatePetAction(String(key).trim(),ref.toDataURL('image/png'),text);
+    const result=await window.bt.generatePetAction(String(key).trim(),ref.toDataURL('image/png'),text,model);
     if(!result?.png)throw Error(result?.error||'未收到图像。');
     const img=new Image();img.src=result.png;await img.decode();
     const cw=img.width/4,ch=img.height/2,frames=[];

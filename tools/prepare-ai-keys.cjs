@@ -78,12 +78,16 @@ async function aiKeyEditor(existing) {
     const p = AI_KEY_PROVIDERS.find(x => x[0] === provider.value);
     model.input.placeholder = p?.[2] ? '默认 ' + p[2] : '填写模型 ID';
     customBox.hidden = provider.value !== 'custom';
+    name.node.querySelector('span').textContent = customBox.hidden ? '名称（自己认得就行）' : '全局通道名称';
+    name.input.setAttribute('aria-label',name.node.querySelector('span').textContent); name.input.maxLength=60;
+    name.input.placeholder=customBox.hidden?'比如：公司 DeepSeek':'显示在 Signal 和网页翻译的通道列表中';
   };
   provider.addEventListener('change', paint); paint();
   let result = false;
   const save = async () => {
     error.textContent = '';
     const record = { proxyHost:host.input.value, proxyPort:port.input.value, proxyUser:user.input.value, proxyPassword:password.input.value, id: existing?.id || '', provider: provider.value, name: name.input.value.trim(), key: key.value.trim(), model: model.input.value.trim(), apiFormat: format.value, baseUrl: base.input.value.trim() };
+    if(record.provider==='custom'&&!record.name){error.textContent='请填写全局通道名称'; name.input.focus();return;}
     if (!existing && !record.key) { error.textContent = '请粘贴 API Key'; return; }
     let r = null; try { r = await api.aiKeySave(record); } catch {}
     if (r?.ok) { result = true; closeModal(true); } else error.textContent = r?.error || '没保存上，请重试';

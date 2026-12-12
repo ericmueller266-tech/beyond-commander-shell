@@ -228,7 +228,8 @@ internal static partial class Core
                     page.chat = true; page.helloAt = Now; page.origin = J.Str(J.Get(d, "url")) ?? "";
                     return;
                 case "storage.get":
-                    v = withSharedKeys(store(key).Get(J.IsTrue(J.Get(d, "all")), J.Items(J.Get(d, "keys")).Select(x => J.Str(x))));
+                    var requestedKeys = J.Items(J.Get(d, "keys")).Select(x => J.Str(x)).ToArray();
+                    v = withSharedKeys(store(key).Get(J.IsTrue(J.Get(d, "all")), requestedKeys), requestedKeys);
                     break;
                 case "storage.set":
                     {
@@ -329,8 +330,14 @@ internal static partial class Core
     }
 
     // 同一个环境里所有打开的补丁网页都收到存储变化（chrome.storage.onChanged）
-    static JsonObject withSharedKeys(JsonObject items)
+    static JsonObject withSharedKeys(JsonObject items, IEnumerable<string> requested)
     {
+        foreach (var name in requested)
+            if (name != null && name.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal) && !items.ContainsKey(name))
+            {
+                var first = AiKeys.Overlay(new JsonObject()) as JsonObject;
+                if (first?.ContainsKey("profiles") == true) items[name] = first;
+            }
         foreach (var (k, value) in items.ToList())
             if (k.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal)) items[k] = AiKeys.Overlay(value)?.DeepClone();
         return items;
@@ -341,11 +348,8 @@ internal static partial class Core
     {
         foreach (var env in patchPages.Select(p => envKeyFor(p.cdp)).Where(k => !string.IsNullOrEmpty(k)).Distinct().ToList())
         {
-            var s = PatchStore.For(env);
-            var changes = new JsonObject();
-            foreach (var k in s.Keys().Where(name => name.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal)))
-                changes[k] = new JsonObject { ["newValue"] = J.Get(s.Get(false, new[] { k }), k)?.DeepClone() };
-            broadcastStorage(env, changes);
+            // 仅通知。每页只读取自己的设置，新网页尚无持久化条目时也能刷新。
+            broadcastStorage(env, new JsonObject { ["commander:keys"] = new JsonObject { ["newValue"] = Now } });
         }
     }
 

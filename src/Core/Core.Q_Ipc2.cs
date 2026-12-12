@@ -105,6 +105,7 @@ internal static partial class Core
         h("deleteChrome", a => deleteChrome(a.Str(0), a.S(1)));
         h("removeAds", a => removeAds(a.Str(0)));
         h("addAds", a => { foreach (var x in J.Items(a[0]).Take(200)) if (x != null && J.Truthy(J.Get(x, "id"))) addAdsWorkspace(J.Str(J.Get(x, "id")), J.S(x, "name"), J.S(x, "serial")); push(); return null; });
+        h("openAdsClient", a => openAdsEditor(settingsOnly: true));
         h("adsEditor", a => openAdsEditor(a.T(0)));
         // 比特浏览器
         h("reloadBit", a => ReloadBit());

@@ -36,5 +36,22 @@ test('context for the draft carries the bubble translation of their messages', (
   const sandbox = { records, cfg: { context: 4 }, messageList: () => [them, me], original: el => texts.get(el) || '', isIncoming: el => el === them, contextExcerpt: (t, n) => String(t).slice(0, n) };
   vm.runInNewContext(fn + '\nthis.getRecentContext=getRecentContext;', sandbox);
   const out = sandbox.getRecentContext(input, 4);
+  const before = [...sandbox.getRecentContext(me, 4)];
+  records.clear();
+  assert.deepEqual([...sandbox.getRecentContext(me, 4)],before,'prior bubble finishing does not invalidate the current job');
   assert.deepEqual([...out], ['Them: Me ha vuelto a dejar plantado（中文：他又放我鸽子了）', 'Me: No pasa nada']);
+});
+
+test('live global channel rename and removal preserve local channels and draft selection',async()=>{
+ const cfg={profiles:{mine:{name:'local'}},savedKeys:[],draft:'custom:1'};
+ let fresh={},count=0;
+ const sandbox={cfg,structuredClone,KEY:'x',__k:k=>k,LANES:['draft'],chrome:{storage:{local:{get:async()=>({x:fresh})}}},migrateSavedKeys:r=>r||[],invalidate(){},refreshWebSessionControls(){count++},settings:null,notify:assert.fail};
+ vm.runInNewContext(source.slice(source.indexOf('let commanderRevision='),source.indexOf('function refreshWebSessionControls()')),sandbox);
+ for(const name of ['第一组','第二组（中文）']){
+  fresh={profiles:{'custom:1':{name}},savedKeys:[{id:'commander-a',provider:'custom:1'}]};
+  await sandbox.reloadCommanderKeys();
+  assert.equal(cfg.profiles['custom:1'].name,name);assert.equal(cfg.draft,'custom:1');
+ }
+ fresh={};await sandbox.reloadCommanderKeys();assert.equal(cfg.profiles['custom:1'],undefined);
+ assert.equal(cfg.profiles.mine.name,'local');assert.equal(count,3);
 });

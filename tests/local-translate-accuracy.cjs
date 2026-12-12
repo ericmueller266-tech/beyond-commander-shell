@@ -78,3 +78,27 @@ test('an echoed terminology header is rejected', async () => {
   const r = await C.hymtTranslate({ text: 'tbh', to: 'zh-CN', post: async () => reply('参考下面的翻译：说实话') });
   assert.equal(r.ok, false);
 });
+
+test('echo with terminology gets one plain retry, preserving literal markers', async () => {
+  const calls=[];
+  const r=await C.hymtTranslate({text:'tbh',to:'zh-CN',post:async(u,b,ms)=>{
+    calls.push(b.messages[0].content);
+    return reply(calls.length===1?'参考下面的翻译：说实话':'说实话');
+  }});
+  assert.equal(r.text,'说实话');
+  assert.equal(calls.length,2);
+  assert.doesNotMatch(calls[1],/参考下面的翻译/);
+  const literal=await C.hymtTranslate({text:'see [Source Text]',to:'zh-CN',post:async()=>reply('请看 [Source Text]')});
+  assert.equal(literal.text,'请看 [Source Text]');
+  assert.equal(literal.attempts,1);
+});
+test('all retries share one budget, never expose an echoed prompt',async()=>{
+  const budgets=[];
+  const r=await C.hymtTranslate({text:'Price is $1,500',context:['Them: hey'],to:'zh-CN',timeoutMs:1000,post:async(u,b,ms)=>{
+    budgets.push(ms);await new Promise(resolve=>setTimeout(resolve,12));
+    return budgets.length===1?reply('【背景信息】'):reply('参考下面的翻译：错误');
+  }});
+  assert.equal(r.ok,false);assert.equal(r.text,'');assert.equal(budgets.length,2);
+  assert.ok(budgets[1]<budgets[0]);
+  assert.equal(C.cleanOutput('# Message to translate\n<source>hello</source>','hello'),'');
+});

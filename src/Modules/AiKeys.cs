@@ -220,7 +220,7 @@ internal static class AiKeys
     // Signal 网页端的“统一通道库”里放的样子（name 最多 60 字）
     internal static JsonObject LibraryProfile(JsonObject g)
     {
-        string name = "指挥舱 · " + J.S(g, "name");
+        string name = J.S(g, "provider") == "custom" ? J.S(g, "name") : "指挥舱 · " + J.S(g, "name");
         bool custom = J.S(g, "provider") == "custom";
         return new JsonObject
         {
@@ -243,17 +243,14 @@ internal static class AiKeys
             string pid = ProfileId(g);
             keep.Add(new JsonObject
             {
-                ["id"] = J.S(g, "id"), ["provider"] = pid, ["name"] = "指挥舱 · " + J.S(g, "name"), ["key"] = J.S(g, "key"), ["model"] = J.S(g, "model"),
+                ["id"] = J.S(g, "id"), ["provider"] = pid, ["name"] = J.S(LibraryProfile(g), "name"), ["key"] = J.S(g, "key"), ["model"] = J.S(g, "model"),
                 ["apiFormat"] = J.S(g, "apiFormat"), ["baseUrl"] = J.S(g, "baseUrl"), ["addressMode"] = "auto", ["authMode"] = "auto",
             });
             var p = J.Get(profiles, pid) as JsonObject;
             if (J.S(g, "provider") == "custom")
             {
-                if (p == null) profiles[pid] = new JsonObject
-                {
-                    ["name"] = "指挥舱 · " + J.S(g, "name"), ["baseUrl"] = J.S(g, "baseUrl"), ["apiFormat"] = J.S(g, "apiFormat"),
-                    ["authMode"] = "auto", ["addressMode"] = "auto", ["key"] = J.S(g, "key"), ["model"] = J.S(g, "model"),
-                };
+                if (p == null) profiles[pid] = LibraryProfile(g);
+                else if (p is JsonObject local) local["name"] = J.S(g, "name");
             }
             else if (p == null) profiles[pid] = new JsonObject { ["key"] = J.S(g, "key"), ["model"] = J.S(g, "model") };
             else if (J.S(p, "key") == "") { p["key"] = J.S(g, "key"); if (J.S(p, "model") == "" && J.S(g, "model") != "") p["model"] = J.S(g, "model"); }

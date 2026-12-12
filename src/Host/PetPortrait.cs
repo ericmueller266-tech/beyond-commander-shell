@@ -81,13 +81,13 @@ internal static class PetPortrait
         return (null,reason+"（"+status+"）",false);
     }
     static int pending;
-    public static Task<object> GenerateAction(string key,string image,string action)
+    public static Task<object> GenerateAction(string key,string image,string action,string selectedModel="")
     {
         action=new string((action??"").Where(c=>!char.IsControl(c) && c!='"').ToArray()).Trim();
         if(action.Length is 0 or > 60)return Task.FromResult<object>(new {error="请用一句话（60 字以内）写清楚要做什么动作。"});
-        return Generate(key,image,ActionBrief(action),"1536x1024");
+        return Generate(key,image,ActionBrief(action),"1536x1024",selectedModel);
     }
-    public static async Task<object> Generate(string key,string image,string brief=null,string size="1024x1024")
+    public static async Task<object> Generate(string key,string image,string brief=null,string size="1024x1024",string selectedModel="")
     {
         const string prefix="data:image/png;base64,";
         string endpoint="https://api.openai.com/v1/images/edits";
@@ -106,6 +106,11 @@ internal static class PetPortrait
             key=J.S(record,"key");
             if(key=="")return new {error="自定义密钥不可用。"};
         }
+        // 手选时只请求指定模型，不能因为失败而自动换成别的计费模型。
+        selectedModel = (selectedModel ?? "").Trim();
+        if (selectedModel.Length > 200 || selectedModel.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)) || selectedModel.Contains("://"))
+            return new {error="请填写有效的图像模型 ID，不要填写接口地址。"};
+        if (selectedModel.Length > 0) models = new[] { selectedModel };
         // 没填密钥：用指挥舱首页「AI 密钥」里保存的 OpenAI 密钥
         if(string.IsNullOrWhiteSpace(key))key=AiKeys.OpenAiKey()??"";
         if(string.IsNullOrWhiteSpace(key))return new {error="没有可用的 OpenAI 密钥：在首页「AI 密钥」里添加一个，或在这里填写。"};
@@ -115,8 +120,7 @@ internal static class PetPortrait
         if(Interlocked.Exchange(ref pending,1)!=0)return new {error="上一张桌宠还在生成，请稍候。"};
         try {
             byte[] bytes=Convert.FromBase64String(image[prefix.Length..]);
-            // gpt-image-1.5 已在 2026-12-01 被 OpenAI 下线（之后一律报错）。先用 2.5 Sunburst（官方写明支持透明背景），
-            // 它不能用时再试默认的 2.6 Sunburst。
+            // 只有内置服务的自动模式使用多模型回退。
             string last="图像服务暂时不可用";
             foreach(var model in models){
                 var (png,error,tryNext)=await Once(key,bytes,model,endpoint,brief,size);

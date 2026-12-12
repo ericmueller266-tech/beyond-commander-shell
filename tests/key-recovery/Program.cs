@@ -50,5 +50,20 @@ try {
     }
     File.WriteAllText(path,"[]");
     if(Count()!=0)throw new Exception("Revoked key revived");
+    var custom=new JsonObject {["provider"]="custom",["name"]="团队（甲）",["model"]="m1",["apiFormat"]="chat",["key"]="fixture-only",["baseUrl"]="https://example.invalid/v1"};
+    custom["id"]=(string)Call("Save",custom);
+    string origin="gm:translate:chat-tr-all-v3:https://example.invalid";
+    var overlay=cdp.Assembly.GetType("BeyondShell.Core",true)!.GetMethod("withSharedKeys",BindingFlags.Static|BindingFlags.NonPublic)!;
+    JsonNode Fresh()=>((JsonObject)overlay.Invoke(null,new object[]{new JsonObject(),new[]{origin}})!)[origin]!;
+    var first=Fresh();
+    string pid=first["savedKeys"]![0]!["provider"]!.ToString();
+    if(!pid.StartsWith("custom:") || first["profiles"]![pid]!["name"]!.ToString()!="团队（甲）")throw new Exception("Global channel unavailable on first visit");
+    custom["key"]="";custom["name"]="团队（乙）";Call("Save",custom);
+    var updated=Fresh()["profiles"]![pid]!;
+    var signal=type.GetMethod("LibraryProfile",BindingFlags.NonPublic|BindingFlags.Static)!.Invoke(null,new object[]{((List<JsonObject>)Call("All"))[0]});
+    if(updated["name"]!.ToString()!="团队（乙）"||updated["key"]!.ToString()!="fixture-only"||!JsonNode.DeepEquals(updated,(JsonNode)signal!))throw new Exception("Rename mismatch");
+    Call("Remove",custom["id"]!.ToString());
+    if(Count()!=0)throw new Exception("Global channel remained");
+    Console.WriteLine("PASS custom channel on first visit, rename, Signal profile, removal");
     Console.WriteLine("PASS key storage: first launch, seven failure cases, recovery, explicit removal");
 } finally {File.Delete(path);File.Delete(path+".bak");}

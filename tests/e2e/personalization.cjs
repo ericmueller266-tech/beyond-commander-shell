@@ -128,13 +128,15 @@ async function run(){
     window.savedKeys=[];
     window.bt=new Proxy({}, {get:(o,k)=>k==='aiKeySave'?async r=>{window.savedKeys.push(r);return {ok:true,id:'commander-1'};}:
       k==='aiKeys'?async()=>window.savedKeys.map(r=>({provider:r.provider,mask:'•••• '+r.key.slice(-4)})):
-      k==='generatePetPortrait'?async(secret,png)=>{
+      k==='generatePetPortrait'?async(secret,png,style,model)=>{
+      if(model!=='gpt-image-2.5-sunburst')throw Error('wrong model');
       if(secret!==''||window.savedKeys[0]?.key!=='test-only'||!png.startsWith('data:image/png;'))throw Error('missing reference');
       const img=new Image();img.src='pet-dog.webp';await img.decode();
       const c=document.createElement('canvas');c.width=c.height=512;c.getContext('2d').drawImage(img,0,0);
       return {png:c.toDataURL()};
     }:original[k]});
   });
+  await page.getByLabel('桌宠图像模型',{exact:true}).selectOption('gpt-image-2.5-sunburst');
   await page.getByLabel('图像 API 密钥').fill('test-only');
   await page.getByLabel('AI 参考照片').setInputFiles(image);
   await page.getByRole('button',{name:'上传并生成'}).click();

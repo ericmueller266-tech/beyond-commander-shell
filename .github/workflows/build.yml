@@ -50,6 +50,8 @@ jobs:
         run: node tools/prepare-wa-contacts.cjs payload/resources/app
       - name: Prepare sidebar and translation toolbox
         run: node tools/prepare-workspace-ui.cjs app payload/resources/app
+      - name: Check shared translation handling, context and bounded retries
+        run: node --test tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs
       - name: Build patch inject bundle
         run: node tools/build-patch-bundle.cjs payload/resources/app/patch
       - name: Signal entry opens from the workbench

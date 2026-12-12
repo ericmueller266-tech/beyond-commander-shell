@@ -17,6 +17,56 @@ function edit(file, pairs) {
 }
 module.exports = function translationDialogue(patch) {
   edit(path.join(patch, 'contentscript', 'wbx-translate.js'), [
+    ["v === 'off' ? t : shortProvider(t)", "v === 'off' || isCustomProvider(v) ? t : shortProvider(t)"],
+    ["make('option', shortProvider(tx), sel)", "make('option', isCustomProvider(v)?tx:shortProvider(tx), sel)"],
+    ["make('option',shortProvider(t),sel)", "make('option',isCustomProvider(v)?t:shortProvider(t),sel)"],
+    ["if(changes[cacheEpochKey]){", "if(changes['commander:keys'])void reloadCommanderKeys();\n        if(changes[cacheEpochKey]){"],
+    ["function refreshWebSessionControls(){",`let commanderRevision=0;
+    async function reloadCommanderKeys(){
+        const revision=++commanderRevision;
+        try{
+            const k=__k(KEY), fresh=(await chrome.storage.local.get([k]))[k]||{};
+            if(revision!==commanderRevision)return;
+            const profiles=fresh.profiles||{};
+            const globalIds=rows=>(rows||[]).filter(r=>r?.id?.startsWith('commander-')).map(r=>r.provider);
+            const affected=new Set([...globalIds(cfg.savedKeys),...globalIds(fresh.savedKeys)]);
+            const active=LANES.some(l=>affected.has(cfg[l]));
+            for(const id of affected){
+                if(profiles[id])cfg.profiles[id]=structuredClone(profiles[id]);
+                else delete cfg.profiles[id];
+            }
+            cfg.savedKeys=migrateSavedKeys(fresh.savedKeys,cfg.profiles);
+            if(active)invalidate();
+            refreshWebSessionControls();
+            settings?.refreshCommanderOptions?.(affected);
+        }catch{notify('通道刷新失败，请重新打开网页');}
+    }
+    function refreshWebSessionControls(){`],
+    ["find(isCustomProvider)||PROVIDERS.find", "find(isCustomProvider)||customProviderOptions(cfg.profiles)[0]?.[0]||PROVIDERS.find"],
+    ["const draft = structuredClone(cfg.profiles);",`const draft = structuredClone(cfg.profiles);
+        settings.refreshCommanderOptions=ids=>{
+            for(const id of ids){
+                if(!isCustomProvider(id))continue;
+                const p=cfg.profiles[id];
+                let opt=Array.from(providerSelect.options).find(o=>o.value===id);
+                if(!p){if(id!==prov){opt?.remove();delete draft[id];}continue;}
+                if(!opt){opt=document.createElement('option');opt.value=id;providerSelect.insertBefore(opt,providerSelect.lastElementChild);}
+                opt.textContent=p.name;
+                if(id!==prov)draft[id]=structuredClone(p);
+            }
+        };`],
+    // 两个外部气泡请求可以并行。额外保留输入框优先通道，混元仍由 hyRun 串行执行。
+    ['const sched = { limit: 2, backgroundLimit: 1,', 'const sched = { limit: 3, backgroundLimit: 2,'],
+    ['// 与 Signal 面板的调度一致：同时最多 2 个请求；输入翻译优先，消息翻译/回翻在后台排队（同时 1 个）',
+     '// 预留一个前台名额，混元的本地推理队列仍然串行。'],
+    ["try{await __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out});}catch{notify('本条译文未能存入历史记录，请检查浏览器存储空间');}",
+     "void __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out}).catch(()=>notify('本条译文未能存入历史记录，请检查浏览器存储空间'));"],
+
+    ["const supportsHistory = usesContext(cfg.bubble);",`const previous = records.get(el);
+        if (!force && previous?.ready && previous.stableMessage && previous.src === src && previous.sig === sig && previous.row.isConnected) return;
+        const supportsHistory = usesContext(cfg.bubble);`],
+    ["context: hasContext ? t.contextMessages : [], author:", "context: hasContext && !t.strict ? t.contextMessages : [], author:"],
+    ["    // AI channel answered / refused instead of translating: retry once strictly, then use machine translation.", "    // 草稿严格重试时不再附带可能诱发回答的背景对话。"],
     ["out.translationContext=Math.max(0,Math.min(12,Number.isInteger(source.translationContext)?source.translationContext:0));",
      "out.translationContext=Math.max(0,Math.min(12,Number.isInteger(source.translationContext)?source.translationContext:4));"],
     [" if(new TextEncoder().encode(JSON.stringify(out)).length>2*1024*1024)throw Error('聊天设置和修订超过 2 MB，请清理旧条目');",
@@ -28,6 +78,6 @@ module.exports = function translationDialogue(patch) {
      "function correctionFor(workbench,{scope,lane,to,source,variant}){const same=workbench.memory.filter(row=>row.scope===scope&&row.lane===lane&&row.to===to&&row.source===source);return same.find(row=>row.variant===variant)||same.sort((a,b)=>(b.updated||0)-(a.updated||0))[0]||null;}"],
     ["            if (!forReply) return `${isIncoming(el) ? 'Them' : 'Me'}: ${contextExcerpt(txt,Math.min(1200,Math.floor(8000/count)))}`;",
      "            // 对接：对方的消息带上气泡已经翻好的中文，草稿翻译能沿用这个聊天里的说法\n" +
-     "            if (!forReply) { const r = records.get(el), out = r && r.ready && r.src === txt && typeof r.output === 'string' ? r.output.trim() : ''; const zh = out && out !== txt.trim() ? contextExcerpt(out, 300) : ''; return `${isIncoming(el) ? 'Them' : 'Me'}: ${contextExcerpt(txt,Math.min(1200,Math.floor(8000/count)))}${zh ? '（中文：' + zh + '）' : ''}`; }"],
+     "            if (!forReply) { const r = isInput && records.get(el), out = r && r.ready && r.src === txt && typeof r.output === 'string' ? r.output.trim() : ''; const zh = out && out !== txt.trim() ? contextExcerpt(out, 300) : ''; return `${isIncoming(el) ? 'Them' : 'Me'}: ${contextExcerpt(txt,Math.min(isInput?600:300,Math.floor((isInput?2400:1200)/count)))}${zh ? '（中文：' + zh + '）' : ''}`; }"],
   ]);
 };

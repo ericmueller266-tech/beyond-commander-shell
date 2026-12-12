@@ -432,9 +432,10 @@ internal static partial class Core
     }
 
     // AdsPower 客户端：不收进指挥舱，把它自己的窗口调到最前面。对它只发“不等回应”的消息
-    static async Task openAdsEditor(bool forNew = false)
+    static async Task openAdsEditor(bool forNew = false, bool settingsOnly = false)
     {
         if (adsServiceChild != null) { toast("ADS 正以无界面服务运行，不能同时打开图形客户端。请退出指挥舱后手动打开 ADS 编辑；完成后退出 ADS，再启动指挥舱。", "warn"); return; }
+        adsUserAt = Now; adsMinUntil = 0; releaseAdsActivationGuards();
         if (!engines.ads) await ensureAdsReady();
         if (adsServiceChild != null) { toast("ADS 无界面服务已运行；编辑环境需先退出指挥舱，再打开 ADS 客户端。", "warn"); return; }
         adsUserAt = Now;
@@ -445,6 +446,7 @@ internal static partial class Core
         W.ShowWindowAsync(h, W.IsIconic(h) || !W.IsWindowVisible(h) ? W.SW.RESTORE : W.SW.SHOW);
         await sleep(350);
         W.SetForegroundWindow(h);
+        if (settingsOnly) return;
         adsWatchUntil = Now + 15 * 60 * 1000;      // 15 分钟内新建的环境，自动加进左侧并打开
         Js.Fire(watchNewAds());
         if (!forNew) { Js.Fire(watchAdsHung(h)); toast("已打开 AdsPower：在里面改代理、指纹。改完切回指挥舱即可。", "ok"); return; }
