@@ -395,7 +395,7 @@ jobs:
           retention-days: 14
 
       - name: Release
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
@@ -413,7 +413,7 @@ jobs:
 
       # 待审查的 PR：出一个“测试版”（预发布，不算正式版、不会被当成最新版），给人先装上试用；合并前不出正式版
       - name: Verify latest release and uploaded installer digest
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
@@ -433,7 +433,7 @@ jobs:
       # 同一个安装包再发到公开的下载仓库（只放安装包和 SHA-256，不放构建来源和文件清单），客户从那里下载。
       # 需要在本仓库的 Actions secrets 里放 RELEASES_TOKEN（只对 beyond-commander-releases 有 Contents 读写权限的令牌）；没放就跳过。
       - name: Publish to public download repo
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]')
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           DOWNLOAD_REPO: ericmueller266-tech/beyond-commander-releases
