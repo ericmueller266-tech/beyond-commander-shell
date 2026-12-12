@@ -1,5 +1,13 @@
 # 出海指挥舱开发交接 · 2026-12-12
 
+## 正式版 67.0.358 已发布
+
+[构建 358](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/48996790076) 的 ffmpeg、e2e、Windows build 全部成功。正式源码提交 5bd3f5e1fa6eaea834dce10a2a7fc779eaf08ae1。[正式发布页](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-358) 的 BeyondCommander-Setup.exe 为 136226603 字节，SHA-256 为 8199806e8842440d1288de0fad78c1ca47e8c0d6bb3bf57daea0121eb814ea79。安装和运行中升级、上传后摘要校验均通过。**独立公开仓库没有同步**，日志明确提示 RELEASES_TOKEN 未设置。下次公开分发前先处理凭据，不要直接重跑已发布的同名标签。
+
+GitHub 的 Windows 加密测试通过。受限本地环境曾出现 DPAPI 错误码 2，代理测试改用内存中的虚拟密钥和本机模拟 SOCKS5 服务，认证、域名传递、拒绝连接、不同 API 隔离均通过。尚未使用真实服务计费或在客户一体机上验证。下载引擎直接由项目源码实现，不依赖 aria2、Neat 或外部下载进程。下载测试验证文件一致性，未测试公网提速倍数。
+
+## 开发方式
+
 用户指定直接在 main 推进正式版，用 GitHub Actions 验证并发布。不要另开测试版。基线 build-356、702885c7，界面基于工作流锁定的 payload 954ab0eb。改界面请改 tools 的生成步骤，不能只改临时生成的 JS。正式构建编号以 Actions 的 run_number 为准。日志和客户截图保留在本地，不要提交。
 
 ## 窗口问题优先回归
