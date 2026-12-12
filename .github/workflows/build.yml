@@ -45,14 +45,9 @@ jobs:
           import re
           with ZipFile('Signal-web/signalwebapp-main.zip') as z:
             for p in z.namelist():
-              if not re.search(r'/public/(workspace-tools|app|translation-settings)\.js
+              if not re.search(r'/public/(workspace-tools|app|translation-settings)\.js$',p):continue
               for i,l in enumerate(z.read(p).decode().splitlines()):
-                if re.search('keydown|keypress|keyup|Enter|sendMode|sendDraft|quick|translateDraft|beforeinput|translateInput|draftTranslate|translateAnd|translateButton|draftStatus|composerKey|function saveCfg|return\\s*\\{.*send|composeInput|sendMessage|sendForm|\.onsubmit',l):
-                  print('UIREF',p.split('/')[-1],i+1,l[:3500])
-          PY
-,p):continue
-              for i,l in enumerate(z.read(p).decode().splitlines()):
-                if (p.endswith('workspace-tools.js') and (139<=i+1<=185 or re.search(r'openSettings|密钥|通道库|defaultsByScope|rememberChat|保存设置|saveCurrent|settings\b|apiKey',l))) or (p.endswith('translation-workbench.js') and 47<=i+1<=52) or (p.endswith('translation-workbench-ui.js') and re.search('通道库|密钥|API|统一库',l)):
+                if re.search(r'keydown|keypress|keyup|Enter|sendMode|sendDraft|quick|translateDraft|beforeinput|translateInput|draftTranslate|translateAnd|translateButton|draftStatus|composerKey|function saveCfg|return\s*\{.*send|composeInput|sendMessage|sendForm|\.onsubmit',l):
                   print('UIREF',p.split('/')[-1],i+1,l[:3500])
           PY
   e2e:
