@@ -48,13 +48,19 @@ Compression=lzma2/max
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
 WizardStyle=modern
+WizardSizePercent=118,125
+DisableDirPage=no
+DisableReadyPage=no
+WizardSmallImageFile=WizardMark.bmp
+WizardImageFile=WizardSea.bmp
+WizardImageStretch=yes
 SetupLogging=yes
 
 [Languages]
 Name: "chs"; MessagesFile: "compiler:Default.isl,ChineseSimplified.isl"
 
 [Messages]
-BeveledLabel=出海指挥舱
+BeveledLabel=出海指挥舱  ·  {#AppVersion}
 
 [Tasks]
 Name: "desktopicon"; Description: "在桌面创建快捷方式"; GroupDescription: "快捷方式："
@@ -114,7 +120,7 @@ Type: files; Name: "{app}\Signal-web\device-policy.json"
 Type: files; Name: "{app}\Signal-web\signalwebapp-main.7z"
 
 [Run]
-Filename: "{app}\{#ExeName}"; Description: "打开出海指挥舱"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent; Check: CanOpenCommander
+Filename: "{app}\{#ExeName}"; Description: "完成后打开出海指挥舱"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent; Check: CanOpenCommander
 
 [UninstallRun]
 ; 删文件之前先停掉这个文件夹里的 Signal 账号面板和 Signal 网页端：以前卸载后它们还在后台跑，
@@ -376,10 +382,12 @@ begin
     else
       NoteLabel.Caption := '这个文件夹里有指挥舱的资料（设置、分身、客户跟进），都会保留，只更新程序。';
   end
+  else if (OldDir <> '') and (CompareText(Dir, RemoveBackslashUnlessRoot(OldDir)) = 0) then
+    NoteLabel.Caption := '将在原位置更新出海指挥舱，保留现有资料。'
   else if OldDir <> '' then
     NoteLabel.Caption := '你电脑上原来的指挥舱在 ' + OldDir + '。装到别的位置是全新安装，原来的设置和分身不会带过来。'
   else
-    NoteLabel.Caption := '';
+    NoteLabel.Caption := '仅为当前 Windows 用户安装，无需管理员权限。';
 end;
 
 procedure DirChanged(Sender: TObject);
@@ -387,11 +395,66 @@ begin
   UpdateNote();
 end;
 
+procedure BuildNotice();
+var
+  Panel, Stripe: TPanel;
+  Heading, Detail: TNewStaticText;
+  Pad, H: Integer;
+begin
+  Pad := ScaleX(16);
+  Panel := TPanel.Create(WizardForm);
+  Panel.Parent := WizardForm;
+  Panel.Caption := '';
+  Panel.BevelOuter := bvNone;
+  Panel.Color := $FFF5EA;
+  Panel.Width := WizardForm.OuterNotebook.Width - 2 * Pad;
+  Heading := TNewStaticText.Create(WizardForm);
+  Heading.Parent := Panel;
+  Heading.AutoSize := False;
+  Heading.WordWrap := True;
+  Heading.SetBounds(Pad, ScaleY(9), Panel.Width - 2 * Pad, ScaleY(24));
+  Heading.Font.Color := $BB550B;
+  Heading.Font.Size := WizardForm.Font.Size + 2;
+  Heading.Font.Style := [fsBold];
+  Heading.Caption := '完全免费，不收取任何费用';
+  Heading.AdjustHeight;
+  Detail := TNewStaticText.Create(WizardForm);
+  Detail.Parent := Panel;
+  Detail.AutoSize := False;
+  Detail.WordWrap := True;
+  Detail.Font.Color := $694725;
+  Detail.SetBounds(Pad, Heading.Top + Heading.Height + ScaleY(5), Heading.Width, ScaleY(40));
+  Detail.Caption := '出海指挥舱由「超越3」独立制作。' + #13#10 +
+    '欢迎反馈使用中遇到的问题，恕不提供售后服务。';
+  Detail.AdjustHeight;
+  H := Detail.Top + Detail.Height + ScaleY(10);
+  Panel.SetBounds(Pad, WizardForm.OuterNotebook.Top + WizardForm.OuterNotebook.Height - H - ScaleY(10), Panel.Width, H);
+  WizardForm.OuterNotebook.Height := Panel.Top - WizardForm.OuterNotebook.Top - ScaleY(6);
+  Stripe := TPanel.Create(WizardForm);
+  Stripe.Parent := Panel;
+  Stripe.Caption := '';
+  Stripe.BevelOuter := bvNone;
+  Stripe.Color := $EA6F14;
+  Stripe.SetBounds(0, 0, ScaleX(4), H);
+  WizardForm.PageNameLabel.Font.Color := $AC500C;
+  WizardForm.PageDescriptionLabel.Font.Color := $694725;
+  WizardForm.PreparingLabel.Font.Color := $9C480E;
+  WizardForm.StatusLabel.Font.Color := $9C480E;
+  WizardForm.FinishedHeadingLabel.Font.Color := $AC500C;
+end;
+
+procedure StepHeader(Title, Description: String);
+begin
+  WizardForm.PageNameLabel.Caption := Title;
+  WizardForm.PageDescriptionLabel.Caption := Description;
+end;
+
 procedure InitializeWizard();
 begin
+  BuildNotice();
   WebViewDownload := CreateDownloadPage('下载 Microsoft Edge WebView2', '正在从微软下载指挥舱所需的界面组件。', nil);
-  OldDir := '';
-  // 用这个安装包装过的：沿用上次的位置（升级时不再问）。没装过：找原来的指挥舱，找到就默认装在原地
+  OldDir := WizardForm.PrevAppDir;
+  // 原地升级沿用上次目录，首次使用此安装包时查找旧版。
   if WizardForm.PrevAppDir = '' then
   begin
     OldDir := FindOldCommander();
@@ -405,14 +468,25 @@ begin
   NoteLabel.Top := WizardForm.DirEdit.Top + WizardForm.DirEdit.Height + ScaleY(14);
   NoteLabel.Width := WizardForm.DirBrowseButton.Left + WizardForm.DirBrowseButton.Width - WizardForm.DirEdit.Left;
   NoteLabel.Height := ScaleY(64);
-  NoteLabel.Font.Color := clGray;
+  NoteLabel.Font.Color := $886444;
+  NoteLabel.ShowAccelChar := False;
   WizardForm.DirEdit.OnChange := @DirChanged;
   UpdateNote();
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
-  if CurPageID = wpSelectDir then UpdateNote();
+  case CurPageID of
+    wpSelectDir: begin
+      UpdateNote();
+      StepHeader('01 / 05    选择安装位置', '建议使用默认位置。如需更改，请点击“浏览”。');
+    end;
+    wpSelectTasks: StepHeader('02 / 05    设置快捷方式', '可以从开始菜单打开出海指挥舱，也可以添加桌面入口。');
+    wpReady: StepHeader('03 / 05    确认安装设置', '请核对安装位置和快捷方式。需要调整时，点击“上一步”。');
+    wpPreparing: StepHeader('04 / 05    准备安装出海指挥舱', '正在检查运行环境并准备安装文件，请保持窗口开启。');
+    wpInstalling: StepHeader('04 / 05    正在安装出海指挥舱', '正在写入程序文件，完成后将自动进入下一步。');
+    wpFinished: WizardForm.FinishedHeadingLabel.Caption := '05 / 05    安装完成';
+  end;
 end;
 
 procedure RestoreSignalHandler(const Scheme: String);

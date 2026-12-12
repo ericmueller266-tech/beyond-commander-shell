@@ -341,6 +341,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          ./installer/Build-WizardArt.ps1 -Logo ./app.ico
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Host }
           if (!(Test-Path $iscc)) { throw 'Inno Setup not found' }
@@ -377,6 +378,15 @@ jobs:
           Copy-Item build-provenance.txt,stage-manifest.txt out -Force
 
       # 授权码生成器（你自己用的小工具，和指挥舱共用同一份授权算法）。不含私钥——私钥单独发你，放在它同目录
+      - name: Verify visible installer branding and free-use notice
+        timeout-minutes: 3
+        shell: pwsh
+        run: ./installer/Test-Wizard.ps1
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('wizard.png') != ''
+        with:
+          name: installer-window
+          path: wizard.png
       - name: Smoke test first install as standard user
         shell: pwsh
         run: ./installer/Test-FirstInstallRunner.ps1
