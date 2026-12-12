@@ -6,7 +6,8 @@ function compactProviders(providers,profiles,custom) {
       .map(([id,label])=>[id,free.includes(id)?label:String(profiles[id]?.name||'').trim()||label]);
 }
 function smallRail(){
-    const ids=['crm','media','listen','tools','settings','appearance'].filter(id=>railBtns[id]);
+    const sources=Object.fromEntries(Array.from(rail.querySelectorAll('[data-bt-action]'),b=>[b.dataset.btAction,b]));
+    const ids=['media','tools','settings','appearance','han','adblock','collapse'].filter(id=>sources[id]);
     const storeKey='bt:rail:pins:v1';
     let pins=new Set(),changed=false;
     const panel=make('div',null,ui);
@@ -15,7 +16,7 @@ function smallRail(){
     panel.style.cssText='position:fixed;z-index:2147483020;right:calc(var(--bt-rail-w,60px) + 10px);top:86px;max-height:calc(100vh - 110px);overflow:auto;width:min(230px,calc(100vw - 85px));padding:10px;box-sizing:border-box;border-radius:16px;border:1px solid var(--b-line);background:var(--b-surface);box-shadow:0 8px 36px #13244030;pointer-events:auto';
     const more=railButton('more','更多','toolbox',()=>show(panel.hidden),'更多工具与固定入口');
     delete railBtns.more;
-    railBtns.replies.after(more);
+    railBtns.listen.after(more);
     more.querySelector('svg')?.remove();
     const dots=make('strong','•••',more);more.prepend(dots);dots.style.cssText='letter-spacing:2px;font-size:15px;line-height:20px';
     function show(open){panel.hidden=!open;panel.style.setProperty('display',open?'block':'none','important');more.setAttribute('aria-expanded',String(open));}
@@ -23,14 +24,14 @@ function smallRail(){
     function paint(){
         for(const id of ids){
             const pinned=pins.has(id);
-            if(pinned)railBtns[id].style.removeProperty('display');else railBtns[id].style.setProperty('display','none','important');
+            if(pinned)sources[id].style.removeProperty('display');else sources[id].style.setProperty('display','none','important');
             const pin=toggles.get(id);
             pin.textContent=pinned?'取消固定':'固定';
             pin.setAttribute('aria-pressed',String(pinned));
         }
     }
     for(const id of ids){
-        const source=railBtns[id],label=source.getAttribute('aria-label');
+        const source=sources[id],label=source.querySelector('.bt-rail-label')?.textContent||source.getAttribute('aria-label')||source.title;
         const row=make('div',null,panel);row.style.cssText='display:flex;align-items:center;gap:6px;padding:3px 0';
         const action=button(label,row,()=>{show(false);source.click();});
         action.title=source.title;action.style.cssText='flex:1;text-align:left;padding-inline:10px;min-height:32px';
@@ -42,6 +43,14 @@ function smallRail(){
         });
         pin.setAttribute('aria-label','固定'+label);pin.style.cssText='font-size:12px;min-width:68px;color:var(--b-accent-text)';
         toggles.set(id,pin);
+        if(id==='han'||id==='adblock'){
+            const syncState=()=>{
+                const state=source.querySelector('.bt-rail-label')?.textContent||label;
+                action.textContent=state;action.title=source.title;pin.setAttribute('aria-label','固定'+state);
+            };
+            new MutationObserver(syncState).observe(source,{subtree:true,childList:true,characterData:true});
+            syncState();
+        }
     }
     paint();show(false);
     chrome.storage.local.get([storeKey]).then(data=>{
