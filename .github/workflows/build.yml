@@ -1,5 +1,6 @@
 name: build
 
+# main 提交消息包含 [checks-only] 时只做全量自检，通过后再用普通提交触发正式发布。
 on:
   push:
     branches: [ main ]
