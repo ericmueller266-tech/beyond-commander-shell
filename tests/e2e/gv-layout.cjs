@@ -1,0 +1,38 @@
+const {attach,hooks,store}=require('./inject-host.cjs');
+const {chromium}=require('playwright'),assert=require('node:assert/strict');
+store['gm:translate:chat-tr-all-v3:https://voice.google.com']={bubble:'edge',draft:'edge',reverse:'off',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+const requests=[];
+hooks.fetch=async d=>{
+ const u=new URL(d.url);
+ if(u.hostname==='edge.microsoft.com'){
+    requests.push(String(d.body||''));
+    return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify([{translations:[{text:'中文译文',to:'zh-Hans'}]}])).toString('base64')};
+ }
+ return {status:502,url:d.url,headers:{},body:''};
+};
+const row=(kind,msg)=>`<li><gv-message-item class="end-of-cluster gv-animations da ng-star-inserted"><div class="full-container end-of-cluster has-status ${kind} start-of-cluster"><div class="container"><div class="status timestamp visible">18:46</div><div class="cdk-visually-hidden">Your message, hidden label</div><div class="message-row ${kind}"><div class="bubble-container"><div class="subject-content-container bubble"><div dir="auto" class="ng-star-inserted"><gv-annotation class="content">${msg}</gv-annotation></div></div></div><div class="options-button-container"><button>Options</button></div></div></div></div></gv-message-item></li>`;
+const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-message-entry,gv-message-item,gv-thread-details-pane-content{display:block} .messaging-view{display:flex}.threads{width:300px}.thread-detail-container{width:480px}.message-row{display:flex}.outgoing.message-row{justify-content:flex-end}.bubble{background:#cee3ff;padding:12px;border-radius:19px;max-width:280px}.cdk-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}textarea{width:180px}.outgoing gv-annotation{display:contents}li{list-style:none}</style>
+<div role="main" class="messaging-view"><div class="threads"><gv-thread-list><gv-thread-list-item>Never translate sidebar</gv-thread-list-item></gv-thread-list></div>
+<div class="thread-detail-container"><gv-thread-details><mat-drawer-content class="mat-drawer-content main" role="region"><gv-thread-details-pane-content class="content"><div class="container"><gv-message-list><section role="region"><div class="messages-container"><ul class="list">${row('outgoing','We made it over to text')}${row('incoming','Meet me at the cafe')}${row('outgoing','Okay')}</ul></div></section></gv-message-list></div></gv-thread-details-pane-content>
+<div class="message-entry-container"><gv-message-entry><div class="message-input-container"><div class="input-and-actions-row"><textarea class="cdk-textarea-autosize message-input" placeholder="短信"></textarea><gv-message-actions><button>Photo</button></gv-message-actions></div></div></gv-message-entry></div></mat-drawer-content></gv-thread-details></div><aside><input placeholder="Enter number"></aside></div>`;
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
+ try{
+ const page=await browser.newPage({viewport:{width:1350,height:930}});
+ await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:layout}):r.abort());
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await attach(await page.context().newCDPSession(page),[]);
+ await page.goto('https://voice.google.com/u/0/messages?itemId=demo');
+ await page.waitForFunction(()=>[...document.querySelectorAll('gv-message-item .ct-row')].filter(n=>n.innerText.includes('中文译文')).length===3,null,{timeout:7000});
+ await page.waitForTimeout(440);
+ const rows=await page.locator('gv-message-item').evaluateAll(list=>list.map(n=>[...n.querySelectorAll('.ct-row')].map(x=>x.innerText)));
+ console.log('GV rows:',rows.length,'requests:',requests.length);
+ assert.equal(rows.filter(r=>r.length===1&&r[0].includes('中文译文')).length,3);
+ assert.equal(await page.locator('.threads .ct-row, aside .ct-row,.cdk-visually-hidden .ct-row').count(),0);
+ assert.equal(requests.length,3);
+ assert.deepEqual(requests.flatMap(x=>JSON.parse(x)).sort(),['Meet me at the cafe','Okay','We made it over to text']);
+ assert.equal(await page.locator('gv-message-item .outgoing .ct-row').count(),2);
+ assert.equal(await page.locator('gv-message-entry textarea').inputValue(),'');
+ assert.deepEqual(errors,[]);
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1)});

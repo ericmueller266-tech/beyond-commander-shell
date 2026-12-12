@@ -33,6 +33,15 @@ module.exports=(ui,web)=>{
   ["quiet,behavior,id);","quiet,behavior,p.petImage&&!p.petSkin?'legacy-photo':id);"]
  ]);
  change(web,[
+  ["const EXTRA_TEXT = 'gv-text-message-item .text,","const EXTRA_TEXT = 'gv-message-list gv-message-item .message-row .subject-content-container.bubble,gv-text-message-item .text,"],
+  ["const row=el.closest('gv-text-message-item,gv-message-item');",`const row=el.closest('gv-text-message-item,gv-message-item');
+                const bubble=el.closest('gv-message-list gv-message-item .message-row .subject-content-container.bubble');
+                if(bubble && bubble.querySelector('gv-annotation.content') && bubble!==el)return false;
+                if(bubble===el && !bubble.querySelector('gv-annotation.content'))return false;`],
+  ["if (!keep && !(POF && el.closest(POF_LIST))) {","if (!keep && !(POF && el.closest(POF_LIST)) && !(location.hostname==='voice.google.com' && el.closest('gv-message-list gv-message-item .message-row'))) {"],
+  ["if (bubbleItself(el)) { row.classList.add","if ((location.hostname==='voice.google.com' && el.matches('gv-message-list gv-message-item .subject-content-container.bubble')) || bubbleItself(el)) { row.classList.add"],
+  ["const igList = IG ? document.querySelector(IG_LIST) : null;","if(location.hostname==='voice.google.com')for(const list of document.querySelectorAll('gv-message-list'))roots.push(list);\n        const igList = IG ? document.querySelector(IG_LIST) : null;"],
+  ["function isIncoming(el) {\n        return getSenderLabel(el)", "function isIncoming(el) {\n        if(location.hostname==='voice.google.com'&&el.closest('gv-message-item .message-row.outgoing'))return false;\n        if(location.hostname==='voice.google.com'&&el.closest('gv-message-item .message-row.incoming'))return true;\n        return getSenderLabel(el)"],
   ['    async function undoTranslation() {',asset('draft-recovery')+'\n    async function undoTranslation() {'],
   ["check('livePreview', '边打边翻译'",asset('draft-recovery-panel')+"\n        check('livePreview', '边打边翻译'"],
   ["if(!webChatKey())return;msgListCache=null;","if(!webChatKey())return;if(addressField)addressField.value=chatAddress();msgListCache=null;"],
