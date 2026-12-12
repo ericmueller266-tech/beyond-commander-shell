@@ -378,6 +378,7 @@ jobs:
           Copy-Item build-provenance.txt,stage-manifest.txt out -Force
 
       # 授权码生成器（你自己用的小工具，和指挥舱共用同一份授权算法）。不含私钥——私钥单独发你，放在它同目录
+      # 发布前读取安装窗口中实际可见的步骤和声明。
       - name: Verify visible installer branding and free-use notice
         timeout-minutes: 3
         shell: pwsh
