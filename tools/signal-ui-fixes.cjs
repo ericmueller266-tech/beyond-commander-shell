@@ -98,7 +98,25 @@ module.exports = function signalUiFixes(app) {
   const pub = path.join(app, 'public');
   // 客户跟进「当地动态」：服务端查询 + 面板里的按钮
   fs.copyFileSync(path.join(__dirname, '../installer/signal-local-info.js'), path.join(app, 'src/local-info.js'));
+  edit(path.join(app,'src/page-api.js'),[
+    ['var first = opts.peek ?', 'var first = opts.peek && opts.loadedOnly ? 0 : opts.peek ?']
+  ]);
   edit(path.join(app, 'src/server.js'), [
+    ['const data = await bridge.getMessages(decodeURIComponent(m[1]), { peek: true });',`if(url.searchParams.has('desktop')){
+        const id=decodeURIComponent(m[1]);
+        if(req[LAN_AUTH]||req.headers['x-commander-profile']!==String(CDP_PORT)||!/^[a-f0-9-]{36}$/i.test(id))
+          return sendJson(res,403,{error:'account mismatch'});
+        const mode=url.searchParams.get('desktop');
+        const data=await bridge.getMessages(id,mode==='older'?{older:true}:mode==='newest'?{}:{peek:true,loadedOnly:mode==='history'});
+        if(data?.error||data?.conversation?.id!==id||!Array.isArray(data.messages)||data.messages.some(x=>x.conversationId!==id))
+          return sendJson(res,409,{error:'conversation changed'});
+        res.setHeader('Cache-Control','no-store');
+        res.setHeader('X-Commander-Profile',String(CDP_PORT));
+        const messages=data.messages.filter(x=>!x.isViewOnce&&!x.deletedForEveryone&&!x.isErased&&(!x.expiresAt||x.expiresAt>Date.now()))
+          .map(({id,text,direction,timestamp,authorTitle,expiresAt,attachments})=>({id,text,direction,timestamp,authorTitle,expiresAt,attachment:!!attachments?.length}));
+        return sendJson(res,200,{id,messages,older:!!data.hasOlder,oldest:data.oldestLoaded});
+      }
+      const data = await bridge.getMessages(decodeURIComponent(m[1]), { peek: true });`],
     ["import {ContactStore} from './contact-store.js';", "import {ContactStore} from './contact-store.js';\nimport {stableContactKey as desktopStableKey} from '../public/contact-identity.js';"],
     ["      const stableKey = (url.searchParams.get('key') || '').trim();", `      let stableKey = (url.searchParams.get('key') || '').trim();
       // Resolve the official conversation UUID in this account only. No names or message text cross the bridge.

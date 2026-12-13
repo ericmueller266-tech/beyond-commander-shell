@@ -58,6 +58,19 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await page.locator('#bt-dock').waitFor({state:'visible'});
  await rail.locator('[data-bt-action="translate"]').click();
  const toggle=id=>rail.locator('[data-bt-action="'+id+'"]').click();
+ const calls=[];
+ for(const op of ['sdPeek','sdCopy','sdExport','sdAll'])hooks[op]=async d=>{calls.push([op,d.id]);return op==='sdPeek'?[{line:'Only <b>text</b>'}]:'';};
+ await page.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<div style="position:fixed;left:10px;bottom:25px;padding:20px" data-id="demo-B" class="module-conversation-list__item--contact-or-conversation"><span class="module-conversation-list__item--contact-or-conversation__unread-indicator">2</span></div>'));
+ await page.locator('[data-id="demo-B"]').hover();
+ const peek=page.locator('[data-sd-peek]');await peek.waitFor();
+ assert.equal(await peek.textContent(),'Only <b>text</b>');
+ await page.mouse.move(450,200);await peek.waitFor({state:'detached'});
+ for(const label of ['复制已加载对话（含发言人）','导出已加载聊天记录…','导出全部可读取记录…']){
+   await toggle('more');await page.locator('#bt-more-tools').getByText(label,{exact:true}).click();
+ }
+ await page.waitForTimeout(200);
+ assert.deepEqual(calls,[['sdPeek','demo-B'],['sdCopy','demo-A'],['sdExport','demo-A'],['sdAll','demo-A']]);
+ await run('__sdGate.beat()');
  const icon=id=>rail.locator('[data-bt-action="'+id+'"] svg').innerHTML();
  assert.notEqual(await icon('appearance'),await icon('settings'));
  const han=rail.locator('[data-bt-action="han"]');

@@ -53,6 +53,37 @@ internal static partial class Core
         catch (WaitHandleCannotBeOpenedException) { return false; }
     }
 
+    const string SdArg="--signal-desktop=";
+    static string sdLaunch;
+    static bool sdLaunchReady;
+    static System.IO.MemoryMappedFiles.MemoryMappedFile sdRequests;
+    static bool SdValidShortcut(string key)=>key!=null&&System.Text.RegularExpressions.Regex.IsMatch(key,@"\AsignalDesktop:Account[0-9]{1,10}-[A-F0-9]{16}\z");
+    static void SdRequest(bool write)
+    {
+        try{
+            if(sdRequests==null||write&&sdLaunch==null)return;
+            using var view=sdRequests.CreateViewAccessor(0,128);
+            if(write){
+                byte[] bytes=System.Text.Encoding.ASCII.GetBytes(sdLaunch);
+                view.WriteArray(1,bytes,0,bytes.Length);
+                view.Write(0,(byte)bytes.Length);
+            }else{
+                int n=view.ReadByte(0);
+                if(n==0||n>100)return;
+                view.Write(0,(byte)0);
+                var bytes=new byte[n];
+                view.ReadArray(1,bytes,0,n);
+                var key=System.Text.Encoding.ASCII.GetString(bytes);
+                if(SdValidShortcut(key))sdLaunch=key;
+            }
+        }catch{}
+    }
+    static void SdActivateShortcut(){
+        if(!sdLaunchReady||sdLaunch==null||quitting)return;
+        string key=sdLaunch;sdLaunch=null;
+        if(SdProfiles?[key]==null){toast("该信号桌面端已从列表移除。","warn");return;}
+        Js.Fire(SdOpen(key));
+    }
     static bool claimInstance()
     {
         showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, SHOW_EVENT);
@@ -64,6 +95,7 @@ internal static partial class Core
             catch (AbandonedMutexException) { return true; }
             if (!previousInstanceClosing())
             {
+                SdRequest(true);
                 showRequest.Set();
                 return false;
             }
@@ -177,6 +209,9 @@ internal static partial class Core
         }
 
         // 只开一个：已经开着就把那个叫出来（照 requestSingleInstanceLock / second-instance）
+        var option=args?.FirstOrDefault(a=>a.StartsWith(SdArg,StringComparison.Ordinal));
+        if(option!=null&&SdValidShortcut(option[SdArg.Length..]))sdLaunch=option[SdArg.Length..];
+        try{sdRequests=System.IO.MemoryMappedFiles.MemoryMappedFile.CreateOrOpen(SHOW_EVENT+"-SD",128);}catch{}
         if (!claimInstance()) return;
         if (otherCommanderRunning())
         {
@@ -249,7 +284,7 @@ internal static partial class Core
             while (true)
             {
                 try { show.WaitOne(); } catch { return; }
-                Js.Post(() => { if (quitting) { relaunchAfterQuit = true; return; } if (!workspaceTray.Restore()) pendingShowRequest = true; });
+                Js.Post(() => { if (quitting) { relaunchAfterQuit = true; return; } if (!workspaceTray.Restore()) pendingShowRequest = true; SdRequest(false); SdActivateShortcut(); });
             }
         }) { IsBackground = true, Name = "second-instance" };
         listener.Start();
@@ -356,7 +391,8 @@ internal static partial class Core
         try { if (string.IsNullOrEmpty(engines.chrome)) engines.chrome = await findChrome(); } catch (Exception e) { log("find chrome", e.Message); }
         // 等界面把显示区域的位置报上来，再恢复上次的窗口
         for (int i = 0; i < 50 && hostRect == null; i++) await sleep(100);
-        if(lightStartup)return;
+        sdLaunchReady=true;
+        if(lightStartup){SdActivateShortcut();return;}
         restoringSession = true;
         var restoring = Restore();
         async Task Restore()
@@ -365,6 +401,7 @@ internal static partial class Core
             catch (Exception e) { log("restore", e.ToString()); }
             finally { restoringSession = false; hyRestorePriority(); kickThemePrep(400); }
         }
+        SdActivateShortcut();
         scheduleAdsStartup(restoring);
         scheduleBitStartup(restoring);
     }

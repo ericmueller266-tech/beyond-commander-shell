@@ -230,7 +230,9 @@ internal static partial class Core
                     foreach(var m in J.Items(J.At(r,"result","value"))){
                         if(!SdAlive(key,p))return;
                         string op=J.Str(m,"op");
-                        if(op is "hello" or "storage.get" or "storage.set" or "storage.keys" or "storage.bytes" or "storage.remove" or "fetch" or "bubble" or "petTyping" or "listenStart" or "listenStop" or "listenStatus" or "listenCancel" or "listenInstall" or "dataInfo")
+                        if(op is "sdPeek" or "sdCopy" or "sdExport" or "sdAll")
+                            Js.Fire(SdTranscript(key,p,ctx,m,op));
+                        else if(op is "hello" or "storage.get" or "storage.set" or "storage.keys" or "storage.bytes" or "storage.remove" or "fetch" or "bubble" or "petTyping" or "listenStart" or "listenStop" or "listenStatus" or "listenCancel" or "listenInstall" or "dataInfo")
                             Js.Fire(Js.Catch(handlePatchMessage(p,ctx,m),e=>log("desktop bridge",e.GetType().Name)));
                         else Js.Fire(patchReply(p,ctx,J.N0(m,"id"),false,JsonValue.Create("此操作不适用于信号桌面端")));
                     }
@@ -309,7 +311,16 @@ internal static partial class Core
     }
     static async Task SdAction(string key,string op)
     {
-        if(SdProfiles?[key]==null||sdStarting.Contains(key)||sdChanging.Contains(key))return;
+        if(!SdValidShortcut(key)||SdProfiles?[key]==null)return;
+        if(op=="shortcut"){
+            try{
+                var name=dispName(key,J.Str(SdProfiles[key]));
+                var file=DesktopShortcut.Create(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),name,Paths.EXE,null,key);
+                toast("已添加到桌面："+Path.GetFileName(file),"ok");
+            }catch(Exception e){toast("创建快捷方式失败："+Friendly.Why(e),"warn");}
+            return;
+        }
+        if(op is not ("reload" or "hide" or "release" or "remove")||sdStarting.Contains(key)||sdChanging.Contains(key))return;
         var t=tabs.FirstOrDefault(t=>t.key==key&&t.type==SdType);
         if(t!=null)await SdRelease(t,op=="release");
         if(op=="remove"){SdProfiles.Remove(key);saveConfig();push();}

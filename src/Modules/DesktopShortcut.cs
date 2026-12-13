@@ -59,26 +59,29 @@ internal static class DesktopShortcut
         return chrome;
     }
 
-    public static string Create(string desktop, string display, string chrome, string profileDir)
+    public static string Create(string desktop, string display, string chrome, string profileDir, string signalKey = null)
     {
-        string path = Path.Combine(desktop, FileName(display));
+        bool signal=signalKey!=null;
+        string suffix=signal?" - 信号桌面端.lnk":Suffix;
+        string stem=FileName(display)[..^Suffix.Length];
+        string path = Path.Combine(desktop, stem+suffix);
         // 先写独立文件，再以不覆盖的方式移入桌面。同名的旧链接可能属于其他分身或其他安装目录。
         string temp = Path.Combine(desktop, "." + Guid.NewGuid().ToString("N") + ".lnk");
         var link = (IShellLinkW)new ShellLink();
         try
         {
             link.SetPath(chrome);
-            link.SetArguments(Arguments(profileDir));
+            link.SetArguments(signal?"--signal-desktop="+signalKey:Arguments(profileDir));
             link.SetWorkingDirectory(Path.GetDirectoryName(chrome) ?? "");
-            link.SetDescription("用 Chrome 打开谷歌分身「" + display + "」（出海指挥舱）");
-            link.SetIconLocation(Icon(profileDir, chrome), 0);
+            link.SetDescription(signal?"通过出海指挥舱打开信号桌面端「"+display+"」":"用 Chrome 打开谷歌分身「" + display + "」（出海指挥舱）");
+            link.SetIconLocation(signal?chrome:Icon(profileDir, chrome), 0);
             ((IPersistFile)link).Save(temp, true);
             for (int i = 2; ; i++)
             {
                 try { File.Move(temp, path); break; }
                 catch (IOException) when (i <= 999 && File.Exists(path))
                 {
-                    path = Path.Combine(desktop, FileName(display)[..^Suffix.Length] + " (" + i + ")" + Suffix);
+                    path = Path.Combine(desktop, stem + " (" + i + ")" + suffix);
                 }
             }
         }

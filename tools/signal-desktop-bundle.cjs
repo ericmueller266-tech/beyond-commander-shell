@@ -16,6 +16,18 @@ module.exports=(dir,bundle)=>{
  // Only the desktop-only bundle, verified top frame and same document can call the media service.
  swap("if(url.protocol!=='https:'||!drawerSites.has(url.hostname))return;",
       "if(!globalThis.__sdGate||window!==top||location.protocol!=='file:'||sender.url!==location.href||!url.pathname.endsWith('/background.html'))return;");
+ swap("const toggles=new Map();",`const toggles=new Map();
+    for(const [op,label] of [['sdCopy','复制已加载对话（含发言人）'],['sdExport','导出已加载聊天记录…'],['sdAll','导出全部可读取记录…']]){
+      const item=button(label,panel,async event=>{
+        if(!event.isTrusted||item.disabled)return;
+        const id=globalThis.__sdGate.thread().slice(7);
+        if(!id)return;
+        item.disabled=true;show(false);
+        try{const note=await globalThis.__btRuntime.host(op,{id},900000);if(note)notify(note);}
+        catch{notify('暂时无法读取当前会话');}finally{item.disabled=false;}
+      });
+      item.style.cssText='width:100%;text-align:left;padding-inline:10px;min-height:32px;margin:3px 0';
+    }`);
  const where=bundle.indexOf('"contentscript/wbx-translate.js", function');
  if(where<0)throw Error('missing web translator');
  const head=bundle.slice(0,where);bundle=bundle.slice(where);

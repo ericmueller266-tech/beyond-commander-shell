@@ -119,6 +119,17 @@ internal static partial class Core
             Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"),"test-signal-0"),pid,()=>!quitting);
         Console.WriteLine($"Frame orig {orig} current {hwnd} style={W.Style(hwnd):X} top={measureTopH(new Tab{hwnd=hwnd})}");
         if(hwnd==0)throw new Exception("Signal window missing");
+        var testKey=SdPrefix+"Account1-0123456789ABCDEF";
+        if(!SdValidShortcut(testKey)||SdValidShortcut(testKey+" --bad"))throw new Exception("Signal link validation");
+        var tmp=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmp);
+        var shortcut=DesktopShortcut.Create(tmp,"临时账号",Paths.EXE,null,testKey);
+        if(!File.Exists(shortcut)||!System.Text.Encoding.Unicode.GetString(File.ReadAllBytes(shortcut)).Contains(testKey)
+            &&!System.Text.Encoding.Unicode.GetString(File.ReadAllBytes(shortcut).Skip(1).ToArray()).Contains(testKey))throw new Exception("Signal link target");
+        File.Delete(shortcut);Directory.Delete(tmp);
+        var sample=JsonNode.Parse("""{"messages":[{"id":"1","authorTitle":"Alex","text":"Hi"},{"id":"1"},{"id":"2","direction":"outgoing","text":"Hello"},{"id":"3","isViewOnce":true},{"id":"4","expiresAt":1},{"id":"5","deletedForEveryone":true}]}""");
+        var transcript=SdVisible(sample).Select(SdLine).ToArray();
+        if(transcript.Length!=2||!transcript[0].StartsWith("Alex · ")||!transcript[1].StartsWith("我 · "))throw new Exception("Signal history filter");
         var key=SdPrefix+"Account1-preview";
         config.extra["signalDesktopProfiles"]=new JsonObject{[key]="Account1"};
         try{addTab(new Tab{key=key,type=SdType,name="信号桌面端 · Account1",pid=pid},hwnd);}
