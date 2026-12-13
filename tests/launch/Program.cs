@@ -68,7 +68,10 @@ internal static partial class Core
         if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||pid==0||
            !string.Equals(W.ProcessImage(pid),Environment.GetEnvironmentVariable("CLIENT"),StringComparison.OrdinalIgnoreCase)||
            !W.CommandLineOf(pid).Contains("test-signal-0"))throw new Exception("Expected disposable Signal client");
-        await mainWin.Web.CoreWebView2.ExecuteScriptAsync("Array.from(document.querySelectorAll('button')).find(n=>n.textContent.trim()==='跳过引导')?.click()");
+        for(int i=0;i<32;i++){
+            if(await mainWin.ExecJs("(()=>{const b=Array.from(document.querySelectorAll('button')).find(n=>n.textContent.trim()==='跳过引导');if(!b)return false;b.click();return true;})()")=="true")break;
+            await sleep(150);
+        }
         await sleep(700);
         mainWin.Bounds=new Rectangle(0,0,1280,800);
         await sleep(900);
