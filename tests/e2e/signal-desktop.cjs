@@ -195,4 +195,4 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  }finally{await b.close();fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
 
-// Release verification: Windows Signal upgrade and conversation rail checks passed in run 443.
+// Release verification: Windows Signal upgrade, tray, rail and guard checks passed in run 461.
