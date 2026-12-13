@@ -63,6 +63,8 @@ internal static partial class Core
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool PrintWindow(nint hwnd,nint dc,uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetLayeredWindowAttributes(nint h,uint color,byte alpha,uint flags);
     static async Task PreviewSignal(uint pid)
     {
         if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||pid==0||
@@ -101,9 +103,19 @@ internal static partial class Core
             int radius=R(hostRect.radius*mainWin.ScaleFactor*mainWin.ZoomFactor);
             if(radius<1||!SignalClipMatches(hwnd,tab.inL,topInset(tab),bounds.w-tab.inR,bounds.h-tab.inB,radius))
                 throw new Exception("Incorrect Signal region after resize");
-            using var shot=new Bitmap(mainWin.Width,mainWin.Height);
+            Console.WriteLine($"Frame ex={W.ExStyle(hwnd):X} screen={mainWin.Bounds} target={target.x},{target.y} expected={bounds.x},{bounds.y}");
+            using var shot=new Bitmap(mainWin.Width,mainWin.Height*3);
             using(var g=Graphics.FromImage(shot)){
-                g.CopyFromScreen(mainWin.Left,mainWin.Top,0,0,shot.Size);
+                for(int variant=0;variant<3;variant++){
+                    if(variant!=0){
+                        W.SetExStyle(hwnd, (W.ExStyle(hwnd)&~0x00200000L)|(variant==2?W.WS_EX_LAYERED:0L));
+                        if(variant==2)Console.WriteLine("Frame layered "+SetLayeredWindowAttributes(hwnd,0,255,2));
+                        W.SetWindowPos(hwnd,0,0,0,0,0,W.SWP.FRAMECHANGED|W.SWP.NOMOVE|W.SWP.NOSIZE|W.SWP.NOZORDER|W.SWP.NOACTIVATE);
+                        tab.clipKey="";keepDocked(tab);
+                        await sleep(800);
+                    }
+                    g.CopyFromScreen(mainWin.Left,mainWin.Top,0,variant*mainWin.Height,mainWin.Size);
+                }
             }
             shot.Save("signal-preview.jpg",System.Drawing.Imaging.ImageFormat.Jpeg);
             if(!hasRgn(hwnd)||!W.IsWindowVisible(hwnd)||W.GetWindow(hwnd,4)!=hostHwnd)throw new Exception("Expected visible docked Signal");
