@@ -66,7 +66,8 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   check(!store[CRM]['msgr:123'] && (store[CRM]['msgr:777']?.records || []).some(r => r.id === 'm1') && !!store[CRM]['msgr:888'], 'Messenger：确认后旧记录合并到新会话，另一个同名的不动');
 
   await page.locator('#wa-crm-body button', { hasText: '找回记录' }).click();
-  await page.waitForSelector('#crm-recover');
+  // The dialog exists before the asynchronous trash read populates its list.
+  await page.waitForSelector('#crm-recover .crm-recover-head');
   const rec = page.locator('#crm-recover');
   check(await rec.getByText('[Messenger] Carol').count() === 1, '找回记录：列出同网站的其他客户');
   check(await rec.getByText('已删除 / 已合并（1）').count() === 1, '找回记录：只列同网站的回收站（Messenger 1 份）');
@@ -74,7 +75,8 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   await page.waitForTimeout(1200);
   check(!store[CRM]['msgr:555'] && (store['bt:crm:trash'] || []).some(e => e.key === 'msgr:555'), '找回记录：合并其他客户，原资料进回收站');
   await page.locator('#wa-crm-body button', { hasText: '找回记录' }).click();
-  await page.waitForSelector('#crm-recover');
+  // The dialog exists before the asynchronous trash read populates its list.
+  await page.waitForSelector('#crm-recover .crm-recover-head');
   await page.locator('#crm-recover .crm-recover-search').fill('old thread');
   check(await page.locator('#crm-recover .crm-list-item').count() === 1, '找回记录：能搜跟进内容');
   check(!errors.length, '页面没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
