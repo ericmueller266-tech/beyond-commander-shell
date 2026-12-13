@@ -94,7 +94,7 @@
    if(e.target.closest?.('input,textarea,[role=search],[role=combobox],[aria-expanded=true]'))return;
    const editor=document.querySelector(field);
    if(!editor?.getClientRects().length||editor.textContent.trim()||editor.querySelector('img,video,[data-mention]'))return;
-   if(document.querySelector('html.bt-dock-open,html[data-bt-crm="open"],#bt-more-tools:not([hidden])'))return;
+   if(document.querySelector('html.bt-dock-open,html[data-bt-crm="open"],#bt-more-tools:not([hidden]),#bt-rail-menu:not([hidden])'))return;
    const panels='[role=dialog],[role=alertdialog],[aria-modal=true],[role=menu],[role=listbox],dialog[open],.module-confirmation-dialog__overlay,.module-emoji-picker,#lightbox,.module-sticker-picker,.module-sticker-manager__preview-modal__overlay,.module-reaction-viewer,.module-ReactionPicker,.module-contact-modal,.module-modal-host__overlay,.ConversationPanel,.module-conversation-panel,.CompositionArea .module-quote,.CompositionArea .module-attachments,.CompositionArea [class*="Attachment"],.CompositionArea [class*="Recording"]';
    // Signal 8.38 wraps the normal conversation in nested ConversationPanels.
    if([...document.querySelectorAll(panels)].some(n=>n.getClientRects().length&&

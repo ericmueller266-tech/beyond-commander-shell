@@ -66,7 +66,8 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  assert.equal(await peek.textContent(),'Only <b>text</b>');
  await page.mouse.move(450,200);await peek.waitFor({state:'detached'});
  for(const label of ['复制已加载对话（含发言人）','导出已加载聊天记录…','导出全部可读取记录…']){
-   await toggle('more');await page.locator('#bt-more-tools').getByText(label,{exact:true}).click();
+   await toggle('more');await page.locator('#bt-more-tools').getByText('记录',{exact:true}).click();
+   await page.locator('#bt-rail-menu').getByText(label,{exact:true}).click();
  }
  await page.waitForTimeout(200);
  assert.deepEqual(calls,[['sdPeek','demo-B'],['sdCopy','demo-A'],['sdExport','demo-A'],['sdAll','demo-A']]);
@@ -87,6 +88,23 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await toggle('more');
  await han.click();assert.equal(await han.getAttribute('aria-pressed'),'true');
  await editor.fill('');
+ const moreBtn=rail.locator('[data-bt-action="more"]');
+ const moreMenu=page.locator('#bt-more-tools');
+ await toggle('more');
+ assert.equal(await moreMenu.getByText('拦中文',{exact:true}).isVisible(),false);
+ const pins=moreMenu.getByRole('button',{name:/^固定/});
+ for(let i=0;i<16&&await pins.count();i++)await pins.first().click();
+ assert.equal(await moreBtn.isVisible(),false);
+ for(const id of ['translate','listen','history','han']){
+   const item=rail.locator('[data-bt-action="'+id+'"]');
+   await item.click({button:'right'});
+   await page.locator('#bt-rail-menu').getByText('取消固定').click();
+   assert.equal(await item.isVisible(),false);await toggle('more');
+   assert.equal(await pins.count(),1);await pins.first().click();
+   assert.equal(await moreBtn.isVisible(),false);
+ }
+ await rail.locator('[data-bt-action="history"]').click({button:'right'});
+ await page.locator('#bt-rail-menu').getByText('取消固定').click();
  for(const id of ['replies','listen']){
    await toggle(id);
    await page.locator('#bt-dock').waitFor({state:'visible'});

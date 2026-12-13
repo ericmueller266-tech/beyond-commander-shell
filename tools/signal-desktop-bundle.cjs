@@ -16,18 +16,23 @@ module.exports=(dir,bundle)=>{
  // Only the desktop-only bundle, verified top frame and same document can call the media service.
  swap("if(url.protocol!=='https:'||!drawerSites.has(url.hostname))return;",
       "if(!globalThis.__sdGate||window!==top||location.protocol!=='file:'||sender.url!==location.href||!url.pathname.endsWith('/background.html'))return;");
- swap("const toggles=new Map();",`const toggles=new Map();
+ swap("const sources=Object.fromEntries(Array.from(rail.querySelectorAll('[data-bt-action]')",`const historyButton=railButton('history','记录','history',openHistory,'聊天记录');
+    delete railBtns.history;
+    function openHistory(){
+    menu('聊天记录',historyButton);
     for(const [op,label] of [['sdCopy','复制已加载对话（含发言人）'],['sdExport','导出已加载聊天记录…'],['sdAll','导出全部可读取记录…']]){
-      const item=button(label,panel,async event=>{
+      const item=button(label,flyout,async event=>{
         if(!event.isTrusted||item.disabled)return;
         const id=globalThis.__sdGate.thread().slice(7);
         if(!id)return;
-        item.disabled=true;show(false);
+        item.disabled=true;closeMenu();
         try{const note=await globalThis.__btRuntime.host(op,{id},900000);if(note)notify(note);}
         catch{notify('暂时无法读取当前会话');}finally{item.disabled=false;}
       });
       item.style.cssText='width:100%;text-align:left;padding-inline:10px;min-height:32px;margin:3px 0';
-    }`);
+    }}
+    const sources=Object.fromEntries(Array.from(rail.querySelectorAll('[data-bt-action]')`);
+ swap("book: ['M4 19.5", "history:['M3 12a9 9 0 1 0 2.6-6.4L3 8','M3 3v5h5','M12 7v5l3 2'],book: ['M4 19.5");
  const where=bundle.indexOf('"contentscript/wbx-translate.js", function');
  if(where<0)throw Error('missing web translator');
  const head=bundle.slice(0,where);bundle=bundle.slice(where);
@@ -71,7 +76,9 @@ module.exports=(dir,bundle)=>{
      if(!isChat){
        if(crmOpen())crmCommand('close');
        globalThis.closeBeyondMediaDraft?.();
-       const more=document.getElementById('bt-more-tools');if(more)more.hidden=true;
+       for(const id of ['bt-more-tools','bt-rail-menu']){
+         const el=document.getElementById(id);if(el){el.hidden=true;el.style.setProperty('display','none','important');}
+       }
      }
      applyBar();
    };

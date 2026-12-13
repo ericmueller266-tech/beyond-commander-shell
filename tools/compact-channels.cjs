@@ -7,7 +7,8 @@ function compactProviders(providers,profiles,custom) {
 }
 function smallRail(){
     const sources=Object.fromEntries(Array.from(rail.querySelectorAll('[data-bt-action]'),b=>[b.dataset.btAction,b]));
-    const ids=['media','tools','settings','appearance','han','adblock','collapse'].filter(id=>sources[id]);
+    const primary=['translate','replies','crm','listen'];
+    const ids=[...primary,'history','media','tools','settings','appearance','han','adblock','collapse'].filter(id=>sources[id]);
     const storeKey='bt:rail:pins:v1';
     let pins=new Set(),changed=false;
     const panel=make('div',null,ui);
@@ -20,27 +21,49 @@ function smallRail(){
     more.querySelector('svg')?.remove();
     const dots=make('strong','•••',more);more.prepend(dots);dots.style.cssText='letter-spacing:2px;font-size:15px;line-height:20px';
     function show(open){panel.hidden=!open;panel.style.setProperty('display',open?'block':'none','important');more.setAttribute('aria-expanded',String(open));}
+    const flyout=panel.cloneNode(false);
+    flyout.id='bt-rail-menu';ui.append(flyout);
+    function closeMenu(){flyout.hidden=true;flyout.style.setProperty('display','none','important');}
+    function menu(title,source){
+        show(false);flyout.replaceChildren();flyout.setAttribute('aria-label',title);
+        flyout.hidden=false;flyout.style.setProperty('display','block','important');
+        const top=source.getBoundingClientRect().top;
+        flyout.style.top=Math.max(8,Math.min(innerHeight-170,top||86))+'px';
+    }
+    closeMenu();
     const toggles=new Map();
+    const pinned=id=>primary.includes(id)?!pins.has('!'+id):pins.has(id);
+    let saving=Promise.resolve();
+    function setPin(id,on){
+        changed=true;
+        const key=primary.includes(id)?'!'+id:id;
+        if(on!==primary.includes(id))pins.add(key);else pins.delete(key);
+        closeMenu();paint();
+        const value=[...pins];
+        saving=saving.then(()=>chrome.storage.local.set({[storeKey]:value})).catch(()=>notify('本次固定生效，未能保存到本机'));
+    }
     function paint(){
         for(const id of ids){
-            const pinned=pins.has(id);
-            if(pinned)sources[id].style.removeProperty('display');else sources[id].style.setProperty('display','none','important');
+            if(pinned(id))sources[id].style.removeProperty('display');else sources[id].style.setProperty('display','none','important');
             const pin=toggles.get(id);
-            pin.textContent=pinned?'取消固定':'固定';
-            pin.setAttribute('aria-pressed',String(pinned));
+            pin.parentElement.style.setProperty('display',pinned(id)?'none':'flex','important');
         }
+        if(ids.every(pinned)){show(false);more.style.setProperty('display','none','important');}
+        else more.style.removeProperty('display');
     }
     for(const id of ids){
         const source=sources[id],label=source.querySelector('.bt-rail-label')?.textContent||source.getAttribute('aria-label')||source.title;
         const row=make('div',null,panel);row.style.cssText='display:flex;align-items:center;gap:6px;padding:3px 0';
         const action=button(label,row,event=>{show(false);if(id==='han')toggleHan(event);else source.click();});
         action.title=source.title;action.style.cssText='flex:1;text-align:left;padding-inline:10px;min-height:32px';
-        const pin=button('固定',row,async()=>{
-            changed=true;
-            if(pins.has(id))pins.delete(id);else pins.add(id);
-            paint();
-            try{await chrome.storage.local.set({[storeKey]:[...pins]});}catch{notify('本次固定生效，未能保存到本机');}
-        });
+        const pin=button('固定',row,()=>setPin(id,true));
+        source.addEventListener('contextmenu',event=>{
+            if(!pinned(id))return;
+            event.preventDefault();event.stopImmediatePropagation();
+            menu(label,source);
+            const unpin=button('取消固定',flyout,()=>setPin(id,false));
+            unpin.style.cssText='width:100%;text-align:left;min-height:32px;padding-inline:10px';
+        },true);
         pin.setAttribute('aria-label','固定'+label);pin.style.cssText='font-size:12px;min-width:68px;color:var(--b-accent-text)';
         toggles.set(id,pin);
         if(id==='han'||id==='adblock'){
@@ -57,9 +80,11 @@ function smallRail(){
         if(!changed&&Array.isArray(data?.[storeKey])){pins=new Set(data[storeKey]);paint();}
     }).catch(()=>{});
     document.addEventListener('pointerdown',ev=>{
+        if(!flyout.hidden&&!ev.composedPath().includes(flyout))closeMenu();
         if(!panel.hidden&&!ev.composedPath().includes(panel)&&!ev.composedPath().includes(more))show(false);
     },true);
-    document.addEventListener('keydown',ev=>{if(!panel.hidden&&ev.key==='Escape'){show(false);more.focus();}},true);
+    window.addEventListener('blur',()=>{show(false);closeMenu();});
+    document.addEventListener('keydown',ev=>{if(!flyout.hidden&&ev.key==='Escape'){closeMenu();ev.stopImmediatePropagation();return;}if(!panel.hidden&&ev.key==='Escape'){show(false);more.focus();}},true);
 }
 function web(file){
     let s=fs.readFileSync(file,'utf8');

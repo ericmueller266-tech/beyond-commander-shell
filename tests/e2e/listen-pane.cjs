@@ -53,7 +53,16 @@ for (const op of ['listenStatus', 'listenStart', 'listenStop', 'listenCancel', '
   const pin=page.getByRole('button',{name:'固定外观',exact:true});
   await pin.click();
   check(await page.locator('#bt-rail [data-bt-action=appearance]').isVisible(),'外观可固定在侧栏');
+  check(!await pin.isVisible(),'固定后更多中隐藏外观');
+  const pins=page.locator('#bt-more-tools').getByRole('button',{name:/^固定/});
+  for(let i=0;i<16&&await pins.count();i++)await pins.first().click();
+  check(!await more.isVisible(),'全部固定后隐藏更多');
+  await rail.click({button:'right'});
+  await page.locator('#bt-rail-menu').getByText('取消固定').click();
   await more.click();
+  check(await pins.count()===1&&!await rail.isVisible(),'右键取消录音后更多只列录音');
+  await pins.first().click();
+  check(!await more.isVisible(),'全部重新固定后隐藏更多');
   await rail.waitFor({ timeout: 15000 });
   check(true, 'sidebar has the 录音 button');
   await rail.click();
