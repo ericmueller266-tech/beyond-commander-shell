@@ -30,6 +30,568 @@ env:
   PAYLOAD_REF: 954ab0eb14f46b3b1ee066d1cda60ee428f6f799
 
 jobs:
+  signal-compat:
+    runs-on: windows-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      - name: Check signed official Signal on two empty profiles
+        shell: pwsh
+        run: |
+          $base='https://updates.signal.org/desktop/'
+          $meta=(Invoke-WebRequest ($base+'latest.yml')).Content
+          if($meta -is [byte[]]){$meta=[Text.Encoding]::UTF8.GetString($meta)}
+          if($meta -notmatch '(?m)^path:\s*(signal-desktop-win-[\d.]+\.exe)\s*  wizard:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare isolated UI fixture
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force stage | Out-Null
+          Copy-Item app.ico stage/fixture.ico
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./installer/Build-WizardArt.ps1 -Logo ./app.ico
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Host }
+          if (!(Test-Path $iscc)) { throw 'Inno Setup not found' }
+          $ver = (Get-Item $iscc).VersionInfo.ProductVersion
+          Write-Host "Inno Setup $ver"
+          # 中文界面：Inno 自带的 → 官方仓库里和这个版本对应的社区翻译 → 最新的 → 自己写的（常用的那些）→ 只设语言
+          $candidates = @()
+          $bundled = Join-Path (Split-Path $iscc) 'Languages\ChineseSimplified.isl'
+          if (Test-Path $bundled) { $candidates += $bundled }
+          $tag = 'is-' + (($ver -split '[^0-9.]')[0].Trim('.') -replace '\.', '_')
+          foreach ($ref in @($tag, 'main')) {
+            $dst = Join-Path $env:RUNNER_TEMP "chs-$ref.isl"
+            try { Invoke-WebRequest "https://raw.githubusercontent.com/jrsoftware/issrc/$ref/Files/Languages/Unofficial/ChineseSimplified.isl" -OutFile $dst -UseBasicParsing; $candidates += $dst }
+            catch { Write-Warning "no translation at $ref" }
+          }
+          $candidates += (Resolve-Path installer/lang/ChineseSimplified-partial.isl).Path
+          $candidates += (Resolve-Path installer/lang/ChineseSimplified-minimal.isl).Path
+          $env:APP_VERSION = "67.0.${{ github.run_number }}"
+          $env:PAYLOAD_DIR = (Resolve-Path stage).Path
+          $ok = $false
+          foreach ($c in $candidates) {
+            Copy-Item $c installer/ChineseSimplified.isl -Force
+            & $iscc /Qp installer/BeyondCommander.iss | Out-Host
+            if ($LASTEXITCODE -eq 0) { $ok = $true; Write-Host "built with $c"; break }
+            Write-Warning "ISCC failed with $c"
+          }
+          if (-not $ok) { throw 'ISCC failed' }
+      - name: Check interactive setup layout
+        shell: pwsh
+        run: ./installer/Test-Wizard.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wizard-layout
+          path: wizard*.png
+
+  # 真浏览器里的端到端检查：没通过就不编安装包、不发布
+  # - Signal 入口：真的 Signal 连接页 + 指挥舱注入的补丁，要认出浏览器窗口、进到聊天页（build-110 时一直“连不上指挥舱”）
+  # - 工作台显示区：浏览器已经显示出来时，下面不能还垫着“窗口载入中”加载动画（以前点进网页、最小化还原时会闪一下）
+  # - 登录 / 验证页：手机号、验证码框不能被当成“认不出的聊天输入框”锁住；聊天页上认不出的照样锁
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PAYLOAD_REF }}
+          path: payload
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install a browser for the checks
+        run: |
+          npm install --no-save --no-audit --no-fund playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Prepare WhatsApp contact form guards
+        run: node tools/prepare-wa-contacts.cjs payload/resources/app
+      - name: Prepare sidebar and translation toolbox
+        run: node tools/prepare-workspace-ui.cjs app payload/resources/app
+      - name: Check shared translation handling, context and bounded retries
+        run: node --test tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs
+      - name: Build patch inject bundle
+        run: node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Signal entry opens from the workbench
+        run: node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web
+      - name: Open new and stopped bridge accounts from management
+        run: node tests/e2e/signal-account-manager.cjs
+      - name: No loading animation left under a shown browser
+        run: node tests/e2e/host-loading.cjs payload/resources/app/ui
+      # 顶栏时间：每个浏览器分别设置显示哪个时区
+      - name: Top-bar clock per browser
+        run: |
+          node tests/e2e/nav-clock.cjs payload/resources/app/ui
+          node tests/e2e/signal-tab-row.cjs payload/resources/app/ui
+          node tests/e2e/green-mode.cjs payload/resources/app/ui
+          node tests/e2e/translation-select.cjs payload/resources/app
+          node tests/e2e/translation-bottom.cjs payload/resources/app
+          node tests/e2e/composer-less-cover.cjs payload/resources/app
+          node tests/e2e/native-download.cjs payload/resources/app/patch/inject
+          node tests/e2e/pet-actions.cjs payload/resources/app/ui
+          node tests/e2e/listen-pane.cjs payload/resources/app/patch/inject
+          # 回归覆盖网页与 Signal 的快捷键翻译，回车不得发送草稿。
+          node tests/e2e/draft-shortcut.cjs payload/resources/app/patch/inject
+          node tests/e2e/gv-layout.cjs payload/resources/app/patch/inject
+      - name: Test wallpaper, pet, scene switching and theme import/export
+        run: node tests/e2e/personalization.cjs payload/resources/app/ui
+      # 首页「电脑排查」：入口在状态那排；发送前先给用户看报告；结论去掉 Markdown；追问、重试、取消
+      - name: AI computer check entry, preview and follow-up
+        run: node tests/e2e/ai-scan.cjs payload/resources/app/ui
+      # 首页 AdsPower、比特浏览器状态能点：直接填 API Key / 本地接口
+      - name: AdsPower and Bit status chips open their API dialogs
+        run: node tests/e2e/engine-chips.cjs payload/resources/app/ui
+      # 首页「AI 密钥」：收集已有的、添加、修改不回显、删除；电脑排查没密钥时可直接去添加
+      - name: Shared AI keys on the home page
+        run: node tests/e2e/ai-keys.cjs payload/resources/app/ui
+      # 谷歌分身右键「创建桌面快捷方式」（卸载指挥舱后保留资料也能用）
+      - name: Chrome profile desktop shortcut
+        run: node tests/e2e/chrome-shortcut.cjs payload/resources/app/ui
+      # 动态壁纸：导入视频，只在首页播放，切走 / 流畅模式暂停，重开还在
+      - name: Video wallpaper
+        run: node tests/e2e/video-wallpaper.cjs payload/resources/app/ui
+      # 设置界面：左边分类、右边内容、能搜；流畅模式
+      - name: Settings layout and smooth mode
+        run: node tests/e2e/settings-layout.cjs payload/resources/app/ui
+      - name: 18+ media clip trimming
+        run: node tests/e2e/adult-clip.cjs
+      # 同一个网页只跑一份翻译：两个隔离环境都放了翻译脚本时（旧扩展 + 注入），第二份不能再跑（POF 翻译两排、发不出去）
+      - name: One translator per page across isolated worlds
+        run: node tests/e2e/translator-single-instance.cjs payload/resources/app/patch
+      # 登录 / 验证页（WhatsApp 扫码和输入手机号、Messenger 两步验证、Snapchat 验证码…）不能被发送保护锁住；
+      # 聊天页上认不出的输入框照样锁（build-115 时 WhatsApp 手机号打不进去）
+      - name: Login and verification pages are not locked by the send guard
+        run: node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject
+      # 客户跟进防丢：换编号自动合并、同名旧记录提示合并、找回记录（回收站），合并不覆盖
+      - name: Follow-up records are never lost
+        run: |
+          node tests/e2e/crm-store.cjs payload/resources/app/patch
+          node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject
+          node tests/e2e/crm-city.cjs payload/resources/app/patch/inject
+      # 几个聊天页共用翻译设置：别的页面改过同一项时自动合并，不再报「其他页面已修改相同设置」
+      - name: Translation settings merge across pages
+        run: node tests/settings-merge.cjs
+      - name: New WhatsApp message ids (voice transcription, customer number)
+        run: |
+          node tests/e2e/wa-bare-ids.cjs payload/resources/app/patch/inject
+
+      - name: Microsoft translation asks before switching to Google
+        run: |
+          node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject
+          node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject
+
+  # 精简版 FFmpeg（Signal 网页桥转 GIF / MP4、裁剪片段）：在 Linux 上交叉编译成 Windows 程序，编过的按配置缓存起来
+  ffmpeg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: ffmpeg-out
+          key: ffmpeg-${{ hashFiles('tools/ffmpeg/build.sh') }}
+      - name: Build FFmpeg for Windows
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mingw-w64 nasm make
+          ./tools/ffmpeg/build.sh "$PWD/ffmpeg-out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg
+          path: ffmpeg-out
+      # 测试用的真实样本（H.264 MP4、VP9 WebM、动图 GIF），给 Windows 构建机用自带的 FFmpeg 真转一遍
+      - name: Make media samples
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          mkdir -p media-samples
+          ffmpeg -v error -f lavfi -i testsrc2=size=640x360:rate=25 -t 4 -c:v libx264 -profile:v high -pix_fmt yuv420p -movflags +faststart media-samples/sample.mp4
+          ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=25 -t 4 -c:v libvpx-vp9 -b:v 300k media-samples/sample.webm
+          ffmpeg -v error -f lavfi -i testsrc2=size=320x180:rate=10 -t 3 media-samples/sample.gif
+          ls -la media-samples
+      - uses: actions/upload-artifact@v4
+        with:
+          name: media-samples
+          path: media-samples
+
+  build:
+    needs: [e2e, ffmpeg, wizard]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PAYLOAD_REF }}
+          path: payload
+
+      - name: Record source and payload provenance
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sourceSha = (git rev-parse HEAD).Trim()
+          $payloadSha = (git -C payload rev-parse HEAD).Trim()
+          "source=$sourceSha" | Set-Content build-provenance.txt
+          "payload=$payloadSha" | Add-Content build-provenance.txt
+          "run=$env:GITHUB_RUN_NUMBER" | Add-Content build-provenance.txt
+          Get-Content build-provenance.txt
+
+      # R80：补丁由指挥舱直接注入网页：把补丁脚本组装成注入包（装进安装包，指挥舱运行时读取）
+      - name: Prepare WhatsApp contact form guards
+        run: node tools/prepare-wa-contacts.cjs payload/resources/app
+      - name: Prepare sidebar and translation toolbox
+        run: node tools/prepare-workspace-ui.cjs app payload/resources/app
+      - name: Build patch inject bundle
+        run: node tools/build-patch-bundle.cjs payload/resources/app/patch
+
+      - name: Test browser bubble history
+        run: node --test tests/*.cjs
+
+      - name: Test instance handoff
+        shell: pwsh
+        run: ./tests/commander-reopen.ps1
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.408'
+      - name: Check UI integrity and native browser regions
+        run: dotnet run --project tests/devicecheck -c Release
+
+      # 弹窗盖着显示区时，别的程序的浏览器窗口自己冒出来也挡不住弹窗（设置页 / 添加窗口被刚打开的浏览器盖住）
+      - name: Test dialogs stay above browser windows
+        shell: pwsh
+        run: |
+          dotnet build tests/dialogcover/DialogCoverTest.csproj -c Release -o dialogcover-out
+          $p = Start-Process dialogcover-out/DialogCoverTest.exe -PassThru -Wait
+          Get-Content dialogcover-out/dialogcover-result.txt
+          if ($p.ExitCode -ne 0) { throw "dialog cover test failed ($($p.ExitCode))" }
+
+      - name: Test owned pet window, persistence and docked workspaces
+        run: dotnet run --project tests/pet/PetWindowTest.csproj -c Release
+
+      # 本机数据加密（Windows DPAPI）：加密、解密、旧版明文兼容、坏文件拒绝
+      - name: Test unreadable key storage and recovery
+        run: dotnet run --project tests/key-recovery/KeyRecovery.csproj -c Release
+
+      - name: Test local data encryption
+        run: dotnet run --project tests/securefile/SecureFileTest.csproj -c Release
+
+      - name: Test interrupted backups and native homepage startup
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o launch-smoke
+          if ($LASTEXITCODE) { throw 'LaunchSmoke build failed' }
+          New-Item -ItemType Directory -Force launch-smoke/resources/app | Out-Null
+          Copy-Item payload/resources/app/ui launch-smoke/resources/app/ui -Recurse
+          & ./launch-smoke/LaunchSmoke.exe --files
+          if ($LASTEXITCODE) { throw 'Storage regression' }
+          & ./launch-smoke/LaunchSmoke.exe
+          if ($LASTEXITCODE) { throw 'Native homepage regression' }
+
+      # 指挥舱风格的系统弹窗：画成图片上传（看深色 / 浅色效果，不影响编译结果）
+      - name: Render brand dialogs
+        run: dotnet run --project tests/branddialog/BrandDialogShots.csproj -c Release -- "${{ github.workspace }}/brand-dialog-shots"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: brand-dialog-shots
+          path: brand-dialog-shots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # Signal 面板：账号 / 运行记录文件坏了（断电留下全 0 字节等）时能恢复，报错写清是哪个文件。和面板一样用 Windows PowerShell 5.1 跑
+      - name: Test Signal panel file recovery
+        shell: powershell
+        run: ./tests/signal-panel-store.ps1
+      - name: Verify numbered Signal bridge tray icons
+        shell: powershell
+        run: ./tests/signal-tray.ps1
+
+      # 安装包升级时找指挥舱主窗口：标题会变（有未读消息时是“(3) 出海指挥舱”），都要认得；弹窗不能被当成主窗口
+      - name: Test setup finds the commander window
+        shell: powershell
+        run: ./tests/setup-close-title.ps1
+
+      # 「电脑排查」的只读收集脚本在真的 Windows PowerShell 5.1 里能跑完、每段都有
+      - name: AI computer check collector runs on Windows PowerShell
+        shell: powershell
+        run: ./tests/ai-scan-collector.ps1
+
+      # 升级 / 卸载前接管正在运行的 Signal 账号：同时开着两个以上账号、卸载后 Signal 网页端还在跑、卸载时先停掉。
+      # 和安装包一样用 Windows PowerShell 5.1 跑（两个以上账号时出错的就是 5.1 读 JSON 数组的毛病）
+      - name: Test Signal web takeover during setup and uninstall
+        shell: powershell
+        run: ./tests/bridge-upgrade-accounts.ps1
+
+      # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET。
+      # ReadyToRun：编译时就把代码翻成机器码，第一次点某个功能时不用现场编译（第一次右键、第一次打开某个弹窗不再顿一下）
+      - name: Publish
+        run: >
+          dotnet publish BeyondShell.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:PublishReadyToRun=true
+          -p:InformationalVersion=67.0.${{ github.run_number }}
+          -o publish
+
+      - name: Check fixed tab restoration and duplicate URLs
+        shell: pwsh
+        run: ./tests/pin-restore.ps1
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg
+          path: ffmpeg-bin
+      - uses: actions/download-artifact@v4
+        with:
+          name: media-samples
+          path: media-samples
+
+      # 要装的文件：payload 分支（界面、翻译补丁、Signal 网页桥）+ 主程序
+      - name: Stage files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force stage, out | Out-Null
+          Get-ChildItem payload -Force | Where-Object { $_.Name -notin @('.git', 'README-payload.md') } | Copy-Item -Destination stage -Recurse -Force
+          Copy-Item publish/BeyondShell.exe "stage/出海指挥舱.exe"
+          Copy-Item installer/ShortcutAppearance.ps1 stage/Signal-web/ShortcutAppearance.ps1 -Force
+          # 旧版 Electron 留下、C# 版从不加载的文件（只在代码注释里提到）：不装给客户。
+          # 其中 lock-browser-drag.ps1 / launch-hidden.ps1 是现场编译 C#、全局钩子、隐藏启动的 PowerShell，最容易被杀毒软件误报。
+          # main.js 保留：旧的增量更新包靠它核对版本号
+          $legacy = 'app-lock.js','background-saver.js','bit-browser.js','bounded-map.js','caption-pixel-reader.js','chrome-profiles.js','health.js',
+                    'idle-config-save.js','launch-hidden.ps1','lock-browser-drag.ps1','maintenance.js','menu-preload.js','patch-health.js','pinned-tabs.js',
+                    'preload.js','signal-health.js','task-limiter.js','theme-coordinator.js','theme-curtain.js','window-group.js','workspace-tray.js','package.json','node_modules'
+          foreach ($name in $legacy) { $p = Join-Path stage/resources/app $name; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
+          # 手动双击用的旧入口（设置面板里已经能换图标；它还是「隐藏 + 绕过执行策略」的老写法）
+          Remove-Item -LiteralPath 'stage/Signal-web/自定义桌面图标.cmd' -Force -ErrorAction SilentlyContinue
+          ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web
+          powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/signal-node-repair.ps1 stage/Signal-web
+          if ($LASTEXITCODE) { throw "Signal Node recovery tests failed" }
+          node tools/signal-panel-entry.cjs stage/Signal-web
+          # 脚本里现场编译的 C#（Add-Type）提前编译成 DLL：客户电脑上不再调用编译器（杀毒软件很警惕这种写法）
+          powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File tools/Precompile-AddType.ps1 -Files stage/Signal-web/SignalPanel.ps1,stage/Signal-web/ShortcutAppearance.ps1
+          if ($LASTEXITCODE) { throw 'Precompiling Add-Type blocks failed' }
+          # 精简版 FFmpeg：Signal 网页桥在 bundled\media\ffmpeg.exe 找它（转 GIF / MP4、裁剪片段），先确认能用
+          New-Item -ItemType Directory -Force stage/Signal-web/bundled/media | Out-Null
+          Copy-Item ffmpeg-bin/ffmpeg.exe, ffmpeg-bin/ffmpeg-LICENSE.txt stage/Signal-web/bundled/media -Force
+          $encoders = & stage/Signal-web/bundled/media/ffmpeg.exe -hide_banner -encoders 2>&1 | Out-String
+          if ($encoders -notmatch 'h264_mf' -or $encoders -notmatch '\bgif\b') { throw 'Bundled FFmpeg is missing the GIF or H.264 encoder' }
+          # 用自带的 FFmpeg 真转一遍（和 Signal 网页桥发 18 禁动图同一段代码）
+          $probe = Join-Path $env:RUNNER_TEMP 'bridge-probe'
+          Expand-Archive -LiteralPath stage/Signal-web/signalwebapp-main.zip -DestinationPath $probe -Force
+          node tests/win/media-format-real.mjs (Join-Path $probe 'signalwebapp-main') stage/Signal-web/bundled/media media-samples
+          if ($LASTEXITCODE) { throw 'Bundled FFmpeg could not convert the media samples' }
+          $files = Get-ChildItem stage -Recurse -File | Sort-Object FullName
+          $sum = ($files | Measure-Object -Property Length -Sum).Sum
+          $maxBytes = 430MB + (Get-Item stage/Signal-web/bundled/repair/node.bin).Length
+          if ($sum -gt $maxBytes) { throw "Stage exceeds size budget: $sum bytes > $maxBytes bytes" }
+          $files | ForEach-Object { "{0}`t{1}" -f $_.Length, $_.FullName.Substring((Resolve-Path stage).Path.Length + 1) } | Set-Content stage-manifest.txt
+          "stageBytes=$sum" | Add-Content build-provenance.txt
+          Get-Content stage-manifest.txt
+
+      # 标准安装程序（Inno Setup）：向导、卸载、“应用和功能”里能看到
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.22.3'
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./installer/Build-WizardArt.ps1 -Logo ./app.ico
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Host }
+          if (!(Test-Path $iscc)) { throw 'Inno Setup not found' }
+          $ver = (Get-Item $iscc).VersionInfo.ProductVersion
+          Write-Host "Inno Setup $ver"
+          # 中文界面：Inno 自带的 → 官方仓库里和这个版本对应的社区翻译 → 最新的 → 自己写的（常用的那些）→ 只设语言
+          $candidates = @()
+          $bundled = Join-Path (Split-Path $iscc) 'Languages\ChineseSimplified.isl'
+          if (Test-Path $bundled) { $candidates += $bundled }
+          $tag = 'is-' + (($ver -split '[^0-9.]')[0].Trim('.') -replace '\.', '_')
+          foreach ($ref in @($tag, 'main')) {
+            $dst = Join-Path $env:RUNNER_TEMP "chs-$ref.isl"
+            try { Invoke-WebRequest "https://raw.githubusercontent.com/jrsoftware/issrc/$ref/Files/Languages/Unofficial/ChineseSimplified.isl" -OutFile $dst -UseBasicParsing; $candidates += $dst }
+            catch { Write-Warning "no translation at $ref" }
+          }
+          $candidates += (Resolve-Path installer/lang/ChineseSimplified-partial.isl).Path
+          $candidates += (Resolve-Path installer/lang/ChineseSimplified-minimal.isl).Path
+          $env:APP_VERSION = "67.0.${{ github.run_number }}"
+          $env:PAYLOAD_DIR = (Resolve-Path stage).Path
+          $ok = $false
+          foreach ($c in $candidates) {
+            Copy-Item $c installer/ChineseSimplified.isl -Force
+            & $iscc /Qp installer/BeyondCommander.iss | Out-Host
+            if ($LASTEXITCODE -eq 0) { $ok = $true; Write-Host "built with $c"; break }
+            Write-Warning "ISCC failed with $c"
+          }
+          if (-not $ok) { throw 'ISCC failed' }
+          Get-Item out/BeyondCommander-Setup.exe | Format-List Name, Length
+          Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256 | Format-List
+          (Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256).Hash | Set-Content out/installer-sha256.txt
+          $signature = Get-AuthenticodeSignature out/BeyondCommander-Setup.exe
+          "installerAuthenticode=$($signature.Status)" | Add-Content build-provenance.txt
+          Write-Host "Installer Authenticode: $($signature.Status)"
+          Copy-Item build-provenance.txt,stage-manifest.txt out -Force
+
+      # 授权码生成器（你自己用的小工具，和指挥舱共用同一份授权算法）。不含私钥——私钥单独发你，放在它同目录
+      # 发布前读取安装窗口中实际可见的步骤和声明。
+      - name: Smoke test first install as standard user
+        shell: pwsh
+        run: ./installer/Test-FirstInstallRunner.ps1
+
+      - name: Test upgrade with commander and Signal panel running
+        timeout-minutes: 10
+        shell: pwsh
+        run: ./installer/Test-RunningUpgrade.ps1
+
+      - name: Verify visible installer branding and free-use notice
+        timeout-minutes: 6
+        env:
+          WIZARD_ISOLATED: yes
+        shell: pwsh
+        run: ./installer/Test-Wizard.ps1 -InstallOnRunner
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('wizard.png') != ''
+        with:
+          name: installer-window
+          path: wizard*.png
+      - name: Build signer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet run --project tests/license/LicenseCheck.csproj -c Release
+          if ($LASTEXITCODE) { throw 'License upgrade regression' }
+          dotnet publish signer/Signer.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o signer-publish
+          Get-Item signer-publish/BeyondLicenseSigner.exe | Format-List Name, Length
+
+      - name: Save issuer tool separately from the customer installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeyondLicenseSigner-v2
+          path: signer-publish/BeyondLicenseSigner.exe
+          retention-days: 14
+
+      - name: Release
+        if: github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          # GitHub 偶尔会返回 HTTP 500：等一会儿再试，最多 5 次；建了一半的发布先删掉再重来
+          $tag = "build-${{ github.run_number }}"
+          for ($i = 1; $i -le 5; $i++) {
+            gh release create $tag "out/BeyondCommander-Setup.exe#出海指挥舱安装包" "out/installer-sha256.txt#安装包 SHA-256" "out/build-provenance.txt#构建来源" "out/stage-manifest.txt#文件构成清单" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "出海指挥舱 C#版 安装包（第 ${{ github.run_number }} 次编译）" --notes-file dist/release-notes.md --latest
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Write-Host "release attempt $i failed, retrying"
+            gh release delete $tag --repo "${{ github.repository }}" --yes --cleanup-tag 2>$null
+            Start-Sleep -Seconds (20 * $i)
+          }
+          exit 1
+
+      # 发布后比对本机构建产物与 GitHub 返回的安装包摘要。
+      - name: Verify latest release and uploaded installer digest
+        if: github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256).Hash
+          for ($i=0; $i -lt 6; $i++) {
+            $r = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" | ConvertFrom-Json
+            $a = $r.assets | Where-Object name -eq 'BeyondCommander-Setup.exe'
+            if ($r.tag_name -eq "build-$env:GITHUB_RUN_NUMBER" -and !$r.prerelease -and !$r.draft -and $a.digest -eq "sha256:$hash") {
+              Write-Host "Verified $($a.browser_download_url) $($a.size) $hash"
+              exit 0
+            }
+            Start-Sleep -Seconds 5
+          }
+          throw "Could not verify the published installer"
+
+      # 同一个安装包再发到公开的下载仓库（只放安装包和 SHA-256，不放构建来源和文件清单），客户从那里下载。
+      # 需要在本仓库的 Actions secrets 里放 RELEASES_TOKEN（只对 beyond-commander-releases 有 Contents 读写权限的令牌）；没放就跳过。
+      - name: Publish to public download repo
+        if: github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]')
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          DOWNLOAD_REPO: ericmueller266-tech/beyond-commander-releases
+        shell: pwsh
+        run: |
+          if (-not $env:GH_TOKEN) { Write-Host 'RELEASES_TOKEN not set; skipping the public download repo'; exit 0 }
+          $tag = "build-${{ github.run_number }}"
+          $notes = "出海指挥舱 $tag`n`n下载 BeyondCommander-Setup.exe，双击安装。安装包 SHA-256 见 installer-sha256.txt。"
+          for ($i = 1; $i -le 5; $i++) {
+            gh release create $tag "out/BeyondCommander-Setup.exe#出海指挥舱安装包" "out/installer-sha256.txt#安装包 SHA-256" --repo $env:DOWNLOAD_REPO --title "出海指挥舱 $tag" --notes $notes --latest
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Write-Host "download repo release attempt $i failed, retrying"
+            gh release delete $tag --repo $env:DOWNLOAD_REPO --yes --cleanup-tag 2>$null
+            Start-Sleep -Seconds (20 * $i)
+          }
+          exit 1
+
+      - name: Test build for review
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "test-pr${{ github.event.pull_request.number }}-${{ github.run_number }}"
+          $notes = "测试版：PR #${{ github.event.pull_request.number }}（${{ github.head_ref }}），还没有通过代码审查，只供试用，不是正式版。源代码 ${{ github.event.pull_request.head.sha }}，补丁 ${{ env.PAYLOAD_REF }}。"
+          for ($i = 1; $i -le 5; $i++) {
+            gh release create $tag "out/BeyondCommander-Setup.exe#出海指挥舱安装包（测试版）" "out/installer-sha256.txt#安装包 SHA-256" "out/build-provenance.txt#构建来源" --repo "${{ github.repository }}" --target "${{ github.event.pull_request.head.sha }}" --prerelease --title "测试版 · PR #${{ github.event.pull_request.number }}（未审查）" --notes $notes
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Write-Host "test release attempt $i failed, retrying"
+            gh release delete $tag --repo "${{ github.repository }}" --yes --cleanup-tag 2>$null
+            Start-Sleep -Seconds (20 * $i)
+          }
+          exit 1
+
+      # 发布失败时才留一份在 Actions 里（3 天），免得白编
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: BeyondCommander-Setup
+          path: out/BeyondCommander-Setup.exe
+          retention-days: 3
+          if-no-files-found: ignore
+
+){throw "missing Signal path"}
+          $name=$Matches[1]
+          Write-Host $name
+          Invoke-WebRequest ($base+$name) -OutFile setup.exe
+          $sig=Get-AuthenticodeSignature .\setup.exe
+          if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike '*Signal Messenger*'){throw 'publisher'}
+          Start-Process .\setup.exe -ArgumentList '/S' -WindowStyle Hidden -Wait
+          $env:CLIENT="$env:LOCALAPPDATA\Programs\signal-desktop\Signal.exe"
+          if(!(Test-Path $env:CLIENT)){throw 'not installed'}
+          @'
+          const fs=require('fs'),path=require('path');
+          for(let i=0;i<2;i++){
+            const dir=path.join(process.env.RUNNER_TEMP,'empty-signal-'+i);
+            const child=require('child_process').spawn(process.env.CLIENT,['--user-data-dir='+dir,'--remote-debugging-pipe','--start-in-tray'],{windowsHide:true,stdio:['ignore','ignore','ignore','pipe','pipe']});
+            child.on('exit',c=>console.log('exit',i,c));
+            child.stdio[3].on('error',e=>console.log(e.code));
+            child.stdio[4].on('data',b=>console.log('pipe reply',i,b.length));
+            setTimeout(()=>child.stdio[3].write(JSON.stringify({id:1,method:'Browser.getVersion'})+'\0'),6000);
+            setTimeout(()=>{console.log('profile',i,fs.existsSync(dir)&&fs.readdirSync(dir).length,child.exitCode);child.kill()},15000);
+          }
+          setTimeout(()=>process.exit(),16500)
+          '@ | node
   wizard:
     runs-on: windows-latest
     timeout-minutes: 10
