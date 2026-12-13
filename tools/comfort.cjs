@@ -33,7 +33,12 @@ module.exports=(ui,web)=>{
   ["quiet,behavior,id);","quiet,behavior,p.petImage&&!p.petSkin?'legacy-photo':id);"]
  ]);
  change(web,[
-  ["const EXTRA_TEXT = 'gv-text-message-item .text,","const EXTRA_TEXT = 'gv-message-list gv-message-item .message-row .subject-content-container.bubble,gv-text-message-item .text,"],
+  ["const EXTRA_TEXT = 'gv-text-message-item .text,",`if(location.hostname==='voice.google.com'&&!document.getElementById('bt-gv-room')){
+        const style=document.createElement('style');style.id='bt-gv-room';
+        style.textContent='.content-container:has(> gv-threads-view gv-message-entry) > gv-call-sidebar:has(> .root:only-child > gv-in-call:only-child > gv-make-call-panel:only-child):not(:focus-within){display:none!important}';
+        (document.head||document.documentElement).appendChild(style);
+    }
+    const EXTRA_TEXT = 'gv-message-list gv-message-item .message-row .subject-content-container.bubble,gv-text-message-item .text,`],
   ["const row=el.closest('gv-text-message-item,gv-message-item');",`const row=el.closest('gv-text-message-item,gv-message-item');
                 const bubble=el.closest('gv-message-list gv-message-item .message-row .subject-content-container.bubble');
                 if(bubble && bubble.querySelector('gv-annotation.content') && bubble!==el)return false;

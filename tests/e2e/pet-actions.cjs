@@ -1,6 +1,14 @@
 // 桌宠包（pet.json）自带的动作和右键菜单：导入、在个性化里改、保存后交给桌宠窗口
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {chromium}=require('playwright');
+// Poll from Node so the settings page keeps script-src 'self' even on older Playwright.
+async function until(page, predicate, arg){
+  const end=Date.now()+8000;
+  while(!await page.evaluate(predicate,arg)){
+    if(Date.now()>end)throw Error('Timed out: '+predicate.toString());
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
+}
 const ui=path.resolve(process.argv[2]);
 (async()=>{
   const browser=await chromium.launch({headless:true});
@@ -27,7 +35,7 @@ const ui=path.resolve(process.argv[2]);
     assert.equal(await page.evaluate(()=>document.documentElement.hasAttribute('data-smooth')),true);
     await page.getByLabel('性能模式',{exact:true}).selectOption('balanced');
     await page.getByRole('button',{name:'修复布局并复检'}).click();
-    await page.waitForFunction(()=>window.localCalls.includes('repairLocal'));
+    await until(page,()=>window.localCalls.includes('repairLocal'));
     await page.locator('#btnSettings').evaluate(n=>n.click());
     await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
     await page.getByLabel('显示桌宠').check();
@@ -110,7 +118,7 @@ const ui=path.resolve(process.argv[2]);
     const img=await page.evaluate(()=>{const c=document.createElement('canvas');c.getContext('2d').fillRect(0,0,150,150);return c.toDataURL().split(',')[1];});
     for(const n of [2,3]){
       await page.getByLabel('第 '+n+' 阶段 图片').setInputFiles({name:'look.png',mimeType:'image/png',buffer:Buffer.from(img,'base64')});
-      await page.waitForFunction(i=>!document.querySelectorAll('.pet-growth canvas')[i].hidden&&Array.from(document.querySelectorAll('.pet-growth button')).filter(b=>b.textContent==='恢复默认形象')[i].disabled===false,n-2);
+      await until(page,i=>!document.querySelectorAll('.pet-growth canvas')[i].hidden&&Array.from(document.querySelectorAll('.pet-growth button')).filter(b=>b.textContent==='恢复默认形象')[i].disabled===false,n-2);
     }
     const [download]=await Promise.all([
       page.waitForEvent('download'),page.getByRole('button',{name:'导出桌宠和动作'}).click()

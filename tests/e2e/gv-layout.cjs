@@ -35,6 +35,21 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  assert.deepEqual(requests.flatMap(x=>JSON.parse(x)).sort(),['Meet me at the cafe','Okay','We made it over to text']);
  assert.equal(await page.locator('gv-message-item .outgoing .ct-row').count(),2);
  assert.equal(await page.locator('gv-message-entry textarea').inputValue(),'');
+ await page.evaluate(()=>{
+   const outer=document.createElement('div');outer.className='content-container';
+   outer.innerHTML='<gv-threads-view><gv-message-entry></gv-message-entry></gv-threads-view><gv-call-sidebar><div class="root"><gv-in-call><gv-make-call-panel>dial</gv-make-call-panel></gv-in-call></div></gv-call-sidebar><mat-nav-list><div class="navListItemWrapper"><a class="navListItem" href="/u/0/messages"></a></div><div class="navListItemWrapper"><a class="navListItem" href="/u/0/voicemail"></a><div class="navItemBadge"><span class="mat-badge-content mat-badge-active">7</span></div></div></mat-nav-list>';
+   document.body.append(outer);
+ });
+ const dial=page.locator('gv-call-sidebar');
+ assert.equal(await dial.isVisible(),false);
+ await page.locator('gv-in-call').evaluate(n=>n.append(document.createElement('gv-active-call')));
+ assert.equal(await dial.isVisible(),true);
+ await page.locator('gv-active-call,.content-container gv-message-entry').evaluateAll(ns=>ns.forEach(n=>n.remove()));
+ assert.equal(await dial.isVisible(),true);
+ const code=require('fs').readFileSync(require('path').join(__dirname,'../../src/Core/Core.H_Ads.cs'),'utf8').split('const string VoiceUnread = """')[1].split('"""')[0];
+ assert.equal(await page.evaluate(code),0);
+ await page.locator('.navListItemWrapper').first().evaluate(n=>n.insertAdjacentHTML('beforeend','<div class="navItemBadge"><span class="mat-badge-content mat-badge-active">3</span></div>'));
+ assert.equal(await page.evaluate(code),3);
  assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

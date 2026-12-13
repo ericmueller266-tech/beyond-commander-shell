@@ -207,10 +207,29 @@ internal static partial class Core
     // 聊天网站都会把未读数写进网页标题，例如 “(3) WhatsApp”。每 3 秒读一遍每个窗口里所有网页的标题
     static int titleCount(string title)
     {
+        if (Regex.IsMatch(title ?? "", @"^\s*\(\d{3}\)\s*\d{3}[-.\s]?\d{4}\b")) return 0;
         var m = Regex.Match(title ?? "", @"^\s*[(\[]\s*(\d{1,3})\+?\s*[)\]]");
         if (m.Success) return int.Parse(m.Groups[1].Value);
         return Regex.IsMatch(title ?? "", @"^\s*[(\[]\s*[•●]\s*[)\]]") ? 1 : 0;
     }
+
+    // Only the Messages navigation badge. Never visit threads or count voicemail.
+    const string VoiceUnread = """
+        (() => {
+          if(location.hostname!=='voice.google.com')return null;
+          let count=null;
+          for(const a of document.querySelectorAll('mat-nav-list .navListItemWrapper > a.navListItem')){
+            const path=(a.getAttribute('href')||'').split(/[?#]/)[0];
+            const label=a.querySelector('.navItemLabel')?.textContent.trim()||'';
+            if(!/(?:^|\/)messages\/?$/.test(path)&&!(/^(messages|短信|消息|信息|簡訊|訊息|mensajes)$/i.test(label)))continue;
+            const badge=a.parentElement.querySelector('.navItemBadge:not(.mat-badge-hidden) .mat-badge-content.mat-badge-active');
+            const val=badge?.textContent.trim()||'';
+            if(/^\d{1,5}\+?$/.test(val))count=Math.max(count||0,parseInt(val,10));
+            else if(!val)count=count??0;
+          }
+          return count;
+        })()
+        """;
 
     const string SignalUnread = """
         (() => {
@@ -244,7 +263,8 @@ internal static partial class Core
             int count = titleCount(J.S(page, "title"));
             if (connection != null && Uri.TryCreate(J.S(page, "url"), UriKind.Absolute, out var url))
             {
-                string probe = url.Scheme == "https" && url.Host == "web.whatsapp.com" ? WhatsAppUnread :
+                string probe = url.Scheme == "https" && url.Host == "voice.google.com" ? VoiceUnread :
+                    url.Scheme == "https" && url.Host == "web.whatsapp.com" ? WhatsAppUnread :
                     url.Scheme == "http" && url.Host == "127.0.0.1" && url.AbsolutePath == "/" ? SignalUnread : null;
                 if (probe != null && (probe == SignalUnread || count == 0))
                 {
