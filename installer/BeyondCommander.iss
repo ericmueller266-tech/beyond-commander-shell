@@ -26,7 +26,6 @@ AppPublisher=Beyond
 VersionInfoVersion={#AppVersion}
 VersionInfoProductName={#AppName}
 VersionInfoDescription={#AppName} 安装程序
-VersionInfoCopyright=© 超越3。免费使用。未经授权不得破解、修改或二次分发。官方发布与校验 https://github.com/ericmueller266-tech/beyond-commander-releases
 DefaultDirName={localappdata}\Programs\BeyondCommander
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes

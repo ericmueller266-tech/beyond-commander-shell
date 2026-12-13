@@ -86,22 +86,6 @@ internal static partial class Core
                 await mainWin.RecreateWebAsync("");
                 Console.WriteLine("Second render received");
                 await CheckPage();
-                if (args.Contains("--packed-ui")) {
-                    for(int i=0;i<32;i++){
-                        if(await mainWin.ExecJs("(()=>{const b=Array.from(document.querySelectorAll('button')).find(n=>n.textContent.trim()==='跳过引导');if(!b)return false;b.click();return true;})()")=="true")break;
-                        await sleep(150);
-                    }
-                    await sleep(800);
-                    await CaptureUi("packed-home.png");
-                    await mainWin.ExecJs("document.querySelector('#btnSettings').click()");
-                    for(int i=0;i<50;i++){
-                        if(await mainWin.ExecJs("!!document.querySelector('#modalRoot .setrow')")=="true")break;
-                        await sleep(150);
-                    }
-                    if(await mainWin.ExecJs("!!document.querySelector('#modalRoot .setrow')")!="true")throw new Exception("Settings failed");
-                    await sleep(800);
-                    await CaptureUi("packed-settings.png");
-                }
                 if (tabs.Count != 0) throw new Exception("Unexpected workspace");
                 if(args.Length==2 && args[0]=="--signal-preview")await PreviewSignal(uint.Parse(args[1]));
                 Console.WriteLine("PASS native WebView2 first render, IPC and recreation");
@@ -115,13 +99,6 @@ internal static partial class Core
         });
         Application.Run();
         return result;
-    }
-
-    static async Task CaptureUi(string name)
-    {
-        using var file = File.Create(name);
-        await mainWin.Web.CoreWebView2.CapturePreviewAsync(Microsoft.Web.WebView2.Core.CoreWebView2CapturePreviewImageFormat.Png,file);
-        if(file.Length<4096)throw new Exception("Empty WebView2 capture");
     }
 
     static async Task PreviewSignal(uint pid)

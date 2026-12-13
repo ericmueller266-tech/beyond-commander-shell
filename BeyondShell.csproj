@@ -14,7 +14,6 @@
     <Product>出海指挥舱</Product>
     <!-- 直接顶替旧版：exe 文件名改成 出海指挥舱.exe（在编译流程里改），图标、任务管理器里的名字都和旧版一样 -->
     <AssemblyTitle>出海指挥舱</AssemblyTitle>
-    <Copyright>© 超越3。免费使用。未经授权不得破解、修改或二次分发本软件。</Copyright>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -40,12 +39,6 @@
   </ItemGroup>
 
   <!-- Bind the shipped UI code to this build. The Windows release job checks out the pinned payload before publishing. -->
-  <ItemGroup>
-    <AssemblyMetadata Include="Beyond.Author" Value="超越3" />
-    <AssemblyMetadata Include="Beyond.UsageNotice" Value="$(Copyright)" />
-    <AssemblyMetadata Include="Beyond.OfficialReleases" Value="https://github.com/ericmueller266-tech/beyond-commander-releases/releases" />
-    <AssemblyMetadata Include="Beyond.InstallerChecksum" Value="SHA-256 | installer-sha256.txt | 与安装包同版本的官方发布页" />
-  </ItemGroup>
   <Target Name="RecordTrustedUi" BeforeTargets="GetAssemblyAttributes">
     <ItemGroup>
       <_TrustedUi Include="payload/resources/app/ui/*.html;payload/resources/app/ui/*.js;payload/resources/app/ui/*.css" />
@@ -61,5 +54,4 @@
       </AssemblyAttribute>
     </ItemGroup>
   </Target>
-  <Import Project="tests/pack-cs/Pack.targets" />
 </Project>

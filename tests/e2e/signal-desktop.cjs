@@ -3,7 +3,7 @@ const {chromium}=require('playwright');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'desktop-signal-'));
 const src=path.resolve(process.argv[2]);
 // Observe copy data without writing to the system clipboard.
-const fixture='DataTransfer.prototype.setData=function(type,text){if(type==="text/plain")globalThis.__copiedDemo=text};\n'+fs.readFileSync(path.join(src,'signal-desktop.js'),'utf8');
+const fixture=fs.readFileSync(path.join(src,'signal-desktop.js'),'utf8').replace("e.clipboardData.setData('text/plain',lines.join","globalThis.__copiedDemo=(0,lines.join");
 fs.writeFileSync(path.join(dir,'bundle-isolated.js'),fixture);
 fs.writeFileSync(path.join(dir,'bundle-main.js'),'');
 process.argv[2]=dir;
