@@ -28,7 +28,7 @@ const {attach}=require('./inject-host.cjs');
   assert.equal(await page.locator('#two').evaluate(voiceBody),'See\nmy photo');
   console.log('PASS composition and Google Voice text with media');
   // 用实际生成的消息判断函数覆盖二次过滤，并在 Chromium 中触发完整的输入法事件序列。
-  const app=require('node:path').resolve(process.argv[2]||'payload/resources/app/patch');
+  const app=require('node:path').resolve(process.argv[2],'..');
   const translated=fs.readFileSync(app+'/contentscript/wbx-translate.js','utf8');
   const runtime=fs.readFileSync(app+'/inject/bt-runtime.js','utf8');
   const gv=await browser.newPage();
@@ -59,18 +59,24 @@ const {attach}=require('./inject-host.cjs');
   await gv.close();
   assert(!runtime.includes('正在加速下载'));
   const downloads=[];
-  await page.route('https://files.test/**',route=>{
-    const req=route.request();
-    if(req.url()==='https://files.test/')return route.fulfill({contentType:'text/html',body:'<a download href="/archive.zip">download</a>'});
-    downloads.push([req.method(),req.headers().range||'',req.url()]);
-    return route.fulfill({headers:{'content-disposition':'attachment; filename=archive.zip'},contentType:'application/zip',body:'native download'});
+  const server=require('node:http').createServer((req,res)=>{
+    if(req.url==='/archive.zip'){
+      downloads.push([req.method,req.headers.range||'',req.url]);
+      res.writeHead(200,{'Content-Disposition':'attachment; filename=archive.zip','Content-Type':'application/zip'});
+      res.end('native download');
+    }else{
+      res.writeHead(200,{'Content-Type':'text/html'});res.end('<a download href="/archive.zip">download</a>');
+    }
   });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try{
   await attach(await page.context().newCDPSession(page),[]);
-  await page.goto('https://files.test/');
+  await page.goto('http://127.0.0.1:'+server.address().port+'/');
   const [download]=await Promise.all([page.waitForEvent('download',{timeout:6000}),page.locator('a').click()]);
   assert.equal(download.suggestedFilename(),'archive.zip');
   assert.equal(fs.readFileSync(await download.path(),'utf8'),'native download');
-  assert.deepEqual(downloads,[['GET','','https://files.test/archive.zip']]);
+  assert.deepEqual(downloads,[['GET','','/archive.zip']]);
   console.log('PASS native browser download with injected patch, no extra requests');
+  }finally{server.close();}
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -123,7 +123,7 @@ jobs:
           node tests/e2e/translation-select.cjs payload/resources/app
           node tests/e2e/translation-bottom.cjs payload/resources/app
           node tests/e2e/composer-less-cover.cjs payload/resources/app
-          node tests/e2e/parallel-download.cjs
+          node tests/e2e/native-download.cjs payload/resources/app/patch/inject
           node tests/e2e/pet-actions.cjs payload/resources/app/ui
           node tests/e2e/listen-pane.cjs payload/resources/app/patch/inject
           # 回归覆盖网页与 Signal 的快捷键翻译，回车不得发送草稿。
