@@ -11,7 +11,7 @@ hooks.fetch=async d=>{
  return {status:502,url:d.url,headers:{},body:''};
 };
 const row=(kind,msg)=>`<li><gv-message-item class="end-of-cluster gv-animations da ng-star-inserted"><div class="full-container end-of-cluster has-status ${kind} start-of-cluster"><div class="container"><div class="status timestamp visible">18:46</div><div class="cdk-visually-hidden">Your message, hidden label</div><div class="message-row ${kind}"><div class="bubble-container"><div class="subject-content-container bubble"><div dir="auto" class="ng-star-inserted"><gv-annotation class="content">${msg}</gv-annotation></div></div></div><div class="options-button-container"><button>Options</button></div></div></div></div></gv-message-item></li>`;
-const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-message-entry,gv-message-item,gv-thread-details-pane-content{display:block} .messaging-view{display:flex}.threads{width:300px}.thread-detail-container{width:480px}.message-row{display:flex}.outgoing.message-row{justify-content:flex-end}.bubble{background:#cee3ff;padding:12px;border-radius:19px;max-width:280px}.cdk-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}textarea{width:180px}.outgoing gv-annotation{display:contents}li{list-style:none}</style>
+const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-message-entry,gv-message-item,gv-thread-details-pane-content{display:block} .messaging-view{display:flex}.threads{width:300px}.thread-detail-container{flex:1;min-width:0}.list{box-sizing:border-box;max-width:480px;margin:auto}.message-row.outgoing{flex-direction:row-reverse;justify-content:start!important}.message-row{display:flex}.outgoing.message-row{justify-content:flex-end}.bubble{background:#cee3ff;padding:12px;border-radius:19px;max-width:280px}.cdk-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}textarea{width:180px}.outgoing gv-annotation{display:contents}li{list-style:none}</style>
 <div role="main" class="messaging-view"><div class="threads"><gv-thread-list><gv-thread-list-item>Never translate sidebar</gv-thread-list-item></gv-thread-list></div>
 <div class="thread-detail-container"><gv-thread-details><mat-drawer-content class="mat-drawer-content main" role="region"><gv-thread-details-pane-content class="content"><div class="container"><gv-message-list><section role="region"><div class="messages-container"><ul class="list">${row('outgoing','We made it over to text')}${row('incoming','Meet me at the cafe')}${row('outgoing','Okay')}</ul></div></section></gv-message-list></div></gv-thread-details-pane-content>
 <div class="message-entry-container"><gv-message-entry><div class="message-input-container"><div class="input-and-actions-row"><textarea class="cdk-textarea-autosize message-input" placeholder="短信"></textarea><gv-message-actions><button>Photo</button></gv-message-actions></div></div></gv-message-entry></div></mat-drawer-content></gv-thread-details></div><aside><input placeholder="Enter number"></aside></div>`;
@@ -61,6 +61,37 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  console.log('GV dynamic rows',more);
  assert.deepEqual(more,[1,1,1,0,0]);
  assert.equal(requests.length,6);
+ const grip=page.locator('[data-bt-gv-grip]');
+ const width=async sel=>Math.round((await page.locator(sel).first().boundingBox()).width);
+ await grip.waitFor({state:'visible',timeout:5000});
+ assert.equal(await width('.threads'),300);
+ assert(await width('ul.list')>700);
+ const box=await grip.boundingBox();
+ await page.mouse.move(box.x+3,box.y+10);await page.mouse.down();
+ await page.mouse.move(box.x+103,box.y+10,{steps:4});await page.mouse.up();
+ assert.equal(await width('.threads'),400);
+ await page.evaluate(()=>document.querySelector('.message-row.incoming .bubble').style.width='1200px');
+ assert(await width('.message-row.incoming .bubble')<=await width('.message-row.incoming')*.65+1);
+ await page.setViewportSize({width:800,height:850});
+ await page.waitForFunction(()=>document.querySelector('.threads').offsetWidth<400);
+ await page.setViewportSize({width:1350,height:930});
+ await page.waitForFunction(()=>document.querySelector('.threads').offsetWidth===400);
+ await page.evaluate(()=>history.pushState({},'', '/u/0/calls'));
+ await grip.waitFor({state:'detached',timeout:4000});
+ assert.equal(await width('ul.list'),480);
+ await page.evaluate(()=>history.pushState({},'', '/u/0/messages?itemId=other'));
+ await grip.waitFor({state:'visible',timeout:4000});
+ assert.equal(await width('.threads'),400);
+ await page.reload();
+ await grip.waitFor({state:'visible',timeout:5000});
+ assert.equal(await width('.threads'),400);
+ await page.evaluate(()=>document.documentElement.style.zoom='0.8');
+ await page.waitForTimeout(180);
+ assert(Math.abs(await width('.threads')-320)<=1);
+ await page.evaluate(()=>document.documentElement.style.zoom='1');
+ await grip.dblclick();
+ assert.equal(await width('.threads'),300);
+ assert.equal(await page.locator('gv-message-entry textarea').inputValue(),'');
  assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

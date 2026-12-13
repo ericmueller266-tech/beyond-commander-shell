@@ -38,6 +38,7 @@ module.exports=(ui,web)=>{
         const style=document.createElement('style');style.id='bt-gv-room';
         style.textContent='.content-container:has(> gv-threads-view gv-message-entry) > gv-call-sidebar:has(> .root:only-child > gv-in-call:only-child > gv-make-call-panel:only-child):not(:focus-within){display:none!important}';
         (document.head||document.documentElement).appendChild(style);
+        ${asset('gv-layout')}
     }
     const EXTRA_TEXT = 'gv-message-list gv-message-item .message-row .subject-content-container.bubble,gv-text-message-item .text,`],
   ["const row=el.closest('gv-text-message-item,gv-message-item');",`const row=el.closest('gv-text-message-item,gv-message-item');
