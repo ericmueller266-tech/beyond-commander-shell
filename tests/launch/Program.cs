@@ -68,6 +68,8 @@ internal static partial class Core
         if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||pid==0||
            !string.Equals(W.ProcessImage(pid),Environment.GetEnvironmentVariable("CLIENT"),StringComparison.OrdinalIgnoreCase)||
            !W.CommandLineOf(pid).Contains("test-signal-0"))throw new Exception("Expected disposable Signal client");
+        await mainWin.Web.CoreWebView2.ExecuteScriptAsync("Array.from(document.querySelectorAll('button')).find(n=>n.textContent.trim()==='跳过引导')?.click()");
+        await sleep(700);
         mainWin.Bounds=new Rectangle(0,0,1280,800);
         await sleep(900);
         var hwnd=win32.mainWindowOf(pid,true);
@@ -79,6 +81,7 @@ internal static partial class Core
         try{
             await sleep(2200);
             var h=measureTopH(tab);
+            Console.WriteLine($"Frame initial native top {h}, overlay={overlay}, deferred={tab.deferred}");
             if(h>0){tab.topH=h;tab.clipKey="";scheduleLayout();}
             await sleep(1600);
             Console.WriteLine($"Frame {tab.clipKey} parent={W.GetParent(hwnd)==hostHwnd} shown={W.IsWindowVisible(hwnd)}");
@@ -89,6 +92,7 @@ internal static partial class Core
                 finally{g.ReleaseHdc(dc);}
             }
             shot.Save("signal-preview.jpg",System.Drawing.Imaging.ImageFormat.Jpeg);
+            if(!W.IsWindowVisible(hwnd)||W.GetParent(hwnd)!=hostHwnd||!hasRgn(hwnd))throw new Exception("Expected visible clipped window");
         }finally{await SdRelease(tab,false);}
     }
 
