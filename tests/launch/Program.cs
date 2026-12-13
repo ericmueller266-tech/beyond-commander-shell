@@ -76,15 +76,20 @@ internal static partial class Core
         initWindowGroup();
         mainWin.Bounds=new Rectangle(0,0,1280,800);
         await sleep(900);
+        var orig=win32.mainWindowOf(pid,true);
+            using var wake=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.GetEnvironmentVariable("CLIENT")){UseShellExecute=false,ArgumentList={"--user-data-dir="+Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"),"test-signal-0")}});
+
+        await sleep(2600);
         var hwnd=win32.mainWindowOf(pid,true);
+        Console.WriteLine($"Frame orig {orig} current {hwnd} style={W.Style(hwnd):X} top={measureTopH(new Tab{hwnd=hwnd})}");
         if(hwnd==0)throw new Exception("Signal window missing");
         var key=SdPrefix+"Account1-preview";
         config.extra["signalDesktopProfiles"]=new JsonObject{[key]="Account1"};
-        addTab(new Tab{key=key,type=SdType,name="信号桌面端 · Account1",pid=pid},hwnd);
+        try{addTab(new Tab{key=key,type=SdType,name="信号桌面端 · Account1",pid=pid},hwnd);}
+        catch{Console.WriteLine($"Frame failed: style={W.Style(hwnd):X} parent={W.GetParent(hwnd)} host={hostHwnd}");throw;}
         var tab=tabs.Single(t=>t.key==key);
         try{
             await sleep(1400);
-            using var wake=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.GetEnvironmentVariable("CLIENT")){UseShellExecute=false,ArgumentList={"--user-data-dir="+Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"),"test-signal-0")}});
             await sleep(3100);
             var h=measureTopH(tab);
             Console.WriteLine($"Frame initial native top {h}, overlay={overlay}, deferred={tab.deferred}");

@@ -75,11 +75,12 @@ async function check(i){
    const view=()=>run('[document.visibilityState,innerWidth,innerHeight,document.querySelector("#app")?.childElementCount,document.body.innerText.length,document.querySelectorAll("body > *:not([data-tr-owned])").length]');
    const describe=()=>run(`Array.from(document.body.children).map(n=>[n.tagName,n.id,n.className,n.childElementCount,n.getBoundingClientRect().height,getComputedStyle(n).visibility]).concat([['rail',document.querySelector('#bt-rail')?.getBoundingClientRect().width]])`);
    console.log('before embed',await view(),JSON.stringify(await describe()));
+   const trace=setInterval(async()=>console.log('frame view',await view(),await run("document.querySelector('#app-container')?.firstElementChild?.className")),1500);
    const timer=setInterval(()=>run('__sdGate.beat()').catch(()=>{}),1000);
    try{
      const host=spawn('launch-smoke/LaunchSmoke.exe',['--signal-preview',String(child.pid)],{stdio:'inherit',windowsHide:true});
      await new Promise((resolve,reject)=>{host.on('error',reject);host.on('exit',code=>code===0?resolve():reject(Error('native preview '+code)))});
-   }finally{clearInterval(timer);}
+   }finally{clearInterval(trace);clearInterval(timer);}
    console.log('after release',await view());
  }
  await run('__sdGate.stop()');console.log('released',i);
