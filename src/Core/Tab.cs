@@ -130,7 +130,17 @@ internal sealed class Tab
     public string navSig;
     public JsonNode navHistory;
     public Dictionary<string, Task<object>> openingPins;
-    public HashSet<string> boundPins;
+    Cdp pinConnection;
+    HashSet<string> boundPins = new();
+    public HashSet<string> PinBindings(Cdp connection)
+    {
+        if (!ReferenceEquals(pinConnection, connection))
+        {
+            pinConnection = connection;
+            boundPins.Clear();
+        }
+        return boundPins;
+    }
 
     // ---- 其它
     public long unreadRevision;

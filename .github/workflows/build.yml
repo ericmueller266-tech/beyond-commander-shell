@@ -282,6 +282,10 @@ jobs:
           -p:InformationalVersion=67.0.${{ github.run_number }}
           -o publish
 
+      - name: Check fixed tab restoration and duplicate URLs
+        shell: pwsh
+        run: ./tests/pin-restore.ps1
+
       - uses: actions/download-artifact@v4
         with:
           name: ffmpeg

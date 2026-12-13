@@ -391,9 +391,10 @@ internal static partial class Core
             navIcons.TryGetValue(iconHost(url), out var ic);
             return new JsonObject { ["id"] = J.S(x, "targetId"), ["title"] = Js.Slice(navTitle(x), 0, 200), ["url"] = url.Length <= 16000 ? url : "", ["icon"] = ic.d ?? "" };
         }).ToList();
+        if (conn != navConn(t) || revision != t.navRevision) return null;
         t.navPages = rows;
         config.pinnedTabs.TryGetValue(t.key ?? "", out var pins);
-        var displayTabs = pins != null && pins.Count > 0 ? PinnedTabs.Compose(pins, rows, saveNav, t.boundPins ??= new HashSet<string>()) : rows;
+        var displayTabs = pins != null && pins.Count > 0 ? PinnedTabs.Compose(pins, rows, saveNav, t.PinBindings(conn)) : rows;
         return new JsonObject
         {
             ["tabId"] = t.id, ["supported"] = true, ["nativeBar"] = t.nativeBar, ["hidden"] = topInset(t) > 0, ["active"] = active,
@@ -553,25 +554,29 @@ internal static partial class Core
         t.openingPins ??= new Dictionary<string, Task<object>>();
         if (t.openingPins.TryGetValue(id, out var running)) return running;
         long epoch = selectionEpoch;
-        bool chosen() => activeTab() == t && selectionEpoch == epoch && config.pinnedTabs.TryGetValue(t.key, out var l) && l.Any(p => p.id == id);
+        bool chosen() => conn == navConn(t) && activeTab() == t && selectionEpoch == epoch && config.pinnedTabs.TryGetValue(t.key, out var l) && l.Any(p => p.id == id);
         var job = Run();
         t.openingPins[id] = job;
         job.ContinueWith(_ => t.openingPins.Remove(id), Js.UiSched);
         return job;
         async Task<object> Run()
         {
-            var pages = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos")).Where(navPage).ToList();
-            if (!chosen()) return false;
-            string target = pages.FirstOrDefault(p => J.S(p, "targetId") == pin.target) is JsonNode hit ? J.S(hit, "targetId") : null;
-            if (target == null)
+            string target = null;
+            // 启动时浏览器可能比顶栏晚恢复页面。只在未绑定的固定页首次点击时短暂复查。
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                // 上次顶栏刷新之后浏览器可能又恢复了标签
+                if (attempt > 0) await Task.Delay(350);
+                if (!chosen()) return false;
+                var pages = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos")).Where(navPage).ToList();
+                if (!chosen()) return false;
+                var bindings = t.PinBindings(conn);
                 var rows = pages.Select(p => new JsonObject { ["id"] = J.S(p, "targetId"), ["url"] = J.S(p, "url"), ["title"] = J.S(p, "title") }).ToList();
-                var composed = PinnedTabs.Compose(config.pinnedTabs[t.key], rows, saveNav, t.boundPins ??= new HashSet<string>());
+                var composed = PinnedTabs.Compose(config.pinnedTabs[t.key], rows, saveNav, bindings);
                 var m = composed.FirstOrDefault(p => J.Str(J.Get(p, "pinId")) == id);
-                target = m != null ? J.Str(J.Get(m, "id")) : null;
+                target = m == null ? null : J.Str(J.Get(m, "id"));
+                if (!string.IsNullOrEmpty(target) || bindings.Contains(id)) break;
             }
-            if (target == null)
+            if (string.IsNullOrEmpty(target))
             {
                 var opened = await conn.Send("Target.createTarget", new { url = pin.url, background = true }, 6000);
                 target = J.Str(J.Get(opened, "targetId"));
@@ -648,11 +653,11 @@ internal static partial class Core
             var next = PinnedTabs.Edit(old ?? new List<Pin>(), kind, arg, livePages);
             if (next.Count > 0) config.pinnedTabs[t.key] = next; else config.pinnedTabs.Remove(t.key);
             try { saveConfig(); } catch { if (old != null) config.pinnedTabs[t.key] = old; else config.pinnedTabs.Remove(t.key); throw; }
-            if (kind == "unpin") t.boundPins?.Remove(J.Str(J.Get(arg, "pinId")));
-            if (kind == "pin") { var np = next.FirstOrDefault(p => p.target == J.Str(J.Get(arg, "target"))); if (np != null) (t.boundPins ??= new HashSet<string>()).Add(np.id); }
+            if (kind == "unpin") t.PinBindings(conn).Remove(J.Str(J.Get(arg, "pinId")));
+            if (kind == "pin") { var np = next.FirstOrDefault(p => p.target == J.Str(J.Get(arg, "target"))); if (np != null) (t.PinBindings(conn)).Add(np.id); }
             if (kind == "movePin" && t.navView is JsonObject nv && J.IsTrue(J.Get(nv, "supported")))
             {
-                var composed = PinnedTabs.Compose(next, livePages, saveNav, t.boundPins ??= new HashSet<string>());
+                var composed = PinnedTabs.Compose(next, livePages, saveNav, t.PinBindings(conn));
                 var view = nv.DeepClone().AsObject();
                 view["tabs"] = new JsonArray(composed.Select(x => (JsonNode)x.DeepClone()).ToArray());
                 t.navView = view;

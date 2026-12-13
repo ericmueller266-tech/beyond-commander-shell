@@ -281,16 +281,24 @@ internal static class PinnedTabs
             var live = pages.FirstOrDefault(p => Id(p) == pin.target && !claimed.Contains(Id(p)));
             if (live != null) { claimed.Add(Id(live)); targets[pin.id] = live; }
         }
+        // 优先恢复最后浏览地址，浏览器只还原了固定时的地址时才回退。保留参数、路径和片段。
+        string MatchUrl(Pin pin)
+        {
+            if (!string.IsNullOrEmpty(pin.lastUrl) && pages.Any(p => J.S(p, "url") == pin.lastUrl)) return pin.lastUrl;
+            return pin.url;
+        }
+        var restore = pins.Where(x => !targets.ContainsKey(x.id) && !bound.Contains(x.id))
+            .ToDictionary(x => x.id, MatchUrl);
         bool dirty = false;
         var fixedList = pins.Select(pin =>
         {
             targets.TryGetValue(pin.id, out var p);
             if (p == null && !bound.Contains(pin.id))
             {
-                string url = !string.IsNullOrEmpty(pin.lastUrl) ? pin.lastUrl : pin.url;
+                string url = restore[pin.id];
                 var matches = pages.Where(x => !claimed.Contains(Id(x)) && J.Str(J.Get(x, "url")) == url).ToList();
                 // 地址一样的可能是不同的对话：认不准的就留着让你自己点开，不给别的标签改名
-                if (matches.Count == 1 && pins.Count(x => !targets.ContainsKey(x.id) && (!string.IsNullOrEmpty(x.lastUrl) ? x.lastUrl : x.url) == url) == 1) p = matches[0];
+                if (matches.Count == 1 && restore.Values.Count(x => x == url) == 1) p = matches[0];
             }
             if (p != null)
             {
