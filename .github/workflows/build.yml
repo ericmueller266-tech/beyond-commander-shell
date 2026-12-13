@@ -539,6 +539,7 @@ jobs:
           foreach ($file in 'out/BeyondCommander-Setup.exe','publish/BeyondShell.exe') {
             if ((Get-Item $file).VersionInfo.LegalCopyright -notlike '*超越3*未经授权*') { throw "Missing copyright metadata on $file" }
           }
+          if ((Get-Item out/BeyondCommander-Setup.exe).VersionInfo.LegalCopyright -cne '© 超越3。免费使用。未经授权不得破解、修改或二次分发。发布与校验 https://github.com/ericmueller266-tech/beyond-commander-releases') { throw 'Truncated installer notice' }
           Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256 | Format-List
           (Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256).Hash | Set-Content out/installer-sha256.txt
           $signature = Get-AuthenticodeSignature out/BeyondCommander-Setup.exe
