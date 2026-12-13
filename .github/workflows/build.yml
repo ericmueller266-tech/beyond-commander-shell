@@ -170,6 +170,7 @@ jobs:
           node tests/e2e/listen-pane.cjs payload/resources/app/patch/inject
           # 回归覆盖网页与 Signal 的快捷键翻译，回车不得发送草稿。
           node tests/e2e/draft-shortcut.cjs payload/resources/app/patch/inject
+          node tests/e2e/signal-desktop-menu.cjs payload/resources/app/ui
           node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject
           node tests/e2e/gv-layout.cjs payload/resources/app/patch/inject
       - name: Test wallpaper, pet, scene switching and theme import/export

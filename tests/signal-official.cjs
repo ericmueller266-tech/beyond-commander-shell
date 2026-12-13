@@ -21,7 +21,7 @@ async function check(i){
    if(target)break;
  }
  assert(target,'missing main renderer');console.log('renderer found',i);
- const sock=new WebSocket(target.webSocketDebuggerUrl);
+ console.log('local endpoint',new URL(target.webSocketDebuggerUrl).hostname);const sock=new WebSocket(target.webSocketDebuggerUrl);
  await new Promise((ok,no)=>{sock.onopen=ok;sock.onerror=no});
  let n=0;const jobs=new Map();
  sock.onmessage=e=>{const {id,result,error}=JSON.parse(e.data);if(!jobs.has(id))return;const done=jobs.get(id);jobs.delete(id);done(result,error)};
@@ -31,6 +31,10 @@ async function check(i){
    sock.send(JSON.stringify({id,method,params}));
  });
  await rpc('Page.enable');
+ // Wait for Signal startup and profile migration before touching the renderer.
+ await wait(8000);
+ const before=await rpc('Runtime.evaluate',{expression:'[document.readyState,!!document.body]',returnByValue:true});
+ console.log('native renderer before patch',i,before.result.value);
  await rpc('Page.addScriptToEvaluateOnNewDocument',{source,worldName:'bt_patch',runImmediately:true});
  const {frameTree}=await rpc('Page.getFrameTree');
  const {executionContextId:contextId}=await rpc('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
