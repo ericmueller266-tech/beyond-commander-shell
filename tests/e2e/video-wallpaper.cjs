@@ -19,7 +19,7 @@ async function until(page, fn, timeout = 8000) {
       const battery = new EventTarget();
       battery.charging = true;
       Object.defineProperty(navigator, 'getBattery', { value: async () => battery });
-      const S = { engines: { chrome: true, hy: {} }, workspaces: [], external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1, profilesRoot: 'D:\\p', activeId: null, embedding: true };
+      const S = { engines: { chrome: true, hy: {} }, workspaces: ['chrome','ads','bit'].map((type,i)=>({type,key:type,name:type,state:'closed',id:i+1})), external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1, profilesRoot: 'D:\\p', activeId: null, embedding: true };
       localStorage.setItem('cmd:smooth', JSON.stringify('off'));   // 4 核的测试机上“自动”会打开流畅模式（视频本来就该暂停）
       const impl = { state: async () => S, signalWallpaper: async () => true, configurePet: async () => true };
       window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? () => {} : impl[k] || (() => Promise.resolve(null)) });
@@ -45,7 +45,7 @@ async function until(page, fn, timeout = 8000) {
     assert.match(saved.wallVideo, /^v-/); assert.match(saved.wall, /^data:image\/webp/);
     await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && !v.paused; });
     assert.ok(await page.evaluate(() => document.documentElement.hasAttribute('data-wall-video')));
-    // 跨过一次 1500ms 轮询，检查同一个视频仍在推进。
+    // 首页保持隐藏直至重载。跨过一次 1500ms 轮询，检查同一个视频仍在推进。
     await page.evaluate(() => {
       document.getElementById('home').hidden = true;
       window.wallBefore = document.querySelector('.aurora .wall-video');
@@ -75,6 +75,29 @@ async function until(page, fn, timeout = 8000) {
     // 重开：视频从本机存储读回来接着播
     await page.reload(); await page.evaluate(() => document.querySelector('.splash')?.remove());
     await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && v.src.startsWith('blob:') && !v.paused; });
+    // Verify different wallpaper crops update the actual SVG stroke and glow.
+    const colors = [];
+    for (const fill of ['#de763c', '#329acf']) {
+      await page.evaluate(fill => {
+        const canvas = document.createElement('canvas');
+        const g = canvas.getContext('2d');
+        g.fillStyle = fill; g.fillRect(0,0,canvas.width,canvas.height);
+        localStorage.setItem('cmd:appearance:v1',JSON.stringify({wall:canvas.toDataURL(),sample:'#202020'}));
+      }, fill);
+      await page.reload();
+      await page.evaluate(() => document.querySelector('.splash')?.remove());
+      await until(page, () => document.documentElement.style.getPropertyValue('--scope-hue') !== '');
+      const info = await page.evaluate(() => {
+        const scope = document.querySelector('.scope');
+        const arc = document.querySelector('.scope .arc');
+        const style = getComputedStyle(arc);
+        return [style.stroke,style.opacity,getComputedStyle(scope,'::before').backgroundImage,getComputedStyle(scope,'::after').content];
+      });
+      assert.ok(+info[1] > 0 && info[2].includes('gradient') && info[3] === 'none', JSON.stringify(info));
+      colors.push(info);
+    }
+    assert.notEqual(colors[0][0],colors[1][0]);
+    assert.notEqual(colors[0][2],colors[1][2]);
     assert.deepEqual(errors, []);
     console.log('PASS video wallpaper: import, poster frame, keeps playing across workspaces, pauses in compatibility and smooth modes, survives restart');
   } finally { await browser.close(); }

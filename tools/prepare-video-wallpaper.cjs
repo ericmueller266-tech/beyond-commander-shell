@@ -88,6 +88,7 @@ const MODULE = `
 module.exports = function prepareVideoWallpaper(ui) {
   const file = path.join(ui, 'personalize.js');
   edit(file, [
+    ["          imageVar('--wall-frame',frame);lastSignal='';", "          // Sample the visible crop once. Video uses its poster, never a per-frame readback.\n          const swatch=document.createElement('canvas');\n          swatch.width=swatch.height=32;\n          swatch.getContext('2d').drawImage(c,0,0,32,32);\n          const [r,g,b]=palette.getColor(swatch,{algorithm:'dominant'}).value;\n          const hi=Math.max(r,g,b),delta=hi-Math.min(r,g,b);\n          const hue=delta<1?0:60*(hi===r?(g-b)/delta:hi===g?2+(b-r)/delta:4+(r-g)/delta);\n          root.style.setProperty('--scope-hue',String(Math.round(hue)));\n          root.style.setProperty('--scope-sat',Math.min(92,delta*3)+'%');\n          imageVar('--wall-frame',frame);lastSignal='';", "--scope-hue"],
     ["const defaults = {wall:'',", "const defaults = {wallVideo:'',wall:'',", "wallVideo:''"],
     ["    p.pet=value.pet===true; p.left=value.left===true;\n",
      "    p.pet=value.pet===true; p.left=value.left===true;\n    if(p.wall&&typeof value.wallVideo==='string'&&/^v-[a-z0-9]{4,24}$/.test(value.wallVideo))p.wallVideo=value.wallVideo;\n", "p.wallVideo=value.wallVideo"],
@@ -114,6 +115,27 @@ module.exports = function prepareVideoWallpaper(ui) {
   edit(path.join(ui, 'index.html'), [["img-src 'self' data:;", "img-src 'self' data:; media-src 'self' blob:;", "media-src 'self' blob:"]]);
   const css = path.join(ui, 'personalize.css');
   let c = fs.readFileSync(css, 'utf8');
+  if (!c.includes('--scope-tone')) {
+    // Remove the wallpaper-only solid rim, including the wide-screen adjustment.
+    c = c.replace(/:root\[data-wallpaper\]\[data-theme\] body \.scope(?:::(?:before|after)| \.arc)\s*\{[^}]*\}/g, '');
+    fs.writeFileSync(css, c + `\n/* Use the original SVG arcs and keep the text paths outside them. */
+:root[data-wallpaper][data-theme] body .scope {
+  --scope-tone:hsl(var(--scope-hue,0) var(--scope-sat,0%) 43%);
+  --g-a1:var(--scope-tone);
+  --g-a2:hsl(calc(var(--scope-hue,0) - 18) var(--scope-sat,0%) 66%);
+  --g-a3:hsl(calc(var(--scope-hue,0) + 20) var(--scope-sat,0%) 62%);
+  --g-accent:var(--scope-tone);
+  --ink-3:color-mix(in srgb,var(--scope-tone) 30%,var(--g-ink));
+}
+:root[data-wallpaper][data-theme="dark"] body .scope {
+  --scope-tone:hsl(var(--scope-hue,0) var(--scope-sat,0%) 72%);
+}
+:root[data-wallpaper][data-theme] body .scope .bezel text {
+  paint-order:stroke fill;
+  stroke:color-mix(in srgb,var(--reading-surface) 68%,transparent);
+  stroke-width:2px;stroke-linejoin:round;
+}\n`);
+  }
   if (!c.includes('.wall-video')) fs.appendFileSync(css, `
 /* 动态壁纸：视频铺满背景层；没在播放时看到的是第一帧（--wall-frame） */
 .aurora .wall-video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:none; }
