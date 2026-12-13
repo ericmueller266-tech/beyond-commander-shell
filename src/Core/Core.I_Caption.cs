@@ -64,7 +64,7 @@ internal static partial class Core
     static bool topClip(Tab t, int ww, int wh, int H)
     {
         int l = t.inL, rr = t.inR, bb = t.inB;
-        int radius = H > 0 && mainWin != null && hostRect != null
+        int radius = (H > 0 || t.type == SdType) && mainWin != null && hostRect != null
             ? R(hostRect.radius * mainWin.ScaleFactor * mainWin.ZoomFactor) : 0;
         string key = $"top:{ww},{wh},{H},{l},{rr},{bb},{radius}";
         if (key == t.clipKey && hasRgn(t.hwnd)) return true;
@@ -78,7 +78,7 @@ internal static partial class Core
 
     static void clip(Tab t, W.RECT rc)
     {
-        if (topInset(t) == 0 && t.inL == 0 && t.inR == 0 && t.inB == 0) { unclip(t); return; }
+        if (t.type != SdType && topInset(t) == 0 && t.inL == 0 && t.inR == 0 && t.inB == 0) { unclip(t); return; }
         topClip(t, rc.right - rc.left, rc.bottom - rc.top, topInset(t));
     }
 

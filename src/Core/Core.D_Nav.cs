@@ -89,6 +89,7 @@ internal static partial class Core
     // 但以前要等指挥舱自己的顶栏连上才用。现在窗口一出现就用记住的高度裁掉；15 秒还没连上才退回显示浏览器自己的顶栏。
     static int topInset(Tab t)
     {
+        if (t?.type == SdType) return t.topH ?? 0;
         if (!navWanted(t) || t.nativeBar || t.mode == "dock" || !clipWanted(t)) return 0;
         bool early = !t.navReady && !t.navSeen && (t.revealedAt == 0 || Now - t.revealedAt < 15000);
         if (!t.navReady && !early) return 0;

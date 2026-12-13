@@ -232,7 +232,7 @@ internal static partial class Core
                     {
                         var f = embedFrame(tab, frame);
                         int inset = topInset(tab);
-                        if (inset != 0) topClip(tab, f.w, f.h, inset);
+                        if (inset != 0 || tab.type == SdType) topClip(tab, f.w, f.h, inset);
                         win32.place(member.hwnd, f);
                     }
                 });
@@ -278,7 +278,7 @@ internal static partial class Core
                     }
                     // R19：显示之前先把左边那圈边框剪掉
                     var clipRect = new W.RECT { left = 0, top = 0, right = frame.w + tab.inL + tab.inR, bottom = frame.h + topInset(tab) + tab.inB };
-                    bool wantClip = (tab.inL != 0 || tab.inR != 0 || tab.inB != 0 || topInset(tab) != 0) && clipWanted(tab);
+                    bool wantClip = tab.type == SdType || (tab.inL != 0 || tab.inR != 0 || tab.inB != 0 || topInset(tab) != 0) && clipWanted(tab);
                     if (firstShow && tab.mode != "dock" && !tab.lifted)
                     {
                         // 新窗口第一次露出来：浏览器刚从隐藏变可见、又刚改了大小，第一帧还没画好时那块是黑的（“刚创建时有黑边”）。

@@ -176,6 +176,27 @@ internal static partial class Core
     {
         try{return p.ctx>0&&J.IsTrue(J.At(await patchEval(p,"globalThis.__sdGate?.beat()===true",1500),"result","value"));}catch{return false;}
     }
+    // Electron's menu occupies client space. Measure the renderer after layout settles,
+    // even when the user has hidden the menu or moved between displays.
+    static async Task SdMeasureFrame(Tab t, PatchPage p)
+    {
+        bool Current()=>t.OwnsWindow && !t.parked && !t.deferred && activeTab()==t &&
+            sdLinks.GetValueOrDefault(t.key)==p && W.IsWindowVisible(t.hwnd) && Now-t.placedAt>=VP_SETTLE_MS;
+        if(!Current())return;
+        try{
+            var placed=t.placedAt;
+            if(!W.GetClientRect(t.hwnd,out var cr)||cr.right<100||cr.bottom<100)return;
+            var v=J.At(await patchEval(p,"({w:innerWidth*devicePixelRatio,h:innerHeight*devicePixelRatio,fs:!!document.fullscreenElement})",1200),"result","value");
+            if(!Current()||placed!=t.placedAt||v==null||J.IsTrue(v["fs"])||Math.Abs(J.N0(v,"w")-cr.right)>3)return;
+            var pt=new W.POINT();
+            if(!W.GetClientRect(t.hwnd,out var after)||after.bottom!=cr.bottom||after.right!=cr.right||
+               !W.ClientToScreen(t.hwnd,ref pt)||!W.GetWindowRect(t.hwnd,out var rect))return;
+            if(BrowserRegion.SignalTop(pt.y-rect.top,cr.bottom,J.N0(v,"h"),W.GetDpiForWindow(t.hwnd)) is not int h)return;
+            if(Math.Abs((t.topH??0)-h)<=1){t.topCand=null;return;}
+            if(t.topCand!=h){t.topCand=h;return;}
+            t.topH=h;t.topCand=null;t.clipKey="";t.settled=false;scheduleLayout();
+        }catch{ /* Keep last good bounds while the renderer restarts. */ }
+    }
     static async Task SdWatch(Tab t,PatchPage p)
     {
         int misses=0;
@@ -185,6 +206,7 @@ internal static partial class Core
             if(!tabs.Contains(t)||!t.OwnsWindow||sdLinks.GetValueOrDefault(t.key)!=p)return;
             if(!ok&&misses++==0)SdEnable(t.hwnd,false);
             if(ok&&misses>0){misses=0;SdEnable(t.hwnd,true);}
+            if(ok)await SdMeasureFrame(t,p);
             if(misses>=8){
                 toast("信号桌面端保护未就绪，已退出嵌入。账号仍保留在信号网页端。","warn");
                 await closeTab(t);return;
@@ -206,6 +228,7 @@ internal static partial class Core
             if(t.OwnsWindow){SdEnable(t.hwnd,false);W.ShowWindowAsync(t.hwnd,0);unclip(t);}
             if(sdLinks.TryGetValue(t.key,out var p))await SdDisconnect(t.key,p);
             if(t.OwnsWindow){
+                W.SetWindowRgn(t.hwnd,0,true);
                 win32.release(t.hwnd,t.style,t.exstyle,t.home,show);
                 SdEnable(t.hwnd,true);
             }

@@ -23,6 +23,19 @@ using BeyondShell;
     }finally{Directory.Delete(dir,true);}
     Console.WriteLine("PASS UI integrity");
 }
+foreach(uint dpi in new uint[]{96,120,144,192}){
+    foreach(int top in new[]{0,24,48,72}){
+        if(BrowserRegion.SignalTop(0,600+top,600.1,dpi)!=top || BrowserRegion.SignalTop(top,600,600,dpi)!=top)
+            throw new Exception("Signal menu bounds");
+        nint mask=BrowserRegion.Create(0,top,900,600+top,16);
+        try {
+            if(mask==0||Contains(mask,0,top)||Contains(mask,450,top-1)||!Contains(mask,450,top)||!Contains(mask,450,599+top))
+                throw new Exception("Signal rounded frame clipping");
+        } finally { if(mask!=0)DeleteObject(mask); }
+    }
+    if(BrowserRegion.SignalTop(0,700,100,dpi)!=null)throw new Exception("Unstable renderer size");
+}
+Console.WriteLine("PASS Signal desktop menu bounds and rounded corners");
 foreach(int radius in new[]{0,10,16,24,32}){
     nint region=BrowserRegion.Create(6,100,810,650,radius);
     try {

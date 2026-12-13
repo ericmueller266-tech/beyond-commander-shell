@@ -362,7 +362,7 @@ internal static partial class Core
         var want = embedFrame(t, r);
         if (Math.Abs(x - want.x) > 2 || Math.Abs(y - want.y) > 2 || w < want.w - 2 || h < want.h - 2) { placeTab(t, r); return; }
         // R19：左边框剪掉了没有（浏览器偶尔会自己把窗口区域重置掉）：没剪就当场补上
-        if ((t.inL != 0 || t.inR != 0 || t.inB != 0 || topInset(t) != 0) && clipWanted(t)) clip(t, rc);
+        if (t.type == SdType || (t.inL != 0 || t.inR != 0 || t.inB != 0 || topInset(t) != 0) && clipWanted(t)) clip(t, rc);
         t.settled = true;
     }
 
@@ -522,6 +522,7 @@ internal static partial class Core
             if (overlay && selectedLaunch) log("tab deferred under dialog", p.type);
         }
         else if (mode == "dock") win32.dock(hwnd, hostHwnd); else win32.embed(hwnd, hostHwnd);
+        if (t.type == SdType && !t.deferred) t.topH = measureTopH(t);
         t.launchRecord = p;
         t.freshWorkbench = p.freshWorkbench;
         tabs.Add(t);
