@@ -233,9 +233,6 @@ internal static partial class Core
             JsonNode v = null;
             switch (op)
             {
-                case "download":
-                    v=DownloadPlan.Dispatch(page,ctx,d);
-                    break;
                 case "petTyping":
                     if(page.chat && !page.green && page.ctx==ctx)desktopPet?.AddTyping((int)J.N0(d,"count"));
                     return;
