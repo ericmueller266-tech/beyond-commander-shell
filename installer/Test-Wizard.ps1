@@ -73,6 +73,14 @@ try {
             $captions = [SetupProbe]::VisibleText($h)
         } until ($captions.Contains($title) -or [DateTime]::UtcNow -gt $deadline)
     }
+    # The title can be visible before the last notice control has painted.
+    # Require all captions in one snapshot, never merge reads across pages.
+    $required = @('安装向导',"0$page / 05",$title,'完全免费，不收取任何费用','超越3','欢迎反馈','恕不提供售后服务')
+    $paintDeadline = [DateTime]::UtcNow.AddSeconds(5)
+    while (@($required | Where-Object { !$captions.Contains($_) }).Count -gt 0 -and [DateTime]::UtcNow -lt $paintDeadline) {
+        Start-Sleep -Milliseconds 120
+        $captions = [SetupProbe]::VisibleText($h)
+    }
     $rect = New-Object SetupProbe+Rect
     if (![SetupProbe]::GetWindowRect($h,[ref]$rect)) { throw 'Missing wizard bounds' }
     $bmp = [Drawing.Bitmap]::new(($rect.Right-$rect.Left),($rect.Bottom-$rect.Top))
@@ -85,7 +93,7 @@ try {
     } finally { $g.Dispose(); $bmp.Dispose() }
     $encoded = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PWD $file)))
     for ($i=0; $i -lt $encoded.Length; $i+=6000) { Write-Host ("WIZPNG$page " + $encoded.Substring($i,[Math]::Min(6000,$encoded.Length-$i))) }
-    foreach ($item in '安装向导',"0$page / 05",$title,'完全免费，不收取任何费用','超越3','欢迎反馈','恕不提供售后服务') {
+    foreach ($item in $required) {
         if (!$captions.Contains($item)) { throw "Missing visible installer text $item" }
         Write-Host "Verified wizard text $item"
     }
