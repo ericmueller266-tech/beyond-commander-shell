@@ -23,7 +23,9 @@ async function check(i){
  if(process.argv[2]==='upgrade')assert.equal(fs.readFileSync(mark,'utf8'),String(i));
  else fs.writeFileSync(mark,String(i));
  const port=17540+i;
- const child=spawn(process.env.CLIENT,['--user-data-dir='+dir,'--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--start-in-tray','--disable-gpu','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'],{windowsHide:true,stdio:'ignore'});
+ // Only this signed, offline, empty runner fixture opts into preview capture.
+ const preview=i===0&&process.argv[2]==='upgrade'&&fs.existsSync('launch-smoke/LaunchSmoke.exe');
+ const child=spawn(process.env.CLIENT,[...(preview?['--disable-screen-security']:[]),'--user-data-dir='+dir,'--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--start-in-tray','--disable-gpu','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'],{windowsHide:true,stdio:'ignore'});
  children.push(child);child.on('exit',(code,sig)=>console.log('client exit',i,code,sig));
  let target;
  for(let n=0;n<60;n++){
@@ -82,6 +84,7 @@ async function check(i){
      await new Promise((resolve,reject)=>{host.on('error',reject);host.on('exit',code=>code===0?resolve():reject(Error('native preview '+code)))});
    }finally{clearInterval(trace);clearInterval(timer);}
    console.log('after release',await view());
+   assert(await run("document.querySelector('#app-container')?.innerText.trim().length>0"));
  }
  await run('__sdGate.stop()');console.log('released',i);
  sock.close();

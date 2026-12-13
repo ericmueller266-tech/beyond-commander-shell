@@ -77,7 +77,7 @@ internal static partial class Core
         mainWin.Bounds=new Rectangle(0,0,1280,800);
         await sleep(900);
         var orig=win32.mainWindowOf(pid,true);
-            using var wake=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.GetEnvironmentVariable("CLIENT")){UseShellExecute=false,ArgumentList={"--user-data-dir="+Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"),"test-signal-0")}});
+            SdWake(Environment.GetEnvironmentVariable("CLIENT"),Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"),"test-signal-0"));
 
         await sleep(2600);
         var hwnd=win32.mainWindowOf(pid,true);
@@ -101,7 +101,7 @@ internal static partial class Core
                 g.CopyFromScreen(mainWin.Left,mainWin.Top,0,0,shot.Size);
             }
             shot.Save("signal-preview.jpg",System.Drawing.Imaging.ImageFormat.Jpeg);
-            Console.WriteLine($"Region {hasRgn(hwnd)}");
+            if(!hasRgn(hwnd)||!W.IsWindowVisible(hwnd)||W.GetWindow(hwnd,4)!=hostHwnd)throw new Exception("Expected visible docked Signal");
         }finally{await SdRelease(tab,true);}
         await sleep(900);
         Console.WriteLine($"Released native parent={W.GetParent(hwnd)} visible={W.IsWindowVisible(hwnd)}");

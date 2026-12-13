@@ -88,6 +88,18 @@ internal static partial class Core
             }catch{}
         }
     }
+    static void SdWake(string exe,string dir)
+    {
+        // The official single-instance handler restores its own tray renderer.
+        using var request=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe){
+            UseShellExecute=false,ArgumentList={"--user-data-dir="+dir}
+        });
+    }
+    static async Task<bool> SdContent(PatchPage page)
+    {
+        try{return J.IsTrue(J.At(await patchEval(page,"(()=>{const root=document.querySelector('#app-container');return !!root&&root.clientHeight>0&&!!(root.innerText.trim()||root.querySelector('button,[contenteditable=true],canvas,video'));})()",1600),"result","value"));}
+        catch{return false;}
+    }
     static async Task SdOpen(string key,bool background=false)
     {
         if(SdProfiles?[key]==null||sdChanging.Contains(key))return;
@@ -135,6 +147,17 @@ internal static partial class Core
             var deadline=Now+18000;
             while(!quitting&&Now<deadline&&!c.Closed&&(!link.chat||!await SdReady(link)))await sleep(250);
             if(quitting||!link.chat||!await SdReady(link)||W.Pid(hwnd)!=pid||!W.IsWindow(hwnd))throw new Exception("桌面端补丁未就绪，没有嵌入。请使用信号网页端。");
+            if(!await SdContent(link)){
+                if(background||selectionEpoch!=epoch||await Task.Run(()=>SdOwner(row,exe))!=pid)return;
+                if(quitting||selectionEpoch!=epoch||W.Pid(hwnd)!=pid)return;
+                SdWake(exe,J.Str(row,"dataDir"));
+                for(int i=0;i<36&&!quitting&&!c.Closed;i++){
+                    await sleep(350);
+                    if(await SdContent(link))break;
+                }
+            }
+            if(quitting||!await SdContent(link)||!await SdReady(link)||!link.chat||W.Pid(hwnd)!=pid||await Task.Run(()=>SdOwner(row,exe))!=pid)
+                throw new Exception("信号桌面端还没有显示内容，请先使用信号网页端。");
             var p=new Tab{key=key,type=SdType,name="信号桌面端 · "+name,pid=pid,selectionEpoch=epoch,quiet=background};
             addTab(p,hwnd);
             var tab=tabs.Single(t=>t.key==key&&t.hwnd==hwnd);
