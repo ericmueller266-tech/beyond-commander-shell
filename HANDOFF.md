@@ -1,3 +1,21 @@
+# 出海指挥舱交接 · 67.0.462
+
+[正式发布](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-462) · [全量检查 461](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49125102442) · [正式构建 462](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49126336501)
+
+- 自检 51d87095d0bef8903f61333b32d60f63bd729226，发布 06861f41e3883bc04b3813d701c2916692b6ff55。仅发布说明和测试注释不同。460 已取消。按用户要求只发布正式版。以后先在 main 提交 [checks-only] [preview] 并核实全部 6 项通过，再发普通正式提交。
+- 安装包 BeyondCommander-Setup.exe 的 SHA-256 为 2263766c63dfcb48c8e49210e668a1bc0df563f4fa3ec3a5b5a77e2ac65039aa。已核实本地 SHA-256 与 GitHub 一致，未签名。未自动安装。
+- 官方 Signal 8.20 和 8.37 各用两份离线空资料升级至 8.38。Windows 实机截图是离线连接失败页，仅用来验圆角、顶栏和留白。没有用真实联系人发送、导出或修改客户资料。不能据此保证后续版本兼容或账号零风险。
+
+## 本轮变动与复核要点
+
+1. Core.SignalDesktop.cs 与 Core.F*、Core.K_Poll.cs 改为先恢复官方窗口再作为子窗口内嵌，保留原有账号和目录校验。后台用空区域遮住重新出现的窗口，检测已隐藏主窗口再次显示后切到对应工作区，释放后不接管。此处依赖窗口可见性变化，并非直接监听托盘点击。tests/launch/Program.cs 模拟原生隐藏、唤醒、切回和释放，验证父窗口和裁剪区。仍需已登录多账号下实际点击托盘验证，特别是最小化和快速切换。快捷方式由指挥舱按账号标识打开，已验证临时 .lnk 文件与单实例测试。
+2. tools/assets/signal-desktop-guard.js 和 tools/signal-desktop-bundle.cjs 支持 plaintext-only、嵌套会话、Esc、中文手动确认和媒体连接。独立守卫健在、翻译不可用时只放行明确的手动外语发送，混排仍拦。首次保护未加载不允许嵌入。整个脚本失效到主机发现前存在时间差，释放后官方窗口不受保护。普通网页不能假设脚本未注入时仍能拦截。没有添加图片、语音或拼音内容识别。
+3. tools/compact-channels.cjs 的通用聊天侧栏可右键取消固定，全部固定后隐藏更多，保留原有固定选项。记录工具只在 Signal 桌面端提供。tests/e2e/signal-desktop.cjs 和 listen-pane.cjs 使用模拟页面和服务验证交互，未测试真实外部媒体服务、在线翻译、实际录音和真人收发。
+4. Core.SignalTranscript.cs 和 tools/signal-ui-fixes.cjs 使用本机对应账号桥接。悬停未读行仅取最多五条缓存，复制带发言人和时间。导出全部会手动触发逐页读取，受设备历史范围限制。切换会话、读取异常或翻页停滞取消保存。TXT 和剪贴板均为明文。临时测试验证了端口、跨会话、远端请求拒绝和过期、撤回、单次查看过滤。未实测超长聊天。
+5. Core.SignalFollowup.cs 对当前会话约每四秒按账号和 UUID 合并共享字段与记录，桌面备注和站点字段独立，不传播整卡删除。临时数据验证过双向追加、同名隔离、版本冲突。Core.H_Ads.cs 处理 Signal 未读后缀与网页端合计去重，以及 Google Voice 消息与语音信箱的角标区分。
+
+---
+
 # 出海指挥舱交接 · 67.0.451
 
 [正式版](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-451) · [全量检查 450](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49086412766) · [正式构建 451](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49113750743)
