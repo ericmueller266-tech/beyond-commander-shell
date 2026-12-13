@@ -74,6 +74,28 @@ internal static partial class Core
         initWindowGroup();
         mainWin.Bounds=new Rectangle(0,0,1280,800);
         await sleep(900);
+        await mainWin.ExecJs("document.querySelector('#btnSettings').click()");
+        for(int i=0;i<30;i++){
+            if(await mainWin.ExecJs("Array.from(document.querySelectorAll('.setrow')).some(n=>n.textContent.includes('壁纸主题')&&n.querySelector('input[type=file]'))")=="true")break;
+            await sleep(150);
+        }
+        var wallpaper=Convert.ToBase64String(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"resources","app","ui","alpine.jpg")));
+        await mainWin.ExecJs("(()=>{const picker=Array.from(document.querySelectorAll('.setrow')).find(n=>n.textContent.includes('壁纸主题')).querySelector('input[type=file]');const dt=new DataTransfer();dt.items.add(new File([Uint8Array.from(atob('"+wallpaper+"'),c=>c.charCodeAt(0))],'alpine.jpg',{type:'image/jpeg'}));picker.files=dt.files;picker.dispatchEvent(new Event('change',{bubbles:true}));})()");
+        for(int i=0;i<50;i++){
+            if(await mainWin.ExecJs("document.documentElement.hasAttribute('data-wallpaper')")=="true")break;
+            await sleep(150);
+        }
+        if(await mainWin.ExecJs("document.documentElement.hasAttribute('data-wallpaper')")!="true")throw new Exception("Wallpaper import failed");
+        await mainWin.ExecJs("Array.from(document.querySelectorAll('#modalRoot button')).findLast(n=>n.textContent.trim()==='完成')?.click()");
+        await sleep(1500);
+        if(overlay)throw new Exception("Settings still visible");
+        using(var home=new Bitmap(mainWin.Width,mainWin.Height)){
+            using(var g=Graphics.FromImage(home))g.CopyFromScreen(mainWin.Left,mainWin.Top,0,0,home.Size);
+            using var jpg=new MemoryStream();
+            home.Save(jpg,System.Drawing.Imaging.ImageFormat.Jpeg);
+            var data=Convert.ToBase64String(jpg.ToArray());
+            for(int i=0;i<data.Length;i+=2048)Console.WriteLine("HOMESHOT "+data.Substring(i,Math.Min(2048,data.Length-i)));
+        }
         var orig=win32.mainWindowOf(pid,true);
             SdWake(Environment.GetEnvironmentVariable("CLIENT"),Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"),"test-signal-0"));
 

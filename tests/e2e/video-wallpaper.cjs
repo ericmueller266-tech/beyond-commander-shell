@@ -1,4 +1,4 @@
-// 动态壁纸：个性化里选视频 → 第一帧当静态画面、视频存在本机；只在首页播放，切走（首页隐藏）、流畅模式时暂停；保存后重开还在。
+// 动态壁纸：个性化里选视频 → 第一帧当静态画面、视频存在本机；切换工作区持续播放，兼容与流畅模式时暂停；保存后重开还在。
 // 用法：node tests/e2e/video-wallpaper.cjs <payload 里的 ui 文件夹>
 const { chromium } = require('playwright');
 const path = require('node:path'), assert = require('node:assert/strict');
@@ -14,7 +14,11 @@ async function until(page, fn, timeout = 8000) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
     page.setDefaultTimeout(8000);
     const errors = []; page.on('pageerror', e => errors.push(e.message));
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.addInitScript(() => {
+      const battery = new EventTarget();
+      battery.charging = true;
+      Object.defineProperty(navigator, 'getBattery', { value: async () => battery });
       const S = { engines: { chrome: true, hy: {} }, workspaces: [], external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1, profilesRoot: 'D:\\p', activeId: null, embedding: true };
       localStorage.setItem('cmd:smooth', JSON.stringify('off'));   // 4 核的测试机上“自动”会打开流畅模式（视频本来就该暂停）
       const impl = { state: async () => S, signalWallpaper: async () => true, configurePet: async () => true };
@@ -41,10 +45,24 @@ async function until(page, fn, timeout = 8000) {
     assert.match(saved.wallVideo, /^v-/); assert.match(saved.wall, /^data:image\/webp/);
     await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && !v.paused; });
     assert.ok(await page.evaluate(() => document.documentElement.hasAttribute('data-wall-video')));
-    // 切到浏览器（首页隐藏）→ 暂停
-    await page.evaluate(() => { document.getElementById('home').hidden = true; });
+    // 跨过一次 1500ms 轮询，检查同一个视频仍在推进。
+    await page.evaluate(() => {
+      document.getElementById('home').hidden = true;
+      window.wallBefore = document.querySelector('.aurora .wall-video');
+    });
+    await page.waitForTimeout(1800);
+    await page.evaluate(() => { window.wallTime = window.wallBefore.currentTime; });
+    await until(page, () => {
+      const v = document.querySelector('.aurora .wall-video');
+      return v === window.wallBefore && !v.paused && v.currentTime !== window.wallTime && v.getClientRects().length;
+    }, 4000);
+    await page.evaluate(() => document.body.classList.add('g-compat'));
     await until(page, () => document.querySelector('.aurora .wall-video').paused, 4000);
-    await page.evaluate(() => { document.getElementById('home').hidden = false; });
+    await page.evaluate(() => document.body.classList.remove('g-compat'));
+    await until(page, () => !document.querySelector('.aurora .wall-video').paused, 4000);
+    await page.evaluate(async () => { (await navigator.getBattery()).charging = false; });
+    await until(page, () => document.querySelector('.aurora .wall-video').paused, 4000);
+    await page.evaluate(async () => { (await navigator.getBattery()).charging = true; });
     await until(page, () => !document.querySelector('.aurora .wall-video').paused, 4000);
     // 流畅模式 → 暂停
     await page.evaluate(() => document.documentElement.setAttribute('data-smooth', ''));
@@ -58,6 +76,6 @@ async function until(page, fn, timeout = 8000) {
     await page.reload(); await page.evaluate(() => document.querySelector('.splash')?.remove());
     await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && v.src.startsWith('blob:') && !v.paused; });
     assert.deepEqual(errors, []);
-    console.log('PASS video wallpaper: import, poster frame, plays only on the home page, pauses in smooth mode, survives restart');
+    console.log('PASS video wallpaper: import, poster frame, keeps playing across workspaces, pauses in compatibility and smooth modes, survives restart');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
