@@ -39,6 +39,9 @@ module.exports=(dir,bundle)=>{
  swap('if (location.protocol === "https:" && (','if (globalThis.__sdGate || (');
  swap("const active = () => location.protocol === 'https:' && (","const active = () => !!globalThis.__sdGate || (");
  swap("const EXTRA = /","const EXTRA = true || /");
+ swap('if (strictGuardReady() || !composerAdapter.active()) return;', `if (globalThis.__sdGate.approved(e) || strictGuardReady() || !composerAdapter.active()) return;
+        if(e.isTrusted&&e.target.closest?.(globalThis.__sdGate.field)&&
+           ((e.type==='beforeinput'&&/^(insertText|insertCompositionText|insertFromPaste|delete)/.test(e.inputType))||e.type==='paste'))return;`);
  swap('function editors() {','function editors() { return [...document.querySelectorAll(globalThis.__sdGate.field)].filter(visible);');
  swap('function stamp(el) {',`function stamp(el) {
    if(el)return JSON.stringify(['signalDesktop',globalThis.__sdGate.thread(),globalThis.__sdGate.label()]);`);

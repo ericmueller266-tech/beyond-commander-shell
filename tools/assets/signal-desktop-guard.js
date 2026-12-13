@@ -78,7 +78,7 @@
    },
    label(){return document.querySelector('.module-ConversationHeader__header__info__title')?.textContent?.trim()||'';},
    field,ready,
-   beat(){if(closed)return false;until=performance.now()+4000;return ready();},
+   beat(guardOnly=false){if(closed||controller.signal.aborted)return false;until=performance.now()+4000;return guardOnly||ready();},
    stop(){closed=true;until=0;controller.abort();
      for(const id of intervals)clearInterval(id);
      for(const observer of watches)observer.disconnect();
@@ -119,6 +119,14 @@
    const chinese=editors.some(n=>han.test(n.value??n.textContent));
    const unknown=editors.some(n=>!input||(!input.contains(n)&&!n.contains(input)));
    const pending=globalThis.__sdPending?.()===true;
+   // A missing translator cannot approve Han text. Allow the user's native
+   // send only for an unambiguous, nonempty, unchanged foreign draft.
+   if(!ready()&&!chinese&&!unknown&&!pending&&input&&input.textContent.trim()&&e.isTrusted&&
+      !e.isComposing&&e.keyCode!==229&&!e.repeat&&gate.thread()&&
+      ((key&&input.contains(e.target)&&e.key==='Enter'&&!e.shiftKey&&!e.altKey&&!e.metaKey&&!e.ctrlKey)||
+       (sendButton&&button.closest('.CompositionArea')?.contains(input)))){
+     approved.add(e);return;
+   }
    if(!ready()||chinese||pending||(unknown&&(key||sendButton||inComposer||e.type==='submit'))||(!input&&(sendButton||e.type==='submit'))){
      if(key&&e.key===' '&&inComposer&&!button)return;
      if(key&&(e.isComposing||e.keyCode===229)){e.stopImmediatePropagation();return;}

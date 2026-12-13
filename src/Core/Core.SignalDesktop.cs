@@ -311,9 +311,9 @@ internal static partial class Core
             p.ctx=0;p.chat=false;await sleep(300);
         }
     }
-    static async Task<bool> SdReady(PatchPage p)
+    static async Task<bool> SdReady(PatchPage p,bool guardOnly=false)
     {
-        try{return p.ctx>0&&J.IsTrue(J.At(await patchEval(p,"globalThis.__sdGate?.beat()===true",1500),"result","value"));}catch{return false;}
+        try{return p.ctx>0&&J.IsTrue(J.At(await patchEval(p,guardOnly?"globalThis.__sdGate?.beat(true)===true":"globalThis.__sdGate?.beat()===true",1500),"result","value"));}catch{return false;}
     }
     // Electron's menu occupies client space. Measure the renderer after layout settles,
     // even when the user has hidden the menu or moved between displays.
@@ -341,7 +341,7 @@ internal static partial class Core
         int misses=0;
         while(tabs.Contains(t)&&t.OwnsWindow&&sdLinks.GetValueOrDefault(t.key)==p&&!quitting){
             await sleep(950);
-            bool ok=await SdReady(p);
+            bool ok=await SdReady(p,true);
             if(!tabs.Contains(t)||!t.OwnsWindow||sdLinks.GetValueOrDefault(t.key)!=p)return;
             if(!ok&&misses++==0)SdEnable(t.hwnd,false);
             if(ok&&misses>0){misses=0;SdEnable(t.hwnd,true);}
