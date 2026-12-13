@@ -26,7 +26,9 @@
  const repeat=window.setInterval.bind(window),later=window.setTimeout.bind(window);
  window.setInterval=(fn,...args)=>{if(closed)return 0;const id=repeat(fn,...args);intervals.add(id);return id;};
  window.setTimeout=(fn,...args)=>closed?0:later((...a)=>{if(!closed)fn(...a)},...args);
+ const approved=new WeakSet();
  const gate=globalThis.__sdGate={
+   approved:e=>approved.has(e),
    thread(){
      const active=document.querySelectorAll('.module-conversation-list__item--contact-or-conversation--is-selected[data-id]');
      const id=active.length===1&&active[0].dataset.id;
@@ -79,6 +81,16 @@
      if(key&&e.key===' '&&inComposer&&!button)return;
      if(key&&(e.isComposing||e.keyCode===229)){e.stopImmediatePropagation();return;}
      if(key&&e.shiftKey&&!e.ctrlKey&&!e.metaKey&&input?.contains(e.target)&&e.key==='Enter'){e.stopImmediatePropagation();return;}
+     const enter=e.type==='keydown'&&e.key==='Enter'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&input?.contains(e.target);
+     const click=e.type==='click'&&sendButton&&button.closest('.CompositionArea')?.contains(input);
+     if(ready()&&chinese&&!unknown&&!pending&&input&&e.isTrusted&&(enter||click)&&globalThis.__sdManual?.()){
+       const draft=input.textContent,thread=gate.thread();
+       if(thread&&han.test(draft)&&window.confirm('这条消息含有中文。确认直接发送原文？')&&
+          ready()&&input.isConnected&&input.textContent===draft&&gate.thread()===thread&&globalThis.__sdManual()){
+         approved.add(e);return;
+       }
+       block(e);return;
+     }
      block(e);
      if(ready()&&chinese&&input?.contains(e.target)&&e.type==='keydown'&&e.key==='Enter'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)globalThis.__sdDraft?.(input);
    }

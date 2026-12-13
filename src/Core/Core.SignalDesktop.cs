@@ -202,6 +202,8 @@ internal static partial class Core
             var p=new Tab{key=key,type=SdType,name="信号桌面端 · "+name,pid=pid,selectionEpoch=epoch,quiet=background};
             addTab(p,hwnd);
             var tab=tabs.Single(t=>t.key==key&&t.hwnd==hwnd);
+            tab.signalWebPort=(int)J.N0(row,"webPort");
+            queueUnread(tab);
             Js.Fire(SdWatch(tab,link));
             link=null;
         }catch(Exception e){log("signal desktop",e.GetType().Name);if(!background)toast(Friendly.HasChinese(e.Message)?e.Message:"信号桌面端暂不可用，请使用信号网页端。","warn");}

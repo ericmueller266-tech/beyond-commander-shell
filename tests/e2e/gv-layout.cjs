@@ -50,6 +50,12 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  assert.equal(await page.evaluate(code),0);
  await page.locator('.navListItemWrapper').first().evaluate(n=>n.insertAdjacentHTML('beforeend','<div class="navItemBadge"><span class="mat-badge-content mat-badge-active">3</span></div>'));
  assert.equal(await page.evaluate(code),3);
+ await page.locator('.navItemBadge').first().evaluate(n=>n.classList.add('mat-badge-hidden'));
+ assert.equal(await page.evaluate(code),0);
+ await page.locator('mat-nav-list').evaluate(n=>n.insertAdjacentHTML('afterend','<nav id="compact"><a href="/u/0/messages?x=1"><span class="mat-badge-content">12+</span></a></nav>'));
+ assert.equal(await page.evaluate(code),12);
+ await page.locator('#compact').evaluate(n=>n.remove());
+ assert.equal(await page.evaluate(code),0);
  await page.locator('gv-message-list ul').evaluate((list,rows)=>list.insertAdjacentHTML('beforeend',rows),
    row('incoming','Nice one').replace('class="message-row','aria-hidden="true" class="message-row')+
    row('incoming','Aw').replace('class="content"','class="content" aria-hidden="true"')+

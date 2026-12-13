@@ -8,7 +8,15 @@ process.argv[2]=dir;
 const {attach,hooks,store}=require('./inject-host.cjs');
 store['gm:translate:chat-tr-all-v3:file://']={bubble:'google',draft:'google',reverse:'google',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
 let drafts=0;
-hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(d.url.includes('sl=zh-CN')?(drafts++,[[['Hello','你好']]]):[[['译文','See you tomorrow']]])).toString('base64')});
+const media=[];
+hooks.fetch=async d=>{
+ if(d.url.includes('/api/bt-media-bridges')||d.url.includes('/api/adult-gif/search')){
+   media.push(new URL(d.url).pathname);
+   const result=d.url.includes('bridges')?{bridges:[{name:'fixture',url:'http://127.0.0.1:7703/'}]}:{sourceQuery:'',results:[]};
+   return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(result)).toString('base64')};
+ }
+ return ({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(d.url.includes('sl=zh-CN')?(drafts++,[[['Hello','你好']]]):[[['译文','See you tomorrow']]])).toString('base64')});
+};
 fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset="utf-8"><div class="module-message__text module-message__text--incoming">See you tomorrow</div>
 <div data-id="demo-A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div data-testid="CompositionInput"><div class="ql-container"><div class="ql-editor" contenteditable="plaintext-only"><p>你好</p></div></div></div><button aria-label="Send">Send</button></div>
 <script>window.sent=0;document.querySelector('button').onclick=()=>sent++;document.addEventListener('keydown',e=>{if(e.key==='Enter')sent++})</script>`);
@@ -50,6 +58,22 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await page.locator('#bt-dock').waitFor({state:'visible'});
  await rail.locator('[data-bt-action="translate"]').click();
  const toggle=id=>rail.locator('[data-bt-action="'+id+'"]').click();
+ const icon=id=>rail.locator('[data-bt-action="'+id+'"] svg').innerHTML();
+ assert.notEqual(await icon('appearance'),await icon('settings'));
+ const han=rail.locator('[data-bt-action="han"]');
+ await toggle('more');
+ await page.locator('#bt-more-tools').getByText('拦中文',{exact:true}).click();
+ assert.equal(await han.getAttribute('aria-pressed'),'false');
+ await run('__sdGate.beat()');
+ await editor.fill('中文');
+ page.once('dialog',d=>d.dismiss());
+ await editor.press('Enter');
+ assert.equal(await page.evaluate(()=>sent),1);
+ await toggle('more');
+ await page.locator('#bt-more-tools').getByRole('button',{name:'固定放中文'}).click();
+ await toggle('more');
+ await han.click();assert.equal(await han.getAttribute('aria-pressed'),'true');
+ await editor.fill('');
  for(const id of ['replies','listen']){
    await toggle(id);
    await page.locator('#bt-dock').waitFor({state:'visible'});
@@ -62,6 +86,10 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await toggle('crm');
  await page.locator('#wa-crm-panel').waitFor({state:'visible'});
  await toggle('crm');
+ await run('globalThis.openBeyondMediaDraft({ui:document.querySelector("#ct-ui"),onClose:()=>{}});true');
+ await page.waitForTimeout(500);
+ assert.deepEqual(media,['/api/bt-media-bridges','/api/adult-gif/search']);
+ await run('globalThis.closeBeyondMediaDraft();true');
  await toggle('translate');
  const mode=page.getByLabel('回车发送方式');
  const initial=await mode.inputValue();

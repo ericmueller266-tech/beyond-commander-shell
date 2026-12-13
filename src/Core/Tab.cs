@@ -35,6 +35,8 @@ internal sealed class Tab
     public System.Diagnostics.Process proc;
     public int port;
     public int unread;
+    public int signalWebPort;
+    public Dictionary<int,int> signalCounts = new();
     public Tab launchRecord;
 
     // ---- 启动中（pending）

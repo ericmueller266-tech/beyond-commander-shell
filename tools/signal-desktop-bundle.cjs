@@ -13,6 +13,9 @@ module.exports=(dir,bundle)=>{
  swap("function isBeyondCaller(sender) {",`function isBeyondCaller(sender) {
    if(globalThis.__sdGate && sender?.id===chrome.runtime.id && sender.frameId===0 && sender.tab &&
       sender.url===location.href && window===top && location.protocol==='file:' && location.pathname.endsWith('/background.html'))return true;`);
+ // Only the desktop-only bundle, verified top frame and same document can call the media service.
+ swap("if(url.protocol!=='https:'||!drawerSites.has(url.hostname))return;",
+      "if(!globalThis.__sdGate||window!==top||location.protocol!=='file:'||sender.url!==location.href||!url.pathname.endsWith('/background.html'))return;");
  const where=bundle.indexOf('"contentscript/wbx-translate.js", function');
  if(where<0)throw Error('missing web translator');
  const head=bundle.slice(0,where);bundle=bundle.slice(where);
@@ -34,8 +37,6 @@ module.exports=(dir,bundle)=>{
  swap('function candidates() {',`function candidates() {
    return new Set([...document.querySelectorAll('.module-message__text')].filter(n=>{const r=n.getBoundingClientRect();return r.bottom>=0&&r.top<innerHeight&&isMessageText(n);}));`);
  swap('if ((location.hostname===\'voice.google.com\' && el.matches(', 'if (el.matches(".module-message__text") || (location.hostname===\'voice.google.com\' && el.matches(');
- swap("chip.addEventListener('click', toggleHan);","chip.disabled=true;chip.title='信号桌面端始终拦截中文';");
- swap("const on = !hanConfirm;","const on = true;");
  // Keep the send guard and translator alive on the pairing screen, but reserve space only in a chat.
  swap('function applyBar() {',`function signalConversationVisible(){
    const visibleNode=n=>!!n.getClientRects().length&&getComputedStyle(n).visibility==='visible'&&!n.closest('[aria-hidden="true"],[hidden]');
@@ -46,6 +47,8 @@ module.exports=(dir,bundle)=>{
  swap('const active = composerAdapter.active();','const active = composerAdapter.active() && signalConversationVisible();');
  swap('const on = !!cfg.dockOpen && !cfg.barCollapsed && composerAdapter.active();','const on = !!cfg.dockOpen && !cfg.barCollapsed && composerAdapter.active() && signalConversationVisible();');
  swap('if (!cfg.barCollapsed && composerAdapter.active() && !document.documentElement.classList.contains(\'bt-railed\'))', 'if (!cfg.barCollapsed && signalConversationVisible() && composerAdapter.active() && !document.documentElement.classList.contains(\'bt-railed\'))');
+ swap("if (e.key !== 'Enter' || own(e.target) || waContactControl(e.target)) return;", "if(globalThis.__sdGate.approved(e))return; if (e.key !== 'Enter' || own(e.target) || waContactControl(e.target)) return;");
+ swap("const route = composerAdapter.route(node);", "if(globalThis.__sdGate.approved(e))return; const route = composerAdapter.route(node);");
  swap('function boot() {',`function boot() {
    let wasChat,queued=false;
    const checkChat=()=>{
@@ -66,6 +69,7 @@ module.exports=(dir,bundle)=>{
    queueChat();
  `);
  swap('function boot() {',`function boot() {
+   globalThis.__sdManual=()=>hanConfirm&&cfg.sendMode!=='shortcut'&&!composing&&!outgoing&&!writing&&!needsReview();
    globalThis.__sdPending=()=>!!(outgoing||writing||composing);
    globalThis.__sdDraft=el=>{if(cfg.draft!=='off'&&cfg.sendMode!=='shortcut'&&sync(el)===el)void translateDraft(el,false);};`);
  swap("document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);","document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);globalThis.__sdBoot=true;");

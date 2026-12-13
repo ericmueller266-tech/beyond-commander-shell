@@ -33,7 +33,7 @@ function smallRail(){
     for(const id of ids){
         const source=sources[id],label=source.querySelector('.bt-rail-label')?.textContent||source.getAttribute('aria-label')||source.title;
         const row=make('div',null,panel);row.style.cssText='display:flex;align-items:center;gap:6px;padding:3px 0';
-        const action=button(label,row,()=>{show(false);source.click();});
+        const action=button(label,row,event=>{show(false);if(id==='han')toggleHan(event);else source.click();});
         action.title=source.title;action.style.cssText='flex:1;text-align:left;padding-inline:10px;min-height:32px';
         const pin=button('固定',row,async()=>{
             changed=true;
@@ -132,7 +132,8 @@ function preferences(source,signal){
     return (source.slice(0,begin)+next+source.slice(end))
        .replace("button('密钥与设置',bar","button('翻译偏好',bar")
        .replace("railButton('settings', 'API', 'key', () => openSettings(), '翻译服务商、密钥与提示词')",
-          "railButton('settings', '偏好', 'type', () => openSettings(), '翻译偏好、提示词与缓存')")
+          "railButton('settings', '偏好', 'adjust', () => openSettings(), '翻译偏好、提示词与缓存')")
+       .replace("type: ['M4 7V5h16v2'", "adjust: ['M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10','M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0'], type: ['M4 7V5h16v2'")
        .replace('settings?.refreshCommanderOptions?.(affected);','');
 }
 function removeLibrary(s){

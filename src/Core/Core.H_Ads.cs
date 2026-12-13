@@ -218,11 +218,12 @@ internal static partial class Core
         (() => {
           if(location.hostname!=='voice.google.com')return null;
           let count=null;
-          for(const a of document.querySelectorAll('mat-nav-list .navListItemWrapper > a.navListItem')){
+          for(const a of document.querySelectorAll('mat-nav-list a.navListItem,mat-nav-list button.navListItem,nav a[href],gv-navigation a[href],gv-navigation [aria-label]')){
             const path=(a.getAttribute('href')||'').split(/[?#]/)[0];
-            const label=a.querySelector('.navItemLabel')?.textContent.trim()||'';
+            const label=a.querySelector('.navItemLabel')?.textContent.trim()||a.getAttribute('aria-label')?.trim()||'';
             if(!/(?:^|\/)messages\/?$/.test(path)&&!(/^(messages|短信|消息|信息|簡訊|訊息|mensajes)$/i.test(label)))continue;
-            const badge=a.parentElement.querySelector('.navItemBadge:not(.mat-badge-hidden) .mat-badge-content.mat-badge-active');
+            const wrapper=a.closest('.navListItemWrapper')||a;
+            const badge=[...wrapper.querySelectorAll('.mat-badge-content,.navItemBadge:not(:has(.mat-badge-content))')].find(n=>!n.closest('.mat-badge-hidden,[hidden]')&&n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden');
             const val=badge?.textContent.trim()||'';
             if(/^\d{1,5}\+?$/.test(val))count=Math.max(count||0,parseInt(val,10));
             else if(!val)count=count??0;
@@ -252,7 +253,32 @@ internal static partial class Core
         })()
         """;
 
-    static async Task<int?> targetUnread(JsonNode inventory, Cdp connection = null)
+    static int SdTitleCount(string title)
+    {
+        var match=Regex.Match(title??"", @"^\s*Signal\s*\(\s*([0-9]{1,7})\+?\s*\)\s*$", RegexOptions.IgnoreCase);
+        return match.Success ? int.Parse(match.Groups[1].Value) : titleCount(title);
+    }
+
+    // Keep individual badges. Count a local Signal bridge just once across views.
+    static int UniqueUnread(IEnumerable<Tab> visible)
+    {
+        var shared=new Dictionary<int,int>();
+        int total=0;
+        foreach(var t in visible){
+            if(t.type==SdType && t.signalWebPort>1024){
+                shared[t.signalWebPort]=Math.Max(shared.GetValueOrDefault(t.signalWebPort),t.unread);
+                continue;
+            }
+            total+=t.unread;
+            foreach(var pair in t.signalCounts){
+                total-=pair.Value;
+                shared[pair.Key]=Math.Max(shared.GetValueOrDefault(pair.Key),pair.Value);
+            }
+        }
+        return total+shared.Values.Sum();
+    }
+
+    static async Task<int?> targetUnread(JsonNode inventory, Cdp connection = null, Dictionary<int,int> signals=null)
     {
         if (inventory is not JsonArray pages) return null;
         var targets = pages.Where(p => J.S(p, "type") == "page").ToList();
@@ -266,12 +292,19 @@ internal static partial class Core
                 string probe = url.Scheme == "https" && url.Host == "voice.google.com" ? VoiceUnread :
                     url.Scheme == "https" && url.Host == "web.whatsapp.com" ? WhatsAppUnread :
                     url.Scheme == "http" && url.Host == "127.0.0.1" && url.AbsolutePath == "/" ? SignalUnread : null;
-                if (probe != null && (probe == SignalUnread || count == 0))
+                if (probe != null && (probe == SignalUnread || probe == VoiceUnread || count == 0))
                 {
                     try { var response = await navCall(connection, J.S(page, "targetId"), "Runtime.evaluate",
                         new { expression = probe, returnByValue = true }, 1200);
                     if (J.At(response, "result", "value") is JsonValue v && v.TryGetValue<int>(out int n) && n >= 0)
-                        count = n; }
+                    {
+                        count = n;
+                        if(probe==SignalUnread && signals!=null && url.Port>1024 && url.Port!=7790){
+                            count=Math.Max(n,signals.GetValueOrDefault(url.Port));
+                            total-=signals.GetValueOrDefault(url.Port);
+                            signals[url.Port]=count;
+                        }
+                    } }
                     catch { /* A closing page must not discard counts from other tabs. */ }
                 }
             }
@@ -280,12 +313,13 @@ internal static partial class Core
         return total;
     }
 
-    static async Task<int?> readUnread(Tab t)
+    static async Task<int?> readUnread(Tab t,Dictionary<int,int> signals)
     {
+        if(t.type==SdType)return t.OwnsWindow && W.IsWindow(t.hwnd) ? SdTitleCount(win32.title(t.hwnd)) : null;
         var conn = navConn(t);
         if (conn != null && !conn.Closed)
         {
-            try { return await targetUnread(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"), conn); }
+            try { return await targetUnread(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"), conn, signals); }
             catch { }
         }
         if ((t.type is "ads" or "bit") && t.port != 0)
@@ -337,9 +371,11 @@ internal static partial class Core
         var revision = t.unreadRevision;
         try
         {
-            var count = await readUnread(t);
-            if (revision == t.unreadRevision && tabs.Contains(t) && count.HasValue && count.Value != t.unread)
+            var signals=new Dictionary<int,int>();
+            var count = await readUnread(t,signals);
+            if (revision == t.unreadRevision && tabs.Contains(t) && count.HasValue && (count.Value != t.unread || signals.Count!=t.signalCounts.Count || signals.Any(p=>!t.signalCounts.TryGetValue(p.Key,out int n)||n!=p.Value)))
             {
+                t.signalCounts=signals;
                 t.unread = count.Value;
                 publishUnread();
             }
@@ -369,7 +405,7 @@ internal static partial class Core
 
     static void updateUnreadIndicator(long now, bool preferenceChanged = false)
     {
-        int total = tabs.Sum(t => config.mutedBrowsers.Contains(t.key) ? 0 : t.unread);
+        int total = UniqueUnread(tabs.Where(t=>!config.mutedBrowsers.Contains(t.key)));
         if (preferenceChanged) unreadShown.Clear();
         if (total == unreadTotal) return;
         // 比最近 1 分钟里显示过的都多，才算“来了新消息”

@@ -8,6 +8,13 @@ internal static partial class Core
     [STAThread]
     static int Main(string[] args)
     {
+        var desktop=new Tab{type=SdType,signalWebPort=7703,unread=SdTitleCount("Signal (2)")};
+        var web=new Tab{unread=5,signalCounts=new(){[7703]=2}};
+        if(desktop.unread!=2 || SdTitleCount("Signal")!=0 || SdTitleCount("(3) Signal")!=3 ||
+            UniqueUnread(new[]{desktop,web})!=5 || UniqueUnread(new[]{desktop})!=2)
+            throw new Exception("Signal unread count mismatch");
+        desktop.signalWebPort=7704;
+        if(UniqueUnread(new[]{desktop,web})!=7)throw new Exception("Separate accounts merged");
         if (args.Contains("--files")) { CheckStorage(); return 0; }
         if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) != "LaunchSmoke" ||
             !File.Exists(Path.Combine(AppContext.BaseDirectory,"resources","app","ui","index.html")))
