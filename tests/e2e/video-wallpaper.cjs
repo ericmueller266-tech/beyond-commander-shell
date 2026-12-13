@@ -99,6 +99,6 @@ async function until(page, fn, timeout = 8000) {
     assert.notEqual(colors[0][0],colors[1][0]);
     assert.notEqual(colors[0][2],colors[1][2]);
     assert.deepEqual(errors, []);
-    console.log('PASS video wallpaper: import, poster frame, keeps playing across workspaces, pauses in compatibility and smooth modes, survives restart');
+    console.log('PASS video wallpaper: warm and cool radar colors, import, poster frame, keeps playing across workspaces, pauses in compatibility and smooth modes, survives restart');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
