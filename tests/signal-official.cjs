@@ -18,10 +18,12 @@ async function check(i){
  const dir=path.join(process.env.RUNNER_TEMP,'test-signal-'+i);
  fs.mkdirSync(dir,{recursive:true});
  const mark=path.join(dir,'profile-identity');
+ const database=path.join(dir,'sql','db.sqlite');
+ if(process.argv[2]==='upgrade')assert(fs.statSync(database).size>0);
  if(process.argv[2]==='upgrade')assert.equal(fs.readFileSync(mark,'utf8'),String(i));
  else fs.writeFileSync(mark,String(i));
  const port=17540+i;
- const child=spawn(process.env.CLIENT,['--user-data-dir='+dir,'--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--disable-gpu','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'],{windowsHide:true,stdio:'ignore'});
+ const child=spawn(process.env.CLIENT,['--user-data-dir='+dir,'--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--start-in-tray','--disable-gpu','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'],{windowsHide:true,stdio:'ignore'});
  children.push(child);child.on('exit',(code,sig)=>console.log('client exit',i,code,sig));
  let target;
  for(let n=0;n<60;n++){
@@ -43,6 +45,7 @@ async function check(i){
  await rpc('Page.enable');
  // Wait for Signal startup and profile migration before touching the renderer.
  await wait(8000);
+ assert(fs.statSync(database).size>0);
  const targets=await fetch('http://127.0.0.1:'+port+'/json/list').then(r=>r.json());
  console.log('renderer state',i,child.exitCode,targets.map(t=>[t.type,t.id===target.id,t.url.includes('background.html')]));
  const before=await rpc('Runtime.evaluate',{expression:'[document.readyState,!!document.body]',returnByValue:true});
@@ -74,7 +77,7 @@ async function check(i){
  const control=new WebSocket(info.webSocketDebuggerUrl);
  await new Promise((ok,no)=>{control.onopen=ok;control.onerror=no});
  control.send(JSON.stringify({id:1,method:'Browser.close'}));
- await wait(4000);control.close();console.log('clean exit',i,child.exitCode);
+ for(let j=0;j<60&&child.exitCode===null;j++)await wait(250);control.close();console.log('clean exit',i,child.exitCode);assert.equal(child.exitCode,0);
 }
 const timer=setTimeout(()=>{for(const c of children)c.kill();process.exit(1)},75000);
 Promise.all([check(0),check(1)]).then(()=>console.log('PASS official Signal',process.argv[2])).catch(e=>{console.error(e.message);diagnostics();process.exitCode=1}).finally(()=>{clearTimeout(timer);for(const c of children)c.kill();});

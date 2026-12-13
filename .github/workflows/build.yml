@@ -61,6 +61,8 @@ jobs:
         shell: pwsh
         run: |
           $env:CLIENT="$env:LOCALAPPDATA\Programs\signal-desktop\Signal.exe"
+          # Only the disposable test client runs offline so automatic updates cannot race the pinned installer.
+          New-NetFirewallRule -DisplayName "Signal offline migration fixture" -Direction Outbound -Program $env:CLIENT -Action Block | Out-Null
           foreach($version in @('${{ matrix.from }}','8.38.0')){
             Invoke-WebRequest "https://updates.signal.org/desktop/signal-desktop-win-$version.exe" -OutFile setup.exe
             $sig=Get-AuthenticodeSignature .\setup.exe
