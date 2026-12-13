@@ -407,6 +407,24 @@ jobs:
         run: npm ci --prefix tools/pack-js --ignore-scripts --no-audit --no-fund
       - run: node tools/pack-js/pack.cjs payload/resources/app
       - run: dotnet build tests/pack-cs/Pack.csproj -c Release
+      - name: Start protected native shell with packed UI and open settings
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          dotnet build tests/launch/LaunchSmoke.csproj -c Release -p:CommanderPack=true -o protected-smoke
+          if ($LASTEXITCODE) { throw 'Protected smoke build failed' }
+          New-Item -ItemType Directory -Force protected-smoke/resources/app | Out-Null
+          Copy-Item payload/resources/app/ui protected-smoke/resources/app/ui -Recurse
+          & ./protected-smoke/LaunchSmoke.exe --files
+          if ($LASTEXITCODE) { throw 'Protected storage regression' }
+          & ./protected-smoke/LaunchSmoke.exe --packed-ui
+          if ($LASTEXITCODE) { throw 'Protected UI regression' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: protected-ui
+          path: packed-*.png
+          if-no-files-found: error
+          retention-days: 3
       # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET。
       # ReadyToRun：编译时就把代码翻成机器码，第一次点某个功能时不用现场编译（第一次右键、第一次打开某个弹窗不再顿一下）
       - name: Publish
