@@ -15,6 +15,13 @@ internal static partial class Core
             throw new Exception("Signal unread count mismatch");
         desktop.signalWebPort=7704;
         if(UniqueUnread(new[]{desktop,web})!=7)throw new Exception("Separate accounts merged");
+        var local=J.Parse("""{"name":"Alice","notes":"keep","records":[{"id":"d","time":2,"content":"desktop"}]}""");
+        var webContact=J.Parse("""{"revision":3,"fields":{"city":"NY"},"records":[{"id":"w","time":1,"content":"web"}]}""").AsObject();
+        var combined=SdMergeContact(local,null,webContact);
+        var payload=SdWebBody(SdShared(combined),webContact["revision"]);
+        if(J.Str(combined,"city")!="NY"||J.Str(combined,"notes")!="keep"||J.Str(payload["fields"],"name")!="Alice"||
+           J.Items(payload["records"]).Count()!=2||!crmEq(SdMergeContact(combined,SdShared(combined),payload),combined))
+            throw new Exception("Follow-up merge must preserve both sources and converge");
         if (args.Contains("--files")) { CheckStorage(); return 0; }
         if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) != "LaunchSmoke" ||
             !File.Exists(Path.Combine(AppContext.BaseDirectory,"resources","app","ui","index.html")))

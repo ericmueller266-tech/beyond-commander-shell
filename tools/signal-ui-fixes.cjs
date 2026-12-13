@@ -99,6 +99,29 @@ module.exports = function signalUiFixes(app) {
   // 客户跟进「当地动态」：服务端查询 + 面板里的按钮
   fs.copyFileSync(path.join(__dirname, '../installer/signal-local-info.js'), path.join(app, 'src/local-info.js'));
   edit(path.join(app, 'src/server.js'), [
+    ["import {ContactStore} from './contact-store.js';", "import {ContactStore} from './contact-store.js';\nimport {stableContactKey as desktopStableKey} from '../public/contact-identity.js';"],
+    ["      const stableKey = (url.searchParams.get('key') || '').trim();", `      let stableKey = (url.searchParams.get('key') || '').trim();
+      // Resolve the official conversation UUID in this account only. No names or message text cross the bridge.
+      if(url.searchParams.has('desktop')){
+        if(req[LAN_AUTH] || req.headers['x-commander-profile']!==String(CDP_PORT) ||
+           !/^[a-f0-9-]{36}$/i.test(conversationId))return sendJson(res,403,{error:'account mismatch'});
+        const now=Date.now();
+        const cache=desktopStableKey.cache;
+        if(!cache||cache.id!==conversationId||cache.until<now){
+          const matches=(await bridge.listConversations({includeArchived:true})).filter(c=>c.id===conversationId);
+          if(matches.length!==1)return sendJson(res,404,{error:'conversation unavailable'});
+          desktopStableKey.cache={id:conversationId,key:desktopStableKey(matches[0]),until:now+30000};
+        }
+        if(desktopStableKey.cache.id!==conversationId)return sendJson(res,409,{error:'conversation changed'});
+        stableKey=desktopStableKey.cache.key;
+        res.setHeader('X-Commander-Profile',String(CDP_PORT));
+        const account=contactStore.identity();
+        const binding=encodeURIComponent(stableKey||conversationId);
+        if(req.method==='POST'&&(req.headers['x-commander-account']!==account||req.headers['x-commander-binding']!==binding))
+          return sendJson(res,409,{error:'identity changed'});
+        res.setHeader('X-Commander-Account',account);
+        res.setHeader('X-Commander-Binding',binding);
+      }`],
     ["    if (pathname === '/api/weather' && req.method === 'GET') {",
      "    if (pathname === '/api/local-info' && req.method === 'GET') {try {return sendJson(res,200,await (await import('./local-info.js')).localInfo(url.searchParams.get('city')));}catch(e){return sendJson(res,400,{error:e.message});}}\n    if (pathname === '/api/weather' && req.method === 'GET') {"],
   ]);

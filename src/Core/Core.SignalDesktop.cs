@@ -15,6 +15,16 @@ internal static partial class Core
     static bool sdCreating;
     [DllImport("user32.dll",EntryPoint="EnableWindow")] static extern bool SdEnable(nint hwnd,bool on);
 
+    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(nint hwnd,uint key,byte opacity,uint flags);
+    // Use the window region for the complete surface, including the DWM backdrop outside Chromium.
+    // win32.release restores the original extended style on detach.
+    static void SdClipSurface(nint hwnd)
+    {
+        var ex=win32.exstyle(hwnd);
+        if((ex & WS_EX_LAYERED)!=0)return;
+        W.SetExStyle(hwnd,ex|WS_EX_LAYERED);
+        if(!SetLayeredWindowAttributes(hwnd,0,255,2))W.SetExStyle(hwnd,ex);
+    }
     static JsonObject SdProfiles => config.extra["signalDesktopProfiles"] as JsonObject;
     static string SdIdentity(JsonNode a)
     {
@@ -203,6 +213,7 @@ internal static partial class Core
             addTab(p,hwnd);
             var tab=tabs.Single(t=>t.key==key&&t.hwnd==hwnd);
             tab.signalWebPort=(int)J.N0(row,"webPort");
+            tab.signalProfilePort=(int)J.N0(row,"cdpPort");
             queueUnread(tab);
             Js.Fire(SdWatch(tab,link));
             link=null;
@@ -273,6 +284,10 @@ internal static partial class Core
             if(!ok&&misses++==0)SdEnable(t.hwnd,false);
             if(ok&&misses>0){misses=0;SdEnable(t.hwnd,true);}
             if(ok && !sdChanging.Contains(t.key))await SdMeasureFrame(t,p);
+            if(ok && t==activeTab() && !sdChanging.Contains(t.key) && !t.signalSyncing && Now>=t.signalSyncAt){
+                t.signalSyncAt=Now+4000;
+                Js.Fire(SdFollowup(t,p));
+            }
             if(misses>=8){
                 toast("信号桌面端保护未就绪，已退出嵌入。账号仍保留在信号网页端。","warn");
                 await closeTab(t);return;
