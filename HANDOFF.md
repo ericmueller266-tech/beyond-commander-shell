@@ -1,3 +1,34 @@
+# 出海指挥舱交接 · 67.0.406 已正式发布
+
+[正式版](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-406) · [完整自检 405](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49051862438) · [正式发布 406](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49052936304)
+
+自检提交 485fd2abda069dc04352b1e7d7ca4d182d00eae5。正式提交 4ffc9b3cc8ed4324211ad7de8c9c44b66caffe65。两轮四项作业均通过，包括安装向导、首次安装、运行中覆盖升级。主仓库 Latest 和安装包摘要验证通过，安装包未签名，未配置 RELEASES_TOKEN，独立镜像未同步。
+
+[下载 BeyondCommander-Setup.exe](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/download/build-406/BeyondCommander-Setup.exe)，136373949 字节，sha256:ada59c5456ecf61507a7f34744ace13b551c83f70d0165b33268f71659eb3866。
+
+## 本次交接事项
+
+## Google Voice 消息翻译、窗口流畅度与桌宠进化
+
+- 修复 Google Voice 部分可见气泡因无障碍标记被跳过的问题。支持动态追加的消息，切换会话或回到页面时复查漏译。保留 401 的拨号栏行为。
+- 网页翻译缓存区分通道和上下文，改进输入法、切换聊天时的草稿保护和译文展开后的滚动位置。在已有速度信息上可查看近期统计。
+- 调整多窗口恢复节奏、拖动和缩放时的布局，减少最小化后的后台检查。增加可选的自动调节模式。
+- 桌宠图集满 16 行时，可以在「右键菜单和动作 → 图集动作」选旧行，用模板或 AI 替换，也可确认删除后腾出空间。仅删除菜单项会保留图集。第 10、11 行可能用于视线跟随，请先核对。
+- 桌宠可按阶段设置动作和活跃时长条件，支持依次生成缺失的阶段形象。AI 生成可能产生服务商费用。优化跨屏漫游和停留位置。
+- 增加配置备份、连续启动失败后的轻量启动及开始菜单里的版本回退入口。回退需要关闭指挥舱并运行上一版安装程序。
+
+### 验证范围和注意事项
+
+- 用户要求在 GitHub main 上完整自检后只发布正式版，同时保留旧版拨号栏行为，不加聊天按钮、自动跳转或代发。不要把用户的页面结构、真实短信、日志或密钥提交到公开仓库。
+- Google Voice 的可见文字可能有 aria-hidden 标记。tools/comfort.cjs 在消息区按实际渲染与正文节点识别，过滤隐藏副本、附件说明和时间。保持 401 的拨号栏 CSS。用户取消了短信首页额外隐藏要求。不要把放宽无障碍标记的逻辑套到所有网站。
+- 本地用脱敏结构重建 1167 个节点、填入替代文本，连接本机混元，22 条均出现译文。GitHub 另测了动态追加、隐藏副本和附件场景。没有在用户登录的会话中实测，导出结构没有完整运行状态，不能断言所有漏译都只有一个原因。
+- 图集管理在 tools/assets/pet-motions.js 和 tools/prepare-pet-actions.cjs。前 9 行固定，第 10、11 行可能是方向帧，界面已提示。删除菜单不会释放图片行。图集删除需要二次确认再保存，后续行的引用跟随移动。模板与 AI 共用写入逻辑。tests/e2e/pet-actions.cjs 覆盖满 16 行替换、中间删除、待机引用移动和恢复。图像服务测试用模拟响应，未实际付费调用。
+- 402 和 403 的上下文及气泡提取测试兼容性问题已经修复。404 动态壁纸重载超时一次，未能稳定复现，保留检查。后续观察低配一体机、多屏与高 DPI 实机。
+- 回退脚本锁定 401 安装程序摘要，运行前需退出应用，回退不会自动恢复旧配置。下次发版如调整回退目标，记得同时更新安装脚本的版本、链接、摘要和快捷方式。没有对用户电脑执行安装、降级或配置恢复。
+
+
+---
+
 # 出海指挥舱交接 · 67.0.401 已正式发布
 
 [正式包](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-401) · [完整自检 400](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49045477972) · [正式发布 401](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49046484243)
