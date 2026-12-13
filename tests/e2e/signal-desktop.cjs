@@ -38,6 +38,17 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await rail.locator('[data-bt-action="translate"]').click();
  await page.locator('#bt-dock').waitFor({state:'visible'});
  await rail.locator('[data-bt-action="translate"]').click();
+ await page.evaluate(()=>{
+   const chat=document.createElement('section');chat.id='signal-chat';
+   chat.append(...document.querySelectorAll('.CompositionArea,.module-message__text'));
+   document.body.append(chat);chat.hidden=true;
+ });
+ await rail.waitFor({state:'hidden'});
+ assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('bt-railed')),false);
+ assert(await run('__sdGate.beat()'));
+ await page.locator('#signal-chat').evaluate(n=>n.hidden=false);
+ await rail.waitFor({state:'visible'});
+ assert(await page.evaluate(()=>document.documentElement.classList.contains('bt-railed')));
  await editor.evaluate(n=>{n.className='changed-composer';n.textContent='中文草稿';});
  await send.click();await page.locator('.changed-composer').press('Enter');
  assert.equal(await page.evaluate(()=>sent),1);

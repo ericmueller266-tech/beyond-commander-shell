@@ -84,6 +84,7 @@ async function check(i){
      await new Promise((resolve,reject)=>{host.on('error',reject);host.on('exit',code=>code===0?resolve():reject(Error('native preview '+code)))});
    }finally{clearInterval(trace);clearInterval(timer);}
    console.log('after release',await view());
+   assert(await run("!document.querySelector('#bt-rail')?.getClientRects().length&&!document.documentElement.classList.contains('bt-railed')"),'unexpected toolbar on unlinked Signal');
    assert(await run("document.querySelector('#app-container')?.innerText.trim().length>0"));
  }
  await run('__sdGate.stop()');console.log('released',i);
