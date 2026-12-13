@@ -1,3 +1,14 @@
+# 出海指挥舱交接 · 67.0.468
+
+[公开下载](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/tag/build-468) · [全量自检 466](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49146734506) · [正式构建 468](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49150409696)
+
+- 466 对应 5dde7e5。第一次因私库额度未启动，用户临时公开后重跑，六项通过。467 的测试环境安装超时，已取消。468 通过 workflow_dispatch 原提交重跑，对应 0ecdea6，只增加发布说明与找回记录测试的异步等待，应用代码一致。仅用 GitHub main 先 [checks-only] [preview] 后正式发布，切勿变更仓库可见性。
+- tools/bubble-design.cjs 与 prepare-bubbles.cjs 在构建时将同一外观面板注入已有网页翻译补丁、Signal 双端。按各自设置存储，不自动跨站同步。默认保留原气泡。照片在本机转 WebP，最大边长 384，网页可读取显示的背景。仅对接入消息翻译的气泡适用，网页无法识别原生气泡时仅装饰译文。按钮文字、小图标和悬停模式优先同排，Signal inline 时间按实际宽度留位。预设同时覆盖双方颜色，单侧调色或导图独立。
+- Signal 桌面端增加角标配色、指挥舱未读提醒、单独自启动、账号管理。不要把关闭中文保护的浏览器绿色模式迁移过来。释放独立窗口后补丁和发送保护撤除。聊天记录可按日、周、月、约 5/10/20 万字 ZIP 分卷。跨消息剪贴板只在所选正文或译文完整时署名。
+- 安装升级等待真实启动，按路径、会话和进程时间识别本安装自带 Node。勿全局结束 Node。仅在隔离 CI 运行覆盖升级测试。
+- 本地验证包括 Release 编译、52 项项目测试、120 项网页桥测试、ZIP 分卷、模拟页面的图片导入/移除、100/125/150% 布局、角标保存。官方版本兼容测试使用空配置。预览为模拟会话，未使用客户账号实测。上线后重点关注各网站 DOM 变化、长时间标签、图片与混合媒体、群聊署名、托盘释放后重新接入和已登录配置跨版本升级。
+- 正式构建六项通过，两个仓库 build-468 安装包大小均为 136493817 字节，SHA-256 均为 2d2201e25e2fb0d4bf5c95caaa3d1be5effde8df4280aa96816a3895d547f16a。公开直链匿名请求返回 HTTP 206 和 MZ。未在客户电脑安装。
+
 # 出海指挥舱交接 · 67.0.465
 
 [下载首页](https://github.com/ericmueller266-tech/beyond-commander-releases) · [全量检查 464](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49137989418) · [正式构建 465](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49139208858)
