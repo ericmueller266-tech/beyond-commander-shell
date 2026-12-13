@@ -97,10 +97,12 @@ internal static partial class Core
             for(int i=0;i<data.Length;i+=2048)Console.WriteLine("HOMESHOT "+data.Substring(i,Math.Min(2048,data.Length-i)));
         }
         var orig=win32.mainWindowOf(pid,true);
-            SdWake(Environment.GetEnvironmentVariable("CLIENT"),Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"),"test-signal-0"));
-
-        await sleep(2600);
-        var hwnd=win32.mainWindowOf(pid,true);
+        var hwnd=await SdRestoreWindow(Environment.GetEnvironmentVariable("CLIENT"),
+            Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"),"test-signal-0"),pid,()=>!quitting);
+        if(hwnd==0 || !W.IsWindowVisible(hwnd) || W.IsIconic(hwnd))throw new Exception("Tray restore failed");
+        W.ShowWindow(hwnd,W.SW.HIDE);
+        hwnd=await SdRestoreWindow(Environment.GetEnvironmentVariable("CLIENT"),
+            Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"),"test-signal-0"),pid,()=>!quitting);
         Console.WriteLine($"Frame orig {orig} current {hwnd} style={W.Style(hwnd):X} top={measureTopH(new Tab{hwnd=hwnd})}");
         if(hwnd==0)throw new Exception("Signal window missing");
         var key=SdPrefix+"Account1-preview";

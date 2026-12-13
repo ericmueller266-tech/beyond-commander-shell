@@ -95,6 +95,27 @@ internal static partial class Core
             UseShellExecute=false,ArgumentList={"--user-data-dir="+dir}
         });
     }
+    // A tray renderer can keep its whole DOM while Electron has detached the view.
+    // Ask the original instance to show itself before stripping its window chrome.
+    static async Task<nint> SdRestoreWindow(string exe,string dir,uint pid,Func<bool> current)
+    {
+        if(!current())return 0;
+        SdWake(exe,dir);
+        nint last=0;
+        int stable=0;
+        for(int i=0;i<36 && current();i++){
+            await sleep(300);
+            if(!current())return 0;
+            var live=win32.mainWindowOf(pid,false);
+            if(live==0||W.IsIconic(live)||W.IsHungAppWindow(live)||!W.GetClientRect(live,out var rc)||rc.right<100||rc.bottom<100){
+                stable=0;continue;
+            }
+            stable=last==live?stable+1:1;
+            last=live;
+            if(stable>=3)return live;
+        }
+        return 0;
+    }
     static async Task<bool> SdContent(PatchPage page)
     {
         try{return J.IsTrue(J.At(await patchEval(page,"(()=>{const root=document.querySelector('#app-container');return !!root&&root.clientHeight>0&&!!(root.innerText.trim()||[...root.querySelectorAll('button,[contenteditable=true],canvas,video')].some(n=>n.getClientRects().length));})()",1600),"result","value"));}
@@ -116,7 +137,8 @@ internal static partial class Core
             var row=Find()??throw new Exception("找不到原账号，未重新创建。请从加号重新选择。");
             var name=J.Str(row,"name");
             if(!File.Exists(exe))throw new Exception("请先安装官方 Signal Desktop。");
-            if(!background&&!J.IsTrue(row["running"])&&!J.IsTrue(row["starting"]))
+            bool reuse=J.IsTrue(row["running"])||J.IsTrue(row["starting"]);
+            if(!background&&!reuse)
                 await signalPanelCall("/api/start","POST",new {name});
             uint pid=0; nint hwnd=0; string endpoint=null;
             for(int i=0;i<65&&!quitting;i++){
@@ -147,17 +169,28 @@ internal static partial class Core
             var deadline=Now+18000;
             while(!quitting&&Now<deadline&&!c.Closed&&(!link.chat||!await SdReady(link)))await sleep(250);
             if(quitting||!link.chat||!await SdReady(link)||W.Pid(hwnd)!=pid||!W.IsWindow(hwnd))throw new Exception("桌面端补丁未就绪，没有嵌入。请使用信号网页端。");
-            if(!await SdContent(link)){
-                if(selectionEpoch!=epoch||await Task.Run(()=>SdOwner(row,exe))!=pid)return;
-                if(background && (activeTab()!=null||away()||W.GetForegroundWindow()!=hostHwnd))return;
-                if(quitting||selectionEpoch!=epoch||W.Pid(hwnd)!=pid)return;
-                SdWake(exe,J.Str(row,"dataDir"));
-                for(int i=0;i<36&&!quitting&&!c.Closed;i++){
+            bool hidden=!W.IsWindowVisible(hwnd)||W.IsIconic(hwnd);
+            bool content=await SdContent(link);
+            log("signal desktop attach","reuse",reuse,"hidden",hidden,"content",content);
+            if((!background && reuse) || !content || hidden){
+                bool Current()=>!quitting&&!c.Closed&&selectionEpoch==epoch&&SdProfiles?[key]!=null&&
+                    (!background||(activeTab()==null&&!away()&&(W.GetForegroundWindow()==hostHwnd||W.Pid(W.GetForegroundWindow())==pid)));
+                if((background&&W.GetForegroundWindow()!=hostHwnd)||!Current()||await Task.Run(()=>SdOwner(row,exe))!=pid||W.Pid(hwnd)!=pid)return;
+                var restored=await SdRestoreWindow(exe,J.Str(row,"dataDir"),pid,Current);
+                if(!Current())return;
+                if(restored==0)throw new Exception("未能恢复原信号窗口，已保留账号，请使用信号网页端。");
+                log("signal desktop restored","changed",restored!=hwnd);
+                hwnd=restored;
+                int consecutive=0;
+                for(int i=0;i<36&&Current();i++){
+                    consecutive=await SdContent(link)?consecutive+1:0;
+                    if(consecutive>=2)break;
                     await sleep(350);
-                    if(await SdContent(link))break;
                 }
+                if(!Current())return;
+                if(consecutive<2)throw new Exception("信号桌面端内容尚未恢复，请先使用信号网页端。");
             }
-            if(quitting||!await SdContent(link)||!await SdReady(link)||!link.chat||W.Pid(hwnd)!=pid||await Task.Run(()=>SdOwner(row,exe))!=pid)
+            if(quitting||!await SdContent(link)||!await SdReady(link)||!link.chat||W.Pid(hwnd)!=pid||!W.IsWindowVisible(hwnd)||W.IsIconic(hwnd)||tabs.Any(t=>t.hwnd==hwnd)||await Task.Run(()=>SdOwner(row,exe))!=pid)
                 throw new Exception("信号桌面端还没有显示内容，请先使用信号网页端。");
             var p=new Tab{key=key,type=SdType,name="信号桌面端 · "+name,pid=pid,selectionEpoch=epoch,quiet=background};
             addTab(p,hwnd);
