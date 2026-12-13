@@ -1,3 +1,27 @@
+# 出海指挥舱交接 · 67.0.465
+
+[下载首页](https://github.com/ericmueller266-tech/beyond-commander-releases) · [全量检查 464](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49137989418) · [正式构建 465](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49139208858)
+
+## 发布记录
+
+- 收到独立启动需求后取消了 463。464 在 ecc99ec 检查通过，465 在 9417ef8 只追加发布说明和测试注释。按用户要求先在 main 用 [checks-only] [preview] 运行全部六项检查，全部通过后再提交正式版，禁止测试版。仅 Markdown 提交不会触发构建。
+- 已将 462 原安装包及校验文件补到公开下载仓库，补全了免费声明、安装和校验说明。以后只把安装包和校验文件发到下载仓库。镜像令牌缺失会跳过上传，不能只看构建成功，需核实两边的 tag、文件哈希与匿名下载。
+- 465 正式构建六项全部通过，镜像自动同步，未登录访问最新版直链返回 206。安装包大小 136506747 字节，两个仓库的 SHA-256 均为 `f3276b891f3617b569b5e22c67fe76cdb53ec033a53b910f8732ad59ad019afc`。未在用户电脑安装。
+
+## 本次改动
+
+1. 指挥舱内的桌面端仍使用本机账号面板的认证和账号目录，独立于每个账号的网页桥。Core.SignalDesktop.cs 使用 /api/desktop-state、/api/desktop-account、/api/desktop-start。不要再把桌面就绪条件绑定到网页状态。只在用户主动打开时启动，后台恢复不自动拉起已关闭账号。
+2. tools/prepare-signal-node.cjs 在构建阶段把 installer/SignalDesktopStart.ps1 和 SignalStartup.ps1 合入固定版本的 SignalPanel.ps1。桌面端复用官方启动参数，代理仅传入对应子进程，继续验证程序路径、端口所属进程、账号目录及中文保护。网页桥失败保留已就绪的客户端。若同账号的网页启动任务刚好在运行，等待或复用已确认的进程。用户手动停止整个账号仍可能关闭桌面端。
+3. 单独从桌面入口创建的账号默认不会自动启动网页桥。账号面板全局自动启动仍按用户设置执行。跨端客户跟进、历史读取和部分媒体功能仍需对应的网页桥。不能承诺所有网络请求都走代理或在代理断开后阻止直连。
+4. 未读预览无缓存时显示联系人列表已有摘要，不打开会话。过滤本机翻译将上下文整段输出的情况，去除上下文再试一次。回车测试关闭测试夹具的实时翻译计时器，产品默认设置未变。
+
+## 验证与边界
+
+- 本机 Release 编译无错误和警告。按构建顺序重新生成脚本后 52 项 Node 测试通过。另跑了 Signal 浏览器夹具、自定义快捷键、原始面板重复生成、现有进程检查和独立启动模拟。安装包升级测试新增面板接口校验。Signal 升级测试使用离线空资料，未在反馈故障的电脑上实际扫码验证，不代表未来所有官方版本都兼容。
+- 如果仍有问题，先区分账号面板未就绪、官方客户端未启动、窗口归属校验失败和网页桥失败。避免删除账号、清空数据或强制结束其他翻译器的进程。不要上传用户账号、聊天、日志、密钥、临时登录配置或本机 payload。
+
+---
+
 # 出海指挥舱交接 · 67.0.462
 
 [正式发布](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-462) · [全量检查 461](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49125102442) · [正式构建 462](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49126336501)
