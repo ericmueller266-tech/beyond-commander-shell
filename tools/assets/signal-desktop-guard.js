@@ -28,6 +28,11 @@
  window.setTimeout=(fn,...args)=>closed?0:later((...a)=>{if(!closed)fn(...a)},...args);
  // Hover never selects a conversation. A late response must still belong to the same visible unread row.
  const base='.module-conversation-list__item--contact-or-conversation';
+ function rowSummary(n){
+   const text=n.querySelector(base+'__content__message__text');
+   if(!text?.getClientRects().length||text.closest('[aria-hidden="true"]')||getComputedStyle(text).visibility!=='visible')return '';
+   return text.innerText.trim().slice(0,240);
+ }
  let row,card,timer,revision=0;
  function dismiss(){
    revision++;clearTimeout(timer);card?.remove();row=card=null;
@@ -45,24 +50,35 @@
    timer=setTimeout(async()=>{
      if(!valid())return;
      try{
-       const lines=await globalThis.__btRuntime.host('sdPeek',{id},6000);
-       if(!valid()||!Array.isArray(lines))return;
-       const box=card=document.createElement('div');
+       const summary=rowSummary(n);
+       const box=document.createElement('div');
        box.dataset.trOwned='1';box.dataset.sdPeek='1';
        box.style.cssText='position:fixed;pointer-events:none;z-index:2147483100;background:Canvas;color:CanvasText;color-scheme:light dark;border:1px solid #8190ab55;box-shadow:0 8px 26px #15234724;border-radius:14px;max-width:min(340px,85vw);max-height:65vh;overflow:hidden;padding:6px 14px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 system-ui';
        let end=Date.now()+12000;
+       function place(){
+         if(!box.isConnected){card=box;document.body.append(box);}
+         const r=n.getBoundingClientRect();
+         box.style.left=Math.max(4,Math.min(innerWidth-box.offsetWidth-6,r.right+6))+'px';
+         box.style.top=Math.max(4,Math.min(innerHeight-box.offsetHeight-6,r.top))+'px';
+       }
+       function check(){
+         if(rev!==revision)return;
+         if(!valid()||rowSummary(n)!==summary||Date.now()>=end)dismiss();
+         else timer=setTimeout(check,200);
+       }
+       // A never-opened conversation can have a visible list snippet but no loaded messages.
+       if(summary){box.textContent=summary;place();}
+       check();
+       const lines=await globalThis.__btRuntime.host('sdPeek',{id},6000);
+       if(!valid()||rowSummary(n)!==summary||!Array.isArray(lines))return;
+       const items=document.createDocumentFragment();
        for(const m of lines){
          if(m.expires&&m.expires<=Date.now())continue;
          if(m.expires)end=Math.min(end,m.expires);
-         const item=document.createElement('div');item.style.padding='6px 0';item.textContent=m.line;box.append(item);
+         const item=document.createElement('div');item.style.padding='6px 0';if(!m.line?.trim())continue;
+         item.textContent=m.line;items.append(item);
        }
-       if(!box.childElementCount)box.textContent='暂无可预览的缓存正文';
-       document.body.append(box);
-       const r=n.getBoundingClientRect();
-       box.style.left=Math.max(4,Math.min(innerWidth-box.offsetWidth-6,r.right+6))+'px';
-       box.style.top=Math.max(4,Math.min(innerHeight-box.offsetHeight-6,r.top))+'px';
-       function check(){if(!valid()||Date.now()>=end)dismiss();else timer=setTimeout(check,150);}
-       check();
+       if(items.childElementCount){box.replaceChildren(items);place();}
      }catch{}
    },400);
  },true);

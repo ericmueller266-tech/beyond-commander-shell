@@ -60,7 +60,7 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  const toggle=id=>rail.locator('[data-bt-action="'+id+'"]').click();
  const calls=[];
  for(const op of ['sdPeek','sdCopy','sdExport','sdAll'])hooks[op]=async d=>{calls.push([op,d.id]);return op==='sdPeek'?[{line:'Only <b>text</b>'}]:'';};
- await page.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<div style="position:fixed;left:10px;bottom:25px;padding:20px" data-id="demo-B" class="module-conversation-list__item--contact-or-conversation"><span class="module-conversation-list__item--contact-or-conversation__unread-indicator">2</span></div>'));
+ await page.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<div style="position:fixed;left:10px;top:320px;padding:20px" data-id="demo-B" class="module-conversation-list__item--contact-or-conversation"><span class="module-conversation-list__item--contact-or-conversation__unread-indicator">2</span></div>'));
  await page.locator('[data-id="demo-B"]').hover();
  const peek=page.locator('[data-sd-peek]');await peek.waitFor();
  assert.equal(await peek.textContent(),'Only <b>text</b>');
@@ -71,6 +71,25 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  }
  await page.waitForTimeout(200);
  assert.deepEqual(calls,[['sdPeek','demo-B'],['sdCopy','demo-A'],['sdExport','demo-A'],['sdAll','demo-A']]);
+ const unreadRow=page.locator('[data-id="demo-B"]');
+ await unreadRow.evaluate(n=>{
+   n.insertAdjacentHTML('afterbegin','<strong>Contact</strong><time>now</time><div class="module-conversation-list__item--contact-or-conversation__content__message__text">11</div>');
+   n.onclick=()=>{throw Error('preview selected a conversation');};
+ });
+ let reads=0;
+ hooks.sdPeek=async d=>{reads++;assert.equal(d.id,'demo-B');return [];};
+ await unreadRow.hover();await peek.waitFor();
+ await page.waitForTimeout(300);
+ assert.equal(reads,1);assert.equal(await peek.textContent(),'11');
+ assert.equal(await run('__sdGate.thread()'),'signal:demo-A');
+ assert.equal(await unreadRow.locator('span').textContent(),'2');
+ await unreadRow.locator('div').evaluate(n=>n.textContent='12');
+ await peek.waitFor({state:'detached'});
+ await page.mouse.move(450,200);
+ hooks.sdPeek=async()=>{await new Promise(r=>setTimeout(r,550));return [{line:'stale reply'}];};
+ await unreadRow.hover();await peek.waitFor();assert.equal(await peek.textContent(),'12');
+ await page.mouse.move(450,200);await page.waitForTimeout(750);
+ assert.equal(await peek.count(),0);
  await run('__sdGate.beat()');
  const icon=id=>rail.locator('[data-bt-action="'+id+'"] svg').innerHTML();
  assert.notEqual(await icon('appearance'),await icon('settings'));
