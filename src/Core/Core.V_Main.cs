@@ -16,6 +16,7 @@ internal static partial class Core
         foreach (var t in tabs)
         {
             if (!t.OwnsWindow) continue;
+            if(t.type==SdType)SdMask(t);
             t.wantShown = false;
             W.ShowWindowAsync(t.hwnd, W.SW.HIDE);
         }

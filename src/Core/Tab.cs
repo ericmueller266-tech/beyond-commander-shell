@@ -37,7 +37,7 @@ internal sealed class Tab
     public int unread;
     public int signalWebPort,signalProfilePort;
     public long signalSyncAt;
-    public bool signalSyncing,signalRecovering;
+    public bool signalSyncing,signalRecovering,signalTrayArmed;
     public long signalWakeAfter;
     public Func<Task> signalWake;
     public Dictionary<int,int> signalCounts = new();

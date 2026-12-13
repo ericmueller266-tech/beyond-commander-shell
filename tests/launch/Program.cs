@@ -148,15 +148,15 @@ internal static partial class Core
             await SdRecoverTray(tab);
             await sleep(1100);
             if(wakes!=1||!W.IsWindowVisible(hwnd)||W.IsIconic(hwnd)||W.GetParent(hwnd)!=hostHwnd)throw new Exception("Active tray recovery failed");
-            if(!SdHideBackground(tab,null))throw new Exception("Background tray guard missing");
-            await sleep(350);
+            select(null,true);
+            await sleep(650);
+            if(SdRouteTray(tab)||!tab.signalTrayArmed)throw new Exception("Unexpected selection on hide");
             W.ShowWindow(hwnd,W.SW.SHOWNA);
             var region=W.CreateRectRgn(0,0,0,0);
             try{if(W.GetWindowRgn(hwnd,region)!=1)throw new Exception("Background tray surface not masked");}
             finally{W.DeleteObject(region);}
-            SdHideBackground(tab,null);
-            await sleep(350);
-            layout();await sleep(1100);
+            if(!SdRouteTray(tab)||activeTab()!=tab)throw new Exception("Tray did not select account");
+            await sleep(1600);
             var h=measureTopH(tab);
             Console.WriteLine($"Frame initial native top {h}, overlay={overlay}, deferred={tab.deferred}");
             if(h>0){tab.topH=h;tab.clipKey="";scheduleLayout();}
@@ -182,6 +182,7 @@ internal static partial class Core
             if(!hasRgn(hwnd)||!W.IsWindowVisible(hwnd)||W.GetParent(hwnd)!=hostHwnd)throw new Exception("Expected visible docked Signal");
         }finally{await SdRelease(tab,true);}
         await sleep(900);
+        if(SdRouteTray(tab)||W.GetParent(hwnd)==hostHwnd)throw new Exception("Released account was reclaimed");
         Console.WriteLine($"Released native parent={W.GetParent(hwnd)} visible={W.IsWindowVisible(hwnd)}");
     }
 

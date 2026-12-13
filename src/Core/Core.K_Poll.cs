@@ -154,6 +154,7 @@ internal static partial class Core
                     // R66：ADS / 比特的浏览器窗口自己没了：多半是浏览器崩溃或被客户端关掉
                     if (!quitting && (t.type is "ads" or "bit")) { log("browser window gone", t.type); gone.Add(!string.IsNullOrEmpty(t.name) ? t.name : t.type); }
                 }
+                else if (SdRouteTray(t)){selected=activeTab();continue;}
                 else if (SdHideBackground(t,selected)) continue;
                 else if (t.deferred && W.IsWindowVisible(t.hwnd)) W.ShowWindowAsync(t.hwnd, W.SW.HIDE);
             }

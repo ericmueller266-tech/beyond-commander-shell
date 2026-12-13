@@ -187,7 +187,10 @@ internal static partial class Core
     static void showTab(Tab t, bool on)
     {
         if (!t.OwnsWindow) return;
-        if(!on&&t.type==SdType)SdMask(t);
+        if(t.type==SdType){
+            if(on)t.signalTrayArmed=false;
+            else SdMask(t);
+        }
         t.wantShown = on;
         if (t.mode == "dock") W.ShowWindow(t.hwnd, on ? W.SW.SHOWNA : W.SW.HIDE);
         else win32.show(t.hwnd, on);

@@ -131,7 +131,28 @@ internal static partial class Core
         var region=W.CreateRectRgn(0,0,0,0);
         if(region==0)return;
         if(W.SetWindowRgn(t.hwnd,region,false)==0)W.DeleteObject(region);
-        else t.clipKey="";
+        else t.clipKey="sd-hidden";
+    }
+    // Watch only the embedded main HWND. Ignore the previous selection's
+    // asynchronous hide, auxiliary notification windows and released accounts.
+    static bool SdRouteTray(Tab t)
+    {
+        if(t.type!=SdType||quitting||!tabs.Contains(t)||!t.OwnsWindow||sdChanging.Contains(t.key))return false;
+        if(activeTab()==t&&!away()){t.signalTrayArmed=false;return false;}
+        if((win32.style(t.hwnd)&WS_VISIBLE)==0){
+            t.signalTrayArmed=t.wantShown==false&&!overlay&&!themeSyncBusy;
+            return false;
+        }
+        if(!t.signalTrayArmed||overlay||themeSyncBusy||hostGesture||W.IsIconic(t.hwnd))return false;
+        t.signalTrayArmed=false;
+        SdMask(t);
+        if(!workspaceTray.Restore())return false;
+        if(tabs.Contains(t)&&t.OwnsWindow&&!sdChanging.Contains(t.key)){
+            select(t.id,true);
+            log("signal tray selected");
+            return true;
+        }
+        return false;
     }
     static bool SdHideBackground(Tab t,Tab selected)
     {
