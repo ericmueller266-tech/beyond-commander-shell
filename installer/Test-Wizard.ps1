@@ -51,7 +51,9 @@ try {
         if (!$ok) { throw 'Window capture failed' }
         $bmp.Save((Join-Path $PWD 'wizard.png'),[Drawing.Imaging.ImageFormat]::Png)
     } finally { $g.Dispose(); $bmp.Dispose() }
-    foreach ($item in '01 / 05','选择安装位置','完全免费，不收取任何费用','超越3','欢迎反馈','恕不提供售后服务') {
+    $encoded = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PWD 'wizard.png')))
+    for ($i=0; $i -lt $encoded.Length; $i+=6000) { Write-Host ('WIZPNG ' + $encoded.Substring($i,[Math]::Min(6000,$encoded.Length-$i))) }
+    foreach ($item in '安装向导','01 / 05','选择安装位置','完全免费，不收取任何费用','超越3','欢迎反馈','恕不提供售后服务') {
         if (!$captions.Contains($item)) { throw "Missing visible installer text $item" }
         Write-Host "Verified wizard text $item"
     }

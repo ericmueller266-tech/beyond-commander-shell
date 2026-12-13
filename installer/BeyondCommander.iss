@@ -48,7 +48,8 @@ Compression=lzma2/max
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
 WizardStyle=modern
-WizardSizePercent=118,125
+WizardSizePercent=132,144
+WizardResizable=no
 DisableDirPage=no
 DisableReadyPage=no
 WizardSmallImageFile=WizardMark.bmp
@@ -66,6 +67,7 @@ BeveledLabel=出海指挥舱  ·  {#AppVersion}
 Name: "desktopicon"; Description: "在桌面创建快捷方式"; GroupDescription: "快捷方式："
 
 [Files]
+Source: "WizardCard.bmp"; Flags: dontcopy
 Source: "Verify-WebView2.ps1"; Flags: dontcopy
 Source: "Close-CommanderForSetup.ps1"; Flags: dontcopy
 Source: "Check-NativeSignalUpgrade.ps1"; Flags: dontcopy
@@ -145,7 +147,8 @@ Type: files; Name: "{app}\commander.running"
 [Code]
 var
   OldDir: String;
-  NoteLabel: TNewStaticText;
+  NoteLabel, StageText: TNewStaticText;
+  NextArt: TBitmap;
   DeleteUserData: Boolean;
   WebViewDownload: TDownloadWizardPage;
   BridgePrepared, BridgeResumed, BridgeFailed, AppFilesInstalled: Boolean;
@@ -395,49 +398,126 @@ begin
   UpdateNote();
 end;
 
+function GetButtonStyle(W: HWND; Index: Integer): Integer;
+  external 'GetWindowLongW@user32.dll stdcall';
+function SetButtonStyle(W: HWND; Index, Value: Integer): Integer;
+  external 'SetWindowLongW@user32.dll stdcall';
+
+procedure PaintNext(const Title: String);
+var
+  W, H: Integer;
+  B: TNewButton;
+begin
+  B := WizardForm.NextButton;
+  W := B.Width - ScaleX(8);
+  H := B.Height - ScaleY(8);
+  if NextArt = nil then begin
+    NextArt := TBitmap.Create;
+    NextArt.Width := W;
+    NextArt.Height := H;
+  end;
+  with NextArt.Canvas do begin
+    Brush.Color := $E96916;
+    Pen.Color := Brush.Color;
+    Rectangle(0, 0, W, H);
+    Font.Name := 'Microsoft YaHei UI';
+    Font.Size := 11;
+    Font.Style := [fsBold];
+    Font.Color := clWhite;
+    TextOut((W - TextWidth(Title)) div 2, (H - TextHeight(Title)) div 2, Title);
+  end;
+  B.Caption := Title;
+  SetButtonStyle(B.Handle, -16, GetButtonStyle(B.Handle, -16) or $80);
+  SendMessage(B.Handle, $F7, 0, NextArt.Handle);
+end;
+
+function BrandText(Host: TWinControl; X, Y, W, H, Size: Integer; Ink, Paper: TColor; Value: String): TNewStaticText;
+begin
+  Result := TNewStaticText.Create(WizardForm);
+  Result.Parent := Host;
+  Result.AutoSize := False;
+  Result.ShowAccelChar := False;
+  Result.SetBounds(X,Y,W,H);
+  Result.Color := Paper;
+  Result.Font.Name := 'Microsoft YaHei UI';
+  Result.Font.Size := Size;
+  Result.Font.Color := Ink;
+  Result.Caption := Value;
+end;
+
 procedure BuildNotice();
 var
-  Panel, Stripe: TPanel;
-  Heading, Detail: TNewStaticText;
-  Pad, H: Integer;
+  Banner, Card: TPanel;
+  Mark, Waves: TBitmapImage;
+  Heading, Detail, Brand: TNewStaticText;
+  Pad, W, Bottom, HeaderH, CardH, FootH: Integer;
 begin
-  Pad := ScaleX(16);
-  Panel := TPanel.Create(WizardForm);
-  Panel.Parent := WizardForm;
-  Panel.Caption := '';
-  Panel.BevelOuter := bvNone;
-  Panel.Color := $FFF5EA;
-  Panel.Width := WizardForm.OuterNotebook.Width - 2 * Pad;
-  Heading := TNewStaticText.Create(WizardForm);
-  Heading.Parent := Panel;
-  Heading.AutoSize := False;
-  Heading.WordWrap := True;
-  Heading.SetBounds(Pad, ScaleY(9), Panel.Width - 2 * Pad, ScaleY(24));
-  Heading.Font.Color := $BB550B;
-  Heading.Font.Size := WizardForm.Font.Size + 2;
+  Pad := ScaleX(30);
+  W := WizardForm.OuterNotebook.Width;
+  HeaderH := ScaleY(76);
+  CardH := ScaleY(120);
+  FootH := ScaleY(62);
+  WizardForm.Color := $FFFAF6;
+  WizardForm.Bevel.Visible := False;
+  WizardForm.BeveledLabel.Visible := False;
+  Banner := TPanel.Create(WizardForm);
+  Banner.Parent := WizardForm;
+  Banner.Caption := '';
+  Banner.BevelOuter := bvNone;
+  Banner.Color := $FFFAF6;
+  Banner.SetBounds(0,0,W,HeaderH);
+  Mark := TBitmapImage.Create(WizardForm);
+  Mark.Parent := Banner;
+  Mark.Stretch := True;
+  Mark.SetBounds(Pad,ScaleY(15),ScaleX(46),ScaleY(46));
+  Mark.Bitmap.Assign(WizardForm.WizardSmallBitmapImage.Bitmap);
+  Brand := BrandText(Banner,Pad+ScaleX(58),ScaleY(10),ScaleX(115),ScaleY(32),15,$422510,Banner.Color,'出海指挥舱');
+  Brand.Font.Style := [fsBold];
+  BrandText(Banner,Pad+ScaleX(178),ScaleY(18),ScaleX(180),ScaleY(26),10,$805638,Banner.Color,'v{#AppVersion}');
+  BrandText(Banner,Pad+ScaleX(58),ScaleY(42),ScaleX(200),ScaleY(24),10,$805638,Banner.Color,'安装向导');
+  StageText := BrandText(Banner,W-Pad-ScaleX(105),ScaleY(26),ScaleX(105),ScaleY(26),10,$805638,Banner.Color,'01 / 05');
+  StageText.Alignment := taRightJustify;
+  Bottom := WizardForm.ClientHeight - FootH;
+  Card := TPanel.Create(WizardForm);
+  Card.Parent := WizardForm;
+  Card.Caption := '';
+  Card.BevelOuter := bvNone;
+  Card.Color := $FFF6EC;
+  Card.SetBounds(Pad,Bottom-CardH-ScaleY(15),W-2*Pad,CardH);
+  Waves := TBitmapImage.Create(WizardForm);
+  Waves.Parent := Card;
+  Waves.Stretch := True;
+  Waves.SetBounds(0,0,Card.Width,Card.Height);
+  ExtractTemporaryFile('WizardCard.bmp');
+  Waves.Bitmap.LoadFromFile(ExpandConstant('{tmp}\WizardCard.bmp'));
+  Heading := BrandText(Card,ScaleX(52),ScaleY(17),Card.Width-ScaleX(100),ScaleY(32),14,$D25C08,Card.Color,'完全免费，不收取任何费用');
   Heading.Font.Style := [fsBold];
-  Heading.Caption := '完全免费，不收取任何费用';
-  Heading.AdjustHeight;
-  Detail := TNewStaticText.Create(WizardForm);
-  Detail.Parent := Panel;
-  Detail.AutoSize := False;
-  Detail.WordWrap := True;
-  Detail.Font.Color := $694725;
-  Detail.SetBounds(Pad, Heading.Top + Heading.Height + ScaleY(5), Heading.Width, ScaleY(40));
-  Detail.Caption := '出海指挥舱由「超越3」独立制作。' + #13#10 +
-    '欢迎反馈使用中遇到的问题，恕不提供售后服务。';
-  Detail.AdjustHeight;
-  H := Detail.Top + Detail.Height + ScaleY(10);
-  Panel.SetBounds(Pad, WizardForm.OuterNotebook.Top + WizardForm.OuterNotebook.Height - H - ScaleY(10), Panel.Width, H);
-  WizardForm.OuterNotebook.Height := Panel.Top - WizardForm.OuterNotebook.Top - ScaleY(6);
-  Stripe := TPanel.Create(WizardForm);
-  Stripe.Parent := Panel;
-  Stripe.Caption := '';
-  Stripe.BevelOuter := bvNone;
-  Stripe.Color := $EA6F14;
-  Stripe.SetBounds(0, 0, ScaleX(4), H);
-  WizardForm.PageNameLabel.Font.Color := $AC500C;
-  WizardForm.PageDescriptionLabel.Font.Color := $694725;
+  Detail := BrandText(Card,ScaleX(22),ScaleY(55),Card.Width-ScaleX(130),ScaleY(26),10,$563314,Card.Color,'出海指挥舱由「超越3」独立制作。');
+  Detail.Font.Style := [fsBold];
+  BrandText(Card,ScaleX(22),ScaleY(82),Card.Width-ScaleX(150),ScaleY(26),10,$563314,Card.Color,'欢迎反馈使用中遇到的问题，恕不提供售后服务。');
+  WizardForm.OuterNotebook.SetBounds(0,HeaderH,W,Card.Top-HeaderH-ScaleY(5));
+  WizardForm.WizardSmallBitmapImage.Visible := False;
+  WizardForm.Bevel1.Visible := False;
+  WizardForm.MainPanel.Height := ScaleY(88);
+  WizardForm.PageNameLabel.SetBounds(Pad,ScaleY(14),W-2*Pad,ScaleY(34));
+  WizardForm.PageNameLabel.Font.Name := 'Microsoft YaHei UI';
+  WizardForm.PageNameLabel.Font.Size := 16;
+  WizardForm.PageNameLabel.Font.Style := [fsBold];
+  WizardForm.PageNameLabel.Font.Color := $422510;
+  WizardForm.PageDescriptionLabel.SetBounds(Pad,ScaleY(54),W-2*Pad,ScaleY(32));
+  WizardForm.PageDescriptionLabel.Font.Size := 10;
+  WizardForm.PageDescriptionLabel.Font.Color := $805638;
+  WizardForm.InnerNotebook.SetBounds(Pad,ScaleY(88),W-2*Pad,WizardForm.OuterNotebook.Height-ScaleY(92));
+  WizardForm.SelectDirBitmapImage.Visible := False;
+  WizardForm.SelectDirLabel.Visible := False;
+  WizardForm.SelectDirBrowseLabel.Visible := False;
+  WizardForm.DiskSpaceLabel.Visible := False;
+  WizardForm.DirEdit.Font.Size := 11;
+  WizardForm.DirEdit.SetBounds(0,ScaleY(5),W-2*Pad-ScaleX(104),ScaleY(32));
+  WizardForm.DirBrowseButton.SetBounds(W-2*Pad-ScaleX(94),0,ScaleX(94),ScaleY(36));
+  WizardForm.NextButton.SetBounds(W-Pad-ScaleX(116),Bottom+ScaleY(10),ScaleX(116),ScaleY(40));
+  WizardForm.CancelButton.SetBounds(W-Pad-ScaleX(212),Bottom+ScaleY(10),ScaleX(86),ScaleY(40));
+  WizardForm.BackButton.SetBounds(Pad,Bottom+ScaleY(10),ScaleX(94),ScaleY(40));
   WizardForm.PreparingLabel.Font.Color := $9C480E;
   WizardForm.StatusLabel.Font.Color := $9C480E;
   WizardForm.FinishedHeadingLabel.Font.Color := $AC500C;
@@ -445,7 +525,8 @@ end;
 
 procedure StepHeader(Title, Description: String);
 begin
-  WizardForm.PageNameLabel.Caption := Title;
+  StageText.Caption := Copy(Title,1,7);
+  WizardForm.PageNameLabel.Caption := Trim(Copy(Title,8,Length(Title)));
   WizardForm.PageDescriptionLabel.Caption := Description;
 end;
 
@@ -476,6 +557,9 @@ end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+  if CurPageID = wpReady then PaintNext('安装')
+  else if CurPageID = wpFinished then PaintNext('完成')
+  else PaintNext('下一步');
   case CurPageID of
     wpSelectDir: begin
       UpdateNote();
@@ -485,7 +569,10 @@ begin
     wpReady: StepHeader('03 / 05    确认安装设置', '请核对安装位置和快捷方式。需要调整时，点击“上一步”。');
     wpPreparing: StepHeader('04 / 05    准备安装出海指挥舱', '正在检查运行环境并准备安装文件，请保持窗口开启。');
     wpInstalling: StepHeader('04 / 05    正在安装出海指挥舱', '正在写入程序文件，完成后将自动进入下一步。');
-    wpFinished: WizardForm.FinishedHeadingLabel.Caption := '05 / 05    安装完成';
+    wpFinished: begin
+      StageText.Caption := '05 / 05';
+      WizardForm.FinishedHeadingLabel.Caption := '安装完成';
+    end;
   end;
 end;
 

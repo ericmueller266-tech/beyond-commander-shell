@@ -26,6 +26,57 @@ env:
   PAYLOAD_REF: 954ab0eb14f46b3b1ee066d1cda60ee428f6f799
 
 jobs:
+  wizard:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare isolated UI fixture
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force stage | Out-Null
+          Copy-Item app.ico stage/fixture.ico
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./installer/Build-WizardArt.ps1 -Logo ./app.ico
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Host }
+          if (!(Test-Path $iscc)) { throw 'Inno Setup not found' }
+          $ver = (Get-Item $iscc).VersionInfo.ProductVersion
+          Write-Host "Inno Setup $ver"
+          # 中文界面：Inno 自带的 → 官方仓库里和这个版本对应的社区翻译 → 最新的 → 自己写的（常用的那些）→ 只设语言
+          $candidates = @()
+          $bundled = Join-Path (Split-Path $iscc) 'Languages\ChineseSimplified.isl'
+          if (Test-Path $bundled) { $candidates += $bundled }
+          $tag = 'is-' + (($ver -split '[^0-9.]')[0].Trim('.') -replace '\.', '_')
+          foreach ($ref in @($tag, 'main')) {
+            $dst = Join-Path $env:RUNNER_TEMP "chs-$ref.isl"
+            try { Invoke-WebRequest "https://raw.githubusercontent.com/jrsoftware/issrc/$ref/Files/Languages/Unofficial/ChineseSimplified.isl" -OutFile $dst -UseBasicParsing; $candidates += $dst }
+            catch { Write-Warning "no translation at $ref" }
+          }
+          $candidates += (Resolve-Path installer/lang/ChineseSimplified-partial.isl).Path
+          $candidates += (Resolve-Path installer/lang/ChineseSimplified-minimal.isl).Path
+          $env:APP_VERSION = "67.0.${{ github.run_number }}"
+          $env:PAYLOAD_DIR = (Resolve-Path stage).Path
+          $ok = $false
+          foreach ($c in $candidates) {
+            Copy-Item $c installer/ChineseSimplified.isl -Force
+            & $iscc /Qp installer/BeyondCommander.iss | Out-Host
+            if ($LASTEXITCODE -eq 0) { $ok = $true; Write-Host "built with $c"; break }
+            Write-Warning "ISCC failed with $c"
+          }
+          if (-not $ok) { throw 'ISCC failed' }
+      - name: Check interactive setup layout
+        shell: pwsh
+        run: ./installer/Test-Wizard.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wizard-layout
+          path: wizard*.png
+
   # 真浏览器里的端到端检查：没通过就不编安装包、不发布
   # - Signal 入口：真的 Signal 连接页 + 指挥舱注入的补丁，要认出浏览器窗口、进到聊天页（build-110 时一直“连不上指挥舱”）
   # - 工作台显示区：浏览器已经显示出来时，下面不能还垫着“窗口载入中”加载动画（以前点进网页、最小化还原时会闪一下）
@@ -158,7 +209,7 @@ jobs:
           path: media-samples
 
   build:
-    needs: [e2e, ffmpeg]
+    needs: [e2e, ffmpeg, wizard]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -392,7 +443,7 @@ jobs:
         if: always() && hashFiles('wizard.png') != ''
         with:
           name: installer-window
-          path: wizard.png
+          path: wizard*.png
       - name: Smoke test first install as standard user
         shell: pwsh
         run: ./installer/Test-FirstInstallRunner.ps1
