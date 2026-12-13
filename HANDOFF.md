@@ -1,6 +1,10 @@
-## 正式版 67.0.468 之后的本地修订（尚未发布）
+# 出海指挥舱 67.0.471 交接
 
-基线为 59509c1，配套资源为 954ab0eb14f46b3b1ee066d1cda60ee428f6f799。包含 a01b27e 的 WhatsApp 整气泡修订。不要提交本地 payload 目录。
+[公开下载](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/tag/build-471) · [全量自检 470](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49158258020) · [正式构建 471](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49159562866)
+
+正式提交 18e218d，配套资源 954ab0eb14f46b3b1ee066d1cda60ee428f6f799。源码和下载仓库 latest 都是 build-471。安装包为 136471573 字节，SHA-256 为 6da1d38c852530e3089cbd7e677813d85f28dd5e534f211de8bcee9c798fbfb3。公开下载返回 206，文件头 MZ。
+
+469 的测试把组合输入状态误计作桌宠字数，f84e4e0 已分开断言两类事件。470 和 471 都通过 6 组检查，含 Windows 加密、密钥恢复、授权签名、首次安装和运行中升级。Signal 兼容性使用空资料模拟，不覆盖现有真实账号。未变更仓库可见性。
 
 ### 输入法和窗口层级
 
@@ -18,8 +22,7 @@
 
 - Release 编译通过。设备自检通过，使用隐藏 WinForms 控件模拟焦点变化和同级窗口叠放。桌面分卷测试通过。
 - Node 52 项、Signal 网页资源 120 项通过。此前一轮 35 个脚本通过，含设置合并。新增 11 个域名入口 × 2 个通道，模拟收发双向译文、气泡、图标、输入翻译、防误发。DeepL 组额外用 Chromium 组合输入接口验证焦点、选字及结束状态。Signal 网页另测共享气泡组件、通道库增改删。没有发送真实消息。
-- 本机 key-recovery、securefile 在 Windows 加密时返回错误 2，license 的 CNG 临时签名密钥导入失败。未降低安全保护。需在 GitHub Windows 复核这些项目、Signal 官方更新、安装与真实托盘。首个提交使用 [checks-only] [preview]，全部通过后再正式发布并校验公开下载。
-- 最后重跑了快捷键、Signal 桌面端（Google 与 DeepL）、WhatsApp 及 GV 退出会话，均通过。
+
 
 # 出海指挥舱交接 · 67.0.468
 
