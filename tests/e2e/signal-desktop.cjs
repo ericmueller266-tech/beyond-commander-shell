@@ -10,9 +10,17 @@ process.argv[2]=dir;
 const {attach,hooks,store}=require('./inject-host.cjs');
 // Isolate Enter from the independent idle preview timer on slow CI runners.
 store['gm:translate:chat-tr-all-v3:file://']={livePreview:false,bubble:'google',draft:'google',reverse:'google',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
-let drafts=0;
+const deepl=process.argv.includes('--deepl');
+if(deepl)Object.assign(store['gm:translate:chat-tr-all-v3:file://'],{profiles:{deepl:{key:'pro-test'}},bubble:'deepl',draft:'deepl',reverse:'deepl'});
+let drafts=0,requests=0;
 const media=[];
 hooks.fetch=async d=>{
+ if(deepl&&d.url==='https://api.deepl.com/v2/translate'){
+   requests++;
+   const draft=JSON.parse(d.body).target_lang.startsWith('EN');
+   if(draft)drafts++;
+   return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify({translations:[{text:draft?'Hello':'译文'}]})).toString('base64')};
+ }
  if(d.url.includes('/api/bt-media-bridges')||d.url.includes('/api/adult-gif/search')){
    media.push(new URL(d.url).pathname);
    const result=d.url.includes('bridges')?{bridges:[{name:'fixture',url:'http://127.0.0.1:7703/'}]}:{sourceQuery:'',results:[]};
@@ -48,6 +56,7 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await page.waitForTimeout(550);
  await page.locator('#ct-reverse').filter({hasText:'译文'}).waitFor();
  assert.equal(drafts,1);
+ if(deepl)assert.ok(requests>=2);
  assert.equal(await page.evaluate(()=>sent),0);
  await run('__sdGate.beat()');
  await editor.fill('Hello');await send.click();assert.equal(await page.evaluate(()=>sent),1);

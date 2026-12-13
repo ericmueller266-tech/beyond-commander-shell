@@ -25,7 +25,7 @@ internal static partial class Core
     static string injectIsolated, injectMain;
     static bool injectLoadLogged;
 
-    sealed class PatchPage { public Cdp cdp; public string sid, label; public int ctx; public bool chat, fetchReady; public long helloAt; public string origin = ""; public bool green; public string isoId, mainId; }
+    sealed class PatchPage { public Cdp cdp; public string sid, label; public int ctx; public bool chat, fetchReady; public long helloAt, composingUntil; public string origin = ""; public bool green; public string isoId, mainId; }
 
     // ---------------------------------------------------------------- 绿色模式（只多开）
     // 打开后，这个浏览器的网页里不放任何指挥舱脚本：没有翻译、发送前检查、客户跟进、转写、指挥舱通知，只保留多开和窗口管理。
@@ -208,10 +208,20 @@ internal static partial class Core
                 if (J.At(r, "result", "value") is JsonArray msgs)
                     foreach (var m in msgs) Js.Fire(Js.Catch(handlePatchMessage(page, ctx, m), e => log("patch op", page.label, e.Message)));
             }
-            if (page.ctx == ctx) page.ctx = 0;
+            if (page.ctx == ctx) { page.ctx = 0; page.composingUntil = 0; }
             await sleep(200);
         }
         patchPages.Remove(page);
+    }
+
+    static bool composingInPage(Tab t)
+    {
+        if (t == null || t.mode != "child") return false;
+        var conn = navConn(t);
+        if (conn == null) return false;
+        long now = Now;
+        return patchPages.Any(p => p.cdp == conn && p.ctx != 0 && p.composingUntil > now &&
+            (string.IsNullOrEmpty(t.navActive) || !conn.pageTarget.TryGetValue(p.sid, out var target) || target == t.navActive));
     }
 
     static Task patchReply(PatchPage page, int ctx, double id, bool ok, JsonNode value)
@@ -234,6 +244,10 @@ internal static partial class Core
             JsonNode v = null;
             switch (op)
             {
+                case "imeState":
+                    if (page.ctx == ctx && !page.green)
+                        page.composingUntil = J.IsTrue(J.Get(d,"active")) ? Now + 15000 : 0;
+                    return;
                 case "petTyping":
                     if(page.chat && !page.green && page.ctx==ctx)desktopPet?.AddTyping((int)J.N0(d,"count"));
                     return;

@@ -125,7 +125,8 @@ internal static partial class Core
             const bool covered = false;   // R59e：只有拖动 / 缩放指挥舱时才显示加载动画，其他时候直接换
             if (up && (activeTab() != t || overlay || themeSyncBusy || hostGesture || away())) return;
             bool focusWasIn = focusInsideBrowser(t, W.ForegroundFocus());
-            if (up) { if (!liftNow(t)) { t.liftFailAt = Now; log("ime lift", "lift failed", t.type); } else log("ime lift", "lift", t.type, why ?? ""); }
+            if (up && (composingInPage(t) || !focusWasIn || W.GetForegroundWindow()!=hostHwnd || t.shellEditing || t.addressEditing)) return;
+            if (up) { clearTimeout(t.inputWakeTimer); if (!liftNow(t)) { t.liftFailAt = Now; log("ime lift", "lift failed", t.type); } else log("ime lift", "lift", t.type, why ?? ""); }
             else if (!lowerNow(t, why)) return;
             if (visible)
             {
@@ -193,7 +194,7 @@ internal static partial class Core
             if (!overlay && !away() && W.IsWindowVisible(t.hwnd)) keepLifted(t);
             return;
         }
-        if (!liftWanted(t) || t.liftBusy || overlay || themeSyncBusy || away() || hostGesture || awaitingHostRect || t.pendingReveal || t.parked || t.deferred ||
+        if (!liftWanted(t) || composingInPage(t) || t.liftBusy || overlay || themeSyncBusy || away() || hostGesture || awaitingHostRect || t.pendingReveal || t.parked || t.deferred ||
             t.addressEditing || t.shellEditing || now - hostGestureEndAt < 250 || now - t.placedAt < 300 || now - t.lowerAt < 600 || now - t.liftFailAt < 5000 ||
             !W.IsWindowVisible(t.hwnd) || W.GetForegroundWindow() != hostHwnd) return;
         if (!focusInsideBrowser(t, W.ForegroundFocus())) return;   // 你点进网页 / 切过来焦点给到网页之后才浮起

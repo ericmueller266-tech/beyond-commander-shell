@@ -84,7 +84,7 @@ internal sealed class MainForm : Form
     public bool IsDestroyed => destroyed || IsDisposed;
     public bool IsMinimized => WindowState == FormWindowState.Minimized;
     public bool IsMaximized => WindowState == FormWindowState.Maximized;
-    public bool IsFocused => !IsDestroyed && (W.GetActiveWindow() == Handle || W.GetForegroundWindow() == Handle);
+    public bool IsFocused => !IsDestroyed && WindowIntent.InFront(Handle, 0, W.GetForegroundWindow());
     public double ZoomFactor { get { try { return Web?.ZoomFactor ?? 1; } catch { return 1; } } }
 
     // DPI 缩放（照 screen.getDisplayMatching(bounds).scaleFactor）

@@ -1,3 +1,26 @@
+## 正式版 67.0.468 之后的本地修订（尚未发布）
+
+基线为 59509c1，配套资源为 954ab0eb14f46b3b1ee066d1cda60ee428f6f799。包含 a01b27e 的 WhatsApp 整气泡修订。不要提交本地 payload 目录。
+
+### 输入法和窗口层级
+
+- 用户报告打字时屏幕左上角出现带箭头的微软候选框。没有在真实输入法上复现，也没有证据确认系统切换了输入法。
+- 有补丁的网页仅传递组合输入忙闲状态。组合期间跳过浏览器浮起、重新激活和延迟焦点恢复，失焦、页面离开和上下文断开时清理，停止更新 15 秒后保护过期。原生停靠的 Signal 桌面端继续由客户端处理输入法。绿色模式没有网页事件。
+- 移除后台重试对焦点的升级，复查窗口探测前后的焦点。后台停靠布局采用 NOZORDER。AdsPower 失去前台后取消自动新建点击，发现环境不再强行激活指挥舱。
+- 真实复测需覆盖切换账号、Alt+Tab、最小化还原、托盘、跨屏缩放及第三方输入法。观察候选框位置和第三方应用顺序，不能将隐藏控件测试当成实机通过。
+
+### 密钥和聊天
+
+- 首页添加 DeepL（仅翻译），隐藏模型选择，沿用通道库。模拟测试使用假密钥和假响应。未接入 DeepL 余额查询。
+- TextNow 去广告布局中，输入框较窄时保留右侧发出消息。WhatsApp 改为定位原生气泡外层。
+
+### 本地检查
+
+- Release 编译通过。设备自检通过，使用隐藏 WinForms 控件模拟焦点变化和同级窗口叠放。桌面分卷测试通过。
+- Node 52 项、Signal 网页资源 120 项通过。此前一轮 35 个脚本通过，含设置合并。新增 11 个域名入口 × 2 个通道，模拟收发双向译文、气泡、图标、输入翻译、防误发。DeepL 组额外用 Chromium 组合输入接口验证焦点、选字及结束状态。Signal 网页另测共享气泡组件、通道库增改删。没有发送真实消息。
+- 本机 key-recovery、securefile 在 Windows 加密时返回错误 2，license 的 CNG 临时签名密钥导入失败。未降低安全保护。需在 GitHub Windows 复核这些项目、Signal 官方更新、安装与真实托盘。首个提交使用 [checks-only] [preview]，全部通过后再正式发布并校验公开下载。
+- 最后重跑了快捷键、Signal 桌面端（Google 与 DeepL）、WhatsApp 及 GV 退出会话，均通过。
+
 # 出海指挥舱交接 · 67.0.468
 
 [公开下载](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/tag/build-468) · [全量自检 466](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49146734506) · [正式构建 468](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49150409696)

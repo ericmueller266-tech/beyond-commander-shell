@@ -506,7 +506,7 @@ internal static partial class Core
             if (!W.IsWindow(h)) break;
             if (W.IsHungAppWindow(h)) { r = "hung"; break; }
             r = await adsPressNew(new Tab { hwnd = h, loose = true });
-            if (r.StartsWith("ok", StringComparison.Ordinal)) break;
+            if (r.StartsWith("ok", StringComparison.Ordinal) || r is "background" or "cancelled") break;
         }
         log("ads press new", r);
         Js.Fire(watchAdsHung(h));
@@ -549,9 +549,11 @@ internal static partial class Core
         var p = new W.POINT { x = o.x + R((X + 20) * k), y = o.y + R(hit * k) };
         W.GetCursorPos(out var old);
         // 先让 AdsPower 成为前台窗口：不在前台时，第一下单击只会“激活窗口”
-        if (W.GetForegroundWindow() != t.hwnd) { W.SetForegroundWindow(t.hwnd); await sleep(200); }
+        if (W.GetForegroundWindow() == hostHwnd && !t.loose) { W.SetForegroundWindow(t.hwnd); await sleep(200); }
+        if (W.GetForegroundWindow() != t.hwnd) return "background";
         W.SetCursorPos(p.x, p.y);
         await sleep(80);
+        if (W.GetForegroundWindow() != t.hwnd || !W.GetCursorPos(out var nowPoint) || nowPoint.x != p.x || nowPoint.y != p.y) return "cancelled";
         W.mouse_event(0x0002 /* LEFTDOWN */, 0, 0, 0, 0);
         await sleep(60);
         W.mouse_event(0x0004 /* LEFTUP */, 0, 0, 0, 0);
@@ -587,7 +589,7 @@ internal static partial class Core
                         toast($"新建的环境「{nm}」已加进左侧列表，正在打开工作台…", "ok");
                         push();
                         adsWatchUntil = 0;                                  // 等到了，不再盯
-                        if (mainWin != null && !mainWin.IsDestroyed && !workspaceTray.Hidden()) { if (mainWin.IsMinimized) mainWin.RestoreWin(); mainWin.Activate(); }   // 切回指挥舱
+                        // 后台发现新环境时不抢占其他应用的前台或还原已最小化的指挥舱。
                         Js.Fire(Js.Catch(openAds(id, nm, new AdsOpenOpts { workbench = true }), e => log("open new ads", e.Message)));
                     }
                 }

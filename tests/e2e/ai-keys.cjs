@@ -97,6 +97,15 @@ const UI = path.resolve(process.argv[2]);
     await page.locator('#engines').getByRole('button', { name: '电脑排查' }).click();
     await page.getByRole('button', { name: '去添加' }).click();
     await page.getByRole('heading', { name: 'AI 密钥' }).waitFor();
+    await page.getByRole('button',{name:'添加密钥'}).click();
+    await page.getByLabel('AI 服务').selectOption('deepl');
+    await page.getByRole('textbox',{name:'API Key'}).fill('demo:fx');
+    assert.equal(await models.isVisible(),false);
+    assert.equal(await page.getByLabel('手动输入模型 ID').isVisible(),false);
+    await page.getByRole('button',{name:'保存',exact:true}).click();
+    await page.waitForFunction(()=>window.__saves.at(-1)?.provider==='deepl');
+    const d=await page.evaluate(()=>window.__saves.at(-1));
+    assert.deepEqual([d.name,d.key,d.model],['DeepL','demo:fx','']);
     assert.deepEqual(errors, []);
     console.log('PASS AI keys: entry, import, add, edit without showing the key, delete, and the computer check shortcut');
   } finally { await browser.close(); }

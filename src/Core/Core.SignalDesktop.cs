@@ -320,6 +320,7 @@ internal static partial class Core
                     foreach(var m in J.Items(J.At(r,"result","value"))){
                         if(!SdAlive(key,p))return;
                         string op=J.Str(m,"op");
+                        if(op=="imeState")continue; // Native dock owns its IME and never uses browser lift.
                         if(op is "sdPeek" or "sdCopy" or "sdExport" or "sdAll")
                             Js.Fire(SdTranscript(key,p,ctx,m,op));
                         else if(op is "hello" or "storage.get" or "storage.set" or "storage.keys" or "storage.bytes" or "storage.remove" or "fetch" or "bubble" or "petTyping" or "listenStart" or "listenStop" or "listenStatus" or "listenCancel" or "listenInstall" or "dataInfo")

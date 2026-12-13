@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="../../src/Host/BrowserRegion.cs" Link="BrowserRegion.cs" />
     <Compile Include="../../src/Host/TrustedUi.cs" Link="TrustedUi.cs" />
+    <Compile Include="../../src/Host/WindowIntent.cs" Link="WindowIntent.cs" />
     <Compile Include="../../src/Native.cs" Link="Native.cs" />
   </ItemGroup>
 </Project>

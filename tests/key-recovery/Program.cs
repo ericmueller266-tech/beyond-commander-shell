@@ -85,6 +85,12 @@ try {
     if(updated["name"]!.ToString()!="团队（乙）"||updated["key"]!.ToString()!="fixture-only"||!JsonNode.DeepEquals(updated,(JsonNode)signal!))throw new Exception("Rename mismatch");
     Call("Remove",custom["id"]!.ToString());
     if(Count()!=0)throw new Exception("Global channel remained");
+    var deepId=(string)Call("Save",new JsonObject {["provider"]="deepl",["key"]="fixture:fx",["model"]="ignored"});
+    var deep=Fresh()["profiles"]!["deepl"]!;
+    var shared=(JsonNode)type.GetMethod("LibraryProfile",BindingFlags.NonPublic|BindingFlags.Static)!.Invoke(null,new object[]{((List<JsonObject>)Call("All"))[0]})!;
+    if(deep["key"]!.ToString()!="fixture:fx"||deep["model"]?.ToString()=="ignored"||!JsonNode.DeepEquals(deep,shared))throw new Exception("DeepL profile mismatch");
+    Call("Remove",deepId);
+    Console.WriteLine("PASS DeepL profile for website and Signal");
     Console.WriteLine("PASS custom channel on first visit, rename, Signal profile, removal");
     Console.WriteLine("PASS key storage: first launch, seven failure cases, recovery, explicit removal");
 } finally {File.Delete(path);File.Delete(path+".bak");}

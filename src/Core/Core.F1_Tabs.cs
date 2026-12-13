@@ -492,6 +492,7 @@ internal static partial class Core
     {
         bool skip(string r) { if (t != null) t.inputWakeSkip = r; return false; }
         if (t == null || t.hwnd == 0 || t.mode == "dock") return skip("unsupported");
+        if (composingInPage(t)) return skip("composing");
         if (t.lifted || t.liftBusy) return skip("lifted");   // R59：独立窗口，输入法由 Windows 正常处理
         if (t.addressEditing || t.shellEditing) return skip("address");
         if (overlay || themeSyncBusy) return skip("busy-ui");
@@ -522,6 +523,8 @@ internal static partial class Core
         if (!activationDue && now - t.inputWakeOkAt < 200) return skip("recent");      // 刚接上过：不重复
         if (now - t.inputWakeAt < 200) return skip("cooldown");                         // R36：刚试过但没成：稍后再试
         if (!responsive(t.hwnd, why == "input-mode" ? 12 : 40)) return skip("not-responding");
+        if (!WindowIntent.StillTypingHere(hostHwnd,W.GetForegroundWindow(),originalFocus,readFocus()) ||
+            t.lifted || t.liftBusy || t.addressEditing || t.shellEditing || activeTab()!=t) return skip("focus-changed");
         originalFocus = readFocus();
         if (!focusInsideBrowser(t, originalFocus))
         {
@@ -601,7 +604,8 @@ internal static partial class Core
             int[] steps = { 60, 120, 220, 400 };
             void check(int i)
             {
-                if (quitting || activeTab() != t || selectionEpoch != epoch || t.navActive != nav || overlay || themeSyncBusy) return;
+                if (quitting || activeTab() != t || selectionEpoch != epoch || t.navActive != nav || overlay || themeSyncBusy ||
+                    t.lifted || t.liftBusy || t.parked || away() || composingInPage(t) || !focusInsideBrowser(t,target)) return;
                 if (t.addressEditing || t.shellEditing || t.shellIntentAt > from || hostKeyAt != keyAt || !W.IsWindow(target)) return;
                 if (W.GetForegroundWindow() == hostHwnd)
                 {
@@ -625,7 +629,7 @@ internal static partial class Core
         clearTimeout(t.inputWakeTimer);
         if (wakeInput(t, why, takeFocus)) return true;
         string reason = t.inputWakeSkip;
-        if (reason is "focus-changed" or "address" or "recent" or "unsupported" or "gone") return false;
+        if (!WindowIntent.RetryWake(reason)) return false;
         if (tries == 0) t.inputWakeFrom = Now;
         if (tries >= INPUT_WAKE_RETRY.Length) { log("input wake gave up", t.type, t.name, why, reason); return false; }
         string target = t.navActive; long pickedAt = t.pickedAt;
@@ -634,7 +638,8 @@ internal static partial class Core
             if (activeTab() != t || t.navActive != target || t.pickedAt != pickedAt || quitting) return;
             // R36：这期间你在指挥舱自己的界面里打过字：焦点是你要放在那儿的，不再往回拿
             if (hostKeyAt >= t.inputWakeFrom) { log("input wake stopped", t.type, t.name, why, "typing in commander"); return; }
-            ensureInputWake(t, why, takeFocus || !cursorInSide(), tries + 1);
+            if (t.lifted || t.liftBusy || t.parked || away() || W.GetForegroundWindow()!=hostHwnd) return;
+            ensureInputWake(t, why, takeFocus, tries + 1);
         }, INPUT_WAKE_RETRY[tries]);
         return false;
     }

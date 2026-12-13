@@ -240,7 +240,7 @@ internal static partial class Core
 
     static bool returnPageFocus(Tab t, PagePointer intent, bool afterToolbar = false)
     {
-        if (intent == null || t.pagePointer != intent || intent.epoch != selectionEpoch || activeTab() != t ||
+        if (composingInPage(t) || intent == null || t.pagePointer != intent || intent.epoch != selectionEpoch || activeTab() != t ||
             t.navActive != intent.target || t.addressEditing || t.shellEditing || t.mode != "child" || t.parked || t.deferred ||
             quitting || overlay || themeSyncBusy || away() ||
             W.GetParent(t.hwnd) != hostHwnd || !W.IsWindowVisible(t.hwnd)) return false;
@@ -262,7 +262,8 @@ internal static partial class Core
         if (fg != hostHwnd) return false;
         if (before != 0 && before != hostHwnd && !isOwnUi(before)) return false;
         if (!afterToolbar && (!W.GetCursorPos(out var point) || !ownsPoint(t, point.x, point.y))) return false;
-        if (!responsive(t.hwnd, 25)) return false;
+        if (!responsive(t.hwnd, 25) || !WindowIntent.StillTypingHere(hostHwnd, W.GetForegroundWindow(), before, focused()) ||
+            intent != t.pagePointer || activeTab() != t || t.lifted || t.liftBusy) return false;
         var remembered = t.editorFocusV;
         nint saved = intent.focus != 0 ? intent.focus : (remembered != null && remembered.Value.target == t.navActive && win32.pid(remembered.Value.hwnd) == remembered.Value.pid ? remembered.Value.hwnd : 0);
         if (saved != 0 && saved != t.hwnd && W.IsWindow(saved) && W.IsWindowVisible(saved) && W.IsChild(t.hwnd, saved)) { nint it2 = win32.inputTarget(t, saved); W.SetFocus(it2 != 0 ? it2 : saved); }
@@ -326,7 +327,7 @@ internal static partial class Core
                     new Rc(rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top),
                     new W.POINT { x = int.Parse(match.Groups[3].Value), y = int.Parse(match.Groups[4].Value) }, int.Parse(match.Groups[2].Value),
                     (minimum.Width, minimum.Height));
-                if (accepted) { try { hostGestureStart("guard"); } catch { } mainWin.Activate(); gestureHwnd = hwnd; log("host gesture begin", hwnd, match.Groups[2].Value); }   // R59
+                if (accepted) { try { hostGestureStart("guard"); } catch { } if (WindowIntent.InFront(hostHwnd, hwnd, W.GetForegroundWindow())) mainWin.Activate(); gestureHwnd = hwnd; log("host gesture begin", hwnd, match.Groups[2].Value); }   // R59
                 return;
             }
             var m2 = GPOINT.Match(line);

@@ -9,6 +9,10 @@ function section(s,a,b,value){
   return s.slice(0,start)+value+'\n'+s.slice(end);
 }
 exports.patch=s=>{
+  // TextNow ad removal can expand the thread beyond a fixed-width composer.
+  s=change(s,'r.left > ed.right + 80)',`(r.left > ed.right + 80 &&
+                    !(TEXTNOW && el.closest('.outgoing,[data-direction="outgoing"]') &&
+                      el.closest('main,[role="main"]')?.querySelector('textarea,[contenteditable="true"]'))))`);
   s=section(s,"make('b', '文字外观（对照译文）', appearance);","    function needsProviderSetup",`btDesign.panel(appearance,()=>{appearance.remove();appearance=null});
     }
     function waPaintHost(el,row){

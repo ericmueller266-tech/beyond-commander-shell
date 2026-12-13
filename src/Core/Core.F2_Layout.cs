@@ -10,12 +10,13 @@ internal static partial class Core
         long from = fromIn ?? Now;
         if (tooDeep("activate", () => activate(t, tries, from))) return;   // R68 C#
         // R54b：每次切到这个窗口 / 指挥舱回到前台，都要真正“激活”一次浏览器
+        if (composingInPage(t)) return;
         if (t != null && tries == 0) t.needActivation = true;
         if (t != null && tries == 0) { try { bgSaver?.wake(t); } catch { } if (t.frozen) Js.Fire(setFrozen(t, false)); }   // R55 / R60
         navSoon(80);
         if (t == null || !t.OwnsWindow || activeTab()!=t || hostGesture || away() || t.addressEditing || t.shellEditing || overlay || themeSyncBusy) return;
         nint fg = W.GetForegroundWindow();
-        if (fg != hostHwnd && !tabs.Any(x => x.hwnd == fg)) return;
+        if (fg == 0 || (fg != hostHwnd && !tabs.Any(x => x.hwnd == fg && x.OwnsWindow))) return;
         if (t.lifted) { if (fg != t.hwnd && !t.liftBusy) W.SetForegroundWindow(t.hwnd); return; }   // R59：浮起来的直接让它当前台窗口
         if (t.mode != "dock")
         {
@@ -25,7 +26,9 @@ internal static partial class Core
                 (win32.inputTarget(t, intent.focus) is nint it && it != 0 ? it : intent.focus) == intent.focus) return;
             // R25 / R36：给焦点要等浏览器回应：它正忙就隔 0.15 秒再给（最多 2 秒）
             string target = t.navActive; long pickedAt = t.pickedAt;
+            nint beforeProbe = W.ForegroundFocus();
             if (!responsive(t.hwnd, 40)) { if (tries < 12) setTimeout(() => { if (activeTab() == t && t.navActive == target && t.pickedAt == pickedAt && hostKeyAt < from) activate(t, tries + 1, from); }, 150); return; }
+            if (W.GetForegroundWindow() != fg || W.ForegroundFocus()!=beforeProbe || composingInPage(t) || activeTab()!=t || t.shellEditing || t.addressEditing || t.liftBusy) return;
             long focusStart = Now;
             timedNative("focus", () =>
             {

@@ -7,7 +7,8 @@ const AI_KEY_PROVIDERS = [
   ['openai', 'OpenAI', 'gpt-4.1-mini'], ['anthropic', 'Claude (Anthropic)', 'claude-sonnet-4-5'], ['gemini', 'Gemini', 'gemini-2.5-flash'],
   ['deepseek', 'DeepSeek', 'deepseek-flash'], ['openrouter', 'OpenRouter', 'openai/gpt-4.1-mini'], ['groq', 'Groq', 'openai/gpt-oss-20b'],
   ['together', 'Together AI', 'openai/gpt-oss-120b'], ['fireworks', 'Fireworks AI', ''], ['mistral', 'Mistral', 'mistral-small-2603'],
-  ['venice', 'Venice AI（威尼斯）', ''], ['custom', '自定义接口（OpenAI / Claude / Gemini 兼容）', ''],
+  ['venice', 'Venice AI（威尼斯）', ''], ['deepl', 'DeepL（仅翻译）', ''],
+  ['custom', '自定义接口（OpenAI / Claude / Gemini 兼容）', ''],
 ];
 let aiKeyCount = null;
 function aiKeysChip() {
@@ -59,13 +60,13 @@ async function aiKeysPanel(note) {
   aiKeyCount = list.length; if (S) render(S);
   const label = p => (AI_KEY_PROVIDERS.find(x => x[0] === p) || [p, p])[1];
   const rows = list.length ? list.map(k => el('div', { class: 'setrow ai-key-row' },
-      el('b', { text: (k.provider === 'custom' ? '自定义' : label(k.provider)) + ' · ' + k.name }),
+      el('b', { text: (k.provider === 'custom' ? '自定义' : label(k.provider)) + (k.provider==='deepl'&&k.name==='DeepL'?'':' · '+k.name) }),
       el('div', { class: 'btn-row' }, btn('修改', () => closeModal({ edit: k })), btn('删除', () => closeModal({ remove: k }))),
       el('small', { text: k.mask + (k.model ? ' · 模型 ' + k.model : '') + (k.baseUrl ? ' · ' + k.baseUrl : '') }),aiQuotaRow(k)))
     : [el('p', { class: 'hint', text: '还没有填写 AI 密钥。' })];
   const v = await openModal('AI 密钥', [
     note && note.trim() ? el('p', { class: 'ai-key-note', text: note }) : null,
-    el('p', { text: '在这里填一次，所有谷歌分身、ADS、比特环境里的网页翻译和「电脑排查」都能用。某个分身在自己的翻译设置里单独填了密钥的，那个分身优先用它自己的。' }),
+    el('p', { text: '网页和 Signal 共用这里的翻译密钥，已有单独配置的通道优先。DeepL 仅用于翻译，不用于智能回复和电脑排查。' }),
     ...rows,
     el('p', { class: 'hint', text: '密钥用 Windows 加密保存在这台电脑上，换电脑要重新填。不要把密钥发到聊天里。' })],
     [btn('关闭', () => closeModal(null)), btn('添加密钥', () => closeModal({ add: true }), 'primary')], true);
@@ -133,8 +134,8 @@ async function aiKeyEditor(existing) {
       el('option',{value:'@manual',text:'手动输入模型 ID…'}));
     choices.value=manual?'@manual':current;
     choices.title=choices.selectedOptions[0]?.text||'';
-    picker.hidden=provider.value==='custom';
-    model.node.hidden=!picker.hidden&&!manual;
+    picker.hidden=provider.value==='custom'||provider.value==='deepl';
+    model.node.hidden=provider.value==='deepl'||(!picker.hidden&&!manual);
     note.textContent=live?'服务商返回 '+live.length+' 个候选模型，实际权限以调用结果为准。':existing?'预设列表 · 可用已保存的密钥刷新。':'预设列表 · 填写密钥后可刷新服务商模型。';
   }
   choices.onchange=()=>{
@@ -159,13 +160,14 @@ async function aiKeyEditor(existing) {
     model.node.querySelector('span').textContent=modelLabel;
     model.input.setAttribute('aria-label',modelLabel);
     name.input.setAttribute('aria-label',name.node.querySelector('span').textContent); name.input.maxLength=60;
-    name.input.placeholder=customBox.hidden?'比如：公司 DeepSeek':'显示在 Signal 和网页翻译的通道列表中';
+    name.input.placeholder=provider.value==='deepl'?'DeepL':customBox.hidden?'比如：公司 DeepSeek':'显示在 Signal 和网页翻译的通道列表中';
   };
   provider.addEventListener('change', paint); paint();
   let result = false;
   const save = async () => {
     error.textContent = '';
     const record = { quotaPath:quotaPath.input.value,quotaUnit:quotaUnit.input.value,quotaField:quotaField.input.value,proxyHost:host.input.value, proxyPort:port.input.value, proxyUser:user.input.value, proxyPassword:password.input.value, id: existing?.id || '', provider: provider.value, name: name.input.value.trim(), key: key.value.trim(), model: model.input.value.trim(), apiFormat: format.value, baseUrl: base.input.value.trim() };
+    if(record.provider==='deepl'){record.model='';record.name=record.name||'DeepL';record.baseUrl='';}
     if(record.provider==='custom'&&!record.name){error.textContent='请填写全局通道名称'; name.input.focus();return;}
     if (!existing && !record.key) { error.textContent = '请粘贴 API Key'; return; }
     let r = null; try { r = await api.aiKeySave(record); } catch {}

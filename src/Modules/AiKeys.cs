@@ -19,8 +19,8 @@ internal static class AiKeys
     static byte[] cachedBytes;
     static List<JsonObject> cache;
 
-    // 翻译补丁支持、并且能拿来做电脑排查的服务（DeepL 只能翻译，Cohere 的接口格式不同，先不放）
-    public static readonly string[] Providers = { "openai", "anthropic", "gemini", "deepseek", "openrouter", "groq", "together", "fireworks", "mistral", "venice", "custom" };
+    // 全局翻译密钥。电脑排查另外按 AiScan.Builtin 筛选。
+    public static readonly string[] Providers = { "openai", "anthropic", "gemini", "deepseek", "openrouter", "groq", "together", "fireworks", "mistral", "venice", "deepl", "custom" };
     static readonly Regex CustomId = new("^custom:[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$");
 
     public static List<JsonObject> All()
@@ -108,7 +108,8 @@ internal static class AiKeys
         if (key.Length is 0 or > 4096 || key.Any(char.IsControl)) throw new Exception("请填写有效的 API Key");
         string name = J.S(input, "name").Trim();
         if (name.Length > 60) throw new Exception("名称最多 60 个字");
-        string model = J.S(input, "model").Trim();
+        if (provider == "deepl" && name == "") name = "DeepL";
+        string model = provider == "deepl" ? "" : J.S(input, "model").Trim();
         if (model.Length > 200 || Regex.IsMatch(model, @"[\s\u0000-\u001f]") || model.Contains("://")) throw new Exception("模型名称无效");
         var record = new JsonObject
         {

@@ -1,0 +1,80 @@
+const {attach,store,hooks}=require('./inject-host.cjs');
+const {chromium}=require('playwright');
+const sites=['web.whatsapp.com/','www.messenger.com/t/123','www.facebook.com/messages/t/123','www.instagram.com/direct/t/123/','instagram.com/direct/t/123/','voice.google.com/u/0/messages?itemId=demo','www.textnow.com/messaging','web.snapchat.com/','www.snapchat.com/web','www.pof.com/inbox','pof.com/inbox'];
+function layout(site){
+ const gv=site.includes('voice.google'),wa=site.includes('whatsapp'),ig=site.includes('instagram'),pof=site.includes('pof.');
+ const row=(side,text)=>{
+ const body=gv?'<gv-message-item><div class="message-row '+side+'"><div class="subject-content-container bubble native"><gv-annotation class="content">'+text+'</gv-annotation></div></div></gv-message-item>':wa?'<div class="native"><div data-pre-plain-text="user"><span class="selectable-text" dir="auto">'+text+'</span></div></div>':pof?'<div class="native"><p>'+text+'</p></div>':'<div class="native"><div class="message-text" dir="auto">'+text+'</div></div>';
+ return '<li role="row" class="'+side+(wa?' message-'+side.slice(0,side==='incoming'?2:3):'')+'">'+body+'</li>';
+ };
+ const editor=gv?'<gv-message-entry><textarea class="cdk-textarea-autosize message-input" placeholder="Message" id="entry"></textarea></gv-message-entry>':wa||ig||site.includes('facebook')||site.includes('messenger')?'<div role="textbox" contenteditable="true" aria-label="Message" id="entry"></div>':'<textarea placeholder="Message" id="entry"></textarea>';
+ const tags=gv?'gv-message-list':'ul';
+ return '<!doctype html><meta charset="utf-8"><style>body{font:16px Arial;padding:40px}main{width:770px}li{display:flex;padding:15px}li.outgoing{justify-content:end}.native{width:fit-content;max-width:420px;padding:13px;background:#eee;border-radius:18px}.outgoing .native{background:#1363db}#entry{width:700px;height:45px;border:1px solid}gv-message-item,gv-message-list,gv-message-entry{display:block}</style><div id="app"><div id="side"><div id="pane-side"></div></div><main role="main" id="main"><header><span title="Alex">Alex</span></header><'+tags+(ig?' data-pagelet="IGDMessagesList"':pof?' id="conversation-message-list"':'')+'>'+row('incoming','See you tomorrow')+row('outgoing','Sounds good')+'</'+tags+'><footer>'+editor+'<button aria-label="Send">Send</button></footer></main></div><script>window.sends=0;document.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.defaultPrevented)sends++});document.querySelector("button").onclick=()=>sends++</script>';
+}
+(async()=>{
+ const b=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER}),failed=[];
+ try{
+ const web=await b.newPage();
+ await web.setContent(['incoming','outgoing'].map(side=>'<div class="msg-row '+side+'"><div class="bubble">Hello<div class="message-translation"><span>你好</span><div class="translation-actions"><button>刷新</button><button>修正</button><button>回复建议</button><button>复制</button></div></div></div></div>').join(''));
+ await web.addScriptTag({content:'window.design='+require('../../tools/bubble-design.cjs').toString()});
+ const webOK=await web.evaluate(()=>{
+   const cfg={bubbleDesign:{mode:1,0:{fill:2,a:'#4643c4',b:'#8845c9'},1:{fill:2,a:'#fffaff',b:'#e8d9ff'}}};
+   const designer=window.design(()=>cfg,()=>{},()=>{},true);
+   designer.apply();
+   return [...document.querySelectorAll('.bubble')].every((bubble,i)=>{
+     const row=bubble.querySelector('.message-translation');
+     designer.decorate(row,row.querySelector('.translation-actions'),!i,bubble);
+     return getComputedStyle(bubble).backgroundImage.includes('gradient')&&row.querySelectorAll('button svg').length===4;
+   });
+ });
+ console.log('Signal Web shared designer',webOK);
+ if(!webOK)failed.push('Signal Web');
+ await web.close();
+ for(const provider of ['deepl','edge'])for(const site of sites){
+ if(process.env.ONLY&&!site.includes(process.env.ONLY))continue;
+ const url='https://'+site,p=await b.newPage({viewport:{width:1280,height:850}});
+ p.setDefaultTimeout(4000);
+ const err=[],calls=[];
+ p.on('pageerror',e=>err.push(e.message));
+ store['gm:translate:chat-tr-all-v3:'+new URL(url).origin]={profiles:{deepl:{name:'DeepL',key:'demo:fx'}},bubble:provider,draft:provider,reverse:'off',livePreview:false,btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true,bubbleDesign:{mode:1,0:{fill:2,a:'#4643c4',b:'#8845c9'},1:{fill:2,a:'#fffaff',b:'#e8d9ff'}}};
+ hooks.fetch=async d=>{
+ const body=String(d.body);calls.push(d.url);
+ return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(d.url.includes('deepl.com')?{translations:[{text:body.includes('明天')?'See you tomorrow':'中文译文'}]}:[{translations:[{text:body.includes('明天')?'See you tomorrow':'中文译文',to:body.includes('明天')?'en':'zh-Hans'}]}])).toString('base64')};
+ };
+ try{
+ await p.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:layout(site)}):r.abort());
+ const session=await p.context().newCDPSession(p),ime=[];
+ hooks.imeState=data=>ime.push(data);
+ await attach(session,[]);
+ await p.goto(url);
+ await p.waitForFunction(()=>document.querySelectorAll('.ct-row').length>=2,null,{timeout:3500}).catch(()=>{});
+ await p.waitForTimeout(600);
+ const report=await p.evaluate(()=>{
+ const bubbles=[...document.querySelectorAll('.native')];
+ return {rail:!!document.querySelector('#bt-rail'),translated:document.querySelectorAll('.ct-row').length===2&&[...document.querySelectorAll('.ct-row>span')].every(s=>s.innerText.includes('中文译文')),paint:bubbles.every((n,i)=>getComputedStyle(n).backgroundImage.includes('gradient')&&n.dataset.btPaint===(i?'out':'in')),icons:document.querySelectorAll('.bt-ops button svg').length===5};
+ });
+ const editor=p.locator('#entry');
+ if(provider==='deepl'){
+   await editor.focus();
+   await session.send('Input.imeSetComposition',{text:'ming',selectionStart:4,selectionEnd:4});
+   await p.waitForTimeout(450);
+   const held=await editor.evaluate(n=>n===document.activeElement&&(n.value||n.innerText).includes('ming'));
+   await session.send('Input.insertText',{text:'明'});
+   for(let n=0;n<30&&ime.length<2;n++)await p.waitForTimeout(50);
+   // Separate the user's next Enter from the 80 ms candidate-commit guard.
+   await p.waitForTimeout(120);
+   report.ime=held&&JSON.stringify(ime)==='[{"active":true},{"active":false}]'&&await editor.evaluate(n=>n===document.activeElement&&(n.value||n.innerText).includes('明'));
+ }
+ await editor.fill('明天见');await editor.press('Enter');
+ await p.waitForFunction(()=>{const n=document.querySelector('#entry');return (n.value||n.innerText).includes('See you tomorrow')},null,{timeout:3500}).catch(()=>{});
+ report.translateInput=await editor.evaluate(n=>(n.value||n.innerText).includes('See you tomorrow'));
+ report.block=await p.evaluate(()=>sends===0);
+ report.clean=err.length===0;
+ report.route=provider==='deepl'?calls.filter(u=>u.includes('api-free.deepl.com/v2/translate')).length>=3:!calls.some(u=>u.includes('deepl.com'));
+ if(Object.values(report).includes(false))console.log(calls,await p.locator('main').evaluate(n=>[n.innerText.slice(0,140),n.querySelector('li').outerHTML.slice(0,330),n.offsetWidth]));
+ console.log(provider,site,JSON.stringify(report),err.join(','));
+ if(Object.values(report).includes(false))failed.push(site);
+ }catch(e){console.log(site,e.message.slice(0,160));failed.push(site)}finally{await p.close()}
+ }}finally{await b.close()}
+ if(failed.length)process.exitCode=1;
+})()

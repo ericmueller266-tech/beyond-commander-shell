@@ -46,6 +46,44 @@ foreach(int radius in new[]{0,10,16,24,32}){
     } finally { if(region!=0) DeleteObject(region); }
 }
 Console.WriteLine("PASS native rounded browser regions");
+
+// Run inside a hidden parent. No activation, global keyboard input or changes to real windows.
+using(var desktop = new Form())
+using(var host = new Panel())
+using(var browser = new Panel())
+using(var other = new Panel())
+using(var third = new Panel())
+using(var editor = new TextBox())
+using(var foreignEditor = new TextBox()){
+    desktop.Controls.AddRange([host,browser,other,third]);
+    browser.Controls.Add(editor);
+    other.Controls.Add(foreignEditor);
+    _=desktop.Handle;
+    var h=host.Handle;var b=browser.Handle;var external=other.Handle;
+    var e=editor.Handle;var f=foreignEditor.Handle;
+    _=third.Handle;
+    nint[] Order(){
+        var ids=new List<nint>();
+        for(nint i=W.GetWindow(desktop.Handle,W.GW_CHILD);i!=0&&ids.Count<8;i=W.GetWindow(i,2))ids.Add(i);
+        return ids.ToArray();
+    }
+    W.SetWindowPos(external,0,0,0,100,100,W.SWP.NOACTIVATE);
+    var initial=Order();
+    if(initial.Length!=4||initial[0]!=external)throw new Exception("Bad mock desktop");
+    if(new[]{"composing","focus-changed","background","lifted","parked","busy-ui"}.Any(WindowIntent.RetryWake)||
+       !WindowIntent.RetryWake("not-responding"))throw new Exception("Invalid IME wake retry");
+    var fg=W.GetForegroundWindow();
+    foreach(nint outside in new nint[]{external,third.Handle,0}){
+        if(WindowIntent.InFront(h,b,outside)||WindowIntent.StillTypingHere(h,outside,e,e))throw new Exception("Accepted foreign focus");
+        if(!W.SetWindowPos(b,0,10,10,160,120,WindowIntent.DockFlags(h,b,outside))||!Order().SequenceEqual(initial))
+            throw new Exception("Background layout changed stacking order");
+    }
+    if(WindowIntent.StillTypingHere(h,h,e,f)||!WindowIntent.StillTypingHere(h,h,e,e))throw new Exception("Stale focus accepted");
+    if(!W.SetWindowPos(b,0,0,0,165,120,WindowIntent.DockFlags(h,b,h))||Order()[0]!=b||
+       !Order().Where(x=>x!=b).SequenceEqual(initial.Where(x=>x!=b)))throw new Exception("Invalid foreground placement");
+    if(W.GetForegroundWindow()!=fg)Console.WriteLine("Foreground changed externally during simulation");
+    Console.WriteLine("PASS simulated foreground changes, stale focus and native sibling order");
+}
 [System.Runtime.InteropServices.DllImport("gdi32.dll",EntryPoint="PtInRegion")]
 static extern bool Contains(nint region,int x,int y);
 [System.Runtime.InteropServices.DllImport("gdi32.dll")]
