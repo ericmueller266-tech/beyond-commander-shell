@@ -92,37 +92,43 @@
  const visible=n=>!!n.getClientRects().length&&getComputedStyle(n).visibility==='visible';
  const overlay='dialog[open],[role="dialog"],[role="menu"],[role="listbox"],.cdk-overlay-pane,.cdk-overlay-backdrop,[data-crm-overlay],.ct-panel:not([hidden]),#bt-dock:not([hidden]),gv-active-call,gv-ongoing-call,gv-emoji-picker,gv-attachment-preview';
  const blocked=()=>document.fullscreenElement||document.hidden||Array.from(document.querySelectorAll(overlay)).some(visible);
- let candidate=null;
+ let consumeUp=false;
+ window.addEventListener('keyup',e=>{
+   if(e.key==='Escape'&&consumeUp&&e.isTrusted){consumeUp=false;e.preventDefault();e.stopImmediatePropagation();}
+ },true);
+ window.addEventListener('blur',()=>{consumeUp=false;});
  window.addEventListener('keydown',e=>{
-   candidate=null;
-   if(e.key!=='Escape'||!e.isTrusted||e.isComposing||e.keyCode===229||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.defaultPrevented)return;
+   if(e.key!=='Escape'||!e.isTrusted)return;
+   if(e.repeat&&consumeUp){e.preventDefault();e.stopImmediatePropagation();return;}
+   consumeUp=false;
+   if(e.isComposing||e.keyCode===229||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.defaultPrevented)return;
    const url=new URL(location.href);
    if(!/^\/u\/\d+\/messages\/?$/.test(url.pathname)||!url.searchParams.get('itemId')||blocked())return;
-   const entry=document.querySelector('gv-message-entry textarea');
-   if(!entry||!visible(entry)||entry.value||entry.disabled||entry.readOnly)return;
-   if(e.target!==document.body&&e.target!==document.documentElement&&e.target!==entry&&!e.target.closest?.('gv-message-list'))return;
-   if(e.target.closest?.('[data-tr-owned],button,a,[contenteditable=true]'))return;
-   if(document.querySelector('gv-message-entry input[type=file]')?.files?.length||
-      Array.from(document.querySelectorAll('gv-message-entry :is(img:not(.emoji),video,[class*="attachment-preview" i],[class*="media-preview" i],gv-message-attachment)')).some(visible))return;
-   candidate={event:e,entry,href:url.href};
- },true);
- window.addEventListener('keydown',e=>{
-   const c=candidate;candidate=null;
-   if(!c||c.event!==e||e.defaultPrevented||c.href!==location.href||!c.entry.isConnected||c.entry.value||blocked())return;
-   const accountPath=location.pathname.replace(/\/$/,'');
-   const links=[...document.querySelectorAll('mat-nav-list a[href],.navListItemWrapper a.navListItem[href],nav a.navListItem[href]')].filter(n=>{
-     if(!visible(n)||n.closest('[hidden],[inert],[aria-disabled="true"],[aria-hidden="true"]')||n.hasAttribute('download')||(n.target&&n.target!=='_self'))return false;
-     const u=new URL(n.href);
-     return u.origin===location.origin&&u.pathname.replace(/\/$/,'')===accountPath&&!u.search&&!u.hash;
+   const entries=[...document.querySelectorAll('gv-message-entry textarea')].filter(visible);
+   if(entries.length!==1||entries[0].value||entries[0].disabled||entries[0].readOnly)return;
+   if(e.target!==entries[0]&&e.target.closest?.('input,textarea,[contenteditable=true],[role=search],[role=combobox],[aria-expanded=true],#ct-ui,#bt-dock'))return;
+   if([...document.querySelectorAll('gv-message-entry input[type=file]')].some(n=>n.files?.length)||
+      Array.from(document.querySelectorAll('gv-message-entry :is(img:not(.emoji):not(button img),video,[class*="attachment-preview" i],[class*="media-preview" i],gv-message-attachment)')).some(visible))return;
+   const accountPath=url.pathname.replace(/\/$/,'');
+   const links=[...document.querySelectorAll('mat-nav-list :is(a,button,[role=link]),.navListItemWrapper .navListItem,nav a.navListItem')].filter(n=>{
+     if(!visible(n)||n.closest('[hidden],[inert],[disabled],[aria-disabled="true"],[aria-hidden="true"]')||n.hasAttribute('download')||(n.target&&n.target!=='_self'))return false;
+     const href=n.getAttribute('href');
+     if(href&&href!=='#'){
+       try{
+         const u=new URL(href,location.href);
+         return u.origin===location.origin&&u.pathname.replace(/\/$/,'')===accountPath&&!u.searchParams.has('itemId')&&!u.hash;
+       }catch{return false;}
+     }
+     const label=n.querySelector('.navItemLabel')?.textContent||n.getAttribute('aria-label')||n.title||'';
+     return /^(messages|短信|消息|信息|簡訊|訊息|mensajes)$/i.test(label.trim());
    });
    if(links.length!==1)return;
    const link=links[0];
-   e.preventDefault();
-   // Let GV handle the click first. Suppress the browser's default document navigation.
+   consumeUp=true;e.preventDefault();e.stopImmediatePropagation();
    const cancelFallback=event=>{if(event.target===link)event.preventDefault();};
    window.addEventListener('click',cancelFallback);
    try{link.click();}finally{window.removeEventListener('click',cancelFallback);}
- });
+ },true);
  document.addEventListener('visibilitychange',sync);
  window.addEventListener('pageshow',sync);
  setInterval(sync,1200);sync();

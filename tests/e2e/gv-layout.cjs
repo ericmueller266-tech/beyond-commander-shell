@@ -117,7 +117,13 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
  assert.equal(page.url(),conversation);
  await editor.press('Shift+Escape');assert.equal(page.url(),conversation);
- await editor.press('Escape');
+ await page.evaluate(()=>{
+   window.gvSelected=0;
+   for(const key of ['keydown','keyup'])document.addEventListener(key,e=>{
+     if(e.key==='Escape'){gvSelected++;e.preventDefault();e.stopImmediatePropagation();}
+   },true);
+ });
+ await page.locator('gv-message-list button').first().press('Escape');
  await page.waitForURL('https://voice.google.com/u/0/messages',{timeout:5000});
  await grip.waitFor({state:'visible',timeout:5000});
  await page.evaluate(()=>history.pushState({},'', '/u/0/messages?itemId=again'));
@@ -130,6 +136,7 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  });
  await editor.press('Escape');await page.waitForTimeout(180);
  assert(page.url().endsWith('itemId=unhandled'));
+ assert.equal(await page.evaluate(()=>gvSelected),0);
  assert.equal(navigations,0);
  assert.equal(await page.evaluate(()=>gvClicks.length),3);
  assert.deepEqual(errors,[]);

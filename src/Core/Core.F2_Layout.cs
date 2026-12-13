@@ -282,7 +282,7 @@ internal static partial class Core
     // 停靠的窗口被拖离就立刻拉回
     static void keepDocked(Tab t)
     {
-        if (hostGesture || awaitingHostRect || t.pendingReveal || activeTab()!=t || !t.OwnsWindow || away() || overlay || themeSyncBusy) return;
+        if (sdChanging.Contains(t.key) || hostGesture || awaitingHostRect || t.pendingReveal || activeTab()!=t || !t.OwnsWindow || away() || overlay || themeSyncBusy) return;
         var want = targetRect(t); if (want == null) return;
         if (!W.IsWindowVisible(t.hwnd))
         {
@@ -294,6 +294,7 @@ internal static partial class Core
         if (W.IsIconic(t.hwnd) || W.IsZoomed(t.hwnd)) { W.ShowWindow(t.hwnd, W.SW.SHOWNOACTIVATE); placeTab(t, want); return; }
         W.GetWindowRect(t.hwnd, out var rc);
         int w = rc.right - rc.left, h = rc.bottom - rc.top;
+        var originalTarget=want;
         if(t.type==SdType){
             var visible=want;
             want=embedFrame(t,visible);
@@ -308,7 +309,7 @@ internal static partial class Core
         if (posOk && t.lastFixV != null && t.lastFixV.Value.key == key && Now - t.lastFixV.Value.at < 1500) return;
         if (posOk && t.lastFixV != null && t.lastFixV.Value.key == key && !t.sizeLogged) { t.sizeLogged = true; log("size settle", t.type, rcJson(rc), key); }
         t.lastFixV = (key, Now);
-        placeTab(t, t.type==SdType?targetRect(t):want);
+        placeTab(t, originalTarget);
     }
 
     // 让停靠窗口按现在的大小整块重画：先小 1 像素、再改回来
@@ -539,7 +540,7 @@ internal static partial class Core
         if (selectedLaunch) select(t.id, true);
         else push();
         log("tab", t.type, mode, hwnd, win32.title(hwnd), selectedLaunch ? "" : "(background)");
-        if (selectedLaunch || !string.IsNullOrEmpty(p.patchError)) toast($"「{t.name}」{(t.ordinary ? "窗口已打开" : "已就绪")}" + (!string.IsNullOrEmpty(p.patchError) ? $"，但翻译补丁没装上：{p.patchError}" : ""), !string.IsNullOrEmpty(p.patchError) ? "warn" : "ok");
+        if (t.type != SdType && (selectedLaunch || !string.IsNullOrEmpty(p.patchError))) toast($"「{t.name}」{(t.ordinary ? "窗口已打开" : "已就绪")}" + (!string.IsNullOrEmpty(p.patchError) ? $"，但翻译补丁没装上：{p.patchError}" : ""), !string.IsNullOrEmpty(p.patchError) ? "warn" : "ok");
     }
 
     // byUser：用户手动关的才从“下次自动打开”里去掉；退出程序时关掉的保留，下次启动恢复。

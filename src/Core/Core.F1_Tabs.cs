@@ -244,7 +244,10 @@ internal static partial class Core
                 clearTimeout(tab.sizeCheckTimer);
                 tab.sizeCheckTimer = setTimeout(() =>
                 {
-                    if (activeTab() == tab && member.epoch == hostLayoutEpoch && !awaitingHostRect && !overlay && !away() && tab.OwnsWindow) checkSize(tab, frame);
+                    if (activeTab() == tab && member.epoch == hostLayoutEpoch && !awaitingHostRect && !overlay && !away() && tab.OwnsWindow){
+                        checkSize(tab, frame);
+                        if(tab.type==SdType && !sdChanging.Contains(tab.key))keepDocked(tab);
+                    }
                 }, 200);
                 if (member.reveal && tab.clipKey == "measuring" && !topMeasureWanted(tab) && topInset(tab)==0) unclip(tab);
                 if (member.reveal && topMeasureWanted(tab))

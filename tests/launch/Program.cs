@@ -96,6 +96,11 @@ internal static partial class Core
             if(h>0){tab.topH=h;tab.clipKey="";scheduleLayout();}
             await sleep(1600);
             Console.WriteLine($"Frame {tab.clipKey} parent={W.GetParent(hwnd)==hostHwnd} shown={W.IsWindowVisible(hwnd)}");
+            var target=targetRect(tab)??throw new Exception("Missing Signal target");
+            var bounds=embedFrame(tab,target);
+            int radius=R(hostRect.radius*mainWin.ScaleFactor*mainWin.ZoomFactor);
+            if(radius<1||!SignalClipMatches(hwnd,tab.inL,topInset(tab),bounds.w-tab.inR,bounds.h-tab.inB,radius))
+                throw new Exception("Incorrect Signal region after resize");
             using var shot=new Bitmap(mainWin.Width,mainWin.Height);
             using(var g=Graphics.FromImage(shot)){
                 g.CopyFromScreen(mainWin.Left,mainWin.Top,0,0,shot.Size);

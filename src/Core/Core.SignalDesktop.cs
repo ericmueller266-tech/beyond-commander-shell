@@ -97,7 +97,7 @@ internal static partial class Core
     }
     static async Task<bool> SdContent(PatchPage page)
     {
-        try{return J.IsTrue(J.At(await patchEval(page,"(()=>{const root=document.querySelector('#app-container');return !!root&&root.clientHeight>0&&!!(root.innerText.trim()||root.querySelector('button,[contenteditable=true],canvas,video'));})()",1600),"result","value"));}
+        try{return J.IsTrue(J.At(await patchEval(page,"(()=>{const root=document.querySelector('#app-container');return !!root&&root.clientHeight>0&&!!(root.innerText.trim()||[...root.querySelectorAll('button,[contenteditable=true],canvas,video')].some(n=>n.getClientRects().length));})()",1600),"result","value"));}
         catch{return false;}
     }
     static async Task SdOpen(string key,bool background=false)
@@ -148,7 +148,8 @@ internal static partial class Core
             while(!quitting&&Now<deadline&&!c.Closed&&(!link.chat||!await SdReady(link)))await sleep(250);
             if(quitting||!link.chat||!await SdReady(link)||W.Pid(hwnd)!=pid||!W.IsWindow(hwnd))throw new Exception("桌面端补丁未就绪，没有嵌入。请使用信号网页端。");
             if(!await SdContent(link)){
-                if(background||selectionEpoch!=epoch||await Task.Run(()=>SdOwner(row,exe))!=pid)return;
+                if(selectionEpoch!=epoch||await Task.Run(()=>SdOwner(row,exe))!=pid)return;
+                if(background && (activeTab()!=null||away()||W.GetForegroundWindow()!=hostHwnd))return;
                 if(quitting||selectionEpoch!=epoch||W.Pid(hwnd)!=pid)return;
                 SdWake(exe,J.Str(row,"dataDir"));
                 for(int i=0;i<36&&!quitting&&!c.Closed;i++){
@@ -229,7 +230,7 @@ internal static partial class Core
             if(!tabs.Contains(t)||!t.OwnsWindow||sdLinks.GetValueOrDefault(t.key)!=p)return;
             if(!ok&&misses++==0)SdEnable(t.hwnd,false);
             if(ok&&misses>0){misses=0;SdEnable(t.hwnd,true);}
-            if(ok)await SdMeasureFrame(t,p);
+            if(ok && !sdChanging.Contains(t.key))await SdMeasureFrame(t,p);
             if(misses>=8){
                 toast("信号桌面端保护未就绪，已退出嵌入。账号仍保留在信号网页端。","warn");
                 await closeTab(t);return;

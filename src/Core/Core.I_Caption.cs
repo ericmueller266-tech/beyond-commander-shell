@@ -61,13 +61,29 @@ internal static partial class Core
     }
 
     // R42：原生顶栏藏起来时：窗口上面那一截（顶栏）整条剪掉
+    [System.Runtime.InteropServices.DllImport("gdi32.dll",EntryPoint="EqualRgn")]
+    static extern bool SameSignalRegion(nint left,nint right);
+    static bool SignalClipMatches(nint hwnd,int l,int top,int right,int bottom,int radius)
+    {
+        var current=W.CreateRectRgn(0,0,0,0);
+        if(current==0)return false;
+        try{
+            if(W.GetWindowRgn(hwnd,current)==0)return false;
+            var expected=BrowserRegion.Create(l,top,right,bottom,radius);
+            if(expected==0)return false;
+            try{return SameSignalRegion(current,expected);}
+            finally{W.DeleteObject(expected);}
+        }finally{W.DeleteObject(current);}
+    }
     static bool topClip(Tab t, int ww, int wh, int H)
     {
         int l = t.inL, rr = t.inR, bb = t.inB;
         int radius = (H > 0 || t.type == SdType) && mainWin != null && hostRect != null
             ? R(hostRect.radius * mainWin.ScaleFactor * mainWin.ZoomFactor) : 0;
         string key = $"top:{ww},{wh},{H},{l},{rr},{bb},{radius}";
-        if (key == t.clipKey && hasRgn(t.hwnd)) return true;
+        if (key == t.clipKey && (t.type==SdType
+            ? SignalClipMatches(t.hwnd,l,H,ww-rr,wh-bb,radius)
+            : hasRgn(t.hwnd))) return true;
         if (!responsive(t.hwnd, 30)) return false;
         // Reuse the existing clip and its cache. Never clear the region on allocation failure.
         nint rgn = BrowserRegion.Create(l,H,ww-rr,wh-bb,radius);
