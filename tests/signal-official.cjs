@@ -20,14 +20,14 @@ async function check(i){
    target=list.find(t=>t.type==='page'&&t.url.startsWith('file:')&&new URL(t.url).pathname.endsWith('/background.html'));
    if(target)break;
  }
- assert(target,'missing main renderer');
+ assert(target,'missing main renderer');console.log('renderer found',i);
  const sock=new WebSocket(target.webSocketDebuggerUrl);
  await new Promise((ok,no)=>{sock.onopen=ok;sock.onerror=no});
  let n=0;const jobs=new Map();
  sock.onmessage=e=>{const {id,result,error}=JSON.parse(e.data);if(!jobs.has(id))return;const done=jobs.get(id);jobs.delete(id);done(result,error)};
  const rpc=(method,params={})=>new Promise((resolve,reject)=>{
-   const id=++n;
-   jobs.set(id,(v,e)=>e?reject(Error(method+': '+e.message)):resolve(v));
+   const id=++n;const timer=setTimeout(()=>reject(Error('timeout '+method)),12000);timer.unref();
+   jobs.set(id,(v,e)=>{clearTimeout(timer);if(e)reject(Error(method+': '+e.message));else resolve(v)});
    sock.send(JSON.stringify({id,method,params}));
  });
  await rpc('Page.enable');
@@ -50,10 +50,15 @@ async function check(i){
    if(hello&&await run('__sdGate.beat()')){ready=true;break;}
  }
  console.log('profile',i,'handshake',hello,'UI',ready);
- assert(ready);
+ assert(ready);await wait(4500);
  assert.equal(await run('document.querySelectorAll("#ct-ui").length'),1);
  await run('__sdGate.stop()');
  sock.close();
+ const info=await fetch('http://127.0.0.1:'+port+'/json/version').then(r=>r.json());
+ const control=new WebSocket(info.webSocketDebuggerUrl);
+ await new Promise((ok,no)=>{control.onopen=ok;control.onerror=no});
+ control.send(JSON.stringify({id:1,method:'Browser.close'}));
+ await wait(4000);control.close();console.log('clean exit',i,child.exitCode);
 }
 const timer=setTimeout(()=>{for(const c of children)c.kill();process.exit(1)},75000);
 Promise.all([check(0),check(1)]).then(()=>console.log('PASS official Signal',process.argv[2])).catch(e=>{console.error(e.message);process.exitCode=1}).finally(()=>{clearTimeout(timer);for(const c of children)c.kill();});
