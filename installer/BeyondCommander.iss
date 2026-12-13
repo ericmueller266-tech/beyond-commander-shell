@@ -61,7 +61,7 @@ SetupLogging=yes
 Name: "chs"; MessagesFile: "compiler:Default.isl,ChineseSimplified.isl"
 
 [Messages]
-BeveledLabel=出海指挥舱  ·  {#AppVersion}
+BeveledLabel=
 
 [Tasks]
 Name: "desktopicon"; Description: "在桌面创建快捷方式"; GroupDescription: "快捷方式："
@@ -512,7 +512,7 @@ begin
   WizardForm.SelectDirLabel.Visible := False;
   WizardForm.SelectDirBrowseLabel.Visible := False;
   WizardForm.DiskSpaceLabel.Visible := False;
-  WizardForm.DirEdit.Font.Size := 11;
+  WizardForm.DirEdit.Font.Size := 10;
   WizardForm.DirEdit.SetBounds(0,ScaleY(5),W-2*Pad-ScaleX(104),ScaleY(32));
   WizardForm.DirBrowseButton.SetBounds(W-2*Pad-ScaleX(94),0,ScaleX(94),ScaleY(36));
   WizardForm.NextButton.SetBounds(W-Pad-ScaleX(116),Bottom+ScaleY(10),ScaleX(116),ScaleY(40));
@@ -523,10 +523,10 @@ begin
   WizardForm.FinishedHeadingLabel.Font.Color := $AC500C;
 end;
 
-procedure StepHeader(Title, Description: String);
+procedure StepHeader(Stage, Title, Description: String);
 begin
-  StageText.Caption := Copy(Title,1,7);
-  WizardForm.PageNameLabel.Caption := Trim(Copy(Title,8,Length(Title)));
+  StageText.Caption := Stage;
+  WizardForm.PageNameLabel.Caption := Title;
   WizardForm.PageDescriptionLabel.Caption := Description;
 end;
 
@@ -557,18 +557,19 @@ end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+  WizardForm.BeveledLabel.Visible := False;
   if CurPageID = wpReady then PaintNext('安装')
   else if CurPageID = wpFinished then PaintNext('完成')
   else PaintNext('下一步');
   case CurPageID of
     wpSelectDir: begin
       UpdateNote();
-      StepHeader('01 / 05    选择安装位置', '建议使用默认位置。如需更改，请点击“浏览”。');
+      StepHeader('01 / 05', '选择安装位置', '建议使用默认位置。如需更改，请点击“浏览”。');
     end;
-    wpSelectTasks: StepHeader('02 / 05    设置快捷方式', '可以从开始菜单打开出海指挥舱，也可以添加桌面入口。');
-    wpReady: StepHeader('03 / 05    确认安装设置', '请核对安装位置和快捷方式。需要调整时，点击“上一步”。');
-    wpPreparing: StepHeader('04 / 05    准备安装出海指挥舱', '正在检查运行环境并准备安装文件，请保持窗口开启。');
-    wpInstalling: StepHeader('04 / 05    正在安装出海指挥舱', '正在写入程序文件，完成后将自动进入下一步。');
+    wpSelectTasks: StepHeader('02 / 05', '设置快捷方式', '可以从开始菜单打开出海指挥舱，也可以添加桌面入口。');
+    wpReady: StepHeader('03 / 05', '确认安装设置', '请核对安装位置和快捷方式。需要调整时，点击“上一步”。');
+    wpPreparing: StepHeader('04 / 05', '准备安装出海指挥舱', '正在检查运行环境并准备安装文件，请保持窗口开启。');
+    wpInstalling: StepHeader('04 / 05', '正在安装出海指挥舱', '正在写入程序文件，完成后将自动进入下一步。');
     wpFinished: begin
       StageText.Caption := '05 / 05';
       WizardForm.FinishedHeadingLabel.Caption := '安装完成';

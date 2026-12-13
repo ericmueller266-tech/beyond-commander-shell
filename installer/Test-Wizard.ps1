@@ -12,6 +12,21 @@ public class SetupProbe {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
   public struct Rect { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder buf,int n);
+  public static bool Advance(IntPtr h) {
+    bool sent=false;
+    EnumChildWindows(h,(c,p)=>{
+      if (!IsWindowVisible(c)) return true;
+      var b=new StringBuilder(256); IntPtr n;
+      GetClassName(c,b,256);
+      if(!b.ToString().EndsWith("Button")) return true;
+      b.Clear(); SendMessageTimeout(c,13,(IntPtr)256,b,2,500,out n);
+      if(!b.ToString().Replace("&","").StartsWith("下一步")) return true;
+      sent=PostMessage(c,245,IntPtr.Zero,IntPtr.Zero);return false;
+    },IntPtr.Zero);
+    return sent;
+  }
   public static string VisibleText(IntPtr h) {
     StringBuilder all=new StringBuilder();
     EnumChildWindows(h, (c,p) => {
@@ -41,6 +56,17 @@ try {
         if ($captions -match '选择安装位置') { break }
     } while ([DateTime]::UtcNow -lt $deadline)
     if (!$h) { throw 'No interactive installer window' }
+    foreach ($page in 1,2,3) {
+    $file = if ($page -eq 1) {'wizard.png'} else {"wizard$page.png"}
+    $title = @('选择安装位置','设置快捷方式','确认安装设置')[$page-1]
+    if ($page -gt 1) {
+        if (![SetupProbe]::Advance($h)) { throw 'Missing Next button' }
+        $deadline = [DateTime]::UtcNow.AddSeconds(12)
+        do {
+            Start-Sleep -Milliseconds 400
+            $captions = [SetupProbe]::VisibleText($h)
+        } until ($captions.Contains($title) -or [DateTime]::UtcNow -gt $deadline)
+    }
     $rect = New-Object SetupProbe+Rect
     if (![SetupProbe]::GetWindowRect($h,[ref]$rect)) { throw 'Missing wizard bounds' }
     $bmp = [Drawing.Bitmap]::new(($rect.Right-$rect.Left),($rect.Bottom-$rect.Top))
@@ -49,13 +75,14 @@ try {
         $dc = $g.GetHdc()
         try { $ok = [SetupProbe]::PrintWindow($h,$dc,2) } finally { $g.ReleaseHdc($dc) }
         if (!$ok) { throw 'Window capture failed' }
-        $bmp.Save((Join-Path $PWD 'wizard.png'),[Drawing.Imaging.ImageFormat]::Png)
+        $bmp.Save((Join-Path $PWD $file),[Drawing.Imaging.ImageFormat]::Png)
     } finally { $g.Dispose(); $bmp.Dispose() }
-    $encoded = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PWD 'wizard.png')))
-    for ($i=0; $i -lt $encoded.Length; $i+=6000) { Write-Host ('WIZPNG ' + $encoded.Substring($i,[Math]::Min(6000,$encoded.Length-$i))) }
-    foreach ($item in '安装向导','01 / 05','选择安装位置','完全免费，不收取任何费用','超越3','欢迎反馈','恕不提供售后服务') {
+    $encoded = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Join-Path $PWD $file)))
+    for ($i=0; $i -lt $encoded.Length; $i+=6000) { Write-Host ("WIZPNG$page " + $encoded.Substring($i,[Math]::Min(6000,$encoded.Length-$i))) }
+    foreach ($item in '安装向导',"0$page / 05",$title,'完全免费，不收取任何费用','超越3','欢迎反馈','恕不提供售后服务') {
         if (!$captions.Contains($item)) { throw "Missing visible installer text $item" }
         Write-Host "Verified wizard text $item"
+    }
     }
 } finally {
     if (!$setup.HasExited) { $setup.Kill($true); $setup.WaitForExit(10000) | Out-Null }
