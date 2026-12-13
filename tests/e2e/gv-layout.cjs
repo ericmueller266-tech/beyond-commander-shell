@@ -45,11 +45,27 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  await page.locator('gv-in-call').evaluate(n=>n.append(document.createElement('gv-active-call')));
  assert.equal(await dial.isVisible(),true);
  await page.locator('gv-active-call,.content-container gv-message-entry').evaluateAll(ns=>ns.forEach(n=>n.remove()));
- assert.equal(await dial.isVisible(),true);
+ await page.evaluate(()=>history.pushState({},'', '/u/0/messages'));
+ await dial.waitFor({state:'hidden'});
+ await page.evaluate(()=>history.pushState({},'', '/u/0/calls'));
+ await dial.waitFor({state:'visible'});
+ await page.evaluate(()=>history.pushState({},'', '/u/0/messages?itemId=demo'));
+ await dial.waitFor({state:'hidden'});
  const code=require('fs').readFileSync(require('path').join(__dirname,'../../src/Core/Core.H_Ads.cs'),'utf8').split('const string VoiceUnread = """')[1].split('"""')[0];
  assert.equal(await page.evaluate(code),0);
  await page.locator('.navListItemWrapper').first().evaluate(n=>n.insertAdjacentHTML('beforeend','<div class="navItemBadge"><span class="mat-badge-content mat-badge-active">3</span></div>'));
  assert.equal(await page.evaluate(code),3);
+ await page.locator('gv-message-list ul').evaluate((list,rows)=>list.insertAdjacentHTML('beforeend',rows),
+   row('incoming','Nice one').replace('class="message-row','aria-hidden="true" class="message-row')+
+   row('incoming','Aw').replace('class="content"','class="content" aria-hidden="true"')+
+   row('outgoing','Heading home').replace('class="content"','class="message-content"')+
+   row('incoming','Hidden copy').replace('class="message-row','style="display:none" class="message-row')+
+   row('incoming','image caption placeholder').replace('<gv-annotation','<gv-annotation hidden'));
+ await page.waitForTimeout(1800);
+ const more=await page.locator('gv-message-item').evaluateAll(items=>items.slice(3).map(item=>item.querySelectorAll('.ct-row').length));
+ console.log('GV dynamic rows',more);
+ assert.deepEqual(more,[1,1,1,0,0]);
+ assert.equal(requests.length,6);
  assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -84,9 +84,37 @@ internal sealed class Config
     // 照 loadConfig()
     public static Config Load(string path)
     {
-        JsonObject c = null;
-        try { c = JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8)) as JsonObject; }
-        catch { try { c = JsonNode.Parse(File.ReadAllText(path + ".bak", Encoding.UTF8)) as JsonObject; } catch { } }
+        static JsonObject ReadObject(string file)
+        {
+            if(!File.Exists(file))return null;
+            try{
+                var o=JsonNode.Parse(File.ReadAllText(file,Encoding.UTF8)) as JsonObject;
+                if(o==null)return null;
+                foreach(var key in new[]{"lastOpen","groups","adsWorkspaces","bitWorkspaces"})
+                    if(o[key]!=null&&o[key] is not JsonArray)return null;
+                foreach(var key in new[]{"aliases","pinnedTabs","groupOf","autoLaunch","sidebarOrder"})
+                    if(o[key]!=null&&o[key] is not JsonObject)return null;
+                return o;
+            }catch(JsonException){return null;}
+        }
+        var c=ReadObject(path);
+        if(c==null){
+            c=ReadObject(path+".bak");
+            string root=Path.GetDirectoryName(Path.GetFullPath(path))!;
+            string snapshots=Path.Combine(root,"backups","daily");
+            if(c==null&&Directory.Exists(snapshots)){
+                foreach(var dir in Directory.EnumerateDirectories(snapshots).Where(d=>Regex.IsMatch(Path.GetFileName(d),@"^\d{4}-\d{2}-\d{2}")).OrderByDescending(d=>d).Take(32)){
+                    if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)continue;
+                    c=ReadObject(Path.Combine(dir,"config.json"));
+                    if(c!=null)break;
+                }
+            }
+            if(File.Exists(path)){
+                if(c==null)throw new InvalidDataException("设置格式不兼容，未找到可读取的备份。原文件未修改。");
+                File.Copy(path,path+".unreadable-"+Guid.NewGuid().ToString("N"));
+            }
+            if(c!=null)DurableFile.WriteText(path,c.ToJsonString(),keepBak:false);
+        }
         c ??= new JsonObject();
         var cfg = new Config();
         cfg.profilesRoot = Str(c, "profilesRoot"); cfg.chromePath = Str(c, "chromePath"); cfg.adsKey = Str(c, "adsKey"); cfg.adsUrl = Str(c, "adsUrl");

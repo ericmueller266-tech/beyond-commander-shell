@@ -25,7 +25,7 @@ const ui=path.resolve(process.argv[2]);
       window.savedKeys=[];
       const aiKeys=async()=>window.savedKeys.map(k=>({id:k.id,provider:k.provider,mask:'•••• '+k.key.slice(-4)}));
       const aiKeySave=async r=>{window.savedKeys.push({...r,id:'commander-1'});return {ok:true,id:'commander-1'};};
-      window.localCalls=[];window.bt=new Proxy({},{get:(o,k)=>k==='healthSnapshot'?async()=>({checks:[{id:'patch',name:'补丁状态',level:'ok',text:'正常'}],focus:[],issues:[],embedded:1,disconnected:0}):k==='healthFix'?async v=>{window.localCalls.push(v);return true;}:k==='configurePet'?async(...a)=>{window.petCalls.push(a);return true;}:k==='generatePetAction'?fakeAi:k==='aiKeys'?aiKeys:k==='aiKeySave'?aiKeySave:k==='on'?()=>{}:()=>Promise.resolve(null)});});
+      window.localCalls=[];window.bt=new Proxy({},{get:(o,k)=>k==='healthSnapshot'?async()=>({checks:[{id:'patch',name:'补丁状态',level:'ok',text:'正常'}],focus:[],issues:[],embedded:1,disconnected:0}):k==='healthFix'?async v=>{window.localCalls.push(v);return true;}:k==='configurePet'?async(...a)=>{window.petCalls.push(a);return true;}:k==='generatePetAction'||k==='generatePetPortrait'?fakeAi:k==='aiKeys'?aiKeys:k==='aiKeySave'?aiKeySave:k==='on'?()=>{}:()=>Promise.resolve(null)});});
     await page.route('https://beyond.ui/**',async r=>{const f=path.basename(new URL(r.request().url()).pathname)||'index.html',src=path.join(ui,f);if(fs.existsSync(src))await r.fulfill({path:src});else await r.abort();});
     await page.goto('https://beyond.ui/index.html');
     await page.evaluate(()=>document.querySelector('.splash')?.remove());
@@ -115,11 +115,24 @@ const ui=path.resolve(process.argv[2]);
     await page.getByLabel('第 2 阶段 名称').fill('幼龙');
     await page.getByLabel('第 2 阶段 字数').fill('25');
     await page.getByLabel('第 2 阶段 动画').selectOption('ring');
+    await page.locator('.pet-growth').getByText('更多设置',{exact:true}).first().click();
+    await page.getByLabel('第 2 阶段 待机').selectOption('1');
+    await page.getByLabel('第 2 阶段 拖动').selectOption('2');
+    await page.getByLabel('第 2 阶段 点击').selectOption('dance');
+    await page.getByLabel('第 2 阶段 活跃分钟').fill('30');
+    await page.getByLabel('第 2 阶段 活跃分钟').blur();
     const img=await page.evaluate(()=>{const c=document.createElement('canvas');c.getContext('2d').fillRect(0,0,150,150);return c.toDataURL().split(',')[1];});
     for(const n of [2,3]){
       await page.getByLabel('第 '+n+' 阶段 图片').setInputFiles({name:'look.png',mimeType:'image/png',buffer:Buffer.from(img,'base64')});
       await until(page,i=>!document.querySelectorAll('.pet-growth canvas')[i].hidden&&Array.from(document.querySelectorAll('.pet-growth button')).filter(b=>b.textContent==='恢复默认形象')[i].disabled===false,n-2);
     }
+    await page.getByText('AI 生成整条进化路线',{exact:true}).click();
+    await page.getByLabel('整条进化路线描述').fill('逐步长出羽毛');
+    await page.getByRole('button',{name:'生成缺少的形象'}).click();
+    assert.equal(await page.evaluate(()=>window.aiCalls.length),1);
+    await page.getByRole('button',{name:'确认生成 2 个形象'}).click();
+    await page.getByText('路线生成完毕，保存后生效。').waitFor();
+    assert.equal(await page.evaluate(()=>window.aiCalls.length),3);
     const [download]=await Promise.all([
       page.waitForEvent('download'),page.getByRole('button',{name:'导出桌宠和动作'}).click()
     ]);
@@ -133,8 +146,11 @@ const ui=path.resolve(process.argv[2]);
     assert.equal(imported.stages.length,4);
     assert.equal(imported.stages[0].name,'幼龙');
     assert.equal(imported.stages[0].at,25);
+    assert.deepEqual(['idle','drag','click','minutes'].map(k=>imported.stages[0][k]),[1,2,'dance',30]);
     assert.equal(imported.stages[0].fx,'ring');
     assert.equal(imported.stages[1].rgba.length,53248);
+    assert.equal(imported.stages[2].rgba.length,53248);
+    assert.equal(imported.stages[3].rgba.length,53248);
     assert.equal(imported.roam,true);
     assert.equal(imported.idle,12);
     assert.equal(imported.drag,13);

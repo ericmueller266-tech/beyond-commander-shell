@@ -24,17 +24,27 @@ const BLOCK = MARK + `
     const pinned=gap(s)<60 || (!!prev?.pinned && top>=prev.top-1);
     stick.set(s,{top,pinned});
   }, { capture:true, passive:true });
+  const heights=new WeakMap();
   const pin = rows => {
     const changes=new Map();
     for(const row of rows){
       if(!row.isConnected)continue;
       const s=scroller(row);
-      if(s)changes.set(s,(changes.get(s)||0)+row.offsetHeight);
+      if(!s)continue;
+      const h=row.offsetHeight,old=heights.get(row)||0;
+      heights.set(row,h);
+      const a=changes.get(s)||{height:0,above:0};
+      a.height+=h-old;
+      if(row.getBoundingClientRect().bottom<=s.getBoundingClientRect().top)a.above+=h-old;
+      changes.set(s,a);
     }
-    for(const [s,height] of changes){
+    for(const [s,{height,above}] of changes){
       const prev=stick.get(s);
       const pinned=prev ? prev.pinned && (s.scrollTop>=prev.top-1 || gap(s)<60) : gap(s)-height<60;
       if(pinned && gap(s)>1)s.scrollTop=s.scrollHeight;
+      else if(!pinned&&above&&prev&&Math.abs(s.scrollTop-prev.top)<1&&s.scrollTop>1&&getComputedStyle(s).overflowAnchor==='none'){
+        s.scrollTop=Math.max(0,s.scrollTop+above);
+      }
       stick.set(s,{pinned,top:s.scrollTop});
     }
   };

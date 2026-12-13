@@ -29,6 +29,12 @@ internal static class Log
         }
     }
 
+    internal static void PruneOldLog()
+    {
+        lock(Gate)try{
+            if(File.Exists(LogOld)&&File.GetLastWriteTimeUtc(LogOld)<DateTime.UtcNow.AddDays(-30))File.Delete(LogOld);
+        }catch(IOException){}catch(UnauthorizedAccessException){}
+    }
     static void Rotate(long add)
     {
         try

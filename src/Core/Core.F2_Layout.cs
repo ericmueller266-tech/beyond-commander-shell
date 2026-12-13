@@ -13,7 +13,7 @@ internal static partial class Core
         if (t != null && tries == 0) t.needActivation = true;
         if (t != null && tries == 0) { try { bgSaver?.wake(t); } catch { } if (t.frozen) Js.Fire(setFrozen(t, false)); }   // R55 / R60
         navSoon(80);
-        if (t == null || t.addressEditing || t.shellEditing || overlay || themeSyncBusy) return;
+        if (t == null || !t.OwnsWindow || activeTab()!=t || hostGesture || away() || t.addressEditing || t.shellEditing || overlay || themeSyncBusy) return;
         nint fg = W.GetForegroundWindow();
         if (fg != hostHwnd && !tabs.Any(x => x.hwnd == fg)) return;
         if (t.lifted) { if (fg != t.hwnd && !t.liftBusy) W.SetForegroundWindow(t.hwnd); return; }   // R59：浮起来的直接让它当前台窗口
@@ -282,7 +282,7 @@ internal static partial class Core
     // 停靠的窗口被拖离就立刻拉回
     static void keepDocked(Tab t)
     {
-        if (awaitingHostRect || t.pendingReveal || activeTab()!=t || !t.OwnsWindow || away() || overlay || themeSyncBusy) return;
+        if (hostGesture || awaitingHostRect || t.pendingReveal || activeTab()!=t || !t.OwnsWindow || away() || overlay || themeSyncBusy) return;
         var want = targetRect(t); if (want == null) return;
         if (!W.IsWindowVisible(t.hwnd))
         {
@@ -312,9 +312,11 @@ internal static partial class Core
         if (t == null || t.mode != "dock" || !t.OwnsWindow || activeTab()!=t || away() || overlay || themeSyncBusy || awaitingHostRect) return;
         var handle=t.hwnd; var epoch=selectionEpoch;
         var r = targetRect(t); if (r == null) return;
-        W.SetWindowPos(t.hwnd, 0, r.x, r.y, Math.Max(50, r.w - 1), Math.Max(50, r.h - 1), W.SWP.NOZORDER | W.SWP.NOACTIVATE | W.SWP.ASYNC);
+        if(hostGesture || !W.IsWindowVisible(handle) || W.IsIconic(handle))return;
+        // 避免先把窗口缩小一像素。切换时取消延迟回调也不会留下白边。
+        W.InvalidateRect(handle,0,false);
         setTimeout(() => {
-            if(epoch!=selectionEpoch || t.hwnd!=handle || !t.OwnsWindow || activeTab()!=t || away() || overlay || themeSyncBusy || awaitingHostRect)return;
+            if(hostGesture || epoch!=selectionEpoch || t.hwnd!=handle || !t.OwnsWindow || activeTab()!=t || away() || overlay || themeSyncBusy || awaitingHostRect)return;
             var current=targetRect(t);if(current==null)return;
             placeTab(t,current);t.lastFixV=($"{current.x},{current.y},{current.w},{current.h}",Now);
         }, 40);
@@ -323,6 +325,7 @@ internal static partial class Core
     // 子窗口被拖离原位、被最大化/最小化：放回显示区
     static void keepEmbedded(Tab t)
     {
+        if (hostGesture || !t.OwnsWindow || activeTab()!=t || away() || overlay || themeSyncBusy) return;
         if (t.lifted) { keepLifted(t); return; }   // R59
         if (t.liftBusy || t.gestureHidden) return;
         if (awaitingHostRect || t.pendingReveal) return;

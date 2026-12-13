@@ -103,7 +103,12 @@ internal static partial class Core
     {
         try {
             if (quitting || !flushCrm()) return;
-            var backup = await Task.Run(() => Maint.dailyBackup(ROOT));
+            if(!await PatchStore.FlushForBackup()||quitting)return;
+            var backup = await Task.Run(() => {
+                var result=Maint.dailyBackup(ROOT);
+                Log.PruneOldLog();
+                return result;
+            });
             if (!backup.skipped) log("daily backup", backup.dir, backup.files);
         } catch (Exception e) { log("daily backup failed", e.Message); }
     }
@@ -237,7 +242,7 @@ internal static partial class Core
             return true;
         });
         h("configurePet", a => {
-            if (!a.IsTrue(0)) { desktopPet?.Dispose(); desktopPet = null; return true; }
+            if (lightStartup || !a.IsTrue(0)) { desktopPet?.Dispose(); desktopPet = null; return true; }
             desktopPet ??= new CommanderPet(mainWin, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "BeyondCommander", "pet-state.json"), () => unreadTotal, () => select(tabs.FirstOrDefault(t => t.unread > 0)?.id, true, sendSelection), () => activeTab()?.hwnd ?? 0,
                 (items, at) => showMenuAt(items, at.X, at.Y, themeValue()));

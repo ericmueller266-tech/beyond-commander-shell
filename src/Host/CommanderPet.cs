@@ -14,6 +14,8 @@ internal sealed class CommanderPet : Form
         public bool Left { get; set; }
         public Dictionary<string,int> Looks { get; set; }=new();
         public Dictionary<string,long> Progress { get; set; }=new();
+        public Dictionary<string,long> ActiveMs { get; set; }=new();
+        public string MonitorName { get; set; }="";
         public long Typed { get; set; }
         public int Food { get; set; } = 66;
         public int Energy { get; set; } = 80;
@@ -81,7 +83,7 @@ internal sealed class CommanderPet : Form
         if(flightStart==0)return;
         double u=(Now-flightStart)/8000d;
         if(u>=1){Location=home;flightStart=0;return;}
-        var area=Screen.FromControl(cockpit).WorkingArea;
+        var area=Screen.FromControl(this).WorkingArea;
         double theta=u*Math.Tau,weight=Math.Min(1,Math.Min(u,1-u)*6);
         double x=area.X+Math.Max(0,area.Width-Width)*(.5-.48*Math.Cos(theta));
         double y=area.Y+Math.Max(0,area.Height-Height)*(.5-.48*Math.Sin(theta));
@@ -89,13 +91,25 @@ internal sealed class CommanderPet : Form
     }
     Point destination;
     long nextWalk=Now+15000,nextSave;
-    sealed record FormStage(int At,string Name,string Effect,Bitmap Portrait);
+    sealed record FormStage(int At,string Name,string Effect,Bitmap Portrait,int Idle=-1,int Drag=-1,string Click="",int Minutes=0);
+    long lastUse=Now,perchUntil,escapeAt;
+    long Minutes=>memory.ActiveMs.GetValueOrDefault(petKey)/60000;
+    FormStage Outfit=>Look>0?levels[Look-1]:null;
+    string StageClick=>Outfit is {Click.Length:>0} level && (BuiltIn.Contains(level.Click)||custom.ContainsKey(level.Click))?level.Click:clickAction;
+    Screen HomeScreen()=>Screen.AllScreens.FirstOrDefault(x=>x.DeviceName==memory.MonitorName)??Screen.FromControl(cockpit);
+    void CountUse(bool active){
+        long now=Now,delta=now-lastUse;lastUse=now;
+        if(!linked||!active||delta<=0||delta>3000)return;
+        int old=Stage;
+        memory.ActiveMs[petKey]=Math.Clamp(memory.ActiveMs.GetValueOrDefault(petKey),0,3600000000L)+delta;
+        dirty=true;CheckEvolution(old);
+    }
     readonly List<FormStage> levels=new();
     string petKey="default";
     bool linked;
     long evolutionEnd;
     int previousLook;
-    internal int Stage => levels.Count(x=>memory.Typed>=x.At);
+    internal int Stage => levels.TakeWhile(x=>memory.Typed>=x.At && Minutes>=x.Minutes).Count();
     int PinnedLook => memory.Looks.TryGetValue(petKey,out var n) && n>=0 && n<=Stage?n:-1;
     internal int Look => PinnedLook>=0?PinnedLook:Stage;
     internal bool Evolving => Now<evolutionEnd;
@@ -121,7 +135,8 @@ internal sealed class CommanderPet : Form
                at<= (levels.LastOrDefault()?.At??0) || at>100000000)continue;
             string Get(string k)=>item[k] is JsonValue value && value.TryGetValue<string>(out var s)?s:"";
             string name=new string(Get("name").Where(c=>!char.IsControl(c)).Take(12).ToArray()).Trim();
-            levels.Add(new(at,name.Length==0?"进化 "+(levels.Count+1):name,Get("fx") switch{"off"=>"off","ring"=>"ring",_=>"stars"},ReadPortrait(Get("rgba"))));
+            int StageRow(string key)=>item[key] is JsonValue row&&row.TryGetValue<int>(out var n)&&n>=0&&n<16?n:-1;
+            levels.Add(new(at,name.Length==0?"进化 "+(levels.Count+1):name,Get("fx") switch{"off"=>"off","ring"=>"ring",_=>"stars"},ReadPortrait(Get("rgba")),StageRow("idle"),StageRow("drag"),Get("click"),item["minutes"] is JsonValue min&&min.TryGetValue<int>(out var minutes)?Math.Clamp(minutes,0,60000):0));
         }
         if(levels.Count==0)levels.AddRange(new FormStage[]{new(1000,"成长","stars",null),new(5000,"成熟","ring",null),new(20000,"最终形态","stars",null)});
     }
@@ -161,6 +176,9 @@ internal sealed class CommanderPet : Form
         int old=Stage;
         memory.Typed=Math.Clamp(memory.Typed,0,1_000_000_000)+count;
         dirty=true;
+        CheckEvolution(old);
+    }
+    void CheckEvolution(int old){
         if(Stage>old){
             Save();
             if(PinnedLook<0 && levels[Stage-1].Effect!="off"){
@@ -169,7 +187,7 @@ internal sealed class CommanderPet : Form
         }
     }
     internal string Performance { get; set; }="balanced";
-    internal object Gallery()=>new {asset=petKey,typed=memory.Typed,stage=Stage,look=Look,automatic=PinnedLook<0,
+    internal object Gallery()=>new {asset=petKey,minutes=Minutes,typed=memory.Typed,stage=Stage,look=Look,automatic=PinnedLook<0,
         levels=levels.Select(x=>new {name=x.Name,at=x.At}).ToArray()};
     internal void NoticeAt(int x,int y){
         if(!roam||quiet||suspended||!Visible||pressed||menuOpen||memory.Sleeping||flightStart!=0||Evolving||x<0||y<0||x>10000||y>10000)return;
@@ -181,19 +199,39 @@ internal sealed class CommanderPet : Form
     void Wander(bool background)
     {
         if(!roam||background||pressed||menuOpen||memory.Sleeping||Now<actionUntil)return;
+        var mouse=Cursor.Position;
+        var frame=cockpit.RectangleToScreen(cockpit.ClientRectangle);
+        var area=Screen.FromControl(this).WorkingArea;
+        Point Fit(Point pt)=>new(Math.Clamp(pt.X,area.Left,Math.Max(area.Left,area.Right-Width)),Math.Clamp(pt.Y,area.Top,Math.Max(area.Top,area.Bottom-Height)));
+        bool Obstructs(Point pt){
+            var body=new Rectangle(pt.X+Width/4,pt.Y+Height/3,Width/2,Height*2/3);
+            return body.IntersectsWith(new Rectangle(frame.Left,frame.Bottom-frame.Height/4,frame.Width,frame.Height/4))
+                ||body.IntersectsWith(new Rectangle(frame.Right-Width,frame.Top,Width,frame.Height))
+                ||body.IntersectsWith(new Rectangle(frame.Left,frame.Top,frame.Width/5,frame.Height));
+        }
+        if(Now>=escapeAt && !Bounds.Contains(mouse) && Rectangle.Inflate(Bounds,34,34).Contains(mouse)){
+            destination=Fit(new Point(Left+(mouse.X<Left+Width/2?Width:-Width),Top-Height/2));
+            if(Obstructs(destination))destination=Fit(new Point(frame.Left+frame.Width/3,frame.Top+frame.Height/3));
+            walking=true;perchUntil=0;escapeAt=Now+4000;
+        }
         if(!walking){
-            if(Now<nextWalk||Now<speechUntil||Bounds.Contains(Cursor.Position))return;
-            var area=Screen.FromControl(cockpit).WorkingArea;
-            destination=new Point(area.Left+dice.Next(Math.Max(1,area.Width-Width)),area.Top+dice.Next(Math.Max(1,area.Height-Height)));
-            int route=dice.Next(5);
-            if(route==1)destination.Y=area.Bottom-Height;
-            if(route==2)destination.X=area.Left;
-            if(route==3&&area.Contains(Cursor.Position)){
-                var mouse=Cursor.Position;
-                destination=new Point(Math.Clamp(mouse.X+32,area.Left,Math.Max(area.Left,area.Right-Width)),
-                    Math.Clamp(mouse.Y+36,area.Top,Math.Max(area.Top,area.Bottom-Height)));
+            if(Now<nextWalk||Now<speechUntil||Bounds.Contains(mouse))return;
+            var screens=Screen.AllScreens;
+            int route=dice.Next(6);
+            if(route==4&&screens.Length>1)area=screens[dice.Next(screens.Length)].WorkingArea;
+            destination=Fit(new Point(area.Left+dice.Next(Math.Max(1,area.Width-Width)),area.Top+dice.Next(Math.Max(1,area.Height-Height))));
+            if(area.IntersectsWith(frame)){
+                if(route==1||route==2)destination=Fit(new Point(frame.Right-Width-Width/2,route==1?frame.Top+Height/2:frame.Top+frame.Height/2));
+                if(Obstructs(destination))destination=Fit(new Point(frame.Left+frame.Width/3,frame.Top+frame.Height/3));
+                if(route==3&&frame.Width>Width*3){
+                    destination=Fit(new Point(frame.Left+frame.Width/3,frame.Top-Height+22));
+                    if(destination.Y+Height<=frame.Top+45)perchUntil=Now+24000;
+                }
             }
             walking=true;
+        }
+        if(Rectangle.Inflate(new Rectangle(destination,Size),25,25).Contains(mouse)){
+            walking=false;nextWalk=Now+5000;perchUntil=0;return;
         }
         int dx=destination.X-Left,dy=destination.Y-Top;
         double distance=Math.Sqrt((double)dx*dx+(double)dy*dy);
@@ -209,7 +247,7 @@ internal sealed class CommanderPet : Form
         this.cockpit = cockpit; this.file = file; this.unread = unread; this.openInbox = openInbox; this.workspace = workspace; this.showMenu = showMenu;
         try { memory = JsonSerializer.Deserialize<Memory>(File.ReadAllText(file)) ?? new(); }
         catch { memory = new(); }
-        memory.Looks??=new();LoadLevels(null);
+        memory.ActiveMs??=new();memory.Looks??=new();LoadLevels(null);
         memory.X = Math.Clamp(memory.X,0,1); memory.Y = Math.Clamp(memory.Y,0,1);
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
         AutoScaleMode = AutoScaleMode.None; SetStyle(ControlStyles.Opaque, true);
@@ -232,7 +270,7 @@ internal sealed class CommanderPet : Form
         if(!linked || nextKey!=petKey){
             memory.Progress??=new();
             if(linked)memory.Progress[petKey]=memory.Typed;
-            petKey=nextKey;
+            petKey=nextKey;lastUse=Now;perchUntil=0;
             if(memory.Progress.Count>0)memory.Typed=memory.Progress.GetValueOrDefault(petKey);
             memory.Progress[petKey]=memory.Typed;
             linked=true;dirty=true;
@@ -318,7 +356,8 @@ internal sealed class CommanderPet : Form
         if(menuOpen || showMenu==null)return;
         Age();
         var items=new JsonArray{ new JsonObject{["id"]="",["label"]=nickname,["hint"]=$"饱腹 {memory.Food} · 精力 {memory.Energy} · {memory.Typed} 字",["enabled"]=false}, new JsonObject{["sep"]=true} };
-        string progress=Stage<levels.Count?$"距下一阶段 {levels[Stage].At-memory.Typed} 字":"已达最终阶段";
+        string remaining=Stage<levels.Count&&levels[Stage].Minutes>Minutes?" · "+(levels[Stage].Minutes-Minutes)+" 分钟":"";
+        string progress=Stage<levels.Count?$"距下一阶段 {Math.Max(0,levels[Stage].At-memory.Typed)} 字{remaining}":"已达最终阶段";
         items.Add(new JsonObject{["id"]=":appearance",["label"]="显示外观 · "+LevelName(Look),["hint"]=progress});
         foreach(var id in menuOrder){
             if(id=="-"){items.Add(new JsonObject{["sep"]=true});continue;}
@@ -348,7 +387,7 @@ internal sealed class CommanderPet : Form
         }
         double dpi=cockpit.DeviceDpi/96d;
         Size=new Size((int)Math.Round(190*dpi),(int)Math.Round((bodySize+56)*dpi));
-        var area=roam?Screen.FromControl(cockpit).WorkingArea:cockpit.RectangleToScreen(cockpit.ClientRectangle);
+        var area=roam?HomeScreen().WorkingArea:cockpit.RectangleToScreen(cockpit.ClientRectangle);
         Location=new Point(area.Left+(int)Math.Round(Math.Max(0,area.Width-Width)*memory.X),
             area.Top+(int)Math.Round(Math.Max(0,area.Height-Height)*memory.Y));
         bool repaint=!Visible || sender==null || surface?.Size!=ClientSize;
@@ -425,6 +464,8 @@ internal sealed class CommanderPet : Form
         lastUnread=count;
         nint fg=W.GetForegroundWindow();
         bool background=fg!=cockpit.Handle && fg!=page && !menuOpen;
+        var lastInput=new W.LASTINPUTINFO{cbSize=(uint)System.Runtime.InteropServices.Marshal.SizeOf<W.LASTINPUTINFO>()};
+        CountUse(!background&&!suspended&&Visible&&W.GetLastInputInfo(ref lastInput)&&unchecked(W.GetTickCount()-lastInput.dwTime)<60000);
         if(dirty && Now>=nextSave){Save();dirty=false;nextSave=Now+30000;}
         if(flightStart!=0){
             if(background||menuOpen||pressed){flightStart=0;Location=home;}
@@ -447,14 +488,16 @@ internal sealed class CommanderPet : Form
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);if(e.Button!=MouseButtons.Left)return;
-        flightStart=0;walking=false;nextWalk=Now+20000;pressed=true;dragged=false;down=Cursor.Position;origin=Location;Capture=true;
+        flightStart=0;walking=false;perchUntil=0;nextWalk=Now+20000;pressed=true;dragged=false;down=Cursor.Position;origin=Location;Capture=true;
     }
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);if(!pressed)return;
         Point p=Cursor.Position;int dx=p.X-down.X,dy=p.Y-down.Y;
         if(!dragged && Math.Abs(dx)<SystemInformation.DragSize.Width/2 && Math.Abs(dy)<SystemInformation.DragSize.Height/2)return;
-        dragged=true;var area=roam?Screen.FromControl(cockpit).WorkingArea:cockpit.RectangleToScreen(cockpit.ClientRectangle);
+        dragged=true;var screen=Screen.FromPoint(p);
+        if(roam)memory.MonitorName=screen.DeviceName;
+        var area=roam?screen.WorkingArea:cockpit.RectangleToScreen(cockpit.ClientRectangle);
         int w=Math.Max(0,area.Width-Width), h=Math.Max(0,area.Height-Height);
         int x=Math.Clamp(origin.X+dx-area.X,0,w), y=Math.Clamp(origin.Y+dy-area.Y,0,h);
         Location=new Point(area.X+x,area.Y+y);memory.X=w>0?(double)x/w:0;memory.Y=h>0?(double)y/h:0;
@@ -464,7 +507,7 @@ internal sealed class CommanderPet : Form
         base.OnMouseUp(e);
         if(e.Button==MouseButtons.Right && !pressed){OpenMenu(Cursor.Position);return;}
         if(!pressed || e.Button!=MouseButtons.Left)return;
-        pressed=false;Capture=false;if(dragged)Save();else Interact(clickAction);
+        pressed=false;Capture=false;if(dragged)Save();else Interact(StageClick);
     }
     protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);if(pressed&&!Capture){pressed=false;if(dragged)Save();}}
     internal bool LastFramePresented { get; private set; }
@@ -476,7 +519,7 @@ internal sealed class CommanderPet : Form
             LastFramePresented=surface.Paint(Handle, DrawPet);
             if(Now<actionUntil && motion.StartsWith("x:") && custom.TryGetValue(motion[2..],out var skill) && skill.Label.Contains("喷火")){
                 flame??=new FlameWindow(this);
-                var zone=Screen.FromControl(cockpit).WorkingArea;
+                var zone=Screen.FromControl(this).WorkingArea;
                 bool left=Left+Width/2>zone.Left+zone.Width/2;
                 flame.Draw(new Point(Left+Width/2+(left?-1:1)*bodySize/4,Top+Height*2/3),left,phase);
             }else flame?.Hide();
@@ -505,15 +548,20 @@ internal sealed class CommanderPet : Form
         var portrait=visible>0?levels[visible-1].Portrait:null;
         float grown=bodySize*(1+Math.Min(visible,3)*.05f)*(1-.28f*MathF.Pow(MathF.Sin(t*MathF.PI),6));
         g.TranslateTransform((190-grown)/2f,51-jump-(grown-bodySize));g.ScaleTransform(grown/100f,grown/100f);
+        var outfit=visible>0?levels[visible-1]:null;
+        int selectedDrag=outfit is {Drag:>=0}?outfit.Drag:dragRow;
+        int selectedIdle=outfit is {Idle:>=0}?outfit.Idle:idleRow;
+        bool perching=Now<perchUntil&&!active&&!pressed&&!walking;
+        if(portrait!=null && skin!=null && (pressed&&dragged?outfit.Drag>=0:active?outfit.Click.Length>0:outfit.Idle>=0))portrait=null;
         if(portrait!=null){
             float lift=2f*MathF.Sin(phase*.4f);
             g.DrawImage(portrait,new RectangleF(4,lift,92,100));
         }else if(skin!=null){
             int rows = skin.Height/104;
             int Built(string id,int row) => custom.TryGetValue(id,out var o) && o.Row>=0 ? o.Row : row;
-            int row = dragged && pressed ? (dragRow>=0?dragRow:Cursor.Position.X < down.X ? 2 : 1) : memory.Sleeping ? Built("rest",6) :
+            int row = dragged && pressed ? (selectedDrag>=0?selectedDrag:Cursor.Position.X < down.X ? 2 : 1) : (memory.Sleeping||perching) ? Built("rest",6) :
                 active ? motion switch { "play" => Built("play",4), "pat" => Built("pat",3), "feed" => Built("feed",8), "notice" or "hello" => 3,
-                    _ when motion.StartsWith("x:",StringComparison.Ordinal) && custom.TryGetValue(motion[2..],out var c) => c.Row, _ => 0 } : walking ? (destination.X<Left?2:1) : idleRow;
+                    _ when motion.StartsWith("x:",StringComparison.Ordinal) && custom.TryGetValue(motion[2..],out var c) => c.Row, _ => 0 } : walking ? (destination.X<Left?2:1) : selectedIdle;
             if(row>=rows)row=0;
             int column = phase % 8;
             if(row==0 && skin.Height==1144 && !pressed){

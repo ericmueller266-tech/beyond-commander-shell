@@ -227,6 +227,10 @@ internal static partial class Core
     {
         if (!navIcons.ContainsKey(host)) navIconOrder.Add(host);
         navIcons[host] = (d, Now);
+        if(navIconOrder.Count>48){
+            long cutoff=Now-1800000;
+            navIconOrder.RemoveAll(h=>navIcons.TryGetValue(h,out var entry)&&entry.at<cutoff&&navIcons.Remove(h));
+        }
         if (navIcons.Count > 200) { var first = navIconOrder[0]; navIconOrder.RemoveAt(0); navIcons.Remove(first); }
     }
 
@@ -710,6 +714,8 @@ internal static partial class Core
                           const v=el.getAttribute(k);
                           if(v && /^[a-z-]{1,30}$/.test(v))item[k]=v;
                         }
+                        if(el.getAttribute('aria-hidden')==='true')item.ariaHidden=true;
+                        if(el.hasAttribute('hidden'))item.hidden=true;
                         item.classes=Array.from(el.classList).filter(c=>/^[a-z_-]{2,45}$/i.test(c)).slice(0,5);
                         if(el.shadowRoot){item.shadow=true;for(const c of el.shadowRoot.children)walk(c,i,depth+1);}
                         for(const c of el.children){if(nodes.length>=9000)break;walk(c,i,depth+1);}

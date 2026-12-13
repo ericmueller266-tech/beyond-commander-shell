@@ -151,6 +151,22 @@ internal static partial class Core
         registerIpc1(); registerIpc2(); registerIpcTheme(); registerIpcMaint(); registerIpcMenu(); registerIpcAiScan(); registerIpcShortcut(); registerIpcRelease();
     }
 
+    static bool lightStartup;
+    static string LaunchRecord=>Path.Combine(ROOT,"commander.starting");
+    static void BeginStartup(bool manual)
+    {
+        lightStartup=manual;
+        try{
+            int failures=0;
+            if(File.Exists(LaunchRecord)&&DateTime.UtcNow-File.GetLastWriteTimeUtc(LaunchRecord)<TimeSpan.FromDays(1))
+                int.TryParse(File.ReadAllText(LaunchRecord),out failures);
+            lightStartup|=failures>=2;
+            DurableFile.WriteText(LaunchRecord,(Math.Clamp(failures,0,10)+1).ToString());
+        }catch(Exception ex){log("startup marker",ex.GetType().Name);}
+    }
+    static void StartupReady(){
+        try{File.Delete(LaunchRecord);}catch{}
+    }
     public static void Start(string[] args)
     {
         // 重新打开（装了更新、恢复了备份、改了显示模式）：先等上一个退干净
@@ -193,7 +209,15 @@ internal static partial class Core
         Regex.CacheSize = 256;
 
         Js.Init();
-        initConfig();
+        BeginStartup(args?.Contains("--light-start")==true);
+        try{initConfig();}
+        catch(Exception ex){
+            Log.Write("configuration load",ex.GetType().Name);
+            singleInstance?.ReleaseMutex();
+            BrandDialog.Show("未能安全读取设置，已停止启动以保护现有资料。请检查安装目录的读写权限，以及 config.json 和 backups 中的备份。","设置恢复",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            return;
+        }
+        if(lightStartup){comfortMode="eco";log("startup recovery","skip session restore for this launch");}
         // 指挥舱风格的系统弹窗：跟着指挥舱的主题、用指挥舱的图标
         BrandTheme.ModeSource = () => config?.theme;
         BrandTheme.Logger = m => log(m);
@@ -205,7 +229,7 @@ internal static partial class Core
             Environment.Exit(1); return;
         }
         Log.OnHealthDirty = () => healthDirty = true;
-        COMPAT_DISPLAY = config.compatDisplay == true;
+        COMPAT_DISPLAY = lightStartup || config.compatDisplay == true;
         DISPLAY_MODE = COMPAT_DISPLAY ? "compat" : exists(Path.Combine(ROOT, "display-nodcomp.on")) ? "gpu-nodcomp" : "gpu";
         // R55：后台省电（没在看的浏览器窗口降低优先级，照常收消息）。R56c：电脑卡死后先停掉“让出内存”，只保留降优先级
         try { bgSaver = new BackgroundSaver(a => log(a), () => { try { push(); } catch { } }, deepTrimAfterMs: long.MaxValue); log("background saver", "ready"); }
@@ -277,11 +301,12 @@ internal static partial class Core
             quitting = true; finishExit(); return;
         }
         try { bool ok = RegisterHotKey(hostHwnd, HOTKEY_MARK, 0x0001 /* ALT */ | 0x0002 /* CONTROL */ | 0x4000 /* NOREPEAT */, 'D'); log("health hotkey", ok ? "ok" : "taken"); } catch { }
+        setTimeout(()=>{if(!quitting&&mainWin!=null&&!mainWin.IsDestroyed&&hostRect!=null)StartupReady();},45000);
         startBrowserDragGuard();
         setInterval(() => { if (!quitting) guardSync(); }, 500);   // R67 C#：窗口清单交给守护进程
         setInterval(() => { if (!quitting) Js.Fire(Js.Catch(refreshSignalHealth())); }, 10000);
         setInterval(() => Js.Fire(pollUnread()), 3000);
-        setInterval(() => Js.Fire(navTick()), 1000);   // R42：自己的顶栏（只读当前显示的那个浏览器）
+        setInterval(() => {if(!away()&&!quitting)Js.Fire(navTick());}, 1000);   // R42：自己的顶栏（只读当前显示的那个浏览器）
         // R80：补丁由指挥舱直接注入网页：体检看聊天网页是否都注入好、中文发送保护在不在
         patchMonitor = new PatchMonitor(
             inspector: inspectPatch,
@@ -331,6 +356,7 @@ internal static partial class Core
         try { if (string.IsNullOrEmpty(engines.chrome)) engines.chrome = await findChrome(); } catch (Exception e) { log("find chrome", e.Message); }
         // 等界面把显示区域的位置报上来，再恢复上次的窗口
         for (int i = 0; i < 50 && hostRect == null; i++) await sleep(100);
+        if(lightStartup)return;
         restoringSession = true;
         var restoring = Restore();
         async Task Restore()

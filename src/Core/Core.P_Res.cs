@@ -19,11 +19,21 @@ internal static partial class Core
         return (conn, list);
     }
 
+    static bool protectedSession(Tab t,Cdp conn,List<JsonNode> pages) =>
+        quitting || !tabs.Contains(t) || t==activeTab() || !t.OwnsWindow || conn==null || conn!=navConn(t) ||
+        config.bgSaver==false || (config.bgModes?.GetValueOrDefault(t.key??"")=="keep") ||
+        pages.Count==0 || pages.Any(p=>{
+            string url=J.S(p,"url")??"";
+            return CHAT_URL.IsMatch(url)||!Uri.TryCreate(url,UriKind.Absolute,out var uri)||uri.IsLoopback||
+                uri.Host is "web.telegram.org" or "discord.com" or "app.slack.com" or "teams.microsoft.com" or "messages.google.com";
+        });
+
     static async Task<bool> memoryPressure(Tab t, string level)
     {
         try
         {
-            var (conn, pages) = await resPages(t); if (pages.Count == 0) return false;
+            var (conn, pages) = await resPages(t);
+            if(protectedSession(t,conn,pages)){res.lastPressure[t.key]=Now;return false;}
             await navCall(conn, J.S(pages[0], "targetId"), "Memory.simulatePressureNotification", new { level }, 4000);
             res.lastPressure[t.key] = Now; log("resource", "pressure", level, t.type);
             return true;
@@ -38,8 +48,18 @@ internal static partial class Core
         {
             var (conn, pages) = await resPages(t);
             if (conn == null) return;
-            if(on && (activeTab()==t || pages.Any(p=>CHAT_URL.IsMatch(J.S(p,"url")??""))))return;
-            foreach (var p in pages) await Js.Catch(navCall(conn, J.S(p, "targetId"), "Page.setWebLifecycleState", new { state = on ? "frozen" : "active" }, 4000));
+            if(on && protectedSession(t,conn,pages))return;
+            bool interrupted=false;
+            foreach(var p in pages){
+                if(on && (activeTab()==t||quitting||navConn(t)!=conn||themeSyncBusy)){interrupted=true;break;}
+                try{await navCall(conn,J.S(p,"targetId"),"Page.setWebLifecycleState",new{state=on?"frozen":"active"},4000);}
+                catch{interrupted=true;break;}
+            }
+            if(interrupted||on&&activeTab()==t){
+                t.frozenKnown=false;
+                if(on)foreach(var p in pages)await Js.Catch(navCall(conn,J.S(p,"targetId"),"Page.setWebLifecycleState",new{state="active"},4000));
+                return;
+            }
             bool? was = t.frozenKnown ? t.frozen : null; t.frozen = on; t.frozenKnown = true; if (on || pages.Count > 0) log("resource", on ? "freeze" : "unfreeze", t.type, pages.Count);
             if ((was ?? false) != on) { try { push(); } catch { } }
         }
@@ -79,13 +99,18 @@ internal static partial class Core
                 {
                     res.guardToastAt = now;
                     string top = string.Join("、", topMemory().Select(t => "「" + (!string.IsNullOrEmpty(t.name) ? t.name : t.type) + "」" + gb(res.mem[t.key].priv)));
-                    string text = "电脑内存快满了（只剩 " + gb(free) + "），已让后台窗口让出内存。" + (top != "" ? "最占内存的：" + top + "，不用的可以关掉。" : "");
+                    string text = "电脑内存快满了（只剩 " + gb(free) + "），请保存正在进行的工作。" + (top != "" ? "最占内存的：" + top + "，不用的可以关掉。" : "");
                     toast(text, "warn"); Health.Mon.Add("memory-guard", "bad", text); healthDirty = true;
                 }
             }
             else if (res.guardOn && pct > 0.18) { res.guardOn = false; log("resource", "memory guard off", Math.Round(pct * 100)); }
-            // ① 平时：切走 10 分钟以上的，每 10 分钟让出一次
-            else foreach (var t in bg) if (now - t.hiddenSince >= 600000 && now - lastP(t) >= 600000) await memoryPressure(t, "moderate");
+            // 平时每轮最多处理一个，避免多个后台浏览器同时回收。
+            else {
+                long gap=comfortMode=="eco"?300000:600000;
+                var cold=bg.Where(t=>now-t.hiddenSince>=gap&&now-lastP(t)>=gap).OrderBy(lastP).FirstOrDefault();
+                if(cold!=null)await memoryPressure(cold,"moderate");
+            }
+            foreach(var k in res.lastPressure.Keys.Where(k=>!tabs.Any(t=>t.key==k)).ToList())res.lastPressure.Remove(k);
             // ⑤ 深度静默：冻结 / 解冻（启动后第一次见到的窗口先确保是解冻的）
             foreach (var t in tabs.ToList())
             {

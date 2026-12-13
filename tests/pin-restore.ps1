@@ -24,3 +24,30 @@ Test-PinRestore @($pin.url) '' 2
 $bound.Clear()
 Test-PinRestore @($pin.url) 'tab0' 1
 Test-PinRestore @($pin.url,$pin.url) 'tab0' 2
+$folder=Join-Path ([IO.Path]::GetTempPath()) ('CommanderCheck-'+[guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory($folder)|Out-Null
+try{
+  $config=Join-Path $folder 'config.json'
+  $type=$asm.GetType('BeyondShell.Config')
+  $load=$type.GetMethod('Load')
+  [IO.File]::WriteAllText($config,'{"groups":[],"sidebarOrder":{},"lastOpen":["chrome:local"],"future":17}')
+  $obj=$load.Invoke($null,@([string]$config))
+  $body=$type.GetMethod('Serialize').Invoke($obj,@())
+  if(($body|ConvertFrom-Json).future -ne 17){throw 'lost unknown config field'}
+  [IO.File]::WriteAllText($config+'.bak',$body)
+  [IO.File]::WriteAllText($config,'[]')
+  $restored=$load.Invoke($null,@([string]$config))
+  if($restored.lastOpen[0] -ne 'chrome:local' -or !(Get-ChildItem $folder -Filter '*.unreadable-*')){throw 'bad configuration recovery'}
+  [IO.File]::WriteAllText($config,'{')
+  [IO.File]::WriteAllText($config+'.bak','broken')
+  $snapshot=Join-Path $folder 'backups/daily/2026-01-01'
+  [IO.Directory]::CreateDirectory($snapshot)|Out-Null
+  [IO.File]::WriteAllText((Join-Path $snapshot 'config.json'),$body)
+  if($load.Invoke($null,@([string]$config)).lastOpen[0] -ne 'chrome:local'){throw 'daily config recovery failed'}
+  Write-Output 'PASS schema, unknown fields, malformed primary, fallback and daily snapshot'
+}finally{
+  if((Split-Path $folder -Leaf) -match '^CommanderCheck-[a-f0-9]{32}$' -and (Split-Path $folder -Parent) -eq [IO.Path]::GetTempPath().TrimEnd([IO.Path]::DirectorySeparatorChar)){Remove-Item -LiteralPath $folder -Recurse -Force}
+}
+$errors=$null
+[void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path installer/Restore-Previous.ps1),[ref]$null,[ref]$errors)
+if($errors){throw $errors[0]}

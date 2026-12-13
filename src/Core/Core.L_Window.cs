@@ -168,7 +168,7 @@ internal static partial class Core
         if (mainWin == null) return;
         fineTimers(!away());
         scheduleLayout();
-        if (resized) { clearTimeout(repaintTimer); repaintTimer = setTimeout(() => repaint(activeTab()), 350); }
+        if (resized) { clearTimeout(repaintTimer); var current=activeTab();long epoch=selectionEpoch;repaintTimer = setTimeout(() => {if(epoch==selectionEpoch && current==activeTab())repaint(current);}, 240); }
     }
 
     // R59：拖动 / 缩放指挥舱时用截图代替浏览器；R59e：鼠标一按住标题栏 / 边框就盖上
@@ -176,7 +176,18 @@ internal static partial class Core
     public static void OnEnterSizeMove() { try { hostGestureStart("press"); } catch (Exception e) { log("ime lift gesture", e.Message); } }
     public static void OnExitSizeMove() { try { hostGestureEnd(); if (mainWin?.Visible == true) rememberWindow(); } catch { } }
 
-    public static void OnDisplayMetricsChanged() => setTimeout(layout, 200);
+    static long displayChange;
+    public static void OnDisplayMetricsChanged()
+    {
+        long stamp=++displayChange;
+        setTimeout(()=>{
+            if(stamp!=displayChange||quitting||mainWin==null||mainWin.IsDestroyed)return;
+            placementQueue?.Clear();windowGroup?.Cancel();
+            foreach(var t in tabs){t.clipKey="";t.settled=false;t.lastFixV=null;}
+            hostLayoutEpoch++;awaitingHostRect=activeTab()!=null;awaitingHostRectAt=Now;
+            push();layout();
+        },150);
+    }
 
     public static void OnMainFocus()
     {
@@ -238,7 +249,7 @@ internal static partial class Core
     // 退出：先把窗口藏起来，关浏览器、关 ADS 环境、关 AdsPower 在后台做；最多 45 秒，到点直接退出
     static async Task shutdown()
     {
-        if (quitting) return; markClosing(); quitting = true;
+        if (quitting) return; StartupReady(); markClosing(); quitting = true;
         PatchStore.FlushAll();   // R80：补丁数据马上写盘
         rememberWindow();
         workspaceTray.Dispose();

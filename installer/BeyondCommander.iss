@@ -67,6 +67,7 @@ BeveledLabel=
 Name: "desktopicon"; Description: "在桌面创建快捷方式"; GroupDescription: "快捷方式："
 
 [Files]
+Source: "Restore-Previous.ps1"; DestDir: "{app}\uninstall"; Flags: ignoreversion
 Source: "WizardCard.bmp"; Flags: dontcopy
 Source: "Verify-WebView2.ps1"; Flags: dontcopy
 Source: "Close-CommanderForSetup.ps1"; Flags: dontcopy
@@ -79,6 +80,8 @@ Source: "{#PayloadDir}\*"; Excludes: "\Signal-web\precompiled\*"; DestDir: "{app
 Source: "{#PayloadDir}\Signal-web\precompiled\*"; DestDir: "{app}\Signal-web\precompiled"; Flags: onlyifdoesntexist skipifsourcedoesntexist
 
 [Icons]
+Name: "{group}\轻量启动"; Filename: "{app}\{#ExeName}"; Parameters: "--light-start"; WorkingDir: "{app}"
+Name: "{group}\回退到 67.0.401"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File ""{app}\uninstall\Restore-Previous.ps1"""; IconFilename: "{app}\{#ExeName}"
 Name: "{group}\{#AppName}"; Filename: "{app}\{#ExeName}"; WorkingDir: "{app}"
 Name: "{group}\卸载{#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#ExeName}"; WorkingDir: "{app}"; Tasks: desktopicon

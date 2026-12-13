@@ -144,11 +144,28 @@ internal sealed class ActivationForm : Form
         void FitCards()
         {
             int gap = Math.Max(6, DeviceDpi / 12);
+            var area=Screen.FromControl(this).WorkingArea;
+            int maxW=Math.Max(260,area.Width-(Width-ClientSize.Width)-gap*2);
+            int maxH=Math.Max(200,area.Height-(Height-ClientSize.Height)-gap*2);
+            ClientSize=new Size(Math.Min(ClientSize.Width,maxW),Math.Min(ClientSize.Height,maxH));
+            int usable=Math.Max(210,root.ClientSize.Width-root.Padding.Horizontal-SystemInformation.VerticalScrollBarWidth);
+            step1.Width=step2.Width=usable;
+            errLabel.MaximumSize=new Size(usable,0);
+            field.Width=Math.Max(150,usable-field.Left*2);
+            copyBtn.Left=Math.Max(gap,usable-copyBtn.Width-field.Left);
+            midLabel.Width=Math.Max(1,copyBtn.Left-gap-midLabel.Left);
             int top = step1.Controls[0].Bottom + gap;
             midLabel.Top = copyBtn.Top = top;
+            if(TextRenderer.MeasureText(mid,midLabel.Font).Width>midLabel.Width){
+                midLabel.Width=usable-midLabel.Left*2;
+                midLabel.Height=Math.Max(midLabel.Height,TextRenderer.MeasureText(mid,midLabel.Font,new Size(midLabel.Width,0),TextFormatFlags.WordBreak).Height);
+                copyBtn.Top=midLabel.Bottom+gap;
+            }
             step1.Height = Math.Max(midLabel.Bottom, copyBtn.Bottom) + 2 * gap;
             field.Top = step2.Controls[0].Bottom + gap;
             step2.Height = field.Bottom + 2 * gap;
+            root.PerformLayout();
+            if(!area.Contains(Bounds))Location=new Point(Math.Clamp(Left,area.Left,Math.Max(area.Left,area.Right-Width)),Math.Clamp(Top,area.Top,Math.Max(area.Top,area.Bottom-Height)));
         }
         DpiChanged += (_, _) => BeginInvoke((Action)FitCards);
         Shown += (_, _) => { FitCards(); codeBox.Focus(); };

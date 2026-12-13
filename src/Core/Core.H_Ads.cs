@@ -641,7 +641,9 @@ internal static partial class Core
         bool useAuto = auto.Count > 0;
         bool wanted(string key) => useAuto ? (config.autoLaunch.TryGetValue(key, out var v) && v) : (config.restoreOnStart != false && config.lastOpen.Contains(key));
         var keys = useAuto ? auto : config.restoreOnStart == false ? new List<string>() : config.lastOpen.ToList();
+        keys=keys.Where(k=>!string.IsNullOrWhiteSpace(k)).Distinct().ToList();
         string first = config.lastActive;
+        if(first!=null&&!Regex.IsMatch(first,"^(chrome|ads|bit):"))first=null;
         log("restore", useAuto ? "auto-launch" : "last-open", keys.Count);
         if (keys.Count == 0) return;
         // 设了锁屏 PIN：等解锁以后再开。以前边输 PIN 边在后台开浏览器，新开的浏览器窗口会抢走键盘，
@@ -655,11 +657,14 @@ internal static partial class Core
         }
         if (first != null && keys.Contains(first)) { keys.Remove(first); keys.Insert(0, first); }
         // R64：三条线合起来同一时间最多开 2 个；上次最后在看的那个排第一个
-        const int RESTORE_PARALLEL = 2;
+        int parallel=comfortMode=="eco"||Environment.ProcessorCount<=4?1:2;
+        long earliest=0,firstDeadline=Now+4000;
         int inflight = 0; bool firstClaimed = !(first != null && keys.Contains(first));
         async Task slot(string key)
         {
-            while ((inflight >= RESTORE_PARALLEL || (!firstClaimed && key != first)) && !quitting) await sleep(key == first ? 30 : 150);
+            while (!quitting && (inflight>=parallel || Now<earliest || (!firstClaimed && key!=first && Now<firstDeadline))) await sleep(key==first?40:120);
+            if(quitting||!wanted(key))throw new OperationCanceledException();
+            earliest=Now+(parallel==1?700:240);
             inflight++; if (key == first) firstClaimed = true;
         }
         void free() => inflight = Math.Max(0, inflight - 1);

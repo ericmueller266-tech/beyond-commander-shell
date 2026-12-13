@@ -121,7 +121,7 @@ internal static partial class Core
             },
             ["workspaces"] = workspaces,
             ["mutedBrowsers"] = J.Node(config.mutedBrowsers), ["autoLaunch"] = J.Node(config.autoLaunch),
-            ["greenMode"] = greenGlobal, ["greenOverrides"] = J.Get(config.extra, "greenOverrides")?.DeepClone() as JsonObject ?? new JsonObject(),
+            ["lightStartup"] = lightStartup, ["greenMode"] = greenGlobal, ["greenOverrides"] = J.Get(config.extra, "greenOverrides")?.DeepClone() as JsonObject ?? new JsonObject(),
             ["health"] = new JsonObject { ["level"] = Health.Mon.Level(), ["n"] = hl.Count(x => x.kind != "mark" && x.level != "info" && Now - x.last < 600000) },
             ["bgModes"] = J.Node(config.bgModes ?? new Dictionary<string, string>()), ["bgSaver"] = config.bgSaver != false, ["bgSaverReady"] = bgSaver != null, ["bgLevels"] = bgLevels,
             ["groups"] = J.Node(config.groups),
@@ -158,7 +158,8 @@ internal static partial class Core
     {
         if (hostRect == null || mainWin == null) return null;
         double scale = mainWin.ScaleFactor * mainWin.ZoomFactor;
-        return new Rc(R(hostRect.x * scale), R(hostRect.y * scale), R(hostRect.w * scale), R(hostRect.h * scale));
+        int left=R(hostRect.x*scale), top=R(hostRect.y*scale);
+        return new Rc(left,top,Math.Max(1,R((hostRect.x+hostRect.w)*scale)-left),Math.Max(1,R((hostRect.y+hostRect.h)*scale)-top));
     }
     static int R(double v) => (int)Math.Round(v, MidpointRounding.AwayFromZero);
 
@@ -209,7 +210,7 @@ internal static partial class Core
         placementQueue = new PlacementQueue(
             member => !quitting && tabs.Contains(member.tab) && activeTab() == member.tab &&
                 !awaitingHostRect && member.epoch == hostLayoutEpoch && !member.tab.parked && !member.tab.deferred && !overlay && !themeSyncBusy && !away() && !(member.reveal && held(member.tab)) &&
-                member.pid != 0 && W.IsWindow(member.hwnd) && win32.pid(member.hwnd) == member.pid,
+                member.tab.hwnd==member.hwnd && member.tab.OwnsWindow && member.pid != 0 && W.IsWindow(member.hwnd) && win32.pid(member.hwnd) == member.pid,
             (member, frame) =>
             {
                 var tab = member.tab;
@@ -253,7 +254,7 @@ internal static partial class Core
                         setTimeout(() => { if (tab.switchStatObj == st) { log("switch", tab.type, "reveal", st.ms, "ms", "moves", st.moves, "wake", !string.IsNullOrEmpty(tab.inputWakeSkip) ? tab.inputWakeSkip : (tab.inputWakeOkAt >= st.at ? "ok" : "-"), "pre", st.pre ? "yes" : "no"); tab.switchStatObj = null; } }, 1500);
                     }
                     tab.selectAt = 0;
-                    if (tab.lifted)
+                    if (tab.lifted && !hostGesture && (W.GetForegroundWindow()==hostHwnd || tabs.Any(x=>x.hwnd==W.GetForegroundWindow() && x.OwnsWindow)))
                     {   // R59h：新的独立窗口放到还没藏的旧窗口上面
                         var old = tabs.FirstOrDefault(o => o != tab && o.lifted && o.OwnsWindow && W.IsWindowVisible(o.hwnd));
                         if (old != null && W.GetWindow(old.hwnd, GW_OWNER) == hostHwnd &&
@@ -261,9 +262,8 @@ internal static partial class Core
                         {
                             var above = W.GetWindow(old.hwnd, GW_HWNDPREV);
                             // 不借用置顶窗口的层级，也不改变主窗口相对其他程序的位置。
-                            if (above != member.hwnd)
+                            if (above != member.hwnd && (above==0 || ((above==hostHwnd || tabs.Any(x=>x.hwnd==above && x.OwnsWindow)) && (W.ExStyle(above)&WS_EX_TOPMOST)==0)))
                             {
-                                if (above != 0 && (W.ExStyle(above) & WS_EX_TOPMOST) != 0) above = 0;
                                 timedNative("z-order " + member.epoch, () => W.SetWindowPos(member.hwnd, above,
                                     0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOACTIVATE |
                                     W.SWP.NOOWNERZORDER | W.SWP.ASYNC));

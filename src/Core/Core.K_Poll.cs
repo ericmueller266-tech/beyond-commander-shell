@@ -95,7 +95,7 @@ internal static partial class Core
         if (scanning || hostHwnd == 0) return;
         // R55：省 CPU：你在用别的程序、或者指挥舱最小化着，而且没有窗口正在打开 / 等着显示时，改成 0.25 秒一次
         pollTick++;
-        if (pollTick % (comfortMode=="eco"?10:5) != 0 && mainWin != null && !mainWin.IsDestroyed && pending.Count == 0 && !awaitingHostRect && !(activeTab()?.pendingReveal ?? false) && (away() || !mainWin.IsFocused)) return;
+        if (pollTick % (mainWin?.IsMinimized==true?20:comfortMode=="eco"?10:5) != 0 && mainWin != null && !mainWin.IsDestroyed && pending.Count == 0 && !awaitingHostRect && !(activeTab()?.pendingReveal ?? false) && (away() || !mainWin.IsFocused)) return;
         scanning = true;
         try
         {
@@ -190,7 +190,7 @@ internal static partial class Core
                 else
                 {
                     // 界面层偶尔会盖到嵌入窗口上面：发现不在最上层就提回来（R59d：浮起来的不能这样提）
-                    if (!at.lifted && !at.liftBusy && W.GetWindow(hostHwnd, GW_CHILD) != at.hwnd) win32.raise(at.hwnd);
+                    if (!hostGesture && at.OwnsWindow && W.GetParent(at.hwnd)==hostHwnd && !at.lifted && !at.liftBusy && W.GetWindow(hostHwnd, GW_CHILD) != at.hwnd) win32.raise(at.hwnd);
                     keepEmbedded(at);
                 }
             }

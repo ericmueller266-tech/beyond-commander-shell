@@ -1,20 +1,43 @@
 const comfortKey='commander:comfort:v1';
-function comfort(mode){
+let requestedComfort='balanced',lagHits=0,lightUntil=0;
+function comfort(mode,automatic=false){
+  if(!automatic){
+    requestedComfort=['eco','balanced','smooth','auto'].includes(mode)?mode:'balanced';
+    lagHits=0;lightUntil=0;
+  }
+  if(typeof S!=='undefined'&&S?.lightStartup)mode='eco';
+  if(mode==='auto')mode=lightUntil>Date.now()?'eco':'balanced';
   if(!['eco','balanced','smooth'].includes(mode))mode='balanced';
   document.documentElement.dataset.comfort=mode;
-  try{localStorage.setItem(comfortKey,mode);}catch{}
+  try{localStorage.setItem(comfortKey,requestedComfort);}catch{}
   applySmooth();
   window.dispatchEvent(new Event('commander-comfort'));
   Promise.resolve(api?.healthFix?.(mode)).catch(()=>{});
 }
 document.addEventListener('DOMContentLoaded',()=>{try{comfort(localStorage.getItem(comfortKey));}catch{}},{once:true});
+let lastBeat=performance.now();
+setInterval(()=>{
+  const now=performance.now(),delay=now-lastBeat-1500;lastBeat=now;
+  if(requestedComfort!=='auto'||document.hidden||delay>6000){lagHits=0;return;}
+  if(lightUntil){
+    if(Date.now()>=lightUntil){lightUntil=0;comfort('auto',true);}
+    return;
+  }
+  lagHits=delay>220?lagHits+1:Math.max(0,lagHits-1);
+  if(lagHits>=3){lagHits=0;lightUntil=Date.now()+120000;comfort('auto',true);}
+},1500);
+document.addEventListener('DOMContentLoaded',()=>{
+  const rules=document.createElement('style');
+  rules.textContent='@media(max-height:650px),(max-width:780px){#modalRoot .modal{max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);min-width:0}#modalBody{min-height:0;overflow:auto;overflow-wrap:anywhere}#modalActions{flex-wrap:wrap;gap:6px}#modalBody :is(input,select,textarea){min-width:0;max-width:100%;box-sizing:border-box}#modalBody .setrow{flex-wrap:wrap}} html[data-comfort="eco"] #modalRoot .modal{backdrop-filter:none;box-shadow:0 3px 12px #15274921}';
+  document.head.appendChild(rules);
+},{once:true});
 async function recoveryCenter(){
   let h;try{h=await api.healthSnapshot();}catch{}
   if(!h?.checks)return status('体检数据暂时不可用。');
-  const mode=el('select',{'aria-label':'性能模式'},...['节能','均衡','流畅'].map((text,i)=>el('option',{text,value:['eco','balanced','smooth'][i]})));
-  mode.value=document.documentElement.dataset.comfort||'balanced';
+  const mode=el('select',{'aria-label':'性能模式'},...['节能','均衡','流畅','自动调节'].map((text,i)=>el('option',{text,value:['eco','balanced','smooth','auto'][i]})));
+  mode.value=requestedComfort;
   const hint=el('p',{class:'hint'});
-  const explain=()=>hint.textContent=({eco:'暂停动态壁纸，简化玻璃效果，降低桌宠和后台巡检频率。',balanced:'按窗口状态调整壁纸播放和桌宠帧率。',smooth:'提高桌宠待机帧率，保留当前外观。'})[mode.value]+' 不会自动切换会话或替你发送消息。';
+  const explain=()=>hint.textContent=({auto:'连续卡顿时临时使用节能档，两分钟后恢复均衡。',eco:'暂停动态壁纸，简化玻璃效果，降低桌宠和后台巡检频率。',balanced:'按窗口状态调整壁纸播放和桌宠帧率。',smooth:'提高桌宠待机帧率，保留当前外观。'})[mode.value]+' 不会自动切换会话或替你发送消息。';
   explain();mode.onchange=()=>{comfort(mode.value);explain();};
   const active=S?.activeId,target=navState?.active;
   const report=el('p',{class:'hint',role:'status',text:'已接入 '+(h.embedded||0)+' 个浏览器窗口，连接异常 '+(h.disconnected||0)+' 个。'});
@@ -60,8 +83,8 @@ async function recoveryCenter(){
 }
 
 function comfortPicker(){
-  const picker=el('select',{'aria-label':'性能模式'},...['节能','均衡','流畅'].map((text,i)=>el('option',{text,value:['eco','balanced','smooth'][i]})));
-  picker.value=document.documentElement.dataset.comfort||'balanced';
+  const picker=el('select',{'aria-label':'性能模式'},...['节能','均衡','流畅','自动调节'].map((text,i)=>el('option',{text,value:['eco','balanced','smooth','auto'][i]})));
+  picker.value=requestedComfort;
   picker.onchange=()=>comfort(picker.value);
   return el('label',{class:'setrow'},el('b',{text:'性能模式'}),picker,el('small',{text:'调整桌宠与后台巡检。节能档始终关闭动态壁纸和玻璃效果，其他档沿用下面的流畅模式设置。'}));
 }

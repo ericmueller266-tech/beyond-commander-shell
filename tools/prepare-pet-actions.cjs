@@ -53,7 +53,10 @@ const CLEAN = `
       if(!Number.isInteger(s?.at)||s.at<1||s.at>100000000||s.at<=(stages.at(-1)?.at||0))continue;
       const stage={at:s.at,name:text(s.name,12)||'进化 '+(stages.length+1),fx:['off','ring'].includes(s.fx)?s.fx:'stars'};
       if(typeof s.rgba==='string'&&s.rgba.length===53248&&/^[a-zA-Z0-9+/]+$/.test(s.rgba))stage.rgba=s.rgba;
-      stages.push(stage);
+      for(const k of ['idle','drag'])if(Number.isInteger(s[k])&&s[k]>=0&&s[k]<rows)stage[k]=s[k];
+    if(BUILT_IN.includes(s.click)||ids.has(s.click))stage.click=s.click;
+    if(Number.isInteger(s.minutes)&&s.minutes>0&&s.minutes<=60000)stage.minutes=s.minutes;
+    stages.push(stage);
     }
     if(stages.length)out.stages=stages;
     return out.stages||actions.length||menu.length||out.click||out.roam||out.idle!=null||out.drag!=null?out:null;
@@ -104,16 +107,16 @@ const EDITOR = `
         const growth=el('details',{class:'pet-ai pet-growth'},el('summary',{text:'成长与进化'}));
         const chart=el('p',{class:'muted',role:'status',text:'成长图鉴 · 启用这只桌宠后可查看当前进度'});
         growth.append(chart);
-        let progress=null;
+        let progress=null,minutes=0;
         function updateChart(){
           if(progress==null)return;
-          const done=levels.filter(s=>s.at<=progress).length,next=levels[done];
-          chart.textContent='成长图鉴 · 已解锁 '+(1+done)+' / '+(1+levels.length)+' · 累计 '+progress+' 字'+(next?' · 距下一阶段 '+(next.at-progress)+' 字':' · 已全部解锁');
+          let done=0;while(levels[done]&&levels[done].at<=progress&&minutes>=(levels[done].minutes||0))done++;const next=levels[done];
+          chart.textContent='成长图鉴 · 已解锁 '+(1+done)+' / '+(1+levels.length)+' · 累计 '+progress+' 字'+(next?' · 距下一阶段 '+Math.max(0,next.at-progress)+' 字'+(next.minutes?'，还需 '+Math.max(0,next.minutes-minutes)+' 分钟':''):' · 已全部解锁');
         }
         growth.addEventListener('toggle',async()=>{
           if(!growth.open)return;
           try{const g=(await window.bt.healthSnapshot())?.gallery;
-            if(g?.asset===asset.id){progress=g.typed;updateChart();}
+            if(g?.asset===asset.id){progress=g.typed;minutes=g.minutes||0;updateChart();}
           }catch{}
         });
         const cards=el('div');
@@ -127,6 +130,48 @@ const EDITOR = `
           if(levels.length>=5||at>=100000000)return;
           levels.push({at:Math.min(100000000,at+1000),name:'进化 '+(levels.length+1),fx:'stars'});
           changeLevel();paintLevels();
+        });
+        const routeText=el('input',{type:'text',maxlength:320,placeholder:'从幼年到成熟，逐步长出金色羽翼','aria-label':'整条进化路线描述'});
+        let drawing=false,pendingRoute=null;
+        const route=btn('生成缺少的形象',async()=>{
+          const todo=levels.filter(s=>!s.rgba),model=selectedModel(),service=activeImage;
+          if(drawing||model===null||!todo.length){if(!todo.length)info.textContent='所有阶段已有形象。';return;}
+          if(!service&&!savedOpenAi){info.textContent='请先在首页添加图像服务密钥。';return;}
+          if(!routeText.value.trim()){routeText.focus();return;}
+          const ticket=JSON.stringify([service,model,routeText.value,levels.map(x=>[x.at,x.name,!!x.rgba])]);
+          if(!pendingRoute||pendingRoute.key!==ticket||Date.now()>pendingRoute.until){
+            pendingRoute={key:ticket,until:Date.now()+30000};
+            route.textContent='确认生成 '+todo.length+' 个形象';
+            info.textContent='将向所选服务发送初始形象和描述，最多调用 '+todo.length+' 次，可能产生费用。已有形象不会覆盖。';
+            return;
+          }
+          pendingRoute=null;route.textContent='生成缺少的形象';
+          const prompt=routeText.value.trim(),snapshot=levels.slice(),identity=asset.id;
+          drawing=true;route.disabled=true;
+          try{
+            const source=new Image();source.src=asset.png;await source.decode();
+            const ref=el('canvas',{width:192,height:208});
+            ref.getContext('2d').drawImage(source,0,0,96,104,0,0,192,208);
+            const valid=()=>service===activeImage&&model===selectedModel()&&growth.isConnected&&selectedAsset?.id===identity&&snapshot.length===levels.length&&snapshot.every((v,j)=>v===levels[j]);
+            for(const stage of todo){
+              if(!valid())return;
+              if(stage.rgba)continue;
+              const pos=levels.indexOf(stage)+2;
+              info.textContent='正在生成第 '+pos+' 阶段…';
+              const result=await window.bt.generatePetPortrait(service,ref.toDataURL('image/png'),'保留参考角色身份和主色，透明背景，每格均为同一形象。共 '+(levels.length+1)+' 阶段，当前第 '+pos+' 阶段「'+stage.name+'」。'+prompt,model);
+              if(!result?.png)throw Error('生成中断，已完成的形象可以保存。');
+              const img=new Image();img.src=result.png;await img.decode();
+              if(!valid())return;
+              if(stage.rgba)continue;
+              const c=el('canvas',{width:96,height:104}),ctx=c.getContext('2d');
+              ctx.drawImage(img,0,0,img.width/2,img.height/2,0,4,96,96);
+              const data=ctx.getImageData(0,0,96,104).data;
+              if(!data.some((x,j)=>j%4===3&&x>10))throw Error('未生成可见形象，已停止。');
+              stage.rgba=btoa(String.fromCharCode(...data));changeLevel();paintLevels();
+            }
+            info.textContent='路线生成完毕，保存后生效。';
+          }catch(e){info.textContent=e.message||'生成中断，已完成的形象可以保存。';}
+          finally{drawing=false;route.disabled=false;}
         });
         function paintLevels(){
           cards.replaceChildren();
@@ -215,12 +260,21 @@ const EDITOR = `
             });
             const drop=btn('移除阶段',()=>{levels.splice(i,1);changeLevel();paintLevels();});
             drop.disabled=levels.length===1;
+            function override(key,title){
+              const options=key==='click'?entries.map(e=>[e.id,e.label||BUILT_IN_LABELS[e.id]||e.id]):Array.from({length:rows},(_,j)=>[String(j),entries.find(e=>e.row===j)?.label||'图集动作 '+(j+1)]);
+              const select=el('select',{'aria-label':tag+' '+title},el('option',{value:'',text:'沿用基础设置'}),...options.map(([value,text])=>el('option',{value,text})));
+              select.value=stage[key]??'';
+              select.onchange=()=>{if(!select.value)delete stage[key];else stage[key]=key==='click'?select.value:Number(select.value);changeLevel();};
+              return label(title,select);
+            }
+            const duration=el('input',{type:'text',inputmode:'numeric',maxlength:5,value:String(stage.minutes||0),'aria-label':tag+' 活跃分钟'});
+            duration.onchange=()=>{stage.minutes=Math.min(60000,Math.max(0,Math.trunc(Number(duration.value)||0)));duration.value=String(stage.minutes);changeLevel();};
             cards.append(el('h4',{text:tag}),label('阶段名称',name),label('累计字数',at),label('进化动画',fx),
-              el('div',{class:'appearance-actions'},preview,file,upload,see),el('details',{class:'pet-ai'},el('summary',{text:'更多设置'}),form,el('div',{class:'appearance-actions'},ai,reset,drop)));
+              el('div',{class:'appearance-actions'},preview,file,upload,see),el('details',{class:'pet-ai'},el('summary',{text:'更多设置'}),label('累计活跃分钟（0 表示仅按字数）',duration),override('idle','待机'),override('click','点击'),override('drag','拖动'),form,el('div',{class:'appearance-actions'},ai,reset,drop)));
           });
         }
         growth.append(el('p',{class:'muted',text:'第 1 阶段为原始形象。按这只桌宠的累计输入字数解锁，最多 6 个阶段。右键桌宠 → 显示外观，可换回已解锁形象。'}),
-          el('p',{class:'muted',text:'默认沿用原动作并增加装饰。可上传透明背景图片作为新形象，静态图仅有浮动和特效。'}),cards,moreLevel,info);
+          el('p',{class:'muted',text:'默认沿用原动作并增加装饰。可上传透明背景图片作为新形象，静态图自带浮动，指定图集动作时展示原图集。'}),cards,moreLevel,el('details',{class:'pet-ai'},el('summary',{text:'AI 生成整条进化路线'}),routeText,route),info);
         paintLevels();
         const rowOptions=()=>Array.from({length:rows},(_,i)=>el('option',{value:String(i),text:ROW_NAMES[i]||('第 '+(i+1)+' 行')}));
         const list=el('div',{class:'pet-menu-list'},...entries.map((e,i)=>{

@@ -22,7 +22,7 @@ internal static partial class Core
         {
             string id = a.Str(0);
             if(id is "eco" or "balanced" or "smooth"){
-                comfortMode=id;
+                comfortMode=lightStartup?"eco":id;
                 if(desktopPet!=null)desktopPet.Performance=id;
                 return true;
             }
