@@ -73,7 +73,7 @@ jobs:
             Write-Host $installed
             if(!$installed.StartsWith($version)){throw 'version mismatch'}
             $mode=if($version -eq '${{ matrix.from }}'){'initial'}else{'upgrade'}
-            node tests/signal-official.cjs $mode
+            node tests/e2e/signal-official.cjs $mode
             if($LASTEXITCODE){throw 'official client test failed'}
             Start-Sleep -Seconds 3
           }

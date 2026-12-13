@@ -6,8 +6,8 @@ fs.copyFileSync(path.join(src,'signal-desktop.js'),path.join(dir,'bundle-isolate
 fs.writeFileSync(path.join(dir,'bundle-main.js'),'');
 process.argv[2]=dir;
 const {attach,hooks,store}=require('./inject-host.cjs');
-store['gm:translate:chat-tr-all-v3:file://']={bubble:'edge',draft:'edge',reverse:'off',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
-hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify([{translations:[{text:'译文',to:'zh-Hans'}]}])).toString('base64')});
+store['gm:translate:chat-tr-all-v3:file://']={bubble:'google',draft:'google',reverse:'off',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify([[['译文','See you tomorrow']]])).toString('base64')});
 fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset="utf-8"><div class="module-message__text module-message__text--incoming">See you tomorrow</div>
 <div data-id="demo-A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div class="ql-editor" contenteditable="true">你好</div><button aria-label="Send">Send</button></div>
 <script>window.sent=0;document.querySelector('button').onclick=()=>sent++;document.addEventListener('keydown',e=>{if(e.key==='Enter')sent++})</script>`);
@@ -29,7 +29,7 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  assert(await run('__sdGate.beat()'));
  await send.click();assert.equal(await page.evaluate(()=>sent),0);
  await editor.fill('Hello');await send.click();assert.equal(await page.evaluate(()=>sent),1);
- await page.locator('.module-message__text .ct-row').waitFor();
+ await page.locator('.module-message__text .ct-row').filter({hasText:'译文'}).waitFor();
  assert.equal(await run('__sdGate.thread()'),'signal:demo-A');
  assert.equal(await run('typeof globalThis.openBeyondMediaDraft'),'function');
  assert(await run('!!globalThis.__btLoaded.crm'));
@@ -42,6 +42,21 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await send.click();await page.locator('.changed-composer').press('Enter');
  assert.equal(await page.evaluate(()=>sent),1);
  await page.locator('.changed-composer').evaluate(n=>{n.className='ql-editor';n.textContent='Hello';});
+ await page.evaluate(()=>{window.closedChats=0;window.addEventListener('keydown',e=>{
+   if(e.ctrlKey&&e.shiftKey&&e.key==='C'){closedChats++;e.preventDefault();}
+ });});
+ await editor.press('Escape');
+ await editor.fill('');
+ await page.evaluate(()=>{document.body.insertAdjacentHTML('beforeend','<div id="test-modal" role="dialog">modal</div>');});
+ await editor.press('Escape');
+ await page.locator('#test-modal').evaluate(n=>n.remove());
+ await editor.press('Shift+Escape');
+ assert.equal(await page.evaluate(()=>closedChats),0);
+ await run('__sdGate.beat()');
+ await editor.press('Escape');
+ assert.equal(await page.evaluate(()=>closedChats),1);
+ assert.equal(await page.evaluate(()=>sent),1);
+ await editor.fill('Hello');
  await run('globalThis.__sdBoot=false');await send.click();
  assert.equal(await page.evaluate(()=>sent),1);
  await run('__sdGate.stop()');

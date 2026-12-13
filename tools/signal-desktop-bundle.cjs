@@ -9,6 +9,10 @@ module.exports=(dir,bundle)=>{
  swap('const h = location.hostname;', "const h = location.hostname; if(globalThis.__sdGate)return 'signalDesktop';");
  swap('function crmThreadKey() {',"function crmThreadKey() { if(globalThis.__sdGate)return globalThis.__sdGate.thread();");
  swap('function crmGuessLabel() {',"function crmGuessLabel() { if(globalThis.__sdGate)return globalThis.__sdGate.label();");
+ // Only this isolated desktop bundle runs on the host-verified Signal renderer.
+ swap("function isBeyondCaller(sender) {",`function isBeyondCaller(sender) {
+   if(globalThis.__sdGate && sender?.id===chrome.runtime.id && sender.frameId===0 && sender.tab &&
+      sender.url===location.href && window===top && location.protocol==='file:' && location.pathname.endsWith('/background.html'))return true;`);
  const where=bundle.indexOf('"contentscript/wbx-translate.js", function');
  if(where<0)throw Error('missing web translator');
  const head=bundle.slice(0,where);bundle=bundle.slice(where);

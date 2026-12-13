@@ -43,6 +43,20 @@
      document.querySelectorAll('#ct-ui,#bt-dock,.ct-row[data-tr-owned]').forEach(n=>n.remove());},
  };
  document.addEventListener('bt-strict-send-guard-ready',e=>{if(ready())e.preventDefault()},true);
+ // Signal handles Escape on document even without an open panel. Check overlays before that handler.
+ window.addEventListener('keydown',e=>{
+   if(e.key!=='Escape'||!e.isTrusted||e.defaultPrevented||e.repeat||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+   if(!ready()||owned(e.target)||globalThis.__sdPending?.()||!gate.thread())return;
+   if(e.target.closest?.('input,textarea,[role=search],[role=combobox],[aria-expanded=true]'))return;
+   const editor=document.querySelector(field);
+   if(!editor?.getClientRects().length||editor.textContent.trim()||editor.querySelector('img,video,[data-mention]'))return;
+   if(document.querySelector('html.bt-dock-open,html[data-bt-crm="open"],#bt-more-tools:not([hidden])'))return;
+   const panels='[role=dialog],[role=alertdialog],[aria-modal=true],[role=menu],[role=listbox],dialog[open],.module-confirmation-dialog__overlay,.module-emoji-picker,#lightbox,.module-sticker-picker,.module-sticker-manager__preview-modal__overlay,.module-reaction-viewer,.module-ReactionPicker,.module-contact-modal,.module-modal-host__overlay,.ConversationPanel,.module-conversation-panel,.CompositionArea .module-quote,.CompositionArea .module-attachments,.CompositionArea [class*="Attachment"],.CompositionArea [class*="Recording"]';
+   if([...document.querySelectorAll(panels)].some(n=>n.getClientRects().length))return;
+   // Local DOM shortcut only. No global keys, chat selection, or send action.
+   const close=new KeyboardEvent('keydown',{key:'C',code:'KeyC',ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true});
+   if(!document.dispatchEvent(close))block(e);
+ },true);
  function guard(e){
    if(closed||owned(e.target))return;
    const key=e.type.startsWith('key');

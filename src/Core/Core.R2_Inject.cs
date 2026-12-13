@@ -359,7 +359,7 @@ internal static partial class Core
     // 统一的 AI 密钥改了：所有打开着的补丁网页马上拿到叠加后的新设置
     static void refreshSharedKeys()
     {
-        foreach (var env in patchPages.Select(p => envKeyFor(p.cdp)).Where(k => !string.IsNullOrEmpty(k)).Distinct().ToList())
+        foreach (var env in patchPages.Concat(sdLinks.Values).Select(p => envKeyFor(p.cdp)).Where(k => !string.IsNullOrEmpty(k)).Distinct().ToList())
         {
             // 仅通知。每页只读取自己的设置，新网页尚无持久化条目时也能刷新。
             broadcastStorage(env, new JsonObject { ["commander:keys"] = new JsonObject { ["newValue"] = Now } });
@@ -374,7 +374,7 @@ internal static partial class Core
                 foreach (var side in new[] { "newValue", "oldValue" })
                     if (c[side] != null) c[side] = AiKeys.Overlay(c[side])?.DeepClone();
         string expr = "__btEvent('storage'," + changes.ToJsonString() + ")";
-        foreach (var p in patchPages.ToList())
+        foreach (var p in patchPages.Concat(sdLinks.Values).ToList())
             if (p.ctx > 0 && envKeyFor(p.cdp) == key)
                 Js.Fire(Js.Catch(p.cdp.Send("Runtime.evaluate", new { contextId = p.ctx, expression = expr }, 15000, p.sid)));
     }
