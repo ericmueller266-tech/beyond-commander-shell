@@ -71,6 +71,13 @@ async function check(i){
  console.log('profile',i,'handshake',hello,'UI',ready);
  assert(ready);await wait(4500);console.log('checking heartbeat',i);assert(await run('__sdGate.beat()'));
  assert.equal(await run('document.querySelectorAll("#ct-ui").length'),1);
+ if(i===0&&process.argv[2]==='upgrade'&&fs.existsSync('launch-smoke/LaunchSmoke.exe')){
+   const timer=setInterval(()=>run('__sdGate.beat()').catch(()=>{}),1000);
+   try{
+     const host=spawn('launch-smoke/LaunchSmoke.exe',['--signal-preview',String(child.pid)],{stdio:'inherit',windowsHide:true});
+     await new Promise((resolve,reject)=>{host.on('error',reject);host.on('exit',code=>code===0?resolve():reject(Error('native preview '+code)))});
+   }finally{clearInterval(timer);}
+ }
  await run('__sdGate.stop()');console.log('released',i);
  sock.close();
  const info=await fetch('http://127.0.0.1:'+port+'/json/version').then(r=>r.json());

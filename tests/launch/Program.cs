@@ -47,6 +47,7 @@ internal static partial class Core
                 Console.WriteLine("Second render received");
                 await CheckPage();
                 if (tabs.Count != 0) throw new Exception("Unexpected workspace");
+                if(args.Length==2 && args[0]=="--signal-preview")await PreviewSignal(uint.Parse(args[1]));
                 Console.WriteLine("PASS native WebView2 first render, IPC and recreation");
                 result = 0;
             } catch (Exception e) { Console.Error.WriteLine(e); }
@@ -58,6 +59,37 @@ internal static partial class Core
         });
         Application.Run();
         return result;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool PrintWindow(nint hwnd,nint dc,uint flags);
+    static async Task PreviewSignal(uint pid)
+    {
+        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true"||pid==0||
+           !string.Equals(W.ProcessImage(pid),Environment.GetEnvironmentVariable("CLIENT"),StringComparison.OrdinalIgnoreCase)||
+           !W.CommandLineOf(pid).Contains("test-signal-0"))throw new Exception("Expected disposable Signal client");
+        mainWin.Bounds=new Rectangle(0,0,1280,800);
+        await sleep(900);
+        var hwnd=win32.mainWindowOf(pid,true);
+        if(hwnd==0)throw new Exception("Signal window missing");
+        var key=SdPrefix+"Account1-preview";
+        config.extra["signalDesktopProfiles"]=new JsonObject{[key]="Account1"};
+        addTab(new Tab{key=key,type=SdType,name="信号桌面端 · Account1",pid=pid},hwnd);
+        var tab=tabs.Single(t=>t.key==key);
+        try{
+            await sleep(2200);
+            var h=measureTopH(tab);
+            if(h>0){tab.topH=h;tab.clipKey="";scheduleLayout();}
+            await sleep(1600);
+            Console.WriteLine($"Frame {tab.clipKey} parent={W.GetParent(hwnd)==hostHwnd} shown={W.IsWindowVisible(hwnd)}");
+            using var shot=new Bitmap(mainWin.Width,mainWin.Height);
+            using(var g=Graphics.FromImage(shot)){
+                var dc=g.GetHdc();
+                try{if(!PrintWindow(hostHwnd,dc,2))throw new Exception("Capture failed");}
+                finally{g.ReleaseHdc(dc);}
+            }
+            shot.Save("signal-preview.jpg",System.Drawing.Imaging.ImageFormat.Jpeg);
+        }finally{await SdRelease(tab,false);}
     }
 
     static int LayoutTest()

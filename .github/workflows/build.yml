@@ -58,6 +58,14 @@ jobs:
           node tools/prepare-wa-contacts.cjs payload/resources/app
           node tools/prepare-workspace-ui.cjs app payload/resources/app
           node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Build native desktop preview host
+        if: matrix.from == '8.20.0' && contains(github.event.head_commit.message, '[preview]')
+        shell: pwsh
+        run: |
+          dotnet build tests/launch/LaunchSmoke.csproj -c Release -o launch-smoke
+          if ($LASTEXITCODE) { throw 'LaunchSmoke build failed' }
+          New-Item -ItemType Directory -Force launch-smoke/resources/app | Out-Null
+          Copy-Item payload/resources/app/ui launch-smoke/resources/app/ui -Recurse
       - name: Two official versions on the same two empty profiles
         shell: pwsh
         run: |
@@ -77,6 +85,10 @@ jobs:
             node tests/e2e/signal-official.cjs $mode
             if($LASTEXITCODE){throw 'official client test failed'}
             Start-Sleep -Seconds 3
+          }
+          if(Test-Path signal-preview.jpg){
+            $photo=[Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path signal-preview.jpg).Path))
+            for($offset=0;$offset -lt $photo.Length;$offset+=2048){Write-Host ('GVSHOT '+$photo.Substring($offset,[Math]::Min(2048,$photo.Length-$offset)))}
           }
   wizard:
     runs-on: windows-latest
