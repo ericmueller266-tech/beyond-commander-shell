@@ -11,7 +11,7 @@ async function check(i){
  if(process.argv[2]==='upgrade')assert.equal(fs.readFileSync(mark,'utf8'),String(i));
  else fs.writeFileSync(mark,String(i));
  const port=17540+i;
- const child=spawn(process.env.CLIENT,['--user-data-dir='+dir,'--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--start-in-tray','--disable-gpu'],{windowsHide:true,stdio:'ignore'});
+ const child=spawn(process.env.CLIENT,['--user-data-dir='+dir,'--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--start-in-tray','--disable-gpu','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'],{windowsHide:true,stdio:'ignore'});
  children.push(child);
  let target;
  for(let n=0;n<60;n++){
@@ -35,7 +35,7 @@ async function check(i){
  const {frameTree}=await rpc('Page.getFrameTree');
  const {executionContextId:contextId}=await rpc('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
  const run=async expression=>{
-   const r=await rpc('Runtime.evaluate',{contextId,expression,returnByValue:true});
+   const r=await rpc('Runtime.evaluate',{contextId,expression,returnByValue:true}).catch(e=>{throw Error(e.message+' '+(expression.length>120?'bootstrap':expression))});
    if(r.exceptionDetails)throw Error('renderer script error at '+r.exceptionDetails.lineNumber+' '+r.exceptionDetails.exception?.className);
    return r.result.value;
  };
@@ -50,9 +50,9 @@ async function check(i){
    if(hello&&await run('__sdGate.beat()')){ready=true;break;}
  }
  console.log('profile',i,'handshake',hello,'UI',ready);
- assert(ready);await wait(4500);
+ assert(ready);await wait(4500);console.log('checking heartbeat',i);assert(await run('__sdGate.beat()'));
  assert.equal(await run('document.querySelectorAll("#ct-ui").length'),1);
- await run('__sdGate.stop()');
+ await run('__sdGate.stop()');console.log('released',i);
  sock.close();
  const info=await fetch('http://127.0.0.1:'+port+'/json/version').then(r=>r.json());
  const control=new WebSocket(info.webSocketDebuggerUrl);

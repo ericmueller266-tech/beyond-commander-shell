@@ -108,12 +108,12 @@ internal static partial class Core
             if(quitting)return;
             if(endpoint==null||SdProfiles?[key]==null||W.Pid(hwnd)!=pid||tabs.Any(t=>t.hwnd==hwnd))throw new Exception("无法确认官方信号窗口和账号，未接管。可继续使用信号网页端。");
             var c=await Cdp.ForWebSocket(endpoint);
-            link=new PatchPage{cdp=c,label=key,sid=null};
+            link=new PatchPage{cdp=c,label="bt_sd_"+Guid.NewGuid().ToString("N"),sid=null};
             sdLinks[key]=link;
             if(await Task.Run(()=>SdOwner(row,exe))!=pid)throw new Exception("信号版本正在切换，请稍后再试。");
             var source=await File.ReadAllTextAsync(Path.Combine(PATCH_DIR,"inject","signal-desktop.js"));
             await c.Send("Page.enable",new {});
-            var id=await c.Send("Page.addScriptToEvaluateOnNewDocument",new {source,worldName=WORLD,runImmediately=true},10000);
+            var id=await c.Send("Page.addScriptToEvaluateOnNewDocument",new {source,worldName=link.label,runImmediately=true},10000);
             link.isoId=J.Str(id,"identifier");
             Js.Fire(SdPump(key,link,source));
             var deadline=Now+18000;
@@ -135,7 +135,7 @@ internal static partial class Core
                 var tree=await p.cdp.Send("Page.getFrameTree",new {},3000);
                 var f=J.At(tree,"frameTree","frame");
                 if(!SdUrl(J.Str(f,"url")))break;
-                var world=await p.cdp.Send("Page.createIsolatedWorld",new {frameId=J.Str(f,"id"),worldName=WORLD},4000);
+                var world=await p.cdp.Send("Page.createIsolatedWorld",new {frameId=J.Str(f,"id"),worldName=p.label},4000);
                 int ctx=(int)J.N0(world,"executionContextId");
                 if(ctx<=0)break;
                 p.ctx=ctx;
@@ -147,7 +147,7 @@ internal static partial class Core
                     foreach(var m in J.Items(J.At(r,"result","value"))){
                         if(!SdAlive(key,p))return;
                         string op=J.Str(m,"op");
-                        if(op is "hello" or "storage.get" or "storage.set" or "storage.keys" or "storage.bytes" or "storage.remove" or "fetch" or "bubble" or "petTyping")
+                        if(op is "hello" or "storage.get" or "storage.set" or "storage.keys" or "storage.bytes" or "storage.remove" or "fetch" or "bubble" or "petTyping" or "listenStart" or "listenStop" or "listenStatus" or "listenCancel" or "listenInstall" or "dataInfo")
                             Js.Fire(Js.Catch(handlePatchMessage(p,ctx,m),e=>log("desktop bridge",e.GetType().Name)));
                         else Js.Fire(patchReply(p,ctx,J.N0(m,"id"),false,JsonValue.Create("此操作不适用于信号桌面端")));
                     }

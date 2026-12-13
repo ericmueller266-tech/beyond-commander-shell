@@ -4,8 +4,11 @@ module.exports=(dir,bundle)=>{
    if(!bundle.includes(a))throw Error('Signal desktop adapter missing '+a.slice(0,75));
    bundle=bundle.replace(a,()=>b);
  }
- swap('if (!matches(g.matches, href)) continue;',`if(!g.files.some(f=>f[0]==='contentscript/wbx-translate.js'))continue;
-    g.files=g.files.filter(f=>/\\/(bt-translate-core|wbx-translate)\\.js$/.test(f[0]));`);
+ swap('if (!matches(g.matches, href)) continue;',`if(!g.files.some(f=>/\\/(wbx-crm|wbx-translate)\\.js$/.test(f[0])))continue;`);
+ swap('if (location.protocol === "https:" && (','if (globalThis.__sdGate || (');
+ swap('const h = location.hostname;', "const h = location.hostname; if(globalThis.__sdGate)return 'signalDesktop';");
+ swap('function crmThreadKey() {',"function crmThreadKey() { if(globalThis.__sdGate)return globalThis.__sdGate.thread();");
+ swap('function crmGuessLabel() {',"function crmGuessLabel() { if(globalThis.__sdGate)return globalThis.__sdGate.label();");
  const where=bundle.indexOf('"contentscript/wbx-translate.js", function');
  if(where<0)throw Error('missing web translator');
  const head=bundle.slice(0,where);bundle=bundle.slice(where);
@@ -14,7 +17,7 @@ module.exports=(dir,bundle)=>{
  swap("const EXTRA = /","const EXTRA = true || /");
  swap('function editors() {','function editors() { return [...document.querySelectorAll(globalThis.__sdGate.field)].filter(visible);');
  swap('function stamp(el) {',`function stamp(el) {
-   if(el)return JSON.stringify([location.href,document.querySelector('.module-conversation-header__title,.ConversationHeader__title')?.textContent,el.closest('[data-conversation-id]')?.dataset.conversationId]);`);
+   if(el)return JSON.stringify([location.href,globalThis.__sdGate.thread(),globalThis.__sdGate.label()]);`);
  swap('function getSenderLabel(el) {',`function getSenderLabel(el) {if(el.closest('.module-message__text--outgoing,.module-message--outgoing'))return '我';if(el.closest('.module-message__text--incoming,.module-message--incoming'))return '对方';`);
  swap('function isMessageText(el, keep = false) {',`function isMessageText(el, keep = false) {
    return el.matches('.module-message__text:not(.module-message__text--error):not(.module-message__text--delete-for-everyone)')&&!!original(el)&&!!el.getClientRects().length;`);
@@ -26,6 +29,8 @@ module.exports=(dir,bundle)=>{
  swap('function candidates() {',`function candidates() {
    return new Set([...document.querySelectorAll('.module-message__text')].filter(n=>{const r=n.getBoundingClientRect();return r.bottom>=0&&r.top<innerHeight&&isMessageText(n);}));`);
  swap('if ((location.hostname===\'voice.google.com\' && el.matches(', 'if (el.matches(".module-message__text") || (location.hostname===\'voice.google.com\' && el.matches(');
+ swap("chip.addEventListener('click', toggleHan);","chip.disabled=true;chip.title='信号桌面端始终拦截中文';");
+ swap("const on = !hanConfirm;","const on = true;");
  swap('function boot() {',`function boot() {
    globalThis.__sdDraft=el=>{if(cfg.draft!=='off'&&cfg.sendMode!=='shortcut'&&sync(el)===el)void translateDraft(el,false);};`);
  swap("document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);","document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);globalThis.__sdBoot=true;");

@@ -9,7 +9,7 @@ const {attach,hooks,store}=require('./inject-host.cjs');
 store['gm:translate:chat-tr-all-v3:file://']={bubble:'edge',draft:'edge',reverse:'off',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
 hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify([{translations:[{text:'译文',to:'zh-Hans'}]}])).toString('base64')});
 fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset="utf-8"><div class="module-message__text module-message__text--incoming">See you tomorrow</div>
-<div class="CompositionArea"><div class="ql-editor" contenteditable="true">你好</div><button aria-label="Send">Send</button></div>
+<div data-id="demo-A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div class="ql-editor" contenteditable="true">你好</div><button aria-label="Send">Send</button></div>
 <script>window.sent=0;document.querySelector('button').onclick=()=>sent++;document.addEventListener('keydown',e=>{if(e.key==='Enter')sent++})</script>`);
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
@@ -30,8 +30,15 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await send.click();assert.equal(await page.evaluate(()=>sent),0);
  await editor.fill('Hello');await send.click();assert.equal(await page.evaluate(()=>sent),1);
  await page.locator('.module-message__text .ct-row').waitFor();
+ assert.equal(await run('__sdGate.thread()'),'signal:demo-A');
+ assert.equal(await run('typeof globalThis.openBeyondMediaDraft'),'function');
+ assert(await run('!!globalThis.__btLoaded.crm'));
  await run('globalThis.__sdBoot=false');await send.click();
  assert.equal(await page.evaluate(()=>sent),1);
+ await run('__sdGate.stop()');
+ assert.equal(await page.locator('#ct-ui').count(),0);
+ await page.waitForTimeout(2200);
+ assert.equal(await page.locator('#ct-ui').count(),0);
  console.log('PASS Signal desktop rail, translation row, Chinese guard and missing translator');
  }finally{await b.close();fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
