@@ -229,6 +229,7 @@ internal static partial class Core
             if(sdLinks.TryGetValue(t.key,out var p))await SdDisconnect(t.key,p);
             if(t.OwnsWindow){
                 W.SetWindowRgn(t.hwnd,0,true);
+                if(t.mode=="dock")W.SetOwner(t.hwnd,0);
                 win32.release(t.hwnd,t.style,t.exstyle,t.home,show);
                 SdEnable(t.hwnd,true);
             }

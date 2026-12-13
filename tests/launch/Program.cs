@@ -98,9 +98,7 @@ internal static partial class Core
             Console.WriteLine($"Frame {tab.clipKey} parent={W.GetParent(hwnd)==hostHwnd} shown={W.IsWindowVisible(hwnd)}");
             using var shot=new Bitmap(mainWin.Width,mainWin.Height);
             using(var g=Graphics.FromImage(shot)){
-                var dc=g.GetHdc();
-                try{if(!PrintWindow(hostHwnd,dc,2))throw new Exception("Capture failed");}
-                finally{g.ReleaseHdc(dc);}
+                g.CopyFromScreen(mainWin.Left,mainWin.Top,0,0,shot.Size);
             }
             shot.Save("signal-preview.jpg",System.Drawing.Imaging.ImageFormat.Jpeg);
             Console.WriteLine($"Region {hasRgn(hwnd)}");

@@ -226,7 +226,12 @@ internal static partial class Core
                 // 先摆好当前窗口。输入焦点稳定后由 imeLiftTick 切换父窗口，避免每次快速选择都同步重挂。
                 timedNative("placement " + tab.type + " " + member.epoch, () =>
                 {
-                    if (tab.mode == "dock") win32.placeDock(member.hwnd, frame);
+                    if (tab.mode == "dock" && tab.type == SdType){
+                        var bounds=embedFrame(tab,frame);
+                        topClip(tab,bounds.w,bounds.h,topInset(tab));
+                        win32.placeDock(member.hwnd,bounds);
+                    }
+                    else if (tab.mode == "dock") win32.placeDock(member.hwnd, frame);
                     else if (tab.lifted) placeLiftedNow(tab, frame);
                     else
                     {

@@ -294,6 +294,11 @@ internal static partial class Core
         if (W.IsIconic(t.hwnd) || W.IsZoomed(t.hwnd)) { W.ShowWindow(t.hwnd, W.SW.SHOWNOACTIVATE); placeTab(t, want); return; }
         W.GetWindowRect(t.hwnd, out var rc);
         int w = rc.right - rc.left, h = rc.bottom - rc.top;
+        if(t.type==SdType){
+            var visible=want;
+            want=embedFrame(t,visible);
+            topClip(t,want.w,want.h,topInset(t));
+        }
         bool off = Math.Abs(rc.left - want.x) > 2 || Math.Abs(rc.top - want.y) > 2 || w < want.w - 2 || h < want.h - 2 || ((w > want.w + 2 || h > want.h + 2) && !t.tooBig);
         if (!off) { t.settled = true; return; }
         if (isFullscreen(t.hwnd, rc)) return;   // 网页全屏不拦
@@ -303,7 +308,7 @@ internal static partial class Core
         if (posOk && t.lastFixV != null && t.lastFixV.Value.key == key && Now - t.lastFixV.Value.at < 1500) return;
         if (posOk && t.lastFixV != null && t.lastFixV.Value.key == key && !t.sizeLogged) { t.sizeLogged = true; log("size settle", t.type, rcJson(rc), key); }
         t.lastFixV = (key, Now);
-        placeTab(t, want);
+        placeTab(t, t.type==SdType?targetRect(t):want);
     }
 
     // 让停靠窗口按现在的大小整块重画：先小 1 像素、再改回来
@@ -501,7 +506,7 @@ internal static partial class Core
         if (p.launchIntent != null) { p.quiet = p.launchIntent.quiet; p.selectionEpoch = p.launchIntent.epoch; }
         if (tabs.Any(t => t.hwnd == hwnd || (!string.IsNullOrEmpty(p.key) && t.key == p.key))) { log("duplicate window ignored", p.type, p.key, hwnd); return; }
         // AdsPower 客户端自己的界面一律用停靠方式；浏览器窗口（Chrome 分身 / ADS 环境）用子窗口
-        string mode = p.type is SdType or "chrome" or "ads" or "bit" ? "child" : p.type is "adsui" or "signal" ? "dock" : (config.embedMode == "child" ? "child" : "dock");
+        string mode = p.type is "chrome" or "ads" or "bit" ? "child" : p.type is SdType or "adsui" or "signal" ? "dock" : (config.embedMode == "child" ? "child" : "dock");
         W.GetWindowRect(hwnd, out var rc);
         uint wpid = p.pid != 0 ? p.pid : (p.child != null ? (uint)p.child.Pid : 0);
         uint actualPid = win32.pid(hwnd);
