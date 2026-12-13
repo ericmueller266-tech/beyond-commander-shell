@@ -42,13 +42,14 @@ jobs:
           $base='https://updates.signal.org/desktop/'
           $meta=(Invoke-WebRequest ($base+'latest.yml')).Content
           if($meta -is [byte[]]){$meta=[Text.Encoding]::UTF8.GetString($meta)}
-          if($meta -notmatch '(?m)^path:\s*(signal-desktop-win-[\d.]+\.exe)\s*$'){throw "missing Signal path"}
+          if($meta -notmatch '(signal-desktop-win[-a-z0-9.]+\.exe)'){Write-Host $meta.Substring(0,[Math]::Min(640,$meta.Length));throw "missing Signal path"}
           $name=$Matches[1]
           Write-Host $name
           Invoke-WebRequest ($base+$name) -OutFile setup.exe
           $sig=Get-AuthenticodeSignature .\setup.exe
           if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike '*Signal Messenger*'){throw 'publisher'}
-          Start-Process .\setup.exe -ArgumentList '/S' -WindowStyle Hidden -Wait
+          $proc=Start-Process .\setup.exe -ArgumentList '/S' -WindowStyle Hidden -PassThru
+          $proc.WaitForExit(70000)
           $env:CLIENT="$env:LOCALAPPDATA\Programs\signal-desktop\Signal.exe"
           if(!(Test-Path $env:CLIENT)){throw 'not installed'}
           @'
