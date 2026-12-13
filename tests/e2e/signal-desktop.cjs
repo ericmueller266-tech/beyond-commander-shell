@@ -6,7 +6,8 @@ fs.copyFileSync(path.join(src,'signal-desktop.js'),path.join(dir,'bundle-isolate
 fs.writeFileSync(path.join(dir,'bundle-main.js'),'');
 process.argv[2]=dir;
 const {attach,hooks,store}=require('./inject-host.cjs');
-store['gm:translate:chat-tr-all-v3:file://']={bubble:'google',draft:'google',reverse:'google',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+// Isolate Enter from the independent idle preview timer on slow CI runners.
+store['gm:translate:chat-tr-all-v3:file://']={livePreview:false,bubble:'google',draft:'google',reverse:'google',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
 let drafts=0;
 const media=[];
 hooks.fetch=async d=>{
