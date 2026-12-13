@@ -182,6 +182,9 @@ internal static partial class Core
         });
         h("closeTab", a => { var t = a.IsNum(0) ? tabs.FirstOrDefault(x => x.id == a.N(0)) : null; return t != null ? closeTab(t, true) : null; });
         h("openWs", a => openByKey(a.Str(0)));
+        h("sdList", a=>SdList());
+        h("sdAdd", a=>SdAdd(a.Str(0)));
+        h("sdAction",a=>SdAction(a.Str(0),a.Str(1)));
         h("closeWs", a => { var t = tabs.FirstOrDefault(x => x.key == a.Str(0)); return t != null ? closeTab(t, true) : null; });
         h("setOrdinaryChrome", a =>
         {

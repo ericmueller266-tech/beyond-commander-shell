@@ -15,6 +15,8 @@ function edit(file, pairs) {
 }
 module.exports = function prepareSignalEntry(patch) {
   edit(path.join(patch, 'home.js'), [
+    ["hit(p.name, p.tags.join(' '))","hit(p.id === 'sg' ? '信号网页端 Signal' : p.name, p.tags.join(' '))"],
+    ["el('b', { text: p.name })","el('b', { text: p.id === 'sg' ? '信号网页端' : p.name })"],
     ["el('a', { class: 'tile', href: p.url, onclick: () => bump(p.id) },",
      "el('a', { class: 'tile', href: p.url, onclick: ev => { if (p.id === 'sg') { ev.preventDefault(); signalChoice(ev.currentTarget, p); return; } bump(p.id); } },"],
     ["function render() {",
@@ -28,7 +30,7 @@ function signalChoice(tile, p) {
     for (const x of d) { const p2 = document.createElementNS(ns, 'path'); p2.setAttribute('d', x); v.append(p2); } return v; };
   const opt = (ico, title, desc, q) => el('button', { type: 'button', class: 'sg-opt', onclick: () => go(q) },
     el('span', { class: 'sg-ico' }, icon(ico)), el('span', { class: 'sg-txt' }, el('b', { text: title }), el('small', { text: desc })), el('span', { class: 'sg-go' }, icon(['M9.5 6.5l5.5 5.5-5.5 5.5'])));
-  const box = el('div', { class: 'sg-choice', role: 'menu', 'aria-label': '打开 Signal' },
+  const box = el('div', { class: 'sg-choice', role: 'menu', 'aria-label': '打开信号网页端' },
     opt(['M8.5 11a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z', 'M3 19.5a5.5 5.5 0 0 1 11 0', 'M16 5.2a3.2 3.2 0 0 1 0 5.6', 'M17.5 14.4a5.5 5.5 0 0 1 3.5 5.1'], '打开已有账号', '进账号管理，选一个账号打开聊天', '?manage=1'),
     opt(['M12 5v14', 'M5 12h14'], '新建账号', '扫码登录一个新账号', '?bind=new'));
   const r = tile.getBoundingClientRect();

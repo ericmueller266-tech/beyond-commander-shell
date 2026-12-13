@@ -1,0 +1,208 @@
+using System.Text.Json.Nodes;
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace BeyondShell;
+
+internal static partial class Core
+{
+    const string SdType="signalDesktop", SdPrefix="signalDesktop:";
+    static readonly Dictionary<string,PatchPage> sdLinks=new();
+    static readonly HashSet<string> sdStarting=new();
+    static readonly HashSet<string> sdChanging=new();
+    static bool sdCreating;
+    [DllImport("user32.dll",EntryPoint="EnableWindow")] static extern bool SdEnable(nint hwnd,bool on);
+
+    static JsonObject SdProfiles => config.extra["signalDesktopProfiles"] as JsonObject;
+    static string SdIdentity(JsonNode a)
+    {
+        var name=J.Str(a,"name")??"";
+        var dir=J.Str(a,"dataDir")??"";
+        if(!Regex.IsMatch(name,@"^Account[0-9]+$")||!Path.IsPathFullyQualified(dir))return "";
+        return SdPrefix+name+"-"+Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(dir).TrimEnd('\\').ToUpperInvariant())))[..16];
+    }
+    static async Task<JsonNode> SdState()
+    {
+        if(!await portOpen(7790)){
+            startHidden("Signal-web\\start-hidden.vbs");
+            for(int i=0;i<18&&!await portOpen(7790);i++)await sleep(600);
+        }
+        var r=await signalPanelCall("/api/state");
+        if(r?["accounts"] is not JsonArray)throw new Exception("信号账号面板未就绪。");
+        return r;
+    }
+    static async Task<object> SdList()
+    {
+        var r=await SdState();
+        return new {installed=File.Exists(J.Str(r,"signal")),accounts=J.Items(r["accounts"]).Where(a=>SdIdentity(a)!="").Select(a=>new {key=SdIdentity(a),name=J.Str(a,"name"),note=J.Str(a,"note"),running=J.IsTrue(a["running"])}).ToArray()};
+    }
+    static async Task SdAdd(string key)
+    {
+        if(sdCreating)return;
+        sdCreating=true;
+        try{
+            var r=await SdState();
+            if(!File.Exists(J.Str(r,"signal")))throw new Exception("请先安装官方 Signal Desktop。");
+            if(string.IsNullOrEmpty(key)){
+                r=await signalPanelCall("/api/accounts","POST",new {});
+                var name=J.Str(r,"addedAccountName");
+                var added=J.Items(r["accounts"]).SingleOrDefault(a=>J.Str(a,"name")==name);
+                if(added==null)throw new Exception("请在信号账号管理中确认新账号，避免重复创建。");
+                key=SdIdentity(added);
+            }
+            var account=J.Items(r["accounts"]).SingleOrDefault(a=>SdIdentity(a)==key);
+            if(account==null||string.IsNullOrEmpty(key))throw new Exception("账号列表已变化，请重新选择。");
+            if(SdProfiles==null)config.extra["signalDesktopProfiles"]=new JsonObject();
+            SdProfiles[key]=J.Str(account,"name");
+            saveConfig();push();
+            Js.Fire(SdOpen(key));
+        }finally{sdCreating=false;}
+    }
+    static uint SdOwner(JsonNode row,string exe)
+    {
+        int port=(int)J.N0(row,"cdpPort");
+        if(port<1024||port>65535||!string.Equals(Path.GetFileName(exe),"Signal.exe",StringComparison.OrdinalIgnoreCase))return 0;
+        uint pid=ProcNative.TcpListeners()?.Where(r=>r.state==2&&r.port==port).Select(r=>r.pid).Distinct().SingleOrDefault()??0;
+        if(pid==0||!string.Equals(W.ProcessImage(pid),exe,StringComparison.OrdinalIgnoreCase))return 0;
+        string cmd=W.CommandLineOf(pid)??"",dir=Regex.Escape(J.Str(row,"dataDir"));
+        if(!Regex.IsMatch(cmd,"(?:^|\\s)--user-data-dir=(?:\""+dir+"\"|"+dir+")(?=\\s|$)",RegexOptions.IgnoreCase)||
+           !Regex.IsMatch(cmd,@"(?:^|\s)--remote-debugging-port="+port+@"(?=\s|$)"))return 0;
+        return pid;
+    }
+    static bool SdUrl(string url)=>Uri.TryCreate(url,UriKind.Absolute,out var u)&&u.IsFile&&u.IsLoopback&&u.AbsolutePath.EndsWith("/background.html",StringComparison.Ordinal);
+    static async Task SdOpen(string key,bool background=false)
+    {
+        if(SdProfiles?[key]==null||sdChanging.Contains(key))return;
+        var open=tabs.FirstOrDefault(t=>t.key==key);
+        if(open!=null){if(!background)select(open.id,true);return;}
+        if(!sdStarting.Add(key))return;
+        long epoch=background?selectionEpoch:++selectionEpoch;
+        push();
+        PatchPage link=null;
+        try{
+            var state=await SdState();
+            var exe=J.Str(state,"signal");
+            JsonNode Find()=>J.Items(state["accounts"]).SingleOrDefault(a=>SdIdentity(a)==key);
+            var row=Find()??throw new Exception("找不到原账号，未重新创建。请从加号重新选择。");
+            var name=J.Str(row,"name");
+            if(!File.Exists(exe))throw new Exception("请先安装官方 Signal Desktop。");
+            if(!background&&!J.IsTrue(row["running"])&&!J.IsTrue(row["starting"]))
+                await signalPanelCall("/api/start","POST",new {name});
+            uint pid=0; nint hwnd=0; string endpoint=null;
+            for(int i=0;i<65&&!quitting;i++){
+                if(i!=0){await sleep(1200);state=await signalPanelCall("/api/state");row=Find();if(row==null)break;}
+                if(J.IsTrue(row["starting"]))continue;
+                pid=await Task.Run(()=>SdOwner(row,exe));
+                if(pid==0){if(i>5&&!J.IsTrue(row["running"]))break;continue;}
+                hwnd=win32.mainWindowOf(pid,true);
+                if(hwnd==0||W.IsHungAppWindow(hwnd))continue;
+                int port=(int)J.N0(row,"cdpPort");
+                var targets=await readLocal(port,"/json/list");
+                var target=J.Items(targets).SingleOrDefault(n=>J.Str(n,"type")=="page"&&SdUrl(J.Str(n,"url")));
+                if(target==null)continue;
+                if(!Uri.TryCreate(J.Str(target,"webSocketDebuggerUrl"),UriKind.Absolute,out var ws)||ws.Scheme!="ws"||ws.Host!="127.0.0.1"||ws.Port!=port||!ws.AbsolutePath.StartsWith("/devtools/page/"))break;
+                endpoint=ws.AbsoluteUri;break;
+            }
+            if(quitting)return;
+            if(endpoint==null||SdProfiles?[key]==null||W.Pid(hwnd)!=pid||tabs.Any(t=>t.hwnd==hwnd))throw new Exception("无法确认官方信号窗口和账号，未接管。可继续使用信号网页端。");
+            var c=await Cdp.ForWebSocket(endpoint);
+            link=new PatchPage{cdp=c,label=key,sid=null};
+            sdLinks[key]=link;
+            if(await Task.Run(()=>SdOwner(row,exe))!=pid)throw new Exception("信号版本正在切换，请稍后再试。");
+            var source=await File.ReadAllTextAsync(Path.Combine(PATCH_DIR,"inject","signal-desktop.js"));
+            await c.Send("Page.enable",new {});
+            var id=await c.Send("Page.addScriptToEvaluateOnNewDocument",new {source,worldName=WORLD,runImmediately=true},10000);
+            link.isoId=J.Str(id,"identifier");
+            Js.Fire(SdPump(key,link,source));
+            var deadline=Now+18000;
+            while(!quitting&&Now<deadline&&!c.Closed&&(!link.chat||!await SdReady(link)))await sleep(250);
+            if(quitting||!link.chat||!await SdReady(link)||W.Pid(hwnd)!=pid||!W.IsWindow(hwnd))throw new Exception("桌面端补丁未就绪，没有嵌入。请使用信号网页端。");
+            var p=new Tab{key=key,type=SdType,name="信号桌面端 · "+name,pid=pid,selectionEpoch=epoch,quiet=background};
+            addTab(p,hwnd);
+            var tab=tabs.Single(t=>t.key==key&&t.hwnd==hwnd);
+            Js.Fire(SdWatch(tab,link));
+            link=null;
+        }catch(Exception e){log("signal desktop",e.GetType().Name);if(!background)toast(Friendly.HasChinese(e.Message)?e.Message:"信号桌面端暂不可用，请使用信号网页端。","warn");}
+        finally{if(link!=null)await SdDisconnect(key,link);sdStarting.Remove(key);push();}
+    }
+    static bool SdAlive(string key,PatchPage p)=>sdLinks.GetValueOrDefault(key)==p&&!p.cdp.Closed&&!quitting;
+    static async Task SdPump(string key,PatchPage p,string source)
+    {
+        while(SdAlive(key,p)){
+            try{
+                var tree=await p.cdp.Send("Page.getFrameTree",new {},3000);
+                var f=J.At(tree,"frameTree","frame");
+                if(!SdUrl(J.Str(f,"url")))break;
+                var world=await p.cdp.Send("Page.createIsolatedWorld",new {frameId=J.Str(f,"id"),worldName=WORLD},4000);
+                int ctx=(int)J.N0(world,"executionContextId");
+                if(ctx<=0)break;
+                p.ctx=ctx;
+                var init=await patchEval(p,source);
+                if(init["exceptionDetails"]!=null)break;
+                while(SdAlive(key,p)){
+                    var r=await patchEval(p,"__btPump()",35000);
+                    if(r["exceptionDetails"]!=null)break;
+                    foreach(var m in J.Items(J.At(r,"result","value"))){
+                        if(!SdAlive(key,p))return;
+                        string op=J.Str(m,"op");
+                        if(op is "hello" or "storage.get" or "storage.set" or "storage.keys" or "storage.bytes" or "storage.remove" or "fetch" or "bubble" or "petTyping")
+                            Js.Fire(Js.Catch(handlePatchMessage(p,ctx,m),e=>log("desktop bridge",e.GetType().Name)));
+                        else Js.Fire(patchReply(p,ctx,J.N0(m,"id"),false,JsonValue.Create("此操作不适用于信号桌面端")));
+                    }
+                }
+            }catch{}
+            p.ctx=0;p.chat=false;await sleep(300);
+        }
+    }
+    static async Task<bool> SdReady(PatchPage p)
+    {
+        try{return p.ctx>0&&J.IsTrue(J.At(await patchEval(p,"globalThis.__sdGate?.beat()===true",1500),"result","value"));}catch{return false;}
+    }
+    static async Task SdWatch(Tab t,PatchPage p)
+    {
+        int misses=0;
+        while(tabs.Contains(t)&&t.OwnsWindow&&sdLinks.GetValueOrDefault(t.key)==p&&!quitting){
+            await sleep(950);
+            bool ok=await SdReady(p);
+            if(!tabs.Contains(t)||!t.OwnsWindow||sdLinks.GetValueOrDefault(t.key)!=p)return;
+            if(!ok&&misses++==0)SdEnable(t.hwnd,false);
+            if(ok&&misses>0){misses=0;SdEnable(t.hwnd,true);}
+            if(misses>=8){
+                toast("信号桌面端保护未就绪，已退出嵌入。账号仍保留在信号网页端。","warn");
+                await closeTab(t);return;
+            }
+        }
+    }
+    static async Task SdDisconnect(string key,PatchPage p)
+    {
+        if(sdLinks.GetValueOrDefault(key)==p)sdLinks.Remove(key);
+        try{
+            if(!p.cdp.Closed&&p.isoId!=null)await p.cdp.Send("Page.removeScriptToEvaluateOnNewDocument",new {identifier=p.isoId},1500);
+            if(!p.cdp.Closed&&p.ctx>0)await patchEval(p,"globalThis.__sdGate?.stop()",1200);
+        }catch{}finally{p.cdp.Close();}
+    }
+    static async Task SdRelease(Tab t,bool show)
+    {
+        if(!sdChanging.Add(t.key))return;
+        try{
+            if(t.OwnsWindow){W.ShowWindowAsync(t.hwnd,0);unclip(t);}
+            if(sdLinks.TryGetValue(t.key,out var p))await SdDisconnect(t.key,p);
+            if(t.OwnsWindow){
+                SdEnable(t.hwnd,true);
+                win32.release(t.hwnd,t.style,t.exstyle,t.home);
+                if(!show)W.ShowWindowAsync(t.hwnd,0);
+            }
+            vanish(t);
+        }finally{sdChanging.Remove(t.key);}
+    }
+    static async Task SdAction(string key,string op)
+    {
+        if(SdProfiles?[key]==null||sdStarting.Contains(key)||sdChanging.Contains(key))return;
+        var t=tabs.FirstOrDefault(t=>t.key==key&&t.type==SdType);
+        if(t!=null)await SdRelease(t,op=="release");
+        if(op=="remove"){SdProfiles.Remove(key);saveConfig();push();}
+        if(op=="reload")await SdOpen(key);
+    }
+}

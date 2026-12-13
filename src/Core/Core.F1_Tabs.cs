@@ -107,6 +107,12 @@ internal static partial class Core
             string key = "bit:" + b.id;
             workspaces.Add(merge(new JsonObject { ["key"] = key, ["type"] = "bit", ["name"] = b.name != "" ? b.name : ("比特环境 " + b.seq), ["alias"] = get(config.aliases, key), ["seq"] = b.seq, ["bitId"] = b.id, ["remark"] = b.remark, ["note"] = get(config.notes, key), ["icon"] = iconOf(key), ["group"] = groupOf(key) }, wsState(key, open, starting)));
         }
+        if(SdProfiles!=null)foreach(var pair in SdProfiles){
+            string key=pair.Key;
+            if(!key.StartsWith(SdPrefix,StringComparison.Ordinal))continue;
+            if(sdStarting.Contains(key))starting.Add(key);
+            workspaces.Add(merge(new JsonObject { ["key"]=key,["type"]=SdType,["name"]="信号桌面端 · "+J.Str(pair.Value),["alias"]=get(config.aliases,key),["note"]=get(config.notes,key),["icon"]=iconOf(key),["group"]=groupOf(key) },wsState(key,open,starting)));
+        }
         var hl = Health.Mon.List();
         var bgLevels = new JsonObject();
         if (bgSaver != null) foreach (var t in tabs.Where(t => !string.IsNullOrEmpty(t.key))) bgLevels[t.key] = bgSaver.levelOf(t.windowPid);

@@ -1,0 +1,36 @@
+const fs=require('node:fs'),path=require('node:path');
+module.exports=(dir,bundle)=>{
+ function swap(a,b){
+   if(!bundle.includes(a))throw Error('Signal desktop adapter missing '+a.slice(0,75));
+   bundle=bundle.replace(a,()=>b);
+ }
+ swap('if (!matches(g.matches, href)) continue;',`if(!g.files.some(f=>f[0]==='contentscript/wbx-translate.js'))continue;
+    g.files=g.files.filter(f=>/\\/(bt-translate-core|wbx-translate)\\.js$/.test(f[0]));`);
+ const where=bundle.indexOf('"contentscript/wbx-translate.js", function');
+ if(where<0)throw Error('missing web translator');
+ const head=bundle.slice(0,where);bundle=bundle.slice(where);
+ swap('if (location.protocol === "https:" && (','if (globalThis.__sdGate || (');
+ swap("const active = () => location.protocol === 'https:' && (","const active = () => !!globalThis.__sdGate || (");
+ swap("const EXTRA = /","const EXTRA = true || /");
+ swap('function editors() {','function editors() { return [...document.querySelectorAll(globalThis.__sdGate.field)].filter(visible);');
+ swap('function stamp(el) {',`function stamp(el) {
+   if(el)return JSON.stringify([location.href,document.querySelector('.module-conversation-header__title,.ConversationHeader__title')?.textContent,el.closest('[data-conversation-id]')?.dataset.conversationId]);`);
+ swap('function getSenderLabel(el) {',`function getSenderLabel(el) {if(el.closest('.module-message__text--outgoing,.module-message--outgoing'))return '我';if(el.closest('.module-message__text--incoming,.module-message--incoming'))return '对方';`);
+ swap('function isMessageText(el, keep = false) {',`function isMessageText(el, keep = false) {
+   return el.matches('.module-message__text:not(.module-message__text--error):not(.module-message__text--delete-for-everyone)')&&!!original(el)&&!!el.getClientRects().length;`);
+ swap('const original = el => {',`const original = el => {
+   if(el.matches('.module-message__text')){
+     const clone=el.cloneNode(true);clone.querySelectorAll('[data-tr-owned],button,time,[class*="metadata"],[class*="timestamp"]').forEach(n=>n.remove());
+     return clean(clone.textContent);
+   }`);
+ swap('function candidates() {',`function candidates() {
+   return new Set([...document.querySelectorAll('.module-message__text')].filter(n=>{const r=n.getBoundingClientRect();return r.bottom>=0&&r.top<innerHeight&&isMessageText(n);}));`);
+ swap('if ((location.hostname===\'voice.google.com\' && el.matches(', 'if (el.matches(".module-message__text") || (location.hostname===\'voice.google.com\' && el.matches(');
+ swap('function boot() {',`function boot() {
+   globalThis.__sdDraft=el=>{if(cfg.draft!=='off'&&cfg.sendMode!=='shortcut'&&sync(el)===el)void translateDraft(el,false);};`);
+ swap("document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);","document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);globalThis.__sdBoot=true;");
+ const guard=fs.readFileSync(path.join(__dirname,'assets/signal-desktop-guard.js'),'utf8');
+ const source="(()=>{if(window!==top||location.protocol!=='file:'||!location.pathname.endsWith('/background.html'))return;\n"+guard+"\nif(globalThis.__btRuntime)return;\n"+head+bundle+"\n})();";
+ new Function(source);
+ fs.writeFileSync(path.join(dir,'inject/signal-desktop.js'),source);
+};

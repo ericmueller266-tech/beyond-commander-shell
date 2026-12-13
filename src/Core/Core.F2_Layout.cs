@@ -501,7 +501,7 @@ internal static partial class Core
         if (p.launchIntent != null) { p.quiet = p.launchIntent.quiet; p.selectionEpoch = p.launchIntent.epoch; }
         if (tabs.Any(t => t.hwnd == hwnd || (!string.IsNullOrEmpty(p.key) && t.key == p.key))) { log("duplicate window ignored", p.type, p.key, hwnd); return; }
         // AdsPower 客户端自己的界面一律用停靠方式；浏览器窗口（Chrome 分身 / ADS 环境）用子窗口
-        string mode = p.type is "chrome" or "ads" or "bit" ? "child" : p.type is "adsui" or "signal" ? "dock" : (config.embedMode == "child" ? "child" : "dock");
+        string mode = p.type is SdType or "chrome" or "ads" or "bit" ? "child" : p.type is "adsui" or "signal" ? "dock" : (config.embedMode == "child" ? "child" : "dock");
         W.GetWindowRect(hwnd, out var rc);
         uint wpid = p.pid != 0 ? p.pid : (p.child != null ? (uint)p.child.Pid : 0);
         uint actualPid = win32.pid(hwnd);
@@ -540,7 +540,8 @@ internal static partial class Core
     // 关闭一个窗口：先把它藏起来、列表马上更新，真正的关闭放到后台做
     static async Task closeTab(Tab t, bool byUser = true)
     {
-        if (t != null && t.lifted) { if (W.IsHungAppWindow(t.hwnd)) log("ime lift", "lower skipped: not responding", t.type); else lowerNow(t, "close"); }   // R59 / R66
+        if (t != null && t.lifted) { if (W.IsHungAppWindow(t.hwnd)) log("ime lift", "lower skipped: not responding", t.type); else lowerNow(t, "close"); }
+        if(t?.type==SdType){await SdRelease(t,false);return;}   // R59 / R66
         if (activeId == t.id) windowGroup?.Cancel();
         placementQueue?.Remove(t.hwnd);
         try { t.cdp?.Close(); } catch { }
@@ -576,6 +577,7 @@ internal static partial class Core
 
     static void vanish(Tab t, bool publish = true)
     {
+        if(t.type==SdType && sdLinks.TryGetValue(t.key,out var sd))Js.Fire(SdDisconnect(t.key,sd));
         if (activeId == t.id) windowGroup?.Cancel();
         placementQueue?.Remove(t.hwnd);
         log("window removed", t.type, t.name, t.hwnd, "exists", W.IsWindow(t.hwnd));

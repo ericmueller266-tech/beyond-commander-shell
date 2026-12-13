@@ -1,0 +1,59 @@
+// Isolated GitHub Windows runner only. Never connect to a user's existing session.
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {spawn}=require('node:child_process'),{setTimeout:wait}=require('node:timers/promises');
+assert.equal(process.env.GITHUB_ACTIONS,'true');
+const source=fs.readFileSync('payload/resources/app/patch/inject/signal-desktop.js','utf8');
+const children=[];
+async function check(i){
+ const dir=path.join(process.env.RUNNER_TEMP,'test-signal-'+i);
+ fs.mkdirSync(dir,{recursive:true});
+ const mark=path.join(dir,'profile-identity');
+ if(process.argv[2]==='upgrade')assert.equal(fs.readFileSync(mark,'utf8'),String(i));
+ else fs.writeFileSync(mark,String(i));
+ const port=17540+i;
+ const child=spawn(process.env.CLIENT,['--user-data-dir='+dir,'--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--start-in-tray','--disable-gpu'],{windowsHide:true,stdio:'ignore'});
+ children.push(child);
+ let target;
+ for(let n=0;n<60;n++){
+   await wait(500);assert.equal(child.exitCode,null);
+   const list=await fetch('http://127.0.0.1:'+port+'/json/list').then(r=>r.json()).catch(()=>[]);
+   target=list.find(t=>t.type==='page'&&t.url.startsWith('file:')&&new URL(t.url).pathname.endsWith('/background.html'));
+   if(target)break;
+ }
+ assert(target,'missing main renderer');
+ const sock=new WebSocket(target.webSocketDebuggerUrl);
+ await new Promise((ok,no)=>{sock.onopen=ok;sock.onerror=no});
+ let n=0;const jobs=new Map();
+ sock.onmessage=e=>{const {id,result,error}=JSON.parse(e.data);if(!jobs.has(id))return;const done=jobs.get(id);jobs.delete(id);done(result,error)};
+ const rpc=(method,params={})=>new Promise((resolve,reject)=>{
+   const id=++n;
+   jobs.set(id,(v,e)=>e?reject(Error(method+': '+e.message)):resolve(v));
+   sock.send(JSON.stringify({id,method,params}));
+ });
+ await rpc('Page.enable');
+ await rpc('Page.addScriptToEvaluateOnNewDocument',{source,worldName:'bt_patch',runImmediately:true});
+ const {frameTree}=await rpc('Page.getFrameTree');
+ const {executionContextId:contextId}=await rpc('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+ const run=async expression=>{
+   const r=await rpc('Runtime.evaluate',{contextId,expression,returnByValue:true});
+   if(r.exceptionDetails)throw Error('renderer script error at '+r.exceptionDetails.lineNumber+' '+r.exceptionDetails.exception?.className);
+   return r.result.value;
+ };
+ await run(source);
+ let ready=false,hello=false;
+ for(let j=0;j<100;j++){
+   const r=await rpc('Runtime.evaluate',{contextId,expression:'Promise.race([__btPump(),new Promise(ok=>setTimeout(()=>ok([]),180))])',awaitPromise:true,returnByValue:true});
+   for(const m of r.result.value||[]){
+     if(m.op==='hello')hello=true;
+     if(m.id)await run('__btReply('+Number(m.id)+',true,{})');
+   }
+   if(hello&&await run('__sdGate.beat()')){ready=true;break;}
+ }
+ console.log('profile',i,'handshake',hello,'UI',ready);
+ assert(ready);
+ assert.equal(await run('document.querySelectorAll("#ct-ui").length'),1);
+ await run('__sdGate.stop()');
+ sock.close();
+}
+const timer=setTimeout(()=>{for(const c of children)c.kill();process.exit(1)},75000);
+Promise.all([check(0),check(1)]).then(()=>console.log('PASS official Signal',process.argv[2])).catch(e=>{console.error(e.message);process.exitCode=1}).finally(()=>{clearTimeout(timer);for(const c of children)c.kill();});

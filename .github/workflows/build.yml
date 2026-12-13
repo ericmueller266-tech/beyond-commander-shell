@@ -32,39 +32,45 @@ env:
 jobs:
   signal-compat:
     runs-on: windows-latest
-    timeout-minutes: 6
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
-      - name: Check signed official Signal on two empty profiles
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.PAYLOAD_REF }}
+          path: payload
+          persist-credentials: false
+          sparse-checkout: resources/app
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the same isolated translator for both releases
+        run: |
+          node tools/prepare-wa-contacts.cjs payload/resources/app
+          node tools/prepare-workspace-ui.cjs app payload/resources/app
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Two official versions on the same two empty profiles
         shell: pwsh
         run: |
-          $base='https://updates.signal.org/desktop/'
-          $meta=(Invoke-WebRequest ($base+'latest.yml')).Content
-          if($meta -is [byte[]]){$meta=[Text.Encoding]::UTF8.GetString($meta)}
-          if($meta -notmatch '(signal-desktop-win-(?:x64-)?[0-9.]+\.exe)'){Write-Host $meta.Substring(0,[Math]::Min(640,$meta.Length));throw "missing Signal path"}
-          $name=$Matches[1]
-          Write-Host $name
-          Invoke-WebRequest ($base+$name) -OutFile setup.exe
-          $sig=Get-AuthenticodeSignature .\setup.exe
-          if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike '*Signal Messenger*'){throw 'publisher'}
-          $proc=Start-Process .\setup.exe -ArgumentList '/S' -WindowStyle Hidden -PassThru
-          $proc.WaitForExit(70000)
           $env:CLIENT="$env:LOCALAPPDATA\Programs\signal-desktop\Signal.exe"
-          if(!(Test-Path $env:CLIENT)){throw 'not installed'}
-          @'
-          const fs=require('fs'),path=require('path');
-          for(let i=0;i<2;i++){
-            const dir=path.join(process.env.RUNNER_TEMP,'empty-signal-'+i);
-            const child=require('child_process').spawn(process.env.CLIENT,['--user-data-dir='+dir,'--remote-debugging-pipe','--start-in-tray'],{windowsHide:true,stdio:['ignore','ignore','ignore','pipe','pipe']});
-            child.on('exit',c=>console.log('exit',i,c));
-            child.stdio[3].on('error',e=>console.log(e.code));
-            child.stdio[4].on('data',b=>console.log('pipe reply',i,b.length));
-            setTimeout(()=>child.stdio[3].write(JSON.stringify({id:1,method:'Browser.getVersion'})+'\0'),6000);
-            setTimeout(()=>{console.log('profile',i,fs.existsSync(dir)&&fs.readdirSync(dir).length,child.exitCode);child.kill()},15000);
+          foreach($version in @('8.37.0','8.38.0')){
+            Invoke-WebRequest "https://updates.signal.org/desktop/signal-desktop-win-$version.exe" -OutFile setup.exe
+            $sig=Get-AuthenticodeSignature .\setup.exe
+            if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike '*Signal Messenger*'){throw 'publisher'}
+            $p=Start-Process .\setup.exe -ArgumentList '/S' -WindowStyle Hidden -PassThru
+            if(!$p.WaitForExit(90000) -or $p.ExitCode -ne 0){throw 'setup failed'}
+            $installed=(Get-Item $env:CLIENT).VersionInfo.ProductVersion
+            Write-Host $installed
+            if(!$installed.StartsWith($version)){throw 'version mismatch'}
+            $mode=if($version -eq '8.37.0'){'initial'}else{'upgrade'}
+            node tests/signal-official.cjs $mode
+            if($LASTEXITCODE){throw 'official client test failed'}
+            Start-Sleep -Seconds 3
           }
-          setTimeout(()=>process.exit(),16500)
-          '@ | node
   wizard:
     runs-on: windows-latest
     timeout-minutes: 10
@@ -164,6 +170,7 @@ jobs:
           node tests/e2e/listen-pane.cjs payload/resources/app/patch/inject
           # 回归覆盖网页与 Signal 的快捷键翻译，回车不得发送草稿。
           node tests/e2e/draft-shortcut.cjs payload/resources/app/patch/inject
+          node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject
           node tests/e2e/gv-layout.cjs payload/resources/app/patch/inject
       - name: Test wallpaper, pet, scene switching and theme import/export
         run: node tests/e2e/personalization.cjs payload/resources/app/ui

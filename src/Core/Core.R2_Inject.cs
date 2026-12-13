@@ -94,6 +94,7 @@ internal static partial class Core
     static string envKeyFor(Cdp c)
     {
         if (c == null) return null;
+        foreach(var pair in sdLinks)if(pair.Value.cdp==c)return pair.Key;
         var t = tabs.FirstOrDefault(x => x.cdp == c || x.pipe == c) ?? pending.FirstOrDefault(x => x.cdp == c || x.pipe == c);
         return string.IsNullOrEmpty(t?.key) ? null : t.key;
     }

@@ -76,4 +76,5 @@ require('./patch-notice-style.cjs')(path.join(directory, 'patch'));
 require('./prepare-experience.cjs')(directory);
 require('./draft-shortcut.cjs').web(web+'wbx-translate.js');
 require('./comfort.cjs')(ui,web+'wbx-translate.js');
+require('./signal-desktop-ui.cjs')(ui);
 } else throw Error('Expected app or signal');

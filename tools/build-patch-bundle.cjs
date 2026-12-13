@@ -88,6 +88,7 @@ const outMain = [
 ].join('\n');
 
 fs.mkdirSync(path.join(patchDir, 'inject'), { recursive: true });
+require('./signal-desktop-bundle.cjs')(patchDir,outIsolated);
 fs.writeFileSync(path.join(patchDir, 'inject/bundle-isolated.js'), outIsolated);
 fs.writeFileSync(path.join(patchDir, 'inject/bundle-main.js'), outMain);
 console.log('patch bundle', (outIsolated.length / 1024).toFixed(0) + ' KB isolated,', (outMain.length / 1024).toFixed(0) + ' KB main,',
