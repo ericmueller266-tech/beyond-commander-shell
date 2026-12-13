@@ -150,6 +150,7 @@ internal static partial class Core
                 if (!t.OwnsWindow)
                 {
                     vanish(t, false); removed = true;
+                    if(t.type==SdType&&!quitting&&!sdChanging.Contains(t.key))Js.Fire(SdReattach(t.key));
                     // R66：ADS / 比特的浏览器窗口自己没了：多半是浏览器崩溃或被客户端关掉
                     if (!quitting && (t.type is "ads" or "bit")) { log("browser window gone", t.type); gone.Add(!string.IsNullOrEmpty(t.name) ? t.name : t.type); }
                 }

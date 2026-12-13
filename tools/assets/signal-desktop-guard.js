@@ -6,7 +6,7 @@
  const owned=n=>n?.closest?.('[data-tr-owned],#ct-ui,#bt-dock');
  const han=/\p{Script=Han}/u;
  let until=0,closed=false;
- function ready(){return !closed&&performance.now()<until&&!!document.querySelector('#ct-ui')&&!!globalThis.__sdBoot;}
+ function ready(){return !closed&&performance.now()<until&&!!document.querySelector('#ct-ui #bt-rail')&&!!globalThis.__sdBoot;}
  // This world is dedicated to one attachment; do not change Signal's own globals.
  const controller=new AbortController(),watches=new Set(),intervals=new Set();
  const listen=EventTarget.prototype.addEventListener;
@@ -49,7 +49,7 @@
    if(key&&e.key!=='Enter'&&e.code!=='NumpadEnter'&&e.key!==' ')return;
    const button=e.target.closest?.('button,[role="button"],input[type=submit]');
    if(!key&&!button&&e.type!=='submit')return;
-   const editors=[...document.querySelectorAll('[contenteditable="true"],textarea')].filter(n=>!owned(n)&&n.getClientRects().length&&!n.closest('[role=search]'));
+   const editors=[...document.querySelectorAll('[contenteditable]:not([contenteditable=false]),textarea,[role=textbox],.CompositionArea input[type=text]')].filter(n=>!owned(n)&&n.getClientRects().length&&!n.closest('[role=search]'));
    const input=editors.find(n=>n.matches(field));
    const inComposer=e.target.closest?.('.CompositionArea,[data-testid="CompositionInput"],[contenteditable="true"]');
    const sendButton=button&&(/send|发送|傳送|送信|enviar/i.test([button.title,button.ariaLabel,button.className,button.textContent].join(' '))||button.closest('.CompositionArea__button-edit'));
@@ -57,7 +57,9 @@
    if(key&&!inComposer&&!sendButton&&!e.ctrlKey&&!e.metaKey&&e.target.closest?.('input,[role=search]'))return;
    if(!key&&!inComposer&&!sendButton&&e.type!=='submit'&&!e.target.closest?.('[role=dialog]'))return;
    const chinese=editors.some(n=>han.test(n.value??n.textContent));
-   if(!ready()||chinese||(!input&&(inComposer||sendButton||e.type==='submit'))){
+   const unknown=editors.some(n=>!input||(!input.contains(n)&&!n.contains(input)));
+   const pending=globalThis.__sdPending?.()===true;
+   if(!ready()||chinese||pending||(unknown&&(key||sendButton||inComposer||e.type==='submit'))||(!input&&(sendButton||e.type==='submit'))){
      if(key&&e.key===' '&&inComposer&&!button)return;
      if(key&&e.isComposing){e.stopImmediatePropagation();return;}
      if(key&&e.shiftKey&&!e.ctrlKey&&!e.metaKey&&input?.contains(e.target)&&e.key==='Enter'){e.stopImmediatePropagation();return;}

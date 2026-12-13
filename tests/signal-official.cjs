@@ -4,6 +4,16 @@ const {spawn}=require('node:child_process'),{setTimeout:wait}=require('node:time
 assert.equal(process.env.GITHUB_ACTIONS,'true');
 const source=fs.readFileSync('payload/resources/app/patch/inject/signal-desktop.js','utf8');
 const children=[];
+function diagnostics(){
+ for(let i=0;i<2;i++){
+   const root=path.join(process.env.RUNNER_TEMP,'test-signal-'+i,'logs');
+   if(!fs.existsSync(root))continue;
+   for(const f of fs.readdirSync(root).filter(f=>f.endsWith('.log')).slice(-2)){
+     const rows=fs.readFileSync(path.join(root,f),'utf8').trim().split('\n').flatMap(l=>{try{return [JSON.parse(l)]}catch{return []}});
+     console.log('startup',i,rows.length,rows.filter(x=>x.level>=40).slice(-5).concat(rows.slice(-4)).map(x=>String(x.msg).slice(0,115).replace(/https?:\S+|[a-zA-Z0-9_=+-]{18,}/g,'…')));
+   }
+ }
+}
 async function check(i){
  const dir=path.join(process.env.RUNNER_TEMP,'test-signal-'+i);
  fs.mkdirSync(dir,{recursive:true});
@@ -33,6 +43,8 @@ async function check(i){
  await rpc('Page.enable');
  // Wait for Signal startup and profile migration before touching the renderer.
  await wait(8000);
+ const targets=await fetch('http://127.0.0.1:'+port+'/json/list').then(r=>r.json());
+ console.log('renderer state',i,child.exitCode,targets.map(t=>[t.type,t.id===target.id,t.url.includes('background.html')]));
  const before=await rpc('Runtime.evaluate',{expression:'[document.readyState,!!document.body]',returnByValue:true});
  console.log('native renderer before patch',i,before.result.value);
  await rpc('Page.addScriptToEvaluateOnNewDocument',{source,worldName:'bt_patch',runImmediately:true});
@@ -65,4 +77,4 @@ async function check(i){
  await wait(4000);control.close();console.log('clean exit',i,child.exitCode);
 }
 const timer=setTimeout(()=>{for(const c of children)c.kill();process.exit(1)},75000);
-Promise.all([check(0),check(1)]).then(()=>console.log('PASS official Signal',process.argv[2])).catch(e=>{console.error(e.message);process.exitCode=1}).finally(()=>{clearTimeout(timer);for(const c of children)c.kill();});
+Promise.all([check(0),check(1)]).then(()=>console.log('PASS official Signal',process.argv[2])).catch(e=>{console.error(e.message);diagnostics();process.exitCode=1}).finally(()=>{clearTimeout(timer);for(const c of children)c.kill();});

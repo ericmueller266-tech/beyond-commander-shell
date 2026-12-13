@@ -179,13 +179,13 @@ internal static partial class Core
         }
 
         // 捕获来的外部窗口 / AdsPower 客户端：原样放回桌面
-        public static void release(nint child, long st, long ex, Rc back)
+        public static void release(nint child, long st, long ex, Rc back, bool show=true)
         {
             W.ShowWindow(child, 0);
             W.SetParent(child, 0);
             W.SetStyle(child, savedStyle(st, child));
             W.SetExStyle(child, ex);
-            W.SetWindowPos(child, 0, back.x, back.y, back.w, back.h, W.SWP.NOZORDER | W.SWP.FRAMECHANGED | W.SWP.SHOWWINDOW);
+            W.SetWindowPos(child, 0, back.x, back.y, back.w, back.h, W.SWP.NOZORDER | W.SWP.FRAMECHANGED | (show?W.SWP.SHOWWINDOW:W.SWP.NOACTIVATE));
         }
 
         public static void close(nint h) => W.PostMessageW(h, W.WM_CLOSE, 0, 0);

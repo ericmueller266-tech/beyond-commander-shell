@@ -31,6 +31,10 @@ env:
 
 jobs:
   signal-compat:
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ['8.37.0', '8.20.0']
     runs-on: windows-latest
     timeout-minutes: 10
     permissions:
@@ -57,7 +61,7 @@ jobs:
         shell: pwsh
         run: |
           $env:CLIENT="$env:LOCALAPPDATA\Programs\signal-desktop\Signal.exe"
-          foreach($version in @('8.37.0','8.38.0')){
+          foreach($version in @('${{ matrix.from }}','8.38.0')){
             Invoke-WebRequest "https://updates.signal.org/desktop/signal-desktop-win-$version.exe" -OutFile setup.exe
             $sig=Get-AuthenticodeSignature .\setup.exe
             if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike '*Signal Messenger*'){throw 'publisher'}
@@ -66,7 +70,7 @@ jobs:
             $installed=(Get-Item $env:CLIENT).VersionInfo.ProductVersion
             Write-Host $installed
             if(!$installed.StartsWith($version)){throw 'version mismatch'}
-            $mode=if($version -eq '8.37.0'){'initial'}else{'upgrade'}
+            $mode=if($version -eq '${{ matrix.from }}'){'initial'}else{'upgrade'}
             node tests/signal-official.cjs $mode
             if($LASTEXITCODE){throw 'official client test failed'}
             Start-Sleep -Seconds 3
@@ -256,7 +260,7 @@ jobs:
           path: media-samples
 
   build:
-    needs: [e2e, ffmpeg, wizard]
+    needs: [e2e, ffmpeg, wizard, signal-compat]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

@@ -33,6 +33,15 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  assert.equal(await run('__sdGate.thread()'),'signal:demo-A');
  assert.equal(await run('typeof globalThis.openBeyondMediaDraft'),'function');
  assert(await run('!!globalThis.__btLoaded.crm'));
+ const rail=page.locator('#bt-rail');
+ for(const id of ['translate','replies','crm','listen','more'])assert.equal(await rail.locator('[data-bt-action="'+id+'"]').count(),1,id);
+ await rail.locator('[data-bt-action="translate"]').click();
+ await page.locator('#bt-dock').waitFor({state:'visible'});
+ await rail.locator('[data-bt-action="translate"]').click();
+ await editor.evaluate(n=>{n.className='changed-composer';n.textContent='中文草稿';});
+ await send.click();await page.locator('.changed-composer').press('Enter');
+ assert.equal(await page.evaluate(()=>sent),1);
+ await page.locator('.changed-composer').evaluate(n=>{n.className='ql-editor';n.textContent='Hello';});
  await run('globalThis.__sdBoot=false');await send.click();
  assert.equal(await page.evaluate(()=>sent),1);
  await run('__sdGate.stop()');

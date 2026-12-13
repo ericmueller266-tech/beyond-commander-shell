@@ -72,17 +72,33 @@ internal static partial class Core
         return pid;
     }
     static bool SdUrl(string url)=>Uri.TryCreate(url,UriKind.Absolute,out var u)&&u.IsFile&&u.IsLoopback&&u.AbsolutePath.EndsWith("/background.html",StringComparison.Ordinal);
+    static async Task SdReattach(string key)
+    {
+        // Never start a stopped account: watch only for the bridge's own replacement window.
+        for(int i=0;i<16&&!quitting;i++){
+            await sleep(3000);
+            if(quitting||SdProfiles?[key]==null||sdChanging.Contains(key)||sdStarting.Contains(key)||tabs.Any(t=>t.key==key))return;
+            try{
+                if(!await portOpen(7790))continue;
+                var r=await signalPanelCall("/api/state");
+                var row=J.Items(r["accounts"]).SingleOrDefault(a=>SdIdentity(a)==key);
+                if(row==null)return;
+                var pid=await Task.Run(()=>SdOwner(row,J.Str(r,"signal")));
+                if(pid!=0&&win32.mainWindowOf(pid,true)!=0){await SdOpen(key,true);return;}
+            }catch{}
+        }
+    }
     static async Task SdOpen(string key,bool background=false)
     {
         if(SdProfiles?[key]==null||sdChanging.Contains(key))return;
         var open=tabs.FirstOrDefault(t=>t.key==key);
         if(open!=null){if(!background)select(open.id,true);return;}
-        if(!sdStarting.Add(key))return;
+        if(quitting||!sdStarting.Add(key))return;
         long epoch=background?selectionEpoch:++selectionEpoch;
         push();
         PatchPage link=null;
         try{
-            var state=await SdState();
+            var state=background?await signalPanelCall("/api/state"):await SdState();
             var exe=J.Str(state,"signal");
             JsonNode Find()=>J.Items(state["accounts"]).SingleOrDefault(a=>SdIdentity(a)==key);
             var row=Find()??throw new Exception("找不到原账号，未重新创建。请从加号重新选择。");
@@ -187,12 +203,11 @@ internal static partial class Core
     {
         if(!sdChanging.Add(t.key))return;
         try{
-            if(t.OwnsWindow){W.ShowWindowAsync(t.hwnd,0);unclip(t);}
+            if(t.OwnsWindow){SdEnable(t.hwnd,false);W.ShowWindowAsync(t.hwnd,0);unclip(t);}
             if(sdLinks.TryGetValue(t.key,out var p))await SdDisconnect(t.key,p);
             if(t.OwnsWindow){
+                win32.release(t.hwnd,t.style,t.exstyle,t.home,show);
                 SdEnable(t.hwnd,true);
-                win32.release(t.hwnd,t.style,t.exstyle,t.home);
-                if(!show)W.ShowWindowAsync(t.hwnd,0);
             }
             vanish(t);
         }finally{sdChanging.Remove(t.key);}

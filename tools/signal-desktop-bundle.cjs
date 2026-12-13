@@ -17,7 +17,8 @@ module.exports=(dir,bundle)=>{
  swap("const EXTRA = /","const EXTRA = true || /");
  swap('function editors() {','function editors() { return [...document.querySelectorAll(globalThis.__sdGate.field)].filter(visible);');
  swap('function stamp(el) {',`function stamp(el) {
-   if(el)return JSON.stringify([location.href,globalThis.__sdGate.thread(),globalThis.__sdGate.label()]);`);
+   if(el)return JSON.stringify(['signalDesktop',globalThis.__sdGate.thread(),globalThis.__sdGate.label()]);`);
+ swap("const webChatKey=()=>editor?", "const webChatKey=()=>editor&&globalThis.__sdGate.thread()?");
  swap('function getSenderLabel(el) {',`function getSenderLabel(el) {if(el.closest('.module-message__text--outgoing,.module-message--outgoing'))return '我';if(el.closest('.module-message__text--incoming,.module-message--incoming'))return '对方';`);
  swap('function isMessageText(el, keep = false) {',`function isMessageText(el, keep = false) {
    return el.matches('.module-message__text:not(.module-message__text--error):not(.module-message__text--delete-for-everyone)')&&!!original(el)&&!!el.getClientRects().length;`);
@@ -32,6 +33,7 @@ module.exports=(dir,bundle)=>{
  swap("chip.addEventListener('click', toggleHan);","chip.disabled=true;chip.title='信号桌面端始终拦截中文';");
  swap("const on = !hanConfirm;","const on = true;");
  swap('function boot() {',`function boot() {
+   globalThis.__sdPending=()=>!!(outgoing||writing||composing);
    globalThis.__sdDraft=el=>{if(cfg.draft!=='off'&&cfg.sendMode!=='shortcut'&&sync(el)===el)void translateDraft(el,false);};`);
  swap("document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);","document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);globalThis.__sdBoot=true;");
  const guard=fs.readFileSync(path.join(__dirname,'assets/signal-desktop-guard.js'),'utf8');
