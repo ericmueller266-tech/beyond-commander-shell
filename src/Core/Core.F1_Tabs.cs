@@ -180,6 +180,12 @@ internal static partial class Core
     {
         var r = physicalRect(); if (r == null || t.mode != "dock") return r;
         var p = new W.POINT { x = r.x, y = r.y }; W.ClientToScreen(hostHwnd, ref p);
+        // Electron can composite a solid backdrop outside its own window region.
+        // Keep the entire native window below the host title, including the clipped menu.
+        if(t.type==SdType){
+            int top=topInset(t);
+            return new Rc(p.x,p.y+top,r.w,Math.Max(1,r.h-top));
+        }
         return new Rc(p.x, p.y, r.w, r.h);
     }
 
