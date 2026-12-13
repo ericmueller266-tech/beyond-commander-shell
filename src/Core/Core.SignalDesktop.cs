@@ -214,6 +214,8 @@ internal static partial class Core
             for(int i=0;i<65&&!quitting;i++){
                 if(i!=0){await sleep(1200);state=await signalPanelCall("/api/state");row=Find();if(row==null)break;}
                 if(J.IsTrue(row["starting"]))continue;
+                if(i>0&&!J.IsTrue(row["running"])&&!string.IsNullOrWhiteSpace(J.Str(row,"error")))
+                    throw new Exception(J.Str(row,"error"));
                 pid=await Task.Run(()=>SdOwner(row,exe));
                 if(pid==0){if(i>5&&!J.IsTrue(row["running"]))break;continue;}
                 hwnd=win32.mainWindowOf(pid,true);
@@ -226,7 +228,7 @@ internal static partial class Core
                 endpoint=ws.AbsoluteUri;break;
             }
             if(quitting)return;
-            if(endpoint==null||SdProfiles?[key]==null||W.Pid(hwnd)!=pid||tabs.Any(t=>t.hwnd==hwnd))throw new Exception("无法确认官方信号窗口和账号，未接管。可继续使用信号网页端。");
+            if(endpoint==null||SdProfiles?[key]==null||W.Pid(hwnd)!=pid||tabs.Any(t=>t.hwnd==hwnd))throw new Exception("无法确认此账号的官方 Signal 窗口，未接管。请检查账号启动状态和其他翻译器是否占用该实例。");
             var c=await Cdp.ForWebSocket(endpoint);
             link=new PatchPage{cdp=c,label="bt_sd_"+Guid.NewGuid().ToString("N"),sid=null};
             sdLinks[key]=link;
@@ -277,7 +279,7 @@ internal static partial class Core
             queueUnread(tab);
             Js.Fire(SdWatch(tab,link));
             link=null;
-        }catch(Exception e){log("signal desktop",e.GetType().Name);if(!background)toast(Friendly.HasChinese(e.Message)?e.Message:"信号桌面端暂不可用，请使用信号网页端。","warn");}
+        }catch(Exception e){log("signal desktop",e.GetType().Name);if(!background)toast(Friendly.HasChinese(e.Message)?e.Message:"信号桌面端暂不可用，请检查账号面板中的启动状态。","warn");}
         finally{if(link!=null)await SdDisconnect(key,link);sdStarting.Remove(key);push();}
     }
     static bool SdAlive(string key,PatchPage p)=>sdLinks.GetValueOrDefault(key)==p&&!p.cdp.Closed&&!quitting;

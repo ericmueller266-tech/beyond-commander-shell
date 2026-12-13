@@ -24,6 +24,20 @@ if (!s.includes('function Repair-BundledNode(')) {
   s = s.slice(0,a) + '            try {\n                if ($candidate -eq $bundledNode) { Repair-BundledNode $candidate }\n                elseif (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) { continue }\n' + s.slice(b);
   s = s.replaceAll('$ver = & $node -v', '$ver = $script:nodeVersion');
   s = s.replace(/(if \(-not \$node\) \{[^\n]*?)(?:'([^'\n]+)')/g, (_, head, reason) => head + "('" + reason + " ' + $script:nodeDiagnostic)");
+}
+// Patch upgrades from a panel that already has Node recovery, too.
+if (!s.includes('function Wait-ExistingSignal(')) {
+  const helper = fs.readFileSync(path.join(__dirname, '../installer/SignalStartup.ps1'), 'utf8').trimEnd().replace(/\r\n/g, '\n');
+  const start = '    function Start-One($account) {';
+  once(start, helper + '\n' + start);
+  const a = s.indexOf('        if ($nativeRunning) {\n', s.indexOf(start));
+  const b = s.indexOf('            if (Get-NetTCPConnection -LocalPort (As-Int $account.webPort)', a);
+  const old = s.slice(a, b);
+  const stop = old.split('\n').find(line => line.includes('Stop-BridgeProcess $row'));
+  if (a < 0 || b <= a || !stop || !old.includes('没有开放调试端口') || !old.includes('$native.ProcessId')) throw Error('Unexpected existing Signal startup');
+  once(old, '        if ($nativeRunning) {\n            $signalPid = Wait-ExistingSignal $account $signal\n' + stop + '\n');
+}
+if (s !== original.replace(/\r\n/g, '\n')) {
   fs.writeFileSync(panel, original.includes('\r\n') ? s.replace(/\n/g, '\r\n') : s);
 }
 fs.mkdirSync(path.join(dir, 'bundled/repair'), {recursive:true});

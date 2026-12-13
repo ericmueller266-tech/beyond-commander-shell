@@ -431,6 +431,7 @@ jobs:
           # 手动双击用的旧入口（设置面板里已经能换图标；它还是「隐藏 + 绕过执行策略」的老写法）
           Remove-Item -LiteralPath 'stage/Signal-web/自定义桌面图标.cmd' -Force -ErrorAction SilentlyContinue
           ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web
+          ./tests/signal-startup.ps1 stage/Signal-web/SignalPanel.ps1
           powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/signal-node-repair.ps1 stage/Signal-web
           if ($LASTEXITCODE) { throw "Signal Node recovery tests failed" }
           node tools/signal-panel-entry.cjs stage/Signal-web
