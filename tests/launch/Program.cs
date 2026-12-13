@@ -73,6 +73,7 @@ internal static partial class Core
             await sleep(150);
         }
         await sleep(700);
+        initWindowGroup();
         mainWin.Bounds=new Rectangle(0,0,1280,800);
         await sleep(900);
         var hwnd=win32.mainWindowOf(pid,true);
@@ -96,7 +97,9 @@ internal static partial class Core
             }
             shot.Save("signal-preview.jpg",System.Drawing.Imaging.ImageFormat.Jpeg);
             if(!W.IsWindowVisible(hwnd)||W.GetParent(hwnd)!=hostHwnd||!hasRgn(hwnd))throw new Exception("Expected visible clipped window");
-        }finally{await SdRelease(tab,false);}
+        }finally{await SdRelease(tab,true);}
+        await sleep(900);
+        Console.WriteLine($"Released native parent={W.GetParent(hwnd)} visible={W.IsWindowVisible(hwnd)}");
     }
 
     static int LayoutTest()
