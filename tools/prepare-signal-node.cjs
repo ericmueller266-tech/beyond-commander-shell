@@ -37,6 +37,48 @@ if (!s.includes('function Wait-ExistingSignal(')) {
   if (a < 0 || b <= a || !stop || !old.includes('没有开放调试端口') || !old.includes('$native.ProcessId')) throw Error('Unexpected existing Signal startup');
   once(old, '        if ($nativeRunning) {\n            $signalPid = Wait-ExistingSignal $account $signal\n' + stop + '\n');
 }
+if (!s.includes('function Start-DesktopAccount(')) {
+  const a = s.indexOf('            New-Item -ItemType Directory -Force -Path $account.dataDir | Out-Null');
+  const b = s.indexOf('            $signalPid = $sig.Id', a);
+  const launch = s.slice(a,b);
+  if (a < 0 || b <= a || !launch.includes('ConvertTo-ProxyUrl') || !launch.includes('Start-Process -FilePath $signal')) throw Error('Unexpected native start');
+  once(launch + '            $signalPid = $sig.Id', '            $signalPid = Start-OfficialClient $account $signal');
+  const start = '    function Start-One($account) {';
+  const desktop = fs.readFileSync(path.join(__dirname, '../installer/SignalDesktopStart.ps1'), 'utf8').trimEnd().replace(/\r\n/g, '\n');
+  const args = launch.split('            $proxyVars = ')[0];
+  if (!args.includes('ConvertTo-ProxyUrl') || args === launch) throw Error('Unexpected Signal proxy setup');
+  once(start, desktop.replace('        # NATIVE_ARGUMENTS', () => args.trimEnd().replace(/^    /gm, '')) + '\n' + start);
+  once('    function New-Account($workspace = $null)', '    function New-Account($workspace = $null, [switch]$DesktopOnly)');
+  once("showWindow = $false; note = ''; autoStart = $true", "showWindow = $false; note = ''; autoStart = (-not $DesktopOnly)");
+  // Once the official client is ready, a bridge failure must not close it.
+  once('        $psi.FileName = $node\n        $psi.Arguments = (Quote-WindowsArgument (Join-Path $Work \'src\\server.js\'))',
+       '        $startedSignal = $false\n        $psi.FileName = $node\n        $psi.Arguments = (Quote-WindowsArgument (Join-Path $Work \'src\\server.js\'))');
+  once('            try { Update-Runtime $account.name $null } catch {}\n            if ($startedSignal', `            try {
+                if ($signalPid -gt 0 -and !$startedSignal) {
+                    Update-Runtime $account.name ([pscustomobject]@{ name=$account.name; signalPid=$signalPid; bridgePid=0 })
+                } elseif ($startedSignal) { Update-Runtime $account.name $null }
+            } catch {}
+            if ($startedSignal`);
+  const state = "            if ($path -eq '/api/state' -and $req.HttpMethod -eq 'GET')";
+  once(state, `            if ($path -eq '/api/desktop-state' -and $req.HttpMethod -eq 'GET') {
+                Send-Json $res (Get-DesktopView)
+                continue
+            }
+            if ($path -eq '/api/desktop-account' -and $req.HttpMethod -eq 'POST') {
+                $newName = New-Account -DesktopOnly
+                $view = Get-DesktopView
+                $view | Add-Member -NotePropertyName addedAccountName -NotePropertyValue $newName
+                Send-Json $res $view
+                continue
+            }
+            if ($path -eq '/api/desktop-start' -and $req.HttpMethod -eq 'POST') {
+                try { $reply = Start-DesktopAccount (Read-Body $req) }
+                catch { $reply = @{ error = $_.Exception.Message } }
+                Send-Json $res $reply
+                continue
+            }
+` + state);
+}
 if (s !== original.replace(/\r\n/g, '\n')) {
   fs.writeFileSync(panel, original.includes('\r\n') ? s.replace(/\n/g, '\r\n') : s);
 }

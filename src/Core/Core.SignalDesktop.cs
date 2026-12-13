@@ -29,7 +29,7 @@ internal static partial class Core
             startHidden("Signal-web\\start-hidden.vbs");
             for(int i=0;i<18&&!await portOpen(7790);i++)await sleep(600);
         }
-        var r=await signalPanelCall("/api/state");
+        var r=await signalPanelCall("/api/desktop-state");
         if(r?["accounts"] is not JsonArray)throw new Exception("信号账号面板未就绪。");
         return r;
     }
@@ -46,7 +46,7 @@ internal static partial class Core
             var r=await SdState();
             if(!File.Exists(J.Str(r,"signal")))throw new Exception("请先安装官方 Signal Desktop。");
             if(string.IsNullOrEmpty(key)){
-                r=await signalPanelCall("/api/accounts","POST",new {});
+                r=await signalPanelCall("/api/desktop-account","POST",new {});
                 var name=J.Str(r,"addedAccountName");
                 var added=J.Items(r["accounts"]).SingleOrDefault(a=>J.Str(a,"name")==name);
                 if(added==null)throw new Exception("请在信号账号管理中确认新账号，避免重复创建。");
@@ -80,7 +80,7 @@ internal static partial class Core
             if(quitting||SdProfiles?[key]==null||sdChanging.Contains(key)||sdStarting.Contains(key)||tabs.Any(t=>t.key==key))return;
             try{
                 if(!await portOpen(7790))continue;
-                var r=await signalPanelCall("/api/state");
+                var r=await signalPanelCall("/api/desktop-state");
                 var row=J.Items(r["accounts"]).SingleOrDefault(a=>SdIdentity(a)==key);
                 if(row==null)return;
                 var pid=await Task.Run(()=>SdOwner(row,J.Str(r,"signal")));
@@ -201,23 +201,31 @@ internal static partial class Core
         push();
         PatchPage link=null;
         try{
-            var state=background?await signalPanelCall("/api/state"):await SdState();
+            var state=background?await signalPanelCall("/api/desktop-state"):await SdState();
             var exe=J.Str(state,"signal");
             JsonNode Find()=>J.Items(state["accounts"]).SingleOrDefault(a=>SdIdentity(a)==key);
             var row=Find()??throw new Exception("找不到原账号，未重新创建。请从加号重新选择。");
             var name=J.Str(row,"name");
             if(!File.Exists(exe))throw new Exception("请先安装官方 Signal Desktop。");
-            bool reuse=J.IsTrue(row["running"])||J.IsTrue(row["starting"]);
-            if(!background&&!reuse)
-                await signalPanelCall("/api/start","POST",new {name});
+            // The web bridge is optional. Only the verified native owner can supply a window.
+            bool reuse=J.IsTrue(row["running"]);
+            bool requested=background;
             uint pid=0; nint hwnd=0; string endpoint=null;
             for(int i=0;i<65&&!quitting;i++){
-                if(i!=0){await sleep(1200);state=await signalPanelCall("/api/state");row=Find();if(row==null)break;}
-                if(J.IsTrue(row["starting"]))continue;
-                if(i>0&&!J.IsTrue(row["running"])&&!string.IsNullOrWhiteSpace(J.Str(row,"error")))
-                    throw new Exception(J.Str(row,"error"));
+                if(i!=0)await sleep(1200);
+                if(quitting||SdProfiles?[key]==null)return;
                 pid=await Task.Run(()=>SdOwner(row,exe));
-                if(pid==0){if(i>5&&!J.IsTrue(row["running"]))break;continue;}
+                if(pid==0){
+                    if(!requested){
+                        var reply=await signalPanelCall("/api/desktop-start","POST",new {
+                            name,dataDir=J.Str(row,"dataDir"),cdpPort=(int)J.N0(row,"cdpPort")
+                        });
+                        if(!string.IsNullOrWhiteSpace(J.Str(reply,"error")))throw new Exception(J.Str(reply,"error"));
+                        if(reply?["pending"]==null)throw new Exception("信号账号面板版本不匹配，请重启指挥舱。");
+                        requested=!J.IsTrue(reply["pending"]);
+                    }
+                    continue;
+                }
                 hwnd=win32.mainWindowOf(pid,true);
                 if(hwnd==0||W.IsHungAppWindow(hwnd))continue;
                 int port=(int)J.N0(row,"cdpPort");
@@ -240,7 +248,7 @@ internal static partial class Core
             Js.Fire(SdPump(key,link,source));
             var deadline=Now+18000;
             while(!quitting&&Now<deadline&&!c.Closed&&(!link.chat||!await SdReady(link)))await sleep(250);
-            if(quitting||!link.chat||!await SdReady(link)||W.Pid(hwnd)!=pid||!W.IsWindow(hwnd))throw new Exception("桌面端补丁未就绪，没有嵌入。请使用信号网页端。");
+            if(quitting||!link.chat||!await SdReady(link)||W.Pid(hwnd)!=pid||!W.IsWindow(hwnd))throw new Exception("桌面端补丁未就绪，没有嵌入。请重新加载桌面端补丁。");
             bool hidden=!W.IsWindowVisible(hwnd)||W.IsIconic(hwnd);
             bool content=await SdContent(link);
             log("signal desktop attach","reuse",reuse,"hidden",hidden,"content",content);
@@ -250,7 +258,7 @@ internal static partial class Core
                 if((background&&W.GetForegroundWindow()!=hostHwnd)||!Current()||await Task.Run(()=>SdOwner(row,exe))!=pid||W.Pid(hwnd)!=pid)return;
                 var restored=await SdRestoreWindow(exe,J.Str(row,"dataDir"),pid,Current);
                 if(!Current())return;
-                if(restored==0)throw new Exception("未能恢复原信号窗口，已保留账号，请使用信号网页端。");
+                if(restored==0)throw new Exception("未能恢复原信号窗口，已保留账号，请重新加载桌面端补丁。");
                 log("signal desktop restored","changed",restored!=hwnd);
                 hwnd=restored;
                 int consecutive=0;
@@ -260,10 +268,10 @@ internal static partial class Core
                     await sleep(350);
                 }
                 if(!Current())return;
-                if(consecutive<2)throw new Exception("信号桌面端内容尚未恢复，请先使用信号网页端。");
+                if(consecutive<2)throw new Exception("信号桌面端内容尚未恢复，请稍后重试。");
             }
             if(quitting||!await SdContent(link)||!await SdReady(link)||!link.chat||W.Pid(hwnd)!=pid||!W.IsWindowVisible(hwnd)||W.IsIconic(hwnd)||tabs.Any(t=>t.hwnd==hwnd)||await Task.Run(()=>SdOwner(row,exe))!=pid)
-                throw new Exception("信号桌面端还没有显示内容，请先使用信号网页端。");
+                throw new Exception("信号桌面端还没有显示内容，请稍后重试。");
             var p=new Tab{key=key,type=SdType,name="信号桌面端 · "+name,pid=pid,selectionEpoch=epoch,quiet=background};
             addTab(p,hwnd);
             var tab=tabs.Single(t=>t.key==key&&t.hwnd==hwnd);
@@ -353,7 +361,7 @@ internal static partial class Core
                 Js.Fire(SdFollowup(t,p));
             }
             if(misses>=8){
-                toast("信号桌面端保护未就绪，已退出嵌入。账号仍保留在信号网页端。","warn");
+                toast("信号桌面端保护未就绪，已退出嵌入。账号资料已保留。","warn");
                 await closeTab(t);return;
             }
         }

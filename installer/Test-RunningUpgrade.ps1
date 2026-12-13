@@ -119,6 +119,17 @@ try {
     ConvertTo-Json -InputObject @($fixtureAccount) | Set-Content (Join-Path $storage 'accounts.json') -Encoding utf8
     $headers = @{Origin=$base;'X-Signal-Panel'='1';Authorization='Bearer '+[IO.File]::ReadAllText((Join-Path $settings 'panel-token')).Trim()}
     $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+    $deskView = Invoke-RestMethod "$base/api/desktop-state" -Headers $headers
+    if (@($deskView.accounts | Where-Object { $_.name -eq 'Account42' -and $_.dataDir -eq $profileDir }).Count -ne 1) { throw 'Desktop inventory lost the original account' }
+    $invalid = Invoke-RestMethod "$base/api/desktop-start" -Method Post -Headers $headers -ContentType 'application/json' -Body '{"name":"Account42","dataDir":"invalid","cdpPort":19242}'
+    if (!$invalid.error) { throw 'Desktop accepted mismatched profile' }
+    $newDesk = Invoke-RestMethod "$base/api/desktop-account" -Method Post -Headers $headers -ContentType 'application/json' -Body '{}'
+    $created = @($newDesk.accounts | Where-Object { $_.name -eq $newDesk.addedAccountName })
+    if ($created.Count -ne 1 -or $created[0].running -or $created[0].name -eq 'Account42') { throw 'Desktop-only account creation failed' }
+    $webView = State
+    $peer = @($webView.accounts | Where-Object { $_.name -eq $newDesk.addedAccountName })
+    if ($peer.Count -ne 1 -or $peer[0].running -or $peer[0].starting -or $peer[0].autoStart) { throw 'Desktop-only account started the web bridge' }
+    'PASS installed desktop-only account inventory, creation, profile verification and no web worker'
     $lnk = Join-Path $desktop 'Signal - Account42.lnk'
     if (Test-Path -LiteralPath $lnk) { throw 'Shortcut fixture already exists' }
     foreach ($attempt in 1..2) {
