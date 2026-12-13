@@ -1,3 +1,32 @@
+# 出海指挥舱交接 · 67.0.413 已正式发布
+
+[正式版](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-413) · [完整自检 412](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49057421312) · [正式发布 413](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49058486032)
+
+自检提交 7a28a8a8c3110351414114f299a9c04bb8dc49e4。正式提交 9e6b3ddd0ed57fcb469336b5dd663264d744a752。两轮四项作业均通过，包括首次安装及运行中覆盖升级。主仓库 Latest 和安装包摘要验证通过，安装包未签名，未配置 RELEASES_TOKEN，独立镜像未同步。
+
+[下载 BeyondCommander-Setup.exe](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/download/build-413/BeyondCommander-Setup.exe)，136353725 字节，sha256:8db6d3125501ecf09cf8c8a1cefef7a72e0a75f16e574109accb49c685496863。
+
+## 恢复浏览器原生下载
+
+- 删除指挥舱的下载链接拦截、分片请求和主进程分片调度，取消强制开启浏览器并行下载的启动参数。保留指挥舱统一下载目录。升级后请完全退出并重新打开原有浏览器窗口，使旧注入脚本和启动参数失效。
+
+## Google Voice 短信页布局与快捷键
+
+- 拖动联系人列表右边缘调整宽度，浏览器本地记忆。双击分隔线恢复默认，也可聚焦分隔线后按方向键调整、Home 复位。
+- 宽屏下聊天记录利用可用宽度，气泡容器最大宽度为消息行的 65%。窗口过窄或无法识别双栏结构时沿用网页布局。
+- 在已打开的短信会话中按 Esc 返回当前账号短信列表。输入框有文字、正在使用输入法或有可识别的弹窗时，保留原有操作。无法直接后退到短信列表时会重新加载列表页。
+- 保留之前的拨号栏处理和翻译通道，不会自动打开联系人或发送消息。
+
+### 维护和验证
+
+- 用户要求移除影响正常下载的加速引擎，勿重新加入 Neat、分段拦截或强制并行参数。已删除 tools/assets/parallel-download.js、Core.Downloads.cs 及其入口。tests/e2e/native-download.cjs 在本机 HTTP 服务验证带补丁的 Chromium 下载文件名和内容，单次 GET 且无 Range。第三方站点登录下载、AdsPower 和比特的真实环境尚未逐个验证。
+- tools/assets/gv-layout.js 由 tools/comfort.cjs 注入，tests/e2e/gv-layout.cjs 覆盖拖动、复位、缩放、窄窗口、路由、刷新、草稿和弹窗。仅在模拟页面做 Chrome 测试，未登录真实账号或发消息。真实 DOM 变化、未识别的附件及弹窗、浏览器快捷键冲突需实机观察。没有使用参考翻译器代码或上传客户材料。
+- 409 在发布前取消。第 412 次完整自检通过后，正式构建仅更新说明与注释。用户坚持 GitHub main、自检通过后发布正式版，避免多余入口和提示。不要主动点击聊天或自动发送。
+- 用户询问性能设置和开始菜单额外图标，本次仅解释，未修改。节能强制精简显示，兼容显示重启生效，极光偏好可能被覆盖。轻量启动和回退到 67.0.401 是恢复快捷方式，回退仍指向经校验的 401，未改成 406。
+
+
+---
+
 # 出海指挥舱交接 · 67.0.406 已正式发布
 
 [正式版](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-406) · [完整自检 405](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49051862438) · [正式发布 406](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49052936304)
