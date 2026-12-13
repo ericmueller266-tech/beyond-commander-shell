@@ -92,6 +92,28 @@ test('echo with terminology gets one plain retry, preserving literal markers', a
   assert.equal(literal.text,'请看 [Source Text]');
   assert.equal(literal.attempts,1);
 });
+test('reject translated background dialogue and retry only the current sentence',async()=>{
+  const text='Please focus on the service and text me afterwards.';
+  const echo='他们：早安\n他们：天气真好\n我：晚点喝咖啡\n倒计时了';
+  const calls=[];
+  const result=await C.hymtTranslate({text,to:'zh-CN',context:['Them: good morning','Me: coffee later'],post:async(u,b)=>{
+    calls.push(b.messages[0].content);
+    return reply(calls.length===1?echo:'请专心参加礼拜，结束后给我发消息。');
+  }});
+  assert.equal(result.text,'请专心参加礼拜，结束后给我发消息。');
+  assert.equal(result.lostContext,true);
+  assert.equal(calls.length,2);
+  assert.match(calls[0],/good morning/);
+  assert.doesNotMatch(calls[1],/good morning|coffee later/);
+  assert.ok(calls[1].includes(text));
+  assert.equal(C.cleanOutput(echo,text),'');
+  assert.equal(C.dialogueEcho('Them: hi\nMe: hello',text),true);
+  assert.equal(C.dialogueEcho('我：你好\n对方：你好','Me: hi\nThem: hello'),false);
+  assert.equal(C.dialogueEcho('他们说：好\n明天再聊。',text),false);
+  const failed=await C.hymtTranslate({text,to:'zh-CN',context:['Them: hi'],post:async()=>reply(echo)});
+  assert.equal(failed.attempts,2);assert.equal(failed.ok,false);assert.equal(failed.text,'');
+});
+
 test('all retries share one budget, never expose an echoed prompt',async()=>{
   const budgets=[];
   const r=await C.hymtTranslate({text:'Price is $1,500',context:['Them: hey'],to:'zh-CN',timeoutMs:1000,post:async(u,b,ms)=>{

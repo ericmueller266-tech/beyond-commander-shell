@@ -222,7 +222,13 @@ module.exports = function localTranslateAccuracy(patchDir) {
   swap('function hymtBody(text, to, { background = "", attempt = 0 } = {}) {', 'function hymtBody(text, to, { background = "", refs = [], attempt = 0 } = {}) {', 'hymtBody');
   swap('content: hymtPrompt(text, to, background) }', 'content: hymtPrompt(text, to, background, refs) }', 'hymtBody 提示词');
   swap('|背景对话（仅供理解语境）/i;', '|背景对话（仅供理解语境）|参考下面的翻译|Reference the following translations/i;', 'HY_PROMPT_ECHO');
-  swap('function hymtProblem(parsed, to) {', String.raw`function promptEcho(output, source) {
+  swap('function hymtProblem(parsed, to) {', String.raw`function dialogueEcho(output, source) {
+    // Background turns may be translated too. Preserve dialogue pasted as the source.
+    const turns = value => (String(value || "").match(/^[ \t]*(?:[-*•][ \t]*)?(?:\*\*)?(?:【(?:我|对方|對方|他们|他們)】|\[(?:me|them|我|对方)\]|(?:me|them|我|对方|對方|他们|他們|她们|她們|本人|用户|用戶)[ \t]*[:：])/gim) || []).length;
+    return turns(output) >= 2 && turns(source) === 0;
+  }
+  function promptEcho(output, source) {
+    if (dialogueEcho(output, source)) return true;
     const original = String(source || "").toLowerCase();
     const markers = String(output || "").match(new RegExp(HY_PROMPT_ECHO.source, "ig")) || [];
     return markers.some(marker => !original.includes(marker.toLowerCase()));
@@ -234,14 +240,14 @@ module.exports = function localTranslateAccuracy(patchDir) {
     '    const src = String(source || "").trim();\n    if (echoedInstruction(text, src)) return "";\n    text = text.replace(/^(?:PREVIOUS MESSAGES|Earlier messages)', 'AI 模板回显');
   swap('  function cleanOutput(out, source = "") {', String.raw`  function echoedInstruction(out, src) {
     const marker = /# Message to translate(?: \(written by [^)]*\))?\s*<source>|You translate chat messages into [^\n]+\n+## Style guide|<rules>[\s\S]*?<\/rules>\s*<context>|只需要输出翻译后的结果，不要额外解释|only output the translated result without any additional explanation/i;
-    return marker.test(out) && !marker.test(src);
+    return dialogueEcho(out, src) || (marker.test(out) && !marker.test(src));
   }
   function cleanOutput(out, source = "") {`, 'AI 回显检测');
   const a = s.indexOf('  async function hymtTranslate({');
   const b = s.indexOf('  // ===== AI 通道：提示词 =====');
   if (a < 0 || b < a) throw new Error('local-translate-accuracy: 找不到 hymtTranslate');
   s = s.slice(0, a) + HYMT_NEW + s.slice(b);
-  swap('hymtTranslate, looksRepetitive,', 'hymtTranslate, looksRepetitive, CHAT_IDIOMS, guessLanguages, idiomRefs, hymtRefs, protectedTokens, missingTokens,', '导出列表');
+  swap('hymtTranslate, looksRepetitive,', 'hymtTranslate, looksRepetitive, dialogueEcho, CHAT_IDIOMS, guessLanguages, idiomRefs, hymtRefs, protectedTokens, missingTokens,', '导出列表');
   fs.writeFileSync(core, s);
 
   // 网页里：把术语库里命中的词（目标语言对得上的）交给混元
@@ -250,5 +256,19 @@ module.exports = function localTranslateAccuracy(patchDir) {
   const call = 'TC.hymtTranslate({ text: t.text, to: t.to, context, post:';
   if (!w.includes(call)) throw new Error('local-translate-accuracy: 找不到 startHymt 的调用');
   w = w.replace(call, () => 'TC.hymtTranslate({ text: t.text, to: t.to, context, terms: (() => { try { return matchedTerms(cfg.productivity, t.text, t.to).map(r => [r.source, r.target || r.source]); } catch { return []; } })(), post:');
+  function webSwap(before,after){
+    if(w.split(before).length!==2)throw Error('Unexpected translation adapter: '+before);
+    w=w.replace(before,()=>after);
+  }
+  webSwap('if (item && item.text) {','if (item && item.text && !TC.dialogueEcho(item.text,src)) {');
+  webSwap('if(saved.text)return saved.text;', 'if(saved.text&&!TC.dialogueEcho(saved.text,src))return saved.text;');
+  webSwap("out = (!isReply && p && p.provider !== 'deepl') ? TC.cleanOutput(out, t.text) : out.trim();",
+    `if (!isReply && p && p.provider !== 'deepl' && TC.dialogueEcho(out,t.text)) {
+                            if (!hasContext || t.strict || t.lostContext) throw Error('译文混入其他对话，请刷新重试');
+                            t.contextMessages=[];t.lostContext=true;
+                            clearTimeout(t.timer);t.transport=null;
+                            return startRequest(t);
+                        }
+                        out = (!isReply && p && p.provider !== 'deepl') ? TC.cleanOutput(out, t.text) : out.trim();`);
   fs.writeFileSync(wbx, w);
 };
