@@ -435,15 +435,6 @@ jobs:
 
       # 授权码生成器（你自己用的小工具，和指挥舱共用同一份授权算法）。不含私钥——私钥单独发你，放在它同目录
       # 发布前读取安装窗口中实际可见的步骤和声明。
-      - name: Verify visible installer branding and free-use notice
-        timeout-minutes: 3
-        shell: pwsh
-        run: ./installer/Test-Wizard.ps1
-      - uses: actions/upload-artifact@v4
-        if: always() && hashFiles('wizard.png') != ''
-        with:
-          name: installer-window
-          path: wizard*.png
       - name: Smoke test first install as standard user
         shell: pwsh
         run: ./installer/Test-FirstInstallRunner.ps1
@@ -453,6 +444,17 @@ jobs:
         shell: pwsh
         run: ./installer/Test-RunningUpgrade.ps1
 
+      - name: Verify visible installer branding and free-use notice
+        timeout-minutes: 6
+        env:
+          WIZARD_ISOLATED: yes
+        shell: pwsh
+        run: ./installer/Test-Wizard.ps1 -InstallOnRunner
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('wizard.png') != ''
+        with:
+          name: installer-window
+          path: wizard*.png
       - name: Build signer
         shell: pwsh
         run: |

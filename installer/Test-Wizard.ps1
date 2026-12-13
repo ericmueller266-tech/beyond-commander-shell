@@ -1,4 +1,6 @@
+param([switch]$InstallOnRunner)
 $ErrorActionPreference = 'Stop'
+if ($InstallOnRunner -and ($env:GITHUB_ACTIONS -ne 'true' -or $env:WIZARD_ISOLATED -ne 'yes')) { throw 'Requires an isolated hosted runner' }
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System;
@@ -14,7 +16,7 @@ public class SetupProbe {
   public struct Rect { public int Left, Top, Right, Bottom; }
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h,StringBuilder buf,int n);
-  public static bool Advance(IntPtr h) {
+  public static bool Advance(IntPtr h,string expected) {
     bool sent=false;
     EnumChildWindows(h,(c,p)=>{
       if (!IsWindowVisible(c)) return true;
@@ -22,7 +24,7 @@ public class SetupProbe {
       GetClassName(c,b,256);
       if(!b.ToString().EndsWith("Button")) return true;
       b.Clear(); SendMessageTimeout(c,13,(IntPtr)256,b,2,500,out n);
-      if(!b.ToString().Replace("&","").StartsWith("下一步")) return true;
+      if(!b.ToString().Replace("&","").StartsWith(expected)) return true;
       sent=PostMessage(c,245,IntPtr.Zero,IntPtr.Zero);return false;
     },IntPtr.Zero);
     return sent;
@@ -41,7 +43,9 @@ public class SetupProbe {
   }
 }
 '@
-$setup = Start-Process (Resolve-Path out/BeyondCommander-Setup.exe).Path -ArgumentList '/SP- /LANG=chs' -PassThru
+$options='/SP- /LANG=chs /NORESTART'
+if ($InstallOnRunner) { $options += ' /DIR="' + (Join-Path $env:RUNNER_TEMP 'WizardCheck') + '"' }
+$setup = Start-Process (Resolve-Path out/BeyondCommander-Setup.exe).Path -ArgumentList $options -PassThru
 try {
     $deadline = [DateTime]::UtcNow.AddSeconds(50)
     do {
@@ -56,14 +60,16 @@ try {
         if ($captions -match '选择安装位置') { break }
     } while ([DateTime]::UtcNow -lt $deadline)
     if (!$h) { throw 'No interactive installer window' }
-    foreach ($page in 1,2,3) {
+    $last = if ($InstallOnRunner) {5} else {3}
+    foreach ($page in 1..$last) {
     $file = if ($page -eq 1) {'wizard.png'} else {"wizard$page.png"}
-    $title = @('选择安装位置','设置快捷方式','确认安装设置')[$page-1]
+    $title = @('选择安装位置','设置快捷方式','确认安装设置','正在安装出海指挥舱','安装完成')[$page-1]
     if ($page -gt 1) {
-        if (![SetupProbe]::Advance($h)) { throw 'Missing Next button' }
-        $deadline = [DateTime]::UtcNow.AddSeconds(12)
+        if ($page -lt 4 -and ![SetupProbe]::Advance($h,'下一步')) { throw 'Missing Next button' }
+        if ($page -eq 4 -and ![SetupProbe]::Advance($h,'安装')) { throw 'Missing install button' }
+        $deadline = [DateTime]::UtcNow.AddSeconds(100)
         do {
-            Start-Sleep -Milliseconds 400
+            Start-Sleep -Milliseconds 300
             $captions = [SetupProbe]::VisibleText($h)
         } until ($captions.Contains($title) -or [DateTime]::UtcNow -gt $deadline)
     }

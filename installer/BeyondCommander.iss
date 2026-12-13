@@ -508,6 +508,14 @@ begin
   WizardForm.PageDescriptionLabel.Font.Size := 10;
   WizardForm.PageDescriptionLabel.Font.Color := $805638;
   WizardForm.InnerNotebook.SetBounds(Pad,ScaleY(88),W-2*Pad,WizardForm.OuterNotebook.Height-ScaleY(92));
+  WizardForm.SelectTasksLabel.Visible := False;
+  WizardForm.TasksList.SetBounds(0,ScaleY(5),W-2*Pad,WizardForm.InnerNotebook.Height-ScaleY(10));
+  WizardForm.TasksList.Font.Size := 10;
+  WizardForm.ReadyLabel.Visible := False;
+  WizardForm.ReadyMemo.SetBounds(0,ScaleY(3),W-2*Pad,WizardForm.InnerNotebook.Height-ScaleY(6));
+  WizardForm.ReadyMemo.Color := $FFFAF6;
+  WizardForm.ReadyMemo.ScrollBars := ssVertical;
+  WizardForm.ReadyMemo.WordWrap := True;
   WizardForm.SelectDirBitmapImage.Visible := False;
   WizardForm.SelectDirLabel.Visible := False;
   WizardForm.SelectDirBrowseLabel.Visible := False;
@@ -572,7 +580,14 @@ begin
     wpInstalling: StepHeader('04 / 05', '正在安装出海指挥舱', '正在写入程序文件，完成后将自动进入下一步。');
     wpFinished: begin
       StageText.Caption := '05 / 05';
+      WizardForm.WizardBitmapImage2.Visible := False;
+      WizardForm.FinishedHeadingLabel.SetBounds(ScaleX(30),ScaleY(21),WizardForm.OuterNotebook.Width-ScaleX(60),ScaleY(38));
+      WizardForm.FinishedHeadingLabel.Font.Name := 'Microsoft YaHei UI';
+      WizardForm.FinishedHeadingLabel.Font.Size := 16;
       WizardForm.FinishedHeadingLabel.Caption := '安装完成';
+      WizardForm.FinishedLabel.SetBounds(ScaleX(30),ScaleY(68),WizardForm.OuterNotebook.Width-ScaleX(60),ScaleY(66));
+      WizardForm.FinishedLabel.Font.Size := 10;
+      WizardForm.RunList.SetBounds(ScaleX(30),ScaleY(140),WizardForm.OuterNotebook.Width-ScaleX(60),ScaleY(64));
     end;
   end;
 end;
