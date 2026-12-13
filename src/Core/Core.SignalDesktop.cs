@@ -191,13 +191,23 @@ internal static partial class Core
         try{return J.IsTrue(J.At(await patchEval(page,"(()=>{const root=document.querySelector('#app-container');return !!root&&root.clientHeight>0&&!!(root.innerText.trim()||[...root.querySelectorAll('button,[contenteditable=true],canvas,video')].some(n=>n.getClientRects().length));})()",1600),"result","value"));}
         catch{return false;}
     }
-    static async Task SdOpen(string key,bool background=false)
+    static async Task SdLaunchSelected()
+    {
+        foreach(var key in config.autoLaunch.Keys.Where(SdValidShortcut).ToArray()){
+            if(quitting||lightStartup)return;
+            while(appLock.Locked&&!quitting)await sleep(300);
+            if(quitting)return;
+            if(config.autoLaunch.GetValueOrDefault(key)&&SdProfiles?[key]!=null)
+                await SdOpen(key,autoStart:true);
+        }
+    }
+    static async Task SdOpen(string key,bool background=false,bool autoStart=false)
     {
         if(SdProfiles?[key]==null||sdChanging.Contains(key))return;
         var open=tabs.FirstOrDefault(t=>t.key==key);
-        if(open!=null){if(!background)select(open.id,true);return;}
+        if(open!=null){if(!background&&!autoStart)select(open.id,true);return;}
         if(quitting||!sdStarting.Add(key))return;
-        long epoch=background?selectionEpoch:++selectionEpoch;
+        long epoch=background||autoStart?selectionEpoch:++selectionEpoch;
         push();
         PatchPage link=null;
         try{
@@ -272,7 +282,7 @@ internal static partial class Core
             }
             if(quitting||!await SdContent(link)||!await SdReady(link)||!link.chat||W.Pid(hwnd)!=pid||!W.IsWindowVisible(hwnd)||W.IsIconic(hwnd)||tabs.Any(t=>t.hwnd==hwnd)||await Task.Run(()=>SdOwner(row,exe))!=pid)
                 throw new Exception("信号桌面端还没有显示内容，请稍后重试。");
-            var p=new Tab{key=key,type=SdType,name="信号桌面端 · "+name,pid=pid,selectionEpoch=epoch,quiet=background};
+            var p=new Tab{key=key,type=SdType,name="信号桌面端 · "+name,pid=pid,selectionEpoch=epoch,quiet=background||autoStart};
             addTab(p,hwnd);
             var tab=tabs.Single(t=>t.key==key&&t.hwnd==hwnd);
             tab.signalWebPort=(int)J.N0(row,"webPort");
@@ -403,7 +413,7 @@ internal static partial class Core
         if(op is not ("reload" or "hide" or "release" or "remove")||sdStarting.Contains(key)||sdChanging.Contains(key))return;
         var t=tabs.FirstOrDefault(t=>t.key==key&&t.type==SdType);
         if(t!=null)await SdRelease(t,op=="release");
-        if(op=="remove"){SdProfiles.Remove(key);saveConfig();push();}
+        if(op=="remove"){SdProfiles.Remove(key);config.autoLaunch.Remove(key);config.mutedBrowsers.Remove(key);saveConfig();push();}
         if(op=="reload")await SdOpen(key);
     }
 }

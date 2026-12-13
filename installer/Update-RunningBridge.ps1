@@ -43,7 +43,9 @@ function Find-Nodes($root,$hasPanel) {
     foreach ($item in @(Get-CimInstance Win32_Process -Filter "Name='node.exe' AND SessionId=$session")) {
         if ($item.CommandLine -notmatch $pattern -or (!$hasPanel -and $item.ExecutablePath -ne $bundled)) { continue }
         $row = $rows | Where-Object { $_ -and $_.bridgePid -eq $item.ProcessId } | Select-Object -First 1
-        if (!$row -or !$row.name) { throw '有一个 Signal 账号正在启动，请等它启动完再重试。' }
+        # An unregistered worker is not evidence of an account launch. Never infer
+        # ownership from server.js alone. Stop-BundledNode handles this install only.
+        if (!$row -or !$row.name) { continue }
         $proc = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
         if (!$proc) { continue }
         $started = @($row.bridgeStartedUtc)[0]
@@ -60,7 +62,12 @@ function Prepare {
     if ($existing.Count -gt 1) { throw '有好几个 Signal 账号面板正在启动，请稍等一会儿再试。' }
     $before = $null
     if ($existing.Count) {
-        $before = Get-State
+        $deadline = [DateTime]::UtcNow.AddSeconds(45)
+        do {
+            $before = Get-State
+            if (!@($before.pending | Where-Object { $_ }).Count -and !@($before.accounts | Where-Object starting).Count) { break }
+            Start-Sleep -Milliseconds 900
+        } while ([DateTime]::UtcNow -lt $deadline)
         if (!$before.storageRoot -or !$before.panelBuild -or !($before.PSObject.Properties.Name -contains 'accounts')) { throw '认不出正在运行的 Signal 账号面板。请先在电脑右下角托盘里退出 Signal 账号面板，再重新安装。' }
         if (@($before.pending | Where-Object { $_ }).Count -or @($before.accounts | Where-Object starting).Count) { throw '有 Signal 账号正在启动，请等它启动完再重试。' }
         $root = $before.storageRoot
@@ -102,7 +109,11 @@ function Stop-BundledNode {
     foreach ($item in @(Get-CimInstance Win32_Process -Filter "Name='node.exe' AND SessionId=$session")) {
         if ($item.ExecutablePath -ne $bundled) { continue }
         $proc = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
-        if ($proc -and !$proc.HasExited) { try { $proc.Kill() } catch {}; [void]$proc.WaitForExit(8000) }
+        if (!$proc -or $proc.HasExited) { continue }
+        if ($proc.StartTime.ToUniversalTime().ToString('yyyyMMddHHmmssfff') -ne $item.CreationDate.ToUniversalTime().ToString('yyyyMMddHHmmssfff')) { continue }
+        if ($proc.Path -ne $bundled) { continue }
+        try { $proc.Kill() } catch { if (!$proc.HasExited) { throw } }
+        if (!$proc.WaitForExit(8000)) { throw '指挥舱自带的网页服务没有及时退出，请重试。' }
     }
 }
 function Resume {

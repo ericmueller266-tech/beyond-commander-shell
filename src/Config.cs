@@ -77,7 +77,7 @@ internal sealed class Config
     public static List<string> CleanMuted(JsonNode keys)
     {
         var r = new List<string>();
-        foreach (var k in J.Items(keys)) { if (!J.IsStr(k)) continue; string s = J.Str(k); if (Regex.IsMatch(s, "^(chrome|ads|bit):.+", RegexOptions.Singleline) && !r.Contains(s)) r.Add(s); }
+        foreach (var k in J.Items(keys)) { if (!J.IsStr(k)) continue; string s = J.Str(k); if (Regex.IsMatch(s, "^(chrome|ads|bit|signalDesktop):.+", RegexOptions.Singleline) && !r.Contains(s)) r.Add(s); }
         return r;
     }
 
@@ -180,7 +180,7 @@ internal sealed class Config
         cfg.pinnedTabs = PinnedTabs.CleanGroups(J.Get(c, "pinnedTabs"));
         cfg.mutedBrowsers = CleanMuted(J.Get(c, "mutedBrowsers"));
         if (J.Get(c, "autoLaunch") is JsonObject al)
-            foreach (var (k, v) in al) if (J.IsTrue(v) && Regex.IsMatch(k, "^(chrome|ads|bit):")) cfg.autoLaunch[k] = true;
+            foreach (var (k, v) in al) if (J.IsTrue(v) && Regex.IsMatch(k, "^(chrome|ads|bit|signalDesktop):")) cfg.autoLaunch[k] = true;
 
         foreach (var (k, v) in c) if (!Known.Contains(k)) cfg.extra[k] = v?.DeepClone();
         return cfg;

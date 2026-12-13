@@ -100,7 +100,14 @@ try {
         Start-Sleep -Milliseconds 300
     } while ([DateTime]::UtcNow -lt $deadline)
     if ($shell.HasExited -or !$running) { throw "Live commander did not acquire its instance lock (exit $($shell.ExitCode))." }
+    # An unregistered bridge process with the same script argument as a real worker.
+    # -e supplies the only JS executed. The server path is just a fixture argument.
+    $orphanArgs = '-e "setInterval(()=>{},1000)" "'+(Join-Path $work 'src\server.js')+'" --signal-panel-account=Account42'
+    $orphan = Start-Process (Join-Path $bridge 'bundled\node\node.exe') -ArgumentList $orphanArgs -WindowStyle Hidden -PassThru
+    if (!(Test-Path (Join-Path $storage 'runtime.json'))) { [IO.File]::WriteAllText((Join-Path $storage 'runtime.json'),'[]') }
+    if ($orphan.WaitForExit(600)) { throw 'Unregistered worker fixture exited early' }
     Install 'overlay' $true
+    if (!$orphan.WaitForExit(3000)) { throw 'Overlay left an unregistered bundled bridge running' }
     if (Test-Path (Split-Path $pak)) { throw 'Upgrade left retired native client files' }
     $after = State
     if (!$old.HasExited -or !$shell.HasExited -or $after.panelBuild -ne 'signal-panel-media19' -or $after.bridgeVersion -ne '2.5.5-beyond-media.43' -or $after.bridgeError) { throw 'Previous process or version survived the upgrade' }

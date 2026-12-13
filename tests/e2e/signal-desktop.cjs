@@ -2,7 +2,9 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),asse
 const {chromium}=require('playwright');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'desktop-signal-'));
 const src=path.resolve(process.argv[2]);
-fs.copyFileSync(path.join(src,'signal-desktop.js'),path.join(dir,'bundle-isolated.js'));
+// Observe copy data without writing to the system clipboard.
+const fixture=fs.readFileSync(path.join(src,'signal-desktop.js'),'utf8').replace("e.clipboardData.setData('text/plain',lines.join","globalThis.__copiedDemo=(0,lines.join");
+fs.writeFileSync(path.join(dir,'bundle-isolated.js'),fixture);
 fs.writeFileSync(path.join(dir,'bundle-main.js'),'');
 process.argv[2]=dir;
 const {attach,hooks,store}=require('./inject-host.cjs');
@@ -18,7 +20,7 @@ hooks.fetch=async d=>{
  }
  return ({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(d.url.includes('sl=zh-CN')?(drafts++,[[['Hello','你好']]]):[[['译文','See you tomorrow']]])).toString('base64')});
 };
-fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset="utf-8"><div class="module-message__text module-message__text--incoming">See you tomorrow</div>
+fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset="utf-8"><div class="module-message__container" style="width:fit-content"><div class="module-message__text module-message__text--incoming">See you tomorrow</div><div class="module-message__metadata module-message__metadata--inline" style="font:12px/14px Arial">刚刚</div></div>
 <div data-id="demo-A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div data-testid="CompositionInput"><div class="ql-container"><div class="ql-editor" contenteditable="plaintext-only"><p>你好</p></div></div></div><button aria-label="Send">Send</button></div>
 <script>window.sent=0;document.querySelector('button').onclick=()=>sent++;document.addEventListener('keydown',e=>{if(e.key==='Enter')sent++})</script>`);
 (async()=>{
@@ -60,7 +62,7 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await rail.locator('[data-bt-action="translate"]').click();
  const toggle=id=>rail.locator('[data-bt-action="'+id+'"]').click();
  const calls=[];
- for(const op of ['sdPeek','sdCopy','sdExport','sdAll'])hooks[op]=async d=>{calls.push([op,d.id]);return op==='sdPeek'?[{line:'Only <b>text</b>'}]:'';};
+ for(const op of ['sdPeek','sdCopy','sdExport','sdAll'])hooks[op]=async d=>{calls.push([op,d.id,d.split||'']);return op==='sdPeek'?[{line:'Only <b>text</b>'}]:'';};
  await page.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<div style="position:fixed;left:10px;top:320px;padding:20px" data-id="demo-B" class="module-conversation-list__item--contact-or-conversation"><span class="module-conversation-list__item--contact-or-conversation__unread-indicator">2</span></div>'));
  await page.locator('[data-id="demo-B"]').hover();
  const peek=page.locator('[data-sd-peek]');await peek.waitFor();
@@ -69,9 +71,38 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  for(const label of ['复制已加载对话（含发言人）','导出已加载聊天记录…','导出全部可读取记录…']){
    await toggle('more');await page.locator('#bt-more-tools').getByText('记录',{exact:true}).click();
    await page.locator('#bt-rail-menu').getByText(label,{exact:true}).click();
+   if(label.includes('导出')){
+     const modes=page.locator('#bt-rail-menu');
+     assert.equal(await modes.locator('button').count(),7);
+     await modes.getByText(label.includes('全部')?'每卷约 5 万字':'按周分卷',{exact:true}).click();
+   }
  }
  await page.waitForTimeout(200);
- assert.deepEqual(calls,[['sdPeek','demo-B'],['sdCopy','demo-A'],['sdExport','demo-A'],['sdAll','demo-A']]);
+ assert.deepEqual(calls,[['sdPeek','demo-B',''],['sdCopy','demo-A',''],['sdExport','demo-A','week'],['sdAll','demo-A','chars:50000']]);
+ // Exercise the actual selection handler, using an isolated browser clipboard.
+ await page.evaluate(()=>{
+   const wrapper=document.createElement('section');
+   wrapper.id='copy-fixture';
+   wrapper.innerHTML='<div class="module-ConversationHeader__header__info__title">Alex</div><div class="module-message__text module-message__text--incoming">First<div data-tr-owned="1" class="ct-row"><span>第一句</span><button>刷新</button></div><time>22分钟</time></div><div class="module-message__text module-message__text--outgoing">Second<div data-tr-owned="1" class="ct-row"><span>第二句</span><button>智能回复</button></div></div>';
+   document.body.append(wrapper);
+   const [a,b]=wrapper.querySelectorAll('.module-message__text');
+   const r=document.createRange();r.setStart(a.firstChild,1);r.setEnd(b.querySelector('span').firstChild,2);
+   getSelection().removeAllRanges();getSelection().addRange(r);
+ });
+ await page.keyboard.press('Control+c');
+ assert.equal(await run('globalThis.__copiedDemo'),'irst\n译文：第一句\n\nSecond\n译文：第二');
+ for(const [choice,expected] of [['partial','irs'],['original','Alex：First'],['translated','我：第二句'],['both','Alex：First\n译文：第一句\n\n我：Second\n译文：第二句']]){
+   await page.evaluate(choice=>{
+     const [a,b]=document.querySelectorAll('#copy-fixture .module-message__text');
+     const r=document.createRange();globalThis.__copiedDemo=null;
+     if(choice==='partial'){r.setStart(a.firstChild,1);r.setEnd(a.firstChild,4)}
+     else r.selectNodeContents(choice==='both'?a.parentElement:choice==='original'?a.firstChild:b.querySelector('span').firstChild);
+     getSelection().removeAllRanges();getSelection().addRange(r);
+   },choice);
+   await page.keyboard.press('Control+c');
+   assert.equal(await run('globalThis.__copiedDemo'),expected);
+ }
+ await page.evaluate(()=>document.querySelector('#copy-fixture').remove());
  const unreadRow=page.locator('[data-id="demo-B"]');
  await unreadRow.evaluate(n=>{
    n.insertAdjacentHTML('afterbegin','<strong>Contact</strong><time>now</time><div class="module-conversation-list__item--contact-or-conversation__content__message__text">11</div>');
@@ -123,6 +154,28 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
    assert.equal(await pins.count(),1);await pins.first().click();
    assert.equal(await moreBtn.isVisible(),false);
  }
+ await toggle('appearance');
+ const panel=page.locator('#ct-appearance');
+ const pick=name=>panel.getByRole('button',{name,exact:true}).click();
+ await pick('海洋蓝');await pick('图标和文字');
+ const toolsRow=page.locator('.module-message__container .bt-ops').first();
+ for(const zoom of [1,1.25,1.5]){
+   await page.locator('.module-message__container').first().evaluate((n,z)=>n.style.zoom=z,zoom);
+   await page.waitForTimeout(120);
+   assert(await toolsRow.evaluate(n=>{
+     const end=n.lastChild.getBoundingClientRect(),time=n.closest('.module-message__container').querySelector('.module-message__metadata').getBoundingClientRect();
+     return end.right<time.left&&end.top<time.top&&end.bottom>time.bottom&&n.lastChild.querySelector('span').getBoundingClientRect().width>0;
+   }),'time and actions must share a line');
+ }
+ await page.locator('.module-message__container').first().evaluate(n=>n.style.zoom=1);
+ await pick('对方气泡');await pick('图片');
+ const image=await page.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=16;return c.toDataURL().split(',')[1]});
+ await panel.locator('input[type=file]').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')});
+ await panel.getByText('更换图片').waitFor();
+ assert(await toolsRow.evaluate(n=>getComputedStyle(n.closest('.module-message__container'),'::before').backgroundImage.includes('data:image/webp')));
+ await pick('移除');await pick('完成');
+ await page.waitForTimeout(250);
+ assert.equal(store['gm:translate:chat-tr-all-v3:file://'].bubbleDesign.mode,1);
  await rail.locator('[data-bt-action="history"]').click({button:'right'});
  await page.locator('#bt-rail-menu').getByText('取消固定').click();
  for(const id of ['replies','listen']){

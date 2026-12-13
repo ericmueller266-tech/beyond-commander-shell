@@ -5,9 +5,35 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
+    static void CheckTranscriptZip()
+    {
+        var dates=new[]{new DateTime(2026,1,31,12,0,0),new DateTime(2026,2,1,12,0,0),new DateTime(2026,2,2,12,0,0)};
+        var rows=dates.Select((day,i)=>(JsonNode)new JsonObject{
+            ["text"]="message-"+i+(i==1?new string('界',200010):""),
+            ["timestamp"]=new DateTimeOffset(day).ToUnixTimeMilliseconds(),
+            ["direction"]=i==1?"outgoing":"incoming",["authorTitle"]="Alex"
+        }).ToArray();
+        foreach(var mode in new[]{"day","month","week","chars:50000","chars:100000","chars:200000"}){
+            var file=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".zip");
+            try{
+                SdZip(file,rows,mode,"fixture");
+                using var zip=ZipFile.OpenRead(file);
+                if(zip.Entries.Count!=(mode is "month" or "week"?2:3))throw new Exception("volume count "+mode);
+                var bodies=zip.Entries.Select(entry=>{
+                    using var r=new StreamReader(entry.Open());
+                    r.ReadLine();r.ReadLine();return r.ReadToEnd();
+                }).ToArray();
+                if(string.Join("\r\n\r\n",bodies)!=string.Join("\r\n\r\n",rows.Select(SdLine)))throw new Exception("split changed messages "+mode);
+                if(mode=="week"&&!bodies[0].Contains("message-1"))throw new Exception("week start");
+            }finally{File.Delete(file);}
+        }
+        Console.WriteLine("PASS desktop ZIP volumes");
+    }
     [STAThread]
     static int Main(string[] args)
     {
+        CheckTranscriptZip();
+        if(args.Contains("--transcript-only"))return 0;
         var desktop=new Tab{type=SdType,signalWebPort=7703,unread=SdTitleCount("Signal (2)")};
         var web=new Tab{unread=5,signalCounts=new(){[7703]=2}};
         if(desktop.unread!=2 || SdTitleCount("Signal")!=0 || SdTitleCount("(3) Signal")!=3 ||

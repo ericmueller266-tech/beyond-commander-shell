@@ -18,18 +18,27 @@ module.exports=(dir,bundle)=>{
       "if(!globalThis.__sdGate||window!==top||location.protocol!=='file:'||sender.url!==location.href||!url.pathname.endsWith('/background.html'))return;");
  swap("const sources=Object.fromEntries(Array.from(rail.querySelectorAll('[data-bt-action]')",`const historyButton=railButton('history','记录','history',openHistory,'聊天记录');
     delete railBtns.history;
-    function openHistory(){
-    menu('聊天记录',historyButton);
-    for(const [op,label] of [['sdCopy','复制已加载对话（含发言人）'],['sdExport','导出已加载聊天记录…'],['sdAll','导出全部可读取记录…']]){
+    function openHistory(exportOp='',thread=''){
+    if(typeof exportOp!=='string')exportOp='';
+    menu(exportOp?'导出方式':'聊天记录',historyButton);
+    const modes=[['','不分卷（TXT）'],['day','按天分卷'],['week','按周分卷'],['month','按月分卷'],['chars:50000','每卷约 5 万字'],['chars:100000','每卷约 10 万字'],['chars:200000','每卷约 20 万字']];
+    const choices=exportOp?modes.map(([mode,label])=>[exportOp,label,mode]):[['sdCopy','复制已加载对话（含发言人）'],['sdExport','导出已加载聊天记录…'],['sdAll','导出全部可读取记录…']];
+    for(const [op,label,split] of choices){
       const item=button(label,flyout,async event=>{
         if(!event.isTrusted||item.disabled)return;
         const id=globalThis.__sdGate.thread().slice(7);
-        if(!id)return;
+        if(!id||(thread&&thread!==id)){closeMenu();return;}
+        if(op!=='sdCopy'&&!exportOp){openHistory(op,id);return;}
         item.disabled=true;closeMenu();
-        try{const note=await globalThis.__btRuntime.host(op,{id},900000);if(note)notify(note);}
+        try{const note=await globalThis.__btRuntime.host(op,{id,split},900000);if(note)notify(note);}
         catch{notify('暂时无法读取当前会话');}finally{item.disabled=false;}
       });
       item.style.cssText='width:100%;text-align:left;padding-inline:10px;min-height:32px;margin:3px 0';
+    }
+    if(exportOp){
+      flyout.style.maxHeight='calc(100vh - 16px)';
+      flyout.style.overflowY='auto';
+      flyout.style.top=Math.max(8,Math.min(innerHeight-flyout.offsetHeight-8,historyButton.getBoundingClientRect().top||86))+'px';
     }}
     const sources=Object.fromEntries(Array.from(rail.querySelectorAll('[data-bt-action]')`);
  swap("book: ['M4 19.5", "history:['M3 12a9 9 0 1 0 2.6-6.4L3 8','M3 3v5h5','M12 7v5l3 2'],book: ['M4 19.5");

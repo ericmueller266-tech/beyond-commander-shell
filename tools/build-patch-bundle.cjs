@@ -59,7 +59,7 @@ const PAGE_SHIM = `if (location.origin === ${JSON.stringify(PAGE_HOST)}) (functi
   try { window.chrome = Object.assign(window.chrome || {}, api); } catch (e) { Object.defineProperty(window, 'chrome', { value: api, configurable: true }); }
 })();`;
 const runtime = read('inject/bt-runtime.js');
-const outIsolated = [
+let outIsolated = [
   '/* 由 tools/build-patch-bundle.cjs 生成，不要手改 */',
   'globalThis.__btManifest = ' + JSON.stringify(manifest) + ';',
   runtime,
@@ -88,6 +88,7 @@ const outMain = [
 ].join('\n');
 
 fs.mkdirSync(path.join(patchDir, 'inject'), { recursive: true });
+outIsolated=require('./prepare-bubbles.cjs').patch(outIsolated);
 require('./signal-desktop-bundle.cjs')(patchDir,outIsolated);
 fs.writeFileSync(path.join(patchDir, 'inject/bundle-isolated.js'), outIsolated);
 fs.writeFileSync(path.join(patchDir, 'inject/bundle-main.js'), outMain);

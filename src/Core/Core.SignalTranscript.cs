@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net.Http;
 using System.Text.Json.Nodes;
 using System.Text;
@@ -23,6 +24,43 @@ internal static partial class Core
         var body=(J.Str(m,"text")??"")+(J.IsTrue(m["attachment"])?" [附件]":"");
         return $"{who} · {stamp}\r\n"+(body.Length==0?"[无文字内容]":body);
     }
+    static void SdZip(string path,JsonNode[] rows,string mode,string scope)
+    {
+        var limit=mode switch {
+            "chars:50000"=>50000,"chars:100000"=>100000,"chars:200000"=>200000,
+            "day" or "week" or "month"=>0,_=>throw new ArgumentException(nameof(mode))
+        };
+        using var archive=ZipFile.Open(path,ZipArchiveMode.Create);
+        var part=new List<string>();
+        string key=null;
+        int size=0,index=0;
+        void Flush(){
+            if(part.Count==0)return;
+            var entry=archive.CreateEntry($"Signal-{++index:D4}{key}.txt",CompressionLevel.Fastest);
+            using var writer=new StreamWriter(entry.Open(),Encoding.UTF8);
+            writer.Write($"Signal · {scope} · 第 {index} 卷 · {part.Count} 条（不含附件内容）\r\n\r\n");
+            writer.Write(string.Join("\r\n\r\n",part));
+            part.Clear();size=0;
+        }
+        foreach(var row in rows){
+            var line=SdLine(row);
+            string next="";
+            if(limit==0){
+                var ts=J.N0(row,"timestamp");
+                next="-时间未知";
+                if(ts>0&&ts<253402300799000){
+                    var day=DateTimeOffset.FromUnixTimeMilliseconds((long)ts).LocalDateTime.Date;
+                    next=mode switch{
+                        "week"=>day.AddDays(-(((int)day.DayOfWeek+6)%7)).ToString("-yyyy-MM-dd")+"起的一周",
+                        "month"=>day.ToString("-yyyy-MM"),_=>day.ToString("-yyyy-MM-dd")
+                    };
+                }
+            }
+            if(part.Count>0&&(next!=key||limit>0&&size+line.Length>limit))Flush();
+            key=next;part.Add(line);size+=line.Length;
+        }
+        Flush();
+    }
     static async Task SdTranscript(string key,PatchPage p,int ctx,JsonNode request,string op)
     {
         bool peek=op=="sdPeek",all=op=="sdAll",locked=false;
@@ -37,14 +75,17 @@ internal static partial class Core
                     throw new OperationCanceledException();
             }
             string file=null;
+            var split=op is "sdAll" or "sdExport"?J.Str(request["data"],"split")??"":"";
+            bool zip=split.Length>0;
+            var ext=zip?"zip":"txt";
             if(!peek){
                 if(sdWriting){result=JsonValue.Create("已有对话正在处理");return;}
                 sdWriting=locked=true;
                 await Check();
                 if(op!="sdCopy"){
-                    file=saveFile(all?"导出全部可读取记录":"导出已加载聊天记录",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),$"Signal-{DateTime.Now:yyyyMMdd-HHmmss}.txt"),"聊天记录","txt");
+                    file=saveFile(all?"导出全部可读取记录":"导出已加载聊天记录",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),$"Signal-{DateTime.Now:yyyyMMdd-HHmmss}.{ext}"),zip?"分卷聊天记录":"聊天记录",ext);
                     if(file==null)return;
-                    if(!file.EndsWith(".txt",StringComparison.OrdinalIgnoreCase))throw new IOException();
+                    if(!file.EndsWith("."+ext,StringComparison.OrdinalIgnoreCase))throw new IOException();
                     if(all)toast("正在读取历史，切换会话会取消导出","ok");
                 }
             }
@@ -80,15 +121,16 @@ internal static partial class Core
                 data=await Read("older");
             }
             await Check();
-            var lines=SdVisible(data).Select(SdLine).ToArray();
+            var lines=SdVisible(data).ToArray();
             if(lines.Length==0){result=JsonValue.Create("没有可读取的聊天记录");return;}
-            var text=string.Join("\r\n\r\n",lines);
+            var text=zip?null:string.Join("\r\n\r\n",lines.Select(SdLine));
             if(file==null)Clipboard.SetText(text);
             else{
                 var scope=all?"当前设备可读取的记录":"已加载的部分记录";
                 var temp=Path.Combine(Path.GetDirectoryName(file),Guid.NewGuid().ToString("N")+".tmp");
                 try{
-                    await File.WriteAllTextAsync(temp,$"Signal · {scope} · {lines.Length} 条（不含附件内容）\r\n\r\n"+text,Encoding.UTF8);
+                    if(zip)await Task.Run(()=>SdZip(temp,lines,split,scope));
+                    else await File.WriteAllTextAsync(temp,$"Signal · {scope} · {lines.Length} 条（不含附件内容）\r\n\r\n"+text,Encoding.UTF8);
                     await Check();
                     File.Move(temp,file,true);
                 }finally{try{File.Delete(temp);}catch{}}

@@ -275,7 +275,11 @@ internal static partial class Core
             if (!isWsKey(key)) throw new Exception("设置无效。");
             config.autoLaunch = new Dictionary<string, bool>(config.autoLaunch); if (a.T(1)) config.autoLaunch[key] = true; else config.autoLaunch.Remove(key);
             saveConfig(); push();
-            int n = config.autoLaunch.Count;
+            if(SdValidShortcut(key)){
+                toast(a.T(1)?"此信号桌面端将随指挥舱启动。":"已取消此信号桌面端自动启动。","ok");
+                return true;
+            }
+            int n = config.autoLaunch.Keys.Count(k=>!SdValidShortcut(k));
             toast(a.T(1) ? "已设为随指挥舱启动。以后打开指挥舱只自动打开打勾的窗口（现在共 " + n + " 个）。" : n > 0 ? "这个窗口不再随指挥舱启动（还有 " + n + " 个会自动打开）。" : "已取消。没有打勾的窗口了，启动时按设置恢复上次开着的窗口。", "ok");
             return true;
         });

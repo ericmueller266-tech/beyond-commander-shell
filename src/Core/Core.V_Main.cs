@@ -398,7 +398,7 @@ internal static partial class Core
         var restoring = Restore();
         async Task Restore()
         {
-            try { await restoreSession(); }
+            try { await restoreSession(); await SdLaunchSelected(); }
             catch (Exception e) { log("restore", e.ToString()); }
             finally { restoringSession = false; hyRestorePriority(); kickThemePrep(400); }
         }

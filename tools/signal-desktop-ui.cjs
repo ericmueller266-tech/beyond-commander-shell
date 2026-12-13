@@ -35,13 +35,20 @@ module.exports=ui=>{
  }
  async function addMenu() {`);
  swap('const id = await ctxMenu(items);\n  if (id === \'open\') openOrSelect(w);',`const desktop=w.type==='signalDesktop';
-  const menu=desktop?items.filter(i=>!['notifications','data','repairInput','badgeColor'].includes(i.id)):items;
+  const menu=desktop?items.filter(i=>!['data','repairInput'].includes(i.id)):items;
   if(desktop)menu.splice(1,0,{id:'sdShortcut',icon:I.go,label:'添加桌面快捷方式'});
   if(desktop&&open){
     const at=menu.findIndex(i=>i.id==='close');
     menu.splice(at,1,{id:'sdReload',icon:I.gear,label:'重新载入补丁'},{id:'sdRelease',icon:I.go,label:'释放成独立窗口'},{id:'sdHide',icon:I.close,label:'关闭桌面视图，保留网页端'});
   }
+  if(desktop){
+    const index=menu.findIndex(i=>i.id==='notifications');
+    menu.splice(index,1,{id:'notifications',icon:I.gear,label:w.muted?'显示指挥舱未读提醒':'隐藏指挥舱未读提醒'},
+      {id:'autoLaunch',icon:I.gear,label:'随指挥舱启动',checked:!!S.autoLaunch?.[w.key]},
+      {id:'sdAccounts',icon:I.gear,label:'信号账号管理…'});
+  }
   const id=await ctxMenu(menu);
+  if(desktop&&id==='sdAccounts')return signalSettings();
   if(desktop&&id==='sdShortcut')return api.sdAction(w.key,'shortcut');
   if(desktop&&['sdReload','sdRelease','sdHide','remove'].includes(id)){
     if(id==='remove'&&!await openModal('从列表移除',[el('p',{text:'仅移除桌面入口，网页端账号和聊天资料保留。'})],[btn('取消',()=>closeModal(false)),btn('移除',()=>closeModal(true),'primary')]))return;
