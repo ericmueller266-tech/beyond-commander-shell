@@ -10,7 +10,7 @@ function diagnostics(){
    if(!fs.existsSync(root))continue;
    for(const f of fs.readdirSync(root).filter(f=>f.endsWith('.log')).slice(-2)){
      const rows=fs.readFileSync(path.join(root,f),'utf8').trim().split('\n').flatMap(l=>{try{return [JSON.parse(l)]}catch{return []}});
-     console.log('startup',i,rows.length,rows.filter(x=>x.level>=40).slice(-5).concat(rows.slice(-4)).map(x=>String(x.msg).slice(0,115).replace(/https?:\S+|[a-zA-Z0-9_=+-]{18,}/g,'…')));
+     console.log('startup',i,rows.length,rows.filter(x=>/shut|quit|restart|clos|hang|fail|crash|update|window|tray|error/i.test(x.msg)).slice(-30).map(x=>String(x.msg).slice(0,115).replace(/https?:\S+|[a-zA-Z0-9_=+-]{18,}/g,'…')));
    }
  }
 }
@@ -21,8 +21,8 @@ async function check(i){
  if(process.argv[2]==='upgrade')assert.equal(fs.readFileSync(mark,'utf8'),String(i));
  else fs.writeFileSync(mark,String(i));
  const port=17540+i;
- const child=spawn(process.env.CLIENT,['--user-data-dir='+dir,'--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--start-in-tray','--disable-gpu','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'],{windowsHide:true,stdio:'ignore'});
- children.push(child);
+ const child=spawn(process.env.CLIENT,['--user-data-dir='+dir,'--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port,'--disable-gpu','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows'],{windowsHide:true,stdio:'ignore'});
+ children.push(child);child.on('exit',(code,sig)=>console.log('client exit',i,code,sig));
  let target;
  for(let n=0;n<60;n++){
    await wait(500);assert.equal(child.exitCode,null);
