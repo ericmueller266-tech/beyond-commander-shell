@@ -4,6 +4,9 @@ module.exports=ui=>{
  let s=fs.readFileSync(file,'utf8');
  if(s.includes('function addSignalDesktop()'))return;
  function swap(a,b){if(!s.includes(a))throw Error('Signal desktop UI anchor '+a);s=s.replace(a,()=>b);}
+ swap("host.classList.toggle('busy', showing);",`host.classList.toggle('busy', showing);
+  host.classList.toggle('signal-embedded',showing && curType==='signalDesktop');`);
+ fs.appendFileSync(path.join(ui,'app.css'),'\nbody .host.signal-embedded{margin:8px 10px 10px 8px;border-radius:18px;min-width:0;min-height:0}\n');
  swap('const KIND = {',`const KIND = {
   signalDesktop:{c:'#3478ef',c2:'#265fc6',soft:'rgba(52,120,239,.12)',label:'信号桌面端'},`);
  swap("if (type === 'signal' && !icon)","if ((type === 'signal'||type==='signalDesktop') && !icon)");
