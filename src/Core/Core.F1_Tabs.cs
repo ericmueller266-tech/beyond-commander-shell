@@ -247,7 +247,7 @@ internal static partial class Core
                 {
                     if (activeTab() == tab && member.epoch == hostLayoutEpoch && !awaitingHostRect && !overlay && !away() && tab.OwnsWindow){
                         checkSize(tab, frame);
-                        if(tab.type==SdType && !sdChanging.Contains(tab.key))keepDocked(tab);
+                        if(tab.mode=="dock" && tab.type==SdType && !sdChanging.Contains(tab.key))keepDocked(tab);
                     }
                 }, 200);
                 if (member.reveal && tab.clipKey == "measuring" && !topMeasureWanted(tab) && topInset(tab)==0) unclip(tab);

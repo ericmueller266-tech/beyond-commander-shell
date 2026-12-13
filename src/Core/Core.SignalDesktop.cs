@@ -15,16 +15,6 @@ internal static partial class Core
     static bool sdCreating;
     [DllImport("user32.dll",EntryPoint="EnableWindow")] static extern bool SdEnable(nint hwnd,bool on);
 
-    [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(nint hwnd,uint key,byte opacity,uint flags);
-    // Use the window region for the complete surface, including the DWM backdrop outside Chromium.
-    // win32.release restores the original extended style on detach.
-    static void SdClipSurface(nint hwnd)
-    {
-        var ex=win32.exstyle(hwnd);
-        if((ex & WS_EX_LAYERED)!=0)return;
-        W.SetExStyle(hwnd,ex|WS_EX_LAYERED);
-        if(!SetLayeredWindowAttributes(hwnd,0,255,2))W.SetExStyle(hwnd,ex);
-    }
     static JsonObject SdProfiles => config.extra["signalDesktopProfiles"] as JsonObject;
     static string SdIdentity(JsonNode a)
     {

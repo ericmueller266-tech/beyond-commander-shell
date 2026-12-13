@@ -149,7 +149,7 @@ internal static partial class Core
                 g.CopyFromScreen(mainWin.Left,mainWin.Top,0,0,shot.Size);
             }
             shot.Save("signal-preview.jpg",System.Drawing.Imaging.ImageFormat.Jpeg);
-            if(!hasRgn(hwnd)||!W.IsWindowVisible(hwnd)||W.GetWindow(hwnd,4)!=hostHwnd)throw new Exception("Expected visible docked Signal");
+            if(!hasRgn(hwnd)||!W.IsWindowVisible(hwnd)||W.GetParent(hwnd)!=hostHwnd)throw new Exception("Expected visible docked Signal");
         }finally{await SdRelease(tab,true);}
         await sleep(900);
         Console.WriteLine($"Released native parent={W.GetParent(hwnd)} visible={W.IsWindowVisible(hwnd)}");
