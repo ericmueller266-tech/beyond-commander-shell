@@ -114,7 +114,7 @@ internal static partial class Core
                 W.ShowWindowAsync(live,W.SW.SHOWNOACTIVATE);
                 continue;
             }
-            if(live==0||W.IsIconic(live)||W.IsHungAppWindow(live)||!W.GetClientRect(live,out var rc)||rc.right<100||rc.bottom<100){
+            if(live==0||!W.IsWindowVisible(live)||W.IsIconic(live)||W.IsHungAppWindow(live)||!W.GetClientRect(live,out var rc)||rc.right<100||rc.bottom<100){
                 stable=0;continue;
             }
             stable=last==live?stable+1:1;
