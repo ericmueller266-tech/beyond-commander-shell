@@ -106,7 +106,14 @@ internal static partial class Core
         for(int i=0;i<36 && current();i++){
             await sleep(300);
             if(!current())return 0;
-            var live=win32.mainWindowOf(pid,false);
+            var live=win32.mainWindowOf(pid,true);
+            // Signal can restore the renderer while its HWND is still hidden.
+            // Only show the verified account's unowned window after the official wake request.
+            if((i==5||i==18)&&live!=0&&W.Pid(live)==pid&&!W.IsHungAppWindow(live)&&
+                (!W.IsWindowVisible(live)||W.IsIconic(live))){
+                W.ShowWindowAsync(live,W.SW.SHOWNOACTIVATE);
+                continue;
+            }
             if(live==0||W.IsIconic(live)||W.IsHungAppWindow(live)||!W.GetClientRect(live,out var rc)||rc.right<100||rc.bottom<100){
                 stable=0;continue;
             }
