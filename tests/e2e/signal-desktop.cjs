@@ -6,10 +6,11 @@ fs.copyFileSync(path.join(src,'signal-desktop.js'),path.join(dir,'bundle-isolate
 fs.writeFileSync(path.join(dir,'bundle-main.js'),'');
 process.argv[2]=dir;
 const {attach,hooks,store}=require('./inject-host.cjs');
-store['gm:translate:chat-tr-all-v3:file://']={bubble:'google',draft:'google',reverse:'off',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
-hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify([[['译文','See you tomorrow']]])).toString('base64')});
+store['gm:translate:chat-tr-all-v3:file://']={bubble:'google',draft:'google',reverse:'google',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+let drafts=0;
+hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(d.url.includes('sl=zh-CN')?(drafts++,[[['Hello','你好']]]):[[['译文','See you tomorrow']]])).toString('base64')});
 fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset="utf-8"><div class="module-message__text module-message__text--incoming">See you tomorrow</div>
-<div data-id="demo-A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div class="ql-editor" contenteditable="true">你好</div><button aria-label="Send">Send</button></div>
+<div data-id="demo-A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div data-testid="CompositionInput"><div class="ql-container"><div class="ql-editor" contenteditable="plaintext-only"><p>你好</p></div></div></div><button aria-label="Send">Send</button></div>
 <script>window.sent=0;document.querySelector('button').onclick=()=>sent++;document.addEventListener('keydown',e=>{if(e.key==='Enter')sent++})</script>`);
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
@@ -28,6 +29,16 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  assert.equal(await page.evaluate(()=>sent),0);
  assert(await run('__sdGate.beat()'));
  await send.click();assert.equal(await page.evaluate(()=>sent),0);
+ await editor.dispatchEvent('keydown',{key:'Enter',keyCode:229,isComposing:true,bubbles:true});
+ assert.equal(drafts,0);
+ await editor.press('Enter');
+ await page.waitForFunction(()=>document.querySelector('.ql-editor').textContent.trim()==='Hello');
+ await page.waitForFunction(()=>!document.querySelector('.ct-busy'),null,{timeout:2500});
+ await page.waitForTimeout(550);
+ await page.locator('#ct-reverse').filter({hasText:'译文'}).waitFor();
+ assert.equal(drafts,1);
+ assert.equal(await page.evaluate(()=>sent),0);
+ await run('__sdGate.beat()');
  await editor.fill('Hello');await send.click();assert.equal(await page.evaluate(()=>sent),1);
  await page.locator('.module-message__text .ct-row').filter({hasText:'译文'}).waitFor();
  assert.equal(await run('__sdGate.thread()'),'signal:demo-A');
@@ -38,10 +49,43 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await rail.locator('[data-bt-action="translate"]').click();
  await page.locator('#bt-dock').waitFor({state:'visible'});
  await rail.locator('[data-bt-action="translate"]').click();
+ const toggle=id=>rail.locator('[data-bt-action="'+id+'"]').click();
+ for(const id of ['replies','listen']){
+   await toggle(id);
+   await page.locator('#bt-dock').waitFor({state:'visible'});
+   assert.match(await page.locator('#bt-dock').innerText(),id==='listen'?/录音/:/回复/);
+   await toggle(id);
+ }
+ await toggle('more');
+ await page.locator('#bt-more-tools').waitFor({state:'visible'});
+ await toggle('more');
+ await toggle('crm');
+ await page.locator('#wa-crm-panel').waitFor({state:'visible'});
+ await toggle('crm');
+ await toggle('translate');
+ const mode=page.getByLabel('回车发送方式');
+ const initial=await mode.inputValue();
+ await mode.selectOption('shortcut');
+ await page.getByLabel('设置翻译快捷键').click();
+ await page.keyboard.press('Alt+t');
+ await toggle('translate');
+ await run('__sdGate.beat()');
+ await editor.fill('你好');
+ await editor.press('Enter');
+ assert.equal(await editor.textContent(),'你好');
+ assert.equal(await page.evaluate(()=>sent),1);
+ await editor.press('Alt+t');
+ await page.waitForFunction(()=>document.querySelector('.ql-editor').textContent.trim()==='Hello');
+ await page.waitForTimeout(550);
+ await toggle('translate');
+ await mode.selectOption(initial);
+ await toggle('translate');
  await page.evaluate(()=>{
    const chat=document.createElement('section');chat.id='signal-chat';
    chat.append(...document.querySelectorAll('.CompositionArea,.module-message__text'));
-   document.body.append(chat);chat.hidden=true;
+   const outer=document.createElement('div');
+   chat.className=outer.className='ConversationPanel';
+   outer.append(chat);document.body.append(outer);chat.hidden=true;
  });
  await rail.waitFor({state:'hidden'});
  assert.equal(await page.evaluate(()=>document.documentElement.classList.contains('bt-railed')),false);
@@ -61,6 +105,9 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await page.evaluate(()=>{document.body.insertAdjacentHTML('beforeend','<div id="test-modal" role="dialog">modal</div>');});
  await editor.press('Escape');
  await page.locator('#test-modal').evaluate(n=>n.remove());
+ await page.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<div id="side" class="ConversationPanel">settings</div>'));
+ await editor.press('Escape');
+ await page.locator('#side').evaluate(n=>n.remove());
  await editor.press('Shift+Escape');
  assert.equal(await page.evaluate(()=>closedChats),0);
  await run('__sdGate.beat()');
@@ -74,7 +121,7 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  assert.equal(await page.locator('#ct-ui').count(),0);
  await page.waitForTimeout(2200);
  assert.equal(await page.locator('#ct-ui').count(),0);
- console.log('PASS Signal desktop rail, translation row, Chinese guard and missing translator');
+ console.log('PASS Signal desktop plaintext-only Enter, reverse, Alt+T, IME, Esc, rail, replies, CRM, recording panel, bubble, Chinese guard and teardown');
  }finally{await b.close();fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
 

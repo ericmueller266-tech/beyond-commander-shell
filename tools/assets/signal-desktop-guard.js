@@ -1,7 +1,7 @@
 // Separate lifetime from the translator. Installed in a private world before the UI.
 (()=>{
  if(globalThis.__sdGate)return;
- const field='.CompositionArea .ql-editor[contenteditable="true"],[data-testid="CompositionInput"] .ql-editor[contenteditable="true"]';
+ const field=':is(.CompositionArea,[data-testid="CompositionInput"]) .ql-editor:is([contenteditable="true"],[contenteditable="plaintext-only"])';
  const block=e=>{e.preventDefault();e.stopImmediatePropagation();};
  const owned=n=>n?.closest?.('[data-tr-owned],#ct-ui,#bt-dock');
  const han=/\p{Script=Han}/u;
@@ -52,7 +52,9 @@
    if(!editor?.getClientRects().length||editor.textContent.trim()||editor.querySelector('img,video,[data-mention]'))return;
    if(document.querySelector('html.bt-dock-open,html[data-bt-crm="open"],#bt-more-tools:not([hidden])'))return;
    const panels='[role=dialog],[role=alertdialog],[aria-modal=true],[role=menu],[role=listbox],dialog[open],.module-confirmation-dialog__overlay,.module-emoji-picker,#lightbox,.module-sticker-picker,.module-sticker-manager__preview-modal__overlay,.module-reaction-viewer,.module-ReactionPicker,.module-contact-modal,.module-modal-host__overlay,.ConversationPanel,.module-conversation-panel,.CompositionArea .module-quote,.CompositionArea .module-attachments,.CompositionArea [class*="Attachment"],.CompositionArea [class*="Recording"]';
-   if([...document.querySelectorAll(panels)].some(n=>n.getClientRects().length))return;
+   // Signal 8.38 wraps the normal conversation in nested ConversationPanels.
+   if([...document.querySelectorAll(panels)].some(n=>n.getClientRects().length&&
+      !(n.matches('.ConversationPanel,.module-conversation-panel')&&n.contains(editor))))return;
    // Local DOM shortcut only. No global keys, chat selection, or send action.
    const close=new KeyboardEvent('keydown',{key:'C',code:'KeyC',ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true});
    if(!document.dispatchEvent(close))block(e);
@@ -65,7 +67,7 @@
    if(!key&&!button&&e.type!=='submit')return;
    const editors=[...document.querySelectorAll('[contenteditable]:not([contenteditable=false]),textarea,[role=textbox],.CompositionArea input[type=text]')].filter(n=>!owned(n)&&n.getClientRects().length&&!n.closest('[role=search]'));
    const input=editors.find(n=>n.matches(field));
-   const inComposer=e.target.closest?.('.CompositionArea,[data-testid="CompositionInput"],[contenteditable="true"]');
+   const inComposer=e.target.closest?.('.CompositionArea,[data-testid="CompositionInput"],[contenteditable="true"],[contenteditable="plaintext-only"]');
    const sendButton=button&&(/send|发送|傳送|送信|enviar/i.test([button.title,button.ariaLabel,button.className,button.textContent].join(' '))||button.closest('.CompositionArea__button-edit'));
    if(key&&e.key===' '&&!button)return;
    if(key&&!inComposer&&!sendButton&&!e.ctrlKey&&!e.metaKey&&e.target.closest?.('input,[role=search]'))return;
@@ -75,7 +77,7 @@
    const pending=globalThis.__sdPending?.()===true;
    if(!ready()||chinese||pending||(unknown&&(key||sendButton||inComposer||e.type==='submit'))||(!input&&(sendButton||e.type==='submit'))){
      if(key&&e.key===' '&&inComposer&&!button)return;
-     if(key&&e.isComposing){e.stopImmediatePropagation();return;}
+     if(key&&(e.isComposing||e.keyCode===229)){e.stopImmediatePropagation();return;}
      if(key&&e.shiftKey&&!e.ctrlKey&&!e.metaKey&&input?.contains(e.target)&&e.key==='Enter'){e.stopImmediatePropagation();return;}
      block(e);
      if(ready()&&chinese&&input?.contains(e.target)&&e.type==='keydown'&&e.key==='Enter'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)globalThis.__sdDraft?.(input);

@@ -125,8 +125,11 @@ internal static partial class Core
                 throw new Exception("Incorrect Signal region after resize");
             var origin=new W.POINT();
             W.ClientToScreen(hostHwnd,ref origin);
-            if(!W.GetWindowRect(hwnd,out var actual)||actual.top<origin.y+physicalRect().y)
-                throw new Exception("Signal overlaps the host title");
+            var viewport=physicalRect();
+            if(!W.GetWindowRect(hwnd,out var actual)||
+                Math.Abs(actual.top+topInset(tab)-origin.y-viewport.y)>1||
+                Math.Abs(actual.bottom-tab.inB-origin.y-viewport.y-viewport.h)>1)
+                throw new Exception("Signal visible region must fill host without gap or title overlap");
             using var shot=new Bitmap(mainWin.Width,mainWin.Height);
             using(var g=Graphics.FromImage(shot)){
                 g.CopyFromScreen(mainWin.Left,mainWin.Top,0,0,shot.Size);
