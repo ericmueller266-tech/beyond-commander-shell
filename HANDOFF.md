@@ -1,3 +1,14 @@
+# 出海指挥舱 67.0.476 交接
+
+[正式构建](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49168854137) · [下载](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/tag/build-476)
+
+- 提交 11e6149，安装包 136204850 字节。公开链接已完整下载，双仓库与本地 SHA-256 一致，值为 825a1c0997f9bd4138832a9625cc45097da66314d7f7a838427905736561f39e。
+- 只调整发布保护和测试，保留原 UI 和授权逻辑。安装包版权字段限长，474 末尾网址截断，475 校验失败未发，476 已核对完整声明和网址。日后改声明时同步更新工作流逐字检查。
+- 正式构建自动运行 tests/pack-cs/Pack.targets 和 tools/pack-js。476 主程序改名 584 个私有静态方法，另处理 34 个 UI 与补丁脚本、91 个 Signal 网页端脚本。保留外部接口和属性。声明不能强制 AI 拒绝，混淆不能阻止解包。源码仓库交接时公开，下载仓库独立。
+- 472、473、474、476 均完成六项检查。476 Windows 混淆测试宿主实际加载 WebView2，验证 IPC、重建及设置截图，另跑安装、升级和兼容检查。本机沙箱原生 WebView2 注入超时，改在 Windows runner 验证。动态壁纸使用有效视频对照通过。没有用真实账号发消息，未覆盖所有客户机环境。
+- 公开下载仓库手动删除 462、465、468、471、474 的安装包附件。最终 API 仅列 474 和 476 两条发布记录，只有 476 有安装包。未改源码仓库历史资产，未添加自动删除规则。
+
+
 # 出海指挥舱 67.0.471 交接
 
 [公开下载](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/tag/build-471) · [全量自检 470](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49158258020) · [正式构建 471](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49159562866)
