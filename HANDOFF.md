@@ -1,3 +1,48 @@
+# 出海指挥舱交接 · 67.0.451
+
+[正式版](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-451) · [全量检查 450](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49086412766) · [正式构建 451](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49113750743)
+
+- 自检 d83642e462feeaad838bbfdbf5c9dda0cc4e9121，正式提交 87bdeba13c19828d19f6fc6c5c00add46ca2f18a。两次构建间仅修改发布说明和测试成功日志。
+- BeyondCommander-Setup.exe 未签名。SHA-256 为 7d7f1ea8111ff9ee2fa6c6a739e70758a62dc83f7d5670dffe9f96b78ca76032。
+- 449 安装器第一页首次读取缺少「欢迎反馈」，450 在 installer/Test-Wizard.ps1 加入最长 5 秒的完整单页文字等待，仍逐条校验。安装使用后可从原入口打开已有账号，无需为本次更新手动迁移资料。
+
+## 本轮排障和后续验证
+
+- 用户在 67.0.444 反馈已有账号绿色状态但内容空白，新账号能显示扫码页。[443 自检](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49075785140) 和 [444 发布](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49076774261) 已通过，但空资料不能代表已登录账号。444 提交为 7f04e04c5850fdfc227b59e685462de0a884464a。
+- 444 的 SdContent 只检查渲染页面中是否有内容，可能跳过托盘唤醒，预览则始终调用 SdWake。446 和 447 的回归测试暴露了原窗口仍隐藏、稳定帧误计的问题。448 起预览和生产共用 SdRestoreWindow。复用账号时通过官方单实例唤醒，必要时恢复该进程的隐藏窗口，连续三次确认可见并核对内容与补丁。仍白屏时查 commander.log 中 signal desktop attach / restored 的 reuse、hidden、content、changed 与切换时间，不清空数据库、不重建账号。网页端桥接仍使用 7790。
+- Windows 测试覆盖官方 Signal 8.20.0 和 8.37.0 升级到 8.38.0。带 [preview] 的 8.20 路径还用同一进程重复唤醒、停靠与释放。测试机 Signal 离线，独立空目录，未扫码、未发送、未上传私人资料。截图从设置导入项目 alpine.jpg。内容顶部仍有约 26 像素浅色带，16 像素裁剪参数不能证明所有外角视觉效果。未改真实客户端的屏幕安全设置。已登录账号、真实自动更新、未来版本须另验。
+- 信号桌面端右侧工具栏只在会话中显示。独立释放后不提供中文拦截。GV 的 Esc 仅尝试当前账号消息入口，不刷新或后退，保护草稿、输入法和弹窗。自动化覆盖模拟页面，未在真实登录会话中验证。保留 WhatsApp 不自动定位及不自动发送的约束。
+- tools/prepare-video-wallpaper.cjs 修改生成的 personalize.js、personalize.css。切换工作区沿用同一视频，窗口隐藏、用电池、减少动画、兼容显示与流畅模式时暂停。背景只在指挥舱露出区域可见。删除壁纸态 .scope 上的完整深色圆圈和隐藏 .arc 的覆盖样式。按当前裁切的 32×32 缩略图主色计算弧线和渐变柔光。视频仅取海报帧，低饱和壁纸会呈灰调，未读组保留提醒色。tests/e2e/video-wallpaper.cjs 验证冷暖换色、同一视频进度、暂停恢复和重载。
+- 仅在 GitHub main 发布正式包。先用 [checks-only] 跑全量检查，全部通过再触发正式构建。只改 Markdown 不触发打包。不要提交本机 payload、用户日志、账号目录、私人壁纸或登录凭据。
+
+# 出海指挥舱交接 · 67.0.429
+
+[正式版](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-429) · [自检 428](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49067909647) · [发布 429](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49068879531)
+
+自检提交 4200729802e073d520fcbfb24bed87ba57311644，发布提交 4df590f4a522e3a734c2c5ffe04426ec68d6e8e0。第 426 次发布按用户要求取消，已将后续 GV 需求合入本版。
+
+## Google Voice 会话退出
+
+- 在已打开的短信会话里按 Esc，指挥舱点击当前账号左侧的「消息」入口。移除原先的浏览器后退和重载逻辑。找不到唯一可用入口时留在原会话。
+- 有草稿、附件预览、弹窗、通话或正在选字时保留原有操作。
+
+## 信号桌面端与网页端共用账号
+
+- 工作台原入口改名为「信号网页端」。点击加号 → 信号桌面端，选择指挥舱已有的账号，或者扫码添加新账号。请先安装官方 Signal Desktop。指挥舱调用本机客户端，不附带或改写 Signal 安装文件。
+- 右侧栏提供翻译、回复、客户、录音和更多工具。嵌入时拦截中文草稿发送，翻译后由用户确认发送。补丁检查未通过时暂停操作或退出嵌入。
+- 在空白输入框按 Esc 关闭当前会话并返回列表。有草稿、正在翻译、选字或使用弹窗时保留原操作。
+- 右键桌面入口可以重新载入补丁、关闭桌面视图并保留网页端，或释放成独立窗口。独立窗口脱离指挥舱后不再提供中文拦截。移除桌面入口会保留网页端账号。
+- 官方更新后尝试重新连接同一账号。若窗口没有自动恢复，可从原入口重新打开。若新版界面不兼容，可先使用信号网页端。请保留原资料目录，避免重复新建账号。
+
+## 后续维护重点
+
+- GV 源文件在 tools/assets/gv-layout.js。保留两阶段按键检查，只匹配当前账号同源、无参数的唯一可见消息导航链接。由页面路由处理 click，阻止浏览器默认导航。不要恢复 history.back 或 location.replace。tests/e2e/gv-layout.cjs 检查切换、错误账号、缺失入口、网页不接管、弹窗和草稿。使用模拟 DOM，未登录用户 GV。
+- 桌面端运行逻辑在 src/Core/Core.SignalDesktop.cs，沿用 SignalPanel 账号目录和端口，连接前检查进程、路径和所属账号。窗口消失后短期尝试重连同一实例。升级若未保留启动参数，需通过原账号入口重开。严禁接管不明实例。独立窗口没有拦截。
+- tools/signal-desktop-bundle.cjs、tools/assets/signal-desktop-guard.js、tools/signal-desktop-ui.cjs 和 Core.R2_Inject.cs 负责适配、发送保护、入口与密钥通知。Esc 在空草稿且没有弹层时调用 Signal 的 Ctrl+Shift+C 关闭会话操作。保留官方客户端，不随包分发 Signal。不可加入自动点开联系人、自动发送或 WhatsApp 未读跳转。
+- tests/e2e/signal-official.cjs 在隔离 Windows runner 上用签名安装程序从 8.20.0、8.37.0 分别覆盖升级到 8.38.0，每条路径两个空资料目录。仅在一次性测试机让客户端离线，避免自动更新提前退出。检查数据库存在、补丁握手、UI、心跳、释放和退出。此测试直接对接官方渲染窗口，不覆盖真实已登录会话、扫码状态、真实收发消息、桌面内嵌与网页桥并行切换或在线自动更新全流程。tests/e2e/signal-desktop.cjs 用模拟 DOM 和模拟翻译响应验证气泡、拦截与 Esc。未来版本需要继续验证。
+- 用户要求 GitHub main 正式版，先 [checks-only] 全量通过再正式发布，更新交接报告，避免额外按钮和提示。
+
+
 # 出海指挥舱交接 · 67.0.413 已正式发布
 
 [正式版](https://github.com/ericmueller266-tech/beyond-commander-shell/releases/tag/build-413) · [完整自检 412](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49057421312) · [正式发布 413](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49058486032)
