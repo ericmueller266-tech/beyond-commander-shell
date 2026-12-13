@@ -138,6 +138,25 @@ internal static partial class Core
         try{
             await sleep(1400);
             await sleep(3100);
+            int wakes=0;
+            tab.signalWake=()=>{
+                wakes++;
+                SdWake(Environment.GetEnvironmentVariable("CLIENT"),Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP"),"test-signal-0"));
+                return Task.CompletedTask;
+            };
+            W.ShowWindow(hwnd,W.SW.HIDE);
+            await SdRecoverTray(tab);
+            await sleep(1100);
+            if(wakes!=1||!W.IsWindowVisible(hwnd)||W.IsIconic(hwnd)||W.GetParent(hwnd)!=hostHwnd)throw new Exception("Active tray recovery failed");
+            if(!SdHideBackground(tab,null))throw new Exception("Background tray guard missing");
+            await sleep(350);
+            W.ShowWindow(hwnd,W.SW.SHOWNA);
+            var region=W.CreateRectRgn(0,0,0,0);
+            try{if(W.GetWindowRgn(hwnd,region)!=1)throw new Exception("Background tray surface not masked");}
+            finally{W.DeleteObject(region);}
+            SdHideBackground(tab,null);
+            await sleep(350);
+            layout();await sleep(1100);
             var h=measureTopH(tab);
             Console.WriteLine($"Frame initial native top {h}, overlay={overlay}, deferred={tab.deferred}");
             if(h>0){tab.topH=h;tab.clipKey="";scheduleLayout();}

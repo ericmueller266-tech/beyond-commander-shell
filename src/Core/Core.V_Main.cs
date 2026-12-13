@@ -78,12 +78,6 @@ internal static partial class Core
             }
         }catch{}
     }
-    static void SdActivateShortcut(){
-        if(!sdLaunchReady||sdLaunch==null||quitting)return;
-        string key=sdLaunch;sdLaunch=null;
-        if(SdProfiles?[key]==null){toast("该信号桌面端已从列表移除。","warn");return;}
-        Js.Fire(SdOpen(key));
-    }
     static bool claimInstance()
     {
         showRequest = new EventWaitHandle(false, EventResetMode.AutoReset, SHOW_EVENT);
@@ -110,6 +104,12 @@ internal static partial class Core
     [DllImport("user32.dll")] static extern bool RegisterHotKey(nint hwnd, int id, uint mods, uint vk);
     [DllImport("user32.dll")] static extern bool UnregisterHotKey(nint hwnd, int id);
     const int HOTKEY_MARK = 1;
+    static void SdActivateShortcut(){
+        if(!sdLaunchReady||sdLaunch==null||quitting)return;
+        string key=sdLaunch;sdLaunch=null;
+        if(SdProfiles?[key]==null){toast("该信号桌面端已从列表移除。","warn");return;}
+        Js.Fire(SdOpen(key));
+    }
 
     // 整台电脑多久没有键盘、鼠标操作（秒）：照 powerMonitor.getSystemIdleTime()
     static double systemIdleSeconds()

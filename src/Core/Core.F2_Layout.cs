@@ -335,7 +335,13 @@ internal static partial class Core
         if (t.lifted) { keepLifted(t); return; }   // R59
         if (t.liftBusy || t.gestureHidden) return;
         if (awaitingHostRect || t.pendingReveal) return;
-        if (t.type is "chrome" or "ads" or "bit" && !t.deferred && !t.parked &&
+        if(t.type==SdType){
+            if(t.signalRecovering||sdChanging.Contains(t.key))return;
+            if(t.wantShown==true&&(!W.IsWindowVisible(t.hwnd)||W.IsIconic(t.hwnd))){
+                Js.Fire(SdRecoverTray(t));return;
+            }
+        }
+        if (t.type is "chrome" or "ads" or "bit" or SdType && !t.deferred && !t.parked &&
             (W.GetParent(t.hwnd) != hostHwnd || (win32.style(t.hwnd) & WS_CHILD) == 0) && readyFor(t))
         {
             try { win32.embed(t.hwnd, hostHwnd, topInset(t)); t.clipKey = ""; t.settled = false; log("embed repaired", t.type, t.hwnd); }

@@ -123,6 +123,48 @@ internal static partial class Core
         }
         return 0;
     }
+    // The tray may show a parked HWND even after ShowWindow(HIDE). Keep its surface
+    // empty until placement installs the selected tab's rounded region again.
+    static void SdMask(Tab t)
+    {
+        if(!t.OwnsWindow||sdChanging.Contains(t.key)||!responsive(t.hwnd,25))return;
+        var region=W.CreateRectRgn(0,0,0,0);
+        if(region==0)return;
+        if(W.SetWindowRgn(t.hwnd,region,false)==0)W.DeleteObject(region);
+        else t.clipKey="";
+    }
+    static bool SdHideBackground(Tab t,Tab selected)
+    {
+        if(t.type!=SdType||t==selected||!t.OwnsWindow||sdChanging.Contains(t.key)||!W.IsWindowVisible(t.hwnd))return false;
+        SdMask(t);
+        t.wantShown=false;
+        W.ShowWindowAsync(t.hwnd,W.SW.HIDE);
+        return true;
+    }
+    static async Task SdRecoverTray(Tab t)
+    {
+        var epoch=selectionEpoch;
+        bool Current()=>!quitting&&!hostGesture&&!overlay&&!themeSyncBusy&&!away()&&!awaitingHostRect&&
+            activeTab()==t&&t.OwnsWindow&&!t.parked&&!t.deferred&&!sdChanging.Contains(t.key)&&selectionEpoch==epoch;
+        if(!Current()||t.signalRecovering)return;
+        t.signalRecovering=true;
+        try{
+            if(t.signalWake!=null&&Now>=t.signalWakeAfter){
+                t.signalWakeAfter=Now+4000;
+                await t.signalWake();
+                await sleep(350);
+            }
+        }catch(Exception e){log("signal tray restore",e.GetType().Name);}
+        finally{
+            t.signalRecovering=false;
+            if(Current()){
+                if(W.IsIconic(t.hwnd))W.ShowWindowAsync(t.hwnd,W.SW.SHOWNOACTIVATE);
+                t.clipKey="";t.settled=false;
+                layout();
+                W.InvalidateRect(t.hwnd,0,false);
+            }else if(t!=activeTab())SdHideBackground(t,activeTab());
+        }
+    }
     static async Task<bool> SdContent(PatchPage page)
     {
         try{return J.IsTrue(J.At(await patchEval(page,"(()=>{const root=document.querySelector('#app-container');return !!root&&root.clientHeight>0&&!!(root.innerText.trim()||[...root.querySelectorAll('button,[contenteditable=true],canvas,video')].some(n=>n.getClientRects().length));})()",1600),"result","value"));}
@@ -204,6 +246,13 @@ internal static partial class Core
             var tab=tabs.Single(t=>t.key==key&&t.hwnd==hwnd);
             tab.signalWebPort=(int)J.N0(row,"webPort");
             tab.signalProfilePort=(int)J.N0(row,"cdpPort");
+            var attached=link;
+            tab.signalWake=async ()=>{
+                if(await Task.Run(()=>SdOwner(row,exe))==tab.windowPid&&tab.OwnsWindow&&SdAlive(key,attached)&&
+                   activeTab()==tab&&!sdChanging.Contains(key)&&!overlay&&!away()&&!themeSyncBusy&&
+                   (!W.IsWindowVisible(tab.hwnd)||W.IsIconic(tab.hwnd)))
+                    SdWake(exe,J.Str(row,"dataDir"));
+            };
             queueUnread(tab);
             Js.Fire(SdWatch(tab,link));
             link=null;
