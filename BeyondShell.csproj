@@ -61,4 +61,25 @@
       </AssemblyAttribute>
     </ItemGroup>
   </Target>
+  <PropertyGroup Condition="'$(CommanderPack)' == 'true'">
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+  </PropertyGroup>
+  <Target Name="PackPrivateMethods" BeforeTargets="CoreCompile" Condition="'$(CommanderPack)' == 'true'">
+    <PropertyGroup>
+      <_PackedDir>$(IntermediateOutputPath)packed</_PackedDir>
+    </PropertyGroup>
+    <MakeDir Directories="$(_PackedDir)" />
+    <WriteLinesToFile File="$(_PackedDir)/sources.txt" Lines="@(Compile->'%(FullPath)')" Overwrite="true" />
+    <WriteLinesToFile File="$(_PackedDir)/refs.txt" Lines="@(ReferencePathWithRefAssemblies->'%(FullPath)')" Overwrite="true" />
+    <WriteLinesToFile File="$(_PackedDir)/defines.txt" Lines="$(DefineConstants)" Overwrite="true" />
+    <Exec Command="dotnet tests/pack-cs/bin/Release/net8.0/Pack.dll &quot;$(_PackedDir)&quot;" />
+    <ReadLinesFromFile File="$(_PackedDir)/outputs.txt">
+      <Output TaskParameter="Lines" ItemName="_PackedSources" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <Compile Remove="@(Compile)" />
+      <Compile Include="@(_PackedSources)" />
+    </ItemGroup>
+  </Target>
 </Project>

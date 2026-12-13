@@ -243,6 +243,20 @@ jobs:
           node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject
           node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject
 
+      - name: Verify production scripts after local variable renaming
+        run: |
+          npm ci --prefix tools/pack-js --ignore-scripts --no-audit --no-fund
+          node tools/pack-js/pack.cjs payload/resources/app
+          node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject
+          node tests/e2e/sites-bubbles.cjs payload/resources/app/patch/inject
+          node tests/e2e/wa-bubble-style.cjs payload/resources/app/patch/inject
+          node tests/e2e/gv-layout.cjs payload/resources/app/patch/inject
+          node tests/e2e/draft-shortcut.cjs payload/resources/app/patch/inject
+          node tests/e2e/ai-keys.cjs payload/resources/app/ui
+          node tests/e2e/settings-layout.cjs payload/resources/app/ui
+          node tests/e2e/personalization.cjs payload/resources/app/ui
+          node tests/e2e/host-loading.cjs payload/resources/app/ui
+
   # 精简版 FFmpeg（Signal 网页桥转 GIF / MP4、裁剪片段）：在 Linux 上交叉编译成 Windows 程序，编过的按配置缓存起来
   ffmpeg:
     runs-on: ubuntu-latest
@@ -389,6 +403,10 @@ jobs:
         shell: powershell
         run: ./tests/bridge-upgrade-accounts.ps1
 
+      - name: Prepare release scripts before recording UI hashes
+        run: npm ci --prefix tools/pack-js --ignore-scripts --no-audit --no-fund
+      - run: node tools/pack-js/pack.cjs payload/resources/app
+      - run: dotnet build tests/pack-cs/Pack.csproj -c Release
       # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET。
       # ReadyToRun：编译时就把代码翻成机器码，第一次点某个功能时不用现场编译（第一次右键、第一次打开某个弹窗不再顿一下）
       - name: Publish
@@ -400,6 +418,7 @@ jobs:
           -p:PublishSingleFile=true
           -p:IncludeNativeLibrariesForSelfExtract=true
           -p:PublishReadyToRun=true
+          -p:CommanderPack=true
           -p:InformationalVersion=67.0.${{ github.run_number }}
           -o publish
 
@@ -434,7 +453,7 @@ jobs:
           foreach ($name in $legacy) { $p = Join-Path stage/resources/app $name; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force } }
           # 手动双击用的旧入口（设置面板里已经能换图标；它还是「隐藏 + 绕过执行策略」的老写法）
           Remove-Item -LiteralPath 'stage/Signal-web/自定义桌面图标.cmd' -Force -ErrorAction SilentlyContinue
-          ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web
+          ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web -PackScripts
           ./tests/signal-startup.ps1 stage/Signal-web/SignalPanel.ps1
           ./tests/signal-independent.ps1 stage/Signal-web/SignalPanel.ps1
           powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/signal-node-repair.ps1 stage/Signal-web
@@ -498,6 +517,9 @@ jobs:
           }
           if (-not $ok) { throw 'ISCC failed' }
           Get-Item out/BeyondCommander-Setup.exe | Format-List Name, Length
+          foreach ($file in 'out/BeyondCommander-Setup.exe','publish/BeyondShell.exe') {
+            if ((Get-Item $file).VersionInfo.LegalCopyright -notlike '*超越3*未经授权*') { throw "Missing copyright metadata on $file" }
+          }
           Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256 | Format-List
           (Get-FileHash out/BeyondCommander-Setup.exe -Algorithm SHA256).Hash | Set-Content out/installer-sha256.txt
           $signature = Get-AuthenticodeSignature out/BeyondCommander-Setup.exe

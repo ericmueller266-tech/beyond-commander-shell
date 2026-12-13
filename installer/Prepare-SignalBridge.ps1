@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$BundleDirectory)
+param([Parameter(Mandatory)][string]$BundleDirectory, [switch]$PackScripts)
 $ErrorActionPreference = 'Stop'
 $directory = (Resolve-Path -LiteralPath $BundleDirectory).Path
 & (Join-Path $PSScriptRoot 'Update-SignalTrayTiming.ps1') -PanelPath (Join-Path $directory 'SignalPanel.ps1')
@@ -66,6 +66,13 @@ try {
         }
         node --test test/attachment-writer.test.mjs test/message-window.test.mjs test/chat-time-media30.test.mjs test/workspace-media29.test.mjs test/translation-failures.test.mjs test/translation-accuracy.test.mjs test/hymt-media34.test.mjs test/translation-deadline.test.mjs test/message-kinds-media44.test.mjs test/native-compat.test.mjs test/read-quotes.test.mjs test/adult-gif-search-media44.test.mjs test/adult-gif-sources-r6.test.mjs test/adult-gif-service.test.mjs test/chat-split.test.mjs
         if ($LASTEXITCODE) { throw 'Signal attachment / translation / message regression tests failed' }
+        if ($PackScripts) {
+            node (Join-Path $PSScriptRoot '../tools/pack-js/pack.cjs') $app --signal
+            if ($LASTEXITCODE) { throw 'Signal script packing failed' }
+            # Run modules again after renaming. Source-format assertions run above on the original scripts.
+            node --test test/attachment-writer.test.mjs test/message-window.test.mjs test/translation-accuracy.test.mjs test/hymt-media34.test.mjs test/translation-deadline.test.mjs test/native-compat.test.mjs test/read-quotes.test.mjs test/adult-gif-search-media44.test.mjs test/adult-gif-service.test.mjs test/chat-split.test.mjs
+            if ($LASTEXITCODE) { throw 'Packed Signal regression tests failed' }
+        }
         # 测试跑完以后，去掉运行时用不到的东西：原作者的修复说明 / 对照文档 / 补丁文件、测试、开发用的小脚本（指挥舱和网页桥都不读）
         $devOnly = @('test','README.md','scripts/reboot.mjs','scripts/reboot.sh','scripts/gen-emoji-map.mjs') +
             @(Get-ChildItem -LiteralPath $app -File | Where-Object { $_.Extension -in '.md','.diff','.txt' -or $_.Name -eq '官方源码核验.json' } | ForEach-Object { $_.Name })
