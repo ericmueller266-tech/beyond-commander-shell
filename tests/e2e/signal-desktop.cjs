@@ -180,7 +180,7 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  assert.equal(await page.locator('#ct-ui').count(),0);
  await page.waitForTimeout(2200);
  assert.equal(await page.locator('#ct-ui').count(),0);
- console.log('PASS Signal desktop plaintext-only Enter, reverse, Alt+T, IME, Esc, rail, replies, CRM, recording panel, bubble, Chinese guard and teardown');
+ console.log('PASS Signal desktop plaintext-only Enter, reverse, Alt+T, IME, Esc, rail, replies, CRM, recording panel, bubble, Chinese guard, tray companion tools, hover preview, history actions, pinning and teardown');
  }finally{await b.close();fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});
 
