@@ -77,3 +77,4 @@ if ($killed -or !$runtimeRow -or $runtimeRow.signalPid -ne 71 -or $runtimeRow.br
 $null=Start-DesktopAccount $a
 if ($launches -ne 2) {throw 'Did not reuse native client after web failure'}
 'PASS native startup without Node or web, port conflicts, proxy restore, concurrent requests, failed bridge ownership and reuse'
+# Production baseline verified by Windows build 464 on GitHub Actions.
