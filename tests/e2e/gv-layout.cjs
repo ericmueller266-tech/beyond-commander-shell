@@ -94,6 +94,21 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  assert.equal(await page.locator('gv-message-entry textarea').inputValue(),'');
  const editor=page.locator('gv-message-entry textarea');
  const conversation=page.url();
+ let navigations=0;
+ page.on('request',r=>{if(r.isNavigationRequest())navigations++;});
+ await page.evaluate(()=>{
+   window.gvClicks=[];
+   document.body.insertAdjacentHTML('afterbegin','<mat-nav-list><a class="navListItem" href="/u/2/messages">Other account</a><a class="navListItem" href="/u/0/voicemail">Voicemail</a><a class="navListItem" hidden href="/u/0/messages">Hidden</a></mat-nav-list>');
+   document.querySelector('mat-nav-list').onclick=e=>gvClicks.push(e.target.getAttribute('href'));
+ });
+ await editor.press('Escape');
+ await page.waitForTimeout(150);
+ assert.equal(page.url(),conversation);
+ await page.evaluate(()=>{
+   const menu=document.querySelector('mat-nav-list');
+   menu.insertAdjacentHTML('beforeend','<a id="gv-msg" class="navListItem" href="/u/0/messages">消息</a>');
+   document.querySelector('#gv-msg').onclick=e=>{if(!e.defaultPrevented)history.pushState({},'',e.currentTarget.href);};
+ });
  await editor.fill('unsent');await editor.press('Escape');
  assert.equal(await editor.inputValue(),'unsent');assert.equal(page.url(),conversation);
  await editor.fill('');
@@ -108,6 +123,16 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  await page.evaluate(()=>history.pushState({},'', '/u/0/messages?itemId=again'));
  await editor.press('Escape');
  await page.waitForURL('https://voice.google.com/u/0/messages',{timeout:5000});
+ assert.deepEqual(await page.evaluate(()=>gvClicks),['/u/0/messages','/u/0/messages']);
+ await page.evaluate(()=>{
+   history.pushState({},'', '/u/0/messages?itemId=unhandled');
+   document.querySelector('#gv-msg').onclick=null;
+ });
+ await editor.press('Escape');await page.waitForTimeout(180);
+ assert(page.url().endsWith('itemId=unhandled'));
+ assert.equal(navigations,0);
+ assert.equal(await page.evaluate(()=>gvClicks.length),3);
  assert.deepEqual(errors,[]);
+ console.log('PASS GV Escape clicks only the active account Messages link without document navigation');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

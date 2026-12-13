@@ -109,11 +109,19 @@
  window.addEventListener('keydown',e=>{
    const c=candidate;candidate=null;
    if(!c||c.event!==e||e.defaultPrevented||c.href!==location.href||!c.entry.isConnected||c.entry.value||blocked())return;
-   const target=new URL(c.href);target.searchParams.delete('itemId');
-   const nav=window.navigation,idx=nav?.currentEntry?.index;
+   const accountPath=location.pathname.replace(/\/$/,'');
+   const links=[...document.querySelectorAll('mat-nav-list a[href],.navListItemWrapper a.navListItem[href],nav a.navListItem[href]')].filter(n=>{
+     if(!visible(n)||n.closest('[hidden],[inert],[aria-disabled="true"],[aria-hidden="true"]')||n.hasAttribute('download')||(n.target&&n.target!=='_self'))return false;
+     const u=new URL(n.href);
+     return u.origin===location.origin&&u.pathname.replace(/\/$/,'')===accountPath&&!u.search&&!u.hash;
+   });
+   if(links.length!==1)return;
+   const link=links[0];
    e.preventDefault();
-   if(idx>0&&nav.entries()[idx-1]?.url===target.href)history.back();
-   else location.replace(target.href);
+   // Let GV handle the click first. Suppress the browser's default document navigation.
+   const cancelFallback=event=>{if(event.target===link)event.preventDefault();};
+   window.addEventListener('click',cancelFallback);
+   try{link.click();}finally{window.removeEventListener('click',cancelFallback);}
  });
  document.addEventListener('visibilitychange',sync);
  window.addEventListener('pageshow',sync);
