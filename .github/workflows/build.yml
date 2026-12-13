@@ -42,7 +42,7 @@ jobs:
           $base='https://updates.signal.org/desktop/'
           $meta=(Invoke-WebRequest ($base+'latest.yml')).Content
           if($meta -is [byte[]]){$meta=[Text.Encoding]::UTF8.GetString($meta)}
-          if($meta -notmatch '(signal-desktop-win[-a-z0-9.]+\.exe)'){Write-Host $meta.Substring(0,[Math]::Min(640,$meta.Length));throw "missing Signal path"}
+          if($meta -notmatch '(signal-desktop-win-(?:x64-)?[0-9.]+\.exe)'){Write-Host $meta.Substring(0,[Math]::Min(640,$meta.Length));throw "missing Signal path"}
           $name=$Matches[1]
           Write-Host $name
           Invoke-WebRequest ($base+$name) -OutFile setup.exe
