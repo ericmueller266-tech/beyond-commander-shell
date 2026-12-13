@@ -11,9 +11,42 @@ function section(s,a,b,value){
 exports.patch=s=>{
   s=section(s,"make('b', '文字外观（对照译文）', appearance);","    function needsProviderSetup",`btDesign.panel(appearance,()=>{appearance.remove();appearance=null});
     }
+    function waPaintHost(el,row){
+      // A WhatsApp message may have many transparent wrappers and a square tail corner.
+      const message=el.closest('.message-in,.message-out')||el.closest('[data-testid="msg-container"]');
+      if(!message||!message.contains(row))return null;
+      const bounds=message.getBoundingClientRect();
+      let fallback=null;
+      for(let n=el.parentElement;n&&message.contains(n);n=n.parentElement){
+        if(!n.contains(row))continue;
+        if(n.matches('[role=log],main,#main,[role=main]')||n.querySelectorAll('.ct-row').length>1)break;
+        const r=n.getBoundingClientRect();
+        const cs=getComputedStyle(n);
+        if(!r.width||!r.height||cs.display==='contents')continue;
+        const marked=n.matches('[data-testid="msg-container"],._amk4,._amk6,[data-bt-paint]');
+        const filled=s=>s.backgroundImage!=='none'||(s.backgroundColor!=='transparent'&&!/,[ ]*0[ ]*\\)$/.test(s.backgroundColor));
+        const painted=filled(cs)||filled(getComputedStyle(n,'::before'));
+        if(painted&&(marked||n!==message||paintedBubble(n)))return n;
+        if(marked&&!fallback)fallback=n;
+        if(!fallback&&n!==message&&r.width<bounds.width*.97&&n.querySelector('[data-pre-plain-text]'))fallback=n;
+        if(n===message)break;
+      }
+      return fallback;
+    }
     function decorateBubble(el,row,actions,incoming){
       let bubble=el.closest('.module-message__container,gv-message-item .subject-content-container.bubble');
-      if(!bubble){
+      if(WA){
+        bubble=waPaintHost(el,row);
+        if(bubble){
+          const msg=el.closest('.message-in,.message-out');
+          if(msg)incoming=msg.classList.contains('message-in');
+          bubble.dataset.btWa='1';
+          el.dataset.btOriginal='1';
+          const meta=bubble.querySelector('[data-testid="msg-meta"],[data-testid="message-time"]');
+          if(meta&&!meta.contains(row)&&!row.contains(meta))meta.dataset.btClock='1';
+        }
+      }
+      if(!bubble&&!WA){
         for(let n=el,level=0;n&&level<6&&n!==document.body;n=n.parentElement,level++){
           if(n.matches('[role=main],[role=log],main,section')||n.querySelectorAll('.ct-row').length>1)break;
           if(paintedBubble(n)&&n.contains(row)){bubble=n;break}
