@@ -5,10 +5,21 @@
   async function appendRow(asset,paint){
     const img=await atlasOf(asset),rows=img.height/H;
     if(img.width!==W*8||!Number.isInteger(rows))throw Error('桌宠图集无效。');
-    if(rows>=16)throw Error('这只桌宠的图集已经有 16 行动作，不能再加了。');
-    const atlas=canvas(W*8,H*(rows+1)),g=atlas.getContext('2d');g.drawImage(img,0,0);
-    for(let col=0;col<8;col++){g.save();g.beginPath();g.rect(col*W,rows*H,W,H);g.clip();paint(g,col,col*W,rows*H);g.restore();}
-    return {png:atlas.toDataURL('image/png'),rows:rows+1,row:rows};
+    const row=asset.replaceRow??rows;
+    if(!Number.isInteger(row)||row<9||row>rows||row>=16)throw Error('请选择可替换的动作。');
+    const count=Math.max(rows,row+1),atlas=canvas(W*8,H*count),g=atlas.getContext('2d');g.drawImage(img,0,0);
+    g.clearRect(0,row*H,W*8,H);
+    for(let col=0;col<8;col++){g.save();g.beginPath();g.rect(col*W,row*H,W,H);g.clip();paint(g,col,col*W,row*H);g.restore();}
+    return {png:atlas.toDataURL('image/png'),rows:count,row};
+  }
+  async function removeMotion(asset,row){
+    const img=await atlasOf(asset),rows=img.height/H;
+    if(img.width!==W*8||rows!==asset.rows||!Number.isInteger(row)||row<9||row>=rows)throw Error('图集或动作无效。');
+    const atlas=canvas(W*8,H*(rows-1)),g=atlas.getContext('2d');
+    g.drawImage(img,0,0);
+    g.clearRect(0,row*H,W*8,H*rows);
+    if(row+1<rows)g.drawImage(img,0,(row+1)*H,W*8,(rows-row-1)*H,0,row*H,W*8,(rows-row-1)*H);
+    return {png:atlas.toDataURL('image/png'),rows:rows-1};
   }
   async function addMotion(asset,kind){
     if(!Object.hasOwn(MOTIONS,kind))throw Error('未知的动作模板。');

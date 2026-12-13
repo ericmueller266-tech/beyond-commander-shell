@@ -157,6 +157,24 @@ const ui=path.resolve(process.argv[2]);
     assert(imported.actions.some(a=>a.label==='抱着爱心转圈' && a.row===13));
     const made=await page.locator('.pet-menu-row').evaluateAll(list=>list.slice(-2).map(r=>[r.querySelector('input').value,r.querySelector('select').value,r.querySelectorAll('select option').length]));
     assert.deepEqual(made,[['转圈','12',14],['抱着爱心转圈','13',14]],'new rows 13 and 14 picked for the new actions');
+    const target=page.getByLabel('图集动作位置'),create=page.getByRole('button',{name:'用模板做新动作'});
+    for(const value of ['14','15']){
+      await create.click();await target.locator('option[value="'+value+'"]').waitFor({state:'attached'});
+    }
+    assert(await create.isDisabled());
+    await target.selectOption('14');
+    await page.getByLabel('动作模板').selectOption('spin');
+    await page.getByRole('button',{name:'用模板替换'}).click();await page.getByText(/已替换第 15 行动作/).waitFor();
+    assert.equal(await target.locator('option').count(),8);
+    await page.getByLabel('待机',{exact:true}).selectOption('15');
+    for(const expected of ['14','']){
+      await target.selectOption('14');
+      await page.getByRole('button',{name:'删除动作',exact:true}).click();
+      await page.getByRole('button',{name:'确认删除第 15 行'}).click();
+      await until(page,()=>document.querySelector('[aria-label="图集动作位置"]').value==='');
+      assert.equal(await page.getByLabel('待机',{exact:true}).inputValue(),expected);
+    }
+    assert(await create.isEnabled());
     for(let i=0;i<2;i++)await page.locator('.pet-menu-row').last().getByRole('button',{name:'删除'}).click();
     await page.getByRole('button',{name:'添加菜单项'}).click();
     await page.locator('.pet-menu-row').nth(3).locator('input').first().fill('转个圈');

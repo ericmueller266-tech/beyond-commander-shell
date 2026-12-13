@@ -90,7 +90,7 @@ const EDITOR = `
             el('p',{class:'muted',text:'内置桌宠先复制成自己的，就能加新动作、改名字和台词、排菜单顺序。'}),el('div',{class:'appearance-actions'},copy));
         }
         const rowsNow=()=>Math.max(9,Math.min(16,selectedAsset.rows||9)),rows=rowsNow();
-        const behavior=asset.behavior||{actions:[],menu:[]};
+        const behavior=structuredClone(asset.behavior)||{actions:[],menu:[]};
         const byId=new Map((behavior.actions||[]).map(a=>[a.id,a]));
         let order=(behavior.menu||[]).filter(id=>id!=='-');
         if(!order.length)order=['pat','feed','play','rest',...(behavior.actions||[]).filter(a=>!BUILT_IN_LABELS[a.id]).map(a=>a.id)];
@@ -284,7 +284,7 @@ const EDITOR = `
           const line=el('input',{type:'text',maxlength:40,value:(e.say||[])[0]||'',placeholder:BUILT_IN_LABELS[e.id]?'说的话（不填用默认）':'说的话（可不填）','aria-label':'说的话',oninput:ev=>{e.say=ev.target.value.trim()?[ev.target.value.trim()]:[];commit();}});
           const move=(d)=>{const j=i+d;if(j<0||j>=entries.length)return;[entries[i],entries[j]]=[entries[j],entries[i]];commit(true);};
           const up=btn('↑',()=>move(-1)),down=btn('↓',()=>move(1)),drop=btn('删除',()=>{entries.splice(i,1);commit(true);});
-          up.disabled=i===0;down.disabled=i===entries.length-1;up.title='上移';down.title='下移';
+          drop.title='仅移除菜单项，图集动作保留';up.disabled=i===0;down.disabled=i===entries.length-1;up.title='上移';down.title='下移';
           return el('div',{class:'pet-menu-row'},name,motion,line,el('span',{class:'pet-menu-move'},up,down,drop));
         }));
         const newId=()=>'a'+Math.random().toString(36).slice(2,10);
@@ -306,18 +306,64 @@ const EDITOR = `
         const clicker=label('左键点击',clickSel);
         const add=btn('添加菜单项',()=>{entries.push({id:newId(),label:'新动作',row:3,seconds:1.5});commit(true);});
         // 做新动作：模板（免费、马上出来）或 AI 画（用自己的 OpenAI 密钥）。做好的动作接到图集后面，自动加进右键菜单
-        async function grow(make,label,controls){
-          controls.forEach(c=>c.disabled=true);save.disabled=true;
+        const full=rows>=16;
+        const target=el('select',{'aria-label':'图集动作位置'},el('option',{value:'',text:full?'已满，请选择旧动作':'追加新动作'}),
+          ...Array.from({length:rows-9},(_,i)=>{
+            const row=i+9,name=entries.filter(e=>e.row===row).map(e=>e.label||BUILT_IN_LABELS[e.id]).join('、');
+            return el('option',{value:String(row),text:'第 '+(row+1)+' 行 · '+(name||'未加入菜单')});
+          }));
+        const status=el('p',{class:'muted'});
+        let busy=false,confirmed='';
+        const remove=btn('删除动作',()=>run(null,''));
+        function refresh(){
+          confirmed='';remove.textContent='删除动作';
+          const chosen=!!target.value;
+          fromTemplate.textContent=chosen?'用模板替换':'用模板做新动作';fromAi.textContent=chosen?'AI 替换动作':'AI 画动作';
+          remove.disabled=!chosen;
+          fromTemplate.disabled=fromAi.disabled=full&&!chosen;
+          status.textContent=chosen?'制作将替换该行动画，保留绑定。删除会移除关联的自定义菜单，相关设置恢复默认。'+(Number(target.value)<11?'第 10、11 行可能用于视线跟随。':''):'图集 '+rows+' / 16 行。'+(full?'选择旧动作即可替换或删除。':'');
+        }
+        target.onchange=refresh;
+        async function run(make,name){
+          if(busy||!target.isConnected||selectedAsset?.id!==asset.id)return;
+          const row=target.value?Number(target.value):null;
+          if(row===null&&(full||!make))return;
+          if(!make&&confirmed!==target.value){
+            confirmed=target.value;remove.textContent='确认删除第 '+(row+1)+' 行';return;
+          }
+          if(make&&entries.length>=24&&!entries.some(e=>e.row===row)){
+            feedback.textContent='菜单已满，请先移除一个菜单项。';return;
+          }
+          const source=selectedAsset;
+          busy=true;save.disabled=true;target.disabled=remove.disabled=fromTemplate.disabled=fromAi.disabled=true;
           try{
-            const res=await make();
-            selectedAsset={...selectedAsset,png:res.png,rows:res.rows};
-            entries.push({id:newId(),label:label.slice(0,16),row:res.row,seconds:2});commit(true);
-            feedback.textContent='新动作「'+label.slice(0,16)+'」已加进右键菜单，保存后生效。';
+            const res=make?await make({...source,replaceRow:row}):await PetLibrary.removeMotion(source,row);
+            if(!target.isConnected||selectedAsset?.id!==source.id||selectedAsset.png!==source.png)return;
+            if(!make){
+              const shift=(obj,key)=>{
+                if(obj[key]===row)delete obj[key];else if(obj[key]>row)obj[key]--;
+              };
+              for(let i=entries.length-1;i>=0;i--){
+                const e=entries[i];
+                if(e.row===row&&!BUILT_IN_LABELS[e.id])entries.splice(i,1);
+                else shift(e,'row');
+              }
+              for(const item of [behavior,...(behavior.stages||[])]){
+                shift(item,'idle');shift(item,'drag');
+                if(item.click&&!BUILT_IN_LABELS[item.click]&&!entries.some(e=>e.id===item.click))delete item.click;
+              }
+            }else{
+              const bound=entries.filter(e=>e.row===res.row);
+              if(!bound.length)entries.push({id:newId(),label:name.slice(0,16),row:res.row,seconds:2});
+              else if(bound.length===1&&!BUILT_IN_LABELS[bound[0].id])bound[0].label=name.slice(0,16);
+            }
+            selectedAsset={...selectedAsset,png:res.png,rows:res.rows};commit(true);
+            feedback.textContent=(!make?'已腾出一行动作空间':row===null?'新动作「'+name.slice(0,16)+'」已加进右键菜单':'已替换第 '+(row+1)+' 行动作')+'，保存后生效。';
           }catch(e){feedback.textContent='没做成：'+e.message;}
-          finally{controls.forEach(c=>c.disabled=false);save.disabled=false;}
+          finally{busy=false;save.disabled=false;target.disabled=false;refresh();}
         }
         const kinds=el('select',{'aria-label':'动作模板'},...Object.entries(PetLibrary.motions).map(([k,v])=>el('option',{value:k,text:v})));
-        const fromTemplate=btn('用模板做新动作',()=>grow(()=>PetLibrary.addMotion(selectedAsset,kinds.value),PetLibrary.motions[kinds.value],[fromTemplate,kinds]));
+        const fromTemplate=btn('用模板做新动作',()=>run(a=>PetLibrary.addMotion(a,kinds.value),PetLibrary.motions[kinds.value]));
         const wish=el('input',{type:'text',maxlength:60,placeholder:'例如，展开翅膀绕屏飞行','aria-label':'AI 动作描述'});
         // 密钥：用指挥舱首页「AI 密钥」里保存的 OpenAI 密钥；没有就在这里填一次，自动存进去，以后不用再填
         const aiKey=savedOpenAi?null:el('input',{type:'password',autocomplete:'off',placeholder:'OpenAI API 密钥','aria-label':'AI 动作密钥'});
@@ -330,19 +376,20 @@ const EDITOR = `
             if(!await rememberOpenAi(key))return;
           }
           feedback.textContent='AI 正在画 8 帧动作，可能要一两分钟，按你的 API 账号计费…';
-          grow(()=>PetLibrary.addAiMotion(selectedAsset,text,service,model),text||'新动作',[fromAi,wish,...(aiKey?[aiKey]:[])]);
+          await run(a=>PetLibrary.addAiMotion(a,text,service,model),text||'新动作');
         },'primary');
-        const full=rowsNow()>=16;if(full){fromTemplate.disabled=fromAi.disabled=true;}
+        refresh();
         const makers=el('div',{class:'pet-menu-make'},
+          el('div',{class:'appearance-actions'},el('b',{text:'图集动作'}),target,remove),status,
           el('div',{class:'appearance-actions'},el('b',{text:'做新动作'}),kinds,fromTemplate),
           el('div',{class:'appearance-actions'},el('b',{text:'AI 画动作'}),wish,aiKey,fromAi),
-          el('p',{class:'muted',text:full?'图集已经有 16 行动作，不能再加新的了。':'动作名含「绕屏」或「喷火」可触发特效。待机图会发给所选服务，按账号计费。'},!full&&savedOpenAi?el('span',{class:'pet-saved-key',hidden:!!activeImage,text:'使用指挥舱里保存的 OpenAI 密钥（'+savedOpenAi.mask+'）。'}):null));
+          el('p',{class:'muted',text:'动作名含「绕屏」或「喷火」可触发特效。待机图会发给所选服务，按账号计费。'},savedOpenAi?el('span',{class:'pet-saved-key',hidden:!!activeImage,text:'使用指挥舱里保存的 OpenAI 密钥（'+savedOpenAi.mask+'）。'}):null));
         const hidden=Object.keys(BUILT_IN_LABELS).filter(id=>!entries.some(e=>e.id===id));
         const restore=hidden.length?btn('加回内置动作',()=>{for(const id of hidden)entries.push({id});commit(true);}):null;
         return el('details',{class:'pet-ai pet-menu',open:true},el('summary',{text:'右键菜单和动作'}),
           el('p',{class:'muted',text:'关闭漫游时，桌宠会留在你放置的位置。'}),
           clicker,preset('idle','待机'),preset('drag','拖动'),label('空闲时全屏漫游',roam),
-          growth,el('h4',{text:'右键菜单'}),el('p',{class:'muted',text:'依次设置菜单名称、对应动作和台词。台词留空时使用默认内容。'}),list,el('div',{class:'appearance-actions'},add,restore),makers);
+          growth,el('h4',{text:'右键菜单'}),el('p',{class:'muted',text:'这里删除的是菜单项。要腾出空间，请在下方「图集动作」中删除对应行。'}),list,el('div',{class:'appearance-actions'},add,restore),makers);
       }
 `;
 
@@ -355,7 +402,7 @@ module.exports = function preparePetActions(ui) {
     ["      return skin(meta.displayName||meta.id,atlas);",
      "      const behavior=cleanBehavior(meta,rows);\n      return {...skin(meta.displayName||meta.id,atlas),rows,...(behavior?{behavior}:{})};", 'pack behavior'],
     ["    if(!key.trim())throw Error('请输入自己的 OpenAI API 密钥。');\n", "    // 密钥可以不填：主程序用首页「AI 密钥」里保存的 OpenAI 密钥\n", 'portrait key optional'],
-    ["  return {photo,portrait,builtin,breeds,pack,get,commit,list};", "  return {photo,portrait,builtin,breeds,pack,get,commit,list,cleanBehavior,motions:MOTIONS,addMotion,addAiMotion};", 'export'],
+    ["  return {photo,portrait,builtin,breeds,pack,get,commit,list};", "  return {photo,portrait,builtin,breeds,pack,get,commit,list,cleanBehavior,motions:MOTIONS,removeMotion,addMotion,addAiMotion};", 'export'],
   ]);
   edit(path.join(ui, 'personalize.js'), [
     ["        const key=JSON.stringify([p.pet,p.name,p.size,p.left,id,quiet]);",
