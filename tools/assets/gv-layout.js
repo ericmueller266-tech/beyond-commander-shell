@@ -88,6 +88,33 @@
    current={view,left,right,grip,resize,dispose(){ro.disconnect();cancelAnimationFrame(frame);reset();grip.remove();}};
    resize();
  }
+ // Only a physical unmodified Escape in the open SMS conversation may leave it.
+ const visible=n=>!!n.getClientRects().length&&getComputedStyle(n).visibility==='visible';
+ const overlay='dialog[open],[role="dialog"],[role="menu"],[role="listbox"],.cdk-overlay-pane,.cdk-overlay-backdrop,[data-crm-overlay],.ct-panel:not([hidden]),#bt-dock:not([hidden]),gv-active-call,gv-ongoing-call,gv-emoji-picker,gv-attachment-preview';
+ const blocked=()=>document.fullscreenElement||document.hidden||Array.from(document.querySelectorAll(overlay)).some(visible);
+ let candidate=null;
+ window.addEventListener('keydown',e=>{
+   candidate=null;
+   if(e.key!=='Escape'||!e.isTrusted||e.isComposing||e.keyCode===229||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.defaultPrevented)return;
+   const url=new URL(location.href);
+   if(!/^\/u\/\d+\/messages\/?$/.test(url.pathname)||!url.searchParams.get('itemId')||blocked())return;
+   const entry=document.querySelector('gv-message-entry textarea');
+   if(!entry||!visible(entry)||entry.value||entry.disabled||entry.readOnly)return;
+   if(e.target!==document.body&&e.target!==document.documentElement&&e.target!==entry&&!e.target.closest?.('gv-message-list'))return;
+   if(e.target.closest?.('[data-tr-owned],button,a,[contenteditable=true]'))return;
+   if(document.querySelector('gv-message-entry input[type=file]')?.files?.length||
+      Array.from(document.querySelectorAll('gv-message-entry :is(img:not(.emoji),video,[class*="attachment-preview" i],[class*="media-preview" i],gv-message-attachment)')).some(visible))return;
+   candidate={event:e,entry,href:url.href};
+ },true);
+ window.addEventListener('keydown',e=>{
+   const c=candidate;candidate=null;
+   if(!c||c.event!==e||e.defaultPrevented||c.href!==location.href||!c.entry.isConnected||c.entry.value||blocked())return;
+   const target=new URL(c.href);target.searchParams.delete('itemId');
+   const nav=window.navigation,idx=nav?.currentEntry?.index;
+   e.preventDefault();
+   if(idx>0&&nav.entries()[idx-1]?.url===target.href)history.back();
+   else location.replace(target.href);
+ });
  document.addEventListener('visibilitychange',sync);
  window.addEventListener('pageshow',sync);
  setInterval(sync,1200);sync();

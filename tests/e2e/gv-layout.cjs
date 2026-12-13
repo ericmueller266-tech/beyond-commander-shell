@@ -92,6 +92,22 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  await grip.dblclick();
  assert.equal(await width('.threads'),300);
  assert.equal(await page.locator('gv-message-entry textarea').inputValue(),'');
+ const editor=page.locator('gv-message-entry textarea');
+ const conversation=page.url();
+ await editor.fill('unsent');await editor.press('Escape');
+ assert.equal(await editor.inputValue(),'unsent');assert.equal(page.url(),conversation);
+ await editor.fill('');
+ await page.evaluate(()=>{const d=document.createElement('dialog');d.textContent='preview';document.body.append(d);d.showModal();});
+ await page.keyboard.press('Escape');
+ await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
+ assert.equal(page.url(),conversation);
+ await editor.press('Shift+Escape');assert.equal(page.url(),conversation);
+ await editor.press('Escape');
+ await page.waitForURL('https://voice.google.com/u/0/messages',{timeout:5000});
+ await grip.waitFor({state:'visible',timeout:5000});
+ await page.evaluate(()=>history.pushState({},'', '/u/0/messages?itemId=again'));
+ await editor.press('Escape');
+ await page.waitForURL('https://voice.google.com/u/0/messages',{timeout:5000});
  assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
