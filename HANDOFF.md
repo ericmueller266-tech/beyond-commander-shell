@@ -1,4 +1,8 @@
-# 出海指挥舱 · 479 之后的改动（Signal 面板不再被堵、设置提示、绿色模式总开关、动态壁纸）
+# 出海指挥舱 · 67.0.482 正式版（Signal 面板不再被堵、设置提示、绿色模式总开关、动态壁纸）
+
+[公开下载](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/tag/build-482) · [自检 ffac969](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49307017020) · [正式构建 482](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49310256618)
+
+正式提交 0aad1dd（只改发布说明，workflow_dispatch 构建）。两个仓库 build-482 安装包 136491598 字节，SHA-256 均为 4B893483E9ACD9B58C97235988E324221109B9499C6C13312A85D9805344A6C1。未在用户电脑安装。
 
 依据用户 12-14 提供的 commander.log 与 panel.log。commander.log 中桌面端每次都连上了，没有报错；问题在账号面板（7790）这一层。
 
