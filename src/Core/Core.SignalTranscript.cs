@@ -107,7 +107,8 @@ internal static partial class Core
                     var arr=new JsonArray();
                     foreach(var m in SdVisible(data).Where(m=>J.Str(m,"direction")!="system").TakeLast(5)){
                         var line=SdLine(m);
-                        arr.Add(new JsonObject{["line"]=line.Length>240?line[..240]+"…":line,["expires"]=J.N0(m,"expiresAt")});
+                        // 预览框能停在上面滚动了，消息不再截到 240 字；只防极端长文（4000 字）
+                        arr.Add(new JsonObject{["line"]=line.Length>4000?line[..4000]+"…":line,["expires"]=J.N0(m,"expiresAt")});
                     }
                     result=arr;
                 }
