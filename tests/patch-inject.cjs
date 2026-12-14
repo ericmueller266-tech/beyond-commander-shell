@@ -44,7 +44,7 @@ test('background modules run with the proxied fetch', () => {
 test('no detectable debugger domains are enabled by the commander', () => {
   // Runtime / Console / Debugger / Network 调试域一打开，网页就可能检测出来（谷歌“浏览器不安全”、反机器人检测）
   // 唯一例外：信号桌面端（本机官方 Signal 程序，不是网站）换主题时短暂打开 Runtime 找 Electron 的隔离环境，用完立刻关掉（SdTheme）
-  const sd = cs.match(/static async Task SdTheme\(string key,PatchPage p\)[\s\S]*?\n    \}\n/);
+  const sd = cs.match(/static async Task SdTheme\(string key,PatchPage p\)[\s\S]*?\r?\n    \}\r?\n/);
   assert.ok(sd && sd[0].includes('"Runtime.disable"'), 'SdTheme must turn Runtime off again');
   const sites = cs.replace(sd[0], '');
   for (const domain of ['Runtime.enable', 'Console.enable', 'Debugger.enable', 'Network.enable', 'Log.enable'])
