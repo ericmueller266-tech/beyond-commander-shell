@@ -1,3 +1,11 @@
+# 471 后续改动（尚未出包）
+
+源码提交 7dfd487。Chrome、AdsPower、比特及重新连接的会话在 Core.R_Theme.cs 读取 Windows FOLDERID_Downloads，直接交给浏览器原生下载。遵循系统重定向，不加子目录，不迁移旧文件。历史记录中的下载加速和子目录说明已经过时。实机验收时将系统下载目录重定向到另一盘，重启各浏览器后验证落盘位置和重名处理。
+
+常用回复和术语通过 SharedReplies.cs 合并，用当前用户加密存储。Signal 网页端通过本机同用户管道同步。桌面端调整输入焦点、表情、GIF 搜索、联系人编辑和重复扫描，保留中文发送保护。
+
+本地 Release 编译通过，52 项基础测试及 7 组浏览器模拟通过。隔离环境无法运行 Windows DPAPI，临时测试副本验证了合并、删除、置顶与重启，生产加密未降级。GitHub Actions 49202560821 未取得步骤日志。发布前需在 Windows 复验真实加密、三种浏览器下载及桌面输入法，重新跑全量检查。公开下载页回退到 471 及清理新版附件尚未确认，需有效的 GitHub 发布授权。
+
 # 出海指挥舱 67.0.471 交接
 
 [公开下载](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/tag/build-471) · [全量自检 470](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49158258020) · [正式构建 471](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49159562866)
