@@ -37,7 +37,7 @@ try {
     $main.CommandLine="Signal.exe --user-data-dir=`"$dir`""; $child=$null; $calls=$sleeps=0; $maxSleeps=12
     try { Wait-ExistingSignal $a $exe; throw 'unexpected acceptance' } catch { if ($_.Exception.Message -notlike '*没有开调试端口*') { throw } }
     # 目录前缀不同的另一个账号不算
-    $main.CommandLine="Signal.exe --user-data-dir=`"$dir`"0 --remote-debugging-port=0"; $calls=$sleeps=0
+    $main.CommandLine="Signal.exe --user-data-dir=`"${dir}0`" --remote-debugging-port=0"; $calls=$sleeps=0
     try { Wait-ExistingSignal $a $exe; throw 'unexpected acceptance' } catch { if ($_.Exception.Message -notlike '*主进程已退出*') { throw } }
     # 启动前清掉上次的端口记录
     Clear-SignalDebugPort $a
