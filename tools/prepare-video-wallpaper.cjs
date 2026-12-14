@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // 动态壁纸：壁纸可以导入 MP4 / WebM 视频。按集成显卡的旧电脑来省：
-// - 切换工作区持续播放，窗口隐藏、用电池、减少动画、兼容或流畅模式时暂停
+// - 切换工作区持续播放，窗口隐藏、用电池（流畅模式选了「关闭」就照常播）、减少动画、兼容或流畅模式时暂停
 // - 视频文件存在本机（IndexedDB），设置里只存编号和第一帧画面；侧栏、Signal 网页的壁纸用第一帧（静止的）
 // - 超过 1080p 的提示会比较吃显卡
 function edit(file, pairs) {
@@ -33,9 +33,11 @@ const MODULE = `
       video.disablePictureInPicture=true;video.setAttribute('aria-hidden','true');video.preload='auto';
       host.append(video);if(url)video.src=url;return video;
     }
+    // 流畅模式手动选了「关闭」：用电池也照常播
+    function smoothSetting(){try{return JSON.parse(localStorage.getItem('cmd:smooth')||'"auto"');}catch{return 'auto';}}
     function playable(){
       return !!current&&!document.hidden&&!document.body?.classList.contains('g-compat')&&!reduce.matches&&
-        !(battery&&!battery.charging)&&!root.hasAttribute('data-smooth');
+        !(battery&&!battery.charging&&smoothSetting()!=='off')&&!root.hasAttribute('data-smooth');
     }
     function tick(){
       const v=element();if(!v||!url)return;

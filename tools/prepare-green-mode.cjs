@@ -45,7 +45,7 @@ module.exports = function prepareGreenMode(appDir) {
      "  green.addEventListener('change', () => api.setGreenMode({ global: green.checked }));\n", "const green = el('input'"],
     ["el('small', { text: '自动启动上次的分身保持在线，不自动切换当前页面。' })),\n",
      "el('small', { text: '自动启动上次的分身保持在线，不自动切换当前页面。' })),\n" +
-     "      el('label', { class: 'setrow' }, el('b', { text: '绿色模式（只多开）' }), green, el('small', { text: '打开后，浏览器网页里不放指挥舱的任何脚本：没有翻译、发送前中文检查、客户跟进、语音转写和指挥舱通知，只保留多开和窗口管理。单个窗口可以右键 → 绿色模式 单独设置。新网页立即生效。已打开的网页请保存草稿后手动刷新。' })),\n",
+     "      el('label', { class: 'setrow' }, el('b', { text: '绿色模式（只多开）' }), green, el('small', { text: '打开后，浏览器网页里不放指挥舱的任何脚本：没有翻译、发送前中文检查、客户跟进、语音转写和指挥舱通知，只保留多开和窗口管理。这个开关管所有窗口（会清掉以前单独设置过的）；之后个别窗口想例外，右键窗口 → 绿色模式 单独设置。新网页立即生效。已打开的网页请保存草稿后手动刷新。' })),\n",
      "text: '绿色模式（只多开）' }), green"],
   ]);
   edit(path.join(ui, 'glass.css'), [

@@ -74,7 +74,7 @@ function smoothSection() {
   const pick = el('select', { 'aria-label': '流畅模式' }, ...[['auto', '自动（推荐）'], ['on', '打开'], ['off', '关闭']].map(([value, text]) => el('option', { value, text })));
   pick.value = store.get('cmd:smooth', 'auto');
   const note = el('small');
-  const say = () => { note.textContent = '关掉毛玻璃、背景动画和动态壁纸，集成显卡的旧电脑会顺很多；里面的浏览器不受影响。' + (pick.value === 'auto' ? '自动：这台电脑' + (smoothWanted() ? '配置偏低，已经打开。' : '配置够用，没有打开。') : ''); };
+  const say = () => { note.textContent = '关掉毛玻璃、背景动画和动态壁纸，集成显卡的旧电脑会顺很多；里面的浏览器不受影响。笔记本用电池时动态壁纸会暂停省电，选「关闭」就照常播放。' + (pick.value === 'auto' ? '自动：这台电脑' + (smoothWanted() ? '配置偏低，已经打开。' : '配置够用，没有打开。') : ''); };
   pick.onchange = () => { store.set('cmd:smooth', pick.value); applySmooth(); say(); };
   say();
   return el('div', { class: 'set-sec' }, el('h4', { text: '流畅' }), el('label', { class: 'setrow' }, el('b', { text: '流畅模式' }), pick, note));

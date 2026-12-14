@@ -60,8 +60,11 @@ async function until(page, fn, timeout = 8000) {
     await until(page, () => document.querySelector('.aurora .wall-video').paused, 4000);
     await page.evaluate(() => document.body.classList.remove('g-compat'));
     await until(page, () => !document.querySelector('.aurora .wall-video').paused, 4000);
-    await page.evaluate(async () => { (await navigator.getBattery()).charging = false; });
+    // 用电池：流畅模式是“自动”时暂停；手动选了“关闭”就照常播
+    await page.evaluate(async () => { localStorage.setItem('cmd:smooth', JSON.stringify('auto')); (await navigator.getBattery()).charging = false; });
     await until(page, () => document.querySelector('.aurora .wall-video').paused, 4000);
+    await page.evaluate(async () => { localStorage.setItem('cmd:smooth', JSON.stringify('off')); const b = await navigator.getBattery(); b.charging = true; b.charging = false; });
+    await until(page, () => !document.querySelector('.aurora .wall-video').paused, 4000);
     await page.evaluate(async () => { (await navigator.getBattery()).charging = true; });
     await until(page, () => !document.querySelector('.aurora .wall-video').paused, 4000);
     // 流畅模式 → 暂停
