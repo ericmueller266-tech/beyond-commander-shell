@@ -14,7 +14,9 @@ New-Item -ItemType Directory -Path $dir | Out-Null
 function Get-NetTCPConnection($LocalPort,$State) { if ($script:owner -and $LocalPort -eq $script:listen) { [pscustomobject]@{OwningProcess=$script:owner} } }
 function Get-CimInstance($class,$Filter) { $script:child; $script:main }
 function Test-Url($url) { $script:calls++; $script:probed=$url; return $script:calls -gt 1 }
-function Start-Sleep($Milliseconds) { if (++$script:sleeps -gt 4) { throw 'too many retries' } }
+# 真的睡（“3 秒后还没有带调试端口的 Signal”要靠真实时间判断），但最多睡 $maxSleeps 次
+function Start-Sleep($Milliseconds) { if (++$script:sleeps -gt $script:maxSleeps) { throw 'too many retries' }; [Threading.Thread]::Sleep($Milliseconds) }
+$maxSleeps=4
 try {
     $a=[pscustomobject]@{dataDir=$dir;cdpPort=9223}
     $exe='C:\Signal.exe'
@@ -32,7 +34,7 @@ try {
     $main.CommandLine=$main.CommandLine.Replace('port=0','port=9223')
     if ((Wait-ExistingSignal $a $exe) -ne 32) { throw 'legacy fixed-port instance' }
     # 从别处打开、没开调试端口的 Signal：直接说清楚
-    $main.CommandLine="Signal.exe --user-data-dir=`"$dir`""; $child=$null; $calls=$sleeps=0
+    $main.CommandLine="Signal.exe --user-data-dir=`"$dir`""; $child=$null; $calls=$sleeps=0; $maxSleeps=12
     try { Wait-ExistingSignal $a $exe; throw 'unexpected acceptance' } catch { if ($_.Exception.Message -notlike '*没有开调试端口*') { throw } }
     # 目录前缀不同的另一个账号不算
     $main.CommandLine="Signal.exe --user-data-dir=`"$dir`"0 --remote-debugging-port=0"; $calls=$sleeps=0
