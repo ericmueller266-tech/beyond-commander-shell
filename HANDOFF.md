@@ -1,3 +1,17 @@
+# 67.0.499 已发布：发送前检查误拦修复、点赞不跳走、信号桌面端绿色模式与主题、截断文字显示全文、桌宠进化上传生成形象
+
+- build-499（正式提交 a633b06，自检 5d1dbb2 六项通过），两个仓库 SHA-256 均为 F727279028873E66AC16EFF41540C94C3842F4E9CDD79549912F17D4920793B3。未在用户电脑安装。
+- 发送前检查：tools/japanese-send.cjs（日语译文带假名即放行写入、刚翻好的可发，BT_JAPANESE_SEND_V1，测试 tests/e2e/japanese-send.cjs）；tools/input-lock-search.cjs（保护未就绪时搜索框 Enter 不锁）；tools/assets/signal-desktop-guard.js 只拦输入框 Enter / 发送按钮 / submit，放行 FunPopover、回应面板，粤语 / 日语刚翻好的译文用 bt-verify-translated-han 放行。用户要求：英文夹全角标点照旧先走翻译，不改。
+- tools/translation-keep-bottom.cjs：贴底阈值 60→8 像素，鼠标悬停的消息变高不触发贴底（客户“点赞跳走”）。
+- 信号桌面端：绿色模式（inject/signal-desktop-green.js，只报到 / 心跳 / thread，applyGreen 里对 sdLinks 走 SdAction reload）；主题跟随 SdTheme（临时 Runtime.enable 找 Electron 隔离环境调 window.Events.setThemeSetting，用完 Runtime.disable；tests/patch-inject.cjs 对这一个函数开了例外；tests/e2e/signal-official.cjs 用真 Signal 验证）；悬停预览可停留滚动。
+- tools/live-translate-settings.cjs（翻译设置改完网页即时生效）、tools/draft-hint-dismiss.cjs、tools/overflow-title.cjs（app.js / menu.js / 聊天网页指挥舱界面 / 信号网页端）。
+- 桌宠：进化阶段「上传图片生成形象」走 generatePetPortrait；「删除形象」放到选择形象旁；CommanderPet 未读改成「未读 N」胶囊。
+- 绿色模式的 ADS / 比特 / 谷歌分身启动不再带旧扩展（greenFor）。
+- 未发布、已在本地 / 待推：信号网页端点联系人时同一联系人行被刷新不再提示「联系人列表发生变化」（signal-ui-fixes.cjs 改 recipient-guard.js，BT_SAME_CONTACT_CLICK_V1）。
+- 待做：信号网页端翻译走密钥 SOCKS5 代理（现在网页端直连，漏洞）+「检测代理」按钮；桌宠 AI 服务商 / 模型选择扩到首页所有密钥（后端 PetPortrait 只支持 OpenAI 和 OpenAI 兼容）；WhatsApp 悬停按钮不触发扫描（用户未确认）。
+
+---
+
 # 67.0.491 已发布：Signal 更新后自动恢复、官方桌面快捷方式、群聊翻译开关、WhatsApp 加载修复、侧栏布局编辑器、翻译设置
 
 - build-491（正式提交 30bad57，自检 c202524 六项通过），两个仓库 SHA-256 均为 9D7E6936418E18678B98A14715704C112690F82E552A48C59A2D54A003EF0C95。未在用户电脑安装。
