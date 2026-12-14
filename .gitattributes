@@ -11,3 +11,4 @@ installer/signal-translation-accuracy.patch text eol=lf
 installer/signal-window-input.patch text eol=lf
 installer/signal-message-window.patch text eol=lf
 installer/signal-dynamic-port.patch text eol=lf
+installer/SignalUpdateWatch.ps1 text eol=lf

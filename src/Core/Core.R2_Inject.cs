@@ -416,7 +416,7 @@ internal static partial class Core
                 var first = AiKeys.Overlay(new JsonObject()) as JsonObject ?? new JsonObject();
                 // 设过全局翻译设置：新环境第一次打开就用它（聊天里的默认值从这些顶层设置来）
                 bool lanesSet = false;
-                if (J.Get(config.extra, "globalChannel") is JsonObject gc)
+                if (config?.extra != null && J.Get(config.extra, "globalChannel") is JsonObject gc)
                     try { foreach (var (f, val) in globalTranslationValues(gc, out _)) { first[f] = val.DeepClone(); lanesSet = true; } } catch { }
                 if (first.ContainsKey("profiles") || lanesSet) items[name] = first;
             }

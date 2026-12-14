@@ -90,6 +90,28 @@ if (!s.includes('BT_DYNAMIC_DEBUG_PORT_V1')) {
   once("        $psi.EnvironmentVariables['SIGNAL_CDP_PORT'] = [string]$account.cdpPort\n",
        "        $psi.EnvironmentVariables['SIGNAL_CDP_PORT'] = [string]$account.cdpPort\n        $psi.EnvironmentVariables['SIGNAL_DEVTOOLS_FILE'] = Join-Path ([string]$account.dataDir) 'DevToolsActivePort'\n");
 }
+// 桌面快捷方式（BT_SHORTCUT_DEBUG_PORT_V1）：照旧直接打开官方 Signal 的多开账号，但带上只听本机的调试端口（Signal 自己挑），
+// 这样之后打开指挥舱或网页端时能直接接上这个已开着的 Signal，不会报“是从别处打开的”。已有的面板快捷方式只补一次。
+if (!s.includes('BT_SHORTCUT_DEBUG_PORT_V1')) {
+  once("            $arguments = '--user-data-dir=' + (Quote-WindowsArgument $dir)\n",
+       "            $arguments = '--remote-debugging-address=127.0.0.1 --user-data-dir=' + (Quote-WindowsArgument $dir) + ' --remote-debugging-port=0'   # BT_SHORTCUT_DEBUG_PORT_V1\n");
+  once("    while ($script:listener.IsListening -and -not $script:exitRequested) {\n",
+       "    $shortcutMark = Join-Path $script:Root 'shortcut-debug-port.v1'\n" +
+       "    if (-not (Test-Path -LiteralPath $shortcutMark)) {\n" +
+       "        try {\n" +
+       "            $desk = [Environment]::GetFolderPath('DesktopDirectory')\n" +
+       "            foreach ($a in @(Get-Accounts)) { if ([string]$a.name -cmatch '^Account[0-9]+$') { try { $null = Save-DesktopShortcut $a $desk -UpdateExisting } catch { Write-Log ('快捷方式更新失败 ' + $a.name + ' ' + $_.Exception.Message) } } }\n" +
+       "            Set-Content -LiteralPath $shortcutMark -Value 'ok' -Encoding ASCII\n" +
+       "        } catch { Write-Log ('快捷方式更新失败 ' + $_.Exception.Message) }\n" +
+       "    }\n" +
+       "    while ($script:listener.IsListening -and -not $script:exitRequested) {\n");
+}
+// 官方 Signal 自动更新后自动恢复（BT_SIGNAL_UPDATE_WATCH_V1），见 installer/SignalUpdateWatch.ps1
+if (!s.includes('BT_SIGNAL_UPDATE_WATCH_V1')) {
+  const helper = fs.readFileSync(path.join(__dirname, '../installer/SignalUpdateWatch.ps1'), 'utf8').trimEnd().replace(/\r\n/g, '\n');
+  once('    function Update-SignalParking {', helper + '\n    function Update-SignalParking {');
+  once('            Update-SignalParking\n', '            Update-SignalParking\n            Watch-SignalUpdate\n');
+}
 // 统一通道库：以前面板原地等 node 最多 10 秒，这期间网页端、桌面端的请求全在排队（panel.log 里的“统一库响应超时”和成批的 Close 异常）。
 // 现在启动 node 后立即回到主循环，跑完再回复；同一时间只跑一个，后来的排队，保持原来逐个写入的顺序。
 if (!s.includes('BT_PANEL_RESPONSIVE_V1')) {

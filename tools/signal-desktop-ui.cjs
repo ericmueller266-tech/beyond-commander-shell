@@ -36,7 +36,7 @@ module.exports=ui=>{
  async function addMenu() {`);
  swap('const id = await ctxMenu(items);\n  if (id === \'open\') openOrSelect(w);',`const desktop=w.type==='signalDesktop';
   const menu=desktop?items.filter(i=>!['data','repairInput'].includes(i.id)):items;
-  if(desktop)menu.splice(1,0,{id:'sdShortcut',icon:I.go,label:'添加桌面快捷方式'});
+  if(desktop)menu.splice(1,0,{id:'sdShortcut',icon:I.go,label:'添加桌面快捷方式（直接打开官方 Signal 这个账号）'});
   if(desktop&&open){
     const at=menu.findIndex(i=>i.id==='close');
     menu.splice(at,1,{id:'sdReload',icon:I.gear,label:'重新载入补丁'},{id:'sdRelease',icon:I.go,label:'释放成独立窗口'},{id:'sdHide',icon:I.close,label:'关闭桌面视图，保留网页端'});

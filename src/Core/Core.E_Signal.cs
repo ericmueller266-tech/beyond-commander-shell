@@ -76,7 +76,12 @@ internal static partial class Core
         HttpRes res;
         try { res = await fetch("http://127.0.0.1:7790" + route, method, 20000, headers, data); }
         catch (TaskCanceledException) { throw new Exception("Signal 账号面板正忙，没有及时回应，请稍后再试。"); }
-        if (res.status < 200 || res.status >= 300) throw new Exception("面板返回 " + res.status);
+        if (res.status < 200 || res.status >= 300)
+        {
+            string why = null;
+            try { why = J.Str(J.ParseOrThrow(Regex.Replace(res.body ?? "", "^\uFEFF", "")), "error"); } catch { }
+            throw new Exception(!string.IsNullOrWhiteSpace(why) ? why : "面板返回 " + res.status);
+        }
         try { return J.ParseOrThrow(Regex.Replace(res.body, "^﻿", "")); }
         catch { throw new Exception("面板回的内容读不懂"); }
     }

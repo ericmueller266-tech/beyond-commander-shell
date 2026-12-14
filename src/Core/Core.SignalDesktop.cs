@@ -94,7 +94,8 @@ internal static partial class Core
     static async Task SdReattach(string key)
     {
         // Never start a stopped account: watch only for the bridge's own replacement window.
-        for(int i=0;i<16&&!quitting;i++){
+        // 官方 Signal 自动更新时窗口会消失一两分钟，面板装完后会按原账号重新打开（BT_SIGNAL_UPDATE_WATCH_V1），所以多等一会儿。
+        for(int i=0;i<70&&!quitting;i++){
             await sleep(3000);
             if(quitting||SdProfiles?[key]==null||sdChanging.Contains(key)||sdLaunches.ContainsKey(key)||tabs.Any(t=>t.key==key))return;
             try{
@@ -440,9 +441,13 @@ internal static partial class Core
         if(!SdValidShortcut(key)||SdProfiles?[key]==null)return;
         if(op=="shortcut"){
             try{
-                var name=dispName(key,J.Str(SdProfiles[key]));
-                var file=DesktopShortcut.Create(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),name,Paths.EXE,null,key);
-                toast("已添加到桌面："+Path.GetFileName(file),"ok");
+                // 和网页端账号面板里的「桌面快捷方式」是同一个：直接打开官方 Signal 的这个多开账号，不经过指挥舱。
+                // 由面板来建，文件名、图标、标记都和面板一致，面板换存储位置时也会一起更新。
+                var state=await SdState();
+                var row=J.Items(state["accounts"]).SingleOrDefault(a=>SdIdentity(a)==key)??throw new Exception("找不到这个账号，请刷新后重试。");
+                var r=await signalPanelCall("/api/desktop-shortcut","POST",new{name=J.Str(row,"name")});
+                if(!string.IsNullOrWhiteSpace(J.Str(r,"error")))throw new Exception(J.Str(r,"error"));
+                toast("已添加到桌面："+J.Str(r,"fileName")+(J.IsTrue(r?["usesPanelProxy"])?"。这个账号在面板里设了代理，从桌面快捷方式打开时不走这个代理。":""),"ok");
             }catch(Exception e){toast("创建快捷方式失败："+Friendly.Why(e),"warn");}
             return;
         }
