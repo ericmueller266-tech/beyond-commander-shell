@@ -166,7 +166,8 @@ try {
     $deadline = [DateTime]::UtcNow.AddSeconds(15)
     do { Start-Sleep -Milliseconds 150 } until ([IO.File]::Exists($record) -or [DateTime]::UtcNow -gt $deadline)
     $received = [IO.File]::ReadAllLines($record)
-    if ($received.Count -ne 1 -or $received[0] -cne "--user-data-dir=$profileDir") { throw 'Shortcut launched with unexpected account or extra arguments' }
+    # 快捷方式直接打开官方 Signal 的这个账号，带只听本机的调试端口（Signal 自己挑），之后指挥舱 / 网页端能直接接上（BT_SHORTCUT_DEBUG_PORT_V1）
+    if (($received -join '|') -cne "--remote-debugging-address=127.0.0.1|--user-data-dir=$profileDir|--remote-debugging-port=0") { throw ('Shortcut launched with unexpected account or extra arguments: ' + ($received -join ' ')) }
     'PASS desktop shortcut launches its original profile after Commander uninstall'
     if (Test-Path -LiteralPath $renamedLink) { throw 'Uninstall left the renamed commander shortcut on the desktop' }
     if (!(Test-Path -LiteralPath $keepFixture)) { throw 'Uninstall without deleting data removed the commander settings folder' }
