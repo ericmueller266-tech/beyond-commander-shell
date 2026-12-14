@@ -98,7 +98,8 @@ internal static partial class Core
             // 逐步去掉可选参数，最后只请求完整补丁。窗口停放仍由已有连接处理。
             var quietArgs = quiet ? new[] { "--start-minimized" } : Array.Empty<string>();
             // R80：补丁由指挥舱直接注入网页。只有旧扩展里的数据还没搬过来的环境，这一次还带上扩展（搬完就不再带）
-            var ext = patchMigrated(key) ? Array.Empty<string>() : new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}" };
+            // 绿色模式（只多开）的环境一律不带扩展（同 ADS）
+            var ext = patchMigrated(key) || greenFor(key) ? Array.Empty<string>() : new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}" };
             var silent = ext.Length > 0 ? new[] { "--silent-debugger-extension-api" } : Array.Empty<string>();
             var tries = new List<string[]>
             {
