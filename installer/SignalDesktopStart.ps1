@@ -22,7 +22,9 @@
     }
 
     # Only the account registry and the official client are needed for desktop mode.
+    # 指挥舱会反复查桌面端状态；扫进程慢，3 秒内的重复查询直接用上一次结果，免得面板被占住、网页端排队
     function Get-DesktopView {
+        if ($script:desktopView -and ([datetime]::UtcNow - $script:desktopViewAt).TotalSeconds -lt 3) { return $script:desktopView }
         $native = @(Get-CimInstance Win32_Process -Filter "Name='Signal.exe'" -ErrorAction Stop |
             Where-Object { $_.CommandLine -notmatch '(?:^|\s)--type(?:=|\s)' })
         $rows = @(foreach ($a in @(Get-Accounts)) {
@@ -36,10 +38,13 @@
                 running = ($live.Count -gt 0)
             }
         })
-        return [pscustomobject]@{ signal = Find-Signal; accounts = $rows }
+        $script:desktopView = [pscustomobject]@{ signal = Find-Signal; accounts = $rows }
+        $script:desktopViewAt = [datetime]::UtcNow
+        return $script:desktopView
     }
 
     function Start-DesktopAccount($request) {
+        $script:desktopView = $null
         $matchesForAccount = @(Get-Accounts | Where-Object {
             $_.name -ceq $request.name -and $_.dataDir -eq $request.dataDir -and
             [int]$_.cdpPort -eq [int]$request.cdpPort

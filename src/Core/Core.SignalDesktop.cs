@@ -98,6 +98,12 @@ internal static partial class Core
     }
     static void SdWake(string exe,string dir)
     {
+        // 原来那个（带调试端口、网页端也在用的）Signal 已经退出时，不另起一个：裸启动的 Signal 没有调试端口，
+        // 网页端会一直连不上（panel.log：“没有开放调试端口”），要等用户关掉账号重开
+        bool alive=System.Diagnostics.Process.GetProcessesByName("Signal").Any(p=>{
+            using(p){var cmd=W.CommandLineOf((uint)p.Id)??"";return cmd.Contains(dir,StringComparison.OrdinalIgnoreCase)&&cmd.Contains("--remote-debugging-port=",StringComparison.Ordinal);}
+        });
+        if(!alive){log("signal desktop wake skipped: no running instance");return;}
         // The official single-instance handler restores its own tray renderer.
         using var request=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe){
             UseShellExecute=false,ArgumentList={"--user-data-dir="+dir}

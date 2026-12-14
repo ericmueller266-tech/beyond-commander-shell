@@ -1,3 +1,24 @@
+# 出海指挥舱 · 479 之后的改动（Signal 面板不再被堵、设置提示、绿色模式总开关、动态壁纸）
+
+依据用户 12-14 提供的 commander.log 与 panel.log。commander.log 中桌面端每次都连上了，没有报错；问题在账号面板（7790）这一层。
+
+## Signal 桌面端打不开时网页端也加载不出来
+
+- panel.log 多次出现「统一库响应超时，原数据保留」：面板在主循环里同步等 node（最长 10 秒），期间所有请求排队；随后成批出现「调用 Close 时发生异常：nonexistent network connection」，即请求方已超时放弃。桌面端和网页端共用这个面板，所以会一起卡住。
+- tools/prepare-signal-node.cjs（BT_PANEL_RESPONSIVE_V1）：统一通道库请求改为启动 node 后立即回到主循环，由 Pump-LibraryJobs 在主循环里完成回复；同一时间只跑一个，其余排队，保持逐个写入。超时放宽到 15 秒，失败照旧写日志并回 500。
+- installer/SignalDesktopStart.ps1：Get-DesktopView 3 秒内的重复查询用上次结果（扫 Win32_Process 很慢）；Start-DesktopAccount 开头清掉缓存。
+- panel.log 还有「Account4 的 Signal 没有开放调试端口」（12-07、12-10）：同一账号目录已有不带 --remote-debugging-port 的 Signal 在跑，网页端连不上，须在账号面板关闭该账号再开。12-07 早于桌面端上线，来源未确认。Core.SignalDesktop.cs 的 SdWake 现在只在该目录、带调试端口的 Signal 仍在运行时才唤醒，避免另起一个不带端口的实例。
+- signalPanelCall 超时的提示改为「Signal 账号面板正忙，没有及时回应，请稍后再试。」
+- 未在用户电脑上复现，需实机确认：两端同时使用、频繁切换时网页端是否还会卡住；panel.log 是否不再出现成批的 Close 异常。
+
+## 设置与外观
+
+- tools/modal-toast.cjs：弹窗开着时，status() 的提示同时浮在弹窗上面（以前在弹窗后面，设置里点开关像没反应）。
+- 绿色模式总开关：设置里一拨，清掉 greenOverrides，所有窗口跟总开关；之后个别窗口再右键单独设置。用户曾因某窗口单独设成“关”而以为总开关无效。
+- 动态壁纸：用电池时仍暂停，但流畅模式手动选「关闭」时照常播放（tests/e2e/video-wallpaper.cjs 已覆盖）。
+
+---
+
 # 出海指挥舱 67.0.479 正式版
 
 [公开下载](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/tag/build-479) · [全量自检 478](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49205311168) · [正式发布 479](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49207832022)

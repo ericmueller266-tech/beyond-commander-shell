@@ -79,6 +79,58 @@ if (!s.includes('function Start-DesktopAccount(')) {
             }
 ` + state);
 }
+// 统一通道库：以前面板原地等 node 最多 10 秒，这期间网页端、桌面端的请求全在排队（panel.log 里的“统一库响应超时”和成批的 Close 异常）。
+// 现在启动 node 后立即回到主循环，跑完再回复；同一时间只跑一个，后来的排队，保持原来逐个写入的顺序。
+if (!s.includes('BT_PANEL_RESPONSIVE_V1')) {
+  const a = s.indexOf('        try {\n            [void]$process.Start()\n            $stdout = $process.StandardOutput.ReadToEndAsync()', s.indexOf('function Invoke-BeyondTranslationLibrary('));
+  const end = '        } finally { $process.Dispose() }\n    }\n';
+  const b = s.indexOf(end, a);
+  if (a < 0 || b < 0 || !s.slice(a, b).includes("throw '统一库响应超时，原数据保留'")) throw Error('Unexpected translation library handler');
+  s = s.slice(0, a) + `        # BT_PANEL_RESPONSIVE_V1：不在这里等 node，交给主循环
+        $script:libraryQueue += ,@{ process = $process; res = $res; bytes = $bytes; stdout = $null; deadline = $null }
+        Pump-LibraryJobs
+    }
+    $script:libraryQueue = @()
+    function Pump-LibraryJobs {
+        while ($script:libraryQueue.Count) {
+            $job = $script:libraryQueue[0]
+            $process = $job.process; $res = $job.res
+            try {
+                if (-not $job.stdout) {
+                    [void]$process.Start()
+                    $job.stdout = $process.StandardOutput.ReadToEndAsync()
+                    [void]$process.StandardError.ReadToEndAsync()
+                    $process.StandardInput.BaseStream.Write($job.bytes, 0, $job.bytes.Length)
+                    $process.StandardInput.BaseStream.Close()
+                    $job.deadline = [datetime]::UtcNow.AddSeconds(15)
+                }
+                if (-not $process.HasExited) {
+                    if ([datetime]::UtcNow -lt $job.deadline) { return }
+                    try { $process.Kill() } catch {}
+                    throw '统一库响应超时，原数据保留'
+                }
+                $result = ([string]$job.stdout.GetAwaiter().GetResult()) | ConvertFrom-Json
+                if ($process.ExitCode -ne 0 -or $null -eq $result) { throw '统一库响应无效，原数据保留' }
+                if ($result.ok -eq $true) { Send-Json $res $result.value }
+                else {
+                    $code = 500
+                    if ([int]$result.status -in @(400,409,413,423)) { $code = [int]$result.status }
+                    Send-Json $res @{ error = [string]$result.error } $code
+                }
+            } catch {
+                Write-Log $_.Exception.Message
+                try { Send-Json $res @{ error = [string]$_.Exception.Message } 500 } catch {}
+            } finally {
+                if ($job.stdout -and ($process.HasExited -or [datetime]::UtcNow -ge $job.deadline)) { try { $process.Dispose() } catch {} }
+            }
+            if ($job.stdout -and -not $process.HasExited -and [datetime]::UtcNow -lt $job.deadline) { return }
+            $script:libraryQueue = @($script:libraryQueue | Select-Object -Skip 1)
+        }
+    }
+` + s.slice(b + end.length);
+  once('        while (-not $async.IsCompleted -and -not $script:exitRequested) {\n            Update-AccountTrays',
+       '        while (-not $async.IsCompleted -and -not $script:exitRequested) {\n            Pump-LibraryJobs\n            Update-AccountTrays');
+}
 if (s !== original.replace(/\r\n/g, '\n')) {
   fs.writeFileSync(panel, original.includes('\r\n') ? s.replace(/\n/g, '\r\n') : s);
 }
