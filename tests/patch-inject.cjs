@@ -60,9 +60,11 @@ test('background never uses the site storage', () => {
 });
 
 test('no extension is loaded once a profile is migrated', () => {
-  assert.match(cs, /if \(!patchMigrated\(key\)\) foreach \(var a in new\[\] \{ \$"--load-extension=/);
-  assert.match(cs, /var ext = patchMigrated\(key\) \? Array\.Empty<string>\(\)/);
-  assert.match(cs, /if \(!patchMigrated\(key\)\)\s*\{\s*await p\.pipe\.Send\("Extensions\.loadUnpacked"/);
+  // 绿色模式（只多开）的环境 / 分身也不带扩展：否则从没用补丁模式开过的环境每次启动都带上旧扩展
+  assert.match(cs, /if \(!patchMigrated\(key\) && !greenFor\(key\)\) foreach \(var a in new\[\] \{ \$"--load-extension=/);
+  assert.match(cs, /var ext = patchMigrated\(key\) \|\| greenFor\(key\) \? Array\.Empty<string>\(\)/);
+  assert.match(cs, /if \(!patchMigrated\(key\) && !greenFor\(key\)\)\s*\{\s*await p\.pipe\.Send\("Extensions\.loadUnpacked"/);
+  assert.match(cs, /if \(!patchMigrated\(key\) && !greenFor\(key\)\) args\.AddRange\(/);
 });
 
 test('page matching ignores the port like Chrome does (Signal pages on 127.0.0.1:<port>)', () => {

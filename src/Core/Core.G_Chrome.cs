@@ -137,7 +137,7 @@ internal static partial class Core
                 "--restore-last-session",   // 不带网址：带了网址 Chrome 就不恢复上次的标签页
             });
             // R80：只有旧扩展数据还没搬过来的分身，这一次还要装扩展（需要这两个参数）；搬完就不带
-            if (!patchMigrated(key)) args.AddRange(new[] { "--enable-unsafe-extension-debugging", SILENT_DEBUGGER });
+            if (!patchMigrated(key) && !greenFor(key)) args.AddRange(new[] { "--enable-unsafe-extension-debugging", SILENT_DEBUGGER });
         }
         ChromeProc child;
         long started0 = Now;
@@ -184,7 +184,8 @@ internal static partial class Core
             await p.pipe.Send("Browser.getVersion", new { }, 10000);
             log("chrome ready ms", Now - started);
             // R80：补丁由指挥舱直接注入网页。旧扩展里的数据还没搬过来时，这一次照旧装上扩展（搬完就不再装）
-            if (!patchMigrated(key))
+            // 绿色模式（只多开）的分身不装扩展（同 ADS / 比特）
+            if (!patchMigrated(key) && !greenFor(key))
             {
                 await p.pipe.Send("Extensions.loadUnpacked", new { path = Path.Combine(Paths.APP_DIR, "send-guard") });
                 string extId = J.Str(J.Get(await p.pipe.Send("Extensions.loadUnpacked", new { path = PATCH_DIR }), "id"));
