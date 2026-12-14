@@ -1,3 +1,12 @@
+## 67.0.505 正式版 · 2026-12-14
+
+基于 build-499（a633b06），包含 eaebb06、c03fa16、1da23d5、0a123d8。发布提交 2be4640。[504 自检](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49402751648) 和 [505 正式构建](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49405027179) 均通过。
+
+- 网页端修复联系人行刷新、焦点切换时误报列表变化。桌面端悬停摘要上限由 240 字符提高至 4000，截断时保留完整代理对。
+- 桌面端支持关联外部 Signal 多开资料目录。兼容带空格和引号的路径，参数异常时拒绝回退到默认账号。导入前核对完整目录、可执行文件、PID 和创建时间，只请求正常关闭。若 5 秒后仍驻留托盘，请退出对应实例再试。移除关联保留原资料。
+- 本地单元、桥接、菜单、托盘、进程复用和拒绝退出模拟已通过。GitHub 覆盖 Signal 8.20.0、8.37.0 和 Windows 安装升级。尚未用真实已登录的外部账号实测导入。
+- [公开安装包](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/download/build-505/BeyondCommander-Setup.exe) 已下载并核对两个仓库的 SHA-256。校验值为 `a38693245d1c850e12712df6f3fa63638267e32777a6fa6639d9f746a767a254`。
+
 # 67.0.499 已发布：发送前检查误拦修复、点赞不跳走、信号桌面端绿色模式与主题、截断文字显示全文、桌宠进化上传生成形象
 
 - build-499（正式提交 a633b06，自检 5d1dbb2 六项通过），两个仓库 SHA-256 均为 F727279028873E66AC16EFF41540C94C3842F4E9CDD79549912F17D4920793B3。未在用户电脑安装。
