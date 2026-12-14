@@ -781,6 +781,8 @@ begin
   DeleteFile(App + '\lock.json');
   DeleteFile(App + '\crm-hub.json');
   DeleteFile(App + '\crm-hub.json.bak');
+  DeleteFile(App + '\shared-replies.dat');
+  DeleteFile(App + '\shared-replies.dat.bak');
   DeleteFile(App + '\ai-keys.json');
   DeleteFile(App + '\ai-keys.json.bak');
   DeleteFile(App + '\ai-keys-signal.json');

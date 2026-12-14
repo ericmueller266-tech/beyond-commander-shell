@@ -8,7 +8,7 @@ namespace BeyondShell;
 // （跟着指挥舱最小化、永远在指挥舱上面、不进任务栏和 Alt+Tab），Windows 把它当正常浏览器，输入法就正常。
 internal static partial class Core
 {
-    static bool liftWanted(Tab t) => t != null && t.mode == "child" && (t.type is "chrome" or "ads" or "bit");   // R59f：固定打开
+    static bool liftWanted(Tab t) => t != null && t.mode == "child" && (t.type is "chrome" or "ads" or "bit" || (t.type==SdType && !sdChanging.Contains(t.key) && !t.signalRecovering && sdLinks.TryGetValue(t.key,out var sd) && sd.chat && sd.ctx>0));   // R59f：固定打开
     static Tab gestureOwner;
     static int gestureGeneration;
     static bool hostGestureGuard, hostGesture; static long hostGestureEndAt; static JsTimer hostGestureTimer; static int coverSeq;
@@ -145,7 +145,7 @@ internal static partial class Core
         if (!t.OwnsWindow) return;
         var r = frame ?? physicalRect(); if (r == null) return;
         var f = embedFrame(t, r); var o = new W.POINT(); W.ClientToScreen(hostHwnd, ref o);
-        if (topInset(t) != 0) topClip(t, f.w, f.h, topInset(t));
+        if (t.type==SdType || topInset(t) != 0) topClip(t, f.w, f.h, topInset(t));
         W.SetWindowPos(t.hwnd, 0, f.x + o.x, f.y + o.y, Math.Max(50, f.w), Math.Max(50, f.h), W.SWP.NOZORDER | W.SWP.NOOWNERZORDER | W.SWP.NOACTIVATE | W.SWP.ASYNC);
         t.liftExpectR = new Rc(f.x + o.x, f.y + o.y, Math.Max(50, f.w), Math.Max(50, f.h));
     }
@@ -154,6 +154,10 @@ internal static partial class Core
     static void keepLifted(Tab t)
     {
         if (t.liftBusy || awaitingHostRect || t.pendingReveal || t.gestureHidden) return;
+        if(t.type==SdType){
+            if(t.signalRecovering||sdChanging.Contains(t.key))return;
+            if(t.wantShown==true&&(!W.IsWindowVisible(t.hwnd)||W.IsIconic(t.hwnd))){Js.Fire(SdRecoverTray(t));return;}
+        }
         if (!W.IsWindowVisible(t.hwnd)) { if (!overlay && !away() && !themeSyncBusy) { var r = physicalRect(); if (r != null) placeTab(t, r, true); } return; }   // 该显示却藏着：再摆一次、显示
         if (!W.GetWindowRect(t.hwnd, out var rc)) return;
         if (isFullscreen(t.hwnd, rc)) return;
@@ -161,7 +165,7 @@ internal static partial class Core
         // R68：浮起来的窗口也接着量原生顶栏多高（以前只有子窗口量，Electron 版也一样）。
         // 第一次显示时没量出来（浏览器还藏着 / 调试接口还没连上），0.8 秒后先显示了；可它一显示就浮起来，之后再也不量，
         // 浏览器自己的标签栏和地址栏就一直露在指挥舱自己的顶栏下面（新电脑上第一次开 ADS 就是这样）。网页里冒出提示条、书签栏时也一样要重新摆
-        if (refreshTopH(t)) { placeLiftedNow(t); return; }
+        if (t.type!=SdType && refreshTopH(t)) { placeLiftedNow(t); return; }
         var e = t.liftExpectR;
         if (e != null && (Math.Abs(rc.left - e.x) > 2 || Math.Abs(rc.top - e.y) > 2 || Math.Abs(rc.right - rc.left - e.w) > 2 || Math.Abs(rc.bottom - rc.top - e.h) > 2)) { placeLiftedNow(t); return; }
         if ((t.inL != 0 || t.inR != 0 || t.inB != 0 || topInset(t) != 0) && clipWanted(t)) clip(t, rc);

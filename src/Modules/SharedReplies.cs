@@ -1,0 +1,135 @@
+using System.IO.Pipes;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace BeyondShell;
+
+// One encrypted library per Commander data directory. A page submits only the two lists.
+// A migration marker prevents an unopened stale tab from restoring a deleted item.
+internal sealed class SharedReplies(string file)
+{
+    readonly object gate = new();
+    JsonObject library;
+    static string Text(JsonNode row,string name,int max,bool optional=false)
+    {
+        var text=(row[name]?.GetValue<string>()??"").Trim();
+        if(text.Length>max||(!optional&&text.Length==0)||Regex.IsMatch(text,@"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]"))
+            throw new InvalidDataException("回复或术语格式无效");
+        return text;
+    }
+    static JsonArray List(JsonNode data,string kind)
+    {
+        if(data?[kind] is not JsonArray list || list.Count>(kind=="terms"?300:200))throw new InvalidDataException("最多 200 条回复和 300 条术语");
+        var rows=new JsonArray();
+        var ids=new HashSet<string>();
+        foreach(var item in list){
+            var id=Text(item,"id",100);
+            if(!Regex.IsMatch(id,"^[a-zA-Z0-9_-]+$")||!ids.Add(id))throw new InvalidDataException("回复或术语编号无效");
+            if(kind=="phrases")rows.Add(new JsonObject{["id"]=id,["title"]=Text(item,"title",80),["body"]=Text(item,"body",8000),["group"]=Text(item,"group",40,true),["pinned"]=J.IsTrue(item["pinned"])});
+            else{
+                var lang=Text(item,"language",10);
+                if(lang is not ("*" or "en" or "zh-CN" or "yue" or "ja" or "ko" or "es" or "fr" or "de" or "pt" or "ru" or "it" or "nl" or "pl" or "tr" or "ar" or "id" or "vi" or "th" or "ms" or "hi" or "tl"))throw new InvalidDataException("术语语言无效");
+                rows.Add(new JsonObject{["id"]=id,["source"]=Text(item,"source",100),["target"]=Text(item,"target",160),["language"]=lang});
+            }
+        }
+        return rows;
+    }
+    static bool Same(JsonNode a,JsonNode b,string kind)=>kind=="terms"
+        ? string.Equals(J.S(a,"source"),J.S(b,"source"),StringComparison.OrdinalIgnoreCase)&&J.S(a,"language")==J.S(b,"language")&&J.S(a,"target")==J.S(b,"target")
+        : J.S(a,"title")==J.S(b,"title")&&J.S(a,"body")==J.S(b,"body")&&J.S(a,"group")==J.S(b,"group");
+    static void Merge(JsonArray rows,JsonArray before,JsonArray after,string kind)
+    {
+        JsonNode Find(JsonArray arr,JsonNode row)=>arr.FirstOrDefault(x=>J.S(x,"id")==J.S(row,"id"));
+        foreach(var old in before){
+            var now=Find(rows,old);
+            if(now!=null&&Find(after,old)==null&&JsonNode.DeepEquals(now,old))rows.Remove(now);
+        }
+        foreach(var row in after){
+            var old=Find(before,row);
+            if(JsonNode.DeepEquals(old,row))continue;
+            var now=Find(rows,row);
+            if(old!=null){
+                if(now==null)continue; // A concurrent delete wins over a stale edit.
+                foreach(var (k,v) in row.AsObject())
+                    if(!JsonNode.DeepEquals(old[k],v))now[k]=v?.DeepClone();
+            }else{
+                var same=rows.FirstOrDefault(x=>Same(x,row,kind));
+                if(same!=null){if(kind=="phrases"&&J.IsTrue(row["pinned"]))same["pinned"]=true;continue;}
+                var add=row.DeepClone();
+                if(now!=null)add["id"]=Guid.NewGuid().ToString("N");
+                rows.Add(add);
+            }
+        }
+    }
+    public JsonObject Exchange(string source,JsonNode request,out bool changed)
+    {
+        changed=false;
+        lock(gate){
+            library??=File.Exists(file)?JsonNode.Parse(SecureFile.Decode(File.ReadAllBytes(file),out _)).AsObject():
+                new JsonObject{["revision"]=0,["phrases"]=new JsonArray(),["terms"]=new JsonArray(),["sources"]=new JsonObject()};
+            var state=library;
+            var marker=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(source)));
+            bool first=state["sources"][marker]==null;
+            if(request["next"]!=null||first&&request["legacy"]!=null){
+                var next=state.DeepClone().AsObject();
+                foreach(var kind in new[]{"phrases","terms"}){
+                    var rows=next[kind].AsArray();
+                    if(first&&request["legacy"]!=null)Merge(rows,new JsonArray(),List(request["legacy"],kind),kind);
+                    if(request["next"]!=null)Merge(rows,List(request["before"],kind),List(request["next"],kind),kind);
+                    if(rows.Count>(kind=="phrases"?200:300))throw new InvalidDataException("合并后超出回复或术语上限，原数据已保留");
+                }
+                next["sources"][marker]=true;
+                if(!JsonNode.DeepEquals(state,next)){
+                    next["revision"]=state["revision"].GetValue<int>()+1;
+                    var json=next.ToJsonString(new System.Text.Json.JsonSerializerOptions{Encoder=System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping});
+                    if(Encoding.UTF8.GetByteCount(json)>1048576)throw new InvalidDataException("合并超过 1 MB，原数据已保留");
+                    DurableFile.Write(file,SecureFile.Protect(json),keepBak:true);
+                    library=state=next;
+                    changed=true;
+                }
+            }
+            if(request["revision"]?.ToString()==state["revision"].ToString())return new JsonObject{["unchanged"]=true};
+            var result=state.DeepClone().AsObject();result.Remove("sources");return result;
+        }
+    }
+}
+
+internal static partial class Core
+{
+    static readonly Lazy<SharedReplies> replies=new(()=>new SharedReplies(Path.Combine(Paths.ROOT,"shared-replies.dat")));
+    static JsonObject ExchangeReplies(string source,JsonNode request)
+    {
+        var result=replies.Value.Exchange(source,request,out var changed);
+        if(changed)Js.Post(()=>{
+            foreach(var p in patchPages.Concat(sdLinks.Values).Where(x=>x.chat&&x.ctx>0).ToList())
+                Js.Fire(Js.Catch(p.cdp.Send("Runtime.evaluate",new{contextId=p.ctx,expression="globalThis.__btRefreshReplies?.()"},3000,p.sid)));
+        });
+        return result;
+    }
+
+    // Signal Web is served by a separate local process. Do not open a TCP listener.
+    static async Task RunRepliesPipe()
+    {
+        while(!quitting){
+            try{
+                using var pipe=new NamedPipeServerStream("BeyondCommander.Replies.v1",PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
+                await pipe.WaitForConnectionAsync().ConfigureAwait(false);
+                using var timeout=new CancellationTokenSource(5000);
+                var token=timeout.Token;
+                JsonObject result;
+                try{
+                    var length=new byte[4];
+                    await pipe.ReadExactlyAsync(length,token);
+                    int count=BitConverter.ToInt32(length);
+                    if(count<=0||count>4*1024*1024)throw new InvalidDataException();
+                    var bytes=new byte[count];
+                    await pipe.ReadExactlyAsync(bytes,token);
+                    var body=JsonNode.Parse(bytes);
+                    result=ExchangeReplies("signal-web:"+J.S(body,"account"),body["request"]);
+                }catch(Exception e){result=new JsonObject{["error"]=e is InvalidDataException?e.Message:"共享回复库暂不可用"};}
+                await pipe.WriteAsync(Encoding.UTF8.GetBytes(result.ToJsonString()+"\n"),token);
+            }catch{await Task.Delay(500).ConfigureAwait(false);}
+        }
+    }
+}

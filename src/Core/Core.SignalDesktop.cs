@@ -320,10 +320,10 @@ internal static partial class Core
                     foreach(var m in J.Items(J.At(r,"result","value"))){
                         if(!SdAlive(key,p))return;
                         string op=J.Str(m,"op");
-                        if(op=="imeState")continue; // Native dock owns its IME and never uses browser lift.
+                        if(op=="imeState" && p.ctx==ctx){p.composingUntil=J.IsTrue(J.At(m,"data","active"))?Now+15000:0;continue;}
                         if(op is "sdPeek" or "sdCopy" or "sdExport" or "sdAll")
                             Js.Fire(SdTranscript(key,p,ctx,m,op));
-                        else if(op is "hello" or "storage.get" or "storage.set" or "storage.keys" or "storage.bytes" or "storage.remove" or "fetch" or "bubble" or "petTyping" or "listenStart" or "listenStop" or "listenStatus" or "listenCancel" or "listenInstall" or "dataInfo")
+                        else if(op is "hello" or "sharedReplies" or "storage.get" or "storage.set" or "storage.keys" or "storage.bytes" or "storage.remove" or "fetch" or "bubble" or "petTyping" or "listenStart" or "listenStop" or "listenStatus" or "listenCancel" or "listenInstall" or "dataInfo")
                             Js.Fire(Js.Catch(handlePatchMessage(p,ctx,m),e=>log("desktop bridge",e.GetType().Name)));
                         else Js.Fire(patchReply(p,ctx,J.N0(m,"id"),false,JsonValue.Create("此操作不适用于信号桌面端")));
                     }
@@ -393,7 +393,7 @@ internal static partial class Core
             if(sdLinks.TryGetValue(t.key,out var p))await SdDisconnect(t.key,p);
             if(t.OwnsWindow){
                 W.SetWindowRgn(t.hwnd,0,true);
-                if(t.mode=="dock")W.SetOwner(t.hwnd,0);
+                if(t.mode=="dock"||t.lifted)W.SetOwner(t.hwnd,0);
                 win32.release(t.hwnd,t.style,t.exstyle,t.home,show);
                 SdEnable(t.hwnd,true);
             }

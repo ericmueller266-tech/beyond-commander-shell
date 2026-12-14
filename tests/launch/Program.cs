@@ -5,6 +5,31 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
+    static void CheckSharedReplies()
+    {
+        var file=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".dat");
+        try{
+            var lib=new SharedReplies(file);
+            JsonObject Data(params string[] names)=>new JsonObject{
+                ["terms"]=new JsonArray(),["phrases"]=new JsonArray(names.Select(n=>(JsonNode)new JsonObject{["id"]=n,["title"]=n,["body"]="body"+n}).ToArray())};
+            JsonObject Load(string key,JsonObject legacy)=>lib.Exchange(key,new JsonObject{["legacy"]=legacy},out _);
+            JsonObject Write(string key,JsonObject old,JsonObject next)=>lib.Exchange(key,new JsonObject{["before"]=old.DeepClone(),["next"]=next},out _);
+            var first=Load("desktop",Data("a"));
+            var same=Data("a","b");same["phrases"][0]["id"]="copy";
+            var second=Load("web",same);
+            if(second["phrases"].AsArray().Count!=2)throw new Exception("duplicate migration");
+            Write("desktop",first,Data());
+            var edit=Data("a","b","c");edit["phrases"][1]["pinned"]=true;
+            edit["terms"].AsArray().Add(new JsonObject{["id"]="t",["language"]="en",["source"]="一",["target"]="one"});
+            Write("web",second,edit);
+            lib=new SharedReplies(file);
+            var check=Load("desktop",Data("a"));
+            if(check["phrases"].AsArray().Count!=2||!J.IsTrue(check["phrases"][0]["pinned"])||J.S(check["terms"][0],"target")!="one"||
+               check["phrases"].AsArray().Any(r=>J.S(r,"id")=="a"))throw new Exception("stale reply restored");
+            Console.WriteLine("PASS shared replies migration, duplicate, concurrent delete, pin, terms, restart");
+        }finally{File.Delete(file);File.Delete(file+".bak");}
+    }
+
     static void CheckTranscriptZip()
     {
         var dates=new[]{new DateTime(2026,1,31,12,0,0),new DateTime(2026,2,1,12,0,0),new DateTime(2026,2,2,12,0,0)};
@@ -32,6 +57,8 @@ internal static partial class Core
     [STAThread]
     static int Main(string[] args)
     {
+        if(!Path.IsPathFullyQualified(WindowsDownloads()))throw new Exception("Downloads path missing");
+        CheckSharedReplies();
         CheckTranscriptZip();
         if(args.Contains("--transcript-only"))return 0;
         var desktop=new Tab{type=SdType,signalWebPort=7703,unread=SdTitleCount("Signal (2)")};

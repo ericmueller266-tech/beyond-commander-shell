@@ -217,6 +217,7 @@ internal static partial class Core
     static bool composingInPage(Tab t)
     {
         if (t == null || t.mode != "child") return false;
+        if(t.type==SdType)return sdLinks.TryGetValue(t.key,out var sd)&&sd.ctx>0&&sd.composingUntil>Now;
         var conn = navConn(t);
         if (conn == null) return false;
         long now = Now;
@@ -254,6 +255,10 @@ internal static partial class Core
                 case "hello":
                     page.chat = true; page.helloAt = Now; page.origin = J.Str(J.Get(d, "url")) ?? "";
                     return;
+                case "sharedReplies":
+                    if(page.ctx!=ctx||!page.chat||page.green||string.IsNullOrEmpty(key))throw new Exception("聊天窗口未就绪");
+                    v=ExchangeReplies("patch:"+key+"\n"+page.origin,d);
+                    break;
                 case "storage.get":
                     var requestedKeys = J.Items(J.Get(d, "keys")).Select(x => J.Str(x)).ToArray();
                     v = withSharedKeys(store(key).Get(J.IsTrue(J.Get(d, "all")), requestedKeys), requestedKeys);

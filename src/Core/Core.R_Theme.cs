@@ -10,6 +10,18 @@ namespace BeyondShell;
 // 网页：让每个网页以为系统是浅色 / 深色（prefers-color-scheme）。浏览器自己的边框、标签栏：用设置页改“外观 → 模式”。
 internal static partial class Core
 {
+    [System.Runtime.InteropServices.DllImport("shell32.dll", ExactSpelling=true, PreserveSig=false)]
+    static extern void SHGetKnownFolderPath(in Guid id, uint flags, nint token,
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPWStr)] out string path);
+
+    static string WindowsDownloads()
+    {
+        // FOLDERID_Downloads follows the user's Location setting, including redirected folders.
+        SHGetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"), 0x4000, 0, out var folder);
+        if (!Path.IsPathFullyQualified(folder)) throw new IOException("Downloads unavailable");
+        return folder;
+    }
+
     static string themeValue() => config.theme == "dark" ? "dark" : "light";
 
     // 分身还没启动时写进它的偏好：1 浅色 / 2 深色。写好了返回 true
@@ -99,7 +111,7 @@ internal static partial class Core
         // 每次浏览器会话只配置一次，浏览器自行保留下载上下文和同名文件处理。
         try
         {
-            var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "出海指挥舱");
+            var downloads = WindowsDownloads();
             Directory.CreateDirectory(downloads);
             Js.Fire(Js.Catch(cdp.Send("Browser.setDownloadBehavior", new { behavior="allow", downloadPath=downloads }, 5000),
                 _ => log("shared downloads unavailable")));

@@ -12,6 +12,11 @@ const {attach,hooks,store}=require('./inject-host.cjs');
 store['gm:translate:chat-tr-all-v3:file://']={livePreview:false,bubble:'google',draft:'google',reverse:'google',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
 const deepl=process.argv.includes('--deepl');
 if(deepl)Object.assign(store['gm:translate:chat-tr-all-v3:file://'],{profiles:{deepl:{key:'pro-test'}},bubble:'deepl',draft:'deepl',reverse:'deepl'});
+let libraryRevision=1;
+hooks.sharedReplies=async req=>{
+ assert(!('profiles' in (req.legacy||{})));
+ return {revision:libraryRevision,phrases:[{id:'demo',title:'shared-'+libraryRevision,body:'sample',group:'test',pinned:true}],terms:[]};
+};
 let drafts=0,requests=0;
 const media=[];
 hooks.fetch=async d=>{
@@ -48,6 +53,22 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  assert.equal(await page.evaluate(()=>sent),0);
  assert(await run('__sdGate.beat()'));
  await send.click();assert.equal(await page.evaluate(()=>sent),0);
+ await page.evaluate(()=>{
+   const root=document.querySelector('.CompositionArea');
+   root.insertAdjacentHTML('beforeend','<button id="emoji" aria-label="表情">☺</button>');
+   document.querySelector('#emoji').onclick=()=>document.body.insertAdjacentHTML('beforeend','<div id="aux" role="dialog"><input placeholder="搜索 GIF"><button id="gif">GIF</button></div>');
+ });
+ await page.locator('#emoji').click();
+ await page.locator('#aux input').pressSequentially('funny cat');
+ assert.equal(await page.locator('#aux input').inputValue(),'funny cat');
+ await page.evaluate(()=>{document.querySelector('#aux').innerHTML='<h2>编辑昵称</h2><input type="text"><button id="rename">保存</button>';
+   document.querySelector('#rename').onclick=()=>document.querySelector('#aux').remove()});
+ await page.locator('#aux input').fill('联系人');
+ await page.locator('#rename').click();
+ assert.equal(await page.locator('#aux').count(),0);
+ await send.click();assert.equal(await page.evaluate(()=>sent),0);
+ await page.evaluate(()=>document.querySelector('#emoji').remove());
+ await editor.focus();
  await editor.dispatchEvent('keydown',{key:'Enter',keyCode:229,isComposing:true,bubbles:true});
  assert.equal(drafts,0);
  await editor.press('Enter');
@@ -191,6 +212,12 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
    await toggle(id);
    await page.locator('#bt-dock').waitFor({state:'visible'});
    assert.match(await page.locator('#bt-dock').innerText(),id==='listen'?/录音/:/回复/);
+   if(id==='replies'){
+     await page.locator('#bt-dock').getByText('shared-1',{exact:false}).first().waitFor();
+     libraryRevision++;
+     await run('globalThis.__btRefreshReplies()');
+     await page.locator('#bt-dock').getByText('shared-2',{exact:false}).first().waitFor();
+   }
    await toggle(id);
  }
  await toggle('more');

@@ -94,7 +94,12 @@ module.exports=(dir,bundle)=>{
      }
      applyBar();
    };
-   const queueChat=()=>{if(!queued){queued=true;setTimeout(checkChat,50);}};
+   const queueChat=changes=>{
+     if(queued||document.hidden)return;
+     if(Array.isArray(changes)&&changes.every(m=>m.target.closest?.('#ct-ui,[data-tr-owned],.ql-editor,.module-message__text')))return;
+     queued=true;setTimeout(checkChat,80);
+   };
+   document.addEventListener('visibilitychange',queueChat);
    new MutationObserver(queueChat).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','aria-hidden','class']});
    window.addEventListener('resize',queueChat);
    queueChat();
@@ -104,6 +109,7 @@ module.exports=(dir,bundle)=>{
    globalThis.__sdPending=()=>!!(outgoing||writing||composing);
    globalThis.__sdDraft=el=>{if(cfg.draft!=='off'&&cfg.sendMode!=='shortcut'&&sync(el)===el)void translateDraft(el,false);};`);
  swap("document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);","document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);globalThis.__sdBoot=true;");
+ swap('function waContactControl(target) {', 'function waContactControl(target) { if(globalThis.__sdGate.approved({target}))return true;');
  const guard=fs.readFileSync(path.join(__dirname,'assets/signal-desktop-guard.js'),'utf8');
  const source="(()=>{if(window!==top||location.protocol!=='file:'||!location.pathname.endsWith('/background.html'))return;\n"+guard+"\nif(globalThis.__btRuntime)return;\n"+head+bundle+"\n})();";
  new Function(source);

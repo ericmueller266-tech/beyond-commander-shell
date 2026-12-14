@@ -271,6 +271,7 @@ internal static partial class Core
         try { bgSaver = new BackgroundSaver(a => log(a), () => { try { push(); } catch { } }, deepTrimAfterMs: long.MaxValue); log("background saver", "ready"); }
         catch (Exception e) { log("background saver unavailable", e.Message); }
         registerIpc();
+        Js.Fire(Task.Run(RunRepliesPipe));
 
         // main.js 加载时就开始的几个循环
         startPoll();

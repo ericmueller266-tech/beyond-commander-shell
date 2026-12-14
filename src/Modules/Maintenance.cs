@@ -135,7 +135,7 @@ internal static class Maint
 
     // ---------- 更新包
     // 你的资料（设置、锁屏 PIN、客户跟进中转、日志、各个分身的浏览器资料、腾讯混元模型、备份）更新包永远不碰
-    public static readonly Regex[] KEEP = new[] { @"^config\.json", @"^lock\.json", @"^crm-hub\.json", @"^ai-keys\.json", @"^ai-keys-signal\.json", @"^patch-data/", @"^license\.key", @"^commander(\.\d+)?\.log", @"^chrome_profiles/", @"^LocalHY/", @"^backups/", @"\.exe$", @"^Signal-web/signal-update-report\.txt$" }
+    public static readonly Regex[] KEEP = new[] { @"^config\.json", @"^lock\.json", @"^crm-hub\.json", @"^shared-replies\.dat", @"^ai-keys\.json", @"^ai-keys-signal\.json", @"^patch-data/", @"^license\.key", @"^commander(\.\d+)?\.log", @"^chrome_profiles/", @"^LocalHY/", @"^backups/", @"\.exe$", @"^Signal-web/signal-update-report\.txt$" }
         .Select(s => new Regex(s, RegexOptions.IgnoreCase)).ToArray();
     public static string buildOf(string text) { var m = Regex.Match(text ?? "", @"log\('build', '([^']+)'\)"); return m.Success ? m.Groups[1].Value : ""; }
 
@@ -302,7 +302,7 @@ internal static class Maint
     }
 
     // ---------- 每天自动备份：设置（含分组、备注、图标）、锁屏设置、客户跟进；留 7 天
-    static readonly string[] DAILY = { "config.json", "config.json.bak", "lock.json", "crm-hub.json" };
+    static readonly string[] DAILY = { "config.json", "config.json.bak", "lock.json", "crm-hub.json", "shared-replies.dat" };
     static readonly object dailyLock = new();
     // R80：补丁数据（翻译设置、API Key、客户跟进……）按环境存在 patch-data\*.json，也一起备份 / 恢复
     static List<string> Daily(string dir, bool requireComplete = false)

@@ -25,6 +25,7 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
  require('./signal-review-relax.cjs')(directory);
  require('./compact-channels.cjs').signal(signal);
  require('./draft-shortcut.cjs').signal(signal+'workspace-tools.js');
+ require('./shared-replies.cjs')(directory,true);
  require('./signal-login-wording.cjs')(directory);   // 要在上面把核对面板换成提示之后
 } else if (mode === 'app') {
  const ui = path.join(directory, 'ui') + path.sep;
@@ -78,4 +79,5 @@ require('./prepare-experience.cjs')(directory);
 require('./draft-shortcut.cjs').web(web+'wbx-translate.js');
 require('./comfort.cjs')(ui,web+'wbx-translate.js');
 require('./signal-desktop-ui.cjs')(ui);
+require('./shared-replies.cjs')(directory,false);
 } else throw Error('Expected app or signal');

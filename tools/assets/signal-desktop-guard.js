@@ -125,7 +125,7 @@
    e.preventDefault();e.stopImmediatePropagation();
  },true);
  const gate=globalThis.__sdGate={
-   approved:e=>approved.has(e),
+   approved:e=>approved.has(e)||auxiliary(e),
    thread(){
      const active=document.querySelectorAll('.module-conversation-list__item--contact-or-conversation--is-selected[data-id]');
      const id=active.length===1&&active[0].dataset.id;
@@ -158,12 +158,29 @@
    const close=new KeyboardEvent('keydown',{key:'C',code:'KeyC',ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true});
    if(!document.dispatchEvent(close))block(e);
  },true);
+ // Only exclude identified native tools. A dialog alone can be a caption/send surface.
+ function auxiliary(e){
+   const n=e.target;
+   if(!n?.closest||n.closest(field)||n.closest('[class*="AttachmentCaption"],[class*="ForwardMessage"]'))return false;
+   const b=n.closest('button,[role=button],input[type=submit]');
+   const label=b&&[b.title,b.ariaLabel,b.className,b.dataset.testid,b.textContent].join(' ');
+   if(b&&(/send|发送|傳送|送信|enviar/i.test(label)||b.closest('.CompositionArea__button-edit')))return false;
+   if(n.closest('[role=search],input[type=search],[class*="GifSearch"],[class*="GIFSearch"],[class*="EmojiPicker__search"]'))return true;
+   if(n.closest('input,textarea,[role=searchbox]')&&/搜索|search|查找/i.test([n.placeholder,n.ariaLabel].join(' ')))return true;
+   if(b&&/emoji|表情|gif.?picker|sticker.?button/i.test(label))return true;
+   const panel=n.closest('[role=dialog],.module-Modal,[class*="EditNickname"],[class*="ContactName"],[class*="EditContact"]');
+   if(!panel||panel.querySelector(field+',.CompositionArea,[class*="CaptionInput"]'))return false;
+   const heading=panel.querySelector('h1,h2,[role=heading],.module-Modal__title');
+   return /EditNickname|ContactName|EditContact|NicknameAndNote|昵称|暱稱|编辑联系人|修改联系人|编辑姓名|编辑名称|edit (?:name|contact|nickname)|nickname/i.test([panel.className,panel.ariaLabel,heading?.textContent].join(' '));
+ }
  function guard(e){
    if(closed||owned(e.target))return;
    const key=e.type.startsWith('key');
    if(key&&e.key!=='Enter'&&e.code!=='NumpadEnter'&&e.key!==' ')return;
    const button=e.target.closest?.('button,[role="button"],input[type=submit]');
    if(!key&&!button&&e.type!=='submit')return;
+   if(auxiliary(e))return;
+   if(key&&e.key===' '&&!button)return;
    const editors=[...document.querySelectorAll('[contenteditable]:not([contenteditable=false]),textarea,[role=textbox],.CompositionArea input[type=text]')].filter(n=>!owned(n)&&n.getClientRects().length&&!n.closest('[role=search]'));
    const input=editors.find(n=>n.matches(field));
    const inComposer=e.target.closest?.('.CompositionArea,[data-testid="CompositionInput"],[contenteditable="true"],[contenteditable="plaintext-only"]');
