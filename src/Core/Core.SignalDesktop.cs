@@ -44,7 +44,11 @@ internal static partial class Core
     static async Task<object> SdList()
     {
         var r=await SdState();
-        return new {installed=File.Exists(J.Str(r,"signal")),accounts=J.Items(r["accounts"]).Where(a=>SdIdentity(a)!="").Select(a=>new {key=SdIdentity(a),name=J.Str(a,"name"),note=J.Str(a,"note"),running=J.IsTrue(a["running"])}).ToArray()};
+        // 电脑上用其他方式多开的 Signal（不在面板账号里的资料文件夹），可以直接导入（BT_IMPORT_ACCOUNT_V1）
+        JsonNode ext=null;
+        try{ext=await signalPanelCall("/api/desktop-external");}catch(Exception e){log("signal external",e.Message);}
+        var external=J.Items(ext?["profiles"]).Select(x=>new{dataDir=J.Str(x,"dataDir"),source=J.Str(x,"source"),running=J.IsTrue(x["running"]),isDefault=J.IsTrue(x["isDefault"])}).Where(x=>!string.IsNullOrEmpty(x.dataDir)).ToArray();
+        return new {installed=File.Exists(J.Str(r,"signal")),accounts=J.Items(r["accounts"]).Where(a=>SdIdentity(a)!="").Select(a=>new {key=SdIdentity(a),name=J.Str(a,"name"),note=J.Str(a,"note"),running=J.IsTrue(a["running"])}).ToArray(),external};
     }
     static async Task SdAdd(string key)
     {
@@ -53,7 +57,17 @@ internal static partial class Core
         try{
             var r=await SdState();
             if(!File.Exists(J.Str(r,"signal")))throw new Exception("请先安装官方 Signal Desktop。");
-            if(string.IsNullOrEmpty(key)){
+            if(key.StartsWith("import:",StringComparison.Ordinal)){
+                // 导入：资料留在原文件夹；正开着的先由面板关掉一次，再由指挥舱带调试端口重新打开（不用重新登录）
+                r=await signalPanelCall("/api/desktop-import","POST",new {dataDir=key[7..],close=true});
+                if(!string.IsNullOrEmpty(J.Str(r,"error")))throw new Exception(J.Str(r,"error"));
+                var name=J.Str(r,"addedAccountName");
+                var added=J.Items(r["accounts"]).SingleOrDefault(a=>J.Str(a,"name")==name);
+                if(added==null)throw new Exception("导入后没找到这个账号，请在信号账号管理里确认。");
+                key=SdIdentity(added);
+                log("signal desktop import",name);
+            }
+            else if(string.IsNullOrEmpty(key)){
                 r=await signalPanelCall("/api/desktop-account","POST",new {});
                 var name=J.Str(r,"addedAccountName");
                 var added=J.Items(r["accounts"]).SingleOrDefault(a=>J.Str(a,"name")==name);

@@ -28,6 +28,16 @@ module.exports=ui=>{
          flag('signalDesktop',title,'closed',0),el('span',{},el('b',{text:title}),el('small',{text:sub}))), 'signalDesktop');
      }
      for(const a of model.accounts)box.append(option(a.note||a.name,(a.note?a.name+' · ':'')+(a.running?'正在运行':'使用已有资料'),a.key));
+     // 其他方式多开的 Signal：资料留在原文件夹，接进来后桌面端、网页端都能用（BT_IMPORT_ACCOUNT_V1）
+     if(model.external?.length){
+       box.append(el('p',{class:'choices-hint',text:'电脑上其他方式多开的 Signal：接进来后资料仍在原文件夹，不用重新登录，网页端也能用。'}));
+       for(const x of model.external){
+         const folder=x.dataDir.split(String.fromCharCode(92)).join('/').split('/').filter(Boolean).pop()||x.dataDir;
+         const title=x.isDefault?'默认的 Signal':(x.source.startsWith('shortcut:')?x.source.slice(9):folder);
+         const sub=x.dataDir+(x.running?' · 正开着：接入时会先关掉它，再由指挥舱重新打开':'');
+         box.append(option(title,sub,'import:'+x.dataDir));
+       }
+     }
      box.append(option('扫码添加新账号','同时加入信号网页端的账号管理。','new'));
      const choice=await openModal('信号桌面端',box,[btn('取消',()=>closeModal(null))],true);
      if(choice)await api.sdAdd(choice==='new'?'':choice);

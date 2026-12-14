@@ -164,6 +164,54 @@ if (!s.includes('BT_PANEL_RESPONSIVE_V1')) {
   once('        while (-not $async.IsCompleted -and -not $script:exitRequested) {\n            Update-AccountTrays',
        '        while (-not $async.IsCompleted -and -not $script:exitRequested) {\n            Pump-LibraryJobs\n            Update-AccountTrays');
 }
+// 导入其他方式多开的 Signal（BT_IMPORT_ACCOUNT_V1），见 installer/SignalImport.ps1
+if (!s.includes('BT_IMPORT_ACCOUNT_V1')) {
+  const helper = fs.readFileSync(path.join(__dirname, '../installer/SignalImport.ps1'), 'utf8').trimEnd().replace(/\r\n/g, '\n');
+  once('    function New-Account($workspace = $null, [switch]$DesktopOnly) {',
+       helper + '\n    function New-Account($workspace = $null, [switch]$DesktopOnly, [string]$ExistingDir = \'\') {');
+  once('        $dir = Join-Path $DataRoot "Account$n"\n        New-Item -ItemType Directory -Force -Path $dir | Out-Null\n',
+       '        $dir = Join-Path $DataRoot "Account$n"\n        if ($ExistingDir) { $dir = $ExistingDir } else { New-Item -ItemType Directory -Force -Path $dir | Out-Null }\n');
+  once("        if ($workspace) { $created | Add-Member -NotePropertyName btWorkspace -NotePropertyValue $workspace }\n",
+       "        if ($workspace) { $created | Add-Member -NotePropertyName btWorkspace -NotePropertyValue $workspace }\n" +
+       "        if ($ExistingDir) { $created.autoStart = $false; $created | Add-Member -NotePropertyName imported -NotePropertyValue $true }\n");
+  once('        $account = $matches[0]\n        $expected = [IO.Path]::GetFullPath((Join-Path $DataRoot $name))\n',
+       '        $account = $matches[0]\n' +
+       '        # 导入的账号：资料是客户原来的文件夹，只移出列表，绝不删除\n' +
+       '        if ($account.imported -eq $true) {\n' +
+       '            Stop-One $name\n' +
+       '            foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction Stop)) { if (Test-SignalProcess $p $account.dataDir) { throw \'账号进程尚未退出，请稍后重试\' } }\n' +
+       '            Save-Accounts @($accounts | Where-Object { $_.name -cne $name })\n' +
+       '            Write-Log (\'已从列表移除导入的账号 \' + $name + \'（资料文件夹保留：\' + $account.dataDir + \'）\')\n' +
+       '            return\n' +
+       '        }\n' +
+       '        $expected = [IO.Path]::GetFullPath((Join-Path $DataRoot $name))\n');
+  once("            if ($path -eq '/api/desktop-account' -and $req.HttpMethod -eq 'POST') {",
+       "            if ($path -eq '/api/desktop-external' -and $req.HttpMethod -eq 'GET') {\n" +
+       "                try { Send-Json $res @{ profiles = @(Find-ExternalProfiles) } } catch { Send-Json $res @{ profiles = @(); error = $_.Exception.Message } }\n" +
+       "                continue\n" +
+       "            }\n" +
+       "            if ($path -eq '/api/desktop-import' -and $req.HttpMethod -eq 'POST') {\n" +
+       "                try {\n" +
+       "                    $newName = Import-ExternalAccount (Read-Body $req)\n" +
+       "                    $view = Get-DesktopView\n" +
+       "                    $view | Add-Member -NotePropertyName addedAccountName -NotePropertyValue $newName\n" +
+       "                    Send-Json $res $view\n" +
+       "                } catch { Send-Json $res @{ error = $_.Exception.Message } 400 }\n" +
+       "                continue\n" +
+       "            }\n" +
+       "            if ($path -eq '/api/desktop-account' -and $req.HttpMethod -eq 'POST') {");
+  // 迁移存储位置：导入的账号资料不在面板文件夹里，原样保留，不搬
+  const mig = path.join(dir, 'storage-migrate.mjs');
+  let m = fs.readFileSync(mig, 'utf8').replace(/\r\n/g, '\n');
+  if (!m.includes('BT_IMPORT_ACCOUNT_V1')) {
+    const a1 = "  for (const a of accounts) {\n    if (!a || typeof a.dataDir !== 'string'";
+    const a2 = "    const moved = accounts.map(a => ({ ...a, dataDir: path.join(newData, path.relative(sourceData, path.resolve(a.dataDir))) }));";
+    if (m.split(a1).length !== 2 || m.split(a2).length !== 2) throw Error('storage-migrate.mjs changed shape (BT_IMPORT_ACCOUNT_V1)');
+    m = m.replace(a1, () => "  for (const a of accounts) {\n    if (a?.imported === true) continue;   // BT_IMPORT_ACCOUNT_V1：导入的账号资料在客户原来的文件夹，不搬\n    if (!a || typeof a.dataDir !== 'string'");
+    m = m.replace(a2, () => "    const moved = accounts.map(a => a?.imported === true ? a : ({ ...a, dataDir: path.join(newData, path.relative(sourceData, path.resolve(a.dataDir))) }));");
+    fs.writeFileSync(mig, m);
+  }
+}
 if (s !== original.replace(/\r\n/g, '\n')) {
   fs.writeFileSync(panel, original.includes('\r\n') ? s.replace(/\n/g, '\r\n') : s);
 }

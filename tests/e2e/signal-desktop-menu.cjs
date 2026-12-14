@@ -12,7 +12,7 @@ const UI = path.resolve(process.argv[2]);
         profilesRoot: 'D:\\p', activeId: 5, embedding: true,
         workspaces: [{ key: 'chrome:客户 A', type: 'chrome', name: '客户 A', state: 'open', tabId: 5 }, { key:'signalDesktop:Account1-fake', type:'signalDesktop',name:'信号桌面端 · Account1',state:'open',tabId:6 }] };
       window.__calls = []; window.__menus = [];
-      window.reloads=[];const impl = {sdList:async()=>({installed:true,accounts:[{key:'signalDesktop:Account1-fake',name:'Account1',running:true}]}),sdAdd:async key=>window.__calls.push(key),nav: async (kind,arg)=>{if(kind==='reloadPatch')window.reloads.push(arg);return true;},state: async () => S,
+      window.reloads=[];const impl = {sdList:async()=>({installed:true,accounts:[{key:'signalDesktop:Account1-fake',name:'Account1',running:true}],external:[{dataDir:'C:\\Users\\u\\AppData\\Roaming\\Signal',source:'running',running:true,isDefault:true},{dataDir:'D:\\多开\\号2',source:'shortcut:Signal 号2',running:false,isDefault:false}]}),sdAdd:async key=>window.__calls.push(key),nav: async (kind,arg)=>{if(kind==='reloadPatch')window.reloads.push(arg);return true;},state: async () => S,
         popupMenu: async items => { window.__menus.push(items.map(i => i.id || i.label || (i.sep ? '-' : ''))); return window.__pick; },
         chromeShortcut: async name => { window.__calls.push(name); return { ok: true, file: '客户 A - 谷歌分身.lnk', open: true }; } };
       window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? () => {} : impl[k] || (() => Promise.resolve(null)) });
@@ -37,6 +37,13 @@ const UI = path.resolve(process.argv[2]);
     await page.locator('.choice',{hasText:'信号桌面端'}).click();
     await page.locator('.choice',{hasText:'Account1'}).click();
     assert.deepEqual(await page.evaluate(()=>window.__calls),['signalDesktop:Account1-fake']);
+    // 其他方式多开的 Signal 也列出来，点了就导入（资料留在原文件夹）
+    await page.locator('#btnAdd').click();
+    await page.locator('.choice',{hasText:'信号桌面端'}).click();
+    await page.locator('.choice',{hasText:'默认的 Signal'}).waitFor();
+    assert.equal(await page.locator('.choice',{hasText:'正开着：接入时会先关掉它'}).count(),1);
+    await page.locator('.choice',{hasText:'Signal 号2'}).click();
+    assert.deepEqual(await page.evaluate(()=>window.__calls),['signalDesktop:Account1-fake','import:D:\\多开\\号2']);
     assert.deepEqual(errors,[]);
     console.log('PASS desktop Signal menu and linked account picker');
   }finally{await browser.close();}

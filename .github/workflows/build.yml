@@ -440,6 +440,7 @@ jobs:
           ./tests/signal-startup.ps1 stage/Signal-web/SignalPanel.ps1
           ./tests/signal-independent.ps1 stage/Signal-web/SignalPanel.ps1
           ./tests/signal-update-watch.ps1 stage/Signal-web/SignalPanel.ps1
+          ./tests/signal-import.ps1 stage/Signal-web/SignalPanel.ps1
           powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/signal-node-repair.ps1 stage/Signal-web
           if ($LASTEXITCODE) { throw "Signal Node recovery tests failed" }
           node tools/signal-panel-entry.cjs stage/Signal-web
