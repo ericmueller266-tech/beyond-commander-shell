@@ -79,6 +79,17 @@ if (!s.includes('function Start-DesktopAccount(')) {
             }
 ` + state);
 }
+// Signal 自己挑调试端口（BT_DYNAMIC_DEBUG_PORT_V1）：启动前清掉上次的 DevToolsActivePort，用 --remote-debugging-port=0 启动，
+// 再从账号目录读实际端口。网页端按这个文件连接、Signal 重启后自己重连；cdpPort 只当账号编号（数据分目录）用。
+if (!s.includes('BT_DYNAMIC_DEBUG_PORT_V1')) {
+  once("' --remote-debugging-port=' + $account.cdpPort", "' --remote-debugging-port=0'   # BT_DYNAMIC_DEBUG_PORT_V1");
+  once("        $argLine = '--remote-debugging-address=127.0.0.1", "        Clear-SignalDebugPort $account\n        $argLine = '--remote-debugging-address=127.0.0.1");
+  once("            foreach ($port in @((As-Int $account.webPort), (As-Int $account.cdpPort))) {", "            foreach ($port in @((As-Int $account.webPort))) {");
+  once('                if (Test-Url "http://127.0.0.1:$($account.cdpPort)/json/version") { $up = $true; break }',
+       '                $debugPort = Get-SignalDebugPort $account $signalPid\n                if ($debugPort -and (Test-Url "http://127.0.0.1:$debugPort/json/version")) { $up = $true; break }');
+  once("        $psi.EnvironmentVariables['SIGNAL_CDP_PORT'] = [string]$account.cdpPort\n",
+       "        $psi.EnvironmentVariables['SIGNAL_CDP_PORT'] = [string]$account.cdpPort\n        $psi.EnvironmentVariables['SIGNAL_DEVTOOLS_FILE'] = Join-Path ([string]$account.dataDir) 'DevToolsActivePort'\n");
+}
 // 统一通道库：以前面板原地等 node 最多 10 秒，这期间网页端、桌面端的请求全在排队（panel.log 里的“统一库响应超时”和成批的 Close 异常）。
 // 现在启动 node 后立即回到主循环，跑完再回复；同一时间只跑一个，后来的排队，保持原来逐个写入的顺序。
 if (!s.includes('BT_PANEL_RESPONSIVE_V1')) {

@@ -55,8 +55,6 @@
         $account = $matchesForAccount[0]
         $signal = Find-Signal
         if (!$signal) { throw '请先安装官方 Signal Desktop。' }
-        $port = As-Int $account.cdpPort
-        if ($port -lt 1024 -or $port -gt 65535) { throw '账号连接端口无效。' }
         # A web worker may already be starting this exact client. Never launch a second copy.
         if ($script:startWorker -and $script:startWorker.name -eq $account.name) {
             return @{ pending = $true }
@@ -66,13 +64,10 @@
         })
         if ($live.Count) {
             if ($live.Count -ne 1 -or $live[0].ExecutablePath -ne $signal -or
-                $live[0].CommandLine -notmatch "(?:^|\s)--remote-debugging-port=$port(?=\s|$)") {
-                throw '此账号已有不同的 Signal 实例在运行，请从托盘退出对应实例后重试。'
+                $live[0].CommandLine -notmatch '(?:^|\s)--remote-debugging-port=\d+(?=\s|$)') {
+                throw '此账号已有不同的 Signal 实例在运行（可能是从别处打开的），请从托盘退出对应实例后重试。'
             }
             return @{ pending = $false }
-        }
-        if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
-            throw "本机端口 $port 已被其他程序占用，未接管。"
         }
         $signalPid = Start-OfficialClient $account $signal
         Update-Runtime $account.name ([pscustomobject]@{ name=$account.name; signalPid=$signalPid; bridgePid=0 })

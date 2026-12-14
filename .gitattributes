@@ -10,3 +10,4 @@ installer/signal-adult-gif-search.patch text eol=lf
 installer/signal-translation-accuracy.patch text eol=lf
 installer/signal-window-input.patch text eol=lf
 installer/signal-message-window.patch text eol=lf
+installer/signal-dynamic-port.patch text eol=lf

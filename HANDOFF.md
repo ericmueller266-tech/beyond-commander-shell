@@ -1,3 +1,17 @@
+# Signal 调试端口改为 Signal 自己挑（482 之后）
+
+用户要求一次性做好。参考了另一款 Electron 工作台的做法（每个账号由程序自己启动 Signal，--remote-debugging-port=0，从 DevToolsActivePort 读端口），只借思路，未用其代码。
+
+- installer/SignalStartup.ps1：Get-SignalDebugPort 读账号目录 DevToolsActivePort 第一行，并核对监听该端口的进程就是这个账号的 Signal 主进程；Clear-SignalDebugPort 启动前删旧文件；Wait-ExistingSignal 不再要求固定端口，老版本固定端口启动的实例照样认；没开调试端口（从别处打开）的明确提示从托盘退出后重试。
+- tools/prepare-signal-node.cjs（BT_DYNAMIC_DEBUG_PORT_V1）：启动参数改 --remote-debugging-port=0；网页端启动前不再检查 cdpPort 是否被占；等待就绪按实际端口；给网页桥传 SIGNAL_DEVTOOLS_FILE。
+- installer/signal-dynamic-port.patch：网页桥 CdpClient 每次连接前读 DevToolsActivePort；每 2 秒看一眼文件，端口变了（Signal 重启/更新）就 bridge.recover() 立即重连，自动重试用完后也能恢复。tests/signal-dynamic-port.mjs 在打包时跑。
+- cdpPort 仍保留在 accounts.json，只当账号编号：网页桥 contacts-v1/notes-v2/lan-data/transcription 按它分目录，/api/status 仍回报它，指挥舱和 signal-health.js 只拿它做身份核对。不要删、不要改号。
+- Core.SignalDesktop.cs：SdPort 读同一个文件；SdOwner、/json/list 用实际端口；每一步写 commander.log（signal desktop step：start requested / owner / renderer found / gave up；signal desktop failed 带原因）。
+- 窗口查找本来就是按进程号找主窗口（C# 不扫 WMI），没有另改。
+- 需实机确认：老账号升级后第一次启动、Signal 自动更新重启、桌面端和网页端同时开、托盘退出后重开。
+
+---
+
 # 出海指挥舱 · 67.0.482 正式版（Signal 面板不再被堵、设置提示、绿色模式总开关、动态壁纸）
 
 [公开下载](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/tag/build-482) · [自检 ffac969](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49307017020) · [正式构建 482](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49310256618)

@@ -68,15 +68,26 @@ internal static partial class Core
             Js.Fire(SdOpen(key));
         }finally{sdCreating=false;}
     }
+    // Signal 自己挑调试端口，写在账号目录的 DevToolsActivePort 第一行；cdpPort 只是账号编号
+    static int SdPort(JsonNode row)
+    {
+        try{
+            var file=Path.Combine(J.Str(row,"dataDir")??"","DevToolsActivePort");
+            if(!File.Exists(file))return 0;
+            using var fs=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete);
+            using var rd=new StreamReader(fs);
+            return int.TryParse(rd.ReadLine()?.Trim(),out var p)&&p>=1024&&p<=65535?p:0;
+        }catch{return 0;}
+    }
     static uint SdOwner(JsonNode row,string exe)
     {
-        int port=(int)J.N0(row,"cdpPort");
-        if(port<1024||port>65535||!string.Equals(Path.GetFileName(exe),"Signal.exe",StringComparison.OrdinalIgnoreCase))return 0;
+        int port=SdPort(row);
+        if(port==0||!string.Equals(Path.GetFileName(exe),"Signal.exe",StringComparison.OrdinalIgnoreCase))return 0;
         uint pid=ProcNative.TcpListeners()?.Where(r=>r.state==2&&r.port==port).Select(r=>r.pid).Distinct().SingleOrDefault()??0;
         if(pid==0||!string.Equals(W.ProcessImage(pid),exe,StringComparison.OrdinalIgnoreCase))return 0;
         string cmd=W.CommandLineOf(pid)??"",dir=Regex.Escape(J.Str(row,"dataDir"));
         if(!Regex.IsMatch(cmd,"(?:^|\\s)--user-data-dir=(?:\""+dir+"\"|"+dir+")(?=\\s|$)",RegexOptions.IgnoreCase)||
-           !Regex.IsMatch(cmd,@"(?:^|\s)--remote-debugging-port="+port+@"(?=\s|$)"))return 0;
+           !Regex.IsMatch(cmd,@"(?:^|\s)--remote-debugging-port=\d+(?=\s|$)"))return 0;
         return pid;
     }
     static bool SdUrl(string url)=>Uri.TryCreate(url,UriKind.Absolute,out var u)&&u.IsFile&&u.IsLoopback&&u.AbsolutePath.EndsWith("/background.html",StringComparison.Ordinal);
@@ -250,6 +261,7 @@ internal static partial class Core
                         var reply=await signalPanelCall("/api/desktop-start","POST",new {
                             name,dataDir=J.Str(row,"dataDir"),cdpPort=(int)J.N0(row,"cdpPort")
                         });
+                        log("signal desktop step","start requested",name,"reply",J.Str(reply,"error")??(J.IsTrue(reply?["pending"])?"pending":"ok"));
                         if(!string.IsNullOrWhiteSpace(J.Str(reply,"error")))throw new Exception(J.Str(reply,"error"));
                         if(reply?["pending"]==null)throw new Exception("信号账号面板版本不匹配，请重启指挥舱。");
                         requested=!J.IsTrue(reply["pending"]);
@@ -257,15 +269,18 @@ internal static partial class Core
                     continue;
                 }
                 hwnd=win32.mainWindowOf(pid,true);
+                if(i%5==0)log("signal desktop step","owner",name,"pid",pid,"port",SdPort(row),"window",hwnd!=0,"hung",hwnd!=0&&W.IsHungAppWindow(hwnd));
                 if(hwnd==0||W.IsHungAppWindow(hwnd))continue;
-                int port=(int)J.N0(row,"cdpPort");
+                int port=SdPort(row);
+                if(port==0)continue;
                 var targets=await readLocal(port,"/json/list");
                 var target=J.Items(targets).SingleOrDefault(n=>J.Str(n,"type")=="page"&&SdUrl(J.Str(n,"url")));
                 if(target==null)continue;
                 if(!Uri.TryCreate(J.Str(target,"webSocketDebuggerUrl"),UriKind.Absolute,out var ws)||ws.Scheme!="ws"||ws.Host!="127.0.0.1"||ws.Port!=port||!ws.AbsolutePath.StartsWith("/devtools/page/"))break;
-                endpoint=ws.AbsoluteUri;break;
+                endpoint=ws.AbsoluteUri;log("signal desktop step","renderer found",name,"port",port);break;
             }
             if(quitting)return;
+            if(endpoint==null)log("signal desktop step","gave up",name,"pid",pid,"port",SdPort(row),"window",hwnd!=0,"requested",requested);
             if(endpoint==null||SdProfiles?[key]==null||W.Pid(hwnd)!=pid||tabs.Any(t=>t.hwnd==hwnd))throw new Exception("无法确认此账号的官方 Signal 窗口，未接管。请检查账号启动状态和其他翻译器是否占用该实例。");
             var c=await Cdp.ForWebSocket(endpoint);
             link=new PatchPage{cdp=c,label="bt_sd_"+Guid.NewGuid().ToString("N"),sid=null};
@@ -317,7 +332,7 @@ internal static partial class Core
             queueUnread(tab);
             Js.Fire(SdWatch(tab,link));
             link=null;
-        }catch(Exception e){log("signal desktop",e.GetType().Name);if(!intent.Background)toast(Friendly.HasChinese(e.Message)?e.Message:"信号桌面端暂不可用，请检查账号面板中的启动状态。","warn");}
+        }catch(Exception e){log("signal desktop failed",e.GetType().Name,e.Message);if(!intent.Background)toast(Friendly.HasChinese(e.Message)?e.Message:"信号桌面端暂不可用，请检查账号面板中的启动状态。","warn");}
         finally{if(link!=null)await SdDisconnect(key,link);sdLaunches.Remove(key);push();}
     }
     static bool SdAlive(string key,PatchPage p)=>sdLinks.GetValueOrDefault(key)==p&&!p.cdp.Closed&&!quitting;

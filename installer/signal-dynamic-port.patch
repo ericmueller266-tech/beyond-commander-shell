@@ -1,0 +1,103 @@
+diff --git a/src/bridge.js b/src/bridge.js
+index 1b0d1c6..13f0f8f 100644
+--- a/src/bridge.js
++++ b/src/bridge.js
+@@ -27,6 +27,8 @@ export class SignalBridge extends EventEmitter {
+     this.status = 'connecting'; // connecting | ready | disconnected
+ 
+     this.cdp.on('recovery-exhausted',()=>{this._recoveryPaused=true;this._setStatus('recovery-required');});
++    // Signal restarted with a new debugging port: reconnect right away, even after automatic retries ran out.
++    this.cdp.on('port-changed',()=>this.recover());
+     this.cdp.on('connected', () => {
+       this._injected = false;
+     });
+diff --git a/src/cdp.js b/src/cdp.js
+index 3be7dc9..2c69681 100644
+--- a/src/cdp.js
++++ b/src/cdp.js
+@@ -7,6 +7,7 @@
+ // `Runtime.executionContextCreated` / `...Cleared` and always re-resolve.
+ 
+ import { EventEmitter } from 'node:events';
++import { readFileSync } from 'node:fs';
+ 
+ // Per-host timeout for the /json probe. The DevTools HTTP endpoint is local and
+ // answers in milliseconds; the cap just stops a hung/half-open host from
+@@ -27,6 +28,12 @@ export class CdpClient extends EventEmitter {
+     this._hostCandidates = opts.host ? [opts.host] : ['127.0.0.1', '::1'];
+     this.host = this._hostCandidates[0]; // updated to the host that resolves
+     this.port = opts.port || 9222;
++    // Signal picks its own debugging port (--remote-debugging-port=0) and writes it to
++    // DevToolsActivePort in its profile directory. Read it before every connect, and
++    // watch it so a restarted Signal (new port) is picked up without manual recovery.
++    this.portFile = opts.portFile || '';
++    this._portWatch = null;
++    this._lastFilePort = 0;
+     /** @type {WebSocket|null} */
+     this.ws = null;
+     this._nextId = 0;
+@@ -59,12 +66,15 @@ export class CdpClient extends EventEmitter {
+   /** Begin connecting; at most six automatic reconnects before manual recovery. */
+   start() {
+     this._closing = false;
++    this._watchPortFile();
+     this._reconnectAttempts = 0;
+     this._connect().catch((err) => this._scheduleReconnect(err));
+   }
+ 
+   close() {
+     this._closing = true;
++    if (this._portWatch) clearInterval(this._portWatch);
++    this._portWatch = null;
+     if (this._reconnectTimer) clearTimeout(this._reconnectTimer);
+     this._reconnectTimer = null;
+     const ws = this.ws;
+@@ -88,8 +98,35 @@ export class CdpClient extends EventEmitter {
+    * it; the WebSocket leg follows page.webSocketDebuggerUrl, which Chromium keys
+    * to the same loopback we queried.
+    */
++  /** Current port from DevToolsActivePort, or 0 when Signal has not written it (yet). */
++  _readPortFile() {
++    if (!this.portFile) return 0;
++    try {
++      const port = Number(readFileSync(this.portFile, 'utf8').split(/\r?\n/)[0]);
++      return Number.isInteger(port) && port > 0 && port < 65536 ? port : 0;
++    } catch { return 0; }
++  }
++
++  _watchPortFile() {
++    if (!this.portFile || this._portWatch) return;
++    this._lastFilePort = this._readPortFile();
++    this._portWatch = setInterval(() => {
++      const port = this._readPortFile();
++      if (!port || port === this._lastFilePort) return;
++      this._lastFilePort = port;
++      if (port !== this.port || !this.isConnected) this.emit('port-changed', port);
++    }, 2000);
++    this._portWatch.unref?.();
++  }
++
+   async _findRendererTarget() {
+     const errors = [];
++    if (this.portFile) {
++      const port = this._readPortFile();
++      if (!port) throw new Error('Signal has not written DevToolsActivePort yet (' + this.portFile + ')');
++      this.port = port;
++      this._lastFilePort = port;
++    }
+     for (const host of this._hostCandidates) {
+       try {
+         const res = await fetch(`${this._baseFor(host)}/json`, {
+diff --git a/src/server.js b/src/server.js
+index f7f94c2..b72fc60 100644
+--- a/src/server.js
++++ b/src/server.js
+@@ -68,7 +68,7 @@ const notesStore = new LocalNotesStore(NOTES_PATH, path.join(__dirname, '..', 'n
+ // single host as an escape hatch.
+ const CDP_HOST = process.env.SIGNAL_CDP_HOST || undefined;
+ 
+-const bridge = new SignalBridge({ host: CDP_HOST, port: CDP_PORT });
++const bridge = new SignalBridge({ host: CDP_HOST, port: CDP_PORT, portFile: process.env.SIGNAL_DEVTOOLS_FILE || '' });
+ 
+ // Shared runtime lives alongside the bridge directory so updates do not duplicate models.
+ const transcription = new TranscriptionService({

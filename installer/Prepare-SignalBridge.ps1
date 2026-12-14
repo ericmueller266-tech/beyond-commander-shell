@@ -56,6 +56,11 @@ try {
         # 以前每次点开、每来一条新消息都把几千条全部传过来重画，聊天记录多的人点进去就卡
         git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-message-window.patch')
         if ($LASTEXITCODE) { throw 'Signal message window patch does not match source bundle' }
+        # Signal 自己挑调试端口：网页桥从账号目录的 DevToolsActivePort 读实际端口，Signal 换端口重启后自动重连
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-dynamic-port.patch')
+        if ($LASTEXITCODE) { throw 'Signal dynamic debug port patch does not match source bundle' }
+        node (Join-Path $PSScriptRoot '../tests/signal-dynamic-port.mjs') (Join-Path $app 'src/cdp.js')
+        if ($LASTEXITCODE) { throw 'Signal dynamic debug port test failed' }
         node (Join-Path $PSScriptRoot '../tools/prepare-workspace-ui.cjs') signal $app
         if ($LASTEXITCODE) { throw 'Signal toolbox update failed' }
         # 网页桥原作者开发时用的启动脚本（重启 Signal 带调试端口、开机自启、start.bat），指挥舱从来不用（Signal 由账号面板自己启动）。
