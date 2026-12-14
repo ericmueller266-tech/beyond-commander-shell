@@ -1,4 +1,12 @@
-# Signal 账号恢复与输入（尚未出包）
+# 出海指挥舱 67.0.479 正式版
+
+[公开下载](https://github.com/ericmueller266-tech/beyond-commander-releases/releases/tag/build-479) · [全量自检 478](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49205311168) · [正式发布 479](https://github.com/ericmueller266-tech/beyond-commander-shell/actions/runs/49207832022)
+
+源码 03fa2a8da34874ff04dd7a59d8b485ec25e73ad0。仓库改公开后 478 重跑通过，479 由 workflow_dispatch 从同一提交构建，双仓库最新正式安装包 136484786 字节，SHA-256 为 c093707c589783ce47e1ee544fda692e28efd66976e9620be09b034e6193fd3f。
+
+下方两组改动均包含在 479。Windows 自动化已通过真实加密、备份恢复、首次安装、运行中升级、安装向导和兼容性验证。桌面账号登录状态、第三方输入法及实际下载重定向仍需现场确认。历史记录中的 GitHub 额度阻塞和本地沙箱 DPAPI 限制不影响此次构建结论。
+
+## Signal 账号恢复与输入
 
 已恢复公开 build-471，安装程序的 SHA-256 与保留副本相同。471 不含以下修复。GitHub 477 重跑失败，check-run 151366035341 的注释明确为付款或消费限额问题，任务未启动。
 
@@ -8,7 +16,7 @@
 - 本机日志发现通道库返回 200 却反复重试。SignalPanel 解包后直接返回库内容，新解析器兼容两种响应。避免将此错误断定为客户账号故障。
 - 本地 Release、52 项基础、桌面补丁、工作台、启动选择与通道库解析、网页桥 120 项和新增重连模拟均通过。未用真实账号重现双端同时打不开。下次实机核对 Signal 安装路径、启动耗时和对应时刻 commander.log，避免采集消息与密钥。
 
-# 471 后续改动（尚未出包）
+## 471 后续改动（已包含在 479）
 
 源码提交 7dfd487。Chrome、AdsPower、比特及重新连接的会话在 Core.R_Theme.cs 读取 Windows FOLDERID_Downloads，直接交给浏览器原生下载。遵循系统重定向，不加子目录，不迁移旧文件。历史记录中的下载加速和子目录说明已经过时。实机验收时将系统下载目录重定向到另一盘，重启各浏览器后验证落盘位置和重名处理。
 
