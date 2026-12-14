@@ -104,6 +104,12 @@ module.exports = function signalUiFixes(app) {
   edit(path.join(pub, 'recipient-guard.js'), [
     ['  return !!press && press.id === id && press.node === node;', '  return !!press && press.id === id && (press.node === node || !!node?.isConnected);   // BT_SAME_CONTACT_CLICK_V1']
   ]);
+  // 刚打开指挥舱时窗口焦点会来回切几下：以前一失焦就立刻清掉“按下的是哪个联系人”，紧接着的点击就对不上，
+  // 每次打开指挥舱第一次点联系人都弹「联系人列表发生变化」。失焦后等 1 秒还没点下去才清。
+  edit(path.join(pub, 'app.js'), [
+    ["  window.addEventListener('blur', releaseContactPointer);",
+     "  window.addEventListener('blur', () => { const press = state.contactPointer; if (!press) return; setTimeout(() => { if (state.contactPointer !== press) return; state.contactPointer = null; renderConversations(); }, 1000); });   // BT_CONTACT_BLUR_V1"]
+  ]);
   edit(path.join(app,'src/page-api.js'),[
     ['var first = opts.peek ?', 'var first = opts.peek && opts.loadedOnly ? 0 : opts.peek ?']
   ]);
