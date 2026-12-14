@@ -21,7 +21,7 @@ const BLOCK = MARK + `
     const s=e.target;
     if(!s || s.nodeType!==1)return;
     const prev=stick.get(s), top=s.scrollTop;
-    const pinned=gap(s)<60 || (!!prev?.pinned && top>=prev.top-1);
+    const pinned=gap(s)<8 || (!!prev?.pinned && top>=prev.top-1);
     stick.set(s,{top,pinned});
   }, { capture:true, passive:true });
   const heights=new WeakMap();
@@ -29,6 +29,8 @@ const BLOCK = MARK + `
     const changes=new Map();
     for(const row of rows){
       if(!row.isConnected)continue;
+      // 鼠标停在这条消息上（要点赞、回复、点译文按钮）时它变高变矮，不能把整个聊天拉到底，不然按钮会跳走
+      if(row.matches(':hover')||row.parentElement?.matches(':hover')){heights.set(row,row.offsetHeight);continue;}
       const s=scroller(row);
       if(!s)continue;
       const h=row.offsetHeight,old=heights.get(row)||0;
@@ -40,7 +42,8 @@ const BLOCK = MARK + `
     }
     for(const [s,{height,above}] of changes){
       const prev=stick.get(s);
-      const pinned=prev ? prev.pinned && (s.scrollTop>=prev.top-1 || gap(s)<60) : gap(s)-height<60;
+      // 只有本来就停在最底下时才跟着贴底（以前离底 60 像素内都算，会把稍微往上翻一点的人拉回底部）
+      const pinned=prev ? prev.pinned && (s.scrollTop>=prev.top-1 || gap(s)<8) : gap(s)-height<8;
       if(pinned && gap(s)>1)s.scrollTop=s.scrollHeight;
       else if(!pinned&&above&&prev&&Math.abs(s.scrollTop-prev.top)<1&&s.scrollTop>1&&getComputedStyle(s).overflowAnchor==='none'){
         s.scrollTop=Math.max(0,s.scrollTop+above);

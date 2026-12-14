@@ -206,8 +206,10 @@
    const input=editors.find(n=>n.matches(field));
    const inComposer=e.target.closest?.('.CompositionArea,[data-testid="CompositionInput"],[contenteditable="true"],[contenteditable="plaintext-only"]');
    const sendButton=button&&(/send|发送|傳送|送信|enviar/i.test([button.title,button.ariaLabel,button.className,button.textContent].join(' '))||button.closest('.CompositionArea__button-edit'));
-   if(key&&!inComposer&&!sendButton&&!e.ctrlKey&&!e.metaKey&&e.target.closest?.('input,[role=search]'))return;
-   if(!key&&!inComposer&&!sendButton&&e.type!=='submit'&&!e.target.closest?.('[role=dialog]'))return;
+   // 只管会把输入框文字发出去的操作：在输入框里按 Enter、点发送类按钮、提交表单。
+   // 弹窗里的其他按钮（关闭、删除确认、转发选人、设置…）和别处按 Enter 都不拦（以前输入框有中文时会被一起拦）
+   if(key&&!inComposer&&!sendButton)return;
+   if(!key&&!inComposer&&!sendButton&&e.type!=='submit')return;
    const chinese=editors.some(n=>han.test(n.value??n.textContent));
    const unknown=editors.some(n=>!input||(!input.contains(n)&&!n.contains(input)));
    const pending=globalThis.__sdPending?.()===true;
