@@ -274,6 +274,20 @@ internal static partial class Core
                         broadcastStorage(key, envStore.Set(items));
                         break;
                     }
+                case "railLayoutAll":
+                    {
+                        // 侧栏布局「用到所有浏览器」：把顺序、大小、固定的按钮写进每个环境，打开着的网页马上换
+                        var layout = J.Get(d, "layout") as JsonObject; var pins = J.Get(d, "pins") as JsonArray;
+                        if (layout == null || pins == null || layout.ToJsonString().Length > 4000 || pins.Count > 40) throw new Exception("布局无效");
+                        int envs = 0;
+                        foreach (var env in PatchStore.EnvKeys())
+                        {
+                            var items = new JsonObject { ["bt:rail:layout:v1"] = layout.DeepClone(), ["bt:rail:pins:v1"] = pins.DeepClone() };
+                            broadcastStorage(env, PatchStore.For(env).Set(items)); envs++;
+                        }
+                        v = new JsonObject { ["envs"] = envs };
+                        break;
+                    }
                 case "storage.remove":
                     broadcastStorage(key, store(key).Remove(J.Items(J.Get(d, "keys")).Select(x => J.Str(x)).ToList()));
                     break;
@@ -387,8 +401,9 @@ internal static partial class Core
         if (str("tone") != "") { if (str("tone") is not ("custom" or "natural" or "formal" or "faithful")) throw new Exception("语气无效"); top["tone"] = str("tone"); perChat["tone"] = str("tone"); }
         if (str("translationContext") != "") { if (!int.TryParse(str("translationContext"), out var n) || n < 0 || n > 12) throw new Exception("上下文条数无效"); top["translationContext"] = n; perChat["translationContext"] = n; }
         if (str("context") != "") { if (!int.TryParse(str("context"), out var n) || n < 0 || n > 8) throw new Exception("智能回复参考条数无效"); top["context"] = n; }
-        if (str("sendMode") != "") { if (str("sendMode") is not ("quick" or "direct" or "strict")) throw new Exception("发送方式无效"); top["sendMode"] = str("sendMode"); }
+        if (str("sendMode") != "") { if (str("sendMode") is not ("shortcut" or "quick" or "direct" or "strict")) throw new Exception("发送方式无效"); top["sendMode"] = str("sendMode"); }
         if (str("livePreview") != "") top["livePreview"] = str("livePreview") == "on";
+        if (str("groupTranslate") != "") top["groupTranslate"] = str("groupTranslate") == "on";
         if (str("previewPaid") != "") top["previewPaid"] = str("previewPaid") == "on";
         if (str("fontSize") != "") { if (!int.TryParse(str("fontSize"), out var n) || n < 11 || n > 20) throw new Exception("译文字号无效"); top["fontSize"] = n; }
         return top;

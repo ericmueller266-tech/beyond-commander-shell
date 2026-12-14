@@ -242,6 +242,7 @@ jobs:
         run: |
           node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject
           node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject
+          node tests/e2e/group-translate.cjs payload/resources/app/patch/inject
 
   # 精简版 FFmpeg（Signal 网页桥转 GIF / MP4、裁剪片段）：在 Linux 上交叉编译成 Windows 程序，编过的按配置缓存起来
   ffmpeg:

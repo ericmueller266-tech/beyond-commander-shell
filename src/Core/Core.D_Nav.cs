@@ -698,6 +698,24 @@ internal static partial class Core
                 string session=conn.pageTarget.FirstOrDefault(x=>x.Value==target).Key;
                 return await reloadPatchPage(conn,session,target,t.name,t);
             }
+            case "repairWa":
+            {
+                // 修复 WhatsApp 加载（借鉴另一款工作台）：一直转圈 / 白屏多半是网页自己的后台服务（Service Worker）和缓存坏了。
+                // 只清这两样，登录资料（IndexedDB、Cookie）不动，所以不用重新扫码；清完强制刷新当前标签页。
+                if (!scoped || string.IsNullOrEmpty(target) || J.S(arg,"target")!=target) return false;
+                string session=conn.pageTarget.FirstOrDefault(x=>x.Value==target).Key;
+                if (session==null) return false;
+                string origin=J.Str(J.Get(J.Get(await conn.Send("Runtime.evaluate",new{expression="location.origin",returnByValue=true},4000,session),"result"),"value"));
+                if (origin!="https://web.whatsapp.com") { toast("当前标签页不是 WhatsApp 网页，请先切到 WhatsApp 再修复。","warn"); return false; }
+                const string diag="(async()=>{let s='';try{const e=await navigator.storage.estimate();s+='网页数据 '+Math.round((e.usage||0)/1048576)+' MB';}catch{}try{const r=await navigator.serviceWorker.getRegistrations();s+='，后台服务 '+r.length+' 个';}catch{}return s})()";
+                string before="";
+                try{before=J.Str(J.Get(J.Get(await conn.Send("Runtime.evaluate",new{expression=diag,awaitPromise=true,returnByValue=true},6000,session),"result"),"value"))??"";}catch{}
+                await conn.Send("Storage.clearDataForOrigin",new{origin="https://web.whatsapp.com",storageTypes="service_workers,cache_storage"},15000,session);
+                await conn.Send("Page.reload",new{ignoreCache=true},4000,session);
+                log("whatsapp repair",t.name,before);
+                toast("已清理「"+t.name+"」WhatsApp 的网页缓存并刷新，登录不受影响"+(before!=""?"（清理前："+before+"）":"")+"。如果还是转圈，等 1 分钟让它重新同步。","info");
+                return true;
+            }
             case "structure":
             {
                 if (!scoped || string.IsNullOrEmpty(target) || J.S(arg,"target") != target) return false;
