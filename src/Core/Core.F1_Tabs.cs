@@ -110,7 +110,7 @@ internal static partial class Core
         if(SdProfiles!=null)foreach(var pair in SdProfiles){
             string key=pair.Key;
             if(!key.StartsWith(SdPrefix,StringComparison.Ordinal))continue;
-            if(sdStarting.Contains(key))starting.Add(key);
+            if(sdLaunches.ContainsKey(key))starting.Add(key);
             workspaces.Add(merge(new JsonObject { ["key"]=key,["type"]=SdType,["name"]="信号桌面端 · "+J.Str(pair.Value),["alias"]=get(config.aliases,key),["note"]=get(config.notes,key),["icon"]=iconOf(key),["group"]=groupOf(key) },wsState(key,open,starting)));
         }
         var hl = Health.Mon.List();

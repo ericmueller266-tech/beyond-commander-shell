@@ -10,7 +10,15 @@ internal static partial class Core
 {
     const string SdType="signalDesktop", SdPrefix="signalDesktop:";
     static readonly Dictionary<string,PatchPage> sdLinks=new();
-    static readonly HashSet<string> sdStarting=new();
+    // UI-thread only. A click promotes a running background attach without launching another process.
+    sealed class SdLaunchIntent(long epoch,bool background,bool autoStart)
+    {
+        public long Epoch=epoch;
+        public bool Background=background;
+        public bool Quiet=background||autoStart;
+        public void Select(long value){Epoch=value;Background=false;Quiet=false;}
+    }
+    static readonly Dictionary<string,SdLaunchIntent> sdLaunches=new();
     static readonly HashSet<string> sdChanging=new();
     static bool sdCreating;
     [DllImport("user32.dll",EntryPoint="EnableWindow")] static extern bool SdEnable(nint hwnd,bool on);
@@ -77,7 +85,7 @@ internal static partial class Core
         // Never start a stopped account: watch only for the bridge's own replacement window.
         for(int i=0;i<16&&!quitting;i++){
             await sleep(3000);
-            if(quitting||SdProfiles?[key]==null||sdChanging.Contains(key)||sdStarting.Contains(key)||tabs.Any(t=>t.key==key))return;
+            if(quitting||SdProfiles?[key]==null||sdChanging.Contains(key)||sdLaunches.ContainsKey(key)||tabs.Any(t=>t.key==key))return;
             try{
                 if(!await portOpen(7790))continue;
                 var r=await signalPanelCall("/api/desktop-state");
@@ -203,11 +211,17 @@ internal static partial class Core
     }
     static async Task SdOpen(string key,bool background=false,bool autoStart=false)
     {
-        if(SdProfiles?[key]==null||sdChanging.Contains(key))return;
+        if(quitting||SdProfiles?[key]==null||sdChanging.Contains(key))return;
         var open=tabs.FirstOrDefault(t=>t.key==key);
-        if(open!=null){if(!background&&!autoStart)select(open.id,true);return;}
-        if(quitting||!sdStarting.Add(key))return;
-        long epoch=background||autoStart?selectionEpoch:++selectionEpoch;
+        bool manual=!background&&!autoStart;
+        if(open!=null&&open.OwnsWindow){if(manual)select(open.id,true);return;}
+        if(open!=null)vanish(open);
+        if(sdLaunches.TryGetValue(key,out var pendingLaunch)){
+            if(manual)pendingLaunch.Select(++selectionEpoch);
+            return;
+        }
+        var intent=new SdLaunchIntent(manual?++selectionEpoch:selectionEpoch,background,autoStart);
+        sdLaunches.Add(key,intent);
         push();
         PatchPage link=null;
         try{
@@ -219,14 +233,14 @@ internal static partial class Core
             if(!File.Exists(exe))throw new Exception("请先安装官方 Signal Desktop。");
             // The web bridge is optional. Only the verified native owner can supply a window.
             bool reuse=J.IsTrue(row["running"]);
-            bool requested=background;
+            bool requested=false;
             uint pid=0; nint hwnd=0; string endpoint=null;
             for(int i=0;i<65&&!quitting;i++){
                 if(i!=0)await sleep(1200);
                 if(quitting||SdProfiles?[key]==null)return;
                 pid=await Task.Run(()=>SdOwner(row,exe));
                 if(pid==0){
-                    if(!requested){
+                    if(!intent.Background&&!requested){
                         var reply=await signalPanelCall("/api/desktop-start","POST",new {
                             name,dataDir=J.Str(row,"dataDir"),cdpPort=(int)J.N0(row,"cdpPort")
                         });
@@ -262,10 +276,10 @@ internal static partial class Core
             bool hidden=!W.IsWindowVisible(hwnd)||W.IsIconic(hwnd);
             bool content=await SdContent(link);
             log("signal desktop attach","reuse",reuse,"hidden",hidden,"content",content);
-            if((!background && reuse) || !content || hidden){
-                bool Current()=>!quitting&&!c.Closed&&selectionEpoch==epoch&&SdProfiles?[key]!=null&&
-                    (!background||(activeTab()==null&&!away()&&(W.GetForegroundWindow()==hostHwnd||W.Pid(W.GetForegroundWindow())==pid)));
-                if((background&&W.GetForegroundWindow()!=hostHwnd)||!Current()||await Task.Run(()=>SdOwner(row,exe))!=pid||W.Pid(hwnd)!=pid)return;
+            if((!intent.Background && reuse) || !content || hidden){
+                bool Current()=>!quitting&&!c.Closed&&selectionEpoch==intent.Epoch&&SdProfiles?[key]!=null&&
+                    (!intent.Background||(activeTab()==null&&!away()&&(W.GetForegroundWindow()==hostHwnd||W.Pid(W.GetForegroundWindow())==pid)));
+                if((intent.Background&&W.GetForegroundWindow()!=hostHwnd)||!Current()||await Task.Run(()=>SdOwner(row,exe))!=pid||W.Pid(hwnd)!=pid)return;
                 var restored=await SdRestoreWindow(exe,J.Str(row,"dataDir"),pid,Current);
                 if(!Current())return;
                 if(restored==0)throw new Exception("未能恢复原信号窗口，已保留账号，请重新加载桌面端补丁。");
@@ -282,7 +296,7 @@ internal static partial class Core
             }
             if(quitting||!await SdContent(link)||!await SdReady(link)||!link.chat||W.Pid(hwnd)!=pid||!W.IsWindowVisible(hwnd)||W.IsIconic(hwnd)||tabs.Any(t=>t.hwnd==hwnd)||await Task.Run(()=>SdOwner(row,exe))!=pid)
                 throw new Exception("信号桌面端还没有显示内容，请稍后重试。");
-            var p=new Tab{key=key,type=SdType,name="信号桌面端 · "+name,pid=pid,selectionEpoch=epoch,quiet=background||autoStart};
+            var p=new Tab{key=key,type=SdType,name="信号桌面端 · "+name,pid=pid,selectionEpoch=intent.Epoch,quiet=intent.Quiet};
             addTab(p,hwnd);
             var tab=tabs.Single(t=>t.key==key&&t.hwnd==hwnd);
             tab.signalWebPort=(int)J.N0(row,"webPort");
@@ -297,8 +311,8 @@ internal static partial class Core
             queueUnread(tab);
             Js.Fire(SdWatch(tab,link));
             link=null;
-        }catch(Exception e){log("signal desktop",e.GetType().Name);if(!background)toast(Friendly.HasChinese(e.Message)?e.Message:"信号桌面端暂不可用，请检查账号面板中的启动状态。","warn");}
-        finally{if(link!=null)await SdDisconnect(key,link);sdStarting.Remove(key);push();}
+        }catch(Exception e){log("signal desktop",e.GetType().Name);if(!intent.Background)toast(Friendly.HasChinese(e.Message)?e.Message:"信号桌面端暂不可用，请检查账号面板中的启动状态。","warn");}
+        finally{if(link!=null)await SdDisconnect(key,link);sdLaunches.Remove(key);push();}
     }
     static bool SdAlive(string key,PatchPage p)=>sdLinks.GetValueOrDefault(key)==p&&!p.cdp.Closed&&!quitting;
     static async Task SdPump(string key,PatchPage p,string source)
@@ -411,7 +425,7 @@ internal static partial class Core
             }catch(Exception e){toast("创建快捷方式失败："+Friendly.Why(e),"warn");}
             return;
         }
-        if(op is not ("reload" or "hide" or "release" or "remove")||sdStarting.Contains(key)||sdChanging.Contains(key))return;
+        if(op is not ("reload" or "hide" or "release" or "remove")||sdLaunches.ContainsKey(key)||sdChanging.Contains(key))return;
         var t=tabs.FirstOrDefault(t=>t.key==key&&t.type==SdType);
         if(t!=null)await SdRelease(t,op=="release");
         if(op=="remove"){SdProfiles.Remove(key);config.autoLaunch.Remove(key);config.mutedBrowsers.Remove(key);saveConfig();push();}

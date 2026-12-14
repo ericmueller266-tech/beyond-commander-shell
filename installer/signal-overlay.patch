@@ -6,7 +6,7 @@ index 2098b72..6f5e854 100644
  {
    "name": "signalwebapp",
 -  "version": "2.5.5-beyond-media.42",
-+  "version": "2.5.5-beyond-media.43",
++  "version": "2.5.5-beyond-media.45",
    "private": true,
    "type": "module",
    "description": "A local web UI for Signal Desktop, bridged via the Chrome DevTools Protocol. Run Signal as a browser tab.",
@@ -16,7 +16,7 @@ index f718685..97af4a6 100644
 +++ b/public/build-info.js
 @@ -1,4 +1,4 @@
 -export const BUILD = '2.5.5-beyond-media.42';
-+export const BUILD = '2.5.5-beyond-media.43';
++export const BUILD = '2.5.5-beyond-media.45';
  export function mountBuildInfo({document,api,clientRead=()=>null}) {
   const root=document.querySelector('#btSettingsVersion')||document.querySelector('.sidebar');if(!root)return;
   const versionLabel=BUILD+' · 18 GIF R6';

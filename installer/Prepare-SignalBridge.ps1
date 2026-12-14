@@ -64,6 +64,8 @@ try {
                               'scripts/launch-signal.ps1','scripts/autostart.ps1','scripts/install-autostart.ps1','install-autostart.bat','start.bat') {
             Remove-Item -LiteralPath (Join-Path $app $obsolete)
         }
+        node (Join-Path $PSScriptRoot '../tests/e2e/signal-recovery.cjs') $app
+        if ($LASTEXITCODE) { throw 'Signal reconnect regression test failed' }
         node --test test/attachment-writer.test.mjs test/message-window.test.mjs test/chat-time-media30.test.mjs test/workspace-media29.test.mjs test/translation-failures.test.mjs test/translation-accuracy.test.mjs test/hymt-media34.test.mjs test/translation-deadline.test.mjs test/message-kinds-media44.test.mjs test/native-compat.test.mjs test/read-quotes.test.mjs test/adult-gif-search-media44.test.mjs test/adult-gif-sources-r6.test.mjs test/adult-gif-service.test.mjs test/chat-split.test.mjs
         if ($LASTEXITCODE) { throw 'Signal attachment / translation / message regression tests failed' }
         # 测试跑完以后，去掉运行时用不到的东西：原作者的修复说明 / 对照文档 / 补丁文件、测试、开发用的小脚本（指挥舱和网页桥都不读）

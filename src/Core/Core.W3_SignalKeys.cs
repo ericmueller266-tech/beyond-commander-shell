@@ -17,9 +17,19 @@ internal static partial class Core
     {
         var headers = new Dictionary<string, string> { ["Origin"] = "http://127.0.0.1:7790", ["X-Beyond-Channels"] = "1", ["Content-Type"] = "application/json; charset=utf-8" };
         var res = await fetch("http://127.0.0.1:7790/api/bt-translation-library", "POST", 15000, headers, J.Stringify(request));
-        var v = J.Parse(res.body);
-        if (res.status < 200 || res.status >= 300 || !J.IsTrue(J.Get(v, "ok"))) throw new Exception(J.S(v, "error") is var e && e != "" ? e : "统一通道库返回 " + res.status);
-        return J.Get(v, "value");
+        return ParseSignalLibrary(res.status,res.body);
+    }
+
+    static JsonNode ParseSignalLibrary(int status,string body)
+    {
+        // SignalPanel unwraps the node response before writing HTTP. Older panels can wrap it.
+        var v=J.Parse(body?.TrimStart('\uFEFF'));
+        if(status<200||status>=300||v is not JsonObject envelope||envelope.ContainsKey("error"))
+            throw new Exception("统一通道库请求失败 "+status);
+        var data=envelope.ContainsKey("ok") ? (J.IsTrue(envelope["ok"])?envelope["value"]:null) : v;
+        if(data is not JsonObject obj||J.N0(obj,"version")!=1||obj["revision"]==null||obj["items"] is not JsonArray)
+            throw new Exception("统一通道库响应格式无效，原数据已保留");
+        return data;
     }
 
     // 保存时面板可能未启动，等现有健康检查确认它上线再补同步。

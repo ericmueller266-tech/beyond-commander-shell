@@ -55,10 +55,16 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await send.click();assert.equal(await page.evaluate(()=>sent),0);
  await page.evaluate(()=>{
    const root=document.querySelector('.CompositionArea');
-   root.insertAdjacentHTML('beforeend','<button id="emoji" aria-label="表情">☺</button>');
+   root.insertAdjacentHTML('beforeend','<span id="emojiLabel" hidden>添加表情符号、表情贴图或 GIF</span><button id="emoji" aria-labelledby="emojiLabel"><svg width="16" height="16"></svg></button>');
    document.querySelector('#emoji').onclick=()=>document.body.insertAdjacentHTML('beforeend','<div id="aux" role="dialog"><input placeholder="搜索 GIF"><button id="gif">GIF</button></div>');
  });
- await page.locator('#emoji').click();
+ for(const text of ['hello','你好']){
+   await editor.fill(text);
+   await page.locator('#emoji svg').click();
+   assert.equal(await page.locator('#aux').count(),1);
+   assert.equal(await editor.textContent(),text);
+   if(text==='hello')await page.locator('#aux').evaluate(n=>n.remove());
+ }
  await page.locator('#aux input').pressSequentially('funny cat');
  assert.equal(await page.locator('#aux input').inputValue(),'funny cat');
  await page.evaluate(()=>{document.querySelector('#aux').innerHTML='<h2>编辑昵称</h2><input type="text"><button id="rename">保存</button>';

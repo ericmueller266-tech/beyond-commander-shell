@@ -17,6 +17,10 @@ function edit(file, pairs) {
 }
 module.exports = function signalLoginWording(app) {
   const pub = path.join(app, 'public');
+  edit(path.join(app,'src','link-device.js'),[
+    ["  if (!bridge.cdp.isConnected) return { stage: 'connecting' };",
+     "  if (bridge.status==='recovery-required'||bridge._recoveryPaused) return {stage:'recovery-required'};\n  if (!bridge.cdp.isConnected) return { stage: 'connecting' };"]
+  ]);
   const html = path.join(pub, 'login.html');
   let h = fs.readFileSync(html, 'utf8');
   h = h.replace(/<title>[^<]*<\/title>/, '<title>出海指挥舱 · Signal</title>');
@@ -42,5 +46,38 @@ module.exports = function signalLoginWording(app) {
      "  $('status').textContent = data.stage === 'qr' ? '请用手机扫码' : data.stage === 'linking' ? '请完成下方 Signal 登录步骤' : '正在启动或同步，请稍候…';"],
     ["let timer, disposed = false, busy = false, signature = '', failures = 0, reading = false;",
      "let timer, disposed = false, busy = false, signature = '', failures = 0, reading = false, waitingSince = 0;"],
+  ]);
+  edit(path.join(pub,'login.js'),[
+    ["async function poll() {",`let attempted=false,paused=false;
+async function reconnect(){
+  const response=await fetch('/api/reconnect',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(10000)});
+  if(!response.ok)throw Error('连接未恢复，请检查该账号的 Signal 窗口后重试。');
+  waitingSince=Date.now();
+}
+async function poll() {`],
+    ["failures=0;$('error').textContent='';$('retry').hidden=true;render(data);",`failures=0;
+    paused=data.stage==='recovery-required';
+    if(paused){
+      $('qr').hidden=true;$('qr').removeAttribute('src');
+      $('fields').replaceChildren();$('actions').replaceChildren();signature='';
+      $('loginHint').hidden=true;$('nativeText').textContent='';
+      $('loginTitle').textContent='连接 Signal';
+      $('loginLead').textContent='请确认这个账号的桌面端已打开。账号数据已保留。';
+      $('status').textContent=attempted?'连接已暂停，请重试':'正在重新连接…';
+      $('retry').hidden=!attempted;
+      if(!attempted&&!document.hidden){attempted=true;await reconnect();}
+    }else{
+      $('error').textContent='';render(data);
+      $('retry').hidden=!(waitingSince&&Date.now()-waitingSince>45000);
+    }`],
+    ["$('retry').onclick=()=>{ $('error').textContent='';poll(); };",`$('retry').onclick=async()=>{
+  if(disposed||busy||reading)return;
+  busy=true;clearTimeout(timer);$('retry').disabled=true;$('error').textContent='';
+  try{if(paused||failures||waitingSince)await reconnect();}
+  catch(e){$('error').textContent=e.message;}
+  finally{busy=false;$('retry').disabled=false;poll();}
+};
+window.addEventListener('pageshow',e=>{if(e.persisted){disposed=false;poll();}});`],
+    ["timer=setTimeout(poll,failures?4000:1500)","timer=setTimeout(poll,failures||paused?4000:1500)"]
   ]);
 };

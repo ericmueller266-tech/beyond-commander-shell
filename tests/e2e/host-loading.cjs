@@ -75,6 +75,12 @@ const UI = path.resolve(process.argv[2]);
   assert.equal(await rows.first().evaluate(n => n.matches('.active.hot') && n.title.includes('5 条未读')), true);
   await search.press('Escape');
   assert.equal(await search.inputValue(), '');
+  await page.evaluate(() => window.__ls.state({...window.__S,workspaces:[
+    {type:'signalDesktop',key:'signalDesktop:test',state:'starting',name:'恢复账号'}
+  ]}));
+  await rows.filter({hasText:'恢复账号'}).click();
+  await page.locator('#allTiles .tile[title="恢复账号"]').evaluate(n=>n.click());
+  assert.deepEqual(await page.evaluate(()=>window.__calls.splice(3)),[['openWs','signalDesktop:test'],['openWs','signalDesktop:test']]);
   await page.evaluate(() => window.__ls.state(window.__S));
   await page.evaluate(() => {
     const tile = document.querySelector('#allTiles .tile[title="美国客户-01"]');

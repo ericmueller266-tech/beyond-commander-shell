@@ -167,7 +167,13 @@
    if(b&&(/send|发送|傳送|送信|enviar/i.test(label)||b.closest('.CompositionArea__button-edit')))return false;
    if(n.closest('[role=search],input[type=search],[class*="GifSearch"],[class*="GIFSearch"],[class*="EmojiPicker__search"]'))return true;
    if(n.closest('input,textarea,[role=searchbox]')&&/搜索|search|查找/i.test([n.placeholder,n.ariaLabel].join(' ')))return true;
-   if(b&&/emoji|表情|gif.?picker|sticker.?button/i.test(label))return true;
+   if(b){
+     const described=(b.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.textContent).join(' ');
+     const name=label+' '+described;
+     if(/send|发送|傳送|送信|enviar/i.test(name))return false;
+     if(/emoji|表情|gif.?picker|sticker.?button/i.test(name)||b.matches('.FunButton')||
+        b.querySelector('.FunButton__Icon--EmojiPicker,.FunButton__Icon--StickerPicker'))return true;
+   }
    const panel=n.closest('[role=dialog],.module-Modal,[class*="EditNickname"],[class*="ContactName"],[class*="EditContact"]');
    if(!panel||panel.querySelector(field+',.CompositionArea,[class*="CaptionInput"]'))return false;
    const heading=panel.querySelector('h1,h2,[role=heading],.module-Modal__title');
@@ -185,7 +191,6 @@
    const input=editors.find(n=>n.matches(field));
    const inComposer=e.target.closest?.('.CompositionArea,[data-testid="CompositionInput"],[contenteditable="true"],[contenteditable="plaintext-only"]');
    const sendButton=button&&(/send|发送|傳送|送信|enviar/i.test([button.title,button.ariaLabel,button.className,button.textContent].join(' '))||button.closest('.CompositionArea__button-edit'));
-   if(key&&e.key===' '&&!button)return;
    if(key&&!inComposer&&!sendButton&&!e.ctrlKey&&!e.metaKey&&e.target.closest?.('input,[role=search]'))return;
    if(!key&&!inComposer&&!sendButton&&e.type!=='submit'&&!e.target.closest?.('[role=dialog]'))return;
    const chinese=editors.some(n=>han.test(n.value??n.textContent));

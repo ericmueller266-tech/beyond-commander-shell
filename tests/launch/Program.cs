@@ -58,6 +58,23 @@ internal static partial class Core
     static int Main(string[] args)
     {
         if(!Path.IsPathFullyQualified(WindowsDownloads()))throw new Exception("Downloads path missing");
+        var resumed=new SdLaunchIntent(1,true,false);
+        resumed.Select(2);resumed.Select(4);
+        if(resumed.Background||resumed.Quiet||resumed.Epoch!=4)throw new Exception("Signal click lost");
+        var startup=new SdLaunchIntent(4,false,true);
+        if(!startup.Quiet||startup.Background)throw new Exception("Signal auto-start focus");
+        startup.Select(5);
+        if(startup.Quiet||startup.Epoch!=5)throw new Exception("Signal startup click lost");
+        Console.WriteLine("PASS Signal background launch selection");
+        const string snapshot="""{"version":1,"revision":0,"items":[]}""";
+        foreach(var response in new[]{snapshot,"{\"ok\":true,\"value\":"+snapshot+"}"})
+            if(ParseSignalLibrary(200,response)["items"] is not JsonArray)throw new Exception("Signal library response");
+        foreach(var bad in new[]{"{}","{\"ok\":false}","{\"version\":1,\"revision\":0}"}){
+            bool rejected=false;try{ParseSignalLibrary(200,bad);}catch{rejected=true;}
+            if(!rejected)throw new Exception("invalid library accepted");
+        }
+        Console.WriteLine("PASS Signal library direct and wrapped responses");
+        if(args.Contains("--signal-start-only"))return 0;
         CheckSharedReplies();
         CheckTranscriptZip();
         if(args.Contains("--transcript-only"))return 0;
