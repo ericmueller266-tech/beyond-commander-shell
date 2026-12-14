@@ -40,20 +40,22 @@
  function unread(n){return n?.isConnected&&!n.matches(base+'--is-selected')&&n.querySelector(base+'__unread-indicator');}
  document.addEventListener('pointerover',e=>{
    if(!e.isTrusted||e.pointerType!=='mouse'||closed)return;
+   if(card&&card.contains(e.target)){clearTimeout(leave);return;}
    const n=e.target.closest?.(base+'[data-id]');
    if(n===row)return;
+   if(!n&&card)return;   // 正往预览框移动，路过空白处：交给离开计时处理
    dismiss();
    if(!unread(n))return;
    const id=n.dataset.id,rev=revision;
    row=n;
-   const valid=()=>!closed&&rev===revision&&!document.hidden&&n.matches(':hover')&&unread(n)&&n.dataset.id===id;
+   const valid=()=>!closed&&rev===revision&&!document.hidden&&(n.matches(':hover')||!!card?.matches(':hover'))&&unread(n)&&n.dataset.id===id;
    timer=setTimeout(async()=>{
      if(!valid())return;
      try{
        const summary=rowSummary(n);
        const box=document.createElement('div');
        box.dataset.trOwned='1';box.dataset.sdPeek='1';
-       box.style.cssText='position:fixed;pointer-events:none;z-index:2147483100;background:Canvas;color:CanvasText;color-scheme:light dark;border:1px solid #8190ab55;box-shadow:0 8px 26px #15234724;border-radius:14px;max-width:min(340px,85vw);max-height:65vh;overflow:hidden;padding:6px 14px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 system-ui';
+       box.style.cssText='position:fixed;pointer-events:auto;user-select:text;overscroll-behavior:contain;z-index:2147483100;background:Canvas;color:CanvasText;color-scheme:light dark;border:1px solid #8190ab55;box-shadow:0 8px 26px #15234724;border-radius:14px;max-width:min(340px,85vw);max-height:min(420px,calc(100vh - 16px));overflow:auto;padding:6px 14px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 system-ui';
        let end=Date.now()+12000;
        function place(){
          if(!box.isConnected){card=box;document.body.append(box);}
@@ -63,6 +65,8 @@
        }
        function check(){
          if(rev!==revision)return;
+         // 鼠标停在预览框上：不收起、不到时自动消失（和网页端一样，可以停在上面滚动）
+         if(card?.matches(':hover')){end=Math.max(end,Date.now()+1000);timer=setTimeout(check,200);return;}
          if(!valid()||rowSummary(n)!==summary||Date.now()>=end)dismiss();
          else timer=setTimeout(check,200);
        }
@@ -78,12 +82,21 @@
          const item=document.createElement('div');item.style.padding='6px 0';if(!m.line?.trim())continue;
          item.textContent=m.line;items.append(item);
        }
-       if(items.childElementCount){box.replaceChildren(items);place();}
+       if(items.childElementCount){box.replaceChildren(items);place();box.scrollTop=box.scrollHeight;}
      }catch{}
    },400);
  },true);
- document.addEventListener('pointerout',e=>{if(row&&!row.contains(e.relatedTarget))dismiss();},true);
- for(const type of ['blur','scroll','pointerdown','keydown','visibilitychange'])window.addEventListener(type,dismiss,true);
+ // 从会话行移到预览框上（或反过来）不收起；都离开了，稍等一下再收起
+ let leave=0;
+ document.addEventListener('pointerout',e=>{
+   if(!row)return;
+   const to=e.relatedTarget;
+   if(row.contains(to)||card?.contains(to))return;
+   clearTimeout(leave);leave=setTimeout(()=>{if(!row?.matches(':hover')&&!card?.matches(':hover'))dismiss();},180);
+ },true);
+ const outside=e=>{if(!card?.contains(e.target))dismiss();};
+ for(const type of ['scroll','pointerdown'])window.addEventListener(type,outside,true);
+ for(const type of ['blur','keydown','visibilitychange'])window.addEventListener(type,dismiss,true);
  const approved=new WeakSet();
  // Attribute only complete messages, including when selecting across bubbles.
  window.addEventListener('copy',e=>{
@@ -186,6 +199,8 @@
    const button=e.target.closest?.('button,[role="button"],input[type=submit]');
    if(!key&&!button&&e.type!=='submit')return;
    if(auxiliary(e))return;
+   // 表情 / 贴纸 / GIF 面板、消息上的点赞（回应）按钮：点表情只是往输入框里插入或给消息加回应，不会发出输入框里的文字，输入框有中文也要放行
+   if(e.target.closest?.('.FunPopover,[data-fun-overlay],.FunPanel,.module-emoji-picker,.module-sticker-picker,.module-ReactionPickerPicker,.module-message__buttons'))return;
    if(key&&e.key===' '&&!button)return;
    const editors=[...document.querySelectorAll('[contenteditable]:not([contenteditable=false]),textarea,[role=textbox],.CompositionArea input[type=text]')].filter(n=>!owned(n)&&n.getClientRects().length&&!n.closest('[role=search]'));
    const input=editors.find(n=>n.matches(field));

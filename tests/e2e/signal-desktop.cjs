@@ -65,6 +65,13 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
    assert.equal(await editor.textContent(),text);
    if(text==='hello')await page.locator('#aux').evaluate(n=>n.remove());
  }
+ // 输入框有中文时，Signal 自己的表情面板（FunPopover）里点表情要能插进去（以前被发送前检查拦掉）
+ await page.evaluate(()=>{document.body.insertAdjacentHTML('beforeend','<div class="FunPopover" data-fun-overlay><div class="FunPopover__Dialog" role="dialog"><button class="FunItem__Button" id="smile">😃</button></div></div>');
+   document.querySelector('#smile').onclick=()=>document.querySelector('.ql-editor').append('😃');});
+ await page.locator('#smile').click();
+ assert.equal(await editor.textContent(),'你好😃');
+ await page.locator('.FunPopover').evaluate(n=>n.remove());
+ await editor.fill('你好');
  await page.locator('#aux input').pressSequentially('funny cat');
  assert.equal(await page.locator('#aux input').inputValue(),'funny cat');
  await page.evaluate(()=>{document.querySelector('#aux').innerHTML='<h2>编辑昵称</h2><input type="text"><button id="rename">保存</button>';
@@ -103,6 +110,12 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await page.locator('[data-id="demo-B"]').hover();
  const peek=page.locator('[data-sd-peek]');await peek.waitFor();
  assert.equal(await peek.textContent(),'Only <b>text</b>');
+ // 和网页端一样：鼠标移到预览框上不收起，能滚动；离开后才收起
+ await peek.hover();await page.waitForTimeout(600);
+ assert.equal(await peek.count(),1,'preview stays while hovered');
+ assert.equal(await peek.evaluate(n=>getComputedStyle(n).pointerEvents),'auto');
+ await page.mouse.wheel(0,40);await page.waitForTimeout(100);
+ assert.equal(await peek.count(),1,'scrolling inside the preview keeps it');
  await page.mouse.move(450,200);await peek.waitFor({state:'detached'});
  for(const label of ['复制已加载对话（含发言人）','导出已加载聊天记录…','导出全部可读取记录…']){
    await toggle('more');await page.locator('#bt-more-tools').getByText('记录',{exact:true}).click();
