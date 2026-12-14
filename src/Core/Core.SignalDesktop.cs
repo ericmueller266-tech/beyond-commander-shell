@@ -287,7 +287,9 @@ internal static partial class Core
             link=new PatchPage{cdp=c,label="bt_sd_"+Guid.NewGuid().ToString("N"),sid=null};
             sdLinks[key]=link;
             if(await Task.Run(()=>SdOwner(row,exe))!=pid)throw new Exception("信号版本正在切换，请稍后再试。");
-            var source=await File.ReadAllTextAsync(Path.Combine(PATCH_DIR,"inject","signal-desktop.js"));
+            // 绿色模式（BT_SD_GREEN_V1）：只放嵌入要用的最小脚本（报到、心跳、当前会话），不放翻译、发送前检查等
+            link.green=greenFor(key);
+            var source=await File.ReadAllTextAsync(Path.Combine(PATCH_DIR,"inject",link.green?"signal-desktop-green.js":"signal-desktop.js"));
             await c.Send("Page.enable",new {});
             var id=await c.Send("Page.addScriptToEvaluateOnNewDocument",new {source,worldName=link.label,runImmediately=true},10000);
             link.isoId=J.Str(id,"identifier");
@@ -297,7 +299,7 @@ internal static partial class Core
             if(quitting||!link.chat||!await SdReady(link)||W.Pid(hwnd)!=pid||!W.IsWindow(hwnd))throw new Exception("桌面端补丁未就绪，没有嵌入。请重新加载桌面端补丁。");
             bool hidden=!W.IsWindowVisible(hwnd)||W.IsIconic(hwnd);
             bool content=await SdContent(link);
-            log("signal desktop attach","reuse",reuse,"hidden",hidden,"content",content);
+            log("signal desktop attach","reuse",reuse,"hidden",hidden,"content",content,"green",link.green);
             if((!intent.Background && reuse) || !content || hidden){
                 bool Current()=>!quitting&&!c.Closed&&selectionEpoch==intent.Epoch&&SdProfiles?[key]!=null&&
                     (!intent.Background||(activeTab()==null&&!away()&&(W.GetForegroundWindow()==hostHwnd||W.Pid(W.GetForegroundWindow())==pid)));
@@ -331,10 +333,44 @@ internal static partial class Core
                     SdWake(exe,J.Str(row,"dataDir"));
             };
             queueUnread(tab);
+            Js.Fire(SdTheme(key,link));
             Js.Fire(SdWatch(tab,link));
             link=null;
         }catch(Exception e){log("signal desktop failed",e.GetType().Name,e.Message);if(!intent.Background)toast(Friendly.HasChinese(e.Message)?e.Message:"信号桌面端暂不可用，请检查账号面板中的启动状态。","warn");}
         finally{if(link!=null)await SdDisconnect(key,link);sdLaunches.Remove(key);push();}
+    }
+    // 信号桌面端跟着指挥舱换深浅色（BT_SD_THEME_V1）。Signal 主窗口开了 contextIsolation，主题接口 window.Events
+    // 在 Electron 的隔离环境里，网页环境和补丁的隔离环境都拿不到：临时打开 Runtime 列出各环境，挑有 Events.setThemeSetting 的那个，
+    // 调官方接口设浅色 / 深色（等于在 Signal「设置 → 外观 → 主题」里选），再关掉 Runtime。
+    static void SdApplyThemeAll(){foreach(var (key,p) in sdLinks.ToList())Js.Fire(SdTheme(key,p));}
+    static async Task SdTheme(string key,PatchPage p)
+    {
+        if(!SdAlive(key,p))return;
+        string want=themeValue();
+        var ctxs=new List<(int id,bool main)>();
+        var off=p.cdp.On(j=>{
+            if(J.Str(j,"method")!="Runtime.executionContextCreated")return;
+            var c=J.At(j,"params","context");
+            int id=(int)J.N0(c,"id");
+            if(id>0)lock(ctxs)ctxs.Add((id,J.IsTrue(J.At(c,"auxData","isDefault"))));
+        });
+        try{await p.cdp.Send("Runtime.enable",new{},5000);await sleep(200);}
+        catch(Exception e){log("signal desktop theme","enable",e.Message);}
+        finally{off();try{await p.cdp.Send("Runtime.disable",new{},3000);}catch{}}
+        string js="(async()=>{const E=globalThis.Events;if(!E||typeof E.setThemeSetting!=='function')return 'no-api';let cur='';try{cur=await E.getThemeSetting();}catch{}"+
+            "if(cur==='"+want+"')return 'same';await E.setThemeSetting('"+want+"');try{globalThis.reduxActions?.user?.userChanged?.({theme:'"+want+"'});}catch{}return 'set from '+cur;})()";
+        List<(int id,bool main)> list;lock(ctxs)list=ctxs.OrderBy(c=>c.main).ToList();
+        foreach(var (id,_) in list){
+            if(!SdAlive(key,p))return;
+            try{
+                var r=await p.cdp.Send("Runtime.evaluate",new{contextId=id,expression=js,awaitPromise=true,returnByValue=true},5000);
+                var v=J.Str(J.At(r,"result","value"));
+                if(v==null||v=="no-api")continue;
+                if(v!="same")log("signal desktop theme",want,v);
+                return;
+            }catch{}
+        }
+        log("signal desktop theme","no settings api",list.Count);
     }
     static bool SdAlive(string key,PatchPage p)=>sdLinks.GetValueOrDefault(key)==p&&!p.cdp.Closed&&!quitting;
     static async Task SdPump(string key,PatchPage p,string source)

@@ -50,6 +50,9 @@ internal static partial class Core
     // 仅更新下一次加载的注册。当前文档等用户自行刷新，以免丢失输入。
     static async Task applyGreen()
     {
+        // 信号桌面端：换脚本要重新接管窗口（不关 Signal、不影响网页端）
+        foreach (var (sdKey, link) in sdLinks.ToList())
+            if (greenFor(sdKey) != link.green) { log("green mode", sdKey, greenFor(sdKey) ? "on" : "off"); Js.Fire(Js.Catch(SdAction(sdKey, "reload"), e => log("green mode", sdKey, e.Message))); }
         foreach (var p in patchPages.ToList())
         {
             string key = envKeyFor(p.cdp); if (key == null) continue;

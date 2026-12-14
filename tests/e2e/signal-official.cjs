@@ -38,7 +38,7 @@ async function check(i){
  console.log('local endpoint',new URL(target.webSocketDebuggerUrl).hostname);const sock=new WebSocket(target.webSocketDebuggerUrl);
  await new Promise((ok,no)=>{sock.onopen=ok;sock.onerror=no});
  let n=0;const jobs=new Map();
- sock.onmessage=e=>{const {id,result,error}=JSON.parse(e.data);if(!jobs.has(id))return;const done=jobs.get(id);jobs.delete(id);done(result,error)};
+ const events=[];sock.onmessage=e=>{const {id,result,error,method,params}=JSON.parse(e.data);if(method){events.push({method,params});return;}if(!jobs.has(id))return;const done=jobs.get(id);jobs.delete(id);done(result,error)};
  const rpc=(method,params={})=>new Promise((resolve,reject)=>{
    const id=++n;const timer=setTimeout(()=>reject(Error('timeout '+method)),12000);timer.unref();
    jobs.set(id,(v,e)=>{clearTimeout(timer);if(e)reject(Error(method+': '+e.message));else resolve(v)});
@@ -73,6 +73,20 @@ async function check(i){
  console.log('profile',i,'handshake',hello,'UI',ready);
  assert(ready);await wait(4500);console.log('checking heartbeat',i);assert(await run('__sdGate.beat()'));
  assert.equal(await run('document.querySelectorAll("#ct-ui").length'),1);
+ // 信号桌面端跟着指挥舱换深浅色（BT_SD_THEME_V1，Core.SignalDesktop.cs SdTheme）：官方主题接口在 Electron 隔离环境里
+ {
+   events.length=0;await rpc('Runtime.enable');await wait(300);await rpc('Runtime.disable');
+   const ids=events.filter(e=>e.method==='Runtime.executionContextCreated').map(e=>e.params.context).sort((a,b)=>(a.auxData?.isDefault?1:0)-(b.auxData?.isDefault?1:0)).map(c=>c.id);
+   const setTheme=async want=>{for(const id of ids){const r=await rpc('Runtime.evaluate',{contextId:id,awaitPromise:true,returnByValue:true,expression:"(async()=>{const E=globalThis.Events;if(!E||typeof E.setThemeSetting!=='function')return 'no-api';const cur=await E.getThemeSetting();await E.setThemeSetting('"+want+"');try{globalThis.reduxActions?.user?.userChanged?.({theme:'"+want+"'});}catch{}return 'set from '+cur;})()"}).catch(e=>({error:e.message}));const v=r?.result?.value;if(v&&v!=='no-api')return v;}return 'no-api';};
+   const bodyTheme=async()=>(await rpc('Runtime.evaluate',{expression:"document.body.className",returnByValue:true})).result.value;
+   console.log('theme contexts',i,ids.length,'before',await bodyTheme());
+   const r1=await setTheme('dark');await wait(1500);const dark=await bodyTheme();
+   const r2=await setTheme('light');await wait(1500);const light=await bodyTheme();
+   console.log('theme switch',i,r1,dark,'|',r2,light);
+   assert.notEqual(r1,'no-api','Signal theme API not reachable');
+   assert(/dark-theme/.test(dark)&&/light-theme/.test(light),'Signal theme did not follow: '+dark+' / '+light);
+   await setTheme('system');
+ }
  if(i===0&&process.argv[2]==='upgrade'&&fs.existsSync('launch-smoke/LaunchSmoke.exe')){
    const view=()=>run('[document.visibilityState,innerWidth,innerHeight,document.querySelector("#app")?.childElementCount,document.body.innerText.length,document.querySelectorAll("body > *:not([data-tr-owned])").length]');
    const describe=()=>run(`Array.from(document.body.children).map(n=>[n.tagName,n.id,n.className,n.childElementCount,n.getBoundingClientRect().height,getComputedStyle(n).visibility]).concat([['rail',document.querySelector('#bt-rail')?.getBoundingClientRect().width]])`);

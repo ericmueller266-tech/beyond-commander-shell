@@ -21,7 +21,7 @@ module.exports = function prepareGreenMode(appDir) {
     // 首页卡片的小标签
     ["// R56：首页标出“随指挥舱启动”的窗口（右键窗口 → 随指挥舱启动 可以改）\nfunction autoTag(w) {",
      "// 绿色模式：单独设置过的按单独设置，否则跟随全局\nfunction greenOf(w) { const o = S?.greenOverrides; return o && Object.prototype.hasOwnProperty.call(o, w.key) ? o[w.key] === true : S?.greenMode === true; }\n" +
-     "function greenTag(w) {\n  if (!['chrome', 'ads', 'bit', 'signal'].includes(w.type) || !greenOf(w)) return null;\n" +
+     "function greenTag(w) {\n  if (!['chrome', 'ads', 'bit', 'signal', 'signalDesktop'].includes(w.type) || !greenOf(w)) return null;\n" +
      "  return el('span', { class: 'bg-tag green-mode', text: '绿色', title: '绿色模式：只多开，网页里不放翻译、发送前检查等指挥舱功能（右键窗口可以改）' });\n}\n" +
      "// R56：首页标出“随指挥舱启动”的窗口（右键窗口 → 随指挥舱启动 可以改）\nfunction autoTag(w) {", 'function greenOf(w)'],
     ["on ? bgTag(w) : null,autoTag(w))", "on ? bgTag(w) : null,autoTag(w),greenTag(w))"],
@@ -30,7 +30,7 @@ module.exports = function prepareGreenMode(appDir) {
     ["    ['chrome', 'ads', 'bit', 'signal'].includes(w.type) ? { id: 'autoLaunch', icon: I.gear, label: '随指挥舱启动', checked: !!S.autoLaunch?.[w.key] } : null,\n",
      "    ['chrome', 'ads', 'bit', 'signal'].includes(w.type) ? { id: 'autoLaunch', icon: I.gear, label: '随指挥舱启动', checked: !!S.autoLaunch?.[w.key] } : null,\n" +
      "    // 绿色模式（只多开）：这个窗口单独设置，或跟随设置里的全局开关\n" +
-     "    ['chrome', 'ads', 'bit', 'signal'].includes(w.type) ? (() => { const own = !!S.greenOverrides && Object.prototype.hasOwnProperty.call(S.greenOverrides, w.key); return { icon: I.gear, label: '绿色模式：' + (greenOf(w) ? '开' : '关') + (own ? '' : '（跟随全局）'), sub: [\n" +
+     "    ['chrome', 'ads', 'bit', 'signal', 'signalDesktop'].includes(w.type) ? (() => { const own = !!S.greenOverrides && Object.prototype.hasOwnProperty.call(S.greenOverrides, w.key); return { icon: I.gear, label: '绿色模式：' + (greenOf(w) ? '开' : '关') + (own ? '' : '（跟随全局）'), sub: [\n" +
      "      { id: 'green:follow', label: '跟随全局设置（现在' + (S.greenMode ? '开' : '关') + '）', checked: !own },\n" +
      "      { id: 'green:on', label: '开：只多开，网页里不放任何指挥舱功能', checked: own && S.greenOverrides[w.key] === true },\n" +
      "      { id: 'green:off', label: '关：照常带翻译、发送前检查、客户跟进', checked: own && S.greenOverrides[w.key] === false },\n" +

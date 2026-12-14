@@ -547,7 +547,8 @@ internal sealed class CommanderPet : Form
         int visible=t<.5f ? previousLook:Look;
         var portrait=visible>0?levels[visible-1].Portrait:null;
         float grown=bodySize*(1+Math.Min(visible,3)*.05f)*(1-.28f*MathF.Pow(MathF.Sin(t*MathF.PI),6));
-        g.TranslateTransform((190-grown)/2f,51-jump-(grown-bodySize));g.ScaleTransform(grown/100f,grown/100f);
+        float bodyX=(190-grown)/2f,bodyY=51-jump-(grown-bodySize);
+        g.TranslateTransform(bodyX,bodyY);g.ScaleTransform(grown/100f,grown/100f);
         var outfit=visible>0?levels[visible-1]:null;
         int selectedDrag=outfit is {Drag:>=0}?outfit.Drag:dragRow;
         int selectedIdle=outfit is {Idle:>=0}?outfit.Idle:idleRow;
@@ -586,7 +587,24 @@ internal sealed class CommanderPet : Form
         if(play){using var ball=new SolidBrush(Color.Coral);g.FillEllipse(ball,80,77+phase%3,15,15);}
         if(active && motion=="feed"){using var snack=new SolidBrush(Color.FromArgb(90,177,198));g.FillEllipse(snack,64,52+phase%3,17,9);g.FillPolygon(snack,new Point[]{new(78,56),new(86,51),new(85,61)});}
         if(active && motion=="pat"){using var heart=new SolidBrush(Color.FromArgb(232,103,132));g.FillEllipse(heart,70,7,8,8);g.FillEllipse(heart,77,7,8,8);g.FillPolygon(heart,new Point[]{new(70,12),new(85,12),new(78,21)});}
-        if(!quiet && unread()>0){using var dot=new SolidBrush(Color.DeepPink);g.FillEllipse(dot,85,7,9,9);}
+        // 未读提醒（BT_PET_UNREAD_BADGE_V1）：桌宠头顶右侧一个写着「未读 N」的小胶囊，按屏幕清晰度画，不跟着桌宠缩放变糊
+        int count=quiet?0:unread();
+        if(count>0){
+            g.ResetTransform();g.ScaleTransform(scale,scale);
+            string label="未读 "+(count>99?"99+":count.ToString());
+            using var font=new Font("Microsoft YaHei UI",8.5f,FontStyle.Bold,GraphicsUnit.Point);
+            var size=g.MeasureString(label,font);
+            float w=size.Width+10,h=Math.Max(17,size.Height+2);
+            float x=Math.Clamp(bodyX+grown*.92f-w*.5f,1,189-w),y=Math.Clamp(bodyY+grown*.04f-h*.35f,1,200);
+            var pill=new RectangleF(x,y,w,h);
+            using var shadow=new SolidBrush(Color.FromArgb(60,0,0,0));g.FillRoundedRectangleCompat(shadow,new RectangleF(x,y+1.5f,w,h),h/2);
+            using var fill=new SolidBrush(Color.FromArgb(240,78,52,40));g.FillRoundedRectangleCompat(fill,pill,h/2);
+            using var edge=new Pen(Color.FromArgb(210,246,226,200),1.2f);g.DrawRoundedRectangleCompat(edge,pill,h/2);
+            using var white=new SolidBrush(Color.White);
+            using var center=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center};
+            g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            g.DrawString(label,font,white,new RectangleF(x,y+.5f,w,h),center);
+        }
     }
     static void DrawCat(Graphics g,bool asleep,bool happy,int tick)
     {
@@ -619,9 +637,15 @@ internal sealed class CommanderPet : Form
 }
 internal static class PetPainting
 {
-    internal static void FillRoundedRectangleCompat(this Graphics g,Brush brush,RectangleF r,int radius){
-        using var p=new GraphicsPath();int d=radius*2;
+    static GraphicsPath Rounded(RectangleF r,float radius){
+        var p=new GraphicsPath();float d=Math.Min(radius*2,Math.Min(r.Width,r.Height));
         p.AddArc(r.X,r.Y,d,d,180,90);p.AddArc(r.Right-d,r.Y,d,d,270,90);
-        p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.X,r.Bottom-d,d,d,90,90);p.CloseFigure();g.FillPath(brush,p);
+        p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.X,r.Bottom-d,d,d,90,90);p.CloseFigure();return p;
+    }
+    internal static void FillRoundedRectangleCompat(this Graphics g,Brush brush,RectangleF r,float radius){
+        using var p=Rounded(r,radius);g.FillPath(brush,p);
+    }
+    internal static void DrawRoundedRectangleCompat(this Graphics g,Pen pen,RectangleF r,float radius){
+        using var p=Rounded(r,radius);g.DrawPath(pen,p);
     }
 }

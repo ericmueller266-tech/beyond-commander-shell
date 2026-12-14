@@ -43,8 +43,12 @@ test('background modules run with the proxied fetch', () => {
 
 test('no detectable debugger domains are enabled by the commander', () => {
   // Runtime / Console / Debugger / Network 调试域一打开，网页就可能检测出来（谷歌“浏览器不安全”、反机器人检测）
+  // 唯一例外：信号桌面端（本机官方 Signal 程序，不是网站）换主题时短暂打开 Runtime 找 Electron 的隔离环境，用完立刻关掉（SdTheme）
+  const sd = cs.match(/static async Task SdTheme\(string key,PatchPage p\)[\s\S]*?\n    \}\n/);
+  assert.ok(sd && sd[0].includes('"Runtime.disable"'), 'SdTheme must turn Runtime off again');
+  const sites = cs.replace(sd[0], '');
   for (const domain of ['Runtime.enable', 'Console.enable', 'Debugger.enable', 'Network.enable', 'Log.enable'])
-    assert.ok(!cs.includes('"' + domain + '"'), domain + ' must not be used');
+    assert.ok(!sites.includes('"' + domain + '"'), domain + ' must not be used');
   assert.ok(!/Runtime\.addBinding/.test(cs), 'bindings need Runtime.enable; use the pump instead');
   // 绿色模式下换成只在指挥舱自己页面运行的版本，但仍然放在隔离环境里
   assert.match(cs, /addScriptToEvaluateOnNewDocument", new \{ source = (injectIsolated|srcIso|iso), worldName = WORLD/);

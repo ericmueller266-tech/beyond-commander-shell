@@ -345,6 +345,7 @@ internal static partial class Core
     const int THEME_FRONT_WAIT = 6000;
     static async Task<JsonObject> applyThemeEverywhere(ThemeOpts options)
     {
+        SdApplyThemeAll();   // 信号桌面端用 Signal 自己的主题设置跟着换
         var front = activeTab(); var frontConn = front != null && (front.type is "chrome" or "ads" or "bit") ? themeConn(front) : null;
         var seen = new HashSet<Cdp>();
         int background = 0; Tab frontTab = null;

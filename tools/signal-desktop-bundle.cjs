@@ -114,4 +114,20 @@ module.exports=(dir,bundle)=>{
  const source="(()=>{if(window!==top||location.protocol!=='file:'||!location.pathname.endsWith('/background.html'))return;\n"+guard+"\nif(globalThis.__btRuntime)return;\n"+head+bundle+"\n})();";
  new Function(source);
  fs.writeFileSync(path.join(dir,'inject/signal-desktop.js'),source);
+ // 绿色模式（BT_SD_GREEN_V1）：只保留嵌入要用的最少东西——向指挥舱报到、心跳、当前会话 id。
+ // 没有翻译、发送前检查、客户跟进、转写、悬停预览、复制署名；不拦任何按键，不往页面里加任何东西。
+ const green="(()=>{if(window!==top||location.protocol!=='file:'||!location.pathname.endsWith('/background.html'))return;\n"+
+  "if(globalThis.__sdGate)return;\n"+
+  "let closed=false,wake=null;const queue=[{op:'hello',data:{url:location.href,green:true}}];\n"+
+  "globalThis.__sdGate={green:true,field:"+JSON.stringify(':is(.CompositionArea,[data-testid=\"CompositionInput\"]) .ql-editor')+",\n"+
+  " ready:()=>!closed,approved:()=>false,\n"+
+  " thread(){const a=document.querySelectorAll('.module-conversation-list__item--contact-or-conversation--is-selected[data-id]');const id=a.length===1&&a[0].dataset.id;return id?'signal:'+id:'';},\n"+
+  " label(){return document.querySelector('.module-ConversationHeader__header__info__title')?.textContent?.trim()||'';},\n"+
+  " beat(){return !closed;},\n"+
+  " stop(){closed=true;wake?.();}};\n"+
+  "globalThis.__btPump=()=>closed?Promise.resolve([]):queue.length?Promise.resolve(queue.splice(0)):new Promise(ok=>{const t=setTimeout(()=>{wake=null;ok([]);},25000);wake=()=>{clearTimeout(t);wake=null;ok(queue.splice(0));};});\n"+
+  "globalThis.__btReply=()=>{};globalThis.__btEvent=()=>{};\n"+
+  "})();";
+ new Function(green);
+ fs.writeFileSync(path.join(dir,'inject/signal-desktop-green.js'),green);
 };

@@ -1,0 +1,44 @@
+const fs = require('node:fs');
+const path = require('node:path');
+
+// 设置 → 翻译设置 →「应用到全部」以后，打开着的聊天网页马上换上新的通道 / 语言 / 语气等，不用再刷新。
+// 指挥舱写完会给这个环境的网页发存储变化；网页原来只更新缓存、不改正在用的 cfg，所以要刷新才生效。
+// 只接手这几项（和翻译设置里能统一的一致）以及每个聊天单独存的通道 / 语言；自己刚保存回来的不重复处理。
+const MARK = 'BT_LIVE_GLOBAL_TRANSLATION_V1';
+module.exports = function liveTranslateSettings(patchDir) {
+  const file = path.join(patchDir, 'contentscript', 'wbx-translate.js');
+  let s = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  if (s.includes(MARK)) return;
+  const anchor = '    async function saveCfg(invalidateAll=true) {\n';
+  if (s.split(anchor).length !== 2) throw Error('live-translate-settings: 找不到 saveCfg');
+  const code = [
+    '    // ' + MARK,
+    "    const LIVE_FIELDS=['draft','bubble','reverse','lang','tone','translationContext','context','sendMode','livePreview','previewPaid','fontSize','groupTranslate'];",
+    '    const liveSig=o=>{try{const w=o?.workbench||{};return JSON.stringify([LIVE_FIELDS.map(f=>o?.[f]),w.defaults,w.defaultsByScope,w.chats]);}catch{return \'\';}};',
+    '    function adoptLive(base,next,normalize){',
+    '        const out={...base};',
+    '        for(const f of LIVE_FIELDS)if(f in next)out[f]=structuredClone(next[f]);',
+    '        const wb=next.workbench,old=base.workbench;',
+    '        if(wb&&typeof wb===\'object\'&&old&&typeof old===\'object\'){',
+    '            const merged={...old,defaults:wb.defaults??old.defaults,defaultsByScope:wb.defaultsByScope??old.defaultsByScope,chats:wb.chats??old.chats};',
+    '            out.workbench=normalize?normalizeWorkbench(structuredClone(merged)):structuredClone(merged);',
+    '        }',
+    '        return out;',
+    '    }',
+    '    chrome.storage.onChanged.addListener((changes,area)=>{',
+    "        if(area!=='local')return;",
+    '        const next=changes[__k(KEY)]?.newValue;',
+    "        if(!next||typeof next!=='object'||liveSig(next)===liveSig(savedCfg))return;",
+    '        try{',
+    '            cfg=adoptLive(cfg,next,true);savedCfg=adoptLive(savedCfg,next,false);',
+    '            configRev++;invalidate();cache.clear();',
+    '            applyWebSessionPreferences();',
+    '            refreshWebSessionControls();',
+    '            try{applyAppearanceAll();}catch{}',
+    "        }catch(e){console.warn?.('[bt] live translation settings',e);}",
+    '    });',
+    ''
+  ].join('\n');
+  s = s.replace(anchor, () => code + anchor);
+  fs.writeFileSync(file, s);
+};

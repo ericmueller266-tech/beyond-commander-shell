@@ -196,25 +196,39 @@ const EDITOR = `
             if(stage.rgba)ctx.putImageData(new ImageData(Uint8ClampedArray.from(atob(stage.rgba),c=>c.charCodeAt(0)),96,104),0,0);
             const file=el('input',{type:'file',accept:'image/png,image/webp,image/jpeg',hidden:true,'aria-label':tag+' 图片'});
             file.style.display='none';
-            const upload=btn('选择形象',()=>file.click());
-            const reset=btn('恢复默认形象',()=>{delete stage.rgba;changeLevel();paintLevels();});
-            reset.disabled=!stage.rgba;
+            const upload=btn('上传图片生成形象',()=>file.click());
+            upload.title='用所选图像服务把图片里的角色做成透明背景的桌宠形象';
+            // 换上的形象要能直接删掉（以前藏在“更多设置”里，找不到）
+            const reset=btn('删除形象',()=>{delete stage.rgba;changeLevel();paintLevels();info.textContent=tag+' 已恢复默认形象，保存后生效。';});
+            reset.title='删掉这个阶段换上的图片，恢复默认形象';reset.hidden=!stage.rgba;
+            // 上传的图片不再原样贴上去：用所选图像服务把图里的角色做成透明背景的桌宠形象（和“照片生成桌宠”一样）
             file.onchange=async()=>{
               const pic=file.files[0];file.value='';if(!pic)return;
+              const model=selectedModel(),service=activeImage;
+              if(model===null)return;
+              if(!service&&!savedOpenAi?.mask){info.textContent='上传图片做成桌宠形象需要图像服务：请先在首页添加图像服务密钥。';return;}
               upload.disabled=true;
               try{
                 if(pic.size>8388608||!['image/png','image/webp','image/jpeg'].includes(pic.type))throw Error('请选择 8 MB 以内的 PNG、WebP 或 JPG。');
                 const image=await createImageBitmap(pic);
+                let ref;
                 try{
                   if(image.width*image.height>16777216)throw Error('请选择 1600 万像素以内的图片。');
-                  if(!cards.contains(preview)||!growth.isConnected||selectedAsset?.id!==asset.id)return;
-                  const k=Math.min(96/image.width,104/image.height),w=image.width*k,h=image.height*k;
-                  ctx.clearRect(0,0,96,104);ctx.drawImage(image,(96-w)/2,(104-h)/2,w,h);
-                  const pixels=ctx.getImageData(0,0,96,104).data;
-                  if(!pixels.some((x,j)=>j%4===3&&x>10))throw Error('图片是透明的，请重新选择。');
-                  stage.rgba=btoa(String.fromCharCode(...pixels));preview.hidden=false;reset.disabled=false;changeLevel();
+                  const k=Math.min(1,768/Math.max(image.width,image.height));
+                  ref=el('canvas',{width:Math.max(1,Math.round(image.width*k)),height:Math.max(1,Math.round(image.height*k))});
+                  ref.getContext('2d').drawImage(image,0,0,ref.width,ref.height);
                 }finally{image.close();}
-              }catch(e){paintLevels();info.textContent='未更换形象。'+e.message;}
+                info.textContent='正在把图片做成'+tag+'桌宠形象，可能要一两分钟，按服务账号计费…';
+                const result=await window.bt.generatePetPortrait(service,ref.toDataURL('image/png'),'把参考图片里的角色做成桌面宠物形象：只保留角色本身，去掉所有背景、光效和文字，透明背景。保留角色的身份、主色和特征，每格均为同一形象。当前是第 '+(i+2)+' 阶段「'+(stage.name||tag)+'」。',model);
+                if(!result?.png)throw Error('生成失败，请确认所选模型支持图像编辑。');
+                const img=new Image();img.src=result.png;await img.decode();
+                if(!growth.isConnected||!cards.contains(preview)||selectedAsset?.id!==asset.id)return;
+                ctx.clearRect(0,0,96,104);ctx.drawImage(img,0,0,img.width/2,img.height/2,0,4,96,96);
+                const data=ctx.getImageData(0,0,96,104).data;
+                if(!data.some((x,j)=>j%4===3&&x>10))throw Error('未生成可见形象。');
+                stage.rgba=btoa(String.fromCharCode(...data));preview.hidden=false;reset.hidden=false;changeLevel();
+                info.textContent=tag+' 的桌宠形象已生成，保存后生效。';
+              }catch(e){paintLevels();info.textContent='未更换形象。'+(e.message||'');}
               finally{upload.disabled=false;}
             };
             const see=btn('预览进化',async()=>{
@@ -254,7 +268,7 @@ const EDITOR = `
                 ctx.clearRect(0,0,96,104);ctx.drawImage(img,0,0,img.width/2,img.height/2,0,4,w,h);
                 const data=ctx.getImageData(0,0,96,104).data;
                 if(!data.some((x,j)=>j%4===3&&x>10))throw Error('未生成可见形象。');
-                stage.rgba=btoa(String.fromCharCode(...data));preview.hidden=false;reset.disabled=false;changeLevel();
+                stage.rgba=btoa(String.fromCharCode(...data));preview.hidden=false;reset.hidden=false;changeLevel();
               }catch(e){info.textContent=e.message||'生成失败，原形象已保留。';}
               finally{ai.disabled=false;form.hidden=true;ai.textContent='AI 生成形象';}
             });
@@ -270,7 +284,7 @@ const EDITOR = `
             const duration=el('input',{type:'text',inputmode:'numeric',maxlength:5,value:String(stage.minutes||0),'aria-label':tag+' 活跃分钟'});
             duration.onchange=()=>{stage.minutes=Math.min(60000,Math.max(0,Math.trunc(Number(duration.value)||0)));duration.value=String(stage.minutes);changeLevel();};
             cards.append(el('h4',{text:tag}),label('阶段名称',name),label('累计字数',at),label('进化动画',fx),
-              el('div',{class:'appearance-actions'},preview,file,upload,see),el('details',{class:'pet-ai'},el('summary',{text:'更多设置'}),label('累计活跃分钟（0 表示仅按字数）',duration),override('idle','待机'),override('click','点击'),override('drag','拖动'),form,el('div',{class:'appearance-actions'},ai,reset,drop)));
+              el('div',{class:'appearance-actions'},preview,file,upload,reset,see),el('details',{class:'pet-ai'},el('summary',{text:'更多设置'}),label('累计活跃分钟（0 表示仅按字数）',duration),override('idle','待机'),override('click','点击'),override('drag','拖动'),form,el('div',{class:'appearance-actions'},ai,drop)));
           });
         }
         growth.append(el('p',{class:'muted',text:'第 1 阶段为原始形象。按这只桌宠的累计输入字数解锁，最多 6 个阶段。右键桌宠 → 显示外观，可换回已解锁形象。'}),

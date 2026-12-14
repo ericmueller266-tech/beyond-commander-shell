@@ -14,6 +14,7 @@ if (mode === 'signal') {
  require('./signal-media-clip.cjs')(directory);
  require('./signal-chat-split.cjs')(directory);
  require('./signal-ui-fixes.cjs')(directory);
+ require('./overflow-title.cjs').web(directory);
  require('./prepare-bubbles.cjs').web(directory);
  edit(path.join(directory,'test/workspace-media29.test.mjs'), source => source.replace(
    'productivity:{open:x=>calls.push(x)}',
@@ -56,6 +57,7 @@ require('./signal-wall-steady.cjs')(ui);
 require('./prepare-video-wallpaper.cjs')(ui);
 require('./prepare-settings-layout.cjs')(ui);
 require('./modal-toast.cjs')(ui);
+require('./overflow-title.cjs')(ui);
 require('./global-channel.cjs')(ui);
 require('./prepare-pet-actions.cjs')(ui);
 require('./translator-single-instance.cjs')(path.join(directory, 'patch'));
@@ -89,6 +91,9 @@ require('./draft-shortcut.cjs').web(web+'wbx-translate.js');
 require('./comfort.cjs')(ui,web+'wbx-translate.js');
 require('./group-translate.cjs')(path.join(directory, 'patch'));
 require('./rail-layout.cjs')(path.join(directory, 'patch'));
+require('./live-translate-settings.cjs')(path.join(directory, 'patch'));
+require('./draft-hint-dismiss.cjs')(path.join(directory, 'patch'));
+require('./overflow-title.cjs').patch(path.join(directory, 'patch'));
 require('./signal-desktop-ui.cjs')(ui);
 require('./shared-replies.cjs')(directory,false);
 require('./whatsapp-repair.cjs')(ui);

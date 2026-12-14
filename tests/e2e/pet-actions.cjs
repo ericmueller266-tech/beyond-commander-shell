@@ -124,15 +124,18 @@ const ui=path.resolve(process.argv[2]);
     const img=await page.evaluate(()=>{const c=document.createElement('canvas');c.getContext('2d').fillRect(0,0,150,150);return c.toDataURL().split(',')[1];});
     for(const n of [2,3]){
       await page.getByLabel('第 '+n+' 阶段 图片').setInputFiles({name:'look.png',mimeType:'image/png',buffer:Buffer.from(img,'base64')});
-      await until(page,i=>!document.querySelectorAll('.pet-growth canvas')[i].hidden&&Array.from(document.querySelectorAll('.pet-growth button')).filter(b=>b.textContent==='恢复默认形象')[i].disabled===false,n-2);
+      await until(page,i=>!document.querySelectorAll('.pet-growth canvas')[i].hidden&&Array.from(document.querySelectorAll('.pet-growth button')).filter(b=>b.textContent==='删除形象')[i].hidden===false,n-2);
     }
+    // 上传的图片要经过图像服务做成桌宠形象，不是原图直接贴上去
+    assert.equal(await page.evaluate(()=>window.aiCalls.length),3);
+    assert(await page.evaluate(()=>window.aiCalls.slice(1).every(c=>c[2].includes('把参考图片里的角色做成桌面宠物形象'))));
     await page.getByText('AI 生成整条进化路线',{exact:true}).click();
     await page.getByLabel('整条进化路线描述').fill('逐步长出羽毛');
     await page.getByRole('button',{name:'生成缺少的形象'}).click();
-    assert.equal(await page.evaluate(()=>window.aiCalls.length),1);
+    assert.equal(await page.evaluate(()=>window.aiCalls.length),3);
     await page.getByRole('button',{name:'确认生成 2 个形象'}).click();
     await page.getByText('路线生成完毕，保存后生效。').waitFor();
-    assert.equal(await page.evaluate(()=>window.aiCalls.length),3);
+    assert.equal(await page.evaluate(()=>window.aiCalls.length),5);
     const [download]=await Promise.all([
       page.waitForEvent('download'),page.getByRole('button',{name:'导出桌宠和动作'}).click()
     ]);
