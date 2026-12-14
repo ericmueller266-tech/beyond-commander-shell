@@ -5,9 +5,24 @@
         if (-not [IO.Directory]::Exists($dir)) { return $false }
         return [IO.File]::Exists((Join-Path $dir 'config.json')) -or [IO.File]::Exists((Join-Path $dir 'sql\db.sqlite'))
     }
+    # Empty means no switch. Null means ambiguous or malformed; never treat it as the default.
     function Get-SignalArgDir([string]$text) {
-        if ($text -match '(?i)(?:^|\s)--user-data-dir=(?:"([^"]+)"|(\S+))') { if ($Matches[1]) { return $Matches[1] } else { return $Matches[2] } }
-        return ''
+        if ($text -notmatch '(?i)--user-data-dir') { return '' }
+        if ([regex]::Matches($text,'(?i)--user-data-dir').Count -ne 1) { return $null }
+        $pattern = '(?i)(?:^|\s)(?:"--user-data-dir=([^"]+)"|"?--user-data-dir"?\s+(?:"([^"]+)"|([^\s"]+))|--user-data-dir=(?:"([^"]+)"|([^\s"]+)))(?=\s|$)'
+        $m = [regex]::Match($text,$pattern)
+        if (-not $m.Success) { return $null }
+        $dir = ($m.Groups | Select-Object -Skip 1 | Where-Object Success | Select-Object -First 1).Value
+        if ($dir -notmatch '^(?:[a-zA-Z]:\\|\\\\[^\\]+\\[^\\]+)' -or $dir -match '[*?]') { return $null }
+        try { return [IO.Path]::GetFullPath($dir).TrimEnd('\') } catch { return $null }
+    }
+    function Get-ExternalSignalDir($process) {
+        $cmd = [string]$process.CommandLine
+        if (-not $cmd -or $cmd -match '(?:^|\s)"?--type(?:=|\s)') { return $null }
+        $dir = Get-SignalArgDir $cmd
+        if ($null -eq $dir) { return $null }
+        if (!$dir) { return (Join-Path $env:APPDATA 'Signal') }
+        return $dir
     }
     function Find-ExternalProfiles {
         $known = @{}
@@ -25,10 +40,8 @@
             $found[$id] = [pscustomobject]@{ dataDir = $full; source = $source; running = $running; isDefault = ($id -eq $defaultDir.TrimEnd('\').ToUpperInvariant()) }
         }
         foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='Signal.exe'" -ErrorAction SilentlyContinue)) {
-            $cmd = [string]$p.CommandLine
-            if (-not $cmd -or $cmd -match '(?:^|\s)--type(?:=|\s)') { continue }
-            $dir = Get-SignalArgDir $cmd
-            if (-not $dir) { $dir = $defaultDir }
+            $dir = Get-ExternalSignalDir $p
+            if (!$dir) { continue }
             Add-Found $dir 'running' $true
         }
         Add-Found $defaultDir 'default' $false
@@ -50,28 +63,35 @@
         } catch {}
         return @($found.Values)
     }
-    function Stop-ExternalSignal([string]$dir) {
-        $full = [IO.Path]::GetFullPath($dir).TrimEnd('\')
-        $isDefault = $full -ieq (Join-Path $env:APPDATA 'Signal').TrimEnd('\')
-        $mains = @(Get-CimInstance Win32_Process -Filter "Name='Signal.exe'" -ErrorAction SilentlyContinue | Where-Object {
-            $cmd = [string]$_.CommandLine
-            $cmd -and $cmd -notmatch '(?:^|\s)--type(?:=|\s)' -and (
-                ((Get-SignalArgDir $cmd) -and ([IO.Path]::GetFullPath((Get-SignalArgDir $cmd)).TrimEnd('\') -ieq $full)) -or
-                ($isDefault -and -not (Get-SignalArgDir $cmd)))
-        })
-        foreach ($p in $mains) { try { Stop-Process -Id ([int]$p.ProcessId) -Force -ErrorAction Stop; Write-Log ('导入前关闭外部 Signal（进程 ' + $p.ProcessId + '）') } catch {} }
-        for ($i = 0; $i -lt 30 -and $mains.Count; $i++) {
-            Start-Sleep -Milliseconds 200
-            if (-not @($mains | Where-Object { Get-Process -Id ([int]$_.ProcessId) -ErrorAction SilentlyContinue }).Count) { break }
+    function Get-ExternalOwners([string]$dir) {
+        foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name='Signal.exe'" -ErrorAction Stop)) {
+            if ((Get-ExternalSignalDir $p) -ieq $dir) { $p }
         }
+    }
+    function Stop-ExternalSignal([string]$dir) {
+        $owners = @(Get-ExternalOwners $dir)
+        if (!$owners.Count) { return }
+        $hint = '请先从托盘退出这个 Signal 账号，再点导入。资料仍保留在原文件夹。'
+        if ($owners.Count -ne 1) { throw $hint }
+        $owner = $owners[0]
+        $proc = Get-Process -Id ([int]$owner.ProcessId) -ErrorAction SilentlyContinue
+        if (!$proc) { return }
+        try {
+            # A reused PID, a different binary or a tray-only window must not be closed.
+            if (!$owner.CreationDate -or !$owner.ExecutablePath -or $proc.Path -ine $owner.ExecutablePath -or
+                $proc.ProcessName -ine 'Signal' -or
+                [Math]::Abs(($proc.StartTime.ToUniversalTime() - $owner.CreationDate.ToUniversalTime()).Ticks) -ge 10000) { throw $hint }
+            if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(5000)) { throw $hint }
+        } finally { $proc.Dispose() }
     }
     function Import-ExternalAccount($body) {
         $dir = [string]$body.dataDir
         $match = @(Find-ExternalProfiles | Where-Object { $_.dataDir -ieq ([IO.Path]::GetFullPath($dir.Trim()).TrimEnd('\')) }) | Select-Object -First 1
         if (-not $match) { throw '没有找到这个 Signal 资料文件夹，或它已经在账号列表里了。请刷新后重试。' }
         if ($match.running) {
-            if (-not $body.close) { throw '这个 Signal 正开着，需要先关掉一次再由指挥舱打开。' }
+            if ($body.close -isnot [bool] -or !$body.close) { throw '这个 Signal 正开着，需要先关掉一次再由指挥舱打开。' }
             Stop-ExternalSignal $match.dataDir
         }
+        if (@(Get-ExternalOwners $match.dataDir).Count) { throw '该 Signal 仍在运行，请先从托盘退出后重试。' }
         return New-Account -ExistingDir $match.dataDir
     }

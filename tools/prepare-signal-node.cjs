@@ -166,6 +166,13 @@ if (!s.includes('BT_PANEL_RESPONSIVE_V1')) {
 }
 // 导入其他方式多开的 Signal（BT_IMPORT_ACCOUNT_V1），见 installer/SignalImport.ps1
 if (!s.includes('BT_IMPORT_ACCOUNT_V1')) {
+  const originalMatch = s.match(/^        \$pattern = .*--user-data-dir=.*\n        return \[Regex\]::IsMatch\(\[string\]\$p\.CommandLine, \$pattern\)/m);
+  if (!originalMatch) throw Error('Unexpected Signal profile matcher');
+  once(originalMatch[0], String.raw`        $line = [string]$p.CommandLine
+        if ([regex]::Matches($line,'(?i)--user-data-dir').Count -ne 1) { return $false }
+        $dirPattern = [Regex]::Escape($dataDir)
+        $pattern = '(?i)(?:^|\s)(?:"--user-data-dir=' + $dirPattern + '"|--user-data-dir(?:=|\s+)(?:"' + $dirPattern + '"|' + $dirPattern + '))(?=\s|$)'
+        return [Regex]::IsMatch($line, $pattern)`);
   const helper = fs.readFileSync(path.join(__dirname, '../installer/SignalImport.ps1'), 'utf8').trimEnd().replace(/\r\n/g, '\n');
   once('    function New-Account($workspace = $null, [switch]$DesktopOnly) {',
        helper + '\n    function New-Account($workspace = $null, [switch]$DesktopOnly, [string]$ExistingDir = \'\') {');

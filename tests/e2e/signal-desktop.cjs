@@ -157,11 +157,13 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
    n.insertAdjacentHTML('afterbegin','<strong>Contact</strong><time>now</time><div class="module-conversation-list__item--contact-or-conversation__content__message__text">11</div>');
    n.onclick=()=>{throw Error('preview selected a conversation');};
  });
+ const longSummary='消息'.repeat(200)+'结尾';
+ await unreadRow.locator('div').evaluate((n,text)=>n.textContent=text,longSummary);
  let reads=0;
  hooks.sdPeek=async d=>{reads++;assert.equal(d.id,'demo-B');return [];};
  await unreadRow.hover();await peek.waitFor();
  await page.waitForTimeout(300);
- assert.equal(reads,1);assert.equal(await peek.textContent(),'11');
+ assert.equal(reads,1);assert.equal(await peek.textContent(),longSummary);
  assert.equal(await run('__sdGate.thread()'),'signal:demo-A');
  assert.equal(await unreadRow.locator('span').textContent(),'2');
  await unreadRow.locator('div').evaluate(n=>n.textContent='12');

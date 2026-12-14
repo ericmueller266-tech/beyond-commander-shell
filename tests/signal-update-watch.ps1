@@ -49,6 +49,9 @@ Tick 4
 if (-not $updPending -or (@($updPending.names) -join ',') -ne 'Account1,Account2' -or (@($updPending.bridges) -join ',') -ne 'Account1') { throw 'did not remember the accounts open before the update' }
 Tick 8
 $installing=$false; $procs=@((Signal 50 $null $t0.AddSeconds(11)),(Bridge 'Account1'))
+$foreign=Signal 53 $null $t0.AddSeconds(11)
+$foreign.CommandLine='Signal.exe "--user-data-dir=D:\Signal Profiles\Outside"'
+$procs+=$foreign
 Tick 12
 if ($started.Count) { throw 'restarted before the installer settled' }
 Tick 22

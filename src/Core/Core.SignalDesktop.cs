@@ -93,14 +93,20 @@ internal static partial class Core
             return int.TryParse(rd.ReadLine()?.Trim(),out var p)&&p>=1024&&p<=65535?p:0;
         }catch{return 0;}
     }
+    static bool SdMatchesProfile(string cmd,string path)
+    {
+        if(string.IsNullOrWhiteSpace(path)||Regex.Matches(cmd,"--user-data-dir",RegexOptions.IgnoreCase).Count!=1)return false;
+        string dir=Regex.Escape(path);
+        return Regex.IsMatch(cmd,@"(?:^|\s)(?:""--user-data-dir="+dir+@"""|--user-data-dir(?:=|\s+)(?:"""+dir+@"""|"+dir+@"))(?=\s|$)",RegexOptions.IgnoreCase);
+    }
     static uint SdOwner(JsonNode row,string exe)
     {
         int port=SdPort(row);
         if(port==0||!string.Equals(Path.GetFileName(exe),"Signal.exe",StringComparison.OrdinalIgnoreCase))return 0;
         uint pid=ProcNative.TcpListeners()?.Where(r=>r.state==2&&r.port==port).Select(r=>r.pid).Distinct().SingleOrDefault()??0;
         if(pid==0||!string.Equals(W.ProcessImage(pid),exe,StringComparison.OrdinalIgnoreCase))return 0;
-        string cmd=W.CommandLineOf(pid)??"",dir=Regex.Escape(J.Str(row,"dataDir"));
-        if(!Regex.IsMatch(cmd,"(?:^|\\s)--user-data-dir=(?:\""+dir+"\"|"+dir+")(?=\\s|$)",RegexOptions.IgnoreCase)||
+        string cmd=W.CommandLineOf(pid)??"";
+        if(!SdMatchesProfile(cmd,J.Str(row,"dataDir"))||
            !Regex.IsMatch(cmd,@"(?:^|\s)--remote-debugging-port=\d+(?=\s|$)"))return 0;
         return pid;
     }

@@ -41,7 +41,7 @@ const UI = path.resolve(process.argv[2]);
     await page.locator('#btnAdd').click();
     await page.locator('.choice',{hasText:'信号桌面端'}).click();
     await page.locator('.choice',{hasText:'默认的 Signal'}).waitFor();
-    assert.equal(await page.locator('.choice',{hasText:'正开着：接入时会先关掉它'}).count(),1);
+    assert.equal(await page.locator('.choice',{hasText:'正在运行，导入时会请求正常关闭这个窗口'}).count(),1);
     await page.locator('.choice',{hasText:'Signal 号2'}).click();
     assert.deepEqual(await page.evaluate(()=>window.__calls),['signalDesktop:Account1-fake','import:D:\\多开\\号2']);
     assert.deepEqual(errors,[]);

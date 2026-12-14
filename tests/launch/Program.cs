@@ -74,6 +74,11 @@ internal static partial class Core
             if(!rejected)throw new Exception("invalid library accepted");
         }
         Console.WriteLine("PASS Signal library direct and wrapped responses");
+        const string profile=@"D:\Signal Profiles\A";
+        foreach(var arg in new[]{"--user-data-dir=\""+profile+"\"","\"--user-data-dir="+profile+"\"","--user-data-dir \""+profile+"\""}) {
+            if(!SdMatchesProfile("Signal.exe "+arg,profile)||SdMatchesProfile("Signal.exe "+arg,profile+"1")||
+               SdMatchesProfile("Signal.exe "+arg+" "+arg,profile))throw new Exception("Signal profile match");
+        }
         if(args.Contains("--signal-start-only"))return 0;
         CheckSharedReplies();
         CheckTranscriptZip();

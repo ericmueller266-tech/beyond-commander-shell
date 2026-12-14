@@ -4,7 +4,7 @@ $ErrorActionPreference='Stop'
 $errors=$null
 $tree=[Management.Automation.Language.Parser]::ParseFile((Resolve-Path $PanelPath).Path,[ref]$null,[ref]$errors)
 if ($errors.Count) { throw $errors[0] }
-foreach ($name in 'Test-SignalProcess','Test-SignalProfileDir','Get-SignalArgDir','Find-ExternalProfiles','Import-ExternalAccount','New-Account','Remove-Account') {
+foreach ($name in 'Test-SignalProcess','Test-SignalProfileDir','Get-SignalArgDir','Get-ExternalSignalDir','Get-ExternalOwners','Stop-ExternalSignal','Find-ExternalProfiles','Import-ExternalAccount','New-Account','Remove-Account') {
     $fn=$tree.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (!$fn) { throw "Missing $name" }
     . ([scriptblock]::Create($fn.Extent.Text))
@@ -25,10 +25,24 @@ function Get-NetTCPConnection { [CmdletBinding()] param($State) @() }
 function Get-CimInstance { [CmdletBinding()] param($ClassName,$Filter) $script:procs }
 function Stop-One($n) { $script:stopped+=$n }
 function Write-Log($m) {}
-function Stop-ExternalSignal($d) { $script:closed+=$d; $script:procs=@() }
+$script:created=Get-Date
+$script:exitOk=$false
+function Get-Process {
+    [CmdletBinding()]param($Id)
+    if ($Id -ne 11) { throw "wrong account $Id" }
+    $proc=[pscustomobject]@{ProcessName='Signal';Path='C:\Signal\Signal.exe';StartTime=$script:created}
+    $proc | Add-Member ScriptMethod CloseMainWindow { $script:closed+=11; return $true }
+    $proc | Add-Member ScriptMethod WaitForExit { param($timeout)
+        if ($script:exitOk) { $script:procs=@($script:procs | Where-Object ProcessId -ne 11) }
+        return $script:exitOk
+    }
+    $proc | Add-Member ScriptMethod Dispose {}
+    return $proc
+}
+function Stop-Process { throw 'unexpected forced stop' }
 $script:stopped=@(); $script:closed=@()
 try {
-    $script:procs=@([pscustomobject]@{Name='Signal.exe';ProcessId=11;CommandLine="`"C:\Signal\Signal.exe`" --user-data-dir=`"$other`""},
+    $script:procs=@([pscustomobject]@{Name='Signal.exe';ProcessId=11;CreationDate=$script:created;ExecutablePath='C:\Signal\Signal.exe';CommandLine="`"C:\Signal\Signal.exe`" `"--user-data-dir=$other`""},
                     [pscustomobject]@{Name='Signal.exe';ProcessId=12;CommandLine="`"C:\Signal\Signal.exe`" --user-data-dir=`"$managed`" --remote-debugging-port=0"},
                     [pscustomobject]@{Name='Signal.exe';ProcessId=13;CommandLine="`"C:\Signal\Signal.exe`" --type=renderer --user-data-dir=`"$empty`""})
     $found=@(Find-ExternalProfiles)
@@ -42,8 +56,23 @@ try {
 
     $threw=$false; try { $null=Import-ExternalAccount ([pscustomobject]@{dataDir=$other;close=$false}) } catch { $threw=$true }
     if (-not $threw) { throw 'imported a running Signal without consent to close it' }
+    foreach ($arg in @(('--user-data-dir="'+$other+'"'), ('"--user-data-dir='+$other+'"'), ('--user-data-dir "'+$other+'"'))) {
+        if (!(Test-SignalProcess ([pscustomobject]@{Name='Signal.exe';CommandLine=('Signal.exe '+$arg)}) $other)) {throw 'owner mismatch'}
+        if ((Get-SignalArgDir ('Signal.exe '+$arg)) -ne $other) { throw "missed path: $arg" }
+    }
+    foreach ($arg in @('--user-data-dir=', '--user-data-dir="broken', '--user-data-dir=relative', '--user-data-dir=C:\A --user-data-dir=C:\B')) {
+        if ($null -ne (Get-ExternalSignalDir ([pscustomobject]@{CommandLine="Signal.exe $arg"}))) { throw "invalid profile treated as default: $arg" }
+    }
+    if ((Get-ExternalSignalDir ([pscustomobject]@{CommandLine='Signal.exe --updated'})) -ne $default) { throw 'default profile missed' }
+    $threw=$false; try { $null=Import-ExternalAccount ([pscustomobject]@{dataDir=$other;close=$true}) } catch { $threw=$true }
+    if (!$threw -or $script:accounts.Count -ne 1 -or $script:closed.Count -ne 1) { throw 'tray-only client must not be imported' }
+    $script:procs[0].CreationDate=$script:created.AddSeconds(-2)
+    $threw=$false; try { Stop-ExternalSignal $other } catch { $threw=$true }
+    if (!$threw -or $script:closed.Count -ne 1) { throw 'reused process id was not rejected' }
+    $script:procs[0].CreationDate=$script:created
+    $script:exitOk=$true
     $name=Import-ExternalAccount ([pscustomobject]@{dataDir=$other;close=$true})
-    if ($script:closed -notcontains $other) { throw 'did not close the running Signal before import' }
+    if ($script:closed.Count -ne 2 -or $script:procs.Count -ne 2) { throw 'did not close the running Signal before import' }
     $row=$script:accounts | Where-Object { $_.name -eq $name }
     if (-not $row -or $row.dataDir -ne $other -or $row.imported -ne $true -or $row.autoStart -ne $false) { throw "bad imported row: $($row | ConvertTo-Json -Compress)" }
     if (Test-Path -LiteralPath (Join-Path $DataRoot $name)) { throw 'created a new data folder for an imported account' }

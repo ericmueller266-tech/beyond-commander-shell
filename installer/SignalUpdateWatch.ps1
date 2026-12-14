@@ -43,7 +43,7 @@
                 $tag = '(?:^|\s)--signal-panel-account=' + [Regex]::Escape($name) + '(?=\s|$)'
                 if (@($procs | Where-Object { $_.Name -eq 'node.exe' -and [string]$_.CommandLine -match $tag }).Count) { $script:updBridge[$name] = $now }
             }
-            $defaults = @($mains | Where-Object { $_.CommandLine -notmatch '(?:^|\s)--user-data-dir=' })
+            $defaults = @($mains | Where-Object { $_.CommandLine -notmatch '--user-data-dir' })
             if ($defaults.Count -and -not $script:updPending) { $script:updDefaultAt = $now }
 
             $stamp = Get-SignalUpdateStamp $exe

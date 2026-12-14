@@ -34,7 +34,7 @@ module.exports=ui=>{
        for(const x of model.external){
          const folder=x.dataDir.split(String.fromCharCode(92)).join('/').split('/').filter(Boolean).pop()||x.dataDir;
          const title=x.isDefault?'默认的 Signal':(x.source.startsWith('shortcut:')?x.source.slice(9):folder);
-         const sub=x.dataDir+(x.running?' · 正开着：接入时会先关掉它，再由指挥舱重新打开':'');
+         const sub=x.dataDir+(x.running?' · 正在运行，导入时会请求正常关闭这个窗口':'');
          box.append(option(title,sub,'import:'+x.dataDir));
        }
      }

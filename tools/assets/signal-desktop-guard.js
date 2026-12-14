@@ -31,7 +31,8 @@
  function rowSummary(n){
    const text=n.querySelector(base+'__content__message__text');
    if(!text?.getClientRects().length||text.closest('[aria-hidden="true"]')||getComputedStyle(text).visibility!=='visible')return '';
-   return text.innerText.trim().slice(0,240);
+   const line=text.innerText.trim();
+   return line.length>4000?line.slice(0,4000).replace(/[\uD800-\uDBFF]$/,'')+'…':line;
  }
  let row,card,timer,revision=0;
  function dismiss(){
