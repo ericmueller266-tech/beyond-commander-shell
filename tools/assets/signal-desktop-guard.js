@@ -210,7 +210,9 @@
    // 弹窗里的其他按钮（关闭、删除确认、转发选人、设置…）和别处按 Enter 都不拦（以前输入框有中文时会被一起拦）
    if(key&&!inComposer&&!sendButton)return;
    if(!key&&!inComposer&&!sendButton&&e.type!=='submit')return;
-   const chinese=editors.some(n=>han.test(n.value??n.textContent));
+   // 粤语 / 日语译文本来就带汉字：刚翻好、没改过的译文由翻译器确认放行（和网页端一样），别的带汉字的照样拦
+   const translatedHan=!!input&&editors.length===1&&!input.dispatchEvent(new Event('bt-verify-translated-han',{bubbles:true,cancelable:true}));
+   const chinese=!translatedHan&&editors.some(n=>han.test(n.value??n.textContent));
    const unknown=editors.some(n=>!input||(!input.contains(n)&&!n.contains(input)));
    const pending=globalThis.__sdPending?.()===true;
    // A missing translator cannot approve Han text. Allow the user's native

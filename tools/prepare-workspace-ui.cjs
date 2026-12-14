@@ -90,6 +90,8 @@ require('./prepare-experience.cjs')(directory);
 require('./draft-shortcut.cjs').web(web+'wbx-translate.js');
 require('./comfort.cjs')(ui,web+'wbx-translate.js');
 require('./group-translate.cjs')(path.join(directory, 'patch'));
+require('./japanese-send.cjs')(path.join(directory, 'patch'));
+require('./input-lock-search.cjs')(path.join(directory, 'patch'));
 require('./rail-layout.cjs')(path.join(directory, 'patch'));
 require('./live-translate-settings.cjs')(path.join(directory, 'patch'));
 require('./draft-hint-dismiss.cjs')(path.join(directory, 'patch'));
