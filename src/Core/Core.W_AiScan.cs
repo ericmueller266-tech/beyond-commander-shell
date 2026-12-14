@@ -23,6 +23,43 @@ internal static partial class Core
             catch (Exception e) { return new { ok = false, error = e.Message }; }
         });
         h("aiKeyRemove", a => { AiKeys.Remove(a.Str(0)); refreshSharedKeys(); log("ai key removed"); Js.Fire(syncSignalKeys("remove")); return true; });
+        // 设置 → 翻译设置：通道、对方语言、语气、上下文、发送方式等一次性统一到所有浏览器、所有聊天
+        // （包括以前单独给联系人改过的）；以后新开的环境也默认用它。留空的一项不改。
+        h("aiApplyChannel", a =>
+        {
+            var o = a[0] as JsonObject ?? throw new Exception("请求无效");
+            var top = globalTranslationValues(o, out var perChat);
+            if (top.Count == 0) throw new Exception("请至少给一项选一个统一的设置。");
+            int envs = 0, chats = 0;
+            foreach (var env in PatchStore.EnvKeys())
+            {
+                var st = PatchStore.For(env);
+                var changes = new JsonObject();
+                foreach (var (k, v) in st.Get(true, null))
+                {
+                    if (!k.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal) || v is not JsonObject cfg) continue;
+                    foreach (var (f, val) in top) cfg[f] = val.DeepClone();
+                    void set(JsonNode p) { if (p is JsonObject po) foreach (var (f, val) in perChat) po[f] = val.DeepClone(); }
+                    if (perChat.Count > 0 && cfg["workbench"] is JsonObject wb)
+                    {
+                        set(wb["defaults"]);
+                        if (wb["defaultsByScope"] is JsonObject ds) foreach (var (_, p) in ds.ToList()) set(p);
+                        if (wb["chats"] is JsonObject cs) foreach (var (_, p) in cs.ToList()) { set(p); chats++; }
+                    }
+                    changes[k] = cfg.DeepClone();
+                }
+                if (changes.Count == 0) continue;
+                broadcastStorage(env, st.Set(changes));
+                envs++;
+            }
+            var remembered = new JsonObject();
+            foreach (var (f, val) in o) if (val != null && J.Str(val) != "") remembered[f] = val.DeepClone();
+            config.extra["globalChannel"] = remembered;
+            saveConfig();
+            log("global translation applied", string.Join(",", top.Select(p => p.Key)), "envs", envs, "chats", chats);
+            return new { envs, chats };
+        });
+        h("aiGlobalChannel", _ => config.extra["globalChannel"]?.DeepClone());
         h("aiKeysImport", _ =>
         {
             try { int added = AiKeys.ImportFromEnvironments(); if (added > 0) { refreshSharedKeys(); Js.Fire(syncSignalKeys("import")); } return (object)new { ok = true, added }; }

@@ -1,3 +1,13 @@
+# 设置 → 翻译设置（全局统一）；67.0.486 已发布 Signal 动态调试端口
+
+- build-486（8e52e46）：Signal 自己挑调试端口那一版，两个仓库 SHA-256 均为 8713C2C06DEA774618BA8484C3732DF7A8E83C13B9B39CB7A554425959D3778F。
+- tools/global-channel.cjs：设置里新加「翻译设置」一页（AI 密钥那一行也挪过来）。输入翻译 / 消息翻译 / 中文回翻通道、对方语言、语气、翻译参考上下文、智能回复参考条数、回车发送方式、边打边翻译（免费 / 付费）、译文字号，每项可选「不统一」。点「应用到全部」（再点一次确认）后，Core.W_AiScan.cs 的 aiApplyChannel 遍历 PatchStore.EnvKeys() 里所有环境的翻译设置，改顶层字段和 workbench 里 defaults / defaultsByScope / 每个聊天的通道、语言、语气、上下文，broadcastStorage 让打开着的网页立即生效。
+- 选择记在 config.extra.globalChannel；新环境第一次读翻译设置时（R2_Inject withSharedKeys）按它给顶层默认值。取值只认 globalTranslationValues 里的白名单；通道来源是 AI 密钥 id 或 edge / google / hymt，密钥删了会报错要求重选。
+- 语言、语气列表在构建时从 wbx-translate.js 的 BT_WB_LANGUAGES / BT_TONES 读，C# 里 GT_LANGS 要和它保持一致（加语言时两处都改）。
+- Signal 网页端不在范围内（它在自己的翻译设置里选）。
+
+---
+
 # Signal 调试端口改为 Signal 自己挑（482 之后）
 
 用户要求一次性做好。参考了另一款 Electron 工作台的做法（每个账号由程序自己启动 Signal，--remote-debugging-port=0，从 DevToolsActivePort 读端口），只借思路，未用其代码。

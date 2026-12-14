@@ -362,13 +362,48 @@ internal static partial class Core
     }
 
     // 同一个环境里所有打开的补丁网页都收到存储变化（chrome.storage.onChanged）
+    // 全局翻译通道的来源（微软 / 谷歌 / 本机混元，或者首页 AI 密钥里的一把）→ 翻译设置里的通道名；密钥删了返回 null
+    static string globalChannelProvider(string source) => source switch
+    {
+        "" => null,
+        "edge" or "google" or "hymt" => source,
+        _ => AiKeys.All().FirstOrDefault(r => J.S(r, "id") == source) is JsonObject g ? AiKeys.ProfileId(g) : null,
+    };
+    // 全局翻译设置：界面传来的选择 → 要写进翻译设置的值（顶层），以及每个聊天单独存的那几项（perChat）。
+    // 只认白名单里的字段和取值；空字符串 = 这一项不统一。
+    static readonly HashSet<string> GT_LANGS = new(StringComparer.Ordinal) { "en", "ja", "ko", "yue", "es", "fr", "de", "pt", "ru", "it", "nl", "pl", "tr", "ar", "id", "vi", "th", "ms", "hi", "tl" };
+    static Dictionary<string, JsonNode> globalTranslationValues(JsonObject o, out Dictionary<string, JsonNode> perChat)
+    {
+        var top = new Dictionary<string, JsonNode>();
+        perChat = new Dictionary<string, JsonNode>();
+        string str(string f) => J.Str(J.Get(o, f)) ?? "";
+        foreach (var l in new[] { "draft", "bubble", "reverse" })
+        {
+            if (str(l) == "") continue;
+            string p = globalChannelProvider(str(l)) ?? throw new Exception("选的通道已经不在了（密钥可能被删了），请重新选择。");
+            top[l] = p; perChat[l] = p;
+        }
+        if (str("lang") != "") { if (!GT_LANGS.Contains(str("lang"))) throw new Exception("对方语言无效"); top["lang"] = str("lang"); perChat["lang"] = str("lang"); }
+        if (str("tone") != "") { if (str("tone") is not ("custom" or "natural" or "formal" or "faithful")) throw new Exception("语气无效"); top["tone"] = str("tone"); perChat["tone"] = str("tone"); }
+        if (str("translationContext") != "") { if (!int.TryParse(str("translationContext"), out var n) || n < 0 || n > 12) throw new Exception("上下文条数无效"); top["translationContext"] = n; perChat["translationContext"] = n; }
+        if (str("context") != "") { if (!int.TryParse(str("context"), out var n) || n < 0 || n > 8) throw new Exception("智能回复参考条数无效"); top["context"] = n; }
+        if (str("sendMode") != "") { if (str("sendMode") is not ("quick" or "direct" or "strict")) throw new Exception("发送方式无效"); top["sendMode"] = str("sendMode"); }
+        if (str("livePreview") != "") top["livePreview"] = str("livePreview") == "on";
+        if (str("previewPaid") != "") top["previewPaid"] = str("previewPaid") == "on";
+        if (str("fontSize") != "") { if (!int.TryParse(str("fontSize"), out var n) || n < 11 || n > 20) throw new Exception("译文字号无效"); top["fontSize"] = n; }
+        return top;
+    }
     static JsonObject withSharedKeys(JsonObject items, IEnumerable<string> requested)
     {
         foreach (var name in requested)
             if (name != null && name.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal) && !items.ContainsKey(name))
             {
-                var first = AiKeys.Overlay(new JsonObject()) as JsonObject;
-                if (first?.ContainsKey("profiles") == true) items[name] = first;
+                var first = AiKeys.Overlay(new JsonObject()) as JsonObject ?? new JsonObject();
+                // 设过全局翻译设置：新环境第一次打开就用它（聊天里的默认值从这些顶层设置来）
+                bool lanesSet = false;
+                if (J.Get(config.extra, "globalChannel") is JsonObject gc)
+                    try { foreach (var (f, val) in globalTranslationValues(gc, out _)) { first[f] = val.DeepClone(); lanesSet = true; } } catch { }
+                if (first.ContainsKey("profiles") || lanesSet) items[name] = first;
             }
         foreach (var (k, value) in items.ToList())
             if (k.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal)) items[k] = AiKeys.Overlay(value)?.DeepClone();

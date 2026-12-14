@@ -183,6 +183,19 @@ internal sealed class PatchStore
         return found;
     }
 
+    // 所有有补丁数据的环境（已打开的 + 磁盘上的文件里记着的原 key），不含气泡历史
+    public static List<string> EnvKeys()
+    {
+        var keys = new HashSet<string>(all.Keys, StringComparer.Ordinal);
+        if (Directory.Exists(Dir))
+            foreach (var f in Directory.EnumerateFiles(Dir, "*.json"))
+            {
+                try { if (LoadRoot(f, out _) is JsonObject root && J.Str(J.Get(root, "key")) is string k && k.Length > 0) keys.Add(k); }
+                catch { }
+            }
+        return keys.Where(k => !k.Contains('#')).ToList();
+    }
+
     // 谷歌分身被删除：它的补丁数据一起永久删除
     public static void Delete(string envKey)
     {

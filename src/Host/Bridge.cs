@@ -112,6 +112,8 @@ internal static class Bridge
     aiKeySave: record => call('aiKeySave', record),
     aiKeyRemove: id => call('aiKeyRemove', id),
     aiKeysImport: () => call('aiKeysImport'),
+    aiApplyChannel: choice => call('aiApplyChannel', choice),
+    aiGlobalChannel: () => call('aiGlobalChannel'),
     aiScanCollect: () => call('aiScanCollect'),
     aiScanAsk: (id, model, messages) => call('aiScanAsk', id, model, messages),
     openShortcutAppearance: () => call('openShortcutAppearance'),
