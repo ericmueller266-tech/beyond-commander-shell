@@ -98,6 +98,12 @@ module.exports = function signalUiFixes(app) {
   const pub = path.join(app, 'public');
   // 客户跟进「当地动态」：服务端查询 + 面板里的按钮
   fs.copyFileSync(path.join(__dirname, '../installer/signal-local-info.js'), path.join(app, 'src/local-info.js'));
+  // 点联系人时如果列表正好刷新（来消息、对方在输入、头像加载），同一个联系人的那一行可能被换成新的，
+  // 以前就会提示「联系人列表发生变化，请重新点击联系人」，有的联系人几乎每次都弹。
+  // 防的是“按下时是 A、松开时变成了 B”：只要按下和松开是同一个联系人就放行。
+  edit(path.join(pub, 'recipient-guard.js'), [
+    ['  return !!press && press.id === id && press.node === node;', '  return !!press && press.id === id && (press.node === node || !!node?.isConnected);   // BT_SAME_CONTACT_CLICK_V1']
+  ]);
   edit(path.join(app,'src/page-api.js'),[
     ['var first = opts.peek ?', 'var first = opts.peek && opts.loadedOnly ? 0 : opts.peek ?']
   ]);
