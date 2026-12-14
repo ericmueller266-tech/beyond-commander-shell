@@ -1,3 +1,17 @@
+# 67.0.491 已发布：Signal 更新后自动恢复、官方桌面快捷方式、群聊翻译开关、WhatsApp 加载修复、侧栏布局编辑器、翻译设置
+
+- build-491（正式提交 30bad57，自检 c202524 六项通过），两个仓库 SHA-256 均为 9D7E6936418E18678B98A14715704C112690F82E552A48C59A2D54A003EF0C95。未在用户电脑安装。
+- installer/SignalUpdateWatch.ps1（BT_SIGNAL_UPDATE_WATCH_V1，由 prepare-signal-node.cjs 插到面板主循环 Update-SignalParking 后）：每 4 秒记下哪些账号的 Signal / 网页端开着；Signal.exe 版本或修改时间变了，等安装程序结束、文件稳定 10 秒后，关掉更新后才出现的默认资料目录 Signal（更新前 3 分钟内用户自己就开着默认 Signal 时不关），用 Start-OfficialClient 重开更新前 3 分钟内开着的账号；原来开着网页端的账号 45 秒后还没 ready/linking 就排进 startQueue。测试 tests/signal-update-watch.ps1（$script:updClock 只给测试用）。指挥舱 SdReattach 等待从 48 秒加到约 3.5 分钟。需实机确认官方更新程序的真实行为（是否用默认目录重开、安装进程名）。
+- 桌面快捷方式：用户要的是和网页端账号面板一样的官方快捷方式（指挥舱不开也能直接打开该多开账号），之前做成了经由指挥舱的 --signal-desktop= 快捷方式，是错的。SdAction("shortcut") 改为调用面板 /api/desktop-shortcut。面板快捷方式参数加了 --remote-debugging-address=127.0.0.1 和 --remote-debugging-port=0（BT_SHORTCUT_DEBUG_PORT_V1），之后指挥舱/网页端能直接接上；已有面板快捷方式在面板启动时补一次（标记文件 shortcut-debug-port.v1）。Test-RunningUpgrade.ps1 相应改了期望参数。旧的「名称 - 信号桌面端.lnk」没有删，照旧能用。
+- signalPanelCall 非 2xx 时优先显示面板回的 error 文字。
+- tools/group-translate.cjs（BT_GROUP_TRANSLATE_V1）：cfg.groupTranslate===false 时群聊（@g.us）不翻译收到的消息；翻译设置页可统一设置。测试 tests/e2e/group-translate.cjs。
+- tools/whatsapp-repair.cjs + Core.D_Nav.cs repairWa：清 web.whatsapp.com 的 service worker 和 cache storage 后强制刷新，不动 IndexedDB/localStorage（登录保留）。
+- tools/rail-layout.cjs（BT_RAIL_LAYOUT_V1）：侧栏顺序 / 显示 / 大小，存 bt:rail:layout:v1；「用到所有浏览器」走 host op railLayoutAll。
+- withSharedKeys 读 config.extra 前判空（key-recovery 测试里 config 为空会崩）。
+- 用户不要：媒体中心、改密钥前验证 PIN、单独浏览器上锁。待做：通知中心（历史/勿扰/只看重要/手动清角标）、草稿校对；客户图片视频归档用户未确认。
+
+---
+
 # 设置 → 翻译设置（全局统一）；67.0.486 已发布 Signal 动态调试端口
 
 - build-486（8e52e46）：Signal 自己挑调试端口那一版，两个仓库 SHA-256 均为 8713C2C06DEA774618BA8484C3732DF7A8E83C13B9B39CB7A554425959D3778F。
