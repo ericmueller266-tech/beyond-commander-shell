@@ -173,6 +173,19 @@
    if(!document.dispatchEvent(close))block(e);
  },true);
  // Only exclude identified native tools. A dialog alone can be a caption/send surface.
+ // A media send belongs to the modal's caption, not the draft behind it.
+ function mediaSend(e){
+   const b=e.target?.closest?.('button,[role=button],input[type=submit]');
+   const m=b?.closest('[role=dialog],[aria-modal=true],dialog[open],.module-Modal,[class*="AddCaptionModal"],[class*="SendMediaModal"]');
+   if(!m||m.closest('[class*="ForwardMessage"]')||!m.getClientRects().length)return null;
+   if(!/^(?:send|发送|傳送|送信|enviar)$/i.test((b.ariaLabel||b.textContent||b.value||'').trim()))return null;
+   const heading=m.querySelector('h1,h2,[role=heading],.module-Modal__title,[class*="Modal__title"]');
+   if(!/AddCaption|SendMedia|MediaEditor|添加消息|添加说明|add (?:a )?(?:message|caption)/i.test([m.className,m.ariaLabel,heading?.textContent].join(' ')))return null;
+   if(![...m.querySelectorAll('video,img,canvas')].some(n=>n.clientWidth>=60&&n.clientHeight>=48))return null;
+   const editors=[...m.querySelectorAll('[contenteditable]:not([contenteditable=false]),textarea,[role=textbox],input[type=text],input:not([type])')].filter(n=>!owned(n)&&n.getClientRects().length);
+   return ready()&&e.isTrusted&&!!gate.thread()&&!e.isComposing&&e.keyCode!==229&&!e.repeat&&
+     !globalThis.__sdPending?.()&&editors.length>0&&!editors.some(n=>han.test(n.value??n.textContent??''));
+ }
  function auxiliary(e){
    const n=e.target;
    if(!n?.closest||n.closest(field)||n.closest('[class*="AttachmentCaption"],[class*="ForwardMessage"]'))return false;
@@ -199,6 +212,8 @@
    if(key&&e.key!=='Enter'&&e.code!=='NumpadEnter'&&e.key!==' ')return;
    const button=e.target.closest?.('button,[role="button"],input[type=submit]');
    if(!key&&!button&&e.type!=='submit')return;
+   const media=mediaSend(e);
+   if(media!==null){if(media)approved.add(e);else block(e);return;}
    if(auxiliary(e))return;
    // 表情 / 贴纸 / GIF 面板、消息上的点赞（回应）按钮：点表情只是往输入框里插入或给消息加回应，不会发出输入框里的文字，输入框有中文也要放行
    if(e.target.closest?.('.FunPopover,[data-fun-overlay],.FunPanel,.module-emoji-picker,.module-sticker-picker,.module-ReactionPickerPicker,.module-message__buttons'))return;

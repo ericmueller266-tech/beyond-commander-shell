@@ -243,10 +243,23 @@ internal static class AiKeys
         };
     }
 
+    // One built-in profile per provider. Prefer the explicitly selected record
+    // while keeping the original order for all other saved keys.
+    internal static List<JsonObject> TranslationKeys()
+    {
+        var keys = All();
+        if (Core.config?.extra?["globalChannel"] is not JsonObject remembered) return keys;
+        var preferred = new HashSet<string>(new[]{"draft","bubble","reverse"}.Select(l => J.S(remembered,l)));
+        return keys.OrderByDescending(g => preferred.Contains(J.S(g,"id"))).ToList();
+    }
+
     public static JsonNode Overlay(JsonNode stored)
     {
-        var globals = All();
-        if (globals.Count == 0 || stored is not JsonObject cfg) return stored;
+        if (stored is not JsonObject cfg) return stored;
+        var globals = TranslationKeys();
+        if (cfg["savedKeys"] is JsonArray old && old.Any(r => J.S(r,"id").StartsWith(IdPrefix,StringComparison.Ordinal)))
+            cfg = (JsonObject)Strip(cfg, null);
+        if (globals.Count == 0) return cfg;
         var o = (JsonObject)cfg.DeepClone();
         var saved = J.Get(o, "savedKeys") as JsonArray ?? new JsonArray();
         var keep = saved.Where(r => !J.S(r, "id").StartsWith(IdPrefix, StringComparison.Ordinal)).Select(r => r.DeepClone()).ToList();
@@ -276,8 +289,21 @@ internal static class AiKeys
     // 存：把叠加进去的去掉。previous = 环境里原来存着的那份（叠加之前）
     public static JsonNode Strip(JsonNode incoming, JsonNode previous)
     {
+        if (incoming is not JsonObject cfg) return incoming;
         var globals = All();
-        if (globals.Count == 0 || incoming is not JsonObject cfg) return incoming;
+        // A page may still have the previous overlay after the user changes or
+        // deletes a key. Use that snapshot solely for redaction, never for use.
+        if (cfg["savedKeys"] is JsonArray snapshot)
+            foreach (var r in snapshot.OfType<JsonObject>())
+            {
+                string id=J.S(r,"id"), pid=J.S(r,"provider");
+                if (!id.StartsWith(IdPrefix,StringComparison.Ordinal) || J.S(r,"key")=="") continue;
+                var old=(JsonObject)r.DeepClone();
+                if (CustomId.IsMatch(pid)) old["provider"]="custom";
+                if (ProfileId(old)!=pid || (!Providers.Contains(pid) && !CustomId.IsMatch(pid))) continue;
+                globals.Add(old);
+            }
+        if (globals.Count == 0 && cfg["savedKeys"] is not JsonArray) return incoming;
         var o = (JsonObject)cfg.DeepClone();
         if (J.Get(o, "savedKeys") is JsonArray saved)
             o["savedKeys"] = new JsonArray(saved.Where(r => !J.S(r, "id").StartsWith(IdPrefix, StringComparison.Ordinal)).Select(r => r.DeepClone()).ToArray());
@@ -288,17 +314,18 @@ internal static class AiKeys
             {
                 if (IsCommanderProfile(pid, globals))
                 {   // 统一密钥的自定义通道：环境里原来没有、用户也没改过地址和密钥，就不存
-                    var g = globals.First(r => ProfileId(r) == pid);
-                    if (J.Get(before, pid) == null && J.S(p, "key") == J.S(g, "key") && J.S(p, "baseUrl") == J.S(g, "baseUrl")) profiles.Remove(pid);
+                    if (J.Get(before,pid)==null && globals.Any(g=>ProfileId(g)==pid &&
+                        J.S(p,"key")==J.S(g,"key") && J.S(p,"baseUrl")==J.S(g,"baseUrl"))) profiles.Remove(pid);
                     continue;
                 }
                 // 环境里这个服务原来没填密钥、现在的密钥就是统一的那个：是叠加进去的，不存
                 if (p is JsonObject po && J.S(po, "key") != "" && J.S(J.Get(before, pid), "key") == "" &&
                     globals.Any(g => ProfileId(g) == pid && J.S(g, "key") == J.S(po, "key")))
                 {
-                    var shared=globals.First(g=>ProfileId(g)==pid&&J.S(g,"key")==J.S(po,"key"));
+                    var shared=globals.Last(g=>ProfileId(g)==pid&&J.S(g,"key")==J.S(po,"key"));
                     if(J.Get(before,pid)==null && JsonNode.DeepEquals(po,LibraryProfile(shared))) { profiles.Remove(pid); continue; }
                     if(J.S(J.Get(before,pid),"name")=="" && J.S(po,"name")==J.S(LibraryProfile(shared),"name"))po.Remove("name");
+                    if(J.S(J.Get(before,pid),"model")=="" && J.S(po,"model")==J.S(shared,"model"))po.Remove("model");
                     po["key"] = "";
                     if (J.Get(before, pid) == null && po.Count <= 2) profiles.Remove(pid);
                 }

@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -33,6 +34,53 @@ internal static class PetPortrait
             + description.Trim()[..Math.Min(600,description.Trim().Length)]
             + ". Required format: square transparent 2x2 sprite sheet. Show the same full character in each cell with 10% padding. Top left idle, top right waving, bottom left playing, bottom right asleep. No grid, text, background or labels.";
     }
+    static readonly string[] VeniceModels={"gpt-image-1-5-edit"};
+    static bool IsVenice(JsonNode row)=>J.S(row,"provider")=="venice";
+    static string ImageBase(JsonNode row)
+    {
+        if (IsVenice(row)) return "https://api.venice.ai/api/v1";
+        if (J.S(row,"provider")=="openai") return "https://api.openai.com/v1";
+        if (J.S(row,"provider")!="custom" || J.S(row,"apiFormat")!="chat") return "";
+        string address=J.S(row,"baseUrl").TrimEnd('/');
+        if(!Uri.TryCreate(address,UriKind.Absolute,out var url)||url.Scheme!="https"||url.UserInfo!=""||url.Query!=""||url.Fragment!="")return "";
+        foreach(string suffix in new[]{"/chat/completions","/images/edits"})
+            if(address.EndsWith(suffix,StringComparison.OrdinalIgnoreCase))return address[..^suffix.Length];
+        return address;
+    }
+
+    internal static string[] ImageIds(string provider,JsonNode json)
+    {
+        bool Editable(JsonNode row){
+            string id=J.S(row,"id").ToLowerInvariant(),type=J.S(row,"type");
+            if (id.Length is 0 or >200 || id.Any(char.IsWhiteSpace) || id.Contains("://"))return false;
+            if (provider=="venice") {
+                var c=J.At(row,"model_spec","constraints");
+                return (type=="image-edit"||id.EndsWith("-edit")||J.N0(c,"maxInputImages")>0)
+                    && !J.IsFalse(J.Get(c,"supportsTransparentBackground"));
+            }
+            return id.StartsWith("gpt-image-") || id=="chatgpt-image-latest" ||
+                (provider=="custom" && (type is "image" or "image-edit" || id.Contains("image") || id.Contains("flux")));
+        }
+        return J.Items(J.Get(json,"data")).Where(Editable).Select(x=>J.S(x,"id")).Distinct().Order().ToArray();
+    }
+    public static async Task<object> ListModels(string service)
+    {
+        try {
+            var row=AiKeys.All().FirstOrDefault(r=>service==""?J.S(r,"provider")=="openai":"@saved:"+J.S(r,"id")==service);
+            if(row==null||ImageBase(row)==""||J.S(row,"key")=="")return new{error="请先在首页保存图像服务密钥。"};
+            using var req=new HttpRequestMessage(HttpMethod.Get, ImageBase(row)+(IsVenice(row)?"/models?type=all":"/models"));
+            req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",J.S(row,"key"));
+            using var client=AiKeys.ChannelProxy(row)??new HttpClient(new SocketsHttpHandler{AllowAutoRedirect=false,UseCookies=false});
+            client.MaxResponseContentBufferSize=8*1024*1024;
+            using var stop=new CancellationTokenSource(12000);
+            using var response=await client.SendAsync(req,stop.Token);
+            response.EnsureSuccessStatusCode();
+            var ids=ImageIds(J.S(row,"provider"),JsonNode.Parse(await response.Content.ReadAsStringAsync(stop.Token)));
+            if(ids.Length==0)return new{error="未查到可用的图像编辑模型，可手动输入。"};
+            return new{models=ids};
+        } catch {return new{error="图像模型刷新失败，请检查密钥和代理，也可以手动输入。"};}
+    }
+
     static readonly string[] Models={"gpt-image-2.5-sunburst","gpt-image-2.6-sunburst"};
     // 发一次请求。返回 (图片, 出错说明, 换下一个模型再试)
     static async Task<(string png,string error,bool tryNext)> Once(string key,byte[] bytes,string model,string endpoint,string brief=null,string size="1024x1024")
@@ -50,13 +98,22 @@ internal static class PetPortrait
         form.Add(new StringContent("transparent"),"background");
         form.Add(new StringContent("png"),"output_format");
         form.Add(new StringContent(brief??Brief),"prompt");
-        req.Content=form;
+        bool venice=endpoint=="https://api.venice.ai/api/v1/image/edit";
+        if(venice) {
+            req.Content=new StringContent(JsonSerializer.Serialize(new {
+                image=Convert.ToBase64String(bytes), prompt=brief??Brief, model, format="png",
+                transparent_background=true, aspect_ratio=size=="1536x1024"?"3:2":"1:1"
+            }),System.Text.Encoding.UTF8,"application/json");
+        } else req.Content=form;
         using var routed=AiKeys.ProxyFor(req);
         using var response=await (routed??Client).SendAsync(req);
+        if(venice && response.IsSuccessStatusCode && response.Content.Headers.ContentType?.MediaType=="image/png")
+            return (prefix+Convert.ToBase64String(await response.Content.ReadAsByteArrayAsync()),"",false);
         string body=await response.Content.ReadAsStringAsync();
         int status=(int)response.StatusCode;
         if(response.IsSuccessStatusCode){
             using var doc=JsonDocument.Parse(body);
+            if(venice && doc.RootElement.TryGetProperty("images",out var images))return (prefix+images[0].GetString(),"",false);
             return (prefix+doc.RootElement.GetProperty("data")[0].GetProperty("b64_json").GetString(),"",false);
         }
         string code="",param="",message="";
@@ -95,14 +152,9 @@ internal static class PetPortrait
         if(key?.StartsWith("@saved:",StringComparison.Ordinal)==true)
         {
             var record=AiKeys.All().FirstOrDefault(r=>J.S(r,"id")==key[7..]);
-            if(record==null || J.S(record,"provider")!="custom" || J.S(record,"apiFormat")!="chat")
-                return new {error="请选择已保存的 OpenAI 兼容图像接口。"};
-            string address=J.S(record,"baseUrl").TrimEnd('/');
-            if(!Uri.TryCreate(address,UriKind.Absolute,out var url)||url.Scheme!="https"||url.UserInfo!=""||url.Query!=""||url.Fragment!="")
-                return new {error="图像接口请使用 HTTPS 地址。"};
-            if(address.EndsWith("/chat/completions"))address=address[..^17];
-            endpoint=address.EndsWith("/images/edits")?address:address+"/images/edits";
-            models=new[]{J.S(record,"model")};
+            if(record==null||ImageBase(record)=="")return new {error="请检查已保存的图像服务。"};
+            endpoint=ImageBase(record)+(IsVenice(record)?"/image/edit":"/images/edits");
+            models=IsVenice(record)?VeniceModels:J.S(record,"provider")=="openai"?Models:new[]{J.S(record,"model")};
             key=J.S(record,"key");
             if(key=="")return new {error="自定义密钥不可用。"};
         }

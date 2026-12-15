@@ -81,6 +81,20 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  assert.equal(await page.locator('#aux').count(),0);
  await send.click();assert.equal(await page.evaluate(()=>sent),0);
  await page.evaluate(()=>document.querySelector('#emoji').remove());
+ await page.evaluate(()=>{
+   document.body.insertAdjacentHTML('beforeend','<div role="dialog" id="gifPreview"><h2>添加消息</h2><canvas></canvas><textarea></textarea><button>发送</button></div>');
+   window.previewClicks=0;
+   document.querySelector('#gifPreview button').onclick=()=>window.previewClicks++;
+ });
+ const caption=page.locator('#gifPreview textarea');
+ for(const [text,num] of [['',1],['nice',2],['中文',2],['OK 中文',2]]){
+   await caption.fill(text);
+   assert(await run('__sdGate.beat()'));
+   await page.locator('#gifPreview button').click();
+   assert.equal(await page.evaluate(()=>previewClicks),num,'GIF caption '+text);
+ }
+ await page.locator('#gifPreview').evaluate(n=>n.remove());
+
  await editor.focus();
  await editor.dispatchEvent('keydown',{key:'Enter',keyCode:229,isComposing:true,bubbles:true});
  assert.equal(drafts,0);
@@ -99,6 +113,13 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  assert.equal(await run('typeof globalThis.openBeyondMediaDraft'),'function');
  assert(await run('!!globalThis.__btLoaded.crm'));
  const rail=page.locator('#bt-rail');
+ await rail.locator('[data-bt-action="replyClock"]').click();
+ const clock=page.locator('#bt-reply-clock');
+ await clock.locator('input').fill('60');
+ await clock.getByText('开始',{exact:true}).click();
+ assert.match(await clock.innerText(),/本地回复提醒.*0?1:00|本地回复提醒.*0:59/);
+ await clock.getByText('关闭',{exact:true}).click();
+ assert.equal(await clock.isVisible(),false);
  for(const id of ['translate','replies','crm','listen','more'])assert.equal(await rail.locator('[data-bt-action="'+id+'"]').count(),1,id);
  await rail.locator('[data-bt-action="translate"]').click();
  await page.locator('#bt-dock').waitFor({state:'visible'});

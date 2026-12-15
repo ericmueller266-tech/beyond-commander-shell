@@ -111,7 +111,8 @@ internal static partial class Core
             // R80：补丁由指挥舱直接注入网页。只有旧扩展里的数据还没搬过来的环境，这一次还带上扩展（搬完就不再带）
             // 绿色模式（只多开）的环境一律不带扩展：否则从没用补丁模式打开过的环境，每次启动都会带上旧扩展，聊天网页里照样有脚本
             if (!patchMigrated(key) && !greenFor(key)) foreach (var a in new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}", "--silent-debugger-extension-api" }) launchArgs.Add(a);
-            foreach (var a in new[] { "--disable-features=Translate", "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }) launchArgs.Add(a);
+            foreach (var a in QuietBrowserOptions(key)) launchArgs.Add(a);
+            foreach (var a in new[] { "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }) launchArgs.Add(a);
             var data = await ads("/api/v1/browser/start", Q(("user_id", userId), ("headless", "0"), ("ip_tab", "0" /* 不打开 IP 检测页 */), ("launch_args", launchArgs)));
             int port = (int)J.N0(data, "debug_port");
             var pend = new Tab { type = "ads", name = name, key = key, userId = userId, pid = 0, port = port, deadline = Now + 60000, nextScan = 0, quiet = opts.quiet, selectionEpoch = intent.epoch, launchIntent = intent };

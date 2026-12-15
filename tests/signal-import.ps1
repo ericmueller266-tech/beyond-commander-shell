@@ -19,7 +19,9 @@ $script:accounts=@([pscustomobject]@{name='Account1';dataDir=$managed;cdpPort=92
 $script:procs=@()
 function Get-Accounts { $script:accounts }
 function Save-Accounts($items) { $script:accounts=@($items) }
-function Read-JsonList($p) { @() }
+$script:retired=@()
+function Read-JsonList($p) { $script:retired }
+function Write-JsonList($p,$items) { $script:retired=@($items) }
 function As-Int($v) { [int]$v }
 function Get-NetTCPConnection { [CmdletBinding()] param($State) @() }
 function Get-CimInstance { [CmdletBinding()] param($ClassName,$Filter) $script:procs }
@@ -79,6 +81,9 @@ try {
     if (@(Find-ExternalProfiles | Where-Object { $_.dataDir -eq $other }).Count) { throw 'imported profile still offered' }
 
     Remove-Account $name $name
+    if($script:retired.Count -ne 1 -or $script:retired[0].cdpPort -ne $row.cdpPort){throw 'port not retired'}
+    $next=New-Account
+    if($next -eq $name -or $row.webPort -in $script:accounts.webPort -or $row.cdpPort -in $script:accounts.cdpPort){throw 'identity reused'}
     if (@($script:accounts | Where-Object { $_.name -eq $name }).Count) { throw 'imported account not removed from list' }
     if (-not (Test-Path -LiteralPath (Join-Path $other 'config.json'))) { throw 'removing an imported account deleted the customer data' }
     'PASS signal import'

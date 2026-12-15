@@ -266,6 +266,7 @@ internal static partial class Core
         var stoppedAds = tabs.Where(isAds).Select(t => t.userId).Concat(pending.Where(isAds).Select(p => p.userId)).ToList();
         var stoppedBit = tabs.Where(isBit).Select(t => t.bitId).Concat(pending.Where(isBit).Select(p => p.bitId)).ToList();
         var tabsNow = tabs.ToList(); var pendNow = pending.ToList();
+        await Task.WhenAll(tabsNow.Select(CapturePinnedUrls));
         await Task.WhenAll(
             Task.WhenAll(tabsNow.Where(t => !isAds(t)).Select(t => Js.Catch(closeTab(t, false)))),   // 谷歌分身、比特环境：同时关
             Task.WhenAll(pendNow.Where(isBit).Select(p => Js.Catch(bit.close(p.bitId)))),

@@ -20,6 +20,9 @@ internal sealed class HostRectIn { public double x, y, w, h, radius; public long
 // main.js 的 tabs[] 和 pending[] 里的对象：JS 里随手往上挂字段，这里先列全（两种共用一个类）
 internal sealed class Tab
 {
+    public nint glassHandle;
+    public int glassAlpha;
+    public long glassRetryAt;
     // ---- 身份
     public int id;
     public string type = "", name = "", key = "", userId, bitId;

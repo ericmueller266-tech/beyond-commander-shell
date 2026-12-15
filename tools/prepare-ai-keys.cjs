@@ -66,7 +66,7 @@ async function aiKeysPanel(note) {
     : [el('p', { class: 'hint', text: '还没有填写 AI 密钥。' })];
   const v = await openModal('AI 密钥', [
     note && note.trim() ? el('p', { class: 'ai-key-note', text: note }) : null,
-    el('p', { text: '网页和 Signal 共用这里的翻译密钥，已有单独配置的通道优先。DeepL 仅用于翻译，不用于智能回复和电脑排查。' }),
+    el('p', { text: '网页和 Signal 共用这里的翻译密钥，已有单独配置的通道优先。配置了专用代理的密钥不自动同步到 Signal 网页端。DeepL 仅用于翻译，不用于智能回复和电脑排查。' }),
     ...rows,
     el('p', { class: 'hint', text: '密钥用 Windows 加密保存在这台电脑上，换电脑要重新填。不要把密钥发到聊天里。' })],
     [btn('关闭', () => closeModal(null)), btn('添加密钥', () => closeModal({ add: true }), 'primary')], true);

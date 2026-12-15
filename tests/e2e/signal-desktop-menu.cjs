@@ -44,6 +44,21 @@ const UI = path.resolve(process.argv[2]);
     assert.equal(await page.locator('.choice',{hasText:'正在运行，导入时会请求正常关闭这个窗口'}).count(),1);
     await page.locator('.choice',{hasText:'Signal 号2'}).click();
     assert.deepEqual(await page.evaluate(()=>window.__calls),['signalDesktop:Account1-fake','import:D:\\多开\\号2']);
+    const menu=await browser.newPage({viewport:{width:280,height:285}});
+    menu.setDefaultTimeout(4000);
+    menu.on('pageerror',e=>errors.push(e.message));
+    await menu.addInitScript(()=>{
+      window.menuApi={on:fn=>fn({items:Array.from({length:30},(_,id)=>({id,label:'菜单项 '+id}))}),
+        size:(w,h)=>window.fullHeight=h,pick:id=>window.chosen=id};
+    });
+    await menu.goto(require('node:url').pathToFileURL(path.join(UI,'menu.html')).href);
+    await menu.waitForFunction(()=>window.fullHeight>innerHeight);
+    await menu.mouse.move(80,145);await menu.mouse.wheel(0,400);
+    await menu.waitForFunction(()=>document.querySelector('.cm').scrollTop>0);
+    await menu.keyboard.press('End');
+    await menu.waitForFunction(()=>document.querySelector('.cm-item:last-child').getBoundingClientRect().bottom<=innerHeight);
+    await menu.locator('.cm-item').last().click();
+    assert.equal(await menu.evaluate(()=>window.chosen),29);
     assert.deepEqual(errors,[]);
     console.log('PASS desktop Signal menu and linked account picker');
   }finally{await browser.close();}

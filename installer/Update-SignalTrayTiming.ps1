@@ -9,7 +9,8 @@ $offset = if ($bom) { 3 } else { 0 }
 $original = $encoding.GetString($bytes,$offset,$bytes.Length-$offset)
 $source = $original.Replace("`r`n","`n")
 $presenter = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'SignalTrayPresenter.cs')).TrimEnd().Replace("`r`n","`n")
-if ($source.Contains($presenter) -and $source.Contains('[SignalTrayPresenter]::Shutdown()') -and $source.Contains('Badge = [SignalTrayPresenter]::new')) { return }
+$alreadyPatched=($source.Contains($presenter) -and $source.Contains('[SignalTrayPresenter]::Shutdown()') -and $source.Contains('Badge = [SignalTrayPresenter]::new'))
+if ($alreadyPatched -and $source.Contains('Local\BeyondShell.Signal.')) { return }
 function Replace-Once([string]$text,[string]$from,[string]$to) {
     $from = $from.Replace("`r`n","`n")
     $to = $to.Replace("`r`n","`n")
@@ -17,6 +18,23 @@ function Replace-Once([string]$text,[string]$from,[string]$to) {
     if ($at -lt 0 -or $text.IndexOf($from,$at+$from.Length,[StringComparison]::Ordinal) -ge 0) { throw "Unrecognized tray implementation. No file was changed: $from" }
     return $text.Remove($at,$from.Length).Insert($at,$to)
 }
+$owned = @'
+                # Include attachment changes in the signature even when Signal keeps the same PID.
+                $ids = @(foreach ($processId in $ids) {
+                    $lease=$null
+                    try {
+                        $lease=[Threading.EventWaitHandle]::OpenExisting("Local\BeyondShell.Signal.$processId")
+                        $processId
+                    } catch {} finally { if ($lease) { $lease.Dispose() } }
+                })
+                $signature = ($ids -join ',') + ';' + ($profiles -join ';')
+'@
+if (-not $source.Contains('Local\BeyondShell.Signal.')) {
+    $source=Replace-Once $source '                $signature = ($ids -join '','') + '';'' + ($profiles -join '';'')' $owned
+    $source=Replace-Once $source '                        $live[$name] = $true' '                        if ($ids -notcontains $processId) { continue }
+                        $live[$name] = $true'
+}
+if (-not $alreadyPatched) {
 $class = 'public sealed class AccountTrayBadge : Form {'
 $source = Replace-Once $source $class ($presenter + "`n`n" + $class)
 $refresh = '    public void RefreshPosition() {'
@@ -29,6 +47,7 @@ $source = Replace-Once $source '        foreach ($entry in $script:accountTrays.
 $source = Replace-Once $source '$script:trayNextCheck = $now.AddSeconds(4)' '$script:trayNextCheck = if ($script:startWorker) { $now.AddMilliseconds(450) } else { $now.AddSeconds(4) }'
 $dispose = 'if ($script:accountTrays) { foreach ($name in @($script:accountTrays.Keys)) { Remove-AccountTray $name } }'
 $source = Replace-Once $source $dispose ($dispose + "`n    [SignalTrayPresenter]::Shutdown()")
+}
 $errors = $null
 $null = [Management.Automation.Language.Parser]::ParseInput($source,[ref]$null,[ref]$errors)
 if ($errors.Count) { throw $errors[0] }

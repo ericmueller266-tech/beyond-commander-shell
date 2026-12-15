@@ -37,6 +37,9 @@ $script:procs=@((Proc 104 'Signal.exe --user-data-dir="C:\Test Data\Account4"'),
     (Proc 204 'Signal.exe --type=renderer --user-data-dir="C:\Test Data\Account4"'),
     (Proc 444 'Signal.exe --user-data-dir="C:\Test Data\Account444"'))
 Tick
+if($accountTrays.Count){throw 'unmanaged tray has a badge'}
+$leases=@(104,140,304|ForEach-Object{[Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,"Local\BeyondShell.Signal.$_")})
+Tick
 if($accountTrays.Count -ne 2 -or $accountTrays.Account4.ProcessId -ne 104 -or $accountTrays.Account40.Number -ne '40'){throw 'wrong mapping'}
 $retired=$accountTrays.Account4.Badge
 $script:procs=@($script:procs|Where-Object ProcessId -ne 104);Tick
@@ -72,6 +75,9 @@ try {
     $withBase.Dispose(); $official.Dispose()
 } finally { $plain.Dispose(); $alert.Dispose() }
 'PASS: tray icon (official Signal icon + number tag, unread dot from the Signal log)'
+foreach($lease in $leases){$lease.Dispose()}
+Tick
+if($accountTrays.Count){throw 'released badge still present'}
 foreach($name in @($script:accountTrays.Keys)){Remove-AccountTray $name}
 [SignalTrayPresenter]::Shutdown()
 $probe=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'signal-tray-timing.cs'))

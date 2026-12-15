@@ -226,6 +226,7 @@ internal static partial class Core
             {
                 var tab = member.tab;
                 if (tab.topMeasuring) return;
+                ApplyGlass(tab);
                 tab.placedAt = Now;
                 if (tab.switchStatObj is SwitchStat st0 && !member.reveal && tab.placedAt - st0.at < 1500) st0.moves++;
                 // 先摆好当前窗口。输入焦点稳定后由 imeLiftTick 切换父窗口，避免每次快速选择都同步重挂。

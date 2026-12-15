@@ -38,7 +38,7 @@ internal static class Program
             Check(pet.Visible && pet.Handle==petHandle,"same companion after switching to docked workspace");
             bool above=false;
             for(nint h=W.GetWindow(dock.Handle,W.GW_HWNDPREV);h!=0;h=W.GetWindow(h,W.GW_HWNDPREV))if(h==pet.Handle){above=true;break;}
-            Check(above,"companion above docked browser");
+            Check(above && (W.ExStyle(pet.Handle)&8)==0,"companion above docked browser without becoming topmost");
             dock.Hide();active=page.Handle;
             var click=new MouseEventArgs(MouseButtons.Left,1,90,75,0);
             Invoke(pet,"OnMouseDown",click);
@@ -92,7 +92,10 @@ internal static class Program
             Invoke(restored,"OpenMenu",Cursor.Position);
             var labels=shown?.OfType<JsonObject>().Select(x=>(string)x["label"]).Where(x=>x!=null).ToList()??new();
             Check(labels.Contains("揉揉脸") && labels.Contains("跳个舞") && labels.Contains("打个盹") && !labels.Contains("喂小鱼") && !labels.Contains("bogus"),"menu follows the pet pack");
-            Check(labels.IndexOf("揉揉脸")<labels.IndexOf("跳个舞") && labels.IndexOf("跳个舞")<labels.IndexOf("打个盹") && labels.Last()=="查看待处理窗口","menu keeps the pack order and ends with the inbox");
+            Check(labels.IndexOf("揉揉脸")<labels.IndexOf("跳个舞") && labels.IndexOf("跳个舞")<labels.IndexOf("打个盹") && labels.TakeLast(2).SequenceEqual(new[]{"查看待处理窗口","关闭桌宠"}),"menu keeps the pack order and provides a close action");
+            int closed=0;restored.CloseRequested=()=>closed++;
+            answer=":close";Invoke(restored,"OpenMenu",Cursor.Position);
+            Check(closed==1,"close action requests a persisted change");
             int food=JsonSerializer.Deserialize<CommanderPet.Memory>(File.ReadAllText(path)).Food;
             answer="dance";Invoke(restored,"OpenMenu",Cursor.Position);
             Check(JsonSerializer.Deserialize<CommanderPet.Memory>(File.ReadAllText(path)).Food==Math.Max(0,food-3),"picking a custom action runs it");

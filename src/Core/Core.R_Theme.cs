@@ -27,23 +27,25 @@ internal static partial class Core
     // 分身还没启动时写进它的偏好：1 浅色 / 2 深色。写好了返回 true
     static bool writeChromeScheme(string dir)
     {
-        string f = Path.Combine(dir, "Default", "Preferences");
+        string f = Path.Combine(dir, lastProfileDir(dir), "Preferences");
         try
         {
             int v = themeValue() == "dark" ? 2 : 1;
-            if (!exists(f))
-            {   // 新分身还没有偏好文件：先建一个只含主题的
-                Directory.CreateDirectory(Path.GetDirectoryName(f));
-                DurableFile.WriteText(f, new JsonObject { ["browser"] = new JsonObject { ["theme"] = new JsonObject { ["color_scheme2"] = v, ["color_scheme"] = v } } }.ToJsonString(J.Opts));
-                return true;
-            }
-            var j = JsonNode.Parse(File.ReadAllText(f, Encoding.UTF8)) as JsonObject ?? throw new Exception("Preferences 格式不对");
+            Directory.CreateDirectory(Path.GetDirectoryName(f));
+            var j = exists(f)?JsonNode.Parse(File.ReadAllText(f, Encoding.UTF8)) as JsonObject ?? throw new Exception("Preferences 格式不对"):new JsonObject();
+            var before=j.ToJsonString(J.Opts);
+            // Suppress new requests without erasing any existing site exceptions.
+            if(j["profile"] is not JsonObject profile) j["profile"]=profile=new JsonObject();
+            if(profile["default_content_setting_values"] is not JsonObject defaults)
+                profile["default_content_setting_values"]=defaults=new JsonObject();
+            if(J.N0(defaults,"notifications")!=1) defaults["notifications"]=2;
+            j["translate_enabled"]=false;
             if (j["browser"] is not JsonObject browser) j["browser"] = browser = new JsonObject();
             if (browser["theme"] is not JsonObject theme) browser["theme"] = theme = new JsonObject();
-            if (J.IsNum(theme["color_scheme2"]) && J.Num(theme["color_scheme2"]) == v && J.IsNum(theme["color_scheme"]) && J.Num(theme["color_scheme"]) == v) return true;
             theme["color_scheme2"] = v; theme["color_scheme"] = v;
             // 谷歌的偏好文件：先完整写好、落盘再替换（直接覆盖写到一半断电，分身的设置会被谷歌整个重置）
-            DurableFile.WriteText(f, j.ToJsonString(J.Opts));
+            var next=j.ToJsonString(J.Opts);
+            if(before!=next) DurableFile.WriteText(f, next);
             return true;
         }
         catch (Exception e) { log("chrome scheme", e.Message); return false; }

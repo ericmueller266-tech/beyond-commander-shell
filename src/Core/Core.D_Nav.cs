@@ -551,6 +551,26 @@ internal static partial class Core
         }, 60);
     }
 
+    // Read only already bound targets. On shutdown never associate a different
+    // tab by URL, or let a transient blank page replace the last useful URL.
+    static async Task CapturePinnedUrls(Tab t)
+    {
+        if (string.IsNullOrEmpty(t?.key) || !config.pinnedTabs.TryGetValue(t.key,out var pins) || pins.Count==0) return;
+        var conn=navConn(t);
+        if (conn==null || conn.Closed) return;
+        try {
+            var pages=J.Get(await conn.Send("Target.getTargets",new {},850),"targetInfos");
+            if (conn!=navConn(t) || !config.pinnedTabs.TryGetValue(t.key,out var current)) return;
+            foreach (var page in J.Items(pages).Where(navPage)) {
+                string target=J.S(page,"targetId"), url=PinnedTabs.RestoreUrl(J.S(page,"url"));
+                if (string.IsNullOrEmpty(target) || url is "" or "about:blank") continue;
+                var pin=current.FirstOrDefault(x=>x.target==target);
+                if (pin==null || pin.lastUrl==url) continue;
+                pin.lastUrl=url;saveNav();
+            }
+        } catch { /* keep last live snapshot */ }
+    }
+
     static Task<object> openPinnedTab(Tab t, Cdp conn, string id)
     {
         config.pinnedTabs.TryGetValue(t.key, out var list0);
@@ -583,7 +603,7 @@ internal static partial class Core
             }
             if (string.IsNullOrEmpty(target))
             {
-                var opened = await conn.Send("Target.createTarget", new { url = pin.url, background = true }, 6000);
+                var opened = await conn.Send("Target.createTarget", new { url = PinnedTabs.StartUrl(pin), background = true }, 6000);
                 target = J.Str(J.Get(opened, "targetId"));
                 if (string.IsNullOrEmpty(target)) throw new Exception("浏览器未能打开固定页。");
                 if (config.pinnedTabs.TryGetValue(t.key, out var l2) && l2.FirstOrDefault(p => p.id == id) is Pin stored) { stored.target = target; saveNav(); }

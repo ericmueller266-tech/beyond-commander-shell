@@ -22,6 +22,13 @@ internal static partial class Core
         finally { await Js.Catch(pipe.Send("Target.detachFromTarget", new { sessionId }, 3000)); }
     }
 
+    static string[] QuietBrowserOptions(string key)
+    {
+        var flags=new List<string>{"--disable-features=Translate,TranslateBubbleUI","--disable-translate","--no-default-browser-check"};
+        if(config.mutedBrowsers.Contains(key))flags.Add("--disable-notifications");
+        return flags.ToArray();
+    }
+
     static bool isBlankUrl(string u) => string.IsNullOrEmpty(u) || u == "about:blank" || Regex.IsMatch(u, @"^chrome://(newtab|new-tab-page)/?$", RegexOptions.IgnoreCase) || Regex.IsMatch(u, "^chrome-search://", RegexOptions.IgnoreCase);
 
     // 分身里用 Chrome 自己的「添加」建过几个个人资料、又开着「启动时显示」时，单独打开 Chrome 会先弹「谁在使用 Chrome?」。
@@ -34,7 +41,7 @@ internal static partial class Core
             if (File.Exists(file))
             {
                 string last = J.Str(J.At(System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file)), "profile", "last_used")) ?? "";
-                if (last != "" && last.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && Directory.Exists(Path.Combine(dir, last))) return last;
+                if (last is not ("" or "." or "..") && last.TrimEnd(' ','.')==last && last.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && Directory.Exists(Path.Combine(dir, last))) return last;
             }
         }
         catch (Exception e) { log("chrome last profile", e.Message); }
@@ -120,9 +127,9 @@ internal static partial class Core
         if (!ordinary) writeChromeScheme(dir);
         string executable = engines.chrome;
         var args = ordinary ? new List<string> { $"--user-data-dir={dir}", "--profile-directory=" + lastProfileDir(dir) }.Concat(opts.quiet ? new[] { "--start-minimized" } : Array.Empty<string>()).ToList() : new List<string>();
+        args.AddRange(QuietBrowserOptions(key));
         if (!ordinary)
         {
-            args.Add("--disable-features=Translate");
             if (opts.quiet) args.Add("--start-minimized");
             args.AddRange(new[]
             {

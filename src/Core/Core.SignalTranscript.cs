@@ -61,6 +61,37 @@ internal static partial class Core
         }
         Flush();
     }
+    // Only a user-initiated copy/export may start the bridge. Hover, the
+    // desktop startup and the send guard never wait for a web worker.
+    static async Task EnsureTranscriptBridge(Tab t, Func<Task> check)
+    {
+        async Task<bool> Ready(){
+            using var cancel=new CancellationTokenSource(1700);
+            try{
+                using var response=await httpLocal.GetAsync($"http://127.0.0.1:{t.signalWebPort}/api/status?light=1",cancel.Token);
+                if(!response.IsSuccessStatusCode)return false;
+                var status=JsonNode.Parse(await response.Content.ReadAsStringAsync(cancel.Token));
+                if(J.N0(status,"cdpPort")!=t.signalProfilePort)throw new InvalidDataException("账号端口不匹配，已停止读取。");
+                return J.S(status,"status")=="ready";
+            }catch(Exception e) when(e is HttpRequestException or TaskCanceledException){return false;}
+        }
+        if(await Ready())return;
+        var state=await SdState();
+        var row=J.Items(state["accounts"]).SingleOrDefault(a=>SdIdentity(a)==t.key);
+        if(row==null || J.N0(row,"webPort")!=t.signalWebPort || J.N0(row,"cdpPort")!=t.signalProfilePort || !J.IsTrue(row["running"]))
+            throw new InvalidDataException("无法确认当前 Signal 账号，请在账号设置中检查运行状态。");
+        await check();
+        toast("正在为当前账号连接本地记录服务…","ok");
+        await signalPanelCall("/api/start","POST",new {name=J.S(row,"name")});
+        long until=Now+45000;
+        do {
+            await sleep(750);
+            await check();
+            if(await Ready())return;
+        }while(Now<until);
+        throw new InvalidDataException("本地记录服务未就绪，请检查此账号的网页端连接后重试。");
+    }
+
     static async Task SdTranscript(string key,PatchPage p,int ctx,JsonNode request,string op)
     {
         bool peek=op=="sdPeek",all=op=="sdAll",locked=false;
@@ -89,6 +120,7 @@ internal static partial class Core
                     if(all)toast("正在读取历史，切换会话会取消导出","ok");
                 }
             }
+            if(!peek)await EnsureTranscriptBridge(t,Check);
             using var stop=new CancellationTokenSource(peek?5000:840000);
             var profile=t.signalProfilePort.ToString();
             async Task<JsonNode> Read(string mode){
@@ -138,7 +170,11 @@ internal static partial class Core
             }
             result=JsonValue.Create((file==null?"已复制":"已导出")+lines.Length+" 条记录");
         }catch(OperationCanceledException){result=JsonValue.Create("会话已切换或读取超时，操作已取消");}
-        catch{result=JsonValue.Create("读取或保存未完成，请重试");}
+        catch(InvalidDataException e){result=JsonValue.Create(e.Message);}
+        catch(UnauthorizedAccessException){result=JsonValue.Create("没有保存权限，请更换导出位置");}
+        catch(HttpRequestException){result=JsonValue.Create("记录服务连接中断，请稍后重试");}
+        catch(IOException){result=JsonValue.Create("记录读取不完整或文件被占用，未覆盖目标文件");}
+        catch(Exception e){log("Signal transcript",e.GetType().Name);result=JsonValue.Create("记录处理未完成，请重试");}
         finally{
             if(locked)sdWriting=false;
             if(SdAlive(key,p)&&p.ctx==ctx)await patchReply(p,ctx,J.N0(request,"id"),true,result);

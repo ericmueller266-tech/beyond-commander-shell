@@ -14,6 +14,7 @@ if (mode === 'signal') {
  require('./signal-media-clip.cjs')(directory);
  require('./signal-chat-split.cjs')(directory);
  require('./signal-ui-fixes.cjs')(directory);
+ require('./reply-clock.cjs')(directory,true);
  require('./overflow-title.cjs').web(directory);
  require('./prepare-bubbles.cjs').web(directory);
  edit(path.join(directory,'test/workspace-media29.test.mjs'), source => source.replace(
@@ -99,4 +100,7 @@ require('./overflow-title.cjs').patch(path.join(directory, 'patch'));
 require('./signal-desktop-ui.cjs')(ui);
 require('./shared-replies.cjs')(directory,false);
 require('./whatsapp-repair.cjs')(ui);
+require('./shared-wall.cjs')(ui);
+require('./pet-models.cjs')(ui);
+require('./reply-clock.cjs')(path.join(directory,'patch'),false);
 } else throw Error('Expected app or signal');

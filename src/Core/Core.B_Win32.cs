@@ -116,7 +116,7 @@ internal static partial class Core
         {
             nint prev = W.GetWindow(hostHwnd, GW_HWNDPREV);
             for (int i = 0; prev != 0 && i < 64 && (prev == child || tabs.Any(t => t.hwnd == prev)); i++) prev = W.GetWindow(prev, GW_HWNDPREV);
-            nint after = prev != 0 && (exstyle(prev) & WS_EX_TOPMOST) == 0 ? prev : 0 /* HWND_TOP */;
+            nint after = WindowIntent.InFront(hostHwnd,child,W.GetForegroundWindow()) ? 0 : prev != 0 && (exstyle(prev) & WS_EX_TOPMOST) == 0 ? prev : 0 /* HWND_TOP */;
             W.SetWindowPos(child, after, r.x, r.y, Math.Max(50, r.w), Math.Max(50, r.h), WindowIntent.DockFlags(hostHwnd, child, W.GetForegroundWindow()));
         }
 

@@ -30,6 +30,9 @@ internal static partial class Core
             var o = a[0] as JsonObject ?? throw new Exception("请求无效");
             var top = globalTranslationValues(o, out var perChat);
             if (top.Count == 0) throw new Exception("请至少给一项选一个统一的设置。");
+            var remembered = J.Get(config.extra,"globalChannel")?.DeepClone() as JsonObject ?? new JsonObject();
+            foreach (var f in top.Keys) remembered[f] = o[f]?.DeepClone();
+            config.extra["globalChannel"] = remembered;
             int envs = 0, chats = 0;
             foreach (var env in PatchStore.EnvKeys())
             {
@@ -52,10 +55,9 @@ internal static partial class Core
                 broadcastStorage(env, st.Set(changes));
                 envs++;
             }
-            var remembered = new JsonObject();
-            foreach (var (f, val) in o) if (val != null && J.Str(val) != "") remembered[f] = val.DeepClone();
-            config.extra["globalChannel"] = remembered;
             saveConfig();
+            refreshSharedKeys();
+            Js.Fire(syncSignalKeys("global channel"));
             log("global translation applied", string.Join(",", top.Select(p => p.Key)), "envs", envs, "chats", chats);
             return new { envs, chats };
         });

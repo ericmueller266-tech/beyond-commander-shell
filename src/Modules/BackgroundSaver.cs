@@ -116,6 +116,9 @@ internal sealed class BackgroundSaver
         foreach (var t in list)
         {
             modes.TryGetValue(t.key ?? "", out var mode);
+            // In auto mode leave WhatsApp's connection and media workers at normal priority.
+            if (mode is null or "auto" && t.navPages?.Any(p=>J.S(p,"url").StartsWith("https://web.whatsapp.com/",StringComparison.OrdinalIgnoreCase))==true)
+                mode="keep";
             bool shown = active == t;
             if (shown) t.hiddenSince = null; else if (t.hiddenSince == null) t.hiddenSince = t0;
             string level = "normal";

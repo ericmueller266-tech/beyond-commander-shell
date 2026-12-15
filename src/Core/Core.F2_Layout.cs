@@ -286,6 +286,7 @@ internal static partial class Core
     static void keepDocked(Tab t)
     {
         if (sdChanging.Contains(t.key) || hostGesture || awaitingHostRect || t.pendingReveal || activeTab()!=t || !t.OwnsWindow || away() || overlay || themeSyncBusy) return;
+        if (glassAlpha!=t.glassAlpha) ApplyGlass(t);
         var want = targetRect(t); if (want == null) return;
         if (!W.IsWindowVisible(t.hwnd))
         {
@@ -335,6 +336,7 @@ internal static partial class Core
     static void keepEmbedded(Tab t)
     {
         if (hostGesture || !t.OwnsWindow || activeTab()!=t || away() || overlay || themeSyncBusy) return;
+        if (glassAlpha!=t.glassAlpha) ApplyGlass(t);
         if (t.lifted) { keepLifted(t); return; }   // R59
         if (t.liftBusy || t.gestureHidden) return;
         if (awaitingHostRect || t.pendingReveal) return;
@@ -556,6 +558,7 @@ internal static partial class Core
     // 关闭一个窗口：先把它藏起来、列表马上更新，真正的关闭放到后台做
     static async Task closeTab(Tab t, bool byUser = true)
     {
+        if (byUser) await CapturePinnedUrls(t);
         if (t != null && t.lifted) { if (W.IsHungAppWindow(t.hwnd)) log("ime lift", "lower skipped: not responding", t.type); else lowerNow(t, "close"); }
         if(t?.type==SdType){await SdRelease(t,false);return;}   // R59 / R66
         if (activeId == t.id) windowGroup?.Cancel();

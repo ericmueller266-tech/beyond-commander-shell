@@ -70,14 +70,17 @@ internal static partial class Core
         int w = R(cw * dpr), hgt = R(ch * dpr);
         var at = menuAt.Value;
         var wa = Screen.FromPoint(new Point(at.x, at.y)).WorkingArea; double PAD = 10 * dpr;      // 菜单在小窗口里左上留了 10 的阴影边
+        hgt = Math.Min(hgt, wa.Height); w = Math.Min(w, wa.Width);
         double x = at.x - PAD + 2 * dpr, y = at.y - PAD + 2 * dpr;
         if (x + w > wa.Right) x = Math.Max(wa.X, at.x - w + PAD);           // 右边放不下：往左翻
         if (y + hgt > wa.Bottom) y = Math.Max(wa.Y, wa.Bottom - hgt);       // 下面放不下：往上挪
+        x = Math.Clamp(x, wa.Left, wa.Right - w); y = Math.Clamp(y, wa.Top, wa.Bottom - hgt);
         W.SetWindowPos(menuWin.Handle, 0 /* HWND_TOP */, R(x), R(y), w, hgt, W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER);
         // 不能透明：四周留给阴影的地方裁掉，只留圆角的菜单
         if (J.Get(sz, "r") is JsonArray r && r.Count == 4)
         {
             int rl = R(J.Num(r[0]) * dpr), rt = R(J.Num(r[1]) * dpr), rw = R(J.Num(r[2]) * dpr), rh = R(J.Num(r[3]) * dpr), rad = R(J.N0(sz, "rad") * dpr);
+            rh = hgt - rt - R(18 * dpr);
             if (rw > 0 && rh > 0)
             {
                 nint rgn = MenuWindow.CreateRoundRectRgn(rl, rt, rl + rw + 1, rt + rh + 1, rad * 2, rad * 2);

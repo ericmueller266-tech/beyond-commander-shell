@@ -351,6 +351,7 @@ internal sealed class CommanderPet : Form
         ["custom"]=new[]{"M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"},
         ["inbox"]=new[]{"M4 13l2.5-7h11l2.5 7v5H4z","M4 13h5l1 2h4l1-2h5"},
     };
+    public Action CloseRequested {get;set;}
     async void OpenMenu(Point at)
     {
         if(menuOpen || showMenu==null)return;
@@ -369,12 +370,14 @@ internal sealed class CommanderPet : Form
         items.Add(new JsonObject{["sep"]=true});
         items.Add(new JsonObject{["id"]="inbox",["label"]="查看待处理窗口",["hint"]=count>0?count+" 条":"",["enabled"]=count>0,
             ["icon"]=new JsonArray(Icons["inbox"].Select(x=>(JsonNode)x).ToArray())});
+        items.Add(new JsonObject{["id"]=":close",["label"]="关闭桌宠"});
         menuOpen=true;
         object picked=null;
         try{picked=await showMenu(items,at);}
         catch(Exception e) when(e is InvalidOperationException or ObjectDisposedException){Log.Write("pet menu",e.Message);}
         finally{menuOpen=false;}
         if(disposed || picked is not string choice || choice.Length==0)return;
+        if(choice==":close"){CloseRequested?.Invoke();return;}
         if(choice==":appearance"){await ChooseLook(at);return;}
         if(choice=="inbox")openInbox();else Interact(choice);
     }
@@ -446,13 +449,21 @@ internal sealed class CommanderPet : Form
         // A docked browser can be an owned popup instead of a child HWND.
         // Only raise the pet if that particular popup is covering it in the active cockpit.
         nint page=workspace();
-        if(page!=0 && W.IsWindowVisible(page) && W.GetWindow(page,W.GW_OWNER)==cockpit.Handle && !menuOpen){
+        nint fg=W.GetForegroundWindow();
+        if(page!=0 && (fg==0 || fg==cockpit.Handle || fg==page) && W.IsWindowVisible(page) && W.GetWindow(page,W.GW_OWNER)==cockpit.Handle && !menuOpen){
             // Limit traversal to the cockpit group, even when other windows reorder.
             int limit=128;
             for(nint below=W.GetWindow(page,2 /* GW_HWNDNEXT */);
                 below!=0 && below!=cockpit.Handle && limit-- > 0; below=W.GetWindow(below,2)){
-                if(below!=Handle)continue;
+                if(below!=Handle){if(W.GetWindow(below,W.GW_OWNER)!=cockpit.Handle)break;continue;}
                 nint previous=W.GetWindow(page,W.GW_HWNDPREV);
+                // At the top of the normal band, inserting after a topmost HWND
+                // would make us topmost too. HWND_TOP preserves the normal band.
+                if(previous!=0 && (W.ExStyle(previous)&8)!=0)previous=0;
+                // During activation the OS can briefly have no foreground HWND.
+                // In that case only insert next to this group's existing anchor.
+                if(fg==0 && (previous==0 || (W.GetWindow(previous,W.GW_OWNER)!=page && W.GetWindow(previous,W.GW_OWNER)!=cockpit.Handle)))break;
+                if(W.GetForegroundWindow()!=fg || W.GetWindow(page,W.GW_OWNER)!=cockpit.Handle)break;
                 W.SetWindowPos(Handle,previous,0,0,0,0,W.SWP.NOMOVE|W.SWP.NOSIZE|W.SWP.NOACTIVATE|0x0200 /* NOOWNERZORDER */);
                 break;
             }
@@ -462,7 +473,6 @@ internal sealed class CommanderPet : Form
         if(count!=lastUnread && count>lastUnread && !quiet && !memory.Sleeping && Now>=speechUntil)
             Say("notice","有 "+count+" 条未读，右键可以查看。");
         lastUnread=count;
-        nint fg=W.GetForegroundWindow();
         bool background=fg!=cockpit.Handle && fg!=page && !menuOpen;
         var lastInput=new W.LASTINPUTINFO{cbSize=(uint)System.Runtime.InteropServices.Marshal.SizeOf<W.LASTINPUTINFO>()};
         CountUse(!background&&!suspended&&Visible&&W.GetLastInputInfo(ref lastInput)&&unchecked(W.GetTickCount()-lastInput.dwTime)<60000);

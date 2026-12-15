@@ -167,7 +167,7 @@ jobs:
       - name: Prepare sidebar and translation toolbox
         run: node tools/prepare-workspace-ui.cjs app payload/resources/app
       - name: Check shared translation handling, context and bounded retries
-        run: node --test tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs
+        run: node --test tests/reply-clock.test.cjs tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs
       - name: Build patch inject bundle
         run: node tools/build-patch-bundle.cjs payload/resources/app/patch
       - name: Signal entry opens from the workbench
@@ -407,7 +407,9 @@ jobs:
 
       - name: Check fixed tab restoration and duplicate URLs
         shell: pwsh
-        run: ./tests/pin-restore.ps1
+        run: |
+          ./tests/pin-restore.ps1
+          ./tests/shared-wall.ps1
 
       - uses: actions/download-artifact@v4
         with:

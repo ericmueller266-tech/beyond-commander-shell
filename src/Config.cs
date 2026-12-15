@@ -236,6 +236,12 @@ internal static class PinnedTabs
 {
     static bool OwnKey(string key) => key != null && Regex.IsMatch(key, "^(chrome|ads|bit):.+", RegexOptions.Singleline);
 
+    public static string StartUrl(Pin pin)
+    {
+        var saved = RestoreUrl(pin.lastUrl);
+        return saved is "" or "about:blank" ? RestoreUrl(pin.url) : saved;
+    }
+
     public static string RestoreUrl(string value)
     {
         if (value == null || value.Length > 16000) return "";
@@ -309,14 +315,9 @@ internal static class PinnedTabs
             var live = pages.FirstOrDefault(p => Id(p) == pin.target && !claimed.Contains(Id(p)));
             if (live != null) { claimed.Add(Id(live)); targets[pin.id] = live; }
         }
-        // 优先恢复最后浏览地址，浏览器只还原了固定时的地址时才回退。保留参数、路径和片段。
-        string MatchUrl(Pin pin)
-        {
-            if (!string.IsNullOrEmpty(pin.lastUrl) && pages.Any(p => J.S(p, "url") == pin.lastUrl)) return pin.lastUrl;
-            return pin.url;
-        }
+        // 优先恢复最后浏览地址，不把最初固定的地址误认为上次看过的页面。保留参数、路径和片段。
         var restore = pins.Where(x => !targets.ContainsKey(x.id) && !bound.Contains(x.id))
-            .ToDictionary(x => x.id, MatchUrl);
+            .ToDictionary(x => x.id, StartUrl);
         bool dirty = false;
         var fixedList = pins.Select(pin =>
         {
@@ -331,7 +332,7 @@ internal static class PinnedTabs
             if (p != null)
             {
                 claimed.Add(Id(p)); bound.Add(pin.id);
-                string url = RestoreUrl(J.Str(J.Get(p, "url"))); if (url == "") url = pin.lastUrl;
+                string url = RestoreUrl(J.Str(J.Get(p, "url"))); if (url is "" or "about:blank") url = pin.lastUrl;
                 string favicon = SiteIcon(J.Str(J.Get(p, "icon")));
                 if (favicon != "" && favicon != pin.siteIcon) { pin.siteIcon = favicon; dirty = true; }
                 if (pin.target != Id(p) || pin.lastUrl != url) { pin.target = Id(p); pin.lastUrl = url; dirty = true; }
@@ -340,7 +341,7 @@ internal static class PinnedTabs
             return new JsonObject
             {
                 ["id"] = p != null ? Id(p) : null, ["pinId"] = pin.id, ["title"] = title, ["name"] = pin.name,
-                ["url"] = p != null && J.Truthy(J.Get(p, "url")) ? J.Str(J.Get(p, "url")) : pin.url,
+                ["url"] = p != null && J.Truthy(J.Get(p, "url")) ? J.Str(J.Get(p, "url")) : StartUrl(pin),
                 ["icon"] = p != null && J.Truthy(J.Get(p, "icon")) ? J.Str(J.Get(p, "icon")) : (pin.siteIcon ?? ""),
                 ["customIcon"] = J.Node(pin.icon),
             };

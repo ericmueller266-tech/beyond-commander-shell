@@ -22,6 +22,15 @@ Test-PinRestore @($pin.url,$pin.url) '' 3
 Test-PinRestore @($pin.url,$pin.lastUrl) 'tab1' 2
 Test-PinRestore @($pin.url) '' 2
 $bound.Clear()
+Test-PinRestore @($pin.url) '' 2
+$start=$asm.GetType('BeyondShell.PinnedTabs').GetMethod('StartUrl')
+$pin.lastUrl='https://other.example.org/chat?itemId=a%2Bb#thread'
+if($start.Invoke($null,@($pin)) -ne $pin.lastUrl){throw 'lost final URL'}
+foreach($bad in @('about:blank','javascript:void(0)','https://user:pass@example.org','')){
+  $pin.lastUrl=$bad
+  if($start.Invoke($null,@($pin)) -ne $pin.url){throw 'unsafe startup URL'}
+}
+$pin.lastUrl=$pin.url
 Test-PinRestore @($pin.url) 'tab0' 1
 Test-PinRestore @($pin.url,$pin.url) 'tab0' 2
 $folder=Join-Path ([IO.Path]::GetTempPath()) ('CommanderCheck-'+[guid]::NewGuid().ToString('N'))
@@ -32,7 +41,21 @@ try{
   $load=$type.GetMethod('Load')
   [IO.File]::WriteAllText($config,'{"groups":[],"sidebarOrder":{},"lastOpen":["chrome:local"],"future":17}')
   $obj=$load.Invoke($null,@([string]$config))
+  $pin.id=[Guid]::NewGuid().ToString()
+  $last='https://example.net/conversation?item=A%2BB&view=chat#msg-31'
+  $pin.target='tab0'
+  $bound.Clear()
+  Test-PinRestore @($last) 'tab0' 1
+  Test-PinRestore @('about:blank') 'tab0' 1
+  foreach($browser in 'chrome','ads','bit'){ $obj.pinnedTabs[$browser+':local']=$pool }
   $body=$type.GetMethod('Serialize').Invoke($obj,@())
+  [IO.File]::WriteAllText($config,$body)
+  $restart=$load.Invoke($null,@([string]$config))
+  foreach($browser in 'chrome','ads','bit'){
+    $restoredPin=$restart.pinnedTabs[$browser+':local'][0]
+    if($start.Invoke($null,@($restoredPin)) -cne $last){throw "lost $browser pin after restart"}
+  }
+  Write-Output 'PASS chrome, ads and bit restore query and fragment after config round trip'
   if(($body|ConvertFrom-Json).future -ne 17){throw 'lost unknown config field'}
   [IO.File]::WriteAllText($config+'.bak',$body)
   [IO.File]::WriteAllText($config,'[]')

@@ -38,7 +38,7 @@ for (const op of ['listenStatus', 'listenStart', 'listenStop', 'listenCancel', '
   const lanes=await page.locator('#bt-dock .ct-group select').evaluateAll(nodes=>nodes.map(n=>Array.from(n.options).map(o=>o.value)));
   check(lanes.filter(ids=>ids.includes('hymt')&&ids.includes('google')&&ids.includes('edge')&&ids.includes('off')&&ids.length===4).length>=3,'未填密钥时三个翻译选择器只提供基础通道');
   const actions=await page.locator('#bt-rail [data-bt-action]:visible').evaluateAll(nodes=>nodes.map(n=>n.dataset.btAction));
-  check(actions.join(',')==='translate,replies,crm,listen,more','默认侧栏按序显示翻译、回复、客户、录音、更多');
+  check(actions.join(',')==='translate,replies,crm,replyClock,listen,more','默认侧栏按序显示翻译、回复、客户、计时、录音、更多');
   await more.click();
   check(await page.locator('#bt-more-tools').getByText('API',{exact:true}).count()===0,'不显示重复 API 入口');
   await page.locator('#bt-more-tools').getByText('偏好',{exact:true}).click();

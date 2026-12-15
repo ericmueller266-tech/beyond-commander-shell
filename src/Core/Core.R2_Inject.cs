@@ -252,6 +252,10 @@ internal static partial class Core
                     if (page.ctx == ctx && !page.green)
                         page.composingUntil = J.IsTrue(J.Get(d,"active")) ? Now + 15000 : 0;
                     return;
+                case "replyDue":
+                    if(page.ctx==ctx&&!page.green&&appLock?.Locked!=true && tabs.FirstOrDefault(t=>t.key==key) is Tab reminder)
+                        toast($"「{dispName(key,reminder.name)}」输入倒计时结束，请查看会话并发送消息。","ok");
+                    break;
                 case "petTyping":
                     if(page.chat && !page.green && page.ctx==ctx)desktopPet?.AddTyping((int)J.N0(d,"count"));
                     return;
@@ -389,15 +393,23 @@ internal static partial class Core
     // 全局翻译设置：界面传来的选择 → 要写进翻译设置的值（顶层），以及每个聊天单独存的那几项（perChat）。
     // 只认白名单里的字段和取值；空字符串 = 这一项不统一。
     static readonly HashSet<string> GT_LANGS = new(StringComparer.Ordinal) { "en", "ja", "ko", "yue", "es", "fr", "de", "pt", "ru", "it", "nl", "pl", "tr", "ar", "id", "vi", "th", "ms", "hi", "tl" };
-    static Dictionary<string, JsonNode> globalTranslationValues(JsonObject o, out Dictionary<string, JsonNode> perChat)
+    static Dictionary<string, JsonNode> globalTranslationValues(JsonObject o, out Dictionary<string, JsonNode> perChat, bool restore = false)
     {
         var top = new Dictionary<string, JsonNode>();
         perChat = new Dictionary<string, JsonNode>();
         string str(string f) => J.Str(J.Get(o, f)) ?? "";
+        var selected = new Dictionary<string,string>();
         foreach (var l in new[] { "draft", "bubble", "reverse" })
         {
             if (str(l) == "") continue;
-            string p = globalChannelProvider(str(l)) ?? throw new Exception("选的通道已经不在了（密钥可能被删了），请重新选择。");
+            string p = globalChannelProvider(str(l));
+            if (p==null) {
+                if (restore) continue;
+                throw new Exception("选的通道已经不在了（密钥可能被删了），请重新选择。");
+            }
+            if (!restore && selected.TryGetValue(p,out string other) && other!=str(l))
+                throw new Exception("同一服务商的输入、消息和回翻共用一份配置，请选择同一把密钥。");
+            selected[p]=str(l);
             top[l] = p; perChat[l] = p;
         }
         if (str("lang") != "") { if (!GT_LANGS.Contains(str("lang"))) throw new Exception("对方语言无效"); top["lang"] = str("lang"); perChat["lang"] = str("lang"); }
@@ -416,12 +428,12 @@ internal static partial class Core
         foreach (var name in requested)
             if (name != null && name.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal) && !items.ContainsKey(name))
             {
-                var first = AiKeys.Overlay(new JsonObject()) as JsonObject ?? new JsonObject();
+                var first = new JsonObject();
                 // 设过全局翻译设置：新环境第一次打开就用它（聊天里的默认值从这些顶层设置来）
                 bool lanesSet = false;
                 if (config?.extra != null && J.Get(config.extra, "globalChannel") is JsonObject gc)
-                    try { foreach (var (f, val) in globalTranslationValues(gc, out _)) { first[f] = val.DeepClone(); lanesSet = true; } } catch { }
-                if (first.ContainsKey("profiles") || lanesSet) items[name] = first;
+                    try { foreach (var (f, val) in globalTranslationValues(gc, out _, true)) { first[f] = val.DeepClone(); lanesSet = true; } } catch { }
+                if (lanesSet || AiKeys.All().Count>0) items[name] = first;
             }
         foreach (var (k, value) in items.ToList())
             if (k.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal)) items[k] = AiKeys.Overlay(value)?.DeepClone();

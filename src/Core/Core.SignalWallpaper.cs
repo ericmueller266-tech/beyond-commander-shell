@@ -35,12 +35,45 @@ internal static partial class Core
         finally{nativeCheckBusy=false;}
     }
 
+    // Only touch our own embedded windows. Never publish local wallpaper bytes to a site.
+    static int glassAlpha;
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError=true)]
+    static extern bool SetLayeredWindowAttributes(nint hwnd, uint key, byte alpha, uint flags);
+    static void ApplyGlass(Tab t)
+    {
+        if (t == null || t.type is not ("chrome" or "ads" or "bit" or SdType) ||
+            !t.OwnsWindow || t.parked || t.deferred || t.liftBusy) return;
+        nint h=t.hwnd;
+        if (W.GetParent(h)!=hostHwnd && W.GetWindow(h,W.GW_OWNER)!=hostHwnd) return;
+        long ex=W.ExStyle(h);
+        bool applied=t.glassHandle==h && (ex & WS_EX_LAYERED)!=0;
+        if (!applied && (glassAlpha==0 || (ex & WS_EX_LAYERED)!=0)) return;
+        if (applied && t.glassAlpha==glassAlpha) return;
+        if (Now<t.glassRetryAt) return;
+        if (!responsive(h) || !t.OwnsWindow) { t.glassRetryAt=Now+1000; return; }
+        if (glassAlpha!=0) {
+            if (!applied) W.SetExStyle(h, ex | WS_EX_LAYERED);
+            if (SetLayeredWindowAttributes(h,0,(byte)glassAlpha,2)) {
+                t.glassHandle=h;t.glassAlpha=glassAlpha;return;
+            }
+            t.glassRetryAt=Now+15000;
+            log("wallpaper alpha unavailable",t.type);
+        }
+        W.SetExStyle(h,ex & ~WS_EX_LAYERED);
+        t.glassHandle=0;t.glassAlpha=0;
+        W.InvalidateRect(h,0,false);
+    }
+
     static bool SetSignalWallpaper(A args)
     {
         string image=args.Str(0);
         const string prefix="data:image/webp;base64,";
         if (image.Length!=0 && (image.Length>6000000 || !image.StartsWith(prefix,StringComparison.Ordinal)
             || !System.Buffers.Text.Base64.IsValid(image.AsSpan(prefix.Length)))) return false;
+        glassAlpha=args.IsTrue(7) ? (int)Math.Round(Math.Clamp(args.Int(8),65,95)*2.55) : 0;
+        var current=activeTab();
+        if(current!=null) current.glassRetryAt=0;
+        ApplyGlass(current);
         if (image.Length==0 && signalFrame==null) return true;
         signalFrame=new WallpaperFrame(Guid.NewGuid().ToString("N"),image,Math.Clamp(args.Int(1),32,88),
             Math.Clamp(args.N0(2),1,16),Math.Clamp(args.N0(3),1,16),Math.Clamp(args.N0(4),0,16),Math.Clamp(args.N0(5),0,16),

@@ -231,6 +231,7 @@ internal static partial class Core
         }
         h("backupOpen", a => { string d = Path.Combine(ROOT, "backups", "daily"); Directory.CreateDirectory(d); openPath(d); return true; });
         h("signalWallpaper", a => SetSignalWallpaper(a));
+        h("petModels",a=>PetPortrait.ListModels(a.Str(0)));
         h("generatePetPortrait", a => PetPortrait.Generate(a.Str(0),a.Str(1),PetPortrait.Style(a.Str(2)),selectedModel:a.Str(3)));
         h("generatePetAction", a => PetPortrait.GenerateAction(a.Str(0),a.Str(1),a.Str(2),a.Str(3)));
         h("openPetGallery", a => {
@@ -246,6 +247,7 @@ internal static partial class Core
             desktopPet ??= new CommanderPet(mainWin, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "BeyondCommander", "pet-state.json"), () => unreadTotal, () => select(tabs.FirstOrDefault(t => t.unread > 0)?.id, true, sendSelection), () => activeTab()?.hwnd ?? 0,
                 (items, at) => showMenuAt(items, at.X, at.Y, themeValue()));
+            desktopPet.CloseRequested=()=>mainWin.Send("petOff",true);
             desktopPet.Performance=comfortMode;
             desktopPet.SuspendPet(appLock?.Locked == true);
             // 第 7 个参数：桌宠包里的自定义动作和右键菜单（JSON；null 表示不变）

@@ -39,7 +39,7 @@ module.exports = function signalLoginWording(app) {
      "  const slow = !linking && Date.now() - waitingSince > 45000;\n" +
      "  $('loginTitle').textContent = linking ? '连接你的 Signal' : '正在打开 Signal';\n" +
      "  $('loginLead').textContent = linking ? '在手机 Signal 中打开「设置 → 已关联设备」，扫描下方二维码。'\n" +
-     "    : slow ? '等了比较久还没进去：点屏幕右下角托盘里带编号的 Signal 图标，打开官方窗口看看是不是卡在登录或更新界面。'\n" +
+     "    : slow ? '仍在等待官方 Signal，请检查登录或更新状态。点击重试可重新连接，账号资料会保留。'\n" +
      "    : 'Signal 正在启动并同步消息，完成后自动进入聊天。';\n" +
      "  $('loginHint').hidden = !linking;\n" +
      "  document.title = linking ? '出海指挥舱 · Signal 扫码' : '出海指挥舱 · Signal';\n" +
@@ -68,7 +68,11 @@ async function poll() {`],
       if(!attempted&&!document.hidden){attempted=true;await reconnect();}
     }else{
       $('error').textContent='';render(data);
-      $('retry').hidden=!(waitingSince&&Date.now()-waitingSince>45000);
+      const stalled=waitingSince&&Date.now()-waitingSince>45000;
+      $('retry').hidden=!stalled;
+      if(stalled&&data.stage==='connecting'&&!attempted&&!document.hidden){
+        attempted=true;await reconnect();
+      }
     }`],
     ["$('retry').onclick=()=>{ $('error').textContent='';poll(); };",`$('retry').onclick=async()=>{
   if(disposed||busy||reading)return;

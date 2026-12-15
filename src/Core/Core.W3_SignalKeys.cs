@@ -43,11 +43,14 @@ internal static partial class Core
         {
             var mine = (J.Parse(File.Exists(signalKeysRecord) ? File.ReadAllText(signalKeysRecord) : "") as JsonObject) ?? new JsonObject();
             if (mine.Count > 0 && !File.Exists(Path.Combine(ROOT, "ai-keys.json"))) return;
-            var globals = AiKeys.All();
+            var globals = AiKeys.TranslationKeys();
             var lib = await signalLibrary(new { op = "read" });
             var items = J.Items(J.Get(lib, "items")).ToDictionary(x => J.S(x, "id"), x => x);
             var want = new Dictionary<string, JsonObject>();
-            foreach (var g in globals) { string id = AiKeys.ProfileId(g); if (!want.ContainsKey(id)) want[id] = AiKeys.LibraryProfile(g); }
+            // The web bridge has no per-key SOCKS transport. Never silently
+            // bypass a configured proxy or substitute a different account.
+            foreach (var g in globals.DistinctBy(AiKeys.ProfileId))
+                if (J.S(g,"proxyHost")=="") want[AiKeys.ProfileId(g)] = AiKeys.LibraryProfile(g);
             var changes = new JsonArray(); var next = new JsonObject();
             foreach (var (id, profile) in want)
             {

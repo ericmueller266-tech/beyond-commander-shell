@@ -76,10 +76,11 @@ internal static partial class Core
                 nint prev = W.GetWindow(hostHwnd, GW_HWNDPREV);
                 for (int i = 0; prev != 0 && i < 64 && (prev == h || tabs.Any(x => x.hwnd == prev)); i++)
                     prev = W.GetWindow(prev, GW_HWNDPREV);
-                if (prev != 0 && (W.ExStyle(prev) & WS_EX_TOPMOST) == 0) after = prev;
+                if (!WindowIntent.InFront(hostHwnd,h,W.GetForegroundWindow()) && prev != 0 && (W.ExStyle(prev) & WS_EX_TOPMOST) == 0) after = prev;
             }
             bool positioned = timedNative(phase + " position", () => W.SetWindowPos(h, after, origin.x, origin.y,
-                rect.right - rect.left, rect.bottom - rect.top, W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER | W.SWP.FRAMECHANGED));
+                rect.right - rect.left, rect.bottom - rect.top, W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER | W.SWP.FRAMECHANGED |
+                (up && !WindowIntent.InFront(hostHwnd,h,W.GetForegroundWindow()) ? W.SWP.NOZORDER : 0u)));
             if (!positioned || !t.OwnsWindow) return false;
             long mode = W.Style(h) & (WS_CHILD | WS_POPUP);
             applied = up ? mode == WS_POPUP && W.GetWindow(h, W.GW_OWNER) == hostHwnd && (W.ExStyle(h) & WS_EX_APPWINDOW) == 0

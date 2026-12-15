@@ -219,6 +219,28 @@ if (!s.includes('BT_IMPORT_ACCOUNT_V1')) {
     fs.writeFileSync(mig, m);
   }
 }
+// An imported account keeps its original folder on removal. Its old ports
+// are still account identities for the local notes and LAN access stores.
+if(!s.includes('$retiredImport =')) {
+  const save="            Save-Accounts @($accounts | Where-Object { $_.name -cne $name })";
+  const a=s.indexOf(save,s.indexOf('if ($account.imported -eq $true)'));
+  if(a<0)throw Error('missing imported account removal');
+  s=s.slice(0,a)+`            $ledger = Join-Path $Root 'deleted-accounts.json'
+            $retiredImport = @(Read-JsonList $ledger)
+            if ($retiredImport.name -notcontains $name) {
+                $retiredImport += [pscustomobject]@{name=$name;webPort=$account.webPort;cdpPort=$account.cdpPort}
+                Write-JsonList $ledger $retiredImport
+            }
+`+s.slice(a);
+  once('while ($used -contains $cdp) { $cdp++ }',
+    "while ($cdp -le 65535 -and (($used -contains $cdp) -or (Test-Path -LiteralPath (Join-Path $Root ('lan-data\\' + $cdp))))) { $cdp++ }");
+  const check='                if (-not $dir.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { return $null }';
+  once(check,`                if ($a.imported -eq $true) {
+                    if ($a.name -notmatch '^Account[0-9]+$' -or $dir -ne [string]$a.dataDir -or !(Test-SignalProfileDir $dir)) { return $null }
+                    continue
+                }
+`+check);
+}
 if (s !== original.replace(/\r\n/g, '\n')) {
   fs.writeFileSync(panel, original.includes('\r\n') ? s.replace(/\n/g, '\r\n') : s);
 }

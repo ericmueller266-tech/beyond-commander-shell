@@ -415,7 +415,7 @@ internal static partial class Core
                         if(op=="imeState" && p.ctx==ctx){p.composingUntil=J.IsTrue(J.At(m,"data","active"))?Now+15000:0;continue;}
                         if(op is "sdPeek" or "sdCopy" or "sdExport" or "sdAll")
                             Js.Fire(SdTranscript(key,p,ctx,m,op));
-                        else if(op is "hello" or "sharedReplies" or "storage.get" or "storage.set" or "storage.keys" or "storage.bytes" or "storage.remove" or "fetch" or "bubble" or "petTyping" or "listenStart" or "listenStop" or "listenStatus" or "listenCancel" or "listenInstall" or "dataInfo")
+                        else if(op is "hello" or "sharedReplies" or "storage.get" or "storage.set" or "storage.keys" or "storage.bytes" or "storage.remove" or "fetch" or "bubble" or "petTyping" or "listenStart" or "listenStop" or "listenStatus" or "listenCancel" or "listenInstall" or "dataInfo" or "railLayoutAll" or "replyDue")
                             Js.Fire(Js.Catch(handlePatchMessage(p,ctx,m),e=>log("desktop bridge",e.GetType().Name)));
                         else Js.Fire(patchReply(p,ctx,J.N0(m,"id"),false,JsonValue.Create("此操作不适用于信号桌面端")));
                     }
@@ -449,9 +449,15 @@ internal static partial class Core
             t.topH=h;t.topCand=null;t.clipKey="";t.settled=false;scheduleLayout();
         }catch{ /* Keep last good bounds while the renderer restarts. */ }
     }
+    static EventWaitHandle SdTrayLease(Tab t)
+    {
+        try {return new EventWaitHandle(false,EventResetMode.ManualReset,@"Local\BeyondShell.Signal."+t.windowPid);}
+        catch {return null;} // no badge if the session object is unavailable
+    }
     static async Task SdWatch(Tab t,PatchPage p)
     {
         int misses=0;
+        using var ownership=SdTrayLease(t);
         while(tabs.Contains(t)&&t.OwnsWindow&&sdLinks.GetValueOrDefault(t.key)==p&&!quitting){
             await sleep(950);
             bool ok=await SdReady(p,true);

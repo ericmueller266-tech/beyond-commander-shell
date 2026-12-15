@@ -13,7 +13,7 @@ async function until(page, fn, timeout = 8000) {
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
     page.setDefaultTimeout(8000);
-    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    const errors = []; page.on('pageerror', e => {errors.push(e.message);console.error(e.message)});
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.addInitScript(() => {
       const battery = new EventTarget();
@@ -21,7 +21,7 @@ async function until(page, fn, timeout = 8000) {
       Object.defineProperty(navigator, 'getBattery', { value: async () => battery });
       const S = { engines: { chrome: true, hy: {} }, workspaces: ['chrome','ads','bit'].map((type,i)=>({type,key:type,name:type,state:'closed',id:i+1})), external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1, profilesRoot: 'D:\\p', activeId: null, embedding: true };
       localStorage.setItem('cmd:smooth', JSON.stringify('off'));   // 4 核的测试机上“自动”会打开流畅模式（视频本来就该暂停）
-      const impl = { state: async () => S, signalWallpaper: async () => true, configurePet: async () => true };
+      const impl = { state: async () => S, signalWallpaper: async (...args) => {window.lastFrame=args;return true;}, configurePet: async () => true };
       window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? () => {} : impl[k] || (() => Promise.resolve(null)) });
     });
     await page.goto('file://' + path.join(UI, 'index.html'));
@@ -38,10 +38,29 @@ async function until(page, fn, timeout = 8000) {
     const edit = page.evaluate(() => CommanderAppearance.edit()).catch(() => {});
     const input = page.locator('#modalRoot input[type=file][accept*="video/mp4"]');
     await input.setInputFiles({ name: 'wave.webm', mimeType: 'video/webm', buffer: Buffer.from(bytes) });
-    await until(page, () => /动态壁纸/.test(document.querySelector('#modalRoot .feedback')?.textContent || ''));
-    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await until(page, () => /动态壁纸/.test(document.querySelector('#modalRoot .feedback')?.textContent || ''),18000).catch(async e=>{console.error(await page.locator('#modalRoot .feedback').allTextContents());throw e;});
+    await page.getByText('全局壁纸',{exact:true}).click();
+    await until(page,()=>document.documentElement.hasAttribute('data-shared-wall'));
+    await until(page,()=>window.lastFrame?.[7]===true&&window.lastFrame[0]===''&&window.lastFrame[8]===82);
+    await page.getByLabel('窗口不透明度',{exact:true}).press('ArrowLeft');
+    await until(page,()=>window.lastFrame?.[8]===81);
+    await page.getByText('全局壁纸',{exact:true}).click();
+    await until(page,()=>window.lastFrame?.[7]===false&&window.lastFrame[0].startsWith('data:image/webp'));
+    assert.equal(await page.locator('html[data-shared-wall]').count(),0);
+    await page.getByText('全局壁纸',{exact:true}).click();
+    await until(page,()=>window.lastFrame?.[7]===true&&window.lastFrame[0]===''&&window.lastFrame[8]===81);
+        await page.getByRole('button', { name: '保存', exact: true }).click();
     await edit;
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('cmd:appearance:v1')));
+    assert.equal(saved.sharedWall,true);
+    assert.equal(saved.windowOpacity,81);
+    assert.equal(await page.evaluate(()=>{
+      const host=document.getElementById('host');
+      host.classList.add('busy','shown');
+      const color=getComputedStyle(host).backgroundColor;
+      host.classList.remove('busy','shown');
+      return color;
+    }),'rgba(0, 0, 0, 0)');
     assert.match(saved.wallVideo, /^v-/); assert.match(saved.wall, /^data:image\/webp/);
     await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && !v.paused; });
     assert.ok(await page.evaluate(() => document.documentElement.hasAttribute('data-wall-video')));
@@ -78,6 +97,7 @@ async function until(page, fn, timeout = 8000) {
     // 重开：视频从本机存储读回来接着播
     await page.reload(); await page.evaluate(() => document.querySelector('.splash')?.remove());
     await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && v.src.startsWith('blob:') && !v.paused; });
+    await until(page,()=>document.documentElement.hasAttribute('data-shared-wall')&&window.lastFrame?.[7]===true&&window.lastFrame[8]===81);
     // Verify different wallpaper crops update the actual SVG stroke and glow.
     const colors = [];
     for (const fill of ['#de763c', '#329acf']) {

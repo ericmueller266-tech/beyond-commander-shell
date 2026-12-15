@@ -1,0 +1,94 @@
+// One countdown per conversation in this document. No simulated keystrokes,
+// editor rewrites or message sends. Only adapters with typing support can
+// publish an indicator. Always stop against the id selected at start.
+function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,expired}){
+  const tasks=new Map();
+  let interval,editing='',seconds=60;
+  const create=(tag,text,container=root)=>{
+    const el=document.createElement(tag);el.textContent=text;container.append(el);return el;
+  };
+  const panel=create('div','');
+  panel.dataset.trOwned='1';panel.id='bt-reply-clock';panel.hidden=true;
+  panel.style.cssText='position:fixed;z-index:2147483030;max-width:calc(100vw - 20px);align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--b-line,#bdceec);border-radius:15px;background:var(--b-surface,#f9fbff);color:var(--b-text,#172947);box-shadow:0 5px 24px #17375d26;font:13px/1.4 system-ui;pointer-events:auto;flex-wrap:wrap;box-sizing:border-box';
+  const title=create('span','',panel),duration=create('input','',panel);
+  duration.type='number';duration.min=5;duration.max=3600;duration.step=1;
+  duration.setAttribute('aria-label','计时秒数');duration.style.cssText='width:76px;color:inherit;font:inherit;background:transparent;padding:4px;border:1px solid #91a4c488;border-radius:8px';
+  function button(label,click){
+    const n=create('button',label,panel);n.type='button';n.onclick=click;
+    n.style.cssText='background:#2467e6;border:0;color:white;border-radius:9px;padding:5px 10px;font:inherit;cursor:pointer';
+    return n;
+  }
+  const start=button('开始',()=>{
+    const key=current(),n=Number(duration.value);
+    if(!key||key!==editing||tasks.has(key))return;
+    if(!Number.isInteger(n)||n<5||n>3600){notify('请填写 5 至 3600 的整数秒数');return;}
+    seconds=n;editing='';
+    tasks.set(key,{end:Date.now()+n*1000,next:0,publishing:!!pulse,last:outbound?.(),wrote:!!draft().value});
+    tick();
+  });
+  const stop=button('关闭',()=>{finish(editing||current());editing='';tick();});
+  stop.style.background='#647da6';
+  function finish(key,alarm=false){
+    const item=tasks.get(key);tasks.delete(key);
+    if(!item)return;
+    if(item.request)item.request.catch(()=>{}).then(()=>{if(!tasks.has(key))return pulse(key,false);}).catch(()=>{});
+    if(alarm){notify('输入倒计时已结束，请查看会话并发送消息。');expired?.();}
+  }
+  function tick(){
+    if(!root.isConnected){dispose();return;}
+    const now=Date.now(),key=current();
+    if(editing!==key)editing='';
+    const item=tasks.get(key);
+    if(item&&outbound){
+      const d=draft();
+      if(d.value)item.wrote=true;
+      if(item.wrote&&!d.value&&d.node&&outbound()!==item.last)finish(key);
+    }
+    for(const [id,t] of tasks){
+      if(now>=t.end){finish(id,true);continue;}
+      if(t.publishing&&!t.busy&&now>=t.next){
+        t.next=now+1800;t.busy=true;
+        t.request=Promise.resolve().then(()=>tasks.get(id)===t?pulse(id,true):null)
+          .then(r=>{if(r?.ok===false)throw Error();})
+          .catch(()=>{t.publishing=false;if(tasks.get(id)===t)notify('输入状态不可用，已转为本地提醒。');})
+          .finally(()=>{t.busy=false;});
+      }
+    }
+    const t=tasks.get(key),ed=(key&&(editing||t))?draft().node:null;
+    const visible=!!ed&&ed.isConnected&&ed.getClientRects().length>0;
+    panel.hidden=!visible;panel.style.display=visible?'flex':'none';
+    trigger.setAttribute('aria-pressed',String(!!t));
+    if(visible){
+      const r=ed.getBoundingClientRect();
+      duration.hidden=start.hidden=!!t;
+      const left=t?Math.ceil((t.end-now)/1000):0;
+      title.textContent=t?(t.publishing?'正在模拟输入 · ':'本地回复提醒 · ')+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):
+        (pulse?'模拟正在输入（秒）':'本地回复提醒（秒）');
+      panel.style.left=Math.max(8,Math.min(r.left,innerWidth-panel.offsetWidth-8))+'px';
+      panel.style.bottom=Math.max(8,Math.min(innerHeight-r.top+10,innerHeight-panel.offsetHeight-8))+'px';
+    }
+    if(!editing&&!tasks.size){clearInterval(interval);interval=0;}
+  }
+  function show(){
+    const key=current();
+    if(!key||!draft().node){notify('请先打开一个会话');return;}
+    if(tasks.has(key)){finish(key);}else{editing=editing===key?'':key;duration.value=seconds;}
+    if(!interval)interval=setInterval(tick,500);
+    tick();
+  }
+  function onHide(event){
+    if(!event.persisted){dispose();return;}
+    for(const id of tasks.keys())finish(id);
+    editing='';clearInterval(interval);interval=0;panel.hidden=true;panel.style.display='none';
+    trigger.setAttribute('aria-pressed','false');
+  }
+  function dispose(){
+    for(const id of tasks.keys())finish(id);
+    clearInterval(interval);interval=0;editing='';
+    panel.remove();trigger.removeEventListener('click',show);
+    window.removeEventListener('pagehide',onHide);
+  }
+  trigger.addEventListener('click',show);
+  window.addEventListener('pagehide',onHide);
+  return {sent:id=>{finish(id);tick();},dispose};
+}
