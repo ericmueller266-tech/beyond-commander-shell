@@ -120,6 +120,8 @@ module.exports = function signalUiFixes(app) {
           return sendJson(res,403,{error:'account mismatch'});
         const mode=url.searchParams.get('desktop');
         const data=await bridge.getMessages(id,mode==='older'?{older:true}:mode==='newest'?{}:{peek:true,loadedOnly:mode==='history'});
+        if(data?.error==='load-failed')return sendJson(res,503,{error:'history unavailable'});
+        if(data?.error==='message-format-failed')return sendJson(res,422,{error:'history format'});
         if(data?.error||data?.conversation?.id!==id||!Array.isArray(data.messages)||data.messages.some(x=>x.conversationId!==id))
           return sendJson(res,409,{error:'conversation changed'});
         res.setHeader('Cache-Control','no-store');

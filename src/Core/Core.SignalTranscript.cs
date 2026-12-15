@@ -92,9 +92,28 @@ internal static partial class Core
         throw new InvalidDataException("本地记录服务未就绪，请检查此账号的网页端连接后重试。");
     }
 
+    // The bridge returns a full snapshot each time. Keep only the latest so
+    // expired or deleted messages do not reappear when a page is retried.
+    static async Task<JsonNode> SdOlderPages(JsonNode data,Func<Task<JsonNode>> read,Func<int,Task> delay)
+    {
+        var seen=new HashSet<string>();
+        while(J.IsTrue(data["older"])){
+            var cursor=J.Str(data,"oldest");
+            if(string.IsNullOrWhiteSpace(cursor)||!seen.Add(cursor))
+                throw new InvalidDataException("历史记录分页异常，未保存。请在 Signal 中向上翻页后重试。");
+            for(int attempt=0;attempt<4;attempt++){
+                await delay(200<<attempt);
+                data=await read();
+                if(!J.IsTrue(data["older"])||J.Str(data,"oldest")!=cursor)break;
+                if(attempt==3)throw new InvalidDataException("Signal 未能加载更早记录，未保存。可选择「导出已加载聊天记录」。");
+            }
+        }
+        return data;
+    }
+
     static async Task SdTranscript(string key,PatchPage p,int ctx,JsonNode request,string op)
     {
-        bool peek=op=="sdPeek",all=op=="sdAll",locked=false;
+        bool peek=op=="sdPeek",all=op=="sdAll",locked=false,saving=false;
         JsonNode result=null;
         try{
             var id=J.Str(request["data"],"id");
@@ -116,21 +135,33 @@ internal static partial class Core
                 if(op!="sdCopy"){
                     file=saveFile(all?"导出全部可读取记录":"导出已加载聊天记录",Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),$"Signal-{DateTime.Now:yyyyMMdd-HHmmss}.{ext}"),zip?"分卷聊天记录":"聊天记录",ext);
                     if(file==null)return;
-                    if(!file.EndsWith("."+ext,StringComparison.OrdinalIgnoreCase))throw new IOException();
+                    if(!file.EndsWith("."+ext,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("请选择 ."+ext+" 格式的文件名。");
                     if(all)toast("正在读取历史，切换会话会取消导出","ok");
                 }
             }
             if(!peek)await EnsureTranscriptBridge(t,Check);
             using var stop=new CancellationTokenSource(peek?5000:840000);
             var profile=t.signalProfilePort.ToString();
-            async Task<JsonNode> Read(string mode){
+            async Task<JsonNode> Read(string mode,int attempt=0){
                 await Check();
                 using var req=new HttpRequestMessage(HttpMethod.Get,$"http://127.0.0.1:{t.signalWebPort}/api/conversations/{id}/peek?desktop={mode}");
                 req.Headers.Add("X-Commander-Profile",profile);
                 using var res=await httpLocal.SendAsync(req,stop.Token);
-                if(!res.IsSuccessStatusCode||!res.Headers.TryGetValues("X-Commander-Profile",out var profiles)||profiles.SingleOrDefault()!=profile)throw new IOException();
+                int status=(int)res.StatusCode;
+                if(!peek&&attempt<2&&status is 502 or 503 or 504){
+                    await Task.Delay(600<<attempt,stop.Token);
+                    return await Read(mode,attempt+1);
+                }
+                if(status==409)throw new InvalidDataException("Signal 无法确认会话或读取消息，请重新打开该会话再试。");
+                if(status==422)throw new InvalidDataException("Signal 消息格式无法解析，未保存。请检查客户端版本。");
+                if(status==503)throw new InvalidDataException("Signal 未能加载历史记录。可先选择「导出已加载聊天记录」。");
+                if(status==403)throw new InvalidDataException("本地记录服务未通过账号验证，已停止读取。");
+                if(!res.IsSuccessStatusCode)throw new InvalidDataException($"本地记录服务读取失败（HTTP {status}），未保存。");
+                if(!res.Headers.TryGetValues("X-Commander-Profile",out var profiles)||!profiles.SequenceEqual(new[]{profile}))
+                    throw new InvalidDataException("记录服务账号不匹配，已停止读取。");
                 var json=JsonNode.Parse(await res.Content.ReadAsStringAsync(stop.Token));
-                if(J.Str(json,"id")!=id||json["messages"] is not JsonArray)throw new IOException();
+                if(json==null||J.Str(json,"id")!=id||json["messages"] is not JsonArray||all&&json["older"]?.GetValueKind() is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False))
+                    throw new InvalidDataException("会话编号或记录格式不匹配，已停止读取。");
                 return json;
             }
             var data=await Read(peek?"preview":all?"newest":"history");
@@ -146,26 +177,26 @@ internal static partial class Core
                 }
                 return;
             }
-            var seen=new HashSet<string>();
-            while(all&&J.IsTrue(data["older"])){
-                var cursor=J.Str(data,"oldest");
-                if(string.IsNullOrEmpty(cursor)||!seen.Add(cursor))throw new IOException();
-                await sleep(200);
-                data=await Read("older");
-            }
+            if(all)data=await SdOlderPages(data,()=>Read("older"),ms=>Task.Delay(ms,stop.Token));
             await Check();
             var lines=SdVisible(data).ToArray();
             if(lines.Length==0){result=JsonValue.Create("没有可读取的聊天记录");return;}
             var text=zip?null:string.Join("\r\n\r\n",lines.Select(SdLine));
             if(file==null)Clipboard.SetText(text);
             else{
+                saving=true;
                 var scope=all?"当前设备可读取的记录":"已加载的部分记录";
                 var temp=Path.Combine(Path.GetDirectoryName(file),Guid.NewGuid().ToString("N")+".tmp");
                 try{
                     if(zip)await Task.Run(()=>SdZip(temp,lines,split,scope));
                     else await File.WriteAllTextAsync(temp,$"Signal · {scope} · {lines.Length} 条（不含附件内容）\r\n\r\n"+text,Encoding.UTF8);
-                    await Check();
-                    File.Move(temp,file,true);
+                    for(int attempt=0;;attempt++){
+                        await Check();
+                        try{File.Move(temp,file,true);break;}
+                        catch(IOException e) when((e.HResult&65535) is 32 or 33 && attempt<3){
+                            await Task.Delay(300<<attempt,stop.Token);
+                        }
+                    }
                 }finally{try{File.Delete(temp);}catch{}}
             }
             result=JsonValue.Create((file==null?"已复制":"已导出")+lines.Length+" 条记录");
@@ -173,7 +204,8 @@ internal static partial class Core
         catch(InvalidDataException e){result=JsonValue.Create(e.Message);}
         catch(UnauthorizedAccessException){result=JsonValue.Create("没有保存权限，请更换导出位置");}
         catch(HttpRequestException){result=JsonValue.Create("记录服务连接中断，请稍后重试");}
-        catch(IOException){result=JsonValue.Create("记录读取不完整或文件被占用，未覆盖目标文件");}
+        catch(IOException e) when(saving&&(e.HResult&65535) is 32 or 33){result=JsonValue.Create("文件被占用，请关闭正在使用它的程序或换个文件名。");}
+        catch(IOException e){result=JsonValue.Create((saving?"写入文件失败，请检查磁盘空间和保存位置":"读取记录失败，请检查本地记录服务")+$"（错误 {e.HResult&65535}）");}
         catch(Exception e){log("Signal transcript",e.GetType().Name);result=JsonValue.Create("记录处理未完成，请重试");}
         finally{
             if(locked)sdWriting=false;

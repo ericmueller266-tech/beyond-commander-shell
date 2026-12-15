@@ -30,6 +30,24 @@ internal static partial class Core
         }finally{File.Delete(file);File.Delete(file+".bak");}
     }
 
+    static async Task CheckTranscriptPages()
+    {
+        JsonNode Page(string id,bool older=true)=>new JsonObject{["oldest"]=id,["older"]=older};
+        var pages=new Queue<JsonNode>(new[]{Page("a"),Page("b"),Page("b",false)});
+        var result=await SdOlderPages(Page("a"),()=>Task.FromResult(pages.Dequeue()),_=>Task.CompletedTask);
+        if(pages.Count!=0||J.IsTrue(result["older"]))throw new Exception("transient history stall");
+        foreach(var kind in new[]{"cycle","missing","stuck"}){
+            int reads=0;
+            Task<JsonNode> Read(){
+                if(++reads>4)throw new Exception("unbounded retry");
+                return Task.FromResult(Page(kind=="missing"?"":kind=="cycle"&&reads==1?"b":"a"));
+            }
+            try{await SdOlderPages(Page("a"),Read,_=>Task.CompletedTask);}
+            catch(InvalidDataException){continue;}
+            throw new Exception("incomplete history accepted "+kind);
+        }
+        Console.WriteLine("PASS Signal history retries and incomplete export protection");
+    }
     static void CheckTranscriptZip()
     {
         var dates=new[]{new DateTime(2026,1,31,12,0,0),new DateTime(2026,2,1,12,0,0),new DateTime(2026,2,2,12,0,0)};
@@ -80,9 +98,10 @@ internal static partial class Core
                SdMatchesProfile("Signal.exe "+arg+" "+arg,profile))throw new Exception("Signal profile match");
         }
         if(args.Contains("--signal-start-only"))return 0;
-        CheckSharedReplies();
+        CheckTranscriptPages().GetAwaiter().GetResult();
         CheckTranscriptZip();
         if(args.Contains("--transcript-only"))return 0;
+        CheckSharedReplies();
         var desktop=new Tab{type=SdType,signalWebPort=7703,unread=SdTitleCount("Signal (2)")};
         var web=new Tab{unread=5,signalCounts=new(){[7703]=2}};
         if(desktop.unread!=2 || SdTitleCount("Signal")!=0 || SdTitleCount("(3) Signal")!=3 ||
