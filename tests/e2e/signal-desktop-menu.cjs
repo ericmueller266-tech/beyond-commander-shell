@@ -52,11 +52,19 @@ const UI = path.resolve(process.argv[2]);
         size:(w,h)=>window.fullHeight=h,pick:id=>window.chosen=id};
     });
     await menu.goto(require('node:url').pathToFileURL(path.join(UI,'menu.html')).href);
-    await menu.waitForFunction(()=>window.fullHeight>innerHeight);
+    // Poll from Node so Playwright doesn't evaluate strings under the menu CSP.
+    async function untilMenu(predicate) {
+      const deadline=Date.now()+4000;
+      while(!await menu.evaluate(predicate)){
+        if(Date.now()>=deadline)throw Error('Menu timed out: '+predicate);
+        await new Promise(resolve=>setTimeout(resolve,40));
+      }
+    }
+    await untilMenu(()=>window.fullHeight>innerHeight);
     await menu.mouse.move(80,145);await menu.mouse.wheel(0,400);
-    await menu.waitForFunction(()=>document.querySelector('.cm').scrollTop>0);
+    await untilMenu(()=>document.querySelector('.cm').scrollTop>0);
     await menu.keyboard.press('End');
-    await menu.waitForFunction(()=>document.querySelector('.cm-item:last-child').getBoundingClientRect().bottom<=innerHeight);
+    await untilMenu(()=>document.querySelector('.cm-item:last-child').getBoundingClientRect().bottom<=innerHeight);
     await menu.locator('.cm-item').last().click();
     assert.equal(await menu.evaluate(()=>window.chosen),29);
     assert.deepEqual(errors,[]);
