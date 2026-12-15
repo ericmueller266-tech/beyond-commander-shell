@@ -1,9 +1,28 @@
 // One countdown per conversation in this document. No simulated keystrokes,
 // editor rewrites or message sends. Only adapters with typing support can
 // publish an indicator. Always stop against the id selected at start.
-function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,expired}){
+function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,expired,contact,returnTo,read}){
   const tasks=new Map();
+  const pending=new Map();
+  function jump(token){
+    const item=pending.get(token);
+    if(!item)return false;
+    if(current()===item.key){item.returned=true;tick();return true;}
+    return returnTo?.(item.key,item.name)??false;
+  }
+  function clear(token){
+    pending.delete(token);
+    read?.(token);
+  }
   let interval,editing='',seconds=60;
+  // Paste and send may both happen between two timer ticks.
+  function onDraft(event){
+    if(!tasks.size||event.__btTypingOnly)return;
+    const task=tasks.get(current());
+    if(!task)return;
+    const d=draft();
+    if(d.value&&(event.target===d.node||d.node?.contains?.(event.target)))task.wrote=true;
+  }
   const create=(tag,text,container=root)=>{
     const el=document.createElement(tag);el.textContent=text;container.append(el);return el;
   };
@@ -11,7 +30,17 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
   panel.dataset.trOwned='1';panel.id='bt-reply-clock';panel.hidden=true;
   panel.style.cssText='position:fixed;z-index:2147483030;max-width:calc(100vw - 20px);align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--b-line,#bdceec);border-radius:15px;background:var(--b-surface,#f9fbff);color:var(--b-text,#172947);box-shadow:0 5px 24px #17375d26;font:13px/1.4 system-ui;pointer-events:auto;flex-wrap:wrap;box-sizing:border-box';
   const title=create('span','',panel),duration=create('input','',panel);
-  duration.type='number';duration.min=5;duration.max=3600;duration.step=1;
+  const preset=create('select','',panel);
+  preset.setAttribute('aria-label','提醒时长');
+  preset.style.cssText='font:inherit;color:inherit;background:var(--b-surface,#f9fbff);padding:5px 8px;border:1px solid #91a4c488;border-radius:9px';
+  for(const [value,label] of [['60','1 分钟'],['120','2 分钟'],['300','5 分钟'],['custom','自定义']]){
+    create('option',label,preset).value=value;
+  }
+  preset.onchange=()=>{
+    duration.hidden=preset.value!=='custom';
+    if(duration.hidden)duration.value=preset.value;else duration.focus?.();
+  };
+  duration.type='number';duration.min=5;duration.max=3600;duration.step=1;duration.title='自定义秒数（5–3600）';duration.placeholder='秒';
   duration.setAttribute('aria-label','计时秒数');duration.style.cssText='width:76px;color:inherit;font:inherit;background:transparent;padding:4px;border:1px solid #91a4c488;border-radius:8px';
   function button(label,click){
     const n=create('button',label,panel);n.type='button';n.onclick=click;
@@ -23,7 +52,7 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
     if(!key||key!==editing||tasks.has(key))return;
     if(!Number.isInteger(n)||n<5||n>3600){notify('请填写 5 至 3600 的整数秒数');return;}
     seconds=n;editing='';
-    tasks.set(key,{end:Date.now()+n*1000,next:0,publishing:!!pulse,last:outbound?.(),wrote:!!draft().value});
+    tasks.set(key,{key,name:contact?.(key)||'当前会话',end:Date.now()+n*1000,next:0,publishing:!!pulse,last:outbound?.(),wrote:!!draft().value});
     tick();
   });
   const stop=button('关闭',()=>{finish(editing||current());editing='';tick();});
@@ -32,24 +61,41 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
     const item=tasks.get(key);tasks.delete(key);
     if(!item)return;
     if(item.request)item.request.catch(()=>{}).then(()=>{if(!tasks.has(key))return pulse(key,false);}).catch(()=>{});
-    if(alarm){notify('输入倒计时已结束，请查看会话并发送消息。');expired?.();}
+    if(alarm){
+      notify(item.name+' · 输入倒计时已结束，请查看会话并发送消息。');
+      if(expired){
+        const token=crypto.randomUUID();
+        item.away=current()!==key||document.hidden||!document.hasFocus();pending.set(token,item);
+        expired(token,item.name);
+      }
+    }
   }
   function tick(){
     if(!root.isConnected){dispose();return;}
     const now=Date.now(),key=current();
+    for(const [token,p] of pending){
+      if(key!==p.key||document.hidden||!document.hasFocus())p.away=true;
+      else if(p.away||p.returned)clear(token);
+    }
     if(editing!==key)editing='';
     const item=tasks.get(key);
     if(item&&outbound){
       const d=draft();
       if(d.value)item.wrote=true;
-      if(item.wrote&&!d.value&&d.node&&outbound()!==item.last)finish(key);
+      if(item.wrote&&!d.value&&d.node){
+        const latest=outbound();
+        if(latest&&latest!==item.last)finish(key);
+      }
     }
     for(const [id,t] of tasks){
       if(now>=t.end){finish(id,true);continue;}
       if(t.publishing&&!t.busy&&now>=t.next){
         t.next=now+1800;t.busy=true;
         t.request=Promise.resolve().then(()=>tasks.get(id)===t?pulse(id,true):null)
-          .then(r=>{if(r?.ok===false)throw Error();})
+          .then(r=>{
+            if(r?.ok===false)throw Error();
+            t.status=r?.paused?'输入提示暂停':r?.unconfirmed?'已尝试输入提示，对方可见性未知':'正在模拟输入';
+          })
           .catch(()=>{t.publishing=false;if(tasks.get(id)===t)notify('输入状态不可用，已转为本地提醒。');})
           .finally(()=>{t.busy=false;});
       }
@@ -60,19 +106,19 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
     trigger.setAttribute('aria-pressed',String(!!t));
     if(visible){
       const r=ed.getBoundingClientRect();
-      duration.hidden=start.hidden=!!t;
+      preset.hidden=start.hidden=!!t;duration.hidden=!!t||preset.value!=='custom';
       const left=t?Math.ceil((t.end-now)/1000):0;
-      title.textContent=t?(t.publishing?'正在模拟输入 · ':'本地回复提醒 · ')+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):
-        (pulse?'模拟正在输入（秒）':'本地回复提醒（秒）');
+      title.textContent=t?(t.publishing?(t.status||'正在请求输入状态')+' · ':'本地回复提醒 · ')+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):
+        (pulse?'模拟正在输入':'本地回复提醒');
       panel.style.left=Math.max(8,Math.min(r.left,innerWidth-panel.offsetWidth-8))+'px';
       panel.style.bottom=Math.max(8,Math.min(innerHeight-r.top+10,innerHeight-panel.offsetHeight-8))+'px';
     }
-    if(!editing&&!tasks.size){clearInterval(interval);interval=0;}
+    if(!editing&&!tasks.size&&!pending.size){clearInterval(interval);interval=0;}
   }
   function show(){
     const key=current();
     if(!key||!draft().node){notify('请先打开一个会话');return;}
-    if(tasks.has(key)){finish(key);}else{editing=editing===key?'':key;duration.value=seconds;}
+    if(tasks.has(key)){finish(key);}else{editing=editing===key?'':key;duration.value=seconds;preset.value=[60,120,300].includes(seconds)?String(seconds):'custom';}
     if(!interval)interval=setInterval(tick,500);
     tick();
   }
@@ -84,11 +130,14 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
   }
   function dispose(){
     for(const id of tasks.keys())finish(id);
+    for(const token of pending.keys())clear(token);
     clearInterval(interval);interval=0;editing='';
     panel.remove();trigger.removeEventListener('click',show);
+    window.removeEventListener('input',onDraft,true);
     window.removeEventListener('pagehide',onHide);
   }
   trigger.addEventListener('click',show);
+  window.addEventListener('input',onDraft,true);
   window.addEventListener('pagehide',onHide);
-  return {sent:id=>{finish(id);tick();},dispose};
+  return {sent:id=>{finish(id);tick();},jump,dispose};
 }

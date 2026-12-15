@@ -55,6 +55,31 @@ function layout(site){
  });
  const editor=p.locator('#entry');
  if(provider==='deepl'){
+   await p.evaluate(()=>{
+     window.signals=[];
+     window.chat='123@lid';
+     window.require=name=>({
+       WAWebChatCollection:{ChatCollection:{getActive:()=>({id:{_serialized:window.chat}})}},
+       WAWebChatStateBridge:{sendChatStateComposing:id=>signals.push('on:'+id._serialized),
+         sendChatStatePaused:id=>signals.push('off:'+id._serialized)}
+     })[name];
+     document.querySelector('#entry').addEventListener('input',()=>signals.push('input'));
+     document.querySelector('main').dataset.threadId='first';
+   });
+   const clock=p.locator('#bt-reply-clock');
+   await p.locator('#bt-rail [data-bt-action="replyClock"]').click();
+   await clock.getByText('开始',{exact:true}).click();
+   const wa=site.includes('whatsapp');
+   await p.evaluate(()=>{window.chat='456@lid';document.querySelector('main').dataset.threadId='second';});
+   await p.waitForTimeout(2350);
+   const switched=await clock.isHidden();
+   await p.evaluate(()=>{window.chat='123@lid';document.querySelector('main').dataset.threadId='first';});
+   await clock.getByText('关闭',{exact:true}).click();
+   const events=await p.evaluate(()=>window.signals);
+   report.typing=switched&&JSON.stringify(events)===JSON.stringify(wa?['on:123@lid','on:123@lid','off:123@lid']:['input'])&&
+     await editor.evaluate(n=>!(n.value||n.innerText))&&await p.evaluate(()=>sends===0);
+   if(!report.typing)console.log('typing events',events);
+   await p.evaluate(()=>{delete document.querySelector('main').dataset.threadId;});
    await editor.focus();
    await session.send('Input.imeSetComposition',{text:'ming',selectionStart:4,selectionEnd:4});
    await p.waitForTimeout(450);

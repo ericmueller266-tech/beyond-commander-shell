@@ -444,6 +444,13 @@ internal sealed class CommanderPet : Form
         }else Say("pat",memory.Food<30?"蹭蹭你……想吃小鱼。":memory.Energy<25?"陪我坐会儿吧，有点困。":Line("pat","呼噜呼噜，喜欢这样摸摸头。"));
         Save();
     }
+    internal nint WorkspaceAnchor(nint host)
+    {
+        if (disposed || suspended || !IsHandleCreated || !Visible) return 0;
+        var h=Handle;
+        return W.GetWindow(h,W.GW_OWNER)==host && W.IsWindowVisible(h) && (W.ExStyle(h)&8)==0 ? h : 0;
+    }
+
     void TickPet()
     {
         // A docked browser can be an owned popup instead of a child HWND.
@@ -455,14 +462,12 @@ internal sealed class CommanderPet : Form
             int limit=128;
             for(nint below=W.GetWindow(page,2 /* GW_HWNDNEXT */);
                 below!=0 && below!=cockpit.Handle && limit-- > 0; below=W.GetWindow(below,2)){
-                if(below!=Handle){if(W.GetWindow(below,W.GW_OWNER)!=cockpit.Handle)break;continue;}
+                if(below!=Handle)continue; // Invisible helper windows may be interleaved.
                 nint previous=W.GetWindow(page,W.GW_HWNDPREV);
                 // At the top of the normal band, inserting after a topmost HWND
                 // would make us topmost too. HWND_TOP preserves the normal band.
                 if(previous!=0 && (W.ExStyle(previous)&8)!=0)previous=0;
-                // During activation the OS can briefly have no foreground HWND.
-                // In that case only insert next to this group's existing anchor.
-                if(fg==0 && (previous==0 || (W.GetWindow(previous,W.GW_OWNER)!=page && W.GetWindow(previous,W.GW_OWNER)!=cockpit.Handle)))break;
+                // Insert immediately above the page, preserving every window above it.
                 if(W.GetForegroundWindow()!=fg || W.GetWindow(page,W.GW_OWNER)!=cockpit.Handle)break;
                 W.SetWindowPos(Handle,previous,0,0,0,0,W.SWP.NOMOVE|W.SWP.NOSIZE|W.SWP.NOACTIVATE|0x0200 /* NOOWNERZORDER */);
                 break;

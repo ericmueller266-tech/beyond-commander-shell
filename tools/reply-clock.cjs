@@ -20,6 +20,10 @@ module.exports=(directory,web)=>{
   clock.setAttribute('aria-label','模拟正在输入');$('#voiceBtn').after(clock);
   replyClock=installReplyClock({
     root:document.body,trigger:clock,notify:text=>toast(text),
+    contact:id=>{const c=state.conversations.find(c=>c.id===id);return c?.title||c?.name||'Signal 会话';},
+    returnTo:id=>{if(!state.conversations.some(c=>c.id===id))return false;void openConversation(id);return true;},
+    expired:(token,name)=>document.dispatchEvent(new CustomEvent('bt-reply-due',{detail:JSON.stringify({token,name})})),
+    read:token=>document.dispatchEvent(new CustomEvent('bt-reply-read',{detail:token})),
     current:()=>state.activeId&&recipientMatches(state)?state.activeId:'',
     draft:()=>({node:$('#composerInput'),value:$('#composerInput')?.value}),
     pulse:async(id,isTyping)=>{
@@ -28,21 +32,47 @@ module.exports=(directory,web)=>{
         method:'POST',signal:AbortSignal.timeout(4500),headers:{'content-type':'application/json'},body:JSON.stringify({isTyping}),keepalive:true
       });
     }
-  });`);
+  });
+  document.addEventListener('bt-reply-jump',e=>replyClock.jump(e.detail));`);
     text=text.replace(/(async function send(?:Message|VoiceNote|Gif|AdultGif)\([^)]*\)\s*\{[\s\S]*?)(?=\n(?:async )?function |$)/g,body=>
       body.replace(/(if \(!r\.ok\) throw new Error\(r\.error \|\| '[^']+'\);)/,'$1\n    replyClock?.sent(id);'));
     if(text.split('replyClock?.sent(id);').length!==5)throw Error('Signal send hooks changed');
   }else{
+    inject("['en', '英语'], ['ja', '日语'], ['ko', '韩语'], ['yue', '粤语（香港）']", "['en', '英语'], ['zh-CN', '中文（须翻译核对）'], ['ja', '日语'], ['ko', '韩语'], ['yue', '粤语（香港）']");
+    inject("const hanTarget = () => cfg.lang === 'yue'", "const hanTarget = () => cfg.lang === 'zh-CN' || cfg.lang === 'yue'");
+    inject("const hanOk = text => cfg.lang === 'yue'", "const hanOk = text => cfg.lang === 'zh-CN' || cfg.lang === 'yue'");
+    inject("if (!hanConfirm || manualDraft) return;", "if(cfg.lang==='zh-CN')return notify('中文发送须先翻译并核对');if (!hanConfirm || manualDraft) return;");
+    inject("return hanConfirm && manualDraft", "return cfg.lang!=='zh-CN' && hanConfirm && manualDraft");
+    inject("job = request(s.text, cfg.lang, 'draft', false, contextMessages);","job = request(s.text, cfg.lang, 'draft', cfg.lang==='zh-CN', contextMessages);");
+    inject("else if (autoSend && !fallbackNote", "else if (cfg.lang==='zh-CN') notify('中文已通过翻译通道，请核对后再次发送');\n            else if (autoSend && !fallbackNote");
+    inject("if (cfg.draft === 'off') return false;\n        if (translated", "if (cfg.lang==='zh-CN' && cfg.draft==='off')return true;\n        if (cfg.draft === 'off') return false;\n        if (translated");
+    inject("if (needsReview()) return notify('译文为空，请重新翻译');\n        if (needsTranslation(text))", "if (needsReview()) return notify('译文为空，请重新翻译');\n        if(cfg.lang==='zh-CN' && cfg.draft==='off') return notify('请先开启输入翻译通道，未发送');\n        if (needsTranslation(text))");
     const anchor="        railButton('listen', '录音', 'mic',";
+    inject("if (own(e.target) || writing) return;", "if (e.__btTypingOnly || own(e.target) || writing) return;");
     inject(anchor,source+`
-        const clockButton=railButton('replyClock','计时','replyClock',()=>{},'本地回复提醒（不向对方发送输入状态）');
-        installReplyClock({
+        const nativeSignal=globalThis.__sdGate;
+`+fs.readFileSync(path.join(__dirname,'assets/web-typing.js'),'utf8')+`
+        const clockButton=railButton('replyClock','输入','replyClock',()=>{},'模拟正在输入（对方能否看到取决于平台和设置）');
+        const clockContact=()=>nativeSignal?.label()||document.querySelector('#main header span[title]')?.title||
+          document.querySelector('[role="main"] header h2,gv-message-list-header [title],header [role="heading"]')?.textContent?.trim()||'当前会话';
+        const clock=installReplyClock({
           root:ui,trigger:clockButton,notify,
-          current:()=>{const n=choose();return n?(globalThis.__sdGate?.thread()||stamp(n)):'';},
+          contact:clockContact,
+          pulse:nativeSignal?(key,on)=>globalThis.__btRuntime.host('sdTyping',{thread:key,on},2500):webPulse,
+          returnTo:(key,name)=>{
+            const nodes=nativeSignal?[...document.querySelectorAll('.module-conversation-list__item--contact-or-conversation[data-id]')].filter(n=>'signal:'+n.dataset.id===key):
+              WA?[...document.querySelectorAll('#pane-side [role="row"] span[title]')].filter(n=>n.title===name):
+              [...document.querySelectorAll('a[href]')].filter(n=>JSON.stringify([n.href,''])===key);
+            if(nodes.length!==1){notify('请在会话列表选择 '+name);return false;}
+            (nodes[0].closest('[role="row"]')||nodes[0]).click();return true;
+          },
+          current:()=>{const n=choose();return n?(nativeSignal?nativeSignal.thread():webThread(n)):'';},
           draft:()=>{const node=choose();return {node,value:node?value(node):''};},
           outbound:()=>messageList(true).filter(n=>!isIncoming(n)).at(-1),
-          expired:()=>globalThis.__btRuntime?.host?.('replyDue',{},3000)?.catch(()=>{})
+          expired:(token,name)=>globalThis.__btRuntime?.host?.('replyDue',{token,name},3000)?.catch(()=>{}),
+          read:token=>globalThis.__btRuntime?.host?.('replyRead',{token},3000)?.catch(()=>{})
         });
+        globalThis.__btReplyJump=clock.jump;
 `+anchor);
     inject("const primary=['translate','replies','crm','listen'];","const primary=['translate','replies','crm','listen','replyClock'];");
     inject("const BT_ICONS = {","const BT_ICONS = {replyClock:['M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20','M12 6v6l4 2'],");

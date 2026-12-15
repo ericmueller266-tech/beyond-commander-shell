@@ -114,9 +114,8 @@ internal static partial class Core
         // 摆到显示区（屏幕坐标），叠放顺序紧贴在指挥舱上面
         public static void placeDock(nint child, Rc r)
         {
-            nint prev = W.GetWindow(hostHwnd, GW_HWNDPREV);
-            for (int i = 0; prev != 0 && i < 64 && (prev == child || tabs.Any(t => t.hwnd == prev)); i++) prev = W.GetWindow(prev, GW_HWNDPREV);
-            nint after = WindowIntent.InFront(hostHwnd,child,W.GetForegroundWindow()) ? 0 : prev != 0 && (exstyle(prev) & WS_EX_TOPMOST) == 0 ? prev : 0 /* HWND_TOP */;
+            var fg=W.GetForegroundWindow();
+            nint after=WindowIntent.InFront(hostHwnd,child,fg) ? desktopPet?.WorkspaceAnchor(hostHwnd) ?? 0 : 0;
             W.SetWindowPos(child, after, r.x, r.y, Math.Max(50, r.w), Math.Max(50, r.h), WindowIntent.DockFlags(hostHwnd, child, W.GetForegroundWindow()));
         }
 

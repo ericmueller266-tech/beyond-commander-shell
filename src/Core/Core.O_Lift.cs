@@ -73,10 +73,7 @@ internal static partial class Core
             {
                 W.SetOwner(h, hostHwnd);
                 W.SetExStyle(h, exStyle & ~WS_EX_APPWINDOW);
-                nint prev = W.GetWindow(hostHwnd, GW_HWNDPREV);
-                for (int i = 0; prev != 0 && i < 64 && (prev == h || tabs.Any(x => x.hwnd == prev)); i++)
-                    prev = W.GetWindow(prev, GW_HWNDPREV);
-                if (!WindowIntent.InFront(hostHwnd,h,W.GetForegroundWindow()) && prev != 0 && (W.ExStyle(prev) & WS_EX_TOPMOST) == 0) after = prev;
+                after = desktopPet?.WorkspaceAnchor(hostHwnd) ?? 0;
             }
             bool positioned = timedNative(phase + " position", () => W.SetWindowPos(h, after, origin.x, origin.y,
                 rect.right - rect.left, rect.bottom - rect.top, W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER | W.SWP.FRAMECHANGED |
@@ -233,6 +230,19 @@ internal static partial class Core
         if (now == FormWindowState.Minimized) { hostStateRefocus = null; return; }
         if (prev == FormWindowState.Minimized && t != null)
         {
+            // A minimize clears the placement queue, including any unfinished reveal.
+            if(t.type==SdType){
+                foreach(int delay in new[]{80,380,1100})setTimeout(()=>{
+                    if(quitting || activeTab()!=t || away() || overlay || appLock?.Locked==true ||
+                       sdChanging.Contains(t.key) || !t.OwnsWindow || !sdLinks.ContainsKey(t.key) ||
+                       themeSyncBusy || awaitingHostRect || hostGesture)return;
+                    if(delay==80 || t.pendingReveal || !W.IsWindowVisible(t.hwnd) || W.IsIconic(t.hwnd)){
+                        t.clipKey="";t.settled=false;t.wantShown=false;
+                        if(W.IsIconic(t.hwnd))W.ShowWindowAsync(t.hwnd,(int)W.SW.SHOWNOACTIVATE);
+                        layout();
+                    }
+                },delay);
+            }
             try { bgSaver?.wake(t); } catch { }
             if (t.frozen) Js.Fire(Js.Catch(setFrozen(t, false)));
         }

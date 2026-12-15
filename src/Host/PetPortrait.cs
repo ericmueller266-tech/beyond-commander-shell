@@ -101,7 +101,7 @@ internal static class PetPortrait
         bool venice=endpoint=="https://api.venice.ai/api/v1/image/edit";
         if(venice) {
             req.Content=new StringContent(JsonSerializer.Serialize(new {
-                image=Convert.ToBase64String(bytes), prompt=brief??Brief, model, format="png",
+                image=Convert.ToBase64String(bytes), prompt=brief??Brief, model, output_format="png",
                 transparent_background=true, aspect_ratio=size=="1536x1024"?"3:2":"1:1"
             }),System.Text.Encoding.UTF8,"application/json");
         } else req.Content=form;
@@ -119,11 +119,14 @@ internal static class PetPortrait
         string code="",param="",message="";
         try{
             using var doc=JsonDocument.Parse(body);
-            if(doc.RootElement.TryGetProperty("error",out var e)&&e.ValueKind==JsonValueKind.Object){
+            if(doc.RootElement.TryGetProperty("error",out var e)&&e.ValueKind==JsonValueKind.String)message=e.GetString()??"";
+            if(doc.RootElement.TryGetProperty("error",out e)&&e.ValueKind==JsonValueKind.Object){
                 string Str(string n)=>e.TryGetProperty(n,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString()??"":"";
                 code=Str("code");param=Str("param");message=Str("message");
             }
         }catch{}
+        if(status==400 && (param=="background" || message.Contains("transparent",StringComparison.OrdinalIgnoreCase) || message.Contains("background",StringComparison.OrdinalIgnoreCase)))
+            return (null,"此模型不支持透明背景，请刷新模型并选择可编辑透明图片的模型（400）",false);
         bool modelProblem=status is 404 or 410 || param=="model" || code is "model_not_found" or "model_retired" ||
             message.Contains("model",StringComparison.OrdinalIgnoreCase)&&status==400&&code!="moderation_blocked";
         if(modelProblem)return (null,"这个账号用不了图像模型 "+model+"（"+status+"）",true);
@@ -133,7 +136,9 @@ internal static class PetPortrait
             return (null,"这个 OpenAI 账号需要先在 OpenAI 后台完成组织验证才能用图像模型（"+status+"）",false);
         string reason=status switch {
             401=>"API 密钥无效",403=>"账号无权使用图像模型",429=>"额度不足或请求过于频繁",
-            400=>"图像服务未接受这张照片，换一张清楚的 PNG / JPG 照片再试",_=>"图像服务暂时不可用"
+            402=>"图像服务余额不足",
+            400 when param=="image"||message.Contains("invalid image",StringComparison.OrdinalIgnoreCase)=>"参考图片无效，请换一张 PNG 或 JPG",
+            400=>"图像服务拒绝了编辑请求，请检查所选模型、尺寸和透明背景支持",_=>"图像服务暂时不可用"
         };
         return (null,reason+"（"+status+"）",false);
     }

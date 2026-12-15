@@ -4,7 +4,50 @@ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const code=fs.readFileSync(path.join(__dirname,'../tools/assets/reply-clock.js'),'utf8');
 const settle=()=>new Promise(r=>setImmediate(r));
 
-function fixture(publish=true){
+test('WhatsApp cannot start on stale selection, missing bridge or invalid id',async()=>{
+  const document=new EventTarget(),window=new EventTarget(),actions=[];
+  window.top=window;
+  let active='123@c.us',available=false;
+  window.require=name=>name==='WAWebChatCollection'?{ChatCollection:{getActive:()=>({id:{_serialized:active}})}}:
+    available?{sendChatStateComposing:id=>actions.push(id._serialized),sendChatStatePaused:()=>actions.push('off')}:null;
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../tools/assets/wa-typing.js'),'utf8'),{
+    window,document,CustomEvent,location:{origin:'https://web.whatsapp.com'},setTimeout,clearTimeout
+  });
+  const start=id=>new Promise(resolve=>{
+    document.addEventListener('bt-wa-typing-result',e=>resolve(JSON.parse(e.detail).ok),{once:true});
+    document.dispatchEvent(new CustomEvent('bt-wa-typing-set',{detail:JSON.stringify({token:'a',id,on:true})}));
+  });
+  assert.equal(await start(active),false);
+  available=true;
+  assert.equal(await start('456@lid'),false);
+  active='status@broadcast';
+  assert.equal(await start(active),false);
+  active='123@c.us';
+  assert.equal(await start(active),true);
+  window.dispatchEvent(new Event('pagehide'));
+  assert.deepEqual(actions,['123@c.us','off']);
+});
+
+test('web input hint preserves draft, refuses ambiguous threads and pauses for IME or another contact',()=>{
+  const events=[],node={value:'中文草稿',isConnected:true,dispatchEvent:e=>events.push(e.type)};
+  const ctx={WA:false,choose:()=>node,composing:false,clockContact:()=>'当前会话',location:{href:'https://www.textnow.com/messaging'},
+    InputEvent:class {constructor(type){this.type=type;}}};
+  let key=JSON.stringify([ctx.location.href,'']);
+  ctx.stamp=()=>key;
+  const pulse=vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../tools/assets/web-typing.js'),'utf8')+';webPulse',ctx);
+  assert.equal(pulse(key,true).ok,false);
+  key='thread-A';
+  ctx.composing=true;
+  assert.equal(pulse(key,true).paused,true);
+  ctx.composing=false;
+  assert.equal(pulse('thread-B',true).paused,true);
+  assert.equal(pulse(key,true).unconfirmed,true);
+  pulse(key,false);
+  assert.equal(node.value,'中文草稿');
+  assert.deepEqual(events,['input']);
+});
+
+function fixture(publish=true,extra={}){
   let now=100, key='one', interval, value='', message;
   class Node {
     style={}; dataset={}; children=[]; isConnected=true;
@@ -18,14 +61,14 @@ function fixture(publish=true){
   }
   const root=new Node(),trigger=new Node(),box=new Node(),window=new Node();
   const install=vm.runInNewContext(code+';installReplyClock',{
-    window,document:{createElement:()=>new Node()},Date:{now:()=>now},
+    window,crypto:{randomUUID:()=>'abc'},document:{createElement:()=>new Node(),hasFocus:()=>true},Date:{now:()=>now},
     innerWidth:660,innerHeight:400,setInterval:fn=>interval=fn,clearInterval:()=>interval=null
   });
   const calls=[],alerts=[];
-  const clock=install({root,trigger,current:()=>key,draft:()=>({node:box,value}),notify:msg=>alerts.push(msg),
+  const clock=install({...extra,root,trigger,current:()=>key,draft:()=>({node:box,value}),notify:msg=>alerts.push(msg),
       outbound:publish?null:()=>message,pulse:publish?async(id,state)=>{calls.push([id,state]);return {ok:true};}:null});
-  const panel=root.children[0],[title,input,start,stop]=panel.children;
-  return {calls,alerts,clock,panel,window,title,stop,select:id=>key=id,write:v=>value=v,outgoing:n=>message=n,
+  const panel=root.children[0],[title,input,preset,start,stop]=panel.children;
+  return {calls,alerts,clock,panel,window,title,stop,preset,input,trigger,select:id=>key=id,write:v=>value=v,paste:v=>{value=v;window.input({target:box});},outgoing:n=>message=n,
     start:async n=>{trigger.click();input.value=n;start.onclick();await settle();},
     tick:async ms=>{now+=ms;interval?.();await settle();}};
 }
@@ -49,10 +92,59 @@ test('local reminder ignores draft clearing alone and stops after a new outgoing
   assert.equal(f.panel.hidden,true);
   await f.tick(9000);assert.deepEqual(f.alerts,[]);assert.deepEqual(f.calls,[]);
 });
+test('paste and send within one tick ends only the matching countdown',async()=>{
+  const f=fixture(false);await f.start(20);f.select('two');await f.start(8);
+  f.paste('hello');f.write('');f.outgoing('sent');await f.tick(500);
+  assert.equal(f.panel.hidden,true);f.select('one');await f.tick(500);
+  assert.equal(f.panel.hidden,false);
+});
+test('unacknowledged reminder in foreground does not time out',async()=>{
+  const events=[];
+  const f=fixture(false,{expired:()=>events.push('due'),read:()=>events.push('read')});
+  await f.start(5);await f.tick(5100);await f.tick(18000);
+  assert.deepEqual(events,['due']);f.clock.jump('abc');
+  assert.deepEqual(events,['due','read']);
+});
 test('manual close and page hide stop publication, cached pages remain usable',async()=>{
   const f=fixture();await f.start(10);f.stop.onclick();await settle();
   await f.start(10);f.window.pagehide({persisted:true});await settle();
   await f.start(10);f.clock.dispose();await settle();
   assert.deepEqual(f.calls.map(x=>x[1]),[true,false,true,false,true,false]);
   assert.deepEqual(f.alerts,[]);
+});
+
+test('one, two and five minutes or custom seconds',()=>{
+  const f=fixture(false);f.trigger.click();
+  assert.equal(f.preset.value,'60');
+  for(const n of ['60','120','300','custom']){
+    f.preset.value=n;f.preset.onchange();
+    assert.equal(f.input.hidden,n!=='custom');
+    if(n!=='custom')assert.equal(f.input.value,n);
+  }
+});
+
+test('notification stays until the original contact is revisited',async()=>{
+  const events=[];
+  const f=fixture(false,{contact:()=> 'Alice',expired:(id,name)=>events.push([id,name]),
+    read:id=>events.push(id),returnTo:key=>{f.select(key);return true;}});
+  await f.start(5);f.select('two');await f.tick(5000);await f.tick(12000);
+  assert.deepEqual(events,[['abc','Alice']]);
+  assert.equal(f.clock.jump('wrong'),false);assert.equal(f.clock.jump('abc'),true);
+  await f.tick(500);assert.equal(events[1],'abc');
+});
+
+test('Signal desktop typing uses only the selected Signal id, survives switching and stops',()=>{
+  const file=fs.readFileSync(path.join(__dirname,'../src/Core/Core.ReplyReminder.cs'),'utf8');
+  const raw=file.split('var script=$$"""')[1].split('"""')[0];
+  const events=[];
+  let selected='demo-A';
+  const conv={id:'demo-A',bumpTyping(){events.push('on');this.typingPauseTimer=1;},
+    onTypingPauseTimeout(){events.push('off');this.typingPauseTimer=null;}};
+  const context={window:{ConversationController:{get:id=>id===conv.id?conv:null}},
+    document:{querySelectorAll:()=>[{dataset:{id:selected}}]}};
+  const pulse=on=>vm.runInNewContext(raw.replace('{{id}}',JSON.stringify(conv.id)).replace('{{on}}',String(on)),context);
+  assert.equal(pulse(true),true);selected='demo-B';
+  assert.equal(pulse(true),true);
+  assert.equal(pulse(false),true);assert.equal(pulse(true),false);
+  assert.deepEqual(events,['on','on','off']);
 });

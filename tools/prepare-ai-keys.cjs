@@ -14,7 +14,30 @@ let aiKeyCount = null;
 function aiKeysChip() {
   const chip = el('button', { type: 'button', class: 'engine engine-btn ai-keys-chip' + (aiKeyCount ? ' ok' : ''), title: 'AI 密钥：填一次，所有分身的网页翻译和电脑排查都能用', onclick: () => aiKeysPanel() },
     el('i'), el('b', { text: 'AI 密钥' }), aiKeyCount === 0 ? el('span', { text: '未填写' }) : null);
-  if (aiKeyCount === null) api.aiKeys().then(list => { aiKeyCount = (list || []).length; if (S) render(S); }).catch(() => {});
+  if(!aiKeysChip.bound){
+    aiKeysChip.bound=true;
+    window.addEventListener('focus',()=>{if(document.querySelector('.ai-keys-chip')?.getClientRects().length)aiKeysChip.refresh();});
+  }
+  aiKeysChip.refresh=()=>{
+  if (!aiKeysChip.loading) {
+    aiKeysChip.loading=true;
+    const stamp=aiKeysChip.version||0;
+    api.aiKeys().then(list=>{
+      if (stamp!==(aiKeysChip.version||0))return;
+      aiKeysChip.update(Array.isArray(list)?list.length:null);
+    }).catch(()=>{if(stamp===(aiKeysChip.version||0))aiKeysChip.update(null);})
+      .finally(()=>{aiKeysChip.loading=false;});
+  }
+  };
+  aiKeysChip.update=count=>{
+    aiKeyCount=count;
+    for (const button of document.querySelectorAll('.ai-keys-chip')){
+      button.classList.toggle('ok',!!count);
+      button.querySelector('span')?.remove();
+      if(!count)button.append(el('span',{text:count===0?'未填写':'读取失败'}));
+    }
+  };
+  aiKeysChip.refresh();
   return chip;
 }
 function aiQuotaRow(k){
@@ -57,7 +80,7 @@ async function aiKeysPanel(note) {
   if (!list.length && !note) {
     try { const r = await api.aiKeysImport(); if (r?.added) { list = (await api.aiKeys()) || []; note = '已把各分身翻译设置里填过的 ' + r.added + ' 个密钥收集到这里。'; } } catch {}
   }
-  aiKeyCount = list.length; if (S) render(S);
+  aiKeysChip.version=(aiKeysChip.version||0)+1; aiKeyCount=list.length; aiKeysChip.update?.(aiKeyCount);
   const label = p => (AI_KEY_PROVIDERS.find(x => x[0] === p) || [p, p])[1];
   const rows = list.length ? list.map(k => el('div', { class: 'setrow ai-key-row' },
       el('b', { text: (k.provider === 'custom' ? '自定义' : label(k.provider)) + (k.provider==='deepl'&&k.name==='DeepL'?'':' · '+k.name) }),

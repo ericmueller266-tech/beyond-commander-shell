@@ -1,0 +1,120 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace BeyondShell;
+
+internal static partial class Core
+{
+    // The page owns the conversation mapping. Only a random reminder id crosses
+    // the bridge, so a click cannot navigate to an arbitrary URL.
+    sealed class ReplyCard : Form
+    {
+        protected override bool ShowWithoutActivation => true;
+        protected override CreateParams CreateParams {
+            get { var cp=base.CreateParams;cp.ExStyle|=0x08000080;return cp; }
+        }
+        readonly NotifyIcon icon;
+        readonly System.Windows.Forms.Timer watch = new(){Interval=700};
+        static readonly List<ReplyCard> open=new();
+        public readonly PatchPage Page;
+        readonly int context;
+        readonly Tab tab;
+        readonly string token;
+        bool opening;
+        public static void Update(PatchPage page,Tab tab,string token,string name,bool read)
+        {
+            var old=open.FirstOrDefault(x=>x.Page==page && x.token==token);
+            if(read){old?.Dispose();return;}
+            if(old!=null || open.Count>=20 || appLock?.Locked==true)return;
+            var card=new ReplyCard(page,tab,token,name);
+            open.Add(card);Stack();card.Show();card.watch.Start();
+            try{card.icon.Visible=true;card.icon.ShowBalloonTip(10000,"回复时间到了",card.Text,ToolTipIcon.Info);}catch{}
+        }
+        static void Stack()
+        {
+            var area=Screen.FromHandle(hostHwnd).WorkingArea;
+            int x=area.Right-14,y=area.Bottom-14;
+            foreach(var card in open){
+                if(y-card.Height<area.Top){x-=card.Width+10;y=area.Bottom-14;}
+                card.Location=new Point(Math.Max(area.Left,x-card.Width),y-card.Height);
+                y-=card.Height+10;
+            }
+        }
+        bool Live()=>!quitting && tabs.Contains(tab) && Page.ctx==context && !Page.cdp.Closed &&
+            (sdLinks.GetValueOrDefault(tab.key)==Page || sessionAlive(Page));
+        ReplyCard(PatchPage page,Tab t,string id,string who)
+        {
+            Page=page;context=page.ctx;tab=t;token=id;
+            Text=dispName(tab.key,tab.name)+" · "+who;
+            FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;
+            ShowInTaskbar=false;TopMost=true;BackColor=Color.FromArgb(36,104,222);
+            Padding=new Padding(2);ClientSize=new Size(332,88);
+            var button=new Button{Dock=DockStyle.Fill,BackColor=Color.FromArgb(242,247,255),
+                FlatStyle=FlatStyle.Flat,ForeColor=Color.FromArgb(20,47,95),TextAlign=ContentAlignment.MiddleLeft,
+                Padding=new Padding(12,0,8,0),UseMnemonic=false,AutoEllipsis=true,Cursor=Cursors.Hand,
+                Font=new Font("Microsoft YaHei UI",10),Text="回复时间到了  ·  点击回到会话\r\n"+Text};
+            button.FlatAppearance.BorderSize=0;Controls.Add(button);
+            icon=new NotifyIcon{Icon=mainWin.Icon??SystemIcons.Application,Text="出海指挥舱 · 回复提醒"};
+            button.Click+=(_,_)=>Js.Fire(OpenChat());icon.BalloonTipClicked+=(_,_)=>Js.Fire(OpenChat());
+            icon.Click+=(_,_)=>Js.Fire(OpenChat());
+            watch.Tick+=(_,_)=>{
+                if(!Live()){Dispose();return;}
+                bool locked=appLock?.Locked==true;
+                if(locked&&Visible){Hide();icon.Visible=false;}
+                else if(!locked&&!Visible)Show();
+            };
+        }
+        async Task OpenChat()
+        {
+            if(opening||!Live()||appLock?.Locked==true)return;
+            opening=true;
+            try{
+                workspaceTray.Restore();select(tab.id,true,sendSelection);
+                if(Page.sid!=null)await Page.cdp.Send("Page.bringToFront",new{},2000,Page.sid);
+                if(!Live()||activeTab()!=tab||appLock?.Locked==true)return;
+                await patchEval(Page,"globalThis.__btReplyJump?.("+JsonSerializer.Serialize(token)+")",3000);
+            }catch{toast("未能定位提醒会话，请在列表中打开对应联系人。","warn");}
+            finally{opening=false;}
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if(disposing && open.Remove(this)){watch.Dispose();icon.Dispose();Stack();}
+            base.Dispose(disposing);
+        }
+    }
+
+    static async Task<JsonNode> SignalTyping(PatchPage page,int ctx,string key,JsonNode d)
+    {
+        var thread=J.S(d,"thread");
+        if(page.green||page.ctx!=ctx||sdLinks.GetValueOrDefault(key)!=page||!thread.StartsWith("signal:")||
+            thread.Length is <8 or >150||appLock?.Locked==true)return JsonNode.Parse("{\"ok\":false}");
+        var id=JsonSerializer.Serialize(thread[7..]);
+        var on=J.IsTrue(J.Get(d,"on"))?"true":"false";
+        var script=$$"""
+        (()=>{
+          const id={{id}},on={{on}},c=window.ConversationController?.get(id);
+          if(!window.ConversationController)return null;
+          if(!c||c.id!==id||typeof c.bumpTyping!=='function'||typeof c.onTypingPauseTimeout!=='function')return false;
+          const owned=window.__btClockTyping??=new Set();
+          if(!on){if(owned.delete(id))c.onTypingPauseTimeout();return true;}
+          if(!owned.has(id)){
+            const rows=document.querySelectorAll('.module-conversation-list__item--contact-or-conversation--is-selected[data-id]');
+            if(rows.length!==1||rows[0].dataset.id!==id)return false;
+          }
+          if((typeof c.isBlocked==='function'?c.isBlocked():c.isBlocked) || c.get?.('left') || c.get?.('isBlocked'))return false;
+          c.bumpTyping();
+          if(!c.typingPauseTimer)return false;
+          owned.add(id);return true;
+        })()
+        """;
+        // The Signal model lives in its application world, separate from the toolbar.
+        foreach(var world in page.signalWorlds){
+            if(page.ctx!=ctx||!SdAlive(key,page)||appLock?.Locked==true)break;
+            var r=await page.cdp.Send("Runtime.evaluate",new{contextId=world,expression=script,returnByValue=true},1500);
+            var value=J.At(r,"result","value");
+            if(value==null)continue;
+            return new JsonObject{["ok"]=J.IsTrue(value)};
+        }
+        return new JsonObject{["ok"]=false};
+    }
+}

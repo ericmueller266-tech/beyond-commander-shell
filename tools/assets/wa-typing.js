@@ -1,0 +1,53 @@
+// Page world. Only an open WhatsApp chat may start a lease. Renewals and
+// pause always use that same Wid, even after navigation to another chat.
+(()=>{
+  if(window!==window.top||location.origin!=='https://web.whatsapp.com'||window.__btWaTypingInstalled)return;
+  const leases=new Map();
+  function active(){
+    let collection;
+    try{collection=window.require('WAWebChatCollection')?.ChatCollection;}catch{}
+    const wid=(collection||window.require('WAWebCollections').Chat).getActive()?.id;
+    return /^\d+(?:-\d+)?@(c\.us|lid|g\.us)$/.test(wid?._serialized)?wid:null;
+  }
+  document.addEventListener('bt-wa-typing-query',()=>{
+    try{
+      const wid=active();
+      if(wid)document.dispatchEvent(new CustomEvent('bt-wa-typing-id',{detail:wid._serialized}));
+    }catch{}
+  });
+  function release(id,lease){
+    if(leases.get(id)!==lease)return;
+    clearTimeout(lease.timer);
+    leases.delete(id);
+    return lease.bridge.sendChatStatePaused(lease.wid);
+  }
+  document.addEventListener('bt-wa-typing-set',async event=>{
+    let token,ok=false;
+    try{
+      const data=JSON.parse(event.detail),id=data.id;
+      token=data.token;
+      if(typeof token!=='string'||typeof data.on!=='boolean')return;
+      let lease=leases.get(id);
+      if(data.on){
+        if(!lease){
+          const wid=active(),bridge=window.require('WAWebChatStateBridge');
+          if(!wid||wid._serialized!==id||typeof bridge?.sendChatStateComposing!=='function'||
+            typeof bridge.sendChatStatePaused!=='function')return;
+          lease={wid,bridge};leases.set(id,lease);
+        }
+        clearTimeout(lease.timer);
+        lease.timer=setTimeout(()=>{Promise.resolve().then(()=>release(id,lease)).catch(()=>{});},8000);
+        ok=(await lease.bridge.sendChatStateComposing(lease.wid))!==false&&leases.get(id)===lease;
+      }else{
+        if(lease)await release(id,lease);
+        ok=true;
+      }
+    }catch{}finally{
+      document.dispatchEvent(new CustomEvent('bt-wa-typing-result',{detail:JSON.stringify({token,ok})}));
+    }
+  });
+  window.addEventListener('pagehide',()=>{
+    for(const [id,lease] of leases)try{Promise.resolve(release(id,lease)).catch(()=>{});}catch{}
+  });
+  window.__btWaTypingInstalled=true;
+})();

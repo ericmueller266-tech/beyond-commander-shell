@@ -266,7 +266,7 @@ internal static partial class Core
         if (t.deferred || t.parked) return;
         if (topGate(t)) return;   // R45：先量好原生顶栏多高再显示
         if (held(t) && (t.wantShown != true || !W.IsWindowVisible(t.hwnd))) return;   // 等网页好了再露出来（Core.F4_Hold.cs），显示区先放加载动画
-        bool reveal = t.wantShown != true || t.pendingReveal || !W.IsWindowVisible(t.hwnd) || pendingActivationId == t.id;
+        bool reveal = t.wantShown != true || t.clipKey=="sd-hidden" || t.pendingReveal || !W.IsWindowVisible(t.hwnd) || pendingActivationId == t.id;
         placeTab(t, r, reveal);
     }
 

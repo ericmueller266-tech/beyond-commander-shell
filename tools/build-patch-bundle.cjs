@@ -68,6 +68,15 @@ let outIsolated = [
   'R.background([' + [...BG_MODULES.map(rel => '[' + bgFn([rel]) + ']'), '[' + bgFn(BG_WORKER) + ']'].join(',\n') + ']);',
   ...isolated.map(({ def, files }) => 'R.group(' + JSON.stringify(def) + ', [' + files.map(f => '[' + fileFn(f) + ']').join(',\n') + ']);'),
   'R.start();',
+  `if(location.hostname==='127.0.0.1'&&location.protocol==='http:'&&location.pathname==='/'){
+    const valid=()=>document.querySelector('#app #thread #messages')&&document.querySelector('#conversationList');
+    document.addEventListener('bt-reply-due',e=>{
+      if(!valid())return;
+      try{const {token,name}=JSON.parse(e.detail);R.host('replyDue',{token,name},3000).catch(()=>{});}catch{}
+    });
+    document.addEventListener('bt-reply-read',e=>{if(valid())R.host('replyRead',{token:e.detail},3000).catch(()=>{});});
+    globalThis.__btReplyJump=token=>valid()&&document.dispatchEvent(new CustomEvent('bt-reply-jump',{detail:token}));
+  }`,
   '})(globalThis.__btRuntime);'
 ].join('\n');
 
@@ -78,6 +87,7 @@ const outMain = [
   '(function () {',
   'var TOP; try { TOP = window.top === window; } catch (e) { TOP = false; }',
   'var priv = {};',
+  fs.readFileSync(path.join(__dirname,'assets/wa-typing.js'),'utf8'),
   'function rx(p) { return new RegExp("^" + p.replace(/[.+?^${}()|[\\]\\\\]/g, "\\\\$&").replace(/\\*/g, ".*") + "$"); }',
   'function match(ps, h) { return ps.some(function (p) { try { return rx(p).test(h); } catch (e) { return false; } }); }',
   'var groups = [' + main.map(({ def, files }) => '{ def: ' + JSON.stringify(def) + ', done: false, files: [' + files.map(f => '[' + mainFileFn(f) + ']').join(',\n') + '] }').join(',\n') + '];',

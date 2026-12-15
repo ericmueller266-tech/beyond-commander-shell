@@ -13,6 +13,7 @@ module.exports = function sharedWall(ui) {
     fs.writeFileSync(file,text);
   }
   change('app.js','CommanderAppearance.sharedWallRow()',replace=>{
+    replace("[KEEP, ...[ ['en', '英语']", "$&, ['zh-CN', '中文（须翻译核对）'], ['yue', '粤语（香港）']");
     replace("'壁纸主题': 'look',", "$& '全局壁纸': 'look',");
     replace('CommanderAppearance.wallpaperRow(),', '$&\n      CommanderAppearance.sharedWallRow(),');
   });

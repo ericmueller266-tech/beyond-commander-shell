@@ -39,6 +39,21 @@ internal static class Program
             bool above=false;
             for(nint h=W.GetWindow(dock.Handle,W.GW_HWNDPREV);h!=0;h=W.GetWindow(h,W.GW_HWNDPREV))if(h==pet.Handle){above=true;break;}
             Check(above && (W.ExStyle(pet.Handle)&8)==0,"companion above docked browser without becoming topmost");
+            bool Above(nint a,nint b){
+                for(nint h=W.GetWindow(b,W.GW_HWNDPREV);h!=0;h=W.GetWindow(h,W.GW_HWNDPREV))
+                    if(h==a)return true;
+                return false;
+            }
+            const uint reorder=W.SWP.NOMOVE|W.SWP.NOSIZE|W.SWP.NOACTIVATE|W.SWP.NOOWNERZORDER;
+            using(var helper=new Form{ShowInTaskbar=false}){
+                // Chromium can leave an invisible, unrelated HWND between the two popups.
+                W.SetWindowPos(dock.Handle,0,0,0,0,0,reorder);
+                W.SetWindowPos(helper.Handle,dock.Handle,0,0,0,0,reorder);
+                Check(Above(dock.Handle,helper.Handle)&&Above(helper.Handle,petHandle),"hidden helper interleaved");
+                var fg=W.GetForegroundWindow();
+                Invoke(pet,"TickPet");
+                Check(Above(petHandle,dock.Handle)&&W.GetForegroundWindow()==fg,"restore pet across hidden helper without taking focus");
+            }
             dock.Hide();active=page.Handle;
             var click=new MouseEventArgs(MouseButtons.Left,1,90,75,0);
             Invoke(pet,"OnMouseDown",click);

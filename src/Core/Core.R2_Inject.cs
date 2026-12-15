@@ -25,7 +25,7 @@ internal static partial class Core
     static string injectIsolated, injectMain;
     static bool injectLoadLogged;
 
-    sealed class PatchPage { public Cdp cdp; public string sid, label; public int ctx; public bool chat, fetchReady; public long helloAt, composingUntil; public string origin = ""; public bool green; public string isoId, mainId; }
+    sealed class PatchPage { public Cdp cdp; public string sid, label; public int ctx; public int[] signalWorlds=Array.Empty<int>(); public bool chat, fetchReady; public long helloAt, composingUntil; public string origin = ""; public bool green; public string isoId, mainId; }
 
     // ---------------------------------------------------------------- 绿色模式（只多开）
     // 打开后，这个浏览器的网页里不放任何指挥舱脚本：没有翻译、发送前检查、客户跟进、转写、指挥舱通知，只保留多开和窗口管理。
@@ -252,9 +252,16 @@ internal static partial class Core
                     if (page.ctx == ctx && !page.green)
                         page.composingUntil = J.IsTrue(J.Get(d,"active")) ? Now + 15000 : 0;
                     return;
+                case "sdTyping":
+                    v=await SignalTyping(page,ctx,key,d);
+                    break;
+                case "replyRead":
                 case "replyDue":
-                    if(page.ctx==ctx&&!page.green&&appLock?.Locked!=true && tabs.FirstOrDefault(t=>t.key==key) is Tab reminder)
-                        toast($"「{dispName(key,reminder.name)}」输入倒计时结束，请查看会话并发送消息。","ok");
+                    if(page.ctx==ctx&&!page.green&&tabs.FirstOrDefault(t=>t.key==key) is Tab reminder &&
+                       Guid.TryParseExact(J.S(d,"token"),"D",out var token)){
+                        var label=new string(J.S(d,"name").Where(c=>!char.IsControl(c)).Take(50).ToArray());
+                        ReplyCard.Update(page,reminder,token.ToString(),label.Length>0?label:"当前会话",op=="replyRead");
+                    }
                     break;
                 case "petTyping":
                     if(page.chat && !page.green && page.ctx==ctx)desktopPet?.AddTyping((int)J.N0(d,"count"));
@@ -392,7 +399,7 @@ internal static partial class Core
     };
     // 全局翻译设置：界面传来的选择 → 要写进翻译设置的值（顶层），以及每个聊天单独存的那几项（perChat）。
     // 只认白名单里的字段和取值；空字符串 = 这一项不统一。
-    static readonly HashSet<string> GT_LANGS = new(StringComparer.Ordinal) { "en", "ja", "ko", "yue", "es", "fr", "de", "pt", "ru", "it", "nl", "pl", "tr", "ar", "id", "vi", "th", "ms", "hi", "tl" };
+    static readonly HashSet<string> GT_LANGS = new(StringComparer.Ordinal) { "en", "zh-CN", "ja", "ko", "yue", "es", "fr", "de", "pt", "ru", "it", "nl", "pl", "tr", "ar", "id", "vi", "th", "ms", "hi", "tl" };
     static Dictionary<string, JsonNode> globalTranslationValues(JsonObject o, out Dictionary<string, JsonNode> perChat, bool restore = false)
     {
         var top = new Dictionary<string, JsonNode>();

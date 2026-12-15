@@ -15,7 +15,7 @@ if (mode === 'signal') {
  require('./signal-chat-split.cjs')(directory);
  require('./signal-ui-fixes.cjs')(directory);
  require('./reply-clock.cjs')(directory,true);
- require('./overflow-title.cjs').web(directory);
+
  require('./prepare-bubbles.cjs').web(directory);
  edit(path.join(directory,'test/workspace-media29.test.mjs'), source => source.replace(
    'productivity:{open:x=>calls.push(x)}',
@@ -29,6 +29,23 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
  require('./draft-shortcut.cjs').signal(signal+'workspace-tools.js');
  require('./shared-replies.cjs')(directory,true);
  require('./signal-login-wording.cjs')(directory);   // 要在上面把核对面板换成提示之后
+ edit(signal+'translation-workbench.js',s=>s.replace("['en', '英语'], ['ja', '日语']", "['en', '英语'], ['zh-CN', '中文（须翻译核对）'], ['ja', '日语']"));
+ edit(signal+'workspace-tools.js',s=>{
+   if(!s.includes('const chineseAllowed=()=>cfg.blockChinese===false;')||!s.includes('const problem=chineseProblem(out);if(problem)')) throw Error('Signal draft guard changed');
+   return s.replace('const chineseAllowed=()=>cfg.blockChinese===false;',`const chineseAllowed=()=>cfg.lang==='zh-CN'
+    ? cfg.draft!=='off' && !!confirmed && isSameDraft(confirmed,snap()) && currentReview()?.language==='zh-CN'
+    : cfg.blockChinese===false;`)
+    .replace("text:s.text,to:cfg.lang,lane:'draft',context:draftContext","text:s.text,to:cfg.lang,lane:'draft',force:cfg.lang==='zh-CN',context:draftContext")
+    .replace('const problem=chineseProblem(out);if(problem)',"const problem=chineseProblem(out);if(problem&&cfg.lang!=='zh-CN')")
+    .replace("cfg.lang!=='ja'&&chineseProblem(out)","cfg.lang!=='ja'&&cfg.lang!=='zh-CN'&&chineseProblem(out)")
+    .replace('请核对输入框中的英文','请核对输入框中的译文')
+    .replace("if(chineseAllowed()||cfg.draft==='off'||state.editing)return false;",`if(cfg.lang==='zh-CN'&&!chineseAllowed()){
+      if(cfg.draft==='off'||state.editing)draftStatus.textContent='请先开启输入翻译并核对中文正文，未发送';
+      else translateDraft();
+      return true;
+    }
+    if(chineseAllowed()||cfg.draft==='off'||state.editing)return false;`);
+ });
 } else if (mode === 'app') {
  const ui = path.join(directory, 'ui') + path.sep;
  const web = path.join(directory, 'patch/contentscript') + path.sep;
@@ -58,7 +75,7 @@ require('./signal-wall-steady.cjs')(ui);
 require('./prepare-video-wallpaper.cjs')(ui);
 require('./prepare-settings-layout.cjs')(ui);
 require('./modal-toast.cjs')(ui);
-require('./overflow-title.cjs')(ui);
+
 require('./global-channel.cjs')(ui);
 require('./prepare-pet-actions.cjs')(ui);
 require('./translator-single-instance.cjs')(path.join(directory, 'patch'));
@@ -96,7 +113,7 @@ require('./input-lock-search.cjs')(path.join(directory, 'patch'));
 require('./rail-layout.cjs')(path.join(directory, 'patch'));
 require('./live-translate-settings.cjs')(path.join(directory, 'patch'));
 require('./draft-hint-dismiss.cjs')(path.join(directory, 'patch'));
-require('./overflow-title.cjs').patch(path.join(directory, 'patch'));
+
 require('./signal-desktop-ui.cjs')(ui);
 require('./shared-replies.cjs')(directory,false);
 require('./whatsapp-repair.cjs')(ui);

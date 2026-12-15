@@ -242,6 +242,7 @@ jobs:
         run: |
           node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject
           node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject
+          node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject --chinese
           node tests/e2e/japanese-send.cjs payload/resources/app/patch/inject
           node tests/e2e/group-translate.cjs payload/resources/app/patch/inject
 

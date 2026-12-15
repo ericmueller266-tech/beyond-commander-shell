@@ -282,7 +282,7 @@ internal static partial class Core
                         {
                             var above = W.GetWindow(old.hwnd, GW_HWNDPREV);
                             // 不借用置顶窗口的层级，也不改变主窗口相对其他程序的位置。
-                            if (above != member.hwnd && (above==0 || ((above==hostHwnd || tabs.Any(x=>x.hwnd==above && x.OwnsWindow)) && (W.ExStyle(above)&WS_EX_TOPMOST)==0)))
+                            if (above != member.hwnd && (above==0 || ((above==hostHwnd || above==desktopPet?.WorkspaceAnchor(hostHwnd) || tabs.Any(x=>x.hwnd==above && x.OwnsWindow)) && (W.ExStyle(above)&WS_EX_TOPMOST)==0)))
                             {
                                 timedNative("z-order " + member.epoch, () => W.SetWindowPos(member.hwnd, above,
                                     0, 0, 0, 0, W.SWP.NOMOVE | W.SWP.NOSIZE | W.SWP.NOACTIVATE |

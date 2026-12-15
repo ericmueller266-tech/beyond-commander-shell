@@ -1,5 +1,5 @@
 // 粤语（香港）：用真的补丁、假的 WhatsApp 聊天页、假的微软翻译
-// 1. 发送语言选粤语：普通话草稿按回车翻成粤语（to=yue），写进输入框
+// 1. 发送语言选粤语：普通话草稿按回车已请求指定翻译通道，写进输入框
 // 2. 再按回车：这条刚翻好、没改过的粤语译文能发出去（发送保护放行）
 // 3. 改了一个字再发：拦下（要重新翻译），不会把改过的汉字直接发出去
 // 4. 普通话原文（还没翻译）按回车：拦下，先翻译
@@ -9,6 +9,9 @@ const { attach, hooks, store } = require('./inject-host.cjs');
 store['gm:translate:chat-tr-all-v3:https://web.whatsapp.com'] = {
   draft: 'edge', reverse: 'off', bubble: 'off', lang: 'yue', btFreeDefaultV4: true, btLaneFixV1: true, btLocalGoneV1: true
 };
+const chinese=process.argv.includes('--chinese');
+if(chinese)Object.assign(store['gm:translate:chat-tr-all-v3:https://web.whatsapp.com'],{lang:'zh-CN',sendMode:'direct'});
+const output=chinese?'你吃饭了吗？明天见':'你食咗飯未呀？聽日見';
 const failures = [];
 const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) failures.push(what); };
 const PAGE = `<!doctype html><meta charset="utf-8"><title>WhatsApp</title>
@@ -24,7 +27,7 @@ const reply = (url, status, body) => ({ status, statusText: '', headers: { 'cont
 const seen = [];
 hooks.fetch = async d => {
   const u = new URL(d.url); seen.push({ host: u.host, search: u.search, body: d.body });
-  if (u.host === 'edge.microsoft.com') return reply(d.url, 200, JSON.stringify([{ translations: [{ text: '你食咗飯未呀？聽日見', to: 'yue' }] }]));
+  if (u.host === 'edge.microsoft.com') return reply(d.url, 200, JSON.stringify([{ translations: [{ text: output, to: chinese?'zh-CN':'yue' }] }]));
   return reply(d.url, 502, 'unreachable');
 };
 (async () => {
@@ -38,17 +41,17 @@ hooks.fetch = async d => {
   const sent = () => page.evaluate(() => window.sent.slice());
 
   await page.goto('https://web.whatsapp.com/'); await page.waitForTimeout(2000);
-  const lang = await page.evaluate(() => [...document.querySelectorAll('select')].map(x => [...x.options].map(o => o.value + ':' + o.text)).flat().filter(t => t.startsWith('yue')));
-  check(lang.includes('yue:粤语（香港）'), '语言列表里有“粤语（香港）”');
+  const lang = await page.evaluate(() => [...document.querySelectorAll('select')].map(x => [...x.options].map(o => o.value + ':' + o.text)).flat());
+  check(lang.includes(chinese?'zh-CN:中文（须翻译核对）':'yue:粤语（香港）'), '目标语言可选');
 
   await page.click('#box'); await page.keyboard.insertText('你吃饭了吗？明天见'); await page.waitForTimeout(300);
   await page.keyboard.press('Enter'); await page.waitForTimeout(3000);
-  check(seen.some(x => x.host === 'edge.microsoft.com' && /to=yue/.test(x.search)), '翻成粤语（to=yue）：' + JSON.stringify(seen[0]?.search));
-  check(await box() === '你食咗飯未呀？聽日見', '粤语译文写进输入框：' + await box());
+  check(seen.some(x => x.host === 'edge.microsoft.com' && (chinese?/to=zh/i:/to=yue/).test(x.search)), '已请求目标通道 '+(chinese?'zh-CN':'yue'));
+  check(await box() === output, '译文写进输入框：' + await box());
   check((await sent()).length === 0, '翻译这一下没有发出去');
 
   await page.click('#box'); await page.keyboard.press('End'); await page.keyboard.press('Enter'); await page.waitForTimeout(800);
-  check(JSON.stringify(await sent()) === JSON.stringify(['你食咗飯未呀？聽日見']), '刚翻好的粤语译文能发出去：' + JSON.stringify(await sent()));
+  check(JSON.stringify(await sent()) === JSON.stringify([output]), '核对后的译文能发出去：' + JSON.stringify(await sent()));
 
   // 发出去后：网页会清空输入框（假页面手动清空），再打一条、翻好、改一个字
   await page.evaluate(() => { document.getElementById('box').textContent = ''; window.sent = []; });

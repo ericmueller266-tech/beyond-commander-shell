@@ -226,7 +226,7 @@ internal static partial class Core
             t.signalRecovering=false;
             if(Current()){
                 if(W.IsIconic(t.hwnd))W.ShowWindowAsync(t.hwnd,W.SW.SHOWNOACTIVATE);
-                t.clipKey="";t.settled=false;
+                t.clipKey="";t.settled=false;t.wantShown=false;
                 layout();
                 W.InvalidateRect(t.hwnd,0,false);
             }else if(t!=activeTab())SdHideBackground(t,activeTab());
@@ -380,6 +380,7 @@ internal static partial class Core
         string js="(async()=>{const E=globalThis.Events;if(!E||typeof E.setThemeSetting!=='function')return 'no-api';let cur='';try{cur=await E.getThemeSetting();}catch{}"+
             "if(cur==='"+want+"')return 'same';await E.setThemeSetting('"+want+"');try{globalThis.reduxActions?.user?.userChanged?.({theme:'"+want+"'});}catch{}return 'set from '+cur;})()";
         List<(int id,bool main)> list;lock(ctxs)list=ctxs.OrderBy(c=>c.main).ToList();
+        p.signalWorlds=list.Select(x=>x.id).Where(id=>id!=p.ctx).Distinct().ToArray();
         foreach(var (id,_) in list){
             if(!SdAlive(key,p))return;
             try{
@@ -415,13 +416,13 @@ internal static partial class Core
                         if(op=="imeState" && p.ctx==ctx){p.composingUntil=J.IsTrue(J.At(m,"data","active"))?Now+15000:0;continue;}
                         if(op is "sdPeek" or "sdCopy" or "sdExport" or "sdAll")
                             Js.Fire(SdTranscript(key,p,ctx,m,op));
-                        else if(op is "hello" or "sharedReplies" or "storage.get" or "storage.set" or "storage.keys" or "storage.bytes" or "storage.remove" or "fetch" or "bubble" or "petTyping" or "listenStart" or "listenStop" or "listenStatus" or "listenCancel" or "listenInstall" or "dataInfo" or "railLayoutAll" or "replyDue")
+                        else if(op is "hello" or "sharedReplies" or "storage.get" or "storage.set" or "storage.keys" or "storage.bytes" or "storage.remove" or "fetch" or "bubble" or "petTyping" or "listenStart" or "listenStop" or "listenStatus" or "listenCancel" or "listenInstall" or "dataInfo" or "railLayoutAll" or "replyDue" or "replyRead" or "sdTyping")
                             Js.Fire(Js.Catch(handlePatchMessage(p,ctx,m),e=>log("desktop bridge",e.GetType().Name)));
                         else Js.Fire(patchReply(p,ctx,J.N0(m,"id"),false,JsonValue.Create("此操作不适用于信号桌面端")));
                     }
                 }
             }catch{}
-            p.ctx=0;p.chat=false;await sleep(300);
+            p.ctx=0;p.chat=false;p.signalWorlds=Array.Empty<int>();await sleep(300);
         }
     }
     static async Task<bool> SdReady(PatchPage p,bool guardOnly=false)
@@ -464,7 +465,12 @@ internal static partial class Core
             if(!tabs.Contains(t)||!t.OwnsWindow||sdLinks.GetValueOrDefault(t.key)!=p)return;
             if(!ok&&misses++==0)SdEnable(t.hwnd,false);
             if(ok&&misses>0){misses=0;SdEnable(t.hwnd,true);}
-            if(ok && !sdChanging.Contains(t.key))await SdMeasureFrame(t,p);
+            if(ok && !sdChanging.Contains(t.key)){
+                await SdMeasureFrame(t,p);
+                if(activeTab()==t && !quitting && !away() && !overlay && !awaitingHostRect && !themeSyncBusy &&
+                   !hostGesture && !sdChanging.Contains(t.key) && t.OwnsWindow && sdLinks.GetValueOrDefault(t.key)==p &&
+                   appLock?.Locked!=true && (t.pendingReveal ? Now-t.pendingRevealAt>1200 : t.clipKey=="sd-hidden" || !W.IsWindowVisible(t.hwnd)))layout();
+            }
             if(ok && t==activeTab() && !sdChanging.Contains(t.key) && !t.signalSyncing && Now>=t.signalSyncAt){
                 t.signalSyncAt=Now+4000;
                 Js.Fire(SdFollowup(t,p));

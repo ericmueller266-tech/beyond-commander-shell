@@ -35,6 +35,13 @@ const UI = path.resolve(process.argv[2]);
     const chip = page.locator('#engines').getByRole('button', { name: /AI 密钥/ });
     await chip.waitFor();
     assert.match(await chip.textContent(), /未填写/);
+    await page.evaluate(()=>{window.__keys=[{id:'test',key:'mock-key'}];window.dispatchEvent(new Event('focus'));});
+    await page.locator('#engines .ai-keys-chip.ok').waitFor();
+    assert.doesNotMatch(await chip.textContent(),/未填写/);
+    await page.evaluate(()=>{window.__keys=[];window.dispatchEvent(new Event('focus'));});
+    await chip.getByText('未填写').waitFor();
+    await page.evaluate(()=>document.querySelector('#home').dispatchEvent(new MouseEvent('mouseover',{bubbles:true})));
+    assert.equal(await page.locator('[data-bt-auto-title]').count(),0);
     const names = await page.locator('#engines > *').allTextContents();
     assert.ok(names.findIndex(t => /AI 密钥/.test(t)) === names.findIndex(t => /电脑排查/.test(t)) - 1, 'AI keys sit right before the computer check');
     // 添加
