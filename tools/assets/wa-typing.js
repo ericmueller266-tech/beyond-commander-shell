@@ -1,7 +1,10 @@
 // Page world. Only an open WhatsApp chat may start a lease. Renewals and
 // pause always use that same Wid, even after navigation to another chat.
 (()=>{
-  if(window!==window.top||location.origin!=='https://web.whatsapp.com'||window.__btWaTypingInstalled)return;
+  if(window!==window.top||location.origin!=='https://web.whatsapp.com')return;
+  // Re-injection must not install two publishers or add globals to the page.
+  if(!document.dispatchEvent(new CustomEvent('bt-wa-typing-probe',{cancelable:true})))return;
+  document.addEventListener('bt-wa-typing-probe',event=>event.preventDefault());
   const leases=new Map();
   function active(){
     let collection;
@@ -46,8 +49,7 @@
       document.dispatchEvent(new CustomEvent('bt-wa-typing-result',{detail:JSON.stringify({token,ok})}));
     }
   });
-  window.addEventListener('pagehide',()=>{
+  window.addEventListener?.('pagehide',()=>{
     for(const [id,lease] of leases)try{Promise.resolve(release(id,lease)).catch(()=>{});}catch{}
   });
-  window.__btWaTypingInstalled=true;
 })();
