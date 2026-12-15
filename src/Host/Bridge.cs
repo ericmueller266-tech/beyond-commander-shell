@@ -128,6 +128,7 @@ internal static class Bridge
     nav: (kind, arg) => call('nav', kind, arg),
     appIcons: () => call('appIcons'),
     updatePick: () => call('updatePick'), updateApply: () => call('updateApply'), updateLast: () => call('updateLast'), updateRollback: () => call('updateRollback'),
+    releaseCheck: () => call('releaseCheck'), releaseDownload: build => call('releaseDownload', String(build)),
     updateNotice: () => call('updateNotice'), signalUpdateRun: () => call('signalUpdateRun'), diagExport: () => call('diagExport'), versionInfo: () => call('versionInfo'), copyText: text => call('copyText', String(text || '')),
     backupNow: () => call('backupNow'), backupList: () => call('backupList'), backupRestore: name => call('backupRestore', name), backupOpen: () => call('backupOpen'),
     win: a => call('win', a), quit: () => call('quit'), setBadge: (d, n) => call('setBadge', d, n),

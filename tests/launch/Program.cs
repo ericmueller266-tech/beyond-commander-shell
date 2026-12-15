@@ -75,6 +75,19 @@ internal static partial class Core
     [STAThread]
     static int Main(string[] args)
     {
+        var asset=new JsonObject{["name"]="BeyondCommander-Setup.exe",["state"]="uploaded",["size"]=123,["browser_download_url"]=InstallerUrl(511)};
+        var release=new JsonObject{["tag_name"]="build-511",["assets"]=new JsonArray(asset),["draft"]=false,["prerelease"]=false};
+        if(PublishedBuild(release)!=511)throw new Exception("official installer not recognized");
+        foreach(var flag in new[]{"draft","prerelease"}){
+            release[flag]=true;
+            if(PublishedBuild(release)!=0)throw new Exception("unpublished build offered");
+            release[flag]=false;
+        }
+        asset["state"]="starter";
+        if(PublishedBuild(release)!=0)throw new Exception("incomplete installer offered");
+        asset["state"]="uploaded";asset["browser_download_url"]=InstallerUrl(510);
+        if(PublishedBuild(release)!=0)throw new Exception("incorrect installer offered");
+        Console.WriteLine("PASS public installer validation");
         if(!Path.IsPathFullyQualified(WindowsDownloads()))throw new Exception("Downloads path missing");
         var resumed=new SdLaunchIntent(1,true,false);
         resumed.Select(2);resumed.Select(4);

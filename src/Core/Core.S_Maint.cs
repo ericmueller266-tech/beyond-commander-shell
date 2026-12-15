@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.Http;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -26,6 +27,43 @@ internal static partial class Core
     }
 
     static UpdatePlan pendingUpdate;
+
+    const string PublicRepo="ericmueller266-tech/beyond-commander-releases";
+    static string InstallerUrl(int build)=>$"https://github.com/{PublicRepo}/releases/download/build-{build}/BeyondCommander-Setup.exe";
+    static int PublishedBuild(JsonNode release)
+    {
+        if(release?["draft"]?.GetValue<bool>()!=false || release["prerelease"]?.GetValue<bool>()!=false)return 0;
+        var tag=J.S(release,"tag_name");
+        if(!Regex.IsMatch(tag??"",@"\Abuild-[1-9][0-9]*\z")||!int.TryParse(tag[6..],out int build))return 0;
+        return J.Items(release["assets"]).Any(a=>J.S(a,"name")=="BeyondCommander-Setup.exe"&&
+            J.S(a,"state")=="uploaded"&&J.N0(a,"size")>0&&J.S(a,"browser_download_url")==InstallerUrl(build))?build:0;
+    }
+    static int offeredBuild;
+    static async Task<object> CheckPublicRelease()
+    {
+        if(!int.TryParse(buildRun(),out int current)||current<=0)return new{error="无法识别当前安装版本。"};
+        try{
+            using var timeout=new CancellationTokenSource(12000);
+            using var request=new HttpRequestMessage(HttpMethod.Get,$"https://api.github.com/repos/{PublicRepo}/releases/latest");
+            request.Headers.UserAgent.ParseAdd("BeyondCommander/67");
+            using var response=await httpNet.SendAsync(request,timeout.Token);
+            if((int)response.StatusCode is 403 or 429)return new{error="GitHub 暂时限制访问，请稍后再试。"};
+            response.EnsureSuccessStatusCode();
+            var latest=PublishedBuild(JsonNode.Parse(await response.Content.ReadAsStringAsync(timeout.Token)));
+            if(latest==0)return new{error="发布页暂时没有完整的正式安装包，请稍后再试。"};
+            offeredBuild=latest>current?latest:0;
+            return new{current,latest};
+        }catch(OperationCanceledException){return new{error="检查更新超时，请稍后重试。"};}
+        catch(Exception e){log("release check",e.GetType().Name);return new{error="无法访问 GitHub 发布页，请检查网络后重试。"};}
+    }
+    static bool OpenPublicInstaller(string value)
+    {
+        if(!int.TryParse(value,out var build)||build<=0||build!=offeredBuild)return false;
+        try{
+            using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(InstallerUrl(build)){UseShellExecute=true});
+            return true;
+        }catch{return false;}
+    }
 
     // JS 的 a.localeCompare(b, 'en', { numeric: true })：数字按大小比，其它按字母
     static int naturalCompare(string a, string b)
@@ -154,6 +192,8 @@ internal static partial class Core
             catch (Exception e) { log("update failed", e.Message); return new { ok = false, error = Friendly.Why(e) }; }
         });
         h("versionInfo", a => versionInfo());
+        h("releaseCheck", _ => CheckPublicRelease());
+        h("releaseDownload", a => OpenPublicInstaller(a.Str(0)));
         h("copyText", a =>
         {
             string text = Js.Slice(a.Str(0), 0, 4000);

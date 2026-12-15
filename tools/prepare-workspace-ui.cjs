@@ -64,6 +64,20 @@ require('./remove-security-ui.cjs')(ui);
 require('./prepare-ai-scan.cjs')(ui);
 require('./prepare-engine-chips.cjs')(ui);
 require('./prepare-ai-keys.cjs')(ui);
+edit(ui+'app.css',s=>s.includes('#releaseBanner')?s:s+`
+.release-actions,#releaseBanner{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#releaseBanner{padding:15px 19px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(115deg,color-mix(in srgb,var(--primary) 8%,var(--surface)),var(--surface));box-shadow:0 6px 22px #17375d0b}
+#releaseBanner .release-info{display:grid;gap:3px;flex:1 1 200px}
+#releaseBanner b{font-size:15px;color:var(--ink)}
+#releaseBanner small{color:var(--ink-2);font-size:12px}
+#releaseBanner .release-icon{font-size:23px;display:grid;place-items:center;width:40px;height:40px;color:var(--primary);background:var(--surface);border:1px solid var(--line);border-radius:13px;margin-right:4px}
+`);
+edit(ui+'app.js',s=>{
+  if(s.includes('function releaseSettingsRow('))return s;
+  const anchor="el('h4', { text: '版本' }),";
+  if(s.split(anchor).length!==2)throw Error('Version section changed');
+  return s.replace(anchor,anchor+' releaseSettingsRow(),')+'\n'+fs.readFileSync(path.join(__dirname,'assets/release-check.js'),'utf8');
+});
 require('./prepare-chrome-shortcut.cjs')(ui);
 require('./prepare-release-window.cjs')(ui);
 require('./prepare-shortcut-icon.cjs')(ui);
