@@ -212,7 +212,7 @@ internal static partial class Core
     static async Task listenEnsurePanel()
     {
         if (await portOpen(7790)) return;
-        startHidden("Signal-web\\start-hidden.vbs");
+        StartSignalPanel();
         for (int i = 0; i < 50; i++) { await sleep(500); if (await portOpen(7790)) return; }
         throw new Exception("本机语音服务没有启动：打开一次信号的账号面板后再试。");
     }

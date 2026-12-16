@@ -608,13 +608,57 @@ internal static partial class Core
         return hyState();
     }
 
-    static bool startHiddenFile(string f)
+    // Preserve the standalone launcher for installations with the old panel layout.
+    internal static ProcessStartInfo PanelStartInfo(string directory)
     {
-        if (!exists(f)) return false;
-        try { Process.Start(new ProcessStartInfo { FileName = "wscript.exe", ArgumentList = { f }, WorkingDirectory = Path.GetDirectoryName(f), UseShellExecute = false, CreateNoWindow = true })?.Dispose(); return true; }
-        catch { return false; }
+        string script = Path.Combine(directory, "SignalPanel.ps1");
+        var start = new ProcessStartInfo(PS_EXE)
+        {
+            WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true
+        };
+        foreach (string argument in psFileArgs(script, new[] { "-STA", "-NoProfile" }))
+            start.ArgumentList.Add(argument);
+        if (Environment.ProcessPath is string exe && Path.GetFileName(exe) == "出海指挥舱.exe")
+            start.Environment["BEYOND_SPEECH_HOST"] = exe;
+        return start;
     }
-    static bool startHidden(string rel) => startHiddenFile(Path.Combine(ROOT, rel));
+
+    static readonly object panelLaunchGate = new();
+    static Process startingPanel;
+    static long panelLaunchTime;
+    static bool StartSignalPanel()
+    {
+        lock (panelLaunchGate)
+        {
+            try
+            {
+                if (startingPanel != null && !startingPanel.HasExited &&
+                    Environment.TickCount64 - panelLaunchTime < 25000) return true;
+                startingPanel?.Dispose();
+                startingPanel = null;
+                string directory = Path.Combine(ROOT, "Signal-web");
+                if (File.Exists(Path.Combine(directory, "SignalPanel.ps1")))
+                {
+                    startingPanel = Process.Start(PanelStartInfo(directory));
+                    panelLaunchTime = Environment.TickCount64;
+                    if (startingPanel != null) return true;
+                }
+            }
+            catch (Exception e) { log("panel start", e.Message); }
+            try
+            {
+                string folder = Path.Combine(ROOT, "Signal-web");
+                string legacy = Path.Combine(folder, "start-hidden.vbs");
+                if (!File.Exists(legacy)) return false;
+                using var launcher = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "wscript.exe"))
+                {
+                    ArgumentList = { legacy }, WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true
+                });
+                return launcher != null;
+            }
+            catch (Exception e) { log("panel fallback", e.Message); return false; }
+        }
+    }
 
     static string adsListError = "";   // R67 C#：读环境列表失败的原因（“添加已有 ADS 环境”里照实说，不再一律说“都加进来了”）
     static async Task loadAdsList()

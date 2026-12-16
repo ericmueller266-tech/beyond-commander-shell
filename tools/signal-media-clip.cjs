@@ -168,6 +168,15 @@ function trimmer(video, limits) {
 module.exports = function signalMediaClip(app) {
   // 转换失败时把 FFmpeg 自己说的原因带出来（以前只有“退出码 4294967274”，看不出哪里不对）
   edit(path.join(app, 'src/transcription-runtime.js'), [
+    ["const script = path.join(stage, 'extract.ps1');",
+     `const native = process.env.BEYOND_SPEECH_HOST;
+        const expected = this.bundledRoot && path.resolve(this.bundledRoot, '../../..', '出海指挥舱.exe');
+        if (native && expected && path.resolve(native).toLowerCase() === expected.toLowerCase() &&
+            await fs.stat(expected).then(s => s.isFile(), () => false)) {
+          await runProcess(expected, ['--extract-speech',archive], {cwd:stage,signal,timeout:240000,onChild:pid=>lock.child(pid)});
+          continue;
+        }
+        const script = path.join(stage, 'extract.ps1');`],
     ["catch (e) { throw new Error((name === 'whisper' ?",
      `catch (e) {
             if (name === 'whisper' && /0xC0000135|0xC000007B/i.test(e.message)) {

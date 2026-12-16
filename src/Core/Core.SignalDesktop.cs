@@ -47,7 +47,7 @@ internal static partial class Core
     static async Task<JsonNode> SdState()
     {
         if(!await portOpen(7790)){
-            startHidden("Signal-web\\start-hidden.vbs");
+            StartSignalPanel();
             for(int i=0;i<18&&!await portOpen(7790);i++)await sleep(600);
         }
         var r=await signalPanelCall("/api/desktop-state");

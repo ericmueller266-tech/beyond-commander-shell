@@ -118,7 +118,7 @@ internal static partial class Core
             translatorSyncDone = true; var r = syncTranslatorSignal();
             if (r != null && r.copied > 0) toast("已把 Signal 网页桥同步到 Beyond Translator（media." + r.mine.bridge + "）。翻译器下次启动时生效", "ok");   // R41
         }
-        if (!engines.signal) startHidden("Signal-web\\start-hidden.vbs");
+        if (!engines.signal) StartSignalPanel();
         Js.Fire(Js.Catch(signalAutoStart(panelWasUp), e => log("signal auto-start failed", e.Message)));   // R40
         Js.Fire(Js.Catch(hyStart(), e => log("hy start", e.Message)));   // R38
         push();

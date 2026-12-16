@@ -60,11 +60,23 @@ async function open(browser, channels, answers) {
         { ok: true, text: '这是一个伪装成 svchost 的程序。' },
       ];
       const { page, errors } = await open(browser, channels, answers);
+      await page.evaluate(() => {
+        const timer = window.setTimeout;
+        window.setTimeout = function(fn, ms, ...args) {
+          if (ms === 0 && typeof fn === 'function' && fn.toString().includes('modalBody')) {
+            window.resumeModalFocus = () => { window.setTimeout = timer; fn(...args); };
+            return 0;
+          }
+          return timer.call(window, fn, ms, ...args);
+        };
+      });
       await page.locator('#engines').getByRole('button', { name: '电脑排查' }).click();
       await page.getByLabel('用哪个 AI').selectOption('k2');
       assert.equal(await page.getByLabel('模型').inputValue(), 'claude-sonnet-4-5');
       await page.getByLabel('模型').fill('claude-opus-4-1');
       await page.getByLabel('补充说明').fill('最近装过一个翻译软件');
+      await page.evaluate(() => window.resumeModalFocus());
+      assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), '补充说明');
       await page.getByRole('button', { name: '开始收集' }).click();
       await page.getByRole('button', { name: '发送给 AI' }).waitFor();
       assert.match(await page.getByLabel('排查报告').inputValue(), /svch0st\.exe/);

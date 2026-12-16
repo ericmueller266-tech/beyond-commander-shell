@@ -108,6 +108,10 @@ module.exports = function prepareAiScan(ui) {
   const app = path.join(ui, 'app.js'), css = path.join(ui, 'app.css');
   let source = fs.readFileSync(app, 'utf8').replace(/\r\n/g, '\n');
   if (source.includes('function scanChip()')) return;
+  // Focus only the current dialog, and only if the user has not already chosen a control.
+  const focus = "modalResolve = r; setTimeout(() => ($('modalBody').querySelector(";
+  if (source.split(focus).length !== 2) throw Error('Modal focus anchor changed');
+  source = source.replace(focus, "modalResolve = r; setTimeout(() => modalResolve === r && !$('modalRoot').contains(document.activeElement) && ($('modalBody').querySelector(");
   const chip = "el('span', { text:signalState(e).label })));";
   const anchor = '// R38：腾讯混元本地翻译模型';
   if (!source.includes(chip) || source.split(chip).length !== 2) throw Error('Home engine row changed shape; update tools/prepare-ai-scan.cjs');

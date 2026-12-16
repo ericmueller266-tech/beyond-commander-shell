@@ -26,15 +26,8 @@ async function until(page, fn, timeout = 8000) {
     });
     await page.goto('file://' + path.join(UI, 'index.html'));
     await page.evaluate(() => document.querySelector('.splash')?.remove());
-    // 在页面里录一段 2 秒的 WebM 当测试视频
-    const bytes = await page.evaluate(async () => {
-      const c = document.createElement('canvas'); c.width = 320; c.height = 180; const g = c.getContext('2d');
-      const rec = new MediaRecorder(c.captureStream(15), { mimeType: 'video/webm' }); const parts = [];
-      rec.ondataavailable = e => parts.push(e.data); rec.start();
-      for (let i = 0; i < 30; i++) { g.fillStyle = `hsl(${i * 12},80%,50%)`; g.fillRect(0, 0, 320, 180); await new Promise(r => setTimeout(r, 66)); }
-      rec.stop(); await new Promise(r => rec.onstop = r);
-      return [...new Uint8Array(await new Blob(parts).arrayBuffer())];
-    });
+    // Two seconds of changing colour, VP8 at 15 fps. Headless captureStream sometimes produced only a WebM header.
+    const bytes = require('node:fs').readFileSync(path.join(__dirname,'../fixtures/wall.webm'));
     const edit = page.evaluate(() => CommanderAppearance.edit()).catch(() => {});
     const input = page.locator('#modalRoot input[type=file][accept*="video/mp4"]');
     await input.setInputFiles({ name: 'wave.webm', mimeType: 'video/webm', buffer: Buffer.from(bytes) });

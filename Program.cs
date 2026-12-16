@@ -5,6 +5,8 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if (args is ["--extract-speech", var component])
+            return SpeechArchive.Extract(Environment.CurrentDirectory, component);
         // 守护小进程（同一个 exe 带 --guard 启动）：只跑全局钩子、守着浏览器窗口，不开界面，见 Guard.cs
         if (args.Length > 0 && args[0] == "--guard") return Guard.Run(args);
 

@@ -6,7 +6,7 @@ namespace BeyondShell;
 // 谷歌分身的桌面快捷方式：直接用电脑上的 Chrome 打开这个分身文件夹（--user-data-dir），不经过指挥舱。
 // 卸载指挥舱时选了保留资料，分身文件夹还在，快捷方式照样能用。
 // 用 IShellLinkW 写：路径、名称里有中文也不会乱码（WScript.Shell 在英文系统上会把中文路径写坏）。
-internal static class DesktopShortcut
+internal static partial class DesktopShortcut
 {
     public const string Suffix = " - 谷歌分身.lnk";
 
