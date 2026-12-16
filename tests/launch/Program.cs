@@ -87,6 +87,19 @@ internal static partial class Core
     }
     static void CheckTranscriptZip()
     {
+        var shortFile=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".zip");
+        try{
+            var sample=Enumerable.Range(0,4000).Select(i=>(JsonNode)new JsonObject{["text"]="id-"+i}).ToArray();
+            SdZip(shortFile,sample,"chars:50000","short");
+            using var archive=ZipFile.OpenRead(shortFile);
+            var chunks=archive.Entries.Select(entry=>{
+                using var input=new StreamReader(entry.Open());
+                var all=input.ReadToEnd();
+                if(all.Length>50000)throw new Exception("short volume exceeded limit");
+                return all.Split("\r\n\r\n",2)[1];
+            });
+            if(string.Join("\r\n\r\n",chunks)!=string.Join("\r\n\r\n",sample.Select(SdLine)))throw new Exception("short message mismatch");
+        }finally{File.Delete(shortFile);}
         var dates=new[]{new DateTime(2026,1,31,12,0,0),new DateTime(2026,2,1,12,0,0),new DateTime(2026,2,2,12,0,0)};
         var rows=dates.Select((day,i)=>(JsonNode)new JsonObject{
             ["text"]="message-"+i+(i==1?new string('界',200010):""),
@@ -168,6 +181,11 @@ internal static partial class Core
 
     static async Task CheckStorageReceipts()
     {
+        var both=PatchStore.MergeHan(PatchStore.MergeHan(null,"a.test",true),"b.test",true);
+        var first=PatchStore.MergeHan(both,"a.test",false);
+        if(!J.IsTrue(first["b.test"])||!J.IsTrue(both["a.test"])||PatchStore.MergeHan(first,"b.test",false).Count!=0)
+            throw new Exception("cross-site setting overwrite");
+        if(!J.IsTrue(PatchStore.MergeHan(null,"",true)[""]))throw new Exception("desktop host missing");
         var previous=Js.UiSched;
         Js.UiSched=TaskScheduler.Default;
         const string key="receipt-fixture";

@@ -6,15 +6,22 @@ function translatedOpener(out,src) {
     if (!match) return false;
     const subject = ({我:'i',我们:'we',你:'you',你们:'you',他:'he',她:'she',他们:'they',她们:'they'})[match[1]];
     const lead = /^(?:of course|certainly|absolutely|sure)[,，\s]+(i|we|you|he|she|they)\b/i.exec(out);
-    return !!lead && lead[1].toLowerCase()===subject &&
-        !/\b(?:i|we)(?:['’]d|['’]m|['’]re| can| will| would| am| are)?\s*(?:be )?(?:happy to |glad to )?(?:help|translate|assist|provide)\b|\b(?:here(?:['’]s| is)|the translation|as an ai)\b/i.test(out);
+    if(!lead||lead[1].toLowerCase()!==subject)return false;
+    if(/\b(?:help|assist)\b/i.test(out)&&!/帮|协助|援助/.test(src))return false;
+    if(/\btranslat(?:e|ion)\b/i.test(out)&&!/翻译|译文/.test(src))return false;
+    return !/\bprovide\b/i.test(out)||/提供/.test(src);
+}
+function modelPreface(out,src){
+    return (/\bhere(?:['’]s| is| are)\s+(?:(?:the|your|a)\s+)?(?:english\s+)?translations?\b/i.test(out)&&!/翻译|译文|translation/i.test(src))||
+        (/\bas an ai\b/i.test(out)&&!/作为.{0,4}(?:AI|人工智能)|as an ai/i.test(src));
 }
 function guard(text,signal) {
     const start='function looksLikeAnswer(';
     const before=signal?'ANSWER_OPENERS.test(o)&&!SOURCE_OPENERS.test(src)':'ANSWER_OPENERS.test(out) && !SOURCE_OPENERS.test(src)';
     if(text.split(before).length!==2 || text.split(start).length!==2)throw Error('answer guard changed');
-    return text.replace(signal?'export '+start:start,()=>translatedOpener.toString()+'\n'+(signal?'export ':'')+start)
-        .replace(before,before+' && !translatedOpener('+(signal?'o':'out')+',src)');
+    const result=signal?'o':'out';
+    return text.replace(signal?'export '+start:start,()=>translatedOpener.toString()+'\n'+modelPreface.toString()+'\n'+(signal?'export ':'')+start)
+        .replace(before,'modelPreface('+result+',src) || ('+before+' && !translatedOpener('+result+',src))');
 }
 function signalService(text) {
     const anchor='const e=new Error(\'AI 两次都没有按翻译回答';

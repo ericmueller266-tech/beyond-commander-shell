@@ -90,32 +90,38 @@ const HELPERS = MARK + `
     return out;
   }
   // ===== 数字、金额、日期、网址、邮箱：翻完核对 =====
-  const RE_LINK = /\\bhttps?:\\/\\/[^\\s<>"'）)]+|\\bwww\\.[^\\s<>"'）)]+|[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+/gi;
-  function protectedTokens(text) {
-    const src = String(text || "").normalize("NFKC");
-    const links = src.match(RE_LINK) || [];
-    const rest = src.replace(RE_LINK, " ");
-    const numbers = (rest.match(/[^\\s\\u3400-\\u9fff，。！？；：、（）]*\\d[^\\s\\u3400-\\u9fff，。！？；：、（）]*/g) || [])
-      .map((t) => t.replace(/^[.,!?;:()"'\\[\\]]+|[.,!?;:()"'\\[\\]]+$/g, ""))
-      .filter(Boolean);
-    return [...new Set([...links, ...numbers])];
-  }
-  // 千位分隔符去掉后的数字串：1,500 / 1.500 / 1 500 都算 1500
-  const digitRuns = (t) => (String(t).replace(/(\\d)[,.' ](?=\\d{3}(?!\\d))/g, "$1").match(/\\d+/g) || []);
-  // 译文里少了哪些（宽松：网址邮箱要原样；数字只看两位以上、或带着符号的数字有没有出现）
-  function missingTokens(text, translated) {
-    const out = String(translated || "").normalize("NFKC");
-    // Compare whole addresses, preserving case-sensitive paths and query values.
-    const address = value => value.replace(/[.,!?;:，。！？；：、]+$/, "").replace(/\\/$/, "")
-      .replace(/^(?:https?:\\/\\/|www\\.)[^/?#]+/i, host => host.toLowerCase())
-      .replace(/^([^/:?#@]+)@([^/]+)$/, (_,user,domain) => user+"@"+domain.toLowerCase());
-    const links = new Set((out.match(RE_LINK) || []).map(address));
-    const outDigits = new Set(digitRuns(out.replace(RE_LINK, " ")));
-    return protectedTokens(text).filter((tok) => {
-      if (/^(?:https?:|www\\.)|@/i.test(tok)) return !links.has(address(tok));
-      const symbol = /[$€£¥%:/.]/.test(tok);
-      return digitRuns(tok).some((run) => (run.length >= 2 || symbol) && !outDigits.has(run));
+
+  const RE_LINK = /\\bhttps?:\\/\\/[^\\s<>"'）)，。！？；、]+|\\bwww\\.[^\\s<>"'）)，。！？；、]+|[\\w.+-]+@[\\w-]+(?:\\.[\\w-]+)+/gi;
+  function tokenList(text) {
+    const src=String(text||"").replace(/[，。！？；、]/g," ").normalize("NFKC");
+    const list=[];
+    const rest=src.replace(RE_LINK,t=>{
+      const raw=t.replace(/[.,!?;:，。！？；：、]+$/,"");
+      const key=raw.replace(/\\/$/,"").replace(/^(?:https?:\\/\\/|www\\.)[^/?#]+/i,h=>h.toLowerCase())
+        .replace(/^([^/:?#@]+)@([^/]+)$/,(_,user,domain)=>user+"@"+domain.toLowerCase());
+      list.push({raw,key:"url:"+key,required:true});
+      return " ";
     });
+    const numbers=/[$€£¥]?[+-]?\\d+(?:[,.' ]\\d{3}(?!\\d))*(?:[.,]\\d+|(?:[/:年月-]\\d+){1,2}日?)?(?:[ ]?%)?/g;
+    for(const [raw] of rest.matchAll(numbers)){
+      const key=raw.replace(/^[$€£¥]/,"").replace(/(\\d)[,.' ](?=\\d{3}(?!\\d))/g,"$1")
+        .replace(/(\\d),(\\d)/,"$1.$2").replace(/[年月-](?=\\d)/g,(s,i)=>i?"/":s)
+        .replace(/日$/,"").replace(/ %$/,"%").replace(/\\.0+(?=%?$)/,"");
+      list.push({raw,key:"num:"+key,required:/\\d{2}|[$€£¥%:/.,+-]/.test(raw)});
+    }
+    return list;
+  }
+  function protectedTokens(text){return tokenList(text).map(t=>t.raw);}
+  function missingTokens(text,translated){
+    const counts=new Map();
+    for(const {key} of tokenList(translated))counts.set(key,(counts.get(key)||0)+1);
+    const missing=[];
+    for(const {raw,key,required} of tokenList(text)){
+      if(!required)continue;
+      const n=counts.get(key)||0;
+      if(n)counts.set(key,n-1);else missing.push(raw);
+    }
+    return missing;
   }
 /* /BT_LOCAL_ACCURACY_V1 */
 `;

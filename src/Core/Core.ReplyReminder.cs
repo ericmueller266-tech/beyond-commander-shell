@@ -16,6 +16,17 @@ internal static partial class Core
         readonly NotifyIcon icon;
         readonly System.Windows.Forms.Timer watch = new(){Interval=700};
         static readonly List<ReplyCard> open=new();
+        static readonly List<(PatchPage page,int ctx,Tab tab,string id,string name)> waiting=new();
+        static void Drain()
+        {
+            while(!quitting && open.Count<20 && waiting.Count>0){
+                var item=waiting[0];waiting.RemoveAt(0);
+                if(!Live(item.page,item.ctx,item.tab))continue;
+                var card=new ReplyCard(item.page,item.tab,item.id,item.name);
+                open.Add(card);Stack();card.watch.Start();
+                if(appLock?.Locked!=true)card.Reveal();
+            }
+        }
         public readonly PatchPage Page;
         readonly int context;
         readonly Tab tab;
@@ -23,13 +34,13 @@ internal static partial class Core
         bool opening;
         public static void Update(PatchPage page,Tab tab,string token,string name,bool read)
         {
+            waiting.RemoveAll(x=>!Live(x.page,x.ctx,x.tab) || (read && x.page==page && x.ctx==page.ctx && x.id==token));
             foreach(var expired in open.Where(x=>!x.Live()).ToList())expired.Dispose();
             var old=open.FirstOrDefault(x=>x.Page==page && x.context==page.ctx && x.token==token);
             if(read){old?.Dispose();return;}
-            if(old!=null || open.Count>=20)return;
-            var card=new ReplyCard(page,tab,token,name);
-            open.Add(card);Stack();card.watch.Start();
-            if(appLock?.Locked!=true)card.Reveal();
+            if(old!=null || waiting.Any(x=>x.page==page && x.ctx==page.ctx && x.id==token))return;
+            waiting.Add((page,page.ctx,tab,token,name));
+            Drain();
         }
         void Reveal()
         {
@@ -46,7 +57,8 @@ internal static partial class Core
                 y-=card.Height+10;
             }
         }
-        bool Live()=>!quitting && tabs.Contains(tab) && Page.ctx==context && !Page.cdp.Closed &&
+        bool Live()=>Live(Page,context,tab);
+        static bool Live(PatchPage Page,int context,Tab tab)=>!quitting && tabs.Contains(tab) && Page.ctx==context && !Page.cdp.Closed &&
             (sdLinks.GetValueOrDefault(tab.key)==Page || sessionAlive(Page));
         ReplyCard(PatchPage page,Tab t,string id,string who)
         {
@@ -112,7 +124,7 @@ internal static partial class Core
         }
         protected override void Dispose(bool disposing)
         {
-            if(disposing && open.Remove(this)){watch.Dispose();icon.Dispose();Stack();}
+            if(disposing && open.Remove(this)){watch.Dispose();icon.Dispose();Stack();Drain();}
             base.Dispose(disposing);
         }
     }

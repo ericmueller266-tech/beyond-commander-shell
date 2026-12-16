@@ -286,12 +286,12 @@ internal static partial class Core
                             if (itemKey.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal))
                                 items[itemKey] = AiKeys.Strip(incoming, J.Get(envStore.Get(false, new[] { itemKey }), itemKey))?.DeepClone();
                         if(page.ctx!=ctx||page.cdp.Closed)throw new Exception("页面已切换，请重新操作。");
-                        var changed=envStore.Set(items);
-                        if(items.ContainsKey("bt:hanMode:v1")){
-                            var receipt=DeliverSettings(key,changed,true);
-                            var saved=envStore.ConfirmSaved();
-                            if(!await saved||!await receipt)throw new Exception("中文保护设置未完全同步，请重试。");
-                        }else broadcastStorage(key,changed);
+                        if(items.ContainsKey(PatchStore.HanKey)){
+                            var host=J.Str(d,"hanHost");
+                            if(host==null||items.Count!=1||items[PatchStore.HanKey] is not JsonObject modes)throw new IOException("请重新载入补丁。");
+                            await envStore.SetHan(host,J.IsTrue(modes[host]),()=>page.ctx==ctx&&!page.cdp.Closed&&!quitting,
+                                changes=>DeliverSettings(key,changes,true));
+                        }else broadcastStorage(key,envStore.Set(items));
                         break;
                     }
                 case "railLayoutAll":

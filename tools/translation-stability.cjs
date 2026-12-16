@@ -48,6 +48,10 @@ function applyStability(source) {
     swap('if (cache.size > 500) cache.delete(cache.keys().next().value);','');
     swap('key: taskKey, cacheKey, text, to, laneName, which, provider,',
         'key: taskKey, cacheKey, version: configRev, text, to, laneName, which, provider,');
+    // A response already in flight may return after a channel or conversation switch.
+    swap('function finish(task, error, out) {', 'function finish(task, error, out) {\n        if(task.version!==configRev)error=Error("已取消");');
+    swap("if (error.message === '已取消') metrics.delete(task.which + ':' + task.provider);",
+        "if (error.message === '已取消') { if(task.version===configRev)metrics.delete(task.which + ':' + task.provider); }");
     swap('if (!task.lostContext&&!task.trail?.length&&typeof out===',
         'if (task.version===configRev&&!task.lostContext&&!task.trail?.length&&typeof out===');
     // If credentials or preferences change, do not launch a queued request with stale options.
@@ -125,7 +129,10 @@ function runtimeStability(source){
       if(signal.aborted)abort();else signal.addEventListener('abort',abort,{once:true});
     })]) : call);
   } finally { if(abort)signal.removeEventListener('abort',abort); }`+source.slice(end+8);
-    return updated.replace("if (type === 'storage') fire(data || {}, 'local');","if (type === 'storage') return fire(data || {}, 'local');")
+    const write="host('storage.set', { items: clone(items) || {} })";
+    if(updated.split(write).length!==2)throw Error('runtime storage adapter changed');
+    return updated.replace(write,"host('storage.set', { items: clone(items) || {}, hanHost:globalThis.location?.host ?? '' })")
+        .replace("if (type === 'storage') fire(data || {}, 'local');","if (type === 'storage') return fire(data || {}, 'local');")
         .replace('function fire(changes, area) {','function fire(changes, area) { let ok=true;')
         .replace("console.error('[bt] storage listener', e); } }","ok=false;console.error('[bt] storage listener', e); } } return ok;");
 }

@@ -35,7 +35,31 @@ test('browser accepts translated affirmation only for the matching speaker',()=>
     const source='我当然是想在这里长期发展。不得不说，这里有很多机会。';
     assert.equal(check('Of course I want to stay here long term. There are many opportunities here.',source),false);
     assert.equal(check('Of course I can help you translate this.',source),true);
+    assert.equal(check('Of course I am happy to help.','我当然愿意帮忙。'),false);
+    assert.equal(check('Of course I know. Here is my home.','我当然知道。这里是我的家。'),false);
+    assert.equal(check('Of course, here is the translation: I like you.','当然喜欢你。'),true);
     assert.equal(check('Of course I want to stay here.','你当然是想留在这里。'),true);
+});
+test('late results release their slot without changing newer translations or metrics',()=>{
+    const body=extract(web,'function finish(task, error, out)','function drain()');
+    const sched={active:1,background:1},tasks=new Map(),metrics=new Map([['bubble:x','running']]);
+    let rejected,drains=0;
+    const finish=vm.runInNewContext(body+'\nfinish',{configRev:2,tasks,sched,metrics,recordDelivery(){},clearTimeout,drain(){drains++}});
+    const task={key:'one',version:1,started:true,priority:2,which:'bubble',provider:'x',clients:new Set([{reject:e=>rejected=e.message}])};
+    tasks.set(task.key,task);finish(task,null,'old');finish(task,null,'old');
+    assert.equal(rejected,'已取消');assert.equal(metrics.get('bubble:x'),'running');
+    assert.deepEqual(sched,{active:0,background:0});assert.equal(drains,1);assert.equal(tasks.size,0);
+});
+test('failed page refresh cannot acknowledge the same settings without retrying',()=>{
+    let listener,attempts=0;
+    const ctx={chrome:{storage:{onChanged:{addListener:f=>listener=f}}},__k:x=>x,KEY:'key',
+        cfg:{lang:'en'},savedCfg:{lang:'en'},configRev:0,structuredClone,console:{warn(){}},
+        invalidate(){},cache:{clear(){}},applyWebSessionPreferences(){},refreshWebSessionControls(){},
+        applyAppearanceAll(){if(++attempts===1)throw Error('not ready')}};
+    vm.runInNewContext(extract(web,'const LIVE_FIELDS=','async function saveCfg('),ctx);
+    const update=()=>listener({key:{newValue:{lang:'ja'}}},'local');
+    assert.throws(update,/not ready/);assert.equal(ctx.savedCfg.lang,'en');
+    update();update();assert.equal(attempts,2);assert.equal(ctx.savedCfg.lang,'ja');
 });
 test('a new edit or IME composition during an asynchronous paste prevents retry',async()=>{
     const body=extract(web,'async function forceSetText(el, text)', 'let addressField=');

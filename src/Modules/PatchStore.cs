@@ -87,11 +87,47 @@ internal sealed class PatchStore
         return JsonNode.Parse(SecureFile.ReadText(f, out plain)) as JsonObject ?? throw new IOException("不是有效的补丁数据");
     }
 
+    internal const string HanKey = "bt:hanMode:v1";
+    readonly SemaphoreSlim hanLock = new(1,1);
+    JsonObject stagedHan;
+    internal static JsonObject MergeHan(JsonObject previous,string host,bool enable)
+    {
+        var next=previous?.DeepClone() as JsonObject ?? new JsonObject();
+        if(enable)next[host]=true;else next.Remove(host);
+        return next;
+    }
+    internal async Task SetHan(string host,bool enable,Func<bool> current,Func<JsonObject,Task<bool>> deliver)
+    {
+        if(host==null||!await hanLock.WaitAsync(TimeSpan.FromSeconds(8)))throw new IOException("中文保护设置繁忙，请重试。");
+        try{
+            if(!current()||!all.TryGetValue(key,out var live)||live!=this)throw new IOException("页面已切换，请重试。");
+            var previous=data[HanKey] as JsonObject;
+            var requested=MergeHan(previous,host,enable);
+            // Readers keep the committed value while the encrypted snapshot is in flight.
+            stagedHan=MergeHan(previous,host,false);
+            try{
+                var changes=Set(new JsonObject{[HanKey]=requested});
+                if(!await ConfirmSaved()||!current())throw new IOException("中文保护未保存，请重试。");
+                stagedHan=null;
+                if(!await deliver(changes))throw new IOException("中文保护未完全同步，请重试。");
+            }catch{
+                if(all.TryGetValue(key,out live)&&live==this){
+                    var safe=Set(new JsonObject{[HanKey]=MergeHan(previous,host,false)});
+                    stagedHan=null;
+                    var saved=ConfirmSaved();
+                    await deliver(safe);
+                    await saved;
+                }
+                throw;
+            }finally{stagedHan=null;}
+        }finally{hanLock.Release();}
+    }
+
     public JsonObject Get(bool allKeys, IEnumerable<string> keys)
     {
         var o = new JsonObject();
         foreach (var k in allKeys ? data.Select(p => p.Key).ToList() : keys)
-            if (k != null && data.TryGetPropertyValue(k, out var v) && !o.ContainsKey(k)) o[k] = v?.DeepClone();
+            if (k != null && data.TryGetPropertyValue(k, out var v) && !o.ContainsKey(k)) o[k] = (k==HanKey && stagedHan!=null ? stagedHan : v)?.DeepClone();
         return o;
     }
     public List<string> Keys() => data.Select(p => p.Key).ToList();

@@ -48,6 +48,12 @@ test('missing numbers and links are caught', () => {
   assert.deepEqual(C.missingTokens('2 people', '两个人'), []);
   assert.deepEqual(C.missingTokens('Price $150', '价格 1500 美元'), ['$150']);
   assert.deepEqual(C.missingTokens('Discount 5%', '优惠 15%'), ['5%']);
+  assert.deepEqual(C.missingTokens('5%', '5'), ['5%']);
+  assert.deepEqual(C.missingTokens('$15.99', '$99.15'), ['$15.99']);
+  assert.deepEqual(C.missingTokens('12/10', '10/12'), ['12/10']);
+  assert.deepEqual(C.missingTokens('$150 and $150', '只有 150'), ['$150']);
+  assert.deepEqual(C.missingTokens('$1 500', '1500'), []);
+  assert.deepEqual(C.missingTokens('See https://a.com/x', '见 https://a.com/x，谢谢'), []);
   assert.deepEqual(C.missingTokens('See https://a.com/x', '见 https://a.com/xyz'), ['https://a.com/x']);
   assert.deepEqual(C.missingTokens('See https://A.com/X', '见 https://a.com/X。'), []);
   assert.deepEqual(C.missingTokens('See https://a.com/X', '见 https://a.com/x'), ['https://a.com/X']);

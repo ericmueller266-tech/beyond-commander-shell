@@ -47,10 +47,11 @@ internal static partial class Core
             if(part.Count==0)return;
             var entry=archive.CreateEntry($"Signal-{++index:D4}{key}.txt",CompressionLevel.Fastest);
             using var writer=new StreamWriter(entry.Open(),Encoding.UTF8);
-            writer.Write($"Signal · {scope} · 第 {index} 卷 · {part.Count} 条（不含附件内容）\r\n\r\n");
+            writer.Write(Header(index,part.Count));
             writer.Write(string.Join("\r\n\r\n",part));
             part.Clear();size=0;
         }
+        string Header(int volume,int count)=>$"Signal · {scope} · 第 {volume} 卷 · {count} 条（不含附件内容）\r\n\r\n";
         foreach(var row in rows){
             var line=SdLine(row);
             string next="";
@@ -65,8 +66,9 @@ internal static partial class Core
                     };
                 }
             }
-            if(part.Count>0&&(next!=key||limit>0&&size+line.Length>limit))Flush();
-            key=next;part.Add(line);size+=line.Length;
+            if(part.Count>0&&(next!=key||limit>0&&size+4L+line.Length+Header(index+1,part.Count+1).Length>limit))Flush();
+            size+=line.Length+(part.Count>0?4:0);
+            key=next;part.Add(line);
         }
         Flush();
     }
