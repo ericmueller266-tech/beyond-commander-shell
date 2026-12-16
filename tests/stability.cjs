@@ -40,6 +40,17 @@ test('browser accepts translated affirmation only for the matching speaker',()=>
     assert.equal(check('Of course, here is the translation: I like you.','当然喜欢你。'),true);
     assert.equal(check('Of course I want to stay here.','你当然是想留在这里。'),true);
 });
+test('same text in a reused message node cannot keep a translation from another message',()=>{
+    const body=extract(web,'function bubbleAnchor(el)','function translateBubble(el');
+    let scope='room',mid='1';
+    const el={closest:q=>q.startsWith('[data-message-id]')?{getAttribute:()=>mid}:null};
+    const api=vm.runInNewContext(body+';({sameBubble,bubbleAnchor})',{webChatKey:()=>scope});
+    const r={...api.bubbleAnchor(el),row:{isConnected:true,previousElementSibling:el}};
+    assert.ok(api.sameBubble(el,r));mid='2';assert.ok(!api.sameBubble(el,r));
+    mid='1';scope='next';assert.ok(!api.sameBubble(el,r));scope='room';
+    r.row.previousElementSibling={};assert.ok(!api.sameBubble(el,r));
+    r.inside=true;r.row.parentElement=el;assert.ok(api.sameBubble(el,r));
+});
 test('late results release their slot without changing newer translations or metrics',()=>{
     const body=extract(web,'function finish(task, error, out)','function drain()');
     const sched={active:1,background:1},tasks=new Map(),metrics=new Map([['bubble:x','running']]);

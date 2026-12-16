@@ -209,6 +209,10 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await unreadRow.locator('div').evaluate(n=>n.textContent='12');
  await peek.waitFor({state:'detached'});
  await page.mouse.move(450,200);
+ hooks.sdPeek=async()=>[{line:'temporary',expires:Date.now()+1200}];
+ await unreadRow.hover();await peek.filter({hasText:'temporary'}).waitFor();
+ await peek.hover();await peek.waitFor({state:'detached',timeout:4000});
+ await page.mouse.move(450,200);
  hooks.sdPeek=async()=>{await new Promise(r=>setTimeout(r,550));return [{line:'stale reply'}];};
  await unreadRow.hover();await peek.waitFor();assert.equal(await peek.textContent(),'12');
  await page.mouse.move(450,200);await page.waitForTimeout(750);

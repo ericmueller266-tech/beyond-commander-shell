@@ -53,12 +53,54 @@ function applyStability(source) {
     swap("if (error.message === '已取消') metrics.delete(task.which + ':' + task.provider);",
         "if (error.message === '已取消') { if(task.version===configRev)metrics.delete(task.which + ':' + task.provider); }");
     swap('if (!task.lostContext&&!task.trail?.length&&typeof out===',
-        'if (task.version===configRev&&!task.lostContext&&!task.trail?.length&&typeof out===');
+        "if (task.version===configRev&&!task.lostContext&&!task.trail?.length&&!(task.which==='bubble'&&task.to==='zh-CN'&&out===task.text)&&typeof out===");
     // If credentials or preferences change, do not launch a queued request with stale options.
     swap('function startRequest(t) {', `function startRequest(t) {
         if (t.done) return;
         if (t.version !== configRev) return queueMicrotask(() => finish(t, Error('已取消')));`);
     swap('hyRun(t, release => {', "hyRun(t, release => {\n            if (t.version !== configRev) { release(); return queueMicrotask(() => finish(t, Error('已取消'))); }");
+    // A virtual list can reuse the same element for a different message with identical text.
+    const anchorStart=source.indexOf("        const scope=webChatKey(),owner=el.closest(");
+    const anchorEnd=source.indexOf("        const threadRoute=",anchorStart);
+    if(anchorStart<0||anchorEnd<anchorStart)throw Error('bubble anchor changed');
+    const anchor=source.slice(anchorStart,anchorEnd);
+    swap(anchor,'');
+    swap('function watchSentEcho(el, sentText) {',`function watchSentEcho(el, sentText) {
+        const chatAtSend=epoch,markAtSend=stamp(el),settingsAtSend=configRev;`);
+    swap('if (!el.isConnected || typed || Date.now() - started > 4000)', 'if (!el.isConnected || typed || el!==editor || epoch!==chatAtSend || configRev!==settingsAtSend || stamp(el)!==markAtSend || Date.now() - started > 4000)');
+    swap('const cached = !force && getCachedBubble(src, to,contextMessages);', String.raw`const unchangedEnglish = value => value && to==='zh-CN' && value.trim()===src.trim() &&
+            !/[\u3400-\u9fff]/.test(src) && (src.replace(/(?:https?:\/\/|www\.)\S+|\S+@\S+|\b\S+\.\w{2,}\b/gi,'').match(/\b[a-zA-Z]{2,}\b/g)||[]).length>=2;
+        const candidate = !force && getCachedBubble(src, to,contextMessages);
+        const cached = unchangedEnglish(candidate) && !correctionFor(cfg.workbench,{scope,lane:'bubble',to,source:src,variant:memoryVariant}) ? null : candidate;`);
+    swap('if(saved.text&&!TC.dialogueEcho(saved.text,src))','if(saved.text&&!unchangedEnglish(saved.text)&&!TC.dialogueEcho(saved.text,src))');
+    swap('const out=await activeJob.promise;',`let out=await activeJob.promise;
+                if(unchangedEnglish(out) && cfg.bubble==='hymt' && !cancelled && sig===configRev && scope===webChatKey()){
+                    activeJob=request(src,to,'bubble',true,[],null,{author:incoming?'them':'me',strict:true});
+                    out=await activeJob.promise;
+                }
+                if(unchangedEnglish(out))throw Error('通道返回了原文，可能包含专名或缩写，请刷新或修正译文');`);
+    swap('function translateBubble(el, force = false) {',`function bubbleAnchor(el) {
+${anchor}
+        return {scope,mid,time};
+    }
+    function sameBubble(el,r,a=bubbleAnchor(el)){
+        if(!r||!r.row.isConnected||a.scope!==r.scope||a.mid!==r.mid||(!a.mid&&a.time!==r.time))return false;
+        return r.inside ? r.row.parentElement===el : r.row.previousElementSibling===el;
+    }
+    function translateBubble(el, force = false) {`);
+    swap('const previous = records.get(el);',`const identity=bubbleAnchor(el);
+        const {scope,mid,time}=identity;
+        let previous = records.get(el);
+        if(previous&&!sameBubble(el,previous,identity)){
+            previous.job?.cancel();previous.row.remove();records.delete(el);previous=null;
+        }`);
+    swap('const record = { stableMessage:anchored,','const record = { scope,mid,time,inside:row.parentElement===el,stableMessage:anchored,');
+    swap('records.get(el) === record && original(el) === src && sig === configRev;', 'records.get(el) === record && original(el) === src && sig === configRev && sameBubble(el,record);');
+    swap('if (!job.lostContext && sig === configRev && !correctionFor(cfg.workbench,{scope:webChatKey(),', 'if (!job.lostContext && sig === configRev && scope===webChatKey() && !correctionFor(cfg.workbench,{scope,');
+    swap('r && r.ready && r.src === txt && typeof r.output', 'r && r.ready && r.src === txt && sameBubble(el,r) && typeof r.output');
+    swap('!r.row.isConnected || src !== r.src || r.sig !== configRev','!r.row.isConnected || src !== r.src || r.sig !== configRev || !sameBubble(el,r)');
+    swap('if (same(el, target)) return true;\n        }\n', 'if (same(el, target)) return verifyWritten(el,target,check);\n        }\n');
+    swap('check(); return same(el, target);','check(); return same(el,target) && verifyWritten(el,target,check);');
     swap('let ownsFocus = false;', `let ownsFocus = false;
         const initialDraft = value(el);
         const checkRetry = () => {

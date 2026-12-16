@@ -33,7 +33,7 @@ test('context for the draft carries the bubble translation of their messages', (
   const them = { id: 'them', isConnected: true }, me = { id: 'me', isConnected: true }, input = { id: 'input', matches: () => true, isContentEditable: true };
   const texts = new Map([[them, 'Me ha vuelto a dejar plantado'], [me, 'No pasa nada']]);
   const records = new Map([[them, { ready: true, src: 'Me ha vuelto a dejar plantado', output: '他又放我鸽子了' }]]);
-  const sandbox = { records, cfg: { context: 4 }, messageList: () => [them, me], original: el => texts.get(el) || '', isIncoming: el => el === them, contextExcerpt: (t, n) => String(t).slice(0, n) };
+  const sandbox = { records, sameBubble:(el,r)=>records.get(el)===r, cfg: { context: 4 }, messageList: () => [them, me], original: el => texts.get(el) || '', isIncoming: el => el === them, contextExcerpt: (t, n) => String(t).slice(0, n) };
   vm.runInNewContext(fn + '\nthis.getRecentContext=getRecentContext;', sandbox);
   const out = sandbox.getRecentContext(input, 4);
   const before = [...sandbox.getRecentContext(me, 4)];

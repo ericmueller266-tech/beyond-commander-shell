@@ -235,7 +235,17 @@ internal static partial class Core
     {
         nint hwnd = gestureHwnd; gestureHwnd = 0;
         var t = activeTab();
-        if (t != null && t.hwnd == hwnd) setTimeout(() => { if (activeTab() == t) activate(t); }, 0);
+        if(t==null||hwnd==0||t.hwnd!=hwnd)return;
+        var revision=selectionEpoch;
+        var target=t.navActive;
+        var pointer=t.pagePointer;
+        setTimeout(()=>{
+            if(quitting||overlay||themeSyncBusy||away()||gestureHwnd!=0||activeTab()!=t||
+               revision!=selectionEpoch||t.hwnd!=hwnd||t.navActive!=target||t.pagePointer!=pointer||
+               t.addressEditing||t.shellEditing||composingInPage(t)||!W.IsWindowVisible(hwnd)||
+               !WindowIntent.InFront(hostHwnd,hwnd,W.GetForegroundWindow()))return;
+            activate(t);
+        },0);
     }
 
     static bool returnPageFocus(Tab t, PagePointer intent, bool afterToolbar = false)

@@ -57,7 +57,7 @@
        const box=document.createElement('div');
        box.dataset.trOwned='1';box.dataset.sdPeek='1';
        box.style.cssText='position:fixed;pointer-events:auto;user-select:text;overscroll-behavior:contain;z-index:2147483100;background:Canvas;color:CanvasText;color-scheme:light dark;border:1px solid #8190ab55;box-shadow:0 8px 26px #15234724;border-radius:14px;max-width:min(340px,85vw);max-height:min(420px,calc(100vh - 16px));overflow:auto;padding:6px 14px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 system-ui';
-       let end=Date.now()+12000;
+       let end=Date.now()+12000,expires=Infinity;
        function place(){
          if(!box.isConnected){card=box;document.body.append(box);}
          const r=n.getBoundingClientRect();
@@ -66,9 +66,10 @@
        }
        function check(){
          if(rev!==revision)return;
+         if(!valid()||rowSummary(n)!==summary||Date.now()>=expires){dismiss();return;}
          // 鼠标停在预览框上：不收起、不到时自动消失（和网页端一样，可以停在上面滚动）
          if(card?.matches(':hover')){end=Math.max(end,Date.now()+1000);timer=setTimeout(check,200);return;}
-         if(!valid()||rowSummary(n)!==summary||Date.now()>=end)dismiss();
+         if(Date.now()>=end)dismiss();
          else timer=setTimeout(check,200);
        }
        // A never-opened conversation can have a visible list snippet but no loaded messages.
@@ -78,8 +79,8 @@
        if(!valid()||rowSummary(n)!==summary||!Array.isArray(lines))return;
        const items=document.createDocumentFragment();
        for(const m of lines){
-         if(m.expires&&m.expires<=Date.now())continue;
-         if(m.expires)end=Math.min(end,m.expires);
+         if(m.expires&&m.expires<=Date.now()){dismiss();return;}
+         if(m.expires)expires=Math.min(expires,m.expires);
          const item=document.createElement('div');item.style.padding='6px 0';if(!m.line?.trim())continue;
          item.textContent=m.line;items.append(item);
        }

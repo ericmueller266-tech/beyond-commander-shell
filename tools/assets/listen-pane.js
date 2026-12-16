@@ -82,7 +82,7 @@
         else if (installing) make('span', st.note || '正在安装语音运行库…', info);
         else if (st.state === 'error') {
             const err = make('p', st.error || '没有成功', info); err.className = 'bt-listen-error';
-            if (/语音运行库/.test(st.error || '')) {
+            if (/语音运行库|语音组件未就绪/.test(st.error || '')) {
                 const ins = button(listenBusy ? '正在连接…' : /正在安装/.test(st.error) ? '查看安装进度' : '安装语音运行库', info, () => listenAct('listenInstall'));
                 ins.className = 'bt-quiet';
                 ins.disabled = listenBusy;

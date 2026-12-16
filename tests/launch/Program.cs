@@ -219,6 +219,17 @@ internal static partial class Core
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
         if(args.Contains("--icon-only")){using var win=new MainForm(960,640,false);_ = win.Handle;CheckLiveIcon(win);return 0;}
         CheckStorageReceipts().GetAwaiter().GetResult();
+        var mixer = new LoopbackRecorder.SpeechMix(48000);
+        if (mixer.Mix(0,0,0,0,2)!=0 || mixer.Mix(.5f,.5f,0,0,1)!=.5f ||
+            mixer.Mix(0,.5f,-.5f,0,2)!=0 || mixer.Mix(.75f,.5f,.25f,0,2)!=.375f ||
+            mixer.Mix(.25f,0,0,.25f,6,true)<.16f) throw new Exception("speech downmix");
+        for(int i=0;i<1500;i++) mixer.Mix(0,.5f,-.5f,0,2);
+        if(mixer.Mix(0,.5f,-.5f,0,2)<.49f) throw new Exception("phase cancellation");
+        for(int i=0;i<1000;i++) mixer.Mix(.75f,.5f,.25f,0,2);
+        if(mixer.Mix(.75f,.5f,.25f,0,2)!=.375f) throw new Exception("phase recovery");
+        if(!Core.MissingSpeechDependency("0xC0000135") || Core.MissingSpeechDependency("0xC000007B"))
+            throw new Exception("speech dependency classification");
+        Console.WriteLine("PASS mono, stereo, silence, inverted stereo and surround speech");
         CheckSignalOrder();
         var badge = new Tab { unread = 4, signalCounts = new(){[7703]=2} };
         if (AcceptUnread(badge,0,new(),100) || AcceptUnread(badge,0,new(),200) ||

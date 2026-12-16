@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 
@@ -69,13 +70,63 @@ internal static partial class Core
     static bool listenInstalling(JsonNode status) =>
         J.Str(J.Get(status, "state")) == "installing" || J.IsTrue(J.Get(status, "installing"));
 
+    internal static bool MissingSpeechDependency(string message) =>
+        message.Contains("0xC0000135", StringComparison.OrdinalIgnoreCase) ||
+        message.Contains("本地组件缺少运行库或位数不兼容", StringComparison.Ordinal);
+
+    static async Task InstallSpeechDependency(int run)
+    {
+        var exe = Path.Combine(ROOT, "Signal-web", "bundled", "prerequisites", "vc_redist.x64.exe");
+        if (!File.Exists(exe)) throw new Exception("缺少微软 VC++ x64 安装器，请用完整安装包修复指挥舱。");
+        using var stream = File.Open(exe, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var hash = Convert.ToHexString(await SHA256.HashDataAsync(stream));
+        if (hash != "CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B")
+            throw new Exception("微软安装器校验失败，未执行。请用完整安装包修复指挥舱。");
+        if (run != listenRun) return;
+        listenNote = "请在微软 VC++ x64 安装窗口完成安装或修复。";
+        using var process = Process.Start(new ProcessStartInfo(exe, "/install /norestart") { UseShellExecute = true });
+        if (process == null) throw new Exception("未能打开微软安装器。");
+        await process.WaitForExitAsync();
+        switch (process.ExitCode)
+        {
+            case 0: case 1638: return;
+            case 3010: throw new Exception("微软运行库已安装，请重启电脑后再录制。");
+            case 1602: throw new Exception("已取消微软运行库安装。");
+            default: throw new Exception("微软运行库安装未完成，退出码 " + process.ExitCode);
+        }
+    }
+
     static async Task listenInstallRuntime(int run)
     {
         try
         {
             await listenEnsurePanel();
             if (run != listenRun) return;
-            var status = await listenCall(new JsonObject { ["op"] = "install" }, 20000);
+            bool repaired = false;
+            async Task<JsonNode> Check(string op)
+            {
+                try
+                {
+                    var reply = await listenCall(new JsonObject { ["op"] = op }, 20000);
+                    if (!listenInstalling(reply) && !J.IsTrue(J.Get(reply, "ready")) &&
+                        MissingSpeechDependency(J.Str(J.Get(reply, "error")) ?? ""))
+                        throw new Exception(J.Str(J.Get(reply, "error")));
+                    return reply;
+                }
+                catch (Exception e) when (MissingSpeechDependency(e.Message) && run == listenRun)
+                {
+                    if (repaired) throw new Exception("修复后组件仍无法启动，请检查 x64 依赖和安全软件隔离记录。");
+                    repaired = true;
+                    await InstallSpeechDependency(run);
+                    if (run != listenRun) return null;
+                    listenNote = "正在重新检测语音组件…";
+                    return await Check("install");
+                }
+            }
+            var status = await Check("status");
+            if (run != listenRun) return;
+            if (!listenInstalling(status) && !J.IsTrue(J.Get(status, "ready")))
+                status = await Check("install");
             var deadline = DateTime.UtcNow.AddMinutes(30);
             while (run == listenRun)
             {
@@ -94,14 +145,14 @@ internal static partial class Core
                     listenNote += " " + Math.Clamp(percent, 0, 100) + "%";
                 await Task.Delay(1500);
                 if (run != listenRun) return;
-                status = await listenCall(new JsonObject { ["op"] = "status" }, 15000);
+                status = await Check("status");
             }
         }
         catch (Exception ex)
         {
             if (run != listenRun) return;
             listenState = "error";
-            listenError = "语音运行库未确认就绪，请重试。" + ex.Message;
+            listenError = "语音组件未就绪。" + ex.Message;
             listenNote = "";
         }
     }
@@ -182,8 +233,14 @@ internal static partial class Core
     {
         await listenEnsurePanel();
         var status = await listenCall(new JsonObject { ["op"] = "status" }, 15000, ct);
-        if (J.IsFalse(J.Get(status, "ready")))
-            throw new Exception(listenInstalling(status) ? "语音运行库正在安装，点击下方按钮查看进度。" : "还没装语音运行库，请点击下方按钮安装。无需麦克风或麦克风驱动。");
+        if (!J.IsTrue(J.Get(status, "ready")))
+        {
+            if (listenInstalling(status)) throw new Exception("语音运行库正在安装，点击下方按钮查看进度。");
+            var reason = J.Str(J.Get(status, "error"));
+            if (MissingSpeechDependency(reason ?? "")) throw new Exception("语音运行库缺少依赖，请点击下方按钮检查并修复。");
+            if (!string.IsNullOrWhiteSpace(reason)) throw new Exception("语音组件未就绪。" + reason);
+            throw new Exception("还没装语音运行库，请点击下方按钮安装。无需麦克风或麦克风驱动。");
+        }
         string id = "rec" + Guid.NewGuid().ToString("N");
         var body = new JsonObject { ["op"] = "start", ["scope"] = LISTEN_SCOPE, ["messageId"] = id, ["audio"] = Convert.ToBase64String(wav), ["contentType"] = "audio/wav" };
         var state = await listenCall(body, 120000, ct);

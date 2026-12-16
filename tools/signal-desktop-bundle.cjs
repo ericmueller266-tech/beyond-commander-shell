@@ -57,14 +57,16 @@ module.exports=(dir,bundle)=>{
  swap("const webChatKey=()=>editor?", "const webChatKey=()=>editor&&globalThis.__sdGate.thread()?");
  swap('function getSenderLabel(el) {',`function getSenderLabel(el) {if(el.closest('.module-message__text--outgoing,.module-message--outgoing'))return '我';if(el.closest('.module-message__text--incoming,.module-message--incoming'))return '对方';`);
  swap('function isMessageText(el, keep = false) {',`function isMessageText(el, keep = false) {
-   return el.matches('.module-message__text:not(.module-message__text--error):not(.module-message__text--delete-for-everyone)')&&!!original(el)&&!!el.getClientRects().length;`);
+   return el.matches('.module-message__text:not(.module-message__text--error):not(.module-message__text--delete-for-everyone)')&&!el.closest('.module-message__alt-accessibility-tree')&&!!original(el)&&!!el.getClientRects().length;`);
  swap('const original = el => {',`const original = el => {
    if(el.matches('.module-message__text')){
+     if(el.closest('.module-message__alt-accessibility-tree'))return '';
      const clone=el.cloneNode(true);clone.querySelectorAll('[data-tr-owned],button,time,[class*="metadata"],[class*="timestamp"]').forEach(n=>n.remove());
      return clean(clone.textContent);
    }`);
  swap('function candidates() {',`function candidates() {
-   return new Set([...document.querySelectorAll('.module-message__text')].filter(n=>{const r=n.getBoundingClientRect();return r.bottom>=0&&r.top<innerHeight&&isMessageText(n);}));`);
+   pruneIo();
+   return new Set([...document.querySelectorAll('.module-message__text')].filter(n=>nearScreen(n)&&isMessageText(n)));`);
  swap('if ((location.hostname===\'voice.google.com\' && el.matches(', 'if (el.matches(".module-message__text") || (location.hostname===\'voice.google.com\' && el.matches(');
  // Keep the send guard and translator alive on the pairing screen, but reserve space only in a chat.
  swap('function applyBar() {',`function signalConversationVisible(){

@@ -10,6 +10,34 @@ internal sealed class LoopbackRecorder : IDisposable
 {
     public const int OutRate = 16000;
     public const int MaxSeconds = 600;
+    internal sealed class SpeechMix(int rate)
+    {
+        readonly int window = rate / 100;
+        readonly float step = 200f / rate;
+        int count;
+        double energy, combined;
+        float blend, target;
+
+        internal float Mix(float sum, float left, float right, float center, int channels, bool hasCenter = false)
+        {
+            float mono = sum / channels;
+            if (channels == 2)
+            {
+                energy += left * left + right * right;
+                combined += mono * mono;
+                if (++count >= window)
+                {
+                    target = energy > 1e-8 && combined < energy * 0.008 ? 1 : 0;
+                    count = 0;
+                    energy = combined = 0;
+                }
+                blend += Math.Clamp(target - blend, -step, step);
+                mono += (left - mono) * blend;
+            }
+            else if (hasCenter) mono = 0.6f * center + 0.4f * mono;
+            return Math.Clamp(mono, -1f, 1f);
+        }
+    }
     const float SoundPeak = 0.02f;   // 约 -34 dB：比这响才算“有声音”
 
     readonly object gate = new();
@@ -93,15 +121,17 @@ internal sealed class LoopbackRecorder : IDisposable
 
             int tag = (ushort)Marshal.ReadInt16(mix, 0), channels = (ushort)Marshal.ReadInt16(mix, 2), rate = Marshal.ReadInt32(mix, 4);
             int block = (ushort)Marshal.ReadInt16(mix, 12), bits = (ushort)Marshal.ReadInt16(mix, 14);
-            bool isFloat = tag == 3;
+            bool isFloat = tag == 3, hasCenter=false;
             if (tag == 0xFFFE)
             {
+                if((ushort)Marshal.ReadInt16(mix,16)<22){Error="声音设备返回的扩展格式不完整";return;}
+                hasCenter=channels>=3&&(Marshal.ReadInt32(mix,20)&7)==7;
                 var sub = Marshal.PtrToStructure<Guid>(mix + 24);
                 isFloat = sub == new Guid("00000003-0000-0010-8000-00aa00389b71");
                 if (!isFloat && sub != new Guid("00000001-0000-0010-8000-00aa00389b71")) { Error = "不支持这种声音格式"; return; }
             }
             else if (tag != 1 && tag != 3) { Error = "不支持这种声音格式"; return; }
-            if (channels < 1 || rate < 8000 || block < channels || (isFloat ? bits != 32 : bits is not (16 or 24 or 32))) { Error = "不支持这种声音格式"; return; }
+            if (channels is <1 or >32 || rate is <8000 or >768000 || block != channels*(bits/8) || (isFloat ? bits != 32 : bits is not (16 or 24 or 32))) { Error = "不支持这种声音格式"; return; }
             ratio = rate / (double)OutRate; nextOut = ratio;
 
             hr = client.Initialize(0 /* shared */, 0x00020000 /* LOOPBACK */, 10_000_000 /* 1 秒缓冲 */, 0, mix, 0);
@@ -115,6 +145,7 @@ internal sealed class LoopbackRecorder : IDisposable
             started = true;
 
             byte[] buf = new byte[block * rate];
+            var mixer = new SpeechMix(rate);
             while (!stopping)
             {
                 Thread.Sleep(10);
@@ -124,31 +155,40 @@ internal sealed class LoopbackRecorder : IDisposable
                 {
                     hr = capture.GetBuffer(out nint data, out int frames, out int flags, out _, out _);
                     if (hr < 0) { Fail(hr); stopping = true; break; }
-                    int bytes = frames * block;
-                    if (bytes > buf.Length) buf = new byte[bytes];
-                    bool silent = (flags & 0x2) != 0;
-                    if (!silent && bytes > 0) Marshal.Copy(data, buf, 0, bytes);
                     float peak = 0;
-                    for (int i = 0; i < frames; i++)
+                    try
                     {
-                        float s = 0;
-                        if (!silent)
+                        int bytes = checked(frames * block);
+                        if (bytes > buf.Length) buf = new byte[bytes];
+                        bool silent = (flags & 0x2) != 0;
+                        if (!silent && bytes > 0) Marshal.Copy(data, buf, 0, bytes);
+                        for (int i = 0; i < frames; i++)
                         {
-                            int at = i * block;
-                            for (int c = 0; c < channels; c++)
+                            float s = 0;
+                            if (!silent)
                             {
-                                int o = at + c * (bits / 8);
-                                s += isFloat ? BitConverter.ToSingle(buf, o)
-                                    : bits == 16 ? BitConverter.ToInt16(buf, o) / 32768f
-                                    : bits == 24 ? ((buf[o] | (buf[o + 1] << 8) | (buf[o + 2] << 16)) << 8 >> 8) / 8388608f
-                                    : BitConverter.ToInt32(buf, o) / 2147483648f;
+                                int at = i * block;
+                                float left=0,right=0,center=0;
+                                for (int c = 0; c < channels; c++)
+                                {
+                                    int o = at + c * (bits / 8);
+                                    float sample = isFloat ? BitConverter.ToSingle(buf, o)
+                                        : bits == 16 ? BitConverter.ToInt16(buf, o) / 32768f
+                                        : bits == 24 ? ((buf[o] | (buf[o + 1] << 8) | (buf[o + 2] << 16)) << 8 >> 8) / 8388608f
+                                        : BitConverter.ToInt32(buf, o) / 2147483648f;
+                                    if(!float.IsFinite(sample))continue;
+                                    if(c==0)left=sample;
+                                    if(c==1)right=sample;
+                                    if(c==2&&hasCenter)center=sample;
+                                    s+=sample;
+                                }
+                                s=mixer.Mix(s, left, right, center, channels, hasCenter);
                             }
-                            s /= channels;
+                            float a = Math.Abs(s); if (a > peak) peak = a;
+                            Push(s);
                         }
-                        float a = Math.Abs(s); if (a > peak) peak = a;
-                        Push(s);
                     }
-                    capture.ReleaseBuffer(frames);
+                    finally { capture.ReleaseBuffer(frames); }
                     if (peak >= SoundPeak) { long now = clock.ElapsedMilliseconds; lastSoundMs = now; if (firstSoundMs < 0) firstSoundMs = now; }
                     Level = Math.Max(peak, Level * 0.85f);
                     if (Seconds >= MaxSeconds) { stopping = true; break; }
