@@ -90,6 +90,7 @@ internal static partial class Core
 
     static void startPoll() => setInterval(pollOnce, 50);
 
+    static readonly List<Tab> pollSnapshot = new();
     static void pollOnce()
     {
         if (scanning || hostHwnd == 0) return;
@@ -100,51 +101,55 @@ internal static partial class Core
         try
         {
             // 这一轮所有在等窗口的启动，一次扫完（includeHidden：后台恢复的 / 已经藏起来的也算）
-            var wanted = new Dictionary<uint, bool>();
-            // R66：只剩后台恢复的窗口在等时，找窗口改成 0.2 秒一次
-            bool quietOnly = pending.Count > 0 && pending.All(p => p.quiet);
-            if (!quietOnly || pollTick % 4 == 0)
-                foreach (var p in pending) if (p.pid != 0 && !quitting && !(p.nextEmbedTry != 0 && Now < p.nextEmbedTry)) wanted[p.pid] = (wanted.TryGetValue(p.pid, out var had) && had) || p.quiet || p.stowed;
-            Dictionary<uint, nint> windows;
-            try { windows = win32.mainWindowsOf(wanted); }
-            catch (Exception e) { windows = new(); if (!findErrLogged) { findErrLogged = true; log("find windows", e.Message); } }
-            foreach (var p in pending.ToList())
+            if (pending.Count != 0)
             {
-                if (Now > p.deadline)
+                var wanted = new Dictionary<uint, bool>();
+                // R66：只剩后台恢复的窗口在等时，找窗口改成 0.2 秒一次
+                bool quietOnly = pending.Count > 0 && pending.All(p => p.quiet);
+                if (!quietOnly || pollTick % 4 == 0)
+                    foreach (var p in pending) if (p.pid != 0 && !quitting && !(p.nextEmbedTry != 0 && Now < p.nextEmbedTry)) wanted[p.pid] = (wanted.TryGetValue(p.pid, out var had) && had) || p.quiet || p.stowed;
+                Dictionary<uint, nint> windows;
+                try { windows = win32.mainWindowsOf(wanted); }
+                catch (Exception e) { windows = new(); if (!findErrLogged) { findErrLogged = true; log("find windows", e.Message); } }
+                foreach (var p in pending.ToList())
                 {
-                    drop(p);
-                    if (p.ordinary) { toast("普通 Chrome 的窗口没有按时出现。可以检查桌面后重新打开。", "warn"); continue; }
-                    // 我们自己启动的 Chrome 窗口一直没出现：把它关掉，别让它在屏幕外隐形地占着这个分身
-                    if (p.type == "chrome" && p.child != null && !p.child.HasExited)
+                    if (Now > p.deadline)
                     {
-                        var c = p.child;
-                        if (p.pipe != null) Js.Fire(Js.Catch(p.pipe.Send("Browser.close", new { }, 3000)));
-                        setTimeout(() => { if (!c.HasExited) { try { c.Kill(); log("killed stuck chrome", p.name, c.Pid); } catch { } } }, 4000);
+                        drop(p);
+                        if (p.ordinary) { toast("普通 Chrome 的窗口没有按时出现。可以检查桌面后重新打开。", "warn"); continue; }
+                        // 我们自己启动的 Chrome 窗口一直没出现：把它关掉，别让它在屏幕外隐形地占着这个分身
+                        if (p.type == "chrome" && p.child != null && !p.child.HasExited)
+                        {
+                            var c = p.child;
+                            if (p.pipe != null) Js.Fire(Js.Catch(p.pipe.Send("Browser.close", new { }, 3000)));
+                            setTimeout(() => { if (!c.HasExited) { try { c.Kill(); log("killed stuck chrome", p.name, c.Pid); } catch { } } }, 4000);
+                        }
+                        if (p.type == "bit" && !string.IsNullOrEmpty(p.bitId)) Js.Fire(Js.Catch(bit.close(p.bitId)));   // 比特环境窗口一直没出现：通过接口关掉
+                        toast($"「{p.name}」的窗口没有出现，已放弃并关掉它，可以再点一次。", "warn");
+                        continue;
                     }
-                    if (p.type == "bit" && !string.IsNullOrEmpty(p.bitId)) Js.Fire(Js.Catch(bit.close(p.bitId)));   // 比特环境窗口一直没出现：通过接口关掉
-                    toast($"「{p.name}」的窗口没有出现，已放弃并关掉它，可以再点一次。", "warn");
-                    continue;
-                }
-                if (p.type == "ads" && p.pid == 0 && Now >= p.nextScan) { p.nextScan = Now + 1500; scheduleAdsPid(p); }
-                if (p.type == "bit" && p.pid == 0 && p.pidHint != 0 && Now - p.started > 3000) p.pid = p.pidHint;   // 调试连接没给进程号：用比特浏览器返回的
-                if (!pending.Contains(p) || quitting || p.pid == 0) continue;
-                nint h = windows.TryGetValue(p.pid, out var hh) ? hh : 0;
-                if (h == 0 || W.IsHungAppWindow(h)) continue;
-                if (p.nextEmbedTry != 0 && Now < p.nextEmbedTry) continue;
-                try { addTab(p, h); drop(p); }
-                catch (Exception e)
-                {
-                    p.nextEmbedTry = Now + 2000;
-                    log("pending embed failed", p.type, p.pid, h, e.Message);
-                    if (!p.embedWarned) { p.embedWarned = true; toast(Friendly.HasChinese(e.Message) ? Friendly.Why(e) : "浏览器窗口没能放进指挥舱：" + Friendly.Why(e), "warn"); }
+                    if (p.type == "ads" && p.pid == 0 && Now >= p.nextScan) { p.nextScan = Now + 1500; scheduleAdsPid(p); }
+                    if (p.type == "bit" && p.pid == 0 && p.pidHint != 0 && Now - p.started > 3000) p.pid = p.pidHint;   // 调试连接没给进程号：用比特浏览器返回的
+                    if (!pending.Contains(p) || quitting || p.pid == 0) continue;
+                    nint h = windows.TryGetValue(p.pid, out var hh) ? hh : 0;
+                    if (h == 0 || W.IsHungAppWindow(h)) continue;
+                    if (p.nextEmbedTry != 0 && Now < p.nextEmbedTry) continue;
+                    try { addTab(p, h); drop(p); }
+                    catch (Exception e)
+                    {
+                        p.nextEmbedTry = Now + 2000;
+                        log("pending embed failed", p.type, p.pid, h, e.Message);
+                        if (!p.embedWarned) { p.embedWarned = true; toast(Friendly.HasChinese(e.Message) ? Friendly.Why(e) : "浏览器窗口没能放进指挥舱：" + Friendly.Why(e), "warn"); }
+                    }
                 }
             }
             long tickAt = Now; var selected = activeTab();
             bool sweepParked = tickAt - parkedSweepAt >= 500;
             if (sweepParked) parkedSweepAt = tickAt;
             bool removed = false;
-            var gone = new List<string>();
-            foreach (var t in tabs.ToList())
+            List<string> gone = null;
+            pollSnapshot.AddRange(tabs);
+            foreach (var t in pollSnapshot)
             {
                 if (!sweepParked && t != selected && t.parked && !t.deferred) continue;
                 if (!t.OwnsWindow)
@@ -152,14 +157,14 @@ internal static partial class Core
                     vanish(t, false); removed = true;
                     if(t.type==SdType&&!quitting&&!sdChanging.Contains(t.key))Js.Fire(SdReattach(t.key));
                     // R66：ADS / 比特的浏览器窗口自己没了：多半是浏览器崩溃或被客户端关掉
-                    if (!quitting && (t.type is "ads" or "bit")) { log("browser window gone", t.type); gone.Add(!string.IsNullOrEmpty(t.name) ? t.name : t.type); }
+                    if (!quitting && (t.type is "ads" or "bit")) { log("browser window gone", t.type); (gone ??= new()).Add(!string.IsNullOrEmpty(t.name) ? t.name : t.type); }
                 }
                 else if (SdRouteTray(t)){selected=activeTab();continue;}
                 else if (SdHideBackground(t,selected)) continue;
                 else if (t.deferred && W.IsWindowVisible(t.hwnd)) W.ShowWindowAsync(t.hwnd, W.SW.HIDE);
             }
             if (removed) { layout(); push(); }
-            if (gone.Count > 0) toast((gone.Count == 1 ? $"「{gone[0]}」的窗口" : $"「{string.Join("」「", gone.Take(3))}」{(gone.Count > 3 ? "等 " + gone.Count + " 个" : "")}窗口") + "关掉了。如果不是你关的，可能是浏览器崩溃了，在左边点它可以重新打开。", "warn");
+            if (gone != null) toast((gone.Count == 1 ? $"「{gone[0]}」的窗口" : $"「{string.Join("」「", gone.Take(3))}」{(gone.Count > 3 ? "等 " + gone.Count + " 个" : "")}窗口") + "关掉了。如果不是你关的，可能是浏览器崩溃了，在左边点它可以重新打开。", "warn");
             traceFocusOwner();
             imeLiftTick();   // R59
             // 弹窗开着时浏览器不许露出来：监视器跟着弹窗开关；每一圈再兜底查一次（Core.F3_Cover.cs）
@@ -206,7 +211,7 @@ internal static partial class Core
             }
         }
         catch (Exception e) { log("poll", e.ToString()); }
-        scanning = false;
+        finally { pollSnapshot.Clear(); scanning = false; }
     }
 
     // ------------------------------------------------------------ 捕获外部窗口（用户亲手勾选）
@@ -455,10 +460,11 @@ internal static partial class Core
     static void stopBrowserDragGuard() => guardSend("HOOKS OFF");
 
     // 把“嵌进来的窗口原来什么样”发给守护进程（变了才发）。每半秒一次 + 加窗口时
+    static readonly StringBuilder guardBuffer = new(1024);
     static void guardSync(bool force = false)
     {
         var at = away() ? null : activeTab();
-        var sb = new StringBuilder();
+        var sb = guardBuffer.Clear();
         foreach (var t in tabs)
         {
             if (t.hwnd == 0) continue;
@@ -469,6 +475,7 @@ internal static partial class Core
               .Append(t == at ? "a" : "-").Append(t.lifted ? "l" : "").Append(t.parked ? "p" : "").Append(t.deferred ? "h" : "").Append(t.mode == "dock" ? "d" : "").Append(t.ordinary ? "o" : "")
               .Append(',').Append(t.type);
         }
+        if (!force && guardSnap == guardSent && sb.Equals(guardSnap.AsSpan())) return;
         string snap = sb.ToString();
         guardSnap = snap;
         if (guardQ == null || (!force && snap == guardSent)) return;

@@ -450,6 +450,8 @@ jobs:
           # 脚本里现场编译的 C#（Add-Type）提前编译成 DLL：客户电脑上不再调用编译器（杀毒软件很警惕这种写法）
           powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File tools/Precompile-AddType.ps1 -Files stage/Signal-web/SignalPanel.ps1,stage/Signal-web/ShortcutAppearance.ps1
           if ($LASTEXITCODE) { throw 'Precompiling Add-Type blocks failed' }
+          node tests/launch/status-batch.cjs stage/Signal-web/SignalPanel.ps1
+          if ($LASTEXITCODE) { throw 'Native Signal status checks failed' }
           # 精简版 FFmpeg：Signal 网页桥在 bundled\media\ffmpeg.exe 找它（转 GIF / MP4、裁剪片段），先确认能用
           New-Item -ItemType Directory -Force stage/Signal-web/bundled/media | Out-Null
           Copy-Item ffmpeg-bin/ffmpeg.exe, ffmpeg-bin/ffmpeg-LICENSE.txt stage/Signal-web/bundled/media -Force

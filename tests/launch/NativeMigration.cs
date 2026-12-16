@@ -76,6 +76,24 @@ internal static partial class Core
 {
     static void CheckHotPaths()
     {
+        if(tabs.Count!=0 || activeId!=null) throw new Exception("test requires empty host");
+        var firstTab = new Tab { id=1 };
+        var other = new Tab { id=2 };
+        try
+        {
+            tabs.Add(firstTab); tabs.Add(other);
+            activeId = 2;
+            if(activeTab()!=other) throw new Exception("switch");
+            tabs.Reverse();
+            if(activeTab()!=other) throw new Exception("reorder");
+            tabs.Remove(other);
+            if(activeTab()!=null) throw new Exception("removed tab");
+            var replacement = new Tab { id=2 };
+            tabs.Add(replacement);
+            if(activeTab()!=replacement) throw new Exception("recreated tab");
+        }
+        finally { tabs.Clear(); activeId=null; }
+        Console.WriteLine("PASS switched, reordered, removed and recreated Windows tabs");
         var reads = new SharedReads<string,int>();
         var first = new TaskCompletionSource<int>();
         var next = new TaskCompletionSource<int>();

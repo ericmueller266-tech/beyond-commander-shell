@@ -169,7 +169,17 @@ internal static partial class Core
     }
     static int R(double v) => (int)Math.Round(v, MidpointRounding.AwayFromZero);
 
-    static Tab activeTab() => activeId == null ? null : tabs.FirstOrDefault(x => x.id == activeId);
+    // The 50 ms window monitor calls this repeatedly. Validate the slot on every
+    // lookup so removal/reorder cannot leave a stale Tab reference behind.
+    static int activeSlot;
+    static Tab activeTab()
+    {
+        if (activeId is not int id) return null;
+        if ((uint)activeSlot < (uint)tabs.Count && tabs[activeSlot].id == id) return tabs[activeSlot];
+        for (int i=0;i<tabs.Count;i++)
+            if (tabs[i].id == id) { activeSlot=i; return tabs[i]; }
+        return null;
+    }
 
     // 正在看的窗口已经摆好、露出来了。界面据此撤掉垫在显示区下面的“窗口载入中”动画：
     // 以前只要开着浏览器，动画就一直垫在下面，点进网页（浏览器换成独立窗口）、最小化再还原的那一两帧浏览器没画出来，动画就闪一下

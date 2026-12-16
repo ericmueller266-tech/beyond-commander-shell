@@ -1,4 +1,16 @@
-param([string]$PanelPath)
+﻿param([string]$PanelPath,[switch]$Legacy)
+if (!$Legacy -and !('BeyondUpdateIndex' -as [type])) {
+    Add-Type -Path (Join-Path $PSScriptRoot '../installer/SignalUpdateIndex.cs')
+}
+if (!$Legacy) {
+    $probe = [BeyondUpdateIndex]::new()
+    $probe.AddMain('Signal.exe "--user-data-dir=C:\Test A"')
+    $probe.AddMain('Signal.exe --user-data-dir C:\Test B --test')
+    $probe.AddMain('Signal.exe --user-data-dir=C:\Duplicate --user-data-dir=C:\Other')
+    $probe.AddBridge('node.exe --signal-panel-account=Account11')
+    if (!$probe.HasMain('c:\test a') -or !$probe.HasMain('C:\Test B') -or $probe.HasMain('C:\Duplicate') -or
+        !$probe.HasBridge('Account11') -or $probe.HasBridge('Account1')) { throw 'update index mismatch' }
+}
 # 官方 Signal 自动更新后自动恢复（BT_SIGNAL_UPDATE_WATCH_V1）
 $ErrorActionPreference='Stop'
 $errors=$null

@@ -37,11 +37,24 @@
             $accounts = @(Get-Accounts | Where-Object { [string]$_.name -cmatch '^Account[0-9]+$' })
             $procs = @(Get-CimInstance Win32_Process -Filter "Name='Signal.exe' OR Name='node.exe'" -ErrorAction SilentlyContinue)
             $mains = @($procs | Where-Object { $_.Name -eq 'Signal.exe' -and $_.CommandLine -and $_.CommandLine -notmatch '(?:^|\s)--type(?:=|\s)' })
-            foreach ($a in $accounts) {
-                $name = [string]$a.name
-                if (@($mains | Where-Object { Test-SignalProcess $_ $a.dataDir }).Count) { $script:updLive[$name] = $now }
-                $tag = '(?:^|\s)--signal-panel-account=' + [Regex]::Escape($name) + '(?=\s|$)'
-                if (@($procs | Where-Object { $_.Name -eq 'node.exe' -and [string]$_.CommandLine -match $tag }).Count) { $script:updBridge[$name] = $now }
+            if ('BeyondUpdateIndex' -as [type]) {
+                $index = [BeyondUpdateIndex]::new()
+                foreach ($p in $mains) { $index.AddMain([string]$p.CommandLine) }
+                foreach ($p in $procs) {
+                    if ($p.Name -eq 'node.exe') { $index.AddBridge([string]$p.CommandLine) }
+                }
+                foreach ($a in $accounts) {
+                    $name = [string]$a.name
+                    if ($index.HasMain([string]$a.dataDir)) { $script:updLive[$name] = $now }
+                    if ($index.HasBridge($name)) { $script:updBridge[$name] = $now }
+                }
+            } else {
+                foreach ($a in $accounts) {
+                    $name = [string]$a.name
+                    if (@($mains | Where-Object { Test-SignalProcess $_ $a.dataDir }).Count) { $script:updLive[$name] = $now }
+                    $tag = '(?:^|\s)--signal-panel-account=' + [Regex]::Escape($name) + '(?=\s|$)'
+                    if (@($procs | Where-Object { $_.Name -eq 'node.exe' -and [string]$_.CommandLine -match $tag }).Count) { $script:updBridge[$name] = $now }
+                }
             }
             $defaults = @($mains | Where-Object { $_.CommandLine -notmatch '--user-data-dir' })
             if ($defaults.Count -and -not $script:updPending) { $script:updDefaultAt = $now }

@@ -109,7 +109,9 @@ if (!s.includes('BT_SHORTCUT_DEBUG_PORT_V1')) {
 // 官方 Signal 自动更新后自动恢复（BT_SIGNAL_UPDATE_WATCH_V1），见 installer/SignalUpdateWatch.ps1
 if (!s.includes('BT_SIGNAL_UPDATE_WATCH_V1')) {
   const helper = fs.readFileSync(path.join(__dirname, '../installer/SignalUpdateWatch.ps1'), 'utf8').trimEnd().replace(/\r\n/g, '\n');
-  once('    function Update-SignalParking {', helper + '\n    function Update-SignalParking {');
+  const index = fs.readFileSync(path.join(__dirname, '../installer/SignalUpdateIndex.cs'),'utf8').trimEnd().replace(/\r\n/g,'\n');
+  const loadIndex = "    if (-not $WorkerAccount -and -not ('BeyondUpdateIndex' -as [type])) {\n        try {\n            Add-Type -TypeDefinition @'\n" + index + "\n'@\n        } catch { Write-Log 'Update index unavailable; using compatibility checks' }\n    }\n";
+  once('    function Update-SignalParking {', loadIndex + helper + '\n    function Update-SignalParking {');
   once('            Update-SignalParking\n', '            Update-SignalParking\n            Watch-SignalUpdate\n');
 }
 // 统一通道库：以前面板原地等 node 最多 10 秒，这期间网页端、桌面端的请求全在排队（panel.log 里的“统一库响应超时”和成批的 Close 异常）。
@@ -246,6 +248,18 @@ if(!s.includes('BT_DESKTOP_REFRESH_V2')){
   s=s.replaceAll('$view = Get-DesktopView\n', '$view = Get-DesktopView | Select-Object signal,accounts\n');
   once('        foreach ($c in $candidates) { if ($c -and (Test-Path -LiteralPath $c -PathType Leaf)) { return $c } }',
     fs.readFileSync(path.join(__dirname,'../installer/SignalLocations.ps1'),'utf8').trimEnd());
+}
+if (!s.includes('BT_NATIVE_STATUS_V1')) {
+  const batch = fs.readFileSync(path.join(__dirname, '../installer/SignalStatusBatch.cs'),'utf8').trimEnd().replace(/\r\n/g,'\n');
+  const marker = '    function Get-BridgeStatus($account) {';
+  once(marker, "    # BT_NATIVE_STATUS_V1\n    if (-not $WorkerAccount -and -not ('BeyondSignalStatusBatch' -as [type])) {\n        try {\n            Add-Type -ReferencedAssemblies System.dll,System.Core.dll,System.Net.Http.dll -TypeDefinition @'\n"+batch+"\n'@\n        } catch { Write-Log 'Status batch unavailable; using sequential checks' }\n    }\n    function Get-BridgeStatus($account, $batch = $null, [int]$row = 0) {");
+  const request='            $status = Invoke-RestMethod -Uri "http://127.0.0.1:$($account.webPort)/api/status?light=1" -TimeoutSec 1';
+  once(request,'            if ($null -eq $batch) {\n    '+request+'\n            } else {\n                if (!$batch[$row]) { return \'disconnected\' }\n                $status = ConvertFrom-Json -InputObject $batch[$row] -ErrorAction Stop\n            }');
+  once('        foreach ($a in @(Get-Accounts)) {\n            $status = Get-BridgeStatus $a',
+    '        $accounts = @(Get-Accounts)\n        $batch = $null\n        if ($accounts.Count -gt 1 -and (\'BeyondSignalStatusBatch\' -as [type])) {\n            try { $batch = [BeyondSignalStatusBatch]::Read([int[]]@(foreach ($entry in $accounts) { [int]$entry.webPort })) }\n            catch { $batch = $null }\n        }\n        $row = 0\n        foreach ($a in $accounts) {\n            $status = Get-BridgeStatus $a $batch $row\n            $row++');
+  const exact="        $exact = Join-Path $Here 'signalwebapp-main.zip'\n        if (Test-Path $exact) { return Get-Item $exact }\n";
+  once(exact,'');
+  once('    function Find-BridgeZip {\n','    function Find-BridgeZip {\n'+exact);
 }
 if (s !== original.replace(/\r\n/g, '\n')) {
   fs.writeFileSync(panel, original.includes('\r\n') ? s.replace(/\n/g, '\r\n') : s);
