@@ -406,9 +406,16 @@ internal sealed class IdleConfigSaver
         string temp = file + suffix + ".tmp", backup = file + suffix + ".bak"; bool hasBackup = false;
         try
         {
+            var bytes = Encoding.UTF8.GetBytes(data);
+            bool same = await Task.Run(() =>
+            {
+                try { return new FileInfo(file).Length == bytes.Length && File.ReadAllBytes(file).AsSpan().SequenceEqual(bytes); }
+                catch (IOException) { return false; }
+            });
+            if (token != generation) return;
+            if (same) { try { onWritten(); } catch { } return; }
             await using (var fs = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, true))
             {
-                var bytes = Encoding.UTF8.GetBytes(data);
                 await fs.WriteAsync(bytes);
                 await fs.FlushAsync();
                 fs.Flush(true);

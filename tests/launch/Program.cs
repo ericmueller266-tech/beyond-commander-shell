@@ -219,6 +219,7 @@ internal static partial class Core
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
         if(args.Contains("--icon-only")){using var win=new MainForm(960,640,false);_ = win.Handle;CheckLiveIcon(win);return 0;}
         DesktopShortcut.CheckMigration();
+        CheckHotPaths();
         CheckStorageReceipts().GetAwaiter().GetResult();
         var mixer = new LoopbackRecorder.SpeechMix(48000);
         if (mixer.Mix(0,0,0,0,2)!=0 || mixer.Mix(.5f,.5f,0,0,1)!=.5f ||

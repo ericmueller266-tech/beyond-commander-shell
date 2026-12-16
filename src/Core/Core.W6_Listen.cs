@@ -205,15 +205,14 @@ internal static partial class Core
             }
             catch (OperationCanceledException) { if (run == listenRun) { listenState = "idle"; } }
             catch (Exception e) { if (run == listenRun) { listenState = "error"; listenError = e.Message; log("listen failed", e.Message); } }
+            finally { if (listenCts == cts) listenCts = null; cts.Dispose(); }
         }
     }
 
     // 本机语音服务跟着信号的账号面板运行：面板没开就把它拉起来（最多等 25 秒）
-    static async Task listenEnsurePanel()
+    static async Task listenEnsurePanel(CancellationToken ct = default)
     {
-        if (await portOpen(7790)) return;
-        StartSignalPanel();
-        for (int i = 0; i < 50; i++) { await sleep(500); if (await portOpen(7790)) return; }
+        if (await EnsurePanelReady(50,ct)) return;
         throw new Exception("本机语音服务没有启动：打开一次信号的账号面板后再试。");
     }
 
@@ -221,7 +220,7 @@ internal static partial class Core
     {
         var headers = new Dictionary<string, string> { ["Origin"] = LISTEN_ORIGIN, ["X-Beyond-Audio"] = "1", ["Content-Type"] = "application/json" };
         HttpRes res;
-        try { res = await fetch("http://127.0.0.1:7790/api/bt-web-audio", "POST", timeoutMs, headers, body.ToJsonString(), ct: ct); }
+        try { res = await fetch("http://127.0.0.1:7790/api/bt-web-audio", "POST", timeoutMs, headers, body.ContainsKey("audio") ? await Task.Run(() => body.ToJsonString(), ct) : body.ToJsonString(), ct: ct); }
         catch (Exception e) when (e is HttpRequestException || IsConnRefused(e)) { throw new Exception("本机语音服务连不上：打开一次信号的账号面板后再试。"); }
         JsonNode reply = null;
         try { reply = J.Parse(res.body); } catch { }
@@ -231,7 +230,7 @@ internal static partial class Core
 
     static async Task<string> listenTranscribe(byte[] wav, CancellationToken ct)
     {
-        await listenEnsurePanel();
+        await listenEnsurePanel(ct);
         var status = await listenCall(new JsonObject { ["op"] = "status" }, 15000, ct);
         if (!J.IsTrue(J.Get(status, "ready")))
         {
@@ -242,11 +241,13 @@ internal static partial class Core
             throw new Exception("还没装语音运行库，请点击下方按钮安装。无需麦克风或麦克风驱动。");
         }
         string id = "rec" + Guid.NewGuid().ToString("N");
-        var body = new JsonObject { ["op"] = "start", ["scope"] = LISTEN_SCOPE, ["messageId"] = id, ["audio"] = Convert.ToBase64String(wav), ["contentType"] = "audio/wav" };
-        var state = await listenCall(body, 120000, ct);
-        var deadline = DateTime.UtcNow.AddMinutes(15);
+        var body = new JsonObject { ["op"] = "start", ["scope"] = LISTEN_SCOPE, ["messageId"] = id, ["audio"] = await Task.Run(() => Convert.ToBase64String(wav), ct), ["contentType"] = "audio/wav" };
+        ct.ThrowIfCancellationRequested();
         try
         {
+            var state = await listenCall(body, 120000, ct);
+            body.Remove("audio");
+            var deadline = DateTime.UtcNow.AddMinutes(15);
             while (true)
             {
                 string s = J.Str(J.Get(state, "state")) ?? "";

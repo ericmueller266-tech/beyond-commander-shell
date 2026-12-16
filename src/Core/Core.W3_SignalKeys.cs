@@ -69,7 +69,8 @@ internal static partial class Core
                     changes.Add(new JsonObject { ["id"] = id, ["baseRevision"] = (long)J.Num(J.Get(cur, "revision")), ["profile"] = null });
             }
             if (changes.Count > 0) await signalLibrary(new JsonObject { ["op"] = "mutate", ["changes"] = changes });
-            DurableFile.Write(signalKeysRecord, Encoding.UTF8.GetBytes(next.ToJsonString()));
+            if (!File.Exists(signalKeysRecord) || !JsonNode.DeepEquals(mine,next))
+                DurableFile.Write(signalKeysRecord, Encoding.UTF8.GetBytes(next.ToJsonString()));
             retrySignalKeysAt = 0;
             if (changes.Count > 0) log("signal keys synced", why, changes.Count);
         }

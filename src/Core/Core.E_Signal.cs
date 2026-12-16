@@ -62,7 +62,21 @@ internal static partial class Core
 
     static bool signalAutoStartDone, translatorSyncDone;
 
+    static readonly SharedReads<string,JsonNode> panelReads = new();
     static async Task<JsonNode> signalPanelCall(string route, string method = "GET", object body = null)
+    {
+        if (method == "GET" && body == null && route is "/api/state" or "/api/desktop-state" or "/api/desktop-external")
+        {
+            var result = await panelReads.Read(route, () => PanelRequest(route,method,body));
+            return result?.DeepClone();
+        }
+        if (method == "GET") return await PanelRequest(route,method,body);
+        panelReads.Invalidate();
+        try { return await PanelRequest(route,method,body); }
+        finally { panelReads.Invalidate(); }
+    }
+
+    static async Task<JsonNode> PanelRequest(string route, string method, object body)
     {
         var headers = new Dictionary<string, string> { ["Origin"] = "http://127.0.0.1:7790", ["X-Signal-Panel"] = "1" };
         var tokenPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SignalWebPanel", "panel-token");
@@ -86,6 +100,27 @@ internal static partial class Core
         catch { throw new Exception("面板回的内容读不懂"); }
     }
 
+    // Share startup polling, but let each caller stop waiting independently.
+    static readonly SharedReads<int,bool> readyChecks = new();
+    static async Task<bool> EnsurePanelReady(int attempts,CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (await portOpen(7790)) return true;
+        ct.ThrowIfCancellationRequested();
+        if (quitting) return false;
+        StartSignalPanel();
+        for (int i = 0; i < attempts && !quitting; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (await readyChecks.Read(7790, async () =>
+            {
+                await Task.Delay(500);
+                return !quitting && await portOpen(7790);
+            }).WaitAsync(ct)) return true;
+        }
+        return false;
+    }
+
     static async Task signalAutoStart(bool panelWasUp)
     {
         if (signalAutoStartDone) return; signalAutoStartDone = true;
@@ -98,7 +133,11 @@ internal static partial class Core
         var pend = new HashSet<string>(J.Items(J.Get(st, "pending")).Select(x => J.Str(x) ?? "null"));
         bool autoAll = J.IsTrue(J.Get(st, "autoStartAccounts"));
         var want = accounts.Where(a => a != null && J.Truthy(J.Get(a, "name")) && (autoAll || J.IsTrue(J.Get(a, "autoStart"))) && !J.IsTrue(J.Get(a, "running")) && !J.IsTrue(J.Get(a, "starting")) && !pend.Contains(J.Str(J.Get(a, "name")))).ToList();
-        foreach (var a in want) { try { await signalPanelCall("/api/start", "POST", new { name = J.Str(J.Get(a, "name")) }); } catch (Exception e) { log("signal auto-start", J.Str(J.Get(a, "name")), "failed", e.Message); } }
+        var scheduled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var a in want) {
+            if (quitting) return;
+            if (!scheduled.Add(J.Str(J.Get(a, "name")))) continue;
+            try { await signalPanelCall("/api/start", "POST", new { name = J.Str(J.Get(a, "name")) }); } catch (Exception e) { log("signal auto-start", J.Str(J.Get(a, "name")), "failed", e.Message); } }
         log("signal auto-start", "started", want.Count, "of", accounts.Count, "auto", accounts.Count(a => autoAll || J.IsTrue(J.Get(a, "autoStart"))), "panel was", panelWasUp ? "running" : "launched now");
     }
 

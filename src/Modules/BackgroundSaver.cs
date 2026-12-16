@@ -76,17 +76,34 @@ internal sealed class BackgroundSaver
     public BackgroundSaver(Action<object[]> log, Action onChange, long delayMs = 15000, long deepTrimAfterMs = 60000, long retrimMs = 300000)
     { this.log = log; this.onChange = onChange; this.delayMs = delayMs; this.deepTrimAfterMs = deepTrimAfterMs; this.retrimMs = retrimMs; }
 
-    List<uint> tree(uint rootPid, List<ProcRow> rows)
+    // A snapshot is immutable. Index it once, even when multiple tabs share a root.
+    readonly System.Runtime.CompilerServices.ConditionalWeakTable<List<ProcRow>,ProcessIndex> indexes = new();
+    sealed class ProcessIndex
     {
-        var kids = new Dictionary<uint, List<uint>>();
-        foreach (var r in rows) { if (!kids.TryGetValue(r.ppid, out var l)) kids[r.ppid] = l = new List<uint>(); l.Add(r.pid); }
-        var alive = new HashSet<uint>(rows.Select(r => r.pid));
-        if (!alive.Contains(rootPid)) return new List<uint>();
-        var output = new List<uint> { rootPid }; var seen = new HashSet<uint>(output);
+        internal readonly Dictionary<uint,List<uint>> kids = new();
+        internal readonly HashSet<uint> alive = new();
+        internal ProcessIndex(List<ProcRow> rows)
+        {
+            foreach (var row in rows)
+            {
+                alive.Add(row.pid);
+                if (!kids.TryGetValue(row.ppid, out var list)) kids[row.ppid] = list = new();
+                list.Add(row.pid);
+            }
+        }
+    }
+
+    internal List<uint> tree(uint rootPid, List<ProcRow> rows)
+    {
+        var index = indexes.GetValue(rows, static r => new ProcessIndex(r));
+        if (!index.alive.Contains(rootPid)) return new();
+        var output = new List<uint> { rootPid };
+        var seen = new HashSet<uint> { rootPid, selfPid };
         for (int i = 0; i < output.Count; i++)
-            if (kids.TryGetValue(output[i], out var cs))
-                foreach (var c in cs) if (!seen.Contains(c) && c != selfPid && c != output[i]) { seen.Add(c); output.Add(c); }
-        return output.Where(p => p != selfPid).ToList();
+            if (index.kids.TryGetValue(output[i], out var children))
+                foreach (var child in children) if (seen.Add(child)) output.Add(child);
+        if (rootPid == selfPid) output.RemoveAt(0);
+        return output;
     }
 
     int apply(uint rootPid, string level, List<ProcRow> rows, string why)

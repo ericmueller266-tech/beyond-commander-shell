@@ -639,6 +639,8 @@ internal static partial class Core
                 string directory = Path.Combine(ROOT, "Signal-web");
                 if (File.Exists(Path.Combine(directory, "SignalPanel.ps1")))
                 {
+                    panelReads.Invalidate();
+                    panelProbes.Invalidate();
                     startingPanel = Process.Start(PanelStartInfo(directory));
                     panelLaunchTime = Environment.TickCount64;
                     if (startingPanel != null) return true;

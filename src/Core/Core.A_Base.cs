@@ -105,16 +105,18 @@ internal static partial class Core
         catch { return ""; }
     }
 
-    static async Task<bool> portOpen(int port)
+    static readonly SharedReads<int,bool> panelProbes = new();
+    static Task<bool> portOpen(int port) => port == 7790
+        ? panelProbes.Read(port,()=>ProbePort(port)) : ProbePort(port);
+
+    static async Task<bool> ProbePort(int port)
     {
         try
         {
             using var c = new TcpClient();
-            var t = c.ConnectAsync("127.0.0.1", port);
-            // 连不上 / 超时后被取消的连接任务：吃掉它的失败（不然日志里刷“unhandled rejection SocketException 995 / 10061”）
-            _ = t.ContinueWith(x => _ = x.Exception, TaskContinuationOptions.OnlyOnFaulted);
-            var done = await Task.WhenAny(t, Task.Delay(500));
-            return done == t && !t.IsFaulted && c.Connected;
+            using var deadline = new CancellationTokenSource(500);
+            await c.ConnectAsync(System.Net.IPAddress.Loopback, port, deadline.Token);
+            return c.Connected;
         }
         catch { return false; }
     }

@@ -342,7 +342,11 @@ internal static partial class Core
     {
         if (t.unreadQueued) return;
         t.unreadQueued = true;
-        setTimeout(() => { t.unreadQueued = false; Js.Fire(refreshUnread(t)); }, 120);
+        setTimeout(() => {
+            if (!t.unreadQueued) return;
+            t.unreadQueued = false;
+            Js.Fire(refreshUnread(t));
+        }, 120);
     }
 
     static void unreadTargetChanged(Cdp conn)
@@ -394,6 +398,8 @@ internal static partial class Core
         if (!tabs.Contains(t) || t.unreadReading || quitting) return;
         if (t.frozen && t != activeTab()) return;
         t.unreadReading = true;
+        // A regular poll starting after an event already covers its queued sample.
+        t.unreadQueued = false;
         var revision = t.unreadRevision;
         var connection = navConn(t);
         try
@@ -423,7 +429,9 @@ internal static partial class Core
         unreadBusy = true;
         try
         {
-            await Bounded.Map(tabs.Where(t => t.type != "adsui").ToList(), 3, async (t, _) => {
+            var active = activeTab();
+            await Bounded.Map(tabs.Where(t => t.type != "adsui" && !t.unreadReading &&
+                (!t.frozen || t == active)).OrderByDescending(t => t == active).ToList(), 3, async (t, _) => {
                 await refreshUnread(t);
                 return true;
             });

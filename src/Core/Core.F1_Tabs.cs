@@ -376,11 +376,14 @@ internal static partial class Core
     {
         if (t == null || !(t.type is "chrome" or "ads" or "bit")) return;
         clearTimeout(t.nudgeTimer);
+        var windowAtStart = t.hwnd;
+        var switchAtStart = selectionEpoch;
         int round = 0; bool checkedPages = false;
         void fire()
         {
             t.nudgeTimer = null;
-            if (activeTab() != t || !t.OwnsWindow) return;
+            if (quitting || activeTab() != t || !t.OwnsWindow || t.hwnd != windowAtStart ||
+                selectionEpoch != switchAtStart || away()) return;
             if (W.IsWindowVisible(t.hwnd))
             {   // 显示是异步的：真显示出来了再发
                 try { W.InvalidateRect(t.hwnd, 0, false); }

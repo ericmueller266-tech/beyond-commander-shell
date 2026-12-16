@@ -25,7 +25,24 @@ internal static partial class Core
     static string injectIsolated, injectMain;
     static bool injectLoadLogged;
 
-    sealed class PatchPage { public long settingsRevision,hanRevision; public Cdp cdp; public string sid, label; public int ctx; public int[] signalWorlds=Array.Empty<int>(); public bool chat, fetchReady; public long helloAt, composingUntil; public string origin = ""; public bool green; public string isoId, mainId; }
+    sealed class PatchPage { public long settingsRevision,hanRevision; public Cdp cdp; public string sid, label;
+        int context;
+        CancellationTokenSource lifetime;
+        public CancellationToken Lifetime => (lifetime ??= new()).Token;
+        public int ctx
+        {
+            get => context;
+            set
+            {
+                if (context == value) return;
+                context = value;
+                var old = lifetime;
+                lifetime = null;
+                old?.Cancel();
+                old?.Dispose();
+            }
+        }
+        public int[] signalWorlds=Array.Empty<int>(); public bool chat, fetchReady; public long helloAt, composingUntil; public string origin = ""; public bool green; public string isoId, mainId; }
 
     // ---------------------------------------------------------------- 绿色模式（只多开）
     // 打开后，这个浏览器的网页里不放任何指挥舱脚本：没有翻译、发送前检查、客户跟进、转写、指挥舱通知，只保留多开和窗口管理。
@@ -230,7 +247,7 @@ internal static partial class Core
 
     static Task patchReply(PatchPage page, int ctx, double id, bool ok, JsonNode value)
     {
-        if (id <= 0) return Task.CompletedTask;
+        if (id <= 0 || page.ctx != ctx || page.cdp.Closed) return Task.CompletedTask;
         string expr = "__btReply(" + J.Num(id) + "," + (ok ? "true" : "false") + "," + (value?.ToJsonString() ?? "null") + ")";
         return Js.Catch(page.cdp.Send("Runtime.evaluate", new { contextId = ctx, expression = expr }, 15000, page.sid));
     }
@@ -321,7 +338,7 @@ internal static partial class Core
                     v = store(key).Bytes(J.Get(d, "keys") is JsonArray ks ? ks.Select(x => J.Str(x)).ToList() : null);
                     break;
                 case "fetch":
-                    try{v = await patchFetch(d);}
+                    try{v = await RunPatchFetch(page,ctx,d);}
                     catch(OperationCanceledException){throw new Exception("翻译请求超时，请稍后重试。");}
                     catch(HttpRequestException e){throw new Exception(PatchNetworkError(e.HttpRequestError));}
                     break;
@@ -596,7 +613,32 @@ internal static partial class Core
         _=>"网络连接中断，请稍后重试。"
     };
 
-    static async Task<JsonNode> patchFetch(JsonNode d,bool retryConnect=true)
+    // Keep the existing per-conversation translation cache. Never share bodies or keys across pages.
+    static readonly SemaphoreSlim translationSlots = new(12,12);
+    static bool TranslationRequest(string url) =>
+        Uri.TryCreate(url,UriKind.Absolute,out var uri) &&
+        (uri.AbsolutePath is "/v2/translate" or "/translate_a/single" or "/translate" or "/v1/messages" or "/v1/responses"
+         || uri.AbsolutePath.EndsWith("/chat/completions",StringComparison.Ordinal)
+         || uri.AbsolutePath.EndsWith(":generateContent",StringComparison.Ordinal));
+
+    static async Task<JsonNode> RunPatchFetch(PatchPage page,int ctx,JsonNode d)
+    {
+        bool queued = TranslationRequest(J.Str(J.Get(d,"url")));
+        if (page.ctx != ctx || page.cdp.Closed || quitting) throw new OperationCanceledException();
+        using var budget = queued ? CancellationTokenSource.CreateLinkedTokenSource(page.Lifetime) : new CancellationTokenSource();
+        budget.CancelAfter(TimeSpan.FromSeconds(125));
+        var ct = budget.Token;
+        if (queued) await translationSlots.WaitAsync(ct);
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            if (page.ctx != ctx || page.cdp.Closed || quitting) throw new OperationCanceledException();
+            return await patchFetch(d,ct);
+        }
+        finally { if (queued) translationSlots.Release(); }
+    }
+
+    static async Task<JsonNode> patchFetch(JsonNode d,CancellationToken ct,bool retryConnect=true)
     {
         string url = J.Str(J.Get(d, "url")) ?? "";
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http") || !string.IsNullOrEmpty(uri.UserInfo)) throw new Exception("请求地址无效");
@@ -625,29 +667,37 @@ internal static partial class Core
         bool follow = (J.Str(J.Get(d, "redirect")) ?? "follow") == "follow";
         using var proxyClient = AiKeys.ProxyFor(req);
         var client = proxyClient ?? (loopback ? patchHttpLocal : follow ? patchHttpNet : patchHttpNetNoRedirect);
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(125));
         // 走系统代理的请求：查代理设置可能卡几秒，放到后台线程
         HttpResponseMessage response;
-        try { response = await Task.Run(() => client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token)); }
+        try { response = await Task.Run(() => client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct)); }
         catch(HttpRequestException e) when(retryConnect && method=="POST" && uri.Scheme=="https"
             && uri.Host is "api.deepl.com" or "api-free.deepl.com" && uri.AbsolutePath=="/v2/translate"
             && e.InnerException is System.Net.Sockets.SocketException socket
             && socket.SocketErrorCode is System.Net.Sockets.SocketError.HostNotFound or System.Net.Sockets.SocketError.TryAgain or System.Net.Sockets.SocketError.ConnectionRefused)
         {
             // Only retry a failed connection. A timeout after sending may already be billed.
-            await Task.Delay(600);
-            return await patchFetch(d,false);
+            await Task.Delay(600,ct);
+            return await patchFetch(d,ct,false);
         }
         using var res = response;
         int status = (int)res.StatusCode;
         if (!follow && status >= 300 && status < 400) throw new Exception("请求被重定向");
         if (res.Content.Headers.ContentLength > PATCH_FETCH_MAX) throw new Exception("返回内容过大");
         byte[] data;
-        using (var ms = new MemoryStream())
+        using (var ms = new MemoryStream((int)Math.Clamp(res.Content.Headers.ContentLength ?? 0,0L,1048576L)))
         {
-            await using var s = await res.Content.ReadAsStreamAsync(cts.Token);
-            var buf = new byte[81920]; int n;
-            while ((n = await s.ReadAsync(buf, cts.Token)) > 0) { ms.Write(buf, 0, n); if (ms.Length > PATCH_FETCH_MAX) throw new Exception("返回内容过大"); }
+            await using var s = await res.Content.ReadAsStreamAsync(ct);
+            var buf = System.Buffers.ArrayPool<byte>.Shared.Rent(8192);
+            try
+            {
+                int n;
+                while ((n = await s.ReadAsync(buf, ct)) > 0)
+                {
+                    if (ms.Length + n > PATCH_FETCH_MAX) throw new Exception("返回内容过大");
+                    ms.Write(buf, 0, n);
+                }
+            }
+            finally { System.Buffers.ArrayPool<byte>.Shared.Return(buf,clearArray:true); }
             data = ms.ToArray();
         }
         var headers = new JsonObject();

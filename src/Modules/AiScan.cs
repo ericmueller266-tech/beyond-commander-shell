@@ -42,10 +42,10 @@ internal static class AiScan
     function Limit($items,$n){$a=@($items);if($a.Count -gt $n){$a[0..($n-1)];'（只列出前 '+$n+' 条，共 '+$a.Count+' 条）'}else{$a}}
 
     Section '系统'
-    try{
+    if($env:BEYOND_OS_SUMMARY){$env:BEYOND_OS_SUMMARY}else{try{
       $os=Get-CimInstance Win32_OperatingSystem
       '系统：'+$os.Caption+' '+$os.Version+'；已开机 '+[int]((Get-Date)-$os.LastBootUpTime).TotalHours+' 小时'
-    }catch{'系统信息读取失败'}
+    }catch{'系统信息读取失败'}}
     try{
       $groups=(& "$env:SystemRoot\System32\whoami.exe" /groups /fo csv) -join "`n"
       if($groups -match 'S-1-5-32-544'){'当前账号：属于管理员组'}else{'当前账号：普通用户（不在管理员组）'}
@@ -173,6 +173,19 @@ internal static class AiScan
         File.WriteAllText(file, Script, new UTF8Encoding(true));   // 带 BOM：Windows PowerShell 5.1 才按 UTF-8 读中文
         foreach (var arg in Core.psFileArgs(file, new[] { "-NoLogo", "-NoProfile", "-NonInteractive" })) psi.ArgumentList.Add(arg);
         psi.Environment["PSModulePath"] = Path.Combine(dir, "Modules");
+        psi.Environment.Remove("BEYOND_OS_SUMMARY");
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+            var name = key?.GetValue("ProductName") as string;
+            var version = Environment.OSVersion.Version;
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                if (version.Build >= 22000) name = name.Replace("Windows 10", "Windows 11");
+                psi.Environment["BEYOND_OS_SUMMARY"] = $"系统：Microsoft {name} {version.ToString(3)}；已开机 {Math.Round(Environment.TickCount64 / 3600000d)} 小时";
+            }
+        }
+        catch { /* The existing CIM query remains available on restricted installations. */ }
         using var child = Process.Start(psi) ?? throw new IOException("PowerShell 没有启动");
         child.StandardInput.Close();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);

@@ -82,14 +82,18 @@ internal static partial class Core
     static async Task CopyRelease(Stream source,Stream output,ReleaseAsset asset,Action<long> report,CancellationToken ct)
     {
         byte[] buffer=new byte[131072];
-        long bytes=0,last=0;
+        long bytes=0,last=0,reportedAt=Environment.TickCount64;
         while(true){
             int n=await source.ReadAsync(buffer.AsMemory(),ct).ConfigureAwait(false);
             if(n==0)break;
             bytes+=n;
             if(bytes>asset.Size)throw new InvalidDataException();
             await output.WriteAsync(buffer.AsMemory(0,n),ct).ConfigureAwait(false);
-            if(bytes==asset.Size||bytes-last>=262144){report(bytes);last=bytes;}
+            long now=Environment.TickCount64;
+            if(bytes==asset.Size || (bytes-last>=262144 && now-reportedAt>=100))
+            {
+                report(bytes); last=bytes; reportedAt=now;
+            }
         }
         if(bytes!=asset.Size)throw new InvalidDataException();
     }

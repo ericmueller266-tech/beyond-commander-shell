@@ -71,8 +71,16 @@ internal static partial class Core
     {
         if (bgSaver == null) return;
         List<ProcRow> rows; try { rows = bgSaver.snapshot(); } catch { return; }
-        foreach (var t in tabs) if (isBrowserTab(t) && t.windowPid != 0) { var m = bgSaver.memoryOf(t.windowPid, rows); if (m != null) res.mem[t.key] = m; }
-        foreach (var k in res.mem.Keys.ToList()) if (!tabs.Any(t => t.key == k)) res.mem.Remove(k);
+        var measured = new Dictionary<uint,MemInfo>();
+        var active = new HashSet<string>();
+        foreach (var t in tabs)
+        {
+            if (!isBrowserTab(t) || t.windowPid == 0 || t.key == null) continue;
+            if (!measured.TryGetValue(t.windowPid, out var m))
+                measured[t.windowPid] = m = bgSaver.memoryOf(t.windowPid, rows);
+            if (m != null) { res.mem[t.key] = m; active.Add(t.key); }
+        }
+        foreach (var k in res.mem.Keys.ToList()) if (!active.Contains(k)) res.mem.Remove(k);
         res.memAt = Now;
     }
 

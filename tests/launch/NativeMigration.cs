@@ -71,3 +71,92 @@ internal static partial class DesktopShortcut
         finally { root.Delete(true); }
     }
 }
+
+internal static partial class Core
+{
+    static void CheckHotPaths()
+    {
+        var reads = new SharedReads<string,int>();
+        var first = new TaskCompletionSource<int>();
+        var next = new TaskCompletionSource<int>();
+        int count = 0;
+        var calls = Enumerable.Range(0,20).Select(_ => reads.Read("state", () => { count++; return first.Task; })).ToArray();
+        if(count!=1 || calls.Any(t => t!=first.Task) || reads.Read("external",()=>Task.FromResult(5)).Result!=5)
+            throw new Exception("panel merge");
+        reads.Invalidate();
+        reads.Read("state",()=>next.Task);
+        first.SetResult(1);
+        if(reads.Read("state",()=>Task.FromResult(3))!=next.Task) throw new Exception("late eviction");
+        next.SetException(new IOException());
+        if(!next.Task.IsFaulted || reads.Read("state",()=>Task.FromResult(4)).Result!=4) throw new Exception("failed read retained");
+        var page = new PatchPage { ctx=17 };
+        var old = page.Lifetime;
+        page.ctx=17;
+        if(old.IsCancellationRequested) throw new Exception("same context interrupted");
+        page.ctx=18;
+        if(!old.IsCancellationRequested || page.Lifetime.IsCancellationRequested ||
+            !TranslationRequest("https://api-free.deepl.com/v2/translate") ||
+            !TranslationRequest("https://example.test/v1/chat/completions") ||
+            TranslationRequest("https://example.test/v1/images/generations")) throw new Exception("translation lifetime");
+        page.ctx=0;
+        Console.WriteLine("PASS 20 shared reads => 1, invalidation, retry, context cancellation and media exclusion");
+
+        var folder = Directory.CreateTempSubdirectory("beyond-idle-");
+        try
+        {
+            string path = Path.Combine(folder.FullName, "config.json"), data = "abc";
+            File.WriteAllText(path,data);
+            int written = 0;
+            var idle = new IdleConfigSaver(path,()=>data,e=>throw e,()=>written++);
+            var write = typeof(IdleConfigSaver).GetMethod("Write",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+            Task Save() => (Task)write.Invoke(idle,null);
+            Save().GetAwaiter().GetResult();
+            if(File.Exists(path+".bak") || written!=1) throw new Exception("unchanged config rewritten");
+            data = "def";
+            Save().GetAwaiter().GetResult();
+            if(File.ReadAllText(path)!="def" || File.ReadAllText(path+".bak")!="abc" || written!=2)
+                throw new Exception("same-length change missed");
+            Save().GetAwaiter().GetResult();
+            if(File.ReadAllText(path+".bak")!="abc" || written!=3) throw new Exception("backup lost");
+            Console.WriteLine("PASS no-op saves, same-length changes and backup preservation");
+        }
+        finally { folder.Delete(true); }
+
+        var saver = new BackgroundSaver(_=>{},()=>{});
+        uint selfPid = (uint)Environment.ProcessId;
+        var rows = new List<ProcRow>();
+        for(uint i=1;i<=800;i++) rows.Add(new ProcRow { pid=i, ppid=i<=40?0:(i-1)%40+1 });
+        var cycle = new List<ProcRow> { new(){pid=3,ppid=2},new(){pid=2,ppid=3},new(){pid=selfPid,ppid=3} };
+        foreach(var list in new[]{rows,cycle})
+            for(uint i=1;i<=41;i++)
+                if(!tree(i,list).SequenceEqual(saver.tree(i,list))) throw new Exception("process membership");
+        (double ms,long alloc) Measure(bool native)
+        {
+            var watch=Stopwatch.StartNew();
+            long before=GC.GetAllocatedBytesForCurrentThread();
+            for(int round=0; round<20; round++)
+            {
+                var snapshot=new List<ProcRow>(rows);
+                for(uint i=1;i<=40;i++)
+                    _=native?saver.tree(i,snapshot):tree(i,snapshot);
+            }
+            return (watch.Elapsed.TotalMilliseconds,GC.GetAllocatedBytesForCurrentThread()-before);
+        }
+        var baseline=Measure(false);
+        var current=Measure(true);
+        Console.WriteLine($"PASS 20 snapshots x 40 roots x 800 rows: {baseline.ms:F2}ms => {current.ms:F2}ms, {baseline.alloc} => {current.alloc} allocated bytes");
+        // Baseline traversal before snapshot indexing.
+        List<uint> tree(uint rootPid, List<ProcRow> rows)
+        {
+            var kids = new Dictionary<uint, List<uint>>();
+            foreach (var r in rows) { if (!kids.TryGetValue(r.ppid, out var l)) kids[r.ppid] = l = new List<uint>(); l.Add(r.pid); }
+            var alive = new HashSet<uint>(rows.Select(r => r.pid));
+            if (!alive.Contains(rootPid)) return new List<uint>();
+            var output = new List<uint> { rootPid }; var seen = new HashSet<uint>(output);
+            for (int i = 0; i < output.Count; i++)
+                if (kids.TryGetValue(output[i], out var cs))
+                    foreach (var c in cs) if (!seen.Contains(c) && c != selfPid && c != output[i]) { seen.Add(c); output.Add(c); }
+            return output.Where(p => p != selfPid).ToList();
+        }
+    }
+}
