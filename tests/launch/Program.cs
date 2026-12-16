@@ -72,7 +72,6 @@ internal static partial class Core
         }
         Console.WriteLine("PASS desktop ZIP volumes");
     }
-    [STAThread]
     static void CheckSignalOrder()
     {
         var cfg=new Config();
@@ -99,8 +98,10 @@ internal static partial class Core
         }finally{File.Delete(path);}
         Console.WriteLine("PASS Signal mixed and standalone sidebar persistence");
     }
+    [STAThread]
     static int Main(string[] args)
     {
+        if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
         CheckSignalOrder();
         var asset=new JsonObject{["name"]="BeyondCommander-Setup.exe",["state"]="uploaded",["size"]=123,["browser_download_url"]=InstallerUrl(511)};
         var release=new JsonObject{["tag_name"]="build-511",["assets"]=new JsonArray(asset),["draft"]=false,["prerelease"]=false};
