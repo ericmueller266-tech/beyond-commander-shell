@@ -232,7 +232,9 @@ internal static partial class Core
         {
             // A minimize clears the placement queue, including any unfinished reveal.
             if(t.type==SdType){
-                foreach(int delay in new[]{80,380,1100})setTimeout(()=>{
+                var activation=selectionEpoch;var hwnd=t.hwnd;
+                foreach(int delay in new[]{80,380,1100,2400})setTimeout(()=>{
+                    if(activation!=selectionEpoch||hwnd!=t.hwnd)return;
                     if(quitting || activeTab()!=t || away() || overlay || appLock?.Locked==true ||
                        sdChanging.Contains(t.key) || !t.OwnsWindow || !sdLinks.ContainsKey(t.key) ||
                        themeSyncBusy || awaitingHostRect || hostGesture)return;

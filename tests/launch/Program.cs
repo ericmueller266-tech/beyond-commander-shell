@@ -166,11 +166,41 @@ internal static partial class Core
         }finally{win.RefreshWindowIcon();iconDir.Delete(true);}
     }
 
+    static async Task CheckStorageReceipts()
+    {
+        var previous=Js.UiSched;
+        Js.UiSched=TaskScheduler.Default;
+        const string key="receipt-fixture";
+        try{
+            int attempts=0;
+            Cdp c=null;
+            c=new Cdp(raw=>{
+                int id=JsonNode.Parse(raw)["id"].GetValue<int>();
+                attempts++;
+                if(attempts==3)sdLinks[key].ctx++;
+                c.Receive(J.Stringify(new{id,result=new{result=new{value=attempts==2}}}));
+            });
+            sdLinks.Add(key,new PatchPage{ctx=1,cdp=c,sid="fixture"});
+            var change=new JsonObject{["bt:hanMode:v1"]=new JsonObject{["newValue"]=true}};
+            if(!await DeliverSettings(key,change,true)||attempts!=2)throw new Exception("missing page retry");
+            if(await DeliverSettings(key,change,true)||attempts!=3)throw new Exception("stale context retry");
+            var now=DateTime.UtcNow;
+            var name="upload-"+new string('a',32)+".png";
+            if(!ExpiredScratch(name,now.AddDays(-3),now)||ExpiredScratch(name,now,now)||
+                ExpiredScratch("icon-"+new string('a',64)+".ico",now.AddDays(-7),now)||ExpiredScratch("my.tmp",now.AddDays(-3),now))
+                throw new Exception("scratch scope");
+            if(PatchNetworkError(System.Net.Http.HttpRequestError.ProxyTunnelError)==PatchNetworkError(System.Net.Http.HttpRequestError.NameResolutionError))
+                throw new Exception("ambiguous transport error");
+            Console.WriteLine("PASS page confirmations, stale contexts, file scope and network classes");
+        }finally{sdLinks.Remove(key);Js.UiSched=previous;}
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
         if(args.Contains("--icon-only")){using var win=new MainForm(960,640,false);_ = win.Handle;CheckLiveIcon(win);return 0;}
+        CheckStorageReceipts().GetAwaiter().GetResult();
         CheckSignalOrder();
         var badge = new Tab { unread = 4, signalCounts = new(){[7703]=2} };
         if (AcceptUnread(badge,0,new(),100) || AcceptUnread(badge,0,new(),200) ||

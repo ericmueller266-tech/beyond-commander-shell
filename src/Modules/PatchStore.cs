@@ -154,6 +154,7 @@ internal sealed class PatchStore
 
     void Dirty()
     {
+        retries=0;
         if (Core.quitting) { Save(true); return; }   // 退出过程中：马上写，不留到之后（恢复备份是最后一步）
         if (saveTimer != null) return;
         saveTimer = Js.SetTimeout(() => { saveTimer = null; Save(); }, 1500);
@@ -219,6 +220,28 @@ internal sealed class PatchStore
     // 序列化在界面线程（数据只在这里改），写盘放到后台线程；同一个文件的写盘按顺序排队
     Task<bool> writing = Task.FromResult(true);
     bool serializationFailed;
+    // Only the most recent snapshot may schedule another save. Never replay stale bytes.
+    int retries;
+    internal async Task<bool> ConfirmSaved()
+    {
+        if(saveTimer!=null||serializationFailed||writing.IsCompleted&&!writing.IsCompletedSuccessfully||
+           writing.IsCompletedSuccessfully&&!writing.Result){
+            if(saveTimer!=null)Js.ClearTimeout(saveTimer);
+            saveTimer=null;
+            Save();
+        }
+        if(serializationFailed)return false;
+        try{return await writing.WaitAsync(TimeSpan.FromSeconds(12));}
+        catch(Exception){return false;}
+    }
+    void RetryLatest(Task<bool> snapshot)
+    {
+        if(Core.quitting||snapshot!=writing||saveTimer!=null||!all.TryGetValue(key,out var current)||current!=this)return;
+        if(snapshot.IsCompletedSuccessfully&&snapshot.Result){retries=0;return;}
+        if(retries>=3)return;
+        var delay=2000<<retries++;
+        saveTimer=Js.SetTimeout(()=>{saveTimer=null;Save();},delay);
+    }
     public void Save(bool wait = false)
     {
         string json;
@@ -240,6 +263,7 @@ internal sealed class PatchStore
             }
             catch (Exception e) { Log.Write("patch store save failed", k, e.Message); return false; }
         }, TaskScheduler.Default);
+        _ = writing.ContinueWith(t=>Js.Post(()=>RetryLatest(t)),TaskScheduler.Default);
         if (wait) { try { writing.Wait(5000); } catch { } }
     }
 

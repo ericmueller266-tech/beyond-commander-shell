@@ -20,6 +20,7 @@ internal static class Log
     public static void Write(params object[] a)
     {
         string line = string.Join(" ", a.Select(Js.S));
+        if(line.Length>4096)line=line[..(char.IsHighSurrogate(line[4095])?4095:4096)]+"…";
         try { var it = Health.Mon.FromLog(line); if (it != null && it.level != "info") OnHealthDirty?.Invoke(); } catch { }
         lock (Gate)
         {

@@ -25,7 +25,8 @@ internal static partial class Core
         h("aiKeyRemove", a => { AiKeys.Remove(a.Str(0)); refreshSharedKeys(); log("ai key removed"); Js.Fire(syncSignalKeys("remove")); return true; });
         // 设置 → 翻译设置：通道、对方语言、语气、上下文、发送方式等一次性统一到所有浏览器、所有聊天
         // （包括以前单独给联系人改过的）；以后新开的环境也默认用它。留空的一项不改。
-        h("aiApplyChannel", a =>
+        h("aiApplyChannel", a => ApplyChannels(a));
+        static async Task<object> ApplyChannels(A a)
         {
             var o = a[0] as JsonObject ?? throw new Exception("请求无效");
             var top = globalTranslationValues(o, out var perChat);
@@ -33,6 +34,7 @@ internal static partial class Core
             var remembered = J.Get(config.extra,"globalChannel")?.DeepClone() as JsonObject ?? new JsonObject();
             foreach (var f in top.Keys) remembered[f] = o[f]?.DeepClone();
             config.extra["globalChannel"] = remembered;
+            var receipts=new List<Task<bool>>();
             int envs = 0, chats = 0;
             foreach (var env in PatchStore.EnvKeys())
             {
@@ -52,15 +54,18 @@ internal static partial class Core
                     changes[k] = cfg.DeepClone();
                 }
                 if (changes.Count == 0) continue;
-                broadcastStorage(env, st.Set(changes));
+                receipts.Add(DeliverSettings(env, st.Set(changes)));
+                receipts.Add(st.ConfirmSaved());
                 envs++;
             }
             saveConfig();
             refreshSharedKeys();
             Js.Fire(syncSignalKeys("global channel"));
             log("global translation applied", string.Join(",", top.Select(p => p.Key)), "envs", envs, "chats", chats);
+            var done=await Task.WhenAll(receipts);
+            if(done.Any(ok=>!ok))return new{ok=false,error="部分翻译设置未能保存或页面未确认收到，请检查窗口状态和磁盘后重新应用。"};
             return new { envs, chats };
-        });
+        }
         h("aiGlobalChannel", _ => config.extra["globalChannel"]?.DeepClone());
         h("aiKeysImport", _ =>
         {

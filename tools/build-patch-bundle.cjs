@@ -25,7 +25,7 @@ const fileFn = rel => JSON.stringify(rel) + ', function () {\n' + read(rel) + SO
 const mainFileFn = rel => '"f"' + ', function (globalThis) {\n' + read(rel) + '\n}';
 // 后台代码里的 fetch 换成运行时的 bgFetch（跨站请求由指挥舱发）；importScripts 不需要（模块已经按顺序放进来了）
 const bgFn = rels => JSON.stringify(rels.join('+')) + ', function () { return (function (fetch, importScripts) {\n' +
-  rels.map(rel => read(rel) + SOURCE_URL(rel)).join('\n;\n') + '\n}).call(globalThis, globalThis.__btRuntime.bgFetch, function () {}); }';
+  rels.map(rel => (rel==='background/worker.js'?require('./translation-stability.cjs').safeWorkerErrors(read(rel)):read(rel)) + SOURCE_URL(rel)).join('\n;\n') + '\n}).call(globalThis, globalThis.__btRuntime.bgFetch, function () {}); }';
 
 const isolated = [], main = [];
 const seen = { ISOLATED: new Set(), MAIN: new Set() };
@@ -58,7 +58,7 @@ const PAGE_SHIM = `if (location.origin === ${JSON.stringify(PAGE_HOST)}) (functi
   };
   try { window.chrome = Object.assign(window.chrome || {}, api); } catch (e) { Object.defineProperty(window, 'chrome', { value: api, configurable: true }); }
 })();`;
-const runtime = read('inject/bt-runtime.js');
+const runtime = require('./translation-stability.cjs').runtimeStability(read('inject/bt-runtime.js'));
 let outIsolated = [
   '/* 由 tools/build-patch-bundle.cjs 生成，不要手改 */',
   'globalThis.__btManifest = ' + JSON.stringify(manifest) + ';',

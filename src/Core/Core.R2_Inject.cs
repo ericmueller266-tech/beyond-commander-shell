@@ -25,7 +25,7 @@ internal static partial class Core
     static string injectIsolated, injectMain;
     static bool injectLoadLogged;
 
-    sealed class PatchPage { public Cdp cdp; public string sid, label; public int ctx; public int[] signalWorlds=Array.Empty<int>(); public bool chat, fetchReady; public long helloAt, composingUntil; public string origin = ""; public bool green; public string isoId, mainId; }
+    sealed class PatchPage { public long settingsRevision,hanRevision; public Cdp cdp; public string sid, label; public int ctx; public int[] signalWorlds=Array.Empty<int>(); public bool chat, fetchReady; public long helloAt, composingUntil; public string origin = ""; public bool green; public string isoId, mainId; }
 
     // ---------------------------------------------------------------- 绿色模式（只多开）
     // 打开后，这个浏览器的网页里不放任何指挥舱脚本：没有翻译、发送前检查、客户跟进、转写、指挥舱通知，只保留多开和窗口管理。
@@ -285,7 +285,13 @@ internal static partial class Core
                         foreach (var (itemKey, incoming) in items.ToList())
                             if (itemKey.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal))
                                 items[itemKey] = AiKeys.Strip(incoming, J.Get(envStore.Get(false, new[] { itemKey }), itemKey))?.DeepClone();
-                        broadcastStorage(key, envStore.Set(items));
+                        if(page.ctx!=ctx||page.cdp.Closed)throw new Exception("页面已切换，请重新操作。");
+                        var changed=envStore.Set(items);
+                        if(items.ContainsKey("bt:hanMode:v1")){
+                            var receipt=DeliverSettings(key,changed,true);
+                            var saved=envStore.ConfirmSaved();
+                            if(!await saved||!await receipt)throw new Exception("中文保护设置未完全同步，请重试。");
+                        }else broadcastStorage(key,changed);
                         break;
                     }
                 case "railLayoutAll":
@@ -315,7 +321,9 @@ internal static partial class Core
                     v = store(key).Bytes(J.Get(d, "keys") is JsonArray ks ? ks.Select(x => J.Str(x)).ToList() : null);
                     break;
                 case "fetch":
-                    v = await patchFetch(d);
+                    try{v = await patchFetch(d);}
+                    catch(OperationCanceledException){throw new Exception("翻译请求超时，请稍后重试。");}
+                    catch(HttpRequestException e){throw new Exception(PatchNetworkError(e.HttpRequestError));}
                     break;
                 case "bubble":
                     {
@@ -457,17 +465,53 @@ internal static partial class Core
         }
     }
 
-    static void broadcastStorage(string key, JsonObject changes)
+    static async Task<bool> DeliverSettings(string key, JsonObject changes,bool han=false)
     {
-        if (changes == null || changes.Count == 0) return;
+        if(changes.Count==0)return true;
+        var expr=StorageEvent(changes);
+        var pages=patchPages.Concat(sdLinks.Values).Distinct().Where(p=>p.ctx>0&&!p.green&&envKeyFor(p.cdp)==key).ToArray();
+        async Task<bool> Deliver(PatchPage p)
+        {
+            int ctx=p.ctx;var connection=p.cdp;var session=p.sid;
+            long revision=han?++p.hanRevision:++p.settingsRevision;
+            bool Current()=>!quitting&&!connection.Closed&&p.cdp==connection&&p.sid==session&&p.ctx==ctx&&
+                !p.green&&(patchPages.Contains(p)||sdLinks.ContainsValue(p))&&envKeyFor(connection)==key&&
+                (han?p.hanRevision:p.settingsRevision)==revision;
+            for(int attempt=0;attempt<3;attempt++){
+                if(attempt>0)await Task.Delay(250*attempt);
+                if(!Current())return false;
+                try{
+                    var reply=await patchEval(p,expr,1800);
+                    if(J.IsTrue(J.At(reply,"result","value"))&&Current())return true;
+                }catch(Exception){ }
+            }
+            log("settings page did not acknowledge");
+            return false;
+        }
+        return (await Task.WhenAll(pages.Select(Deliver))).All(ok=>ok);
+    }
+
+    static string StorageEvent(JsonObject changes)
+    {
         foreach (var (k, change) in changes.ToList())
             if (k.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal) && change is JsonObject c)
                 foreach (var side in new[] { "newValue", "oldValue" })
                     if (c[side] != null) c[side] = AiKeys.Overlay(c[side])?.DeepClone();
-        string expr = "__btEvent('storage'," + changes.ToJsonString() + ")";
+        return "__btEvent('storage'," + changes.ToJsonString() + ")";
+    }
+
+    static void broadcastStorage(string key, JsonObject changes)
+    {
+        if (changes == null || changes.Count == 0) return;
+        bool settings=changes.Any(x=>x.Key.StartsWith(AiKeys.TranslateConfigPrefix,StringComparison.Ordinal));
+        string expr=StorageEvent(changes);
         foreach (var p in patchPages.Concat(sdLinks.Values).ToList())
             if (p.ctx > 0 && envKeyFor(p.cdp) == key)
+            {
+                if(settings)p.settingsRevision++;
+                if(changes.ContainsKey("bt:hanMode:v1"))p.hanRevision++;
                 Js.Fire(Js.Catch(p.cdp.Send("Runtime.evaluate", new { contextId = p.ctx, expression = expr }, 15000, p.sid)));
+            }
     }
 
     // ---------------------------------------------------------------- 补丁体检：聊天网页都注入好了、中文发送保护在
@@ -544,6 +588,13 @@ internal static partial class Core
     static readonly HttpClient patchHttpNetNoRedirect = new(new SocketsHttpHandler { UseProxy = true, AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = Timeout.InfiniteTimeSpan };
     static readonly HttpClient patchHttpLocal = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
     const long PATCH_FETCH_MAX = 40L * 1024 * 1024;
+
+    internal static string PatchNetworkError(HttpRequestError error)=>error switch{
+        HttpRequestError.ProxyTunnelError=>"代理连接失败，请检查该通道的代理设置。",
+        HttpRequestError.NameResolutionError=>"翻译服务地址解析失败，请检查网络。",
+        HttpRequestError.SecureConnectionError=>"安全连接失败，请检查网络和系统时间。",
+        _=>"网络连接中断，请稍后重试。"
+    };
 
     static async Task<JsonNode> patchFetch(JsonNode d,bool retryConnect=true)
     {

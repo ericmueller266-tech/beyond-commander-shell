@@ -23,7 +23,8 @@ internal static partial class Core
         bool opening;
         public static void Update(PatchPage page,Tab tab,string token,string name,bool read)
         {
-            var old=open.FirstOrDefault(x=>x.Page==page && x.token==token);
+            foreach(var expired in open.Where(x=>!x.Live()).ToList())expired.Dispose();
+            var old=open.FirstOrDefault(x=>x.Page==page && x.context==page.ctx && x.token==token);
             if(read){old?.Dispose();return;}
             if(old!=null || open.Count>=20)return;
             var card=new ReplyCard(page,tab,token,name);
@@ -75,10 +76,11 @@ internal static partial class Core
             opening=true;
             try{
                 workspaceTray.Restore();select(tab.id,true,sendSelection);
+                long selected=selectionEpoch;
                 if(Page.sid!=null)await Page.cdp.Send("Page.bringToFront",new{},2000,Page.sid);
-                if(!Live()||activeTab()!=tab||appLock?.Locked==true)return;
+                if(!Active())return;
                 var arg=JsonSerializer.Serialize(token);
-                bool Active()=>Live()&&activeTab()==tab&&appLock?.Locked!=true;
+                bool Active()=>selected==selectionEpoch&&Live()&&activeTab()==tab&&appLock?.Locked!=true;
                 async Task<string> Read(string expr)=>J.Str(J.At(await patchEval(Page,expr,2000),"result","value"));
                 var target=await Read("globalThis.__btReplyTarget?.("+arg+")");
                 if(!Active())return;
@@ -105,7 +107,7 @@ internal static partial class Core
                 }
                 if(Active()&&await Read("globalThis.__sdGate?.thread()")!=target&&Active())
                     toast("未能定位提醒会话，请在列表中选择对应联系人。","warn");
-            }catch{toast("未能定位提醒会话，请在列表中打开对应联系人。","warn");}
+            }catch{if(Live()&&activeTab()==tab&&appLock?.Locked!=true)toast("未能定位提醒会话，请在列表中打开对应联系人。","warn");}
             finally{opening=false;}
         }
         protected override void Dispose(bool disposing)

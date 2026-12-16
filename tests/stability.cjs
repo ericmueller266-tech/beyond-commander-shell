@@ -76,3 +76,35 @@ test('wallpaper stall recovery is bounded, reset when the user switches wallpape
     time+=7000;stalled(v);assert.equal(loads,3);
     v.currentTime++;assert.equal(stalled(v),false);
 });
+test('Chinese mode waits for the write, ignores stale reads and blocks on failure',async()=>{
+    let initial,change,values={},writes=0,fail=false;
+    const local={
+        get(k,cb){if(cb){initial=cb;return;}return Promise.resolve(values)},
+        async set(v){writes++;if(fail)throw Error('disk');values=v;change({['bt:hanMode:v1']:{newValue:v['bt:hanMode:v1']}},'local')}
+    };
+    const notices=[];
+    const code=extract(web,"const HAN_KEY = 'bt:hanMode:v1'",'let manualDraft = null;');
+    const chip=vm.runInNewContext(code+';({click:()=>toggleHan({isTrusted:true}),mode:()=>hanConfirm})',{
+        chrome:{storage:{local,onChanged:{addListener(f){change=f}}}},location:{host:'demo'},paintHanChip(){},notify:m=>notices.push(m)
+    });
+    const first=chip.click();assert.equal(chip.mode(),false);
+    await chip.click();await first;assert.equal(chip.mode(),true);assert.equal(writes,1);
+    initial({});assert.equal(chip.mode(),true);
+    fail=true;await chip.click();assert.equal(chip.mode(),false);assert.match(notices.at(-1),/未能确认/);
+});
+test('network errors allow only known host messages and release abort listeners',async()=>{
+    const {safeWorkerErrors,runtimeStability}=require('../tools/translation-stability.cjs');
+    const sanitize=vm.runInNewContext(safeWorkerErrors("e=>({error: 'request rejected or failed'}).error"));
+    const label='代理连接失败，请检查该通道的代理设置。';
+    assert.equal(sanitize({fromHost:true,message:label}),label);
+    for(const e of [{message:label},{fromHost:true,message:'secret'}])assert.equal(sanitize(e),'request rejected or failed');
+    const runtime=runtimeStability(fs.readFileSync('payload/resources/app/patch/inject/bt-runtime.js','utf8'));
+    const code=extract(runtime,'let abort,result;','const status = result.status');
+    const run=vm.runInNewContext('(async (call,signal)=>{'+code+'return result;})',{DOMException});
+    const ctl=new AbortController();
+    const count=()=>require('node:events').getEventListeners(ctl.signal,'abort').length;
+    for(let i=0;i<250;i++)assert.equal(await run(Promise.resolve(i),ctl.signal),i);
+    assert.equal(count(),0);
+    await assert.rejects(run(Promise.reject(Error('offline')),ctl.signal),/offline/);assert.equal(count(),0);
+    const p=run(new Promise(()=>{}),ctl.signal);ctl.abort();await assert.rejects(p,{name:'AbortError'});assert.equal(count(),0);
+});

@@ -32,6 +32,12 @@ function translationCache(limit = 2 * 1024 * 1024) {
     };
 }
 
+const publicErrors=['代理连接失败，请检查该通道的代理设置。','翻译请求超时，请稍后重试。','翻译服务地址解析失败，请检查网络。','安全连接失败，请检查网络和系统时间。'];
+function safeWorkerErrors(source){
+    const token="error: 'request rejected or failed'";
+    if(source.split(token).length!==2)throw Error('worker error handler changed');
+    return source.replace(token,"error: (e?.fromHost && "+JSON.stringify(publicErrors)+".includes(e.message)) ? e.message : 'request rejected or failed'");
+}
 function applyStability(source) {
     function swap(from, to) {
         if (source.split(from).length !== 2) throw Error('Translation stability anchor changed: '+from);
@@ -65,6 +71,62 @@ function applyStability(source) {
     source=source.slice(0,fallback)+'checkRetry();\n                '+source.slice(fallback);
     swap('else if (autoSend && !fallbackNote && !job.lostContext',
         'else if (autoSend && !fallbackNote && !writeError && ok && !job.lostContext');
+    swap("const on = !hanConfirm;", "chip.setAttribute('aria-busy',String(hanPending));const on = !hanConfirm;");
+    const start=source.indexOf('    let hanConfirm = false;'),end=source.indexOf('    let manualDraft = null;',start);
+    if(start<0||end<0||!source.slice(start,end).includes('function toggleHan(event)'))throw Error('Chinese guard changed');
+    source=source.slice(0,start)+`
+    let hanConfirm=false, hanPending=false, hanRevision=0;
+    function applyHan(value){
+        hanConfirm=!!value?.[location.host];
+        paintHanChip?.();
+    }
+    chrome.storage.onChanged.addListener((c,area)=>{
+        if(area!=='local'||!c[HAN_KEY])return;
+        hanRevision++;
+        if(!hanPending)applyHan(c[HAN_KEY].newValue);
+    });
+    const initialHanRevision=hanRevision;
+    chrome.storage.local.get(HAN_KEY,r=>{
+        if(initialHanRevision===hanRevision&&!hanPending)applyHan(r?.[HAN_KEY]);
+    });
+    async function toggleHan(event){
+        if(!event.isTrusted||hanPending)return;
+        const requested=!hanConfirm;
+        hanPending=true;hanRevision++;
+        try{
+            hanConfirm=false;paintHanChip?.();
+            const values=await chrome.storage.local.get(HAN_KEY);
+            const all={...(values[HAN_KEY]||{})};
+            if(requested)all[location.host]=true;else delete all[location.host];
+            await chrome.storage.local.set({[HAN_KEY]:all});
+            const revision=hanRevision;
+            const saved=(await chrome.storage.local.get(HAN_KEY))[HAN_KEY];
+            if(revision!==hanRevision||!!saved?.[location.host]!==requested)throw Error('changed');
+            applyHan(saved);
+            notify(hanConfirm?'已切换为“放中文”：含中文的消息发送前会单独确认，确认后直接发原文。':'已恢复“拦中文”：含中文的消息发不出去，回车会先翻译。');
+        }catch{
+            hanConfirm=false;paintHanChip?.();
+            notify('未能确认切换结果，本页继续拦截中文。请重新检查设置。');
+        }finally{hanPending=false;paintHanChip?.();}
+    }
+`+source.slice(end);
+    swap("onerror: () => finish(t, Error(p?.provider==='deepl'?", "onerror: failure => finish(t, Error(("+JSON.stringify(publicErrors)+".includes(failure?.error)?failure.error:null) || (p?.provider==='deepl'?");
+    swap("再点 ↻ 重试':'连不上翻译服务（请检查网络或代理）')),","再点 ↻ 重试':'连不上翻译服务（请检查网络或代理）'))),");
     return require('./translation-opener.cjs').guard(source,false);
 }
-module.exports = {translationCache,applyStability};
+function runtimeStability(source){
+    const start=source.indexOf('  const result = await (signal ? Promise.race([call,');
+    const end=source.indexOf(': call);',start);
+    if(start<0||end<0||!source.includes("if (type === 'storage') fire(data || {}, 'local');"))throw Error('runtime changed');
+    const updated=source.slice(0,start)+`  let abort,result;
+  try {
+    result = await (signal ? Promise.race([call,new Promise((_,reject)=>{
+      abort=()=>reject(signal.reason instanceof Error ? signal.reason : new DOMException('The operation was aborted.', 'AbortError'));
+      if(signal.aborted)abort();else signal.addEventListener('abort',abort,{once:true});
+    })]) : call);
+  } finally { if(abort)signal.removeEventListener('abort',abort); }`+source.slice(end+8);
+    return updated.replace("if (type === 'storage') fire(data || {}, 'local');","if (type === 'storage') return fire(data || {}, 'local');")
+        .replace('function fire(changes, area) {','function fire(changes, area) { let ok=true;')
+        .replace("console.error('[bt] storage listener', e); } }","ok=false;console.error('[bt] storage listener', e); } } return ok;");
+}
+module.exports = {translationCache,applyStability,runtimeStability,safeWorkerErrors};

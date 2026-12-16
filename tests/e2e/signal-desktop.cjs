@@ -219,6 +219,8 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  const han=rail.locator('[data-bt-action="han"]');
  await toggle('more');
  await page.locator('#bt-more-tools').getByText('拦中文',{exact:true}).click();
+ await rail.locator('[data-bt-action="han"][aria-pressed="false"][aria-busy="false"]').waitFor({state:'attached',timeout:4000});
+ assert.equal(store['bt:hanMode:v1'][''],true);
  assert.equal(await han.getAttribute('aria-pressed'),'false');
  await run('__sdGate.beat()');
  await editor.fill('中文');
@@ -228,7 +230,11 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await toggle('more');
  await page.locator('#bt-more-tools').getByRole('button',{name:'固定放中文'}).click();
  await toggle('more');
- await han.click();assert.equal(await han.getAttribute('aria-pressed'),'true');
+ await han.click();
+ await page.waitForFunction(()=>document.querySelector('[data-bt-action="han"]')?.getAttribute('aria-pressed')==='true',null,{timeout:4000});
+ await rail.locator('[data-bt-action="han"][aria-busy="false"]').waitFor({state:'attached',timeout:4000});
+ assert.equal(store['bt:hanMode:v1'][''],undefined);
+ assert.equal(await han.getAttribute('aria-pressed'),'true');
  await editor.fill('');
  const moreBtn=rail.locator('[data-bt-action="more"]');
  const moreMenu=page.locator('#bt-more-tools');

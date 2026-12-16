@@ -141,6 +141,26 @@ internal static partial class Core
         return o;
     }
 
+    internal static bool ExpiredScratch(string name,DateTime modified,DateTime now) =>
+        modified < now.AddDays(-2) && Regex.IsMatch(name,@"\A(?:upload-[0-9a-f]{32}\.(?:ico|png|jpg|jpeg|bmp)|\.beyond-[0-9a-f]{32}\.tmp)\z");
+    static void PruneScratchFiles()
+    {
+        var now=DateTime.UtcNow;
+        foreach(var dir in new[]{ROOT,PatchStore.Dir,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"BeyondCommander","Appearance")}){
+            try{
+                var directory=new DirectoryInfo(dir);
+                if(!directory.Exists||directory.Attributes.HasFlag(FileAttributes.ReparsePoint))continue;
+                foreach(var f in directory.EnumerateFiles()){
+                    try{
+                        if(!ExpiredScratch(f.Name,f.LastWriteTimeUtc,now)||f.Attributes.HasFlag(FileAttributes.ReparsePoint))continue;
+                        if(f.Name.StartsWith("upload-",StringComparison.Ordinal)&&directory.Name!="Appearance")continue;
+                        using var file=new FileStream(f.FullName,FileMode.Open,FileAccess.Read,FileShare.None,1,FileOptions.DeleteOnClose);
+                    }catch(IOException){}catch(UnauthorizedAccessException){}
+                }
+            }catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+    }
+
     // 每天自动备份（启动时一次，之后每 6 小时看一次日期）
     static async void autoBackup()
     {
@@ -150,6 +170,7 @@ internal static partial class Core
             var backup = await Task.Run(() => {
                 var result=Maint.dailyBackup(ROOT);
                 Log.PruneOldLog();
+                PruneScratchFiles();
                 return result;
             });
             if (!backup.skipped) log("daily backup", backup.dir, backup.files);

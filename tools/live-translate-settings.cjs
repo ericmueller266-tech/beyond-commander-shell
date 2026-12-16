@@ -35,7 +35,7 @@ module.exports = function liveTranslateSettings(patchDir) {
     '            applyWebSessionPreferences();',
     '            refreshWebSessionControls();',
     '            try{applyAppearanceAll();}catch{}',
-    "        }catch(e){console.warn?.('[bt] live translation settings',e);}",
+    "        }catch(e){console.warn?.('[bt] live translation settings',e);throw e;}",
     '    });',
     ''
   ].join('\n');
