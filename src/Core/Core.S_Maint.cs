@@ -324,6 +324,13 @@ internal static partial class Core
             finally { shortcutNameLock.Release(); }
         }
         h("syncCommanderName", a => syncName(a));
+        static async Task RefreshAfterPicker(System.Diagnostics.Process process)
+        {
+            using(process){
+                await process.WaitForExitAsync();
+                if(mainWin is { IsDestroyed:false })mainWin.RefreshWindowIcon();
+            }
+        }
         h("openShortcutAppearance", a =>
         {
             var script = Path.Combine(ROOT, "Signal-web", "ShortcutAppearance.ps1");
@@ -332,8 +339,10 @@ internal static partial class Core
             var start = new System.Diagnostics.ProcessStartInfo(PS_EXE) { UseShellExecute = false, CreateNoWindow = true };
             foreach (string arg in psFileArgs(script, new[] { "-NoProfile", "-STA" }))
                 start.ArgumentList.Add(arg);
-            using var process = System.Diagnostics.Process.Start(start);
-            return process != null;
+            var process = System.Diagnostics.Process.Start(start);
+            if(process==null)return false;
+            Js.Fire(RefreshAfterPicker(process));
+            return true;
         });
         // 设置面板里换桌面快捷方式 / 任务栏图标：{op:"get"} 取当前图标预览；{op:"set", data, name} 用面板里选的图片；{op:"reset"} 恢复默认
         h("shortcutIcon", a => shortcutIcon(a));
@@ -368,7 +377,12 @@ internal static partial class Core
                 else throw new Exception("图标操作无效。");
                 string result = (await run(PS_EXE, args, 60000)).Trim();
                 string last = result.Split('\n').Select(x => x.Trim()).LastOrDefault(x => x != "") ?? "";
-                if (last == "OK") return await shortcutIcon(new A(new JsonArray(new JsonObject { ["op"] = "get" })));
+                if (last == "OK")
+                {
+                    // The embedded settings page does not deactivate the main window.
+                    if(mainWin is { IsDestroyed:false })mainWin.RefreshWindowIcon();
+                    return await shortcutIcon(new A(new JsonArray(new JsonObject { ["op"] = "get" })));
+                }
                 throw new Exception(last.StartsWith("ERR ", StringComparison.Ordinal) ? last[4..] : "图标没能更新，请稍后再试。");
             }
             finally { try { if (upload != null && File.Exists(upload)) File.Delete(upload); } catch { } }

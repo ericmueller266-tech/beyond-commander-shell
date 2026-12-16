@@ -44,11 +44,14 @@ internal sealed class MainForm : Form
     internal void SetDisplayName(string name) { DisplayName = name; SetTitleUnread(titleUnread); }
     internal void SetTitleUnread(int count) { titleUnread = count; Text = count > 0 ? $"({count}) {DisplayName}" : DisplayName; }
 
-    internal void RefreshWindowIcon()
+    internal void RefreshWindowIcon() => RefreshWindowIcon(
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeyondCommander", "Appearance"),
+        Path.Combine(Paths.UI_DIR, "icon.ico"));
+
+    internal void RefreshWindowIcon(string directory,string defaultIcon)
     {
-        string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeyondCommander", "Appearance");
         string marker = Path.Combine(directory, "window-icon.txt");
-        string selected = Path.Combine(Paths.UI_DIR, "icon.ico");
+        string selected = defaultIcon;
         try
         {
             if (File.Exists(marker))

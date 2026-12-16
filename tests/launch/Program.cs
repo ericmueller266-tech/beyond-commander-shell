@@ -142,10 +142,35 @@ internal static partial class Core
         }finally{File.Delete(path);}
         Console.WriteLine("PASS Signal mixed and standalone sidebar persistence");
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern nint SendMessageW(nint hwnd,uint msg,nint wparam,nint lparam);
+    static void CheckLiveIcon(MainForm win)
+    {
+        var iconDir=Directory.CreateTempSubdirectory("commander-icon-");
+        try{
+            string leaf="icon-"+new string('A',64)+".ico";
+            var marker=Path.Combine(iconDir.FullName,"window-icon.txt");
+            var original=Path.Combine(iconDir.FullName,"default.ico");
+            using(var file=File.Create(original))SystemIcons.Application.Save(file);
+            using(var file=File.Create(Path.Combine(iconDir.FullName,leaf)))SystemIcons.Information.Save(file);
+            win.RefreshWindowIcon(iconDir.FullName,original);
+            var old=win.Icon;
+            File.WriteAllText(marker,leaf);
+            win.RefreshWindowIcon(iconDir.FullName,original);
+            var custom=win.Icon;
+            if(custom==null||custom==old||SendMessageW(win.Handle,0x7f,1,0)!=custom.Handle)throw new Exception("icon update missed");
+            File.WriteAllText(marker,"default");
+            win.RefreshWindowIcon(iconDir.FullName,original);
+            if(win.Icon==custom||win.Icon==null||SendMessageW(win.Handle,0x7f,1,0)!=win.Icon.Handle)throw new Exception("icon reset missed");
+            Console.WriteLine("PASS live window icon and reset without activation");
+        }finally{win.RefreshWindowIcon();iconDir.Delete(true);}
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
+        if(args.Contains("--icon-only")){using var win=new MainForm(960,640,false);_ = win.Handle;CheckLiveIcon(win);return 0;}
         CheckSignalOrder();
         var badge = new Tab { unread = 4, signalCounts = new(){[7703]=2} };
         if (AcceptUnread(badge,0,new(),100) || AcceptUnread(badge,0,new(),200) ||
@@ -253,6 +278,7 @@ internal static partial class Core
                 mainWin = new MainForm(960,640,false);
                 hostHwnd = mainWin.Handle;
                 Console.WriteLine("Created native window");
+                CheckLiveIcon(mainWin);
                 mainWin.Web.CoreWebView2InitializationCompleted += (_, e) => {
                     Console.WriteLine("WebView2 initialized: "+e.IsSuccess);
                     if (!e.IsSuccess) return;
