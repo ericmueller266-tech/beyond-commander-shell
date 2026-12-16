@@ -420,23 +420,35 @@ internal static partial class Core
     static bool SdAlive(string key,PatchPage p)=>sdLinks.GetValueOrDefault(key)==p&&!p.cdp.Closed&&!quitting;
     static async Task SdPump(string key,PatchPage p,string source)
     {
+        int failures=0, confirmedContext=0;
+        string confirmedLoader=null;
         while(SdAlive(key,p)){
             try{
                 var tree=await p.cdp.Send("Page.getFrameTree",new {},3000);
                 var f=J.At(tree,"frameTree","frame");
-                if(!SdUrl(J.Str(f,"url")))break;
+                if(!SdAlive(key,p))return;
+                if(!SdUrl(J.Str(f,"url"))){p.ctx=0;p.chat=false;return;}
+                string loader=J.Str(f,"loaderId");
                 var world=await p.cdp.Send("Page.createIsolatedWorld",new {frameId=J.Str(f,"id"),worldName=p.label},4000);
                 int ctx=(int)J.N0(world,"executionContextId");
-                if(ctx<=0)break;
+                if(!SdAlive(key,p))return;
+                if(ctx<=0)throw new InvalidOperationException("context");
                 p.ctx=ctx;
                 var init=await patchEval(p,source);
-                if(init["exceptionDetails"]!=null)break;
+                if(!SdAlive(key,p))return;
+                if(init["exceptionDetails"]!=null)throw new InvalidOperationException("init");
+                // The same live document will not emit hello twice. New documents must re-register.
+                if(ctx==confirmedContext && !string.IsNullOrEmpty(loader) && loader==confirmedLoader)
+                    p.chat=await SdReady(p,true);
                 while(SdAlive(key,p)){
                     var r=await patchEval(p,"__btPump()",35000);
-                    if(r["exceptionDetails"]!=null)break;
+                    if(!SdAlive(key,p))return;
+                    if(r["exceptionDetails"]!=null || J.At(r,"result","value") is not JsonArray)throw new InvalidOperationException("pump");
+                    failures=0;
                     foreach(var m in J.Items(J.At(r,"result","value"))){
                         if(!SdAlive(key,p))return;
                         string op=J.Str(m,"op");
+                        if(op=="hello"){confirmedContext=ctx;confirmedLoader=loader;}
                         if(op=="imeState" && p.ctx==ctx){p.composingUntil=J.IsTrue(J.At(m,"data","active"))?Now+15000:0;continue;}
                         if(op is "sdPeek" or "sdCopy" or "sdExport" or "sdAll")
                             Js.Fire(SdTranscript(key,p,ctx,m,op));
@@ -445,8 +457,13 @@ internal static partial class Core
                         else Js.Fire(patchReply(p,ctx,J.N0(m,"id"),false,JsonValue.Create("此操作不适用于信号桌面端")));
                     }
                 }
-            }catch{}
-            p.ctx=0;p.chat=false;p.signalWorlds=Array.Empty<int>();await sleep(300);
+            }catch(Exception e){
+                if(!SdAlive(key,p))return;
+                failures=Math.Min(failures+1,4);
+                if(failures==1)log("Signal bridge recovery",e.GetType().Name);
+            }
+            p.ctx=0;p.chat=false;p.signalWorlds=Array.Empty<int>();
+            await sleep(300 << Math.Max(0,failures-1));
         }
     }
     static async Task<bool> SdReady(PatchPage p,bool guardOnly=false)

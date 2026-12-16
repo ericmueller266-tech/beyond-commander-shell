@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+const load=file=>import(pathToFileURL(path.resolve(process.argv[2],file)));
+const {translate,looksLikeAnswer}=await load('src/translation-service.js');
+const {uiError}=await load('public/ui-errors.js');
+const input={provider:'openai',model:'gpt-4o-mini',key:'mock',to:'en',text:'我当然想在这里长期发展。这里有很多机会，我也想多留点时间陪家人。明年有机会的话我们可以一起去旅行。',context:['prior message marker']};
+const english='Of course I want to stay here long term. There are many opportunities here, and I want more time with my family. We could travel together next year if we get the chance.';
+const reply=t=>Response.json({choices:[{message:{content:t}}]});
+let calls=0;
+assert.equal(await translate(input,async()=>{calls++;return reply(english)}),english);
+assert.equal(calls,1);
+assert.equal(looksLikeAnswer('Of course I can help you translate that.',input.text),true);
+assert.equal(looksLikeAnswer('Of course I can go tomorrow.','你什么时候来？'),true);
+const bad='Sure, here is the translation';
+let errors=0;
+await assert.rejects(translate(input,async(url,options)=>{
+    if(++errors===2)assert.ok(!options.body.includes('prior message marker'));
+    return reply(bad);
+}),e=>{const toast=uiError('翻译失败，原文保留：'+e.message);
+    assert.match(toast,/翻译/);assert.doesNotMatch(toast,/桌面端/);return true});
+assert.equal(errors,2);
+let attempts=0;
+await assert.rejects(translate(input,async()=>{if(++attempts===2)throw new TypeError('network');return reply(bad)}),/翻译重试失败/);
+console.log('PASS Signal Web opener, genuine answers, isolated strict retry, failure reason and toast');

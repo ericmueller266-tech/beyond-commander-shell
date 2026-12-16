@@ -365,24 +365,51 @@ internal static partial class Core
         }, 60);
     }
 
+    // A loading page can briefly report zero. Confirm decreases as one
+    // snapshot, including per-account counts used for desktop/web deduplication.
+    static bool AcceptUnread(Tab t, int count, Dictionary<int,int> signals, long now)
+    {
+        static bool Same(Dictionary<int,int> a, Dictionary<int,int> b) =>
+            a.Count == b.Count && a.All(x => b.TryGetValue(x.Key, out var n) && n == x.Value);
+        var prior = t.pendingDecrease;
+        t.pendingDecrease = null;
+        if (count == t.unread && Same(t.signalCounts, signals)) return false;
+        if (count < t.unread || (count == t.unread && t.signalCounts.Any(x => signals.GetValueOrDefault(x.Key) < x.Value)))
+        {
+            if (prior is not {} sample || sample.count != count || !Same(sample.signals, signals) ||
+                now < sample.at || now - sample.at > 15000)
+            {
+                t.pendingDecrease = (count, signals, now);
+                return false;
+            }
+            if (now - sample.at < 900) { t.pendingDecrease = sample; return false; }
+        }
+        t.signalCounts = signals;
+        t.unread = count;
+        return true;
+    }
+
     static async Task refreshUnread(Tab t)
     {
         if (!tabs.Contains(t) || t.unreadReading || quitting) return;
         if (t.frozen && t != activeTab()) return;
         t.unreadReading = true;
         var revision = t.unreadRevision;
+        var connection = navConn(t);
         try
         {
             var signals=new Dictionary<int,int>();
             var count = await readUnread(t,signals);
-            if (revision == t.unreadRevision && tabs.Contains(t) && count.HasValue && (count.Value != t.unread || signals.Count!=t.signalCounts.Count || signals.Any(p=>!t.signalCounts.TryGetValue(p.Key,out int n)||n!=p.Value)))
-            {
-                t.signalCounts=signals;
-                t.unread = count.Value;
-                publishUnread();
-            }
+            if (quitting || revision != t.unreadRevision || !tabs.Contains(t) || !count.HasValue || connection != navConn(t))
+            { t.pendingDecrease = null; return; }
+            var at = Now;
+            if (AcceptUnread(t, count.Value, signals, at)) publishUnread();
+            else if (t.pendingDecrease is {} sample && sample.at == at)
+                setTimeout(() => {
+                    if (t.pendingDecrease?.at == at && tabs.Contains(t) && !quitting) Js.Fire(refreshUnread(t));
+                }, 1050);
         }
-        catch { } // Keep the last confirmed count while the browser is reconnecting.
+        catch { t.pendingDecrease = null; } // Keep the last confirmed count while reconnecting.
         finally
         {
             t.unreadReading = false;

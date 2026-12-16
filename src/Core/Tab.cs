@@ -129,6 +129,7 @@ internal sealed class Tab
     public int navMisses;
     public long navMissSince;       // 顶栏从什么时候开始读不到（读到了清零）
     public long navRetryAt;
+    public int navFailures;
     public string navRetryUrl;
     public JsonNode navView;
     public long navRevision, navIntent;
@@ -153,6 +154,7 @@ internal sealed class Tab
 
     // ---- 其它
     public long unreadRevision;
+    public (int count, Dictionary<int,int> signals, long at)? pendingDecrease;
     public bool unreadQueued, unreadReading;
     public long themeWrongAt;
     public long? themeCheckFor;

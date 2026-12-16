@@ -11,6 +11,14 @@ function trimReview(s){
 }
 if (mode === 'signal') {
  const signal = path.join(directory, 'public') + path.sep;
+ const opener=require('./translation-opener.cjs');
+ edit(path.join(directory,'src/translation-service.js'),opener.signalService);
+ edit(signal+'ui-errors.js',opener.uiErrors);
+ edit(signal+'workspace-tools.js',s=>{
+   const status="draftStatus.textContent='翻译失败，原文保留：'+e.message;";
+   if(s.split(status).length!==2)throw Error('draft translation error changed');
+   return "import {uiError as draftError} from './ui-errors.js';\n"+s.replace(status,"draftStatus.textContent=draftError('翻译失败，原文保留：'+e.message);");
+ });
  require('./signal-media-clip.cjs')(directory);
  require('./signal-chat-split.cjs')(directory);
  require('./signal-ui-fixes.cjs')(directory);
@@ -129,6 +137,7 @@ require('./patch-notice-style.cjs')(path.join(directory, 'patch'));
 require('./prepare-experience.cjs')(directory);
 require('./draft-shortcut.cjs').web(web+'wbx-translate.js');
 require('./comfort.cjs')(ui,web+'wbx-translate.js');
+edit(web+'wbx-translate.js',require('./translation-stability.cjs').applyStability);
 require('./group-translate.cjs')(path.join(directory, 'patch'));
 require('./japanese-send.cjs')(path.join(directory, 'patch'));
 require('./input-lock-search.cjs')(path.join(directory, 'patch'));

@@ -36,15 +36,23 @@ internal static partial class Core
         t.navRetryAt = Now + 5000;
         var previous = navConn(t);
         if (previous != null && !previous.Closed) return;
+        var endpoint = record.navRetryUrl;
         try
         {
-            var restored = await wsCdp(record.navRetryUrl);
-            if (quitting || !tabs.Contains(t) || !t.OwnsWindow || navConn(t) != previous) { restored.Close(); return; }
+            var restored = await wsCdp(endpoint);
+            if (quitting || !tabs.Contains(t) || !t.OwnsWindow || navConn(t) != previous || t.launchRecord != record || record.navRetryUrl != endpoint) { restored.Close(); return; }
+            t.navFailures = 0; t.unreadRevision++; t.pendingDecrease = null;
             t.cdp = record.cdp = restored;
             t.navSig = null; t.navCheckAt = 0;
             Js.Fire(Js.Catch(followTheme(restored, t.name, false)));
         }
-        catch { /* Retry the original endpoint on a later active poll. */ }
+        catch (Exception e)
+        {
+            if (navConn(t) != previous || t.launchRecord != record || record.navRetryUrl != endpoint) return;
+            t.navFailures = Math.Min(4, t.navFailures + 1);
+            t.navRetryAt = Now + Math.Min(30000, 5000 << (t.navFailures - 1));
+            if (t.navFailures == 1) log("navigation reconnect", t.type, e.GetType().Name);
+        }
     }
 
     // R45：量到的顶栏高度存进设置（按环境，另外每种浏览器存一个最近的值）

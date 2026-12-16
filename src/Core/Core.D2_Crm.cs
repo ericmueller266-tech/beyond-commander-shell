@@ -183,10 +183,10 @@ internal static partial class Core
         {
             try { File.Delete(tmp); } catch { }
             int idx = crmSync.saveFailures++;
-            crmSync.nextSaveAt = idx >= crmRetryDelays.Length ? double.PositiveInfinity : Now + crmRetryDelays[idx];
+            crmSync.nextSaveAt = Now + (idx >= crmRetryDelays.Length ? 300000 : crmRetryDelays[idx]);
             log("crm sync save failed", error is IOException ? "WRITE_FAILED" : error.GetType().Name, crmSync.saveFailures);
             if (crmSync.saveFailures == 1) toast("客户跟进还未写入磁盘，将自动重试。", "warn");
-            if (crmSync.saveFailures == crmRetryDelays.Length + 1) toast("客户跟进尚未保存。检查磁盘空间和目录权限后，在设置里点“立即备份”可重新保存。", "warn");
+            if (crmSync.saveFailures == crmRetryDelays.Length + 1) toast("客户跟进尚未保存，每 5 分钟重试。请检查磁盘空间和目录权限，也可点“立即备份”重试。", "warn");
             return false;
         }
     }
@@ -266,6 +266,8 @@ internal static partial class Core
                 }
                 catch (Exception e) { if (crmSync.loggedErr.Add(t.key)) log("crm sync read", t.type, e.Message); }
             }
+            // Persist all merged edits once before broadcasting to other windows.
+            if (!flushCrm()) return;
             foreach (var (t, conn, w, cur) in live)
             {
                 if (quitting || config.crmSync == false) return;

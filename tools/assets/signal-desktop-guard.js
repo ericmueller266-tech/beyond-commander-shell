@@ -114,11 +114,16 @@
         body.matches('.module-message__text--error,.module-message__text--delete-for-everyone')||
         body.closest('[aria-hidden=true],[data-tr-owned],.module-quote'))continue;
      const whole=['',''],selected=['',''];
+     // A recycled message may temporarily have two translation rows.
+     const activeText=[...body.querySelectorAll('.ct-row > span')].find(span=>
+       span.getClientRects().length && !span.closest('[hidden],[aria-hidden=true]') &&
+       !/^(?:翻译中…|翻译失败：|消息过长，请分段翻译|（译文与原文相同）|$)/.test(span.textContent.trim()));
      const walker=document.createTreeWalker(body,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT);
      for(let n=walker.nextNode();n;n=walker.nextNode()){
        const el=n.nodeType===3?n.parentElement:n;
        if(n.nodeType!==3&&!el.matches('br,img[alt]'))continue;
        const tr=el.closest('.ct-row > span');
+       if(tr&&(tr!==activeText||el.closest('small')))continue;
        if(el.closest('.ct-actions,button,time,[aria-hidden=true],[class*="metadata"],[class*="timestamp"]')||
           (!tr&&el.closest('[data-tr-owned],.ct-row')))continue;
        const i=tr?1:0;

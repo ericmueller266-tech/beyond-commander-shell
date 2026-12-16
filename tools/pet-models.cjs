@@ -18,14 +18,18 @@ module.exports=ui=>{
       const imageHint=el('p',{class:'muted',role:'status'});
       async function loadImageModels(force){
         const service=activeImage;
-        if(loadingModels.has(service)||(!force&&imageCatalog.has(service)))return;
+        const previous=imageCatalog.get(service);
+        if(loadingModels.has(service)||(!force&&previous?.until>Date.now()))return;
         if(!service&&!savedOpenAi&&!force)return;
         loadingModels.add(service);refreshImages.disabled=true;imageHint.textContent='正在查询图像模型…';
         try{
-          const result=await window.bt.petModels(service);
-          imageCatalog.set(service,result||{error:'没有返回图像模型。'});
-        }catch{imageCatalog.set(service,{error:'刷新失败，可手动输入模型 ID。'});}
-        finally{loadingModels.delete(service);}
+          const result=await Promise.resolve(window.bt.petModels(service)).catch(()=>null);
+          if(!Array.isArray(result?.models)||!result.models.length)throw Error(result?.error||'没有返回图像模型。');
+          imageCatalog.set(service,{models:result.models,until:Date.now()+600000});
+        }catch(e){
+          const reason=String(e?.message||'刷新失败，可手动输入模型 ID。');
+          imageCatalog.set(service,{models:previous?.models,error:reason+(previous?.models?' 暂时保留上次列表。':''),until:Date.now()+30000});
+        }finally{loadingModels.delete(service);}
         if(alive&&service===activeImage){
           if(modelSelect.isConnected&&modelSelect.value!=='@manual')showModels();
           for(const node of fields.querySelectorAll('[data-pet-refresh]'))node.disabled=false;

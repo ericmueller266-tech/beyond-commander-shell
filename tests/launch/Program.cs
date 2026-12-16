@@ -132,6 +132,16 @@ internal static partial class Core
     {
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
         CheckSignalOrder();
+        var badge = new Tab { unread = 4, signalCounts = new(){[7703]=2} };
+        if (AcceptUnread(badge,0,new(),100) || AcceptUnread(badge,0,new(),200) ||
+            AcceptUnread(badge,4,new(){[7703]=2},300) || AcceptUnread(badge,0,new(),1500) ||
+            badge.unread != 4 || badge.signalCounts[7703]!=2 ||
+            !AcceptUnread(badge,0,new(),2600) || badge.unread != 0 ||
+            !AcceptUnread(badge,5,new(){[7703]=3},2800) ||
+            AcceptUnread(badge,5,new(){[7704]=3},3000) ||
+            !AcceptUnread(badge,5,new(){[7704]=3},4100) || badge.signalCounts.ContainsKey(7703))
+            throw new Exception("Unread snapshot confirmation");
+        Console.WriteLine("PASS transient unread drops, confirmed clear and Signal count changes");
         var requested = new JsonObject { ["a"] = null, ["b"] = new JsonObject() };
         foreach (var invalid in new JsonNode[] { null, new JsonObject(), JsonNode.Parse("""{"skipped":["other"]}""") })
         {

@@ -173,6 +173,8 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
    wrapper.innerHTML='<div class="module-ConversationHeader__header__info__title">Alex</div><div class="module-message__text module-message__text--incoming">First<div data-tr-owned="1" class="ct-row"><span>第一句</span><button>刷新</button></div><time>22分钟</time></div><div class="module-message__text module-message__text--outgoing">Second<div data-tr-owned="1" class="ct-row"><span>第二句</span><button>智能回复</button></div></div>';
    document.body.append(wrapper);
    const [a,b]=wrapper.querySelectorAll('.module-message__text');
+   a.insertAdjacentHTML('beforeend','<div data-tr-owned="1" class="ct-row"><span>重复译文</span></div>');
+   b.insertAdjacentHTML('beforeend','<div data-tr-owned="1" class="ct-row"><span>翻译中…</span></div>');
    const r=document.createRange();r.setStart(a.firstChild,1);r.setEnd(b.querySelector('span').firstChild,2);
    getSelection().removeAllRanges();getSelection().addRange(r);
  });
