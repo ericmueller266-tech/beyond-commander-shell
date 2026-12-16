@@ -64,6 +64,8 @@ require('./remove-security-ui.cjs')(ui);
 require('./prepare-ai-scan.cjs')(ui);
 require('./prepare-engine-chips.cjs')(ui);
 require('./prepare-ai-keys.cjs')(ui);
+edit(ui+'sidebar-order.js',s=>s.replace("'bit', 'signal', ...groups","'bit', 'signal', 'signalDesktop', ...groups")
+  .replace('bit|native-signal)', 'bit|native-signal|signalDesktop)'));
 edit(ui+'app.css',s=>s.includes('#releaseBanner')?s:s+`
 .release-actions,#releaseBanner{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 #releaseBanner{padding:15px 19px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(115deg,color-mix(in srgb,var(--primary) 8%,var(--surface)),var(--surface));box-shadow:0 6px 22px #17375d0b}
@@ -134,4 +136,17 @@ require('./whatsapp-repair.cjs')(ui);
 require('./shared-wall.cjs')(ui);
 require('./pet-models.cjs')(ui);
 require('./reply-clock.cjs')(path.join(directory,'patch'),false);
+edit(ui+'app.css',s=>s.includes('.translation-pending')?s:s+`
+#modalActions:has(.translation-pending){align-items:center;flex-wrap:wrap}
+.translation-pending{margin-right:auto;color:var(--ink-2);font-size:13px;flex:1 1 160px}
+.translation-edited>b::before{content:"";display:inline-block;width:7px;height:7px;margin-right:7px;border-radius:50%;background:var(--primary);vertical-align:middle}
+`);
+edit(ui+'app.js',s=>s
+  .replace("text: '账号管理' }), btn('打开', () => closeModal('signalAccounts'))","text: 'Signal 账号管理' }), btn('管理账号', () => closeModal('signalAccounts')), el('small',{text:'查看已关联的账号和运行状态。已有账号无需重复添加。'})")
+  .replace('选择客服发给你的更新包（zip 文件），不用自己解压。会先备份要换掉的文件，装好后自动重启；装不上会自动恢复原样。你的设置、客户资料、浏览器资料不会被动。','只在拿到 ZIP 更新包时使用，无需解压。日常升级请点上方「检查更新」，下载的 EXE 安装包要双击运行。')
+  .replace('新版本有问题时用：换回更新前的文件并重启。','仅能撤销上次导入的 ZIP 更新包。通过 EXE 安装的版本无法在这里回退。')
+  .replace('把日志摘要、版本号、各浏览器状态打成一个文件，遇到问题时发给客服。不含密钥、PIN、聊天内容和客户资料。','用于排查故障，包含日志摘要、版本号和浏览器状态。此文件不能用来恢复设置或聊天记录。')
+  .replace('左侧的 ADS 环境列表、备注、主题等存成一个文件，换电脑或重装时导入。不含 API Key。','换电脑前先导出，换机后再导入。包含分组、备注和主题等设置，不含密钥和聊天记录。客户资料请在下方单独导出。')
+  .replace("label:'关闭桌面视图，保留网页端'","label:'关闭桌面视图'")
+  .replace("label:'释放成独立窗口'","label:'独立打开（停用补丁）'"));
 } else throw Error('Expected app or signal');

@@ -545,7 +545,7 @@ internal static partial class Core
     static readonly HttpClient patchHttpLocal = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
     const long PATCH_FETCH_MAX = 40L * 1024 * 1024;
 
-    static async Task<JsonNode> patchFetch(JsonNode d)
+    static async Task<JsonNode> patchFetch(JsonNode d,bool retryConnect=true)
     {
         string url = J.Str(J.Get(d, "url")) ?? "";
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http") || !string.IsNullOrEmpty(uri.UserInfo)) throw new Exception("请求地址无效");
@@ -576,7 +576,18 @@ internal static partial class Core
         var client = proxyClient ?? (loopback ? patchHttpLocal : follow ? patchHttpNet : patchHttpNetNoRedirect);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(125));
         // 走系统代理的请求：查代理设置可能卡几秒，放到后台线程
-        using var res = await Task.Run(() => client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token));
+        HttpResponseMessage response;
+        try { response = await Task.Run(() => client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token)); }
+        catch(HttpRequestException e) when(retryConnect && method=="POST" && uri.Scheme=="https"
+            && uri.Host is "api.deepl.com" or "api-free.deepl.com" && uri.AbsolutePath=="/v2/translate"
+            && e.InnerException is System.Net.Sockets.SocketException socket
+            && socket.SocketErrorCode is System.Net.Sockets.SocketError.HostNotFound or System.Net.Sockets.SocketError.TryAgain or System.Net.Sockets.SocketError.ConnectionRefused)
+        {
+            // Only retry a failed connection. A timeout after sending may already be billed.
+            await Task.Delay(600);
+            return await patchFetch(d,false);
+        }
+        using var res = response;
         int status = (int)res.StatusCode;
         if (!follow && status >= 300 && status < 400) throw new Exception("请求被重定向");
         if (res.Content.Headers.ContentLength > PATCH_FETCH_MAX) throw new Exception("返回内容过大");

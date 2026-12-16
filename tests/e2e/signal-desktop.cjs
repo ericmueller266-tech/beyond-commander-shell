@@ -17,13 +17,15 @@ hooks.sharedReplies=async req=>{
  assert(!('profiles' in (req.legacy||{})));
  return {revision:libraryRevision,phrases:[{id:'demo',title:'shared-'+libraryRevision,body:'sample',group:'test',pinned:true}],terms:[]};
 };
-let drafts=0,requests=0;
+let drafts=0,requests=0,reverseFailure=0;
 const media=[];
 hooks.fetch=async d=>{
  if(deepl&&d.url==='https://api.deepl.com/v2/translate'){
    requests++;
    const draft=JSON.parse(d.body).target_lang.startsWith('EN');
    if(draft)drafts++;
+   if(!draft&&reverseFailure===1)throw Error('test network error');
+   if(!draft&&reverseFailure===2)return {status:456,url:d.url,headers:{},body:'e30='};
    return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify({translations:[{text:draft?'Hello':'译文'}]})).toString('base64')};
  }
  if(d.url.includes('/api/bt-media-bridges')||d.url.includes('/api/adult-gif/search')){
@@ -104,7 +106,16 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  await page.waitForTimeout(550);
  await page.locator('#ct-reverse').filter({hasText:'译文'}).waitFor();
  assert.equal(drafts,1);
- if(deepl)assert.ok(requests>=2);
+ if(deepl){
+   assert.ok(requests>=2);
+   const reverse=page.locator('#ct-reverse');
+   for(const [failure,text] of [[1,'DeepL 连接失败'],[2,'DeepL 456'],[0,'译文']]){
+     reverseFailure=failure;
+     await reverse.locator('button').click();
+     await reverse.filter({hasText:text}).waitFor();
+   }
+   assert.equal(drafts,1);
+ }
  assert.equal(await page.evaluate(()=>sent),0);
  await run('__sdGate.beat()');
  await editor.fill('Hello');await send.click();assert.equal(await page.evaluate(()=>sent),1);

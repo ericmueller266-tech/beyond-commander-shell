@@ -129,8 +129,22 @@ test('notification stays until the original contact is revisited',async()=>{
     read:id=>events.push(id),returnTo:key=>{f.select(key);return true;}});
   await f.start(5);f.select('two');await f.tick(5000);await f.tick(12000);
   assert.deepEqual(events,[['abc','Alice']]);
+  assert.equal(f.clock.target('abc'),'one');
+  assert.equal(f.clock.target('wrong'),'');
   assert.equal(f.clock.jump('wrong'),false);assert.equal(f.clock.jump('abc'),true);
   await f.tick(500);assert.equal(events[1],'abc');
+  assert.equal(f.clock.target('abc'),'');
+});
+
+test('Signal reminder opens only its own known conversation even without a visible row',()=>{
+  const file=fs.readFileSync(path.join(__dirname,'../src/Core/Core.ReplyReminder.cs'),'utf8');
+  const raw=file.split('var jumpScript=$$"""')[1].split('"""')[0];
+  const seen=[];
+  const context={window:{ConversationController:{get:id=>id==='A'?{id}:null},
+    reduxActions:{conversations:{showConversation:({conversationId})=>seen.push(conversationId)}}}};
+  const open=id=>vm.runInNewContext(raw.replace('{{id}}',JSON.stringify(id)),context);
+  assert.equal(open('B'),false);assert.equal(open('A'),true);
+  assert.deepEqual(seen,['A']);
 });
 
 test('Signal desktop typing uses only the selected Signal id, survives switching and stops',()=>{

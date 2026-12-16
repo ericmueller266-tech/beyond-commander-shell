@@ -71,7 +71,13 @@ internal static partial class Core
                 r=await signalPanelCall("/api/desktop-account","POST",new {});
                 var name=J.Str(r,"addedAccountName");
                 var added=J.Items(r["accounts"]).SingleOrDefault(a=>J.Str(a,"name")==name);
-                if(added==null)throw new Exception("请在信号账号管理中确认新账号，避免重复创建。");
+                if(!Regex.IsMatch(name??"","^Account[0-9]+$"))throw new Exception("未收到新账号编号，请打开账号管理查看创建结果。");
+                for(int retry=0;added==null&&retry<4;retry++){
+                    await sleep(900);
+                    r=await SdState();
+                    added=J.Items(r["accounts"]).SingleOrDefault(a=>J.Str(a,"name")==name);
+                }
+                if(added==null)throw new Exception($"已创建 {name}，列表还没刷新。请稍后在已有账号中选择它。");
                 key=SdIdentity(added);
             }
             var account=J.Items(r["accounts"]).SingleOrDefault(a=>SdIdentity(a)==key);

@@ -35,9 +35,25 @@ const UI = path.resolve(process.argv[2]);
     const chip = page.locator('#engines').getByRole('button', { name: /AI 密钥/ });
     await chip.waitFor();
     assert.match(await chip.textContent(), /未填写/);
+    async function checkStatusRow(){
+      const styles=await page.evaluate(()=>{
+        const root=document.documentElement,old=root.getAttribute('data-wallpaper');
+        root.setAttribute('data-wallpaper','image');
+        const result=[...document.querySelectorAll('#engines>.engine')].map(n=>{
+          const s=getComputedStyle(n);
+          return [n.textContent,s.backgroundColor,s.boxShadow,s.borderTopColor,s.paddingLeft,s.backdropFilter];
+        });
+        if(old===null)root.removeAttribute('data-wallpaper');else root.setAttribute('data-wallpaper',old);
+        return result;
+      });
+      assert.ok(styles.some(([name])=>name.includes('腾讯混元')));
+      for(const [name,...style] of styles)assert.deepEqual(style,['rgba(0, 0, 0, 0)','none','rgba(0, 0, 0, 0)','6px','none'],name);
+    }
+    await checkStatusRow();
     await page.evaluate(()=>{window.__keys=[{id:'test',key:'mock-key'}];window.dispatchEvent(new Event('focus'));});
     await page.locator('#engines .ai-keys-chip.ok').waitFor();
     assert.doesNotMatch(await chip.textContent(),/未填写/);
+    await checkStatusRow();
     await page.evaluate(()=>{window.__keys=[];window.dispatchEvent(new Event('focus'));});
     await chip.getByText('未填写').waitFor();
     await page.evaluate(()=>document.querySelector('#home').dispatchEvent(new MouseEvent('mouseover',{bubbles:true})));

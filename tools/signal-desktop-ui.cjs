@@ -21,7 +21,8 @@ module.exports=ui=>{
  swap("async function addMenu() {",`async function addSignalDesktop(){
    try{
      const model=await api.sdList();
-     if(!model?.installed)return status('请先安装官方 Signal Desktop，再回来添加。','warn');
+     if(!model)return status('Signal 账号管理暂时无法连接，请稍后重试。','warn');
+     if(!model.installed)return status('未找到 Signal.exe。已安装的话，请先打开一次官方 Signal，再回来添加。','warn');
      const box=el('div',{class:'choices'});
      function option(title,sub,key){
        return paint(el('button',{class:'choice is-add',type:'button',onclick:()=>closeModal(key)},

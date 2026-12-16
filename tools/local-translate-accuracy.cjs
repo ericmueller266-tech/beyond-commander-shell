@@ -262,6 +262,13 @@ module.exports = function localTranslateAccuracy(patchDir) {
   }
   webSwap('if (item && item.text) {','if (item && item.text && !TC.dialogueEcho(item.text,src)) {');
   webSwap('if(saved.text)return saved.text;', 'if(saved.text&&!TC.dialogueEcho(saved.text,src))return saved.text;');
+  webSwap("onerror: () => finish(t, Error('连不上翻译服务（请检查网络或代理）'))",
+    "onerror: () => finish(t, Error(p?.provider==='deepl'?'DeepL 连接失败，请检查网络和这条密钥的代理设置，再点 ↻ 重试':'连不上翻译服务（请检查网络或代理）'))");
+  webSwap("if (res.status < 200 || res.status >= 300) {\n                        finish(t, Error(res.status===402",
+    `if (res.status < 200 || res.status >= 300) {
+                        const reason = p?.provider==='deepl' && ({401:'请检查 API 密钥',403:'请检查密钥及 Free / Pro 接口',429:'请求过多，请稍后重试',456:'翻译额度已用完'})[res.status];
+                        if(reason)return finish(t, Error('DeepL '+res.status+' · '+reason));
+                        finish(t, Error(res.status===402`);
   webSwap("out = (!isReply && p && p.provider !== 'deepl') ? TC.cleanOutput(out, t.text) : out.trim();",
     `if (!isReply && p && p.provider !== 'deepl' && TC.dialogueEcho(out,t.text)) {
                             if (!hasContext || t.strict || t.lostContext) throw Error('译文混入其他对话，请刷新重试');

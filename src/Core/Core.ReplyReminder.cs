@@ -45,7 +45,7 @@ internal static partial class Core
         ReplyCard(PatchPage page,Tab t,string id,string who)
         {
             Page=page;context=page.ctx;tab=t;token=id;
-            Text=dispName(tab.key,tab.name)+" · "+who;
+            Text=dispName(tab.key,tab.name)+" · "+string.Concat(who.Where(c=>c<'\u2066'||c>'\u2069'));
             FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;
             ShowInTaskbar=false;TopMost=true;BackColor=Color.FromArgb(36,104,222);
             Padding=new Padding(2);ClientSize=new Size(332,88);
@@ -72,7 +72,34 @@ internal static partial class Core
                 workspaceTray.Restore();select(tab.id,true,sendSelection);
                 if(Page.sid!=null)await Page.cdp.Send("Page.bringToFront",new{},2000,Page.sid);
                 if(!Live()||activeTab()!=tab||appLock?.Locked==true)return;
-                await patchEval(Page,"globalThis.__btReplyJump?.("+JsonSerializer.Serialize(token)+")",3000);
+                var arg=JsonSerializer.Serialize(token);
+                bool Active()=>Live()&&activeTab()==tab&&appLock?.Locked!=true;
+                async Task<string> Read(string expr)=>J.Str(J.At(await patchEval(Page,expr,2000),"result","value"));
+                var target=await Read("globalThis.__btReplyTarget?.("+arg+")");
+                if(!Active())return;
+                await patchEval(Page,"globalThis.__btReplyJump?.("+arg+")",3000);
+                if(sdLinks.GetValueOrDefault(tab.key)!=Page||target?.StartsWith("signal:")!=true)return;
+                await Task.Delay(350);
+                if(!Active()||await Read("globalThis.__sdGate?.thread()")==target)return;
+                // Virtualized rows may be absent. Only open a known conversation by its original ID.
+                if(Guid.TryParseExact(target[7..],"D",out _)){
+                    var id=JsonSerializer.Serialize(target[7..]);
+                    var jumpScript=$$"""
+                    (()=>{
+                      const id={{id}},actions=window.reduxActions?.conversations;
+                      if(window.ConversationController?.get(id)?.id!==id||typeof actions?.showConversation!=='function')return false;
+                      actions.showConversation({conversationId:id});return true;
+                    })()
+                    """;
+                    foreach(var world in Page.signalWorlds){
+                        if(!Active()||await Read("globalThis.__btReplyTarget?.("+arg+")")!=target||!Active())return;
+                        var result=await Page.cdp.Send("Runtime.evaluate",new{contextId=world,expression=jumpScript,returnByValue=true},1500);
+                        if(J.IsTrue(J.At(result,"result","value")))break;
+                    }
+                    await Task.Delay(700);
+                }
+                if(Active()&&await Read("globalThis.__sdGate?.thread()")!=target&&Active())
+                    toast("未能定位提醒会话，请在列表中选择对应联系人。","warn");
             }catch{toast("未能定位提醒会话，请在列表中打开对应联系人。","warn");}
             finally{opening=false;}
         }

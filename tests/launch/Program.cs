@@ -73,8 +73,35 @@ internal static partial class Core
         Console.WriteLine("PASS desktop ZIP volumes");
     }
     [STAThread]
+    static void CheckSignalOrder()
+    {
+        var cfg=new Config();
+        cfg.groups.Add(new Group{id="chat",name="聊天"});
+        const string key="signalDesktop:Account4";
+        var ws=new List<SideWs>{
+            new(){key="chrome:1",type="chrome",group="chat"},
+            new(){key="bit:2",type="bit",group="chat"},
+            new(){key=key,type="signalDesktop",group="chat"},
+            new(){key="signalDesktop:Account2",type="signalDesktop"}
+        };
+        var path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".json");
+        try{
+            foreach(var move in new[]{("g:chat","bit:2"),("g:chat","chrome:1"),("signalDesktop","signalDesktop:Account2")}){
+                var r=SidebarOrder.Move(cfg.groups,cfg.sidebarOrder,ws,move.Item1,key,move.Item2,"before");
+                cfg.sidebarOrder=r.order;ws[2].group=r.newGroup;
+                if(r.newGroup!=null)cfg.groupOf[key]=r.newGroup;else cfg.groupOf.Remove(key);
+                File.WriteAllText(path,cfg.Serialize());
+                cfg=Config.Load(path);
+                var order=cfg.sidebarOrder[move.Item1];
+                if(order.IndexOf(key)<0||order.IndexOf(key)+1!=order.IndexOf(move.Item2)||
+                    cfg.groupOf.GetValueOrDefault(key)!=r.newGroup)throw new Exception("Signal order lost");
+            }
+        }finally{File.Delete(path);}
+        Console.WriteLine("PASS Signal mixed and standalone sidebar persistence");
+    }
     static int Main(string[] args)
     {
+        CheckSignalOrder();
         var asset=new JsonObject{["name"]="BeyondCommander-Setup.exe",["state"]="uploaded",["size"]=123,["browser_download_url"]=InstallerUrl(511)};
         var release=new JsonObject{["tag_name"]="build-511",["assets"]=new JsonArray(asset),["draft"]=false,["prerelease"]=false};
         if(PublishedBuild(release)!=511)throw new Exception("official installer not recognized");

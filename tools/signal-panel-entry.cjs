@@ -14,6 +14,25 @@ const to = "try{storageReady();const bindMode=new URLSearchParams(location.searc
 if (!s.includes(to)) {
   if (s.split(from).length !== 2) throw Error('panel.html changed shape; update tools/signal-panel-entry.cjs');
   s = s.replace(from, to);
-  fs.writeFileSync(file, crlf ? s.replace(/\n/g, '\r\n') : s);
 }
+if (!s.includes('const inlineManager =')) {
+  const tabs = /inCockpitSettings \? null : window\.open\('about:blank',\s*'_blank'\)/g;
+  if (s.match(tabs)?.length !== 2) throw Error('Signal panel navigation changed');
+  s = s.replace('const inCockpitSettings =', "const inlineManager = window.parent === window && new URLSearchParams(location.search).get('manage') === '1';\nconst inCockpitSettings =")
+    .replace(tabs, match => 'inlineManager || ' + match)
+    .replace('if (!inCockpitSettings) return Promise.resolve(window.confirm(message));','if (!inlineManager && !inCockpitSettings) return Promise.resolve(window.confirm(message));')
+    .replace("const result = await api('/api/accounts', { method:'POST' });", "if (inlineManager) await flushNotes();\n      $&")
+    .replace("await api('/api/start',{method:", "if (inlineManager) await flushNotes();\n        $&")
+    .replace('添加后自动打开新标签页','添加后自动进入聊天')
+    .replace('if(!account){again=false;', "if(!account && deadline-Date.now()>170000){status.textContent='正在刷新账号列表…';return;}\n      if(!account){again=false;")
+    .replace('async function run(fn, accountName) {', `if (inlineManager) document.addEventListener('click', event => {
+  const link = event.target.closest?.('#list .account-actions a.btn');
+  const name = link?.closest('[data-account]')?.dataset.account;
+  if (!name || event.ctrlKey || event.shiftKey || event.metaKey) return;
+  event.preventDefault();
+  run(async () => { await flushNotes(); location.assign('/?wait='+encodeURIComponent(name)); },name);
+}, true);
+async function run(fn, accountName) {`);
+}
+fs.writeFileSync(file, crlf ? s.replace(/\n/g, '\r\n') : s);
 console.log('signal panel entry ready');

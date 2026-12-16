@@ -8,12 +8,12 @@ const path = require('node:path');
 const MARK = 'BT_GLOBAL_TRANSLATION_V1';
 const FN = `
 // ${MARK}
-async function translationSection() {
+async function translationSection(footer) {
   let keys = [], last = null;
   try { keys = (await api.aiKeys()) || []; } catch {}
   try { last = await api.aiGlobalChannel(); } catch {}
   const keyName = k => (k.provider === 'custom' ? '自定义' : ((AI_KEY_PROVIDERS.find(x => x[0] === k.provider) || [k.provider, k.provider])[1])) + (k.name && !(k.provider === 'deepl' && k.name === 'DeepL') ? ' · ' + k.name : '');
-  const KEEP = ['', '不统一（保持各自的设置）'];
+  const KEEP = ['', '不修改此项（保留各自设置）'];
   const channels = [KEEP, ...keys.map(k => [k.id, keyName(k)]), ['edge', '微软翻译（免费）'], ['google', '谷歌翻译（免费）'], ['hymt', '本机混元（离线）']];
   const range = (a, b, unit) => Array.from({ length: b - a + 1 }, (_, i) => [String(a + i), (a + i) + unit]);
   const rows = [
@@ -35,22 +35,58 @@ async function translationSection() {
     pick.value = options.some(o => o[0] === saved) ? saved : '';
     return { id, pick, row: el('label', { class: 'setrow' }, el('b', { text: title }), pick, sub ? el('small', { text: sub }) : null) };
   });
-  let armed = 0;
-  const apply = btn('应用到全部', async () => {
-    const choice = Object.fromEntries(rows.map(r => [r.id, r.pick.value]));
-    if (!Object.values(choice).some(Boolean)) return status('请至少给一项选一个统一的设置。', 'warn');
-    if (Date.now() - armed > 6000) { armed = Date.now(); apply.textContent = '确认应用？再点一次'; setTimeout(() => { if (Date.now() - armed >= 6000) apply.textContent = '应用到全部'; }, 6100); return; }
-    armed = 0; apply.disabled = true; apply.textContent = '正在应用…';
+  const selection=()=>Object.fromEntries(rows.map(r=>[r.id,r.pick.value]));
+  let saved=JSON.stringify(selection()),armed=null,busy=false;
+  const dirty=()=>JSON.stringify(selection())!==saved;
+  const apply=btn('应用到全部',()=>submit(false),'primary');
+  const done=btn('完成',()=>dirty()?submit(true):closeModal(null),'primary');
+  const discard=btn('放弃更改',()=>{saved=JSON.stringify(selection());if($('modalToast'))$('modalToast').hidden=true;closeModal(null);});
+  const hint=el('span',{class:'translation-pending','aria-live':'polite'});
+  footer.push(hint,discard,done);
+  function refresh(){
+    const before=JSON.parse(saved);
+    const changed=rows.filter(r=>r.pick.value!==before[r.id]);
+    for(const r of rows)r.row.classList.toggle('translation-edited',changed.includes(r));
+    hint.hidden=!dirty();
+    hint.textContent=busy?'正在保存翻译设置…':armed!==null?'会覆盖所选项目的联系人设置，请确认。':'翻译设置有 '+changed.length+' 项未应用';
+    apply.disabled=done.disabled=discard.disabled=busy;
+    discard.hidden=!dirty();discard.style.display=dirty()?'':'none';
+    done.textContent=busy?'正在应用…':!dirty()?'完成':armed===true?'确认应用并关闭':'应用到全部并关闭';
+    apply.textContent=busy?'正在应用…':armed===false?'确认应用？再点一次':'应用到全部';
+  }
+  done.guardTranslation=()=>{
+    if(!busy&&!dirty())return false;
+    status(busy?'正在应用翻译设置，请稍候。':'翻译设置还未应用，请选择「应用到全部并关闭」或「放弃更改」。','warn');
+    return true;
+  };
+  for(const {pick} of rows)pick.addEventListener('change',()=>{armed=null;refresh();});
+  refresh();
+  async function submit(exit){
+    if(busy)return;
+    const choice=selection();
+    if(!Object.values(choice).some(Boolean))return status('全部选了「不修改此项」，各聊天设置将保持不变。可点「放弃更改」退出。','warn');
+    if(armed!==exit){
+      armed=exit;refresh();
+      if($('modalToast'))$('modalToast').hidden=true;
+      if(!exit)status('将覆盖所选项目的联系人设置，请再点一次确认。');
+      return;
+    }
+    armed=null;busy=true;refresh();
+    for(const {pick} of rows)pick.disabled=true;
     try {
       const r = await api.aiApplyChannel(choice);
-      if (r) status('已应用：' + r.envs + ' 个浏览器、' + r.chats + ' 个聊天都改好了，打开着的网页马上生效。');
+      if(!r||r.ok===false)throw Error(r?.error||'翻译设置未应用，请重试。');
+      saved=JSON.stringify(choice);
+      busy=false;
+      if(exit&&done.isConnected){if($('modalToast'))$('modalToast').hidden=true;closeModal(null);}
+      status('已保存为默认设置。已更新 '+r.envs+' 个浏览器、'+r.chats+' 个聊天。');
     } catch (e) { status(String(e?.message || e), 'warn'); }
-    finally { apply.disabled = false; apply.textContent = '应用到全部'; }
-  }, 'primary');
+    finally {busy=false;for(const {pick} of rows)pick.disabled=false;refresh();}
+  }
   return el('div', { class: 'set-sec' }, el('h4', { text: '翻译' }),
-    el('p', { class: 'hint', text: '在这里选好要统一的项，点「应用到全部」：所有已接入网页（WhatsApp、Messenger、Instagram、Google Voice、TextNow 等）的所有浏览器和聊天一次改好，包括以前单独给联系人改过的；以后新开的浏览器也默认用它。选「不统一」的项不改。之后仍可以在聊天里单独给某个联系人改。Signal 网页端在它自己的翻译设置里选。' }),
+    el('p', { class: 'hint', text: '选好后，点底部「应用到全部并关闭」并确认。所有选定项都会覆盖已接入网页里各联系人的设置，新窗口也会沿用。只想改一个人，请在对应聊天右侧点「翻译」。Signal 网页端请在网页内设置。' }),
     ...rows.map(r => r.row),
-    el('div', { class: 'setrow' }, el('b', { text: '用到所有浏览器和聊天' }), apply),
+    el('div', { class: 'setrow' }, el('b', { text: '应用到全部浏览器和聊天' }), apply),
     el('div', { class: 'setrow' }, el('b', { text: 'AI 密钥' }), btn('管理', () => closeModal('aiKeys')),
       el('small', { text: '想用 OpenAI、DeepSeek 等通道，先在这里填密钥，再回到上面选。' })));
 }
@@ -68,7 +104,11 @@ module.exports = function globalChannel(uiDir) {
   };
   swap("['accounts', '浏览器与账号'],", "['translate', '翻译设置'], ['accounts', '浏览器与账号'],", '设置分组');
   swap('const SETTINGS_SECTION = { ', "const SETTINGS_SECTION = { '翻译': 'translate', ", '设置分区');
-  swap("    smoothSection(),\n    aiKeysSection(),\n", "    smoothSection(),\n    await translationSection(),\n", '设置里的 AI 密钥');
+  swap("    smoothSection(),\n    aiKeysSection(),\n", "    smoothSection(),\n    await translationSection(translationFooter),\n", '设置里的 AI 密钥');
+  swap("  ]), [btn('完成', () => closeModal(null), 'primary')], true);","  ]), translationFooter, true);",'翻译操作');
+  swap("function closeModal(value) {","function closeModal(value) {\n  if(modalResolve&&$('modalActions').querySelector('button.primary')?.guardTranslation?.())return;",'翻译未应用提示');
+  swap('  if (modalResolve) closeModal(null);','  if (modalResolve) { closeModal(null); if(modalResolve)return Promise.resolve(null); }','保留未应用的设置');
   swap('async function settings() {', FN.trim().replace('__LANGS__', () => list('BT_WB_LANGUAGES')).replace('__TONES__', () => list('BT_TONES')) + '\nasync function settings() {', 'settings()');
+  s=s.replace('async function settings() {','async function settings() {\n  const translationFooter=[];');
   fs.writeFileSync(file, s);
 };

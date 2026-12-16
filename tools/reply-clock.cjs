@@ -63,7 +63,8 @@ module.exports=(directory,web)=>{
             const nodes=nativeSignal?[...document.querySelectorAll('.module-conversation-list__item--contact-or-conversation[data-id]')].filter(n=>'signal:'+n.dataset.id===key):
               WA?[...document.querySelectorAll('#pane-side [role="row"] span[title]')].filter(n=>n.title===name):
               [...document.querySelectorAll('a[href]')].filter(n=>JSON.stringify([n.href,''])===key);
-            if(nodes.length!==1){notify('请在会话列表选择 '+name);return false;}
+            if(nodes.length!==1){if(!nativeSignal)notify('请在会话列表选择 '+name);return false;}
+            if(nativeSignal){nodes[0].click();return true;}
             (nodes[0].closest('[role="row"]')||nodes[0]).click();return true;
           },
           current:()=>{const n=choose();return n?(nativeSignal?nativeSignal.thread():webThread(n)):'';},
@@ -73,6 +74,7 @@ module.exports=(directory,web)=>{
           read:token=>globalThis.__btRuntime?.host?.('replyRead',{token},3000)?.catch(()=>{})
         });
         globalThis.__btReplyJump=clock.jump;
+        globalThis.__btReplyTarget=clock.target;
 `+anchor);
     inject("const primary=['translate','replies','crm','listen'];","const primary=['translate','replies','crm','listen','replyClock'];");
     inject("const BT_ICONS = {","const BT_ICONS = {replyClock:['M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20','M12 6v6l4 2'],");

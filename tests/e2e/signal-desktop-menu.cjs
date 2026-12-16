@@ -12,8 +12,10 @@ const UI = path.resolve(process.argv[2]);
         profilesRoot: 'D:\\p', activeId: 5, embedding: true,
         workspaces: [{ key: 'chrome:客户 A', type: 'chrome', name: '客户 A', state: 'open', tabId: 5 }, { key:'signalDesktop:Account1-fake', type:'signalDesktop',name:'信号桌面端 · Account1',state:'open',tabId:6 }] };
       window.__calls = []; window.__menus = [];
+      S.groups=[{id:'chat',name:'聊天'}];S.workspaces.forEach(w=>w.group='chat');
       window.reloads=[];const impl = {sdList:async()=>({installed:true,accounts:[{key:'signalDesktop:Account1-fake',name:'Account1',running:true}],external:[{dataDir:'C:\\Users\\u\\AppData\\Roaming\\Signal',source:'running',running:true,isDefault:true},{dataDir:'D:\\多开\\号2',source:'shortcut:Signal 号2',running:false,isDefault:false}]}),sdAdd:async key=>window.__calls.push(key),nav: async (kind,arg)=>{if(kind==='reloadPatch')window.reloads.push(arg);return true;},state: async () => S,
         popupMenu: async items => { window.__menus.push(items.map(i => i.id || i.label || (i.sep ? '-' : ''))); return window.__pick; },
+        moveSidebar:async(...args)=>window.__moved=args,
         chromeShortcut: async name => { window.__calls.push(name); return { ok: true, file: '客户 A - 谷歌分身.lnk', open: true }; } };
       window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? () => {} : impl[k] || (() => Promise.resolve(null)) });
     });
@@ -25,6 +27,9 @@ const UI = path.resolve(process.argv[2]);
     const items=await page.evaluate(()=>window.__menus[0]);
     for(const id of ['sdReload','sdRelease','sdHide','badgeColor','autoLaunch','notifications','sdAccounts','rename','icon','note','remove'])assert(items.includes(id),id);
     for(const id of ['release','chromeMode','shortcut'])assert(!items.includes(id),id);
+    await page.evaluate(()=>window.__pick='up');
+    await page.locator('.ws',{hasText:'Account1'}).first().click({button:'right'});
+    assert.deepEqual(await page.evaluate(()=>window.__moved),['g:chat','signalDesktop:Account1-fake','chrome:客户 A','before']);
     await page.evaluate(()=>window.__pick='badgeColor');
     const openBadge=()=>page.locator('.ws',{hasText:'Account1'}).first().click({button:'right'});
     await openBadge();

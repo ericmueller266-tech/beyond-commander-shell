@@ -9,6 +9,20 @@ foreach ($name in 'As-Int','Quote-WindowsArgument','ConvertTo-ProxyUrl','Test-Si
     . ([scriptblock]::Create($fn.Extent.Text))
 }
 # Run the generated panel code with synthetic profiles. No real processes or accounts.
+& {
+    $fn=$tree.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Find-Signal'},$true)
+    . ([scriptblock]::Create($fn.Extent.Text))
+    function Get-CimInstance {}
+    function Get-ItemProperty($LiteralPath,$Path) {
+        if ($Path -like 'HKCU:*') { [pscustomobject]@{DisplayName='Signal';InstallLocation='D:\Apps\Signal'} }
+    }
+    function Test-Path($LiteralPath,$PathType) { $LiteralPath -eq 'D:\Apps\Signal\Signal.exe' }
+    function Get-AuthenticodeSignature { [pscustomobject]@{Status='Valid';SignerCertificate=@{Subject="CN=$publisher"}} }
+    $publisher='Unknown'
+    if (Find-Signal) {throw 'Unexpected publisher accepted'}
+    $publisher='Signal Messenger, LLC'
+    if ((Find-Signal) -ne 'D:\Apps\Signal\Signal.exe') {throw 'Custom install missed'}
+}
 $Root=$DataRoot=$Work=$Here=[IO.Path]::GetTempPath()
 $exe=Join-Path $Root 'test-signal\Signal.exe'
 $a=[pscustomobject]@{name='Account2';dataDir=(Join-Path $Root 'Test Account2');cdpPort=9223;webPort=7701;proxy='socks5://localhost:1234'}
@@ -40,7 +54,9 @@ function Expect-Failure($action,$reason) {
     try { & $action; throw 'unexpected success' }
     catch { if (!$_.Exception.Message.Contains($reason)) {throw} }
 }
+$null=Get-DesktopView
 $null=New-Account -DesktopOnly
+if ($script:desktopView) {throw 'New account still hidden by previously cached desktop view'}
 if ($created.autoStart -or $created.webPort -eq $blocked) {throw 'Desktop account queued web'}
 $null=New-Account
 if (!$created.autoStart) {throw 'Web default changed'}

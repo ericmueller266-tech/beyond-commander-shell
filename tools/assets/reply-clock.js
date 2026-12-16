@@ -111,7 +111,9 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
       title.textContent=t?(t.publishing?(t.status||'正在请求输入状态')+' · ':'本地回复提醒 · ')+Math.floor(left/60)+':'+String(left%60).padStart(2,'0'):
         (pulse?'模拟正在输入':'本地回复提醒');
       panel.style.left=Math.max(8,Math.min(r.left,innerWidth-panel.offsetWidth-8))+'px';
-      panel.style.bottom=Math.max(8,Math.min(innerHeight-r.top+10,innerHeight-panel.offsetHeight-8))+'px';
+      const reverse=document.getElementById?.('ct-reverse')?.getBoundingClientRect();
+      const top=reverse?.height && reverse.bottom>0 ? Math.min(r.top,reverse.top) : r.top;
+      panel.style.bottom=Math.max(8,Math.min(innerHeight-top+10,innerHeight-panel.offsetHeight-8))+'px';
     }
     if(!editing&&!tasks.size&&!pending.size){clearInterval(interval);interval=0;}
   }
@@ -139,5 +141,5 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
   trigger.addEventListener('click',show);
   window.addEventListener('input',onDraft,true);
   window.addEventListener('pagehide',onHide);
-  return {sent:id=>{finish(id);tick();},jump,dispose};
+  return {sent:id=>{finish(id);tick();},jump,target:token=>pending.get(token)?.key||'',dispose};
 }

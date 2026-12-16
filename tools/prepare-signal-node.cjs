@@ -241,6 +241,12 @@ if(!s.includes('$retiredImport =')) {
                 }
 `+check);
 }
+if(!s.includes('BT_DESKTOP_REFRESH_V2')){
+  once('        Save-Accounts $items\n        return "Account$n"', '        Save-Accounts $items\n        $script:desktopView = $null # BT_DESKTOP_REFRESH_V2\n        return "Account$n"');
+  s=s.replaceAll('$view = Get-DesktopView\n', '$view = Get-DesktopView | Select-Object signal,accounts\n');
+  once('        foreach ($c in $candidates) { if ($c -and (Test-Path -LiteralPath $c -PathType Leaf)) { return $c } }',
+    fs.readFileSync(path.join(__dirname,'../installer/SignalLocations.ps1'),'utf8').trimEnd());
+}
 if (s !== original.replace(/\r\n/g, '\n')) {
   fs.writeFileSync(panel, original.includes('\r\n') ? s.replace(/\n/g, '\r\n') : s);
 }
