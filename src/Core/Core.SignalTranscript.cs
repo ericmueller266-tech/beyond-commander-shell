@@ -24,6 +24,15 @@ internal static partial class Core
         var body=(J.Str(m,"text")??"")+(J.IsTrue(m["attachment"])?" [附件]":"");
         return $"{who} · {stamp}\r\n"+(body.Length==0?"[无文字内容]":body);
     }
+    static void SdWriteText(TextWriter writer,JsonNode[] rows,string scope,CancellationToken stop)
+    {
+        writer.Write($"Signal · {scope} · {rows.Length} 条（不含附件内容）\r\n\r\n");
+        for(int i=0;i<rows.Length;i++){
+            stop.ThrowIfCancellationRequested();
+            if(i>0)writer.Write("\r\n\r\n");
+            writer.Write(SdLine(rows[i]));
+        }
+    }
     static void SdZip(string path,JsonNode[] rows,string mode,string scope)
     {
         var limit=mode switch {
@@ -146,9 +155,10 @@ internal static partial class Core
                 await Check();
                 using var req=new HttpRequestMessage(HttpMethod.Get,$"http://127.0.0.1:{t.signalWebPort}/api/conversations/{id}/peek?desktop={mode}");
                 req.Headers.Add("X-Commander-Profile",profile);
-                using var res=await httpLocal.SendAsync(req,stop.Token);
+                using var res=await httpLocal.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,stop.Token);
                 int status=(int)res.StatusCode;
                 if(!peek&&attempt<2&&status is 502 or 503 or 504){
+                    res.Dispose();
                     await Task.Delay(600<<attempt,stop.Token);
                     return await Read(mode,attempt+1);
                 }
@@ -159,7 +169,8 @@ internal static partial class Core
                 if(!res.IsSuccessStatusCode)throw new InvalidDataException($"本地记录服务读取失败（HTTP {status}），未保存。");
                 if(!res.Headers.TryGetValues("X-Commander-Profile",out var profiles)||!profiles.SequenceEqual(new[]{profile}))
                     throw new InvalidDataException("记录服务账号不匹配，已停止读取。");
-                var json=JsonNode.Parse(await res.Content.ReadAsStringAsync(stop.Token));
+                using var stream=await res.Content.ReadAsStreamAsync(stop.Token);
+                var json=await JsonNode.ParseAsync(stream,cancellationToken:stop.Token);
                 if(json==null||J.Str(json,"id")!=id||json["messages"] is not JsonArray||all&&json["older"]?.GetValueKind() is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False))
                     throw new InvalidDataException("会话编号或记录格式不匹配，已停止读取。");
                 return json;
@@ -181,7 +192,7 @@ internal static partial class Core
             await Check();
             var lines=SdVisible(data).ToArray();
             if(lines.Length==0){result=JsonValue.Create("没有可读取的聊天记录");return;}
-            var text=zip?null:string.Join("\r\n\r\n",lines.Select(SdLine));
+            var text=file!=null?null:string.Join("\r\n\r\n",lines.Select(SdLine));
             if(file==null)Clipboard.SetText(text);
             else{
                 saving=true;
@@ -189,7 +200,10 @@ internal static partial class Core
                 var temp=Path.Combine(Path.GetDirectoryName(file),Guid.NewGuid().ToString("N")+".tmp");
                 try{
                     if(zip)await Task.Run(()=>SdZip(temp,lines,split,scope));
-                    else await File.WriteAllTextAsync(temp,$"Signal · {scope} · {lines.Length} 条（不含附件内容）\r\n\r\n"+text,Encoding.UTF8);
+                    else await Task.Run(()=>{
+                        using var writer=new StreamWriter(temp,false,Encoding.UTF8,32768);
+                        SdWriteText(writer,lines,scope,stop.Token);
+                    },stop.Token);
                     for(int attempt=0;;attempt++){
                         await Check();
                         try{File.Move(temp,file,true);break;}

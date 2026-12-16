@@ -39,7 +39,10 @@ internal static partial class Core
 
     static async Task SdFollowup(Tab t,PatchPage p)
     {
-        bool Live()=>SdAlive(t.key,p)&&tabs.Contains(t)&&t.OwnsWindow&&!sdChanging.Contains(t.key);
+        var context=p.ctx;
+        var port=t.signalWebPort;
+        var profilePort=t.signalProfilePort;
+        bool Live()=>p.ctx==context&&t.signalWebPort==port&&t.signalProfilePort==profilePort&&SdAlive(t.key,p)&&tabs.Contains(t)&&t.OwnsWindow&&!sdChanging.Contains(t.key);
         if(t.signalWebPort<=1024 || t.signalWebPort>65535 || t.signalWebPort==7790 || t.signalProfilePort<=1024)return;
         t.signalSyncing=true;
         try{
@@ -71,7 +74,11 @@ internal static partial class Core
             var outgoing=SdWebBody(shared,web["revision"]);
             var remote=web["fields"].DeepClone().AsObject();
             remote["records"]=web["records"].DeepClone();
-            if(!crmEq(SdShared(remote),shared)){
+            bool send=!crmEq(SdShared(remote),shared);
+            if(!send&&crmEq(previous,shared)&&crmEq(crmNorm(local),merged))return;
+            var current=await patchEval(p,"globalThis.__sdGate?.thread()",1200);
+            if(!Live()||J.Str(J.At(current,"result","value"))!=key||!crmEq(Read()[CRM_DATA_KEY]?[key],local))return;
+            if(send){
                 using var write=new HttpRequestMessage(HttpMethod.Post,url);
                 write.Headers.Add("X-Commander-Profile",profile);
                 write.Headers.Add("X-Commander-Account",account);

@@ -7,6 +7,14 @@ internal static partial class Core
 {
     static async Task CheckReleaseTransfer(JsonNode release)
     {
+        var pending=new TaskCompletionSource<object>();
+        int calls=0;
+        Task<object> Query(){calls++;return pending.Task;}
+        var first=SharedReleaseCheck(Query);
+        if(first!=SharedReleaseCheck(Query)||calls!=1)throw new Exception("duplicate release check");
+        pending.SetResult(true);
+        if(!Equals(await SharedReleaseCheck(()=>Task.FromResult<object>(42)),42))throw new Exception("stale release check");
+        Console.WriteLine("PASS shared release check and refresh");
         var bytes=new byte[123];bytes[1]=23;
         var asset=release["assets"][0];
         if(VerifiedAsset(release)!=null)throw new Exception("missing digest");
@@ -85,6 +93,13 @@ internal static partial class Core
             ["timestamp"]=new DateTimeOffset(day).ToUnixTimeMilliseconds(),
             ["direction"]=i==1?"outgoing":"incoming",["authorTitle"]="Alex"
         }).ToArray();
+        using var output=new StringWriter();
+        SdWriteText(output,rows,"fixture",default);
+        if(output.ToString()!=$"Signal · fixture · {rows.Length} 条（不含附件内容）\r\n\r\n"+string.Join("\r\n\r\n",rows.Select(SdLine)))
+            throw new Exception("TXT export changed messages");
+        try{SdWriteText(TextWriter.Null,rows,"fixture",new CancellationToken(true));throw new Exception("TXT cancellation ignored");}
+        catch(OperationCanceledException){}
+        Console.WriteLine("PASS streamed TXT and cancellation");
         foreach(var mode in new[]{"day","month","week","chars:50000","chars:100000","chars:200000"}){
             var file=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".zip");
             try{

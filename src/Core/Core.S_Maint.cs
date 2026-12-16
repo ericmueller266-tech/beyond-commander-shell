@@ -39,7 +39,17 @@ internal static partial class Core
             J.S(a,"state")=="uploaded"&&J.N0(a,"size")>0&&J.S(a,"browser_download_url")==InstallerUrl(build))?build:0;
     }
     static ReleaseAsset offeredRelease;
-    static async Task<object> CheckPublicRelease()
+    static readonly object releaseCheckLock=new();
+    static Task<object> activeReleaseCheck;
+    static Task<object> CheckPublicRelease()=>SharedReleaseCheck(QueryPublicRelease);
+    static Task<object> SharedReleaseCheck(Func<Task<object>> query)
+    {
+        lock(releaseCheckLock){
+            if(activeReleaseCheck is { IsCompleted:false })return activeReleaseCheck;
+            return activeReleaseCheck=query();
+        }
+    }
+    static async Task<object> QueryPublicRelease()
     {
         if(!int.TryParse(buildRun(),out int current)||current<=0)return new{error="无法识别当前安装版本。"};
         try{
