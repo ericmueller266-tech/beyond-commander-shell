@@ -5,6 +5,35 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
+    static async Task CheckReleaseTransfer(JsonNode release)
+    {
+        var bytes=new byte[123];bytes[1]=23;
+        var asset=release["assets"][0];
+        if(VerifiedAsset(release)!=null)throw new Exception("missing digest");
+        asset["digest"]="sha256:"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        var offer=VerifiedAsset(release)??throw new Exception("digest rejected");
+        using var output=new MemoryStream();
+        long last=0;
+        await CopyRelease(new MemoryStream(bytes),output,offer,n=>last=n,default);
+        if(last!=123)throw new Exception("no progress");
+        output.Position=0;await VerifyRelease(output,offer,default);
+        foreach(var size in new[]{122,124}){
+            try{await CopyRelease(new MemoryStream(new byte[size]),Stream.Null,offer,_=>{},default);throw new Exception("bad size accepted");}
+            catch(InvalidDataException){}
+        }
+        bytes[1]++;
+        try{await VerifyRelease(new MemoryStream(bytes),offer,default);throw new Exception("hash mismatch accepted");}
+        catch(InvalidDataException){}
+        try{await CopyRelease(new MemoryStream(bytes),Stream.Null,offer,_=>{},new CancellationToken(true));throw new Exception("cancel ignored");}
+        catch(OperationCanceledException){}
+        string original=@"C:\中文 路径\Commander";
+        var args=SetupCommand("update.exe",original).ArgumentList;
+        if(!args.Contains("/DIR="+original)||!args.Contains("/BTUPDATE")||!args.Contains("/SILENT")||!args.Contains("/NORESTART"))
+            throw new Exception("setup arguments");
+        var file="setup-511-"+new string('a',32)+".exe";
+        if(!OwnedUpdate(file,511)||OwnedUpdate("my-setup.exe",511)||OwnedUpdate(file+".bak",511))throw new Exception("cleanup scope");
+        Console.WriteLine("PASS update progress, cancellation, hash, size, arguments and cleanup scope");
+    }
     static void CheckSharedReplies()
     {
         var file=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".dat");
@@ -103,9 +132,18 @@ internal static partial class Core
     {
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
         CheckSignalOrder();
+        var requested = new JsonObject { ["a"] = null, ["b"] = new JsonObject() };
+        foreach (var invalid in new JsonNode[] { null, new JsonObject(), JsonNode.Parse("""{"skipped":["other"]}""") })
+        {
+            try { CrmAcknowledgedSkips(invalid, requested); throw new Exception("unconfirmed write accepted"); }
+            catch (InvalidDataException) { }
+        }
+        if (!CrmAcknowledgedSkips(JsonNode.Parse("""{"skipped":["a"]}"""), requested).SetEquals(new[]{"a"}))
+            throw new Exception("CRM conflict ignored");
         var asset=new JsonObject{["name"]="BeyondCommander-Setup.exe",["state"]="uploaded",["size"]=123,["browser_download_url"]=InstallerUrl(511)};
         var release=new JsonObject{["tag_name"]="build-511",["assets"]=new JsonArray(asset),["draft"]=false,["prerelease"]=false};
         if(PublishedBuild(release)!=511)throw new Exception("official installer not recognized");
+        CheckReleaseTransfer(release).GetAwaiter().GetResult();
         foreach(var flag in new[]{"draft","prerelease"}){
             release[flag]=true;
             if(PublishedBuild(release)!=0)throw new Exception("unpublished build offered");

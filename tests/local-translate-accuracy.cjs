@@ -46,6 +46,9 @@ test('missing numbers and links are caught', () => {
   assert.deepEqual(C.missingTokens('Price $1,500 by 12/10, see https://a.com/x', '价格 1500 美元，12月10日前，见 https://a.com/x'), []);
   assert.deepEqual(C.missingTokens('Price $1,500 by 12/10', '价格 150 美元，12月前'), ['$1,500', '12/10']);
   assert.deepEqual(C.missingTokens('2 people', '两个人'), []);
+  assert.deepEqual(C.missingTokens('Price $150', '价格 1500 美元'), ['$150']);
+  assert.deepEqual(C.missingTokens('Discount 5%', '优惠 15%'), ['5%']);
+  assert.deepEqual(C.missingTokens('Price $1500', '价格 1,500 美元'), []);
 });
 
 test('a translation that drops a number is retried with the numbers kept', async () => {

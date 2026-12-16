@@ -329,6 +329,7 @@ internal static partial class Core
         setInterval(() => { try { appLock.Idle(systemIdleSeconds()); } catch { } }, 15000);   // R24：离开电脑一会儿自动锁上
         setInterval(() => Perf.Flush(10), 10000);   // 卡顿记录：有慢的才写日志（见 Perf.cs）
         traceStartupForeground();
+        Js.Fire(CleanUpdateCache());
         try { await createWindow(); if (quitting) return; if (pendingShowRequest) { pendingShowRequest = false; workspaceTray.Restore(); } }
         catch (Exception e)
         {   // 主窗口都建不起来：不留一个看不见的进程在后台

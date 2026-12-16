@@ -105,12 +105,12 @@ const HELPERS = MARK + `
   // 译文里少了哪些（宽松：网址邮箱要原样；数字只看两位以上、或带着符号的数字有没有出现）
   function missingTokens(text, translated) {
     const out = String(translated || "").normalize("NFKC");
-    const outDigits = digitRuns(out).join(" ");
+    const outDigits = new Set(digitRuns(out));
     const lower = out.toLowerCase();
     return protectedTokens(text).filter((tok) => {
       if (/^(?:https?:|www\\.)|@/i.test(tok)) return !lower.includes(tok.toLowerCase().replace(/\\/$/, ""));
       const symbol = /[$€£¥%:/.]/.test(tok);
-      return digitRuns(tok).some((run) => (run.length >= 2 || symbol) && !outDigits.includes(run));
+      return digitRuns(tok).some((run) => (run.length >= 2 || symbol) && !outDigits.has(run));
     });
   }
 /* /BT_LOCAL_ACCURACY_V1 */
@@ -260,6 +260,10 @@ module.exports = function localTranslateAccuracy(patchDir) {
     if(w.split(before).length!==2)throw Error('Unexpected translation adapter: '+before);
     w=w.replace(before,()=>after);
   }
+  const retryDeepL = require('./retry-deepl.cjs');
+  webSwap('    function startRequest(t) {', '    '+retryDeepL.toString()+'\n    function startRequest(t) {');
+  const rejectExtras = 'if (extraKeys.length && !t.noExtras && TC.paramRejected(res.status, res.responseText)) {';
+  webSwap(rejectExtras, 'if (retryDeepL(t, res, startRequest)) return;\n                    '+rejectExtras);
   webSwap('if (item && item.text) {','if (item && item.text && !TC.dialogueEcho(item.text,src)) {');
   webSwap('if(saved.text)return saved.text;', 'if(saved.text&&!TC.dialogueEcho(saved.text,src))return saved.text;');
   webSwap("onerror: () => finish(t, Error('连不上翻译服务（请检查网络或代理）'))",

@@ -26,13 +26,14 @@
     async function listenAct(op) {
         if (listenBusy) return;
         listenBusy = true;
-        try { listenApply(await listenHost(op, op === 'listenInstall' ? 30000 : 15000)); }
+        renderListenPane();
+        try { listenApply(await listenHost(op)); }
         catch (e) { notify(e?.message || '录音失败'); }
         finally { listenBusy = false; renderListenPane(); }
     }
     let listenLast = null;
     function listenApply(st) {
-        if (!st) return;
+        if (!st || st.run < listenLast?.run) return;
         listenLast = st;
         if (st.state === 'done' && st.run !== listenShownRun && st.text) {
             listenShownRun = st.run;
@@ -47,7 +48,14 @@
         const busy = listenLast && ['recording', 'transcribing'].includes(listenLast.state);
         if (!open && !busy) return;
         listenPoll = setTimeout(async () => {
-            try { listenApply(await listenHost('listenStatus', 8000)); } catch { /* 下一轮再问 */ }
+            const before = listenLast;
+            try {
+                const next = await listenHost('listenStatus', 8000);
+                if (!listenBusy && before === listenLast) {
+                    if (JSON.stringify(next) === JSON.stringify(before)) return listenSchedule();
+                    listenApply(next);
+                }
+            } catch { /* 下一轮再问 */ }
             renderListenPane();
         }, busy ? 400 : 1500);
     }
@@ -60,10 +68,10 @@
         const st = listenLast || { state: 'idle' };
         const box = make('div'); box.className = 'bt-listen';
         const head = make('div', null, box); head.className = 'bt-listen-head';
-        const rec = st.state === 'recording', working = st.state === 'transcribing';
+        const rec = st.state === 'recording', working = st.state === 'transcribing', installing = st.state === 'installing';
         const main = button(rec ? '停止' : working ? '转写中…' : '开始录制', head, () => listenAct(rec ? 'listenStop' : 'listenStart'));
         main.className = 'bt-primary bt-listen-main' + (rec ? ' is-rec' : ''); btIcon(rec ? 'close' : 'mic', main);
-        main.disabled = working || listenBusy;
+        main.disabled = working || installing || listenBusy;
         if (working) { const c = button('取消', head, () => listenAct('listenCancel')); c.className = 'bt-quiet'; }
         const info = make('div', null, box); info.className = 'bt-listen-info';
         if (rec) {
@@ -71,10 +79,15 @@
             make('i', null, meter).style.width = Math.min(100, Math.round((st.level || 0) * 220)) + '%';
             make('span', (st.heard ? '正在录：' : '等待声音：') + Math.round(st.elapsed || 0) + ' 秒' + (st.heard ? '（放完 5 秒自动停）' : '（现在去播放语音）'), info);
         } else if (working) make('span', '正在转成文字，' + Math.round(st.seconds || 0) + ' 秒的声音，可能要一会儿…', info);
+        else if (installing) make('span', st.note || '正在安装语音运行库…', info);
         else if (st.state === 'error') {
             const err = make('p', st.error || '没有成功', info); err.className = 'bt-listen-error';
-            if (/语音运行库/.test(st.error || '')) { const ins = button('安装语音运行库', info, () => listenAct('listenInstall')); ins.className = 'bt-quiet'; }
-        } else make('span', '先点「开始录制」，再在聊天里播放语音。录的是电脑放出来的声音，别的声音（音乐、视频）也会录进去。', info);
+            if (/语音运行库/.test(st.error || '')) {
+                const ins = button(listenBusy ? '正在连接…' : /正在安装/.test(st.error) ? '查看安装进度' : '安装语音运行库', info, () => listenAct('listenInstall'));
+                ins.className = 'bt-quiet';
+                ins.disabled = listenBusy;
+            }
+        } else make('span', (st.state === 'idle' && st.note) || '先点「开始录制」，再在聊天里播放语音。无需麦克风，电脑播放的其他声音也会录进去。', info);
         const list = make('div', null, box); list.className = 'bt-listen-list';
         for (const item of listenResults) {
             const card = make('div', null, list); card.className = 'bt-listen-card';

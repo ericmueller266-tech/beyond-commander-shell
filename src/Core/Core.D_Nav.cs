@@ -309,10 +309,11 @@ internal static partial class Core
     static async Task<JsonObject> navRead(Tab t)
     {
         long revision = t.navRevision;
+        long layout = hostLayoutEpoch;
         var conn = navConn(t);
         if (conn == null) return new JsonObject { ["tabId"] = t.id, ["supported"] = false, ["nativeBar"] = t.nativeBar, ["hidden"] = topInset(t) > 0, ["tabs"] = new JsonArray() };
         var pages = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos")).Where(navPage).ToList();
-        if (revision != t.navRevision) return null;
+        if (revision != t.navRevision || layout != hostLayoutEpoch || conn != navConn(t)) return null;
         // 顺序：已有的保持原位，新开的排在后面（浏览器不告诉我们它自己的标签顺序）
         var order = t.navOrder ?? new List<string>(); var known = new HashSet<string>(order);
         var ids = new HashSet<string>(pages.Select(x => J.S(x, "targetId")));
@@ -355,7 +356,7 @@ internal static partial class Core
             }
         }
         // 探测期间用户点了别的标签：保留更新的选择
-        if (revision != t.navRevision) return null;
+        if (revision != t.navRevision || layout != hostLayoutEpoch || conn != navConn(t)) return null;
         if (t.navActive != initialActive) { if (t.navActive != null && byId.ContainsKey(t.navActive)) active = t.navActive; }
         else t.navActive = active;
         // R43 / R48：当前网页的可见高度（量原生顶栏用）；问之前、问完各量一次窗口高度，两次一样才算数
@@ -385,7 +386,7 @@ internal static partial class Core
             catch { t.navHistory = null; }
         }
         // 图标：每次最多取 2 个网站（不拖慢顶栏），先取当前标签的
-        if (revision != t.navRevision) return null;
+        if (revision != t.navRevision || layout != hostLayoutEpoch || conn != navConn(t)) return null;
         var want = pages.Where(x => { string hst = iconHost(J.S(x, "url")); return hst != "" && (!navIcons.TryGetValue(hst, out var c) || (c.d == "" && Now - c.at >= 600000)); })
             .OrderByDescending(x => J.S(x, "targetId") == active ? 1 : 0).Take(2).ToList();
         if (activeTab() == t) loadNavIcons(conn, want);
@@ -431,7 +432,8 @@ internal static partial class Core
         }
         if (t.navPolling) return;
         t.navPolling = true;
-        bool current() => activeTab() == t && navWanted(t) && !away() && !appLock.Locked;
+        long layout = hostLayoutEpoch;
+        bool current() => layout == hostLayoutEpoch && activeTab() == t && navWanted(t) && !away() && !appLock.Locked;
         try
         {
             var existing = navConn(t);
@@ -577,15 +579,23 @@ internal static partial class Core
         var pin = list0?.FirstOrDefault(p => p.id == id);
         if (pin == null) throw new Exception("标签已取消固定。");
         t.openingPins ??= new Dictionary<string, Task<object>>();
-        if (t.openingPins.TryGetValue(id, out var running)) return running;
-        long epoch = selectionEpoch;
-        bool chosen() => conn == navConn(t) && activeTab() == t && selectionEpoch == epoch && config.pinnedTabs.TryGetValue(t.key, out var l) && l.Any(p => p.id == id);
+        t.openingPins.TryGetValue(id, out var running);
+        long epoch = selectionEpoch, intent = ++t.navIntent;
+        t.navRevision++;
+        bool chosen() => intent == t.navIntent && conn == navConn(t) && activeTab() == t && selectionEpoch == epoch && config.pinnedTabs.TryGetValue(t.key, out var l) && l.Any(p => p.id == id);
         var job = Run();
         t.openingPins[id] = job;
-        job.ContinueWith(_ => t.openingPins.Remove(id), Js.UiSched);
+        job.ContinueWith(_ => {
+            if (t.openingPins.TryGetValue(id, out var pending) && pending == job) t.openingPins.Remove(id);
+        }, Js.UiSched);
         return job;
         async Task<object> Run()
         {
+            // Reuse the target created by an earlier click, even after switching away and back.
+            if (running != null) {
+                try { await running; } catch { if (!chosen()) return false; throw; }
+                if (!chosen()) return false;
+            }
             string target = null;
             // 启动时浏览器可能比顶栏晚恢复页面。只在未绑定的固定页首次点击时短暂复查。
             for (int attempt = 0; attempt < 2; attempt++)
@@ -610,7 +620,7 @@ internal static partial class Core
             }
             if (!chosen()) return false;
             await conn.Send("Target.activateTarget", new { targetId = target }, 4000);
-            if (chosen()) { t.navActive = target; t.navCheckAt = Now; navBack2Page(t); }
+            if (chosen()) { t.navRevision++; t.navActive = target; t.navCheckAt = Now; navBack2Page(t); }
             return true;
         }
     }
@@ -692,12 +702,19 @@ internal static partial class Core
         }
         if (kind == "extensions")
             return (await navExtensions(t, conn)).Select(e => new { e.id, e.name, e.popup, e.off }).ToList();
+        long layoutAtClick = hostLayoutEpoch;
+        long intent = t.navIntent;
+        if (kind is "new" or "tab" or "extManage") { intent = ++t.navIntent; t.navRevision++; }
+        bool stillSelected() => layoutAtClick == hostLayoutEpoch && activeTab() == t && t.navIntent == intent && navConn(t) == conn;
         if (kind == "extManage")
         {
             // 打开 chrome://extensions（开 / 关扩展都在这里）
             var r = await conn.Send("Target.createTarget", new { url = "chrome://extensions/" }, 6000);
             string tid = J.Str(J.Get(r, "targetId"));
-            if (!string.IsNullOrEmpty(tid)) { t.navActive = tid; t.navCheckAt = Now; try { await conn.Send("Target.activateTarget", new { targetId = tid }, 4000); } catch { } }
+            if (!stillSelected() || string.IsNullOrEmpty(tid)) return false;
+            await conn.Send("Target.activateTarget", new { targetId = tid }, 4000);
+            if (!stillSelected()) return false;
+            t.navRevision++; t.navActive = tid; t.navCheckAt = Now;
             navBack2Page(t); return true;
         }
         if (kind == "extOpen")
@@ -795,7 +812,8 @@ internal static partial class Core
                     string id = J.Str(value) ?? "";
                     try { await conn.Send("Target.activateTarget", new { targetId = id }, 4000); }
                     catch (Exception e) { if (Regex.IsMatch(e.Message, "No target with given id found", RegexOptions.IgnoreCase)) return forgetNavTarget(t, conn, id); throw; }
-                    t.navActive = id; t.navCheckAt = Now; navBack2Page(t); return true;
+                    if (!stillSelected()) return false;
+                    t.navRevision++; t.navActive = id; t.navCheckAt = Now; navBack2Page(t); return true;
                 }
             case "close":
                 {
@@ -816,7 +834,10 @@ internal static partial class Core
                     const string pageUrl = "chrome://newtab/";
                     var r = await conn.Send("Target.createTarget", new { url = pageUrl }, 6000);
                     string tid = J.Str(J.Get(r, "targetId"));
-                    if (!string.IsNullOrEmpty(tid)) { t.navActive = tid; t.navCheckAt = Now; try { await conn.Send("Target.activateTarget", new { targetId = tid }, 4000); } catch { } }
+                    if (!stillSelected() || string.IsNullOrEmpty(tid)) return false;
+                    await conn.Send("Target.activateTarget", new { targetId = tid }, 4000);
+                    if (!stillSelected()) return false;
+                    t.navRevision++; t.navActive = tid; t.navCheckAt = Now;
                     navBack2Page(t); return true;
                 }
         }

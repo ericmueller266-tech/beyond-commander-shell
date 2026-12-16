@@ -34,6 +34,7 @@ internal static partial class Core
         {
             case "listenStatus": return listenStatus();
             case "listenStart":
+                if (listenState == "installing") return listenStatus();
                 if (listenState is "recording" or "transcribing") throw new Exception(listenState == "recording" ? "正在录音，先停止当前这一段" : "上一段还在转写，请稍等或先取消");
                 listenCts?.Cancel();
                 listenRec?.Dispose();
@@ -55,11 +56,54 @@ internal static partial class Core
                 listenState = "idle"; listenText = listenError = listenNote = ""; listenRun++;
                 return listenStatus();
             case "listenInstall":
-                await listenEnsurePanel();
-                await listenCall(new JsonObject { ["op"] = "install" }, 20000);
+                if (listenState is "recording" or "transcribing" or "installing") return listenStatus();
+                listenState = "installing";
+                listenError = listenText = "";
+                listenNote = "正在连接本机语音服务…";
+                Js.Fire(listenInstallRuntime(++listenRun));
                 return listenStatus();
         }
         throw new Exception("unknown op " + op);
+    }
+
+    static bool listenInstalling(JsonNode status) =>
+        J.Str(J.Get(status, "state")) == "installing" || J.IsTrue(J.Get(status, "installing"));
+
+    static async Task listenInstallRuntime(int run)
+    {
+        try
+        {
+            await listenEnsurePanel();
+            if (run != listenRun) return;
+            var status = await listenCall(new JsonObject { ["op"] = "install" }, 20000);
+            var deadline = DateTime.UtcNow.AddMinutes(30);
+            while (run == listenRun)
+            {
+                if (J.IsTrue(J.Get(status, "ready")))
+                {
+                    listenState = "idle";
+                    listenNote = "语音运行库已就绪，请重新开始录制并播放语音。";
+                    return;
+                }
+                if (!listenInstalling(status))
+                    throw new Exception(J.Str(J.Get(status, "error")) is string reason && reason != "" ? reason : "未检测到完整组件，请重试");
+                if (DateTime.UtcNow >= deadline) throw new Exception("等待超时，请重试以检查安装状态");
+                var stage = J.Str(J.Get(status, "stage"));
+                listenNote = "正在安装语音运行库 · " + (string.IsNullOrEmpty(stage) ? "请稍候" : stage);
+                if (int.TryParse(status?["percent"]?.ToString(), out int percent))
+                    listenNote += " " + Math.Clamp(percent, 0, 100) + "%";
+                await Task.Delay(1500);
+                if (run != listenRun) return;
+                status = await listenCall(new JsonObject { ["op"] = "status" }, 15000);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (run != listenRun) return;
+            listenState = "error";
+            listenError = "语音运行库未确认就绪，请重试。" + ex.Message;
+            listenNote = "";
+        }
     }
 
     static void listenTick()
@@ -139,7 +183,7 @@ internal static partial class Core
         await listenEnsurePanel();
         var status = await listenCall(new JsonObject { ["op"] = "status" }, 15000, ct);
         if (J.IsFalse(J.Get(status, "ready")))
-            throw new Exception(J.IsTrue(J.Get(status, "installing")) ? "语音运行库正在安装，装好后再试。" : "还没装语音运行库：点下面的「安装语音运行库」，装好后再录。");
+            throw new Exception(listenInstalling(status) ? "语音运行库正在安装，点击下方按钮查看进度。" : "还没装语音运行库，请点击下方按钮安装。无需麦克风或麦克风驱动。");
         string id = "rec" + Guid.NewGuid().ToString("N");
         var body = new JsonObject { ["op"] = "start", ["scope"] = LISTEN_SCOPE, ["messageId"] = id, ["audio"] = Convert.ToBase64String(wav), ["contentType"] = "audio/wav" };
         var state = await listenCall(body, 120000, ct);

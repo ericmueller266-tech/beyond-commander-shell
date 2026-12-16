@@ -222,6 +222,20 @@ internal static partial class Core
         return J.At(r, "result", "value");
     }
 
+    static HashSet<string> CrmAcknowledgedSkips(JsonNode result, JsonObject requested)
+    {
+        if (result is not JsonObject reply || reply["skipped"] is not JsonArray skipped)
+            throw new InvalidDataException("未收到客户资料写入确认，将重新核对");
+        var keys = new HashSet<string>();
+        foreach (var item in skipped)
+        {
+            if (!J.IsStr(item) || !requested.ContainsKey(J.Str(item)))
+                throw new InvalidDataException("客户资料写入确认不匹配，将重新核对");
+            keys.Add(J.Str(item));
+        }
+        return keys;
+    }
+
     static async Task crmSyncTick()
     {
         if (crmSync.busy || quitting) return;
@@ -244,7 +258,8 @@ internal static partial class Core
                     double rev = J.Num(hub["rev"]);
                     if (crmSync.sig.TryGetValue(t.key, out var s0) && s0 == w.Value.sig && crmSync.pushed.TryGetValue(t.key, out var p0) && p0 == rev && J.Truthy(J.Get(bases, t.key))) continue;
                     var curN = await crmEval(conn, w.Value.id, CRM_READ_JS);
-                    if (curN is not JsonObject cur) continue;
+                    if (quitting || config.crmSync == false) return;
+                    if (curN is not JsonObject cur || !tabs.Contains(t) || navConn(t) != conn) continue;
                     bool first = !J.Truthy(J.Get(bases, t.key));
                     if (crmMergeBrowser(contacts, J.Get(bases, t.key) as JsonObject ?? new JsonObject(), cur, first)) { hub["rev"] = rev + 1; crmSync.dirty = true; }
                     live.Add((t, conn, w.Value, cur));
@@ -253,6 +268,8 @@ internal static partial class Core
             }
             foreach (var (t, conn, w, cur) in live)
             {
+                if (quitting || config.crmSync == false) return;
+                if (!tabs.Contains(t) || navConn(t) != conn) continue;
                 var bse = new JsonObject(); var next = new JsonObject();
                 foreach (var k in cur.Select(x => x.Key).Concat(contacts.Select(x => x.Key)).Distinct().ToList())
                 {
@@ -266,7 +283,8 @@ internal static partial class Core
                     {
                         string payload = new JsonObject { ["op"] = "crm-sync", ["base"] = bse, ["next"] = next.DeepClone() }.ToJsonString(J.Opts);
                         var r = await crmEval(conn, w.id, $"globalThis.__btStore.request({payload},'beyond-sync').then(r=>({{skipped:r.skipped,n:Object.keys(r.value||{{}}).length}}))");
-                        var skipped = new HashSet<string>(J.Items(J.Get(r, "skipped")).Select(x => J.Str(x)));
+                        if (!tabs.Contains(t) || navConn(t) != conn) continue;
+                        var skipped = CrmAcknowledgedSkips(r, next);
                         foreach (var (k, v) in next.ToList()) if (!skipped.Contains(k)) { if (J.Truthy(v)) nb[k] = v.DeepClone(); else nb.Remove(k); }
                         log("crm sync", t.type, "wrote", next.Count - skipped.Count, skipped.Count > 0 ? "skipped " + skipped.Count : "");
                     }

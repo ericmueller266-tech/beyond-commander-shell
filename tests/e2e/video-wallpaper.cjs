@@ -62,7 +62,7 @@ async function until(page, fn, timeout = 8000) {
       return color;
     }),'rgba(0, 0, 0, 0)');
     assert.match(saved.wallVideo, /^v-/); assert.match(saved.wall, /^data:image\/webp/);
-    await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && !v.paused; });
+    await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && !v.paused && v.readyState>=2 && document.documentElement.hasAttribute('data-wall-video'); });
     assert.ok(await page.evaluate(() => document.documentElement.hasAttribute('data-wall-video')));
     // 首页保持隐藏直至重载。跨过一次 1500ms 轮询，检查同一个视频仍在推进。
     await page.evaluate(() => {

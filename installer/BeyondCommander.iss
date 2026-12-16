@@ -146,6 +146,7 @@ Type: filesandordirs; Name: "{localappdata}\BeyondCommander\WebView2\EBWebView\G
 Type: filesandordirs; Name: "{localappdata}\BeyondCommander\WebView2\EBWebView\ShaderCache"
 ; 指挥舱开着时的标记（用来发现“上次没正常退出”），不是你的资料
 Type: files; Name: "{app}\commander.running"
+Type: files; Name: "{app}\uninstall\update-ready.txt"
 
 [Code]
 var
@@ -155,6 +156,17 @@ var
   DeleteUserData: Boolean;
   WebViewDownload: TDownloadWizardPage;
   BridgePrepared, BridgeResumed, BridgeFailed, AppFilesInstalled: Boolean;
+  InAppUpdate, UpgradingCommander: Boolean;
+
+function IsVersionUpgrade(): Boolean;
+var Previous: String; OldVersion, NewVersion: Int64;
+begin
+  Result := False;
+  if not FileExists(ExpandConstant('{app}\{#ExeName}')) then Exit;
+  if not RegQueryStringValue(HKCU64, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{43C1B5CC-4059-4BCC-AEEC-FFD299DAE0E9}_is1', 'DisplayVersion', Previous) then Exit;
+  if StrToVersion(Previous, OldVersion) and StrToVersion('{#AppVersion}', NewVersion) then
+    Result := NewVersion > OldVersion;
+end;
 
 function RuntimeMeetsMinimum(const Root: Integer; const MinimumValue: Int64): Boolean;
 var
@@ -260,6 +272,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var Running, Approved: Boolean; I: Integer;
 begin
+  UpgradingCommander := IsVersionUpgrade();
   Result := EnsureWebView2(NeedsRestart);
   if Result <> '' then Exit;
   if DirExists(ExpandConstant('{app}\NativeSignal')) then begin
@@ -542,12 +555,17 @@ begin
 end;
 
 procedure InitializeWizard();
+var I: Integer;
 begin
+  InAppUpdate := False;
+  if WizardSilent then
+    for I := 1 to ParamCount do
+      if CompareText(ParamStr(I), '/BTUPDATE') = 0 then InAppUpdate := True;
   BuildNotice();
   WebViewDownload := CreateDownloadPage('下载 Microsoft Edge WebView2', '正在从微软下载指挥舱所需的界面组件。', nil);
   OldDir := WizardForm.PrevAppDir;
   // 原地升级沿用上次目录，首次使用此安装包时查找旧版。
-  if WizardForm.PrevAppDir = '' then
+  if (WizardForm.PrevAppDir = '') and (not InAppUpdate) then
   begin
     OldDir := FindOldCommander();
     if OldDir <> '' then WizardForm.DirEdit.Text := OldDir;
@@ -685,6 +703,7 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   App, Problem: String;
+  ExitCode: Integer;
 begin
   if CurStep = ssInstall then
   begin
@@ -706,6 +725,13 @@ begin
         if BridgeResumed or WizardSilent then Break;
       until MsgBox(Problem + #13#10 + '指挥舱已经更新好了。要再试一次重新打开 Signal 账号吗？', mbError, MB_YESNO) <> IDYES;
     end;
+    if (not BridgeFailed) and (InAppUpdate or UpgradingCommander) then
+      SaveStringToFile(ExpandConstant('{app}\uninstall\update-ready.txt'), '{#AppVersion}', False);
+    if BridgeFailed and InAppUpdate then
+      MsgBox('程序文件已更新，但 Signal 账号未能恢复。请重新打开指挥舱检查账号状态。', mbError, MB_OK);
+  end else if (CurStep = ssDone) and InAppUpdate and AppFilesInstalled and (not BridgeFailed) then begin
+    if not Exec(ExpandConstant('{app}\{#ExeName}'), '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ExitCode) then
+      MsgBox('已完成更新，请从桌面重新打开出海指挥舱。', mbInformation, MB_OK);
   end;
 end;
 

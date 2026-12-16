@@ -131,7 +131,7 @@ internal sealed class Tab
     public long navRetryAt;
     public string navRetryUrl;
     public JsonNode navView;
-    public long navRevision;
+    public long navRevision, navIntent;
     public List<string> navOrder;
     public Task<JsonObject> navReading;
     public bool navPolling, navErrLogged;

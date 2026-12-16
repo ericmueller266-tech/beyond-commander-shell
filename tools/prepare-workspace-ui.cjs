@@ -68,6 +68,11 @@ edit(ui+'sidebar-order.js',s=>s.replace("'bit', 'signal', ...groups","'bit', 'si
   .replace('bit|native-signal)', 'bit|native-signal|signalDesktop)'));
 edit(ui+'app.css',s=>s.includes('#releaseBanner')?s:s+`
 .release-actions,#releaseBanner{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.release-meter{grid-column:1/-1;width:100%;height:7px;appearance:none;border:0;border-radius:9px;overflow:hidden;accent-color:var(--primary);margin:5px 0}
+.release-meter::-webkit-progress-bar{background:color-mix(in srgb,var(--primary) 13%,transparent)}
+.release-meter::-webkit-progress-value{border-radius:9px;background:var(--primary);transition:width .25s}
+.release-notes p{margin:0;padding:12px 0;line-height:1.65;color:var(--ink)}
+.release-notes p+p{border-top:1px solid var(--line)}
 #releaseBanner{padding:15px 19px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(115deg,color-mix(in srgb,var(--primary) 8%,var(--surface)),var(--surface));box-shadow:0 6px 22px #17375d0b}
 #releaseBanner .release-info{display:grid;gap:3px;flex:1 1 200px}
 #releaseBanner b{font-size:15px;color:var(--ink)}
@@ -78,7 +83,8 @@ edit(ui+'app.js',s=>{
   if(s.includes('function releaseSettingsRow('))return s;
   const anchor="el('h4', { text: '版本' }),";
   if(s.split(anchor).length!==2)throw Error('Version section changed');
-  return s.replace(anchor,anchor+' releaseSettingsRow(),')+'\n'+fs.readFileSync(path.join(__dirname,'assets/release-check.js'),'utf8');
+  const notes=fs.readFileSync(path.join(__dirname,'assets/update-notes.txt'),'utf8').trim().split(/\r?\n/).filter(Boolean);
+  return s.replace(anchor,anchor+' releaseSettingsRow(),')+'\nconst UPDATE_NOTES='+JSON.stringify(notes)+';\n'+fs.readFileSync(path.join(__dirname,'assets/release-check.js'),'utf8');
 });
 require('./prepare-chrome-shortcut.cjs')(ui);
 require('./prepare-release-window.cjs')(ui);

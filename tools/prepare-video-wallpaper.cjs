@@ -23,7 +23,7 @@ const MODULE = `
     async function tx(mode,fn){const d=await db();try{return await new Promise((resolve,reject)=>{const t=d.transaction(STORE,mode),req=fn(t.objectStore(STORE));t.oncomplete=()=>resolve(req?.result);t.onerror=t.onabort=()=>reject(t.error||Error('本机存储写入失败'));});}finally{d.close();}}
     const put=(id,blob)=>tx('readwrite',s=>s.put(blob,id)), get=id=>tx('readonly',s=>s.get(id));
     async function keepOnly(ids){const keys=await tx('readonly',s=>s.getAllKeys());await tx('readwrite',s=>{for(const k of keys||[])if(!ids.includes(k))s.delete(k);return null;});}
-    let video=null,current='',url='',want=null,battery=null,position=50;
+    let video=null,current='',url='',want=null,battery=null,position=50,loading=null;
     navigator.getBattery?.().then(b=>{battery=b;b.addEventListener('chargingchange',tick);}).catch(()=>{});
     const reduce=matchMedia('(prefers-reduced-motion: reduce)');reduce.addEventListener?.('change',tick);
     function element(){
@@ -31,6 +31,9 @@ const MODULE = `
       const host=document.querySelector('.aurora');if(!host)return null;
       video=document.createElement('video');video.className='wall-video';video.muted=true;video.loop=true;video.playsInline=true;
       video.disablePictureInPicture=true;video.setAttribute('aria-hidden','true');video.preload='auto';
+      const v=video;
+      v.onplaying=()=>{if(v===video&&url&&v.src===url&&playable())root.setAttribute('data-wall-video','');};
+      v.onerror=()=>{if(v===video&&v.error)root.removeAttribute('data-wall-video');};
       host.append(video);if(url)video.src=url;return video;
     }
     // 流畅模式手动选了「关闭」：用电池也照常播
@@ -42,21 +45,28 @@ const MODULE = `
     function tick(){
       const v=element();if(!v||!url)return;
       v.style.objectPosition='50% '+position+'%';
-      if(playable()){root.setAttribute('data-wall-video','');if(v.paused)v.play().catch(()=>{});}
+      if(playable()){
+        if(v.paused){const src=url;v.play().catch(()=>{if(src===url&&v.paused)root.removeAttribute('data-wall-video');});}
+        else if(v.readyState>=2)root.setAttribute('data-wall-video','');
+      }
       else{if(!v.paused)v.pause();if(!current)root.removeAttribute('data-wall-video');}
     }
     async function show(id,pos){
       position=pos;want=id||'';
+      if(loading?.id===want)return;
+      loading=null;
       if(want===current){tick();return;}
       if(url){URL.revokeObjectURL(url);url='';}
       current='';root.removeAttribute('data-wall-video');
       if(video){video.pause();video.removeAttribute('src');video.load();}
       if(!want)return;
-      const ticket=want;let blob=null;
-      try{blob=await get(ticket);}catch{}
-      if(want!==ticket||!blob)return;
-      current=ticket;url=URL.createObjectURL(blob);
-      const v=element();if(v){v.src=url;v.currentTime=0;}
+      const ticket=loading={id:want};let blob=null;
+      try{blob=await get(ticket.id);}catch{}
+      if(loading!==ticket)return;
+      loading=null;
+      if(!blob)return;
+      current=ticket.id;url=URL.createObjectURL(blob);
+      const v=element();if(v&&v.src!==url)v.src=url;
       tick();
     }
     // 导入：检查格式、读出第一帧当静态画面
