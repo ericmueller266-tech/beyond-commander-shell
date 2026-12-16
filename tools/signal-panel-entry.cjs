@@ -21,18 +21,42 @@ if (!s.includes('const inlineManager =')) {
   s = s.replace('const inCockpitSettings =', "const inlineManager = window.parent === window && new URLSearchParams(location.search).get('manage') === '1';\nconst inCockpitSettings =")
     .replace(tabs, match => 'inlineManager || ' + match)
     .replace('if (!inCockpitSettings) return Promise.resolve(window.confirm(message));','if (!inlineManager && !inCockpitSettings) return Promise.resolve(window.confirm(message));')
-    .replace("const result = await api('/api/accounts', { method:'POST' });", "if (inlineManager) await flushNotes();\n      $&")
+    .replace("$('#add').onclick = () => {", `let pendingNewAccount='';
+const addLabel=$('#add').textContent;
+window.addEventListener('pageshow',event=>{
+  if(event.persisted && pendingNewAccount){pendingNewAccount='';$('#add').textContent=addLabel;}
+});
+$&`)
+    .replace("const result = await api('/api/accounts', { method:'POST' });", `if (inlineManager) await flushNotes();
+      const result = pendingNewAccount ? {addedAccountName:pendingNewAccount} : await api('/api/accounts', { method:'POST' });`)
+    .replace("if (!opened) { location.assign('/?wait='", `if (inlineManager) {
+        pendingNewAccount=result.addedAccountName;
+        $('#add').textContent='继续打开 '+pendingNewAccount;
+        await openInlineAccount(pendingNewAccount);
+        return;
+      }
+      if (!opened) { location.assign('/?wait='`)
     .replace("await api('/api/start',{method:", "if (inlineManager) await flushNotes();\n        $&")
+    .replace("(tab && !tab.closed ? tab : window).location.replace", "if (inlineManager) { await openInlineAccount(name); return; }\n        $&")
+    .replace("path === '/api/state' ? AbortSignal.timeout(60000) : undefined", "path === '/api/state' ? AbortSignal.timeout(60000) : path.startsWith('/api/accounts/') && opts?.method === 'PATCH' ? AbortSignal.timeout(20000) : undefined")
     .replace('添加后自动打开新标签页','添加后自动进入聊天')
     .replace('if(!account){again=false;', "if(!account && deadline-Date.now()>170000){status.textContent='正在刷新账号列表…';return;}\n      if(!account){again=false;")
-    .replace('async function run(fn, accountName) {', `if (inlineManager) document.addEventListener('click', event => {
+    .replace('async function run(fn, accountName) {', `async function openInlineAccount(name) {
+  // A note can change while the start request is in flight.
+  await flushNotes();
+  location.assign('/?wait='+encodeURIComponent(name));
+}
+if (inlineManager) document.addEventListener('click', event => {
   const link = event.target.closest?.('#list .account-actions a.btn');
   const name = link?.closest('[data-account]')?.dataset.account;
   if (!name || event.ctrlKey || event.shiftKey || event.metaKey) return;
   event.preventDefault();
-  run(async () => { await flushNotes(); location.assign('/?wait='+encodeURIComponent(name)); },name);
+  if (!busyCount) run(() => openInlineAccount(name),name);
 }, true);
 async function run(fn, accountName) {`);
+  for(const marker of ['let pendingNewAccount=', 'await openInlineAccount(pendingNewAccount)', 'await openInlineAccount(name)', 'async function openInlineAccount(name)']){
+    if(!s.includes(marker))throw Error('Signal account navigation hook missing: '+marker);
+  }
 }
 fs.writeFileSync(file, crlf ? s.replace(/\n/g, '\r\n') : s);
 console.log('signal panel entry ready');

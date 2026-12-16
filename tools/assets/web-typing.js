@@ -11,6 +11,30 @@ function webThread(node){
   return !WA&&clockContact()!=='当前会话'&&mark===JSON.stringify([location.href,''])?
     JSON.stringify([location.href,clockContact()]):mark;
 }
+// Match the same two key formats produced by stamp() and webThread().
+function webReminderRows(key){
+  let parts;
+  try{parts=JSON.parse(key);}catch{return [];}
+  if(!Array.isArray(parts))return [];
+  if(parts.length===3&&parts[0]===location.origin&&parts[1]==='thread'&&parts[2]){
+    const attrs=['data-thread-id','data-conversation-id','data-chat-id'];
+    const rows=new Set();
+    for(const el of document.querySelectorAll('[data-thread-id],[data-conversation-id],[data-chat-id]')){
+      if(!attrs.some(a=>el.getAttribute(a)===parts[2]))continue;
+      const row=el.closest('a[href],[role="row"],[role="listitem"],[role="option"]');
+      if(row&&!row.querySelector('[contenteditable="true"],textarea'))rows.add(row);
+    }
+    return [...rows];
+  }
+  if(parts.length!==2)return [];
+  const [href,title]=parts;
+  return [...document.querySelectorAll('a[href]')].filter(a=>{
+    if(a.href!==href||a.origin!==location.origin||a.hasAttribute('download')||a.target==='_blank')return false;
+    if(!title)return true;
+    const matches=n=>[n.title,n.getAttribute('aria-label'),n.textContent?.trim()].includes(title);
+    return matches(a)||[...a.querySelectorAll('span,strong,b,[title],[aria-label]')].some(matches);
+  });
+}
 function webPulse(key,on){
   if(WA){
     if(!key.startsWith('wa:'))return {ok:false};

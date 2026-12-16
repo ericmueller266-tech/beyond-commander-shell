@@ -47,6 +47,21 @@ test('web input hint preserves draft, refuses ambiguous threads and pauses for I
   assert.deepEqual(events,['input']);
 });
 
+test('reminder matches the saved link and title or exact thread id',()=>{
+  const origin='https://example.org',href=origin+'/thread/42';
+  const a={origin,href,title:'Alice',hasAttribute:()=>false,getAttribute:()=>null,querySelectorAll:()=>[]};
+  const row={querySelector:()=>null};
+  const el={getAttribute:k=>k==='data-chat-id'?'42':null,closest:()=>row};
+  const find=vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../tools/assets/web-typing.js'),'utf8')+';webReminderRows',{
+    location:{origin},document:{querySelectorAll:q=>q==='a[href]'?[a]:[el]}
+  });
+  assert.equal(find(JSON.stringify([href,'Alice']))[0],a);
+  assert.equal(find(JSON.stringify([href,'Bob'])).length,0);
+  assert.equal(find(JSON.stringify([origin,'thread','42']))[0],row);
+  assert.equal(find(JSON.stringify([origin,'thread','43'])).length,0);
+  assert.equal(find('bad').length,0);
+});
+
 function fixture(publish=true,extra={}){
   let now=100, key='one', interval, value='', message;
   class Node {
@@ -113,6 +128,20 @@ test('manual close and page hide stop publication, cached pages remain usable',a
   assert.deepEqual(f.alerts,[]);
 });
 
+test('returning from browser cache resumes pending reminder checks',async()=>{
+  const events=[];
+  const f=fixture(false,{expired:()=>events.push('due'),read:()=>events.push('read')});
+  await f.start(5);f.select('two');await f.tick(5100);
+  f.window.pagehide({persisted:true});f.window.pageshow({persisted:true});
+  await f.tick(500);assert.deepEqual(events,['due']);
+  f.select('one');await f.tick(500);assert.deepEqual(events,['due','read']);
+});
+test('confirmed send removes only the matching overdue reminder',async()=>{
+  const f=fixture(false,{expired:()=>{}});
+  await f.start(5);await f.tick(5100);
+  f.clock.sent('two');assert.equal(f.clock.target('abc'),'one');
+  f.clock.sent('one');assert.equal(f.clock.target('abc'),'');
+});
 test('one, two and five minutes or custom seconds',()=>{
   const f=fixture(false);f.trigger.click();
   assert.equal(f.preset.value,'60');

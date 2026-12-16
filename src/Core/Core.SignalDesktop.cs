@@ -17,6 +17,19 @@ internal static partial class Core
         public bool Background=background;
         public bool Quiet=background||autoStart;
         public void Select(long value){Epoch=value;Background=false;Quiet=false;}
+        int failedReads;
+        public async Task<JsonNode> ReadTargets(Func<Task<JsonNode>> read)
+        {
+            try{
+                var targets=await read();
+                failedReads=0;
+                return targets;
+            }catch(Exception e) when(e is HttpRequestException or OperationCanceledException or System.Text.Json.JsonException){
+                // A null result goes back through process and profile validation on the next iteration.
+                if(++failedReads<4)return null;
+                throw new Exception("Signal 窗口连续四次未响应。请等账号启动完成后重试。",e);
+            }
+        }
     }
     static readonly Dictionary<string,SdLaunchIntent> sdLaunches=new();
     static readonly HashSet<string> sdChanging=new();
@@ -56,7 +69,7 @@ internal static partial class Core
         sdCreating=true;
         try{
             var r=await SdState();
-            if(!File.Exists(J.Str(r,"signal")))throw new Exception("请先安装官方 Signal Desktop。");
+            if(!File.Exists(J.Str(r,"signal")))throw new Exception("未找到 Signal.exe。已安装的话，请先打开一次官方 Signal，再回来添加。");
             if(key.StartsWith("import:",StringComparison.Ordinal)){
                 // 导入：资料留在原文件夹；正开着的先由面板关掉一次，再由指挥舱带调试端口重新打开（不用重新登录）
                 r=await signalPanelCall("/api/desktop-import","POST",new {dataDir=key[7..],close=true});
@@ -255,7 +268,11 @@ internal static partial class Core
     }
     static async Task SdOpen(string key,bool background=false,bool autoStart=false)
     {
-        if(quitting||SdProfiles?[key]==null||sdChanging.Contains(key))return;
+        if(quitting||SdProfiles?[key]==null)return;
+        if(sdChanging.Contains(key)){
+            if(!background&&!autoStart)toast("此账号的桌面窗口正在切换，请稍后重试。","warn");
+            return;
+        }
         var open=tabs.FirstOrDefault(t=>t.key==key);
         bool manual=!background&&!autoStart;
         if(open!=null&&open.OwnsWindow){if(manual)select(open.id,true);return;}
@@ -274,7 +291,7 @@ internal static partial class Core
             JsonNode Find()=>J.Items(state["accounts"]).SingleOrDefault(a=>SdIdentity(a)==key);
             var row=Find()??throw new Exception("找不到原账号，未重新创建。请从加号重新选择。");
             var name=J.Str(row,"name");
-            if(!File.Exists(exe))throw new Exception("请先安装官方 Signal Desktop。");
+            if(!File.Exists(exe))throw new Exception("未找到 Signal.exe。请先打开一次官方 Signal，再点击账号重试。");
             // The web bridge is optional. Only the verified native owner can supply a window.
             bool reuse=J.IsTrue(row["running"]);
             bool requested=false;
@@ -300,7 +317,8 @@ internal static partial class Core
                 if(hwnd==0||W.IsHungAppWindow(hwnd))continue;
                 int port=SdPort(row);
                 if(port==0)continue;
-                var targets=await readLocal(port,"/json/list");
+                var targets=await intent.ReadTargets(()=>readLocal(port,"/json/list"));
+                if(targets==null)continue;
                 var target=J.Items(targets).SingleOrDefault(n=>J.Str(n,"type")=="page"&&SdUrl(J.Str(n,"url")));
                 if(target==null)continue;
                 if(!Uri.TryCreate(J.Str(target,"webSocketDebuggerUrl"),UriKind.Absolute,out var ws)||ws.Scheme!="ws"||ws.Host!="127.0.0.1"||ws.Port!=port||!ws.AbsolutePath.StartsWith("/devtools/page/"))break;

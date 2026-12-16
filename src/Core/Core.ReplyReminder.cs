@@ -25,10 +25,15 @@ internal static partial class Core
         {
             var old=open.FirstOrDefault(x=>x.Page==page && x.token==token);
             if(read){old?.Dispose();return;}
-            if(old!=null || open.Count>=20 || appLock?.Locked==true)return;
+            if(old!=null || open.Count>=20)return;
             var card=new ReplyCard(page,tab,token,name);
-            open.Add(card);Stack();card.Show();card.watch.Start();
-            try{card.icon.Visible=true;card.icon.ShowBalloonTip(10000,"回复时间到了",card.Text,ToolTipIcon.Info);}catch{}
+            open.Add(card);Stack();card.watch.Start();
+            if(appLock?.Locked!=true)card.Reveal();
+        }
+        void Reveal()
+        {
+            Show();
+            try{icon.Visible=true;icon.ShowBalloonTip(10000,"回复时间到了",Text,ToolTipIcon.Info);}catch{}
         }
         static void Stack()
         {
@@ -61,7 +66,7 @@ internal static partial class Core
                 if(!Live()){Dispose();return;}
                 bool locked=appLock?.Locked==true;
                 if(locked&&Visible){Hide();icon.Visible=false;}
-                else if(!locked&&!Visible)Show();
+                else if(!locked&&!Visible)Reveal();
             };
         }
         async Task OpenChat()

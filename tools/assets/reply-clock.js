@@ -130,6 +130,11 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
     editing='';clearInterval(interval);interval=0;panel.hidden=true;panel.style.display='none';
     trigger.setAttribute('aria-pressed','false');
   }
+  function onRestore(event){
+    if(!event.persisted||!pending.size||interval)return;
+    interval=setInterval(tick,500);
+    tick();
+  }
   function dispose(){
     for(const id of tasks.keys())finish(id);
     for(const token of pending.keys())clear(token);
@@ -137,9 +142,16 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
     panel.remove();trigger.removeEventListener('click',show);
     window.removeEventListener('input',onDraft,true);
     window.removeEventListener('pagehide',onHide);
+    window.removeEventListener('pageshow',onRestore);
   }
   trigger.addEventListener('click',show);
   window.addEventListener('input',onDraft,true);
   window.addEventListener('pagehide',onHide);
-  return {sent:id=>{finish(id);tick();},jump,target:token=>pending.get(token)?.key||'',dispose};
+  window.addEventListener('pageshow',onRestore);
+  function sent(id){
+    finish(id);
+    for(const [token,item] of pending)if(item.key===id)clear(token);
+    tick();
+  }
+  return {sent,jump,target:token=>pending.get(token)?.key||'',dispose};
 }

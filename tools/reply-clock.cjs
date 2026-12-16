@@ -62,7 +62,7 @@ module.exports=(directory,web)=>{
           returnTo:(key,name)=>{
             const nodes=nativeSignal?[...document.querySelectorAll('.module-conversation-list__item--contact-or-conversation[data-id]')].filter(n=>'signal:'+n.dataset.id===key):
               WA?[...document.querySelectorAll('#pane-side [role="row"] span[title]')].filter(n=>n.title===name):
-              [...document.querySelectorAll('a[href]')].filter(n=>JSON.stringify([n.href,''])===key);
+              webReminderRows(key);
             if(nodes.length!==1){if(!nativeSignal)notify('请在会话列表选择 '+name);return false;}
             if(nativeSignal){nodes[0].click();return true;}
             (nodes[0].closest('[role="row"]')||nodes[0]).click();return true;

@@ -124,6 +124,17 @@ internal static partial class Core
         if(!startup.Quiet||startup.Background)throw new Exception("Signal auto-start focus");
         startup.Select(5);
         if(startup.Quiet||startup.Epoch!=5)throw new Exception("Signal startup click lost");
+        JsonNode Probe(Exception error)=>startup.ReadTargets(()=>error==null?Task.FromResult<JsonNode>(new JsonArray()):Task.FromException<JsonNode>(error)).GetAwaiter().GetResult();
+        for(int cycle=0;cycle<2;cycle++){
+            if(Probe(new TaskCanceledException())!=null||Probe(new HttpRequestException())!=null||
+                Probe(new System.Text.Json.JsonException())!=null||Probe(null) is not JsonArray)
+                throw new Exception("Signal startup did not recover from transient failure");
+        }
+        for(int i=0;i<3;i++)Probe(new HttpRequestException());
+        try{Probe(new HttpRequestException());throw new Exception("Signal startup retries not bounded");}
+        catch(Exception e) when(e.InnerException is HttpRequestException){}
+        try{Probe(new InvalidDataException());throw new Exception("Signal invalid response accepted");}
+        catch(InvalidDataException){}
         Console.WriteLine("PASS Signal background launch selection");
         const string snapshot="""{"version":1,"revision":0,"items":[]}""";
         foreach(var response in new[]{snapshot,"{\"ok\":true,\"value\":"+snapshot+"}"})
