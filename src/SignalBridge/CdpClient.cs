@@ -79,10 +79,9 @@ internal sealed class CdpClient : IDisposable
     sealed class Pending
     {
         public TaskCompletionSource<JsonNode> Tcs;
-        public CancellationTokenSource Timer;
         public int? ContextId;
     }
-    sealed class ReadyWaiter { public TaskCompletionSource Tcs; public CancellationTokenSource Timer; }
+    sealed class ReadyWaiter { public TaskCompletionSource Tcs = new(TaskCreationOptions.RunContinuationsAsynchronously); }
 
     // 事件（EventEmitter 的 connected / context-changed / context-lost / binding / disconnected / reconnecting / recovery-exhausted）
     public event Action<JsonNode> Connected;
@@ -161,7 +160,7 @@ internal sealed class CdpClient : IDisposable
         }
         OnClose(old);
         try { old?.Abort(); old?.Dispose(); } catch { }
-        foreach (var w in waiters) { w.Timer.Dispose(); w.Tcs.TrySetException(new CdpException("CDP client closed")); }
+        foreach (var w in waiters) w.Tcs.TrySetException(new CdpException("CDP client closed"));
     }
 
     public void Dispose() => Close();
@@ -329,7 +328,6 @@ internal sealed class CdpClient : IDisposable
         if (method == "Runtime.bindingCalled") { Binding?.Invoke(m["params"]); return; }
         if (m["id"] is JsonValue idv && idv.TryGetValue(out long rid) && pending.TryRemove(rid, out var p))
         {
-            p.Timer.Dispose();
             if (m["error"] != null) p.Tcs.TrySetException(new CdpException("CDP error: " + m["error"].ToJsonString()));
             else p.Tcs.TrySetResult(m["result"]);
         }
@@ -432,7 +430,6 @@ internal sealed class CdpClient : IDisposable
             var e = kv.Value;
             if (e.ContextId == null || (contextId != null && e.ContextId != contextId)) continue;
             if (!pending.TryRemove(kv.Key, out _)) continue;
-            e.Timer.Dispose();
             e.Tcs.TrySetException(new CdpException("CDP execution context lost; operation result unknown"));
         }
     }
@@ -452,7 +449,6 @@ internal sealed class CdpClient : IDisposable
         foreach (var kv in pending)
         {
             if (!pending.TryRemove(kv.Key, out var e)) continue;
-            e.Timer.Dispose();
             e.Tcs.TrySetException(new CdpException("CDP connection closed"));
         }
         Disconnected?.Invoke();
@@ -476,49 +472,62 @@ internal sealed class CdpClient : IDisposable
         Reconnecting?.Invoke(err);
     }
 
-    public async Task<JsonNode> Send(string method, JsonObject parameters = null, int timeoutMs = 60000)
+    public async Task<JsonNode> Send(string method, JsonObject parameters = null, int timeoutMs = 60000, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         parameters ??= new JsonObject();
         ClientWebSocket socket;
         lock (gate) socket = ws;
         if (socket == null || socket.State != WebSocketState.Open) throw new CdpException("CDP not connected");
         long id = Interlocked.Increment(ref nextId);
         int? ctx = parameters["contextId"] is JsonValue c1 ? (int)c1 : parameters["executionContextId"] is JsonValue c2 ? (int)c2 : null;
-        var entry = new Pending { Tcs = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously), Timer = new CancellationTokenSource(timeoutMs), ContextId = ctx };
-        entry.Timer.Token.Register(() =>
-        {
-            if (pending.TryRemove(id, out _)) entry.Tcs.TrySetException(new CdpException("CDP command timed out: " + method + ". Its result is unknown; it was not retried."));
-        });
-        pending[id] = entry;
         byte[] bytes = Encoding.UTF8.GetBytes(new JsonObject { ["id"] = id, ["method"] = method, ["params"] = parameters }.ToJsonString());
-        await sendLock.WaitAsync();
-        try { await socket.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None); }
+        using var timer = new CancellationTokenSource(timeoutMs);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct, timer.Token);
+        var entry = new Pending { Tcs = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously), ContextId = ctx };
+        pending[id] = entry;
+        using var registration = deadline.Token.Register(() =>
+        {
+            if (!pending.TryRemove(id, out _)) return;
+            if (ct.IsCancellationRequested) entry.Tcs.TrySetCanceled(ct);
+            else entry.Tcs.TrySetException(new CdpException("CDP command timed out: " + method + ". Its result is unknown; it was not retried."));
+        });
+        try
+        {
+            await sendLock.WaitAsync(deadline.Token);
+            try
+            {
+                // Never cancel a frame mid-write on the shared socket or replay an uncertain command.
+                if (!deadline.IsCancellationRequested && pending.ContainsKey(id))
+                    await socket.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None);
+            }
+            finally { sendLock.Release(); }
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            // The registration completes the pending task with the correct reason.
+        }
         catch (Exception e)
         {
-            pending.TryRemove(id, out _); entry.Timer.Dispose();
-            entry.Tcs.TrySetException(e);
+            if (pending.TryRemove(id, out _)) entry.Tcs.TrySetException(e);
         }
-        finally { sendLock.Release(); }
         return await entry.Tcs.Task;
     }
 
     // 等到隔离上下文可用（或超时）
-    public Task WhenReady(int timeoutMs = 15000)
+    public async Task WhenReady(int timeoutMs = 15000, CancellationToken ct = default)
     {
+        ReadyWaiter w;
         lock (gate)
         {
-            if (closing) return Task.FromException(new CdpException("CDP client closed"));
-            if (connected && isolatedContextId != null) return Task.CompletedTask;
-            var w = new ReadyWaiter { Tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), Timer = new CancellationTokenSource(timeoutMs) };
-            w.Timer.Token.Register(() =>
-            {
-                bool removed;
-                lock (gate) removed = readyWaiters.Remove(w);
-                if (removed) w.Tcs.TrySetException(new CdpException("Timed out waiting for Signal CDP connection"));
-            });
+            if (closing) throw new CdpException("CDP client closed");
+            if (connected && isolatedContextId != null) return;
+            w = new ReadyWaiter();
             readyWaiters.Add(w);
-            return w.Tcs.Task;
         }
+        try { await w.Tcs.Task.WaitAsync(TimeSpan.FromMilliseconds(timeoutMs), ct); }
+        catch (TimeoutException) { throw new CdpException("Timed out waiting for Signal CDP connection"); }
+        finally { lock (gate) readyWaiters.Remove(w); }
     }
 
     void FlushReady()
@@ -529,13 +538,14 @@ internal sealed class CdpClient : IDisposable
             if (!(connected && isolatedContextId != null)) return;
             list = readyWaiters.ToList(); readyWaiters.Clear();
         }
-        foreach (var w in list) { w.Timer.Dispose(); w.Tcs.TrySetResult(); }
+        foreach (var w in list) w.Tcs.TrySetResult();
     }
 
     // 在 Signal 的隔离上下文里执行表达式
-    public async Task<JsonNode> Evaluate(string expression, bool awaitPromise = true, bool returnByValue = true, bool retryOnContextLoss = false, int timeoutMs = 60000)
+    public async Task<JsonNode> Evaluate(string expression, bool awaitPromise = true, bool returnByValue = true, bool retryOnContextLoss = false, int timeoutMs = 60000, CancellationToken ct = default)
     {
-        await WhenReady();
+        ct.ThrowIfCancellationRequested();
+        await WhenReady(ct: ct);
         int? ctx;
         lock (gate) ctx = isolatedContextId;
         JsonObject Params(int? context) => new()
@@ -544,12 +554,12 @@ internal sealed class CdpClient : IDisposable
             ["awaitPromise"] = awaitPromise, ["userGesture"] = true,
         };
         JsonNode result;
-        try { result = await Send("Runtime.evaluate", Params(ctx), timeoutMs); }
+        try { result = await Send("Runtime.evaluate", Params(ctx), timeoutMs, ct); }
         catch (Exception e) when (retryOnContextLoss && Regex.IsMatch(e.Message, "context", RegexOptions.IgnoreCase))
         {
-            await WhenReady();
+            await WhenReady(ct: ct);
             lock (gate) ctx = isolatedContextId;
-            result = await Send("Runtime.evaluate", Params(ctx), timeoutMs);
+            result = await Send("Runtime.evaluate", Params(ctx), timeoutMs, ct);
         }
         if (result?["exceptionDetails"] is JsonNode ex)
             throw new CdpException("Signal eval threw: " + ((string)ex["exception"]?["description"] ?? (string)ex["text"] ?? "unknown error"));

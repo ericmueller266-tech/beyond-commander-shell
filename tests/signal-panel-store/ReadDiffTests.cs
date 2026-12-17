@@ -135,6 +135,21 @@ static partial class BridgeDiffTests
         Post(c+"messages/m/delete","{");
         Post("link-preview/warm","""{"text":"link"}""");
         Post("link-preview/warm","{}");
+        Add("link-device", """{"stage":"ready"}""", state:"connecting");
+        Add("link-device", """{"stage":"ready"}""");
+        Add("link-device", state:"recovery-required");
+        Post("link-device", """{"index":0,"label":"Confirm","values":[]}""", data:"""{"stage":"waiting"}""");
+        Post("link-device", """{"index":12,"label":"Confirm","values":[]}""");
+        Post("link-device", "{");
+        Add("translation-models?provider=venice", """{"data":[{"id":"z"},{"id":"a","model_spec":{"name":""}},{"id":"hidden","offline":true}]}""");
+        Add("translation-models?provider=venice", """{"data":[]}""");
+        Add("translation-models?provider=venice&extra=true");
+        Post("translation-models?provider=venice");
+        foreach (var (route,limit) in new[] { (c+"send",48<<20), (c+"messages/m/edit",1<<20), ("review-single-chinese",65536) })
+        {
+            Post(route);
+            tests[tests.Count-1]["size"] = limit+1;
+        }
         var expected = RunNode(node, Path.Combine(Path.GetDirectoryName(driver),"read-driver.mjs"),src,tests,
             Path.Combine(temp,"node-reads"),temp);
         Check(expected.Count == tests.Count, "read API: Node returned every response");
@@ -151,9 +166,26 @@ static partial class BridgeDiffTests
             var api = new BridgeReadApi(reader,9301,contacts,notes,()=>new JsonObject { ["local"]=true },null,"test","start",()=>null);
             var write = new BridgeWriteApi(reader,notes,()=>reader.Calls.Add(new JsonArray("changed")));
             var uri = new Uri("http://127.0.0.1"+(string)t["path"]);
-            using var stream = new MemoryStream(JsCompat.Utf8.GetBytes((string)t["raw"] ?? ""));
+            using var stream = new MemoryStream(t["size"] != null ? new byte[(int)t["size"]] : JsCompat.Utf8.GetBytes((string)t["raw"] ?? ""));
             var send = new BridgeSendApi(reader,_=>{});
-            var reply = (string)t["method"] == "POST" ? await write.Post(uri,(bool)t["lan"],stream,default)
+            var method = (string)t["method"] ?? "GET";
+            BridgeReply reply;
+            if (uri.AbsolutePath == "/api/link-device")
+            {
+                var link = new BridgeLink(() => (string)t["state"] == "recovery-required", () => true,
+                    () => ((string)t["state"] ?? "ready") == "ready", (_, _) =>
+                    {
+                        reader.Calls.Add(new JsonArray("evaluate"));
+                        return Task.FromResult(t["data"]?.DeepClone());
+                    });
+                reply = await link.Handle(method,stream,default);
+            }
+            else if (uri.AbsolutePath == "/api/translation-models")
+            {
+                using var mock = new HttpClient(new ModelTests { body = t["data"]?.ToJsonString() ?? "null" });
+                reply = await BridgeModels.Handle(uri,method,default,mock);
+            }
+            else reply = method == "POST" ? await write.Post(uri,(bool)t["lan"],stream,default)
                 ?? await send.Post(uri,(bool)t["lan"],stream,default)
                 : await api.Get(uri,(bool)t["lan"],(string)t["profile"]);
             using var http = reply.ToHttp();

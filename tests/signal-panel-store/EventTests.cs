@@ -54,5 +54,20 @@ internal static class EventTests
            data.Split("event: signal\n").Length!=6 || !data.Contains("模拟0") || data.IndexOf("模拟4") < data.IndexOf("模拟0"))
             throw new Exception("SSE delivery, ordering or cleanup failed");
         Console.WriteLine("PASS SSE: slow client isolated, active client receives heartbeat and ordered events, disposal unregisters");
+        for (int i = 0; i < 30; i++)
+        {
+            using var hub = new BridgeEvents(bridge, 256);
+            using var response = hub.Response();
+            var copy = response.Content.CopyToAsync(sink, cts.Token);
+            hub.Signal(new JsonObject { ["text"] = new string('x', 300) });
+            if (hub.Count != 0) throw new Exception("overflowed subscriber still registered");
+            using var next = hub.Response();
+            var stream = next.Content.CopyToAsync(sink, cts.Token);
+            await Task.WhenAll(Task.Run(() => { for (int j=0;j<100;j++) hub.Signal(new JsonObject()); }),
+                Task.Run(hub.Dispose), Task.Run(next.Dispose), Task.Run(response.Dispose));
+            await Task.WhenAll(Ended(copy), Ended(stream));
+            if (hub.Count != 0) throw new Exception("subscriber left after concurrent close");
+        }
+        Console.WriteLine("PASS SSE: immediate overflow removal and concurrent shutdown");
     }
 }

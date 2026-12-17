@@ -37,7 +37,7 @@ internal sealed class BridgeLocalApi : IDisposable
         followup=new BridgeFollowup(bridge,cdpPort,contacts,events.Signal);
         libraries=new BridgeLibraries(contacts);
         link = new BridgeLink(() => bridge.RecoveryPaused, () => bridge.Cdp.IsConnected, () => bridge.Status == "ready",
-            expression => bridge.Cdp.Evaluate(expression, retryOnContextLoss: false, timeoutMs: 5000));
+            (expression, ct) => bridge.Cdp.Evaluate(expression, retryOnContextLoss: false, timeoutMs: 5000, ct: ct));
         send=new BridgeSendApi(bridge,RecordSend);
         bridge.StatusChanged+=OnStatus;
     }
@@ -74,6 +74,7 @@ internal sealed class BridgeLocalApi : IDisposable
 
     internal bool Allowed(IPAddress remote, string host, string origin, string site)
     {
+        if (remote?.IsIPv4MappedToIPv6 == true) remote = remote.MapToIPv4();
         if (remote == null || !IPAddress.IsLoopback(remote)) return false;
         string authority = host?.ToLowerInvariant();
         if (authority != "127.0.0.1:" + port && authority != "localhost:" + port) return false;

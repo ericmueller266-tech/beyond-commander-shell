@@ -21,7 +21,8 @@ internal sealed class BridgeLibraries(ContactStore contacts, HttpClient panel = 
         if (path is not ("/api/commander-replies" or "/api/translation-library")) return null;
         bool replies=path=="/api/commander-replies";
         if (lan || !(peer.Equals(IPAddress.Loopback) || peer.Equals(IPAddress.IPv6Loopback) || peer.Equals(IPAddress.Loopback.MapToIPv6())) ||
-            (replies && contentType?.StartsWith("application/json",StringComparison.Ordinal)!=true))
+            (replies && (!System.Net.Http.Headers.MediaTypeHeaderValue.TryParse(contentType, out var mime) ||
+                         !string.Equals(mime.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))))
             return Error(403,replies ? "仅本机可使用共享回复" : "统一通道库仅在账号所在电脑使用");
         try
         {

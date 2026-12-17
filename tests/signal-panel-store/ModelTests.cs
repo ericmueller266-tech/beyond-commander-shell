@@ -3,7 +3,7 @@ using BeyondShell.SignalBridge;
 internal sealed class ModelTests : HttpMessageHandler
 {
     int calls;
-    string body;
+    internal string body;
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req, CancellationToken ct)
     {
         calls++;
@@ -28,6 +28,8 @@ internal sealed class ModelTests : HttpMessageHandler
         if (res.Status != 200 || res.Body["models"].AsArray().Count != 2 ||
             res.Body["models"][0]["name"].ToString() != "Model A" || res.Body["models"][1]["id"].ToString() != "z")
             throw new Exception("catalog filtering");
+        mock.body = """{"data":[{"id":"empty","model_spec":{"name":""}}]}""";
+        if ((string)(await Get()).Body["models"][0]["name"] != "") throw new Exception("empty model name changed");
         foreach (string bad in new[] { "invalid", """{"data":[]}""", new string(' ', 2097152) + mock.body })
         {
             mock.body = bad;

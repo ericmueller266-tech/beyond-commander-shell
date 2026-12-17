@@ -15,6 +15,8 @@ const {normalizeContactAction} = await load('public/contact-actions.js');
 const {chineseProblem} = await load('public/han-guard.js');
 const {voiceMetadata} = await load('public/voice-format.js');
 const {findYouTubeUrl} = await load('src/youtube.js');
+const {linkDevice,validateLinkAction} = await load('src/link-device.js');
+const {parseVeniceCatalog} = await load('public/venice.js');
 const source = fs.readFileSync(path.join(src,'src/server.js'),'utf8');
 function block(start, end) {
   const i = source.indexOf(start), j = source.indexOf(end,i+start.length);
@@ -22,6 +24,9 @@ function block(start, end) {
   return source.slice(i,j);
 }
 const routes = [
+  block("if (pathname === '/api/link-device'", "if (pathname === '/' &&"),
+  block("if (pathname === '/api/translation-models'", "if (pathname === '/api/local-info'"),
+  block("if (pathname === '/api/review-single-chinese'", "if(pathname==='/api/reconnect'"),
   block("if(pathname==='/api/reconnect'",'// Sharing administration'),
   block("if (pathname === '/api/conversations/new'", "if (pathname === '/api/conversations' &&"),
   block('const actionMatch', 'const nicknameMatch'),
@@ -41,12 +46,12 @@ fs.writeFileSync(path.join(root,'contacts/account-id'),'fixture');
 notesStore.set('a/b','x'.repeat(90)+' FindMe');
 const LAN_AUTH = Symbol();
 const handler = Function('deps', 'const {LAN_AUTH,contactStore,notesStore,notePreview,readDiagnostic,readDiagnosticLabel,normalizeContactInput,normalizeNickname,normalizeContactAction,chineseProblem,voiceMetadata,findYouTubeUrl}=deps;'+
-  'const singleReviews={take:()=>false},recordSendResult=()=>{};'+
+  'const singleReviews={take:()=>false},recordSendResult=()=>{},manualHealthy=()=>true;'+
   block('const SEND_BODY_MAX','// In-flight fetches')+
   'const CDP_PORT=9301, BUILD="test", SERVER_STARTED_AT="start", lan={view:()=>({local:true})}; let lastSend=null,lastRead=null;'+
   block('function sendJson(', '// ---- avatar byte cache')+
   block('function bridgeError(', 'const handler = async')+
-  'return async (req,res,url,bridge,broadcast)=>{const pathname=url.pathname;try{\n'+routes+'\n}catch(e){bridgeError(res,e)}}')(
+  'return async (req,res,url,bridge,broadcast,linkDevice,validateLinkAction,fetchVeniceCatalog)=>{const pathname=url.pathname;try{\n'+routes+'\n}catch(e){bridgeError(res,e)}}')(
   {LAN_AUTH,contactStore,notesStore,notePreview,readDiagnostic,readDiagnosticLabel,normalizeContactInput,normalizeNickname,normalizeContactAction,chineseProblem,voiceMetadata,findYouTubeUrl});
 const results=[];
 for(const test of JSON.parse(fs.readFileSync(ops,'utf8'))){
@@ -66,9 +71,11 @@ for(const test of JSON.parse(fs.readFileSync(ops,'utf8'))){
   const res={setHeader(k,v){if(k==='X-Commander-Profile')result.profile=v;},
     writeHead(status,h){result.status=status;result.cache=h['cache-control'];result.bytes=h['content-length'];},
     end(b){result.body=JSON.parse(b);}};
-  const req=Object.assign(Readable.from([Buffer.from(test.raw||'')]),{
+  const req=Object.assign(Readable.from([test.size ? Buffer.alloc(test.size) : Buffer.from(test.raw||'')]),{
     method:test.method||'GET',[LAN_AUTH]:test.lan,headers:{'x-commander-profile':test.profile}});
-  await handler(req,res,new URL(test.path,'http://127.0.0.1'),bridge,()=>calls.push(['changed']));
+  bridge.cdp.evaluate=async ()=>{calls.push(['evaluate']);return test.data;};
+  await handler(req,res,new URL(test.path,'http://127.0.0.1'),bridge,()=>calls.push(['changed']),
+    linkDevice,validateLinkAction,async()=>parseVeniceCatalog(200,JSON.stringify(test.data)));
   if(!result.status)throw Error('unhandled '+test.path);
   if(result.body.lastRead)result.body.lastRead.at='<time>';
   results.push(result);

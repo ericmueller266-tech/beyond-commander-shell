@@ -38,6 +38,7 @@ internal static class LibraryTests
             return await api.Post(replies ? "/api/commander-replies" : "/api/translation-library",IPAddress.Loopback,lan,mime,input,ct);
         }
         if ((await Post(true,true)).Status!=403 || (await Post(true,false,"text/plain")).Status!=403 ||
+            (await Post(true,false,"application/jsonx")).Status!=403 ||
             (await Post(false,true)).Status!=403 || panel.Received!=0 || pipe.IsConnected) throw new Exception("local-only gate");
         if ((await Post(false)).Status!=200 || panel.Received!=1) throw new Exception("local panel request mismatch");
         panel.Body="<html>";
@@ -48,7 +49,7 @@ internal static class LibraryTests
         if (conflict.Status!=409 || (string)conflict.Body["error"]!="版本冲突") throw new Exception("panel conflict lost");
         Console.WriteLine("PASS library: local-only, request headers, invalid response and conflicts");
         var connected=pipe.WaitForConnectionAsync(ct);
-        var pending=Post(true);
+        var pending=Post(true,false," Application/JSON; charset=utf-8");
         await connected;
         byte[] prefix=new byte[4];
         await pipe.ReadExactlyAsync(prefix,ct);

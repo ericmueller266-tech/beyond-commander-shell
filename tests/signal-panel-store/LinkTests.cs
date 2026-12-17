@@ -10,7 +10,7 @@ internal static class LinkTests
         int calls = 0;
         var pending = new TaskCompletionSource<JsonNode>(TaskCreationOptions.RunContinuationsAsynchronously);
         string script = null;
-        var link = new BridgeLink(() => paused, () => connected, () => ready, expression =>
+        var link = new BridgeLink(() => paused, () => connected, () => ready, (expression, ct) =>
         {
             script = expression;
             calls++;
@@ -50,6 +50,13 @@ internal static class LinkTests
         connected = false;
         pending.SetResult(new JsonObject { ["stage"] = "qr" });
         Stage(await old, "connecting");
+        connected = true;
+        foreach (var msg in new[]{"CDP connection closed","CDP execution context lost; operation result unknown"})
+        {
+            pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            pending.SetException(new CdpException(msg));
+            Stage(await Post(valid), "connecting");
+        }
         Console.WriteLine("PASS installer validation, recovery, duplicate submit and disconnect");
     }
 }

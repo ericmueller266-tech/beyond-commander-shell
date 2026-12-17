@@ -18,6 +18,8 @@ static class CdpTests
         readonly SemaphoreSlim sendLock = new(1, 1);
         public List<JsonObject> ReplayContexts = new();
         public readonly List<int> EvaluatedIn = new();
+        public volatile string InstallerError;
+        public readonly SemaphoreSlim InstallerSeen = new(0);
         // 哪些环境里“有 Signal 的数据”（回答 CdpClient.SignalProbe）
         public readonly HashSet<int> SignalData = new();
         public int Probes;
@@ -118,6 +120,22 @@ static class CdpTests
                         else
                         {
                             lock (EvaluatedIn) EvaluatedIn.Add(ctxId);
+                            if (((string)msg["params"]?["expression"])?.StartsWith("(function nativeLinkView(") == true)
+                            {
+                                var error = InstallerError;
+                                InstallerSeen.Release();
+                                if (error == "timeout") continue;
+                                if (error == "context")
+                                {
+                                    await Push(new JsonObject { ["id"] = id, ["error"] = new JsonObject { ["message"] = "Cannot find context with specified id" } });
+                                    continue;
+                                }
+                                result = error == null ? JsonNode.Parse("""{"result":{"value":{"stage":"waiting"}}}""")
+                                    : new JsonObject { ["exceptionDetails"] = new JsonObject { ["exception"] =
+                                        new JsonObject { ["description"] = "Error: " + error + "\n    at secret-stack" } } };
+                                await Push(new JsonObject { ["id"] = id, ["result"] = result });
+                                continue;
+                            }
                             result = new JsonObject { ["result"] = new JsonObject { ["type"] = "number", ["value"] = ctxId } };
                             if ((string)msg["params"]?["expression"] == "window.__sb.ping()")
                                 result = JsonNode.Parse("""{"result":{"type":"object","value":{"me":{"id":"fixture"},"conversationCount":3}}}""").AsObject();
@@ -450,6 +468,8 @@ static class CdpTests
         using var api = new BridgeLocalApi(port,bridge,Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")),
             null,"test",()=>new JsonObject());
         var host = "127.0.0.1:"+port;
+        check(api.Allowed(IPAddress.Loopback.MapToIPv6(),host,null,null) &&
+              !api.Allowed(IPAddress.Parse("192.0.2.1").MapToIPv6(),host,null,null), "bridge: mapped loopback only");
         check(!api.Allowed(IPAddress.Parse("192.0.2.1"),host,null,null) &&
               !api.Allowed(IPAddress.Loopback,"other.invalid:"+port,null,null) &&
               !api.Allowed(IPAddress.Loopback,host,"http://localhost:"+port,null) &&
@@ -462,6 +482,38 @@ static class CdpTests
         using var rejected = await api.Dispatch(IPAddress.Loopback,"POST","/api/reconnect",host,"null",null,null,Stream.Null,ct);
         check((int)rejected.StatusCode == 403, "bridge: reject cross-origin writes before dispatch");
         await bridge.Start().WaitAsync(ct);
+        async Task<JsonNode> Submit(int status, CancellationToken token)
+        {
+            using var body = new MemoryStream("""{"index":0,"label":"Confirm","values":[]}"""u8.ToArray());
+            using var reply = await api.Dispatch(IPAddress.Loopback,"POST","/api/link-device",host,null,null,null,body,token);
+            var json = await reply.Content.ReadAsStringAsync(token);
+            if ((int)reply.StatusCode != status || json.Contains("secret-stack") || json.Contains("private-data"))
+                throw new Exception("unexpected installer response or leaked details");
+            return JsonNode.Parse(json);
+        }
+        foreach (string error in new[]{"登录页面已变化，请重新选择","登录表单已变化，请重试","private-data"})
+        {
+            page.InstallerError = error;
+            var installer = await Submit(500,ct);
+            check((string)installer["message"] == (error == "private-data" ? "操作未完成，请检查桌面端状态。" : error),
+                "bridge: installer error allowlist " + error);
+        }
+        page.InstallerError = "context";
+        check((string)(await Submit(200,ct))["stage"] == "connecting","bridge: context lost during installer submit");
+        page.InstallerError = "timeout";
+        check((string)(await Submit(503,ct))["error"] == "signal-unreachable","bridge: installer command deadline");
+        while (page.InstallerSeen.Wait(0)) { }
+        using (var cancel = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            var inFlight = Submit(200,cancel.Token);
+            await page.InstallerSeen.WaitAsync(ct);
+            cancel.Cancel();
+            try { await inFlight.WaitAsync(TimeSpan.FromSeconds(2)); throw new Exception("installer ignored cancellation"); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+        }
+        page.InstallerError = null;
+        check((string)(await Submit(200,ct))["stage"] == "waiting" && page.InstallerSeen.CurrentCount == 1,
+            "bridge: cancellation releases submit gate without automatic replay");
 
         // One synthetic HTTP connection. No production listener or real account.
         using var http = new HttpClient(new HttpClientHandler { UseProxy=false });

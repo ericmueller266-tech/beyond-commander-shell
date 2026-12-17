@@ -33,7 +33,7 @@ internal sealed class BridgeEvents : IDisposable
     {
         lock (gate)
         {
-            foreach (var client in subscribers) client.Enqueue(frame);
+            subscribers.RemoveWhere(client => !client.Enqueue(frame));
         }
     }
 
@@ -62,7 +62,8 @@ internal sealed class BridgeEvents : IDisposable
     sealed class EventContent : HttpContent
     {
         readonly BridgeEvents hub;
-        readonly CancellationTokenSource close = new();
+        readonly object lifetime = new();
+        CancellationTokenSource close = new();
         public EventContent(BridgeEvents hub)
         {
             this.hub = hub;
@@ -73,30 +74,44 @@ internal sealed class BridgeEvents : IDisposable
             SerializeToStreamAsync(stream, context, CancellationToken.None);
         protected override async Task SerializeToStreamAsync(Stream stream, TransportContext context, CancellationToken ct)
         {
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct,close.Token);
-            await hub.StreamTo(stream,linked.Token);
+            CancellationTokenSource linked;
+            lock (lifetime)
+            {
+                if (close == null) return;
+                linked = CancellationTokenSource.CreateLinkedTokenSource(ct, close.Token);
+            }
+            using (linked) await hub.StreamTo(stream, linked.Token);
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) close.Cancel();
+            if (disposing)
+            {
+                CancellationTokenSource source;
+                lock (lifetime) { source = close; close = null; }
+                using (source) source?.Cancel();
+            }
             base.Dispose(disposing);
         }
     }
 
-    sealed class Subscriber(int max, CancellationToken token) : IDisposable
+    sealed class Subscriber(int max, CancellationToken token) : IAsyncDisposable
     {
         readonly CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(token);
         readonly Channel<byte[]> frames = Channel.CreateUnbounded<byte[]>(new() { SingleReader = true });
         long pending;
+        // Stop and removal are serialized by the hub gate. Await callbacks outside it.
+        Task cancellation;
         public void Stop()
         {
+            if (cancellation != null) return;
+            cancellation = stop.CancelAsync();
             frames.Writer.TryComplete();
-            _ = stop.CancelAsync();
         }
-        public void Enqueue(byte[] frame)
+        public bool Enqueue(byte[] frame)
         {
-            if (Interlocked.Add(ref pending,frame.Length) > max) Stop();
-            else frames.Writer.TryWrite(frame);
+            if (Interlocked.Add(ref pending,frame.Length) <= max && frames.Writer.TryWrite(frame)) return true;
+            Stop();
+            return false;
         }
         public async Task Copy(Stream target)
         {
@@ -109,23 +124,28 @@ internal sealed class BridgeEvents : IDisposable
                 Interlocked.Add(ref pending,-frame.Length);
             }
         }
-        public void Dispose() => stop.Dispose();
+        public async ValueTask DisposeAsync()
+        {
+            try { if (cancellation != null) await cancellation; }
+            finally { stop.Dispose(); }
+        }
     }
 
     async Task StreamTo(Stream target, CancellationToken ct)
     {
-        using var client = new Subscriber(bufferLimit,ct);
+        await using var client = new Subscriber(bufferLimit,ct);
         lock (gate)
         {
             if (closed) return;
-            client.Enqueue("retry: 2000\n\n"u8.ToArray());
-            client.Enqueue(Frame("status",Snapshot(bridge.Status)));
+            if (!client.Enqueue("retry: 2000\n\n"u8.ToArray()) ||
+                !client.Enqueue(Frame("status",Snapshot(bridge.Status)))) return;
             subscribers.Add(client);
         }
         using var timer = new System.Threading.Timer(_ =>
         {
             lock (gate)
-                if (subscribers.Contains(client)) client.Enqueue(Frame("health",Snapshot(bridge.Status)));
+                if (subscribers.Contains(client) && !client.Enqueue(Frame("health",Snapshot(bridge.Status))))
+                    subscribers.Remove(client);
         },null,heartbeat,heartbeat);
         try { await client.Copy(target); }
         finally { lock (gate) subscribers.Remove(client); }
