@@ -1,0 +1,564 @@
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace BeyondShell.SignalPanel;
+
+// Signal 账号面板第 3 步（下半）：启动 / 停止账号、启动队列、更新网页桥、面板设置里的 GIF 密钥和“开机启动账号”。
+// 照 build-523 SignalPanel.ps1 的 Start-One、Stop-One、Stop-BridgeProcess、Wait-ExistingSignal、Start-OfficialClient、
+// Install-BridgeZip、Resolve-Bridge、Get-Settings、Save-AutoStartAccounts、Get-GiphyKey、Save-GiphyKey、
+// Update-StartPending、Cancel-QueuedStart、Pump-StartQueue 搬。
+//
+// 和 PowerShell 版不同的地方（有意的）：
+// - 启动账号不再每次另开一个 powershell.exe 当“工人”，而是面板里的后台任务；取消时等它收拾完再停进程
+// - 网页桥进程的启动时间按微秒取整后记进 runtime.json（PowerShell 版从 WMI 读，本来就只有微秒），两个版本互相认得
+internal sealed class AccountRunner
+{
+    readonly PanelStore store;
+    readonly PanelPlaces places;
+    public readonly NodeLocator Nodes;
+    public readonly BridgeStatusReader Status = new();
+    public Func<string> FindSignal;                 // 测试时换掉
+    public int SignalReadySeconds = 50, BridgeReadySeconds = 40, ExistingSignalSeconds = 50;
+    public string BridgeError = "";
+
+    public AccountRunner(PanelStore store, PanelPlaces places)
+    {
+        this.store = store;
+        this.places = places;
+        Nodes = new NodeLocator(places);
+        FindSignal = () => SignalLocator.Find(places);
+    }
+
+    static string S(JsonNode n) => PanelStore.Str(n);
+    static int I(JsonNode n)
+    {
+        string s = S(n).Trim();
+        if (int.TryParse(s, out int i)) return i;
+        if (double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double d)) return (int)Math.Round(d, MidpointRounding.ToEven);
+        return 0;
+    }
+    static bool Truthy(JsonNode n) => n is JsonValue v && ((v.TryGetValue(out bool b) && b) || (v.TryGetValue(out double d) && d != 0) || (v.TryGetValue(out string s) && s != ""));
+
+    public JsonObject FindAccount(string name) =>
+        store.GetAccounts().OfType<JsonObject>().FirstOrDefault(a => string.Equals(S(a["name"]), name, StringComparison.OrdinalIgnoreCase));
+
+    // ---------------- 设置 ----------------
+
+    public JsonObject GetSettings()
+    {
+        try { return File.Exists(store.SettingsPath) ? JsonNode.Parse(File.ReadAllText(store.SettingsPath, Encoding.UTF8)) as JsonObject : null; }
+        catch { return null; }
+    }
+
+    static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    public void SaveAutoStartAccounts(bool enabled)
+    {
+        // 设置文件读不懂时宁可报错，也不覆盖掉别的设置
+        var obj = new JsonObject();
+        if (File.Exists(store.SettingsPath))
+        {
+            JsonNode parsed;
+            try { parsed = JsonNode.Parse(File.ReadAllText(store.SettingsPath, Encoding.UTF8)); } catch { parsed = null; }
+            obj = parsed as JsonObject ?? throw new PanelStoreException("面板设置文件无效，未覆盖原设置");
+        }
+        obj["autoStartAccounts"] = enabled;
+        PanelStore.WriteAtomicText(store.SettingsPath, obj.ToJsonString(Indented));
+    }
+
+    static readonly Regex GiphyLine = new(@"^\s*(?:export\s+)?GIPHY_API_KEY\s*=\s*[""']?([^""']*)[""']?\s*$", RegexOptions.IgnoreCase);
+    static readonly Regex GiphyAny = new(@"^\s*(?:export\s+)?GIPHY_API_KEY\s*=", RegexOptions.IgnoreCase);
+
+    public string GetGiphyKey()
+    {
+        // 聊天页的 GIF 选择器把密钥存进网页桥的 .env，以那份为准
+        string envFile = Path.Combine(store.Work, ".env");
+        if (File.Exists(envFile))
+            foreach (string line in File.ReadAllLines(envFile, Encoding.UTF8))
+            {
+                var m = GiphyLine.Match(line);
+                if (m.Success) return m.Groups[1].Value.Trim();
+            }
+        var s = GetSettings();
+        return s?["giphyKey"] == null ? "" : S(s["giphyKey"]).Trim();
+    }
+
+    public void SaveGiphyKey(string key)
+    {
+        key = (key ?? "").Trim();
+        if (key.Contains('\r') || key.Contains('\n')) throw new PanelStoreException("GIF 密钥不能包含换行");
+        var obj = GetSettings() ?? new JsonObject();
+        obj["giphyKey"] = key;
+        PanelStore.WriteAtomicText(store.SettingsPath, obj.ToJsonString(Indented));
+        string envFile = Path.Combine(store.Work, ".env");
+        if (Directory.Exists(store.Work))
+        {
+            var lines = File.Exists(envFile) ? File.ReadAllLines(envFile, Encoding.UTF8).Where(l => !GiphyAny.IsMatch(l)).ToList() : new List<string>();
+            lines.Add("GIPHY_API_KEY=" + key);
+            PanelStore.WriteAtomicText(envFile, string.Join("\n", lines) + "\n");
+        }
+    }
+
+    // ---------------- 进程 ----------------
+
+    // 进程启动时间（UTC 刻度，按微秒取整：和 WMI 的 CreationDate 精度一样）
+    public static long StartTicks(int pid)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            long t = p.StartTime.ToUniversalTime().Ticks;
+            return t - t % 10;
+        }
+        catch { return 0; }
+    }
+
+    public static void StopPidQuiet(int pid)
+    {
+        if (pid <= 0) return;
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            p.Kill();
+            p.WaitForExit(2000);
+        }
+        catch { }
+    }
+
+    static string ExeName(int pid)
+    {
+        try { return Path.GetFileName(W.ProcessImage((uint)pid)); } catch { return ""; }
+    }
+
+    // 只停这个面板启动的那个网页桥：进程名、命令行、启动时间都对上才停（PID 可能已经被别的程序重用）
+    public void StopBridgeProcess(JsonObject row)
+    {
+        int pid = I(row["bridgePid"]);
+        if (pid <= 0) return;
+        if (!string.Equals(ExeName(pid), "node.exe", StringComparison.OrdinalIgnoreCase)) return;
+        string cmd = W.CommandLineOf((uint)pid) ?? "";
+        if (!Regex.IsMatch(cmd, @"server\.js", RegexOptions.IgnoreCase)) return;
+        if (row.ContainsKey("bridgeStartedUtc"))
+        {
+            if (!long.TryParse(S(row["bridgeStartedUtc"]), out long stored)) return;
+            long now = StartTicks(pid);
+            if (now == 0 || now != stored - stored % 10) return;
+        }
+        else
+        {
+            // 旧记录没有启动时间：只认正在监听这个账号网页端口的进程
+            var account = FindAccount(S(row["name"]));
+            if (account == null) return;
+            if (!PanelNet.ListenerPids(I(account["webPort"])).Contains(pid)) return;
+        }
+        StopPidQuiet(pid);
+    }
+
+    public void StopBridgeNodes()
+    {
+        foreach (var row in store.GetRuntime().OfType<JsonObject>()) StopBridgeProcess(row);
+    }
+
+    public bool SignalRunningOn(string dataDir) =>
+        !string.IsNullOrEmpty(dataDir) && SignalProcessMatch.List("Signal.exe").Any(r => SignalProcessMatch.IsAccountProcess("Signal.exe", r.CommandLine, dataDir));
+
+    // 停一个账号：网页桥 + 这个账号目录上的所有 Signal 进程，再清掉运行记录
+    public void StopOne(string name, bool cancelQueued = true)
+    {
+        if (cancelQueued) Queue?.Cancel(name);
+        var account = FindAccount(name);
+        foreach (var row in store.GetRuntime().OfType<JsonObject>().Where(r => string.Equals(S(r["name"]), name, StringComparison.OrdinalIgnoreCase)).ToList())
+            StopBridgeProcess(row);
+        // 启动到一半被取消时，网页桥可能已经起来但还没记下 PID：按命令行里的账号标记找
+        string server = Path.Combine(store.Work, @"src\server.js");
+        var tag = new Regex(@"(?:^|\s)--signal-panel-account=" + Regex.Escape(name) + @"(?=\s|$)", RegexOptions.IgnoreCase);
+        foreach (var r in SignalProcessMatch.List("node.exe"))
+            if (tag.IsMatch(r.CommandLine) && r.CommandLine.Contains(server)) StopPidQuiet((int)r.Pid);
+        string dataDir = account == null ? "" : S(account["dataDir"]);
+        if (dataDir != "")
+            foreach (var r in SignalProcessMatch.List("Signal.exe"))
+                if (SignalProcessMatch.IsAccountProcess("Signal.exe", r.CommandLine, dataDir)) StopPidQuiet((int)r.Pid);
+        store.UpdateRuntime(name, null);
+    }
+
+    static async Task<bool> UrlAnswers(string url, CancellationToken ct)
+    {
+        try
+        {
+            using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(1) };
+            using var r = await http.GetAsync(url, ct);
+            int code = (int)r.StatusCode;
+            return code >= 200 && code < 500;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch { return false; }
+    }
+
+    // 账号的 Signal 已经开着（比如面板重启了）：等它的调试端口准备好
+    async Task<int> WaitExistingSignal(JsonObject account, string signal, CancellationToken ct)
+    {
+        string dataDir = S(account["dataDir"]);
+        var timer = Stopwatch.StartNew();
+        do
+        {
+            var matched = SignalProcessMatch.MainProcessesFor(dataDir);
+            var valid = matched.Where(r => string.Equals(r.Exe, signal, StringComparison.OrdinalIgnoreCase) && SignalProcessMatch.HasDebugPort(r.CommandLine)).ToList();
+            if (valid.Count > 1) throw new PanelStoreException("此账号目录同时有两个 Signal 在运行，已停止连接。请从托盘退出多余的实例后重试。");
+            if (valid.Count == 1)
+            {
+                int port = SignalDebugPort.Read(dataDir, (int)valid[0].Pid);
+                if (port > 0 && await UrlAnswers("http://127.0.0.1:" + port + "/json/version", ct)) return (int)valid[0].Pid;
+            }
+            if (timer.Elapsed.TotalSeconds >= 3 && valid.Count == 0)
+            {
+                if (matched.Count == 0) throw new PanelStoreException("此账号的 Signal 主进程已退出或只剩辅助进程，请稍后重试。");
+                throw new PanelStoreException("此账号的 Signal 是从别处打开的（没有开调试端口，网页端连不上）。请从托盘退出这个 Signal，再用原账号重试。");
+            }
+            await Task.Delay(650, ct);
+        } while (timer.Elapsed.TotalSeconds < ExistingSignalSeconds);
+        throw new PanelStoreException("此账号的 Signal 已运行，但 " + ExistingSignalSeconds + " 秒内没有准备好调试端口。请从托盘退出对应实例后重试，无需添加新账号。");
+    }
+
+    // 启动官方 Signal：调试端口让它自己挑（=0），只听 127.0.0.1；按账号设置代理
+    public static int StartOfficialClient(JsonObject account, string signal)
+    {
+        string dataDir = S(account["dataDir"]);
+        Directory.CreateDirectory(dataDir);
+        SignalDebugPort.Clear(dataDir);
+        string args = "--remote-debugging-address=127.0.0.1 --user-data-dir=" + PanelStore.QuoteWindowsArgument(dataDir) + " --remote-debugging-port=0";
+        // 平时在托盘里跑：不开 GPU 进程；打开窗口时 Signal 用软件渲染
+        args += Truthy(account["showWindow"]) ? " --use-tray-icon" : " --start-in-tray --disable-gpu";
+        // 托盘里的 Signal 也要实时收消息：关掉 Chromium 对后台页面的计时器节流
+        args += " --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --disable-features=IntensiveWakeUpThrottling";
+        var info = new ProcessStartInfo(signal, args) { UseShellExecute = false };
+        foreach (string key in new[] { "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY" })
+            foreach (string k in info.Environment.Keys.Where(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase)).ToList())
+                info.Environment.Remove(k);
+        string proxy = PanelStore.ToProxyUrl(S(account["proxy"]));
+        if (!string.IsNullOrEmpty(proxy))
+        {
+            foreach (string key in new[] { "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY" }) info.Environment[key] = proxy;
+            info.Environment["NO_PROXY"] = "localhost,127.0.0.1";
+        }
+        using var p = Process.Start(info);
+        return p.Id;
+    }
+
+    public async Task StartOne(JsonObject account, CancellationToken ct = default)
+    {
+        string name = S(account["name"]), dataDir = S(account["dataDir"]);
+        int cdpPort = I(account["cdpPort"]), webPort = I(account["webPort"]);
+        string signal = FindSignal();
+        string node = Nodes.Find();
+        if (signal == null) throw new PanelStoreException("这台电脑还没装官方 Signal 桌面版。请先到 signal.org 下载安装，再回来启动账号。");
+        if (node == null) throw new PanelStoreException("缺少运行 Signal 网页服务需要的组件（Node.js）。请重新运行出海指挥舱安装包修复。 " + Nodes.Diagnostic);
+        var vm = Regex.Match(Nodes.Version, @"^v(\d+)", RegexOptions.IgnoreCase);
+        if (!vm.Success || int.Parse(vm.Groups[1].Value) < 22)
+            throw new PanelStoreException("运行 Signal 网页服务需要的组件（Node.js）版本太旧（现在是 " + Nodes.Version + "，需要 22 或更高）。请重新运行出海指挥舱安装包修复。");
+        if (!BridgePackage.IsReady(places)) throw new PanelStoreException("Signal 网页端还没装好，请重新打开 Signal 账号面板。");
+        string current = Status.Read(cdpPort, webPort);
+        if (current == "ready" || current == "linking") return;
+
+        bool nativeRunning = SignalRunningOn(dataDir);
+        int signalPid = 0;
+        bool startedSignal = false;
+        Process proc = null;
+        try
+        {
+            if (nativeRunning)
+            {
+                signalPid = await WaitExistingSignal(account, signal, ct);
+                foreach (var row in store.GetRuntime().OfType<JsonObject>().Where(r => string.Equals(S(r["name"]), name, StringComparison.OrdinalIgnoreCase)).ToList())
+                    StopBridgeProcess(row);
+                if (PanelNet.ListenerPids(webPort).Count > 0) throw new PanelStoreException("网页端口 " + webPort + " 已被占用，请先关闭该账号再启动。");
+            }
+            else
+            {
+                StopOne(name, cancelQueued: false);
+                if (webPort < 1 || webPort > 65535) throw new PanelStoreException("无效端口: " + webPort);
+                if (PanelNet.ListenerPids(webPort).Count > 0) throw new PanelStoreException("端口 " + webPort + " 已被占用。请关闭占用它的程序后重试。");
+                signalPid = StartOfficialClient(account, signal);
+                startedSignal = true;
+                var deadline = DateTime.UtcNow.AddSeconds(SignalReadySeconds);
+                bool up = false;
+                while (DateTime.UtcNow < deadline)
+                {
+                    int debugPort = SignalDebugPort.Read(dataDir, signalPid);
+                    if (debugPort > 0 && await UrlAnswers("http://127.0.0.1:" + debugPort + "/json/version", ct)) { up = true; break; }
+                    await Task.Delay(1000, ct);
+                }
+                if (!up)
+                {
+                    if (BridgePackage.ReadSignalError(dataDir) != "") throw new PanelStoreException(name + " 的数据库解不开。不要删除 SignalData 或 Signal 里的数据，请保留目录和日志后检查。");
+                    throw new PanelStoreException(name + " 的调试端口未就绪。请关闭该账号后重试，聊天数据目录会保留。");
+                }
+            }
+
+            startedSignal = false;   // 从这里起出错也不关 Signal：它已经正常开着，下次直接连
+            var psi = new ProcessStartInfo(node, PanelStore.QuoteWindowsArgument(Path.Combine(store.Work, @"src\server.js")) + " --signal-panel-account=" + PanelStore.QuoteWindowsArgument(name))
+            {
+                WorkingDirectory = store.Work,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            psi.Environment["SIGNAL_BUNDLED_TRANSCRIPTION"] = Path.Combine(places.Here, @"bundled\transcription");
+            psi.Environment["SIGNAL_CDP_PORT"] = cdpPort.ToString();
+            psi.Environment["SIGNAL_DEVTOOLS_FILE"] = Path.Combine(dataDir, "DevToolsActivePort");
+            psi.Environment["SIGNAL_ACCOUNT_DATA_DIR"] = dataDir;
+            psi.Environment["PORT"] = webPort.ToString();
+            string giphy = GetGiphyKey();
+            if (giphy != "") psi.Environment["GIPHY_API_KEY"] = giphy;
+            ct.ThrowIfCancellationRequested();
+            proc = Process.Start(psi);
+            long started = StartTicks(proc.Id);
+            if (started == 0) throw new PanelStoreException(name + " 的网页端一启动就退出了（可能是端口被别的程序占用）。请点关闭按钮后再启动一次；还不行请把 panel.log 发给客服。");
+            store.UpdateRuntime(name, new JsonObject { ["name"] = name, ["signalPid"] = signalPid, ["bridgePid"] = proc.Id, ["bridgeStartedUtc"] = started.ToString() });
+            var webDeadline = DateTime.UtcNow.AddSeconds(BridgeReadySeconds);
+            bool webUp = false;
+            while (DateTime.UtcNow < webDeadline)
+            {
+                if (proc.HasExited) throw new PanelStoreException(name + " 的网页端启动时退出了（可能是端口被别的程序占用）。请点关闭按钮后再启动一次；还不行请把 panel.log 发给客服。");
+                string s = Status.Read(cdpPort, webPort);
+                if (s == "ready" || s == "linking") { webUp = true; break; }
+                await Task.Delay(400, ct);
+            }
+            if (!webUp) throw new PanelStoreException(name + " 的网页端启动太久没有反应，请点关闭按钮后再启动一次。");
+        }
+        catch
+        {
+            if (proc != null) { try { if (!proc.HasExited) { proc.Kill(); proc.WaitForExit(2000); } } catch { } }
+            try
+            {
+                if (signalPid > 0 && !startedSignal) store.UpdateRuntime(name, new JsonObject { ["name"] = name, ["signalPid"] = signalPid, ["bridgePid"] = 0 });
+                else if (startedSignal) store.UpdateRuntime(name, null);
+            }
+            catch { }
+            if (startedSignal && signalPid > 0) StopPidQuiet(signalPid);
+            throw;
+        }
+        finally { proc?.Dispose(); }
+    }
+
+    // ---------------- 网页桥压缩包 ----------------
+
+    (int code, string output) RunNode(string node, string args, string workDir = null)
+    {
+        var psi = new ProcessStartInfo(node, args)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = workDir ?? store.Root,
+        };
+        using var p = Process.Start(psi);
+        var o = p.StandardOutput.ReadToEndAsync();
+        var e = p.StandardError.ReadToEndAsync();
+        if (!p.WaitForExit(180000)) { try { p.Kill(true); } catch { } return (-1, "超时"); }
+        p.WaitForExit();
+        return (p.ExitCode, (o.Result + e.Result).Trim());
+    }
+
+    static string Sha256Upper(string path)
+    {
+        using var s = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(s));
+    }
+
+    static string FindServerJs(string dir)
+    {
+        string direct = Path.Combine(dir, "server.js");
+        if (File.Exists(direct) && string.Equals(Path.GetFileName(dir), "src", StringComparison.OrdinalIgnoreCase)) return direct;
+        foreach (string sub in Directory.GetDirectories(dir).OrderBy(d => d, StringComparer.OrdinalIgnoreCase))
+        {
+            string hit = FindServerJs(sub);
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    static void CopyInto(string source, string dest)
+    {
+        if (File.Exists(source)) { File.Copy(source, dest, true); return; }
+        Directory.CreateDirectory(dest);
+        foreach (string f in Directory.GetFiles(source)) File.Copy(f, Path.Combine(dest, Path.GetFileName(f)), true);
+        foreach (string d in Directory.GetDirectories(source)) CopyInto(d, Path.Combine(dest, Path.GetFileName(d)));
+    }
+
+    // 把网页桥压缩包装到 signalwebapp-main：先在旁边解压、全部检查通过，再停旧的网页桥、换目录；
+    // 用户在网页端存的备注、联系人、.env 等带到新目录；换完自检失败就换回旧的
+    public void InstallBridgeZip(FileInfo zip)
+    {
+        string stamp = Path.Combine(store.Work, ".bridge-stamp");
+        string zipHash = Sha256Upper(zip.FullName);
+        if (BridgePackage.IsReady(places) && File.Exists(stamp) && string.Equals(File.ReadAllText(stamp).Trim(), zipHash, StringComparison.OrdinalIgnoreCase))
+        {
+            BridgeError = "";
+            return;
+        }
+        string stage = Path.Combine(store.Root, "_bridge_stage_" + Guid.NewGuid().ToString("N"));
+        string backup = Path.Combine(store.Root, "_bridge_backup_" + DateTime.Now.ToString("yyyyMMdd_HHmmss_fff"));
+        bool oldMoved = false, newMoved = false;
+        try
+        {
+            try { File.Delete(zip.FullName + ":Zone.Identifier"); } catch { }
+            Directory.CreateDirectory(stage);
+            ZipFile.ExtractToDirectory(zip.FullName, stage);
+            string server = FindServerJs(stage) ?? throw new PanelStoreException(@"压缩包里没有 src\server.js: " + zip.FullName);
+            string srcRoot = Path.GetDirectoryName(Path.GetDirectoryName(server));
+            foreach (string required in new[] { "package.json", @"public\index.html", @"public\app.js", @"src\bridge.js", @"src\cdp.js", @"scripts\validate-bundle.mjs", "bundle-manifest.json" })
+                if (!File.Exists(Path.Combine(srcRoot, required))) throw new PanelStoreException("Signal 网页端的文件不全（缺少 " + required + "），请重新运行指挥舱安装包修复。");
+            string node = Nodes.Find() ?? throw new PanelStoreException("请先安装 Node.js 22 或更高版本，再更新 Signal 网页端。 " + Nodes.Diagnostic);
+            var check = RunNode(node, PanelStore.QuoteWindowsArgument(Path.Combine(srcRoot, @"scripts\validate-bundle.mjs")));
+            if (check.code != 0) throw new PanelStoreException("Signal 网页端的文件检查没通过（文件不完整），请重新运行指挥舱安装包修复：" + check.output);
+            check = RunNode(node, PanelStore.QuoteWindowsArgument(Path.Combine(srcRoot, @"src\server.js")) + " --self-test");
+            if (check.code != 0) throw new PanelStoreException("Signal 网页端自检没通过，请重新运行指挥舱安装包修复：" + check.output);
+            foreach (string dir in new[] { "src", "public" })
+                foreach (string file in Directory.GetFiles(Path.Combine(srcRoot, dir), "*.js"))
+                {
+                    check = RunNode(node, "--check " + PanelStore.QuoteWindowsArgument(file));
+                    if (check.code != 0) throw new PanelStoreException("Signal 网页端的文件损坏（" + Path.GetFileName(file) + "），请重新运行指挥舱安装包修复：" + check.output);
+                }
+            StopBridgeNodes();
+            // 旧网页桥停下之后再抄用户数据，免得抄到一半还在写
+            foreach (string name in new[] { "notes.json", "notes-v2", "contacts-v1", ".env", ".tldr-settings.json", "adult-gif-recent.json" })
+            {
+                string saved = Path.Combine(store.Work, name);
+                if (File.Exists(saved) || Directory.Exists(saved)) CopyInto(saved, Path.Combine(srcRoot, name));
+            }
+            PanelStore.WriteAtomicText(Path.Combine(srcRoot, ".bridge-stamp"), zipHash);
+            if (Directory.Exists(store.Work)) { Directory.Move(store.Work, backup); oldMoved = true; }
+            Directory.Move(srcRoot, store.Work);
+            newMoved = true;
+            check = RunNode(node, PanelStore.QuoteWindowsArgument(Path.Combine(store.Work, @"src\server.js")) + " --self-test");
+            if (check.code != 0) throw new PanelStoreException("安装后模块检查失败: " + check.output);
+            BridgeError = "";
+            store.Log("bridge updated from " + zip.FullName + "; previous code: " + backup);
+        }
+        catch
+        {
+            if (newMoved && Directory.Exists(store.Work))
+                Directory.Move(store.Work, Path.Combine(store.Root, "_bridge_failed_" + Guid.NewGuid().ToString("N")));
+            if (oldMoved && !Directory.Exists(store.Work)) Directory.Move(backup, store.Work);
+            throw;
+        }
+        finally { try { if (Directory.Exists(stage)) Directory.Delete(stage, true); } catch { } }
+    }
+
+    public bool ResolveBridge()
+    {
+        var found = BridgePackage.FindZip(places);
+        if (found != null)
+        {
+            try { InstallBridgeZip(found); return true; }
+            catch (Exception e) { BridgeError = e.Message; store.Log(BridgeError); return BridgePackage.IsReady(places); }
+        }
+        if (BridgePackage.IsReady(places)) { BridgeError = ""; return true; }
+        BridgeError = "没找到 signalwebapp-main.zip。请确认它和 打开账户面板.bat 在同一层，然后重新打开面板。";
+        return false;
+    }
+
+    public void EnsureBridge() { if (!ResolveBridge()) throw new PanelStoreException(BridgeError); }
+
+    // ---------------- 启动队列 ----------------
+
+    public StartQueue Queue;
+    public void Log(string message) => store.Log(message);
+}
+
+// 一次只启动一个账号（同时启动多个 Signal 会把电脑卡住）。面板主循环定期调 Pump。
+internal sealed class StartQueue
+{
+    readonly AccountRunner runner;
+    readonly List<string> waiting = new();
+    readonly object gate = new();
+    (string name, Task task, CancellationTokenSource cts)? current;
+    public readonly Dictionary<string, string> AccountErrors = new(StringComparer.OrdinalIgnoreCase);
+    public string LastError = "";
+
+    public StartQueue(AccountRunner runner) { this.runner = runner; runner.Queue = this; }
+
+    public string Starting { get { lock (gate) return current?.name; } }
+
+    // 正在启动的在前，排队的在后
+    public List<string> Pending
+    {
+        get
+        {
+            lock (gate)
+            {
+                var list = new List<string>();
+                if (current != null) list.Add(current.Value.name);
+                list.AddRange(waiting);
+                return list;
+            }
+        }
+    }
+
+    public bool Busy { get { lock (gate) return current != null || waiting.Count > 0; } }
+
+    public void Enqueue(string name)
+    {
+        lock (gate)
+        {
+            if (current?.name == name || waiting.Contains(name)) return;
+            waiting.Add(name);
+        }
+    }
+
+    public void Cancel(string name)
+    {
+        Task task = null;
+        lock (gate)
+        {
+            waiting.RemoveAll(n => n == name);
+            if (current?.name == name)
+            {
+                current.Value.cts.Cancel();
+                task = current.Value.task;
+                current = null;
+            }
+        }
+        // 等它把自己启动的进程收拾掉（取消后各处的等待都会马上结束）
+        try { task?.Wait(5000); } catch { }
+    }
+
+    public void Pump()
+    {
+        lock (gate)
+        {
+            if (current != null)
+            {
+                var (name, task, cts) = current.Value;
+                if (!task.IsCompleted) return;
+                string error = task.IsFaulted ? (task.Exception?.InnerException?.Message ?? "启动失败") : "";
+                AccountErrors[name] = error;
+                if (error != "") { LastError = name + ": " + error; runner.Log(error); }
+                cts.Dispose();
+                current = null;
+            }
+            if (waiting.Count == 0) return;
+            string next = waiting[0];
+            waiting.RemoveAt(0);
+            if (!Regex.IsMatch(next, "^Account[0-9]+$", RegexOptions.IgnoreCase))
+            {
+                AccountErrors[next] = "无效账户名称";
+                LastError = next + ": 无效账户名称";
+                return;
+            }
+            var source = new CancellationTokenSource();
+            var run = Task.Run(async () =>
+            {
+                var account = runner.FindAccount(next) ?? throw new PanelStoreException("账户已从面板移除");
+                try { await runner.StartOne(account, source.Token); }
+                catch (Exception e) when (e is not OperationCanceledException) { throw; }
+            });
+            current = (next, run, source);
+        }
+    }
+}

@@ -5,6 +5,11 @@ using BeyondShell.SignalPanel;
 
 // 用法：dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj [-- <SignalPanel.ps1>]
 // 给了 SignalPanel.ps1 时，再用 Windows PowerShell 5.1 读 C# 写的文件、C# 读 PowerShell 写的文件。
+// 同一个测试程序复制成 Signal.exe / node.exe 时，扮演假的 Signal 桌面版和假的 Node 网页桥（启停账号的测试用）
+string selfName = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "");
+if (selfName.Equals("Signal", StringComparison.OrdinalIgnoreCase)) return FakeApps.Signal(args);
+if (selfName.Equals("node", StringComparison.OrdinalIgnoreCase)) return FakeApps.Node(args);
+
 int fails = 0;
 void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
 
@@ -156,6 +161,9 @@ try
 
     // 16. 找 Signal / Node、认进程、网页桥状态、开机自启
     fails += ProcessTests.Run();
+
+    // 17. 启动 / 停止账号、启动队列、设置、更新网页桥（假 Signal / 假 Node 真进程）
+    fails += AccountTests.Run();
 }
 finally { try { Directory.Delete(baseDir, true); } catch { } }
 

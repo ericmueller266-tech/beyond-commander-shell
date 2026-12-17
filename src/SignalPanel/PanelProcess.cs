@@ -154,7 +154,10 @@ internal sealed class NodeLocator
     public NodeLocator(PanelPlaces places) { p = places; }
     public string BundledNode => Path.Combine(p.Here, @"bundled\node\node.exe");
 
-    public string Find()
+    readonly object gate = new();
+    public string Find() { lock (gate) return FindLocked(); }
+
+    string FindLocked()
     {
         // 30 秒内成功过就直接用；失败的下次刷新再试
         if (Selected != null && (DateTime.UtcNow - checkedAt).TotalSeconds < 30 && File.Exists(Selected)) return Selected;
@@ -380,7 +383,7 @@ internal sealed class BridgeStatusReader
     };
 
     // 最近读到的完整状态，按网页端口记（Get-View 用）
-    public readonly Dictionary<string, JsonNode> Views = new();
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<string, JsonNode> Views = new();
 
     // 一次并行读多个端口（最多 8 个同时）；读不到的位置是 null
     public static string[] ReadMany(IReadOnlyList<int> ports)
