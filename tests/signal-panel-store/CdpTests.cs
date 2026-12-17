@@ -21,6 +21,8 @@ static class CdpTests
         // 哪些环境里“有 Signal 的数据”（回答 CdpClient.SignalProbe）
         public readonly HashSet<int> SignalData = new();
         public int Probes;
+        // 回答 SignalProbe 前先等这么久（模拟确认还在路上时页面变了）
+        public int ProbeDelayMs;
 
         public FakeSignalPage()
         {
@@ -110,6 +112,7 @@ static class CdpTests
                         {
                             bool has; lock (SignalData) has = SignalData.Contains(ctxId);
                             Interlocked.Increment(ref Probes);
+                            if (ProbeDelayMs > 0) await Task.Delay(ProbeDelayMs);
                             result = new JsonObject { ["result"] = new JsonObject { ["type"] = "boolean", ["value"] = has } };
                         }
                         else
@@ -259,6 +262,76 @@ static class CdpTests
             Check(WaitFor(() => cdp.IsolatedContextId == 3 && cdp.IsConnected), "cdp: ambiguity resolved when one world goes away");
         }
 
+        // 分阶段到达：先确认 A 就绪，之后来了同样像 Signal 的 B -> 重新确认唯一性，变成 ambiguous、撤掉 A、不就绪；
+        // 先走的那个消失后，剩下的确认后恢复。正反两种顺序（3 先 / 4 先）结果对称
+        foreach (bool threeFirst in new[] { true, false })
+        {
+            using var page = new FakeSignalPage();
+            var a = threeFirst ? FakeSignalPage.Ctx(3, "Preload World", "isolated") : FakeSignalPage.Ctx(4, "Other Preload", "isolated");
+            var b = threeFirst ? FakeSignalPage.Ctx(4, "Other Preload", "isolated") : FakeSignalPage.Ctx(3, "Preload World", "isolated");
+            int aId = (int)a["id"], bId = (int)b["id"];
+            string order = threeFirst ? "3 then 4" : "4 then 3";
+            page.ReplayContexts = new List<JsonObject> { a, FakeSignalPage.Ctx(1, "", "default") };
+            page.SignalData.Add(3); page.SignalData.Add(4);
+            using var cdp = new CdpClient("127.0.0.1", page.Port) { ProbeRetryMs = 100 };
+            int lost = 0, changes = 0;
+            cdp.ContextLost += () => Interlocked.Increment(ref lost);
+            cdp.ContextChanged += _ => Interlocked.Increment(ref changes);
+            cdp.Start();
+            string err = "";
+            try { cdp.WhenReady(5000).Wait(); } catch (Exception e) { err = e.GetBaseException().Message; }
+            Check(err == "" && cdp.IsolatedContextId == aId && cdp.ContextState == "confirmed:" + (string)a["name"], "cdp: staged arrival (" + order + "): first world confirmed alone");
+            page.Created((JsonObject)b.DeepClone()).Wait();
+            Check(WaitFor(() => cdp.IsolatedContextId == null && !cdp.IsConnected && cdp.ContextState.StartsWith("ambiguous:")) && lost == 1,
+                  "cdp: staged arrival (" + order + "): a second Signal-like world arrives -> uniqueness re-checked, not ready, ambiguous (" + cdp.ContextState + ", lost " + lost + ")");
+            bool waited = false;
+            try { cdp.WhenReady(300).Wait(); } catch { waited = true; }
+            Check(waited, "cdp: staged arrival (" + order + "): while ambiguous, evaluate waits instead of picking either world");
+            page.Destroyed(aId).Wait();
+            Check(WaitFor(() => cdp.IsolatedContextId == bId && cdp.IsConnected && cdp.ContextState == "confirmed:" + (string)b["name"]),
+                  "cdp: staged arrival (" + order + "): ambiguity resolved -> the remaining world is confirmed and used");
+            int evaluated = -1;
+            try { evaluated = (int)cdp.Evaluate("1").Result; } catch { }
+            Check(evaluated == bId && changes == 2, "cdp: staged arrival (" + order + "): evaluate runs in the remaining world after recovery");
+        }
+
+        // 分阶段到达（反例）：确认 A 后来了一个没有 Signal 数据的改名环境 -> 也会重新确认，但 A 仍是唯一的，保留、不掉线
+        using (var page = new FakeSignalPage())
+        {
+            page.ReplayContexts = new List<JsonObject> { FakeSignalPage.Ctx(3, "Preload World", "isolated"), FakeSignalPage.Ctx(1, "", "default") };
+            page.SignalData.Add(3);
+            using var cdp = new CdpClient("127.0.0.1", page.Port) { ProbeRetryMs = 100 };
+            int lost = 0;
+            cdp.ContextLost += () => Interlocked.Increment(ref lost);
+            cdp.Start();
+            try { cdp.WhenReady(5000).Wait(); } catch { }
+            int before = Volatile.Read(ref page.Probes);
+            page.Created(FakeSignalPage.Ctx(4, "Some Other World", "isolated")).Wait();
+            Check(WaitFor(() => Volatile.Read(ref page.Probes) >= before + 2), "cdp: late unrelated world -> both worlds re-checked");
+            Barrier(cdp);
+            Check(cdp.IsolatedContextId == 3 && cdp.IsConnected && lost == 0 && cdp.ContextState == "confirmed:Preload World",
+                  "cdp: late unrelated world -> confirmed world kept, no context loss (" + cdp.ContextState + ")");
+            int after = Volatile.Read(ref page.Probes);
+            page.Created(FakeSignalPage.Ctx(8, "bt_sd_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "isolated")).Wait();
+            Barrier(cdp);
+            Check(Volatile.Read(ref page.Probes) == after && cdp.IsolatedContextId == 3, "cdp: cockpit world arriving later is not probed and changes nothing");
+        }
+
+        // 确认还在路上时候选全走了（页面重载 / 关闭）：状态回到 waiting，不被这轮过时的结果改成 unconfirmed:
+        using (var page = new FakeSignalPage { ProbeDelayMs = 300 })
+        {
+            page.ReplayContexts = new List<JsonObject> { FakeSignalPage.Ctx(3, "Some Other World", "isolated"), FakeSignalPage.Ctx(1, "", "default") };
+            using var cdp = new CdpClient("127.0.0.1", page.Port) { ProbeRetryMs = 100 };
+            int connectedEvents = 0;
+            cdp.Connected += _ => Interlocked.Increment(ref connectedEvents);
+            cdp.Start();
+            Check(WaitFor(() => connectedEvents == 1 && Volatile.Read(ref page.Probes) >= 1, 5000), "cdp: probe in flight before the world goes away");
+            page.Destroyed(3).Wait();
+            Barrier(cdp);   // 排在迟到的确认回复后面：回复到了，这轮确认的结果已经在处理
+            Check(!WaitFor(() => cdp.ContextState != "waiting", 500) && !cdp.IsConnected,
+                  "cdp: every candidate left while probing -> state stays waiting (" + cdp.ContextState + ")");
+        }
+
         // 改名环境重载后不能误就绪：旧环境销毁，先来无关环境和 bt_sd，不就绪；新的 Signal 环境确认后才就绪
         using (var page = new FakeSignalPage())
         {
@@ -283,6 +356,61 @@ static class CdpTests
             int evaluated = -1;
             try { evaluated = (int)cdp.Evaluate("1").Result; } catch { }
             Check(evaluated == 9, "cdp: evaluate after reload runs in the confirmed world");
+        }
+
+        // ---- 只连本机的官方 Signal：非本机地址、网站上同名的 background.html、指向别处的调试地址一律拒绝 ----
+        {
+            foreach (string bad in new[] { "192.168.1.5", "10.0.0.1", "example.com", "127.0.0.1.evil.com", "0.0.0.0", "::", "[2001:db8::1]", "localhost.evil.com" })
+            {
+                bool refused = false;
+                try { new CdpClient(bad, 9222).Dispose(); } catch (ArgumentException) { refused = true; }
+                Check(refused, "cdp: non-loopback host refused at construction (" + bad + ")");
+            }
+            bool allOk = true;
+            foreach (string good in new[] { "127.0.0.1", "::1", "[::1]", "localhost", "LOCALHOST", "127.0.0.2" })
+                try { new CdpClient(good, 9222).Dispose(); } catch { allOk = false; }
+            Check(allOk, "cdp: loopback hosts accepted (127.0.0.1, ::1, [::1], localhost, 127.0.0.2)");
+
+            const int port = 9555;
+            JsonObject Target(string url, string ws = null, string type = "page") => new()
+            {
+                ["id"] = "T", ["type"] = type, ["title"] = "Signal", ["url"] = url,
+                ["webSocketDebuggerUrl"] = ws ?? "ws://127.0.0.1:" + port + "/devtools/page/T",
+            };
+            const string signalUrl = "file:///C:/Users/u/AppData/Local/Programs/signal-desktop/resources/app.asar/background.html";
+            (bool found, string error, string fetched) Find(params JsonObject[] targets)
+            {
+                using var c = new CdpClient(null, port);
+                var asked = new List<string>();
+                c.FetchJson = (url, ct) => { lock (asked) asked.Add(url); return Task.FromResult(new JsonArray(targets.Select(x => (JsonNode)x.DeepClone()).ToArray()).ToJsonString()); };
+                try { var page = c.FindRendererTarget().Result; return (page != null, "", string.Join(",", asked)); }
+                catch (Exception e) { return (false, e.GetBaseException().Message, string.Join(",", asked)); }
+            }
+            var ok1 = Find(Target(signalUrl));
+            Check(ok1.found && ok1.fetched == "http://127.0.0.1:" + port + "/json", "cdp: Signal's local background.html found, /json read from loopback only (" + ok1.fetched + ")");
+            var rejects = new (string label, JsonObject[] targets)[]
+            {
+                ("website page named background.html", new[] { Target("https://example.com/background.html") }),
+                ("http page on loopback", new[] { Target("http://127.0.0.1:8080/background.html") }),
+                ("file on a network share", new[] { Target("file://server/share/background.html") }),
+                ("extension page", new[] { Target("chrome-extension://abc/background.html") }),
+                ("look-alike file name", new[] { Target("file:///C:/x/not-background.html.bak") }),
+                ("query-string trick", new[] { Target("https://evil.test/?x=/background.html") }),
+                ("not a page (worker)", new[] { Target(signalUrl, type: "service_worker") }),
+                ("debugger address on another machine", new[] { Target(signalUrl, "ws://10.0.0.5:" + port + "/devtools/page/T") }),
+                ("debugger address on another port", new[] { Target(signalUrl, "ws://127.0.0.1:9999/devtools/page/T") }),
+                ("debugger address not a page socket", new[] { Target(signalUrl, "ws://127.0.0.1:" + port + "/devtools/browser/X") }),
+                ("debugger address over wss to a host", new[] { Target(signalUrl, "wss://example.com/devtools/page/T") }),
+                ("two Signal-like pages (ambiguous)", new[] { Target(signalUrl), Target("file:///D:/Other/resources/app.asar/background.html") }),
+            };
+            foreach (var (label, targets) in rejects)
+            {
+                var r = Find(targets);
+                Check(!r.found && r.error.Contains("not found on port " + port), "cdp: refused - " + label + " (" + r.error + ")");
+            }
+            // 有网站同名页面混在里面时，仍只认本机的那一个
+            var mixed = Find(Target("https://example.com/background.html"), Target(signalUrl));
+            Check(mixed.found, "cdp: website look-alike next to Signal's page is ignored, Signal's page used");
         }
 
         // ---- 只有指挥舱自己的环境：宁可连不上，也不连错 ----

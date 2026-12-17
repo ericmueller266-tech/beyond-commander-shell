@@ -52,7 +52,15 @@ test('no detectable debugger domains are enabled by the commander', () => {
   const bridgeRel = path.join('SignalBridge', 'CdpClient.cs');
   const bridge = fs.readFileSync(path.join(__dirname, '../src', bridgeRel), 'utf8');
   assert.match(bridge, /new\[\] \{ "127\.0\.0\.1", "::1" \}/, 'bridge must default to loopback only');
-  assert.match(bridge, /\(string\)t\?\["type"\] == "page" && Regex\.IsMatch\(\(string\)t\?\["url"\] \?\? "", @"background\\\.html"\)/, 'bridge must only attach to Signal background.html');
+  // 运行时拒绝用例在 tests/signal-panel-store/CdpTests.cs（非本机地址、网站同名页面、指向别处的调试地址、两个同名页面）；
+  // 这里再锁住这几道检查本身不被删掉
+  assert.match(bridge, /\(string\)t\?\["type"\] == "page" && IsSignalBackgroundUrl\(\(string\)t\?\["url"\]\)/, 'bridge must only attach to Signal background.html');
+  assert.match(bridge, /u\.IsFile && u\.IsLoopback && u\.AbsolutePath\.EndsWith\("\/background\.html"/, 'Signal page must be a local file');
+  assert.match(bridge, /if \(!IsOwnDebuggerUrl\(\(string\)pages\[0\]\["webSocketDebuggerUrl"\]\)\) throw/, 'debugger socket must be on this machine');
+  assert.match(bridge, /if \(!string\.IsNullOrEmpty\(host\) && !IsLoopbackHost\(host\)\) throw/, 'non-loopback host must be refused');
+  const cdpTests = fs.readFileSync(path.join(__dirname, 'signal-panel-store/CdpTests.cs'), 'utf8');
+  for (const name of ['non-loopback host refused at construction', '"cdp: refused - " + label', '"website page named background.html"', '"debugger address on another machine"', '"two Signal-like pages (ambiguous)"'])
+    assert.ok(cdpTests.includes(name), 'runtime rejection test missing: ' + name);
   for (const domain of ['Console.enable', 'Debugger.enable', 'Network.enable', 'Log.enable'])
     assert.ok(!bridge.includes('"' + domain + '"'), domain + ' must not be used by the bridge');
   assert.ok(!/new CdpClient\(\s*"(?!127\.0\.0\.1"|::1")/.test(cs), 'the bridge must not be pointed at a non-loopback host');

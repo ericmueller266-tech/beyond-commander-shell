@@ -64,6 +64,8 @@ internal sealed class CdpClient : IDisposable
     long candidatesVersion;   // 候选每增删一次加 1：确认结果只在候选没变过时才算数
     int probeGeneration;
     bool probing;
+    // 上一轮确认时查过的改名候选：之后来了不在其中的新候选，就要重新确认“恰好一个”
+    HashSet<int> verifiedIds = new();
 
     // 选环境的诊断状态：waiting（还没有候选）、electron、confirmed:<名>、unconfirmed:<名,...>（候选里都没看到 Signal 数据）、ambiguous:<名,...>（不止一个像 Signal 的）
     public string ContextState { get { lock (gate) return contextState; } }
@@ -95,8 +97,25 @@ internal sealed class CdpClient : IDisposable
     public Func<string, CancellationToken, Task<string>> FetchJson;
     static readonly HttpClient Http = new(new SocketsHttpHandler { UseProxy = false, ConnectTimeout = TimeSpan.FromMilliseconds(ProbeTimeoutMs) });
 
+    // 只连本机：回环地址（127.x.x.x、::1）或 localhost。调试口能读写 Signal 的全部数据，别的机器一律不连
+    static readonly Regex LoopbackV4 = new(@"^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$");
+    public static bool IsLoopbackHost(string host)
+    {
+        string bare = Regex.Replace(host ?? "", @"^\[|\]$", "");
+        return string.Equals(bare, "localhost", StringComparison.OrdinalIgnoreCase) || bare == "::1" || LoopbackV4.IsMatch(bare);
+    }
+
+    // Signal 桌面版的渲染页：本机文件 …/background.html（和指挥舱接管桌面端时的判断一样）；网站上同名的页面不算
+    public static bool IsSignalBackgroundUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.IsFile && u.IsLoopback && u.AbsolutePath.EndsWith("/background.html", StringComparison.Ordinal);
+
+    // 调试 WebSocket 也必须在本机、同一个端口上
+    bool IsOwnDebuggerUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "ws" && IsLoopbackHost(u.Host) && u.Port == Port && u.AbsolutePath.StartsWith("/devtools/page/", StringComparison.Ordinal);
+
     public CdpClient(string host = null, int port = 0)
     {
+        if (!string.IsNullOrEmpty(host) && !IsLoopbackHost(host)) throw new ArgumentException("CDP host must be this machine (loopback): " + host, nameof(host));
         hostCandidates = !string.IsNullOrEmpty(host) ? new[] { host } : new[] { "127.0.0.1", "::1" };
         Host = hostCandidates[0];
         Port = port > 0 ? port : 9222;
@@ -161,7 +180,7 @@ internal sealed class CdpClient : IDisposable
         try { old?.Abort(); } catch { }
     }
 
-    async Task<JsonNode> FindRendererTarget()
+    internal async Task<JsonNode> FindRendererTarget()
     {
         var errors = new List<string>();
         foreach (string host in hostCandidates)
@@ -171,9 +190,12 @@ internal sealed class CdpClient : IDisposable
                 using var cts = new CancellationTokenSource(ProbeTimeoutMs);
                 string text = await FetchJson(BaseFor(host) + "/json", cts.Token);
                 var targets = JsonNode.Parse(text) as JsonArray ?? new JsonArray();
-                var page = targets.FirstOrDefault(t => (string)t?["type"] == "page" && Regex.IsMatch((string)t?["url"] ?? "", @"background\.html"));
-                if (page != null) { Host = host; return page; }
-                throw new CdpException("no background.html among " + targets.Count + " target(s)");
+                var pages = targets.Where(t => (string)t?["type"] == "page" && IsSignalBackgroundUrl((string)t?["url"])).ToList();
+                if (pages.Count > 1) throw new CdpException(pages.Count + " background.html pages (not guessing which one is Signal)");
+                if (pages.Count == 0) throw new CdpException("no background.html among " + targets.Count + " target(s)");
+                if (!IsOwnDebuggerUrl((string)pages[0]["webSocketDebuggerUrl"])) throw new CdpException("background.html debugger address is not on this machine's port " + Port);
+                Host = host;
+                return pages[0];
             }
             catch (OperationCanceledException) { errors.Add(host + ": The operation was aborted due to timeout"); }
             catch (Exception e) { errors.Add(host + ": " + e.Message); }
@@ -222,7 +244,7 @@ internal sealed class CdpClient : IDisposable
         {
             if (closing || ws != socket || socket.State != WebSocketState.Open) return;
             connected = true;
-            candidates.Clear(); candidatesVersion++; isolatedContextId = null; probeGeneration++; probing = false; contextState = "waiting";
+            candidates.Clear(); verifiedIds = new(); candidatesVersion++; isolatedContextId = null; probeGeneration++; probing = false; contextState = "waiting";
         }
         await Send("Runtime.enable");
         try { await Send("Page.enable"); } catch { }
@@ -299,7 +321,7 @@ internal sealed class CdpClient : IDisposable
         }
         if (method == "Runtime.executionContextsCleared")
         {
-            lock (gate) { candidates.Clear(); candidatesVersion++; isolatedContextId = null; probeGeneration++; contextState = "waiting"; }
+            lock (gate) { candidates.Clear(); verifiedIds = new(); candidatesVersion++; isolatedContextId = null; probeGeneration++; contextState = "waiting"; }
             RejectContextCommands(null);
             ContextLost?.Invoke();
             return;
@@ -328,7 +350,11 @@ internal sealed class CdpClient : IDisposable
                 if (isolatedContextId != electron) pick = electron;
             }
             else if (isolatedContextId != null && candidates.ContainsKey(isolatedContextId.Value))
-                return;   // 已确认的改名环境还在：后来的同级环境不顶替它
+            {
+                // 已确认的改名环境还在：没有新候选就不动；来了新的同级候选，重新确认唯一性（确认期间先保留当前的）
+                if (candidates.Where(c => c.Value.Rank == 1).All(c => verifiedIds.Contains(c.Key))) return;
+                if (!probing) { probing = true; startProbe = true; }
+            }
             else if (candidates.Count == 0) { contextState = "waiting"; return; }
             else if (!probing) { probing = true; startProbe = true; }
             if (pick != null) isolatedContextId = pick;
@@ -351,22 +377,45 @@ internal sealed class CdpClient : IDisposable
             }
             catch { }
         }
-        int? pick = null; bool retry = false;
+        int? pick = null; int? lost = null; bool retry = false, stale = false;
         lock (gate)
         {
             probing = false;
-            if (closing || !connected || gen != probeGeneration) return;
-            if (candidates.Any(c => c.Value.Rank == 2) || (isolatedContextId != null && candidates.ContainsKey(isolatedContextId.Value))) return;
+            if (closing || !connected) return;
+            // 确认期间页面整个重载了（环境全清）：这轮作废，按重载后的候选重新选（不然新来的候选没人确认）
+            if (gen != probeGeneration) stale = true;
+            else if (candidates.Any(c => c.Value.Rank == 2)) return;
             // 确认期间来了新环境或走了旧环境：这轮结果不算，马上按新的候选再确认一轮
-            if (version != candidatesVersion) { probing = true; _ = Task.Run(ProbeUnknown); return; }
-            string names = string.Join(",", (ok.Count > 1 ? ok : list.Where(c => candidates.ContainsKey(c.Id)).ToList()).Select(c => c.Name));
-            if (ok.Count == 1) { pick = ok[0].Id; isolatedContextId = pick; contextState = "confirmed:" + ok[0].Name; }
+            else if (version != candidatesVersion) { probing = true; _ = Task.Run(ProbeUnknown); return; }
+            // 确认完时候选已经都走了（页面重载 / 关闭）：回到等待，不留 unconfirmed: 这种过时的状态
+            else if (candidates.Count == 0) { contextState = "waiting"; verifiedIds = new(); }
             else
             {
-                contextState = (ok.Count > 1 ? "ambiguous:" : "unconfirmed:") + names;
-                retry = candidates.Count > 0;   // Signal 可能还在启动：稍后再确认
+                int? current = isolatedContextId != null && candidates.ContainsKey(isolatedContextId.Value) ? isolatedContextId : null;
+                string names = string.Join(",", (ok.Count > 1 ? ok : list.Where(c => candidates.ContainsKey(c.Id)).ToList()).Select(c => c.Name));
+                if (ok.Count == 1)
+                {
+                    verifiedIds = list.Select(c => c.Id).ToHashSet();
+                    contextState = "confirmed:" + ok[0].Name;
+                    if (current != ok[0].Id) { lost = current; pick = ok[0].Id; isolatedContextId = pick; }
+                }
+                else if (ok.Count == 0 && current != null)
+                {
+                    // 新来的都不是 Signal，当前这个这轮没答上（多半是忙）：之前确认过的仍是唯一一个，保留
+                    verifiedIds = list.Select(c => c.Id).ToHashSet();
+                }
+                else
+                {
+                    // 不止一个像 Signal 的（或一个都没确认）：不宣告就绪，已选的也撤掉，稍后再确认
+                    lost = current; isolatedContextId = null;
+                    verifiedIds = new();
+                    contextState = (ok.Count > 1 ? "ambiguous:" : "unconfirmed:") + names;
+                    retry = candidates.Count > 0;   // Signal 可能还在启动 / 多余的环境可能会走：稍后再确认
+                }
             }
         }
+        if (stale) { Reselect(); return; }
+        if (lost != null) { RejectContextCommands(lost.Value); ContextLost?.Invoke(); }
         if (pick != null) { ContextChanged?.Invoke(pick.Value); FlushReady(); }
         if (retry)
         {
@@ -396,7 +445,7 @@ internal sealed class CdpClient : IDisposable
             if (socket == null || socket != ws) return;   // 旧连接迟到的关闭：不管
             connected = false;
             isolatedContextId = null;
-            candidates.Clear(); candidatesVersion++; probeGeneration++; probing = false; contextState = "waiting";
+            candidates.Clear(); verifiedIds = new(); candidatesVersion++; probeGeneration++; probing = false; contextState = "waiting";
             ws = null;
             reconnect = !closing;
         }
