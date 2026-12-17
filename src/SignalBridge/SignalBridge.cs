@@ -81,6 +81,7 @@ internal sealed class SignalBridge : IDisposable, IBridgeReader, IBridgeWriter, 
     public readonly ConversationReadQueue MessageReads = new();
     public JsonNode DesktopNetwork { get; private set; } = new JsonObject { ["state"] = "unknown" };
     public string Status { get; private set; } = "connecting";
+    internal bool RecoveryPaused => recoveryPaused || Status == "recovery-required";
 
     public event Action<string> StatusChanged;
     public event Action<JsonObject> Event;

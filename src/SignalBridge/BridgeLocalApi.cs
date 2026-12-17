@@ -14,6 +14,7 @@ internal sealed class BridgeLocalApi : IDisposable
     readonly BridgeMedia media;
     readonly BridgeFollowup followup;
     readonly BridgeLibraries libraries;
+    readonly BridgeLink link;
     readonly BridgeLocalInfo info = new();
     readonly BridgeSendApi send;
     readonly SignalBridge bridge;
@@ -35,6 +36,8 @@ internal sealed class BridgeLocalApi : IDisposable
         media=new BridgeMedia(bridge);
         followup=new BridgeFollowup(bridge,cdpPort,contacts,events.Signal);
         libraries=new BridgeLibraries(contacts);
+        link = new BridgeLink(() => bridge.RecoveryPaused, () => bridge.Cdp.IsConnected, () => bridge.Status == "ready",
+            expression => bridge.Cdp.Evaluate(expression, retryOnContextLoss: false, timeoutMs: 5000));
         send=new BridgeSendApi(bridge,RecordSend);
         bridge.StatusChanged+=OnStatus;
     }
@@ -100,6 +103,7 @@ internal sealed class BridgeLocalApi : IDisposable
                 reply = method switch
                 {
                     _ when uri.AbsolutePath == "/api/translation-models" => await BridgeModels.Handle(uri, method, token),
+                    _ when uri.AbsolutePath == "/api/link-device" => await link.Handle(method, body, token),
                     "GET" when uri.AbsolutePath is "/api/weather" or "/api/local-info" =>
                         await info.Get(uri.AbsolutePath == "/api/local-info", BridgeReadApi.Query(uri, "city"), token),
                     "GET" => await reads.Get(uri, false, profile),

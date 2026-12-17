@@ -57,6 +57,7 @@ internal static class StabilityTests
             LibraryTests.Run(root.FullName).GetAwaiter().GetResult();
             LocalInfoTests.Run().GetAwaiter().GetResult();
             ModelTests.Run().GetAwaiter().GetResult();
+            LinkTests.Run().GetAwaiter().GetResult();
         }
         finally { root.Delete(true); }
 

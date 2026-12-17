@@ -31,6 +31,8 @@ static partial class BridgeDiffTests
             Check(File.Exists(Path.Combine(src, "src", "contact-store.js")) && File.Exists(driver), "bridge diff: Node sources and driver found");
             if (fails > 0) return fails;
             StoreDiff(src, driver, node, temp);
+            var device = File.ReadAllText(Path.Combine(src, "src", "link-device.js")).ReplaceLineEndings("\n");
+            Check(device.Contains("export " + BridgeLink.View + "\n", StringComparison.Ordinal), "bridge diff: native installer script matches Node");
             ReadDiff(src, driver, node, temp).GetAwaiter().GetResult();
         }
         finally { try { Directory.Delete(temp, true); } catch { } }
