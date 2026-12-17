@@ -10,6 +10,9 @@ string selfName = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? ""
 if (selfName.Equals("Signal", StringComparison.OrdinalIgnoreCase)) return FakeApps.Signal(args);
 if (selfName.Equals("node", StringComparison.OrdinalIgnoreCase)) return FakeApps.Node(args);
 
+// 开发时只跑网页桥 CDP 这一组：--only-cdp（CI 不用，CI 跑全部）
+if (args.Contains("--only-cdp")) { int f = CdpTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
+
 int fails = 0;
 void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
 
@@ -176,6 +179,9 @@ try
 
     // 21. 后台任务：跟着指挥舱退出、Signal 更新后恢复、托盘编号
     fails += BackgroundTests.Run();
+
+    // 21b. 网页桥 CDP 客户端：在假 Signal 调试端口上选对隔离环境（指挥舱内嵌后网页桥重启）
+    fails += CdpTests.Run();
 
     // 22. 原来由 node.exe 跑的小程序改 C# 后，和原 JS 逐字节对照（需要安装包里的 Signal-web 目录）
     if (args.Length > 0 && File.Exists(args[0])) fails += DataTests.Run(Path.GetDirectoryName(Path.GetFullPath(args[0])));

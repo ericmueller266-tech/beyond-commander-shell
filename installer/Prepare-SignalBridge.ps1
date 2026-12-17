@@ -61,6 +61,11 @@ try {
         if ($LASTEXITCODE) { throw 'Signal dynamic debug port patch does not match source bundle' }
         node (Join-Path $PSScriptRoot '../tests/signal-dynamic-port.mjs') (Join-Path $app 'src/cdp.js')
         if ($LASTEXITCODE) { throw 'Signal dynamic debug port test failed' }
+        # 只连 Signal 自己的隔离环境：指挥舱内嵌桌面端会加 bt_sd_* 隔离环境，网页桥重启后不能连到那里（否则一直卡在“正在打开 Signal”）
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-isolated-context.patch')
+        if ($LASTEXITCODE) { throw 'Signal isolated context patch does not match source bundle' }
+        node (Join-Path $PSScriptRoot '../tests/signal-isolated-context.mjs') (Join-Path $app 'src/cdp.js')
+        if ($LASTEXITCODE) { throw 'Signal isolated context test failed' }
         node (Join-Path $PSScriptRoot '../tools/prepare-workspace-ui.cjs') signal $app
         if ($LASTEXITCODE) { throw 'Signal toolbox update failed' }
         # 网页桥原作者开发时用的启动脚本（重启 Signal 带调试端口、开机自启、start.bat），指挥舱从来不用（Signal 由账号面板自己启动）。

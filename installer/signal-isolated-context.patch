@@ -1,0 +1,35 @@
+diff --git a/src/cdp.js b/src/cdp.js
+--- a/src/cdp.js
++++ b/src/cdp.js
+@@ -14,6 +14,14 @@ import { readFileSync } from 'node:fs';
+ // blocking the next candidate (and thus defeating the IPv4→IPv6 fallback).
+ const PROBE_TIMEOUT_MS = 2500;
+ 
++export const ELECTRON_ISOLATED_WORLD = 'Electron Isolated Context';
++export function isolatedContextRank(ctx) {
++  if (!ctx || !ctx.auxData || ctx.auxData.type !== 'isolated') return 0;
++  const name = String(ctx.name || '');
++  if (name === ELECTRON_ISOLATED_WORLD) return 2;
++  if (name.startsWith('bt_')) return 0;
++  return 1;
++}
+ export class CdpClient extends EventEmitter {
+   /** @param {{ host?: string, port?: number }} [opts] */
+   constructor(opts = {}) {
+@@ -233,9 +241,15 @@ export class CdpClient extends EventEmitter {
+     // Lifecycle of execution contexts.
+     if (msg.method === 'Runtime.executionContextCreated') {
+       const ctx = msg.params.context;
+-      if (ctx.auxData && ctx.auxData.type === 'isolated') {
++      // Signal's redux store lives in Electron's preload world. The cockpit adds its own isolated
++      // worlds (bt_sd_*) every time it embeds the desktop window; on Runtime.enable they are replayed
++      // after Electron's, so taking "any isolated context" left a restarted bridge stuck in a world
++      // without Signal's data. Rank: Electron's world 2, other isolated worlds 1, bt_* / main world 0.
++      const rank = isolatedContextRank(ctx);
++      if (rank > 0 && (this._isolatedContextId == null || rank >= (this._isolatedRank || 0))) {
+         const changed = this._isolatedContextId !== ctx.id;
+         this._isolatedContextId = ctx.id;
++        this._isolatedRank = rank;
+         if (changed) {
+           this.emit('context-changed', ctx.id);
+           this._flushReady();

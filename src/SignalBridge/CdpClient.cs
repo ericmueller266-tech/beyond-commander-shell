@@ -35,7 +35,22 @@ internal sealed class CdpClient : IDisposable
     long nextId;
     readonly ConcurrentDictionary<long, Pending> pending = new();
     int? isolatedContextId;
+    int isolatedRank;
     bool connected, closing;
+
+    // Signal 的 Redux / ConversationController 在 Electron 预加载脚本的隔离环境里。
+    // 同一页面上还可能有别人建的隔离环境：指挥舱内嵌桌面端时每接管一次就加一个 bt_sd_*，里面没有 Signal 的数据。
+    // 原 cdp.js 来一个隔离环境就用一个，网页桥在这些环境出现之后重启就会连错、一直读不到消息。
+    // 2 = Electron 的预加载环境；1 = 其他隔离环境（Signal 改名时的退路）；0 = 不用（指挥舱自己的 bt_* 环境、非隔离环境）
+    public const string ElectronWorld = "Electron Isolated Context";
+    public static int ContextRank(JsonNode ctx)
+    {
+        if ((string)ctx?["auxData"]?["type"] != "isolated") return 0;
+        string name = (string)ctx["name"] ?? "";
+        if (name == ElectronWorld) return 2;
+        if (name.StartsWith("bt_", StringComparison.Ordinal)) return 0;
+        return 1;
+    }
     Task connecting;
     System.Threading.Timer reconnectTimer;
     int reconnectAttempts;
@@ -78,6 +93,8 @@ internal sealed class CdpClient : IDisposable
 
     public bool IsConnected { get { lock (gate) return connected && isolatedContextId != null; } }
     public int? IsolatedContextId { get { lock (gate) return isolatedContextId; } }
+    // 最近一次接收循环异常结束的原因（诊断用）
+    public Exception LastReceiveError { get; private set; }
     public int ReconnectAttempts { get { lock (gate) return reconnectAttempts; } }
     public string HttpBase => BaseFor(Host);
 
@@ -225,7 +242,7 @@ internal sealed class CdpClient : IDisposable
                 if (current) OnMessage(text);
             }
         }
-        catch { }
+        catch (Exception e) { LastReceiveError = e; }
         OnClose(socket);
     }
 
@@ -238,11 +255,21 @@ internal sealed class CdpClient : IDisposable
         if (method == "Runtime.executionContextCreated")
         {
             var ctx = m["params"]?["context"];
-            if ((string)ctx?["auxData"]?["type"] == "isolated")
+            int rank = ContextRank(ctx);
+            if (rank > 0)
             {
                 int id = (int)ctx["id"];
-                bool changed;
-                lock (gate) { changed = isolatedContextId != id; isolatedContextId = id; }
+                bool changed = false;
+                lock (gate)
+                {
+                    // 同级的新环境顶替旧的（页面重载）；低一级的永远不顶替高一级的
+                    if (isolatedContextId == null || rank >= isolatedRank)
+                    {
+                        changed = isolatedContextId != id;
+                        isolatedContextId = id;
+                        isolatedRank = rank;
+                    }
+                }
                 if (changed) { ContextChanged?.Invoke(id); FlushReady(); }
             }
             return;
