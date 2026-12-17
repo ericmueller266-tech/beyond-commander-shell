@@ -412,6 +412,12 @@ static class CdpTests
                 live=9556;
                 try{dynamicPort.FindRendererTarget().GetAwaiter().GetResult();Check(false,"stale port accepted");}
                 catch(CdpException){Check(true,"cdp: previous port rejected after restart");}
+                dynamicPort.FetchJson=(_,_)=>{
+                    live=9557;
+                    return Task.FromResult(new JsonArray(Target("file:///signal/background.html","ws://127.0.0.1:9557/devtools/page/T")).ToJsonString());
+                };
+                try{dynamicPort.FindRendererTarget().GetAwaiter().GetResult();Check(false,"port switched mid-probe");}
+                catch(CdpException){Check(true,"cdp: port switch during discovery invalidates response");}
                 dynamicPort.FetchJson=(_,_)=>{Interlocked.Increment(ref attempts);return Task.FromResult("[]");};
                 int before=attempts;
                 dynamicPort.Start();

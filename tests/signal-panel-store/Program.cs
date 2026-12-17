@@ -16,6 +16,7 @@ if (selfName.Equals("node", StringComparison.OrdinalIgnoreCase)) return FakeApps
 // 开发时只跑一组：--only-cdp（网页桥 CDP）/ --only-app（面板接口）；CI 不用，CI 跑全部
 if (args.Contains("--only-cdp")) { int f = CdpTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
 if (args.Contains("--only-app")) { int f = AppTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
+if (args is ["--panel-ui", var panelHtml]) return AppTests.Run(panelHtml);
 // 网页桥 C# 版和 Node 版逐条对照：--bridge-diff <打过补丁的 signalwebapp-main.zip 或解压目录> [node.exe]（CI 在 Prepare-SignalBridge.ps1 之后跑）
 int diffAt = Array.IndexOf(args, "--bridge-diff");
 if (diffAt >= 0) { int f = BridgeDiffTests.Run(args[diffAt + 1], diffAt + 2 < args.Length ? args[diffAt + 2] : "node"); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }

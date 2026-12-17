@@ -185,6 +185,8 @@ internal sealed class CdpClient : IDisposable
             _ = ConnectAsync().ContinueWith(t => { if(t.IsFaulted) ScheduleReconnect(t.Exception.GetBaseException()); },TaskScheduler.Default);
     }
 
+    bool IsOwnDebuggerUrl(string url) => IsOwnDebuggerUrl(url, LivePort);
+
     internal async Task<JsonNode> FindRendererTarget()
     {
         int expected=LivePort;
@@ -200,7 +202,9 @@ internal sealed class CdpClient : IDisposable
                 var pages = targets.Where(t => (string)t?["type"] == "page" && IsSignalBackgroundUrl((string)t?["url"])).ToList();
                 if (pages.Count > 1) throw new CdpException(pages.Count + " background.html pages (not guessing which one is Signal)");
                 if (pages.Count == 0) throw new CdpException("no background.html among " + targets.Count + " target(s)");
-                if (LivePort!=expected || !IsOwnDebuggerUrl((string)pages[0]["webSocketDebuggerUrl"],expected)) throw new CdpException("background.html debugger address is not on this machine's port " + expected);
+                if (!IsOwnDebuggerUrl((string)pages[0]["webSocketDebuggerUrl"])) throw new CdpException("background.html debugger address is not on this machine's port " + expected);
+                if (LivePort != expected || !IsOwnDebuggerUrl((string)pages[0]["webSocketDebuggerUrl"], expected))
+                    throw new CdpException("Signal local port changed during discovery");
                 Host = host;
                 return pages[0];
             }
@@ -244,7 +248,7 @@ internal sealed class CdpClient : IDisposable
         socket.Options.KeepAliveInterval = TimeSpan.Zero;
         lock (gate)
         {
-            if(closing || !IsOwnDebuggerUrl((string)page["webSocketDebuggerUrl"],LivePort))
+            if(closing || !IsOwnDebuggerUrl((string)page["webSocketDebuggerUrl"]))
             {
                 socket.Dispose();
                 if(closing)return;

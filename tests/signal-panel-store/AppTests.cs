@@ -15,7 +15,7 @@ static class AppTests
 
     static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
 
-    public static int Run()
+    public static int Run(string panelHtml = null)
     {
         int fails = 0;
         void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
@@ -75,6 +75,18 @@ static class AppTests
 
         try
         {
+            if (panelHtml != null)
+            {
+                Directory.CreateDirectory(places.Here);
+                File.Copy(panelHtml, Path.Combine(places.Here, "panel.html"));
+                var browser = new ProcessStartInfo("node") { UseShellExecute = false };
+                browser.ArgumentList.Add(Path.GetFullPath("tests/signal-panel-store/panel-ui.cjs"));
+                browser.ArgumentList.Add(url);
+                var result = TestProcess.Run(browser);
+                Console.WriteLine(result.stdout);
+                if (result.code != 0) Console.Error.WriteLine(result.stderr);
+                return result.code;
+            }
             var (code, view) = Call("GET", "/api/state", auth: false);
             var keys = view.AsObject().Select(p => p.Key).ToList();
             var rowKeys = AccountRow(view, "Account2").Select(p => p.Key).ToList();
