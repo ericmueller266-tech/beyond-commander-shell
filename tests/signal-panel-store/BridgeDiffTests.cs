@@ -8,7 +8,7 @@ using BeyondShell.SignalBridge;
 // 网页桥 C# 版 和 Node 版逐条对照（tests/bridge-diff/store-driver.mjs 是 Node 一侧）。
 // 同一串操作两边各跑一遍（各用自己的目录），比较：每一步的返回值 / 错误文字 / 状态码、写出的文件；
 // 再交叉读：C# 读 Node 写的文件、Node 读 C# 写的文件，结果要和各自读自己的一样（新旧版本来回切换不丢数据）。
-static class BridgeDiffTests
+static partial class BridgeDiffTests
 {
     static int fails;
     static void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
@@ -31,6 +31,7 @@ static class BridgeDiffTests
             Check(File.Exists(Path.Combine(src, "src", "contact-store.js")) && File.Exists(driver), "bridge diff: Node sources and driver found");
             if (fails > 0) return fails;
             StoreDiff(src, driver, node, temp);
+            ReadDiff(src, driver, node, temp).GetAwaiter().GetResult();
         }
         finally { try { Directory.Delete(temp, true); } catch { } }
         return fails;

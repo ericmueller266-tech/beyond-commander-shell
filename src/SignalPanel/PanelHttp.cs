@@ -248,10 +248,17 @@ internal sealed class PanelServer : IDisposable
     // 自带门禁的接口（不过总闸，先过自己的 gate）
     public void MapSpecial(string path, Func<IPanelRequest, PanelReply, string, PanelReply> gate, Handler handler) => special[path] = (gate, handler);
 
+    internal static string ListenError(int port, int code) => code switch
+    {
+        183 or 32 or 10048 => $"Signal 账号面板要用的端口 {port} 被别的程序占用了。请关闭占用该端口的程序后重新打开出海指挥舱。",
+        5 or 10013 => $"Windows 拒绝了 Signal 账号面板监听本机端口 {port} 的请求（错误码 {code}）。请检查本机网络访问权限。",
+        _ => $"Signal 账号面板无法启动本机服务（端口 {port}，Windows 错误码 {code}）。请将此错误码提供给技术支持。"
+    };
+
     public void Start()
     {
         try { listener.Start(); }
-        catch (HttpListenerException) { throw new PanelStoreException("Signal 账号面板要用的端口 " + Port + " 被别的程序占用了。请重启电脑后再打开出海指挥舱。"); }
+        catch (HttpListenerException e) { throw new PanelStoreException(ListenError(Port, e.NativeErrorCode)); }
         _ = Task.Run(AcceptLoop);
     }
 

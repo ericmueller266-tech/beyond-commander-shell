@@ -40,6 +40,8 @@ static class HttpTests
     {
         int fails = 0;
         void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
+        Check(PanelServer.ListenError(Port, 6).Contains("错误码 6") && !PanelServer.ListenError(Port, 6).Contains("占用"), "server: invalid handle is not a port conflict");
+        Check(PanelServer.ListenError(Port, 5).Contains("权限"), "server: permission denied is distinct from a port conflict");
         string Err(PanelReply r) => r == null ? "" : (string)JsonNode.Parse(r.Body)["error"];
 
         // ---- 总闸 ----

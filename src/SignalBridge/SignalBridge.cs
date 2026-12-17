@@ -64,8 +64,9 @@ internal sealed class BridgeOperationException : Exception
 
 // 照 signalwebapp-main/src/bridge.js：包住 CDP 客户端和注入页面的接口，定时取回页面里积攒的事件（drain）。
 // 状态：connecting | ready | disconnected | recovery-required，只在变化时发 Status 事件。
-internal sealed class SignalBridge : IDisposable
+internal sealed class SignalBridge : IDisposable, IBridgeReader
 {
+    public bool LoginAvailable => Cdp.IsConnected;
     public readonly CdpClient Cdp;
     readonly string installScript, drainScript;
     volatile bool injected, draining, drainAgain, recoveryPaused, wakeSeen;
