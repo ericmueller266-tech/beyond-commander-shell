@@ -12,6 +12,9 @@ const {readDiagnostic,readDiagnosticLabel} = await load('public/read-diagnostic.
 const {normalizeContactInput} = await load('public/new-chat.js');
 const {normalizeNickname} = await load('public/nickname.js');
 const {normalizeContactAction} = await load('public/contact-actions.js');
+const {chineseProblem} = await load('public/han-guard.js');
+const {voiceMetadata} = await load('public/voice-format.js');
+const {findYouTubeUrl} = await load('src/youtube.js');
 const source = fs.readFileSync(path.join(src,'src/server.js'),'utf8');
 function block(start, end) {
   const i = source.indexOf(start), j = source.indexOf(end,i+start.length);
@@ -28,6 +31,7 @@ const routes = [
   block("if (pathname === '/api/conversations' &&", 'const actionMatch'),
   block('const nicknameMatch', 'm = pathname.match(/^\\/api\\/avatars'),
   block('// /api/conversations/:id/read','// POST /api/gif/key'),
+  block("if (pathname === '/api/link-preview/warm'",'// /api/conversations/:id/messages/:messageId/react'),
   block('m = pathname.match(/^\\/api\\/conversations\\/([^/]+)\\/peek$', '// /api/attachments/')
 ].join('\n');
 const contactStore = new ContactStore(path.join(root,'contacts'));
@@ -36,12 +40,14 @@ fs.mkdirSync(path.join(root,'contacts'),{recursive:true});
 fs.writeFileSync(path.join(root,'contacts/account-id'),'fixture');
 notesStore.set('a/b','x'.repeat(90)+' FindMe');
 const LAN_AUTH = Symbol();
-const handler = Function('deps', 'const {LAN_AUTH,contactStore,notesStore,notePreview,readDiagnostic,readDiagnosticLabel,normalizeContactInput,normalizeNickname,normalizeContactAction}=deps;'+
+const handler = Function('deps', 'const {LAN_AUTH,contactStore,notesStore,notePreview,readDiagnostic,readDiagnosticLabel,normalizeContactInput,normalizeNickname,normalizeContactAction,chineseProblem,voiceMetadata,findYouTubeUrl}=deps;'+
+  'const singleReviews={take:()=>false},recordSendResult=()=>{};'+
+  block('const SEND_BODY_MAX','// In-flight fetches')+
   'const CDP_PORT=9301, BUILD="test", SERVER_STARTED_AT="start", lan={view:()=>({local:true})}; let lastSend=null,lastRead=null;'+
   block('function sendJson(', '// ---- avatar byte cache')+
   block('function bridgeError(', 'const handler = async')+
   'return async (req,res,url,bridge,broadcast)=>{const pathname=url.pathname;try{\n'+routes+'\n}catch(e){bridgeError(res,e)}}')(
-  {LAN_AUTH,contactStore,notesStore,notePreview,readDiagnostic,readDiagnosticLabel,normalizeContactInput,normalizeNickname,normalizeContactAction});
+  {LAN_AUTH,contactStore,notesStore,notePreview,readDiagnostic,readDiagnosticLabel,normalizeContactInput,normalizeNickname,normalizeContactAction,chineseProblem,voiceMetadata,findYouTubeUrl});
 const results=[];
 for(const test of JSON.parse(fs.readFileSync(ops,'utf8'))){
   const calls=[];
@@ -51,6 +57,7 @@ for(const test of JSON.parse(fs.readFileSync(ops,'utf8'))){
     return test.data;
   };
   const bridge = {status:test.state||'ready', desktopNetwork:{state:'connected'}, cdp:{isConnected:true},
+    sendText:call('send'),sendMedia:call('media'),deleteMessage:call('delete'),editMessage:call('edit'),warmLinkPreview:call('warm'),
     syncDiagnostics:()=>({pendingReads:0}),ping:call('ping'),getMessages:call('messages'),
     getNickname:call('nickname'), listConversations:call('list'),recover:()=>calls.push(['recover']),
     setNote:call('setNote'),setContactAction:call('contact'),setNickname:call('setNickname'),

@@ -40,6 +40,7 @@ internal static class StabilityTests
     public static void Run()
     {
         EventTests.Run().GetAwaiter().GetResult();
+        MediaTests.Run().GetAwaiter().GetResult();
         var root = Directory.CreateTempSubdirectory("panel-note-test-");
         try
         {

@@ -64,8 +64,10 @@ internal sealed class BridgeOperationException : Exception
 
 // 照 signalwebapp-main/src/bridge.js：包住 CDP 客户端和注入页面的接口，定时取回页面里积攒的事件（drain）。
 // 状态：connecting | ready | disconnected | recovery-required，只在变化时发 Status 事件。
-internal sealed class SignalBridge : IDisposable, IBridgeReader, IBridgeWriter
+internal sealed class SignalBridge : IDisposable, IBridgeReader, IBridgeWriter, IBridgeMedia, IBridgeSend
 {
+    public int? OnlineContext => Status=="ready" && Cdp.IsConnected && (string)DesktopNetwork?["state"]=="online"
+        ? Cdp.IsolatedContextId : null;
     public bool LoginAvailable => Cdp.IsConnected;
     public readonly CdpClient Cdp;
     readonly string installScript, drainScript;
@@ -280,7 +282,7 @@ internal sealed class SignalBridge : IDisposable, IBridgeReader, IBridgeWriter
 
     // ---- 调用注入页面的接口（window.__sb.xxx） ----
 
-    static readonly HashSet<string> ReadOnly = new(StringComparer.Ordinal) { "ping", "getNickname", "listConversations", "getAvatar", "getAttachment", "getPreviewImage", "getQuoteThumbnail", "transcriptionSource", "mediaAccess" };
+    static readonly HashSet<string> ReadOnly = new(StringComparer.Ordinal) { "ping", "getNickname", "listConversations", "getAvatar", "getAttachment", "getPreviewImage", "getQuoteThumbnail", "getSticker", "transcriptionSource", "mediaAccess" };
 
     // 参数照 JSON.stringify 序列化（undefined → null）
     public async Task<JsonNode> Call(string method, params JsonNode[] args)
@@ -325,6 +327,7 @@ internal sealed class SignalBridge : IDisposable, IBridgeReader, IBridgeWriter
     public Task<JsonNode> GetAttachment(JsonNode messageId, JsonNode index, JsonNode opts = null) => Call("getAttachment", messageId, index, opts ?? new JsonObject());
     public Task<JsonNode> GetPreviewImage(JsonNode messageId, JsonNode index) => Call("getPreviewImage", messageId, index);
     public Task<JsonNode> GetQuoteThumbnail(JsonNode messageId) => Call("getQuoteThumbnail", messageId);
+    public Task<JsonNode> GetSticker(JsonNode messageId) => Call("getSticker", messageId);
     public Task<JsonNode> WarmLinkPreview(JsonNode text) => Call("warmLinkPreview", text);
     public Task<JsonNode> SendText(JsonNode id, JsonNode body, JsonNode bodyRanges, JsonNode opts = null) => Call("sendText", id, body, bodyRanges ?? new JsonArray(), opts ?? new JsonObject());
     public Task<JsonNode> MarkRead(JsonNode id) => Call("markRead", id);

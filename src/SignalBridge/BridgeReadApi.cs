@@ -37,20 +37,22 @@ internal sealed class BridgeReadApi(IBridgeReader bridge, int port, ContactStore
     JsonObject lastRead;
     static BridgeReply Error(int status, string error) => new(status, new JsonObject { ["error"] = error });
 
+    internal static string Query(Uri url,string key)
+    {
+        // URLSearchParams.get is case-sensitive and takes the first occurrence.
+        foreach (var pair in url.Query.TrimStart('?').Split('&'))
+        {
+            var fields = pair.Split('=', 2);
+            if (System.Net.WebUtility.UrlDecode(fields[0]) == key)
+                return fields.Length == 1 ? "" : System.Net.WebUtility.UrlDecode(fields[1]);
+        }
+        return null;
+    }
+
     public async Task<BridgeReply> Get(Uri url, bool lan, string profile)
     {
         string path = url.AbsolutePath;
-        // URLSearchParams.get is case-sensitive and takes the first occurrence.
-        string Param(string key)
-        {
-            foreach (var pair in url.Query.TrimStart('?').Split('&'))
-            {
-                var fields = pair.Split('=', 2);
-                if (System.Net.WebUtility.UrlDecode(fields[0]) == key)
-                    return fields.Length == 1 ? "" : System.Net.WebUtility.UrlDecode(fields[1]);
-            }
-            return null;
-        }
+        string Param(string key) => Query(url,key);
         switch (path)
         {
             case "/api/status": return await Status(Param("light") == "1", lan);

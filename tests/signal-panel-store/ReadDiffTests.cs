@@ -3,7 +3,7 @@ using BeyondShell.SignalBridge;
 
 static partial class BridgeDiffTests
 {
-    sealed class ReaderFixture(JsonObject test) : IBridgeReader, IBridgeWriter
+    sealed class ReaderFixture(JsonObject test) : IBridgeReader, IBridgeWriter, IBridgeSend
     {
         public JsonArray Calls = new();
         public string Status => (string)test["state"] ?? "ready";
@@ -21,6 +21,12 @@ static partial class BridgeDiffTests
         public Task<JsonNode> ListConversations(JsonNode opts) => Call("list", opts);
         public Task<JsonNode> GetNickname(JsonNode id) => Call("nickname", id);
         public void Recover() => Calls.Add(new JsonArray("recover"));
+        public int? OnlineContext { get; set; } = 1;
+        public Task<JsonNode> WarmLinkPreview(JsonNode text) => Call("warm",text);
+        public Task<JsonNode> SendText(JsonNode id,JsonNode text,JsonNode ranges,JsonNode opts) => Call("send",id,text,ranges,opts);
+        public Task<JsonNode> SendMedia(JsonNode id,JsonNode text,JsonNode files,JsonNode ranges,JsonNode opts) => Call("media",id,text,files,ranges,opts);
+        public Task<JsonNode> EditMessage(JsonNode id,JsonNode target,JsonNode text,JsonNode ranges,JsonNode opts=null) => Call("edit",id,target,text,ranges);
+        public Task<JsonNode> DeleteMessage(JsonNode id,JsonNode target,bool everyone) => Call("delete",id,target,everyone);
         public Task<JsonNode> SetNote(JsonNode id, JsonNode value) => Call("setNote",id,value);
         public Task<JsonNode> SetNickname(JsonNode id, JsonNode value) => Call("setNickname",id,value);
         public Task<JsonNode> SetContactAction(JsonNode id, JsonNode value) => Call("contact",id,value);
@@ -109,6 +115,26 @@ static partial class BridgeDiffTests
             """{"type":"username","value":"@demo.01"}""","""{"type":"username","value":"demo"}""",
             """{"type":"e164","value":"+1 (202) 555-0100"}""","""{"type":"e164","value":"001"}"""})
             Post("conversations/new",raw);
+        foreach (var raw in new[]{"{","{}", """{"text":"中文，中文！"}""", """{"text":"𠀀"}""",
+            """{"text":"hello","bodyRanges":[null,{"length":2,"style":1,"start":0},{"length":10,"style":2,"start":1}]}"""})
+        {
+            Post(c+"messages/m/edit",raw);
+            Post(c+"send",raw);
+        }
+        foreach(var raw in new[]{
+            """{"text":"ok","quoteMessageId":"bad/id"}""", """{"text":"ok","expectedConversationId":"other"}""",
+            """{"text":"ok","quoteMessageId":"q-1"}""", """{"text":"中文","manualToken":"expired"}""",
+            """{"text":"https://youtu.be/123456789ab"}""", """{"attachments":[null]}""",
+            """{"viewOnce":true,"attachments":[{"base64":"QQ==","contentType":"image/jpeg","width":5}]}""",
+            """{"viewOnce":true,"attachments":[{"base64":"QQ==","contentType":"text/plain"}]}""",
+            """{"attachments":[{"base64":"QQ==","voice":true}]}""",
+            """{"attachments":[{"base64":"SUQz","duration":2,"voice":true,"contentType":"audio/mpeg"}]}""",
+            """{"attachments":[{"base64":"YWJj","duration":2,"voice":true,"contentType":"audio/mpeg"}]}"""})
+            Post(c+"send",raw);
+        Post(c+"messages/m/delete","""{"forEveryone":true}""");
+        Post(c+"messages/m/delete","{");
+        Post("link-preview/warm","""{"text":"link"}""");
+        Post("link-preview/warm","{}");
         var expected = RunNode(node, Path.Combine(Path.GetDirectoryName(driver),"read-driver.mjs"),src,tests,
             Path.Combine(temp,"node-reads"),temp);
         Check(expected.Count == tests.Count, "read API: Node returned every response");
@@ -126,7 +152,9 @@ static partial class BridgeDiffTests
             var write = new BridgeWriteApi(reader,notes,()=>reader.Calls.Add(new JsonArray("changed")));
             var uri = new Uri("http://127.0.0.1"+(string)t["path"]);
             using var stream = new MemoryStream(JsCompat.Utf8.GetBytes((string)t["raw"] ?? ""));
+            var send = new BridgeSendApi(reader,_=>{});
             var reply = (string)t["method"] == "POST" ? await write.Post(uri,(bool)t["lan"],stream,default)
+                ?? await send.Post(uri,(bool)t["lan"],stream,default)
                 : await api.Get(uri,(bool)t["lan"],(string)t["profile"]);
             using var http = reply.ToHttp();
             var actual = new JsonObject {
@@ -141,5 +169,46 @@ static partial class BridgeDiffTests
             ()=>notes.TrySet("race",i.ToString(),true,""))));
         Check(writes.Count(x=>x)==1 && notes.Read("race")==Array.IndexOf(writes,true).ToString(),
             "only one concurrent edit can commit against the same note base");
+        await CheckConfirmation();
+    }
+
+    sealed class ReviewClock : TimeProvider
+    {
+        public long Ms;
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.FromUnixTimeMilliseconds(Ms);
+    }
+    static async Task CheckConfirmation()
+    {
+        var reader = new ReaderFixture(new JsonObject { ["data"]=J("""{"ok":true}""") });
+        var clock = new ReviewClock();
+        var send = new BridgeSendApi(reader,_=>{},clock);
+        async Task<BridgeReply> Post(string route,JsonObject body,bool lan=false)
+        {
+            using var input = new MemoryStream(JsCompat.Utf8.GetBytes(body.ToJsonString()));
+            return await send.Post(new Uri("http://127.0.0.1/api/"+route),lan,input,default);
+        }
+        Task<BridgeReply> Review(bool lan=false) => Post("review-single-chinese",new JsonObject{["text"]="你好",["id"]="a"},lan);
+        async Task<string> Issue() => (string)(await Review()).Body["token"];
+        Task<BridgeReply> Submit(string key,string id="a",string text="你好",bool lan=false) =>
+            Post("conversations/"+id+"/send",new JsonObject { ["expectedConversationId"]=id,["text"]=text,["manualToken"]=key },lan);
+        Check((await Review(true)).Status==409, "review: LAN cannot issue");
+        string token = await Issue();
+        Check((await Submit(token,"b")).Status==409 && (await Submit(token)).Status==409,"review: wrong chat consumes token");
+        Check((await Submit(await Issue(),text:"换了")).Status==409,"review: changed text");
+        Check((await Submit(await Issue(),lan:true)).Status==409,"review: LAN cannot redeem");
+        token = await Issue();
+        clock.Ms+=15000;
+        Check((await Submit(token)).Status==409,"review: expiry boundary");
+        token = await Issue();
+        reader.OnlineContext = 2;
+        Check((await Submit(token)).Status==409,"review: context changed");
+        token = await Issue();
+        send.Invalidate();
+        Check((await Submit(token)).Status==409 && reader.Calls.Count==0,"review: offline transition invalidates pending confirmation");
+        token = await Issue();
+        var attempts = await Task.WhenAll(Enumerable.Range(0,8).Select(_=>Task.Run(()=>Submit(token))));
+        Check(attempts.Count(x=>x.Status==200)==1 && attempts.Count(x=>x.Status==409)==7 &&
+            reader.Calls.Count==1 && (string)reader.Calls[0][4]["reviewedBody"]=="你好" &&
+            (bool)reader.Calls[0][4]["linkPreview"]==false,"review: concurrent replay sends exactly once");
     }
 }

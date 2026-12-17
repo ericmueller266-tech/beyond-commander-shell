@@ -5,8 +5,63 @@ using System.Text.RegularExpressions;
 namespace BeyondShell.SignalBridge;
 
 // Local API boundary only. The web server must supply the transport peer, never a forwarded address.
-internal sealed class BridgeLocalApi(int port, int cdpPort, BridgeReadApi reads, BridgeWriteApi writes, BridgeEvents events)
+internal sealed class BridgeLocalApi : IDisposable
 {
+    readonly int port, cdpPort;
+    readonly BridgeReadApi reads;
+    readonly BridgeWriteApi writes;
+    readonly BridgeEvents events;
+    readonly BridgeMedia media;
+    readonly BridgeSendApi send;
+    readonly SignalBridge bridge;
+    JsonObject lastSend;
+    int closed;
+
+    public BridgeLocalApi(int port,SignalBridge bridge,string work,string label,string build,Func<JsonObject> lanView)
+    {
+        this.port=port;
+        this.bridge=bridge;
+        cdpPort=bridge.Cdp.Port;
+        var contacts=new ContactStore(Path.Combine(work,"contacts-v1",cdpPort.ToString()));
+        var notes=new LocalNotesStore(Path.Combine(work,"notes.json"),Path.Combine(work,"notes-v2",cdpPort.ToString()));
+        events=new BridgeEvents(bridge);
+        reads=new BridgeReadApi(bridge,cdpPort,contacts,notes,lanView,label,build,
+            DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",System.Globalization.CultureInfo.InvariantCulture),
+            ()=>Volatile.Read(ref lastSend));
+        writes=new BridgeWriteApi(bridge,notes,()=>events.Signal(new JsonObject { ["type"]="conversations" }));
+        media=new BridgeMedia(bridge);
+        send=new BridgeSendApi(bridge,RecordSend);
+        bridge.StatusChanged+=OnStatus;
+    }
+
+    void OnStatus(string status)
+    {
+        if (status!="ready" || bridge.OnlineContext==null) send.Invalidate();
+    }
+
+    void RecordSend(JsonNode result)
+    {
+        bool ok=result?["ok"] is JsonValue v && v.TryGetValue<bool>(out var success) && success;
+        var raw=(result?["code"] ?? result?["error"])?.ToString() ?? "";
+        string[] allowed=["attachment-writer-unavailable","attachment-prepare-failed","blocked-chinese",
+            "recipient-mismatch","interface-unsupported","view-once-unsupported","context-lost","disconnected","timeout","native-error","unconfirmed"];
+        var code=ok ? "local-confirmed" : allowed.FirstOrDefault(x=>raw.Contains(x,StringComparison.Ordinal)) ??
+            (raw.Contains("version-incompatible",StringComparison.Ordinal) ? "interface-unsupported" : "other-error");
+        var sendInfo=new JsonObject { ["at"]=DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",System.Globalization.CultureInfo.InvariantCulture),
+            ["ok"]=ok, ["code"]=code };
+        if (result?["stage"]?.ToString() is "connect" or "entry" or "schema-alias" or "writer-alias" or "writer-found" or "ready")
+            sendInfo["stage"]=result["stage"].DeepClone();
+        Volatile.Write(ref lastSend,sendInfo);
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref closed,1)!=0) return;
+        bridge.StatusChanged-=OnStatus;
+        send.Invalidate();
+        events.Dispose();
+    }
+
     static BridgeReply Error(int code, string error) => new(code, new JsonObject { ["error"] = error });
 
     internal bool Allowed(IPAddress remote, string host, string origin, string site)
@@ -19,9 +74,11 @@ internal sealed class BridgeLocalApi(int port, int cdpPort, BridgeReadApi reads,
     }
 
     public async Task<HttpResponseMessage> Dispatch(IPAddress remote, string method, string path,
-        string host, string origin, string site, string profile, Stream body, CancellationToken token)
+        string host, string origin, string site, string profile, Stream body, CancellationToken token,
+        string range = null, string ifNoneMatch = null)
     {
         token.ThrowIfCancellationRequested();
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref closed)!=0,this);
         BridgeReply reply;
         if (!Allowed(remote, host, origin, site))
             reply = Error(403, "local-origin-required");
@@ -36,14 +93,18 @@ internal sealed class BridgeLocalApi(int port, int cdpPort, BridgeReadApi reads,
                 reply = method switch
                 {
                     "GET" => await reads.Get(uri, false, profile),
-                    "POST" => await writes.Post(uri, false, body, token),
+                    "POST" => await writes.Post(uri, false, body, token) ?? await send.Post(uri,false,body,token),
                     _ => null
                 };
+                if (reply == null && method == "GET" && await media.Get(uri,range,ifNoneMatch) is { } file)
+                    return Protect(file);
                 reply ??= Error(404, "not-found");
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
+                if (method=="POST" && uri.AbsolutePath.EndsWith("/send",StringComparison.Ordinal))
+                    RecordSend(new JsonObject { ["error"]=ex.Message });
                 bool unavailable = Regex.IsMatch(ex.Message, "Timed out|not connected|not reachable|not found", RegexOptions.IgnoreCase);
                 reply = new(unavailable ? 503 : 500, new JsonObject {
                     ["error"] = unavailable ? "signal-unreachable" : "bridge-error",

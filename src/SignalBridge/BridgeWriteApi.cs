@@ -23,7 +23,7 @@ internal sealed class BridgeWriteApi(IBridgeWriter bridge, LocalNotesStore notes
     readonly SemaphoreSlim noteWrites = new(1, 1);
     static BridgeReply Error(int status, string message) => new(status, new JsonObject { ["error"] = message });
 
-    static async Task<JsonNode> ReadBody(Stream stream, int limit, CancellationToken cancel)
+    internal static async Task<JsonNode> ReadBody(Stream stream, int limit, CancellationToken cancel)
     {
         using var data = new MemoryStream();
         byte[] buffer = new byte[Math.Min(16384, limit + 1)];

@@ -447,9 +447,8 @@ static class CdpTests
         using var tcp = new TcpListener(IPAddress.Loopback,0);
         tcp.Start();
         int port = ((IPEndPoint)tcp.LocalEndpoint).Port;
-        var read = new BridgeReadApi(bridge,page.Port,null,null,()=>new JsonObject(),null,"test","start",()=>null);
-        using var events = new BridgeEvents(bridge);
-        var api = new BridgeLocalApi(port,page.Port,read,new BridgeWriteApi(bridge,null,()=>{}),events);
+        using var api = new BridgeLocalApi(port,bridge,Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")),
+            null,"test",()=>new JsonObject());
         var host = "127.0.0.1:"+port;
         check(!api.Allowed(IPAddress.Parse("192.0.2.1"),host,null,null) &&
               !api.Allowed(IPAddress.Loopback,"other.invalid:"+port,null,null) &&

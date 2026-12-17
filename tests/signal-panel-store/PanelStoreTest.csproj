@@ -29,6 +29,9 @@
     <Compile Include="../../src/SignalBridge/BridgeReadApi.cs" />
     <Compile Include="../../src/SignalBridge/BridgeWriteApi.cs" />
     <Compile Include="../../src/SignalBridge/BridgeLocalApi.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeMedia.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeSendApi.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeThumbnail.cs" />
     <Compile Include="../../src/SignalBridge/BridgeEvents.cs" />
     <Compile Include="../../src/SignalBridge/SignalBridge.cs" />
     <Compile Include="../../src/SignalBridge/JsCompat.cs" />
