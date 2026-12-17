@@ -37,7 +37,7 @@ internal sealed class PanelReply
     public byte[] Body = Array.Empty<byte>();
     public readonly Dictionary<string, string> Headers = new(StringComparer.OrdinalIgnoreCase);
 
-    static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
 
     public static PanelReply Json(JsonNode body, int status = 200) =>
         new() { Status = status, Body = Encoding.UTF8.GetBytes(body?.ToJsonString(Compact) ?? "null") };
@@ -232,6 +232,11 @@ internal sealed class PanelServer : IDisposable
     // 普通接口（过总闸）。path 不分大小写，和 PowerShell 的 -eq 一样。
     public void Map(string method, string path, Handler handler) => routes.Add((method, path, handler));
 
+    // 路径带参数的接口，如 ^/api/accounts/([^/]+)$（不分大小写，和 PowerShell 的 -match 一样）
+    readonly List<(string method, System.Text.RegularExpressions.Regex pattern, Func<IPanelRequest, PanelReply, System.Text.RegularExpressions.Match, Task<PanelReply>> handler)> patterns = new();
+    public void MapPattern(string method, string pattern, Func<IPanelRequest, PanelReply, System.Text.RegularExpressions.Match, Task<PanelReply>> handler) =>
+        patterns.Add((method, new System.Text.RegularExpressions.Regex(pattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase), handler));
+
     // 自带门禁的接口（不过总闸，先过自己的 gate）
     public void MapSpecial(string path, Func<IPanelRequest, PanelReply, string, PanelReply> gate, Handler handler) => special[path] = (gate, handler);
 
@@ -285,7 +290,18 @@ internal sealed class PanelServer : IDisposable
             {
                 var route = routes.FirstOrDefault(r => string.Equals(r.method, req.Method, StringComparison.OrdinalIgnoreCase) &&
                     string.Equals(r.path, req.Path, StringComparison.OrdinalIgnoreCase));
-                reply = route.handler != null ? await route.handler(req, res) : PanelReply.Error("not found", 404);
+                if (route.handler != null) reply = await route.handler(req, res);
+                else
+                {
+                    reply = null;
+                    foreach (var p in patterns)
+                    {
+                        if (!string.Equals(p.method, req.Method, StringComparison.OrdinalIgnoreCase)) continue;
+                        var m = p.pattern.Match(req.Path);
+                        if (m.Success) { reply = await p.handler(req, res, m); break; }
+                    }
+                    reply ??= PanelReply.Error("not found", 404);
+                }
             }
         }
         // 门禁 / 接口里设的头（no-store、跨域允许等）合进最终回复；最终回复自己设的优先

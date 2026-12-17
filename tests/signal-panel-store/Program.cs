@@ -164,6 +164,9 @@ try
 
     // 17. 启动 / 停止账号、启动队列、设置、更新网页桥（假 Signal / 假 Node 真进程）
     fails += AccountTests.Run();
+
+    // 18. 面板接口（账号列表、启动、停止、修改、设置）
+    fails += AppTests.Run();
 }
 finally { try { Directory.Delete(baseDir, true); } catch { } }
 

@@ -194,7 +194,7 @@ internal sealed class PanelStore
         finally { try { if (File.Exists(temp)) File.Delete(temp); } catch { } }
     }
 
-    static readonly JsonSerializerOptions JsonOut = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    static readonly JsonSerializerOptions JsonOut = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver() };
 
     // 空列表写成 []；null 项去掉（PowerShell 版 Where-Object { $_ } 也会去掉）
     public static void WriteJsonList(string path, JsonArray items)
