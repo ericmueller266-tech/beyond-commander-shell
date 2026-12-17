@@ -34,6 +34,12 @@
     <Compile Include="../../src/SignalBridge/BridgeLibraries.cs" />
     <Compile Include="../../src/SignalBridge/BridgeLocalInfo.cs" />
     <Compile Include="../../src/SignalBridge/BridgeModels.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.Hy.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.Ai.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.Custom.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.Prompts.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.Quality.cs" />
     <Compile Include="../../src/SignalBridge/BridgeLink.cs" />
     <EmbeddedResource Include="../../src/SignalBridge/native-link-view.js" LogicalName="Beyond.Signal.NativeLinkView" />
     <Compile Include="../../src/SignalBridge/BridgeSendApi.cs" />

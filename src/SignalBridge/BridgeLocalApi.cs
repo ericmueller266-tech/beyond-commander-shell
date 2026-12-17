@@ -15,6 +15,7 @@ internal sealed class BridgeLocalApi : IDisposable
     readonly BridgeFollowup followup;
     readonly BridgeLibraries libraries;
     readonly BridgeLink link;
+    readonly BridgeTranslation translation = new();
     readonly BridgeLocalInfo info = new();
     readonly BridgeSendApi send;
     readonly SignalBridge bridge;
@@ -104,6 +105,7 @@ internal sealed class BridgeLocalApi : IDisposable
                 reply = method switch
                 {
                     _ when uri.AbsolutePath == "/api/translation-models" => await BridgeModels.Handle(uri, method, token),
+                    "POST" when uri.AbsolutePath == "/api/translate" => await translation.Post(body, token),
                     _ when uri.AbsolutePath == "/api/link-device" => await link.Handle(method, body, token),
                     "GET" when uri.AbsolutePath is "/api/weather" or "/api/local-info" =>
                         await info.Get(uri.AbsolutePath == "/api/local-info", BridgeReadApi.Query(uri, "city"), token),

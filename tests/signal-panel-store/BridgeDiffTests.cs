@@ -34,6 +34,7 @@ static partial class BridgeDiffTests
             var device = File.ReadAllText(Path.Combine(src, "src", "link-device.js")).ReplaceLineEndings("\n");
             Check(device.Contains("export " + BridgeLink.View + "\n", StringComparison.Ordinal), "bridge diff: native installer script matches Node");
             ReadDiff(src, driver, node, temp).GetAwaiter().GetResult();
+            TranslationDiff(src, driver, node, temp).GetAwaiter().GetResult();
         }
         finally { try { Directory.Delete(temp, true); } catch { } }
         return fails;

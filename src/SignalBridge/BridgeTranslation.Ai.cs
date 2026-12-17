@@ -1,0 +1,186 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using static BeyondShell.SignalBridge.JsCompat;
+
+namespace BeyondShell.SignalBridge;
+
+internal sealed partial class BridgeTranslation
+{
+    static readonly Dictionary<string,string> Endpoints = new(StringComparer.Ordinal) {
+        ["openai"]="https://api.openai.com/v1/chat/completions",
+        ["anthropic"]="https://api.anthropic.com/v1/messages",
+        ["openrouter"]="https://openrouter.ai/api/v1/chat/completions",
+        ["deepseek"]="https://api.deepseek.com/chat/completions",
+        ["groq"]="https://api.groq.com/openai/v1/chat/completions",
+        ["gemini"]="https://generativelanguage.googleapis.com/v1beta/models",
+        ["together"]="https://api.together.xyz/v1/chat/completions",
+        ["fireworks"]="https://api.fireworks.ai/inference/v1/chat/completions",
+        ["mistral"]="https://api.mistral.ai/v1/chat/completions",
+        ["cohere"]="https://api.cohere.com/v2/chat",
+        ["venice"]="https://api.venice.ai/api/v1/chat/completions"
+    };
+    readonly HashSet<(string,string)> rejected = new();
+
+    static JsonObject Params(string provider,string model,string family,bool responses)
+    {
+        static JsonObject Json(string raw) => JsonNode.Parse(raw).AsObject();
+        string m = model.ToLowerInvariant();
+        var low = new JsonObject { ["temperature"]=0.2 };
+        if (provider=="openai" && family=="reasoning")
+        {
+            string effort = Regex.IsMatch(m,@"^gpt-5(?:-mini|-nano)?(?:-\d{4}-\d{2}-\d{2})?$") ? "minimal" : "low";
+            return responses ? new() { ["reasoning"]=new JsonObject { ["effort"]=effort } } : new() { ["reasoning_effort"]=effort };
+        }
+        if (provider is "openai" or "anthropic") return low;
+        if (provider=="gemini")
+        {
+            if (m.Contains("gemini-2.5-flash") || m.Contains("gemini-2.5-pro"))
+                low["thinkingConfig"]=new JsonObject { ["thinkingBudget"]=m.Contains("gemini-2.5-flash") ? 0 : 128 };
+            else if (m.Contains("gemini-3")) return m.Contains("flash-lite") ? new() :
+                Json("""{"generationConfig":{"thinkingConfig":{"thinkingLevel":"low"}}}""");
+            return new() { ["generationConfig"]=low };
+        }
+        if (provider=="deepseek") return Json("""{"thinking":{"type":"disabled"},"temperature":1.3}""");
+        if (family=="gpt-oss") return provider switch {
+            "groq"=>Json("""{"reasoning_effort":"low","include_reasoning":false}"""),
+            "openrouter"=>Json("""{"reasoning":{"effort":"low","exclude":true}}"""),
+            _=>Json("""{"reasoning_effort":"low"}""")
+        };
+        if (provider=="openrouter")
+        {
+            if (family=="reasoning") return Json("""{"reasoning":{"effort":"low","exclude":true}}""");
+            if (family is "openai" or "claude" or "gemini" || Regex.IsMatch(m,"llama|mistral")) return low;
+        }
+        if (provider is "groq" or "together" or "fireworks" or "venice" &&
+            Regex.IsMatch(m,"llama|mistral|gemma|command") && !Regex.IsMatch(m,"deepseek|qwen|r1|reason|think")) return low;
+        return provider is "mistral" or "cohere" ? low : new();
+    }
+
+    static HttpRequestMessage Request(string provider,string key,string model,bool responses,string system,string user,JsonObject extras,Channel channel)
+    {
+        string url = Endpoints[provider];
+        if (responses) url="https://api.openai.com/v1/responses";
+        if (provider=="gemini") url+="/"+Uri.EscapeDataString(model)+":generateContent";
+        var request = new HttpRequestMessage(HttpMethod.Post,channel?.Url ?? new Uri(url));
+        JsonObject User() => new() { ["role"]="user", ["content"]=user };
+        JsonObject Parts(string s) => new() { ["parts"]=new JsonArray(new JsonObject { ["text"]=s }) };
+        JsonObject data;
+        if (provider=="anthropic")
+        {
+            if (channel==null) request.Headers.Add("x-api-key",key);
+            request.Headers.Add("anthropic-version","2023-06-01");
+            data=new() { ["model"]=model,["max_tokens"]=4096,["system"]=system,["messages"]=new JsonArray(User()) };
+        }
+        else if (provider=="gemini")
+        {
+            if (channel==null) request.Headers.Add("x-goog-api-key",key);
+            var content=Parts(user);
+            content["role"]="user";
+            data=new() { ["systemInstruction"]=Parts(system),["contents"]=new JsonArray(content) };
+        }
+        else
+        {
+            if (channel==null) request.Headers.Add("Authorization","Bearer "+key);
+            data=responses ? new() { ["model"]=model,["instructions"]=system,["input"]=user,["store"]=false } :
+                new() { ["model"]=model,["messages"]=new JsonArray(new JsonObject { ["role"]="system",["content"]=system },User()) };
+            if (provider=="venice")
+            {
+                data["stream"]=false;
+                data["reasoning"]=new JsonObject { ["enabled"]=false };
+                data["venice_parameters"]=JsonNode.Parse("""{"include_venice_system_prompt":false,"disable_thinking":true,"strip_thinking_response":true,"enable_web_search":"off","enable_web_scraping":false,"enable_web_citations":false,"enable_x_search":false}""");
+            }
+        }
+        if (channel!=null)
+        {
+            Authenticate(request,channel,key);
+            if (provider!="gemini") data["stream"]=false;
+        }
+        foreach (var e in extras) data[e.Key]=e.Value?.DeepClone();
+        request.Content=new StringContent(Stringify(data),Encoding.UTF8,"application/json");
+        return request;
+    }
+
+    static string Extract(JsonObject data,string provider,bool responses,bool custom)
+    {
+        static IEnumerable<JsonObject> Rows(JsonNode n) => (n as JsonArray)?.OfType<JsonObject>() ?? [];
+        static string Text(JsonObject row) => IsString(row["text"],out var s) ? s : "";
+        static bool Typed(JsonObject row) => row["type"]?.ToString()=="text";
+        var choice=Rows(data?["choices"]).FirstOrDefault();
+        var candidate=Rows(data?["candidates"]).FirstOrDefault();
+        string finish=choice?["finish_reason"]?.ToString();
+        if (finish=="length" || data?["stop_reason"]?.ToString()=="max_tokens" || candidate?["finishReason"]?.ToString()=="MAX_TOKENS" ||
+            (responses || custom) && data?["status"]?.ToString()=="incomplete") throw new Failure("模型输出未完成，请重试或更换模型");
+        if (responses) return string.Join("\n",Rows(data?["output"]).Where(x=>x["type"]?.ToString()=="message" && x["role"]?.ToString()=="assistant")
+            .SelectMany(x=>Rows(x["content"])).Where(x=>x["type"]?.ToString()=="output_text").Select(Text));
+        if (provider=="anthropic") return string.Join("\n",Rows(data?["content"]).Where(Typed).Select(Text));
+        if (provider=="gemini") return string.Concat(Rows((candidate?["content"] as JsonObject)?["parts"]).Where(x=>!Truthy(x["thought"])).Select(Text));
+        if (provider=="cohere") return string.Join("\n",Rows((data?["message"] as JsonObject)?["content"]).Where(Typed).Select(Text));
+        var value=(choice?["message"] as JsonObject)?["content"];
+        string output=IsString(value,out string s) ? s : "";
+        if (custom && value is JsonArray) output=string.Join("\n",Rows(value).Where(x=>Typed(x)||x["type"]?.ToString()=="output_text").Select(Text));
+        if (provider=="venice")
+        {
+            if (finish=="max_tokens") throw new Failure("Venice 模型输出未完成，请重试或更换模型，原文已保留");
+            if (value is JsonArray) output=string.Join("\n",Rows(value).Where(x=>Typed(x)||x["type"]?.ToString()=="output_text").Select(Text));
+            if (JsTrim(output)=="") throw new Failure("Venice 未返回有效译文，请检查模型，原文已保留");
+        }
+        return output;
+    }
+
+    async Task<string> Ai(JsonObject input,string provider,string text,string to,string key,JsonArray context,bool reply,
+        string model,bool responses,JsonArray trail,CancellationToken ct,Channel channel)
+    {
+        string wire=channel?.Protocol switch { null=>provider, "anthropic"=>"anthropic","gemini"=>"gemini",_=>"openai" };
+        string family=channel?.Protocol switch { null=>Family(provider,model),"anthropic"=>"claude","gemini"=>"gemini","responses"=>"openai",_=>"generic" };
+        bool useExtras=channel==null && !reply && !Truthy(input["noExtras"]);
+        async Task<string> Once(bool retry)
+        {
+            var (system,user)=Prompt(family,to,text,retry ? new JsonArray() : context,retry || Truthy(input["strict"]),reply,JsTrim(Field(input,"prompt")));
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                lock (rejected) useExtras &= !rejected.Contains((provider,model));
+                var extras=useExtras ? Params(provider,model,family,responses) : new JsonObject();
+                using var request=Request(wire,key,model,responses,system,user,extras,channel);
+                using var res=await (transport ?? (channel==null ? Remote : Custom)).SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct);
+                int status=(int)res.StatusCode;
+                if (!res.IsSuccessStatusCode)
+                {
+                    if (extras.Count>0 && status is 400 or 422 && Rejected(await Read(res.Content,1<<20,ct)))
+                    {
+                        lock (rejected)
+                        {
+                            if (rejected.Count>=256) rejected.Clear();
+                            rejected.Add((provider,model));
+                        }
+                        useExtras=false;
+                        continue;
+                    }
+                    if (status==402 && provider=="venice") throw new Failure("Venice AI 额度不足，请检查服务商余额");
+                    throw new Failure($"翻译服务返回 {status}，请检查密钥、模型或额度",status==429 ? Retry(res) : null);
+                }
+                var data=JsonNode.Parse(await Read(res.Content,1<<20,ct)) as JsonObject;
+                var output=Extract(data,wire,responses,channel!=null);
+                if (JsTrim(output)=="") throw new Failure(Empty);
+                output=Clean(output,text,reply);
+                return output.Length==0 ? throw new Failure(Empty) : output;
+            }
+        }
+        var value=await Once(false);
+        if (reply || !Answered(value,text)) return value;
+        trail.Add(provider+"：模型没有翻译，而是回答或拒绝了这条消息");
+        try { value=await Once(true); }
+        catch(Exception ex) when (ex is Failure or HttpRequestException or IOException or JsonException)
+        {
+            ct.ThrowIfCancellationRequested();
+            string reason=ex is Failure ? ex.Message : ex is JsonException ? Empty : "连不上（网络到不了这个服务）";
+            trail.Add(provider+"（严格重试）："+reason);
+            throw new Failure("翻译重试失败，请检查网络与通道设置后重试。");
+        }
+        if (!Answered(value,text)) return value;
+        trail.Add(provider+"（严格重试）：还是没有按要求翻译");
+        throw new Failure("AI 两次都没有按翻译回答，没有替换。"+Hint);
+    }
+}

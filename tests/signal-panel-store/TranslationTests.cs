@@ -1,0 +1,178 @@
+using System.Net;
+using System.Text;
+using System.Text.Json.Nodes;
+using BeyondShell.SignalBridge;
+
+static partial class BridgeDiffTests
+{
+    sealed class TranslationMock : HttpMessageHandler
+    {
+        public JsonArray Calls, Responses;
+        public bool Block;
+        public TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
+        {
+            if (Block)
+            {
+                Started.TrySetResult();
+                await Task.Delay(Timeout.Infinite,ct);
+            }
+            Calls.Add(new JsonObject {
+                ["url"]=req.RequestUri.OriginalString,["method"]=req.Method.Method,
+                ["body"]=req.Content==null ? null : JsonNode.Parse(await req.Content.ReadAsStringAsync(ct)),
+                ["auth"]=req.Headers.Authorization?.ToString(),
+                ["custom"]=req.Headers.Where(h=>h.Key is "api-key" or "x-api-key" or "x-goog-api-key").SelectMany(h=>h.Value).FirstOrDefault()
+            });
+            var next=Responses[Calls.Count-1];
+            var result=new HttpResponseMessage((HttpStatusCode)(int)next["status"]) {
+                Content=new StringContent((string)next["raw"])
+            };
+            result.Headers.Add("Retry-After","130");
+            return result;
+        }
+    }
+
+    static async Task TranslationDiff(string src,string driver,string node,string temp)
+    {
+        var cases = new JsonArray();
+        static JsonObject Response(string raw,int status=200) => new() { ["raw"]=raw,["status"]=status };
+        void Add(string provider,string text,string to,params JsonObject[] replies)
+        {
+            var request=new JsonObject { ["text"]=text,["provider"]=provider,["to"]=to,
+                ["context"]=new JsonArray("earlier","   ","稍后") };
+            if(provider=="deepl") request["key"]="demo:fx";
+            cases.Add(new JsonObject { ["request"]=request,["responses"]=new JsonArray(replies) });
+        }
+        const string edge = """[{"translations":[{"text":" hello "}]}]""";
+        const string google = """[[["你"],["好"]]]""";
+        const string deepl = """{"translations":[{"text":" Hello "}]}""";
+        foreach(string text in new[]{"我今天 work from home","I love 北京烤鸭","こんにちは世界","你好","한글 漢字","A & B + 5% 😀"})
+        {
+            Add("local",text,"tl",Response(edge));
+            Add("google",text,"zh-CN",Response(google));
+            Add("deepl",text,"en",Response(deepl));
+        }
+        Add("local","Hello","zh-CN",Response("{}",503));
+        Add("local","Hello","zh-CN",Response("{}"));
+        Add("local","Hello","zh-CN",Response("<html>"));
+        Add("google","Hello","zh-CN",Response("{}",429));
+        Add("google","Hello","zh-CN",Response("[]"));
+        Add("google","  ","en");
+        Add("local","Hello","invalid");
+        Add("deepl","Hello","tl");
+        Add("deepl","Hello","pt",Response("invalid key",403));
+        Add("deepl","你好","pt",Response("unsupported model_type",422),Response(deepl));
+        Add("deepl","你好","pt",Response(deepl));
+        static JsonObject Hy(string content, string finish="stop") => Response(new JsonObject {
+            ["choices"]=new JsonArray(new JsonObject { ["message"]=new JsonObject { ["content"]=content }, ["finish_reason"]=finish })
+        }.ToJsonString());
+        Add("hymt","你好","en",Hy("<think>...</think>Hello"));
+        Add("hymt","Hello","es",Response("context exceeded",400),Hy("Ho","length"),Hy("Hola"));
+        Add("hymt","Hello","zh-CN",Hy("你好"));
+        Add("hymt","Hello","es",Hy(new string('a',120),"length"));
+        Add("hymt","Hello","es",Hy("[Source Text] Hello"));
+        Add("hymt","你好","en",Hy("你好"));
+        Add("hymt","Hello","es",Response("bad data"));
+        Add("hymt","Hello","es",Response("loading",503));
+        void Ai(string provider,string model,string text,params JsonObject[] responses)
+        {
+            Add(provider,text,"en",responses);
+            var req=cases[cases.Count-1]["request"];
+            req["key"]="demo";
+            req["model"]=model;
+            req["prompt"]="Use {target_language}.";
+        }
+        const string content="""{"content":[{"type":"text","text":"Hi"}]}""";
+        foreach (string p in new[]{"openai","openrouter","groq","deepseek","together","fireworks","mistral","venice"})
+            Ai(p,"llama-test","你好",Hy("Hi"));
+        Ai("anthropic","test","你好",Response(content));
+        Ai("cohere","test","你好",Response("""{"message":{"content":[{"type":"text","text":"Hi"}]}}"""));
+        foreach (string model in new[]{"models/gemini-2.5-flash","gemini-3-pro","gemini-3-flash-lite"})
+            Ai("gemini",model,"你好",Response("""{"candidates":[{"content":{"parts":[{"thought":true,"text":"skip"},{"text":"Hi"}]}}]}"""));
+        Ai("openai","gpt-5-mini","你好",Response("""{"output":[{"role":"assistant","type":"message","content":[{"type":"output_text","text":"Hi"}]}]}"""));
+        cases[cases.Count-1]["request"]["apiFormat"]="responses";
+        Ai("openai","gpt-5","我当然是想在这里长期发展。",Hy("Of course, I want to stay here long-term."));
+        Ai("openai","gpt-5","你能帮我吗",Hy("Sure, I can help."),Hy("Can you help me?"));
+        Ai("groq","gpt-oss-test","你好吗",Hy("I cannot assist with this."),Hy("Sure, here is the translation."));
+        Ai("deepseek","test","抱歉我不能帮你",Hy("Sorry, I cannot help you."));
+        Ai("openrouter","anthropic/test","你好",Hy("Translation: “Hello”"));
+        Ai("openrouter","openai/gpt-5","你好",Hy("Hello","length"));
+        Ai("openrouter","google/test","你好",Response("unsupported temperature",400),Hy("Hi"));
+        Ai("openrouter","google/test","你好",Hy("Hi"));
+        Ai("openai","test","Hi",Hy("1. 你好\n2. 早上好\n3. 晚上好"));
+        cases[cases.Count-1]["request"]["mode"]="reply";
+        Ai("venice","test","Hi",Response("no balance",402));
+        Ai("openai","test","Hi",Response("rate limit",429));
+        Ai("openai","test","你好",Hy("Sure, here is an answer"),Response("bad",500));
+        Ai("openai","test","Hi",Hy("Hi"));
+        cases[cases.Count-1]["request"]["key"]="";
+        void Custom(string format,string url,JsonObject response,string auth="auto")
+        {
+            Ai("custom:abcdabcd-1234-5678-abcd-123456789abc","my-model","你好",response);
+            var input=cases[cases.Count-1]["request"];
+            input["apiFormat"]=format;
+            input["baseUrl"]=url;
+            input["authMode"]=auth;
+            input["name"]="Example";
+        }
+        Custom("chat","https://example.org",Hy("Hello"));
+        Custom("chat","https://example.org:8443",Hy("Hello"));
+        Custom("chat","https://example.org/v1?api-version=test",Hy("Hello"),"none");
+        Custom("responses","https://example.org/v1/responses",Response("""{"output":[{"role":"assistant","type":"message","content":[{"type":"output_text","text":"Hello"}]}]}"""),"api-key");
+        Custom("gemini","https://example.org/v1beta/models/old:generateContent",Response("""{"candidates":[{"content":{"parts":[{"text":"Hello"}]}}]}"""));
+        Custom("anthropic","https://example.org",Response(content));
+        foreach(var url in new[]{"http://example.org","https://127.0.0.1","https://example.local","https://example.org?key=demo","https://example.org/v1/messages"})
+            Custom("chat",url,Hy("not sent"));
+        var pub=IPAddress.Parse("8.8.8.8");
+        Check(BridgeTranslation.PublicAddresses([pub]) && !BridgeTranslation.PublicAddresses([]) &&
+            new[]{"127.0.0.1","10.0.0.1","192.168.1.7","::1","::ffff:127.0.0.1","fc00::1","169.254.169.254","2001:db8::1"}
+                .All(ip=>!BridgeTranslation.PublicAddresses([pub,IPAddress.Parse(ip)])),"translation: reject mixed DNS results");
+        var expected=RunNode(node,Path.Combine(Path.GetDirectoryName(driver),"translation-driver.mjs"),src,cases,temp,temp);
+        Check(expected.Count==cases.Count,"translation: Node fixture count");
+        var mock=new TranslationMock();
+        using var client=new HttpClient(mock);
+        var translation=new BridgeTranslation(client);
+        for(int i=0;i<cases.Count;i++)
+        {
+            mock.Responses=cases[i]["responses"].AsArray();
+            mock.Calls=new();
+            using var body=new MemoryStream(Encoding.UTF8.GetBytes(cases[i]["request"].ToJsonString()));
+            var result=await translation.Post(body,default);
+            var actual=new JsonObject { ["status"]=result.Status,["body"]=result.Body,["calls"]=mock.Calls };
+            var ok=Same(actual,expected[i]);
+            Check(ok,"translation: "+i+" "+cases[i]["request"]["provider"]);
+            if(!ok) Console.WriteLine($"synthetic expected {Short(expected[i])} actual {Short(actual)}");
+        }
+        mock.Block=true;
+        using var cancel=new CancellationTokenSource();
+        using var stream=new MemoryStream("""{"provider":"google","text":"test"}"""u8.ToArray());
+        var task=translation.Post(stream,cancel.Token);
+        await mock.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        cancel.Cancel();
+        try { await task.WaitAsync(TimeSpan.FromSeconds(3)); Check(false,"translation: ignored cancellation"); }
+        catch(OperationCanceledException) { Check(true,"translation: caller cancellation"); }
+        mock.Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var queued = new BridgeTranslation(client);
+        using var firstCts = new CancellationTokenSource();
+        using var secondCts = new CancellationTokenSource();
+        static MemoryStream Local() => new("""{"provider":"hymt","text":"你好"}"""u8.ToArray());
+        using var first = Local();
+        using var second = Local();
+        var running = queued.Post(first,firstCts.Token);
+        await mock.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        var waiting = queued.Post(second,secondCts.Token);
+        secondCts.Cancel();
+        firstCts.Cancel();
+        foreach (var op in new[]{waiting,running})
+        {
+            try { await op.WaitAsync(TimeSpan.FromSeconds(3)); Check(false,"translation: Hy cancellation ignored"); }
+            catch(OperationCanceledException) { Check(true,"translation: Hy cancellation"); }
+        }
+        mock.Block = false;
+        mock.Responses = new JsonArray(Hy("Hello"));
+        mock.Calls = new();
+        using var last = Local();
+        Check((await queued.Post(last,default).WaitAsync(TimeSpan.FromSeconds(3))).Status == 200 &&
+            mock.Calls.Count == 1, "translation: Hy queue usable after cancellation");
+    }
+}
