@@ -26,6 +26,13 @@
     <Compile Include="../../src/SignalPanel/SignalTrayPresenter.cs" />
     <Compile Include="../../src/SignalPanel/PanelHost.cs" />
     <Compile Include="../../src/SignalBridge/CdpClient.cs" />
+    <Compile Include="../../src/SignalBridge/JsCompat.cs" />
+    <Compile Include="../../src/SignalBridge/ContactStore.cs" />
+    <Compile Include="../../src/SignalBridge/NotesStore.cs" />
+    <Compile Include="../../src/SignalBridge/TimeZoneNames.cs" />
+    <Compile Include="../../src/SignalBridge/TimeZoneNames.Check.cs" />
+    <Compile Include="../../src/SignalBridge/JsLowerMap.cs" />
+    <Compile Include="../../src/SignalBridge/JsLowerMap.Lookup.cs" />
     <Compile Include="../../src/Native.cs" />
     <Compile Include="../../src/Modules/MsRuntime.cs" />
     <Compile Include="../../src/Modules/DesktopShortcut.cs" />

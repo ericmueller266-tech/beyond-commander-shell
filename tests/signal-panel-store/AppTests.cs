@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -26,6 +27,12 @@ static class AppTests
         string hostExe = Path.Combine(bin, Path.GetFileNameWithoutExtension(Environment.ProcessPath) + ".exe");
         string fakeSignal = Path.Combine(bin, "Signal.exe"), fakeNode = Path.Combine(bin, "node.exe");
         File.Copy(hostExe, fakeSignal); File.Copy(hostExe, fakeNode);
+        // 刚复制的 exe 第一次启动会被杀毒软件扫描（偶尔超过 30 秒），先在这里跑一次，免得算进第一个接口请求的超时里
+        using (var warm = Process.Start(new ProcessStartInfo(fakeNode, "--version") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true }))
+        {
+            warm.StandardOutput.ReadToEnd();
+            if (!warm.WaitForExit(120000)) { try { warm.Kill(true); } catch { } }
+        }
 
         var places = new PanelPlaces
         {

@@ -444,6 +444,11 @@ jobs:
           # 手动双击用的旧入口（设置面板里已经能换图标；它还是「隐藏 + 绕过执行策略」的老写法）
           Remove-Item -LiteralPath 'stage/Signal-web/自定义桌面图标.cmd' -Force -ErrorAction SilentlyContinue
           ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web
+          # 网页桥 C# 版存储层和打完补丁的 Node 版逐条对照（用客户实际跑的那个 node.exe：小写表、报错文字都以它为准）
+          $bridgeNode = 'stage/Signal-web/bundled/node/node.exe'
+          if (-not (Test-Path -LiteralPath $bridgeNode)) { throw "Bundled node.exe not found at $bridgeNode" }
+          dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --bridge-diff stage/Signal-web/signalwebapp-main.zip $bridgeNode
+          if ($LASTEXITCODE) { throw 'C# bridge stores differ from the Node bridge' }
           ./tests/signal-startup.ps1 stage/Signal-web/SignalPanel.ps1
           ./tests/signal-independent.ps1 stage/Signal-web/SignalPanel.ps1
           ./tests/signal-update-watch.ps1 stage/Signal-web/SignalPanel.ps1

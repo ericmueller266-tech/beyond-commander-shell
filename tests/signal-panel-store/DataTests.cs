@@ -27,14 +27,17 @@ static class DataTests
         return fails;
     }
 
+    static string LastStderr = "";
     static (int code, string stdout) RunNode(string node, IEnumerable<string> args, string stdin = null, string cwd = null)
     {
-        var psi = new ProcessStartInfo(node) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardInput = stdin != null, StandardOutputEncoding = Encoding.UTF8, WorkingDirectory = cwd ?? Path.GetTempPath() };
+        var psi = new ProcessStartInfo(node) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = stdin != null, StandardOutputEncoding = Encoding.UTF8, WorkingDirectory = cwd ?? Path.GetTempPath() };
         foreach (string a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi);
         if (stdin != null) { var bytes = new UTF8Encoding(false).GetBytes(stdin); p.StandardInput.BaseStream.Write(bytes); p.StandardInput.Close(); }
+        var err = p.StandardError.ReadToEndAsync();
         string output = p.StandardOutput.ReadToEnd();
         p.WaitForExit();
+        LastStderr = err.Result.Trim();
         return (p.ExitCode, output.Trim());
     }
 
@@ -218,7 +221,7 @@ static class DataTests
             if (ok) same++;
             else
             {
-                Console.WriteLine("  account delete differs at '" + c.label + "':\n    js: " + jsResult + "\n    c#: " + csResult);
+                Console.WriteLine("  account delete differs at '" + c.label + "':\n    js: " + jsResult + "\n    c#: " + csResult + "\n    node exit " + code + (LastStderr.Length > 0 ? ", stderr: " + LastStderr : ""));
                 if (jsTree != csTree) Console.WriteLine(Diff(jsTree, csTree));
             }
         }

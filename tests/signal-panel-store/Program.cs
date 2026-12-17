@@ -10,8 +10,12 @@ string selfName = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? ""
 if (selfName.Equals("Signal", StringComparison.OrdinalIgnoreCase)) return FakeApps.Signal(args);
 if (selfName.Equals("node", StringComparison.OrdinalIgnoreCase)) return FakeApps.Node(args);
 
-// 开发时只跑网页桥 CDP 这一组：--only-cdp（CI 不用，CI 跑全部）
+// 开发时只跑一组：--only-cdp（网页桥 CDP）/ --only-app（面板接口）；CI 不用，CI 跑全部
 if (args.Contains("--only-cdp")) { int f = CdpTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
+if (args.Contains("--only-app")) { int f = AppTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
+// 网页桥 C# 版和 Node 版逐条对照：--bridge-diff <打过补丁的 signalwebapp-main.zip 或解压目录> [node.exe]（CI 在 Prepare-SignalBridge.ps1 之后跑）
+int diffAt = Array.IndexOf(args, "--bridge-diff");
+if (diffAt >= 0) { int f = BridgeDiffTests.Run(args[diffAt + 1], diffAt + 2 < args.Length ? args[diffAt + 2] : "node"); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
 
 int fails = 0;
 void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
