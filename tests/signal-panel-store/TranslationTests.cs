@@ -9,10 +9,11 @@ static partial class BridgeDiffTests
     {
         public JsonArray Calls, Responses;
         public bool Block;
+        public int BlockAfter=int.MaxValue;
         public TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
         {
-            if (Block)
+            if (Block || Calls.Count>=BlockAfter)
             {
                 Started.TrySetResult();
                 await Task.Delay(Timeout.Infinite,ct);
@@ -70,7 +71,10 @@ static partial class BridgeDiffTests
         Add("hymt","Hello","es",Response("context exceeded",400),Hy("Ho","length"),Hy("Hola"));
         Add("hymt","Hello","zh-CN",Hy("你好"));
         Add("hymt","Hello","es",Hy(new string('a',120),"length"));
-        Add("hymt","Hello","es",Hy("[Source Text] Hello"));
+        Add("hymt","Hello","es",Hy("[Source Text] Hello"),Hy("[Source Text] Hello"));
+        Add("hymt","Hello","es",Hy("[Source Text] Hello"),Hy("Hola"));
+        Add("hymt","[Source Text] Hello","es",Hy("[Source Text] Hola"));
+        Add("hymt","Hello","es",Hy("Me: Hello\nThem: How are you?"),Hy("Hola"));
         Add("hymt","你好","en",Hy("你好"));
         Add("hymt","Hello","es",Response("bad data"));
         Add("hymt","Hello","es",Response("loading",503));
@@ -104,6 +108,8 @@ static partial class BridgeDiffTests
         Ai("venice","test","Hi",Response("no balance",402));
         Ai("openai","test","Hi",Response("rate limit",429));
         Ai("openai","test","你好",Hy("Sure, here is an answer"),Response("bad",500));
+        int retry429=cases.Count;
+        Ai("openai","test","你好",Hy("I cannot assist with this."),Response("rate limit",429));
         Ai("openai","test","Hi",Hy("Hi"));
         cases[cases.Count-1]["request"]["key"]="";
         void Custom(string format,string url,JsonObject response,string auth="auto")
@@ -139,9 +145,27 @@ static partial class BridgeDiffTests
             using var body=new MemoryStream(Encoding.UTF8.GetBytes(cases[i]["request"].ToJsonString()));
             var result=await translation.Post(body,default);
             var actual=new JsonObject { ["status"]=result.Status,["body"]=result.Body,["calls"]=mock.Calls };
+            if(i==retry429)
+            {
+                Check((double)expected[i]["status"]==400 && expected[i]["body"]["retryAfter"]==null &&
+                    (int)actual["status"]==429 && (string)result.Body["code"]=="translation-rate-limit" &&
+                    result.Body["retryAfter"].ToString()=="130","translation: preserve strict retry backoff lost by Node");
+                actual["status"]=400;
+                result.Body.AsObject().Remove("retryAfter");
+                result.Body.AsObject().Remove("code");
+            }
             var ok=Same(actual,expected[i]);
             Check(ok,"translation: "+i+" "+cases[i]["request"]["provider"]);
             if(!ok) Console.WriteLine($"synthetic expected {Short(expected[i])} actual {Short(actual)}");
+        }
+        var malformed=new JsonArray(new JsonObject{["raw"]="{"},new JsonObject{["raw"]=new string('a',256*1024+1)});
+        var nodeErrors=RunNode(node,Path.Combine(Path.GetDirectoryName(driver),"translation-driver.mjs"),src,malformed,temp,temp);
+        for(int i=0;i<malformed.Count;i++)
+        {
+            using var input=new MemoryStream(Encoding.UTF8.GetBytes((string)malformed[i]["raw"]));
+            var result=await translation.Post(input,default);
+            Check(result.Status==400 && Same(new JsonObject{["status"]=result.Status,["body"]=result.Body},nodeErrors[i]),
+                "translation: Node route invalid/oversize "+i);
         }
         mock.Block=true;
         using var cancel=new CancellationTokenSource();
@@ -174,5 +198,37 @@ static partial class BridgeDiffTests
         using var last = Local();
         Check((await queued.Post(last,default).WaitAsync(TimeSpan.FromSeconds(3))).Status == 200 &&
             mock.Calls.Count == 1, "translation: Hy queue usable after cancellation");
+        foreach(bool retry in new[]{false,true})
+        {
+            var deadlines=new List<CancellationTokenSource>();
+            var subject=new BridgeTranslation(client,(timer,_)=>deadlines.Add(timer));
+            mock.Started=new(TaskCreationOptions.RunContinuationsAsynchronously);
+            mock.Calls=new();
+            mock.Responses=new JsonArray(Hy("partial","length"));
+            mock.BlockAfter=retry?1:0;
+            using var owner=new CancellationTokenSource();
+            using var input=Local();
+            using var ahead=Local();
+            Task<BridgeReply> active;
+            if(!retry){
+                var holder=subject.Post(ahead,owner.Token);
+                await mock.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                mock.Started=new(TaskCreationOptions.RunContinuationsAsynchronously);
+                active=subject.Post(input,default);
+                owner.Cancel();
+                try{await holder;Check(false,"Hy expected caller cancellation");}
+                catch(OperationCanceledException){}
+            }else active=subject.Post(input,default);
+            await mock.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            deadlines[^1].Cancel();
+            var timed=await active.WaitAsync(TimeSpan.FromSeconds(3));
+            Check(timed.Status==400 && ((string)timed.Body["error"]).Contains("腾讯混元") &&
+                ((string)timed.Body["error"]).Contains("处理超时"),"Hy total timeout hint retry="+retry);
+            mock.BlockAfter=int.MaxValue;
+            using var next=Local();
+            var skipped=await subject.Post(next,default);
+            Check(((string)skipped.Body["error"]).Contains("这次先跳过") && mock.Calls.Count==(retry?1:0),
+                "Hy timeout cooldown retry="+retry);
+        }
     }
 }

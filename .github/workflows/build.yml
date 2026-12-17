@@ -619,7 +619,8 @@ jobs:
           exit 1
 
       - name: Test build for review
-        if: github.event_name == 'pull_request'
+        # Keep the migration branch review-only. Run all build and test steps above.
+        if: github.event_name == 'pull_request' && github.head_ref != 'feat/signal-panel-cs'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
@@ -637,7 +638,7 @@ jobs:
 
       # 发布失败时才留一份在 Actions 里（3 天），免得白编
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() && github.head_ref != 'feat/signal-panel-cs'
         with:
           name: BeyondCommander-Setup
           path: out/BeyondCommander-Setup.exe

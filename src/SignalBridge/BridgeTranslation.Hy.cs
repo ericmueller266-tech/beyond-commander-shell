@@ -70,7 +70,16 @@ internal sealed partial class BridgeTranslation
         return new HyFailure(error);
     }
 
-    async Task<string> HyTranslate(string text,string to,JsonArray context,CancellationToken ct)
+    static bool PromptEcho(string output,string source)
+    {
+        const string turns=@"^[ \t]*(?:[-*•][ \t]*)?(?:\*\*)?(?:【(?:我|对方|對方|他们|他們)】|\[(?:me|them|我|对方)\]|(?:me|them|我|对方|對方|他们|他們|她们|她們|本人|用户|用戶)[ \t]*[:：])";
+        const string markers=@"只需要输出翻译后的结果|only output the translated result|【待翻译文本】|\[Source Text\]|【背景信息】|\[Background Information\]|背景对话（仅供理解语境）|参考下面的翻译|Reference the following translations";
+        const RegexOptions options=RegexOptions.IgnoreCase|RegexOptions.CultureInvariant|RegexOptions.Multiline;
+        return Regex.Count(output,turns,options)>=2 && !Regex.IsMatch(source,turns,options) ||
+            Regex.Matches(output,markers,options).Any(m=>!source.Contains(m.Value,StringComparison.OrdinalIgnoreCase));
+    }
+
+    async Task<string> HyTranslate(string text,string to,JsonArray context,CancellationToken ct,CancellationToken caller)
     {
         try { await hySlot.WaitAsync(ct); }
         catch (OperationCanceledException) { throw new HyFailure("混元正忙（前面还有消息在翻），这条没等到"); }
@@ -81,10 +90,12 @@ internal sealed partial class BridgeTranslation
             if (remaining > 0) throw new HyFailure($"{skipReason}，这次先跳过（{(remaining+999)/1000} 秒后再试）");
             string background = Background(context);
             bool longer = false;
-            while (true)
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            attempt.CancelAfter(timeout);
+            for (int number=1; ; number++)
             {
-                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                attempt.CancelAfter(timeout);
+                attempt.Token.ThrowIfCancellationRequested();
+                if(number>2)throw new HyFailure("本次翻译未完成，请重试");
                 var body = new JsonObject {
                     ["model"]="Hy-MT2-1.8B", ["stream"]=false,
                     ["messages"]=new JsonArray(new JsonObject { ["role"]="user", ["content"]=HyPrompt(text,to,background) }),
@@ -111,26 +122,30 @@ internal sealed partial class BridgeTranslation
                 if (choice?["finish_reason"]?.ToString() == "length")
                 {
                     if (Repeated(output)) throw new HyFailure("模型一直在重复同一段话，没翻完");
-                    if (!longer) { longer = true; continue; }
+                    if (!longer && number<2) { longer = true; continue; }
                     if (output.Length != 0) throw new HyFailure("译文太长被截断，没翻完");
                 }
                 if (output.Length == 0) throw new HyFailure("模型没给出译文");
+                bool echo=PromptEcho(output,text);
+                if(echo && background.Length>0 && number<2){ background="";continue; }
                 if (to is not ("zh-CN" or "ja") && Regex.IsMatch(output,"[㐀-䶿一-鿿]"))
                     throw new HyFailure("模型没翻成目标语言（译文里还有中文）");
-                if (Regex.IsMatch(output,@"只需要输出翻译后的结果|only output the translated result|【待翻译文本】|\[Source Text\]|【背景信息】|\[Background Information\]|背景对话（仅供理解语境）",RegexOptions.IgnoreCase))
+                if (echo)
                     throw new HyFailure("模型把提示词也输出了");
                 return output;
             }
         }
         catch (Exception e) when (e is JsonException or Failure) { throw new HyFailure("模型服务回的内容读不懂"); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (!caller.IsCancellationRequested)
         {
+            if (ct.IsCancellationRequested)
+                throw Pause(20,"混元模型刚才处理超时","排队或重试后处理超时，请稍后再试");
             int seconds = (timeout+500)/1000;
             throw Pause(20,$"混元模型刚才 {seconds} 秒没翻完",$"{seconds} 秒没翻完：这台电脑跑它太慢，或者正忙");
         }
         catch (Exception e) when (e is HttpRequestException or IOException)
         {
-            ct.ThrowIfCancellationRequested();
+            caller.ThrowIfCancellationRequested();
             throw Pause(15,"混元模型刚才连不上","连不上（127.0.0.1:8991）：模型还没下载或没启动。在指挥舱首页点“腾讯混元”");
         }
         finally { hySlot.Release(); }

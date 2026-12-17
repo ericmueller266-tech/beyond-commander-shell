@@ -8,7 +8,7 @@ using static BeyondShell.SignalBridge.JsCompat;
 namespace BeyondShell.SignalBridge;
 
 // Per bridge. Never reuse a request, its authorization header or its text across providers.
-internal sealed partial class BridgeTranslation(HttpClient transport = null)
+internal sealed partial class BridgeTranslation(HttpClient transport = null, Action<CancellationTokenSource,int> scheduleDeadline = null)
 {
     static readonly HttpClient Remote = new(new SocketsHttpHandler {
         UseCookies = false, AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
@@ -84,11 +84,13 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null)
             if (ai && key.Any(char.IsControl)) throw new Failure(Invalid);
             if (!ai && mode == "reply") throw new Failure("智能回复需要选择 AI 通道");
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(provider switch { "local" => 12000, "hymt" => HyTimeout(text) + 5000, _ => 45000 });
+            int budget = provider switch { "local" => 12000, "hymt" => HyTimeout(text) + 5000, _ => 45000 };
+            if (scheduleDeadline == null) deadline.CancelAfter(budget);
+            else scheduleDeadline(deadline,budget);
             started = true;
             var result = ai ? await Ai(input,provider,text,to,key,context,mode=="reply",model,format=="responses",trail,deadline.Token,channel)
                 : provider == "hymt"
-                ? await HyTranslate(text, to, context, deadline.Token)
+                ? await HyTranslate(text, to, context, deadline.Token,ct)
                 : await Translate(provider, text, to, key, context, Truthy(input["noExtras"]), deadline.Token);
             ct.ThrowIfCancellationRequested();
             var success = new JsonObject { ["text"] = result };

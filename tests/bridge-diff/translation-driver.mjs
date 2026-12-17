@@ -4,7 +4,22 @@ import {pathToFileURL} from 'node:url';
 const [src,input,output] = process.argv.slice(2);
 const {translate} = await import(pathToFileURL(path.join(src,'src/translation-service.js')).href);
 const results = [];
+const server = fs.readFileSync(path.join(src,'src/server.js'),'utf8');
+const readStart = server.indexOf('function readBody(');
+const routeStart = server.indexOf("if (pathname === '/api/translate'");
+const route = Function('translate','fetch','sendJson',
+  server.slice(readStart,server.indexOf('\n}',readStart)+2) +
+  "\nreturn async(req,res)=>{const pathname='/api/translate';"+
+  server.slice(routeStart,server.indexOf('const contactMatch',routeStart))+'}')(translate,
+    ()=>{throw Error('unexpected network')},(_,status,body)=>({status,body}));
 for (const test of JSON.parse(fs.readFileSync(input,'utf8'))) {
+  if (test.raw !== undefined) {
+    const {Readable}=await import('node:stream');
+    const req=Readable.from([Buffer.from(test.raw)]);
+    req.method='POST';
+    results.push(await route(req,{}));
+    continue;
+  }
   const trail = [], calls = [];
   const mock = async (url, options) => {
     calls.push({url, method:options.method, body:options.body ? JSON.parse(options.body) : null,
