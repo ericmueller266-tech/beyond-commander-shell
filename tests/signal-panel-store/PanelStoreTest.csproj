@@ -33,6 +33,7 @@
     <Compile Include="../../src/SignalBridge/BridgeFollowup.cs" />
     <Compile Include="../../src/SignalBridge/BridgeLibraries.cs" />
     <Compile Include="../../src/SignalBridge/BridgeLocalInfo.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeModels.cs" />
     <Compile Include="../../src/SignalBridge/BridgeSendApi.cs" />
     <Compile Include="../../src/SignalBridge/BridgeThumbnail.cs" />
     <Compile Include="../../src/SignalBridge/BridgeEvents.cs" />

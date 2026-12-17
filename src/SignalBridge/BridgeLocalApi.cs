@@ -99,6 +99,7 @@ internal sealed class BridgeLocalApi : IDisposable
                     return Protect(detail);
                 reply = method switch
                 {
+                    _ when uri.AbsolutePath == "/api/translation-models" => await BridgeModels.Handle(uri, method, token),
                     "GET" when uri.AbsolutePath is "/api/weather" or "/api/local-info" =>
                         await info.Get(uri.AbsolutePath == "/api/local-info", BridgeReadApi.Query(uri, "city"), token),
                     "GET" => await reads.Get(uri, false, profile),

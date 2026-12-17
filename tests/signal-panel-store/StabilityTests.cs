@@ -56,6 +56,7 @@ internal static class StabilityTests
             Console.WriteLine("PASS concurrent note writes");
             LibraryTests.Run(root.FullName).GetAwaiter().GetResult();
             LocalInfoTests.Run().GetAwaiter().GetResult();
+            ModelTests.Run().GetAwaiter().GetResult();
         }
         finally { root.Delete(true); }
 
