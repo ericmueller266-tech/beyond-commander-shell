@@ -119,6 +119,8 @@ static class CdpTests
                         {
                             lock (EvaluatedIn) EvaluatedIn.Add(ctxId);
                             result = new JsonObject { ["result"] = new JsonObject { ["type"] = "number", ["value"] = ctxId } };
+                            if ((string)msg["params"]?["expression"] == "window.__sb.ping()")
+                                result = JsonNode.Parse("""{"result":{"type":"object","value":{"me":{"id":"fixture"},"conversationCount":3}}}""").AsObject();
                         }
                     }
                     await Push(new JsonObject { ["id"] = id, ["result"] = result });
@@ -431,6 +433,59 @@ static class CdpTests
             Check(WaitFor(() => reconnecting > 0, 5000) && connectedEvents == 0 && cdp.IsolatedContextId == null && !cdp.IsConnected && cdp.ContextState == "waiting",
                   "cdp: only cockpit worlds present -> connection judged failed, never connected to a wrong world");
         }
+        StatusRoundTrip(Check).GetAwaiter().GetResult();
         return fails;
+    }
+
+    static async Task StatusRoundTrip(Action<bool,string> check)
+    {
+        using var page = new FakeSignalPage();
+        page.ReplayContexts.Add(FakeSignalPage.Ctx(2,"Electron Isolated Context","isolated"));
+        page.SignalData.Add(2);
+        using var cdp = new CdpClient("127.0.0.1",page.Port);
+        using var bridge = new SignalBridge(cdp,"1","[]",60000);
+        using var tcp = new TcpListener(IPAddress.Loopback,0);
+        tcp.Start();
+        int port = ((IPEndPoint)tcp.LocalEndpoint).Port;
+        var read = new BridgeReadApi(bridge,page.Port,null,null,()=>new JsonObject(),null,"test","start",()=>null);
+        using var events = new BridgeEvents(bridge);
+        var api = new BridgeLocalApi(port,page.Port,read,new BridgeWriteApi(bridge,null,()=>{}),events);
+        var host = "127.0.0.1:"+port;
+        check(!api.Allowed(IPAddress.Parse("192.0.2.1"),host,null,null) &&
+              !api.Allowed(IPAddress.Loopback,"other.invalid:"+port,null,null) &&
+              !api.Allowed(IPAddress.Loopback,host,"http://localhost:"+port,null) &&
+              !api.Allowed(IPAddress.Loopback,host,null,"cross-site"), "bridge: deny foreign peers, hosts, origins and cross-site requests");
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = deadline.Token;
+        using var early = await api.Dispatch(IPAddress.Loopback,"GET","/api/status",host,null,null,null,Stream.Null,ct);
+        var pending = JsonNode.Parse(await early.Content.ReadAsStringAsync(ct));
+        check((string)pending["status"]=="connecting" && pending["me"]==null, "bridge: status pending before startup");
+        using var rejected = await api.Dispatch(IPAddress.Loopback,"POST","/api/reconnect",host,"null",null,null,Stream.Null,ct);
+        check((int)rejected.StatusCode == 403, "bridge: reject cross-origin writes before dispatch");
+        await bridge.Start().WaitAsync(ct);
+
+        // One synthetic HTTP connection. No production listener or real account.
+        using var http = new HttpClient(new HttpClientHandler { UseProxy=false });
+        var request = http.GetAsync("http://"+host+"/api/status",ct);
+        using var peer = await tcp.AcceptTcpClientAsync(ct);
+        using var wire = peer.GetStream();
+        using var lines = new StreamReader(wire, Encoding.ASCII, false, 1024, true);
+        var first = (await lines.ReadLineAsync(ct)).Split(' ');
+        string authority = null;
+        while (await lines.ReadLineAsync(ct) is {Length:>0} line)
+            if (line.StartsWith("Host:",StringComparison.OrdinalIgnoreCase)) authority=line[5..].Trim();
+        using var reply = await api.Dispatch(((IPEndPoint)peer.Client.RemoteEndPoint).Address,first[0],first[1],
+            authority,null,null,null,Stream.Null,ct);
+        var bytes = await reply.Content.ReadAsByteArrayAsync(ct);
+        await wire.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {(int)reply.StatusCode} {reply.ReasonPhrase}\r\n{reply.Headers}{reply.Content.Headers}\r\n"),ct);
+        await wire.WriteAsync(bytes,ct);
+        using var result = await request;
+        var status = JsonNode.Parse(await result.Content.ReadAsStringAsync(ct));
+        check(result.StatusCode==HttpStatusCode.OK && result.Headers.CacheControl?.NoStore==true &&
+              result.Headers.GetValues("X-Frame-Options").Single()=="DENY" &&
+              result.Headers.GetValues("X-Content-Type-Options").Single()=="nosniff" &&
+              (string)status["status"]=="ready" && (int)status["cdpPort"]==page.Port &&
+              (string)status["me"]?["id"]=="fixture" && (int)status["conversationCount"]==3,
+              "bridge: loopback GET /api/status ready via fake Signal CDP");
     }
 }

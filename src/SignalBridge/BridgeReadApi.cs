@@ -154,9 +154,10 @@ internal sealed class BridgeReadApi(IBridgeReader bridge, int port, ContactStore
         if (limit > 0) options["limit"] = limit;
         JsonNode data;
         try { data = await bridge.GetMessages(id, options); }
-        catch (BridgeOperationException e) when (e.ReadDiagnostic != null)
+        catch (Exception e) when (e is not OperationCanceledException)
         {
-            data = new JsonObject { ["error"] = "message-read-failed", ["diagnostic"] = e.ReadDiagnostic.DeepClone() };
+            var failure = (e as BridgeOperationException)?.ReadDiagnostic ?? ReadDiagnostic.Of(e, "bridge");
+            data = new JsonObject { ["error"] = "message-read-failed", ["diagnostic"] = failure.DeepClone() };
         }
         bool failed = Truthy((data as JsonObject)?["error"]);
         var read = new JsonObject { ["at"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"), ["ok"] = !failed };

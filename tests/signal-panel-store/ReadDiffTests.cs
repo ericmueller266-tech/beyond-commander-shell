@@ -3,7 +3,7 @@ using BeyondShell.SignalBridge;
 
 static partial class BridgeDiffTests
 {
-    sealed class ReaderFixture(JsonObject test) : IBridgeReader
+    sealed class ReaderFixture(JsonObject test) : IBridgeReader, IBridgeWriter
     {
         public JsonArray Calls = new();
         public string Status => (string)test["state"] ?? "ready";
@@ -12,7 +12,7 @@ static partial class BridgeDiffTests
         public JsonObject SyncDiagnostics() => new() { ["pendingReads"] = 0 };
         Task<JsonNode> Call(params JsonNode[] args)
         {
-            Calls.Add(new JsonArray(args));
+            Calls.Add(new JsonArray(args.Select(a => a?.DeepClone()).ToArray()));
             if (JsCompat.Truthy(test["fail"])) throw new IOException("disconnected");
             return Task.FromResult(test["data"]);
         }
@@ -20,6 +20,13 @@ static partial class BridgeDiffTests
         public Task<JsonNode> GetMessages(string id, JsonNode opts) => Call("messages", id, opts);
         public Task<JsonNode> ListConversations(JsonNode opts) => Call("list", opts);
         public Task<JsonNode> GetNickname(JsonNode id) => Call("nickname", id);
+        public void Recover() => Calls.Add(new JsonArray("recover"));
+        public Task<JsonNode> SetNote(JsonNode id, JsonNode value) => Call("setNote",id,value);
+        public Task<JsonNode> SetNickname(JsonNode id, JsonNode value) => Call("setNickname",id,value);
+        public Task<JsonNode> SetContactAction(JsonNode id, JsonNode value) => Call("contact",id,value);
+        public Task<JsonNode> NewConversation(JsonNode type, JsonNode value) => Call("new",type,value);
+        public Task<JsonNode> MarkRead(JsonNode id) => Call("read",id);
+        public Task<JsonNode> SendTyping(JsonNode id, JsonNode value) => Call("typing",id,value);
     }
 
     static async Task ReadDiff(string src, string driver, string node, string temp)
@@ -70,6 +77,38 @@ static partial class BridgeDiffTests
                  {"conversationId":"ID","deletedForEveryone":true},{"conversationId":"ID","expiresAt":1}],
                  "hasOlder":true,"oldestLoaded":123}
                 """.Replace("ID",id),profile:"9301");
+        void Post(string path, string raw = "", bool lan = false, bool fail = false, string data = """{"ok":true}""")
+            => tests.Add(new JsonObject { ["path"]="/api/"+path, ["method"]="POST", ["raw"]=raw, ["lan"]=lan,
+                ["fail"]=fail, ["data"]=J(data) });
+        Post("reconnect",lan:true);
+        Post("reconnect");
+        Post(c+"read");
+        foreach (var raw in new[]{"{}", "null", "{", """{"isTyping":1}""", """{"isTyping":false}"""})
+            Post(c+"typing",raw);
+        foreach (var raw in new[]{"{}", "null", "{", """{"note":3}""", """{"note":"冲突","base":null}"""})
+            Post(c+"note",raw);
+        Post(c+"note","""{"note":"中文"}""",data:"""{"ok":true,"synced":true}""");
+        Post(c+"note","""{"note":"过期","base":""}""");
+        Add(c+"note");
+        Post(c+"note","""{"note":"第二版","base":"中文"}""",fail:true);
+        Add(c+"note");
+        Post(c+"note",new JsonObject { ["note"]=new string('字',81) }.ToJsonString());
+        Add(c+"note");
+        Post(c+"note","""{"note":""}""");
+        foreach (var raw in new[]{"{}", "null", "[]", "{",new string('x',2049),
+            """{"givenName":" A ","familyName":" 👨‍👩‍👧 "}""","""{"givenName":"A\nB","familyName":""}""",
+            """{"givenName":"abcdefghijklmnopqrstuvwxyz1","familyName":""}"""})
+            Post(c+"nickname",raw);
+        Post(c+"nickname","""{"givenName":"","familyName":""}""",data:"""{"ok":false}""");
+        foreach (var raw in new[]{"{}", "[]","""{"action":"pin","enabled":1}""",
+            """{"action":"archive","enabled":false,"extra":1}""","""{"action":"accept"}""",
+            """{"action":"disappear","seconds":30}""","""{"action":"mute","duration":"forever"}""",
+            """{"action":"mute","duration":"3600"}"""})
+            Post(c+"contact-action",raw);
+        foreach (var raw in new[]{"{}", "null", "{", new string('x',1025),"""{"value":"1"}""",
+            """{"type":"username","value":"@demo.01"}""","""{"type":"username","value":"demo"}""",
+            """{"type":"e164","value":"+1 (202) 555-0100"}""","""{"type":"e164","value":"001"}"""})
+            Post("conversations/new",raw);
         var expected = RunNode(node, Path.Combine(Path.GetDirectoryName(driver),"read-driver.mjs"),src,tests,
             Path.Combine(temp,"node-reads"),temp);
         Check(expected.Count == tests.Count, "read API: Node returned every response");
@@ -84,15 +123,23 @@ static partial class BridgeDiffTests
             var t = tests[i].AsObject();
             var reader = new ReaderFixture(t);
             var api = new BridgeReadApi(reader,9301,contacts,notes,()=>new JsonObject { ["local"]=true },null,"test","start",()=>null);
-            var reply = await api.Get(new Uri("http://127.0.0.1"+(string)t["path"]),(bool)t["lan"],(string)t["profile"]);
+            var write = new BridgeWriteApi(reader,notes,()=>reader.Calls.Add(new JsonArray("changed")));
+            var uri = new Uri("http://127.0.0.1"+(string)t["path"]);
+            using var stream = new MemoryStream(JsCompat.Utf8.GetBytes((string)t["raw"] ?? ""));
+            var reply = (string)t["method"] == "POST" ? await write.Post(uri,(bool)t["lan"],stream,default)
+                : await api.Get(uri,(bool)t["lan"],(string)t["profile"]);
             using var http = reply.ToHttp();
             var actual = new JsonObject {
                 ["calls"]=reader.Calls, ["status"]=(int)http.StatusCode, ["cache"]=http.Headers.CacheControl.ToString(),
                 ["bytes"]=http.Content.Headers.ContentLength, ["body"]=JsCompat.Parse(await http.Content.ReadAsStringAsync()),
                 ["profile"]=http.Headers.TryGetValues("X-Commander-Profile",out var values) ? values.Single() : null };
             bool ok = Same(actual,expected[i]);
-            Check(ok, "read API "+i+" "+(string)t["path"]);
+            Check(ok, "bridge API "+i+" "+(string)t["path"]);
             if (!ok) Console.WriteLine($"fixture expected {expected[i]} got {actual}");
         }
+        var writes = await Task.WhenAll(Enumerable.Range(0,16).Select(i=>Task.Run(
+            ()=>notes.TrySet("race",i.ToString(),true,""))));
+        Check(writes.Count(x=>x)==1 && notes.Read("race")==Array.IndexOf(writes,true).ToString(),
+            "only one concurrent edit can commit against the same note base");
     }
 }

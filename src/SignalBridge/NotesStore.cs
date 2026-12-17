@@ -91,16 +91,20 @@ internal sealed class LocalNotesStore
         }
     }
 
-    public void Set(string id, string note)
+    public void Set(string id, string note) => TrySet(id, note, false, null);
+
+    public bool TrySet(string id, string note, bool checkBase, JsonNode expected)
     {
         lock (gate)
         {
+            if (checkBase && (!JsCompat.IsString(expected, out string text) || Read(id) != text)) return false;
             // 先确认原来的内容读得出来再替换；清空也照样写（保留明确的清空）
             Read(id, true);
             System.IO.Directory.CreateDirectory(Directory);
             string file = FileFor(id), temp = file + "." + Environment.ProcessId + "." + Guid.NewGuid() + ".tmp";
             string header = JsCompat.Stringify(new JsonObject { ["version"] = 1, ["preview"] = NotePreview(note) });
             JsCompat.WriteDurable(file, temp, JsCompat.Utf8.GetBytes(header + "\n" + note));
+            return true;
         }
     }
 
