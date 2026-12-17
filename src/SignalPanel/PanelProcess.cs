@@ -32,8 +32,13 @@ internal sealed class PanelPlaces
     public string ProgramFilesX86 = Environment.GetEnvironmentVariable("ProgramFiles(x86)");
     public string Desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
     public string Startup = Environment.GetFolderPath(Environment.SpecialFolder.Startup);
+    public string AppData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+    // 找其他方式多开的 Signal 时看的快捷方式位置：桌面、公共桌面、开始菜单、公共开始菜单
+    public string[] ShortcutPlaces = { Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.Programs), Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms) };
     public Func<string, string> Env = Environment.GetEnvironmentVariable;
     public bool UseSystem = true;   // false：不看注册表、正在运行的进程和 PATH（测试用）
+    // 只看这些程序路径的进程（测试用：只认假 Signal，不受这台电脑上真的 Signal 影响）；null 表示全部
+    public Func<string, bool> ProcessFilter;
 }
 
 internal static class SignalLocator
@@ -336,9 +341,14 @@ internal static class PanelNet
     [DllImport("iphlpapi.dll")] static extern uint GetExtendedTcpTable(nint table, ref int size, bool order, int af, int cls, uint reserved);
 
     // 在这个本机端口上监听的进程（IPv4 + IPv6，去重）——Get-NetTCPConnection -State Listen 的 OwningProcess
-    public static IReadOnlyCollection<int> ListenerPids(int port)
+    public static IReadOnlyCollection<int> ListenerPids(int port) => Listeners(port).Select(l => l.pid).ToHashSet();
+
+    // 本机所有正在监听的端口
+    public static HashSet<int> ListeningPorts() => Listeners(-1).Select(l => l.port).ToHashSet();
+
+    static List<(int port, int pid)> Listeners(int onlyPort)
     {
-        var owners = new HashSet<int>();
+        var found = new List<(int, int)>();
         foreach (int af in new[] { 2 /* AF_INET */, 23 /* AF_INET6 */ })
         {
             int size = 0;
@@ -362,14 +372,14 @@ internal static class PanelNet
                         nint row = buf + 4 + i * rowSize;
                         int raw = Marshal.ReadInt32(row + portOffset);
                         int localPort = ((raw & 0xFF) << 8) | ((raw >> 8) & 0xFF);
-                        if (localPort == port) owners.Add(Marshal.ReadInt32(row + pidOffset));
+                        if (onlyPort < 0 || localPort == onlyPort) found.Add((localPort, Marshal.ReadInt32(row + pidOffset)));
                     }
                     break;
                 }
                 finally { Marshal.FreeHGlobal(buf); }
             }
         }
-        return owners;
+        return found;
     }
 }
 

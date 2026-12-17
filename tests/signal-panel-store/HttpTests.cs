@@ -128,7 +128,7 @@ static class HttpTests
         using (var probe = new TcpListener(IPAddress.Loopback, 0)) { probe.Start(); port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop(); }
         using var server = new PanelServer(port, Token, _ => { });
         int calls = 0;
-        server.Map("GET", "/api/state", async (req, res) => { calls++; await Task.Yield(); return PanelReply.Json(new JsonObject { ["ok"] = true, ["中文"] = "账号" }); });
+        server.Map("GET", "/api/state", async (req, res) => { Interlocked.Increment(ref calls); await Task.Yield(); return PanelReply.Json(new JsonObject { ["ok"] = true, ["中文"] = "账号" }); });
         server.Map("POST", "/api/boom", (req, res) => throw new InvalidOperationException("出错了"));
         server.Start();
         using var http = new HttpClient();
@@ -154,6 +154,44 @@ static class HttpTests
         var many = Enumerable.Range(0, 20).Select(_ => http.GetAsync(baseUrl + "/api/state")).ToArray();
         Task.WaitAll(many);
         Check(many.All(t => t.Result.StatusCode == HttpStatusCode.OK) && calls == 22, "server: 20 concurrent requests all served");
+        // ---- 读写并发规则 ----
+        using (var conc = new PanelServer(0, Token, _ => { }))
+        {
+            int inWrite = 0, maxInWrite = 0;
+            conc.Map("GET", "/api/slow-read", async (req, res) => { await Task.Delay(1500); return PanelReply.Json(new JsonObject { ["ok"] = true }); });
+            conc.Map("GET", "/api/fast-read", (req, res) => Task.FromResult(PanelReply.Json(new JsonObject { ["ok"] = true })));
+            conc.Map("POST", "/api/slow-write", async (req, res) =>
+            {
+                int now = Interlocked.Increment(ref inWrite);
+                lock (conc) maxInWrite = Math.Max(maxInWrite, now);
+                await Task.Delay(700);
+                Interlocked.Decrement(ref inWrite);
+                return PanelReply.Json(new JsonObject { ["ok"] = true });
+            });
+            IPanelRequest R(string method, string path)
+            {
+                var r = new FakeRequest { Method = method, Path = path, RawUrl = path };
+                r.Headers["Authorization"] = "Bearer " + Token;
+                r.Headers["X-Signal-Panel"] = "1";
+                r.Headers["Host"] = "127.0.0.1:0";
+                return r;
+            }
+            var slowRead = conc.Handle(R("GET", "/api/slow-read"));
+            var sw2 = System.Diagnostics.Stopwatch.StartNew();
+            var fast = conc.Handle(R("GET", "/api/fast-read")).Result;
+            Check(fast.Status == 200 && sw2.ElapsedMilliseconds < 400, "concurrency: slow read does not hold up other reads (" + sw2.ElapsedMilliseconds + " ms)");
+            slowRead.Wait();
+            var w1 = conc.Handle(R("POST", "/api/slow-write"));
+            var w2 = conc.Handle(R("POST", "/api/slow-write"));
+            sw2.Restart();
+            var readDuringWrite = conc.Handle(R("GET", "/api/fast-read")).Result;
+            long readMs = sw2.ElapsedMilliseconds;
+            Task.WaitAll(w1, w2);
+            long bothMs = sw2.ElapsedMilliseconds;
+            Check(readDuringWrite.Status == 200 && readMs < 400, "concurrency: reads not blocked by a running write (" + readMs + " ms)");
+            Check(w1.Result.Status == 200 && w2.Result.Status == 200 && maxInWrite == 1 && bothMs >= 1300, "concurrency: writes still one at a time (" + bothMs + " ms, max " + maxInWrite + " at once)");
+        }
+
         string busy = "";
         try { using var second = new PanelServer(port, Token, _ => { }); second.Start(); } catch (PanelStoreException e) { busy = e.Message; }
         Check(busy.Contains("被别的程序占用了"), "server: port in use reported in Chinese");

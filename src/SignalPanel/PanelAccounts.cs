@@ -478,8 +478,10 @@ internal sealed class StartQueue
     readonly List<string> waiting = new();
     readonly object gate = new();
     (string name, Task task, CancellationTokenSource cts)? current;
-    public readonly Dictionary<string, string> AccountErrors = new(StringComparer.OrdinalIgnoreCase);
-    public string LastError = "";
+    // 读请求并行时也会读它，所以用线程安全的字典
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> AccountErrors = new(StringComparer.OrdinalIgnoreCase);
+    public volatile string LastErrorValue = "";
+    public string LastError { get => LastErrorValue; set => LastErrorValue = value ?? ""; }
 
     public StartQueue(AccountRunner runner) { this.runner = runner; runner.Queue = this; }
 

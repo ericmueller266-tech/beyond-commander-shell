@@ -167,6 +167,9 @@ try
 
     // 18. 面板接口（账号列表、启动、停止、修改、设置）
     fails += AppTests.Run();
+
+    // 19. 新建 / 删除账号、桌面快捷方式、导入、桌面模式
+    fails += AccountAdminTests.Run();
 }
 finally { try { Directory.Delete(baseDir, true); } catch { } }
 

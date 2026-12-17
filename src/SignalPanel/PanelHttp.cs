@@ -207,13 +207,21 @@ internal static class PanelSecurity
     }
 }
 
-// 真正开端口的服务。一个请求处理完再处理下一个（照 PowerShell 版单线程：接口里的状态不用加锁）。
+// 真正开端口的服务。
+// PowerShell 版是单线程，一个慢请求（比如某个账号的网页端 1 秒没回应）会让整个面板跟着卡住。这里：
+// - 读请求（GET / HEAD / OPTIONS）并行处理，互不等待；
+// - 改东西的请求（POST / PATCH / DELETE 等）一个接一个，互相不会交叉改账号文件；改的时候读请求照常进行
+//   （账号文件都是整体原子替换，读到的要么是旧的要么是新的）；
+// - 自带门禁的接口（翻译库、网页录音等）各管各的状态，不占用上面的写锁。
 internal sealed class PanelServer : IDisposable
 {
     public delegate Task<PanelReply> Handler(IPanelRequest req, PanelReply res);
 
     readonly HttpListener listener = new();
-    readonly SemaphoreSlim serial = new(1, 1);
+    readonly SemaphoreSlim writes = new(1, 1);
+
+    static bool IsRead(string method) =>
+        method.Equals("GET", StringComparison.OrdinalIgnoreCase) || method.Equals("HEAD", StringComparison.OrdinalIgnoreCase) || method.Equals("OPTIONS", StringComparison.OrdinalIgnoreCase);
     readonly List<(string method, string path, Handler handler)> routes = new();
     readonly Dictionary<string, (Func<IPanelRequest, PanelReply, string, PanelReply> gate, Handler handler)> special = new(StringComparer.OrdinalIgnoreCase);
     readonly Action<string> log;
@@ -262,16 +270,22 @@ internal sealed class PanelServer : IDisposable
     async Task Serve(HttpListenerContext ctx)
     {
         var req = new ListenerRequest(ctx.Request);
-        await serial.WaitAsync();
-        PanelReply res;
-        try { res = await Dispatch(req); }
+        var res = await Handle(req);
+        try { Write(ctx.Response, res); } catch { }
+    }
+
+    // 处理一个请求：加上读写规则和出错兜底（测试直接调它）
+    public async Task<PanelReply> Handle(IPanelRequest req)
+    {
+        bool exclusive = !IsRead(req.Method) && !special.ContainsKey(req.Path);
+        if (exclusive) await writes.WaitAsync();
+        try { return await Dispatch(req); }
         catch (Exception e)
         {
             log(e.Message);
-            res = PanelReply.Error(e.Message, 500);
+            return PanelReply.Error(e.Message, 500);
         }
-        finally { serial.Release(); }
-        try { Write(ctx.Response, res); } catch { }
+        finally { if (exclusive) writes.Release(); }
     }
 
     public async Task<PanelReply> Dispatch(IPanelRequest req)

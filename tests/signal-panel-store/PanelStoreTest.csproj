@@ -15,6 +15,7 @@
     <Compile Include="../../src/SignalPanel/PanelProcess.cs" />
     <Compile Include="../../src/SignalPanel/PanelAccounts.cs" />
     <Compile Include="../../src/SignalPanel/PanelApp.cs" />
+    <Compile Include="../../src/SignalPanel/PanelApp.Accounts.cs" />
     <Compile Include="../../src/Native.cs" />
     <Compile Include="../../src/Modules/MsRuntime.cs" />
     <Compile Include="../../src/Modules/DesktopShortcut.cs" />

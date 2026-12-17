@@ -10,7 +10,7 @@ namespace BeyondShell.SignalPanel;
 // Signal 账号面板 C# 版的“大脑”：账号列表视图（/api/state）、给指挥舱的健康状态、转写组件检测，
 // 以及启动 / 停止 / 修改账号等接口。照 build-523 SignalPanel.ps1 的 Get-View、Get-CockpitHealth、
 // Get-AccountNumber、Start/Update/Stop-TranscriptionCheck 和主循环里对应的分支搬。
-internal sealed class PanelApp
+internal sealed partial class PanelApp
 {
     public readonly PanelStore Store;
     public readonly PanelPlaces Places;
@@ -230,6 +230,7 @@ internal sealed class PanelApp
 
     public void Register(PanelServer server)
     {
+        RegisterAccountRoutes(server);
         server.Map("GET", "/api/state", (req, res) => Done(View()));
         server.Map("GET", "/api/cockpit-health", (req, res) => Done(CockpitHealth()));
         server.Map("POST", "/api/transcription-check", (req, res) => { TranscriptionCheck = StartTranscriptionCheck(); return Done(TranscriptionCheck?.DeepClone()); });
