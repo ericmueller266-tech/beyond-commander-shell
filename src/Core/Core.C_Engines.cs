@@ -439,17 +439,22 @@ internal static partial class Core
         {
             Directory.CreateDirectory(HY_DIR);
             string file = Path.Combine(HY_DIR, "vc_redist.x64.exe");
-            await hyDownload(new[] { "https://aka.ms/vs/17/release/vc_redist.x64.exe" }, file, "下载微软运行库", 5 * 1048576);
-            hy.step = "安装微软运行库（请在弹出的窗口里点“是”）"; hyPush(true);
+            await hyDownload(new[] { MsRuntime.VcRedistUrl }, file, "下载微软运行库", 5 * 1048576);
             int code;
-            try
+            // 要用管理员权限运行：先拿住文件（只许读）并核对微软签名，核对完到运行结束文件不能被换掉
+            using (var hold = File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                using var p = Process.Start(new ProcessStartInfo { FileName = file, Arguments = "/install /passive /norestart", UseShellExecute = true, Verb = "runas" });
-                await p.WaitForExitAsync();
-                code = p.ExitCode;
+                if (!MsRuntime.IsMicrosoftSigned(file, out var why)) throw new Exception("微软安装器签名核对没通过（" + why + "）");
+                hy.step = "安装微软运行库（请在弹出的窗口里点“是”）"; hyPush(true);
+                try
+                {
+                    using var p = Process.Start(new ProcessStartInfo { FileName = file, Arguments = "/install /passive /norestart", UseShellExecute = true, Verb = "runas" });
+                    await p.WaitForExitAsync();
+                    code = p.ExitCode;
+                }
+                catch (System.ComponentModel.Win32Exception) { code = 1; }
+                catch { code = -1; }
             }
-            catch (System.ComponentModel.Win32Exception) { code = 1; }
-            catch { code = -1; }
             log("hy runtime install", code);
             try { File.Delete(file); } catch { }
             if (hyRuntimeMissing().Count > 0) throw new Exception(code == 1 || code == -1 ? "没装上（管理员确认被取消了？）" : "安装程序结束了（" + code + "），但运行库还是没有");
