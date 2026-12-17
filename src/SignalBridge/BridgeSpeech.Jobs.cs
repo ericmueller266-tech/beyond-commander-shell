@@ -120,10 +120,11 @@ internal sealed partial class BridgeSpeech
                     var known = Lookup(j);
                     if (method == "GET" || known.state is "working" or "done") return new(method == "GET" ? 200 : 202, known.View());
                 }
-                var tools = (await Check(ct)).tools ?? throw new Fault("请先点击“转写设置”，下载并启用本地识别组件");
                 var lease = new Lease(root);
                 try
                 {
+                    // Hold the same lease as the installer between selecting and using the runtime.
+                    var tools = (await Check(ct)).tools ?? throw new Fault("请先点击“转写设置”，下载并启用本地识别组件");
                     j = (await Validate(t, false, ct)).job;
                     lock (sync)
                     {

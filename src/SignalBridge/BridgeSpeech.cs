@@ -18,6 +18,8 @@ internal sealed partial class BridgeSpeech : IDisposable
     readonly SemaphoreSlim probe = new(1, 1);
     readonly object sync = new();
     Tools verified;
+    string verifiedStamp;
+    int disposed;
     long verifiedAt;
     JsonObject status = new() { ["state"] = "idle" };
     CancellationTokenSource installing;
@@ -36,6 +38,7 @@ internal sealed partial class BridgeSpeech : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
         maintenance.Dispose();
         shutdown.Cancel();
         shutdown.Dispose();
@@ -159,7 +162,17 @@ internal sealed partial class BridgeSpeech : IDisposable
             return file;
         }
         var tools = new Tools(Tool("whisper", "whisper-cli.exe"), Tool("ffmpeg", "ffmpeg.exe"), Tool("model", "ggml-base.bin"));
-        if (verified == tools && Environment.TickCount64 - verifiedAt < 60000) return tools;
+        // Other accounts can replace the shared runtime without changing the paths.
+        var files = bundled ? manifest["files"].AsObject().Select(pair => Resolve(dir, pair.Key)).ToArray()
+                            : new[] { tools.whisper, tools.ffmpeg, tools.model };
+        string Stamp() => manifest.ToJsonString() + string.Concat(files.Select(path =>
+        {
+            var f = new FileInfo(path);
+            return $"|{f.Length}:{f.LastWriteTimeUtc.Ticks}:{f.CreationTimeUtc.Ticks}";
+        }));
+        var stamp = Stamp();
+        if (verified == tools && verifiedStamp == stamp && Environment.TickCount64 - verifiedAt < 60000) return tools;
+        verified = null;
         if (bundled)
         {
             if ((int)manifest["version"] != 1) throw new Fault("转写组件版本无效");
@@ -168,6 +181,8 @@ internal sealed partial class BridgeSpeech : IDisposable
         }
         await run(tools.whisper, ["--help"], Path.GetDirectoryName(tools.whisper), 5, null, ct);
         await run(tools.ffmpeg, ["-version"], Path.GetDirectoryName(tools.ffmpeg), 5, null, ct);
+        if (stamp != Stamp()) throw new Fault("转写组件已更新，请重新检查");
+        verifiedStamp = stamp;
         verified = tools;
         verifiedAt = Environment.TickCount64;
         return tools;

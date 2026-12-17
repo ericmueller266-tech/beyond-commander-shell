@@ -57,6 +57,12 @@ static partial class BridgeDiffTests
         Check((bool)view["ready"] && !(bool)view["bundled"] && (string)view["componentPath"] == current, "speech falls back after upgrade");
         await Call("GET", status);
         Check(probes == 2, "speech probe reused");
+        fail = true;
+        File.AppendAllText(Path.Combine(current, "whisper-cli.exe"), "-replacement");
+        Check(!(bool)(await Call("GET", status)).Body["ready"], "speech notices in-place replacement within probe cache lifetime");
+        fail = false;
+        Setup(current);
+        Check((bool)(await Call("GET", status)).Body["ready"], "speech rechecks restored tools");
         var candidate = Path.Combine(root, "candidate");
         Setup(candidate);
         File.WriteAllText(Path.Combine(current, "old"), "keep");
@@ -110,5 +116,9 @@ static partial class BridgeDiffTests
         Check((bool)(await Call("GET", status)).Body["ready"], "speech previous runtime fallback");
         File.WriteAllText(Path.Combine(current + ".previous", "ready.json"), """{"whisper":"../whisper-cli.exe"}""");
         Check(!(bool)(await Call("GET", status)).Body["ready"], "speech rejects path escape");
+        fp = "new";
+        Check((await Call("POST")).Status == 409 && !File.Exists(Path.Combine(root,"worker.lock")), "speech releases lease after failed runtime check");
+        speech.Dispose();
+        speech.Dispose();
     }
 }

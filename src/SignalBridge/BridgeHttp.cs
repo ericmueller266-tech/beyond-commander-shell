@@ -27,17 +27,27 @@ internal sealed class BridgeHttp(BridgeLocalApi api, string work, int port) : IA
             HttpListenerContext context;
             try { context = await listener.GetContextAsync(); }
             catch (Exception e) when (shutdown.IsCancellationRequested && e is ObjectDisposedException or HttpListenerException or InvalidOperationException) { break; }
+            bool overloaded;
             lock (pending)
             {
-                if (pending.Count >= 128)
+                overloaded = pending.Count >= 128;
+                if (!overloaded)
+                {
+                    var task = Task.Run(() => Serve(context, shutdown.Token));
+                    pending.Add(task);
+                    _ = task.ContinueWith(t => { lock (pending) pending.Remove(t); }, TaskScheduler.Default);
+                }
+            }
+            if (overloaded)
+            {
+                // A disconnected client must not terminate the accept loop.
+                try
                 {
                     context.Response.StatusCode = 503;
+                    context.Response.ContentLength64 = 0;
                     context.Response.Close();
-                    continue;
                 }
-                var task = Task.Run(() => Serve(context, shutdown.Token));
-                pending.Add(task);
-                _ = task.ContinueWith(t => { lock (pending) pending.Remove(t); }, TaskScheduler.Default);
+                catch (Exception e) when (e is HttpListenerException or IOException or ObjectDisposedException) { }
             }
         }
     }
@@ -49,6 +59,7 @@ internal sealed class BridgeHttp(BridgeLocalApi api, string work, int port) : IA
         {
             string Header(string name) => req.Headers[name];
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            using var abort = deadline.Token.Register(() => { try { res.Abort(); } catch { } });
             deadline.CancelAfter(TimeSpan.FromMinutes(3));
             using var reply = await Handle(req.RemoteEndPoint?.Address, req.HttpMethod, req.RawUrl, Header, req.InputStream, deadline.Token);
             res.StatusCode = (int)reply.StatusCode;
@@ -118,6 +129,7 @@ internal sealed class BridgeHttp(BridgeLocalApi api, string work, int port) : IA
             response.Headers.CacheControl = ext is ".html" or ".js" or ".css" ? new() { NoStore = true } : new() { NoCache = true };
             if (ext == ".html") response.Headers.Add("Clear-Site-Data", "\"cache\"");
             response.Headers.Add("X-Content-Type-Options", "nosniff");
+            response.Headers.Add("X-Frame-Options", "DENY");
             return response;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return Error(404, "Not found"); }

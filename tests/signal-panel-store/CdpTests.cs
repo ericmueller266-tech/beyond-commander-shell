@@ -507,6 +507,8 @@ static class CdpTests
             check(await login.Content.ReadAsStringAsync()=="login" && await chat.Content.ReadAsStringAsync()=="chat" &&
                 chat.Headers.CacheControl.NoStore && chat.Headers.Contains("Clear-Site-Data"),"bridge: login and chat no stale assets");
             using var cross=await Page("/index.html","https://example.org");
+            check(chat.Headers.GetValues("X-Frame-Options").Single()=="DENY" &&
+                login.Headers.GetValues("X-Content-Type-Options").Single()=="nosniff","bridge: static headers match Node");
             check((int)cross.StatusCode==403,"bridge: static cross origin denied");
             foreach(var path in new[]{"/../outside","/%2e%2e/outside","/%2E%2E%5Coutside","/index.html:stream","//host"})
             {
