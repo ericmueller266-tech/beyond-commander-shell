@@ -149,14 +149,53 @@ internal sealed class AccountRunner
         return false;
     }
 
-    // 带账号标记、且属于本面板目录的网页桥：node 版要求命令行里是本面板的 server.js；
-    // C# 版（--signal-bridge）要求命令行里带本面板的网页桥目录
-    public static bool IsOwnTaggedBridge(string image, string cmd, Regex tag, string server, string work)
+    // 带账号标记、且属于本面板目录的网页桥。按 Windows 规则（CommandLineToArgvW）拆参数后逐个比较，不做子串匹配：
+    // - 账号标记必须是恰好一个完整参数 --signal-panel-account=<name>
+    // - node 版：第一个参数（脚本）规范化后必须就是本面板的 server.js（面板和旧 PS 面板都这样启动）
+    // - C# 版（--signal-bridge）：必须恰好一个 --work 目录（--work=<dir> 或 --work <dir>），规范化后等于本面板网页桥目录
+    // 缺失、重复或解析不了都当作“不是本面板的”，宁可不停
+    public static bool IsOwnTaggedBridge(string image, string cmd, string name, string server, string work)
     {
-        cmd ??= "";
-        if (!tag.IsMatch(cmd) || !IsBridgeCommand(image, cmd)) return false;
-        if (string.Equals(image, "node.exe", StringComparison.OrdinalIgnoreCase)) return cmd.Contains(server, StringComparison.OrdinalIgnoreCase);
-        return cmd.Contains(work, StringComparison.OrdinalIgnoreCase);
+        string[] argv = SplitCommandLine(cmd);
+        if (argv.Length < 2 || string.IsNullOrEmpty(name) || !IsBridgeCommand(image, cmd)) return false;
+        if (argv.Skip(1).Count(a => a.StartsWith("--signal-panel-account=", StringComparison.OrdinalIgnoreCase)) != 1) return false;
+        if (!argv.Skip(1).Any(a => string.Equals(a, "--signal-panel-account=" + name, StringComparison.OrdinalIgnoreCase))) return false;
+        if (string.Equals(image, "node.exe", StringComparison.OrdinalIgnoreCase)) return SamePath(argv[1], server);
+        if (!argv.Skip(1).Contains("--signal-bridge")) return false;
+        var dirs = new List<string>();
+        for (int i = 1; i < argv.Length; i++)
+        {
+            if (argv[i].StartsWith("--work=", StringComparison.Ordinal)) dirs.Add(argv[i].Substring(7));
+            else if (argv[i] == "--work") dirs.Add(i + 1 < argv.Length ? argv[++i] : "");
+        }
+        return dirs.Count == 1 && SamePath(dirs[0], work);
+    }
+
+    static bool SamePath(string a, string b)
+    {
+        if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b) || !Path.IsPathFullyQualified(a)) return false;
+        try { return string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CommandLineToArgvW(string cmd, out int argc);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern IntPtr LocalFree(IntPtr mem);
+
+    // 和 Windows 程序自己拆参数的规则完全一样
+    public static string[] SplitCommandLine(string cmd)
+    {
+        if (string.IsNullOrWhiteSpace(cmd)) return Array.Empty<string>();
+        IntPtr p = CommandLineToArgvW(cmd, out int argc);
+        if (p == IntPtr.Zero) return Array.Empty<string>();
+        try
+        {
+            var r = new string[argc];
+            for (int i = 0; i < argc; i++) r[i] = System.Runtime.InteropServices.Marshal.PtrToStringUni(System.Runtime.InteropServices.Marshal.ReadIntPtr(p, i * IntPtr.Size));
+            return r;
+        }
+        finally { LocalFree(p); }
     }
 
     // 只停这个面板启动的那个网页桥：进程名、命令行、启动时间都对上才停（PID 可能已经被别的程序重用）
@@ -200,11 +239,10 @@ internal sealed class AccountRunner
             StopBridgeProcess(row);
         // 启动到一半被取消时，网页桥可能已经起来但还没记下 PID：按命令行里的账号标记找
         string server = Path.Combine(store.Work, @"src\server.js");
-        var tag = new Regex(@"(?:^|\s)--signal-panel-account=" + Regex.Escape(name) + @"(?=\s|$)", RegexOptions.IgnoreCase);
         // 只认本面板目录下的网页桥：别处（另一套面板、测试、旧安装目录）同名账号的网页桥绝不能停
         foreach (string image in BridgeImages)
             foreach (var r in SignalProcessMatch.List(image))
-                if (IsOwnTaggedBridge(image, r.CommandLine, tag, server, store.Work)) StopPidQuiet((int)r.Pid);
+                if (IsOwnTaggedBridge(image, r.CommandLine, name, server, store.Work)) StopPidQuiet((int)r.Pid);
         string dataDir = account == null ? "" : S(account["dataDir"]);
         if (dataDir != "")
             foreach (var r in SignalProcessMatch.List("Signal.exe"))

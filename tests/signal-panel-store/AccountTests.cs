@@ -93,14 +93,59 @@ static class AccountTests
                 Thread.Sleep(500);
                 Check(!other.HasExited && PanelNet.ListenerPids(otherPort).Contains(other.Id), "stop: same-named account's bridge from another panel folder is left alone");
                 try { other.Kill(); other.WaitForExit(2000); } catch { }
-                var tag2 = new System.Text.RegularExpressions.Regex(@"(?:^|\s)--signal-panel-account=Account2(?=\s|$)");
                 string ownServer = Path.Combine(places.Work, @"src\server.js");
-                Check(AccountRunner.IsOwnTaggedBridge("node.exe", "node \"" + ownServer + "\" --signal-panel-account=Account2", tag2, ownServer, places.Work) &&
-                      !AccountRunner.IsOwnTaggedBridge("node.exe", "node \"D:\\别处\\src\\server.js\" --signal-panel-account=Account2", tag2, ownServer, places.Work) &&
-                      !AccountRunner.IsOwnTaggedBridge(AccountRunner.SelfImage, "x.exe --signal-bridge --signal-panel-account=Account2 --work=\"D:\\别处\"", tag2, ownServer, places.Work) &&
-                      AccountRunner.IsOwnTaggedBridge(AccountRunner.SelfImage, "x.exe --signal-bridge --signal-panel-account=Account2 --work=\"" + places.Work + "\"", tag2, ownServer, places.Work) &&
-                      !AccountRunner.IsOwnTaggedBridge("node.exe", "node \"" + ownServer + "\" --signal-panel-account=Account22", tag2, ownServer, places.Work),
+                Check(AccountRunner.IsOwnTaggedBridge("node.exe", "node \"" + ownServer + "\" --signal-panel-account=Account2", "Account2", ownServer, places.Work) &&
+                      !AccountRunner.IsOwnTaggedBridge("node.exe", "node \"D:\\别处\\src\\server.js\" --signal-panel-account=Account2", "Account2", ownServer, places.Work) &&
+                      !AccountRunner.IsOwnTaggedBridge(AccountRunner.SelfImage, "x.exe --signal-bridge --signal-panel-account=Account2 --work=\"D:\\别处\"", "Account2", ownServer, places.Work) &&
+                      AccountRunner.IsOwnTaggedBridge(AccountRunner.SelfImage, "x.exe --signal-bridge --signal-panel-account=Account2 --work=\"" + places.Work + "\"", "Account2", ownServer, places.Work) &&
+                      !AccountRunner.IsOwnTaggedBridge("node.exe", "node \"" + ownServer + "\" --signal-panel-account=Account22", "Account2", ownServer, places.Work),
                       "stop: tagged-bridge match requires this panel's own folder and exact account name");
+
+                // 复审 P1：按参数完整比较，不能按子串。相邻目录（同前缀）、带空格路径、无关参数里含本目录，都不能认成本面板的
+                {
+                    string own = Path.Combine(root, "Panel 目录", "signalwebapp-main"), sib = own + "-old";
+                    string srv = Path.Combine(own, @"src\server.js"), sibSrv = Path.Combine(sib, @"src\server.js");
+                    string q(string s) => PanelStore.QuoteWindowsArgument(s);
+                    string self = AccountRunner.SelfImage;
+                    var cases = new (string image, string cmd, bool want, string what)[]
+                    {
+                        ("node.exe", "node " + q(srv) + " --signal-panel-account=Account2", true, "own server.js with spaces"),
+                        ("node.exe", "node " + q(srv.ToUpperInvariant()) + " --signal-panel-account=account2", true, "case-insensitive path and name"),
+                        ("node.exe", "node " + q(sibSrv) + " --signal-panel-account=Account2", false, "sibling folder with same prefix"),
+                        ("node.exe", "node " + q(sibSrv) + " --signal-panel-account=Account2 --x=" + q(srv), false, "unrelated arg contains own server.js"),
+                        ("node.exe", "node " + q(sibSrv) + " " + q(srv) + " --signal-panel-account=Account2", false, "own server.js only as a later arg"),
+                        ("node.exe", "node " + q(srv) + " --signal-panel-account=Account2 --signal-panel-account=Account3", false, "two account tags (ambiguous)"),
+                        ("node.exe", "node " + q(srv) + " --signal-panel-account=Account2x", false, "account tag prefix"),
+                        ("node.exe", "node src\\server.js --signal-panel-account=Account2", false, "relative script path (ambiguous)"),
+                        (self, "x.exe --signal-bridge --signal-panel-account=Account2 --work " + q(own), true, "C#: --work <dir> with spaces"),
+                        (self, "x.exe --signal-bridge --signal-panel-account=Account2 --work=" + q(own + "\\"), true, "C#: trailing backslash"),
+                        (self, "x.exe --signal-bridge --signal-panel-account=Account2 --work=" + q(sib), false, "C#: sibling folder with same prefix"),
+                        (self, "x.exe --signal-bridge --signal-panel-account=Account2 --work=" + q(sib) + " --log=" + q(own), false, "C#: unrelated arg contains own folder"),
+                        (self, "x.exe --signal-bridge --signal-panel-account=Account2 --work=" + q(own) + " --work=" + q(sib), false, "C#: two --work (ambiguous)"),
+                        (self, "x.exe --signal-bridge --signal-panel-account=Account2 " + q(own), false, "C#: no --work"),
+                        (self, "x.exe --signal-panel-account=Account2 --work=" + q(own), false, "C#: not a bridge"),
+                    };
+                    foreach (var c in cases)
+                        Check(AccountRunner.IsOwnTaggedBridge(c.image, c.cmd, "Account2", srv, own) == c.want, "own-bridge match: " + c.what + (c.want ? " -> mine" : " -> not mine"));
+                }
+
+                // 进程级：相邻同前缀目录（…\signalwebapp-main-old）里同名账号的网页桥，StopOne 后仍在运行
+                {
+                    string sibWork = places.Work.TrimEnd('\\') + "-old";
+                    Directory.CreateDirectory(Path.Combine(sibWork, "src"));
+                    File.WriteAllText(Path.Combine(sibWork, "src", "server.js"), "// sibling");
+                    int sibPort = FreePort();
+                    var psiSib = new ProcessStartInfo(fakeNode, PanelStore.QuoteWindowsArgument(Path.Combine(sibWork, "src", "server.js")) + " --signal-panel-account=Account2 --note=" + PanelStore.QuoteWindowsArgument(Path.Combine(places.Work, @"src\server.js"))) { UseShellExecute = false, CreateNoWindow = true };
+                    psiSib.Environment["PORT"] = sibPort.ToString(); psiSib.Environment["SIGNAL_ACCOUNT_DATA_DIR"] = Path.Combine(root, "另一套数据"); psiSib.Environment["SIGNAL_CDP_PORT"] = "1";
+                    using var sibling = Process.Start(psiSib);
+                    var upUntil2 = DateTime.UtcNow.AddSeconds(10);
+                    while (DateTime.UtcNow < upUntil2 && PanelNet.ListenerPids(sibPort).Count == 0) Thread.Sleep(100);
+                    Check(PanelNet.ListenerPids(sibPort).Contains(sibling.Id), "sibling-prefix bridge is up before stop");
+                    runner.StopOne("Account2");
+                    Thread.Sleep(500);
+                    Check(!sibling.HasExited && PanelNet.ListenerPids(sibPort).Contains(sibling.Id), "stop: bridge in a sibling folder with the same prefix (and own path in another arg) is left alone");
+                    try { sibling.Kill(); sibling.WaitForExit(2000); } catch { }
+                }
             }
 
             // 账号的 Signal 已经开着（比如面板重启过）：接着用，不再开第二个
