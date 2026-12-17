@@ -76,24 +76,46 @@ internal static partial class Core
 
     static async Task InstallSpeechDependency(int run)
     {
+        // 旧版安装包自带过一份（Signal-web\bundled\prerequisites）；新版不再带，缺运行库时才从微软下载
         var exe = Path.Combine(ROOT, "Signal-web", "bundled", "prerequisites", "vc_redist.x64.exe");
-        if (!File.Exists(exe)) throw new Exception("缺少微软 VC++ x64 安装器，请用完整安装包修复指挥舱。");
-        using var stream = File.Open(exe, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var hash = Convert.ToHexString(await SHA256.HashDataAsync(stream));
-        if (hash != "CC0FF0EB1DC3F5188AE6300FAEF32BF5BEEBA4BDD6E8E445A9184072096B713B")
-            throw new Exception("微软安装器校验失败，未执行。请用完整安装包修复指挥舱。");
-        if (run != listenRun) return;
-        listenNote = "请在微软 VC++ x64 安装窗口完成安装或修复。";
-        using var process = Process.Start(new ProcessStartInfo(exe, "/install /norestart") { UseShellExecute = true });
-        if (process == null) throw new Exception("未能打开微软安装器。");
-        await process.WaitForExitAsync();
-        switch (process.ExitCode)
+        bool downloaded = false;
+        if (!File.Exists(exe))
         {
-            case 0: case 1638: return;
-            case 3010: throw new Exception("微软运行库已安装，请重启电脑后再录制。");
-            case 1602: throw new Exception("已取消微软运行库安装。");
-            default: throw new Exception("微软运行库安装未完成，退出码 " + process.ExitCode);
+            exe = Path.Combine(Path.GetTempPath(), "BeyondCommander", "vc_redist.x64.exe");
+            listenNote = "正在从微软下载 VC++ x64 运行库…";
+            try
+            {
+                await MsRuntime.Download(httpNet, exe, (done, total) =>
+                {
+                    if (run == listenRun && total > 0) listenNote = "正在从微软下载 VC++ x64 运行库… " + done * 100 / total + "%";
+                }, CancellationToken.None);
+            }
+            catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException)
+            {
+                throw new Exception("没能从微软下载 VC++ x64 运行库，请检查网络后重试。（" + e.Message + "）");
+            }
+            downloaded = true;
         }
+        try
+        {
+            // 核对签名前就拿住文件（只许读），核对完到运行结束文件都不能被换掉
+            using var stream = File.Open(exe, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (!MsRuntime.IsMicrosoftSigned(exe, out var why))
+                throw new Exception("微软安装器签名核对没通过，未执行（" + why + "）。请检查电脑日期和系统证书后重试。");
+            if (run != listenRun) return;
+            listenNote = "请在微软 VC++ x64 安装窗口完成安装或修复。";
+            using var process = Process.Start(new ProcessStartInfo(exe, "/install /norestart") { UseShellExecute = true });
+            if (process == null) throw new Exception("未能打开微软安装器。");
+            await process.WaitForExitAsync();
+            switch (process.ExitCode)
+            {
+                case 0: case 1638: return;
+                case 3010: throw new Exception("微软运行库已安装，请重启电脑后再录制。");
+                case 1602: throw new Exception("已取消微软运行库安装。");
+                default: throw new Exception("微软运行库安装未完成，退出码 " + process.ExitCode);
+            }
+        }
+        finally { if (downloaded) try { File.Delete(exe); } catch { } }
     }
 
     static async Task listenInstallRuntime(int run)
