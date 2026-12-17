@@ -352,7 +352,15 @@ internal sealed class PanelServer : IDisposable
         public string Method => r.HttpMethod;
         public string Path => r.Url?.AbsolutePath ?? "/";
         public string RawUrl => r.RawUrl ?? "";
-        public bool FromLoopback => r.RemoteEndPoint != null && IPAddress.IsLoopback(r.RemoteEndPoint.Address);
+        public bool FromLoopback
+        {
+            get
+            {
+                var addr = r.RemoteEndPoint?.Address;
+                if (addr?.IsIPv4MappedToIPv6 == true) addr = addr.MapToIPv4();
+                return addr != null && IPAddress.IsLoopback(addr);
+            }
+        }
         public long ContentLength => r.ContentLength64;
         public string Header(string name) => r.Headers[name] ?? "";
         public string Query(string name) => r.QueryString[name] ?? "";

@@ -26,7 +26,7 @@ internal sealed class PanelStore
     public string LogPath { get; private set; }
 
     // 同一个坏文件只备份、只记日志一次（面板每隔几秒就会读一次账号列表）：键是 路径|长度|修改时间
-    readonly Dictionary<string, string> brokenSeen = new(StringComparer.OrdinalIgnoreCase);
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> brokenSeen = new(StringComparer.OrdinalIgnoreCase);
 
     public PanelStore(string root, string dataRoot) => MoveTo(root, dataRoot);
 

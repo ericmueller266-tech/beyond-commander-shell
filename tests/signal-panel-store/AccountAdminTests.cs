@@ -100,9 +100,15 @@ static class AccountAdminTests
                   app.SaveDesktopShortcut(Find("Account62"), places.Desktop, updateExisting: true) == null, "desktop shortcut: never overwrites a user's own shortcut");
 
             // ---- 删除 ----
+            string otherServer = Path.Combine(root, "other-panel", "src", "server.js");
+            Directory.CreateDirectory(Path.GetDirectoryName(otherServer));
+            File.WriteAllText(otherServer, "setInterval(() => {}, 10000);");
+            var otherBridge = Process.Start(new ProcessStartInfo(fakeNode, "\"" + otherServer + "\" --signal-panel-account=Account61") { UseShellExecute = false, CreateNoWindow = true });
+            procs.Add(otherBridge);
+            Thread.Sleep(300);
             Check(Err(() => app.RemoveAccount("Account61", "account4")) == "请准确输入账号名称确认删除", "remove: confirmation must match exactly");
             app.RemoveAccount("Account61", "Account61");
-            Check(Find("Account61") == null && !Directory.Exists(Path.Combine(dataRoot, "Account61")), "remove: account and its data removed");
+            Check(Find("Account61") == null && !Directory.Exists(Path.Combine(dataRoot, "Account61")) && !otherBridge.HasExited, "remove: account and its data removed while other panel's same-named bridge stays alive");
 
             // ---- 导入 ----
             string ext1 = Path.Combine(root, "别处多开", "Ext1"), ext2 = Path.Combine(root, "别处多开", "Ext2"), defaultDir = Path.Combine(places.AppData, "Signal");

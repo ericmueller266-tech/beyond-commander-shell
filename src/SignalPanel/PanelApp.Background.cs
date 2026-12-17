@@ -337,7 +337,7 @@ internal sealed partial class PanelApp
                         Store.Log("Signal 更新后重新打开 " + name + " 失败：" + e.Message);
                     }
                 }
-                desktopView = null;
+                Volatile.Write(ref desktopView, null);
                 if (job.Bridges.Count == 0) updPending = null;
                 return;
             }

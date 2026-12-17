@@ -131,7 +131,7 @@ internal sealed partial class BridgeSpeech
                         stop.ThrowIfCancellationRequested();
                         ct.ThrowIfCancellationRequested();
                         while (jobs.Count >= 300) ForgetMemory();
-                        j.cancel = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                        j.cancel = LinkStopLocked();
                         j.state = "working"; jobs[t.key] = j;
                         var initial = j.View();
                         _ = Task.Run(() => Perform(j, tools, lease));

@@ -95,7 +95,7 @@ internal static class PanelHost
             using var exit = new CancellationTokenSource();
             void RequestExit() { try { exit.Cancel(); } catch (ObjectDisposedException) { } }
             app.ExitRequested += RequestExit;
-            var menu = new System.Windows.Forms.ContextMenuStrip();
+            using var menu = new System.Windows.Forms.ContextMenuStrip();
             menu.Items.Add("Signal 账号管理", null, (_, _) => OpenManager(here, store));
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             menu.Items.Add("退出 Signal 网页端", null, (_, _) => RequestExit());

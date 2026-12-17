@@ -22,11 +22,13 @@ internal sealed class BridgeHttp(BridgeLocalApi api, string work, int port) : IA
     }
     async Task Accept()
     {
-        while (!shutdown.IsCancellationRequested)
+        while (!shutdown.IsCancellationRequested && listener.IsListening)
         {
             HttpListenerContext context;
             try { context = await listener.GetContextAsync(); }
             catch (Exception e) when (shutdown.IsCancellationRequested && e is ObjectDisposedException or HttpListenerException or InvalidOperationException) { break; }
+            catch (Exception e) when (listener.IsListening && e is HttpListenerException or IOException) { continue; }
+            catch (ObjectDisposedException) { break; }
             bool overloaded;
             lock (pending)
             {

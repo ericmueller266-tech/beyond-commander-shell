@@ -38,10 +38,19 @@ internal sealed partial class BridgeSpeech : IDisposable
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
-        maintenance.Dispose();
-        shutdown.Cancel();
-        shutdown.Dispose();
+        lock (sync)
+        {
+            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+            maintenance.Dispose();
+            shutdown.Cancel();
+            shutdown.Dispose();
+        }
+    }
+
+    CancellationTokenSource LinkStopLocked()
+    {
+        if (disposed != 0 || stop.IsCancellationRequested) throw new Fault("转写服务已关闭");
+        return CancellationTokenSource.CreateLinkedTokenSource(stop);
     }
 
     internal sealed class Lease : IDisposable
@@ -54,20 +63,29 @@ internal sealed partial class BridgeSpeech : IDisposable
             if (id <= 0) return false;
             try { using var p = Process.GetProcessById(id); return !p.HasExited; }
             catch (ArgumentException) { return false; }
+            catch { return true; }
         }
         public Lease(string root)
         {
             Directory.CreateDirectory(root);
             file = Path.Combine(root, "worker.lock");
-            using var gate = new FileStream(Path.Combine(root, "worker-gate.lock"), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
-            if (File.Exists(file))
+            FileStream gate;
+            try { gate = new FileStream(Path.Combine(root, "worker-gate.lock"), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose); }
+            catch (IOException) { throw new Fault("本地任务锁正在更新，请稍后重试；若持续出现，请反馈，不要删除数据"); }
+            using (gate)
             {
-                var old = JsonNode.Parse(File.ReadAllText(file));
-                if (old?["pid"] == null || Alive(old["pid"]) || Alive(old["childPid"]))
-                    throw new Fault("另一个账号正在下载组件或转写，请等待完成后再试");
-                File.Delete(file);
+                if (File.Exists(file))
+                {
+                    JsonNode old;
+                    try { old = JsonNode.Parse(File.ReadAllText(file)); }
+                    catch (Exception e) when (e is IOException or JsonException) { throw new Fault("转写任务正在启动，或上次任务意外中断。请稍后重试；持续出现时请反馈"); }
+                    if (old?["pid"] == null || Alive(old["pid"]) || Alive(old["childPid"]))
+                        throw new Fault("另一个账号正在下载组件或转写，请等待完成后再试");
+                    try { File.Delete(file); }
+                    catch (IOException) { throw new Fault("转写状态正在变化，请重试"); }
+                }
+                Child(null);
             }
-            Child(null);
         }
         public void Child(int? id)
         {

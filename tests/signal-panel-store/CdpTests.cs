@@ -619,7 +619,9 @@ static class CdpTests
                 check(forbidden.StatusCode==HttpStatusCode.Forbidden,"bridge HTTP listener: reject foreign origin");
                 using var subscription=await client.GetAsync("/api/events",HttpCompletionOption.ResponseHeadersRead,ct);
                 using var streamReader=new StreamReader(await subscription.Content.ReadAsStreamAsync(ct));
-                check(await streamReader.ReadLineAsync(ct)=="event: status","bridge HTTP listener: initial SSE status");
+                check(await streamReader.ReadLineAsync(ct)=="retry: 2000" &&
+                      await streamReader.ReadLineAsync(ct)=="" &&
+                      await streamReader.ReadLineAsync(ct)=="event: status","bridge HTTP listener: initial SSE status");
             }finally{Directory.Delete(dir,true);}
         }
     }

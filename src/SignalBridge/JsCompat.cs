@@ -431,7 +431,7 @@ internal static class JsCompat
             JsonValueKind.False => false,
             JsonValueKind.True => true,
             JsonValueKind.String => jv.GetValue<string>().Length > 0,
-            JsonValueKind.Number => jv.TryGetValue(out double d) && d != 0 && !double.IsNaN(d),
+            JsonValueKind.Number => IsNumber(jv, out double d) && d != 0 && !double.IsNaN(d),
             _ => false,
         };
     }

@@ -214,6 +214,23 @@ internal static class ChannelLibrary
         }
     }
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateDirectoryW(string lpPathName, IntPtr lpSecurityAttributes);
+
+    static bool TryCreateExclusiveDirectory(string dir)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            if (CreateDirectoryW(dir, IntPtr.Zero)) return true;
+            int err = System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+            if (err == 183 /* ERROR_ALREADY_EXISTS */) return false;
+            throw new IOException("CreateDirectory failed with error " + err);
+        }
+        if (Directory.Exists(dir) || File.Exists(dir)) return false;
+        Directory.CreateDirectory(dir);
+        return true;
+    }
+
     public static JsonNode Execute(string file, JsonNode request, Action beforeWrite = null)
     {
         ValidateRequest(request);
@@ -231,8 +248,7 @@ internal static class ChannelLibrary
         {
             try
             {
-                if (Directory.Exists(lockDir) || File.Exists(lockDir)) throw new IOException("EEXIST");
-                Directory.CreateDirectory(lockDir);
+                if (!TryCreateExclusiveDirectory(lockDir)) throw new IOException("EEXIST");
                 File.WriteAllText(Path.Combine(lockDir, "owner.json"), "{\"pid\":" + Environment.ProcessId + ",\"time\":" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "}");
                 owned = true;
                 break;

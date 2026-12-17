@@ -30,6 +30,9 @@ static partial class BridgeDiffTests
             if (!File.Exists(driver)) driver = Path.GetFullPath(Path.Combine("tests", "bridge-diff", "store-driver.mjs"));
             Check(File.Exists(Path.Combine(src, "src", "contact-store.js")) && File.Exists(driver), "bridge diff: Node sources and driver found");
             if (fails > 0) return fails;
+            Check(JsCompat.Truthy(JsonValue.Create(1)) && JsCompat.Truthy(JsonValue.Create(1L)) &&
+                  !JsCompat.Truthy(JsonValue.Create(0)) && !JsCompat.Truthy(JsonValue.Create(0L)),
+                  "bridge diff: JsCompat.Truthy handles int/long nodes");
             StoreDiff(src, driver, node, temp);
             var device = File.ReadAllText(Path.Combine(src, "src", "link-device.js")).ReplaceLineEndings("\n");
             Check(device.Contains("export " + BridgeLink.View + "\n", StringComparison.Ordinal), "bridge diff: native installer script matches Node");

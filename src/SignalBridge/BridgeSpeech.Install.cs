@@ -24,7 +24,7 @@ internal sealed partial class BridgeSpeech
             if (installing == null)
             {
                 var lease = new Lease(root);
-                installing = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                installing = LinkStopLocked();
                 status = new() { ["state"] = "installing", ["stage"] = "准备下载", ["percent"] = 0 };
                 var owner = installing;
                 _ = Task.Run(() => PerformInstall(owner, lease));

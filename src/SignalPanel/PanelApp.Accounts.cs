@@ -41,7 +41,7 @@ internal sealed partial class PanelApp
         if (existingDir != "") { created["autoStart"] = false; created["imported"] = true; }
         items.Add(created);
         Store.SaveAccounts(items);
-        desktopView = null;
+        Volatile.Write(ref desktopView, null);
         return name;
     }
 
@@ -106,8 +106,9 @@ internal sealed partial class PanelApp
         Runner.StopOne(name);
         // 进程没停干净就不删资料
         if (Runner.SignalRunningOn(dataDir)) throw new PanelStoreException("账号进程尚未退出，请稍后重试删除");
-        var tag = new Regex(@"(?:^|\s)--signal-panel-account=" + Regex.Escape(name) + @"(?=\s|$)", RegexOptions.IgnoreCase);
-        if (AccountRunner.BridgeImages.SelectMany(SignalProcessMatch.List).Any(r => tag.IsMatch(r.CommandLine))) throw new PanelStoreException("Signal 网页端还没退出，请过几秒再删除");
+        var server = Path.Combine(Store.Work, @"src\server.js");
+        if (AccountRunner.BridgeImages.SelectMany(SignalProcessMatch.List).Any(r => AccountRunner.IsOwnTaggedBridge(Path.GetFileName(r.Exe), r.CommandLine, name, server, Store.Work)))
+            throw new PanelStoreException("Signal 网页端还没退出，请过几秒再删除");
         // 原来调 node.exe 跑 account-delete.mjs，现在直接在面板里删（同样的检查、同一把转写锁）
         try { AccountDataDelete.Run(Store.Root, Store.DataRoot, name, confirmName); }
         catch (Exception e) when (e is PanelStoreException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
@@ -234,14 +235,14 @@ internal sealed partial class PanelApp
 
     // ---------------- 桌面模式 ----------------
 
-    JsonObject desktopView;
-    DateTime desktopViewAt;
+    sealed record DesktopSnapshot(JsonObject View, DateTime At);
+    DesktopSnapshot desktopView;
 
     // 指挥舱会反复查；扫进程慢，3 秒内重复查直接用上一次结果
     public JsonObject DesktopView()
     {
-        var cached = desktopView;   // 读请求会并行进来：先拿到本地，免得判断到一半被别的请求清掉
-        if (cached != null && cached["signal"] != null && (DateTime.UtcNow - desktopViewAt).TotalSeconds < 3) return cached;
+        var cached = Volatile.Read(ref desktopView);   // 读请求会并行进来：先拿到本地，免得判断到一半被别的请求清掉
+        if (cached != null && cached.View["signal"] != null && (DateTime.UtcNow - cached.At).TotalSeconds < 3) return cached.View;
         var native = SignalProcessMatch.List("Signal.exe").Where(r => !SignalProcessMatch.IsHelper(r.CommandLine)).ToList();
         var rows = new JsonArray();
         foreach (var a in Store.GetAccounts().OfType<JsonObject>())
@@ -255,14 +256,13 @@ internal sealed partial class PanelApp
             });
         }
         var fresh = new JsonObject { ["signal"] = SignalLocator.Find(Places), ["accounts"] = rows };
-        desktopViewAt = DateTime.UtcNow;
-        desktopView = fresh;
+        Volatile.Write(ref desktopView, new DesktopSnapshot(fresh, DateTime.UtcNow));
         return fresh;
     }
 
     public JsonObject StartDesktopAccount(JsonObject request)
     {
-        desktopView = null;
+        Volatile.Write(ref desktopView, null);
         var found = Store.GetAccounts().OfType<JsonObject>().Where(a =>
             S(a["name"]) == S(request?["name"]) &&
             string.Equals(S(a["dataDir"]), S(request?["dataDir"]), StringComparison.OrdinalIgnoreCase) &&

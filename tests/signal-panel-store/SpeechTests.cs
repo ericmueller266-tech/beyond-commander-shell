@@ -118,7 +118,14 @@ static partial class BridgeDiffTests
         Check(!(bool)(await Call("GET", status)).Body["ready"], "speech rejects path escape");
         fp = "new";
         Check((await Call("POST")).Status == 409 && !File.Exists(Path.Combine(root,"worker.lock")), "speech releases lease after failed runtime check");
+        using (var gateFile = new FileStream(Path.Combine(root, "worker-gate.lock"), FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        {
+            var busy = await Call("POST");
+            Check(busy.Status == 409 && ((string)busy.Body["error"]).Contains("本地任务锁正在更新"), "speech reports lock contention clearly");
+        }
+        File.Delete(Path.Combine(root, "worker-gate.lock"));
         speech.Dispose();
         speech.Dispose();
+        Check((await Call("POST")).Status == 409, "speech after dispose returns error without ObjectDisposedException");
     }
 }

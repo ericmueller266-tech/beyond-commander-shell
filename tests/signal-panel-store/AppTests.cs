@@ -58,7 +58,7 @@ static class AppTests
         using var server = new PanelServer(port, token, _ => { });
         app.Register(server);
         server.Start();
-        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(30) };
         string url = "http://127.0.0.1:" + port;
 
         (int code, JsonNode body) Call(string method, string path, string json = null, bool auth = true)

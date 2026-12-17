@@ -111,6 +111,13 @@ static class ExtrasTests
             var audio = Send("POST", "/api/bt-web-audio", "{}", new() { ["Origin"] = "https://evil.example", ["X-Beyond-Audio"] = "1" });
             Check(audio.code == 403 && (string)J(audio.text)["error"] == "语音接口仅供本机指挥舱使用", "web audio: other sites refused with original message");
 
+            // 并发通道库写入：互斥目录锁保证仅一个成功，其余冲突/繁忙
+            string libFile = Path.Combine(store.Root, "concurrent-channels.json");
+            var libResults = Task.WhenAll(Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+                ChannelLibrary.Handle(libFile, "{\"op\":\"mutate\",\"changes\":[{\"id\":\"deepl\",\"baseRevision\":0,\"profile\":{\"key\":\"k" + i + "\"}}]}")))).Result;
+            Check(libResults.Count(x => x.status == 200) == 1 && libResults.All(x => x.status is 200 or 409 or 423) &&
+                  !Directory.Exists(libFile + ".lock"), "translation library: concurrent mutations serialized atomically");
+
             // ---- 迁移存储位置 ----
             string target = Path.Combine(root, "新磁盘", "SignalStore");
             var moved = Send("POST", "/api/storage", "{\"target\":\"" + target.Replace("\\", "\\\\") + "\",\"cleanup\":false}", panel);
