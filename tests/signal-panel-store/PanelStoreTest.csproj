@@ -11,5 +11,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/SignalPanel/PanelStore.cs" />
+    <Compile Include="../../src/SignalPanel/PanelHttp.cs" />
   </ItemGroup>
 </Project>

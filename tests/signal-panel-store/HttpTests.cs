@@ -1,0 +1,162 @@
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json.Nodes;
+using BeyondShell.SignalPanel;
+
+// 面板网页服务（src/SignalPanel/PanelHttp.cs）的测试：每条门禁规则照 SignalPanel.ps1 主循环逐条核对，
+// 最后真开一个端口走一遍。
+static class HttpTests
+{
+    const string Token = "tok-ABC_123";
+    const int Port = 7790;
+    const string Ext = "chrome-extension://ckimpoegidoklmlkmkccfmbdmfigmgfm";
+
+    sealed class FakeRequest : IPanelRequest
+    {
+        public string Method { get; set; } = "GET";
+        public string Path { get; set; } = "/";
+        public string RawUrl { get; set; }
+        public bool FromLoopback { get; set; } = true;
+        public long ContentLength { get; set; } = -1;
+        public Dictionary<string, string> Headers = new(StringComparer.OrdinalIgnoreCase) { ["Host"] = "127.0.0.1:7790" };
+        public Dictionary<string, string> QueryValues = new();
+        public string Header(string name) => Headers.TryGetValue(name, out var v) ? v : "";
+        public string Query(string name) => QueryValues.TryGetValue(name, out var v) ? v : "";
+        public Stream Body { get; set; } = Stream.Null;
+    }
+
+    static FakeRequest Req(string method, string path, params (string, string)[] headers)
+    {
+        var r = new FakeRequest { Method = method, Path = path, RawUrl = path };
+        foreach (var (k, v) in headers) r.Headers[k] = v;
+        return r;
+    }
+
+    static int Status(FakeRequest r, bool frame = false) => PanelSecurity.Gate(r, frame, Token, Port)?.Status ?? 200;
+
+    public static int Run()
+    {
+        int fails = 0;
+        void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
+        string Err(PanelReply r) => r == null ? "" : (string)JsonNode.Parse(r.Body)["error"];
+
+        // ---- 总闸 ----
+        Check(Status(Req("GET", "/", ("Sec-Fetch-Mode", "navigate"), ("Sec-Fetch-Dest", "document"), ("Sec-Fetch-Site", "cross-site"))) == 200, "gate: top-level navigation to / allowed even cross-site");
+        var cross = PanelSecurity.Gate(Req("GET", "/api/state", ("Sec-Fetch-Site", "cross-site")), false, Token, Port);
+        Check(cross?.Status == 403 && Err(cross) == "拒绝其他网站访问本机账户面板", "gate: cross-site fetch rejected");
+        Check(Status(Req("GET", "/api/state", ("Origin", "https://evil.example"))) == 403, "gate: foreign Origin rejected");
+        Check(Status(Req("GET", "/api/state", ("Origin", "HTTP://127.0.0.1:7790"))) == 200, "gate: own Origin allowed (case-insensitive like -ne)");
+        Check(Status(Req("GET", "/api/state")) == 200, "gate: /api/state readable without token");
+        Check(Status(Req("GET", "/API/COCKPIT-HEALTH")) == 200, "gate: read-only list is case-insensitive like -in");
+        var noToken = PanelSecurity.Gate(Req("GET", "/api/accounts"), false, Token, Port);
+        Check(noToken?.Status == 401 && Err(noToken) == "面板会话无效，请刷新账户面板", "gate: other API needs token");
+        Check(Status(Req("GET", "/api/accounts", ("Authorization", "Bearer " + Token))) == 200, "gate: token accepted");
+        Check(Status(Req("GET", "/api/accounts", ("Authorization", "bearer " + Token))) == 401, "gate: token compare is case-sensitive like -ceq");
+        Check(Status(Req("GET", "/api/accounts", ("Authorization", "Bearer " + Token.ToLowerInvariant()))) == 401, "gate: token value is case-sensitive");
+        Check(Status(Req("GET", "/API/accounts")) == 200, "gate: StartsWith('/api/') is case-sensitive (falls through to 404 later)");
+        var noMark = PanelSecurity.Gate(Req("POST", "/api/start", ("Authorization", "Bearer " + Token)), false, Token, Port);
+        Check(noMark?.Status == 403 && Err(noMark) == "请刷新账户面板后重试", "gate: writes need X-Signal-Panel: 1");
+        Check(Status(Req("POST", "/api/start", ("Authorization", "Bearer " + Token), ("X-Signal-Panel", "1"))) == 200, "gate: write with token and marker allowed");
+        var frame = Req("GET", "/", ("Sec-Fetch-Mode", "navigate"), ("Sec-Fetch-Dest", "iframe"), ("Referer", "https://beyond.ui/"), ("Origin", "https://beyond.ui"));
+        frame.RawUrl = "/?manage=1&embed=cockpit";
+        var fr = new PanelReply();
+        bool isFrame = PanelSecurity.ApplyCommonHeaders(frame, fr, "127.0.0.1:7790");
+        Check(isFrame && fr.Headers["Content-Security-Policy"] == "frame-ancestors https://beyond.ui" && !fr.Headers.ContainsKey("X-Frame-Options"), "headers: cockpit settings iframe may be framed by beyond.ui");
+        Check(Status(frame, isFrame) == 200, "gate: cockpit settings iframe passes despite Origin");
+        frame.Headers["Referer"] = "https://evil.example/";
+        var nf = new PanelReply();
+        Check(!PanelSecurity.ApplyCommonHeaders(frame, nf, "127.0.0.1:7790") && nf.Headers["X-Frame-Options"] == "DENY" && nf.Headers["Cache-Control"] == "no-store" && nf.Headers["X-Content-Type-Options"] == "nosniff", "headers: everything else DENY + no-store + nosniff");
+
+        // ---- 自带门禁的接口 ----
+        var dl = new PanelReply();
+        Check(PanelSecurity.GateDataLocations(Req("GET", "/api/bt-data-locations", ("Origin", Ext)), dl, "127.0.0.1:7790") == null && dl.Headers["Access-Control-Allow-Origin"] == Ext, "data-locations: extension GET allowed with CORS");
+        Check(PanelSecurity.GateDataLocations(Req("GET", "/api/bt-data-locations"), new PanelReply(), "127.0.0.1:7790")?.Status == 403, "data-locations: no Origin rejected");
+        Check(PanelSecurity.GateDataLocations(Req("POST", "/api/bt-data-locations", ("Origin", Ext)), new PanelReply(), "127.0.0.1:7790")?.Status == 405, "data-locations: read-only");
+        var remote = Req("GET", "/api/bt-data-locations", ("Origin", Ext)); remote.FromLoopback = false;
+        Check(PanelSecurity.GateDataLocations(remote, new PanelReply(), "127.0.0.1:7790")?.Status == 403, "data-locations: non-loopback rejected");
+
+        Check(PanelSecurity.GateMediaBridges(Req("GET", "/api/bt-media-bridges", ("X-Beyond-Media", "1")), new PanelReply(), "127.0.0.1:7790") == null, "media-bridges: local client with marker allowed");
+        Check(PanelSecurity.GateMediaBridges(Req("GET", "/api/bt-media-bridges"), new PanelReply(), "127.0.0.1:7790")?.Status == 403, "media-bridges: no marker rejected");
+        Check(PanelSecurity.GateMediaBridges(Req("GET", "/api/bt-media-bridges", ("X-Beyond-Media", "1"), ("Sec-Fetch-Site", "cross-site")), new PanelReply(), "127.0.0.1:7790")?.Status == 403, "media-bridges: cross-site rejected");
+
+        var pre = Req("OPTIONS", "/api/bt-translation-library", ("Origin", Ext), ("Access-Control-Request-Method", "POST"), ("Access-Control-Request-Headers", "Content-Type, X-Beyond-Channels"));
+        var preRes = new PanelReply();
+        Check(PanelSecurity.GateTranslationLibrary(pre, preRes, "127.0.0.1:7790")?.Status == 204 && preRes.Headers["Access-Control-Allow-Headers"] == "Content-Type, X-Beyond-Channels", "library: extension preflight answered 204");
+        pre.Headers["Access-Control-Request-Headers"] = "content-type, x-evil";
+        Check(PanelSecurity.GateTranslationLibrary(pre, new PanelReply(), "127.0.0.1:7790")?.Status == 403, "library: preflight with extra header rejected");
+        Check(PanelSecurity.GateTranslationLibrary(Req("POST", "/api/bt-translation-library", ("X-Beyond-Channels", "1")), new PanelReply(), "127.0.0.1:7790") == null, "library: local client POST allowed");
+        Check(PanelSecurity.GateTranslationLibrary(Req("POST", "/api/bt-translation-library", ("X-Beyond-Channels", "1"), ("Sec-Fetch-Site", "same-site")), new PanelReply(), "127.0.0.1:7790")?.Status == 403, "library: browser request without Origin rejected");
+        var big = Req("POST", "/api/bt-translation-library", ("X-Beyond-Channels", "1")); big.ContentLength = 2097153;
+        Check(PanelSecurity.GateTranslationLibrary(big, new PanelReply(), "127.0.0.1:7790")?.Status == 413, "library: over 2 MiB rejected");
+
+        Check(PanelSecurity.GateWebAudio(Req("POST", "/api/bt-web-audio", ("Origin", Ext), ("X-Beyond-Audio", "1")), new PanelReply(), "127.0.0.1:7790") == null, "web-audio: extension POST allowed");
+        Check(PanelSecurity.GateWebAudio(Req("POST", "/api/bt-web-audio", ("X-Beyond-Audio", "1")), new PanelReply(), "127.0.0.1:7790")?.Status == 403, "web-audio: no Origin rejected");
+
+        // ---- 请求体 ----
+        JsonNode Body(string s, long len = -2)
+        {
+            var b = Encoding.UTF8.GetBytes(s);
+            var r = new FakeRequest { Method = "POST", Path = "/api/start", Body = new MemoryStream(b), ContentLength = len == -2 ? b.Length : len };
+            return PanelSecurity.ReadBody(r);
+        }
+        Check((string)Body("{\"name\":\"Account2\"}")?["name"] == "Account2", "body: JSON parsed");
+        Check(Body("") == null, "body: empty is null");
+        string be = "";
+        try { Body("{}", -1); } catch (PanelStoreException e) { be = e.Message; }
+        Check(be == "请求体过大或缺少长度", "body: missing length rejected");
+        be = "";
+        try { Body("{}", 1048577); } catch (PanelStoreException e) { be = e.Message; }
+        Check(be == "请求体过大或缺少长度", "body: over 1 MiB rejected");
+
+        // ---- 页面注入会话密钥 ----
+        string tpl = Path.Combine(Path.GetTempPath(), "bt-panel-tpl-" + Guid.NewGuid().ToString("N") + ".html");
+        File.WriteAllText(tpl, "<html><head><title>面板</title></head><body></body></html>");
+        try
+        {
+            var html = PanelSecurity.Html(tpl, "a\"<b");
+            string text = Encoding.UTF8.GetString(html.Body);
+            Check(text.Contains("<meta name=\"bt-panel-token\" content=\"a&quot;&lt;b\"></head>") && text.Contains("面板") && html.ContentType == "text/html; charset=utf-8", "html: token meta injected and escaped");
+        }
+        finally { File.Delete(tpl); }
+        string token = PanelSecurity.NewToken();
+        Check(token.Length == 43 && !token.Contains('=') && !token.Contains('+') && !token.Contains('/'), "token: 32 bytes base64url");
+
+        // ---- 真开端口 ----
+        int port;
+        using (var probe = new TcpListener(IPAddress.Loopback, 0)) { probe.Start(); port = ((IPEndPoint)probe.LocalEndpoint).Port; probe.Stop(); }
+        using var server = new PanelServer(port, Token, _ => { });
+        int calls = 0;
+        server.Map("GET", "/api/state", async (req, res) => { calls++; await Task.Yield(); return PanelReply.Json(new JsonObject { ["ok"] = true, ["中文"] = "账号" }); });
+        server.Map("POST", "/api/boom", (req, res) => throw new InvalidOperationException("出错了"));
+        server.Start();
+        using var http = new HttpClient();
+        string baseUrl = "http://127.0.0.1:" + port;
+        var state = http.GetAsync(baseUrl + "/api/state").Result;
+        string stateText = state.Content.ReadAsStringAsync().Result;
+        Check(state.StatusCode == HttpStatusCode.OK && stateText == "{\"ok\":true,\"中文\":\"账号\"}" && state.Headers.CacheControl?.NoStore == true &&
+              state.Headers.GetValues("X-Frame-Options").Single() == "DENY" && state.Content.Headers.ContentType?.ToString() == "application/json; charset=utf-8", "server: JSON reply with security headers");
+        var missing = http.GetAsync(baseUrl + "/nope").Result;
+        Check(missing.StatusCode == HttpStatusCode.NotFound, "server: unknown path 404");
+        var boom = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/api/boom") { Content = new StringContent("{}") };
+        boom.Headers.Add("Authorization", "Bearer " + Token);
+        boom.Headers.Add("X-Signal-Panel", "1");
+        var boomRes = http.SendAsync(boom).Result;
+        Check(boomRes.StatusCode == HttpStatusCode.InternalServerError && boomRes.Content.ReadAsStringAsync().Result.Contains("出错了"), "server: handler error becomes 500 with message");
+        var rebind = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/api/state");
+        rebind.Headers.Host = "evil.example:" + port;
+        var rebindRes = http.SendAsync(rebind).Result;
+        Check(rebindRes.StatusCode == HttpStatusCode.Forbidden && calls == 1, "server: foreign Host header refused (DNS rebinding)");
+        var local = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/api/state");
+        local.Headers.Host = "localhost:" + port;
+        Check(http.SendAsync(local).Result.StatusCode == HttpStatusCode.OK && calls == 2, "server: localhost Host still allowed");
+        var many = Enumerable.Range(0, 20).Select(_ => http.GetAsync(baseUrl + "/api/state")).ToArray();
+        Task.WaitAll(many);
+        Check(many.All(t => t.Result.StatusCode == HttpStatusCode.OK) && calls == 22, "server: 20 concurrent requests all served");
+        string busy = "";
+        try { using var second = new PanelServer(port, Token, _ => { }); second.Start(); } catch (PanelStoreException e) { busy = e.Message; }
+        Check(busy.Contains("被别的程序占用了"), "server: port in use reported in Chinese");
+        return fails;
+    }
+}

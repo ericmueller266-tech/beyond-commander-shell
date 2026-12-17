@@ -150,6 +150,9 @@ try
         Check(a.Count == 1 && Name(a[0]) == "Account2" && (string)a[0]["note"] == "备注" && (int)a[0]["webPort"] == 7802, "interop: C# reads PowerShell-written single-account list");
     }
     else Console.WriteLine("SKIP interop (pass the path to SignalPanel.ps1 to run it)");
+
+    // 15. 网页服务（门禁规则、请求体、页面、真开端口）
+    fails += HttpTests.Run();
 }
 finally { try { Directory.Delete(baseDir, true); } catch { } }
 
