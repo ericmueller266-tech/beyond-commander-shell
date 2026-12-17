@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Signal 账号面板 C# 版存储层（src/SignalPanel/PanelStore.cs）的测试：照 tests/signal-panel-store.ps1 的用例，
+       另外检查和 PowerShell 版互相读写对方的文件（迁移期间两个版本会交替运行） -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>BeyondShell</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/SignalPanel/PanelStore.cs" />
+  </ItemGroup>
+</Project>

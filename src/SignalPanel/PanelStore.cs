@@ -1,0 +1,312 @@
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace BeyondShell.SignalPanel;
+
+// Signal 账号面板的存储层：SignalPanel.ps1 第 35~247 行搬成 C#（存储位置、accounts.json / runtime.json 读写、
+// 坏文件恢复、原子写入、文件锁、代理地址、命令行参数转义）。
+// 和 PowerShell 版读写同一批文件、同一种格式、同一把锁：迁移期间两个版本可以交替运行，互不弄坏对方的数据。
+internal sealed class PanelStoreException : Exception
+{
+    public PanelStoreException(string message) : base(message) { }
+}
+
+internal sealed class PanelStore
+{
+    public readonly string Root, DataRoot, Work, ConfigPath, RuntimePath, SettingsPath, LogPath;
+
+    // 同一个坏文件只备份、只记日志一次（面板每隔几秒就会读一次账号列表）：键是 路径|长度|修改时间
+    readonly Dictionary<string, string> brokenSeen = new(StringComparer.OrdinalIgnoreCase);
+
+    public PanelStore(string root, string dataRoot)
+    {
+        Root = root;
+        DataRoot = dataRoot;
+        Work = Path.Combine(root, "signalwebapp-main");
+        ConfigPath = Path.Combine(root, "accounts.json");
+        RuntimePath = Path.Combine(root, "runtime.json");
+        SettingsPath = Path.Combine(root, "panel-settings.json");
+        LogPath = Path.Combine(root, "panel.log");
+    }
+
+    // 照 SignalPanel.ps1 第 35~59 行：默认 %USERPROFILE%\signalwebapp 和 %USERPROFILE%\SignalData；
+    // 迁移过存储位置时读 %LOCALAPPDATA%\SignalWebPanel\storage-location.json。配置不对时不回退到旧目录（会读到旧数据）。
+    public static PanelStore Open(string localAppData, string userProfile)
+    {
+        string pointer = Path.Combine(localAppData, "SignalWebPanel", "storage-location.json");
+        string root = Path.Combine(userProfile, "signalwebapp"), dataRoot = Path.Combine(userProfile, "SignalData");
+        if (File.Exists(pointer + ".migration-lock")) throw new PanelStoreException("数据迁移尚未结束或上次迁移被中断。请勿启动账号，先检查迁移结果。");
+        if (File.Exists(pointer))
+        {
+            JsonNode location;
+            try { location = JsonNode.Parse(StripBom(File.ReadAllText(pointer, Encoding.UTF8))); }
+            catch (JsonException) { throw new PanelStoreException("存储位置配置无效，未回退到旧目录。"); }
+            if (Num(location?["version"]) != 1 || Str(location?["root"]) == "" || Str(location?["dataRoot"]) == "")
+                throw new PanelStoreException("存储位置配置无效，未回退到旧目录。");
+            foreach (string dir in new[] { Str(location["root"]), Str(location["dataRoot"]) })
+                if (!Regex.IsMatch(dir, @"^[A-Za-z]:\\") || !Directory.Exists(dir))
+                    throw new PanelStoreException("数据磁盘或目录不可用：" + dir + "。请接好磁盘后再启动。");
+            root = Str(location["root"]);
+            dataRoot = Str(location["dataRoot"]);
+        }
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(dataRoot);
+        return new PanelStore(root, dataRoot);
+    }
+
+    public void Log(string message)
+    {
+        try { File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + message + Environment.NewLine, new UTF8Encoding(false)); }
+        catch { }
+    }
+
+    // ---- 读 JSON 列表 ----
+
+    // 读 JSON 列表（accounts.json / runtime.json）。文件坏了不能只报“无效的 JSON 基元”：
+    // 说清楚是哪个文件；runtime.json 只是运行记录，直接重建；accounts.json 用上次保存的完好副本恢复。
+    public JsonArray ReadList(string path)
+    {
+        if (!File.Exists(path)) return new JsonArray();
+        string raw = StripBom(File.ReadAllText(path, Encoding.UTF8));
+        bool isConfig = SamePath(path, ConfigPath), isRuntime = SamePath(path, RuntimePath);
+        if (raw.Trim().Length == 0)
+        {
+            // accounts.json 正常保存时至少是 []：变成空文件只会是写到一半断电，用完好副本恢复
+            if (isConfig && ReadLastGoodAccounts() is { Count: > 0 } good)
+            {
+                Log("accounts.json 是空文件，用上次保存的完好副本恢复 " + good.Count + " 个账号");
+                RestoreAccounts(good);
+                return good;
+            }
+            return new JsonArray();
+        }
+        string why = "";
+        JsonNode data = null;
+        // 断电 / 强制关机时没写完的文件常常是“长度对、内容全是 0 字节”
+        if (raw.Trim('\0', ' ', '\t', '\r', '\n').Length == 0) why = "文件内容全是空字节（通常是断电或强制关机时没写完）";
+        else
+        {
+            try { data = JsonNode.Parse(raw); }
+            catch (JsonException e) { why = e.Message; }
+        }
+        if (why != "")
+        {
+            var info = new FileInfo(path);
+            string seenKey = path + "|" + (info.Exists ? info.Length + "|" + info.LastWriteTimeUtc.Ticks : "");
+            if (!brokenSeen.TryGetValue(seenKey, out string brokenName))
+            {
+                string broken = path + ".broken-" + DateTime.Now.ToString("yyyyMMddHHmmss");
+                try { File.Copy(path, broken, true); } catch { }
+                brokenName = brokenSeen[seenKey] = Path.GetFileName(broken);
+                Log(Path.GetFileName(path) + " 内容损坏，已备份为 " + brokenName + "：" + why);
+            }
+            if (isRuntime)
+            {
+                // runtime.json 只是“哪些账号正在运行”的记录，可以重建：当作空的，账号照常启动
+                try { WriteAtomicText(path, "[]"); } catch { }   // 重写成空列表：之后再读不会每次都报错
+                return new JsonArray();
+            }
+            if (isConfig && ReadLastGoodAccounts() is JsonArray good)
+            {
+                Log("accounts.json 用上次保存的完好副本恢复 " + good.Count + " 个账号");
+                RestoreAccounts(good);
+                return good;
+            }
+            throw new PanelStoreException(Path.GetFileName(path) + " 内容损坏（" + why + "）。已备份为 " + brokenName + "，请把这个文件发给技术支持。");
+        }
+        var list = AsList(data);
+        // 旧版本没有 accounts.json 的完好副本：第一次读成功时补一份
+        if (isConfig && !File.Exists(ConfigPath + ".last-good"))
+        {
+            try { WriteJsonList(ConfigPath + ".last-good", list); } catch { }
+        }
+        return list;
+    }
+
+    // accounts.json 的完好副本：每次保存账号时一起写。只在每个账号的数据目录都在
+    // 当前数据目录下时才用（迁移存储位置后旧副本里的路径已经不对，不能拿来恢复）。
+    // 返回 null = 没有可用的副本；空列表 = 副本里就是没有账号。
+    JsonArray ReadLastGoodAccounts()
+    {
+        string copy = ConfigPath + ".last-good";
+        if (!File.Exists(copy)) return null;
+        try
+        {
+            string raw = StripBom(File.ReadAllText(copy, Encoding.UTF8));
+            if (raw.Trim('\0', ' ', '\t', '\r', '\n').Length == 0) return null;
+            var list = AsList(JsonNode.Parse(raw));
+            string baseDir = Path.GetFullPath(DataRoot).TrimEnd('\\') + "\\";
+            foreach (var a in list)
+            {
+                string name = Str(a?["name"]), dataDir = Str(a?["dataDir"]);
+                if (name == "" || dataDir == "") return null;
+                string dir = Path.GetFullPath(dataDir);
+                if (a["imported"] is JsonValue imported && imported.TryGetValue(out bool isImported) && isImported)
+                {
+                    if (!Regex.IsMatch(name, "^Account[0-9]+$") || dir != dataDir || !IsSignalProfileDir(dir)) return null;
+                    continue;
+                }
+                if (!dir.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase)) return null;
+            }
+            return list;
+        }
+        catch { return null; }
+    }
+
+    // 用完好副本写回 accounts.json：拿到账号配置锁再写，避免盖掉同时进行的保存；拿不到锁就只用不写
+    void RestoreAccounts(JsonArray good)
+    {
+        try
+        {
+            using var _ = AcquireAccountsLock();
+            WriteJsonList(ConfigPath, good);
+        }
+        catch (Exception e) { Log("accounts.json 恢复写回失败：" + e.Message); }
+    }
+
+    // ---- 写 ----
+
+    // 先把内容真正写进磁盘（WriteThrough + Flush(true)）再替换原文件。只写进系统缓存就替换的话，
+    // 断电 / 强制关机后可能留下“长度对、内容全是 0”的文件，之后一读就报“无效的 JSON 基元”。
+    public static void WriteAtomicText(string path, string text)
+    {
+        string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        byte[] bytes = new UTF8Encoding(false).GetBytes(text ?? "");
+        try
+        {
+            using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            {
+                fs.Write(bytes, 0, bytes.Length);
+                fs.Flush(true);
+            }
+            if (File.Exists(path))
+            {
+                string backup = temp + ".bak";
+                File.Replace(temp, path, backup);
+                // 替换成功后才删备份；删不掉不能把成功的保存报成失败
+                try { File.Delete(backup); } catch { }
+            }
+            else File.Move(temp, path);
+        }
+        finally { try { if (File.Exists(temp)) File.Delete(temp); } catch { } }
+    }
+
+    static readonly JsonSerializerOptions JsonOut = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    // 空列表写成 []；null 项去掉（PowerShell 版 Where-Object { $_ } 也会去掉）
+    public static void WriteJsonList(string path, JsonArray items)
+    {
+        var list = new JsonArray();
+        foreach (var item in items ?? new JsonArray())
+            if (item != null) list.Add(item.DeepClone());
+        WriteAtomicText(path, list.Count == 0 ? "[]" : list.ToJsonString(JsonOut));
+    }
+
+    // ---- 锁 ----
+
+    public IDisposable AcquireAccountsLock() => AcquireLock(ConfigPath + ".lock", "账号配置正在保存，请稍后重试");
+
+    static IDisposable AcquireLock(string lockPath, string busyMessage)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (true)
+        {
+            try { return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) when (DateTime.UtcNow <= deadline) { Thread.Sleep(40); }
+            catch (UnauthorizedAccessException) when (DateTime.UtcNow <= deadline) { Thread.Sleep(40); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new PanelStoreException(busyMessage); }
+        }
+    }
+
+    // ---- 账号 / 运行记录 ----
+
+    public JsonArray GetAccounts() => ReadList(ConfigPath);
+
+    public void SaveAccounts(JsonArray items)
+    {
+        using var _ = AcquireAccountsLock();
+        WriteJsonList(ConfigPath, items);
+        // 完好副本：accounts.json 以后万一坏了（断电等），用它恢复账号列表
+        try { WriteJsonList(ConfigPath + ".last-good", items); }
+        catch (Exception e) { Log("accounts.json 副本保存失败：" + e.Message); }
+    }
+
+    public JsonArray GetRuntime() => ReadList(RuntimePath);
+
+    // 换掉（row 为 null 时删掉）名为 name 的那一行运行记录
+    public void UpdateRuntime(string name, JsonObject row)
+    {
+        using var _ = AcquireLock(RuntimePath + ".lock", "运行记录正在保存，请稍后重试");
+        var items = new JsonArray();
+        foreach (var item in GetRuntime())
+            if (item != null && Str(item["name"]) != name) items.Add(item.DeepClone());
+        if (row != null) items.Add(row.DeepClone());
+        WriteJsonList(RuntimePath, items);
+    }
+
+    // ---- 小工具 ----
+
+    // 每个账号的代理。认这几种写法：http://用户:密码@主机:端口、socks5://…、用户:密码@主机:端口、
+    // 主机:端口:用户:密码（代理商常用格式）、主机:端口。返回代理网址，空字符串表示不用代理。
+    public static string ToProxyUrl(string s)
+    {
+        s = (s ?? "").Trim();
+        if (s == "") return "";
+        if (s.Length > 512) throw new PanelStoreException("代理地址过长");
+        if (Regex.IsMatch(s, @"^(?i)(https?|socks5h?|socks4)://\S+:\d{1,5}/?$")) return s.TrimEnd('/');
+        var m = Regex.Match(s, @"^([^:\s/@]+):(\d{1,5}):([^:\s]+):(\S+)$");
+        if (m.Success) return "http://" + Uri.EscapeDataString(m.Groups[3].Value) + ":" + Uri.EscapeDataString(m.Groups[4].Value) + "@" + m.Groups[1].Value + ":" + m.Groups[2].Value;
+        if (Regex.IsMatch(s, @"^\S+@[^:\s/@]+:\d{1,5}$")) return "http://" + s;
+        if (Regex.IsMatch(s, @"^[^:\s/@]+:\d{1,5}$")) return "http://" + s;
+        throw new PanelStoreException("代理格式无法识别。示例：http://用户名:密码@1.2.3.4:8000 或 1.2.3.4:8000:用户名:密码");
+    }
+
+    // Windows 命令行参数转义（CommandLineToArgvW 规则）：有空格或引号才加引号
+    public static string QuoteWindowsArgument(string value)
+    {
+        string s = value ?? "";
+        if (!Regex.IsMatch(s, "[\\s\"]")) return s;
+        s = Regex.Replace(s, "(\\\\*)\"", "$1$1\\\"");
+        s = Regex.Replace(s, "(\\\\+)$", "$1$1");
+        return "\"" + s + "\"";
+    }
+
+    // 目录里有 Signal 的资料（config.json 或 sql\db.sqlite）才算 Signal 资料目录
+    public static bool IsSignalProfileDir(string dir)
+    {
+        if (string.IsNullOrWhiteSpace(dir)) return false;
+        try { dir = Path.GetFullPath(dir.Trim().Trim('"')); } catch { return false; }
+        if (!Directory.Exists(dir)) return false;
+        return File.Exists(Path.Combine(dir, "config.json")) || File.Exists(Path.Combine(dir, "sql", "db.sqlite"));
+    }
+
+    // PowerShell 的 ConvertFrom-Json：单个对象当作一项的列表；[[...]] 拆掉外层
+    static JsonArray AsList(JsonNode data)
+    {
+        if (data == null) return new JsonArray();
+        if (data is JsonArray arr)
+        {
+            if (arr.Count == 1 && arr[0] is JsonArray inner) arr = inner;
+            var list = new JsonArray();
+            foreach (var item in arr) list.Add(item?.DeepClone());
+            return list;
+        }
+        return new JsonArray(data.DeepClone());
+    }
+
+    static bool SamePath(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+
+    static string StripBom(string s) => s.Length > 0 && s[0] == '﻿' ? s.Substring(1) : s;
+
+    internal static string Str(JsonNode n)
+    {
+        if (n is not JsonValue v) return "";
+        if (v.TryGetValue(out string s)) return s ?? "";
+        return v.ToJsonString().Trim('"');
+    }
+
+    static double Num(JsonNode n) => n is JsonValue v && v.TryGetValue(out double d) ? d : double.NaN;
+}
