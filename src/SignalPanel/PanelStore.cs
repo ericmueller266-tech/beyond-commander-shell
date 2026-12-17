@@ -16,12 +16,21 @@ internal sealed class PanelStoreException : Exception
 
 internal sealed class PanelStore
 {
-    public readonly string Root, DataRoot, Work, ConfigPath, RuntimePath, SettingsPath, LogPath;
+    // 迁移存储位置后会整体换成新目录（MoveTo），所以不是 readonly；面板、启动器共用同一个对象
+    public string Root { get; private set; }
+    public string DataRoot { get; private set; }
+    public string Work { get; private set; }
+    public string ConfigPath { get; private set; }
+    public string RuntimePath { get; private set; }
+    public string SettingsPath { get; private set; }
+    public string LogPath { get; private set; }
 
     // 同一个坏文件只备份、只记日志一次（面板每隔几秒就会读一次账号列表）：键是 路径|长度|修改时间
     readonly Dictionary<string, string> brokenSeen = new(StringComparer.OrdinalIgnoreCase);
 
-    public PanelStore(string root, string dataRoot)
+    public PanelStore(string root, string dataRoot) => MoveTo(root, dataRoot);
+
+    public void MoveTo(string root, string dataRoot)
     {
         Root = root;
         DataRoot = dataRoot;

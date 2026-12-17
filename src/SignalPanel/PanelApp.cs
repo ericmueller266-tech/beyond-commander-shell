@@ -230,7 +230,10 @@ internal sealed partial class PanelApp
 
     public void Register(PanelServer server)
     {
+        PanelToken ??= server.Token;
         RegisterAccountRoutes(server);
+        RegisterStorageRoutes(server);
+        RegisterExtraRoutes(server);
         server.Map("GET", "/api/state", (req, res) => Done(View()));
         server.Map("GET", "/api/cockpit-health", (req, res) => Done(CockpitHealth()));
         server.Map("POST", "/api/transcription-check", (req, res) => { TranscriptionCheck = StartTranscriptionCheck(); return Done(TranscriptionCheck?.DeepClone()); });

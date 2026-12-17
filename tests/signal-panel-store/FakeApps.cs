@@ -64,16 +64,6 @@ static class FakeApps
             return 0;
         }
         if (args.Length >= 1 && args[0].EndsWith("validate-bundle.mjs", StringComparison.OrdinalIgnoreCase)) return 0;
-        if (args.Length >= 1 && args[0].EndsWith("account-delete.mjs", StringComparison.OrdinalIgnoreCase))
-        {
-            // 假的删账号程序：照真程序的参数删掉资料目录，回 {"ok":true}
-            string Opt(string k) { int i = Array.IndexOf(args, k); return i >= 0 && i + 1 < args.Length ? args[i + 1] : ""; }
-            if (Opt("--name") != Opt("--confirmName")) { Console.WriteLine("{\"ok\":false,\"error\":\"confirm\"}"); return 1; }
-            string dir = Path.Combine(Opt("--dataRoot"), Opt("--name"));
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
-            Console.WriteLine("{\"ok\":true}");
-            return 0;
-        }
         if (args.Length >= 1 && args[0].EndsWith("server.js", StringComparison.OrdinalIgnoreCase))
         {
             if (args.Contains("--self-test")) return File.ReadAllText(args[0]).Contains("SELF_TEST_FAIL") ? 1 : 0;

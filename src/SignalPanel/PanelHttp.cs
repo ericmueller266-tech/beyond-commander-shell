@@ -170,7 +170,7 @@ internal static class PanelSecurity
         }
         if (!req.FromLoopback || !Eq(req.Header("Host"), host) || !IsExtension(origin) ||
             !Eq(req.Header("X-Beyond-Audio"), "1") || !Eq(req.Method, "POST"))
-            return PanelReply.Error("仅供本机指挥舱使用", 403);
+            return PanelReply.Error("语音接口仅供本机指挥舱使用", 403);
         res.Headers["Access-Control-Allow-Origin"] = origin;
         res.Headers["Vary"] = "Origin";
         return null;

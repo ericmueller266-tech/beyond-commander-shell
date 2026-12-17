@@ -136,14 +136,24 @@ internal sealed class AccountRunner
         try { return Path.GetFileName(W.ProcessImage((uint)pid)); } catch { return ""; }
     }
 
+    // 网页桥进程：旧版是 node.exe src\server.js；C# 版是指挥舱程序自己加 --signal-bridge 参数（每个账号一个进程，互不影响）
+    public static readonly string[] BridgeImages = { "node.exe", "BeyondShell.exe" };
+
+    public static bool IsBridgeCommand(string image, string cmd)
+    {
+        cmd ??= "";
+        if (string.Equals(image, "node.exe", StringComparison.OrdinalIgnoreCase)) return Regex.IsMatch(cmd, @"server\.js", RegexOptions.IgnoreCase);
+        if (string.Equals(image, "BeyondShell.exe", StringComparison.OrdinalIgnoreCase)) return Regex.IsMatch(cmd, @"(?:^|\s)--signal-bridge(?=\s|$)");
+        return false;
+    }
+
     // 只停这个面板启动的那个网页桥：进程名、命令行、启动时间都对上才停（PID 可能已经被别的程序重用）
     public void StopBridgeProcess(JsonObject row)
     {
         int pid = I(row["bridgePid"]);
         if (pid <= 0) return;
-        if (!string.Equals(ExeName(pid), "node.exe", StringComparison.OrdinalIgnoreCase)) return;
         string cmd = W.CommandLineOf((uint)pid) ?? "";
-        if (!Regex.IsMatch(cmd, @"server\.js", RegexOptions.IgnoreCase)) return;
+        if (!IsBridgeCommand(ExeName(pid), cmd)) return;
         if (row.ContainsKey("bridgeStartedUtc"))
         {
             if (!long.TryParse(S(row["bridgeStartedUtc"]), out long stored)) return;
@@ -178,8 +188,9 @@ internal sealed class AccountRunner
         // 启动到一半被取消时，网页桥可能已经起来但还没记下 PID：按命令行里的账号标记找
         string server = Path.Combine(store.Work, @"src\server.js");
         var tag = new Regex(@"(?:^|\s)--signal-panel-account=" + Regex.Escape(name) + @"(?=\s|$)", RegexOptions.IgnoreCase);
-        foreach (var r in SignalProcessMatch.List("node.exe"))
-            if (tag.IsMatch(r.CommandLine) && r.CommandLine.Contains(server)) StopPidQuiet((int)r.Pid);
+        foreach (string image in BridgeImages)
+            foreach (var r in SignalProcessMatch.List(image))
+                if (tag.IsMatch(r.CommandLine) && (r.CommandLine.Contains(server) || IsBridgeCommand(image, r.CommandLine))) StopPidQuiet((int)r.Pid);
         string dataDir = account == null ? "" : S(account["dataDir"]);
         if (dataDir != "")
             foreach (var r in SignalProcessMatch.List("Signal.exe"))

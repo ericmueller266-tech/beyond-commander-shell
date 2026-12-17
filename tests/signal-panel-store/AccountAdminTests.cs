@@ -101,8 +101,6 @@ static class AccountAdminTests
 
             // ---- 删除 ----
             Check(Err(() => app.RemoveAccount("Account61", "account4")) == "请准确输入账号名称确认删除", "remove: confirmation must match exactly");
-            Check(Err(() => app.RemoveAccount("Account61", "Account61")) == "缺少 account-delete.mjs，请完整覆盖补丁", "remove: helper required");
-            File.WriteAllText(Path.Combine(places.Here, "account-delete.mjs"), "// fake");
             app.RemoveAccount("Account61", "Account61");
             Check(Find("Account61") == null && !Directory.Exists(Path.Combine(dataRoot, "Account61")), "remove: account and its data removed");
 

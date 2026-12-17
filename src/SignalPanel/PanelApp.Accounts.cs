@@ -103,21 +103,15 @@ internal sealed partial class PanelApp
         }
         string expected = Path.GetFullPath(Path.Combine(Store.DataRoot, name));
         if (!string.Equals(Path.GetFullPath(dataDir), expected, StringComparison.OrdinalIgnoreCase)) throw new PanelStoreException("账号目录异常，已拒绝删除");
-        string helper = Path.Combine(Places.Here, "account-delete.mjs");
-        if (!File.Exists(helper)) throw new PanelStoreException("缺少 account-delete.mjs，请完整覆盖补丁");
-        string node = Runner.Nodes.Find() ?? throw new PanelStoreException("缺少 Node.js，无法清理账号数据 " + Runner.Nodes.Diagnostic);
         Runner.StopOne(name);
         // 进程没停干净就不删资料
         if (Runner.SignalRunningOn(dataDir)) throw new PanelStoreException("账号进程尚未退出，请稍后重试删除");
         var tag = new Regex(@"(?:^|\s)--signal-panel-account=" + Regex.Escape(name) + @"(?=\s|$)", RegexOptions.IgnoreCase);
-        if (SignalProcessMatch.List("node.exe").Any(r => tag.IsMatch(r.CommandLine))) throw new PanelStoreException("Signal 网页端还没退出，请过几秒再删除");
-        var psi = new ProcessStartInfo(node) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8, WorkingDirectory = Store.Root };
-        foreach (string a in new[] { helper, "--root", Store.Root, "--dataRoot", Store.DataRoot, "--name", name, "--confirmName", confirmName }) psi.ArgumentList.Add(a);
-        string output; int code;
-        using (var p = Process.Start(psi)) { output = p.StandardOutput.ReadToEnd(); p.WaitForExit(); code = p.ExitCode; }
-        JsonNode result;
-        try { result = JsonNode.Parse(output); } catch { throw new PanelStoreException("删除程序没有返回有效结果，请保留账号条目并反馈"); }
-        if (code != 0 || !PsBool(result?["ok"])) throw new PanelStoreException("清理未完成，账号条目已保留，可重试：" + S(result?["error"]));
+        if (AccountRunner.BridgeImages.SelectMany(SignalProcessMatch.List).Any(r => tag.IsMatch(r.CommandLine))) throw new PanelStoreException("Signal 网页端还没退出，请过几秒再删除");
+        // 原来调 node.exe 跑 account-delete.mjs，现在直接在面板里删（同样的检查、同一把转写锁）
+        try { AccountDataDelete.Run(Store.Root, Store.DataRoot, name, confirmName); }
+        catch (Exception e) when (e is PanelStoreException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        { throw new PanelStoreException("清理未完成，账号条目已保留，可重试：" + e.Message); }
         Store.SaveAccounts(Without());
     }
 
