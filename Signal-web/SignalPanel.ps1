@@ -1672,6 +1672,13 @@ public static class BtSignalPark {
             $path = $req.Url.AbsolutePath
             $res.Headers['Cache-Control'] = 'no-store'
             $res.Headers['X-Content-Type-Options'] = 'nosniff'
+            # 只认本机地址：HttpListener 不检查 Host，挡住 DNS 重绑定（恶意网站把自己的域名解析到 127.0.0.1 来读面板）
+            $reqHost = [string]$req.Headers['Host']
+            if (-not ($reqHost -ceq "127.0.0.1:$PanelPort" -or $reqHost -eq "localhost:$PanelPort")) {
+                $res.Headers['X-Frame-Options'] = 'DENY'
+                Send-Json $res @{ error = '拒绝其他网站访问本机账户面板' } 403
+                continue
+            }
             $settingsFrame = $req.HttpMethod -ceq 'GET' -and $req.RawUrl -ceq '/?manage=1&embed=cockpit' -and
                 $req.Headers['Host'] -ceq '127.0.0.1:7790' -and [Net.IPAddress]::IsLoopback($req.RemoteEndPoint.Address) -and
                 $req.Headers['Sec-Fetch-Mode'] -ceq 'navigate' -and $req.Headers['Sec-Fetch-Dest'] -ceq 'iframe' -and
