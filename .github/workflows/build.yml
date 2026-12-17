@@ -343,6 +343,10 @@ jobs:
       - name: Test local data encryption
         run: dotnet run --project tests/securefile/SecureFileTest.csproj -c Release
 
+      # Signal 账号面板 C# 版存储层：坏文件恢复、原子写入、锁、存储位置，并和 PowerShell 版互相读写对方的文件
+      - name: Test C# Signal panel store
+        run: dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- payload/Signal-web/SignalPanel.ps1
+
       - name: Test interrupted backups and native homepage startup
         timeout-minutes: 6
         shell: pwsh
