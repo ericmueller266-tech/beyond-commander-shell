@@ -170,6 +170,38 @@ static partial class BridgeDiffTests
         Check(writes.Count(x=>x)==1 && notes.Read("race")==Array.IndexOf(writes,true).ToString(),
             "only one concurrent edit can commit against the same note base");
         await CheckConfirmation();
+        await CheckFollowup(contacts);
+    }
+
+    static async Task CheckFollowup(ContactStore contacts)
+    {
+        const string cid="00000000-aaaa-4444-cccc-000000000000";
+        var url=new Uri("http://127.0.0.1/api/conversations/"+cid+"/followup?desktop=1&key=user:wrong");
+        var item=new JsonObject { ["id"]=cid,["serviceId"]="first" };
+        var reader=new ReaderFixture(new JsonObject { ["data"]=new JsonArray(item) });
+        var events=new List<JsonObject>();
+        var api=new BridgeFollowup(reader,9301,contacts,events.Add);
+        async Task<HttpResponseMessage> Invoke(string method="GET",string account=null,string binding=null,bool lan=false,string profile="9301")
+        {
+            using var body=new MemoryStream("{\"revision\":0,\"fields\":{},\"records\":[]}"u8.ToArray());
+            return await api.Handle(url,method,lan,profile,account,binding,body,default);
+        }
+        using var wrong=await Invoke(profile:"9302");
+        using var remote=await Invoke(lan:true);
+        Check((int)wrong.StatusCode==403 && (int)remote.StatusCode==403 && reader.Calls.Count==0,"followup: require local account before reading contacts");
+        using var first=await Invoke();
+        var account=first.Headers.GetValues("X-Commander-Account").Single();
+        var binding=first.Headers.GetValues("X-Commander-Binding").Single();
+        Check(binding=="aci%3Afirst" && account==contacts.Identity(),"followup: resolve stable key from active account");
+        item["serviceId"]="second";
+        using var moved=await Invoke("POST",account,binding);
+        item["serviceId"]="first";
+        using var other=await Invoke("POST","other",binding);
+        Check((int)moved.StatusCode==409 && (int)other.StatusCode==409 && events.Count==0,"followup: stale contact and account rejected");
+        using var saved=await Invoke("POST",account,binding);
+        using var stale=await Invoke("POST",account,binding);
+        Check((int)saved.StatusCode==200 && (int)stale.StatusCode==409 && events.Count==1 &&
+            (string)events[0]["conversationId"]=="aci:first","followup: only committed update broadcasts");
     }
 
     sealed class ReviewClock : TimeProvider

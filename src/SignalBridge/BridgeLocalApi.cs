@@ -12,6 +12,9 @@ internal sealed class BridgeLocalApi : IDisposable
     readonly BridgeWriteApi writes;
     readonly BridgeEvents events;
     readonly BridgeMedia media;
+    readonly BridgeFollowup followup;
+    readonly BridgeLibraries libraries;
+    readonly BridgeLocalInfo info = new();
     readonly BridgeSendApi send;
     readonly SignalBridge bridge;
     JsonObject lastSend;
@@ -30,6 +33,8 @@ internal sealed class BridgeLocalApi : IDisposable
             ()=>Volatile.Read(ref lastSend));
         writes=new BridgeWriteApi(bridge,notes,()=>events.Signal(new JsonObject { ["type"]="conversations" }));
         media=new BridgeMedia(bridge);
+        followup=new BridgeFollowup(bridge,cdpPort,contacts,events.Signal);
+        libraries=new BridgeLibraries(contacts);
         send=new BridgeSendApi(bridge,RecordSend);
         bridge.StatusChanged+=OnStatus;
     }
@@ -75,7 +80,7 @@ internal sealed class BridgeLocalApi : IDisposable
 
     public async Task<HttpResponseMessage> Dispatch(IPAddress remote, string method, string path,
         string host, string origin, string site, string profile, Stream body, CancellationToken token,
-        string range = null, string ifNoneMatch = null)
+        string range = null, string ifNoneMatch = null, string account = null, string binding = null, string contentType = null)
     {
         token.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(Volatile.Read(ref closed)!=0,this);
@@ -90,10 +95,15 @@ internal sealed class BridgeLocalApi : IDisposable
             if (method == "GET" && uri.AbsolutePath == "/api/events") return Protect(events.Response());
             try
             {
+                if (await followup.Handle(uri,method,false,profile,account,binding,body,token) is { } detail)
+                    return Protect(detail);
                 reply = method switch
                 {
+                    "GET" when uri.AbsolutePath is "/api/weather" or "/api/local-info" =>
+                        await info.Get(uri.AbsolutePath == "/api/local-info", BridgeReadApi.Query(uri, "city"), token),
                     "GET" => await reads.Get(uri, false, profile),
-                    "POST" => await writes.Post(uri, false, body, token) ?? await send.Post(uri,false,body,token),
+                    "POST" => await libraries.Post(uri.AbsolutePath,remote,false,contentType,body,token)
+                        ?? await writes.Post(uri, false, body, token) ?? await send.Post(uri,false,body,token),
                     _ => null
                 };
                 if (reply == null && method == "GET" && await media.Get(uri,range,ifNoneMatch) is { } file)

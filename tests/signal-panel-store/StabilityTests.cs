@@ -54,6 +54,8 @@ internal static class StabilityTests
             if ((string)snapshot["value"] != new string((char)('A' + writer), 2048) || root.GetFiles().Length != 1)
                 throw new Exception("Incomplete concurrent note snapshot or temp file left");
             Console.WriteLine("PASS concurrent note writes");
+            LibraryTests.Run(root.FullName).GetAwaiter().GetResult();
+            LocalInfoTests.Run().GetAwaiter().GetResult();
         }
         finally { root.Delete(true); }
 

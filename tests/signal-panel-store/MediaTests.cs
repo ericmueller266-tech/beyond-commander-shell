@@ -15,13 +15,13 @@ internal sealed class MediaTests : IBridgeMedia
     string last;
     public Task<JsonNode> MediaAccess(JsonNode id, JsonNode kind, JsonNode index, bool thumb)
     {
-        checks++;
+        int sequence = Interlocked.Increment(ref checks);
         return Task.FromResult<JsonNode>(new JsonObject { ["ok"]=error==null, ["error"]=error, ["ephemeral"]=ephemeral,
-            ["fingerprint"]=change ? checks.ToString() : "one" });
+            ["fingerprint"]=change ? sequence.ToString() : "one" });
     }
     async Task<JsonNode> Fetch(string method)
     {
-        reads++;
+        Interlocked.Increment(ref reads);
         last=method;
         if (pending!=null) await pending.Task;
         return new JsonObject { ["ok"]=true, ["base64"]="AQIDBA==", ["contentType"]="image/png" };
