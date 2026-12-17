@@ -121,10 +121,17 @@ internal sealed class LocalNotesStore
         }
     }
 
+    // 固定数量的锁，避免随文件数增长。只串行化完整快照的写入和替换。
+    static readonly object[] WriteLocks = Enumerable.Range(0, 32).Select(_ => new object()).ToArray();
+
     public static void WriteNotes(string file, JsonObject notes)
     {
-        string temp = file + "." + Environment.ProcessId + ".tmp";
-        // JSON.stringify(notes, null, 2)
-        JsCompat.WriteDurable(file, temp, JsCompat.Utf8.GetBytes(JsCompat.Stringify(notes, 2)));
+        string path = Path.GetFullPath(file);
+        int slot = StringComparer.OrdinalIgnoreCase.GetHashCode(path) & (WriteLocks.Length - 1);
+        lock (WriteLocks[slot])
+        {
+            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            JsCompat.WriteDurable(path, temp, JsCompat.Utf8.GetBytes(JsCompat.Stringify(notes, 2)));
+        }
     }
 }

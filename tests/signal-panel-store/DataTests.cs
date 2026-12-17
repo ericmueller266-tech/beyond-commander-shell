@@ -32,13 +32,9 @@ static class DataTests
     {
         var psi = new ProcessStartInfo(node) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = stdin != null, StandardOutputEncoding = Encoding.UTF8, WorkingDirectory = cwd ?? Path.GetTempPath() };
         foreach (string a in args) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi);
-        if (stdin != null) { var bytes = new UTF8Encoding(false).GetBytes(stdin); p.StandardInput.BaseStream.Write(bytes); p.StandardInput.Close(); }
-        var err = p.StandardError.ReadToEndAsync();
-        string output = p.StandardOutput.ReadToEnd();
-        p.WaitForExit();
-        LastStderr = err.Result.Trim();
-        return (p.ExitCode, output.Trim());
+        var result = TestProcess.Run(psi, stdin);
+        LastStderr = result.stderr.Trim();
+        return (result.code, result.stdout.Trim());
     }
 
     // 两棵树不同的行（只打印差异，免得刷屏）

@@ -6,6 +6,9 @@ using BeyondShell.SignalPanel;
 // 用法：dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj [-- <SignalPanel.ps1>]
 // 给了 SignalPanel.ps1 时，再用 Windows PowerShell 5.1 读 C# 写的文件、C# 读 PowerShell 写的文件。
 // 同一个测试程序复制成 Signal.exe / node.exe 时，扮演假的 Signal 桌面版和假的 Node 网页桥（启停账号的测试用）
+if (args is ["--test-flood"]) { Console.Write(new string('x', 256 * 1024)); Console.Error.Write(new string('y', 256 * 1024)); return 0; }
+if (args is ["--test-hang"]) { Thread.Sleep(30000); return 1; }
+if (args is ["--only-stability"]) { StabilityTests.Run(); return 0; }
 string selfName = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? "");
 if (selfName.Equals("Signal", StringComparison.OrdinalIgnoreCase)) return FakeApps.Signal(args);
 if (selfName.Equals("node", StringComparison.OrdinalIgnoreCase)) return FakeApps.Node(args);
@@ -17,6 +20,7 @@ if (args.Contains("--only-app")) { int f = AppTests.Run(); Console.WriteLine(f =
 int diffAt = Array.IndexOf(args, "--bridge-diff");
 if (diffAt >= 0) { int f = BridgeDiffTests.Run(args[diffAt + 1], diffAt + 2 < args.Length ? args[diffAt + 2] : "node"); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
 
+StabilityTests.Run();
 int fails = 0;
 void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
 

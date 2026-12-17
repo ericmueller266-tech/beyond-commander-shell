@@ -300,10 +300,8 @@ static class BridgeDiffTests
         File.WriteAllText(opsFile, JsCompat.Stringify(ops), JsCompat.Utf8);
         var psi = new ProcessStartInfo(node) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, CreateNoWindow = true };
         foreach (string a in new[] { driver, src, opsFile, outFile, root }) psi.ArgumentList.Add(a);
-        using var p = Process.Start(psi);
-        string err = p.StandardError.ReadToEnd(); p.StandardOutput.ReadToEnd();
-        p.WaitForExit();
-        if (p.ExitCode != 0 || !File.Exists(outFile)) throw new Exception("node driver failed: " + err);
+        var result = TestProcess.Run(psi);
+        if (result.code != 0 || !File.Exists(outFile)) throw new Exception("node driver failed: " + result.stderr);
         return (JsonArray)JsCompat.Parse(File.ReadAllText(outFile, Encoding.UTF8));
     }
 
