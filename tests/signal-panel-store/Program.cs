@@ -153,6 +153,9 @@ try
 
     // 15. 网页服务（门禁规则、请求体、页面、真开端口）
     fails += HttpTests.Run();
+
+    // 16. 找 Signal / Node、认进程、网页桥状态、开机自启
+    fails += ProcessTests.Run();
 }
 finally { try { Directory.Delete(baseDir, true); } catch { } }
 
