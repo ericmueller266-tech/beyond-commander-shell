@@ -36,7 +36,7 @@ const routes = [
   block("if (pathname === '/api/conversations' &&", 'const actionMatch'),
   block('const nicknameMatch', 'm = pathname.match(/^\\/api\\/avatars'),
   block('// /api/conversations/:id/read','// POST /api/gif/key'),
-  block("if (pathname === '/api/link-preview/warm'",'// /api/conversations/:id/messages/:messageId/react'),
+  block("if (pathname === '/api/link-preview/warm'",'// /api/conversations/:id/read'),
   block('m = pathname.match(/^\\/api\\/conversations\\/([^/]+)\\/peek$', '// /api/attachments/')
 ].join('\n');
 const contactStore = new ContactStore(path.join(root,'contacts'));
@@ -62,7 +62,7 @@ for(const test of JSON.parse(fs.readFileSync(ops,'utf8'))){
     return test.data;
   };
   const bridge = {status:test.state||'ready', desktopNetwork:{state:'connected'}, cdp:{isConnected:true},
-    sendText:call('send'),sendMedia:call('media'),deleteMessage:call('delete'),editMessage:call('edit'),warmLinkPreview:call('warm'),
+    sendText:call('send'),sendMedia:call('media'),deleteMessage:call('delete'),editMessage:call('edit'),warmLinkPreview:call('warm'),sendReaction:call('react'),
     syncDiagnostics:()=>({pendingReads:0}),ping:call('ping'),getMessages:call('messages'),
     getNickname:call('nickname'), listConversations:call('list'),recover:()=>calls.push(['recover']),
     setNote:call('setNote'),setContactAction:call('contact'),setNickname:call('setNickname'),

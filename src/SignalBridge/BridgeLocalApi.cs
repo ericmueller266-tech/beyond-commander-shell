@@ -16,6 +16,8 @@ internal sealed class BridgeLocalApi : IDisposable
     readonly BridgeLibraries libraries;
     readonly BridgeLink link;
     readonly BridgeTranslation translation = new();
+    readonly BridgeSpeech speech;
+    readonly BridgeGiphy gifs;
     readonly BridgeLocalInfo info = new();
     readonly BridgeSendApi send;
     readonly SignalBridge bridge;
@@ -27,6 +29,9 @@ internal sealed class BridgeLocalApi : IDisposable
         this.port=port;
         this.bridge=bridge;
         cdpPort=bridge.Cdp.Port;
+        speech=new BridgeSpeech(Path.Combine(work,"..","transcription-data"),
+            Environment.GetEnvironmentVariable("SIGNAL_BUNDLED_TRANSCRIPTION"),cdpPort.ToString(),
+            (cid,mid,index,bytes)=>bridge.TranscriptionSource(cid,mid,index,bytes));
         var contacts=new ContactStore(Path.Combine(work,"contacts-v1",cdpPort.ToString()));
         var notes=new LocalNotesStore(Path.Combine(work,"notes.json"),Path.Combine(work,"notes-v2",cdpPort.ToString()));
         events=new BridgeEvents(bridge);
@@ -40,6 +45,7 @@ internal sealed class BridgeLocalApi : IDisposable
         link = new BridgeLink(() => bridge.RecoveryPaused, () => bridge.Cdp.IsConnected, () => bridge.Status == "ready",
             (expression, ct) => bridge.Cdp.Evaluate(expression, retryOnContextLoss: false, timeoutMs: 5000, ct: ct));
         send=new BridgeSendApi(bridge,RecordSend);
+        gifs=new BridgeGiphy(work,bridge,RecordSend);
         bridge.StatusChanged+=OnStatus;
     }
 
@@ -69,6 +75,7 @@ internal sealed class BridgeLocalApi : IDisposable
         bridge.StatusChanged-=OnStatus;
         send.Invalidate();
         events.Dispose();
+        speech.Dispose();
     }
 
     static BridgeReply Error(int code, string error) => new(code, new JsonObject { ["error"] = error });
@@ -102,6 +109,10 @@ internal sealed class BridgeLocalApi : IDisposable
             {
                 if (await followup.Handle(uri,method,false,profile,account,binding,body,token) is { } detail)
                     return Protect(detail);
+                if (await gifs.Handle(uri,method,body,token) is { } gif)
+                    return Protect(gif.ToHttp());
+                if (await speech.Handle(uri.AbsolutePath,method,token) is { } transcript)
+                    return Protect(transcript.ToHttp());
                 reply = method switch
                 {
                     _ when uri.AbsolutePath == "/api/translation-models" => await BridgeModels.Handle(uri, method, token),

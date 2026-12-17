@@ -1,0 +1,100 @@
+using System.Text.Json.Nodes;
+using BeyondShell.SignalBridge;
+
+static partial class BridgeDiffTests
+{
+    static async Task SpeechDiff(string src, string driver, string node, string temp)
+    {
+        string root = Path.Combine(temp, "转写"), bundle = Path.Combine(root, "broken"), current = Path.Combine(root, "runtime-v1");
+        const string route = "/api/conversations/test/messages/msg/transcription/0", status = "/api/transcription/status";
+        Directory.CreateDirectory(bundle);
+        static void Setup(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            foreach (var name in new[] { "whisper-cli.exe", "ffmpeg.exe", "ggml-base.bin" }) File.WriteAllText(Path.Combine(dir, name), "fixture");
+            File.WriteAllText(Path.Combine(dir, "ready.json"), """{"whisper":"whisper-cli.exe","ffmpeg":"ffmpeg.exe","model":"ggml-base.bin"}""");
+        }
+        Setup(current);
+        bool ephemeral = false, block = false, fail = false;
+        int probes = 0;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string fp = "fixture";
+        Task<JsonNode> Source(string cid, string mid, int idx, bool bytes) => Task.FromResult<JsonNode>(new JsonObject
+        {
+            ["ok"] = true,
+            ["conversationId"] = cid,
+            ["messageId"] = mid,
+            ["index"] = idx,
+            ["fingerprint"] = fp,
+            ["ephemeral"] = ephemeral,
+            ["base64"] = bytes ? "AA==" : null,
+            ["size"] = 1
+        });
+        async Task Run(string file, string[] args, string cwd, int seconds, BridgeSpeech.Lease lease, CancellationToken token)
+        {
+            if (lease == null)
+            {
+                probes++;
+                if (fail && cwd == current) throw new BridgeSpeech.Fault("probe failed");
+                return;
+            }
+            if (block) { entered.TrySetResult(); await Task.Delay(Timeout.Infinite, token); }
+            if (file.EndsWith("ffmpeg.exe"))
+            {
+                byte[] wave = Convert.FromHexString("524946462600000057415645666D74201000000001000100803E0000007D00000200100064617461020000000000");
+                File.WriteAllBytes(Path.Combine(cwd, "audio.wav"), wave);
+            }
+            else File.WriteAllText(Path.Combine(cwd, "transcript.txt"), "hello");
+        }
+        using var speech = new BridgeSpeech(root, bundle, "9001", Source, Run);
+        Task<BridgeReply> Call(string method, string path = route) => speech.Handle(path, method, default);
+        async Task Wait()
+        {
+            for (int i = 0; i < 200 && File.Exists(Path.Combine(root, "worker.lock")); i++) await Task.Delay(20);
+            Check(!File.Exists(Path.Combine(root, "worker.lock")), "speech releases lock");
+        }
+        var view = (await Call("GET", status)).Body;
+        Check((bool)view["ready"] && !(bool)view["bundled"] && (string)view["componentPath"] == current, "speech falls back after upgrade");
+        await Call("GET", status);
+        Check(probes == 2, "speech probe reused");
+        var candidate = Path.Combine(root, "candidate");
+        Setup(candidate);
+        File.WriteAllText(Path.Combine(current, "old"), "keep");
+        fail = true;
+        try { await speech.Replace(candidate, default); Check(false, "speech accepted failed probe"); }
+        catch (BridgeSpeech.Fault) { Check(File.Exists(Path.Combine(current, "old")), "speech rollback"); }
+        fail = false;
+        Check((await Call("GET", route + "01")).Status == 200, "speech index 1");
+        Check((await Call("POST", route + "101")).Status == 409, "speech index bound");
+        using (var held = new BridgeSpeech.Lease(root))
+            Check((await Call("POST")).Status == 409, "speech cross account lock");
+        Check((string)(await Call("POST")).Body["state"] == "working", "speech start");
+        await Wait();
+        var result = (await Call("GET")).Body;
+        Check((string)result["text"] == "hello", "speech conversion");
+        var expected = RunNode(node, Path.Combine(Path.GetDirectoryName(driver), "speech-driver.mjs"), src, new(), root, temp);
+        var cache = Path.Combine(root, "results", "9001", (string)expected[0] + ".json");
+        Check(Same(result, expected[1]) && !File.Exists(cache), "Node reads and clears C# speech result");
+        Check(Same((await Call("DELETE")).Body, expected[2]), "speech clear contract");
+        ephemeral = true;
+        await Call("POST");
+        await Wait();
+        Check((string)(await Call("GET")).Body["text"] == "hello" && !File.Exists(cache), "speech ephemeral storage");
+        fp = "changed";
+        Check((string)(await Call("GET")).Body["state"] == "idle", "speech changed attachment");
+        block = true;
+        await Call("POST");
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        await Call("DELETE");
+        await Wait();
+        Check((string)(await Call("GET")).Body["state"] == "idle" && !File.Exists(cache), "speech cancel");
+        block = false;
+        await Call("POST");
+        await Wait();
+        Check((string)(await Call("GET")).Body["state"] == "done", "speech restart after cancellation");
+        Directory.Move(current, current + ".previous");
+        Check((bool)(await Call("GET", status)).Body["ready"], "speech previous runtime fallback");
+        File.WriteAllText(Path.Combine(current + ".previous", "ready.json"), """{"whisper":"../whisper-cli.exe"}""");
+        Check(!(bool)(await Call("GET", status)).Body["ready"], "speech rejects path escape");
+    }
+}

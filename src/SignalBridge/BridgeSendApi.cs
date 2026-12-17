@@ -14,6 +14,7 @@ internal interface IBridgeSend
     Task<JsonNode> SendMedia(JsonNode id,JsonNode text,JsonNode files,JsonNode ranges,JsonNode opts);
     Task<JsonNode> EditMessage(JsonNode id,JsonNode target,JsonNode text,JsonNode ranges,JsonNode opts = null);
     Task<JsonNode> DeleteMessage(JsonNode id,JsonNode target,bool everyone);
+    Task<JsonNode> SendReaction(JsonNode id,JsonNode target,JsonNode emoji,bool remove);
 }
 
 internal sealed class BridgeSendApi(IBridgeSend bridge, Action<JsonNode> record, TimeProvider clock = null)
@@ -60,7 +61,7 @@ internal sealed class BridgeSendApi(IBridgeSend bridge, Action<JsonNode> record,
         var s = JsTrim(JsString(value));
         return s=="" ? 0 : double.TryParse(s,NumberStyles.Float,CultureInfo.InvariantCulture,out n) ? n : double.NaN;
     }
-    static JsonArray Ranges(JsonNode raw,int size)
+    internal static JsonArray Ranges(JsonNode raw,int size)
     {
         var result = new JsonArray();
         if (raw is not JsonArray ranges) return result;
@@ -141,9 +142,9 @@ internal sealed class BridgeSendApi(IBridgeSend bridge, Action<JsonNode> record,
             case ["","api","review-single-chinese"]: action="review"; break;
             case ["","api","link-preview","warm"]: action="warm"; break;
             case ["","api","conversations",{Length:>0} cid,"send"]: id=Uri.UnescapeDataString(cid); action="send"; break;
-            case ["","api","conversations",{Length:>0} conv,"messages",{Length:>0} msg,"edit" or "delete"]:
+            case ["","api","conversations",{Length:>0} conv,"messages",{Length:>0} msg,"edit" or "delete" or "react"]:
                 id=Uri.UnescapeDataString(conv); target=Uri.UnescapeDataString(msg);
-                action=uri.AbsolutePath.EndsWith("/edit",StringComparison.Ordinal) ? "edit" : "delete"; break;
+                action=uri.Segments[^1]; break;
             default: return null;
         }
         if (action=="review" && (lan || bridge.OnlineContext==null)) return Denied("发送保护尚未就绪");
@@ -158,6 +159,11 @@ internal sealed class BridgeSendApi(IBridgeSend bridge, Action<JsonNode> record,
         if (body==null) return Bad("invalid-body");
         ct.ThrowIfCancellationRequested();
         if (action=="review") return Review(body);
+        if (action=="react")
+        {
+            if (!IsString(body["emoji"],out var emoji) || !BridgeReactions.Valid(emoji)) return Bad("invalid-emoji");
+            return Result(await bridge.SendReaction(id,target,emoji,Truthy(body["remove"])));
+        }
         if (action=="delete") return Result(await bridge.DeleteMessage(id,target,Truthy(body["forEveryone"])));
         var text=Text(body["text"]);
         bool empty=JsTrim(text)=="";

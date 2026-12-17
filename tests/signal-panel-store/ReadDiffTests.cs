@@ -27,6 +27,7 @@ static partial class BridgeDiffTests
         public Task<JsonNode> SendMedia(JsonNode id,JsonNode text,JsonNode files,JsonNode ranges,JsonNode opts) => Call("media",id,text,files,ranges,opts);
         public Task<JsonNode> EditMessage(JsonNode id,JsonNode target,JsonNode text,JsonNode ranges,JsonNode opts=null) => Call("edit",id,target,text,ranges);
         public Task<JsonNode> DeleteMessage(JsonNode id,JsonNode target,bool everyone) => Call("delete",id,target,everyone);
+        public Task<JsonNode> SendReaction(JsonNode id,JsonNode target,JsonNode emoji,bool remove) => Call("react",id,target,emoji,remove);
         public Task<JsonNode> SetNote(JsonNode id, JsonNode value) => Call("setNote",id,value);
         public Task<JsonNode> SetNickname(JsonNode id, JsonNode value) => Call("setNickname",id,value);
         public Task<JsonNode> SetContactAction(JsonNode id, JsonNode value) => Call("contact",id,value);
@@ -133,6 +134,9 @@ static partial class BridgeDiffTests
             Post(c+"send",raw);
         Post(c+"messages/m/delete","""{"forEveryone":true}""");
         Post(c+"messages/m/delete","{");
+        foreach(string emoji in new[]{"👍","👍🏽","❤","❤️","™","™️","🇺🇸","🇿🇿","1️⃣","👨‍👩‍👧","👍👍","🏽","abc","", " 😁"})
+            Post(c+"messages/m/react",new JsonObject{["emoji"]=emoji,["remove"]=true}.ToJsonString());
+        Post(c+"messages/m/react","""{"emoji":"👍"}""");
         Post("link-preview/warm","""{"text":"link"}""");
         Post("link-preview/warm","{}");
         Add("link-device", """{"stage":"ready"}""", state:"connecting");

@@ -35,6 +35,8 @@ static partial class BridgeDiffTests
             Check(device.Contains("export " + BridgeLink.View + "\n", StringComparison.Ordinal), "bridge diff: native installer script matches Node");
             ReadDiff(src, driver, node, temp).GetAwaiter().GetResult();
             TranslationDiff(src, driver, node, temp).GetAwaiter().GetResult();
+            SpeechDiff(src, driver, node, temp).GetAwaiter().GetResult();
+            GifChecks(temp).GetAwaiter().GetResult();
         }
         finally { try { Directory.Delete(temp, true); } catch { } }
         return fails;
