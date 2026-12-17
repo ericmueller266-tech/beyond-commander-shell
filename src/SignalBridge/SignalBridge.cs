@@ -274,6 +274,7 @@ internal sealed class SignalBridge : IDisposable
     {
         ["lastDrainAt"] = Interlocked.Read(ref lastDrainAt), ["drainFailures"] = drainFailures, ["pendingReads"] = MessageReads.Pending.Count,
         ["desktop"] = (string)DesktopNetwork?["state"], ["recoveryPaused"] = recoveryPaused, ["reconnectAttempts"] = Cdp.ReconnectAttempts,
+        ["signalContext"] = Cdp.ContextState,
     };
 
     // ---- 调用注入页面的接口（window.__sb.xxx） ----

@@ -1,35 +1,181 @@
+diff --git a/src/bridge.js b/src/bridge.js
+--- a/src/bridge.js
++++ b/src/bridge.js
+@@ -157,7 +157,7 @@ export class SignalBridge extends EventEmitter {
+     }
+   }
+ 
+-  syncDiagnostics(){return {lastDrainAt:this._lastDrainAt,drainFailures:this._drainFailures,pendingReads:this._messageReads.pending.size,desktop:this.desktopNetwork.state,recoveryPaused:this._recoveryPaused,reconnectAttempts:this.cdp._reconnectAttempts};}
++  syncDiagnostics(){return {lastDrainAt:this._lastDrainAt,drainFailures:this._drainFailures,pendingReads:this._messageReads.pending.size,desktop:this.desktopNetwork.state,recoveryPaused:this._recoveryPaused,reconnectAttempts:this.cdp._reconnectAttempts,signalContext:this.cdp.contextState};}
+ 
+   // ---- RPC surface ----
+ 
 diff --git a/src/cdp.js b/src/cdp.js
 --- a/src/cdp.js
 +++ b/src/cdp.js
-@@ -14,6 +14,14 @@ import { readFileSync } from 'node:fs';
+@@ -14,6 +14,23 @@ import { readFileSync } from 'node:fs';
  // blocking the next candidate (and thus defeating the IPv4→IPv6 fallback).
  const PROBE_TIMEOUT_MS = 2500;
  
++// Signal's redux store lives in Electron's preload world. The cockpit adds its own isolated
++// worlds (bt_patch, bt_sd_<32 hex>) to the same page; on Runtime.enable they are replayed after
++// Electron's, so taking "any isolated context" left a restarted bridge stuck in a world without
++// Signal's data. Rank 2: Electron's world, used directly (newest wins: reload). Rank 1: any other
++// isolated world (fallback if Signal renames its world) - never picked by arrival order; it is
++// used only when exactly one of them is confirmed to hold Signal's data. Rank 0: never used.
 +export const ELECTRON_ISOLATED_WORLD = 'Electron Isolated Context';
++const COMMANDER_WORLD = /^(?:bt_patch|bt_sd_[0-9a-f]{32})$/;
++export const SIGNAL_PROBE = '(function(){try{return !!(window.reduxStore&&window.ConversationController)}catch(e){return false}})()';
 +export function isolatedContextRank(ctx) {
 +  if (!ctx || !ctx.auxData || ctx.auxData.type !== 'isolated') return 0;
 +  const name = String(ctx.name || '');
 +  if (name === ELECTRON_ISOLATED_WORLD) return 2;
-+  if (name.startsWith('bt_')) return 0;
++  if (COMMANDER_WORLD.test(name)) return 0;
 +  return 1;
 +}
++
  export class CdpClient extends EventEmitter {
    /** @param {{ host?: string, port?: number }} [opts] */
    constructor(opts = {}) {
-@@ -233,9 +241,15 @@ export class CdpClient extends EventEmitter {
+@@ -39,6 +56,15 @@ export class CdpClient extends EventEmitter {
+     this._nextId = 0;
+     this._pending = new Map(); // id -> { resolve, reject }
+     this._isolatedContextId = null;
++    // Live candidate worlds: id -> { name, rank, seq }. Selection never depends on arrival order.
++    this._candidates = new Map();
++    this._ctxSeq = 0;
++    this._candidatesVersion = 0;
++    this._probeGeneration = 0;
++    this._probing = false;
++    this.probeRetryMs = 1000;
++    // Diagnostic: waiting | electron | confirmed:<name> | unconfirmed:<names> | ambiguous:<names>
++    this.contextState = 'waiting';
+     this._connected = false;
+     this._closing = false;
+     this._connecting = null;
+@@ -191,6 +217,7 @@ export class CdpClient extends EventEmitter {
+ 
+     if (this._closing || this.ws?.readyState !== WebSocket.OPEN) return;
+     this._connected = true;
++    this._resetCandidates();
+     // Capture execution contexts as they are (re)announced on enable.
+     await this._send('Runtime.enable');
+     await this._send('Page.enable').catch(() => {});
+@@ -209,7 +236,9 @@ export class CdpClient extends EventEmitter {
+     }
+ 
+     if (this._closing || !this._connected) return;
+-    if(this._isolatedContextId==null)throw new Error('Signal isolated context not available');
++    // No usable world at all: a failed connect, retried with backoff as before. Renamed worlds still
++    // being confirmed: the connection itself is fine - no reconnect; ready once one is confirmed.
++    if(this._isolatedContextId==null&&this._candidates.size===0)throw new Error('Signal isolated context not available');
+     this._reconnectAttempts = 0;
+     this.emit('connected', { version: page });
+     this._flushReady();
+@@ -233,25 +262,27 @@ export class CdpClient extends EventEmitter {
      // Lifecycle of execution contexts.
      if (msg.method === 'Runtime.executionContextCreated') {
        const ctx = msg.params.context;
 -      if (ctx.auxData && ctx.auxData.type === 'isolated') {
-+      // Signal's redux store lives in Electron's preload world. The cockpit adds its own isolated
-+      // worlds (bt_sd_*) every time it embeds the desktop window; on Runtime.enable they are replayed
-+      // after Electron's, so taking "any isolated context" left a restarted bridge stuck in a world
-+      // without Signal's data. Rank: Electron's world 2, other isolated worlds 1, bt_* / main world 0.
+-        const changed = this._isolatedContextId !== ctx.id;
+-        this._isolatedContextId = ctx.id;
+-        if (changed) {
+-          this.emit('context-changed', ctx.id);
+-          this._flushReady();
+-        }
 +      const rank = isolatedContextRank(ctx);
-+      if (rank > 0 && (this._isolatedContextId == null || rank >= (this._isolatedRank || 0))) {
-         const changed = this._isolatedContextId !== ctx.id;
-         this._isolatedContextId = ctx.id;
-+        this._isolatedRank = rank;
-         if (changed) {
-           this.emit('context-changed', ctx.id);
-           this._flushReady();
++      if (rank > 0) {
++        this._candidates.set(ctx.id, { name: String(ctx.name || ''), rank, seq: ++this._ctxSeq });
++        this._candidatesVersion++;
++        this._reselect();
+       }
+       return;
+     }
+     if (msg.method === 'Runtime.executionContextDestroyed') {
+-      if (msg.params.executionContextId === this._isolatedContextId) {
++      const id = msg.params.executionContextId;
++      if (this._candidates.delete(id)) this._candidatesVersion++;
++      if (id === this._isolatedContextId) {
+         this._rejectContextCommands(this._isolatedContextId);
+         this._isolatedContextId = null;
+         this.emit('context-lost');
+       }
++      this._reselect();
+       return;
+     }
+     if (msg.method === 'Runtime.executionContextsCleared') {
++      this._resetCandidates();
+       this._rejectContextCommands();
+       this._isolatedContextId = null;this.emit('context-lost');
+       return;
+@@ -271,6 +302,62 @@ export class CdpClient extends EventEmitter {
+     }
+   }
+ 
++  _resetCandidates() {
++    this._candidates.clear();
++    this._candidatesVersion++;
++    this._probeGeneration++;
++    this._probing = false;
++    this.contextState = 'waiting';
++  }
++
++  // Pick from the live candidates, independent of arrival order: Electron's world if present (newest);
++  // otherwise confirm Signal's data in the renamed worlds and use one only if exactly one is confirmed.
++  _reselect() {
++    if (this._closing || !this._connected) return;
++    let electron = null;
++    for (const [id, c] of this._candidates) if (c.rank === 2 && (!electron || c.seq > electron.seq)) electron = { id, seq: c.seq };
++    if (electron) {
++      this.contextState = 'electron';
++      if (this._isolatedContextId !== electron.id) {
++        this._isolatedContextId = electron.id;
++        this.emit('context-changed', electron.id);
++        this._flushReady();
++      }
++      return;
++    }
++    if (this._isolatedContextId != null && this._candidates.has(this._isolatedContextId)) return; // a confirmed renamed world stays
++    if (this._candidates.size === 0) { this.contextState = 'waiting'; return; }
++    if (!this._probing) { this._probing = true; this._probeUnknown(); }
++  }
++
++  async _probeUnknown() {
++    const gen = this._probeGeneration, version = this._candidatesVersion;
++    const list = [...this._candidates].filter(([, c]) => c.rank === 1).map(([id, c]) => ({ id, name: c.name }));
++    const ok = [];
++    for (const c of list) {
++      try {
++        const r = await this._send('Runtime.evaluate', { expression: SIGNAL_PROBE, contextId: c.id, returnByValue: true }, 3000);
++        if (r && r.result && r.result.value === true) ok.push(c);
++      } catch {}
++    }
++    this._probing = false;
++    if (this._closing || !this._connected || gen !== this._probeGeneration) return;
++    if ([...this._candidates.values()].some((c) => c.rank === 2)) return;
++    if (this._isolatedContextId != null && this._candidates.has(this._isolatedContextId)) return;
++    // Candidates changed while probing: this round does not count, re-check the current set.
++    if (version !== this._candidatesVersion) { this._probing = true; this._probeUnknown(); return; }
++    if (ok.length === 1) {
++      this._isolatedContextId = ok[0].id;
++      this.contextState = 'confirmed:' + ok[0].name;
++      this.emit('context-changed', ok[0].id);
++      this._flushReady();
++      return;
++    }
++    this.contextState = (ok.length > 1 ? 'ambiguous:' : 'unconfirmed:') + (ok.length > 1 ? ok : list).map((c) => c.name).join(',');
++    // Signal may still be starting: check again shortly.
++    setTimeout(() => { if (gen === this._probeGeneration) this._reselect(); }, this.probeRetryMs).unref?.();
++  }
++
+   _rejectContextCommands(contextId) {
+     for (const [id, entry] of this._pending) {
+       if (entry.contextId == null || (contextId != null && entry.contextId !== contextId)) continue;
+@@ -283,6 +370,7 @@ export class CdpClient extends EventEmitter {
+     if (ws !== this.ws) return; // ignore a delayed close from an older socket
+     this._connected = false;
+     this._isolatedContextId = null;
++    this._resetCandidates();
+     this.ws = null;
+     // Reject all pending commands.
+     for (const { reject, timer } of this._pending.values()) {

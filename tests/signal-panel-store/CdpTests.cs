@@ -18,6 +18,9 @@ static class CdpTests
         readonly SemaphoreSlim sendLock = new(1, 1);
         public List<JsonObject> ReplayContexts = new();
         public readonly List<int> EvaluatedIn = new();
+        // 哪些环境里“有 Signal 的数据”（回答 CdpClient.SignalProbe）
+        public readonly HashSet<int> SignalData = new();
+        public int Probes;
 
         public FakeSignalPage()
         {
@@ -103,8 +106,17 @@ static class CdpTests
                     if (method == "Runtime.evaluate")
                     {
                         int ctxId = (int?)msg["params"]?["contextId"] ?? 0;
-                        lock (EvaluatedIn) EvaluatedIn.Add(ctxId);
-                        result = new JsonObject { ["result"] = new JsonObject { ["type"] = "number", ["value"] = ctxId } };
+                        if ((string)msg["params"]?["expression"] == CdpClient.SignalProbe)
+                        {
+                            bool has; lock (SignalData) has = SignalData.Contains(ctxId);
+                            Interlocked.Increment(ref Probes);
+                            result = new JsonObject { ["result"] = new JsonObject { ["type"] = "boolean", ["value"] = has } };
+                        }
+                        else
+                        {
+                            lock (EvaluatedIn) EvaluatedIn.Add(ctxId);
+                            result = new JsonObject { ["result"] = new JsonObject { ["type"] = "number", ["value"] = ctxId } };
+                        }
                     }
                     await Push(new JsonObject { ["id"] = id, ["result"] = result });
                 }
@@ -120,14 +132,21 @@ static class CdpTests
         int fails = 0;
         void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
         bool WaitFor(Func<bool> cond, int ms = 3000) { var end = DateTime.UtcNow.AddMilliseconds(ms); while (DateTime.UtcNow < end) { if (cond()) return true; Thread.Sleep(20); } return cond(); }
+        // 屏障：假页面按顺序发消息，这条命令的回复一定排在之前推送的事件后面；回复到了，前面的事件就都处理过了（不靠固定休眠）
+        void Barrier(CdpClient c) => c.Send("Test.barrier", null, 5000).Wait();
+        // 改名环境的确认至少再跑完 n 轮（每轮都问过所有候选）
+        bool ProbeRounds(FakeSignalPage p, int n, int candidates) { int start = Volatile.Read(ref p.Probes); return WaitFor(() => Volatile.Read(ref p.Probes) >= start + n * candidates, 5000); }
 
         // ---- 规则 ----
         Check(CdpClient.ContextRank(FakeSignalPage.Ctx(2, "Electron Isolated Context", "isolated")) == 2 &&
               CdpClient.ContextRank(FakeSignalPage.Ctx(5, "bt_sd_6f96a9a24f0a4dc9a8f17a9270d34b16", "isolated")) == 0 &&
+              CdpClient.ContextRank(FakeSignalPage.Ctx(5, "bt_patch", "isolated")) == 0 &&
               CdpClient.ContextRank(FakeSignalPage.Ctx(6, "Some Other World", "isolated")) == 1 &&
+              CdpClient.ContextRank(FakeSignalPage.Ctx(7, "bt_other", "isolated")) == 1 &&
+              CdpClient.ContextRank(FakeSignalPage.Ctx(8, "bt_sd_short", "isolated")) == 1 &&
               CdpClient.ContextRank(FakeSignalPage.Ctx(1, "", "default")) == 0 &&
               CdpClient.ContextRank(null) == 0,
-              "cdp context rank: Electron preload world first, other isolated as fallback, cockpit bt_* and main world never");
+              "cdp context rank: Electron preload world first; only the cockpit's own worlds (bt_patch, bt_sd_<32 hex>) and the main world are never used; other names need confirming");
 
         // ---- 真机上的重放顺序（2026-12-17 Account4：8 个 bt_sd_* 环境，Electron 环境排在中间）----
         using (var page = new FakeSignalPage())
@@ -165,33 +184,105 @@ static class CdpTests
             int before = changes;
             page.Created(FakeSignalPage.Ctx(30, "bt_sd_0123456789abcdef0123456789abcdef", "isolated")).Wait();
             page.Created(FakeSignalPage.Ctx(31, "Some Other World", "isolated")).Wait();
-            Thread.Sleep(200);
-            Check(cdp.IsolatedContextId == 2 && changes == before, "cdp: later bt_sd / lower-ranked worlds do not take over");
+            lock (page.SignalData) page.SignalData.Add(31);   // 就算它看起来也有数据，Electron 环境还在就不换
+            Barrier(cdp);
+            Check(cdp.IsolatedContextId == 2 && changes == before && cdp.ContextState == "electron", "cdp: later bt_sd / lower-ranked worlds do not take over");
 
             // 页面重载：Electron 环境销毁、重建；重建前先来的 bt_sd 环境不能被选中
+            // 页面重载：Electron 环境销毁；旧页面上的 31（看起来有数据）也一起销毁
             page.Destroyed(2).Wait();
-            Check(WaitFor(() => cdp.IsolatedContextId == null && lost == 1), "cdp: Signal's world destroyed -> context lost");
+            page.Destroyed(31).Wait();
+            Barrier(cdp);
+            Check(cdp.IsolatedContextId == null && lost == 1, "cdp: Signal's world destroyed -> context lost");
             page.Created(FakeSignalPage.Ctx(40, "bt_sd_fedcba9876543210fedcba9876543210", "isolated")).Wait();
-            Thread.Sleep(200);
-            Check(cdp.IsolatedContextId == null, "cdp: after reload, a bt_sd world alone is not used");
+            Barrier(cdp);
+            Check(cdp.IsolatedContextId == null && !cdp.IsConnected && cdp.ContextState == "waiting", "cdp: after reload, a bt_sd world alone is not used");
             page.Created(FakeSignalPage.Ctx(41, "Electron Isolated Context", "isolated")).Wait();
-            Check(WaitFor(() => cdp.IsolatedContextId == 41), "cdp: after reload, Signal's new world is picked up");
+            Barrier(cdp);
+            Check(cdp.IsolatedContextId == 41 && cdp.IsConnected, "cdp: after reload, Signal's new world is picked up");
             Check(disconnects == 0 && connectedEvents == 1, "cdp: reload handled on the same connection (no reconnect)");
         }
 
-        // ---- 没有叫 Electron Isolated Context 的环境（Signal 将来改名）：退回到不是 bt_* 的隔离环境 ----
+        // ---- 没有叫 Electron Isolated Context 的环境（Signal 将来改名）----
+        // 改名的环境都同级：不按到达顺序选，要在里面确认看得到 Signal 的数据，恰好一个确认了才用。正反两种顺序结果必须一样
+        foreach (bool reversed in new[] { false, true })
+        {
+            using var page = new FakeSignalPage();
+            var worlds = new List<JsonObject> { FakeSignalPage.Ctx(3, "Preload World", "isolated"), FakeSignalPage.Ctx(4, "Some Other World", "isolated") };
+            if (reversed) worlds.Reverse();
+            worlds.Add(FakeSignalPage.Ctx(5, "bt_sd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "isolated"));
+            worlds.Add(FakeSignalPage.Ctx(1, "", "default"));
+            page.ReplayContexts = worlds;
+            page.SignalData.Add(3);
+            using var cdp = new CdpClient("127.0.0.1", page.Port) { ProbeRetryMs = 100 };
+            cdp.Start();
+            string err = "";
+            try { cdp.WhenReady(5000).Wait(); } catch (Exception e) { err = e.GetBaseException().Message; }
+            int evaluated = -1;
+            try { evaluated = (int)cdp.Evaluate("1").Result; } catch { }
+            Check(err == "" && cdp.IsolatedContextId == 3 && evaluated == 3 && cdp.ContextState == "confirmed:Preload World",
+                  "cdp: renamed preload world confirmed by its Signal data, not by arrival order (" + (reversed ? "unrelated world first" : "unrelated world last") + ")");
+        }
+
+        // 只有一个无关的改名环境（里面没有 Signal 数据）：不宣告就绪、不重连，状态说明原因
         using (var page = new FakeSignalPage())
         {
-            page.ReplayContexts = new List<JsonObject>
-            {
-                FakeSignalPage.Ctx(3, "Preload World", "isolated"),
-                FakeSignalPage.Ctx(5, "bt_sd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "isolated"),
-                FakeSignalPage.Ctx(1, "", "default"),
-            };
-            using var cdp = new CdpClient("127.0.0.1", page.Port);
+            page.ReplayContexts = new List<JsonObject> { FakeSignalPage.Ctx(4, "Some Other World", "isolated"), FakeSignalPage.Ctx(1, "", "default") };
+            using var cdp = new CdpClient("127.0.0.1", page.Port) { ProbeRetryMs = 100 };
+            int disconnects = 0, connectedEvents = 0;
+            cdp.Disconnected += () => Interlocked.Increment(ref disconnects);
+            cdp.Connected += _ => Interlocked.Increment(ref connectedEvents);
+            cdp.Start();
+            WaitFor(() => connectedEvents == 1, 5000);
+            Check(ProbeRounds(page, 3, 1), "cdp: unrelated-only world keeps being re-checked");
+            Check(cdp.IsolatedContextId == null && !cdp.IsConnected && cdp.ContextState == "unconfirmed:Some Other World" && disconnects == 0,
+                  "cdp: only an unrelated world -> not ready, diagnosable state, no reconnect loop (" + cdp.ContextState + ")");
+            bool timedOut = false;
+            try { cdp.WhenReady(300).Wait(); } catch { timedOut = true; }
+            Check(timedOut, "cdp: only an unrelated world -> evaluate waits instead of running in the wrong world");
+            // Signal 启动慢：数据后来才出现在这个环境里 -> 确认后就绪
+            lock (page.SignalData) page.SignalData.Add(4);
+            Check(WaitFor(() => cdp.IsolatedContextId == 4 && cdp.IsConnected && cdp.ContextState == "confirmed:Some Other World"), "cdp: renamed world confirmed once Signal's data appears");
+        }
+
+        // 两个改名环境都像 Signal：不猜，报 ambiguous
+        using (var page = new FakeSignalPage())
+        {
+            page.ReplayContexts = new List<JsonObject> { FakeSignalPage.Ctx(3, "Preload World", "isolated"), FakeSignalPage.Ctx(4, "Other Preload", "isolated"), FakeSignalPage.Ctx(1, "", "default") };
+            page.SignalData.Add(3); page.SignalData.Add(4);
+            using var cdp = new CdpClient("127.0.0.1", page.Port) { ProbeRetryMs = 100 };
+            cdp.Start();
+            Check(ProbeRounds(page, 3, 2), "cdp: ambiguous worlds keep being re-checked");
+            Check(cdp.IsolatedContextId == null && !cdp.IsConnected && cdp.ContextState.StartsWith("ambiguous:"), "cdp: two worlds both look like Signal -> not ready, ambiguous (" + cdp.ContextState + ")");
+            // 其中一个消失（页面清理）-> 剩下的那个确认后就绪
+            page.Destroyed(4).Wait();
+            Check(WaitFor(() => cdp.IsolatedContextId == 3 && cdp.IsConnected), "cdp: ambiguity resolved when one world goes away");
+        }
+
+        // 改名环境重载后不能误就绪：旧环境销毁，先来无关环境和 bt_sd，不就绪；新的 Signal 环境确认后才就绪
+        using (var page = new FakeSignalPage())
+        {
+            page.ReplayContexts = new List<JsonObject> { FakeSignalPage.Ctx(3, "Preload World", "isolated"), FakeSignalPage.Ctx(1, "", "default") };
+            page.SignalData.Add(3);
+            using var cdp = new CdpClient("127.0.0.1", page.Port) { ProbeRetryMs = 100 };
+            int lost = 0;
+            cdp.ContextLost += () => Interlocked.Increment(ref lost);
             cdp.Start();
             try { cdp.WhenReady(5000).Wait(); } catch { }
-            Check(cdp.IsolatedContextId == 3, "cdp: renamed preload world still found, bt_sd world skipped");
+            Check(cdp.IsolatedContextId == 3, "cdp: renamed world selected before reload");
+            page.Destroyed(3).Wait();
+            page.Created(FakeSignalPage.Ctx(7, "Some Other World", "isolated")).Wait();
+            page.Created(FakeSignalPage.Ctx(8, "bt_sd_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "isolated")).Wait();
+            Barrier(cdp);
+            Check(ProbeRounds(page, 2, 1), "cdp: after reload the remaining unknown world is re-checked");
+            Check(cdp.IsolatedContextId == null && !cdp.IsConnected && lost == 1 && cdp.ContextState == "unconfirmed:Some Other World",
+                  "cdp: after reload, unrelated / bt_sd worlds do not make the bridge ready (" + cdp.ContextState + ")");
+            lock (page.SignalData) page.SignalData.Add(9);
+            page.Created(FakeSignalPage.Ctx(9, "Preload World", "isolated")).Wait();
+            Check(WaitFor(() => cdp.IsolatedContextId == 9 && cdp.IsConnected), "cdp: after reload, the new Signal world is confirmed and used");
+            int evaluated = -1;
+            try { evaluated = (int)cdp.Evaluate("1").Result; } catch { }
+            Check(evaluated == 9, "cdp: evaluate after reload runs in the confirmed world");
         }
 
         // ---- 只有指挥舱自己的环境：宁可连不上，也不连错 ----
@@ -200,12 +291,17 @@ static class CdpTests
             page.ReplayContexts = new List<JsonObject>
             {
                 FakeSignalPage.Ctx(5, "bt_sd_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "isolated"),
+                FakeSignalPage.Ctx(6, "bt_patch", "isolated"),
                 FakeSignalPage.Ctx(1, "", "default"),
             };
             using var cdp = new CdpClient("127.0.0.1", page.Port);
+            int reconnecting = 0, connectedEvents = 0;
+            cdp.Reconnecting += _ => Interlocked.Increment(ref reconnecting);
+            cdp.Connected += _ => Interlocked.Increment(ref connectedEvents);
             cdp.Start();
-            Thread.Sleep(1200);
-            Check(cdp.IsolatedContextId == null && !cdp.IsConnected, "cdp: only cockpit worlds present -> not connected (no wrong world)");
+            // 等连接流程真的走完（判定失败、进入重连），不靠固定休眠
+            Check(WaitFor(() => reconnecting > 0, 5000) && connectedEvents == 0 && cdp.IsolatedContextId == null && !cdp.IsConnected && cdp.ContextState == "waiting",
+                  "cdp: only cockpit worlds present -> connection judged failed, never connected to a wrong world");
         }
         return fails;
     }

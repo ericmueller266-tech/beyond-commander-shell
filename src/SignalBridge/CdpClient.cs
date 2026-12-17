@@ -35,22 +35,39 @@ internal sealed class CdpClient : IDisposable
     long nextId;
     readonly ConcurrentDictionary<long, Pending> pending = new();
     int? isolatedContextId;
-    int isolatedRank;
     bool connected, closing;
 
     // Signal 的 Redux / ConversationController 在 Electron 预加载脚本的隔离环境里。
     // 同一页面上还可能有别人建的隔离环境：指挥舱内嵌桌面端时每接管一次就加一个 bt_sd_*，里面没有 Signal 的数据。
     // 原 cdp.js 来一个隔离环境就用一个，网页桥在这些环境出现之后重启就会连错、一直读不到消息。
-    // 2 = Electron 的预加载环境；1 = 其他隔离环境（Signal 改名时的退路）；0 = 不用（指挥舱自己的 bt_* 环境、非隔离环境）
+    // 2 = Electron 的预加载环境，直接用（同名多个时用最新的：页面重载）；
+    // 1 = 其他隔离环境（Signal 改名时的退路）：不按到达顺序选，先在里面确认有 Signal 的数据，恰好一个确认了才用；
+    // 0 = 永不使用：指挥舱自己建的环境（bt_patch、bt_sd_<32位>）和非隔离环境
     public const string ElectronWorld = "Electron Isolated Context";
+    static readonly Regex CommanderWorld = new(@"^(?:bt_patch|bt_sd_[0-9a-f]{32})$", RegexOptions.CultureInvariant);
     public static int ContextRank(JsonNode ctx)
     {
         if ((string)ctx?["auxData"]?["type"] != "isolated") return 0;
         string name = (string)ctx["name"] ?? "";
         if (name == ElectronWorld) return 2;
-        if (name.StartsWith("bt_", StringComparison.Ordinal)) return 0;
+        if (CommanderWorld.IsMatch(name)) return 0;
         return 1;
     }
+
+    // 确认一个改名的环境是不是 Signal 的：里面要能看到 Signal 的数据对象（只读，不改任何东西）
+    public const string SignalProbe = "(function(){try{return !!(window.reduxStore&&window.ConversationController)}catch(e){return false}})()";
+    public int ProbeRetryMs = 1000;
+
+    // 页面上还活着的候选环境（rank > 0）：id -> (名字, rank, 到达序号)
+    readonly Dictionary<int, (string Name, int Rank, long Seq)> candidates = new();
+    long ctxSeq;
+    long candidatesVersion;   // 候选每增删一次加 1：确认结果只在候选没变过时才算数
+    int probeGeneration;
+    bool probing;
+
+    // 选环境的诊断状态：waiting（还没有候选）、electron、confirmed:<名>、unconfirmed:<名,...>（候选里都没看到 Signal 数据）、ambiguous:<名,...>（不止一个像 Signal 的）
+    public string ContextState { get { lock (gate) return contextState; } }
+    string contextState = "waiting";
     Task connecting;
     System.Threading.Timer reconnectTimer;
     int reconnectAttempts;
@@ -205,6 +222,7 @@ internal sealed class CdpClient : IDisposable
         {
             if (closing || ws != socket || socket.State != WebSocketState.Open) return;
             connected = true;
+            candidates.Clear(); candidatesVersion++; isolatedContextId = null; probeGeneration++; probing = false; contextState = "waiting";
         }
         await Send("Runtime.enable");
         try { await Send("Page.enable"); } catch { }
@@ -216,7 +234,9 @@ internal sealed class CdpClient : IDisposable
         lock (gate)
         {
             if (closing || !connected) return;
-            if (isolatedContextId == null) throw new CdpException("Signal isolated context not available");
+            // 一个可用的隔离环境都没有：和原版一样算连接失败、按退避重连。
+            // 有改名的候选还在确认（ContextState 说明原因）：连接本身是好的，不重连，确认后再就绪
+            if (isolatedContextId == null && candidates.Count == 0) throw new CdpException("Signal isolated context not available");
             reconnectAttempts = 0;
         }
         Connected?.Invoke(page);
@@ -256,41 +276,31 @@ internal sealed class CdpClient : IDisposable
         {
             var ctx = m["params"]?["context"];
             int rank = ContextRank(ctx);
-            if (rank > 0)
+            if (rank > 0 && ctx["id"] is JsonValue idv0 && idv0.TryGetValue(out int id))
             {
-                int id = (int)ctx["id"];
-                bool changed = false;
-                lock (gate)
-                {
-                    // 同级的新环境顶替旧的（页面重载）；低一级的永远不顶替高一级的
-                    if (isolatedContextId == null || rank >= isolatedRank)
-                    {
-                        changed = isolatedContextId != id;
-                        isolatedContextId = id;
-                        isolatedRank = rank;
-                    }
-                }
-                if (changed) { ContextChanged?.Invoke(id); FlushReady(); }
+                lock (gate) { candidates[id] = ((string)ctx["name"] ?? "", rank, ++ctxSeq); candidatesVersion++; }
+                Reselect();
             }
             return;
         }
         if (method == "Runtime.executionContextDestroyed")
         {
             int destroyed = (int?)m["params"]?["executionContextId"] ?? -1;
-            bool lost = false;
-            lock (gate) if (isolatedContextId == destroyed) { lost = true; }
-            if (lost)
+            bool lost;
+            lock (gate)
             {
-                RejectContextCommands(destroyed);
-                lock (gate) isolatedContextId = null;
-                ContextLost?.Invoke();
+                if (candidates.Remove(destroyed)) candidatesVersion++;
+                lost = isolatedContextId == destroyed;
+                if (lost) isolatedContextId = null;
             }
+            if (lost) { RejectContextCommands(destroyed); ContextLost?.Invoke(); }
+            Reselect();
             return;
         }
         if (method == "Runtime.executionContextsCleared")
         {
+            lock (gate) { candidates.Clear(); candidatesVersion++; isolatedContextId = null; probeGeneration++; contextState = "waiting"; }
             RejectContextCommands(null);
-            lock (gate) isolatedContextId = null;
             ContextLost?.Invoke();
             return;
         }
@@ -300,6 +310,69 @@ internal sealed class CdpClient : IDisposable
             p.Timer.Dispose();
             if (m["error"] != null) p.Tcs.TrySetException(new CdpException("CDP error: " + m["error"].ToJsonString()));
             else p.Tcs.TrySetResult(m["result"]);
+        }
+    }
+
+    // 按当前活着的候选重新选，和到达顺序无关：
+    // 有 Electron 环境就用最新的那个；没有就到改名的候选里确认 Signal 数据，恰好一个确认了才用，否则不宣告就绪
+    void Reselect()
+    {
+        int? pick = null; bool startProbe = false;
+        lock (gate)
+        {
+            if (closing || !connected) return;
+            var electron = candidates.Where(c => c.Value.Rank == 2).OrderByDescending(c => c.Value.Seq).Select(c => (int?)c.Key).FirstOrDefault();
+            if (electron != null)
+            {
+                contextState = "electron";
+                if (isolatedContextId != electron) pick = electron;
+            }
+            else if (isolatedContextId != null && candidates.ContainsKey(isolatedContextId.Value))
+                return;   // 已确认的改名环境还在：后来的同级环境不顶替它
+            else if (candidates.Count == 0) { contextState = "waiting"; return; }
+            else if (!probing) { probing = true; startProbe = true; }
+            if (pick != null) isolatedContextId = pick;
+        }
+        if (pick != null) { ContextChanged?.Invoke(pick.Value); FlushReady(); }
+        if (startProbe) _ = Task.Run(ProbeUnknown);
+    }
+
+    async Task ProbeUnknown()
+    {
+        int gen; long version; List<(int Id, string Name)> list;
+        lock (gate) { gen = probeGeneration; version = candidatesVersion; list = candidates.Where(c => c.Value.Rank == 1).Select(c => (c.Key, c.Value.Name)).ToList(); }
+        var ok = new List<(int Id, string Name)>();
+        foreach (var c in list)
+        {
+            try
+            {
+                var r = await Send("Runtime.evaluate", new JsonObject { ["expression"] = SignalProbe, ["contextId"] = c.Id, ["returnByValue"] = true }, 3000);
+                if (r?["result"]?["value"] is JsonValue v && v.TryGetValue(out bool b) && b) ok.Add(c);
+            }
+            catch { }
+        }
+        int? pick = null; bool retry = false;
+        lock (gate)
+        {
+            probing = false;
+            if (closing || !connected || gen != probeGeneration) return;
+            if (candidates.Any(c => c.Value.Rank == 2) || (isolatedContextId != null && candidates.ContainsKey(isolatedContextId.Value))) return;
+            // 确认期间来了新环境或走了旧环境：这轮结果不算，马上按新的候选再确认一轮
+            if (version != candidatesVersion) { probing = true; _ = Task.Run(ProbeUnknown); return; }
+            string names = string.Join(",", (ok.Count > 1 ? ok : list.Where(c => candidates.ContainsKey(c.Id)).ToList()).Select(c => c.Name));
+            if (ok.Count == 1) { pick = ok[0].Id; isolatedContextId = pick; contextState = "confirmed:" + ok[0].Name; }
+            else
+            {
+                contextState = (ok.Count > 1 ? "ambiguous:" : "unconfirmed:") + names;
+                retry = candidates.Count > 0;   // Signal 可能还在启动：稍后再确认
+            }
+        }
+        if (pick != null) { ContextChanged?.Invoke(pick.Value); FlushReady(); }
+        if (retry)
+        {
+            await Task.Delay(ProbeRetryMs);
+            lock (gate) if (gen != probeGeneration) return;
+            Reselect();
         }
     }
 
@@ -323,6 +396,7 @@ internal sealed class CdpClient : IDisposable
             if (socket == null || socket != ws) return;   // 旧连接迟到的关闭：不管
             connected = false;
             isolatedContextId = null;
+            candidates.Clear(); candidatesVersion++; probeGeneration++; probing = false; contextState = "waiting";
             ws = null;
             reconnect = !closing;
         }
