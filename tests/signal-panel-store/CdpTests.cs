@@ -150,7 +150,7 @@ static class CdpTests
         public void Dispose() { try { tcp.Stop(); socket?.Abort(); } catch { } }
     }
 
-    public static int Run()
+    public static int Run(bool testListener=false)
     {
         int fails = 0;
         void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
@@ -397,6 +397,30 @@ static class CdpTests
                 ["id"] = "T", ["type"] = type, ["title"] = "Signal", ["url"] = url,
                 ["webSocketDebuggerUrl"] = ws ?? "ws://127.0.0.1:" + port + "/devtools/page/T",
             };
+            int live=0,attempts=0;
+            using(var dynamicPort=new CdpClient("127.0.0.1",9301,()=>live))
+            {
+                dynamicPort.FetchJson=(url,_)=>{
+                    Interlocked.Increment(ref attempts);
+                    return Task.FromResult(new JsonArray(Target("file:///signal/background.html")).ToJsonString());
+                };
+                try{dynamicPort.FindRendererTarget().GetAwaiter().GetResult();Check(false,"port missing");}
+                catch(CdpException){Check(attempts==0,"cdp: no fallback to account identity before port is ready");}
+                live=port;
+                var found=dynamicPort.FindRendererTarget().GetAwaiter().GetResult();
+                Check(found!=null && dynamicPort.Port==9301 && dynamicPort.HttpBase.EndsWith(":9555"),"cdp: account identity stable across port changes");
+                live=9556;
+                try{dynamicPort.FindRendererTarget().GetAwaiter().GetResult();Check(false,"stale port accepted");}
+                catch(CdpException){Check(true,"cdp: previous port rejected after restart");}
+                dynamicPort.FetchJson=(_,_)=>{Interlocked.Increment(ref attempts);return Task.FromResult("[]");};
+                int before=attempts;
+                dynamicPort.Start();
+                Check(SpinWait.SpinUntil(()=>Volatile.Read(ref attempts)>before,2000),"cdp: synchronous failed lookup");
+                Check(SpinWait.SpinUntil(()=>{
+                    dynamicPort.Reconnect(true);
+                    return Volatile.Read(ref attempts)>before+1;
+                },1500),"cdp: manual recovery starts a new lookup before scheduled retry");
+            }
             const string signalUrl = "file:///C:/Users/u/AppData/Local/Programs/signal-desktop/resources/app.asar/background.html";
             (bool found, string error, string fetched) Find(params JsonObject[] targets)
             {
@@ -451,11 +475,11 @@ static class CdpTests
             Check(WaitFor(() => reconnecting > 0, 5000) && connectedEvents == 0 && cdp.IsolatedContextId == null && !cdp.IsConnected && cdp.ContextState == "waiting",
                   "cdp: only cockpit worlds present -> connection judged failed, never connected to a wrong world");
         }
-        StatusRoundTrip(Check).GetAwaiter().GetResult();
+        StatusRoundTrip(Check,testListener).GetAwaiter().GetResult();
         return fails;
     }
 
-    static async Task StatusRoundTrip(Action<bool,string> check)
+    static async Task StatusRoundTrip(Action<bool,string> check,bool testListener)
     {
         using var page = new FakeSignalPage();
         page.ReplayContexts.Add(FakeSignalPage.Ctx(2,"Electron Isolated Context","isolated"));
@@ -468,6 +492,31 @@ static class CdpTests
         using var api = new BridgeLocalApi(port,bridge,Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")),
             null,"test",()=>new JsonObject());
         var host = "127.0.0.1:"+port;
+        var web=Directory.CreateTempSubdirectory("bridge-http-").FullName;
+        try
+        {
+            var publicDir=Directory.CreateDirectory(Path.Combine(web,"public")).FullName;
+            File.WriteAllText(Path.Combine(publicDir,"login.html"),"login");
+            File.WriteAllText(Path.Combine(publicDir,"index.html"),"chat");
+            File.WriteAllText(Path.Combine(web,"outside"),"not public");
+            await using var webHost=new BridgeHttp(api,web,port);
+            Task<HttpResponseMessage> Page(string path,string origin=null)=>webHost.Handle(IPAddress.Loopback,
+                "GET",path,key=>key switch{"Host"=>host,"Origin"=>origin,_=>null},Stream.Null,default);
+            using var login=await Page("/");
+            using var chat=await Page("/?chat=1");
+            check(await login.Content.ReadAsStringAsync()=="login" && await chat.Content.ReadAsStringAsync()=="chat" &&
+                chat.Headers.CacheControl.NoStore && chat.Headers.Contains("Clear-Site-Data"),"bridge: login and chat no stale assets");
+            using var cross=await Page("/index.html","https://example.org");
+            check((int)cross.StatusCode==403,"bridge: static cross origin denied");
+            foreach(var path in new[]{"/../outside","/%2e%2e/outside","/%2E%2E%5Coutside","/index.html:stream","//host"})
+            {
+                using var denied=await Page(path);
+                check((int)denied.StatusCode is 400 or 403,"bridge: static rejects "+path);
+            }
+            using var statusReply=await Page("/api/status");
+            check(statusReply.IsSuccessStatusCode && statusReply.Content.Headers.ContentType.MediaType=="application/json","bridge: HTTP dispatch status");
+        }
+        finally {Directory.Delete(web,true);}
         check(api.Allowed(IPAddress.Loopback.MapToIPv6(),host,null,null) &&
               !api.Allowed(IPAddress.Parse("192.0.2.1").MapToIPv6(),host,null,null), "bridge: mapped loopback only");
         check(!api.Allowed(IPAddress.Parse("192.0.2.1"),host,null,null) &&
@@ -538,5 +587,32 @@ static class CdpTests
               (string)status["status"]=="ready" && (int)status["cdpPort"]==page.Port &&
               (string)status["me"]?["id"]=="fixture" && (int)status["conversationCount"]==3,
               "bridge: loopback GET /api/status ready via fake Signal CDP");
+        if(testListener)
+        {
+            peer.Dispose();
+            tcp.Stop();
+            var dir=Directory.CreateTempSubdirectory("bridge-real-http-").FullName;
+            try{
+                Directory.CreateDirectory(Path.Combine(dir,"public"));
+                File.WriteAllText(Path.Combine(dir,"public","index.html"),"fixture");
+                await using var server=new BridgeHttp(api,dir,port);
+                server.Start();
+                using var client=new HttpClient(new HttpClientHandler{UseProxy=false}){BaseAddress=new Uri("http://"+host)};
+                using var served=await client.GetAsync("/?chat=1",ct);
+                check(await served.Content.ReadAsStringAsync(ct)=="fixture" && served.Headers.CacheControl?.NoStore==true,
+                    "bridge HTTP listener: chat page");
+                using var live=await client.GetAsync("/api/status",ct);
+                var liveStatus=JsonNode.Parse(await live.Content.ReadAsStringAsync(ct));
+                check((string)liveStatus["status"]=="ready" && (string)liveStatus["me"]?["id"]=="fixture",
+                    "bridge HTTP listener: ready via simulated Signal");
+                using var rejectedRequest=new HttpRequestMessage(HttpMethod.Post,"/api/reconnect");
+                rejectedRequest.Headers.Add("Origin","https://example.org");
+                using var forbidden=await client.SendAsync(rejectedRequest,ct);
+                check(forbidden.StatusCode==HttpStatusCode.Forbidden,"bridge HTTP listener: reject foreign origin");
+                using var subscription=await client.GetAsync("/api/events",HttpCompletionOption.ResponseHeadersRead,ct);
+                using var streamReader=new StreamReader(await subscription.Content.ReadAsStreamAsync(ct));
+                check(await streamReader.ReadLineAsync(ct)=="event: status","bridge HTTP listener: initial SSE status");
+            }finally{Directory.Delete(dir,true);}
+        }
     }
 }

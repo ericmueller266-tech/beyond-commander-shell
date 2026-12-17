@@ -18,6 +18,7 @@ internal sealed class BridgeLocalApi : IDisposable
     readonly BridgeTranslation translation = new();
     readonly BridgeSpeech speech;
     readonly BridgeGiphy gifs;
+    readonly BridgePreview previews=new();
     readonly BridgeLocalInfo info = new();
     readonly BridgeSendApi send;
     readonly SignalBridge bridge;
@@ -105,6 +106,8 @@ internal sealed class BridgeLocalApi : IDisposable
         else
         {
             if (method == "GET" && uri.AbsolutePath == "/api/events") return Protect(events.Response());
+            if (method == "GET" && uri.AbsolutePath == "/api/adult-gif/preview")
+                return Protect(await previews.Get(BridgeReadApi.Query(uri,"url"),range,token));
             try
             {
                 if (await followup.Handle(uri,method,false,profile,account,binding,body,token) is { } detail)
@@ -117,6 +120,7 @@ internal sealed class BridgeLocalApi : IDisposable
                 {
                     _ when uri.AbsolutePath == "/api/translation-models" => await BridgeModels.Handle(uri, method, token),
                     "POST" when uri.AbsolutePath == "/api/translate" => await translation.Post(body, token),
+                    "POST" when uri.AbsolutePath == "/api/translation-diagnostic" => await translation.Diagnose(body,token),
                     _ when uri.AbsolutePath == "/api/link-device" => await link.Handle(method, body, token),
                     "GET" when uri.AbsolutePath is "/api/weather" or "/api/local-info" =>
                         await info.Get(uri.AbsolutePath == "/api/local-info", BridgeReadApi.Query(uri, "city"), token),

@@ -35,8 +35,14 @@
     <Compile Include="../../src/SignalBridge/BridgeLocalInfo.cs" />
     <Compile Include="../../src/SignalBridge/BridgeModels.cs" />
     <Compile Include="../../src/SignalBridge/BridgeTranslation.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.Terms.cs" />
+    <EmbeddedResource Include="../../src/SignalBridge/BridgeIdioms.json" LogicalName="Beyond.Signal.Idioms" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.Diagnostic.cs" />
     <Compile Include="../../src/SignalBridge/BridgeSpeech.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeSpeech.Media.cs" />
     <Compile Include="../../src/SignalBridge/BridgeGiphy.cs" />
+    <Compile Include="../../src/SignalBridge/BridgePreview.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeHttp.cs" />
     <Compile Include="../../src/SignalBridge/BridgeReactions.cs" />
     <Compile Include="../../src/SignalBridge/BridgeSpeech.Install.cs" />
     <Compile Include="../../src/SignalBridge/BridgeSpeech.Jobs.cs" />

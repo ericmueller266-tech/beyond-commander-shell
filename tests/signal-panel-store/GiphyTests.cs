@@ -7,6 +7,8 @@ static partial class BridgeDiffTests
 {
     sealed class GifFixture : HttpMessageHandler
     {
+        public Uri redirect;
+        public string range;
         public int calls;
         public string payload;
         public HttpStatusCode status = HttpStatusCode.OK;
@@ -18,7 +20,10 @@ static partial class BridgeDiffTests
             url = request.RequestUri.AbsoluteUri;
             bool cdn = request.RequestUri.Host == "media.giphy.com";
             if (cdn) downloading?.Invoke();
-            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(cdn ? "GIF89a" : payload ?? "{}") });
+            range = request.Headers.Range?.ToString();
+            var response = new HttpResponseMessage(status) { Content = new StringContent(cdn ? "GIF89a" : payload ?? "{}") };
+            response.Headers.Location = redirect;
+            return Task.FromResult(response);
         }
     }
     static async Task GifChecks(string temp)
@@ -29,6 +34,24 @@ static partial class BridgeDiffTests
         var reader = new ReaderFixture(new JsonObject { ["data"] = new JsonObject { ["ok"] = true } });
         int records = 0;
         var api = new BridgeGiphy(work, reader, _ => records++, client, "");
+        var previews = new BridgePreview(client);
+        const string clip = "https://media.giphy.com/test.gif";
+        using (var denied = await previews.Get("https://giphy.com.invalid/preview", null, default))
+            Check((int)denied.StatusCode == 400 && fake.calls == 0, "preview: outside provider rejected");
+        fake.redirect = new Uri("https://example.org/");
+        fake.status = HttpStatusCode.Redirect;
+        using (var denied = await previews.Get(clip, null, default))
+            Check((int)denied.StatusCode == 400 && fake.calls == 1, "preview: redirect rechecked");
+        fake.status = HttpStatusCode.PartialContent;
+        fake.redirect = null;
+        using (var response = await previews.Get(clip, "bytes=8-", default))
+        {
+            var expected = response.Content.Headers.ContentType.MediaType == "image/gif" && fake.range == "bytes=8-2097159";
+            Check(expected && await response.Content.ReadAsStringAsync() == "GIF89a" &&
+                (long)previews.Diagnostics()["served"] == 1 && (long)previews.Diagnostics()["failed"] == 2, "preview: bounded streaming and diagnostics");
+        }
+        fake.calls = 0;
+        fake.status = HttpStatusCode.OK;
         async Task<BridgeReply> Call(string path, string input = null)
         {
             using var body = new MemoryStream(Encoding.UTF8.GetBytes(input ?? ""));

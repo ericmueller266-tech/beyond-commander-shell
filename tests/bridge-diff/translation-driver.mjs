@@ -4,6 +4,7 @@ import {pathToFileURL} from 'node:url';
 const [src,input,output] = process.argv.slice(2);
 const {translate} = await import(pathToFileURL(path.join(src,'src/translation-service.js')).href);
 const results = [];
+const {diagnoseChannel}=await import(pathToFileURL(path.join(src,'src/translation-diagnostics.js')).href);
 const server = fs.readFileSync(path.join(src,'src/server.js'),'utf8');
 const readStart = server.indexOf('function readBody(');
 const routeStart = server.indexOf("if (pathname === '/api/translate'");
@@ -29,6 +30,12 @@ for (const test of JSON.parse(fs.readFileSync(input,'utf8'))) {
     if (!response) throw Error('unexpected extra request');
     return new Response(response.raw,{status:response.status,headers:{'retry-after':'130'}});
   };
+  if(test.diagnostic){
+    const body=await diagnoseChannel(test.request,mock);
+    delete body.elapsedMs;
+    results.push({status:200,body,calls});
+    continue;
+  }
   try {
     const text = await translate(test.request,mock,{trail});
     results.push({status:200,body:trail.length?{text,trail}:{text},calls});

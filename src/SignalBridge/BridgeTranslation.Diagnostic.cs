@@ -1,0 +1,137 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using static BeyondShell.SignalBridge.JsCompat;
+
+namespace BeyondShell.SignalBridge;
+
+internal sealed partial class BridgeTranslation
+{
+    const string DiagnosticSystem = "Translate the user text into English. Output only the translation.";
+    static HttpRequestMessage DiagnosticRequest(string provider, JsonObject profile, out string wire, out bool responses, out Channel channel)
+    {
+        channel = null;
+        wire = provider;
+        responses = false;
+        if (provider == "google") return new(HttpMethod.Get, "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q=Hello");
+        bool custom = provider.StartsWith("custom:", StringComparison.OrdinalIgnoreCase) && Guid.TryParseExact(provider[7..], "D", out _);
+        if (!custom && provider != "deepl" && !Endpoints.ContainsKey(provider)) throw new Failure("请选择可检测的翻译通道");
+        string key = Field(profile, "key");
+        string model = JsTrim(Field(profile, "model"));
+        if (provider == "gemini" && model.StartsWith("models/", StringComparison.Ordinal)) model = model[7..];
+        if (provider != "deepl" && (model.Length is 0 or > 200 || model.Any(c => IsJsWhite(c) || c < 32 || c == 127) ||
+            provider == "gemini" && model.Contains("://"))) throw new Failure("模型 ID 须为 1–200 个字符，不能包含空格或接口网址");
+        string format = custom || provider == "openai" ? Field(profile, "apiFormat", "chat") : "chat";
+        if (custom && format is not ("chat" or "responses" or "anthropic" or "gemini")) throw new Failure("请选择有效的自定义接口协议");
+        if (!custom && format is not ("chat" or "responses")) throw new Failure("请选择有效的 OpenAI 接口类型");
+        if (!custom && JsTrim(key) == "") throw new Failure("请先填写此通道的密钥");
+        if (key.Length > 4096 || key.Any(char.IsControl)) throw new Failure("密钥格式无效");
+        if (provider == "deepl")
+        {
+            var url = key.EndsWith(":fx", StringComparison.Ordinal) ? "https://api-free.deepl.com/v2/translate" : "https://api.deepl.com/v2/translate";
+            var request = new HttpRequestMessage(HttpMethod.Post, url);
+            request.Headers.Add("Authorization", "DeepL-Auth-Key " + key);
+            request.Content = new StringContent("""{"text":["Hello"],"target_lang":"EN"}""", Encoding.UTF8, "application/json");
+            return request;
+        }
+        if (custom)
+        {
+            if (format == "gemini" && model.StartsWith("models/", StringComparison.Ordinal)) model = model[7..];
+            channel = CustomChannel(profile, format, model, key);
+            wire = format is "gemini" or "anthropic" ? format : "openai";
+        }
+        responses = format == "responses";
+        var extras = new JsonObject();
+        if (!custom && provider != "gemini") extras["stream"] = false;
+        if (provider == "anthropic") extras["max_tokens"] = 100;
+        return Request(wire, key, model, responses, DiagnosticSystem, "Hello", extras, channel);
+    }
+
+    static (string, string) DiagnosticError(int status, string wire, JsonNode data)
+    {
+        var error = (data as JsonObject)?["error"] as JsonObject;
+        string code = (error?["code"] ?? error?["type"])?.ToString() ?? "";
+        return status switch
+        {
+            401 => ("authentication", "密钥无效或认证方式不匹配"),
+            402 when wire == "venice" => ("quota", "Venice AI 额度不足，请检查服务商余额"),
+            403 => ("permission", "服务拒绝访问，请检查模型权限、地区或服务商限制"),
+            404 => ("not-found", "接口路径或模型不存在，请核对地址和模型 ID"),
+            429 when Regex.IsMatch(code, "insufficient_quota|billing|credit", RegexOptions.IgnoreCase) => ("quota", "服务商返回额度不足，请检查余额"),
+            429 => ("rate-or-quota", "服务商返回限流或额度不足，请检查服务商控制台"),
+            _ => ("service", "服务暂不可用，请稍后重试")
+        };
+    }
+
+    internal async Task<BridgeReply> Diagnose(Stream body, CancellationToken ct)
+    {
+        long start = Environment.TickCount64;
+        BridgeReply Result(string code, string message, int? status = null, string preview = null)
+        {
+            var result = new JsonObject
+            {
+                ["ok"] = code == "ready",
+                ["code"] = code,
+                ["message"] = message,
+                ["elapsedMs"] = code == "configuration" ? 0 : Environment.TickCount64 - start
+            };
+            if (status != null) result["status"] = status.Value;
+            if (preview != null) result["preview"] = preview[..Math.Min(120, preview.Length)];
+            return new(200, result);
+        }
+        HttpRequestMessage request;
+        string wire;
+        bool responses;
+        Channel channel;
+        try
+        {
+            if (await BridgeWriteApi.ReadBody(body, 32768, ct) is not JsonObject input ||
+                !IsString(input["provider"], out var provider) || input["profile"] is not JsonObject profile)
+                return Result("configuration", "通道参数无效");
+            request = DiagnosticRequest(provider, profile, out wire, out responses, out channel);
+        }
+        catch (Failure e) { return Result("configuration", e.Message); }
+        catch (FormatException) { return Result("configuration", "通道参数无效"); }
+        catch (BridgeHttpException e) { return new(e.StatusCode, new JsonObject { ["error"] = e.StatusCode == 413 ? "body-too-large" : "invalid-body", ["message"] = e.Message }); }
+        using (request)
+        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
+        {
+            timeout.CancelAfter(15000);
+            try
+            {
+                using var response = await (transport ?? (channel == null ? Remote : Custom)).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                var raw = await Read(response.Content, 131072, timeout.Token);
+                int status = (int)response.StatusCode;
+                JsonNode data = null;
+                try { data = JsonNode.Parse(raw); } catch (JsonException) { }
+                if (!response.IsSuccessStatusCode)
+                {
+                    var (code, message) = DiagnosticError(status, wire, data);
+                    return Result(code, message, status);
+                }
+                string preview = "";
+                try
+                {
+                    preview = JsTrim(wire switch
+                    {
+                        "google" => string.Concat(data[0].AsArray().Select(row => (string)row[0])),
+                        "deepl" => (string)data["translations"][0]["text"] ?? "",
+                        "gemini" when channel == null => string.Join("\n", data["candidates"][0]["content"]["parts"].AsArray()
+                            .Where(part => !Truthy(part["thought"])).Select(part => (string)part["text"] ?? "")),
+                        _ => Extract(data as JsonObject, wire, responses, channel != null)
+                    });
+                }
+                catch (Exception e) when (e is InvalidOperationException or ArgumentOutOfRangeException or NullReferenceException or Failure) { }
+                return preview.Length == 0 ? Result("invalid-output", "服务可访问，但返回格式或内容不符合所选协议", status)
+                    : Result("ready", "连接成功，模型已返回有效内容", status, preview);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Result("timeout", "连接检测超时，请检查网络或接口"); }
+            catch (Exception e) when (e is Failure or HttpRequestException or IOException)
+            {
+                ct.ThrowIfCancellationRequested();
+                return Result("network", "连接失败，请检查服务地址、证书和网络");
+            }
+        }
+    }
+}

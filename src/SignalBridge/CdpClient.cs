@@ -29,6 +29,9 @@ internal sealed class CdpClient : IDisposable
     readonly string[] hostCandidates;
     public string Host { get; private set; }
     public int Port { get; }
+    // The account keeps its original storage identity even when Desktop restarts on another port.
+    readonly Func<int> currentPort;
+    internal int LivePort => currentPort?.Invoke() ?? Port;
 
     readonly object gate = new();
     ClientWebSocket ws;
@@ -109,15 +112,16 @@ internal sealed class CdpClient : IDisposable
         Uri.TryCreate(url, UriKind.Absolute, out var u) && u.IsFile && u.IsLoopback && u.AbsolutePath.EndsWith("/background.html", StringComparison.Ordinal);
 
     // 调试 WebSocket 也必须在本机、同一个端口上
-    bool IsOwnDebuggerUrl(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "ws" && IsLoopbackHost(u.Host) && u.Port == Port && u.AbsolutePath.StartsWith("/devtools/page/", StringComparison.Ordinal);
+    static bool IsOwnDebuggerUrl(string url,int expected) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "ws" && IsLoopbackHost(u.Host) && u.Port == expected && u.AbsolutePath.StartsWith("/devtools/page/", StringComparison.Ordinal);
 
-    public CdpClient(string host = null, int port = 0)
+    public CdpClient(string host = null, int port = 0,Func<int> currentPort=null)
     {
         if (!string.IsNullOrEmpty(host) && !IsLoopbackHost(host)) throw new ArgumentException("CDP host must be this machine (loopback): " + host, nameof(host));
         hostCandidates = !string.IsNullOrEmpty(host) ? new[] { host } : new[] { "127.0.0.1", "::1" };
         Host = hostCandidates[0];
         Port = port > 0 ? port : 9222;
+        this.currentPort=currentPort;
         FetchJson = async (url, ct) =>
         {
             using var res = await Http.GetAsync(url, ct);
@@ -131,13 +135,13 @@ internal sealed class CdpClient : IDisposable
     // 最近一次接收循环异常结束的原因（诊断用）
     public Exception LastReceiveError { get; private set; }
     public int ReconnectAttempts { get { lock (gate) return reconnectAttempts; } }
-    public string HttpBase => BaseFor(Host);
+    public string HttpBase => BaseFor(Host,LivePort);
 
-    string BaseFor(string host)
+    static string BaseFor(string host,int port)
     {
         string bare = Regex.Replace(host, @"^\[|\]$", "");
         string h = bare.Contains(':') ? "[" + bare + "]" : bare;
-        return "http://" + h + ":" + Port;
+        return "http://" + h + ":" + port;
     }
 
     // 开始连接；最多自动重连 6 次
@@ -177,22 +181,26 @@ internal sealed class CdpClient : IDisposable
         }
         OnClose(old);
         try { old?.Abort(); } catch { }
+        if (old==null && resetBudget)
+            _ = ConnectAsync().ContinueWith(t => { if(t.IsFaulted) ScheduleReconnect(t.Exception.GetBaseException()); },TaskScheduler.Default);
     }
 
     internal async Task<JsonNode> FindRendererTarget()
     {
+        int expected=LivePort;
+        if(expected is <1024 or >65535)throw new CdpException("Signal local port not available");
         var errors = new List<string>();
         foreach (string host in hostCandidates)
         {
             try
             {
                 using var cts = new CancellationTokenSource(ProbeTimeoutMs);
-                string text = await FetchJson(BaseFor(host) + "/json", cts.Token);
+                string text = await FetchJson(BaseFor(host,expected) + "/json", cts.Token);
                 var targets = JsonNode.Parse(text) as JsonArray ?? new JsonArray();
                 var pages = targets.Where(t => (string)t?["type"] == "page" && IsSignalBackgroundUrl((string)t?["url"])).ToList();
                 if (pages.Count > 1) throw new CdpException(pages.Count + " background.html pages (not guessing which one is Signal)");
                 if (pages.Count == 0) throw new CdpException("no background.html among " + targets.Count + " target(s)");
-                if (!IsOwnDebuggerUrl((string)pages[0]["webSocketDebuggerUrl"])) throw new CdpException("background.html debugger address is not on this machine's port " + Port);
+                if (LivePort!=expected || !IsOwnDebuggerUrl((string)pages[0]["webSocketDebuggerUrl"],expected)) throw new CdpException("background.html debugger address is not on this machine's port " + expected);
                 Host = host;
                 return pages[0];
             }
@@ -214,6 +222,9 @@ internal sealed class CdpClient : IDisposable
 
     async Task ConnectGuarded()
     {
+        // Publish the shared task before even a synchronous lookup failure can clear it.
+        await Task.Yield();
+        lock(gate)if(closing){connecting=null;return;}
         try { await ConnectOnce(); }
         catch
         {
@@ -231,7 +242,16 @@ internal sealed class CdpClient : IDisposable
         lock (gate) if (closing) return;
         var socket = new ClientWebSocket();
         socket.Options.KeepAliveInterval = TimeSpan.Zero;
-        lock (gate) ws = socket;
+        lock (gate)
+        {
+            if(closing || !IsOwnDebuggerUrl((string)page["webSocketDebuggerUrl"],LivePort))
+            {
+                socket.Dispose();
+                if(closing)return;
+                throw new CdpException("Signal local port changed");
+            }
+            ws = socket;
+        }
         using (var cts = new CancellationTokenSource(8000))
         {
             try { await socket.ConnectAsync(new Uri((string)page["webSocketDebuggerUrl"]), cts.Token); }
@@ -460,12 +480,20 @@ internal sealed class CdpClient : IDisposable
         int delay;
         lock (gate)
         {
-            if (closing || reconnectTimer != null) return;
+            if (closing || connected || reconnectTimer != null) return;
             if (reconnectAttempts >= 6) { _ = Task.Run(() => RecoveryExhausted?.Invoke()); return; }
             delay = (int)Math.Min(2000 * Math.Pow(2, reconnectAttempts), 30000);
-            reconnectTimer = new System.Threading.Timer(_ =>
+            System.Threading.Timer scheduled=null;
+            reconnectTimer = scheduled = new System.Threading.Timer(_ =>
             {
-                lock (gate) { reconnectTimer?.Dispose(); reconnectTimer = null; reconnectAttempts++; }
+                lock (gate)
+                {
+                    if (scheduled!=reconnectTimer) return;
+                    scheduled.Dispose();
+                    reconnectTimer=null;
+                    if (closing || connected) return;
+                    reconnectAttempts++;
+                }
                 _ = ConnectAsync().ContinueWith(t => { if (t.IsFaulted) ScheduleReconnect(t.Exception.GetBaseException()); }, TaskScheduler.Default);
             }, null, delay, Timeout.Infinite);
         }

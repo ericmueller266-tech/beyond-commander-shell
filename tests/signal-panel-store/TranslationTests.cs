@@ -70,6 +70,12 @@ static partial class BridgeDiffTests
         Add("hymt","你好","en",Hy("<think>...</think>Hello"));
         Add("hymt","Hello","es",Response("context exceeded",400),Hy("Ho","length"),Hy("Hola"));
         Add("hymt","Hello","zh-CN",Hy("你好"));
+        Add("hymt","brb","zh-CN",Hy("马上回来"));
+        Add("hymt","一言为定","en",Hy("It's a deal."));
+        Add("hymt","Please send $45 today","es",Hy("Hoy"),Hy("Hoy $45"));
+        Add("hymt","Call 1234","es",Hy("Llame"),Hy("Otra"));
+        Add("hymt","Call 1234","es",Hy("Llame"),Response("offline",500));
+        Add("hymt","open https://example.org","es",Hy("Abrir"),Hy("Abrir https://example.org"));
         Add("hymt","Hello","es",Hy(new string('a',120),"length"));
         Add("hymt","Hello","es",Hy("[Source Text] Hello"),Hy("[Source Text] Hello"));
         Add("hymt","Hello","es",Hy("[Source Text] Hello"),Hy("Hola"));
@@ -166,6 +172,31 @@ static partial class BridgeDiffTests
             var result=await translation.Post(input,default);
             Check(result.Status==400 && Same(new JsonObject{["status"]=result.Status,["body"]=result.Body},nodeErrors[i]),
                 "translation: Node route invalid/oversize "+i);
+        }
+        var diagnostics=new JsonArray();
+        foreach(var test in cases.OfType<JsonObject>().Where(t=>t["responses"].AsArray().Count>0)
+            .GroupBy(t=>(t["request"]["provider"].ToString(),t["request"]["apiFormat"]?.ToString())).Select(g=>g.First()))
+        {
+            var req=test["request"].DeepClone().AsObject();
+            var channel=req["provider"].ToString();
+            req.Remove("provider");
+            diagnostics.Add(new JsonObject{["diagnostic"]=true,["request"]=new JsonObject{["provider"]=channel,["profile"]=req},
+                ["responses"]=test["responses"].DeepClone()});
+        }
+        foreach(int status in new[]{401,402,403,404,429,500,200})
+            diagnostics.Add(new JsonObject{["diagnostic"]=true,
+                ["request"]=JsonNode.Parse("""{"provider":"venice","profile":{"key":"demo","model":"test"}}"""),
+                ["responses"]=new JsonArray(Response("""{"error":{"code":"insufficient_quota"}}""",status))});
+        var baseline=RunNode(node,Path.Combine(Path.GetDirectoryName(driver),"translation-driver.mjs"),src,diagnostics,temp,temp);
+        for(int i=0;i<diagnostics.Count;i++){
+            mock.Calls=new();
+            mock.Responses=diagnostics[i]["responses"].AsArray();
+            using var input=new MemoryStream(Encoding.UTF8.GetBytes(diagnostics[i]["request"].ToJsonString()));
+            var result=await translation.Diagnose(input,default);
+            result.Body.AsObject().Remove("elapsedMs");
+            var actual=new JsonObject{["status"]=result.Status,["body"]=result.Body,["calls"]=mock.Calls};
+            Check(Same(actual,baseline[i]),"channel diagnostic: "+i+" "+diagnostics[i]["request"]["provider"]);
+            if(!Same(actual,baseline[i]))Console.WriteLine($"synthetic expected {Short(baseline[i])} actual {Short(actual)}");
         }
         mock.Block=true;
         using var cancel=new CancellationTokenSource();

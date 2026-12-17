@@ -92,6 +92,20 @@ static partial class BridgeDiffTests
         await Call("POST");
         await Wait();
         Check((string)(await Call("GET")).Body["state"] == "done", "speech restart after cancellation");
+        foreach (var (clip, gif, code) in new[]{
+            ("""{"start":1,"end":1.1}""",false,"bad-clip"),
+            ("""{"start":0,"end":15.02}""",true,"clip-too-long"),
+            ("""{"start":0,"end":61}""",false,"clip-too-long"),
+            ("""{"start":"12.25","end":"27.25"}""",true,"ok")})
+        {
+            string actual = "ok";
+            try { BridgeSpeech.Clip(JsonNode.Parse(clip), gif); }
+            catch (BridgeSpeech.MediaError error) { actual = error.Code; }
+            Check(actual == code, "media: clip " + clip);
+        }
+        var still = new JsonObject { ["contentType"] = "image/gif", ["base64"] = "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" };
+        try { await speech.FormatMedia(still, "gif", null, default); Check(false, "media accepted single frame"); }
+        catch (BridgeSpeech.MediaError e) { Check(e.Code == "not-animated", "media: reject single frame"); }
         Directory.Move(current, current + ".previous");
         Check((bool)(await Call("GET", status)).Body["ready"], "speech previous runtime fallback");
         File.WriteAllText(Path.Combine(current + ".previous", "ready.json"), """{"whisper":"../whisper-cli.exe"}""");

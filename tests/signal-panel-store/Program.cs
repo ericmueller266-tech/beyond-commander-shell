@@ -189,7 +189,7 @@ try
     fails += BackgroundTests.Run();
 
     // 21b. 网页桥 CDP 客户端：在假 Signal 调试端口上选对隔离环境（指挥舱内嵌后网页桥重启）
-    fails += CdpTests.Run();
+    fails += CdpTests.Run(testListener:true);
 
     // 22. 原来由 node.exe 跑的小程序改 C# 后，和原 JS 逐字节对照（需要安装包里的 Signal-web 目录）
     if (args.Length > 0 && File.Exists(args[0])) fails += DataTests.Run(Path.GetDirectoryName(Path.GetFullPath(args[0])));

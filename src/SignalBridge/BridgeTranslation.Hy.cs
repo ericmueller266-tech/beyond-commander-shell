@@ -36,10 +36,15 @@ internal sealed partial class BridgeTranslation
         return string.Join("\n",lines);
     }
 
-    static string HyPrompt(string text,string to,string background)
+    static string HyPrompt(string text,string to,string background,List<(string word,string target)> refs)
     {
         bool zh = to == "zh-CN" || Chinese(text);
         string target = (zh ? ChineseNames : EnglishNames)[Array.IndexOf(Languages,to)];
+        if(refs.Count>0){
+            string pairs=string.Join("\n",refs.Select(pair=>pair.word+(zh?" 翻译成 ":" translates to ")+pair.target));
+            return zh ? $"参考下面的翻译：\n{pairs}\n\n将以下文本翻译为{target}，注意只需要输出翻译后的结果，不要额外解释：\n{text}"
+                : $"Reference the following translations:\n{pairs}\n\nTranslate the following text into {target}. Note that you must ONLY output the translated result without any additional explanation:\n{text}";
+        }
         if (background.Length > 0)
             return zh ? $"【背景信息】\n{background}\n\n请结合背景信息将以下文本翻译为{target}。\n\n【待翻译文本】\n{text}"
                 : $"[Background Information]\n{background}\n\nPlease translate the following text into {target}, taking the provided background information into consideration.\n\n[Source Text]\n{text}";
@@ -88,7 +93,11 @@ internal sealed partial class BridgeTranslation
         {
             var remaining = skipUntil - Environment.TickCount64;
             if (remaining > 0) throw new HyFailure($"{skipReason}，这次先跳过（{(remaining+999)/1000} 秒后再试）");
-            string background = Background(context);
+            var refs=Idioms.References(text,to);
+            var expected=Tokens(text);
+            string background = refs.Count==0?Background(context):"";
+            string first=null;
+            int lost=0;
             bool longer = false;
             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
             attempt.CancelAfter(timeout);
@@ -98,7 +107,7 @@ internal sealed partial class BridgeTranslation
                 if(number>2)throw new HyFailure("本次翻译未完成，请重试");
                 var body = new JsonObject {
                     ["model"]="Hy-MT2-1.8B", ["stream"]=false,
-                    ["messages"]=new JsonArray(new JsonObject { ["role"]="user", ["content"]=HyPrompt(text,to,background) }),
+                    ["messages"]=new JsonArray(new JsonObject { ["role"]="user", ["content"]=HyPrompt(text,to,background,refs) }),
                     ["temperature"]=0.7, ["top_p"]=0.6, ["top_k"]=20, ["repeat_penalty"]=1.05,
                     ["max_tokens"]=Math.Clamp(text.Length * (longer ? 12 : 5),longer ? 512 : 256,4096)
                 };
@@ -108,6 +117,7 @@ internal sealed partial class BridgeTranslation
                 using var response = await (transport ?? Loopback).SendAsync(request,HttpCompletionOption.ResponseHeadersRead,attempt.Token);
                 int status = (int)response.StatusCode;
                 string raw = await Read(response.Content, 1<<20, attempt.Token);
+                if(first!=null && !response.IsSuccessStatusCode)return first;
                 if (status is 400 or 500 && background.Length > 0 &&
                     Regex.IsMatch(raw,"context|n_ctx|exceed|kv cache|too long",RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
                 {
@@ -116,22 +126,34 @@ internal sealed partial class BridgeTranslation
                 }
                 if (status == 503) throw Pause(8,"混元模型刚才还在加载","模型还在加载（503）：指挥舱刚启动时要等几秒到几十秒");
                 if (!response.IsSuccessStatusCode) throw Pause(10,$"混元模型服务刚才报错（{status}）",$"模型服务报错（{status}）");
-                var result = JsonNode.Parse(raw) as JsonObject;
+                JsonObject result;
+                try {result=JsonNode.Parse(raw) as JsonObject;}
+                catch(JsonException) when(first!=null){return first;}
                 var choice = (result?["choices"] as JsonArray)?.FirstOrDefault() as JsonObject;
                 string output = StripThinking((choice?["message"] as JsonObject)?["content"]?.ToString() ?? "");
                 if (choice?["finish_reason"]?.ToString() == "length")
                 {
+                    if(first!=null)return first;
                     if (Repeated(output)) throw new HyFailure("模型一直在重复同一段话，没翻完");
                     if (!longer && number<2) { longer = true; continue; }
                     if (output.Length != 0) throw new HyFailure("译文太长被截断，没翻完");
                 }
-                if (output.Length == 0) throw new HyFailure("模型没给出译文");
+                if (output.Length == 0) return first??throw new HyFailure("模型没给出译文");
                 bool echo=PromptEcho(output,text);
-                if(echo && background.Length>0 && number<2){ background="";continue; }
+                if(echo && (background.Length>0 || refs.Count>0) && number<2){ background="";refs.Clear();continue; }
                 if (to is not ("zh-CN" or "ja") && Regex.IsMatch(output,"[㐀-䶿一-鿿]"))
-                    throw new HyFailure("模型没翻成目标语言（译文里还有中文）");
+                    return first??throw new HyFailure("模型没翻成目标语言（译文里还有中文）");
                 if (echo)
-                    throw new HyFailure("模型把提示词也输出了");
+                    return first??throw new HyFailure("模型把提示词也输出了");
+                var missing=Missing(expected,output);
+                if(first!=null)return missing.Count<lost?output:first;
+                if(missing.Count>0 && number<2){
+                    first=output;
+                    lost=missing.Count;
+                    refs.InsertRange(0,missing.Take(8).Select(x=>(x,x)));
+                    background="";
+                    continue;
+                }
                 return output;
             }
         }
