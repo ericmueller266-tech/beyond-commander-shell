@@ -327,7 +327,15 @@ internal static class StorageMigration
                 copy["dataDir"] = Path.Combine(newData, Path.GetRelativePath(sourceData, PanelPaths.Full((string)a["dataDir"])));
                 moved.Add(copy);
             }
-            PanelPaths.AtomicWrite(Path.Combine(newRoot, "accounts.json"), moved.ToJsonString(PanelPaths.Indented));
+            // 主文件和完好副本用同一份新路径的账号列表写，并读回核对。旧 JS 只改写主文件、原样搬走旧副本，
+            // 旧副本里的路径还指向旧目录，面板会拒绝用它恢复；这里是有意和旧 JS 不同的地方
+            string movedText = moved.ToJsonString(PanelPaths.Indented);
+            string newConfig = Path.Combine(newRoot, "accounts.json");
+            PanelPaths.AtomicWrite(newConfig + ".last-good", movedText);
+            PanelPaths.AtomicWrite(newConfig, movedText);
+            foreach (string written in new[] { newConfig, newConfig + ".last-good" })
+                if (PanelPaths.ReadJson(written) is not JsonArray back || !JsonNode.DeepEquals(back, moved))
+                    throw new PanelStoreException("新位置的账户配置写入校验未通过，原位置继续保留");
             PanelPaths.AtomicWrite(Path.Combine(newRoot, "runtime.json"), "[]");
             byte[] pointerNow = File.Exists(locator) ? File.ReadAllBytes(locator) : null;
             if (pointerBefore != null ? pointerNow == null || !pointerNow.AsSpan().SequenceEqual(pointerBefore) : pointerNow != null)

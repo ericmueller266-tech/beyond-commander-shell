@@ -149,6 +149,16 @@ internal sealed class AccountRunner
         return false;
     }
 
+    // 带账号标记、且属于本面板目录的网页桥：node 版要求命令行里是本面板的 server.js；
+    // C# 版（--signal-bridge）要求命令行里带本面板的网页桥目录
+    public static bool IsOwnTaggedBridge(string image, string cmd, Regex tag, string server, string work)
+    {
+        cmd ??= "";
+        if (!tag.IsMatch(cmd) || !IsBridgeCommand(image, cmd)) return false;
+        if (string.Equals(image, "node.exe", StringComparison.OrdinalIgnoreCase)) return cmd.Contains(server, StringComparison.OrdinalIgnoreCase);
+        return cmd.Contains(work, StringComparison.OrdinalIgnoreCase);
+    }
+
     // 只停这个面板启动的那个网页桥：进程名、命令行、启动时间都对上才停（PID 可能已经被别的程序重用）
     public void StopBridgeProcess(JsonObject row)
     {
@@ -183,16 +193,18 @@ internal sealed class AccountRunner
     // 停一个账号：网页桥 + 这个账号目录上的所有 Signal 进程，再清掉运行记录
     public void StopOne(string name, bool cancelQueued = true)
     {
-        if (cancelQueued) Queue?.Cancel(name);
+        if (cancelQueued && Queue != null && !Queue.Cancel(name))
+            throw new PanelStoreException(name + " 的上一次启动还在收尾，请几秒后再试。");
         var account = FindAccount(name);
         foreach (var row in store.GetRuntime().OfType<JsonObject>().Where(r => string.Equals(S(r["name"]), name, StringComparison.OrdinalIgnoreCase)).ToList())
             StopBridgeProcess(row);
         // 启动到一半被取消时，网页桥可能已经起来但还没记下 PID：按命令行里的账号标记找
         string server = Path.Combine(store.Work, @"src\server.js");
         var tag = new Regex(@"(?:^|\s)--signal-panel-account=" + Regex.Escape(name) + @"(?=\s|$)", RegexOptions.IgnoreCase);
+        // 只认本面板目录下的网页桥：别处（另一套面板、测试、旧安装目录）同名账号的网页桥绝不能停
         foreach (string image in BridgeImages)
             foreach (var r in SignalProcessMatch.List(image))
-                if (tag.IsMatch(r.CommandLine) && (r.CommandLine.Contains(server) || IsBridgeCommand(image, r.CommandLine))) StopPidQuiet((int)r.Pid);
+                if (IsOwnTaggedBridge(image, r.CommandLine, tag, server, store.Work)) StopPidQuiet((int)r.Pid);
         string dataDir = account == null ? "" : S(account["dataDir"]);
         if (dataDir != "")
             foreach (var r in SignalProcessMatch.List("Signal.exe"))
@@ -263,6 +275,9 @@ internal sealed class AccountRunner
         return p.Id;
     }
 
+    // 测试钩子：(账号, 阶段)。正式运行为 null
+    public Action<string, string> StartProbe;
+
     public async Task StartOne(JsonObject account, CancellationToken ct = default)
     {
         string name = S(account["name"]), dataDir = S(account["dataDir"]);
@@ -279,14 +294,18 @@ internal sealed class AccountRunner
         if (current == "ready" || current == "linking") return;
 
         bool nativeRunning = SignalRunningOn(dataDir);
+        StartProbe?.Invoke(name, "detected");   // 测试用：模拟同步检测卡住、不理会取消
         int signalPid = 0;
         bool startedSignal = false;
         Process proc = null;
         try
         {
+            // 每个有副作用的步骤前都核对取消标记：被取消的旧任务不能再起进程、改运行记录
+            ct.ThrowIfCancellationRequested();
             if (nativeRunning)
             {
                 signalPid = await WaitExistingSignal(account, signal, ct);
+                ct.ThrowIfCancellationRequested();
                 foreach (var row in store.GetRuntime().OfType<JsonObject>().Where(r => string.Equals(S(r["name"]), name, StringComparison.OrdinalIgnoreCase)).ToList())
                     StopBridgeProcess(row);
                 if (PanelNet.ListenerPids(webPort).Count > 0) throw new PanelStoreException("网页端口 " + webPort + " 已被占用，请先关闭该账号再启动。");
@@ -296,6 +315,7 @@ internal sealed class AccountRunner
                 StopOne(name, cancelQueued: false);
                 if (webPort < 1 || webPort > 65535) throw new PanelStoreException("无效端口: " + webPort);
                 if (PanelNet.ListenerPids(webPort).Count > 0) throw new PanelStoreException("端口 " + webPort + " 已被占用。请关闭占用它的程序后重试。");
+                ct.ThrowIfCancellationRequested();
                 signalPid = StartOfficialClient(account, signal);
                 startedSignal = true;
                 var deadline = DateTime.UtcNow.AddSeconds(SignalReadySeconds);
@@ -327,10 +347,12 @@ internal sealed class AccountRunner
             psi.Environment["PORT"] = webPort.ToString();
             string giphy = GetGiphyKey();
             if (giphy != "") psi.Environment["GIPHY_API_KEY"] = giphy;
+            StartProbe?.Invoke(name, "before-bridge");
             ct.ThrowIfCancellationRequested();
             proc = Process.Start(psi);
             long started = StartTicks(proc.Id);
             if (started == 0) throw new PanelStoreException(name + " 的网页端一启动就退出了（可能是端口被别的程序占用）。请点关闭按钮后再启动一次；还不行请把 panel.log 发给客服。");
+            ct.ThrowIfCancellationRequested();
             store.UpdateRuntime(name, new JsonObject { ["name"] = name, ["signalPid"] = signalPid, ["bridgePid"] = proc.Id, ["bridgeStartedUtc"] = started.ToString() });
             var webDeadline = DateTime.UtcNow.AddSeconds(BridgeReadySeconds);
             bool webUp = false;
@@ -515,7 +537,19 @@ internal sealed class StartQueue
         }
     }
 
-    public bool Busy { get { lock (gate) return current != null || waiting.Count > 0; } }
+    // 已取消、但还没真正结束的启动任务：结束前一直算忙，也不开始下一个
+    readonly List<(string name, Task task, CancellationTokenSource cts)> cancelling = new();
+    public static int CancelWaitMs = 5000;
+
+    public bool Busy { get { lock (gate) { Reap(); return current != null || waiting.Count > 0 || cancelling.Count > 0; } } }
+
+    public bool IsCancelling(string name) { lock (gate) { Reap(); return cancelling.Any(c => string.Equals(c.name, name, StringComparison.OrdinalIgnoreCase)); } }
+
+    void Reap()
+    {
+        for (int i = cancelling.Count - 1; i >= 0; i--)
+            if (cancelling[i].task.IsCompleted) { cancelling[i].cts.Dispose(); cancelling.RemoveAt(i); }
+    }
 
     public void Enqueue(string name)
     {
@@ -526,27 +560,34 @@ internal sealed class StartQueue
         }
     }
 
-    public void Cancel(string name)
+    // 取消一个账号的排队/启动。旧任务在期限内真正结束才返回 true；
+    // 超时返回 false，旧任务留在“取消中”，调用方要报忙碌，不能接着停止/删除/重启
+    public bool Cancel(string name)
     {
-        Task task = null;
+        var tasks = new List<Task>();
         lock (gate)
         {
-            waiting.RemoveAll(n => n == name);
-            if (current?.name == name)
+            waiting.RemoveAll(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+            if (current != null && string.Equals(current.Value.name, name, StringComparison.OrdinalIgnoreCase))
             {
                 current.Value.cts.Cancel();
-                task = current.Value.task;
+                cancelling.Add(current.Value);
                 current = null;
             }
+            Reap();
+            tasks.AddRange(cancelling.Where(c => string.Equals(c.name, name, StringComparison.OrdinalIgnoreCase)).Select(c => c.task));
         }
+        if (tasks.Count == 0) return true;
         // 等它把自己启动的进程收拾掉（取消后各处的等待都会马上结束）
-        try { task?.Wait(5000); } catch { }
+        try { Task.WaitAll(tasks.ToArray(), CancelWaitMs); } catch { }
+        lock (gate) { Reap(); return !cancelling.Any(c => string.Equals(c.name, name, StringComparison.OrdinalIgnoreCase)); }
     }
 
     public void Pump()
     {
         lock (gate)
         {
+            Reap();
             if (current != null)
             {
                 var (name, task, cts) = current.Value;
@@ -557,7 +598,8 @@ internal sealed class StartQueue
                 cts.Dispose();
                 current = null;
             }
-            if (waiting.Count == 0) return;
+            // 被取消的旧任务还没收尾时不开始新的，免得两轮操作重叠
+            if (waiting.Count == 0 || cancelling.Count > 0) return;
             string next = waiting[0];
             waiting.RemoveAt(0);
             if (!Regex.IsMatch(next, "^Account[0-9]+$", RegexOptions.IgnoreCase))

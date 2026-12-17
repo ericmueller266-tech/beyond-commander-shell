@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
@@ -78,6 +78,31 @@ static class AccountTests
             Thread.Sleep(300);
             Check(!SignalOn("Account2") && Row("Account2") == null && PanelNet.ListenerPids(web2).Count == 0, "stop: Signal and bridge gone, runtime row removed, port free");
 
+            // 别处（另一套面板目录）同名账号的网页桥：带同样的账号标记，但不是本面板的 server.js，绝不能停
+            {
+                string otherWork = Path.Combine(root, "另一套面板", "signalwebapp-main"), otherData = Path.Combine(root, "另一套数据");
+                Directory.CreateDirectory(Path.Combine(otherWork, "src")); Directory.CreateDirectory(otherData);
+                File.WriteAllText(Path.Combine(otherWork, "src", "server.js"), "// other");
+                int otherPort = FreePort();
+                var psiOther = new ProcessStartInfo(fakeNode, PanelStore.QuoteWindowsArgument(Path.Combine(otherWork, "src", "server.js")) + " --signal-panel-account=Account2") { UseShellExecute = false, CreateNoWindow = true };
+                psiOther.Environment["PORT"] = otherPort.ToString(); psiOther.Environment["SIGNAL_ACCOUNT_DATA_DIR"] = otherData; psiOther.Environment["SIGNAL_CDP_PORT"] = "1";
+                using var other = Process.Start(psiOther);
+                var upUntil = DateTime.UtcNow.AddSeconds(10);
+                while (DateTime.UtcNow < upUntil && PanelNet.ListenerPids(otherPort).Count == 0) Thread.Sleep(100);
+                runner.StopOne("Account2");
+                Thread.Sleep(500);
+                Check(!other.HasExited && PanelNet.ListenerPids(otherPort).Contains(other.Id), "stop: same-named account's bridge from another panel folder is left alone");
+                try { other.Kill(); other.WaitForExit(2000); } catch { }
+                var tag2 = new System.Text.RegularExpressions.Regex(@"(?:^|\s)--signal-panel-account=Account2(?=\s|$)");
+                string ownServer = Path.Combine(places.Work, @"src\server.js");
+                Check(AccountRunner.IsOwnTaggedBridge("node.exe", "node \"" + ownServer + "\" --signal-panel-account=Account2", tag2, ownServer, places.Work) &&
+                      !AccountRunner.IsOwnTaggedBridge("node.exe", "node \"D:\\别处\\src\\server.js\" --signal-panel-account=Account2", tag2, ownServer, places.Work) &&
+                      !AccountRunner.IsOwnTaggedBridge(AccountRunner.SelfImage, "x.exe --signal-bridge --signal-panel-account=Account2 --work=\"D:\\别处\"", tag2, ownServer, places.Work) &&
+                      AccountRunner.IsOwnTaggedBridge(AccountRunner.SelfImage, "x.exe --signal-bridge --signal-panel-account=Account2 --work=\"" + places.Work + "\"", tag2, ownServer, places.Work) &&
+                      !AccountRunner.IsOwnTaggedBridge("node.exe", "node \"" + ownServer + "\" --signal-panel-account=Account22", tag2, ownServer, places.Work),
+                      "stop: tagged-bridge match requires this panel's own folder and exact account name");
+            }
+
             // 账号的 Signal 已经开着（比如面板重启过）：接着用，不再开第二个
             int existing = AccountRunner.StartOfficialClient(a2, fakeSignal);
             err = Err(() => runner.StartOne(a2).Wait());
@@ -117,6 +142,68 @@ static class AccountTests
             runner.StopOne("Account4");   // 启动到一半点了停止
             Thread.Sleep(300);
             Check(queue.Starting == null && !queue.Busy && !SignalOn("Account4") && Row("Account4") == null && PanelNet.ListenerPids(web4).Count == 0, "queue: stop during start cancels and cleans up");
+
+            // ---- 取消后旧任务卡住超过 5 秒（同步检测不理会取消）----
+            // 用正式的 5 秒等待期限；模拟任务卡 6.5 秒
+            {
+                // 用 Account65：这台电脑上真的有 Account4 网页端，删除时会核对同名进程
+                int web65 = FreePort();
+                var accts = store.GetAccounts(); accts.Add(Acct("Account65", "Account65", web65, 9365)); store.SaveAccounts(accts);
+                var app = new PanelApp(store, places);
+                app.Runner.FindSignal = () => fakeSignal;
+                app.Runner.SignalReadySeconds = 20; app.Runner.BridgeReadySeconds = 20; app.Runner.ExistingSignalSeconds = 20;
+                var q = app.Queue;
+                var entered = new ManualResetEventSlim();
+                string blockStage = null; int blockedOnce = 0, blockMs = 6500;
+                app.Runner.StartProbe = (name, stage) =>
+                {
+                    if (stage == blockStage && Interlocked.Exchange(ref blockedOnce, 1) == 0) { entered.Set(); Thread.Sleep(blockMs); }
+                };
+                void PumpUntil(Func<bool> done, int seconds) { var end = DateTime.UtcNow.AddSeconds(seconds); while (DateTime.UtcNow < end && !done()) { q.Pump(); Thread.Sleep(100); } }
+
+                // 1) 停止后立即重启：卡在启动 Signal 之前
+                blockStage = "detected"; blockedOnce = 0; entered.Reset();
+                q.Enqueue("Account65"); q.Pump();
+                Check(entered.Wait(10000), "cancel-race: old start is stuck in detection");
+                var swc = Stopwatch.StartNew();
+                string stopErr = Err(() => app.Runner.StopOne("Account65"));
+                Check(stopErr == "Account65 的上一次启动还在收尾，请几秒后再试。" && swc.ElapsedMilliseconds >= 4500 && q.Busy && q.IsCancelling("Account65"),
+                      "cancel-race: stop waits 5 s, then reports busy while old task still runs (" + swc.ElapsedMilliseconds + " ms)");
+                Check(Err(() => app.MoveStorage(Path.Combine(root, "迁移目标"), false)) == "有账户正在启动，请先点击停止全部，再进行迁移", "cancel-race: storage move refused while a start is cancelling");
+                q.Enqueue("Account65"); q.Pump();
+                Check(q.Starting == null && q.Pending.SequenceEqual(new[] { "Account65" }), "cancel-race: restart waits until the old task has really finished");
+                PumpUntil(() => !q.IsCancelling("Account65"), 10);
+                Check(!q.IsCancelling("Account65"), "cancel-race: old task finished");
+                PumpUntil(() => !q.Busy, 30);
+                var r4 = Row("Account65");
+                Check(q.AccountErrors.TryGetValue("Account65", out var e4) && e4 == "" && r4 != null && runner.Status.Read(9365, web65) == "ready" &&
+                      SignalProcessMatch.MainProcessesFor(Path.Combine(dataRoot, "Account65")).Count == 1,
+                      "cancel-race: new start succeeded, exactly one Signal, runtime row from the new start");
+                Thread.Sleep(500);
+                var r4b = Row("Account65");
+                Check(r4b != null && (int)r4b["bridgePid"] == (int)r4["bridgePid"] && (int)r4b["signalPid"] == (int)r4["signalPid"], "cancel-race: old task did not overwrite the new runtime row");
+                Check(Err(() => app.Runner.StopOne("Account65")) == "" && !SignalOn("Account65") && Row("Account65") == null, "cancel-race: stop works once the old task is gone");
+
+                // 2) 停止后删除：卡在 Signal 已开、网页桥未开之前
+                blockStage = "before-bridge"; blockedOnce = 0; entered.Reset();
+                blockMs = 12000;   // 停止和删除各等 5 秒，都要落在旧任务卡住期间
+                q.Enqueue("Account65"); q.Pump();
+                Check(entered.Wait(30000) && SignalOn("Account65"), "cancel-race: old start stuck after opening Signal");
+                Check(Err(() => app.Runner.StopOne("Account65")) == "Account65 的上一次启动还在收尾，请几秒后再试。", "cancel-race: stop before delete reports busy");
+                Check(Err(() => app.RemoveAccount("Account65", "Account65")) == "Account65 的上一次启动还在收尾，请几秒后再试。" &&
+                      store.GetAccounts().OfType<JsonObject>().Any(a => (string)a["name"] == "Account65") && Directory.Exists(Path.Combine(dataRoot, "Account65")),
+                      "cancel-race: delete refused while old start is finishing, account and data kept");
+                PumpUntil(() => !q.Busy, 20);
+                Thread.Sleep(300);
+                // 旧任务看到取消：不再开网页桥；Signal 已正常开着，记下来（bridgePid=0），由用户重试的停止/删除收掉
+                var r4c = Row("Account65");
+                Check(!q.Busy && PanelNet.ListenerPids(web65).Count == 0 && r4c != null && (int)r4c["bridgePid"] == 0 && (int)r4c["signalPid"] > 0,
+                      "cancel-race: old task saw the cancel, started no bridge, Signal remembered for cleanup");
+                app.RemoveAccount("Account65", "Account65");
+                Check(!SignalOn("Account65") && Row("Account65") == null && !store.GetAccounts().OfType<JsonObject>().Any(a => (string)a["name"] == "Account65") &&
+                      !Directory.Exists(Path.Combine(dataRoot, "Account65")), "cancel-race: retried delete stops Signal and removes the account");
+                app.Runner.StartProbe = null;
+            }
 
             // ---- 设置 ----
             File.WriteAllText(store.SettingsPath, "{\"giphyKey\":\" abc \",\"other\":1}");

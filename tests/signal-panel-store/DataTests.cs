@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
 using BeyondShell.SignalPanel;
@@ -145,7 +145,7 @@ static class DataTests
 
     // ---------------- 删除账号资料 ----------------
 
-    static string MakeAccountsFixture(string baseDir, bool collide = false)
+    static string MakeAccountsFixture(string baseDir, bool collide = false, bool lastGood = false)
     {
         string r = Path.Combine(baseDir, "signalwebapp"), d = Path.Combine(baseDir, "SignalData");
         foreach (string n in new[] { "Account2", "Account3" })
@@ -167,6 +167,8 @@ static class DataTests
             new JsonObject { ["name"] = "Account3", ["dataDir"] = Path.Combine(d, "Account3"), ["cdpPort"] = collide ? 9223 : 9224, ["webPort"] = 7702 },
         };
         File.WriteAllText(Path.Combine(r, "accounts.json"), accounts.ToJsonString(), new UTF8Encoding(true));
+        // 面板每次保存账号都会写的完好副本（路径指向旧数据目录）
+        if (lastGood) File.WriteAllText(Path.Combine(r, "accounts.json.last-good"), accounts.ToJsonString(PanelPaths.Indented));
         File.WriteAllText(Path.Combine(r, "deleted-accounts.json"), "[{\"name\":\"Account9\",\"cdpPort\":9300,\"webPort\":7800}]");
         // account-delete.mjs 从网页桥的 transcription-runtime.js 借锁：照原样放一份
         return r;
@@ -227,14 +229,18 @@ static class DataTests
 
     static void StorageMigrateCompare(string node, string mjs, string root)
     {
-        var cases = new (string label, string target, bool cleanup, bool prefill, bool pointer)[]
+        var cases = new (string label, string target, bool cleanup, bool prefill, bool pointer, bool lastGood)[]
         {
-            ("move and keep old", @"Move\新位置", false, false, false),
-            ("move and clean up", @"Move\新位置", true, false, true),
-            ("target not empty", @"Move\新位置", false, true, false),
-            ("target inside source", @"signalwebapp\inner", false, false, false),
-            ("drive root", "ROOT", false, false, false),
+            ("move and keep old", @"Move\新位置", false, false, false, false),
+            ("move and clean up", @"Move\新位置", true, false, true, false),
+            ("target not empty", @"Move\新位置", false, true, false, false),
+            ("target inside source", @"signalwebapp\inner", false, false, false, false),
+            ("drive root", "ROOT", false, false, false, false),
+            ("keep old, with last-good copy", @"Move\新位置", false, false, false, true),
+            ("clean up, with last-good copy", @"Move\新位置", true, false, true, true),
         };
+        // 新位置的完好副本是有意和旧 JS 不同的地方（旧 JS 原样搬走指向旧目录的副本）：不参与逐字比较，单独检查
+        string newGood = Path.Combine("Move", "新位置", "signalwebapp", "accounts.json.last-good");
         int same = 0;
         for (int i = 0; i < cases.Length; i++)
         {
@@ -243,7 +249,7 @@ static class DataTests
             for (int side = 0; side < 2; side++)
             {
                 string baseDir = Path.Combine(root, "mig-" + i + (side == 0 ? "-js" : "-cs"));
-                string r = MakeAccountsFixture(baseDir);
+                string r = MakeAccountsFixture(baseDir, lastGood: c.lastGood);
                 string d = Path.Combine(baseDir, "SignalData");
                 string here = Path.Combine(baseDir, "launcher");
                 Directory.CreateDirectory(here);
@@ -265,7 +271,8 @@ static class DataTests
                 foreach (string f in Directory.EnumerateFiles(baseDir, "*", SearchOption.AllDirectories).OrderBy(x => x, StringComparer.Ordinal))
                 {
                     string rel = Path.GetRelativePath(baseDir, f);
-                    string text = rel.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? Norm(File.ReadAllText(f)) : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f)));
+                    if (rel == newGood) continue;
+                    string text = rel.EndsWith(".json", StringComparison.OrdinalIgnoreCase) || rel.EndsWith(".last-good", StringComparison.OrdinalIgnoreCase) ? Norm(File.ReadAllText(f)) : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f)));
                     tree.Append(rel).Append(" = ").Append(text).Append('\n');
                 }
                 trees[side] = tree.ToString();
@@ -279,5 +286,35 @@ static class DataTests
             }
         }
         Check(same == cases.Length, "storage migrate: " + same + "/" + cases.Length + " cases identical to original JS (result, new accounts.json, locator, receipt, old data)");
+
+        // ---- 迁移后不做任何账号编辑，主文件损坏：要能用新位置的完好副本恢复，且只指向新目录 ----
+        foreach (bool cleanup in new[] { false, true })
+        foreach (string damage in new[] { "truncated", "garbage", "zeros", "empty" })
+        {
+            string baseDir = Path.Combine(root, "mig-recover-" + (cleanup ? "clean-" : "keep-") + damage);
+            string r = MakeAccountsFixture(baseDir, lastGood: true), d = Path.Combine(baseDir, "SignalData");
+            string target = Path.Combine(baseDir, "Move", "新位置");
+            var res = StorageMigration.Run(r, d, target, Path.Combine(baseDir, "lad", "SignalWebPanel", "storage-location.json"), Path.Combine(baseDir, "launcher"), cleanup);
+            string newRoot = (string)res["root"], newData = (string)res["dataRoot"];
+            string config = Path.Combine(newRoot, "accounts.json");
+            bool copyMatches = File.ReadAllText(config + ".last-good") == File.ReadAllText(config);
+            byte[] whole = File.ReadAllBytes(config);
+            switch (damage)
+            {
+                case "truncated": File.WriteAllBytes(config, whole.Take(whole.Length / 2).ToArray()); break;
+                case "garbage": File.WriteAllText(config, "{\"name\":"); break;
+                case "zeros": File.WriteAllBytes(config, new byte[whole.Length]); break;
+                case "empty": File.WriteAllBytes(config, Array.Empty<byte>()); break;
+            }
+            var store = new PanelStore(newRoot, newData);
+            string err = "";
+            JsonArray got = null;
+            try { got = store.GetAccounts(); } catch (Exception e) { err = e.Message; }
+            var names = got?.Select(a => (string)a["name"]).ToList() ?? new List<string>();
+            bool allNew = got != null && got.All(a => PanelPaths.Inside(newData, (string)a["dataDir"]) && Directory.Exists((string)a["dataDir"]));
+            bool restored = got != null && File.Exists(config) && PanelStore.Str(store.GetAccounts()[0]?["name"]) == "Account2";
+            Check(copyMatches && err == "" && names.SequenceEqual(new[] { "Account2", "Account3" }) && allNew && restored && (string)got[0]["note"] == "主号",
+                  "storage migrate + " + (cleanup ? "clean up" : "keep old") + ", accounts.json " + damage + " -> restored from new last-good, all accounts point at new folder" + (err == "" ? "" : " (" + err + ")"));
+        }
     }
 }
