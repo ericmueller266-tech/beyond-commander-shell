@@ -8,6 +8,8 @@
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
     <RootNamespace>BeyondShell</RootNamespace>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/SignalPanel/PanelStore.cs" />
@@ -20,6 +22,9 @@
     <Compile Include="../../src/SignalPanel/PanelApp.Extras.cs" />
     <Compile Include="../../src/SignalPanel/PanelData.cs" />
     <Compile Include="../../src/SignalPanel/ChannelLibrary.cs" />
+    <Compile Include="../../src/SignalPanel/PanelApp.Background.cs" />
+    <Compile Include="../../src/SignalPanel/SignalTrayPresenter.cs" />
+    <Compile Include="../../src/SignalPanel/PanelHost.cs" />
     <Compile Include="../../src/Native.cs" />
     <Compile Include="../../src/Modules/MsRuntime.cs" />
     <Compile Include="../../src/Modules/DesktopShortcut.cs" />

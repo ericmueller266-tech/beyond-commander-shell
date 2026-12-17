@@ -13,7 +13,7 @@ internal sealed partial class PanelApp
     public string StoragePointer => Path.Combine(Places.LocalAppData, "SignalWebPanel", "storage-location.json");
 
     // 用着数据目录的这些程序都不在了才搬（包括运行记录里没有的遗留进程）
-    static readonly string[] DataUsers = { "Signal.exe", "node.exe", "whisper-cli.exe", "ffmpeg.exe", "powershell.exe", "BeyondShell.exe" };
+    static readonly string[] DataUsers = { "Signal.exe", "node.exe", "whisper-cli.exe", "ffmpeg.exe", "powershell.exe", AccountRunner.SelfImage };
 
     public JsonObject MoveStorage(string target, bool cleanup)
     {

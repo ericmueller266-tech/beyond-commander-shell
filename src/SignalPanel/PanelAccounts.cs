@@ -136,14 +136,16 @@ internal sealed class AccountRunner
         try { return Path.GetFileName(W.ProcessImage((uint)pid)); } catch { return ""; }
     }
 
-    // 网页桥进程：旧版是 node.exe src\server.js；C# 版是指挥舱程序自己加 --signal-bridge 参数（每个账号一个进程，互不影响）
-    public static readonly string[] BridgeImages = { "node.exe", "BeyondShell.exe" };
+    // 网页桥进程：旧版是 node.exe src\server.js；C# 版是指挥舱程序自己加 --signal-bridge 参数（每个账号一个进程，互不影响）。
+    // 指挥舱程序在客户电脑上叫“出海指挥舱.exe”，开发时叫 BeyondShell.exe：按当前程序自己的文件名认。
+    public static readonly string SelfImage = Path.GetFileName(Environment.ProcessPath ?? "BeyondShell.exe");
+    public static readonly string[] BridgeImages = { "node.exe", SelfImage };
 
     public static bool IsBridgeCommand(string image, string cmd)
     {
         cmd ??= "";
         if (string.Equals(image, "node.exe", StringComparison.OrdinalIgnoreCase)) return Regex.IsMatch(cmd, @"server\.js", RegexOptions.IgnoreCase);
-        if (string.Equals(image, "BeyondShell.exe", StringComparison.OrdinalIgnoreCase)) return Regex.IsMatch(cmd, @"(?:^|\s)--signal-bridge(?=\s|$)");
+        if (string.Equals(image, SelfImage, StringComparison.OrdinalIgnoreCase)) return Regex.IsMatch(cmd, @"(?:^|\s)--signal-bridge(?=\s|$)");
         return false;
     }
 

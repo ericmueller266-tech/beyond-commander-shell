@@ -174,7 +174,10 @@ try
     // 20. 页面、工作台绑定、数据位置、通道库、迁移存储
     fails += ExtrasTests.Run();
 
-    // 21. 原来由 node.exe 跑的小程序改 C# 后，和原 JS 逐字节对照（需要安装包里的 Signal-web 目录）
+    // 21. 后台任务：跟着指挥舱退出、Signal 更新后恢复、托盘编号
+    fails += BackgroundTests.Run();
+
+    // 22. 原来由 node.exe 跑的小程序改 C# 后，和原 JS 逐字节对照（需要安装包里的 Signal-web 目录）
     if (args.Length > 0 && File.Exists(args[0])) fails += DataTests.Run(Path.GetDirectoryName(Path.GetFullPath(args[0])));
     else Console.WriteLine("SKIP data compare (pass the path to SignalPanel.ps1 to run it)");
 }

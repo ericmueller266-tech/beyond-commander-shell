@@ -41,7 +41,8 @@ static class FakeApps
     public static int Signal(string[] args)
     {
         string dataDir = Arg(args, "--user-data-dir=");
-        if (dataDir == null) return 2;
+        // 不带资料目录 = 默认资料目录的 Signal（比如官方更新后自动打开的那个）：一直开着，直到被关
+        if (dataDir == null) { Thread.Sleep(600000); return 0; }
         Directory.CreateDirectory(dataDir);
         File.WriteAllText(Path.Combine(dataDir, "env.txt"), (Environment.GetEnvironmentVariable("HTTPS_PROXY") ?? "") + "|" + (Environment.GetEnvironmentVariable("NO_PROXY") ?? ""));
         if (args.Contains("--remote-debugging-port=0"))
