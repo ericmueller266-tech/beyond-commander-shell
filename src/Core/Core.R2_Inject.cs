@@ -601,8 +601,8 @@ internal static partial class Core
     }
 
     // ---------------------------------------------------------------- 补丁的跨站请求：从本机发（不走环境代理）
-    static readonly HttpClient patchHttpNet = new(new SocketsHttpHandler { UseProxy = true, AllowAutoRedirect = true, MaxAutomaticRedirections = 10, AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = Timeout.InfiniteTimeSpan };
-    static readonly HttpClient patchHttpNetNoRedirect = new(new SocketsHttpHandler { UseProxy = true, AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = Timeout.InfiniteTimeSpan };
+    static readonly HttpClient patchHttpNet = new(new SocketsHttpHandler { Proxy = CurrentSystemProxy.Create(), UseProxy = true, AllowAutoRedirect = true, MaxAutomaticRedirections = 10, AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = Timeout.InfiniteTimeSpan };
+    static readonly HttpClient patchHttpNetNoRedirect = new(new SocketsHttpHandler { Proxy = CurrentSystemProxy.Create(), UseProxy = true, AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.All }) { Timeout = Timeout.InfiniteTimeSpan };
     static readonly HttpClient patchHttpLocal = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
     const long PATCH_FETCH_MAX = 40L * 1024 * 1024;
 

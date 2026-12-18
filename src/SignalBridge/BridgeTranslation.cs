@@ -11,7 +11,7 @@ namespace BeyondShell.SignalBridge;
 internal sealed partial class BridgeTranslation(HttpClient transport = null, Action<CancellationTokenSource,int> scheduleDeadline = null)
 {
     static readonly HttpClient Remote = new(new SocketsHttpHandler {
-        UseCookies = false, AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        Proxy = CurrentSystemProxy.Create(), UseCookies = false, AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     }) { Timeout = Timeout.InfiniteTimeSpan };
     static readonly string[] Languages = ["en","ja","ko","es","fr","de","pt","ru","zh-CN","it","nl","pl","tr","ar","id","vi","th","ms","hi","tl"];
     const string Invalid = "翻译参数无效";

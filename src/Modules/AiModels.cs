@@ -60,7 +60,7 @@ internal static class AiModels
             if(provider=="anthropic"){req.Headers.Add("x-api-key",key);req.Headers.Add("anthropic-version","2023-06-01");}
             else if(provider=="gemini")req.Headers.Add("x-goog-api-key",key);
             else req.Headers.Add("Authorization","Bearer "+key);
-            using var client=AiKeys.ChannelProxy(row) ?? new HttpClient(new SocketsHttpHandler{AllowAutoRedirect=false,UseCookies=false});
+            using var client=AiKeys.ChannelProxy(row) ?? new HttpClient(new SocketsHttpHandler{Proxy=CurrentSystemProxy.Create(),AllowAutoRedirect=false,UseCookies=false});
             client.MaxResponseContentBufferSize=8*1024*1024;
             using var timeout=new CancellationTokenSource(12000);
             using var response=await client.SendAsync(req,timeout.Token).ConfigureAwait(false);

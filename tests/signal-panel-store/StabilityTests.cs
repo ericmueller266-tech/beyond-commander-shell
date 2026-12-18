@@ -38,8 +38,39 @@ internal static class TestProcess
 
 internal static class StabilityTests
 {
+    static void CheckCurrentSystemProxy()
+    {
+        using var first = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        using var next = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        first.Start();
+        next.Start();
+        var destination = new Uri("https://example.invalid/translate");
+        var settings = new System.Net.WebProxy(new Uri("http://" + first.LocalEndpoint));
+        bool direct = false;
+        var route = new BeyondShell.CurrentSystemProxy(settings, () => direct);
+        if (route.GetProxy(destination) != settings.Address) throw new Exception("enabled proxy lost");
+        direct = true;
+        if (route.GetProxy(destination) != null) throw new Exception("disabled local proxy still used");
+        direct = false;
+        settings.Address = new Uri("http://" + next.LocalEndpoint);
+        if (route.GetProxy(destination) != settings.Address) throw new Exception("changed proxy not honored");
+        settings.BypassList = new[] { "example[.]invalid" };
+        if (!route.IsBypassed(destination)) throw new Exception("bypass list ignored");
+        settings.BypassList = Array.Empty<string>();
+        settings.Address = new Uri("http://proxy.invalid");
+        direct = true;
+        if (route.GetProxy(destination) != settings.Address) throw new Exception("remote proxy lost");
+        foreach (string key in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY" })
+            if (!BeyondShell.CurrentSystemProxy.HasEnvironmentProxy(k => k == key ? "socks5://proxy.invalid" : null))
+                throw new Exception("environment route ignored");
+        if (BeyondShell.CurrentSystemProxy.HasEnvironmentProxy(_ => null)) throw new Exception("unexpected environment proxy");
+        if (OperatingSystem.IsWindows()) _ = BeyondShell.CurrentSystemProxy.WindowsDirectOnly();
+        Console.WriteLine("PASS translation proxy enable, disable, address change, bypass and environment settings");
+    }
+
     public static void Run()
     {
+        CheckCurrentSystemProxy();
         using (var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
         {
             listener.Start();
