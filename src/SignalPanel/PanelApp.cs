@@ -64,11 +64,36 @@ internal sealed partial class PanelApp
 
     (Process process, Task<string> stdout, Task<string> stderr, DateTime started)? transcription;
     readonly object transcriptionGate = new();
+    Task<JsonNode> nativeProbe;
+    CancellationTokenSource probeCancel;
+
+    static async Task<JsonNode> ProbeNative(string root, string bundle, CancellationToken token)
+    {
+        try
+        {
+            using var speech = new SignalBridge.BridgeSpeech(root, bundle, "panel", null);
+            var reply = await speech.Handle("/api/transcription/status","GET",token);
+            return reply.Body;
+        }
+        catch (Exception e)
+        {
+            return new JsonObject { ["ready"]=false, ["running"]=false,
+                ["error"]=e is OperationCanceledException ? "转写检测超时，请检查磁盘和安全软件后重试。" : "检查转写组件失败，请重试。" };
+        }
+    }
 
     public void StopTranscriptionCheck()
     {
         lock (transcriptionGate)
         {
+            if (nativeProbe != null)
+            {
+                probeCancel.Cancel();
+                nativeProbe.GetAwaiter().GetResult();
+                nativeProbe = null;
+                probeCancel.Dispose();
+                probeCancel = null;
+            }
             if (transcription == null) return;
             try { if (!transcription.Value.process.HasExited) transcription.Value.process.Kill(true); } catch { }
             try { transcription.Value.process.Dispose(); } catch { }
@@ -80,6 +105,15 @@ internal sealed partial class PanelApp
     {
         lock (transcriptionGate)
         {
+            if (nativeProbe != null)
+            {
+                if (!nativeProbe.IsCompleted) return;
+                TranscriptionCheck = nativeProbe.GetAwaiter().GetResult();
+                nativeProbe = null;
+                probeCancel.Dispose();
+                probeCancel = null;
+                return;
+            }
             if (transcription == null) return;
             var w = transcription.Value;
             try
@@ -100,7 +134,16 @@ internal sealed partial class PanelApp
     {
         lock (transcriptionGate)
         {
-            if (transcription != null) return TranscriptionCheck;
+            if (transcription != null || nativeProbe != null) return TranscriptionCheck;
+            if (Runner.UseNativeBridge(Store.Work))
+            {
+                string root = Path.Combine(Store.Root, "transcription-data");
+                string bundle = Path.Combine(Places.Here, @"bundled\transcription");
+                probeCancel = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+                var token = probeCancel.Token;
+                nativeProbe = Task.Run(() => ProbeNative(root,bundle,token));
+                return TranscriptionCheck = new JsonObject { ["ready"]=false, ["running"]=true };
+            }
             string node = Runner.Nodes.Find();
             if (node == null) return new JsonObject { ["ready"] = false, ["error"] = "未找到 Node.js 22 或以上，无法检查转写组件。 " + Runner.Nodes.Diagnostic };
             string helper = Path.Combine(Store.Work, @"scripts\check-transcription.mjs");
@@ -155,7 +198,8 @@ internal sealed partial class PanelApp
     {
         UpdateTranscriptionCheck();
         string signal = SignalLocator.Find(Places);
-        string node = Runner.Nodes.Find();
+        bool native = Runner.UseNativeBridge(Store.Work);
+        string node = native ? null : Runner.Nodes.Find();
         var accounts = Store.GetAccounts().OfType<JsonObject>().ToList();
         string[] batch = accounts.Count > 0 ? BridgeStatusReader.ReadMany(accounts.Select(a => PsInt(a["webPort"])).ToList()) : Array.Empty<string>();
         var pending = Queue.Pending;
@@ -199,10 +243,10 @@ internal sealed partial class PanelApp
             ["storageNotice"] = StorageNotice ?? "",
             ["signal"] = signal,
             ["node"] = node,
-            ["nodeVer"] = Runner.Nodes.Version ?? "",
+            ["nodeVer"] = native ? "" : Runner.Nodes.Version ?? "",
             ["autoStartAccounts"] = settings?["autoStartAccounts"] is JsonValue av && av.TryGetValue(out bool asa) && asa,
-            ["nodeOk"] = node != null,
-            ["nodeDiagnostic"] = Runner.Nodes.Diagnostic ?? "",
+            ["nodeOk"] = native || node != null,
+            ["nodeDiagnostic"] = native ? "使用内置 C# 网页桥" : Runner.Nodes.Diagnostic ?? "",
             ["panelBuild"] = PanelBuild,
             ["panelFileHash"] = PanelFileHash,
             ["bridgeVersion"] = bridgeVersion,
@@ -236,7 +280,14 @@ internal sealed partial class PanelApp
         RegisterExtraRoutes(server);
         server.Map("GET", "/api/state", (req, res) => Done(View()));
         server.Map("GET", "/api/cockpit-health", (req, res) => Done(CockpitHealth()));
-        server.Map("POST", "/api/transcription-check", (req, res) => { TranscriptionCheck = StartTranscriptionCheck(); return Done(TranscriptionCheck?.DeepClone()); });
+        server.Map("POST", "/api/transcription-check", (req, res) =>
+        {
+            lock (transcriptionGate)
+            {
+                TranscriptionCheck = StartTranscriptionCheck();
+                return Done(TranscriptionCheck?.DeepClone());
+            }
+        });
 
         server.Map("POST", "/api/start", (req, res) =>
         {

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
 using BeyondShell.SignalBridge;
+using BeyondShell.SignalPanel;
 
 internal static class TestProcess
 {
@@ -66,6 +67,33 @@ internal static class StabilityTests
                 BridgeAttachmentWriter.NativeWriterReference("{ writeNewAttachmentData: a.__proto__.b }") != null)
                 throw new Exception("BridgeAttachmentWriter binding extraction failed");
             Console.WriteLine("PASS attachment writer binding extraction");
+            for (int round=0; round<8; round++)
+            {
+                string library = Path.Combine(root.FullName, $"channels-{round}.json");
+                var results = new int[8];
+                Parallel.For(0,results.Length,i => results[i]=ChannelLibrary.Handle(library,
+                    """{"op":"mutate","changes":[{"id":"deepl","baseRevision":0,"profile":{"key":"test"}}]}""").status);
+                if (results.Count(v=>v==200)!=1 || results.Any(v=>v is not (200 or 409 or 423)) ||
+                    Directory.Exists(library+".lock") || JsonNode.Parse(File.ReadAllText(library))["revision"].GetValue<int>()!=1)
+                    throw new Exception("Concurrent channel revision/lock failure: "+string.Join(",",results));
+            }
+            Console.WriteLine("PASS eight competing writes per channel leave a single revision and no stale lock");
+            var places = new PanelPlaces { Here=root.FullName, Root=root.FullName, UseSystem=false, Env=_=>null,
+                LocalAppData=root.FullName, UserProfile=root.FullName };
+            var panel = new PanelApp(new PanelStore(root.FullName,Path.Combine(root.FullName,"data")),places);
+            Directory.CreateDirectory(Path.Combine(places.Work,"src"));
+            File.WriteAllText(Path.Combine(places.Work,"src","page-api.rendered.json"),"{}");
+            var first = panel.StartTranscriptionCheck();
+            if (!ReferenceEquals(first,panel.StartTranscriptionCheck()) || !(bool)first["running"])
+                throw new Exception("Native probe was not coalesced");
+            if (!SpinWait.SpinUntil(()=>{
+                panel.UpdateTranscriptionCheck();
+                return panel.TranscriptionCheck["running"]?.GetValue<bool>()!=true;
+            },5000) || panel.TranscriptionCheck["componentPath"]==null || (bool)panel.TranscriptionCheck["ready"])
+                throw new Exception("Native probe should report missing components without Node");
+            panel.StartTranscriptionCheck();
+            panel.StopTranscriptionCheck();
+            Console.WriteLine("PASS native panel probes speech without Node, coalesces checks and drains on shutdown");
         }
         finally { root.Delete(true); }
 

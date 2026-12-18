@@ -31,6 +31,9 @@ internal static class JsonNum
 
 internal static class ChannelLibrary
 {
+    // A second writer in this panel must not open owner.json during lock cleanup.
+    // Keep the directory lock for other panels and legacy processes.
+    static readonly object[] Writers = Enumerable.Range(0, 32).Select(_ => new object()).ToArray();
     const int MaxBytes = 2 * 1024 * 1024;
     const string VeniceDiskId = "custom:9bc76618-58d8-4a58-a6a7-c4187f542379";
     static readonly HashSet<string> Builtins = new(StringComparer.Ordinal) { "openai", "anthropic", "gemini", "deepl", "groq", "openrouter", "deepseek", "together", "fireworks", "mistral", "cohere", "venice" };
@@ -241,6 +244,14 @@ internal static class ChannelLibrary
             var data = Read(file);
             return op == "status" ? new JsonObject { ["version"] = data["version"].DeepClone(), ["revision"] = data["revision"].DeepClone(), ["count"] = ((JsonArray)data["items"]).Count } : data;
         }
+        var gate = Writers[StringComparer.OrdinalIgnoreCase.GetHashCode(Path.GetFullPath(file)) & 31];
+        if (!Monitor.TryEnter(gate, 2000)) throw Failure("统一通道库正在保存，请稍后重试", 423);
+        try { return Mutate(file, req, beforeWrite); }
+        finally { Monitor.Exit(gate); }
+    }
+
+    static JsonNode Mutate(string file, JsonObject req, Action beforeWrite)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(file));
         string lockDir = file + ".lock";
         bool owned = false;
@@ -249,7 +260,15 @@ internal static class ChannelLibrary
             try
             {
                 if (!TryCreateExclusiveDirectory(lockDir)) throw new IOException("EEXIST");
-                File.WriteAllText(Path.Combine(lockDir, "owner.json"), "{\"pid\":" + Environment.ProcessId + ",\"time\":" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "}");
+                try
+                {
+                    File.WriteAllText(Path.Combine(lockDir, "owner.json"), "{\"pid\":" + Environment.ProcessId + ",\"time\":" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + "}");
+                }
+                catch
+                {
+                    try { Directory.Delete(lockDir, true); } catch { }
+                    throw;
+                }
                 owned = true;
                 break;
             }
@@ -257,7 +276,9 @@ internal static class ChannelLibrary
             {
                 try
                 {
-                    var owner = JsonNode.Parse(File.ReadAllText(Path.Combine(lockDir, "owner.json")));
+                    JsonNode owner;
+                    using (var stream = new FileStream(Path.Combine(lockDir, "owner.json"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+                        owner = JsonNode.Parse(stream);
                     if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - (long)owner["time"].Num() > 120000 && !PanelPaths.ProcessAlive(PanelPaths.Pid(owner["pid"])))
                     {
                         Directory.Delete(lockDir, true);

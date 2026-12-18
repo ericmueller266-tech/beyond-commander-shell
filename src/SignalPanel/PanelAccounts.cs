@@ -318,7 +318,7 @@ internal sealed class AccountRunner
     // C# 原生网页桥可执行文件（默认就是指挥舱自身 exe）；测试可替换或置空
     public string NativeBridgeExe = Environment.ProcessPath;
 
-    bool UseNativeBridge(string workDir) =>
+    internal bool UseNativeBridge(string workDir) =>
         !string.Equals(places.Env("BEYOND_SIGNAL_BRIDGE"), "node", StringComparison.OrdinalIgnoreCase) &&
         !string.IsNullOrEmpty(NativeBridgeExe) &&
         File.Exists(NativeBridgeExe) &&

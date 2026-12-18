@@ -75,11 +75,12 @@ internal sealed partial class PanelApp
         var available = new JsonArray();
         foreach (var a in Store.GetAccounts().OfType<JsonObject>().Where(a => !PsBool(a["btWorkspace"])))
             available.Add(new JsonObject { ["name"] = a["name"]?.DeepClone(), ["note"] = S(a["note"]), ["url"] = "http://127.0.0.1:" + S(a["webPort"]), ["dataDir"] = S(a["dataDir"]) });
-        string node = Runner.Nodes.Find();
+        bool native = Runner.UseNativeBridge(Store.Work);
+        string node = native ? null : Runner.Nodes.Find();
         return new JsonObject
         {
             ["workspace"] = workspace.DeepClone(), ["account"] = row, ["available"] = available, ["signalReady"] = SignalLocator.Find(Places) != null,
-            ["nodeReady"] = node != null, ["nodeDiagnostic"] = Runner.Nodes.Diagnostic ?? "", ["bridgeReady"] = BridgePackage.IsReady(Places), ["bridgeError"] = Runner.BridgeError ?? "",
+            ["nodeReady"] = native || node != null, ["nodeDiagnostic"] = native ? "" : Runner.Nodes.Diagnostic ?? "", ["bridgeReady"] = BridgePackage.IsReady(Places), ["bridgeError"] = Runner.BridgeError ?? "",
         };
     }
 
