@@ -110,6 +110,13 @@ static class ExtrasTests
             Check(Send("POST", "/api/bt-translation-library", "{\"op\":\"read\"}", new() { ["Origin"] = "https://evil.example", ["X-Beyond-Channels"] = "1" }).code == 403, "translation library: other sites refused");
             var audio = Send("POST", "/api/bt-web-audio", "{}", new() { ["Origin"] = "https://evil.example", ["X-Beyond-Audio"] = "1" });
             Check(audio.code == 403 && (string)J(audio.text)["error"] == "语音接口仅供本机指挥舱使用", "web audio: other sites refused with original message");
+            var audioHeaders = new Dictionary<string,string> { ["Origin"]=extOrigin, ["X-Beyond-Audio"]="1" };
+            var health = Send("POST", "/api/bt-web-audio", """{"op":"status"}""", audioHeaders);
+            Check(health.code == 200 && J(health.text)?["ready"] != null &&
+                health.r.Headers.GetValues("Access-Control-Allow-Origin").Single() == extOrigin, "web audio: extension status via native service");
+            Check(Send("POST", "/api/bt-web-audio", """{"op":"shutdown"}""", audioHeaders).code == 400, "web audio: extension cannot stop panel");
+            app.StopWebAudio();
+            Check(Send("POST", "/api/bt-web-audio", """{"op":"status"}""", audioHeaders).code == 200, "web audio: service restarts after storage change");
 
             // 并发通道库写入：互斥目录锁保证仅一个成功，其余冲突/繁忙
             string libFile = Path.Combine(store.Root, "concurrent-channels.json");
@@ -132,6 +139,7 @@ static class ExtrasTests
         finally
         {
             server.Dispose();
+            app.StopWebAudio();
             try { Directory.Delete(root, true); } catch { }
         }
         return fails;

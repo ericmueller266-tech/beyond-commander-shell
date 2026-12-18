@@ -11,6 +11,7 @@ if ($PSVersionTable.PSVersion.Major -le 5) {
 }
 $Directory = [IO.Path]::GetFullPath($Directory)
 $panel = Join-Path $Directory 'SignalPanel.ps1'
+$shellExe = Join-Path (Split-Path -Parent $Directory) '出海指挥舱.exe'
 $base = 'http://127.0.0.1:7790'
 $session = (Get-Process -Id $PID).SessionId
 $settings = Join-Path $env:LOCALAPPDATA 'SignalWebPanel'
@@ -23,6 +24,10 @@ function Read-Json($file) {
     if ($value -is [System.Array]) { foreach ($one in $value) { $one } } else { $value }
 }
 function Find-Panel {
+    $nativeArgs = '^(?:"' + [regex]::Escape($shellExe) + '"|' + [regex]::Escape($shellExe) + ')\s+--signal-panel(?:\s+--skip-auto-start)?\s*$'
+    Get-CimInstance Win32_Process -Filter "Name='出海指挥舱.exe' AND SessionId=$session" | Where-Object {
+        $_.ExecutablePath -eq $shellExe -and $_.CommandLine -match $nativeArgs
+    }
     $pattern = '(?i)\s-file\s+(?:"' + [regex]::Escape($panel) + '"|' + [regex]::Escape($panel) + ')(?:\s+-SkipAutoStart)?\s*$'
     Get-CimInstance Win32_Process -Filter "Name='powershell.exe' AND SessionId=$session" | Where-Object { $_.CommandLine -match $pattern }
 }
@@ -82,7 +87,7 @@ function Prepare {
     if (!$existing.Count -and !$nodes.Count) { Stop-BundledNode; return }
     if (Test-Path -LiteralPath (Join-Path $settings 'storage-location.json.migration-lock')) { throw 'Signal 账号资料正在搬到新位置，请等搬完再安装。' }
     $names = @(@($before.accounts | Where-Object running | ForEach-Object name) + @($nodes | ForEach-Object Name) + @($saved.accounts) | Where-Object { $_ } | Sort-Object -Unique)
-    $record = @{ directory=$Directory; accounts=$names }
+    $record = @{ directory=$Directory; accounts=$names; nativePanel=($existing.Count -eq 1 -and $existing[0].ExecutablePath -eq $shellExe) }
     [void][IO.Directory]::CreateDirectory($settings)
     $tmp = $journal + '.tmp'
     [IO.File]::WriteAllText($tmp, ($record | ConvertTo-Json -Compress))
@@ -120,9 +125,13 @@ function Resume {
     if (!$saved) { return }
     $archive = Join-Path $Directory 'signalwebapp-main.zip'
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
-    $panelHash = (Get-FileHash -LiteralPath $panel -Algorithm SHA256).Hash
+    $nativePanel = $saved.nativePanel -and (Test-Path -LiteralPath (Join-Path $Directory 'panel-cs1.flag')) -and (Test-Path -LiteralPath $shellExe)
+    $expectedPanel = if ($nativePanel) { $shellExe } else { $panel }
+    $panelHash = (Get-FileHash -LiteralPath $expectedPanel -Algorithm SHA256).Hash
     $existing = @(Find-Panel)
-    if (!$existing.Count) {
+    if (!$existing.Count -and $nativePanel) {
+        $process = Start-Process -FilePath $shellExe -ArgumentList '--signal-panel --skip-auto-start' -WorkingDirectory $Directory -WindowStyle Hidden -PassThru
+    } elseif (!$existing.Count) {
         $process = Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList ('-STA -NoProfile -ExecutionPolicy RemoteSigned -File "'+$panel+'" -SkipAutoStart') -WorkingDirectory $Directory -WindowStyle Hidden -PassThru
     }
     $deadline = [DateTime]::UtcNow.AddMinutes(2)

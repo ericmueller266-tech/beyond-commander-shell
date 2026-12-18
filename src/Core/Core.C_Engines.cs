@@ -614,8 +614,20 @@ internal static partial class Core
     }
 
     // Preserve the standalone launcher for installations with the old panel layout.
-    internal static ProcessStartInfo PanelStartInfo(string directory)
+    internal static ProcessStartInfo PanelStartInfo(string directory, string executable = null)
     {
+        executable ??= Environment.ProcessPath;
+        if (Path.GetFileName(executable) == "出海指挥舱.exe" &&
+            string.Equals(Path.GetFullPath(Path.Combine(Path.GetDirectoryName(executable), "Signal-web")),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)), StringComparison.OrdinalIgnoreCase) &&
+            File.Exists(Path.Combine(directory, "panel-cs1.flag")))
+        {
+            return new ProcessStartInfo(executable)
+            {
+                WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true,
+                ArgumentList = { "--signal-panel" }
+            };
+        }
         string script = Path.Combine(directory, "SignalPanel.ps1");
         var start = new ProcessStartInfo(PS_EXE)
         {

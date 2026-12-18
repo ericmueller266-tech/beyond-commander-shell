@@ -47,20 +47,18 @@ internal static class PanelHost
         if (!owned) return 0;
         string tokenPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SignalWebPanel", "panel-token");
         PanelStore store = null;
+        string token = PanelSecurity.NewToken();
+        bool tokenWritten = false;
         try
         {
             System.Windows.Forms.Application.EnableVisualStyles();
-            string token = PanelSecurity.NewToken();
-            Directory.CreateDirectory(Path.GetDirectoryName(tokenPath));
-            File.WriteAllText(tokenPath, token, Encoding.ASCII);
+            if (PanelAnswers()) return 0;
 
             var places = new PanelPlaces { Here = here };
             try { store = PanelStore.Open(places.LocalAppData, places.UserProfile); }
             catch (PanelStoreException e) { System.Windows.Forms.MessageBox.Show(e.Message, "出海指挥舱 · Signal 数据位置"); return 1; }
             places.Root = store.Root;
             if (!File.Exists(Path.Combine(here, "panel.html"))) { ShowFail(store, "Signal 账号面板缺少文件（panel.html），请重新运行出海指挥舱安装包修复。"); return 1; }
-            if (PanelAnswers()) return 0;
-
             var app = new PanelApp(store, places) { PanelToken = token };
             try { using var fs = File.OpenRead(Environment.ProcessPath); app.PanelFileHash = Convert.ToHexString(SHA256.HashData(fs)); } catch { }
             if (PanelAutostart.IsOn(places)) PanelAutostart.Set(places, true);
@@ -69,6 +67,15 @@ internal static class PanelHost
             using var server = new PanelServer(Port, token, store.Log);
             app.Register(server);
             server.Start();
+            Directory.CreateDirectory(Path.GetDirectoryName(tokenPath));
+            string pendingToken = tokenPath + "." + Guid.NewGuid().ToString("N");
+            try
+            {
+                File.WriteAllText(pendingToken, token, Encoding.ASCII);
+                File.Move(pendingToken, tokenPath, true);
+                tokenWritten = true;
+            }
+            finally { try { File.Delete(pendingToken); } catch { } }
             store.Log("panel started (C#)");
 
             // 只在启动时排队自动启动；停掉的账号不会自己再起来
@@ -169,7 +176,7 @@ internal static class PanelHost
         }
         finally
         {
-            try { if (File.Exists(tokenPath)) File.Delete(tokenPath); } catch { }
+            try { if (tokenWritten && File.ReadAllText(tokenPath) == token) File.Delete(tokenPath); } catch { }
             try { mutex.ReleaseMutex(); } catch { }
         }
     }

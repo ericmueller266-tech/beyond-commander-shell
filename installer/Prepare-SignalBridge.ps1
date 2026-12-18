@@ -1,6 +1,8 @@
 param([Parameter(Mandatory)][string]$BundleDirectory)
 $ErrorActionPreference = 'Stop'
 $directory = (Resolve-Path -LiteralPath $BundleDirectory).Path
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-panel.vbs') -Destination (Join-Path $directory 'start-hidden.vbs') -Force
+[IO.File]::WriteAllText((Join-Path $directory 'panel-cs1.flag'), '1')
 & (Join-Path $PSScriptRoot 'Update-SignalTrayTiming.ps1') -PanelPath (Join-Path $directory 'SignalPanel.ps1')
 node (Join-Path $PSScriptRoot '../tools/prepare-signal-node.cjs') $directory
 if ($LASTEXITCODE) { throw 'Signal Node recovery preparation failed' }

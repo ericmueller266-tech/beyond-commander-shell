@@ -176,6 +176,20 @@ try {
     Install 'reinstall' $false
     if (!(Test-Path $bundledNode)) { throw 'Reinstall did not restore bundled node.exe' }
     'PASS uninstall stopped the Signal panel and Signal web first, and a reinstall went through'
+    $exe = Join-Path $dir '出海指挥舱.exe'
+    $native = Start-Process $exe -ArgumentList '--signal-panel --skip-auto-start' -WorkingDirectory $bridge -PassThru -WindowStyle Hidden
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    $state = $null
+    do {
+        if ($native.HasExited) { throw 'Native panel exited before readiness' }
+        try { $state = State } catch { Start-Sleep -Milliseconds 400 }
+    } while (!$state -and [DateTime]::UtcNow -lt $deadline)
+    if ($state.panelBuild -ne 'signal-panel-cs1' -or $state.panelFileHash -ne (Get-FileHash $exe).Hash -or !$state.bridgeReady) { throw 'Native panel did not start from the installed executable' }
+    Install 'native-overlay' $true
+    $resumed = State
+    if (!$native.HasExited -or $resumed.panelBuild -ne 'signal-panel-cs1' -or $resumed.panelFileHash -ne (Get-FileHash $exe).Hash -or !$resumed.bridgeReady) { throw 'Native panel not restored after overlay' }
+    if (@($resumed.accounts | Where-Object { $_.name -eq 'Account42' -and $_.dataDir -eq $profileDir }).Count -ne 1) { throw 'Native panel lost profile after upgrade' }
+    'PASS native panel upgrade preserved account path and validated running executable'
 } finally {
     if ($shell) { Write-Host "Commander fixture: pid $($shell.Id), exited $($shell.HasExited)" }
     if ($storage -and (Test-Path (Join-Path $storage 'panel.log'))) { Get-Content (Join-Path $storage 'panel.log') -Tail 10 }
