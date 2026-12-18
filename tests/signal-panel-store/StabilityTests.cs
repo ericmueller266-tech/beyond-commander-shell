@@ -1,0 +1,180 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json.Nodes;
+using BeyondShell.SignalBridge;
+using BeyondShell.SignalPanel;
+
+internal static class TestProcess
+{
+    public static (int code, string stdout, string stderr) Run(ProcessStartInfo psi, string input = null, int timeoutMs = 120000)
+    {
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        psi.RedirectStandardOutput = psi.RedirectStandardError = true;
+        psi.RedirectStandardInput = input != null;
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Test process did not start");
+        var stdout = p.StandardOutput.ReadToEndAsync();
+        var stderr = p.StandardError.ReadToEndAsync();
+        async Task Feed()
+        {
+            if (input == null) return;
+            await using var stream = p.StandardInput.BaseStream;
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(input)).ConfigureAwait(false);
+        }
+        try
+        {
+            Task.WhenAll(stdout, stderr, Feed(), p.WaitForExitAsync())
+                .WaitAsync(TimeSpan.FromMilliseconds(timeoutMs)).GetAwaiter().GetResult();
+            return (p.ExitCode, stdout.Result, stderr.Result);
+        }
+        catch (TimeoutException ex)
+        {
+            try { if (!p.HasExited) p.Kill(true); } catch (InvalidOperationException) { }
+            if (!p.WaitForExit(5000)) throw new InvalidOperationException("Test child failed to exit", ex);
+            throw new TimeoutException($"Timed out after {timeoutMs}ms: {Path.GetFileName(psi.FileName)}", ex);
+        }
+    }
+}
+
+internal static class StabilityTests
+{
+    public static void Run()
+    {
+        using (var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+        {
+            listener.Start();
+            int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            var serve = Task.Run(async () =>
+            {
+                using var slow = await listener.AcceptTcpClientAsync();
+                await Task.Delay(1300);
+                using var retry = await listener.AcceptTcpClientAsync();
+                using var stream = retry.GetStream();
+                using var reader = new StreamReader(stream);
+                while (await reader.ReadLineAsync() is { Length: > 0 }) { }
+                string body = "{\"cdpPort\":9302,\"status\":\"ready\"}";
+                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {body.Length}\r\n\r\n{body}"));
+            });
+            var status = new BridgeStatusReader();
+            if (status.Read(9302, port) != "ready" || !serve.Wait(3000)) throw new Exception("Slow healthy bridge was lost");
+            if (status.Interpret("{\"cdpPort\":9303,\"status\":\"ready\"}",9302,port) != "disconnected")
+                throw new Exception("Wrong account reused");
+            Console.WriteLine("PASS slow bridge retry and account isolation");
+        }
+        EventTests.Run().GetAwaiter().GetResult();
+        MediaTests.Run().GetAwaiter().GetResult();
+        var root = Directory.CreateTempSubdirectory("panel-note-test-");
+        try
+        {
+            string file = Path.Combine(root.FullName, "notes.json");
+            var notes = new LocalNotesStore(file,root.FullName);
+            string final = notes.FileFor("a"), abandoned = final + ".2147483647." + Guid.NewGuid() + ".tmp";
+            string recent = final + ".2147483647." + Guid.NewGuid() + ".tmp";
+            File.WriteAllText(final,"ok");
+            File.WriteAllText(abandoned,"old");
+            File.WriteAllText(recent,"new");
+            File.SetLastWriteTimeUtc(abandoned, DateTime.UtcNow.AddDays(-2));
+            _ = new LocalNotesStore(file,root.FullName);
+            if (File.Exists(abandoned) || !File.Exists(recent) || File.ReadAllText(final)!="ok") throw new Exception("Unsafe temp cleanup");
+            File.Delete(final);
+            File.Delete(recent);
+            Console.WriteLine("PASS abandoned note cleanup preserves current writes");
+            Parallel.For(0, 48, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
+            {
+                LocalNotesStore.WriteNotes(file, new JsonObject { ["writer"] = i.ToString(), ["value"] = new string((char)('A' + i), 2048) });
+            });
+            var snapshot = LocalNotesStore.ReadNotes(file);
+            int writer = int.Parse((string)snapshot["writer"]);
+            if ((string)snapshot["value"] != new string((char)('A' + writer), 2048) || root.GetFiles().Length != 1)
+                throw new Exception("Incomplete concurrent note snapshot or temp file left");
+            Console.WriteLine("PASS concurrent note writes");
+            LibraryTests.Run(root.FullName).GetAwaiter().GetResult();
+            LocalInfoTests.Run().GetAwaiter().GetResult();
+            ModelTests.Run().GetAwaiter().GetResult();
+            LinkTests.Run().GetAwaiter().GetResult();
+            if (BridgeAttachmentWriter.NativeUpgradeBinding("await fn({ type: 'outgoing', note: '}', conversationId: c, attachments: a })") != "fn" ||
+                BridgeAttachmentWriter.NativeUpgradeBinding("await a({type:'outgoing',conversationId:1,attachments:[]});await b({type:'outgoing',conversationId:1,attachments:[]})") != null ||
+                BridgeAttachmentWriter.NativeWriterBinding("{ writeNewAttachmentData: w1 }") != "w1" ||
+                BridgeAttachmentWriter.NativeWriterReference("{ writeNewAttachmentData: mod.io.write }") is not { Binding: "mod", Properties: ["io", "write"] } ||
+                BridgeAttachmentWriter.NativeWriterReference("{ writeNewAttachmentData: this.write }") != null ||
+                BridgeAttachmentWriter.NativeWriterReference("{ writeNewAttachmentData: a.__proto__.b }") != null)
+                throw new Exception("BridgeAttachmentWriter binding extraction failed");
+            Console.WriteLine("PASS attachment writer binding extraction");
+            LanTests.CheckEventDeadline().GetAwaiter().GetResult();
+            foreach (var bad in new[] { "{", "[]", "null", """{"username":"a","username":"b"}""" })
+            {
+                using var body = new MemoryStream(Encoding.UTF8.GetBytes(bad));
+                if (BridgeLan.ParseLogin(body).Error != "请求无法处理") throw new Exception("Malformed login input accepted");
+            }
+            using (var large = new MemoryStream(new byte[4097]))
+                if (BridgeLan.ParseLogin(large).Error != "请求内容过长") throw new Exception("Missing login body limit");
+            using (var limit = new MemoryStream(Encoding.UTF8.GetBytes("{}".PadRight(4096))))
+                if (BridgeLan.ParseLogin(limit).Data == null) throw new Exception("Login body at limit rejected");
+            Console.WriteLine("PASS LAN login malformed, duplicate fields, 4096 / 4097 byte boundary");
+            var package = root.CreateSubdirectory("manifest");
+            var rendered = Path.Combine(package.CreateSubdirectory("src").FullName,"page-api.rendered.json");
+            File.WriteAllText(rendered,"{}");
+            var manifest = new JsonObject { ["version"]=1, ["files"]=new JsonObject {
+                ["src/page-api.rendered.json"]=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(rendered))) } };
+            void VerifyManifest(bool valid)
+            {
+                File.WriteAllText(Path.Combine(package.FullName,"bundle-manifest.json"),manifest.ToJsonString());
+                try { AccountRunner.ValidateBundleManifest(package.FullName); }
+                catch (PanelStoreException) when (!valid) { return; }
+                if (!valid) throw new Exception("Invalid native bundle accepted");
+            }
+            VerifyManifest(true);
+            manifest["version"]=2;
+            VerifyManifest(false);
+            manifest["version"]=1;
+            manifest["files"]=new JsonObject();
+            VerifyManifest(false);
+            Console.WriteLine("PASS native bridge requires supported manifest version and rendered script digest");
+            AdultGifTests.CheckSharedSuggestion(root.FullName).GetAwaiter().GetResult();
+            for (int round=0; round<8; round++)
+            {
+                string library = Path.Combine(root.FullName, $"channels-{round}.json");
+                var results = new int[8];
+                Parallel.For(0,results.Length,i => results[i]=ChannelLibrary.Handle(library,
+                    """{"op":"mutate","changes":[{"id":"deepl","baseRevision":0,"profile":{"key":"test"}}]}""").status);
+                if (results.Count(v=>v==200)!=1 || results.Any(v=>v is not (200 or 409 or 423)) ||
+                    Directory.Exists(library+".lock") || JsonNode.Parse(File.ReadAllText(library))["revision"].GetValue<int>()!=1)
+                    throw new Exception("Concurrent channel revision/lock failure: "+string.Join(",",results));
+            }
+            Console.WriteLine("PASS eight competing writes per channel leave a single revision and no stale lock");
+            var places = new PanelPlaces { Here=root.FullName, Root=root.FullName, UseSystem=false, Env=_=>null,
+                LocalAppData=root.FullName, UserProfile=root.FullName };
+            var panel = new PanelApp(new PanelStore(root.FullName,Path.Combine(root.FullName,"data")),places);
+            Directory.CreateDirectory(Path.Combine(places.Work,"src"));
+            File.WriteAllText(Path.Combine(places.Work,"src","page-api.rendered.json"),"{}");
+            var first = panel.StartTranscriptionCheck();
+            if (!ReferenceEquals(first,panel.StartTranscriptionCheck()) || !(bool)first["running"])
+                throw new Exception("Native probe was not coalesced");
+            if (!SpinWait.SpinUntil(()=>{
+                panel.UpdateTranscriptionCheck();
+                return panel.TranscriptionCheck["running"]?.GetValue<bool>()!=true;
+            },5000) || panel.TranscriptionCheck["componentPath"]==null || (bool)panel.TranscriptionCheck["ready"])
+                throw new Exception("Native probe should report missing components without Node");
+            panel.StartTranscriptionCheck();
+            panel.StopTranscriptionCheck();
+            Console.WriteLine("PASS native panel probes speech without Node, coalesces checks and drains on shutdown");
+        }
+        finally { root.Delete(true); }
+
+        ProcessStartInfo Child(string mode)
+        {
+            var psi = new ProcessStartInfo(Environment.ProcessPath);
+            if (Path.GetFileNameWithoutExtension(psi.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+                psi.ArgumentList.Add(typeof(StabilityTests).Assembly.Location);
+            psi.ArgumentList.Add(mode);
+            return psi;
+        }
+        var flood = TestProcess.Run(Child("--test-flood"));
+        if (flood.code != 0 || flood.stdout.Length != 262144 || flood.stderr.Length != 262144)
+            throw new Exception("Incomplete child output");
+        Console.WriteLine("PASS parallel pipe drain");
+        try { TestProcess.Run(Child("--test-hang"), timeoutMs: 1000); }
+        catch (TimeoutException) { Console.WriteLine("PASS child timeout"); return; }
+        throw new Exception("Test child should time out");
+    }
+}

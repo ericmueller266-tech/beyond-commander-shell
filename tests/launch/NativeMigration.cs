@@ -60,6 +60,14 @@ internal static partial class DesktopShortcut
             var start = Core.PanelStartInfo(dir);
             if (!start.CreateNoWindow || start.UseShellExecute || !start.ArgumentList.Contains("-STA") ||
                 start.ArgumentList.Last()!=Path.Combine(dir,"SignalPanel.ps1")) throw new Exception("panel launch");
+            string panelDir = Directory.CreateDirectory(Path.Combine(dir, "Signal-web")).FullName;
+            string shellExe = Path.Combine(dir, "出海指挥舱.exe");
+            File.WriteAllText(Path.Combine(panelDir, "panel-cs1.flag"), "1");
+            var nativePanel = Core.PanelStartInfo(panelDir, shellExe);
+            if (!nativePanel.CreateNoWindow || nativePanel.UseShellExecute || nativePanel.FileName != shellExe ||
+                !nativePanel.ArgumentList.SequenceEqual(new[] { "--signal-panel" }) ||
+                Core.PanelStartInfo(panelDir,Path.Combine(dir,"other","出海指挥舱.exe")).ArgumentList.Contains("--signal-panel"))
+                throw new Exception("native panel launch must match its own install");
             var staging = Path.Combine(dir,"install-"+Guid.NewGuid());
             Directory.CreateDirectory(Path.Combine(staging,"runtime"));
             Directory.CreateDirectory(Path.Combine(staging,"downloads"));

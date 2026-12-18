@@ -9,6 +9,17 @@ internal static class Program
             return SpeechArchive.Extract(Environment.CurrentDirectory, component);
         // 守护小进程（同一个 exe 带 --guard 启动）：只跑全局钩子、守着浏览器窗口，不开界面，见 Guard.cs
         if (args.Length > 0 && args[0] == "--guard") return Guard.Run(args);
+        // Signal 账号面板（原 SignalPanel.ps1，见 src/SignalPanel/PanelHost.cs）：同一个 exe 带 --signal-panel，不开主界面
+        if (args.Length > 0 && args[0] == "--signal-panel")
+        {
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (_, e) => Log.Crash("signal panel", e.Exception);
+            return SignalPanel.PanelHost.Run(args);
+        }
+        // Signal 网页桥（原 node.exe src/server.js，见 src/SignalBridge/BridgeHost.cs）：每个账号一个独立进程
+        if (args.Length > 0 && args[0] == "--signal-bridge")
+            return SignalBridge.BridgeHost.Run(args);
 
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();

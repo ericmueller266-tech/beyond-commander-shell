@@ -1,6 +1,8 @@
-param([Parameter(Mandatory)][string]$BundleDirectory)
+﻿param([Parameter(Mandatory)][string]$BundleDirectory)
 $ErrorActionPreference = 'Stop'
 $directory = (Resolve-Path -LiteralPath $BundleDirectory).Path
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-panel.vbs') -Destination (Join-Path $directory 'start-hidden.vbs') -Force
+[IO.File]::WriteAllText((Join-Path $directory 'panel-cs1.flag'), '1')
 & (Join-Path $PSScriptRoot 'Update-SignalTrayTiming.ps1') -PanelPath (Join-Path $directory 'SignalPanel.ps1')
 node (Join-Path $PSScriptRoot '../tools/prepare-signal-node.cjs') $directory
 if ($LASTEXITCODE) { throw 'Signal Node recovery preparation failed' }
@@ -61,6 +63,11 @@ try {
         if ($LASTEXITCODE) { throw 'Signal dynamic debug port patch does not match source bundle' }
         node (Join-Path $PSScriptRoot '../tests/signal-dynamic-port.mjs') (Join-Path $app 'src/cdp.js')
         if ($LASTEXITCODE) { throw 'Signal dynamic debug port test failed' }
+        # 只连 Signal 自己的隔离环境：指挥舱内嵌桌面端会加 bt_sd_* 隔离环境，网页桥重启后不能连到那里（否则一直卡在“正在打开 Signal”）
+        git -c core.autocrlf=false apply --no-index --whitespace=nowarn (Join-Path $PSScriptRoot 'signal-isolated-context.patch')
+        if ($LASTEXITCODE) { throw 'Signal isolated context patch does not match source bundle' }
+        node (Join-Path $PSScriptRoot '../tests/signal-isolated-context.mjs') (Join-Path $app 'src/cdp.js')
+        if ($LASTEXITCODE) { throw 'Signal isolated context test failed' }
         node (Join-Path $PSScriptRoot '../tools/prepare-workspace-ui.cjs') signal $app
         if ($LASTEXITCODE) { throw 'Signal toolbox update failed' }
         # 网页桥原作者开发时用的启动脚本（重启 Signal 带调试端口、开机自启、start.bat），指挥舱从来不用（Signal 由账号面板自己启动）。
@@ -69,6 +76,8 @@ try {
                               'scripts/launch-signal.ps1','scripts/autostart.ps1','scripts/install-autostart.ps1','install-autostart.bat','start.bat') {
             Remove-Item -LiteralPath (Join-Path $app $obsolete)
         }
+        node (Join-Path $PSScriptRoot '../tools/prepare-panel-services.mjs') $app
+        if ($LASTEXITCODE) { throw 'Native service routing did not match the bundled bridge' }
         node (Join-Path $PSScriptRoot '../tests/e2e/signal-translation.mjs') $app
         if ($LASTEXITCODE) { throw 'Signal translation opener regression' }
         node (Join-Path $PSScriptRoot '../tests/e2e/signal-recovery.cjs') $app
@@ -84,6 +93,9 @@ try {
             $target = Join-Path $app $item
             if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
         }
+        # 为 C# 原生网页桥预渲染 page-api.js（INSTALL_SCRIPT / DRAIN_SCRIPT / BUILD），客户机运行时无需 Node.js
+        node --input-type=module -e "import {INSTALL_SCRIPT,DRAIN_SCRIPT} from './src/page-api.js'; import {BUILD} from './public/build-info.js'; import fs from 'node:fs'; fs.writeFileSync('./src/page-api.rendered.json', JSON.stringify({install:INSTALL_SCRIPT, drain:DRAIN_SCRIPT, build:BUILD}));"
+        if ($LASTEXITCODE) { throw 'Failed to render page-api.rendered.json for C# SignalBridge' }
         node scripts/validate-bundle.mjs --write
         if ($LASTEXITCODE) { throw 'Signal manifest generation failed' }
         node scripts/validate-bundle.mjs

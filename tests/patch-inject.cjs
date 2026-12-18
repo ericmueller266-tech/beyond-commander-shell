@@ -46,10 +46,29 @@ test('no detectable debugger domains are enabled by the commander', () => {
   // 唯一例外：信号桌面端（本机官方 Signal 程序，不是网站）换主题时短暂打开 Runtime 找 Electron 的隔离环境，用完立刻关掉（SdTheme）
   const sd = cs.match(/static async Task SdTheme\(string key,PatchPage p\)[\s\S]*?\r?\n    \}\r?\n/);
   assert.ok(sd && sd[0].includes('"Runtime.disable"'), 'SdTheme must turn Runtime off again');
-  const sites = cs.replace(sd[0], '');
+  // 第二个例外：Signal 网页桥（C# 版，原来是 Node 的 cdp.js）只连本机官方 Signal 桌面端的 background.html，
+  // 和 Node 版一样要用 Runtime.enable / Runtime.addBinding。只放过这一个文件，并锁死它连不到网站：
+  // 只连回环地址、只认 background.html 页面、不开其他调试域；SignalBridge 里别的文件照样不许用。
+  const bridgeRel = path.join('SignalBridge', 'CdpClient.cs');
+  const bridge = fs.readFileSync(path.join(__dirname, '../src', bridgeRel), 'utf8');
+  assert.match(bridge, /new\[\] \{ "127\.0\.0\.1", "::1" \}/, 'bridge must default to loopback only');
+  // 运行时拒绝用例在 tests/signal-panel-store/CdpTests.cs（非本机地址、网站同名页面、指向别处的调试地址、两个同名页面）；
+  // 这里再锁住这几道检查本身不被删掉
+  assert.match(bridge, /\(string\)t\?\["type"\] == "page" && IsSignalBackgroundUrl\(\(string\)t\?\["url"\]\)/, 'bridge must only attach to Signal background.html');
+  assert.match(bridge, /u\.IsFile && u\.IsLoopback && u\.AbsolutePath\.EndsWith\("\/background\.html"/, 'Signal page must be a local file');
+  assert.match(bridge, /if \(!IsOwnDebuggerUrl\(\(string\)pages\[0\]\["webSocketDebuggerUrl"\]\)\) throw/, 'debugger socket must be on this machine');
+  assert.match(bridge, /if \(!string\.IsNullOrEmpty\(host\) && !IsLoopbackHost\(host\)\) throw/, 'non-loopback host must be refused');
+  const cdpTests = fs.readFileSync(path.join(__dirname, 'signal-panel-store/CdpTests.cs'), 'utf8');
+  for (const name of ['non-loopback host refused at construction', '"cdp: refused - " + label', '"website page named background.html"', '"debugger address on another machine"', '"two Signal-like pages (ambiguous)"'])
+    assert.ok(cdpTests.includes(name), 'runtime rejection test missing: ' + name);
+  for (const domain of ['Console.enable', 'Debugger.enable', 'Network.enable', 'Log.enable'])
+    assert.ok(!bridge.includes('"' + domain + '"'), domain + ' must not be used by the bridge');
+  assert.ok(!/new CdpClient\(\s*"(?!127\.0\.0\.1"|::1")/.test(cs), 'the bridge must not be pointed at a non-loopback host');
+  assert.ok(cs.includes(bridge), 'bridge exemption must match the whole bridge file');
+  const sites = cs.replace(sd[0], '').replace(bridge, '');
   for (const domain of ['Runtime.enable', 'Console.enable', 'Debugger.enable', 'Network.enable', 'Log.enable'])
     assert.ok(!sites.includes('"' + domain + '"'), domain + ' must not be used');
-  assert.ok(!/Runtime\.addBinding/.test(cs), 'bindings need Runtime.enable; use the pump instead');
+  assert.ok(!/Runtime\.addBinding/.test(cs.replace(bridge, '')), 'bindings need Runtime.enable; use the pump instead');
   // 绿色模式下换成只在指挥舱自己页面运行的版本，但仍然放在隔离环境里
   assert.match(cs, /addScriptToEvaluateOnNewDocument", new \{ source = (injectIsolated|srcIso|iso), worldName = WORLD/);
   assert.match(cs, /greenIsolated \?\?= onlyOnOwnPages\(injectIsolated\)/);

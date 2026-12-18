@@ -1,0 +1,80 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Signal 账号面板 C# 版存储层（src/SignalPanel/PanelStore.cs）的测试：照 tests/signal-panel-store.ps1 的用例，
+       另外检查和 PowerShell 版互相读写对方的文件（迁移期间两个版本会交替运行） -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>BeyondShell</RootNamespace>
+    <UseWindowsForms>true</UseWindowsForms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/SignalPanel/PanelStore.cs" />
+    <Compile Include="../../src/SignalPanel/PanelHttp.cs" />
+    <Compile Include="../../src/SignalPanel/PanelProcess.cs" />
+    <Compile Include="../../src/SignalPanel/PanelAccounts.cs" />
+    <Compile Include="../../src/SignalPanel/PanelApp.cs" />
+    <Compile Include="../../src/SignalPanel/PanelApp.Accounts.cs" />
+    <Compile Include="../../src/SignalPanel/PanelApp.Storage.cs" />
+    <Compile Include="../../src/SignalPanel/PanelApp.Extras.cs" />
+    <Compile Include="../../src/SignalPanel/PanelData.cs" />
+    <Compile Include="../../src/SignalPanel/ChannelLibrary.cs" />
+    <Compile Include="../../src/SignalPanel/PanelApp.Background.cs" />
+    <Compile Include="../../src/SignalPanel/SignalTrayPresenter.cs" />
+    <Compile Include="../../src/SignalPanel/PanelHost.cs" />
+    <Compile Include="../../src/SignalBridge/CdpClient.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeReadApi.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeWriteApi.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeLocalApi.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeMedia.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeFollowup.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeLibraries.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeLocalInfo.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeModels.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.Terms.cs" />
+    <EmbeddedResource Include="../../src/SignalBridge/BridgeIdioms.json" LogicalName="Beyond.Signal.Idioms" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.Diagnostic.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeSpeech.cs" />
+    <Compile Include="../../src/SignalBridge/WebAudio.cs" />
+    <Compile Include="../../src/SignalBridge/PanelServices.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeSpeech.Media.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeGiphy.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeMediaFormat.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeAdultGifs.cs" />
+    <Compile Include="../../src/SignalBridge/BridgePreview.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeLan.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeHttp.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeHost.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeLoginWindow.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeReactions.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeSpeech.Install.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeSpeech.Jobs.cs" />
+    <Compile Include="../../src/Modules/SpeechArchive.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.Hy.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.Ai.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.Custom.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.Prompts.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeTranslation.Quality.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeLink.cs" />
+    <EmbeddedResource Include="../../src/SignalBridge/native-link-view.js" LogicalName="Beyond.Signal.NativeLinkView" />
+    <Compile Include="../../src/SignalBridge/BridgeSendApi.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeThumbnail.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeEvents.cs" />
+    <Compile Include="../../src/SignalBridge/SignalBridge.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeAttachmentWriter.cs" />
+    <Compile Include="../../src/SignalBridge/JsCompat.cs" />
+    <Compile Include="../../src/SignalBridge/ContactStore.cs" />
+    <Compile Include="../../src/SignalBridge/NotesStore.cs" />
+    <Compile Include="../../src/SignalBridge/TimeZoneNames.cs" />
+    <Compile Include="../../src/SignalBridge/TimeZoneNames.Check.cs" />
+    <Compile Include="../../src/SignalBridge/JsLowerMap.cs" />
+    <Compile Include="../../src/SignalBridge/JsLowerMap.Lookup.cs" />
+    <Compile Include="../../src/Native.cs" />
+    <Compile Include="../../src/Modules/MsRuntime.cs" />
+    <Compile Include="../../src/Modules/DesktopShortcut.cs" />
+  </ItemGroup>
+</Project>

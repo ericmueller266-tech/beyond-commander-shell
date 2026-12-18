@@ -59,6 +59,54 @@ internal static partial class DesktopShortcut
         return chrome;
     }
 
+    // 写（或覆盖）一个普通快捷方式：先写临时文件再换上去，写到一半断电也不会留下坏的 .lnk。
+    // showCmd：1 正常、3 最大化、7 最小化
+    public static void Write(string path, string target, string args, string workDir, int showCmd, string description, string icon = null)
+    {
+        string dir = Path.GetDirectoryName(path);
+        Directory.CreateDirectory(dir);
+        string temp = Path.Combine(dir, "." + Guid.NewGuid().ToString("N") + ".lnk");
+        var link = (IShellLinkW)new ShellLink();
+        try
+        {
+            link.SetPath(target);
+            link.SetArguments(args ?? "");
+            link.SetWorkingDirectory(workDir ?? "");
+            link.SetShowCmd(showCmd);
+            link.SetDescription(description ?? "");
+            if (icon != null) link.SetIconLocation(icon, 0);
+            ((IPersistFile)link).Save(temp, true);
+            File.Move(temp, path, true);
+        }
+        finally
+        {
+            Marshal.FinalReleaseComObject(link);
+            try { File.Delete(temp); } catch (IOException) { }
+        }
+    }
+
+    // 读快捷方式的目标和参数（测试和自检用）
+    // raw：true 时目标照写进去的原样（含 %环境变量%），false 时展开成实际路径（和 WScript.Shell 的 TargetPath 一样）
+    public static (string target, string args, string workDir, int showCmd, string description) Read(string path, bool raw = true)
+    {
+        var link = (IShellLinkW)new ShellLink();
+        try
+        {
+            ((IPersistFile)link).Load(path, 0);
+            var target = new System.Text.StringBuilder(1024);
+            var args = new System.Text.StringBuilder(4096);
+            var dir = new System.Text.StringBuilder(1024);
+            var desc = new System.Text.StringBuilder(1024);
+            link.GetPath(target, target.Capacity, IntPtr.Zero, raw ? 0x4u /* SLGP_RAWPATH */ : 0u);
+            link.GetArguments(args, args.Capacity);
+            link.GetWorkingDirectory(dir, dir.Capacity);
+            link.GetShowCmd(out int show);
+            link.GetDescription(desc, desc.Capacity);
+            return (target.ToString(), args.ToString(), dir.ToString(), show, desc.ToString());
+        }
+        finally { Marshal.FinalReleaseComObject(link); }
+    }
+
     public static string Create(string desktop, string display, string chrome, string profileDir, string signalKey = null)
     {
         bool signal=signalKey!=null;

@@ -46,6 +46,38 @@ try {
     [IO.File]::WriteAllText((Join-Path $appearance 'shortcut-name.txt'),'出海指挥舱')
     $keepFixture = Join-Path $env:LOCALAPPDATA 'BeyondCommander\keep-on-uninstall-fixture.txt'
     [IO.File]::WriteAllText($keepFixture,'customer settings live next to this file')
+    foreach ($retired in '更新并检查.bat','update-and-check.ps1') {
+        if (Test-Path (Join-Path $bridge $retired)) { throw "Retired Node updater installed: $retired" }
+    }
+    # Exercise a real mid-copy abort. Keep the original runtime until commit.
+    $zip = Join-Path $bridge 'signalwebapp-main.zip'
+    $legacyFiles = @($scriptPath, (Join-Path $bridge 'bundled\node\node.exe'), (Join-Path $bridge 'bundled\repair\node.bin'))
+    $originalPanel = [IO.File]::ReadAllBytes($scriptPath)
+    foreach ($path in $legacyFiles) {
+        [void][IO.Directory]::CreateDirectory((Split-Path $path))
+        [IO.File]::WriteAllText($path,'rollback-marker')
+    }
+    # Use a distinct previous archive even when the runner installs the same build twice.
+    [IO.File]::WriteAllText($zip,'previous-archive-marker')
+    $held = [IO.File]::Open($zip,'Open','Read','Read')
+    try {
+        $rollbackLog = Join-Path $root 'rollback.log'
+        $abort = Start-Process $setup -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' + $dir + '" /LOG="' + $rollbackLog + '"') -PassThru
+        if (!$abort.WaitForExit(180000)) { throw 'Locked archive setup timed out' }
+        if ($abort.ExitCode -ne 5) {
+            Get-Content -LiteralPath $rollbackLog -Tail 45
+            throw "Locked bridge archive expected rollback exit 5, got $($abort.ExitCode)"
+        }
+        if ([IO.File]::ReadAllText($zip) -ne 'previous-archive-marker') { throw 'Locked previous archive changed' }
+        if (@(Select-String -LiteralPath $rollbackLog -SimpleMatch 'Save-UpgradeFiles.ps1 exit status 0').Count -lt 2) { throw 'Missing backup or rollback' }
+        foreach ($path in $legacyFiles) {
+            if ([IO.File]::ReadAllText($path) -ne 'rollback-marker') { throw "Lost previous file during rollback: $path" }
+        }
+    } finally { $held.Dispose() }
+    Copy-Item -LiteralPath 'stage/Signal-web/signalwebapp-main.zip' -Destination $zip -Force
+    [IO.File]::WriteAllBytes($scriptPath,$originalPanel)
+    foreach ($path in $legacyFiles[1..2]) { [IO.File]::Delete($path) }
+    Write-Host 'PASS mid-copy rollback preserved panel and old runtime'
     Write-Host 'Clean install verified; simulating previous-version file lock'
     # Reproduce build-135: a bundled .pak denies delete sharing even without a visible window.
     $pak = Join-Path $dir 'NativeSignal\chrome_100_percent.pak'
@@ -100,18 +132,20 @@ try {
         Start-Sleep -Milliseconds 300
     } while ([DateTime]::UtcNow -lt $deadline)
     if ($shell.HasExited -or !$running) { throw "Live commander did not acquire its instance lock (exit $($shell.ExitCode))." }
-    # An unregistered bridge process with the same script argument as a real worker.
-    # -e supplies the only JS executed. The server path is just a fixture argument.
-    $orphanArgs = '-e "setInterval(()=>{},1000)" "'+(Join-Path $work 'src\server.js')+'" --signal-panel-account=Account42'
-    $orphan = Start-Process (Join-Path $bridge 'bundled\node\node.exe') -ArgumentList $orphanArgs -WindowStyle Hidden -PassThru
+    # An unregistered C# bridge worker process for this install directory.
+    $prevPort = $env:PORT; $prevCdp = $env:SIGNAL_CDP_PORT
+    $env:PORT = '17942'; $env:SIGNAL_CDP_PORT = '19242'
+    $orphanArgs = '--signal-bridge --work "' + $work + '" --signal-panel-account=Account42'
+    $orphan = Start-Process (Join-Path $dir '出海指挥舱.exe') -ArgumentList $orphanArgs -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $root 'orphan.stdout') -RedirectStandardError (Join-Path $root 'orphan.stderr')
+    $env:PORT = $prevPort; $env:SIGNAL_CDP_PORT = $prevCdp
     if (!(Test-Path (Join-Path $storage 'runtime.json'))) { [IO.File]::WriteAllText((Join-Path $storage 'runtime.json'),'[]') }
-    if ($orphan.WaitForExit(600)) { throw 'Unregistered worker fixture exited early' }
+    if ($orphan.WaitForExit(600)) { throw "Unregistered C# bridge worker fixture exited early (exit $($orphan.ExitCode))" }
     Install 'overlay' $true
-    if (!$orphan.WaitForExit(3000)) { throw 'Overlay left an unregistered bundled bridge running' }
+    if (!$orphan.WaitForExit(3000)) { throw 'Overlay left an unregistered C# bridge worker running' }
     if (Test-Path (Split-Path $pak)) { throw 'Upgrade left retired native client files' }
     $after = State
-    if (!$old.HasExited -or !$shell.HasExited -or $after.panelBuild -ne 'signal-panel-media19' -or $after.bridgeVersion -ne '2.5.5-beyond-media.45' -or $after.bridgeError) { throw 'Previous process or version survived the upgrade' }
-    if ($after.panelFileHash -ne (Get-FileHash $scriptPath).Hash -or [IO.File]::ReadAllText((Join-Path $work '.bridge-stamp')).Trim() -ne (Get-FileHash (Join-Path $bridge 'signalwebapp-main.zip')).Hash) { throw 'Running session does not match installed files' }
+    if (!$old.HasExited -or !$shell.HasExited -or $after.panelBuild -ne 'signal-panel-cs1' -or !$after.bridgeReady -or $after.bridgeVersion -ne '2.5.5-beyond-media.45' -or $after.bridgeError) { throw 'Previous process or version survived the upgrade' }
+    if ($after.panelFileHash -ne (Get-FileHash (Join-Path $dir '出海指挥舱.exe')).Hash -or [IO.File]::ReadAllText((Join-Path $work '.bridge-stamp')).Trim() -ne (Get-FileHash (Join-Path $bridge 'signalwebapp-main.zip')).Hash) { throw 'Running session does not match installed files' }
     if (!(Get-Content (Join-Path $work '.tldr-settings.json') -Raw | ConvertFrom-Json).overlayTest) { throw 'Account settings were lost' }
     if (Test-Path (Join-Path $settings 'commander-upgrade.json')) { throw 'Upgrade is still pending' }
     'PASS running commander exited and running panel was replaced, with matching bundle and preserved settings'
@@ -143,10 +177,16 @@ try {
         $reply = Invoke-RestMethod "$base/api/desktop-shortcut" -Method Post -Headers $headers -ContentType 'application/json' -Body '{"name":"Account42"}'
         if ($reply.fileName -ne 'Signal - Account42.lnk' -or !(Test-Path -LiteralPath $lnk)) { throw 'Missing account shortcut' }
     }
-    # Uninstall while the Signal panel and a process started from the bundled node.exe are running: the uninstaller
+    # Uninstall while the Signal panel and a C# --signal-bridge worker are running: the uninstaller
     # stops both first, so their files are removed and a reinstall does not stop at "DeleteFile failed; code 5".
     $bundledNode = Join-Path $bridge 'bundled\node\node.exe'
-    $stray = Start-Process $bundledNode -ArgumentList '-e "setInterval(() => {}, 1000)"' -WindowStyle Hidden -PassThru
+    $bundledRepair = Join-Path $bridge 'bundled\repair\node.bin'
+    if (Test-Path $bundledNode) { throw 'Bundled node.exe should no longer be installed' }
+    if (Test-Path $bundledRepair) { throw 'Bundled repair/node.bin should no longer be installed' }
+    $prevPort = $env:PORT; $prevCdp = $env:SIGNAL_CDP_PORT
+    $env:PORT = '17943'; $env:SIGNAL_CDP_PORT = '19243'
+    $stray = Start-Process (Join-Path $dir '出海指挥舱.exe') -ArgumentList ('--signal-bridge --work "' + $work + '" --signal-panel-account=Account42') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $root 'stray.stdout') -RedirectStandardError (Join-Path $root 'stray.stderr')
+    $env:PORT = $prevPort; $env:SIGNAL_CDP_PORT = $prevCdp
     $uninstaller = Join-Path $dir 'uninstall\unins000.exe'
     if (!(Test-Path $uninstaller)) { throw 'Uninstaller not found' }
     Start-Process $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' | Out-Null
@@ -154,8 +194,8 @@ try {
     while ((Test-Path $uninstaller) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
     if (Test-Path $uninstaller) { throw 'Uninstall did not finish' }
     $stray.Refresh()
-    if (!$stray.HasExited) { throw 'A process started from the bundled node.exe survived the uninstall' }
-    if (Test-Path $bundledNode) { throw 'The uninstall left bundled node.exe behind' }
+    if (!$stray.HasExited) { throw 'A C# --signal-bridge worker survived the uninstall' }
+    if (Test-Path (Join-Path $dir '出海指挥舱.exe')) { throw 'The uninstall left 出海指挥舱.exe behind' }
     $panelUp = $true
     try { $null = State } catch { $panelUp = $false }
     if ($panelUp) { throw 'The Signal panel survived the uninstall' }
@@ -174,9 +214,27 @@ try {
     if (Test-Path -LiteralPath (Join-Path $appearance 'shortcut-name.txt')) { throw 'Uninstall kept the shortcut-renamed marker, so a reinstall would not rename again' }
     'PASS uninstall removed the renamed shortcut and kept the customer settings folder'
     Install 'reinstall' $false
-    if (!(Test-Path $bundledNode)) { throw 'Reinstall did not restore bundled node.exe' }
-    'PASS uninstall stopped the Signal panel and Signal web first, and a reinstall went through'
+    if (Test-Path $bundledNode) { throw 'Reinstall unexpectedly installed bundled node.exe' }
+    if (Test-Path $bundledRepair) { throw 'Reinstall unexpectedly installed bundled repair/node.bin' }
+    'PASS uninstall stopped the Signal panel and C# Signal bridge first, and a no-Node reinstall went through'
+    $exe = Join-Path $dir '出海指挥舱.exe'
+    $native = Start-Process $exe -ArgumentList '--signal-panel --skip-auto-start' -WorkingDirectory $bridge -PassThru -WindowStyle Hidden
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    $state = $null
+    do {
+        if ($native.HasExited) { throw 'Native panel exited before readiness' }
+        try { $state = State } catch { Start-Sleep -Milliseconds 400 }
+    } while (!$state -and [DateTime]::UtcNow -lt $deadline)
+    if ($state.panelBuild -ne 'signal-panel-cs1' -or $state.panelFileHash -ne (Get-FileHash $exe).Hash -or !$state.bridgeReady) { throw 'Native panel did not start from the installed executable' }
+    Install 'native-overlay' $true
+    $resumed = State
+    if (!$native.HasExited -or $resumed.panelBuild -ne 'signal-panel-cs1' -or $resumed.panelFileHash -ne (Get-FileHash $exe).Hash -or !$resumed.bridgeReady) { throw 'Native panel not restored after overlay' }
+    if (@($resumed.accounts | Where-Object { $_.name -eq 'Account42' -and $_.dataDir -eq $profileDir }).Count -ne 1) { throw 'Native panel lost profile after upgrade' }
+    'PASS native panel upgrade preserved account path and validated running executable'
 } finally {
+    foreach ($p in @($orphan, $stray, $native, $old, $shell)) {
+        if ($p) { try { $p.Refresh(); if (!$p.HasExited) { $p.Kill(); [void]$p.WaitForExit(3000) } } catch {} }
+    }
     if ($shell) { Write-Host "Commander fixture: pid $($shell.Id), exited $($shell.HasExited)" }
     if ($storage -and (Test-Path (Join-Path $storage 'panel.log'))) { Get-Content (Join-Path $storage 'panel.log') -Tail 10 }
     try {

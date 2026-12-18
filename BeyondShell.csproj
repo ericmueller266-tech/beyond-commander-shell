@@ -54,4 +54,8 @@
       </AssemblyAttribute>
     </ItemGroup>
   </Target>
+  <ItemGroup>
+    <EmbeddedResource Include="src/SignalBridge/native-link-view.js" LogicalName="Beyond.Signal.NativeLinkView" />
+    <EmbeddedResource Include="src/SignalBridge/BridgeIdioms.json" LogicalName="Beyond.Signal.Idioms" />
+  </ItemGroup>
 </Project>

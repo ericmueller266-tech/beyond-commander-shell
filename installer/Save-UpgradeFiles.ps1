@@ -1,0 +1,57 @@
+﻿# Save only installed program files. Account storage is outside these paths.
+param([Parameter(Mandatory)][string]$App, [switch]$Restore)
+$ErrorActionPreference = 'Stop'
+# A PS7 launcher can pass its own module search path to Windows PowerShell.
+if ($PSVersionTable.PSVersion.Major -le 5) {
+    $systemModules = Join-Path $PSHOME 'Modules'
+    if (($env:PSModulePath -split ';')[0] -ne $systemModules) { $env:PSModulePath = $systemModules + ';' + $env:PSModulePath }
+}
+$App = [IO.Path]::GetFullPath($App).TrimEnd('\')
+$backup = Join-Path $PSScriptRoot 'previous-app'
+$index = Join-Path $PSScriptRoot 'previous-files.json'
+function Check-Path([string]$path) {
+    if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Cannot replace a linked program path: $path"
+    }
+}
+function Save-ProgramFile([string]$relative) {
+    $source = Join-Path $App $relative
+    if (!(Test-Path -LiteralPath $source)) { return }
+    Check-Path $source
+    if (Test-Path -LiteralPath $source -PathType Container) {
+        foreach ($child in Get-ChildItem -LiteralPath $source -Force) {
+            $next = Join-Path $relative $child.Name
+            if ($next -in @('Signal-web\bundled\node','Signal-web\bundled\repair')) { continue }
+            Save-ProgramFile $next
+        }
+        return
+    }
+    $copy = Join-Path $backup $relative
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $copy))
+    [IO.File]::Copy($source,$copy,$true)
+    $hash = (Get-FileHash -LiteralPath $copy).Hash
+    if (!$hash -or $hash -ne (Get-FileHash -LiteralPath $source).Hash) { throw "Backup mismatch: $relative" }
+    [pscustomobject]@{name=$relative;hash=$hash}
+}
+Check-Path $App
+if (!$Restore) {
+    $files = foreach ($item in @('出海指挥舱.exe','Signal-web','resources\app','uninstall\Update-RunningBridge.ps1','uninstall\Restore-Previous.ps1')) {
+        Save-ProgramFile $item
+    }
+    [IO.File]::WriteAllText($index,(ConvertTo-Json -InputObject @($files) -Compress))
+    exit 0
+}
+foreach ($item in ([IO.File]::ReadAllText($index) | ConvertFrom-Json)) {
+    $target = [IO.Path]::GetFullPath((Join-Path $App $item.name))
+    if (!$target.StartsWith($App+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid backup path' }
+    $path = $target
+    while ($path -ne $App) {
+        if (Test-Path -LiteralPath $path) { Check-Path $path }
+        $path = Split-Path -Parent $path
+    }
+    if ([IO.File]::Exists($target) -and (Get-FileHash -LiteralPath $target).Hash -eq $item.hash) { continue }
+    $source = Join-Path $backup $item.name
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
+    [IO.File]::Copy($source,$target,$true)
+    if ((Get-FileHash -LiteralPath $target).Hash -ne $item.hash) { throw "Restore mismatch: $target" }
+}

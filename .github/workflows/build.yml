@@ -29,7 +29,7 @@ concurrency:
 
 env:
   # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
-  PAYLOAD_REF: 954ab0eb14f46b3b1ee066d1cda60ee428f6f799
+  PAYLOAD_REF: 13767995f1a9b1014e68a8ae7278143052b73b11
 
 jobs:
   signal-compat:
@@ -343,6 +343,20 @@ jobs:
       - name: Test local data encryption
         run: dotnet run --project tests/securefile/SecureFileTest.csproj -c Release
 
+      # Signal 账号面板 C# 版存储层：坏文件恢复、原子写入、锁、存储位置，并和 PowerShell 版互相读写对方的文件
+      - name: Test C# Signal panel store
+        run: dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- payload/Signal-web/SignalPanel.ps1
+
+      - name: Exercise account management buttons against the C# panel with isolated test accounts
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $modules = Join-Path $env:RUNNER_TEMP panel-ui
+          npm install --prefix $modules --ignore-scripts --no-audit --no-fund --no-save playwright-core@1.49.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:NODE_PATH = Join-Path $modules node_modules
+          dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release --no-build -- --panel-ui payload/Signal-web/panel.html
+
       - name: Test interrupted backups and native homepage startup
         timeout-minutes: 6
         shell: pwsh
@@ -440,12 +454,20 @@ jobs:
           # 手动双击用的旧入口（设置面板里已经能换图标；它还是「隐藏 + 绕过执行策略」的老写法）
           Remove-Item -LiteralPath 'stage/Signal-web/自定义桌面图标.cmd' -Force -ErrorAction SilentlyContinue
           ./installer/Prepare-SignalBridge.ps1 -BundleDirectory stage/Signal-web
+          # 网页桥 C# 版存储层和打完补丁的 Node 版逐条对照（用客户实际跑的那个 node.exe：小写表、报错文字都以它为准）
+          $bridgeNode = 'stage/Signal-web/bundled/node/node.exe'
+          if (-not (Test-Path -LiteralPath $bridgeNode)) { throw "Bundled node.exe not found at $bridgeNode" }
+          dotnet run --project tests/signal-panel-store/PanelStoreTest.csproj -c Release -- --bridge-diff stage/Signal-web/signalwebapp-main.zip $bridgeNode
+          if ($LASTEXITCODE) { throw 'C# bridge stores differ from the Node bridge' }
           ./tests/signal-startup.ps1 stage/Signal-web/SignalPanel.ps1
           ./tests/signal-independent.ps1 stage/Signal-web/SignalPanel.ps1
           ./tests/signal-update-watch.ps1 stage/Signal-web/SignalPanel.ps1
           ./tests/signal-import.ps1 stage/Signal-web/SignalPanel.ps1
           powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/signal-node-repair.ps1 stage/Signal-web
           if ($LASTEXITCODE) { throw "Signal Node recovery tests failed" }
+          # Signal 网页桥已由 C# 原生实现（--signal-bridge），移除捆绑的 node.exe 与 repair/node.bin（释放 ~166 MB）
+          Remove-Item -LiteralPath 'stage/Signal-web/bundled/node' -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item -LiteralPath 'stage/Signal-web/bundled/repair' -Recurse -Force -ErrorAction SilentlyContinue
           node tools/signal-panel-entry.cjs stage/Signal-web
           # 脚本里现场编译的 C#（Add-Type）提前编译成 DLL：客户电脑上不再调用编译器（杀毒软件很警惕这种写法）
           powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File tools/Precompile-AddType.ps1 -Files stage/Signal-web/SignalPanel.ps1,stage/Signal-web/ShortcutAppearance.ps1
@@ -464,7 +486,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Bundled FFmpeg could not convert the media samples' }
           $files = Get-ChildItem stage -Recurse -File | Sort-Object FullName
           $sum = ($files | Measure-Object -Property Length -Sum).Sum
-          $maxBytes = 430MB + (Get-Item stage/Signal-web/bundled/repair/node.bin).Length
+          $maxBytes = 350MB
           if ($sum -gt $maxBytes) { throw "Stage exceeds size budget: $sum bytes > $maxBytes bytes" }
           $files | ForEach-Object { "{0}`t{1}" -f $_.Length, $_.FullName.Substring((Resolve-Path stage).Path.Length + 1) } | Set-Content stage-manifest.txt
           "stageBytes=$sum" | Add-Content build-provenance.txt
@@ -610,7 +632,8 @@ jobs:
           exit 1
 
       - name: Test build for review
-        if: github.event_name == 'pull_request'
+        # Keep the migration branch review-only. Run all build and test steps above.
+        if: github.event_name == 'pull_request' && github.head_ref != 'feat/signal-panel-cs'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
@@ -628,7 +651,7 @@ jobs:
 
       # 发布失败时才留一份在 Actions 里（3 天），免得白编
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: failure() && github.head_ref != 'feat/signal-panel-cs'
         with:
           name: BeyondCommander-Setup
           path: out/BeyondCommander-Setup.exe

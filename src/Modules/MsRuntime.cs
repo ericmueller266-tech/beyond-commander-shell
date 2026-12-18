@@ -40,7 +40,13 @@ internal static class MsRuntime
 
     // 文件带有效的 Authenticode 签名、签名证书的组织是 Microsoft Corporation 才算通过。
     // 调用方在核对前就以 FileShare.Read 打开文件并一直拿着到运行结束，核对完到运行之间文件不能被换掉。
-    internal static bool IsMicrosoftSigned(string path, out string why)
+    internal static bool IsMicrosoftSigned(string path, out string why) =>
+        // 看证书的“组织”（O=）：微软各产品线的签名证书名字不同（如 .NET），组织都是 Microsoft Corporation
+        IsSignedBy(path, cert => cert.SubjectName.Decode(X500DistinguishedNameFlags.UseNewLines)
+            .Split('\n').Any(part => part.Trim() == "O=Microsoft Corporation"), "微软", out why);
+
+    // 文件带有效的 Authenticode 签名，且签名证书让 accept 认可。who 只用在出错说明里（“签名者不是 who”）。
+    internal static bool IsSignedBy(string path, Func<X509Certificate2, bool> accept, string who, out string why)
     {
         int code = VerifyTrust(path);
         if (code != 0) { why = "数字签名无效（0x" + code.ToString("X8") + "）"; return false; }
@@ -49,10 +55,7 @@ internal static class MsRuntime
 #pragma warning disable SYSLIB0057
             using var cert = new X509Certificate2(X509Certificate.CreateFromSignedFile(path));
 #pragma warning restore SYSLIB0057
-            // 看证书的“组织”（O=）：微软各产品线的签名证书名字不同（如 .NET），组织都是 Microsoft Corporation
-            bool microsoft = cert.SubjectName.Decode(X500DistinguishedNameFlags.UseNewLines)
-                .Split('\n').Any(part => part.Trim() == "O=Microsoft Corporation");
-            if (!microsoft) { why = "签名者不是微软（" + cert.GetNameInfo(X509NameType.SimpleName, false) + "）"; return false; }
+            if (!accept(cert)) { why = "签名者不是" + who + "（" + cert.GetNameInfo(X509NameType.SimpleName, false) + "）"; return false; }
         }
         catch (Exception e) { why = "读不出签名者：" + e.Message; return false; }
         why = "";

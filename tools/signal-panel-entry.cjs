@@ -58,5 +58,12 @@ async function run(fn, accountName) {`);
     if(!s.includes(marker))throw Error('Signal account navigation hook missing: '+marker);
   }
 }
+// Keep the existing check row and the legacy Node download action for older bridges.
+const nodeLabel = "checkRow(!!v.nodeOk, 'Node.js 22 或更高',";
+const runtimeLabel = "checkRow(!!v.nodeOk, v.nodeOk && !v.node ? '内置网页运行环境' : 'Node.js 22 或更高',";
+if(!s.includes(runtimeLabel)){
+  if(s.split(nodeLabel).length!==2) throw Error('Signal panel runtime check row missing');
+  s=s.replace(nodeLabel,runtimeLabel);
+}
 fs.writeFileSync(file, crlf ? s.replace(/\n/g, '\r\n') : s);
 console.log('signal panel entry ready');
