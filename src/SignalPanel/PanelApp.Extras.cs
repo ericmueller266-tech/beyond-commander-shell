@@ -1,5 +1,4 @@
-using System.Diagnostics;
-using System.Net.Http;
+using BeyondShell.SignalBridge;
 using System.Text;
 using System.Text.Json.Nodes;
 
@@ -164,125 +163,47 @@ internal sealed partial class PanelApp
         return new JsonObject { ["web"] = web, ["signalRoot"] = Store.Root, ["signalDataRoot"] = Store.DataRoot, ["signalBridge"] = Store.Work, ["signalNotes"] = Path.Combine(Store.Work, "notes-v2"), ["accounts"] = accounts };
     }
 
-    // ---------------- 网页语音（独立的本机语音服务，和账号无关） ----------------
-
+    // Web audio and storage migration must never operate on different roots mid-request.
     readonly SemaphoreSlim audioGate = new(1, 1);
-    Process audioProcess;
-    string audioReadyPath;
-    JsonNode audioReady;
-
-    // 语音服务怎么启动：返回要运行的程序和参数（旧版：node.exe web-audio-server.js；C# 网页桥做好后换成指挥舱程序自己）
-    public Func<(string file, string[] args, Dictionary<string, string> env)> WebAudioCommand;
-
-    void StopWebAudioLocked()
+    WebAudio audio;
+    void CloseAudio()
     {
-        var p = audioProcess;
-        if (p == null) return;
-        try
-        {
-            if (!p.HasExited && audioReady != null)
-            {
-                try
-                {
-                    using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(3) };
-                    var msg = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:" + S(audioReady["port"]) + "/") { Content = new StringContent("{\"op\":\"shutdown\"}", Encoding.UTF8, "application/json") };
-                    msg.Headers.TryAddWithoutValidation("Authorization", "Bearer " + S(audioReady["token"]));
-                    http.Send(msg).Dispose();
-                }
-                catch { }
-                if (!p.WaitForExit(5000)) p.Kill();
-            }
-            else if (!p.HasExited) p.Kill();
-        }
-        catch { }
-        finally
-        {
-            try { p.Dispose(); } catch { }
-            try { if (audioReadyPath != null) File.Delete(audioReadyPath); } catch { }
-            audioProcess = null; audioReady = null; audioReadyPath = null;
-        }
+        var old = audio;
+        audio = null;
+        if (old != null) Task.Run(async () => await old.DisposeAsync()).GetAwaiter().GetResult();
     }
-
     public void StopWebAudio()
     {
         audioGate.Wait();
-        try { StopWebAudioLocked(); }
+        try { CloseAudio(); }
         finally { audioGate.Release(); }
-    }
-
-    JsonNode WebAudio()
-    {
-        audioGate.Wait();
-        try
-        {
-            if (audioProcess != null && !audioProcess.HasExited && audioReady != null) return audioReady;
-            StopWebAudioLocked();
-            var cmd = WebAudioCommand?.Invoke() ?? NodeWebAudioCommand();
-            audioReadyPath = Path.Combine(Store.Root, "web-audio-" + Guid.NewGuid().ToString("N") + ".json");
-            var psi = new ProcessStartInfo(cmd.file) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Store.Work };
-            foreach (string a in cmd.args) psi.ArgumentList.Add(a);
-            foreach (string a in new[] { "--root", Path.Combine(Store.Root, "transcription-data"), "--ready", audioReadyPath, "--parent", Environment.ProcessId.ToString() }) psi.ArgumentList.Add(a);
-            if (cmd.env != null) foreach (var kv in cmd.env) psi.Environment[kv.Key] = kv.Value;
-            audioProcess = Process.Start(psi);
-            try
-            {
-                var deadline = DateTime.UtcNow.AddSeconds(6);
-                while (DateTime.UtcNow < deadline)
-                {
-                    if (audioProcess.HasExited) throw new PanelStoreException("本地语音服务未能启动，请检查语音运行库");
-                    if (File.Exists(audioReadyPath))
-                    {
-                        JsonNode ready;
-                        try { ready = PanelPaths.ReadJson(audioReadyPath); } catch { Thread.Sleep(50); continue; }
-                        if (PsInt(ready?["version"]) != 1 || PsInt(ready["pid"]) != audioProcess.Id || PsInt(ready["port"]) < 1024 || PsInt(ready["port"]) > 65535 ||
-                            !System.Text.RegularExpressions.Regex.IsMatch(S(ready["token"]), "^[A-Za-z0-9_-]{43}$"))
-                            throw new PanelStoreException("本地语音服务状态无效");
-                        audioReady = ready;
-                        return ready;
-                    }
-                    Thread.Sleep(50);
-                }
-                throw new PanelStoreException("本地语音服务启动超时，请重启面板后重试");
-            }
-            catch { StopWebAudioLocked(); throw; }
-        }
-        finally { audioGate.Release(); }
-    }
-
-    (string, string[], Dictionary<string, string>) NodeWebAudioCommand()
-    {
-        string node = Runner.Nodes.Find() ?? throw new PanelStoreException("缺少运行网页语音需要的组件（Node.js 22 或更高版本）。请重新运行出海指挥舱安装包修复。");
-        string server = Path.Combine(Store.Work, @"src\web-audio-server.js");
-        if (!File.Exists(server)) throw new PanelStoreException("网页语音组件还没更新好，请退出指挥舱后重新打开。");
-        return (node, new[] { server }, new Dictionary<string, string> { ["SIGNAL_BUNDLED_TRANSCRIPTION"] = Path.Combine(Places.Here, @"bundled\transcription") });
     }
 
     async Task<PanelReply> WebAudioProxy(IPanelRequest req, PanelReply res)
     {
         if (req.ContentLength < 0 || req.ContentLength > 37748736) return PanelReply.Error("语音请求过大", 413);
-        string text;
-        using (var reader = new StreamReader(req.Body, Encoding.UTF8, false, 8192, true)) text = await reader.ReadToEndAsync();
-        var ready = await Task.Run(WebAudio);
-        using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(20) };
-        var msg = new HttpRequestMessage(HttpMethod.Post, "http://127.0.0.1:" + S(ready["port"]) + "/") { Content = new StringContent(text, new UTF8Encoding(false), "application/json") };
-        msg.Content.Headers.ContentType.CharSet = null;
-        msg.Headers.TryAddWithoutValidation("Authorization", "Bearer " + S(ready["token"]));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         try
         {
-            using var reply = await http.SendAsync(msg);
-            string body = await reply.Content.ReadAsStringAsync();
-            JsonNode parsed;
-            try { parsed = JsonNode.Parse(body); } catch { return PanelReply.Error("本地语音服务连接失败，请重试", 503); }
-            return PanelReply.Json(parsed, (int)reply.StatusCode);
+            await audioGate.WaitAsync(timeout.Token);
+            try
+            {
+                var input = await JsonNode.ParseAsync(req.Body, cancellationToken: timeout.Token);
+                if (input is not JsonObject request) return PanelReply.Error("转写操作无效", 400);
+                audio ??= new WebAudio(Path.Combine(Store.Root, "transcription-data"), Path.Combine(Places.Here, @"bundled\transcription"));
+                var reply = await audio.Request(request, timeout.Token);
+                return PanelReply.Json(reply.Body, reply.Status);
+            }
+            finally { audioGate.Release(); }
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { return PanelReply.Error("本地语音服务连接失败，请重试", 503); }
+        catch (System.Text.Json.JsonException) { return PanelReply.Error("转写操作无效", 400); }
+        catch (OperationCanceledException) { return PanelReply.Error("本地语音服务连接失败，请重试", 503); }
     }
 
     // ---------------- 注册 ----------------
 
     void RegisterExtraRoutes(PanelServer server)
     {
-        BeforeStorageMove += StopWebAudio;
 
         server.Map("GET", "/", (req, res) =>
         {

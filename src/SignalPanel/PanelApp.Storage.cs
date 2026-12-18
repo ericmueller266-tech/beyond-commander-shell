@@ -17,6 +17,17 @@ internal sealed partial class PanelApp
 
     public JsonObject MoveStorage(string target, bool cleanup)
     {
+        audioGate.Wait();
+        try
+        {
+            CloseAudio();
+            return MoveStorageCore(target, cleanup);
+        }
+        finally { audioGate.Release(); }
+    }
+
+    JsonObject MoveStorageCore(string target, bool cleanup)
+    {
         BeforeStorageMove?.Invoke();
         if (string.IsNullOrEmpty(target) || !Regex.IsMatch(target, @"^[A-Za-z]:\\", RegexOptions.IgnoreCase) || Regex.IsMatch(target, "[\"\r\n]"))
             throw new PanelStoreException(@"请输入本机完整目录，例如 D:\SignalStorage");

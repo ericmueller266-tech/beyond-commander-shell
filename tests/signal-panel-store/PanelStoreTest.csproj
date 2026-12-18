@@ -39,6 +39,7 @@
     <EmbeddedResource Include="../../src/SignalBridge/BridgeIdioms.json" LogicalName="Beyond.Signal.Idioms" />
     <Compile Include="../../src/SignalBridge/BridgeTranslation.Diagnostic.cs" />
     <Compile Include="../../src/SignalBridge/BridgeSpeech.cs" />
+    <Compile Include="../../src/SignalBridge/WebAudio.cs" />
     <Compile Include="../../src/SignalBridge/BridgeSpeech.Media.cs" />
     <Compile Include="../../src/SignalBridge/BridgeGiphy.cs" />
     <Compile Include="../../src/SignalBridge/BridgePreview.cs" />

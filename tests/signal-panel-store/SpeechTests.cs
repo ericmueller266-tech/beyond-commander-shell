@@ -98,6 +98,29 @@ static partial class BridgeDiffTests
         await Call("POST");
         await Wait();
         Check((string)(await Call("GET")).Body["state"] == "done", "speech restart after cancellation");
+        long clock = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        await using (var web = new WebAudio(root, bundle, Run, () => clock))
+        {
+            Task<BridgeReply> Audio(string op, char account = 'a', string data = "AA==") =>
+                web.Request(new JsonObject { ["op"]=op, ["scope"]=new string(account,64),
+                    ["messageId"]="msg:测试", ["audio"]=data, ["contentType"]="audio/ogg;codecs=opus" }, default);
+            Check((await Audio("shutdown")).Status == 400, "web audio rejects shutdown");
+            Check((await Audio("start",'z')).Status == 400, "web audio rejects invalid scope");
+            Check((await Audio("start",'a',"!!!!")).Status == 400, "web audio rejects malformed input");
+            Check((string)(await Audio("start")).Body["state"]=="working", "web audio starts");
+            await Wait();
+            var saved = (await Audio("read")).Body;
+            Check((string)saved["text"]=="hello" && (string)saved["messageId"]=="msg:测试" &&
+                  (string)saved["outputLanguage"]=="en", "web audio result identity");
+            Check((string)(await Audio("read",'b')).Body["state"]=="idle", "web audio scope isolation");
+            Check((string)(await Audio("start")).Body["state"]=="done", "web audio duplicate start");
+            clock += 1800001;
+            Check((string)(await Audio("read")).Body["state"]=="idle", "web audio expires");
+            block=true;
+            Check((string)(await Audio("start")).Body["state"]=="working", "web audio pending on close");
+        }
+        Check(!File.Exists(Path.Combine(root,"worker.lock")), "web audio closing drains worker before moving data");
+        block=false;
         foreach (var (clip, gif, code) in new[]{
             ("""{"start":1,"end":1.1}""",false,"bad-clip"),
             ("""{"start":0,"end":15.02}""",true,"clip-too-long"),

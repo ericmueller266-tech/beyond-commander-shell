@@ -134,7 +134,7 @@ internal sealed partial class BridgeSpeech
                         j.cancel = LinkStopLocked();
                         j.state = "working"; jobs[t.key] = j;
                         var initial = j.View();
-                        _ = Task.Run(() => Perform(j, tools, lease));
+                        activeWorker = Task.Run(() => Perform(j, tools, lease));
                         return new(202, initial);
                     }
                 }

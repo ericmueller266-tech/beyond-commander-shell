@@ -20,6 +20,12 @@ internal sealed partial class BridgeSpeech : IDisposable
     Tools verified;
     string verifiedStamp;
     int disposed;
+    Task activeWorker = Task.CompletedTask;
+    internal Task CloseAsync()
+    {
+        Dispose();
+        lock (sync) return activeWorker;
+    }
     long verifiedAt;
     JsonObject status = new() { ["state"] = "idle" };
     CancellationTokenSource installing;
