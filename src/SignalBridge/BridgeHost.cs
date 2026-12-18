@@ -60,6 +60,7 @@ internal static class BridgeHost
         http.Start();
         Console.WriteLine($"\n  Signal web app  ->  http://127.0.0.1:{port}\n");
         Console.WriteLine($"  Bridging to Signal Desktop CDP on port {cdpPort} ...");
+        using var loginWindow = BridgeLoginWindow.StartForBridge(bridge, work);
 
         _ = Task.Run(async () =>
         {
@@ -74,6 +75,7 @@ internal static class BridgeHost
         });
 
         stop.Wait();
+        loginWindow?.Dispose();
         lan.Dispose();
         bridge.Stop();
         try { http.DisposeAsync().AsTask().Wait(3000); } catch { }

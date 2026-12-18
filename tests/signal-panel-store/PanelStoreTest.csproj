@@ -49,6 +49,7 @@
     <Compile Include="../../src/SignalBridge/BridgeLan.cs" />
     <Compile Include="../../src/SignalBridge/BridgeHttp.cs" />
     <Compile Include="../../src/SignalBridge/BridgeHost.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeLoginWindow.cs" />
     <Compile Include="../../src/SignalBridge/BridgeReactions.cs" />
     <Compile Include="../../src/SignalBridge/BridgeSpeech.Install.cs" />
     <Compile Include="../../src/SignalBridge/BridgeSpeech.Jobs.cs" />

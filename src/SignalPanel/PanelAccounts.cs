@@ -315,6 +315,14 @@ internal sealed class AccountRunner
 
     // 测试钩子：(账号, 阶段)。正式运行为 null
     public Action<string, string> StartProbe;
+    // C# 原生网页桥可执行文件（默认就是指挥舱自身 exe）；测试可替换或置空
+    public string NativeBridgeExe = Environment.ProcessPath;
+
+    bool UseNativeBridge(string workDir) =>
+        !string.Equals(places.Env("BEYOND_SIGNAL_BRIDGE"), "node", StringComparison.OrdinalIgnoreCase) &&
+        !string.IsNullOrEmpty(NativeBridgeExe) &&
+        File.Exists(NativeBridgeExe) &&
+        File.Exists(Path.Combine(workDir, "src", "page-api.rendered.json"));
 
     // The bundled bridge validates web + 10000 even when LAN access is off.
     internal const int MaxWebPort = 65535 - 10000;
@@ -324,13 +332,18 @@ internal sealed class AccountRunner
         int cdpPort = I(account["cdpPort"]), webPort = I(account["webPort"]);
         if (webPort < 1 || webPort > MaxWebPort) throw new PanelStoreException("无效端口: " + webPort);
         string signal = FindSignal();
-        string node = Nodes.Find();
         if (signal == null) throw new PanelStoreException("这台电脑还没装官方 Signal 桌面版。请先到 signal.org 下载安装，再回来启动账号。");
-        if (node == null) throw new PanelStoreException("缺少运行 Signal 网页服务需要的组件（Node.js）。请重新运行出海指挥舱安装包修复。 " + Nodes.Diagnostic);
-        var vm = Regex.Match(Nodes.Version, @"^v(\d+)", RegexOptions.IgnoreCase);
-        if (!vm.Success || int.Parse(vm.Groups[1].Value) < 22)
-            throw new PanelStoreException("运行 Signal 网页服务需要的组件（Node.js）版本太旧（现在是 " + Nodes.Version + "，需要 22 或更高）。请重新运行出海指挥舱安装包修复。");
         if (!BridgePackage.IsReady(places)) throw new PanelStoreException("Signal 网页端还没装好，请重新打开 Signal 账号面板。");
+        bool nativeBridge = UseNativeBridge(store.Work);
+        string node = null;
+        if (!nativeBridge)
+        {
+            node = Nodes.Find();
+            if (node == null) throw new PanelStoreException("缺少运行 Signal 网页服务需要的组件（Node.js）。请重新运行出海指挥舱安装包修复。 " + Nodes.Diagnostic);
+            var vm = Regex.Match(Nodes.Version, @"^v(\d+)", RegexOptions.IgnoreCase);
+            if (!vm.Success || int.Parse(vm.Groups[1].Value) < 22)
+                throw new PanelStoreException("运行 Signal 网页服务需要的组件（Node.js）版本太旧（现在是 " + Nodes.Version + "，需要 22 或更高）。请重新运行出海指挥舱安装包修复。");
+        }
         string current = Status.Read(cdpPort, webPort);
         if (current == "ready" || current == "linking") return;
 
@@ -374,12 +387,12 @@ internal sealed class AccountRunner
             }
 
             startedSignal = false;   // 从这里起出错也不关 Signal：它已经正常开着，下次直接连
-            var psi = new ProcessStartInfo(node, PanelStore.QuoteWindowsArgument(Path.Combine(store.Work, @"src\server.js")) + " --signal-panel-account=" + PanelStore.QuoteWindowsArgument(name))
-            {
-                WorkingDirectory = store.Work,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
+            var psi = nativeBridge
+                ? new ProcessStartInfo(NativeBridgeExe, "--signal-bridge --work " + PanelStore.QuoteWindowsArgument(store.Work) + " --signal-panel-account=" + PanelStore.QuoteWindowsArgument(name))
+                : new ProcessStartInfo(node, PanelStore.QuoteWindowsArgument(Path.Combine(store.Work, @"src\server.js")) + " --signal-panel-account=" + PanelStore.QuoteWindowsArgument(name));
+            psi.WorkingDirectory = store.Work;
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
             psi.Environment["SIGNAL_BUNDLED_TRANSCRIPTION"] = Path.Combine(places.Here, @"bundled\transcription");
             psi.Environment["SIGNAL_CDP_PORT"] = cdpPort.ToString();
             psi.Environment["SIGNAL_DEVTOOLS_FILE"] = Path.Combine(dataDir, "DevToolsActivePort");
@@ -389,7 +402,7 @@ internal sealed class AccountRunner
             if (giphy != "") psi.Environment["GIPHY_API_KEY"] = giphy;
             StartProbe?.Invoke(name, "before-bridge");
             ct.ThrowIfCancellationRequested();
-            bool services = places.UseSystem && File.Exists(Path.Combine(store.Work, "src", "panel-services.mjs"));
+            bool services = !nativeBridge && places.UseSystem && File.Exists(Path.Combine(store.Work, "src", "panel-services.mjs"));
             psi.Environment.Remove("BEYOND_PANEL_SERVICES");
             if (services) SignalBridge.PanelServices.Configure(psi);
             proc = Process.Start(psi);
@@ -476,6 +489,29 @@ internal sealed class AccountRunner
         foreach (string d in Directory.GetDirectories(source)) CopyInto(d, Path.Combine(dest, Path.GetFileName(d)));
     }
 
+    static void ValidateBundleManifest(string srcRoot)
+    {
+        string manifestPath = Path.Combine(srcRoot, "bundle-manifest.json");
+        JsonObject doc;
+        try { doc = JsonNode.Parse(File.ReadAllText(manifestPath, Encoding.UTF8)) as JsonObject; }
+        catch (Exception ex) { throw new PanelStoreException("Signal 网页端清单损坏，请重新运行指挥舱安装包修复：" + ex.Message); }
+        if (doc?["files"] is not JsonObject files || files.Count == 0)
+            throw new PanelStoreException("Signal 网页端清单无效，请重新运行指挥舱安装包修复。");
+        string fullRoot = Path.GetFullPath(srcRoot).TrimEnd('\\') + '\\';
+        foreach (var kv in files)
+        {
+            string rel = kv.Key;
+            string expected = kv.Value?.ToString() ?? "";
+            if (string.IsNullOrWhiteSpace(rel) || Path.IsPathRooted(rel) || rel.Contains("..", StringComparison.Ordinal))
+                throw new PanelStoreException("Signal 网页端清单路径越界：" + rel);
+            string target = Path.GetFullPath(Path.Combine(srcRoot, rel.Replace('/', Path.DirectorySeparatorChar)));
+            if (!target.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase) || !File.Exists(target))
+                throw new PanelStoreException("Signal 网页端的文件缺失（" + rel + "），请重新运行指挥舱安装包修复。");
+            if (!string.Equals(Sha256Upper(target), expected, StringComparison.OrdinalIgnoreCase))
+                throw new PanelStoreException("Signal 网页端的文件校验失败（" + rel + "），请重新运行指挥舱安装包修复。");
+        }
+    }
+
     // 把网页桥压缩包装到 signalwebapp-main：先在旁边解压、全部检查通过，再停旧的网页桥、换目录；
     // 用户在网页端存的备注、联系人、.env 等带到新目录；换完自检失败就换回旧的
     public void InstallBridgeZip(FileInfo zip)
@@ -499,17 +535,28 @@ internal sealed class AccountRunner
             string srcRoot = Path.GetDirectoryName(Path.GetDirectoryName(server));
             foreach (string required in new[] { "package.json", @"public\index.html", @"public\app.js", @"src\bridge.js", @"src\cdp.js", @"scripts\validate-bundle.mjs", "bundle-manifest.json" })
                 if (!File.Exists(Path.Combine(srcRoot, required))) throw new PanelStoreException("Signal 网页端的文件不全（缺少 " + required + "），请重新运行指挥舱安装包修复。");
-            string node = Nodes.Find() ?? throw new PanelStoreException("请先安装 Node.js 22 或更高版本，再更新 Signal 网页端。 " + Nodes.Diagnostic);
-            var check = RunNode(node, PanelStore.QuoteWindowsArgument(Path.Combine(srcRoot, @"scripts\validate-bundle.mjs")));
-            if (check.code != 0) throw new PanelStoreException("Signal 网页端的文件检查没通过（文件不完整），请重新运行指挥舱安装包修复：" + check.output);
-            check = RunNode(node, PanelStore.QuoteWindowsArgument(Path.Combine(srcRoot, @"src\server.js")) + " --self-test");
-            if (check.code != 0) throw new PanelStoreException("Signal 网页端自检没通过，请重新运行指挥舱安装包修复：" + check.output);
-            foreach (string dir in new[] { "src", "public" })
-                foreach (string file in Directory.GetFiles(Path.Combine(srcRoot, dir), "*.js"))
-                {
-                    check = RunNode(node, "--check " + PanelStore.QuoteWindowsArgument(file));
-                    if (check.code != 0) throw new PanelStoreException("Signal 网页端的文件损坏（" + Path.GetFileName(file) + "），请重新运行指挥舱安装包修复：" + check.output);
-                }
+            bool nativeZip = UseNativeBridge(srcRoot);
+            string node = null;
+            if (nativeZip)
+            {
+                ValidateBundleManifest(srcRoot);
+                try { SignalBridge.BridgeHost.LoadRenderedScripts(srcRoot); }
+                catch (Exception ex) { throw new PanelStoreException("Signal 网页端自检没通过，请重新运行指挥舱安装包修复：" + ex.Message); }
+            }
+            else
+            {
+                node = Nodes.Find() ?? throw new PanelStoreException("请先安装 Node.js 22 或更高版本，再更新 Signal 网页端。 " + Nodes.Diagnostic);
+                var check = RunNode(node, PanelStore.QuoteWindowsArgument(Path.Combine(srcRoot, @"scripts\validate-bundle.mjs")));
+                if (check.code != 0) throw new PanelStoreException("Signal 网页端的文件检查没通过（文件不完整），请重新运行指挥舱安装包修复：" + check.output);
+                check = RunNode(node, PanelStore.QuoteWindowsArgument(Path.Combine(srcRoot, @"src\server.js")) + " --self-test");
+                if (check.code != 0) throw new PanelStoreException("Signal 网页端自检没通过，请重新运行指挥舱安装包修复：" + check.output);
+                foreach (string dir in new[] { "src", "public" })
+                    foreach (string file in Directory.GetFiles(Path.Combine(srcRoot, dir), "*.js"))
+                    {
+                        check = RunNode(node, "--check " + PanelStore.QuoteWindowsArgument(file));
+                        if (check.code != 0) throw new PanelStoreException("Signal 网页端的文件损坏（" + Path.GetFileName(file) + "），请重新运行指挥舱安装包修复：" + check.output);
+                    }
+            }
             StopBridgeNodes();
             // 旧网页桥停下之后再抄用户数据，免得抄到一半还在写
             foreach (string name in new[] { "notes.json", "notes-v2", "contacts-v1", ".env", ".tldr-settings.json", "adult-gif-recent.json" })
@@ -521,8 +568,16 @@ internal sealed class AccountRunner
             if (Directory.Exists(store.Work)) { Directory.Move(store.Work, backup); oldMoved = true; }
             Directory.Move(srcRoot, store.Work);
             newMoved = true;
-            check = RunNode(node, PanelStore.QuoteWindowsArgument(Path.Combine(store.Work, @"src\server.js")) + " --self-test");
-            if (check.code != 0) throw new PanelStoreException("安装后模块检查失败: " + check.output);
+            if (nativeZip)
+            {
+                try { SignalBridge.BridgeHost.LoadRenderedScripts(store.Work); }
+                catch (Exception ex) { throw new PanelStoreException("安装后模块检查失败: " + ex.Message); }
+            }
+            else
+            {
+                var check = RunNode(node, PanelStore.QuoteWindowsArgument(Path.Combine(store.Work, @"src\server.js")) + " --self-test");
+                if (check.code != 0) throw new PanelStoreException("安装后模块检查失败: " + check.output);
+            }
             BridgeError = "";
             store.Log("bridge updated from " + zip.FullName + "; previous code: " + backup);
         }

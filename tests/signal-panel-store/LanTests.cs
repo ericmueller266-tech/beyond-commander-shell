@@ -145,6 +145,78 @@ static class LanTests
         }
         finally { try { Directory.Delete(workTmp, true); } catch { } }
 
+        // 6. BridgeLoginWindow: shows once per episode, resets on ready, reports on 3rd failure
+        {
+            long clock = 1000;
+            string stage = "qr";
+            int shownCount = 0;
+            string reported = "";
+            using var win = new BridgeLoginWindow(
+                _ => Task.FromResult(new JsonObject { ["stage"] = stage }),
+                _ => { shownCount++; return Task.CompletedTask; },
+                () => clock,
+                msg => reported = msg);
+            win.TickAsync().GetAwaiter().GetResult();
+            win.TickAsync().GetAwaiter().GetResult();
+            Check(shownCount == 1, "login-window: shows only once per QR episode");
+            stage = "ready";
+            win.TickAsync().GetAwaiter().GetResult();
+            stage = "linking";
+            clock += 20000;
+            win.TickAsync().GetAwaiter().GetResult();
+            Check(shownCount == 2, "login-window: resets after ready and shows on next login episode");
+
+            using var failing = new BridgeLoginWindow(
+                _ => Task.FromResult(new JsonObject { ["stage"] = "qr" }),
+                _ => throw new InvalidOperationException("boom"),
+                () => clock,
+                msg => reported = msg);
+            for (int i = 0; i < 3; i++) { clock += 20000; failing.TickAsync().GetAwaiter().GetResult(); }
+            Check(reported.Contains("Signal 登录窗口暂未自动显示"), "login-window: reports user hint after 3 consecutive failures");
+        }
+
+        // 7. AccountRunner.InstallBridgeZip native manifest validation without node.exe
+        {
+            string pkgTmp = Path.Combine(Path.GetTempPath(), "bt-native-zip-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(pkgTmp);
+            try
+            {
+                string srcDir = Path.Combine(pkgTmp, "srcpkg", "signalwebapp-main");
+                Directory.CreateDirectory(Path.Combine(srcDir, "src"));
+                Directory.CreateDirectory(Path.Combine(srcDir, "public"));
+                Directory.CreateDirectory(Path.Combine(srcDir, "scripts"));
+                File.WriteAllText(Path.Combine(srcDir, "package.json"), "{}");
+                File.WriteAllText(Path.Combine(srcDir, "public", "index.html"), "<html></html>");
+                File.WriteAllText(Path.Combine(srcDir, "public", "app.js"), "// app");
+                File.WriteAllText(Path.Combine(srcDir, "src", "server.js"), "// server");
+                File.WriteAllText(Path.Combine(srcDir, "src", "bridge.js"), "// bridge");
+                File.WriteAllText(Path.Combine(srcDir, "src", "cdp.js"), "// cdp");
+                File.WriteAllText(Path.Combine(srcDir, "scripts", "validate-bundle.mjs"), "// validate");
+                File.WriteAllText(Path.Combine(srcDir, "src", "page-api.rendered.json"),
+                    """{"install":"(function(){return 'installed'})()","drain":"(function(){return {installed:true,events:[]}})()","build":"test-build"}""");
+                string HashFile(string p) { using var s = File.OpenRead(p); return Convert.ToHexString(SHA256.HashData(s)).ToLowerInvariant(); }
+                var files = new JsonObject
+                {
+                    ["package.json"] = HashFile(Path.Combine(srcDir, "package.json")),
+                    ["src/page-api.rendered.json"] = HashFile(Path.Combine(srcDir, "src", "page-api.rendered.json"))
+                };
+                File.WriteAllText(Path.Combine(srcDir, "bundle-manifest.json"), new JsonObject { ["version"] = 1, ["files"] = files }.ToJsonString());
+                string zipFile = Path.Combine(pkgTmp, "signalwebapp-main.zip");
+                System.IO.Compression.ZipFile.CreateFromDirectory(Path.Combine(pkgTmp, "srcpkg"), zipFile);
+
+                string rootDir = Path.Combine(pkgTmp, "root");
+                string dataDir = Path.Combine(pkgTmp, "data");
+                Directory.CreateDirectory(rootDir);
+                Directory.CreateDirectory(dataDir);
+                var places = new BeyondShell.SignalPanel.PanelPlaces { Here = pkgTmp, Root = rootDir, UseSystem = false, Env = _ => null };
+                var store = new BeyondShell.SignalPanel.PanelStore(rootDir, dataDir);
+                var runner = new BeyondShell.SignalPanel.AccountRunner(store, places);
+                runner.InstallBridgeZip(new FileInfo(zipFile));
+                Check(File.Exists(Path.Combine(store.Work, "src", "page-api.rendered.json")), "account-runner: InstallBridgeZip validates native C# bundle without node.exe");
+            }
+            finally { try { Directory.Delete(pkgTmp, true); } catch { } }
+        }
+
         return fails;
     }
 }
