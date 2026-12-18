@@ -35,7 +35,7 @@ static class ExtrasTests
         string dataRoot = Path.Combine(root, "SignalData");
         var store = new PanelStore(places.Root, dataRoot);
         Directory.CreateDirectory(Path.Combine(dataRoot, "Account2"));
-        store.SaveAccounts(new JsonArray(new JsonObject { ["name"] = "Account2", ["dataDir"] = Path.Combine(dataRoot, "Account2"), ["cdpPort"] = 9399, ["webPort"] = FreePort(), ["showWindow"] = false, ["note"] = "老号" }));
+        store.SaveAccounts(new JsonArray(new JsonObject { ["name"] = "Account2", ["dataDir"] = Path.Combine(dataRoot, "Account2"), ["cdpPort"] = 9399, ["webPort"] = AccountTests.FreePort(), ["showWindow"] = false, ["note"] = "老号" }));
         var app = new PanelApp(store, places);
         int port = FreePort();
         string token = PanelSecurity.NewToken();

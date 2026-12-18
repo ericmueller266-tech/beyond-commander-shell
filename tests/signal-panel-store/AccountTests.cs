@@ -9,10 +9,18 @@ using BeyondShell.SignalPanel;
 // 面板第 3 步（下半）的测试：src/SignalPanel/PanelAccounts.cs。用 FakeApps 当真进程跑。
 static class AccountTests
 {
-    static int FreePort()
+    static readonly HashSet<int> Reserved = new();
+    internal static int FreePort()
     {
-        var l = new TcpListener(IPAddress.Loopback, 0); l.Start();
-        int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p;
+        for (int i=0;i<128;i++)
+        {
+            int p=Random.Shared.Next(20000,40000);
+            lock(Reserved) if (!Reserved.Add(p)) continue;
+            using var listener = new TcpListener(IPAddress.Loopback, p);
+            try { listener.Start(); return p; }
+            catch (SocketException) { }
+        }
+        throw new IOException("No free bridge test port");
     }
 
     public static int Run()
@@ -67,6 +75,11 @@ static class AccountTests
             Check(File.ReadAllText(Path.Combine(dataRoot, "Account2", "env.txt")) == PanelStore.ToProxyUrl("1.2.3.4:8080") + "|localhost,127.0.0.1", "start: per-account proxy passed to Signal");
             Check(File.ReadAllText(Path.Combine(dataRoot, "Account2", "bridge-env.txt")).EndsWith("|" + Path.Combine(dataRoot, "Account2", "DevToolsActivePort")), "start: bridge told where Signal's debug port file is");
             int pidBefore = (int)row["bridgePid"];
+            var invalid = (JsonObject)a2.DeepClone();
+            invalid["webPort"] = 55536;
+            Check(Err(() => runner.StartOne(invalid).Wait()) == "无效端口: 55536" &&
+                  (int)Row("Account2")["bridgePid"] == pidBefore && runner.Status.Read(9302, web2) == "ready",
+                  "start: reject overflowing LAN port before stopping an active account");
             Check(Err(() => runner.StartOne(a2).Wait()) == "" && (int)Row("Account2")["bridgePid"] == pidBefore, "start again: already ready, nothing restarted");
 
             // 记下的启动时间对不上（PID 被别的程序重用）时不能停它

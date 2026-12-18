@@ -24,11 +24,11 @@ internal sealed partial class PanelApp
         foreach (var a in retired.Concat(items)) { used.Add(PsInt(a?["webPort"])); used.Add(PsInt(a?["cdpPort"])); }
         used.UnionWith(PanelNet.ListeningPorts());
         int web = 7701;
-        while (used.Contains(web)) web++;
+        while (web <= AccountRunner.MaxWebPort && used.Contains(web)) web++;
         used.Add(web);
         int cdp = 9223;
         while (cdp <= 65535 && (used.Contains(cdp) || Path.Exists(Path.Combine(Store.Root, "lan-data", cdp.ToString())))) cdp++;
-        if (web > 65535 || cdp > 65535) throw new PanelStoreException("没有可用端口");
+        if (web > AccountRunner.MaxWebPort || cdp > 65535) throw new PanelStoreException("没有可用端口");
         string name = "Account" + n;
         string dir = Path.Combine(Store.DataRoot, name);
         if (existingDir != "") dir = existingDir; else Directory.CreateDirectory(dir);

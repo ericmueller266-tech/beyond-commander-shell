@@ -22,6 +22,11 @@ async function send(path,raw,expected) {
   }
 }
 try {
+  await (await import('./panel-http.mjs')).checkListener(process.argv[2]);
+  await send('/api/restore-login','{}',null);
+  const noFallback=()=>assert.fail('must not replay a restore');
+  await handle.restoreLogin(noFallback);
+  await assert.rejects(handle.restoreLogin(noFallback),/login window unavailable/);
   await send('/api/status',undefined,null);
   await send('/api/conversations/x/send','{}',null);
   const replies=await Promise.all(Array.from({length:24},(_,i)=>i%2

@@ -45,7 +45,7 @@ static class AppTests
         Directory.CreateDirectory(Path.Combine(places.Work, "src"));
         foreach (string f in new[] { @"src\server.js", @"src\bridge.js", "bundle-manifest.json" }) File.WriteAllText(Path.Combine(places.Work, f), "//");
         File.WriteAllText(Path.Combine(places.Work, "package.json"), "{\"version\":\"9.9.9-test\"}");
-        int web2 = FreePort(), web3 = FreePort();
+        int web2 = AccountTests.FreePort(), web3 = AccountTests.FreePort();
         store.SaveAccounts(new JsonArray(
             new JsonObject { ["name"] = "Account2", ["dataDir"] = Path.Combine(dataRoot, "Account2"), ["webPort"] = web2, ["cdpPort"] = 9302, ["showWindow"] = false, ["autoStart"] = true, ["note"] = "主号", ["proxy"] = "" },
             new JsonObject { ["name"] = "Account3", ["dataDir"] = Path.Combine(dataRoot, "Account3"), ["webPort"] = web3, ["cdpPort"] = 9303, ["showWindow"] = "false", ["note"] = "", ["proxy"] = "" }));

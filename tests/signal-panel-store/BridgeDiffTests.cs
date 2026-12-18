@@ -23,9 +23,13 @@ static partial class BridgeDiffTests
         try
         {
             var error = proc.StandardError.ReadToEndAsync();
-            var pump = new PanelServices().Pump(proc.StandardOutput,proc.StandardInput);
+            int restores = 0;
+            var panel = new PanelServices(() => Interlocked.Increment(ref restores)==1);
+            var pump = panel.Pump(proc.StandardOutput,proc.StandardInput);
             await Task.WhenAll(pump, proc.WaitForExitAsync()).WaitAsync(TimeSpan.FromSeconds(25));
             if (proc.ExitCode != 0) throw new Exception(await error);
+            Check(restores==2 && !BeyondShell.SignalPanel.BtSignalPark.RestoreLogin(Environment.ProcessId,1,"",""),
+                "panel: login restore is private, rejects stale pid and reports failed restore");
             Check(true,"panel: inherited translation pipe, concurrent replies, route isolation and size limits");
         }
         finally { if(!proc.HasExited) proc.Kill(true); }

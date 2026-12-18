@@ -1,5 +1,5 @@
 // 托盘账号编号（SignalTrayPresenter）、Signal 窗口停车（BtSignalPark）、Signal 更新检查（BeyondUpdateIndex）：
-// 原样取自 build-523 SignalPanel.ps1 里用 Add-Type 编译的内嵌 C#。只加了命名空间、把 public 类型改成 internal，逻辑一行没改。
+// 取自 build-523 SignalPanel.ps1 的内嵌 C#。恢复登录窗口复用同一组窗口 API。
 using Accessibility;
 using System.Collections.Generic;
 using System.Drawing;
@@ -551,6 +551,28 @@ internal static class BtSignalPark {
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    internal static bool RestoreLogin(int pid, long started, string dataDir, string image)
+    {
+        if (pid <= 0 || started <= 0 || AccountRunner.StartTicks(pid) != started) return false;
+        var matches = SignalProcessMatch.MainProcessesFor(dataDir);
+        if (matches.Count != 1 || matches[0].Pid != pid ||
+            !string.Equals(matches[0].Exe, image, StringComparison.OrdinalIgnoreCase)) return false;
+        bool shown = false;
+        EnumWindows((window, _) => {
+            GetWindowThreadProcessId(window, out uint owner);
+            if (owner != pid || GetWindow(window, 4) != IntPtr.Zero) return true;
+            var name = new StringBuilder(256);
+            GetClassName(window, name, name.Capacity);
+            if (name.ToString() != "Chrome_WidgetWin_1") return true;
+            if (AccountRunner.StartTicks(pid) != started) return false;
+            shown = ShowWindowAsync(window, IsIconic(window) ? 9 : 5);
+            if (shown) SetForegroundWindow(window);
+            return !shown;
+        }, IntPtr.Zero);
+        return shown;
+    }
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
     const int GWL_EXSTYLE = -20;
     const long WS_EX_APPWINDOW = 0x00040000L, WS_EX_TOOLWINDOW = 0x00000080L;

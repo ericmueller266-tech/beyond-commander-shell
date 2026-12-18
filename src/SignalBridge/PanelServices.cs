@@ -13,6 +13,8 @@ internal sealed class PanelServices
     const int MaxPending = 32;
     readonly Dictionary<Guid,CancellationTokenSource> pending = new();
     readonly SemaphoreSlim outputGate = new(1,1);
+    readonly Func<bool> restoreLogin;
+    internal PanelServices(Func<bool> restoreLogin = null) => this.restoreLogin = restoreLogin;
 
     internal static void Configure(ProcessStartInfo start)
     {
@@ -60,11 +62,16 @@ internal sealed class PanelServices
                         if (pending.TryGetValue(id,out var job)) job.Cancel();
                         continue;
                     }
-                    if (args.Length!=4 || pending.ContainsKey(id) || pending.Count>=MaxPending) break;
+                    if (args.Length!=4 || pending.ContainsKey(id)) break;
+                    // A cancelled request may still be unwinding when its replacement arrives.
+                    // Reject overflow individually, never tear down the whole account's pipe.
+                    if (pending.Count>=MaxPending) args[1]="busy";
                     pending.Add(id,CancellationTokenSource.CreateLinkedTokenSource(closed.Token));
                 }
                 jobs.RemoveAll(task=>task.IsCompleted);
-                jobs.Add(ProcessFrame(id,args,writer,closed));
+                var frame = ProcessFrame(id,args,writer,closed);
+                if (args[1]=="busy") await frame;
+                else jobs.Add(frame);
             }
         }
         catch (Exception e) when (e is IOException or ObjectDisposedException or OperationCanceledException or InvalidOperationException) { }
@@ -86,9 +93,14 @@ internal sealed class PanelServices
             BridgeReply response;
             try
             {
-                var path=Encoding.UTF8.GetString(Convert.FromBase64String(args[2]));
-                var data=Convert.FromBase64String(args[3]);
-                response=await Execute(args[1],path,data,request.Token);
+                if (args[1]=="busy") response=Problem(503);
+                else if (args[1]=="restore-login" && args[2]=="" && args[3]=="" && restoreLogin!=null)
+                {
+                    var shown = await Task.Run(restoreLogin, request.Token);
+                    response = new BridgeReply(200,new JsonObject { ["shown"]=shown });
+                }
+                else response=await Execute(args[1],Encoding.UTF8.GetString(Convert.FromBase64String(args[2])),
+                    Convert.FromBase64String(args[3]),request.Token);
             }
             catch (OperationCanceledException) when(request.IsCancellationRequested) { return; }
             catch { response=Problem(503); }

@@ -36,7 +36,28 @@ export function panelServices(input, output) {
       finish(Number(status), JSON.parse(Buffer.from(payload,'base64').toString('utf8')));
     } catch { finish(503, unavailable); }
   });
-  return async function handle(req,res,url,sendJson) {
+  // Private child-to-parent operation. No HTTP route or caller-supplied PID/path.
+  handle.restoreLogin = async function(fallback) {
+    if (!enabled) return fallback();
+    if (pending.size>=32) throw Error('panel busy');
+    await new Promise((resolve,reject)=>{
+      const id=randomUUID();
+      const timer=setTimeout(()=>{
+        if (enabled && pending.has(id)) output.write('@panel-v1 '+id+' cancel\n');
+        finish(503);
+      },12000);
+      function finish(status,body) {
+        if (!pending.delete(id)) return;
+        clearTimeout(timer);
+        if (status===200 && body?.shown===true) resolve();
+        else reject(Error('login window unavailable'));
+      }
+      pending.set(id,finish);
+      output.write('@panel-v1 '+id+' restore-login  \n');
+    });
+  };
+  return handle;
+  async function handle(req,res,url,sendJson) {
     const key = req.method+' '+url.pathname;
     if (!enabled || !routes.has(key)) return false;
     const limit = routes.get(key);

@@ -316,10 +316,13 @@ internal sealed class AccountRunner
     // 测试钩子：(账号, 阶段)。正式运行为 null
     public Action<string, string> StartProbe;
 
+    // The bundled bridge validates web + 10000 even when LAN access is off.
+    internal const int MaxWebPort = 65535 - 10000;
     public async Task StartOne(JsonObject account, CancellationToken ct = default)
     {
         string name = S(account["name"]), dataDir = S(account["dataDir"]);
         int cdpPort = I(account["cdpPort"]), webPort = I(account["webPort"]);
+        if (webPort < 1 || webPort > MaxWebPort) throw new PanelStoreException("无效端口: " + webPort);
         string signal = FindSignal();
         string node = Nodes.Find();
         if (signal == null) throw new PanelStoreException("这台电脑还没装官方 Signal 桌面版。请先到 signal.org 下载安装，再回来启动账号。");
@@ -351,7 +354,6 @@ internal sealed class AccountRunner
             else
             {
                 StopOne(name, cancelQueued: false);
-                if (webPort < 1 || webPort > 65535) throw new PanelStoreException("无效端口: " + webPort);
                 if (PanelNet.ListenerPids(webPort).Count > 0) throw new PanelStoreException("端口 " + webPort + " 已被占用。请关闭占用它的程序后重试。");
                 ct.ThrowIfCancellationRequested();
                 signalPid = StartOfficialClient(account, signal);
@@ -395,7 +397,9 @@ internal sealed class AccountRunner
             {
                 var output = proc.StandardOutput;
                 var input = proc.StandardInput;
-                _ = Task.Run(() => new SignalBridge.PanelServices().Pump(output, input));
+                long signalStarted = StartTicks(signalPid);
+                var panel = new SignalBridge.PanelServices(() => BtSignalPark.RestoreLogin(signalPid, signalStarted, dataDir, signal));
+                _ = Task.Run(() => panel.Pump(output, input));
             }
             long started = StartTicks(proc.Id);
             if (started == 0) throw new PanelStoreException(name + " 的网页端一启动就退出了（可能是端口被别的程序占用）。请点关闭按钮后再启动一次；还不行请把 panel.log 发给客服。");
