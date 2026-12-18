@@ -45,8 +45,10 @@ function Find-Nodes($root,$hasPanel) {
     $records = Join-Path $root 'runtime.json'
     if (!(Test-Path -LiteralPath $records)) { return }
     $rows = @(Read-Json $records)
-    foreach ($item in @(Get-CimInstance Win32_Process -Filter "Name='node.exe' AND SessionId=$session")) {
-        if ($item.CommandLine -notmatch $pattern -or (!$hasPanel -and $item.ExecutablePath -ne $bundled)) { continue }
+    foreach ($item in @(Get-CimInstance Win32_Process -Filter "(Name='node.exe' OR Name='出海指挥舱.exe') AND SessionId=$session")) {
+        $isNode = ($item.Name -ieq 'node.exe') -and ($item.CommandLine -match $pattern) -and ($hasPanel -or $item.ExecutablePath -eq $bundled)
+        $isNativeBridge = ($item.Name -ieq '出海指挥舱.exe') -and ($item.ExecutablePath -eq $shellExe) -and ($item.CommandLine -match '(?:^|\s)--signal-bridge(?:\s|$)')
+        if (!$isNode -and !$isNativeBridge) { continue }
         $row = $rows | Where-Object { $_ -and $_.bridgePid -eq $item.ProcessId } | Select-Object -First 1
         # An unregistered worker is not evidence of an account launch. Never infer
         # ownership from server.js alone. Stop-BundledNode handles this install only.
@@ -111,12 +113,15 @@ function Prepare {
 # 不然这个文件替换不了，安装停在“DeleteFile failed; code 5”。只认这个文件夹里的 node.exe，别处的 Node.js 不碰
 function Stop-BundledNode {
     $bundled = Join-Path $Directory 'bundled\node\node.exe'
-    foreach ($item in @(Get-CimInstance Win32_Process -Filter "Name='node.exe' AND SessionId=$session")) {
-        if ($item.ExecutablePath -ne $bundled) { continue }
+    foreach ($item in @(Get-CimInstance Win32_Process -Filter "(Name='node.exe' OR Name='出海指挥舱.exe') AND SessionId=$session")) {
+        $isBundledNode = ($item.Name -ieq 'node.exe') -and ($item.ExecutablePath -eq $bundled)
+        $isNativeBridge = ($item.Name -ieq '出海指挥舱.exe') -and ($item.ExecutablePath -eq $shellExe) -and ($item.CommandLine -match '(?:^|\s)--signal-bridge(?:\s|$)')
+        if (!$isBundledNode -and !$isNativeBridge) { continue }
         $proc = Get-Process -Id $item.ProcessId -ErrorAction SilentlyContinue
         if (!$proc -or $proc.HasExited) { continue }
         if ($proc.StartTime.ToUniversalTime().ToString('yyyyMMddHHmmssfff') -ne $item.CreationDate.ToUniversalTime().ToString('yyyyMMddHHmmssfff')) { continue }
-        if ($proc.Path -ne $bundled) { continue }
+        if ($isBundledNode -and $proc.Path -ne $bundled) { continue }
+        if ($isNativeBridge -and $proc.Path -ne $shellExe) { continue }
         try { $proc.Kill() } catch { if (!$proc.HasExited) { throw } }
         if (!$proc.WaitForExit(8000)) { throw '指挥舱自带的网页服务没有及时退出，请重试。' }
     }

@@ -75,10 +75,10 @@ Source: "Check-NativeSignalUpgrade.ps1"; Flags: dontcopy
 Source: "Update-RunningBridge.ps1"; Flags: dontcopy
 ; 卸载时用（见 [UninstallRun]）
 Source: "Update-RunningBridge.ps1"; DestDir: "{app}\uninstall"; Flags: ignoreversion
-; bundled\repair\node.bin 和 bundled\node\node.exe 一模一样（87 MB）：安装包里只放一份，装完由 CopyNodeRepair 复制出来
+; Signal 网页桥已原生化为 C#（--signal-bridge），不再打包 bundled\node 和 bundled\repair（省 ~166 MB）
 ; bundled\prerequisites（微软 VC++ x64 安装器，26 MB）不再装：缺运行库时指挥舱 / install-voice-runtime.ps1 从微软下载并核对签名
 ; install-voice-runtime.ps1 用 installer\ 里的新版（下一行），不用 payload 里的旧版（旧版只认自带的安装器）
-Source: "{#PayloadDir}\*"; Excludes: "\Signal-web\precompiled\*,\Signal-web\bundled\repair\node.bin,\Signal-web\bundled\prerequisites,\Signal-web\install-voice-runtime.ps1"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PayloadDir}\*"; Excludes: "\Signal-web\precompiled\*,\Signal-web\bundled\node\*,\Signal-web\bundled\repair\*,\Signal-web\bundled\prerequisites,\Signal-web\install-voice-runtime.ps1"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "install-voice-runtime.ps1"; DestDir: "{app}\Signal-web"; Flags: ignoreversion
 ; 预编译的 DLL：文件名带源码指纹，同名就是同一份。已经有就不覆盖（升级时正在运行的 Signal 面板锁着它也不会装不上）
 Source: "{#PayloadDir}\Signal-web\precompiled\*"; DestDir: "{app}\Signal-web\precompiled"; Flags: onlyifdoesntexist skipifsourcedoesntexist
@@ -129,6 +129,9 @@ Type: files; Name: "{app}\Signal-web\device-policy.json"
 Type: files; Name: "{app}\Signal-web\signalwebapp-main.7z"
 ; 以前自带的微软 VC++ x64 安装器（26 MB）：现在缺运行库时才从微软下载
 Type: filesandordirs; Name: "{app}\Signal-web\bundled\prerequisites"
+; 以前自带的 Node.js 运行时和修复副本（约 166 MB）：网页桥已迁 C# 原生实现，覆盖升级时清理旧文件
+Type: filesandordirs; Name: "{app}\Signal-web\bundled\node"
+Type: filesandordirs; Name: "{app}\Signal-web\bundled\repair"
 
 [Run]
 Filename: "{app}\{#ExeName}"; Description: "完成后打开出海指挥舱"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent; Check: CanOpenCommander

@@ -465,6 +465,9 @@ jobs:
           ./tests/signal-import.ps1 stage/Signal-web/SignalPanel.ps1
           powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File tests/signal-node-repair.ps1 stage/Signal-web
           if ($LASTEXITCODE) { throw "Signal Node recovery tests failed" }
+          # Signal 网页桥已由 C# 原生实现（--signal-bridge），移除捆绑的 node.exe 与 repair/node.bin（释放 ~166 MB）
+          Remove-Item -LiteralPath 'stage/Signal-web/bundled/node' -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item -LiteralPath 'stage/Signal-web/bundled/repair' -Recurse -Force -ErrorAction SilentlyContinue
           node tools/signal-panel-entry.cjs stage/Signal-web
           # 脚本里现场编译的 C#（Add-Type）提前编译成 DLL：客户电脑上不再调用编译器（杀毒软件很警惕这种写法）
           powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File tools/Precompile-AddType.ps1 -Files stage/Signal-web/SignalPanel.ps1,stage/Signal-web/ShortcutAppearance.ps1
@@ -483,7 +486,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'Bundled FFmpeg could not convert the media samples' }
           $files = Get-ChildItem stage -Recurse -File | Sort-Object FullName
           $sum = ($files | Measure-Object -Property Length -Sum).Sum
-          $maxBytes = 430MB + (Get-Item stage/Signal-web/bundled/repair/node.bin).Length
+          $maxBytes = 350MB
           if ($sum -gt $maxBytes) { throw "Stage exceeds size budget: $sum bytes > $maxBytes bytes" }
           $files | ForEach-Object { "{0}`t{1}" -f $_.Length, $_.FullName.Substring((Resolve-Path stage).Path.Length + 1) } | Set-Content stage-manifest.txt
           "stageBytes=$sum" | Add-Content build-provenance.txt

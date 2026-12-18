@@ -100,14 +100,16 @@ try {
         Start-Sleep -Milliseconds 300
     } while ([DateTime]::UtcNow -lt $deadline)
     if ($shell.HasExited -or !$running) { throw "Live commander did not acquire its instance lock (exit $($shell.ExitCode))." }
-    # An unregistered bridge process with the same script argument as a real worker.
-    # -e supplies the only JS executed. The server path is just a fixture argument.
-    $orphanArgs = '-e "setInterval(()=>{},1000)" "'+(Join-Path $work 'src\server.js')+'" --signal-panel-account=Account42'
-    $orphan = Start-Process (Join-Path $bridge 'bundled\node\node.exe') -ArgumentList $orphanArgs -WindowStyle Hidden -PassThru
+    # An unregistered C# bridge worker process for this install directory.
+    $prevPort = $env:PORT; $prevCdp = $env:SIGNAL_CDP_PORT
+    $env:PORT = '17942'; $env:SIGNAL_CDP_PORT = '19242'
+    $orphanArgs = '--signal-bridge --work "' + $work + '" --signal-panel-account=Account42'
+    $orphan = Start-Process (Join-Path $dir '出海指挥舱.exe') -ArgumentList $orphanArgs -WindowStyle Hidden -PassThru
+    $env:PORT = $prevPort; $env:SIGNAL_CDP_PORT = $prevCdp
     if (!(Test-Path (Join-Path $storage 'runtime.json'))) { [IO.File]::WriteAllText((Join-Path $storage 'runtime.json'),'[]') }
-    if ($orphan.WaitForExit(600)) { throw 'Unregistered worker fixture exited early' }
+    if ($orphan.WaitForExit(600)) { throw "Unregistered C# bridge worker fixture exited early (exit $($orphan.ExitCode))" }
     Install 'overlay' $true
-    if (!$orphan.WaitForExit(3000)) { throw 'Overlay left an unregistered bundled bridge running' }
+    if (!$orphan.WaitForExit(3000)) { throw 'Overlay left an unregistered C# bridge worker running' }
     if (Test-Path (Split-Path $pak)) { throw 'Upgrade left retired native client files' }
     $after = State
     if (!$old.HasExited -or !$shell.HasExited -or $after.panelBuild -ne 'signal-panel-media19' -or $after.bridgeVersion -ne '2.5.5-beyond-media.45' -or $after.bridgeError) { throw 'Previous process or version survived the upgrade' }
@@ -143,10 +145,16 @@ try {
         $reply = Invoke-RestMethod "$base/api/desktop-shortcut" -Method Post -Headers $headers -ContentType 'application/json' -Body '{"name":"Account42"}'
         if ($reply.fileName -ne 'Signal - Account42.lnk' -or !(Test-Path -LiteralPath $lnk)) { throw 'Missing account shortcut' }
     }
-    # Uninstall while the Signal panel and a process started from the bundled node.exe are running: the uninstaller
+    # Uninstall while the Signal panel and a C# --signal-bridge worker are running: the uninstaller
     # stops both first, so their files are removed and a reinstall does not stop at "DeleteFile failed; code 5".
     $bundledNode = Join-Path $bridge 'bundled\node\node.exe'
-    $stray = Start-Process $bundledNode -ArgumentList '-e "setInterval(() => {}, 1000)"' -WindowStyle Hidden -PassThru
+    $bundledRepair = Join-Path $bridge 'bundled\repair\node.bin'
+    if (Test-Path $bundledNode) { throw 'Bundled node.exe should no longer be installed' }
+    if (Test-Path $bundledRepair) { throw 'Bundled repair/node.bin should no longer be installed' }
+    $prevPort = $env:PORT; $prevCdp = $env:SIGNAL_CDP_PORT
+    $env:PORT = '17943'; $env:SIGNAL_CDP_PORT = '19243'
+    $stray = Start-Process (Join-Path $dir '出海指挥舱.exe') -ArgumentList ('--signal-bridge --work "' + $work + '" --signal-panel-account=Account42') -WindowStyle Hidden -PassThru
+    $env:PORT = $prevPort; $env:SIGNAL_CDP_PORT = $prevCdp
     $uninstaller = Join-Path $dir 'uninstall\unins000.exe'
     if (!(Test-Path $uninstaller)) { throw 'Uninstaller not found' }
     Start-Process $uninstaller -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' | Out-Null
@@ -154,8 +162,8 @@ try {
     while ((Test-Path $uninstaller) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 500 }
     if (Test-Path $uninstaller) { throw 'Uninstall did not finish' }
     $stray.Refresh()
-    if (!$stray.HasExited) { throw 'A process started from the bundled node.exe survived the uninstall' }
-    if (Test-Path $bundledNode) { throw 'The uninstall left bundled node.exe behind' }
+    if (!$stray.HasExited) { throw 'A C# --signal-bridge worker survived the uninstall' }
+    if (Test-Path (Join-Path $dir '出海指挥舱.exe')) { throw 'The uninstall left 出海指挥舱.exe behind' }
     $panelUp = $true
     try { $null = State } catch { $panelUp = $false }
     if ($panelUp) { throw 'The Signal panel survived the uninstall' }
@@ -174,8 +182,9 @@ try {
     if (Test-Path -LiteralPath (Join-Path $appearance 'shortcut-name.txt')) { throw 'Uninstall kept the shortcut-renamed marker, so a reinstall would not rename again' }
     'PASS uninstall removed the renamed shortcut and kept the customer settings folder'
     Install 'reinstall' $false
-    if (!(Test-Path $bundledNode)) { throw 'Reinstall did not restore bundled node.exe' }
-    'PASS uninstall stopped the Signal panel and Signal web first, and a reinstall went through'
+    if (Test-Path $bundledNode) { throw 'Reinstall unexpectedly installed bundled node.exe' }
+    if (Test-Path $bundledRepair) { throw 'Reinstall unexpectedly installed bundled repair/node.bin' }
+    'PASS uninstall stopped the Signal panel and C# Signal bridge first, and a no-Node reinstall went through'
     $exe = Join-Path $dir '出海指挥舱.exe'
     $native = Start-Process $exe -ArgumentList '--signal-panel --skip-auto-start' -WorkingDirectory $bridge -PassThru -WindowStyle Hidden
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
