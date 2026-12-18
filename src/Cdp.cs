@@ -26,6 +26,7 @@ internal sealed class Cdp
     public JsonNode browserSchemeResult;
     public string label = "";
     public object tag;                                        // 其它挂件
+    public readonly HashSet<string> checkedGeminiPins = new();
     public Dictionary<string, Task<string>> navSess;          // 网页 id → 会话（顶栏用）
     public bool themeFollowing;
     public bool guardLockLogged;                              // 补丁兜底锁装不上（只记一次日志）

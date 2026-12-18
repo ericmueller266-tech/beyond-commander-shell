@@ -68,6 +68,20 @@ function aiQuotaRow(k){
   });
   paint();row.append(info,refresh);return row;
 }
+function checkSavedKey(k){
+  const test=btn('检测密钥',async()=>{
+    if(test.disabled)return;
+    const status=test.closest('.ai-key-row').querySelector('.ai-check');
+    test.disabled=true;status.hidden=false;status.textContent='正在检测…';
+    try{
+      const r=await api.aiModels({id:k.id,provider:k.provider,checkSaved:true});
+      status.textContent=r?.error||r?.message||(r?.models?.length?'已连接，模型列表可用。':'服务未确认密钥，请检查接口。');
+    }catch{status.textContent='检测失败，请检查网络和代理。';}
+    finally{test.disabled=false;}
+  });
+  test.title='按当前密钥的连接设置检测，不发送聊天内容';
+  return test;
+}
 async function aiKeysPanel(note) {
   let list = [];
   try {
@@ -84,8 +98,8 @@ async function aiKeysPanel(note) {
   const label = p => (AI_KEY_PROVIDERS.find(x => x[0] === p) || [p, p])[1];
   const rows = list.length ? list.map(k => el('div', { class: 'setrow ai-key-row' },
       el('b', { text: (k.provider === 'custom' ? '自定义' : label(k.provider)) + (k.provider==='deepl'&&k.name==='DeepL'?'':' · '+k.name) }),
-      el('div', { class: 'btn-row' }, btn('修改', () => closeModal({ edit: k })), btn('删除', () => closeModal({ remove: k }))),
-      el('small', { text: k.mask + (k.model ? ' · 模型 ' + k.model : '') + (k.baseUrl ? ' · ' + k.baseUrl : '') }),aiQuotaRow(k)))
+      el('div', { class: 'btn-row' }, checkSavedKey(k), btn('修改', () => closeModal({ edit: k })), btn('删除', () => closeModal({ remove: k }))),
+      el('small', { text: k.mask + (k.model ? ' · 模型 ' + k.model : '') + (k.baseUrl ? ' · ' + k.baseUrl : '') }),el('small',{class:'ai-check','aria-live':'polite',hidden:true}),aiQuotaRow(k)))
     : [el('p', { class: 'hint', text: '还没有填写 AI 密钥。' })];
   const v = await openModal('AI 密钥', [
     note && note.trim() ? el('p', { class: 'ai-key-note', text: note }) : null,
@@ -249,7 +263,7 @@ module.exports = function prepareAiKeys(ui) {
   if(!presets.deepseek?.length)throw Error('Missing DeepSeek presets');
   source = source.replace(chipCall, '    aiKeysChip(), scanChip());')
     .replace(fnAnchor, 'const AI_KEY_PROVIDERS = ' + JSON.stringify(AI_KEY_PROVIDERS) + ';\nlet aiKeyCount = null;\n' +
-      'const aiQuotas=new Map(),aiModelPresets='+JSON.stringify(presets)+';\n'+[aiKeysChip, aiQuotaRow, aiKeysPanel, aiKeyEditor].map(f => f.toString()).join('\n') + '\n' + fnAnchor)
+      'const aiQuotas=new Map(),aiModelPresets='+JSON.stringify(presets)+';\n'+[aiKeysChip, aiQuotaRow, checkSavedKey, aiKeysPanel, aiKeyEditor].map(f => f.toString()).join('\n') + '\n' + fnAnchor)
     .replace(noKey, "el('p', { class: 'hint', text: '还没找到可用的 AI 密钥。点首页右上角的「AI 密钥」添加一个（OpenAI、Claude、Gemini、DeepSeek 等），所有分身的网页翻译也能一起用。' })],\n      [btn('关闭', () => closeModal(null)), btn('去添加', () => closeModal('keys'), 'primary')]).then(v => { if (v === 'keys') aiKeysPanel(); });");
   fs.writeFileSync(app, source);
   fs.appendFileSync(css, CSS);

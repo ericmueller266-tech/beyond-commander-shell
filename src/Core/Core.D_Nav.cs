@@ -409,6 +409,9 @@ internal static partial class Core
         t.navPages = rows;
         config.pinnedTabs.TryGetValue(t.key ?? "", out var pins);
         var displayTabs = pins != null && pins.Count > 0 ? PinnedTabs.Compose(pins, rows, saveNav, t.PinBindings(conn)) : rows;
+        if(active!=null && activeTab()==t && cur!=null && J.S(cur,"url") is "https://gemini.google.com/app" or "https://gemini.google.com/app/" &&
+            displayTabs.Any(row=>J.S(row,"id")==active && J.S(row,"pinId")!="") && conn.checkedGeminiPins.Add(active))
+            Js.Fire(CheckRestoredGemini(t,conn,active));
         return new JsonObject
         {
             ["tabId"] = t.id, ["supported"] = true, ["nativeBar"] = t.nativeBar, ["hidden"] = topInset(t) > 0, ["active"] = active,
@@ -563,6 +566,27 @@ internal static partial class Core
 
     // Read only already bound targets. On shutdown never associate a different
     // tab by URL, or let a transient blank page replace the last useful URL.
+    // Only on the first foreground visit to a restored Gemini landing page. Never read cookies.
+    static async Task CheckRestoredGemini(Tab t,Cdp conn,string id)
+    {
+        var intent=t.navIntent;
+        var pointer=t.pagePointer;
+        await Task.Delay(3000);
+        if(quitting||away()||activeTab()!=t||navConn(t)!=conn||t.navActive!=id||t.navIntent!=intent||pointer!=t.pagePointer||
+           !config.pinnedTabs.TryGetValue(t.key,out var pins)||!pins.Any(pin=>pin.target==id))return;
+        try{
+            await navCall(conn,id,"Runtime.evaluate",new {expression="""
+                (()=>{
+                    if(location.origin!=='https://gemini.google.com'||!['/app','/app/'].includes(location.pathname)||
+                       location.search||location.hash||document.hidden||document.readyState!=='complete'||navigator.userActivation.hasBeenActive)return;
+                    if(![...document.querySelectorAll('a[href^="https://accounts.google.com/"]')].some(a=>a.getClientRects().length&&/^(登录|登入|sign in)$/i.test(a.innerText.trim())))return;
+                    if([...document.querySelectorAll('textarea,input:not([type=hidden]),[contenteditable=true]')].some(e=>e.value||e.textContent.trim()))return;
+                    location.reload();
+                })()
+                """},2500);
+        }catch{ /* navigation or a closed target needs no retry */ }
+    }
+
     static async Task CapturePinnedUrls(Tab t)
     {
         if (string.IsNullOrEmpty(t?.key) || !config.pinnedTabs.TryGetValue(t.key,out var pins) || pins.Count==0) return;

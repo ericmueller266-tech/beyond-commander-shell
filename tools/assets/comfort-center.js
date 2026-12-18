@@ -34,7 +34,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 async function recoveryCenter(){
   let h;try{h=await api.healthSnapshot();}catch{}
   if(!h?.checks)return status('体检数据暂时不可用。');
-  const mode=el('select',{'aria-label':'性能模式'},...['节能','均衡','流畅','自动调节'].map((text,i)=>el('option',{text,value:['eco','balanced','smooth','auto'][i]})));
+  const mode=el('select',{'aria-label':'性能模式'},...['节能','均衡','动画优先','自动（推荐）'].map((text,i)=>el('option',{text,value:['eco','balanced','smooth','auto'][i]})));
   mode.value=requestedComfort;
   const hint=el('p',{class:'hint'});
   const explain=()=>hint.textContent=({auto:'连续卡顿时临时使用节能档，两分钟后恢复均衡。',eco:'暂停动态壁纸，简化玻璃效果，降低桌宠和后台巡检频率。',balanced:'按窗口状态调整壁纸播放和桌宠帧率。',smooth:'提高桌宠待机帧率，保留当前外观。'})[mode.value]+' 不会自动切换会话或替你发送消息。';
@@ -57,12 +57,12 @@ async function recoveryCenter(){
     const probe=btn('检测连接',async()=>{
       probe.disabled=true;const start=performance.now();result.textContent='正在检测…';
       try{
-        const r=await api.aiModels({id:k.id,provider:k.provider,key:'',proxyHost:k.proxyHost||'',proxyPort:k.proxyPort||'',proxyUser:k.proxyUser||'',proxyPassword:''});
-        result.textContent=(r?.models?.length?'已连接':r?.error||'未取得模型列表')+' · '+Math.round(performance.now()-start)+' ms'+(k.proxyHost?' · SOCKS5':'');
+        const r=await api.aiModels({id:k.id,provider:k.provider,checkSaved:true});
+        result.textContent=(r?.message||r?.error||'未取得模型列表')+' · '+Math.round(performance.now()-start)+' ms'+(k.proxyHost?' · SOCKS5':'');
       }catch{result.textContent='连接失败，请检查网络和密钥';}
       finally{probe.disabled=false;}
     });
-    return el('div',{class:'h-row'},el('b',{text:k.name||k.provider}),result,probe);
+    return el('div',{class:'h-row',style:'display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;height:auto;overflow-wrap:anywhere'},el('b',{text:k.name||k.provider}),probe,Object.assign(result,{style:'grid-column:1/-1;white-space:normal'}));
   });
   const action=await openModal('故障修复中心',[el('div',{class:'health'},
     el('label',{class:'setrow'},el('b',{text:'性能模式'}),mode),hint,report,
@@ -83,8 +83,39 @@ async function recoveryCenter(){
 }
 
 function comfortPicker(){
-  const picker=el('select',{'aria-label':'性能模式'},...['节能','均衡','流畅','自动调节'].map((text,i)=>el('option',{text,value:['eco','balanced','smooth','auto'][i]})));
+  const picker=el('select',{'aria-label':'性能模式'},...['自动（推荐）','均衡','节能','动画优先'].map((text,i)=>el('option',{text,value:['auto','balanced','eco','smooth'][i]})));
   picker.value=requestedComfort;
-  picker.onchange=()=>comfort(picker.value);
-  return el('label',{class:'setrow'},el('b',{text:'性能模式'}),picker,el('small',{text:'调整桌宠与后台巡检。节能档始终关闭动态壁纸和玻璃效果，其他档沿用下面的流畅模式设置。'}));
+  const note=el('small',{'aria-live':'polite'});
+  function describe(){
+    note.textContent=({auto:'连续卡顿时自动省电，两分钟后恢复。',balanced:'适合日常聊天和办公。',eco:'电脑卡顿或想省电时选这个。暂停动态壁纸、背景动画和玻璃效果。',smooth:'提高桌宠动画帧率，可能增加耗电。'})[picker.value];
+    if(picker.value!=='eco'&&store.get('cmd:smooth','auto')==='on')note.textContent+=' 已在高级设置中关闭特效。';
+  }
+  picker.onchange=()=>{comfort(picker.value);describe();};
+  describe();
+  const row=el('label',{class:'setrow'},el('b',{text:'性能模式'}),picker,note);
+  row.refreshHint=describe;
+  return row;
+}
+
+function groupDisplayOptions(rows){
+  const main=rows.find(r=>r.refreshHint);
+  if(!main)return;
+  const details=el('details',{},el('summary',{text:'高级设置 · 闪屏修复、后台省电与特效',style:'cursor:pointer;padding:14px 0'}));
+  for(const r of rows){
+    if(r===main)continue;
+    const label=r.querySelector('b'), tip=r.querySelector('small');
+    if(label?.textContent==='流畅模式'){
+      label.textContent='精简特效（原流畅模式）';
+      const p=r.querySelector('select');
+      const hint=()=>{
+        tip.textContent=requestedComfort==='eco'?'节能期间强制精简，退出节能后恢复你的选择。':'打开可关闭毛玻璃、动画和动态壁纸。自动按电脑配置决定，关闭时用电池也可播放壁纸。';
+        main.refreshHint();
+      };
+      main.querySelector('select').addEventListener('change',hint);
+      p.addEventListener('change',hint);hint();
+    }
+    if(label?.textContent==='后台窗口省电')tip.textContent='切走 15 秒后降低占用，仍可收消息。右键窗口选择深度静默会暂停收消息。';
+    details.append(r);
+  }
+  rows.splice(0,rows.length,main,details);
 }

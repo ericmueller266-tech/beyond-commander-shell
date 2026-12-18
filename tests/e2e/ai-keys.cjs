@@ -15,7 +15,7 @@ const UI = path.resolve(process.argv[2]);
       const mask = k => '•••• ' + k.slice(-4);
       window.charges=[];
       const impl = {
-        aiModels:async input=>input.provider==='deepseek'?{models:['test-text','deepseek-v4-pro']}:{error:'模拟服务离线'},
+        aiModels:async input=>(input.checkSaved&&(window.keyCheck=input),input.provider)==='deepseek'?{models:['test-text','deepseek-v4-pro']}:{error:'模拟服务离线'},
         aiBalance:async id=>{window.charges.push(id);return window.charges.length===1?{text:'账户余额 0 CNY'}:{error:'查询超时'};},
         state: async () => S,
         aiKeys: async () => window.__keys.map(k => ({ id: k.id, provider: k.provider, name: k.name, model: k.model, baseUrl: k.baseUrl, apiFormat: k.apiFormat, mask: mask(k.key) })),
@@ -79,6 +79,9 @@ const UI = path.resolve(process.argv[2]);
     await refresh.click();
     await page.getByText('查询超时').waitFor();
     await page.getByText(/上次成功 · 账户余额 0 CNY/).waitFor();
+    await page.getByRole('button',{name:'检测密钥'}).click();
+    await page.locator('.ai-check').filter({hasText:'模型列表可用'}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>Object.keys(window.keyCheck).sort()),['checkSaved','id','provider']);
     // 修改：不填密钥 = 不改
     await page.getByRole('button', { name: '修改' }).click();
     assert.equal(await page.getByRole('textbox', { name: 'API Key' }).inputValue(), '');

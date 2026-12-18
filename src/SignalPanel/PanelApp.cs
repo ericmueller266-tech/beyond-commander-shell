@@ -220,6 +220,7 @@ internal sealed partial class PanelApp
                 ["cdpPort"] = a["cdpPort"]?.DeepClone(),
                 ["webPort"] = a["webPort"]?.DeepClone(),
                 ["showWindow"] = PsBool(a["showWindow"]),
+                ["imported"] = a["imported"] is JsonValue flag && flag.TryGetValue(out bool imported) && imported,
                 ["autoStart"] = PsBool(a["autoStart"]),
                 ["note"] = S(a["note"]),
                 ["proxy"] = S(a["proxy"]),

@@ -32,7 +32,7 @@ function translationCache(limit = 2 * 1024 * 1024) {
     };
 }
 
-const publicErrors=['代理连接失败，请检查该通道的代理设置。','翻译请求超时，请稍后重试。','翻译服务地址解析失败，请检查网络。','安全连接失败，请检查网络和系统时间。'];
+const publicErrors=['网络连接中断，请稍后重试。','代理连接失败，请检查该通道的代理设置。','翻译请求超时，请稍后重试。','翻译服务地址解析失败，请检查网络。','安全连接失败，请检查网络和系统时间。'];
 function safeWorkerErrors(source){
     const token="error: 'request rejected or failed'";
     if(source.split(token).length!==2)throw Error('worker error handler changed');

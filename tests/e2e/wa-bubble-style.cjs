@@ -1,7 +1,7 @@
 const {attach,store,hooks}=require('./inject-host.cjs');
 const {chromium}=require('playwright'),assert=require('node:assert/strict');
 const prefs={mode:1,0:{fill:2,a:'#4643c4',b:'#8845c9'},1:{fill:2,a:'#fffaff',b:'#e8d9ff'}};
-store['gm:translate:chat-tr-all-v3:https://web.whatsapp.com']={bubble:'google',draft:'google',reverse:'off',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true,bubbleDesign:prefs};
+store['gm:translate:chat-tr-all-v3:https://web.whatsapp.com']={bubble:'google',draft:'google',reverse:'google',livePreview:false,btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true,bubbleDesign:prefs};
 hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify([[['好的','Okay']]])).toString('base64')});
 function message(side,original){
  const body='<div data-pre-plain-text="Alex"><span class="selectable-text copyable-text" dir="auto">'+original+'</span></div>';
@@ -43,6 +43,23 @@ function message(side,original){
  await click('恢复默认');
  assert.equal(await bg('in','::before'),'none');assert.equal(await bg('out'),'none');
  assert.equal(await page.locator('.message-out .native').evaluate(n=>getComputedStyle(n).backgroundColor),'rgb(217, 253, 211)');
+ const openTool=id=>page.locator('#bt-rail [data-bt-action="'+id+'"]').evaluate(b=>b.click());
+ await openTool('settings');
+ assert.equal(await panel.count(),0);
+ await openTool('appearance');
+ assert.equal(await page.locator('#ct-settings').count(),0);
+ await openTool('appearance');
+ const input=page.locator('footer [contenteditable]');
+ await input.fill('مرحبا بكم');
+ await page.locator('#ct-reverse').filter({hasText:'好的'}).waitFor({timeout:5000});
+ await page.evaluate(()=>document.querySelector('footer').insertAdjacentHTML('beforeend','<button data-testid="emoji-picker">😀</button>'));
+ await page.locator('#bt-strip').waitFor({state:'hidden',timeout:3000});
+ await page.locator('[data-testid=emoji-picker]').click();
+ await page.locator('[data-testid=emoji-picker]').evaluate(b=>b.remove());
+ await page.locator('#ct-reverse').waitFor({timeout:3000});
+ await input.fill('123 😀');
+ await page.waitForTimeout(950);
+ assert.equal(await page.locator('#ct-reverse').isVisible(),false);
  console.log('PASS WhatsApp deep wrappers, native whole message background, foreground and time');
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

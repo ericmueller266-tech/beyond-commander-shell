@@ -73,6 +73,15 @@ internal static partial class Core
         var pages=new Queue<JsonNode>(new[]{Page("a"),Page("b"),Page("b",false)});
         var result=await SdOlderPages(Page("a"),()=>Task.FromResult(pages.Dequeue()),_=>Task.CompletedTask);
         if(pages.Count!=0||J.IsTrue(result["older"]))throw new Exception("transient history stall");
+        int scrolls=0, position=100;
+        JsonNode Load(){
+            var page=Page(position.ToString(),position!=0);
+            page["messages"]=new JsonArray(Enumerable.Range(position,101-position).Select(i=>(JsonNode)new JsonObject{["id"]=i.ToString(),["timestamp"]=i}).ToArray());
+            return page;
+        }
+        var all=await SdOlderPages(Load(),()=>Task.FromResult(Load()),_=>Task.CompletedTask,()=>{scrolls++;position-=5;return Task.CompletedTask;});
+        var ids=SdVisible(all).Select(m=>J.S(m,"id"));
+        if(scrolls!=20||!ids.SequenceEqual(Enumerable.Range(0,101).Select(i=>i.ToString())))throw new Exception("automatic history paging");
         foreach(var kind in new[]{"cycle","missing","stuck"}){
             int reads=0;
             Task<JsonNode> Read(){
@@ -265,6 +274,12 @@ internal static partial class Core
         asset["state"]="uploaded";asset["browser_download_url"]=InstallerUrl(510);
         if(PublishedBuild(release)!=0)throw new Exception("incorrect installer offered");
         Console.WriteLine("PASS public installer validation");
+        if(!AiModels.ProviderError(401,Array.Empty<byte>()).Contains("认证失败")||
+           !AiModels.ProviderError(429,"""{"error":{"code":"insufficient_quota"}}"""u8.ToArray()).Contains("额度不足")||
+           !AiModels.ProviderError(429,Array.Empty<byte>()).Contains("限流"))throw new Exception("provider error classification");
+        string tag=$"https://github.com/{PublicRepo}/releases/tag/build-571";
+        if(ReleaseTag(new Uri(tag))!=571||ReleaseTag(new Uri(tag+"?tag=5"))!=0||ReleaseTag(new Uri(tag.Replace("github.com","example.com")))!=0)
+            throw new Exception("untrusted release tag");
         if(!Path.IsPathFullyQualified(WindowsDownloads()))throw new Exception("Downloads path missing");
         var resumed=new SdLaunchIntent(1,true,false);
         resumed.Select(2);resumed.Select(4);

@@ -17,7 +17,7 @@ if (mode === 'signal') {
  edit(signal+'workspace-tools.js',s=>{
    const status="draftStatus.textContent='翻译失败，原文保留：'+e.message;";
    if(s.split(status).length!==2)throw Error('draft translation error changed');
-   return "import {uiError as draftError} from './ui-errors.js';\n"+s.replace(status,"draftStatus.textContent=draftError('翻译失败，原文保留：'+e.message);");
+   return "import {uiError as draftError} from './ui-errors.js';\n"+s.replace(status,"draftStatus.textContent=draftError('翻译失败，原文保留：'+(String(e.message).includes('翻译服务返回 429')?'服务限流或额度不足（429），请稍后重试或检查服务商用量。':e.message));");
  });
  require('./signal-media-clip.cjs')(directory);
  require('./signal-chat-split.cjs')(directory);
@@ -145,6 +145,7 @@ require('./rail-layout.cjs')(path.join(directory, 'patch'));
 require('./live-translate-settings.cjs')(path.join(directory, 'patch'));
 require('./draft-hint-dismiss.cjs')(path.join(directory, 'patch'));
 
+edit(web+'wbx-translate.js',require('./composer-fixes.cjs'));
 require('./signal-desktop-ui.cjs')(ui);
 require('./shared-replies.cjs')(directory,false);
 require('./whatsapp-repair.cjs')(ui);
@@ -162,6 +163,9 @@ edit(ui+'app.js',s=>s
   .replace('新版本有问题时用：换回更新前的文件并重启。','仅能撤销上次导入的 ZIP 更新包。通过 EXE 安装的版本无法在这里回退。')
   .replace('把日志摘要、版本号、各浏览器状态打成一个文件，遇到问题时发给客服。不含密钥、PIN、聊天内容和客户资料。','用于排查故障，包含日志摘要、版本号和浏览器状态。此文件不能用来恢复设置或聊天记录。')
   .replace('左侧的 ADS 环境列表、备注、主题等存成一个文件，换电脑或重装时导入。不含 API Key。','换电脑前先导出，换机后再导入。包含分组、备注和主题等设置，不含密钥和聊天记录。客户资料请在下方单独导出。')
+  .replace('在“添加窗口”里选谷歌分身，或选择你在用的 AdsPower、比特环境。已有窗口可以直接从侧栏打开。','点左上角「＋」。第一次用网页选谷歌分身，要接入已有 Signal 就选 Signal 桌面端。已有窗口从左栏打开，不用重复添加。')
+  .replace('点左侧窗口名称切换当前工作窗口。需要整理时，可以把窗口放进分组；收起分组后仍能看到未读数。','点左侧图标切换窗口。顶部标签放不下时，点两端箭头翻页。右键标签可固定。')
+  .replace('点侧栏齿轮打开设置。在“帮助”里可以重看引导，遇到问题可以从设置导出诊断包。','翻译失败先去首页「AI 密钥」点「检测密钥」。点左下角齿轮，搜索「文件保存位置」或「检查更新」。')
   .replace("label:'关闭桌面视图，保留网页端'","label:'关闭桌面视图'")
   .replace("label:'释放成独立窗口'","label:'独立打开（停用补丁）'"));
 } else throw Error('Expected app or signal');

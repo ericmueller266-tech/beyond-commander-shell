@@ -22,6 +22,48 @@ internal static partial class Core
         return folder;
     }
 
+    internal static string DownloadFolder()
+    {
+        var path=config?.downloadFolder;
+        if(!string.IsNullOrEmpty(path) && Path.IsPathFullyQualified(path) && Directory.Exists(path))return path;
+        return WindowsDownloads();
+    }
+
+    static async Task<bool> RouteDownloads(Cdp cdp,string folder)
+    {
+        try {
+            await cdp.Send("Browser.setDownloadBehavior", new { behavior="allow", downloadPath=folder }, 5000);
+            return true;
+        } catch { log("shared downloads unavailable"); return false; }
+    }
+
+    static async Task<object> ChangeDownloadFolder(bool reset)
+    {
+        string path="";
+        if(!reset){
+            using var dlg=new FolderBrowserDialog {Description="选择下载和导出的默认文件夹",UseDescriptionForTitle=true,
+                SelectedPath=DownloadFolder(),ShowNewFolderButton=true};
+            if(dlg.ShowDialog(mainWin)!=DialogResult.OK)return null;
+            path=dlg.SelectedPath;
+        }
+        var folder=reset?WindowsDownloads():path;
+        if(!Path.IsPathFullyQualified(folder)||!Directory.Exists(folder))throw new IOException("文件夹不可用，请重新选择。");
+        try {
+            using var probe=new FileStream(Path.Combine(folder,Guid.NewGuid().ToString("N")+".tmp"),
+                FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.DeleteOnClose);
+        } catch { throw new IOException("无法写入此文件夹，请选择可写的位置。"); }
+        string previous=config.downloadFolder;
+        config.downloadFolder=path;
+        try{saveConfig();}catch{config.downloadFolder=previous;throw;}
+        bool partial=false;
+        try{mainWin.Web.CoreWebView2.Profile.DefaultDownloadFolderPath=folder;}catch{partial=true;}
+        push();
+        var connected=tabs.Select(navConn).Concat(pending.Select(p=>p.pipe??p.cdp))
+            .Where(c=>c!=null&&!c.Closed).Distinct().ToArray();
+        var results=await Task.WhenAll(connected.Select(c=>RouteDownloads(c,folder)));
+        return new {path,partial=partial||results.Contains(false)};
+    }
+
     static string themeValue() => config.theme == "dark" ? "dark" : "light";
 
     // 分身还没启动时写进它的偏好：1 浅色 / 2 深色。写好了返回 true
@@ -113,10 +155,9 @@ internal static partial class Core
         // 每次浏览器会话只配置一次，浏览器自行保留下载上下文和同名文件处理。
         try
         {
-            var downloads = WindowsDownloads();
+            var downloads = DownloadFolder();
             Directory.CreateDirectory(downloads);
-            Js.Fire(Js.Catch(cdp.Send("Browser.setDownloadBehavior", new { behavior="allow", downloadPath=downloads }, 5000),
-                _ => log("shared downloads unavailable")));
+            Js.Fire(RouteDownloads(cdp,downloads));
         }
         catch (Exception e) { log("shared downloads unavailable", e.GetType().Name); }
         // R66：只挂网页。旧内核不认 filter 就按老办法

@@ -29,6 +29,22 @@ function settingsLayout(sections) {
       groups.get(SETTINGS_ROW[title] || fallback).rows.push(row);
     }
   }
+  groupDisplayOptions(groups.get('smooth').rows);
+  const locationNote=el('small',{'aria-live':'polite',style:'overflow-wrap:anywhere'});
+  const describeFolder=(path,partial=false)=>{
+    locationNote.textContent=(path||'系统默认位置')+' · '+(partial?'部分窗口未能切换，请重开窗口。':'用于指挥舱管理的浏览器下载和文件导出。独立软件使用自己的设置。');
+  };
+  describeFolder(S?.downloadFolder);
+  const choose=btn('选择文件夹',()=>changeFolder(false)),reset=btn('恢复默认',()=>changeFolder(true));
+  async function changeFolder(clear){
+    choose.disabled=reset.disabled=true;
+    try{
+      const result=await api.downloadFolder(clear);
+      if(result)describeFolder(result.path,result.partial);
+    }catch{status('无法保存，请选择有写入权限的文件夹。');}
+    finally{choose.disabled=reset.disabled=false;}
+  }
+  groups.get('data').rows.unshift(el('div',{class:'setrow'},el('b',{text:'文件保存位置'}),el('div',{class:'btn-row'},choose,reset),locationNote));
   const list = [...groups.values()].filter(g => g.rows.length);
   const panels = list.map(g => { const p = el('section', { class: 'set-sec set-panel', 'data-group': g.id }, el('h4', { text: g.title }), ...g.rows); return p; });
   const search = el('input', { type: 'search', class: 'set-search', placeholder: '搜索设置', 'aria-label': '搜索设置' });
@@ -47,7 +63,7 @@ function settingsLayout(sections) {
     let any = false;
     for (const p of panels) {
       let hit = false;
-      for (const r of p.querySelectorAll(':scope > :not(h4)')) { const ok = r.textContent.toLowerCase().includes(q); r.hidden = !ok; hit ||= ok; }
+      for (const r of p.querySelectorAll(':scope > :not(h4)')) { const ok = r.textContent.toLowerCase().includes(q); r.hidden = !ok; if(ok && r.tagName==='DETAILS')r.open=true; hit ||= ok; }
       p.hidden = !hit; any ||= hit;
     }
     for (const t of tabs) t.setAttribute('aria-current', 'false');
