@@ -28,6 +28,8 @@ internal sealed class Cdp
     public object tag;                                        // 其它挂件
     public readonly HashSet<string> checkedGeminiPins = new();
     public Dictionary<string, Task<string>> navSess;          // 网页 id → 会话（顶栏用）
+    public string downloadFolder;
+    public readonly Dictionary<string,(string Folder,string Name)> downloads = new();
     public bool themeFollowing;
     public bool guardLockLogged;                              // 补丁兜底锁装不上（只记一次日志）
     public bool schemeFixLogged;                              // R50：深浅色被清掉、重设过一次（只记一次日志）

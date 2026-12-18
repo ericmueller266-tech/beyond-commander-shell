@@ -277,6 +277,21 @@ internal static partial class Core
         if(!AiModels.ProviderError(401,Array.Empty<byte>()).Contains("认证失败")||
            !AiModels.ProviderError(429,"""{"error":{"code":"insufficient_quota"}}"""u8.ToArray()).Contains("额度不足")||
            !AiModels.ProviderError(429,Array.Empty<byte>()).Contains("限流"))throw new Exception("provider error classification");
+        var work=Directory.CreateTempSubdirectory("downloads-").FullName;
+        try{
+            var files=Enumerable.Range(1,4).AsParallel().Select(i=>{
+                var id=Guid.NewGuid().ToString("D");
+                File.WriteAllText(Path.Combine(work,id),i.ToString());
+                return FinishDownload(work,id,"同名 文件.txt");
+            }).ToArray();
+            if(files.Distinct().Count()!=4||files.Select(File.ReadAllText).Distinct().Count()!=4)throw new Exception("download collision");
+            try{FinishDownload(work,Guid.NewGuid().ToString("D"),@"..\bad.txt");throw new Exception("download path escaped");}
+            catch(InvalidDataException){}
+            var path=Path.Combine(work,"config.json");
+            File.WriteAllText(path,new Config{downloadFolder=work}.Serialize());
+            if(Config.Load(path).downloadFolder!=work)throw new Exception("folder lost");
+        }finally{Directory.Delete(work,true);}
+        Console.WriteLine("PASS concurrent same-name downloads and saved folder");
         string tag=$"https://github.com/{PublicRepo}/releases/tag/build-571";
         if(ReleaseTag(new Uri(tag))!=571||ReleaseTag(new Uri(tag+"?tag=5"))!=0||ReleaseTag(new Uri(tag.Replace("github.com","example.com")))!=0)
             throw new Exception("untrusted release tag");

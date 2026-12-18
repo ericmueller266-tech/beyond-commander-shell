@@ -29,10 +29,49 @@ internal static partial class Core
         return WindowsDownloads();
     }
 
+    // The Chromium "allow" mode silently overwrites downloads from other windows.
+    // Stage under a browser-generated GUID, then claim the final name without replacing anything.
+    static string FinishDownload(string folder,string id,string name)
+    {
+        if(!Guid.TryParseExact(id,"D",out _)||!Path.IsPathFullyQualified(folder))throw new InvalidDataException();
+        string path=Path.Combine(folder,id);
+        if(string.IsNullOrWhiteSpace(name)||name!=Path.GetFileName(name)||name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||
+           name.EndsWith(' ')||name.EndsWith('.')||Regex.IsMatch(name,@"^(con|prn|aux|nul|com[1-9]|lpt[1-9])\s*(\.|$)",RegexOptions.IgnoreCase))
+            throw new InvalidDataException();
+        string stem=Path.GetFileNameWithoutExtension(name),ext=Path.GetExtension(name);
+        for(int i=0;i<10000;i++){
+            string dest=Path.Combine(folder,i==0?name:$"{stem} ({i}){ext}");
+            try{File.Move(path,dest,false);return dest;}
+            catch(IOException) when(File.Exists(dest)||Directory.Exists(dest)){}
+        }
+        throw new IOException();
+    }
+
+    static async Task DownloadEvent(Cdp cdp,string method,JsonNode data)
+    {
+        string id=J.S(data,"guid");
+        if(!Guid.TryParseExact(id,"D",out _))return;
+        if(method=="Browser.downloadWillBegin"){
+            if(cdp.downloadFolder!=null)cdp.downloads[id]=(cdp.downloadFolder,J.S(data,"suggestedFilename"));
+            return;
+        }
+        string state=J.S(data,"state");
+        if(state=="inProgress"||!cdp.downloads.Remove(id,out var pendingFile)||state!="completed")return;
+        try{
+            var reported=J.S(data,"filePath");
+            if(!string.IsNullOrEmpty(reported)&&!string.Equals(Path.GetFullPath(reported),Path.Combine(pendingFile.Folder,id),StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException();
+            await Task.Run(()=>FinishDownload(pendingFile.Folder,id,pendingFile.Name));
+        }catch{
+            if(!quitting)toast("下载已结束，未能恢复文件名。请在下载目录中查找 "+id,"warn");
+        }
+    }
+
     static async Task<bool> RouteDownloads(Cdp cdp,string folder)
     {
         try {
-            await cdp.Send("Browser.setDownloadBehavior", new { behavior="allow", downloadPath=folder }, 5000);
+            await cdp.Send("Browser.setDownloadBehavior", new { behavior="allowAndName", downloadPath=folder, eventsEnabled=true }, 5000);
+            cdp.downloadFolder=folder;
             return true;
         } catch { log("shared downloads unavailable"); return false; }
     }
@@ -132,6 +171,7 @@ internal static partial class Core
         {
             string method = J.Str(J.Get(m, "method"));
             var p = J.Get(m, "params");
+            if(method is "Browser.downloadWillBegin" or "Browser.downloadProgress"){Js.Fire(DownloadEvent(cdp,method,p));return;}
             if (((method is "Target.targetInfoChanged" or "Target.targetCreated") && J.S(J.Get(p, "targetInfo"), "type") == "page") ||
                 method == "Target.targetDestroyed") unreadTargetChanged(cdp);
             if (method == "Target.attachedToTarget" && J.Str(J.At(p, "targetInfo", "type")) == "page")
@@ -152,7 +192,7 @@ internal static partial class Core
             }
         });
         Js.Fire(Js.Catch(cdp.Send("Target.setDiscoverTargets", new { discover = true, filter = new[] { new { type = "page" } } }, 4000)));
-        // 每次浏览器会话只配置一次，浏览器自行保留下载上下文和同名文件处理。
+        // 每次新连接时应用当前目录，设置变动时同步刷新。
         try
         {
             var downloads = DownloadFolder();
