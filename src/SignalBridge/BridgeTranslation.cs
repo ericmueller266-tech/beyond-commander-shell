@@ -152,6 +152,9 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
         return Math.Clamp(Math.Ceiling(seconds),60,3600);
     }
 
+    internal Task<string> TranslateLocalAsync(string text, CancellationToken ct) =>
+        Translate("local", text, "en", "", new JsonArray(), false, ct);
+
     async Task<string> Translate(string provider, string text, string to, string key, JsonArray context, bool noExtras, CancellationToken ct)
     {
         bool zh = Chinese(text);

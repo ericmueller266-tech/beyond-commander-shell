@@ -16,6 +16,7 @@ if (selfName.Equals("node", StringComparison.OrdinalIgnoreCase)) return FakeApps
 // 开发时只跑一组：--only-cdp（网页桥 CDP）/ --only-app（面板接口）；CI 不用，CI 跑全部
 if (args.Contains("--only-cdp")) { int f = CdpTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
 if (args.Contains("--only-app")) { int f = AppTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
+if (args.Contains("--only-lan")) { int f = LanTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
 if (args is ["--panel-ui", var panelHtml]) return AppTests.Run(panelHtml);
 // 网页桥 C# 版和 Node 版逐条对照：--bridge-diff <打过补丁的 signalwebapp-main.zip 或解压目录> [node.exe]（CI 在 Prepare-SignalBridge.ps1 之后跑）
 int diffAt = Array.IndexOf(args, "--bridge-diff");
@@ -191,6 +192,12 @@ try
 
     // 21b. 网页桥 CDP 客户端：在假 Signal 调试端口上选对隔离环境（指挥舱内嵌后网页桥重启）
     fails += CdpTests.Run(testListener:true);
+
+    // 21c. 成人动图与媒体格式转换（安全过滤、Host 白名单、GIF 多帧校验、路由与常用持久化）
+    fails += AdultGifTests.Run();
+
+    // 21d. 局域网共享与认证（RFC 7914 scrypt 兼容、子网校验、HTTPS 登录/Cookie/退出/管理路由隔离）
+    fails += LanTests.Run();
 
     // 22. 原来由 node.exe 跑的小程序改 C# 后，和原 JS 逐字节对照（需要安装包里的 Signal-web 目录）
     if (args.Length > 0 && File.Exists(args[0])) fails += DataTests.Run(Path.GetDirectoryName(Path.GetFullPath(args[0])));

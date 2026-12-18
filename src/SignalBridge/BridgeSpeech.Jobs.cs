@@ -91,13 +91,20 @@ internal sealed partial class BridgeSpeech
         Remove(file);
         return current;
     }
-    internal async Task<BridgeReply> Handle(string path, string method, CancellationToken ct)
+    internal async Task<BridgeReply> Handle(string path, string method, CancellationToken ct, bool lanAuth = false)
     {
         try
         {
-            if (path == "/api/transcription/status" && method == "GET") return new(200, (await Check(ct)).view);
+            if (path == "/api/transcription/status" && method == "GET")
+            {
+                var view = (await Check(ct)).view;
+                if (!lanAuth) return new(200, view);
+                bool ready = JsCompat.Truthy(view["ready"]);
+                return new(200, new JsonObject { ["ready"] = ready, ["remote"] = true, ["error"] = ready ? "" : "请让主人在本机检查转写环境" });
+            }
             if (path == "/api/transcription/install")
             {
+                if (lanAuth) return new(403, new JsonObject { ["error"] = "此设置只能在主人电脑上操作" });
                 if (method == "POST") return await Install(ct);
                 if (method == "DELETE") { lock (sync) installing?.Cancel(); return new(200, new JsonObject { ["ok"] = true }); }
             }

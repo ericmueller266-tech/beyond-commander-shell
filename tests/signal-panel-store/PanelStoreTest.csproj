@@ -43,8 +43,12 @@
     <Compile Include="../../src/SignalBridge/PanelServices.cs" />
     <Compile Include="../../src/SignalBridge/BridgeSpeech.Media.cs" />
     <Compile Include="../../src/SignalBridge/BridgeGiphy.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeMediaFormat.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeAdultGifs.cs" />
     <Compile Include="../../src/SignalBridge/BridgePreview.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeLan.cs" />
     <Compile Include="../../src/SignalBridge/BridgeHttp.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeHost.cs" />
     <Compile Include="../../src/SignalBridge/BridgeReactions.cs" />
     <Compile Include="../../src/SignalBridge/BridgeSpeech.Install.cs" />
     <Compile Include="../../src/SignalBridge/BridgeSpeech.Jobs.cs" />

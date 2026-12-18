@@ -81,22 +81,22 @@ internal sealed class BridgeHttp(BridgeLocalApi api, string work, int port) : IA
         }
         catch { try { res.Abort(); } catch { } }
     }
-    internal async Task<HttpResponseMessage> Handle(IPAddress peer, string method, string raw, Func<string, string> header, Stream input, CancellationToken ct)
+    internal async Task<HttpResponseMessage> Handle(IPAddress peer, string method, string raw, Func<string, string> header, Stream input, CancellationToken ct, bool lanAuth = false)
     {
         ct.ThrowIfCancellationRequested();
-        string host = header("Host"), origin = header("Origin"), site = header("Sec-Fetch-Site");
-        if (!api.Allowed(peer, host, origin, site))
+        string host = header("Host"), origin = header("Origin"), site = header("Sec-Fetch-Site"), mediaHeader = header("X-Beyond-Media");
+        if (!lanAuth && !api.Allowed(peer, host, origin, site) && !api.ExtensionMediaAllowed(peer, method, raw, host, origin, site, mediaHeader))
             return new BridgeReply(403, new System.Text.Json.Nodes.JsonObject { ["error"] = "local-origin-required" }).ToHttp();
         if (string.IsNullOrEmpty(raw) || raw[0] != '/' || raw.StartsWith("//", StringComparison.Ordinal)) return Error(400, "Bad path");
         if (raw.StartsWith("/api/", StringComparison.Ordinal))
             return await api.Dispatch(peer, method, raw, host, origin, site, header("X-Commander-Profile"), input, ct,
-                header("Range"), header("If-None-Match"), header("X-Commander-Account"), header("X-Commander-Binding"), header("Content-Type"));
+                header("Range"), header("If-None-Match"), header("X-Commander-Account"), header("X-Commander-Binding"), header("Content-Type"), mediaHeader, lanAuth);
         if (method is not ("GET" or "HEAD")) return Error(405, "Method not allowed");
         var path = raw.Split('?', 2)[0];
         if (path == "/")
         {
             if (!Uri.TryCreate("http://127.0.0.1" + raw, UriKind.Absolute, out var url)) return Error(400, "Bad path");
-            path = BridgeReadApi.Query(url, "chat") == "1" ? "/index.html" : "/login.html";
+            path = (lanAuth || BridgeReadApi.Query(url, "chat") == "1") ? "/index.html" : "/login.html";
         }
         if (Regex.IsMatch(path, "%(?![a-fA-F0-9]{2})")) return Error(400, "Bad path");
         try

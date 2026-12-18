@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$BundleDirectory)
+﻿param([Parameter(Mandatory)][string]$BundleDirectory)
 $ErrorActionPreference = 'Stop'
 $directory = (Resolve-Path -LiteralPath $BundleDirectory).Path
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-panel.vbs') -Destination (Join-Path $directory 'start-hidden.vbs') -Force
@@ -93,6 +93,9 @@ try {
             $target = Join-Path $app $item
             if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
         }
+        # 为 C# 原生网页桥预渲染 page-api.js（INSTALL_SCRIPT / DRAIN_SCRIPT / BUILD），客户机运行时无需 Node.js
+        node --input-type=module -e "import {INSTALL_SCRIPT,DRAIN_SCRIPT} from './src/page-api.js'; import {BUILD} from './public/build-info.js'; import fs from 'node:fs'; fs.writeFileSync('./src/page-api.rendered.json', JSON.stringify({install:INSTALL_SCRIPT, drain:DRAIN_SCRIPT, build:BUILD}));"
+        if ($LASTEXITCODE) { throw 'Failed to render page-api.rendered.json for C# SignalBridge' }
         node scripts/validate-bundle.mjs --write
         if ($LASTEXITCODE) { throw 'Signal manifest generation failed' }
         node scripts/validate-bundle.mjs

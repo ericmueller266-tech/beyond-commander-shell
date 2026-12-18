@@ -12,7 +12,7 @@ internal sealed class BridgeGiphy(string work, IBridgeSend bridge, Action<JsonNo
     static readonly HttpClient Remote = new(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
     readonly string file = Path.Combine(work, ".env");
     static readonly Regex Assignment = new(@"^\s*(?:export\s+)?GIPHY_API_KEY\s*=");
-    string Key()
+    internal string Key()
     {
         if (File.Exists(file))
             foreach (string line in File.ReadLines(file))

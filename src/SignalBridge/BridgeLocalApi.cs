@@ -18,17 +18,26 @@ internal sealed class BridgeLocalApi : IDisposable
     readonly BridgeTranslation translation = new();
     readonly BridgeSpeech speech;
     readonly BridgeGiphy gifs;
+    readonly BridgeAdultGifs adultGifs;
     readonly BridgePreview previews=new();
     readonly BridgeLocalInfo info = new();
     readonly BridgeSendApi send;
     readonly SignalBridge bridge;
+    readonly Func<JsonObject> lanView;
+    readonly Func<JsonObject, CancellationToken, Task<JsonObject>> lanConfigure;
+    readonly Func<CancellationToken, Task<JsonObject>> lanFirewall;
     JsonObject lastSend;
     int closed;
 
-    public BridgeLocalApi(int port,SignalBridge bridge,string work,string label,string build,Func<JsonObject> lanView)
+    public BridgeLocalApi(int port,SignalBridge bridge,string work,string label,string build,Func<JsonObject> lanView,
+        Func<JsonObject, CancellationToken, Task<JsonObject>> lanConfigure = null,
+        Func<CancellationToken, Task<JsonObject>> lanFirewall = null)
     {
         this.port=port;
         this.bridge=bridge;
+        this.lanView=lanView;
+        this.lanConfigure=lanConfigure;
+        this.lanFirewall=lanFirewall;
         cdpPort=bridge.Cdp.Port;
         speech=new BridgeSpeech(Path.Combine(work,"..","transcription-data"),
             Environment.GetEnvironmentVariable("SIGNAL_BUNDLED_TRANSCRIPTION"),cdpPort.ToString(),
@@ -47,6 +56,7 @@ internal sealed class BridgeLocalApi : IDisposable
             (expression, ct) => bridge.Cdp.Evaluate(expression, retryOnContextLoss: false, timeoutMs: 5000, ct: ct));
         send=new BridgeSendApi(bridge,RecordSend);
         gifs=new BridgeGiphy(work,bridge,RecordSend);
+        adultGifs=new BridgeAdultGifs(work,bridge,RecordSend,gifs.Key,previews.Diagnostics,translation.TranslateLocalAsync,speech.ResolveMediaEncoder);
         bridge.InstallAttachmentWriter ??= (cdp, cid) => BridgeAttachmentWriter.Install(cdp, cid, s => bridge.AttachmentProbeStage = s);
         bridge.StatusChanged+=OnStatus;
     }
@@ -92,14 +102,32 @@ internal sealed class BridgeLocalApi : IDisposable
             && (string.IsNullOrEmpty(origin) || origin == "http://" + authority);
     }
 
+    static readonly HashSet<string> ExtensionMediaRoutes = new(StringComparer.Ordinal)
+    {
+        "/api/picker/search", "/api/picker/file", "/api/picker/ping",
+        "/api/adult-gif/search", "/api/adult-gif/recent", "/api/adult-gif/preview"
+    };
+
+    internal bool ExtensionMediaAllowed(IPAddress remote, string method, string rawPath, string host, string origin, string site, string mediaHeader)
+    {
+        if (remote?.IsIPv4MappedToIPv6 == true) remote = remote.MapToIPv4();
+        if (remote == null || !IPAddress.IsLoopback(remote)) return false;
+        if (method != "GET" || !string.Equals(host, "127.0.0.1:" + port, StringComparison.OrdinalIgnoreCase) || mediaHeader != "1") return false;
+        string route = (rawPath ?? "").Split('?', 2)[0];
+        if (!ExtensionMediaRoutes.Contains(route)) return false;
+        return (string.IsNullOrEmpty(origin) && !string.Equals(site, "cross-site", StringComparison.OrdinalIgnoreCase))
+            || origin == "chrome-extension://cpkfemlfalbifibiffapobllbcekbgmc";
+    }
+
     public async Task<HttpResponseMessage> Dispatch(IPAddress remote, string method, string path,
         string host, string origin, string site, string profile, Stream body, CancellationToken token,
-        string range = null, string ifNoneMatch = null, string account = null, string binding = null, string contentType = null)
+        string range = null, string ifNoneMatch = null, string account = null, string binding = null, string contentType = null, string mediaHeader = null, bool lanAuth = false)
     {
         token.ThrowIfCancellationRequested();
         ObjectDisposedException.ThrowIf(Volatile.Read(ref closed)!=0,this);
         BridgeReply reply;
-        if (!Allowed(remote, host, origin, site))
+        bool extensionMedia = !lanAuth && ExtensionMediaAllowed(remote, method, path, host, origin, site, mediaHeader);
+        if (!lanAuth && !extensionMedia && !Allowed(remote, host, origin, site))
             reply = Error(403, "local-origin-required");
         else if (path == null || !path.StartsWith("/api/", StringComparison.Ordinal)
             || !Uri.TryCreate("http://127.0.0.1:" + port + path, UriKind.Absolute, out var uri))
@@ -111,11 +139,26 @@ internal sealed class BridgeLocalApi : IDisposable
                 return Protect(await previews.Get(BridgeReadApi.Query(uri,"url"),range,token));
             try
             {
-                if (await followup.Handle(uri,method,false,profile,account,binding,body,token) is { } detail)
+                if (!lanAuth && uri.AbsolutePath == "/api/lan")
+                {
+                    if (method == "GET") return Protect(new BridgeReply(200, lanView?.Invoke() ?? new JsonObject { ["enabled"] = false }).ToHttp());
+                    if (method == "POST" && lanConfigure != null)
+                    {
+                        JsonObject cfgBody;
+                        try { cfgBody = await BridgeWriteApi.ReadBody(body, 4096, token) as JsonObject; }
+                        catch (BridgeHttpException) { return Protect(Error(400, "invalid-body").ToHttp()); }
+                        return Protect(new BridgeReply(200, await lanConfigure(cfgBody ?? new JsonObject(), token)).ToHttp());
+                    }
+                }
+                if (!lanAuth && uri.AbsolutePath == "/api/lan/firewall" && method == "POST" && lanFirewall != null)
+                    return Protect(new BridgeReply(200, await lanFirewall(token)).ToHttp());
+                if (await adultGifs.Handle(uri,method,extensionMedia,lanAuth,body,token) is { } adult)
+                    return Protect(adult.ToHttp());
+                if (await followup.Handle(uri,method,lanAuth,profile,account,binding,body,token) is { } detail)
                     return Protect(detail);
                 if (await gifs.Handle(uri,method,body,token) is { } gif)
                     return Protect(gif.ToHttp());
-                if (await speech.Handle(uri.AbsolutePath,method,token) is { } transcript)
+                if (await speech.Handle(uri.AbsolutePath,method,token,lanAuth) is { } transcript)
                     return Protect(transcript.ToHttp());
                 reply = method switch
                 {
@@ -125,9 +168,9 @@ internal sealed class BridgeLocalApi : IDisposable
                     _ when uri.AbsolutePath == "/api/link-device" => await link.Handle(method, body, token),
                     "GET" when uri.AbsolutePath is "/api/weather" or "/api/local-info" =>
                         await info.Get(uri.AbsolutePath == "/api/local-info", BridgeReadApi.Query(uri, "city"), token),
-                    "GET" => await reads.Get(uri, false, profile),
-                    "POST" => await libraries.Post(uri.AbsolutePath,remote,false,contentType,body,token)
-                        ?? await writes.Post(uri, false, body, token) ?? await send.Post(uri,false,body,token),
+                    "GET" => await reads.Get(uri, lanAuth, profile),
+                    "POST" => await libraries.Post(uri.AbsolutePath,remote,lanAuth,contentType,body,token)
+                        ?? await writes.Post(uri, lanAuth, body, token) ?? await send.Post(uri,lanAuth,body,token),
                     _ => null
                 };
                 if (reply == null && method == "GET" && await media.Get(uri,range,ifNoneMatch) is { } file)
@@ -137,7 +180,7 @@ internal sealed class BridgeLocalApi : IDisposable
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
-                if (method=="POST" && uri.AbsolutePath.EndsWith("/send",StringComparison.Ordinal))
+                if (method=="POST" && Regex.IsMatch(uri.AbsolutePath, @"^/api/conversations/[^/]+/send(?:-gif|-adult-gif)?$"))
                     RecordSend(new JsonObject { ["error"]=ex.Message });
                 bool unavailable = Regex.IsMatch(ex.Message, "Timed out|not connected|not reachable|not found", RegexOptions.IgnoreCase);
                 reply = new(unavailable ? 503 : 500, new JsonObject {

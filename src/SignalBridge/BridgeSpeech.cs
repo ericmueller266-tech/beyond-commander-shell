@@ -216,6 +216,17 @@ internal sealed partial class BridgeSpeech : IDisposable
         verifiedAt = Environment.TickCount64;
         return tools;
     }
+    internal async Task<string> ResolveMediaEncoder(CancellationToken ct)
+    {
+        if (!string.IsNullOrEmpty(bundle))
+        {
+            string bundled = Path.GetFullPath(Path.Combine(bundle, "..", "media", "ffmpeg.exe"));
+            if (File.Exists(bundled)) return bundled;
+        }
+        var (tools, _) = await Check(ct);
+        return tools?.ffmpeg;
+    }
+
     static string Message(Exception ex) => ex is Fault ? ex.Message : "本地转写组件缺失或运行失败，请检查安装目录";
     async Task<(Tools tools, JsonObject view)> Check(CancellationToken ct)
     {

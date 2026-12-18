@@ -17,6 +17,9 @@ internal static class Program
             Application.ThreadException += (_, e) => Log.Crash("signal panel", e.Exception);
             return SignalPanel.PanelHost.Run(args);
         }
+        // Signal 网页桥（原 node.exe src/server.js，见 src/SignalBridge/BridgeHost.cs）：每个账号一个独立进程
+        if (args.Length > 0 && args[0] == "--signal-bridge")
+            return SignalBridge.BridgeHost.Run(args);
 
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
