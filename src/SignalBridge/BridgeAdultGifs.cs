@@ -79,7 +79,6 @@ internal sealed class BridgeAdultGifs
     readonly Dictionary<string, (Task<string> Task, long ExpiresAt)> translatedSearches = new(StringComparer.Ordinal);
     readonly Queue<string> translatedOrder = new();
     readonly Dictionary<string, (Task<JsonArray> Task, long ExpiresAt)> tagSuggestionCache = new(StringComparer.Ordinal);
-    readonly Queue<string> suggestOrder = new();
     readonly Dictionary<string, JsonObject> items = new(StringComparer.Ordinal);
     readonly Queue<string> itemOrder = new();
     List<JsonObject> recentList;
@@ -455,28 +454,26 @@ internal sealed class BridgeAdultGifs
             }
             else
             {
-                task = FetchSuggestionsAsync(key, ct);
+                task = FetchSuggestionsAsync(key);
                 tagSuggestionCache[key] = (task, now + 10L * 60 * 1000);
-                suggestOrder.Enqueue(key);
-                while (tagSuggestionCache.Count > 80 && suggestOrder.Count > 0)
-                    tagSuggestionCache.Remove(suggestOrder.Dequeue());
+                if (tagSuggestionCache.Count > 80)
+                    tagSuggestionCache.Remove(tagSuggestionCache.MinBy(pair => pair.Value.ExpiresAt).Key);
             }
         }
         var suggestions = (await task.WaitAsync(ct)).DeepClone().AsArray();
         return new JsonObject { ["source"] = source, ["translated"] = translated, ["queryWarning"] = null, ["suggestions"] = suggestions };
     }
 
-    async Task<JsonArray> FetchSuggestionsAsync(string key, CancellationToken ct)
+    async Task<JsonArray> FetchSuggestionsAsync(string key)
     {
         foreach (string phrase in SuggestionQueries(key))
         {
             try
             {
-                var data = await RedgifsJsonAsync("/search/suggest?query=" + Uri.EscapeDataString(phrase), true, ct);
+                var data = await RedgifsJsonAsync("/search/suggest?query=" + Uri.EscapeDataString(phrase), true, CancellationToken.None);
                 var cleaned = CleanSuggestions(data);
                 if (cleaned.Count > 0) return cleaned;
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch { }
         }
         return new JsonArray();

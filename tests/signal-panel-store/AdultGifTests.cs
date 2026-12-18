@@ -47,6 +47,42 @@ static class AdultGifTests
         return ms.ToArray();
     }
 
+    sealed class SuggestionHandler : HttpMessageHandler
+    {
+        public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Requests;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri.AbsolutePath.EndsWith("/auth/temporary"))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"token":"tok_1234567890abcdef"}""") };
+            Interlocked.Increment(ref Requests);
+            Started.TrySetResult();
+            await Release.Task.WaitAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"suggestions":["dance"]}""") };
+        }
+    }
+
+    internal static async Task CheckSharedSuggestion(string root)
+    {
+        var handler = new SuggestionHandler();
+        using var http = new HttpClient(handler);
+        var service = new BridgeAdultGifs(root, new FakeSend(), _=>{}, ()=>"", ()=>new JsonObject(),
+            null, _=>Task.FromResult<string>(null), http);
+        using var first = new CancellationTokenSource();
+        var abandoned = service.SuggestAsync("dance",first.Token);
+        await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var next = service.SuggestAsync("dance",default);
+        first.Cancel();
+        try { await abandoned.WaitAsync(TimeSpan.FromSeconds(2)); throw new Exception("Caller did not cancel"); }
+        catch (OperationCanceledException) { }
+        finally { handler.Release.TrySetResult(); }
+        var reply = await next.WaitAsync(TimeSpan.FromSeconds(5));
+        if (handler.Requests != 1 || reply["suggestions"]?[0]?["name"]?.ToString()!="dance")
+            throw new Exception("First caller cancelled shared search");
+        Console.WriteLine("PASS cancelled caller leaves shared suggestions available");
+    }
+
     public static int Run()
     {
         int fails = 0;

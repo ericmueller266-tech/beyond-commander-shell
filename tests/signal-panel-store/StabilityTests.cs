@@ -67,6 +67,37 @@ internal static class StabilityTests
                 BridgeAttachmentWriter.NativeWriterReference("{ writeNewAttachmentData: a.__proto__.b }") != null)
                 throw new Exception("BridgeAttachmentWriter binding extraction failed");
             Console.WriteLine("PASS attachment writer binding extraction");
+            LanTests.CheckEventDeadline().GetAwaiter().GetResult();
+            foreach (var bad in new[] { "{", "[]", "null", """{"username":"a","username":"b"}""" })
+            {
+                using var body = new MemoryStream(Encoding.UTF8.GetBytes(bad));
+                if (BridgeLan.ParseLogin(body).Error != "请求无法处理") throw new Exception("Malformed login input accepted");
+            }
+            using (var large = new MemoryStream(new byte[4097]))
+                if (BridgeLan.ParseLogin(large).Error != "请求内容过长") throw new Exception("Missing login body limit");
+            using (var limit = new MemoryStream(Encoding.UTF8.GetBytes("{}".PadRight(4096))))
+                if (BridgeLan.ParseLogin(limit).Data == null) throw new Exception("Login body at limit rejected");
+            Console.WriteLine("PASS LAN login malformed, duplicate fields, 4096 / 4097 byte boundary");
+            var package = root.CreateSubdirectory("manifest");
+            var rendered = Path.Combine(package.CreateSubdirectory("src").FullName,"page-api.rendered.json");
+            File.WriteAllText(rendered,"{}");
+            var manifest = new JsonObject { ["version"]=1, ["files"]=new JsonObject {
+                ["src/page-api.rendered.json"]=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(rendered))) } };
+            void VerifyManifest(bool valid)
+            {
+                File.WriteAllText(Path.Combine(package.FullName,"bundle-manifest.json"),manifest.ToJsonString());
+                try { AccountRunner.ValidateBundleManifest(package.FullName); }
+                catch (PanelStoreException) when (!valid) { return; }
+                if (!valid) throw new Exception("Invalid native bundle accepted");
+            }
+            VerifyManifest(true);
+            manifest["version"]=2;
+            VerifyManifest(false);
+            manifest["version"]=1;
+            manifest["files"]=new JsonObject();
+            VerifyManifest(false);
+            Console.WriteLine("PASS native bridge requires supported manifest version and rendered script digest");
+            AdultGifTests.CheckSharedSuggestion(root.FullName).GetAwaiter().GetResult();
             for (int round=0; round<8; round++)
             {
                 string library = Path.Combine(root.FullName, $"channels-{round}.json");

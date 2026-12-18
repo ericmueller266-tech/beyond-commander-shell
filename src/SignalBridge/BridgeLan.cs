@@ -541,9 +541,11 @@ internal sealed class BridgeLan : IDisposable
 
             using var reqTimeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
             reqTimeout.CancelAfter(TimeSpan.FromSeconds(120));
-            var parsed = await ReadHttpRequestAsync(ssl, reqTimeout.Token);
+            using var hdrTimeout = CancellationTokenSource.CreateLinkedTokenSource(reqTimeout.Token);
+            hdrTimeout.CancelAfter(TimeSpan.FromSeconds(15));
+            var parsed = await ReadHttpRequestAsync(ssl, hdrTimeout.Token, reqTimeout.Token);
             if (parsed == null) return;
-            await HandleRequestAsync(client, peer, parsed.Value.Method, parsed.Value.RawUrl, parsed.Value.Headers, parsed.Value.Body, ssl, reqTimeout.Token);
+            await HandleRequestAsync(client, peer, parsed.Value.Method, parsed.Value.RawUrl, parsed.Value.Headers, parsed.Value.Body, ssl, reqTimeout, reqTimeout.Token);
         }
         catch { }
         finally
@@ -557,14 +559,14 @@ internal sealed class BridgeLan : IDisposable
         }
     }
 
-    static async Task<(string Method, string RawUrl, Dictionary<string, string> Headers, MemoryStream Body)?> ReadHttpRequestAsync(Stream stream, CancellationToken ct)
+    static async Task<(string Method, string RawUrl, Dictionary<string, string> Headers, MemoryStream Body)?> ReadHttpRequestAsync(Stream stream, CancellationToken headerCt, CancellationToken bodyCt)
     {
         var headerBuf = new MemoryStream();
         byte[] b = new byte[1];
         int matched = 0;
         while (headerBuf.Length < 16384)
         {
-            int n = await stream.ReadAsync(b, ct);
+            int n = await stream.ReadAsync(b, headerCt);
             if (n == 0) return null;
             headerBuf.WriteByte(b[0]);
             if ((matched == 0 || matched == 2) && b[0] == '\r') matched++;
@@ -595,7 +597,7 @@ internal sealed class BridgeLan : IDisposable
             long remaining = cl;
             while (remaining > 0)
             {
-                int n = await stream.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, remaining)), ct);
+                int n = await stream.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, remaining)), bodyCt);
                 if (n == 0) return null;
                 body.Write(buf, 0, n);
                 remaining -= n;
@@ -647,8 +649,24 @@ internal sealed class BridgeLan : IDisposable
         await stream.FlushAsync(ct);
     }
 
+    internal static (JsonObject Data, string Error) ParseLogin(MemoryStream body)
+    {
+        if (body.Length > 4096) return (null,"请求内容过长");
+        try
+        {
+            if (JsonNode.Parse(body.ToArray()) is JsonObject data)
+            {
+                // Force materialization here so duplicate keys fail before password verification.
+                _ = data.Count;
+                return (data,null);
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException or InvalidOperationException) { }
+        return (null,"请求无法处理");
+    }
+
     async Task HandleRequestAsync(TcpClient client, IPAddress peer, string method, string rawUrl,
-        Dictionary<string, string> headers, MemoryStream body, Stream output, CancellationToken ct)
+        Dictionary<string, string> headers, MemoryStream body, Stream output, CancellationTokenSource reqTimeout, CancellationToken ct)
     {
         string H(string name) => headers.TryGetValue(name, out var v) ? v : null;
         var nets = interfaces();
@@ -709,7 +727,12 @@ internal sealed class BridgeLan : IDisposable
             }
             try
             {
-                JsonObject data = body.Length <= 4096 ? JsonNode.Parse(Encoding.UTF8.GetString(body.ToArray())) as JsonObject : null;
+                var (data, error) = ParseLogin(body);
+                if (error != null)
+                {
+                    await WriteJsonAsync(output, 400, new JsonObject { ["error"] = error }, null, ct);
+                    return;
+                }
                 var cfg = config;
                 bool matches = data != null && await PasswordMatchesAsync(data["password"]?.ToString(), cfg["password"] as JsonObject);
                 if (!ReferenceEquals(cfg, config) || !JsCompat.Truthy(config["enabled"]))
@@ -782,14 +805,15 @@ internal sealed class BridgeLan : IDisposable
         }
         lock (sync) session.Clients.Add(client);
         using var reply = await handler(new LanRequest(peer, method, rawUrl, H, body), ct);
-        await WriteHttpResponseAsync(output, method, reply, ct);
+        await WriteHttpResponseAsync(output, method, reply, reqTimeout, ct);
     }
 
-    static async Task WriteHttpResponseAsync(Stream output, string method, HttpResponseMessage reply, CancellationToken ct)
+    internal static async Task WriteHttpResponseAsync(Stream output, string method, HttpResponseMessage reply, CancellationTokenSource reqTimeout, CancellationToken ct)
     {
         var sb = new StringBuilder();
         sb.Append($"HTTP/1.1 {(int)reply.StatusCode} {reply.ReasonPhrase ?? reply.StatusCode.ToString()}\r\n");
-        bool isSse = reply.Content.Headers.ContentType?.MediaType == "text/event-stream";
+        bool isSse = string.Equals(reply.Content.Headers.ContentType?.MediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase);
+        if (isSse) reqTimeout.CancelAfter(Timeout.InfiniteTimeSpan);
         foreach (var h in reply.Headers)
             if (h.Key is not ("Connection" or "Transfer-Encoding" or "Keep-Alive"))
                 sb.Append($"{h.Key}: {string.Join(", ", h.Value)}\r\n");

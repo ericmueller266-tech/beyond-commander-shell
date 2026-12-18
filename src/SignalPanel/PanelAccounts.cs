@@ -489,13 +489,14 @@ internal sealed class AccountRunner
         foreach (string d in Directory.GetDirectories(source)) CopyInto(d, Path.Combine(dest, Path.GetFileName(d)));
     }
 
-    static void ValidateBundleManifest(string srcRoot)
+    internal static void ValidateBundleManifest(string srcRoot)
     {
         string manifestPath = Path.Combine(srcRoot, "bundle-manifest.json");
         JsonObject doc;
         try { doc = JsonNode.Parse(File.ReadAllText(manifestPath, Encoding.UTF8)) as JsonObject; }
         catch (Exception ex) { throw new PanelStoreException("Signal 网页端清单损坏，请重新运行指挥舱安装包修复：" + ex.Message); }
-        if (doc?["files"] is not JsonObject files || files.Count == 0)
+        if (doc?["version"] is not JsonValue version || !version.TryGetValue<int>(out int v) || v != 1 ||
+            doc["files"] is not JsonObject files || !files.ContainsKey("src/page-api.rendered.json"))
             throw new PanelStoreException("Signal 网页端清单无效，请重新运行指挥舱安装包修复。");
         string fullRoot = Path.GetFullPath(srcRoot).TrimEnd('\\') + '\\';
         foreach (var kv in files)

@@ -26,6 +26,28 @@ static class LanTests
         return new X509Certificate2(cert.Export(X509ContentType.Pfx, "test"), "test", X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable);
     }
 
+    internal static async Task CheckEventDeadline()
+    {
+        using var stop = new CancellationTokenSource();
+        using var events = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        using var plain = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+        using var response = new HttpResponseMessage(HttpStatusCode.OK);
+        response.Content = new StringContent("data: ok\n\n", Encoding.UTF8, "text/event-stream");
+        using var output = new MemoryStream();
+        events.CancelAfter(500);
+        await BridgeLan.WriteHttpResponseAsync(output,"GET",response,events,events.Token);
+        using var normal = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+        plain.CancelAfter(500);
+        await BridgeLan.WriteHttpResponseAsync(Stream.Null,"GET",normal,plain,plain.Token);
+        try { await Task.Delay(3000,plain.Token); } catch (OperationCanceledException) { }
+        if (!plain.IsCancellationRequested || events.IsCancellationRequested ||
+            !Encoding.UTF8.GetString(output.ToArray()).Contains("data: ok"))
+            throw new Exception("LAN event stream deadline did not differ from ordinary requests");
+        stop.Cancel();
+        if (!events.IsCancellationRequested) throw new Exception("LAN event stream survived shutdown");
+        Console.WriteLine("PASS LAN event stream outlives request deadline but stops with the service");
+    }
+
     public static int Run()
     {
         int fails = 0;
@@ -66,6 +88,8 @@ static class LanTests
         {
             var view = lan.ConfigureAsync(new JsonObject { ["enabled"] = true, ["username"] = "alice", ["password"] = "SecretPassword123!" }, default).GetAwaiter().GetResult();
             Check((bool)view["enabled"] && (bool)view["listening"] && (string)view["username"] == "alice", "lan: ConfigureAsync enables and starts HTTPS listener");
+            if (!(bool)view["listening"])
+                throw new InvalidOperationException($"Test HTTPS listener failed to start: {view["error"]}");
 
             using var handler = new HttpClientHandler
             {
@@ -92,6 +116,25 @@ static class LanTests
             };
             badHdr.Headers.Add("Origin", origin);
             Check(http.SendAsync(badHdr).GetAwaiter().GetResult().StatusCode == HttpStatusCode.Forbidden, "lan: login without X-Signal-LAN rejected");
+
+            // POST /lan/login with malformed JSON returns 400 cleanly
+            using var badJson = new HttpRequestMessage(HttpMethod.Post, origin + "/lan/login")
+            {
+                Content = new StringContent("{not-json", Encoding.UTF8, "application/json")
+            };
+            badJson.Headers.Add("Origin", origin);
+            badJson.Headers.Add("X-Signal-LAN", "1");
+            Check(http.SendAsync(badJson).GetAwaiter().GetResult().StatusCode == HttpStatusCode.BadRequest, "lan: malformed login JSON returns 400");
+            using var oversized = new HttpRequestMessage(HttpMethod.Post, origin + "/lan/login")
+            {
+                Content = new StringContent(new string(' ',4097), Encoding.UTF8, "application/json")
+            };
+            oversized.Headers.Add("Origin", origin);
+            oversized.Headers.Add("X-Signal-LAN", "1");
+            using var rejected = http.SendAsync(oversized).GetAwaiter().GetResult();
+            Check(rejected.StatusCode == HttpStatusCode.BadRequest &&
+                JsonNode.Parse(rejected.Content.ReadAsStringAsync().GetAwaiter().GetResult())["error"].ToString()=="请求内容过长",
+                "lan: oversized login rejected before parsing");
 
             // POST /lan/login with valid credentials issues __Host-signal-lan-9302 cookie
             using var goodLogin = new HttpRequestMessage(HttpMethod.Post, origin + "/lan/login")
