@@ -408,14 +408,20 @@ internal sealed class BridgeStatusReader
                 if (i >= ports.Count) break;
                 int port = ports[i];
                 if (port <= 0 || port > 65535) continue;
-                try
+                // Retry only a timed-out read. Never reuse a previous account's status.
+                for (int attempt = 0; attempt < 2; attempt++)
                 {
-                    using var response = await Client.GetAsync("http://127.0.0.1:" + port + "/api/status?light=1").ConfigureAwait(false);
-                    if (response.IsSuccessStatusCode) output[i] = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    try
+                    {
+                        using var response = await Client.GetAsync("http://127.0.0.1:" + port + "/api/status?light=1").ConfigureAwait(false);
+                        if (response.IsSuccessStatusCode) output[i] = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (attempt == 0) { continue; }
+                    catch (HttpRequestException) { }
+                    catch (OperationCanceledException) { }
+                    catch (InvalidOperationException) { }
+                    break;
                 }
-                catch (HttpRequestException) { }
-                catch (OperationCanceledException) { }
-                catch (InvalidOperationException) { }
             }
         })).ToArray();
         Task.WaitAll(workers);

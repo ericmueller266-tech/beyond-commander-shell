@@ -40,12 +40,45 @@ internal static class StabilityTests
 {
     public static void Run()
     {
+        using (var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+        {
+            listener.Start();
+            int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            var serve = Task.Run(async () =>
+            {
+                using var slow = await listener.AcceptTcpClientAsync();
+                await Task.Delay(1300);
+                using var retry = await listener.AcceptTcpClientAsync();
+                using var stream = retry.GetStream();
+                using var reader = new StreamReader(stream);
+                while (await reader.ReadLineAsync() is { Length: > 0 }) { }
+                string body = "{\"cdpPort\":9302,\"status\":\"ready\"}";
+                await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {body.Length}\r\n\r\n{body}"));
+            });
+            var status = new BridgeStatusReader();
+            if (status.Read(9302, port) != "ready" || !serve.Wait(3000)) throw new Exception("Slow healthy bridge was lost");
+            if (status.Interpret("{\"cdpPort\":9303,\"status\":\"ready\"}",9302,port) != "disconnected")
+                throw new Exception("Wrong account reused");
+            Console.WriteLine("PASS slow bridge retry and account isolation");
+        }
         EventTests.Run().GetAwaiter().GetResult();
         MediaTests.Run().GetAwaiter().GetResult();
         var root = Directory.CreateTempSubdirectory("panel-note-test-");
         try
         {
             string file = Path.Combine(root.FullName, "notes.json");
+            var notes = new LocalNotesStore(file,root.FullName);
+            string final = notes.FileFor("a"), abandoned = final + ".2147483647." + Guid.NewGuid() + ".tmp";
+            string recent = final + ".2147483647." + Guid.NewGuid() + ".tmp";
+            File.WriteAllText(final,"ok");
+            File.WriteAllText(abandoned,"old");
+            File.WriteAllText(recent,"new");
+            File.SetLastWriteTimeUtc(abandoned, DateTime.UtcNow.AddDays(-2));
+            _ = new LocalNotesStore(file,root.FullName);
+            if (File.Exists(abandoned) || !File.Exists(recent) || File.ReadAllText(final)!="ok") throw new Exception("Unsafe temp cleanup");
+            File.Delete(final);
+            File.Delete(recent);
+            Console.WriteLine("PASS abandoned note cleanup preserves current writes");
             Parallel.For(0, 48, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i =>
             {
                 LocalNotesStore.WriteNotes(file, new JsonObject { ["writer"] = i.ToString(), ["value"] = new string((char)('A' + i), 2048) });

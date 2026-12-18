@@ -360,6 +360,9 @@ internal sealed class AccountRunner
             {
                 signalPid = await WaitExistingSignal(account, signal, ct);
                 ct.ThrowIfCancellationRequested();
+                if (PanelNet.ListenerPids(webPort).Count > 0 && Status.Read(cdpPort, webPort) is "ready" or "linking")
+                    return;
+                ct.ThrowIfCancellationRequested();
                 foreach (var row in store.GetRuntime().OfType<JsonObject>().Where(r => string.Equals(S(r["name"]), name, StringComparison.OrdinalIgnoreCase)).ToList())
                     StopBridgeProcess(row);
                 if (PanelNet.ListenerPids(webPort).Count > 0) throw new PanelStoreException("网页端口 " + webPort + " 已被占用，请先关闭该账号再启动。");

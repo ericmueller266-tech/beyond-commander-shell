@@ -155,6 +155,27 @@ static class LanTests
             string apiBody = apiRes.Content.ReadAsStringAsync().GetAwaiter().GetResult();
             Check(apiRes.StatusCode == HttpStatusCode.OK && apiBody.Contains("/api/status"), "lan: authenticated API forwarded to bridge handler");
 
+            const int fileLimit = 25 << 20;
+            foreach (int length in new[] { fileLimit-1, fileLimit, fileLimit+1 })
+            {
+                var encoded = Convert.ToBase64String(new byte[length]);
+                Check(BridgeSendApi.DecodedLength(encoded)==length, "lan: decoded size " + length);
+                if (length != fileLimit) continue;
+                using var upload = new HttpRequestMessage(HttpMethod.Post, origin + "/api/conversations/test/send");
+                upload.Headers.Add("Cookie", cookiePair);
+                upload.Headers.Add("Origin", origin);
+                upload.Content = new StringContent("{\"files\":[{\"base64\":\"" + encoded + "\"}]}", Encoding.UTF8, "application/json");
+                using var sent = http.SendAsync(upload).GetAwaiter().GetResult();
+                Check(sent.StatusCode == HttpStatusCode.OK, "lan: 25 MiB reaches handler");
+            }
+            using var large = new HttpRequestMessage(HttpMethod.Post, origin + "/api/conversations/test/send");
+            large.Headers.ExpectContinue = true;
+            large.Headers.Add("Cookie", cookiePair);
+            large.Headers.Add("Origin", origin);
+            large.Content = new ByteArrayContent(new byte[BridgeSendApi.SendLimit+1]);
+            using var tooLarge = http.SendAsync(large).GetAwaiter().GetResult();
+            Check((int)tooLarge.StatusCode==413, "lan: request above 48 MiB returns 413");
+
             // Authenticated GET /api/lan blocked (host-only)
             using var lanAdmin = new HttpRequestMessage(HttpMethod.Get, origin + "/api/lan");
             lanAdmin.Headers.Add("Cookie", cookiePair);

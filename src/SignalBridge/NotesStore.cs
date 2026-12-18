@@ -14,7 +14,34 @@ internal sealed class LocalNotesStore
     string legacyStamp;
     JsonObject legacyNotes = new();
 
-    public LocalNotesStore(string legacyFile, string directory) { LegacyFile = legacyFile; Directory = directory; }
+    public LocalNotesStore(string legacyFile, string directory)
+    {
+        LegacyFile = legacyFile;
+        Directory = directory;
+        // Only abandoned writes in this account's directory, never committed notes.
+        try
+        {
+            if (!System.IO.Directory.Exists(directory) ||
+                File.GetAttributes(directory).HasFlag(FileAttributes.ReparsePoint)) return;
+            var cutoff = DateTime.UtcNow.AddDays(-1);
+            foreach (var path in System.IO.Directory.EnumerateFiles(directory, "*.note.*.tmp"))
+            {
+                string[] parts = Path.GetFileName(path).Split('.');
+                if (parts.Length != 5 || parts[0].Length != 64 || !parts[0].All(Uri.IsHexDigit) ||
+                    parts[1] != "note" || !int.TryParse(parts[2], out int pid) || pid <= 0 ||
+                    !Guid.TryParseExact(parts[3], "D", out _) || parts[4] != "tmp") continue;
+                try
+                {
+                    if (File.GetLastWriteTimeUtc(path) >= cutoff) continue;
+                    try { using var owner = System.Diagnostics.Process.GetProcessById(pid); continue; }
+                    catch (ArgumentException) { }
+                    File.Delete(path);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     static BridgeHttpException Invalid(Exception cause) => new("备注文件无法读取，已暂停保存以保护原内容。请保留备注文件并检查文件。", 409, cause);
 

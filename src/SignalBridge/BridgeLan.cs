@@ -592,7 +592,12 @@ internal sealed class BridgeLan : IDisposable
         var body = new MemoryStream();
         if (headers.TryGetValue("Content-Length", out var clStr) && long.TryParse(clStr, out long cl) && cl > 0)
         {
-            if (cl > 32L * 1024 * 1024) return null;
+            if (cl > BridgeSendApi.SendLimit)
+            {
+                await WriteJsonAsync(stream, 413, new JsonObject { ["error"]="body-too-large", ["message"]="请求内容过大" }, null, bodyCt);
+                return null;
+            }
+            body.Capacity = (int)Math.Min(cl, 65536);
             byte[] buf = new byte[16384];
             long remaining = cl;
             while (remaining > 0)

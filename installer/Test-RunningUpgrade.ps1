@@ -46,6 +46,30 @@ try {
     [IO.File]::WriteAllText((Join-Path $appearance 'shortcut-name.txt'),'出海指挥舱')
     $keepFixture = Join-Path $env:LOCALAPPDATA 'BeyondCommander\keep-on-uninstall-fixture.txt'
     [IO.File]::WriteAllText($keepFixture,'customer settings live next to this file')
+    foreach ($retired in '更新并检查.bat','update-and-check.ps1') {
+        if (Test-Path (Join-Path $bridge $retired)) { throw "Retired Node updater installed: $retired" }
+    }
+    # Exercise a real mid-copy abort. Keep the original runtime until commit.
+    $zip = Join-Path $bridge 'signalwebapp-main.zip'
+    $legacyFiles = @($scriptPath, (Join-Path $bridge 'bundled\node\node.exe'), (Join-Path $bridge 'bundled\repair\node.bin'))
+    $originalPanel = [IO.File]::ReadAllBytes($scriptPath)
+    foreach ($path in $legacyFiles) {
+        [void][IO.Directory]::CreateDirectory((Split-Path $path))
+        [IO.File]::WriteAllText($path,'rollback-marker')
+    }
+    $held = [IO.File]::Open($zip,'Open','Read','Read')
+    try {
+        $rollbackLog = Join-Path $root 'rollback.log'
+        $abort = Start-Process $setup -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' + $dir + '" /LOG="' + $rollbackLog + '"') -PassThru
+        if (!$abort.WaitForExit(180000) -or $abort.ExitCode -ne 5) { throw 'Locked bridge archive did not trigger an installation rollback' }
+        if (@(Select-String -LiteralPath $rollbackLog -SimpleMatch 'Save-UpgradeFiles.ps1 exit status 0').Count -lt 2) { throw 'Missing backup or rollback' }
+        foreach ($path in $legacyFiles) {
+            if ([IO.File]::ReadAllText($path) -ne 'rollback-marker') { throw "Lost previous file during rollback: $path" }
+        }
+    } finally { $held.Dispose() }
+    [IO.File]::WriteAllBytes($scriptPath,$originalPanel)
+    foreach ($path in $legacyFiles[1..2]) { [IO.File]::Delete($path) }
+    Write-Host 'PASS mid-copy rollback preserved panel and old runtime'
     Write-Host 'Clean install verified; simulating previous-version file lock'
     # Reproduce build-135: a bundled .pak denies delete sharing even without a visible window.
     $pak = Join-Path $dir 'NativeSignal\chrome_100_percent.pak'
@@ -112,8 +136,8 @@ try {
     if (!$orphan.WaitForExit(3000)) { throw 'Overlay left an unregistered C# bridge worker running' }
     if (Test-Path (Split-Path $pak)) { throw 'Upgrade left retired native client files' }
     $after = State
-    if (!$old.HasExited -or !$shell.HasExited -or $after.panelBuild -ne 'signal-panel-media19' -or $after.bridgeVersion -ne '2.5.5-beyond-media.45' -or $after.bridgeError) { throw 'Previous process or version survived the upgrade' }
-    if ($after.panelFileHash -ne (Get-FileHash $scriptPath).Hash -or [IO.File]::ReadAllText((Join-Path $work '.bridge-stamp')).Trim() -ne (Get-FileHash (Join-Path $bridge 'signalwebapp-main.zip')).Hash) { throw 'Running session does not match installed files' }
+    if (!$old.HasExited -or !$shell.HasExited -or $after.panelBuild -ne 'signal-panel-cs1' -or !$after.bridgeReady -or $after.bridgeVersion -ne '2.5.5-beyond-media.45' -or $after.bridgeError) { throw 'Previous process or version survived the upgrade' }
+    if ($after.panelFileHash -ne (Get-FileHash (Join-Path $dir '出海指挥舱.exe')).Hash -or [IO.File]::ReadAllText((Join-Path $work '.bridge-stamp')).Trim() -ne (Get-FileHash (Join-Path $bridge 'signalwebapp-main.zip')).Hash) { throw 'Running session does not match installed files' }
     if (!(Get-Content (Join-Path $work '.tldr-settings.json') -Raw | ConvertFrom-Json).overlayTest) { throw 'Account settings were lost' }
     if (Test-Path (Join-Path $settings 'commander-upgrade.json')) { throw 'Upgrade is still pending' }
     'PASS running commander exited and running panel was replaced, with matching bundle and preserved settings'

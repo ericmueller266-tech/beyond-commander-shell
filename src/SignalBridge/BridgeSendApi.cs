@@ -107,13 +107,22 @@ internal sealed class BridgeSendApi(IBridgeSend bridge, Action<JsonNode> record,
         return null;
     }
 
+    internal const int SendLimit = 48 << 20;
+
+    internal static int DecodedLength(string data)
+    {
+        int padding = data.EndsWith("==", StringComparison.Ordinal) ? 2 :
+            data.EndsWith('=') ? 1 : 0;
+        return data.Length / 4 * 3 + data.Length % 4 * 3 / 4 - padding;
+    }
+
     static BridgeReply Files(JsonArray raw,string text,JsonArray files)
     {
         if (raw.Count>10) return Bad("too-many-files");
         foreach (var item in raw)
         {
             if (item is not JsonObject a || !IsString(a["base64"],out var bytes) || bytes.Length==0) return Bad("bad-attachment");
-            if (bytes.Length*3/4>25*1024*1024) return Bad("file-too-large",413);
+            if (DecodedLength(bytes)>25*1024*1024) return Bad("file-too-large",413);
             var file = new JsonObject();
             if (Yes(a["voice"]))
             {
@@ -148,7 +157,7 @@ internal sealed class BridgeSendApi(IBridgeSend bridge, Action<JsonNode> record,
             default: return null;
         }
         if (action=="review" && (lan || bridge.OnlineContext==null)) return Denied("发送保护尚未就绪");
-        int max=action switch { "send"=>48<<20,"edit"=>1<<20,"warm"=>16<<10,_=>65536 };
+        int max=action switch { "send"=>SendLimit,"edit"=>1<<20,"warm"=>16<<10,_=>65536 };
         JsonObject body;
         try { body=await BridgeWriteApi.ReadBody(stream,max,ct) as JsonObject; }
         catch (BridgeHttpException e)

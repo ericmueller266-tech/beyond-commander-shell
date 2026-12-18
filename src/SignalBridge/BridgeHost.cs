@@ -60,7 +60,14 @@ internal static class BridgeHost
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Set(); };
         AppDomain.CurrentDomain.ProcessExit += (_, _) => stop.Set();
 
-        http.Start();
+        try { http.Start(); }
+        catch (Exception e) when (e is System.Net.HttpListenerException or InvalidOperationException)
+        {
+            Console.Error.WriteLine($"Signal 网页桥无法监听本机端口 {port}，请检查端口占用和权限。");
+            lan.Dispose();
+            http.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            return 2;
+        }
         Console.WriteLine($"\n  Signal web app  ->  http://127.0.0.1:{port}\n");
         Console.WriteLine($"  Bridging to Signal Desktop CDP on port {cdpPort} ...");
         using var loginWindow = BridgeLoginWindow.StartForBridge(bridge, work);

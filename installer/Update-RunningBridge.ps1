@@ -130,7 +130,7 @@ function Resume {
     if (!$saved) { return }
     $archive = Join-Path $Directory 'signalwebapp-main.zip'
     $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
-    $nativePanel = $saved.nativePanel -and (Test-Path -LiteralPath (Join-Path $Directory 'panel-cs1.flag')) -and (Test-Path -LiteralPath $shellExe)
+    $nativePanel = ($Phase -eq 'Resume' -or $saved.nativePanel) -and (Test-Path -LiteralPath (Join-Path $Directory 'panel-cs1.flag')) -and (Test-Path -LiteralPath $shellExe)
     $expectedPanel = if ($nativePanel) { $shellExe } else { $panel }
     $panelHash = (Get-FileHash -LiteralPath $expectedPanel -Algorithm SHA256).Hash
     $existing = @(Find-Panel)
@@ -148,6 +148,7 @@ function Resume {
     } while ([DateTime]::UtcNow -lt $deadline)
     $legacyRollback = $Phase -eq 'Rollback' -and $process -and !$process.HasExited -and !$state.panelFileHash
     if (!$state -or (!$legacyRollback -and $state.panelFileHash -ne $panelHash) -or !$state.bridgeReady -or $state.bridgeError) { throw ('Signal 账号面板还没准备好。' + $state.bridgeError) }
+    if (!$nativePanel -and $state.nodeOk -eq $false) { throw '旧版 Signal 面板缺少 Node.js，无法恢复账号。' }
     $stamp = Join-Path $state.storageRoot 'signalwebapp-main\.bridge-stamp'
     if (!(Test-Path -LiteralPath $stamp) -or [IO.File]::ReadAllText($stamp).Trim() -ne $hash) { throw '正在运行的 Signal 网页端和这次安装的文件对不上。' }
     foreach ($name in $saved.accounts) {

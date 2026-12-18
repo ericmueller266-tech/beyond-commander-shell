@@ -72,13 +72,14 @@ Source: "WizardCard.bmp"; Flags: dontcopy
 Source: "Verify-WebView2.ps1"; Flags: dontcopy
 Source: "Close-CommanderForSetup.ps1"; Flags: dontcopy
 Source: "Check-NativeSignalUpgrade.ps1"; Flags: dontcopy
+Source: "Save-UpgradeFiles.ps1"; Flags: dontcopy
 Source: "Update-RunningBridge.ps1"; Flags: dontcopy
 ; 卸载时用（见 [UninstallRun]）
 Source: "Update-RunningBridge.ps1"; DestDir: "{app}\uninstall"; Flags: ignoreversion
 ; Signal 网页桥已原生化为 C#（--signal-bridge），不再打包 bundled\node 和 bundled\repair（省 ~166 MB）
 ; bundled\prerequisites（微软 VC++ x64 安装器，26 MB）不再装：缺运行库时指挥舱 / install-voice-runtime.ps1 从微软下载并核对签名
 ; install-voice-runtime.ps1 用 installer\ 里的新版（下一行），不用 payload 里的旧版（旧版只认自带的安装器）
-Source: "{#PayloadDir}\*"; Excludes: "\Signal-web\precompiled\*,\Signal-web\bundled\node\*,\Signal-web\bundled\repair\*,\Signal-web\bundled\prerequisites,\Signal-web\install-voice-runtime.ps1"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PayloadDir}\*"; Excludes: "\Signal-web\update-and-check.ps1,\Signal-web\更新并检查.bat,\Signal-web\precompiled\*,\Signal-web\bundled\node\*,\Signal-web\bundled\repair\*,\Signal-web\bundled\prerequisites,\Signal-web\install-voice-runtime.ps1"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "install-voice-runtime.ps1"; DestDir: "{app}\Signal-web"; Flags: ignoreversion
 ; 预编译的 DLL：文件名带源码指纹，同名就是同一份。已经有就不覆盖（升级时正在运行的 Signal 面板锁着它也不会装不上）
 Source: "{#PayloadDir}\Signal-web\precompiled\*"; DestDir: "{app}\Signal-web\precompiled"; Flags: onlyifdoesntexist skipifsourcedoesntexist
@@ -129,9 +130,6 @@ Type: files; Name: "{app}\Signal-web\device-policy.json"
 Type: files; Name: "{app}\Signal-web\signalwebapp-main.7z"
 ; 以前自带的微软 VC++ x64 安装器（26 MB）：现在缺运行库时才从微软下载
 Type: filesandordirs; Name: "{app}\Signal-web\bundled\prerequisites"
-; 以前自带的 Node.js 运行时和修复副本（约 166 MB）：网页桥已迁 C# 原生实现，覆盖升级时清理旧文件
-Type: filesandordirs; Name: "{app}\Signal-web\bundled\node"
-Type: filesandordirs; Name: "{app}\Signal-web\bundled\repair"
 
 [Run]
 Filename: "{app}\{#ExeName}"; Description: "完成后打开出海指挥舱"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent; Check: CanOpenCommander
@@ -167,7 +165,7 @@ var
   NextArt: TBitmap;
   DeleteUserData: Boolean;
   WebViewDownload: TDownloadWizardPage;
-  BridgePrepared, BridgeResumed, BridgeFailed, AppFilesInstalled: Boolean;
+  FilesSaved, BridgePrepared, BridgeResumed, BridgeFailed, AppFilesInstalled: Boolean;
   InAppUpdate, UpgradingCommander: Boolean;
 
 function IsVersionUpgrade(): Boolean;
@@ -320,6 +318,10 @@ begin
     if not SetupScript('Close-CommanderForSetup.ps1', '-Executable "' + ExpandConstant('{app}\{#ExeName}') + '"') or
        CheckForMutexes('Local\BeyondCommanderShell') then
       Result := '指挥舱尚未完成退出，请稍后重试。如果运行的是另一安装目录的指挥舱，请先退出那个版本。';
+  end;
+  if (Result = '') and BridgePrepared then begin
+    FilesSaved := SetupScript('Save-UpgradeFiles.ps1', '-App "' + ExpandConstant('{app}') + '"');
+    if not FilesSaved then Result := '无法备份旧版程序，已停止更新。请检查磁盘空间和文件权限。';
   end;
 end;
 
@@ -712,29 +714,6 @@ begin
   if Renamed then DeleteFile(DefaultLink);
 end;
 
-// Signal 网页端的 node.exe 被杀毒软件隔离或损坏时，SignalNodeRepair.ps1 用 bundled\repair\node.bin 还原。
-// 两个文件内容相同，安装包里只带 node.exe，这里复制出修复副本（省掉一份 87 MB 的压缩数据）。
-// 复制不成功不拦安装：修复副本只在 node.exe 坏了时才用得上，日志里记下来。
-procedure CopyNodeRepair();
-var
-  Node, Repair: String;
-begin
-  Node := ExpandConstant('{app}\Signal-web\bundled\node\node.exe');
-  Repair := ExpandConstant('{app}\Signal-web\bundled\repair\node.bin');
-  if not FileExists(Node) then begin
-    Log('Node repair copy skipped: ' + Node + ' is missing');
-    Exit;
-  end;
-  if not ForceDirectories(ExtractFileDir(Repair)) then begin
-    Log('Node repair copy skipped: cannot create ' + ExtractFileDir(Repair));
-    Exit;
-  end;
-  if FileCopy(Node, Repair, False) then
-    Log('Node repair copy written: ' + Repair)
-  else
-    Log('Node repair copy failed: ' + Repair);
-end;
-
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   App, Problem: String;
@@ -747,8 +726,7 @@ begin
     if FileExists(App + '\icudtl.dat') and FileExists(App + '\出海指挥舱.exe') and (not FileExists(App + '\出海指挥舱-旧版.exe')) then
       RenameFile(App + '\出海指挥舱.exe', App + '\出海指挥舱-旧版.exe');
   end else if CurStep = ssPostInstall then begin
-    // 要在下面恢复 Signal 账号（BridgeStep 'Resume'）之前：恢复时可能用到修复副本
-    CopyNodeRepair();
+
     DropDuplicateDesktopLink(ExpandConstant('{userdesktop}'), ExpandConstant('{app}\{#ExeName}'));
     DropDuplicateDesktopLink(ExpandConstant('{commondesktop}'), ExpandConstant('{app}\{#ExeName}'));
     RestoreSignalHandler('sgnl');
@@ -761,6 +739,12 @@ begin
         BridgeFailed := not BridgeResumed;
         if BridgeResumed or WizardSilent then Break;
       until MsgBox(Problem + #13#10 + '指挥舱已经更新好了。要再试一次重新打开 Signal 账号吗？', mbError, MB_YESNO) <> IDYES;
+    end;
+    if not BridgeFailed then begin
+      DeleteFile(ExpandConstant('{app}\Signal-web\bundled\node\node.exe'));
+      DeleteFile(ExpandConstant('{app}\Signal-web\bundled\repair\node.bin'));
+      DeleteFile(ExpandConstant('{app}\Signal-web\update-and-check.ps1'));
+      DeleteFile(ExpandConstant('{app}\Signal-web\更新并检查.bat'));
     end;
     if (not BridgeFailed) and (InAppUpdate or UpgradingCommander) then
       SaveStringToFile(ExpandConstant('{app}\uninstall\update-ready.txt'), '{#AppVersion}', False);
@@ -776,7 +760,9 @@ procedure DeinitializeSetup();
 var Problem: String;
 begin
   if BridgePrepared and (not AppFilesInstalled) then begin
-    Problem := BridgeStep('Rollback');
+    if FilesSaved and (not SetupScript('Save-UpgradeFiles.ps1', '-Restore -App "' + ExpandConstant('{app}') + '"')) then
+      Problem := '旧版文件恢复失败，请保留账号数据并重新安装。'
+    else Problem := BridgeStep('Rollback');
     if (Problem <> '') and (not WizardSilent) then MsgBox(Problem, mbError, MB_OK);
   end;
 end;
