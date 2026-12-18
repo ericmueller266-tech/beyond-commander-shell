@@ -51,8 +51,14 @@ public static class CommanderSetupWindow {
 }
 '@
 $session = (Get-Process -Id $PID).SessionId
+$helperPids = @{}
+foreach ($p in @(Get-CimInstance Win32_Process -Filter "SessionId=$session" -ErrorAction SilentlyContinue)) {
+    if ($p.ExecutablePath -ieq $Executable -and $p.CommandLine -match '(?:^|\s)--(?:signal-panel|signal-bridge|guard|extract-speech)(?:\s|$)') {
+        $helperPids[[int]$p.ProcessId] = $true
+    }
+}
 $targets = @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($Executable)) -ErrorAction SilentlyContinue |
-    Where-Object { $_.SessionId -eq $session -and $_.Path -eq $Executable })
+    Where-Object { $_.SessionId -eq $session -and $_.Path -ieq $Executable -and !$helperPids.ContainsKey($_.Id) })
 if (!$targets.Count) { exit 0 }
 $deadline = [DateTime]::UtcNow.AddSeconds(65)
 $requested = @{}

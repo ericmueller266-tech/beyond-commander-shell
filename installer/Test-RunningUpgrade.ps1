@@ -104,7 +104,7 @@ try {
     $prevPort = $env:PORT; $prevCdp = $env:SIGNAL_CDP_PORT
     $env:PORT = '17942'; $env:SIGNAL_CDP_PORT = '19242'
     $orphanArgs = '--signal-bridge --work "' + $work + '" --signal-panel-account=Account42'
-    $orphan = Start-Process (Join-Path $dir '出海指挥舱.exe') -ArgumentList $orphanArgs -WindowStyle Hidden -PassThru
+    $orphan = Start-Process (Join-Path $dir '出海指挥舱.exe') -ArgumentList $orphanArgs -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $root 'orphan.stdout') -RedirectStandardError (Join-Path $root 'orphan.stderr')
     $env:PORT = $prevPort; $env:SIGNAL_CDP_PORT = $prevCdp
     if (!(Test-Path (Join-Path $storage 'runtime.json'))) { [IO.File]::WriteAllText((Join-Path $storage 'runtime.json'),'[]') }
     if ($orphan.WaitForExit(600)) { throw "Unregistered C# bridge worker fixture exited early (exit $($orphan.ExitCode))" }
@@ -153,7 +153,7 @@ try {
     if (Test-Path $bundledRepair) { throw 'Bundled repair/node.bin should no longer be installed' }
     $prevPort = $env:PORT; $prevCdp = $env:SIGNAL_CDP_PORT
     $env:PORT = '17943'; $env:SIGNAL_CDP_PORT = '19243'
-    $stray = Start-Process (Join-Path $dir '出海指挥舱.exe') -ArgumentList ('--signal-bridge --work "' + $work + '" --signal-panel-account=Account42') -WindowStyle Hidden -PassThru
+    $stray = Start-Process (Join-Path $dir '出海指挥舱.exe') -ArgumentList ('--signal-bridge --work "' + $work + '" --signal-panel-account=Account42') -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $root 'stray.stdout') -RedirectStandardError (Join-Path $root 'stray.stderr')
     $env:PORT = $prevPort; $env:SIGNAL_CDP_PORT = $prevCdp
     $uninstaller = Join-Path $dir 'uninstall\unins000.exe'
     if (!(Test-Path $uninstaller)) { throw 'Uninstaller not found' }
@@ -200,6 +200,9 @@ try {
     if (@($resumed.accounts | Where-Object { $_.name -eq 'Account42' -and $_.dataDir -eq $profileDir }).Count -ne 1) { throw 'Native panel lost profile after upgrade' }
     'PASS native panel upgrade preserved account path and validated running executable'
 } finally {
+    foreach ($p in @($orphan, $stray, $native, $old, $shell)) {
+        if ($p) { try { $p.Refresh(); if (!$p.HasExited) { $p.Kill(); [void]$p.WaitForExit(3000) } } catch {} }
+    }
     if ($shell) { Write-Host "Commander fixture: pid $($shell.Id), exited $($shell.HasExited)" }
     if ($storage -and (Test-Path (Join-Path $storage 'panel.log'))) { Get-Content (Join-Path $storage 'panel.log') -Tail 10 }
     try {
