@@ -78,13 +78,22 @@ static class AppTests
             if (panelHtml != null)
             {
                 Directory.CreateDirectory(places.Here);
+                Directory.CreateDirectory(places.Desktop);
+                Directory.CreateDirectory(Path.Combine(dataRoot, "Account2"));
+                Directory.CreateDirectory(Path.Combine(dataRoot, "Account3"));
                 File.Copy(panelHtml, Path.Combine(places.Here, "panel.html"));
+                using var pump = new System.Threading.Timer(_ => { try { app.Queue.Pump(); } catch { } }, null, 100, 100);
                 var browser = new ProcessStartInfo("node") { UseShellExecute = false };
                 browser.ArgumentList.Add(Path.GetFullPath("tests/signal-panel-store/panel-ui.cjs"));
                 browser.ArgumentList.Add(url);
                 var result = TestProcess.Run(browser);
                 Console.WriteLine(result.stdout);
                 if (result.code != 0) Console.Error.WriteLine(result.stderr);
+                if (result.code == 0 && !File.Exists(Path.Combine(places.Desktop, "Signal - Account2.lnk")))
+                {
+                    Console.Error.WriteLine("FAIL panel UI: desktop shortcut file was not created");
+                    return 1;
+                }
                 return result.code;
             }
             var (code, view) = Call("GET", "/api/state", auth: false);
