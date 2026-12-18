@@ -133,7 +133,7 @@ internal static partial class Core
             if (opts.quiet) args.Add("--start-minimized");
             args.AddRange(new[]
             {
-                $"--user-data-dir={dir}", "--remote-debugging-pipe",
+                $"--user-data-dir={dir}", "--profile-directory="+lastProfileDir(dir), "--remote-debugging-pipe",
                 // 带着 --remote-debugging-pipe 时 navigator.webdriver 会变成 true（WhatsApp 扫码关联时提示设备不安全）：这个参数让它恢复成 false
                 "--disable-blink-features=AutomationControlled",
                 // R81：上一个参数会让 Chrome 顶部弹“您使用的是不受支持的命令行标记……稳定性和安全性会有所下降”（只有用户看得到，网站看不到）。

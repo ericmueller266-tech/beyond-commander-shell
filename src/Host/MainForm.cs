@@ -107,6 +107,7 @@ internal sealed class MainForm : Form
         Env ??= await CoreWebView2Environment.CreateAsync(null, Paths.WebViewData, opts).WaitAsync(TimeSpan.FromSeconds(30));
         await Web.EnsureCoreWebView2Async(Env).WaitAsync(TimeSpan.FromSeconds(30));
         var core = Web.CoreWebView2;
+        try{core.Profile.DefaultDownloadFolderPath=Core.DownloadFolder();}catch{Log.Write("UI downloads unavailable");}
         var s = core.Settings;
         bool dev = File.Exists(Path.Combine(Paths.ROOT, "devtools.on"));
         s.AreDefaultContextMenusEnabled = dev;

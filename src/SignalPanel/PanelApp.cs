@@ -230,6 +230,9 @@ internal sealed partial class PanelApp
                 ["lan"] = lan,
                 ["error"] = Queue.AccountErrors.TryGetValue(name, out var e) ? e ?? "" : "",
             });
+            // Keep the legacy account shape for managed profiles. Only imported rows offer detach-only removal.
+            if(a["imported"] is JsonValue flag && flag.TryGetValue(out bool imported) && imported)
+                rows[rows.Count-1]["imported"]=true;
         }
         string bridgeVersion = "";
         try { bridgeVersion = S(JsonNode.Parse(File.ReadAllText(Path.Combine(Store.Work, "package.json"), Encoding.UTF8))?["version"]); } catch { }

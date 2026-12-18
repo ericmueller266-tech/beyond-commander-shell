@@ -153,6 +153,7 @@ internal static partial class Core
             }
             return null;
         });
+        h("downloadFolder", a => ChangeDownloadFolder(a.T(0)));
         h("pickPath", a =>
         {
             using var dlg = new FolderBrowserDialog { Description = "选择 Chrome 分身的保存目录", UseDescriptionForTitle = true, SelectedPath = profilesRoot(), ShowNewFolderButton = true };

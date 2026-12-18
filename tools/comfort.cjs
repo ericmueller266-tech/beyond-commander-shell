@@ -21,7 +21,7 @@ module.exports=(ui,web)=>{
       Promise.resolve(api.petNoticeAt(Math.round(r.right*10000/innerWidth),Math.round((r.top+r.height/2)*10000/innerHeight))).catch(()=>{});
   });
   if (restoreFocus)`],
-  ['async function healthPanel() {',asset('comfort-center')+'\nasync function healthPanel() {'],
+  ['async function healthPanel() {',asset('tab-overflow')+'\n'+asset('comfort-center')+'\nasync function healthPanel() {'],
   ["openModal('指挥舱体检', [box]","openModal('指挥舱体检', [btn('故障修复中心',()=>closeModal('recovery'),'primary'),box]"],
   ["if (v === 'clear') { await api.healthClear();","if(v==='recovery')return recoveryCenter();\n  if (v === 'clear') { await api.healthClear();"],
   ["const on = smoothWanted();","const on = document.documentElement.dataset.comfort==='eco'||smoothWanted();"],

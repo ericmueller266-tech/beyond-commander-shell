@@ -65,5 +65,13 @@ if(!s.includes(runtimeLabel)){
   if(s.split(nodeLabel).length!==2) throw Error('Signal panel runtime check row missing');
   s=s.replace(nodeLabel,runtimeLabel);
 }
+if(!s.includes('data-detach=')){
+  s=s.replace('function confirmDeletion(message) {','function confirmDeletion(message,detach=false) {')
+    .replace("remove.textContent = '确认永久删除';","remove.textContent = detach?'确认移出列表':'确认永久删除';")
+    .replace('data-del="${esc(a.name)}">删除账号及本机数据','data-del="${esc(a.name)}" data-detach="${a.imported===true}">${a.imported?"从网页列表移除（保留原资料）":"删除账号及本机数据"}')
+    .replace("if (!await confirmDeletion('永久删除 '", "const detachOnly=t.dataset.detach==='true'; if(detachOnly){if(!await confirmDeletion('从网页列表移除 '+name+'？原 Signal 文件夹和聊天记录会保留。',true))return;}else if (!await confirmDeletion('永久删除 '")
+    .replace('JSON.stringify({confirmName:confirmation})','JSON.stringify({confirmName:confirmation,detachOnly})');
+  if(!s.includes('data-detach=')||!s.includes('const detachOnly=')||!s.includes('confirmName:confirmation,detachOnly'))throw Error('Signal account removal changed');
+}
 fs.writeFileSync(file, crlf ? s.replace(/\n/g, '\r\n') : s);
 console.log('signal panel entry ready');

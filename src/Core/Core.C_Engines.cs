@@ -14,7 +14,7 @@ internal static partial class Core
 {
     // ---- HTTP：本机接口不走代理（照 Node 的 fetch）；下载走系统代理（照 Electron 的 net.fetch）
     static readonly HttpClient httpLocal = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize=64*1024*1024 };
-    static readonly HttpClient httpNet = new(new SocketsHttpHandler { UseProxy = true, AllowAutoRedirect = true, MaxAutomaticRedirections = 10 }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize=32*1024*1024 };
+    static readonly HttpClient httpNet = new(new SocketsHttpHandler { Proxy = CurrentSystemProxy.Create(), UseProxy = true, AllowAutoRedirect = true, MaxAutomaticRedirections = 10 }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize=32*1024*1024 };
 
     sealed class HttpRes { public int status; public bool ok; public string body; public string url; public JsonNode Json() => J.Parse(body); }
 

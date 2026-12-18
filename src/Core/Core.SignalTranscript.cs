@@ -105,7 +105,7 @@ internal static partial class Core
 
     // The bridge returns a full snapshot each time. Keep only the latest so
     // expired or deleted messages do not reappear when a page is retried.
-    static async Task<JsonNode> SdOlderPages(JsonNode data,Func<Task<JsonNode>> read,Func<int,Task> delay)
+    static async Task<JsonNode> SdOlderPages(JsonNode data,Func<Task<JsonNode>> read,Func<int,Task> delay,Func<Task> reveal=null)
     {
         var seen=new HashSet<string>();
         while(J.IsTrue(data["older"])){
@@ -113,10 +113,12 @@ internal static partial class Core
             if(string.IsNullOrWhiteSpace(cursor)||!seen.Add(cursor))
                 throw new InvalidDataException("历史记录分页异常，未保存。请在 Signal 中向上翻页后重试。");
             for(int attempt=0;attempt<4;attempt++){
+                // Signal can discard offscreen rows when the timeline stays at its newest end.
+                if(attempt>0 && reveal!=null)await reveal();
                 await delay(200<<attempt);
                 data=await read();
                 if(!J.IsTrue(data["older"])||J.Str(data,"oldest")!=cursor)break;
-                if(attempt==3)throw new InvalidDataException("Signal 未能加载更早记录，未保存。可选择「导出已加载聊天记录」。");
+                if(attempt==3)throw new InvalidDataException("Signal 多次加载后仍未到达最早记录，未保存。请检查桌面端同步状态后重试。");
             }
         }
         return data;
@@ -190,7 +192,41 @@ internal static partial class Core
                 }
                 return;
             }
-            if(all)data=await SdOlderPages(data,()=>Read("older"),ms=>Task.Delay(ms,stop.Token));
+            if(all){
+                async Task RevealOlder(){
+                    await Check();
+                    await patchEval(p,"""
+                        (()=>{
+                            const first=[...document.querySelectorAll('.module-message__container,.module-message__text,[data-testid="message"]')]
+                               .find(n=>n.getClientRects().length && !n.closest('.module-message__alt-accessibility-tree'));
+                            for(let n=first?.parentElement;n&&n!==document.body;n=n.parentElement){
+                                if(n.scrollHeight<=n.clientHeight||!['auto','scroll'].includes(getComputedStyle(n).overflowY))continue;
+                                n.scrollTop=Math.min(32,n.scrollHeight-n.clientHeight);
+                                n.scrollTop=0;
+                                n.dispatchEvent(new Event('scroll'));
+                                return true;
+                            }
+                            return false;
+                        })()
+                        """,2500);
+                    await Check();
+                }
+                var newest=J.Items(data["messages"]).LastOrDefault();
+                var lastId=newest==null?"":J.S(newest,"id");
+                int count=0;
+                async Task<JsonNode> More(){
+                    var page=await Read("older");
+                    if(++count%10==0)toast($"正在加载历史，已读取 {page["messages"].AsArray().Count} 条…","ok");
+                    return page;
+                }
+                data=await SdOlderPages(data,More,ms=>Task.Delay(ms,stop.Token),RevealOlder);
+                if(lastId!=""&&!J.Items(data["messages"]).Any(m=>J.S(m,"id")==lastId)){
+                    // The desktop unloaded the recent end. Ask for fresh data instead of resurrecting removed messages.
+                    data=await Read("newest");
+                    if(J.IsTrue(data["older"])||!J.Items(data["messages"]).Any(m=>J.S(m,"id")==lastId))
+                        throw new InvalidDataException("Signal 中的记录已变化，无法确认完整性，未保存。请重新导出。");
+                }
+            }
             await Check();
             var lines=SdVisible(data).ToArray();
             if(lines.Length==0){result=JsonValue.Create("没有可读取的聊天记录");return;}

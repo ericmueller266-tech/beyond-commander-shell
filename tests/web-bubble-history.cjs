@@ -3,17 +3,18 @@ const source=fs.readFileSync(process.argv[2]||path.join(__dirname,'../payload/re
 const production=source.slice(source.indexOf('    function bubbleAnchor('),source.indexOf('    let scanRound'));
 function fixture(replies=[]){
  let calls=0,chat='a',history=['hello'],hot=null;
- const db=new Map(),records=new Map(),context={records,pendingBubbles:new Map(),orphanJobs:[],configRev:0,cacheEpoch:0,cfg:{bubble:'hymt',persistCache:true},HAN:/中文/,TC:require(path.join(__dirname,'../payload/resources/app/patch/contentscript/bt-translate-core.js')),usesContext:p=>p==='hymt'||p==='deepl',original:n=>n.source,isAIProvider:()=>false,getRecentContext:()=>history,contextSignature:JSON.stringify,isIncoming:()=>true,webVariant:()=>'',webChatKey:()=>chat,location:{pathname:'/t/thread'},getCachedBubble:()=>hot,setCachedBubble(){},correctionFor:()=>null,styleText(){},metric(){},notify(){},button(){},bubbleItself:()=>false,make:()=>({dataset:{},isConnected:true,append(){},remove(){}}),
+ const db=new Map(),records=new Map(),context={records,cache:require('../tools/translation-stability.cjs').translationCache(),pendingBubbles:new Map(),orphanJobs:[],configRev:0,cacheEpoch:0,cfg:{bubble:'hymt',persistCache:true},HAN:/中文/,TC:require(path.join(__dirname,'../payload/resources/app/patch/contentscript/bt-translate-core.js')),usesContext:p=>p==='hymt'||p==='deepl',original:n=>n.source,isAIProvider:()=>false,getRecentContext:()=>history,contextSignature:JSON.stringify,isIncoming:()=>true,webVariant:(lane,src,to,ctx)=>JSON.stringify([lane,to,ctx]),webChatKey:()=>chat,location:{pathname:'/t/thread'},getCachedBubble:()=>hot,setCachedBubble(){},correctionFor:()=>null,styleText(){},metric(){},notify(){},button(){},bubbleItself:()=>false,make:()=>({dataset:{},isConnected:true,append(){},remove(){}}),
  __btWrite:async m=>{if(m.op==='bubble-read')return {text:db.get(m.key)};if(m.op!=='bubble-seed'||!db.has(m.key))db.set(m.key,m.text);return {};},
  request:()=>({started:true,cancel(){},promise:Promise.resolve(replies[calls++]??'译文'+calls)})};
  vm.runInNewContext(production,context);
- return {setHistory:v=>history=v,setChat:v=>chat=v,setHot:v=>hot=v,calls:()=>calls,
+ return {clearMemory:()=>context.cache.clear(),setHistory:v=>history=v,setChat:v=>chat=v,setHot:v=>hot=v,calls:()=>calls,
  async draw(id,source,force=false){const node={source,isConnected:true,closest:s=>s.startsWith('[data-message-id]')&&id?{getAttribute:k=>k==='data-mid'?id:null}:null,after(row){row.previousElementSibling=this}};context.translateBubble(node,force);await new Promise(setImmediate);return records.get(node).output;}};
 }
 test('restores a rendered message after context, row and chat changes; explicit refresh replaces it',async()=>{
  const f=fixture();assert.equal(await f.draw('1','hello'),'译文1');f.setHistory(['new history']);f.setHot('旧的短期缓存');
  assert.equal(await f.draw('1','hello'),'译文1');f.setHot(null);f.setChat('b');assert.equal(await f.draw('1','hello'),'译文2');
- f.setChat('a');assert.equal(await f.draw('1','hello',true),'译文3');assert.equal(await f.draw('1','hello'),'译文3');
+ f.setChat('a');f.clearMemory();assert.equal(await f.draw('1','hello'),'译文1');assert.equal(f.calls(),2);
+ assert.equal(await f.draw('1','hello',true),'译文3');assert.equal(await f.draw('1','hello'),'译文3');
  assert.equal(await f.draw('1','edit'),'译文4');assert.equal(f.calls(),4);
 });
 test('ignore unchanged English history and bound local retries',async()=>{

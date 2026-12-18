@@ -22,6 +22,87 @@ internal static partial class Core
         return folder;
     }
 
+    internal static string DownloadFolder()
+    {
+        var path=config?.downloadFolder;
+        if(!string.IsNullOrEmpty(path) && Path.IsPathFullyQualified(path) && Directory.Exists(path))return path;
+        return WindowsDownloads();
+    }
+
+    // The Chromium "allow" mode silently overwrites downloads from other windows.
+    // Stage under a browser-generated GUID, then claim the final name without replacing anything.
+    static string FinishDownload(string folder,string id,string name)
+    {
+        if(!Guid.TryParseExact(id,"D",out _)||!Path.IsPathFullyQualified(folder))throw new InvalidDataException();
+        string path=Path.Combine(folder,id);
+        if(string.IsNullOrWhiteSpace(name)||name!=Path.GetFileName(name)||name.IndexOfAny(Path.GetInvalidFileNameChars())>=0||
+           name.EndsWith(' ')||name.EndsWith('.')||Regex.IsMatch(name,@"^(con|prn|aux|nul|com[1-9]|lpt[1-9])\s*(\.|$)",RegexOptions.IgnoreCase))
+            throw new InvalidDataException();
+        string stem=Path.GetFileNameWithoutExtension(name),ext=Path.GetExtension(name);
+        for(int i=0;i<10000;i++){
+            string dest=Path.Combine(folder,i==0?name:$"{stem} ({i}){ext}");
+            try{File.Move(path,dest,false);return dest;}
+            catch(IOException) when(File.Exists(dest)||Directory.Exists(dest)){}
+        }
+        throw new IOException();
+    }
+
+    static async Task DownloadEvent(Cdp cdp,string method,JsonNode data)
+    {
+        string id=J.S(data,"guid");
+        if(!Guid.TryParseExact(id,"D",out _))return;
+        if(method=="Browser.downloadWillBegin"){
+            if(cdp.downloadFolder!=null)cdp.downloads[id]=(cdp.downloadFolder,J.S(data,"suggestedFilename"));
+            return;
+        }
+        string state=J.S(data,"state");
+        if(state=="inProgress"||!cdp.downloads.Remove(id,out var pendingFile)||state!="completed")return;
+        try{
+            var reported=J.S(data,"filePath");
+            if(!string.IsNullOrEmpty(reported)&&!string.Equals(Path.GetFullPath(reported),Path.Combine(pendingFile.Folder,id),StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException();
+            await Task.Run(()=>FinishDownload(pendingFile.Folder,id,pendingFile.Name));
+        }catch{
+            if(!quitting)toast("下载已结束，未能恢复文件名。请在下载目录中查找 "+id,"warn");
+        }
+    }
+
+    static async Task<bool> RouteDownloads(Cdp cdp,string folder)
+    {
+        try {
+            await cdp.Send("Browser.setDownloadBehavior", new { behavior="allowAndName", downloadPath=folder, eventsEnabled=true }, 5000);
+            cdp.downloadFolder=folder;
+            return true;
+        } catch { log("shared downloads unavailable"); return false; }
+    }
+
+    static async Task<object> ChangeDownloadFolder(bool reset)
+    {
+        string path="";
+        if(!reset){
+            using var dlg=new FolderBrowserDialog {Description="选择下载和导出的默认文件夹",UseDescriptionForTitle=true,
+                SelectedPath=DownloadFolder(),ShowNewFolderButton=true};
+            if(dlg.ShowDialog(mainWin)!=DialogResult.OK)return null;
+            path=dlg.SelectedPath;
+        }
+        var folder=reset?WindowsDownloads():path;
+        if(!Path.IsPathFullyQualified(folder)||!Directory.Exists(folder))throw new IOException("文件夹不可用，请重新选择。");
+        try {
+            using var probe=new FileStream(Path.Combine(folder,Guid.NewGuid().ToString("N")+".tmp"),
+                FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.DeleteOnClose);
+        } catch { throw new IOException("无法写入此文件夹，请选择可写的位置。"); }
+        string previous=config.downloadFolder;
+        config.downloadFolder=path;
+        try{saveConfig();}catch{config.downloadFolder=previous;throw;}
+        bool partial=false;
+        try{mainWin.Web.CoreWebView2.Profile.DefaultDownloadFolderPath=folder;}catch{partial=true;}
+        push();
+        var connected=tabs.Select(navConn).Concat(pending.Select(p=>p.pipe??p.cdp))
+            .Where(c=>c!=null&&!c.Closed).Distinct().ToArray();
+        var results=await Task.WhenAll(connected.Select(c=>RouteDownloads(c,folder)));
+        return new {path,partial=partial||results.Contains(false)};
+    }
+
     static string themeValue() => config.theme == "dark" ? "dark" : "light";
 
     // 分身还没启动时写进它的偏好：1 浅色 / 2 深色。写好了返回 true
@@ -90,6 +171,7 @@ internal static partial class Core
         {
             string method = J.Str(J.Get(m, "method"));
             var p = J.Get(m, "params");
+            if(method is "Browser.downloadWillBegin" or "Browser.downloadProgress"){Js.Fire(DownloadEvent(cdp,method,p));return;}
             if (((method is "Target.targetInfoChanged" or "Target.targetCreated") && J.S(J.Get(p, "targetInfo"), "type") == "page") ||
                 method == "Target.targetDestroyed") unreadTargetChanged(cdp);
             if (method == "Target.attachedToTarget" && J.Str(J.At(p, "targetInfo", "type")) == "page")
@@ -110,13 +192,12 @@ internal static partial class Core
             }
         });
         Js.Fire(Js.Catch(cdp.Send("Target.setDiscoverTargets", new { discover = true, filter = new[] { new { type = "page" } } }, 4000)));
-        // 每次浏览器会话只配置一次，浏览器自行保留下载上下文和同名文件处理。
+        // 每次新连接时应用当前目录，设置变动时同步刷新。
         try
         {
-            var downloads = WindowsDownloads();
+            var downloads = DownloadFolder();
             Directory.CreateDirectory(downloads);
-            Js.Fire(Js.Catch(cdp.Send("Browser.setDownloadBehavior", new { behavior="allow", downloadPath=downloads }, 5000),
-                _ => log("shared downloads unavailable")));
+            Js.Fire(RouteDownloads(cdp,downloads));
         }
         catch (Exception e) { log("shared downloads unavailable", e.GetType().Name); }
         // R66：只挂网页。旧内核不认 filter 就按老办法

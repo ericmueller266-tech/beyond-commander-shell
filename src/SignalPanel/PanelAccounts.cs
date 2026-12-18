@@ -230,7 +230,7 @@ internal sealed class AccountRunner
         !string.IsNullOrEmpty(dataDir) && SignalProcessMatch.List("Signal.exe").Any(r => SignalProcessMatch.IsAccountProcess("Signal.exe", r.CommandLine, dataDir));
 
     // 停一个账号：网页桥 + 这个账号目录上的所有 Signal 进程，再清掉运行记录
-    public void StopOne(string name, bool cancelQueued = true)
+    public void StopOne(string name, bool cancelQueued = true, bool stopSignal = true)
     {
         if (cancelQueued && Queue != null && !Queue.Cancel(name))
             throw new PanelStoreException(name + " 的上一次启动还在收尾，请几秒后再试。");
@@ -244,7 +244,7 @@ internal sealed class AccountRunner
             foreach (var r in SignalProcessMatch.List(image))
                 if (IsOwnTaggedBridge(image, r.CommandLine, name, server, store.Work)) StopPidQuiet((int)r.Pid);
         string dataDir = account == null ? "" : S(account["dataDir"]);
-        if (dataDir != "")
+        if (stopSignal && dataDir != "")
             foreach (var r in SignalProcessMatch.List("Signal.exe"))
                 if (SignalProcessMatch.IsAccountProcess("Signal.exe", r.CommandLine, dataDir)) StopPidQuiet((int)r.Pid);
         store.UpdateRuntime(name, null);

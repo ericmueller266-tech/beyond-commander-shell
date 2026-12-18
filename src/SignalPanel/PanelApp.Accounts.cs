@@ -75,7 +75,7 @@ internal sealed partial class PanelApp
 
     // ---------------- 删除 ----------------
 
-    public void RemoveAccount(string name, string confirmName)
+    public void RemoveAccount(string name, string confirmName, bool detachOnly=false)
     {
         if (name != confirmName || !Regex.IsMatch(name ?? "", "^Account[0-9]+$", RegexOptions.IgnoreCase)) throw new PanelStoreException("请准确输入账号名称确认删除");
         var accounts = Store.GetAccounts();
@@ -88,8 +88,7 @@ internal sealed partial class PanelApp
         // 导入的账号：资料是客户原来的文件夹，只移出列表，绝不删除
         if (account["imported"] is JsonValue iv && iv.TryGetValue(out bool imported) && imported)
         {
-            Runner.StopOne(name);
-            if (Runner.SignalRunningOn(dataDir)) throw new PanelStoreException("账号进程尚未退出，请稍后重试");
+            Runner.StopOne(name,stopSignal:false);
             string ledger = Path.Combine(Store.Root, "deleted-accounts.json");
             var retired = Store.ReadList(ledger);
             if (!retired.Any(r => string.Equals(S(r?["name"]), name, StringComparison.OrdinalIgnoreCase)))
@@ -101,6 +100,7 @@ internal sealed partial class PanelApp
             Store.Log("已从列表移除导入的账号 " + name + "（资料文件夹保留：" + dataDir + "）");
             return;
         }
+        if(detachOnly)throw new PanelStoreException("账号类型已变更，请刷新列表。");
         string expected = Path.GetFullPath(Path.Combine(Store.DataRoot, name));
         if (!string.Equals(Path.GetFullPath(dataDir), expected, StringComparison.OrdinalIgnoreCase)) throw new PanelStoreException("账号目录异常，已拒绝删除");
         Runner.StopOne(name);
@@ -305,7 +305,7 @@ internal sealed partial class PanelApp
         {
             string name = Uri.UnescapeDataString(m.Groups[1].Value);
             var body = PanelSecurity.ReadBody(req) as JsonObject;
-            RemoveAccount(name, S(body?["confirmName"]));
+            RemoveAccount(name, S(body?["confirmName"]), body?["detachOnly"]?.GetValue<bool>()==true);
             return Done(View());
         });
 
