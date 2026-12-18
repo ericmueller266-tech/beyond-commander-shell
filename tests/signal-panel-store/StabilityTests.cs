@@ -38,22 +38,45 @@ internal static class TestProcess
 
 internal static class StabilityTests
 {
-    static void CheckCurrentSystemProxy()
+    static async Task CheckCurrentSystemProxy()
     {
         using var first = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         using var next = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        using var origin = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
         first.Start();
         next.Start();
-        var destination = new Uri("https://example.invalid/translate");
+        origin.Start();
+        var sample = new Uri("http://" + origin.LocalEndpoint + "/sample");
         var settings = new System.Net.WebProxy(new Uri("http://" + first.LocalEndpoint));
         bool direct = false;
         var route = new BeyondShell.CurrentSystemProxy(settings, () => direct);
-        if (route.GetProxy(destination) != settings.Address) throw new Exception("enabled proxy lost");
+        using var client = new HttpClient(new SocketsHttpHandler { Proxy = route, AllowAutoRedirect = false })
+            { Timeout = TimeSpan.FromSeconds(5) };
+
+        async Task Expect(System.Net.Sockets.TcpListener expected, string label)
+        {
+            using var stop = new CancellationTokenSource(5500);
+            var pending = client.GetStringAsync(sample, stop.Token);
+            using var socket = await expected.AcceptTcpClientAsync(stop.Token);
+            using var stream = socket.GetStream();
+            using var reader = new StreamReader(stream);
+            while (await reader.ReadLineAsync(stop.Token) is { Length: > 0 }) { }
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {label.Length}\r\n\r\n{label}"), stop.Token);
+            if (await pending != label || origin.Pending() || first.Pending() || next.Pending())
+                throw new Exception("unexpected translation route: " + label);
+        }
+
+        await Expect(first, "proxyA");
         direct = true;
-        if (route.GetProxy(destination) != null) throw new Exception("disabled local proxy still used");
+        await Expect(origin, "direct");
         direct = false;
         settings.Address = new Uri("http://" + next.LocalEndpoint);
-        if (route.GetProxy(destination) != settings.Address) throw new Exception("changed proxy not honored");
+        await Expect(next, "proxyB");
+        next.Stop();
+        try { await client.GetStringAsync(sample); throw new Exception("dead proxy accepted"); }
+        catch (HttpRequestException) { if (origin.Pending()) throw new Exception("failed proxy leaked to origin"); }
+
+        var destination = new Uri("https://example.invalid/translate");
         settings.BypassList = new[] { "example[.]invalid" };
         if (!route.IsBypassed(destination)) throw new Exception("bypass list ignored");
         settings.BypassList = Array.Empty<string>();
@@ -70,7 +93,7 @@ internal static class StabilityTests
 
     public static void Run()
     {
-        CheckCurrentSystemProxy();
+        CheckCurrentSystemProxy().GetAwaiter().GetResult();
         using (var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
         {
             listener.Start();
