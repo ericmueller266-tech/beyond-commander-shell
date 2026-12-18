@@ -58,6 +58,14 @@ internal static class StabilityTests
             LocalInfoTests.Run().GetAwaiter().GetResult();
             ModelTests.Run().GetAwaiter().GetResult();
             LinkTests.Run().GetAwaiter().GetResult();
+            if (BridgeAttachmentWriter.NativeUpgradeBinding("await fn({ type: 'outgoing', note: '}', conversationId: c, attachments: a })") != "fn" ||
+                BridgeAttachmentWriter.NativeUpgradeBinding("await a({type:'outgoing',conversationId:1,attachments:[]});await b({type:'outgoing',conversationId:1,attachments:[]})") != null ||
+                BridgeAttachmentWriter.NativeWriterBinding("{ writeNewAttachmentData: w1 }") != "w1" ||
+                BridgeAttachmentWriter.NativeWriterReference("{ writeNewAttachmentData: mod.io.write }") is not { Binding: "mod", Properties: ["io", "write"] } ||
+                BridgeAttachmentWriter.NativeWriterReference("{ writeNewAttachmentData: this.write }") != null ||
+                BridgeAttachmentWriter.NativeWriterReference("{ writeNewAttachmentData: a.__proto__.b }") != null)
+                throw new Exception("BridgeAttachmentWriter binding extraction failed");
+            Console.WriteLine("PASS attachment writer binding extraction");
         }
         finally { root.Delete(true); }
 

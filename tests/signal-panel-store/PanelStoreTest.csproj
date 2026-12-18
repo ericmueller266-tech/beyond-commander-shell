@@ -60,6 +60,7 @@
     <Compile Include="../../src/SignalBridge/BridgeThumbnail.cs" />
     <Compile Include="../../src/SignalBridge/BridgeEvents.cs" />
     <Compile Include="../../src/SignalBridge/SignalBridge.cs" />
+    <Compile Include="../../src/SignalBridge/BridgeAttachmentWriter.cs" />
     <Compile Include="../../src/SignalBridge/JsCompat.cs" />
     <Compile Include="../../src/SignalBridge/ContactStore.cs" />
     <Compile Include="../../src/SignalBridge/NotesStore.cs" />

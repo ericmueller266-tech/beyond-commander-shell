@@ -20,11 +20,16 @@ internal sealed partial class BridgeSpeech : IDisposable
     Tools verified;
     string verifiedStamp;
     int disposed;
-    Task activeWorker = Task.CompletedTask;
+    readonly HashSet<Task> activeWorkers = new();
+    void TrackWorkerLocked(Task worker)
+    {
+        activeWorkers.Add(worker);
+        _ = worker.ContinueWith(t => { lock (sync) activeWorkers.Remove(t); }, TaskScheduler.Default);
+    }
     internal Task CloseAsync()
     {
         Dispose();
-        lock (sync) return activeWorker;
+        lock (sync) return activeWorkers.Count == 0 ? Task.CompletedTask : Task.WhenAll(activeWorkers.ToArray());
     }
     long verifiedAt;
     JsonObject status = new() { ["state"] = "idle" };

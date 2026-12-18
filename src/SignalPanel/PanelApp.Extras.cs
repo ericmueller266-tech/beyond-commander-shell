@@ -181,15 +181,24 @@ internal sealed partial class PanelApp
 
     async Task<PanelReply> WebAudioProxy(IPanelRequest req, PanelReply res)
     {
-        if (req.ContentLength < 0 || req.ContentLength > 37748736) return PanelReply.Error("语音请求过大", 413);
+        const int maxBytes = 37748736;
+        if (req.ContentLength < 0 || req.ContentLength > maxBytes) return PanelReply.Error("语音请求过大", 413);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         try
         {
+            using var buffer = new MemoryStream();
+            var chunk = new byte[16384];
+            int n;
+            while ((n = await req.Body.ReadAsync(chunk, timeout.Token)) > 0)
+            {
+                if (buffer.Length + n > maxBytes) return PanelReply.Error("语音请求过大", 413);
+                buffer.Write(chunk, 0, n);
+            }
+            var input = JsonNode.Parse(new UTF8Encoding(false).GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
+            if (input is not JsonObject request) return PanelReply.Error("转写操作无效", 400);
             await audioGate.WaitAsync(timeout.Token);
             try
             {
-                var input = await JsonNode.ParseAsync(req.Body, cancellationToken: timeout.Token);
-                if (input is not JsonObject request) return PanelReply.Error("转写操作无效", 400);
                 audio ??= new WebAudio(Path.Combine(Store.Root, "transcription-data"), Path.Combine(Places.Here, @"bundled\transcription"));
                 var reply = await audio.Request(request, timeout.Token);
                 return PanelReply.Json(reply.Body, reply.Status);

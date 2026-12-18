@@ -115,6 +115,7 @@ static class ExtrasTests
             Check(health.code == 200 && J(health.text)?["ready"] != null &&
                 health.r.Headers.GetValues("Access-Control-Allow-Origin").Single() == extOrigin, "web audio: extension status via native service");
             Check(Send("POST", "/api/bt-web-audio", """{"op":"shutdown"}""", audioHeaders).code == 400, "web audio: extension cannot stop panel");
+            Check(Send("POST", "/api/bt-web-audio", "{", audioHeaders).code == 400, "web audio: invalid JSON rejected before gate");
             app.StopWebAudio();
             Check(Send("POST", "/api/bt-web-audio", """{"op":"status"}""", audioHeaders).code == 200, "web audio: service restarts after storage change");
 

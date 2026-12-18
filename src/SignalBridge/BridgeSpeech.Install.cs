@@ -27,7 +27,7 @@ internal sealed partial class BridgeSpeech
                 installing = LinkStopLocked();
                 status = new() { ["state"] = "installing", ["stage"] = "准备下载", ["percent"] = 0 };
                 var owner = installing;
-                activeWorker = Task.Run(() => PerformInstall(owner, lease));
+                TrackWorkerLocked(Task.Run(() => PerformInstall(owner, lease)));
             }
             foreach (var entry in status) view[entry.Key] = entry.Value?.DeepClone();
             view["error"] = "";

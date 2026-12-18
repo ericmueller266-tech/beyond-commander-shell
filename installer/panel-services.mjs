@@ -69,7 +69,8 @@ export function panelServices(input, output) {
     if (req.method==='POST') {
       for await (const chunk of req) {
         size+=chunk.length;
-        if (size<=limit) chunks.push(chunk);
+        if (size>limit) break;
+        chunks.push(chunk);
       }
     }
     if (size>limit) {

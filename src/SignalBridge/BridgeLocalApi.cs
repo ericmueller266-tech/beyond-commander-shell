@@ -47,6 +47,7 @@ internal sealed class BridgeLocalApi : IDisposable
             (expression, ct) => bridge.Cdp.Evaluate(expression, retryOnContextLoss: false, timeoutMs: 5000, ct: ct));
         send=new BridgeSendApi(bridge,RecordSend);
         gifs=new BridgeGiphy(work,bridge,RecordSend);
+        bridge.InstallAttachmentWriter ??= (cdp, cid) => BridgeAttachmentWriter.Install(cdp, cid, s => bridge.AttachmentProbeStage = s);
         bridge.StatusChanged+=OnStatus;
     }
 
