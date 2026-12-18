@@ -57,16 +57,24 @@ try {
         [void][IO.Directory]::CreateDirectory((Split-Path $path))
         [IO.File]::WriteAllText($path,'rollback-marker')
     }
+    # Use a distinct previous archive even when the runner installs the same build twice.
+    [IO.File]::WriteAllText($zip,'previous-archive-marker')
     $held = [IO.File]::Open($zip,'Open','Read','Read')
     try {
         $rollbackLog = Join-Path $root 'rollback.log'
         $abort = Start-Process $setup -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR="' + $dir + '" /LOG="' + $rollbackLog + '"') -PassThru
-        if (!$abort.WaitForExit(180000) -or $abort.ExitCode -ne 5) { throw 'Locked bridge archive did not trigger an installation rollback' }
+        if (!$abort.WaitForExit(180000)) { throw 'Locked archive setup timed out' }
+        if ($abort.ExitCode -ne 5) {
+            Get-Content -LiteralPath $rollbackLog -Tail 45
+            throw "Locked bridge archive expected rollback exit 5, got $($abort.ExitCode)"
+        }
+        if ([IO.File]::ReadAllText($zip) -ne 'previous-archive-marker') { throw 'Locked previous archive changed' }
         if (@(Select-String -LiteralPath $rollbackLog -SimpleMatch 'Save-UpgradeFiles.ps1 exit status 0').Count -lt 2) { throw 'Missing backup or rollback' }
         foreach ($path in $legacyFiles) {
             if ([IO.File]::ReadAllText($path) -ne 'rollback-marker') { throw "Lost previous file during rollback: $path" }
         }
     } finally { $held.Dispose() }
+    Copy-Item -LiteralPath 'stage/Signal-web/signalwebapp-main.zip' -Destination $zip -Force
     [IO.File]::WriteAllBytes($scriptPath,$originalPanel)
     foreach ($path in $legacyFiles[1..2]) { [IO.File]::Delete($path) }
     Write-Host 'PASS mid-copy rollback preserved panel and old runtime'
