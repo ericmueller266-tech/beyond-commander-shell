@@ -76,6 +76,8 @@ try {
                               'scripts/launch-signal.ps1','scripts/autostart.ps1','scripts/install-autostart.ps1','install-autostart.bat','start.bat') {
             Remove-Item -LiteralPath (Join-Path $app $obsolete)
         }
+        node (Join-Path $PSScriptRoot '../tools/prepare-panel-services.mjs') $app
+        if ($LASTEXITCODE) { throw 'Native service routing did not match the bundled bridge' }
         node (Join-Path $PSScriptRoot '../tests/e2e/signal-translation.mjs') $app
         if ($LASTEXITCODE) { throw 'Signal translation opener regression' }
         node (Join-Path $PSScriptRoot '../tests/e2e/signal-recovery.cjs') $app

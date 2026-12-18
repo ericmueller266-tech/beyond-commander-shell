@@ -13,6 +13,24 @@ static partial class BridgeDiffTests
     static int fails;
     static void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
 
+    static async Task PanelServiceChecks(string node,string driver,string src)
+    {
+        var si = new ProcessStartInfo(node) { UseShellExecute=false,CreateNoWindow=true,RedirectStandardError=true };
+        si.ArgumentList.Add(Path.Combine(Path.GetDirectoryName(driver),"panel-driver.mjs"));
+        si.ArgumentList.Add(Path.GetFullPath(Path.Combine(src,"src","panel-services.mjs")));
+        PanelServices.Configure(si);
+        using var proc = Process.Start(si);
+        try
+        {
+            var error = proc.StandardError.ReadToEndAsync();
+            var pump = new PanelServices().Pump(proc.StandardOutput,proc.StandardInput);
+            await Task.WhenAll(pump, proc.WaitForExitAsync()).WaitAsync(TimeSpan.FromSeconds(25));
+            if (proc.ExitCode != 0) throw new Exception(await error);
+            Check(true,"panel: inherited translation pipe, concurrent replies, route isolation and size limits");
+        }
+        finally { if(!proc.HasExited) proc.Kill(true); }
+    }
+
     public static int Run(string bundle, string node)
     {
         fails = 0;
@@ -39,6 +57,7 @@ static partial class BridgeDiffTests
             ReadDiff(src, driver, node, temp).GetAwaiter().GetResult();
             TranslationDiff(src, driver, node, temp).GetAwaiter().GetResult();
             SpeechDiff(src, driver, node, temp).GetAwaiter().GetResult();
+            PanelServiceChecks(node,driver,src).GetAwaiter().GetResult();
             GifChecks(temp).GetAwaiter().GetResult();
         }
         finally { try { Directory.Delete(temp, true); } catch { } }

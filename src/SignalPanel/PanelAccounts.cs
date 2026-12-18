@@ -387,7 +387,16 @@ internal sealed class AccountRunner
             if (giphy != "") psi.Environment["GIPHY_API_KEY"] = giphy;
             StartProbe?.Invoke(name, "before-bridge");
             ct.ThrowIfCancellationRequested();
+            bool services = places.UseSystem && File.Exists(Path.Combine(store.Work, "src", "panel-services.mjs"));
+            psi.Environment.Remove("BEYOND_PANEL_SERVICES");
+            if (services) SignalBridge.PanelServices.Configure(psi);
             proc = Process.Start(psi);
+            if (services)
+            {
+                var output = proc.StandardOutput;
+                var input = proc.StandardInput;
+                _ = Task.Run(() => new SignalBridge.PanelServices().Pump(output, input));
+            }
             long started = StartTicks(proc.Id);
             if (started == 0) throw new PanelStoreException(name + " 的网页端一启动就退出了（可能是端口被别的程序占用）。请点关闭按钮后再启动一次；还不行请把 panel.log 发给客服。");
             ct.ThrowIfCancellationRequested();
