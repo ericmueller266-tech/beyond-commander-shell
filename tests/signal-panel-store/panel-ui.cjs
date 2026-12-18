@@ -54,6 +54,7 @@ async function run() {
     await edit('主号', true);
 
     // 1. Desktop shortcut button
+    await page.locator('[data-shortcut="Account2"]:not([disabled])').waitFor();
     await request('POST', '/api/desktop-shortcut', () => page.locator('[data-shortcut="Account2"]').click());
     await page.locator('[data-account="Account2"] .account-notice', { hasText: 'Signal - Account2.lnk' }).waitFor();
 
@@ -62,22 +63,26 @@ async function run() {
     const proxyInput = page.locator('[data-proxy="Account2"]');
     const proxySave = page.locator('[data-proxy-save="Account2"]');
     await proxyInput.fill('not-a-valid-proxy');
+    await page.locator('[data-proxy-save="Account2"]:not([disabled])').waitFor();
     await request('PATCH', '/api/accounts/Account2', () => proxySave.click(), 500);
     await page.locator('[data-account="Account2"] .proxy-state', { hasText: '保存失败' }).waitFor();
-    assert.equal(await proxySave.isDisabled(), false, 'proxy button recovers after error');
+    await page.locator('[data-proxy-save="Account2"]:not([disabled])').waitFor();
     await proxyInput.fill('');
     await request('PATCH', '/api/accounts/Account2', () => proxySave.click(), 200);
     await page.locator('[data-account="Account2"] .proxy-state', { hasText: '已改为直连' }).waitFor();
 
     // 3. Start account -> ready with Open Chat link -> Stop account
+    await page.locator('[data-start="Account2"]:not([disabled])').waitFor();
     await request('POST', '/api/start', () => page.locator('[data-start="Account2"]').click());
     const openChat = page.locator('[data-account="Account2"] .account-actions a.btn', { hasText: '打开聊天' });
     await openChat.waitFor({ timeout: 30000 });
     assert.match(await openChat.getAttribute('href') || '', /^http:\/\/127\.0\.0\.1:\d+$/);
+    await page.locator('[data-stop="Account2"]:not([disabled])').waitFor();
     await request('POST', '/api/stop', () => page.locator('[data-stop="Account2"]').click());
-    await page.locator('[data-start="Account2"]').waitFor({ timeout: 20000 });
+    await page.locator('[data-start="Account2"]:not([disabled])').waitFor({ timeout: 20000 });
 
     // 4. Add new test account -> wait ready -> delete with confirmation -> verify isolation
+    await page.locator('#add:not([disabled])').waitFor();
     const addRes = await request('POST', '/api/accounts', () => page.locator('#add').click());
     const added = (await addRes.json()).addedAccountName;
     assert.match(added, /^Account\d+$/);
@@ -85,6 +90,7 @@ async function run() {
     await addedCard.waitFor();
     await addedCard.locator('.account-actions a.btn', { hasText: '打开聊天' }).waitFor({ timeout: 30000 });
     await addedCard.locator(`[data-more="${added}"] summary`).click();
+    await addedCard.locator(`[data-del="${added}"]:not([disabled])`).waitFor();
     page.once('dialog', d => d.accept());
     await request('DELETE', `/api/accounts/${encodeURIComponent(added)}`, () => addedCard.locator(`[data-del="${added}"]`).click());
     await addedCard.waitFor({ state: 'detached' });
