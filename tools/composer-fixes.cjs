@@ -28,8 +28,8 @@ module.exports=function(source){
             }`);
  swap('const memoryVariant=webVariant(\'bubble\',src,to,contextMessages);',`const memoryVariant=webVariant('bubble',src,to,contextMessages);
         // Virtualized neighbours change while scrolling. Keep the actual request context, but identify the result by message.
-        const stableKey=scope&&mid?JSON.stringify(['message-v1',scope,mid,src,to,incoming,webVariant('bubble',src,to,[]),cfg.translationContext]):'';`);
- swap('const archiveKey=anchored?', 'const archiveKey=stableKey||(anchored?');
+        const stableVariant=webVariant('bubble',src,to,[]);`);
+ swap('const archiveKey=anchored?', "const stableKey=anchored?JSON.stringify(['message-v1',scope,mid||time,src,to,incoming,stableVariant,cfg.translationContext]):'';\n        const archiveKey=stableKey||(anchored?");
  swap('JSON.stringify([scope,getBubbleCacheKey(src,to,contextMessages)]);','JSON.stringify([scope,getBubbleCacheKey(src,to,contextMessages)]));');
  swap('const candidate = !force && getCachedBubble(src, to,contextMessages);',`const pinned=!force&&stableKey&&cache.get(JSON.stringify([cacheEpoch,stableKey]));
         const candidate = !force && (correctionFor(cfg.workbench,{scope,lane:'bubble',to,source:src,variant:memoryVariant})?.text||pinned||getCachedBubble(src, to,contextMessages));`);

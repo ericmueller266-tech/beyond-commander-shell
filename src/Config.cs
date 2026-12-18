@@ -238,10 +238,20 @@ internal static class PinnedTabs
 {
     static bool OwnKey(string key) => key != null && Regex.IsMatch(key, "^(chrome|ads|bit):.+", RegexOptions.Singleline);
 
+    public static bool TransientLogin(string original,string next)
+    {
+        if(!Uri.TryCreate(next,UriKind.Absolute,out var target)||!Uri.TryCreate(original,UriKind.Absolute,out var start))return false;
+        if(target.Host is "accounts.google.com" or "login.microsoftonline.com" or "login.live.com" or "auth.openai.com" or "auth0.openai.com")
+            return !string.Equals(target.Host,start.Host,StringComparison.OrdinalIgnoreCase);
+        return Regex.IsMatch(target.Query+target.Fragment,@"[?&#](access_token|id_token|refresh_token|authorization_code)=",
+            RegexOptions.IgnoreCase|RegexOptions.CultureInvariant) ||
+            (Regex.IsMatch(target.Query,@"[?&]code=")&&Regex.IsMatch(target.Query,@"[?&]state="));
+    }
+
     public static string StartUrl(Pin pin)
     {
         var saved = RestoreUrl(pin.lastUrl);
-        return saved is "" or "about:blank" ? RestoreUrl(pin.url) : saved;
+        return saved is "" or "about:blank" || TransientLogin(pin.url,saved) ? RestoreUrl(pin.url) : saved;
     }
 
     public static string RestoreUrl(string value)
@@ -287,7 +297,7 @@ internal static class PinnedTabs
                 {
                     id = id, url = J.Str(J.Get(row, "url")), title = title.Length > 256 ? title[..256] : title,
                     siteIcon = SiteIcon(J.Str(J.Get(row, "siteIcon"))), name = name.Length > 80 ? name[..80] : name, icon = icon,
-                    lastUrl = RestoreUrl(J.Str(J.Get(row, "lastUrl"))),
+                    lastUrl = TransientLogin(J.S(row,"url"),J.S(row,"lastUrl")) ? "" : RestoreUrl(J.Str(J.Get(row, "lastUrl"))),
                     target = J.IsStr(J.Get(row, "target")) ? Js.Slice(J.Str(J.Get(row, "target")), 0, 128) : "",
                 });
                 seen.Add(id);
@@ -334,7 +344,7 @@ internal static class PinnedTabs
             if (p != null)
             {
                 claimed.Add(Id(p)); bound.Add(pin.id);
-                string url = RestoreUrl(J.Str(J.Get(p, "url"))); if (url is "" or "about:blank") url = pin.lastUrl;
+                string url = RestoreUrl(J.Str(J.Get(p, "url"))); if (url is "" or "about:blank" || TransientLogin(pin.url,url)) url = pin.lastUrl;
                 string favicon = SiteIcon(J.Str(J.Get(p, "icon")));
                 if (favicon != "" && favicon != pin.siteIcon) { pin.siteIcon = favicon; dirty = true; }
                 if (pin.target != Id(p) || pin.lastUrl != url) { pin.target = Id(p); pin.lastUrl = url; dirty = true; }

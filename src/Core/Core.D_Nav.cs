@@ -599,7 +599,7 @@ internal static partial class Core
                 string target=J.S(page,"targetId"), url=PinnedTabs.RestoreUrl(J.S(page,"url"));
                 if (string.IsNullOrEmpty(target) || url is "" or "about:blank") continue;
                 var pin=current.FirstOrDefault(x=>x.target==target);
-                if (pin==null || pin.lastUrl==url) continue;
+                if (pin==null || pin.lastUrl==url || PinnedTabs.TransientLogin(pin.url,url)) continue;
                 pin.lastUrl=url;saveNav();
             }
         } catch { /* keep last live snapshot */ }

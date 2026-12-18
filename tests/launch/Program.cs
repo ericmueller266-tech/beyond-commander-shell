@@ -292,6 +292,14 @@ internal static partial class Core
             if(Config.Load(path).downloadFolder!=work)throw new Exception("folder lost");
         }finally{Directory.Delete(work,true);}
         Console.WriteLine("PASS concurrent same-name downloads and saved folder");
+        var pin=new Pin{id="p",target="tab",url="https://gemini.google.com/app",lastUrl="https://accounts.google.com/signin?continue=test"};
+        if(PinnedTabs.StartUrl(pin)!=pin.url)throw new Exception("stale sign-in restored");
+        pin.lastUrl=pin.url+"/previous";
+        foreach(var redirect in new[]{"https://accounts.google.com/AccountChooser","https://gemini.google.com/oauth?code=test&state=sample"}){
+            PinnedTabs.Compose(new(){pin},new(){new JsonObject{["id"]="tab",["url"]=redirect}},()=>{});
+            if(PinnedTabs.StartUrl(pin)!=pin.url+"/previous")throw new Exception("sign-in overwrote last page");
+        }
+        Console.WriteLine("PASS transient authentication targets do not replace pinned addresses");
         string tag=$"https://github.com/{PublicRepo}/releases/tag/build-571";
         if(ReleaseTag(new Uri(tag))!=571||ReleaseTag(new Uri(tag+"?tag=5"))!=0||ReleaseTag(new Uri(tag.Replace("github.com","example.com")))!=0)
             throw new Exception("untrusted release tag");
