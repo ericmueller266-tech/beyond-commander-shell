@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using BeyondShell.SignalPanel;
 
 namespace BeyondShell.SignalBridge;
 
@@ -35,7 +36,9 @@ internal static class BridgeHost
         string devtoolsFile = Environment.GetEnvironmentVariable("SIGNAL_DEVTOOLS_FILE") ?? "";
 
         var (installScript, drainScript, build) = LoadRenderedScripts(work);
-        Func<int> currentPort = string.IsNullOrEmpty(devtoolsFile) ? null : () => ReadDevtoolsPort(devtoolsFile, cdpPort);
+        string accountDir = Environment.GetEnvironmentVariable("SIGNAL_ACCOUNT_DATA_DIR");
+        Func<int> currentPort = string.IsNullOrEmpty(devtoolsFile) && string.IsNullOrEmpty(accountDir)
+            ? null : () => ReadDevtoolsPort(devtoolsFile, accountDir);
         var cdp = new CdpClient(cdpHost, cdpPort, currentPort);
         using var bridge = new SignalBridge(cdp, installScript, drainScript);
         BridgeHttp http = null;
@@ -106,19 +109,32 @@ internal static class BridgeHost
         return (install, drain, build);
     }
 
-    static int ReadDevtoolsPort(string path, int fallback)
+    // The stable account number is not a substitute for the live listener during restart.
+    internal static int ReadDevtoolsPort(string path, string accountDir,
+        Func<int,IReadOnlyCollection<int>> listeners = null, Func<int,string,bool> owns = null)
     {
         try
         {
-            if (File.Exists(path))
-            {
-                string first = File.ReadLines(path, Encoding.UTF8).FirstOrDefault()?.Trim();
-                if (int.TryParse(first, NumberStyles.Integer, CultureInfo.InvariantCulture, out int p) && p is >= 1024 and <= 65535)
-                    return p;
-            }
+            if (string.IsNullOrEmpty(path)) return 0;
+            var full = Path.GetFullPath(path);
+            var dir = Path.GetFullPath(string.IsNullOrEmpty(accountDir) ? Path.GetDirectoryName(full) : accountDir);
+            if (!string.Equals(full, Path.Combine(dir,"DevToolsActivePort"), StringComparison.OrdinalIgnoreCase)) return 0;
+            int port = SignalDebugPort.Read(dir);
+            if (port == 0) return 0;
+            var pids = (listeners ?? PanelNet.ListenerPids)(port);
+            if (pids.Count != 1) return 0;
+            int pid = pids.First();
+            if (pid <= 0 || !(owns ?? OwnsListener)(pid,dir)) return 0;
+            return port;
         }
-        catch { }
-        return fallback;
+        catch { return 0; }
+    }
+
+    static bool OwnsListener(int pid,string dir)
+    {
+        string command = W.CommandLineOf((uint)pid);
+        return SignalProcessMatch.IsAccountProcess(Path.GetFileName(W.ProcessImage((uint)pid)),command,dir)
+            && !SignalProcessMatch.IsHelper(command);
     }
 
     static int EnvInt(string name, int fallback) =>

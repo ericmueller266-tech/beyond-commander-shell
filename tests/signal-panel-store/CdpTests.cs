@@ -397,6 +397,32 @@ static class CdpTests
                 ["id"] = "T", ["type"] = type, ["title"] = "Signal", ["url"] = url,
                 ["webSocketDebuggerUrl"] = ws ?? "ws://127.0.0.1:" + port + "/devtools/page/T",
             };
+            var fixture = Directory.CreateTempSubdirectory("bridge-port-");
+            try
+            {
+                var file = Path.Combine(fixture.FullName,"DevToolsActivePort");
+                int[] owners = [123];
+                int ReadPort() => BridgeHost.ReadDevtoolsPort(file,fixture.FullName,
+                    _ => owners, (pid,dir) => pid == 123 && dir == fixture.FullName);
+                Check(ReadPort()==0,"host: missing port file never falls back to account number");
+                foreach (var invalid in new[] {"", "invalid", "1023", "65536"})
+                {
+                    File.WriteAllText(file,invalid);
+                    Check(ReadPort()==0,"host: reject invalid port " + invalid);
+                }
+                File.WriteAllText(file,"9355\n/browser");
+                Check(ReadPort()==9355,"host: current account owns listener");
+                owners = [124];
+                Check(ReadPort()==0,"host: stale port reassigned to other account");
+                owners = [123,124];
+                Check(ReadPort()==0,"host: ambiguous port ownership");
+                owners = [123];
+                File.WriteAllText(file,"9356");
+                Check(ReadPort()==9356,"host: new port after restart");
+                Check(BridgeHost.ReadDevtoolsPort(file,Path.Combine(fixture.FullName,"other"),
+                    _=>owners, (_,_)=>true)==0,"host: reject other profile's file");
+            }
+            finally { fixture.Delete(true); }
             int live=0,attempts=0;
             using(var dynamicPort=new CdpClient("127.0.0.1",9301,()=>live))
             {
