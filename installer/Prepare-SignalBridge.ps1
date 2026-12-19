@@ -80,6 +80,8 @@ try {
         if ($LASTEXITCODE) { throw 'Native service routing did not match the bundled bridge' }
         node (Join-Path $PSScriptRoot '../tests/e2e/signal-translation.mjs') $app
         if ($LASTEXITCODE) { throw 'Signal translation opener regression' }
+        node (Join-Path $PSScriptRoot '../tests/e2e/signal-history.mjs') $app
+        if ($LASTEXITCODE) { throw 'Signal bubble history regression test failed' }
         node (Join-Path $PSScriptRoot '../tests/e2e/signal-recovery.cjs') $app
         if ($LASTEXITCODE) { throw 'Signal reconnect regression test failed' }
         node (Join-Path $PSScriptRoot '../tests/speech-upgrade.mjs') $app

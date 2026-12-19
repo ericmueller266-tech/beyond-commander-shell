@@ -1,0 +1,37 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const {execFileSync}=require('node:child_process');
+const cases=[[599,'67.0.599'],[600,'v1.0.0'],[601,'v1.0.1'],[710,'v1.0.110']];
+
+test('update notices format numeric and string builds without changing update IDs',()=>{
+  const source=fs.readFileSync('tools/assets/release-check.js','utf8');
+  const context={setTimeout(){},setInterval(){}};
+  vm.runInNewContext(source,context);
+  for(const [run,label] of cases){
+    assert.equal(context.displayReleaseVersion(run),label);
+    assert.equal(context.displayReleaseVersion(String(run)),label);
+  }
+  assert.equal(source.match(/displayReleaseVersion\(/g).length,6);
+  assert.match(source,/api\.releaseInstall\(build\)/);
+  assert.match(source,/api\.releaseDownload\(build\)/);
+});
+
+test('both release titles use the display version while the updater sees build tags',()=>{
+  const yaml=fs.readFileSync('.github/workflows/build.yml','utf8').replace(/\r\n/g,'\n');
+  const steps=['Release','Publish to public download repo'].map(name=>
+    yaml.split('      - name: '+name+'\n')[1].split('      - name:')[0]);
+  const commands=steps.map(step=>{
+    assert.ok(step.includes('$tag = "build-${{ github.run_number }}"'));
+    assert.ok(step.includes('gh release create $tag '));
+    assert.ok(step.includes('--title "出海指挥舱 $displayVersion"'));
+    return step.match(/^ +\$run = .*\n +\$displayVersion = .*$/m)[0];
+  });
+  assert.ok(steps[1].includes('$notes = "出海指挥舱 $displayVersion'));
+  assert.equal(commands[0],commands[1]);
+  const script='foreach ($n in 599,600,601,710) {\n$env:GITHUB_RUN_NUMBER=$n\n'+commands[0]+'\n$displayVersion\n}';
+  const labels=execFileSync(process.platform==='win32'?'powershell.exe':'pwsh',
+    ['-NoProfile','-NonInteractive','-Command',script],{encoding:'utf8'}).trim().split(/\r?\n/);
+  assert.deepEqual(labels,cases.map(([,label])=>label));
+});

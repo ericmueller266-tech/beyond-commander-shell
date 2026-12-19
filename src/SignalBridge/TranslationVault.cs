@@ -7,8 +7,8 @@ namespace BeyondShell.SignalBridge;
 // One instance per local Signal account. All filesystem paths come from the host.
 internal sealed class TranslationVault(string root)
 {
-    internal readonly record struct Entry(string Hash, string Variant, int Generation);
-    sealed record Stored(string Hash, string Variant, string Text);
+    internal readonly record struct Entry(string Hash, int Generation);
+    sealed record Stored(string Hash, string Text);
     readonly ReaderWriterLockSlim lifetime = new();
     readonly object[] stripes = Enumerable.Range(0, 32).Select(_ => new object()).ToArray();
     int generation;
@@ -26,9 +26,8 @@ internal sealed class TranslationVault(string root)
             m["messageId"] is not JsonValue id || !id.TryGetValue<string>(out var message) ||
             string.IsNullOrWhiteSpace(room) || string.IsNullOrWhiteSpace(message) ||
             room.Length > 512 || message.Length > 512) return null;
-        var hash = Digest("v1", "bubble", target, room, message, source);
-        string[] options = ["provider","model","apiFormat","baseUrl","prompt","noExtras"];
-        return new(hash, Digest(options.Select(k => input[k]?.ToJsonString()).ToArray()), Volatile.Read(ref generation));
+        // Signal historically requested zh-CN for every bubble. Keep those encrypted files readable.
+        return new(Digest("v1", "bubble", "zh-CN", room, message, source), Volatile.Read(ref generation));
     }
 
     internal string Read(Entry entry) => Access(entry, null);
@@ -48,7 +47,7 @@ internal sealed class TranslationVault(string root)
             {
                 if (value != null)
                 {
-                    var record = new Stored(entry.Hash, entry.Variant, value);
+                    var record = new Stored(entry.Hash, value);
                     DurableFile.Write(path, SecureFile.Protect(JsonSerializer.Serialize(record)));
                     return null;
                 }
@@ -56,7 +55,7 @@ internal sealed class TranslationVault(string root)
                 var bytes = File.ReadAllBytes(path);
                 if (!SecureFile.IsProtected(bytes)) return null;
                 var saved = JsonSerializer.Deserialize<Stored>(SecureFile.Decode(bytes, out _));
-                return saved?.Hash == entry.Hash && saved.Variant == entry.Variant &&
+                return saved?.Hash == entry.Hash &&
                     !string.IsNullOrWhiteSpace(saved.Text) ? saved.Text : null;
             }
         }

@@ -183,6 +183,18 @@ namespace BeyondShell
                 if (BitBrowser.normalizeUrl("https://example.org")!="" || BitBrowser.normalizeUrl("54345")!=BitBrowser.DEFAULT_URL)
                     throw new Exception("BitBrowser address");
 
+                if (DisplayReleaseVersion(599)!="67.0.599" || DisplayReleaseVersion(600)!="v1.0.0" ||
+                    DisplayReleaseVersion(601)!="v1.0.1" || DisplayReleaseVersion(710)!="v1.0.110")
+                    throw new Exception("release display version");
+                const string oldKey = "origin\n[\"message-v1\",\"chat\",\"id\",\"你好\",\"en\",true,\"old\",6]";
+                const string newKey = "origin\n[\"message-v2\",\"chat\",\"id\",\"你好\",true]";
+                var history = new JsonObject { [oldKey]="hello" };
+                PatchStore.IndexLegacyBubbles(history);
+                if ((string)history[newKey]!="hello") throw new Exception("missing build-599 history");
+                history[newKey]="bonjour";
+                PatchStore.IndexLegacyBubbles(history);
+                if ((string)history[newKey]!="bonjour") throw new Exception("lost refreshed translation");
+
                 var patch = PatchStore.For(key);
                 patch.Set(new JsonObject { [PatchStore.HanKey]=new JsonObject { ["a"]=true } });
                 int calls = 0;

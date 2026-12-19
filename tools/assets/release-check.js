@@ -1,3 +1,6 @@
+function displayReleaseVersion(build){
+  return Number(build)>=600?'v1.0.'+(Number(build)-600):'67.0.'+build;
+}
 let releasePending,releaseOffer,releaseRow,releaseBannerRow,releaseJob,releaseTimer;
 const releaseBusy=()=>['download','verify','install'].includes(releaseJob?.phase);
 function paintRelease(message){
@@ -41,7 +44,7 @@ async function askInstall(build){
   }
   if(document.hidden||S?.locked||modalResolve){setTimeout(()=>askInstall(build),1200);return;}
   askedBuild=build;
-  const answer=await openModal('新版已下载，是否现在安装？',el('p',{text:'67.0.'+build+' 已通过校验。请先保存草稿。现在安装会先关闭指挥舱，再开始更新。选择稍后可保留安装包。'}),
+  const answer=await openModal('新版已下载，是否现在安装？',el('p',{text:displayReleaseVersion(build)+' 已通过校验。请先保存草稿。现在安装会先关闭指挥舱，再开始更新。选择稍后可保留安装包。'}),
     [btn('稍后安装',()=>closeModal(false)),btn('现在安装',()=>closeModal(true),'primary')]);
   if(answer&&releaseJob?.phase==='ready'&&releaseJob.build===build)await downloadRelease(build);
 }
@@ -86,7 +89,7 @@ function releaseSettingsRow(){
   const download=btn('立即更新',()=>downloadRelease(releaseOffer),'primary');
   const actions=el('div',{class:'release-actions'},check,download);
   const row=el('div',{class:'setrow'},el('b',{text:'指挥舱更新'}),actions,note);
-  const paint=releaseControls(note,check,download,()=>releaseOffer?'发现新版 67.0.'+releaseOffer+' · 更新会关闭工作窗口并自动重启指挥舱，请先保存草稿。':'启动后和运行期间每 6 小时检查 GitHub 正式发布页。');
+  const paint=releaseControls(note,check,download,()=>releaseOffer?'发现新版 '+displayReleaseVersion(releaseOffer)+' · 更新会关闭工作窗口并自动重启指挥舱，请先保存草稿。':'启动后和运行期间每 6 小时检查 GitHub 正式发布页。');
   releaseRow=message=>{
     check.textContent=releasePending?'检查中…':'检查更新';
     paint(message);
@@ -115,14 +118,14 @@ async function checkCommanderRelease(manual=false){
   if(banner?.dataset.build===String(releaseOffer)){releaseBannerRow?.();return;}
   banner?.remove();
   const build=releaseOffer;
-  const label='出海指挥舱 67.0.'+build+' 已发布';
+  const label='出海指挥舱 '+displayReleaseVersion(build)+' 已发布';
   const note=el('small');
   const skip=btn('跳过此版本',()=>{store.set('cmd:skipRelease',build);box.remove();releaseBannerRow=null;});
   const update=btn('立即更新',()=>downloadRelease(build),'primary');
   const box=el('div',{id:'releaseBanner',role:'status','data-build':build},
     el('span',{class:'release-icon',text:'↑','aria-hidden':'true'}),
     el('div',{class:'release-info'},el('b',{text:label}),note),skip,update);
-  releaseBannerRow=releaseControls(note,skip,update,()=>'当前版本 67.0.'+info.current+' · 更新会关闭工作窗口并自动重启指挥舱，请先保存草稿。');
+  releaseBannerRow=releaseControls(note,skip,update,()=>'当前版本 '+displayReleaseVersion(info.current)+' · 更新会关闭工作窗口并自动重启指挥舱，请先保存草稿。');
   releaseBannerRow();
   document.querySelector('#home .home-in')?.prepend(box);
   if(!manual&&document.getElementById('modalRoot')?.hidden)status(label+'，可在首页更新。','ok');
@@ -138,7 +141,7 @@ async function showUpdateNotes(){
     if(S.locked||modalResolve||document.hidden){setTimeout(showUpdateNotes,1500);return;}
     if(store.get('cmd:seenUpdate',0)!==Number(build)){
       const notes=el('div',{class:'release-notes'},...UPDATE_NOTES.map(line=>el('p',{text:line})));
-      openModal('已更新至 67.0.'+build,notes,[btn('知道了',()=>closeModal(null),'primary')]);
+      openModal('已更新至 '+displayReleaseVersion(build),notes,[btn('知道了',()=>closeModal(null),'primary')]);
       store.set('cmd:seenUpdate',Number(build));
     }
     await api.releaseNotes(build);
