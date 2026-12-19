@@ -93,8 +93,14 @@ internal static partial class Core
         }
         finally
         {
-            // 还停在“看不见”的状态（没换成 / 剪裁失败）：撤掉，宁可露出原生顶栏也不能让浏览器看不见；之后的维护会重新剪好
-            if (cloaked && t.clipKey == "lift-hidden" && t.OwnsWindow) W.SetWindowRgn(h, 0, true);
+            // Keep a managed browser clipped if it is too busy for the first resize.
+            // Retry with the latest layout after the transition, never reveal the native toolbar.
+            if(cloaked&&t.clipKey=="lift-hidden"&&t.OwnsWindow){
+                if(topInset(t)>0&&isBrowserTab(t)){
+                    t.settled=false;
+                    setTimeout(()=>{if(!quitting&&tabs.Contains(t)&&t.OwnsWindow&&activeTab()==t)scheduleLayout();},120);
+                }else W.SetWindowRgn(h,0,true);
+            }
             t.clipKey = "";
             if (!applied && t.OwnsWindow)
             {
@@ -165,7 +171,13 @@ internal static partial class Core
         // 浏览器自己的标签栏和地址栏就一直露在指挥舱自己的顶栏下面（新电脑上第一次开 ADS 就是这样）。网页里冒出提示条、书签栏时也一样要重新摆
         if (t.type!=SdType && refreshTopH(t)) { placeLiftedNow(t); return; }
         var e = t.liftExpectR;
-        if (e != null && (Math.Abs(rc.left - e.x) > 2 || Math.Abs(rc.top - e.y) > 2 || Math.Abs(rc.right - rc.left - e.w) > 2 || Math.Abs(rc.bottom - rc.top - e.h) > 2)) { placeLiftedNow(t); return; }
+        if(e!=null){
+            int width=rc.right-rc.left,height=rc.bottom-rc.top;
+            bool crop=isBrowserTab(t)&&clipWanted(t);
+            if(Math.Abs(rc.left-e.x)>1||Math.Abs(rc.top-e.y)>1||width<e.w||height<e.h||
+                (!crop&&(width>e.w+1||height>e.h+1))){placeLiftedNow(t);return;}
+            if(crop&&(width>e.w||height>e.h)){topClip(t,e.w,e.h,topInset(t));return;}
+        }
         if ((t.inL != 0 || t.inR != 0 || t.inB != 0 || topInset(t) != 0) && clipWanted(t)) clip(t, rc);
     }
 

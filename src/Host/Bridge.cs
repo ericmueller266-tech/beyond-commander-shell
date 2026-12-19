@@ -129,7 +129,7 @@ internal static class Bridge
     appIcons: () => call('appIcons'),
     updatePick: () => call('updatePick'), updateApply: () => call('updateApply'), updateLast: () => call('updateLast'), updateRollback: () => call('updateRollback'),
     releaseCheck: () => call('releaseCheck'), releaseDownload: build => call('releaseDownload', String(build)),
-    releaseProgress: () => call('releaseProgress'), releaseCancel: () => call('releaseCancel'),
+    releaseInstall: build => call('releaseInstall',String(build)), releaseProgress: () => call('releaseProgress'), releaseCancel: () => call('releaseCancel'),
     releaseNotes: seen => call('releaseNotes', String(seen || '')),
     updateNotice: () => call('updateNotice'), signalUpdateRun: () => call('signalUpdateRun'), diagExport: () => call('diagExport'), versionInfo: () => call('versionInfo'), copyText: text => call('copyText', String(text || '')),
     backupNow: () => call('backupNow'), backupList: () => call('backupList'), backupRestore: name => call('backupRestore', name), backupOpen: () => call('backupOpen'),

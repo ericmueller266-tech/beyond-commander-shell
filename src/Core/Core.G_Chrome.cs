@@ -25,6 +25,8 @@ internal static partial class Core
     static string[] QuietBrowserOptions(string key)
     {
         var flags=new List<string>{"--disable-features=Translate,TranslateBubbleUI","--disable-translate","--no-default-browser-check"};
+        // Preserve browser-managed session state for pinned workspaces. Never copy credentials across profiles.
+        if(config.pinnedTabs.TryGetValue(key,out var pins)&&pins.Count>0&&!key.StartsWith("chrome:"))flags.Add("--restore-last-session");
         if(config.mutedBrowsers.Contains(key))flags.Add("--disable-notifications");
         return flags.ToArray();
     }

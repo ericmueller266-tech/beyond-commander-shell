@@ -29,7 +29,7 @@ internal sealed class SharedReplies(string file)
             if(kind=="phrases")rows.Add(new JsonObject{["id"]=id,["title"]=Text(item,"title",80),["body"]=Text(item,"body",8000),["group"]=Text(item,"group",40,true),["pinned"]=J.IsTrue(item["pinned"])});
             else{
                 var lang=Text(item,"language",10);
-                if(lang is not ("*" or "en" or "zh-CN" or "yue" or "ja" or "ko" or "es" or "fr" or "de" or "pt" or "ru" or "it" or "nl" or "pl" or "tr" or "ar" or "id" or "vi" or "th" or "ms" or "hi" or "tl"))throw new InvalidDataException("术语语言无效");
+                if(lang is not ("*" or "en" or "zh-CN" or "yue" or "ja" or "ko" or "es" or "fr" or "de" or "pt" or "ru" or "it" or "nl" or "pl" or "tr" or "ar" or "id" or "vi" or "th" or "ms" or "hi" or "tl" or "da" or "sv" or "fi" or "el" or "ga" or "cs" or "sk" or "hu" or "ro" or "bg" or "hr" or "sl" or "et" or "lv" or "lt" or "mt" or "uk" or "be" or "no" or "se" or "is" or "sr" or "bs" or "cnr" or "mk" or "sq" or "lb" or "rm" or "ca" or "la" or "cy" or "eu" or "gl" or "gd" or "fo" or "hy" or "ka" or "az" or "kk"))throw new InvalidDataException("术语语言无效");
                 rows.Add(new JsonObject{["id"]=id,["source"]=Text(item,"source",100),["target"]=Text(item,"target",160),["language"]=lang});
             }
         }

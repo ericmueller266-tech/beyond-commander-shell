@@ -18,8 +18,8 @@ internal sealed partial class BridgeTranslation
     string skipReason;
 
     static int HyTimeout(string text) => 40000 + Math.Min(80000, text.Length * 120);
-    static readonly string[] ChineseNames = ["英语","日语","韩语","西班牙语","法语","德语","葡萄牙语","俄语","中文","意大利语","荷兰语","波兰语","土耳其语","阿拉伯语","印尼语","越南语","泰语","马来语","印地语","菲律宾语"];
-    static readonly string[] EnglishNames = ["English","Japanese","Korean","Spanish","French","German","Portuguese","Russian","Chinese","Italian","Dutch","Polish","Turkish","Arabic","Indonesian","Vietnamese","Thai","Malay","Hindi","Filipino"];
+    static readonly string[] ChineseNames = ["英语","日语","韩语","西班牙语","法语","德语","葡萄牙语","俄语","中文","意大利语","荷兰语","波兰语","土耳其语","阿拉伯语","印尼语","越南语","泰语","马来语","印地语","菲律宾语","丹麦语","瑞典语","芬兰语","希腊语","爱尔兰语","捷克语","斯洛伐克语","匈牙利语","罗马尼亚语","保加利亚语","克罗地亚语","斯洛文尼亚语","爱沙尼亚语","拉脱维亚语","立陶宛语","马耳他语","乌克兰语","白俄罗斯语","挪威语","萨米语（北萨米语）","冰岛语","塞尔维亚语","波斯尼亚语","黑山语","马其顿语","阿尔巴尼亚语","卢森堡语","罗曼什语","加泰罗尼亚语","拉丁语","威尔士语","巴斯克语","加利西亚语","苏格兰盖尔语","法罗语","亚美尼亚语","格鲁吉亚语","阿塞拜疆语","哈萨克语"];
+    static readonly string[] EnglishNames = ["English","Japanese","Korean","Spanish","French","German","Portuguese","Russian","Chinese","Italian","Dutch","Polish","Turkish","Arabic","Indonesian","Vietnamese","Thai","Malay","Hindi","Filipino","Danish","Swedish","Finnish","Greek","Irish","Czech","Slovak","Hungarian","Romanian","Bulgarian","Croatian","Slovenian","Estonian","Latvian","Lithuanian","Maltese","Ukrainian","Belarusian","Norwegian","Northern Sami","Icelandic","Serbian","Bosnian","Montenegrin","Macedonian","Albanian","Luxembourgish","Romansh","Catalan","Latin","Welsh","Basque","Galician","Scottish Gaelic","Faroese","Armenian","Georgian","Azerbaijani","Kazakh"];
     static string Background(JsonArray context)
     {
         int left = 2400;

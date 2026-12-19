@@ -183,7 +183,15 @@ internal static partial class Core
         setTimeout(()=>{
             if(stamp!=displayChange||quitting||mainWin==null||mainWin.IsDestroyed)return;
             placementQueue?.Clear();windowGroup?.Cancel();
-            foreach(var t in tabs){t.clipKey="";t.settled=false;t.lastFixV=null;}
+            foreach(var t in tabs){
+                t.clipKey="";t.settled=false;t.lastFixV=null;
+                if(!isBrowserTab(t))continue;
+                t.topHAt=0;t.topCand=null;t.vpInfo=null;
+                if(t.OwnsWindow&&navWanted(t)&&!t.nativeBar){
+                    int h=measureTopH(t);
+                    t.topH=h>0?h:null;
+                }
+            }
             hostLayoutEpoch++;awaitingHostRect=activeTab()!=null;awaitingHostRectAt=Now;
             push();layout();
         },150);
@@ -242,7 +250,13 @@ internal static partial class Core
         guardFinish();
         Log.FlushSync();
         // 收尾时你又点开了指挥舱 / 装了更新 / 恢复了备份：收完重新打开。新的那个先等这个退干净（照 app.relaunch），不然撞上“只开一个”就直接退了
-        if (relaunchAfterQuit) { try { Process.Start(new ProcessStartInfo { FileName = Paths.EXE, UseShellExecute = false, WorkingDirectory = ROOT, ArgumentList = { "--after", Environment.ProcessId.ToString() } })?.Dispose(); } catch { } }
+        if(installOnExit>0 && crmSaved && patchesSaved){
+            try{
+                Process.Start(new ProcessStartInfo(Paths.EXE){UseShellExecute=false,WorkingDirectory=ROOT,
+                    ArgumentList={"--after-update-exit",Environment.ProcessId.ToString(),installOnExit.ToString()}})?.Dispose();
+            }catch{MessageBox.Show("更新未启动，安装包已保留。请重新打开指挥舱重试。");}
+        }
+        else if (relaunchAfterQuit) { try { Process.Start(new ProcessStartInfo { FileName = Paths.EXE, UseShellExecute = false, WorkingDirectory = ROOT, ArgumentList = { "--after", Environment.ProcessId.ToString() } })?.Dispose(); } catch { } }
         Environment.Exit(0);
     }
 

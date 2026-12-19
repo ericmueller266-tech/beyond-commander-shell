@@ -16,7 +16,7 @@ internal static partial class Core
     // 界面上要不要留出指挥舱自己的顶栏：接上了，或者还在等接上（浏览器自己的顶栏已经按记住的高度裁掉）。
     // 以前只在接上以后才留：之前那段时间顶栏整条消失，浏览器铺满整块（刚显示、还没画出来时就是一整块白，录屏 / 截图），
     // 接上后顶栏出现、浏览器往下挪一次。现在一开始就留着位置，先显示空的顶栏（按钮灰着），接上后填内容
-    static bool navShown(Tab t) => navVisible(t) || (navWanted(t) && !t.nativeBar && topInset(t) > 0);
+    static bool navShown(Tab t) => navVisible(t) || (navWanted(t) && (t.nativeBar || topInset(t) > 0));
 
     static void navAvailability(Tab t, bool ready)
     {
@@ -24,7 +24,6 @@ internal static partial class Core
         // 顶栏接上 / 断开记进日志（以前不记：窗口白屏、顶栏消失时看不出是不是这里）
         log("own bar", ready ? "attached" : "lost", t.type, t.name, t.revealedAt == 0 ? "not shown yet" : (Now - t.revealedAt) + " ms after shown");
         t.navReady = ready;
-        if (ready) t.navSeen = true;
         t.clipKey = "";
         if (activeTab() == t) { scheduleLayout(); push(); }
     }
@@ -56,11 +55,13 @@ internal static partial class Core
     }
 
     // R45：量到的顶栏高度存进设置（按环境，另外每种浏览器存一个最近的值）
+    static int EstimateBrowserBand(uint dpi) => (int)Math.Round(86 * (dpi>0?dpi:96) / 96d);
     static int? savedTopH(Tab t)
     {
         var m = config.navTopH;
-        if (m.TryGetValue(t.key ?? "", out int v)) return v;
-        if (m.TryGetValue("type:" + t.type, out int v2)) return v2;
+        string scale="@"+W.GetDpiForWindow(t.hwnd);
+        if ((m.TryGetValue(t.key+scale,out int h)||m.TryGetValue("type:"+t.type+scale,out h)) && h>0 && h<=EstimateBrowserBand(W.GetDpiForWindow(t.hwnd))*3)return h;
+        // Legacy measurements lack a DPI. A value from a different screen can hide page controls.
         return null;
     }
 
@@ -68,7 +69,8 @@ internal static partial class Core
     {
         var m = config.navTopH;
         bool changed = false;
-        foreach (var k in new[] { t.key, "type:" + t.type })
+        string scale="@"+W.GetDpiForWindow(t.hwnd);
+        foreach (var k in new[] { t.key+scale,"type:"+t.type+scale })
             if (!string.IsNullOrEmpty(k) && Math.Abs((m.TryGetValue(k, out int cur) ? cur : 0) - h) > 1) { m[k] = h; changed = true; }
         var keys = m.Keys.ToList();
         if (keys.Count > 400) foreach (var k in keys.Take(keys.Count - 400)) m.Remove(k);
@@ -99,14 +101,8 @@ internal static partial class Core
     {
         if (t?.type == SdType) return t.topH ?? 0;
         if (!navWanted(t) || t.nativeBar || t.mode == "dock" || !clipWanted(t)) return 0;
-        bool early = !t.navReady && !t.navSeen && (t.revealedAt == 0 || Now - t.revealedAt < 15000);
-        if (!t.navReady && !early) return 0;
-        if (early && t.revealedAt != 0 && !t.navEarlyTimer)
-        {   // 15 秒到了还没连上：重新排一次版，改回显示浏览器自己的顶栏
-            t.navEarlyTimer = true;
-            setTimeout(() => { if (!t.navReady && tabs.Contains(t)) { log("own bar", "gave up waiting, showing the browser's own bar", t.type, t.name); t.clipKey = ""; if (activeTab() == t) { scheduleLayout(); push(); } } }, 15500);
-        }
-        return t.topH ?? savedTopH(t) ?? 0;
+        // Never unclip on a transport timeout. Use a DPI-scaled estimate only until we can measure.
+        return t.topH ?? savedTopH(t) ?? EstimateBrowserBand(W.GetDpiForWindow(t.hwnd));
     }
 
     // R43：找不到内容区子窗口时，用浏览器窗口的客户区高度减去网页可见高度
@@ -435,7 +431,16 @@ internal static partial class Core
         if (t != null && t.type is "chrome" or "ads" or "bit" && !away() && Now - themeAssertAt > 2000)
         {
             themeAssertAt = Now; var c = themeConn(t);
-            if (c != null && c.themeFollowing && c.pages != null) foreach (var sid in c.pages.ToList()) Js.Fire(assertScheme(c, sid));
+            if (c != null && c.themeFollowing && c.pages.Count>0)
+            {
+                // Check the foreground tab and one rotating background tab, even in very large workspaces.
+                var pages=c.pages.ToArray();
+                var active=pages.FirstOrDefault(sid=>t.navActive!=null&&c.pageTarget.GetValueOrDefault(sid)==t.navActive);
+                if(active!=null)Js.Fire(assertScheme(c,active));
+                t.themeCursor%=pages.Length;
+                var next=pages[t.themeCursor++];
+                if(next!=active)Js.Fire(assertScheme(c,next));
+            }
         }
         if (!navWanted(t) || away() || appLock.Locked) {
             if (t!=null && !away() && !appLock.Locked && signalFrame!=null) Js.Fire(SyncNativeSignalWallpaper(t));
@@ -495,7 +500,7 @@ internal static partial class Core
     // 第一次显示这个浏览器、还没量过它自己的顶栏：先把窗口整个剪成看不见再显示（浏览器照常排版、建出内容区），
     // 量到顶栏高度后直接剪成最终的样子再露出来。量不到（2.5 秒）就按存的高度 / 原样显示，和以前一样
     static bool topMeasureWanted(Tab t) =>
-        !t.topMeasuring && Now >= t.topRetryAfter && t.topH == null && navVisible(t) && !t.nativeBar && t.mode == "child" && !t.lifted && clipWanted(t);
+        !t.topMeasuring && Now >= t.topRetryAfter && t.topH == null && navWanted(t) && !t.nativeBar && t.mode == "child" && !t.lifted && clipWanted(t);
 
     static void topMeasureInPlace(Tab t)
     {
@@ -516,7 +521,7 @@ internal static partial class Core
                 // 切走不算测量完成。保留空裁剪，重新选中再量，避免后台窗口闪现。
                 t.topMeasuring = false;
                 t.topRetryAfter = 0;
-                if (!navVisible(t)) unclip(t);
+                if (!navWanted(t)||t.nativeBar) unclip(t);
                 t.pendingReveal = true;
                 log("own bar measure paused", t.type);
                 return;
@@ -532,7 +537,7 @@ internal static partial class Core
                 // 窗口保持看不见；接下来的摆放按量到的高度挪好位置、换成最终的剪裁（topClip）再显示，中间不露出原生顶栏
                 t.clipKey = "";
                 // 指挥舱顶栏这时又不显示了（连接断开）：摆放不会剪顶栏，先把“看不见”撤掉，免得窗口一直看不见
-                if (!navVisible(t)) timedNative("unclip", () => W.SetWindowRgn(t.hwnd, 0, true));
+                if (!navWanted(t)||t.nativeBar) timedNative("unclip", () => W.SetWindowRgn(t.hwnd, 0, true));
             }
             else
             {
@@ -817,7 +822,8 @@ internal static partial class Core
                 return J.Str(J.At(snapshot,"result","value")) ?? "";
             }
             case "native":
-                unclip(t); t.nativeBar = !t.nativeBar; t.topHAt = 0; log("own bar native", t.type, t.nativeBar ? "shown" : "hidden");
+                if(!scoped||overlay||away()||appLock?.Locked==true)return false;
+                t.nativeBar = !t.nativeBar; if(t.nativeBar)unclip(t); t.topHAt = 0; log("own bar native", t.type, t.nativeBar ? "shown" : "hidden");
                 layout(); push(); navSoon(300); return true;
             case "go":
                 {

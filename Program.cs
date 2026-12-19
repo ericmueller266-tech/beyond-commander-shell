@@ -5,6 +5,8 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if(args is ["--after-update-exit",var parentId,var version] && int.TryParse(parentId,out int parent) && int.TryParse(version,out int build))
+            return Core.AfterUpdateExit(parent,build);
         if (args is ["--extract-speech", var component])
             return SpeechArchive.Extract(Environment.CurrentDirectory, component);
         // 守护小进程（同一个 exe 带 --guard 启动）：只跑全局钩子、守着浏览器窗口，不开界面，见 Guard.cs
@@ -19,7 +21,11 @@ internal static class Program
         }
         // Signal 网页桥（原 node.exe src/server.js，见 src/SignalBridge/BridgeHost.cs）：每个账号一个独立进程
         if (args.Length > 0 && args[0] == "--signal-bridge")
+        {
+            SignalBridge.BridgeLibraries.AttachChoices=Core.AttachSignalChoices;
+            SignalBridge.BridgeTranslation.KeyTransport=AiKeys.ProxyFor;
             return SignalBridge.BridgeHost.Run(args);
+        }
 
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();

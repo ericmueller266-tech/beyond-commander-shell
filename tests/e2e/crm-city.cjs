@@ -11,6 +11,10 @@ const json = (url, v, type = 'application/json') => ({ status: 200, statusText: 
   hooks.fetch = async d => {
     const u = d.url; asked.push(new URL(u).host + (d.headers?.['user-agent'] ? ' UA' : ''));
     if (u.includes('geocoding-api') && u.includes('language=zh')) return json(u, { results: [{ name: '休斯敦', admin1: '得克萨斯州', country: '美国', country_code: 'US', latitude: 29.76, longitude: -95.36, timezone: 'America/Chicago' }] });
+    if(u.includes('translate.googleapis.com')){
+      assert.equal(new URL(u).searchParams.get('q'),'Houston opens new port terminal');
+      return json(u,[[['休斯敦新港口码头启用']]]);
+    }
     if (u.includes('news.google.com')) newsQuery = new URL(u).searchParams.get('q');
     if (u.includes('geocoding-api')) return json(u, { results: [{ name: 'Houston', admin1: 'Texas', country: 'United States', country_code: 'US', latitude: 29.76, longitude: -95.36, timezone: 'America/Chicago' }] });
     if (u.includes('api.open-meteo.com')) return json(u, { current: { temperature_2m: 31, weather_code: 2 }, daily: { time: ['2026-12-08', '2026-12-09', '2026-12-10'], weather_code: [2, 95, 3], temperature_2m_max: [32, 33, 30], temperature_2m_min: [22, 23, 21], precipitation_sum: [0, 60, 0], snowfall_sum: [0, 0, 0], wind_gusts_10m_max: [20, 30, 20] } });
@@ -39,11 +43,15 @@ const json = (url, v, type = 'application/json') => ({ status: 200, statusText: 
   assert.equal(newsQuery, '"Houston" Texas when:7d', 'news searched with English names');
   assert.match(text, /Flash Flood Warning/, 'US official alert');
   assert.match(text, /4\.6 级/, 'earthquake');
-  assert.match(text, /Houston opens new port terminal — Houston Chronicle/, 'news headline');
+  assert.match(text,/休斯敦新港口码头启用 — Houston Chronicle/,'Chinese headline and source');
+  assert.match(await box.locator('a[href*="news.google.com"]').getAttribute('title'),/Houston opens new port terminal/);
+  await box.getByText('查看实时实景').click();
+  await box.getByText('没有当前位置公开摄像头，是否查看最近位置的摄像头？').waitFor();
+  assert.equal(new URL(await box.locator('a[href*="skylinewebcams"]').getAttribute('href')).origin,'https://www.skylinewebcams.com');
   assert.match(await page.locator('#wa-crm-body [data-local-time]').textContent(), /当地时间/, 'timezone filled from the city');
   assert.equal(await page.locator('#wa-crm-body select').first().inputValue(), 'America/Chicago');
   assert.ok(asked.includes('api.weather.gov UA'), 'NWS gets a User-Agent');
-  assert.deepEqual([...new Set(asked.map(a => a.replace(' UA', '')))].filter(h => !h.startsWith('127.0.0.1')).sort(), ['api.open-meteo.com', 'api.weather.gov', 'earthquake.usgs.gov', 'geocoding-api.open-meteo.com', 'news.google.com']);
+  assert.deepEqual([...new Set(asked.map(a => a.replace(' UA', '')))].filter(h => !h.startsWith('127.0.0.1')).sort(), ['api.open-meteo.com', 'api.weather.gov', 'earthquake.usgs.gov', 'geocoding-api.open-meteo.com', 'news.google.com', 'translate.googleapis.com']);
   await page.waitForTimeout(1500);
   assert.equal(store[CRM]['msgr:42'].timezone, 'America/Chicago', 'timezone saved');
   assert.deepEqual(errors, []);

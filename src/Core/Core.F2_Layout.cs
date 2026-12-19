@@ -377,7 +377,11 @@ internal static partial class Core
         if (isFullscreen(t.hwnd, rc)) return;   // 网页全屏铺满显示器：不拉回
         if (refreshTopH(t)) { placeTab(t, r); return; }   // R42：网页内容区的位置变了：重新摆
         var want = embedFrame(t, r);
-        if (Math.Abs(x - want.x) > 2 || Math.Abs(y - want.y) > 2 || w < want.w - 2 || h < want.h - 2) { placeTab(t, r); return; }
+        if (Math.Abs(x - want.x) > 1 || Math.Abs(y - want.y) > 1 || w < want.w - 1 || h < want.h - 1) { placeTab(t, r); return; }
+        if(isBrowserTab(t)&&clipWanted(t)&&(w> want.w||h> want.h)){
+            // Chromium enforces a minimum size. Clip to the requested viewport instead of fighting it.
+            topClip(t,want.w,want.h,topInset(t));return;
+        }
         // R19：左边框剪掉了没有（浏览器偶尔会自己把窗口区域重置掉）：没剪就当场补上
         if (t.type == SdType || (t.inL != 0 || t.inR != 0 || t.inB != 0 || topInset(t) != 0) && clipWanted(t)) clip(t, rc);
         t.settled = true;

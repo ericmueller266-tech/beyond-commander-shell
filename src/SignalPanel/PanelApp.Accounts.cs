@@ -212,7 +212,8 @@ internal sealed partial class PanelApp
             try { path = proc.MainModule?.FileName ?? ""; } catch { path = W.ProcessImage((uint)proc.Id); }
             if (owners[0].Exe == "" || !string.Equals(path, owners[0].Exe, StringComparison.OrdinalIgnoreCase) || !string.Equals(proc.ProcessName, "Signal", StringComparison.OrdinalIgnoreCase))
                 throw new PanelStoreException(hint);
-            if (!proc.CloseMainWindow() || !proc.WaitForExit(5000)) throw new PanelStoreException(hint);
+            if(!proc.CloseMainWindow())throw new PanelStoreException(hint);
+            if(!proc.WaitForExit(12000))throw new PanelStoreException(hint);
         }
     }
 
@@ -224,6 +225,13 @@ internal sealed partial class PanelApp
         var match = full == null ? null : FindExternalProfiles().OfType<JsonObject>().FirstOrDefault(p => string.Equals(S(p["dataDir"]), full, StringComparison.OrdinalIgnoreCase));
         if (match == null) throw new PanelStoreException("没有找到这个 Signal 资料文件夹，或它已经在账号列表里了。请刷新后重试。");
         string matchDir = S(match["dataDir"]);
+        if(PsBool(match["running"])){
+            var owners=ExternalOwners(matchDir);
+            if(owners.Count==1&&SignalProcessMatch.IsAccountProcess("Signal.exe",owners[0].CommandLine,matchDir)&&
+                string.Equals(owners[0].Exe,SignalLocator.Find(Places),StringComparison.OrdinalIgnoreCase)&&
+                SignalProcessMatch.HasDebugPort(owners[0].CommandLine)&&SignalDebugPort.Read(matchDir,(int)owners[0].Pid)>0)
+                return NewAccount(existingDir:matchDir);
+        }
         if (PsBool(match["running"]))
         {
             if (body["close"] is not JsonValue cv || !cv.TryGetValue(out bool close) || !close) throw new PanelStoreException("这个 Signal 正开着，需要先关掉一次再由指挥舱打开。");
@@ -275,9 +283,14 @@ internal sealed partial class PanelApp
         var live = SignalProcessMatch.MainProcessesFor(S(account["dataDir"]));
         if (live.Count > 0)
         {
-            if (live.Count != 1 || !string.Equals(live[0].Exe, signal, StringComparison.OrdinalIgnoreCase) || !SignalProcessMatch.HasDebugPort(live[0].CommandLine))
+            if(live.Count==1&&string.Equals(live[0].Exe,signal,StringComparison.OrdinalIgnoreCase)&&
+                !SignalProcessMatch.HasDebugPort(live[0].CommandLine)&&PsBool(request["restartOwned"])){
+                StopExternalSignal(S(account["dataDir"]));
+                live=SignalProcessMatch.MainProcessesFor(S(account["dataDir"]));
+            }
+            if (live.Count>0&&(live.Count != 1 || !string.Equals(live[0].Exe, signal, StringComparison.OrdinalIgnoreCase) || !SignalProcessMatch.HasDebugPort(live[0].CommandLine)))
                 throw new PanelStoreException("此账号已有不同的 Signal 实例在运行（可能是从别处打开的），请从托盘退出对应实例后重试。");
-            return new JsonObject { ["pending"] = false };
+            if(live.Count==1)return new JsonObject { ["pending"] = false };
         }
         int pid = AccountRunner.StartOfficialClient(account, signal);
         Store.UpdateRuntime(S(account["name"]), new JsonObject { ["name"] = account["name"]?.DeepClone(), ["signalPid"] = pid, ["bridgePid"] = 0 });

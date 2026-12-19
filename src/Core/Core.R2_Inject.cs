@@ -424,7 +424,7 @@ internal static partial class Core
     };
     // 全局翻译设置：界面传来的选择 → 要写进翻译设置的值（顶层），以及每个聊天单独存的那几项（perChat）。
     // 只认白名单里的字段和取值；空字符串 = 这一项不统一。
-    static readonly HashSet<string> GT_LANGS = new(StringComparer.Ordinal) { "en", "zh-CN", "ja", "ko", "yue", "es", "fr", "de", "pt", "ru", "it", "nl", "pl", "tr", "ar", "id", "vi", "th", "ms", "hi", "tl" };
+    static readonly HashSet<string> GT_LANGS = new(StringComparer.Ordinal) { "en", "zh-CN", "ja", "ko", "yue", "es", "fr", "de", "pt", "ru", "it", "nl", "pl", "tr", "ar", "id", "vi", "th", "ms", "hi", "tl", "da","sv","fi","el","ga","cs","sk","hu","ro","bg","hr","sl","et","lv","lt","mt","uk","be","no","se","is","sr","bs","cnr","mk","sq","lb","rm","ca","la","cy","eu","gl","gd","fo","hy","ka","az","kk" };
     static Dictionary<string, JsonNode> globalTranslationValues(JsonObject o, out Dictionary<string, JsonNode> perChat, bool restore = false)
     {
         var top = new Dictionary<string, JsonNode>();
@@ -532,7 +532,7 @@ internal static partial class Core
     }
 
     // ---------------------------------------------------------------- 补丁体检：聊天网页都注入好了、中文发送保护在
-    static readonly Regex CHAT_URL = new(@"^https://(?:web\.whatsapp\.com/|www\.messenger\.com/|www\.facebook\.com/messages/|(?:www\.)?instagram\.com/direct/|voice\.google\.com/|www\.textnow\.com/messaging|web\.snapchat\.com/|www\.snapchat\.com/web|(?:www\.)?pof\.com/)", RegexOptions.IgnoreCase);
+    static readonly Regex CHAT_URL = new(@"^https://(?:web\.whatsapp\.com/|www\.messenger\.com/|www\.facebook\.com/messages/|(?:www\.)?instagram\.com/direct/|voice\.google\.com/|www\.textnow\.com/messaging|web\.snapchat\.com/|www\.snapchat\.com/web|(?:www\.)?pof\.com/|(?:(?:www|euw4)\.)?badoo\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?messages/)", RegexOptions.IgnoreCase);
     const string GUARD_PING_JS = "!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true}))";
     static readonly Dictionary<string, long> injectRepairs = new();
 
@@ -665,6 +665,7 @@ internal static partial class Core
             foreach (var (k, val) in contentHeaders) req.Content.Headers.TryAddWithoutValidation(k, val);
         }
         bool follow = (J.Str(J.Get(d, "redirect")) ?? "follow") == "follow";
+        if(!loopback&&req.Headers.UserAgent.Count==0)req.Headers.UserAgent.ParseAdd("BeyondCommander/67");
         using var proxyClient = AiKeys.ProxyFor(req);
         var client = proxyClient ?? (loopback ? patchHttpLocal : follow ? patchHttpNet : patchHttpNetNoRedirect);
         // 走系统代理的请求：查代理设置可能卡几秒，放到后台线程

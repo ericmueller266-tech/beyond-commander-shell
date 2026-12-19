@@ -106,9 +106,9 @@ internal sealed class BridgeLocalInfo(HttpClient client=null, TimeProvider time=
         var wx=Json(forecast+"&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_gusts_10m_max&forecast_days=3");
         var quake=Json("https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&"+coords+"&maxradiuskm=300&minmagnitude=4&orderby=time&limit=5&starttime="+since);
         var alert=us ? Json(FormattableString.Invariant($"https://api.weather.gov/alerts/active?point={lat:F4},{lon:F4}")) : Task.FromResult<JsonNode>(null);
-        var rss=Fetch("https://news.google.com/rss/search?q="+Uri.EscapeDataString(search)+"&hl=en-US&gl=US&ceid=US:en");
+        var rss=Fetch("https://news.google.com/rss/search?q="+Uri.EscapeDataString(search)+"&hl=zh-CN&gl=US&ceid=US:zh-Hans");
         await Task.WhenAll(wx,quake,alert,rss);
-        var value=new JsonObject { ["place"]=place, ["tz"]=(string)g["timezone"] ?? "", ["us"]=us };
+        var value=new JsonObject { ["lat"]=lat,["lon"]=lon,["place"]=place, ["tz"]=(string)g["timezone"] ?? "", ["us"]=us };
         if (wx.Result?["current"] is JsonObject now) value["weather"]=new JsonObject {
             ["temp"]=now["temperature_2m"]?.DeepClone(), ["desc"]=Describe(now["weather_code"]) };
         if (wx.Result?["daily"] is JsonObject days && days["time"] is JsonArray dates) Daily(value,days,dates.Count);
@@ -136,7 +136,21 @@ internal sealed class BridgeLocalInfo(HttpClient client=null, TimeProvider time=
             }
             value["quakes"]=list;
         }
-        if (!string.IsNullOrEmpty(rss.Result)) value["news"]=News(rss.Result);
+        if (!string.IsNullOrEmpty(rss.Result)){
+            var news=News(rss.Result);
+            value["news"]=news;
+            bool Han(string title)=>System.Text.RegularExpressions.Regex.IsMatch(title,"[一-龥]");
+            var foreign=news.OfType<JsonObject>().Where(x=>!Han((string)x["title"])&&((string)x["title"]).Count(char.IsLetter)>=3).ToArray();
+            if(foreign.Length>0){
+                var titles=string.Join("\n",foreign.Select(x=>new string(((string)x["title"]).ReplaceLineEndings(" ").Take(160).ToArray())));
+                var output=await Json("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q="+Uri.EscapeDataString(titles));
+                if(output is JsonArray a&&a.FirstOrDefault() is JsonArray parts){
+                    var lines=string.Concat(parts.OfType<JsonArray>().Select(x=>x.FirstOrDefault()?.ToString())).Trim().Split('\n');
+                    if(lines.Length==foreign.Length)for(int i=0;i<lines.Length;i++)
+                        if(Han(lines[i]))foreign[i]["zh"]=lines[i];
+                }
+            }
+        }
         return value;
     }
 

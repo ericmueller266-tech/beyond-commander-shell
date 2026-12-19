@@ -96,6 +96,11 @@ try {
     WriteFixture(row);
     var blank=JsonNode.Parse("""{"profiles":{"deepseek":{"key":"","name":"","model":""}}}""")!;
     var snap=(JsonNode)Call("Overlay",blank);
+    var rotated=row.DeepClone();rotated["key"]="test-only-rotated";
+    WriteFixture(rotated);
+    var refreshed=(JsonNode)Call("Overlay",snap);
+    if(refreshed["profiles"]!["deepseek"]!["key"]!.ToString()!="test-only-rotated"||refreshed.ToJsonString().Contains("test-only-a"))
+        throw new Exception("Live key replacement used stale overlay");
     row["model"]="v2";WriteFixture(row);
     var local=(JsonNode)Call("Strip",snap,blank);
     if(((JsonNode)Call("Overlay",local))["profiles"]!["deepseek"]!["model"]!.ToString()!="v2")throw new Exception("Stale shared model");

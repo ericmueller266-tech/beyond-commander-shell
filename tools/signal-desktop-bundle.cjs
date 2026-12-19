@@ -53,7 +53,7 @@ module.exports=(dir,bundle)=>{
            ((e.type==='beforeinput'&&/^(insertText|insertCompositionText|insertFromPaste|delete)/.test(e.inputType))||e.type==='paste'))return;`);
  swap('function editors() {','function editors() { return [...document.querySelectorAll(globalThis.__sdGate.field)].filter(visible);');
  swap('function stamp(el) {',`function stamp(el) {
-   if(el)return JSON.stringify(['signalDesktop',globalThis.__sdGate.thread(),globalThis.__sdGate.label()]);`);
+   if(el)return JSON.stringify(['signalDesktop',globalThis.__sdGate.thread()]);`);
  swap("const webChatKey=()=>editor?", "const webChatKey=()=>editor&&globalThis.__sdGate.thread()?");
  swap('function getSenderLabel(el) {',`function getSenderLabel(el) {if(el.closest('.module-message__text--outgoing,.module-message--outgoing'))return '我';if(el.closest('.module-message__text--incoming,.module-message--incoming'))return '对方';`);
  swap('function isMessageText(el, keep = false) {',`function isMessageText(el, keep = false) {
@@ -81,6 +81,21 @@ module.exports=(dir,bundle)=>{
  swap("if (e.key !== 'Enter' || own(e.target) || waContactControl(e.target)) return;", "if(globalThis.__sdGate.approved(e))return; if (e.key !== 'Enter' || own(e.target) || waContactControl(e.target)) return;");
  swap("const route = composerAdapter.route(node);", "if(globalThis.__sdGate.approved(e))return; const route = composerAdapter.route(node);");
  swap('function boot() {',`function boot() {
+   const sends=new WeakMap();
+   setInterval(()=>{
+     if(document.hidden)return;
+     const thread=globalThis.__sdGate.thread();
+     if(!thread)return;
+     for(const node of document.querySelectorAll('.module-message--outgoing .module-message__metadata__status-icon--sending')){
+       const state=sends.get(node),now=Date.now();
+       if(!state||state.thread!==thread||now-state.last>15000){sends.set(node,{thread,start:now,last:now});continue;}
+       state.last=now;
+       if(!state.warned&&now-state.start>=45000){
+         state.warned=true;
+         notify(navigator.onLine?'Signal 仍在发送。请检查网络、手机端消息和已关联设备，避免重复发送。':'网络已断开，请恢复连接后核对发送状态，避免重复发送。');
+       }
+     }
+   },5000);
    let wasChat,queued=false;
    const checkChat=()=>{
      queued=false;
