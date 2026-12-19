@@ -36,6 +36,26 @@ static partial class BridgeDiffTests
             Check((await task ?? "ready") == expected, "SOCKS5 " + expected);
         }
 
+        foreach (var (status,raw,expected) in new[] {
+            (401, """{"error":{"code":"invalid_api_key","message":"secret"}}""", "invalid_api_key"),
+            (403, """{"error":{"code":"secret","type":"missing_scope"}}""", "missing_scope"),
+            (403, """{"error":{"code":"insufficient_permissions"}}""", "insufficient_permissions"),
+            (401, """{"error":{"type":"account_deactivated"}}""", "account_deactivated"),
+            (401, "secret{", ""), (403, """{"error":{"code":"invalid_api_key secret","type":"sk-secret"}}""", ""),
+            (401, """{"error":{"code":["secret"],"type":12}}""", ""),
+            (403, "{\"error\":{\"code\":\"secret"+new string('x',140000)+"\"}}", "")
+        })
+        {
+            using var mockClient = new HttpClient(new TranslationMock { Calls=new(), Responses=new JsonArray(
+                new JsonObject { ["status"]=status, ["raw"]=raw }) });
+            var request = new JsonObject { ["provider"]=status==401?"openai":"deepl", ["model"]="gpt-4o", ["key"]="secret", ["text"]="hello", ["to"]="en" };
+            using var stream = new MemoryStream(Encoding.UTF8.GetBytes(request.ToJsonString()));
+            var result = (await new BridgeTranslation(mockClient).Post(stream,default)).Body;
+            var reason = result["error"]?.ToString() ?? "";
+            Check(reason.Contains(status.ToString()) && reason.Contains(expected) && reason.Length<100 &&
+                !result.ToJsonString().Contains("secret"), "safe authentication failure "+status+" "+expected);
+        }
+
         string root = Directory.CreateTempSubdirectory("bc-cache-").FullName;
         try
         {

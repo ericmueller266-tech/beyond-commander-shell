@@ -31,6 +31,10 @@ module.exports = function translationDialogue(patch) {
         if(id&&!WA)return JSON.stringify([location.origin,'thread',id]);
         return JSON.stringify([location.href, clean(title)]);`],
     ["if(changes[cacheEpochKey]){", "if(changes['commander:keys'])void reloadCommanderKeys();\n        if(changes[cacheEpochKey]){"],
+    ["await flushPendingProfiles(cfg,sharedLibrary);",`for(const id of commanderIds(cfg.savedKeys)){
+        if(cfg.workbench.pendingShared?.[id])dropPendingWebShared(id);
+    }
+    await flushPendingProfiles(cfg,sharedLibrary);`],
     ["const result=applyLibraryState(cfg,sharedLibrary.state);",`const result=mergeCommanderProfiles(cfg,sharedLibrary.state);`],
     ["function refreshWebSessionControls(){",`let commanderRevision=0;
     const commanderIds=rows=>(rows||[]).filter(r=>r?.id?.startsWith('commander-')).map(r=>r.provider);
@@ -39,7 +43,7 @@ module.exports = function translationDialogue(patch) {
         // The host already resolved local overrides and the selected homepage key.
         // Do not let an older Signal snapshot replace it or turn its lane off.
         if(!managedProviders.size)return applyLibraryState(current,library);
-        const keep=id=>!managedProviders.has(id)||current.workbench.pendingShared?.[id];
+        const keep=id=>!managedProviders.has(id);
         const workbench={...current.workbench,sharedIds:current.workbench.sharedIds.filter(keep)};
         return applyLibraryState({...current,workbench},{...library,items:library.items.filter(row=>keep(row.id))});
     }

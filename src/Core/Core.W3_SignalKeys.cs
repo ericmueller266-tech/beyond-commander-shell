@@ -4,8 +4,7 @@ using System.Text.Json.Nodes;
 
 namespace BeyondShell;
 
-// 首页「AI 密钥」也给 Signal 网页端用：写进 Signal 面板的“统一通道库”（Signal 网页里点“刷新统一库”就能用上）。
-// 只动指挥舱自己放进去的条目：库里某个服务原来就有客户自己填的密钥，不覆盖；删掉统一密钥时，只删指挥舱放进去、没被改过的那条。
+// Home keys supersede local profiles. Only remove unchanged profiles previously synced by us.
 // 记录放进去的是哪些（只存密钥的指纹，不存密钥）：<程序目录>\ai-keys-signal.json
 internal static partial class Core
 {
@@ -36,6 +35,14 @@ internal static partial class Core
     internal static void AttachSignalChoices(JsonObject library)
     {
         try{
+            // A legacy pending edit must not overwrite a successfully synced home key.
+            var managed = AiKeys.TranslationKeys().DistinctBy(AiKeys.ProfileId)
+                .Where(k => J.S(k,"proxyHost")=="").ToDictionary(AiKeys.ProfileId);
+            var synced = new JsonArray();
+            foreach (var row in J.Items(library["items"]))
+                if (managed.TryGetValue(J.S(row,"id"), out var home) && J.S(row["profile"],"key")==J.S(home,"key"))
+                    synced.Add(J.S(row,"id"));
+            library["commanderProfiles"] = synced;
             if(!File.Exists(Paths.CONFIG_PATH)||J.Parse(File.ReadAllText(Paths.CONFIG_PATH))?["signalTranslationApply"] is not JsonObject choices)return;
             var fields=new JsonObject();
             foreach(var name in new[]{"draft","bubble","reverse","lang","tone","translationContext"}){
@@ -44,10 +51,8 @@ internal static partial class Core
                 if(name is "draft" or "bubble" or "reverse"){
                     if(selected=="edge")selected="local";
                     else if(selected is not ("google" or "hymt")){
-                        var key=AiKeys.All().FirstOrDefault(k=>J.S(k,"id")==J.S(item,"source"));
-                        var profile=J.Items(library["items"]).FirstOrDefault(x=>J.S(x,"id")==selected)?["profile"];
-                        if(key==null||AiKeys.ProfileId(key)!=selected||J.S(key,"key")==""||J.S(profile,"key")!=J.S(key,"key")||
-                            J.S(key,"proxyHost")!="")continue;
+                        managed.TryGetValue(selected, out var key);
+                        if(key==null||J.S(key,"id")!=J.S(item,"source")||!synced.Any(id=>J.Str(id)==selected))continue;
                     }
                 }
                 fields[name]=new JsonObject{["revision"]=J.S(item,"revision"),["value"]=name=="translationContext"?item["value"].DeepClone():JsonValue.Create(selected)};
@@ -55,6 +60,31 @@ internal static partial class Core
             library["commanderChoices"]=fields;
         }catch{ /* A missing/incomplete host configuration must not break local profiles. */ }
     }
+    static (JsonArray Changes, JsonObject Fingerprints) SignalKeyPlan(JsonNode lib, JsonObject mine, List<JsonObject> globals)
+    {
+        var items = J.Items(J.Get(lib, "items")).ToDictionary(x => J.S(x, "id"), x => x);
+        var want = new Dictionary<string, JsonObject>();
+        // Keep proxy-bound profiles out of the shared library. Older standalone bridges
+        // cannot apply per-key routes. Locally configured keys resolve their own transport.
+        foreach (var g in globals.DistinctBy(AiKeys.ProfileId))
+            if (J.S(g,"proxyHost")=="") want[AiKeys.ProfileId(g)] = AiKeys.LibraryProfile(g);
+        var changes = new JsonArray(); var next = new JsonObject();
+        foreach (var (id, profile) in want)
+        {
+            items.TryGetValue(id, out var cur);
+            next[id] = keyPrint(J.S(profile, "key"));
+            if (cur != null && J.Stringify(J.Get(cur, "profile")) == J.Stringify(profile)) continue;
+            changes.Add(new JsonObject { ["id"] = id, ["baseRevision"] = cur == null ? 0 : (long)J.Num(J.Get(cur, "revision")), ["profile"] = profile });
+        }
+        foreach (var (id, print) in mine)
+        {
+            if (want.ContainsKey(id) || !items.TryGetValue(id, out var cur)) continue;
+            if (J.S(J.Get(cur, "profile"), "key") is var k && k != "" && keyPrint(k) == J.Str(print))
+                changes.Add(new JsonObject { ["id"] = id, ["baseRevision"] = (long)J.Num(J.Get(cur, "revision")), ["profile"] = null });
+        }
+        return (changes, next);
+    }
+
     static long retrySignalKeysAt;
     static async Task syncSignalKeys(string why)
     {
@@ -67,29 +97,7 @@ internal static partial class Core
             if (mine.Count > 0 && !File.Exists(Path.Combine(ROOT, "ai-keys.json"))) return;
             var globals = AiKeys.TranslationKeys();
             var lib = await signalLibrary(new { op = "read" });
-            var items = J.Items(J.Get(lib, "items")).ToDictionary(x => J.S(x, "id"), x => x);
-            var want = new Dictionary<string, JsonObject>();
-            // Keep proxy-bound profiles out of the shared library. Older standalone bridges
-            // cannot apply per-key routes. Locally configured keys resolve their own transport.
-            foreach (var g in globals.DistinctBy(AiKeys.ProfileId))
-                if (J.S(g,"proxyHost")=="") want[AiKeys.ProfileId(g)] = AiKeys.LibraryProfile(g);
-            var changes = new JsonArray(); var next = new JsonObject();
-            foreach (var (id, profile) in want)
-            {
-                items.TryGetValue(id, out var cur);
-                string curKey = J.S(J.Get(cur, "profile"), "key");
-                bool ours = cur == null || curKey == "" || J.S(mine, id) == keyPrint(curKey);
-                if (!ours) continue;   // 客户在 Signal 里自己填的，不动
-                next[id] = keyPrint(J.S(profile, "key"));
-                if (cur != null && J.Stringify(J.Get(cur, "profile")) == J.Stringify(profile)) continue;
-                changes.Add(new JsonObject { ["id"] = id, ["baseRevision"] = cur == null ? 0 : (long)J.Num(J.Get(cur, "revision")), ["profile"] = profile });
-            }
-            foreach (var (id, print) in mine)
-            {
-                if (want.ContainsKey(id) || !items.TryGetValue(id, out var cur)) continue;
-                if (J.S(J.Get(cur, "profile"), "key") is var k && k != "" && keyPrint(k) == J.Str(print))
-                    changes.Add(new JsonObject { ["id"] = id, ["baseRevision"] = (long)J.Num(J.Get(cur, "revision")), ["profile"] = null });
-            }
+            var (changes,next) = SignalKeyPlan(lib, mine, globals);
             if (changes.Count > 0) await signalLibrary(new JsonObject { ["op"] = "mutate", ["changes"] = changes });
             if (!File.Exists(signalKeysRecord) || !JsonNode.DeepEquals(mine,next))
                 DurableFile.Write(signalKeysRecord, Encoding.UTF8.GetBytes(next.ToJsonString()));

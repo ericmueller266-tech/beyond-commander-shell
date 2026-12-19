@@ -284,8 +284,6 @@ internal static class AiKeys
         string x = Convert.ToHexString(h).ToLowerInvariant();
         return $"custom:{x[..8]}-{x[8..12]}-{x[12..16]}-{x[16..20]}-{x[20..32]}";
     }
-    static bool IsCommanderProfile(string profileId, List<JsonObject> globals) =>
-        CustomId.IsMatch(profileId) && globals.Any(r => ProfileId(r) == profileId);
 
     // 读：把统一密钥叠加到环境自己的翻译设置上（不改存着的那份）
     // Signal 网页端的“统一通道库”里放的样子（name 最多 60 字）
@@ -306,7 +304,7 @@ internal static class AiKeys
     // while keeping the original order for all other saved keys.
     internal static List<JsonObject> TranslationKeys()
     {
-        var keys = All();
+        var keys = All().Where(k => !string.IsNullOrWhiteSpace(J.S(k,"key"))).ToList();
         if (Core.config?.extra?["globalChannel"] is not JsonObject remembered) return keys;
         var preferred = new HashSet<string>(new[]{"draft","bubble","reverse"}.Select(l => J.S(remembered,l)));
         return keys.OrderByDescending(g => preferred.Contains(J.S(g,"id"))).ToList();
@@ -323,6 +321,7 @@ internal static class AiKeys
         var saved = J.Get(o, "savedKeys") as JsonArray ?? new JsonArray();
         var keep = saved.Where(r => !J.S(r, "id").StartsWith(IdPrefix, StringComparison.Ordinal)).Select(r => r.DeepClone()).ToList();
         var profiles = J.Get(o, "profiles") as JsonObject ?? new JsonObject();
+        var applied = new HashSet<string>();
         foreach (var g in globals)
         {
             string pid = ProfileId(g);
@@ -331,14 +330,8 @@ internal static class AiKeys
                 ["id"] = J.S(g, "id"), ["provider"] = pid, ["name"] = J.S(LibraryProfile(g), "name"), ["key"] = J.S(g, "key"), ["model"] = J.S(g, "model"),
                 ["apiFormat"] = J.S(g, "apiFormat"), ["baseUrl"] = J.S(g, "baseUrl"), ["addressMode"] = "auto", ["authMode"] = "auto",
             });
-            var p = J.Get(profiles, pid) as JsonObject;
-            if (J.S(g, "provider") == "custom")
-            {
-                if (p == null) profiles[pid] = LibraryProfile(g);
-                else if (p is JsonObject local) local["name"] = J.S(g, "name");
-            }
-            else if (p == null) profiles[pid] = LibraryProfile(g);
-            else if (J.S(p, "key") == "") { p["key"] = J.S(g, "key"); if(J.S(p,"name")=="")p["name"]=J.S(LibraryProfile(g),"name"); if (J.S(p, "model") == "" && J.S(g, "model") != "") p["model"] = J.S(g, "model"); }
+            // TranslationKeys orders the selected record first. Keep all saved options.
+            if (applied.Add(pid)) profiles[pid] = LibraryProfile(g);
         }
         o["savedKeys"] = new JsonArray(keep.ToArray());
         o["profiles"] = profiles;
@@ -371,23 +364,10 @@ internal static class AiKeys
         {
             foreach (var (pid, p) in profiles.ToList())
             {
-                if (IsCommanderProfile(pid, globals))
-                {   // 统一密钥的自定义通道：环境里原来没有、用户也没改过地址和密钥，就不存
-                    if (J.Get(before,pid)==null && globals.Any(g=>ProfileId(g)==pid &&
-                        J.S(p,"key")==J.S(g,"key") && J.S(p,"baseUrl")==J.S(g,"baseUrl"))) profiles.Remove(pid);
-                    continue;
-                }
-                // 环境里这个服务原来没填密钥、现在的密钥就是统一的那个：是叠加进去的，不存
-                if (p is JsonObject po && J.S(po, "key") != "" && J.S(J.Get(before, pid), "key") == "" &&
-                    globals.Any(g => ProfileId(g) == pid && J.S(g, "key") == J.S(po, "key")))
-                {
-                    var shared=globals.Last(g=>ProfileId(g)==pid&&J.S(g,"key")==J.S(po,"key"));
-                    if(J.Get(before,pid)==null && JsonNode.DeepEquals(po,LibraryProfile(shared))) { profiles.Remove(pid); continue; }
-                    if(J.S(J.Get(before,pid),"name")=="" && J.S(po,"name")==J.S(LibraryProfile(shared),"name"))po.Remove("name");
-                    if(J.S(J.Get(before,pid),"model")=="" && J.S(po,"model")==J.S(shared,"model"))po.Remove("model");
-                    po["key"] = "";
-                    if (J.Get(before, pid) == null && po.Count <= 2) profiles.Remove(pid);
-                }
+                // Restore the independent profile even after rotation or a late save.
+                if (J.S(p,"key") == "" || !globals.Any(g => ProfileId(g) == pid && J.S(g,"key") == J.S(p,"key"))) continue;
+                if (before?[pid] is JsonObject original) profiles[pid] = original.DeepClone();
+                else profiles.Remove(pid);
             }
         }
         return o;

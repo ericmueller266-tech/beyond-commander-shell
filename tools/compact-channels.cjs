@@ -124,6 +124,18 @@ module.exports.signal=function signal(dir){
     const result=src.replace('const next={...workbench,defaultsByScope:{...workbench.defaultsByScope,[scope]:normalizeChatPreferences(prefs)},chats:', 'const next={...workbench,chats:');
     if(result!==src)fs.writeFileSync(workbench,result);
 };
+function channelSummary(cfg){
+    return [['draft','草稿'],['bubble','气泡'],['reverse','回译']].map(([lane,label])=>{
+        const profile=cfg.profiles?.[cfg[lane]];
+        if(!profile||cfg[lane]==='off')return '';
+        const key=String(profile.key||'').trim();
+        const model=String(profile.model||'').trim();
+        const mask=key?'••••'+(key.length>4?' '+key.slice(-4):''):'';
+        const detail=[key&&model.includes(key)?'':model,mask].filter(Boolean).join(' · ');
+        return detail?label+'：'+detail:'';
+    }).filter(Boolean).join('　');
+}
+module.exports.channelSummary=channelSummary;
 function preferences(source,signal){
     const begin=source.indexOf("function openSettings(initial)");
     const first=source.indexOf("保存一次，下次直接选择。",begin);
@@ -134,6 +146,10 @@ function preferences(source,signal){
     const body=source.slice(last,end);
     const save=`
         ${signal?'el':'make'}('p','通道和密钥请在指挥舱首页「AI 密钥」管理。',settings);
+        ${channelSummary}
+        const summary=${signal?'el':'make'}('p','',settings);
+        settings.refreshChannelSummary=()=>{summary.textContent=channelSummary(cfg);summary.hidden=!summary.textContent;};
+        settings.refreshChannelSummary();
         async function saveCurrent(close=false){
             try{
                 const prompts=Object.fromEntries(Object.entries(promptFields).map(([lane,node])=>{
@@ -159,6 +175,7 @@ function preferences(source,signal){
        .replace("railButton('settings', 'API', 'key', () => openSettings(), '翻译服务商、密钥与提示词')",
           "railButton('settings', '偏好', 'adjust', () => openSettings(), '翻译偏好、提示词与缓存')")
        .replace("type: ['M4 7V5h16v2'", "adjust: ['M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10','M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0'], type: ['M4 7V5h16v2'")
+       .replace(signal?'function refreshSessionControls(){':'function syncBar() {',match=>match+'settings?.refreshChannelSummary?.();')
        .replace('settings?.refreshCommanderOptions?.(affected);','');
 }
 function removeLibrary(s){

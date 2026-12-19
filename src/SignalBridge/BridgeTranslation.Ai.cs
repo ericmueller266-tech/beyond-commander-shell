@@ -164,6 +164,7 @@ internal sealed partial class BridgeTranslation
                         useExtras=false;
                         continue;
                     }
+                    if (status is 401 or 403) throw await AuthFailure(res, ct);
                     if(status==429)throw await Limited(res,bucket,provider,ct);
                     if (status==402 && provider=="venice") throw new Failure("Venice AI 额度不足，请检查服务商余额");
                     throw new Failure($"翻译服务返回 {status}，请检查密钥、模型或额度",status==429 ? Retry(res) : null);

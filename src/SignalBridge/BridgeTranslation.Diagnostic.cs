@@ -166,6 +166,7 @@ internal sealed partial class BridgeTranslation
                 if (!response.IsSuccessStatusCode)
                 {
                     var (code, message) = DiagnosticError(status, wire, data);
+                    if (status is 401 or 403 && AuthCode(data) is { Length: > 0 } reason) message += $"（{reason}）";
                     return Result(code, message, status);
                 }
                 string preview = "";
