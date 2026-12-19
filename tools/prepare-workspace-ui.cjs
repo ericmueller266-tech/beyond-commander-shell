@@ -65,6 +65,9 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
    if(!s.includes(anchor))throw Error('Signal library refresh changed');
    return s.replace(anchor,fs.readFileSync(path.join(__dirname,'assets/signal-choices.js'),'utf8'));
  });
+ const vault = require('./translation-vault.cjs');
+ edit(signal+'workspace-tools.js',vault.patch);
+ edit(signal+'translation-cache.js',vault.scopedClear);
 } else if (mode === 'app') {
  const ui = path.join(directory, 'ui') + path.sep;
  const web = path.join(directory, 'patch/contentscript') + path.sep;

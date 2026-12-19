@@ -191,8 +191,9 @@ internal static class AiKeys
             proxyPool.Clear();
         }
     }
-    sealed class ProxyClient(ProxyRoute route) : System.Net.Http.HttpClient(route.Handler, disposeHandler:false)
+    sealed class ProxyClient(ProxyRoute route) : System.Net.Http.HttpClient(route.Handler, disposeHandler:false), SignalBridge.ISocksRoute
     {
+        System.Net.WebProxy SignalBridge.ISocksRoute.Proxy => (System.Net.WebProxy)route.Handler.Proxy;
         int released;
         protected override void Dispose(bool disposing)
         {

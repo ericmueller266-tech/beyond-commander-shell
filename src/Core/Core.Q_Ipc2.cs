@@ -200,13 +200,7 @@ internal static partial class Core
             toast(engines.ads ? "AdsPower 已连上（" + engines.adsBase + "）。" : "AdsPower 还没连上：请确认客户端已打开并登录，地址和端口与 ADS「API」页面里显示的一致。", engines.ads ? "ok" : "warn");
             return new { ok = engines.ads };
         }
-        h("setBadge", a =>
-        {
-            if (mainWin == null || mainWin.IsDestroyed) return null;
-            try { Taskbar.SetOverlay(hostHwnd, a.N0(1) != 0 && J.Truthy(a[0]) ? a.Str(0) : null, a.N0(1) != 0 ? $"{Js.Num(a.N0(1))} 条未读" : ""); }
-            catch (Exception e) { log("badge", e.Message); }
-            return null;
-        });
+        h("setBadge", _ => null); // Older UI builds still acknowledge unreadTotal. Native code owns the overlay.
         h("setRestore", a => { config.restoreOnStart = a.T(0); saveConfig(); push(); return null; });
         // 使用须知看过了：记下版本（以后内容大改时提高版本号，可以再给所有人弹一次）
         h("noticeSeen", a => { int v = (int)a.N0(0); if (v > config.noticeVersion) { config.noticeVersion = v; saveConfig(); } return null; });
@@ -251,25 +245,42 @@ internal static class Taskbar
     [ComImport, Guid("56FDF344-FD6D-11d0-958A-006097C9A090"), ClassInterface(ClassInterfaceType.None)] class TaskbarListCls { }
     [DllImport("user32.dll")] static extern bool DestroyIcon(nint h);
 
-    static ITaskbarList3 list;
-    static nint lastIcon;
+    internal static string Label(int count) => count <= 0 ? "" : count > 99 ? "99+" : count.ToString();
 
-    public static void SetOverlay(nint hwnd, string dataUrl, string description)
+    internal static Bitmap Badge(int count)
     {
-        if (list == null) { list = (ITaskbarList3)new TaskbarListCls(); list.HrInit(); }
+        var image = new Bitmap(64, 64);
+        using var g = Graphics.FromImage(image);
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        using var red = new SolidBrush(Color.FromArgb(222, 35, 57));
+        g.FillEllipse(red, 0, 0, 64, 64);
+        using var font = new Font("Segoe UI", count > 99 ? 29 : count > 9 ? 39 : 46, FontStyle.Bold, GraphicsUnit.Pixel);
+        using var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center,
+            FormatFlags = StringFormatFlags.NoWrap };
+        g.DrawString(Label(count), font, Brushes.White, new RectangleF(-4,-2,72,64), format);
+        return image;
+    }
+
+    internal static void SetOverlay(nint hwnd, int count)
+    {
+        // Explorer copies the icon. Never keep a COM proxy across Explorer restarts.
+        var list = (ITaskbarList3)new TaskbarListCls();
         nint icon = 0;
-        if (!string.IsNullOrEmpty(dataUrl))
+        try
         {
-            var m = Regex.Match(dataUrl, "^data:image/[a-z+]+;base64,(.+)$", RegexOptions.IgnoreCase);
-            if (m.Success)
+            list.HrInit();
+            if (count > 0)
             {
-                using var ms = new MemoryStream(Convert.FromBase64String(m.Groups[1].Value));
-                using var bmp = new Bitmap(ms);
-                icon = bmp.GetHicon();
+                using var image = Badge(count);
+                icon = image.GetHicon();
             }
+            list.SetOverlayIcon(hwnd, icon, count > 0 ? $"{count} 条未读" : "");
         }
-        list.SetOverlayIcon(hwnd, icon, description ?? "");
-        if (lastIcon != 0) DestroyIcon(lastIcon);
-        lastIcon = icon;
+        finally
+        {
+            if (icon != 0) DestroyIcon(icon);
+            Marshal.ReleaseComObject(list);
+        }
     }
 }

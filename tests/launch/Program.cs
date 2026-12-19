@@ -306,6 +306,15 @@ internal static partial class Core
         var asset=new JsonObject{["name"]="BeyondCommander-Setup.exe",["state"]="uploaded",["size"]=123,["browser_download_url"]=InstallerUrl(511)};
         var release=new JsonObject{["tag_name"]="build-511",["assets"]=new JsonArray(asset),["draft"]=false,["prerelease"]=false};
         if(PublishedBuild(release)!=511)throw new Exception("official installer not recognized");
+        if (Taskbar.Label(0)!="" || Taskbar.Label(1)!="1" || Taskbar.Label(99)!="99" || Taskbar.Label(100)!="99+")
+            throw new Exception("taskbar count");
+        foreach (int n in new[]{1,99,100})
+        {
+            using var artwork=Taskbar.Badge(n);
+            if (artwork.GetPixel(0,0).A!=0 || !Enumerable.Range(0,4096).Any(i=>artwork.GetPixel(i%64,i/64).G>220))
+                throw new Exception("taskbar artwork");
+        }
+        Console.WriteLine("PASS native unread overlay 0/1/99/99+");
         CheckReleaseTransfer(release).GetAwaiter().GetResult();
         foreach(var flag in new[]{"draft","prerelease"}){
             release[flag]=true;

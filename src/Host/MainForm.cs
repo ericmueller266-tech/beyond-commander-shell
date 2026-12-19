@@ -42,7 +42,26 @@ internal sealed class MainForm : Form
     internal string DisplayName { get; private set; } = "出海指挥舱";
     int titleUnread;
     internal void SetDisplayName(string name) { DisplayName = name; SetTitleUnread(titleUnread); }
-    internal void SetTitleUnread(int count) { titleUnread = count; Text = count > 0 ? $"({count}) {DisplayName}" : DisplayName; }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int RegisterWindowMessage(string name);
+    static readonly int TaskbarCreated = RegisterWindowMessage("TaskbarCreated");
+    static readonly int TaskbarButtonCreated = RegisterWindowMessage("TaskbarButtonCreated");
+
+    internal void SetTitleUnread(int count)
+    {
+        if (InvokeRequired) { BeginInvoke(() => SetTitleUnread(count)); return; }
+        Text = count > 0 ? $"({count}) {DisplayName}" : DisplayName;
+        if (titleUnread == count) return;
+        titleUnread = count;
+        RefreshOverlay();
+    }
+
+    void RefreshOverlay()
+    {
+        if (!IsHandleCreated || IsDisposed) return;
+        try { Taskbar.SetOverlay(Handle, titleUnread); }
+        catch (Exception e) { Log.Write("badge", e.GetType().Name); }
+    }
 
     internal void RefreshWindowIcon() => RefreshWindowIcon(
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeyondCommander", "Appearance"),
@@ -373,6 +392,8 @@ internal sealed class MainForm : Form
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg != 0 && (m.Msg == TaskbarCreated || m.Msg == TaskbarButtonCreated))
+            RefreshOverlay();
         switch (m.Msg)
         {
             case 0x0084: // WM_NCHITTEST: the custom caption leaves sizing to this window.

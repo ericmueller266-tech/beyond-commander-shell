@@ -22,6 +22,8 @@ if (args is ["--panel-ui", var panelHtml]) return AppTests.Run(panelHtml);
 int diffAt = Array.IndexOf(args, "--bridge-diff");
 if (diffAt >= 0) { int f = BridgeDiffTests.Run(args[diffAt + 1], diffAt + 2 < args.Length ? args[diffAt + 2] : "node"); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
 
+BridgeDiffTests.CheckPolish().GetAwaiter().GetResult();
+if (args is ["--only-polish"]) return 0;
 StabilityTests.Run();
 int fails = 0;
 void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }

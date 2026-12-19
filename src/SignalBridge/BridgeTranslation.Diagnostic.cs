@@ -6,8 +6,52 @@ using static BeyondShell.SignalBridge.JsCompat;
 
 namespace BeyondShell.SignalBridge;
 
+// Only an existing, locally configured key route may supply proxy coordinates.
+internal interface ISocksRoute { System.Net.WebProxy Proxy { get; } }
+
 internal sealed partial class BridgeTranslation
 {
+    internal static async Task<string> ProbeSocks(System.Net.WebProxy proxy, CancellationToken ct, int budgetMs = 4500)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(budgetMs);
+        var token = deadline.Token;
+        using var socket = new System.Net.Sockets.TcpClient();
+        try
+        {
+            await socket.ConnectAsync(proxy.Address.IdnHost, proxy.Address.Port, token);
+            using var stream = socket.GetStream();
+            var auth = proxy.Credentials as System.Net.NetworkCredential;
+            byte[] hello = auth == null ? [5,1,0] : [5,2,0,2];
+            await stream.WriteAsync(hello, token);
+            var reply = new byte[2];
+            await stream.ReadExactlyAsync(reply, token);
+            if (reply[0] != 5) return "protocol";
+            if (reply[1] == 0) return null;
+            if (reply[1] == 255 || (reply[1] == 2 && auth == null)) return "denied";
+            if (reply[1] != 2) return "protocol";
+            var user = Encoding.UTF8.GetBytes(auth.UserName);
+            var password = Encoding.UTF8.GetBytes(auth.Password);
+            if (user.Length is 0 or >255 || password.Length is 0 or >255) return "denied";
+            byte[] packet = [1, (byte)user.Length, ..user, (byte)password.Length, ..password];
+            try { await stream.WriteAsync(packet, token); }
+            finally
+            {
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(password);
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(packet);
+            }
+            await stream.ReadExactlyAsync(reply, token);
+            return reply[0] != 1 ? "protocol" : reply[1] == 0 ? null : "denied";
+        }
+        catch (EndOfStreamException) { return "protocol"; }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return "timeout"; }
+        catch (System.Net.Sockets.SocketException e)
+        {
+            ct.ThrowIfCancellationRequested();
+            return e.SocketErrorCode == System.Net.Sockets.SocketError.TimedOut ? "timeout" : "network";
+        }
+    }
+
     const string DiagnosticSystem = "Translate the user text into English. Output only the translation.";
     static HttpRequestMessage DiagnosticRequest(string provider, JsonObject profile, out string wire, out bool responses, out Channel channel)
     {
@@ -102,6 +146,16 @@ internal sealed partial class BridgeTranslation
             {
                 if(request.Headers.UserAgent.Count==0)request.Headers.UserAgent.ParseAdd("BeyondCommander/67");
                 using var route=transport==null&&channel==null?KeyTransport?.Invoke(request):null;
+                if (route is ISocksRoute socks)
+                {
+                    var failure = await ProbeSocks(socks.Proxy, timeout.Token);
+                    if (failure != null) return Result(failure, failure switch {
+                        "denied" => "SOCKS5 鉴权失败，请检查代理账号和密码",
+                        "protocol" => "SOCKS5 协议不匹配，请检查是否误填 HTTP 代理端口",
+                        "timeout" => "SOCKS5 连接超时，请检查代理节点",
+                        _ => "无法连接 SOCKS5 代理，请检查主机和端口"
+                    });
+                }
                 request.Version = System.Net.HttpVersion.Version20;
                 request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
                 using var response = await (transport ?? route ?? (channel == null ? Remote : Custom)).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
