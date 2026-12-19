@@ -87,9 +87,6 @@ module.exports = function translationDialogue(patch) {
     ["try{await __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out});}catch{notify('本条译文未能存入历史记录，请检查浏览器存储空间');}",
      "void __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out}).catch(()=>notify('本条译文未能存入历史记录，请检查浏览器存储空间'));"],
 
-    ["const supportsHistory = usesContext(cfg.bubble);",`const previous = records.get(el);
-        if (!force && previous?.ready && previous.stableMessage && previous.src === src && previous.sig === sig && previous.row.isConnected) return;
-        const supportsHistory = usesContext(cfg.bubble);`],
     ["context: hasContext ? t.contextMessages : [], author:", "context: hasContext && !t.strict ? t.contextMessages : [], author:"],
     ["    // AI channel answered / refused instead of translating: retry once strictly, then use machine translation.", "    // 草稿严格重试时不再附带可能诱发回答的背景对话。"],
     ["out.translationContext=Math.max(0,Math.min(12,Number.isInteger(source.translationContext)?source.translationContext:0));",

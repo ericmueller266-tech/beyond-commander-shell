@@ -80,8 +80,7 @@ function applyStability(source) {
     const anchorStart=source.indexOf("        const scope=webChatKey(),owner=el.closest(");
     const anchorEnd=source.indexOf("        const threadRoute=",anchorStart);
     if(anchorStart<0||anchorEnd<anchorStart)throw Error('bubble anchor changed');
-    const anchor=source.slice(anchorStart,anchorEnd);
-    swap(anchor,'');
+    swap(source.slice(anchorStart,anchorEnd),'');
     swap('function watchSentEcho(el, sentText) {',`function watchSentEcho(el, sentText) {
         const chatAtSend=epoch,markAtSend=stamp(el),settingsAtSend=configRev;`);
     swap('if (!el.isConnected || typed || Date.now() - started > 4000)', 'if (!el.isConnected || typed || el!==editor || epoch!==chatAtSend || configRev!==settingsAtSend || stamp(el)!==markAtSend || Date.now() - started > 4000)');
@@ -97,21 +96,34 @@ function applyStability(source) {
                 }
                 if(unchangedEnglish(out))throw Error('通道返回了原文，可能包含专名或缩写，请刷新或修正译文');`);
     swap('function translateBubble(el, force = false) {',`function bubbleAnchor(el) {
-${anchor}
+        const scope=webChatKey(),owner=el.closest('[data-message-id],[data-mid],[data-id]');
+        const mid=owner?.getAttribute('data-message-id')||owner?.getAttribute('data-mid')||owner?.getAttribute('data-id')||'';
+        // Display labels can change every minute. Only accept machine timestamps.
+        const envelope=el.closest('[data-pre-plain-text],[role="row"],[role="listitem"],li,.csms-chat-message-item');
+        const stamp=envelope?.querySelector?.('time[datetime]')?.getAttribute('datetime')||'';
+        const time=/^(?:[0-9]{10}|[0-9]{13}|[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:[.][0-9]+)?)?(?:Z|[+-][0-9]{2}:[0-9]{2})?)$/i.test(stamp)?stamp:'';
         return {scope,mid,time};
     }
     function sameBubble(el,r,a=bubbleAnchor(el)){
-        if(!r||!r.row.isConnected||a.scope!==r.scope||a.mid!==r.mid||(!a.mid&&a.time!==r.time))return false;
+        if(!r||!r.row.isConnected||a.scope!==r.scope||a.mid!==r.mid||(!a.mid&&a.time&&r.time&&a.time!==r.time))return false;
         return r.inside ? r.row.parentElement===el : r.row.previousElementSibling===el;
     }
     function translateBubble(el, force = false) {`);
-    swap('const previous = records.get(el);',`const identity=bubbleAnchor(el);
+    const checkStart=source.indexOf('        const supportsHistory = usesContext(cfg.bubble);');
+    const checkEnd=source.indexOf('        let row, text, actions;',checkStart);
+    if(checkStart<0||checkEnd<0)throw Error('Bubble reuse check changed');
+    swap(source.slice(checkStart,checkEnd),`        const identity=bubbleAnchor(el);
         const {scope,mid,time}=identity;
-        let previous = records.get(el);
-        if(previous&&!sameBubble(el,previous,identity)){
-            previous.job?.cancel();previous.row.remove();records.delete(el);previous=null;
-        }`);
-    swap('const record = { stableMessage:anchored,','const record = { scope,mid,time,inside:row.parentElement===el,stableMessage:anchored,');
+        let existing=records.get(el);
+        if(existing&&!sameBubble(el,existing,identity)){
+            existing.job?.cancel();existing.row.remove();records.delete(el);existing=null;
+        }
+        // Neighbour changes must not restart a pending request or a completed row.
+        if(!force && existing && existing.src===src && existing.sig===sig)return;
+        const contextMessages=usesContext(cfg.bubble)?getRecentContext(el,cfg.translationContext):[];
+
+`);
+    swap('const record = { stableMessage:anchored, src, sig, historyKey,','const record = { scope,mid,time,inside:row.parentElement===el, src, sig,');
     swap('records.get(el) === record && original(el) === src && sig === configRev;', 'records.get(el) === record && original(el) === src && sig === configRev && sameBubble(el,record);');
     swap('if (!job.lostContext && sig === configRev && !correctionFor(cfg.workbench,{scope:webChatKey(),', 'if (!job.lostContext && sig === configRev && scope===webChatKey() && !correctionFor(cfg.workbench,{scope,');
     swap('r && r.ready && r.src === txt && typeof r.output', 'r && r.ready && r.src === txt && sameBubble(el,r) && typeof r.output');

@@ -29,12 +29,15 @@ module.exports=function(source){
  swap('const memoryVariant=webVariant(\'bubble\',src,to,contextMessages);',`const memoryVariant=webVariant('bubble',src,to,contextMessages);
         // Virtualized neighbours change while scrolling. Keep the actual request context, but identify the result by message.
         const stableVariant=webVariant('bubble',src,to,[]);`);
- swap('const archiveKey=anchored?', "const stableKey=anchored?JSON.stringify(['message-v1',scope,mid||time,src,to,incoming,stableVariant,cfg.translationContext]):'';\n        const archiveKey=stableKey||(anchored?");
- swap('JSON.stringify([scope,getBubbleCacheKey(src,to,contextMessages)]);','JSON.stringify([scope,getBubbleCacheKey(src,to,contextMessages)]));');
+ const start=source.indexOf('        const threadRoute='),end=source.indexOf('        const epochAtStart=',start);
+ if(start<0||end<0)throw Error('Bubble archive key changed');
+ swap(source.slice(start,end),`        const stableKey=scope?JSON.stringify(['message-v1',scope,mid||time,src,to,incoming,stableVariant,cfg.translationContext]):'';
+        const archiveKey=stableKey||JSON.stringify([scope,getBubbleCacheKey(src,to,contextMessages)]);
+`);
  swap('const candidate = !force && getCachedBubble(src, to,contextMessages);',`const pinned=!force&&stableKey&&cache.get(JSON.stringify([cacheEpoch,stableKey]));
         const candidate = !force && (correctionFor(cfg.workbench,{scope,lane:'bubble',to,source:src,variant:memoryVariant})?.text||pinned||getCachedBubble(src, to,contextMessages));`);
  swap('if(manual||cfg.persistCache===false)', 'if(manual||pinned||cfg.persistCache===false)');
- swap('const pk = JSON.stringify([sig, archiveKey, historyKey]);','const pk = JSON.stringify([sig,epochAtStart,archiveKey,stableKey?"":historyKey]);');
+ swap('const pk = JSON.stringify([sig, archiveKey, historyKey]);','const pk = JSON.stringify([sig,epochAtStart,archiveKey]);');
  swap('entry.promise = job.promise.then(out => {',`entry.promise = job.promise.then(out => {
                 if(stableKey&&out&&!job.lostContext&&sig===configRev&&epochAtStart===cacheEpoch)cache.set(JSON.stringify([cacheEpoch,stableKey]),out);`);
  swap("...(usesContext(cfg.bubble) ? ['context-v2'] : [])","...(usesContext(cfg.bubble) ? ['context-v3',webChatKey()] : [])");

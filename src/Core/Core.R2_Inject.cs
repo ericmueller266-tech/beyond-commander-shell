@@ -532,7 +532,7 @@ internal static partial class Core
     }
 
     // ---------------------------------------------------------------- 补丁体检：聊天网页都注入好了、中文发送保护在
-    static readonly Regex CHAT_URL = new(@"^https://(?:web\.whatsapp\.com/|www\.messenger\.com/|www\.facebook\.com/messages/|(?:www\.)?instagram\.com/direct/|voice\.google\.com/|www\.textnow\.com/messaging|web\.snapchat\.com/|www\.snapchat\.com/web|(?:www\.)?pof\.com/|(?:(?:www|euw4)\.)?badoo\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?messages/)", RegexOptions.IgnoreCase);
+    static readonly Regex CHAT_URL = new(@"^https://(?:web\.whatsapp\.com/|www\.messenger\.com/|www\.facebook\.com/messages/|(?:www\.)?instagram\.com/direct/|voice\.google\.com/|www\.textnow\.com/messaging|web\.snapchat\.com/|www\.snapchat\.com/web|(?:www\.)?pof\.com/|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*badoo\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?messages/)", RegexOptions.IgnoreCase);
     const string GUARD_PING_JS = "!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true}))";
     static readonly Dictionary<string, long> injectRepairs = new();
 

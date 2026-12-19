@@ -28,6 +28,18 @@ console.log('PASS Signal Web opener, genuine answers, isolated strict retry, fai
 import fs from 'node:fs';
 import vm from 'node:vm';
 const ui=fs.readFileSync(path.resolve(process.argv[2],'public/workspace-tools.js'),'utf8');
+// Exercise both the correction variant and the IndexedDB/in-flight request variant.
+const variants=ui.match(/JSON\.stringify\(\[provider,profile\.model[^\n]+?\]\)(?=;|,k=)/g);
+assert.equal(variants.length,2);
+for(const code of variants){
+  const variant=(lane,context,mode='translate')=>vm.runInNewContext(code,{
+    provider:'openai',profile:{model:'demo'},prompt:'',lane,context,mode,
+    configSignatureParts:()=>[],isCustomProvider:()=>false,contextSignature:JSON.stringify
+  });
+  assert.equal(variant('bubble',['a']),variant('bubble',['b']));
+  assert.notEqual(variant('draft',['a']),variant('draft',['b']));
+  assert.notEqual(variant('bubble',['a'],'reply'),variant('bubble',['b'],'reply'));
+}
 const {isSameDraft}=await load('public/translation-cache.js');
 const {chineseProblem}=await load('public/han-guard.js');
 const draftCode=ui.slice(ui.indexOf('let draftRequest=0;'),ui.indexOf('let candidateEnter = false;'));

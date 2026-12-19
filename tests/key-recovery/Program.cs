@@ -1,6 +1,15 @@
 using System.Reflection;
 using System.Text.Json.Nodes;
 var cdp=Assembly.Load("BeyondShell").GetType("BeyondShell.Cdp",true)!;
+var chatUrl=(System.Text.RegularExpressions.Regex)cdp.Assembly.GetType("BeyondShell.Core",true)!
+    .GetField("CHAT_URL",BindingFlags.NonPublic|BindingFlags.Static)!.GetValue(null)!;
+foreach(var host in new[]{"usc1.badoo.com","euw4.badoo.com","www.badoo.com","badoo.com","eu-1.chat.badoo.com"})
+    if(!chatUrl.IsMatch($"https://{host}/pt-BR/messages/42")||!chatUrl.IsMatch($"https://{host}/messages/42")||
+       chatUrl.IsMatch($"https://{host}/profile/42")||chatUrl.IsMatch($"https://{host}/login"))
+        throw new Exception("Badoo route mismatch");
+foreach(var host in new[]{"evilbadoo.com","badoo.com.evil.com","-us.badoo.com","a..badoo.com"})
+    if(chatUrl.IsMatch($"https://{host}/messages/42"))throw new Exception("Invalid Badoo host");
+Console.WriteLine("PASS Badoo regional host and chat URL boundaries");
 var guard=cdp.Assembly.GetType("BeyondShell.GuardClient",true)!;
 if(guard.GetMethod("Authorize",BindingFlags.NonPublic|BindingFlags.Static)!=null ||
     cdp.Assembly.GetType("BeyondShell.License",true)!.GetMethod("Verify")==null)

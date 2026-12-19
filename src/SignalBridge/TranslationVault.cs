@@ -27,7 +27,7 @@ internal sealed class TranslationVault(string root)
             string.IsNullOrWhiteSpace(room) || string.IsNullOrWhiteSpace(message) ||
             room.Length > 512 || message.Length > 512) return null;
         var hash = Digest("v1", "bubble", target, room, message, source);
-        string[] options = ["provider","model","apiFormat","baseUrl","prompt","context","noExtras"];
+        string[] options = ["provider","model","apiFormat","baseUrl","prompt","noExtras"];
         return new(hash, Digest(options.Select(k => input[k]?.ToJsonString()).ToArray()), Volatile.Read(ref generation));
     }
 

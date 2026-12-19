@@ -14,6 +14,10 @@ function patch(source) {
     if (source.split(from).length !== 2) throw Error('Signal cache entry changed: '+from);
     source = source.replace(from, to);
   }
+  // Keep context in the request and draft/reply keys, never in a historical bubble identity.
+  const contextPart='...(context.length?[contextSignature(context)]:[])';
+  if(source.split(contextPart).length!==3)throw Error('Signal bubble variants changed');
+  source=source.replaceAll(contextPart,"...(context.length&&(lane!=='bubble'||mode!=='translate')?[contextSignature(context)]:[])");
   swap('const run=async()=>{let entry;try{entry=await cache.get(k);', `
  const localVault=['localhost','127.0.0.1'].includes(location.hostname);
  const descriptor=()=>lane==='bubble'&&mode==='translate'?cacheDescriptor(state,id,message,text,force):null;
