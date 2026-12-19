@@ -353,6 +353,7 @@ internal static partial class Core
             string name = a.Str(0);
             if (!Maint.listBackups(ROOT).Any(b => b.name == name && b.files.Count > 0)) return new { ok = false, error = "没找到可恢复的备份文件" };
             if (!await PatchStore.FlushForBackup().ConfigureAwait(true)) return new { ok = false, error = "翻译资料尚未写入磁盘，未开始恢复。请稍后重试。" };
+            if (quitting) return new { ok = false, error = "正在退出，未开始恢复。" };
             pendingRestore = name;
             try { relaunchSoon(restoring:true); }
             catch { pendingRestore = ""; throw; }
@@ -499,10 +500,15 @@ internal static partial class Core
             toast($"已导出：{Path.GetFileName(file)}（ADS 环境 {config.adsWorkspaces.Count} 个，备注 {config.notes.Count} 条）", "ok");
             return null;
         });
-        h("importConfig", a => WithBackupGuard(() => {
-            importConfig();
-            return Task.FromResult<object>(null);
-        }));
+        h("importConfig", a => {
+            if (quitting || BackupProtected) return new { ok = false, error = "正在处理备份，请稍候" };
+            string file = pickFile("导入指挥舱设置", "指挥舱设置备份", "json");
+            if (file == null) return null;
+            return WithBackupGuard(() => {
+                importConfig(file);
+                return Task.FromResult<object>(null);
+            });
+        });
         // 翻译器的“资料与备份”页：翻译设置、话术、客户资料存在每个浏览器自己的扩展里，所以在当前窗口里打开那一页
         h("openDataPage", a => OpenDataPage());
         async Task<object> OpenDataPage()
@@ -538,10 +544,8 @@ internal static partial class Core
         h("quit", a => shutdown());
     }
 
-    static void importConfig()
+    static void importConfig(string file)
     {
-        string file = pickFile("导入指挥舱设置", "指挥舱设置备份", "json");
-        if (file == null) return;
         JsonNode data;
         try { if (new FileInfo(file).Length > 10 * 1024 * 1024) throw new Exception("备份文件过大"); data = JsonNode.Parse(File.ReadAllText(file, Encoding.UTF8)); }
         catch { throw new Exception("这个文件打不开，或者不是指挥舱的设置备份。"); }

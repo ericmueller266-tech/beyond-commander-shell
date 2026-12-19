@@ -180,7 +180,7 @@ internal sealed class CdpClient : IDisposable
             old = ws;
         }
         OnClose(old);
-        try { old?.Abort(); } catch { }
+        try { old?.Abort(); } catch { } finally { old?.Dispose(); }
         if (old==null && resetBudget)
             _ = ConnectAsync().ContinueWith(t => { if(t.IsFaulted) ScheduleReconnect(t.Exception.GetBaseException()); },TaskScheduler.Default);
     }
@@ -234,7 +234,7 @@ internal sealed class CdpClient : IDisposable
         {
             ClientWebSocket old;
             lock (gate) old = ws;
-            if (old != null) { OnClose(old); try { old.Abort(); } catch { } }
+            if (old != null) { OnClose(old); try { old.Abort(); } catch { } finally { old.Dispose(); } }
             throw;
         }
         finally { lock (gate) connecting = null; }

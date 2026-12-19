@@ -387,7 +387,7 @@ internal static class Maint
                 count++;
             }
             if (count == 0) throw new IOException("尚无可备份的资料，请保存设置后重试。");
-            Directory.Move(stage, dir);
+            DurableFile.RetryIo(() => Directory.Move(stage, dir));
         }
         catch
         {
@@ -436,7 +436,7 @@ internal static class Maint
         {
             // 先完整复制到暂存目录并落盘，再逐个改名放回（改名之后断电也不会留下全 0 的文件）
             foreach (var f in files) DurableFile.Copy(Path.Combine(dir, f), Path.Combine(stage, f));
-            foreach (var f in files) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, f))); File.Move(Path.Combine(stage, f), Path.Combine(root, f), true); applied.Add(f); }
+            foreach (var f in files) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, f))); DurableFile.RetryIo(() => File.Move(Path.Combine(stage, f), Path.Combine(root, f), true)); applied.Add(f); }
             return new RestoreDone { restored = applied.Count, before = before.dir };
         }
         catch
@@ -448,7 +448,7 @@ internal static class Maint
                 try
                 {
                     string original = Path.Combine(before.dir, f), live = Path.Combine(root, f);
-                    if (File.Exists(original)) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(stage, f))); File.Copy(original, Path.Combine(stage, f), true); File.Move(Path.Combine(stage, f), live, true); }
+                    if (File.Exists(original)) DurableFile.Copy(original, live);
                     else File.Delete(live);
                 }
                 catch { rollbackFailed = true; }

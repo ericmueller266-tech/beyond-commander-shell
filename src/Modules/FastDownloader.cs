@@ -45,11 +45,17 @@ internal static class FastDownloader
             ct.ThrowIfCancellationRequested();
             try { if (verify != null) await verify(part); }
             catch (OperationCanceledException) { throw; }
-            catch { File.Delete(meta); File.Delete(part); throw; }
+            catch { Cleanup(meta); Cleanup(part); throw; }
             ct.ThrowIfCancellationRequested();
-            File.Move(part, dest, true);
-            File.Delete(meta);
+            DurableFile.RetryIo(() => File.Move(part, dest, true), ct);
+            Cleanup(meta);
         }, ct);
+
+    static void Cleanup(string path)
+    {
+        try { File.Delete(path); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
 
     static async Task<HttpResponseMessage> Get(HttpClient client, HttpRequestMessage request, CancellationToken ct)
     {
@@ -131,8 +137,9 @@ internal static class FastDownloader
         long Length(int i) => Math.Min(block, total - (long)i * block);
         void Save()
         {
-            File.WriteAllBytes(meta + ".tmp", JsonSerializer.SerializeToUtf8Bytes(state));
-            File.Move(meta + ".tmp", meta, true);
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(state);
+            DurableFile.RetryIo(() => File.WriteAllBytes(meta + ".tmp", bytes), ct);
+            DurableFile.RetryIo(() => File.Move(meta + ".tmp", meta, true), ct);
         }
         Save();
         var pending = Enumerable.Range(0, count).Where(i => !state.Done[i]).ToArray();

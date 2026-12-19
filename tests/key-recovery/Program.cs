@@ -165,6 +165,21 @@ try {
     if(((JsonNode)Call("Strip",first,new JsonObject())).ToJsonString().Contains("fixture-only"))throw new Exception("Deleted custom profile persisted");
     var row=JsonNode.Parse("""{"id":"commander-a","provider":"deepseek","key":"test-only-a","model":"v1","name":"Fixture A"}""")!;
     void WriteFixture(params JsonNode[] rows)=>File.WriteAllText(path,new JsonArray(rows.Select(r=>r.DeepClone()).ToArray()).ToJsonString());
+    var proxied=row.DeepClone();
+    proxied["proxyHost"]="127.0.0.1";proxied["proxyPort"]="1080";
+    WriteFixture(proxied);
+    using(var routeRequest=new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post,"https://fixture.invalid/v1"))
+    {
+        routeRequest.Options.Set(new System.Net.Http.HttpRequestOptionsKey<string>("Beyond.CustomRouteKey"),"test-only-a");
+        var resolve=type.GetMethod("ProxyFor",BindingFlags.Static|BindingFlags.NonPublic)!;
+        using var route=(System.Net.Http.HttpClient)resolve.Invoke(null,new object[]{routeRequest});
+        if(route==null || routeRequest.Headers.Any())throw new Exception("Custom route missing or key exposed");
+        var duplicate=row.DeepClone();duplicate["id"]="commander-duplicate";
+        WriteFixture(proxied,duplicate);
+        try { resolve.Invoke(null,new object[]{routeRequest});throw new Exception("Ambiguous proxy accepted"); }
+        catch(TargetInvocationException ex) when(ex.InnerException is InvalidOperationException) { }
+        Console.WriteLine("PASS custom route without wire credentials and duplicate key rejection");
+    }
     WriteFixture(row);
     var blank=JsonNode.Parse("""{"profiles":{"deepseek":{"key":"","name":"","model":""}}}""")!;
     var snap=(JsonNode)Call("Overlay",blank);

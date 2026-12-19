@@ -42,7 +42,7 @@ internal static partial class Core
                 old?.Dispose();
             }
         }
-        public int[] signalWorlds=Array.Empty<int>(); public bool chat, fetchReady; public long helloAt, composingUntil; public string origin = ""; public bool green; public string isoId, mainId; }
+        public int[] signalWorlds=Array.Empty<int>(); public bool chat, fetchReady; public long helloAt, composingUntil; public string origin = ""; public bool green; public string isoId, mainId; public int retryMainContext; }
 
     // ---------------------------------------------------------------- 绿色模式（只多开）
     // 打开后，这个浏览器的网页里不放任何指挥舱脚本：没有翻译、发送前检查、客户跟进、转写、指挥舱通知，只保留多开和窗口管理。
@@ -130,12 +130,12 @@ internal static partial class Core
     // ---------------------------------------------------------------- 每个网页会话
     static void retryInjection(Cdp cdp, string sid, string label)
     {
-        int tries = injectRetries.TryGetValue(sid, out var n) ? n + 1 : 1;
-        if (quitting || cdp.Closed || cdp.pages?.Contains(sid) != true || tries > 6) { injectRetries.Remove(sid); return; }
-        injectRetries[sid] = tries;
+        int tries = injectRetries.TryGetValue((cdp,sid), out var n) ? n + 1 : 1;
+        if (quitting || cdp.Closed || cdp.pages?.Contains(sid) != true || tries > 6) { injectRetries.Remove((cdp,sid)); return; }
+        injectRetries[(cdp,sid)] = tries;
         Js.SetTimeout(() => {
-            if (!injectRetries.TryGetValue(sid,out int current) || current != tries) return;
-            if (quitting || cdp.Closed || cdp.pages?.Contains(sid) != true) { injectRetries.Remove(sid); return; }
+            if (!injectRetries.TryGetValue((cdp,sid),out int current) || current != tries) return;
+            if (quitting || cdp.Closed || cdp.pages?.Contains(sid) != true) { injectRetries.Remove((cdp,sid)); return; }
             Js.Fire(Js.Catch(injectPage(cdp, sid, label)));
         }, 4000 * tries);
     }
@@ -169,7 +169,7 @@ internal static partial class Core
             if (page.isoId != null) await Js.Catch(cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = page.isoId }, 3000, sid));
             return;
         }
-        injectRetries.Remove(sid);
+        injectRetries.Remove((cdp,sid));
         Js.Fire(Js.Catch(pumpPage(page), e => log("patch pump", label, e.Message)));
         if (!reloadOwn) return;
         // 打开时就是指挥舱自己的页面（当时还没拦截，显示的是“打不开”）：现在刷新一次
@@ -184,6 +184,30 @@ internal static partial class Core
     }
 
     static bool sessionAlive(PatchPage p) => patchPages.Contains(p) && !quitting && !p.cdp.Closed && p.cdp.pages?.Contains(p.sid) == true;
+
+    static async Task EnsureDocumentScripts(PatchPage page, int ctx, bool chat)
+    {
+        var (iso, main) = injectSources(page.green);
+        async Task<JsonNode> Evaluate(object args, int timeout)
+        {
+            var result = await page.cdp.Send("Runtime.evaluate", args, timeout, page.sid);
+            if (J.Get(result, "exceptionDetails") != null) throw new InvalidOperationException("Document script failed");
+            return J.At(result, "result", "value");
+        }
+        var pump = await Evaluate(new { contextId = ctx, expression = "typeof __btPump", returnByValue = true }, 5000);
+        bool missing = J.Str(pump) != "function";
+        if (missing) await Evaluate(new { contextId = ctx, expression = iso }, 15000);
+        // The isolated pump can survive a main-world timeout. Probe the guard independently.
+        bool needMain = chat
+            ? !J.IsTrue(await Evaluate(new { expression = GUARD_PING_JS, returnByValue = true }, 5000))
+            : missing || page.retryMainContext == ctx;
+        if (needMain)
+        {
+            page.retryMainContext = ctx;
+            await Evaluate(new { expression = main }, 15000);
+        }
+        page.retryMainContext = 0;
+    }
 
     // 一直挂着取网页的请求；网页刷新 / 跳转后隔离环境会换一个，重新拿
     static async Task pumpPage(PatchPage page)
@@ -202,13 +226,8 @@ internal static partial class Core
                 ctx = (int)J.N0(w, "executionContextId");
                 if (ctx <= 0) throw new Exception("no context");
                 // 老内核不认 runImmediately：当前页面还没有运行时，就手动放一次（脚本自己防重复）
-                var has = await page.cdp.Send("Runtime.evaluate", new { contextId = ctx, expression = "typeof __btPump", returnByValue = true }, 5000, page.sid);
-                if (J.Str(J.At(has, "result", "value")) != "function")
-                {
-                    var (iso, main) = injectSources(page.green);
-                    await page.cdp.Send("Runtime.evaluate", new { contextId = ctx, expression = iso }, 15000, page.sid);
-                    await page.cdp.Send("Runtime.evaluate", new { expression = main }, 15000, page.sid);
-                }
+                string url = J.Str(J.At(tree, "frameTree", "frame", "url")) ?? "";
+                await EnsureDocumentScripts(page, ctx, !page.green && CHAT_URL.IsMatch(url));
             }
             catch
             {
@@ -532,7 +551,7 @@ internal static partial class Core
     }
 
     // ---------------------------------------------------------------- 补丁体检：聊天网页都注入好了、中文发送保护在
-    static readonly Regex CHAT_URL = new(@"^https://(?:web\.whatsapp\.com/|www\.messenger\.com/|www\.facebook\.com/messages/|(?:www\.)?instagram\.com/direct/|voice\.google\.com/|www\.textnow\.com/messaging|web\.snapchat\.com/|www\.snapchat\.com/web|(?:www\.)?pof\.com/|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*badoo\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?messages/)", RegexOptions.IgnoreCase);
+    static readonly Regex CHAT_URL = new(@"^https://(?:web\.whatsapp\.com/|www\.messenger\.com/|www\.facebook\.com/messages/|(?:www\.)?instagram\.com/direct/|voice\.google\.com/|www\.textnow\.com/messaging|web\.snapchat\.com/|www\.snapchat\.com/web|(?:www\.)?pof\.com/|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*badoo\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?messages/[^/?#]+)", RegexOptions.IgnoreCase);
     const string GUARD_PING_JS = "!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true}))";
     static readonly Dictionary<string, long> injectRepairs = new();
 
@@ -557,7 +576,7 @@ internal static partial class Core
             if (ok) { guardMisses.Remove(tid); continue; }
             if (!answered) continue;     // 网页没回话（冻结 / 正在跳转）：这次不算
             allOk = false;
-            // 只补缺失的注册，不刷新、重复注入或操作聊天内容。
+            // 只补缺失的脚本，不刷新或操作聊天内容。
             int n = guardMisses[tid] = guardMisses.TryGetValue(tid, out var m) ? m + 1 : 1;
             if (n >= 2) Js.Fire(Js.Catch(repairInjection(conn, tid, t.name), e => log("patch repair", t.type, e.Message)));
         }
@@ -586,17 +605,34 @@ internal static partial class Core
         finally { reloadingPatch.Remove((conn,sid)); }
     }
 
-    // 仅恢复缺失的注入会话。当前文档仍异常时让用户决定是否刷新。
+    // 恢复缺失的会话或当前文档脚本，不自动刷新网页。
     static async Task repairInjection(Cdp conn, string targetId, string label)
     {
         if (injectRepairs.TryGetValue(targetId, out var at) && Now - at < 120000) return;
-        injectRepairs[targetId] = Now;
         string sid = conn.pageTarget.FirstOrDefault(kv => kv.Value == targetId).Key;
         if (sid == null || !conn.pages.Contains(sid)) return;
-        if (patchPages.Any(p=>p.cdp==conn && p.sid==sid)) return;
         var key=envKeyFor(conn);
         if(key==null || greenFor(key))return;
-        await injectPage(conn,sid,label,false);
+        var page=patchPages.FirstOrDefault(p=>p.cdp==conn && p.sid==sid);
+        if (page != null)
+        {
+            if (page.green || page.ctx<=0 || !sessionAlive(page) || !reloadingPatch.Add((conn,sid))) return;
+            try
+            {
+                int ctx=page.ctx;
+                await EnsureDocumentScripts(page,ctx,true);
+                if (!sessionAlive(page) || page.ctx!=ctx || page.green) return;
+                var check=await conn.Send("Runtime.evaluate",new { expression=GUARD_PING_JS, returnByValue=true },3000,sid);
+                if (!J.IsTrue(J.At(check,"result","value"))) return;
+            }
+            finally { reloadingPatch.Remove((conn,sid)); }
+        }
+        else
+        {
+            await injectPage(conn,sid,label,false);
+            if (!patchPages.Any(p=>p.cdp==conn && p.sid==sid && p.mainId!=null && p.isoId!=null)) return;
+        }
+        injectRepairs[targetId] = Now;
         log("patch repair","registration checked without page reload");
     }
 
@@ -752,7 +788,7 @@ internal static partial class Core
 
     // ---------------------------------------------------------------- 旧扩展数据搬家
     static readonly HashSet<string> migrating = new();
-    static readonly Dictionary<string, int> injectRetries = new();
+    static readonly Dictionary<(Cdp, string), int> injectRetries = new();
     // 这次没读到旧扩展（例如环境是从 ADS / 比特客户端直接打开的、没带扩展）：先注入保护，数据下次由指挥舱启动时再搬
     static readonly HashSet<string> injectBeforeMigration = new();
     const string EXT_DISABLE_JS = @"(async () => {

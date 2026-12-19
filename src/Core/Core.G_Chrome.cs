@@ -180,11 +180,21 @@ internal static partial class Core
                 vanish(t);
                 if (!quitting && (!ordinary || code != 0)) recoverChrome(name, key, code, Now - started0, wasActive);   // 意外退出：提示，必要时自动重开一次
             }
+            bool retryLegacy = !quitting && code is > 0 && Now-started0 < 3000 && args.Contains(ParallelDownloadFlag);
+            if (retryLegacy) p.finishRestore = null; // transfer the slot before drop completes it
             if (!drop(p)) return;
-            if (!quitting && code is > 0 && Now-started0 < 3000 && args.Contains(ParallelDownloadFlag))
+            if (retryLegacy)
             {
-                windowHandled?.TrySetResult();
-                Js.Fire(openChrome(name, opts, legacy:true));
+                Js.Fire(Reopen());
+                async Task Reopen()
+                {
+                    try
+                    {
+                        var handled = await openChrome(name, opts, legacy:true);
+                        if (handled != null) await handled;
+                    }
+                    finally { windowHandled?.TrySetResult(); }
+                }
                 return;
             }
             if (ordinary)

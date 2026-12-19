@@ -81,7 +81,7 @@ internal sealed partial class BridgeSpeech : IDisposable
             Directory.CreateDirectory(root);
             file = Path.Combine(root, "worker.lock");
             FileStream gate;
-            try { gate = new FileStream(Path.Combine(root, "worker-gate.lock"), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose); }
+            try { gate = new FileStream(Path.Combine(root, "worker-gate.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose); }
             catch (IOException) { throw new Fault("本地任务锁正在更新，请稍后重试；若持续出现，请反馈，不要删除数据"); }
             using (gate)
             {

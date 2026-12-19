@@ -47,7 +47,7 @@ internal static class GuardClient
             return true;
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or
-            BadImageFormatException or IOException or UnauthorizedAccessException or InvalidDataException)
+            BadImageFormatException or FormatException or IOException or UnauthorizedAccessException or InvalidDataException)
         { return false; }
         finally
         {
@@ -69,6 +69,7 @@ internal static class GuardClient
 #endif
     internal static string ReadAsset(string root,int resource)
     {
+        if (resource < 1 || resource > Names.Length) throw new ArgumentOutOfRangeException(nameof(resource));
         var file=Path.Combine(root,"inject",Names[resource-1]);
         byte[] bytes=File.ReadAllBytes(file);
 #if BEYOND_NATIVE_GUARD

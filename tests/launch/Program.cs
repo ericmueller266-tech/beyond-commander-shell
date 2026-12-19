@@ -5,6 +5,52 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
+    static async Task CheckInjectionRepair()
+    {
+        const string sid="shared-session";
+        var prior=(injectIsolated,injectMain);
+        var scheduler=Js.UiSched;
+        Js.UiSched=TaskScheduler.Default;
+        int runs=0;
+        Cdp c=null;
+        c=new Cdp(raw=>{
+            var msg=JsonNode.Parse(raw);
+            var expr=J.S(msg["params"],"expression");
+            object value=expr switch {
+                "typeof __btPump"=>"function",
+                GUARD_PING_JS=>runs>0,
+                "fixture-main"=>++runs,
+                _=>throw new Exception("unexpected isolated reinjection")
+            };
+            c.Receive(J.Stringify(new{id=(int)msg["id"],result=new{result=new{value}}}));
+        });
+        var other=new Cdp(_=>{});
+        try
+        {
+            injectIsolated="fixture-isolated";injectMain="fixture-main";
+            c.pages.Add(sid);other.pages.Add(sid);
+            retryInjection(c,sid,"first");retryInjection(other,sid,"second");
+            if (injectRetries[(c,sid)]!=1 || injectRetries[(other,sid)]!=1)throw new Exception("session collision");
+            var page=new PatchPage{cdp=c,sid=sid};
+            await EnsureDocumentScripts(page,42,true);
+            await EnsureDocumentScripts(page,42,true);
+            if (runs!=1)throw new Exception("main world not repaired exactly once");
+            foreach(var host in new[]{"usc1.badoo.com","badoo.com","www.badoo.com","euw4.badoo.com"})
+                if(!CHAT_URL.IsMatch($"https://{host}/pt-BR/messages/42") || CHAT_URL.IsMatch($"https://{host}/messages/?q=1") ||
+                   CHAT_URL.IsMatch($"https://{host}/messages/"))throw new Exception("Badoo chat detection");
+            foreach(var resource in new[]{0,-1,5})
+                try { GuardClient.ReadAsset("",resource); throw new Exception("invalid resource"); }
+                catch(ArgumentOutOfRangeException) { }
+            Console.WriteLine("PASS independent CDP sessions, main world recovery, Badoo inbox and resource bounds");
+        }
+        finally
+        {
+            injectRetries.Remove((c,sid));injectRetries.Remove((other,sid));
+            c.Close();other.Close();
+            (injectIsolated,injectMain)=prior;Js.UiSched=scheduler;
+        }
+    }
+
     static async Task CheckBackupGuard()
     {
         bool nested = false;
@@ -13,6 +59,9 @@ internal static partial class Core
             await WithBackupGuard(async () => {
                 if (!BackupProtected) throw new Exception("missing backup guard");
                 await WithBackupGuard(() => { nested = true; return Task.FromResult<object>(null); });
+                var update=J.Node(await ConfirmRelease("595"));
+                if (J.S(update,"phase")!="error" || !J.S(update,"error").Contains("备份") || installingRelease)
+                    throw new Exception("backup failed to block update");
                 await shutdown();
                 if (quitting || nested) throw new Exception("guard bypassed");
                 throw new IOException("simulated import failure");
@@ -293,6 +342,7 @@ internal static partial class Core
         if(args.Contains("--icon-only")){using var win=new MainForm(960,640,false);_ = win.Handle;CheckLiveIcon(win);return 0;}
         DesktopShortcut.CheckMigration();
         CheckHotPaths();
+        CheckInjectionRepair().GetAwaiter().GetResult();
         CheckStorageReceipts().GetAwaiter().GetResult();
         var mixer = new LoopbackRecorder.SpeechMix(48000);
         if (mixer.Mix(0,0,0,0,2)!=0 || mixer.Mix(.5f,.5f,0,0,1)!=.5f ||

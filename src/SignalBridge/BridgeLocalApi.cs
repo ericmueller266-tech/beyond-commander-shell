@@ -142,11 +142,11 @@ internal sealed class BridgeLocalApi : IDisposable
             reply = Error(400, "bad-url");
         else
         {
-            if (method == "GET" && uri.AbsolutePath == "/api/events") return Protect(events.Response());
-            if (method == "GET" && uri.AbsolutePath == "/api/adult-gif/preview")
-                return Protect(await previews.Get(BridgeReadApi.Query(uri,"url"),range,token));
             try
             {
+                if (method == "GET" && uri.AbsolutePath == "/api/events") return Protect(events.Response());
+                if (method == "GET" && uri.AbsolutePath == "/api/adult-gif/preview")
+                    return Protect(await previews.Get(BridgeReadApi.Query(uri,"url"),range,token));
                 if (!lanAuth && uri.AbsolutePath == "/api/lan")
                 {
                     if (method == "GET") return Protect(new BridgeReply(200, lanView?.Invoke() ?? new JsonObject { ["enabled"] = false }).ToHttp());

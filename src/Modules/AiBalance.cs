@@ -85,7 +85,7 @@ internal static class AiBalance
                 case "gemini": request.Headers.Add("x-goog-api-key",key);break;
                 default: request.Headers.Add("Authorization","Bearer "+key);break;
             }
-            using var client=AiKeys.ChannelProxy(row) ?? new HttpClient(new SocketsHttpHandler{AllowAutoRedirect=false,UseCookies=false});
+            using var client=AiKeys.ChannelProxy(row) ?? new HttpClient(new SocketsHttpHandler{Proxy=CurrentSystemProxy.Create(),AllowAutoRedirect=false,UseCookies=false});
             client.MaxResponseContentBufferSize=262144;
             using var timeout=new CancellationTokenSource(10000);
             using var response=await client.SendAsync(request,timeout.Token);

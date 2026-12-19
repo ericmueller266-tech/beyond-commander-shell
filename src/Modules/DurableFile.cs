@@ -8,6 +8,22 @@ namespace BeyondShell;
 // 这里：先写临时文件并 WriteThrough + Flush(true) 落盘，再替换；keepBak 时把被替换的旧文件留成 .bak（上一份完好的）。
 internal static class DurableFile
 {
+    // Short sharing violations during a rename are common on Windows.
+    internal static void RetryIo(Action action, CancellationToken ct = default)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            try { action(); return; }
+            catch (Exception e) when (attempt < 4 && e is IOException or UnauthorizedAccessException)
+            {
+                int delay = 40 << attempt;
+                if (ct.CanBeCanceled) ct.WaitHandle.WaitOne(delay);
+                else Thread.Sleep(delay);
+            }
+        }
+    }
+
     static readonly object[] commitLocks = Enumerable.Range(0, 64).Select(_ => new object()).ToArray();
     public static void Write(string path, byte[] data, bool keepBak = false)
         => Commit(path, output => output.Write(data), keepBak);
@@ -47,12 +63,12 @@ internal static class DurableFile
             {
                 if (keepBak && File.Exists(path))
                 {
-                    try { File.Replace(tmp, path, path + ".bak", true); return; }
+                    try { RetryIo(() => File.Replace(tmp, path, path + ".bak", true)); return; }
                     catch (IOException) { }
                     catch (PlatformNotSupportedException) { }
                     File.Copy(path, path + ".bak", true);
                 }
-                File.Move(tmp, path, true);
+                RetryIo(() => File.Move(tmp, path, true));
             }
         }
         finally

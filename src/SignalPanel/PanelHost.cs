@@ -66,16 +66,9 @@ internal static class PanelHost
 
             using var server = new PanelServer(Port, token, store.Log);
             app.Register(server);
+            DurableFile.Write(tokenPath, Encoding.ASCII.GetBytes(token));
+            tokenWritten = true;
             server.Start();
-            Directory.CreateDirectory(Path.GetDirectoryName(tokenPath));
-            string pendingToken = tokenPath + "." + Guid.NewGuid().ToString("N");
-            try
-            {
-                File.WriteAllText(pendingToken, token, Encoding.ASCII);
-                File.Move(pendingToken, tokenPath, true);
-                tokenWritten = true;
-            }
-            finally { try { File.Delete(pendingToken); } catch { } }
             store.Log("panel started (C#)");
 
             // 只在启动时排队自动启动；停掉的账号不会自己再起来
@@ -103,11 +96,11 @@ internal static class PanelHost
             void RequestExit() { try { exit.Cancel(); } catch (ObjectDisposedException) { } }
             app.ExitRequested += RequestExit;
             using var menu = new System.Windows.Forms.ContextMenuStrip();
-            menu.Items.Add("Signal 账号管理", null, (_, _) => OpenManager(here, store));
+            menu.Items.Add("Signal 账号管理", null, (_, _) => OpenManager(store));
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             menu.Items.Add("退出 Signal 网页端", null, (_, _) => RequestExit());
             notify.ContextMenuStrip = menu;
-            notify.MouseDoubleClick += (_, _) => OpenManager(here, store);
+            notify.MouseDoubleClick += (_, _) => OpenManager(store);
             notify.Visible = File.Exists(Path.Combine(here, "show-tray-icon.flag"));
 
             // 桌面快捷方式补上调试端口参数（只做一次）
@@ -181,16 +174,12 @@ internal static class PanelHost
         }
     }
 
-    // 托盘菜单“Signal 账号管理”：用指挥舱打开面板（bt-workspaces.ps1 的 Open-BTSignalManager）
-    static void OpenManager(string here, PanelStore store)
+    // 托盘菜单直接打开本机管理页。
+    static void OpenManager(PanelStore store)
     {
-        string exe = Path.Combine(Path.GetDirectoryName(here.TrimEnd('\\')) ?? here, "Application", "wavebox.exe");
-        if (!File.Exists(exe)) { store.Log("translator executable not found"); return; }
-        string profile = Environment.GetEnvironmentVariable("BT_PROFILE");
-        if (string.IsNullOrEmpty(profile)) profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeyondTranslator-Test", "User Data");
         try
         {
-            Process.Start(new ProcessStartInfo(exe, "--no-first-run --no-default-browser-check --user-data-dir=\"" + profile + "\" http://127.0.0.1:" + Port + "/?manage=1") { UseShellExecute = false })?.Dispose();
+            Process.Start(new ProcessStartInfo($"http://127.0.0.1:{Port}/?manage=1") { UseShellExecute = true })?.Dispose();
         }
         catch (Exception e) { store.Log("open manager: " + e.Message); }
     }

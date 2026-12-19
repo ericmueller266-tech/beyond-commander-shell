@@ -90,7 +90,7 @@ internal static class PanelSecurity
         bool entryNavigation = Eq(req.Method, "GET") && Eq(req.Path, "/") &&
             Eq(req.Header("Sec-Fetch-Mode"), "navigate") && Eq(req.Header("Sec-Fetch-Dest"), "document");
         if (!entryNavigation && !settingsFrame &&
-            ((origin != "" && !Eq(origin, "http://127.0.0.1:" + port)) || Eq(req.Header("Sec-Fetch-Site"), "cross-site")))
+            ((origin != "" && !Eq(origin, "http://127.0.0.1:" + port) && !Eq(origin, "http://localhost:" + port)) || Eq(req.Header("Sec-Fetch-Site"), "cross-site")))
             return PanelReply.Error("拒绝其他网站访问本机账户面板", 403);
         bool isPanelToken = token != null && CEq(req.Header("Authorization"), "Bearer " + token);
         bool readOnlyApi = Eq(req.Path, "/api/state") || Eq(req.Path, "/api/cockpit-health");

@@ -136,6 +136,7 @@ internal sealed partial class BridgeTranslation
             request = DiagnosticRequest(provider, profile, out wire, out responses, out channel);
         }
         catch (Failure e) { return Result("configuration", e.Message); }
+        catch (InvalidOperationException) { return Result("configuration", RouteError); }
         catch (FormatException) { return Result("configuration", "通道参数无效"); }
         catch (BridgeHttpException e) { return new(e.StatusCode, new JsonObject { ["error"] = e.StatusCode == 413 ? "body-too-large" : "invalid-body", ["message"] = e.Message }); }
         using (request)
@@ -145,7 +146,7 @@ internal sealed partial class BridgeTranslation
             try
             {
                 if(request.Headers.UserAgent.Count==0)request.Headers.UserAgent.ParseAdd("BeyondCommander/67");
-                using var route=transport==null&&channel==null?KeyTransport?.Invoke(request):null;
+                using var route=ResolveRoute(request,channel);
                 if (route is ISocksRoute socks)
                 {
                     var failure = await ProbeSocks(socks.Proxy, timeout.Token);
@@ -186,6 +187,8 @@ internal sealed partial class BridgeTranslation
                     : Result("ready", "连接成功，模型已返回有效内容", status, preview);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Result("timeout", "连接检测超时，请检查网络或接口"); }
+            catch (InvalidOperationException) { return Result("configuration", RouteError); }
+            catch (Failure e) when (e.Message == CustomProxyError) { return Result("configuration", CustomProxyError); }
             catch (Exception e) when (e is Failure or HttpRequestException or IOException)
             {
                 ct.ThrowIfCancellationRequested();

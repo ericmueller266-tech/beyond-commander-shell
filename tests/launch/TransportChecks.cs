@@ -53,7 +53,57 @@ internal static class TransportChecks
         string root=Directory.CreateTempSubdirectory("transport-").FullName;
         try
         {
+            int attempts=0;
+            DurableFile.RetryIo(()=>{
+                if(++attempts==1)throw new IOException();
+                if(attempts==2)throw new UnauthorizedAccessException();
+            });
+            if(attempts!=3)throw new Exception("short lock not retried");
+            using(var stop=new CancellationTokenSource())
+            {
+                attempts=0;
+                try {
+                    DurableFile.RetryIo(()=>{attempts++;stop.Cancel();throw new IOException();},stop.Token);
+                    throw new Exception("retry ignored cancellation");
+                } catch(OperationCanceledException) { }
+                if(attempts!=1)throw new Exception("retried after cancellation");
+            }
+            var locked=Path.Combine(root,"locked");
+            File.WriteAllText(locked,"before");
+            var handle=File.Open(locked,FileMode.Open,FileAccess.Read,FileShare.Read);
+            var release=Task.Run(async()=>{await Task.Delay(70);handle.Dispose();});
+            DurableFile.WriteText(locked,"after",keepBak:true);
+            await release;
+            if(File.ReadAllText(locked)!="after"||File.ReadAllText(locked+".bak")!="before")throw new Exception("replace under contention");
+            Console.WriteLine("PASS bounded IO retry, cancellation and locked backup");
             string file=Path.Combine(root,"output"), cache=Path.Combine(root,"nested","cache");
+            using (var fixture=new HttpClient(new Fixture([1,2,3])))
+            {
+                FileStream held=null;
+                try
+                {
+                    await FastDownloader.Download("https://fixture.invalid/rejected",file,null,default,
+                        transport:fixture,verify:part=>{
+                            held=File.OpenRead(part);
+                            throw new InvalidDataException("rejected fixture");
+                        });
+                    throw new Exception("published rejected file");
+                }
+                catch(InvalidDataException e) when(e.Message=="rejected fixture") { }
+                finally { held?.Dispose(); }
+                if(File.Exists(file))throw new Exception("invalid destination");
+                try
+                {
+                    await FastDownloader.Download("https://fixture.invalid/valid",file,null,default,
+                        transport:fixture,verify:part=>{
+                            held=File.Create(part+".meta");
+                            return Task.CompletedTask;
+                        });
+                    if(!File.ReadAllBytes(file).SequenceEqual(new byte[]{1,2,3}))throw new Exception("missing verified file");
+                }
+                finally { held?.Dispose(); }
+                Console.WriteLine("PASS cleanup failures preserve validation error and successful download");
+            }
             foreach (string mode in new[]{"retry","fallback","resume"})
             {
                 var handler=new Fixture(bytes) { Throttle=mode=="retry", IgnoreRange=mode=="fallback", Pause=mode=="resume" };

@@ -138,20 +138,7 @@ internal static partial class Core
             pend.freshWorkbench = workbench;
             pending.Add(pend); push();
             string wsUrl = J.IsStr(J.Get(data, "ws")) ? J.Str(J.Get(data, "ws")) : "";
-            if (wsUrl != "") Js.Fire(ConnectWs());
-            async Task ConnectWs()
-            {
-                try
-                {
-                    var c = await wsCdp(wsUrl);
-                    var owned = tabs.FirstOrDefault(t => t.launchRecord == pend);
-                    if (quitting || (!pending.Contains(pend) && owned == null)) { c.Close(); return; }
-                    pend.navRetryUrl = wsUrl; pend.cdp = c; Js.Fire(stowAdsWindow(c, pend, name)); Js.Fire(Js.Catch(followTheme(c, name, false)));
-                    var t2 = tabs.FirstOrDefault(x => x.launchRecord == pend); if (t2 != null) t2.cdp = c;
-                    foreach (var ms in ADS_TIDY_AT) setTimeout(() => Js.Fire(tidyAdsTabs(c, name)), ms);
-                }
-                catch (Exception e) { pend.navRetryUrl = wsUrl; log("bit cdp", e.Message); }
-            }
+            if (wsUrl != "") connectBrowserCdp(wsUrl, pend, name);
             if (workbench) Js.Fire(Js.Catch(openWorkbenchTab(port, name), e => log("workbench tab", e.Message)));   // 新建的环境：进去就是工作台
         }
         catch (Exception e) { toast("比特浏览器环境没能打开：" + Friendly.Why(e), "warn"); push(); }

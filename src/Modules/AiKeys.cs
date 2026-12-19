@@ -158,6 +158,8 @@ internal static class AiKeys
     {
         if(req.RequestUri.IsLoopback) return null;
         var keys = new HashSet<string>(StringComparer.Ordinal);
+        // Include a custom route even when its authentication mode suppresses wire headers.
+        if(req.Options.TryGetValue(SignalBridge.BridgeTranslation.CustomRouteKey,out var routeKey)) keys.Add(routeKey);
         foreach(var header in new[]{"Authorization","x-api-key","x-goog-api-key","api-key"})
             if(req.Headers.TryGetValues(header,out var values))
                 foreach(string value in values) keys.Add(value[(value.IndexOf(' ')+1)..].Trim());
