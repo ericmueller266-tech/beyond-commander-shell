@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <StripSymbols>true</StripSymbols>
+    <OptimizationPreference>Speed</OptimizationPreference>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <GuardAssets Condition="'$(GuardAssets)'==''">$(MSBuildProjectDirectory)/../../payload/resources/app/patch/inject</GuardAssets>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../License.cs" Link="License.cs" />
+  </ItemGroup>
+  <Target Name="GuardManifest" BeforeTargets="CoreCompile">
+    <Exec Command="node &quot;$(MSBuildProjectDirectory)/../../tools/guard-manifest.cjs&quot; &quot;$(GuardAssets)&quot; &quot;$(IntermediateOutputPath)GuardHashes.g.cs&quot;" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)GuardHashes.g.cs" />
+    </ItemGroup>
+  </Target>
+</Project>

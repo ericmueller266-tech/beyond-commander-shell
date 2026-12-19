@@ -35,7 +35,7 @@ function Save-ProgramFile([string]$relative) {
 }
 Check-Path $App
 if (!$Restore) {
-    $files = foreach ($item in @('出海指挥舱.exe','Signal-web','resources\app','uninstall\Update-RunningBridge.ps1','uninstall\Restore-Previous.ps1')) {
+    $files = foreach ($item in @('出海指挥舱.exe','BeyondGuard.dll','Signal-web','resources\app','uninstall\Update-RunningBridge.ps1','uninstall\Restore-Previous.ps1')) {
         Save-ProgramFile $item
     }
     [IO.File]::WriteAllText($index,(ConvertTo-Json -InputObject @($files) -Compress))

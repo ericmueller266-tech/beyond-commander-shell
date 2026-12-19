@@ -76,6 +76,8 @@ internal sealed class License
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
     static extern bool GetVolumeInformation(string root, System.Text.StringBuilder volName, int volNameSize, out uint serial, out uint maxLen, out uint flags, System.Text.StringBuilder fsName, int fsNameSize);
 
+
+#if !BEYOND_NATIVE_GUARD
     // ---- base64url（授权码里不含 + / =，方便复制、粘贴、发微信）
     static string B64U(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     static byte[] UnB64U(string s)
@@ -155,4 +157,5 @@ internal sealed class License
 
         return info;
     }
+#endif
 }

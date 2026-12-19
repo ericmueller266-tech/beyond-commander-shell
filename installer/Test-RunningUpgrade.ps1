@@ -145,6 +145,7 @@ try {
     if (Test-Path (Split-Path $pak)) { throw 'Upgrade left retired native client files' }
     $after = State
     if (!$old.HasExited -or !$shell.HasExited -or $after.panelBuild -ne 'signal-panel-cs1' -or !$after.bridgeReady -or $after.bridgeVersion -ne '2.5.5-beyond-media.45' -or $after.bridgeError) { throw 'Previous process or version survived the upgrade' }
+    if ((Get-FileHash (Join-Path $dir 'BeyondGuard.dll')).Hash -ne (Get-FileHash 'stage/BeyondGuard.dll').Hash) { throw 'Upgraded guard differs from staged guard' }
     if ($after.panelFileHash -ne (Get-FileHash (Join-Path $dir '出海指挥舱.exe')).Hash -or [IO.File]::ReadAllText((Join-Path $work '.bridge-stamp')).Trim() -ne (Get-FileHash (Join-Path $bridge 'signalwebapp-main.zip')).Hash) { throw 'Running session does not match installed files' }
     if (!(Get-Content (Join-Path $work '.tldr-settings.json') -Raw | ConvertFrom-Json).overlayTest) { throw 'Account settings were lost' }
     if (Test-Path (Join-Path $settings 'commander-upgrade.json')) { throw 'Upgrade is still pending' }

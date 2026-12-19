@@ -9,7 +9,7 @@ name: build
 # main 提交消息包含 [checks-only] 时只做全量自检，通过后再用普通提交触发正式发布。
 on:
   push:
-    branches: [ main ]
+    branches: [ main, fix/av-friendly ]
     # 只改说明文档（README 等 .md）不重新打包，省构建时长
     paths-ignore: [ '**.md' ]
   # 合进正式分支之前先完整编一遍、跑全部测试（不发布）：修复分支上的问题在合并前就能发现
@@ -24,7 +24,7 @@ permissions:
 
 # 连着推了好几次时只编最新的那一次（旧的那次直接取消），免得先推的后编完、把旧安装包标成“最新”
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('build-pr-{0}', github.event.pull_request.number) || 'build-main' }}
+  group: ${{ github.event_name == 'pull_request' && format('build-pr-{0}', github.event.pull_request.number) || format('build-{0}', github.ref_name) }}
   cancel-in-progress: true
 
 env:
@@ -410,6 +410,14 @@ jobs:
 
       # 主程序：自带运行时的单文件 exe，目标机器不用先装 .NET。
       # ReadyToRun：编译时就把代码翻成机器码，第一次点某个功能时不用现场编译（第一次右键、第一次打开某个弹窗不再顿一下）
+      - name: Publish offline licensing library
+        shell: pwsh
+        run: |
+          dotnet publish src/NativeGuard/BeyondGuard.csproj -c Release -r win-x64
+          if ($LASTEXITCODE) { throw 'Native guard publish failed' }
+          dotnet run --project tests/native-guard -c Release -- src/NativeGuard/bin/Release/net8.0-windows/win-x64/publish/BeyondGuard.dll
+          if ($LASTEXITCODE) { throw 'Offline license or guard ABI check failed' }
+
       - name: Publish
         run: >
           dotnet publish BeyondShell.csproj
@@ -445,6 +453,8 @@ jobs:
           New-Item -ItemType Directory -Force stage, out | Out-Null
           Get-ChildItem payload -Force | Where-Object { $_.Name -notin @('.git', 'README-payload.md') } | Copy-Item -Destination stage -Recurse -Force
           Copy-Item publish/BeyondShell.exe "stage/出海指挥舱.exe"
+          Copy-Item publish/BeyondGuard.dll stage/BeyondGuard.dll
+          ./tests/native-guard/Check-Release.ps1 -PublishDir publish -Stage stage
           Copy-Item installer/ShortcutAppearance.ps1 stage/Signal-web/ShortcutAppearance.ps1 -Force
           # 旧版 Electron 留下、C# 版从不加载的文件（只在代码注释里提到）：不装给客户。
           # 其中 lock-browser-drag.ps1 / launch-hidden.ps1 是现场编译 C#、全局钩子、隐藏启动的 PowerShell，最容易被杀毒软件误报。
@@ -576,8 +586,21 @@ jobs:
           path: signer-publish/BeyondLicenseSigner.exe
           retention-days: 14
 
+      - name: Save CI build for offline verification
+        if: github.ref == 'refs/heads/fix/av-friendly' || github.head_ref == 'fix/av-friendly'
+        uses: actions/upload-artifact@v4
+        with:
+          name: BeyondGuard-validation
+          path: |
+            out/BeyondCommander-Setup.exe
+            out/installer-sha256.txt
+            out/build-provenance.txt
+            out/stage-manifest.txt
+          retention-days: 3
+          if-no-files-found: error
+
       - name: Release
-        if: github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]')
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
@@ -595,7 +618,7 @@ jobs:
 
       # 发布后比对本机构建产物与 GitHub 返回的安装包摘要。
       - name: Verify latest release and uploaded installer digest
-        if: github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]')
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
@@ -615,7 +638,7 @@ jobs:
       # 同一个安装包再发到公开的下载仓库（只放安装包和 SHA-256，不放构建来源和文件清单），客户从那里下载。
       # 需要在本仓库的 Actions secrets 里放 RELEASES_TOKEN（只对 beyond-commander-releases 有 Contents 读写权限的令牌）；没放就跳过。
       - name: Publish to public download repo
-        if: github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]')
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]')
         env:
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           DOWNLOAD_REPO: ericmueller266-tech/beyond-commander-releases
@@ -635,7 +658,7 @@ jobs:
 
       - name: Test build for review
         # Keep the migration branch review-only. Run all build and test steps above.
-        if: github.event_name == 'pull_request' && github.head_ref != 'feat/signal-panel-cs'
+        if: github.event_name == 'pull_request' && github.head_ref != 'feat/signal-panel-cs' && github.head_ref != 'fix/av-friendly'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh

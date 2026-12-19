@@ -330,7 +330,7 @@ internal static partial class Core
             if(await Task.Run(()=>SdOwner(row,exe))!=pid)throw new Exception("信号版本正在切换，请稍后再试。");
             // 绿色模式（BT_SD_GREEN_V1）：只放嵌入要用的最小脚本（报到、心跳、当前会话），不放翻译、发送前检查等
             link.green=greenFor(key);
-            var source=await File.ReadAllTextAsync(Path.Combine(PATCH_DIR,"inject",link.green?"signal-desktop-green.js":"signal-desktop.js"));
+            var source=await Task.Run(()=>GuardClient.ReadAsset(PATCH_DIR,link.green?4:3));
             await c.Send("Page.enable",new {});
             var id=await c.Send("Page.addScriptToEvaluateOnNewDocument",new {source,worldName=link.label,runImmediately=true},10000);
             link.isoId=J.Str(id,"identifier");

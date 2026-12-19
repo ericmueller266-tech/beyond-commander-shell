@@ -32,6 +32,7 @@ if ($setup.ExitCode -ne 0) {
     throw "Setup exit $($setup.ExitCode). $detail"
 }
 $program = Join-Path $dest '出海指挥舱.exe'
+if (!(Test-Path -LiteralPath (Join-Path $dest 'BeyondGuard.dll') -PathType Leaf)) { throw 'Missing offline guard in installation' }
 if (!(Test-Path -LiteralPath $program)) { throw 'Default per-user install location missing.' }
 $child = Start-Process -FilePath $program -WorkingDirectory $dest -PassThru
 try {

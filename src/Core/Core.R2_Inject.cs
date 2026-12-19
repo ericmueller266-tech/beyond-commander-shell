@@ -98,11 +98,11 @@ internal static partial class Core
 
     static bool LoadInjectBundle()
     {
-        if (!string.IsNullOrEmpty(injectIsolated) && !string.IsNullOrEmpty(injectMain)) return true;
+        if (!string.IsNullOrEmpty(injectIsolated) && !string.IsNullOrEmpty(injectMain)) return GuardClient.Current();
         try
         {
-            injectIsolated = File.ReadAllText(Path.Combine(PATCH_DIR, "inject", "bundle-isolated.js"), Encoding.UTF8);
-            injectMain = File.ReadAllText(Path.Combine(PATCH_DIR, "inject", "bundle-main.js"), Encoding.UTF8);
+            injectIsolated = GuardClient.ReadAsset(PATCH_DIR, 1);
+            injectMain = GuardClient.ReadAsset(PATCH_DIR, 2);
             if (string.IsNullOrWhiteSpace(injectIsolated) || string.IsNullOrWhiteSpace(injectMain)) throw new InvalidDataException("empty patch bundle");
             log("patch inject bundle", injectIsolated.Length / 1024, "KB +", injectMain.Length / 1024, "KB");
         }

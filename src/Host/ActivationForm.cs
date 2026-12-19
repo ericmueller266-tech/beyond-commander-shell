@@ -6,24 +6,26 @@ namespace BeyondShell;
 // 有有效授权就直接过；没有就弹一个独立的小窗口让你激活。独立窗口，和主界面、锁屏那套完全分开，拦不住也拖不垮正在跑的东西。
 internal static class LicenseGate
 {
-    static string KeyPath => Path.Combine(Paths.ROOT, "license.key");
+    internal static string KeyPath => Path.Combine(Paths.ROOT, "license.key");
 
     // true = 已授权（或没启用授权）可以继续；false = 用户没激活就关掉了窗口，应当退出
     public static bool Ensure()
     {
-        if (!License.Active) return true;   // 没开强制（Enforce=false）或没配公钥：直接放行
+#if !BEYOND_NATIVE_GUARD
+        if (!License.Active) return true;
+#endif
         string existing = null;
         try { if (File.Exists(KeyPath)) existing = File.ReadAllText(KeyPath); } catch { }
         string why = "";
-        if (!string.IsNullOrWhiteSpace(existing) && License.Verify(existing, out why) != null) return true;
+        if (!string.IsNullOrWhiteSpace(existing) && GuardClient.Verify(existing, out why)) return true;
         // 授权文件坏了（断电留下的空文件等）：试上一次保存前的那份，有效就写回，不用客户重新输激活码
         try
         {
             string bak = File.Exists(KeyPath + ".bak") ? File.ReadAllText(KeyPath + ".bak") : null;
-            if (!string.IsNullOrWhiteSpace(bak) && License.Verify(bak, out _) != null)
+            if (!string.IsNullOrWhiteSpace(bak) && GuardClient.Verify(bak, out _))
             {
                 Log.Write("license key restored from bak");
-                try { DurableFile.WriteText(KeyPath, bak.Trim()); } catch { }
+                if (!Save(bak.Trim())) throw new IOException("授权备份未能恢复");
                 return true;
             }
         }
@@ -211,8 +213,7 @@ internal sealed class ActivationForm : Form
     {
         string code = codeBox.Text?.Trim() ?? "";
         if (code == "") { errLabel.Text = "请先粘贴授权码。"; codeBox.Focus(); return; }
-        var info = License.Verify(code, out string why);
-        if (info == null) { errLabel.Text = string.IsNullOrEmpty(why) ? "授权码无效，请确认复制完整。" : why; return; }
+        if (!GuardClient.Verify(code, out string why)) { errLabel.Text = string.IsNullOrEmpty(why) ? "授权码无效，请确认复制完整。" : why; return; }
         if (!LicenseGate.Save(code)) { errLabel.Text = "授权保存失败，请用管理员身份运行，或检查程序目录是否可写。"; return; }
         DialogResult = DialogResult.OK;
         Close();
