@@ -21,6 +21,19 @@ var valid=Sign(License.MachineId(),0);
 var expired=Sign("",1);
 var different=Sign("not-this-computer",0);
 byte[] output=new byte[512];
+var strictUtf8=new UTF8Encoding(false,true);
+foreach (var (message,expected) in new[]{
+    ("授权到期","授权到期"),
+    (new string('a',512),new string('a',512)),
+    (new string('a',513),new string('a',512)),
+    (new string('错',200),new string('错',170)),
+    (new string('a',508)+"😀x",new string('a',508)+"😀"),
+    (new string('a',509)+"😀x",new string('a',509))
+})
+{
+    var n=Exports.WriteReason(message,output);
+    Check(n is >=-512 and <0 && strictUtf8.GetString(output,0,-n)==expected,"UTF-8 error prefix "+(-n)+" bytes");
+}
 Check(Exports.Evaluate(valid,pub,0,output)==8 && BitConverter.ToInt64(output)==0,"V2 signed machine-bound perpetual license");
 Check(Exports.Evaluate(Sign("",DateTimeOffset.UtcNow.ToUnixTimeSeconds()+3600),pub,0,output)==8,"V2 timed unbound license");
 for(int id=1;id<=4;id++)
@@ -56,6 +69,8 @@ if(args.Length>1)
     if (args[0]!="--managed")
     {
         var shell=System.Reflection.Assembly.LoadFile(Path.GetFullPath(args[1]));
+        Check(shell.GetType("BeyondShell.GuardClient",true)!.GetMethod("Authorize",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Static)!=null &&
+              shell.GetType("BeyondShell.License",true)!.GetMethod("Verify")==null,"single-file host uses the native guard");
         var expected=shell.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute),false)
             .Cast<System.Reflection.AssemblyMetadataAttribute>().Single(a=>a.Key=="Beyond.Guard.SHA256").Value;
         Check(expected==Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(args[0]))),"guard identity pinned to host");

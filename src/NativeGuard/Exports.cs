@@ -24,11 +24,18 @@ internal static unsafe class Exports
         catch { dest.Clear(); return 0; }
     }
 
+    internal static int WriteReason(string reason, Span<byte> dest)
+    {
+        // Convert stops before a complete Unicode scalar would exceed the ABI buffer.
+        Encoding.UTF8.GetEncoder().Convert(reason.AsSpan(), dest, true, out _, out int written, out _);
+        return -written;
+    }
+
     internal static int Evaluate(string text,string issuer,int resource, Span<byte> dest)
     {
         dest.Clear();
         var info = License.VerifySigned(text,issuer,out string why);
-        if (info == null) return -Encoding.UTF8.GetBytes(why.AsSpan(),dest);
+        if (info == null) return WriteReason(why,dest);
         if (resource == 0)
         {
             BinaryPrimitives.WriteInt64LittleEndian(dest,info.Expiry);

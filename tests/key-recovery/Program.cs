@@ -1,6 +1,11 @@
 using System.Reflection;
 using System.Text.Json.Nodes;
 var cdp=Assembly.Load("BeyondShell").GetType("BeyondShell.Cdp",true)!;
+var guard=cdp.Assembly.GetType("BeyondShell.GuardClient",true)!;
+if(guard.GetMethod("Authorize",BindingFlags.NonPublic|BindingFlags.Static)!=null ||
+    cdp.Assembly.GetType("BeyondShell.License",true)!.GetMethod("Verify")==null)
+    throw new Exception("Ordinary builds must not require a separately published guard");
+Console.WriteLine("PASS ordinary build keeps offline managed verification");
 var client=Activator.CreateInstance(cdp,(Action<string>)(_=>{}));
 var quotaType=cdp.Assembly.GetType("BeyondShell.AiBalance",true)!;
 object Quota(string method,params object[] args)=>quotaType.GetMethod(method,BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,args)!;
