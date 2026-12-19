@@ -6,6 +6,44 @@ internal static partial class Core
 {
     sealed record WallpaperFrame(string Stamp,string Image,int Opacity,double Width,double Height,double Left,double Top,double Aspect);
     static WallpaperFrame signalFrame;
+    static Bitmap cardWallpaper;
+
+    // The trusted shell WebView already decodes WebP. Keep one small, softly
+    // blurred center crop for both kinds of cards, independent of theme.
+    static async Task UpdateCardWallpaper(WallpaperFrame frame)
+    {
+        cardWallpaper?.Dispose();
+        cardWallpaper = null;
+        RefreshNotificationCards();
+        if (frame.Image.Length == 0) return;
+        try {
+            var script = $$"""
+                (async () => {
+                  const img = new Image();
+                  img.src = {{System.Text.Json.JsonSerializer.Serialize(frame.Image)}};
+                  await img.decode();
+                  const canvas = document.createElement('canvas');
+                  const w = canvas.width = 720, h = canvas.height = 228;
+                  const scale = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+                  const sw = w / scale, sh = h / scale;
+                  const ctx = canvas.getContext('2d');
+                  ctx.filter = 'blur(6px)';
+                  ctx.drawImage(img, (img.naturalWidth-sw)/2, (img.naturalHeight-sh)/2, sw, sh, 0, 0, w, h);
+                  return canvas.toDataURL().split(',')[1];
+                })()
+                """;
+            var args = System.Text.Json.JsonSerializer.Serialize(new { expression = script, awaitPromise = true, returnByValue = true });
+            var json = await mainWin.Web.CoreWebView2.CallDevToolsProtocolMethodAsync("Runtime.evaluate", args);
+            if (quitting || signalFrame != frame) return;
+            string png = JsonNode.Parse(json)?["result"]?["value"]?.GetValue<string>();
+            if (string.IsNullOrEmpty(png)) return;
+            using var stream = new MemoryStream(Convert.FromBase64String(png));
+            using var image = new Bitmap(stream);
+            cardWallpaper = new Bitmap(image);
+            RefreshNotificationCards();
+        } catch (Exception e) { log("notification wallpaper unavailable", e.GetType().Name); }
+    }
+
     static bool wallBusy;
     static string checkedTarget;
     static long nextWallCheck;
@@ -75,9 +113,12 @@ internal static partial class Core
         if(current!=null) current.glassRetryAt=0;
         ApplyGlass(current);
         if (image.Length==0 && signalFrame==null) return true;
+        var previous=signalFrame;
         signalFrame=new WallpaperFrame(Guid.NewGuid().ToString("N"),image,Math.Clamp(args.Int(1),32,88),
             Math.Clamp(args.N0(2),1,16),Math.Clamp(args.N0(3),1,16),Math.Clamp(args.N0(4),0,16),Math.Clamp(args.N0(5),0,16),
             args.N0(6) is > 0.05 and < 20 ? args.N0(6) : 0);   // 显示区域的高/宽：有了就全部按页面宽度换算，切回窗口时页面高度跳一下壁纸也不会被拉伸
+        if (previous?.Image != image || (image.Length != 0 && cardWallpaper == null))
+            Js.Fire(UpdateCardWallpaper(signalFrame));
         nextWallCheck=nextNativeCheck=0;
         navSoon();
         return true;

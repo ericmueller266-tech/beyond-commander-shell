@@ -7,5 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/Core/Core.UnreadCard.cs" />
+    <Compile Include="../../src/Core/Core.NotificationCard.cs" />
+    <Compile Include="../../src/Host/BrandDialog.cs" />
   </ItemGroup>
 </Project>

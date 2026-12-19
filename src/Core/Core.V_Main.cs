@@ -7,7 +7,11 @@ namespace BeyondShell;
 internal static partial class Core
 {
     // The tray is created only when requested, before the host is hidden.
-    internal static void RefreshTrayAppearance() => workspaceTray.RefreshAppearance();
+    internal static void RefreshTrayAppearance()
+    {
+        workspaceTray.RefreshAppearance();
+        RefreshNotificationCards();
+    }
     static readonly WorkspaceTray workspaceTray = new(() => mainWin, () => quitting, hideTrayMembers, () => layout(), () => Js.Fire(shutdown()), () => toast("系统托盘暂不可用，指挥舱保持打开。", "warn"));
     static void hideTrayMembers()
     {

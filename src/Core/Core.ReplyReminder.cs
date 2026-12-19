@@ -7,15 +7,13 @@ internal static partial class Core
 {
     // The page owns the conversation mapping. Only a random reminder id crosses
     // the bridge, so a click cannot navigate to an arbitrary URL.
-    sealed class ReplyCard : Form
+    sealed class ReplyCard : NotificationCard
     {
-        protected override bool ShowWithoutActivation => true;
-        protected override CreateParams CreateParams {
-            get { var cp=base.CreateParams;cp.ExStyle|=0x08000080;return cp; }
-        }
+
         readonly NotifyIcon icon;
         readonly System.Windows.Forms.Timer watch = new(){Interval=700};
         static readonly List<ReplyCard> open=new();
+        public static IEnumerable<ReplyCard> Open => open;
         static readonly List<(PatchPage page,int ctx,Tab tab,string id,string name)> waiting=new();
         static void Drain()
         {
@@ -42,16 +40,23 @@ internal static partial class Core
             waiting.Add((page,page.ctx,tab,token,name));
             Drain();
         }
+        public static void HideForLock()
+        {
+            foreach (var card in open) {
+                card.Hide();
+                card.icon.Visible = false;
+            }
+        }
         void Reveal()
         {
             Show();
-            try{icon.Visible=true;icon.ShowBalloonTip(10000,"回复时间到了",Text,ToolTipIcon.Info);}catch{}
+            try{icon.Visible=true;icon.ShowBalloonTip(10000,Text,Heading,ToolTipIcon.Info);}catch{}
         }
         public static void Stack()
         {
             var area=Screen.FromHandle(hostHwnd).WorkingArea;
             int x=area.Right-14,y=area.Bottom-14;
-            foreach(var card in UnreadCard.Open.Cast<Form>().Concat(open)){
+            foreach(var card in UnreadCard.Open.Cast<NotificationCard>().Concat(open)){
                 if(y-card.Height<area.Top){x-=card.Width+10;y=area.Bottom-14;}
                 card.Location=new Point(Math.Max(area.Left,x-card.Width),y-card.Height);
                 y-=card.Height+10;
@@ -60,20 +65,14 @@ internal static partial class Core
         bool Live()=>Live(Page,context,tab);
         static bool Live(PatchPage Page,int context,Tab tab)=>!quitting && tabs.Contains(tab) && Page.ctx==context && !Page.cdp.Closed &&
             (sdLinks.GetValueOrDefault(tab.key)==Page || sessionAlive(Page));
-        ReplyCard(PatchPage page,Tab t,string id,string who)
+        ReplyCard(PatchPage page,Tab t,string id,string who) : base("回复时间到了")
         {
             Page=page;context=page.ctx;tab=t;token=id;
-            Text=dispName(tab.key,tab.name)+" · "+string.Concat(who.Where(c=>c<'\u2066'||c>'\u2069'));
-            FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;
-            ShowInTaskbar=false;TopMost=true;BackColor=Color.FromArgb(36,104,222);
-            Padding=new Padding(2);ClientSize=new Size(332,88);
-            var button=new Button{Dock=DockStyle.Fill,BackColor=Color.FromArgb(242,247,255),
-                FlatStyle=FlatStyle.Flat,ForeColor=Color.FromArgb(20,47,95),TextAlign=ContentAlignment.MiddleLeft,
-                Padding=new Padding(12,0,8,0),UseMnemonic=false,AutoEllipsis=true,Cursor=Cursors.Hand,
-                Font=new Font("Microsoft YaHei UI",10),Text="回复时间到了  ·  点击回到会话\r\n"+Text};
-            button.FlatAppearance.BorderSize=0;Controls.Add(button);
-            icon=new NotifyIcon{Icon=mainWin.Icon??SystemIcons.Application,Text="出海指挥舱 · 回复提醒"};
-            button.Click+=(_,_)=>Js.Fire(OpenChat());icon.BalloonTipClicked+=(_,_)=>Js.Fire(OpenChat());
+            Heading=dispName(tab.key,tab.name)+" · "+string.Concat(who.Where(c=>c<'\u2066'||c>'\u2069'));
+            Detail="点击回到会话";
+            icon=new NotifyIcon();
+            RefreshAppearance();
+            icon.BalloonTipClicked+=(_,_)=>Js.Fire(OpenChat());
             icon.Click+=(_,_)=>Js.Fire(OpenChat());
             watch.Tick+=(_,_)=>{
                 if(!Live()){Dispose();return;}
@@ -82,6 +81,14 @@ internal static partial class Core
                 else if(!locked&&!Visible)Reveal();
             };
         }
+        protected override void OpenTarget() => Js.Fire(OpenChat());
+        public override void RefreshAppearance()
+        {
+            base.RefreshAppearance();
+            icon.Icon = mainWin.Icon ?? BrandTheme.AppIcon;
+            icon.Text = Text;
+        }
+
         async Task OpenChat()
         {
             if(opening||!Live()||appLock?.Locked==true)return;

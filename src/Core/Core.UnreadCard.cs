@@ -36,18 +36,12 @@ internal static partial class Core
         UnreadCard.Update(t, delta, port);
     }
 
-    sealed class UnreadCard : Form
+    sealed class UnreadCard : NotificationCard
     {
         public static readonly List<UnreadCard> Open = new();
         readonly Tab tab;
-        readonly Label message;
         readonly System.Windows.Forms.Timer expiry = new() { Interval = 5000 };
         int added, signalPort;
-
-        protected override bool ShowWithoutActivation => true;
-        protected override CreateParams CreateParams {
-            get { var cp = base.CreateParams; cp.ExStyle |= 0x08000080; return cp; }
-        }
 
         static bool ShowsSignal(Tab t, int port) => port > 1024 && t != null &&
             (t.type == SdType ? t.signalWebPort == port : t.signalCounts.ContainsKey(port));
@@ -91,38 +85,21 @@ internal static partial class Core
         void Render(int delta, int total)
         {
             added = Math.Min(total, added + delta);
-            message.Text = $"有 {added} 条新消息（共 {total} 条未读）· 点击切换";
+            Detail = $"有 {added} 条新消息（共 {total} 条未读）· 点击切换";
+            RefreshAppearance();
         }
 
-        UnreadCard(Tab t)
+        UnreadCard(Tab t) : base("新消息")
         {
             tab = t;
-            FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.Manual;
-            ShowInTaskbar = false;
-            TopMost = true;
-            BackColor = Color.FromArgb(36,104,222);
-            ClientSize = new Size(332,88);
-            Padding = new Padding(2);
-            Cursor = Cursors.Hand;
-            Label Line(string text) => new Label {
-                Text = text, AutoEllipsis = true, UseMnemonic = false,
-                Dock = DockStyle.Top, Height = 42, Padding = new Padding(12,0,6,0),
-                TextAlign = ContentAlignment.MiddleLeft, BackColor = Color.FromArgb(242,247,255),
-                ForeColor = Color.FromArgb(20,47,95)
-            };
-            message = Line("");
-            Controls.Add(message);
-            Controls.Add(Line(dispName(t.key,t.name)));
-            MouseClick += ClickCard;
-            foreach (Control control in Controls) control.MouseClick += ClickCard;
-            expiry.Tick += (_,_) => Dispose();
+            Heading = dispName(t.key, t.name);
+            expiry.Tick += (_, _) => Dispose();
         }
 
-        void ClickCard(object sender, MouseEventArgs e)
+        protected override void OpenTarget()
         {
             Dispose();
-            if (e.Button != MouseButtons.Left || quitting || appLock?.Locked == true || !tabs.Contains(tab)) return;
+            if (quitting || appLock?.Locked == true || !tabs.Contains(tab)) return;
             if (away()) workspaceTray.Restore();
             select(tab.id, true, sendSelection);
         }

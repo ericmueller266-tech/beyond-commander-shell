@@ -217,6 +217,8 @@ internal static partial class Core
     {
         if (exitFinished) return;
         exitFinished = true;
+        cardWallpaper?.Dispose();
+        cardWallpaper = null;
         UnreadCard.Dismiss();
         markClosing();
         stopBrowserDragGuard();

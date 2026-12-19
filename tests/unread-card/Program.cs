@@ -22,7 +22,13 @@ internal static partial class Core
     static Tab activeTab() => current;
     static bool away() => hidden;
     static string dispName(string key, string name) => name;
-    static class ReplyCard { public static void Stack() {} }
+    static Bitmap cardWallpaper;
+    static readonly Host mainWin = new();
+    class Host { public string DisplayName = "工作台"; public Icon Icon = SystemIcons.Information; }
+    static class ReplyCard {
+        public static readonly List<NotificationCard> Open = new();
+        public static void Stack() {}
+    }
     static class workspaceTray { public static void Restore() => hidden = false; }
     static void sendSelection() {}
     static void select(int id, bool user, Action publish)
@@ -31,9 +37,49 @@ internal static partial class Core
         UnreadCard.Dismiss(current);
     }
 
-    [STAThread]
-    static void Main()
+    sealed class PreviewCard : NotificationCard
     {
+        public PreviewCard(string kind, string heading, string detail) : base(kind)
+        {
+            Heading = heading;
+            Detail = detail;
+            RefreshAppearance();
+        }
+        protected override void OpenTarget() {}
+    }
+
+    static void Preview(string path)
+    {
+        mainWin.DisplayName = "远航工作台";
+        using var icon = new Icon("app.ico");
+        mainWin.Icon = icon;
+        using var message = new PreviewCard("新消息", "新加坡 · 客服 02", "有 3 条新消息（共 12 条未读）· 点击切换");
+        using var reply = new PreviewCard("回复时间到了", "Signal · 陈先生", "点击回到会话");
+        int w = message.Width, h = message.Height;
+        using var output = new Bitmap((w+48)*2, 2*h+60);
+        using var g = Graphics.FromImage(output);
+        for (int i = 0; i < 2; i++) {
+            BrandTheme.Mode = i == 0 ? "light" : "dark";
+            using var bg = new SolidBrush(i == 0 ? Color.FromArgb(221,230,244) : Color.FromArgb(5,10,23));
+            g.FillRectangle(bg, i*(w+48), 0, w+48, output.Height);
+            int y = 24;
+            foreach (var card in new[] {message,reply}) {
+                using var bitmap = new Bitmap(w,h);
+                card.DrawToBitmap(bitmap, card.ClientRectangle);
+                g.DrawImageUnscaled(bitmap, i*(w+48)+24, y);
+                y += h+12;
+            }
+        }
+        output.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+    }
+
+    [STAThread]
+    static void Main(string[] args)
+    {
+        if (args.Length > 0) { Preview(args[0]); return; }
+        BrandTheme.ModeSource = () => "light";
+        BrandTheme.AppIcon = SystemIcons.Application;
+        BrandTheme.Logger = Console.WriteLine;
         var cards = UnreadCard.Open;
         Tab Add(string key) {
             var t = new Tab { id = tabs.Count, key = key, name = key, type = "browser" };
@@ -55,7 +101,27 @@ internal static partial class Core
         var first = cards.Single();
         Check(first.Visible && !first.ShowInTaskbar && first.TopMost, "tray/minimized");
         ConfirmUnread(a, 11, new());
-        Check(cards.Single() == first && first.Controls.Cast<Control>().Any(c => c.Text.Contains("3 条新消息")), "merge");
+        Check(cards.Single() == first && first.AccessibleName.Contains("3 条新消息"), "merge");
+        using var preview = new Bitmap(first.Width, first.Height);
+        int Background() {
+            RefreshNotificationCards();
+            first.DrawToBitmap(preview, first.ClientRectangle);
+            return preview.GetPixel(5, 5).ToArgb();
+        }
+        BrandTheme.Mode = "light";
+        int gradient = Background();
+        mainWin.DisplayName = "一线客服";
+        mainWin.Icon = SystemIcons.Warning;
+        cardWallpaper = new Bitmap(8, 8);
+        using (var g = Graphics.FromImage(cardWallpaper)) g.Clear(Color.Red);
+        int light = Background();
+        Check(first.Text == "一线客服 · 新消息" && light != gradient, "brand and wallpaper refresh");
+        BrandTheme.Mode = "dark";
+        Check(Color.FromArgb(Background()).GetBrightness() < Color.FromArgb(light).GetBrightness(), "dark overlay");
+        cardWallpaper.Dispose();
+        cardWallpaper = null;
+        BrandTheme.Mode = "light";
+        Check(Background() == gradient, "clear wallpaper restores gradient");
         select(a.id, true, sendSelection);
         Check(first.IsDisposed && cards.Count == 0, "selection");
         muted.Add(a.key);
