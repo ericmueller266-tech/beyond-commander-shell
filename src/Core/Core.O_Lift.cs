@@ -93,8 +93,14 @@ internal static partial class Core
         }
         finally
         {
-            // 还停在“看不见”的状态（没换成 / 剪裁失败）：撤掉，宁可露出原生顶栏也不能让浏览器看不见；之后的维护会重新剪好
-            if (cloaked && t.clipKey == "lift-hidden" && t.OwnsWindow) W.SetWindowRgn(h, 0, true);
+            // Keep a managed browser clipped if it is too busy for the first resize.
+            // Retry with the latest layout after the transition, never reveal the native toolbar.
+            if(cloaked&&t.clipKey=="lift-hidden"&&t.OwnsWindow){
+                if(topInset(t)>0&&isBrowserTab(t)){
+                    t.settled=false;
+                    setTimeout(()=>{if(!quitting&&tabs.Contains(t)&&t.OwnsWindow&&activeTab()==t)scheduleLayout();},120);
+                }else W.SetWindowRgn(h,0,true);
+            }
             t.clipKey = "";
             if (!applied && t.OwnsWindow)
             {

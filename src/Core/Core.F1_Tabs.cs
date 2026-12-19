@@ -315,7 +315,13 @@ internal static partial class Core
                         setTimeout(() =>
                         {
                             if (quitting || !tabs.Contains(tab) || !tab.OwnsWindow || tab.clipKey != "first-paint") { Js.Post(sendSelection); return; }
-                            if (wantClip) clip(tab, clipRect); else unclip(tab);
+                            if(activeTab()!=tab||overlay||away()||awaitingHostRect){
+                                tab.pendingReveal=true;Js.Post(sendSelection);return;
+                            }
+                            if(isBrowserTab(tab)&&clipWanted(tab)&&targetRect(tab) is {} latest){
+                                var bounds=embedFrame(tab,latest);
+                                topClip(tab,bounds.w,bounds.h,topInset(tab));
+                            }else if (wantClip) clip(tab, clipRect); else unclip(tab);
                             Js.Post(sendSelection);   // 画好了：撤掉加载动画
                         }, 260);
                     }
