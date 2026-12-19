@@ -1,6 +1,6 @@
 const {attach,store,hooks}=require('./inject-host.cjs');
 const {chromium}=require('playwright'),assert=require('node:assert/strict');
-const origin='https://euw4.badoo.com';
+const origin='https://usc1.badoo.com';
 store['gm:translate:chat-tr-all-v3:'+origin]={bubble:'google',draft:'google',reverse:'google',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true,livePreview:false};
 hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify([[['测试译文','Hello']]])).toString('base64')});
 function row(side,text){
@@ -26,6 +26,13 @@ function row(side,text){
  await page.locator('#send').click();
  assert.equal(await page.evaluate(()=>window.cam),1);
  assert.equal(await page.evaluate(()=>window.sent),0);
+ for(const path of ['/login','/profile/123','/messages/']){
+   await page.goto(origin+path);
+   await input.fill('你好');
+   await page.locator('#send').click();
+   assert.equal(await page.evaluate(()=>window.sent),1,path);
+   assert.equal(await page.locator('.ct-row').count(),0,path);
+ }
  assert.deepEqual(errors,[]);
  console.log('PASS Badoo chat rows, reverse, send protection, attachment controls');
  }finally{await b.close()}

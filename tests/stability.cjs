@@ -169,3 +169,27 @@ test('network errors allow only known host messages and release abort listeners'
     await assert.rejects(run(Promise.reject(Error('offline')),ctl.signal),/offline/);assert.equal(count(),0);
     const p=run(new Promise(()=>{}),ctl.signal);ctl.abort();await assert.rejects(p,{name:'AbortError'});assert.equal(count(),0);
 });
+
+test('Badoo registration is idempotent and only admits regional chat callers',()=>{
+    const dir='payload/resources/app/patch';
+    const read=file=>fs.readFileSync(dir+'/'+file,'utf8');
+    const files=['manifest.json','background/bt-remote-host.js','background/worker.js',
+        'contentscript/wbx-translate.js','contentscript/wbx-main-send-guard.js','contentscript/wbx-input-lock.js'];
+    const before=files.map(read);
+    require('../tools/badoo.cjs')(dir);
+    assert.deepEqual(files.map(read),before);
+    const worker=read('background/worker.js');
+    const caller=vm.runInNewContext(extract(worker,'function isBeyondCaller(sender)', '// Each service')+';isBeyondCaller',
+        {URL,chrome:{runtime:{id:'fixture'}}});
+    const allowed=(host,path='/pt-BR/messages/123')=>caller({id:'fixture',frameId:0,tab:{},url:'https://'+host+path});
+    for(const host of ['badoo.com','www.badoo.com','euw4.badoo.com','usc1.badoo.com','us-2.chat.badoo.com']){
+        assert.equal(allowed(host),true);
+        for(const path of ['/messages/','/login','/profile/123'])assert.equal(allowed(host,path),false);
+    }
+    for(const host of ['evilbadoo.com','badoo.com.evil.com','-x.badoo.com','a..badoo.com'])assert.equal(allowed(host),false);
+    for(const pattern of ['https://badoo.com/*','https://*.badoo.com/*']){
+        assert.equal(worker.split(pattern).length-1,2);
+        const groups=JSON.parse(read('manifest.json')).content_scripts.filter(g=>g.matches.includes('https://pof.com/*'));
+        assert.ok(groups.length && groups.every(g=>g.matches.includes(pattern)));
+    }
+});

@@ -77,6 +77,15 @@ static partial class BridgeDiffTests
                 return (string)(await translator.Post(body, default, vault)).Body["text"];
             }
             Check(await Translate()=="私密译文" && await Translate()=="私密译文" && handler.Calls.Count==1,"persistent bubble hit");
+            input["context"]=new JsonArray("older", "newer");
+            Check(await Translate()=="私密译文" && handler.Calls.Count==1,"context change keeps encrypted bubble");
+            foreach (var field in new[]{"provider","model","apiFormat","baseUrl","prompt","noExtras"})
+            {
+                var before=input[field]?.DeepClone();
+                input[field]=field=="noExtras" ? JsonValue.Create(true) : JsonValue.Create("changed");
+                Check(vault.Read(Entry().Value)==null,"invalidate bubble on "+field);
+                if(before==null)input.Remove(field);else input[field]=before;
+            }
             meta["force"]=true;
             Check(await Translate()=="更新译文" && handler.Calls.Count==2,"forced refresh");
             var file = Directory.GetFiles(root,"*.bin",SearchOption.AllDirectories).Single();
