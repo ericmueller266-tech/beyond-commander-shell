@@ -78,6 +78,13 @@ internal sealed class PanelStore
     // 说清楚是哪个文件；runtime.json 只是运行记录，直接重建；accounts.json 用上次保存的完好副本恢复。
     public JsonArray ReadList(string path)
     {
+        if (!SamePath(path, ConfigPath)) return ReadListCore(path);
+        using var guard = AcquireAccountsLock();
+        return ReadListCore(path);
+    }
+
+    JsonArray ReadListCore(string path)
+    {
         if (!File.Exists(path)) return new JsonArray();
         string raw = StripBom(File.ReadAllText(path, Encoding.UTF8));
         bool isConfig = SamePath(path, ConfigPath), isRuntime = SamePath(path, RuntimePath);
@@ -165,12 +172,11 @@ internal sealed class PanelStore
         catch { return null; }
     }
 
-    // 用完好副本写回 accounts.json：拿到账号配置锁再写，避免盖掉同时进行的保存；拿不到锁就只用不写
+    // Called only from ReadListCore while the account file lock is held.
     void RestoreAccounts(JsonArray good)
     {
         try
         {
-            using var _ = AcquireAccountsLock();
             WriteJsonList(ConfigPath, good);
         }
         catch (Exception e) { Log("accounts.json 恢复写回失败：" + e.Message); }
@@ -217,13 +223,15 @@ internal sealed class PanelStore
     // ---- 锁 ----
 
     public IDisposable AcquireAccountsLock() => AcquireLock(ConfigPath + ".lock", "账号配置正在保存，请稍后重试");
+    internal static IDisposable AcquireLedgerLock(string root) =>
+        AcquireLock(Path.Combine(root, "deleted-accounts.json.lock"), "已删除账号记录正在更新，请稍后重试", FileOptions.DeleteOnClose);
 
-    static IDisposable AcquireLock(string lockPath, string busyMessage)
+    static IDisposable AcquireLock(string lockPath, string busyMessage, FileOptions options = FileOptions.None)
     {
         var deadline = DateTime.UtcNow.AddSeconds(5);
         while (true)
         {
-            try { return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            try { return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, options); }
             catch (IOException) when (DateTime.UtcNow <= deadline) { Thread.Sleep(40); }
             catch (UnauthorizedAccessException) when (DateTime.UtcNow <= deadline) { Thread.Sleep(40); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new PanelStoreException(busyMessage); }
@@ -234,9 +242,22 @@ internal sealed class PanelStore
 
     public JsonArray GetAccounts() => ReadList(ConfigPath);
 
+    public void MutateAccounts(Action<JsonArray> mutate)
+    {
+        using var guard = AcquireAccountsLock();
+        var items = ReadListCore(ConfigPath);
+        mutate(items);
+        WriteAccounts(items);
+    }
+
     public void SaveAccounts(JsonArray items)
     {
-        using var _ = AcquireAccountsLock();
+        using var guard = AcquireAccountsLock();
+        WriteAccounts(items);
+    }
+
+    void WriteAccounts(JsonArray items)
+    {
         WriteJsonList(ConfigPath, items);
         // 完好副本：accounts.json 以后万一坏了（断电等），用它恢复账号列表
         try { WriteJsonList(ConfigPath + ".last-good", items); }

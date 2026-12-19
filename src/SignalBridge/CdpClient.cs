@@ -22,7 +22,7 @@ internal sealed class CdpException : Exception
     public CdpException(string message) : base(message) { }
 }
 
-internal sealed class CdpClient : IDisposable
+internal sealed partial class CdpClient : IDisposable
 {
     const int ProbeTimeoutMs = 2500;
 
@@ -308,7 +308,7 @@ internal sealed class CdpClient : IDisposable
             }
         }
         catch (Exception e) { LastReceiveError = e; }
-        OnClose(socket);
+        finally { try { OnClose(socket); } finally { socket.Dispose(); } }
     }
 
     void OnMessage(string text)
@@ -504,6 +504,26 @@ internal sealed class CdpClient : IDisposable
         Reconnecting?.Invoke(err);
     }
 
+    // Never release the writer until the actual frame has completed or aborted.
+    async Task WatchWrite(ClientWebSocket socket, Task write, CancellationToken deadline)
+    {
+        try { await write.WaitAsync(deadline); }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            try
+            {
+                bool current;
+                lock (gate) current = ws == socket;
+                if (current && !write.IsCompleted)
+                {
+                    try { socket.Abort(); } catch (ObjectDisposedException) { }
+                    OnClose(socket);
+                }
+            }
+            finally { await write; }
+        }
+    }
+
     public async Task<JsonNode> Send(string method, JsonObject parameters = null, int timeoutMs = 60000, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -531,7 +551,10 @@ internal sealed class CdpClient : IDisposable
             {
                 // Never cancel a frame mid-write on the shared socket or replay an uncertain command.
                 if (!deadline.IsCancellationRequested && pending.ContainsKey(id))
-                    await socket.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None);
+                {
+                    var write = socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
+                    await WatchWrite(socket, write, timer.Token);
+                }
             }
             finally { sendLock.Release(); }
         }

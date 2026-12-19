@@ -152,7 +152,12 @@ internal sealed partial class BridgeSpeech
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception ex) { return new(409, new JsonObject { ["error"] = Message(ex) }); }
     }
-    void ForgetMemory() => jobs.Remove(jobs.Values.Where(j => j.state != "working").MinBy(j => j.saved).t.key);
+    void ForgetMemory()
+    {
+        var oldest = jobs.Values.Where(j => j.state != "working").MinBy(j => j.saved);
+        if (oldest == null) throw new Fault("转写队列已满，请稍后重试");
+        jobs.Remove(oldest.t.key);
+    }
 
     internal static void CheckWave(byte[] bytes)
     {

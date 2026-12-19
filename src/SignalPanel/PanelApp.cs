@@ -82,22 +82,31 @@ internal sealed partial class PanelApp
         }
     }
 
+    static readonly HttpClient LanClient = new(new HttpClientHandler
+        { UseCookies = false, UseProxy = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(90) };
+
     public void StopTranscriptionCheck()
     {
+        Task<JsonNode> pending;
+        CancellationTokenSource cancel;
+        Process process;
         lock (transcriptionGate)
         {
-            if (nativeProbe != null)
-            {
-                probeCancel.Cancel();
-                nativeProbe.GetAwaiter().GetResult();
-                nativeProbe = null;
-                probeCancel.Dispose();
-                probeCancel = null;
-            }
-            if (transcription == null) return;
-            try { if (!transcription.Value.process.HasExited) transcription.Value.process.Kill(true); } catch { }
-            try { transcription.Value.process.Dispose(); } catch { }
+            pending = nativeProbe;
+            cancel = probeCancel;
+            nativeProbe = null;
+            probeCancel = null;
+            process = transcription?.process;
             transcription = null;
+        }
+        using (process)
+        {
+            try { if (process != null && !process.HasExited) process.Kill(true); } catch { }
+        }
+        using (cancel)
+        {
+            cancel?.Cancel();
+            pending?.GetAwaiter().GetResult();
         }
     }
 
@@ -325,20 +334,21 @@ internal sealed partial class PanelApp
         {
             string name = Uri.UnescapeDataString(m.Groups[1].Value);
             var body = PanelSecurity.ReadBody(req) as JsonObject;
-            var items = Store.GetAccounts();
-            foreach (var a in items.OfType<JsonObject>())
+            Store.MutateAccounts(items =>
             {
-                if (body == null || !string.Equals(S(a["name"]), name, StringComparison.OrdinalIgnoreCase)) continue;
-                if (body.ContainsKey("autoStart"))
+                foreach (var a in items.OfType<JsonObject>())
                 {
-                    if (body["autoStart"] is not JsonValue v || !v.TryGetValue(out bool auto)) throw new PanelStoreException("自动启动选项必须为布尔值");
-                    a["autoStart"] = auto;
+                    if (body == null || !string.Equals(S(a["name"]), name, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (body.ContainsKey("autoStart"))
+                    {
+                        if (body["autoStart"] is not JsonValue v || !v.TryGetValue(out bool auto)) throw new PanelStoreException("自动启动选项必须为布尔值");
+                        a["autoStart"] = auto;
+                    }
+                    if (body.ContainsKey("showWindow")) a["showWindow"] = PsBool(body["showWindow"]);
+                    if (body.ContainsKey("note")) a["note"] = S(body["note"]);
+                    if (body.ContainsKey("proxy")) a["proxy"] = PanelStore.ToProxyUrl(S(body["proxy"]));
                 }
-                if (body.ContainsKey("showWindow")) a["showWindow"] = PsBool(body["showWindow"]);
-                if (body.ContainsKey("note")) a["note"] = S(body["note"]);
-                if (body.ContainsKey("proxy")) a["proxy"] = PanelStore.ToProxyUrl(S(body["proxy"]));
-            }
-            Store.SaveAccounts(items);
+            });
             return Done(View());
         });
 
@@ -380,8 +390,7 @@ internal sealed partial class PanelApp
             if (Runner.Status.Read(PsInt(account["cdpPort"]), web) != "ready") throw new PanelStoreException("请先启动此账号，再设置局域网共享");
             var body = PanelSecurity.ReadBody(req);
             string origin = "http://127.0.0.1:" + web;
-            using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(90) };
-            var msg = new HttpRequestMessage(HttpMethod.Post, origin + "/api/lan" + (firewall ? "/firewall" : ""))
+            using var msg = new HttpRequestMessage(HttpMethod.Post, origin + "/api/lan" + (firewall ? "/firewall" : ""))
             {
                 Content = new StringContent(body?.ToJsonString() ?? "", Encoding.UTF8, "application/json"),
             };
@@ -389,7 +398,7 @@ internal sealed partial class PanelApp
             string text;
             try
             {
-                using var reply = await http.SendAsync(msg);
+                using var reply = await LanClient.SendAsync(msg);
                 text = await reply.Content.ReadAsStringAsync();
                 if (!reply.IsSuccessStatusCode)
                 {

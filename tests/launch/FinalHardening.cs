@@ -1,0 +1,212 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json.Nodes;
+using BeyondShell.SignalBridge;
+using BeyondShell.SignalPanel;
+
+namespace BeyondShell.SignalBridge
+{
+    internal sealed partial class CdpClient
+    {
+        internal static async Task CheckWriteTimeout()
+        {
+            using var socket = new System.Net.WebSockets.ClientWebSocket();
+            using var client = new CdpClient { ws = socket, connected = true };
+            var reconnect = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            client.Reconnecting += _ => reconnect.TrySetResult();
+            var frame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var deadline = new CancellationTokenSource();
+            var writing = client.WatchWrite(socket, frame.Task, deadline.Token);
+            deadline.Cancel();
+            await reconnect.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (client.connected || client.ws != null || writing.IsCompleted)
+                throw new Exception("timeout failed to disconnect or released an unfinished frame");
+            frame.SetResult();
+            await writing.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+    }
+
+    internal sealed partial class BridgeSpeech
+    {
+        internal static async Task CheckLease(string root)
+        {
+            var lease = new Lease(root);
+            string path = Path.Combine(root, "worker.lock");
+            using (var held = File.OpenRead(path))
+            {
+                var release = Task.Run(lease.Dispose);
+                await Task.Delay(100);
+                if (release.IsCompleted) throw new Exception("lease did not retry");
+                held.Dispose();
+                await release.WaitAsync(TimeSpan.FromSeconds(4));
+            }
+            if (File.Exists(path)) throw new Exception("worker.lock left behind");
+            var stale = new Lease(root);
+            using (File.OpenRead(path)) stale.Dispose();
+            using var current = new Lease(root);
+            stale.Dispose();
+            if (!File.Exists(path)) throw new Exception("stale release removed new lease");
+            using var speech = new BridgeSpeech(root, null, "fixture", null);
+            for (int i = 0; i < 300; i++)
+                speech.jobs.Add(i.ToString(), new Job(new Target("a","b",i,i.ToString()),"",false,0) { state = "working" });
+            try { speech.ForgetMemory(); throw new Exception("evicted active job"); }
+            catch (Fault e) when (e.Message == "转写队列已满，请稍后重试") { }
+
+            // The candidate path is occupied again before post-install inspection fails.
+            string candidate = Directory.CreateDirectory(Path.Combine(root, "candidate")).FullName;
+            string dest = Directory.CreateDirectory(Path.Combine(root, "runtime-v1")).FullName;
+            File.WriteAllText(Path.Combine(dest,"old"),"ok");
+            foreach (var file in new[] { "whisper-cli.exe","ffmpeg.exe","ggml-base.bin" })
+                File.WriteAllText(Path.Combine(candidate,file),"fixture");
+            File.WriteAllText(Path.Combine(candidate,"ready.json"),
+                """{"whisper":"whisper-cli.exe","ffmpeg":"ffmpeg.exe","model":"ggml-base.bin"}""");
+            using var installer = new BridgeSpeech(root, null, "fixture", null, (_,_,cwd,_,_,_) =>
+            {
+                if (cwd != dest) return Task.CompletedTask;
+                Directory.CreateDirectory(candidate);
+                throw new Fault("failed inspection");
+            });
+            try { await installer.Replace(candidate, default); throw new Exception("invalid install accepted"); }
+            catch (Fault e) when (e.Message == "failed inspection") { }
+            if (!File.Exists(Path.Combine(dest,"old"))) throw new Exception("runtime not restored");
+        }
+    }
+
+    internal sealed partial class BridgeTranslation
+    {
+        internal static async Task CheckLimits()
+        {
+            long clock = 0;
+            var bridge = new BridgeTranslation { Clock = () => clock };
+            async Task<double?> Limit(int seconds)
+            {
+                using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("{}") };
+                response.Headers.RetryAfter = new(TimeSpan.FromSeconds(seconds));
+                return (await bridge.Limited(response,"route","google",default)).Retry;
+            }
+            await Limit(300);
+            clock = 1000;
+            if (await Limit(1) != 299) throw new Exception("shortened retry response");
+            try { bridge.CheckLimit("route"); throw new Exception("lost limit"); }
+            catch (Failure e) when (e.Retry == 299) { }
+            clock = 300000;
+            bridge.CheckLimit("route");
+        }
+    }
+
+    internal sealed partial class BridgeLan
+    {
+        internal static async Task CheckLifecycle(string root)
+        {
+            using var key = RSA.Create(2048);
+            var request = new CertificateRequest("CN=localhost",key,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+            using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),DateTimeOffset.UtcNow.AddDays(1));
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var lan = new BridgeLan(root,root,9302,19302,null,()=>Array.Empty<LanNet>(),async () =>
+            {
+                started.SetResult();
+                await resume.Task;
+                return (cert,"fixture");
+            });
+            File.WriteAllText(lan.file,"""{"enabled":true}""");
+            var init = lan.InitializeAsync();
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var disable = lan.ConfigureAsync(new JsonObject { ["enabled"]=false }, default);
+            lan.CloseListener();
+            resume.SetResult();
+            await Task.WhenAll(init,disable).WaitAsync(TimeSpan.FromSeconds(5));
+            if (lan.listener != null || cert.Handle != IntPtr.Zero || (bool)lan.config["enabled"]) throw new Exception("stale listener");
+            for (int i=0;i<257;i++) lan.RecordFailure("10.0."+i/256+"."+i%256,i);
+            if (lan.failures.Count!=256 || lan.failures.ContainsKey("10.0.0.0") || !lan.failures.ContainsKey("10.0.1.0"))
+                throw new Exception("incorrect LAN eviction");
+        }
+    }
+}
+
+namespace BeyondShell
+{
+    internal static partial class Core
+    {
+        static async Task CheckFinalHardening()
+        {
+            var root = Directory.CreateTempSubdirectory("final-check-").FullName;
+            var prior = (config, appLock, Js.UiSched);
+            string key = "fixture:" + Guid.NewGuid();
+            try
+            {
+                Js.UiSched = TaskScheduler.Default;
+                await BridgeSpeech.CheckLease(root);
+                await BridgeTranslation.CheckLimits();
+                await BridgeLan.CheckLifecycle(root);
+                await CdpClient.CheckWriteTimeout();
+
+                string backup = "2026-12-19_010203";
+                string before = Directory.CreateDirectory(Path.Combine(root,"backups","daily",backup)).FullName;
+                string stage = Directory.CreateDirectory(Path.Combine(root,".restore-transaction")).FullName;
+                File.WriteAllText(Path.Combine(before,"config.json"),"before");
+                File.WriteAllText(Path.Combine(root,"config.json"),"after");
+                string fresh = Path.Combine(root,"crm-hub.json");
+                File.WriteAllText(fresh,"partial");
+                File.WriteAllText(Path.Combine(stage,"journal.json"),
+                    """{"Backup":"2026-12-19_010203","Files":{"config.json":true,"crm-hub.json":false},"Complete":false}""");
+                using (File.OpenRead(fresh))
+                {
+                    try { Maint.RecoverRestore(root); throw new Exception("ignored locked rollback"); }
+                    catch (IOException) { }
+                }
+                Maint.RecoverRestore(root);
+                Maint.RecoverRestore(root);
+                if (File.Exists(fresh) || Directory.Exists(stage) || File.ReadAllText(Path.Combine(root,"config.json"))!="before")
+                    throw new Exception("incomplete restore");
+                Directory.CreateDirectory(stage);
+                File.WriteAllText(Path.Combine(root,"config.json"),"committed");
+                File.WriteAllText(Path.Combine(stage,"journal.json"),
+                    """{"Backup":"2026-12-19_010203","Files":{"config.json":true},"Complete":true}""");
+                Maint.RecoverRestore(root);
+                if (Directory.Exists(stage) || File.ReadAllText(Path.Combine(root,"config.json"))!="committed")
+                    throw new Exception("completed restore rolled back");
+
+                var store = new PanelStore(root,root);
+                await Task.WhenAll(Enumerable.Range(1,12).Select(i=>Task.Run(()=>
+                    store.MutateAccounts(items=>items.Add(new JsonObject { ["name"]="Account"+i })))));
+                if (store.GetAccounts().Count!=12) throw new Exception("lost accounts");
+
+                config = new Config { downloadFolder="private-path" };
+                appLock = new AppLock(Path.Combine(root,"lock.json"), _=>{});
+                appLock.SetPin("135790",""); appLock.LockNow();
+                var state = (JsonObject)await HandleIpc("state",new A(null));
+                if (!J.IsTrue(state["locked"]) || state["workspaces"].AsArray().Count!=0 || state.ContainsKey("downloadFolder") ||
+                    snapshot().ToJsonString().Contains("private-path") || LOCK_OK.Contains("configurePet"))
+                    throw new Exception("locked state");
+                if (BitBrowser.normalizeUrl("https://example.org")!="" || BitBrowser.normalizeUrl("54345")!=BitBrowser.DEFAULT_URL)
+                    throw new Exception("BitBrowser address");
+
+                var patch = PatchStore.For(key);
+                patch.Set(new JsonObject { [PatchStore.HanKey]=new JsonObject { ["a"]=true } });
+                int calls = 0;
+                try
+                {
+                    await patch.SetHan("a",false,()=>true,_=>
+                    {
+                        if (++calls==2) throw new Exception("secondary failure");
+                        patch.Set(new JsonObject { [PatchStore.HanKey]=new JsonObject { ["b"]=true } });
+                        return Task.FromResult(false);
+                    });
+                    throw new Exception("failed delivery accepted");
+                }
+                catch (IOException e) when (e.Message.Contains("未完全同步")) { }
+                var flags = patch.Get(true,null)[PatchStore.HanKey];
+                if (calls!=2 || !J.IsTrue(flags["a"]) || !J.IsTrue(flags["b"])) throw new Exception("lost Han setting");
+                Console.WriteLine("PASS leases, queue, CDP timeout, LAN lifecycle, 429, recovery, accounts, IPC and Han rollback");
+            }
+            finally
+            {
+                PatchStore.Delete(key);
+                (config,appLock,Js.UiSched)=prior;
+                Directory.Delete(root,true);
+            }
+        }
+    }
+}

@@ -104,7 +104,8 @@ internal sealed class PatchStore
             var previous=data[HanKey] as JsonObject;
             var requested=MergeHan(previous,host,enable);
             // Readers keep the committed value while the encrypted snapshot is in flight.
-            stagedHan=MergeHan(previous,host,false);
+            bool wasEnabled = previous?[host] is JsonValue flag && flag.TryGetValue<bool>(out var on) && on;
+            stagedHan=MergeHan(previous,host,wasEnabled);
             try{
                 var changes=Set(new JsonObject{[HanKey]=requested});
                 if(!await ConfirmSaved()||!current())throw new IOException("中文保护未保存，请重试。");
@@ -112,11 +113,13 @@ internal sealed class PatchStore
                 if(!await deliver(changes))throw new IOException("中文保护未完全同步，请重试。");
             }catch{
                 if(all.TryGetValue(key,out live)&&live==this){
-                    var safe=Set(new JsonObject{[HanKey]=MergeHan(previous,host,false)});
-                    stagedHan=null;
-                    var saved=ConfirmSaved();
-                    await deliver(safe);
-                    await saved;
+                    try {
+                        var safe=Set(new JsonObject{[HanKey]=MergeHan(data[HanKey] as JsonObject,host,wasEnabled)});
+                        stagedHan=null;
+                        var saved=ConfirmSaved();
+                        try { await deliver(safe); } catch(Exception e) { Log.Write("han rollback delivery",e.Message); }
+                        await saved;
+                    } catch(Exception e) { Log.Write("han rollback",e.Message); }
                 }
                 throw;
             }finally{stagedHan=null;}

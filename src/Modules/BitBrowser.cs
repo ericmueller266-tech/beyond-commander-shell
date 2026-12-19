@@ -20,7 +20,7 @@ internal sealed class BitCreated { public string id = "", seq = "", name = "", r
 internal sealed class BitBrowser
 {
     public const string DEFAULT_URL = "http://127.0.0.1:54345";
-    static readonly HttpClient http = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = true, PooledConnectionLifetime = TimeSpan.FromMinutes(2) }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize=32*1024*1024 };
+    static readonly HttpClient http = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) }) { Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize=32*1024*1024 };
 
     readonly Func<Config> getConfig;
     readonly Action<object[]> log;
@@ -35,7 +35,8 @@ internal sealed class BitBrowser
     {
         string s = Regex.Replace((u ?? "").Trim(), "/+$", "");
         if (s == "") return "";
-        return Regex.IsMatch(s, "^https?://", RegexOptions.IgnoreCase) ? s : "http://" + s;
+        if (Regex.IsMatch(s, "^[0-9]{2,5}$")) s = "127.0.0.1:" + s;
+        return Core.loopbackBase(s.Contains("://") ? s : "http://" + s);
     }
 
     async Task<JsonNode> post(string url, string p, object body, int timeout)

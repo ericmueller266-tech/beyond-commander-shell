@@ -309,7 +309,8 @@ internal static partial class Core
         }
         // R26：你自己在 AdsPower 里另外开着的环境还在运行：不结束 AdsPower
         var others = engines.ads ? await adsOpenIds() : null;
-        if (others != null && others.Count > 0) { log("ads quit skipped: other environments still running", others.Count); return; }
+        if (others == null) { log("ads quit skipped: unknown open profiles"); return; }
+        if (others.Count > 0) { log("ads quit skipped: other environments still running", others.Count); return; }
         if (adsServiceOwned) { if (adsServiceChild != null) await run("taskkill", new[] { "/PID", adsServiceChild.Id.ToString(), "/F" }, 8000); return; }
         var pids = await adsPids(); if (pids.Count == 0) return;
         log("ads quit", string.Join(",", pids));

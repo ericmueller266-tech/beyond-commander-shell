@@ -34,7 +34,7 @@ internal static partial class Core
     {
         try
         {
-            var me = Process.GetCurrentProcess();
+            using var me = Process.GetCurrentProcess();
             var cpu = me.TotalProcessorTime;
             long at = Now;
             int? r = appCpuPrev != null && at > appCpuPrev.Value.at ? (int)Math.Round((cpu - appCpuPrev.Value.cpu).TotalMilliseconds * 100.0 / (at - appCpuPrev.Value.at) / Math.Max(1, Environment.ProcessorCount)) : null;

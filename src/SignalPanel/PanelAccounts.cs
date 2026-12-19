@@ -230,11 +230,11 @@ internal sealed class AccountRunner
         !string.IsNullOrEmpty(dataDir) && SignalProcessMatch.List("Signal.exe").Any(r => SignalProcessMatch.IsAccountProcess("Signal.exe", r.CommandLine, dataDir));
 
     // 停一个账号：网页桥 + 这个账号目录上的所有 Signal 进程，再清掉运行记录
-    public void StopOne(string name, bool cancelQueued = true, bool stopSignal = true)
+    public void StopOne(string name, bool cancelQueued = true, bool stopSignal = true, JsonObject knownAccount = null)
     {
         if (cancelQueued && Queue != null && !Queue.Cancel(name))
             throw new PanelStoreException(name + " 的上一次启动还在收尾，请几秒后再试。");
-        var account = FindAccount(name);
+        var account = knownAccount ?? FindAccount(name);
         foreach (var row in store.GetRuntime().OfType<JsonObject>().Where(r => string.Equals(S(r["name"]), name, StringComparison.OrdinalIgnoreCase)).ToList())
             StopBridgeProcess(row);
         // 启动到一半被取消时，网页桥可能已经起来但还没记下 PID：按命令行里的账号标记找
@@ -409,13 +409,14 @@ internal sealed class AccountRunner
             psi.Environment.Remove("BEYOND_PANEL_SERVICES");
             if (services) SignalBridge.PanelServices.Configure(psi);
             proc = Process.Start(psi);
+            Task pump = null;
             if (services)
             {
                 var output = proc.StandardOutput;
                 var input = proc.StandardInput;
                 long signalStarted = StartTicks(signalPid);
                 var panel = new SignalBridge.PanelServices(() => BtSignalPark.RestoreLogin(signalPid, signalStarted, dataDir, signal));
-                _ = Task.Run(() => panel.Pump(output, input));
+                pump = Task.Run(() => panel.Pump(output, input));
             }
             long started = StartTicks(proc.Id);
             if (started == 0) throw new PanelStoreException(name + " 的网页端一启动就退出了（可能是端口被别的程序占用）。请点关闭按钮后再启动一次；还不行请把 panel.log 发给客服。");
@@ -431,6 +432,18 @@ internal sealed class AccountRunner
                 await Task.Delay(400, ct);
             }
             if (!webUp) throw new PanelStoreException(name + " 的网页端启动太久没有反应，请点关闭按钮后再启动一次。");
+            if (pump != null)
+            {
+                var owned = proc;
+                proc = null;
+                _ = DisposeAfterPump();
+                async Task DisposeAfterPump()
+                {
+                    try { await pump.ConfigureAwait(false); }
+                    catch (Exception e) { store.Log("panel services: " + e.Message); }
+                    finally { owned.Dispose(); }
+                }
+            }
         }
         catch
         {

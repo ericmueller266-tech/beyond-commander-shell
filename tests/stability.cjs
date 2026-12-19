@@ -2,6 +2,15 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+test('late shorter rate limit cannot reduce a live cooldown',()=>{
+    const {requestLimits,draftFailure}=require('../tools/translation-limits.cjs');
+    const check=requestLimits();
+    const limited=seconds=>check('same',{status:429,headers:{'retry-after':String(seconds)}});
+    const first=limited(300);
+    assert.equal(limited(1).until,first.until);
+    assert.ok(limited(600).until>first.until);
+    assert.match(draftFailure('google',{message:'HTTP 429，42 秒后再试'},String),/42 秒/);
+});
 test('Signal 429 is classified before generic English error masking, no sensitive details exposed',()=>{
     const {draftFailure,requestLimits}=require('../tools/translation-limits.cjs');
     const clean=text=>text.replace(/([：:]\s*)[A-Za-z][\s\S]*$/, '$1操作未完成，请检查桌面端状态。');

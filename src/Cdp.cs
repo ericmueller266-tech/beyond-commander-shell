@@ -94,7 +94,11 @@ internal sealed class Cdp
     {
         var outQ = new BlockingCollection<byte[]>();
         Cdp api = null;
-        api = new Cdp(raw => { if (!outQ.IsAddingCompleted) outQ.Add(Encoding.UTF8.GetBytes(raw + "\0")); });
+        api = new Cdp(raw =>
+        {
+            try { outQ.Add(Encoding.UTF8.GetBytes(raw + "\0")); }
+            catch (InvalidOperationException) { Disconnected(); } // includes ObjectDisposedException
+        });
         api.onClose = () => { try { outQ.CompleteAdding(); } catch (ObjectDisposedException) { } };
         void Disconnected() => Js.OnUiThread(() => api.Fail(new Exception("Chrome 调试管道已断开")));
         var writer = new Thread(() =>
@@ -153,37 +157,31 @@ internal sealed class Cdp
             catch (OperationCanceledException) { try { ws.Dispose(); } catch { } throw new Exception("连接浏览器超时（浏览器可能卡住了），请关掉这个窗口再重新打开"); }
             catch { ws.Dispose(); throw; }
         }
-        var sendLock = new SemaphoreSlim(1, 1);
-        Cdp api = null;
-        api = new Cdp(raw =>
+        var queue = System.Threading.Channels.Channel.CreateUnbounded<byte[]>(
+            new System.Threading.Channels.UnboundedChannelOptions { SingleReader = true });
+        var api = new Cdp(raw =>
         {
-            var bytes = Encoding.UTF8.GetBytes(raw);
-            _ = Task.Run(async () =>
-            {
-                await sendLock.WaitAsync();
-                try { await ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None); }
-                catch (Exception e) { Js.Post(() => api.Fail(e)); }
-                finally { sendLock.Release(); }
-            });
+            if (!queue.Writer.TryWrite(Encoding.UTF8.GetBytes(raw)))
+                throw new IOException("调试连接已断开");
         });
-        // 只发关闭帧，接收仍交给原有读取循环。连接无响应时也要释放套接字。
-        async Task CloseTransport()
+        api.onClose = () => queue.Writer.TryComplete();
+        _ = Task.Run(async () =>
         {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
             try
             {
-                await sendLock.WaitAsync(timeout.Token).ConfigureAwait(false);
-                try
+                await foreach (var bytes in queue.Reader.ReadAllAsync())
                 {
-                    if (ws.State is WebSocketState.Open or WebSocketState.CloseReceived)
-                        await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token).ConfigureAwait(false);
+                    if (api.Closed) break;
+                    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                    await ws.SendAsync(bytes, WebSocketMessageType.Text, true, deadline.Token);
                 }
-                finally { sendLock.Release(); }
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                if (ws.State is WebSocketState.Open or WebSocketState.CloseReceived)
+                    await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token);
             }
-            catch (Exception) { /* 对端可能已经断开 */ }
-            finally { ws.Dispose(); }
-        }
-        api.onClose = () => _ = CloseTransport();
+            catch (Exception e) { Js.Post(() => api.Fail(e)); }
+            finally { queue.Writer.TryComplete(); ws.Dispose(); }
+        });
         _ = Task.Run(async () =>
         {
             var buf = new byte[1 << 16];

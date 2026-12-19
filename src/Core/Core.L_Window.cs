@@ -212,8 +212,11 @@ internal static partial class Core
     public static void OnSessionEnd() => Js.Fire(shutdown());   // Windows 关机 / 注销：不弹确认，直接收尾
 
     // ---- 退出
+    static bool exitFinished;
     static void finishExit()
     {
+        if (exitFinished) return;
+        exitFinished = true;
         markClosing();
         stopBrowserDragGuard();
         // R67 C#：正常退出时窗口都已经关掉了。还有没关掉的（45 秒没关完就直接退的那种）：不再收回指挥舱里跟着一起被销毁，

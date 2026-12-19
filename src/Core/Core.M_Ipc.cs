@@ -8,14 +8,27 @@ namespace BeyondShell;
 // main.js 第 3970~4155 行：界面调过来的请求（第一批）
 internal static partial class Core
 {
-    // R24：锁着时只认这几件事（界面报位置、未读角标、窗口按钮、解锁）
-    static readonly HashSet<string> LOCK_OK = new() { "configurePet", "signalWallpaper", "state", "hostRect", "overlay", "setBadge", "themePainted", "win", "quit", "unlock", "lockNow", "refresh" };
+    static readonly HashSet<string> LOCK_OK = new() { "state", "hostRect", "overlay", "themePainted", "win", "quit", "unlock", "lockNow" };
+
+    internal static JsonObject LockedSnapshot() => new()
+    {
+        ["locked"] = true, ["lock"] = J.Node(appLock?.Info()), ["theme"] = config?.theme,
+        ["workspaces"] = new JsonArray(), ["external"] = new JsonArray(), ["groups"] = new JsonArray(),
+        ["sidebarOrder"] = new JsonArray(), ["adsAll"] = new JsonArray(), ["bitAll"] = new JsonArray(),
+        ["autoLaunch"] = new JsonArray(), ["mutedBrowsers"] = new JsonArray(),
+        ["engines"] = new JsonObject { ["signalHealth"] = new JsonObject(), ["hy"] = new JsonObject() },
+        ["health"] = new JsonObject(), ["bgModes"] = new JsonObject(), ["bgLevels"] = new JsonObject()
+    };
     static void h(string name, Func<A, object> fn) => Bridge.H(name, fn);
 
     // 界面每一次 bt.xxx(...) 走到这里（照 h() 的包装：锁着的时候只认几件事，出错记日志 + 弹提示，返回 null）
     public static async Task<object> HandleIpc(string name, A args)
     {
-        if (appLock != null && appLock.Locked && !LOCK_OK.Contains(name)) return null;
+        if (appLock?.Locked == true)
+        {
+            if (!LOCK_OK.Contains(name)) return null;
+            if (name == "state" && !args.IsTrue(0)) return LockedSnapshot();
+        }
         try { return await Bridge.Invoke(name, args); }
         catch (Exception e) { log(name, e.ToString()); toast(Friendly.Why(e), "warn"); return null; }
     }

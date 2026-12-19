@@ -100,18 +100,36 @@ internal sealed partial class BridgeSpeech
             var backup = dest + ".previous";
             if (Directory.Exists(backup)) backup += "-" + Guid.NewGuid();
             bool moved = Directory.Exists(dest), placed = false;
-            if (moved) Directory.Move(dest, backup);
+            if (moved) DurableFile.RetryIo(() => Directory.Move(dest, backup), ct);
             try
             {
-                Directory.Move(candidate, dest);
+                DurableFile.RetryIo(() => Directory.Move(candidate, dest), ct);
                 placed = true;
                 verified = null;
                 await Inspect(dest, false, ct);
             }
             catch
             {
-                if (placed) Directory.Move(dest, candidate);
-                if (moved) Directory.Move(backup, dest);
+                verified = null;
+                string rejected = null;
+                try
+                {
+                    if (placed && Directory.Exists(dest))
+                    {
+                        try { DurableFile.RetryIo(() => Directory.Move(dest, candidate)); }
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                        {
+                            // The staging path may itself be occupied. Free the old runtime's slot first.
+                            rejected = dest + ".rejected-" + Guid.NewGuid();
+                            if (Directory.Exists(dest)) DurableFile.RetryIo(() => Directory.Move(dest, rejected));
+                        }
+                    }
+                }
+                finally
+                {
+                    if (moved) DurableFile.RetryIo(() => Directory.Move(backup, dest));
+                }
+                if (rejected != null) Clean(rejected);
                 throw;
             }
             if (moved) Clean(backup);

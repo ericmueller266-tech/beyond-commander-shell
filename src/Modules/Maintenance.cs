@@ -422,41 +422,80 @@ internal static class Maint
     {
         lock (dailyLock) return RestoreBackupCore(root, name);
     }
+    sealed record RestoreJournal(string Backup, Dictionary<string,bool> Files, bool Complete);
+    const string RestoreStage = ".restore-transaction";
+
+    internal static void RecoverRestore(string root)
+    {
+        lock (dailyLock)
+        {
+            string stage = Path.Combine(root, RestoreStage);
+            string journal = Path.Combine(stage, "journal.json");
+            string raw = null;
+            DurableFile.RetryIo(() =>
+            {
+                try { raw = File.ReadAllText(journal); }
+                catch (Exception e) when (e is DirectoryNotFoundException or FileNotFoundException) { }
+            });
+            if (raw != null)
+            {
+                var tx = System.Text.Json.JsonSerializer.Deserialize<RestoreJournal>(raw);
+                if (tx?.Files == null || !Regex.IsMatch(tx.Backup, @"^\d{4}-\d{2}-\d{2}_\d{6}(_\d{4,})?$"))
+                    throw new IOException("恢复记录无效");
+                string backup = Path.Combine(root, "backups", "daily", tx.Backup);
+                if (!tx.Complete)
+                {
+                    foreach (var (file, existed) in tx.Files)
+                    {
+                        if (!DAILY.Contains(file) && !(Path.GetDirectoryName(file) == "patch-data" &&
+                            file.EndsWith(".json", StringComparison.OrdinalIgnoreCase) &&
+                            Path.GetFileName(file).IndexOfAny(Path.GetInvalidFileNameChars()) < 0))
+                            throw new IOException("恢复文件路径无效");
+                        string live = Path.Combine(root, file);
+                        if (existed) DurableFile.Copy(Path.Combine(backup, file), live);
+                        else DurableFile.RetryIo(() => File.Delete(live));
+                    }
+                    DurableFile.WriteText(journal, System.Text.Json.JsonSerializer.Serialize(tx with { Complete = true }));
+                }
+            }
+            if (Directory.Exists(stage)) DurableFile.RetryIo(() => Directory.Delete(stage, true));
+        }
+    }
+
     static RestoreDone RestoreBackupCore(string root, string name)
     {
+        RecoverRestore(root);
         string dir = Path.Combine(root, "backups", "daily", name ?? "");
         if (!Regex.IsMatch(name ?? "", @"^\d{4}-\d{2}-\d{2}(_\d{6}(_\d{4,})?)?$") || !Directory.Exists(dir)) throw new Exception("没找到这个备份");
         var files = Daily(dir, requireComplete: true);
         if (files.Count == 0) throw new Exception("备份中没有可恢复的文件");
         var before = dailyBackup(root, manual: true, preserveDay: name[..10]);
-        string stage = Path.Combine(root, ".restore-" + Guid.NewGuid().ToString("N")[..6]);
+        string stage = Path.Combine(root, RestoreStage);
         Directory.CreateDirectory(stage);
-        var applied = new List<string>();
+        string journal = Path.Combine(stage, "journal.json");
+        var tx = new RestoreJournal(Path.GetFileName(before.dir),
+            files.ToDictionary(f => f, f => File.Exists(Path.Combine(before.dir, f))), false);
         try
         {
             // 先完整复制到暂存目录并落盘，再逐个改名放回（改名之后断电也不会留下全 0 的文件）
             foreach (var f in files) DurableFile.Copy(Path.Combine(dir, f), Path.Combine(stage, f));
-            foreach (var f in files) { Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, f))); DurableFile.RetryIo(() => File.Move(Path.Combine(stage, f), Path.Combine(root, f), true)); applied.Add(f); }
-            return new RestoreDone { restored = applied.Count, before = before.dir };
+            DurableFile.WriteText(journal, System.Text.Json.JsonSerializer.Serialize(tx));
+            foreach (var f in files)
+            {
+                string live = Path.Combine(root, f);
+                Directory.CreateDirectory(Path.GetDirectoryName(live));
+                DurableFile.RetryIo(() => File.Move(Path.Combine(stage, f), live, true));
+            }
+            DurableFile.WriteText(journal, System.Text.Json.JsonSerializer.Serialize(tx with { Complete = true }));
         }
         catch
         {
-            bool rollbackFailed = false;
-            applied.Reverse();
-            foreach (var f in applied)
-            {
-                try
-                {
-                    string original = Path.Combine(before.dir, f), live = Path.Combine(root, f);
-                    if (File.Exists(original)) DurableFile.Copy(original, live);
-                    else File.Delete(live);
-                }
-                catch { rollbackFailed = true; }
-            }
-            if (rollbackFailed) throw new Exception("恢复中断且部分文件未能撤销。恢复前的副本位于 " + before.dir);
+            try { RecoverRestore(root); }
+            catch (Exception ex) { throw new IOException("恢复中断且部分文件未能撤销。恢复前的副本位于 " + before.dir, ex); }
             throw;
         }
-        finally { try { Directory.Delete(stage, true); } catch { } }
+        try { Directory.Delete(stage, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        return new RestoreDone { restored = files.Count, before = before.dir };
     }
 
     // ---------- 诊断包：日志、版本、各浏览器状态；不带密钥、PIN、聊天内容、客户资料
