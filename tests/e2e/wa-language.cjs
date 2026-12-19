@@ -25,7 +25,8 @@ hooks.fetch=d=>{
  const ctx=await browser.newContext({viewport:{width:1280,height:860}});
  await ctx.route('**/*',r=>r.fulfill({status:200,contentType:'text/html; charset=utf-8',body:PAGE}));
  const page=await ctx.newPage();page.setDefaultTimeout(5500);
- await attach(await ctx.newCDPSession(page),[]);
+ const session=await ctx.newCDPSession(page);
+ await attach(session,[]);
  await page.goto('https://web.whatsapp.com/');
  const sel=page.locator('select[aria-label="发送语言"]');
  await sel.waitFor({state:'attached'});
@@ -83,11 +84,11 @@ hooks.fetch=d=>{
  await page.waitForTimeout(450);
  assert.deepEqual(calls,['Bearer fake-old']);
  credentials('fake-new');
- const session=await ctx.newCDPSession(page);
  const {frameTree}=await session.send('Page.getFrameTree');
  const {executionContextId}=await session.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
  const event=await session.send('Runtime.evaluate',{contextId:executionContextId,expression:'__btEvent("storage",{"commander:keys":{"newValue":2}})'});
- assert(!event.exceptionDetails);
+ assert(!event.exceptionDetails,event.exceptionDetails?.exception?.description);
+ assert.equal(event.result.value,true);
  await page.waitForTimeout(450);
  await send('你好');
  await page.waitForFunction(()=>document.querySelector('#box').innerText.trim()==='Hello');
@@ -115,7 +116,8 @@ hooks.fetch=d=>{
    ['edge',{'commander:apply':{newValue:{draft:'edge'}}}]
  ]){
    const r=await session.send('Runtime.evaluate',{contextId:executionContextId,expression:'__btEvent("storage",'+JSON.stringify(changes)+')'});
-   assert(!r.exceptionDetails);
+   assert(!r.exceptionDetails,r.exceptionDetails?.exception?.description);
+   assert.equal(r.result.value,true);
    assert.equal(await page.locator('select[aria-label="输入翻译通道"]').inputValue(),lane);
    await send(lane==='google'?'谷歌测试':'微软测试');
    await page.waitForFunction(()=>document.querySelector('#box').innerText.trim()==='Hello');
