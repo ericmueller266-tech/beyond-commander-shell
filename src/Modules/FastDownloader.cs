@@ -22,6 +22,7 @@ internal static class FastDownloader
         {
             Directory.CreateDirectory(Path.GetDirectoryName(dest));
             string part = (cache ?? dest) + ".part", meta = part + ".meta";
+            Directory.CreateDirectory(Path.GetDirectoryName(part));
             using var lease = new FileStream(part + ".lock", FileMode.OpenOrCreate, FileAccess.Write,
                 FileShare.None, 1, FileOptions.DeleteOnClose);
             bool parallel = Enabled;
@@ -96,7 +97,8 @@ internal static class FastDownloader
         var tag = response.Headers.ETag is { IsWeak:false } strong ? strong : null;
         var modified = response.Content.Headers.LastModified;
         // Without a validator, only SHA-256 checked assets may safely reuse parts.
-        if (!parallel || size is not > 8 * MiB || !response.Headers.AcceptRanges.Contains("bytes") ||
+        if (!parallel || size is not > 8 * MiB ||
+            !response.Headers.AcceptRanges.Any(v => v.Equals("bytes", StringComparison.OrdinalIgnoreCase)) ||
             (tag == null && modified == null && !verifiedAsset))
         {
             File.Delete(meta);
