@@ -265,7 +265,8 @@ internal static partial class Core
         h("versionInfo", a => versionInfo());
         h("releaseCheck", _ => CheckPublicRelease());
         h("releaseDownload", a => BeginRelease(a.Str(0)));
-        h("releaseProgress", _ => releaseProgress);
+        h("releaseProgress", _ => ReleaseState());
+        h("releaseInstall", a => ConfirmRelease(a.Str(0)));
         h("releaseCancel", _ => CancelRelease());
         h("releaseNotes", a => UpdateNotice(a.Str(0)));
         h("copyText", a =>

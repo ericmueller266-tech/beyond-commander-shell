@@ -299,6 +299,9 @@ internal static partial class Core
             PinnedTabs.Compose(new(){pin},new(){new JsonObject{["id"]="tab",["url"]=redirect}},()=>{});
             if(PinnedTabs.StartUrl(pin)!=pin.url+"/previous")throw new Exception("sign-in overwrote last page");
         }
+        if(EstimateBrowserBand(96)!=86||EstimateBrowserBand(144)!=129||EstimateBrowserBand(192)!=172||
+            !PinnedTabs.TransientLogin(pin.url,"https://gemini.google.com/logout")||
+            PinnedTabs.TransientLogin(pin.url,"https://gemini.google.com/app/a-login-note"))throw new Exception("DPI or pin redirect");
         Console.WriteLine("PASS transient authentication targets do not replace pinned addresses");
         string tag=$"https://github.com/{PublicRepo}/releases/tag/build-571";
         if(ReleaseTag(new Uri(tag))!=571||ReleaseTag(new Uri(tag+"?tag=5"))!=0||ReleaseTag(new Uri(tag.Replace("github.com","example.com")))!=0)

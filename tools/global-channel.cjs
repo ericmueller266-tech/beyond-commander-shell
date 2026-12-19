@@ -84,7 +84,7 @@ async function translationSection(footer) {
     finally {busy=false;for(const {pick} of rows)pick.disabled=false;refresh();}
   }
   return el('div', { class: 'set-sec' }, el('h4', { text: '翻译' }),
-    el('p', { class: 'hint', text: '选好后，点底部「应用到全部并关闭」并确认。所有选定项都会覆盖已接入网页里各联系人的设置，新窗口也会沿用。只想改一个人，请在对应聊天右侧点「翻译」。Signal 网页端请在网页内设置。' }),
+    el('p', { class: 'hint', text: '选好后，点底部「应用到全部并关闭」并确认。所有选定项都会覆盖已接入网页里各联系人的设置，新窗口也会沿用。只想改一个人，请在对应聊天右侧点「翻译」。Signal 网页端会同步语言、语气、上下文和可用通道，密钥与统一库不一致时保留本页设置。' }),
     ...rows.map(r => r.row),
     el('div', { class: 'setrow' }, el('b', { text: '应用到全部浏览器和聊天' }), apply),
     el('div', { class: 'setrow' }, el('b', { text: 'AI 密钥' }), btn('管理', () => closeModal('aiKeys')),
@@ -108,7 +108,7 @@ module.exports = function globalChannel(uiDir) {
   swap("  ]), [btn('完成', () => closeModal(null), 'primary')], true);","  ]), translationFooter, true);",'翻译操作');
   swap("function closeModal(value) {","function closeModal(value) {\n  if(modalResolve&&$('modalActions').querySelector('button.primary')?.guardTranslation?.())return;",'翻译未应用提示');
   swap('  if (modalResolve) closeModal(null);','  if (modalResolve) { closeModal(null); if(modalResolve)return Promise.resolve(null); }','保留未应用的设置');
-  swap('async function settings() {', FN.trim().replace('__LANGS__', () => list('BT_WB_LANGUAGES')).replace('__TONES__', () => list('BT_TONES')) + '\nasync function settings() {', 'settings()');
+  swap('async function settings() {', FN.trim().replace('__LANGS__', () => list('BT_WB_LANGUAGES').replace(/\]$/,()=>','+JSON.stringify(require('./europe-languages.json').map(([id,name])=>[id,name])).slice(1))).replace('__TONES__', () => list('BT_TONES')) + '\nasync function settings() {', 'settings()');
   s=s.replace('async function settings() {','async function settings() {\n  const translationFooter=[];');
   fs.writeFileSync(file, s);
 };

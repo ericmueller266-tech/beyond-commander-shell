@@ -144,7 +144,11 @@ internal sealed partial class BridgeTranslation
                 lock (rejected) useExtras &= !rejected.Contains((provider,model));
                 var extras=useExtras ? Params(provider,model,family,responses) : new JsonObject();
                 using var request=Request(wire,key,model,responses,system,user,extras,channel);
-                using var res=await (transport ?? (channel==null ? Remote : Custom)).SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct);
+                if(request.Headers.UserAgent.Count==0)request.Headers.UserAgent.ParseAdd("BeyondCommander/67");
+                string bucket=Bucket(provider,model,key,request.RequestUri);
+                CheckLimit(bucket);
+                using var route=transport==null&&channel==null?KeyTransport?.Invoke(request):null;
+                using var res=await (transport ?? route ?? (channel==null ? Remote : Custom)).SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct);
                 int status=(int)res.StatusCode;
                 if (!res.IsSuccessStatusCode)
                 {
@@ -158,6 +162,7 @@ internal sealed partial class BridgeTranslation
                         useExtras=false;
                         continue;
                     }
+                    if(status==429)throw await Limited(res,bucket,provider,ct);
                     if (status==402 && provider=="venice") throw new Failure("Venice AI 额度不足，请检查服务商余额");
                     throw new Failure($"翻译服务返回 {status}，请检查密钥、模型或额度",status==429 ? Retry(res) : null);
                 }

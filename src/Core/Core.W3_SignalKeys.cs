@@ -33,6 +33,28 @@ internal static partial class Core
     }
 
     // 保存时面板可能未启动，等现有健康检查确认它上线再补同步。
+    internal static void AttachSignalChoices(JsonObject library)
+    {
+        try{
+            if(!File.Exists(Paths.CONFIG_PATH)||J.Parse(File.ReadAllText(Paths.CONFIG_PATH))?["signalTranslationApply"] is not JsonObject choices)return;
+            var fields=new JsonObject();
+            foreach(var name in new[]{"draft","bubble","reverse","lang","tone","translationContext"}){
+                if(choices[name] is not JsonObject item||!Guid.TryParseExact(J.S(item,"revision"),"N",out _))continue;
+                var selected=J.S(item,"value");
+                if(name is "draft" or "bubble" or "reverse"){
+                    if(selected=="edge")selected="local";
+                    else if(selected is not ("google" or "hymt")){
+                        var key=AiKeys.All().FirstOrDefault(k=>J.S(k,"id")==J.S(item,"source"));
+                        var profile=J.Items(library["items"]).FirstOrDefault(x=>J.S(x,"id")==selected)?["profile"];
+                        if(key==null||AiKeys.ProfileId(key)!=selected||J.S(key,"key")==""||J.S(profile,"key")!=J.S(key,"key")||
+                            J.S(key,"proxyHost")!="")continue;
+                    }
+                }
+                fields[name]=new JsonObject{["revision"]=J.S(item,"revision"),["value"]=name=="translationContext"?item["value"].DeepClone():JsonValue.Create(selected)};
+            }
+            library["commanderChoices"]=fields;
+        }catch{ /* A missing/incomplete host configuration must not break local profiles. */ }
+    }
     static long retrySignalKeysAt;
     static async Task syncSignalKeys(string why)
     {
@@ -47,8 +69,8 @@ internal static partial class Core
             var lib = await signalLibrary(new { op = "read" });
             var items = J.Items(J.Get(lib, "items")).ToDictionary(x => J.S(x, "id"), x => x);
             var want = new Dictionary<string, JsonObject>();
-            // The web bridge has no per-key SOCKS transport. Never silently
-            // bypass a configured proxy or substitute a different account.
+            // Keep proxy-bound profiles out of the shared library. Older standalone bridges
+            // cannot apply per-key routes. Locally configured keys resolve their own transport.
             foreach (var g in globals.DistinctBy(AiKeys.ProfileId))
                 if (J.S(g,"proxyHost")=="") want[AiKeys.ProfileId(g)] = AiKeys.LibraryProfile(g);
             var changes = new JsonArray(); var next = new JsonObject();

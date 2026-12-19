@@ -56,15 +56,73 @@ internal static partial class Core
     {
         var m=Regex.Match(Path.GetFileName(path),@"\Asetup-([1-9][0-9]*)-[a-f0-9]{32}\.(exe|part)\z");
         return m.Success&&int.TryParse(m.Groups[1].Value,out var version)&&
-            (version<=build||File.GetLastWriteTimeUtc(path)<DateTime.UtcNow.AddDays(-2));
+            (version<=build||(path.EndsWith(".part")&&File.GetLastWriteTimeUtc(path)<DateTime.UtcNow.AddDays(-2)));
     }
 
+    static string Receipt=>Path.Combine(ReleaseCache,"prepared.dat");
+    static (ReleaseAsset asset,string path) Prepared()
+    {
+        try{
+            var data=JsonNode.Parse(SecureFile.ReadText(Receipt,out bool plain));
+            if(plain||J.S(data,"root")!=ROOT||!int.TryParse(buildRun(),out int current))return default;
+            int build=(int)data["build"];
+            string id=J.S(data,"id"),hash=J.S(data,"hash");
+            if(build<=current||!Guid.TryParseExact(id,"N",out _)||!Regex.IsMatch(hash,@"\A[0-9A-Fa-f]{64}\z"))return default;
+            var path=Path.Combine(ReleaseCache,$"setup-{build}-{id}.exe");
+            if(File.Exists(path))return(new(build,(long)data["size"],hash),path);
+        }catch(Exception){ }
+        return default;
+    }
+    static object ReleaseState()
+    {
+        if(releaseCancel==null&&releaseProgress==idleState&&Prepared().asset is {} a)return new{phase="ready",build=a.Build};
+        return releaseProgress;
+    }
+    static readonly object idleState=new{phase="idle"};
+    static int installOnExit;
+    internal static int AfterUpdateExit(int pid,int build)
+    {
+        try{
+            try{
+                using var parent=Process.GetProcessById(pid);
+                if(!parent.WaitForExit(60000))throw new TimeoutException();
+            }catch(ArgumentException){}
+            var (asset,path)=Prepared();
+            if(asset?.Build!=build)throw new InvalidDataException();
+            using var file=File.OpenRead(path);
+            VerifyRelease(file,asset,CancellationToken.None).GetAwaiter().GetResult();
+            using var setup=Process.Start(SetupCommand(path,ROOT))??throw new IOException();
+            return 0;
+        }catch{
+            MessageBox.Show("更新未启动。请重新打开指挥舱，再次检查更新。","指挥舱更新");
+            return 1;
+        }
+    }
+    static async Task<object> ConfirmRelease(string value)
+    {
+        var (asset,path)=Prepared();
+        if(asset==null||value!=asset.Build.ToString()||releaseCancel!=null||installingRelease||quitting||appLock?.Locked==true)
+            return new{phase="error",error="安装包不可用，请重新检查更新。"};
+        installingRelease=true;
+        try{
+            using var file=File.OpenRead(path);
+            await VerifyRelease(file,asset,CancellationToken.None);
+            if(quitting||appLock?.Locked==true)throw new OperationCanceledException();
+            installOnExit=asset.Build;
+            releaseProgress=new{phase="install",build=asset.Build};
+            Js.Fire(shutdown());
+            return releaseProgress;
+        }catch{
+            installingRelease=false;
+            return releaseProgress=new{phase="error",error="无法确认安装包，请解锁后重新检查更新。"};
+        }
+    }
     static CancellationTokenSource releaseCancel;
-    static volatile object releaseProgress=new{phase="idle"};
+    static volatile object releaseProgress=idleState;
     static object BeginRelease(string value)
     {
         var asset=offeredRelease;
-        if(releaseCancel!=null)return releaseProgress;
+        if(releaseCancel!=null||installingRelease)return releaseProgress;
         if(asset==null||value!=asset.Build.ToString()||quitting||appLock?.Locked==true)
             return new{phase="error",error="请重新检查更新。"};
         releaseCancel=new CancellationTokenSource();
@@ -115,7 +173,16 @@ internal static partial class Core
         string part=null,exe=null;
         try{
             Directory.CreateDirectory(ReleaseCache);
-            string prefix=Path.Combine(ReleaseCache,$"setup-{build}-{Guid.NewGuid():N}");
+            var previous=Prepared();
+            if(previous.asset==asset){
+                try{
+                    using var existing=File.OpenRead(previous.path);
+                    await VerifyRelease(existing,asset,user.Token);
+                    releaseProgress=new{phase="ready",build};return;
+                }catch(InvalidDataException){}
+            }
+            string id=Guid.NewGuid().ToString("N");
+            string prefix=Path.Combine(ReleaseCache,$"setup-{build}-{id}");
             part=prefix+".part";exe=prefix+".exe";
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(user.Token);
             timeout.CancelAfter(TimeSpan.FromMinutes(30));
@@ -135,13 +202,12 @@ internal static partial class Core
             using var file=new FileStream(exe,FileMode.Open,FileAccess.Read,FileShare.Read,131072,true);
             await VerifyRelease(file,asset,ct);
             ct.ThrowIfCancellationRequested();
-            if(quitting||appLock?.Locked==true){releaseProgress=new{phase="error",error="指挥舱已锁定或正在退出，请解锁后重新更新。"};return;}
-            installingRelease=true;
-            releaseProgress=new{phase="install",build};
-            using var process=Process.Start(SetupCommand(exe,ROOT))??throw new IOException();
-            await process.WaitForExitAsync();
-            // Normally setup has already closed this process and restarted the new one.
-            releaseProgress=process.ExitCode==0?new{phase="done",build}:new{phase="error",error="更新未完成，请关闭占用程序文件的窗口后重试。"};
+            var receipt=SecureFile.Protect(System.Text.Json.JsonSerializer.Serialize(new{root=ROOT,build,id,size=asset.Size,hash=asset.Hash}));
+            File.WriteAllBytes(part,receipt);
+            File.Move(part,Receipt,true);
+            exe=null; // Retain the verified file until installation or replacement.
+            if(previous.path!=null)try{File.Delete(previous.path);}catch(IOException){}catch(UnauthorizedAccessException){}
+            releaseProgress=new{phase="ready",build};
         }catch(OperationCanceledException){
             releaseProgress=user.IsCancellationRequested?new{phase="cancelled"}:new{phase="error",error="下载超时，请检查网络后重试。"};
         }catch(InvalidDataException){

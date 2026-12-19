@@ -81,9 +81,7 @@ internal static partial class Core
         int radius = (H > 0 || t.type == SdType) && mainWin != null && hostRect != null
             ? R(hostRect.radius * mainWin.ScaleFactor * mainWin.ZoomFactor) : 0;
         string key = $"top:{ww},{wh},{H},{l},{rr},{bb},{radius}";
-        if (key == t.clipKey && (t.type==SdType
-            ? SignalClipMatches(t.hwnd,l,H,ww-rr,wh-bb,radius)
-            : hasRgn(t.hwnd))) return true;
+        if (key == t.clipKey && SignalClipMatches(t.hwnd,l,H,ww-rr,wh-bb,radius)) return true;
         if (!responsive(t.hwnd, 30)) return false;
         // Reuse the existing clip and its cache. Never clear the region on allocation failure.
         nint rgn = BrowserRegion.Create(l,H,ww-rr,wh-bb,radius);

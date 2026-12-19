@@ -57,6 +57,7 @@ internal static class AiModels
             404=>"接口未提供模型列表，请核对地址",
             407=>"代理认证失败，请检查代理设置",
             429 when Regex.IsMatch(code,"insufficient_quota|billing|credit",RegexOptions.IgnoreCase)=>"额度不足，请检查服务商账户",
+            429 when Regex.IsMatch(code,"rate_limit|too_many_requests",RegexOptions.IgnoreCase)=>"服务商限制请求频率，请稍后重试",
             429=>"服务商限流或额度不足，请稍后重试并检查用量",
             _=>"无法获取列表，请检查服务状态"
         };
@@ -93,6 +94,7 @@ internal static class AiModels
             var row=new JsonObject();
             try{AiKeys.ApplyProxy(row,check ? old : input,old);}catch{return new {error="请检查 SOCKS5 代理设置"};}
             using var req=new HttpRequestMessage(HttpMethod.Get,url);
+            req.Headers.UserAgent.ParseAdd("BeyondCommander/67");
             if(wire=="anthropic"){req.Headers.Add("x-api-key",key);req.Headers.Add("anthropic-version","2023-06-01");}
             else if(wire=="deepl")req.Headers.Add("Authorization","DeepL-Auth-Key "+key);
             else if(wire=="gemini")req.Headers.Add("x-goog-api-key",key);

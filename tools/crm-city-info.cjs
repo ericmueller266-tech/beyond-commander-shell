@@ -17,7 +17,7 @@ function edit(file, pairs) {
   fs.writeFileSync(file, s);
 }
 
-const HELPERS = `
+const HELPERS = fs.readFileSync(path.join(__dirname,'assets/city-view.js'),'utf8')+`
     // ===== 客户所在地：时间、天气、预警、地震、新闻（点了才查，30 分钟缓存）=====
     const crmCityCache = new Map();
     function crmGet(url, headers) {
@@ -41,7 +41,7 @@ const HELPERS = `
             crmJson('https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude=' + lat + '&longitude=' + lon + '&maxradiuskm=300&minmagnitude=4&orderby=time&limit=5&starttime=' + new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)),
             v.us ? crmJson('https://api.weather.gov/alerts/active?point=' + lat.toFixed(4) + ',' + lon.toFixed(4), { 'User-Agent': 'BeyondCommander (follow-up panel)', Accept: 'application/geo+json' }) : Promise.resolve(null),
             // 当地的大事都要（事故、治安、政策、灾害……）：只按城市名搜最近 7 天，不限类别
-            crmGet('https://news.google.com/rss/search?q=' + encodeURIComponent('"' + geoEn.name + '"' + (geoEn.admin1 && geoEn.admin1 !== geoEn.name ? ' ' + geoEn.admin1 : '') + ' when:7d') + '&hl=en-US&gl=US&ceid=US:en'),
+            crmGet('https://news.google.com/rss/search?q=' + encodeURIComponent('"' + geoEn.name + '"' + (geoEn.admin1 && geoEn.admin1 !== geoEn.name ? ' ' + geoEn.admin1 : '') + ' when:7d') + '&hl=zh-CN&gl=US&ceid=US:zh-Hans'),
         ]);
         if (wx?.current) v.weather = { temp: wx.current.temperature_2m, desc: weatherCodeToText(wx.current.weather_code) };
         const d = wx?.daily;
@@ -71,6 +71,13 @@ const HELPERS = `
                     .filter(n => n.title && /^https:\\/\\//.test(n.link));
             } catch { }
         }
+        const foreign=(v.news||[]).filter(n=>!/[一-龥]/.test(n.title));
+        if(foreign.length){
+            const titles=foreign.map(n=>n.title.replace(/ - [^-]+$/, '').slice(0,160).replace(/[\\r\\n]+/g,' ')).join('\\n');
+            const res=await crmJson('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q='+encodeURIComponent(titles));
+            const lines=Array.isArray(res?.[0])?res[0].map(r=>r?.[0]||'').join('').trim().split('\\n'):[];
+            if(lines.length===foreign.length)foreign.forEach((n,i)=>{if(/[一-龥]/.test(lines[i]))n.zh=lines[i];});
+        }
         crmCityCache.set(k, { at: Date.now(), v });
         return v;
     }
@@ -97,11 +104,13 @@ const HELPERS = `
             const a = make('a', q.mag.toFixed(1) + ' 级 · ' + q.place + ' · 距离约 ' + q.km + ' 公里 · ' + when(q.time), box);
             a.href = q.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.className = 'crm-city-link' + (q.mag >= 6 ? ' crm-city-warn' : '');
         }
+        cityViews(box,v.lat,v.lon);
         head('当地新闻（最近 7 天）');
         if (!v.news) make('div', '暂时查不到', box).className = 'crm-small';
         else if (!v.news.length) make('div', '没有找到', box).className = 'crm-small';
         for (const n of v.news || []) {
-            const a = make('a', n.title.replace(/ - [^-]+$/, '') + (n.source ? ' — ' + n.source : '') + (n.time ? ' · ' + when(n.time) : ''), box);
+            const a = make('a', (n.zh||n.title.replace(/ - [^-]+$/, '')) + (n.source ? ' — ' + n.source : '') + (n.time ? ' · ' + when(n.time) : ''), box);
+            a.title=n.title;
             a.href = n.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.className = 'crm-city-link';
         }
         make('div', '数据来自 Open-Meteo、美国地质调查局、美国国家气象局和 Google 新闻；只发送城市名和坐标。', box).className = 'crm-small';
@@ -155,6 +164,10 @@ module.exports = function crmCityInfo(patch) {
     ['    function weatherCodeToText(code) {', HELPERS + '\n    function weatherCodeToText(code) {', 'async function crmCityInfo(city)'],
     ["        make('small', '点击才查询，将城市名称发送给天气服务。请核对返回的地区。', secClock).className = 'crm-small';\n",
      "        make('small', '点击才查询，将城市名称发送给天气服务。请核对返回的地区。', secClock).className = 'crm-small';\n" + BLOCK, "const cityBox = make('div'"],
+    ["                    city: g.name,", "                    city: g.name, lat:g.latitude,lon:g.longitude,code:weather.current.weather_code,", "lon:g.longitude,code:"],
+    ["        const weatherBtn = make(", "        const cameraBox=make('div',null,secClock);let weatherQuery=0;\\n        const weatherBtn = make(".replace('\\n','\n'), 'const cameraBox='],
+    ["            fetchWeather(city, w => {","            const ticket=++weatherQuery;cameraBox.replaceChildren();\n            fetchWeather(city, w => {\n                if(ticket!==weatherQuery||session!==s||!weatherText.isConnected||str(s.contact.city).trim()!==city)return;\n                if(w)cityViews(cameraBox,w.lat,w.lon);","const ticket=++weatherQuery"],
+    ["weatherText.textContent = w ? `${w.city}：${w.temp} °C${w.desc ? ' · ' + w.desc : ''}`", "weatherText.textContent = w ? '😇 '+w.city+' · '+cityCondition(w.code)+' · '+w.temp+' °C'", "cityCondition(w.code)"],
     ['#wa-crm-panel .crm-small {', CSS + '#wa-crm-panel .crm-small {', '.crm-city-link {'],
   ]);
 };

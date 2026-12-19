@@ -241,6 +241,8 @@ internal static class PinnedTabs
     public static bool TransientLogin(string original,string next)
     {
         if(!Uri.TryCreate(next,UriKind.Absolute,out var target)||!Uri.TryCreate(original,UriKind.Absolute,out var start))return false;
+        if(!start.AbsolutePath.Equals(target.AbsolutePath,StringComparison.OrdinalIgnoreCase)&&
+            Regex.IsMatch(target.AbsolutePath,@"(?:^|/)(?:sign[-_]?in|log[-_]?in|log[-_]?out|sign[-_]?out|oauth2?|accountchooser|auth/callback)(?:/|$)",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant))return true;
         if(target.Host is "accounts.google.com" or "login.microsoftonline.com" or "login.live.com" or "auth.openai.com" or "auth0.openai.com")
             return !string.Equals(target.Host,start.Host,StringComparison.OrdinalIgnoreCase);
         return Regex.IsMatch(target.Query+target.Fragment,@"[?&#](access_token|id_token|refresh_token|authorization_code)=",

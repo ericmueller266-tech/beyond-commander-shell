@@ -300,7 +300,7 @@ internal static partial class Core
                 if(pid==0){
                     if(!intent.Background&&!requested){
                         var reply=await signalPanelCall("/api/desktop-start","POST",new {
-                            name,dataDir=J.Str(row,"dataDir"),cdpPort=(int)J.N0(row,"cdpPort")
+                            name,dataDir=J.Str(row,"dataDir"),cdpPort=(int)J.N0(row,"cdpPort"),restartOwned=!intent.Background
                         });
                         log("signal desktop step","start requested",name,"reply",J.Str(reply,"error")??(J.IsTrue(reply?["pending"])?"pending":"ok"));
                         if(!string.IsNullOrWhiteSpace(J.Str(reply,"error")))throw new Exception(J.Str(reply,"error"));

@@ -165,7 +165,13 @@ internal static partial class Core
         // 浏览器自己的标签栏和地址栏就一直露在指挥舱自己的顶栏下面（新电脑上第一次开 ADS 就是这样）。网页里冒出提示条、书签栏时也一样要重新摆
         if (t.type!=SdType && refreshTopH(t)) { placeLiftedNow(t); return; }
         var e = t.liftExpectR;
-        if (e != null && (Math.Abs(rc.left - e.x) > 2 || Math.Abs(rc.top - e.y) > 2 || Math.Abs(rc.right - rc.left - e.w) > 2 || Math.Abs(rc.bottom - rc.top - e.h) > 2)) { placeLiftedNow(t); return; }
+        if(e!=null){
+            int width=rc.right-rc.left,height=rc.bottom-rc.top;
+            bool crop=isBrowserTab(t)&&clipWanted(t);
+            if(Math.Abs(rc.left-e.x)>1||Math.Abs(rc.top-e.y)>1||width<e.w||height<e.h||
+                (!crop&&(width>e.w+1||height>e.h+1))){placeLiftedNow(t);return;}
+            if(crop&&(width>e.w||height>e.h)){topClip(t,e.w,e.h,topInset(t));return;}
+        }
         if ((t.inL != 0 || t.inR != 0 || t.inB != 0 || topInset(t) != 0) && clipWanted(t)) clip(t, rc);
     }
 

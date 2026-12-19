@@ -100,7 +100,9 @@ internal sealed partial class BridgeTranslation
             timeout.CancelAfter(15000);
             try
             {
-                using var response = await (transport ?? (channel == null ? Remote : Custom)).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+                if(request.Headers.UserAgent.Count==0)request.Headers.UserAgent.ParseAdd("BeyondCommander/67");
+                using var route=transport==null&&channel==null?KeyTransport?.Invoke(request):null;
+                using var response = await (transport ?? route ?? (channel == null ? Remote : Custom)).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
                 var raw = await Read(response.Content, 131072, timeout.Token);
                 int status = (int)response.StatusCode;
                 JsonNode data = null;

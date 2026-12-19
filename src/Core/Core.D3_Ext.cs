@@ -5,7 +5,7 @@ namespace BeyondShell;
 
 // 指挥舱顶栏的「扩展」按钮（像 Chrome 的拼图）：列出装了的扩展，点了弹出扩展自己的弹窗。
 // 弹窗要在扩展自己的环境里调 chrome.action.openPopup：扩展后台在跑就直接在后台里调；后台睡着了就在后台标签里临时打开它的弹窗页来调，调完关掉。
-// 弹不出来（扩展不支持、浏览器不让）就显示原生顶栏，让客户在原生的拼图里点。
+// 扩展未弹出时提示手动显示原生顶栏，保持当前裁剪。
 internal static partial class Core
 {
     const string EXT_MANIFEST_JS = "(()=>{const m=chrome.runtime.getManifest(),a=m.action||m.browser_action;const t=s=>{const k=/^__MSG_(.+)__$/.exec(s||'');return k?(chrome.i18n.getMessage(k[1])||''):(s||'')};return a?{name:t(m.short_name)||t(m.name),popup:(a.default_popup||'').replace(/^\\//,'')}:null})()";
@@ -96,8 +96,7 @@ internal static partial class Core
             catch (Exception e) { log("extension popup page", e.Message); }
             finally { if (temp != null) await Js.Catch(conn.Send("Target.closeTarget", new { targetId = temp }, 3000)); }
         }
-        // 弹不出来：显示原生顶栏，在原生的拼图里点
-        if (!t.nativeBar) { unclip(t); t.nativeBar = true; t.topHAt = 0; layout(); push(); navSoon(300); }
-        return new { ok = false, native = true };
+        toast("扩展未打开。需要时请点「显示原生顶栏」后打开扩展。","warn");
+        return new { ok = false, native = t.nativeBar };
     }
 }

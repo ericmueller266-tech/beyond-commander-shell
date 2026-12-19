@@ -17,7 +17,11 @@ if (mode === 'signal') {
  edit(signal+'workspace-tools.js',s=>{
    const status="draftStatus.textContent='翻译失败，原文保留：'+e.message;";
    if(s.split(status).length!==2)throw Error('draft translation error changed');
-   return "import {uiError as draftError} from './ui-errors.js';\n"+s.replace(status,"draftStatus.textContent=draftError('翻译失败，原文保留：'+(String(e.message).includes('翻译服务返回 429')?'服务限流或额度不足（429），请稍后重试或检查服务商用量。':e.message));");
+   return "import {uiError as draftError} from './ui-errors.js';\n"+s
+     .replace("const s=snap(),rev=configRev;if(!s.text.trim())","const s=snap(),rev=configRev,requestedProvider=cfg.draft;if(!s.text.trim())")
+     .replace("}catch(e){if(isSameDraft(s,snap())){"+status,"}catch(e){if(isSameDraft(s,snap())&&rev===configRev&&requestedProvider===cfg.draft){"+status)
+     .replace("toast('服务商返回 429，请稍后重试；程序没有锁定通道',true);","if(valid()&&lane==='draft')toast('当前通道请求受限，请稍后重试',true);")
+     .replace(status,"draftStatus.textContent=draftError('翻译失败，原文保留：'+(String(e.message).includes('翻译服务返回 429')?((String(cfg.draft).startsWith('custom:')?'自定义通道':cfg.draft)+' · 上游返回 429，请核对用量和网络出口。'):e.message));");
  });
  require('./signal-media-clip.cjs')(directory);
  require('./signal-chat-split.cjs')(directory);
@@ -53,6 +57,12 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
       return true;
     }
     if(chineseAllowed()||cfg.draft==='off'||state.editing)return false;`);
+ });
+ require('./europe-languages.cjs')(edit,signal,true);
+ edit(signal+'workspace-tools.js',s=>{
+   const anchor='async function pullShared(){try{await sharedLibrary.pull();if(settings.hidden)await mergeSharedLibrary();}catch{}}';
+   if(!s.includes(anchor))throw Error('Signal library refresh changed');
+   return s.replace(anchor,fs.readFileSync(path.join(__dirname,'assets/signal-choices.js'),'utf8'));
  });
 } else if (mode === 'app') {
  const ui = path.join(directory, 'ui') + path.sep;
@@ -106,7 +116,7 @@ require('./prepare-video-wallpaper.cjs')(ui);
 require('./prepare-settings-layout.cjs')(ui);
 require('./modal-toast.cjs')(ui);
 
-require('./global-channel.cjs')(ui);
+
 require('./prepare-pet-actions.cjs')(ui);
 require('./translator-single-instance.cjs')(path.join(directory, 'patch'));
 require('./translator-perf.cjs')(path.join(directory, 'patch'));
@@ -146,12 +156,16 @@ require('./live-translate-settings.cjs')(path.join(directory, 'patch'));
 require('./draft-hint-dismiss.cjs')(path.join(directory, 'patch'));
 
 edit(web+'wbx-translate.js',require('./composer-fixes.cjs'));
+require('./badoo.cjs')(path.join(directory,'patch'));
+edit(ui+'app.css',s=>s.includes('Keep the full clickable row')?s:s+'\n'+fs.readFileSync(path.join(__dirname,'assets/compact-sidebar.css'),'utf8'));
 require('./signal-desktop-ui.cjs')(ui);
 require('./shared-replies.cjs')(directory,false);
 require('./whatsapp-repair.cjs')(ui);
+require('./global-channel.cjs')(ui);
 require('./shared-wall.cjs')(ui);
 require('./pet-models.cjs')(ui);
 require('./reply-clock.cjs')(path.join(directory,'patch'),false);
+require('./europe-languages.cjs')(edit,web,false);
 edit(ui+'app.css',s=>s.includes('.translation-pending')?s:s+`
 #modalActions:has(.translation-pending){align-items:center;flex-wrap:wrap}
 .translation-pending{margin-right:auto;color:var(--ink-2);font-size:13px;flex:1 1 160px}

@@ -18,6 +18,23 @@
       if(wid)document.dispatchEvent(new CustomEvent('bt-wa-typing-id',{detail:wid._serialized}));
     }catch{}
   });
+  // Only revisit a conversation observed in this page. No link navigation or sends.
+  const known=new Set();
+  document.addEventListener('bt-wa-typing-id',e=>{
+    try{if(active()?._serialized===e.detail)known.add(e.detail);}catch{}
+  });
+  document.addEventListener('bt-wa-reminder-open',e=>{
+    if(!known.has(e.detail))return;
+    try{
+      const list=window.require('WAWebChatCollection')?.ChatCollection;
+      const chat=list?.get?.(e.detail);
+      const cmd=window.require('WAWebCmd')?.Cmd;
+      if(chat?.id?._serialized!==e.detail||typeof cmd?.openChatBottom!=='function')return;
+      const result=cmd.openChatBottom({chat});
+      e.preventDefault();
+      Promise.resolve(result).catch(()=>{});
+    }catch{}
+  });
   function release(id,lease){
     if(leases.get(id)!==lease)return;
     clearTimeout(lease.timer);

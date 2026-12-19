@@ -74,6 +74,12 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
     if(!root.isConnected){dispose();return;}
     const now=Date.now(),key=current();
     for(const [token,p] of pending){
+      if(key===p.key&&outbound){
+        const d=draft();
+        if(d.value)p.wrote=true;
+        const last=outbound();
+        if(d.node&&!d.value&&last&&last!==p.last&&(p.wrote||!p.away)){clear(token);continue;}
+      }
       if(key!==p.key||document.hidden||!document.hasFocus())p.away=true;
       else if(p.away||p.returned)clear(token);
     }

@@ -194,6 +194,8 @@ jobs:
           node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject
           node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject --deepl
           node tests/e2e/wa-bubble-style.cjs payload/resources/app/patch/inject
+          node tests/e2e/badoo.cjs payload/resources/app/patch/inject
+          node tests/e2e/wa-language.cjs payload/resources/app/patch/inject
           node tests/e2e/sites-bubbles.cjs payload/resources/app/patch/inject
           node tests/e2e/gv-layout.cjs payload/resources/app/patch/inject
       - name: Test wallpaper, pet, scene switching and theme import/export

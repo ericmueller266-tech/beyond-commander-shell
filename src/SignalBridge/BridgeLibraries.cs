@@ -10,6 +10,7 @@ namespace BeyondShell.SignalBridge;
 
 internal sealed class BridgeLibraries(ContactStore contacts, HttpClient panel = null, string pipeName = "BeyondCommander.Replies.v1")
 {
+    internal static Action<JsonObject> AttachChoices {get;set;}
     const int MiB = 1024*1024;
     static readonly HttpClient local = new(new HttpClientHandler {
         UseProxy=false, UseCookies=false, AllowAutoRedirect=false
@@ -43,6 +44,7 @@ internal sealed class BridgeLibraries(ContactStore contacts, HttpClient panel = 
             catch (JsonException) { return Error(502,"本机统一通道库返回无效"); }
             if (!response.IsSuccessStatusCode)
                 return Error((int)response.StatusCode,IsString((value as JsonObject)?["error"],out var text) && text!="" ? text : "统一库暂不可用");
+            if(value is JsonObject library&&library["items"] is JsonArray)AttachChoices?.Invoke(library);
             return new(200,value);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }

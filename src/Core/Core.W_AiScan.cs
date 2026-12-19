@@ -34,6 +34,13 @@ internal static partial class Core
             var remembered = J.Get(config.extra,"globalChannel")?.DeepClone() as JsonObject ?? new JsonObject();
             foreach (var f in top.Keys) remembered[f] = o[f]?.DeepClone();
             config.extra["globalChannel"] = remembered;
+            // Assign a separate revision per explicitly applied field. An unrelated change
+            // must never reapply an old language over a later per-contact choice.
+            var signal=config.extra["signalTranslationApply"] as JsonObject??new JsonObject();
+            foreach(var f in new[]{"draft","bubble","reverse","lang","tone","translationContext"})
+                if(top.ContainsKey(f)&&J.Str(top[f])!="yue")signal[f]=new JsonObject{
+                    ["revision"]=Guid.NewGuid().ToString("N"),["value"]=top[f].DeepClone(),["source"]=o[f]?.DeepClone()};
+            if(signal.Parent==null)config.extra["signalTranslationApply"]=signal;
             var receipts=new List<Task<bool>>();
             int envs = 0, chats = 0;
             foreach (var env in PatchStore.EnvKeys())

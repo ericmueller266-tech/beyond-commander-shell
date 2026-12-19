@@ -13,7 +13,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
     static readonly HttpClient Remote = new(new SocketsHttpHandler {
         Proxy = CurrentSystemProxy.Create(), UseCookies = false, AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     }) { Timeout = Timeout.InfiniteTimeSpan };
-    static readonly string[] Languages = ["en","ja","ko","es","fr","de","pt","ru","zh-CN","it","nl","pl","tr","ar","id","vi","th","ms","hi","tl"];
+    static readonly string[] Languages = ["en","ja","ko","es","fr","de","pt","ru","zh-CN","it","nl","pl","tr","ar","id","vi","th","ms","hi","tl","da","sv","fi","el","ga","cs","sk","hu","ro","bg","hr","sl","et","lv","lt","mt","uk","be","no","se","is","sr","bs","cnr","mk","sq","lb","rm","ca","la","cy","eu","gl","gd","fo","hy","ka","az","kk"];
     const string Invalid = "翻译参数无效";
     const string Empty = "服务未返回有效译文，原文已保留";
     const string Hint = "原文已保留。可以重试，或在翻译设置里换一个通道。";
@@ -145,11 +145,44 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
         @"model_type|context|source_lang|temperature|top_p|reasoning|thinking|generationconfig|unsupported|not supported|unrecognized|unknown (field|parameter|name|argument)|extra inputs|additional propert|invalid (parameter|argument|value)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    // Scope backoff to this bridge and the selected route. Never log or retain raw credentials.
+    readonly Dictionary<string,(long until,string reason)> blocked=new();
+    internal static Func<HttpRequestMessage,HttpClient> KeyTransport {get;set;}
+    static string Bucket(string provider,string model,string key,Uri endpoint)=>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(
+            string.Join("\0",provider,model,key,endpoint?.GetLeftPart(UriPartial.Path)))));
+    internal Func<long> Clock {get;init;}=()=>Environment.TickCount64;
+    void CheckLimit(string bucket)
+    {
+        lock(blocked){
+            if(!blocked.TryGetValue(bucket,out var state))return;
+            var left=(state.until-Clock()+999)/1000;
+            if(left<=0){blocked.Remove(bucket);return;}
+            throw new Failure(state.reason+"（暂停请求，剩余 "+left+" 秒）",left);
+        }
+    }
+    async Task<Failure> Limited(HttpResponseMessage response,string bucket,string provider,CancellationToken ct)
+    {
+        var retry=Retry(response);
+        string code="";
+        try{
+            if(JsonNode.Parse(await Read(response.Content,131072,ct))?["error"] is JsonObject error)
+                code=error["code"]+" "+error["type"]+" "+error["status"];
+        }catch(Exception e) when(e is JsonException or Failure or InvalidOperationException or IOException){}
+        bool quota=Regex.IsMatch(code,"insufficient_quota|billing|credit|balance",RegexOptions.IgnoreCase);
+        bool limit=Regex.IsMatch(code,"rate_limit|too_many_requests|requests_per_minute|tokens_per_minute",RegexOptions.IgnoreCase);
+        string reason=provider+" · 429 · "+(quota?"服务商提示额度不足，请检查计费账户":limit?"服务商限制请求频率":"上游限制请求，请检查服务商用量和网络出口");
+        lock(blocked){
+            if(blocked.Count>=512)blocked.Remove(blocked.Keys.First());
+            blocked[bucket]=(Clock()+(long)retry*1000,reason);
+        }
+        return new Failure(quota||limit?reason+"（"+retry+" 秒后可重试）":"翻译服务返回 429，请检查密钥、模型或额度",retry);
+    }
     static double Retry(HttpResponseMessage response)
     {
         var header = response.Headers.RetryAfter;
         double seconds = header?.Delta?.TotalSeconds ?? (header?.Date - DateTimeOffset.UtcNow)?.TotalSeconds ?? 60;
-        return Math.Clamp(Math.Ceiling(seconds),60,3600);
+        return Math.Clamp(Math.Ceiling(seconds),1,86400);
     }
 
     internal Task<string> TranslateLocalAsync(string text, CancellationToken ct) =>
@@ -194,10 +227,15 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
                 }
                 request.Content = new StringContent(Stringify(data),Encoding.UTF8,"application/json");
             }
-            using var res = await (transport ?? Remote).SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct);
+            request.Headers.UserAgent.ParseAdd("BeyondCommander/67");
+            string bucket=Bucket(provider,"",key,request.RequestUri);
+            CheckLimit(bucket);
+            using var route=transport==null&&provider=="deepl"?KeyTransport?.Invoke(request):null;
+            using var res = await (transport ?? route ?? Remote).SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct);
             int status = (int)res.StatusCode;
             if (!res.IsSuccessStatusCode)
             {
+                if(status==429&&!edge)throw await Limited(res,bucket,provider,ct);
                 if (edge) throw new Failure($"翻译接口拒绝（{status}）");
                 if (extras && status is 400 or 422 && Rejected(await Read(res.Content,1<<20,ct)))
                 {

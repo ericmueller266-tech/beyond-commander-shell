@@ -13,7 +13,7 @@ function releaseControls(note,check,action,idle){
     check.disabled=!!releasePending||busy;
     action.disabled=!!releasePending||job.phase==='install';
     action.style.display=busy||releaseOffer?'':'none';
-    action.textContent=downloading?'取消下载':verify?'取消更新':job.phase==='install'?'安装中…':job.phase==='error'?'重试更新':'立即更新';
+    action.textContent=downloading?'取消下载':verify?'取消更新':job.phase==='install'?'安装中…':job.phase==='ready'?'现在安装':job.phase==='error'?'重试更新':'立即更新';
     meter.hidden=!busy;
     if(downloading&&job.total){
       const percent=Math.floor(100*job.bytes/job.total);
@@ -24,12 +24,32 @@ function releaseControls(note,check,action,idle){
       meter.removeAttribute('value');
       note.textContent=verify?'正在校验安装包…':downloading?'正在连接下载服务…':
         job.phase==='install'?'正在安装，完成后将自动重启指挥舱。':
-        message||job.error||(job.phase==='cancelled'?'已取消下载，可重新更新。':idle());
+        job.phase==='ready'?'安装包已保存，点「现在安装」会关闭指挥舱并更新。':message||job.error||(job.phase==='cancelled'?'已取消下载，可重新更新。':idle());
     }
   };
 }
+let askedBuild=0;
+async function askInstall(build){
+  if(releaseJob?.phase!=='ready'||releaseJob.build!==build||askedBuild===build)return;
+  const panel=document.querySelector('.set-panel .release-actions');
+  if(panel&&modalResolve&&!S?.locked&&!document.hidden){
+    askedBuild=build;
+    const later=btn('稍后安装',()=>prompt.remove());
+    const prompt=el('div',{class:'release-confirm',role:'status'},el('span',{text:'下载已完成，是否现在安装？'}),later);
+    panel.parentElement.querySelector('.release-confirm')?.remove();
+    panel.parentElement.append(prompt);return;
+  }
+  if(document.hidden||S?.locked||modalResolve){setTimeout(()=>askInstall(build),1200);return;}
+  askedBuild=build;
+  const answer=await openModal('新版已下载，是否现在安装？',el('p',{text:'67.0.'+build+' 已通过校验。请先保存草稿。现在安装会先关闭指挥舱，再开始更新。选择稍后可保留安装包。'}),
+    [btn('稍后安装',()=>closeModal(false)),btn('现在安装',()=>closeModal(true),'primary')]);
+  if(answer&&releaseJob?.phase==='ready'&&releaseJob.build===build)await downloadRelease(build);
+}
 function showReleaseJob(job){
+  const completed=['download','verify'].includes(releaseJob?.phase);
   releaseJob=job;
+  if(job.phase!=='ready')document.querySelector('.release-confirm')?.remove();
+  if(job.phase==='ready'&&completed){askedBuild=0;void askInstall(job.build);}
   if(job?.build)releaseOffer=job.build;
   paintRelease();
   clearTimeout(releaseTimer);
@@ -46,6 +66,11 @@ async function downloadRelease(build){
   if(releasePending||!build||releaseJob?.phase==='install')return;
   if(releaseBusy()){
     try{await api.releaseCancel();}catch{}
+    return;
+  }
+  if(releaseJob?.phase==='ready'&&releaseJob.build===build){
+    releaseJob={phase:'install',build};paintRelease();
+    try{showReleaseJob(await api.releaseInstall(build));}catch{showReleaseJob({phase:'error',error:'安装未启动，安装包已保存。'});}
     return;
   }
   releaseJob={phase:'download',build};paintRelease();
@@ -73,7 +98,7 @@ async function checkCommanderRelease(manual=false){
   if(!api.releaseCheck||releaseBusy())return;
   if(!releasePending){
     releasePending=Promise.resolve().then(()=>api.releaseCheck()).catch(()=>null);
-    releaseJob=null;paintRelease();
+    if(releaseJob?.phase!=='ready')releaseJob=null;paintRelease();
   }
   const request=releasePending;
   const info=await request;
@@ -83,6 +108,7 @@ async function checkCommanderRelease(manual=false){
     return;
   }
   releaseOffer=info.latest>info.current?info.latest:0;
+  if(releaseJob?.phase==='ready'&&releaseOffer!==releaseJob.build)releaseJob=null;
   releaseRow?.(releaseOffer?'':'已是最新版本');
   const banner=document.getElementById('releaseBanner');
   if(!releaseOffer||store.get('cmd:skipRelease',0)===releaseOffer){banner?.remove();releaseBannerRow=null;return;}

@@ -18,6 +18,8 @@ static partial class BridgeDiffTests
                 Started.TrySetResult();
                 await Task.Delay(Timeout.Infinite,ct);
             }
+            if(req.RequestUri.Host=="edge.microsoft.com" && req.Headers.UserAgent.Count==0)
+                throw new Exception("Microsoft translation rejects a missing client identifier");
             Calls.Add(new JsonObject {
                 ["url"]=req.RequestUri.OriginalString,["method"]=req.Method.Method,
                 ["body"]=req.Content==null ? null : JsonNode.Parse(await req.Content.ReadAsStringAsync(ct)),
@@ -143,7 +145,8 @@ static partial class BridgeDiffTests
         Check(expected.Count==cases.Count,"translation: Node fixture count");
         var mock=new TranslationMock();
         using var client=new HttpClient(mock);
-        var translation=new BridgeTranslation(client);
+        long now=0;
+        var translation=new BridgeTranslation(client){Clock=()=>now};
         for(int i=0;i<cases.Count;i++)
         {
             mock.Responses=cases[i]["responses"].AsArray();
@@ -160,10 +163,36 @@ static partial class BridgeDiffTests
                 result.Body.AsObject().Remove("retryAfter");
                 result.Body.AsObject().Remove("code");
             }
+            if(result.Status==429){
+                using var repeat=new MemoryStream(Encoding.UTF8.GetBytes(cases[i]["request"].ToJsonString()));
+                int before=mock.Calls.Count;
+                var delayed=await translation.Post(repeat,default);
+                Check(delayed.Status==429&&mock.Calls.Count==before&&delayed.Body["retryAfter"].ToString()=="130","429 backoff before sending");
+                now+=131000;
+            }
             var ok=Same(actual,expected[i]);
             Check(ok,"translation: "+i+" "+cases[i]["request"]["provider"]);
             if(!ok) Console.WriteLine($"synthetic expected {Short(expected[i])} actual {Short(actual)}");
         }
+        // An old key's 429 must not block a replacement credential or a free route.
+        var routeMock=new TranslationMock{Calls=new(),Responses=new JsonArray(
+            Response("""{"error":{"code":"insufficient_quota","message":"private-test"}}""",429),
+            Hy("Hello"),Response(google),Response(edge))};
+        using var routesClient=new HttpClient(routeMock);
+        var routes=new BridgeTranslation(routesClient);
+        async Task<int> SendRoute(string provider,string key){
+            var request=new JsonObject{["provider"]=provider,["key"]=key,["model"]="test",["text"]="你好",["to"]="en"};
+            using var input=new MemoryStream(Encoding.UTF8.GetBytes(request.ToJsonString()));
+            var res=await routes.Post(input,default);
+            if(res.Status==429)Check(res.Body["error"]?.ToString().Contains("额度不足")==true&&!res.Body.ToString().Contains("private-test"),"masked quota reason");
+            return res.Status;
+        }
+        Check(await SendRoute("openai","test-old")==429 && await SendRoute("openai","test-new")==200 &&
+            await SendRoute("google","")==200 && await SendRoute("local","")==200 &&
+            routeMock.Calls.Count==4 && (string)routeMock.Calls[0]["auth"]=="Bearer test-old" &&
+            (string)routeMock.Calls[1]["auth"]=="Bearer test-new"&&routeMock.Calls[2]["auth"]==null&&routeMock.Calls[3]["auth"]==null&&
+            new Uri((string)routeMock.Calls[2]["url"]).Host=="translate.googleapis.com"&&new Uri((string)routeMock.Calls[3]["url"]).Host=="edge.microsoft.com",
+            "rotate actual request key, then Google and Microsoft without credentials");
         var malformed=new JsonArray(new JsonObject{["raw"]="{"},new JsonObject{["raw"]=new string('a',256*1024+1)});
         var nodeErrors=RunNode(node,Path.Combine(Path.GetDirectoryName(driver),"translation-driver.mjs"),src,malformed,temp,temp);
         for(int i=0;i<malformed.Count;i++)

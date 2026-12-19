@@ -76,9 +76,10 @@ const CITY_UI = `
   head('地震（最近 7 天，300 公里内，4 级以上）');
   if(!v.quakes)line('暂时查不到','fc-small');else if(!v.quakes.length)line('没有','fc-ok');
   for(const q of v.quakes||[])link(q.mag.toFixed(1)+' 级 · '+q.place+' · 距离约 '+q.km+' 公里 · '+when(q.time),q.url,q.mag>=6?'fc-warn':'');
+  cityViews(cityBox,v.lat,v.lon);
   head('当地新闻（最近 7 天）');
   if(!v.news)line('暂时查不到','fc-small');else if(!v.news.length)line('没有找到','fc-small');
-  for(const n of v.news||[])link(n.title+(n.source?' — '+n.source:'')+(n.time?' · '+when(n.time):''),n.link);
+  for(const n of v.news||[])link((n.zh||n.title)+(n.source?' — '+n.source:'')+(n.time?' · '+when(n.time):''),n.link);
   line('数据来自 Open-Meteo、美国地质调查局、美国国家气象局和 Google 新闻；只发送城市名和坐标。','fc-small');
  });}
 `;
@@ -161,6 +162,9 @@ module.exports = function signalUiFixes(app) {
     ["el('small','填写城市后，打开聊天时会按需向天气服务查询该城市。也可以手动刷新，请核对返回的地区。',body);\n",
      "el('small','填写城市后，打开聊天时会按需向天气服务查询该城市。也可以手动刷新，请核对返回的地区。',body);\n" + CITY_UI],
   ]);
+  const workspace=path.join(pub,'workspace-tools.js');
+  const original=fs.readFileSync(workspace,'utf8');
+  if(!original.includes('function cityCondition('))fs.writeFileSync(workspace,fs.readFileSync(path.join(__dirname,'assets/city-view.js'),'utf8')+original.replace("city+' '+value.toFixed(0)+'°C'","'😇 '+city+' · '+cityCondition(w.code)+' '+value.toFixed(0)+'°C'"));
   const css0 = path.join(pub, 'beyond-ui.css');
   if (!fs.readFileSync(css0, 'utf8').includes('.followup-city')) fs.appendFileSync(css0, CITY_CSS);
   edit(path.join(pub, 'workspace-tools.js'), [
