@@ -138,6 +138,14 @@ try {
     var updated=Fresh()["profiles"]![pid]!;
     var signal=type.GetMethod("LibraryProfile",BindingFlags.NonPublic|BindingFlags.Static)!.Invoke(null,new object[]{((List<JsonObject>)Call("All"))[0]});
     if(updated["name"]!.ToString()!="团队（乙）"||updated["key"]!.ToString()!="fixture-only"||!JsonNode.DeepEquals(updated,(JsonNode)signal!))throw new Exception("Rename mismatch");
+    var independent=JsonNode.Parse("""{"profiles":{"google":{"key":"standalone"}}}""")!;
+    independent["profiles"]![pid]=JsonNode.Parse("""{"key":"old-local","model":"old","baseUrl":"https://old.invalid","apiFormat":"old","name":"old"}""");
+    var merged=(JsonNode)Call("Overlay",independent);
+    if(!JsonNode.DeepEquals(merged["profiles"]![pid],updated) || merged["profiles"]!["google"]!["key"]!.ToString()!="standalone")
+        throw new Exception("Custom overlay mismatch");
+    var stripped=(JsonNode)Call("Strip",merged,independent);
+    if(!JsonNode.DeepEquals(stripped["profiles"],independent["profiles"]) || stripped.ToJsonString().Contains("fixture-only"))
+        throw new Exception("Custom key persisted");
     Call("Remove",custom["id"]!.ToString());
     if(Count()!=0)throw new Exception("Global channel remained");
     var deepId=(string)Call("Save",new JsonObject {["provider"]="deepl",["key"]="fixture:fx",["model"]="ignored"});
@@ -182,8 +190,18 @@ try {
         throw new Exception("Older bubble key displaced the new draft selection");
     Console.WriteLine("PASS explicit selection wins over another lane's older key for the same provider");
     blank["profiles"]!["deepseek"]!["key"]="local-override";
-    if(((JsonNode)Call("Overlay",blank))["profiles"]!["deepseek"]!["key"]!.ToString()!="local-override")throw new Exception("Local profile overwritten");
-    Console.WriteLine("PASS shared key deletion, model refresh, provider selection and local overrides");
+    var web=(JsonNode)Call("Overlay",blank);
+    var clean=(JsonNode)Call("Strip",web,blank);
+    if(!JsonNode.DeepEquals(web["profiles"]!["deepseek"],active["profiles"]!["deepseek"]) ||
+       !JsonNode.DeepEquals(clean["profiles"],blank["profiles"]) || clean.ToJsonString().Contains("test-only-"))
+        throw new Exception("Built-in overlay or strip mismatch");
+    var library=JsonNode.Parse("""{"items":[{"id":"deepseek","revision":7,"profile":{"key":"old-local"}},{"id":"deepl","revision":2,"profile":{"key":"standalone"}}]}""");
+    var plan=core.GetMethod("SignalKeyPlan",BindingFlags.NonPublic|BindingFlags.Static)!;
+    var (changes,prints)=((JsonArray,JsonObject))plan.Invoke(null,new object[]{library,new JsonObject(),new List<JsonObject>{second.AsObject()}})!;
+    var expected=core.GetMethod("keyPrint",BindingFlags.NonPublic|BindingFlags.Static)!.Invoke(null,new object[]{"test-only-b"});
+    if(changes.Count!=1 || changes[0]!["baseRevision"]!.ToString()!="7" || !JsonNode.DeepEquals(changes[0]!["profile"],web["profiles"]!["deepseek"]) ||
+        prints.Count!=1 || prints["deepseek"]!.ToString()!=expected!.ToString())throw new Exception("Signal key replacement or fingerprint failed");
+    Console.WriteLine("PASS Signal and browser key replacement, independent profiles and redaction");
     var images=type.Assembly.GetType("BeyondShell.PetPortrait")!.GetMethod("ImageIds",BindingFlags.NonPublic|BindingFlags.Static)!;
     var catalog=JsonNode.Parse("""{"data":[{"id":"yes","type":"image-edit"},{"id":"text-only","type":"text"},{"id":"opaque","type":"image-edit","model_spec":{"constraints":{"supportsTransparentBackground":false}}}]}""");
     if(!((string[])images.Invoke(null,new object[]{"venice",catalog})!).SequenceEqual(new[]{"yes"}))throw new Exception("Pet model filter");

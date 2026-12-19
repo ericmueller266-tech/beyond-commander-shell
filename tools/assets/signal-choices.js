@@ -30,6 +30,9 @@ async function pullShared(){
   pullingShared=(async()=>{
     await sharedLibrary.pull();
     if(settings.hidden){
+      for(const id of sharedLibrary.state.commanderProfiles||[]){
+        if(cfg.workbench.pendingShared?.[id])dropPendingShared(id);
+      }
       await mergeSharedLibrary();
       applyCommanderChoices(sharedLibrary.state.commanderChoices);
     }

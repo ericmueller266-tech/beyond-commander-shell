@@ -152,6 +152,29 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
         return Encoding.UTF8.GetString(bytes.GetBuffer(), 0, (int)bytes.Length).TrimStart('\uFEFF');
     }
 
+    // Never echo arbitrary upstream strings, including plausible-looking key fragments.
+    static string AuthCode(JsonNode data)
+    {
+        if (data is JsonObject root && root["error"] is JsonObject error)
+            foreach (var field in new[] { "code", "type" })
+                if (error[field] is JsonValue value && value.TryGetValue<string>(out var code) &&
+                    code is "invalid_api_key" or "missing_scope" or "insufficient_permissions" or "account_deactivated")
+                    return code;
+        return "";
+    }
+
+    static async Task<Failure> AuthFailure(HttpResponseMessage response, CancellationToken ct)
+    {
+        int status = (int)response.StatusCode;
+        try
+        {
+            var code = AuthCode(JsonNode.Parse(await Read(response.Content, 131072, ct)));
+            if (code != "") return new Failure($"翻译服务返回 {status}（{code}）");
+        }
+        catch (Exception) { ct.ThrowIfCancellationRequested(); }
+        return new Failure($"翻译服务返回 {status}，请检查密钥、模型或额度");
+    }
+
     static bool Rejected(string detail) => Regex.IsMatch(detail[..Math.Min(4000,detail.Length)],
         @"model_type|context|source_lang|temperature|top_p|reasoning|thinking|generationconfig|unsupported|not supported|unrecognized|unknown (field|parameter|name|argument)|extra inputs|additional propert|invalid (parameter|argument|value)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -251,6 +274,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             int status = (int)res.StatusCode;
             if (!res.IsSuccessStatusCode)
             {
+                if (status is 401 or 403) throw await AuthFailure(res, ct);
                 if(status==429&&!edge)throw await Limited(res,bucket,provider,ct);
                 if (edge) throw new Failure($"翻译接口拒绝（{status}）");
                 if (extras && status is 400 or 422 && Rejected(await Read(res.Content,1<<20,ct)))

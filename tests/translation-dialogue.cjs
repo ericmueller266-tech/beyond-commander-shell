@@ -82,3 +82,21 @@ test('web and Signal lanes only offer free and configured providers',()=>{
   assert.deepEqual(compactProviders(options,{openai:{key:'old'},deepseek:{key:'global',name:'工作'},'custom:a':{name:'自定义名',key:'local'}},custom).slice(3),[['deepseek','工作'],['openai','OpenAI'],['custom:a','自定义名']]);
  }
 });
+
+test('read-only channel details hide short keys and secrets embedded in model names',()=>{
+ const {channelSummary}=require('../tools/compact-channels.cjs');
+ const cfg={draft:'a',bubble:'b',reverse:'off',profiles:{a:{model:'gpt-4o',key:'secret-HncA'},b:{model:'prefix-abc',key:'abc'}}};
+ assert.equal(channelSummary(cfg),'草稿：gpt-4o · •••• HncA　气泡：••••');
+ cfg.draft='off';cfg.bubble='off';
+ assert.equal(channelSummary(cfg),'');
+});
+
+test('Signal drops only pending edits confirmed by the host before merging',async()=>{
+ const pendingShared={openai:{},deepl:{}};
+ const sandbox={window:{addEventListener(){}},settings:{hidden:true},cfg:{workbench:{pendingShared}},
+  sharedLibrary:{pull:async()=>{},state:{commanderProfiles:['openai']}},
+  dropPendingShared:id=>delete pendingShared[id],mergeSharedLibrary:async()=>{sandbox.remaining=Object.keys(pendingShared)}};
+ vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../tools/assets/signal-choices.js'),'utf8'),sandbox);
+ await sandbox.pullShared();
+ assert.deepEqual(sandbox.remaining,['deepl']);
+});
