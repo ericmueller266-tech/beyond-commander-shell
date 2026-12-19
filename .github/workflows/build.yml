@@ -289,6 +289,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Require updated release notes on main
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]') && !contains(github.event.head_commit.message, '[keep-notes]')
+        shell: bash
+        run: |
+          set -euo pipefail
+          notes=tools/assets/update-notes.txt
+          tag=$(git ls-remote --tags --refs --sort=-v:refname origin 'build-*' | awk '$2 ~ /^refs\/tags\/build-[0-9]+$/ && !found {print $2; found=1}')
+          if [[ -z "$tag" ]]; then
+            echo "::error::找不到上一个 build-* 标签，无法核对更新说明"
+            exit 1
+          fi
+          git fetch --depth=1 --no-tags origin "$tag"
+          previous=$(git rev-parse --verify "FETCH_HEAD:$notes")
+          current=$(git rev-parse --verify "HEAD:$notes")
+          if [[ "$previous" == "$current" ]]; then
+            echo "::error file=$notes::与 $tag 相比更新说明未变化，请先更新 tools/assets/update-notes.txt"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
           ref: ${{ env.PAYLOAD_REF }}
