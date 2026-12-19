@@ -94,6 +94,7 @@ internal sealed partial class BridgeTranslation
         }
         if (channel!=null)
         {
+            if (key.Length>0) request.Options.Set(CustomRouteKey,key);
             Authenticate(request,channel,key);
             if (provider!="gemini") data["stream"]=false;
         }
@@ -147,7 +148,7 @@ internal sealed partial class BridgeTranslation
                 if(request.Headers.UserAgent.Count==0)request.Headers.UserAgent.ParseAdd("BeyondCommander/67");
                 string bucket=Bucket(provider,model,key,request.RequestUri);
                 CheckLimit(bucket);
-                using var route=transport==null&&channel==null?KeyTransport?.Invoke(request):null;
+                using var route=ResolveRoute(request,channel);
                 request.Version = System.Net.HttpVersion.Version20;
                 request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
                 using var res=await (transport ?? route ?? (channel==null ? Remote : Custom)).SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct);

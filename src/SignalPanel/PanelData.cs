@@ -93,7 +93,7 @@ internal sealed class TranscriptionLock : IDisposable
         string file = Path.Combine(root, "worker.lock");
         string gatePath = Path.Combine(root, "worker-gate.lock");
         FileStream gate;
-        try { gate = new FileStream(gatePath, FileMode.CreateNew, FileAccess.Write); }
+        try { gate = new FileStream(gatePath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose); }
         catch (IOException) { throw new PanelStoreException("本地任务锁正在更新，请稍后重试；若持续出现，请反馈，不要删除数据"); }
         var me = new TranscriptionLock(file);
         try
@@ -120,7 +120,7 @@ internal sealed class TranscriptionLock : IDisposable
                 handle.Write(body);
             }
         }
-        finally { gate.Dispose(); try { File.Delete(gatePath); } catch { } }
+        finally { gate.Dispose(); }
         return me;
     }
 

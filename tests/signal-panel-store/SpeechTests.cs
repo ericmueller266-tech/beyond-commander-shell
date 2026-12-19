@@ -146,7 +146,12 @@ static partial class BridgeDiffTests
             var busy = await Call("POST");
             Check(busy.Status == 409 && ((string)busy.Body["error"]).Contains("本地任务锁正在更新"), "speech reports lock contention clearly");
         }
-        File.Delete(Path.Combine(root, "worker-gate.lock"));
+        // Simulate an abandoned legacy gate with no open handle.
+        using (BeyondShell.SignalPanel.TranscriptionLock.Acquire(root))
+            Check(!File.Exists(Path.Combine(root, "worker-gate.lock")), "account deletion reclaims stale speech gate");
+        File.WriteAllText(Path.Combine(root,"worker-gate.lock"),"");
+        await Call("POST");
+        Check(!File.Exists(Path.Combine(root,"worker-gate.lock")), "speech reclaims stale gate");
         speech.Dispose();
         speech.Dispose();
         Check((await Call("POST")).Status == 409, "speech after dispose returns error without ObjectDisposedException");

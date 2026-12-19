@@ -121,6 +121,8 @@ static class ExtrasTests
 
             // 并发通道库写入：互斥目录锁保证仅一个成功，其余冲突/繁忙
             string libFile = Path.Combine(store.Root, "concurrent-channels.json");
+            Directory.CreateDirectory(libFile + ".lock");
+            File.WriteAllText(Path.Combine(libFile + ".lock","owner.json"), """{"pid":2147483647,"time":1}""");
             var libResults = Task.WhenAll(Enumerable.Range(0, 8).Select(i => Task.Run(() =>
                 ChannelLibrary.Handle(libFile, "{\"op\":\"mutate\",\"changes\":[{\"id\":\"deepl\",\"baseRevision\":0,\"profile\":{\"key\":\"k" + i + "\"}}]}")))).Result;
             Check(libResults.Count(x => x.status == 200) == 1 && libResults.All(x => x.status is 200 or 409 or 423) &&

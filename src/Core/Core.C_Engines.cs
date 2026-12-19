@@ -642,7 +642,7 @@ internal static partial class Core
                 startingPanel?.Dispose();
                 startingPanel = null;
                 string directory = Path.Combine(ROOT, "Signal-web");
-                if (File.Exists(Path.Combine(directory, "SignalPanel.ps1")))
+                if (File.Exists(Path.Combine(directory, "panel.html")))
                 {
                     panelReads.Invalidate();
                     panelProbes.Invalidate();

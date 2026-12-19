@@ -36,6 +36,52 @@ static partial class BridgeDiffTests
             Check((await task ?? "ready") == expected, "SOCKS5 " + expected);
         }
 
+        var throttled = new TranslationMock { Calls=new(), Responses=new JsonArray(
+            new JsonObject { ["status"]=429, ["raw"]="{}", ["wait"]="7" }) };
+        using (var localClient=new HttpClient(throttled))
+        {
+            var local=new BridgeTranslation(localClient){ Clock=()=>100 };
+            for (int i=0;i<2;i++)
+            {
+                using var body=new MemoryStream("""{"provider":"local","text":"hello","to":"zh-CN"}"""u8.ToArray());
+                var result=await local.Post(body,default);
+                Check(result.Status==429 && result.Body["retryAfter"].ToString()=="7" && throttled.Calls.Count==1,
+                    "Microsoft throttling preserves cooldown "+i);
+            }
+        }
+        var originalRoute=BridgeTranslation.KeyTransport;
+        try
+        {
+            foreach (bool custom in new[]{false,true})
+            {
+                var provider=custom?"custom:11111111-1111-1111-1111-111111111111":"openai";
+                var profile=new JsonObject { ["key"]="fixture-secret", ["model"]="demo", ["name"]="test",
+                    ["baseUrl"]="https://example.invalid/v1", ["authMode"]="none" };
+                var request=profile.DeepClone().AsObject();
+                request["provider"]=provider; request["text"]="hello"; request["to"]="en";
+                var diagnostic=new JsonObject { ["provider"]=provider, ["profile"]=profile };
+                int checkedRoutes=0;
+                BridgeTranslation.KeyTransport=req=>{
+                    checkedRoutes++;
+                    if (!custom) throw new InvalidOperationException("fixture-secret");
+                    if (!req.Options.TryGetValue(BridgeTranslation.CustomRouteKey,out var key)||key!="fixture-secret")
+                        throw new Exception("missing custom route");
+                    return new HttpClient(new TranslationMock());
+                };
+                var subject=new BridgeTranslation();
+                using var body=new MemoryStream(Encoding.UTF8.GetBytes(request.ToJsonString()));
+                using var probe=new MemoryStream(Encoding.UTF8.GetBytes(diagnostic.ToJsonString()));
+                var result=await subject.Post(body,default);
+                var report=await subject.Diagnose(probe,default);
+                var reason=custom?"SOCKS5":"重复";
+                Check(checkedRoutes==2 && result.Status==400 && report.Body["code"].ToString()=="configuration" &&
+                    result.Body["error"].ToString().Contains(reason) && report.Body["message"].ToString().Contains(reason) &&
+                    !result.Body.ToString().Contains("fixture-secret") && !report.Body.ToString().Contains("fixture-secret"),
+                    "safe configuration errors for "+provider);
+            }
+        }
+        finally { BridgeTranslation.KeyTransport=originalRoute; }
+
         foreach (var (status,raw,expected) in new[] {
             (401, """{"error":{"code":"invalid_api_key","message":"secret"}}""", "invalid_api_key"),
             (403, """{"error":{"code":"secret","type":"missing_scope"}}""", "missing_scope"),

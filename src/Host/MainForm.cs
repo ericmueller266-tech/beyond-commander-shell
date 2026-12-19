@@ -49,7 +49,13 @@ internal sealed class MainForm : Form
 
     internal void SetTitleUnread(int count)
     {
-        if (InvokeRequired) { BeginInvoke(() => SetTitleUnread(count)); return; }
+        if (IsDisposed || Disposing || !IsHandleCreated) return;
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(() => SetTitleUnread(count)); }
+            catch (InvalidOperationException) when (IsDisposed || Disposing || !IsHandleCreated) { }
+            return;
+        }
         Text = count > 0 ? $"({count}) {DisplayName}" : DisplayName;
         if (titleUnread == count) return;
         titleUnread = count;

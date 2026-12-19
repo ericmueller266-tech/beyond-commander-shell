@@ -276,12 +276,17 @@ internal static class ChannelLibrary
             {
                 try
                 {
+                    // Serialize stale-owner checks so a second cleaner cannot move a new owner's lock.
+                    using var cleanup = new FileStream(lockDir + ".cleanup", FileMode.OpenOrCreate,
+                        FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
                     JsonNode owner;
                     using (var stream = new FileStream(Path.Combine(lockDir, "owner.json"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
                         owner = JsonNode.Parse(stream);
                     if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - (long)owner["time"].Num() > 120000 && !PanelPaths.ProcessAlive(PanelPaths.Pid(owner["pid"])))
                     {
-                        Directory.Delete(lockDir, true);
+                        string stale = lockDir + ".stale-" + Guid.NewGuid().ToString("N");
+                        Directory.Move(lockDir, stale);
+                        try { Directory.Delete(stale, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                         continue;
                     }
                 }

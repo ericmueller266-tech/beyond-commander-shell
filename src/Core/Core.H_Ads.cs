@@ -130,14 +130,14 @@ internal static partial class Core
             pend.freshWorkbench = opts.workbench;
             pending.Add(pend); push();
             string wsUrl = J.Str(J.At(data, "ws", "puppeteer"));
-            if (!string.IsNullOrEmpty(wsUrl)) connectAdsCdp(wsUrl, pend, name);
+            if (!string.IsNullOrEmpty(wsUrl)) connectBrowserCdp(wsUrl, pend, name);
             if (opts.workbench) Js.Fire(Js.Catch(openWorkbenchTab(port, name), e => log("workbench tab", e.Message)));   // 新建的环境：进去就是工作台
         }
         catch (Exception e) { toast("AdsPower 环境没能打开：" + Friendly.Why(e), "warn"); push(); }
     }
 
     // R26：浏览器刚启动时偶尔连不上：隔 1.5 秒、3 秒再试两次
-    static void connectAdsCdp(string wsUrl, Tab pend, string name, int attempt = 1)
+    static void connectBrowserCdp(string wsUrl, Tab pend, string name, int attempt = 1)
     {
         bool alive() => !quitting && (pending.Contains(pend) || tabs.Any(t => t.launchRecord == pend));
         Js.Fire(Run());
@@ -147,14 +147,14 @@ internal static partial class Core
             try { c = await wsCdp(wsUrl); }
             catch (Exception e)
             {
-                if (attempt < 3 && alive()) { setTimeout(() => { if (alive()) connectAdsCdp(wsUrl, pend, name, attempt + 1); }, 1500 * attempt); return; }
-                pend.navRetryUrl = wsUrl; log("ads cdp", e.Message, "attempt", attempt);
+                if (attempt < 3 && alive()) { setTimeout(() => { if (alive()) connectBrowserCdp(wsUrl, pend, name, attempt + 1); }, 1500 * attempt); return; }
+                pend.navRetryUrl = wsUrl; log(pend.type+" cdp", e.Message, "attempt", attempt);
                 return;
             }
             if (!alive()) { c.Close(); return; }
             pend.navRetryUrl = wsUrl; pend.cdp = c; Js.Fire(stowAdsWindow(c, pend, name)); Js.Fire(Js.Catch(followTheme(c, name, false))); var t = tabs.FirstOrDefault(x => x.launchRecord == pend); if (t != null) t.cdp = c;
             foreach (var ms in ADS_TIDY_AT) setTimeout(() => Js.Fire(tidyAdsTabs(c, name)), ms);   // 恢复出来的页面可能晚一点出现：看两次
-            if (attempt > 1) log("ads cdp connected on attempt", attempt, name);
+            if (attempt > 1) log(pend.type+" cdp connected on attempt", attempt, name);
         }
     }
 

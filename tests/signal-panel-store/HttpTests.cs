@@ -52,6 +52,10 @@ static class HttpTests
         Check(Status(Req("GET", "/api/state", ("Origin", "HTTP://127.0.0.1:7790"))) == 200, "gate: own Origin allowed (case-insensitive like -ne)");
         Check(Status(Req("GET", "/api/state")) == 200, "gate: /api/state readable without token");
         Check(Status(Req("GET", "/API/COCKPIT-HEALTH")) == 200, "gate: read-only list is case-insensitive like -in");
+        Check(Status(Req("GET", "/api/state", ("Origin", "http://localhost:7790"))) == 200 &&
+              Status(Req("GET", "/api/state", ("Origin", "http://localhost:7791"))) == 403 &&
+              Status(Req("GET", "/api/state", ("Origin", "http://localhost:7790"), ("Sec-Fetch-Site","cross-site"))) == 403,
+              "gate: localhost requires exact port and same site");
         var noToken = PanelSecurity.Gate(Req("GET", "/api/accounts"), false, Token, Port);
         Check(noToken?.Status == 401 && Err(noToken) == "面板会话无效，请刷新账户面板", "gate: other API needs token");
         Check(Status(Req("GET", "/api/accounts", ("Authorization", "Bearer " + Token))) == 200, "gate: token accepted");

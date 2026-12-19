@@ -115,6 +115,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             trail.Add("腾讯混元：" + ex.Message);
             return Error("腾讯混元没翻成：" + ex.Message + "。" + HyHint);
         }
+        catch (InvalidOperationException) { return Error(RouteError); }
         catch (BridgeHttpException e) { return new(400,new JsonObject { ["error"]=e.Message, ["trail"]=trail }); }
         catch (Exception e) when (e is Failure or HttpRequestException or IOException or OperationCanceledException or JsonException or FormatException)
         {
@@ -129,7 +130,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             if (provider == "local" && started)
             {
                 trail.Add("微软免费：" + reason);
-                return Error("微软免费没翻成：" + reason + "。" + Hint);
+                return Error("微软免费没翻成：" + reason + "。" + Hint, (e as Failure)?.Retry);
             }
             if (e is OperationCanceledException) trail.Add(provider + "：" + reason);
             return Error(e is OperationCanceledException ? "翻译超时，原文已保留" : reason, (e as Failure)?.Retry);
@@ -181,6 +182,20 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
 
     // Scope backoff to this bridge and the selected route. Never log or retain raw credentials.
     readonly Dictionary<string,(long until,string reason)> blocked=new();
+    const string RouteError = "通道代理配置无效，请检查是否有重复使用同一密钥的记录。";
+    const string CustomProxyError = "自定义通道暂不支持 SOCKS5 代理，已停止请求，未改用直连。";
+    internal static readonly HttpRequestOptionsKey<string> CustomRouteKey = new("Beyond.CustomRouteKey");
+
+    HttpClient ResolveRoute(HttpRequestMessage request, Channel channel)
+    {
+        if (transport != null) return null;
+        var route = KeyTransport?.Invoke(request);
+        if (route == null || channel == null) return route;
+        // SOCKS resolves the destination remotely, bypassing Custom's public-address check.
+        route.Dispose();
+        throw new Failure(CustomProxyError);
+    }
+
     internal static Func<HttpRequestMessage,HttpClient> KeyTransport {get;set;}
     static string Bucket(string provider,string model,string key,Uri endpoint)=>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(
@@ -275,7 +290,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             if (!res.IsSuccessStatusCode)
             {
                 if (status is 401 or 403) throw await AuthFailure(res, ct);
-                if(status==429&&!edge)throw await Limited(res,bucket,provider,ct);
+                if(status==429)throw await Limited(res,bucket,provider,ct);
                 if (edge) throw new Failure($"翻译接口拒绝（{status}）");
                 if (extras && status is 400 or 422 && Rejected(await Read(res.Content,1<<20,ct)))
                 {

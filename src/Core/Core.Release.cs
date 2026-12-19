@@ -64,7 +64,7 @@ internal static partial class Core
     {
         try{
             var data=JsonNode.Parse(SecureFile.ReadText(Receipt,out bool plain));
-            if(plain||J.S(data,"root")!=ROOT||!int.TryParse(buildRun(),out int current))return default;
+            if(plain||!string.Equals(J.S(data,"root"),ROOT,StringComparison.OrdinalIgnoreCase)||!int.TryParse(buildRun(),out int current))return default;
             int build=(int)data["build"];
             string id=J.S(data,"id"),hash=J.S(data,"hash");
             if(build<=current||!Guid.TryParseExact(id,"N",out _)||!Regex.IsMatch(hash,@"\A[0-9A-Fa-f]{64}\z"))return default;
@@ -100,6 +100,7 @@ internal static partial class Core
     }
     static async Task<object> ConfirmRelease(string value)
     {
+        if(BackupProtected)return new{phase="error",error="正在处理备份，请稍后再安装。"};
         var (asset,path)=Prepared();
         if(asset==null||value!=asset.Build.ToString()||releaseCancel!=null||installingRelease||quitting||appLock?.Locked==true)
             return new{phase="error",error="安装包不可用，请重新检查更新。"};
@@ -107,7 +108,7 @@ internal static partial class Core
         try{
             using var file=File.OpenRead(path);
             await VerifyRelease(file,asset,CancellationToken.None);
-            if(quitting||appLock?.Locked==true)throw new OperationCanceledException();
+            if(BackupProtected||quitting||appLock?.Locked==true)throw new OperationCanceledException();
             installOnExit=asset.Build;
             releaseProgress=new{phase="install",build=asset.Build};
             Js.Fire(shutdown());
@@ -152,7 +153,7 @@ internal static partial class Core
     static async Task InstallRelease(ReleaseAsset asset,CancellationTokenSource user)
     {
         int build=asset.Build;
-        string part=null,exe=null;
+        string exe=null;
         try{
             Directory.CreateDirectory(ReleaseCache);
             var previous=Prepared();
@@ -165,7 +166,7 @@ internal static partial class Core
             }
             string id=Guid.NewGuid().ToString("N");
             string prefix=Path.Combine(ReleaseCache,$"setup-{build}-{id}");
-            part=prefix+".part";exe=prefix+".exe";
+            exe=prefix+".exe";
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(user.Token);
             timeout.CancelAfter(TimeSpan.FromMinutes(30));
             var ct=timeout.Token;
@@ -181,8 +182,7 @@ internal static partial class Core
             await VerifyRelease(file,asset,ct);
             ct.ThrowIfCancellationRequested();
             var receipt=SecureFile.Protect(System.Text.Json.JsonSerializer.Serialize(new{root=ROOT,build,id,size=asset.Size,hash=asset.Hash}));
-            File.WriteAllBytes(part,receipt);
-            File.Move(part,Receipt,true);
+            DurableFile.Write(Receipt,receipt);
             exe=null; // Retain the verified file until installation or replacement.
             if(previous.path!=null)try{File.Delete(previous.path);}catch(IOException){}catch(UnauthorizedAccessException){}
             releaseProgress=new{phase="ready",build};
@@ -195,7 +195,7 @@ internal static partial class Core
             releaseProgress=new{phase="error",error=installingRelease?"无法启动安装程序，请检查系统权限。":
                 e is HttpRequestException?"无法下载新版，请检查 GitHub 连接后重试。":"下载未完成，请检查网络、磁盘空间和写入权限。"};
         }finally{
-            foreach(var path in new[]{part,exe})if(path!=null)try{File.Delete(path);}catch(IOException){}catch(UnauthorizedAccessException){}
+            if(exe!=null)try{File.Delete(exe);}catch(IOException){}catch(UnauthorizedAccessException){}
             installingRelease=false;releaseCancel=null;user.Dispose();
         }
     }
