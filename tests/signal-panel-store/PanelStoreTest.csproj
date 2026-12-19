@@ -76,6 +76,7 @@
     <Compile Include="../../src/SignalBridge/JsLowerMap.Lookup.cs" />
     <Compile Include="../../src/Native.cs" />
     <Compile Include="../../src/Modules/MsRuntime.cs" />
+    <Compile Include="../../src/Modules/FastDownloader.cs" />
     <Compile Include="../../src/Modules/DesktopShortcut.cs" />
   </ItemGroup>
 </Project>

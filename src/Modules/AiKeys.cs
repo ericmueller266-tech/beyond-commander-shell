@@ -217,6 +217,10 @@ internal static class AiKeys
                 route = new ProxyRoute(new System.Net.Http.SocketsHttpHandler {
                     Proxy=proxy, UseProxy=true, UseCookies=false, AllowAutoRedirect=false,
                     PooledConnectionLifetime=TimeSpan.FromMinutes(5), PooledConnectionIdleTimeout=TimeSpan.FromMinutes(1),
+                    EnableMultipleHttp2Connections = true,
+                    KeepAlivePingPolicy = System.Net.Http.HttpKeepAlivePingPolicy.WithActiveRequests,
+                    KeepAlivePingDelay = TimeSpan.FromSeconds(30),
+                    KeepAlivePingTimeout = TimeSpan.FromSeconds(10),
                     AutomaticDecompression=System.Net.DecompressionMethods.All
                 });
                 if (proxyPool.Count>=50)

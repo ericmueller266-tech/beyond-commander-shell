@@ -19,7 +19,12 @@ internal sealed partial class BridgeTranslation
     // Resolve and check the complete answer set, then connect by IP. TLS still uses the original host.
     static readonly HttpClient Custom = new(new SocketsHttpHandler {
         UseProxy=false, AllowAutoRedirect=false, UseCookies=false,
-        PooledConnectionLifetime=TimeSpan.Zero,
+        PooledConnectionLifetime=TimeSpan.FromMinutes(2),
+        PooledConnectionIdleTimeout=TimeSpan.FromSeconds(90),
+        EnableMultipleHttp2Connections = true,
+        KeepAlivePingPolicy = System.Net.Http.HttpKeepAlivePingPolicy.WithActiveRequests,
+        KeepAlivePingDelay = TimeSpan.FromSeconds(30),
+        KeepAlivePingTimeout = TimeSpan.FromSeconds(10),
         AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate|DecompressionMethods.Brotli,
         ConnectCallback=async (context,ct) =>
         {

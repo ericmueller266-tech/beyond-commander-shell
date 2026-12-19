@@ -44,6 +44,16 @@ function settingsLayout(sections) {
     }catch{status('无法保存，请选择有写入权限的文件夹。');}
     finally{choose.disabled=reset.disabled=false;}
   }
+  const accel=el('input',{type:'checkbox',role:'switch','aria-label':'开启下载加速'});
+  accel.checked=S?.downloadAccel!==false;
+  accel.onchange=async()=>{
+    accel.disabled=true;
+    try{await api.setDownloadAccel(accel.checked);}
+    catch{accel.checked=!accel.checked;status('无法保存下载加速设置。');}
+    finally{accel.disabled=false;}
+  };
+  groups.get('data').rows.unshift(el('div',{class:'setrow'},el('b',{text:'开启下载加速'}),accel,
+    el('small',{text:'主程序下载立即生效；Chrome / AdsPower / 比特浏览器环境重新打开后生效'})));
   groups.get('data').rows.unshift(el('div',{class:'setrow'},el('b',{text:'文件保存位置'}),el('div',{class:'btn-row'},choose,reset),locationNote));
   const list = [...groups.values()].filter(g => g.rows.length);
   const panels = list.map(g => { const p = el('section', { class: 'set-sec set-panel', 'data-group': g.id }, el('h4', { text: g.title }), ...g.rows); return p; });

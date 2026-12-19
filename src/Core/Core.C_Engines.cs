@@ -191,6 +191,7 @@ internal static partial class Core
         }
         catch { return ""; }
     }
+    sealed class AdsRejected(string message) : Exception(message);
     static async Task<JsonNode> adsRequest(string p, AdsOpts o) {
         string baseUrl = loopbackBase(engines.adsBase); if (baseUrl == "") throw new Exception("AdsPower 本地接口地址无效，已拒绝请求。");
         long wait = adsLast + 1100 - Now; if (wait > 0) await sleep(wait); adsLast = Now;   // AdsPower：每秒 1 次
@@ -205,8 +206,9 @@ internal static partial class Core
         var data = J.Parse(res.body);
         if (data == null && res.body?.Trim() != "null") throw new Exception("AdsPower 响应格式无效，操作结果未确认。");
         var code = J.Get(data, "code");
-        if (data == null || !J.IsNum(code) || J.Num(code) != 0)
-            throw new Exception("AdsPower 接口返回错误（code=" + (J.IsNum(code) && J.Num(code) == Math.Floor(J.Num(code)) ? Js.Num(J.Num(code)) : "invalid") + "），请检查客户端。");
+        if (data == null || !J.IsNum(code)) throw new Exception("AdsPower 响应格式无效，操作结果未确认。");
+        if (J.Num(code) != 0)
+            throw new AdsRejected("AdsPower 接口返回错误（code=" + (J.IsNum(code) && J.Num(code) == Math.Floor(J.Num(code)) ? Js.Num(J.Num(code)) : "invalid") + "），请检查客户端。");
         return J.Get(data, "data");
     }
 
@@ -349,32 +351,18 @@ internal static partial class Core
         Exception last = new Exception("下载失败");
         foreach (var url in urls)
         {
-            string part = dest + ".part";
             try
             {
                 hy.step = label; hy.done = 0; hy.total = 0; hyPush(true);
-                using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                using var res = await Task.Run(() => httpNet.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, hy.abort.Token));
-                if (!res.IsSuccessStatusCode) throw new Exception("服务器返回 " + (int)res.StatusCode);
-                hy.total = res.Content.Headers.ContentLength ?? 0;
-                await using (var output = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, true))
-                await using (var input = await res.Content.ReadAsStreamAsync(hy.abort.Token))
-                {
-                    var buf = new byte[1 << 16];
-                    while (true)
-                    {
-                        int n = await input.ReadAsync(buf, hy.abort.Token);
-                        if (n <= 0) break;
-                        await output.WriteAsync(buf.AsMemory(0, n), hy.abort.Token);
-                        hy.done += n; hyPush();
-                    }
-                }
-                if (hy.done < minBytes || (hy.total > 0 && hy.done != hy.total)) throw new Exception("文件没下完整");
-                File.Move(part, dest, true); return;
+                IProgress<(long, long)> updates = new Progress<(long done, long total)>(p => {
+                    hy.done = p.done; hy.total = p.total; hyPush();
+                });
+                await FastDownloader.Download(url, dest,
+                    (done, total) => updates.Report((done, total)), hy.abort.Token, minBytes);
+                return;
             }
             catch (Exception e)
             {
-                try { File.Delete(part); } catch { }
                 if (hy.abort.IsCancellationRequested) throw new Exception("已取消");
                 last = e; string host = ""; try { host = new Uri(url).Host; } catch { }
                 log("hy download failed", label, host, e.Message);

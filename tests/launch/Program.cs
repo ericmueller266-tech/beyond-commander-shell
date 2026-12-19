@@ -20,19 +20,25 @@ internal static partial class Core
         if(VerifiedAsset(release)!=null)throw new Exception("missing digest");
         asset["digest"]="sha256:"+Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
         var offer=VerifiedAsset(release)??throw new Exception("digest rejected");
-        using var output=new MemoryStream();
+        using var output=new FileStream(Path.GetTempFileName(),FileMode.Open,FileAccess.ReadWrite,FileShare.None,
+            4096,FileOptions.DeleteOnClose | FileOptions.Asynchronous);
         long last=0;
-        await CopyRelease(new MemoryStream(bytes),output,offer,n=>last=n,default);
+        async Task Transfer(byte[] body, CancellationToken ct=default)
+        {
+            using var response=new HttpResponseMessage { Content=new ByteArrayContent(body) };
+            await FastDownloader.CopyBody(response,output.SafeFileHandle,0,offer.Size,n=>last+=n,ct);
+        }
+        await Transfer(bytes);
         if(last!=123)throw new Exception("no progress");
         output.Position=0;await VerifyRelease(output,offer,default);
-        foreach(var size in new[]{122,124}){
-            try{await CopyRelease(new MemoryStream(new byte[size]),Stream.Null,offer,_=>{},default);throw new Exception("bad size accepted");}
-            catch(InvalidDataException){}
-        }
         bytes[1]++;
         try{await VerifyRelease(new MemoryStream(bytes),offer,default);throw new Exception("hash mismatch accepted");}
         catch(InvalidDataException){}
-        try{await CopyRelease(new MemoryStream(bytes),Stream.Null,offer,_=>{},new CancellationToken(true));throw new Exception("cancel ignored");}
+        foreach(var size in new[]{122,124}){
+            try{await Transfer(new byte[size]);throw new Exception("bad size accepted");}
+            catch(InvalidDataException){}
+        }
+        try{await Transfer(bytes,new CancellationToken(true));throw new Exception("cancel ignored");}
         catch(OperationCanceledException){}
         string original=@"C:\中文 路径\Commander";
         var args=SetupCommand("update.exe",original).ArgumentList;
@@ -326,7 +332,13 @@ internal static partial class Core
             catch(InvalidDataException){}
             var path=Path.Combine(work,"config.json");
             File.WriteAllText(path,new Config{downloadFolder=work}.Serialize());
-            if(Config.Load(path).downloadFolder!=work)throw new Exception("folder lost");
+            var saved=Config.Load(path);
+            if(saved.downloadFolder!=work || !saved.downloadAccel)throw new Exception("download settings lost");
+            saved.downloadAccel=false;
+            File.WriteAllText(path,saved.Serialize());
+            if(Config.Load(path).downloadAccel)throw new Exception("download acceleration disable lost");
+            File.WriteAllText(path,"{}");
+            if(!Config.Load(path).downloadAccel)throw new Exception("legacy download default");
         }finally{Directory.Delete(work,true);}
         Console.WriteLine("PASS concurrent same-name downloads and saved folder");
         var pin=new Pin{id="p",target="tab",url="https://gemini.google.com/app",lastUrl="https://accounts.google.com/signin?continue=test"};

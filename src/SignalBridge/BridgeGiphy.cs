@@ -9,7 +9,11 @@ internal sealed class BridgeGiphy(string work, IBridgeSend bridge, Action<JsonNo
 {
     const string Base = "https://api.giphy.com/v1/gifs/";
     const int Limit = 12 * 1024 * 1024;
-    static readonly HttpClient Remote = new(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
+    static readonly HttpClient Remote = new(new SocketsHttpHandler {
+        AllowAutoRedirect = false, UseCookies = false, Proxy = CurrentSystemProxy.Create(),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        AutomaticDecompression = System.Net.DecompressionMethods.All
+    });
     readonly string file = Path.Combine(work, ".env");
     static readonly Regex Assignment = new(@"^\s*(?:export\s+)?GIPHY_API_KEY\s*=");
     internal string Key()

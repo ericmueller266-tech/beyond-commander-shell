@@ -8,11 +8,10 @@ namespace BeyondShell.SignalBridge;
 internal sealed class BridgePreview(HttpClient transport = null)
 {
     const int MiB = 1024 * 1024;
-    static readonly HttpClient Remote = new(new SocketsHttpHandler
-    {
-        AllowAutoRedirect = false,
-        UseCookies = false,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    static readonly HttpClient Remote = new(new SocketsHttpHandler {
+        AllowAutoRedirect = false, UseCookies = false, Proxy = CurrentSystemProxy.Create(),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        AutomaticDecompression = System.Net.DecompressionMethods.All
     })
     { Timeout = Timeout.InfiniteTimeSpan };
     long served, failed;

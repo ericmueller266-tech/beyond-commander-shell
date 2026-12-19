@@ -153,6 +153,13 @@ internal static partial class Core
             }
             return null;
         });
+        h("setDownloadAccel", a => {
+            bool old = config.downloadAccel;
+            config.downloadAccel = a.T(0);
+            try { saveConfig(); } catch { config.downloadAccel = old; throw; }
+            FastDownloader.Enabled = config.downloadAccel;
+            push(); return true;
+        });
         h("downloadFolder", a => ChangeDownloadFolder(a.T(0)));
         h("pickPath", a =>
         {

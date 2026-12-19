@@ -54,9 +54,9 @@ internal static partial class Core
     }
     static bool OwnedUpdate(string path,int build)
     {
-        var m=Regex.Match(Path.GetFileName(path),@"\Asetup-([1-9][0-9]*)-[a-f0-9]{32}\.(exe|part)\z");
+        var m=Regex.Match(Path.GetFileName(path),@"\Asetup-([1-9][0-9]*)-[a-f0-9]{32}\.(exe|part|part\.meta)\z");
         return m.Success&&int.TryParse(m.Groups[1].Value,out var version)&&
-            (version<=build||(path.EndsWith(".part")&&File.GetLastWriteTimeUtc(path)<DateTime.UtcNow.AddDays(-2)));
+            (version<=build||(!path.EndsWith(".exe")&&File.GetLastWriteTimeUtc(path)<DateTime.UtcNow.AddDays(-2)));
     }
 
     static string Receipt=>Path.Combine(ReleaseCache,"prepared.dat");
@@ -137,24 +137,6 @@ internal static partial class Core
         return true;
     }
     static bool installingRelease;
-    static async Task CopyRelease(Stream source,Stream output,ReleaseAsset asset,Action<long> report,CancellationToken ct)
-    {
-        byte[] buffer=new byte[131072];
-        long bytes=0,last=0,reportedAt=Environment.TickCount64;
-        while(true){
-            int n=await source.ReadAsync(buffer.AsMemory(),ct).ConfigureAwait(false);
-            if(n==0)break;
-            bytes+=n;
-            if(bytes>asset.Size)throw new InvalidDataException();
-            await output.WriteAsync(buffer.AsMemory(0,n),ct).ConfigureAwait(false);
-            long now=Environment.TickCount64;
-            if(bytes==asset.Size || (bytes-last>=262144 && now-reportedAt>=100))
-            {
-                report(bytes); last=bytes; reportedAt=now;
-            }
-        }
-        if(bytes!=asset.Size)throw new InvalidDataException();
-    }
     static async Task VerifyRelease(Stream file,ReleaseAsset asset,CancellationToken ct)
     {
         if(file.Length!=asset.Size||!Convert.ToHexString(await SHA256.HashDataAsync(file,ct).ConfigureAwait(false))
@@ -187,18 +169,14 @@ internal static partial class Core
             using var timeout=CancellationTokenSource.CreateLinkedTokenSource(user.Token);
             timeout.CancelAfter(TimeSpan.FromMinutes(30));
             var ct=timeout.Token;
-            using var req=new HttpRequestMessage(HttpMethod.Get,InstallerUrl(build));
-            req.Headers.UserAgent.ParseAdd("BeyondCommander/67");
-            using var response=await Task.Run(()=>httpNet.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,ct),ct);
-            response.EnsureSuccessStatusCode();
-            if(response.RequestMessage?.RequestUri?.Scheme!="https"||
-                response.Content.Headers.ContentLength is long length&&length!=asset.Size)throw new InvalidDataException();
-            await using(var source=await response.Content.ReadAsStreamAsync(ct))
-            await using(var output=new FileStream(part,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072,true)){
-                await CopyRelease(source,output,asset,bytes=>releaseProgress=new{phase="download",build,bytes,total=asset.Size},ct);
-            }
-            releaseProgress=new{phase="verify",build};
-            File.Move(part,exe);
+            await FastDownloader.Download(InstallerUrl(build), exe,
+                (bytes,_)=>releaseProgress=new{phase="download",build,bytes,total=asset.Size},
+                ct, exact:asset.Size, cache:Path.Combine(ReleaseCache,$"setup-{build}-{asset.Hash[..32].ToLowerInvariant()}"),
+                verify:async path=>{
+                    releaseProgress=new{phase="verify",build};
+                    using var input=File.OpenRead(path);
+                    await VerifyRelease(input,asset,ct);
+                });
             using var file=new FileStream(exe,FileMode.Open,FileAccess.Read,FileShare.Read,131072,true);
             await VerifyRelease(file,asset,ct);
             ct.ThrowIfCancellationRequested();

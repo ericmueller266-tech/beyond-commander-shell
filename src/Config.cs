@@ -20,6 +20,7 @@ internal sealed class Pin
 // config.json：字段和 Electron 版一模一样（两个版本可以来回切换）。不认识的字段原样留着。
 internal sealed class Config
 {
+    public bool downloadAccel = true;
     public string downloadFolder = "";
     public string profilesRoot = "", chromePath = "", adsKey = "", adsUrl = "", bitUrl = "", bitKey = "", bitExe = "";
     public List<BitWs> bitWorkspaces = new();
@@ -61,7 +62,7 @@ internal sealed class Config
     static readonly HashSet<string> Known = new()
     {
         "windowWidthDip","windowHeightDip","windowMaximized","windowDisplay","windowLeftDip","windowTopDip",
-        "profilesRoot","chromePath","adsKey","adsUrl","bitUrl","bitKey","bitExe","bitWorkspaces","notes","adsWorkspaces","adsHidden","nativeHidden","lastOpen",
+        "downloadAccel","downloadFolder","profilesRoot","chromePath","adsKey","adsUrl","bitUrl","bitKey","bitExe","bitWorkspaces","notes","adsWorkspaces","adsHidden","nativeHidden","lastOpen",
         "restoreOnStart","adsServiceMode","ordinaryChrome","aliases","adsListV","embedMode","theme","icons","groups","sidebarOrder","groupOf",
         "navTopH","pinnedTabs","mutedBrowsers","autoLaunch","bgModes","bgSaver","lastActive","compatDisplay","roundWindow","ownBar","crmSync","adsExe","profileNotes","noticeVersion",
     };
@@ -118,6 +119,7 @@ internal sealed class Config
         }
         c ??= new JsonObject();
         var cfg = new Config();
+        cfg.downloadAccel = !J.IsFalse(J.Get(c, "downloadAccel"));
         cfg.downloadFolder = Str(c, "downloadFolder");
         cfg.profilesRoot = Str(c, "profilesRoot"); cfg.chromePath = Str(c, "chromePath"); cfg.adsKey = Str(c, "adsKey"); cfg.adsUrl = Str(c, "adsUrl");
         cfg.bitUrl = Str(c, "bitUrl"); cfg.bitKey = Str(c, "bitKey"); cfg.bitExe = Str(c, "bitExe");
@@ -192,7 +194,7 @@ internal sealed class Config
     {
         var o = new JsonObject
         {
-            ["downloadFolder"] = downloadFolder, ["profilesRoot"] = profilesRoot, ["chromePath"] = chromePath, ["adsKey"] = adsKey, ["adsUrl"] = adsUrl,
+            ["downloadAccel"] = downloadAccel, ["downloadFolder"] = downloadFolder, ["profilesRoot"] = profilesRoot, ["chromePath"] = chromePath, ["adsKey"] = adsKey, ["adsUrl"] = adsUrl,
             ["bitUrl"] = bitUrl, ["bitKey"] = bitKey, ["bitExe"] = bitExe,
             ["bitWorkspaces"] = J.Node(bitWorkspaces), ["notes"] = J.Node(notes), ["adsWorkspaces"] = J.Node(adsWorkspaces),
             ["nativeHidden"] = J.Node(nativeHidden), ["adsHidden"] = J.Node(adsHidden), ["lastOpen"] = J.Node(lastOpen),

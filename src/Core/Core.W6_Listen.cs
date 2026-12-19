@@ -85,7 +85,7 @@ internal static partial class Core
             listenNote = "正在从微软下载 VC++ x64 运行库…";
             try
             {
-                await MsRuntime.Download(httpNet, exe, (done, total) =>
+                await MsRuntime.Download(exe, (done, total) =>
                 {
                     if (run == listenRun && total > 0) listenNote = "正在从微软下载 VC++ x64 运行库… " + done * 100 / total + "%";
                 }, CancellationToken.None);

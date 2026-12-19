@@ -11,7 +11,13 @@ namespace BeyondShell.SignalBridge;
 internal sealed partial class BridgeTranslation(HttpClient transport = null, Action<CancellationTokenSource,int> scheduleDeadline = null)
 {
     static readonly HttpClient Remote = new(new SocketsHttpHandler {
-        Proxy = CurrentSystemProxy.Create(), UseCookies = false, AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        Proxy = CurrentSystemProxy.Create(), UseCookies = false, AllowAutoRedirect = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        AutomaticDecompression = DecompressionMethods.All,
+        PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2),
+        EnableMultipleHttp2Connections = true,
+        KeepAlivePingPolicy = System.Net.Http.HttpKeepAlivePingPolicy.WithActiveRequests,
+        KeepAlivePingDelay = TimeSpan.FromSeconds(30),
+        KeepAlivePingTimeout = TimeSpan.FromSeconds(10),
     }) { Timeout = Timeout.InfiniteTimeSpan };
     static readonly string[] Languages = ["en","ja","ko","es","fr","de","pt","ru","zh-CN","it","nl","pl","tr","ar","id","vi","th","ms","hi","tl","da","sv","fi","el","ga","cs","sk","hu","ro","bg","hr","sl","et","lv","lt","mt","uk","be","no","se","is","sr","bs","cnr","mk","sq","lb","rm","ca","la","cy","eu","gl","gd","fo","hy","ka","az","kk"];
     const string Invalid = "翻译参数无效";
@@ -234,6 +240,8 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             string bucket=Bucket(provider,"",key,request.RequestUri);
             CheckLimit(bucket);
             using var route=transport==null&&provider=="deepl"?KeyTransport?.Invoke(request):null;
+            request.Version = System.Net.HttpVersion.Version20;
+            request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
             using var res = await (transport ?? route ?? Remote).SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct);
             int status = (int)res.StatusCode;
             if (!res.IsSuccessStatusCode)
