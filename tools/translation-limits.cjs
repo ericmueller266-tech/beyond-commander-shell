@@ -1,0 +1,41 @@
+// Only render fixed labels. Service bodies, endpoints and credentials stay out of the UI.
+function limitMessage(provider, detail, seconds) {
+    const names={openai:'OpenAI',local:'微软',edge:'微软',google:'谷歌',deepl:'DeepL',gemini:'Gemini',anthropic:'Claude',venice:'Venice'};
+    const name=Object.hasOwn(names,provider)?names[provider]:String(provider).startsWith('custom:')?'自定义通道':'当前通道';
+    const quota=/insufficient_quota|billing|credit|balance|额度不足/.test(detail);
+    const rate=/rate_limit|too_many_requests|requests_per_minute|tokens_per_minute|限制请求频率/.test(detail);
+    const wait=seconds>0&&seconds<=86400?'，'+Math.ceil(seconds)+' 秒后再试':'，请稍后再试';
+    return name+' HTTP 429 · '+(quota?'服务商提示额度不足，请检查计费账户':rate?'请求过于频繁'+wait:'上游限制请求，原因未明确'+wait);
+}
+function draftFailure(provider,e,clean) {
+    const text=String(e?.message||'');
+    const prefix='翻译失败，原文保留：';
+    if(e?.code==='translation-rate-limit'||/\b429\b/.test(text)){
+        const seconds=Number(e.retryAfter)||Number(/(?:剩余 |（)(\d+) 秒/.exec(text)?.[1]);
+        return prefix+limitMessage(provider,text,seconds);
+    }
+    return clean(prefix+text);
+}
+function requestLimits(){
+    const held=new Map();
+    function check(route,res){
+        const now=Date.now();
+        for(const [k,v] of held)if(v.until<=now)held.delete(k);
+        if(res?.status===429){
+            let detail='';
+            try {
+                const err=JSON.parse(res.responseText)?.error;
+                detail=[err?.code,err?.type,err?.status].filter(x=>typeof x==='string').join(' ').toLowerCase();
+            }catch{}
+            const headers=res.responseHeaders||res.headers;
+            const raw=typeof headers==='string'?/^retry-after:[ \t]*([^\r\n]+)/im.exec(headers)?.[1]:headers?.get?.('retry-after')??headers?.['retry-after']??headers?.['Retry-After'];
+            const seconds=/^\d+$/.test(raw)?Number(raw):(Date.parse(raw)-now)/1000;
+            const ms=Number.isFinite(seconds)?Math.max(1,Math.min(86400,seconds))*1000:30000;
+            if(held.size>=64)held.delete(held.keys().next().value);
+            held.set(route,{until:now+ms,kind:/insufficient_quota|billing|credit|balance/.test(detail)?'billing':/rate_limit|too_many_requests|requests_per_minute|tokens_per_minute/.test(detail)?'rate_limit':''});
+        }
+        return held.get(route);
+    }
+    return check;
+}
+module.exports={limitMessage,draftFailure,requestLimits};

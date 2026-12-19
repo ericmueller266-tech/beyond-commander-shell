@@ -43,7 +43,9 @@ internal static partial class Core
             if(signal.Parent==null)config.extra["signalTranslationApply"]=signal;
             var receipts=new List<Task<bool>>();
             int envs = 0, chats = 0;
-            foreach (var env in PatchStore.EnvKeys())
+            var liveEnvs = patchPages.Concat(sdLinks.Values).Where(p=>p.ctx>0&&!p.green)
+                .Select(p=>envKeyFor(p.cdp)).Where(k=>!string.IsNullOrEmpty(k)).ToHashSet();
+            foreach (var env in PatchStore.EnvKeys().Union(liveEnvs))
             {
                 var st = PatchStore.For(env);
                 var changes = new JsonObject();
@@ -60,9 +62,17 @@ internal static partial class Core
                     }
                     changes[k] = cfg.DeepClone();
                 }
-                if (changes.Count == 0) continue;
-                receipts.Add(DeliverSettings(env, st.Set(changes)));
-                receipts.Add(st.ConfirmSaved());
+                if (changes.Count == 0 && !liveEnvs.Contains(env)) continue;
+                var updates=st.Set(changes);
+                // A first visit has no persisted site entry. Broadcast only the validated
+                // fields the user applied, never profiles or credentials from another site.
+                if(liveEnvs.Contains(env)){
+                    var fields=new JsonObject();
+                    foreach(var (f,val) in top) fields[f]=val.DeepClone();
+                    updates["commander:apply"]=new JsonObject{["newValue"]=fields};
+                    receipts.Add(DeliverSettings(env,updates));
+                }
+                if(changes.Count!=0)receipts.Add(st.ConfirmSaved());
                 envs++;
             }
             saveConfig();

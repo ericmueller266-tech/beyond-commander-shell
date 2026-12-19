@@ -2,6 +2,22 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+test('Signal 429 is classified before generic English error masking, no sensitive details exposed',()=>{
+    const {draftFailure,requestLimits}=require('../tools/translation-limits.cjs');
+    const clean=text=>text.replace(/([：:]\s*)[A-Za-z][\s\S]*$/, '$1操作未完成，请检查桌面端状态。');
+    for(const [p,label] of [['local','微软'],['google','谷歌'],['openai','OpenAI'],['custom:private','自定义通道']]){
+        const detail=draftFailure(p,{message:p+' · 429 · 服务商限制请求频率（60 秒后可重试） private'},clean);
+        assert.equal(detail,'翻译失败，原文保留：'+label+' HTTP 429 · 请求过于频繁，60 秒后再试');
+    }
+    assert.match(draftFailure('openai',{message:'openai · 429 · 服务商提示额度不足'},clean),/额度不足/);
+    assert.doesNotMatch(draftFailure('google',{message:'翻译服务返回 429，请检查密钥、模型或额度'},clean),/额度不足|检查桌面端/);
+    assert.doesNotMatch(draftFailure('google',{message:'private'},clean),/private/);
+    const limit=requestLimits();
+    const entry=limit('openai',{status:429,responseText:'{"error":{"code":"insufficient_quota","message":"private"}}'});
+    assert.equal(entry.kind,'billing');
+    assert(!JSON.stringify(entry).includes('private'));
+    assert.equal(limit('google'),undefined);
+});
 const {translationCache} = require('../tools/translation-stability.cjs');
 
 test('translation cache evicts by combined context and text size, preserves hot entries',()=>{

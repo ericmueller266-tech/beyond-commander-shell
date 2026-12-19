@@ -36,6 +36,7 @@ const publicErrors=['网络连接中断，请稍后重试。','代理连接失�
 function safeWorkerErrors(source){
     const token="error: 'request rejected or failed'";
     if(source.split(token).length!==2)throw Error('worker error handler changed');
+    source=source.replace("statusText: r.statusText, text: responseText","statusText: r.statusText, retryAfter:r.headers?.get?.('retry-after'), text: responseText");
     return source.replace(token,"error: (e?.fromHost && "+JSON.stringify(publicErrors)+".includes(e.message)) ? e.message : 'request rejected or failed'");
 }
 function applyStability(source) {
@@ -58,6 +59,22 @@ function applyStability(source) {
     swap('function startRequest(t) {', `function startRequest(t) {
         if (t.done) return;
         if (t.version !== configRev) return queueMicrotask(() => finish(t, Error('已取消')));`);
+    swap('responseText: m.text, finalUrl: m.url', "responseText: m.text, headers:{'retry-after':m.retryAfter}, finalUrl: m.url");
+    swap("notify('译文没有填进输入框：' + String(e.message", "if(String(e.message).includes('HTTP 429'))notify('翻译失败，原文保留：'+e.message);else notify('译文没有填进输入框：' + String(e.message");
+    const {limitMessage,requestLimits}=require('./translation-limits.cjs');
+    swap('    const stepDown = new Map();',limitMessage+'\n'+requestLimits+'\n    const checkLimit=requestLimits();\n    const stepDown = new Map();');
+    swap('        const p = t.options;',`        const p = t.options;
+        // Each config revision invalidates queued requests, including old credentials.
+        const service=p?.custom?'custom:':p?.provider||'google';
+        const route=JSON.stringify([t.version,p?.custom?t.provider:p?.provider||'google',p?.model||'']);
+        const limited=checkLimit(route);
+        if(limited)return queueMicrotask(()=>finish(t,Error(limitMessage(service,limited.kind,(limited.until-Date.now())/1000))));`);
+    swap('if (retryDeepL(t, res, startRequest)) return;',`if (res.status===429) {
+                        if(t.version!==configRev)return finish(t,Error('已取消'));
+                        const state=checkLimit(route,res);
+                        return finish(t,Error(limitMessage(service,state.kind,(state.until-Date.now())/1000)));
+                    }
+                    if (retryDeepL(t, res, startRequest)) return;`);
     swap('hyRun(t, release => {', "hyRun(t, release => {\n            if (t.version !== configRev) { release(); return queueMicrotask(() => finish(t, Error('已取消'))); }");
     // A virtual list can reuse the same element for a different message with identical text.
     const anchorStart=source.indexOf("        const scope=webChatKey(),owner=el.closest(");

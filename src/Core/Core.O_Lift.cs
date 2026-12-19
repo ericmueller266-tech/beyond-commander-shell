@@ -220,6 +220,18 @@ internal static partial class Core
     // 从最小化还原时它要等指挥舱出来以后才冒出来。先把它收回指挥舱里面当子窗口，就和指挥舱是一体的；
     // 变完以后照常摆好，你点进网页时再浮起来（输入法照常）。浏览器正忙就不动它（不能让指挥舱跟着卡住）。
     static Tab hostStateRefocus;
+    static long signalRestoreEpoch;
+    // A visible child may still be underneath the workspace after taskbar restore.
+    static void RestoreSignalSurface(Tab tab,nint parent)
+    {
+        var h=tab.hwnd;
+        if(tab.type!=SdType||tab.mode!="child"||tab.lifted||tab.liftBusy||tab.parked||tab.deferred||
+           tab.gestureHidden||!tab.OwnsWindow||parent==0||W.GetParent(h)!=parent||
+           (W.Style(h)&WS_CHILD)==0||!W.IsWindowVisible(h)||W.IsIconic(h)||W.IsIconic(parent))return;
+        if(W.GetWindow(parent,GW_CHILD)!=h)win32.raise(h);
+        // RDW_INVALIDATE | RDW_ALLCHILDREN, asynchronous, no focus or page reload.
+        W.RedrawWindow(h,0,0,0x0001|0x0080);
+    }
     public static void OnHostStateChanging(string kind)
     {
         try
@@ -239,22 +251,25 @@ internal static partial class Core
     static void afterHostStateChanged(FormWindowState prev, FormWindowState now)
     {
         var t = activeTab();
-        if (now == FormWindowState.Minimized) { hostStateRefocus = null; return; }
+        if (now == FormWindowState.Minimized) { signalRestoreEpoch++; hostStateRefocus = null; return; }
         if (prev == FormWindowState.Minimized && t != null)
         {
             // A minimize clears the placement queue, including any unfinished reveal.
             if(t.type==SdType){
-                var activation=selectionEpoch;var hwnd=t.hwnd;
+                var activation=selectionEpoch;var hwnd=t.hwnd;var restore=++signalRestoreEpoch;
+                bool placed=false;
                 foreach(int delay in new[]{80,380,1100,2400})setTimeout(()=>{
-                    if(activation!=selectionEpoch||hwnd!=t.hwnd)return;
+                    if(restore!=signalRestoreEpoch||activation!=selectionEpoch||hwnd!=t.hwnd)return;
                     if(quitting || activeTab()!=t || away() || overlay || appLock?.Locked==true ||
                        sdChanging.Contains(t.key) || !t.OwnsWindow || !sdLinks.ContainsKey(t.key) ||
-                       themeSyncBusy || awaitingHostRect || hostGesture)return;
-                    if(delay==80 || t.pendingReveal || !W.IsWindowVisible(t.hwnd) || W.IsIconic(t.hwnd)){
+                       themeSyncBusy || awaitingHostRect || hostGesture || t.liftBusy || t.gestureHidden)return;
+                    if(!placed || t.pendingReveal || !W.IsWindowVisible(t.hwnd) || W.IsIconic(t.hwnd)){
                         t.clipKey="";t.settled=false;t.wantShown=false;
                         if(W.IsIconic(t.hwnd))W.ShowWindowAsync(t.hwnd,(int)W.SW.SHOWNOACTIVATE);
                         layout();
+                        placed=true;
                     }
+                    if(!t.pendingReveal&&t.wantShown==true)RestoreSignalSurface(t,hostHwnd);
                 },delay);
             }
             try { bgSaver?.wake(t); } catch { }

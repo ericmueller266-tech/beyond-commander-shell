@@ -94,6 +94,28 @@ internal static partial class Core
         }
         Console.WriteLine("PASS Signal history retries and incomplete export protection");
     }
+    static void CheckSignalRestore()
+    {
+        using var host=new Form{ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,Left=-16000,Top=-16000};
+        using var client=new Panel{Dock=DockStyle.Fill};
+        using var background=new Panel{Dock=DockStyle.Fill};
+        host.Controls.Add(client);host.Controls.Add(background);
+        var tab=new Tab{type=SdType,mode="child",hwnd=client.Handle,windowPid=(uint)Environment.ProcessId};
+        W.ShowWindow(host.Handle,W.SW.SHOWNA);
+        for(int i=0;i<10;i++){
+            W.ShowWindow(host.Handle,W.SW.SHOWMINNOACTIVE);
+            W.ShowWindow(host.Handle,W.SW.SHOWNOACTIVATE);
+            win32.raise(background.Handle);
+            if(!W.IsWindowVisible(tab.hwnd)||W.GetWindow(host.Handle,GW_CHILD)!=background.Handle)throw new Exception("Signal restore fixture");
+            tab.parked=true;
+            RestoreSignalSurface(tab,host.Handle);
+            if(W.GetWindow(host.Handle,GW_CHILD)!=background.Handle)throw new Exception("parked Signal raised");
+            tab.parked=false;
+            RestoreSignalSurface(tab,host.Handle);
+            if(W.GetWindow(host.Handle,GW_CHILD)!=tab.hwnd)throw new Exception("Signal obscured after restore");
+        }
+        Console.WriteLine("PASS Signal taskbar restore with covering sibling x10");
+    }
     static void CheckTranscriptZip()
     {
         var shortFile=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".zip");
@@ -358,7 +380,7 @@ internal static partial class Core
         if(J.Str(combined,"city")!="NY"||J.Str(combined,"notes")!="keep"||J.Str(payload["fields"],"name")!="Alice"||
            J.Items(payload["records"]).Count()!=2||!crmEq(SdMergeContact(combined,SdShared(combined),payload),combined))
             throw new Exception("Follow-up merge must preserve both sources and converge");
-        if (args.Contains("--files")) { CheckStorage(); return 0; }
+        if (args.Contains("--files")) { CheckSignalRestore(); CheckStorage(); return 0; }
         if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) != "LaunchSmoke" ||
             !File.Exists(Path.Combine(AppContext.BaseDirectory,"resources","app","ui","index.html")))
             throw new InvalidOperationException("Run from a staged LaunchSmoke build with UI assets.");
