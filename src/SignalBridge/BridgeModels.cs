@@ -8,7 +8,11 @@ namespace BeyondShell.SignalBridge;
 internal static class BridgeModels
 {
     const int Limit = 2 * 1024 * 1024;
-    static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    static readonly HttpClient Client = new(new SocketsHttpHandler {
+        AllowAutoRedirect = false, UseCookies = false, Proxy = CurrentSystemProxy.Create(),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        AutomaticDecompression = System.Net.DecompressionMethods.All
+    })
         { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = Limit };
 
     public static async Task<BridgeReply> Handle(Uri uri, string method, CancellationToken ct, HttpClient client = null)

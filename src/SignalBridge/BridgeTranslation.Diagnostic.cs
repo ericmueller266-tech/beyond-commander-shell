@@ -102,6 +102,8 @@ internal sealed partial class BridgeTranslation
             {
                 if(request.Headers.UserAgent.Count==0)request.Headers.UserAgent.ParseAdd("BeyondCommander/67");
                 using var route=transport==null&&channel==null?KeyTransport?.Invoke(request):null;
+                request.Version = System.Net.HttpVersion.Version20;
+                request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
                 using var response = await (transport ?? route ?? (channel == null ? Remote : Custom)).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
                 var raw = await Read(response.Content, 131072, timeout.Token);
                 int status = (int)response.StatusCode;

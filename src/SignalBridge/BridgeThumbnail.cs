@@ -5,7 +5,11 @@ namespace BeyondShell.SignalBridge;
 
 internal static class BridgeThumbnail
 {
-    static readonly HttpClient client = new(new HttpClientHandler { AllowAutoRedirect=false, UseCookies=false })
+    static readonly HttpClient client = new(new SocketsHttpHandler {
+        AllowAutoRedirect = false, UseCookies = false, Proxy = CurrentSystemProxy.Create(),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        AutomaticDecompression = System.Net.DecompressionMethods.All
+    })
         { Timeout=TimeSpan.FromSeconds(2), MaxResponseContentBufferSize=1024*1024 };
 
     internal static string VideoId(string text)

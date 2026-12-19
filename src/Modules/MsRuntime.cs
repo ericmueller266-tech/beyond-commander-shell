@@ -10,33 +10,8 @@ internal static class MsRuntime
     internal const string VcRedistUrl = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
 
     // 下载到 dest（先写 .part，下完整了再改名）。progress(已下载, 总大小)，总大小未知时为 0。
-    internal static async Task Download(HttpClient http, string dest, Action<long, long> progress, CancellationToken ct)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(dest));
-        string part = dest + ".part";
-        try
-        {
-            using var req = new HttpRequestMessage(HttpMethod.Get, VcRedistUrl);
-            using var res = await Task.Run(() => http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct), ct);
-            if (!res.IsSuccessStatusCode) throw new Exception("微软下载站返回 " + (int)res.StatusCode);
-            long total = res.Content.Headers.ContentLength ?? 0, done = 0;
-            await using (var output = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16, true))
-            await using (var input = await res.Content.ReadAsStreamAsync(ct))
-            {
-                var buf = new byte[1 << 16];
-                int n;
-                while ((n = await input.ReadAsync(buf, ct)) > 0)
-                {
-                    await output.WriteAsync(buf.AsMemory(0, n), ct);
-                    done += n;
-                    progress?.Invoke(done, total);
-                }
-            }
-            if (done < 5 * 1048576 || (total > 0 && done != total)) throw new Exception("微软运行库没下载完整");
-            File.Move(part, dest, true);
-        }
-        finally { try { File.Delete(part); } catch { } }
-    }
+    internal static Task Download(string dest, Action<long, long> progress, CancellationToken ct) =>
+        FastDownloader.Download(VcRedistUrl, dest, progress, ct, minimum: 5 * 1048576);
 
     // 文件带有效的 Authenticode 签名、签名证书的组织是 Microsoft Corporation 才算通过。
     // 调用方在核对前就以 FileShare.Read 打开文件并一直拿着到运行结束，核对完到运行之间文件不能被换掉。

@@ -136,7 +136,7 @@ internal static partial class Core
             ["unreadTotal"] = unreadTotal,
             ["adsAll"] = new JsonArray(adsList.Take(100).Select(r => (JsonNode)new JsonObject { ["id"] = adsUserId(r), ["name"] = J.S(r, "name"), ["serial"] = adsSerial(r), ["group"] = J.S(r, "group_name"), ["added"] = added.Contains(adsUserId(r)) }).ToArray()),
             ["bitAll"] = new JsonArray(bitList.Take(500).Select(b => { var o = J.Node(b).AsObject(); o["added"] = bitAdded.Contains(b.id); return (JsonNode)o; }).ToArray()),
-            ["downloadFolder"] = config.downloadFolder, ["profilesRoot"] = profilesRoot(),
+            ["downloadAccel"] = config.downloadAccel, ["downloadFolder"] = config.downloadFolder, ["profilesRoot"] = profilesRoot(),
             ["navMode"] = navShown(activeTab()), ["activeId"] = activeId, ["shownId"] = shownId(), ["layoutEpoch"] = hostLayoutEpoch, ["hasKey"] = config.adsKey != "", ["locked"] = appLock.Locked, ["lock"] = J.Node(appLock.Info()),
             ["hasBitKey"] = config.bitKey != "", ["bitUrl"] = config.bitUrl ?? "", ["embedding"] = true, ["restoreOnStart"] = config.restoreOnStart != false, ["noticeVersion"] = config.noticeVersion, ["adsServiceMode"] = config.adsServiceMode == true,
             ["roundWindow"] = config.roundWindow != false, ["compatDisplay"] = config.compatDisplay == true, ["compatDisplayOn"] = COMPAT_DISPLAY, ["embedMode"] = config.embedMode, ["theme"] = config.theme,

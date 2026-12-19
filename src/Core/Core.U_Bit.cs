@@ -110,6 +110,12 @@ internal static partial class Core
                 quietArgs.Concat(ext).Concat(QuietBrowserOptions(key)).Concat(new[] { "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }).ToArray(),
                 ext,
             };
+            if (tries[0].Contains(ParallelDownloadFlag))
+            {
+                tries[1] = tries[1].Where(a => a != ParallelDownloadFlag).ToArray();
+                if (silent.Length > 0)
+                    tries.Insert(1, tries[0].Where(a => a != ParallelDownloadFlag).ToArray());
+            }
             JsonNode data = null; int level = 0;
             for (; level < tries.Count; level++)
             {

@@ -129,6 +129,7 @@ internal static partial class Core
     static void initConfig()
     {
         config = Config.Load(CONFIG_PATH);
+        FastDownloader.Enabled = config.downloadAccel;
         // “当前停在哪个窗口”“哪些窗口开着”这类导航记录：攒一下在后台写。其它设置仍然立刻同步保存
         navSaver = new IdleConfigSaver(CONFIG_PATH, () => config.Serialize(), e => log("config idle save", e.Message), () => { navDirty = false; });
         // 上次异常退出留下的后台保存临时文件

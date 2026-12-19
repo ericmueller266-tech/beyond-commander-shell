@@ -10,7 +10,6 @@ internal sealed partial class BridgeSpeech
         ("ffmpeg.zip","音视频处理组件",114768076,"60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba","https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip"),
         ("ggml-base.bin","多语言模型",147951465,"60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe","https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin")
     ];
-    static readonly HttpClient Download = new(new HttpClientHandler { UseCookies = false });
     async Task<BridgeReply> Install(CancellationToken ct)
     {
         var (tools, view) = await Check(ct);
@@ -44,7 +43,6 @@ internal sealed partial class BridgeSpeech
             if (new DriveInfo(Path.GetPathRoot(root)).AvailableFreeSpace < 1L << 30) throw new Fault("数据盘可用空间不足，请至少预留 1 GB");
             var packed = Directory.CreateDirectory(Path.Combine(stage, "downloads")).FullName;
             var runtime = Directory.CreateDirectory(Path.Combine(stage, "runtime")).FullName;
-            byte[] buffer = new byte[81920];
             foreach (var asset in Assets)
             {
                 lock (sync) { status["stage"] = "下载" + asset.label; status["percent"] = 0; }
@@ -52,23 +50,15 @@ internal sealed partial class BridgeSpeech
                 timeout.CancelAfter(TimeSpan.FromMinutes(20));
                 var token = timeout.Token;
                 var file = Path.Combine(packed, asset.name);
-                using var response = await Download.GetAsync(asset.url, HttpCompletionOption.ResponseHeadersRead, token);
-                response.EnsureSuccessStatusCode();
-                if (response.Content.Headers.ContentLength is long n && n != asset.size) throw new Fault("下载组件大小不符");
-                await using var data = await response.Content.ReadAsStreamAsync(token);
-                await using (var output = new FileStream(file, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
+                try
                 {
-                    long total = 0;
-                    while (await data.ReadAsync(buffer, token) is int count && count > 0)
-                    {
-                        total += count;
-                        if (total > asset.size) throw new Fault("下载组件大小不符");
-                        await output.WriteAsync(buffer.AsMemory(0, count), token);
-                        lock (sync) status["percent"] = (int)(total * 100 / asset.size);
-                    }
-                    if (total != asset.size) throw new Fault("下载组件不完整");
+                    await FastDownloader.Download(asset.url, file, (done, total) => {
+                        lock (sync) status["percent"] = (int)(done * 100 / asset.size);
+                    }, token, exact: asset.size, cache: Path.Combine(root, asset.name), verify: async path => {
+                        if (await Digest(path, token) != asset.hash) throw new Fault("下载组件校验失败，未启用");
+                    });
                 }
-                if (await Digest(file, token) != asset.hash) throw new Fault("下载组件校验失败，未启用");
+                catch (InvalidDataException) { throw new Fault("下载组件大小不符"); }
             }
             lock (sync) status["stage"] = "解压并检查组件";
             foreach (var component in new[] { "whisper", "ffmpeg" })

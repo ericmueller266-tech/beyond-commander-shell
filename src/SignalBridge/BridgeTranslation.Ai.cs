@@ -148,6 +148,8 @@ internal sealed partial class BridgeTranslation
                 string bucket=Bucket(provider,model,key,request.RequestUri);
                 CheckLimit(bucket);
                 using var route=transport==null&&channel==null?KeyTransport?.Invoke(request):null;
+                request.Version = System.Net.HttpVersion.Version20;
+                request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
                 using var res=await (transport ?? route ?? (channel==null ? Remote : Custom)).SendAsync(request,HttpCompletionOption.ResponseHeadersRead,ct);
                 int status=(int)res.StatusCode;
                 if (!res.IsSuccessStatusCode)

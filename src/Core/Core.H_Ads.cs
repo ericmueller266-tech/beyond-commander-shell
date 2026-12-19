@@ -116,7 +116,14 @@ internal static partial class Core
             if (!patchMigrated(key) && !greenFor(key)) foreach (var a in new[] { $"--load-extension={Path.Combine(Paths.APP_DIR, "send-guard")},{PATCH_DIR}", "--silent-debugger-extension-api" }) launchArgs.Add(a);
             foreach (var a in QuietBrowserOptions(key)) launchArgs.Add(a);
             foreach (var a in new[] { "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }) launchArgs.Add(a);
-            var data = await ads("/api/v1/browser/start", Q(("user_id", userId), ("headless", "0"), ("ip_tab", "0" /* 不打开 IP 检测页 */), ("launch_args", launchArgs)));
+            Task<JsonNode> StartBrowser() => ads("/api/v1/browser/start", Q(("user_id", userId), ("headless", "0"), ("ip_tab", "0" /* 不打开 IP 检测页 */), ("launch_args", launchArgs)));
+            JsonNode data;
+            try { data = await StartBrowser(); }
+            catch (AdsRejected) when (!quitting && launchArgs.Any(a => a.ToString() == ParallelDownloadFlag))
+            {
+                launchArgs.Remove(launchArgs.First(a => a.ToString() == ParallelDownloadFlag));
+                data = await StartBrowser();
+            }
             if (quitting) { await ads("/api/v1/browser/stop", Q(("user_id", userId))); return; }
             int port = (int)J.N0(data, "debug_port");
             var pend = new Tab { type = "ads", name = name, key = key, userId = userId, pid = 0, port = port, deadline = Now + 60000, nextScan = 0, quiet = opts.quiet, selectionEpoch = intent.epoch, launchIntent = intent };
