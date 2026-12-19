@@ -677,7 +677,7 @@ jobs:
 
       - name: Test build for review
         # Keep the migration branch review-only. Run all build and test steps above.
-        if: github.event_name == 'pull_request' && github.head_ref != 'feat/signal-panel-cs' && github.head_ref != 'fix/av-friendly'
+        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.title, '[checks-only]') && github.head_ref != 'feat/signal-panel-cs' && github.head_ref != 'fix/av-friendly'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh

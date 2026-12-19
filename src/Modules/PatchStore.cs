@@ -75,8 +75,31 @@ internal sealed class PatchStore
             if (J.Get(root, "items") is JsonObject items)
                 foreach (var (k, v) in items.ToList()) data[k] = v?.DeepClone();
         }
+        if (envKey.EndsWith("#bubbles", StringComparison.Ordinal)) IndexLegacyBubbles(data);
         if (plain) Log.Write("patch store encrypt legacy", envKey);
         if (plain || restored) Dirty();   // 旧版明文 / 从 .bak 恢复的：马上按新格式写一份
+    }
+
+    // build-599 included target, channel signature and context length in each key.
+    // Preserve the raw JS escaping and origin. An explicit v2 refresh always wins.
+    internal static void IndexLegacyBubbles(JsonObject data)
+    {
+        foreach (var (key, value) in data.ToList())
+        {
+            int start = key.IndexOf('\n') + 1;
+            if (start == 0 || !key.AsSpan(start).StartsWith("[\"message-v1\",")) continue;
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(key[start..]);
+                var row = doc.RootElement;
+                if (row.GetArrayLength() != 8 || row[1].ValueKind != System.Text.Json.JsonValueKind.String ||
+                    string.IsNullOrEmpty(row[1].GetString())) continue;
+                var stable = key[..start] + "[\"message-v2\"," + string.Join(",",
+                    new[] { 1, 2, 3, 5 }.Select(i => row[i].GetRawText())) + "]";
+                if (!data.ContainsKey(stable)) data[stable] = value?.DeepClone();
+            }
+            catch (System.Text.Json.JsonException) { }
+        }
     }
 
     // 读一个补丁数据文件：加密的先解密；空文件 / 全 0 字节 / 不是完整 JSON 都按坏文件抛出

@@ -74,6 +74,10 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
                 Field(input,"model").Length > 200 || mode is not ("translate" or "reply") ||
                 context == null || context.Count > (mode == "reply" ? 8 : 12) ||
                 context.Any(x => !IsString(x,out var v) || v.Length > 4000)) throw new Failure(Invalid);
+            var entry = mode == "translate" ? vault?.Identify(input, to, text) : null;
+            ct.ThrowIfCancellationRequested();
+            if (entry is {} id && !Truthy(input["cache"]?["force"]) && vault.Read(id) is string cached)
+                return new(200, new JsonObject { ["text"] = cached });
             string model = JsTrim(Field(input,"model"));
             if (provider == "gemini" && model.StartsWith("models/",StringComparison.Ordinal)) model = model[7..];
             if (ai && (model.Length == 0 || model.Any(c=>IsJsWhite(c) || c < 32 || c==127) ||
@@ -89,10 +93,6 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             if (!custom && (ai || provider == "deepl") && JsTrim(key).Length == 0) throw new Failure("请填写所选通道的密钥");
             if (ai && key.Any(char.IsControl)) throw new Failure(Invalid);
             if (!ai && mode == "reply") throw new Failure("智能回复需要选择 AI 通道");
-            var entry = mode == "translate" ? vault?.Identify(input, to, text) : null;
-            ct.ThrowIfCancellationRequested();
-            if (entry is {} id && !Truthy(input["cache"]?["force"]) && vault.Read(id) is string cached)
-                return new(200, new JsonObject { ["text"] = cached });
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
             int budget = provider switch { "local" => 12000, "hymt" => HyTimeout(text) + 5000, _ => 45000 };
             if (scheduleDeadline == null) deadline.CancelAfter(budget);

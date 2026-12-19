@@ -146,6 +146,12 @@
  },true);
  const gate=globalThis.__sdGate={
    approved:e=>approved.has(e)||auxiliary(e),
+   temporary(el){
+     const row=el.closest('.module-message, .module-message__container');
+     return !row || !!el.closest('[data-expire-timer],[data-view-once],[data-expires-at]') ||
+       !!row.querySelector('[class*="expire-timer" i],[class*="ExpirationTimer" i],[class*="expiration-timer" i],[class*="view-once" i]') ||
+       !!document.querySelector('[class*="ConversationHeader" i] [class*="disappearing" i],[class*="ConversationHeader" i] [class*="timer" i],.module-conversation-header [class*="timer" i]');
+   },
    thread(){
      const active=document.querySelectorAll('.module-conversation-list__item--contact-or-conversation--is-selected[data-id]');
      const id=active.length===1&&active[0].dataset.id;

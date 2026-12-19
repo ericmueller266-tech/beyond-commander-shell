@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const {watchComposer, modalBlocks, signalScope} = require('../tools/composer-scope.cjs');
-const {cacheDescriptor} = require('../tools/translation-vault.cjs');
+const {cacheDescriptor,pageTranslations} = require('../tools/translation-vault.cjs');
 
 test('Signal cache requires a live matching bubble and skips ephemeral content',()=>{
   const row={id:'m',conversationId:'room',text:'hello'};
@@ -12,6 +12,7 @@ test('Signal cache requires a live matching bubble and skips ephemeral content',
   for(const key of ['isViewOnce','viewOnce','expireTimer','expiresAt','expirationStartTimestamp','ephemeral','deletedForEveryone','isErased']){
     row[key]=true;assert.equal(get(),null);delete row[key];
   }
+  state.conversations[0].viewOnce=true;assert.equal(get(),null);delete state.conversations[0].viewOnce;
   state.conversations[0].expireTimer=60;assert.equal(get(),null);
   state.conversations[0].expireTimer=0;row.conversationId='other';assert.equal(get(),null);
 });
@@ -37,4 +38,17 @@ test('async draft write requires the same reply and an unobstructed composer',()
   assert.ok(next()&&same());
   input.value='edited';assert.equal(same(),false);
   quote=null;assert.equal(next(),false);
+});
+
+test('Signal page cache drops expired, deleted and edited messages and rejects view-once',()=>{
+  const page=pageTranslations(),row={id:'1',conversationId:'room',text:'hello'};
+  const state={activeId:'room',messages:[row]};
+  const put=()=>page.put('key',state,'room','1','hello','translated');
+  for(const flag of ['viewOnce','isViewOnce','isErased','deletedForEveryone']){
+    row[flag]=true;put();assert.equal(page.get('key'),undefined);delete row[flag];
+  }
+  put();assert.equal(page.get('key'),'translated');
+  assert.equal(pageTranslations().get('key'),undefined);
+  row.expiresAt=Date.now()-1;page.reconcile(state);assert.equal(page.get('key'),undefined);
+  delete row.expiresAt;put();row.text='edit';page.reconcile(state);assert.equal(page.get('key'),undefined);
 });

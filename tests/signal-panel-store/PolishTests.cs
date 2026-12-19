@@ -129,11 +129,17 @@ static partial class BridgeDiffTests
             {
                 var before=input[field]?.DeepClone();
                 input[field]=field=="noExtras" ? JsonValue.Create(true) : JsonValue.Create("changed");
-                Check(vault.Read(Entry().Value)==null,"invalidate bubble on "+field);
+                Check(vault.Read(Entry().Value)=="私密译文","keep bubble on "+field);
                 if(before==null)input.Remove(field);else input[field]=before;
             }
+            Check(vault.Read(vault.Identify(input,"fr","secret-text").Value)=="私密译文","keep on target change");
+            input["provider"]="openai"; input["to"]="fr";
+            Check(await Translate()=="私密译文" && handler.Calls.Count==1,"history needs no credentials for new channel");
+            input["provider"]="google";
             meta["force"]=true;
             Check(await Translate()=="更新译文" && handler.Calls.Count==2,"forced refresh");
+            meta["force"]=false;
+            Check(await Translate()=="更新译文" && handler.Calls.Count==2,"forced refresh replaces cache");
             var file = Directory.GetFiles(root,"*.bin",SearchOption.AllDirectories).Single();
             Check(SecureFile.IsProtected(File.ReadAllBytes(file)) && Path.GetFileName(file)==id.Hash+".bin" &&
                 Path.GetFileName(Path.GetDirectoryName(file))==id.Hash[..2],"DPAPI and hashed paths");

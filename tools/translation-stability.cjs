@@ -119,15 +119,16 @@ function applyStability(source) {
             existing.job?.cancel();existing.row.remove();records.delete(el);existing=null;
         }
         // Neighbour changes must not restart a pending request or a completed row.
-        if(!force && existing && existing.src===src && existing.sig===sig)return;
+        if(!force && existing && existing.src===src && (existing.ready===true || existing.sig===sig))return;
         const contextMessages=usesContext(cfg.bubble)?getRecentContext(el,cfg.translationContext):[];
 
 `);
     swap('const record = { stableMessage:anchored, src, sig, historyKey,','const record = { scope,mid,time,inside:row.parentElement===el, src, sig,');
     swap('records.get(el) === record && original(el) === src && sig === configRev;', 'records.get(el) === record && original(el) === src && sig === configRev && sameBubble(el,record);');
     swap('if (!job.lostContext && sig === configRev && !correctionFor(cfg.workbench,{scope:webChatKey(),', 'if (!job.lostContext && sig === configRev && scope===webChatKey() && !correctionFor(cfg.workbench,{scope,');
+    swap('r.src!==original(el)||r.sig!==configRev','r.src!==original(el)||!sameBubble(el,r)');
     swap('r && r.ready && r.src === txt && typeof r.output', 'r && r.ready && r.src === txt && sameBubble(el,r) && typeof r.output');
-    swap('!r.row.isConnected || src !== r.src || r.sig !== configRev','!r.row.isConnected || src !== r.src || r.sig !== configRev || !sameBubble(el,r)');
+    swap('!r.row.isConnected || src !== r.src || r.sig !== configRev','!r.row.isConnected || src !== r.src || (!r.ready && r.sig !== configRev) || !sameBubble(el,r)');
     swap('if (same(el, target)) return true;\n        }\n', 'if (same(el, target)) return verifyWritten(el,target,check);\n        }\n');
     swap('check(); return same(el, target);','check(); return same(el,target) && verifyWritten(el,target,check);');
     swap('let ownsFocus = false;', `let ownsFocus = false;

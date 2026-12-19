@@ -66,7 +66,8 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
    return s.replace(anchor,fs.readFileSync(path.join(__dirname,'assets/signal-choices.js'),'utf8'));
  });
  const vault = require('./translation-vault.cjs');
- edit(signal+'workspace-tools.js',vault.patch);
+ fs.copyFileSync(path.join(directory,'src/bt-translate-core.cjs'),signal+'bt-translate-core.js');
+ edit(signal+'workspace-tools.js',s=>vault.patch("import './bt-translate-core.js';\n"+s));
  edit(signal+'workspace-tools.js',require('./composer-scope.cjs').signal);
  edit(signal+'translation-cache.js',vault.scopedClear);
 } else if (mode === 'app') {

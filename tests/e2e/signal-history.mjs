@@ -1,0 +1,70 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const source=fs.readFileSync(path.resolve(process.argv[2],'public/workspace-tools.js'),'utf8');
+function section(a,b){
+  const i=source.indexOf(a),j=source.indexOf(b,i);
+  assert(i>=0&&j>i,a);
+  return source.slice(i,j);
+}
+const core={};
+vm.runInNewContext(fs.readFileSync(path.resolve(process.argv[2],'public/bt-translate-core.js'),'utf8'),core);
+const code=section('function pageTranslations()', 'import ')+
+  section('async function translateText(', 'async function translateDraft(')+
+  section('let rendered=new WeakMap()', 'const messageList=document.querySelector')+
+  ';this.pageHistory=pageTranslations();';
+for(const hostname of ['localhost','example.org'])for(const status of [401,429]){
+  const msg={id:'m',conversationId:'a',text:'你好朋友'},room={id:'a',expireTimer:60};
+  const state={activeId:'a',messages:[msg],conversations:[room]};
+  const calls=[],db=new Map();
+  let reads=0;
+  const noop=()=>{},cfg={bubble:'old',lang:'en',profiles:{},translationContext:1};
+  const ctx={__btTranslateCore:core.__btTranslateCore,state,cfg,location:{hostname},epoch:0,configRev:0,scopeReady:true,account:'one',
+    cacheIdentity:(...parts)=>JSON.stringify(parts),jobs:new Map(),performance,AbortSignal,
+    clearTimeout,setTimeout,MODELS:{},normalizeModel:(_,v)=>v,normalizeAPIFormat:noop,
+    isAIProvider:()=>false,isCustomProvider:()=>false,configSignatureParts:()=>[],
+    metric:noop,chatKey:noop,correctionFor:noop,nativeVariant:noop,button:noop,
+    btDesign:{decorate:noop},failureEntry:noop,recordFailure:noop,failureWhy:noop,
+    el:()=>({setAttribute:noop,replaceChildren:noop}),scheduler:{enqueue:job=>job.run()},
+    cache:{get:k=>{reads++;return db.get(k)},set:(k,v)=>db.set(k,v)},
+    api:async(_,req)=>{
+      calls.push(JSON.parse(req.body));
+      if(calls.length===1)throw Error('HTTP '+status);
+      return {text:'translated '+calls.length};
+    }};
+  vm.runInNewContext(code,ctx);
+  function row(){
+    let box;
+    const host={querySelector:()=>box,append:b=>box=b};
+    return {isConnected:true,querySelector:()=>host};
+  }
+  const first=row();
+  await ctx.bubble(first,msg);
+  cfg.bubble='new';ctx.configRev++;
+  await ctx.bubble(first,msg);
+  assert.deepEqual(calls.map(x=>x.provider),['old','new']);
+  cfg.bubble='third';cfg.profiles.third={model:'latest'};cfg.lang='fr';cfg.translationContext=8;ctx.configRev++;
+  await ctx.bubble(first,msg);
+  state.activeId='b';state.messages=[];ctx.pageHistory.reconcile(state);
+  state.activeId='a';state.messages=[msg];ctx.pageHistory.reconcile(state);
+  await ctx.bubble(row(),msg);
+  assert.equal(calls.length,2);
+  await ctx.bubble(first,msg,true);
+  assert.equal(calls[2].to,'fr');
+  assert.equal(calls[2].model,'latest');
+  assert.equal(calls[2].provider,'third');
+  const read=()=>ctx.translateText({lane:'bubble',id:'a',message:'m',text:msg.text,to:'fr'});
+  assert.equal(await read(),'translated 3');
+  assert.equal(reads,0);assert.equal(db.size,0);
+  assert(calls.every(x=>x.cache===null));
+  state.messages=[];ctx.pageHistory.reconcile(state);
+  state.messages=[msg];room.expireTimer=0;
+  assert.equal(await read(),'translated 4');
+  await ctx.bubble(first,msg,true);
+  assert.equal(await read(),'translated 5');
+  if(hostname==='localhost')assert.equal(calls[4].cache.force,true);
+  else assert.equal([...db.values()][0].text,'translated 5');
+}
+console.log('Signal bubble history, retries, refresh and disappearing messages passed');
