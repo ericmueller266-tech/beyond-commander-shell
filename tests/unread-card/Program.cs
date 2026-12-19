@@ -27,7 +27,12 @@ internal static partial class Core
     class Host { public string DisplayName = "工作台"; public Icon Icon = SystemIcons.Information; }
     static class ReplyCard {
         public static readonly List<NotificationCard> Open = new();
-        public static void Stack() {}
+        public static void Stack()
+        {
+            // Keep the real cursor outside the test window during timed assertions.
+            foreach (var card in UnreadCard.Open)
+                card.Location = new Point(Cursor.Position.X + 30, Cursor.Position.Y + 30);
+        }
     }
     static class workspaceTray { public static void Restore() => hidden = false; }
     static void sendSelection() {}
@@ -39,7 +44,8 @@ internal static partial class Core
 
     sealed class PreviewCard : NotificationCard
     {
-        public PreviewCard(string kind, string heading, string detail) : base(kind)
+        protected override float Remaining => Text.EndsWith("新消息") ? 0.68f : 0;
+        public PreviewCard(bool reply, string heading, string detail) : base(reply)
         {
             Heading = heading;
             Detail = detail;
@@ -53,8 +59,8 @@ internal static partial class Core
         mainWin.DisplayName = "远航工作台";
         using var icon = new Icon("app.ico");
         mainWin.Icon = icon;
-        using var message = new PreviewCard("新消息", "新加坡 · 客服 02", "有 3 条新消息（共 12 条未读）· 点击切换");
-        using var reply = new PreviewCard("回复时间到了", "Signal · 陈先生", "点击回到会话");
+        using var message = new PreviewCard(false, "新加坡 · 客服 02", "有 3 条新消息（共 12 条未读）· 点击切换");
+        using var reply = new PreviewCard(true, "Signal · 陈先生", "点击回到会话");
         int w = message.Width, h = message.Height;
         using var output = new Bitmap((w+48)*2, 2*h+60);
         using var g = Graphics.FromImage(output);
@@ -106,7 +112,7 @@ internal static partial class Core
         int Background() {
             RefreshNotificationCards();
             first.DrawToBitmap(preview, first.ClientRectangle);
-            return preview.GetPixel(5, 5).ToArgb();
+            return preview.GetPixel(12, 6).ToArgb();
         }
         BrandTheme.Mode = "light";
         int gradient = Background();
@@ -163,7 +169,15 @@ internal static partial class Core
         ConfirmUnread(web, 3, new() { [8123] = 1 });
         Pump(3400);
         Check(cards.Count == 1, "expiry reset");
-        Pump(1900);
+        var timed = cards.Single();
+        void Mouse(string method) => typeof(NotificationCard)
+            .GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            .Invoke(timed, new object[] { EventArgs.Empty });
+        Mouse("OnMouseEnter");
+        Pump(2000);
+        Check(cards.Count == 1, "hover pauses countdown");
+        Mouse("OnMouseLeave");
+        Pump(2000);
         Check(cards.Count == 0, "auto close");
         for (int i = 0; i < 5; i++) {
             var t = Add(i.ToString());

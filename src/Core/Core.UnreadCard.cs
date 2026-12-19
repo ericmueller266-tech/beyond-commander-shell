@@ -40,7 +40,22 @@ internal static partial class Core
     {
         public static readonly List<UnreadCard> Open = new();
         readonly Tab tab;
-        readonly System.Windows.Forms.Timer expiry = new() { Interval = 5000 };
+        const int Lifetime = 5000;
+        readonly System.Diagnostics.Stopwatch elapsed = new();
+        readonly System.Windows.Forms.Timer expiry = new() { Interval = 40 };
+        protected override float Remaining => Math.Max(0, 1f - elapsed.ElapsedMilliseconds / (float)Lifetime);
+
+        protected override void HoverChanged()
+        {
+            if (Hovered) {
+                elapsed.Stop();
+                expiry.Stop();
+            } else {
+                elapsed.Start();
+                expiry.Start();
+            }
+            base.HoverChanged();
+        }
         int added, signalPort;
 
         static bool ShowsSignal(Tab t, int port) => port > 1024 && t != null &&
@@ -78,8 +93,8 @@ internal static partial class Core
             card.signalPort = port;
             card.Render(delta, t.unread);
             if (!card.Visible) card.Show();
-            card.expiry.Stop();
-            card.expiry.Start();
+            card.elapsed.Reset();
+            card.HoverChanged();
         }
 
         void Render(int delta, int total)
@@ -89,11 +104,14 @@ internal static partial class Core
             RefreshAppearance();
         }
 
-        UnreadCard(Tab t) : base("新消息")
+        UnreadCard(Tab t) : base(reply: false)
         {
             tab = t;
             Heading = dispName(t.key, t.name);
-            expiry.Tick += (_, _) => Dispose();
+            expiry.Tick += (_, _) => {
+                if (elapsed.ElapsedMilliseconds >= Lifetime) Dispose();
+                else Invalidate(new Rectangle(0, Height-S(4), Width, S(4)));
+            };
         }
 
         protected override void OpenTarget()

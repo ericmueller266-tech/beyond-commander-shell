@@ -10,7 +10,6 @@ internal static partial class Core
     sealed class ReplyCard : NotificationCard
     {
 
-        readonly NotifyIcon icon;
         readonly System.Windows.Forms.Timer watch = new(){Interval=700};
         static readonly List<ReplyCard> open=new();
         public static IEnumerable<ReplyCard> Open => open;
@@ -22,7 +21,7 @@ internal static partial class Core
                 if(!Live(item.page,item.ctx,item.tab))continue;
                 var card=new ReplyCard(item.page,item.tab,item.id,item.name);
                 open.Add(card);Stack();card.watch.Start();
-                if(appLock?.Locked!=true)card.Reveal();
+                if(appLock?.Locked!=true)card.Show();
             }
         }
         public readonly PatchPage Page;
@@ -44,13 +43,7 @@ internal static partial class Core
         {
             foreach (var card in open) {
                 card.Hide();
-                card.icon.Visible = false;
             }
-        }
-        void Reveal()
-        {
-            Show();
-            try{icon.Visible=true;icon.ShowBalloonTip(10000,Text,Heading,ToolTipIcon.Info);}catch{}
         }
         public static void Stack()
         {
@@ -65,30 +58,20 @@ internal static partial class Core
         bool Live()=>Live(Page,context,tab);
         static bool Live(PatchPage Page,int context,Tab tab)=>!quitting && tabs.Contains(tab) && Page.ctx==context && !Page.cdp.Closed &&
             (sdLinks.GetValueOrDefault(tab.key)==Page || sessionAlive(Page));
-        ReplyCard(PatchPage page,Tab t,string id,string who) : base("回复时间到了")
+        ReplyCard(PatchPage page,Tab t,string id,string who) : base(reply: true)
         {
             Page=page;context=page.ctx;tab=t;token=id;
             Heading=dispName(tab.key,tab.name)+" · "+string.Concat(who.Where(c=>c<'\u2066'||c>'\u2069'));
             Detail="点击回到会话";
-            icon=new NotifyIcon();
             RefreshAppearance();
-            icon.BalloonTipClicked+=(_,_)=>Js.Fire(OpenChat());
-            icon.Click+=(_,_)=>Js.Fire(OpenChat());
             watch.Tick+=(_,_)=>{
                 if(!Live()){Dispose();return;}
                 bool locked=appLock?.Locked==true;
-                if(locked&&Visible){Hide();icon.Visible=false;}
-                else if(!locked&&!Visible)Reveal();
+                if(locked&&Visible)Hide();
+                else if(!locked&&!Visible)Show();
             };
         }
         protected override void OpenTarget() => Js.Fire(OpenChat());
-        public override void RefreshAppearance()
-        {
-            base.RefreshAppearance();
-            icon.Icon = mainWin.Icon ?? BrandTheme.AppIcon;
-            icon.Text = Text;
-        }
-
         async Task OpenChat()
         {
             if(opening||!Live()||appLock?.Locked==true)return;
@@ -131,7 +114,7 @@ internal static partial class Core
         }
         protected override void Dispose(bool disposing)
         {
-            if(disposing && open.Remove(this)){watch.Dispose();icon.Dispose();Stack();Drain();}
+            if(disposing && open.Remove(this)){watch.Dispose();Stack();Drain();}
             base.Dispose(disposing);
         }
     }
