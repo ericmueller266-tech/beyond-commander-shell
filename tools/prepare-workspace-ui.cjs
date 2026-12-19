@@ -17,11 +17,12 @@ if (mode === 'signal') {
  edit(signal+'workspace-tools.js',s=>{
    const status="draftStatus.textContent='翻译失败，原文保留：'+e.message;";
    if(s.split(status).length!==2)throw Error('draft translation error changed');
-   return "import {uiError as draftError} from './ui-errors.js';\n"+s
+   const {limitMessage,draftFailure}=require('./translation-limits.cjs');
+   return "import {uiError as draftError} from './ui-errors.js';\n"+limitMessage+'\n'+draftFailure+'\n'+s
      .replace("const s=snap(),rev=configRev;if(!s.text.trim())","const s=snap(),rev=configRev,requestedProvider=cfg.draft;if(!s.text.trim())")
      .replace("}catch(e){if(isSameDraft(s,snap())){"+status,"}catch(e){if(isSameDraft(s,snap())&&rev===configRev&&requestedProvider===cfg.draft){"+status)
      .replace("toast('服务商返回 429，请稍后重试；程序没有锁定通道',true);","if(valid()&&lane==='draft')toast('当前通道请求受限，请稍后重试',true);")
-     .replace(status,"draftStatus.textContent=draftError('翻译失败，原文保留：'+(String(e.message).includes('翻译服务返回 429')?((String(cfg.draft).startsWith('custom:')?'自定义通道':cfg.draft)+' · 上游返回 429，请核对用量和网络出口。'):e.message));");
+     .replace(status,"draftStatus.textContent=draftFailure(requestedProvider,e,draftError);");
  });
  require('./signal-media-clip.cjs')(directory);
  require('./signal-chat-split.cjs')(directory);

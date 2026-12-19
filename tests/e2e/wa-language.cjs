@@ -48,5 +48,79 @@ hooks.fetch=d=>{
  await sel.waitFor({state:'attached'});
  await check('111@c.us','Alice','第五次','ru');
  console.log('PASS WhatsApp target language survives consecutive requests, rename, same name, switch, reload');
+ // A real host key-change event must invalidate the previous request and its cooldown.
+ const configKey='gm:translate:chat-tr-all-v3:https://web.whatsapp.com';
+ function credentials(key){
+   const profile={provider:'openai',model:'gpt-4o-mini',key};
+   store[configKey]={...store[configKey],draft:'openai',workbench:undefined,profiles:{openai:profile},
+     savedKeys:[{...profile,id:'commander-test',name:'Fixture'}]};
+ }
+ credentials('fake-old');
+ const calls=[];
+ let libraryReads=0,serveOld=false;
+ hooks.fetch=d=>{
+    if(new URL(d.url).hostname==='127.0.0.1'){
+       if(!serveOld)return {status:404,url:d.url,body:''};
+       libraryReads++;
+       const profile={key:'fake-old',model:'gpt-4o-mini',name:'old',apiFormat:'chat',addressMode:'auto',authMode:'auto',baseUrl:''};
+       return {status:200,url:d.url,headers:{'content-type':'application/json'},
+         body:Buffer.from(JSON.stringify({version:1,revision:2,items:[{id:'openai',revision:2,profile}]})).toString('base64')};
+    }
+    const header=Object.entries(d.headers).find(([k])=>k.toLowerCase()==='authorization')?.[1];
+    calls.push(header);
+    const ok=header==='Bearer fake-new';
+    return {status:ok?200:429,url:d.url,headers:{'content-type':'application/json','retry-after':'60'},
+      body:Buffer.from(JSON.stringify(ok?{choices:[{message:{content:'Hello'}}]}:{error:{code:'rate_limit_exceeded',message:'private-fixture'}})).toString('base64')};
+ };
+ await page.reload();
+ await sel.waitFor({state:'attached'});
+ const send=async text=>{await editor.fill(text);await page.waitForTimeout(350);await editor.press('Alt+t');};
+ await send('你好');
+ await page.getByText(/OpenAI HTTP 429.*请求过于频繁，60 秒后再试/).first().waitFor();
+ assert.equal(await editor.innerText(),'你好');
+ assert.equal(await page.getByText(/private-fixture/).count(),0);
+ await send('再试');
+ await page.waitForTimeout(450);
+ assert.deepEqual(calls,['Bearer fake-old']);
+ credentials('fake-new');
+ const session=await ctx.newCDPSession(page);
+ const {frameTree}=await session.send('Page.getFrameTree');
+ const {executionContextId}=await session.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+ const event=await session.send('Runtime.evaluate',{contextId:executionContextId,expression:'__btEvent("storage",{"commander:keys":{"newValue":2}})'});
+ assert(!event.exceptionDetails);
+ await page.waitForTimeout(450);
+ await send('你好');
+ await page.waitForFunction(()=>document.querySelector('#box').innerText.trim()==='Hello');
+ assert.deepEqual(calls,['Bearer fake-old','Bearer fake-new']);
+ console.log('PASS WhatsApp 429 protects draft and throttles repeats, replaced credential used without reload');
+ serveOld=true;
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ for(let i=0;i<30&&!libraryReads;i++)await page.waitForTimeout(100);
+ assert(libraryReads>0);
+ await page.waitForTimeout(500);
+ await send('切回窗口');
+ await page.waitForFunction(()=>document.querySelector('#box').innerText.trim()==='Hello');
+ assert.deepEqual(calls,['Bearer fake-old','Bearer fake-new','Bearer fake-new']);
+ console.log('PASS stale Signal library cannot replace active homepage credential on focus');
+ const destinations=[];
+ hooks.fetch=d=>{
+   const host=new URL(d.url).hostname;
+   if(host==='127.0.0.1')return {status:404,url:d.url,body:''};
+   destinations.push([host,Object.keys(d.headers||{}).some(h=>h.toLowerCase()==='authorization')]);
+   const data=host==='edge.microsoft.com'?[{translations:[{to:'en',text:'Hello'}]}]:[[['Hello','你好']]];
+   return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(data)).toString('base64')};
+ };
+ for(const [lane,changes] of [
+   ['google',{[configKey]:{newValue:{draft:'google'}}}],
+   ['edge',{'commander:apply':{newValue:{draft:'edge'}}}]
+ ]){
+   const r=await session.send('Runtime.evaluate',{contextId:executionContextId,expression:'__btEvent("storage",'+JSON.stringify(changes)+')'});
+   assert(!r.exceptionDetails);
+   assert.equal(await page.locator('select[aria-label="输入翻译通道"]').inputValue(),lane);
+   await send(lane==='google'?'谷歌测试':'微软测试');
+   await page.waitForFunction(()=>document.querySelector('#box').innerText.trim()==='Hello');
+ }
+ assert.deepEqual(destinations,[['translate.googleapis.com',false],['edge.microsoft.com',false]]);
+ console.log('PASS live global selection without saved chat settings reaches the requested service');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
