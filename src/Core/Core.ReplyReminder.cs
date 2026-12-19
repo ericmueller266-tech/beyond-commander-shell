@@ -47,11 +47,11 @@ internal static partial class Core
             Show();
             try{icon.Visible=true;icon.ShowBalloonTip(10000,"回复时间到了",Text,ToolTipIcon.Info);}catch{}
         }
-        static void Stack()
+        public static void Stack()
         {
             var area=Screen.FromHandle(hostHwnd).WorkingArea;
             int x=area.Right-14,y=area.Bottom-14;
-            foreach(var card in open){
+            foreach(var card in UnreadCard.Open.Cast<Form>().Concat(open)){
                 if(y-card.Height<area.Top){x-=card.Width+10;y=area.Bottom-14;}
                 card.Location=new Point(Math.Max(area.Left,x-card.Width),y-card.Height);
                 y-=card.Height+10;

@@ -273,24 +273,6 @@ internal static partial class Core
     }
 
     // Keep individual badges. Count a local Signal bridge just once across views.
-    static int UniqueUnread(IEnumerable<Tab> visible)
-    {
-        var shared=new Dictionary<int,int>();
-        int total=0;
-        foreach(var t in visible){
-            if(t.type==SdType && t.signalWebPort>1024){
-                shared[t.signalWebPort]=Math.Max(shared.GetValueOrDefault(t.signalWebPort),t.unread);
-                continue;
-            }
-            total+=t.unread;
-            foreach(var pair in t.signalCounts){
-                total-=pair.Value;
-                shared[pair.Key]=Math.Max(shared.GetValueOrDefault(pair.Key),pair.Value);
-            }
-        }
-        return total+shared.Values.Sum();
-    }
-
     static async Task<int?> targetUnread(JsonNode inventory, Cdp connection = null, Dictionary<int,int> signals=null)
     {
         if (inventory is not JsonArray pages) return null;
@@ -388,7 +370,7 @@ internal static partial class Core
             a.Count == b.Count && a.All(x => b.TryGetValue(x.Key, out var n) && n == x.Value);
         var prior = t.pendingDecrease;
         t.pendingDecrease = null;
-        if (count == t.unread && Same(t.signalCounts, signals)) return false;
+        if (t.unreadInitialized && count == t.unread && Same(t.signalCounts, signals)) return false;
         if (count < t.unread || (count == t.unread && t.signalCounts.Any(x => signals.GetValueOrDefault(x.Key) < x.Value)))
         {
             if (prior is not {} sample || sample.count != count || !Same(sample.signals, signals) ||
@@ -399,8 +381,7 @@ internal static partial class Core
             }
             if (now - sample.at < 900) { t.pendingDecrease = sample; return false; }
         }
-        t.signalCounts = signals;
-        t.unread = count;
+        ConfirmUnread(t, count, signals);
         return true;
     }
 
@@ -454,6 +435,7 @@ internal static partial class Core
     static void updateUnreadIndicator(long now, bool preferenceChanged = false)
     {
         int total = UniqueUnread(tabs.Where(t=>!config.mutedBrowsers.Contains(t.key)));
+        UnreadCard.Prune();
         if (preferenceChanged) unreadShown.Clear();
         if (total == unreadTotal) return;
         // 比最近 1 分钟里显示过的都多，才算“来了新消息”

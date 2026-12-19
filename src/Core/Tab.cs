@@ -38,6 +38,7 @@ internal sealed class Tab
     public System.Diagnostics.Process proc;
     public int port;
     public int unread;
+    public bool unreadInitialized;
     public int signalWebPort,signalProfilePort;
     public long signalSyncAt;
     public bool signalSyncing,signalRecovering,signalTrayArmed;

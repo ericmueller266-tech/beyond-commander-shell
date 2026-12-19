@@ -471,6 +471,7 @@ internal static partial class Core
         publish ??= push;
         if (byUser) selectionEpoch++;
         var chosen = id == null ? null : tabs.FirstOrDefault(t => t.id == id);
+        if (chosen != null && (byUser || chosen.id != activeId)) UnreadCard.Dismiss(chosen);
         int? nextId = chosen?.id;
         if (byUser && chosen != null && nextId == activeId)
         {
