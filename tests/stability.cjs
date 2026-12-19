@@ -103,7 +103,7 @@ test('a new edit or IME composition during an asynchronous paste prevents retry'
     for(const mode of ['edit','ime']){
         let draft='original',writes=0;
         const el={isConnected:true,focus(){},matches(){return false},dispatchEvent(){return true}};
-        const env={editor:el,epoch:1,configRev:1,stamp:()=>1,clean:x=>x,value:()=>draft,
+        const env={watchComposer:()=>()=>true,editor:el,epoch:1,configRev:1,stamp:()=>1,clean:x=>x,value:()=>draft,
             same:(_,x)=>draft===x,composing:false,visible:()=>true,location:{hostname:'example.org'},
             document:{activeElement:el,createRange:()=>({selectNodeContents(){}}),execCommand(op){if(op==='insertText')writes++}},
             window:{getSelection:()=>({removeAllRanges(){},addRange(){}})},

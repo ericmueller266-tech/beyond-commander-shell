@@ -245,6 +245,7 @@ internal static partial class Core
             catch (Exception e) { log("backup restore failed", e.Message); BrandDialog.Show("这次没能从备份恢复：" + Friendly.Why(e) + "。" + (e.Message.StartsWith("恢复中断") ? "" : "\n\n现在的资料没有被改动。可以重新打开指挥舱，在“设置 → 资料与备份 → 从备份恢复…”里再试一次。"), "备份没能恢复", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             Log.FlushSync();
         }
+        pendingRestore = "";
         try { workspaceTray.Dispose(); } catch { }
         CrashInfo.Clear();   // 正常退出：下次打开不用查上次为什么退出
         guardFinish();
@@ -261,8 +262,9 @@ internal static partial class Core
     }
 
     // 退出：先把窗口藏起来，关浏览器、关 ADS 环境、关 AdsPower 在后台做；最多 45 秒，到点直接退出
-    static async Task shutdown()
+    static async Task shutdown(bool restoring = false)
     {
+        if (BackupProtected && !restoring) return;
         if (quitting) return; StartupReady(); markClosing(); quitting = true;
         PatchStore.FlushAll();   // R80：补丁数据马上写盘
         rememberWindow();

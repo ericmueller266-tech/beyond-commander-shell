@@ -36,6 +36,9 @@
     <Compile Include="../../src/SignalBridge/BridgeModels.cs" />
     <Compile Include="../../src/Modules/CurrentSystemProxy.cs" />
     <Compile Include="../../src/SignalBridge/BridgeTranslation.cs" />
+    <Compile Include="../../src/SignalBridge/TranslationVault.cs" />
+    <Compile Include="../../src/Modules/SecureFile.cs" />
+    <Compile Include="../../src/Modules/DurableFile.cs" />
     <Compile Include="../../src/SignalBridge/BridgeTranslation.Terms.cs" />
     <EmbeddedResource Include="../../src/SignalBridge/BridgeIdioms.json" LogicalName="Beyond.Signal.Idioms" />
     <Compile Include="../../src/SignalBridge/BridgeTranslation.Diagnostic.cs" />

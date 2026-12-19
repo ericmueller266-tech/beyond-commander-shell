@@ -225,7 +225,18 @@ internal static partial class Core
     // ---- 资料与备份：指挥舱自己的设置（ADS 环境列表、备注、主题等）。不含 API Key 和本机路径（换电脑不适用）
     static readonly string[] BACKUP_KEYS = { "mutedBrowsers", "autoLaunch", "bgModes", "bgSaver", "pinnedTabs", "ordinaryChrome", "notes", "aliases", "icons", "groups", "groupOf", "sidebarOrder", "adsWorkspaces", "adsHidden", "bitWorkspaces", "restoreOnStart", "theme" };
 
-    static void relaunchSoon() => setTimeout(() => { relaunchAfterQuit = true; Js.Fire(shutdown()); }, 600);   // 关掉浏览器、重新打开指挥舱
+    // UI thread. A successful restore hands the guard over to finishExit.
+    static bool changingBackup;
+    internal static bool BackupProtected => changingBackup || !string.IsNullOrEmpty(pendingRestore);
+    static async Task<object> WithBackupGuard(Func<Task<object>> action)
+    {
+        if (quitting || BackupProtected) return new { ok = false, error = "正在处理备份，请稍候" };
+        changingBackup = true;
+        try { return await action(); }
+        finally { changingBackup = false; }
+    }
+
+    static void relaunchSoon(bool restoring = false) => setTimeout(() => { relaunchAfterQuit = true; Js.Fire(shutdown(restoring)); }, 600);   // 关掉浏览器、重新打开指挥舱
 
     static CommanderPet desktopPet;
 
@@ -335,14 +346,17 @@ internal static partial class Core
             log("manual backup", r.dir); return new { ok = true, name = Path.GetFileName(r.dir) };
         }
         h("backupList", a => Maint.listBackups(ROOT).Select(b => new { name = b.name, files = b.files, at = b.at }).ToList());
-        h("backupRestore", a => RestoreWhenSaved(a));
+        h("backupRestore", a => WithBackupGuard(() => RestoreWhenSaved(a)));
         async Task<object> RestoreWhenSaved(A a)
         {
             // 设置还在内存里、退出过程中还会写：等指挥舱收完、最后一刻再把备份放回去，然后重新打开
             string name = a.Str(0);
             if (!Maint.listBackups(ROOT).Any(b => b.name == name && b.files.Count > 0)) return new { ok = false, error = "没找到可恢复的备份文件" };
             if (!await PatchStore.FlushForBackup().ConfigureAwait(true)) return new { ok = false, error = "翻译资料尚未写入磁盘，未开始恢复。请稍后重试。" };
-            pendingRestore = name; relaunchSoon(); return new { ok = true };
+            pendingRestore = name;
+            try { relaunchSoon(restoring:true); }
+            catch { pendingRestore = ""; throw; }
+            return new { ok = true };
         }
         h("backupOpen", a => { string d = Path.Combine(ROOT, "backups", "daily"); Directory.CreateDirectory(d); openPath(d); return true; });
         h("signalWallpaper", a => SetSignalWallpaper(a));
@@ -485,7 +499,10 @@ internal static partial class Core
             toast($"已导出：{Path.GetFileName(file)}（ADS 环境 {config.adsWorkspaces.Count} 个，备注 {config.notes.Count} 条）", "ok");
             return null;
         });
-        h("importConfig", a => { importConfig(); return null; });
+        h("importConfig", a => WithBackupGuard(() => {
+            importConfig();
+            return Task.FromResult<object>(null);
+        }));
         // 翻译器的“资料与备份”页：翻译设置、话术、客户资料存在每个浏览器自己的扩展里，所以在当前窗口里打开那一页
         h("openDataPage", a => OpenDataPage());
         async Task<object> OpenDataPage()

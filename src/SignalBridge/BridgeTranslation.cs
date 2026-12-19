@@ -43,7 +43,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
     static string Field(JsonObject input, string key, string fallback = "") =>
         !input.ContainsKey(key) ? fallback : IsString(input[key], out string s) ? s : throw new Failure(Invalid);
 
-    public async Task<BridgeReply> Post(Stream body, CancellationToken ct)
+    public async Task<BridgeReply> Post(Stream body, CancellationToken ct, TranslationVault vault = null)
     {
         var trail = new JsonArray();
         string provider = "通道";
@@ -89,6 +89,10 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             if (!custom && (ai || provider == "deepl") && JsTrim(key).Length == 0) throw new Failure("请填写所选通道的密钥");
             if (ai && key.Any(char.IsControl)) throw new Failure(Invalid);
             if (!ai && mode == "reply") throw new Failure("智能回复需要选择 AI 通道");
+            var entry = mode == "translate" ? vault?.Identify(input, to, text) : null;
+            ct.ThrowIfCancellationRequested();
+            if (entry is {} id && !Truthy(input["cache"]?["force"]) && vault.Read(id) is string cached)
+                return new(200, new JsonObject { ["text"] = cached });
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
             int budget = provider switch { "local" => 12000, "hymt" => HyTimeout(text) + 5000, _ => 45000 };
             if (scheduleDeadline == null) deadline.CancelAfter(budget);
@@ -99,6 +103,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
                 ? await HyTranslate(text, to, context, deadline.Token,ct)
                 : await Translate(provider, text, to, key, context, Truthy(input["noExtras"]), deadline.Token);
             ct.ThrowIfCancellationRequested();
+            if (entry is {} target && trail.Count == 0) vault.Write(target, result);
             var success = new JsonObject { ["text"] = result };
             if (trail.Count > 0) success["trail"] = trail;
             return new(200, success);

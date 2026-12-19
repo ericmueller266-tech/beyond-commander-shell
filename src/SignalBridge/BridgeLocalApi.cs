@@ -7,6 +7,12 @@ namespace BeyondShell.SignalBridge;
 // Local API boundary only. The web server must supply the transport peer, never a forwarded address.
 internal sealed class BridgeLocalApi : IDisposable
 {
+    BridgeReply ClearTranslations()
+    {
+        vault.Clear();
+        return new(200, new JsonObject { ["ok"] = true });
+    }
+
     readonly int port, cdpPort;
     readonly BridgeReadApi reads;
     readonly BridgeWriteApi writes;
@@ -16,6 +22,7 @@ internal sealed class BridgeLocalApi : IDisposable
     readonly BridgeLibraries libraries;
     readonly BridgeLink link;
     readonly BridgeTranslation translation = new();
+    readonly TranslationVault vault;
     readonly BridgeSpeech speech;
     readonly BridgeGiphy gifs;
     readonly BridgeAdultGifs adultGifs;
@@ -39,6 +46,7 @@ internal sealed class BridgeLocalApi : IDisposable
         this.lanConfigure=lanConfigure;
         this.lanFirewall=lanFirewall;
         cdpPort=bridge.Cdp.Port;
+        vault = new TranslationVault(Path.Combine(work, "..", "translation-vault", cdpPort.ToString()));
         speech=new BridgeSpeech(Path.Combine(work,"..","transcription-data"),
             Environment.GetEnvironmentVariable("SIGNAL_BUNDLED_TRANSCRIPTION"),cdpPort.ToString(),
             (cid,mid,index,bytes)=>bridge.TranscriptionSource(cid,mid,index,bytes));
@@ -163,7 +171,9 @@ internal sealed class BridgeLocalApi : IDisposable
                 reply = method switch
                 {
                     _ when uri.AbsolutePath == "/api/translation-models" => await BridgeModels.Handle(uri, method, token),
-                    "POST" when uri.AbsolutePath == "/api/translate" => await translation.Post(body, token),
+                    "POST" when uri.AbsolutePath == "/api/translate" => await translation.Post(body, token, lanAuth ? null : vault),
+                    "POST" when !lanAuth && uri.AbsolutePath == "/api/translation-cache/clear" &&
+                        contentType?.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) == true => ClearTranslations(),
                     "POST" when uri.AbsolutePath == "/api/translation-diagnostic" => await translation.Diagnose(body,token),
                     _ when uri.AbsolutePath == "/api/link-device" => await link.Handle(method, body, token),
                     "GET" when uri.AbsolutePath is "/api/weather" or "/api/local-info" =>

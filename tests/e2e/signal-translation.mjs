@@ -23,3 +23,33 @@ assert.equal(errors,2);
 let attempts=0;
 await assert.rejects(translate(input,async()=>{if(++attempts===2)throw new TypeError('network');return reply(bad)}),/翻译重试失败/);
 console.log('PASS Signal Web opener, genuine answers, isolated strict retry, failure reason and toast');
+
+// Exercise the assembled Signal code, including the workbench patches applied during packaging.
+import fs from 'node:fs';
+import vm from 'node:vm';
+const ui=fs.readFileSync(path.resolve(process.argv[2],'public/workspace-tools.js'),'utf8');
+const {isSameDraft}=await load('public/translation-cache.js');
+const {chineseProblem}=await load('public/han-guard.js');
+const draftCode=ui.slice(ui.indexOf('let draftRequest=0;'),ui.indexOf('let candidateEnter = false;'));
+const guards=ui.slice(ui.indexOf('function modalBlocks('),ui.indexOf('function cacheDescriptor('));
+for (const change of ['normal','room','quote','edit','modal','han','timeout']) {
+  const state={activeId:'first',replyTo:{messageId:'a'}}, editor={value:'原始草稿',isConnected:true};
+  let resolve, timer, modal=false, written='';
+  const sandbox={state,input:editor,epoch:1,configRev:1,busy:false,composing:false,imeUntil:0,draftStatus:{},
+    cfg:{draft:'google',profiles:{google:{name:'Google'}},lang:'en',reverse:'off'},
+    snap:()=>({id:state.activeId,text:editor.value,epoch:1}),isSameDraft,chineseProblem,
+    isAIProvider:()=>false,nativeVariant:()=>'',updateUndo(){},needsReview:()=>false,shortcutEnabled:()=>false,
+    translateText:()=>new Promise(done=>{resolve=done;}),writeDraft:value=>{written=value;},
+    document:{querySelectorAll:()=>modal?[{contains:()=>false,closest:()=>null,getClientRects:()=>[1]}]:[]},
+    getComputedStyle:()=>({visibility:'visible'}),setTimeout:fn=>{timer=fn;},clearTimeout(){}};
+  const job=vm.runInNewContext(guards+'\n'+draftCode+'\ntranslateDraft()',sandbox);
+  if(change==='room')state.activeId='second';
+  if(change==='quote')state.replyTo=null;
+  if(change==='edit')editor.value='新草稿';
+  if(change==='modal')modal=true;
+  if(change==='timeout')timer();
+  resolve(change==='han'?'Hello 残留':'Hello');
+  await job;
+  assert.equal(written,change==='normal'?'Hello':'',change);
+}
+console.log('PASS Signal draft, room, reply, typing, modal, Han and timeout guards');

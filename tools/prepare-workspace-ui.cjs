@@ -65,6 +65,10 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
    if(!s.includes(anchor))throw Error('Signal library refresh changed');
    return s.replace(anchor,fs.readFileSync(path.join(__dirname,'assets/signal-choices.js'),'utf8'));
  });
+ const vault = require('./translation-vault.cjs');
+ edit(signal+'workspace-tools.js',vault.patch);
+ edit(signal+'workspace-tools.js',require('./composer-scope.cjs').signal);
+ edit(signal+'translation-cache.js',vault.scopedClear);
 } else if (mode === 'app') {
  const ui = path.join(directory, 'ui') + path.sep;
  const web = path.join(directory, 'patch/contentscript') + path.sep;
@@ -167,6 +171,7 @@ require('./shared-wall.cjs')(ui);
 require('./pet-models.cjs')(ui);
 require('./reply-clock.cjs')(path.join(directory,'patch'),false);
 require('./europe-languages.cjs')(edit,web,false);
+edit(web+'wbx-translate.js',require('./composer-scope.cjs').web);
 edit(ui+'app.css',s=>s.includes('.translation-pending')?s:s+`
 #modalActions:has(.translation-pending){align-items:center;flex-wrap:wrap}
 .translation-pending{margin-right:auto;color:var(--ink-2);font-size:13px;flex:1 1 160px}

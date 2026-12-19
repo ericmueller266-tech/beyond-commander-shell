@@ -177,7 +177,7 @@ internal static class AccountDataDelete
                 throw new PanelStoreException("账号目录或端口与其他账号共用，已拒绝删除");
         }
         string transcription = Path.Combine(root, "transcription-data");
-        var targets = new[] { Path.Combine(work, "contacts-v1", cdp.ToString()), Path.Combine(root, "lan-data", cdp.ToString()), dataDir, Path.Combine(work, "notes-v2", cdp.ToString()), Path.Combine(transcription, "results", cdp.ToString()) };
+        var targets = new[] { Path.Combine(root, "translation-vault", cdp.ToString()), Path.Combine(work, "contacts-v1", cdp.ToString()), Path.Combine(root, "lan-data", cdp.ToString()), dataDir, Path.Combine(work, "notes-v2", cdp.ToString()), Path.Combine(transcription, "results", cdp.ToString()) };
         string temporary = Path.Combine(transcription, "temporary");
         string ledger = Path.Combine(root, "deleted-accounts.json");
         foreach (string p in targets.Append(temporary).Append(ledger).Append(Path.Combine(transcription, "worker.lock")).Append(Path.Combine(transcription, "worker-gate.lock"))) Ancestors(p);
