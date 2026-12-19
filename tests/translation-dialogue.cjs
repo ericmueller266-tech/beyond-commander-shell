@@ -44,8 +44,8 @@ test('context for the draft carries the bubble translation of their messages', (
 
 test('live global channel rename and removal preserve local channels and draft selection',async()=>{
  const cfg={profiles:{mine:{name:'local'}},savedKeys:[],draft:'custom:1'};
- let fresh={},count=0;
- const sandbox={cfg,structuredClone,KEY:'x',__k:k=>k,LANES:['draft'],chrome:{storage:{local:{get:async()=>({x:fresh})}}},migrateSavedKeys:r=>r||[],invalidate(){},refreshWebSessionControls(){count++},settings:null,notify:assert.fail};
+ let fresh={},count=0,clears=0;
+ const sandbox={cfg,configRev:0,cache:{clear(){clears++}},structuredClone,KEY:'x',__k:k=>k,LANES:['draft'],chrome:{storage:{local:{get:async()=>({x:fresh})}}},migrateSavedKeys:r=>r||[],invalidate(){},refreshWebSessionControls(){count++},settings:null,notify:assert.fail};
  vm.runInNewContext(source.slice(source.indexOf('let commanderRevision='),source.indexOf('function refreshWebSessionControls()')),sandbox);
  for(const name of ['第一组','第二组（中文）']){
   fresh={profiles:{'custom:1':{name}},savedKeys:[{id:'commander-a',provider:'custom:1'}]};
@@ -54,6 +54,7 @@ test('live global channel rename and removal preserve local channels and draft s
  }
  fresh={};await sandbox.reloadCommanderKeys();assert.equal(cfg.profiles['custom:1'],undefined);
  assert.equal(cfg.profiles.mine.name,'local');assert.equal(count,3);
+ assert.equal(sandbox.configRev,3);assert.equal(clears,3);
 });
 
 test('one contact cannot change another contact or the default language',()=>{
