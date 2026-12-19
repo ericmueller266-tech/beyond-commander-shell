@@ -474,7 +474,7 @@ internal sealed class MainForm : Form
                 Core.OnWillMoveOrResize();
                 break;
             case WM_QUERYENDSESSION:
-                m.Result = 1;
+                m.Result = Core.BackupProtected ? 0 : 1;
                 return;
             case WM_ENDSESSION:
                 if (m.WParam != 0) Core.OnSessionEnd();
@@ -518,6 +518,7 @@ internal sealed class MainForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        if (Core.BackupProtected) { e.Cancel = true; return; }
         if (!Core.quitting)
         {
             e.Cancel = true;

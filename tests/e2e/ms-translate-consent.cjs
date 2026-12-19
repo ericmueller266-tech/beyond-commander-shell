@@ -8,6 +8,7 @@
 const { chromium } = require('playwright');
 const { attach, hooks, store } = require('./inject-host.cjs');
 store['gm:translate:chat-tr-all-v3:https://web.whatsapp.com'] = {
+  livePreview: false, // Isolate consent retries from unrelated as-you-type previews.
   draft: 'edge', reverse: 'off', bubble: 'off', btFreeDefaultV4: true,
   btLaneFixV1: true, btLocalGoneV1: true
 };
@@ -58,6 +59,21 @@ hooks.fetch = async d => {
   const log1 = logText();
   check(/实际用=google/.test(log1), '日志记下实际用了谷歌');
   check(/用户同意/.test(log1) && /询问是否改用谷歌/.test(log1), '日志记下询问和用户的选择');
+
+  // 同意切换通道仅可重试提出询问时的那份草稿。
+  seen = [];
+  await page.goto('https://web.whatsapp.com/'); await page.waitForTimeout(2000);
+  await type('稍后见');
+  await page.locator('#ct-consent').waitFor({state:'visible',timeout:8000});
+  await page.evaluate(() => {
+    const box=document.getElementById('box');
+    box.textContent='修改后的草稿';
+    box.dispatchEvent(new InputEvent('input',{bubbles:true}));
+    [...document.querySelectorAll('#ct-consent button')].find(b => b.textContent === '改用谷歌翻译').click();
+  });
+  await page.waitForTimeout(1000);
+  check(await box()==='修改后的草稿' && !seen.some(x=>x.host==='translate.googleapis.com'),
+    '确认期间修改草稿：不转发新内容，不回填旧译文 '+await box()+' '+JSON.stringify(seen.map(x=>x.host)));
 
   // 刷新网页：恢复用微软；微软正常时直接用微软
   edgeMode = 'ok'; seen = [];

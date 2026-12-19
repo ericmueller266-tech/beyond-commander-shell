@@ -5,6 +5,27 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
+    static async Task CheckBackupGuard()
+    {
+        bool nested = false;
+        try
+        {
+            await WithBackupGuard(async () => {
+                if (!BackupProtected) throw new Exception("missing backup guard");
+                await WithBackupGuard(() => { nested = true; return Task.FromResult<object>(null); });
+                await shutdown();
+                if (quitting || nested) throw new Exception("guard bypassed");
+                throw new IOException("simulated import failure");
+            });
+        }
+        catch (IOException) { }
+        if (BackupProtected) throw new Exception("backup guard stuck");
+        await WithBackupGuard(() => { pendingRestore = "test"; return Task.FromResult<object>(null); });
+        if (!BackupProtected) throw new Exception("unguarded restart gap");
+        pendingRestore = "";
+        Console.WriteLine("PASS backup guard, nested import, failed import and pending restore");
+    }
+
     static async Task CheckReleaseTransfer(JsonNode release)
     {
         var pending=new TaskCompletionSource<object>();
@@ -315,6 +336,8 @@ internal static partial class Core
                 throw new Exception("taskbar artwork");
         }
         Console.WriteLine("PASS native unread overlay 0/1/99/99+");
+        Task.Run(TransportChecks.Run).GetAwaiter().GetResult();
+        CheckBackupGuard().GetAwaiter().GetResult();
         CheckReleaseTransfer(release).GetAwaiter().GetResult();
         foreach(var flag in new[]{"draft","prerelease"}){
             release[flag]=true;

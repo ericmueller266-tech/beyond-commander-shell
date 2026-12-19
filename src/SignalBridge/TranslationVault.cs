@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -21,7 +20,8 @@ internal sealed class TranslationVault(string root)
     {
         if (input["cache"] is not JsonObject m || !JsonNode.DeepEquals(m["kind"], "bubble") ||
             !JsonNode.DeepEquals(m["isViewOnce"], false) || !JsonNode.DeepEquals(m["disappearing"], false) ||
-            m["expireTimer"] != null || m["expiresAt"] != null ||
+            m["expireTimer"] != null || m["expiresAt"] != null || m["expirationStartTimestamp"] != null ||
+            m["viewOnce"] != null || m["ephemeral"] != null ||
             m["room"] is not JsonValue r || !r.TryGetValue<string>(out var room) ||
             m["messageId"] is not JsonValue id || !id.TryGetValue<string>(out var message) ||
             string.IsNullOrWhiteSpace(room) || string.IsNullOrWhiteSpace(message) ||

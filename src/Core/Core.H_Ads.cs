@@ -462,7 +462,6 @@ internal static partial class Core
         unreadShown.Add((preferenceChanged ? total : unreadTotal, now));
         unreadTotal = total;
         mainWin.SetTitleUnread(total);
-        mainWin.Send("unreadTotal", total);
         nint fg = W.GetForegroundWindow();
         bool looking = mainWin.IsFocused || (fg != 0 && (fg == hostHwnd || tabs.Any(t => t.hwnd == fg)));   // 正在用指挥舱里的浏览器打字时不闪任务栏
         if (grew && !looking && !preferenceChanged) mainWin.FlashFrame(true);

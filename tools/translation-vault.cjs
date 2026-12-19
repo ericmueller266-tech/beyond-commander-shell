@@ -23,6 +23,11 @@ function patch(source) {
        'JSON.stringify({provider,...profile,text,to,mode,context,prompt,cache:localVault?descriptor():null})');
   swap("if(mode==='translate'&&(lane==='bubble'||!(provider==='hymt'&&context.length&&res.trail?.length)))",
        `if(mode==='translate'&&(lane==='bubble'?(!localVault&&descriptor()):!(provider==='hymt'&&context.length&&res.trail?.length)))`);
+  // A forced refresh must supersede a pre-upgrade or imported IndexedDB entry.
+  swap("if(provider==='hymt'&&context.length&&res.trail?.length)onFallback?.();",`
+ if(localVault&&lane==='bubble'&&force&&entry&&mode==='translate')
+   await cache.access('readwrite',s=>s.delete(k)).catch(()=>{});
+ $&`);
   swap("await cache.clear();toast('缓存已清理');",`
    if(['localhost','127.0.0.1'].includes(location.hostname))
      await api('/api/translation-cache/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});

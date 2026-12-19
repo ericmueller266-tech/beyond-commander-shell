@@ -17,7 +17,8 @@ internal static class FastDownloader
     sealed class RangeRejected : Exception;
 
     internal static Task Download(string url, string dest, Action<long,long> progress, CancellationToken ct,
-        long minimum = 1, long? exact = null, string cache = null, Func<string,Task> verify = null) =>
+        long minimum = 1, long? exact = null, string cache = null, Func<string,Task> verify = null,
+        HttpClient transport = null) =>
         Task.Run(async () =>
         {
             Directory.CreateDirectory(Path.GetDirectoryName(dest));
@@ -30,7 +31,7 @@ internal static class FastDownloader
             {
                 try
                 {
-                    await Transfer(url, part, meta, minimum, exact, progress, parallel, verify != null, ct);
+                    await Transfer(transport ?? Client, url, part, meta, minimum, exact, progress, parallel, verify != null, ct);
                     break;
                 }
                 catch (RangeRejected) { parallel = false; }
@@ -50,13 +51,13 @@ internal static class FastDownloader
             File.Delete(meta);
         }, ct);
 
-    static async Task<HttpResponseMessage> Get(HttpRequestMessage request, CancellationToken ct)
+    static async Task<HttpResponseMessage> Get(HttpClient client, HttpRequestMessage request, CancellationToken ct)
     {
         request.Headers.UserAgent.ParseAdd("BeyondCommander/67");
         request.Headers.AcceptEncoding.ParseAdd("identity");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(90));
-        var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
         try
         {
             if (response.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps) throw new InvalidDataException();
@@ -71,12 +72,12 @@ internal static class FastDownloader
         catch { response.Dispose(); throw; }
     }
 
-    static async Task Transfer(string url, string part, string meta, long minimum, long? exact,
+    static async Task Transfer(HttpClient client, string url, string part, string meta, long minimum, long? exact,
         Action<long,long> progress, bool parallel, bool verifiedAsset, CancellationToken ct)
     {
         // Reuse the first GET as the single stream when HEAD or ranges aren't available.
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        using var response = await Get(request, ct);
+        using var response = await Get(client, request, ct);
         long? size = response.Content.Headers.ContentLength;
         if (response.StatusCode != HttpStatusCode.OK || size < minimum || (exact != null && size != null && size != exact))
             throw new InvalidDataException("下载文件大小不符");
@@ -145,7 +146,7 @@ internal static class FastDownloader
                 req.Headers.Range = new RangeHeaderValue(start, end);
                 if (tag != null) req.Headers.IfRange = new RangeConditionHeaderValue(tag);
                 else if (modified.HasValue) req.Headers.IfRange = new RangeConditionHeaderValue(modified.Value);
-                using var res = await Get(req, token);
+                using var res = await Get(client, req, token);
                 var range = res.Content.Headers.ContentRange;
                 if (res.StatusCode != HttpStatusCode.PartialContent || range?.Unit != "bytes" ||
                     range.From != start || range.To != end || range.Length != total ||
