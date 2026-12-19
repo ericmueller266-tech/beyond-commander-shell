@@ -185,7 +185,7 @@ static class AccountTests
             Check(!SignalOn("exit-early") && Row("Account3") == null, "stop: cleans up after failed start");
 
             // ---- 启动队列 ----
-            queue.Enqueue("Account2"); queue.Enqueue("Account2"); queue.Enqueue("Bad");
+            queue.Enqueue("Account2"); queue.Enqueue("Account2"); queue.Enqueue("account2"); queue.Enqueue("Bad");
             Check(queue.Pending.SequenceEqual(new[] { "Account2", "Bad" }), "queue: duplicates ignored");
             var until = DateTime.UtcNow.AddSeconds(30);
             while (DateTime.UtcNow < until && (queue.Busy || !queue.AccountErrors.ContainsKey("Bad"))) { queue.Pump(); Thread.Sleep(100); }

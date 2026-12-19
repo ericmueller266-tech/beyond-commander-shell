@@ -9,6 +9,29 @@ internal static partial class Core
     static Task<string> aiScanRunning;
     static bool aiScanAsking;
 
+    // Built-in providers have one shared profile across all three lanes.
+    // A later explicit selection must win over a previously remembered sibling.
+    static void ReconcileSharedSelection(JsonObject remembered, JsonObject signal, JsonObject applied)
+    {
+        string[] lanes = ["draft", "bubble", "reverse"];
+        foreach (string lane in lanes)
+        {
+            string id = J.S(applied, lane);
+            if (id == "" || id is "google" or "edge" or "hymt") continue;
+            var provider = globalChannelProvider(id);
+            if (provider == null) continue;
+            foreach (string other in lanes)
+            {
+                string old = J.S(remembered, other);
+                if (old == "" || old == id || globalChannelProvider(old) != provider) continue;
+                remembered[other] = id;
+                // Keep the original revision: don't reset a contact's later lane override.
+                if (signal[other] is JsonObject choice && J.S(choice,"source") == old)
+                    choice["source"] = id;
+            }
+        }
+    }
+
     static void registerIpcAiScan()
     {
         h("aiScanChannels", _ => AiScan.Channels().Select(c => new { c.id, c.label, c.model }).ToList());
@@ -40,6 +63,7 @@ internal static partial class Core
             foreach(var f in new[]{"draft","bubble","reverse","lang","tone","translationContext"})
                 if(top.ContainsKey(f)&&J.Str(top[f])!="yue")signal[f]=new JsonObject{
                     ["revision"]=Guid.NewGuid().ToString("N"),["value"]=top[f].DeepClone(),["source"]=o[f]?.DeepClone()};
+            ReconcileSharedSelection(remembered, signal, o);
             if(signal.Parent==null)config.extra["signalTranslationApply"]=signal;
             var receipts=new List<Task<bool>>();
             int envs = 0, chats = 0;

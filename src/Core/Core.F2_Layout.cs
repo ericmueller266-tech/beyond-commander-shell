@@ -562,6 +562,7 @@ internal static partial class Core
     // 关闭一个窗口：先把它藏起来、列表马上更新，真正的关闭放到后台做
     static async Task closeTab(Tab t, bool byUser = true)
     {
+        if (t == null) return;
         if (byUser) await CapturePinnedUrls(t);
         if (t != null && t.lifted) { if (W.IsHungAppWindow(t.hwnd)) log("ime lift", "lower skipped: not responding", t.type); else lowerNow(t, "close"); }
         if(t?.type==SdType){await SdRelease(t,false);return;}   // R59 / R66
@@ -572,7 +573,7 @@ internal static partial class Core
         tabs.RemoveAt(i);
         if (byUser) forgetOpen(t.key);
         if (activeId == t.id) activeId = null;
-        bool alive() => W.IsWindow(t.hwnd);
+        bool alive() => W.IsWindow(t.hwnd) && t.windowPid != 0 && t.windowPid == win32.pid(t.hwnd);
         Rc back = t.type is "capture" or "adsui" ? t.home : null;   // 外部窗口 / AdsPower 客户端：原样放回桌面
         if (alive() && back == null) W.ShowWindowAsync(t.hwnd, 0);
         layout(); push();                                   // 界面立刻更新

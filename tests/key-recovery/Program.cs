@@ -47,6 +47,56 @@ writing.SetValue(store,Task.FromResult(true));
 if(!Flush(2000))throw new Exception("Successful retry blocked restore");
 Console.WriteLine("PASS restore gate: timeout, error and successful completion");
 var type=Assembly.Load("BeyondShell").GetType("BeyondShell.AiKeys",true)!;
+// Loopback-only SOCKS fixture. No external connections, no real provider credentials.
+using(var server=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0))
+{
+    server.Start();
+    using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(12));
+    var ct=timeout.Token;
+    var fixtureRoute=new JsonObject{["provider"]="openai",["id"]="fixture-a",["key"]="dummy",["proxyHost"]="127.0.0.1",
+        ["proxyPort"]=((System.Net.IPEndPoint)server.LocalEndpoint).Port.ToString()};
+    var method=type.GetMethod("ChannelProxy",BindingFlags.Static|BindingFlags.NonPublic)!;
+    HttpClient Create()=>(HttpClient)method.Invoke(null,new object[]{fixtureRoute})!;
+    async Task Serve(int count)
+    {
+        using var socket=await server.AcceptTcpClientAsync(ct);
+        using var stream=socket.GetStream();
+        async Task<byte[]> Read(int n){var data=new byte[n];await stream.ReadExactlyAsync(data,ct);return data;}
+        var hello=await Read(2);
+        await Read(hello[1]);
+        await stream.WriteAsync(new byte[]{5,0},ct);
+        var connect=await Read(4);
+        int length=connect[3] switch {1=>4,4=>16,3=>(await Read(1))[0],_=>throw new Exception("SOCKS address")};
+        await Read(length+2);
+        await stream.WriteAsync(new byte[]{5,0,0,1,127,0,0,1,0,1},ct);
+        using var lines=new StreamReader(stream);
+        for(int i=0;i<count;i++)
+        {
+            while(true){
+                var line=await lines.ReadLineAsync(ct)??throw new Exception("Connection closed early");
+                if(line=="")break;
+                if(line.StartsWith("Cookie:",StringComparison.OrdinalIgnoreCase))throw new Exception("Unexpected cookie");
+            }
+            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nSet-Cookie: x=1\r\n\r\nok"),ct);
+        }
+    }
+    async Task Fetch(){
+        using var http=Create();
+        if(await http.GetStringAsync("http://fixture.invalid/test",ct)!="ok")throw new Exception("SOCKS fixture failed");
+    }
+    var firstRoute=Serve(2);
+    await Fetch();await Fetch();await firstRoute;
+    using var previous=Create();
+    fixtureRoute["key"]="dummy-rotated";
+    var nextRoute=Serve(1);await Fetch();await nextRoute;
+    var pools=(System.Collections.IDictionary)type.GetField("proxyPool",BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null)!;
+    if(pools.Count!=2)throw new Exception("Rotated key shared transport");
+    type.GetMethod("ResetProxyPool",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,null);
+    if(pools.Count!=0)throw new Exception("Stale transport retained");
+    var retired=Serve(1);
+    await previous.GetStringAsync("http://fixture.invalid/test",ct);await retired;
+    Console.WriteLine("PASS local SOCKS connection reused, no cookie replay, route rotation and in-flight lease");
+}
 var path=(string)type.GetProperty("FilePath",BindingFlags.NonPublic|BindingFlags.Static)!.GetValue(null)!;
 if(path!=Path.Combine(AppContext.BaseDirectory,"ai-keys.json") || File.Exists(path) || File.Exists(path+".bak"))throw new Exception("Unsafe fixture path");
 object Call(string name,params object[] args)=>type.GetMethod(name)!.Invoke(null,args)!;
@@ -116,6 +166,16 @@ try {
     core.GetField("config")!.SetValue(null,config);
     var active=Fresh();
     if(active["profiles"]!["deepseek"]!["key"]!.ToString()!="test-only-b" || active["lang"]?.ToString()!="ja" || active["bubble"]!=null)throw new Exception("Global channel selection lost");
+    var remembered=((JsonObject)cfgType.GetField("extra")!.GetValue(config)!)["globalChannel"]!.AsObject();
+    remembered["bubble"]="commander-a";
+    var reconcile=core.GetMethod("ReconcileSharedSelection",BindingFlags.NonPublic|BindingFlags.Static);
+    var choices=new JsonObject{["bubble"]=new JsonObject{["source"]="commander-a",["revision"]="unchanged"}};
+    reconcile!.Invoke(null,new object[]{remembered,choices,new JsonObject{["draft"]="commander-b"}});
+    if(choices["bubble"]!["source"]!.ToString()!="commander-b" || choices["bubble"]!["revision"]!.ToString()!="unchanged")
+        throw new Exception("Signal source no longer matches selected key");
+    if(Fresh()["profiles"]!["deepseek"]!["key"]!.ToString()!="test-only-b" || remembered["bubble"]!.ToString()!="commander-b")
+        throw new Exception("Older bubble key displaced the new draft selection");
+    Console.WriteLine("PASS explicit selection wins over another lane's older key for the same provider");
     blank["profiles"]!["deepseek"]!["key"]="local-override";
     if(((JsonNode)Call("Overlay",blank))["profiles"]!["deepseek"]!["key"]!.ToString()!="local-override")throw new Exception("Local profile overwritten");
     Console.WriteLine("PASS shared key deletion, model refresh, provider selection and local overrides");

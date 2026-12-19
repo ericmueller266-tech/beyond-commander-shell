@@ -182,6 +182,7 @@ internal sealed partial class BridgeTranslation
             ct.ThrowIfCancellationRequested();
             string reason=ex is Failure ? ex.Message : ex is JsonException ? Empty : "连不上（网络到不了这个服务）";
             trail.Add(provider+"（严格重试）："+reason);
+            if (ex is Failure { Retry: not null } && reason.Contains(" · 429 · ")) throw;
             // Preserve the upstream backoff even when the first answer needed correction.
             throw new Failure("翻译重试失败，请检查网络与通道设置后重试。",(ex as Failure)?.Retry);
         }

@@ -73,6 +73,7 @@ internal static class AiKeys
         DurableFile.Write(FilePath, bytes, keepBak: true);
         cachedBytes = bytes;
         cache = list;
+        ResetProxyPool();
     }
 
     // 界面只拿到打码后的信息，拿不到密钥本身
@@ -168,14 +169,67 @@ internal static class AiKeys
         if(matches.Count!=1)throw new InvalidOperationException("多个记录使用相同的代理密钥，请合并重复记录");
         return ChannelProxy(matches[0]);
     }
+    // A request owns its HttpClient (timeouts and response limits vary by caller).
+    // Only the transport is shared. Retiring a route never aborts another active request.
+    sealed class ProxyRoute(System.Net.Http.SocketsHttpHandler handler)
+    {
+        internal readonly System.Net.Http.SocketsHttpHandler Handler = handler;
+        internal int Active;
+        internal bool Retired;
+        internal void Retire()
+        {
+            Retired = true;
+            if (Active == 0) Handler.Dispose();
+        }
+    }
+    static readonly Dictionary<string, ProxyRoute> proxyPool = new();
+    static void ResetProxyPool()
+    {
+        lock (proxyPool)
+        {
+            foreach (var route in proxyPool.Values) route.Retire();
+            proxyPool.Clear();
+        }
+    }
+    sealed class ProxyClient(ProxyRoute route) : System.Net.Http.HttpClient(route.Handler, disposeHandler:false)
+    {
+        int released;
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (!disposing || Interlocked.Exchange(ref released,1) != 0) return;
+            lock (proxyPool)
+                if (--route.Active == 0 && route.Retired) route.Handler.Dispose();
+        }
+    }
+
     internal static System.Net.Http.HttpClient ChannelProxy(JsonObject row)
     {
-        if(J.S(row,"proxyHost")=="")return null;
-        var proxy=new System.Net.WebProxy(new UriBuilder("socks5",J.S(row,"proxyHost"),int.Parse(J.S(row,"proxyPort"))).Uri);
-        if(J.S(row,"proxyUser")!="") proxy.Credentials=new System.Net.NetworkCredential(J.S(row,"proxyUser"),J.S(row,"proxyPassword"));
-        return new System.Net.Http.HttpClient(new System.Net.Http.SocketsHttpHandler {
-            Proxy=proxy, UseProxy=true, AllowAutoRedirect=false, AutomaticDecompression=System.Net.DecompressionMethods.All
-        }) {Timeout=TimeSpan.FromMinutes(6),MaxResponseContentBufferSize=16*1024*1024};
+        if (J.S(row,"proxyHost")=="") return null;
+        var scope = new[]{"id","provider","baseUrl","key","proxyHost","proxyPort","proxyUser","proxyPassword"}.Select(k=>J.S(row,k));
+        var id = Convert.ToHexString(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(scope.ToArray())));
+        lock (proxyPool)
+        {
+            if (!proxyPool.TryGetValue(id,out var route))
+            {
+                var proxy=new System.Net.WebProxy(new UriBuilder("socks5",J.S(row,"proxyHost"),int.Parse(J.S(row,"proxyPort"))).Uri);
+                if(J.S(row,"proxyUser")!="") proxy.Credentials=new System.Net.NetworkCredential(J.S(row,"proxyUser"),J.S(row,"proxyPassword"));
+                route = new ProxyRoute(new System.Net.Http.SocketsHttpHandler {
+                    Proxy=proxy, UseProxy=true, UseCookies=false, AllowAutoRedirect=false,
+                    PooledConnectionLifetime=TimeSpan.FromMinutes(5), PooledConnectionIdleTimeout=TimeSpan.FromMinutes(1),
+                    AutomaticDecompression=System.Net.DecompressionMethods.All
+                });
+                if (proxyPool.Count>=50)
+                {
+                    var first=proxyPool.First();
+                    proxyPool.Remove(first.Key);
+                    first.Value.Retire();
+                }
+                proxyPool.Add(id, route);
+            }
+            route.Active++;
+            return new ProxyClient(route) { Timeout=TimeSpan.FromMinutes(6),MaxResponseContentBufferSize=16*1024*1024 };
+        }
     }
 
     public static void Remove(string id)

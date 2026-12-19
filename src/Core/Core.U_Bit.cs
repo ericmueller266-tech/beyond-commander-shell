@@ -59,6 +59,7 @@ internal static partial class Core
 
     static Task openBit(string id, string name, bool quiet = false, bool workbench = false)
     {
+        if (quitting) return Task.CompletedTask;
         string key = id ?? "";
         long epoch = quiet ? selectionEpoch : ++selectionEpoch;
         if (bitOpening.TryGetValue(key, out var running))
@@ -81,7 +82,9 @@ internal static partial class Core
 
     static async Task openBitImpl(string id, string name, bool quiet, bool workbench, LaunchIntent intent)
     {
+        if (quitting) return;
         if (!engines.bit) await ensureBitReady(quiet);
+        if (quitting) return;
         if (!engines.bit) { toast("比特浏览器本地接口不可用：请确认客户端已打开并登录、“本地 API”已开启（接口地址和 API Key 可在设置里改）。", "warn"); return; }
         string key = "bit:" + id;
         var open = tabs.FirstOrDefault(t => t.key == key);
@@ -110,6 +113,7 @@ internal static partial class Core
             JsonNode data = null; int level = 0;
             for (; level < tries.Count; level++)
             {
+                if (quitting) return;
                 try { data = await bit.open(id, tries[level]); break; }
                 catch (BitError e)
                 {   // 只有比特浏览器明确拒绝才降级；连不上之类的直接报错
@@ -118,6 +122,7 @@ internal static partial class Core
                 }
             }
             if (data == null) throw new Exception("比特浏览器没有接受启动请求。请在比特浏览器里把这个环境的内核更新到最新版后再试。");
+            if (quitting) { await bit.close(id); return; }
             if (level > 0) log("bit open fell back", level);
             var portMatch = Regex.Match(J.S(data, "http"), @":(\d{2,5})(?:/|$)");   // “127.0.0.1:端口” 或 “http://127.0.0.1:端口/”
             int port = portMatch.Success ? int.Parse(portMatch.Groups[1].Value) : 0;
@@ -222,6 +227,7 @@ internal static partial class Core
     {
         if ((await bit.clientPids()).Count > 0) return;   // 已经开着（你自己打开的）：不动它，退出时也不结束它
         string exe = await bit.findExe();
+        if (quitting) return;
         if (exe == "") { log("bit exe not found"); if (!quiet) toast("没找到比特浏览器程序，没法自动启动。手动打开一次比特浏览器，下次就能自动启动了。", "warn"); return; }
         if (exe != config.bitExe) { config.bitExe = exe; saveConfig(); log("bit exe", exe); }
         try { bitHiddenLaunchPid = launchHiddenExe(exe, "比特浏览器"); } catch (Exception e) { log("bit hidden launch failed", e.Message); toast(e.Message, "warn"); return; }
@@ -232,6 +238,7 @@ internal static partial class Core
         for (int i = 0; i < 90 && !quitting; i++)
         {
             await sleep(1000);
+            if (quitting) return;
             if (await bit.find())
             {
                 engines.bit = true; await loadBitList(); push(); log("bit ready after", i + 1, "s");
@@ -261,7 +268,8 @@ internal static partial class Core
             try
             {
                 engines.bit = await bit.find();
-                if (!engines.bit) { await startBitWithCommander(quiet); engines.bit = await bit.find(); }
+                if (quitting) return;
+                if (!engines.bit) { await startBitWithCommander(quiet); if (quitting) return; engines.bit = await bit.find(); }
                 if (engines.bit) await loadBitList();
                 push();
             }
@@ -269,24 +277,11 @@ internal static partial class Core
         }
     }
 
-    // 退出：只结束指挥舱自己启动的比特浏览器；先确认关掉的环境都已关好、而且比特浏览器里没有任何环境还在运行
-    // （包括你自己在比特浏览器里打开的），确认不了就让它继续开着 —— 宁可多开着，也不冒丢数据的风险。
-    static async Task quitBit(List<string> stoppedIds = null)
+    // 环境进程退出并不表示客户端已完成同步。只确认环境关闭，让客户端自行保存会话。
+    static async Task quitBit(List<string> stoppedIds)
     {
-        if (!bitLaunchedByCommander) return;
-        stoppedIds = (stoppedIds ?? new List<string>()).Where(x => !string.IsNullOrEmpty(x)).ToList();
-        if (stoppedIds.Count > 0)
-        {
-            if (!await bit.waitClosed(stoppedIds)) { log("bit quit skipped", "environments not confirmed closed"); return; }
-            await sleep(2000);
-        }
-        JsonNode running;
-        try { running = await bit.request("/browser/pids/all", new { }, 8000); } catch (Exception e) { log("bit quit skipped", "running state unknown", e.Message); return; }
-        int left = running is JsonObject ro ? ro.Count : running is JsonArray ra ? ra.Count : 0;
-        if (left > 0) { log("bit quit skipped", "other environments still running", left); return; }
-        var pids = await bit.clientPids(); if (pids.Count == 0) return;
-        log("bit quit", string.Join(",", pids));
-        await run("taskkill", new[] { "/F" }.Concat(pids.SelectMany(p => new[] { "/PID", p.ToString() })), 8000);
+        if (stoppedIds.Count > 0 && !await bit.waitClosed(stoppedIds))
+            log("bit shutdown", "environment close unconfirmed, client retained");
     }
 
     // 打开比特浏览器客户端（改代理、指纹）：没开就正常启动，开着就把主界面拿到前面

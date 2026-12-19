@@ -48,7 +48,7 @@ static class AppTests
         int web2 = AccountTests.FreePort(), web3 = AccountTests.FreePort();
         store.SaveAccounts(new JsonArray(
             new JsonObject { ["name"] = "Account2", ["dataDir"] = Path.Combine(dataRoot, "Account2"), ["webPort"] = web2, ["cdpPort"] = 9302, ["showWindow"] = false, ["autoStart"] = true, ["note"] = "主号", ["proxy"] = "" },
-            new JsonObject { ["name"] = "Account3", ["dataDir"] = Path.Combine(dataRoot, "Account3"), ["webPort"] = web3, ["cdpPort"] = 9303, ["showWindow"] = "false", ["note"] = "", ["proxy"] = "" }));
+            new JsonObject { ["name"] = "Account3", ["dataDir"] = Path.Combine(dataRoot, "Account3"), ["webPort"] = web3, ["cdpPort"] = 9303, ["showWindow"] = "false", ["note"] = "", ["proxy"] = "http://fixture:dummy@127.0.0.1:8080" }));
 
         var app = new PanelApp(store, places) { PanelFileHash = "HASH" };
         bool exited = false;
@@ -107,6 +107,8 @@ static class AppTests
                   "state: account row");
             Check((bool)r3["showWindow"], "state: PowerShell [bool] semantics (\"false\" string is true)");
 
+            Check((string)r3["proxy"]=="" && !view.ToJsonString().Contains("fixture:dummy"), "state: legacy reads omit proxy credentials");
+            Check(((string)AccountRow(Call("GET","/api/state").body,"Account3")["proxy"]).Contains("fixture:dummy"), "state: authorized proxy editing preserved");
             var health = Call("GET", "/api/cockpit-health", auth: false).body;
             Check((string)health["schema"] == "beyond.signal.health.v1" && health["accounts"].AsArray().Count == 2, "cockpit health: schema and rows");
 

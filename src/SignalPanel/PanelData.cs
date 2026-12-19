@@ -34,10 +34,14 @@ internal static class PanelPaths
     {
         try
         {
-            FileSystemInfo info = Directory.Exists(p) ? new DirectoryInfo(p) : new FileInfo(p);
-            return info.Exists && info.LinkTarget != null;
+            return (File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0;
         }
-        catch (IOException) { return false; }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new PanelStoreException("无法确认路径安全，已停止操作：" + p);
+        }
     }
 
     public static readonly JsonSerializerOptions Indented = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
@@ -131,7 +135,6 @@ internal static class AccountDataDelete
 {
     static void NoLinks(string file, bool recursive = false)
     {
-        if (!File.Exists(file) && !Directory.Exists(file)) return;
         if (PanelPaths.IsLink(file)) throw new PanelStoreException("目录包含链接，已拒绝删除：" + file);
         if (recursive && Directory.Exists(file))
             foreach (string n in Directory.EnumerateFileSystemEntries(file)) NoLinks(n, true);
@@ -213,7 +216,7 @@ internal static class StorageMigration
     {
         for (string q = Path.GetFullPath(p); ; q = Path.GetDirectoryName(q))
         {
-            if ((File.Exists(q) || Directory.Exists(q)) && PanelPaths.IsLink(q)) throw new PanelStoreException("路径包含链接或目录联接，请选择普通本地目录：" + q);
+            if (PanelPaths.IsLink(q)) throw new PanelStoreException("路径包含链接或目录联接，请选择普通本地目录：" + q);
             if (Path.GetDirectoryName(q) == null) break;
         }
     }

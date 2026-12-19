@@ -66,6 +66,7 @@ internal static partial class Core
 
     static Task openAds(string userId, string name, AdsOpenOpts opts = null)
     {
+        if (quitting) return Task.CompletedTask;
         opts ??= new AdsOpenOpts();
         string key = userId;
         long epoch = opts.quiet ? selectionEpoch : ++selectionEpoch;
@@ -89,7 +90,9 @@ internal static partial class Core
 
     static async Task openAdsImpl(string userId, string name, AdsOpenOpts opts, LaunchIntent intent)
     {
+        if (quitting) return;
         if (!engines.ads) await ensureAdsReady(opts.quiet);
+        if (quitting) return;
         if (!engines.ads) { toast("AdsPower 本地接口不可用，请确认已登录后重试。", "warn"); return; }
         string key = "ads:" + userId;
         var open = tabs.FirstOrDefault(t => t.key == key);
@@ -114,6 +117,7 @@ internal static partial class Core
             foreach (var a in QuietBrowserOptions(key)) launchArgs.Add(a);
             foreach (var a in new[] { "--proxy-bypass-list=<-loopback>", "--window-position=-32000,-32000" }) launchArgs.Add(a);
             var data = await ads("/api/v1/browser/start", Q(("user_id", userId), ("headless", "0"), ("ip_tab", "0" /* 不打开 IP 检测页 */), ("launch_args", launchArgs)));
+            if (quitting) { await ads("/api/v1/browser/stop", Q(("user_id", userId))); return; }
             int port = (int)J.N0(data, "debug_port");
             var pend = new Tab { type = "ads", name = name, key = key, userId = userId, pid = 0, port = port, deadline = Now + 60000, nextScan = 0, quiet = opts.quiet, selectionEpoch = intent.epoch, launchIntent = intent };
             pend.freshWorkbench = opts.workbench;

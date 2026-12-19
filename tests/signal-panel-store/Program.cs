@@ -127,6 +127,13 @@ try
     Check(PanelStore.ToProxyUrl("1.2.3.4:8000:user:p@ss") == "http://user:p%40ss@1.2.3.4:8000", "proxy: vendor format escapes password");
     Check(PanelStore.ToProxyUrl("user:pass@proxy.example:3128") == "http://user:pass@proxy.example:3128", "proxy: user:pass@host:port");
     Check(PanelStore.ToProxyUrl("proxy.example:3128") == "http://proxy.example:3128", "proxy: host:port");
+    foreach (var invalid in new[]{"host:0","host:65536","host:99999:user:pass","socks5://host:00000/","user:pass@host:65536"})
+    {
+        bool rejected=false;
+        try { PanelStore.ToProxyUrl(invalid); } catch(PanelStoreException) { rejected=true; }
+        Check(rejected,"proxy: reject out-of-range port");
+    }
+    Check(PanelStore.ToProxyUrl("host:65535")=="http://host:65535","proxy: upper bound");
     string perr = "";
     try { PanelStore.ToProxyUrl("not a proxy"); } catch (PanelStoreException e) { perr = e.Message; }
     Check(perr.StartsWith("代理格式无法识别"), "proxy: invalid rejected");

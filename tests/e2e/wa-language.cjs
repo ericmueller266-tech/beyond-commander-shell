@@ -80,7 +80,10 @@ hooks.fetch=d=>{
  await page.getByText(/OpenAI HTTP 429.*请求过于频繁，60 秒后再试/).first().waitFor();
  assert.equal(await editor.innerText(),'你好');
  assert.equal(await page.getByText(/private-fixture/).count(),0);
+ await page.evaluate(()=>{window.wid='333@c.us';const n=document.querySelector('#main header span');n.textContent=n.title='Another';history.replaceState({},'','/?test=Another');});
+ await page.waitForTimeout(650);
  await send('再试');
+ await page.getByText(/本次未发送.*OpenAI HTTP 429/).first().waitFor();
  await page.waitForTimeout(450);
  assert.deepEqual(calls,['Bearer fake-old']);
  credentials('fake-new');

@@ -45,6 +45,7 @@ const STORE_OPS = `    if (m.op === 'crm-merge' || m.op === 'crm-trash' || m.op 
       const all=object(state[CRM])?copy(state[CRM]):{}, trash=Array.isArray(state[CRM_TRASH])?state[CRM_TRASH]:[];
       if (m.op === 'crm-trash') return {value:all,trash};
       if (!safe(m.into) || m.into.length > 512) throw Error('客户编号无效');
+      const update={[CRM]:all};
       if (m.op === 'crm-merge') {
         if (!safe(m.from) || m.from === m.into) throw Error('客户编号无效');
         if (!Object.hasOwn(all,m.from)) throw Error('旧记录已不在，可能已经合并过了');
@@ -58,9 +59,9 @@ const STORE_OPS = `    if (m.op === 'crm-merge' || m.op === 'crm-trash' || m.op 
         if (index < 0) throw Error('回收站里没有这份记录了');
         const entry=trash[index];
         all[m.into]=absorbContact(all[m.into],entry.value,contactLabel(entry.key,entry.value));
-        await storage.set({[CRM_TRASH]:trash.filter((_,i)=>i!==index)});
+        update[CRM_TRASH]=trash.filter((_,i)=>i!==index);
       }
-      await storage.set({[CRM]:all});return {value:all,contact:all[m.into]};
+      await storage.set(update);return {value:all,contact:all[m.into]};
     }
 `;
 

@@ -92,7 +92,9 @@ internal static partial class Core
                 await Task.Yield();
                 try
                 {
+                    if (quitting) return;
                     await startAdsWithCommander(quiet);
+                    if (quitting) return;
                     engines.ads = await findAds();
                     if (engines.ads) await loadAdsList();
                     push();
@@ -226,6 +228,7 @@ internal static partial class Core
     {
         if ((await adsPids()).Count > 0) { Js.Fire(Js.Catch(findAdsExe(), "")); return; }   // 已经开着：记下路径
         string exe = await findAdsExe();
+        if (quitting) return;
         if (exe == "") { log("ads exe not found"); if (!quiet) toast("没找到 AdsPower 程序，没法自动启动。手动打开一次 AdsPower，下次就能自动启动了。", "warn"); return; }
         bool service = config.adsServiceMode == true;
         try { if (service) await launchAdsService(exe); else adsHiddenLaunchPid = await launchAdsHidden(exe); }
@@ -237,6 +240,7 @@ internal static partial class Core
         for (int i = 0; i < 90; i++)
         {
             await sleep(1000);
+            if (quitting) return;
             if (service && adsServiceChild == null) { toast("ADS 无界面服务已退出，请检查 API Key、服务权限及 ADS 版本；不会自动切回图形客户端。", "warn"); return; }
             if (await findAds())
             {

@@ -182,6 +182,9 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
     {
         var header = response.Headers.RetryAfter;
         double seconds = header?.Delta?.TotalSeconds ?? (header?.Date - DateTimeOffset.UtcNow)?.TotalSeconds ?? 60;
+        if (header == null && response.Headers.TryGetValues("Retry-After", out var values) &&
+            double.TryParse(values.FirstOrDefault()?.Trim(), System.Globalization.NumberStyles.AllowDecimalPoint,
+                System.Globalization.CultureInfo.InvariantCulture, out var parsed) && double.IsFinite(parsed)) seconds = parsed;
         return Math.Clamp(Math.Ceiling(seconds),1,86400);
     }
 

@@ -279,6 +279,9 @@ internal static partial class Core
         static bool isBit(Tab x) => x.type == "bit";
         var stoppedAds = tabs.Where(isAds).Select(t => t.userId).Concat(pending.Where(isAds).Select(p => p.userId)).ToList();
         var stoppedBit = tabs.Where(isBit).Select(t => t.bitId).Concat(pending.Where(isBit).Select(p => p.bitId)).ToList();
+        bool adsStarting = adsOpening.Count != 0 || adsBoot != null;
+        var opening = bitOpening.Values.Select(x => x.task).Concat(adsOpening.Values.Select(x => x.task)).ToArray();
+        var openingDone = Task.WhenAll(opening.Select(task => Js.Catch(task)));
         var tabsNow = tabs.ToList(); var pendNow = pending.ToList();
         await Task.WhenAll(tabsNow.Select(CapturePinnedUrls));
         await Task.WhenAll(
@@ -300,9 +303,14 @@ internal static partial class Core
             foreach (var t in tabsNow.Where(isAds)) await Js.Catch(closeTab(t, false));
             foreach (var p in pendNow.Where(isAds)) await Js.Catch(ads("/api/v1/browser/stop", Q(("user_id", p.userId))));
         }
-        await Task.WhenAll(
-            Js.Catch(quitAds(stoppedAds), e => log("ads quit", e.Message)),
-            Js.Catch(quitBit(stoppedBit), e => log("bit quit", e.Message)));   // 比特 / AdsPower 随指挥舱退出（先等环境把数据存好）
+        // Late launch replies close their environment without publishing a new tab.
+        async Task FinishLaunches()
+        {
+            // The existing shutdown watchdog bounds this wait.
+            await openingDone;
+            if (!adsStarting) await Js.Catch(quitAds(stoppedAds), e => log("ads quit", e.Message));
+        }
+        await Task.WhenAll(FinishLaunches(), Js.Catch(quitBit(stoppedBit), e => log("bit quit", e.Message)));
         clearTimeout(hardStop);
         await Js.Catch(navSaver.Flush(), e => log("config idle save", e.Message));
         finishExit();

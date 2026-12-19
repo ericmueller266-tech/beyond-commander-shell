@@ -665,7 +665,8 @@ internal sealed class StartQueue
     {
         lock (gate)
         {
-            if (current?.name == name || waiting.Contains(name)) return;
+            if (string.Equals(current?.name, name, StringComparison.OrdinalIgnoreCase) ||
+                waiting.Contains(name, StringComparer.OrdinalIgnoreCase)) return;
             waiting.Add(name);
         }
     }

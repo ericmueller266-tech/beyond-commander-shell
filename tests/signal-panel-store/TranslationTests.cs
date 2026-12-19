@@ -30,7 +30,7 @@ static partial class BridgeDiffTests
             var result=new HttpResponseMessage((HttpStatusCode)(int)next["status"]) {
                 Content=new StringContent((string)next["raw"])
             };
-            result.Headers.Add("Retry-After","130");
+            result.Headers.TryAddWithoutValidation("Retry-After",(string)next["wait"]??"130");
             return result;
         }
     }
@@ -193,6 +193,15 @@ static partial class BridgeDiffTests
             (string)routeMock.Calls[1]["auth"]=="Bearer test-new"&&routeMock.Calls[2]["auth"]==null&&routeMock.Calls[3]["auth"]==null&&
             new Uri((string)routeMock.Calls[2]["url"]).Host=="translate.googleapis.com"&&new Uri((string)routeMock.Calls[3]["url"]).Host=="edge.microsoft.com",
             "rotate actual request key, then Google and Microsoft without credentials");
+        var throttled=Response("""{"error":{"type":"rate_limit_exceeded","message":"sensitive-fixture"}}""",429);
+        throttled["wait"]="2.5";
+        var strictMock=new TranslationMock{Calls=new(),Responses=new JsonArray(Hy("I cannot assist with this."),throttled)};
+        using var strictClient=new HttpClient(strictMock);
+        using var strictBody=new MemoryStream(Encoding.UTF8.GetBytes(cases[retry429]["request"].ToJsonString()));
+        var strictResult=await new BridgeTranslation(strictClient).Post(strictBody,default);
+        Check(strictMock.Calls.Count==2 && strictResult.Status==429 && strictResult.Body["retryAfter"].ToString()=="3" &&
+            strictResult.Body["error"].ToString().Contains("限制请求频率") && !strictResult.Body.ToString().Contains("sensitive-fixture"),
+            "strict retry keeps classified 429, rounds fractional delay, masks provider details");
         var malformed=new JsonArray(new JsonObject{["raw"]="{"},new JsonObject{["raw"]=new string('a',256*1024+1)});
         var nodeErrors=RunNode(node,Path.Combine(Path.GetDirectoryName(driver),"translation-driver.mjs"),src,malformed,temp,temp);
         for(int i=0;i<malformed.Count;i++)

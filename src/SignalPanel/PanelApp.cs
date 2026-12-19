@@ -281,7 +281,15 @@ internal sealed partial class PanelApp
         RegisterAccountRoutes(server);
         RegisterStorageRoutes(server);
         RegisterExtraRoutes(server);
-        server.Map("GET", "/api/state", (req, res) => Done(View()));
+        server.Map("GET", "/api/state", (req, res) =>
+        {
+            var view = View();
+            // Older installers read this without a token. They never need proxy credentials.
+            if (string.IsNullOrEmpty(server.Token) ||
+                !string.Equals(req.Header("Authorization"), "Bearer " + server.Token, StringComparison.Ordinal))
+                foreach (var row in view["accounts"].AsArray().OfType<JsonObject>()) row["proxy"] = "";
+            return Done(view);
+        });
         server.Map("GET", "/api/cockpit-health", (req, res) => Done(CockpitHealth()));
         server.Map("POST", "/api/transcription-check", (req, res) =>
         {

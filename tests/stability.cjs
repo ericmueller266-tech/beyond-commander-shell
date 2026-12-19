@@ -18,6 +18,16 @@ test('Signal 429 is classified before generic English error masking, no sensitiv
     assert(!JSON.stringify(entry).includes('private'));
     assert.equal(limit('google'),undefined);
 });
+test('429 persists across chats but is scoped to credential, endpoint and model',()=>{
+    const {requestLimits,draftFailure}=require('../tools/translation-limits.cjs');
+    const check=requestLimits(),route={provider:'openai',url:'https://example.org',key:'fake-one',model:'test'};
+    const start=Date.now(),held=check(route,{status:429,headers:{'retry-after':' 2.5 '}});
+    assert.ok(held.until>=start+3000&&held.until<=Date.now()+3000);
+    assert.equal(check({...route,version:99}),held);
+    for(const k of Object.keys(route))assert.equal(check({...route,[k]:'other'}),undefined);
+    assert.ok(!JSON.stringify(held).includes('fake-one'));
+    assert.match(draftFailure('openai',{message:'429（暂停请求，剩余 3 秒）'},String),/本次未发送/);
+});
 const {translationCache} = require('../tools/translation-stability.cjs');
 
 test('translation cache evicts by combined context and text size, preserves hot entries',()=>{

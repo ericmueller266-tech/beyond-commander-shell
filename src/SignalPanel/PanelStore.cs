@@ -265,9 +265,21 @@ internal sealed class PanelStore
         s = (s ?? "").Trim();
         if (s == "") return "";
         if (s.Length > 512) throw new PanelStoreException("代理地址过长");
-        if (Regex.IsMatch(s, @"^(?i)(https?|socks5h?|socks4)://\S+:\d{1,5}/?$")) return s.TrimEnd('/');
+        static void ValidatePort(string value)
+        {
+            if (!int.TryParse(value, out var port) || port is < 1 or > 65535)
+                throw new PanelStoreException("代理端口应在 1 到 65535 之间");
+        }
+        if (Regex.IsMatch(s, @"^(?i)(https?|socks5h?|socks4)://\S+:\d{1,5}/?$"))
+        {
+            s = s.TrimEnd('/');
+            ValidatePort(s[(s.LastIndexOf(':') + 1)..]);
+            return s;
+        }
         var m = Regex.Match(s, @"^([^:\s/@]+):(\d{1,5}):([^:\s]+):(\S+)$");
+        if (m.Success) ValidatePort(m.Groups[2].Value);
         if (m.Success) return "http://" + Uri.EscapeDataString(m.Groups[3].Value) + ":" + Uri.EscapeDataString(m.Groups[4].Value) + "@" + m.Groups[1].Value + ":" + m.Groups[2].Value;
+        if (Regex.IsMatch(s, @":\d{1,5}$")) ValidatePort(s[(s.LastIndexOf(':') + 1)..]);
         if (Regex.IsMatch(s, @"^\S+@[^:\s/@]+:\d{1,5}$")) return "http://" + s;
         if (Regex.IsMatch(s, @"^[^:\s/@]+:\d{1,5}$")) return "http://" + s;
         throw new PanelStoreException("代理格式无法识别。示例：http://用户名:密码@1.2.3.4:8000 或 1.2.3.4:8000:用户名:密码");

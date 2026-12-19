@@ -64,14 +64,14 @@ function applyStability(source) {
     const {limitMessage,requestLimits}=require('./translation-limits.cjs');
     swap('    const stepDown = new Map();',limitMessage+'\n'+requestLimits+'\n    const checkLimit=requestLimits();\n    const stepDown = new Map();');
     swap('        const p = t.options;',`        const p = t.options;
-        // Each config revision invalidates queued requests, including old credentials.
+        // Chat revisions cancel work, but the same upstream route still has to wait.
         const service=p?.custom?'custom:':p?.provider||'google';
-        const route=JSON.stringify([t.version,p?.custom?t.provider:p?.provider||'google',p?.model||'']);
+        const route={provider:p?.custom?t.provider:service,url:p?.url,model:p?.model,key:p?.key};
         const limited=checkLimit(route);
-        if(limited)return queueMicrotask(()=>finish(t,Error(limitMessage(service,limited.kind,(limited.until-Date.now())/1000))));`);
+        if(limited)return queueMicrotask(()=>finish(t,Error('本次未发送，仍在等待重试。'+limitMessage(service,limited.kind,(limited.until-Date.now())/1000))));`);
     swap('if (retryDeepL(t, res, startRequest)) return;',`if (res.status===429) {
-                        if(t.version!==configRev)return finish(t,Error('已取消'));
                         const state=checkLimit(route,res);
+                        if(t.version!==configRev)return finish(t,Error('已取消'));
                         return finish(t,Error(limitMessage(service,state.kind,(state.until-Date.now())/1000)));
                     }
                     if (retryDeepL(t, res, startRequest)) return;`);

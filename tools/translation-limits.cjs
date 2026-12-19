@@ -12,7 +12,7 @@ function draftFailure(provider,e,clean) {
     const prefix='翻译失败，原文保留：';
     if(e?.code==='translation-rate-limit'||/\b429\b/.test(text)){
         const seconds=Number(e.retryAfter)||Number(/(?:剩余 |（)(\d+) 秒/.exec(text)?.[1]);
-        return prefix+limitMessage(provider,text,seconds);
+        return prefix+(text.includes('暂停请求')?'本次未发送，仍在等待重试。':'')+limitMessage(provider,text,seconds);
     }
     return clean(prefix+text);
 }
@@ -20,6 +20,8 @@ function requestLimits(){
     const held=new Map();
     function check(route,res){
         const now=Date.now();
+        // This key lives only inside this page's private map. Never return or log it.
+        if(typeof route!=='string')route=JSON.stringify([route.provider,route.url||'',route.model||'',route.key||'']);
         for(const [k,v] of held)if(v.until<=now)held.delete(k);
         if(res?.status===429){
             let detail='';
@@ -29,9 +31,11 @@ function requestLimits(){
             }catch{}
             const headers=res.responseHeaders||res.headers;
             const raw=typeof headers==='string'?/^retry-after:[ \t]*([^\r\n]+)/im.exec(headers)?.[1]:headers?.get?.('retry-after')??headers?.['retry-after']??headers?.['Retry-After'];
-            const seconds=/^\d+$/.test(raw)?Number(raw):(Date.parse(raw)-now)/1000;
+            const value=String(raw??'').trim();
+            const seconds=/^\d+(?:\.\d+)?$/.test(value)?Math.ceil(Number(value)):
+                /[a-z]/i.test(value)?(Date.parse(value)-now)/1000:NaN;
             const ms=Number.isFinite(seconds)?Math.max(1,Math.min(86400,seconds))*1000:30000;
-            if(held.size>=64)held.delete(held.keys().next().value);
+            if(!held.has(route)&&held.size>=64)held.delete(held.keys().next().value);
             held.set(route,{until:now+ms,kind:/insufficient_quota|billing|credit|balance/.test(detail)?'billing':/rate_limit|too_many_requests|requests_per_minute|tokens_per_minute/.test(detail)?'rate_limit':''});
         }
         return held.get(route);

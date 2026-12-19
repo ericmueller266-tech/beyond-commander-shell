@@ -247,15 +247,23 @@ internal sealed partial class PanelApp
 
         server.MapSpecial("/api/bt-translation-library", PanelSecurity.GateTranslationLibrary, async (req, res) =>
         {
-            var buffer = new MemoryStream();
+            using var buffer = new MemoryStream();
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(12));
             var chunk = new byte[8192];
-            int n;
-            while ((n = await req.Body.ReadAsync(chunk)) > 0)
+            try
             {
-                buffer.Write(chunk, 0, n);
-                if (buffer.Length > 2097152 * 4) return PanelReply.Error("统一库请求过大", 413);
+                int n;
+                while ((n = await req.Body.ReadAsync(chunk.AsMemory(), deadline.Token).AsTask().WaitAsync(deadline.Token)) > 0)
+                {
+                    if (buffer.Length + n > 2097152) return PanelReply.Error("统一库请求过大", 413);
+                    buffer.Write(chunk, 0, n);
+                }
             }
-            string payload = new UTF8Encoding(false).GetString(buffer.ToArray());
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+            {
+                return PanelReply.Error("统一库请求超时", 408);
+            }
+            string payload = new UTF8Encoding(false).GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
             if (payload.Length > 2097152 || Encoding.UTF8.GetByteCount(payload) > 2097152) return PanelReply.Error("统一库请求过大", 413);
             var (status, body) = await Task.Run(() => ChannelLibrary.Handle(Path.Combine(Store.Root, "translation-channels-v1.json"), payload));
             return PanelReply.Json(body, status);
