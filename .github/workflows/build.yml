@@ -626,8 +626,10 @@ jobs:
         run: |
           # GitHub 偶尔会返回 HTTP 500：等一会儿再试，最多 5 次；建了一半的发布先删掉再重来
           $tag = "build-${{ github.run_number }}"
+          $run = [int]$env:GITHUB_RUN_NUMBER
+          $displayVersion = if ($run -ge 600) { "v1.0.$($run - 600)" } else { "67.0.$run" }
           for ($i = 1; $i -le 5; $i++) {
-            gh release create $tag "out/BeyondCommander-Setup.exe#出海指挥舱安装包" "out/installer-sha256.txt#安装包 SHA-256" "out/build-provenance.txt#构建来源" "out/stage-manifest.txt#文件构成清单" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "出海指挥舱 C#版 安装包（第 ${{ github.run_number }} 次编译）" --notes-file dist/release-notes.md --latest
+            gh release create $tag "out/BeyondCommander-Setup.exe#出海指挥舱安装包" "out/installer-sha256.txt#安装包 SHA-256" "out/build-provenance.txt#构建来源" "out/stage-manifest.txt#文件构成清单" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "出海指挥舱 $displayVersion" --notes-file dist/release-notes.md --latest
             if ($LASTEXITCODE -eq 0) { exit 0 }
             Write-Host "release attempt $i failed, retrying"
             gh release delete $tag --repo "${{ github.repository }}" --yes --cleanup-tag 2>$null
@@ -665,9 +667,11 @@ jobs:
         run: |
           if (-not $env:GH_TOKEN) { Write-Host 'RELEASES_TOKEN not set; skipping the public download repo'; exit 0 }
           $tag = "build-${{ github.run_number }}"
-          $notes = "出海指挥舱 $tag`n`n下载 BeyondCommander-Setup.exe，双击安装。安装包 SHA-256 见 installer-sha256.txt。"
+          $run = [int]$env:GITHUB_RUN_NUMBER
+          $displayVersion = if ($run -ge 600) { "v1.0.$($run - 600)" } else { "67.0.$run" }
+          $notes = "出海指挥舱 $displayVersion`n`n下载 BeyondCommander-Setup.exe，双击安装。安装包 SHA-256 见 installer-sha256.txt。"
           for ($i = 1; $i -le 5; $i++) {
-            gh release create $tag "out/BeyondCommander-Setup.exe#出海指挥舱安装包" "out/installer-sha256.txt#安装包 SHA-256" --repo $env:DOWNLOAD_REPO --title "出海指挥舱 $tag" --notes $notes --latest
+            gh release create $tag "out/BeyondCommander-Setup.exe#出海指挥舱安装包" "out/installer-sha256.txt#安装包 SHA-256" --repo $env:DOWNLOAD_REPO --title "出海指挥舱 $displayVersion" --notes $notes --latest
             if ($LASTEXITCODE -eq 0) { exit 0 }
             Write-Host "download repo release attempt $i failed, retrying"
             gh release delete $tag --repo $env:DOWNLOAD_REPO --yes --cleanup-tag 2>$null

@@ -151,6 +151,8 @@ internal static partial class Core
     static string osRelease() { var v = Environment.OSVersion.Version; return v.Major + "." + v.Minor + "." + v.Build; }
     static string webviewVersion() { try { return mainWin?.Env?.BrowserVersionString ?? Microsoft.Web.WebView2.Core.CoreWebView2Environment.GetAvailableBrowserVersionString(); } catch { return ""; } }
 
+    static string DisplayReleaseVersion(int run) => run >= 600 ? $"v1.0.{run - 600}" : $"67.0.{run}";
+
     static object versionInfo()
     {
         string patch = ""; try { patch = J.Str(J.Get(JsonNode.Parse(File.ReadAllText(Path.Combine(PATCH_DIR, "manifest.json"), Encoding.UTF8)), "version")) ?? ""; } catch { }
@@ -159,8 +161,8 @@ internal static partial class Core
         string from = J.S(lu, "from"), to = J.S(lu, "to");
         return new
         {
-            // 给客户看的版本号和安装包一致（67.0.编译次数）；技术细节（build）在“复制”出来的那段里
-            build = BUILD, label = buildRun() != "" && Regex.Match(BUILD ?? "", "^commander-r(\\d+)") is { Success: true } vm ? vm.Groups[1].Value + ".0." + buildRun() : versionLabel(BUILD), patch, bridge = bridge != 0 ? "media." + bridge : "",
+            build = BUILD, label = int.TryParse(buildRun(), out var run) ? DisplayReleaseVersion(run) : versionLabel(BUILD),
+            patch, bridge = bridge != 0 ? "media." + bridge : "",
             lastUpdate = lu != null && J.Truthy(J.Get(lu, "at")) ? new { at = J.Clone(J.Get(lu, "at")), from, to, fromLabel = from != "" ? versionLabel(from) : "", toLabel = to != "" ? versionLabel(to) : "" } : null,
             electron = "C#/.NET " + Environment.Version, chromium = "WebView2 " + webviewVersion(), os = "Windows " + osRelease(),
         };
