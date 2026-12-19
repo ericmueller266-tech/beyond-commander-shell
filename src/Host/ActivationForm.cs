@@ -182,11 +182,19 @@ internal sealed class ActivationForm : Form
         return row;
     }
 
+    System.Windows.Forms.Timer flashTimer;
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) flashTimer?.Dispose();
+        base.Dispose(disposing);
+    }
+
     void Flash()
     {
         copyBtn.Text = "已复制 ✓"; copyBtn.Invalidate();
-        var t = new System.Windows.Forms.Timer { Interval = 1400 };
-        t.Tick += (_, _) => { t.Stop(); t.Dispose(); copyBtn.Text = "复制机器码"; copyBtn.Invalidate(); };
+        flashTimer?.Dispose();
+        var t = flashTimer = new System.Windows.Forms.Timer { Interval = 1400 };
+        t.Tick += (_, _) => { t.Dispose(); flashTimer = null; copyBtn.Text = "复制机器码"; copyBtn.Invalidate(); };
         t.Start();
     }
 

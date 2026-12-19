@@ -246,7 +246,7 @@ internal static partial class Core
 
         Js.Init();
         BeginStartup(args?.Contains("--light-start")==true);
-        try{initConfig();}
+        try { Maint.RecoverRestore(ROOT); initConfig(); }
         catch(Exception ex){
             Log.Write("configuration load",ex.GetType().Name);
             singleInstance?.ReleaseMutex();

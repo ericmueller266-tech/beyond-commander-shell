@@ -130,7 +130,12 @@ const AUTO_MERGE = `        currentChat = displayName;
             const phone=displayName.slice(3), all=loadAll();
             const olds=Object.keys(waAliases).filter(l=>waAliases[l]===phone&&isObj(all['wa:'+l])&&!crmSessionBusy('wa:'+l));
             let merged=0;
-            for (const l of olds) if (await crmMerge('wa:'+l, displayName)) merged++;
+            for (const l of olds) {
+                if (version!==refreshVersion) return;
+                if (crmSessionBusy(displayName)) break;
+                if (waAliases[l]!==phone || crmSessionBusy('wa:'+l)) continue;
+                if (await crmMerge('wa:'+l, displayName)) merged++;
+            }
             if (version!==refreshVersion) return;
             if (merged) btLog('客户资料','同一客户换了编号：自动合并旧记录 '+merged+' 份');
         }

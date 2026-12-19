@@ -222,8 +222,15 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
         bool limit=Regex.IsMatch(code,"rate_limit|too_many_requests|requests_per_minute|tokens_per_minute",RegexOptions.IgnoreCase);
         string reason=provider+" · 429 · "+(quota?"服务商提示额度不足，请检查计费账户":limit?"服务商限制请求频率":"上游限制请求，请检查服务商用量和网络出口");
         lock(blocked){
-            if(blocked.Count>=512)blocked.Remove(blocked.Keys.First());
-            blocked[bucket]=(Clock()+(long)retry*1000,reason);
+            long now = Clock(), until = now + (long)retry * 1000;
+            if (blocked.TryGetValue(bucket, out var prior))
+            {
+                if (prior.until > until) reason = prior.reason;
+                until = Math.Max(until, prior.until);
+            }
+            else if (blocked.Count >= 512) blocked.Remove(blocked.MinBy(x => x.Value.until).Key);
+            blocked[bucket] = (until, reason);
+            retry = Math.Ceiling((until - now) / 1000d);
         }
         return new Failure(quota||limit?reason+"（"+retry+" 秒后可重试）":"翻译服务返回 429，请检查密钥、模型或额度",retry);
     }

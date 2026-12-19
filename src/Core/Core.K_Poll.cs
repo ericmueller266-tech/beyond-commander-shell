@@ -449,11 +449,11 @@ internal static partial class Core
         toast(guardEverReady ? "浏览器拖动/缩放联动已停止，当前仍使用位置恢复。" : "浏览器拖动/缩放联动未启动，当前仍使用位置恢复。请发送日志排查。", "warn");
     }
 
-    static void guardSend(string line)
+    static bool guardSend(string line)
     {
         var q = guardQ;
-        if (q == null) return;
-        try { if (!q.IsAddingCompleted) q.TryAdd(line); } catch { }
+        try { return q != null && q.TryAdd(line); }
+        catch (InvalidOperationException) { return false; }
     }
 
     // 开始退出：先停钩子（守护进程继续守着窗口）
@@ -479,8 +479,7 @@ internal static partial class Core
         string snap = sb.ToString();
         guardSnap = snap;
         if (guardQ == null || (!force && snap == guardSent)) return;
-        guardSent = snap;
-        guardSend("SET " + snap);
+        if (guardSend("SET " + snap)) guardSent = snap;
     }
 
     // 正常退出的最后一步：告诉守护进程收工（还有没关掉的窗口就让它在指挥舱退出后恢复），等它收到
@@ -491,6 +490,11 @@ internal static partial class Core
         try
         {
             guardSync(true);
+            if (guardSent != guardSnap || q.Count >= q.BoundedCapacity - 1)
+            {
+                while (q.TryTake(out _)) { }
+                if (guardSend("SET " + guardSnap)) guardSent = guardSnap;
+            }
             guardSend(guardSnap == "" ? "BYE" : "EXIT");
             q.CompleteAdding();
             drained?.Wait(600);

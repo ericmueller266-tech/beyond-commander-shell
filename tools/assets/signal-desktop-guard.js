@@ -130,7 +130,7 @@
        const i=tr?1:0;
        const value=n.nodeType===3?n.data:el.tagName==='BR'?'\n':el.alt;
        whole[i]+=value;
-       if(range.intersectsNode(n))selected[i]+=value.slice(n===range.startContainer?range.startOffset:0,n===range.endContainer?range.endOffset:undefined);
+       if(range.intersectsNode(n))selected[i]+=value.slice(n.nodeType===3&&n===range.startContainer?range.startOffset:0,n.nodeType===3&&n===range.endContainer?range.endOffset:undefined);
      }
      const [original,translated]=selected.map(v=>v.trim());
      const complete=selected.every((v,i)=>!v.trim()||v.trim()===whole[i].trim());
@@ -212,7 +212,12 @@
    const heading=panel.querySelector('h1,h2,[role=heading],.module-Modal__title');
    return /EditNickname|ContactName|EditContact|NicknameAndNote|昵称|暱稱|编辑联系人|修改联系人|编辑姓名|编辑名称|edit (?:name|contact|nickname)|nickname/i.test([panel.className,panel.ariaLabel,heading?.textContent].join(' '));
  }
+ let gesture=null;
+ const resetGesture=()=>{gesture=null;};
+ window.addEventListener('blur',resetGesture);
+ for(const type of ['input','compositionstart','pointercancel'])window.addEventListener(type,resetGesture,true);
  function guard(e){
+   if(e.type==='keydown'||e.type==='pointerdown')resetGesture();
    if(closed||owned(e.target))return;
    const key=e.type.startsWith('key');
    if(key&&e.key!=='Enter'&&e.code!=='NumpadEnter'&&e.key!==' ')return;
@@ -245,18 +250,35 @@
        (sendButton&&button.closest('.CompositionArea')?.contains(input)))){
      approved.add(e);return;
    }
+   if(gesture?.denied&&button===gesture.button&&(e.type==='mousedown'||e.type==='click')){
+     if(e.type==='click')resetGesture();
+     block(e);return;
+   }
+   if(gesture&&e.isTrusted&&gesture.input===input&&input?.isConnected&&gesture.thread===gate.thread()&&
+      gesture.draft===input.textContent&&ready()&&!pending&&!unknown&&globalThis.__sdManual?.()&&
+      !e.isComposing&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&performance.now()<gesture.until){
+     const paired=gesture.key
+       ? e.key==='Enter'&&input.contains(e.target)&&(e.type==='keyup'||(e.type==='keypress'&&!gesture.pressed))
+       : button===gesture.button&&(e.type==='click'||(e.type==='mousedown'&&!gesture.pressed));
+     if(paired){
+       if(e.type==='keyup'||e.type==='click')resetGesture();else gesture.pressed=true;
+       approved.add(e);return;
+     }
+   }
    if(!ready()||chinese||pending||(unknown&&(key||sendButton||inComposer||e.type==='submit'))||(!input&&(sendButton||e.type==='submit'))){
      if(key&&e.key===' '&&inComposer&&!button)return;
      if(key&&(e.isComposing||e.keyCode===229)){e.stopImmediatePropagation();return;}
      if(key&&e.shiftKey&&!e.ctrlKey&&!e.metaKey&&input?.contains(e.target)&&e.key==='Enter'){e.stopImmediatePropagation();return;}
      const enter=e.type==='keydown'&&e.key==='Enter'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&input?.contains(e.target);
-     const click=e.type==='click'&&sendButton&&button.closest('.CompositionArea')?.contains(input);
+     const click=(e.type==='pointerdown'&&e.button===0||e.type==='click')&&sendButton&&button.closest('.CompositionArea')?.contains(input);
      if(ready()&&chinese&&!unknown&&!pending&&input&&e.isTrusted&&(enter||click)&&globalThis.__sdManual?.()){
        const draft=input.textContent,thread=gate.thread();
        if(thread&&han.test(draft)&&window.confirm('这条消息含有中文。确认直接发送原文？')&&
-          ready()&&input.isConnected&&input.textContent===draft&&gate.thread()===thread&&globalThis.__sdManual()){
+          ready()&&input.isConnected&&input.textContent===draft&&gate.thread()===thread&&globalThis.__sdManual()&&!globalThis.__sdPending?.()){
+         if(enter||e.type==='pointerdown')gesture={input,thread,draft,key:enter,button,until:performance.now()+1500};
          approved.add(e);return;
        }
+       if(e.type==='pointerdown')gesture={denied:true,button};
        block(e);return;
      }
      block(e);

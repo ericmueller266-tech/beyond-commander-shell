@@ -198,6 +198,7 @@ internal static partial class Core
         log("listen stop", why, Math.Round(listenSeconds, 1), "s heard", rec.HeardSound, rec.Error);
         if (!rec.HeardSound || listenSeconds < 0.5)
         {
+            listenRec = null; rec.Dispose();
             listenState = "error";
             listenError = rec.Error != "" && !rec.Interrupted ? rec.Error
                 : "没录到声音：先点「开始录制」，再在聊天里播放语音；电脑静音或音量为 0 时录不到。";

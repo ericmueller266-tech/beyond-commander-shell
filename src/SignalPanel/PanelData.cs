@@ -182,6 +182,7 @@ internal static class AccountDataDelete
         string ledger = Path.Combine(root, "deleted-accounts.json");
         foreach (string p in targets.Append(temporary).Append(ledger).Append(Path.Combine(transcription, "worker.lock")).Append(Path.Combine(transcription, "worker-gate.lock"))) Ancestors(p);
         foreach (string p in targets.Append(temporary)) NoLinks(p, true);
+        using var ledgerLock = PanelStore.AcquireLedgerLock(root);
         JsonNode retiredNode = new JsonArray();
         if (File.Exists(ledger)) retiredNode = PanelPaths.ReadJson(ledger);
         if (retiredNode is not JsonArray retired) throw new PanelStoreException("已删除账号记录无效");

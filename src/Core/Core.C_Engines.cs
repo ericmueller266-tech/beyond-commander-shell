@@ -180,7 +180,7 @@ internal static partial class Core
 
     static AdsOpts Q(params (string k, object v)[] q) { var o = new AdsOpts(); foreach (var (k, v) in q) o.query[k] = v; return o; }
 
-    static string loopbackBase(string value)
+    internal static string loopbackBase(string value)
     {
         try
         {

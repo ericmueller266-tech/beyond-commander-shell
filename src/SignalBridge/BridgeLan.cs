@@ -19,7 +19,7 @@ internal sealed record LanNet(string Name, string Address, string Netmask);
 
 internal sealed record LanRequest(IPAddress Peer, string Method, string RawUrl, Func<string, string> Header, Stream Body);
 
-internal sealed class BridgeLan : IDisposable
+internal sealed partial class BridgeLan : IDisposable
 {
     const long SessionMs = 8L * 60 * 60 * 1000;
     const string LoginHtml = """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>局域网 Signal 登录</title><style>body{font:16px/1.6 "Segoe UI","Microsoft YaHei",sans-serif;background:#f5f7fb;color:#172338;margin:0}main{max-width:390px;margin:12vh auto;padding:28px;background:white;border-radius:16px}label{display:block;margin:14px 0}input,button{box-sizing:border-box;font:inherit;width:100%;padding:11px;border:1px solid #d9e2ef;border-radius:8px}button{background:#3568d4;color:white;cursor:pointer}p{color:#617087}#error{color:#b63c45}</style><main><h1>局域网 Signal</h1><p>输入账号主人提供的共享登录名和密码。登录后可查看及收发此账号的消息。</p><form><label>共享登录名<input name="username" autocomplete="username" maxlength="64" required></label><label>共享密码<input name="password" type="password" autocomplete="current-password" maxlength="256" required></label><button type="button" id="showPassword" aria-pressed="false" style="background:white;color:#3568d4;margin-bottom:12px">显示密码</button><button type="submit">登录聊天</button><p id="error" role="alert"></p></form></main><script>document.querySelector('#showPassword').onclick=()=>{const p=document.querySelector('input[name=password]'),b=document.querySelector('#showPassword'),show=p.type==='password';p.type=show?'text':'password';b.textContent=show?'隐藏密码':'显示密码';b.setAttribute('aria-pressed',String(show));};document.querySelector('form').onsubmit=async e=>{e.preventDefault();const form=e.target,button=form.querySelector('button[type=submit]');button.disabled=true;document.querySelector('#error').textContent='';try{const r=await fetch('/lan/login',{method:'POST',headers:{'Content-Type':'application/json','X-Signal-LAN':'1'},body:JSON.stringify({username:form.username.value,password:form.password.value})});const v=await r.json();if(!r.ok)throw Error(v.error||'登录失败');location.replace('/');}catch(e){document.querySelector('#error').textContent=e.message;}finally{button.disabled=false;}};</script></html>""";
@@ -53,14 +53,27 @@ internal sealed class BridgeLan : IDisposable
     readonly HashSet<TcpClient> sockets = new();
     readonly System.Threading.Timer pruneTimer;
 
-    JsonObject config = new() { ["enabled"] = false };
+    volatile JsonObject config = new() { ["enabled"] = false };
     string fingerprint = "";
     string lastError = "";
-    int activeHashes, loginCount, updating, disposed;
+    int activeHashes, loginCount, disposed;
+    readonly SemaphoreSlim lifecycle = new(1, 1);
+    long generation;
+
+    sealed class CertificateLease(X509Certificate2 certificate)
+    {
+        int references = 1;
+        public X509Certificate2 Value => certificate;
+        public void Retain() => Interlocked.Increment(ref references);
+        public void Release()
+        {
+            if (Interlocked.Decrement(ref references) == 0) certificate.Dispose();
+        }
+    }
     long loginWindow;
 
     TcpListener listener;
-    X509Certificate2 activeCert;
+    CertificateLease activeCert;
     CancellationTokenSource listenCts;
 
     public BridgeLan(string root, string work, int account, int port,
@@ -248,13 +261,20 @@ internal sealed class BridgeLan : IDisposable
 
     public async Task InitializeAsync()
     {
-        if (!File.Exists(file)) return;
+        await lifecycle.WaitAsync();
         try
         {
+            long version;
+            lock (sync) version = generation;
+            if (version != 0 || disposed != 0 || !File.Exists(file)) return;
             if (JsonNode.Parse(await File.ReadAllTextAsync(file, Encoding.UTF8)) is JsonObject cfg)
             {
-                config = cfg;
-                if (JsCompat.Truthy(config["enabled"])) await ListenAsync();
+                lock (sync)
+                {
+                    if (version != generation || disposed != 0) return;
+                    config = cfg;
+                }
+                if (JsCompat.Truthy(config["enabled"])) await ListenAsync(version);
             }
         }
         catch (Exception ex)
@@ -262,6 +282,7 @@ internal sealed class BridgeLan : IDisposable
             lastError = "共享未启动：" + ex.Message;
             CloseListener();
         }
+        finally { lifecycle.Release(); }
     }
 
     public JsonObject View()
@@ -372,10 +393,10 @@ internal sealed class BridgeLan : IDisposable
 
     public async Task<JsonObject> ConfigureAsync(JsonObject data, CancellationToken ct)
     {
-        if (Interlocked.CompareExchange(ref updating, 1, 0) != 0)
-            throw new BridgeOperationException("正在保存共享设置，请稍候");
+        await lifecycle.WaitAsync(ct);
         try
         {
+            ObjectDisposedException.ThrowIf(disposed != 0, this);
             if (data?["enabled"] is not JsonValue ev || !ev.TryGetValue<bool>(out bool enabled))
                 throw new BridgeOperationException("共享开关无效");
             JsonObject next;
@@ -407,15 +428,15 @@ internal sealed class BridgeLan : IDisposable
 
             config = next;
             Volatile.Write(ref lastError, "");
-            CloseListener();
+            long version = ResetListener();
             if (enabled)
             {
-                try { await ListenAsync(); }
+                try { await ListenAsync(version); }
                 catch (Exception ex) { Volatile.Write(ref lastError, "共享入口未启动：" + ex.Message); }
             }
             return View();
         }
-        finally { Volatile.Write(ref updating, 0); }
+        finally { lifecycle.Release(); }
     }
 
     public async Task<JsonObject> FirewallAsync(CancellationToken ct)
@@ -428,31 +449,48 @@ internal sealed class BridgeLan : IDisposable
 
     // ---- HTTPS Listener ----
 
-    internal async Task ListenAsync()
+    async Task ListenAsync(long version)
     {
-        lock (sync) { if (listener != null) return; }
         var (cert, fp) = await LoadTlsAsync();
-        var tcp = new TcpListener(IPAddress.Any, port);
-        tcp.Start(64);
-        var cts = new CancellationTokenSource();
-        lock (sync)
+        var lease = new CertificateLease(cert);
+        TcpListener tcp = null;
+        CancellationTokenSource cts = null;
+        bool installed = false;
+        try
         {
-            listener = tcp;
-            activeCert = cert;
-            listenCts = cts;
-            Volatile.Write(ref fingerprint, fp);
+            lock (sync)
+            {
+                if (generation != version || disposed != 0 || listener != null || !JsCompat.Truthy(config["enabled"])) return;
+                tcp = new TcpListener(IPAddress.Any, port);
+                tcp.Start(64);
+                cts = new CancellationTokenSource();
+                var stop = cts.Token;
+                _ = Task.Run(() => AcceptLoopAsync(tcp, lease, stop));
+                listener = tcp;
+                activeCert = lease;
+                listenCts = cts;
+                Volatile.Write(ref fingerprint, fp);
+                installed = true;
+            }
         }
-        _ = Task.Run(() => AcceptLoopAsync(tcp, cert, cts.Token));
+        finally
+        {
+            if (!installed) { tcp?.Stop(); cts?.Dispose(); lease.Release(); }
+        }
     }
 
-    public void CloseListener()
+    public void CloseListener() => ResetListener();
+
+    long ResetListener()
     {
+        long version;
         TcpListener oldListener;
-        X509Certificate2 oldCert;
+        CertificateLease oldCert;
         CancellationTokenSource oldCts;
         TcpClient[] open;
         lock (sync)
         {
+            version = ++generation;
             oldListener = listener; listener = null;
             oldCert = activeCert; activeCert = null;
             oldCts = listenCts; listenCts = null;
@@ -463,8 +501,9 @@ internal sealed class BridgeLan : IDisposable
         try { oldCts?.Cancel(); } catch { }
         try { oldListener?.Stop(); } catch { }
         foreach (var c in open) { try { c.Dispose(); } catch { } }
-        try { oldCert?.Dispose(); } catch { }
-        try { oldCts?.Dispose(); } catch { }
+        oldCert?.Release();
+        oldCts?.Dispose();
+        return version;
     }
 
     public void Dispose()
@@ -504,7 +543,7 @@ internal sealed class BridgeLan : IDisposable
                 if (!ReferenceEquals(c, except)) try { c.Dispose(); } catch { }
     }
 
-    async Task AcceptLoopAsync(TcpListener tcp, X509Certificate2 cert, CancellationToken stop)
+    async Task AcceptLoopAsync(TcpListener tcp, CertificateLease cert, CancellationToken stop)
     {
         while (!stop.IsCancellationRequested)
         {
@@ -514,7 +553,7 @@ internal sealed class BridgeLan : IDisposable
             bool accept;
             lock (sync)
             {
-                accept = sockets.Count < 64;
+                accept = listener == tcp && sockets.Count < 64;
                 if (accept) sockets.Add(client);
             }
             if (!accept) { try { client.Dispose(); } catch { } continue; }
@@ -522,7 +561,7 @@ internal sealed class BridgeLan : IDisposable
         }
     }
 
-    async Task ServeClientAsync(TcpClient client, X509Certificate2 cert, CancellationToken stop)
+    async Task ServeClientAsync(TcpClient client, CertificateLease cert, CancellationToken stop)
     {
         try
         {
@@ -531,12 +570,21 @@ internal sealed class BridgeLan : IDisposable
             using (var hsTimeout = CancellationTokenSource.CreateLinkedTokenSource(stop))
             {
                 hsTimeout.CancelAfter(TimeSpan.FromSeconds(15));
-                await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+                lock (sync)
                 {
-                    ServerCertificate = cert,
-                    ClientCertificateRequired = false,
-                    EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
-                }, hsTimeout.Token);
+                    if (activeCert != cert || stop.IsCancellationRequested) return;
+                    cert.Retain();
+                }
+                try
+                {
+                    await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+                    {
+                        ServerCertificate = cert.Value,
+                        ClientCertificateRequired = false,
+                        EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13
+                    }, hsTimeout.Token);
+                }
+                finally { cert.Release(); }
             }
 
             using var reqTimeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -670,6 +718,19 @@ internal sealed class BridgeLan : IDisposable
         return (null,"请求无法处理");
     }
 
+    void RecordFailure(string ip, long t)
+    {
+        lock (sync)
+        {
+            if (!failures.TryGetValue(ip, out var f))
+            {
+                if (failures.Count >= 256) failures.Remove(failures.MinBy(x => x.Value.Until).Key);
+                failures[ip] = f = new FailureEntry(0, t + 15L * 60000);
+            }
+            f.Count++;
+        }
+    }
+
     async Task HandleRequestAsync(TcpClient client, IPAddress peer, string method, string rawUrl,
         Dictionary<string, string> headers, MemoryStream body, Stream output, CancellationTokenSource reqTimeout, CancellationToken ct)
     {
@@ -722,7 +783,7 @@ internal sealed class BridgeLan : IDisposable
             lock (sync)
             {
                 if (t - loginWindow >= 60000) { loginWindow = t; loginCount = 0; }
-                throttled = activeHashes >= 2 || loginCount >= 20 || (failures.TryGetValue(ip, out var f) && f.Count >= 5) || failures.Count >= 256;
+                throttled = activeHashes >= 2 || loginCount >= 20 || (failures.TryGetValue(ip, out var f) && f.Count >= 5);
                 if (!throttled) { loginCount++; activeHashes++; }
             }
             if (throttled)
@@ -747,11 +808,7 @@ internal sealed class BridgeLan : IDisposable
                 }
                 if (!matches || data?["username"]?.ToString() != cfg["username"]?.ToString())
                 {
-                    lock (sync)
-                    {
-                        if (!failures.TryGetValue(ip, out var f)) f = failures[ip] = new FailureEntry(0, t + 15L * 60000);
-                        f.Count++;
-                    }
+                    RecordFailure(ip, t);
                     await WriteJsonAsync(output, 401, new JsonObject { ["error"] = "登录名或密码错误" }, null, ct);
                     return;
                 }

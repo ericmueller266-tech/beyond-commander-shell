@@ -339,6 +339,8 @@ internal static partial class Core
     static int Main(string[] args)
     {
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
+        Task.Run(CheckFinalHardening).GetAwaiter().GetResult();
+        if (args.Contains("--hardening")) return 0;
         if(args.Contains("--icon-only")){using var win=new MainForm(960,640,false);_ = win.Handle;CheckLiveIcon(win);return 0;}
         DesktopShortcut.CheckMigration();
         CheckHotPaths();

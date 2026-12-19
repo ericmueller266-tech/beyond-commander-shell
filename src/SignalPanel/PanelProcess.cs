@@ -508,8 +508,13 @@ internal static class BridgePackage
             if (file == null) return "";
             string[] lines;
             using (var s = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-            using (var r = new StreamReader(s, Encoding.UTF8))
-                lines = r.ReadToEnd().Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+            {
+                const int cap = 256 * 1024;
+                s.Position = Math.Max(0, s.Length - cap);
+                var tail = new byte[cap];
+                int count = s.ReadAtLeast(tail, cap, throwOnEndOfStream: false);
+                lines = Encoding.UTF8.GetString(tail, 0, count).Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+            }
             string text = string.Join(Environment.NewLine, lines.Skip(Math.Max(0, lines.Length - 80))) + Environment.NewLine;
             return Regex.IsMatch(text, "Database startup error|decrypt|无法打开", RegexOptions.IgnoreCase) ? text : "";
         }

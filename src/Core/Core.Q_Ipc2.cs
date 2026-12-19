@@ -135,7 +135,13 @@ internal static partial class Core
         h("setBitConfig", a => SetBitConfig(a[0]));
         async Task<object> SetBitConfig(JsonNode opts)
         {
-            if (J.IsStr(J.Get(opts, "url"))) config.bitUrl = normalizeBitUrl(J.Str(J.Get(opts, "url")));
+            if (J.IsStr(J.Get(opts, "url")))
+            {
+                string raw = J.Str(J.Get(opts, "url")).Trim();
+                string url = normalizeBitUrl(raw);
+                if (raw != "" && url == "") return new { ok = false, error = "比特浏览器本地接口只能填写本机地址或端口。" };
+                config.bitUrl = url;
+            }
             if (J.IsStr(J.Get(opts, "key"))) config.bitKey = J.Str(J.Get(opts, "key")).Trim();
             saveConfig();
             engines.bit = await bit.find(); await loadBitList(); push();

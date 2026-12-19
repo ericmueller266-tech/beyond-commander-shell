@@ -41,6 +41,23 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
  try{
+ const manual=await b.newPage();
+ await manual.setContent('<div id="ct-ui"><div id="bt-rail"></div></div><div data-id="A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div class="ql-editor" contenteditable="true">中文</div><button>Send</button></div>');
+ await manual.addScriptTag({path:path.resolve('tools/assets/signal-desktop-guard.js')});
+ await manual.evaluate(()=>{
+   window.__sdBoot=true;window.__sdManual=()=>true;window.__sdGate.beat();
+   window.confirmed=0;window.accept=true;window.confirm=()=>{confirmed++;return accept;};
+   window.seen=[];
+   for(const type of ['keydown','keypress','keyup','pointerdown','mousedown','click'])
+     window.addEventListener(type,e=>{if(__sdGate.approved(e)){seen.push(e.type);if(e.type==='keypress')e.preventDefault();}},true);
+ });
+ await manual.locator('.ql-editor').press('Enter');
+ await manual.locator('button').click();
+ assert.deepEqual(await manual.evaluate(()=>seen),['keydown','keypress','keyup','pointerdown','mousedown','click']);
+ await manual.evaluate(()=>{accept=false;seen=[];});
+ await manual.locator('button').click();
+ assert.deepEqual(await manual.evaluate(()=>[confirmed,seen]),[3,[]]);
+ await manual.close();
  const page=await b.newPage();page.setDefaultTimeout(6500);
  page.on('pageerror',e=>console.log('page error',e.message));
  const log=[],s=await page.context().newCDPSession(page);

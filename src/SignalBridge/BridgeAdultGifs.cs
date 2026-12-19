@@ -949,9 +949,7 @@ internal sealed class BridgeAdultGifs
         {
             var arr = new JsonArray();
             foreach (var item in recentList) arr.Add(item.DeepClone());
-            string tmp = recentFile + "." + Environment.ProcessId + "." + Guid.NewGuid().ToString("N")[..6] + ".tmp";
-            File.WriteAllText(tmp, arr.ToJsonString(), Encoding.UTF8);
-            File.Move(tmp, recentFile, true);
+            DurableFile.WriteText(recentFile, arr.ToJsonString());
         }
         catch { }
     }

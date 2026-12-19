@@ -11,7 +11,7 @@ function draftFailure(provider,e,clean) {
     const text=String(e?.message||'');
     const prefix='翻译失败，原文保留：';
     if(e?.code==='translation-rate-limit'||/\b429\b/.test(text)){
-        const seconds=Number(e.retryAfter)||Number(/(?:剩余 |（)(\d+) 秒/.exec(text)?.[1]);
+        const seconds=Number(e.retryAfter)||Number(/(?:剩余 |（|，)(\d+) 秒/.exec(text)?.[1]);
         return prefix+(text.includes('暂停请求')?'本次未发送，仍在等待重试。':'')+limitMessage(provider,text,seconds);
     }
     return clean(prefix+text);
@@ -36,7 +36,8 @@ function requestLimits(){
                 /[a-z]/i.test(value)?(Date.parse(value)-now)/1000:NaN;
             const ms=Number.isFinite(seconds)?Math.max(1,Math.min(86400,seconds))*1000:30000;
             if(!held.has(route)&&held.size>=64)held.delete(held.keys().next().value);
-            held.set(route,{until:now+ms,kind:/insufficient_quota|billing|credit|balance/.test(detail)?'billing':/rate_limit|too_many_requests|requests_per_minute|tokens_per_minute/.test(detail)?'rate_limit':''});
+            const prev=held.get(route), until=Math.max(prev?.until??0,now+ms);
+            held.set(route,{until,kind:prev?.until>now+ms?prev.kind:/insufficient_quota|billing|credit|balance/.test(detail)?'billing':/rate_limit|too_many_requests|requests_per_minute|tokens_per_minute/.test(detail)?'rate_limit':''});
         }
         return held.get(route);
     }

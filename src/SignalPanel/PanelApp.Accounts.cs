@@ -15,32 +15,42 @@ internal sealed partial class PanelApp
 
     public string NewAccount(JsonNode workspace = null, bool desktopOnly = false, string existingDir = "")
     {
-        var items = Store.GetAccounts();
-        var retired = Store.ReadList(Path.Combine(Store.Root, "deleted-accounts.json"));
-        var names = new HashSet<string>(retired.Concat(items).Select(a => S(a?["name"])), StringComparer.OrdinalIgnoreCase);
-        int n = 2;
-        while (names.Contains("Account" + n) || Path.Exists(Path.Combine(Store.DataRoot, "Account" + n))) n++;
-        var used = new HashSet<int> { 7790, 7700, 9222 };
-        foreach (var a in retired.Concat(items)) { used.Add(PsInt(a?["webPort"])); used.Add(PsInt(a?["cdpPort"])); }
-        used.UnionWith(PanelNet.ListeningPorts());
-        int web = 7701;
-        while (web <= AccountRunner.MaxWebPort && used.Contains(web)) web++;
-        used.Add(web);
-        int cdp = 9223;
-        while (cdp <= 65535 && (used.Contains(cdp) || Path.Exists(Path.Combine(Store.Root, "lan-data", cdp.ToString())))) cdp++;
-        if (web > AccountRunner.MaxWebPort || cdp > 65535) throw new PanelStoreException("没有可用端口");
-        string name = "Account" + n;
-        string dir = Path.Combine(Store.DataRoot, name);
-        if (existingDir != "") dir = existingDir; else Directory.CreateDirectory(dir);
-        var created = new JsonObject
+        string name = null;
+        Store.MutateAccounts(items =>
         {
-            ["name"] = name, ["dataDir"] = dir, ["cdpPort"] = cdp, ["webPort"] = web,
-            ["showWindow"] = false, ["note"] = "", ["autoStart"] = !desktopOnly,
-        };
-        if (workspace != null) created["btWorkspace"] = workspace.DeepClone();
-        if (existingDir != "") { created["autoStart"] = false; created["imported"] = true; }
-        items.Add(created);
-        Store.SaveAccounts(items);
+            if (workspace is JsonObject ws && BTBound(ws, items) is JsonObject bound)
+            {
+                name = S(bound["name"]);
+                return;
+            }
+            if (existingDir != "" && items.Any(a => string.Equals(S(a?["dataDir"]), existingDir, StringComparison.OrdinalIgnoreCase)))
+                throw new PanelStoreException("该账号已在列表中。");
+            using var ledgerLock = PanelStore.AcquireLedgerLock(Store.Root);
+            var retired = Store.ReadList(Path.Combine(Store.Root, "deleted-accounts.json"));
+            var names = new HashSet<string>(retired.Concat(items).Select(a => S(a?["name"])), StringComparer.OrdinalIgnoreCase);
+            int n = 2;
+            while (names.Contains("Account" + n) || Path.Exists(Path.Combine(Store.DataRoot, "Account" + n))) n++;
+            var used = new HashSet<int> { 7790, 7700, 9222 };
+            foreach (var a in retired.Concat(items)) { used.Add(PsInt(a?["webPort"])); used.Add(PsInt(a?["cdpPort"])); }
+            used.UnionWith(PanelNet.ListeningPorts());
+            int web = 7701;
+            while (web <= AccountRunner.MaxWebPort && used.Contains(web)) web++;
+            used.Add(web);
+            int cdp = 9223;
+            while (cdp <= 65535 && (used.Contains(cdp) || Path.Exists(Path.Combine(Store.Root, "lan-data", cdp.ToString())))) cdp++;
+            if (web > AccountRunner.MaxWebPort || cdp > 65535) throw new PanelStoreException("没有可用端口");
+            name = "Account" + n;
+            string dir = Path.Combine(Store.DataRoot, name);
+            if (existingDir != "") dir = existingDir; else Directory.CreateDirectory(dir);
+            var created = new JsonObject
+            {
+                ["name"] = name, ["dataDir"] = dir, ["cdpPort"] = cdp, ["webPort"] = web,
+                ["showWindow"] = false, ["note"] = "", ["autoStart"] = !desktopOnly,
+            };
+            if (workspace != null) created["btWorkspace"] = workspace.DeepClone();
+            if (existingDir != "") { created["autoStart"] = false; created["imported"] = true; }
+            items.Add(created);
+        });
         Volatile.Write(ref desktopView, null);
         return name;
     }
@@ -78,42 +88,44 @@ internal sealed partial class PanelApp
     public void RemoveAccount(string name, string confirmName, bool detachOnly=false)
     {
         if (name != confirmName || !Regex.IsMatch(name ?? "", "^Account[0-9]+$", RegexOptions.IgnoreCase)) throw new PanelStoreException("请准确输入账号名称确认删除");
-        var accounts = Store.GetAccounts();
-        var matches = accounts.OfType<JsonObject>().Where(a => S(a["name"]) == name).ToList();
-        if (matches.Count != 1) throw new PanelStoreException("账号不存在或配置重复，已拒绝删除");
-        var account = matches[0];
-        string dataDir = S(account["dataDir"]);
-        JsonArray Without() => new(accounts.Where(a => S(a?["name"]) != name).Select(a => a?.DeepClone()).ToArray());
-
-        // 导入的账号：资料是客户原来的文件夹，只移出列表，绝不删除
-        if (account["imported"] is JsonValue iv && iv.TryGetValue(out bool imported) && imported)
+        Store.MutateAccounts(accounts =>
         {
-            Runner.StopOne(name,stopSignal:false);
-            string ledger = Path.Combine(Store.Root, "deleted-accounts.json");
-            var retired = Store.ReadList(ledger);
-            if (!retired.Any(r => string.Equals(S(r?["name"]), name, StringComparison.OrdinalIgnoreCase)))
+            var matches = accounts.OfType<JsonObject>().Where(a => S(a["name"]) == name).ToList();
+            if (matches.Count != 1) throw new PanelStoreException("账号不存在或配置重复，已拒绝删除");
+            var account = matches[0];
+            string dataDir = S(account["dataDir"]);
+
+            // 导入的账号：资料是客户原来的文件夹，只移出列表，绝不删除
+            if (account["imported"] is JsonValue iv && iv.TryGetValue(out bool imported) && imported)
             {
-                retired.Add(new JsonObject { ["name"] = name, ["webPort"] = account["webPort"]?.DeepClone(), ["cdpPort"] = account["cdpPort"]?.DeepClone() });
-                PanelStore.WriteJsonList(ledger, retired);
+                Runner.StopOne(name,stopSignal:false, knownAccount:account);
+                using var ledgerLock = PanelStore.AcquireLedgerLock(Store.Root);
+                string ledger = Path.Combine(Store.Root, "deleted-accounts.json");
+                var retired = Store.ReadList(ledger);
+                if (!retired.Any(r => string.Equals(S(r?["name"]), name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    retired.Add(new JsonObject { ["name"] = name, ["webPort"] = account["webPort"]?.DeepClone(), ["cdpPort"] = account["cdpPort"]?.DeepClone() });
+                    PanelStore.WriteJsonList(ledger, retired);
+                }
+                accounts.Remove(account);
+                Store.Log("已从列表移除导入的账号 " + name + "（资料文件夹保留：" + dataDir + "）");
+                return;
             }
-            Store.SaveAccounts(Without());
-            Store.Log("已从列表移除导入的账号 " + name + "（资料文件夹保留：" + dataDir + "）");
-            return;
-        }
-        if(detachOnly)throw new PanelStoreException("账号类型已变更，请刷新列表。");
-        string expected = Path.GetFullPath(Path.Combine(Store.DataRoot, name));
-        if (!string.Equals(Path.GetFullPath(dataDir), expected, StringComparison.OrdinalIgnoreCase)) throw new PanelStoreException("账号目录异常，已拒绝删除");
-        Runner.StopOne(name);
-        // 进程没停干净就不删资料
-        if (Runner.SignalRunningOn(dataDir)) throw new PanelStoreException("账号进程尚未退出，请稍后重试删除");
-        var server = Path.Combine(Store.Work, @"src\server.js");
-        if (AccountRunner.BridgeImages.SelectMany(SignalProcessMatch.List).Any(r => AccountRunner.IsOwnTaggedBridge(Path.GetFileName(r.Exe), r.CommandLine, name, server, Store.Work)))
-            throw new PanelStoreException("Signal 网页端还没退出，请过几秒再删除");
-        // 原来调 node.exe 跑 account-delete.mjs，现在直接在面板里删（同样的检查、同一把转写锁）
-        try { AccountDataDelete.Run(Store.Root, Store.DataRoot, name, confirmName); }
-        catch (Exception e) when (e is PanelStoreException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        { throw new PanelStoreException("清理未完成，账号条目已保留，可重试：" + e.Message); }
-        Store.SaveAccounts(Without());
+            if(detachOnly)throw new PanelStoreException("账号类型已变更，请刷新列表。");
+            string expected = Path.GetFullPath(Path.Combine(Store.DataRoot, name));
+            if (!string.Equals(Path.GetFullPath(dataDir), expected, StringComparison.OrdinalIgnoreCase)) throw new PanelStoreException("账号目录异常，已拒绝删除");
+            Runner.StopOne(name, knownAccount:account);
+            // 进程没停干净就不删资料
+            if (Runner.SignalRunningOn(dataDir)) throw new PanelStoreException("账号进程尚未退出，请稍后重试删除");
+            var server = Path.Combine(Store.Work, @"src\server.js");
+            if (AccountRunner.BridgeImages.SelectMany(SignalProcessMatch.List).Any(r => AccountRunner.IsOwnTaggedBridge(Path.GetFileName(r.Exe), r.CommandLine, name, server, Store.Work)))
+                throw new PanelStoreException("Signal 网页端还没退出，请过几秒再删除");
+            // 原来调 node.exe 跑 account-delete.mjs，现在直接在面板里删（同样的检查、同一把转写锁）
+            try { AccountDataDelete.Run(Store.Root, Store.DataRoot, name, confirmName); }
+            catch (Exception e) when (e is PanelStoreException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            { throw new PanelStoreException("清理未完成，账号条目已保留，可重试：" + e.Message); }
+            accounts.Remove(account);
+        });
     }
 
     // ---------------- 导入其他方式多开的 Signal ----------------

@@ -99,16 +99,18 @@ internal sealed partial class PanelApp
                 if (account != null && S(account["name"]) != S(body["name"])) throw new PanelStoreException("这个窗口已经绑定了账号，原来的绑定没有改动。");
                 if (account == null)
                 {
-                    var items = Store.GetAccounts();
-                    var target = items.OfType<JsonObject>().Where(a => S(a["name"]) == S(body["name"])).ToList();
-                    if (target.Count != 1 || PsBool(target[0]["btWorkspace"])) throw new PanelStoreException("账号不存在，或者已经绑定到别的窗口。");
-                    account = target[0];
-                    var legacy = body["legacy"];
-                    if (PsBool(legacy) && (S(legacy["name"]) != S(account["name"]) || S(legacy["url"]).TrimEnd('/') != "http://127.0.0.1:" + S(account["webPort"]) || S(legacy["dataDir"]) != S(account["dataDir"])))
-                        throw new PanelStoreException("旧账号记录与当前配置不同，未自动迁移。请手动核对后选择。");
-                    account["btWorkspace"] = workspace.DeepClone();
-                    if (!account.ContainsKey("autoStart")) account["autoStart"] = true;
-                    Store.SaveAccounts(items);
+                    Store.MutateAccounts(items =>
+                    {
+                        if (BTBound(workspace, items) != null) throw new PanelStoreException("窗口绑定已经改变，请刷新列表。");
+                        var target = items.OfType<JsonObject>().Where(a => S(a["name"]) == S(body["name"])).ToList();
+                        if (target.Count != 1 || PsBool(target[0]["btWorkspace"])) throw new PanelStoreException("账号不存在，或者已经绑定到别的窗口。");
+                        account = target[0];
+                        var legacy = body["legacy"];
+                        if (PsBool(legacy) && (S(legacy["name"]) != S(account["name"]) || S(legacy["url"]).TrimEnd('/') != "http://127.0.0.1:" + S(account["webPort"]) || S(legacy["dataDir"]) != S(account["dataDir"])))
+                            throw new PanelStoreException("旧账号记录与当前配置不同，未自动迁移。请手动核对后选择。");
+                        account["btWorkspace"] = workspace.DeepClone();
+                        if (!account.ContainsKey("autoStart")) account["autoStart"] = true;
+                    });
                 }
                 break;
             case "start":
@@ -127,9 +129,12 @@ internal sealed partial class PanelApp
                 break;
             case "settings":
                 if (account == null || body["autoStart"] is not JsonValue av || !av.TryGetValue(out bool auto)) throw new PanelStoreException("账号设置无效。");
-                var all = Store.GetAccounts();
-                foreach (var item in all.OfType<JsonObject>()) if (S(item["name"]) == S(account["name"])) item["autoStart"] = auto;
-                Store.SaveAccounts(all);
+                Store.MutateAccounts(all =>
+                {
+                    var bound = BTBound(workspace, all);
+                    if (bound == null || S(bound["name"]) != S(account["name"])) throw new PanelStoreException("窗口绑定已经改变，请刷新列表。");
+                    bound["autoStart"] = auto;
+                });
                 break;
             default: throw new PanelStoreException("不支持的请求。");
         }

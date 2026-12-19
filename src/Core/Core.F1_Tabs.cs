@@ -83,6 +83,7 @@ internal static partial class Core
 
     static JsonObject snapshot()
     {
+        if (appLock?.Locked == true) return LockedSnapshot();
         var open = new Dictionary<string, Tab>(); var starting = new HashSet<string>(pending.Select(p => p.key ?? ""));
         foreach (var t in tabs) if (!open.ContainsKey(t.key ?? "")) open[t.key ?? ""] = t;
         var added = new HashSet<string>(config.adsWorkspaces.Select(a => a.userId));

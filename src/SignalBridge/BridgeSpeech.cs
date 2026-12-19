@@ -67,6 +67,8 @@ internal sealed partial class BridgeSpeech : IDisposable
     internal sealed class Lease : IDisposable
     {
         readonly string file, token = Guid.NewGuid().ToString();
+        static readonly System.Collections.Concurrent.ConcurrentDictionary<string,string> released =
+            new(StringComparer.OrdinalIgnoreCase);
         static bool Alive(JsonNode value)
         {
             if (value == null) return false;
@@ -90,9 +92,11 @@ internal sealed partial class BridgeSpeech : IDisposable
                     JsonNode old;
                     try { old = JsonNode.Parse(File.ReadAllText(file)); }
                     catch (Exception e) when (e is IOException or JsonException) { throw new Fault("转写任务正在启动，或上次任务意外中断。请稍后重试；持续出现时请反馈"); }
-                    if (old?["pid"] == null || Alive(old["pid"]) || Alive(old["childPid"]))
+                    bool ours = released.TryGetValue(file, out string prior) && prior == old?["token"]?.ToString()
+                        && old?["pid"]?.GetValue<int>() == Environment.ProcessId;
+                    if (old?["pid"] == null || (!ours && Alive(old["pid"])) || Alive(old["childPid"]))
                         throw new Fault("另一个账号正在下载组件或转写，请等待完成后再试");
-                    try { File.Delete(file); }
+                    try { DurableFile.RetryIo(() => File.Delete(file)); released.TryRemove(file, out _); }
                     catch (IOException) { throw new Fault("转写状态正在变化，请重试"); }
                 }
                 Child(null);
@@ -110,7 +114,24 @@ internal sealed partial class BridgeSpeech : IDisposable
         }
         public void Dispose()
         {
-            try { if ((string)JsonNode.Parse(File.ReadAllText(file))?["token"] == token) File.Delete(file); } catch { }
+            try
+            {
+                DurableFile.RetryIo(() =>
+                {
+                    using var gate = new FileStream(Path.Combine(Path.GetDirectoryName(file), "worker-gate.lock"),
+                        FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+                    if (JsonNode.Parse(File.ReadAllText(file))?["token"]?.ToString() != token) return;
+                    File.Delete(file);
+                });
+            }
+            catch (FileNotFoundException) { }
+            catch (Exception ex)
+            {
+                released[file] = token;
+                System.Diagnostics.Trace.TraceWarning("worker.lock release failed: {0}", ex.GetType().Name);
+                try { Console.Error.WriteLine("worker.lock release failed: " + ex.GetType().Name); }
+                catch (IOException) { }
+            }
         }
     }
     static void Remove(string file) { try { File.Delete(file); } catch { } }
