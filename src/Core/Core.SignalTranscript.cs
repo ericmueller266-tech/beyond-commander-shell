@@ -154,6 +154,20 @@ internal static partial class Core
         return rows.Values;
     }
 
+    static async Task<JsonNode> SdParseResponse(HttpContent content,CancellationToken ct,int maxBytes=64*1024*1024)
+    {
+        if(content.Headers.ContentLength>maxBytes)throw new InvalidDataException("聊天记录过大，请减少读取条数。");
+        using var stream=await content.ReadAsStreamAsync(ct);
+        using var buffer=new MemoryStream();
+        var chunk=new byte[65536];
+        int read;
+        while((read=await stream.ReadAsync(chunk,ct))>0){
+            if(buffer.Length+read>maxBytes)throw new InvalidDataException("聊天记录过大，请减少读取条数。");
+            buffer.Write(chunk,0,read);
+        }
+        return JsonNode.Parse(buffer.GetBuffer().AsSpan(0,(int)buffer.Length));
+    }
+
     static async Task SdTranscript(string key,PatchPage p,int ctx,JsonNode request,string op)
     {
         bool peek=op=="sdPeek",all=op=="sdAll",locked=false,saving=false;
@@ -206,8 +220,7 @@ internal static partial class Core
                 if(!res.IsSuccessStatusCode)throw new InvalidDataException($"本地记录服务读取失败（HTTP {status}），未保存。");
                 if(!res.Headers.TryGetValues("X-Commander-Profile",out var profiles)||!profiles.SequenceEqual(new[]{profile}))
                     throw new InvalidDataException("记录服务账号不匹配，已停止读取。");
-                using var stream=await res.Content.ReadAsStreamAsync(stop.Token);
-                var json=await JsonNode.ParseAsync(stream,cancellationToken:stop.Token);
+                var json=await SdParseResponse(res.Content,stop.Token);
                 if(json==null||J.Str(json,"id")!=id||json["messages"] is not JsonArray||all&&json["older"]?.GetValueKind() is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False))
                     throw new InvalidDataException("会话编号或记录格式不匹配，已停止读取。");
                 return json;

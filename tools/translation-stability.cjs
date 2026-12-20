@@ -57,7 +57,7 @@ function applyStability(source) {
         for (const r of records.values()) { r.job?.cancel(); r.row.remove(); }
         records.clear();`,`    function clearBubbles(keepReady=false) {
         for (const [el,r] of records) {
-            if(keepReady && r.ready===true && el.isConnected && r.row.isConnected)continue;
+            if(keepReady && r.to===bubbleTarget(r.src) && r.ready===true && el.isConnected && r.row.isConnected)continue;
             r.job?.cancel();
             r.row.remove();
             records.delete(el);
@@ -130,7 +130,9 @@ function applyStability(source) {
         if(!r||!r.row.isConnected||a.scope!==r.scope||a.mid!==r.mid||(!a.mid&&a.time&&r.time&&a.time!==r.time))return false;
         return r.inside ? r.row.parentElement===el : r.row.previousElementSibling===el;
     }
+    function bubbleTarget(src) { return TC.isChineseText(src) && !TC.isCantoneseText(src) ? cfg.lang : 'zh-CN'; }
     function translateBubble(el, force = false) {`);
+    swap("const to = TC.isChineseText(src) && !TC.isCantoneseText(src) ? cfg.lang : 'zh-CN';","const to = bubbleTarget(src);");
     const checkStart=source.indexOf('        const supportsHistory = usesContext(cfg.bubble);');
     const checkEnd=source.indexOf('        let row, text, actions;',checkStart);
     if(checkStart<0||checkEnd<0)throw Error('Bubble reuse check changed');
@@ -141,7 +143,7 @@ function applyStability(source) {
             existing.job?.cancel();existing.row.remove();records.delete(el);existing=null;
         }
         // Neighbour changes must not restart a pending request or a completed row.
-        if(!force && existing && existing.src===src && (existing.ready===true || existing.sig===sig))return;
+        if(!force && existing && existing.src===src && existing.to===bubbleTarget(src) && (existing.ready===true || existing.sig===sig))return;
         const contextMessages=usesContext(cfg.bubble)?getRecentContext(el,cfg.translationContext):[];
 
 `);

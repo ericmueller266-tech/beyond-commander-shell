@@ -305,8 +305,26 @@ internal sealed class PanelServer : IDisposable
         }
     }
 
+    readonly object readGate = new();
+    int readers;
+    TaskCompletionSource drained;
     volatile bool migrating;
     public async Task<PanelReply> Dispatch(IPanelRequest req, CancellationToken ct = default)
+    {
+        if (!IsRead(req.Method) && !special.ContainsKey(req.Path)) return await DispatchCore(req, ct);
+        lock (readGate)
+        {
+            if (migrating) return PanelReply.Error("存储迁移中，请稍后重试", 423);
+            readers++;
+        }
+        try { return await DispatchCore(req, ct); }
+        finally
+        {
+            lock (readGate) if (--readers == 0) drained?.TrySetResult();
+        }
+    }
+
+    async Task<PanelReply> DispatchCore(IPanelRequest req, CancellationToken ct)
     {
         var res = new PanelReply();
         bool settingsFrame = PanelSecurity.ApplyCommonHeaders(req, res, Host);
@@ -330,9 +348,18 @@ internal sealed class PanelServer : IDisposable
                 }
                 else
                 {
-                    if (exclusive && migration) { migrating = true; writes.Release(); }
                     try
                     {
+                        if (exclusive && migration)
+                        {
+                            lock (readGate)
+                            {
+                                migrating = true;
+                                drained = readers == 0 ? null : new(TaskCreationOptions.RunContinuationsAsynchronously);
+                            }
+                            writes.Release();
+                            if (drained != null) await drained.Task.WaitAsync(ct);
+                        }
                         var route = routes.FirstOrDefault(r => string.Equals(r.method, req.Method, StringComparison.OrdinalIgnoreCase) &&
                             string.Equals(r.path, req.Path, StringComparison.OrdinalIgnoreCase));
                         if (route.handler != null) reply = await route.handler(req, res);
@@ -350,7 +377,7 @@ internal sealed class PanelServer : IDisposable
                     }
                     finally
                     {
-                        if (exclusive && migration) migrating = false;
+                        if (exclusive && migration) lock (readGate) { migrating = false; drained = null; }
                         else if (exclusive) writes.Release();
                     }
                 }

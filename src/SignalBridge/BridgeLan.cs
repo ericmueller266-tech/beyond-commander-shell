@@ -527,6 +527,8 @@ internal sealed partial class BridgeLan : IDisposable
             }
             foreach (var kv in failures.Where(kv => kv.Value.Until <= t).ToList())
                 failures.Remove(kv.Key);
+            foreach (var kv in logins.Where(kv => kv.Value.Until <= t).ToList())
+                logins.Remove(kv.Key);
         }
         if (toClose != null) foreach (var c in toClose) try { c.Dispose(); } catch { }
     }
@@ -744,16 +746,17 @@ internal sealed partial class BridgeLan : IDisposable
         return (null,"请求无法处理");
     }
 
-    void RecordFailure(string ip, long t)
+    bool RecordFailure(string ip, long t)
     {
         lock (sync)
         {
             if (!failures.TryGetValue(ip, out var f))
             {
-                if (failures.Count >= 256) failures.Remove(failures.MinBy(x => x.Value.Until).Key);
+                if (failures.Count >= 256) return false;
                 failures[ip] = f = new FailureEntry(0, t + 15L * 60000);
             }
             f.Count++;
+            return true;
         }
     }
 
@@ -808,12 +811,9 @@ internal sealed partial class BridgeLan : IDisposable
             bool throttled;
             lock (sync)
             {
-                if (!logins.TryGetValue(ip, out var window) || window.Until <= t)
-                {
-                    if (logins.Count >= 256) logins.Remove(logins.MinBy(x => x.Value.Until).Key);
+                if (!logins.TryGetValue(ip, out var window) && logins.Count < 256)
                     logins[ip] = window = new FailureEntry(0, t + 60000);
-                }
-                throttled = activeHashes >= 2 || window.Count >= 20 || (failures.TryGetValue(ip, out var f) && f.Count >= 5);
+                throttled = window == null || (failures.Count >= 256 && !failures.ContainsKey(ip)) || activeHashes >= 2 || window.Count >= 20 || (failures.TryGetValue(ip, out var f) && f.Count >= 5);
                 if (!throttled) { window.Count++; activeHashes++; }
             }
             if (throttled)
@@ -838,7 +838,7 @@ internal sealed partial class BridgeLan : IDisposable
                 }
                 if (!matches || data?["username"]?.ToString() != cfg["username"]?.ToString())
                 {
-                    RecordFailure(ip, t);
+                    if (!RecordFailure(ip, t)) { await WriteJsonAsync(output, 429, new JsonObject { ["error"] = "登录请求过多" }, null, ct); return; }
                     await WriteJsonAsync(output, 401, new JsonObject { ["error"] = "登录名或密码错误" }, null, ct);
                     return;
                 }

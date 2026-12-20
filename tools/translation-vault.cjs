@@ -72,10 +72,10 @@ function patch(source) {
        "messageList.addEventListener('signal-messages-rendered',()=>{pageHistory.reconcile(state);scan();});");
   swap('if(invalidate){configRev++;confirmed=null;}', 'if(invalidate){configRev++;confirmed=null;queueMicrotask(scan);}');
   swap('const stamp=JSON.stringify([chat,msg.id,source,cfg.bubble,configRev]);',
-       "const done=JSON.stringify([account,chat,msg.id,source]),stamp=JSON.stringify([done,configRev]);");
+       "const core=globalThis.__btTranslateCore,to=core.isChineseText(source)&&!core.isCantoneseText(source)?cfg.lang:'zh-CN',done=JSON.stringify([account,chat,msg.id,source,to]),stamp=JSON.stringify([done,configRev]);");
   swap('if(!force&&box&&rendered.get(row)===stamp)', 'if(!force&&box&&(rendered.get(row)===done||rendered.get(row)===stamp))');
   swap("const bubbleVariant=nativeVariant('bubble',source,'zh-CN',bubbleContext);",
-       "const core=globalThis.__btTranslateCore,to=core.isChineseText(source)&&!core.isCantoneseText(source)?cfg.lang:'zh-CN',bubbleVariant=nativeVariant('bubble',source,to,bubbleContext);");
+       "const bubbleVariant=nativeVariant('bubble',source,to,bubbleContext);");
   swap("lane:'bubble',to:'zh-CN',source,text:text.textContent", "lane:'bubble',to,source,text:text.textContent");
   swap("text:source,to:'zh-CN',lane:'bubble',force", "text:source,to,lane:'bubble',force");
   swap('outputReady=true;', 'outputReady=true;rendered.set(row,done);');

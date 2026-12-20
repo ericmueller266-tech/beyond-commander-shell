@@ -6,17 +6,20 @@ $end = $source.IndexOf('    [IO.File]::Delete($journal)', $start)
 $saved = @{accounts=@('Account1')}
 $state = @{accounts=@(@{name='Account1';webPort=8001});bridgeVersion='old'}
 function Send-Panel($route,$body) { $script:started = $route }
+$script:reads = 0
 function Get-State {
+    if (++$script:reads -eq 1) { return @{accounts=@(@{name='Account1';webPort=0});bridgeVersion='new'} }
     if ($script:started -ne '/api/start') { throw 'state fetched before start' }
     @{accounts=@(@{name='Account1';webPort=8002});bridgeVersion='new'}
 }
 function Invoke-RestMethod([switch]$UseBasicParsing,$Uri,$MaximumRedirection,$TimeoutSec) {
+    if ($Uri -match ':0/') { $script:zeroProbe=$true; throw 'invalid port' }
     $script:probe=$Uri
     @{build='new'}
 }
-function Start-Sleep { throw 'unexpected retry' }
+function Start-Sleep { if ($script:reads -ne 1 -or $script:probe) { throw 'unexpected retry' } }
 & ([scriptblock]::Create($source.Substring($start,$end-$start)))
-if ($probe -ne 'http://127.0.0.1:8002/api/build') { throw "wrong probe $probe" }
+if ($script:zeroProbe -or $reads -ne 2 -or $probe -ne 'http://127.0.0.1:8002/api/build') { throw "wrong probe $probe" }
 'PASS updated bridge port'
 
 # Run the production hash/promotion block on small fixtures.
@@ -42,3 +45,10 @@ try {
     [IO.File]::Delete($file)
     [IO.File]::Delete("$file.pending")
 }
+. "$PSScriptRoot/../installer/SignalImport.ps1"
+function Find-ExternalProfiles { throw 'unexpected enumeration' }
+foreach ($dir in @($null,'   ',"C:\private$([char]0)")) {
+    try { Import-ExternalAccount @{dataDir=$dir}; throw 'invalid path accepted' }
+    catch { if ($_.Exception.Message -notin @('请选择 Signal 资料文件夹。','Signal 资料文件夹路径无效。')) { throw } }
+}
+'PASS invalid import paths'

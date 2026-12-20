@@ -109,6 +109,15 @@ static class AppTests
 
             Check((string)r3["proxy"]=="" && !view.ToJsonString().Contains("fixture:dummy"), "state: legacy reads omit proxy credentials");
             Check(((string)AccountRow(Call("GET","/api/state").body,"Account3")["proxy"]).Contains("fixture:dummy"), "state: authorized proxy editing preserved");
+            var failed = Task.FromException(new IOException(@"C:\private\start at System.IO.File"));
+            typeof(StartQueue).GetField("current", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .SetValue(app.Queue, ("Account2", failed, new CancellationTokenSource()));
+            app.Queue.Pump();
+            var failedView = Call("GET", "/api/state").body;
+            Check((string)AccountRow(failedView,"Account2")["error"] == "启动失败" &&
+                (string)failedView["lastError"] == "Account2: 启动失败" && !failedView.ToJsonString().Contains("private"), "state hides startup details");
+            app.Queue.AccountErrors.Clear();
+            app.Queue.LastError = "";
             var health = Call("GET", "/api/cockpit-health", auth: false).body;
             Check((string)health["schema"] == "beyond.signal.health.v1" && health["accounts"].AsArray().Count == 2, "cockpit health: schema and rows");
 

@@ -224,7 +224,17 @@ internal static partial class Core
         var option=args?.FirstOrDefault(a=>a.StartsWith(SdArg,StringComparison.Ordinal));
         if(option!=null&&SdValidShortcut(option[SdArg.Length..]))sdLaunch=option[SdArg.Length..];
         try{sdRequests=System.IO.MemoryMappedFiles.MemoryMappedFile.CreateOrOpen(SHOW_EVENT+"-SD",128);}catch{}
-        if (!claimInstance()) return;
+        bool owned = false;
+        void ReleaseInstance()
+        {
+            var mutex = Interlocked.Exchange(ref singleInstance, null);
+            try { if (owned) mutex?.ReleaseMutex(); }
+            finally { mutex?.Dispose(); Interlocked.Exchange(ref sdRequests, null)?.Dispose(); }
+        }
+        try
+        {
+        owned = claimInstance();
+        if (!owned) return;
         if (otherCommanderRunning())
         {
             BrandDialog.Show("另一个指挥舱正在运行（多半是旧版本）。两个不能同时开，会抢同一份设置和浏览器资料：请先在右下角托盘里退出它，再打开。", "已经有一个指挥舱在运行", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -234,17 +244,15 @@ internal static partial class Core
         try { TrustedUi.Verify(Paths.UI_DIR,typeof(Core).Assembly); }
         catch(Exception e) {
             Log.Write("ui-integrity",e.GetType().Name);
-            singleInstance?.ReleaseMutex();
             BrandDialog.Show("关键界面文件缺失、已变更或无法读取。请从正式发布页下载完整安装包覆盖安装，再重新检查。","启动已停止 · 程序文件校验失败",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             return;
         }
         // 授权校验（离线，不连服务器）：没有有效授权就弹激活窗口；用户没激活就关掉 = 退出。
         // 还没配内置公钥时 License.Enabled 为 false，这一步直接放行，不影响开发和自测。
-        try { if (!LicenseGate.Ensure()) { singleInstance?.ReleaseMutex(); return; } }
+        try { if (!LicenseGate.Ensure()) return; }
         catch (Exception e)
         {
             Log.Write("license gate", e.Message);
-            singleInstance?.ReleaseMutex();
             BrandDialog.Show("授权没能校验完成。请重新打开指挥舱；如果还是不行，请把程序目录里的 commander.log 发给客服。", "授权校验失败", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
@@ -260,7 +268,6 @@ internal static partial class Core
         try { Maint.RecoverRestore(ROOT); initConfig(); }
         catch(Exception ex){
             Log.Write("configuration load",ex.GetType().Name);
-            singleInstance?.ReleaseMutex();
             BrandDialog.Show("未能安全读取设置，已停止启动以保护现有资料。请检查安装目录的读写权限，以及 config.json 和 backups 中的备份。","设置恢复",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             return;
         }
@@ -273,6 +280,7 @@ internal static partial class Core
         catch (Exception e)
         {
             BrandDialog.Show(e.Message, "锁屏设置读不出来", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            ReleaseInstance();
             Environment.Exit(1); return;
         }
         Log.OnHealthDirty = () => healthDirty = true;
@@ -305,6 +313,8 @@ internal static partial class Core
         Log.MainLoaded = true;   // 到这里 main.js 加载完了：之后漏掉的错误只记日志
         Js.Post(() => Js.Fire(WhenReady()));
         Application.Run();
+        }
+        finally { ReleaseInstance(); }
     }
 
     static bool pendingShowRequest;

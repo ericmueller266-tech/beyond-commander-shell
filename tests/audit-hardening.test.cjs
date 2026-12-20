@@ -75,3 +75,35 @@ test('WebView2 only accepts success and restart codes', () => {
   const script = read('installer/BeyondCommander.iss');
   assert.ok(script.includes('((Code <> 0) and (Code <> 3010) and (Code <> 1641)) then begin\n      DeleteFile(InstallerPath);'));
 });
+test('native verification and CDP stream ownership span the critical calls',()=>{
+  const guard=read('src/Host/GuardClient.cs');
+  assert.match(guard,/using var input=new FileStream\(file,FileMode.Open,FileAccess.Read,FileShare.Read\);\s*if [^{};]*SHA256.HashData\(input\)[^{};]*throw [^;]*;\s*return NativeLibrary.Load\(file\);/);
+  const cdp=read('src/Cdp.cs');
+  for(const [raw,safe] of [['p3w','write'],['p4r','read']]){
+    const transfer='new SafeFileHandle('+raw+', true); '+raw+' = 0;';
+    assert.ok(cdp.includes(transfer)&&cdp.indexOf(transfer)<cdp.indexOf('new FileStream('+safe+','));
+  }
+  assert.equal(cdp.match(/AppendMessage\((buf|msg),/g).length,3);
+});
+test('startup always releases the owned mutex and mapping before forced exit',()=>{
+  const main=read('src/Core/Core.V_Main.cs');
+  assert.match(main,/try\s*{\s*owned = claimInstance\(\);[^]*?Application.Run\(\);\s*}\s*finally { ReleaseInstance\(\); }/);
+  assert.match(main,/if \(owned\) mutex\?\.ReleaseMutex\(\);[^]*?mutex\?\.Dispose\(\); Interlocked.Exchange\(ref sdRequests, null\)\?\.Dispose/);
+  assert.match(main,/ReleaseInstance\(\);\s*Environment.Exit\(1\)/);
+});
+test('resume metadata uses durable commit and backup fallback promotes a temporary copy',()=>{
+  assert.match(read('src/Modules/FastDownloader.cs'),/RetryIo\(\(\) => DurableFile.Write\(meta, bytes\), ct\)/);
+  const io=read('src/Modules/DurableFile.cs');
+  assert.match(io,/FileOptions.WriteThrough[^]*?fs.Flush\(true\)[^]*?finally[^]*?File.Delete\(tmp\)/);
+  assert.match(io,/File.Copy\(path, backup, true\)[^]*?File.Move\(backup, path \+ ".bak", true\)[^]*?finally[^]*?File.Delete\(backup\)/);
+});
+test('installer isolates external IDs and randomizes executable downloads',()=>{
+  const patch=read('installer/signal-message-kinds.patch');
+  for(const name of ['latest','seen','pinnedIds']){
+    const dict=Function('return '+patch.match(new RegExp(name+' = (Object\\.create\\(null\\))'))[1])();
+    dict.__proto__=1;
+    assert.equal(dict.__proto__,1);
+    assert.equal(dict.constructor,undefined);
+  }
+  assert.match(read('installer/install-voice-runtime.ps1'),/\$downloaded = Join-Path .*NewGuid.*\.exe/);
+});

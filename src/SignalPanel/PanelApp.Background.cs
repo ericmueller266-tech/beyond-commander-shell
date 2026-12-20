@@ -333,7 +333,7 @@ internal sealed partial class PanelApp
                     }
                     catch (Exception e)
                     {
-                        Queue.AccountErrors[name] = "Signal 更新后没能自动重新打开：" + e.Message;
+                        Queue.AccountErrors[name] = (e as PanelStoreException)?.PublicMessage ?? "Signal 更新后没能自动重新打开";
                         Store.Log("Signal 更新后重新打开 " + name + " 失败：" + e.Message);
                     }
                 }

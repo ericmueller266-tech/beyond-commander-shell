@@ -136,7 +136,8 @@ static class HttpTests
         int calls = 0;
         server.Map("GET", "/api/state", async (req, res) => { Interlocked.Increment(ref calls); await Task.Yield(); return PanelReply.Json(new JsonObject { ["ok"] = true, ["中文"] = "账号" }); });
         const string businessError = "目标磁盘可用空间不足，请换一个磁盘";
-        server.Map("POST", "/api/business-error", (req, res) => throw new PanelStoreException(businessError));
+        server.Map("POST", "/api/business-error", (req, res) => throw new PanelStoreException(businessError, userFacing: true));
+        server.Map("POST", "/api/import", (_, _) => throw new PanelStoreException(@"C:\private\profile at System.IO.File"));
         server.Map("POST", "/api/boom", (req, res) => throw new InvalidOperationException("出错了"));
         server.Start();
         using var http = new HttpClient();
@@ -147,7 +148,7 @@ static class HttpTests
               state.Headers.GetValues("X-Frame-Options").Single() == "DENY" && state.Content.Headers.ContentType?.ToString() == "application/json; charset=utf-8", "server: JSON reply with security headers");
         var missing = http.GetAsync(baseUrl + "/nope").Result;
         Check(missing.StatusCode == HttpStatusCode.NotFound, "server: unknown path 404");
-        foreach (var (path, expected) in new[] { ("/api/business-error", businessError), ("/api/boom", "请求处理失败") })
+        foreach (var (path, expected) in new[] { ("/api/business-error", businessError), ("/api/boom", "请求处理失败"), ("/api/import", "请求处理失败") })
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl + path) { Content = new StringContent("{}") };
             request.Headers.Add("Authorization", "Bearer " + Token);
@@ -189,12 +190,19 @@ static class HttpTests
                 r.Headers["Host"] = "127.0.0.1:0";
                 return r;
             }
+            var readDone = new TaskCompletionSource();
+            var entered = new TaskCompletionSource();
+            conc.Map("GET", "/api/pending", async (_, _) => { await readDone.Task; return PanelReply.Json(new JsonObject()); });
+            var pendingRead = conc.Handle(R("GET", "/api/pending"));
             var release = new TaskCompletionSource();
-            conc.Map("POST", "/api/storage", async (_, _) => { await release.Task; return PanelReply.Json(new JsonObject()); });
+            conc.Map("POST", "/api/storage", async (_, _) => { entered.SetResult(); await release.Task; return PanelReply.Json(new JsonObject()); });
             conc.MapSpecial("/api/bt-data-locations", (_, _, _) => null, (_, _) => throw new Exception("access during migration"));
             var move = conc.Handle(R("POST", "/api/storage"));
             Check(conc.Handle(R("GET", "/api/bt-data-locations")).Result.Status == 423, "migration blocks special reads");
             Check(conc.Handle(R("GET", "/api/fast-read")).Result.Status == 423, "migration blocks store reads");
+            Check(!entered.Task.IsCompleted && !pendingRead.IsCompleted, "migration waits for readers");
+            readDone.SetResult();
+            Check(pendingRead.Result.Status == 200 && entered.Task.Wait(2000), "migration resumes after drain");
             release.SetResult();
             Check(move.Result.Status == 200, "migration finishes");
             var queue = new BeyondShell.SignalBridge.TranslationQueue(() => 1000L);
@@ -205,6 +213,18 @@ static class HttpTests
             limit.Headers.TryAddWithoutValidation("Retry-After", "1");
             Check(queue.Block("a", limit, "short", manual:true) == blocked && queue.Remaining("b").ms == 0,
                 "manual retry cannot shorten another cooldown");
+            for (int i = 0; i < 540; i++) queue.Block("key"+i, limit, "cooldown");
+            var field = queue.GetType().GetField("routes", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Check(((System.Collections.IDictionary)field.GetValue(queue)).Count == 512, "bounded cooling routes");
+            var held = new List<IDisposable>();
+            try
+            {
+                for (int i = 0; i < 512; i++) held.Add(queue.Enter("held"+i, true, default).GetAwaiter().GetResult());
+                bool full = false;
+                try { queue.Remaining("overflow"); } catch (IOException) { full = true; }
+                Check(full && ((System.Collections.IDictionary)field.GetValue(queue)).Count == 512, "all pinned routes reject overflow");
+            }
+            finally { foreach (var lease in held) lease.Dispose(); }
             var slowRead = conc.Handle(R("GET", "/api/slow-read"));
             var sw2 = System.Diagnostics.Stopwatch.StartNew();
             var fast = conc.Handle(R("GET", "/api/fast-read")).Result;

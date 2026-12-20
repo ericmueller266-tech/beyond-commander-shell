@@ -12,7 +12,7 @@ namespace BeyondShell.SignalPanel;
 internal sealed class PanelStoreException : Exception
 {
     public string PublicMessage { get; }
-    public PanelStoreException(string message, bool userFacing = true) : base(message)
+    public PanelStoreException(string message, bool userFacing = false) : base(message)
     {
         if (userFacing) PublicMessage = message;
     }

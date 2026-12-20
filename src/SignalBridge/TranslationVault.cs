@@ -37,9 +37,24 @@ internal sealed class TranslationVault(string root)
         if (!string.IsNullOrWhiteSpace(text) && text.Length <= 64000) Access(entry, text);
     }
 
+    internal static void Trim(string directory, int maxFiles = 4096, long maxBytes = 64L * 1024 * 1024)
+    {
+        var files = new DirectoryInfo(directory).EnumerateFiles("*.bin", new EnumerationOptions {
+            RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint
+        }).ToArray();
+        long bytes = files.Sum(f => f.Length);
+        if (files.Length <= maxFiles && bytes <= maxBytes) return;
+        Array.Sort(files, (a, b) => a.LastWriteTimeUtc.CompareTo(b.LastWriteTimeUtc));
+        for (int i = 0; i < files.Length && (files.Length - i > maxFiles || bytes > maxBytes); i++)
+        {
+            bytes -= files[i].Length;
+            files[i].Delete();
+        }
+    }
+
     string Access(Entry entry, string value)
     {
-        lifetime.EnterReadLock();
+        if (value == null) lifetime.EnterReadLock(); else lifetime.EnterWriteLock();
         try
         {
             if (entry.Generation != generation) return null;
@@ -50,6 +65,7 @@ internal sealed class TranslationVault(string root)
                 {
                     var record = new Stored(entry.Hash, value);
                     DurableFile.Write(path, SecureFile.Protect(JsonSerializer.Serialize(record)));
+                    Trim(root);
                     return null;
                 }
                 if (!File.Exists(path) || new FileInfo(path).Length > 1024 * 1024) return null;
@@ -62,7 +78,7 @@ internal sealed class TranslationVault(string root)
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
             or SecureFile.UnreadableException or CryptographicException) { return null; }
-        finally { lifetime.ExitReadLock(); }
+        finally { if (value == null) lifetime.ExitReadLock(); else lifetime.ExitWriteLock(); }
     }
 
     internal void Clear()

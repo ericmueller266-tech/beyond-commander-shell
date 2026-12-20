@@ -121,6 +121,18 @@ static partial class BridgeDiffTests
         string root = Directory.CreateTempSubdirectory("bc-cache-").FullName;
         try
         {
+            var trim = Directory.CreateDirectory(Path.Combine(root,"trim")).FullName;
+            for (int i = 0; i < 4; i++)
+            {
+                var path = Path.Combine(trim, i+".bin");
+                File.WriteAllBytes(path, new byte[4]);
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddHours(i-5));
+            }
+            TranslationVault.Trim(trim, 3, 100);
+            Check(!File.Exists(Path.Combine(trim,"0.bin")) && Directory.GetFiles(trim).Length == 3, "vault count limit");
+            TranslationVault.Trim(trim, 3, 4);
+            Check(Directory.GetFiles(trim).Single() == Path.Combine(trim,"3.bin"), "vault byte limit");
+            TranslationVault.Trim(trim, 0, 0);
             var vault = new TranslationVault(Path.Combine(root,"1"));
             var other = new TranslationVault(Path.Combine(root,"2"));
             var meta = new JsonObject { ["kind"]="bubble", ["room"]="secret-room", ["messageId"]="secret-id",

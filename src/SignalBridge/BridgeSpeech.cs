@@ -58,10 +58,10 @@ internal sealed partial class BridgeSpeech : IDisposable
         }
     }
 
-    CancellationTokenSource LinkStopLocked()
+    CancellationTokenSource LinkStopLocked(CancellationToken ct = default)
     {
         if (disposed != 0 || stop.IsCancellationRequested) throw new Fault("转写服务已关闭");
-        return CancellationTokenSource.CreateLinkedTokenSource(stop);
+        return CancellationTokenSource.CreateLinkedTokenSource(stop, ct);
     }
 
     internal sealed class Lease : IDisposable

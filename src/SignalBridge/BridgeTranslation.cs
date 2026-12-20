@@ -138,6 +138,13 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
                 routes.Remove(old.Key);
                 old.Value.Dispose();
             }
+            if (routes.Count >= 512)
+            {
+                var idle = routes.Where(p => p.Value.Users == 0).OrderBy(p => (p.Value.Until, p.Value.Next)).FirstOrDefault();
+                if (idle.Value == null) throw new IOException("翻译队列繁忙");
+                routes.Remove(idle.Key);
+                idle.Value.Dispose();
+            }
         }
         return routes[key] = new Route(routes == SharedRoutes && key.Length == 64 && key.All(Uri.IsHexDigit) ? key : null);
     }
@@ -214,13 +221,12 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                long wait;
+                long wait, cooldown;
                 lock (r)
                 {
                     using var scope = r.Sync();
                     long now = clock();
-                    long cooldown = manual ? 0 : r.Until - now;
-                    if (cooldown > 15000) { Release(); return null; }
+                    cooldown = manual ? 0 : r.Until - now;
                     wait = Math.Max(cooldown, r.Next - Environment.TickCount64);
                     if (wait <= 0 && (global == null || shared))
                     {
@@ -232,6 +238,7 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
                         wait = 50;
                     }
                 }
+                if (cooldown > 15000) { Release(); return null; }
                 if (shared) { global.Release(); shared = false; }
                 if (wait > 0) await Task.Delay((int)Math.Clamp(wait, 0, 300_000), ct);
                 else { await global.WaitAsync(ct); shared = true; }

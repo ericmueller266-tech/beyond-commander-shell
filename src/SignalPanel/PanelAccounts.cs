@@ -735,9 +735,9 @@ internal sealed class StartQueue
             {
                 var (name, task, cts) = current.Value;
                 if (!task.IsCompleted) return;
-                string error = task.IsFaulted ? (task.Exception?.InnerException?.Message ?? "启动失败") : "";
+                string error = task.IsFaulted ? ((task.Exception?.InnerException as PanelStoreException)?.PublicMessage ?? "启动失败") : "";
                 AccountErrors[name] = error;
-                if (error != "") { LastError = name + ": " + error; runner.Log(error); }
+                if (error != "") { LastError = name + ": " + error; runner.Log(task.Exception.ToString()); }
                 cts.Dispose();
                 current = null;
             }

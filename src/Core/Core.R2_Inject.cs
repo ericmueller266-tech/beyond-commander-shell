@@ -643,14 +643,13 @@ internal static partial class Core
     }
 
     // ---------------------------------------------------------------- 补丁的跨站请求：从本机发（不走环境代理）
-    static HttpClient PatchNetworkClient(bool follow) => new(new SocketsHttpHandler {
-        Proxy = CurrentSystemProxy.Create(), UseProxy = true, AllowAutoRedirect = follow,
-        MaxAutomaticRedirections = 10, AutomaticDecompression = System.Net.DecompressionMethods.All,
+    static HttpClient PatchNetworkClient() => new(new SocketsHttpHandler {
+        Proxy = CurrentSystemProxy.Create(), UseProxy = true, AllowAutoRedirect = false,
+        UseCookies = false, AutomaticDecompression = System.Net.DecompressionMethods.All,
         PooledConnectionLifetime = TimeSpan.FromMinutes(2),
         PooledConnectionIdleTimeout = TimeSpan.FromSeconds(45)
     }) { Timeout = Timeout.InfiniteTimeSpan };
-    static readonly HttpClient patchHttpNet = PatchNetworkClient(true);
-    static readonly HttpClient patchHttpNetNoRedirect = PatchNetworkClient(false);
+    static readonly HttpClient patchHttpNet = PatchNetworkClient();
     static readonly HttpClient patchHttpLocal = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = Timeout.InfiniteTimeSpan };
     const long PATCH_FETCH_MAX = 40L * 1024 * 1024;
 
@@ -817,6 +816,9 @@ internal static partial class Core
         if (uri.Scheme == "http" && !loopback) throw new Exception("只允许 https 请求");
         string method = (J.Str(J.Get(d, "method")) ?? "GET").ToUpperInvariant();
         if (method is not ("GET" or "POST" or "PUT" or "DELETE" or "HEAD" or "PATCH")) throw new Exception("请求方式无效");
+        bool stripSecrets = false;
+        for (int hops = 0; ; hops++)
+        {
         using var req = new HttpRequestMessage(new HttpMethod(method), uri);
         var contentHeaders = new List<(string, string)>();
         if (J.Get(d, "headers") is JsonObject hs)
@@ -826,6 +828,9 @@ internal static partial class Core
                 if (k.StartsWith("content-", StringComparison.OrdinalIgnoreCase)) contentHeaders.Add((k, val));
                 else if (!k.Equals("host", StringComparison.OrdinalIgnoreCase) && !k.Equals("cookie", StringComparison.OrdinalIgnoreCase)) req.Headers.TryAddWithoutValidation(k, val);
             }
+        if (stripSecrets)
+            foreach (var key in new[] { "Authorization", "Proxy-Authorization", "x-api-key", "x-goog-api-key", "api-key", "x-auth-token", "x-access-token", "x-goog-authuser", "Origin" })
+                req.Headers.Remove(key);
         // 本机 Signal 面板只认原扩展的来源：照旧带上
         if (loopback && uri.Port == 7790) { req.Headers.Remove("Origin"); req.Headers.TryAddWithoutValidation("Origin", "chrome-extension://" + EXT_ID); }
         var body = J.Get(d, "body");
@@ -838,9 +843,20 @@ internal static partial class Core
         bool follow = (J.Str(J.Get(d, "redirect")) ?? "follow") == "follow";
         if(!loopback&&req.Headers.UserAgent.Count==0)req.Headers.UserAgent.ParseAdd("BeyondCommander/67");
         using var proxyClient = testClient == null ? AiKeys.ProxyFor(req) : null;
-        var client = proxyClient ?? (loopback ? patchHttpLocal : follow ? patchHttpNet : patchHttpNetNoRedirect);
+        var client = proxyClient ?? (loopback ? patchHttpLocal : patchHttpNet);
         // 走系统代理的请求：查代理设置可能卡几秒，放到后台线程
         using var res = await Task.Run(() => (testClient ?? client).SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct), ct);
+        int code = (int)res.StatusCode;
+        if (follow && code is 301 or 302 or 303 or 307 or 308 && res.Headers.Location is Uri location)
+        {
+            if (hops >= 10 || !Uri.TryCreate(uri, location, out var next) || next.Scheme != "https" ||
+                next.UserInfo.Length != 0 || next.IsLoopback != loopback)
+                throw new Exception("重定向地址无效或次数过多");
+            stripSecrets |= uri.Scheme != next.Scheme || uri.IdnHost != next.IdnHost || uri.Port != next.Port;
+            if (code == 303 && method != "HEAD" || code is 301 or 302 && method == "POST") method = "GET";
+            uri = next;
+            continue;
+        }
         if (bucket != null)
         {
             if ((int)res.StatusCode == 429) translationQueue.Block(bucket, res, "");
@@ -872,8 +888,9 @@ internal static partial class Core
         return new JsonObject
         {
             ["status"] = status, ["statusText"] = res.ReasonPhrase ?? "", ["headers"] = headers,
-            ["url"] = res.RequestMessage?.RequestUri?.ToString() ?? url, ["body"] = Convert.ToBase64String(data)
+            ["url"] = res.RequestMessage?.RequestUri?.ToString() ?? uri.ToString(), ["body"] = Convert.ToBase64String(data)
         };
+        }
     }
 
     // ---------------------------------------------------------------- 指挥舱自己的页面（工作台、翻译数据页）
