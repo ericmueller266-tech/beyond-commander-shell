@@ -1,0 +1,85 @@
+// Run against the prepared Signal bundle, without connecting to a Signal account.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright-core');
+const pub = path.resolve(process.argv[2], 'public');
+const read = file => fs.readFileSync(path.join(pub,file),'utf8');
+
+(async () => {
+  const browser = await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER || undefined});
+  try {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.setDefaultTimeout(3500);
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url());
+      const name = url.pathname.slice(1);
+      if(url.origin !== 'http://localhost')return route.abort();
+      if(!name)return route.fulfill({contentType:'text/html',body:read('index.html')
+        .replace(/<script[^>]*src="\/(?:lan-session|app)\.js[^>]*><\/script>/g,'')});
+      if(/^[\w-]+\.(css|js)$/.test(name))return route.fulfill({path:path.join(pub,name)});
+      return route.fulfill({json:{}});
+    });
+    await page.goto('http://localhost/');
+    await page.evaluate(async()=>{
+      const {installWorkspaceTools}=await import('/workspace-tools.js');
+      document.getElementById('emptyState').remove();
+      document.getElementById('conversationView').classList.remove('hidden');
+      document.getElementById('threadTitle').textContent='测试联系人';
+      installWorkspaceTools({state:{activeId:'test',messages:[],conversations:[{id:'test'}]},
+        api:async()=>({}),toast(){},reloadThread(){}});
+    });
+    const fold=page.locator('#translationFold');
+    const bar=page.locator('#signalTranslationBar');
+    const dialog=page.locator('#signalTranslationPanel');
+    const box=selector=>page.locator(selector).boundingBox();
+    for(const [width,height] of [[1280,800],[760,540],[390,620]]){
+      await page.setViewportSize({width,height});
+      await fold.locator('summary').click();
+      await bar.waitFor();
+      const header=await box('.thread-header');
+      const controls=await bar.boundingBox();
+      assert.ok(controls.y>=header.y+header.height-1 && controls.y<=header.y+header.height+2,'bar follows full header');
+      const composer=await box('#composerInput');
+      const guard=await box('.composer-safety > strong');
+      assert.ok(composer.y+composer.height<=height+1 && guard.x>=0 && guard.x+guard.width<=width+1);
+      for(const title of ['翻译偏好','回复与术语','气泡外观']){
+        const open=()=>bar.getByRole('button',{name:title,exact:true}).click();
+        await open();
+        await dialog.waitFor();
+        const rect=await dialog.boundingBox();
+        const bubble=title==='气泡外观';
+        assert.ok(rect.width<=Math.min(bubble?360:560,width-(bubble?32:40))+1);
+        assert.ok(rect.height<=Math.min(bubble?560:640,bubble?height-120:height*.76)+1);
+        assert.ok(rect.x>=0 && rect.y>=0 && rect.height>90);
+        assert.equal(await dialog.locator(':scope > :visible').count(),1);
+        assert.deepEqual(await box('#composerInput'),composer);
+        assert.deepEqual(await box('.composer-safety > strong'),guard);
+        assert.equal(await dialog.evaluate(d=>[...d.querySelectorAll('*')].some(n=>
+          !n.matches('textarea,select,input') && n.scrollHeight>n.clientHeight+1 &&
+          ['auto','scroll'].includes(getComputedStyle(n).overflowY))),false);
+        const close=dialog.locator(bubble?'button.primary':'.settings-heading > button:visible,.bp-head > button:visible');
+        if(!bubble)assert.deepEqual(await close.evaluate(b=>{
+          const s=getComputedStyle(b);return [s.height,s.fontSize,s.fontWeight,s.padding,s.borderRadius];
+        }),['28px','12px','500','0px 10px','8px']);
+        await close.click();
+        await dialog.waitFor({state:'hidden'});
+        await open();
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({state:'hidden'});
+        await open();
+        await page.mouse.click(3,3);
+        await dialog.waitFor({state:'hidden'});
+        assert.ok(await bar.isVisible());
+      }
+      await bar.getByRole('button',{name:'气泡外观'}).click();
+      await fold.evaluate(n=>n.open=false);
+      await dialog.waitFor({state:'hidden'});
+      await bar.waitFor({state:'hidden'});
+      console.log('PASS Signal translation panels',width,height);
+    }
+    assert.deepEqual(errors,[]);
+  } finally { await browser.close(); }
+})().catch(e=>{console.error(e);process.exitCode=1;});

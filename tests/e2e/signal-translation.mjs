@@ -65,3 +65,14 @@ for (const change of ['normal','room','quote','edit','modal','han','timeout']) {
   assert.equal(written,change==='normal'?'Hello':'',change);
 }
 console.log('PASS Signal draft, room, reply, typing, modal, Han and timeout guards');
+
+const panelStyle=fs.readFileSync(path.resolve(process.argv[2],'public/glass-theme.css'),'utf8');
+assert.match(ui,/querySelector\('#conversationView > \.thread-header'\)\.after\(bar\)/);
+assert.match(ui,/el\('dialog',undefined,document.body\)/);
+assert.match(ui,/createProductivityTools\(\{parent:panels.dialog/);
+assert.match(ui,/btDesign.panel\(panels.appearance/);
+assert.doesNotMatch(ui,/bar.after\(settings\)|appearance=el\('details',undefined,bar\)/);
+assert.match(panelStyle,/#signalTranslationPanel\s*\{\s*position: fixed/);
+assert.match(panelStyle,/width: min\(360px, calc\(100vw - 32px\)\)/);
+assert.match(panelStyle,/\.settings-heading > button,[^{}]+\{[^}]*height: 28px;[^}]*font-size: 12px;/);
+console.log('PASS Signal translation bar and independent panel layout');
