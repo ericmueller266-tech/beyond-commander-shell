@@ -112,7 +112,7 @@ module.exports = function signalUiFixes(app) {
      "  window.addEventListener('blur', () => { const press = state.contactPointer; if (!press) return; setTimeout(() => { if (state.contactPointer !== press) return; state.contactPointer = null; renderConversations(); }, 1000); });   // BT_CONTACT_BLUR_V1"]
   ]);
   edit(path.join(app,'src/page-api.js'),[
-    ['var first = opts.peek ?', 'var first = opts.peek && opts.loadedOnly ? 0 : opts.peek ?']
+    ['var first = opts.peek ?', 'var first = opts.fullWindow || opts.peek && opts.loadedOnly ? 0 : opts.peek ?']
   ]);
   edit(path.join(app, 'src/server.js'), [
     ['const data = await bridge.getMessages(decodeURIComponent(m[1]), { peek: true });',`if(url.searchParams.has('desktop')){
@@ -120,16 +120,23 @@ module.exports = function signalUiFixes(app) {
         if(req[LAN_AUTH]||req.headers['x-commander-profile']!==String(CDP_PORT)||!/^[a-f0-9-]{36}$/i.test(id))
           return sendJson(res,403,{error:'account mismatch'});
         const mode=url.searchParams.get('desktop');
-        const data=await bridge.getMessages(id,mode==='older'?{older:true}:mode==='newest'?{}:{peek:true,loadedOnly:mode==='history'});
+        const limit=Math.max(0,Math.min(20000,Number.parseInt(url.searchParams.get('limit'),10)||0));
+        const older=limit?{older:true,limit,fullWindow:true}:{older:true};
+        const data=await bridge.getMessages(id,mode==='older'?older:mode==='newest'?{}:{peek:true,loadedOnly:mode==='history'});
         if(data?.error==='load-failed')return sendJson(res,503,{error:'history unavailable'});
         if(data?.error==='message-format-failed')return sendJson(res,422,{error:'history format'});
         if(data?.error||data?.conversation?.id!==id||!Array.isArray(data.messages)||data.messages.some(x=>x.conversationId!==id))
           return sendJson(res,409,{error:'conversation changed'});
         res.setHeader('Cache-Control','no-store');
         res.setHeader('X-Commander-Profile',String(CDP_PORT));
-        const messages=data.messages.filter(x=>!x.isViewOnce&&!x.deletedForEveryone&&!x.isErased&&(!x.expiresAt||x.expiresAt>Date.now()))
+        const removedIds=[],now=Date.now();
+        const messages=data.messages.filter(x=>{
+          if(!x.isViewOnce&&!x.deletedForEveryone&&!x.isErased&&(!x.expiresAt||x.expiresAt>now))return true;
+          if((mode==='older'||mode==='newest')&&typeof x.id==='string'&&x.id)removedIds.push(x.id);
+          return false;
+        })
           .map(({id,text,direction,timestamp,authorTitle,expiresAt,attachments})=>({id,text,direction,timestamp,authorTitle,expiresAt,attachment:!!attachments?.length}));
-        return sendJson(res,200,{id,messages,older:!!data.hasOlder,oldest:data.oldestLoaded});
+        return sendJson(res,200,{id,messages,older:!!data.hasOlder,oldest:data.oldestLoaded,...(removedIds.length?{removedIds}:{})});
       }
       const data = await bridge.getMessages(decodeURIComponent(m[1]), { peek: true });`],
     ["import {ContactStore} from './contact-store.js';", "import {ContactStore} from './contact-store.js';\nimport {stableContactKey as desktopStableKey} from '../public/contact-identity.js';"],
