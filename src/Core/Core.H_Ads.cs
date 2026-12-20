@@ -290,10 +290,6 @@ internal static partial class Core
             rows='a[href*="/direct/t/"],[role="navigation"] [role="button"],[aria-label="Chats"] [role="button"]';
             names=snippets='span[dir="auto"]';
             allowBold=true;
-          }else if(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) && pathname==='/' && document.documentElement.dataset.signalUnread!=null){
-            rows='.module-conversation-list-item,.conversation-list-item,[data-conversation-id]';
-            names='.module-conversation-list-item__header__name,.module-contact-name,.conversation-name,[data-sender]';
-            snippets='.module-conversation-list-item__message__text,.last-message,[data-snippet]';
           }else return null;
           const unread=el=>/\bunread\b|未读|未讀|mark as read|标为已读|標為已讀/i.test(el.getAttribute('aria-label')||'');
           const noise=/^(?:\d+\+?|\d{1,2}:\d{2}(?:\s*[ap]m)?|昨天|昨日|yesterday|·+|unread|未读|未讀)$/i;
@@ -308,7 +304,7 @@ internal static partial class Core
           }
           for(const row of document.querySelectorAll(rows)){
             if(!visible(row))continue;
-            const marker='.unread,.is-unread,[data-unread="true"],.unread-count,.module-conversation-list-item--unread,[data-icon="unread-count"]';
+            const marker='.unread,.is-unread,[data-unread="true"],.unread-count,[data-icon="unread-count"]';
             if(!row.matches(marker) && !row.querySelector(marker) && !unread(row) &&
                !Array.from(row.querySelectorAll('[aria-label]')).some(unread) &&
                !(allowBold && Array.from(parts(row)).some(p=>
@@ -373,7 +369,7 @@ internal static partial class Core
                     if (J.At(response, "result", "value") is JsonValue v && v.TryGetValue<int>(out int n) && n >= 0)
                     {
                         count = n;
-                        if(probe==SignalUnread && signals!=null && url.Port>1024 && url.Port!=7790){
+                        if(probe==SignalUnread && signals!=null && ValidSignalPreviewPort(url.Port)){
                             count=Math.Max(n,signals.GetValueOrDefault(url.Port));
                             total-=signals.GetValueOrDefault(url.Port);
                             signals[url.Port]=count;

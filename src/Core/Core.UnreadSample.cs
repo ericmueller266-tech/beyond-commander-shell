@@ -7,8 +7,7 @@ internal static partial class Core
         "www.facebook.com" => url.AbsolutePath.StartsWith("/messages/"),
         "instagram.com" or "www.instagram.com" => url.AbsolutePath.StartsWith("/direct/"),
         _ => false
-    }) || url.Scheme == "http" && url.Host == "127.0.0.1" && url.Port > 1024 &&
-        url.Port != 7790 && url.AbsolutePath == "/";
+    });
 
     // Reuse both buffers. A discarded poll must not advance the per-page baseline.
     internal sealed class UnreadSources

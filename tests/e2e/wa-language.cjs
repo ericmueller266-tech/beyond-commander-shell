@@ -53,7 +53,7 @@ hooks.fetch=d=>{
  const configKey='gm:translate:chat-tr-all-v3:https://web.whatsapp.com';
  function credentials(key){
    const profile={provider:'openai',model:'gpt-4o-mini',key};
-   store[configKey]={...store[configKey],draft:'openai',workbench:undefined,profiles:{openai:profile},
+   store[configKey]={...store[configKey],draft:'openai',livePreview:true,previewPaid:true,workbench:undefined,profiles:{openai:profile},
      savedKeys:[{...profile,id:'commander-test',name:'Fixture'}]};
  }
  credentials('fake-old');
@@ -70,7 +70,7 @@ hooks.fetch=d=>{
     const header=Object.entries(d.headers).find(([k])=>k.toLowerCase()==='authorization')?.[1];
     calls.push(header);
     const ok=header==='Bearer fake-new';
-    return {status:ok?200:429,url:d.url,headers:{'content-type':'application/json','retry-after':'60'},
+    return {status:ok?200:429,url:d.url,headers:{'content-type':'application/json','retry-after':calls.length===1?'60':'45'},
       body:Buffer.from(JSON.stringify(ok?{choices:[{message:{content:'Hello'}}]}:{error:{code:'rate_limit_exceeded',message:'private-fixture'}})).toString('base64')};
  };
  await page.reload();
@@ -82,10 +82,14 @@ hooks.fetch=d=>{
  assert.equal(await page.getByText(/private-fixture/).count(),0);
  await page.evaluate(()=>{window.wid='333@c.us';const n=document.querySelector('#main header span');n.textContent=n.title='Another';history.replaceState({},'','/?test=Another');});
  await page.waitForTimeout(650);
- await send('再试');
+ await editor.fill('再试');
  await page.getByText(/本次未发送.*OpenAI HTTP 429/).first().waitFor();
  await page.waitForTimeout(450);
  assert.deepEqual(calls,['Bearer fake-old']);
+ await editor.press('Alt+t');
+ await page.getByText(/OpenAI HTTP 429.*请求过于频繁，45 秒后再试/).first().waitFor();
+ assert.deepEqual(calls,['Bearer fake-old','Bearer fake-old']);
+ assert.equal(await editor.innerText(),'再试');
  credentials('fake-new');
  const {frameTree}=await session.send('Page.getFrameTree');
  const {executionContextId}=await session.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
@@ -95,8 +99,8 @@ hooks.fetch=d=>{
  await page.waitForTimeout(450);
  await send('你好');
  await page.waitForFunction(()=>document.querySelector('#box').innerText.trim()==='Hello');
- assert.deepEqual(calls,['Bearer fake-old','Bearer fake-new']);
- console.log('PASS WhatsApp 429 protects draft and throttles repeats, replaced credential used without reload');
+ assert.deepEqual(calls,['Bearer fake-old','Bearer fake-old','Bearer fake-new']);
+ console.log('PASS WhatsApp 429 protects draft and throttles auto previews but allows manual retries, replaced credential used without reload');
  serveOld=true;
  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
  for(let i=0;i<30&&!libraryReads;i++)await page.waitForTimeout(100);
@@ -104,7 +108,7 @@ hooks.fetch=d=>{
  await page.waitForTimeout(500);
  await send('切回窗口');
  await page.waitForFunction(()=>document.querySelector('#box').innerText.trim()==='Hello');
- assert.deepEqual(calls,['Bearer fake-old','Bearer fake-new','Bearer fake-new']);
+ assert.deepEqual(calls,['Bearer fake-old','Bearer fake-old','Bearer fake-new','Bearer fake-new']);
  console.log('PASS stale Signal library cannot replace active homepage credential on focus');
  const destinations=[];
  hooks.fetch=d=>{
