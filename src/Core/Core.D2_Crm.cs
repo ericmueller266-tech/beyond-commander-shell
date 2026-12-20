@@ -186,7 +186,7 @@ internal static partial class Core
             crmSync.nextSaveAt = Now + (idx >= crmRetryDelays.Length ? 300000 : crmRetryDelays[idx]);
             log("crm sync save failed", error is IOException ? "WRITE_FAILED" : error.GetType().Name, crmSync.saveFailures);
             if (crmSync.saveFailures == 1) toast("客户跟进还未写入磁盘，将自动重试。", "warn");
-            if (crmSync.saveFailures == crmRetryDelays.Length + 1) toast("客户跟进尚未保存，每 5 分钟重试。请检查磁盘空间和目录权限，也可点“立即备份”重试。", "warn");
+            if (crmSync.saveFailures == crmRetryDelays.Length + 1) alertAction("客户跟进尚未保存", "客户跟进尚未保存，每 5 分钟重试。请检查磁盘空间和目录权限，也可点“立即备份”重试。");
             return false;
         }
     }

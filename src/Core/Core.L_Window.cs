@@ -290,6 +290,7 @@ internal static partial class Core
     {
         if (BackupProtected && !restoring) return;
         if (quitting) return; StartupReady(); markClosing(); quitting = true;
+        WarnCard.Dismiss();
         UnreadCard.Dismiss();
         PatchStore.FlushAll();   // R80：补丁数据马上写盘
         rememberWindow();

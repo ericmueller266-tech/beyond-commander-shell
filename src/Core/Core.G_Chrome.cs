@@ -6,7 +6,7 @@ namespace BeyondShell;
 // main.js 第 2438~2640 行：Chrome 分身——私有管道启动并装补丁（谷歌 137+ 不再支持 --load-extension）
 internal static partial class Core
 {
-    sealed class OpenOpts { public bool quiet, restoring, fresh; }   // fresh：刚新建的分身（等工作台加载好再露出来）
+    sealed class OpenOpts { public bool quiet, restoring, fresh, automatic; }   // fresh：刚新建的分身（等工作台加载好再露出来）
 
     // 只允许恢复仍停留在原地址的本地加载错误页。
     static async Task reloadTarget(Cdp pipe, string targetId, string expected)
@@ -96,7 +96,7 @@ internal static partial class Core
         setTimeout(() =>
         {
             if (!quitting && !tabs.Any(t => t.key == key) && !pending.Any(p => p.key == key))
-                Js.Fire(Js.Catch(openChrome(name, new OpenOpts { quiet = !wasActive || selectionEpoch != recoveryEpoch || themeSyncBusy }), e => log("chrome auto restart", e.Message)));
+                Js.Fire(Js.Catch(openChrome(name, new OpenOpts { automatic = true, quiet = !wasActive || selectionEpoch != recoveryEpoch || themeSyncBusy }), e => log("chrome auto restart", e.Message)));
         }, 1500);
     }
 
@@ -104,7 +104,7 @@ internal static partial class Core
     static async Task<Task> openChrome(string name, OpenOpts opts = null, bool legacy = false)
     {
         opts ??= new OpenOpts();
-        if (engines.chrome == "") { toast("这台电脑没有检测到谷歌 Chrome。", "warn"); return null; }
+        if (engines.chrome == "") { alertAction("Chrome 分身未打开", "这台电脑没有检测到谷歌 Chrome。", opts.quiet || opts.automatic); return null; }
         if (!validName(name)) { toast("名称不能为空，也不能包含 \\ / : * ? \" < > | 这些字符。", "warn"); return null; }
         string key = "chrome:" + name.ToLowerInvariant();
         var open = tabs.FirstOrDefault(t => t.key == key); if (open != null) { if (!opts.quiet) select(open.id, true); return null; }
@@ -118,14 +118,14 @@ internal static partial class Core
         string dir = Path.Combine(profilesRoot(), name);
         if (deleting.Contains(name) || !ChromeProfiles.Identify(profilesRoot(), name))
         {
-            if (!opts.quiet) toast("找不到可用的 Chrome 分身，请检查保存目录。", "warn");
+            if (!opts.quiet) alertAction("Chrome 分身未打开", "找不到可用的 Chrome 分身，请检查保存目录。", opts.automatic);
             return null;
         }
         bool ordinary = config.ordinaryChrome.Contains(key);
         // Chromium 的单例会把这次启动交给已经在跑的别的会话：普通方式下绝不自动接那种窗口
         if (ordinary && W.FindWindowExW(-3, 0, null, dir) != 0)
         {
-            toast("这个分身已在其他窗口打开。可用“收进外部窗口”，或关闭该分身后再点这里。", "warn");
+            alertAction("Chrome 分身未打开", "这个分身已在其他窗口打开。可用“收进外部窗口”，或关闭该分身后再点这里。", opts.quiet || opts.automatic);
             return null;
         }
         if (!ordinary) writeChromeScheme(dir);
@@ -159,7 +159,7 @@ internal static partial class Core
         {
             return await openChrome(name, opts, legacy:true);
         }
-        catch (Exception e) { toast("谷歌 Chrome 分身没能打开：" + Friendly.Why(e), "warn"); return null; }
+        catch (Exception e) { alertAction("Chrome 分身未打开", "谷歌 Chrome 分身没能打开：" + Friendly.Why(e), opts.quiet || opts.automatic); return null; }
         p.child = child; p.pid = (uint)child.Pid;
         if (!ordinary) p.pipe = Cdp.ForPipe(child);
         TaskCompletionSource windowHandled = null;
@@ -199,12 +199,12 @@ internal static partial class Core
             }
             if (ordinary)
             {
-                if (!quitting) toast("普通 Chrome 窗口没有接入。请检查这个分身是否已经在别处打开。", "warn");
+                if (!quitting) alertAction("Chrome 分身未打开", "普通 Chrome 窗口没有接入。请检查这个分身是否已经在别处打开。", p.quiet || opts.automatic);
                 return;
             }
             // 刚启动就退出 = 这个分身已经有一个 Chrome 在跑（多半是上次没打开完整、留在屏幕外的那个）：找到它就直接接回来
             Js.Fire(Adopt());
-            async Task Adopt() { bool ok = await adoptRunningChrome(dir, name, key, p.quiet, p.selectionEpoch); if (!ok) toast($"「{name}」已经在别处打开，请先关掉它再试。", "warn"); }
+            async Task Adopt() { bool ok = await adoptRunningChrome(dir, name, key, p.quiet, p.selectionEpoch); if (!ok) alertAction("Chrome 分身未打开", $"「{name}」已经在别处打开，请先关掉它再试。", p.quiet || opts.automatic); }
         };
         if (ordinary) return windowHandled?.Task;
         // 窗口接入从启动时立即进行，不等待扩展或页面初始化
