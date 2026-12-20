@@ -54,7 +54,8 @@ index 2029e86..6e80d32 100644
      } finally { fs.rmSync(temp, { force: true }); }
    }
 @@ -90,6 +98,7 @@ export function writeNotes(file, notes) {
-   const temp = `${file}.${process.pid}.tmp`;
+-  const temp = `${file}.${process.pid}.tmp`;
++  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
    try {
      fs.writeFileSync(temp, JSON.stringify(notes, null, 2));
 +    syncFile(temp);

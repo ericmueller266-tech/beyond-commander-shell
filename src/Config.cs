@@ -115,7 +115,8 @@ internal sealed class Config
             }
             if(File.Exists(path)){
                 if(c==null)throw new InvalidDataException("设置格式不兼容，未找到可读取的备份。原文件未修改。");
-                File.Copy(path,path+".unreadable-"+Guid.NewGuid().ToString("N"));
+                try { File.Copy(path,path+".unreadable-"+Guid.NewGuid().ToString("N")); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("config backup", e.Message); }
             }
             if(c!=null)DurableFile.WriteText(path,c.ToJsonString(),keepBak:false);
         }

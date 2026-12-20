@@ -149,7 +149,7 @@ static class HttpTests
         boom.Headers.Add("Authorization", "Bearer " + Token);
         boom.Headers.Add("X-Signal-Panel", "1");
         var boomRes = http.SendAsync(boom).Result;
-        Check(boomRes.StatusCode == HttpStatusCode.InternalServerError && boomRes.Content.ReadAsStringAsync().Result.Contains("出错了"), "server: handler error becomes 500 with message");
+        Check(boomRes.StatusCode == HttpStatusCode.InternalServerError && !boomRes.Content.ReadAsStringAsync().Result.Contains("出错了"), "server: handler error becomes sanitized 500");
         var rebind = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/api/state");
         rebind.Headers.Host = "evil.example:" + port;
         var rebindRes = http.SendAsync(rebind).Result;

@@ -23,6 +23,12 @@ export function panelServices(input, output) {
     for (const finish of pending.values()) finish(503, unavailable);
     lines.close();
   }
+  function write(line) {
+    if (!output.destroyed && output.writable) {
+      try { output.write(line); return; } catch {}
+    }
+    stop();
+  }
   lines.on('close', () => { if (enabled) stop(); });
   input.on('error',stop);
   output.on('error',stop);
@@ -43,7 +49,7 @@ export function panelServices(input, output) {
     await new Promise((resolve,reject)=>{
       const id=randomUUID();
       const timer=setTimeout(()=>{
-        if (enabled && pending.has(id)) output.write('@panel-v1 '+id+' cancel\n');
+        if (enabled && pending.has(id)) write('@panel-v1 '+id+' cancel\n');
         finish(503);
       },12000);
       function finish(status,body) {
@@ -53,7 +59,7 @@ export function panelServices(input, output) {
         else reject(Error('login window unavailable'));
       }
       pending.set(id,finish);
-      output.write('@panel-v1 '+id+' restore-login  \n');
+      write('@panel-v1 '+id+' restore-login  \n');
     });
   };
   return handle;
@@ -67,11 +73,17 @@ export function panelServices(input, output) {
     const chunks=[];
     let size=0;
     if (req.method==='POST') {
-      for await (const chunk of req) {
-        size+=chunk.length;
-        if (size>limit) break;
-        chunks.push(chunk);
+      try {
+        for await (const chunk of req) {
+          size+=chunk.length;
+          if (size>limit) break;
+          chunks.push(chunk);
+        }
+      } catch {
+        if (!res.destroyed && !res.writableEnded) sendJson(res,400,unavailable);
+        return true;
       }
+      if (res.destroyed) return true;
     }
     if (size>limit) {
       const error='内容超过单次保存容量，未保存，也未截断';
@@ -83,7 +95,7 @@ export function panelServices(input, output) {
     if (!enabled || pending.size>=32) { sendJson(res,503,unavailable); return true; }
     const id=randomUUID();
     function cancel() {
-      if (enabled && pending.has(id)) output.write('@panel-v1 '+id+' cancel\n');
+      if (enabled && pending.has(id)) write('@panel-v1 '+id+' cancel\n');
       finish(503,unavailable);
     }
     function finish(code,body) {
@@ -95,7 +107,7 @@ export function panelServices(input, output) {
     const timer=setTimeout(cancel,135000);
     pending.set(id,finish);
     res.once('close',cancel);
-    output.write('@panel-v1 '+id+' '+req.method+' '+Buffer.from(path).toString('base64')+' '+Buffer.concat(chunks).toString('base64')+'\n');
+    write('@panel-v1 '+id+' '+req.method+' '+Buffer.from(path).toString('base64')+' '+Buffer.concat(chunks).toString('base64')+'\n');
     return true;
   };
 }

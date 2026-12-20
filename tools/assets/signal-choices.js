@@ -2,7 +2,11 @@ let pullingShared;
 function applyCommanderChoices(fields){
   if(!fields||!account||!settings.hidden)return;
   const stamp=configKey+':commander-applied:'+account;
-  const seen=JSON.parse(localStorage.getItem(stamp)||'{}');
+  let seen={};
+  try {
+    const saved=JSON.parse(localStorage.getItem(stamp));
+    if(saved&&typeof saved==='object'&&!Array.isArray(saved))seen=saved;
+  } catch {}
   const patch={};
   for(const field of ['draft','bubble','reverse','lang','tone','translationContext']){
     const entry=fields[field];

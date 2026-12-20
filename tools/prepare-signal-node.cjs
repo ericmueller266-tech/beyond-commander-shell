@@ -130,17 +130,19 @@ if (!s.includes('BT_PANEL_RESPONSIVE_V1')) {
         while ($script:libraryQueue.Count) {
             $job = $script:libraryQueue[0]
             $process = $job.process; $res = $job.res
+            $waiting = $false
             try {
                 if (-not $job.stdout) {
+                    $job.deadline = [datetime]::UtcNow.AddSeconds(15)
                     [void]$process.Start()
                     $job.stdout = $process.StandardOutput.ReadToEndAsync()
                     [void]$process.StandardError.ReadToEndAsync()
                     $process.StandardInput.BaseStream.Write($job.bytes, 0, $job.bytes.Length)
                     $process.StandardInput.BaseStream.Close()
-                    $job.deadline = [datetime]::UtcNow.AddSeconds(15)
                 }
                 if (-not $process.HasExited) {
-                    if ([datetime]::UtcNow -lt $job.deadline) { return }
+                    if ($null -eq $job.deadline) { $job.deadline = [datetime]::UtcNow.AddSeconds(15) }
+                    if ([datetime]::UtcNow -lt $job.deadline) { $waiting = $true; return }
                     try { $process.Kill() } catch {}
                     throw '统一库响应超时，原数据保留'
                 }
@@ -153,12 +155,12 @@ if (!s.includes('BT_PANEL_RESPONSIVE_V1')) {
                     Send-Json $res @{ error = [string]$result.error } $code
                 }
             } catch {
+                try { if (-not $process.HasExited) { $process.Kill() } } catch {}
                 Write-Log $_.Exception.Message
                 try { Send-Json $res @{ error = [string]$_.Exception.Message } 500 } catch {}
             } finally {
-                if ($job.stdout -and ($process.HasExited -or [datetime]::UtcNow -ge $job.deadline)) { try { $process.Dispose() } catch {} }
+                if (-not $waiting) { try { $process.Dispose() } catch {} }
             }
-            if ($job.stdout -and -not $process.HasExited -and [datetime]::UtcNow -lt $job.deadline) { return }
             $script:libraryQueue = @($script:libraryQueue | Select-Object -Skip 1)
         }
     }

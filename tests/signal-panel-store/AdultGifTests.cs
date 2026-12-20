@@ -13,7 +13,7 @@ static class AdultGifTests
         public JsonNode LastFiles { get; private set; }
         public Task<JsonNode> WarmLinkPreview(JsonNode text) => Task.FromResult<JsonNode>(new JsonObject());
         public Task<JsonNode> SendText(JsonNode id, JsonNode text, JsonNode ranges, JsonNode options) => Task.FromResult<JsonNode>(new JsonObject { ["ok"] = true });
-        public Task<JsonNode> SendMedia(JsonNode id, JsonNode text, JsonNode files, JsonNode ranges, JsonNode options)
+        public Task<JsonNode> SendMedia(JsonNode id, JsonNode text, JsonNode files, JsonNode ranges, JsonNode options, CancellationToken ct = default)
         {
             LastConversation = id?.ToString();
             LastText = text?.ToString();

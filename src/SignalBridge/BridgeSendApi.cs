@@ -11,7 +11,7 @@ internal interface IBridgeSend
     int? OnlineContext { get; }
     Task<JsonNode> WarmLinkPreview(JsonNode text);
     Task<JsonNode> SendText(JsonNode id,JsonNode text,JsonNode ranges,JsonNode opts);
-    Task<JsonNode> SendMedia(JsonNode id,JsonNode text,JsonNode files,JsonNode ranges,JsonNode opts);
+    Task<JsonNode> SendMedia(JsonNode id,JsonNode text,JsonNode files,JsonNode ranges,JsonNode opts, CancellationToken ct = default);
     Task<JsonNode> EditMessage(JsonNode id,JsonNode target,JsonNode text,JsonNode ranges,JsonNode opts = null);
     Task<JsonNode> DeleteMessage(JsonNode id,JsonNode target,bool everyone);
     Task<JsonNode> SendReaction(JsonNode id,JsonNode target,JsonNode emoji,bool remove);

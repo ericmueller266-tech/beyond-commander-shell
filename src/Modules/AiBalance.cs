@@ -7,6 +7,7 @@ namespace BeyondShell;
 
 internal static class AiBalance
 {
+    static readonly HttpClient Shared = new(new SocketsHttpHandler { Proxy=CurrentSystemProxy.Create(), AllowAutoRedirect=false, UseCookies=false, PooledConnectionLifetime=TimeSpan.FromMinutes(5) }) { MaxResponseContentBufferSize=262144 };
     static readonly SemaphoreSlim slots = new(3,3);
     internal static Uri Endpoint(JsonNode row)
     {
@@ -85,8 +86,9 @@ internal static class AiBalance
                 case "gemini": request.Headers.Add("x-goog-api-key",key);break;
                 default: request.Headers.Add("Authorization","Bearer "+key);break;
             }
-            using var client=AiKeys.ChannelProxy(row) ?? new HttpClient(new SocketsHttpHandler{Proxy=CurrentSystemProxy.Create(),AllowAutoRedirect=false,UseCookies=false});
-            client.MaxResponseContentBufferSize=262144;
+            using var proxy=AiKeys.ChannelProxy(row);
+            if(proxy!=null)proxy.MaxResponseContentBufferSize=262144;
+            var client=proxy ?? Shared;
             using var timeout=new CancellationTokenSource(10000);
             using var response=await client.SendAsync(request,timeout.Token);
             if(!response.IsSuccessStatusCode)return new {error=(int)response.StatusCode switch {

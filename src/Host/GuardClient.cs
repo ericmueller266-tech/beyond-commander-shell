@@ -56,17 +56,16 @@ internal static class GuardClient
         }
     }
 
+    internal static bool Verify(string code,out string reason) => Check(code,0,default,out reason);
+#else
+    internal static bool Verify(string code,out string reason) => License.Verify(code,out reason)!=null;
+#endif
     static string ReadCode()
     {
         try { return File.ReadAllText(LicenseGate.KeyPath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return ""; }
     }
-    internal static bool Verify(string code,out string reason) => Check(code,0,default,out reason);
     internal static bool Current() => Verify(ReadCode(),out _);
-#else
-    internal static bool Verify(string code,out string reason) => License.Verify(code,out reason)!=null;
-    internal static bool Current() => true;
-#endif
     internal static string ReadAsset(string root,int resource)
     {
         if (resource < 1 || resource > Names.Length) throw new ArgumentOutOfRangeException(nameof(resource));

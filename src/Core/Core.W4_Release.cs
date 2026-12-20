@@ -98,7 +98,7 @@ internal static partial class Core
                 int opened = 0;
                 foreach (var u in want.Where(u => !have.Contains(sameUrl(u))))
                 {
-                    try { if ((await fetch($"http://127.0.0.1:{port}/json/new?{u}", "PUT", 3000)).ok) opened++; } catch { }
+                    try { if ((await fetch($"http://127.0.0.1:{port}/json/new?{Uri.EscapeDataString(u)}", "PUT", 3000)).ok) opened++; } catch { }
                 }
                 log("reopen tabs", label, opened, "of", want.Count);
                 return;

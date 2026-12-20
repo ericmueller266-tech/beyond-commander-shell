@@ -15,6 +15,7 @@ public static class BeyondSignalStatusBatch
 
     public static string[] Read(int[] ports)
     {
+        if (ports == null) return new string[0];
         var output = new string[ports.Length];
         var cursor = -1;
         var workers = new Task[Math.Min(ports.Length, 8)];

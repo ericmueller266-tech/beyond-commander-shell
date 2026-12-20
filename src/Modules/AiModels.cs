@@ -6,6 +6,7 @@ namespace BeyondShell;
 
 internal static class AiModels
 {
+    static readonly HttpClient Shared = new(new SocketsHttpHandler { Proxy=CurrentSystemProxy.Create(), AllowAutoRedirect=false, UseCookies=false, PooledConnectionLifetime=TimeSpan.FromMinutes(5) }) { MaxResponseContentBufferSize=8*1024*1024 };
     static string Url(string provider)=>provider switch
     {
         "deepseek"=>"https://api.deepseek.com/models",
@@ -99,8 +100,9 @@ internal static class AiModels
             else if(wire=="deepl")req.Headers.Add("Authorization","DeepL-Auth-Key "+key);
             else if(wire=="gemini")req.Headers.Add("x-goog-api-key",key);
             else req.Headers.Add("Authorization","Bearer "+key);
-            using var client=AiKeys.ChannelProxy(row) ?? new HttpClient(new SocketsHttpHandler{Proxy=CurrentSystemProxy.Create(),AllowAutoRedirect=false,UseCookies=false});
-            client.MaxResponseContentBufferSize=8*1024*1024;
+            using var proxy=AiKeys.ChannelProxy(row);
+            if(proxy!=null)proxy.MaxResponseContentBufferSize=8*1024*1024;
+            var client=proxy ?? Shared;
             using var timeout=new CancellationTokenSource(12000);
             using var response=await client.SendAsync(req,timeout.Token).ConfigureAwait(false);
 

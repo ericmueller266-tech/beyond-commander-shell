@@ -312,7 +312,13 @@ internal static partial class Core
         var others = engines.ads ? await adsOpenIds() : null;
         if (others == null) { log("ads quit skipped: unknown open profiles"); return; }
         if (others.Count > 0) { log("ads quit skipped: other environments still running", others.Count); return; }
-        if (adsServiceOwned) { if (adsServiceChild != null) await run("taskkill", new[] { "/PID", adsServiceChild.Id.ToString(), "/F" }, 8000); return; }
+        if (adsServiceOwned)
+        {
+            var child = adsServiceChild;
+            try { if (child != null && !child.HasExited) await run("taskkill", new[] { "/PID", child.Id.ToString(), "/F" }, 8000); }
+            catch (InvalidOperationException) { }
+            return;
+        }
         var pids = await adsPids(); if (pids.Count == 0) return;
         log("ads quit", string.Join(",", pids));
         await run("taskkill", new[] { "/F" }.Concat(pids.SelectMany(p => new[] { "/PID", p.ToString() })).ToList(), 8000);

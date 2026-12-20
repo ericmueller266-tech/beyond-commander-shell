@@ -48,7 +48,7 @@ function requestLimits(){
                     offset+=m[0].length;
                     ms+=Number(m[1])*({ms:1,s:1000,m:60000,h:3600000})[m[2]];
                 }
-                return offset===raw.length?Math.min(ms,86400000):0;
+                return offset===raw.length?Math.min(ms,billing?300000:60000):0;
             }
             const ms=Math.max(reset('x-ratelimit-reset-requests'),reset('x-ratelimit-reset-tokens'),
                 Number.isFinite(seconds)?Math.max(1,Math.min(billing?300:60,seconds))*1000:0)||2000;

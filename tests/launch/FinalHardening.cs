@@ -101,8 +101,16 @@ namespace BeyondShell.SignalBridge
             }
             response.Headers.TryAddWithoutValidation("x-ratelimit-reset-requests","2.5s");
             response.Headers.TryAddWithoutValidation("x-ratelimit-reset-tokens","1m10s");
-            if ((await bridge.Limited(response,"compound","openai",default,false)).Retry != 70)
+            if ((await bridge.Limited(response,"compound","openai",default,false)).Retry != 60)
                 throw new Exception("compound reset");
+            response.Headers.Remove("x-ratelimit-reset-tokens");
+            response.Headers.TryAddWithoutValidation("x-ratelimit-reset-tokens", "24h");
+            if (TranslationQueue.Retry(response, 1, true) != 300) throw new Exception("quota cap");
+            var other = new BridgeTranslation();
+            string key = TranslationQueue.Bucket(new Uri("https://test.invalid"), Guid.NewGuid().ToString());
+            new BridgeTranslation().limits.Block(key, response, "limited");
+            if (other.limits.Remaining(key).ms is < 59000 or > 60000 || await other.limits.Enter(key, false, default) != null)
+                throw new Exception("missing shared cooldown");
             response.Headers.Remove("x-ratelimit-reset-tokens");
             if (TranslationQueue.Retry(response, 1) != 2.5) throw new Exception("fractional reset");
         }
@@ -112,6 +120,32 @@ namespace BeyondShell.SignalBridge
     {
         internal static async Task CheckLifecycle(string root)
         {
+            using var probe = new BridgeLan(root,root,9302,19302,null,()=>[new LanNet("test","10.1.1.1","255.255.255.0")]);
+            probe.config["enabled"] = true;
+            var session = probe.sessions["fixture"] = new SessionEntry(probe.now() + 10000);
+            probe.Revoke("fixture");
+            using var client = new System.Net.Sockets.TcpClient();
+            if (probe.TryAttach("fixture", session, client) || session.Clients.Count != 0) throw new Exception("revoked session accepted");
+            using var timeout = new CancellationTokenSource(5000);
+            async Task<bool> Login(string ip, int status)
+            {
+                using var output = new MemoryStream();
+                using var input = new MemoryStream("{"u8.ToArray());
+                await probe.HandleRequestAsync(client, IPAddress.Parse(ip), "POST", "/lan/login",
+                    new() { ["Host"]="127.0.0.1:19302", ["Origin"]="https://127.0.0.1:19302", ["X-Signal-LAN"]="1" },
+                    input, output, timeout, timeout.Token);
+                return System.Text.Encoding.ASCII.GetString(output.ToArray()).StartsWith("HTTP/1.1 " + status);
+            }
+            for (int i=0; i<20; i++) if (!await Login("10.1.1.2",400)) throw new Exception("early throttle");
+            if (!await Login("10.1.1.2",429) || !await Login("10.1.1.3",400)) throw new Exception("per IP throttle");
+            foreach (var (header, status) in new[] { ("Content-Length: 1\r\nContent-Length: 2",400), ("Transfer-Encoding: chunked",501) })
+            {
+                using var stream = new MemoryStream();
+                stream.Write(System.Text.Encoding.ASCII.GetBytes("POST / HTTP/1.1\r\n"+header+"\r\n\r\n"));
+                stream.Position = 0;
+                if (await ReadHttpRequestAsync(stream,default,default) != null ||
+                    !System.Text.Encoding.ASCII.GetString(stream.ToArray()).Contains("HTTP/1.1 "+status)) throw new Exception("LAN framing");
+            }
             using var key = RSA.Create(2048);
             var request = new CertificateRequest("CN=localhost",key,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
             using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),DateTimeOffset.UtcNow.AddDays(1));
@@ -158,6 +192,24 @@ namespace BeyondShell
 
         static async Task CheckTranslationQueue()
         {
+            var queue = new TranslationQueue();
+            var host = new Uri("https://queue.invalid");
+            string busy = TranslationQueue.Bucket(host, Guid.NewGuid().ToString());
+            string blockedKey = TranslationQueue.Bucket(host, Guid.NewGuid().ToString());
+            using (var a = await queue.Enter(busy, false, default))
+            using (var b = await new TranslationQueue().Enter(busy, false, default))
+            using (var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests))
+            {
+                response.Headers.TryAddWithoutValidation("x-ratelimit-reset-requests","24h");
+                queue.Block(blockedKey, response, "limited");
+                using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath)
+                {
+                    UseShellExecute = false, CreateNoWindow = true,
+                    ArgumentList = { "--check-shared-route", busy, blockedKey }
+                });
+                await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+                if (child.ExitCode != 0) throw new Exception("cross-process translation queue " + child.ExitCode);
+            }
             using var guard = new CancellationTokenSource(6000);
             var ct = guard.Token;
             var handler = new RateMock();
@@ -171,7 +223,7 @@ namespace BeyondShell
                 throw new Exception("silent retry or spacing");
             await Fetch("one");
             var blocked = await Fetch("one");
-            if (handler.Calls != 3 || J.N0(blocked,"status") != 429 || int.Parse(J.S(blocked["headers"],"retry-after")) < 69)
+            if (handler.Calls != 3 || J.N0(blocked,"status") != 429 || int.Parse(J.S(blocked["headers"],"retry-after")) is < 59 or > 60)
                 throw new Exception("long shared hold");
             if (J.N0(await Fetch("two"),"status") != 429 || handler.Calls != 5)
                 throw new Exception("independent key or retry limit");
@@ -196,6 +248,14 @@ namespace BeyondShell
             try
             {
                 Js.UiSched = TaskScheduler.Default;
+                if (!File.Exists(LicenseGate.KeyPath) && GuardClient.Current()) throw new Exception("missing license accepted");
+                using (var response = new HttpResponseMessage { Content = new StreamContent(new MemoryStream(new byte[9])) })
+                using (var file = File.OpenHandle(Path.Combine(root,"limit"),FileMode.Create,FileAccess.Write))
+                {
+                    response.Content.Headers.ContentLength = null;
+                    try { await FastDownloader.CopyBody(response,file,0,null,_=>{},default,8); throw new Exception("unbounded download"); }
+                    catch (InvalidDataException) { if (RandomAccess.GetLength(file) != 0) throw; }
+                }
                 await BridgeSpeech.CheckLease(root);
                 await BridgeTranslation.CheckLimits();
                 await CheckTranslationQueue();

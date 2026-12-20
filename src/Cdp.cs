@@ -348,27 +348,38 @@ internal sealed class ChromeProc
 
     void Watch()
     {
-        var wh = new ProcWait(handle);
-        lock (wh)
+        bool held = false;
+        ProcWait wh = null;
+        try
         {
-            waitReg = ThreadPool.RegisterWaitForSingleObject(wh, (_, _) =>
+            handle.DangerousAddRef(ref held);
+            wh = new ProcWait(handle);
+            lock (wh)
             {
-                try
+                waitReg = ThreadPool.RegisterWaitForSingleObject(wh, (_, _) =>
                 {
-                    uint code = 0;
-                    try { GetExitCodeProcess(handle, out code); } catch { }
-                    Js.Post(() =>
+                    try
                     {
-                        ExitCode = code;
-                        try { Pipe3?.Dispose(); } catch { }
-                        try { Exited?.Invoke(this, EventArgs.Empty); } catch (Exception e) { Log.Crash("uncaught", e); }
-                    });
-                }
-                finally
-                {
-                    lock (wh) { try { waitReg.Unregister(null); } finally { wh.Dispose(); } }
-                }
-            }, null, Timeout.Infinite, true);
+                        uint code = 0;
+                        try { GetExitCodeProcess(handle, out code); } catch { }
+                        Js.Post(() =>
+                        {
+                            ExitCode = code;
+                            try { Pipe3?.Dispose(); } catch { }
+                            try { Exited?.Invoke(this, EventArgs.Empty); } catch (Exception e) { Log.Crash("uncaught", e); }
+                        });
+                    }
+                    finally
+                    {
+                        lock (wh) { try { waitReg.Unregister(null); } finally { try { wh.Dispose(); } finally { handle.DangerousRelease(); } } }
+                    }
+                }, null, Timeout.Infinite, true);
+            }
+        }
+        catch
+        {
+            try { wh?.Dispose(); } finally { if (held) handle.DangerousRelease(); }
+            throw;
         }
     }
 

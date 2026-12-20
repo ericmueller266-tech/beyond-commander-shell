@@ -286,12 +286,13 @@ internal sealed class SignalBridge : IDisposable, IBridgeReader, IBridgeWriter, 
     static readonly HashSet<string> ReadOnly = new(StringComparer.Ordinal) { "ping", "getNickname", "listConversations", "getAvatar", "getAttachment", "getPreviewImage", "getQuoteThumbnail", "getSticker", "transcriptionSource", "mediaAccess" };
 
     // 参数照 JSON.stringify 序列化（undefined → null）
-    public async Task<JsonNode> Call(string method, params JsonNode[] args)
+    public Task<JsonNode> Call(string method, params JsonNode[] args) => CallWithToken(default, method, args);
+    async Task<JsonNode> CallWithToken(CancellationToken ct, string method, params JsonNode[] args)
     {
         await EnsureInjected();
         string argList = string.Join(", ", args.Select(a => a == null ? "null" : a.ToJsonString(JsArgs)));
         bool readOnly = ReadOnly.Contains(method);
-        try { return await Cdp.Evaluate("window.__sb." + method + "(" + argList + ")", retryOnContextLoss: readOnly); }
+        try { return await Cdp.Evaluate("window.__sb." + method + "(" + argList + ")", retryOnContextLoss: readOnly, ct: ct); }
         catch (Exception error)
         {
             if (method == "getMessages") throw new BridgeOperationException("message-read-failed", error) { ReadDiagnostic = SignalBridge_ReadDiag(error) };
@@ -338,12 +339,14 @@ internal sealed class SignalBridge : IDisposable, IBridgeReader, IBridgeWriter, 
     public Task<JsonNode> SendReaction(JsonNode conversationId, JsonNode messageId, JsonNode emoji, bool remove) => Call("sendReaction", conversationId, messageId, emoji, remove);
 
     // files: [{ fileName, contentType, base64, width?, height? }]；附件写入接口不可用时不调用发送
-    public async Task<JsonNode> SendMedia(JsonNode id, JsonNode body, JsonNode files, JsonNode bodyRanges, JsonNode opts = null)
+    public async Task<JsonNode> SendMedia(JsonNode id, JsonNode body, JsonNode files, JsonNode bodyRanges, JsonNode opts = null, CancellationToken ct = default)
     {
-        await EnsureInjected();
+        ct.ThrowIfCancellationRequested();
+        await EnsureInjected().WaitAsync(ct);
         bool writerReady = false;
         try { if (InstallAttachmentWriter != null) writerReady = await InstallAttachmentWriter(Cdp, (string)id); } catch { }
         if (!writerReady) return new JsonObject { ["ok"] = false, ["error"] = "当前桌面端附件准备接口不可用，尚未调用发送", ["code"] = "attachment-writer-unavailable", ["stage"] = AttachmentProbeStage };
-        return await Call("sendMedia", id, body, files, bodyRanges ?? new JsonArray(), opts ?? new JsonObject());
+        ct.ThrowIfCancellationRequested();
+        return await CallWithToken(ct, "sendMedia", id, body, files, bodyRanges ?? new JsonArray(), opts ?? new JsonObject());
     }
 }

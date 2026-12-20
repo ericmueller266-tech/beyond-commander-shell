@@ -16,12 +16,17 @@ $ErrorActionPreference='Stop'
 $errors=$null
 $tree=[Management.Automation.Language.Parser]::ParseFile((Resolve-Path $PanelPath).Path,[ref]$null,[ref]$errors)
 if ($errors.Count) { throw $errors[0] }
+$standalone = (Split-Path -Leaf $PanelPath) -eq 'SignalUpdateWatch.ps1'
+if ($standalone) {
+    function Test-SignalProcess($p,$dir) { $p.CommandLine.Contains('--user-data-dir="' + $dir + '"') }
+}
 foreach ($name in 'Test-SignalProcess','Watch-SignalUpdate') {
+    if ($standalone -and $name -eq 'Test-SignalProcess') { continue }
     $fn=$tree.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
     if (!$fn) { throw "Missing $name" }
     . ([scriptblock]::Create($fn.Extent.Text))
 }
-if ($tree.Extent.Text -notmatch '(?m)^\s+Update-SignalParking\r?\n\s+Watch-SignalUpdate\r?$') { throw 'Watch-SignalUpdate is not called from the panel loop' }
+if (!$standalone -and $tree.Extent.Text -notmatch '(?m)^\s+Update-SignalParking\r?\n\s+Watch-SignalUpdate\r?$') { throw 'Watch-SignalUpdate is not called from the panel loop' }
 $exe='C:\Users\u\AppData\Local\Programs\signal-desktop\Signal.exe'
 $accounts=@(
     [pscustomobject]@{name='Account1';dataDir='D:\signaldata\Account1';webPort=7801},
@@ -61,6 +66,9 @@ Tick 4
 if (-not $updPending -or (@($updPending.names) -join ',') -ne 'Account1,Account2' -or (@($updPending.bridges) -join ',') -ne 'Account1') { throw 'did not remember the accounts open before the update' }
 Tick 8
 $installing=$false; $procs=@((Signal 50 $null $t0.AddSeconds(11)),(Bridge 'Account1'))
+$unknown=Signal 54 $null $t0
+$unknown.CreationDate=$null
+$procs+=$unknown
 $foreign=Signal 53 $null $t0.AddSeconds(11)
 $foreign.CommandLine='Signal.exe "--user-data-dir=D:\Signal Profiles\Outside"'
 $procs+=$foreign

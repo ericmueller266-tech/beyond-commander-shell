@@ -230,7 +230,7 @@ internal static partial class Core
     // R67 C#：钩子放在守护小进程里跑（同一个 exe 带 --guard，见 Guard.cs），它同时守着嵌进来的浏览器窗口：
     // 指挥舱万一崩溃 / 被结束，它把窗口恢复成普通窗口。这里负责启动它、读它报上来的每一行、把窗口清单发给它。
     static Process browserDragGuard; static readonly List<long> dragGuardRestarts = new();
-    static BlockingCollection<string> guardQ; static ManualResetEventSlim guardDrained;
+    static BlockingCollection<string> guardQ; static ManualResetEventSlim guardDrained; static Thread guardSender;
     static bool guardEverReady;
     static volatile string guardSnap = "";   // 最近一份窗口清单（崩溃时指挥舱自己也按它先救一次窗口）
     static string guardSent = "";
@@ -363,7 +363,7 @@ internal static partial class Core
             else if (GMINPRESS.IsMatch(line))
             {
                 var t = activeTab();
-                if (t != null && t.hwnd == (nint)long.Parse(line[9..]) && !overlay && !away()) { t.nativeMinEpoch = selectionEpoch; t.nativeMinUntil = Now + 1500; }
+                if (t != null && long.TryParse(line[9..], out var hwnd) && t.hwnd == (nint)hwnd && !overlay && !away()) { t.nativeMinEpoch = selectionEpoch; t.nativeMinUntil = Now + 1500; }
             }
             else if (line.StartsWith("INPUTSTATE ", StringComparison.Ordinal)) observeBrowserInputState(line);
             else if (line.StartsWith("INPUTCHORD ", StringComparison.Ordinal)) observeInputShortcut(line);
@@ -371,7 +371,9 @@ internal static partial class Core
             else if (line.StartsWith("FOCUS ", StringComparison.Ordinal))
             {
                 var hit = GFOCUS.Match(line); var t = activeTab();
-                if (hit.Success && t != null && t.hwnd == (nint)long.Parse(hit.Groups[1].Value)) onBrowserPointer(t, new W.POINT { x = int.Parse(hit.Groups[2].Value), y = int.Parse(hit.Groups[3].Value) }, long.Parse(hit.Groups[4].Value));
+                if (hit.Success && t != null && long.TryParse(hit.Groups[1].Value, out var hwnd) && t.hwnd == (nint)hwnd &&
+                    int.TryParse(hit.Groups[2].Value, out int x) && int.TryParse(hit.Groups[3].Value, out int y) &&
+                    long.TryParse(hit.Groups[4].Value, out long tick)) onBrowserPointer(t, new W.POINT { x = x, y = y }, tick);
             }
             else if (line.StartsWith("ERROR", StringComparison.Ordinal)) log("drag guard native error", Js.Slice(line, 5, 205));
         }
@@ -394,12 +396,13 @@ internal static partial class Core
         guardQ = q; guardDrained = drained;
         // 发：单独一条线程写，守护进程卡住也不会卡住界面
         var input = p.StandardInput;
-        new Thread(() =>
+        guardSender = new Thread(() =>
         {
             try { foreach (var s in q.GetConsumingEnumerable()) { input.Write(s); input.Write('\n'); input.Flush(); } }
             catch { }
             drained.Set();
-        }) { IsBackground = true, Name = "guard-send" }.Start();
+        }) { IsBackground = true, Name = "guard-send" };
+        guardSender.Start();
         // 收：一行一个事件，排到界面线程处理；卡顿记录（鼠标钩子晚了多久）直接记
         var output = p.StandardOutput;
         new Thread(() =>
@@ -428,6 +431,9 @@ internal static partial class Core
         if (browserDragGuard != p) { try { p.Dispose(); } catch { } return; }
         browserDragGuard = null;
         var q = guardQ; guardQ = null; try { q?.CompleteAdding(); } catch { }
+        var sender = guardSender; guardSender = null;
+        var drained = guardDrained; guardDrained = null;
+        _ = Task.Run(() => { sender?.Join(); drained?.Dispose(); q?.Dispose(); });
         try { p.Dispose(); } catch { }
         windowGroup?.Cancel();
         log("drag guard exit", code);

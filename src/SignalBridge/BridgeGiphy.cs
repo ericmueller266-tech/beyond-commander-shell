@@ -23,9 +23,21 @@ internal sealed class BridgeGiphy(string work, IBridgeSend bridge, Action<JsonNo
                 if (Assignment.Match(line) is { Success: true } m) return line[m.Length..].Trim().Trim('"', '\'').Trim();
         return defaultKey ?? Environment.GetEnvironmentVariable("GIPHY_API_KEY") ?? "";
     }
+    static readonly object SaveGate = new();
     void Save(string key)
     {
-        using var gate = new FileStream(file + ".gif.lock", FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+        lock (SaveGate)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try { SaveLocked(key); return; }
+                catch (IOException) when (attempt < 10) { Thread.Sleep(30); }
+            }
+        }
+    }
+    void SaveLocked(string key)
+    {
+        using var gate = new FileStream(file + ".gif.lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
         var lines = File.Exists(file) ? File.ReadAllLines(file).Where(line => !Assignment.IsMatch(line)).ToList() : new List<string>();
         lines.Add("GIPHY_API_KEY=" + key);
         var tmp = file + "." + Guid.NewGuid() + ".tmp";
@@ -121,9 +133,9 @@ internal sealed class BridgeGiphy(string work, IBridgeSend bridge, Action<JsonNo
         }
         catch { ct.ThrowIfCancellationRequested(); return Bad(502, "giphy-unreachable", true); }
     }
-    internal async Task<BridgeReply> Handle(Uri uri, string method, Stream input, CancellationToken ct)
+    internal async Task<BridgeReply> Handle(Uri uri, string method, Stream input, CancellationToken ct, bool lanAuth = false)
     {
-        if (method == "POST" && uri.AbsolutePath == "/api/gif/key") return await Update(input, ct);
+        if (method == "POST" && uri.AbsolutePath == "/api/gif/key") return lanAuth ? Bad(403, "local-only") : await Update(input, ct);
         if (method == "GET" && uri.AbsolutePath == "/api/gif/search") return await Search(uri, Key(), ct);
         if (method != "POST") return null;
         var match = Regex.Match(uri.AbsolutePath, @"^/api/conversations/([^/]+)/send-gif$");

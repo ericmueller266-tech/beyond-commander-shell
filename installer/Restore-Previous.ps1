@@ -33,7 +33,7 @@ try {
             [IO.Directory]::CreateDirectory($dst)|Out-Null
             Copy-Item -LiteralPath $config -Destination $dst
         }
-        $setup=Start-Process -FilePath $file -ArgumentList ('/DIR="'+$root+'"') -Wait -PassThru
+        $setup=Start-Process -FilePath $file -ArgumentList ('/DIR="'+($root -replace '(\\+)$','$1$1')+'"') -Wait -PassThru
         if($setup.ExitCode -notin 0,2){throw "安装向导已退出，返回码 $($setup.ExitCode)。"}
     }finally{$read.Dispose()}
 }catch{

@@ -74,7 +74,6 @@ function patch(source) {
   swap("text:source,to:'zh-CN',lane:'bubble',force", "text:source,to,lane:'bubble',force");
   swap('outputReady=true;', 'outputReady=true;rendered.set(row,done);');
   swap('!msg.isErased&&!msg.isViewOnce&&msg.direction', '!msg.isErased&&!msg.isViewOnce&&!msg.viewOnce&&(!msg.expiresAt||msg.expiresAt>Date.now())&&msg.direction');
-  swap('k=cacheIdentity(account,id,message,text,to)',"k=cacheIdentity(account,id,message,text,lane==='bubble'&&mode==='translate'?'zh-CN':to)");
   swap("const jobKey=k+'|'+variant+'|'+mode;", "const jobKey=JSON.stringify([k,variant,mode,revision,force]);");
   // Keep context in the request and draft/reply keys, never in a historical bubble identity.
   const contextPart='...(context.length?[contextSignature(context)]:[])';
@@ -125,7 +124,7 @@ function scopedClear(source) {
         row.continue();
       };
       tx.oncomplete=()=>resolve();
-      tx.onabort=()=>reject(Error('缓存清理失败'));
+      tx.onerror=tx.onabort=()=>reject(Error('缓存清理失败'));
     });
   }`);
 }

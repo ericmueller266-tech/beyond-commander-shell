@@ -1,3 +1,4 @@
+using System.IO.MemoryMappedFiles;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -11,20 +12,83 @@ namespace BeyondShell.SignalBridge;
 internal sealed class TranslationQueue(SemaphoreSlim global = null)
 {
     internal Func<long> clock = () => Environment.TickCount64;
-    sealed class Route
+    // Keep timing in session-local shared memory. Each live request owns a named
+    // event handle, so an exited bridge cannot leave a slot permanently occupied.
+    sealed class Route : IDisposable
     {
+        readonly string name;
+        readonly Mutex mutex;
+        readonly MemoryMappedFile memory;
+        readonly MemoryMappedViewAccessor view;
+        internal Route(string digest)
+        {
+            if (digest == null) return;
+            name = @"Local\BeyondTranslation.v1." + digest;
+            mutex = new Mutex(false, name + ".lock");
+            memory = MemoryMappedFile.CreateOrOpen(name, 24);
+            view = memory.CreateViewAccessor();
+        }
+
+        internal IDisposable Sync()
+        {
+            if (mutex == null) return null;
+            try { if (!mutex.WaitOne(1000)) throw new TimeoutException("翻译队列繁忙"); }
+            catch (AbandonedMutexException) { }
+            try
+            {
+                Next = view.ReadInt64(0);
+                long until = view.ReadInt64(8);
+                if (Until != until) Reason = "翻译服务返回 429";
+                Until = until;
+                Failures = view.ReadInt32(16);
+                return new Lease(() =>
+                {
+                    try { view.Write(0, Next); view.Write(8, Until); view.Write(16, Failures); }
+                    finally { mutex.ReleaseMutex(); }
+                });
+            }
+            catch { mutex.ReleaseMutex(); throw; }
+        }
+
+        internal bool TryReserve(out EventWaitHandle handle)
+        {
+            handle = null;
+            if (name == null) return true;
+            for (int i = 0; i < 2; i++)
+            {
+                var slot = new EventWaitHandle(false, EventResetMode.AutoReset, name + "." + i, out bool created);
+                if (created) { handle = slot; return true; }
+                slot.Dispose();
+            }
+            return false;
+        }
+
+        public void Dispose()
+        {
+            view?.Dispose();
+            memory?.Dispose();
+            mutex?.Dispose();
+            Slots.Dispose();
+        }
+
         internal readonly SemaphoreSlim Slots = new(2, 2);
         internal long Next, Until;
         internal int Users, Failures;
         internal string Reason;
     }
-    readonly Dictionary<string, Route> routes = new();
+    static readonly Dictionary<string, Route> SharedRoutes = new();
+    readonly Dictionary<string, Route> routes = SharedRoutes;
+    internal TranslationQueue(Func<long> testClock) : this((SemaphoreSlim)null)
+    {
+        clock = testClock;
+        routes = new();
+    }
 
     internal static string Bucket(Uri uri, string key) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             Encoding.UTF8.GetBytes(uri.IdnHost.ToLowerInvariant() + "\0" + key)));
 
-    internal static double Retry(HttpResponseMessage response, int failures)
+    internal static double Retry(HttpResponseMessage response, int failures, bool quota = false)
     {
         var headers = response.Headers;
         double seconds = 0;
@@ -56,7 +120,7 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
                 if (pos == value.Length) seconds = Math.Max(seconds, total);
             }
         }
-        return seconds > 0 ? Math.Min(seconds, 86400) : Math.Min(30, 2 << Math.Clamp(failures - 1, 0, 4));
+        return seconds > 0 ? Math.Min(seconds, quota ? 300 : 60) : Math.Min(30, 2 << Math.Clamp(failures - 1, 0, 4));
     }
 
     Route Get(string key)
@@ -66,15 +130,22 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
         {
             long now = clock();
             foreach (var old in routes.Where(p => p.Value.Users == 0 && p.Value.Next <= Environment.TickCount64 && p.Value.Until <= now).ToArray())
+            {
                 routes.Remove(old.Key);
+                old.Value.Dispose();
+            }
         }
-        return routes[key] = new Route();
+        return routes[key] = new Route(routes == SharedRoutes && key.Length == 64 && key.All(Uri.IsHexDigit) ? key : null);
     }
 
     internal (long ms, string reason) Remaining(string key)
     {
         lock (routes)
-            return routes.TryGetValue(key, out var r) ? (Math.Max(0, r.Until - clock()), r.Reason) : default;
+        {
+            var r = Get(key);
+            using var scope = r.Sync();
+            return (Math.Max(0, r.Until - clock()), r.Reason);
+        }
     }
 
     internal (long ms, string reason) Block(string key, HttpResponseMessage response, string reason, bool manual = false, bool quota = false)
@@ -82,11 +153,11 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
         lock (routes)
         {
             var r = Get(key);
-            double seconds = Retry(response, ++r.Failures);
+            using var scope = r.Sync();
+            double seconds = Retry(response, ++r.Failures, quota);
             long delay = (long)Math.Ceiling(seconds * 1000);
             if (global != null) delay = Math.Min(delay <= 15000 ? 15000L : long.MaxValue, delay + Random.Shared.Next(20, 121));
-            else if (!response.Headers.Contains("x-ratelimit-reset-requests") && !response.Headers.Contains("x-ratelimit-reset-tokens"))
-                delay = Math.Min(delay, quota ? 300000 : 60000);
+            delay = Math.Min(delay, quota ? 300000 : 60000);
             long now = clock();
             if (manual || now + delay >= r.Until) { r.Until = now + delay; r.Reason = reason; }
             return (r.Until - now, r.Reason);
@@ -98,13 +169,15 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
         lock (routes)
         {
             var r = Get(key);
+            using var scope = r.Sync();
             if (manual || r.Until <= clock()) { r.Until = 0; r.Failures = 0; }
         }
     }
 
     internal sealed class Lease(Action release) : IDisposable
     {
-        public void Dispose() => release();
+        Action pending = release;
+        public void Dispose() => Interlocked.Exchange(ref pending, null)?.Invoke();
     }
 
     internal async Task<Lease> Enter(string key, bool manual, CancellationToken ct)
@@ -112,8 +185,10 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
         Route r;
         lock (routes) { r = Get(key); r.Users++; }
         bool local = false, shared = false;
+        EventWaitHandle slot = null;
         void Release()
         {
+            slot?.Dispose();
             if (shared) global.Release();
             if (local) r.Slots.Release();
             lock (routes) r.Users--;
@@ -128,14 +203,19 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
                 long wait;
                 lock (routes)
                 {
+                    using var scope = r.Sync();
                     long now = clock();
                     long cooldown = manual ? 0 : r.Until - now;
                     if (cooldown > 15000) { Release(); return null; }
                     wait = Math.Max(cooldown, r.Next - Environment.TickCount64);
                     if (wait <= 0 && (global == null || shared))
                     {
-                        r.Next = Environment.TickCount64 + 200;
-                        return new Lease(Release);
+                        if (r.TryReserve(out slot))
+                        {
+                            r.Next = Environment.TickCount64 + 200;
+                            return new Lease(Release);
+                        }
+                        wait = 50;
                     }
                 }
                 if (shared) { global.Release(); shared = false; }
@@ -321,7 +401,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
         @"model_type|context|source_lang|temperature|top_p|reasoning|thinking|generationconfig|unsupported|not supported|unrecognized|unknown (field|parameter|name|argument)|extra inputs|additional propert|invalid (parameter|argument|value)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    // Scope backoff to this bridge and the selected route. Never log or retain raw credentials.
+    // Share backoff across bridges by route. Never log or retain raw credentials.
     readonly TranslationQueue limits = new();
     const string RouteError = "通道代理配置无效，请检查是否有重复使用同一密钥的记录。";
     const string CustomProxyError = "自定义通道暂不支持 SOCKS5 代理，已停止请求，未改用直连。";
@@ -338,7 +418,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
     }
 
     internal static Func<HttpRequestMessage,HttpClient> KeyTransport {get;set;}
-    internal Func<long> Clock { get => limits.clock; init => limits.clock = value; }
+    internal Func<long> Clock { get => limits.clock; init => limits = new TranslationQueue(value); }
     void CheckLimit(string bucket)
     {
         var (ms, reason) = limits.Remaining(bucket);

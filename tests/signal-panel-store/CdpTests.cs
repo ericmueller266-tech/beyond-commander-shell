@@ -559,6 +559,17 @@ static class CdpTests
               !api.Allowed(IPAddress.Loopback,host,null,"cross-site"), "bridge: deny foreign peers, hosts, origins and cross-site requests");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var ct = deadline.Token;
+        foreach (var path in new[] { "/api/gif/key", "/api/link-device", "/api/translation-diagnostic", "/api/adult-gif/recent" })
+        {
+            foreach (bool remote in new[] { true, false })
+            {
+                using var invalid = new MemoryStream("{"u8.ToArray());
+                using var localReply = await api.Dispatch(IPAddress.Loopback, path.EndsWith("recent") ? "DELETE" : "POST",
+                    path, host, null, null, null, invalid, ct, lanAuth: remote);
+                check(remote ? (int)localReply.StatusCode == 403 : (int)localReply.StatusCode is 200 or 400,
+                    "bridge: local-only " + path + " remote=" + remote + " " + localReply.StatusCode);
+            }
+        }
         using var early = await api.Dispatch(IPAddress.Loopback,"GET","/api/status",host,null,null,null,Stream.Null,ct);
         var pending = JsonNode.Parse(await early.Content.ReadAsStringAsync(ct));
         check((string)pending["status"]=="connecting" && pending["me"]==null, "bridge: status pending before startup");

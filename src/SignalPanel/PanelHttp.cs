@@ -288,7 +288,7 @@ internal sealed class PanelServer : IDisposable
         catch (Exception e)
         {
             log(e.Message);
-            return PanelReply.Error(e.Message, 500);
+            return PanelReply.Error((e as PanelStoreException)?.PublicMessage ?? "请求处理失败", 500);
         }
     }
 

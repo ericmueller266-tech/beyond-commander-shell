@@ -4,6 +4,24 @@ const vm = require('node:vm');
 const {watchComposer, modalBlocks, signalScope} = require('../tools/composer-scope.cjs');
 const {cacheDescriptor,pageTranslations} = require('../tools/translation-vault.cjs');
 
+test('Chinese bubble history uses the actual target language',()=>{
+  const {patch}=require('../tools/translation-vault.cjs');
+  // Keep the upstream fragments unrelated to the cache lookup as inert fixture lines.
+  const fragments=[...patch.toString().matchAll(/^  swap\((['"])(.*?)\1,/gm)].map(m=>m[2]);
+  const context='...(context.length?[contextSignature(context)]:[])';
+  const lookup='k=cacheIdentity(account,id,message,text,to)';
+  const generated=patch([...fragments.filter(s=>!s.includes('k=cacheIdentity')),context,context,lookup].join('\n'));
+  const target=generated.match(/const core=globalThis\.__btTranslateCore,to=.*?bubbleVariant=.*?;/)[0];
+  const key=generated.match(/^k=cacheIdentity.*$/m)[0];
+  const env={__btTranslateCore:{isChineseText:()=>true,isCantoneseText:()=>false},
+    account:'a',id:'room',message:'m',source:'你好',text:'你好',lane:'bubble',mode:'translate',
+    nativeVariant:()=>null,bubbleContext:[],cacheIdentity:(...parts)=>JSON.stringify(parts)};
+  const get=lang=>vm.runInNewContext(target+key,{...env,cfg:{lang}});
+  assert.notEqual(get('en'),get('fr'));
+  env.__btTranslateCore.isCantoneseText=()=>true;
+  assert.equal(get('en'),get('fr'));
+});
+
 test('Signal cache requires a live matching bubble and skips ephemeral content',()=>{
   const row={id:'m',conversationId:'room',text:'hello'};
   const state={conversations:[{id:'room'}],messages:[row]};

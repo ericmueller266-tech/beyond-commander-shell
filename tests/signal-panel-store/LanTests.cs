@@ -181,6 +181,15 @@ static class LanTests
             lanAdmin.Headers.Add("Cookie", cookiePair);
             Check(http.SendAsync(lanAdmin).GetAwaiter().GetResult().StatusCode == HttpStatusCode.Forbidden, "lan: /api/lan blocked for remote LAN session");
 
+            foreach (var path in new[] { "/api/gif/key", "/api/link-device", "/api/translation-diagnostic", "/api/adult-gif/recent" })
+            {
+                using var localOnly = new HttpRequestMessage(path.EndsWith("recent") ? HttpMethod.Delete : HttpMethod.Post, origin + path);
+                localOnly.Headers.Add("Origin", origin);
+                localOnly.Headers.Add("Cookie", cookiePair);
+                using var denied = http.SendAsync(localOnly).GetAwaiter().GetResult();
+                Check(denied.StatusCode == HttpStatusCode.Forbidden, "lan: authenticated local-only " + path);
+            }
+
             // Logout invalidates session
             using var logout = new HttpRequestMessage(HttpMethod.Post, origin + "/lan/logout");
             logout.Headers.Add("Origin", origin);

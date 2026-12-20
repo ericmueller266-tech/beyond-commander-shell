@@ -56,7 +56,7 @@ internal sealed partial class BridgeLan : IDisposable
     volatile JsonObject config = new() { ["enabled"] = false };
     string fingerprint = "";
     string lastError = "";
-    int activeHashes, loginCount, disposed;
+    int activeHashes, disposed;
     readonly SemaphoreSlim lifecycle = new(1, 1);
     long generation;
 
@@ -70,7 +70,7 @@ internal sealed partial class BridgeLan : IDisposable
             if (Interlocked.Decrement(ref references) == 0) certificate.Dispose();
         }
     }
-    long loginWindow;
+    readonly Dictionary<string, FailureEntry> logins = new(StringComparer.Ordinal);
 
     TcpListener listener;
     CertificateLease activeCert;
@@ -531,6 +531,17 @@ internal sealed partial class BridgeLan : IDisposable
         if (toClose != null) foreach (var c in toClose) try { c.Dispose(); } catch { }
     }
 
+    bool TryAttach(string token, SessionEntry session, TcpClient client)
+    {
+        lock (sync)
+        {
+            if (!sessions.TryGetValue(token, out var cur) || !ReferenceEquals(cur, session) || session.Until <= now())
+                return false;
+            session.Clients.Add(client);
+            return true;
+        }
+    }
+
     void Revoke(string token, TcpClient except = null)
     {
         TcpClient[] clients = null;
@@ -637,11 +648,22 @@ internal sealed partial class BridgeLan : IDisposable
             if (idx <= 0) continue;
             string k = lines[i][..idx].Trim();
             string v = lines[i][(idx + 1)..].Trim();
+            if (k.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) && headers.TryGetValue(k, out var prior) && prior == v) continue;
             headers[k] = headers.TryGetValue(k, out var existing) ? existing + "; " + v : v;
         }
         using var body = new MemoryStream();
-        if (headers.TryGetValue("Content-Length", out var clStr) && long.TryParse(clStr, out long cl) && cl > 0)
+        if (headers.ContainsKey("Transfer-Encoding"))
         {
+            await WriteJsonAsync(stream, 501, new JsonObject { ["error"]="unsupported-transfer-encoding" }, null, bodyCt);
+            return null;
+        }
+        if (headers.TryGetValue("Content-Length", out var clStr))
+        {
+            if (!long.TryParse(clStr, System.Globalization.NumberStyles.None, null, out long cl))
+            {
+                await WriteJsonAsync(stream, 400, new JsonObject { ["error"]="invalid-content-length" }, null, bodyCt);
+                return null;
+            }
             if (cl > BridgeSendApi.SendLimit)
             {
                 await WriteJsonAsync(stream, 413, new JsonObject { ["error"]="body-too-large", ["message"]="请求内容过大" }, null, bodyCt);
@@ -786,9 +808,13 @@ internal sealed partial class BridgeLan : IDisposable
             bool throttled;
             lock (sync)
             {
-                if (t - loginWindow >= 60000) { loginWindow = t; loginCount = 0; }
-                throttled = activeHashes >= 2 || loginCount >= 20 || (failures.TryGetValue(ip, out var f) && f.Count >= 5);
-                if (!throttled) { loginCount++; activeHashes++; }
+                if (!logins.TryGetValue(ip, out var window) || window.Until <= t)
+                {
+                    if (logins.Count >= 256) logins.Remove(logins.MinBy(x => x.Value.Until).Key);
+                    logins[ip] = window = new FailureEntry(0, t + 60000);
+                }
+                throttled = activeHashes >= 2 || window.Count >= 20 || (failures.TryGetValue(ip, out var f) && f.Count >= 5);
+                if (!throttled) { window.Count++; activeHashes++; }
             }
             if (throttled)
             {
@@ -864,12 +890,18 @@ internal sealed partial class BridgeLan : IDisposable
             await WriteJsonAsync(output, 200, new JsonObject { ["username"] = config["username"]?.ToString() ?? "", ["expires"] = session.Until }, null, ct);
             return;
         }
-        if (pathname == "/api/lan" || pathname.StartsWith("/api/lan/", StringComparison.Ordinal) || pathname == "/api/transcription/install")
+        if (pathname == "/api/lan" || pathname.StartsWith("/api/lan/", StringComparison.Ordinal) ||
+            pathname is "/api/transcription/install" or "/api/gif/key" or "/api/link-device" or "/api/translation-diagnostic" ||
+            (pathname == "/api/adult-gif/recent" && method == "DELETE"))
         {
             await WriteJsonAsync(output, 403, new JsonObject { ["error"] = "此设置只能在主人电脑上操作" }, null, ct);
             return;
         }
-        lock (sync) session.Clients.Add(client);
+        if (!TryAttach(token, session, client))
+        {
+            await WriteJsonAsync(output, 401, new JsonObject { ["error"] = "登录已失效，请重新登录" }, null, ct);
+            return;
+        }
         using var reply = await handler(new LanRequest(peer, method, rawUrl, H, body), ct);
         await WriteHttpResponseAsync(output, method, reply, reqTimeout, ct);
     }

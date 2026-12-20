@@ -114,6 +114,7 @@ internal static class BridgeMediaFormat
         string type = gif ? "image/gif" : "video/mp4";
         string fileName = gif ? "clip.gif" : "clip.mp4";
         string base64 = file?["base64"]?.ToString() ?? "";
+        if (base64.Length > (MaxOutputBytes + 2) / 3 * 4) throw new BridgeMediaFormatException("size", "媒体过大");
         if (string.Equals(file?["contentType"]?.ToString(), type, StringComparison.OrdinalIgnoreCase) && clip == null)
         {
             if (gif) CheckAnimation(Convert.FromBase64String(base64));
@@ -187,7 +188,7 @@ internal static class BridgeMediaFormat
         }
         catch (BridgeMediaFormatException) { throw; }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception ex) { throw new BridgeMediaFormatException("media-conversion", "媒体转换失败：" + ex.Message); }
+        catch (Exception) { throw new BridgeMediaFormatException("media-conversion", "媒体转换失败"); }
         finally
         {
             try { if (dir != null && Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
@@ -233,10 +234,7 @@ internal static class BridgeMediaFormat
         }
         finally
         {
-            if (!proc.HasExited)
-            {
-                try { proc.Kill(true); await proc.WaitForExitAsync(); } catch { }
-            }
+            try { if (!proc.HasExited) { proc.Kill(true); await proc.WaitForExitAsync(); } } catch { }
         }
     }
 }

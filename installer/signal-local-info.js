@@ -44,21 +44,21 @@ export async function localInfo(city, fetcher = fetch) {
     const v = { place: [g.name, g.admin1, g.country].filter(Boolean).join('，'), tz: g.timezone || '', us };
     if (wx?.current) v.weather = { temp: wx.current.temperature_2m, desc: code(wx.current.weather_code) };
     const d = wx?.daily;
-    if (d?.time) {
-      v.days = d.time.slice(0, 2).map((t, i) => ({ day: i ? '明天' : '今天', max: d.temperature_2m_max[i], min: d.temperature_2m_min[i], desc: code(d.weather_code[i]) }));
+    if (Array.isArray(d?.time)) {
+      v.days = d.time.slice(0, 2).map((t, i) => ({ day: i ? '明天' : '今天', max: d.temperature_2m_max?.[i], min: d.temperature_2m_min?.[i], desc: code(d.weather_code?.[i]) }));
       v.forecastWarn = d.time.map((t, i) => {
         const hit = [];
-        if (d.weather_code[i] >= 95) hit.push('雷暴');
-        if (d.precipitation_sum[i] >= 50) hit.push('暴雨（' + Math.round(d.precipitation_sum[i]) + ' 毫米）');
-        if (d.snowfall_sum[i] >= 10) hit.push('大雪（' + Math.round(d.snowfall_sum[i]) + ' 厘米）');
-        if (d.wind_gusts_10m_max[i] >= 75) hit.push('大风（阵风 ' + Math.round(d.wind_gusts_10m_max[i]) + ' 公里/小时）');
-        if (d.temperature_2m_max[i] >= 38) hit.push('高温 ' + Math.round(d.temperature_2m_max[i]) + '°C');
-        if (d.temperature_2m_min[i] <= -15) hit.push('严寒 ' + Math.round(d.temperature_2m_min[i]) + '°C');
+        if (d.weather_code?.[i] >= 95) hit.push('雷暴');
+        if (d.precipitation_sum?.[i] >= 50) hit.push('暴雨（' + Math.round(d.precipitation_sum?.[i]) + ' 毫米）');
+        if (d.snowfall_sum?.[i] >= 10) hit.push('大雪（' + Math.round(d.snowfall_sum?.[i]) + ' 厘米）');
+        if (d.wind_gusts_10m_max?.[i] >= 75) hit.push('大风（阵风 ' + Math.round(d.wind_gusts_10m_max?.[i]) + ' 公里/小时）');
+        if (d.temperature_2m_max?.[i] >= 38) hit.push('高温 ' + Math.round(d.temperature_2m_max?.[i]) + '°C');
+        if (d.temperature_2m_min?.[i] <= -15) hit.push('严寒 ' + Math.round(d.temperature_2m_min?.[i]) + '°C');
         return hit.length ? (['今天', '明天', '后天'][i] || t) + '：' + hit.join('、') : '';
       }).filter(Boolean);
     }
     if (alerts?.features) v.alerts = alerts.features.slice(0, 4).map(f => ({ title: f.properties?.event || '', area: f.properties?.areaDesc || '', until: f.properties?.ends || f.properties?.expires || '' })).filter(a => a.title);
-    if (quakes?.features) v.quakes = quakes.features.map(f => ({ mag: f.properties.mag, place: f.properties.place || '', time: f.properties.time, url: f.properties.url, km: Math.round(km(lat, lon, f.geometry.coordinates[1], f.geometry.coordinates[0])) }));
+    if (quakes?.features) v.quakes = quakes.features.map(f => ({ mag: f.properties.mag, place: f.properties.place || '', time: f.properties.time, url: f.properties.url, km: Math.round(km(lat, lon, f.geometry?.coordinates?.[1], f.geometry?.coordinates?.[0])) }));
     if (rss) v.news = parseNews(rss);
     if (cache.size >= 100) cache.delete(cache.keys().next().value);
     cache.set(city.toLowerCase(), { at: Date.now(), value: v });

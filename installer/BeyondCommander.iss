@@ -761,8 +761,8 @@ var Problem: String;
 begin
   if BridgePrepared and (not AppFilesInstalled) then begin
     if FilesSaved and (not SetupScript('Save-UpgradeFiles.ps1', '-Restore -App "' + ExpandConstant('{app}') + '"')) then
-      Problem := '旧版文件恢复失败，请保留账号数据并重新安装。'
-    else Problem := BridgeStep('Rollback');
+      Problem := '旧版文件恢复失败，请保留账号数据并重新安装。';
+    Problem := Problem + BridgeStep('Rollback');
     if (Problem <> '') and (not WizardSilent) then MsgBox(Problem, mbError, MB_OK);
   end;
 end;

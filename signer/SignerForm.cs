@@ -81,6 +81,7 @@ internal sealed class SignerForm : Form
         try
         {
             if (!File.Exists(path)) { SetNoKey($"没找到私钥文件。请把「{KeyName}」放到本程序同一个文件夹，或点下面「选择私钥文件…」。"); return; }
+            ClearKey();
             priv = Convert.FromBase64String(File.ReadAllText(path).Trim());
             if (License.PublicKeyOf(priv) != License.PublicKeyB64) { SetNoKey("这把私钥与指挥舱不匹配，请选择原配授权私钥。"); return; }
             keyPath = path;
@@ -88,10 +89,22 @@ internal sealed class SignerForm : Form
             status.Text = "私钥已加载 ✓（" + Path.GetFileName(path) + "）。生成的授权码对应的公钥请确认已装进指挥舱。";
             genBtn.Enabled = true;
         }
-        catch (Exception e) { priv = null; SetNoKey("私钥文件读不了或格式不对：" + e.Message); }
+        catch (Exception e) { SetNoKey("私钥文件读不了或格式不对：" + e.Message); }
     }
 
-    void SetNoKey(string msg) { priv = null; genBtn.Enabled = false; status.ForeColor = Color.FromArgb(200, 60, 60); status.Text = msg; }
+    void ClearKey()
+    {
+        if (priv != null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(priv);
+        priv = null;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        ClearKey();
+        base.Dispose(disposing);
+    }
+
+    void SetNoKey(string msg) { ClearKey(); genBtn.Enabled = false; status.ForeColor = Color.FromArgb(200, 60, 60); status.Text = msg; }
 
     void PickKey()
     {
