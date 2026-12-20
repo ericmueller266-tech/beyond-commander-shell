@@ -183,16 +183,26 @@
  // Signal handles Escape on document even without an open panel. Check overlays before that handler.
  window.addEventListener('keydown',e=>{
    if(e.key!=='Escape'||!e.isTrusted||e.defaultPrevented||e.repeat||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
-   if(!ready()||owned(e.target)||globalThis.__sdPending?.()||!gate.thread())return;
+   if(closed||owned(e.target)||globalThis.__sdSending?.()||!gate.thread())return;
    if(e.target.closest?.('input,textarea,[role=search],[role=combobox],[aria-expanded=true]'))return;
    const editor=document.querySelector(field);
-   if(!editor?.getClientRects().length||editor.textContent.trim()||editor.querySelector('img,video,[data-mention]'))return;
-   if(document.querySelector('html.bt-dock-open,html[data-bt-crm="open"],#bt-more-tools:not([hidden]),#bt-rail-menu:not([hidden])'))return;
-   const panels='[role=dialog],[role=alertdialog],[aria-modal=true],[role=menu],[role=listbox],dialog[open],.module-confirmation-dialog__overlay,.module-emoji-picker,#lightbox,.module-sticker-picker,.module-sticker-manager__preview-modal__overlay,.module-reaction-viewer,.module-ReactionPicker,.module-contact-modal,.module-modal-host__overlay,.ConversationPanel,.module-conversation-panel,.CompositionArea .module-quote,.CompositionArea .module-attachments,.CompositionArea [class*="Attachment"],.CompositionArea [class*="Recording"]';
-   // Signal 8.38 wraps the normal conversation in nested ConversationPanels.
-   if([...document.querySelectorAll(panels)].some(n=>n.getClientRects().length&&
-      !(n.matches('.ConversationPanel,.module-conversation-panel')&&n.contains(editor))))return;
-   // Local DOM shortcut only. No global keys, chat selection, or send action.
+   if(!editor?.getClientRects().length||editor.textContent.replace(/[\u200B-\u200D\uFEFF]/g,'').trim()||editor.querySelector('img,video,[data-mention]'))return;
+   if(document.documentElement.matches('.bt-dock-open,[data-bt-crm="open"]'))return;
+   const panels=[
+     '[role=dialog],[role=alertdialog],[aria-modal=true],[role=menu],[role=listbox],dialog[open],#lightbox',
+     '.module-confirmation-dialog__overlay,.module-emoji-picker,.module-sticker-picker,.FunPopover,[data-fun-overlay]',
+     '.module-sticker-manager__preview-modal__overlay,.module-reaction-viewer,.module-ReactionPicker,.module-contact-modal',
+     '.ConversationPanel,.module-conversation-panel,.CompositionArea .module-quote,#bt-more-tools,#bt-rail-menu'
+   ].join(',');
+   for(const panel of document.querySelectorAll(panels)){
+     // The normal timeline can itself be wrapped in nested ConversationPanels.
+     if(panel.matches('.ConversationPanel,.module-conversation-panel')&&panel.contains(editor))continue;
+     if(panel.closest('[hidden],[aria-hidden=true]'))continue;
+     const rect=panel.getBoundingClientRect();
+     if(rect.width>0&&rect.height>0&&rect.bottom>0&&rect.right>0&&rect.top<innerHeight&&rect.left<innerWidth&&
+        panel.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))return;
+   }
+   // Signal 8.20 listens on document, 8.37 on window. Bubble one shortcut to both.
    const close=new KeyboardEvent('keydown',{key:'C',code:'KeyC',ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true});
    if(!document.dispatchEvent(close))block(e);
  },true);
