@@ -83,14 +83,14 @@ namespace BeyondShell.SignalBridge
             {
                 using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent("{}") };
                 response.Headers.RetryAfter = new(TimeSpan.FromSeconds(seconds));
-                return (await bridge.Limited(response,"route","google",default)).Retry;
+                return (await bridge.Limited(response,"route","google",default,manual:false)).Retry;
             }
-            await Limit(300);
+            if (await Limit(300) != 60) throw new Exception("rate limit cap");
             clock = 1000;
-            if (await Limit(1) != 299) throw new Exception("shortened retry response");
+            if (await Limit(1) != 59) throw new Exception("shortened retry response");
             try { bridge.CheckLimit("route"); throw new Exception("lost limit"); }
-            catch (Failure e) when (e.Retry == 299) { }
-            clock = 300000;
+            catch (Failure e) when (e.Retry == 59) { }
+            clock = 60000;
             bridge.CheckLimit("route");
         }
     }
