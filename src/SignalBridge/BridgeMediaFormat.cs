@@ -222,10 +222,8 @@ internal static class BridgeMediaFormat
             string stderr = await stderrTask;
             if (proc.ExitCode != 0)
             {
-                string reason = stderr.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
-                    .Select(s => s.Trim()).LastOrDefault(s => s.Length > 0) ?? $"exit {proc.ExitCode}";
-                if (reason.Length > 160) reason = reason[..160];
-                throw new BridgeMediaFormatException("media-conversion", "媒体转换失败：" + reason);
+                System.Diagnostics.Trace.TraceError("ffmpeg: {0}", stderr);
+                throw new BridgeMediaFormatException("media-conversion", "媒体转换失败，请检查文件格式。");
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

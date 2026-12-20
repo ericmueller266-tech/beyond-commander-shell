@@ -142,11 +142,19 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
         return routes[key] = new Route(routes == SharedRoutes && key.Length == 64 && key.All(Uri.IsHexDigit) ? key : null);
     }
 
+    Lease Pin(string key, out Route route)
+    {
+        Route r;
+        lock (routes) { r = Get(key); r.Users++; }
+        route = r;
+        return new Lease(() => { lock (routes) r.Users--; });
+    }
+
     internal (long ms, string reason) Remaining(string key)
     {
-        lock (routes)
+        using var pin = Pin(key, out var r);
+        lock (r)
         {
-            var r = Get(key);
             using var scope = r.Sync();
             return (Math.Max(0, r.Until - clock()), r.Reason);
         }
@@ -154,25 +162,25 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
 
     internal (long ms, string reason) Block(string key, HttpResponseMessage response, string reason, bool manual = false, bool quota = false)
     {
-        lock (routes)
+        using var pin = Pin(key, out var r);
+        lock (r)
         {
-            var r = Get(key);
             using var scope = r.Sync();
             double seconds = Retry(response, ++r.Failures, quota);
             long delay = (long)Math.Ceiling(seconds * 1000);
             if (global != null) delay = Math.Min(delay <= 15000 ? 15000L : long.MaxValue, delay + Random.Shared.Next(20, 121));
             delay = Math.Min(delay, quota ? 300000 : 60000);
             long now = clock();
-            if (manual || now + delay >= r.Until) { r.Until = now + delay; r.Reason = reason; }
+            if (now + delay > r.Until) { r.Until = now + delay; r.Reason = reason; }
             return (r.Until - now, r.Reason);
         }
     }
 
     internal void Success(string key, bool manual = false)
     {
-        lock (routes)
+        using var pin = Pin(key, out var r);
+        lock (r)
         {
-            var r = Get(key);
             using var scope = r.Sync();
             if (manual || r.Until <= clock()) { r.Until = 0; r.Failures = 0; }
         }
@@ -207,7 +215,7 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
             {
                 ct.ThrowIfCancellationRequested();
                 long wait;
-                lock (routes)
+                lock (r)
                 {
                     using var scope = r.Sync();
                     long now = clock();
@@ -225,7 +233,7 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
                     }
                 }
                 if (shared) { global.Release(); shared = false; }
-                if (wait > 0) await Task.Delay((int)wait, ct);
+                if (wait > 0) await Task.Delay((int)Math.Clamp(wait, 0, 300_000), ct);
                 else { await global.WaitAsync(ct); shared = true; }
             }
         }

@@ -8,6 +8,12 @@ const path = require('node:path');
 // 合并不丢东西：当前已有的字段保留，旧资料里不一样的写进备注；跟进记录全部保留；被合并 / 删除的原资料进回收站（最多 200 份）。
 function edit(file, pairs) {
   let s = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  // Upgrade an already patched store before matching the current templates.
+  if (path.basename(file) === 'bt-store.js') {
+    s = s.replace('await storage.set({[CRM_TRASH]: [entry, ...list].slice(0, 200)});', 'return [entry, ...list].slice(0, 200);')
+      .replace('        await pushTrash(storage,{key:m.from', '        update[CRM_TRASH]=await pushTrash(storage,{key:m.from')
+      .replace("        if (Object.hasOwn(all,m.key)) await pushTrash(storage,{key:m.key,value:all[m.key],at:Date.now(),reason:'deleted'});\n", '');
+  }
   for (const [from, to] of pairs) {
     if (s.includes(to)) continue;
     if (s.split(from).length !== 2) throw Error(path.basename(file) + ' changed shape; update tools/crm-no-loss.cjs: ' + from.slice(0, 70));
@@ -35,7 +41,7 @@ function absorbContact(current, incoming, label) {
 }
 async function pushTrash(storage, entry) {
   const state = await storage.get(CRM_TRASH), list = Array.isArray(state[CRM_TRASH]) ? state[CRM_TRASH] : [];
-  await storage.set({[CRM_TRASH]: [entry, ...list].slice(0, 200)});
+  return [entry, ...list].slice(0, 200);
 }
 const contactLabel = (key, value) => { const c = contact(value); return c.name || c.siteLabel || key; };
 `;
@@ -51,7 +57,7 @@ const STORE_OPS = `    if (m.op === 'crm-merge' || m.op === 'crm-trash' || m.op 
         if (!Object.hasOwn(all,m.from)) throw Error('旧记录已不在，可能已经合并过了');
         if (!equal(contact(all[m.from]),contact(m.fromBase))) throw Error('旧记录刚被其他页面修改，请重新打开再合并');
         const source=all[m.from];
-        await pushTrash(storage,{key:m.from,value:source,at:Date.now(),reason:'merged',into:m.into});
+        update[CRM_TRASH]=await pushTrash(storage,{key:m.from,value:source,at:Date.now(),reason:'merged',into:m.into});
         all[m.into]=absorbContact(all[m.into],source,contactLabel(m.from,source));
         delete all[m.from];
       } else {
@@ -168,7 +174,9 @@ module.exports = function crmNoLoss(patch) {
     ['function mergeContact(current, incoming) {', STORE_HELPERS + 'function mergeContact(current, incoming) {'],
     ["    if (m.op === 'crm-delta' || m.op === 'crm-delete' || m.op === 'crm-import') {", STORE_OPS + "    if (m.op === 'crm-delta' || m.op === 'crm-delete' || m.op === 'crm-import') {"],
     ["        if (Object.hasOwn(all,m.key)) await storage.set({'bt:crm:last-deleted':{key:m.key,value:all[m.key],at:Date.now()}});",
-     "        if (Object.hasOwn(all,m.key)) await storage.set({'bt:crm:last-deleted':{key:m.key,value:all[m.key],at:Date.now()}});\n        if (Object.hasOwn(all,m.key)) await pushTrash(storage,{key:m.key,value:all[m.key],at:Date.now(),reason:'deleted'});"],
+     "        if (Object.hasOwn(all,m.key)) { const entry={key:m.key,value:all[m.key],at:Date.now()}; update['bt:crm:last-deleted']=entry; update[CRM_TRASH]=await pushTrash(storage,{...entry,reason:'deleted'}); }"],
+    ["    if (m.op === 'crm-delta' || m.op === 'crm-delete' || m.op === 'crm-import') {", "    if (m.op === 'crm-delta' || m.op === 'crm-delete' || m.op === 'crm-import') {\n      const update={};"],
+    ["await storage.set({[CRM]:all});return {value:all,contact:m.key", "update[CRM]=all; await storage.set(update);return {value:all,contact:m.key"],
   ]);
   edit(path.join(patch, 'contentscript/wbx-crm.js'), [
     ['    function lastActivity(c) { return c.records[0]?.time || 0; }', '    function lastActivity(c) { return c.records[0]?.time || 0; }\n' + CLIENT_HELPERS],

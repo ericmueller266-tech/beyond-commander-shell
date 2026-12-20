@@ -5,9 +5,15 @@ if ($PSVersionTable.PSVersion.Major -le 5) {
     if (($env:PSModulePath -split ';')[0] -ne $systemModules) { $env:PSModulePath = $systemModules + ';' + $env:PSModulePath }
 }
 $file = Join-Path $PSScriptRoot 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
-$signature = Get-AuthenticodeSignature -LiteralPath $file
-if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo('SimpleName', $false) -ne 'Microsoft Corporation') {
-    throw 'The downloaded WebView2 installer did not pass Microsoft signature verification.'
-}
-$product = (Get-Item -LiteralPath $file).VersionInfo
-Write-Host "Validated Microsoft WebView2 installer $($product.FileVersion) SHA-256 $((Get-FileHash -LiteralPath $file).Hash)"
+$guard = [IO.File]::Open($file, "Open", "Read", "Read")
+try {
+    $signature = Get-AuthenticodeSignature -LiteralPath $file
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo('SimpleName', $false) -ne 'Microsoft Corporation') {
+        throw 'The downloaded WebView2 installer did not pass Microsoft signature verification.'
+    }
+    $product = (Get-Item -LiteralPath $file).VersionInfo
+    Write-Host "Validated Microsoft WebView2 installer $($product.FileVersion) SHA-256 $((Get-FileHash -LiteralPath $file).Hash)"
+
+    $process = Start-Process -FilePath $file -ArgumentList '/silent','/install' -WindowStyle Hidden -Wait -PassThru
+    exit $process.ExitCode
+} finally { $guard.Dispose() }

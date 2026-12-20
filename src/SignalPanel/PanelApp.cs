@@ -33,6 +33,12 @@ internal sealed partial class PanelApp
     static string S(JsonNode n) => PanelStore.Str(n);
 
     // PowerShell 的 [bool]：null、false、0、"" 为假，其余（包括字符串 "false"）为真
+    string PublicError(Exception e)
+    {
+        Store.Log(e.ToString());
+        return (e as PanelStoreException)?.PublicMessage ?? "请求处理失败，请重试。";
+    }
+
     internal static bool PsBool(JsonNode n)
     {
         if (n == null) return false;
@@ -130,11 +136,12 @@ internal sealed partial class PanelApp
                 if ((DateTime.UtcNow - w.started).TotalSeconds > 60) throw new PanelStoreException("转写检测超时，请检查磁盘和安全软件后重试。");
                 if (!w.process.HasExited || !w.stdout.IsCompleted || !w.stderr.IsCompleted) return;
                 string text = w.stdout.Result;
-                if (text.Trim() == "") throw new PanelStoreException("检测程序未返回结果：" + w.stderr.Result);
+                if (w.stderr.Result.Length > 0) Store.Log(w.stderr.Result);
+                if (text.Trim() == "") throw new PanelStoreException("检测程序未返回结果，请重试。");
                 TranscriptionCheck = JsonNode.Parse(text);
                 if (w.process.ExitCode != 0 && PsBool(TranscriptionCheck?["ready"])) throw new PanelStoreException("转写检测程序异常退出，请重试。");
             }
-            catch (Exception e) { TranscriptionCheck = new JsonObject { ["ready"] = false, ["running"] = false, ["error"] = e.Message }; }
+            catch (Exception e) { TranscriptionCheck = new JsonObject { ["ready"] = false, ["running"] = false, ["error"] = PublicError(e) }; }
         }
         StopTranscriptionCheck();
     }
@@ -176,7 +183,7 @@ internal sealed partial class PanelApp
             {
                 try { if (proc != null && !proc.HasExited) proc.Kill(); } catch { }
                 proc?.Dispose();
-                return new JsonObject { ["ready"] = false, ["running"] = false, ["error"] = e.Message };
+                return new JsonObject { ["ready"] = false, ["running"] = false, ["error"] = PublicError(e) };
             }
         }
     }

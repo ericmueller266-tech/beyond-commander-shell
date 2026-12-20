@@ -58,7 +58,7 @@ export async function localInfo(city, fetcher = fetch) {
       }).filter(Boolean);
     }
     if (alerts?.features) v.alerts = alerts.features.slice(0, 4).map(f => ({ title: f.properties?.event || '', area: f.properties?.areaDesc || '', until: f.properties?.ends || f.properties?.expires || '' })).filter(a => a.title);
-    if (quakes?.features) v.quakes = quakes.features.map(f => ({ mag: f.properties.mag, place: f.properties.place || '', time: f.properties.time, url: f.properties.url, km: Math.round(km(lat, lon, f.geometry?.coordinates?.[1], f.geometry?.coordinates?.[0])) }));
+    if (quakes?.features) v.quakes = quakes.features.filter(f => f?.properties && Number.isFinite(f.geometry?.coordinates?.[0]) && Number.isFinite(f.geometry?.coordinates?.[1])).map(f => ({ mag: f.properties.mag, place: f.properties.place || '', time: f.properties.time, url: f.properties.url, km: Math.round(km(lat, lon, f.geometry?.coordinates?.[1], f.geometry?.coordinates?.[0])) }));
     if (rss) v.news = parseNews(rss);
     if (cache.size >= 100) cache.delete(cache.keys().next().value);
     cache.set(city.toLowerCase(), { at: Date.now(), value: v });

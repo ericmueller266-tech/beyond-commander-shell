@@ -554,7 +554,14 @@ internal sealed class AccountRunner
         {
             try { File.Delete(zip.FullName + ":Zone.Identifier"); } catch { }
             Directory.CreateDirectory(stage);
-            ZipFile.ExtractToDirectory(zip.FullName, stage);
+            using (var archive = ZipFile.OpenRead(zip.FullName))
+            {
+                long remaining = 2L * 1024 * 1024 * 1024;
+                if (archive.Entries.Count > 50000) throw new PanelStoreException("网页端压缩包文件过多");
+                foreach (var entry in archive.Entries)
+                    if ((remaining -= entry.Length) < 0) throw new PanelStoreException("网页端压缩包解压后过大");
+                archive.ExtractToDirectory(stage);
+            }
             string server = FindServerJs(stage) ?? throw new PanelStoreException(@"压缩包里没有 src\server.js: " + zip.FullName);
             string srcRoot = Path.GetDirectoryName(Path.GetDirectoryName(server));
             foreach (string required in new[] { "package.json", @"public\index.html", @"public\app.js", @"src\bridge.js", @"src\cdp.js", @"scripts\validate-bundle.mjs", "bundle-manifest.json" })

@@ -112,6 +112,8 @@ static class AppTests
             var health = Call("GET", "/api/cockpit-health", auth: false).body;
             Check((string)health["schema"] == "beyond.signal.health.v1" && health["accounts"].AsArray().Count == 2, "cockpit health: schema and rows");
 
+            Check(Call("DELETE", "/api/accounts/Account999", """{"confirmName":"wrong","detachOnly":123}""").code == 400,
+                "invalid detachOnly does not cause a server error");
             Check(Call("POST", "/api/start", "{\"name\":\"Account2\"}", auth: false).code == 401, "start: needs panel token");
             (code, view) = Call("POST", "/api/start", "{\"name\":\"account2\"}");
             if (code != 200 || view?["pending"] == null) Console.WriteLine("  start reply " + code + ": " + view?.ToJsonString());

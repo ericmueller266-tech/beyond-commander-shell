@@ -228,14 +228,12 @@ begin
     ExtractTemporaryFile('Verify-WebView2.ps1');
     if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
                 '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' +
-                ExpandConstant('{tmp}\Verify-WebView2.ps1') + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then begin
+                ExpandConstant('{tmp}\Verify-WebView2.ps1') + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code = 1) then begin
       DeleteFile(InstallerPath);
-      Result := '下载文件未通过微软签名验证。请检查网络和系统证书后重试。';
+      Result := 'WebView2 签名验证或安装失败。请检查网络和系统证书后重试。';
       Exit;
     end;
-    if not Exec(InstallerPath, '/silent /install', '', SW_HIDE, ewWaitUntilTerminated, Code) then
-      Result := '无法启动 WebView2 安装程序。Windows 错误 ' + IntToStr(Code) + '。'
-    else begin
+    begin
       Log('WebView2 installer exit code: ' + IntToStr(Code));
       if (Code = 3010) or (Code = 1641) then begin
         NeedsRestart := True;

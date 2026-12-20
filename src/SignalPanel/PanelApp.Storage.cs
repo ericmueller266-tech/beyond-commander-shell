@@ -23,7 +23,6 @@ internal sealed partial class PanelApp
         await audioGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            CloseAudio();
             return await MoveStorageCore(target, cleanup).ConfigureAwait(false);
         }
         finally { audioGate.Release(); }
@@ -36,6 +35,7 @@ internal sealed partial class PanelApp
             throw new PanelStoreException(@"请输入本机完整目录，例如 D:\SignalStorage");
         target = Path.GetFullPath(target.Trim());
         if (Queue.Busy || Queue.Pending.Count > 0) throw new PanelStoreException("有账户正在启动，请先点击停止全部，再进行迁移");
+        CloseAudio();
         foreach (var a in Store.GetAccounts()) Runner.StopOne(S(a?["name"]));
         string transcription = Path.Combine(Store.Root, "transcription-data");
         int self = Environment.ProcessId;

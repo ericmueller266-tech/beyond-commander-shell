@@ -38,7 +38,7 @@ public sealed class SignalTrayPresenter : IDisposable
     static void Post(Action<TrayLoop> action)
     {
         lock (gate) {
-            if (ready != null) { ready.BeginInvoke(action, ready); return; }
+            if (ready != null) { try { ready.BeginInvoke(action, ready); } catch (InvalidOperationException) { } return; }
             waiting.Enqueue(action);
             if (starting) return;
             starting = true;

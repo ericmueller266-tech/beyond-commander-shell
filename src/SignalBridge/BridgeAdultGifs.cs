@@ -23,13 +23,60 @@ internal sealed class BridgeAdultGifs
         PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     }) { Timeout = Timeout.InfiniteTimeSpan };
 
-    static readonly HttpClient RemoteFollow = new(new SocketsHttpHandler
+    static readonly HttpClient PublicHttp = new(new SocketsHttpHandler
     {
-        Proxy = CurrentSystemProxy.Create(),
-        AllowAutoRedirect = true,
-        UseCookies = false,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+        UseProxy = false, AllowAutoRedirect = false, UseCookies = false,
+        ConnectCallback = async (context, ct) =>
+        {
+            var endpoint = context.DnsEndPoint;
+            var addresses = await Dns.GetHostAddressesAsync(endpoint.Host, ct);
+            if (addresses.Any(ip => !PublicAddress(ip))) throw new HttpRequestException("invalid address");
+            var socket = new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
+            try
+            {
+                await socket.ConnectAsync(addresses, endpoint.Port, ct);
+                return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
+            }
+            catch { socket.Dispose(); throw; }
+        }
     }) { Timeout = Timeout.InfiniteTimeSpan };
+
+    internal static bool PublicAddress(IPAddress ip)
+    {
+        var b = (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).GetAddressBytes();
+        if (b.Length == 16) return (b[0] & 224) == 32 && !(b[0] == 32 && b[1] == 2);
+        return b[0] is > 0 and < 224 and not 10 and not 127 &&
+            !(b[0] == 100 && b[1] is >= 64 and <= 127 || b[0] == 169 && b[1] == 254 ||
+              b[0] == 172 && b[1] is >= 16 and <= 31 || b[0] == 192 && b[1] is 0 or 168 ||
+              b[0] == 198 && b[1] is 18 or 19);
+    }
+
+    internal async Task<HttpResponseMessage> Follow(HttpRequestMessage original, CancellationToken ct)
+    {
+        var uri = original.RequestUri;
+        bool crossed = false;
+        for (int hop = 0; hop <= 5; hop++)
+        {
+            if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
+                uri.IdnHost is not ("api.giphy.com" or "www.pornhub.com" or "pornhub.com"))
+                throw new AdultException("invalid-redirect");
+            crossed |= uri.IdnHost != original.RequestUri.IdnHost;
+            if (crossed)
+                uri = new UriBuilder(uri) { Query = string.Join("&", uri.Query.TrimStart('?').Split('&')
+                    .Where(p => !Uri.UnescapeDataString(p.Split('=')[0]).Equals("api_key", StringComparison.OrdinalIgnoreCase))) }.Uri;
+            using var req = new HttpRequestMessage(HttpMethod.Get, uri);
+            foreach (var header in original.Headers)
+                if (!crossed || header.Key is "User-Agent" or "Accept") req.Headers.TryAddWithoutValidation(header.Key, header.Value);
+            var res = await transportFollow.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+            if ((int)res.StatusCode is not (301 or 302 or 303 or 307 or 308)) return res;
+            using (res)
+            {
+                if (res.Headers.Location == null) throw new AdultException("invalid-redirect");
+                uri = new Uri(uri, res.Headers.Location);
+            }
+        }
+        throw new AdultException("invalid-redirect");
+    }
 
     static readonly (string Cn, string En)[] TermMap =
     [
@@ -106,7 +153,7 @@ internal sealed class BridgeAdultGifs
         this.resolveEncoder = resolveEncoder;
         recentFile = string.IsNullOrEmpty(work) ? null : Path.Combine(work, "adult-gif-recent.json");
         transportNoRedirect = transport ?? RemoteNoRedirect;
-        transportFollow = transport ?? RemoteFollow;
+        transportFollow = transport ?? PublicHttp;
         this.maxBytes = maxBytes;
     }
 
@@ -485,6 +532,8 @@ internal sealed class BridgeAdultGifs
             }
         }
         var suggestions = (await task.WaitAsync(ct)).DeepClone().AsArray();
+        if (suggestions.Count == 0) lock (cacheSync)
+            if (tagSuggestionCache.TryGetValue(key, out var entry) && entry.Task == task) tagSuggestionCache.Remove(key);
         return new JsonObject { ["source"] = source, ["translated"] = translated, ["queryWarning"] = null, ["suggestions"] = suggestions };
     }
 
@@ -579,7 +628,7 @@ internal sealed class BridgeAdultGifs
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.UserAgent.ParseAdd(UserAgent);
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-        using var res = await transportFollow.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using var res = await Follow(req, timeout.Token);
         if (!res.IsSuccessStatusCode) throw new AdultException("adult-src-http-" + (int)res.StatusCode);
         return JsonNode.Parse(await RemoteText(res.Content, timeout.Token));
     }
@@ -719,7 +768,7 @@ internal sealed class BridgeAdultGifs
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/html"));
         req.Headers.Add("Cookie", "age_verified=1; accessAgeDisclaimerPH=1; platform=pc");
         req.Headers.Referrer = new Uri("https://www.pornhub.com/");
-        using var res = await transportFollow.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        using var res = await Follow(req, timeout.Token);
         if (allow404 && res.StatusCode == HttpStatusCode.NotFound) return (404, await RemoteText(res.Content, timeout.Token));
         if (!res.IsSuccessStatusCode) throw new AdultException("pornhub-http-" + (int)res.StatusCode);
         return ((int)res.StatusCode, await RemoteText(res.Content, timeout.Token));

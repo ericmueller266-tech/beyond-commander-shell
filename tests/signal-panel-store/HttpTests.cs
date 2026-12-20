@@ -189,12 +189,32 @@ static class HttpTests
                 r.Headers["Host"] = "127.0.0.1:0";
                 return r;
             }
+            var release = new TaskCompletionSource();
+            conc.Map("POST", "/api/storage", async (_, _) => { await release.Task; return PanelReply.Json(new JsonObject()); });
+            conc.MapSpecial("/api/bt-data-locations", (_, _, _) => null, (_, _) => throw new Exception("access during migration"));
+            var move = conc.Handle(R("POST", "/api/storage"));
+            Check(conc.Handle(R("GET", "/api/bt-data-locations")).Result.Status == 423, "migration blocks special reads");
+            Check(conc.Handle(R("GET", "/api/fast-read")).Result.Status == 423, "migration blocks store reads");
+            release.SetResult();
+            Check(move.Result.Status == 200, "migration finishes");
+            var queue = new BeyondShell.SignalBridge.TranslationQueue(() => 1000L);
+            using var limit = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            limit.Headers.TryAddWithoutValidation("Retry-After", "60");
+            var blocked = queue.Block("a", limit, "long");
+            limit.Headers.Remove("Retry-After");
+            limit.Headers.TryAddWithoutValidation("Retry-After", "1");
+            Check(queue.Block("a", limit, "short", manual:true) == blocked && queue.Remaining("b").ms == 0,
+                "manual retry cannot shorten another cooldown");
             var slowRead = conc.Handle(R("GET", "/api/slow-read"));
             var sw2 = System.Diagnostics.Stopwatch.StartNew();
             var fast = conc.Handle(R("GET", "/api/fast-read")).Result;
             Check(fast.Status == 200 && sw2.ElapsedMilliseconds < 400, "concurrency: slow read does not hold up other reads (" + sw2.ElapsedMilliseconds + " ms)");
             slowRead.Wait();
             var w1 = conc.Handle(R("POST", "/api/slow-write"));
+            using var expired = new CancellationTokenSource();
+            expired.Cancel();
+            var queued = conc.Handle(R("POST", "/api/slow-write"), expired.Token);
+            Check(queued.IsCompleted && queued.Result.Status != 200, "timed out write cannot execute later");
             var w2 = conc.Handle(R("POST", "/api/slow-write"));
             sw2.Restart();
             var readDuringWrite = conc.Handle(R("GET", "/api/fast-read")).Result;

@@ -61,7 +61,7 @@ const HELPERS = fs.readFileSync(path.join(__dirname,'assets/city-view.js'),'utf8
             v.forecastWarn = warn;
         }
         if (alerts?.features) v.alerts = alerts.features.slice(0, 4).map(f => ({ title: f.properties?.event || '', area: f.properties?.areaDesc || '', until: f.properties?.ends || f.properties?.expires || '' })).filter(a => a.title);
-        if (quakes?.features) v.quakes = quakes.features.map(f => ({ mag: f.properties.mag, place: f.properties.place || '', time: f.properties.time, url: f.properties.url,
+        if (quakes?.features) v.quakes = quakes.features.filter(f => f?.properties && Number.isFinite(f.geometry?.coordinates?.[0]) && Number.isFinite(f.geometry?.coordinates?.[1])).map(f => ({ mag: f.properties.mag, place: f.properties.place || '', time: f.properties.time, url: f.properties.url,
             km: Math.round(crmKm(lat, lon, f.geometry.coordinates[1], f.geometry.coordinates[0])) }));
         if (rss) {
             try {

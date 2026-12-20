@@ -12,8 +12,10 @@ function cacheDescriptor(state, id, message, text, force) {
 // Only the active room has a message snapshot. Switching rooms is not deletion.
 function pageTranslations() {
   const entries=new Map();
+  let bytes=0;
   function remove(key) {
     clearTimeout(entries.get(key)?.timer);
+    bytes-=entries.get(key)?.bytes??0;
     entries.delete(key);
   }
   function schedule(key,row,expires) {
@@ -32,13 +34,17 @@ function pageTranslations() {
     get(key){
       const row=entries.get(key);
       if(row?.expires && row.expires<=Date.now())remove(key);
-      else return row?.output;
+      else if(row){ entries.delete(key); entries.set(key,row); return row.output; }
     },
     put(key,state,id,message,text,output){
       const m=state.messages.find(m=>m.conversationId===id&&m.id===message);
       if(!live(m)||m.text!==text||!output?.trim())return;
       remove(key);
-      const row={id,message,text,output};
+      const size=2*[key,id,message,text,output].reduce((n,v)=>n+String(v).length,0);
+      if(size>4194304)return;
+      while(entries.size>=2048||bytes+size>4194304)remove(entries.keys().next().value);
+      bytes+=size;
+      const row={id,message,text,output,bytes:size};
       entries.set(key,row);
       schedule(key,row,m.expiresAt);
     },

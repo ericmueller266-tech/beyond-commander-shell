@@ -17,9 +17,12 @@ internal sealed class SharedReplies(string file)
         var info = new FileInfo(file);
         return info.Exists ? (info.LastWriteTimeUtc, info.Length) : (default, -1);
     }
-    static string Text(JsonNode row,string name,int max,bool optional=false)
+    internal static string Text(JsonNode row,string name,int max,bool optional=false)
     {
-        var text=(row[name]?.GetValue<string>()??"").Trim();
+        string text = "";
+        if (row[name] != null && (row[name] is not JsonValue value || !value.TryGetValue<string>(out text)))
+            throw new InvalidDataException("回复或术语格式无效");
+        text = text.Trim();
         if(text.Length>max||(!optional&&text.Length==0)||Regex.IsMatch(text,@"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]"))
             throw new InvalidDataException("回复或术语格式无效");
         return text;
@@ -158,7 +161,7 @@ internal static partial class Core
                     await pipe.ReadExactlyAsync(bytes,token);
                     if (JsonNode.Parse(bytes) is not JsonObject body || body["request"] is not JsonObject)
                         throw new InvalidDataException("共享回复请求格式无效");
-                    result=ExchangeReplies("signal-web:"+J.S(body,"account"),body["request"]);
+                    result=ExchangeReplies("signal-web:"+SharedReplies.Text(body,"account",256,true),body["request"]);
                 }catch(Exception e){result=new JsonObject{["error"]=e is InvalidDataException?e.Message:"共享回复库暂不可用"};}
                 await pipe.WriteAsync(Encoding.UTF8.GetBytes(result.ToJsonString()+"\n"),token);
             }

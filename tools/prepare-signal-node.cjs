@@ -122,6 +122,7 @@ if (!s.includes('BT_PANEL_RESPONSIVE_V1')) {
   const b = s.indexOf(end, a);
   if (a < 0 || b < 0 || !s.slice(a, b).includes("throw '统一库响应超时，原数据保留'")) throw Error('Unexpected translation library handler');
   s = s.slice(0, a) + `        # BT_PANEL_RESPONSIVE_V1：不在这里等 node，交给主循环
+        if ($script:libraryQueue.Count -ge 16) { $process.Dispose(); Send-Json $res @{error='队列已满'} 429; return }
         $script:libraryQueue += ,@{ process = $process; res = $res; bytes = $bytes; stdout = $null; deadline = $null }
         Pump-LibraryJobs
     }
@@ -137,8 +138,12 @@ if (!s.includes('BT_PANEL_RESPONSIVE_V1')) {
                     [void]$process.Start()
                     $job.stdout = $process.StandardOutput.ReadToEndAsync()
                     [void]$process.StandardError.ReadToEndAsync()
-                    $process.StandardInput.BaseStream.Write($job.bytes, 0, $job.bytes.Length)
+                    $job.inputTask = $process.StandardInput.BaseStream.WriteAsync($job.bytes, 0, $job.bytes.Length)
+                }
+                if ($job.inputTask -and $job.inputTask.IsCompleted) {
+                    [void]$job.inputTask.GetAwaiter().GetResult()
                     $process.StandardInput.BaseStream.Close()
+                    $job.inputTask = $null
                 }
                 if (-not $process.HasExited) {
                     if ($null -eq $job.deadline) { $job.deadline = [datetime]::UtcNow.AddSeconds(15) }
@@ -166,6 +171,12 @@ if (!s.includes('BT_PANEL_RESPONSIVE_V1')) {
 ` + s.slice(b + end.length);
   once('        while (-not $async.IsCompleted -and -not $script:exitRequested) {\n            Update-AccountTrays',
        '        while (-not $async.IsCompleted -and -not $script:exitRequested) {\n            Pump-LibraryJobs\n            Update-AccountTrays');
+  const loop = s.match(/^    while \(\$script:listener\.IsListening[^\n]*\n[\s\S]*?^    \}$/m);
+  if (!loop) throw Error('Missing panel loop');
+  once(loop[0], '    try {\n' + loop[0] + '\n    } finally {\n' +
+    '        foreach ($job in $script:libraryQueue) {\n' +
+    '            try { if (!$job.process.HasExited) { $job.process.Kill() } } catch {}\n' +
+    '            $job.process.Dispose()\n        }\n        $script:libraryQueue = @()\n    }');
 }
 // 导入其他方式多开的 Signal（BT_IMPORT_ACCOUNT_V1），见 installer/SignalImport.ps1
 if (!s.includes('BT_IMPORT_ACCOUNT_V1')) {
@@ -189,7 +200,7 @@ if (!s.includes('BT_IMPORT_ACCOUNT_V1')) {
        '        # 导入的账号：资料是客户原来的文件夹，只移出列表，绝不删除\n' +
        '        if ($account.imported -eq $true) {\n' +
        '            Stop-One $name\n' +
-       '            foreach ($p in @(Get-CimInstance Win32_Process -ErrorAction Stop)) { if (Test-SignalProcess $p $account.dataDir) { throw \'账号进程尚未退出，请稍后重试\' } }\n' +
+       '            foreach ($p in @(Get-CimInstance Win32_Process -Filter "Name=\'Signal.exe\'" -ErrorAction Stop)) { if (Test-SignalProcess $p $account.dataDir) { throw \'账号进程尚未退出，请稍后重试\' } }\n' +
        '            Save-Accounts @($accounts | Where-Object { $_.name -cne $name })\n' +
        '            Write-Log (\'已从列表移除导入的账号 \' + $name + \'（资料文件夹保留：\' + $account.dataDir + \'）\')\n' +
        '            return\n' +
