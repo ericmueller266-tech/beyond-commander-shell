@@ -18,7 +18,7 @@ internal static partial class Core
         protected override CreateParams CreateParams {
             get {
                 var cp = base.CreateParams;
-                cp.ExStyle |= 0x08000080; // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
+                cp.ExStyle |= 0x08000088; // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
                 cp.ClassStyle |= 0x20000; // CS_DROPSHADOW
                 return cp;
             }
@@ -31,10 +31,46 @@ internal static partial class Core
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             ShowInTaskbar = false;
-            TopMost = true;
+            SetStyle(ControlStyles.Selectable, false);
             Cursor = Cursors.Hand;
             AutoScaleMode = AutoScaleMode.None;
             ClientSize = new Size(S(360), S(114));
+        }
+
+        const uint Passive = W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER;
+        // Native show/hide does not keep Form.Visible and Form.TopMost in sync.
+        public bool IsShown => IsHandleCreated && W.IsWindowVisible(Handle);
+
+        public void SetBoundsNoActivate(int x, int y, int w, int h) =>
+            W.SetWindowPos(Handle, 0, x, y, w, h, Passive | W.SWP.NOZORDER);
+
+        public void ShowNoActivate()
+        {
+            // Stack has already positioned the hidden window.
+            W.SetWindowPos(Handle, (nint)(-1) /* HWND_TOPMOST */, Left, Top, Width, Height,
+                Passive | W.SWP.SHOWWINDOW);
+        }
+
+        public void HideNoActivate()
+        {
+            if (IsShown)
+                W.SetWindowPos(Handle, 0, 0, 0, 0, 0, Passive | W.SWP.NOZORDER |
+                    W.SWP.HIDEWINDOW | W.SWP.NOMOVE | W.SWP.NOSIZE);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == W.WM_MOUSEACTIVATE) {
+                m.Result = (nint)3; // MA_NOACTIVATE, still deliver the click.
+                return;
+            }
+            base.WndProc(ref m);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) HideNoActivate();
+            base.Dispose(disposing);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -88,8 +124,8 @@ internal static partial class Core
                     TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width > ClientSize.Width-S(26);
                 if (wrap != needsWrap) {
                     wrap = needsWrap;
-                    ClientSize = new Size(ClientSize.Width, S(wrap ? 128 : 114));
-                    if (IsHandleCreated) BrandTheme.RoundWindow(this, S(9));
+                    SetBoundsNoActivate(Left, Top, Width, S(wrap ? 128 : 114));
+                    BrandTheme.RoundWindow(this, S(9));
                     ReplyCard.Stack();
                 }
             }

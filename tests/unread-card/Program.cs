@@ -1,4 +1,8 @@
+using System.Text.Json.Nodes;
+
 namespace BeyondShell;
+
+internal static class Log { public static void Write(string message) => Console.WriteLine(message); }
 
 // Run the production cards on an STA thread with an isolated workspace.
 internal static partial class Core
@@ -48,19 +52,36 @@ internal static partial class Core
     static Bitmap cardWallpaper;
     static readonly Host mainWin = new();
     class Host { public string DisplayName = "工作台"; public Icon Icon = SystemIcons.Information; }
-    static class ReplyCard {
-        public static readonly List<NotificationCard> Open = new();
-        public static void Stack()
-        {
-            // Keep the real cursor outside the test window during timed assertions.
-            foreach (var card in UnreadCard.Open)
-                card.Location = new Point(Cursor.Position.X + 30, Cursor.Position.Y + 30);
-        }
+    // Use the production ReplyCard and Stack. No real page or CDP calls in this test.
+    static nint hostHwnd;
+    static long selectionEpoch;
+    static readonly Dictionary<string,PatchPage> sdLinks = new();
+    sealed class PatchPage {
+        public int ctx => 1;
+        public bool green => false;
+        public string sid => null;
+        public int[] signalWorlds => [];
+        public PatchPage cdp => this;
+        public bool Closed => false;
+        public Task<JsonNode> Send(string method,object args,int timeout,string sid=null) => throw new NotSupportedException();
     }
+    static class Js { public static void Fire(Task task) => task.GetAwaiter().GetResult(); }
+    static class J {
+        public static string Str(JsonNode n) => n?.ToString();
+        public static JsonNode At(JsonNode n,string key,string field) => n?[key]?[field];
+        public static bool IsTrue(JsonNode n) => n?.ToString()=="true";
+        public static JsonNode Get(JsonNode n,string key) => n?[key];
+        public static string S(JsonNode n,string key) => Str(n?[key]);
+    }
+    static bool sessionAlive(PatchPage page) => true;
+    static bool SdAlive(string key,PatchPage page) => false;
+    static Task<JsonNode> patchEval(PatchPage page,string expr,int timeout) => Task.FromResult<JsonNode>(null);
+    static void toast(string message,string kind) => throw new InvalidOperationException(message);
     static class workspaceTray { public static void Restore() => hidden = false; }
     static void sendSelection() {}
     static void select(int id, bool user, Action publish)
     {
+        selectionEpoch++;
         current = tabs.Single(t => t.id == id);
         UnreadCard.Dismiss(current);
     }
@@ -119,6 +140,88 @@ internal static partial class Core
             if (!ok) throw new Exception(test);
             Console.WriteLine("PASS " + test);
         }
+        using var host = new Form { Text="Notification focus test", ShowInTaskbar=false, Size=new Size(320,100) };
+        var editor = new TextBox { Dock=DockStyle.Top };
+        host.Controls.Add(editor);
+        host.Show();
+        hostHwnd=host.Handle;
+        // Wait for initial foreground negotiation before starting the assertions.
+        // Never reactivate the host once a notification has been created.
+        for(int i=0;i<10 && (W.GetForegroundWindow()!=hostHwnd || !editor.Focused);i++) {
+            W.SetForegroundWindow(hostHwnd);
+            host.Activate();
+            editor.Focus();
+            Pump(50);
+        }
+        bool lostFocus=false;
+        editor.LostFocus+=(_,_)=>lostFocus=true;
+        void AssertFocus(string stage) {
+            Application.DoEvents();
+            Check(!lostFocus && W.GetForegroundWindow()==hostHwnd && W.GetFocus()==editor.Handle && editor.Focused, stage);
+        }
+        AssertFocus("host has foreground and editor focus");
+        var target = Add("focus");
+        ConfirmUnread(target,0,new());
+        var delayed = new TaskCompletionSource<UnreadPreview>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConfirmUnread(target,1,new(),()=>delayed.Task);
+        var notice = cards.Single();
+        int initialHeight=notice.Height;
+        void PassiveWindow(NotificationCard card) {
+            const int mask=0x08000088;
+            var cp=(CreateParams)typeof(NotificationCard).GetProperty("CreateParams",
+                System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(card);
+            Check(card.IsShown && (cp.ExStyle & mask)==mask && (W.ExStyle(card.Handle)&mask)==mask &&
+                W.SendMessageW(card.Handle,W.WM_MOUSEACTIVATE,hostHwnd,0)==3,"native non-activating topmost window");
+        }
+        PassiveWindow(notice);
+        AssertFocus("popup preserves typing");
+        var page = new PatchPage();
+        ReplyCard.Update(page,target,"reply","陈",false);
+        var reply = ReplyCard.Open.Single();
+        PassiveWindow(reply);
+        int firstTop=reply.Top;
+        ReplyCard.Stack();
+        AssertFocus("reply stack preserves typing");
+        delayed.SetResult(new UnreadPreview("陈",new string('新',100)));
+        for(int i=0;i<50 && notice.Height==initialHeight;i++)Pump(10);
+        Check(notice.Height>initialHeight && reply.Top<firstTop && reply.Bottom<notice.Top,"async two-line resize restacks reply");
+        AssertFocus("resize preserves typing");
+        ConfirmUnread(target,2,new(),()=>Task.FromResult(new UnreadPreview("陈","收到")));
+        Check(notice.Height==initialHeight && reply.Top==firstTop, "single-line preview restores stack");
+        AssertFocus("shrink preserves typing");
+        appLock.Locked=true;
+        ReplyCard.HideForLock();
+        Check(!reply.IsShown,"lock hides reminder");
+        AssertFocus("hide preserves typing");
+        appLock.Locked=false;
+        reply.ShowNoActivate();
+        Check(reply.IsShown,"unlock restores reminder");
+        AssertFocus("reshow preserves typing");
+        reply.Dispose();
+        AssertFocus("reply disposal preserves typing");
+        void ClickCard(NotificationCard card, MouseButtons button,int x) {
+            // WinForms hit-tests the screen point on mouse-up. Avoid the notification
+            // area, where an unrelated system toast can cover the test window.
+            var area=Screen.FromHandle(hostHwnd).WorkingArea;
+            card.SetBoundsNoActivate(area.Left+(area.Width-card.Width)/2,area.Top+40,card.Width,card.Height);
+            uint down=button==MouseButtons.Left ? 0x0201u : 0x0204u;
+            nint point=(12 << 16) | x;
+            W.SendMessageW(card.Handle,down,button==MouseButtons.Left ? 1 : 2,point);
+            AssertFocus("mouse down preserves typing");
+            W.SendMessageW(card.Handle,down+1,0,point);
+        }
+        ClickCard(notice,MouseButtons.Left,notice.Width-12);
+        Check(notice.IsDisposed && current==null,"close button does not select a tab");
+        AssertFocus("close preserves typing");
+        ConfirmUnread(target,3,new());
+        ClickCard(cards.Single(),MouseButtons.Right,50);
+        Check(cards.Count==0 && current==null,"right click only dismisses");
+        AssertFocus("right click preserves typing");
+        ConfirmUnread(target,4,new());
+        ClickCard(cards.Single(),MouseButtons.Left,50);
+        Check(cards.Count==0 && current==target && selectionEpoch==1,"left body click opens target");
+        current=null;
+
         var browser = Add("baseline");
         var sources = new UnreadSources();
         var site = new Uri("https://voice.google.com/");
@@ -169,7 +272,7 @@ internal static partial class Core
         hidden = true;
         ConfirmUnread(a, 9, new());
         var first = cards.Single();
-        Check(first.Visible && !first.ShowInTaskbar && first.TopMost, "tray/minimized");
+        Check(first.IsShown && !first.ShowInTaskbar && (W.ExStyle(first.Handle) & 8) != 0, "tray/minimized");
         ConfirmUnread(a, 11, new());
         Check(cards.Single() == first && first.AccessibleName.Contains("3 条新消息"), "merge");
         using var preview = new Bitmap(first.Width, first.Height);
@@ -265,7 +368,7 @@ internal static partial class Core
         Check(cards.Single().AccessibleName.Contains("共 5 条未读）· 点击切换"), "stale revision rejected");
         bridge.Gate = new();
         ConfirmUnread(desktop, 6, new());
-        Check(!bridge.Cancelled && cards.Single().Visible, "card visible while bridge is pending");
+        Check(!bridge.Cancelled && cards.Single().IsShown, "card visible while bridge is pending");
         Pump(1500);
         Check(bridge.Cancelled && cards.Single().AccessibleName.Contains("共 6 条未读）· 点击切换") && desktop.unread==6,
             "timeout cancels request without losing count");
@@ -295,8 +398,13 @@ internal static partial class Core
                 Thread.Sleep(10);
             }
         }
+        // Keep the real cursor away during the synthetic hover/expiry sequence.
+        void MoveAwayFromCursor(NotificationCard card) =>
+            card.SetBoundsNoActivate(Cursor.Position.X + 30, Cursor.Position.Y + 30,card.Width,card.Height);
+        MoveAwayFromCursor(cards.Single());
         Pump(3000);
         ConfirmUnread(web, 3, new() { [8123] = 1 });
+        MoveAwayFromCursor(cards.Single());
         Pump(2400);
         Check(cards.Count == 1, "expiry reset");
         var timed = cards.Single();
@@ -307,7 +415,16 @@ internal static partial class Core
         Pump(2000);
         Check(cards.Count == 1, "hover pauses countdown");
         Mouse("OnMouseLeave");
-        Pump(3200);
+        // Compare the actual timer dispatch, not unrelated desktop activity during the wait.
+        long deadline = Environment.TickCount64 + 3200;
+        while (!timed.IsDisposed && Environment.TickCount64 < deadline) {
+            Thread.Sleep(10);
+            var foreground = W.GetForegroundWindow();
+            var focus = W.GetFocus();
+            Application.DoEvents();
+            if (timed.IsDisposed)
+                Check(foreground == W.GetForegroundWindow() && focus == W.GetFocus(), "expiry preserves focus");
+        }
         Check(cards.Count == 0, "auto close");
         for (int i = 0; i < 5; i++) {
             var t = Add(i.ToString());
