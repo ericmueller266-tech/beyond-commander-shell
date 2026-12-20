@@ -266,6 +266,91 @@ internal static partial class Core
         })()
         """;
 
+    // Read only the first unread row already present in the conversation list.
+    const string PreviewProbe = """
+        (() => {
+          const {origin,pathname}=location;
+          let rows, names, snippets;
+          if(origin==='https://voice.google.com'){
+            rows='gv-thread-list-item,gv-conversation-list-item,gv-thread-list [role="listitem"]';
+            names='.thread-name,.thread-title,.contact-name,.name,[data-sender]';
+            snippets='.thread-snippet,.message-preview,.snippet,.last-message,[data-snippet]';
+          }else if(origin==='https://web.whatsapp.com'){
+            rows='#pane-side [role="row"],#pane-side [role="listitem"],#pane-side [data-testid="cell-frame-container"]';
+            names='span[title][dir],[data-testid="cell-frame-title"]';
+            snippets='[data-testid="last-msg-status"] ~ span,[data-testid="cell-frame-secondary"] span[dir],span[dir="ltr"],span[dir="auto"]';
+          }else if(origin==='https://www.messenger.com' ||
+              (origin==='https://www.facebook.com' && pathname.startsWith('/messages/'))){
+            rows='[role="navigation"] [role="row"],[role="grid"] a[href*="/t/"],[role="grid"] a[href*="/messages/"]';
+            names=snippets='span[dir="auto"]';
+          }else if(/^https:\/\/(www\.)?instagram\.com$/.test(origin) && pathname.startsWith('/direct/')){
+            rows='a[href*="/direct/t/"],[role="navigation"] [role="button"],[aria-label="Chats"] [role="button"]';
+            names=snippets='span[dir="auto"]';
+          }else if(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) && pathname==='/' && document.documentElement.dataset.signalUnread!=null){
+            rows='.module-conversation-list-item,.conversation-list-item,[data-conversation-id]';
+            names='.module-conversation-list-item__header__name,.module-contact-name,.conversation-name,[data-sender]';
+            snippets='.module-conversation-list-item__message__text,.last-message,[data-snippet]';
+          }else return null;
+          const clean=(el,n)=>(el?.textContent||'').replace(/\s+/g,' ').trim().slice(0,n+2);
+          const unread=el=>/\bunread\b|未读|未讀/i.test(el.getAttribute('aria-label')||'');
+          for(const row of document.querySelectorAll(rows)){
+            if(row.closest('[hidden],[aria-hidden="true"]'))continue;
+            const marker='.unread,.is-unread,[data-unread="true"],.unread-count,.module-conversation-list-item--unread,[data-icon="unread-count"]';
+            if(!row.matches(marker) && !row.querySelector(marker) && !unread(row) &&
+               !Array.from(row.querySelectorAll('[aria-label]')).some(unread))continue;
+            const name=row.querySelector(names);
+            const message=Array.from(row.querySelectorAll(snippets)).find(el=>
+              !el.contains(name) && !name?.contains(el) && !unread(el) && clean(el,120));
+            return {sender:clean(name,24),snippet:clean(message,120)};
+          }
+          return null;
+        })()
+        """;
+
+    static async Task<UnreadPreview> ReadPreview(Tab tab, Cdp conn, string id, long revision)
+    {
+        var sid = await navSession(conn, id).WaitAsync(TimeSpan.FromMilliseconds(1200));
+        bool Current() => tab.unreadRevision == revision && navConn(tab) == conn && tabs.Contains(tab)
+            && !quitting && appLock?.Locked != true && !config.mutedBrowsers.Contains(tab.key)
+            && (tab != activeTab() || away());
+        if (!Current()) return default;
+        var response = await conn.Send("Runtime.evaluate",
+            new { expression = PreviewProbe, returnByValue = true, silent = true, timeout = 1200 }, 1200, sid);
+        if (!Current()) return default;
+        var value = J.At(response, "result", "value");
+        return new UnreadPreview(J.S(value,"sender"), J.S(value,"snippet"));
+    }
+
+    static bool PreviewSite(Uri url) => url.Scheme == "https" && (url.Host switch {
+        "voice.google.com" or "web.whatsapp.com" or "www.messenger.com" => true,
+        "www.facebook.com" => url.AbsolutePath.StartsWith("/messages/"),
+        "instagram.com" or "www.instagram.com" => url.AbsolutePath.StartsWith("/direct/"),
+        _ => false
+    }) || url.Scheme == "http" && url.Host == "127.0.0.1" && url.Port > 1024 &&
+        url.Port != 7790 && url.AbsolutePath == "/";
+
+    // Reuse both buffers. A discarded poll must not advance the per-page baseline.
+    internal sealed class UnreadSources
+    {
+        Dictionary<string,int> previous = new(), sample = new();
+        public string Candidate { get; private set; }
+
+        public void Begin()
+        {
+            sample.Clear();
+            Candidate = null;
+        }
+
+        public void Record(string id, int count, Uri url)
+        {
+            sample[id] = count;
+            if (count > previous.GetValueOrDefault(id))
+                Candidate = Candidate == null && PreviewSite(url) ? id : "";
+        }
+
+        public void Commit() => (previous, sample) = (sample, previous);
+    }
+
     static int SdTitleCount(string title)
     {
         var match=Regex.Match(title??"", @"^\s*Signal\s*\(\s*([0-9]{1,7})\+?\s*\)\s*$", RegexOptions.IgnoreCase);
@@ -273,7 +358,7 @@ internal static partial class Core
     }
 
     // Keep individual badges. Count a local Signal bridge just once across views.
-    static async Task<int?> targetUnread(JsonNode inventory, Cdp connection = null, Dictionary<int,int> signals=null)
+    static async Task<int?> targetUnread(JsonNode inventory, Cdp connection = null, Dictionary<int,int> signals=null, UnreadSources sources=null)
     {
         if (inventory is not JsonArray pages) return null;
         var targets = pages.Where(p => J.S(p, "type") == "page").ToList();
@@ -302,19 +387,20 @@ internal static partial class Core
                     } }
                     catch { /* A closing page must not discard counts from other tabs. */ }
                 }
+                if (count > 0) sources?.Record(J.S(page, "targetId"), count, url);
             }
             total += count;
         }
         return total;
     }
 
-    static async Task<int?> readUnread(Tab t,Dictionary<int,int> signals)
+    static async Task<int?> readUnread(Tab t,Dictionary<int,int> signals, UnreadSources sources)
     {
         if(t.type==SdType)return t.OwnsWindow && W.IsWindow(t.hwnd) ? SdTitleCount(win32.title(t.hwnd)) : null;
         var conn = navConn(t);
         if (conn != null && !conn.Closed)
         {
-            try { return await targetUnread(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"), conn, signals); }
+            try { return await targetUnread(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"), conn, signals, sources); }
             catch { }
         }
         if ((t.type is "ads" or "bit") && t.port != 0)
@@ -364,7 +450,7 @@ internal static partial class Core
 
     // A loading page can briefly report zero. Confirm decreases as one
     // snapshot, including per-account counts used for desktop/web deduplication.
-    static bool AcceptUnread(Tab t, int count, Dictionary<int,int> signals, long now)
+    static bool AcceptUnread(Tab t, int count, Dictionary<int,int> signals, long now, Func<Task<UnreadPreview>> read = null)
     {
         static bool Same(Dictionary<int,int> a, Dictionary<int,int> b) =>
             a.Count == b.Count && a.All(x => b.TryGetValue(x.Key, out var n) && n == x.Value);
@@ -385,7 +471,7 @@ internal static partial class Core
             }
             if (now - sample.at < 900) { t.pendingDecrease = sample; return false; }
         }
-        ConfirmUnread(t, count, signals);
+        ConfirmUnread(t, count, signals, read);
         return true;
     }
 
@@ -401,11 +487,19 @@ internal static partial class Core
         try
         {
             var signals=new Dictionary<int,int>();
-            var count = await readUnread(t,signals);
+            var sources = connection == null ? null : (t.unreadSources ??= new UnreadSources());
+            sources?.Begin();
+            var count = await readUnread(t,signals,sources);
             if (quitting || revision != t.unreadRevision || !tabs.Contains(t) || !count.HasValue || connection != navConn(t))
             { t.pendingDecrease = null; return; }
             var at = Now;
-            if (AcceptUnread(t, count.Value, signals, at)) publishUnread();
+            Func<Task<UnreadPreview>> read = null;
+            if (sources != null) {
+                sources.Commit();
+                if (count.Value > t.unread && sources.Candidate is { Length: > 0 } id)
+                    read = () => ReadPreview(t, connection, id, revision);
+            }
+            if (AcceptUnread(t, count.Value, signals, at, read)) publishUnread();
             else if (t.pendingDecrease is {} sample && sample.at == at)
                 setTimeout(() => {
                     if (t.pendingDecrease?.at == at && tabs.Contains(t) && !quitting) Js.Fire(refreshUnread(t));

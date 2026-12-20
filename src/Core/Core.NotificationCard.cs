@@ -11,6 +11,8 @@ internal static partial class Core
         protected bool Hovered { get; private set; }
         protected virtual float Remaining => 0;
         protected string Heading, Detail;
+        protected int UnreadTotal;
+        bool wrap;
         protected abstract void OpenTarget();
         protected override bool ShowWithoutActivation => true;
         protected override CreateParams CreateParams {
@@ -76,7 +78,21 @@ internal static partial class Core
         public void RefreshAppearance()
         {
             string kind = reply ? "回复时间到了" : "新消息";
-            Text = string.IsNullOrEmpty(mainWin?.DisplayName) ? kind : mainWin.DisplayName + " · " + kind;
+            if (!reply && UnreadTotal > 1) kind += $"（共 {UnreadTotal} 条未读）";
+            string brand = mainWin?.DisplayName;
+            if (!reply && string.IsNullOrEmpty(brand)) brand = "出海指挥舱";
+            Text = string.IsNullOrEmpty(brand) ? kind : brand + " · " + kind;
+            if (!reply) {
+                using var body = BrandTheme.UiFont(10);
+                bool needsWrap = TextRenderer.MeasureText(Detail, body, Size.Empty,
+                    TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width > ClientSize.Width-S(26);
+                if (wrap != needsWrap) {
+                    wrap = needsWrap;
+                    ClientSize = new Size(ClientSize.Width, S(wrap ? 128 : 114));
+                    if (IsHandleCreated) BrandTheme.RoundWindow(this, S(9));
+                    ReplyCard.Stack();
+                }
+            }
             AccessibleName = $"{Text}，{Heading}，{Detail}";
             Invalidate();
         }
@@ -126,7 +142,10 @@ internal static partial class Core
             TextRenderer.DrawText(g, Text, small, new Rectangle(S(39), S(1), Width-S(76), S(36)), p.Text, flags);
             TextRenderer.DrawText(g, "×", title, CloseBox, overClose ? p.Hot : p.Title, flags | TextFormatFlags.HorizontalCenter);
             TextRenderer.DrawText(g, Heading, title, new Rectangle(S(13), S(37), Width-S(26), S(32)), p.Title, flags);
-            TextRenderer.DrawText(g, Detail, body, new Rectangle(S(13), S(70), Width-S(26), S(32)), p.Text, flags);
+            var detailBox = new Rectangle(S(13), S(70), Width-S(26), wrap ? body.Height*2 : S(32));
+            TextRenderer.DrawText(g, Detail, body, detailBox, p.Text, wrap
+                ? TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis
+                : flags);
         }
     }
 
