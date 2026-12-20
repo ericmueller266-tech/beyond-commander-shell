@@ -270,38 +270,62 @@ internal static partial class Core
     const string PreviewProbe = """
         (() => {
           const {origin,pathname}=location;
-          let rows, names, snippets;
+          let rows, names, snippets, allowBold=false, secondary;
           if(origin==='https://voice.google.com'){
-            rows='gv-thread-list-item,gv-conversation-list-item,gv-thread-list [role="listitem"]';
+            rows='gv-thread-item,gv-text-thread-item,[gv-test-id="item"],gv-thread-list-item,gv-conversation-list-item,gv-thread-list [role="listitem"]';
             names='.thread-name,.thread-title,.contact-name,.name,[data-sender]';
             snippets='.thread-snippet,.message-preview,.snippet,.last-message,[data-snippet]';
+            allowBold=true;
           }else if(origin==='https://web.whatsapp.com'){
             rows='#pane-side [role="row"],#pane-side [role="listitem"],#pane-side [data-testid="cell-frame-container"]';
             names='span[title][dir],[data-testid="cell-frame-title"]';
-            snippets='[data-testid="last-msg-status"] ~ span,[data-testid="cell-frame-secondary"] span[dir],span[dir="ltr"],span[dir="auto"]';
+            secondary='[data-testid="cell-frame-secondary"]';
+            snippets='[data-testid="last-msg-status"] ~ span,span[dir="ltr"],span[dir="auto"]';
           }else if(origin==='https://www.messenger.com' ||
               (origin==='https://www.facebook.com' && pathname.startsWith('/messages/'))){
             rows='[role="navigation"] [role="row"],[role="grid"] a[href*="/t/"],[role="grid"] a[href*="/messages/"]';
             names=snippets='span[dir="auto"]';
+            allowBold=true;
           }else if(/^https:\/\/(www\.)?instagram\.com$/.test(origin) && pathname.startsWith('/direct/')){
             rows='a[href*="/direct/t/"],[role="navigation"] [role="button"],[aria-label="Chats"] [role="button"]';
             names=snippets='span[dir="auto"]';
+            allowBold=true;
           }else if(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) && pathname==='/' && document.documentElement.dataset.signalUnread!=null){
             rows='.module-conversation-list-item,.conversation-list-item,[data-conversation-id]';
             names='.module-conversation-list-item__header__name,.module-contact-name,.conversation-name,[data-sender]';
             snippets='.module-conversation-list-item__message__text,.last-message,[data-snippet]';
           }else return null;
-          const clean=(el,n)=>(el?.textContent||'').replace(/\s+/g,' ').trim().slice(0,n+2);
-          const unread=el=>/\bunread\b|未读|未讀/i.test(el.getAttribute('aria-label')||'');
+          const unread=el=>/\bunread\b|未读|未讀|mark as read|标为已读|標為已讀/i.test(el.getAttribute('aria-label')||'');
+          const noise=/^(?:\d+\+?|\d{1,2}:\d{2}(?:\s*[ap]m)?|昨天|昨日|yesterday|·+|unread|未读|未讀)$/i;
+          const visible=el=>!el.closest('[hidden],[aria-hidden="true"],script,style,time') &&
+            el.getClientRects().length && getComputedStyle(el).visibility==='visible';
+          function* parts(root){
+            const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+            for(let node;node=walker.nextNode();){
+              const text=node.data.replace(/[\u200e\u200f]/g,'').replace(/\s+/g,' ').trim();
+              if(text && !noise.test(text) && visible(node.parentElement))yield {node,text};
+            }
+          }
           for(const row of document.querySelectorAll(rows)){
-            if(row.closest('[hidden],[aria-hidden="true"]'))continue;
+            if(!visible(row))continue;
             const marker='.unread,.is-unread,[data-unread="true"],.unread-count,.module-conversation-list-item--unread,[data-icon="unread-count"]';
             if(!row.matches(marker) && !row.querySelector(marker) && !unread(row) &&
-               !Array.from(row.querySelectorAll('[aria-label]')).some(unread))continue;
-            const name=row.querySelector(names);
-            const message=Array.from(row.querySelectorAll(snippets)).find(el=>
-              !el.contains(name) && !name?.contains(el) && !unread(el) && clean(el,120));
-            return {sender:clean(name,24),snippet:clean(message,120)};
+               !Array.from(row.querySelectorAll('[aria-label]')).some(unread) &&
+               !(allowBold && Array.from(parts(row)).some(p=>
+                 Number(getComputedStyle(p.node.parentElement).fontWeight)>=600)))continue;
+            const texts=Array.from(parts(row));
+            const match=(part,selector)=>selector && part.node.parentElement.closest(selector);
+            const name=texts.find(p=>match(p,names) && !match(p,secondary));
+            const other=p=>!name || !match(name,names).contains(p.node);
+            let sender=name, message=texts.find(p=>match(p,secondary)) ||
+              texts.find(p=>other(p) && match(p,snippets));
+            if(names===snippets && (!sender || !message)){
+              [sender,message]=texts;
+            }else{
+              sender ??= texts.find(p=>p!==message);
+              message ??= texts.find(p=>p!==sender && other(p));
+            }
+            return {sender:sender?.text.slice(0,26)||'',snippet:message?.text.slice(0,122)||''};
           }
           return null;
         })()
@@ -319,36 +343,6 @@ internal static partial class Core
         if (!Current()) return default;
         var value = J.At(response, "result", "value");
         return new UnreadPreview(J.S(value,"sender"), J.S(value,"snippet"));
-    }
-
-    static bool PreviewSite(Uri url) => url.Scheme == "https" && (url.Host switch {
-        "voice.google.com" or "web.whatsapp.com" or "www.messenger.com" => true,
-        "www.facebook.com" => url.AbsolutePath.StartsWith("/messages/"),
-        "instagram.com" or "www.instagram.com" => url.AbsolutePath.StartsWith("/direct/"),
-        _ => false
-    }) || url.Scheme == "http" && url.Host == "127.0.0.1" && url.Port > 1024 &&
-        url.Port != 7790 && url.AbsolutePath == "/";
-
-    // Reuse both buffers. A discarded poll must not advance the per-page baseline.
-    internal sealed class UnreadSources
-    {
-        Dictionary<string,int> previous = new(), sample = new();
-        public string Candidate { get; private set; }
-
-        public void Begin()
-        {
-            sample.Clear();
-            Candidate = null;
-        }
-
-        public void Record(string id, int count, Uri url)
-        {
-            sample[id] = count;
-            if (count > previous.GetValueOrDefault(id))
-                Candidate = Candidate == null && PreviewSite(url) ? id : "";
-        }
-
-        public void Commit() => (previous, sample) = (sample, previous);
     }
 
     static int SdTitleCount(string title)
@@ -448,33 +442,6 @@ internal static partial class Core
         }, 60);
     }
 
-    // A loading page can briefly report zero. Confirm decreases as one
-    // snapshot, including per-account counts used for desktop/web deduplication.
-    static bool AcceptUnread(Tab t, int count, Dictionary<int,int> signals, long now, Func<Task<UnreadPreview>> read = null)
-    {
-        static bool Same(Dictionary<int,int> a, Dictionary<int,int> b) =>
-            a.Count == b.Count && a.All(x => b.TryGetValue(x.Key, out var n) && n == x.Value);
-        var prior = t.pendingDecrease;
-        t.pendingDecrease = null;
-        if (count == t.unread && Same(t.signalCounts, signals))
-        {
-            t.unreadInitialized = true;
-            return false;
-        }
-        if (count < t.unread || (count == t.unread && t.signalCounts.Any(x => signals.GetValueOrDefault(x.Key) < x.Value)))
-        {
-            if (prior is not {} sample || sample.count != count || !Same(sample.signals, signals) ||
-                now < sample.at || now - sample.at > 15000)
-            {
-                t.pendingDecrease = (count, signals, now);
-                return false;
-            }
-            if (now - sample.at < 900) { t.pendingDecrease = sample; return false; }
-        }
-        ConfirmUnread(t, count, signals, read);
-        return true;
-    }
-
     static async Task refreshUnread(Tab t)
     {
         if (!tabs.Contains(t) || t.unreadReading || quitting) return;
@@ -494,12 +461,9 @@ internal static partial class Core
             { t.pendingDecrease = null; return; }
             var at = Now;
             Func<Task<UnreadPreview>> read = null;
-            if (sources != null) {
-                sources.Commit();
-                if (count.Value > t.unread && sources.Candidate is { Length: > 0 } id)
-                    read = () => ReadPreview(t, connection, id, revision);
-            }
-            if (AcceptUnread(t, count.Value, signals, at, read)) publishUnread();
+            if (count.Value > t.unread && sources?.Candidate is { Length: > 0 } id)
+                read = () => ReadPreview(t, connection, id, revision);
+            if (ApplyUnreadSample(t, count.Value, signals, at, sources, read)) publishUnread();
             else if (t.pendingDecrease is {} sample && sample.at == at)
                 setTimeout(() => {
                     if (t.pendingDecrease?.at == at && tabs.Contains(t) && !quitting) Js.Fire(refreshUnread(t));

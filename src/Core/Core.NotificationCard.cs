@@ -142,7 +142,7 @@ internal static partial class Core
             TextRenderer.DrawText(g, Text, small, new Rectangle(S(39), S(1), Width-S(76), S(36)), p.Text, flags);
             TextRenderer.DrawText(g, "×", title, CloseBox, overClose ? p.Hot : p.Title, flags | TextFormatFlags.HorizontalCenter);
             TextRenderer.DrawText(g, Heading, title, new Rectangle(S(13), S(37), Width-S(26), S(32)), p.Title, flags);
-            var detailBox = new Rectangle(S(13), S(70), Width-S(26), wrap ? body.Height*2 : S(32));
+            var detailBox = new Rectangle(S(13), S(70), Width-S(26), wrap ? Math.Max(S(36), Height - S(82)) : S(32));
             TextRenderer.DrawText(g, Detail, body, detailBox, p.Text, wrap
                 ? TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis
                 : flags);

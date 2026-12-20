@@ -9,6 +9,7 @@ internal static partial class Core
         public int id, unread, signalWebPort;
         public string key, name, type;
         public bool unreadInitialized;
+        public (int count, Dictionary<int,int> signals, long at)? pendingDecrease;
         public Dictionary<int,int> signalCounts = new();
     }
     static readonly List<Tab> tabs = new();
@@ -96,6 +97,19 @@ internal static partial class Core
             if (!ok) throw new Exception(test);
             Console.WriteLine("PASS " + test);
         }
+        var browser = Add("baseline");
+        var sources = new UnreadSources();
+        var site = new Uri("https://voice.google.com/");
+        bool Sample(int aCount, int bCount, long at) {
+            sources.Begin();
+            if (aCount > 0) sources.Record("A", aCount, site);
+            sources.Record("B", bCount, site);
+            return ApplyUnreadSample(browser, aCount + bCount, new(), at, sources);
+        }
+        Check(Sample(4, 1, 100) && !Sample(0, 1, 200) && browser.pendingDecrease != null &&
+            Sample(4, 2, 300) && sources.Candidate == "B", "deferred decrease preserves single preview candidate");
+        UnreadCard.Dismiss();
+
         int reads = 0;
         Task<UnreadPreview> Read() {
             reads++;
@@ -197,9 +211,9 @@ internal static partial class Core
                 Thread.Sleep(10);
             }
         }
-        Pump(2000);
+        Pump(3000);
         ConfirmUnread(web, 3, new() { [8123] = 1 });
-        Pump(3400);
+        Pump(2400);
         Check(cards.Count == 1, "expiry reset");
         var timed = cards.Single();
         void Mouse(string method) => typeof(NotificationCard)
@@ -209,7 +223,7 @@ internal static partial class Core
         Pump(2000);
         Check(cards.Count == 1, "hover pauses countdown");
         Mouse("OnMouseLeave");
-        Pump(2000);
+        Pump(3200);
         Check(cards.Count == 0, "auto close");
         for (int i = 0; i < 5; i++) {
             var t = Add(i.ToString());
