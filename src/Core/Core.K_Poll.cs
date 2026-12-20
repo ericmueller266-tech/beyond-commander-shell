@@ -161,7 +161,11 @@ internal static partial class Core
                 }
                 else if (SdRouteTray(t)){selected=activeTab();continue;}
                 else if (SdHideBackground(t,selected)) continue;
-                else if (t.deferred && W.IsWindowVisible(t.hwnd)) W.ShowWindowAsync(t.hwnd, W.SW.HIDE);
+                else if (t.deferred && W.IsWindowVisible(t.hwnd))
+                {
+                    handoffForegroundToHost(t.hwnd);
+                    W.ShowWindowAsync(t.hwnd, W.SW.HIDE);
+                }
             }
             if (removed) { layout(); push(); }
             if (gone != null) toast((gone.Count == 1 ? $"「{gone[0]}」的窗口" : $"「{string.Join("」「", gone.Take(3))}」{(gone.Count > 3 ? "等 " + gone.Count + " 个" : "")}窗口") + "关掉了。如果不是你关的，可能是浏览器崩溃了，在左边点它可以重新打开。", "warn");

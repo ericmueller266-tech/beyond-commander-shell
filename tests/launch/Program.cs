@@ -330,6 +330,77 @@ internal static partial class Core
         }
     }
 
+    static void CheckForegroundHandoff()
+    {
+        static Form Window() => new Form { StartPosition = FormStartPosition.Manual, Left = -16000, Top = -16000 };
+        static bool Above(nint upper, nint lower)
+        {
+            for (int i = 0; i < 1024 && upper != 0; i++)
+            {
+                upper = W.GetWindow(upper, 2 /* GW_HWNDNEXT */);
+                if (upper == lower) return true;
+            }
+            return false;
+        }
+        var saved = hostHwnd;
+        using var outside = Window();
+        using var host = Window();
+        try
+        {
+            outside.Show();
+            host.Show();
+            hostHwnd = host.Handle;
+            int focusChanges = 0;
+            outside.Activated += (_, _) => focusChanges++;
+            outside.Deactivate += (_, _) => focusChanges++;
+            foreach (var action in new[] { "hide", "dock", "lower", "park", "drag", "signal" })
+            foreach (bool switched in new[] { false, true })
+            {
+                using var page = Window();
+                outside.Activate();
+                host.Activate();
+                page.Show(host);
+                var tab = new Tab { hwnd = page.Handle, windowPid = (uint)Environment.ProcessId,
+                    type = "capture", lifted = action != "dock", mode = action == "dock" ? "dock" : "child" };
+                // Let pending activation messages settle before testing the transition.
+                var initial = switched ? outside.Handle : page.Handle;
+                Application.DoEvents();
+                W.SetForegroundWindow(initial);
+                for (int i = 0; i < 50 && W.GetForegroundWindow() != initial; i++)
+                {
+                    Thread.Sleep(10);
+                    Application.DoEvents();
+                }
+                if (W.GetForegroundWindow() != initial ||
+                    W.GetWindow(tab.hwnd, W.GW_OWNER) != hostHwnd ||
+                    (!switched && !Above(hostHwnd, outside.Handle)))
+                    throw new Exception($"Foreground fixture failed for {action}, switched={switched}");
+                focusChanges = 0;
+                switch (action)
+                {
+                    case "lower":
+                        if (!changeLift(tab, false)) throw new Exception("Lower failed");
+                        break;
+                    case "signal":
+                        tab.type = SdType;
+                        tab.key = "foreground-test";
+                        if (!SdHideBackground(tab, null)) throw new Exception("Signal hide failed");
+                        break;
+                    case "park": parkTab(tab); break;
+                    case "drag": HideGestureSurface(tab); break;
+                    default: showTab(tab, false); break;
+                }
+                Application.DoEvents();
+                if (focusChanges != 0 || W.GetForegroundWindow() != (switched ? outside.Handle : hostHwnd) ||
+                    (!switched && !Above(hostHwnd, outside.Handle)) ||
+                    (action != "lower" && W.IsWindowVisible(tab.hwnd)))
+                    throw new Exception($"Foreground changed unexpectedly for {action}, switched={switched}");
+            }
+            Console.WriteLine("PASS foreground handoff and external focus preservation");
+        }
+        finally { hostHwnd = saved; }
+    }
+
     static void CheckSignalRestore()
     {
         using var host=new Form{ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,Left=-16000,Top=-16000};
@@ -543,6 +614,7 @@ internal static partial class Core
     static int Main(string[] args)
     {
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
+        if(args is ["--foreground"]) { CheckForegroundHandoff(); return 0; }
         if(args is ["--resize-surface"])return ResizeSurfaceTest();
         if (args is ["--check-shared-route", var busy, var blocked])
         {

@@ -44,7 +44,7 @@ internal static partial class Core
         foreach (var x in tabs)
         {
             if (x.lifted || x.liftBusy || !x.OwnsWindow) continue;
-            if (!DialogCover.HideShown(x.hwnd, ref x.coverHideAt, now)) continue;
+            if (!DialogCover.HideShown(x.hwnd, ref x.coverHideAt, now, beforeHide: handoffForegroundToHost)) continue;
             x.wantShown = false;
             if (now - x.coverLogAt > 10000)
             {

@@ -228,6 +228,7 @@ internal static partial class Core
         if(t.type!=SdType||t==selected||!t.OwnsWindow||sdChanging.Contains(t.key)||!W.IsWindowVisible(t.hwnd))return false;
         SdMask(t);
         t.wantShown=false;
+        handoffForegroundToHost(t.hwnd);
         W.ShowWindowAsync(t.hwnd,W.SW.HIDE);
         return true;
     }
@@ -508,7 +509,10 @@ internal static partial class Core
             await sleep(950);
             bool ok=await SdReady(p,true);
             if(!tabs.Contains(t)||!t.OwnsWindow||sdLinks.GetValueOrDefault(t.key)!=p)return;
-            if(!ok&&misses++==0)SdEnable(t.hwnd,false);
+            if(!ok&&misses++==0){
+                handoffForegroundToHost(t.hwnd);
+                SdEnable(t.hwnd,false);
+            }
             if(ok&&misses>0){misses=0;SdEnable(t.hwnd,true);}
             if(ok && !sdChanging.Contains(t.key)){
                 await SdMeasureFrame(t,p);
@@ -538,7 +542,12 @@ internal static partial class Core
     {
         if(!sdChanging.Add(t.key))return;
         try{
-            if(t.OwnsWindow){SdEnable(t.hwnd,false);W.ShowWindowAsync(t.hwnd,0);unclip(t);}
+            if(t.OwnsWindow){
+                handoffForegroundToHost(t.hwnd);
+                SdEnable(t.hwnd,false);
+                W.ShowWindowAsync(t.hwnd,0);
+                unclip(t);
+            }
             if(sdLinks.TryGetValue(t.key,out var p))await SdDisconnect(t.key,p);
             if(t.OwnsWindow){
                 W.SetWindowRgn(t.hwnd,0,true);

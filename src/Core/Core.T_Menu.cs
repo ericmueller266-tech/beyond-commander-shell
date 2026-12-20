@@ -22,8 +22,7 @@ internal static partial class Core
         menuSend = null;
         if (menuWin != null && !menuWin.IsDisposed && menuWin.Visible) {
             // 菜单主动收起时归还焦点。用户已经切到其他应用时不抢前台。
-            if (r != null && W.GetForegroundWindow() == menuWin.Handle && hostHwnd != 0 && !W.IsIconic(hostHwnd))
-                W.SetForegroundWindow(hostHwnd);
+            handoffForegroundToHost(menuWin.Handle);
             menuWin.Hide();
         }
         r?.TrySetResult(v);

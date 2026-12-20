@@ -22,11 +22,12 @@ internal static class DialogCover
     }
 
     // 返回 true：这次发了“藏起来”。lastAt：上次发的时间（对方正忙、还没藏掉时 retryMs 之内不重复发）
-    public static bool HideShown(nint hwnd, ref long lastAt, long now, long retryMs = 250)
+    public static bool HideShown(nint hwnd, ref long lastAt, long now, long retryMs = 250, Action<nint> beforeHide = null)
     {
         if (hwnd == 0 || !W.IsWindowVisible(hwnd)) return false;
         if (lastAt != 0 && now - lastAt < retryMs) return false;
         lastAt = now;
+        beforeHide?.Invoke(hwnd);
         W.ShowWindowAsync(hwnd, W.SW.HIDE);
         return true;
     }

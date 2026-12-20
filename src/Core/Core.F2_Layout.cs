@@ -81,7 +81,16 @@ internal static partial class Core
     {
         if (x == null || !x.OwnsWindow) return;
         // R59g：独立窗口不用停放：藏起来就行
-        if (x != null && x.lifted) { if (!x.hideAfterSwitch && W.IsWindowVisible(x.hwnd)) W.ShowWindow(x.hwnd, W.SW.HIDE); x.parkPending = false; return; }
+        if (x.lifted)
+        {
+            if (!x.hideAfterSwitch && W.IsWindowVisible(x.hwnd))
+            {
+                handoffForegroundToHost(x.hwnd);
+                W.ShowWindow(x.hwnd, W.SW.HIDE);
+            }
+            x.parkPending = false;
+            return;
+        }
         if (x == null || x.deferred || x.mode != "child" || x.parked || !W.IsWindow(x.hwnd)) return;
         // R16：正忙的先不停放，由维护循环稍后补上
         long now = Now;
@@ -540,6 +549,7 @@ internal static partial class Core
         if (!selectedLaunch || themeSyncBusy || overlay)
         {
             // 后台恢复或落后于用户点击的启动，只登记并隐藏；用户选中之前不 SetParent、不显示、不激活
+            handoffForegroundToHost(hwnd);
             W.ShowWindowAsync(hwnd, W.SW.HIDE); t.deferred = true; t.wantShown = false;
             if (overlay && selectedLaunch) log("tab deferred under dialog", p.type);
         }
@@ -576,7 +586,11 @@ internal static partial class Core
         if (activeId == t.id) activeId = null;
         bool alive() => W.IsWindow(t.hwnd) && t.windowPid != 0 && t.windowPid == win32.pid(t.hwnd);
         Rc back = t.type is "capture" or "adsui" ? t.home : null;   // 外部窗口 / AdsPower 客户端：原样放回桌面
-        if (alive() && back == null) W.ShowWindowAsync(t.hwnd, 0);
+        if (alive() && back == null)
+        {
+            handoffForegroundToHost(t.hwnd);
+            W.ShowWindowAsync(t.hwnd, 0);
+        }
         layout(); push();                                   // 界面立刻更新
         await sleep(0);                                     // 让界面先画出来，再做后面的事
         try
