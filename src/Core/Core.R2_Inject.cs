@@ -684,6 +684,9 @@ internal static partial class Core
     static bool TranslationRequest(string url) =>
         Uri.TryCreate(url,UriKind.Absolute,out var uri) &&
         (uri.AbsolutePath is "/v2/translate" or "/translate_a/single" or "/translate" or "/v1/messages" or "/v1/responses"
+         || uri.AbsolutePath.EndsWith("/messages",StringComparison.Ordinal)
+         || uri.AbsolutePath.EndsWith("/responses",StringComparison.Ordinal)
+         || uri.AbsolutePath.EndsWith("/v2/translate",StringComparison.Ordinal)
          || uri.AbsolutePath.EndsWith("/chat/completions",StringComparison.Ordinal)
          || uri.AbsolutePath.EndsWith(":generateContent",StringComparison.Ordinal));
 
@@ -697,10 +700,67 @@ internal static partial class Core
         return await patchFetch(d, ct, () => page.ctx == ctx && !page.cdp.Closed && !quitting);
     }
 
+    static readonly SignalBridge.BridgeTranslation.OptionCache patchOptions=new();
+
+    static JsonNode ReducedTranslation(JsonNode original,Uri uri,bool? tokens,out string model)
+    {
+        model="";
+        string path=uri.AbsolutePath;
+        if(!J.S(original,"method").Equals("POST",StringComparison.OrdinalIgnoreCase) ||
+           path is "/translate" or "/translate_a/single")return null;
+        bool encoded=J.IsTrue(original["bodyB64"]);
+        string body=J.S(original,"body");
+        if(encoded)body=Encoding.UTF8.GetString(Convert.FromBase64String(body));
+        string updated;
+        bool deepl=path.EndsWith("/v2/translate",StringComparison.Ordinal);
+        if(deepl&&!body.TrimStart().StartsWith('{')){
+            if(tokens==null && patchOptions.Get(uri,model)==null)return null;
+            var parts=body.Split('&');
+            var keep=parts.Where(p=>Uri.UnescapeDataString(p.Split('=')[0]) is not ("context" or "model_type" or "source_lang" or "formality")).ToArray();
+            if(keep.Length==parts.Length)return null;
+            updated=string.Join('&',keep);
+        }else{
+            JsonObject data;
+            try{data=JsonNode.Parse(body) as JsonObject;}catch(System.Text.Json.JsonException){return null;}
+            if(data==null)return null;
+            model=J.S(data,"model");
+            tokens??=patchOptions.Get(uri,model);
+            if(tokens==null)return null;
+            bool changed=false;
+            void Drop(JsonObject obj,params string[] names){
+                foreach(var name in names)changed|=obj.Remove(name);
+            }
+            if(deepl)Drop(data,"model_type","context","source_lang","formality");
+            else if(path.EndsWith(":generateContent",StringComparison.Ordinal)){
+                if(data["generationConfig"] is not JsonObject config)return null;
+                Drop(config,"thinkingConfig","temperature","topP");
+                if(config.Count==0)Drop(data,"generationConfig");
+            }else if(path.EndsWith("/messages",StringComparison.Ordinal))
+                Drop(data,"temperature","top_p","thinking");
+            else{
+                Drop(data,"temperature","top_p","reasoning_effort","reasoning","thinking","include_reasoning","store");
+                if(tokens==true)Drop(data,"max_tokens");
+            }
+            if(!changed)return null;
+            updated=data.ToJsonString();
+        }
+        var copy=original.DeepClone();
+        copy["body"]=encoded?Convert.ToBase64String(Encoding.UTF8.GetBytes(updated)):updated;
+        if(copy["headers"] is JsonObject headers)
+            foreach(var name in headers.Select(x=>x.Key).Where(k=>k.Equals("content-length",StringComparison.OrdinalIgnoreCase)).ToArray())
+                headers.Remove(name);
+        return copy;
+    }
+
     static async Task<JsonNode> patchFetch(JsonNode d, CancellationToken ct, Func<bool> current, HttpClient testClient = null)
     {
         string url = J.S(d, "url");
         string bucket = TranslationRequest(url) ? TranslationBucket(d, new Uri(url)) : null;
+        var endpoint=bucket==null?null:new Uri(url);
+        JsonNode original=d;
+        string model="";
+        bool retryOptions=false,tokens=false;
+        if(endpoint!=null)d=ReducedTranslation(d,endpoint,null,out model)??d;
         bool retried = false, retryConnect = true;
         while (true)
         {
@@ -716,7 +776,20 @@ internal static partial class Core
             try
             {
                 var result = await PatchAttempt(d, ct, bucket, testClient);
-                if (bucket == null || J.N0(result,"status") != 429) return result;
+                var status=J.N0(result,"status");
+                if(endpoint!=null && !retryOptions && status is 400 or 422){
+                    var detail=Encoding.UTF8.GetString(Convert.FromBase64String(J.S(result,"body")));
+                    tokens|=detail.Contains("max_tokens",StringComparison.OrdinalIgnoreCase);
+                    if(SignalBridge.BridgeTranslation.Rejected(detail) &&
+                       ReducedTranslation(original,endpoint,tokens,out model) is {} reduced &&
+                       J.S(reduced,"body")!=J.S(d,"body")){
+                        d=reduced;
+                        retryOptions=true;
+                        continue;
+                    }
+                }
+                if(retryOptions && status is >=200 and <300)patchOptions.Remember(endpoint,model,tokens);
+                if (bucket == null || status != 429) return result;
                 long left = translationQueue.Remaining(bucket).ms;
                 if (retried || left > 15000)
                 {

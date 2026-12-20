@@ -21,7 +21,6 @@ internal sealed partial class BridgeTranslation
         ["cohere"]="https://api.cohere.com/v2/chat",
         ["venice"]="https://api.venice.ai/api/v1/chat/completions"
     };
-    readonly HashSet<(string,string)> rejected = new();
 
     static JsonObject Params(string provider,string model,string family,bool responses)
     {
@@ -58,12 +57,16 @@ internal sealed partial class BridgeTranslation
         return provider is "mistral" or "cohere" ? low : new();
     }
 
-    static HttpRequestMessage Request(string provider,string key,string model,bool responses,string system,string user,JsonObject extras,Channel channel)
+    static Uri Endpoint(string provider,string model,bool responses,Channel channel)
     {
-        string url = Endpoints[provider];
-        if (responses) url="https://api.openai.com/v1/responses";
-        if (provider=="gemini") url+="/"+Uri.EscapeDataString(model)+":generateContent";
-        var request = new HttpRequestMessage(HttpMethod.Post,channel?.Url ?? new Uri(url));
+        if(channel!=null)return channel.Url;
+        if(responses)return new Uri("https://api.openai.com/v1/responses");
+        return new Uri(Endpoints[provider]+(provider=="gemini"?"/"+Uri.EscapeDataString(model)+":generateContent":""));
+    }
+
+    static HttpRequestMessage Request(string provider,string key,string model,bool responses,string system,string user,JsonObject extras,Channel channel,bool reduced=false)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post,Endpoint(provider,model,responses,channel));
         JsonObject User() => new() { ["role"]="user", ["content"]=user };
         JsonObject Parts(string s) => new() { ["parts"]=new JsonArray(new JsonObject { ["text"]=s }) };
         JsonObject data;
@@ -98,7 +101,15 @@ internal sealed partial class BridgeTranslation
             Authenticate(request,channel,key);
             if (provider!="gemini") data["stream"]=false;
         }
-        foreach (var e in extras) data[e.Key]=e.Value?.DeepClone();
+        if(reduced)
+        {
+            data.Remove("store");
+            data.Remove("stream");
+            data.Remove("reasoning");
+            data.Remove("venice_parameters");
+            if(provider!="anthropic")data.Remove("max_tokens");
+        }
+        else foreach (var e in extras) data[e.Key]=e.Value?.DeepClone();
         request.Content=new StringContent(Stringify(data),Encoding.UTF8,"application/json");
         return request;
     }
@@ -139,12 +150,14 @@ internal sealed partial class BridgeTranslation
         async Task<string> Once(bool retry)
         {
             var (system,user)=Prompt(family,to,text,retry ? new JsonArray() : context,retry || Truthy(input["strict"]),reply,JsTrim(Field(input,"prompt")));
+            bool retryOptions=false;
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
-                lock (rejected) useExtras &= !rejected.Contains((provider,model));
+                var endpoint=Endpoint(wire,model,responses,channel);
+                bool reduced=retryOptions||rejected.Get(endpoint,model)!=null;
                 var extras=useExtras ? Params(provider,model,family,responses) : new JsonObject();
-                using var request=Request(wire,key,model,responses,system,user,extras,channel);
+                using var request=Request(wire,key,model,responses,system,user,extras,channel,reduced);
                 if(request.Headers.UserAgent.Count==0)request.Headers.UserAgent.ParseAdd("BeyondCommander/67");
                 string bucket=TranslationQueue.Bucket(request.RequestUri,key);
                 bool bypass = manual;
@@ -157,14 +170,9 @@ internal sealed partial class BridgeTranslation
                 int status=(int)res.StatusCode;
                 if (!res.IsSuccessStatusCode)
                 {
-                    if (extras.Count>0 && status is 400 or 422 && Rejected(await Read(res.Content,1<<20,ct)))
+                    if (!reduced && (extras.Count>0 || responses || provider=="venice" || channel!=null && wire!="gemini") && status is 400 or 422 && Rejected(await Read(res.Content,1<<20,ct)))
                     {
-                        lock (rejected)
-                        {
-                            if (rejected.Count>=256) rejected.Clear();
-                            rejected.Add((provider,model));
-                        }
-                        useExtras=false;
+                        retryOptions=true;
                         continue;
                     }
                     if (status is 401 or 403) throw await AuthFailure(res, ct);
@@ -172,6 +180,7 @@ internal sealed partial class BridgeTranslation
                     if (status==402 && provider=="venice") throw new Failure("Venice AI 额度不足，请检查服务商余额");
                     throw new Failure($"翻译服务返回 {status}，请检查密钥、模型或额度");
                 }
+                if(retryOptions)rejected.Remember(endpoint,model);
                 limits.Success(bucket, bypass);
                 var data=JsonNode.Parse(await Read(res.Content,1<<20,ct)) as JsonObject;
                 var output=Extract(data,wire,responses,channel!=null);

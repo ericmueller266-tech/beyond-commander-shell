@@ -249,7 +249,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
     const string Invalid = "翻译参数无效";
     const string Empty = "服务未返回有效译文，原文已保留";
     const string Hint = "原文已保留。可以重试，或在翻译设置里换一个通道。";
-    volatile bool deepLBaseOnly;
+
     sealed class Failure(string reason, double? retry = null) : Exception(reason)
     {
         public double? Retry => retry;
@@ -403,9 +403,32 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
         return new Failure($"翻译服务返回 {status}，请检查密钥、模型或额度");
     }
 
-    static bool Rejected(string detail) => Regex.IsMatch(detail[..Math.Min(4000,detail.Length)],
-        @"model_type|context|source_lang|temperature|top_p|reasoning|thinking|generationconfig|unsupported|not supported|unrecognized|unknown (field|parameter|name|argument)|extra inputs|additional propert|invalid (parameter|argument|value)",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    internal static bool Rejected(string detail)
+    {
+        string s=detail[..Math.Min(4000,detail.Length)];
+        const RegexOptions flags=RegexOptions.IgnoreCase|RegexOptions.CultureInvariant;
+        if(Regex.IsMatch(s,@"quota|balance|billing|insufficient|credits|余额|额度|unauthori|forbidden|api[_ -]?key|authentication|context[_ ](?:length|window)|too many tokens|model[_ ]not[_ ]found|invalid_model|model does not exist|unknown_model|model_not_supported|messages?[_ ](?:is[_ ])?required|invalid_request_error_missing_messages|(?:unknown|unsupported|invalid|missing) model\b|\bmodel\b.{0,90}(?:not found|not supported|does not exist|unavailable)|(?:messages?|contents?|input|prompt|text).{0,30}(?:empty|non.empty|cannot be blank|at least one)|empty (?:messages?|input|prompt|text)",flags))return false;
+        return Regex.IsMatch(s,@"model_type|\bcontext\b|source_lang|temperature|\btop_?p\b|max_tokens|reasoning|thinking|generationconfig|\bstore\b|unsupported|not supported|unrecognized|unknown (field|parameter|name|argument)|extra inputs|additional propert|invalid (parameter|argument)",flags);
+    }
+
+    // Per route, no query strings, keys or message bodies. Only learn from successful retries.
+    internal sealed class OptionCache
+    {
+        readonly Dictionary<(string,string),bool> routes=new();
+        public bool? Get(Uri url,string model)
+        {
+            lock(routes)return routes.TryGetValue((url.GetLeftPart(UriPartial.Path),model),out var tokens)?tokens:null;
+        }
+        public void Remember(Uri url,string model,bool tokens=false)
+        {
+            var key=(url.GetLeftPart(UriPartial.Path),model);
+            lock(routes){
+                if(routes.Count>=256&&!routes.ContainsKey(key))routes.Clear();
+                routes[key]=tokens||routes.GetValueOrDefault(key);
+            }
+        }
+    }
+    readonly OptionCache rejected=new();
 
     // Share backoff across bridges by route. Never log or retain raw credentials.
     readonly TranslationQueue limits = new();
@@ -462,7 +485,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
     {
         bool zh = Chinese(text);
         bool edge = provider == "local";
-        bool extras = provider == "deepl" && !noExtras && !deepLBaseOnly;
+        bool extras = provider == "deepl" && !noExtras, reduced=false;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
@@ -488,6 +511,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
                 request.Method = HttpMethod.Post;
                 request.Headers.Add("Authorization","DeepL-Auth-Key " + key);
                 var data = new JsonObject { ["text"] = new JsonArray(text), ["target_lang"] = target };
+                extras &= rejected.Get(request.RequestUri,"")==null;
                 if (extras)
                 {
                     data["model_type"] = "prefer_quality_optimized";
@@ -514,12 +538,13 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
                 if (edge) throw new Failure($"翻译接口拒绝（{status}）");
                 if (extras && status is 400 or 422 && Rejected(await Read(res.Content,1<<20,ct)))
                 {
-                    deepLBaseOnly = true;
+                    reduced = true;
                     extras = false;
                     continue;
                 }
                 throw new Failure($"翻译服务返回 {status}，请检查密钥、模型或额度");
             }
+            if(reduced)rejected.Remember(request.RequestUri,"");
             limits.Success(bucket, bypass);
             JsonNode root;
             try { root = JsonNode.Parse(await Read(res.Content,1<<20,ct)); }
