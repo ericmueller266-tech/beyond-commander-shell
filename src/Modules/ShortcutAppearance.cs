@@ -104,7 +104,9 @@ internal static partial class DesktopShortcut
                 found = true;
             }
             finally { Marshal.FinalReleaseComObject(link); }
-            if (!string.Equals(path, dest, StringComparison.OrdinalIgnoreCase)) File.Move(path, dest);
+            try { if (!string.Equals(path, dest, StringComparison.OrdinalIgnoreCase)) File.Move(path, dest); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            { Log.Write("shortcut rename failed", e.Message); continue; }
             SHChangeNotify(0x2000, 5, dest, IntPtr.Zero);
         }
         if (found || !create || name != null) return;
@@ -120,7 +122,11 @@ internal static partial class DesktopShortcut
             File.Move(temp, target);
             SHChangeNotify(0x2000, 5, target, IntPtr.Zero);
         }
-        finally { Marshal.FinalReleaseComObject(fresh); File.Delete(temp); }
+        finally
+        {
+            Marshal.FinalReleaseComObject(fresh);
+            try { if (File.Exists(temp)) File.Delete(temp); } catch { }
+        }
     }
 
     // Shell COM operations stay off the message loop, in a single STA per operation.

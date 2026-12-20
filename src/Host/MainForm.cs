@@ -276,6 +276,7 @@ internal sealed class MainForm : Form
 
     async void OnWebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
+        var capturedSource = messageSource;
         if(sender != messageSource || !TrustedUi.IsPage(e.Source,"index.html"))return;
         JsonNode m;
         try { m = JsonNode.Parse(e.WebMessageAsJson); } catch { return; }
@@ -299,7 +300,7 @@ internal sealed class MainForm : Form
         object result = null;
         try { result = await Core.HandleIpc(c, args); }
         catch (Exception ex) { Log.Write("ipc", c, ex.Message); }
-        Reply(id, result);
+        if (ReferenceEquals(capturedSource, messageSource)) Reply(id, result);
         Perf.Ipc(c ?? "?", waited, Perf.Ms(t0));
     }
 

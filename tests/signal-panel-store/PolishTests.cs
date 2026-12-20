@@ -37,7 +37,7 @@ static partial class BridgeDiffTests
         }
 
         var throttled = new TranslationMock { Calls=new(), Responses=new JsonArray(
-            new JsonObject { ["status"]=429, ["raw"]="{}", ["wait"]="7" }) };
+            new JsonObject { ["status"]=429, ["raw"]="{}", ["wait"]="17" }) };
         using (var localClient=new HttpClient(throttled))
         {
             var local=new BridgeTranslation(localClient){ Clock=()=>100 };
@@ -45,9 +45,25 @@ static partial class BridgeDiffTests
             {
                 using var body=new MemoryStream("""{"provider":"local","text":"hello","to":"zh-CN"}"""u8.ToArray());
                 var result=await local.Post(body,default);
-                Check(result.Status==429 && result.Body["retryAfter"].ToString()=="7" && throttled.Calls.Count==1,
+                Check(result.Status==429 && result.Body["retryAfter"].ToString()=="17" && throttled.Calls.Count==1,
                     "Microsoft throttling preserves cooldown "+i);
             }
+        }
+        var shortHold = new TranslationMock { Calls=new(), Responses=new JsonArray(
+            new JsonObject { ["status"]=429, ["raw"]="{}", ["wait"]="0.25" },
+            new JsonObject { ["status"]=200, ["raw"]="[[[\"你好\"]]]" }) };
+        using (var client = new HttpClient(shortHold))
+        {
+            var bridge = new BridgeTranslation(client);
+            async Task<int> Send()
+            {
+                using var body = new MemoryStream("""{"provider":"google","text":"hello","to":"zh-CN"}"""u8.ToArray());
+                return (await bridge.Post(body, default)).Status;
+            }
+            Check(await Send()==429, "Signal: short hold established");
+            var start = Environment.TickCount64;
+            Check(await Send()==200 && Environment.TickCount64-start >= 200 && shortHold.Calls.Count==2,
+                "Signal: queue next translation during short cooldown");
         }
         var originalRoute=BridgeTranslation.KeyTransport;
         try
@@ -132,8 +148,8 @@ static partial class BridgeDiffTests
                 Check(vault.Read(Entry().Value)=="私密译文","keep bubble on "+field);
                 if(before==null)input.Remove(field);else input[field]=before;
             }
-            Check(vault.Read(vault.Identify(input,"fr","secret-text").Value)=="私密译文","keep on target change");
-            input["provider"]="openai"; input["to"]="fr";
+            Check(vault.Read(vault.Identify(input,"fr","secret-text").Value)==null,"isolate bubble by target language");
+            input["provider"]="openai"; input["to"]="zh-CN";
             Check(await Translate()=="私密译文" && handler.Calls.Count==1,"history needs no credentials for new channel");
             input["provider"]="google";
             meta["force"]=true;

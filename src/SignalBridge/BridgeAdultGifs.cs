@@ -17,6 +17,7 @@ internal sealed class BridgeAdultGifs
 
     static readonly HttpClient RemoteNoRedirect = new(new SocketsHttpHandler
     {
+        Proxy = CurrentSystemProxy.Create(),
         AllowAutoRedirect = false,
         UseCookies = false,
         PooledConnectionLifetime = TimeSpan.FromMinutes(5)
@@ -24,6 +25,7 @@ internal sealed class BridgeAdultGifs
 
     static readonly HttpClient RemoteFollow = new(new SocketsHttpHandler
     {
+        Proxy = CurrentSystemProxy.Create(),
         AllowAutoRedirect = true,
         UseCookies = false,
         PooledConnectionLifetime = TimeSpan.FromMinutes(5)
@@ -362,9 +364,27 @@ internal sealed class BridgeAdultGifs
         return word;
     }
 
+    static readonly TimeSpan ScrapeTimeout = TimeSpan.FromMilliseconds(200);
+    static async Task<string> RemoteText(HttpContent content, CancellationToken ct)
+    {
+        const int limit = 4 * 1024 * 1024;
+        if (content.Headers.ContentLength > limit) throw new AdultException("response-too-large");
+        await using var input = await content.ReadAsStreamAsync(ct);
+        using var data = new MemoryStream();
+        byte[] buffer = new byte[32768];
+        int n;
+        while ((n = await input.ReadAsync(buffer, ct)) > 0)
+        {
+            if (data.Length + n > limit) throw new AdultException("response-too-large");
+            data.Write(buffer, 0, n);
+        }
+        data.Position = 0;
+        using var reader = new StreamReader(data, Encoding.UTF8, true);
+        return await reader.ReadToEndAsync(ct);
+    }
+
     async Task<string> GetTokenAsync(bool refresh, CancellationToken ct)
     {
-        if (!refresh && !string.IsNullOrEmpty(bearerToken) && Environment.TickCount64 < bearerUntil) return bearerToken;
         await tokenLock.WaitAsync(ct);
         try
         {
@@ -377,7 +397,7 @@ internal sealed class BridgeAdultGifs
             req.Headers.Referrer = new Uri("https://www.redgifs.com/");
             using var res = await transportNoRedirect.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
             if (!res.IsSuccessStatusCode) throw new AdultException($"redgifs-auth-{(int)res.StatusCode}");
-            var data = JsonNode.Parse(await res.Content.ReadAsStringAsync(timeout.Token)) as JsonObject;
+            var data = JsonNode.Parse(await RemoteText(res.Content, timeout.Token)) as JsonObject;
             string tok = data?["token"]?.ToString() ?? "";
             if (tok.Length < 10) throw new AdultException("redgifs-auth-invalid");
             bearerToken = tok;
@@ -400,12 +420,16 @@ internal sealed class BridgeAdultGifs
         using var res = await transportNoRedirect.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         if ((res.StatusCode == HttpStatusCode.Unauthorized || res.StatusCode == HttpStatusCode.Forbidden) && retry)
         {
-            bearerToken = "";
-            bearerUntil = 0;
+            await tokenLock.WaitAsync(ct);
+            try
+            {
+                if (bearerToken == bearer) { bearerToken = ""; bearerUntil = 0; }
+            }
+            finally { tokenLock.Release(); }
             return await RedgifsJsonAsync(endpoint, false, ct);
         }
         if (!res.IsSuccessStatusCode) throw new AdultException($"redgifs-{(int)res.StatusCode}");
-        return JsonNode.Parse(await res.Content.ReadAsStringAsync(timeout.Token));
+        return JsonNode.Parse(await RemoteText(res.Content, timeout.Token));
     }
 
     static List<string> SuggestionQueries(string value)
@@ -557,7 +581,7 @@ internal sealed class BridgeAdultGifs
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         using var res = await transportFollow.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         if (!res.IsSuccessStatusCode) throw new AdultException("adult-src-http-" + (int)res.StatusCode);
-        return JsonNode.Parse(await res.Content.ReadAsStringAsync(timeout.Token));
+        return JsonNode.Parse(await RemoteText(res.Content, timeout.Token));
     }
 
     async Task<JsonObject> GiphySearchAsync(string q, int limit, int offset, string source, string order, CancellationToken ct)
@@ -623,8 +647,8 @@ internal sealed class BridgeAdultGifs
     static List<(int Start, int End)> UlRanges(string html, string cls)
     {
         var outList = new List<(int, int)>();
-        var open = new Regex(@"<ul\b[^>]*\sclass=""[^""]*\b" + Regex.Escape(cls) + @"\b[^""]*""[^>]*>");
-        var tag = new Regex(@"<(/?)ul\b[^>]*>", RegexOptions.IgnoreCase);
+        var open = new Regex(@"<ul\b[^>]*\sclass=""[^""]*\b" + Regex.Escape(cls) + @"\b[^""]*""[^>]*>", RegexOptions.None, ScrapeTimeout);
+        var tag = new Regex(@"<(/?)ul\b[^>]*>", RegexOptions.IgnoreCase, ScrapeTimeout);
         foreach (Match m in open.Matches(html))
         {
             int pos = m.Index + m.Length;
@@ -649,12 +673,18 @@ internal sealed class BridgeAdultGifs
 
     internal static List<PornhubItem> ParsePornhub(string html)
     {
+        try { return ParsePornhubCore(html); }
+        catch (RegexMatchTimeoutException) { throw new AdultException("pornhub-unreadable"); }
+    }
+
+    static List<PornhubItem> ParsePornhubCore(string html)
+    {
         var list = new List<PornhubItem>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var menus = UlRanges(html, "dropdownPhotosList");
         menus.AddRange(UlRanges(html, "gifsMenuItems"));
         var results = UlRanges(html, "gifsSearch");
-        foreach (Match m in Regex.Matches(html, @"data-mp4=""([^""]+)"""))
+        foreach (Match m in Regex.Matches(html, @"data-mp4=""([^""]+)""", RegexOptions.None, ScrapeTimeout))
         {
             if (Inside(menus, m.Index) || (results.Count > 0 && !Inside(results, m.Index))) continue;
             string mp4 = DecodeHtml(m.Groups[1].Value);
@@ -663,18 +693,18 @@ internal sealed class BridgeAdultGifs
             int start = liStart >= 0 && m.Index - liStart < 4000 ? liStart : Math.Max(0, m.Index - 1200);
             int end = next > m.Index && next - m.Index < 4000 ? next : Math.Min(html.Length, m.Index + 1200);
             string block = html[start..end];
-            var idm = Regex.Match(mp4, @"/(\d{3,12})[a-z]?\.(?:mp4|webm)(?:[?#]|$)");
-            if (!idm.Success) idm = Regex.Match(block, @"/gif/(\d{3,12})");
+            var idm = Regex.Match(mp4, @"/(\d{3,12})[a-z]?\.(?:mp4|webm)(?:[?#]|$)", RegexOptions.None, ScrapeTimeout);
+            if (!idm.Success) idm = Regex.Match(block, @"/gif/(\d{3,12})", RegexOptions.None, ScrapeTimeout);
             if (!idm.Success || !seen.Add(idm.Groups[1].Value)) continue;
             string id = idm.Groups[1].Value;
-            var webmMatch = Regex.Match(block, @"data-webm=""([^""]+)""");
+            var webmMatch = Regex.Match(block, @"data-webm=""([^""]+)""", RegexOptions.None, ScrapeTimeout);
             string poster = "";
-            foreach (Match pm in Regex.Matches(block, @"(?:data-poster|poster|data-src|data-thumb_url|src)=""(https://[^""]+\.(?:jpe?g|gif|webp))"""))
+            foreach (Match pm in Regex.Matches(block, @"(?:data-poster|poster|data-src|data-thumb_url|src)=""(https://[^""]+\.(?:jpe?g|gif|webp))""", RegexOptions.None, ScrapeTimeout))
             {
                 string u = DecodeHtml(pm.Groups[1].Value);
                 if (u.Contains(id, StringComparison.Ordinal)) { poster = u; break; }
             }
-            var titleMatch = Regex.Match(block, @"(?:alt|title|data-gif-title)=""([^""]{1,200})""");
+            var titleMatch = Regex.Match(block, @"(?:alt|title|data-gif-title)=""([^""]{1,200})""", RegexOptions.None, ScrapeTimeout);
             list.Add(new PornhubItem(id, mp4, webmMatch.Success ? DecodeHtml(webmMatch.Groups[1].Value) : "", poster, titleMatch.Success ? DecodeHtml(titleMatch.Groups[1].Value) : ""));
         }
         return list;
@@ -690,9 +720,15 @@ internal sealed class BridgeAdultGifs
         req.Headers.Add("Cookie", "age_verified=1; accessAgeDisclaimerPH=1; platform=pc");
         req.Headers.Referrer = new Uri("https://www.pornhub.com/");
         using var res = await transportFollow.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-        if (allow404 && res.StatusCode == HttpStatusCode.NotFound) return (404, await res.Content.ReadAsStringAsync(timeout.Token));
+        if (allow404 && res.StatusCode == HttpStatusCode.NotFound) return (404, await RemoteText(res.Content, timeout.Token));
         if (!res.IsSuccessStatusCode) throw new AdultException("pornhub-http-" + (int)res.StatusCode);
-        return ((int)res.StatusCode, await res.Content.ReadAsStringAsync(timeout.Token));
+        return ((int)res.StatusCode, await RemoteText(res.Content, timeout.Token));
+    }
+
+    static Match ScrapeMatch(string html, string pattern, RegexOptions options, TimeSpan timeout)
+    {
+        try { return Regex.Match(html, pattern, options, timeout); }
+        catch (RegexMatchTimeoutException) { throw new AdultException("pornhub-unreadable"); }
     }
 
     async Task<JsonObject> PornhubSearchAsync(string q, int limit, int offset, string source, string order, CancellationToken ct)
@@ -703,14 +739,14 @@ internal sealed class BridgeAdultGifs
         if (!string.IsNullOrEmpty(q))
         {
             var got = await GetPornhubHtmlAsync($"https://www.pornhub.com/gifs/search?search={Uri.EscapeDataString(q)}&page={page}", true, ct);
-            if (got.Status == 404 || Regex.IsMatch(got.Html, @"No Results Found", RegexOptions.IgnoreCase))
+            if (got.Status == 404 || got.Html.Contains("No Results Found", StringComparison.OrdinalIgnoreCase))
             {
                 var empty = Empty("Pornhub", source, q, order);
                 empty["page"] = page;
                 return empty;
             }
             html = got.Html;
-            var c = Regex.Match(html, @"Showing\s+\d+\s*-\s*\d+\s+of\s+([\d,]+)", RegexOptions.IgnoreCase);
+            var c = ScrapeMatch(html, @"Showing\s+\d+\s*-\s*\d+\s+of\s+([\d,]+)", RegexOptions.IgnoreCase, ScrapeTimeout);
             if (c.Success && int.TryParse(c.Groups[1].Value.Replace(",", "", StringComparison.Ordinal), out int n)) counted = n;
         }
         else
@@ -718,7 +754,7 @@ internal sealed class BridgeAdultGifs
             html = (await GetPornhubHtmlAsync($"https://www.pornhub.com/gifs{(order == "latest" ? "?o=mr&" : "?")}page={page}", false, ct)).Html;
         }
         var list = ParsePornhub(html);
-        if (list.Count == 0 && !Regex.IsMatch(html, @"gif", RegexOptions.IgnoreCase)) throw new AdultException("pornhub-unreadable");
+        if (list.Count == 0 && !html.Contains("gif", StringComparison.OrdinalIgnoreCase)) throw new AdultException("pornhub-unreadable");
         if (!string.IsNullOrEmpty(q) && counted == null)
             list = list.Where(item => MatchesQuery(item.Title, q)).ToList();
         var results = new JsonArray();
@@ -750,7 +786,7 @@ internal sealed class BridgeAdultGifs
     {
         var (_, html) = await GetPornhubHtmlAsync($"https://www.pornhub.com/gif/{id[3..]}", false, ct);
         var one = ParsePornhub(html).FirstOrDefault(x => "ph-" + x.Id == id);
-        var og = Regex.Match(html, @"<meta[^>]+property=""og:video(?::url)?""[^>]+content=""([^""]+)""");
+        var og = ScrapeMatch(html, @"<meta[^>]+property=""og:video(?::url)?""[^>]+content=""([^""]+)""", RegexOptions.None, ScrapeTimeout);
         string ogUrl = og.Success ? DecodeHtml(og.Groups[1].Value) : "";
         string full = !string.IsNullOrEmpty(one?.Mp4) ? one.Mp4 : (ogUrl.Contains(id[3..], StringComparison.Ordinal) ? ogUrl : "");
         return Pack("ph", id, one?.Title, string.IsNullOrEmpty(one?.Poster) ? full : one.Poster, full, 0, 0);
@@ -1006,12 +1042,14 @@ internal sealed class BridgeAdultGifs
         if (path.StartsWith("/api/picker/", StringComparison.Ordinal))
         {
             if (!extensionMedia || lanAuth) return new(403, new JsonObject { ["error"] = "local-extension-only" });
-            if (path.EndsWith("/ping", StringComparison.Ordinal)) return new(200, new JsonObject { ["picker"] = 1 });
-            if (path.EndsWith("/search", StringComparison.Ordinal))
+            if (method != "GET") return new(405, new JsonObject { ["error"] = "method-not-allowed" });
+            if (path == "/api/picker/ping") return new(200, new JsonObject { ["picker"] = 1 });
+            if (path == "/api/picker/search")
             {
                 string q = Cut(BridgeReadApi.Query(uri, "q") ?? "", 120);
                 return new(200, await SearchAsync(q, "16", "0", "trending", "rg", ct));
             }
+            if (path != "/api/picker/file") return new(404, new JsonObject { ["error"] = "not-found" });
             string id = BridgeReadApi.Query(uri, "id") ?? "";
             string format = BridgeReadApi.Query(uri, "format") ?? "";
             if (!ValidGifId(id) || format is not ("gif" or "video")) return new(400, new JsonObject { ["error"] = "invalid-selection" });

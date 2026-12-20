@@ -35,8 +35,8 @@ internal static class Program
         // 后台线程上漏掉的异常会让整个程序退出：先把日志写进磁盘、把嵌着的浏览器窗口放回桌面，再退
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
-            Log.Crash("uncaught", e.ExceptionObject as Exception);
             if (e.IsTerminating) Core.OnFatal();
+            Log.Crash("uncaught", e.ExceptionObject as Exception);
         };
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Crash("unhandled rejection", e.Exception?.GetBaseException()); e.SetObserved(); };
         // 照 main.js 的启动顺序：设备检查 → 单实例 → 读配置 → 开窗口 → 后台的事

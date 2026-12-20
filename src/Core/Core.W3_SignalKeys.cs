@@ -62,7 +62,12 @@ internal static partial class Core
     }
     static (JsonArray Changes, JsonObject Fingerprints) SignalKeyPlan(JsonNode lib, JsonObject mine, List<JsonObject> globals)
     {
-        var items = J.Items(J.Get(lib, "items")).ToDictionary(x => J.S(x, "id"), x => x);
+        var items = new Dictionary<string, JsonNode>();
+        foreach (var item in J.Items(J.Get(lib, "items")))
+        {
+            string id = J.S(item, "id");
+            if (!string.IsNullOrWhiteSpace(id)) items[id] = item;
+        }
         var want = new Dictionary<string, JsonObject>();
         // Keep proxy-bound profiles out of the shared library. Older standalone bridges
         // cannot apply per-key routes. Locally configured keys resolve their own transport.
@@ -73,7 +78,13 @@ internal static partial class Core
         {
             items.TryGetValue(id, out var cur);
             next[id] = keyPrint(J.S(profile, "key"));
-            if (cur != null && J.Stringify(J.Get(cur, "profile")) == J.Stringify(profile)) continue;
+            if (cur != null)
+            {
+                // The source marker belongs to the browser overlay, not the panel schema.
+                var stored = (JsonObject)profile.DeepClone();
+                stored.Remove("globalKeyId");
+                if (JsonNode.DeepEquals(J.Get(cur, "profile"), stored)) continue;
+            }
             changes.Add(new JsonObject { ["id"] = id, ["baseRevision"] = cur == null ? 0 : (long)J.Num(J.Get(cur, "revision")), ["profile"] = profile });
         }
         foreach (var (id, print) in mine)
@@ -98,6 +109,8 @@ internal static partial class Core
             var globals = AiKeys.TranslationKeys();
             var lib = await signalLibrary(new { op = "read" });
             var (changes,next) = SignalKeyPlan(lib, mine, globals);
+            foreach (var change in changes)
+                (change?["profile"] as JsonObject)?.Remove("globalKeyId");
             if (changes.Count > 0) await signalLibrary(new JsonObject { ["op"] = "mutate", ["changes"] = changes });
             if (!File.Exists(signalKeysRecord) || !JsonNode.DeepEquals(mine,next))
                 DurableFile.Write(signalKeysRecord, Encoding.UTF8.GetBytes(next.ToJsonString()));

@@ -67,20 +67,27 @@ internal static partial class Core
     {
         try{
             if(sdRequests==null||write&&sdLaunch==null)return;
-            using var view=sdRequests.CreateViewAccessor(0,128);
-            if(write){
-                byte[] bytes=System.Text.Encoding.ASCII.GetBytes(sdLaunch);
-                view.WriteArray(1,bytes,0,bytes.Length);
-                view.Write(0,(byte)bytes.Length);
-            }else{
-                int n=view.ReadByte(0);
-                if(n==0||n>100)return;
-                view.Write(0,(byte)0);
-                var bytes=new byte[n];
-                view.ReadArray(1,bytes,0,n);
-                var key=System.Text.Encoding.ASCII.GetString(bytes);
-                if(SdValidShortcut(key))sdLaunch=key;
+            using var mutex = new Mutex(false, @"Local\BeyondCommanderShell.SdRequests");
+            try { if (!mutex.WaitOne(250)) return; }
+            catch (AbandonedMutexException) { }
+            try
+            {
+                using var view=sdRequests.CreateViewAccessor(0,128);
+                if(write){
+                    byte[] bytes=System.Text.Encoding.ASCII.GetBytes(sdLaunch);
+                    view.WriteArray(1,bytes,0,bytes.Length);
+                    view.Write(0,(byte)bytes.Length);
+                }else{
+                    int n=view.ReadByte(0);
+                    if(n==0||n>100)return;
+                    view.Write(0,(byte)0);
+                    var bytes=new byte[n];
+                    view.ReadArray(1,bytes,0,n);
+                    var key=System.Text.Encoding.ASCII.GetString(bytes);
+                    if(SdValidShortcut(key))sdLaunch=key;
+                }
             }
+            finally { mutex.ReleaseMutex(); }
         }catch{}
     }
     static bool claimInstance()
@@ -397,7 +404,8 @@ internal static partial class Core
         enginesReady = Js.Catch(refreshEngines(), e => log("refresh", e.ToString()));
         try { if (string.IsNullOrEmpty(engines.chrome)) engines.chrome = await findChrome(); } catch (Exception e) { log("find chrome", e.Message); }
         // 等界面把显示区域的位置报上来，再恢复上次的窗口
-        for (int i = 0; i < 50 && hostRect == null; i++) await sleep(100);
+        for (int i = 0; i < 50 && !quitting && hostRect == null; i++) await sleep(100);
+        if (quitting) return;
         sdLaunchReady=true;
         if(lightStartup){SdActivateShortcut();return;}
         restoringSession = true;

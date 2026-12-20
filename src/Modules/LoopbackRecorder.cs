@@ -43,31 +43,36 @@ internal sealed class LoopbackRecorder : IDisposable
     readonly object gate = new();
     readonly List<short> samples = new();
     readonly Stopwatch clock = Stopwatch.StartNew();
-    Thread thread;
+    volatile Thread thread;
     volatile bool stopping;
     long lastSoundMs = -1, firstSoundMs = -1;
 
-    public string Error { get; private set; } = "";
-    public bool Interrupted { get; private set; }
+    public volatile string Error = "";
+    public volatile bool Interrupted;
     public bool Running => thread?.IsAlive == true;
-    public bool HeardSound => firstSoundMs >= 0;
+    public bool HeardSound => Interlocked.Read(ref firstSoundMs) >= 0;
     // 一开始（按下后不到半秒）就有声音：多半是先放的、后按的录制，开头可能没录全
-    public bool StartedMidSound => firstSoundMs >= 0 && firstSoundMs < 500;
-    public long MsSinceSound => lastSoundMs < 0 ? clock.ElapsedMilliseconds : clock.ElapsedMilliseconds - lastSoundMs;
+    public bool StartedMidSound => Interlocked.Read(ref firstSoundMs) is >= 0 and < 500;
+    public long MsSinceSound => clock.ElapsedMilliseconds - Math.Max(0, Interlocked.Read(ref lastSoundMs));
     public long ElapsedMs => clock.ElapsedMilliseconds;
-    public float Level { get; private set; }
+    public volatile float Level;
     public double Seconds { get { lock (gate) return samples.Count / (double)OutRate; } }
 
     public void Start()
     {
-        if (thread != null) throw new InvalidOperationException("已经在录了");
+        if (thread != null || stopping) throw new InvalidOperationException("已经在录了");
         clock.Restart();
         thread = new Thread(Run) { IsBackground = true, Name = "loopback-record" };
         thread.SetApartmentState(ApartmentState.MTA);
         thread.Start();
     }
 
-    public void Stop() { stopping = true; thread?.Join(3000); }
+    public void Stop()
+    {
+        stopping = true;
+        var current = thread;
+        if (current?.Join(3000) == true) Interlocked.CompareExchange(ref thread, null, current);
+    }
     public void Dispose() => Stop();
 
     // 录到的声音：16 kHz、16 位、单声道的 WAV
@@ -132,6 +137,7 @@ internal sealed class LoopbackRecorder : IDisposable
             }
             else if (tag != 1 && tag != 3) { Error = "不支持这种声音格式"; return; }
             if (channels is <1 or >32 || rate is <8000 or >768000 || block != channels*(bits/8) || (isFloat ? bits != 32 : bits is not (16 or 24 or 32))) { Error = "不支持这种声音格式"; return; }
+            if (block <= 0 || (long)block * rate > 16 * 1024 * 1024) { Error = "录音缓冲区过大"; return; }
             ratio = rate / (double)OutRate; nextOut = ratio;
 
             hr = client.Initialize(0 /* shared */, 0x00020000 /* LOOPBACK */, 10_000_000 /* 1 秒缓冲 */, 0, mix, 0);
@@ -158,6 +164,7 @@ internal sealed class LoopbackRecorder : IDisposable
                     float peak = 0;
                     try
                     {
+                        if (frames < 0 || (long)frames * block > 16 * 1024 * 1024) throw new InvalidDataException("录音帧数异常");
                         int bytes = checked(frames * block);
                         if (bytes > buf.Length) buf = new byte[bytes];
                         bool silent = (flags & 0x2) != 0;
@@ -189,7 +196,12 @@ internal sealed class LoopbackRecorder : IDisposable
                         }
                     }
                     finally { capture.ReleaseBuffer(frames); }
-                    if (peak >= SoundPeak) { long now = clock.ElapsedMilliseconds; lastSoundMs = now; if (firstSoundMs < 0) firstSoundMs = now; }
+                    if (peak >= SoundPeak)
+                    {
+                        long now = clock.ElapsedMilliseconds;
+                        Interlocked.Exchange(ref lastSoundMs, now);
+                        Interlocked.CompareExchange(ref firstSoundMs, now, -1);
+                    }
                     Level = Math.Max(peak, Level * 0.85f);
                     if (Seconds >= MaxSeconds) { stopping = true; break; }
                     hr = capture.GetNextPacketSize(out packet);

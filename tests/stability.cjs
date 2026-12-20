@@ -2,6 +2,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+test('TPM limits use the longest reset and hide remote text',t=>{
+    const {requestLimits,limitMessage}=require('../tools/translation-limits.cjs');
+    t.mock.method(Date,'now',()=>100);
+    const check=requestLimits();
+    const state=check('a',{status:429,headers:{'retry-after':'3','X-RateLimit-Reset-Requests':'2.5s','x-ratelimit-reset-tokens':'1m10s'},
+        responseText:'{"error":{"type":"tokens_per_minute","message":"private"}}'});
+    assert.equal(state.until,70100);
+    assert.match(limitMessage('openai',state.kind,70),/单分钟 Token 过多（可减少上下文或精简提示词）/);
+    assert.equal(check('b',{status:429,responseHeaders:'X-RateLimit-Reset-Requests: 200ms'}).until,300);
+    assert.equal(check('c',{status:429,headers:{'x-ratelimit-reset-tokens':'2.5s'}}).until,2600);
+});
 test('late shorter rate limit cannot reduce a live cooldown',()=>{
     const {requestLimits,draftFailure}=require('../tools/translation-limits.cjs');
     const check=requestLimits();
@@ -86,7 +97,9 @@ test('built patch separates manual draft and bubble retries from live previews',
     assert.match(web,/manual: opts.manual===true \|\| \(force && laneName==='bubble'\)/);
     assert.match(web,/checkLimit\(route,null,manual\)/);
     assert.match(web,/checkLimit\(route,res,manual\)/);
-    assert.match(web,/headers:\{'retry-after':m.retryAfter,date:m.date\}/);
+    assert.match(web,/headers:\{'retry-after':m.retryAfter,date:m.date,'x-ratelimit-reset-requests':m.resetRequests,'x-ratelimit-reset-tokens':m.resetTokens\}/);
+    assert.match(web,/const sched = \{ limit: 2, backgroundLimit: 1,/);
+    assert.match(web,/webChatKey\(\),instructionHash\(instruction\),opts.author/);
 });
 function extract(text,start,end) {
     const a=text.indexOf(start),b=text.indexOf(end,a+start.length);

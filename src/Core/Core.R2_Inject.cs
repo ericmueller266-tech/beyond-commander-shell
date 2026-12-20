@@ -656,7 +656,25 @@ internal static partial class Core
     };
 
     // Keep the existing per-conversation translation cache. Never share bodies or keys across pages.
-    static readonly SemaphoreSlim translationSlots = new(12,12);
+    static readonly SemaphoreSlim translationSlots = new(3, 3);
+    static readonly SignalBridge.TranslationQueue translationQueue = new(translationSlots);
+    static string TranslationBucket(JsonNode d, Uri uri)
+    {
+        string key = "";
+        if (J.Get(d,"headers") is JsonObject headers)
+            foreach (var (name, value) in headers)
+            {
+                if (name.ToLowerInvariant() is not ("authorization" or "x-api-key" or "x-goog-api-key" or "api-key")) continue;
+                key = (J.Str(value) ?? "").Trim();
+                if (name.Equals("authorization", StringComparison.OrdinalIgnoreCase)) key = key[(key.IndexOf(' ') + 1)..].Trim();
+                if (key.Length > 0) break;
+            }
+        if (key.Length == 0)
+            foreach (string pair in uri.Query.TrimStart('?').Split('&'))
+                if (pair.StartsWith("key=", StringComparison.OrdinalIgnoreCase))
+                { key = Uri.UnescapeDataString(pair[4..]); break; }
+        return SignalBridge.TranslationQueue.Bucket(uri, key);
+    }
     static bool TranslationRequest(string url) =>
         Uri.TryCreate(url,UriKind.Absolute,out var uri) &&
         (uri.AbsolutePath is "/v2/translate" or "/translate_a/single" or "/translate" or "/v1/messages" or "/v1/responses"
@@ -670,17 +688,49 @@ internal static partial class Core
         using var budget = queued ? CancellationTokenSource.CreateLinkedTokenSource(page.Lifetime) : new CancellationTokenSource();
         budget.CancelAfter(TimeSpan.FromSeconds(125));
         var ct = budget.Token;
-        if (queued) await translationSlots.WaitAsync(ct);
-        try
-        {
-            ct.ThrowIfCancellationRequested();
-            if (page.ctx != ctx || page.cdp.Closed || quitting) throw new OperationCanceledException();
-            return await patchFetch(d,ct);
-        }
-        finally { if (queued) translationSlots.Release(); }
+        return await patchFetch(d, ct, () => page.ctx == ctx && !page.cdp.Closed && !quitting);
     }
 
-    static async Task<JsonNode> patchFetch(JsonNode d,CancellationToken ct,bool retryConnect=true)
+    static async Task<JsonNode> patchFetch(JsonNode d, CancellationToken ct, Func<bool> current, HttpClient testClient = null)
+    {
+        string url = J.S(d, "url");
+        string bucket = TranslationRequest(url) ? TranslationBucket(d, new Uri(url)) : null;
+        bool retried = false, retryConnect = true;
+        while (true)
+        {
+            using var turn = bucket == null ? null : await translationQueue.Enter(bucket, false, ct);
+            ct.ThrowIfCancellationRequested();
+            if (!current()) throw new OperationCanceledException();
+            if (bucket != null && turn == null)
+            {
+                long left = translationQueue.Remaining(bucket).ms;
+                return new JsonObject { ["status"]=429, ["statusText"]="Too Many Requests", ["url"]=url,
+                    ["headers"]=new JsonObject { ["retry-after"]=((left+999)/1000).ToString() }, ["body"]="" };
+            }
+            try
+            {
+                var result = await PatchAttempt(d, ct, bucket, testClient);
+                if (bucket == null || J.N0(result,"status") != 429) return result;
+                long left = translationQueue.Remaining(bucket).ms;
+                if (retried || left > 15000)
+                {
+                    result["headers"]["retry-after"] = ((left+999)/1000).ToString();
+                    return result;
+                }
+                retried = true;
+            }
+            catch (HttpRequestException e) when (retryConnect && J.S(d,"method").Equals("POST", StringComparison.OrdinalIgnoreCase)
+                && new Uri(url) is { Scheme: "https", Host: "api.deepl.com" or "api-free.deepl.com", AbsolutePath: "/v2/translate" }
+                && e.InnerException is System.Net.Sockets.SocketException socket
+                && socket.SocketErrorCode is System.Net.Sockets.SocketError.HostNotFound or System.Net.Sockets.SocketError.TryAgain or System.Net.Sockets.SocketError.ConnectionRefused)
+            {
+                retryConnect = false;
+                await Task.Delay(600, ct);
+            }
+        }
+    }
+
+    static async Task<JsonNode> PatchAttempt(JsonNode d, CancellationToken ct, string bucket, HttpClient testClient)
     {
         string url = J.Str(J.Get(d, "url")) ?? "";
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http") || !string.IsNullOrEmpty(uri.UserInfo)) throw new Exception("请求地址无效");
@@ -708,21 +758,15 @@ internal static partial class Core
         }
         bool follow = (J.Str(J.Get(d, "redirect")) ?? "follow") == "follow";
         if(!loopback&&req.Headers.UserAgent.Count==0)req.Headers.UserAgent.ParseAdd("BeyondCommander/67");
-        using var proxyClient = AiKeys.ProxyFor(req);
+        using var proxyClient = testClient == null ? AiKeys.ProxyFor(req) : null;
         var client = proxyClient ?? (loopback ? patchHttpLocal : follow ? patchHttpNet : patchHttpNetNoRedirect);
         // 走系统代理的请求：查代理设置可能卡几秒，放到后台线程
-        HttpResponseMessage response;
-        try { response = await Task.Run(() => client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct)); }
-        catch(HttpRequestException e) when(retryConnect && method=="POST" && uri.Scheme=="https"
-            && uri.Host is "api.deepl.com" or "api-free.deepl.com" && uri.AbsolutePath=="/v2/translate"
-            && e.InnerException is System.Net.Sockets.SocketException socket
-            && socket.SocketErrorCode is System.Net.Sockets.SocketError.HostNotFound or System.Net.Sockets.SocketError.TryAgain or System.Net.Sockets.SocketError.ConnectionRefused)
+        using var res = await Task.Run(() => (testClient ?? client).SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct), ct);
+        if (bucket != null)
         {
-            // Only retry a failed connection. A timeout after sending may already be billed.
-            await Task.Delay(600,ct);
-            return await patchFetch(d,ct,false);
+            if ((int)res.StatusCode == 429) translationQueue.Block(bucket, res, "");
+            else if (res.IsSuccessStatusCode) translationQueue.Success(bucket);
         }
-        using var res = response;
         int status = (int)res.StatusCode;
         if (!follow && status >= 300 && status < 400) throw new Exception("请求被重定向");
         if (res.Content.Headers.ContentLength > PATCH_FETCH_MAX) throw new Exception("返回内容过大");
@@ -760,6 +804,15 @@ internal static partial class Core
         [".json"] = "application/json; charset=utf-8", [".png"] = "image/png", [".svg"] = "image/svg+xml", [".ico"] = "image/x-icon",
         [".woff2"] = "font/woff2", [".webp"] = "image/webp", [".jpg"] = "image/jpeg",
     };
+    static string PatchPagePath(string directory, string rel)
+    {
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)) + Path.DirectorySeparatorChar;
+        string bgRoot = Path.Combine(root, "background") + Path.DirectorySeparatorChar;
+        string full = Path.GetFullPath(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar)));
+        return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) &&
+            !full.StartsWith(bgRoot, StringComparison.OrdinalIgnoreCase) ? full : null;
+    }
+
     // Fetch.requestPaused（在 R_Theme 的事件里转过来）：只回补丁文件夹里的页面文件
     static void patchPageRequest(Cdp cdp, string sid, JsonNode p)
     {
@@ -775,10 +828,8 @@ internal static partial class Core
                 {
                     string rel = Uri.UnescapeDataString(new Uri(url).AbsolutePath.TrimStart('/'));
                     if (rel == "") rel = "home.html";
-                    string root = Path.GetFullPath(PATCH_DIR) + Path.DirectorySeparatorChar;
-                    string full = Path.GetFullPath(Path.Combine(PATCH_DIR, rel.Replace('/', Path.DirectorySeparatorChar)));
-                    if (full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && PAGE_TYPES.TryGetValue(Path.GetExtension(full), out var t) && File.Exists(full)
-                        && !rel.StartsWith("background/", StringComparison.OrdinalIgnoreCase))
+                    string full = PatchPagePath(PATCH_DIR, rel);
+                    if (full != null && PAGE_TYPES.TryGetValue(Path.GetExtension(full), out var t) && File.Exists(full))
                     { body = await File.ReadAllBytesAsync(full); type = t; status = 200; }
                 }
             }

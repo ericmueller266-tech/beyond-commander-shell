@@ -90,6 +90,8 @@ internal sealed class Cdp
     public void Close() => Fail(new Exception("调试连接已关闭"));
 
     // ---- Chrome 私有管道：子进程的 3 号读、4 号写，消息之间用 \0 隔开
+    [DllImport("kernel32.dll")]
+    static extern bool CancelIoEx(SafeFileHandle file, nint overlapped);
     public static Cdp ForPipe(ChromeProc child)
     {
         var outQ = new BlockingCollection<byte[]>();
@@ -99,7 +101,18 @@ internal sealed class Cdp
             try { outQ.Add(Encoding.UTF8.GetBytes(raw + "\0")); }
             catch (InvalidOperationException) { Disconnected(); } // includes ObjectDisposedException
         });
-        api.onClose = () => { try { outQ.CompleteAdding(); } catch (ObjectDisposedException) { } };
+        void Exited(object sender, EventArgs e) => Disconnected();
+        api.onClose = () =>
+        {
+            child.Exited -= Exited;
+            try { outQ.CompleteAdding(); } catch (ObjectDisposedException) { }
+            foreach (var pipe in new[] { child.Pipe4, child.Pipe3 })
+            {
+                try { CancelIoEx(pipe.SafeFileHandle, 0); } catch { }
+                try { pipe.Dispose(); } catch { }
+            }
+        };
+        child.Exited += Exited;
         void Disconnected() => Js.OnUiThread(() => api.Fail(new Exception("Chrome 调试管道已断开")));
         var writer = new Thread(() =>
         {
@@ -113,7 +126,7 @@ internal sealed class Cdp
         writer.Start();
         var reader = new Thread(() =>
         {
-            var buf = new MemoryStream();
+            using var buf = new MemoryStream();
             var chunk = new byte[65536];
             try
             {
@@ -128,6 +141,7 @@ internal sealed class Cdp
                         buf.Write(chunk, start, i - start);
                         string raw = Encoding.UTF8.GetString(buf.GetBuffer(), 0, (int)buf.Length);
                         buf.SetLength(0);
+                        if (buf.Capacity > 256 * 1024) buf.Capacity = 0;
                         start = i + 1;
                         Js.Post(() => api.Receive(raw));
                     }
@@ -139,7 +153,6 @@ internal sealed class Cdp
             Disconnected();
         }) { IsBackground = true, Name = "cdp-pipe-read" };
         reader.Start();
-        child.Exited += (_, _) => Disconnected();
         return api;
     }
 
@@ -164,7 +177,19 @@ internal sealed class Cdp
             if (!queue.Writer.TryWrite(Encoding.UTF8.GetBytes(raw)))
                 throw new IOException("调试连接已断开");
         });
-        api.onClose = () => queue.Writer.TryComplete();
+        var stop = new CancellationTokenSource();
+        int workers = 2;
+        void Stop()
+        {
+            queue.Writer.TryComplete();
+            try { stop.Cancel(); } catch (ObjectDisposedException) { }
+        }
+        void Finished()
+        {
+            Stop();
+            if (Interlocked.Decrement(ref workers) == 0) { ws.Dispose(); stop.Dispose(); }
+        }
+        api.onClose = Stop;
         _ = Task.Run(async () =>
         {
             try
@@ -172,7 +197,8 @@ internal sealed class Cdp
                 await foreach (var bytes in queue.Reader.ReadAllAsync())
                 {
                     if (api.Closed) break;
-                    using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                    deadline.CancelAfter(TimeSpan.FromSeconds(15));
                     await ws.SendAsync(bytes, WebSocketMessageType.Text, true, deadline.Token);
                 }
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
@@ -180,26 +206,28 @@ internal sealed class Cdp
                     await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", timeout.Token);
             }
             catch (Exception e) { Js.Post(() => api.Fail(e)); }
-            finally { queue.Writer.TryComplete(); ws.Dispose(); }
+            finally { Finished(); }
         });
         _ = Task.Run(async () =>
         {
             var buf = new byte[1 << 16];
-            var msg = new MemoryStream();
+            using var msg = new MemoryStream();
             try
             {
                 while (ws.State == WebSocketState.Open)
                 {
-                    var r = await ws.ReceiveAsync(buf, CancellationToken.None);
+                    var r = await ws.ReceiveAsync(buf, stop.Token);
                     if (r.MessageType == WebSocketMessageType.Close) break;
                     msg.Write(buf, 0, r.Count);
                     if (!r.EndOfMessage) continue;
                     string raw = Encoding.UTF8.GetString(msg.GetBuffer(), 0, (int)msg.Length);
                     msg.SetLength(0);
+                    if (msg.Capacity > 256 * 1024) msg.Capacity = 0;
                     Js.Post(() => api.Receive(raw));
                 }
             }
             catch { }
+            finally { Finished(); }
             Js.Post(() => api.Fail(new Exception("调试连接已断开")));
         });
         return api;
@@ -321,18 +349,27 @@ internal sealed class ChromeProc
     void Watch()
     {
         var wh = new ProcWait(handle);
-        waitReg = ThreadPool.RegisterWaitForSingleObject(wh, (_, _) =>
+        lock (wh)
         {
-            uint code = 0;
-            try { GetExitCodeProcess(handle, out code); } catch { }
-            Js.Post(() =>
+            waitReg = ThreadPool.RegisterWaitForSingleObject(wh, (_, _) =>
             {
-                ExitCode = code;
-                try { Pipe3?.Dispose(); } catch { }
-                try { Exited?.Invoke(this, EventArgs.Empty); } catch (Exception e) { Log.Crash("uncaught", e); }
-            });
-            try { waitReg?.Unregister(null); } catch { }
-        }, null, Timeout.Infinite, true);
+                try
+                {
+                    uint code = 0;
+                    try { GetExitCodeProcess(handle, out code); } catch { }
+                    Js.Post(() =>
+                    {
+                        ExitCode = code;
+                        try { Pipe3?.Dispose(); } catch { }
+                        try { Exited?.Invoke(this, EventArgs.Empty); } catch (Exception e) { Log.Crash("uncaught", e); }
+                    });
+                }
+                finally
+                {
+                    lock (wh) { try { waitReg.Unregister(null); } finally { wh.Dispose(); } }
+                }
+            }, null, Timeout.Infinite, true);
+        }
     }
 
     sealed class ProcWait : WaitHandle { public ProcWait(SafeProcessHandle h) { SafeWaitHandle = new SafeWaitHandle(h.DangerousGetHandle(), false); } }

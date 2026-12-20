@@ -61,7 +61,7 @@ module.exports = function translationDialogue(patch) {
                 else delete cfg.profiles[id];
             }
             cfg.savedKeys=migrateSavedKeys(fresh.savedKeys,cfg.profiles);
-            if(active){configRev++;invalidate();cache.clear();}
+            if(active){configRev++;invalidate(true);cache.clear();}
             refreshWebSessionControls();
             settings?.refreshCommanderOptions?.(affected);
         }catch{notify('通道刷新失败，请重新打开网页');}
@@ -80,8 +80,8 @@ module.exports = function translationDialogue(patch) {
                 if(id!==prov)draft[id]=structuredClone(p);
             }
         };`],
-    // 两个外部气泡请求可以并行。额外保留输入框优先通道，混元仍由 hyRun 串行执行。
-    ['const sched = { limit: 2, backgroundLimit: 1,', 'const sched = { limit: 3, backgroundLimit: 2,'],
+    // 保留前台草稿名额，气泡与回翻共用一个后台名额。
+    ['const sched = { limit: 3, backgroundLimit: 2,', 'const sched = { limit: 2, backgroundLimit: 1,'],
     ['// 与 Signal 面板的调度一致：同时最多 2 个请求；输入翻译优先，消息翻译/回翻在后台排队（同时 1 个）',
      '// 预留一个前台名额，混元的本地推理队列仍然串行。'],
     ["try{await __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out});}catch{notify('本条译文未能存入历史记录，请检查浏览器存储空间');}",

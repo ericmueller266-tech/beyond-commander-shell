@@ -127,7 +127,9 @@ internal sealed class BridgePreview(HttpClient transport = null)
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext context) => SerializeToStreamAsync(stream, context, default);
         protected override async Task SerializeToStreamAsync(Stream stream, TransportContext context, CancellationToken token)
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromMinutes(3));
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token);
             try
             {
                 timeout.CancelAfter(20000);

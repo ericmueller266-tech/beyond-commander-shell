@@ -163,50 +163,57 @@ internal static partial class Core
         return true;
     }
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> reclaiming = new();
+
     static async Task<object> reclaimWs(string key)
     {
-        if (!releasedKeys.Contains(key)) return openByKeyNow(key);
-        log("reclaim window", key);
+        if (!reclaiming.TryAdd(key, 0)) return null;
         try
         {
-            if (key.StartsWith("chrome:", StringComparison.Ordinal))
+            if (!releasedKeys.Contains(key)) return openByKeyNow(key);
+            log("reclaim window", key);
+            try
             {
-                var n = listProfiles().FirstOrDefault(x => "chrome:" + x.ToLowerInvariant() == key);
-                if (n == null) { releasedKeys.Remove(key); push(); toast("找不到这个分身。", "warn"); return null; }
-                string dir = Path.Combine(profilesRoot(), n);
-                uint pid = await chromePidForProfile(dir);
-                if (pid != 0)
+                if (key.StartsWith("chrome:", StringComparison.Ordinal))
                 {
-                    // 外面那个 Chrome：把它的窗口都正常关掉（和点右上角 × 一样，Chrome 会保存好再退出）
-                    foreach (var w in win32.topWindows().Where(w => win32.pid(w) == pid)) win32.close(w);
-                    if (!await waitProcessExit(pid, 15000)) { toast("外面那个「" + dispName(key, n) + "」还开着（可能有没关的对话框），请先把它关掉再点。", "warn"); return null; }
+                    var n = listProfiles().FirstOrDefault(x => "chrome:" + x.ToLowerInvariant() == key);
+                    if (n == null) { releasedKeys.Remove(key); push(); toast("找不到这个分身。", "warn"); return null; }
+                    string dir = Path.Combine(profilesRoot(), n);
+                    uint pid = await chromePidForProfile(dir);
+                    if (pid != 0)
+                    {
+                        // 外面那个 Chrome：把它的窗口都正常关掉（和点右上角 × 一样，Chrome 会保存好再退出）
+                        foreach (var w in win32.topWindows().Where(w => win32.pid(w) == pid)) win32.close(w);
+                        if (!await waitProcessExit(pid, 15000)) { toast("外面那个「" + dispName(key, n) + "」还开着（可能有没关的对话框），请先把它关掉再点。", "warn"); return null; }
+                    }
+                }
+                else if (key.StartsWith("ads:", StringComparison.Ordinal) || key.StartsWith("bit:", StringComparison.Ordinal))
+                {
+                    // 外面开着时可能又开了 / 关了网页：先按现在开着的记下（问不到就用释放时记的）
+                    var now = await openUrls(releasedPorts.TryGetValue(key, out var rp) ? rp : 0);
+                    if (now.Count > 0) releasedUrls[key] = now;
+                }
+                if (key.StartsWith("ads:", StringComparison.Ordinal))
+                {
+                    string id = key[4..];
+                    try { await ads("/api/v1/browser/stop", Q(("user_id", id))); } catch { }
+                    await adsWaitClosed(id);
+                }
+                else if (key.StartsWith("bit:", StringComparison.Ordinal))
+                {
+                    try { await bit.close(key[4..]); } catch { }
+                    await sleep(2000);
                 }
             }
-            else if (key.StartsWith("ads:", StringComparison.Ordinal) || key.StartsWith("bit:", StringComparison.Ordinal))
-            {
-                // 外面开着时可能又开了 / 关了网页：先按现在开着的记下（问不到就用释放时记的）
-                var now = await openUrls(releasedPorts.TryGetValue(key, out var rp) ? rp : 0);
-                if (now.Count > 0) releasedUrls[key] = now;
-            }
-            if (key.StartsWith("ads:", StringComparison.Ordinal))
-            {
-                string id = key[4..];
-                try { await ads("/api/v1/browser/stop", Q(("user_id", id))); } catch { }
-                await adsWaitClosed(id);
-            }
-            else if (key.StartsWith("bit:", StringComparison.Ordinal))
-            {
-                try { await bit.close(key[4..]); } catch { }
-                await sleep(2000);
-            }
+            catch (Exception e) { log("reclaim close failed", e.Message); }
+            releasedKeys.Remove(key); push();
+            var result = openByKeyNow(key);
+            if (releasedUrls.Remove(key, out var want) && want.Count > 0 && result != null)
+                Js.Fire(Js.Catch(reopenAfterReclaim(key, want), e => log("reopen tabs", e.Message)));
+            releasedPorts.Remove(key);
+            return result;
         }
-        catch (Exception e) { log("reclaim close failed", e.Message); }
-        releasedKeys.Remove(key); push();
-        var result = openByKeyNow(key);
-        if (releasedUrls.Remove(key, out var want) && want.Count > 0)
-            Js.Fire(Js.Catch(reopenAfterReclaim(key, want), e => log("reopen tabs", e.Message)));
-        releasedPorts.Remove(key);
-        return result;
+        finally { reclaiming.TryRemove(key, out _); }
     }
     // 收回到指挥舱：等这个窗口在指挥舱里打开（拿到调试端口，最多 60 秒），再补开缺的网页
     static async Task reopenAfterReclaim(string key, List<string> want)

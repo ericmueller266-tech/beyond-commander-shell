@@ -7,6 +7,146 @@ using static BeyondShell.SignalBridge.JsCompat;
 
 namespace BeyondShell.SignalBridge;
 
+// A route stores only a digest, timing and a sanitized error label.
+internal sealed class TranslationQueue(SemaphoreSlim global = null)
+{
+    internal Func<long> clock = () => Environment.TickCount64;
+    sealed class Route
+    {
+        internal readonly SemaphoreSlim Slots = new(2, 2);
+        internal long Next, Until;
+        internal int Users, Failures;
+        internal string Reason;
+    }
+    readonly Dictionary<string, Route> routes = new();
+
+    internal static string Bucket(Uri uri, string key) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            Encoding.UTF8.GetBytes(uri.IdnHost.ToLowerInvariant() + "\0" + key)));
+
+    internal static double Retry(HttpResponseMessage response, int failures)
+    {
+        var headers = response.Headers;
+        double seconds = 0;
+        if (headers.TryGetValues("Retry-After", out var values))
+            foreach (string value in values)
+            {
+                if (double.TryParse(value.Trim(), System.Globalization.NumberStyles.AllowDecimalPoint,
+                    System.Globalization.CultureInfo.InvariantCulture, out double n) && double.IsFinite(n))
+                    seconds = Math.Max(seconds, n);
+                else if (DateTimeOffset.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal, out var date))
+                    seconds = Math.Max(seconds, (date - (headers.Date ?? DateTimeOffset.UtcNow)).TotalSeconds);
+            }
+        foreach (string name in new[] { "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens" })
+        {
+            if (!headers.TryGetValues(name, out values)) continue;
+            foreach (var raw in values)
+            {
+                string value = raw.Trim().ToLowerInvariant();
+                if (value.Length > 128) continue;
+                int pos = 0;
+                double total = 0;
+                foreach (Match m in Regex.Matches(value, @"\G([0-9]+(?:\.[0-9]+)?)(ms|s|m|h)"))
+                {
+                    double n = double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+                    total += n * (m.Groups[2].Value switch { "ms" => .001, "m" => 60, "h" => 3600, _ => 1 });
+                    pos += m.Length;
+                }
+                if (pos == value.Length) seconds = Math.Max(seconds, total);
+            }
+        }
+        return seconds > 0 ? Math.Min(seconds, 86400) : Math.Min(30, 2 << Math.Clamp(failures - 1, 0, 4));
+    }
+
+    Route Get(string key)
+    {
+        if (routes.TryGetValue(key, out var route)) return route;
+        if (routes.Count >= 512)
+        {
+            long now = clock();
+            foreach (var old in routes.Where(p => p.Value.Users == 0 && p.Value.Next <= Environment.TickCount64 && p.Value.Until <= now).ToArray())
+                routes.Remove(old.Key);
+        }
+        return routes[key] = new Route();
+    }
+
+    internal (long ms, string reason) Remaining(string key)
+    {
+        lock (routes)
+            return routes.TryGetValue(key, out var r) ? (Math.Max(0, r.Until - clock()), r.Reason) : default;
+    }
+
+    internal (long ms, string reason) Block(string key, HttpResponseMessage response, string reason, bool manual = false, bool quota = false)
+    {
+        lock (routes)
+        {
+            var r = Get(key);
+            double seconds = Retry(response, ++r.Failures);
+            long delay = (long)Math.Ceiling(seconds * 1000);
+            if (global != null) delay = Math.Min(delay <= 15000 ? 15000L : long.MaxValue, delay + Random.Shared.Next(20, 121));
+            else if (!response.Headers.Contains("x-ratelimit-reset-requests") && !response.Headers.Contains("x-ratelimit-reset-tokens"))
+                delay = Math.Min(delay, quota ? 300000 : 60000);
+            long now = clock();
+            if (manual || now + delay >= r.Until) { r.Until = now + delay; r.Reason = reason; }
+            return (r.Until - now, r.Reason);
+        }
+    }
+
+    internal void Success(string key, bool manual = false)
+    {
+        lock (routes)
+        {
+            var r = Get(key);
+            if (manual || r.Until <= clock()) { r.Until = 0; r.Failures = 0; }
+        }
+    }
+
+    internal sealed class Lease(Action release) : IDisposable
+    {
+        public void Dispose() => release();
+    }
+
+    internal async Task<Lease> Enter(string key, bool manual, CancellationToken ct)
+    {
+        Route r;
+        lock (routes) { r = Get(key); r.Users++; }
+        bool local = false, shared = false;
+        void Release()
+        {
+            if (shared) global.Release();
+            if (local) r.Slots.Release();
+            lock (routes) r.Users--;
+        }
+        try
+        {
+            await r.Slots.WaitAsync(ct);
+            local = true;
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                long wait;
+                lock (routes)
+                {
+                    long now = clock();
+                    long cooldown = manual ? 0 : r.Until - now;
+                    if (cooldown > 15000) { Release(); return null; }
+                    wait = Math.Max(cooldown, r.Next - Environment.TickCount64);
+                    if (wait <= 0 && (global == null || shared))
+                    {
+                        r.Next = Environment.TickCount64 + 200;
+                        return new Lease(Release);
+                    }
+                }
+                if (shared) { global.Release(); shared = false; }
+                if (wait > 0) await Task.Delay((int)wait, ct);
+                else { await global.WaitAsync(ct); shared = true; }
+            }
+        }
+        catch { Release(); throw; }
+    }
+}
+
 // Per bridge. Never reuse a request, its authorization header or its text across providers.
 internal sealed partial class BridgeTranslation(HttpClient transport = null, Action<CancellationTokenSource,int> scheduleDeadline = null)
 {
@@ -182,7 +322,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // Scope backoff to this bridge and the selected route. Never log or retain raw credentials.
-    readonly Dictionary<string,(long until,string reason)> blocked=new();
+    readonly TranslationQueue limits = new();
     const string RouteError = "通道代理配置无效，请检查是否有重复使用同一密钥的记录。";
     const string CustomProxyError = "自定义通道暂不支持 SOCKS5 代理，已停止请求，未改用直连。";
     internal static readonly HttpRequestOptionsKey<string> CustomRouteKey = new("Beyond.CustomRouteKey");
@@ -198,23 +338,20 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
     }
 
     internal static Func<HttpRequestMessage,HttpClient> KeyTransport {get;set;}
-    static string Bucket(string provider,string model,string key,Uri endpoint)=>
-        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(
-            string.Join("\0",provider,model,key,endpoint?.GetLeftPart(UriPartial.Path)))));
-    internal Func<long> Clock {get;init;}=()=>Environment.TickCount64;
-    void ClearLimit(string bucket)
-    {
-        lock (blocked) blocked.Remove(bucket);
-    }
-
+    internal Func<long> Clock { get => limits.clock; init => limits.clock = value; }
     void CheckLimit(string bucket)
     {
-        lock(blocked){
-            if(!blocked.TryGetValue(bucket,out var state))return;
-            var left=(state.until-Clock()+999)/1000;
-            if(left<=0){blocked.Remove(bucket);return;}
-            throw new Failure(state.reason+"（暂停请求，剩余 "+left+" 秒）",left);
-        }
+        var (ms, reason) = limits.Remaining(bucket);
+        if (ms <= 0) return;
+        long left = (ms + 999) / 1000;
+        throw new Failure(reason + "（暂停请求，剩余 " + left + " 秒）", left);
+    }
+
+    async Task<TranslationQueue.Lease> WaitTurn(string bucket, bool manual, CancellationToken ct)
+    {
+        var lease = await limits.Enter(bucket, manual, ct);
+        if (lease == null) CheckLimit(bucket);
+        return lease ?? throw new Failure("请稍后重试");
     }
     async Task<Failure> Limited(HttpResponseMessage response,string bucket,string provider,CancellationToken ct,bool manual)
     {
@@ -224,30 +361,12 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
                 code=error["code"]+" "+error["type"]+" "+error["status"];
         }catch(Exception e) when(e is JsonException or Failure or InvalidOperationException or IOException){}
         bool quota=Regex.IsMatch(code,"insufficient_quota|billing|credit|balance",RegexOptions.IgnoreCase);
-        var retry=Retry(response,quota);
         bool limit=Regex.IsMatch(code,"rate_limit|too_many_requests|requests_per_minute|tokens_per_minute",RegexOptions.IgnoreCase);
-        string reason=provider+" · 429 · "+(quota?"服务商提示额度不足，请检查计费账户":limit?"服务商限制请求频率":"上游限制请求，请检查服务商用量和网络出口");
-        lock(blocked){
-            long now = Clock(), until = now + (long)retry * 1000;
-            if (!manual && blocked.TryGetValue(bucket, out var prior))
-            {
-                if (prior.until > until) reason = prior.reason;
-                until = Math.Max(until, prior.until);
-            }
-            else if (blocked.Count >= 512 && !blocked.ContainsKey(bucket)) blocked.Remove(blocked.MinBy(x => x.Value.until).Key);
-            blocked[bucket] = (until, reason);
-            retry = Math.Ceiling((until - now) / 1000d);
-        }
-        return new Failure(quota||limit?reason+"（"+retry+" 秒后可重试）":"翻译服务返回 429，请检查密钥、模型或额度",retry);
-    }
-    static double Retry(HttpResponseMessage response,bool quota)
-    {
-        var header = response.Headers.RetryAfter;
-        double seconds = header?.Delta?.TotalSeconds ?? (header?.Date - (response.Headers.Date ?? DateTimeOffset.UtcNow))?.TotalSeconds ?? 60;
-        if (header == null && response.Headers.TryGetValues("Retry-After", out var values) &&
-            double.TryParse(values.FirstOrDefault()?.Trim(), System.Globalization.NumberStyles.AllowDecimalPoint,
-                System.Globalization.CultureInfo.InvariantCulture, out var parsed) && double.IsFinite(parsed)) seconds = parsed;
-        return Math.Clamp(Math.Ceiling(seconds),1,quota ? 300 : 60);
+        bool tokens = code.Contains("tokens_per_minute", StringComparison.OrdinalIgnoreCase);
+        string reason=provider+" · 429 · "+(quota?"服务商提示额度不足，请检查计费账户":tokens?"单分钟 Token 过多（可减少上下文或精简提示词）":limit?"服务商限制请求频率":"上游限制请求，请检查服务商用量和网络出口");
+        var state = limits.Block(bucket, response, reason, manual, quota);
+        long retry = (state.ms + 999) / 1000;
+        return new Failure(quota||limit?state.reason+"（"+retry+" 秒后可重试）":"翻译服务返回 429，请检查密钥、模型或额度",retry);
     }
 
     internal Task<string> TranslateLocalAsync(string text, CancellationToken ct) =>
@@ -293,10 +412,10 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
                 request.Content = new StringContent(Stringify(data),Encoding.UTF8,"application/json");
             }
             request.Headers.UserAgent.ParseAdd("BeyondCommander/67");
-            string bucket=Bucket(provider,"",key,request.RequestUri);
+            string bucket=TranslationQueue.Bucket(request.RequestUri,key);
             bool bypass = manual;
             manual = false;
-            if (!bypass) CheckLimit(bucket);
+            using var turn = await WaitTurn(bucket, bypass, ct);
             using var route=transport==null&&provider=="deepl"?KeyTransport?.Invoke(request):null;
             request.Version = System.Net.HttpVersion.Version20;
             request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
@@ -315,7 +434,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
                 }
                 throw new Failure($"翻译服务返回 {status}，请检查密钥、模型或额度");
             }
-            if (bypass) ClearLimit(bucket);
+            limits.Success(bucket, bypass);
             JsonNode root;
             try { root = JsonNode.Parse(await Read(res.Content,1<<20,ct)); }
             catch (JsonException) when (edge) { throw new Failure($"回的内容读不懂（{status}）"); }

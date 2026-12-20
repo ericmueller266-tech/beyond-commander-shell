@@ -61,13 +61,17 @@ internal static partial class Core
         foreach (var x in pages)
         {
             string tid = J.S(x, "targetId");
-            var r = await navCall(conn, tid, "Runtime.evaluate", new
+            try
             {
-                expression = "location.href.startsWith('chrome-error:') ? 'error' : location.href.startsWith('https://beyond-commander.invalid/') && document.readyState === 'complete' && !!document.getElementById('chat') ? 'ready' : 'loading'",
-                returnByValue = true
-            }, 2000);
-            string state = J.Str(J.At(r, "result", "value"));
-            if (state == "ready") ready.Add(tid); else if (state == "error") failed.Add(tid);
+                var r = await navCall(conn, tid, "Runtime.evaluate", new
+                {
+                    expression = "location.href.startsWith('chrome-error:') ? 'error' : location.href.startsWith('https://beyond-commander.invalid/') && document.readyState === 'complete' && !!document.getElementById('chat') ? 'ready' : 'loading'",
+                    returnByValue = true
+                }, 2000);
+                string state = J.Str(J.At(r, "result", "value"));
+                if (state == "ready") ready.Add(tid); else if (state == "error") failed.Add(tid);
+            }
+            catch { continue; } // 页面可能刚刚关闭。
         }
         if (failed.Count == 0) return ready.Count > 0 ? "ready" : "waiting";
         if (ready.Count > 0)

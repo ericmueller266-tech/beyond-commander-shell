@@ -75,9 +75,11 @@ internal sealed class BridgeLibraries(ContactStore contacts, HttpClient panel = 
         while (true)
         {
             int n=await reader.ReadAsync(chars.AsMemory(),token);
-            if (n==0 || result.Length+n>5*MiB) throw new InvalidDataException();
-            result.Append(chars,0,n);
-            if (chars[n-1]=='\n') return Parse(result.ToString());
+            int end = Array.IndexOf(chars, '\n', 0, n);
+            int count = end < 0 ? n : end;
+            if (n == 0 || result.Length + count > 5 * MiB) throw new InvalidDataException();
+            result.Append(chars, 0, count);
+            if (end >= 0) return Parse(result.ToString());
         }
     }
 }

@@ -593,6 +593,7 @@ internal sealed partial class BridgeLan : IDisposable
             hdrTimeout.CancelAfter(TimeSpan.FromSeconds(15));
             var parsed = await ReadHttpRequestAsync(ssl, hdrTimeout.Token, reqTimeout.Token);
             if (parsed == null) return;
+            using var body = parsed.Value.Body;
             await HandleRequestAsync(client, peer, parsed.Value.Method, parsed.Value.RawUrl, parsed.Value.Headers, parsed.Value.Body, ssl, reqTimeout, reqTimeout.Token);
         }
         catch { }
@@ -609,21 +610,22 @@ internal sealed partial class BridgeLan : IDisposable
 
     static async Task<(string Method, string RawUrl, Dictionary<string, string> Headers, MemoryStream Body)?> ReadHttpRequestAsync(Stream stream, CancellationToken headerCt, CancellationToken bodyCt)
     {
-        var headerBuf = new MemoryStream();
-        byte[] b = new byte[1];
-        int matched = 0;
+        using var headerBuf = new MemoryStream();
+        byte[] b = new byte[4096];
+        int end = -1;
         while (headerBuf.Length < 16384)
         {
             int n = await stream.ReadAsync(b, headerCt);
             if (n == 0) return null;
-            headerBuf.WriteByte(b[0]);
-            if ((matched == 0 || matched == 2) && b[0] == '\r') matched++;
-            else if ((matched == 1 || matched == 3) && b[0] == '\n') matched++;
-            else matched = b[0] == '\r' ? 1 : 0;
-            if (matched == 4) break;
+            int start = Math.Max(0, (int)headerBuf.Length - 3);
+            headerBuf.Write(b, 0, n);
+            int offset = headerBuf.GetBuffer().AsSpan(start, (int)headerBuf.Length - start).IndexOf("\r\n\r\n"u8);
+            if (offset < 0) continue;
+            end = start + offset + 4;
+            break;
         }
-        if (matched != 4) return null;
-        string headerText = Encoding.ASCII.GetString(headerBuf.GetBuffer(), 0, (int)headerBuf.Length - 4);
+        if (end < 0 || end > 16384) return null;
+        string headerText = Encoding.ASCII.GetString(headerBuf.GetBuffer(), 0, end - 4);
         string[] lines = headerText.Split("\r\n");
         if (lines.Length == 0) return null;
         string[] reqLine = lines[0].Split(' ');
@@ -637,7 +639,7 @@ internal sealed partial class BridgeLan : IDisposable
             string v = lines[i][(idx + 1)..].Trim();
             headers[k] = headers.TryGetValue(k, out var existing) ? existing + "; " + v : v;
         }
-        var body = new MemoryStream();
+        using var body = new MemoryStream();
         if (headers.TryGetValue("Content-Length", out var clStr) && long.TryParse(clStr, out long cl) && cl > 0)
         {
             if (cl > BridgeSendApi.SendLimit)
@@ -647,7 +649,9 @@ internal sealed partial class BridgeLan : IDisposable
             }
             body.Capacity = (int)Math.Min(cl, 65536);
             byte[] buf = new byte[16384];
-            long remaining = cl;
+            int buffered = (int)Math.Min(headerBuf.Length - end, cl);
+            body.Write(headerBuf.GetBuffer(), end, buffered);
+            long remaining = cl - buffered;
             while (remaining > 0)
             {
                 int n = await stream.ReadAsync(buf.AsMemory(0, (int)Math.Min(buf.Length, remaining)), bodyCt);
@@ -657,7 +661,7 @@ internal sealed partial class BridgeLan : IDisposable
             }
             body.Position = 0;
         }
-        return (reqLine[0], reqLine[1], headers, body);
+        return (reqLine[0], reqLine[1], headers, new MemoryStream(body.GetBuffer(), 0, (int)body.Length, false, true));
     }
 
     static string GetCookie(string cookieHeader, string name)

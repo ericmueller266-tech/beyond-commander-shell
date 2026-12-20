@@ -9,6 +9,15 @@ function change(file,pairs){
  }
  fs.writeFileSync(file,body);
 }
+function instructionHash(text){
+ let a=2166136261,b=0x9e3779b9;
+ for(let i=0;i<text.length;i++){
+  const c=text.charCodeAt(i);
+  a=Math.imul(a^c,16777619);
+  b=Math.imul(b^c,0x85ebca6b);
+ }
+ return (a>>>0).toString(36)+'-'+(b>>>0).toString(36);
+}
 module.exports=(ui,web)=>{
  change(path.join(ui,'app.js'),[
   ["  S = s;","  S = s;\n  if(s?.lightStartup && document.documentElement.dataset.comfort!=='eco')comfort('eco',true);"],
@@ -72,7 +81,7 @@ module.exports=(ui,web)=>{
   ["const metrics = new Map();","const metrics = new Map(), recentChannelSamples=new Map();\n    function recordDelivery(task,error){\n        if(!task.started||error?.message==='已取消')return;\n        const k=task.which+':'+task.provider;\n        const a=recentChannelSamples.get(k)||[];\n        a.push({ok:!error&&!task.trail?.length,ms:Math.max(0,performance.now()-(task.t0||performance.now()))});\n        if(a.length>30)a.shift();\n        recentChannelSamples.set(k,a);\n        if(recentChannelSamples.size>100)recentChannelSamples.delete(recentChannelSamples.keys().next().value);\n    }"],
   ["node.title = (provider !== 'off' && m?.why) || '';","const samples=recentChannelSamples.get(lane+':'+provider)||[];\n            const summary=samples.length?'本页最近 '+samples.length+' 次 · 所选通道成功率 '+Math.round(100*samples.filter(x=>x.ok).length/samples.length)+'% · 平均 '+(samples.reduce((s,x)=>s+x.ms,0)/samples.length/1000).toFixed(2)+' 秒':'';\n            node.title=provider==='off'?'':[summary,m?.why].filter(Boolean).join('\\n');"],
   ["        task.done = true;\n        clearTimeout(task.timer);","        task.done = true;\n        recordDelivery(task,error);\n        clearTimeout(task.timer);"],
-  ["const cacheKey = JSON.stringify([configRev, which, to, text, contextMessages,","const instruction=webInstruction(which,text,to,customPrompt==='reply'?'reply':'translate');\n        const cacheKey = JSON.stringify([configRev,provider,isAIProvider(provider)?[webChatKey(),instruction,opts.author||'']:null, which, to, text, contextMessages,"],
+  ["const cacheKey = JSON.stringify([configRev, which, to, text, contextMessages,",instructionHash+"\n        const instruction=webInstruction(which,text,to,customPrompt==='reply'?'reply':'translate');\n        const cacheKey = JSON.stringify([configRev,provider,isAIProvider(provider)?[webChatKey(),instructionHash(instruction),opts.author||'']:null, which, to, text, contextMessages,"],
   ["instruction:webInstruction(which,text,to,customPrompt==='reply'?'reply':'translate'), strict:","instruction, strict:"],
   ["const taskKey = laneName + ':' + cacheKey;","const taskKey = (force?'refresh:':'normal:') + laneName + ':' + cacheKey;"],
   ["if (!task.lostContext) cache.set(task.cacheKey, out);","if (!task.lostContext&&!task.trail?.length&&typeof out==='string'&&out.trim()) cache.set(task.cacheKey, out);"],

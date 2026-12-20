@@ -86,7 +86,7 @@ internal sealed class Config
     // 照 loadConfig()
     public static Config Load(string path)
     {
-        static JsonObject ReadObject(string file)
+        static JsonObject ReadObject(string file, bool backup = true)
         {
             if(!File.Exists(file))return null;
             try{
@@ -98,8 +98,10 @@ internal sealed class Config
                     if(o[key]!=null&&o[key] is not JsonObject)return null;
                 return o;
             }catch(JsonException){return null;}
+            catch(IOException) when(backup){return null;}
+            catch(UnauthorizedAccessException) when(backup){return null;}
         }
-        var c=ReadObject(path);
+        var c=ReadObject(path, backup:false);
         if(c==null){
             c=ReadObject(path+".bak");
             string root=Path.GetDirectoryName(Path.GetFullPath(path))!;
@@ -142,7 +144,7 @@ internal sealed class Config
         foreach (var b in J.Items(J.Get(c, "bitWorkspaces")))
             if (b is JsonObject && J.Truthy(J.Get(b, "id")))
                 cfg.bitWorkspaces.Add(new BitWs { id = J.Str(J.Get(b, "id")), name = J.S(b, "name"), seq = J.Get(b, "seq") == null ? "" : J.Str(J.Get(b, "seq")), remark = J.S(b, "remark") });
-        foreach (var h in J.Items(J.Get(c, "nativeHidden"))) cfg.nativeHidden.Add(J.Str(h));
+        foreach (var h in J.Items(J.Get(c, "nativeHidden"))) if (J.IsStr(h)) cfg.nativeHidden.Add(J.Str(h));
         foreach (var h in J.Items(J.Get(c, "adsHidden"))) cfg.adsHidden.Add(J.Str(h) ?? "null");
         var lastOpenRaw = J.Items(J.Get(c, "lastOpen")).ToList();
         var ads = J.Items(J.Get(c, "adsWorkspaces")).ToList();
@@ -439,6 +441,7 @@ internal sealed class IdleConfigSaver
             if (token != generation) return;
             try { await Task.Run(() => File.Copy(file, backup, true)); hasBackup = true; }
             catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
             // 版本检查和改名之间不再 await：之后的同步保存一定不会被排着队的后台改名盖掉
             if (token != generation) return;
             if (hasBackup) File.Move(backup, file + ".bak", true);
@@ -461,7 +464,21 @@ internal sealed class IdleConfigSaver
         return t;
         async Task Run()
         {
-            try { while (pending) { pending = false; await Write(); } }
+            int retries = 0;
+            try
+            {
+                while (pending)
+                {
+                    pending = false;
+                    long version = generation;
+                    try { await Write(); retries = 0; }
+                    catch (IOException) when (version == generation && retries < 3)
+                    {
+                        pending = true;
+                        await Task.Delay(100 << retries++);
+                    }
+                }
+            }
             finally { running = null; }
         }
     }

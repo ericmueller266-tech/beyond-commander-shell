@@ -30,9 +30,14 @@ internal static partial class Core
         incoming["records"]=web["records"].DeepClone();
         var merged=crmApply3(SdShared(incoming),before,SdShared(local));
         foreach(var k in new[]{"notes","siteLabel"})merged[k]=J.Get(local,k)?.DeepClone()??JsonValue.Create("");
-        var edits=J.Items(crmNorm(local)["records"]).ToDictionary(x=>J.Str(x,"id"));
+        var edits = new Dictionary<string, JsonNode>();
+        foreach (var x in J.Items(crmNorm(local)["records"]))
+        {
+            string id = J.Str(x,"id");
+            if (!string.IsNullOrWhiteSpace(id)) edits[id] = x;
+        }
         foreach(var r in J.Items(merged["records"]))
-            if(edits.TryGetValue(J.Str(r,"id"),out var prior)&&prior["editedAt"]!=null&&J.Str(r,"content")==J.Str(prior,"content"))
+            if(edits.TryGetValue(J.S(r,"id"),out var prior)&&prior["editedAt"]!=null&&J.Str(r,"content")==J.Str(prior,"content"))
                 r["editedAt"]=prior["editedAt"].DeepClone();
         return merged;
     }

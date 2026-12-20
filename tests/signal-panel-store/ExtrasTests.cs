@@ -119,6 +119,12 @@ static class ExtrasTests
             app.StopWebAudio();
             Check(Send("POST", "/api/bt-web-audio", """{"op":"status"}""", audioHeaders).code == 200, "web audio: service restarts after storage change");
 
+            string orphan = Path.Combine(store.Root, "orphan-channels.json");
+            Directory.CreateDirectory(orphan + ".lock");
+            Directory.SetLastWriteTimeUtc(orphan + ".lock", DateTime.UtcNow.AddMinutes(-3));
+            var recovered = ChannelLibrary.Handle(orphan, """{"op":"mutate","changes":[{"id":"deepl","baseRevision":0,"profile":{"key":"k"}}]}""");
+            Check(recovered.status == 200 && !Directory.Exists(orphan + ".lock"), "translation library: reclaim expired ownerless lock");
+
             // 并发通道库写入：互斥目录锁保证仅一个成功，其余冲突/繁忙
             string libFile = Path.Combine(store.Root, "concurrent-channels.json");
             Directory.CreateDirectory(libFile + ".lock");

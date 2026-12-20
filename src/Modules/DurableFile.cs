@@ -65,8 +65,9 @@ internal static class DurableFile
                 {
                     try { RetryIo(() => File.Replace(tmp, path, path + ".bak", true)); return; }
                     catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
                     catch (PlatformNotSupportedException) { }
-                    File.Copy(path, path + ".bak", true);
+                    RetryIo(() => File.Copy(path, path + ".bak", true));
                 }
                 RetryIo(() => File.Move(tmp, path, true));
             }

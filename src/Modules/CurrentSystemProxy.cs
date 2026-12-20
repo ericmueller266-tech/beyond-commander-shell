@@ -38,8 +38,11 @@ internal sealed class CurrentSystemProxy(IWebProxy platform, Func<CurrentSystemP
         }
         foreach (string rule in Entries(policy.Bypass))
         {
-            if (rule.Equals("<local>", StringComparison.OrdinalIgnoreCase) &&
-                destination.HostNameType == UriHostNameType.Dns && !destination.Host.Contains('.')) return null;
+            if (rule.Equals("<local>", StringComparison.OrdinalIgnoreCase))
+            {
+                if (destination.HostNameType == UriHostNameType.Dns && !destination.Host.Contains('.')) return null;
+                continue;
+            }
             if (System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(rule, destination.IdnHost, true) ||
                 System.IO.Enumeration.FileSystemName.MatchesSimpleExpression(rule, destination.Authority, true)) return null;
         }

@@ -11,6 +11,12 @@ internal sealed class SharedReplies(string file)
 {
     readonly object gate = new();
     JsonObject library;
+    (DateTime modified, long length) stamp;
+    (DateTime, long) Stamp()
+    {
+        var info = new FileInfo(file);
+        return info.Exists ? (info.LastWriteTimeUtc, info.Length) : (default, -1);
+    }
     static string Text(JsonNode row,string name,int max,bool optional=false)
     {
         var text=(row[name]?.GetValue<string>()??"").Trim();
@@ -66,8 +72,11 @@ internal sealed class SharedReplies(string file)
     {
         changed=false;
         lock(gate){
+            var current = Stamp();
+            if (stamp != current) library = null;
             library??=File.Exists(file)?JsonNode.Parse(SecureFile.Decode(File.ReadAllBytes(file),out _)).AsObject():
                 new JsonObject{["revision"]=0,["phrases"]=new JsonArray(),["terms"]=new JsonArray(),["sources"]=new JsonObject()};
+            stamp = current;
             var state=library;
             var marker=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(source)));
             bool first=state["sources"][marker]==null;
@@ -86,6 +95,7 @@ internal sealed class SharedReplies(string file)
                     if(Encoding.UTF8.GetByteCount(json)>1048576)throw new InvalidDataException("合并超过 1 MB，原数据已保留");
                     DurableFile.Write(file,SecureFile.Protect(json),keepBak:true);
                     library=state=next;
+                    stamp = Stamp();
                     changed=true;
                 }
             }
@@ -111,10 +121,28 @@ internal static partial class Core
     // Signal Web is served by a separate local process. Do not open a TCP listener.
     static async Task RunRepliesPipe()
     {
-        while(!quitting){
-            try{
-                using var pipe=new NamedPipeServerStream("BeyondCommander.Replies.v1",PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
-                await pipe.WaitForConnectionAsync().ConfigureAwait(false);
+        while (!quitting)
+        {
+            try
+            {
+                var pipe = new NamedPipeServerStream("BeyondCommander.Replies.v1", PipeDirection.InOut,
+                    NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                try { await pipe.WaitForConnectionAsync().ConfigureAwait(false); }
+                catch { pipe.Dispose(); throw; }
+                _ = Serve(pipe);
+            }
+            catch (Exception e)
+            {
+                Log.Write("shared replies pipe", e.Message);
+                await Task.Delay(500).ConfigureAwait(false);
+            }
+        }
+
+        static async Task Serve(NamedPipeServerStream pipe)
+        {
+            try
+            {
                 using var timeout=new CancellationTokenSource(5000);
                 var token=timeout.Token;
                 JsonObject result;
@@ -125,11 +153,14 @@ internal static partial class Core
                     if(count<=0||count>4*1024*1024)throw new InvalidDataException();
                     var bytes=new byte[count];
                     await pipe.ReadExactlyAsync(bytes,token);
-                    var body=JsonNode.Parse(bytes);
+                    if (JsonNode.Parse(bytes) is not JsonObject body || body["request"] is not JsonObject)
+                        throw new InvalidDataException("共享回复请求格式无效");
                     result=ExchangeReplies("signal-web:"+J.S(body,"account"),body["request"]);
                 }catch(Exception e){result=new JsonObject{["error"]=e is InvalidDataException?e.Message:"共享回复库暂不可用"};}
                 await pipe.WriteAsync(Encoding.UTF8.GetBytes(result.ToJsonString()+"\n"),token);
-            }catch{await Task.Delay(500).ConfigureAwait(false);}
+            }
+            catch (Exception e) { Log.Write("shared replies client", e.Message); }
+            finally { pipe.Dispose(); }
         }
     }
 }

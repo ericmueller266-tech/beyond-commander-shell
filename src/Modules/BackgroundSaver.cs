@@ -130,7 +130,7 @@ internal sealed class BackgroundSaver
         if (list.Count == 0) return;
         rows ??= snapshot();
         long t0 = Js.Now;
-        foreach (var t in list)
+        string Level(Tab t)
         {
             modes.TryGetValue(t.key ?? "", out var mode);
             // In auto mode leave WhatsApp's connection and media workers at normal priority.
@@ -140,6 +140,13 @@ internal sealed class BackgroundSaver
             if (shown) t.hiddenSince = null; else if (t.hiddenSince == null) t.hiddenSince = t0;
             string level = "normal";
             if (enabled && !shown && mode != "keep" && t0 - t.hiddenSince >= delayMs) level = mode == "deep" ? "deep" : "saving";
+            return level;
+        }
+        foreach (var group in list.GroupBy(tab => tab.windowPid))
+        {
+            var t = group.First();
+            var levels = group.Select(Level).ToArray();
+            string level = levels.Contains("normal") ? "normal" : levels.Contains("saving") ? "saving" : "deep";
             state.TryGetValue(t.windowPid, out var cur);
             // 浏览器自己有时会把新开的子进程设回普通优先级：省电状态下每次都重设一遍（便宜）
             if (level != "normal" || (cur != null && cur.level != "normal")) apply(t.windowPid, level, rows, t.type);

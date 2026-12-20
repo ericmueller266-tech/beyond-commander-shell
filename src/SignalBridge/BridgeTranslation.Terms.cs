@@ -25,7 +25,7 @@ internal sealed partial class BridgeTranslation
                 foreach (var pair in row.Value.AsArray())
                 {
                     string pattern = (string)pair[0];
-                    var regex = row.Key == "zh" ? new Regex(pattern) : new Regex(@"(?<![\p{L}\p{N}])(?:" + pattern + @")(?![\p{L}\p{N}])",
+                    var regex = row.Key == "zh" ? new Regex(pattern, RegexOptions.None, TimeSpan.FromMilliseconds(200)) : new Regex(@"(?<![\p{L}\p{N}])(?:" + pattern + @")(?![\p{L}\p{N}])",
                         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200));
                     list.Add((regex, pair[1]));
                 }
@@ -51,7 +51,9 @@ internal sealed partial class BridgeTranslation
                 {
                     string target = chinese ? (string)values[to] : (string)values;
                     if (string.IsNullOrEmpty(target) || target.Length > 160) continue;
-                    string word = pattern.Match(text).Value;
+                    string word;
+                    try { word = pattern.Match(text).Value; }
+                    catch (RegexMatchTimeoutException) { continue; }
                     if (word.Length is 0 or > 100 || (!likely.Contains(lang) && word.Length <= 6 && !word.Any(char.IsWhiteSpace)) ||
                         list.Any(x => x.word.Equals(word, StringComparison.OrdinalIgnoreCase))) continue;
                     list.Add((word, target));

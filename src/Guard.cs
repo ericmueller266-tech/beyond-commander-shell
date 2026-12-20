@@ -51,7 +51,8 @@ internal static class Guard
             catch { }   // 指挥舱没了：不再写
         }) { IsBackground = true, Name = "guard-out" }.Start();
         CommanderCaptionGuard.Emit = Emit;
-        new Thread(ReadCommands) { IsBackground = true, Name = "guard-in" }.Start();
+        var reader = new Thread(ReadCommands) { IsBackground = true, Name = "guard-in" };
+        reader.Start();
         StartHooks(mainPid, host);
         Emit("GUARD READY");
 
@@ -60,7 +61,7 @@ internal static class Guard
         W.CloseHandle(proc);
         hooksWanted = false;
         try { CommanderCaptionGuard.Stop(); } catch { }
-        Thread.Sleep(150);   // 刚退出时 stdin 里可能还有最后几行没读完
+        reader.Join(2000);
         if (bye) return 0;
         string snap = registry;
         var entries = Parse(snap);
@@ -72,6 +73,7 @@ internal static class Guard
         string restoreSnap = crash ? string.Join(";", snap.Split(';', StringSplitOptions.RemoveEmptyEntries).Where(item => !close.Any(c => item.StartsWith(((long)c.hwnd).ToString(CultureInfo.InvariantCulture) + ",", StringComparison.Ordinal)))) : snap;
         AppendLog(exiting ? $"guard: commander quit with {entries.Count} window(s) still open, restoring them"
                           : $"guard: commander exited unexpectedly (exit code {Code(code)}), closing {close.Count} patched browser(s), restoring {entries.Count - close.Count} window(s)");
+        Thread notice = null;
         if (close.Count > 0)
         {
             var closer = new Thread(() =>
@@ -92,7 +94,7 @@ internal static class Guard
             }) { IsBackground = true, Name = "guard-close" };
             closer.Start();
             // 指挥舱风格的弹窗（画不出来时自动退回系统弹窗）；窗口图标用指挥舱自己的
-            var notice = new Thread(() =>
+            notice = new Thread(() =>
             {
                 try { BrandTheme.AppIcon ??= Icon.ExtractAssociatedIcon(Environment.ProcessPath ?? ""); } catch { }
                 try { BrandDialog.Show("指挥舱意外退出了。为防止中文误发，已经关掉了 ADS、比特和谷歌分身的浏览器。\n\n请重新打开出海指挥舱，再从指挥舱里打开浏览器。", "指挥舱意外退出", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
@@ -107,6 +109,7 @@ internal static class Guard
         work.Start();
         if (!work.Join(20000)) AppendLog("guard: rescue still running after 20s, giving up (a browser window is not responding)");
         if (notes != null) foreach (var n in notes) AppendLog("guard: " + n);
+        notice?.Join();
         return 0;
     }
 

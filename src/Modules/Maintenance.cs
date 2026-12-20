@@ -40,9 +40,11 @@ internal static class Maint
         long p = U32(buf, e + 16), expanded = 0; var output = new List<ZipItem>();
         for (int i = 0; i < n; i++)
         {
+            if (p < 0 || p + 46 > buf.Length) throw new Exception("zip 文件已损坏");
             if (U32(buf, p) != 0x02014b50) throw new Exception("zip 文件已损坏");
             int flag = U16(buf, p + 8), method = U16(buf, p + 10); uint crc = U32(buf, p + 16), csize = U32(buf, p + 20), usize = U32(buf, p + 24);
             int nlen = U16(buf, p + 28), xlen = U16(buf, p + 30), clen = U16(buf, p + 32); long off = U32(buf, p + 42);
+            if (p + 46 + nlen + xlen + clen > buf.Length) throw new Exception("zip 文件已损坏");
             string name = Encoding.UTF8.GetString(buf, (int)p + 46, nlen);
             if ((flag & 1) != 0) throw new Exception("不支持加密的 zip：" + name);
             if (csize == 0xffffffff || usize == 0xffffffff || usize > MaxZipEntryBytes || expanded > MaxZipExpandedBytes - usize) throw new Exception("zip 解压内容过大");
@@ -51,6 +53,7 @@ internal static class Maint
             var entry = new ZipItem { name = name, method = method, crc = crc, size = usize, dir = name.EndsWith("/", StringComparison.Ordinal) };
             entry.data = () =>
             {
+                if (off < 0 || off + 30 > buf.Length) throw new Exception("zip 文件已损坏");
                 long start = off + 30 + U16(buf, off + 26) + U16(buf, off + 28);
                 if (start < 0 || start + csize > buf.Length) throw new Exception("zip 文件已损坏（下载不完整？）：" + name);
                 byte[] d;

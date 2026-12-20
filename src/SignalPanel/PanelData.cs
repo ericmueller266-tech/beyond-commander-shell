@@ -261,7 +261,10 @@ internal static class StorageMigration
         }
     }
 
-    public static JsonObject Run(string root, string dataRoot, string target, string pointer, string launcherDir, bool cleanup)
+    public static JsonObject Run(string root, string dataRoot, string target, string pointer, string launcherDir, bool cleanup) =>
+        RunAsync(root, dataRoot, target, pointer, launcherDir, cleanup).GetAwaiter().GetResult();
+
+    public static async Task<JsonObject> RunAsync(string root, string dataRoot, string target, string pointer, string launcherDir, bool cleanup)
     {
         foreach (string p in new[] { root, dataRoot, target, pointer, launcherDir })
         {
@@ -300,7 +303,7 @@ internal static class StorageMigration
         }
         var rootSnap = Task.Run(() => Inventory(sourceRoot));
         var dataSnap = Task.Run(() => Inventory(sourceData));
-        var snapshots = new[] { rootSnap.Result, dataSnap.Result };
+        var snapshots = await Task.WhenAll(rootSnap, dataSnap).ConfigureAwait(false);
         long bytes = snapshots.SelectMany(s => s).Sum(e => e.Size);
         Directory.CreateDirectory(destination);
         long free = new DriveInfo(Path.GetPathRoot(destination)).AvailableFreeSpace;

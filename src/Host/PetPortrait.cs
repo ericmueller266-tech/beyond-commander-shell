@@ -171,8 +171,8 @@ internal static class PetPortrait
         // 没填密钥：用指挥舱首页「AI 密钥」里保存的 OpenAI 密钥
         if(string.IsNullOrWhiteSpace(key))key=AiKeys.OpenAiKey()??"";
         if(string.IsNullOrWhiteSpace(key))return new {error="没有可用的 OpenAI 密钥：在首页「AI 密钥」里添加一个，或在这里填写。"};
-        if(string.IsNullOrWhiteSpace(key) || key.Length>512 || key.Any(char.IsControl) ||
-           image.Length>6000000 || !image.StartsWith(prefix,StringComparison.Ordinal))
+        if(key.Length>4096 || key.Any(char.IsControl) ||
+            string.IsNullOrEmpty(image) || image.Length>6000000 || !image.StartsWith(prefix,StringComparison.Ordinal))
             return new {error="请检查图片和 API 密钥。"};
         if(Interlocked.Exchange(ref pending,1)!=0)return new {error="上一张桌宠还在生成，请稍候。"};
         try {

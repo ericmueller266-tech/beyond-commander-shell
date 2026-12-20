@@ -146,10 +146,10 @@ internal sealed partial class BridgeTranslation
                 var extras=useExtras ? Params(provider,model,family,responses) : new JsonObject();
                 using var request=Request(wire,key,model,responses,system,user,extras,channel);
                 if(request.Headers.UserAgent.Count==0)request.Headers.UserAgent.ParseAdd("BeyondCommander/67");
-                string bucket=Bucket(provider,model,key,request.RequestUri);
+                string bucket=TranslationQueue.Bucket(request.RequestUri,key);
                 bool bypass = manual;
                 manual = false;
-                if (!bypass) CheckLimit(bucket);
+                using var turn = await WaitTurn(bucket, bypass, ct);
                 using var route=ResolveRoute(request,channel);
                 request.Version = System.Net.HttpVersion.Version20;
                 request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
@@ -172,7 +172,7 @@ internal sealed partial class BridgeTranslation
                     if (status==402 && provider=="venice") throw new Failure("Venice AI 额度不足，请检查服务商余额");
                     throw new Failure($"翻译服务返回 {status}，请检查密钥、模型或额度");
                 }
-                if (bypass) ClearLimit(bucket);
+                limits.Success(bucket, bypass);
                 var data=JsonNode.Parse(await Read(res.Content,1<<20,ct)) as JsonObject;
                 var output=Extract(data,wire,responses,channel!=null);
                 if (JsTrim(output)=="") throw new Failure(Empty);

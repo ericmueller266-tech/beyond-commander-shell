@@ -28,7 +28,8 @@ internal static class MsRuntime
         try
         {
 #pragma warning disable SYSLIB0057
-            using var cert = new X509Certificate2(X509Certificate.CreateFromSignedFile(path));
+            using var raw = X509Certificate.CreateFromSignedFile(path);
+            using var cert = new X509Certificate2(raw);
 #pragma warning restore SYSLIB0057
             if (!accept(cert)) { why = "签名者不是" + who + "（" + cert.GetNameInfo(X509NameType.SimpleName, false) + "）"; return false; }
         }

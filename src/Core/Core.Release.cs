@@ -13,8 +13,9 @@ internal static partial class Core
     {
         int build=PublishedBuild(release);
         if(build<=0)return null;
-        var asset=J.Items(release["assets"]).First(a=>J.S(a,"browser_download_url")==InstallerUrl(build)
+        var asset=J.Items(release["assets"]).FirstOrDefault(a=>J.S(a,"browser_download_url")==InstallerUrl(build)
             && J.S(a,"name")=="BeyondCommander-Setup.exe" && J.S(a,"state")=="uploaded" && J.N0(a,"size")>0);
+        if(asset==null)return null;
         var digest=J.S(asset,"digest")??"";
         long size=(long)J.N0(asset,"size");
         if(size<=0||size>2_000_000_000||!Regex.IsMatch(digest,@"\Asha256:[0-9a-fA-F]{64}\z"))return null;
@@ -133,9 +134,10 @@ internal static partial class Core
     }
     static bool CancelRelease()
     {
-        if(releaseCancel==null||installingRelease)return false;
-        releaseCancel.Cancel();
-        return true;
+        var cts = releaseCancel;
+        if(cts==null||installingRelease)return false;
+        try { cts.Cancel(); return true; }
+        catch (ObjectDisposedException) { return false; }
     }
     static bool installingRelease;
     static async Task VerifyRelease(Stream file,ReleaseAsset asset,CancellationToken ct)

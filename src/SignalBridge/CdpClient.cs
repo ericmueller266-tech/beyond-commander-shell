@@ -163,7 +163,6 @@ internal sealed partial class CdpClient : IDisposable
             waiters = readyWaiters.ToList(); readyWaiters.Clear();
         }
         OnClose(old);
-        try { old?.Abort(); old?.Dispose(); } catch { }
         foreach (var w in waiters) w.Tcs.TrySetException(new CdpException("CDP client closed"));
     }
 
@@ -179,9 +178,8 @@ internal sealed partial class CdpClient : IDisposable
             if (resetBudget) { reconnectAttempts = 0; reconnectTimer?.Dispose(); reconnectTimer = null; }
             old = ws;
         }
-        OnClose(old);
-        try { old?.Abort(); } catch { } finally { old?.Dispose(); }
-        if (old==null && resetBudget)
+        OnClose(old, reconnectAutomatically: !resetBudget);
+        if (resetBudget)
             _ = ConnectAsync().ContinueWith(t => { if(t.IsFaulted) ScheduleReconnect(t.Exception.GetBaseException()); },TaskScheduler.Default);
     }
 
@@ -234,7 +232,7 @@ internal sealed partial class CdpClient : IDisposable
         {
             ClientWebSocket old;
             lock (gate) old = ws;
-            if (old != null) { OnClose(old); try { old.Abort(); } catch { } finally { old.Dispose(); } }
+            if (old != null) OnClose(old);
             throw;
         }
         finally { lock (gate) connecting = null; }
@@ -291,13 +289,14 @@ internal sealed partial class CdpClient : IDisposable
     async Task ReceiveLoop(ClientWebSocket socket)
     {
         var buffer = new byte[64 * 1024];
-        var message = new MemoryStream();
+        using var message = new MemoryStream();
         try
         {
             while (socket.State == WebSocketState.Open)
             {
                 var r = await socket.ReceiveAsync(buffer, CancellationToken.None);
                 if (r.MessageType == WebSocketMessageType.Close) break;
+                if (message.Length + r.Count > 64L * 1024 * 1024) throw new CdpException("CDP message too large");
                 message.Write(buffer, 0, r.Count);
                 if (!r.EndOfMessage) continue;
                 string text = Encoding.UTF8.GetString(message.GetBuffer(), 0, (int)message.Length);
@@ -308,7 +307,7 @@ internal sealed partial class CdpClient : IDisposable
             }
         }
         catch (Exception e) { LastReceiveError = e; }
-        finally { try { OnClose(socket); } finally { socket.Dispose(); } }
+        finally { OnClose(socket); }
     }
 
     void OnMessage(string text)
@@ -458,18 +457,18 @@ internal sealed partial class CdpClient : IDisposable
         }
     }
 
-    void OnClose(ClientWebSocket socket)
+    void OnClose(ClientWebSocket socket, bool reconnectAutomatically = true)
     {
         bool reconnect;
         lock (gate)
         {
-            if (socket == null || socket != ws) return;   // 旧连接迟到的关闭：不管
+            if (socket == null || Interlocked.CompareExchange(ref ws, null, socket) != socket) return;
             connected = false;
             isolatedContextId = null;
             candidates.Clear(); verifiedIds = new(); candidatesVersion++; probeGeneration++; probing = false; contextState = "waiting";
-            ws = null;
-            reconnect = !closing;
+            reconnect = !closing && reconnectAutomatically;
         }
+        try { socket.Abort(); } catch { } finally { socket.Dispose(); }
         foreach (var kv in pending)
         {
             if (!pending.TryRemove(kv.Key, out var e)) continue;

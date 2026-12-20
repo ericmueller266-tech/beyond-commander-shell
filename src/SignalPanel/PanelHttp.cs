@@ -284,17 +284,15 @@ internal sealed class PanelServer : IDisposable
     // 处理一个请求：加上读写规则和出错兜底（测试直接调它）
     public async Task<PanelReply> Handle(IPanelRequest req)
     {
-        bool exclusive = !IsRead(req.Method) && !special.ContainsKey(req.Path);
-        if (exclusive) await writes.WaitAsync();
         try { return await Dispatch(req); }
         catch (Exception e)
         {
             log(e.Message);
             return PanelReply.Error(e.Message, 500);
         }
-        finally { if (exclusive) writes.Release(); }
     }
 
+    volatile bool migrating;
     public async Task<PanelReply> Dispatch(IPanelRequest req)
     {
         var res = new PanelReply();
@@ -309,19 +307,39 @@ internal sealed class PanelServer : IDisposable
             reply = PanelSecurity.Gate(req, settingsFrame, Token, Port);
             if (reply == null)
             {
-                var route = routes.FirstOrDefault(r => string.Equals(r.method, req.Method, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(r.path, req.Path, StringComparison.OrdinalIgnoreCase));
-                if (route.handler != null) reply = await route.handler(req, res);
+                bool migration = req.Path.Equals("/api/storage", StringComparison.OrdinalIgnoreCase);
+                bool exclusive = !IsRead(req.Method) && !special.ContainsKey(req.Path);
+                if (exclusive) await writes.WaitAsync();
+                if (exclusive && migrating)
+                {
+                    writes.Release();
+                    reply = PanelReply.Error("存储迁移中，请稍后重试", 423);
+                }
                 else
                 {
-                    reply = null;
-                    foreach (var p in patterns)
+                    if (exclusive && migration) { migrating = true; writes.Release(); }
+                    try
                     {
-                        if (!string.Equals(p.method, req.Method, StringComparison.OrdinalIgnoreCase)) continue;
-                        var m = p.pattern.Match(req.Path);
-                        if (m.Success) { reply = await p.handler(req, res, m); break; }
+                        var route = routes.FirstOrDefault(r => string.Equals(r.method, req.Method, StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(r.path, req.Path, StringComparison.OrdinalIgnoreCase));
+                        if (route.handler != null) reply = await route.handler(req, res);
+                        else
+                        {
+                            reply = null;
+                            foreach (var p in patterns)
+                            {
+                                if (!string.Equals(p.method, req.Method, StringComparison.OrdinalIgnoreCase)) continue;
+                                var m = p.pattern.Match(req.Path);
+                                if (m.Success) { reply = await p.handler(req, res, m); break; }
+                            }
+                            reply ??= PanelReply.Error("not found", 404);
+                        }
                     }
-                    reply ??= PanelReply.Error("not found", 404);
+                    finally
+                    {
+                        if (exclusive && migration) migrating = false;
+                        else if (exclusive) writes.Release();
+                    }
                 }
             }
         }
@@ -332,11 +350,14 @@ internal sealed class PanelServer : IDisposable
 
     static void Write(HttpListenerResponse response, PanelReply reply)
     {
-        response.StatusCode = reply.Status;
-        foreach (var h in reply.Headers) response.Headers[h.Key] = h.Value;
-        if (reply.ContentType != null) response.ContentType = reply.ContentType;
-        if (reply.Body.Length > 0) response.OutputStream.Write(reply.Body, 0, reply.Body.Length);
-        response.Close();
+        try
+        {
+            response.StatusCode = reply.Status;
+            foreach (var h in reply.Headers) response.Headers[h.Key] = h.Value;
+            if (reply.ContentType != null) response.ContentType = reply.ContentType;
+            if (reply.Body.Length > 0) response.OutputStream.Write(reply.Body, 0, reply.Body.Length);
+        }
+        finally { response.Close(); }
     }
 
     public void Dispose()

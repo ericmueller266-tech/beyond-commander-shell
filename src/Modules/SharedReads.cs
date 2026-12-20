@@ -9,25 +9,35 @@ internal sealed class SharedReads<TKey,T>
 
     public Task<T> Read(TKey key, Func<Task<T>> read)
     {
+        var source = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (pending)
         {
             if (pending.TryGetValue(key,out var existing) && !existing.IsCompleted) return existing;
-            var task = read();
-            if (task.IsCompleted) return task;
-            pending[key] = task;
-            _ = Forget(key,task);
-            return task;
+            pending[key] = source.Task;
         }
-    }
+        Task<T> task;
+        try { task = read(); }
+        catch (Exception ex) { task = Task.FromException<T>(ex); }
+        // Only callers arriving while the factory runs need the placeholder.
+        lock (pending)
+            if (pending.TryGetValue(key, out var current) && current == source.Task) pending[key] = task;
+        _ = Complete();
+        return task;
 
-    async Task Forget(TKey key, Task<T> task)
-    {
-        try { await task.ConfigureAwait(false); }
-        catch { /* Each caller handles its own error. */ }
-        finally
+        async Task Complete()
         {
-            lock (pending)
-                if (pending.TryGetValue(key,out var current) && current == task) pending.Remove(key);
+            try { source.TrySetResult(await task.ConfigureAwait(false)); }
+            catch (OperationCanceledException ex) { source.TrySetCanceled(ex.CancellationToken); }
+            catch (Exception ex)
+            {
+                source.TrySetException(ex);
+                _ = source.Task.Exception;
+            }
+            finally
+            {
+                lock (pending)
+                    if (pending.TryGetValue(key,out var current) && current == task) pending.Remove(key);
+            }
         }
     }
 }

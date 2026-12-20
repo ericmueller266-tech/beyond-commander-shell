@@ -335,10 +335,46 @@ internal static partial class Core
         }finally{sdLinks.Remove(key);Js.UiSched=previous;}
     }
 
+    static void CheckSafety()
+    {
+        if (!AppLock.Valid("123456") || AppLock.Valid("123456\n") || AppLock.Valid("１２３４５６"))
+            throw new Exception("PIN must be six ASCII digits");
+        string root = AppContext.BaseDirectory;
+        if (PatchPagePath(root, "sub/../background/test.js") != null ||
+            PatchPagePath(root, @"sub\..\BACKGROUND\test.js") != null ||
+            PatchPagePath(root, "sub/../home.html") == null)
+            throw new Exception("patch page boundary");
+        var vault = new SignalBridge.TranslationVault("");
+        var input = new JsonObject { ["cache"] = new JsonObject {
+            ["kind"]="bubble", ["isViewOnce"]=false, ["disappearing"]=false, ["room"]="r", ["messageId"]="m" } };
+        var zh = vault.Identify(input, "zh-CN", "hello");
+        var en = vault.Identify(input, "en", "hello");
+        if (zh == null || en == null || zh == en || zh != vault.Identify(input, " ", "hello") || en != vault.Identify(input, " en ", "hello"))
+            throw new Exception("bubble language isolation");
+
+        string file = Path.GetTempFileName();
+        try
+        {
+            byte[] zip = Maint.writeZip(new[] { ("a", new byte[] { 1 }) });
+            int end = zip.Length - 22, central = BitConverter.ToInt32(zip, end + 16);
+            foreach (int offset in new[] { end + 16, central + 28, central + 42 })
+            {
+                byte[] bad = (byte[])zip.Clone();
+                BitConverter.GetBytes(uint.MaxValue).CopyTo(bad, offset);
+                File.WriteAllBytes(file, bad);
+                try { Maint.readZip(file).Single().data(); }
+                catch (Exception ex) when (ex.Message == "zip 文件已损坏") { continue; }
+                throw new Exception("accepted bad ZIP offset");
+            }
+        }
+        finally { File.Delete(file); }
+    }
+
     [STAThread]
     static int Main(string[] args)
     {
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
+        CheckSafety();
         Task.Run(CheckFinalHardening).GetAwaiter().GetResult();
         if (args.Contains("--hardening")) return 0;
         if(args.Contains("--icon-only")){using var win=new MainForm(960,640,false);_ = win.Handle;CheckLiveIcon(win);return 0;}

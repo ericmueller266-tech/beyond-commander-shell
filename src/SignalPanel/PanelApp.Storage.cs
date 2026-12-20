@@ -15,18 +15,21 @@ internal sealed partial class PanelApp
     // 用着数据目录的这些程序都不在了才搬（包括运行记录里没有的遗留进程）
     static readonly string[] DataUsers = { "Signal.exe", "node.exe", "whisper-cli.exe", "ffmpeg.exe", "powershell.exe", AccountRunner.SelfImage };
 
-    public JsonObject MoveStorage(string target, bool cleanup)
+    public JsonObject MoveStorage(string target, bool cleanup) =>
+        MoveStorageAsync(target, cleanup).GetAwaiter().GetResult();
+
+    async Task<JsonObject> MoveStorageAsync(string target, bool cleanup)
     {
-        audioGate.Wait();
+        await audioGate.WaitAsync().ConfigureAwait(false);
         try
         {
             CloseAudio();
-            return MoveStorageCore(target, cleanup);
+            return await MoveStorageCore(target, cleanup).ConfigureAwait(false);
         }
         finally { audioGate.Release(); }
     }
 
-    JsonObject MoveStorageCore(string target, bool cleanup)
+    async Task<JsonObject> MoveStorageCore(string target, bool cleanup)
     {
         BeforeStorageMove?.Invoke();
         if (string.IsNullOrEmpty(target) || !Regex.IsMatch(target, @"^[A-Za-z]:\\", RegexOptions.IgnoreCase) || Regex.IsMatch(target, "[\"\r\n]"))
@@ -53,7 +56,7 @@ internal sealed partial class PanelApp
             foreach (var id in new[] { info?["pid"], info?["childPid"] })
                 if (PanelPaths.ProcessAlive(PanelPaths.Pid(id))) throw new PanelStoreException("还有本地转写或组件解压任务运行，请等待完成后再迁移");
         }
-        var result = StorageMigration.Run(Store.Root, Store.DataRoot, target, StoragePointer, Places.Here, cleanup);
+        var result = await StorageMigration.RunAsync(Store.Root, Store.DataRoot, target, StoragePointer, Places.Here, cleanup).ConfigureAwait(false);
         Store.MoveTo(S(result["root"]), S(result["dataRoot"]));
         Places.Root = Store.Root;
         StorageNotice = PsBool(result["cleaned"]) ? "迁移完成，旧目录已清理。请重新启动账户并刷新聊天网页。" : "迁移完成，新位置已启用；旧目录仍保留，尚未释放原磁盘空间。";
@@ -70,14 +73,14 @@ internal sealed partial class PanelApp
 
     void RegisterStorageRoutes(PanelServer server)
     {
-        server.Map("POST", "/api/storage", (req, res) =>
+        server.Map("POST", "/api/storage", async (req, res) =>
         {
             var body = PanelSecurity.ReadBody(req) as JsonObject;
             if (body == null || !PsBool(body["target"])) throw new PanelStoreException("请选择新存储目录");
             StopTranscriptionCheck();
             TranscriptionCheck = null;
-            MoveStorage(S(body["target"]), PsBool(body["cleanup"]));
-            return Done(View());
+            await MoveStorageAsync(S(body["target"]), PsBool(body["cleanup"]));
+            return PanelReply.Json(View());
         });
     }
 }

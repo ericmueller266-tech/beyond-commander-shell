@@ -142,13 +142,22 @@ internal sealed class BridgeLocalInfo(HttpClient client=null, TimeProvider time=
             bool Han(string title)=>System.Text.RegularExpressions.Regex.IsMatch(title,"[一-龥]");
             var foreign=news.OfType<JsonObject>().Where(x=>!Han((string)x["title"])&&((string)x["title"]).Count(char.IsLetter)>=3).ToArray();
             if(foreign.Length>0){
-                var titles=string.Join("\n",foreign.Select(x=>new string(((string)x["title"]).ReplaceLineEndings(" ").Take(160).ToArray())));
-                var output=await Json("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q="+Uri.EscapeDataString(titles));
-                if(output is JsonArray a&&a.FirstOrDefault() is JsonArray parts){
-                    var lines=string.Concat(parts.OfType<JsonArray>().Select(x=>x.FirstOrDefault()?.ToString())).Trim().Split('\n');
-                    if(lines.Length==foreign.Length)for(int i=0;i<lines.Length;i++)
-                        if(Han(lines[i]))foreign[i]["zh"]=lines[i];
+                var titles = foreign.Select(x => new string(((string)x["title"]).ReplaceLineEndings(" ").Take(160).ToArray())).ToArray();
+                async Task<string> Translate(string title)
+                {
+                    var output = await Json("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q=" + Uri.EscapeDataString(title));
+                    return output is JsonArray a && a.FirstOrDefault() is JsonArray parts
+                        ? string.Concat(parts.OfType<JsonArray>().Select(x => x.FirstOrDefault()?.ToString())).Trim() : "";
                 }
+                string translated = await Translate(string.Join("\n", titles));
+                var lines = translated.Split('\n');
+                if (translated.Length > 0 && lines.Length != titles.Length)
+                {
+                    lines = new string[titles.Length];
+                    for (int i = 0; i < titles.Length; i++) lines[i] = await Translate(titles[i]);
+                }
+                for (int i = 0; i < foreign.Length && i < lines.Length; i++)
+                    if (Han(lines[i])) foreign[i]["zh"] = lines[i];
             }
         }
         return value;

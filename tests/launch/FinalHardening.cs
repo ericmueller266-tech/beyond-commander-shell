@@ -92,6 +92,19 @@ namespace BeyondShell.SignalBridge
             catch (Failure e) when (e.Retry == 59) { }
             clock = 60000;
             bridge.CheckLimit("route");
+            using var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+            foreach (var seconds in new[] { 2, 4, 8, 16, 30, 30 })
+            {
+                if ((await bridge.Limited(response,"fallback","openai",default,false)).Retry != seconds)
+                    throw new Exception("429 exponential backoff");
+                clock += seconds * 1000;
+            }
+            response.Headers.TryAddWithoutValidation("x-ratelimit-reset-requests","2.5s");
+            response.Headers.TryAddWithoutValidation("x-ratelimit-reset-tokens","1m10s");
+            if ((await bridge.Limited(response,"compound","openai",default,false)).Retry != 70)
+                throw new Exception("compound reset");
+            response.Headers.Remove("x-ratelimit-reset-tokens");
+            if (TranslationQueue.Retry(response, 1) != 2.5) throw new Exception("fractional reset");
         }
     }
 
@@ -129,6 +142,52 @@ namespace BeyondShell
 {
     internal static partial class Core
     {
+        sealed class RateMock : HttpMessageHandler
+        {
+            public int Calls;
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            {
+                int n = Interlocked.Increment(ref Calls);
+                bool ok = n == 2;
+                var response = new HttpResponseMessage(ok ? HttpStatusCode.OK : HttpStatusCode.TooManyRequests)
+                    { Content = new StringContent("{}") };
+                if (!ok) response.Headers.TryAddWithoutValidation("x-ratelimit-reset-tokens", n == 3 ? "1m10s" : "200ms");
+                return Task.FromResult(response);
+            }
+        }
+
+        static async Task CheckTranslationQueue()
+        {
+            using var guard = new CancellationTokenSource(6000);
+            var ct = guard.Token;
+            var handler = new RateMock();
+            using var client = new HttpClient(handler);
+            Task<JsonNode> Fetch(string key) => patchFetch(new JsonObject {
+                ["url"]="https://example.invalid/v1/chat/completions", ["method"]="POST",
+                ["headers"]=new JsonObject { ["Authorization"]="Bearer "+key }, ["body"]="{}"
+            }, ct, () => true, client);
+            long start = Environment.TickCount64;
+            if (J.N0(await Fetch("one"),"status") != 200 || handler.Calls != 2 || Environment.TickCount64-start < 200)
+                throw new Exception("silent retry or spacing");
+            await Fetch("one");
+            var blocked = await Fetch("one");
+            if (handler.Calls != 3 || J.N0(blocked,"status") != 429 || int.Parse(J.S(blocked["headers"],"retry-after")) < 69)
+                throw new Exception("long shared hold");
+            if (J.N0(await Fetch("two"),"status") != 429 || handler.Calls != 5)
+                throw new Exception("independent key or retry limit");
+
+            using var first = await translationQueue.Enter("pair", false, ct);
+            using var second = await translationQueue.Enter("pair", false, ct);
+            using var third = await translationQueue.Enter("other", false, ct);
+            using var cancel = new CancellationTokenSource();
+            var pending = translationQueue.Enter("pair", false, cancel.Token);
+            var full = translationQueue.Enter("fourth", false, cancel.Token);
+            if (pending.IsCompleted || full.IsCompleted) throw new Exception("translation concurrency");
+            cancel.Cancel();
+            try { await Task.WhenAll(pending,full); throw new Exception("cancel ignored"); }
+            catch (OperationCanceledException) { }
+        }
+
         static async Task CheckFinalHardening()
         {
             var root = Directory.CreateTempSubdirectory("final-check-").FullName;
@@ -139,6 +198,7 @@ namespace BeyondShell
                 Js.UiSched = TaskScheduler.Default;
                 await BridgeSpeech.CheckLease(root);
                 await BridgeTranslation.CheckLimits();
+                await CheckTranslationQueue();
                 await BridgeLan.CheckLifecycle(root);
                 await CdpClient.CheckWriteTimeout();
 

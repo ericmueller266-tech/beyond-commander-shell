@@ -45,7 +45,7 @@ internal sealed class ShowWatcher : IDisposable
     readonly Action<nint> onEvent;
     readonly Func<nint,bool> tracked;
     readonly System.Windows.Forms.Timer settle = new() { Interval = 100 };
-    nint pending;
+    readonly HashSet<nint> pending = new();
     nint hook;
 
     public ShowWatcher(Action<nint> onEvent, Func<nint,bool> tracked)
@@ -55,7 +55,10 @@ internal sealed class ShowWatcher : IDisposable
         proc = Callback;
         settle.Tick += (_, _) => {
             settle.Stop();
-            try { if (Running && tracked(pending)) onEvent(pending); } catch { }
+            var windows = pending.ToArray();
+            pending.Clear();
+            foreach (var hwnd in windows)
+                try { if (Running && tracked(hwnd)) onEvent(hwnd); } catch { }
         };
     }
     public bool Running => hook != 0;
@@ -69,7 +72,7 @@ internal sealed class ShowWatcher : IDisposable
     public void Stop()
     {
         settle.Stop();
-        pending = 0;
+        pending.Clear();
         if (hook == 0) return;
         UnhookWinEvent(hook); hook = 0;
     }
@@ -83,7 +86,7 @@ internal sealed class ShowWatcher : IDisposable
             onEvent(hwnd);
             // A browser can raise its HWND after SHOW has already been delivered.
             // Windows may attribute the subsequent reorder to our own parent and filter it out.
-            pending = hwnd;
+            pending.Add(hwnd);
             if (Running && !settle.Enabled) settle.Start();
         } catch { }   // 系统回调里不能抛异常
     }
