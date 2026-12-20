@@ -375,6 +375,7 @@ internal static class AiKeys
         var globals = All();
         // A page may still have the previous overlay after the user changes or
         // deletes a key. Use that snapshot solely for redaction, never for use.
+        var snapshotKeys = new HashSet<(string Provider, string Key)>();
         if (cfg["savedKeys"] is JsonArray snapshot)
             foreach (var r in snapshot.OfType<JsonObject>())
             {
@@ -384,6 +385,7 @@ internal static class AiKeys
                 if (CustomId.IsMatch(pid)) old["provider"]="custom";
                 if (ProfileId(old)!=pid || (!Providers.Contains(pid) && !CustomId.IsMatch(pid))) continue;
                 globals.Add(old);
+                snapshotKeys.Add((pid, J.S(r, "key")));
             }
         if (globals.Count == 0 && cfg["savedKeys"] is not JsonArray) return incoming;
         var o = (JsonObject)cfg.DeepClone();
@@ -396,7 +398,8 @@ internal static class AiKeys
             {
                 // Restore the independent profile even after rotation or a late save.
                 string origin = J.S(p,"globalKeyId");
-                if (!origin.StartsWith(IdPrefix, StringComparison.Ordinal)) continue;
+                if (!origin.StartsWith(IdPrefix, StringComparison.Ordinal) &&
+                    (J.S(before?[pid], "key") == J.S(p, "key") || !snapshotKeys.Contains((pid, J.S(p, "key"))))) continue;
                 if (J.S(p,"key") == "" || !globals.Any(g => ProfileId(g) == pid && J.S(g,"key") == J.S(p,"key")))
                 {
                     (p as JsonObject)?.Remove("globalKeyId");

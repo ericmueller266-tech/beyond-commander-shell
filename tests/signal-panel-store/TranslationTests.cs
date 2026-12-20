@@ -203,7 +203,7 @@ static partial class BridgeDiffTests
         quota["wait"]="86400";
         var rate=Response("{}",429);
         rate["date"]="Thu, 01 Jan 2026 00:30:00 GMT";
-        rate["wait"]="Thu, 01 Jan 2026 00:30:12 GMT";
+        rate["wait"]="Thu, 01 Jan 2026 00:30:22 GMT";
         var recovery=new TranslationMock{Calls=new(),Responses=new JsonArray(quota,rate,Hy("Hi"),Hy("Hi"))};
         using var recoveryClient=new HttpClient(recovery);
         var recovering=new BridgeTranslation(recoveryClient){Clock=()=>0};
@@ -215,7 +215,7 @@ static partial class BridgeDiffTests
             return res.Status==429 ? int.Parse(res.Body["retryAfter"].ToString()) : res.Status;
         }
         Check(await Attempt(false)==300 && await Attempt(false)==300 && recovery.Calls.Count==1 &&
-            await Attempt(true)==12 && await Attempt(false)==12 && recovery.Calls.Count==2 &&
+            await Attempt(true)==22 && await Attempt(false)==22 && recovery.Calls.Count==2 &&
             await Attempt(true)==200 && await Attempt(false)==200 && recovery.Calls.Count==4,
             "manual retry replaces quota hold using server date and clears on success");
         var throttled=Response("""{"error":{"type":"rate_limit_exceeded","message":"sensitive-fixture"}}""",429);

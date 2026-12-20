@@ -36,7 +36,7 @@ const publicErrors=['网络连接中断，请稍后重试。','代理连接失�
 function safeWorkerErrors(source){
     const token="error: 'request rejected or failed'";
     if(source.split(token).length!==2)throw Error('worker error handler changed');
-    source=source.replace("statusText: r.statusText, text: responseText","statusText: r.statusText, retryAfter:r.headers?.get?.('retry-after'), date:r.headers?.get?.('date'), text: responseText");
+    source=source.replace("statusText: r.statusText, text: responseText","statusText: r.statusText, retryAfter:r.headers?.get?.('retry-after'), date:r.headers?.get?.('date'), resetRequests:r.headers?.get?.('x-ratelimit-reset-requests'), resetTokens:r.headers?.get?.('x-ratelimit-reset-tokens'), text: responseText");
     return source.replace(token,"error: (e?.fromHost && "+JSON.stringify(publicErrors)+".includes(e.message)) ? e.message : 'request rejected or failed'");
 }
 function applyStability(source) {
@@ -44,6 +44,24 @@ function applyStability(source) {
         if (source.split(from).length !== 2) throw Error('Translation stability anchor changed: '+from);
         source = source.replace(from, () => to);
     }
+    // Only settings changes rescan unfinished bubbles. Cache clearing remains unconditional.
+    swap('cancelled=true;activeJob?.cancel();','if(cancelled)return;cancelled=true;activeJob?.cancel();');
+    swap('if(invalidateAll){configRev++;invalidate();cache.clear();}',
+        'if(invalidateAll){configRev++;invalidate(true);cache.clear();}');
+    swap('    function invalidate() {',`    function invalidate(settingsChanged=false) {
+        if(settingsChanged){
+            clearBubbles(cfg.bubble!=='off');
+            if(cfg.bubble!=='off')scheduleScan();
+        }`);
+    swap(`    function clearBubbles() {
+        for (const r of records.values()) { r.job?.cancel(); r.row.remove(); }
+        records.clear();`,`    function clearBubbles(keepReady=false) {
+        for (const [el,r] of records) {
+            if(keepReady && r.ready===true && el.isConnected && r.row.isConnected)continue;
+            r.job?.cancel();
+            r.row.remove();
+            records.delete(el);
+        }`);
     swap('const records = new Map(), cache = new Map(), tasks = new Map();',
         translationCache.toString()+'\n    const records = new Map(), cache = translationCache(), tasks = new Map();');
     swap('if (cache.size > 500) cache.delete(cache.keys().next().value);','');
@@ -60,7 +78,7 @@ function applyStability(source) {
     swap('function startRequest(t) {', `function startRequest(t) {
         if (t.done) return;
         if (t.version !== configRev) return queueMicrotask(() => finish(t, Error('已取消')));`);
-    swap('responseText: m.text, finalUrl: m.url', "responseText: m.text, headers:{'retry-after':m.retryAfter,date:m.date}, finalUrl: m.url");
+    swap('responseText: m.text, finalUrl: m.url', "responseText: m.text, headers:{'retry-after':m.retryAfter,date:m.date,'x-ratelimit-reset-requests':m.resetRequests,'x-ratelimit-reset-tokens':m.resetTokens}, finalUrl: m.url");
     swap("notify('译文没有填进输入框：' + String(e.message", "if(String(e.message).includes('HTTP 429'))notify('翻译失败，原文保留：'+e.message);else notify('译文没有填进输入框：' + String(e.message");
     const {limitMessage,requestLimits}=require('./translation-limits.cjs');
     swap('    const stepDown = new Map();',limitMessage+'\n'+requestLimits+'\n    const checkLimit=requestLimits();\n    const stepDown = new Map();');

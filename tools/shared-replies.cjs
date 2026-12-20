@@ -72,7 +72,7 @@ function install(dir,signal){
  'const saveSharedReplies=connectReplies({'+transport+',read:()=>cfg.productivity,apply:async (lists,local)=>{'+
  'const old=cfg,changed=JSON.stringify(cfg.productivity.terms)!==JSON.stringify(lists.terms);'+
  'cfg={...cfg,productivity:normalizeProductivity({...cfg.productivity,...lists})};'+
- (signal?"if(!saveCfg(changed)){cfg=old;throw Error('本机保存失败');}":"if(changed){configRev++;invalidate();cache.clear();scheduleScan();}if(local)await saveCfg(false);")+
+ (signal?"if(!saveCfg(changed)){cfg=old;throw Error('本机保存失败');}":"if(changed){configRev++;invalidate(true);cache.clear();}if(local)await saveCfg(false);")+
  'if(changed){review=null;productivity.invalidate();}productivity.refreshLibrary();'+
  (signal?'':"if(dockOpenTab()==='replies')dockPanes.replies?.refreshSharedList?.();")+'}});\n';
  edit(file,s=>{

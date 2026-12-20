@@ -152,7 +152,10 @@ internal sealed class BridgeLocalInfo(HttpClient client=null, TimeProvider time=
                 string translated = await Translate(string.Join("\n", titles));
                 var lines = translated.Split('\n');
                 if (translated.Length > 0 && lines.Length != titles.Length)
-                    lines = await Task.WhenAll(titles.Select(Translate));
+                {
+                    lines = new string[titles.Length];
+                    for (int i = 0; i < titles.Length; i++) lines[i] = await Translate(titles[i]);
+                }
                 for (int i = 0; i < foreign.Length && i < lines.Length; i++)
                     if (Han(lines[i])) foreign[i]["zh"] = lines[i];
             }

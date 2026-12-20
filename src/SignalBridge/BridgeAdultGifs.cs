@@ -673,6 +673,12 @@ internal sealed class BridgeAdultGifs
 
     internal static List<PornhubItem> ParsePornhub(string html)
     {
+        try { return ParsePornhubCore(html); }
+        catch (RegexMatchTimeoutException) { throw new AdultException("pornhub-unreadable"); }
+    }
+
+    static List<PornhubItem> ParsePornhubCore(string html)
+    {
         var list = new List<PornhubItem>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var menus = UlRanges(html, "dropdownPhotosList");
@@ -719,6 +725,12 @@ internal sealed class BridgeAdultGifs
         return ((int)res.StatusCode, await RemoteText(res.Content, timeout.Token));
     }
 
+    static Match ScrapeMatch(string html, string pattern, RegexOptions options, TimeSpan timeout)
+    {
+        try { return Regex.Match(html, pattern, options, timeout); }
+        catch (RegexMatchTimeoutException) { throw new AdultException("pornhub-unreadable"); }
+    }
+
     async Task<JsonObject> PornhubSearchAsync(string q, int limit, int offset, string source, string order, CancellationToken ct)
     {
         int page = offset / limit + 1;
@@ -727,14 +739,14 @@ internal sealed class BridgeAdultGifs
         if (!string.IsNullOrEmpty(q))
         {
             var got = await GetPornhubHtmlAsync($"https://www.pornhub.com/gifs/search?search={Uri.EscapeDataString(q)}&page={page}", true, ct);
-            if (got.Status == 404 || Regex.IsMatch(got.Html, @"No Results Found", RegexOptions.IgnoreCase, ScrapeTimeout))
+            if (got.Status == 404 || got.Html.Contains("No Results Found", StringComparison.OrdinalIgnoreCase))
             {
                 var empty = Empty("Pornhub", source, q, order);
                 empty["page"] = page;
                 return empty;
             }
             html = got.Html;
-            var c = Regex.Match(html, @"Showing\s+\d+\s*-\s*\d+\s+of\s+([\d,]+)", RegexOptions.IgnoreCase, ScrapeTimeout);
+            var c = ScrapeMatch(html, @"Showing\s+\d+\s*-\s*\d+\s+of\s+([\d,]+)", RegexOptions.IgnoreCase, ScrapeTimeout);
             if (c.Success && int.TryParse(c.Groups[1].Value.Replace(",", "", StringComparison.Ordinal), out int n)) counted = n;
         }
         else
@@ -742,7 +754,7 @@ internal sealed class BridgeAdultGifs
             html = (await GetPornhubHtmlAsync($"https://www.pornhub.com/gifs{(order == "latest" ? "?o=mr&" : "?")}page={page}", false, ct)).Html;
         }
         var list = ParsePornhub(html);
-        if (list.Count == 0 && !Regex.IsMatch(html, @"gif", RegexOptions.IgnoreCase, ScrapeTimeout)) throw new AdultException("pornhub-unreadable");
+        if (list.Count == 0 && !html.Contains("gif", StringComparison.OrdinalIgnoreCase)) throw new AdultException("pornhub-unreadable");
         if (!string.IsNullOrEmpty(q) && counted == null)
             list = list.Where(item => MatchesQuery(item.Title, q)).ToList();
         var results = new JsonArray();
@@ -774,7 +786,7 @@ internal sealed class BridgeAdultGifs
     {
         var (_, html) = await GetPornhubHtmlAsync($"https://www.pornhub.com/gif/{id[3..]}", false, ct);
         var one = ParsePornhub(html).FirstOrDefault(x => "ph-" + x.Id == id);
-        var og = Regex.Match(html, @"<meta[^>]+property=""og:video(?::url)?""[^>]+content=""([^""]+)""", RegexOptions.None, ScrapeTimeout);
+        var og = ScrapeMatch(html, @"<meta[^>]+property=""og:video(?::url)?""[^>]+content=""([^""]+)""", RegexOptions.None, ScrapeTimeout);
         string ogUrl = og.Success ? DecodeHtml(og.Groups[1].Value) : "";
         string full = !string.IsNullOrEmpty(one?.Mp4) ? one.Mp4 : (ogUrl.Contains(id[3..], StringComparison.Ordinal) ? ogUrl : "");
         return Pack("ph", id, one?.Title, string.IsNullOrEmpty(one?.Poster) ? full : one.Poster, full, 0, 0);

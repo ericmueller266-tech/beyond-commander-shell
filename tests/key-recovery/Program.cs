@@ -199,6 +199,11 @@ try {
     var snap=(JsonNode)Call("Overlay",blank);
     var rotated=row.DeepClone();rotated["key"]="test-only-rotated";
     WriteFixture(rotated);
+var unmarked = snap.DeepClone();
+unmarked["profiles"]!["deepseek"]!.AsObject().Remove("globalKeyId");
+if (((JsonNode)Call("Strip",unmarked,blank)).ToJsonString().Contains("test-only-a") ||
+    ((JsonNode)Call("Strip",unmarked,sameKey))["profiles"]!["deepseek"]!["key"]?.ToString() != "test-only-a")
+    throw new Exception("Unmarked overlay redaction or independent key preservation failed");
     var refreshed=(JsonNode)Call("Overlay",snap);
     if(refreshed["profiles"]!["deepseek"]!["key"]!.ToString()!="test-only-rotated"||refreshed.ToJsonString().Contains("test-only-a"))
         throw new Exception("Live key replacement used stale overlay");

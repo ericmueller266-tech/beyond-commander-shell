@@ -349,7 +349,7 @@ internal static partial class Core
             ["kind"]="bubble", ["isViewOnce"]=false, ["disappearing"]=false, ["room"]="r", ["messageId"]="m" } };
         var zh = vault.Identify(input, "zh-CN", "hello");
         var en = vault.Identify(input, "en", "hello");
-        if (zh == null || en == null || zh == en || zh != vault.Identify(input, " ", "hello"))
+        if (zh == null || en == null || zh == en || zh != vault.Identify(input, " ", "hello") || en != vault.Identify(input, " en ", "hello"))
             throw new Exception("bubble language isolation");
 
         string file = Path.GetTempFileName();

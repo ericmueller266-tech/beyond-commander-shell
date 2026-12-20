@@ -47,7 +47,7 @@ internal static class Js
     public static JsTimer SetTimeout(Action fn, double ms = 0)
     {
         var h = new JsTimer();
-        double wait = Math.Max(0, double.IsFinite(ms) ? ms : 0);
+        double wait = double.IsFinite(ms) ? Math.Clamp(ms, 0, int.MaxValue) : 0;
         long due = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(wait * System.Diagnostics.Stopwatch.Frequency / 1000);
         Task.Delay(TimeSpan.FromMilliseconds(wait), h.Token)
             .ContinueWith(_ =>
@@ -76,7 +76,10 @@ internal static class Js
         {
             double wait = double.IsFinite(ms) ? Math.Clamp(ms, 1, int.MaxValue) : 1;
             long due = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(wait * System.Diagnostics.Stopwatch.Frequency / 1000);
-            Task.Delay(TimeSpan.FromMilliseconds(wait), h.Token).ContinueWith(_ =>
+            Task delay;
+            try { delay = Task.Delay(TimeSpan.FromMilliseconds(wait), h.Token); }
+            catch (ObjectDisposedException) when (h.Cancelled) { return; }
+            delay.ContinueWith(_ =>
             {
                 if (h.Cancelled) return;
                 LateBy(fn, due);

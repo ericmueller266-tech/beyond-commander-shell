@@ -308,7 +308,7 @@ internal sealed class PanelServer : IDisposable
             if (reply == null)
             {
                 bool migration = req.Path.Equals("/api/storage", StringComparison.OrdinalIgnoreCase);
-                bool exclusive = !IsRead(req.Method) && !req.Path.StartsWith("/api/lan/", StringComparison.OrdinalIgnoreCase);
+                bool exclusive = !IsRead(req.Method) && !special.ContainsKey(req.Path);
                 if (exclusive) await writes.WaitAsync();
                 if (exclusive && migrating)
                 {

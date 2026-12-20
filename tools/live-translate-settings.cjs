@@ -13,7 +13,7 @@ module.exports = function liveTranslateSettings(patchDir) {
   if (s.split(anchor).length !== 2) throw Error('live-translate-settings: 找不到 saveCfg');
   const code = [
     '    // ' + MARK,
-    "    const LIVE_FIELDS=['draft','bubble','reverse','lang','tone','translationContext','context','sendMode','livePreview','previewPaid','fontSize','groupTranslate'];",
+    "    const LIVE_FIELDS=['draft','bubble','reverse','lang','tone','translationContext','context','sendMode','livePreview','previewPaid','fontSize','groupTranslate','prompts'];",
     '    const liveSig=o=>{try{const w=o?.workbench||{};return JSON.stringify([LIVE_FIELDS.map(f=>o?.[f]),w.defaults,w.defaultsByScope,w.chats]);}catch{return \'\';}};',
     "    const CHAT_FIELDS=['draft','bubble','reverse','lang','tone','translationContext'];",
     '    function adoptLive(base,next,normalize,applied){',
@@ -46,8 +46,8 @@ module.exports = function liveTranslateSettings(patchDir) {
     "        if(!next||typeof next!=='object'||(!applied&&!liveIncomplete&&liveSig(next)===liveSig(savedCfg)))return;",
     '        try{',
     '            liveIncomplete=true;const updated=adoptLive(savedCfg,next,false);cfg=adoptLive(cfg,next,true,applied);',
-    '            configRev++;invalidate();cache.clear();',
     '            applyWebSessionPreferences();',
+    '            configRev++;invalidate(true);cache.clear();',
     '            refreshWebSessionControls();',
     '            applyAppearanceAll();savedCfg=updated;liveIncomplete=false;',
     "        }catch(e){console.warn?.('[bt] live translation settings',e);throw e;}",

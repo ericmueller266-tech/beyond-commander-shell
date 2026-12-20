@@ -10,6 +10,40 @@ function fixture(replies=[]){
  return {context,records,db,clearMemory:()=>vm.runInNewContext("historyCache.clear()",context),setHistory:v=>history=v,setChat:v=>chat=v,setHot:v=>hot=v,calls:()=>calls,
  async draw(id,source,force=false){const node={source,isConnected:true,closest:s=>s.startsWith('[data-message-id]')&&id?{getAttribute:k=>k==='data-mid'?id:null}:null,after(row){row.previousElementSibling=this}};context.translateBubble(node,force);await new Promise(setImmediate);return records.get(node).output;}};
 }
+test('settings keep completed rows and apply new prompts only to pending, new and forced requests',async()=>{
+ const {context:c,records}=fixture(), calls=[];
+ let cancelled=0,scans=0;
+ const node=source=>({source,isConnected:true,closest:()=>null,after(row){row.previousElementSibling=this;row.remove=()=>row.isConnected=false}});
+ const done=node('old'),pending=node('pending'),fresh=node('new');
+ const noop=()=>{};
+ Object.assign(c,{epoch:0,productivity:null,recovery:null,outgoing:null,cancelConfirm:noop,cancelReverse:noop,
+   clearPreview:noop,cancelReply:noop,scheduleScan(){scans++},save:async()=>true,
+   request(src,to,lane,force){
+     calls.push([src,c.cfg.bubble,c.cfg.prompts.bubble,force]);
+     return {cancel(){cancelled++},promise:calls.length===2?new Promise(()=>{}):Promise.resolve('译文'+calls.length)};
+   }});
+ for(const name of ['invalidate','clearBubbles','saveCfg']){
+   const start=source.indexOf('    '+(name==='saveCfg'?'async ':'')+'function '+name+'(');
+   assert.ok(start>=0,name);
+   vm.runInNewContext(source.slice(start,source.indexOf('\n    }',start)+6),c);
+ }
+ const draw=async(el,force=false)=>{c.translateBubble(el,force);await new Promise(setImmediate);return records.get(el)};
+ c.cfg.prompts={bubble:'before'};
+ const first=await draw(done);
+ await draw(pending);
+ c.cfg.bubble='openai';c.cfg.prompts.bubble='after';
+ await c.saveCfg();
+ assert.equal(cancelled,1);assert.equal(scans,1);assert.ok(!records.has(pending));
+ assert.equal(await draw(done),first);assert.ok(first.row.isConnected);assert.equal(calls.length,2);
+ await draw(pending);await draw(fresh);
+ delete c.cfg.prompts.bubble;await c.saveCfg();
+ assert.equal(await draw(done),first);assert.equal(first.output,'译文1');
+ assert.equal((await draw(done,true)).output,'译文5');
+ assert.deepEqual(calls.slice(2),[['pending','openai','after',false],['new','openai','after',false],['old','openai',undefined,true]]);
+ c.cfg.bubble='off';await c.saveCfg();assert.equal(records.size,0);assert.equal(first.row.isConnected,false);
+ c.cfg.bubble='openai';await draw(fresh);c.clearBubbles();assert.equal(records.size,0);
+});
+
 test('restores a rendered message after context, row and chat changes; explicit refresh replaces it',async()=>{
  const f=fixture();assert.equal(await f.draw('1','hello'),'译文1');f.setHistory(['new history']);f.setHot('旧的短期缓存');
  assert.equal(await f.draw('1','hello'),'译文1');f.setHot(null);f.setChat('b');assert.equal(await f.draw('1','hello'),'译文2');

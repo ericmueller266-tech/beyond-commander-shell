@@ -27,7 +27,7 @@ internal sealed class TranslationVault(string root)
             string.IsNullOrWhiteSpace(room) || string.IsNullOrWhiteSpace(message) ||
             room.Length > 512 || message.Length > 512) return null;
         // Signal historically requested zh-CN for every bubble. Keep those encrypted files readable.
-        string lang = string.IsNullOrWhiteSpace(target) ? "zh-CN" : target;
+        string lang = string.IsNullOrWhiteSpace(target) ? "zh-CN" : target.Trim();
         return new(Digest("v1", "bubble", lang, room, message, source), Volatile.Read(ref generation));
     }
 

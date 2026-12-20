@@ -215,7 +215,7 @@ internal static class AiScan
         foreach (var (value, mark) in new[] {
                      (Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "%USERPROFILE%"),
                      (Environment.UserName, "<用户>"), (Environment.MachineName, "<电脑>") })
-            if (!string.IsNullOrEmpty(value))
+            if (value?.Length >= 2)
                 text = Regex.Replace(text, $@"(?<!\w){Regex.Escape(value)}(?!\w)", mark, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         return text;
     }
