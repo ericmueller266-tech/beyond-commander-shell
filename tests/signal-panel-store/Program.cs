@@ -14,6 +14,7 @@ if (selfName.Equals("Signal", StringComparison.OrdinalIgnoreCase)) return FakeAp
 if (selfName.Equals("node", StringComparison.OrdinalIgnoreCase)) return FakeApps.Node(args);
 
 // 开发时只跑一组：--only-cdp（网页桥 CDP）/ --only-app（面板接口）；CI 不用，CI 跑全部
+if (args is ["--only-account-admin"]) return AccountAdminTests.Run();
 if (args.Contains("--only-cdp")) { int f = CdpTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
 if (args.Contains("--only-app")) { int f = AppTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
 if (args.Contains("--only-lan")) { int f = LanTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }

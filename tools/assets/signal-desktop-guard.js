@@ -56,13 +56,25 @@
        const summary=rowSummary(n);
        const box=document.createElement('div');
        box.dataset.trOwned='1';box.dataset.sdPeek='1';
-       box.style.cssText='position:fixed;pointer-events:auto;user-select:text;overscroll-behavior:contain;z-index:2147483100;background:Canvas;color:CanvasText;color-scheme:light dark;border:1px solid #8190ab55;box-shadow:0 8px 26px #15234724;border-radius:14px;max-width:min(340px,85vw);max-height:min(420px,calc(100vh - 16px));overflow:auto;padding:6px 14px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 system-ui';
+       box.style.cssText='position:fixed;box-sizing:border-box;pointer-events:auto;user-select:text;overscroll-behavior:contain;z-index:2147483100;background:Canvas;color:CanvasText;color-scheme:light dark;border:1px solid #8190ab55;box-shadow:0 8px 26px #15234724;border-radius:14px;max-width:min(340px,85vw);max-height:min(420px,calc(100vh - 16px));overflow:auto;padding:6px 14px;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.5 system-ui';
        let end=Date.now()+12000,expires=Infinity;
        function place(){
          if(!box.isConnected){card=box;document.body.append(box);}
          const r=n.getBoundingClientRect();
-         box.style.left=Math.max(4,Math.min(innerWidth-box.offsetWidth-6,r.right+6))+'px';
-         box.style.top=Math.max(4,Math.min(innerHeight-box.offsetHeight-6,r.top))+'px';
+         box.style.left='4px'; // Measure fresh content without the previous horizontal constraint.
+         box.style.maxHeight='min(420px,calc(100vh - 16px))';
+         const right=innerWidth-box.offsetWidth-6;
+         let left=r.right+6,top=Math.max(4,Math.min(innerHeight-box.offsetHeight-6,r.top));
+         if(left>right){
+           left=Math.max(4,right);
+           const below=innerHeight-r.bottom-12,above=r.top-12;
+           const space=Math.max(above,below);
+           if(space<40){box.remove();card=null;return;}
+           box.style.maxHeight=Math.min(420,space)+'px';
+           top=below>=above?r.bottom+6:r.top-6-box.offsetHeight;
+         }
+         box.style.left=left+'px';
+         box.style.top=top+'px';
        }
        function check(){
          if(rev!==revision)return;
@@ -171,45 +183,63 @@
  // Signal handles Escape on document even without an open panel. Check overlays before that handler.
  window.addEventListener('keydown',e=>{
    if(e.key!=='Escape'||!e.isTrusted||e.defaultPrevented||e.repeat||e.isComposing||e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
-   if(!ready()||owned(e.target)||globalThis.__sdPending?.()||!gate.thread())return;
+   if(closed||owned(e.target)||globalThis.__sdSending?.()||!gate.thread())return;
    if(e.target.closest?.('input,textarea,[role=search],[role=combobox],[aria-expanded=true]'))return;
    const editor=document.querySelector(field);
-   if(!editor?.getClientRects().length||editor.textContent.trim()||editor.querySelector('img,video,[data-mention]'))return;
-   if(document.querySelector('html.bt-dock-open,html[data-bt-crm="open"],#bt-more-tools:not([hidden]),#bt-rail-menu:not([hidden])'))return;
-   const panels='[role=dialog],[role=alertdialog],[aria-modal=true],[role=menu],[role=listbox],dialog[open],.module-confirmation-dialog__overlay,.module-emoji-picker,#lightbox,.module-sticker-picker,.module-sticker-manager__preview-modal__overlay,.module-reaction-viewer,.module-ReactionPicker,.module-contact-modal,.module-modal-host__overlay,.ConversationPanel,.module-conversation-panel,.CompositionArea .module-quote,.CompositionArea .module-attachments,.CompositionArea [class*="Attachment"],.CompositionArea [class*="Recording"]';
-   // Signal 8.38 wraps the normal conversation in nested ConversationPanels.
-   if([...document.querySelectorAll(panels)].some(n=>n.getClientRects().length&&
-      !(n.matches('.ConversationPanel,.module-conversation-panel')&&n.contains(editor))))return;
-   // Local DOM shortcut only. No global keys, chat selection, or send action.
+   if(!editor?.getClientRects().length||editor.textContent.replace(/[\u200B-\u200D\uFEFF]/g,'').trim()||editor.querySelector('img,video,[data-mention]'))return;
+   if(document.documentElement.matches('.bt-dock-open,[data-bt-crm="open"]'))return;
+   const panels=[
+     '[role=dialog],[role=alertdialog],[aria-modal=true],[role=menu],[role=listbox],dialog[open],#lightbox',
+     '.module-confirmation-dialog__overlay,.module-emoji-picker,.module-sticker-picker,.FunPopover,[data-fun-overlay]',
+     '.module-sticker-manager__preview-modal__overlay,.module-reaction-viewer,.module-ReactionPicker,.module-contact-modal',
+     '.ConversationPanel,.module-conversation-panel,.CompositionArea .module-quote,#bt-more-tools,#bt-rail-menu'
+   ].join(',');
+   for(const panel of document.querySelectorAll(panels)){
+     // The normal timeline can itself be wrapped in nested ConversationPanels.
+     if(panel.matches('.ConversationPanel,.module-conversation-panel')&&panel.contains(editor))continue;
+     if(panel.closest('[hidden],[aria-hidden=true]'))continue;
+     const rect=panel.getBoundingClientRect();
+     if(rect.width>0&&rect.height>0&&rect.bottom>0&&rect.right>0&&rect.top<innerHeight&&rect.left<innerWidth&&
+        panel.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}))return;
+   }
+   // Signal 8.20 listens on document, 8.37 on window. Bubble one shortcut to both.
    const close=new KeyboardEvent('keydown',{key:'C',code:'KeyC',ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true});
    if(!document.dispatchEvent(close))block(e);
  },true);
  // Only exclude identified native tools. A dialog alone can be a caption/send surface.
  // A media send belongs to the modal's caption, not the draft behind it.
- function mediaSend(e){
-   const b=e.target?.closest?.('button,[role=button],input[type=submit]');
-   const m=b?.closest('[role=dialog],[aria-modal=true],dialog[open],.module-Modal,[class*="AddCaptionModal"],[class*="SendMediaModal"]');
-   if(!m||m.closest('[class*="ForwardMessage"]')||!m.getClientRects().length)return null;
-   if(!/^(?:send|发送|傳送|送信|enviar)$/i.test((b.ariaLabel||b.textContent||b.value||'').trim()))return null;
+ const contacts=base+',.module-left-pane,.module-contact-list__item';
+ const composer='.CompositionArea,[data-testid="CompositionInput"]';
+ function sendSurface(n){
+   const area=n?.closest?.(composer);
+   if(area)return area;
+   const m=n?.closest?.('[role=dialog],[aria-modal=true],dialog[open],.module-Modal,[class*="AddCaptionModal"],[class*="SendMediaModal"],[class*="ForwardMessage"]');
+   if(!m)return null;
    const heading=m.querySelector('h1,h2,[role=heading],.module-Modal__title,[class*="Modal__title"]');
-   if(!/AddCaption|SendMedia|MediaEditor|添加消息|添加说明|add (?:a )?(?:message|caption)/i.test([m.className,m.ariaLabel,heading?.textContent].join(' ')))return null;
+   return /AddCaption|SendMedia|MediaEditor|ForwardMessage|添加消息|添加说明|add (?:a )?(?:message|caption)/i.test([m.className,m.ariaLabel,heading?.textContent].join(' '))?m:null;
+ }
+ function mediaSend(e,m){
+   if(!m||m.matches(composer)||m.closest('[class*="ForwardMessage"]')||!m.getClientRects().length)return null;
+   const b=e.target?.closest?.('button,[role=button],input[type=submit]');
+   if(!b||!/^(?:send|发送|傳送|送信|enviar)$/i.test((b.ariaLabel||b.textContent||b.value||'').trim()))return null;
    if(![...m.querySelectorAll('video,img,canvas')].some(n=>n.clientWidth>=60&&n.clientHeight>=48))return null;
    const editors=[...m.querySelectorAll('[contenteditable]:not([contenteditable=false]),textarea,[role=textbox],input[type=text],input:not([type])')].filter(n=>!owned(n)&&n.getClientRects().length);
    return ready()&&e.isTrusted&&!!gate.thread()&&!e.isComposing&&e.keyCode!==229&&!e.repeat&&
      !globalThis.__sdPending?.()&&editors.length>0&&!editors.some(n=>han.test(n.value??n.textContent??''));
  }
- function auxiliary(e){
+ function auxiliary(e,surface=sendSurface(e.target)){
    const n=e.target;
    if(!n?.closest||n.closest(field)||n.closest('[class*="AttachmentCaption"],[class*="ForwardMessage"]'))return false;
+   if(!surface&&n.closest(contacts))return true;
    const b=n.closest('button,[role=button],input[type=submit]');
    const label=b&&[b.title,b.ariaLabel,b.className,b.dataset.testid,b.textContent].join(' ');
-   if(b&&(/send|发送|傳送|送信|enviar/i.test(label)||b.closest('.CompositionArea__button-edit')))return false;
+   if(surface&&b&&(/send|发送|傳送|送信|enviar/i.test(label)||b.closest('.CompositionArea__button-edit')))return false;
    if(n.closest('[role=search],input[type=search],[class*="GifSearch"],[class*="GIFSearch"],[class*="EmojiPicker__search"]'))return true;
    if(n.closest('input,textarea,[role=searchbox]')&&/搜索|search|查找/i.test([n.placeholder,n.ariaLabel].join(' ')))return true;
    if(b){
      const described=(b.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.textContent).join(' ');
      const name=label+' '+described;
-     if(/send|发送|傳送|送信|enviar/i.test(name))return false;
+     if(surface&&/send|发送|傳送|送信|enviar/i.test(name))return false;
      if(/emoji|表情|gif.?picker|sticker.?button/i.test(name)||b.matches('.FunButton')||
         b.querySelector('.FunButton__Icon--EmojiPicker,.FunButton__Icon--StickerPicker'))return true;
    }
@@ -227,18 +257,20 @@
    if(closed||owned(e.target))return;
    const key=e.type.startsWith('key');
    if(key&&e.key!=='Enter'&&e.code!=='NumpadEnter'&&e.key!==' ')return;
+   const surface=sendSurface(e.target);
+   if(!surface&&e.target.closest?.(contacts)){approved.add(e);return;}
    const button=e.target.closest?.('button,[role="button"],input[type=submit]');
    if(!key&&!button&&e.type!=='submit')return;
-   const media=mediaSend(e);
+   const media=mediaSend(e,surface);
    if(media!==null){if(media)approved.add(e);else block(e);return;}
-   if(auxiliary(e))return;
+   if(auxiliary(e,surface))return;
    // 表情 / 贴纸 / GIF 面板、消息上的点赞（回应）按钮：点表情只是往输入框里插入或给消息加回应，不会发出输入框里的文字，输入框有中文也要放行
    if(e.target.closest?.('.FunPopover,[data-fun-overlay],.FunPanel,.module-emoji-picker,.module-sticker-picker,.module-ReactionPickerPicker,.module-message__buttons'))return;
    if(key&&e.key===' '&&!button)return;
    const editors=[...document.querySelectorAll('[contenteditable]:not([contenteditable=false]),textarea,[role=textbox],.CompositionArea input[type=text]')].filter(n=>!owned(n)&&n.getClientRects().length&&!n.closest('[role=search]'));
    const input=editors.find(n=>n.matches(field));
-   const inComposer=e.target.closest?.('.CompositionArea,[data-testid="CompositionInput"],[contenteditable="true"],[contenteditable="plaintext-only"]');
-   const sendButton=button&&(/send|发送|傳送|送信|enviar/i.test([button.title,button.ariaLabel,button.className,button.textContent].join(' '))||button.closest('.CompositionArea__button-edit'));
+   const inComposer=e.target.closest?.(composer+',[contenteditable="true"],[contenteditable="plaintext-only"]');
+   const sendButton=button&&surface&&(/send|发送|傳送|送信|enviar/i.test([button.title,button.ariaLabel,button.className,button.textContent].join(' '))||button.closest('.CompositionArea__button-edit'));
    // 只管会把输入框文字发出去的操作：在输入框里按 Enter、点发送类按钮、提交表单。
    // 弹窗里的其他按钮（关闭、删除确认、转发选人、设置…）和别处按 Enter 都不拦（以前输入框有中文时会被一起拦）
    if(key&&!inComposer&&!sendButton)return;

@@ -41,6 +41,8 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
  try{
+ await require('./signal-contact-click.cjs')(b);
+ await require('./signal-escape.cjs')(b);
  const manual=await b.newPage();
  await manual.setContent('<div id="ct-ui"><div id="bt-rail"></div></div><div data-id="A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div class="ql-editor" contenteditable="true">中文</div><button>Send</button></div>');
  await manual.addScriptTag({path:path.resolve('tools/assets/signal-desktop-guard.js')});

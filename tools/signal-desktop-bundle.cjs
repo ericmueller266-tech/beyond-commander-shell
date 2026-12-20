@@ -123,6 +123,7 @@ module.exports=(dir,bundle)=>{
  `);
  swap('function boot() {',`function boot() {
    globalThis.__sdManual=()=>cfg.lang!=='zh-CN'&&hanConfirm&&cfg.sendMode!=='shortcut'&&!composing&&!outgoing&&!writing&&!needsReview();
+   globalThis.__sdSending=()=>!!outgoing;
    globalThis.__sdPending=()=>!!(outgoing||writing||composing);
    globalThis.__sdDraft=el=>{if(cfg.draft!=='off'&&cfg.sendMode!=='shortcut'&&sync(el)===el)void translateDraft(el,false);};`);
  swap("document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);","document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);globalThis.__sdBoot=true;");

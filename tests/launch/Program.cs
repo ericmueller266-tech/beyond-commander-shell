@@ -242,6 +242,30 @@ internal static partial class Core
             if(W.GetWindow(host.Handle,GW_CHILD)!=tab.hwnd)throw new Exception("Signal obscured after restore");
         }
         Console.WriteLine("PASS Signal taskbar restore with covering sibling x10");
+        var region=W.CreateRectRgn(0,0,0,0);
+        try{
+            tab.wantShown=true;
+            for(int i=0;i<10;i++){
+                int width=client.Width,height=client.Height;
+                if(!topClip(tab,width,height,0))throw new Exception("Signal initial clip");
+                tab.settled=true;
+                HideGestureSurface(tab);
+                host.Left+=5;
+                win32.raise(background.Handle);
+                RestoreSignalSurface(tab,host.Handle);
+                if(!tab.gestureHidden||tab.wantShown!=true||!W.IsWindowVisible(tab.hwnd)||
+                   W.GetWindowRgn(tab.hwnd,region)!=1||W.GetWindow(host.Handle,GW_CHILD)!=background.Handle)
+                    throw new Exception("Signal drag should mask without hiding or raising");
+                EndGestureSurface(tab);
+                if(tab.gestureHidden||tab.settled||tab.clipKey!=""||client.Width!=width||client.Height!=height)
+                    throw new Exception("Signal move retained stale placement");
+                if(!topClip(tab,width,height,0)||W.GetWindowRgn(tab.hwnd,region)<=1)
+                    throw new Exception("Signal still masked after equal-size move");
+                RestoreSignalSurface(tab,host.Handle);
+                if(W.GetWindow(host.Handle,GW_CHILD)!=tab.hwnd)throw new Exception("Signal behind wallpaper after drag");
+            }
+        }finally{W.DeleteObject(region);}
+        Console.WriteLine("PASS Signal drag mask, same-size reclip and sibling restore x10");
     }
     static void CheckTranscriptZip()
     {
