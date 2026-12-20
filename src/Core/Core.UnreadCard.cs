@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace BeyondShell;
 
 internal static partial class Core
@@ -22,6 +24,48 @@ internal static partial class Core
 
         public string Detail => string.IsNullOrEmpty(Sender) ? Snippet :
             string.IsNullOrEmpty(Snippet) ? $"{Sender} 发来新消息 · 点击切换" : $"{Sender}：{Snippet}";
+    }
+
+    static bool ValidSignalPreviewPort(int port) => port is > 1024 and <= 65535 and not 7790;
+
+    static UnreadPreview SignalPreviewFromList(JsonElement root, CancellationToken token = default)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("conversations", out var rows) ||
+            rows.ValueKind != JsonValueKind.Array) return default;
+
+        static long Number(JsonElement row, string key) =>
+            row.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number &&
+            value.TryGetInt64(out var number) ? number : 0;
+        static bool Flag(JsonElement row, string key) =>
+            row.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True;
+        static string Text(JsonElement row, params string[] keys)
+        {
+            foreach (var key in keys)
+                if (row.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.String &&
+                    !string.IsNullOrWhiteSpace(field.GetString())) return field.GetString();
+            return "";
+        }
+
+        JsonElement latest = default;
+        long newest = -1;
+        foreach (var row in rows.EnumerateArray()) {
+            token.ThrowIfCancellationRequested();
+            if (row.ValueKind != JsonValueKind.Object || Number(row, "unreadCount") <= 0 ||
+                Flag(row, "isArchived") || Flag(row, "archived") || Flag(row, "isBlocked") || Flag(row, "blocked")) continue;
+            long at = Number(row, "timestamp");
+            if (at <= 0) at = Number(row, "activeAt");
+            if (at <= newest) continue; // Preserve list order on ties, including missing timestamps.
+            newest = at;
+            latest = row;
+        }
+        if (latest.ValueKind == JsonValueKind.Undefined) return default;
+        // A bridge note may be a long private memo. Only short, single-line aliases belong in a card.
+        string sender = Text(latest, "nickname", "remark", "note").Trim();
+        if (sender.Length is 0 or > 24 || sender.Contains('\n') || sender.Contains('\r'))
+            sender = Text(latest, "displayName", "title", "name", "profileName", "phone", "e164", "username");
+        string snippet = Flag(latest, "lastMessageDeleted") ? "" :
+            Text(latest, "lastMessageText", "lastMessage", "snippet", "preview");
+        return new UnreadPreview(sender, snippet);
     }
 
     static int UniqueUnread(IEnumerable<Tab> visible)
@@ -83,6 +127,28 @@ internal static partial class Core
 
         static bool ShowsSignal(Tab t, int port) => port > 1024 && t != null &&
             (t.type == SdType ? t.signalWebPort == port : t.signalCounts.ContainsKey(port));
+        static async Task<UnreadPreview> ReadSignalPreview(Tab tab, int port, long revision)
+        {
+            bool Current() => !quitting && appLock?.Locked != true && config != null &&
+                tabs.Contains(tab) && tab.unreadRevision == revision && tab.unread > 0 &&
+                (tab.type == SdType ? tab.signalWebPort == port : tab.signalCounts.GetValueOrDefault(port) > 0) &&
+                !config.mutedBrowsers.Contains(tab.key) &&
+                (away() || (tab != activeTab() && !ShowsSignal(activeTab(), port)));
+            if (!ValidSignalPreviewPort(port) || !Current()) return default;
+            using var timeout = new CancellationTokenSource(1200);
+            try {
+                var bytes = await httpLocal.GetByteArrayAsync($"http://127.0.0.1:{port}/api/conversations", timeout.Token);
+                var preview = await Task.Run(() => {
+                    using var json = JsonDocument.Parse(bytes);
+                    return SignalPreviewFromList(json.RootElement, timeout.Token);
+                }, timeout.Token);
+                return !timeout.IsCancellationRequested && Current() ? preview : default;
+            }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or IOException) {
+                return default;
+            }
+        }
+
         public static void Dismiss(Tab selected = null)
         {
             foreach (var card in Open.ToArray())
@@ -119,7 +185,12 @@ internal static partial class Core
             card.elapsed.Reset();
             card.HoverChanged();
             int version = ++card.generation;
-            if (read != null && t.type != SdType) _ = card.LoadPreview(read, version);
+            // Both desktop and web use the confirmed port after mirror deduplication.
+            if (ValidSignalPreviewPort(port)) {
+                long revision = t.unreadRevision;
+                read = () => ReadSignalPreview(t, port, revision);
+            }
+            if (read != null) _ = card.LoadPreview(read, version);
         }
 
         async Task LoadPreview(Func<Task<UnreadPreview>> read, int version)

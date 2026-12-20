@@ -7,11 +7,33 @@ internal static partial class Core
     sealed class Tab
     {
         public int id, unread, signalWebPort;
+        public long unreadRevision;
         public string key, name, type;
         public bool unreadInitialized;
         public (int count, Dictionary<int,int> signals, long at)? pendingDecrease;
         public Dictionary<int,int> signalCounts = new();
     }
+    sealed class BridgeHandler : HttpMessageHandler
+    {
+        public int Calls;
+        public bool Cancelled;
+        public string Response;
+        public TaskCompletionSource<bool> Gate;
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Calls++;
+            if (request.Method != HttpMethod.Get || request.RequestUri.AbsoluteUri != "http://127.0.0.1:8123/api/conversations")
+                throw new InvalidOperationException("unexpected Signal request");
+            if (Response == null) throw new HttpRequestException("offline");
+            if (Gate != null) {
+                try { await Gate.Task.WaitAsync(token); }
+                catch (OperationCanceledException) { Cancelled = true; throw; }
+            }
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(Response) };
+        }
+    }
+    static readonly BridgeHandler bridge = new();
+    static readonly HttpClient httpLocal = new(bridge);
     static readonly List<Tab> tabs = new();
     static readonly HashSet<string> muted = new();
     static readonly TestConfig config = new();
@@ -182,28 +204,90 @@ internal static partial class Core
         ConfirmUnread(a, 14, new(), Read);
         Check(cards.Count == 0, "lock hides and suppresses");
         appLock.Locked = false;
+        const string conversations = """
+            {"conversations":[
+              {"title":"置顶","unreadCount":3,"timestamp":100,"lastMessageText":"旧消息"},
+              {"title":"已读","unreadCount":0,"timestamp":999},
+              {"title":"归档","unreadCount":2,"timestamp":999,"isArchived":true},
+              {"title":"屏蔽","unreadCount":1,"timestamp":999,"isBlocked":true},
+              {"title":"李先生","unreadCount":1,"timestamp":300,"lastMessageText":"今晚见"},
+              {"title":"上一个","unreadCount":1,"activeAt":200,"lastMessageText":"下午好"}
+            ]}
+            """;
+        UnreadPreview Parse(string rows) {
+            using var doc=System.Text.Json.JsonDocument.Parse("{\"conversations\":["+rows+"]}");
+            return SignalPreviewFromList(doc.RootElement);
+        }
+        Check(Parse("""{"unreadCount":1,"note":"小周","title":"周","preview":"好"},{"unreadCount":1,"name":"后者"}""").Detail=="小周：好",
+            "missing timestamps preserve list order and alias");
+        Check(Parse("""{"unreadCount":1,"phone":"100","snippet":"旧"},{"unreadCount":1,"activeAt":20,"profileName":"小吴","lastMessage":"收到"}""").Detail=="小吴：收到",
+            "activeAt and alternative fields");
+        Check(Parse("""{"unreadCount":1,"title":"陈","lastMessageDeleted":true,"lastMessageText":"撤回"}""").Snippet=="",
+            "deleted content not displayed");
+        Check(Parse("")==default && !ValidSignalPreviewPort(1024) && !ValidSignalPreviewPort(7790) &&
+            ValidSignalPreviewPort(65535) && !ValidSignalPreviewPort(65536),"empty list and port boundaries");
         var desktop = Add("Signal");
         desktop.type = SdType;
         desktop.signalWebPort = 8123;
         var web = Add("web");
         ConfirmUnread(desktop, 0, new());
         ConfirmUnread(web, 0, new() { [8123] = 0 });
-        ConfirmUnread(web, 1, new() { [8123] = 1 });
-        Check(cards.Count == 1, "first increase after zero baseline");
+        bridge.Response = conversations;
+        void WaitForPreview() {
+            long end = Environment.TickCount64 + 1100;
+            while (!cards.Single().AccessibleName.EndsWith("李先生：今晚见") && Environment.TickCount64 < end) Pump(10);
+        }
+        ConfirmUnread(web, 1, new() { [8123] = 1 }, Read);
+        WaitForPreview();
+        Check(cards.Single().AccessibleName.EndsWith("李先生：今晚见") && bridge.Calls==1 && reads==1, "web uses bridge instead of DOM");
         cards.Single().Dispose();
         ConfirmUnread(desktop, 1, new());
-        Check(cards.Count == 0, "mirror after dismissal");
-        ConfirmUnread(desktop, 2, new(), Read);
-        Check(reads == 1 && cards.Single().AccessibleName.EndsWith("有 1 条新消息（共 2 条未读）· 点击切换"), "native fallback and suppressed reads");
+        Check(cards.Count == 0 && bridge.Calls==1, "mirror after dismissal");
+        ConfirmUnread(desktop, 2, new());
         ConfirmUnread(web, 2, new() { [8123] = 2 }, Read);
-        Check(reads == 1 && cards.Count == 1, "mirror does not fetch");
+        WaitForPreview();
+        Check(cards.Single().AccessibleName.EndsWith("，Signal，李先生：今晚见") && bridge.Calls==2 && reads==1,
+            "desktop newest unread and mirror single fetch");
+        cards.Single().Dispose();
+        bridge.Response = null;
+        ConfirmUnread(desktop, 3, new());
+        Check(bridge.Calls==3 && cards.Single().AccessibleName.EndsWith("有 1 条新消息（共 3 条未读）· 点击切换"),"offline fallback");
+        bridge.Response = "malformed";
+        ConfirmUnread(desktop, 4, new());
+        Pump(100);
+        Check(cards.Single().AccessibleName.Contains("共 4 条未读）· 点击切换"),"invalid data fallback");
+        bridge.Response = conversations;
+        bridge.Gate = new();
+        ConfirmUnread(desktop, 5, new());
+        desktop.unreadRevision++;
+        bridge.Gate.SetResult(true);
+        Pump(150);
+        Check(cards.Single().AccessibleName.Contains("共 5 条未读）· 点击切换"), "stale revision rejected");
+        bridge.Gate = new();
+        ConfirmUnread(desktop, 6, new());
+        Check(!bridge.Cancelled && cards.Single().Visible, "card visible while bridge is pending");
+        Pump(1500);
+        Check(bridge.Cancelled && cards.Single().AccessibleName.Contains("共 6 条未读）· 点击切换") && desktop.unread==6,
+            "timeout cancels request without losing count");
+        bridge.Gate = new();
+        ConfirmUnread(desktop, 7, new());
+        desktop.signalWebPort = 8124;
+        bridge.Gate.SetResult(true);
+        Pump(150);
+        Check(cards.Single().AccessibleName.EndsWith("共 7 条未读）· 点击切换"), "port change rejects old bridge result");
+        bridge.Gate = null;
+        desktop.signalWebPort = 8123;
         ConfirmUnread(web, 1, new() { [8123] = 1 });
         ConfirmUnread(desktop, 0, new());
         Check(cards.Count == 0, "zero unread");
         current = desktop;
         hidden = false;
+        int beforeVisible = bridge.Calls;
+        ConfirmUnread(web, 2, new() { [8123] = 2 });
+        Check(cards.Count == 0 && bridge.Calls == beforeVisible, "visible desktop suppresses mirror fetch");
+        ConfirmUnread(web, 1, new() { [8123] = 1 });
         ConfirmUnread(web, 2, new() { [8123] = 1 });
-        Check(cards.Count == 1, "unrelated browser message while desktop visible");
+        Check(cards.Count == 1 && bridge.Calls == beforeVisible, "unrelated browser message while desktop visible");
         void Pump(int ms) {
             long end = Environment.TickCount64 + ms;
             while (Environment.TickCount64 < end) {
