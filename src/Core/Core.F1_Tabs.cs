@@ -216,7 +216,8 @@ internal static partial class Core
         if (!on && (t.lifted || t.mode == "dock"))
         {
             handoffForegroundToHost(t.hwnd);
-            W.ShowWindow(t.hwnd, W.SW.HIDE);
+            if (W.IsHungAppWindow(t.hwnd)) W.ShowWindowAsync(t.hwnd, W.SW.HIDE);
+            else W.ShowWindow(t.hwnd, W.SW.HIDE);
         }
         else if (t.mode == "dock") W.ShowWindow(t.hwnd, W.SW.SHOWNA);
         else win32.show(t.hwnd, on);
