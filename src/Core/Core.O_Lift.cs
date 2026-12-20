@@ -247,6 +247,55 @@ internal static partial class Core
         catch (Exception e) { log("host state", kind, e.Message); }
     }
 
+    static void ScheduleSignalRestore(Tab t, bool afterDrag=false)
+    {
+        var activation=selectionEpoch;var hwnd=t.hwnd;var restore=++signalRestoreEpoch;
+        bool placed=false;
+        foreach(int delay in new[]{80,380,1100,2400})setTimeout(()=>{
+            if(restore!=signalRestoreEpoch||activation!=selectionEpoch||hwnd!=t.hwnd)return;
+            if(quitting || activeTab()!=t || away() || overlay || appLock?.Locked==true ||
+               sdChanging.Contains(t.key) || !t.OwnsWindow || !sdLinks.ContainsKey(t.key) ||
+               themeSyncBusy || awaitingHostRect || hostGesture || t.liftBusy || t.gestureHidden ||
+               t.parked || t.deferred || t.signalRecovering)return;
+            bool missing=!W.IsWindowVisible(hwnd)||W.IsIconic(hwnd);
+            if(afterDrag && delay>=1100 && missing){
+                Js.Fire(SdRecoverTray(t));
+                return;
+            }
+            if(!placed || t.pendingReveal || missing || string.IsNullOrEmpty(t.clipKey)){
+                t.clipKey="";t.settled=false;
+                if(!afterDrag || missing)t.wantShown=false;
+                if(W.IsIconic(hwnd))W.ShowWindowAsync(hwnd,(int)W.SW.SHOWNOACTIVATE);
+                layout();
+                placed=true;
+            }
+            if(!t.pendingReveal&&t.wantShown==true)RestoreSignalSurface(t,hostHwnd);
+        },delay);
+    }
+
+    static void HideGestureSurface(Tab t)
+    {
+        t.gestureHidden=true;
+        if(t.type==SdType){
+            // Keep Electron visible to the compositor. Discard queued pre-drag placement.
+            signalRestoreEpoch++;
+            placementQueue?.Remove(t.hwnd);
+            SdMask(t);
+        }else{
+            W.ShowWindow(t.hwnd,W.SW.HIDE);
+        }
+    }
+
+    static void EndGestureSurface(Tab t)
+    {
+        if(t.gestureHidden && t.type==SdType){
+            t.clipKey="";
+            t.settled=false;
+        }
+        t.gestureHidden=false;
+        t.gestureRefocus=false;
+    }
+
     // 状态变完了（OnWindowStateChanged 调）：把键盘还给网页；从最小化回来时把正在看的浏览器从省电 / 冻结里叫醒
     static void afterHostStateChanged(FormWindowState prev, FormWindowState now)
     {
@@ -255,23 +304,7 @@ internal static partial class Core
         if (prev == FormWindowState.Minimized && t != null)
         {
             // A minimize clears the placement queue, including any unfinished reveal.
-            if(t.type==SdType){
-                var activation=selectionEpoch;var hwnd=t.hwnd;var restore=++signalRestoreEpoch;
-                bool placed=false;
-                foreach(int delay in new[]{80,380,1100,2400})setTimeout(()=>{
-                    if(restore!=signalRestoreEpoch||activation!=selectionEpoch||hwnd!=t.hwnd)return;
-                    if(quitting || activeTab()!=t || away() || overlay || appLock?.Locked==true ||
-                       sdChanging.Contains(t.key) || !t.OwnsWindow || !sdLinks.ContainsKey(t.key) ||
-                       themeSyncBusy || awaitingHostRect || hostGesture || t.liftBusy || t.gestureHidden)return;
-                    if(!placed || t.pendingReveal || !W.IsWindowVisible(t.hwnd) || W.IsIconic(t.hwnd)){
-                        t.clipKey="";t.settled=false;t.wantShown=false;
-                        if(W.IsIconic(t.hwnd))W.ShowWindowAsync(t.hwnd,(int)W.SW.SHOWNOACTIVATE);
-                        layout();
-                        placed=true;
-                    }
-                    if(!t.pendingReveal&&t.wantShown==true)RestoreSignalSurface(t,hostHwnd);
-                },delay);
-            }
+            if(t.type==SdType)ScheduleSignalRestore(t);
             try { bgSaver?.wake(t); } catch { }
             if (t.frozen) Js.Fire(Js.Catch(setFrozen(t, false)));
         }
@@ -299,8 +332,7 @@ internal static partial class Core
                 if (lowerNow(t, "gesture") && url != null && t.OwnsWindow)
                 {
                     Js.Fire(showCover(url));
-                    W.ShowWindow(t.hwnd, W.SW.HIDE);
-                    t.gestureHidden = true;
+                    HideGestureSurface(t);
                 }
             }
         }
@@ -318,11 +350,16 @@ internal static partial class Core
         int generation = gestureGeneration;
         bool hidden = t?.gestureHidden == true;
         bool refocus = t?.gestureRefocus == true;
-        if (t != null) { t.gestureHidden = false; t.gestureRefocus = false; }
+        if (t != null) {
+            EndGestureSurface(t);
+            if(hidden && t.type==SdType && activeTab()==t && t.OwnsWindow)
+                ScheduleSignalRestore(t, afterDrag:true);
+        }
         setTimeout(() =>
         {
             if (generation != gestureGeneration || quitting) return;
-            if (hidden && activeTab() == t && t.OwnsWindow && !overlay && !away())
+            if (hidden && activeTab() == t && t.OwnsWindow && !overlay && !away() &&
+                (t.type!=SdType || (!sdChanging.Contains(t.key) && !themeSyncBusy && !awaitingHostRect && appLock?.Locked!=true)))
             {
                 try { var r = physicalRect(); if (r != null) placeTab(t, r, true); else scheduleLayout(); }
                 catch { scheduleLayout(); }
