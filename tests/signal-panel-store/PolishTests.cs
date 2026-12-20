@@ -140,6 +140,15 @@ static partial class BridgeDiffTests
             var input = new JsonObject { ["cache"]=meta, ["provider"]="google", ["text"]="secret-text", ["to"]="zh-CN" };
             TranslationVault.Entry? Entry() => vault.Identify(input,"zh-CN","secret-text");
             var id = Entry().Value;
+            var periodic = new TranslationVault(trim);
+            var oldest = Path.Combine(trim, "old.bin");
+            using (var oversized = File.Create(oldest)) oversized.SetLength(64L * 1024 * 1024);
+            File.SetLastWriteTimeUtc(oldest, DateTime.UtcNow.AddHours(-1));
+            for (int i = 0; i < 127; i++) periodic.Write(id, "cached");
+            Check(File.Exists(oldest), "vault skips scans before write 128");
+            periodic.Write(id, "updated");
+            Check(!File.Exists(oldest) && periodic.Read(id) == "updated", "vault trims on write 128 after releasing read lock");
+            periodic.Clear();
             var handler = new TranslationMock { Calls=new(), Responses=new JsonArray(
                 new JsonObject { ["status"]=200, ["raw"]="[[[\"私密译文\"]]]" },
                 new JsonObject { ["status"]=200, ["raw"]="[[[\"更新译文\"]]]" }) };

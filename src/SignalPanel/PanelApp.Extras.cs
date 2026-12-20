@@ -35,7 +35,7 @@ internal sealed partial class PanelApp
     {
         if (!PsBool(value) || !IsStr(value["profileId"], out string profile) || !IsStr(value["partitionId"], out string partition) || !IsStr(value["identityId"], out string identity) ||
             profile.Length < 1 || profile.Length > 256 || partition.Length > 256 || identity.Length > 256)
-            throw new PanelStoreException("这个窗口的信息不完整，请从指挥舱工作台重新打开 Signal。");
+            throw new PanelStoreException("这个窗口的信息不完整，请从指挥舱工作台重新打开 Signal。", userFacing: true);
         string scope = "bt49:" + BTPart(profile) + ":" + BTPart(partition);
         if (S(value["scope"]) != scope) throw new PanelStoreException("窗口标识对不上，账号没有改动。", userFacing: true);
         string label = S(value["label"]);

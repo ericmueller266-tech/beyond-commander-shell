@@ -11,7 +11,7 @@ internal sealed class TranslationVault(string root)
     sealed record Stored(string Hash, string Text);
     readonly ReaderWriterLockSlim lifetime = new();
     readonly object[] stripes = Enumerable.Range(0, 32).Select(_ => new object()).ToArray();
-    int generation;
+    int generation, writes;
 
     static string Digest(params string[] parts) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(parts)));
@@ -34,7 +34,12 @@ internal sealed class TranslationVault(string root)
     internal string Read(Entry entry) => Access(entry, null);
     internal void Write(Entry entry, string text)
     {
-        if (!string.IsNullOrWhiteSpace(text) && text.Length <= 64000) Access(entry, text);
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 64000 || Access(entry, text) == null) return;
+        if (Interlocked.Increment(ref writes) % 128 != 0) return;
+        lifetime.EnterWriteLock();
+        try { if (entry.Generation == generation) Trim(root); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        finally { lifetime.ExitWriteLock(); }
     }
 
     internal static void Trim(string directory, int maxFiles = 4096, long maxBytes = 64L * 1024 * 1024)
@@ -54,7 +59,7 @@ internal sealed class TranslationVault(string root)
 
     string Access(Entry entry, string value)
     {
-        if (value == null) lifetime.EnterReadLock(); else lifetime.EnterWriteLock();
+        lifetime.EnterReadLock();
         try
         {
             if (entry.Generation != generation) return null;
@@ -65,8 +70,7 @@ internal sealed class TranslationVault(string root)
                 {
                     var record = new Stored(entry.Hash, value);
                     DurableFile.Write(path, SecureFile.Protect(JsonSerializer.Serialize(record)));
-                    Trim(root);
-                    return null;
+                    return value;
                 }
                 if (!File.Exists(path) || new FileInfo(path).Length > 1024 * 1024) return null;
                 var bytes = File.ReadAllBytes(path);
@@ -78,7 +82,7 @@ internal sealed class TranslationVault(string root)
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
             or SecureFile.UnreadableException or CryptographicException) { return null; }
-        finally { if (value == null) lifetime.ExitReadLock(); else lifetime.ExitWriteLock(); }
+        finally { lifetime.ExitReadLock(); }
     }
 
     internal void Clear()

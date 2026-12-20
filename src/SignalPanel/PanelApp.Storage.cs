@@ -34,7 +34,7 @@ internal sealed partial class PanelApp
         if (string.IsNullOrEmpty(target) || !Regex.IsMatch(target, @"^[A-Za-z]:\\", RegexOptions.IgnoreCase) || Regex.IsMatch(target, "[\"\r\n]"))
             throw new PanelStoreException(@"请输入本机完整目录，例如 D:\SignalStorage", userFacing: true);
         target = Path.GetFullPath(target.Trim());
-        if (Queue.Busy || Queue.Pending.Count > 0) throw new PanelStoreException("有账户正在启动，请先点击停止全部，再进行迁移");
+        if (Queue.Busy || Queue.Pending.Count > 0) throw new PanelStoreException("有账户正在启动，请先点击停止全部，再进行迁移", userFacing: true);
         CloseAudio();
         foreach (var a in Store.GetAccounts()) Runner.StopOne(S(a?["name"]));
         string transcription = Path.Combine(Store.Root, "transcription-data");

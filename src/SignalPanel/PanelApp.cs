@@ -392,7 +392,7 @@ internal sealed partial class PanelApp
         {
             string name = m.Groups[1].Value;
             bool firewall = m.Groups[2].Success && m.Groups[2].Value != "";
-            var account = Store.GetAccounts().OfType<JsonObject>().FirstOrDefault(a => S(a["name"]) == name) ?? throw new PanelStoreException("账号不存在");
+            var account = Store.GetAccounts().OfType<JsonObject>().FirstOrDefault(a => S(a["name"]) == name) ?? throw new PanelStoreException("账号不存在", userFacing: true);
             int web = PsInt(account["webPort"]);
             if (Runner.Status.Read(PsInt(account["cdpPort"]), web) != "ready") throw new PanelStoreException("请先启动此账号，再设置局域网共享", userFacing: true);
             var body = PanelSecurity.ReadBody(req);

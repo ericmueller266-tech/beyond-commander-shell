@@ -182,7 +182,7 @@ static class HttpTests
                 Interlocked.Decrement(ref inWrite);
                 return PanelReply.Json(new JsonObject { ["ok"] = true });
             });
-            IPanelRequest R(string method, string path)
+            FakeRequest R(string method, string path)
             {
                 var r = new FakeRequest { Method = method, Path = path, RawUrl = path };
                 r.Headers["Authorization"] = "Bearer " + Token;
@@ -196,15 +196,33 @@ static class HttpTests
             var pendingRead = conc.Handle(R("GET", "/api/pending"));
             var release = new TaskCompletionSource();
             conc.Map("POST", "/api/storage", async (_, _) => { entered.SetResult(); await release.Task; return PanelReply.Json(new JsonObject()); });
-            conc.MapSpecial("/api/bt-data-locations", (_, _, _) => null, (_, _) => throw new Exception("access during migration"));
+            conc.MapSpecial("/api/bt-data-locations", PanelSecurity.GateDataLocations, (_, _) => throw new Exception("access during migration"));
             var move = conc.Handle(R("POST", "/api/storage"));
-            Check(conc.Handle(R("GET", "/api/bt-data-locations")).Result.Status == 423, "migration blocks special reads");
+            var locations = R("GET", "/api/bt-data-locations");
+            locations.Headers["Origin"] = Ext;
+            var blockedLocations = conc.Handle(locations).Result;
+            Check(blockedLocations.Status == 423 && blockedLocations.Headers.GetValueOrDefault("Access-Control-Allow-Origin") == Ext,
+                "migration blocks special reads and preserves allowed CORS");
             Check(conc.Handle(R("GET", "/api/fast-read")).Result.Status == 423, "migration blocks store reads");
+            var settings = R("GET", "/api/state");
+            settings.Headers["Origin"] = "https://beyond.ui";
+            settings.Headers["Sec-Fetch-Site"] = "cross-site";
+            var locked = conc.Handle(settings).Result;
+            Check(locked.Status == 423 && locked.Headers.GetValueOrDefault("Cache-Control") == "no-store" &&
+                locked.Headers.GetValueOrDefault("Access-Control-Allow-Origin") == "https://beyond.ui", "migration: settings can read no-store 423");
+            settings.Headers["Host"] = "evil.example:0";
+            var denied = conc.Handle(settings).Result;
+            Check(denied.Status == 403 && !denied.Headers.ContainsKey("Access-Control-Allow-Origin"), "migration: reject foreign Host before 423");
+            settings.Headers["Host"] = conc.Host;
+            settings.Headers["Origin"] = "https://evil.example";
+            Check(!conc.Handle(settings).Result.Headers.ContainsKey("Access-Control-Allow-Origin"), "migration: no CORS for unrelated sites");
             Check(!entered.Task.IsCompleted && !pendingRead.IsCompleted, "migration waits for readers");
             readDone.SetResult();
             Check(pendingRead.Result.Status == 200 && entered.Task.Wait(2000), "migration resumes after drain");
             release.SetResult();
             Check(move.Result.Status == 200, "migration finishes");
+            settings.Headers["Origin"] = "https://beyond.ui";
+            Check(conc.Handle(settings).Result.Status == 403, "settings cannot fetch cross-origin state after migration");
             var queue = new BeyondShell.SignalBridge.TranslationQueue(() => 1000L);
             using var limit = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
             limit.Headers.TryAddWithoutValidation("Retry-After", "60");
