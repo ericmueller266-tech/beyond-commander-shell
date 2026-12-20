@@ -354,6 +354,9 @@ jobs:
           Get-Content dialogcover-out/dialogcover-result.txt
           if ($p.ExitCode -ne 0) { throw "dialog cover test failed ($($p.ExitCode))" }
 
+      - name: Test unread notifications and countdown
+        run: dotnet run --project tests/unread-card/UnreadCardTest.csproj -c Release
+
       - name: Test owned pet window, persistence and docked workspaces
         run: dotnet run --project tests/pet/PetWindowTest.csproj -c Release
 

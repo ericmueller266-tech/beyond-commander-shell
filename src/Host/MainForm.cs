@@ -41,7 +41,7 @@ internal sealed class MainForm : Form
 
     internal string DisplayName { get; private set; } = "出海指挥舱";
     int titleUnread;
-    internal void SetDisplayName(string name) { DisplayName = name; SetTitleUnread(titleUnread); }
+    internal void SetDisplayName(string name) { DisplayName = name; SetTitleUnread(titleUnread); Core.RefreshNotificationCards(); }
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern int RegisterWindowMessage(string name);
     static readonly int TaskbarCreated = RegisterWindowMessage("TaskbarCreated");

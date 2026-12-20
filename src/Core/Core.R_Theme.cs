@@ -633,7 +633,7 @@ internal static partial class Core
         apply: async (mode, options) =>
         {
             options.check();
-            config.theme = mode; saveConfig();
+            config.theme = mode; RefreshNotificationCards(); saveConfig();
             mainWin.BackColor = mode == "dark" ? Color.FromArgb(2, 5, 13) : Color.FromArgb(232, 238, 247);
             try { mainWin.Web.DefaultBackgroundColor = mainWin.BackColor; } catch { }
             var r = await applyThemeEverywhere(options);

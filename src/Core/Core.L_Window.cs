@@ -217,6 +217,9 @@ internal static partial class Core
     {
         if (exitFinished) return;
         exitFinished = true;
+        cardWallpaper?.Dispose();
+        cardWallpaper = null;
+        UnreadCard.Dismiss();
         markClosing();
         stopBrowserDragGuard();
         // R67 C#：正常退出时窗口都已经关掉了。还有没关掉的（45 秒没关完就直接退的那种）：不再收回指挥舱里跟着一起被销毁，
@@ -269,6 +272,7 @@ internal static partial class Core
     {
         if (BackupProtected && !restoring) return;
         if (quitting) return; StartupReady(); markClosing(); quitting = true;
+        UnreadCard.Dismiss();
         PatchStore.FlushAll();   // R80：补丁数据马上写盘
         rememberWindow();
         workspaceTray.Dispose();

@@ -37,7 +37,7 @@ internal static partial class Core
         {
             overlay = on || modalOverlay;
             desktopPet?.SuspendPet(on);
-            if (on) finishMenu(null);
+            if (on) { UnreadCard.Dismiss(); ReplyCard.HideForLock(); finishMenu(null); }
             layout(); push();
             // 浏览器藏起来以后，按键要有地方去：交给指挥舱界面（只在指挥舱本来就在前台时）
             if (on) { try { if (mainWin != null && !mainWin.IsDestroyed && mainWin.IsFocused) mainWin.FocusWeb(); } catch { } }

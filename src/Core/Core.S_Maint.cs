@@ -613,7 +613,7 @@ internal static partial class Core
             foreach (var (k, v) in alc) if (J.IsTrue(v) && isWsKey(k)) config.autoLaunch[k] = true;
         var ros = J.Get(c, "restoreOnStart"); if (J.IsTrue(ros) || J.IsFalse(ros)) config.restoreOnStart = J.IsTrue(ros);
         string th = J.Str(J.Get(c, "theme"));
-        if (th is "dark" or "light") { config.theme = th; try { mainWin.BackColor = th == "dark" ? Color.FromArgb(2, 5, 13) : Color.FromArgb(232, 238, 247); } catch { } }
+        if (th is "dark" or "light") { config.theme = th; RefreshNotificationCards(); try { mainWin.BackColor = th == "dark" ? Color.FromArgb(2, 5, 13) : Color.FromArgb(232, 238, 247); } catch { } }
         saveConfig(); syncAdsWorkspaces(); updateUnreadIndicator(Now, true); push();
         toast($"已导入：新加 ADS 环境 {addedAds} 个，备注 {notes} 条。", "ok");
     }
