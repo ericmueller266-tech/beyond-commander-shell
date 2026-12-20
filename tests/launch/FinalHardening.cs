@@ -75,8 +75,49 @@ namespace BeyondShell.SignalBridge
 
     internal sealed partial class BridgeTranslation
     {
+        sealed class RejectionMock(string option,string success) : HttpMessageHandler
+        {
+            public int Calls;
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken ct)
+            {
+                string raw=await req.Content.ReadAsStringAsync(ct);
+                bool reject=raw.Contains(option);
+                if(reject!=(Calls++==0))throw new Exception("unexpected option "+option);
+                return new HttpResponseMessage(reject?HttpStatusCode.BadRequest:HttpStatusCode.OK)
+                    {Content=new StringContent(reject?"unsupported "+option:success)};
+            }
+        }
+
+        static async Task CheckBridgeOptions()
+        {
+            foreach(var (provider,model,option,success) in new[]{
+                ("openai","gpt-6-luna","reasoning_effort","""{"choices":[{"message":{"content":"Hello"}}]}"""),
+                ("anthropic","claude","temperature","""{"content":[{"type":"text","text":"Hello"}]}"""),
+                ("gemini","gemini-2.5-flash","thinkingConfig","""{"candidates":[{"content":{"parts":[{"text":"Hello"}]}}]}"""),
+                ("custom","custom-model","stream","""{"choices":[{"message":{"content":"Hello"}}]}"""),
+                ("deepl","","model_type","""{"translations":[{"text":"Hello"}]}""")
+            }){
+                var handler=new RejectionMock(option,success);
+                using var client=new HttpClient(handler);
+                var bridge=new BridgeTranslation(client);
+                var channel=provider=="custom"?new Channel(new Uri("https://example.org/chat/completions"),"chat","none"):null;
+                for(int i=0;i<2;i++){
+                    var value=provider=="deepl"?await bridge.Translate(provider,"你好","en","test",new(),false,default):
+                        await bridge.Ai(new(),provider,"你好","en","test",new(),false,model,false,new(),default,channel,false);
+                    if(value!="Hello")throw new Exception("translation fallback "+provider);
+                }
+                if(handler.Calls!=3)throw new Exception("rejection cache "+provider);
+            }
+            Console.WriteLine("PASS bridge options and successful retry cache");
+        }
+
         internal static async Task CheckLimits()
         {
+            await CheckBridgeOptions();
+            foreach(string m in new[]{"gpt-6-luna","gpt-7-mini","gpt-10","o3"})
+                if(Family("openai",m)!="reasoning"||Family("openrouter","openai/"+m)!="reasoning"||
+                   Params("openai",m,"reasoning",false).ContainsKey("temperature")||Family("openai",m+"-chat")=="reasoning")
+                    throw new Exception("model family "+m);
             long clock = 0;
             var bridge = new BridgeTranslation { Clock = () => clock };
             async Task<double?> Limit(int seconds)
@@ -176,6 +217,47 @@ namespace BeyondShell
 {
     internal static partial class Core
     {
+        sealed class OptionsMock(string error,int status) : HttpMessageHandler
+        {
+            public List<string> Bodies=new();
+            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
+            {
+                Bodies.Add(await request.Content.ReadAsStringAsync(ct));
+                return new HttpResponseMessage((HttpStatusCode)(Bodies.Count==1?status:200))
+                    {Content=new StringContent(Bodies.Count==1?error:"{}")};
+            }
+        }
+
+        static async Task CheckOptions()
+        {
+            foreach(var (path,body,expected,error) in new[]{
+                ("v1/chat/completions","{\"model\":\"gpt-6-luna\",\"temperature\":0.2,\"messages\":[]}","{\"model\":\"gpt-6-luna\",\"messages\":[]}","unsupported temperature"),
+                ("custom/chat/completions","{\"model\":\"m\",\"max_tokens\":1,\"top_p\":1}","{\"model\":\"m\"}","unknown parameter max_tokens"),
+                ("custom/responses","{\"input\":\"a\",\"store\":false,\"reasoning\":{}}","{\"input\":\"a\"}","unsupported store"),
+                ("v1/messages","{\"max_tokens\":10,\"thinking\":{},\"messages\":[],\"temperature\":1}","{\"max_tokens\":10,\"messages\":[]}","invalid parameter thinking"),
+                ("models/test:generateContent","{\"contents\":[],\"generationConfig\":{\"thinkingConfig\":{},\"topP\":1}}","{\"contents\":[]}","unsupported thinkingConfig"),
+                ("v2/translate","{\"text\":[\"x\"],\"model_type\":\"test\",\"context\":\"x\"}","{\"text\":[\"x\"]}","unsupported model_type"),
+                ("form/v2/translate","text=x&context=test&target_lang=EN","text=x&target_lang=EN","unsupported context")
+            }){
+                var mock=new OptionsMock(error,path.Contains("custom")?422:400);
+                using var client=new HttpClient(mock);
+                for(int i=0;i<2;i++){
+                    var result=await patchFetch(new JsonObject{["method"]="POST",["url"]="https://options.invalid/"+path,["body"]=body},
+                        default,()=>true,client);
+                    if(J.N0(result,"status")!=200)throw new Exception("fallback "+path);
+                }
+                if(!mock.Bodies.SequenceEqual(new[]{body,expected,expected}))throw new Exception("options cache "+path);
+            }
+            foreach(var (code,error) in new[]{(400,"unsupported model"),(422,"messages cannot be empty"),(400,"insufficient balance"),(401,"unsupported"),(403,"temperature"),(456,"context")}){
+                var mock=new OptionsMock(error,code);
+                using var client=new HttpClient(mock);
+                var result=await patchFetch(new JsonObject{["method"]="POST",["url"]="https://negative.invalid/v1/chat/completions",["body"]="{\"temperature\":1}"},default,()=>true,client);
+                if(mock.Bodies.Count!=1||J.N0(result,"status")!=code||System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(J.S(result,"body")))!=error)
+                    throw new Exception("unexpected retry "+error);
+            }
+            Console.WriteLine("PASS translation options, endpoint cache, error passthrough");
+        }
+
         sealed class RateMock : HttpMessageHandler
         {
             public int Calls;
@@ -258,6 +340,7 @@ namespace BeyondShell
                 }
                 await BridgeSpeech.CheckLease(root);
                 await BridgeTranslation.CheckLimits();
+                await CheckOptions();
                 await CheckTranslationQueue();
                 await BridgeLan.CheckLifecycle(root);
                 await CdpClient.CheckWriteTimeout();
