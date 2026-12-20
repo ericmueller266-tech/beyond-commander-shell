@@ -370,7 +370,11 @@ internal static partial class Core
             a.Count == b.Count && a.All(x => b.TryGetValue(x.Key, out var n) && n == x.Value);
         var prior = t.pendingDecrease;
         t.pendingDecrease = null;
-        if (t.unreadInitialized && count == t.unread && Same(t.signalCounts, signals)) return false;
+        if (count == t.unread && Same(t.signalCounts, signals))
+        {
+            t.unreadInitialized = true;
+            return false;
+        }
         if (count < t.unread || (count == t.unread && t.signalCounts.Any(x => signals.GetValueOrDefault(x.Key) < x.Value)))
         {
             if (prior is not {} sample || sample.count != count || !Same(sample.signals, signals) ||

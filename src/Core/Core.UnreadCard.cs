@@ -33,7 +33,7 @@ internal static partial class Core
         t.signalCounts = signals;
         t.unread = count;
         if (delta > 0) delta = Math.Min(delta, UniqueUnread(tabs) - before);
-        UnreadCard.Update(t, delta, port);
+        if (config != null && tabs.Contains(t)) UnreadCard.Update(t, delta, port);
     }
 
     sealed class UnreadCard : NotificationCard
