@@ -160,6 +160,7 @@ static partial class BridgeDiffTests
                 Check((double)expected[i]["status"]==400 && expected[i]["body"]["retryAfter"]==null &&
                     (int)actual["status"]==429 && (string)result.Body["code"]=="translation-rate-limit" &&
                     result.Body["retryAfter"].ToString()=="60","translation: preserve strict retry backoff lost by Node");
+                expected[i]["body"]["error"]="翻译服务返回 429，请检查密钥、模型或额度";
                 actual["status"]=400;
                 result.Body.AsObject().Remove("retryAfter");
                 result.Body.AsObject().Remove("code");
@@ -215,9 +216,9 @@ static partial class BridgeDiffTests
             return res.Status==429 ? int.Parse(res.Body["retryAfter"].ToString()) : res.Status;
         }
         Check(await Attempt(false)==300 && await Attempt(false)==300 && recovery.Calls.Count==1 &&
-            await Attempt(true)==22 && await Attempt(false)==22 && recovery.Calls.Count==2 &&
+            await Attempt(true)==300 && await Attempt(false)==300 && recovery.Calls.Count==2 &&
             await Attempt(true)==200 && await Attempt(false)==200 && recovery.Calls.Count==4,
-            "manual retry replaces quota hold using server date and clears on success");
+            "manual retry preserves longer quota hold and clears on success");
         var throttled=Response("""{"error":{"type":"rate_limit_exceeded","message":"sensitive-fixture"}}""",429);
         throttled["wait"]="2.5";
         var strictMock=new TranslationMock{Calls=new(),Responses=new JsonArray(Hy("I cannot assist with this."),throttled)};
