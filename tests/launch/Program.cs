@@ -147,21 +147,57 @@ internal static partial class Core
     {
         JsonNode Page(string id,bool older=true)=>new JsonObject{["oldest"]=id,["older"]=older};
         var pages=new Queue<JsonNode>(new[]{Page("a"),Page("b"),Page("b",false)});
-        var result=await SdOlderPages(Page("a"),()=>Task.FromResult(pages.Dequeue()),_=>Task.CompletedTask);
-        if(pages.Count!=0||J.IsTrue(result["older"]))throw new Exception("transient history stall");
+        var result=await SdOlderPages(Page("a"),_=>Task.FromResult(pages.Dequeue()),_=>Task.CompletedTask);
+        if(pages.Count!=0||result.Any())throw new Exception("transient history stall");
         int scrolls=0, position=100;
         JsonNode Load(){
             var page=Page(position.ToString(),position!=0);
             page["messages"]=new JsonArray(Enumerable.Range(position,101-position).Select(i=>(JsonNode)new JsonObject{["id"]=i.ToString(),["timestamp"]=i}).ToArray());
             return page;
         }
-        var all=await SdOlderPages(Load(),()=>Task.FromResult(Load()),_=>Task.CompletedTask,()=>{scrolls++;position-=5;return Task.CompletedTask;});
+        var all=await SdOlderPages(Load(),_=>Task.FromResult(Load()),_=>Task.CompletedTask,()=>{scrolls++;position-=5;return Task.CompletedTask;});
         var ids=SdVisible(all).Select(m=>J.S(m,"id"));
         if(scrolls!=20||!ids.SequenceEqual(Enumerable.Range(0,101).Select(i=>i.ToString())))throw new Exception("automatic history paging");
+        JsonObject Row(int i)=>new(){["id"]=i.ToString(),["timestamp"]=i};
+        JsonNode Window(int start,bool older){
+            var page=Page(start.ToString(),older);
+            page["messages"]=new JsonArray(Enumerable.Range(start,100).Reverse().Select(Row).ToArray());
+            return page;
+        }
+        var recent=Window(101,true);
+        var early=Window(1,false);
+        var partial=Page("151");
+        partial["messages"]=new JsonArray(Enumerable.Range(151,49).Select(Row).ToArray());
+        var sliding=await SdOlderPages(recent,limit=>limit==200?Task.FromResult(early):throw new Exception("history limit"),
+            _=>Task.CompletedTask,newest:()=>Task.FromResult(partial));
+        if(!SdVisible(sliding).Select(m=>J.S(m,"id")).SequenceEqual(Enumerable.Range(1,200).Select(i=>i.ToString())))
+            throw new Exception("sliding window lost or reordered messages");
+
+        var refresh=Window(102,true);
+        refresh["messages"][0]["text"]="new";
+        refresh["messages"][1]["text"]="edited";
+        refresh["messages"][2]["deletedForEveryone"]=true;
+        refresh["messages"][3]["expiresAt"]=1;
+        refresh["messages"][4]["isViewOnce"]=true;
+        early["removedIds"]=new JsonArray("196");
+        var attempts=0;
+        var merged=await SdOlderPages(recent,limit=>{
+            if(limit!=200+100*attempts)throw new Exception("non-increasing limit");
+            if(++attempts==1){
+                var stalled=Page("101");
+                stalled["messages"]=new JsonArray(Row(0));
+                return Task.FromResult(stalled);
+            }
+            return Task.FromResult(attempts==6?early:recent);
+        },ms=>ms<=3200?Task.CompletedTask:throw new Exception("backoff"),newest:()=>Task.FromResult(refresh));
+        var visible=SdVisible(merged).ToArray();
+        if(!visible.Select(m=>J.S(m,"id")).SequenceEqual(Enumerable.Range(0,196).Concat(new[]{200,201}).Select(i=>i.ToString()))||
+            J.S(visible[^2],"text")!="edited"||J.S(visible[^1],"text")!="new")
+            throw new Exception("history refresh or removal");
         foreach(var kind in new[]{"cycle","missing","stuck"}){
             int reads=0;
-            Task<JsonNode> Read(){
-                if(++reads>4)throw new Exception("unbounded retry");
+            Task<JsonNode> Read(int limit){
+                if(++reads>6)throw new Exception("unbounded retry");
                 return Task.FromResult(Page(kind=="missing"?"":kind=="cycle"&&reads==1?"b":"a"));
             }
             try{await SdOlderPages(Page("a"),Read,_=>Task.CompletedTask);}

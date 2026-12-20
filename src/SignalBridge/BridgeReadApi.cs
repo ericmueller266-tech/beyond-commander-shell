@@ -77,7 +77,7 @@ internal sealed class BridgeReadApi(IBridgeReader bridge, int port, ContactStore
                 {
                     return new(409, new JsonObject { ["error"] = "notes-file-invalid", ["message"] = e.Message });
                 }
-            case "peek": return await Peek(id, Param("desktop"), lan, profile);
+            case "peek": return await Peek(id, Param("desktop"), Param("limit"), lan, profile);
             case "messages": return await Messages(id, Param("older") == "1", Param("limit"));
             default: return null;
         }
@@ -141,7 +141,7 @@ internal sealed class BridgeReadApi(IBridgeReader bridge, int port, ContactStore
         return new(200, new JsonObject { ["conversations"] = matches, ["notesWarning"] = warning });
     }
 
-    async Task<BridgeReply> Messages(string id, bool older, string raw)
+    static JsonObject MessageOptions(bool older, string raw)
     {
         var options = new JsonObject { ["older"] = older };
         string digits = JsTrim(raw ?? "");
@@ -154,6 +154,12 @@ internal sealed class BridgeReadApi(IBridgeReader bridge, int port, ContactStore
             if (limit == 20000) break;
         }
         if (limit > 0) options["limit"] = limit;
+        return options;
+    }
+
+    async Task<BridgeReply> Messages(string id, bool older, string raw)
+    {
+        var options = MessageOptions(older, raw);
         JsonNode data;
         try { data = await bridge.GetMessages(id, options); }
         catch (Exception e) when (e is not OperationCanceledException)
@@ -176,13 +182,17 @@ internal sealed class BridgeReadApi(IBridgeReader bridge, int port, ContactStore
             ["message"] = ReadDiagnostic.Label(diagnostic) });
     }
 
-    async Task<BridgeReply> Peek(string id, string mode, bool lan, string profile)
+    async Task<BridgeReply> Peek(string id, string mode, string limit, bool lan, string profile)
     {
         var opts = new JsonObject { ["peek"] = true };
         if (mode == null) return new(200, await bridge.GetMessages(id, opts));
         if (lan || profile != port.ToString() || !Regex.IsMatch(id, @"\A[a-fA-F0-9-]{36}\z"))
             return Error(403, "account mismatch");
-        if (mode == "older") opts = new JsonObject { ["older"] = true };
+        if (mode == "older")
+        {
+            opts = MessageOptions(true, limit);
+            if (opts.ContainsKey("limit")) opts["fullWindow"] = true;
+        }
         else if (mode == "newest") opts = new JsonObject();
         else opts["loadedOnly"] = mode == "history";
         var data = await bridge.GetMessages(id, opts) as JsonObject;
@@ -191,11 +201,17 @@ internal sealed class BridgeReadApi(IBridgeReader bridge, int port, ContactStore
         if (Truthy(data?["error"]) || (string)data?["conversation"]?["id"] != id || data["messages"] is not JsonArray messages ||
             messages.Any(m => m is not JsonObject || (string)m["conversationId"] != id)) return Error(409, "conversation changed");
         var rows = new JsonArray();
+        var removed = new JsonArray();
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         foreach (var m in messages)
         {
             if (Truthy(m["isViewOnce"]) || Truthy(m["deletedForEveryone"]) || Truthy(m["isErased"]) ||
-                (Truthy(m["expiresAt"]) && (!IsNumber(m["expiresAt"], out double expires) || expires <= now))) continue;
+                (Truthy(m["expiresAt"]) && (!IsNumber(m["expiresAt"], out double expires) || expires <= now)))
+            {
+                if (mode is "older" or "newest" && m["id"] is JsonValue value && value.TryGetValue<string>(out var keyId) && keyId.Length > 0)
+                    removed.Add(keyId);
+                continue;
+            }
             var row = new JsonObject();
             foreach (string key in new[] { "id", "text", "direction", "timestamp", "authorTitle", "expiresAt" })
                 if (m.AsObject().ContainsKey(key)) row[key] = m[key]?.DeepClone();
@@ -203,6 +219,7 @@ internal sealed class BridgeReadApi(IBridgeReader bridge, int port, ContactStore
             rows.Add(row);
         }
         var body = new JsonObject { ["id"] = id, ["messages"] = rows, ["older"] = Truthy(data["hasOlder"]) };
+        if (removed.Count > 0) body["removedIds"] = removed;
         if (data.ContainsKey("oldestLoaded")) body["oldest"] = data["oldestLoaded"]?.DeepClone();
         return new(200, body, profile);
     }

@@ -36,6 +36,28 @@ static partial class BridgeDiffTests
         public Task<JsonNode> SendTyping(JsonNode id, JsonNode value) => Call("typing",id,value);
     }
 
+    public static async Task CheckDesktopWindow()
+    {
+        var id = Guid.NewGuid().ToString();
+        var messages = new JsonArray();
+        for (int i = 0; i < 250; i++)
+            messages.Add(new JsonObject { ["conversationId"] = id, ["id"] = i.ToString() });
+        messages.Add(new JsonObject { ["conversationId"] = id, ["id"] = "removed", ["isErased"] = true, ["text"] = "hidden" });
+        var reader = new ReaderFixture(new JsonObject { ["data"] = new JsonObject {
+            ["conversation"] = new JsonObject { ["id"] = id }, ["messages"] = messages } });
+        var api = new BridgeReadApi(reader,9301,null,null,null,null,"test","start",null);
+        foreach (int limit in new[] { 150, 250, 30000 })
+        {
+            var uri = new Uri($"http://localhost/api/conversations/{id}/peek?desktop=older&limit={limit}");
+            var reply = await api.Get(uri,false,"9301");
+            var opts = reader.Calls.Last()[2];
+            if (reply.Status != 200 || !(bool)opts["older"] || !(bool)opts["fullWindow"] || (int)opts["limit"] != Math.Min(limit,20000) ||
+                reply.Body["messages"].AsArray().Count != 250 || (string)reply.Body["removedIds"][0] != "removed" ||
+                reply.Body.ToJsonString().Contains("hidden")) throw new Exception("desktop history window");
+        }
+        Console.WriteLine("PASS desktop history window and removals");
+    }
+
     static async Task ReadDiff(string src, string driver, string node, string temp)
     {
         var tests = new JsonArray();

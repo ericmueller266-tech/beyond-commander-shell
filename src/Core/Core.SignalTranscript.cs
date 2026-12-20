@@ -7,12 +7,14 @@ namespace BeyondShell;
 internal static partial class Core
 {
     static bool sdWriting;
-    static IEnumerable<JsonNode> SdVisible(JsonNode data)
+    static bool SdReadable(JsonNode m,long now)=>
+        !J.IsTrue(m["isViewOnce"])&&!J.IsTrue(m["isErased"])&&!J.IsTrue(m["deletedForEveryone"])&&
+        (J.N0(m,"expiresAt")==0||J.N0(m,"expiresAt")>now);
+    static IEnumerable<JsonNode> SdVisible(JsonNode data)=>SdVisible(J.Items(data["messages"]));
+    static IEnumerable<JsonNode> SdVisible(IEnumerable<JsonNode> messages)
     {
         var now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        return J.Items(data["messages"]).Where(m=>m!=null&&!string.IsNullOrEmpty(J.Str(m,"id"))&&
-            !J.IsTrue(m["isViewOnce"])&&!J.IsTrue(m["isErased"])&&!J.IsTrue(m["deletedForEveryone"])&&
-            (J.N0(m,"expiresAt")==0||J.N0(m,"expiresAt")>now))
+        return messages.Where(m=>m!=null&&!string.IsNullOrEmpty(J.Str(m,"id"))&&SdReadable(m,now))
             .DistinctBy(m=>J.Str(m,"id")).OrderBy(m=>J.N0(m,"timestamp"));
     }
     static string SdLine(JsonNode m)
@@ -105,25 +107,51 @@ internal static partial class Core
         throw new InvalidDataException("本地记录服务未就绪，请检查此账号的网页端连接后重试。");
     }
 
-    // The bridge returns a full snapshot each time. Keep only the latest so
-    // expired or deleted messages do not reappear when a page is retried.
-    static async Task<JsonNode> SdOlderPages(JsonNode data,Func<Task<JsonNode>> read,Func<int,Task> delay,Func<Task> reveal=null)
+    // The desktop can unload either end of the timeline. Only explicit removals
+    // invalidate a cached row, even if a later retry returns a stale copy.
+    static async Task<IEnumerable<JsonNode>> SdOlderPages(JsonNode data,Func<int,Task<JsonNode>> read,Func<int,Task> delay,
+        Func<Task> reveal=null,Func<Task<JsonNode>> newest=null,Action<int> progress=null)
     {
+        var rows=new Dictionary<string,JsonNode>(StringComparer.Ordinal);
+        var removed=new HashSet<string>(StringComparer.Ordinal);
+        void Remove(string id){
+            if(string.IsNullOrEmpty(id))return;
+            removed.Add(id);
+            rows.Remove(id);
+        }
+        void Merge(JsonNode page){
+            var now=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            foreach(var id in J.Items(page["removedIds"]))Remove((string)id);
+            foreach(var m in J.Items(page["messages"])){
+                if(m==null)continue;
+                var id=J.Str(m,"id");
+                if(string.IsNullOrEmpty(id)||removed.Contains(id))continue;
+                if(!SdReadable(m,now))Remove(id);
+                else rows[id]=m.DeepClone(); // Avoid retaining whole snapshots through JsonNode.Parent.
+            }
+        }
+        Merge(data);
+        int limit=Math.Max(150,rows.Count+removed.Count+100),reads=0;
         var seen=new HashSet<string>();
         while(J.IsTrue(data["older"])){
             var cursor=J.Str(data,"oldest");
             if(string.IsNullOrWhiteSpace(cursor)||!seen.Add(cursor))
                 throw new InvalidDataException("历史记录分页异常，未保存。请在 Signal 中向上翻页后重试。");
-            for(int attempt=0;attempt<4;attempt++){
+            for(int attempt=0;attempt<6;attempt++){
                 // Signal can discard offscreen rows when the timeline stays at its newest end.
                 if(attempt>0 && reveal!=null)await reveal();
-                await delay(200<<attempt);
-                data=await read();
+                await delay(Math.Min(3200,200<<attempt));
+                // Beyond the web limit, omit it to keep loading older messages.
+                data=await read(limit<=20000?limit:0);
+                Merge(data);
+                limit+=100;
+                if(++reads%10==0)progress?.Invoke(rows.Count);
                 if(!J.IsTrue(data["older"])||J.Str(data,"oldest")!=cursor)break;
-                if(attempt==3)throw new InvalidDataException("Signal 多次加载后仍未到达最早记录，未保存。请检查桌面端同步状态后重试。");
+                if(attempt==5)throw new InvalidDataException("Signal 多次加载后仍未到达最早记录，未保存。请检查桌面端同步状态后重试。");
             }
         }
-        return data;
+        if(reads>0&&newest!=null)Merge(await newest());
+        return rows.Values;
     }
 
     static async Task SdTranscript(string key,PatchPage p,int ctx,JsonNode request,string op)
@@ -133,7 +161,10 @@ internal static partial class Core
         try{
             var id=J.Str(request["data"],"id");
             var t=activeTab();
-            bool Live()=>t!=null&&t==activeTab()&&t.key==key&&t.OwnsWindow&&SdAlive(key,p)&&p.ctx==ctx&&!away()&&!sdChanging.Contains(key);
+            var webPort=t?.signalWebPort;
+            var profilePort=t?.signalProfilePort;
+            bool Live()=>t!=null&&t==activeTab()&&t.key==key&&t.OwnsWindow&&SdAlive(key,p)&&p.ctx==ctx&&
+                t.signalWebPort==webPort&&t.signalProfilePort==profilePort&&(!peek||!away())&&!sdChanging.Contains(key);
             if(!Live()||!Guid.TryParseExact(id,"D",out _)||t.signalWebPort<=1024||t.signalWebPort>65535||t.signalWebPort==7790||t.signalProfilePort<=1024)return;
             async Task Check(){
                 if(!Live()||(!peek&&J.Str(J.At(await patchEval(p,"globalThis.__sdGate?.thread()",1800),"result","value"))!="signal:"+id)||!Live())
@@ -157,16 +188,16 @@ internal static partial class Core
             if(!peek)await EnsureTranscriptBridge(t,Check);
             using var stop=new CancellationTokenSource(peek?5000:840000);
             var profile=t.signalProfilePort.ToString();
-            async Task<JsonNode> Read(string mode,int attempt=0){
+            async Task<JsonNode> Read(string mode,int limit=0,int attempt=0){
                 await Check();
-                using var req=new HttpRequestMessage(HttpMethod.Get,$"http://127.0.0.1:{t.signalWebPort}/api/conversations/{id}/peek?desktop={mode}");
+                using var req=new HttpRequestMessage(HttpMethod.Get,$"http://127.0.0.1:{t.signalWebPort}/api/conversations/{id}/peek?desktop={mode}"+(limit>0?$"&limit={limit}":""));
                 req.Headers.Add("X-Commander-Profile",profile);
                 using var res=await httpLocal.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,stop.Token);
                 int status=(int)res.StatusCode;
                 if(!peek&&attempt<2&&status is 502 or 503 or 504){
                     res.Dispose();
                     await Task.Delay(600<<attempt,stop.Token);
-                    return await Read(mode,attempt+1);
+                    return await Read(mode,limit,attempt+1);
                 }
                 if(status==409)throw new InvalidDataException("Signal 无法确认会话或读取消息，请重新打开该会话再试。");
                 if(status==422)throw new InvalidDataException("Signal 消息格式无法解析，未保存。请检查客户端版本。");
@@ -194,6 +225,7 @@ internal static partial class Core
                 }
                 return;
             }
+            IEnumerable<JsonNode> records=J.Items(data["messages"]);
             if(all){
                 async Task RevealOlder(){
                     await Check();
@@ -213,24 +245,11 @@ internal static partial class Core
                         """,2500);
                     await Check();
                 }
-                var newest=J.Items(data["messages"]).LastOrDefault();
-                var lastId=newest==null?"":J.S(newest,"id");
-                int count=0;
-                async Task<JsonNode> More(){
-                    var page=await Read("older");
-                    if(++count%10==0)toast($"正在加载历史，已读取 {page["messages"].AsArray().Count} 条…","ok");
-                    return page;
-                }
-                data=await SdOlderPages(data,More,ms=>Task.Delay(ms,stop.Token),RevealOlder);
-                if(lastId!=""&&!J.Items(data["messages"]).Any(m=>J.S(m,"id")==lastId)){
-                    // The desktop unloaded the recent end. Ask for fresh data instead of resurrecting removed messages.
-                    data=await Read("newest");
-                    if(J.IsTrue(data["older"])||!J.Items(data["messages"]).Any(m=>J.S(m,"id")==lastId))
-                        throw new InvalidDataException("Signal 中的记录已变化，无法确认完整性，未保存。请重新导出。");
-                }
+                records=await SdOlderPages(data,limit=>Read("older",limit),ms=>Task.Delay(ms,stop.Token),
+                    RevealOlder,()=>Read("newest"),count=>toast($"正在加载历史，已读取 {count} 条…","ok"));
             }
             await Check();
-            var lines=SdVisible(data).ToArray();
+            var lines=SdVisible(records).ToArray();
             if(lines.Length==0){result=JsonValue.Create("没有可读取的聊天记录");return;}
             var text=file!=null?null:string.Join("\r\n\r\n",lines.Select(SdLine));
             if(file==null){if(!clipboardSet(text))throw new IOException("复制失败，请重试");}
