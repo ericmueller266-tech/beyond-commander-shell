@@ -177,6 +177,11 @@ internal sealed class AppLock
     {
         if (!locked) return new { ok = true };
         long t = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (waitUntil > t + 300_000)
+        {
+            waitUntil = t + 300_000;
+            Commit(cfg);
+        }
         if (t < waitUntil) return new { ok = false, wait = (long)Math.Ceiling((waitUntil - t) / 1000.0) };
         if (!Matches(pin))
         {

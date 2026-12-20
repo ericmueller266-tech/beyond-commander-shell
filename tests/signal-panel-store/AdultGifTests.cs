@@ -158,6 +158,20 @@ static class AdultGifTests
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(fakeMp4) { Headers = { ContentType = new("video/mp4") } } };
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
             });
+            using (var proxy = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0))
+            {
+                proxy.Start();
+                using var client = BridgeAdultGifs.CreateSearchClient(new WebProxy("http://" + proxy.LocalEndpoint));
+                using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                var request = client.GetAsync("https://api.giphy.com/", deadline.Token);
+                using var peer = proxy.AcceptTcpClientAsync(deadline.Token).AsTask().GetAwaiter().GetResult();
+                using var reader = new StreamReader(peer.GetStream());
+                Check(reader.ReadLineAsync(deadline.Token).AsTask().GetAwaiter().GetResult() == "CONNECT api.giphy.com:443 HTTP/1.1",
+                    "GIF search uses configured loopback proxy");
+                peer.GetStream().Write("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"u8);
+                try { request.GetAwaiter().GetResult().Dispose(); Check(false, "proxy refusal ignored"); }
+                catch (HttpRequestException) { }
+            }
             int hops = 0;
             using var redirectHttp = new HttpClient(new StubHandler(req =>
             {

@@ -247,7 +247,7 @@ internal static partial class Core
     static string HY_MODEL_FILE => hyFileOk(HY_Q8, HY_Q8_MIN) || !hyFileOk(HY_Q4, HY_Q4_MIN) ? HY_Q8 : HY_Q4;
     static string HY_MODEL => Path.Combine(HY_DIR, HY_MODEL_FILE);
     static long HY_MODEL_MIN => HY_MODEL_FILE == HY_Q8 ? HY_Q8_MIN : HY_Q4_MIN;
-    static string[] hyModelUrls(string file) => new[] { "https://huggingface.co", "https://hf-mirror.com" }.Select(h => $"{h}/tencent/Hy-MT2-1.8B-GGUF/resolve/main/{file}?download=true").ToArray();
+    static string[] hyModelUrls(string file) => new[] { "https://huggingface.co", "https://hf-mirror.com" }.Select(h => $"{h}/tencent/Hy-MT2-1.8B-GGUF/resolve/6c541cd9ceb0f6ae60efb2c29fb597a498203db1/{file}?download=true").ToArray();
     static int hyPrecision() => hyFileOk(HY_Q8, HY_Q8_MIN) ? 8 : hyFileOk(HY_Q4, HY_Q4_MIN) ? 4 : 0;
     sealed class HyState { public bool installed, running, busy, starting, needRuntime, removing; public string step = "", error = ""; public long done, total, pushAt; public Process child; public CancellationTokenSource abort; public int lowered; }
     static readonly HyState hy = new();

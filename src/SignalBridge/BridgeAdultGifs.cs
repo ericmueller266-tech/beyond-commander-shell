@@ -23,14 +23,21 @@ internal sealed class BridgeAdultGifs
         PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     }) { Timeout = Timeout.InfiniteTimeSpan };
 
-    static readonly HttpClient PublicHttp = new(new SocketsHttpHandler
+    static bool SearchHost(string host) => host is "api.giphy.com" or "www.pornhub.com" or "pornhub.com";
+
+    static readonly HttpClient PublicHttp = CreateSearchClient(CurrentSystemProxy.Create());
+
+    internal static HttpClient CreateSearchClient(IWebProxy proxy) => new(new SocketsHttpHandler
     {
-        UseProxy = false, AllowAutoRedirect = false, UseCookies = false,
+        Proxy = proxy, AllowAutoRedirect = false, UseCookies = false,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         ConnectCallback = async (context, ct) =>
         {
             var endpoint = context.DnsEndPoint;
             var addresses = await Dns.GetHostAddressesAsync(endpoint.Host, ct);
-            if (addresses.Any(ip => !PublicAddress(ip))) throw new HttpRequestException("invalid address");
+            // Direct connections resolve the allowlisted origin. A configured proxy can itself be local.
+            if (SearchHost(endpoint.Host) && addresses.Any(ip => !PublicAddress(ip)))
+                throw new HttpRequestException("invalid address");
             var socket = new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp);
             try
             {
@@ -58,7 +65,7 @@ internal sealed class BridgeAdultGifs
         for (int hop = 0; hop <= 5; hop++)
         {
             if (uri.Scheme != "https" || !uri.IsDefaultPort || uri.UserInfo.Length != 0 ||
-                uri.IdnHost is not ("api.giphy.com" or "www.pornhub.com" or "pornhub.com"))
+                !SearchHost(uri.IdnHost))
                 throw new AdultException("invalid-redirect");
             crossed |= uri.IdnHost != original.RequestUri.IdnHost;
             if (crossed)
