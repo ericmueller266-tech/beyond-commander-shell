@@ -127,6 +127,29 @@ internal static partial class Core
 
         static bool ShowsSignal(Tab t, int port) => port > 1024 && t != null &&
             (t.type == SdType ? t.signalWebPort == port : t.signalCounts.ContainsKey(port));
+        // Only inspect text Signal has already rendered. Never select a row or open a conversation.
+        const string DesktopPreviewScript = """
+            (()=>{
+                const base='.module-conversation-list__item--contact-or-conversation';
+                const visible=n=>n && !n.closest('[hidden],[aria-hidden=true]') && n.getClientRects().length &&
+                    n.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+                let row=null,latest=-1;
+                for(const n of document.querySelectorAll(base+'[data-id]')){
+                    if(!visible(n)||!visible(n.querySelector(base+'__unread-indicator'))||
+                       n.querySelector(base+'__content__header__name__mute-icon,'+base+'__content__message__text__blocked'))continue;
+                    const time=n.querySelector('time');
+                    const at=Date.parse(time?.dateTime)||Number(time?.dataset.timestamp)||0;
+                    if(at>latest){row=n;latest=at;}
+                }
+                if(!row)return null;
+                const name=row.querySelector(base+'__content__header__name__contact-name')||row.querySelector(base+'__content__header__name');
+                const body=row.querySelector(base+'__content__message__text');
+                const privateRow=row.querySelector('[data-view-once],[data-expires-at],[data-expire-timer],[class*="draft-prefix"],[class*="message-request"],[class*="view-once" i],[class*="deleted" i]');
+                return {sender:visible(name)?name.innerText.slice(0,128):'',
+                    snippet:!privateRow&&visible(body)?body.innerText.slice(0,512):''};
+            })()
+            """;
+
         static async Task<UnreadPreview> ReadSignalPreview(Tab tab, int port, long revision)
         {
             bool Current() => !quitting && appLock?.Locked != true && config != null &&
@@ -134,10 +157,27 @@ internal static partial class Core
                 (tab.type == SdType ? tab.signalWebPort == port : tab.signalCounts.GetValueOrDefault(port) > 0) &&
                 !config.mutedBrowsers.Contains(tab.key) &&
                 (away() || (tab != activeTab() && !ShowsSignal(activeTab(), port)));
-            if (!ValidSignalPreviewPort(port) || !Current()) return default;
+            if (!Current()) return default;
             using var timeout = new CancellationTokenSource(1200);
+            if(tab.type==SdType && tab.OwnsWindow && !sdChanging.Contains(tab.key) &&
+               sdLinks.TryGetValue(tab.key,out var page) && page.ctx>0 && SdAlive(tab.key,page)){
+                var hwnd=tab.hwnd;
+                var context=page.ctx;
+                bool SameWindow()=>Current() && tab.OwnsWindow && hwnd==tab.hwnd && page.ctx==context &&
+                    !sdChanging.Contains(tab.key) && SdAlive(tab.key,page);
+                try{
+                    var response=await patchEval(page,DesktopPreviewScript,1200).WaitAsync(timeout.Token);
+                    if(!SameWindow()||timeout.IsCancellationRequested)return default;
+                    var value=J.At(response,"result","value");
+                    if(value!=null){
+                        var preview=new UnreadPreview(J.S(value,"sender"),J.S(value,"snippet"));
+                        if(preview.Detail.Length>0)return preview;
+                    }
+                }catch(Exception){if(!SameWindow())return default;}
+            }
+            if(!ValidSignalPreviewPort(port)||timeout.IsCancellationRequested||!Current())return default;
             try {
-                var bytes = await httpLocal.GetByteArrayAsync($"http://127.0.0.1:{port}/api/conversations", timeout.Token);
+                var bytes = await httpLocal.GetByteArrayAsync($"http://127.0.0.1:{port}/api/conversations?notePreviews=1", timeout.Token);
                 var preview = await Task.Run(() => {
                     using var json = JsonDocument.Parse(bytes);
                     return SignalPreviewFromList(json.RootElement, timeout.Token);
@@ -179,6 +219,7 @@ internal static partial class Core
                 Open.Add(card);
                 ReplyCard.Stack();
             }
+            if(t.type==SdType||ValidSignalPreviewPort(port))card.preview=null;
             card.signalPort = port;
             card.Render(delta, t.unread);
             if (!card.IsShown) card.ShowNoActivate();
@@ -186,7 +227,7 @@ internal static partial class Core
             card.HoverChanged();
             int version = ++card.generation;
             // Both desktop and web use the confirmed port after mirror deduplication.
-            if (ValidSignalPreviewPort(port)) {
+            if (t.type==SdType || ValidSignalPreviewPort(port)) {
                 long revision = t.unreadRevision;
                 read = () => ReadSignalPreview(t, port, revision);
             }

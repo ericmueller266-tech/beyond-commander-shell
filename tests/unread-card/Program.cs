@@ -10,6 +10,8 @@ internal static partial class Core
     const string SdType = "desktop";
     sealed class Tab
     {
+        public nint hwnd=1;
+        public bool OwnsWindow=>hwnd!=0;
         public int id, unread, signalWebPort;
         public long unreadRevision;
         public string key, name, type;
@@ -26,7 +28,7 @@ internal static partial class Core
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Calls++;
-            if (request.Method != HttpMethod.Get || request.RequestUri.AbsoluteUri != "http://127.0.0.1:8123/api/conversations")
+            if (request.Method != HttpMethod.Get || request.RequestUri.AbsoluteUri != "http://127.0.0.1:8123/api/conversations?notePreviews=1")
                 throw new InvalidOperationException("unexpected Signal request");
             if (Response == null) throw new HttpRequestException("offline");
             if (Gate != null) {
@@ -89,8 +91,15 @@ internal static partial class Core
         public static string S(JsonNode n,string key) => Str(n?[key]);
     }
     static bool sessionAlive(PatchPage page) => true;
-    static bool SdAlive(string key,PatchPage page) => false;
-    static Task<JsonNode> patchEval(PatchPage page,string expr,int timeout) => Task.FromResult<JsonNode>(null);
+    static readonly HashSet<string> sdChanging=new();
+    static bool SdAlive(string key,PatchPage page) => sdLinks.GetValueOrDefault(key)==page&&!page.Closed;
+    static int previewReads;
+    static Task<JsonNode> desktopResponse;
+    static Task<JsonNode> patchEval(PatchPage page,string expr,int timeout){
+        if(desktopResponse==null)return Task.FromResult<JsonNode>(null);
+        previewReads++;
+        return timeout==1200&&expr.Contains("__unread-indicator")?desktopResponse:Task.FromResult<JsonNode>(null);
+    }
     static void toast(string message,string kind) => throw new InvalidOperationException(message);
     static class workspaceTray { public static void Restore() => hidden = false; }
     static void sendSelection() {}
@@ -398,6 +407,31 @@ internal static partial class Core
         ConfirmUnread(web, 1, new() { [8123] = 1 });
         ConfirmUnread(desktop, 0, new());
         Check(cards.Count == 0, "zero unread");
+        sdLinks[desktop.key]=new PatchPage();
+        bridge.Response=null;
+        int beforeDesktop=bridge.Calls;
+        desktopResponse=Task.FromResult<JsonNode>(new JsonObject{["result"]=new JsonObject{["value"]=new JsonObject{
+            ["sender"]=" 李\u202e先生 ",["snippet"]=" 今晚\n  见 "}}});
+        ConfirmUnread(desktop,2,new());
+        Check(bridge.Calls==beforeDesktop&&previewReads==1&&cards.Single().AccessibleName.EndsWith("李 先生：今晚 见"),"desktop CDP offline bridge and sanitization");
+        UnreadCard.Dismiss();
+        muted.Add(desktop.key);
+        ConfirmUnread(desktop,3,new());
+        muted.Remove(desktop.key);
+        appLock.Locked=true;
+        ConfirmUnread(desktop,4,new());
+        appLock.Locked=false;
+        Check(cards.Count==0&&previewReads==1,"desktop CDP muted and locked");
+        var late=new TaskCompletionSource<JsonNode>();
+        var previous=desktopResponse.Result;
+        desktopResponse=late.Task;
+        ConfirmUnread(desktop,5,new());
+        sdLinks.Remove(desktop.key);
+        late.SetResult(previous);
+        Pump(50);
+        Check(previewReads==2&&!cards.Single().AccessibleName.Contains("今晚"),"desktop CDP stale link discarded");
+        desktopResponse=null;
+        ConfirmUnread(desktop,0,new());
         current = desktop;
         hidden = false;
         int beforeVisible = bridge.Calls;
