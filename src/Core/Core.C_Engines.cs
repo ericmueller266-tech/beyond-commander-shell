@@ -247,9 +247,8 @@ internal static partial class Core
     static string HY_MODEL_FILE => hyFileOk(HY_Q8, HY_Q8_MIN) || !hyFileOk(HY_Q4, HY_Q4_MIN) ? HY_Q8 : HY_Q4;
     static string HY_MODEL => Path.Combine(HY_DIR, HY_MODEL_FILE);
     static long HY_MODEL_MIN => HY_MODEL_FILE == HY_Q8 ? HY_Q8_MIN : HY_Q4_MIN;
-    static string[] hyModelUrls(string file) => new[] { "https://huggingface.co", "https://hf-mirror.com" }.Select(h => $"{h}/tencent/Hy-MT2-1.8B-GGUF/resolve/main/{file}?download=true").ToArray();
+    static string[] hyModelUrls(string file) => new[] { "https://huggingface.co", "https://hf-mirror.com" }.Select(h => $"{h}/tencent/Hy-MT2-1.8B-GGUF/resolve/6c541cd9ceb0f6ae60efb2c29fb597a498203db1/{file}?download=true").ToArray();
     static int hyPrecision() => hyFileOk(HY_Q8, HY_Q8_MIN) ? 8 : hyFileOk(HY_Q4, HY_Q4_MIN) ? 4 : 0;
-    const string HY_RELEASE_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest";
     sealed class HyState { public bool installed, running, busy, starting, needRuntime, removing; public string step = "", error = ""; public long done, total, pushAt; public Process child; public CancellationTokenSource abort; public int lowered; }
     static readonly HyState hy = new();
 
@@ -267,40 +266,9 @@ internal static partial class Core
         return look(HY_RUNTIME, 3);
     }
 
-    // R39：运行程序去哪下：GitHub 接口 → 发布页“最新版”跳转读版本号 → 一个已知版本
-    const string HY_RELEASES = "https://github.com/ggml-org/llama.cpp/releases", HY_PINNED_TAG = "b9196";
-    static string hyRuntimeUrl(string tag) => $"{HY_RELEASES}/download/{tag}/llama-{tag}-bin-win-cpu-x64.zip";
-
-    static async Task<List<string>> hyRuntimeUrls()
-    {
-        var urls = new List<string>(); var why = new List<string>();
-        try
-        {
-            var res = await fetch(HY_RELEASE_API, timeoutMs: 30000, headers: new() { ["Accept"] = "application/vnd.github+json", ["User-Agent"] = "BeyondCommander" }, net: true, ct: hy.abort.Token);
-            if (!res.ok) why.Add("接口返回 " + res.status + (res.status == 403 || res.status == 429 ? "（查询次数用完）" : ""));
-            else
-            {
-                var rel = J.Parse(res.body);
-                var asset = J.Items(J.Get(rel, "assets")).FirstOrDefault(a => { string n = J.S(a, "name"); return Regex.IsMatch(n, @"\.zip$", RegexOptions.IgnoreCase) && Regex.IsMatch(n, "win", RegexOptions.IgnoreCase) && Regex.IsMatch(n, "cpu", RegexOptions.IgnoreCase) && Regex.IsMatch(n, "x64", RegexOptions.IgnoreCase) && !Regex.IsMatch(n, "arm", RegexOptions.IgnoreCase); });
-                string dl = J.S(asset, "browser_download_url");
-                if (asset != null && Regex.IsMatch(dl, @"^https://github\.com/")) urls.Add(dl); else why.Add("最新版里没有 win-cpu-x64 的压缩包");
-            }
-        }
-        catch (Exception e) { if (hy.abort.IsCancellationRequested) throw new Exception("已取消"); why.Add("接口连不上（" + Js.Slice(Friendly.Why(e), 0, 80) + "）"); }
-        if (urls.Count == 0)
-        {
-            try
-            {
-                var res = await fetch(HY_RELEASES + "/latest", timeoutMs: 30000, headers: new() { ["User-Agent"] = "BeyondCommander" }, net: true, ct: hy.abort.Token);
-                var m = Regex.Match(res.url ?? "", @"/releases/tag/(b\d{3,6})(?:$|[?#/])");
-                if (m.Success) urls.Add(hyRuntimeUrl(m.Groups[1].Value)); else why.Add("发布页没读出版本号");
-            }
-            catch (Exception e) { if (hy.abort.IsCancellationRequested) throw new Exception("已取消"); why.Add("发布页连不上（" + Js.Slice(Friendly.Why(e), 0, 80) + "）"); }
-        }
-        if (why.Count > 0) log("hy runtime lookup", string.Join("; ", why), "candidates", urls.Count);
-        if (!urls.Contains(hyRuntimeUrl(HY_PINNED_TAG))) urls.Add(hyRuntimeUrl(HY_PINNED_TAG));
-        return urls;
-    }
+    const string RuntimeHash = "3fc7f5b04d625a9cb4bdb3afbf6eb863ba3e44e00d3191cee26047636530334b";
+    const string ModelHash = "5c3fe0b1408a5ceb0143184ef247b11b579c525f4b02b060e6c851bb76fef1a4";
+    const string RuntimeUrl = "https://github.com/ggml-org/llama.cpp/releases/download/b9196/llama-b9196-bin-win-cpu-x64.zip";
 
     static bool hyModelOk() { try { return new FileInfo(HY_MODEL).Length >= HY_MODEL_MIN; } catch { return false; } }
 
@@ -326,7 +294,7 @@ internal static partial class Core
         try
         {
             string q8 = Path.Combine(HY_DIR, HY_Q8);
-            await hyDownload(hyModelUrls(HY_Q8), q8, "下载 8 位模型（约 1.9 GB）", HY_Q8_MIN);
+            await hyDownload(hyModelUrls(HY_Q8), q8, "下载 8 位模型（约 1.9 GB）", HY_Q8_MIN, ModelHash);
             hyCheckGguf(q8);
             log("hy upgraded", HY_Q8, new FileInfo(q8).Length);
             hyStop(); await sleep(800);
@@ -340,13 +308,13 @@ internal static partial class Core
             log("hy upgrade", e.Message);
             if (e.Message != "已取消") toast("8 位模型没下载成功：" + hy.error + "。现在继续用原来的 4 位模型，可以稍后再试。", "warn");
         }
-        finally { hy.busy = false; hy.abort = null; hyPush(true); }
+        finally { hy.abort?.Dispose(); hy.abort = null; hy.busy = false; hyPush(true); }
         return hyState();
     }
 
     static void hyPush(bool force = false) { long now = Now; if (!force && now - hy.pushAt < 700) return; hy.pushAt = now; try { push(); } catch { } }
 
-    static async Task hyDownload(IEnumerable<string> urls, string dest, string label, long minBytes)
+    static async Task hyDownload(IEnumerable<string> urls, string dest, string label, long minBytes, string expected = null)
     {
         Exception last = new Exception("下载失败");
         foreach (var url in urls)
@@ -357,8 +325,21 @@ internal static partial class Core
                 IProgress<(long, long)> updates = new Progress<(long done, long total)>(p => {
                     hy.done = p.done; hy.total = p.total; hyPush();
                 });
-                await FastDownloader.Download(url, dest,
+                await FastDownloader.Download(url, dest + ".pending",
                     (done, total) => updates.Report((done, total)), hy.abort.Token, minBytes);
+                string pending = dest + ".pending";
+                try
+                {
+                    if (expected != null)
+                    {
+                        using var input = File.OpenRead(pending);
+                        var digest = await System.Security.Cryptography.SHA256.HashDataAsync(input, hy.abort.Token);
+                        if (!Convert.ToHexString(digest).Equals(expected, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("下载文件 SHA-256 校验失败");
+                    }
+                    File.Move(pending, dest, true);
+                }
+                finally { File.Delete(pending); }
                 return;
             }
             catch (Exception e)
@@ -381,8 +362,8 @@ internal static partial class Core
             if (hyExe() == "")
             {
                 hy.step = "查找运行程序"; hyPush(true);
-                string zip = Path.Combine(HY_DIR, "runtime.zip"); var urls = await hyRuntimeUrls();
-                await hyDownload(urls, zip, "下载运行程序", 1024 * 1024);
+                string zip = Path.Combine(HY_DIR, "runtime.zip");
+                await hyDownload(new[] { RuntimeUrl }, zip, "下载运行程序", 1024 * 1024, RuntimeHash);
                 hy.step = "解压运行程序"; hyPush(true);
                 await Task.Run(() => ZipFile.ExtractToDirectory(zip, HY_RUNTIME, true));
                 try { File.Delete(zip); } catch { }
@@ -392,7 +373,7 @@ internal static partial class Core
             if (!hyModelOk())
             {
                 string q8 = Path.Combine(HY_DIR, HY_Q8);
-                await hyDownload(hyModelUrls(HY_Q8), q8, "下载模型（约 1.9 GB）", HY_Q8_MIN);
+                await hyDownload(hyModelUrls(HY_Q8), q8, "下载模型（约 1.9 GB）", HY_Q8_MIN, ModelHash);
                 hyCheckGguf(q8);
                 log("hy model ready", HY_Q8, new FileInfo(q8).Length);
             }
@@ -405,7 +386,7 @@ internal static partial class Core
             log("hy install", e.Message);
             if (e.Message != "已取消") toast("腾讯混元没下载成功：" + hy.error + "。可以再点一次；多半是这台电脑的网络到不了下载站。", "warn");
         }
-        finally { hy.busy = false; hy.abort = null; hyPush(true); }
+        finally { hy.abort?.Dispose(); hy.abort = null; hy.busy = false; hyPush(true); }
         return hyState();
     }
 
@@ -448,14 +429,14 @@ internal static partial class Core
             try { File.Delete(file); } catch { }
             if (hyRuntimeMissing().Count > 0) throw new Exception(code == 1 || code == -1 ? "没装上（管理员确认被取消了？）" : "安装程序结束了（" + code + "），但运行库还是没有");
             hy.needRuntime = false; hy.step = ""; toast("微软运行库装好了，正在启动腾讯混元。", "ok");
-            hy.busy = false; hy.abort = null; Js.Fire(hyStart());
+            hy.abort?.Dispose(); hy.abort = null; hy.busy = false; Js.Fire(hyStart());
         }
         catch (Exception e)
         {
             hy.error = e.Message == "已取消" ? "" : "运行库没装上：" + Js.Slice(Friendly.Why(e), 0, 160); hy.step = "";
             if (hy.error != "") toast(hy.error + "。也可以自己在微软官网搜“VC++ 运行库 x64”下载安装。", "warn");
         }
-        finally { hy.busy = false; hy.abort = null; hyPush(true); }
+        finally { hy.abort?.Dispose(); hy.abort = null; hy.busy = false; hyPush(true); }
         return hyState();
     }
 

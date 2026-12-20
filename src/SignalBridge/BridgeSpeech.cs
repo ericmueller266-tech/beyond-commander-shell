@@ -72,7 +72,7 @@ internal sealed partial class BridgeSpeech : IDisposable
         static bool Alive(JsonNode value)
         {
             if (value == null) return false;
-            int id = value.GetValue<int>();
+            if (value is not JsonValue pid || !pid.TryGetValue<int>(out var id)) return false;
             if (id <= 0) return false;
             try { using var p = Process.GetProcessById(id); return !p.HasExited; }
             catch (ArgumentException) { return false; }
@@ -93,7 +93,7 @@ internal sealed partial class BridgeSpeech : IDisposable
                     try { old = JsonNode.Parse(File.ReadAllText(file)); }
                     catch (Exception e) when (e is IOException or JsonException) { throw new Fault("转写任务正在启动，或上次任务意外中断。请稍后重试；持续出现时请反馈"); }
                     bool ours = released.TryGetValue(file, out string prior) && prior == old?["token"]?.ToString()
-                        && old?["pid"]?.GetValue<int>() == Environment.ProcessId;
+                        && old?["pid"] is JsonValue pid && pid.TryGetValue<int>(out int owner) && owner == Environment.ProcessId;
                     if (old?["pid"] == null || (!ours && Alive(old["pid"])) || Alive(old["childPid"]))
                         throw new Fault("另一个账号正在下载组件或转写，请等待完成后再试");
                     try { DurableFile.RetryIo(() => File.Delete(file)); released.TryRemove(file, out _); }

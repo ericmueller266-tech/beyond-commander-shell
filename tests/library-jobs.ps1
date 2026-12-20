@@ -16,8 +16,11 @@ foreach ($mode in 'timeout','start-error','success') {
     $p.StartInfo.RedirectStandardOutput=$true
     $p.StartInfo.RedirectStandardError=$true
     $job=@{process=$p;res=$null;stdout=$null;deadline=$null;bytes=[byte[]]@()}
+    if ($mode -eq 'timeout') { $job.bytes=[byte[]]::new(4MB) }
     $script:libraryQueue=@($job)
+    $watch=[Diagnostics.Stopwatch]::StartNew()
     Pump-LibraryJobs
+    if ($watch.Elapsed.TotalSeconds -ge 5) { throw "blocked on stdin" }
     if ($mode -eq 'timeout') {
         $job.deadline=$null
         Pump-LibraryJobs
@@ -30,3 +33,10 @@ foreach ($mode in 'timeout','start-error','success') {
     if ($libraryQueue.Count -or (($status -eq 500) -ne ($mode -ne 'success'))) { throw "Unexpected job outcome: $mode $status" }
     Write-Output "PASS library job $mode"
 }
+
+$guard=[regex]::Match($source,'(?m)^        if \(\$script:libraryQueue.Count -ge 16\).*').Value
+$script:libraryQueue=@(1..16)
+$process=[Diagnostics.Process]::new()
+& ([scriptblock]::Create($guard))
+if ($status -ne 429) { throw 'queue did not reject overflow' }
+'PASS library queue overflow'

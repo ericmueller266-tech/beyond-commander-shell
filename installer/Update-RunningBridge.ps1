@@ -156,6 +156,7 @@ function Resume {
         if (!$account) { throw '要重新打开的 Signal 账号已经不在账号列表里了，请打开 Signal 账号面板看一下。' }
         if (!$account.running -and !$account.starting) { Send-Panel '/api/start' @{name=$name} }
     }
+    $state = Get-State
     foreach ($name in $saved.accounts) {
         $account = $state.accounts | Where-Object { $_.name -ceq $name } | Select-Object -First 1
         $deadline = [DateTime]::UtcNow.AddSeconds(90)

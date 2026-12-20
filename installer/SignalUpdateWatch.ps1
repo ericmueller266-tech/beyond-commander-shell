@@ -57,9 +57,9 @@
                 }
             }
             $defaults = @($mains | Where-Object { $_.CommandLine -notmatch '--user-data-dir' })
-            if ($defaults.Count -and -not $script:updPending) { $script:updDefaultAt = $now }
 
             $stamp = Get-SignalUpdateStamp $exe
+            if ($defaults.Count -and !$script:updPending -and $stamp -and (!$script:updStamp -or $stamp -eq $script:updStamp)) { $script:updDefaultAt = $now }
             if (-not $script:updPending) {
                 if ($stamp -and $script:updStamp -and $stamp -ne $script:updStamp) {
                     $since = $now.AddMinutes(-3)

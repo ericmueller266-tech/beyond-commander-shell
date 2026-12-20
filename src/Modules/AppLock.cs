@@ -82,14 +82,14 @@ internal sealed class AppLock
 {
     public static readonly int[] AUTO_MINUTES = { 0, 5, 10, 15, 30, 60 };   // 离开多久自动锁上；0 = 不自动
 
-    sealed class Cfg { public string salt, hash; public int autoMinutes; public bool onSystemLock; }
+    sealed class Cfg { public int fails; public long waitUntil; public string salt, hash; public int autoMinutes; public bool onSystemLock; }
 
     readonly string file;
     readonly Action<bool> onChange;
     Cfg cfg;
     bool locked;
-    int fails;
-    long waitUntil;
+    int fails { get => cfg.fails; set => cfg.fails = value; }
+    long waitUntil { get => cfg.waitUntil; set => cfg.waitUntil = value; }
 
     internal static bool Valid(string pin) => pin != null && System.Text.RegularExpressions.Regex.IsMatch(pin, @"^[0-9]{6}\z");
     static string HashOf(string pin, string salt) => Convert.ToHexString(Scrypt.Derive(Encoding.UTF8.GetBytes(pin), Convert.FromHexString(salt), 16384, 8, 1, 32)).ToLowerInvariant();
@@ -131,12 +131,12 @@ internal sealed class AppLock
             if (salt == null || hash == null || !Js.Test("^[0-9a-f]{32}$", salt) || !Js.Test("^[0-9a-f]{64}$", hash)) throw new Exception();
             var am = J.Get(j, "autoMinutes");
             int auto = J.IsNum(am) && AUTO_MINUTES.Contains((int)J.Num(am)) && J.Num(am) == Math.Floor(J.Num(am)) ? (int)J.Num(am) : 10;
-            return new Cfg { salt = salt, hash = hash, autoMinutes = auto, onSystemLock = !J.IsFalse(J.Get(j, "onSystemLock")) };
+            return new Cfg { fails = j["fails"]?.GetValue<int>() ?? 0, waitUntil = j["waitUntil"]?.GetValue<long>() ?? 0, salt = salt, hash = hash, autoMinutes = auto, onSystemLock = !J.IsFalse(J.Get(j, "onSystemLock")) };
         }
         catch { throw new Exception("锁屏设置文件（lock.json）损坏了。请到程序目录的 backups\\daily 文件夹里，把最近一天的 lock.json 复制回程序目录，再打开指挥舱；不会操作的话请联系客服。"); }
     }
 
-    static string ToJson(Cfg c) => new JsonObject { ["v"] = 1, ["salt"] = c.salt, ["hash"] = c.hash, ["autoMinutes"] = c.autoMinutes, ["onSystemLock"] = c.onSystemLock }.ToJsonString(J.Pretty);
+    static string ToJson(Cfg c) => new JsonObject { ["v"] = 1, ["fails"] = c.fails, ["waitUntil"] = c.waitUntil, ["salt"] = c.salt, ["hash"] = c.hash, ["autoMinutes"] = c.autoMinutes, ["onSystemLock"] = c.onSystemLock }.ToJsonString(J.Pretty);
 
     void Commit(Cfg next)
     {
@@ -176,16 +176,23 @@ internal sealed class AppLock
     public object Unlock(string pin)
     {
         if (!locked) return new { ok = true };
-        long t = Environment.TickCount64;
+        long t = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (waitUntil > t + 300_000)
+        {
+            waitUntil = t + 300_000;
+            Commit(cfg);
+        }
         if (t < waitUntil) return new { ok = false, wait = (long)Math.Ceiling((waitUntil - t) / 1000.0) };
         if (!Matches(pin))
         {
             fails++;
             if (fails >= 5) waitUntil = t + (long)Math.Min(300, 30 * Math.Pow(2, fails - 5)) * 1000;
+            Commit(cfg);
             Log.Write("unlock failed", fails);
             return new { ok = false, left = Math.Max(0, 5 - fails), wait = waitUntil > t ? (long)Math.Ceiling((waitUntil - t) / 1000.0) : 0 };
         }
-        locked = false; fails = 0; waitUntil = 0; Log.Write("unlock"); onChange(false);
+        if (fails != 0 || waitUntil != 0) { fails = 0; waitUntil = 0; Commit(cfg); }
+        locked = false; Log.Write("unlock"); onChange(false);
         return new { ok = true };
     }
 
@@ -208,8 +215,8 @@ internal sealed class AppLock
         return true;
     }
 
-    public void SetAuto(double min) { if (cfg == null) return; Commit(new Cfg { salt = cfg.salt, hash = cfg.hash, autoMinutes = AUTO_MINUTES.Contains((int)min) && min == Math.Floor(min) ? (int)min : 0, onSystemLock = cfg.onSystemLock }); }
-    public void SetOnSystem(bool on) { if (cfg == null) return; Commit(new Cfg { salt = cfg.salt, hash = cfg.hash, autoMinutes = cfg.autoMinutes, onSystemLock = on }); }
+    public void SetAuto(double min) { if (cfg == null) return; Commit(new Cfg { fails = fails, waitUntil = waitUntil, salt = cfg.salt, hash = cfg.hash, autoMinutes = AUTO_MINUTES.Contains((int)min) && min == Math.Floor(min) ? (int)min : 0, onSystemLock = cfg.onSystemLock }); }
+    public void SetOnSystem(bool on) { if (cfg == null) return; Commit(new Cfg { fails = fails, waitUntil = waitUntil, salt = cfg.salt, hash = cfg.hash, autoMinutes = cfg.autoMinutes, onSystemLock = on }); }
     // 系统空闲了多久（秒）：到了设定的分钟数就锁上
     public void Idle(double seconds) { if (cfg != null && !locked && cfg.autoMinutes != 0 && seconds >= cfg.autoMinutes * 60) LockNow("idle " + Math.Round(seconds) + "s"); }
     // 电脑锁屏 / 睡眠

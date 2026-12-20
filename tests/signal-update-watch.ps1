@@ -113,4 +113,12 @@ Reset
 $stamp='8.37.0|1'; $procs=@((Signal 11 'D:\signaldata\Account1' $t0))
 Tick 0; $procs=@(); Tick 4; Tick 20
 if ($updPending -or $started.Count) { throw 'reopened an account the user closed' }
+if ($standalone) {
+    Reset
+    $stamp='8.37.0|1'; $procs=@((Signal 11 'D:\signaldata\Account1' $t0))
+    Tick 0
+    $stamp='8.40.0|2'; $procs=@((Signal 41 $null $t0.AddSeconds(3)))
+    Tick 4
+    if (!$updPending -or $updPending.keepDefault) { throw 'default first seen on update tick must not be kept' }
+}
 'PASS signal update watch'

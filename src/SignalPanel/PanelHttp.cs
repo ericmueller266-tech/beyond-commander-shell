@@ -262,6 +262,7 @@ internal sealed class PanelServer : IDisposable
         _ = Task.Run(AcceptLoop);
     }
 
+    readonly SemaphoreSlim slots = new(32, 32);
     async Task AcceptLoop()
     {
         while (listener.IsListening)
@@ -270,30 +271,42 @@ internal sealed class PanelServer : IDisposable
             try { ctx = await listener.GetContextAsync(); }
             catch (Exception) when (!listener.IsListening) { return; }
             catch (Exception e) { log("accept: " + e.Message); continue; }
-            _ = Task.Run(() => Serve(ctx));
+            if (!slots.Wait(0))
+            {
+                try { ctx.Response.StatusCode = 503; ctx.Response.Close(); } catch { }
+                continue;
+            }
+            _ = Task.Run(async () =>
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+                using var registration = timeout.Token.Register(() => { try { ctx.Response.Abort(); } catch { } });
+                try { await Serve(ctx, timeout.Token); }
+                catch (Exception e) { log(e.ToString()); }
+                finally { slots.Release(); }
+            });
         }
     }
 
-    async Task Serve(HttpListenerContext ctx)
+    async Task Serve(HttpListenerContext ctx, CancellationToken ct)
     {
         var req = new ListenerRequest(ctx.Request);
-        var res = await Handle(req);
+        var res = await Handle(req, ct);
         try { Write(ctx.Response, res); } catch { }
     }
 
     // 处理一个请求：加上读写规则和出错兜底（测试直接调它）
-    public async Task<PanelReply> Handle(IPanelRequest req)
+    public async Task<PanelReply> Handle(IPanelRequest req, CancellationToken ct = default)
     {
-        try { return await Dispatch(req); }
+        try { return await Dispatch(req, ct); }
         catch (Exception e)
         {
-            log(e.Message);
+            log(e.ToString());
             return PanelReply.Error((e as PanelStoreException)?.PublicMessage ?? "请求处理失败", 500);
         }
     }
 
     volatile bool migrating;
-    public async Task<PanelReply> Dispatch(IPanelRequest req)
+    public async Task<PanelReply> Dispatch(IPanelRequest req, CancellationToken ct = default)
     {
         var res = new PanelReply();
         bool settingsFrame = PanelSecurity.ApplyCommonHeaders(req, res, Host);
@@ -301,7 +314,7 @@ internal sealed class PanelServer : IDisposable
         if (!PanelSecurity.HostAllowed(req, Port))
             reply = PanelReply.Error("拒绝其他网站访问本机账户面板", 403);
         else if (special.TryGetValue(req.Path, out var own))
-            reply = own.gate(req, res, Host) ?? await own.handler(req, res);
+            reply = own.gate(req, res, Host) ?? (migrating ? PanelReply.Error("存储迁移中，请稍后重试", 423) : await own.handler(req, res));
         else
         {
             reply = PanelSecurity.Gate(req, settingsFrame, Token, Port);
@@ -309,10 +322,10 @@ internal sealed class PanelServer : IDisposable
             {
                 bool migration = req.Path.Equals("/api/storage", StringComparison.OrdinalIgnoreCase);
                 bool exclusive = !IsRead(req.Method) && !special.ContainsKey(req.Path);
-                if (exclusive) await writes.WaitAsync();
-                if (exclusive && migrating)
+                if (exclusive) await writes.WaitAsync(ct);
+                if (migrating)
                 {
-                    writes.Release();
+                    if (exclusive) writes.Release();
                     reply = PanelReply.Error("存储迁移中，请稍后重试", 423);
                 }
                 else

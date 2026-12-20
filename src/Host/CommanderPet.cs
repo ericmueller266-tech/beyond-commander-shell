@@ -583,7 +583,7 @@ internal sealed class CommanderPet : Form
             int row = dragged && pressed ? (selectedDrag>=0?selectedDrag:Cursor.Position.X < down.X ? 2 : 1) : (memory.Sleeping||perching) ? Built("rest",6) :
                 active ? motion switch { "play" => Built("play",4), "pat" => Built("pat",3), "feed" => Built("feed",8), "notice" or "hello" => 3,
                     _ when motion.StartsWith("x:",StringComparison.Ordinal) && custom.TryGetValue(motion[2..],out var c) => c.Row, _ => 0 } : walking ? (destination.X<Left?2:1) : selectedIdle;
-            if(row>=rows)row=0;
+            if(row<0 || row>=rows)row=0;
             int column = phase % 8;
             if(row==0 && skin.Height==1144 && !pressed){
                 Point pointer=PointToClient(Cursor.Position);
@@ -641,7 +641,7 @@ internal sealed class CommanderPet : Form
         g.FillPolygon(pink,new Point[]{new(64,21),new(73,12),new(72,27)});
         g.FillEllipse(fur,14,17,67,48);g.FillEllipse(cream,28,42,39,19);
         if(asleep || happy || tick%9==8){g.DrawArc(dark,27,34,10,7,15,150);g.DrawArc(dark,58,34,10,7,15,150);}
-        else{g.FillEllipse(dark.Brush,29,34,5,8);g.FillEllipse(dark.Brush,61,34,5,8);}
+        else{using var eyes=new SolidBrush(dark.Color);g.FillEllipse(eyes,29,34,5,8);g.FillEllipse(eyes,61,34,5,8);}
         g.FillEllipse(pink,43,43,9,6);g.DrawArc(dark,40,46,8,7,5,165);g.DrawArc(dark,48,46,8,7,10,165);
     }
     protected override void Dispose(bool disposing)

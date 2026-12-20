@@ -1,4 +1,5 @@
-using System.Drawing;
+﻿using System.Drawing;
+using System.Linq;
 using System.Text;
 
 namespace BeyondShell;
@@ -142,10 +143,10 @@ internal sealed class SignerForm : Form
                 "机器=" + (string.IsNullOrEmpty(info.Machine) ? "不绑" : info.Machine),
                 "到期=" + (info.Expiry > 0 ? info.ExpiryLocal?.ToString("yyyy-MM-dd") : "永久"),
                 code,
-            });
+            }.Select(s => s.Replace("|", "｜").Replace("\r", "\\r").Replace("\n", "\\n")));
             File.AppendAllText(Path.Combine(dir, LogName), line + Environment.NewLine, Encoding.UTF8);
         }
-        catch { }
+        catch (Exception e) { MessageBox.Show(this, "授权日志写入失败。 " + e.Message, "提示"); }
     }
 
     void ShowPublicKey()
@@ -166,7 +167,7 @@ internal sealed class SignerForm : Form
     static void Blink(Button b, string restore)
     {
         var t = new System.Windows.Forms.Timer { Interval = 1200 };
-        t.Tick += (_, _) => { t.Stop(); t.Dispose(); b.Text = restore; };
+        t.Tick += (_, _) => { t.Stop(); t.Dispose(); if (!b.IsDisposed) b.Text = restore; };
         t.Start();
     }
 }

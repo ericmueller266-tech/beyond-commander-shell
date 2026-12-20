@@ -42,8 +42,10 @@ internal static class ExtensionManifests
         string key = m.Groups[1].Value;
         foreach (var locale in new[] { "zh_CN", "zh", J.S(manifest, "default_locale"), "en" })
         {
-            if (string.IsNullOrEmpty(locale)) continue;
-            if (Load(Path.Combine(dir, "_locales", locale, "messages.json")) is not JsonObject messages) continue;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(locale ?? "", @"^[A-Za-z0-9_-]{2,16}\z")) continue;
+            var root = Path.GetFullPath(Path.Combine(dir, "_locales")) + Path.DirectorySeparatorChar;
+            var path = Path.GetFullPath(Path.Combine(root, locale, "messages.json"));
+            if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase) || Load(path) is not JsonObject messages) continue;
             foreach (var (k, v) in messages)
                 if (string.Equals(k, key, StringComparison.OrdinalIgnoreCase) && J.S(v, "message") != "") return J.S(v, "message");
         }

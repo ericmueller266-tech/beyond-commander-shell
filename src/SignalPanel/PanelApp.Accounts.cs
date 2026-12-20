@@ -88,6 +88,7 @@ internal sealed partial class PanelApp
     public void RemoveAccount(string name, string confirmName, bool detachOnly=false)
     {
         if (name != confirmName || !Regex.IsMatch(name ?? "", "^Account[0-9]+$", RegexOptions.IgnoreCase)) throw new PanelStoreException("请准确输入账号名称确认删除");
+        JsonObject removed = null;
         Store.MutateAccounts(accounts =>
         {
             var matches = accounts.OfType<JsonObject>().Where(a => S(a["name"]) == name).ToList();
@@ -99,14 +100,7 @@ internal sealed partial class PanelApp
             if (account["imported"] is JsonValue iv && iv.TryGetValue(out bool imported) && imported)
             {
                 Runner.StopOne(name,stopSignal:false, knownAccount:account);
-                using var ledgerLock = PanelStore.AcquireLedgerLock(Store.Root);
-                string ledger = Path.Combine(Store.Root, "deleted-accounts.json");
-                var retired = Store.ReadList(ledger);
-                if (!retired.Any(r => string.Equals(S(r?["name"]), name, StringComparison.OrdinalIgnoreCase)))
-                {
-                    retired.Add(new JsonObject { ["name"] = name, ["webPort"] = account["webPort"]?.DeepClone(), ["cdpPort"] = account["cdpPort"]?.DeepClone() });
-                    PanelStore.WriteJsonList(ledger, retired);
-                }
+                removed = new JsonObject { ["name"] = name, ["webPort"] = account["webPort"]?.DeepClone(), ["cdpPort"] = account["cdpPort"]?.DeepClone() };
                 accounts.Remove(account);
                 Store.Log("已从列表移除导入的账号 " + name + "（资料文件夹保留：" + dataDir + "）");
                 return;
@@ -130,6 +124,17 @@ internal sealed partial class PanelApp
             }
             accounts.Remove(account);
         });
+        if (removed != null)
+        {
+            using var ledgerLock = PanelStore.AcquireLedgerLock(Store.Root);
+            string ledger = Path.Combine(Store.Root, "deleted-accounts.json");
+            var retired = Store.ReadList(ledger);
+            if (!retired.Any(r => string.Equals(S(r?["name"]), name, StringComparison.OrdinalIgnoreCase)))
+            {
+                retired.Add(removed);
+                PanelStore.WriteJsonList(ledger, retired);
+            }
+        }
     }
 
     // ---------------- 导入其他方式多开的 Signal ----------------
@@ -351,7 +356,10 @@ internal sealed partial class PanelApp
         {
             string name = Uri.UnescapeDataString(m.Groups[1].Value);
             var body = PanelSecurity.ReadBody(req) as JsonObject;
-            RemoveAccount(name, S(body?["confirmName"]), body?["detachOnly"]?.GetValue<bool>()==true);
+            bool detach = false;
+            if (body?["detachOnly"] is JsonNode node && (node is not JsonValue flag || !flag.TryGetValue<bool>(out detach)))
+                return Done(new JsonObject { ["error"] = "detachOnly 必须是布尔值" }, 400);
+            RemoveAccount(name, S(body?["confirmName"]), detach);
             return Done(View());
         });
 
@@ -369,7 +377,7 @@ internal sealed partial class PanelApp
         server.Map("GET", "/api/desktop-external", (req, res) =>
         {
             try { return Done(new JsonObject { ["profiles"] = FindExternalProfiles() }); }
-            catch (Exception e) { return Done(new JsonObject { ["profiles"] = new JsonArray(), ["error"] = e.Message }); }
+            catch (Exception e) { return Done(new JsonObject { ["profiles"] = new JsonArray(), ["error"] = PublicError(e) }); }
         });
 
         server.Map("POST", "/api/desktop-import", (req, res) =>
@@ -379,7 +387,7 @@ internal sealed partial class PanelApp
                 string name = ImportExternalAccount(PanelSecurity.ReadBody(req) as JsonObject);
                 return Done(SignalAndAccounts(DesktopView(), name));
             }
-            catch (Exception e) { return Done(new JsonObject { ["error"] = e.Message }, 400); }
+            catch (Exception e) { return Done(new JsonObject { ["error"] = PublicError(e) }, 400); }
         });
 
         server.Map("POST", "/api/desktop-account", (req, res) =>
@@ -392,7 +400,7 @@ internal sealed partial class PanelApp
         {
             JsonObject reply;
             try { reply = StartDesktopAccount(PanelSecurity.ReadBody(req) as JsonObject); }
-            catch (Exception e) { reply = new JsonObject { ["error"] = e.Message }; }
+            catch (Exception e) { reply = new JsonObject { ["error"] = PublicError(e) }; }
             return Done(reply);
         });
     }
