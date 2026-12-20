@@ -148,6 +148,46 @@ static class AccountAdminTests
             Check(SignalProcessMatch.MainProcessesFor((string)a5["dataDir"]).Count == 1, "desktop start: second click does not open a second Signal");
             Check((bool)app.DesktopView()["accounts"][0]["running"] || (bool)new PanelApp(store, places).DesktopView()["accounts"][0]["running"], "desktop view: shows running");
             app.Runner.StopOne("Account62");
+
+            var hidden = Process.Start(new ProcessStartInfo(fakeSignal) {
+                UseShellExecute = false, CreateNoWindow = true,
+                ArgumentList = { "--user-data-dir=" + (string)a5["dataDir"] }
+            });
+            procs.Add(hidden);
+            req["restartOwned"] = true;
+            Check(Err(() => app.StartDesktopAccount(req)).Contains("侧栏") && !hidden.HasExited,
+                  "desktop: managed tray instance uses desktop exit hint");
+
+            string defaultName = app.NewAccount(existingDir: defaultDir);
+            var desktop = Find(defaultName).DeepClone().AsObject();
+            desktop["restartOwned"] = true;
+            Process Tray()
+            {
+                var p = Process.Start(new ProcessStartInfo(fakeSignal) { UseShellExecute = false, CreateNoWindow = true });
+                procs.Add(p);
+                return p;
+            }
+            var tray = Tray();
+            var fresh = new PanelApp(store, places);
+            var defaultRow = fresh.DesktopView()["accounts"].AsArray().Single(a => (string)a["name"] == defaultName);
+            Check((bool)defaultRow["running"], "desktop: implicit default profile is occupied");
+            string conflict = Err(() => fresh.StartDesktopAccount(desktop));
+            Check(conflict.Contains("托盘") && conflict.Contains("侧栏") && !conflict.Contains("导入") && !tray.HasExited,
+                  "desktop: windowless default owner reported without duplicate launch");
+            string other = Path.Combine(root, "other", "Signal.exe");
+            Directory.CreateDirectory(Path.GetDirectoryName(other));
+            File.Copy(fakeSignal, other);
+            var env = places.Env;
+            places.Env = k => k == "SIGNAL_DESKTOP_EXE" ? other : env(k);
+            try
+            {
+                Check(Err(() => fresh.StartDesktopAccount(desktop)).Contains("其他路径") && !tray.HasExited,
+                      "desktop: different executable refused");
+            }
+            finally { places.Env = env; }
+            var second = Tray();
+            Check(Err(() => fresh.StartDesktopAccount(desktop)).Contains("多个") && !tray.HasExited && !second.HasExited,
+                  "desktop: multiple default owners refused");
         }
         finally
         {

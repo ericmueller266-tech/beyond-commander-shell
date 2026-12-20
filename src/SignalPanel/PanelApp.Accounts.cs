@@ -176,7 +176,7 @@ internal sealed partial class PanelApp
             if (hit.row != null) { if (running) hit.row["running"] = true; return; }
             found.Add((id, new JsonObject { ["dataDir"] = full, ["source"] = source, ["running"] = running, ["isDefault"] = id == defaultDir.TrimEnd('\\').ToUpperInvariant() }));
         }
-        foreach (var p in SignalProcessMatch.List("Signal.exe").Where(r => Places.ProcessFilter?.Invoke(r.Exe) ?? true))
+        foreach (var p in ExternalProcesses())
         {
             string dir = ExternalSignalDir(p.CommandLine);
             if (!string.IsNullOrEmpty(dir)) Add(dir, "running", true);
@@ -210,15 +210,20 @@ internal sealed partial class PanelApp
         foreach (string d in dirs) foreach (string f in ShortcutFiles(d, depth - 1)) yield return f;
     }
 
-    List<SignalProcessMatch.Running> ExternalOwners(string dir) =>
-        SignalProcessMatch.List("Signal.exe").Where(p => (Places.ProcessFilter?.Invoke(p.Exe) ?? true) && string.Equals(ExternalSignalDir(p.CommandLine), dir, StringComparison.OrdinalIgnoreCase)).ToList();
+    IEnumerable<SignalProcessMatch.Running> ExternalProcesses() =>
+        SignalProcessMatch.List("Signal.exe").Where(p => Places.ProcessFilter?.Invoke(p.Exe) ?? true);
 
-    void StopExternalSignal(string dir)
+    List<SignalProcessMatch.Running> ExternalOwners(string dir) =>
+        ExternalProcesses().Where(p => string.Equals(ExternalSignalDir(p.CommandLine), dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)).ToList();
+
+    const string DesktopExitHint = "此账号已在 Signal 桌面端运行。请右键点击系统托盘中的 Signal 图标，选择退出，再点击侧栏账号。";
+
+    void StopExternalSignal(string dir, SignalProcessMatch.Running expected = null)
     {
         var owners = ExternalOwners(dir);
         if (owners.Count == 0) return;
-        const string hint = "请先从托盘退出这个 Signal 账号，再点导入。资料仍保留在原文件夹。";
-        if (owners.Count != 1) throw new PanelStoreException(hint);
+        string hint = expected != null ? DesktopExitHint : "请先从托盘退出这个 Signal 账号，再点导入。资料仍保留在原文件夹。";
+        if (owners.Count != 1 || (expected != null && owners[0] != expected)) throw new PanelStoreException(hint);
         Process proc;
         try { proc = Process.GetProcessById((int)owners[0].Pid); } catch { return; }
         using (proc)
@@ -228,8 +233,13 @@ internal sealed partial class PanelApp
             try { path = proc.MainModule?.FileName ?? ""; } catch { path = W.ProcessImage((uint)proc.Id); }
             if (owners[0].Exe == "" || !string.Equals(path, owners[0].Exe, StringComparison.OrdinalIgnoreCase) || !string.Equals(proc.ProcessName, "Signal", StringComparison.OrdinalIgnoreCase))
                 throw new PanelStoreException(hint);
-            if(!proc.CloseMainWindow())throw new PanelStoreException(hint);
-            if(!proc.WaitForExit(12000))throw new PanelStoreException(hint);
+            try
+            {
+                if (!proc.CloseMainWindow() || !proc.WaitForExit(expected == null ? 12000 : 2500))
+                    throw new PanelStoreException(hint);
+            }
+            catch (InvalidOperationException) when (proc.HasExited) { }
+            catch (System.ComponentModel.Win32Exception) { throw new PanelStoreException(hint); }
         }
     }
 
@@ -267,7 +277,8 @@ internal sealed partial class PanelApp
     {
         var cached = Volatile.Read(ref desktopView);   // 读请求会并行进来：先拿到本地，免得判断到一半被别的请求清掉
         if (cached != null && cached.View["signal"] != null && (DateTime.UtcNow - cached.At).TotalSeconds < 3) return cached.View;
-        var native = SignalProcessMatch.List("Signal.exe").Where(r => !SignalProcessMatch.IsHelper(r.CommandLine)).ToList();
+        var occupied = ExternalProcesses().Select(p => ExternalSignalDir(p.CommandLine))
+            .Where(dir => !string.IsNullOrEmpty(dir)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var rows = new JsonArray();
         foreach (var a in Store.GetAccounts().OfType<JsonObject>())
         {
@@ -276,7 +287,7 @@ internal sealed partial class PanelApp
             {
                 ["name"] = a["name"]?.DeepClone(), ["dataDir"] = a["dataDir"]?.DeepClone(), ["note"] = S(a["note"]),
                 ["cdpPort"] = PsInt(a["cdpPort"]), ["webPort"] = PsInt(a["webPort"]),
-                ["running"] = native.Any(r => SignalProcessMatch.IsAccountProcess("Signal.exe", r.CommandLine, dataDir)),
+                ["running"] = occupied.Contains(dataDir.TrimEnd('\\')),
             });
         }
         var fresh = new JsonObject { ["signal"] = SignalLocator.Find(Places), ["accounts"] = rows };
@@ -296,17 +307,23 @@ internal sealed partial class PanelApp
         string signal = SignalLocator.Find(Places) ?? throw new PanelStoreException("请先安装官方 Signal Desktop。");
         // 网页端可能正在启动这个账号：绝不再开第二个
         if (string.Equals(Queue.Starting, S(account["name"]), StringComparison.OrdinalIgnoreCase)) return new JsonObject { ["pending"] = true };
-        var live = SignalProcessMatch.MainProcessesFor(S(account["dataDir"]));
-        if (live.Count > 0)
+        string dir = S(account["dataDir"]);
+        var live = ExternalOwners(dir);
+        if (live.Count > 1)
+            throw new PanelStoreException("多个 Signal 实例正在使用此账号，请从托盘退出这些实例后重试。");
+        if (live.Count == 1)
         {
-            if(live.Count==1&&string.Equals(live[0].Exe,signal,StringComparison.OrdinalIgnoreCase)&&
-                !SignalProcessMatch.HasDebugPort(live[0].CommandLine)&&PsBool(request["restartOwned"])){
-                StopExternalSignal(S(account["dataDir"]));
-                live=SignalProcessMatch.MainProcessesFor(S(account["dataDir"]));
-            }
-            if (live.Count>0&&(live.Count != 1 || !string.Equals(live[0].Exe, signal, StringComparison.OrdinalIgnoreCase) || !SignalProcessMatch.HasDebugPort(live[0].CommandLine)))
-                throw new PanelStoreException("此账号已有不同的 Signal 实例在运行（可能是从别处打开的），请从托盘退出对应实例后重试。");
-            if(live.Count==1)return new JsonObject { ["pending"] = false };
+            var owner = live[0];
+            if (!string.Equals(owner.Exe, signal, StringComparison.OrdinalIgnoreCase))
+                throw new PanelStoreException("此账号正在由其他路径的 Signal 使用，请先退出该客户端再重试。");
+            // An implicit default profile is occupied, but is not a managed desktop instance.
+            if (!SignalProcessMatch.IsAccountProcess("Signal.exe", owner.CommandLine, dir))
+                throw new PanelStoreException(DesktopExitHint);
+            if (SignalProcessMatch.HasDebugPort(owner.CommandLine))
+                return new JsonObject { ["pending"] = false };
+            if (!PsBool(request["restartOwned"])) throw new PanelStoreException(DesktopExitHint);
+            StopExternalSignal(dir, owner);
+            if (ExternalOwners(dir).Count != 0) throw new PanelStoreException(DesktopExitHint);
         }
         int pid = AccountRunner.StartOfficialClient(account, signal);
         Store.UpdateRuntime(S(account["name"]), new JsonObject { ["name"] = account["name"]?.DeepClone(), ["signalPid"] = pid, ["bridgePid"] = 0 });
