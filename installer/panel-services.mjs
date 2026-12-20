@@ -32,6 +32,7 @@ export function panelServices(input, output) {
   lines.on('close', () => { if (enabled) stop(); });
   input.on('error',stop);
   output.on('error',stop);
+  output.once('close',stop);
   lines.on('line', line => {
     if (line==='panel-ready-v1' && !stopped) { enabled=true; return; }
     const [id, status, payload] = line.split(' ');
@@ -66,6 +67,7 @@ export function panelServices(input, output) {
   async function handle(req,res,url,sendJson) {
     const key = req.method+' '+url.pathname;
     if (!enabled || !routes.has(key)) return false;
+    if (res.destroyed || res.writableEnded) return true;
     const limit = routes.get(key);
     const path = url.pathname+url.search;
     if (Buffer.byteLength(path)>8192) { sendJson(res,400,unavailable); return true; }

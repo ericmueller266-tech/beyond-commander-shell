@@ -289,10 +289,12 @@ internal sealed class SignalBridge : IDisposable, IBridgeReader, IBridgeWriter, 
     public Task<JsonNode> Call(string method, params JsonNode[] args) => CallWithToken(default, method, args);
     async Task<JsonNode> CallWithToken(CancellationToken ct, string method, params JsonNode[] args)
     {
-        await EnsureInjected();
+        await EnsureInjected().WaitAsync(ct);
+        ct.ThrowIfCancellationRequested();
         string argList = string.Join(", ", args.Select(a => a == null ? "null" : a.ToJsonString(JsArgs)));
         bool readOnly = ReadOnly.Contains(method);
         try { return await Cdp.Evaluate("window.__sb." + method + "(" + argList + ")", retryOnContextLoss: readOnly, ct: ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception error)
         {
             if (method == "getMessages") throw new BridgeOperationException("message-read-failed", error) { ReadDiagnostic = SignalBridge_ReadDiag(error) };
@@ -344,7 +346,9 @@ internal sealed class SignalBridge : IDisposable, IBridgeReader, IBridgeWriter, 
         ct.ThrowIfCancellationRequested();
         await EnsureInjected().WaitAsync(ct);
         bool writerReady = false;
-        try { if (InstallAttachmentWriter != null) writerReady = await InstallAttachmentWriter(Cdp, (string)id); } catch { }
+        try { if (InstallAttachmentWriter != null) writerReady = await InstallAttachmentWriter(Cdp, (string)id).WaitAsync(ct); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch { }
         if (!writerReady) return new JsonObject { ["ok"] = false, ["error"] = "当前桌面端附件准备接口不可用，尚未调用发送", ["code"] = "attachment-writer-unavailable", ["stage"] = AttachmentProbeStage };
         ct.ThrowIfCancellationRequested();
         return await CallWithToken(ct, "sendMedia", id, body, files, bodyRanges ?? new JsonArray(), opts ?? new JsonObject());

@@ -183,7 +183,7 @@ internal sealed class BridgeGiphy(string work, IBridgeSend bridge, Action<JsonNo
         if ((double)pick["h"] > 0) file["height"] = pick["h"].DeepClone();
         ct.ThrowIfCancellationRequested();
         if (context == null || context != bridge.OnlineContext) return Bad(409, "context-lost");
-        var result = await bridge.SendMedia(Uri.UnescapeDataString(match.Groups[1].Value), text, new JsonArray(file), BridgeSendApi.Ranges(body["bodyRanges"], text.Length), opts);
+        var result = await bridge.SendMedia(Uri.UnescapeDataString(match.Groups[1].Value), text, new JsonArray(file), BridgeSendApi.Ranges(body["bodyRanges"], text.Length), opts, ct);
         record(result);
         return new(JsCompat.Truthy(result?["ok"]) ? 200 : 400, result);
     }

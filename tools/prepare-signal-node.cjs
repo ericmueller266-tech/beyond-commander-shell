@@ -143,7 +143,6 @@ if (!s.includes('BT_PANEL_RESPONSIVE_V1')) {
                 if (-not $process.HasExited) {
                     if ($null -eq $job.deadline) { $job.deadline = [datetime]::UtcNow.AddSeconds(15) }
                     if ([datetime]::UtcNow -lt $job.deadline) { $waiting = $true; return }
-                    try { $process.Kill() } catch {}
                     throw '统一库响应超时，原数据保留'
                 }
                 $result = ([string]$job.stdout.GetAwaiter().GetResult()) | ConvertFrom-Json

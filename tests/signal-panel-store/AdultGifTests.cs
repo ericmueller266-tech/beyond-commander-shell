@@ -10,6 +10,7 @@ static class AdultGifTests
         public int? OnlineContext { get; set; } = context;
         public string LastConversation { get; private set; }
         public string LastText { get; private set; }
+        public CancellationToken LastToken { get; private set; }
         public JsonNode LastFiles { get; private set; }
         public Task<JsonNode> WarmLinkPreview(JsonNode text) => Task.FromResult<JsonNode>(new JsonObject());
         public Task<JsonNode> SendText(JsonNode id, JsonNode text, JsonNode ranges, JsonNode options) => Task.FromResult<JsonNode>(new JsonObject { ["ok"] = true });
@@ -17,6 +18,7 @@ static class AdultGifTests
         {
             LastConversation = id?.ToString();
             LastText = text?.ToString();
+            LastToken = ct;
             LastFiles = files;
             return Task.FromResult<JsonNode>(new JsonObject { ["ok"] = true, ["messageId"] = "m-1" });
         }
@@ -182,7 +184,9 @@ static class AdultGifTests
 
             // send-adult-gif succeeds and persists recent
             using var sendBody = new MemoryStream(Encoding.UTF8.GetBytes("""{"id":"SafeClip1","text":"hi"}"""));
-            var sendRes = svc.Handle(new Uri("http://127.0.0.1:7802/api/conversations/c1/send-adult-gif"), "POST", false, false, sendBody, default).GetAwaiter().GetResult();
+            using var sending = new CancellationTokenSource();
+            var sendRes = svc.Handle(new Uri("http://127.0.0.1:7802/api/conversations/c1/send-adult-gif"), "POST", false, false, sendBody, sending.Token).GetAwaiter().GetResult();
+            Check(fakeSend.LastToken == sending.Token, "media send preserves caller cancellation");
             Check(sendRes.Status == 200 && fakeSend.LastConversation == "c1" && recorded != null, "adult-gif: send-adult-gif fetches mp4, validates magic, and sends");
 
             var recent = svc.Handle(new Uri("http://127.0.0.1:7802/api/adult-gif/recent"), "GET", false, false, Stream.Null, default).GetAwaiter().GetResult();

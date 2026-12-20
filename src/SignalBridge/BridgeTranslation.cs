@@ -24,15 +24,19 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
         {
             if (digest == null) return;
             name = @"Local\BeyondTranslation.v1." + digest;
-            mutex = new Mutex(false, name + ".lock");
-            memory = MemoryMappedFile.CreateOrOpen(name, 24);
-            view = memory.CreateViewAccessor();
+            try
+            {
+                mutex = new Mutex(false, name + ".lock");
+                memory = MemoryMappedFile.CreateOrOpen(name, 24);
+                view = memory.CreateViewAccessor();
+            }
+            catch { Dispose(); throw; }
         }
 
         internal IDisposable Sync()
         {
             if (mutex == null) return null;
-            try { if (!mutex.WaitOne(1000)) throw new TimeoutException("翻译队列繁忙"); }
+            try { if (!mutex.WaitOne(1000)) throw new IOException("翻译队列繁忙"); }
             catch (AbandonedMutexException) { }
             try
             {
@@ -186,8 +190,10 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
         lock (routes) { r = Get(key); r.Users++; }
         bool local = false, shared = false;
         EventWaitHandle slot = null;
+        int released = 0;
         void Release()
         {
+            if (Interlocked.Exchange(ref released, 1) != 0) return;
             slot?.Dispose();
             if (shared) global.Release();
             if (local) r.Slots.Release();

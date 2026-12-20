@@ -11,7 +11,7 @@ internal interface IBridgeSend
     int? OnlineContext { get; }
     Task<JsonNode> WarmLinkPreview(JsonNode text);
     Task<JsonNode> SendText(JsonNode id,JsonNode text,JsonNode ranges,JsonNode opts);
-    Task<JsonNode> SendMedia(JsonNode id,JsonNode text,JsonNode files,JsonNode ranges,JsonNode opts, CancellationToken ct = default);
+    Task<JsonNode> SendMedia(JsonNode id,JsonNode text,JsonNode files,JsonNode ranges,JsonNode opts, CancellationToken ct);
     Task<JsonNode> EditMessage(JsonNode id,JsonNode target,JsonNode text,JsonNode ranges,JsonNode opts = null);
     Task<JsonNode> DeleteMessage(JsonNode id,JsonNode target,bool everyone);
     Task<JsonNode> SendReaction(JsonNode id,JsonNode target,JsonNode emoji,bool remove);
@@ -207,7 +207,7 @@ internal sealed class BridgeSendApi(IBridgeSend bridge, Action<JsonNode> record,
                 Yes(files[0]["voice"]) || !empty || opts.ContainsKey("quoteMessageId"))) return Bad("view-once-needs-one-image-or-video");
             opts["viewOnce"]=once;
             ct.ThrowIfCancellationRequested();
-            result=await bridge.SendMedia(id,text,files,ranges,opts);
+            result=await bridge.SendMedia(id,text,files,ranges,opts,ct);
         }
         else
         {
