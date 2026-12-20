@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -169,39 +170,43 @@ internal static class AiScan
         // 查的内容一样，但这几样凑在一起是杀毒软件最警惕的写法，容易被误杀。脚本内容是编进程序的常量，每次运行前重写一遍。
         string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BeyondCommander", "scan");
         Directory.CreateDirectory(folder);
-        string file = Path.Combine(folder, "computer-check.ps1");
-        File.WriteAllText(file, Script, new UTF8Encoding(true));   // 带 BOM：Windows PowerShell 5.1 才按 UTF-8 读中文
-        foreach (var arg in Core.psFileArgs(file, new[] { "-NoLogo", "-NoProfile", "-NonInteractive" })) psi.ArgumentList.Add(arg);
-        psi.Environment["PSModulePath"] = Path.Combine(dir, "Modules");
-        psi.Environment.Remove("BEYOND_OS_SUMMARY");
+        string file = Path.Combine(folder, $"computer-check-{Guid.NewGuid():N}.ps1");
         try
         {
-            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
-            var name = key?.GetValue("ProductName") as string;
-            var version = Environment.OSVersion.Version;
-            if (!string.IsNullOrWhiteSpace(name))
+            File.WriteAllText(file, Script, new UTF8Encoding(true));   // 带 BOM：Windows PowerShell 5.1 才按 UTF-8 读中文
+            foreach (var arg in Core.psFileArgs(file, new[] { "-NoLogo", "-NoProfile", "-NonInteractive" })) psi.ArgumentList.Add(arg);
+            psi.Environment["PSModulePath"] = Path.Combine(dir, "Modules");
+            psi.Environment.Remove("BEYOND_OS_SUMMARY");
+            try
             {
-                if (version.Build >= 22000) name = name.Replace("Windows 10", "Windows 11");
-                psi.Environment["BEYOND_OS_SUMMARY"] = $"系统：Microsoft {name} {version.ToString(3)}；已开机 {Math.Round(Environment.TickCount64 / 3600000d)} 小时";
+                using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+                var name = key?.GetValue("ProductName") as string;
+                var version = Environment.OSVersion.Version;
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    if (version.Build >= 22000) name = name.Replace("Windows 10", "Windows 11");
+                    psi.Environment["BEYOND_OS_SUMMARY"] = $"系统：Microsoft {name} {version.ToString(3)}；已开机 {Math.Round(Environment.TickCount64 / 3600000d)} 小时";
+                }
             }
+            catch { /* The existing CIM query remains available on restricted installations. */ }
+            using var child = Process.Start(psi) ?? throw new IOException("PowerShell 没有启动");
+            child.StandardInput.Close();
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+            limit.CancelAfter(TimeSpan.FromMinutes(3));
+            using var stop = limit.Token.Register(() => { try { if (!child.HasExited) child.Kill(true); } catch { } });
+            var errors = child.StandardError.ReadToEndAsync();
+            var text = new StringBuilder();
+            while (await child.StandardOutput.ReadLineAsync(limit.Token) is string line)
+                if (text.Length < MaxReport * 2) text.AppendLine(line);
+            await child.WaitForExitAsync(limit.Token);
+            try { await errors; } catch { }
+            string report = Redact(text.ToString().TrimEnd());
+            if (!report.EndsWith("end", StringComparison.Ordinal)) report += "\n\n（收集没有全部完成，以上为已收集到的部分）";
+            else report = report[..^3].TrimEnd();
+            if (report.Length > MaxReport) report = report[..MaxReport] + "\n\n（报告过长，后面的内容已截掉）";
+            return report;
         }
-        catch { /* The existing CIM query remains available on restricted installations. */ }
-        using var child = Process.Start(psi) ?? throw new IOException("PowerShell 没有启动");
-        child.StandardInput.Close();
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
-        limit.CancelAfter(TimeSpan.FromMinutes(3));
-        using var stop = limit.Token.Register(() => { try { if (!child.HasExited) child.Kill(true); } catch { } });
-        var errors = child.StandardError.ReadToEndAsync();
-        var text = new StringBuilder();
-        while (await child.StandardOutput.ReadLineAsync(limit.Token) is string line)
-            if (text.Length < MaxReport * 2) text.AppendLine(line);
-        await child.WaitForExitAsync(limit.Token);
-        try { await errors; } catch { }
-        string report = Redact(text.ToString().TrimEnd());
-        if (!report.EndsWith("end", StringComparison.Ordinal)) report += "\n\n（收集没有全部完成，以上为已收集到的部分）";
-        else report = report[..^3].TrimEnd();
-        if (report.Length > MaxReport) report = report[..MaxReport] + "\n\n（报告过长，后面的内容已截掉）";
-        return report;
+        finally { try { File.Delete(file); } catch (Exception ex) { Log.Write("scan cleanup", ex.GetType().Name); } }
     }
 
     // 报告里去掉用户名、电脑名：换成占位符
@@ -210,7 +215,8 @@ internal static class AiScan
         foreach (var (value, mark) in new[] {
                      (Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "%USERPROFILE%"),
                      (Environment.UserName, "<用户>"), (Environment.MachineName, "<电脑>") })
-            if (!string.IsNullOrEmpty(value) && value.Length >= 2) text = text.Replace(value, mark, StringComparison.OrdinalIgnoreCase);
+            if (!string.IsNullOrEmpty(value))
+                text = Regex.Replace(text, $@"(?<!\w){Regex.Escape(value)}(?!\w)", mark, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         return text;
     }
 
@@ -229,6 +235,9 @@ internal static class AiScan
         ["fireworks"] = ("Fireworks AI", "https://api.fireworks.ai/inference/v1/chat/completions", "accounts/fireworks/models/deepseek-v4p1-flash-1017"),
         ["mistral"] = ("Mistral", "https://api.mistral.ai/v1/chat/completions", "mistral-medium-2508"),
     };
+
+    internal static string ProviderForHost(string host) =>
+        Builtin.FirstOrDefault(pair => new Uri(pair.Value.url).IdnHost == host).Key;
 
     static string Sv(JsonNode n, string key, string fallback = "") { string v = J.S(n, key); return v == "" ? fallback : v; }
     static string Mask(string key) => key.Length > 8 ? "•••• " + key[^4..] : "••••••••";

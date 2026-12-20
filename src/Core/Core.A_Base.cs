@@ -98,7 +98,12 @@ internal static partial class Core
             var errTask = p.StandardError.ReadToEndAsync();
             using var cts = new CancellationTokenSource(timeout);
             try { await p.WaitForExitAsync(cts.Token); }
-            catch (OperationCanceledException) { try { p.Kill(true); } catch { } return ""; }
+            catch (OperationCanceledException)
+            {
+                try { p.Kill(true); } catch { }
+                _ = Task.WhenAll(outTask, errTask).ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+                return "";
+            }
             string output = await outTask; await errTask;
             return p.ExitCode == 0 ? output : "";
         }

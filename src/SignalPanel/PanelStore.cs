@@ -272,7 +272,7 @@ internal sealed class PanelStore
         using var _ = AcquireLock(RuntimePath + ".lock", "运行记录正在保存，请稍后重试");
         var items = new JsonArray();
         foreach (var item in GetRuntime())
-            if (item != null && Str(item["name"]) != name) items.Add(item.DeepClone());
+            if (item != null && !string.Equals(Str(item["name"]), name, StringComparison.OrdinalIgnoreCase)) items.Add(item.DeepClone());
         if (row != null) items.Add(row.DeepClone());
         WriteJsonList(RuntimePath, items);
     }

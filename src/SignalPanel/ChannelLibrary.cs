@@ -114,6 +114,7 @@ internal static class ChannelLibrary
         string host = u.IdnHost.ToLowerInvariant();
         bool bad = u.Scheme != "https" || u.UserInfo.Length > 0 || u.Fragment.Length > 1 || !host.Contains('.') ||
                    Regex.IsMatch(host, @"^(localhost|.*\.(local|lan|internal))$", RegexOptions.IgnoreCase) || Regex.IsMatch(host, @"^[\d.]+$") ||
+            System.Net.IPAddress.TryParse(host.TrimEnd('.'), out _) || Uri.CheckHostName(host) == UriHostNameType.IPv4 ||
                    u.HostNameType == UriHostNameType.IPv6 || host.Contains(':');
         if (bad) throw Failure("自定义地址须为公网域名 HTTPS");
         string query = u.Query.TrimStart('?');
@@ -279,10 +280,19 @@ internal static class ChannelLibrary
                     // Serialize stale-owner checks so a second cleaner cannot move a new owner's lock.
                     using var cleanup = new FileStream(lockDir + ".cleanup", FileMode.OpenOrCreate,
                         FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
-                    JsonNode owner;
-                    using (var stream = new FileStream(Path.Combine(lockDir, "owner.json"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
-                        owner = JsonNode.Parse(stream);
-                    if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - (long)owner["time"].Num() > 120000 && !PanelPaths.ProcessAlive(PanelPaths.Pid(owner["pid"])))
+                    JsonObject owner = null;
+                    try
+                    {
+                        using var stream = new FileStream(Path.Combine(lockDir, "owner.json"), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                        owner = JsonNode.Parse(stream) as JsonObject;
+                    }
+                    catch (FileNotFoundException) { }
+                    catch (JsonException) { }
+                    bool staleLock = owner?["time"] is JsonValue time && time.TryGetValue<long>(out long created) &&
+                        owner["pid"] is JsonValue pid && pid.TryGetValue<int>(out int process) && process > 0
+                        ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - created > 120000 && !PanelPaths.ProcessAlive(process)
+                        : DateTime.UtcNow - Directory.GetLastWriteTimeUtc(lockDir) > TimeSpan.FromSeconds(120);
+                    if (staleLock)
                     {
                         string stale = lockDir + ".stale-" + Guid.NewGuid().ToString("N");
                         Directory.Move(lockDir, stale);

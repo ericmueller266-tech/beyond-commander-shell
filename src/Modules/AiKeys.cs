@@ -27,14 +27,17 @@ internal static class AiKeys
     {
         lock (Gate)
         {
+            byte[] bytes = null;
             try
             {
-                byte[] bytes;
-                try { bytes = File.ReadAllBytes(FilePath); }
+                for (int attempt = 0; ; attempt++)
+                try { bytes = File.ReadAllBytes(FilePath); break; }
                 catch (FileNotFoundException) when (cache == null && !File.Exists(FilePath + ".bak"))
                 {
                     return new List<JsonObject>(); // 首次使用
                 }
+                catch (IOException ex) when (attempt < 3 && (ex.HResult & 0xffff) is 32 or 33)
+                { Thread.Sleep(30 << attempt); }
                 // 缓存只复用同一份文件的解密结果。读失败不视为删除，更不能以旧备份重新启用已撤销的密钥。
                 if (cache == null || !bytes.AsSpan().SequenceEqual(cachedBytes))
                 {
@@ -51,6 +54,7 @@ internal static class AiKeys
                 }
                 return cache.Select(r => (JsonObject)r.DeepClone()).ToList();
             }
+            catch (IOException ex) when (bytes == null && ex is not FileNotFoundException and not DirectoryNotFoundException) { throw; }
             catch (Exception e)
             {
                 Log.Write("ai keys unreadable", e.GetType().Name);
@@ -166,9 +170,21 @@ internal static class AiKeys
         foreach(string pair in req.RequestUri.Query.TrimStart('?').Split('&'))
             if(pair.StartsWith("key=",StringComparison.Ordinal)) keys.Add(Uri.UnescapeDataString(pair[4..]));
         if(keys.Count==0)return null;
-        var matches=All().Where(r=>keys.Contains(J.S(r,"key"))).ToList();
+        string host = req.RequestUri.IdnHost.ToLowerInvariant();
+        string provider = host switch
+        {
+            "api.deepl.com" or "api-free.deepl.com" => "deepl",
+            "api.venice.ai" => "venice",
+            _ => AiScan.ProviderForHost(host)
+        };
+        var candidates = All().Where(r => keys.Contains(J.S(r,"key"))).ToList();
+        var matches = candidates.Where(r => J.S(r,"provider") == "custom"
+            ? Uri.TryCreate(J.S(r,"baseUrl"), UriKind.Absolute, out var url) &&
+              url.IdnHost.Equals(host, StringComparison.OrdinalIgnoreCase)
+            : J.S(r,"provider") == provider).ToList();
         if(!matches.Any(r=>J.S(r,"proxyHost")!=""))return null;
-        if(matches.Count!=1)throw new InvalidOperationException("多个记录使用相同的代理密钥，请合并重复记录");
+        if(matches.Select(r => (J.S(r,"proxyHost"), J.S(r,"proxyPort"), J.S(r,"proxyUser"), J.S(r,"proxyPassword"))).Distinct().Count()!=1)
+            throw new InvalidOperationException("同一目标的密钥配置了不同代理，请检查重复记录");
         return ChannelProxy(matches[0]);
     }
     // A request owns its HttpClient (timeouts and response limits vary by caller).
@@ -228,11 +244,15 @@ internal static class AiKeys
                 });
                 if (proxyPool.Count>=50)
                 {
-                    var first=proxyPool.First();
-                    proxyPool.Remove(first.Key);
-                    first.Value.Retire();
+                    var first=proxyPool.FirstOrDefault(pair => pair.Value.Active == 0);
+                    if (first.Key == null) { route.Retired = true; }
+                    else
+                    {
+                        proxyPool.Remove(first.Key);
+                        first.Value.Retire();
+                    }
                 }
-                proxyPool.Add(id, route);
+                if (!route.Retired) proxyPool.Add(id, route);
             }
             route.Active++;
             return new ProxyClient(route) { Timeout=TimeSpan.FromMinutes(6),MaxResponseContentBufferSize=16*1024*1024 };
@@ -251,31 +271,35 @@ internal static class AiKeys
     // 把各环境翻译设置里已经填过的密钥收集过来（只加没有的，不动原来的）
     public static int ImportFromEnvironments()
     {
-        var list = All();
-        var known = new HashSet<string>(list.Select(r => J.S(r, "provider") + "\n" + J.S(r, "key")));
-        int added = 0;
-        foreach (var cfg in PatchStore.ReadAll(TranslateConfigPrefix))
+        lock (Gate)
         {
-            var node = cfg is JsonValue v && v.TryGetValue<string>(out var s) ? J.Parse(s) : cfg;
-            var profiles = J.Get(node, "profiles") as JsonObject;
-            var found = new List<(string provider, string name, string key, string model, JsonNode profile)>();
-            if (J.Get(node, "savedKeys") is JsonArray rows)
-                foreach (var r in rows) { string p = J.S(r, "provider"); found.Add((p, J.S(r, "name"), J.S(r, "key"), J.S(r, "model"), p.StartsWith("custom:") ? J.Get(profiles, p) : null)); }
-            if (profiles != null)
-                foreach (var (p, prof) in profiles) found.Add((p, "", J.S(prof, "key"), J.S(prof, "model"), prof));
-            foreach (var f in found)
+            var list = All();
+            var known = new HashSet<string>(list.Select(r => J.S(r, "provider") + "\n" + J.S(r, "key")));
+            int added = 0;
+            foreach (var cfg in PatchStore.ReadAll(TranslateConfigPrefix))
             {
-                string key = (f.key ?? "").Trim();
-                if (key == "") continue;
-                bool custom = f.provider.StartsWith("custom:");
-                string provider = custom ? "custom" : f.provider;
-                if (!Providers.Contains(provider) || !known.Add(provider + "\n" + key)) continue;
-                var input = new JsonObject { ["provider"] = provider, ["name"] = custom ? J.S(f.profile, "name") : f.name == "" ? "从翻译设置导入" : f.name, ["key"] = key, ["model"] = f.model };
-                if (custom) { input["apiFormat"] = J.S(f.profile, "apiFormat"); input["baseUrl"] = J.S(f.profile, "baseUrl"); }
-                try { Save(input); added++; } catch { }
+                var node = cfg is JsonValue v && v.TryGetValue<string>(out var s) ? J.Parse(s) : cfg;
+                var profiles = J.Get(node, "profiles") as JsonObject;
+                var found = new List<(string provider, string name, string key, string model, JsonNode profile)>();
+                if (J.Get(node, "savedKeys") is JsonArray rows)
+                    foreach (var r in rows) { string p = J.S(r, "provider"); found.Add((p, J.S(r, "name"), J.S(r, "key"), J.S(r, "model"), p.StartsWith("custom:") ? J.Get(profiles, p) : null)); }
+                if (profiles != null)
+                    foreach (var (p, prof) in profiles) found.Add((p, "", J.S(prof, "key"), J.S(prof, "model"), prof));
+                foreach (var f in found)
+                {
+                    string key = (f.key ?? "").Trim();
+                    if (key == "") continue;
+                    bool custom = f.provider.StartsWith("custom:");
+                    string provider = custom ? "custom" : f.provider;
+                    if (!Providers.Contains(provider) || !known.Add(provider + "\n" + key)) continue;
+                    var input = new JsonObject { ["provider"] = provider, ["name"] = custom ? J.S(f.profile, "name") : f.name == "" ? "从翻译设置导入" : f.name, ["key"] = key, ["model"] = f.model };
+                    if (custom) { input["apiFormat"] = J.S(f.profile, "apiFormat"); input["baseUrl"] = J.S(f.profile, "baseUrl"); }
+                    try { Save(input); added++; }
+                    catch (Exception e) { Log.Write("ai key import failed", provider, e.GetType().Name); }
+                }
             }
+            return added;
         }
-        return added;
     }
 
     // 统一密钥在翻译设置里的样子：自定义接口用一个固定的 custom:<uuid> 通道（由统一密钥的 id 算出来，每次一样）
@@ -296,6 +320,7 @@ internal static class AiKeys
         bool custom = J.S(g, "provider") == "custom";
         return new JsonObject
         {
+            ["globalKeyId"] = J.S(g,"id"),
             ["name"] = name.Length > 60 ? name[..60] : name, ["key"] = J.S(g, "key"), ["model"] = J.S(g, "model"),
             ["apiFormat"] = custom ? J.S(g, "apiFormat") : "chat", ["baseUrl"] = custom ? J.S(g, "baseUrl") : "",
             ["addressMode"] = "auto", ["authMode"] = "auto",
@@ -333,7 +358,10 @@ internal static class AiKeys
                 ["apiFormat"] = J.S(g, "apiFormat"), ["baseUrl"] = J.S(g, "baseUrl"), ["addressMode"] = "auto", ["authMode"] = "auto",
             });
             // TranslationKeys orders the selected record first. Keep all saved options.
-            if (applied.Add(pid)) profiles[pid] = LibraryProfile(g);
+            if (applied.Add(pid))
+            {
+                profiles[pid] = LibraryProfile(g);
+            }
         }
         o["savedKeys"] = new JsonArray(keep.ToArray());
         o["profiles"] = profiles;
@@ -367,7 +395,13 @@ internal static class AiKeys
             foreach (var (pid, p) in profiles.ToList())
             {
                 // Restore the independent profile even after rotation or a late save.
-                if (J.S(p,"key") == "" || !globals.Any(g => ProfileId(g) == pid && J.S(g,"key") == J.S(p,"key"))) continue;
+                string origin = J.S(p,"globalKeyId");
+                if (!origin.StartsWith(IdPrefix, StringComparison.Ordinal)) continue;
+                if (J.S(p,"key") == "" || !globals.Any(g => ProfileId(g) == pid && J.S(g,"key") == J.S(p,"key")))
+                {
+                    (p as JsonObject)?.Remove("globalKeyId");
+                    continue;
+                }
                 if (before?[pid] is JsonObject original) profiles[pid] = original.DeepClone();
                 else profiles.Remove(pid);
             }

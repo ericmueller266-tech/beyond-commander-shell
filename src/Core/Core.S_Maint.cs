@@ -118,11 +118,16 @@ internal static partial class Core
     // JS 的 a.localeCompare(b, 'en', { numeric: true })：数字按大小比，其它按字母
     static int naturalCompare(string a, string b)
     {
-        var ra = Regex.Matches(a ?? "", @"\d+|\D+"); var rb = Regex.Matches(b ?? "", @"\d+|\D+");
+        var ra = Regex.Matches(a ?? "", @"[0-9]+|[^0-9]+"); var rb = Regex.Matches(b ?? "", @"[0-9]+|[^0-9]+");
         for (int i = 0; i < Math.Min(ra.Count, rb.Count); i++)
         {
             string x = ra[i].Value, y = rb[i].Value; int c;
-            if (char.IsDigit(x[0]) && char.IsDigit(y[0])) { c = decimal.Parse(x).CompareTo(decimal.Parse(y)); }
+            if (char.IsAsciiDigit(x[0]) && char.IsAsciiDigit(y[0]))
+            {
+                x = x.TrimStart('0'); y = y.TrimStart('0');
+                c = x.Length.CompareTo(y.Length);
+                if (c == 0) c = string.CompareOrdinal(x, y);
+            }
             else c = string.Compare(x, y, CultureInfo.InvariantCulture, CompareOptions.IgnoreCase);
             if (c != 0) return c;
         }

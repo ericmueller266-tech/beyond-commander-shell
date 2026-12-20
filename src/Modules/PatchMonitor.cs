@@ -29,10 +29,11 @@ internal sealed class PatchMonitor
     void accept(Tab tab, Rec r, string value)
     {
         if (value is "ready" or "enabled") r.everReady = true;
-        if (value == "unknown" && r.everReady) { r.previous = value; return; }
         r.count = r.previous == value ? r.count + 1 : 1;
         r.previous = value;
-        bool bad = value is "partial" or "offline";
+        bool unknown = value == "unknown" && r.everReady;
+        if (unknown && r.count < 5) return;
+        bool bad = value is "partial" or "offline" || unknown;
         if ((bad || value == "unknown") && r.count < 2) return;
         if (r.alerted && value == "enabled") return;
         if (value == r.status) return;

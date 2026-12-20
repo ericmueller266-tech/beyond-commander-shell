@@ -67,6 +67,11 @@ internal sealed class PatchStore
                 }
             }
         }
+        else if (File.Exists(file + ".bak"))
+        {
+            try { root = LoadRoot(file + ".bak", out plain); restored = root != null; }
+            catch (Exception e) { Log.Write("patch store bak unreadable", envKey, e.Message); }
+        }
         if (root != null)
         {
             migrated = J.IsTrue(J.Get(root, "migrated"));
@@ -141,7 +146,7 @@ internal sealed class PatchStore
                         stagedHan=null;
                         var saved=ConfirmSaved();
                         try { await deliver(safe); } catch(Exception e) { Log.Write("han rollback delivery",e.Message); }
-                        await saved;
+                    if (!await saved) Log.Write("han rollback save failed", key);
                     } catch(Exception e) { Log.Write("han rollback",e.Message); }
                 }
                 throw;
@@ -326,7 +331,11 @@ internal sealed class PatchStore
             catch (Exception e) { Log.Write("patch store save failed", k, e.Message); return false; }
         }, TaskScheduler.Default);
         _ = writing.ContinueWith(t=>Js.Post(()=>RetryLatest(t)),TaskScheduler.Default);
-        if (wait) { try { writing.Wait(5000); } catch { } }
+        if (wait)
+        {
+            try { if (!writing.Wait(5000)) Log.Write("patch store save timeout", key); }
+            catch (Exception e) { Log.Write("patch store wait failed", key, e.Message); }
+        }
     }
 
 

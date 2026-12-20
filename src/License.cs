@@ -47,8 +47,8 @@ internal sealed class License
         string seed = null;
         try
         {
-            using var k = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)
-                .OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
+            using var root = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var k = root.OpenSubKey(@"SOFTWARE\Microsoft\Cryptography");
             seed = k?.GetValue("MachineGuid") as string;
         }
         catch { }

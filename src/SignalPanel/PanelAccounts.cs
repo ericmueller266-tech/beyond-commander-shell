@@ -93,7 +93,9 @@ internal sealed class AccountRunner
     {
         key = (key ?? "").Trim();
         if (key.Contains('\r') || key.Contains('\n')) throw new PanelStoreException("GIF 密钥不能包含换行");
-        var obj = GetSettings() ?? new JsonObject();
+        var obj = GetSettings();
+        if (obj == null && File.Exists(store.SettingsPath)) throw new PanelStoreException("面板设置文件无效，未覆盖原设置");
+        obj ??= new JsonObject();
         obj["giphyKey"] = key;
         PanelStore.WriteAtomicText(store.SettingsPath, obj.ToJsonString(Indented));
         string envFile = Path.Combine(store.Work, ".env");
@@ -309,7 +311,7 @@ internal sealed class AccountRunner
             foreach (string key in new[] { "HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY" }) info.Environment[key] = proxy;
             info.Environment["NO_PROXY"] = "localhost,127.0.0.1";
         }
-        using var p = Process.Start(info);
+        using var p = Process.Start(info) ?? throw new PanelStoreException("Signal 未启动");
         return p.Id;
     }
 
@@ -471,10 +473,15 @@ internal sealed class AccountRunner
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             WorkingDirectory = workDir ?? store.Root,
         };
-        using var p = Process.Start(psi);
+        using var p = Process.Start(psi) ?? throw new PanelStoreException("Node 未启动");
         var o = p.StandardOutput.ReadToEndAsync();
         var e = p.StandardError.ReadToEndAsync();
-        if (!p.WaitForExit(180000)) { try { p.Kill(true); } catch { } return (-1, "超时"); }
+        if (!p.WaitForExit(180000))
+        {
+            try { p.Kill(true); } catch { }
+            _ = Task.WhenAll(o, e).ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+            return (-1, "超时");
+        }
         p.WaitForExit();
         return (p.ExitCode, (o.Result + e.Result).Trim());
     }

@@ -29,12 +29,14 @@ internal sealed class WorkspaceTray
         if (t != null) { try { t.Visible = false; t.ContextMenuStrip?.Dispose(); t.Dispose(); } catch { } }
     }
 
+    static string TrayName(string name) => name.Length <= 63 ? name : name[..(char.IsHighSurrogate(name[62]) ? 62 : 63)];
+
     internal void RefreshAppearance()
     {
         var win = window();
         if (tray == null || win == null) return;
         tray.Icon = win.Icon ?? SystemIcons.Application;
-        tray.Text = win.DisplayName;
+        tray.Text = TrayName(win.DisplayName);
     }
 
     // 建好托盘图标（已经有了就只刷新图标和名字）。启动时调一次，之后一直在
@@ -52,7 +54,7 @@ internal sealed class WorkspaceTray
                 menu.Items.Add(new ToolStripSeparator());
                 menu.Items.Add("退出指挥舱", null, (_, _) => { if (!stopping()) quit(); });
                 menu.Opening += (_, _) => toTray.Visible = !hidden;
-                tray = new NotifyIcon { Text = win.DisplayName, Icon = win.Icon ?? SystemIcons.Application, ContextMenuStrip = menu, Visible = true };
+                tray = new NotifyIcon { Text = TrayName(win.DisplayName), Icon = win.Icon ?? SystemIcons.Application, ContextMenuStrip = menu, Visible = true };
                 tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) Restore(); };
             }
             win.RefreshWindowIcon();

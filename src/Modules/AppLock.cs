@@ -91,7 +91,7 @@ internal sealed class AppLock
     int fails;
     long waitUntil;
 
-    static bool Valid(string pin) => pin != null && System.Text.RegularExpressions.Regex.IsMatch(pin, @"^\d{6}$");
+    internal static bool Valid(string pin) => pin != null && System.Text.RegularExpressions.Regex.IsMatch(pin, @"^[0-9]{6}\z");
     static string HashOf(string pin, string salt) => Convert.ToHexString(Scrypt.Derive(Encoding.UTF8.GetBytes(pin), Convert.FromHexString(salt), 16384, 8, 1, 32)).ToLowerInvariant();
 
     public AppLock(string file, Action<bool> onChange)
@@ -176,7 +176,7 @@ internal sealed class AppLock
     public object Unlock(string pin)
     {
         if (!locked) return new { ok = true };
-        long t = Js.Now;
+        long t = Environment.TickCount64;
         if (t < waitUntil) return new { ok = false, wait = (long)Math.Ceiling((waitUntil - t) / 1000.0) };
         if (!Matches(pin))
         {

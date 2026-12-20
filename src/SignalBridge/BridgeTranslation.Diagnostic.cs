@@ -30,8 +30,8 @@ internal sealed partial class BridgeTranslation
             if (reply[1] == 0) return null;
             if (reply[1] == 255 || (reply[1] == 2 && auth == null)) return "denied";
             if (reply[1] != 2) return "protocol";
-            var user = Encoding.UTF8.GetBytes(auth.UserName);
-            var password = Encoding.UTF8.GetBytes(auth.Password);
+            var user = Encoding.UTF8.GetBytes(auth.UserName ?? "");
+            var password = Encoding.UTF8.GetBytes(auth.Password ?? "");
             if (user.Length is 0 or >255 || password.Length is 0 or >255) return "denied";
             byte[] packet = [1, (byte)user.Length, ..user, (byte)password.Length, ..password];
             try { await stream.WriteAsync(packet, token); }

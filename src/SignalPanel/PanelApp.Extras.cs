@@ -202,14 +202,16 @@ internal sealed partial class PanelApp
             }
             var input = JsonNode.Parse(new UTF8Encoding(false).GetString(buffer.GetBuffer(), 0, (int)buffer.Length));
             if (input is not JsonObject request) return PanelReply.Error("转写操作无效", 400);
+            Task<BridgeReply> pending;
             await audioGate.WaitAsync(timeout.Token);
             try
             {
                 audio ??= new WebAudio(Path.Combine(Store.Root, "transcription-data"), Path.Combine(Places.Here, @"bundled\transcription"));
-                var reply = await audio.Request(request, timeout.Token);
-                return PanelReply.Json(reply.Body, reply.Status);
+                pending = audio.Request(request, timeout.Token);
             }
             finally { audioGate.Release(); }
+            var reply = await pending;
+            return PanelReply.Json(reply.Body, reply.Status);
         }
         catch (System.Text.Json.JsonException) { return PanelReply.Error("转写操作无效", 400); }
         catch (OperationCanceledException) { return PanelReply.Error("本地语音服务连接失败，请重试", 503); }

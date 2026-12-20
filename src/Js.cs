@@ -11,8 +11,17 @@ namespace BeyondShell;
 // setTimeout / setInterval / Promise 的后续都回到界面线程，状态不用加锁，搬过来的逻辑行为不变。
 internal sealed class JsTimer
 {
-    internal volatile bool Cancelled;
-    public void Clear() => Cancelled = true;
+    readonly CancellationTokenSource stop = new();
+    internal readonly CancellationToken Token;
+    internal JsTimer() => Token = stop.Token;
+    internal bool Cancelled => Token.IsCancellationRequested;
+    int cleared;
+    public void Clear()
+    {
+        if (Interlocked.Exchange(ref cleared, 1) != 0) return;
+        stop.Cancel();
+        stop.Dispose();
+    }
 }
 
 internal static class Js
@@ -40,11 +49,11 @@ internal static class Js
         var h = new JsTimer();
         double wait = Math.Max(0, double.IsFinite(ms) ? ms : 0);
         long due = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(wait * System.Diagnostics.Stopwatch.Frequency / 1000);
-        Task.Delay(TimeSpan.FromMilliseconds(wait))
+        Task.Delay(TimeSpan.FromMilliseconds(wait), h.Token)
             .ContinueWith(_ =>
             {
                 if (h.Cancelled) return;
-                h.Cancelled = true;
+                h.Clear();
                 LateBy(fn, due);
                 Safe(fn, "timer");
             }, CancellationToken.None, TaskContinuationOptions.None, UiSched);
@@ -58,16 +67,16 @@ internal static class Js
         if (late >= 150) Perf.Late(Perf.Name(fn), late);
     }
 
-    public static void ClearTimeout(JsTimer t) { if (t != null) t.Cancelled = true; }
+    public static void ClearTimeout(JsTimer t) => t?.Clear();
 
     public static JsTimer SetInterval(Action fn, double ms)
     {
         var h = new JsTimer();
         void Next()
         {
-            double wait = Math.Max(1, ms);
+            double wait = double.IsFinite(ms) ? Math.Clamp(ms, 1, int.MaxValue) : 1;
             long due = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(wait * System.Diagnostics.Stopwatch.Frequency / 1000);
-            Task.Delay(TimeSpan.FromMilliseconds(wait)).ContinueWith(_ =>
+            Task.Delay(TimeSpan.FromMilliseconds(wait), h.Token).ContinueWith(_ =>
             {
                 if (h.Cancelled) return;
                 LateBy(fn, due);
@@ -137,8 +146,13 @@ internal static class Js
     // 带超时的等待：超时抛错（照 Promise.race + setTimeout reject）
     public static async Task<T> WithTimeout<T>(Task<T> t, int ms, string message)
     {
-        var done = await Task.WhenAny(t, Task.Delay(ms));
-        if (done != t) throw new TimeoutException(message);
+        using var cts = new CancellationTokenSource();
+        if (await Task.WhenAny(t, Task.Delay(ms, cts.Token)) != t)
+        {
+            _ = t.ContinueWith(x => { _ = x.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+            throw new TimeoutException(message);
+        }
+        cts.Cancel();
         return await t;
     }
 

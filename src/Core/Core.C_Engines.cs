@@ -437,6 +437,7 @@ internal static partial class Core
                 try
                 {
                     using var p = Process.Start(new ProcessStartInfo { FileName = file, Arguments = "/install /passive /norestart", UseShellExecute = true, Verb = "runas" });
+                    if (p == null) throw new IOException("安装程序未启动");
                     await p.WaitForExitAsync();
                     code = p.ExitCode;
                 }
@@ -544,6 +545,7 @@ internal static partial class Core
         if (restoringSession) { try { if (ProcNative.SetPriority((uint)child.Id, 0x4000 /* BELOW_NORMAL */)) { hy.lowered = child.Id; log("hy priority", "below-normal while restoring"); } } catch { } }
         async Task observeExit()
         {
+            using var process = child;
             await child.WaitForExitAsync();
             try { await drained; }
             finally { lock (hyLogGate) { if (hyLogStream == logFile) hyLogStream = null; logFile?.Dispose(); } }
@@ -573,7 +575,7 @@ internal static partial class Core
         if (hy.child == child) { hy.starting = false; hyPush(true); }
     }
 
-    static void hyStop() { var c = hy.child; hy.child = null; hy.running = false; if (c != null) { try { c.Kill(); } catch { } } }
+    static void hyStop() { var c = hy.child; hy.child = null; hy.running = hy.starting = false; if (c != null) { try { c.Kill(); } catch { } } }
     static void hyRestorePriority()
     {
         int pid = hy.lowered; if (pid == 0) return; hy.lowered = 0;

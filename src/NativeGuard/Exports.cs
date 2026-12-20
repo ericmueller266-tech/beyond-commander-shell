@@ -17,7 +17,7 @@ internal static unsafe class Exports
         dest.Clear();
         try
         {
-            if (code == null || length is < 1 or > 1048576 || (uint)resource > 4) return 0;
+            if (code == null || length is < 1 or > 1048576 || (uint)resource > (uint)GuardHashes.Values.Length) return 0;
             var text = new UTF8Encoding(false,true).GetString(new ReadOnlySpan<byte>(code,length));
             return Evaluate(text,License.PublicKeyB64,resource,dest);
         }
@@ -26,6 +26,7 @@ internal static unsafe class Exports
 
     internal static int WriteReason(string reason, Span<byte> dest)
     {
+        if (string.IsNullOrEmpty(reason)) reason = "验证失败";
         // Convert stops before a complete Unicode scalar would exceed the ABI buffer.
         Encoding.UTF8.GetEncoder().Convert(reason.AsSpan(), dest, true, out _, out int written, out _);
         return -written;

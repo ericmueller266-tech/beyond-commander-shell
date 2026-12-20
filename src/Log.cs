@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace BeyondShell;
@@ -12,6 +13,9 @@ internal static class Log
     static bool writing, scheduled;
     public static bool MainLoaded;
     public static Action OnHealthDirty;
+    static readonly object IoGate = new();
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    static extern int MessageBoxW(nint hwnd, string text, string title, uint flags);
     static readonly Dictionary<string, int> ErrSeen = new();
 
     static string LogPath => Paths.LOG_PATH;
@@ -32,7 +36,7 @@ internal static class Log
 
     internal static void PruneOldLog()
     {
-        lock(Gate)try{
+        lock(IoGate)try{
             if(File.Exists(LogOld)&&File.GetLastWriteTimeUtc(LogOld)<DateTime.UtcNow.AddDays(-30))File.Delete(LogOld);
         }catch(IOException){}catch(UnauthorizedAccessException){}
     }
@@ -69,9 +73,7 @@ internal static class Log
             {
                 string data = Take();
                 if (data.Length == 0) break;
-                var bytes = Encoding.UTF8.GetBytes(data);
-                lock (Gate) Rotate(bytes.Length);
-                try { using var f = new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete); f.Write(bytes); size += bytes.Length; } catch { }
+                Append(data);
             }
         }
         finally
@@ -89,6 +91,12 @@ internal static class Log
         for (int i = 0; i < 50; i++) { lock (Gate) { if (!writing) break; } Thread.Sleep(20); }
         string data = Take();
         if (data.Length == 0) return;
+        Append(data);
+    }
+
+    static void Append(string data)
+    {
+        lock (IoGate)
         try
         {
             var bytes = Encoding.UTF8.GetBytes(data);
@@ -122,7 +130,20 @@ internal static class Log
             try { FlushSync(); } catch { }
             string detail = e?.ToString() ?? "";
             if (detail.Length > 1500) detail = detail[..1500];
-            try { BrandDialog.Show("出海指挥舱没能启动。请再打开一次；如果还是打不开，请把程序目录里的 commander.log 发给客服。\n\n技术信息：\n" + detail, "出海指挥舱启动失败", MessageBoxButtons.OK, MessageBoxIcon.Error); } catch { }
+            string message = "出海指挥舱没能启动。请再打开一次；如果还是打不开，请把程序目录里的 commander.log 发给客服。\n\n技术信息：\n" + detail;
+            const string title = "出海指挥舱启动失败";
+            void Fallback() { try { MessageBoxW(0, message, title, 0x10); } catch { } }
+            try
+            {
+                var notice = new Thread(() => {
+                    try { BrandDialog.Show(message, title, MessageBoxButtons.OK, MessageBoxIcon.Error); }
+                    catch { Fallback(); }
+                });
+                notice.SetApartmentState(ApartmentState.STA);
+                notice.Start();
+                notice.Join();
+            }
+            catch { Fallback(); }
             try { Environment.Exit(1); } catch { }
         }
     }
@@ -145,9 +166,12 @@ internal sealed class Health
     static Rule R(string re, string kind, Func<System.Text.RegularExpressions.Match, string> level, Func<System.Text.RegularExpressions.Match, string> text) => new(new(re), kind, level, text);
     static Rule R(string re, string kind, string level, Func<System.Text.RegularExpressions.Match, string> text) => new(new(re), kind, _ => level, text);
 
+    static double StallMs(System.Text.RegularExpressions.Match match) =>
+        double.TryParse(match.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var ms) && double.IsFinite(ms) ? ms : 0;
+
     static readonly Rule[] LOG_RULES =
     {
-        R(@"^main thread stall (\d+)", "stall", m => double.Parse(m.Groups[1].Value) >= 2000 ? "bad" : "warn", m => "指挥舱卡住了 " + (double.Parse(m.Groups[1].Value) / 1000).ToString("0.0") + " 秒（界面没反应）"),
+        R(@"^main thread stall ([0-9]+)", "stall", m => StallMs(m) >= 2000 ? "bad" : "warn", m => "指挥舱卡住了 " + (StallMs(m) / 1000).ToString("0.0", CultureInfo.InvariantCulture) + " 秒（界面没反应）"),
         R(@"^child process gone \S+ (?!clean-exit)", "crash", "bad", "指挥舱内部有个进程崩溃了（已自动恢复）"),
         R(@"^(uncaught|unhandled rejection)", "error", "warn", "程序里出了一个错误（已拦下，没影响使用的话可以不管）"),
         R(@"^input wake (failed|gave up)", "input", "warn", "切到窗口后，网页输入框没接上输入法"),

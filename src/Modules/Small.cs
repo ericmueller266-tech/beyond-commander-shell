@@ -30,6 +30,7 @@ internal sealed class TaskLimiter
     readonly int limit;
     int active;
     readonly LinkedList<Func<Task>> queue = new();
+    readonly object gate = new();
     public TaskLimiter(int limit = 2) { this.limit = limit; }
 
     public Task<T> Run<T>(Func<Task<T>> work, AbortCtl signal = null)
@@ -38,17 +39,20 @@ internal sealed class TaskLimiter
         if (signal?.Aborted == true) { tcs.SetException(signal.Reason); return tcs.Task; }
         LinkedListNode<Func<Task>> node = null;
         Action onAbort = null;
-        node = queue.AddLast(async () =>
+        lock (gate)
         {
-            if (onAbort != null) signal?.Off(onAbort);
-            if (signal?.Aborted == true) { tcs.TrySetException(signal.Reason); return; }
-            try { tcs.TrySetResult(await work()); }
-            catch (Exception e) { tcs.TrySetException(e); }
-        });
-        if (signal != null)
-        {
-            onAbort = () => { if (node.List != null) { queue.Remove(node); tcs.TrySetException(signal.Reason); } };
-            signal.OnAbort(onAbort);
+            node = queue.AddLast(async () =>
+            {
+                if (onAbort != null) signal?.Off(onAbort);
+                if (signal?.Aborted == true) { tcs.TrySetException(signal.Reason); return; }
+                try { tcs.TrySetResult(await work()); }
+                catch (Exception e) { tcs.TrySetException(e); }
+            });
+            if (signal != null)
+            {
+                onAbort = () => { lock (gate) if (node.List != null) { queue.Remove(node); tcs.TrySetException(signal.Reason); } };
+                signal.OnAbort(onAbort);
+            }
         }
         Pump();
         return tcs.Task;
@@ -56,15 +60,20 @@ internal sealed class TaskLimiter
 
     void Pump()
     {
-        while (active < limit && queue.Count > 0)
+        while (true)
         {
-            var job = queue.First.Value; queue.RemoveFirst();
-            active++;
+            Func<Task> job;
+            lock (gate)
+            {
+                if (active >= limit || queue.Count == 0) return;
+                job = queue.First.Value; queue.RemoveFirst();
+                active++;
+            }
             Js.Post(async () =>
             {
                 try { await job(); }
                 catch { }
-                finally { active--; Pump(); }
+                finally { lock (gate) active--; Pump(); }
             });
         }
     }
@@ -76,7 +85,15 @@ internal static class Bounded
     public static async Task<R[]> Map<T, R>(IList<T> items, int limit, Func<T, int, Task<R>> work)
     {
         var results = new R[items.Count]; int next = 0;
-        async Task Worker() { while (next < items.Count) { int i = next++; results[i] = await work(items[i], i); } }
+        async Task Worker()
+        {
+            while (true)
+            {
+                int i = Interlocked.Increment(ref next) - 1;
+                if (i >= items.Count) break;
+                results[i] = await work(items[i], i);
+            }
+        }
         await Task.WhenAll(Enumerable.Range(0, Math.Min(items.Count, Math.Max(1, limit))).Select(_ => Worker()));
         return results;
     }

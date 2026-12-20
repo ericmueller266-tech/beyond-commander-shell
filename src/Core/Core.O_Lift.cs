@@ -101,7 +101,7 @@ internal static partial class Core
                     setTimeout(()=>{if(!quitting&&tabs.Contains(t)&&t.OwnsWindow&&activeTab()==t)scheduleLayout();},120);
                 }else W.SetWindowRgn(h,0,true);
             }
-            t.clipKey = "";
+            if (!applied || t.clipKey == "lift-hidden") t.clipKey = "";
             if (!applied && t.OwnsWindow)
             {
                 if ((W.Style(h) & WS_CHILD) == 0) W.SetOwner(h, 0);

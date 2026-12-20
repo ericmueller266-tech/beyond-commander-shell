@@ -33,7 +33,7 @@ internal static partial class Core
             writer.Write(SdLine(rows[i]));
         }
     }
-    static void SdZip(string path,JsonNode[] rows,string mode,string scope)
+    static void SdZip(string path,JsonNode[] rows,string mode,string scope,CancellationToken stop = default)
     {
         var limit=mode switch {
             "chars:50000"=>50000,"chars:100000"=>100000,"chars:200000"=>200000,
@@ -44,6 +44,7 @@ internal static partial class Core
         string key=null;
         int size=0,index=0;
         void Flush(){
+            stop.ThrowIfCancellationRequested();
             if(part.Count==0)return;
             var entry=archive.CreateEntry($"Signal-{++index:D4}{key}.txt",CompressionLevel.Fastest);
             using var writer=new StreamWriter(entry.Open(),Encoding.UTF8);
@@ -53,6 +54,7 @@ internal static partial class Core
         }
         string Header(int volume,int count)=>$"Signal · {scope} · 第 {volume} 卷 · {count} 条（不含附件内容）\r\n\r\n";
         foreach(var row in rows){
+            stop.ThrowIfCancellationRequested();
             var line=SdLine(row);
             string next="";
             if(limit==0){
@@ -237,7 +239,7 @@ internal static partial class Core
                 var scope=all?"当前设备可读取的记录":"已加载的部分记录";
                 var temp=Path.Combine(Path.GetDirectoryName(file),Guid.NewGuid().ToString("N")+".tmp");
                 try{
-                    if(zip)await Task.Run(()=>SdZip(temp,lines,split,scope));
+                    if(zip)await Task.Run(()=>SdZip(temp,lines,split,scope,stop.Token),stop.Token);
                     else await Task.Run(()=>{
                         using var writer=new StreamWriter(temp,false,Encoding.UTF8,32768);
                         SdWriteText(writer,lines,scope,stop.Token);

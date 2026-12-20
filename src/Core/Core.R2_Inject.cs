@@ -760,6 +760,15 @@ internal static partial class Core
         [".json"] = "application/json; charset=utf-8", [".png"] = "image/png", [".svg"] = "image/svg+xml", [".ico"] = "image/x-icon",
         [".woff2"] = "font/woff2", [".webp"] = "image/webp", [".jpg"] = "image/jpeg",
     };
+    static string PatchPagePath(string directory, string rel)
+    {
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)) + Path.DirectorySeparatorChar;
+        string bgRoot = Path.Combine(root, "background") + Path.DirectorySeparatorChar;
+        string full = Path.GetFullPath(Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar)));
+        return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) &&
+            !full.StartsWith(bgRoot, StringComparison.OrdinalIgnoreCase) ? full : null;
+    }
+
     // Fetch.requestPaused（在 R_Theme 的事件里转过来）：只回补丁文件夹里的页面文件
     static void patchPageRequest(Cdp cdp, string sid, JsonNode p)
     {
@@ -775,10 +784,8 @@ internal static partial class Core
                 {
                     string rel = Uri.UnescapeDataString(new Uri(url).AbsolutePath.TrimStart('/'));
                     if (rel == "") rel = "home.html";
-                    string root = Path.GetFullPath(PATCH_DIR) + Path.DirectorySeparatorChar;
-                    string full = Path.GetFullPath(Path.Combine(PATCH_DIR, rel.Replace('/', Path.DirectorySeparatorChar)));
-                    if (full.StartsWith(root, StringComparison.OrdinalIgnoreCase) && PAGE_TYPES.TryGetValue(Path.GetExtension(full), out var t) && File.Exists(full)
-                        && !rel.StartsWith("background/", StringComparison.OrdinalIgnoreCase))
+                    string full = PatchPagePath(PATCH_DIR, rel);
+                    if (full != null && PAGE_TYPES.TryGetValue(Path.GetExtension(full), out var t) && File.Exists(full))
                     { body = await File.ReadAllBytesAsync(full); type = t; status = 200; }
                 }
             }

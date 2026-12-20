@@ -250,9 +250,10 @@ internal static class CommanderCaptionGuard {
   static IntPtr OnMouse(int code, UIntPtr message, IntPtr data) {
     if (code < 0) return CallNextHookEx(hook, code, message, data);
     uint kind = message.ToUInt32();
-    if (kind == 0x0202 && suppressRelease) { suppressRelease = false; return new IntPtr(1); }
+    if (kind == 0x0201) suppressRelease = false;
     try {
-      if (!HostAlive()) { gesture = 0; return CallNextHookEx(hook, code, message, data); }
+      if (!HostAlive()) { gesture = 0; suppressRelease = false; return CallNextHookEx(hook, code, message, data); }
+      if (kind == 0x0202 && suppressRelease) { suppressRelease = false; return new IntPtr(1); }
       if (gesture != 0 && kind == 0x0201) { gesture = 0; Emit("CANCEL"); }
       if (gesture != 0) {
         if (kind == 0x0200 || kind == 0x0202) {
@@ -295,7 +296,7 @@ internal static class CommanderCaptionGuard {
       long at = PointerTime((DateTime.UtcNow.Ticks - 621355968000000000L) / 10000L,
                             unchecked((uint)Environment.TickCount), mouse.time);
       Emit("FOCUS " + browser.ToInt64() + " " + mouse.point.x + " " + mouse.point.y + " " + at);
-    } catch { gesture = 0; /* Fail open if the native host operation fails. */ }
+    } catch { gesture = 0; suppressRelease = false; }
     return CallNextHookEx(hook, code, message, data);
   }
   public static void Run(int pid, long hwnd) {

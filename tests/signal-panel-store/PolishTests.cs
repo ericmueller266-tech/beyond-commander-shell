@@ -132,8 +132,8 @@ static partial class BridgeDiffTests
                 Check(vault.Read(Entry().Value)=="私密译文","keep bubble on "+field);
                 if(before==null)input.Remove(field);else input[field]=before;
             }
-            Check(vault.Read(vault.Identify(input,"fr","secret-text").Value)=="私密译文","keep on target change");
-            input["provider"]="openai"; input["to"]="fr";
+            Check(vault.Read(vault.Identify(input,"fr","secret-text").Value)==null,"isolate bubble by target language");
+            input["provider"]="openai"; input["to"]="zh-CN";
             Check(await Translate()=="私密译文" && handler.Calls.Count==1,"history needs no credentials for new channel");
             input["provider"]="google";
             meta["force"]=true;

@@ -133,9 +133,9 @@ internal sealed class BitBrowser
     }
 
     // 还在运行的环境：返回 { 环境ID: 进程号 }
-    public async Task<JsonObject> alivePids(IEnumerable<string> ids)
+    public async Task<JsonObject> alivePids(IEnumerable<string> ids, int timeoutMs = 10000)
     {
-        var d = await request("/browser/pids/alive", new { ids = ids.ToArray() }, 10000);
+        var d = await request("/browser/pids/alive", new { ids = ids.ToArray() }, timeoutMs);
         return d as JsonObject ?? new JsonObject();
     }
 
@@ -149,10 +149,10 @@ internal sealed class BitBrowser
         while (Js.Now < until)
         {
             JsonObject alive;
-            try { alive = await alivePids(want); } catch (Exception e) { log(new object[] { "bit envs state unknown", string.Join(",", want), e.Message }); return false; }
+            try { alive = await alivePids(want, (int)Math.Clamp(until - Js.Now, 1, 10000)); } catch (Exception e) { log(new object[] { "bit envs state unknown", string.Join(",", want), e.Message }); return false; }
             var left = want.Where(id => J.N0(alive, id) > 0).ToList();
             if (left.Count == 0) return true;
-            await Task.Delay(800);
+            await Task.Delay((int)Math.Clamp(until - Js.Now, 1, 800));
         }
         log(new object[] { "bit envs still closing", string.Join(",", want) });
         return false;
@@ -164,7 +164,7 @@ internal sealed class BitBrowser
     {
         var rows = await processes();
         string exe = getConfig().bitExe, image = !string.IsNullOrEmpty(exe) ? Path.GetFileName(exe).ToLowerInvariant() : "";
-        return rows.Where(r => image != "" ? r.name == image : CLIENT_RE.IsMatch(r.name)).Select(r => r.pid).Distinct().ToList();
+        return rows.Where(r => image != "" ? string.Equals(r.name, image, StringComparison.OrdinalIgnoreCase) : CLIENT_RE.IsMatch(r.name)).Select(r => r.pid).Distinct().ToList();
     }
 
     // 找客户端程序：正在运行的 → 注册表卸载信息 → 常见安装位置

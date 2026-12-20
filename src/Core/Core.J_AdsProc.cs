@@ -214,14 +214,15 @@ internal static partial class Core
         }
         catch { throw new Exception("AdsPower 无界面服务进程启动失败。"); }
         adsServiceChild = child; adsServiceOwned = true;
-        child.EnableRaisingEvents = true;
         child.Exited += (_, _) => Js.Post(() =>
         {
+            using var exited = child;
             int code = 0; try { code = child.ExitCode; } catch { }
             log("ads service exit", child.Id, "code", code, "signal", null);
             if (adsServiceChild == child) { adsServiceChild = null; engines.ads = false; push(); }
         });
         log("ads service launch pid", child.Id); // 不记命令行：里面有 API Key
+        child.EnableRaisingEvents = true;
     }
 
     static async Task startAdsWithCommander(bool quiet = false)

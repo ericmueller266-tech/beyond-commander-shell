@@ -63,7 +63,9 @@ internal static class FastDownloader
         request.Headers.AcceptEncoding.ParseAdd("identity");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(90));
-        var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+        HttpResponseMessage response;
+        try { response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException("下载超时"); }
         try
         {
             if (response.RequestMessage?.RequestUri?.Scheme != Uri.UriSchemeHttps) throw new InvalidDataException();
@@ -173,20 +175,25 @@ internal static class FastDownloader
     internal static async Task CopyBody(HttpResponseMessage response, Microsoft.Win32.SafeHandles.SafeFileHandle handle,
         long offset, long? length, Action<int> report, CancellationToken ct)
     {
-        await using var input = await response.Content.ReadAsStreamAsync(ct);
-        using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        byte[] buffer = new byte[81920];
-        long done = 0;
-        while (true)
+        try
         {
+            using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
             idle.CancelAfter(TimeSpan.FromSeconds(90));
-            int n = await input.ReadAsync(buffer, idle.Token);
-            if (n == 0) break;
-            if (done + n > length) throw new InvalidDataException("下载文件过大");
-            await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, n), offset + done, ct);
-            done += n;
-            report(n);
+            await using var input = await response.Content.ReadAsStreamAsync(idle.Token);
+            byte[] buffer = new byte[81920];
+            long done = 0;
+            while (true)
+            {
+                idle.CancelAfter(TimeSpan.FromSeconds(90));
+                int n = await input.ReadAsync(buffer, idle.Token);
+                if (n == 0) break;
+                if (done + n > length) throw new InvalidDataException("下载文件过大");
+                await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, n), offset + done, ct);
+                done += n;
+                report(n);
+            }
+            if (length.HasValue && done != length) throw new InvalidDataException("文件没下完整");
         }
-        if (length.HasValue && done != length) throw new InvalidDataException("文件没下完整");
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException("下载超时"); }
     }
 }

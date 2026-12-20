@@ -25,7 +25,8 @@ internal sealed class BridgeLoginWindow : IDisposable
         this.report = report ?? (_ => { });
         if (startTimer)
         {
-            timer = new(_ => _ = TickAsync(shutdown.Token), null, TimeSpan.Zero, TimeSpan.FromSeconds(3));
+            var token = shutdown.Token;
+            timer = new(_ => _ = TickAsync(token), null, TimeSpan.Zero, TimeSpan.FromSeconds(3));
         }
     }
 
@@ -34,6 +35,7 @@ internal sealed class BridgeLoginWindow : IDisposable
         if (Volatile.Read(ref disposed) != 0 || Interlocked.CompareExchange(ref busy, 1, 0) != 0) return;
         try
         {
+            if (Volatile.Read(ref disposed) != 0) return;
             var state = await read(ct);
             string stage = state?["stage"]?.ToString();
             if (stage == "ready")
@@ -59,6 +61,7 @@ internal sealed class BridgeLoginWindow : IDisposable
         finally
         {
             Volatile.Write(ref busy, 0);
+            ReleaseIfIdle();
         }
     }
 
@@ -113,9 +116,16 @@ internal sealed class BridgeLoginWindow : IDisposable
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        if (Interlocked.CompareExchange(ref disposed, 1, 0) != 0) return;
         timer?.Dispose();
         try { shutdown.Cancel(); } catch { }
-        shutdown.Dispose();
+        Volatile.Write(ref disposed, 2);
+        ReleaseIfIdle();
+    }
+
+    void ReleaseIfIdle()
+    {
+        if (Volatile.Read(ref busy) == 0 && Interlocked.CompareExchange(ref disposed, 3, 2) == 2)
+            shutdown.Dispose();
     }
 }
