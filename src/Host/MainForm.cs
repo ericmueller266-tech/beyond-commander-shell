@@ -28,13 +28,80 @@ internal sealed class MainForm : Form
         AutoScaleMode = AutoScaleMode.None;
         Size = new Size(width, height);
         MinimumSize = new Size(Scale(520), Scale(360));
-        BackColor = dark ? Color.FromArgb(2, 5, 13) : Color.FromArgb(232, 238, 247);
+        DoubleBuffered = true;
+        ResizeRedraw = true;
+        SetSurfaceTheme(dark);
         ShowInTaskbar = true;
         RefreshWindowIcon();
 
         Web = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
         Controls.Add(Web);
         lastState = WindowState;
+    }
+
+    bool resizing;
+    Bitmap backdrop;
+    int backdropVersion;
+    double verticalPosition = .5;
+
+    internal void SetSurfaceTheme(bool dark)
+    {
+        BackColor = dark ? Color.FromArgb(20, 27, 42) : Color.FromArgb(232, 238, 247);
+        if(Web!=null && !Web.IsDisposed)Web.DefaultBackgroundColor=BackColor;
+    }
+
+    internal void SetResizing(bool value)
+    {
+        if(resizing==value)return;
+        resizing=value;
+        Send("resizing",value);
+    }
+
+    internal async Task CacheBackdrop(string jpeg, double position)
+    {
+        int version=++backdropVersion;
+        verticalPosition=Math.Clamp(position,0,100)/100;
+        backdrop?.Dispose();
+        backdrop=null;
+        Invalidate();
+        if(string.IsNullOrEmpty(jpeg)||jpeg.Length>3000000)return;
+        try{
+            var bitmap=await Task.Run(()=>{
+                using var stream=new MemoryStream(Convert.FromBase64String(jpeg));
+                using var source=new Bitmap(stream);
+                if(source.Width>1600 || source.Height>1600)return null;
+                return new Bitmap(source);
+            });
+            if(version!=backdropVersion||IsDestroyed||Disposing){bitmap?.Dispose();return;}
+            backdrop=bitmap;
+            Invalidate();
+        }catch(Exception e){Log.Write("wallpaper fallback",e.GetType().Name);}
+    }
+
+    internal void PaintSurface(Graphics g,Rectangle bounds)
+    {
+        using var fill=new SolidBrush(BackColor);
+        g.FillRectangle(fill,bounds);
+        if(backdrop==null || Core.appLock?.Locked==true || bounds.Width<=0 || bounds.Height<=0)return;
+        double scale=Math.Max((double)bounds.Width/backdrop.Width,(double)bounds.Height/backdrop.Height);
+        int w=Math.Clamp((int)Math.Round(bounds.Width/scale),1,backdrop.Width);
+        int h=Math.Clamp((int)Math.Round(bounds.Height/scale),1,backdrop.Height);
+        var crop=new Rectangle((backdrop.Width-w)/2,(int)((backdrop.Height-h)*verticalPosition),w,h);
+        var state=g.Save();
+        try{
+            g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Half;
+            g.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+            g.DrawImage(backdrop,bounds,crop,GraphicsUnit.Pixel);
+        }finally{g.Restore(state);}
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e) => PaintSurface(e.Graphics,ClientRectangle);
+
+    protected override void Dispose(bool disposing)
+    {
+        if(disposing){backdropVersion++;backdrop?.Dispose();backdrop=null;}
+        base.Dispose(disposing);
     }
 
     int Scale(int v) => (int)Math.Round(v * (DeviceDpi / 96.0));
@@ -287,6 +354,7 @@ internal sealed class MainForm : Form
             return;
         }
         var args = new A(J.Get(m, "a") as JsonArray);
+        if (c == "__backdrop") { await CacheBackdrop(args.Str(0),args.N0(1)); return; }
         if (c == "__resizeTop") { ResizeTop(args); return; }
         if (c == "__drag") { StartDrag(args.S(0)); return; }
         if (c == "__key") { Core.OnHostKey(args[0]); return; }
@@ -508,7 +576,18 @@ internal sealed class MainForm : Form
 
     protected override void OnResize(EventArgs e)
     {
+        // Fill newly exposed strips before DockStyle.Fill expands the child HWND.
+        if(resizing && !IsMinimized && Web is {IsHandleCreated:true,IsDisposed:false} &&
+           (ClientSize.Width>Web.Width || ClientSize.Height>Web.Height)){
+            using var graphics=CreateGraphics();
+            graphics.ExcludeClip(Web.Bounds);
+            PaintSurface(graphics,ClientRectangle);
+        }
         base.OnResize(e);
+        if(!IsMinimized && Web is { IsDisposed:false } && Web.IsHandleCreated){
+            if(Web.Bounds!=ClientRectangle)Web.Bounds=ClientRectangle;
+            if(resizing)W.InvalidateRect(Web.Handle,0,false);
+        }
         if (WindowState != FormWindowState.Minimized) LastVisibleMaximized = IsMaximized;
         if (WindowState != lastState)
         {

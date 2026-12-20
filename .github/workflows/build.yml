@@ -389,6 +389,8 @@ jobs:
           if ($LASTEXITCODE) { throw 'LaunchSmoke build failed' }
           New-Item -ItemType Directory -Force launch-smoke/resources/app | Out-Null
           Copy-Item payload/resources/app/ui launch-smoke/resources/app/ui -Recurse
+          & ./launch-smoke/LaunchSmoke.exe --resize-surface
+          if ($LASTEXITCODE) { throw 'Resize surface regression' }
           & ./launch-smoke/LaunchSmoke.exe --files
           if ($LASTEXITCODE) { throw 'Storage regression' }
           & ./launch-smoke/LaunchSmoke.exe

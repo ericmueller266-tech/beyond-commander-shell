@@ -634,8 +634,7 @@ internal static partial class Core
         {
             options.check();
             config.theme = mode; RefreshNotificationCards(); saveConfig();
-            mainWin.BackColor = mode == "dark" ? Color.FromArgb(2, 5, 13) : Color.FromArgb(232, 238, 247);
-            try { mainWin.Web.DefaultBackgroundColor = mainWin.BackColor; } catch { }
+            mainWin.SetSurfaceTheme(mode=="dark");
             var r = await applyThemeEverywhere(options);
             var o = new JsonObject { ["ok"] = true };
             foreach (var (k, v) in r) o[k] = v?.DeepClone();

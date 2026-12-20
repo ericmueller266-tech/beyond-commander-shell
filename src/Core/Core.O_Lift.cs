@@ -322,6 +322,7 @@ internal static partial class Core
         if (t == null || !(t.lifted || liftWanted(t)) || mainWin.IsMaximized) return;
         if (!hostGesture)
         {
+            BeginResizeMode();
             gestureOwner = t; gestureGeneration++;
             hostGesture = true; hostGestureGuard = how == "guard"; log("ime lift", "gesture start", how);
             t.gestureRefocus = Now - t.fgAt < 1500;
@@ -355,6 +356,7 @@ internal static partial class Core
             if(hidden && t.type==SdType && activeTab()==t && t.OwnsWindow)
                 ScheduleSignalRestore(t, afterDrag:true);
         }
+        FinishResizeMode();
         setTimeout(() =>
         {
             if (generation != gestureGeneration || quitting) return;
