@@ -12,6 +12,23 @@ internal static partial class Core
     static bool layoutQueued;
     static bool initializingUi, recoveringUi;
     static JsTimer repaintTimer;
+    static bool sizeMove, resizeDeferred;
+    static void BeginResizeMode()
+    {
+        clearTimeout(repaintTimer);
+        mainWin?.SetResizing(true);
+    }
+
+    static void FinishResizeMode()
+    {
+        if(sizeMove || hostGesture)return;
+        mainWin?.SetResizing(false);
+        if(!resizeDeferred || quitting || mainWin==null)return;
+        resizeDeferred=false;
+        fineTimers(!away());
+        layout();
+        repaint(activeTab());
+    }
 
     static async Task createWindow()
     {
@@ -166,6 +183,7 @@ internal static partial class Core
     public static void OnHostMovedOrResized(bool resized)
     {
         if (mainWin == null) return;
+        if(hostGesture || sizeMove){ resizeDeferred=true; return; }
         fineTimers(!away());
         scheduleLayout();
         if (resized) { clearTimeout(repaintTimer); var current=activeTab();long epoch=selectionEpoch;repaintTimer = setTimeout(() => {if(epoch==selectionEpoch && current==activeTab())repaint(current);}, 240); }
@@ -173,8 +191,8 @@ internal static partial class Core
 
     // R59：拖动 / 缩放指挥舱时用截图代替浏览器；R59e：鼠标一按住标题栏 / 边框就盖上
     public static void OnWillMoveOrResize() { try { if (!hostGesture) hostGestureStart(); } catch (Exception e) { log("ime lift gesture", e.Message); } }
-    public static void OnEnterSizeMove() { try { hostGestureStart("press"); } catch (Exception e) { log("ime lift gesture", e.Message); } }
-    public static void OnExitSizeMove() { try { hostGestureEnd(); if (mainWin?.Visible == true) rememberWindow(); } catch { } }
+    public static void OnEnterSizeMove() { try { sizeMove=true; BeginResizeMode(); hostGestureStart("press"); } catch (Exception e) { log("ime lift gesture", e.Message); } }
+    public static void OnExitSizeMove() { try { sizeMove=false; if(hostGesture)hostGestureEnd(); else FinishResizeMode(); if (mainWin?.Visible == true) rememberWindow(); } catch { } }
 
     static long displayChange;
     public static void OnDisplayMetricsChanged()

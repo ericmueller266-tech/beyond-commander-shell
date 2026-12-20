@@ -221,6 +221,67 @@ internal static partial class Core
         finally { quitting=prior; }
     }
 
+    static int ResizeSurfaceTest()
+    {
+        Js.Init();
+        int result=1;
+        Js.Post(async ()=>{
+            try{
+                using var form=new MainForm(800,560,true){ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,Left=-16000,Top=-16000};
+                W.ShowWindow(form.Handle,W.SW.SHOWNA);
+                var env=await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null,
+                    Path.Combine(Path.GetTempPath(),"bc-resize-web-"+Guid.NewGuid().ToString("N")));
+                await form.Web.EnsureCoreWebView2Async(env);
+                var loaded=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                form.Web.NavigationCompleted+=(_,e)=>loaded.TrySetResult(e.IsSuccess);
+                form.Web.NavigateToString("""<!doctype html><body><script>chrome.webview.addEventListener('message',e=>{if(e.data.ev==='resizing')document.documentElement.classList.toggle('bt-resizing',e.data.v)})</script>""");
+                if(!await loaded.Task.WaitAsync(TimeSpan.FromSeconds(10)))throw new Exception("WebView navigation");
+                using var source=new Bitmap(720,1080);
+                using(var g=Graphics.FromImage(source)){
+                    g.Clear(Color.SteelBlue);
+                    g.FillRectangle(Brushes.Orange,0,0,720,540);
+                }
+                using var stream=new MemoryStream();
+                source.Save(stream,System.Drawing.Imaging.ImageFormat.Jpeg);
+                using var frame=new Bitmap(1280,920);
+                using var canvas=Graphics.FromImage(frame);
+                foreach(bool wall in new[]{false,true})
+                foreach(bool dark in new[]{true,false}){
+                    form.SetSurfaceTheme(dark);
+                    await form.CacheBackdrop(wall?Convert.ToBase64String(stream.ToArray()):"",50);
+                    if(form.BackColor.ToArgb()!=form.Web.DefaultBackgroundColor.ToArgb())throw new Exception("theme mismatch");
+                    form.SetResizing(true);
+                    const string active="document.documentElement.classList.contains('bt-resizing')";
+                    if(await form.ExecJs(active)!="true")throw new Exception("resize begin");
+                    var samples=new List<double>();
+                    for(int i=0;i<96;i++){
+                        int dx=40*Math.Abs(i%24-12);
+                        long start=System.Diagnostics.Stopwatch.GetTimestamp();
+                        form.Size=new Size(700+dx,480+(i<48?0:dx/2));
+                        if(form.Web.Bounds!=form.ClientRectangle)throw new Exception("stale WebView bounds");
+                        var rect=form.ClientRectangle;
+                        form.PaintSurface(canvas,rect);
+                        samples.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                        var a=frame.GetPixel(rect.Right-3,2);
+                        var b=frame.GetPixel(rect.Right-3,rect.Bottom-3);
+                        if(wall ? a.R<200||b.B<120 : a.ToArgb()!=form.BackColor.ToArgb()||b.ToArgb()!=form.BackColor.ToArgb())
+                            throw new Exception("unpainted edge");
+                        if(i%8==0)await Task.Delay(1);
+                    }
+                    form.SetResizing(false);
+                    if(await form.ExecJs(active)!="false")throw new Exception("resize end");
+                    samples.Sort();
+                    Console.WriteLine($"PASS resize dark={dark} wallpaper={wall} samples={samples.Count} native P95={samples[91]:F2}ms");
+                }
+                CheckSignalRestore();
+                result=0;
+            }catch(Exception ex){Console.Error.WriteLine(ex);}
+            finally{Application.ExitThread();}
+        });
+        Application.Run();
+        return result;
+    }
+
     static void CheckSignalRestore()
     {
         using var host=new Form{ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,Left=-16000,Top=-16000};
@@ -434,6 +495,7 @@ internal static partial class Core
     static int Main(string[] args)
     {
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
+        if(args is ["--resize-surface"])return ResizeSurfaceTest();
         if (args is ["--check-shared-route", var busy, var blocked])
         {
             var queue = new SignalBridge.TranslationQueue();
