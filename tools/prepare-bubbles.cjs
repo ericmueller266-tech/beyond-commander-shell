@@ -65,10 +65,10 @@ exports.patch=s=>{
 exports.web=dir=>{
   const fs=require('node:fs'),p=require('node:path').join(dir,'public/workspace-tools.js');
   let s=fs.readFileSync(p,'utf8').replace(/\r\n/g,'\n');
-  s=section(s,"el('summary','文字外观',appearance);"," function openSettings(initial)",`el('summary','气泡外观',appearance);
+  s=section(s,"const appearance=el('details',undefined,bar);"," function openSettings(initial)",`button('气泡外观',bar,()=>panels.show('appearance'));
  const btDesign=${design}(()=>cfg,()=>saveCfg(false),applyAppearance,true);
  btDesign.apply();
- btDesign.panel(appearance,()=>{appearance.open=false});
+ btDesign.panel(panels.appearance,()=>panels.close('appearance'));
 `);
   s=change(s,"button('回复建议',actions,()=>suggestions(msg));","button('回复建议',actions,()=>suggestions(msg));btDesign.decorate(box,actions,msg.direction==='incoming',bubbleHost);");
   fs.writeFileSync(p,s);

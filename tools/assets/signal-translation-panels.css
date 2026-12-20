@@ -1,0 +1,58 @@
+/* Keep the composer switch independent of the height of the controls. */
+#app .composer-safety > #translationFold {
+  flex: none; max-height: none; overflow: visible; min-width: 0;
+}
+#conversationView > #signalTranslationBar {
+  position: static; box-sizing: border-box; flex: 0 1 auto; min-height: 0;
+  min-width: 0; max-height: min(32dvh, 240px); overflow: auto; overscroll-behavior: contain;
+  padding: 10px 14px; gap: 8px 10px; background: var(--ds-surface, var(--bg-header));
+}
+#signalTranslationBar > * { min-width: 0; max-width: 100%; }
+#signalTranslationBar select { min-width: 0; }
+#signalTranslationBar[hidden], #signalTranslationPanel:not([open]),
+#signalTranslationPanel > [hidden] { display: none !important; }
+
+#signalTranslationPanel {
+  position: fixed; inset: 0; margin: auto; padding: 0; box-sizing: border-box;
+  width: min(560px, calc(100vw - 40px)); height: auto; max-height: min(76vh, 640px);
+  overflow: hidden auto; overscroll-behavior: contain; overflow-wrap: anywhere;
+  color: var(--ds-text, var(--text)); background: var(--ds-surface, var(--bg-header));
+  border: 1px solid var(--ds-line, var(--border)); border-radius: 16px;
+  box-shadow: 0 18px 60px #07132640, 0 3px 10px #07132616;
+}
+#signalTranslationPanel::backdrop { background: rgb(7 19 38 / 40%); }
+#signalTranslationPanel[data-panel=appearance] {
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(560px, calc(100vh - 120px));
+}
+#signalTranslationPanel > section {
+  box-sizing: border-box; min-width: 0; width: 100%; padding: 16px;
+  max-height: none; overflow: visible; border: 0; background: transparent;
+}
+#signalTranslationPanel .workspace-appearance > div {
+  width: 100% !important; max-height: none !important; overflow: visible !important;
+}
+#signalTranslationPanel .workspace-config :is(input, select, textarea) {
+  box-sizing: border-box; max-width: 100%;
+}
+#signalTranslationPanel .settings-actions { position: static; }
+#signalTranslationPanel #bt-translation-productivity.bt-productivity {
+  position: static; display: block; padding: 0; background: transparent;
+}
+#signalTranslationPanel #bt-translation-productivity :is(.bp-dialog, .bp-body, .bp-card pre, .bp-readonly) {
+  display: block; width: 100%; max-height: none; overflow: visible;
+}
+#signalTranslationPanel #bt-translation-productivity .bp-dialog {
+  box-shadow: none; border: none; border-radius: 0;
+}
+#signalTranslationPanel :is(.settings-heading, .bp-head) {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+}
+#signalTranslationPanel .settings-heading > strong,
+#signalTranslationPanel #bt-translation-productivity .bp-head > strong { font-size: 16px; }
+#signalTranslationPanel .settings-heading > button,
+#signalTranslationPanel #bt-translation-productivity .bp-head > button {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  box-sizing: border-box; width: auto; min-width: 0; height: 28px; min-height: 28px;
+  padding: 0 10px; border-radius: 8px; font-size: 12px; font-weight: 500; line-height: 1;
+}

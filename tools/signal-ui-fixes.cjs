@@ -180,3 +180,89 @@ module.exports = function signalUiFixes(app) {
   const css = path.join(pub, 'beyond-ui.css');
   if (!fs.readFileSync(css, 'utf8').includes('.bt-side-resize')) fs.appendFileSync(css, CSS);
 };
+
+// The composer owns only the switch. The bar takes space from the message list,
+// and all secondary panels share one native modal outside the application grid.
+function translationPanels(fold, bar, el) {
+  document.querySelector('#conversationView > .thread-header').after(bar);
+  bar.id='signalTranslationBar';
+  fold.querySelector('summary').setAttribute('aria-controls',bar.id);
+  const dialog=el('dialog',undefined,document.body);
+  dialog.id='signalTranslationPanel';
+  dialog.dataset.trOwned='1';
+  const settings=el('section',undefined,dialog);
+  settings.className='workspace-config';
+  const appearance=el('section',undefined,dialog);
+  appearance.className='workspace-appearance';
+  settings.hidden=appearance.hidden=true;
+  const labels={settings:'翻译偏好',appearance:'气泡外观',replies:'回复与术语'};
+  let closeReplies;
+  function close(name){
+    if(name && dialog.dataset.panel!==name)return;
+    const replies=dialog.dataset.panel==='replies';
+    delete dialog.dataset.panel;
+    settings.hidden=appearance.hidden=true;
+    if(replies)closeReplies?.(false);
+    if(dialog.open)dialog.close();
+  }
+  function show(name, dismiss){
+    if(dialog.dataset.panel==='replies' && name!=='replies')closeReplies(false);
+    closeReplies=dismiss;
+    dialog.dataset.panel=name;
+    dialog.setAttribute('aria-label',labels[name]);
+    settings.hidden=name!=='settings';
+    appearance.hidden=name!=='appearance';
+    if(!dialog.open)dialog.showModal();
+    dialog.scrollTop=0;
+  }
+  function sync(){
+    bar.hidden=!fold.open;
+    if(!fold.open)close();
+  }
+  sync();
+  fold.addEventListener('toggle',sync);
+  dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
+  dialog.addEventListener('keydown',e=>{
+    if(e.key==='Escape' && !e.isComposing){e.preventDefault();e.stopPropagation();close();}
+  });
+  dialog.addEventListener('click',e=>{
+    if(e.target!==dialog)return;
+    const r=dialog.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>=r.right||e.clientY<r.top||e.clientY>=r.bottom)close();
+  });
+  return {dialog,settings,appearance,show,close};
+}
+
+// Run after the channel and shortcut transforms, which also edit these controls.
+module.exports.translationPanels = function(pub){
+  edit(path.join(pub,'workspace-tools.js'),[
+    ["document.querySelector('#app').prepend(top);","document.querySelector('.composer-safety').prepend(top);"],
+    ["const bar=el('div',undefined,top);bar.className='workspace-bar';","const bar=el('div');bar.className='workspace-bar';"],
+    ["const settings=el('section');settings.className='workspace-config';settings.hidden=true;bar.after(settings);",
+      translationPanels.toString()+"\n const panels=translationPanels(top,bar,el),settings=panels.settings;"],
+    ["createProductivityTools({parent:document.body,", "createProductivityTools({parent:panels.dialog,onOpen:close=>panels.show('replies',close),onClose:()=>panels.close('replies'),"],
+    ["button('翻译偏好',bar,()=>{if(!settings.hidden)settings.hidden=true;else openSettings();});","button('翻译偏好',bar,()=>openSettings());"],
+    ["top.open=true;settings.replaceChildren();settings.hidden=false;","top.open=true; settings.replaceChildren();"],
+    ["button('收起',heading,()=>{settings.hidden=true;});","button('收起',heading,()=>panels.close('settings'));panels.show('settings');"],
+    ["if(close)settings.hidden=true;refreshSessionControls();","if(close)panels.close('settings');refreshSessionControls();"],
+    ["button('关闭',cacheTools,()=>{settings.hidden=true;});","button('关闭',cacheTools,()=>panels.close('settings'));"]
+  ]);
+  edit(path.join(pub,'translation-productivity.js'),[
+    ["createProductivityTools({parent=document.body,", "createProductivityTools({parent=document.body,onOpen,onClose,"],
+    ["function close(restore=true){root.hidden=true;", "function close(restore=true){if(root.hidden)return;root.hidden=true;onClose?.();"],
+    ["root.hidden=false;render();tabs[active].focus();","root.hidden=false;onOpen?.(close);render();tabs[active].focus();"],
+    ["make('strong','翻译工具箱',head);","make('strong','回复与术语',head);"]
+  ]);
+  edit(path.join(pub,'signal-ui-a.js'),[
+    ["点开后在输入区上方弹出原来那排设置","点开后在聊天标题下方显示设置栏"],
+    ["const row = document.querySelector('.composer .composer-safety');","const bar = document.getElementById('signalTranslationBar');"],
+    ["if (!fold || !row) return false;\n    if (fold.parentElement !== row) row.prepend(fold);","if (!fold || !bar) return false;"],
+    ["fold.querySelectorAll('label')","bar.querySelectorAll('label')"],
+    ["fold.addEventListener('change', paint);","bar.addEventListener('change', paint);"],
+    ["fold.open && !fold.contains(e.target)", "fold.open && !fold.contains(e.target) && !bar.contains(e.target) && !document.querySelector('#signalTranslationPanel[open]')"],
+    ["e.key === 'Escape' && fold.open", "e.key === 'Escape' && fold.open && !document.querySelector('#signalTranslationPanel[open]')"]
+  ]);
+  const theme=path.join(pub,'glass-theme.css');
+  if(!fs.readFileSync(theme,'utf8').includes('#signalTranslationPanel'))
+    fs.appendFileSync(theme,'\n'+fs.readFileSync(path.join(__dirname,'assets/signal-translation-panels.css'),'utf8').replace(/\r\n/g,'\n'));
+};

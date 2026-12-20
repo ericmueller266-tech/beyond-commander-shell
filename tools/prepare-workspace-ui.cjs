@@ -70,6 +70,7 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
  edit(signal+'workspace-tools.js',s=>vault.patch("import './bt-translate-core.js';\n"+s));
  edit(signal+'workspace-tools.js',require('./composer-scope.cjs').signal);
  edit(signal+'translation-cache.js',vault.scopedClear);
+ require('./signal-ui-fixes.cjs').translationPanels(signal);
 } else if (mode === 'app') {
  const ui = path.join(directory, 'ui') + path.sep;
  const web = path.join(directory, 'patch/contentscript') + path.sep;
