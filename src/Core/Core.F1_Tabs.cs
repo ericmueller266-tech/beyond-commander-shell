@@ -37,7 +37,7 @@ internal static partial class Core
         {
             overlay = on || modalOverlay;
             desktopPet?.SuspendPet(on);
-            if (on) { UnreadCard.Dismiss(); ReplyCard.HideForLock(); finishMenu(null); }
+            if (on) { WarnCard.Dismiss(); UnreadCard.Dismiss(); ReplyCard.HideForLock(); finishMenu(null); }
             layout(); push();
             // 浏览器藏起来以后，按键要有地方去：交给指挥舱界面（只在指挥舱本来就在前台时）
             if (on) { try { if (mainWin != null && !mainWin.IsDestroyed && mainWin.IsFocused) mainWin.FocusWeb(); } catch { } }
@@ -158,7 +158,9 @@ internal static partial class Core
     public static void toast(string text, string kind = "info")
     {
         log(text);
-        if (mainWin != null && !mainWin.IsDestroyed) mainWin.Send("toast", new JsonObject { ["text"] = text, ["kind"] = kind });
+        if(mainWin==null || quitting)return;
+        if(Js.OnUi)DeliverNotice(text,kind);
+        else Js.Post(()=>DeliverNotice(text,kind));
     }
 
     static Rc physicalRect()

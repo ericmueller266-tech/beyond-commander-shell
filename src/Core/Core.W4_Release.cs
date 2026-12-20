@@ -184,7 +184,7 @@ internal static partial class Core
                     {
                         // 外面那个 Chrome：把它的窗口都正常关掉（和点右上角 × 一样，Chrome 会保存好再退出）
                         foreach (var w in win32.topWindows().Where(w => win32.pid(w) == pid)) win32.close(w);
-                        if (!await waitProcessExit(pid, 15000)) { toast("外面那个「" + dispName(key, n) + "」还开着（可能有没关的对话框），请先把它关掉再点。", "warn"); return null; }
+                        if (!await waitProcessExit(pid, 15000)) { alertAction("窗口未收回", "外面那个「" + dispName(key, n) + "」还开着（可能有没关的对话框），请先把它关掉再点。"); return null; }
                     }
                 }
                 else if (key.StartsWith("ads:", StringComparison.Ordinal) || key.StartsWith("bit:", StringComparison.Ordinal))

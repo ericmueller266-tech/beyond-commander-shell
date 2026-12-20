@@ -85,7 +85,7 @@ internal static partial class Core
         if (quitting) return;
         if (!engines.bit) await ensureBitReady(quiet);
         if (quitting) return;
-        if (!engines.bit) { toast("比特浏览器本地接口不可用：请确认客户端已打开并登录、“本地 API”已开启（接口地址和 API Key 可在设置里改）。", "warn"); return; }
+        if (!engines.bit) { alertAction("比特浏览器未打开", "比特浏览器本地接口不可用：请确认客户端已打开并登录、“本地 API”已开启（接口地址和 API Key 可在设置里改）。", intent.quiet); return; }
         string key = "bit:" + id;
         var open = tabs.FirstOrDefault(t => t.key == key);
         if (open != null) { if (!(intent.quiet || intent.epoch != selectionEpoch)) select(open.id, true); return; }
@@ -141,7 +141,7 @@ internal static partial class Core
             if (wsUrl != "") connectBrowserCdp(wsUrl, pend, name);
             if (workbench) Js.Fire(Js.Catch(openWorkbenchTab(port, name), e => log("workbench tab", e.Message)));   // 新建的环境：进去就是工作台
         }
-        catch (Exception e) { toast("比特浏览器环境没能打开：" + Friendly.Why(e), "warn"); push(); }
+        catch (Exception e) { alertAction("比特浏览器未打开", "比特浏览器环境没能打开：" + Friendly.Why(e), intent.quiet); push(); }
     }
 
     static async Task removeBit(string id)
@@ -221,7 +221,7 @@ internal static partial class Core
         if ((await bit.clientPids()).Count > 0) return;   // 已经开着（你自己打开的）：不动它，退出时也不结束它
         string exe = await bit.findExe();
         if (quitting) return;
-        if (exe == "") { log("bit exe not found"); if (!quiet) toast("没找到比特浏览器程序，没法自动启动。手动打开一次比特浏览器，下次就能自动启动了。", "warn"); return; }
+        if (exe == "") { log("bit exe not found"); if (!quiet) alertAction("比特浏览器未打开", "没找到比特浏览器程序，没法自动启动。手动打开一次比特浏览器，下次就能自动启动了。"); return; }
         if (exe != config.bitExe) { config.bitExe = exe; saveConfig(); log("bit exe", exe); }
         try { bitHiddenLaunchPid = launchHiddenExe(exe, "比特浏览器"); } catch (Exception e) { log("bit hidden launch failed", e.Message); toast(e.Message, "warn"); return; }
         bitLaunchedByCommander = true; log("bit hidden launch pid", bitHiddenLaunchPid);
@@ -286,10 +286,10 @@ internal static partial class Core
         {
             nint h = bitClientWindows(pids).FirstOrDefault();
             if (h != 0) { W.ShowWindowAsync(h, W.SW.RESTORE); W.SetForegroundWindow(h); return; }
-            toast("比特浏览器已经在运行：请从右下角托盘打开它的窗口。"); return;
+            alertAction("比特浏览器未打开", "比特浏览器已经在运行：请从右下角托盘打开它的窗口。"); return;
         }
         string exe = await bit.findExe();
-        if (exe == "") { toast("没找到比特浏览器程序：请手动打开比特浏览器。", "warn"); return; }
+        if (exe == "") { alertAction("比特浏览器未打开", "没找到比特浏览器程序：请手动打开比特浏览器。"); return; }
         try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) ?? "" })?.Dispose(); }
         catch (Exception e) { log("bit client start", e.Message); }
         toast("正在打开比特浏览器…");

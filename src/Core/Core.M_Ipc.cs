@@ -171,7 +171,7 @@ internal static partial class Core
             try { return await navAction(kind, arg); }
             catch (Exception e) { log("own bar", kind, e.Message); toast("操作没成功：" + Friendly.Why(e), "warn"); return false; }
         }
-        h("overlay", a => { bool was = overlay; modalOverlay = a.T(0); overlay = modalOverlay || appLock.Locked; layout(); if (was && !overlay) refocusSoon(); return null; });
+        h("overlay", a => { bool was = overlay; modalOverlay = a.T(0); overlay = modalOverlay || appLock.Locked; if(overlay)WarnCard.Dismiss(); layout(); if (was && !overlay) refocusSoon(); return null; });
         h("lockNow", a => appLock.LockNow("manual"));
         h("unlock", a => appLock.Unlock(a.Str(0)));
         h("setLockPin", a => { try { appLock.SetPin(a.Str(0), a.Str(1)); } catch (Exception e) { return new { ok = false, error = Friendly.Why(e) }; } push(); return new { ok = true }; });

@@ -1,4 +1,5 @@
 using System.Drawing.Drawing2D;
+using System.Text.Json.Nodes;
 
 namespace BeyondShell;
 
@@ -12,7 +13,7 @@ internal static partial class Core
         protected virtual float Remaining => 0;
         protected string Heading, Detail;
         protected int UnreadTotal;
-        bool wrap;
+        protected bool wrap;
         protected abstract void OpenTarget();
         protected override bool ShowWithoutActivation => true;
         protected override CreateParams CreateParams {
@@ -185,8 +186,117 @@ internal static partial class Core
         }
     }
 
+    enum NoticeRoute { Silent, Status, Warning, Action }
+    static NoticeRoute RouteNotice(string kind,bool action,bool quiet,bool exiting,bool locked,bool available,bool modal)
+    {
+        if(quiet||exiting||locked)return NoticeRoute.Silent;
+        if(action&&available)return NoticeRoute.Action;
+        return kind=="warn"&&available&&!modal ? NoticeRoute.Warning : NoticeRoute.Status;
+    }
+
+    static bool showingAction;
+    static string lastAction;
+    static long actionUntil;
+    static void alertAction(string title,string msg,bool quiet=false)
+    {
+        log(title,msg);
+        if(quiet||quitting||mainWin==null||Js.Ui==null)return;
+        // Always leave the caller (including save/recovery locks) before entering a modal loop.
+        Js.Post(()=>DeliverNotice(msg,"warn",title));
+    }
+
+    static void DeliverNotice(string text,string kind,string title=null)
+    {
+        var owner=mainWin;
+        if(owner==null||owner.IsDestroyed||owner.Disposing)return;
+        void Status()=>owner.Send("toast",new JsonObject { ["text"]=text,["kind"]=kind });
+        var route=RouteNotice(kind,title!=null,false,quitting,appLock?.Locked==true,
+            owner.Visible&&!owner.IsMinimized&&owner.IsHandleCreated,modalOverlay||showingAction);
+        switch(route){
+            case NoticeRoute.Action:
+                if(showingAction || lastAction==title && Environment.TickCount64<actionUntil)return;
+                showingAction=true;
+                try{
+                    WarnCard.Dismiss();
+                    BrandDialog.Show(owner,text,title,MessageBoxButtons.OK,MessageBoxIcon.Warning,labels:new[]{"知道了"});
+                }catch(Exception e){log("action dialog",e.GetType().Name);Status();}
+                finally{showingAction=false;lastAction=title;actionUntil=Environment.TickCount64+1500;}
+                break;
+            case NoticeRoute.Warning:
+                try{WarnCard.Display(owner,text);}
+                catch(Exception e){WarnCard.Dismiss();log("warning card",e.GetType().Name);Status();}
+                break;
+            case NoticeRoute.Status: Status(); break;
+        }
+    }
+
+    sealed partial class WarnCard : NotificationCard
+    {
+        static WarnCard current;
+        readonly System.Windows.Forms.Timer timer=new(){Interval=150};
+        long remaining=7000,lastTick;
+        protected override float Remaining => remaining/7000f;
+        protected override void OpenTarget() { }
+        public static void Dismiss()=>current?.Dispose();
+        public static void RefreshTheme()=>current?.Invalidate();
+
+        WarnCard():base(reply:true)
+        {
+            wrap=true;
+            Heading="请注意";
+            Cursor=Cursors.Default;
+            timer.Tick+=(_,_)=>{
+                if(quitting||overlay||appLock?.Locked==true||mainWin==null||mainWin.IsDestroyed||mainWin.IsMinimized||!mainWin.Visible){
+                    Dispose();return;
+                }
+                Advance(Environment.TickCount64);
+            };
+        }
+
+        void Advance(long now)
+        {
+            if(!Hovered)remaining-=Math.Max(0,now-lastTick);
+            lastTick=now;
+            if(remaining<=0)Dispose();
+            else if(!Hovered)Invalidate();
+        }
+
+        public static void Display(Form owner,string text)
+        {
+            var card=current??=new WarnCard();
+            card.Detail=text;
+            card.Text=owner.Text+" · 操作提示";
+            card.AccessibleName=card.Text+"，"+text;
+            var work=Screen.FromHandle(owner.Handle).WorkingArea;
+            var area=Rectangle.Intersect(work,owner.RectangleToScreen(owner.ClientRectangle));
+            if(area.Width<320||area.Height<180)area=work;
+            int w=Math.Min(card.S(440),area.Width-20);
+            using var font=BrandTheme.UiFont(10);
+            int lines=TextRenderer.MeasureText(text,font,new Size(w-card.S(26),int.MaxValue),
+                TextFormatFlags.NoPrefix|TextFormatFlags.WordBreak).Height;
+            int h=Math.Min(area.Height-20,Math.Clamp(lines+card.S(88),card.S(118),card.S(300)));
+            card.SetBoundsNoActivate(area.Left+(area.Width-w)/2,area.Top+Math.Min(card.S(54),area.Height-h-10),w,h);
+            BrandTheme.RoundWindow(card,card.S(9));
+            card.remaining=7000;
+            card.lastTick=Environment.TickCount64;
+            card.ShowNoActivate();
+            card.Invalidate();
+            card.timer.Start();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if(disposing){
+                if(current==this)current=null;
+                timer.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
+
     internal static void RefreshNotificationCards()
     {
+        WarnCard.RefreshTheme();
         foreach (var card in UnreadCard.Open) card.RefreshAppearance();
         foreach (var card in ReplyCard.Open) card.RefreshAppearance();
     }

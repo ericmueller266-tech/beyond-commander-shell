@@ -93,7 +93,7 @@ internal static partial class Core
         if (quitting) return;
         if (!engines.ads) await ensureAdsReady(opts.quiet);
         if (quitting) return;
-        if (!engines.ads) { toast("AdsPower 本地接口不可用，请确认已登录后重试。", "warn"); return; }
+        if (!engines.ads) { alertAction("AdsPower 未打开", "AdsPower 本地接口不可用，请确认已登录后重试。", intent.quiet); return; }
         string key = "ads:" + userId;
         var open = tabs.FirstOrDefault(t => t.key == key);
         if (open != null) { if (!(intent.quiet || intent.epoch != selectionEpoch)) select(open.id, true); return; }
@@ -133,7 +133,7 @@ internal static partial class Core
             if (!string.IsNullOrEmpty(wsUrl)) connectBrowserCdp(wsUrl, pend, name);
             if (opts.workbench) Js.Fire(Js.Catch(openWorkbenchTab(port, name), e => log("workbench tab", e.Message)));   // 新建的环境：进去就是工作台
         }
-        catch (Exception e) { toast("AdsPower 环境没能打开：" + Friendly.Why(e), "warn"); push(); }
+        catch (Exception e) { alertAction("AdsPower 未打开", "AdsPower 环境没能打开：" + Friendly.Why(e), intent.quiet); push(); }
     }
 
     // R26：浏览器刚启动时偶尔连不上：隔 1.5 秒、3 秒再试两次
@@ -569,15 +569,15 @@ internal static partial class Core
     // AdsPower 客户端：不收进指挥舱，把它自己的窗口调到最前面。对它只发“不等回应”的消息
     static async Task openAdsEditor(bool forNew = false, bool settingsOnly = false)
     {
-        if (adsServiceChild != null) { toast("ADS 正以无界面服务运行，不能同时打开图形客户端。请退出指挥舱后手动打开 ADS 编辑；完成后退出 ADS，再启动指挥舱。", "warn"); return; }
+        if (adsServiceChild != null) { alertAction("AdsPower 未打开", "ADS 正以无界面服务运行，不能同时打开图形客户端。请退出指挥舱后手动打开 ADS 编辑；完成后退出 ADS，再启动指挥舱。"); return; }
         adsUserAt = Now; adsMinUntil = 0; releaseAdsActivationGuards();
         if (!engines.ads) await ensureAdsReady();
-        if (adsServiceChild != null) { toast("ADS 无界面服务已运行；编辑环境需先退出指挥舱，再打开 ADS 客户端。", "warn"); return; }
+        if (adsServiceChild != null) { alertAction("AdsPower 未打开", "ADS 无界面服务已运行；编辑环境需先退出指挥舱，再打开 ADS 客户端。"); return; }
         adsUserAt = Now;
         adsMinUntil = 0; releaseAdsActivationGuards();                            // 你要用 AdsPower：别再把它最小化
         nint h = await adsClientWindow();
-        if (h == 0) { toast("没找到 AdsPower 客户端。请先打开 AdsPower（托盘里有图标也可以），再点一次。", "warn"); return; }
-        if (W.IsHungAppWindow(h)) { log("adsui hung", h); toast("AdsPower 没有响应（卡住了）。请在屏幕右下角托盘里右键 AdsPower → 退出，重新打开后再点一次。", "warn"); return; }
+        if (h == 0) { alertAction("AdsPower 未打开", "没找到 AdsPower 客户端。请先打开 AdsPower（托盘里有图标也可以），再点一次。"); return; }
+        if (W.IsHungAppWindow(h)) { log("adsui hung", h); alertAction("AdsPower 未打开", "AdsPower 没有响应（卡住了）。请在屏幕右下角托盘里右键 AdsPower → 退出，重新打开后再点一次。"); return; }
         W.ShowWindowAsync(h, W.IsIconic(h) || !W.IsWindowVisible(h) ? W.SW.RESTORE : W.SW.SHOW);
         await sleep(350);
         W.SetForegroundWindow(h);
