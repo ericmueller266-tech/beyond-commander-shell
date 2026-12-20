@@ -332,7 +332,7 @@ internal static class SignalDebugPort
     {
         string file = Path.Combine(dataDir ?? "", "DevToolsActivePort");
         try { if (File.Exists(file)) File.Delete(file); }
-        catch (Exception e) { throw new PanelStoreException("无法清理上次留下的调试端口记录：" + e.Message); }
+        catch (Exception) { throw new PanelStoreException("无法清理上次留下的调试端口记录，请退出 Signal 后重试。"); }
     }
 }
 

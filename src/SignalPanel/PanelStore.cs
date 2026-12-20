@@ -12,7 +12,7 @@ namespace BeyondShell.SignalPanel;
 internal sealed class PanelStoreException : Exception
 {
     public string PublicMessage { get; }
-    public PanelStoreException(string message, bool userFacing = false) : base(message)
+    public PanelStoreException(string message, bool userFacing = true) : base(message)
     {
         if (userFacing) PublicMessage = message;
     }
@@ -110,7 +110,7 @@ internal sealed class PanelStore
         else
         {
             try { data = JsonNode.Parse(raw); }
-            catch (JsonException e) { why = e.Message; }
+            catch (JsonException e) { Log("列表解析失败：" + e.Message); why = "文件格式无效"; }
         }
         if (why != "")
         {
