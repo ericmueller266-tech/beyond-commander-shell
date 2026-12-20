@@ -156,6 +156,7 @@ internal sealed class Tab
 
     // ---- 其它
     public long unreadRevision;
+    public Core.UnreadSources unreadSources;
     public (int count, Dictionary<int,int> signals, long at)? pendingDecrease;
     public bool unreadQueued, unreadReading;
     public long themeWrongAt;

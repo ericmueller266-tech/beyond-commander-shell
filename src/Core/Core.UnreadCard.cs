@@ -2,6 +2,28 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
+    readonly record struct UnreadPreview
+    {
+        public string Sender { get; }
+        public string Snippet { get; }
+        public UnreadPreview(string sender, string snippet)
+        {
+            Sender = Clean(sender, 24);
+            Snippet = Clean(snippet, 120);
+        }
+
+        static string Clean(string text, int limit)
+        {
+            var value = System.Text.RegularExpressions.Regex.Replace(text ?? "", @"[\s\p{Cc}\u202A-\u202E\u2066-\u2069]+", " ").Trim();
+            if (value.Length <= limit) return value;
+            if (char.IsHighSurrogate(value[limit-1])) limit--;
+            return value[..limit].TrimEnd();
+        }
+
+        public string Detail => string.IsNullOrEmpty(Sender) ? Snippet :
+            string.IsNullOrEmpty(Snippet) ? $"{Sender} 发来新消息 · 点击切换" : $"{Sender}：{Snippet}";
+    }
+
     static int UniqueUnread(IEnumerable<Tab> visible)
     {
         var shared=new Dictionary<int,int>();
@@ -22,7 +44,7 @@ internal static partial class Core
 
     // Compare the same set before and after a confirmed sample. A mirrored
     // Signal count can increase locally without increasing the account total.
-    static void ConfirmUnread(Tab t, int count, Dictionary<int,int> signals)
+    static void ConfirmUnread(Tab t, int count, Dictionary<int,int> signals, Func<Task<UnreadPreview>> read = null)
     {
         int delta = t.unreadInitialized ? count - t.unread : 0;
         t.unreadInitialized = true;
@@ -33,7 +55,7 @@ internal static partial class Core
         t.signalCounts = signals;
         t.unread = count;
         if (delta > 0) delta = Math.Min(delta, UniqueUnread(tabs) - before);
-        if (config != null && tabs.Contains(t)) UnreadCard.Update(t, delta, port);
+        if (config != null && tabs.Contains(t)) UnreadCard.Update(t, delta, port, read);
     }
 
     sealed class UnreadCard : NotificationCard
@@ -56,7 +78,8 @@ internal static partial class Core
             }
             base.HoverChanged();
         }
-        int added, signalPort;
+        int added, signalPort, generation;
+        string preview;
 
         static bool ShowsSignal(Tab t, int port) => port > 1024 && t != null &&
             (t.type == SdType ? t.signalWebPort == port : t.signalCounts.ContainsKey(port));
@@ -73,7 +96,7 @@ internal static partial class Core
                     card.Dispose();
         }
 
-        public static void Update(Tab t, int delta, int port)
+        public static void Update(Tab t, int delta, int port, Func<Task<UnreadPreview>> read)
         {
             if (quitting || appLock?.Locked == true) { Dismiss(); return; }
             if (t.unread == 0 || (t == activeTab() && !away())) { Dismiss(t); return; }
@@ -95,12 +118,26 @@ internal static partial class Core
             if (!card.Visible) card.Show();
             card.elapsed.Reset();
             card.HoverChanged();
+            int version = ++card.generation;
+            if (read != null && t.type != SdType) _ = card.LoadPreview(read, version);
+        }
+
+        async Task LoadPreview(Func<Task<UnreadPreview>> read, int version)
+        {
+            UnreadPreview result;
+            try { result = await read().WaitAsync(TimeSpan.FromMilliseconds(1200)); }
+            catch { return; }
+            if (IsDisposed || generation != version || string.IsNullOrEmpty(result.Detail)) return;
+            preview = result.Detail;
+            Detail = preview;
+            RefreshAppearance();
         }
 
         void Render(int delta, int total)
         {
             added = Math.Min(total, added + delta);
-            Detail = $"有 {added} 条新消息（共 {total} 条未读）· 点击切换";
+            UnreadTotal = total;
+            Detail = preview ?? $"有 {added} 条新消息（共 {total} 条未读）· 点击切换";
             RefreshAppearance();
         }
 

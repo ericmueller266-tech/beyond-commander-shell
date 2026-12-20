@@ -9,6 +9,7 @@ internal static partial class Core
         public int id, unread, signalWebPort;
         public string key, name, type;
         public bool unreadInitialized;
+        public (int count, Dictionary<int,int> signals, long at)? pendingDecrease;
         public Dictionary<int,int> signalCounts = new();
     }
     static readonly List<Tab> tabs = new();
@@ -96,11 +97,52 @@ internal static partial class Core
             if (!ok) throw new Exception(test);
             Console.WriteLine("PASS " + test);
         }
+        var browser = Add("baseline");
+        var sources = new UnreadSources();
+        var site = new Uri("https://voice.google.com/");
+        bool Sample(int aCount, int bCount, long at) {
+            sources.Begin();
+            if (aCount > 0) sources.Record("A", aCount, site);
+            sources.Record("B", bCount, site);
+            return ApplyUnreadSample(browser, aCount + bCount, new(), at, sources);
+        }
+        Check(Sample(4, 1, 100) && !Sample(0, 1, 200) && browser.pendingDecrease != null &&
+            Sample(4, 2, 300) && sources.Candidate == "B", "deferred decrease preserves single preview candidate");
+        UnreadCard.Dismiss();
+
+        int reads = 0;
+        Task<UnreadPreview> Read() {
+            reads++;
+            return Task.FromResult(new UnreadPreview("  小\t李 ", "你好\r\n  世界"));
+        }
+        var clean = new UnreadPreview(new string('李',23)+"😊", new string('文',150));
+        Check(clean.Sender.Length == 23 && clean.Snippet.Length == 120, "bounded text and intact surrogate pairs");
+        var sample = Add("客服");
+        ConfirmUnread(sample, 0, new(), Read);
+        ConfirmUnread(sample, 1, new(), () => Task.FromResult(new UnreadPreview(" ", "\n")));
+        var live = cards.Single();
+        Check(live.Text == "工作台 · 新消息" && live.AccessibleName.EndsWith("有 1 条新消息（共 1 条未读）· 点击切换"), "blank fallback");
+        ConfirmUnread(sample, 2, new(), Read);
+        Check(reads == 1 && live.AccessibleName.EndsWith("，客服，小 李：你好 世界"), "sender and snippet");
+        ConfirmUnread(sample, 3, new(), () => Task.FromResult(new UnreadPreview(null, "最新正文")));
+        Check(cards.Single() == live && live.Text.EndsWith("（共 3 条未读）") && live.AccessibleName.EndsWith("，最新正文"), "snippet update");
+        ConfirmUnread(sample, 4, new(), () => Task.FromResult(new UnreadPreview("陈", "")));
+        ConfirmUnread(sample, 5, new(), () => throw new TimeoutException());
+        ConfirmUnread(sample, 5, new(), Read);
+        Check(reads == 1 && live.AccessibleName.EndsWith("陈 发来新消息 · 点击切换") && live.Text.Contains("共 5 条"), "sender retained on failure and stable count");
+        var slow = new TaskCompletionSource<UnreadPreview>();
+        ConfirmUnread(sample, 6, new(), () => slow.Task);
+        int compact = live.Height;
+        ConfirmUnread(sample, 7, new(), () => Task.FromResult(clean));
+        slow.SetResult(new UnreadPreview("过期", "消息"));
+        Application.DoEvents();
+        Check(live.Height > compact && live.AccessibleName.EndsWith(clean.Detail), "two lines and stale result ignored");
+        ConfirmUnread(sample, 0, new(), Read);
         var a = Add("A");
         ConfirmUnread(a, 7, new());
         Check(cards.Count == 0, "first nonzero sample");
         current = a;
-        ConfirmUnread(a, 8, new());
+        ConfirmUnread(a, 8, new(), Read);
         Check(cards.Count == 0, "visible current account");
         hidden = true;
         ConfirmUnread(a, 9, new());
@@ -121,7 +163,7 @@ internal static partial class Core
         cardWallpaper = new Bitmap(8, 8);
         using (var g = Graphics.FromImage(cardWallpaper)) g.Clear(Color.Red);
         int light = Background();
-        Check(first.Text == "一线客服 · 新消息" && light != gradient, "brand and wallpaper refresh");
+        Check(first.Text == "一线客服 · 新消息（共 11 条未读）" && light != gradient, "brand and wallpaper refresh");
         BrandTheme.Mode = "dark";
         Check(Color.FromArgb(Background()).GetBrightness() < Color.FromArgb(light).GetBrightness(), "dark overlay");
         cardWallpaper.Dispose();
@@ -131,13 +173,13 @@ internal static partial class Core
         select(a.id, true, sendSelection);
         Check(first.IsDisposed && cards.Count == 0, "selection");
         muted.Add(a.key);
-        ConfirmUnread(a, 12, new());
+        ConfirmUnread(a, 12, new(), Read);
         Check(cards.Count == 0, "mute");
         muted.Clear();
         ConfirmUnread(a, 13, new());
         appLock.Locked = true;
         UnreadCard.Dismiss();
-        ConfirmUnread(a, 14, new());
+        ConfirmUnread(a, 14, new(), Read);
         Check(cards.Count == 0, "lock hides and suppresses");
         appLock.Locked = false;
         var desktop = Add("Signal");
@@ -151,7 +193,11 @@ internal static partial class Core
         cards.Single().Dispose();
         ConfirmUnread(desktop, 1, new());
         Check(cards.Count == 0, "mirror after dismissal");
-        ConfirmUnread(desktop, 2, new());
+        ConfirmUnread(desktop, 2, new(), Read);
+        Check(reads == 1 && cards.Single().AccessibleName.EndsWith("有 1 条新消息（共 2 条未读）· 点击切换"), "native fallback and suppressed reads");
+        ConfirmUnread(web, 2, new() { [8123] = 2 }, Read);
+        Check(reads == 1 && cards.Count == 1, "mirror does not fetch");
+        ConfirmUnread(web, 1, new() { [8123] = 1 });
         ConfirmUnread(desktop, 0, new());
         Check(cards.Count == 0, "zero unread");
         current = desktop;
@@ -165,9 +211,9 @@ internal static partial class Core
                 Thread.Sleep(10);
             }
         }
-        Pump(2000);
+        Pump(3000);
         ConfirmUnread(web, 3, new() { [8123] = 1 });
-        Pump(3400);
+        Pump(2400);
         Check(cards.Count == 1, "expiry reset");
         var timed = cards.Single();
         void Mouse(string method) => typeof(NotificationCard)
@@ -177,7 +223,7 @@ internal static partial class Core
         Pump(2000);
         Check(cards.Count == 1, "hover pauses countdown");
         Mouse("OnMouseLeave");
-        Pump(2000);
+        Pump(3200);
         Check(cards.Count == 0, "auto close");
         for (int i = 0; i < 5; i++) {
             var t = Add(i.ToString());

@@ -266,6 +266,85 @@ internal static partial class Core
         })()
         """;
 
+    // Read only the first unread row already present in the conversation list.
+    const string PreviewProbe = """
+        (() => {
+          const {origin,pathname}=location;
+          let rows, names, snippets, allowBold=false, secondary;
+          if(origin==='https://voice.google.com'){
+            rows='gv-thread-item,gv-text-thread-item,[gv-test-id="item"],gv-thread-list-item,gv-conversation-list-item,gv-thread-list [role="listitem"]';
+            names='.thread-name,.thread-title,.contact-name,.name,[data-sender]';
+            snippets='.thread-snippet,.message-preview,.snippet,.last-message,[data-snippet]';
+            allowBold=true;
+          }else if(origin==='https://web.whatsapp.com'){
+            rows='#pane-side [role="row"],#pane-side [role="listitem"],#pane-side [data-testid="cell-frame-container"]';
+            names='span[title][dir],[data-testid="cell-frame-title"]';
+            secondary='[data-testid="cell-frame-secondary"]';
+            snippets='[data-testid="last-msg-status"] ~ span,span[dir="ltr"],span[dir="auto"]';
+          }else if(origin==='https://www.messenger.com' ||
+              (origin==='https://www.facebook.com' && pathname.startsWith('/messages/'))){
+            rows='[role="navigation"] [role="row"],[role="grid"] a[href*="/t/"],[role="grid"] a[href*="/messages/"]';
+            names=snippets='span[dir="auto"]';
+            allowBold=true;
+          }else if(/^https:\/\/(www\.)?instagram\.com$/.test(origin) && pathname.startsWith('/direct/')){
+            rows='a[href*="/direct/t/"],[role="navigation"] [role="button"],[aria-label="Chats"] [role="button"]';
+            names=snippets='span[dir="auto"]';
+            allowBold=true;
+          }else if(/^http:\/\/127\.0\.0\.1:\d+$/.test(origin) && pathname==='/' && document.documentElement.dataset.signalUnread!=null){
+            rows='.module-conversation-list-item,.conversation-list-item,[data-conversation-id]';
+            names='.module-conversation-list-item__header__name,.module-contact-name,.conversation-name,[data-sender]';
+            snippets='.module-conversation-list-item__message__text,.last-message,[data-snippet]';
+          }else return null;
+          const unread=el=>/\bunread\b|未读|未讀|mark as read|标为已读|標為已讀/i.test(el.getAttribute('aria-label')||'');
+          const noise=/^(?:\d+\+?|\d{1,2}:\d{2}(?:\s*[ap]m)?|昨天|昨日|yesterday|·+|unread|未读|未讀)$/i;
+          const visible=el=>!el.closest('[hidden],[aria-hidden="true"],script,style,time') &&
+            el.getClientRects().length && getComputedStyle(el).visibility==='visible';
+          function* parts(root){
+            const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+            for(let node;node=walker.nextNode();){
+              const text=node.data.replace(/[\u200e\u200f]/g,'').replace(/\s+/g,' ').trim();
+              if(text && !noise.test(text) && visible(node.parentElement))yield {node,text};
+            }
+          }
+          for(const row of document.querySelectorAll(rows)){
+            if(!visible(row))continue;
+            const marker='.unread,.is-unread,[data-unread="true"],.unread-count,.module-conversation-list-item--unread,[data-icon="unread-count"]';
+            if(!row.matches(marker) && !row.querySelector(marker) && !unread(row) &&
+               !Array.from(row.querySelectorAll('[aria-label]')).some(unread) &&
+               !(allowBold && Array.from(parts(row)).some(p=>
+                 Number(getComputedStyle(p.node.parentElement).fontWeight)>=600)))continue;
+            const texts=Array.from(parts(row));
+            const match=(part,selector)=>selector && part.node.parentElement.closest(selector);
+            const name=texts.find(p=>match(p,names) && !match(p,secondary));
+            const other=p=>!name || !match(name,names).contains(p.node);
+            let sender=name, message=texts.find(p=>match(p,secondary)) ||
+              texts.find(p=>other(p) && match(p,snippets));
+            if(names===snippets && (!sender || !message)){
+              [sender,message]=texts;
+            }else{
+              sender ??= texts.find(p=>p!==message);
+              message ??= texts.find(p=>p!==sender && other(p));
+            }
+            return {sender:sender?.text.slice(0,26)||'',snippet:message?.text.slice(0,122)||''};
+          }
+          return null;
+        })()
+        """;
+
+    static async Task<UnreadPreview> ReadPreview(Tab tab, Cdp conn, string id, long revision)
+    {
+        var sid = await navSession(conn, id).WaitAsync(TimeSpan.FromMilliseconds(1200));
+        bool Current() => tab.unreadRevision == revision && navConn(tab) == conn && tabs.Contains(tab)
+            && !quitting && appLock?.Locked != true && !config.mutedBrowsers.Contains(tab.key)
+            && (tab != activeTab() || away());
+        if (!Current()) return default;
+        var response = await conn.Send("Runtime.evaluate",
+            new { expression = PreviewProbe, returnByValue = true, silent = true, timeout = 1200 }, 1200, sid);
+        if (!Current()) return default;
+        var value = J.At(response, "result", "value");
+        return new UnreadPreview(J.S(value,"sender"), J.S(value,"snippet"));
+    }
+
     static int SdTitleCount(string title)
     {
         var match=Regex.Match(title??"", @"^\s*Signal\s*\(\s*([0-9]{1,7})\+?\s*\)\s*$", RegexOptions.IgnoreCase);
@@ -273,7 +352,7 @@ internal static partial class Core
     }
 
     // Keep individual badges. Count a local Signal bridge just once across views.
-    static async Task<int?> targetUnread(JsonNode inventory, Cdp connection = null, Dictionary<int,int> signals=null)
+    static async Task<int?> targetUnread(JsonNode inventory, Cdp connection = null, Dictionary<int,int> signals=null, UnreadSources sources=null)
     {
         if (inventory is not JsonArray pages) return null;
         var targets = pages.Where(p => J.S(p, "type") == "page").ToList();
@@ -302,19 +381,20 @@ internal static partial class Core
                     } }
                     catch { /* A closing page must not discard counts from other tabs. */ }
                 }
+                if (count > 0) sources?.Record(J.S(page, "targetId"), count, url);
             }
             total += count;
         }
         return total;
     }
 
-    static async Task<int?> readUnread(Tab t,Dictionary<int,int> signals)
+    static async Task<int?> readUnread(Tab t,Dictionary<int,int> signals, UnreadSources sources)
     {
         if(t.type==SdType)return t.OwnsWindow && W.IsWindow(t.hwnd) ? SdTitleCount(win32.title(t.hwnd)) : null;
         var conn = navConn(t);
         if (conn != null && !conn.Closed)
         {
-            try { return await targetUnread(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"), conn, signals); }
+            try { return await targetUnread(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"), conn, signals, sources); }
             catch { }
         }
         if ((t.type is "ads" or "bit") && t.port != 0)
@@ -362,33 +442,6 @@ internal static partial class Core
         }, 60);
     }
 
-    // A loading page can briefly report zero. Confirm decreases as one
-    // snapshot, including per-account counts used for desktop/web deduplication.
-    static bool AcceptUnread(Tab t, int count, Dictionary<int,int> signals, long now)
-    {
-        static bool Same(Dictionary<int,int> a, Dictionary<int,int> b) =>
-            a.Count == b.Count && a.All(x => b.TryGetValue(x.Key, out var n) && n == x.Value);
-        var prior = t.pendingDecrease;
-        t.pendingDecrease = null;
-        if (count == t.unread && Same(t.signalCounts, signals))
-        {
-            t.unreadInitialized = true;
-            return false;
-        }
-        if (count < t.unread || (count == t.unread && t.signalCounts.Any(x => signals.GetValueOrDefault(x.Key) < x.Value)))
-        {
-            if (prior is not {} sample || sample.count != count || !Same(sample.signals, signals) ||
-                now < sample.at || now - sample.at > 15000)
-            {
-                t.pendingDecrease = (count, signals, now);
-                return false;
-            }
-            if (now - sample.at < 900) { t.pendingDecrease = sample; return false; }
-        }
-        ConfirmUnread(t, count, signals);
-        return true;
-    }
-
     static async Task refreshUnread(Tab t)
     {
         if (!tabs.Contains(t) || t.unreadReading || quitting) return;
@@ -401,11 +454,16 @@ internal static partial class Core
         try
         {
             var signals=new Dictionary<int,int>();
-            var count = await readUnread(t,signals);
+            var sources = connection == null ? null : (t.unreadSources ??= new UnreadSources());
+            sources?.Begin();
+            var count = await readUnread(t,signals,sources);
             if (quitting || revision != t.unreadRevision || !tabs.Contains(t) || !count.HasValue || connection != navConn(t))
             { t.pendingDecrease = null; return; }
             var at = Now;
-            if (AcceptUnread(t, count.Value, signals, at)) publishUnread();
+            Func<Task<UnreadPreview>> read = null;
+            if (count.Value > t.unread && sources?.Candidate is { Length: > 0 } id)
+                read = () => ReadPreview(t, connection, id, revision);
+            if (ApplyUnreadSample(t, count.Value, signals, at, sources, read)) publishUnread();
             else if (t.pendingDecrease is {} sample && sample.at == at)
                 setTimeout(() => {
                     if (t.pendingDecrease?.at == at && tabs.Contains(t) && !quitting) Js.Fire(refreshUnread(t));
