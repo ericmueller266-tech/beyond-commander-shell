@@ -18,7 +18,7 @@ function draftFailure(provider,e,clean) {
 }
 function requestLimits(){
     const held=new Map();
-    function check(route,res){
+    function check(route,res,manual=false){
         const now=Date.now();
         // This key lives only inside this page's private map. Never return or log it.
         if(typeof route!=='string')route=JSON.stringify([route.provider,route.url||'',route.model||'',route.key||'']);
@@ -30,16 +30,21 @@ function requestLimits(){
                 detail=[err?.code,err?.type,err?.status].filter(x=>typeof x==='string').join(' ').toLowerCase();
             }catch{}
             const headers=res.responseHeaders||res.headers;
-            const raw=typeof headers==='string'?/^retry-after:[ \t]*([^\r\n]+)/im.exec(headers)?.[1]:headers?.get?.('retry-after')??headers?.['retry-after']??headers?.['Retry-After'];
-            const value=String(raw??'').trim();
+            const header=name=>typeof headers==='string'
+                ?new RegExp('^'+name+':[ \\t]*([^\\r\\n]+)','im').exec(headers)?.[1]
+                :headers?.get?.(name.toLowerCase())??headers?.[name.toLowerCase()]??headers?.[name];
+            const value=String(header('Retry-After')??'').trim();
+            const date=header('Date');
+            const billing=/insufficient_quota|billing|credit|balance/.test(detail);
             const seconds=/^\d+(?:\.\d+)?$/.test(value)?Math.ceil(Number(value)):
-                /[a-z]/i.test(value)?(Date.parse(value)-now)/1000:NaN;
-            const ms=Number.isFinite(seconds)?Math.max(1,Math.min(86400,seconds))*1000:30000;
+                /[a-z]/i.test(value)?(Date.parse(value)-(date?Date.parse(date):now))/1000:NaN;
+            const ms=Number.isFinite(seconds)?Math.max(1,Math.min(billing?300:60,seconds))*1000:30000;
             if(!held.has(route)&&held.size>=64)held.delete(held.keys().next().value);
-            const prev=held.get(route), until=Math.max(prev?.until??0,now+ms);
-            held.set(route,{until,kind:prev?.until>now+ms?prev.kind:/insufficient_quota|billing|credit|balance/.test(detail)?'billing':/rate_limit|too_many_requests|requests_per_minute|tokens_per_minute/.test(detail)?'rate_limit':''});
+            const prev=manual?null:held.get(route), until=Math.max(prev?.until??0,now+ms);
+            held.set(route,{until,kind:prev?.until>now+ms?prev.kind:billing?'billing':/rate_limit|too_many_requests|requests_per_minute|tokens_per_minute/.test(detail)?'rate_limit':''});
         }
-        return held.get(route);
+        if(manual && res?.status>=200 && res.status<300)held.delete(route);
+        return manual && !res ? undefined : held.get(route);
     }
     return check;
 }

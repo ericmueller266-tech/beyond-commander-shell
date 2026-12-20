@@ -6,10 +6,31 @@ test('late shorter rate limit cannot reduce a live cooldown',()=>{
     const {requestLimits,draftFailure}=require('../tools/translation-limits.cjs');
     const check=requestLimits();
     const limited=seconds=>check('same',{status:429,headers:{'retry-after':String(seconds)}});
-    const first=limited(300);
+    const first=limited(20);
     assert.equal(limited(1).until,first.until);
-    assert.ok(limited(600).until>first.until);
+    assert.ok(limited(40).until>first.until);
     assert.match(draftFailure('google',{message:'HTTP 429，42 秒后再试'},String),/42 秒/);
+});
+test('429 uses server time, caps holds and lets one manual retry recover its route',t=>{
+    const {requestLimits}=require('../tools/translation-limits.cjs');
+    const now=Date.parse('2026-01-01T00:00:00Z');
+    t.mock.method(Date,'now',()=>now);
+    const check=requestLimits();
+    const limited=(delay,code='rate_limit')=>({status:429,headers:{'retry-after':delay},
+        responseText:JSON.stringify({error:{code}})});
+    assert.equal(check('a',limited('86400','insufficient_quota')).until,now+300000);
+    assert.equal(check('b',limited('1800')).until,now+60000);
+    assert.equal(check('b',null,true),undefined);
+    assert.equal(check('b',{status:503},true).until,now+60000);
+    const date=new Date(now+1800000).toUTCString(),retry=new Date(now+1812000).toUTCString();
+    const next=check('b',{status:429,headers:{date,'retry-after':retry}},true);
+    assert.equal(next.until,now+12000);
+    assert.equal(check('b'),next);
+    assert.equal(check('c',{status:429,responseHeaders:'Date: '+date+'\r\nRetry-After: '+retry}).until,now+12000);
+    assert.equal(check('d',limited(new Date(now+7000).toUTCString())).until,now+7000);
+    check('b',{status:204},true);
+    assert.equal(check('b'),undefined);
+    assert.equal(check('a').kind,'billing');
 });
 test('Signal 429 is classified before generic English error masking, no sensitive details exposed',()=>{
     const {draftFailure,requestLimits}=require('../tools/translation-limits.cjs');
@@ -59,6 +80,14 @@ test('translation cache evicts by combined context and text size, preserves hot 
 });
 
 const web=fs.readFileSync('payload/resources/app/patch/contentscript/wbx-translate.js','utf8');
+test('built patch separates manual draft and bubble retries from live previews',()=>{
+    assert.match(web,/job = request\(s\.text, cfg\.lang, 'draft', [^;]+\{manual:true\}\)/);
+    assert.match(web,/const job = request\(text, cfg\.lang, 'draft', false, contextMessages\);/);
+    assert.match(web,/manual: opts.manual===true \|\| \(force && laneName==='bubble'\)/);
+    assert.match(web,/checkLimit\(route,null,manual\)/);
+    assert.match(web,/checkLimit\(route,res,manual\)/);
+    assert.match(web,/headers:\{'retry-after':m.retryAfter,date:m.date\}/);
+});
 function extract(text,start,end) {
     const a=text.indexOf(start),b=text.indexOf(end,a+start.length);
     assert.ok(a>=0&&b>a,start);

@@ -131,7 +131,7 @@ internal sealed partial class BridgeTranslation
     }
 
     async Task<string> Ai(JsonObject input,string provider,string text,string to,string key,JsonArray context,bool reply,
-        string model,bool responses,JsonArray trail,CancellationToken ct,Channel channel)
+        string model,bool responses,JsonArray trail,CancellationToken ct,Channel channel,bool manual)
     {
         string wire=channel?.Protocol switch { null=>provider, "anthropic"=>"anthropic","gemini"=>"gemini",_=>"openai" };
         string family=channel?.Protocol switch { null=>Family(provider,model),"anthropic"=>"claude","gemini"=>"gemini","responses"=>"openai",_=>"generic" };
@@ -147,7 +147,9 @@ internal sealed partial class BridgeTranslation
                 using var request=Request(wire,key,model,responses,system,user,extras,channel);
                 if(request.Headers.UserAgent.Count==0)request.Headers.UserAgent.ParseAdd("BeyondCommander/67");
                 string bucket=Bucket(provider,model,key,request.RequestUri);
-                CheckLimit(bucket);
+                bool bypass = manual;
+                manual = false;
+                if (!bypass) CheckLimit(bucket);
                 using var route=ResolveRoute(request,channel);
                 request.Version = System.Net.HttpVersion.Version20;
                 request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
@@ -166,10 +168,11 @@ internal sealed partial class BridgeTranslation
                         continue;
                     }
                     if (status is 401 or 403) throw await AuthFailure(res, ct);
-                    if(status==429)throw await Limited(res,bucket,provider,ct);
+                    if(status==429)throw await Limited(res,bucket,provider,ct,bypass);
                     if (status==402 && provider=="venice") throw new Failure("Venice AI 额度不足，请检查服务商余额");
-                    throw new Failure($"翻译服务返回 {status}，请检查密钥、模型或额度",status==429 ? Retry(res) : null);
+                    throw new Failure($"翻译服务返回 {status}，请检查密钥、模型或额度");
                 }
+                if (bypass) ClearLimit(bucket);
                 var data=JsonNode.Parse(await Read(res.Content,1<<20,ct)) as JsonObject;
                 var output=Extract(data,wire,responses,channel!=null);
                 if (JsTrim(output)=="") throw new Failure(Empty);

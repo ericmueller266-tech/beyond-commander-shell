@@ -90,7 +90,7 @@ function patch(source) {
    }
    if(lane!=='bubble'||descriptor())entry=await cache.get(k);`);
   swap('JSON.stringify({provider,...profile,text,to,mode,context,prompt})',
-       'JSON.stringify({provider,...profile,text,to,mode,context,prompt,cache:localVault?descriptor():null})');
+       'JSON.stringify({provider,...profile,text,to,mode,context,prompt,manual:mode==="translate"&&(lane==="draft"||(lane==="bubble"&&force)),cache:localVault?descriptor():null})');
   swap("if(mode==='translate'&&(lane==='bubble'||!(provider==='hymt'&&context.length&&res.trail?.length)))",
        `if(mode==='translate'&&(lane==='bubble'?(!localVault&&valid()&&descriptor()):!(provider==='hymt'&&context.length&&res.trail?.length)))`);
   // A forced refresh must supersede a pre-upgrade or imported IndexedDB entry.

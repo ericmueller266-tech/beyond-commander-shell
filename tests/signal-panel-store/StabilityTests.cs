@@ -46,11 +46,23 @@ internal static class StabilityTests
         first.Start();
         next.Start();
         origin.Start();
-        var sample = new Uri("http://" + origin.LocalEndpoint + "/sample");
-        var settings = new System.Net.WebProxy(new Uri("http://" + first.LocalEndpoint));
-        bool direct = false;
-        var route = new BeyondShell.CurrentSystemProxy(settings, () => direct);
-        using var client = new HttpClient(new SocketsHttpHandler { Proxy = route, AllowAutoRedirect = false })
+        var sample = new Uri($"http://sample.invalid:{((System.Net.IPEndPoint)origin.LocalEndpoint).Port}/sample");
+        var settings = new System.Net.WebProxy("http://127.0.0.1:7897");
+        var policy = new BeyondShell.CurrentSystemProxy.Policy(AutoDetect:true, Server:null);
+        var route = new BeyondShell.CurrentSystemProxy(settings, () => policy);
+        if (route.GetProxy(sample) != null || !route.IsBypassed(sample))
+            throw new Exception("AutoDetect retained a disabled loopback proxy");
+        // Route the synthetic origin and both proxy endpoints to local listeners.
+        using var client = new HttpClient(new SocketsHttpHandler {
+            Proxy = route, AllowAutoRedirect = false,
+            ConnectCallback = async (context, ct) => {
+                var socket = new System.Net.Sockets.Socket(System.Net.Sockets.SocketType.Stream,System.Net.Sockets.ProtocolType.Tcp);
+                try {
+                    await socket.ConnectAsync(System.Net.IPAddress.Loopback, context.DnsEndPoint.Port, ct);
+                    return new System.Net.Sockets.NetworkStream(socket, ownsSocket:true);
+                } catch { socket.Dispose(); throw; }
+            }
+        })
             { Timeout = TimeSpan.FromSeconds(5) };
 
         async Task Expect(System.Net.Sockets.TcpListener expected, string label)
@@ -62,32 +74,39 @@ internal static class StabilityTests
             using var reader = new StreamReader(stream);
             while (await reader.ReadLineAsync(stop.Token) is { Length: > 0 }) { }
             await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {label.Length}\r\n\r\n{label}"), stop.Token);
-            if (await pending != label || origin.Pending() || first.Pending() || next.Pending())
+            if (await pending != label || origin.Pending() || first.Pending() || (next.Server.IsBound && next.Pending()))
                 throw new Exception("unexpected translation route: " + label);
         }
 
-        await Expect(first, "proxyA");
-        direct = true;
         await Expect(origin, "direct");
-        direct = false;
-        settings.Address = new Uri("http://" + next.LocalEndpoint);
+        policy = new(true, first.LocalEndpoint.ToString());
+        await Expect(first, "proxyA");
+        policy = new(true, $"http={next.LocalEndpoint};https={first.LocalEndpoint}");
+        if (route.GetProxy(new Uri("https://example.invalid"))?.Authority != first.LocalEndpoint.ToString())
+            throw new Exception("HTTPS proxy selection failed");
         await Expect(next, "proxyB");
         next.Stop();
         try { await client.GetStringAsync(sample); throw new Exception("dead proxy accepted"); }
         catch (HttpRequestException) { if (origin.Pending()) throw new Exception("failed proxy leaked to origin"); }
 
         var destination = new Uri("https://example.invalid/translate");
-        settings.BypassList = new[] { "example[.]invalid" };
-        if (!route.IsBypassed(destination)) throw new Exception("bypass list ignored");
-        settings.BypassList = Array.Empty<string>();
+        policy = new(true, null);
+        await Expect(origin, "disabled");
+        policy = new(true, "socks=127.0.0.1:1080", Bypass:"<local>;*.example.invalid");
+        if (!route.IsBypassed(new Uri("http://intranet")) || !route.IsBypassed(new Uri("http://localhost")) ||
+            !route.IsBypassed(new Uri("http://127.0.0.1")) || !route.IsBypassed(new Uri("https://api.example.invalid")) ||
+            route.GetProxy(destination) != new Uri("socks5://127.0.0.1:1080"))
+            throw new Exception("local, wildcard or SOCKS proxy selection failed");
+        policy = new(true, null, "https://pac.invalid/script");
+        if (route.GetProxy(destination) != settings.Address) throw new Exception("PAC route lost");
         settings.Address = new Uri("http://proxy.invalid");
-        direct = true;
+        policy = new(true, null);
         if (route.GetProxy(destination) != settings.Address) throw new Exception("remote proxy lost");
         foreach (string key in new[] { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY" })
             if (!BeyondShell.CurrentSystemProxy.HasEnvironmentProxy(k => k == key ? "socks5://proxy.invalid" : null))
                 throw new Exception("environment route ignored");
         if (BeyondShell.CurrentSystemProxy.HasEnvironmentProxy(_ => null)) throw new Exception("unexpected environment proxy");
-        if (OperatingSystem.IsWindows()) _ = BeyondShell.CurrentSystemProxy.WindowsDirectOnly();
+        if (OperatingSystem.IsWindows()) _ = BeyondShell.CurrentSystemProxy.ReadWindowsPolicy();
         Console.WriteLine("PASS translation proxy enable, disable, address change, bypass and environment settings");
     }
 
