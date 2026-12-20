@@ -43,6 +43,23 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  try{
  await require('./signal-contact-click.cjs')(b);
  await require('./signal-escape.cjs')(b);
+ const previewPage=await b.newPage();
+ try{
+   const script=fs.readFileSync('src/Core/Core.UnreadCard.cs','utf8').split('const string DesktopPreviewScript = """')[1].split('""";')[0];
+   const base='module-conversation-list__item--contact-or-conversation';
+   function row(id,name,text,extra=''){
+     return `<div class="${base}" data-id="${id}"><div class="${base}__content__header__name">${name}</div>
+       <time datetime="2026-01-0${id}T12:00:00Z"></time><span class="${base}__unread-indicator">1</span>
+       <div class="${base}__content__message__text">${text}</div>${extra}</div>`;
+   }
+   await previewPage.setContent('<!doctype html>'+row(1,'Pinned','old')+row(3,'李先生','今晚见')+
+     row(2,'Earlier','earlier')+row(4,'Muted','secret','<div class="'+base+'__content__header__name__mute-icon"></div>'));
+   const initial=await previewPage.content();
+   assert.deepEqual(await previewPage.evaluate(script),{sender:'李先生',snippet:'今晚见'});
+   assert.equal(await previewPage.content(),initial,'preview is read-only');
+   await previewPage.setContent(row(5,'Private','draft','<span class="draft-prefix"></span>'));
+   assert.deepEqual(await previewPage.evaluate(script),{sender:'Private',snippet:''});
+ }finally{await previewPage.close();}
  const manual=await b.newPage();
  await manual.setContent('<div id="ct-ui"><div id="bt-rail"></div></div><div data-id="A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div class="ql-editor" contenteditable="true">中文</div><button>Send</button></div>');
  await manual.addScriptTag({path:path.resolve('tools/assets/signal-desktop-guard.js')});
