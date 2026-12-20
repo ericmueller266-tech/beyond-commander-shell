@@ -6,6 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Native.cs" />
+    <Compile Include="../../src/Core/Core.ReplyReminder.cs" />
     <Compile Include="../../src/Core/Core.UnreadCard.cs" />
     <Compile Include="../../src/Core/Core.UnreadSample.cs" />
     <Compile Include="../../src/Core/Core.NotificationCard.cs" />

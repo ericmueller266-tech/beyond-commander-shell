@@ -21,7 +21,7 @@ internal static partial class Core
                 if(!Live(item.page,item.ctx,item.tab))continue;
                 var card=new ReplyCard(item.page,item.tab,item.id,item.name);
                 open.Add(card);Stack();card.watch.Start();
-                if(appLock?.Locked!=true)card.Show();
+                if(appLock?.Locked!=true)card.ShowNoActivate();
             }
         }
         public readonly PatchPage Page;
@@ -42,7 +42,7 @@ internal static partial class Core
         public static void HideForLock()
         {
             foreach (var card in open) {
-                card.Hide();
+                card.HideNoActivate();
             }
         }
         public static void Stack()
@@ -51,7 +51,7 @@ internal static partial class Core
             int x=area.Right-14,y=area.Bottom-14;
             foreach(var card in UnreadCard.Open.Cast<NotificationCard>().Concat(open)){
                 if(y-card.Height<area.Top){x-=card.Width+10;y=area.Bottom-14;}
-                card.Location=new Point(Math.Max(area.Left,x-card.Width),y-card.Height);
+                card.SetBoundsNoActivate(Math.Max(area.Left,x-card.Width),y-card.Height,card.Width,card.Height);
                 y-=card.Height+10;
             }
         }
@@ -67,8 +67,8 @@ internal static partial class Core
             watch.Tick+=(_,_)=>{
                 if(!Live()){Dispose();return;}
                 bool locked=appLock?.Locked==true;
-                if(locked&&Visible)Hide();
-                else if(!locked&&!Visible)Show();
+                if(locked && IsShown)HideNoActivate();
+                else if(!locked && !IsShown)ShowNoActivate();
             };
         }
         protected override void OpenTarget() => Js.Fire(OpenChat());

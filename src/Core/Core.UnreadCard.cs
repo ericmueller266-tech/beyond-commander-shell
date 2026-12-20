@@ -181,7 +181,7 @@ internal static partial class Core
             }
             card.signalPort = port;
             card.Render(delta, t.unread);
-            if (!card.Visible) card.Show();
+            if (!card.IsShown) card.ShowNoActivate();
             card.elapsed.Reset();
             card.HoverChanged();
             int version = ++card.generation;
