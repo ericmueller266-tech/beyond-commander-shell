@@ -121,6 +121,18 @@ static partial class BridgeDiffTests
         string root = Directory.CreateTempSubdirectory("bc-cache-").FullName;
         try
         {
+            var trim = Directory.CreateDirectory(Path.Combine(root,"trim")).FullName;
+            for (int i = 0; i < 4; i++)
+            {
+                var path = Path.Combine(trim, i+".bin");
+                File.WriteAllBytes(path, new byte[4]);
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddHours(i-5));
+            }
+            TranslationVault.Trim(trim, 3, 100);
+            Check(!File.Exists(Path.Combine(trim,"0.bin")) && Directory.GetFiles(trim).Length == 3, "vault count limit");
+            TranslationVault.Trim(trim, 3, 4);
+            Check(Directory.GetFiles(trim).Single() == Path.Combine(trim,"3.bin"), "vault byte limit");
+            TranslationVault.Trim(trim, 0, 0);
             var vault = new TranslationVault(Path.Combine(root,"1"));
             var other = new TranslationVault(Path.Combine(root,"2"));
             var meta = new JsonObject { ["kind"]="bubble", ["room"]="secret-room", ["messageId"]="secret-id",
@@ -128,6 +140,15 @@ static partial class BridgeDiffTests
             var input = new JsonObject { ["cache"]=meta, ["provider"]="google", ["text"]="secret-text", ["to"]="zh-CN" };
             TranslationVault.Entry? Entry() => vault.Identify(input,"zh-CN","secret-text");
             var id = Entry().Value;
+            var periodic = new TranslationVault(trim);
+            var oldest = Path.Combine(trim, "old.bin");
+            using (var oversized = File.Create(oldest)) oversized.SetLength(64L * 1024 * 1024);
+            File.SetLastWriteTimeUtc(oldest, DateTime.UtcNow.AddHours(-1));
+            for (int i = 0; i < 127; i++) periodic.Write(id, "cached");
+            Check(File.Exists(oldest), "vault skips scans before write 128");
+            periodic.Write(id, "updated");
+            Check(!File.Exists(oldest) && periodic.Read(id) == "updated", "vault trims on write 128 after releasing read lock");
+            periodic.Clear();
             var handler = new TranslationMock { Calls=new(), Responses=new JsonArray(
                 new JsonObject { ["status"]=200, ["raw"]="[[[\"私密译文\"]]]" },
                 new JsonObject { ["status"]=200, ["raw"]="[[[\"更新译文\"]]]" }) };

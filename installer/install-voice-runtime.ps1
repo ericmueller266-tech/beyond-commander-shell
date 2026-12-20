@@ -8,7 +8,7 @@ try {
         Write-Host '正在从微软下载 VC++ x64 运行库…'
         $dir = Join-Path ([IO.Path]::GetTempPath()) 'BeyondCommander'
         [void][IO.Directory]::CreateDirectory($dir)
-        $downloaded = Join-Path $dir 'vc_redist.x64.exe'
+        $downloaded = Join-Path $dir ([guid]::NewGuid().ToString('N') + '.exe')
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $ProgressPreference = 'SilentlyContinue'
         try { Invoke-WebRequest -UseBasicParsing -Uri 'https://aka.ms/vs/17/release/vc_redist.x64.exe' -OutFile $downloaded }

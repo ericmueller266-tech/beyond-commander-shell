@@ -304,8 +304,8 @@ internal static class AiScan
     internal static string CustomEndpoint(string baseUrl, string format, string model, string addressMode)
     {
         var u = new UriBuilder(new Uri(baseUrl.Trim(), UriKind.Absolute));
-        string host = u.Host.ToLowerInvariant();
-        if (u.Scheme != "https" || !string.IsNullOrEmpty(u.UserName) || !host.Contains('.') || host.EndsWith(".local") || host.EndsWith(".lan")
+        string host = u.Uri.IdnHost.TrimEnd('.').Trim('[', ']').ToLowerInvariant();
+        if (u.Scheme != "https" || !string.IsNullOrEmpty(u.Uri.UserInfo) || u.Uri.IsLoopback || u.Uri.HostNameType != UriHostNameType.Dns || !host.Contains('.') || host.EndsWith(".local") || host.EndsWith(".lan")
             || host.EndsWith(".internal") || host.EndsWith(".localhost") || System.Net.IPAddress.TryParse(host, out _))
             throw new ArgumentException("自定义接口须为公开的 HTTPS 域名");
         u.Fragment = "";

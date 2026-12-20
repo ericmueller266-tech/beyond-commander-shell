@@ -305,34 +305,71 @@ internal sealed class PanelServer : IDisposable
         }
     }
 
+    readonly object readGate = new();
+    int readers;
+    TaskCompletionSource drained;
     volatile bool migrating;
     public async Task<PanelReply> Dispatch(IPanelRequest req, CancellationToken ct = default)
     {
         var res = new PanelReply();
+        var reply = await DispatchCore(req, res, ct);
+        // 门禁 / 接口里设的头（no-store、跨域允许等）合进最终回复；最终回复自己设的优先
+        foreach (var h in res.Headers) reply.Headers.TryAdd(h.Key, h.Value);
+        return reply;
+    }
+
+    async Task<PanelReply> DispatchCore(IPanelRequest req, PanelReply res, CancellationToken ct)
+    {
         bool settingsFrame = PanelSecurity.ApplyCommonHeaders(req, res, Host);
-        PanelReply reply;
         if (!PanelSecurity.HostAllowed(req, Port))
-            reply = PanelReply.Error("拒绝其他网站访问本机账户面板", 403);
-        else if (special.TryGetValue(req.Path, out var own))
-            reply = own.gate(req, res, Host) ?? (migrating ? PanelReply.Error("存储迁移中，请稍后重试", 423) : await own.handler(req, res));
-        else
+            return PanelReply.Error("拒绝其他网站访问本机账户面板", 403);
+        bool isSpecial = special.TryGetValue(req.Path, out var own);
+        if (isSpecial && own.gate(req, res, Host) is PanelReply denied) return denied;
+        bool reader = IsRead(req.Method) || isSpecial;
+        if (reader)
         {
-            reply = PanelSecurity.Gate(req, settingsFrame, Token, Port);
+            lock (readGate)
+            {
+                if (migrating)
+                {
+                    if (req.FromLoopback && req.Method == "GET" && req.Path == "/api/state" && req.Header("Origin") == "https://beyond.ui")
+                    {
+                        res.Headers["Access-Control-Allow-Origin"] = "https://beyond.ui";
+                        res.Headers["Vary"] = "Origin";
+                    }
+                    return PanelReply.Error("存储迁移中，请稍后重试", 423);
+                }
+                readers++;
+            }
+        }
+        try
+        {
+            if (isSpecial) return await own.handler(req, res);
+            var reply = PanelSecurity.Gate(req, settingsFrame, Token, Port);
             if (reply == null)
             {
                 bool migration = req.Path.Equals("/api/storage", StringComparison.OrdinalIgnoreCase);
-                bool exclusive = !IsRead(req.Method) && !special.ContainsKey(req.Path);
+                bool exclusive = !reader;
                 if (exclusive) await writes.WaitAsync(ct);
-                if (migrating)
+                if (exclusive && migrating)
                 {
-                    if (exclusive) writes.Release();
+                    writes.Release();
                     reply = PanelReply.Error("存储迁移中，请稍后重试", 423);
                 }
                 else
                 {
-                    if (exclusive && migration) { migrating = true; writes.Release(); }
                     try
                     {
+                        if (exclusive && migration)
+                        {
+                            lock (readGate)
+                            {
+                                migrating = true;
+                                drained = readers == 0 ? null : new(TaskCreationOptions.RunContinuationsAsynchronously);
+                            }
+                            writes.Release();
+                            if (drained != null) await drained.Task.WaitAsync(ct);
+                        }
                         var route = routes.FirstOrDefault(r => string.Equals(r.method, req.Method, StringComparison.OrdinalIgnoreCase) &&
                             string.Equals(r.path, req.Path, StringComparison.OrdinalIgnoreCase));
                         if (route.handler != null) reply = await route.handler(req, res);
@@ -350,15 +387,17 @@ internal sealed class PanelServer : IDisposable
                     }
                     finally
                     {
-                        if (exclusive && migration) migrating = false;
+                        if (exclusive && migration) lock (readGate) { migrating = false; drained = null; }
                         else if (exclusive) writes.Release();
                     }
                 }
             }
+            return reply;
         }
-        // 门禁 / 接口里设的头（no-store、跨域允许等）合进最终回复；最终回复自己设的优先
-        foreach (var h in res.Headers) reply.Headers.TryAdd(h.Key, h.Value);
-        return reply;
+        finally
+        {
+            if (reader) lock (readGate) if (--readers == 0) drained?.TrySetResult();
+        }
     }
 
     static void Write(HttpListenerResponse response, PanelReply reply)

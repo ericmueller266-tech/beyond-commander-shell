@@ -140,8 +140,7 @@ internal static class FastDownloader
         void Save()
         {
             var bytes = JsonSerializer.SerializeToUtf8Bytes(state);
-            DurableFile.RetryIo(() => File.WriteAllBytes(meta + ".tmp", bytes), ct);
-            DurableFile.RetryIo(() => File.Move(meta + ".tmp", meta, true), ct);
+            DurableFile.RetryIo(() => DurableFile.Write(meta, bytes), ct);
         }
         Save();
         var pending = Enumerable.Range(0, count).Where(i => !state.Done[i]).ToArray();

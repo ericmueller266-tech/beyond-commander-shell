@@ -28,7 +28,7 @@ module.exports=function(source){
             }`);
  const start=source.indexOf('        const threadRoute='),end=source.indexOf('        const epochAtStart=',start);
  if(start<0||end<0)throw Error('Bubble archive key changed');
- swap(source.slice(start,end),`        const stableKey=scope?JSON.stringify(['message-v2',scope,mid||time,src,incoming]):'';
+ swap(source.slice(start,end),`        const stableKey=scope?JSON.stringify(['message-v2',scope,mid||time,src,incoming,...(to==='zh-CN'?[]:[to])]):'';
         const archiveKey=stableKey||JSON.stringify([scope,getBubbleCacheKey(src,to,contextMessages)]);
         const persist=cfg.persistCache!==false&&!globalThis.__sdGate?.temporary(el);
 `);

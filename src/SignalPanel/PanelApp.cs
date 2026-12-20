@@ -348,7 +348,7 @@ internal sealed partial class PanelApp
                     if (body == null || !string.Equals(S(a["name"]), name, StringComparison.OrdinalIgnoreCase)) continue;
                     if (body.ContainsKey("autoStart"))
                     {
-                        if (body["autoStart"] is not JsonValue v || !v.TryGetValue(out bool auto)) throw new PanelStoreException("自动启动选项必须为布尔值");
+                        if (body["autoStart"] is not JsonValue v || !v.TryGetValue(out bool auto)) throw new PanelStoreException("自动启动选项必须为布尔值", userFacing: true);
                         a["autoStart"] = auto;
                     }
                     if (body.ContainsKey("showWindow")) a["showWindow"] = PsBool(body["showWindow"]);
@@ -369,7 +369,7 @@ internal sealed partial class PanelApp
         server.Map("POST", "/api/auto-start-accounts", (req, res) =>
         {
             var body = PanelSecurity.ReadBody(req) as JsonObject;
-            if (body?["enabled"] is not JsonValue v || !v.TryGetValue(out bool enabled)) throw new PanelStoreException("自动启动选项必须为布尔值");
+            if (body?["enabled"] is not JsonValue v || !v.TryGetValue(out bool enabled)) throw new PanelStoreException("自动启动选项必须为布尔值", userFacing: true);
             Runner.SaveAutoStartAccounts(enabled);
             return Done(View());
         });
@@ -392,9 +392,9 @@ internal sealed partial class PanelApp
         {
             string name = m.Groups[1].Value;
             bool firewall = m.Groups[2].Success && m.Groups[2].Value != "";
-            var account = Store.GetAccounts().OfType<JsonObject>().FirstOrDefault(a => S(a["name"]) == name) ?? throw new PanelStoreException("账号不存在");
+            var account = Store.GetAccounts().OfType<JsonObject>().FirstOrDefault(a => S(a["name"]) == name) ?? throw new PanelStoreException("账号不存在", userFacing: true);
             int web = PsInt(account["webPort"]);
-            if (Runner.Status.Read(PsInt(account["cdpPort"]), web) != "ready") throw new PanelStoreException("请先启动此账号，再设置局域网共享");
+            if (Runner.Status.Read(PsInt(account["cdpPort"]), web) != "ready") throw new PanelStoreException("请先启动此账号，再设置局域网共享", userFacing: true);
             var body = PanelSecurity.ReadBody(req);
             string origin = "http://127.0.0.1:" + web;
             using var msg = new HttpRequestMessage(HttpMethod.Post, origin + "/api/lan" + (firewall ? "/firewall" : ""))

@@ -35,9 +35,9 @@ internal sealed partial class PanelApp
     {
         if (!PsBool(value) || !IsStr(value["profileId"], out string profile) || !IsStr(value["partitionId"], out string partition) || !IsStr(value["identityId"], out string identity) ||
             profile.Length < 1 || profile.Length > 256 || partition.Length > 256 || identity.Length > 256)
-            throw new PanelStoreException("这个窗口的信息不完整，请从指挥舱工作台重新打开 Signal。");
+            throw new PanelStoreException("这个窗口的信息不完整，请从指挥舱工作台重新打开 Signal。", userFacing: true);
         string scope = "bt49:" + BTPart(profile) + ":" + BTPart(partition);
-        if (S(value["scope"]) != scope) throw new PanelStoreException("窗口标识对不上，账号没有改动。");
+        if (S(value["scope"]) != scope) throw new PanelStoreException("窗口标识对不上，账号没有改动。", userFacing: true);
         string label = S(value["label"]);
         if (label.Length > 120) label = label[..120];
         return new JsonObject { ["version"] = 1, ["scope"] = scope, ["profileId"] = profile, ["identityId"] = identity, ["partitionId"] = partition, ["label"] = label };
@@ -96,7 +96,7 @@ internal sealed partial class PanelApp
                 if (account == null) { NewAccount(workspace); account = BTBound(workspace); }
                 break;
             case "bind":
-                if (account != null && S(account["name"]) != S(body["name"])) throw new PanelStoreException("这个窗口已经绑定了账号，原来的绑定没有改动。");
+                if (account != null && S(account["name"]) != S(body["name"])) throw new PanelStoreException("这个窗口已经绑定了账号，原来的绑定没有改动。", userFacing: true);
                 if (account == null)
                 {
                     Store.MutateAccounts(items =>
@@ -107,7 +107,7 @@ internal sealed partial class PanelApp
                         account = target[0];
                         var legacy = body["legacy"];
                         if (PsBool(legacy) && (S(legacy["name"]) != S(account["name"]) || S(legacy["url"]).TrimEnd('/') != "http://127.0.0.1:" + S(account["webPort"]) || S(legacy["dataDir"]) != S(account["dataDir"])))
-                            throw new PanelStoreException("旧账号记录与当前配置不同，未自动迁移。请手动核对后选择。");
+                            throw new PanelStoreException("旧账号记录与当前配置不同，未自动迁移。请手动核对后选择。", userFacing: true);
                         account["btWorkspace"] = workspace.DeepClone();
                         if (!account.ContainsKey("autoStart")) account["autoStart"] = true;
                     });

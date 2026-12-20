@@ -11,14 +11,17 @@ test('Chinese bubble history uses the actual target language',()=>{
   const context='...(context.length?[contextSignature(context)]:[])';
   const lookup='k=cacheIdentity(account,id,message,text,to)';
   const generated=patch([...fragments.filter(s=>!s.includes('k=cacheIdentity')),context,context,lookup].join('\n'));
-  const target=generated.match(/const core=globalThis\.__btTranslateCore,to=.*?bubbleVariant=.*?;/)[0];
+  const target=generated.match(/const core=globalThis\.__btTranslateCore,to=.*?done=.*?;/)[0];
   const key=generated.match(/^k=cacheIdentity.*$/m)[0];
   const env={__btTranslateCore:{isChineseText:()=>true,isCantoneseText:()=>false},
-    account:'a',id:'room',message:'m',source:'你好',text:'你好',lane:'bubble',mode:'translate',
+    chat:'room',msg:{id:'m'},configRev:1,account:'a',id:'room',message:'m',source:'你好',text:'你好',lane:'bubble',mode:'translate',
     nativeVariant:()=>null,bubbleContext:[],cacheIdentity:(...parts)=>JSON.stringify(parts)};
+  const done=lang=>vm.runInNewContext(target+'done',{...env,cfg:{lang}});
+  assert.notEqual(done('en'),done('fr'));
   const get=lang=>vm.runInNewContext(target+key,{...env,cfg:{lang}});
   assert.notEqual(get('en'),get('fr'));
   env.__btTranslateCore.isCantoneseText=()=>true;
+  assert.equal(done('en'),done('fr'));
   assert.equal(get('en'),get('fr'));
 });
 

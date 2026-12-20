@@ -74,7 +74,9 @@ internal sealed partial class BridgeSpeech
         string dir = null;
         try
         {
-            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stop, ct);
+            CancellationTokenSource linked;
+            lock (sync) linked = LinkStopLocked(ct);
+            using var cancel = linked;
             var token = cancel.Token;
             string ffmpeg = string.IsNullOrEmpty(bundle) ? null : Path.GetFullPath(Path.Combine(bundle, "..", "media", "ffmpeg.exe"));
             if (!File.Exists(ffmpeg)) ffmpeg = (await Check(token)).tools?.ffmpeg;

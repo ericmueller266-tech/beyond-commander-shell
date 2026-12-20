@@ -11,7 +11,7 @@ internal sealed class TranslationVault(string root)
     sealed record Stored(string Hash, string Text);
     readonly ReaderWriterLockSlim lifetime = new();
     readonly object[] stripes = Enumerable.Range(0, 32).Select(_ => new object()).ToArray();
-    int generation;
+    int generation, writes;
 
     static string Digest(params string[] parts) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(parts)));
@@ -34,7 +34,27 @@ internal sealed class TranslationVault(string root)
     internal string Read(Entry entry) => Access(entry, null);
     internal void Write(Entry entry, string text)
     {
-        if (!string.IsNullOrWhiteSpace(text) && text.Length <= 64000) Access(entry, text);
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 64000 || Access(entry, text) == null) return;
+        if (Interlocked.Increment(ref writes) % 128 != 0) return;
+        lifetime.EnterWriteLock();
+        try { if (entry.Generation == generation) Trim(root); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        finally { lifetime.ExitWriteLock(); }
+    }
+
+    internal static void Trim(string directory, int maxFiles = 4096, long maxBytes = 64L * 1024 * 1024)
+    {
+        var files = new DirectoryInfo(directory).EnumerateFiles("*.bin", new EnumerationOptions {
+            RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint
+        }).ToArray();
+        long bytes = files.Sum(f => f.Length);
+        if (files.Length <= maxFiles && bytes <= maxBytes) return;
+        Array.Sort(files, (a, b) => a.LastWriteTimeUtc.CompareTo(b.LastWriteTimeUtc));
+        for (int i = 0; i < files.Length && (files.Length - i > maxFiles || bytes > maxBytes); i++)
+        {
+            bytes -= files[i].Length;
+            files[i].Delete();
+        }
     }
 
     string Access(Entry entry, string value)
@@ -50,7 +70,7 @@ internal sealed class TranslationVault(string root)
                 {
                     var record = new Stored(entry.Hash, value);
                     DurableFile.Write(path, SecureFile.Protect(JsonSerializer.Serialize(record)));
-                    return null;
+                    return value;
                 }
                 if (!File.Exists(path) || new FileInfo(path).Length > 1024 * 1024) return null;
                 var bytes = File.ReadAllBytes(path);

@@ -10,6 +10,19 @@ function fixture(replies=[]){
  return {context,records,db,clearMemory:()=>vm.runInNewContext("historyCache.clear()",context),setHistory:v=>history=v,setChat:v=>chat=v,setHot:v=>hot=v,calls:()=>calls,
  async draw(id,source,force=false){const node={source,isConnected:true,closest:s=>s.startsWith('[data-message-id]')&&id?{getAttribute:k=>k==='data-mid'?id:null}:null,after(row){row.previousElementSibling=this}};context.translateBubble(node,force);await new Promise(setImmediate);return records.get(node).output;}};
 }
+test('changing target replaces an already translated Chinese row',async()=>{
+ const {context:c,records,calls}=fixture();
+ const el={source:'你好世界',isConnected:true,closest:()=>null,after(row){row.previousElementSibling=this}};
+ for(const lang of ['en','fr']){
+   c.cfg.lang=lang;c.configRev++;c.translateBubble(el);await new Promise(setImmediate);
+   assert.equal(records.get(el).to,lang);
+ }
+ assert.equal(calls(),2);
+ assert.equal(records.get(el).output,'译文2');
+ c.cfg.lang='en';c.configRev++;c.translateBubble(el);await new Promise(setImmediate);
+ assert.equal(records.get(el).output,'译文1');
+ assert.equal(calls(),2);
+});
 test('settings keep completed rows and apply new prompts only to pending, new and forced requests',async()=>{
  const {context:c,records}=fixture(), calls=[];
  let cancelled=0,scans=0;
@@ -105,13 +118,15 @@ for(const code of [401,429])test('only failed or explicitly refreshed rows use c
  assert.equal((await run()).failed,true);
  c.configRev++;c.cfg.bubble='google';
  const ready=await run();assert.equal(ready.output,'ok2');
- Object.assign(c.cfg,{bubble:'deepl',draft:'google',model:'new',prompt:'new',translationContext:6,lang:'fr'});
+ Object.assign(c.cfg,{bubble:'deepl',draft:'google',model:'new',prompt:'new',translationContext:6});
  c.configRev++;c.cache.clear();
  assert.equal(await run(),ready);assert.equal(calls.length,2);
  f.clearMemory();assert.equal(await f.draw(null,node.source),'ok2');
- assert.equal((await run(true)).output,'ok3');
- f.clearMemory();assert.equal(await f.draw(null,node.source),'ok3');
- assert.deepEqual(calls,[['hymt','en',false],['google','en',false],['deepl','fr',true]]);
+ c.cfg.lang='fr';c.configRev++;
+ assert.equal((await run()).output,'ok3');
+ assert.equal((await run(true)).output,'ok4');
+ f.clearMemory();assert.equal(await f.draw(null,node.source),'ok4');
+ assert.deepEqual(calls,[['hymt','en',false],['google','en',false],['deepl','fr',false],['deepl','fr',true]]);
 });
 
 test('Signal desktop timed messages stay in page memory across chat and settings changes',async()=>{

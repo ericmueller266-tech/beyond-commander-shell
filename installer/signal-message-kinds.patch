@@ -285,7 +285,7 @@ index 872ece5..c0f8e1c 100644
 +    var options = Array.isArray(p.options) ? p.options.map(function (o) {
 +      return cleanText(typeof o === 'string' ? o : o && (o.text || o.title), 120);
 +    }) : [];
-+    var latest = {};
++    var latest = Object.create(null);
 +    (Array.isArray(p.votes) ? p.votes : []).forEach(function (v) {
 +      if (!v || v.sendStateByConversationId || !v.fromConversationId) return;
 +      var cur = latest[v.fromConversationId];
@@ -293,7 +293,7 @@ index 872ece5..c0f8e1c 100644
 +    });
 +    var counts = options.map(function () { return 0; }), voters = 0;
 +    Object.keys(latest).forEach(function (k) {
-+      var seen = {}, any = false;
++      var seen = Object.create(null), any = false;
 +      (Array.isArray(latest[k].optionIndexes) ? latest[k].optionIndexes : []).forEach(function (i) {
 +        if (!seen[i] && i >= 0 && i < counts.length) { seen[i] = 1; counts[i]++; any = true; }
 +      });
@@ -421,7 +421,7 @@ index 872ece5..c0f8e1c 100644
        if (convRedux && convRedux.id !== id) return { error: 'recipient-mismatch' };
        var metrics = mbc && mbc.metrics ? mbc.metrics : null;
 +      // media.44：置顶消息（Signal 8.x：messagesByConversation[id].pinnedMessages，被置顶的消息也放进了 messagesLookup）
-+      var pinned = describePins(mbc, lookup, id), pinnedIds = {};
++      var pinned = describePins(mbc, lookup, id), pinnedIds = Object.create(null);
 +      pinned.forEach(function (p) { pinnedIds[p.messageId] = true; });
 +      messages.forEach(function (fm) { if (pinnedIds[fm.id]) fm.pinned = true; });
        return {

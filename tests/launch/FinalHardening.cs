@@ -53,6 +53,11 @@ namespace BeyondShell.SignalBridge
             try { speech.ForgetMemory(); throw new Exception("evicted active job"); }
             catch (Fault e) when (e.Message == "转写队列已满，请稍后重试") { }
 
+            speech.Dispose();
+            try { await speech.FormatMedia(new JsonObject(), "video", null, default); throw new Exception("conversion after shutdown"); }
+            catch (MediaError) { }
+            if (speech.converting != 0) throw new Exception("conversion left busy");
+
             // The candidate path is occupied again before post-install inspection fails.
             string candidate = Directory.CreateDirectory(Path.Combine(root, "candidate")).FullName;
             string dest = Directory.CreateDirectory(Path.Combine(root, "runtime-v1")).FullName;
@@ -179,6 +184,13 @@ namespace BeyondShell.SignalBridge
             }
             for (int i=0; i<20; i++) if (!await Login("10.1.1.2",400)) throw new Exception("early throttle");
             if (!await Login("10.1.1.2",429) || !await Login("10.1.1.3",400)) throw new Exception("per IP throttle");
+            for (int i=0; i<256; i++) probe.RecordFailure("locked"+i,probe.now());
+            if (!await Login("10.1.1.4",429) || !probe.failures.ContainsKey("locked0")) throw new Exception("failure cap");
+            probe.failures.Clear();
+            while (probe.logins.Count < 256) probe.logins["ip"+probe.logins.Count] = new FailureEntry(1,probe.now()+60000);
+            if (!await Login("10.1.1.5",429)) throw new Exception("login cap");
+            probe.logins["ip3"] = new FailureEntry(1,0);
+            if (!await Login("10.1.1.5",400)) throw new Exception("expired login not pruned");
             foreach (var (header, status) in new[] { ("Content-Length: 1\r\nContent-Length: 2",400), ("Transfer-Encoding: chunked",501) })
             {
                 using var stream = new MemoryStream();
@@ -207,7 +219,7 @@ namespace BeyondShell.SignalBridge
             await Task.WhenAll(init,disable).WaitAsync(TimeSpan.FromSeconds(5));
             if (lan.listener != null || cert.Handle != IntPtr.Zero || (bool)lan.config["enabled"]) throw new Exception("stale listener");
             for (int i=0;i<257;i++) lan.RecordFailure("10.0."+i/256+"."+i%256,i);
-            if (lan.failures.Count!=256 || lan.failures.ContainsKey("10.0.0.0") || !lan.failures.ContainsKey("10.0.1.0"))
+            if (lan.failures.Count!=256 || !lan.failures.ContainsKey("10.0.0.0") || lan.failures.ContainsKey("10.0.1.0"))
                 throw new Exception("incorrect LAN eviction");
         }
     }
@@ -270,6 +282,58 @@ namespace BeyondShell
                 if (!ok) response.Headers.TryAddWithoutValidation("x-ratelimit-reset-tokens", n == 3 ? "1m10s" : "200ms");
                 return Task.FromResult(response);
             }
+        }
+
+        sealed class RedirectMock(string target) : HttpMessageHandler
+        {
+            internal int Calls;
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+            {
+                if (++Calls > 1 && request.RequestUri.Host == "other.invalid" &&
+                    request.Headers.Any(h => h.Key != "User-Agent")) throw new Exception("forwarded credentials");
+                var response = new HttpResponseMessage(Calls == 1 || target == "/loop" ? HttpStatusCode.Found : HttpStatusCode.OK);
+                response.Headers.Location = new Uri(target, UriKind.RelativeOrAbsolute);
+                return Task.FromResult(response);
+            }
+        }
+
+        static async Task CheckFollowup()
+        {
+            foreach (var target in new[] { "http://127.0.0.1", "http://other.invalid", "https://127.0.0.1", "https://u@other.invalid", "/loop", "https://other.invalid/" })
+            {
+                var mock = new RedirectMock(target);
+                using var client = new HttpClient(mock);
+                var headers = new JsonObject();
+                foreach (var k in new[]{"Authorization","x-api-key","x-goog-api-key","api-key"}) headers[k]="secret";
+                try
+                {
+                    await PatchAttempt(new JsonObject { ["url"]="https://start.invalid/", ["headers"]=headers }, default, null, client);
+                    if (target != "https://other.invalid/" || mock.Calls != 2) throw new Exception("redirect accepted");
+                }
+                catch (Exception e) when (e.Message.StartsWith("重定向地址") && target != "https://other.invalid/")
+                {
+                    if (mock.Calls != (target == "/loop" ? 11 : 1)) throw;
+                }
+            }
+            foreach (var url in new[]{"https://[::ffff:127.0.0.1]/v1","https://127.0.0.1./v1","https://test.local./v1"})
+                try { AiScan.CustomEndpoint(url,"chat","","full"); throw new Exception("invalid endpoint accepted"); }
+                catch (ArgumentException) { }
+            foreach (long? length in new long?[]{null, 9})
+            {
+                using var content = new StreamContent(new MemoryStream("{} "u8.ToArray()));
+                content.Headers.ContentLength = length;
+                try { await SdParseResponse(content,default,length == null ? 2 : 4); throw new Exception("oversized transcript"); }
+                catch (InvalidDataException) { }
+            }
+            using var message = new MemoryStream(32*1024*1024);
+            message.SetLength(message.Capacity-1);
+            message.Position=message.Length;
+            Cdp.AppendMessage(message,[1],0,1);
+            try { Cdp.AppendMessage(message,[2],0,1); throw new Exception("oversized CDP"); }
+            catch (InvalidDataException) { }
+            FileStream pipe = new FileStream(Path.GetTempFileName(),FileMode.Open,FileAccess.ReadWrite,FileShare.None,1,FileOptions.DeleteOnClose);
+            Parallel.For(0,16,_=>Cdp.ClosePipe(ref pipe));
+            if (pipe != null) throw new Exception("pipe still owned");
         }
 
         static async Task CheckTranslationQueue()
@@ -340,6 +404,7 @@ namespace BeyondShell
                 }
                 await BridgeSpeech.CheckLease(root);
                 await BridgeTranslation.CheckLimits();
+                await CheckFollowup();
                 await CheckOptions();
                 await CheckTranslationQueue();
                 await BridgeLan.CheckLifecycle(root);

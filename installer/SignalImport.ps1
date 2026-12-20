@@ -86,7 +86,10 @@
     }
     function Import-ExternalAccount($body) {
         $dir = [string]$body.dataDir
-        $match = @(Find-ExternalProfiles | Where-Object { $_.dataDir -ieq ([IO.Path]::GetFullPath($dir.Trim()).TrimEnd('\')) }) | Select-Object -First 1
+        if ([string]::IsNullOrWhiteSpace($dir)) { throw '请选择 Signal 资料文件夹。' }
+        try { $dir = [IO.Path]::GetFullPath($dir.Trim()).TrimEnd('\') }
+        catch { throw 'Signal 资料文件夹路径无效。' }
+        $match = @(Find-ExternalProfiles | Where-Object { $_.dataDir -ieq $dir }) | Select-Object -First 1
         if (-not $match) { throw '没有找到这个 Signal 资料文件夹，或它已经在账号列表里了。请刷新后重试。' }
         if ($match.running) {
             if ($body.close -isnot [bool] -or !$body.close) { throw '这个 Signal 正开着，需要先关掉一次再由指挥舱打开。' }

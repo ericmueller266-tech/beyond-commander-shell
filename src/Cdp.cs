@@ -92,6 +92,20 @@ internal sealed class Cdp
     // ---- Chrome 私有管道：子进程的 3 号读、4 号写，消息之间用 \0 隔开
     [DllImport("kernel32.dll")]
     static extern bool CancelIoEx(SafeFileHandle file, nint overlapped);
+    internal static void ClosePipe(ref FileStream field)
+    {
+        var pipe = Interlocked.Exchange(ref field, null);
+        if (pipe == null) return;
+        try { CancelIoEx(pipe.SafeFileHandle, 0); } catch { }
+        try { pipe.Dispose(); } catch { }
+    }
+
+    internal static void AppendMessage(MemoryStream message, byte[] bytes, int offset, int count)
+    {
+        if (message.Length + count > 32 * 1024 * 1024) throw new InvalidDataException("调试消息过大");
+        message.Write(bytes, offset, count);
+    }
+
     public static Cdp ForPipe(ChromeProc child)
     {
         var outQ = new BlockingCollection<byte[]>();
@@ -106,11 +120,8 @@ internal sealed class Cdp
         {
             child.Exited -= Exited;
             try { outQ.CompleteAdding(); } catch (ObjectDisposedException) { }
-            foreach (var pipe in new[] { child.Pipe4, child.Pipe3 })
-            {
-                try { CancelIoEx(pipe.SafeFileHandle, 0); } catch { }
-                try { pipe.Dispose(); } catch { }
-            }
+            ClosePipe(ref child.Pipe4);
+            ClosePipe(ref child.Pipe3);
         };
         child.Exited += Exited;
         void Disconnected() => Js.OnUiThread(() => api.Fail(new Exception("Chrome 调试管道已断开")));
@@ -138,18 +149,18 @@ internal sealed class Cdp
                     for (int i = 0; i < got; i++)
                     {
                         if (chunk[i] != 0) continue;
-                        buf.Write(chunk, start, i - start);
+                        AppendMessage(buf, chunk, start, i - start);
                         string raw = Encoding.UTF8.GetString(buf.GetBuffer(), 0, (int)buf.Length);
                         buf.SetLength(0);
                         if (buf.Capacity > 256 * 1024) buf.Capacity = 0;
                         start = i + 1;
                         Js.Post(() => api.Receive(raw));
                     }
-                    if (start < got) buf.Write(chunk, start, got - start);
+                    if (start < got) AppendMessage(buf, chunk, start, got - start);
                 }
             }
-            catch { }
-            finally { try { child.Pipe4?.Dispose(); } catch { } }
+            catch (Exception e) { Js.Post(() => api.Fail(e)); return; }
+            finally { ClosePipe(ref child.Pipe4); }
             Disconnected();
         }) { IsBackground = true, Name = "cdp-pipe-read" };
         reader.Start();
@@ -218,7 +229,7 @@ internal sealed class Cdp
                 {
                     var r = await ws.ReceiveAsync(buf, stop.Token);
                     if (r.MessageType == WebSocketMessageType.Close) break;
-                    msg.Write(buf, 0, r.Count);
+                    AppendMessage(msg, buf, 0, r.Count);
                     if (!r.EndOfMessage) continue;
                     string raw = Encoding.UTF8.GetString(msg.GetBuffer(), 0, (int)msg.Length);
                     msg.SetLength(0);
@@ -226,7 +237,7 @@ internal sealed class Cdp
                     Js.Post(() => api.Receive(raw));
                 }
             }
-            catch { }
+            catch (Exception e) { Js.Post(() => api.Fail(e)); return; }
             finally { Finished(); }
             Js.Post(() => api.Fail(new Exception("调试连接已断开")));
         });
@@ -332,8 +343,21 @@ internal sealed class ChromeProc
             if (pipes)
             {
                 CloseHandle(p3r); p3r = 0; CloseHandle(p4w); p4w = 0;   // 子进程那头我们关掉（它已经继承了）
-                cp.Pipe3 = new FileStream(new SafeFileHandle(p3w, true), FileAccess.Write, 1, false); p3w = 0;
-                cp.Pipe4 = new FileStream(new SafeFileHandle(p4r, true), FileAccess.Read, 1, false); p4r = 0;
+                var write = new SafeFileHandle(p3w, true); p3w = 0;
+                var read = new SafeFileHandle(p4r, true); p4r = 0;
+                try
+                {
+                    cp.Pipe3 = new FileStream(write, FileAccess.Write, 1, false);
+                    cp.Pipe4 = new FileStream(read, FileAccess.Read, 1, false);
+                }
+                catch
+                {
+                    cp.Pipe3?.Dispose();
+                    write.Dispose();
+                    read.Dispose();
+                    cp.handle.Dispose();
+                    throw;
+                }
             }
             cp.Watch();
             return cp;
@@ -365,7 +389,7 @@ internal sealed class ChromeProc
                         Js.Post(() =>
                         {
                             ExitCode = code;
-                            try { Pipe3?.Dispose(); } catch { }
+                            Cdp.ClosePipe(ref Pipe3);
                             try { Exited?.Invoke(this, EventArgs.Empty); } catch (Exception e) { Log.Crash("uncaught", e); }
                         });
                     }

@@ -136,7 +136,8 @@ static class HttpTests
         int calls = 0;
         server.Map("GET", "/api/state", async (req, res) => { Interlocked.Increment(ref calls); await Task.Yield(); return PanelReply.Json(new JsonObject { ["ok"] = true, ["中文"] = "账号" }); });
         const string businessError = "目标磁盘可用空间不足，请换一个磁盘";
-        server.Map("POST", "/api/business-error", (req, res) => throw new PanelStoreException(businessError));
+        server.Map("POST", "/api/business-error", (req, res) => throw new PanelStoreException(businessError, userFacing: true));
+        server.Map("POST", "/api/import", (_, _) => throw new PanelStoreException(@"C:\private\profile at System.IO.File"));
         server.Map("POST", "/api/boom", (req, res) => throw new InvalidOperationException("出错了"));
         server.Start();
         using var http = new HttpClient();
@@ -147,7 +148,7 @@ static class HttpTests
               state.Headers.GetValues("X-Frame-Options").Single() == "DENY" && state.Content.Headers.ContentType?.ToString() == "application/json; charset=utf-8", "server: JSON reply with security headers");
         var missing = http.GetAsync(baseUrl + "/nope").Result;
         Check(missing.StatusCode == HttpStatusCode.NotFound, "server: unknown path 404");
-        foreach (var (path, expected) in new[] { ("/api/business-error", businessError), ("/api/boom", "请求处理失败") })
+        foreach (var (path, expected) in new[] { ("/api/business-error", businessError), ("/api/boom", "请求处理失败"), ("/api/import", "请求处理失败") })
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl + path) { Content = new StringContent("{}") };
             request.Headers.Add("Authorization", "Bearer " + Token);
@@ -181,7 +182,7 @@ static class HttpTests
                 Interlocked.Decrement(ref inWrite);
                 return PanelReply.Json(new JsonObject { ["ok"] = true });
             });
-            IPanelRequest R(string method, string path)
+            FakeRequest R(string method, string path)
             {
                 var r = new FakeRequest { Method = method, Path = path, RawUrl = path };
                 r.Headers["Authorization"] = "Bearer " + Token;
@@ -189,14 +190,39 @@ static class HttpTests
                 r.Headers["Host"] = "127.0.0.1:0";
                 return r;
             }
+            var readDone = new TaskCompletionSource();
+            var entered = new TaskCompletionSource();
+            conc.Map("GET", "/api/pending", async (_, _) => { await readDone.Task; return PanelReply.Json(new JsonObject()); });
+            var pendingRead = conc.Handle(R("GET", "/api/pending"));
             var release = new TaskCompletionSource();
-            conc.Map("POST", "/api/storage", async (_, _) => { await release.Task; return PanelReply.Json(new JsonObject()); });
-            conc.MapSpecial("/api/bt-data-locations", (_, _, _) => null, (_, _) => throw new Exception("access during migration"));
+            conc.Map("POST", "/api/storage", async (_, _) => { entered.SetResult(); await release.Task; return PanelReply.Json(new JsonObject()); });
+            conc.MapSpecial("/api/bt-data-locations", PanelSecurity.GateDataLocations, (_, _) => throw new Exception("access during migration"));
             var move = conc.Handle(R("POST", "/api/storage"));
-            Check(conc.Handle(R("GET", "/api/bt-data-locations")).Result.Status == 423, "migration blocks special reads");
+            var locations = R("GET", "/api/bt-data-locations");
+            locations.Headers["Origin"] = Ext;
+            var blockedLocations = conc.Handle(locations).Result;
+            Check(blockedLocations.Status == 423 && blockedLocations.Headers.GetValueOrDefault("Access-Control-Allow-Origin") == Ext,
+                "migration blocks special reads and preserves allowed CORS");
             Check(conc.Handle(R("GET", "/api/fast-read")).Result.Status == 423, "migration blocks store reads");
+            var settings = R("GET", "/api/state");
+            settings.Headers["Origin"] = "https://beyond.ui";
+            settings.Headers["Sec-Fetch-Site"] = "cross-site";
+            var locked = conc.Handle(settings).Result;
+            Check(locked.Status == 423 && locked.Headers.GetValueOrDefault("Cache-Control") == "no-store" &&
+                locked.Headers.GetValueOrDefault("Access-Control-Allow-Origin") == "https://beyond.ui", "migration: settings can read no-store 423");
+            settings.Headers["Host"] = "evil.example:0";
+            var denied = conc.Handle(settings).Result;
+            Check(denied.Status == 403 && !denied.Headers.ContainsKey("Access-Control-Allow-Origin"), "migration: reject foreign Host before 423");
+            settings.Headers["Host"] = conc.Host;
+            settings.Headers["Origin"] = "https://evil.example";
+            Check(!conc.Handle(settings).Result.Headers.ContainsKey("Access-Control-Allow-Origin"), "migration: no CORS for unrelated sites");
+            Check(!entered.Task.IsCompleted && !pendingRead.IsCompleted, "migration waits for readers");
+            readDone.SetResult();
+            Check(pendingRead.Result.Status == 200 && entered.Task.Wait(2000), "migration resumes after drain");
             release.SetResult();
             Check(move.Result.Status == 200, "migration finishes");
+            settings.Headers["Origin"] = "https://beyond.ui";
+            Check(conc.Handle(settings).Result.Status == 403, "settings cannot fetch cross-origin state after migration");
             var queue = new BeyondShell.SignalBridge.TranslationQueue(() => 1000L);
             using var limit = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
             limit.Headers.TryAddWithoutValidation("Retry-After", "60");
@@ -205,6 +231,18 @@ static class HttpTests
             limit.Headers.TryAddWithoutValidation("Retry-After", "1");
             Check(queue.Block("a", limit, "short", manual:true) == blocked && queue.Remaining("b").ms == 0,
                 "manual retry cannot shorten another cooldown");
+            for (int i = 0; i < 540; i++) queue.Block("key"+i, limit, "cooldown");
+            var field = queue.GetType().GetField("routes", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            Check(((System.Collections.IDictionary)field.GetValue(queue)).Count == 512, "bounded cooling routes");
+            var held = new List<IDisposable>();
+            try
+            {
+                for (int i = 0; i < 512; i++) held.Add(queue.Enter("held"+i, true, default).GetAwaiter().GetResult());
+                bool full = false;
+                try { queue.Remaining("overflow"); } catch (IOException) { full = true; }
+                Check(full && ((System.Collections.IDictionary)field.GetValue(queue)).Count == 512, "all pinned routes reject overflow");
+            }
+            finally { foreach (var lease in held) lease.Dispose(); }
             var slowRead = conc.Handle(R("GET", "/api/slow-read"));
             var sw2 = System.Diagnostics.Stopwatch.StartNew();
             var fast = conc.Handle(R("GET", "/api/fast-read")).Result;
