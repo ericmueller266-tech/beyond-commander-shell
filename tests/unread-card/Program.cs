@@ -53,7 +53,17 @@ internal static partial class Core
     static string dispName(string key, string name) => name;
     static Bitmap cardWallpaper;
     static readonly Host mainWin = new();
-    class Host { public string DisplayName = "工作台"; public Icon Icon = SystemIcons.Information; }
+    class Host : Form
+    {
+        public Host() { Icon=SystemIcons.Information; }
+        public string DisplayName = "工作台";
+        public bool IsDestroyed => IsDisposed;
+        public bool IsMinimized => WindowState==FormWindowState.Minimized;
+        public void Send(string channel,object data) => throw new NotSupportedException(channel);
+    }
+    static bool modalOverlay => false;
+    static bool overlay => appLock.Locked;
+    static void log(params object[] args) { }
     // Use the production ReplyCard and Stack. No real page or CDP calls in this test.
     static nint hostHwnd;
     static long selectionEpoch;
@@ -67,7 +77,12 @@ internal static partial class Core
         public bool Closed => false;
         public Task<JsonNode> Send(string method,object args,int timeout,string sid=null) => throw new NotSupportedException();
     }
-    static class Js { public static void Fire(Task task) => task.GetAwaiter().GetResult(); }
+    static class Js
+    {
+        public static SynchronizationContext Ui => SynchronizationContext.Current;
+        public static void Post(Action action) => mainWin.BeginInvoke(action);
+        public static void Fire(Task task) => task.GetAwaiter().GetResult();
+    }
     static class J {
         public static string Str(JsonNode n) => n?.ToString();
         public static JsonNode At(JsonNode n,string key,string field) => n?[key]?[field];

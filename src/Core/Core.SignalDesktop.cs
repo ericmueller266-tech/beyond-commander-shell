@@ -384,7 +384,7 @@ internal static partial class Core
             Js.Fire(SdTheme(key,link));
             Js.Fire(SdWatch(tab,link));
             link=null;
-        }catch(Exception e){log("signal desktop failed",e.GetType().Name,e.Message);if(!intent.Background)toast(Friendly.HasChinese(e.Message)?e.Message:"信号桌面端暂不可用，请检查账号面板中的启动状态。","warn");}
+        }catch(Exception e){log("signal desktop failed",e.GetType().Name,e.Message);if(!intent.Background)alertAction("Signal 桌面端未打开", Friendly.HasChinese(e.Message)?e.Message:"信号桌面端暂不可用，请检查账号面板中的启动状态。", intent.Quiet);}
         finally{if(link!=null)await SdDisconnect(key,link);sdLaunches.Remove(key);push();}
     }
     // 信号桌面端跟着指挥舱换深浅色（BT_SD_THEME_V1）。Signal 主窗口开了 contextIsolation，主题接口 window.Events

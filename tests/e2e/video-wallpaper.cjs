@@ -21,8 +21,8 @@ async function until(page, fn, timeout = 8000) {
       Object.defineProperty(navigator, 'getBattery', { value: async () => battery });
       const S = { engines: { chrome: true, hy: {} }, workspaces: ['chrome','ads','bit'].map((type,i)=>({type,key:type,name:type,state:'closed',id:i+1})), external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1, profilesRoot: 'D:\\p', activeId: null, embedding: true };
       localStorage.setItem('cmd:smooth', JSON.stringify('off'));   // 4 核的测试机上“自动”会打开流畅模式（视频本来就该暂停）
-      const impl = { state: async () => S, signalWallpaper: async (...args) => {window.lastFrame=args;return true;}, configurePet: async () => true };
-      window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? () => {} : impl[k] || (() => Promise.resolve(null)) });
+      const impl = { resizeBackdrop: image=>{window.poster=image;}, state: async () => S, signalWallpaper: async (...args) => {window.lastFrame=args;return true;}, configurePet: async () => true };
+      window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? (name,fn)=>{if(name==='resizing')window.resizeMode=fn;} : impl[k] || (() => Promise.resolve(null)) });
     });
     await page.goto('file://' + path.join(UI, 'index.html'));
     await page.evaluate(() => document.querySelector('.splash')?.remove());
@@ -56,6 +56,11 @@ async function until(page, fn, timeout = 8000) {
     }),'rgba(0, 0, 0, 0)');
     assert.match(saved.wallVideo, /^v-/); assert.match(saved.wall, /^data:image\/webp/);
     await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && !v.paused && v.readyState>=2 && document.documentElement.hasAttribute('data-wall-video'); });
+    await until(page,()=>window.poster?.startsWith('/9j/'));
+    await page.evaluate(()=>window.resizeMode(true));
+    await until(page,()=>document.documentElement.matches('.bt-resizing') && document.querySelector('.wall-video')?.paused);
+    await page.evaluate(()=>window.resizeMode(false));
+    await until(page,()=>!document.documentElement.matches('.bt-resizing') && document.querySelector('.wall-video')?.paused===false);
     assert.ok(await page.evaluate(() => document.documentElement.hasAttribute('data-wall-video')));
     // 首页保持隐藏直至重载。跨过一次 1500ms 轮询，检查同一个视频仍在推进。
     await page.evaluate(() => {

@@ -11,10 +11,10 @@ internal sealed partial class BridgeTranslation
         string m = model.ToLowerInvariant();
         if (Regex.IsMatch(m,"(^|/)gpt-oss")) return "gpt-oss";
         return provider switch {
-            "openai" => Regex.IsMatch(m,"^(gpt-5|o[0-9])") && !m.Contains("chat") ? "reasoning" : "openai",
+            "openai" => Regex.IsMatch(m,"^(gpt-[5-9]|gpt-[1-9][0-9]|o[0-9])") && !m.Contains("-chat") ? "reasoning" : "openai",
             "anthropic" => "claude",
             "gemini" or "cohere" => provider,
-            "openrouter" when Regex.IsMatch(m,"^openai/(gpt-5|o[0-9])") => "reasoning",
+            "openrouter" when Regex.IsMatch(m,"^openai/(gpt-[5-9]|gpt-[1-9][0-9]|o[0-9])") && !m.Contains("-chat") => "reasoning",
             "openrouter" when m.StartsWith("openai/") => "openai",
             "openrouter" when m.StartsWith("anthropic/") => "claude",
             "openrouter" when m.StartsWith("google/") => "gemini",

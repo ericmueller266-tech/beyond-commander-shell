@@ -221,6 +221,115 @@ internal static partial class Core
         finally { quitting=prior; }
     }
 
+    static int ResizeSurfaceTest()
+    {
+        Js.Init();
+        int result=1;
+        Js.Post(async ()=>{
+            try{
+                using var form=new MainForm(800,560,true){ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,Left=-16000,Top=-16000};
+                W.ShowWindow(form.Handle,W.SW.SHOWNA);
+                var env=await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null,
+                    Path.Combine(Path.GetTempPath(),"bc-resize-web-"+Guid.NewGuid().ToString("N")));
+                await form.Web.EnsureCoreWebView2Async(env);
+                var loaded=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                form.Web.NavigationCompleted+=(_,e)=>loaded.TrySetResult(e.IsSuccess);
+                form.Web.NavigateToString("""<!doctype html><body><script>chrome.webview.addEventListener('message',e=>{if(e.data.ev==='resizing')document.documentElement.classList.toggle('bt-resizing',e.data.v)})</script>""");
+                if(!await loaded.Task.WaitAsync(TimeSpan.FromSeconds(10)))throw new Exception("WebView navigation");
+                using var source=new Bitmap(720,1080);
+                using(var g=Graphics.FromImage(source)){
+                    g.Clear(Color.SteelBlue);
+                    g.FillRectangle(Brushes.Orange,0,0,720,540);
+                }
+                using var stream=new MemoryStream();
+                source.Save(stream,System.Drawing.Imaging.ImageFormat.Jpeg);
+                using var frame=new Bitmap(1280,920);
+                using var canvas=Graphics.FromImage(frame);
+                foreach(bool wall in new[]{false,true})
+                foreach(bool dark in new[]{true,false}){
+                    form.SetSurfaceTheme(dark);
+                    await form.CacheBackdrop(wall?Convert.ToBase64String(stream.ToArray()):"",50);
+                    if(form.BackColor.ToArgb()!=form.Web.DefaultBackgroundColor.ToArgb())throw new Exception("theme mismatch");
+                    form.SetResizing(true);
+                    const string active="document.documentElement.classList.contains('bt-resizing')";
+                    if(await form.ExecJs(active)!="true")throw new Exception("resize begin");
+                    var samples=new List<double>();
+                    for(int i=0;i<96;i++){
+                        int dx=40*Math.Abs(i%24-12);
+                        long start=System.Diagnostics.Stopwatch.GetTimestamp();
+                        form.Size=new Size(700+dx,480+(i<48?0:dx/2));
+                        if(form.Web.Bounds!=form.ClientRectangle)throw new Exception("stale WebView bounds");
+                        var rect=form.ClientRectangle;
+                        form.PaintSurface(canvas,rect);
+                        samples.Add(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                        var a=frame.GetPixel(rect.Right-3,2);
+                        var b=frame.GetPixel(rect.Right-3,rect.Bottom-3);
+                        if(wall ? a.R<200||b.B<120 : a.ToArgb()!=form.BackColor.ToArgb()||b.ToArgb()!=form.BackColor.ToArgb())
+                            throw new Exception("unpainted edge");
+                        if(i%8==0)await Task.Delay(1);
+                    }
+                    form.SetResizing(false);
+                    if(await form.ExecJs(active)!="false")throw new Exception("resize end");
+                    samples.Sort();
+                    Console.WriteLine($"PASS resize dark={dark} wallpaper={wall} samples={samples.Count} native P95={samples[91]:F2}ms");
+                }
+                CheckSignalRestore();
+                result=0;
+            }catch(Exception ex){Console.Error.WriteLine(ex);}
+            finally{Application.ExitThread();}
+        });
+        Application.Run();
+        return result;
+    }
+
+    sealed partial class WarnCard
+    {
+        public static void CheckRouting()
+        {
+            var action=NoticeRoute.Action;
+            var silent=NoticeRoute.Silent;
+            if(RouteNotice("warn",true,false,false,false,true,false)!=action ||
+               RouteNotice("warn",true,true,false,false,true,false)!=silent ||
+               RouteNotice("warn",true,false,true,false,true,false)!=silent ||
+               RouteNotice("warn",false,false,false,true,true,false)!=silent ||
+               RouteNotice("warn",true,false,false,false,false,false)!=NoticeRoute.Status ||
+               RouteNotice("warn",false,false,false,false,true,true)!=NoticeRoute.Status ||
+               RouteNotice("warn",false,false,false,false,true,false)!=NoticeRoute.Warning ||
+               new[]{"info","ok"}.Any(k=>RouteNotice(k,false,false,false,false,true,false)!=NoticeRoute.Status))
+                throw new Exception("incorrect notice routing");
+            using var card=new WarnCard();
+            current=card;
+            try{
+                card.SetBoundsNoActivate(-16000,-16000,420,144);
+                var before=W.GetForegroundWindow();
+                card.ShowNoActivate();
+                if(!card.ShowWithoutActivation || (W.ExStyle(card.Handle)&0x08000088)!=0x08000088 ||
+                   !card.IsShown || W.GetForegroundWindow()!=before)throw new Exception("warning activation");
+                var message=Message.Create(card.Handle,(int)W.WM_MOUSEACTIVATE,0,0);
+                card.WndProc(ref message);
+                if(message.Result!=3)throw new Exception("mouse activation");
+                card.lastTick=100;
+                card.OnMouseEnter(EventArgs.Empty);
+                card.Advance(8200);
+                if(card.IsDisposed)throw new Exception("hover expired");
+                card.OnMouseLeave(EventArgs.Empty);
+                card.Advance(15199);
+                if(card.IsDisposed)throw new Exception("early warning expiry");
+                card.Advance(15200);
+                if(!card.IsDisposed||current!=null)throw new Exception("warning did not expire");
+                using var manual=new WarnCard();
+                current=manual;
+                manual.OnMouseClick(new MouseEventArgs(MouseButtons.Left,1,manual.Width-12,12,0));
+                if(!manual.IsDisposed||current!=null)throw new Exception("close button");
+                using var exit=new WarnCard();
+                current=exit;
+                Dismiss();
+                if(!exit.IsDisposed||current!=null)throw new Exception("warning cleanup");
+            }finally{Dismiss();}
+            Console.WriteLine("PASS notice tiers, non-activation, hover, expiry, close and cleanup");
+        }
+    }
+
     static void CheckSignalRestore()
     {
         using var host=new Form{ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,Left=-16000,Top=-16000};
@@ -434,6 +543,7 @@ internal static partial class Core
     static int Main(string[] args)
     {
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
+        if(args is ["--resize-surface"])return ResizeSurfaceTest();
         if (args is ["--check-shared-route", var busy, var blocked])
         {
             var queue = new SignalBridge.TranslationQueue();
@@ -441,6 +551,28 @@ internal static partial class Core
             using var cancel = new CancellationTokenSource(350);
             try { using var slot = queue.Enter(busy, false, cancel.Token).GetAwaiter().GetResult(); return 3; }
             catch (OperationCanceledException) { return 0; }
+        }
+        if(args is ["--notice-tiers"]){
+            WarnCard.CheckRouting();
+            Js.Init();
+            using var owner=new MainForm(800,560,false){ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,Left=-16000,Top=-16000};
+            mainWin=owner;
+            owner.Show();
+            int shown=0;
+            using var close=new System.Windows.Forms.Timer{Interval=50};
+            close.Tick+=(_,_)=>{
+                var dialog=Application.OpenForms.OfType<BrandDialog>().FirstOrDefault();
+                if(dialog!=null){shown++;dialog.DialogResult=DialogResult.OK;}
+            };
+            close.Start();
+            alertAction("静默","跳过",true);
+            alertAction("手动打开失败","测试");
+            alertAction("手动打开失败","重复");
+            Application.DoEvents();
+            mainWin=null;
+            if(shown!=1||lastAction!="手动打开失败")throw new Exception("manual alert or duplicate suppression");
+            Console.WriteLine("PASS BrandDialog manual only, no duplicate");
+            return 0;
         }
         CheckSafety();
         Task.Run(CheckFinalHardening).GetAwaiter().GetResult();
@@ -595,7 +727,7 @@ internal static partial class Core
         if(J.Str(combined,"city")!="NY"||J.Str(combined,"notes")!="keep"||J.Str(payload["fields"],"name")!="Alice"||
            J.Items(payload["records"]).Count()!=2||!crmEq(SdMergeContact(combined,SdShared(combined),payload),combined))
             throw new Exception("Follow-up merge must preserve both sources and converge");
-        if (args.Contains("--files")) { CheckShutdownLaunchGuard(); CheckSignalRestore(); CheckStorage(); return 0; }
+        if (args.Contains("--files")) { WarnCard.CheckRouting(); CheckShutdownLaunchGuard(); CheckSignalRestore(); CheckStorage(); return 0; }
         if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) != "LaunchSmoke" ||
             !File.Exists(Path.Combine(AppContext.BaseDirectory,"resources","app","ui","index.html")))
             throw new InvalidOperationException("Run from a staged LaunchSmoke build with UI assets.");
