@@ -11,7 +11,11 @@ namespace BeyondShell.SignalPanel;
 // 和 PowerShell 版读写同一批文件、同一种格式、同一把锁：迁移期间两个版本可以交替运行，互不弄坏对方的数据。
 internal sealed class PanelStoreException : Exception
 {
-    public PanelStoreException(string message) : base(message) { }
+    public string PublicMessage { get; }
+    public PanelStoreException(string message, bool userFacing = true) : base(message)
+    {
+        if (userFacing) PublicMessage = message;
+    }
 }
 
 internal sealed class PanelStore
@@ -69,7 +73,7 @@ internal sealed class PanelStore
     public void Log(string message)
     {
         try { File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + message + Environment.NewLine, new UTF8Encoding(false)); }
-        catch { }
+        catch (Exception e) { System.Diagnostics.Trace.TraceWarning("Panel log: {0}", e.GetType().Name); }
     }
 
     // ---- 读 JSON 列表 ----
@@ -106,7 +110,7 @@ internal sealed class PanelStore
         else
         {
             try { data = JsonNode.Parse(raw); }
-            catch (JsonException e) { why = e.Message; }
+            catch (JsonException e) { Log("列表解析失败：" + e.Message); why = "文件格式无效"; }
         }
         if (why != "")
         {
@@ -115,14 +119,14 @@ internal sealed class PanelStore
             if (!brokenSeen.TryGetValue(seenKey, out string brokenName))
             {
                 string broken = path + ".broken-" + DateTime.Now.ToString("yyyyMMddHHmmss");
-                try { File.Copy(path, broken, true); } catch { }
+                try { File.Copy(path, broken, true); } catch (Exception e) { Log("备份损坏文件失败：" + e.Message); }
                 brokenName = brokenSeen[seenKey] = Path.GetFileName(broken);
                 Log(Path.GetFileName(path) + " 内容损坏，已备份为 " + brokenName + "：" + why);
             }
             if (isRuntime)
             {
                 // runtime.json 只是“哪些账号正在运行”的记录，可以重建：当作空的，账号照常启动
-                try { WriteAtomicText(path, "[]"); } catch { }   // 重写成空列表：之后再读不会每次都报错
+                try { WriteAtomicText(path, "[]"); } catch (Exception e) { Log("重建列表失败：" + e.Message); }   // 重写成空列表：之后再读不会每次都报错
                 return new JsonArray();
             }
             if (isConfig && ReadLastGoodAccounts() is JsonArray good)
@@ -137,7 +141,7 @@ internal sealed class PanelStore
         // 旧版本没有 accounts.json 的完好副本：第一次读成功时补一份
         if (isConfig && !File.Exists(ConfigPath + ".last-good"))
         {
-            try { WriteJsonList(ConfigPath + ".last-good", list); } catch { }
+            try { WriteJsonList(ConfigPath + ".last-good", list); } catch (Exception e) { Log("保存账号副本失败：" + e.Message); }
         }
         return list;
     }
@@ -169,7 +173,7 @@ internal sealed class PanelStore
             }
             return list;
         }
-        catch { return null; }
+        catch (Exception e) { Log("读取账号副本失败：" + e.Message); return null; }
     }
 
     // Called only from ReadListCore while the account file lock is held.

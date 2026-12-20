@@ -112,7 +112,7 @@ internal static class FastDownloader
         {
             File.Delete(meta);
             using var file = File.OpenHandle(part, FileMode.Create, FileAccess.Write, FileShare.None, FileOptions.Asynchronous);
-            await CopyBody(response, file, 0, size ?? exact, Report, ct);
+            await CopyBody(response, file, 0, size ?? exact, Report, ct, maxBytes: size ?? exact ?? 4L * 1024 * MiB);
             if (total == 0) Report(0);
             if (received < minimum) throw new InvalidDataException("文件没下完整");
             return;
@@ -162,7 +162,7 @@ internal static class FastDownloader
                     (tag != null && res.Headers.ETag != null && !tag.Equals(res.Headers.ETag)) ||
                     (modified != null && res.Content.Headers.LastModified is {} date && date != modified))
                     throw new RangeRejected();
-                await CopyBody(res, handle, start, Length(i), Report, token);
+                await CopyBody(res, handle, start, Length(i), Report, token, maxBytes: Length(i));
                 lock (gate)
                 {
                     state.Done[i] = true;
@@ -173,7 +173,7 @@ internal static class FastDownloader
     }
 
     internal static async Task CopyBody(HttpResponseMessage response, Microsoft.Win32.SafeHandles.SafeFileHandle handle,
-        long offset, long? length, Action<int> report, CancellationToken ct)
+        long offset, long? length, Action<int> report, CancellationToken ct, long maxBytes)
     {
         try
         {
@@ -187,7 +187,7 @@ internal static class FastDownloader
                 idle.CancelAfter(TimeSpan.FromSeconds(90));
                 int n = await input.ReadAsync(buffer, idle.Token);
                 if (n == 0) break;
-                if (done + n > length) throw new InvalidDataException("下载文件过大");
+                if (n > maxBytes - done || n > length - done) throw new InvalidDataException("下载文件过大");
                 await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, n), offset + done, ct);
                 done += n;
                 report(n);

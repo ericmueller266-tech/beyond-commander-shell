@@ -135,6 +135,8 @@ static class HttpTests
         using var server = new PanelServer(port, Token, _ => { });
         int calls = 0;
         server.Map("GET", "/api/state", async (req, res) => { Interlocked.Increment(ref calls); await Task.Yield(); return PanelReply.Json(new JsonObject { ["ok"] = true, ["中文"] = "账号" }); });
+        const string businessError = "目标磁盘可用空间不足，请换一个磁盘";
+        server.Map("POST", "/api/business-error", (req, res) => throw new PanelStoreException(businessError));
         server.Map("POST", "/api/boom", (req, res) => throw new InvalidOperationException("出错了"));
         server.Start();
         using var http = new HttpClient();
@@ -145,11 +147,16 @@ static class HttpTests
               state.Headers.GetValues("X-Frame-Options").Single() == "DENY" && state.Content.Headers.ContentType?.ToString() == "application/json; charset=utf-8", "server: JSON reply with security headers");
         var missing = http.GetAsync(baseUrl + "/nope").Result;
         Check(missing.StatusCode == HttpStatusCode.NotFound, "server: unknown path 404");
-        var boom = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/api/boom") { Content = new StringContent("{}") };
-        boom.Headers.Add("Authorization", "Bearer " + Token);
-        boom.Headers.Add("X-Signal-Panel", "1");
-        var boomRes = http.SendAsync(boom).Result;
-        Check(boomRes.StatusCode == HttpStatusCode.InternalServerError && boomRes.Content.ReadAsStringAsync().Result.Contains("出错了"), "server: handler error becomes 500 with message");
+        foreach (var (path, expected) in new[] { ("/api/business-error", businessError), ("/api/boom", "请求处理失败") })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl + path) { Content = new StringContent("{}") };
+            request.Headers.Add("Authorization", "Bearer " + Token);
+            request.Headers.Add("X-Signal-Panel", "1");
+            using var response = http.SendAsync(request).Result;
+            Check(response.StatusCode == HttpStatusCode.InternalServerError &&
+                  (string)JsonNode.Parse(response.Content.ReadAsStringAsync().Result)["error"] == expected,
+                  "server: public error message for " + path);
+        }
         var rebind = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/api/state");
         rebind.Headers.Host = "evil.example:" + port;
         var rebindRes = http.SendAsync(rebind).Result;

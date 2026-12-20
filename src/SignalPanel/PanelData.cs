@@ -378,7 +378,8 @@ internal static class StorageMigration
         }
         catch (Exception e) when (!committed)
         {
-            throw new PanelStoreException(e.Message + "。未切换存储位置，原数据未删除；目标中的副本请保留或另选空目录后重试");
+            var reason = (e as PanelStoreException)?.PublicMessage ?? "数据迁移失败";
+            throw new PanelStoreException(reason + "。未切换存储位置，原数据未删除；目标中的副本请保留或另选空目录后重试");
         }
         finally
         {

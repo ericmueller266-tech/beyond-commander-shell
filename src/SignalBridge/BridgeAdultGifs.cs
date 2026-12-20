@@ -974,7 +974,7 @@ internal sealed class BridgeAdultGifs
                 }
             }
         }
-        catch { }
+        catch (Exception e) { System.Diagnostics.Trace.TraceWarning("GIF recent read: {0}", e.GetType().Name); }
         return recentList;
     }
 
@@ -987,7 +987,7 @@ internal sealed class BridgeAdultGifs
             foreach (var item in recentList) arr.Add(item.DeepClone());
             DurableFile.WriteText(recentFile, arr.ToJsonString());
         }
-        catch { }
+        catch (Exception e) { System.Diagnostics.Trace.TraceWarning("GIF recent save: {0}", e.GetType().Name); }
     }
 
     internal bool Remember(string id)
@@ -1099,6 +1099,7 @@ internal sealed class BridgeAdultGifs
             if (method == "GET") return new(200, Recent());
             if (method == "DELETE")
             {
+                if (lanAuth) return new(403, new JsonObject { ["error"] = "local-only" });
                 Forget(BridgeReadApi.Query(uri, "id") ?? "");
                 return new(200, new JsonObject { ["ok"] = true });
             }
@@ -1165,7 +1166,7 @@ internal sealed class BridgeAdultGifs
                 if (context == null || context != bridge.OnlineContext)
                     return new(409, new JsonObject { ["ok"] = false, ["error"] = "context-lost" });
                 var result = await bridge.SendMedia(Uri.UnescapeDataString(m.Groups[1].Value), outgoingText, new JsonArray(file),
-                    BridgeSendApi.Ranges(body["bodyRanges"], outgoingText.Length), opts);
+                    BridgeSendApi.Ranges(body["bodyRanges"], outgoingText.Length), opts, ct);
                 record(result);
                 if (JsCompat.Truthy(result?["ok"])) Remember(id);
                 return new(JsCompat.Truthy(result?["ok"]) ? 200 : 400, result);

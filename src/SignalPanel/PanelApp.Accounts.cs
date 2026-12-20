@@ -123,7 +123,11 @@ internal sealed partial class PanelApp
             // 原来调 node.exe 跑 account-delete.mjs，现在直接在面板里删（同样的检查、同一把转写锁）
             try { AccountDataDelete.Run(Store.Root, Store.DataRoot, name, confirmName); }
             catch (Exception e) when (e is PanelStoreException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-            { throw new PanelStoreException("清理未完成，账号条目已保留，可重试：" + e.Message); }
+            {
+                Store.Log("清理账号失败：" + e.Message);
+                var reason = (e as PanelStoreException)?.PublicMessage;
+                throw new PanelStoreException("清理未完成，账号条目已保留，可重试" + (reason == null ? "。" : "：" + reason));
+            }
             accounts.Remove(account);
         });
     }

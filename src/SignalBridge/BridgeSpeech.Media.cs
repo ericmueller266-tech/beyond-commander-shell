@@ -61,9 +61,11 @@ internal sealed partial class BridgeSpeech
         if (!gif && format != "video") throw new MediaError("media-conversion", "请选择 GIF 或视频");
         var clip = Clip(input, gif);
         string type = gif ? "image/gif" : "video/mp4", name = gif ? "clip.gif" : "clip.mp4";
+        string base64 = (string)source["base64"] ?? "";
+        if (base64.Length > (Limit + 2) / 3 * 4) throw new MediaError("size", "媒体过大");
         if ((string)source["contentType"] == type && clip == null)
         {
-            if (gif) VerifyAnimation(Convert.FromBase64String((string)source["base64"]));
+            if (gif) VerifyAnimation(Convert.FromBase64String(base64));
             var copy = source.DeepClone().AsObject();
             copy["fileName"] = name;
             return copy;
@@ -78,7 +80,7 @@ internal sealed partial class BridgeSpeech
             if (!File.Exists(ffmpeg)) ffmpeg = (await Check(token)).tools?.ffmpeg;
             if (ffmpeg == null) throw new MediaError("no-encoder", "此电脑未安装媒体转换组件，请更新指挥舱。");
             dir = Directory.CreateTempSubdirectory("beyond-format-").FullName;
-            await File.WriteAllBytesAsync(Path.Combine(dir, "source"), Convert.FromBase64String((string)source["base64"]), token);
+            await File.WriteAllBytesAsync(Path.Combine(dir, "source"), Convert.FromBase64String(base64), token);
             List<string> args = ["-nostdin","-loglevel","error","-threads","2","-filter_threads","1","-protocol_whitelist","file,pipe",
                 "-format_whitelist","gif,mov,matroska,webm,webp_pipe","-i","source"];
             if (clip is { } span) args.AddRange(["-ss", JsCompat.NumberToString(span.start), "-t", JsCompat.NumberToString(Math.Round(span.end - span.start, 2))]);

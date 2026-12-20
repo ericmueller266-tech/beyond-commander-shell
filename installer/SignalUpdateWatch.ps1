@@ -78,16 +78,16 @@
                 if (Test-SignalInstallerRunning) { $job.stable = $now; return }
                 if (($now - $job.stable).TotalSeconds -lt 10) { return }
                 if (-not $job.restored) {
-                    $job.restored = $now
                     $script:updStamp = $stamp
                     if ($job.names.Count -eq 0) { $script:updPending = $null; return }
                     if (-not $job.keepDefault) {
                         foreach ($p in $defaults) {
-                            if ($p.ExecutablePath -ine $exe -or $p.CreationDate.ToUniversalTime() -lt $job.at.AddMinutes(-3)) { continue }
+                            if ($p.ExecutablePath -ine $exe -or !$p.CreationDate -or $p.CreationDate.ToUniversalTime() -lt $job.at.AddMinutes(-3)) { continue }
                             try { Stop-Process -Id ([int]$p.ProcessId) -Force -ErrorAction Stop; Write-Log ('已关闭更新后自动打开的默认 Signal（进程 ' + $p.ProcessId + '）') }
                             catch { Write-Log ('关闭更新后打开的默认 Signal 失败：' + $_.Exception.Message) }
                         }
                     }
+                    $job.restored = $now
                     foreach ($name in $job.names) {
                         $a = @($accounts | Where-Object { $_.name -ceq $name }) | Select-Object -First 1
                         if (-not $a) { continue }

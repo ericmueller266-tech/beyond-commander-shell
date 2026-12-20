@@ -354,6 +354,11 @@ internal sealed class CommanderPet : Form
     public Action CloseRequested {get;set;}
     async void OpenMenu(Point at)
     {
+        try { await OpenMenuCore(at); }
+        catch (Exception e) { Log.Write("pet menu", e.Message); }
+    }
+    async Task OpenMenuCore(Point at)
+    {
         if(menuOpen || showMenu==null)return;
         Age();
         var items=new JsonArray{ new JsonObject{["id"]="",["label"]=nickname,["hint"]=$"饱腹 {memory.Food} · 精力 {memory.Energy} · {memory.Typed} 字",["enabled"]=false}, new JsonObject{["sep"]=true} };

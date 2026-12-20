@@ -49,8 +49,10 @@ internal static class Js
         var h = new JsTimer();
         double wait = double.IsFinite(ms) ? Math.Clamp(ms, 0, int.MaxValue) : 0;
         long due = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(wait * System.Diagnostics.Stopwatch.Frequency / 1000);
-        Task.Delay(TimeSpan.FromMilliseconds(wait), h.Token)
-            .ContinueWith(_ =>
+        Task delay;
+        try { delay = Task.Delay(TimeSpan.FromMilliseconds(wait), h.Token); }
+        catch (ObjectDisposedException) when (h.Cancelled) { return h; }
+        delay.ContinueWith(_ =>
             {
                 if (h.Cancelled) return;
                 h.Clear();

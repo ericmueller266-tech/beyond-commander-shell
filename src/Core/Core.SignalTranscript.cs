@@ -233,7 +233,7 @@ internal static partial class Core
             var lines=SdVisible(data).ToArray();
             if(lines.Length==0){result=JsonValue.Create("没有可读取的聊天记录");return;}
             var text=file!=null?null:string.Join("\r\n\r\n",lines.Select(SdLine));
-            if(file==null)Clipboard.SetText(text);
+            if(file==null){if(!clipboardSet(text))throw new IOException("复制失败，请重试");}
             else{
                 saving=true;
                 var scope=all?"当前设备可读取的记录":"已加载的部分记录";

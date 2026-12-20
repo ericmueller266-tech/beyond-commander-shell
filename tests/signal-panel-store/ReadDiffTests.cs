@@ -24,7 +24,7 @@ static partial class BridgeDiffTests
         public int? OnlineContext { get; set; } = 1;
         public Task<JsonNode> WarmLinkPreview(JsonNode text) => Call("warm",text);
         public Task<JsonNode> SendText(JsonNode id,JsonNode text,JsonNode ranges,JsonNode opts) => Call("send",id,text,ranges,opts);
-        public Task<JsonNode> SendMedia(JsonNode id,JsonNode text,JsonNode files,JsonNode ranges,JsonNode opts) => Call("media",id,text,files,ranges,opts);
+        public Task<JsonNode> SendMedia(JsonNode id,JsonNode text,JsonNode files,JsonNode ranges,JsonNode opts, CancellationToken ct = default) => Call("media",id,text,files,ranges,opts);
         public Task<JsonNode> EditMessage(JsonNode id,JsonNode target,JsonNode text,JsonNode ranges,JsonNode opts=null) => Call("edit",id,target,text,ranges);
         public Task<JsonNode> DeleteMessage(JsonNode id,JsonNode target,bool everyone) => Call("delete",id,target,everyone);
         public Task<JsonNode> SendReaction(JsonNode id,JsonNode target,JsonNode emoji,bool remove) => Call("react",id,target,emoji,remove);

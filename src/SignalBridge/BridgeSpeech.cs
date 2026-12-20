@@ -175,7 +175,7 @@ internal sealed partial class BridgeSpeech : IDisposable
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new Fault("处理超时。请改用较短的音视频"); }
         finally
         {
-            if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync(); }
+            try { if (!process.HasExited) { process.Kill(true); await process.WaitForExitAsync(); } } catch { }
             lease?.Child(null);
         }
     }

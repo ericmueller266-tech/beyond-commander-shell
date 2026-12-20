@@ -96,7 +96,7 @@ internal static partial class Core
         async Task Transfer(byte[] body, CancellationToken ct=default)
         {
             using var response=new HttpResponseMessage { Content=new ByteArrayContent(body) };
-            await FastDownloader.CopyBody(response,output.SafeFileHandle,0,offer.Size,n=>last+=n,ct);
+            await FastDownloader.CopyBody(response,output.SafeFileHandle,0,offer.Size,n=>last+=n,ct,offer.Size);
         }
         await Transfer(bytes);
         if(last!=123)throw new Exception("no progress");
@@ -374,6 +374,14 @@ internal static partial class Core
     static int Main(string[] args)
     {
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
+        if (args is ["--check-shared-route", var busy, var blocked])
+        {
+            var queue = new SignalBridge.TranslationQueue();
+            if (queue.Remaining(blocked).ms is <= 0 or > 60000) return 2;
+            using var cancel = new CancellationTokenSource(350);
+            try { using var slot = queue.Enter(busy, false, cancel.Token).GetAwaiter().GetResult(); return 3; }
+            catch (OperationCanceledException) { return 0; }
+        }
         CheckSafety();
         Task.Run(CheckFinalHardening).GetAwaiter().GetResult();
         if (args.Contains("--hardening")) return 0;

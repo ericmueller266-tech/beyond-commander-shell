@@ -121,12 +121,14 @@ internal static partial class Core
     // Signal Web is served by a separate local process. Do not open a TCP listener.
     static async Task RunRepliesPipe()
     {
+        var slots = new SemaphoreSlim(8, 8);
         while (!quitting)
         {
+            await slots.WaitAsync().ConfigureAwait(false);
             try
             {
                 var pipe = new NamedPipeServerStream("BeyondCommander.Replies.v1", PipeDirection.InOut,
-                    NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
+                    8, PipeTransmissionMode.Byte,
                     PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 try { await pipe.WaitForConnectionAsync().ConfigureAwait(false); }
                 catch { pipe.Dispose(); throw; }
@@ -134,12 +136,13 @@ internal static partial class Core
             }
             catch (Exception e)
             {
+                slots.Release();
                 Log.Write("shared replies pipe", e.Message);
                 await Task.Delay(500).ConfigureAwait(false);
             }
         }
 
-        static async Task Serve(NamedPipeServerStream pipe)
+        async Task Serve(NamedPipeServerStream pipe)
         {
             try
             {
@@ -150,7 +153,7 @@ internal static partial class Core
                     var length=new byte[4];
                     await pipe.ReadExactlyAsync(length,token);
                     int count=BitConverter.ToInt32(length);
-                    if(count<=0||count>4*1024*1024)throw new InvalidDataException();
+                    if(count<=0||count>1024*1024)throw new InvalidDataException();
                     var bytes=new byte[count];
                     await pipe.ReadExactlyAsync(bytes,token);
                     if (JsonNode.Parse(bytes) is not JsonObject body || body["request"] is not JsonObject)
@@ -160,7 +163,7 @@ internal static partial class Core
                 await pipe.WriteAsync(Encoding.UTF8.GetBytes(result.ToJsonString()+"\n"),token);
             }
             catch (Exception e) { Log.Write("shared replies client", e.Message); }
-            finally { pipe.Dispose(); }
+            finally { try { pipe.Dispose(); } finally { slots.Release(); } }
         }
     }
 }

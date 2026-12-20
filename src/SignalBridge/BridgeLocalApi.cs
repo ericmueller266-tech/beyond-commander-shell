@@ -160,11 +160,13 @@ internal sealed class BridgeLocalApi : IDisposable
                 }
                 if (!lanAuth && uri.AbsolutePath == "/api/lan/firewall" && method == "POST" && lanFirewall != null)
                     return Protect(new BridgeReply(200, await lanFirewall(token)).ToHttp());
+                if (lanAuth && uri.AbsolutePath is "/api/link-device" or "/api/translation-diagnostic")
+                    return Protect(Error(403, "local-only").ToHttp());
                 if (await adultGifs.Handle(uri,method,extensionMedia,lanAuth,body,token) is { } adult)
                     return Protect(adult.ToHttp());
                 if (await followup.Handle(uri,method,lanAuth,profile,account,binding,body,token) is { } detail)
                     return Protect(detail);
-                if (await gifs.Handle(uri,method,body,token) is { } gif)
+                if (await gifs.Handle(uri,method,body,token,lanAuth) is { } gif)
                     return Protect(gif.ToHttp());
                 if (await speech.Handle(uri.AbsolutePath,method,token,lanAuth) is { } transcript)
                     return Protect(transcript.ToHttp());
@@ -174,8 +176,8 @@ internal sealed class BridgeLocalApi : IDisposable
                     "POST" when uri.AbsolutePath == "/api/translate" => await translation.Post(body, token, lanAuth ? null : vault),
                     "POST" when !lanAuth && uri.AbsolutePath == "/api/translation-cache/clear" &&
                         contentType?.StartsWith("application/json", StringComparison.OrdinalIgnoreCase) == true => ClearTranslations(),
-                    "POST" when uri.AbsolutePath == "/api/translation-diagnostic" => await translation.Diagnose(body,token),
-                    _ when uri.AbsolutePath == "/api/link-device" => await link.Handle(method, body, token),
+                    "POST" when !lanAuth && uri.AbsolutePath == "/api/translation-diagnostic" => await translation.Diagnose(body,token),
+                    _ when !lanAuth && uri.AbsolutePath == "/api/link-device" => await link.Handle(method, body, token),
                     "GET" when uri.AbsolutePath is "/api/weather" or "/api/local-info" =>
                         await info.Get(uri.AbsolutePath == "/api/local-info", BridgeReadApi.Query(uri, "city"), token),
                     "GET" => await reads.Get(uri, lanAuth, profile),

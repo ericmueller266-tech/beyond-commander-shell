@@ -6,7 +6,8 @@ if ($PSVersionTable.PSVersion.Major -le 5) {
     $systemModules = Join-Path $PSHOME 'Modules'
     if (($env:PSModulePath -split ';')[0] -ne $systemModules) { $env:PSModulePath = $systemModules + ';' + $env:PSModulePath }
 }
-$App = [IO.Path]::GetFullPath($App).TrimEnd('\')
+$App = [IO.Path]::GetFullPath($App)
+if ($App.Length -gt 3) { $App = $App.TrimEnd('\') }
 $backup = Join-Path $PSScriptRoot 'previous-app'
 $index = Join-Path $PSScriptRoot 'previous-files.json'
 function Check-Path([string]$path) {
@@ -43,14 +44,18 @@ if (!$Restore) {
 }
 foreach ($item in ([IO.File]::ReadAllText($index) | ConvertFrom-Json)) {
     $target = [IO.Path]::GetFullPath((Join-Path $App $item.name))
-    if (!$target.StartsWith($App+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid backup path' }
+    if (!$target.StartsWith($App.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid backup path' }
     $path = $target
     while ($path -ne $App) {
         if (Test-Path -LiteralPath $path) { Check-Path $path }
         $path = Split-Path -Parent $path
     }
     if ([IO.File]::Exists($target) -and (Get-FileHash -LiteralPath $target).Hash -eq $item.hash) { continue }
-    $source = Join-Path $backup $item.name
+    $source = [IO.Path]::GetFullPath((Join-Path $backup $item.name))
+    if (!$source.StartsWith($backup+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid backup source' }
+    Check-Path $backup
+    for ($path = $source; $path -ne $backup; $path = Split-Path -Parent $path) { Check-Path $path }
+    if (!$item.hash -or (Get-FileHash -LiteralPath $source).Hash -ne $item.hash) { throw "Backup mismatch: $($item.name)" }
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
     [IO.File]::Copy($source,$target,$true)
     if ((Get-FileHash -LiteralPath $target).Hash -ne $item.hash) { throw "Restore mismatch: $target" }

@@ -60,18 +60,22 @@ internal sealed class LoopbackRecorder : IDisposable
 
     public void Start()
     {
-        if (thread != null || stopping) throw new InvalidOperationException("已经在录了");
-        clock.Restart();
-        thread = new Thread(Run) { IsBackground = true, Name = "loopback-record" };
-        thread.SetApartmentState(ApartmentState.MTA);
-        thread.Start();
+        lock (gate)
+        {
+            if (thread != null || stopping) throw new InvalidOperationException("已经在录了");
+            clock.Restart();
+            thread = new Thread(Run) { IsBackground = true, Name = "loopback-record" };
+            thread.SetApartmentState(ApartmentState.MTA);
+            thread.Start();
+        }
     }
 
     public void Stop()
     {
-        stopping = true;
-        var current = thread;
-        if (current?.Join(3000) == true) Interlocked.CompareExchange(ref thread, null, current);
+        Thread current;
+        lock (gate) { stopping = true; current = thread; }
+        if (current?.Join(3000) == true)
+            lock (gate) if (thread == current) thread = null;
     }
     public void Dispose() => Stop();
 
@@ -161,10 +165,10 @@ internal sealed class LoopbackRecorder : IDisposable
                 {
                     hr = capture.GetBuffer(out nint data, out int frames, out int flags, out _, out _);
                     if (hr < 0) { Fail(hr); stopping = true; break; }
+                    if (frames < 0 || (long)frames * block > 16 * 1024 * 1024) throw new InvalidDataException("录音帧数异常");
                     float peak = 0;
                     try
                     {
-                        if (frames < 0 || (long)frames * block > 16 * 1024 * 1024) throw new InvalidDataException("录音帧数异常");
                         int bytes = checked(frames * block);
                         if (bytes > buf.Length) buf = new byte[bytes];
                         bool silent = (flags & 0x2) != 0;

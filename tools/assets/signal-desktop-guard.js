@@ -24,8 +24,8 @@
    };
  }
  const repeat=window.setInterval.bind(window),later=window.setTimeout.bind(window);
- window.setInterval=(fn,...args)=>{if(closed)return 0;const id=repeat(fn,...args);intervals.add(id);return id;};
- window.setTimeout=(fn,...args)=>closed?0:later((...a)=>{if(!closed)fn(...a)},...args);
+ window.setInterval=(fn,...args)=>{if(closed||typeof fn!=='function')return 0;const id=repeat(fn,...args);intervals.add(id);return id;};
+ window.setTimeout=(fn,...args)=>closed||typeof fn!=='function'?0:later((...a)=>{if(!closed)fn(...a)},...args);
  // Hover never selects a conversation. A late response must still belong to the same visible unread row.
  const base='.module-conversation-list__item--contact-or-conversation';
  function rowSummary(n){

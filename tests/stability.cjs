@@ -8,8 +8,12 @@ test('TPM limits use the longest reset and hide remote text',t=>{
     const check=requestLimits();
     const state=check('a',{status:429,headers:{'retry-after':'3','X-RateLimit-Reset-Requests':'2.5s','x-ratelimit-reset-tokens':'1m10s'},
         responseText:'{"error":{"type":"tokens_per_minute","message":"private"}}'});
-    assert.equal(state.until,70100);
-    assert.match(limitMessage('openai',state.kind,70),/单分钟 Token 过多（可减少上下文或精简提示词）/);
+    assert.equal(state.until,60100);
+    for (const name of ['x-ratelimit-reset-requests','x-ratelimit-reset-tokens']) {
+        assert.equal(check(name,{status:429,headers:{[name]:'24h'}}).until,60100);
+        assert.equal(check(name,{status:429,headers:{[name]:'24h'},responseText:'{"error":{"code":"billing"}}'}).until,300100);
+    }
+    assert.match(limitMessage('openai',state.kind,60),/单分钟 Token 过多（可减少上下文或精简提示词）/);
     assert.equal(check('b',{status:429,responseHeaders:'X-RateLimit-Reset-Requests: 200ms'}).until,300);
     assert.equal(check('c',{status:429,headers:{'x-ratelimit-reset-tokens':'2.5s'}}).until,2600);
 });
