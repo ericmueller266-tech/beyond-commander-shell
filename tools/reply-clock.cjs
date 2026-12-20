@@ -43,7 +43,7 @@ module.exports=(directory,web)=>{
     inject("const hanOk = text => cfg.lang === 'yue'", "const hanOk = text => cfg.lang === 'zh-CN' || cfg.lang === 'yue'");
     inject("if (!hanConfirm || manualDraft) return;", "if(cfg.lang==='zh-CN')return notify('中文发送须先翻译并核对');if (!hanConfirm || manualDraft) return;");
     inject("return hanConfirm && manualDraft", "return cfg.lang!=='zh-CN' && hanConfirm && manualDraft");
-    inject("job = request(s.text, cfg.lang, 'draft', false, contextMessages);","job = request(s.text, cfg.lang, 'draft', cfg.lang==='zh-CN', contextMessages);");
+    inject("job = request(s.text, cfg.lang, 'draft', false, contextMessages);","job = request(s.text, cfg.lang, 'draft', cfg.lang==='zh-CN', contextMessages, null, {manual:true});");
     inject("else if (autoSend && !fallbackNote", "else if (cfg.lang==='zh-CN') notify('中文已通过翻译通道，请核对后再次发送');\n            else if (autoSend && !fallbackNote");
     inject("if (cfg.draft === 'off') return false;\n        if (translated", "if (cfg.lang==='zh-CN' && cfg.draft==='off')return true;\n        if (cfg.draft === 'off') return false;\n        if (translated");
     inject("if (needsReview()) return notify('译文为空，请重新翻译');\n        if (needsTranslation(text))", "if (needsReview()) return notify('译文为空，请重新翻译');\n        if(cfg.lang==='zh-CN' && cfg.draft==='off') return notify('请先开启输入翻译通道，未发送');\n        if (needsTranslation(text))");

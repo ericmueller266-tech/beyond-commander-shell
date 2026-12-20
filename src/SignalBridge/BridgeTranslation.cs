@@ -74,9 +74,10 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
                 Field(input,"model").Length > 200 || mode is not ("translate" or "reply") ||
                 context == null || context.Count > (mode == "reply" ? 8 : 12) ||
                 context.Any(x => !IsString(x,out var v) || v.Length > 4000)) throw new Failure(Invalid);
+            bool manual = mode == "translate" && (input["manual"] is JsonValue flag && flag.TryGetValue<bool>(out var enabled) && enabled || Truthy(input["cache"]?["force"]));
             var entry = mode == "translate" ? vault?.Identify(input, to, text) : null;
             ct.ThrowIfCancellationRequested();
-            if (entry is {} id && !Truthy(input["cache"]?["force"]) && vault.Read(id) is string cached)
+            if (entry is {} id && !manual && vault.Read(id) is string cached)
                 return new(200, new JsonObject { ["text"] = cached });
             string model = JsTrim(Field(input,"model"));
             if (provider == "gemini" && model.StartsWith("models/",StringComparison.Ordinal)) model = model[7..];
@@ -98,10 +99,10 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             if (scheduleDeadline == null) deadline.CancelAfter(budget);
             else scheduleDeadline(deadline,budget);
             started = true;
-            var result = ai ? await Ai(input,provider,text,to,key,context,mode=="reply",model,format=="responses",trail,deadline.Token,channel)
+            var result = ai ? await Ai(input,provider,text,to,key,context,mode=="reply",model,format=="responses",trail,deadline.Token,channel,manual)
                 : provider == "hymt"
                 ? await HyTranslate(text, to, context, deadline.Token,ct)
-                : await Translate(provider, text, to, key, context, Truthy(input["noExtras"]), deadline.Token);
+                : await Translate(provider, text, to, key, context, Truthy(input["noExtras"]), deadline.Token, manual);
             ct.ThrowIfCancellationRequested();
             if (entry is {} target && trail.Count == 0) vault.Write(target, result);
             var success = new JsonObject { ["text"] = result };
@@ -201,6 +202,11 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(
             string.Join("\0",provider,model,key,endpoint?.GetLeftPart(UriPartial.Path)))));
     internal Func<long> Clock {get;init;}=()=>Environment.TickCount64;
+    void ClearLimit(string bucket)
+    {
+        lock (blocked) blocked.Remove(bucket);
+    }
+
     void CheckLimit(string bucket)
     {
         lock(blocked){
@@ -210,44 +216,44 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             throw new Failure(state.reason+"（暂停请求，剩余 "+left+" 秒）",left);
         }
     }
-    async Task<Failure> Limited(HttpResponseMessage response,string bucket,string provider,CancellationToken ct)
+    async Task<Failure> Limited(HttpResponseMessage response,string bucket,string provider,CancellationToken ct,bool manual)
     {
-        var retry=Retry(response);
         string code="";
         try{
             if(JsonNode.Parse(await Read(response.Content,131072,ct))?["error"] is JsonObject error)
                 code=error["code"]+" "+error["type"]+" "+error["status"];
         }catch(Exception e) when(e is JsonException or Failure or InvalidOperationException or IOException){}
         bool quota=Regex.IsMatch(code,"insufficient_quota|billing|credit|balance",RegexOptions.IgnoreCase);
+        var retry=Retry(response,quota);
         bool limit=Regex.IsMatch(code,"rate_limit|too_many_requests|requests_per_minute|tokens_per_minute",RegexOptions.IgnoreCase);
         string reason=provider+" · 429 · "+(quota?"服务商提示额度不足，请检查计费账户":limit?"服务商限制请求频率":"上游限制请求，请检查服务商用量和网络出口");
         lock(blocked){
             long now = Clock(), until = now + (long)retry * 1000;
-            if (blocked.TryGetValue(bucket, out var prior))
+            if (!manual && blocked.TryGetValue(bucket, out var prior))
             {
                 if (prior.until > until) reason = prior.reason;
                 until = Math.Max(until, prior.until);
             }
-            else if (blocked.Count >= 512) blocked.Remove(blocked.MinBy(x => x.Value.until).Key);
+            else if (blocked.Count >= 512 && !blocked.ContainsKey(bucket)) blocked.Remove(blocked.MinBy(x => x.Value.until).Key);
             blocked[bucket] = (until, reason);
             retry = Math.Ceiling((until - now) / 1000d);
         }
         return new Failure(quota||limit?reason+"（"+retry+" 秒后可重试）":"翻译服务返回 429，请检查密钥、模型或额度",retry);
     }
-    static double Retry(HttpResponseMessage response)
+    static double Retry(HttpResponseMessage response,bool quota)
     {
         var header = response.Headers.RetryAfter;
-        double seconds = header?.Delta?.TotalSeconds ?? (header?.Date - DateTimeOffset.UtcNow)?.TotalSeconds ?? 60;
+        double seconds = header?.Delta?.TotalSeconds ?? (header?.Date - (response.Headers.Date ?? DateTimeOffset.UtcNow))?.TotalSeconds ?? 60;
         if (header == null && response.Headers.TryGetValues("Retry-After", out var values) &&
             double.TryParse(values.FirstOrDefault()?.Trim(), System.Globalization.NumberStyles.AllowDecimalPoint,
                 System.Globalization.CultureInfo.InvariantCulture, out var parsed) && double.IsFinite(parsed)) seconds = parsed;
-        return Math.Clamp(Math.Ceiling(seconds),1,86400);
+        return Math.Clamp(Math.Ceiling(seconds),1,quota ? 300 : 60);
     }
 
     internal Task<string> TranslateLocalAsync(string text, CancellationToken ct) =>
         Translate("local", text, "en", "", new JsonArray(), false, ct);
 
-    async Task<string> Translate(string provider, string text, string to, string key, JsonArray context, bool noExtras, CancellationToken ct)
+    async Task<string> Translate(string provider, string text, string to, string key, JsonArray context, bool noExtras, CancellationToken ct, bool manual = false)
     {
         bool zh = Chinese(text);
         bool edge = provider == "local";
@@ -288,7 +294,9 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             }
             request.Headers.UserAgent.ParseAdd("BeyondCommander/67");
             string bucket=Bucket(provider,"",key,request.RequestUri);
-            CheckLimit(bucket);
+            bool bypass = manual;
+            manual = false;
+            if (!bypass) CheckLimit(bucket);
             using var route=transport==null&&provider=="deepl"?KeyTransport?.Invoke(request):null;
             request.Version = System.Net.HttpVersion.Version20;
             request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
@@ -297,7 +305,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             if (!res.IsSuccessStatusCode)
             {
                 if (status is 401 or 403) throw await AuthFailure(res, ct);
-                if(status==429)throw await Limited(res,bucket,provider,ct);
+                if(status==429)throw await Limited(res,bucket,provider,ct,bypass);
                 if (edge) throw new Failure($"翻译接口拒绝（{status}）");
                 if (extras && status is 400 or 422 && Rejected(await Read(res.Content,1<<20,ct)))
                 {
@@ -305,8 +313,9 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
                     extras = false;
                     continue;
                 }
-                throw new Failure($"翻译服务返回 {status}，请检查密钥、模型或额度", status == 429 ? Retry(res) : null);
+                throw new Failure($"翻译服务返回 {status}，请检查密钥、模型或额度");
             }
+            if (bypass) ClearLimit(bucket);
             JsonNode root;
             try { root = JsonNode.Parse(await Read(res.Content,1<<20,ct)); }
             catch (JsonException) when (edge) { throw new Failure($"回的内容读不懂（{status}）"); }

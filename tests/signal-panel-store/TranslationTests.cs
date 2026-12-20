@@ -31,6 +31,7 @@ static partial class BridgeDiffTests
                 Content=new StringContent((string)next["raw"])
             };
             result.Headers.TryAddWithoutValidation("Retry-After",(string)next["wait"]??"130");
+            if (next["date"] != null) result.Headers.TryAddWithoutValidation("Date",(string)next["date"]);
             return result;
         }
     }
@@ -158,7 +159,7 @@ static partial class BridgeDiffTests
             {
                 Check((double)expected[i]["status"]==400 && expected[i]["body"]["retryAfter"]==null &&
                     (int)actual["status"]==429 && (string)result.Body["code"]=="translation-rate-limit" &&
-                    result.Body["retryAfter"].ToString()=="130","translation: preserve strict retry backoff lost by Node");
+                    result.Body["retryAfter"].ToString()=="60","translation: preserve strict retry backoff lost by Node");
                 actual["status"]=400;
                 result.Body.AsObject().Remove("retryAfter");
                 result.Body.AsObject().Remove("code");
@@ -167,8 +168,13 @@ static partial class BridgeDiffTests
                 using var repeat=new MemoryStream(Encoding.UTF8.GetBytes(cases[i]["request"].ToJsonString()));
                 int before=mock.Calls.Count;
                 var delayed=await translation.Post(repeat,default);
-                Check(delayed.Status==429&&mock.Calls.Count==before&&delayed.Body["retryAfter"].ToString()=="130","429 backoff before sending");
-                now+=131000;
+                Check(delayed.Status==429&&mock.Calls.Count==before&&delayed.Body["retryAfter"].ToString()=="60","429 backoff before sending");
+                // The reference Node service returns the raw 130s fixture. The bridge caps it.
+                if (i != retry429) {
+                    Check(expected[i]["body"]["retryAfter"].ToString()=="130","reference Retry-After");
+                    expected[i]["body"]["retryAfter"]=60;
+                }
+                now+=61000;
             }
             var ok=Same(actual,expected[i]);
             Check(ok,"translation: "+i+" "+cases[i]["request"]["provider"]);
@@ -193,6 +199,25 @@ static partial class BridgeDiffTests
             (string)routeMock.Calls[1]["auth"]=="Bearer test-new"&&routeMock.Calls[2]["auth"]==null&&routeMock.Calls[3]["auth"]==null&&
             new Uri((string)routeMock.Calls[2]["url"]).Host=="translate.googleapis.com"&&new Uri((string)routeMock.Calls[3]["url"]).Host=="edge.microsoft.com",
             "rotate actual request key, then Google and Microsoft without credentials");
+        var quota=Response("""{"error":{"code":"billing"}}""",429);
+        quota["wait"]="86400";
+        var rate=Response("{}",429);
+        rate["date"]="Thu, 01 Jan 2026 00:30:00 GMT";
+        rate["wait"]="Thu, 01 Jan 2026 00:30:12 GMT";
+        var recovery=new TranslationMock{Calls=new(),Responses=new JsonArray(quota,rate,Hy("Hi"),Hy("Hi"))};
+        using var recoveryClient=new HttpClient(recovery);
+        var recovering=new BridgeTranslation(recoveryClient){Clock=()=>0};
+        async Task<int> Attempt(bool manual) {
+            var req=cases[retry429]["request"].DeepClone();
+            req["manual"]=manual;
+            using var body=new MemoryStream(Encoding.UTF8.GetBytes(req.ToJsonString()));
+            var res=await recovering.Post(body,default);
+            return res.Status==429 ? int.Parse(res.Body["retryAfter"].ToString()) : res.Status;
+        }
+        Check(await Attempt(false)==300 && await Attempt(false)==300 && recovery.Calls.Count==1 &&
+            await Attempt(true)==12 && await Attempt(false)==12 && recovery.Calls.Count==2 &&
+            await Attempt(true)==200 && await Attempt(false)==200 && recovery.Calls.Count==4,
+            "manual retry replaces quota hold using server date and clears on success");
         var throttled=Response("""{"error":{"type":"rate_limit_exceeded","message":"sensitive-fixture"}}""",429);
         throttled["wait"]="2.5";
         var strictMock=new TranslationMock{Calls=new(),Responses=new JsonArray(Hy("I cannot assist with this."),throttled)};

@@ -36,7 +36,7 @@ const publicErrors=['网络连接中断，请稍后重试。','代理连接失�
 function safeWorkerErrors(source){
     const token="error: 'request rejected or failed'";
     if(source.split(token).length!==2)throw Error('worker error handler changed');
-    source=source.replace("statusText: r.statusText, text: responseText","statusText: r.statusText, retryAfter:r.headers?.get?.('retry-after'), text: responseText");
+    source=source.replace("statusText: r.statusText, text: responseText","statusText: r.statusText, retryAfter:r.headers?.get?.('retry-after'), date:r.headers?.get?.('date'), text: responseText");
     return source.replace(token,"error: (e?.fromHost && "+JSON.stringify(publicErrors)+".includes(e.message)) ? e.message : 'request rejected or failed'");
 }
 function applyStability(source) {
@@ -47,8 +47,9 @@ function applyStability(source) {
     swap('const records = new Map(), cache = new Map(), tasks = new Map();',
         translationCache.toString()+'\n    const records = new Map(), cache = translationCache(), tasks = new Map();');
     swap('if (cache.size > 500) cache.delete(cache.keys().next().value);','');
+    swap("const taskKey = (force?'refresh:':'normal:')", "const taskKey = (opts.manual?'manual:':force?'refresh:':'normal:')");
     swap('key: taskKey, cacheKey, text, to, laneName, which, provider,',
-        'key: taskKey, cacheKey, version: configRev, text, to, laneName, which, provider,');
+        "key: taskKey, cacheKey, version: configRev, manual: opts.manual===true || (force && laneName==='bubble'), text, to, laneName, which, provider,");
     // A response already in flight may return after a channel or conversation switch.
     swap('function finish(task, error, out) {', 'function finish(task, error, out) {\n        if(task.version!==configRev)error=Error("已取消");');
     swap("if (error.message === '已取消') metrics.delete(task.which + ':' + task.provider);",
@@ -59,7 +60,7 @@ function applyStability(source) {
     swap('function startRequest(t) {', `function startRequest(t) {
         if (t.done) return;
         if (t.version !== configRev) return queueMicrotask(() => finish(t, Error('已取消')));`);
-    swap('responseText: m.text, finalUrl: m.url', "responseText: m.text, headers:{'retry-after':m.retryAfter}, finalUrl: m.url");
+    swap('responseText: m.text, finalUrl: m.url', "responseText: m.text, headers:{'retry-after':m.retryAfter,date:m.date}, finalUrl: m.url");
     swap("notify('译文没有填进输入框：' + String(e.message", "if(String(e.message).includes('HTTP 429'))notify('翻译失败，原文保留：'+e.message);else notify('译文没有填进输入框：' + String(e.message");
     const {limitMessage,requestLimits}=require('./translation-limits.cjs');
     swap('    const stepDown = new Map();',limitMessage+'\n'+requestLimits+'\n    const checkLimit=requestLimits();\n    const stepDown = new Map();');
@@ -67,14 +68,17 @@ function applyStability(source) {
         // Chat revisions cancel work, but the same upstream route still has to wait.
         const service=p?.custom?'custom:':p?.provider||'google';
         const route={provider:p?.custom?t.provider:service,url:p?.url,model:p?.model,key:p?.key};
-        const limited=checkLimit(route);
+        const manual=t.manual;
+        t.manual=false; // Only the first attempt may bypass a hold.
+        const limited=checkLimit(route,null,manual);
         if(limited)return queueMicrotask(()=>finish(t,Error('本次未发送，仍在等待重试。'+limitMessage(service,limited.kind,(limited.until-Date.now())/1000))));`);
-    swap('if (retryDeepL(t, res, startRequest)) return;',`if (res.status===429) {
-                        const state=checkLimit(route,res);
+    swap('if (retryDeepL(t, res, startRequest)) return;',`const state=checkLimit(route,res,manual);
+                    if (res.status===429) {
                         if(t.version!==configRev)return finish(t,Error('已取消'));
                         return finish(t,Error(limitMessage(service,state.kind,(state.until-Date.now())/1000)));
                     }
                     if (retryDeepL(t, res, startRequest)) return;`);
+    swap("const skipped = stepSkip('edge');", "const skipped = !t.manual && stepSkip('edge');");
     swap('hyRun(t, release => {', "hyRun(t, release => {\n            if (t.version !== configRev) { release(); return queueMicrotask(() => finish(t, Error('已取消'))); }");
     // A virtual list can reuse the same element for a different message with identical text.
     const anchorStart=source.indexOf("        const scope=webChatKey(),owner=el.closest(");
