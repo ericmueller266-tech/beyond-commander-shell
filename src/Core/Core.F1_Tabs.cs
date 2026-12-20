@@ -197,6 +197,14 @@ internal static partial class Core
         return new Rc(p.x, p.y, r.w, r.h);
     }
 
+    // 前台顶层窗口消失时，Windows 可能激活下层的其他应用。只交还当前托管窗口的前台。
+    static void handoffForegroundToHost(nint hwnd)
+    {
+        if (hwnd != 0 && hostHwnd != 0 && !W.IsIconic(hostHwnd) &&
+            W.IsWindowVisible(hostHwnd) && W.GetForegroundWindow() == hwnd)
+            W.SetForegroundWindow(hostHwnd);
+    }
+
     static void showTab(Tab t, bool on)
     {
         if (!t.OwnsWindow) return;
@@ -205,7 +213,13 @@ internal static partial class Core
             else SdMask(t);
         }
         t.wantShown = on;
-        if (t.mode == "dock") W.ShowWindow(t.hwnd, on ? W.SW.SHOWNA : W.SW.HIDE);
+        if (!on && (t.lifted || t.mode == "dock"))
+        {
+            handoffForegroundToHost(t.hwnd);
+            if (W.IsHungAppWindow(t.hwnd)) W.ShowWindowAsync(t.hwnd, W.SW.HIDE);
+            else W.ShowWindow(t.hwnd, W.SW.HIDE);
+        }
+        else if (t.mode == "dock") W.ShowWindow(t.hwnd, W.SW.SHOWNA);
         else win32.show(t.hwnd, on);
     }
 

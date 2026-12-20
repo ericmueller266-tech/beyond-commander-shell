@@ -94,6 +94,7 @@ internal static partial class Core
         // ---- 停靠
         public static void dock(nint child, nint host)
         {
+            handoffForegroundToHost(child);
             W.ShowWindow(child, W.SW.HIDE);
             if (W.IsZoomed(child) || W.IsIconic(child)) { W.ShowWindow(child, W.SW.SHOWNOACTIVATE); W.ShowWindow(child, W.SW.HIDE); }   // 最小化/最大化的先还原
             long originalStyle = style(child), originalExStyle = exstyle(child);
@@ -122,6 +123,7 @@ internal static partial class Core
         // 解除停靠。back：放回桌面并显示；否则藏到屏幕外（随后关闭）
         public static void undock(nint child, long st, long ex, Rc back)
         {
+            handoffForegroundToHost(child);
             W.ShowWindow(child, W.SW.HIDE);
             W.SetOwner(child, 0);
             W.SetStyle(child, savedStyle(st, child));
@@ -133,6 +135,7 @@ internal static partial class Core
         // ---- 跨进程子窗口（浏览器固定用这个）
         public static void embed(nint child, nint host, int top = 0)
         {
+            handoffForegroundToHost(child);
             W.ShowWindow(child, 0);
             if (W.IsZoomed(child) || W.IsIconic(child)) { W.ShowWindow(child, W.SW.SHOWNOACTIVATE); W.ShowWindow(child, W.SW.HIDE); }   // 最大化 / 最小化着的窗口先还原，否则嵌进来是空白
             var r = physicalRect();   // 还是顶层窗口时先调成显示区的大小（原地改大小，不挪到屏幕外）
@@ -170,6 +173,7 @@ internal static partial class Core
         // 关闭前先解除父子关系：子窗口会随父窗口一起被销毁，浏览器来不及保存
         public static void detach(nint child, long st, long ex)
         {
+            handoffForegroundToHost(child);
             W.ShowWindow(child, 0);
             W.SetParent(child, 0);
             W.SetStyle(child, savedStyle(st, child));
@@ -180,6 +184,7 @@ internal static partial class Core
         // 捕获来的外部窗口 / AdsPower 客户端：原样放回桌面
         public static void release(nint child, long st, long ex, Rc back, bool show=true)
         {
+            handoffForegroundToHost(child);
             W.ShowWindow(child, 0);
             W.SetParent(child, 0);
             W.SetStyle(child, savedStyle(st, child));
@@ -192,6 +197,7 @@ internal static partial class Core
         // 停放：后台的浏览器不挂在指挥舱下面，变成隐藏的独立窗口（不进任务栏）
         public static void park(nint child)
         {
+            handoffForegroundToHost(child);
             W.ShowWindowAsync(child, 0);
             timedNative("park SetParent", () => W.SetParent(child, 0));
             long st = (style(child) & ~WS_CHILD) | WS_POPUP;

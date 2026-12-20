@@ -65,7 +65,11 @@ internal static partial class Core
         if (cloaked) t.clipKey = "lift-hidden";
         try
         {
-            if (!up) W.SetOwner(h, 0);
+            if (!up)
+            {
+                handoffForegroundToHost(h);
+                W.SetOwner(h, 0);
+            }
             W.SetStyle(h, up ? (style & ~WS_CHILD) | WS_POPUP : (style & ~WS_POPUP) | WS_CHILD);
             timedNative(phase + " parent", () => W.SetParent(h, up ? 0 : hostHwnd));
             nint after = 0;
@@ -104,7 +108,11 @@ internal static partial class Core
             if (!applied || t.clipKey == "lift-hidden") t.clipKey = "";
             if (!applied && t.OwnsWindow)
             {
-                if ((W.Style(h) & WS_CHILD) == 0) W.SetOwner(h, 0);
+                if ((W.Style(h) & WS_CHILD) == 0)
+                {
+                    handoffForegroundToHost(h);
+                    W.SetOwner(h, 0);
+                }
                 W.SetStyle(h, style);
                 W.SetParent(h, parent);
                 if (!child) W.SetOwner(h, owner);
@@ -195,6 +203,7 @@ internal static partial class Core
                 {
                     if (x.hideAfterSwitch && x != t && t != null && !overlay && !away() && now - x.hideAfterSwitchAt < 1000 &&
                         !(W.IsWindowVisible(t.hwnd) && !t.pendingReveal && now - t.revealedAt >= 180)) continue;   // 新窗口还没露出来 / 刚露出来：旧的再挡一会儿
+                    handoffForegroundToHost(x.hwnd);
                     W.ShowWindow(x.hwnd, W.SW.HIDE);
                     if (!x.hideAfterSwitch && !x.hideLogged) { x.hideLogged = true; log("ime lift", "hide stray", x.type); }
                 }
@@ -276,6 +285,7 @@ internal static partial class Core
     static void HideGestureSurface(Tab t)
     {
         t.gestureHidden=true;
+        handoffForegroundToHost(t.hwnd);
         if(t.type==SdType){
             // Keep Electron visible to the compositor. Discard queued pre-drag placement.
             signalRestoreEpoch++;

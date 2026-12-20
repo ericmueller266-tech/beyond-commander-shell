@@ -625,7 +625,11 @@ internal static partial class Core
             themeCurtain ??= new ThemeCurtain(mainWin);
             await themeCurtain.begin(themeValue(), options);
             options.check();
-            foreach (var t in tabs) if (t.lifted && !t.liftBusy && !W.IsHungAppWindow(t.hwnd)) { if (W.IsWindowVisible(t.hwnd)) W.ShowWindow(t.hwnd, W.SW.HIDE); lowerNow(t, "theme"); }   // R61
+            foreach (var t in tabs) if (t.lifted && !t.liftBusy && !W.IsHungAppWindow(t.hwnd)) {
+                handoffForegroundToHost(t.hwnd);
+                if (W.IsWindowVisible(t.hwnd)) W.ShowWindow(t.hwnd, W.SW.HIDE);
+                lowerNow(t, "theme");
+            }
             // R25：只有正在看的那个浏览器在遮罩下面换主题，只给它加“不抢焦点”保护
             var front = activeTab();
             foreach (var t in tabs.ToList()) { if ((t.type is "chrome" or "ads" or "bit") && validThemeWindow(t)) { if (t == front) guardThemeActivation(t); showTab(t, false); parkTab(t); } }

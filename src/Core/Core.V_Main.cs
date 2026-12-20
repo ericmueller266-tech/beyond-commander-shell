@@ -22,6 +22,7 @@ internal static partial class Core
             if (!t.OwnsWindow) continue;
             if(t.type==SdType)SdMask(t);
             t.wantShown = false;
+            handoffForegroundToHost(t.hwnd);
             W.ShowWindowAsync(t.hwnd, W.SW.HIDE);
         }
     }
