@@ -519,6 +519,15 @@ internal static class Maint
     static readonly string[] EVENTS = { "main thread stall", "child process gone", "uncaught", "unhandled rejection", "input wake failed", "input wake gave up", "theme transition", "theme front slow", "ads startup", "shutdown", "refresh", "build", "UPDATE VERIFIED", "UPDATE NOT VERIFIED", "更新已验证", "更新未验证" };
     static readonly Regex TIMES = new(@"^(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{3}Z)?)[ ]+(.*)$");
 
+    // Never trust event arguments, including multiline errors and old log files.
+    internal static string DiagnosticEvent(string rest)
+    {
+        if (Regex.IsMatch(rest, @"^hy (exit [0-9]{1,10}|start failed -?[0-9]{1,11}|runtime missing(?: [0-9]+)?|starting|port busy|health failed|health timeout|ready)\z"))
+            return rest;
+        return EVENTS.FirstOrDefault(name => rest == name || rest.StartsWith(name + " ", StringComparison.Ordinal) || rest.StartsWith(name + ".", StringComparison.Ordinal))
+            ?? TECH.FirstOrDefault(name => rest == name || rest.StartsWith(name + " ", StringComparison.Ordinal));
+    }
+
     static string diagnosticLog(byte[] buffer)
     {
         if (buffer == null) return null;
@@ -528,17 +537,8 @@ internal static class Maint
         {
             var match = TIMES.Match(line);
             if (!match.Success) continue;
-            string rest = match.Groups[2].Value;
-            if (Regex.IsMatch(rest, @"^hy (exit [0-9]{1,10}|start failed -?[0-9]{1,11}|runtime missing(?: [0-9]+)?|starting|port busy|health failed|health timeout|ready)$"))
-            {
-                safe.Add(match.Groups[1].Value + " " + rest);
-                continue;
-            }
-            string ev = EVENTS.FirstOrDefault(name => rest == name || rest.StartsWith(name + " ", StringComparison.Ordinal) || rest.StartsWith(name + ".", StringComparison.Ordinal));
-            if (ev != null) { safe.Add(match.Groups[1].Value + " " + ev); continue; }
-            // 技术事件只导出时间和已知名称；其参数可能是客户写的窗口名或标记。
-            string tech = TECH.FirstOrDefault(name => rest.StartsWith(name + " ", StringComparison.Ordinal));
-            if (tech != null) safe.Add(match.Groups[1].Value + " " + tech);
+            if (DiagnosticEvent(match.Groups[2].Value) is string ev)
+                safe.Add(match.Groups[1].Value + " " + ev);
         }
         return "采样行数 " + lines.Count + "，识别事件 " + safe.Count + "\n" + string.Join("\n", safe.Skip(Math.Max(0, safe.Count - 1500)));
     }
@@ -602,10 +602,13 @@ internal static class Maint
             var v = J.At(extra, "versions", key);
             if (J.IsNum(v) && J.Num(v) == Math.Floor(J.Num(v))) versions[key] = v.DeepClone();
         }
-        try { versions["patch"] = J.Get(JsonNode.Parse(File.ReadAllText(P(root, "resources/app/patch/manifest.json"), Encoding.UTF8)), "version")?.DeepClone(); } catch { }
-        try { versions["commander"] = buildOf(File.ReadAllText(P(root, "resources/app/main.js"), Encoding.UTF8)); } catch { }
-        if (J.IsStr(J.At(extra, "versions", "shell"))) versions["shell"] = J.Str(J.At(extra, "versions", "shell"));   // C# 版自己的版本
-        var lu = lastUpdate(root); if (lu != null) versions["lastUpdate"] = new JsonObject { ["at"] = lu["at"]?.DeepClone(), ["from"] = lu["from"]?.DeepClone(), ["to"] = lu["to"]?.DeepClone() };
+        static string Stamp(JsonNode value) => Regex.IsMatch(J.Str(value) ?? "", @"^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?Z?\z") ? J.Str(value) : "";
+        static string Version(string value) => Regex.IsMatch(value ?? "", @"^(?:[RrVv]|build-)?\d{1,12}(?:\.\d{1,8}){0,4}\z") ? value : "";
+        try { versions["patch"] = Version(J.S(JsonNode.Parse(File.ReadAllText(P(root, "resources/app/patch/manifest.json"), Encoding.UTF8)), "version")); } catch { }
+        try { versions["commander"] = Version(buildOf(File.ReadAllText(P(root, "resources/app/main.js"), Encoding.UTF8))); } catch { }
+        versions["shell"] = Version(J.Str(J.At(extra, "versions", "shell")));
+        var lu = lastUpdate(root);
+        if (lu != null) versions["lastUpdate"] = new JsonObject { ["at"] = Stamp(lu["at"]), ["from"] = Version(J.Str(lu["from"])), ["to"] = Version(J.Str(lu["to"])) };
         add("版本.json", versions.ToJsonString(J.Pretty));
         add("状态（已隐藏密钥）.json", safeState(J.Get(extra, "state")).ToJsonString(J.Pretty));
         // R58：体检记下的异常，只有类型 / 级别 / 时间 / 次数；R61：显卡驱动被重置的时间
@@ -623,7 +626,7 @@ internal static class Maint
             {
                 string kind = J.Str(J.Get(x, "kind")), level = J.Str(J.Get(x, "level"));
                 if (x == null || kind == null || level == null || !Regex.IsMatch(kind, "^[a-z-]{1,20}$") || !Regex.IsMatch(level, "^(info|warn|bad)$")) continue;
-                arr.Add(new JsonObject { ["kind"] = kind, ["level"] = level, ["first"] = Js.Slice(Js.S(J.Get(x, "first")), 0, 30), ["last"] = Js.Slice(Js.S(J.Get(x, "last")), 0, 30), ["count"] = J.N0(x, "count") });
+                arr.Add(new JsonObject { ["kind"] = kind, ["level"] = level, ["first"] = Stamp(J.Get(x, "first")), ["last"] = Stamp(J.Get(x, "last")), ["count"] = J.N0(x, "count") });
             }
             add("体检记录.json", arr.ToJsonString(J.Pretty));
         }

@@ -84,6 +84,22 @@ hooks.fetch = async d => {
   await page.waitForTimeout(3500);
   check(/实际用=edge/.test(logText()), '日志记下实际用了微软');
 
+  // Previous versions may have persisted free-form exception text in any column.
+  const secret='private-customer-客户报价123';
+  const old={t:Date.now(),l:secret,m:'Error: '+secret,v:secret,provider:secret,outcome:secret,trail:[secret],to:secret,lane:secret};
+  for(const k of ['bt:log:','bt:fail:'])store[k+secret]=[old];
+  await page.evaluate(value=>{
+    const node=document.getElementById('box');
+    node.setAttribute('aria-label','message '+value);
+    node.setAttribute('data-id',value);
+  },secret);
+  for(const name of ['导出错误日志','导出翻译失败记录','导出页面结构']){
+    const file=page.waitForEvent('download',{timeout:5000});
+    await page.locator('.bt-about-btns').getByText(name,{exact:true}).evaluate(b=>b.click(),null,{timeout:3000});
+    const result=require('node:fs').readFileSync(await (await file).path(),'utf8');
+    check(!result.includes(secret)&&!result.includes('明天见')&&!result.includes('Hello, see you tomorrow')&&
+      (name==='导出页面结构'?result.includes('输入框'):result.includes('已隐藏')),name+' 不含聊天正文和旧记录中的自由文本');
+  }
   if (errors.length) failures.push('页面脚本出错：' + errors.slice(0, 3).join(' | '));
   await browser.close();
   if (failures.length) { console.error('失败：\n- ' + failures.join('\n- ')); process.exit(1); }

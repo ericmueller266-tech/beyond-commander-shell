@@ -75,13 +75,13 @@ internal static class BridgeHost
         _ = Task.Run(async () =>
         {
             try { await lan.InitializeAsync(); }
-            catch (Exception ex) { Console.Error.WriteLine("LAN initialization failed: " + ex.Message); }
+            catch (Exception ex) { Console.Error.WriteLine("LAN initialization failed: " + ex.GetType().Name); }
         });
         bridge.StatusChanged += s => Console.WriteLine("  [bridge] status: " + s);
         _ = Task.Run(async () =>
         {
             try { await bridge.Start(); }
-            catch (Exception ex) { Console.Error.WriteLine("  [bridge] failed to start: " + ex.Message); }
+            catch (Exception ex) { Console.Error.WriteLine("  [bridge] failed to start: " + ex.GetType().Name); }
         });
 
         stop.Wait();

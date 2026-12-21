@@ -1126,7 +1126,18 @@ internal static partial class Core
             DurableFile.WriteText(config,"{}");
             const string note = "privatecustomertext";
             File.WriteAllText(Path.Combine(root,"commander.log"),"2026-12-06 12:03:04 user mark "+note);
-            using var zip = new ZipArchive(new MemoryStream(Maint.diagnosticZip(root,new JsonObject())));
+            var unsafeMeta = new JsonObject {
+                ["versions"] = new JsonObject { ["shell"] = note },
+                ["health"] = new JsonArray(new JsonObject { ["kind"]="mark", ["level"]="warn", ["first"]=note, ["last"]=note })
+            };
+            using var zip = new ZipArchive(new MemoryStream(Maint.diagnosticZip(root,unsafeMeta)));
+            foreach (var entry in zip.Entries)
+            {
+                using var content = new StreamReader(entry.Open());
+                if (content.ReadToEnd().Contains(note)) throw new Exception("Unsafe diagnostic metadata");
+            }
+            if (DiagnosticPrivacy.Panel("draft: "+note).Contains(note) || DiagnosticPrivacy.Summary(note).Contains(note))
+                throw new Exception("Unsafe diagnostic sink");
             using var reader = new StreamReader(zip.GetEntry("commander.log").Open());
             var report = reader.ReadToEnd();
             if (!report.Contains("user mark") || report.Contains(note)) throw new Exception("Diagnostic redaction failed");
