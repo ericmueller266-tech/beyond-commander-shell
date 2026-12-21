@@ -322,7 +322,14 @@ internal static partial class Core
       // Only CDP asks for diagnostics. Never return a caught error, node,
       // or draft fragment as the failure reason.
       let reason='read-error';
-      function invalid(code='node-type') { reason=code; throw Error('unreadable draft'); }
+      const rejected=Symbol();
+      function invalid(code='node-type') { reason=code; throw rejected; }
+      // Only optional framework probes may fail open to the checked DOM.
+      // A detected conflict or unsupported embed is always a hard failure.
+      function probe(read) {
+        try { return read(); }
+        catch (e) { if (e===rejected) throw e; }
+      }
       try {
         const nodes = typeof tag === 'string' ? document.querySelectorAll('[data-bt-read="' + tag + '"]') : [tag];
         const el = nodes[0];
@@ -338,17 +345,22 @@ internal static partial class Core
           setTimeout(()=>el.removeEventListener(event,check),2200);
           return expected;
         }
-        const keys = Object.getOwnPropertyNames(el);
-        const props = el[keys.find(k => k.startsWith('__reactProps$'))];
+        const reactProps = () => {
+          const key=Object.getOwnPropertyNames(el).find(k=>k.startsWith('__reactProps$'));
+          return key && el[key];
+        };
         if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
           const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
           const value = Object.getOwnPropertyDescriptor(proto,'value').get.call(el);
           if (mode==='raw' || mode==='visible') return value;
-          if (value!==el.value || props?.value!=null && String(props.value)!==value ||
-              el._valueTracker && el._valueTracker.getValue()!==value) invalid('mismatch');
+          if (value!==el.value) invalid('mismatch');
+          const controlled=probe(()=>reactProps()?.value);
+          if (controlled!=null && String(controlled)!==value) invalid('mismatch');
+          const tracked=probe(()=>el._valueTracker?.getValue());
+          if (tracked!==undefined && tracked!==value) invalid('mismatch');
           return value;
         }
-        if (!el.isContentEditable) invalid('unavailable');
+        if (!el.isContentEditable || el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})===false) invalid('unavailable');
         // Keep internal line breaks and emoji joiners. Only normalize browser
         // space substitutions and padding at the end of the draft.
         const normalize = s => s.replace(/\r\n?/g,'\n').replace(/\u00a0/g,' ').replace(/[ \t\n]+$/,'');
@@ -370,6 +382,7 @@ internal static partial class Core
             invalid('hidden-node');
           }
           if (n.tagName === 'IMG') return emoji(n.alt);
+          if (n.matches('object,embed,iframe,svg,canvas,video,audio,input,textarea,select,script,style')) invalid();
           if (n.matches('[data-slate-zero-width]') && /^[\uFEFF\u200B]*$/.test(n.textContent)) return '';
           if (n.tagName === 'BR') return n.parentNode.childNodes.length === 1 ? '' : '\n';
           let text = '', seen = false;
@@ -380,22 +393,27 @@ internal static partial class Core
             text += part;
             seen = true;
           }
+          if (n!==el && n.matches('[contenteditable=false],[data-lexical-decorator],[data-slate-void]'))
+            return emoji(text);
           return text;
         }
         const display = dom(el);
         if (mode === 'raw') return display;
         const visible = normalize(display);
         if (mode === 'visible') return visible;
-        // Only inspect editor bindings on the active React ownership chain.
-        // A DOM match alone cannot attest to an opaque framework model.
-        const models = new Set();
+        // A readable model is independent evidence. Never discard a
+        // mismatch because a different binding is absent or throws.
+        const props=probe(reactProps);
+        const direct=probe(()=>el.__lexicalEditor);
+        let matched=false;
         const add = text => {
           if (typeof text !== 'string') invalid();
-          models.add(normalize(text));
+          if (normalize(text)!==visible) invalid('mismatch');
+          matched=true;
         };
-        const lexical = el.hasAttribute('data-lexical-editor') || el.querySelector('[data-lexical-text]') || el.__lexicalEditor;
+        const lexical = el.hasAttribute('data-lexical-editor') || el.querySelector('[data-lexical-text]') || direct;
         const quill = el.matches('.ql-editor');
-        const draft = el.matches('[data-contents],[data-block],[data-offset-key]') || el.querySelector('[data-block],[data-offset-key],[data-contents]') || props?.editorState?.getCurrentContent;
+        const draft = el.matches('[data-contents],[data-block],[data-offset-key]') || el.querySelector('[data-block],[data-offset-key],[data-contents]') || probe(()=>props?.editorState?.getCurrentContent);
         const slate = el.matches('[data-slate-editor]');
         const prose = el.matches('.ProseMirror');
         function leaf(n) {
@@ -424,8 +442,10 @@ internal static partial class Core
         const editors = new Set();
         function bind(editor) {
           if (!editor) return;
-          if (lexical && editor.getRootElement?.() === el) editors.add(editor);
-          if (quill && editor.root === el && typeof editor.getText==='function') editors.add(editor);
+          if (lexical && typeof editor.getEditorState==='function' &&
+              typeof editor.getRootElement==='function' && editor.getRootElement()===el) editors.add(editor);
+          if (quill && editor.root===el && (probe(()=>typeof editor.getText==='function') ||
+              probe(()=>typeof editor.getContents==='function'))) editors.add(editor);
           if (slate && Array.isArray(editor.children)) editors.add(editor);
           if (prose && editor.dom === el && editor.state?.doc) editors.add(editor);
         }
@@ -463,102 +483,117 @@ internal static partial class Core
         }
         function react(p) {
           if (!p) return;
-          bind(p.editor); bind(p.editorRef?.current); bind(p.view); bind(p.quill);
-          if (Array.isArray(p.value)) bind(p.value[0]);
-          else if (lexical || quill || slate) bind(p.value);
-          if (draft && p.editorState?.getCurrentContent) editors.add(p.editorState);
-          if (slate && Array.isArray(p.value) && p.value.every(n=>n?.children)) add(blocks(p.value));
+          probe(()=>bind(p.editor));
+          probe(()=>bind(p.editorRef?.current));
+          probe(()=>bind(p.view));
+          probe(()=>bind(p.quill));
+          probe(()=>{
+            const value=p.value;
+            if (Array.isArray(value)) bind(value[0]);
+            else if (lexical || quill || slate) bind(value);
+            if (slate && Array.isArray(value) && value.every(n=>n?.children)) add(blocks(value));
+          });
+          if (draft) probe(()=>{
+            const state=p.editorState;
+            if (typeof state?.getCurrentContent==='function') editors.add(state);
+          });
         }
-        if (lexical && el.__lexicalEditor) {
-          if (el.__lexicalEditor.getRootElement && el.__lexicalEditor.getRootElement() !== el) invalid('wrong-root');
-          editors.add(el.__lexicalEditor);
-        }
+        if (direct) probe(()=>{
+          if (typeof direct.getEditorState!=='function') return;
+          if (typeof direct.getRootElement==='function' && direct.getRootElement()!==el) invalid('wrong-root');
+          editors.add(direct);
+        });
         if (quill) {
-          const container = el.closest('.ql-container');
-          bind(el.__quill); bind(container?.__quill);
-          if (!editors.size && container) bind(window.Quill?.find?.(container));
+          const container=el.closest('.ql-container');
+          probe(()=>bind(el.__quill));
+          probe(()=>bind(container?.__quill));
+          if (!editors.size && container) probe(()=>bind(window.Quill?.find?.(container)));
         }
-        const direct=(lexical || quill) && editors.size===1;
         if (prose) {
-          bind(el.pmViewDesc?.view);
-          const doc = el.pmViewDesc?.node;
-          if (doc?.type?.name === 'doc') add(blocks(doc.toJSON().content ?? []));
+          probe(()=>bind(el.pmViewDesc?.view));
+          probe(()=>{
+            const doc=el.pmViewDesc?.node;
+            if (doc?.type?.name==='doc') add(blocks(doc.toJSON().content ?? []));
+          });
         }
         if (lexical || quill || draft || slate || prose) {
           react(props);
-          for (const key of keys) {
-            if (key.startsWith('__lexicalEditor')) bind(el[key]);
+          for (const key of probe(()=>Object.getOwnPropertyNames(el)) || []) {
+            if (key.startsWith('__lexicalEditor')) probe(()=>bind(el[key]));
           }
           // Quill manages its own DOM. Its React owner can be on the
           // container above the editable root, with only a local ref.
           const owner=quill ? el.closest('.ql-container') : null;
           const roots=owner ? [el,owner,owner.parentElement].filter(Boolean) : [el];
           for (const root of roots) {
-            const key=Object.getOwnPropertyNames(root).find(k=>k.startsWith('__reactFiber$'));
-            if (!key) continue;
-            // React is an alternate lookup route, not a prerequisite for
-            // a directly bound editor. Never suppress a model read failure
-            // or a conflict between two reachable editors.
-            let path;
-            try { path=committedPath(root[key]); } catch { path='fiber'; }
-            if (typeof path==='string') {
-              if (direct) continue;
-              invalid(path);
-            }
+            const path=probe(()=>{
+              const key=Object.getOwnPropertyNames(root).find(k=>k.startsWith('__reactFiber$'));
+              return key && committedPath(root[key]);
+            });
+            if (!Array.isArray(path)) continue;
             for (let i=0;i<path.length;i++) {
-              if (i>=32 && (editors.size || models.size)) break;
+              if (i>=32 && (editors.size || matched)) break;
               const fiber=path[i];
-              react(fiber.memoizedProps);
+              react(probe(()=>fiber.memoizedProps));
               if (lexical || quill) {
-                bind(fiber.stateNode?.editor);
-                bind(fiber.ref?.current);
-                let hook=fiber.memoizedState;
-                for (let j=0; hook && j<32; j++,hook=hook.next) {
-                  const value=hook.memoizedState;
-                  bind(value?.current); bind(value);
+                probe(()=>bind(fiber.stateNode?.editor));
+                probe(()=>bind(fiber.ref?.current));
+                let hook=probe(()=>fiber.memoizedState);
+                for (let j=0; hook && j<32; j++,hook=probe(()=>hook.next)) {
+                  const value=probe(()=>hook.memoizedState);
+                  probe(()=>bind(value?.current));
+                  probe(()=>bind(value));
                 }
               }
-              let dep=fiber.dependencies?.firstContext;
-              for (let j=0; dep && j<16; j++,dep=dep.next) {
-                const ctx=dep.memoizedValue;
-                bind(Array.isArray(ctx) ? ctx[0] : ctx);
-                if (slate) bind(ctx?.editor);
+              let dep=probe(()=>fiber.dependencies?.firstContext);
+              for (let j=0; dep && j<16; j++,dep=probe(()=>dep.next)) {
+                const ctx=probe(()=>dep.memoizedValue);
+                probe(()=>bind(Array.isArray(ctx) ? ctx[0] : ctx));
+                if (slate) probe(()=>bind(ctx?.editor));
               }
             }
           }
-          if (editors.size > 1) invalid('ambiguous');
-          for (const editor of editors) {
+          let readable=0;
+          for (const editor of editors) probe(()=>{
             if (lexical) {
               const state = editor.getEditorState().toJSON();
               add(blocks(state.root.children));
             } else if (quill) {
               // Quill getText omits embeds. Delta retains their positions.
-              if (editor.getContents) {
-                const ops = editor.getContents().ops;
-                if (editor.getText && normalize(editor.getText()) !== normalize(ops.map(o=>typeof o.insert==='string'?o.insert:'').join(''))) invalid('mismatch');
-                add(ops.map(({insert})=>{
+              const text=probe(()=>editor.getText());
+              const delta=probe(()=>{
+                const ops=editor.getContents?.().ops;
+                if (!ops) return;
+                const plain=ops.map(o=>typeof o.insert==='string'?o.insert:'').join('');
+                if (typeof text==='string' && normalize(text)!==normalize(plain)) invalid('mismatch');
+                return ops.map(({insert})=>{
                   if (typeof insert === 'string') return insert;
                   if (Object.keys(insert).length !== 1 || !insert.emoji) invalid();
                   return emoji(insert.emoji.value ?? insert.emoji);
-                }).join(''));
-              } else add(editor.getText());
+                }).join('');
+              });
+              if (typeof delta==='string') add(delta);
+              else if (typeof text==='string') add(text);
+              else return;
             } else if (draft) add(editor.getCurrentContent().getPlainText('\n'));
             else if (slate) add(blocks(editor.children));
             else if (prose) add(blocks(editor.state.doc.toJSON().content ?? []));
-          }
-          if (!models.size) invalid('no-model');
-          if (typeof props?.value==='string') add(props.value);
-        } else if (props || el.hasAttribute('data-editor')) {
-          if (typeof props?.value === 'string') add(props.value);
-          if (typeof props?.children === 'string') add(props.children);
-          if (!models.size) invalid('no-model');
-        } else if (el.querySelector('[contenteditable=false]:not(img)')) invalid();
-        if (![...models].every(text=>text===visible)) invalid('mismatch');
+            readable++;
+          });
+          if (readable>1) invalid('ambiguous');
+        } else {
+          const children=probe(()=>props?.children);
+          if (typeof children==='string') add(children);
+        }
+        const value=probe(()=>props?.value);
+        if (typeof value==='string') add(value);
         return visible;
       } catch { return mode==='host' ? {reason} : null; }
     }
     """;
 
+    // Only a checked string can match expected. A failed CDP read must
+    // never be treated as a successful DOM fallback.
     // Only allow fixed reason codes into the log. Neither a page-supplied
     // value nor a CDP exception is safe to print, even on failed reads.
     static async Task<string> SendEditorFailure(PatchPage page, string tag, string expected)
@@ -575,8 +610,7 @@ internal static partial class Core
             if (!J.IsStr(code)) return "read-error";
             var reason = J.Str(code);
             return reason switch {
-                "depth" or "siblings" or "cycle" or "fiber" or "unavailable" or "hidden-node" or
-                "node-type" or "no-model" or "wrong-root" or "ambiguous" or "mismatch" => reason,
+                "unavailable" or "hidden-node" or "node-type" or "wrong-root" or "ambiguous" or "mismatch" => reason,
                 _ => "read-error"
             };
         }

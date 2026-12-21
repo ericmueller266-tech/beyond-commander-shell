@@ -86,7 +86,10 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    await quill.evaluate(()=>{window.emoji='中文';});
    assert.equal(await read(),null);
    await quill.evaluate(()=>{delete document.querySelector('.ql-container').__quill;});
+   assert.equal(await read(),'Hello 😊\nthere');
+   await quill.evaluate(()=>document.querySelector('.ql-editor').insertAdjacentHTML('beforeend','<span hidden>中文</span>'));
    assert.equal(await read(),null);
+   await quill.evaluate(()=>document.querySelector('.ql-editor').lastChild.remove());
    await quill.evaluate(()=>{
      const root=document.querySelector('.ql-editor');
      const q={root,getText:()=>'Hello 😊\nthere\n'};
@@ -98,7 +101,18 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    });
    assert.equal(await read(),'Hello 😊\nthere');
    await quill.evaluate(()=>{window.editorRef.root=document.createElement('div');});
-   assert.equal(await read(),null);
+   assert.equal(await read(),'Hello 😊\nthere','unrelated Quill instance');
+   await quill.evaluate(()=>{
+     window.editorRef.root=document.querySelector('.ql-editor');
+     window.editorRef.getText=()=>'原文';
+     window.editorRef.getContents=()=>{throw Error('unavailable Delta');};
+   });
+   assert.equal(await read(),null,'broken Delta cannot mask stale plain text');
+   await quill.evaluate(()=>{
+     Object.defineProperty(window.editorRef,'getText',{get(){throw Error('unavailable getter');}});
+     window.editorRef.getContents=()=>({ops:[{insert:'仍是原文'}]});
+   });
+   assert.equal(await read(),null,'broken plain text getter cannot mask stale Delta');
  }finally{await quill.close();}
  const manual=await b.newPage();
  await manual.setContent('<div id="ct-ui"><div id="bt-rail"></div></div><div data-id="A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div class="ql-editor" contenteditable="true">中文</div><button>Send</button></div>');

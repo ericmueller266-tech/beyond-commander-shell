@@ -95,7 +95,7 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
     await expectSent('fresh translation after editor state catches up',[english]);
     await box.evaluate(n=>{n.__lexicalEditor.getEditorState=()=>{throw Error('not ready')};});
     await send.click();
-    await expectSent('unreadable editor state');
+    await expectSent('unreadable model does not revive a consumed ticket');
 
     await start('en',english);
     await box.press('Enter');

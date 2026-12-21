@@ -31,8 +31,11 @@ internal static partial class Core
         try {
             await Expect(privateText,null);
             await Expect("Very, very good.","mismatch");
-            foreach(var reason in new[]{"depth","siblings","cycle","fiber","hidden-node","no-model","node-type","mismatch"})
+            foreach(var reason in new[]{"unavailable","hidden-node","node-type","wrong-root","ambiguous","mismatch"})
                 await Expect(new{reason},reason);
+            // A probe failure by itself is not evidence that the DOM was checked.
+            foreach(var reason in new[]{"depth","siblings","cycle","fiber","no-model","read-error"})
+                await Expect(new{reason},"read-error");
             await Expect(new{reason="depth\n"+privateText},"read-error");
             await Expect(new{reason=new {text=privateText}},"read-error");
             await Expect(null,"read-error");
@@ -52,6 +55,7 @@ internal static partial class Core
             DraftDecision("𠀀","es")!="block" || DraftDecision("","en")!="block" ||
             FinalDraftDecision("中文","zh-CN","send")!="block" || FinalDraftDecision("中文","en","confirmed")!="review" ||
             FinalDraftDecision("中文","ja","send")!="block" || FinalDraftDecision("中文","yue","send")!="review" ||
+            FinalDraftDecision("Hello","en","send")!="ok" || FinalDraftDecision("Hello原文","en","send")!="block" ||
             FinalDraftDecision("hello","en","")!="block")
             throw new Exception("host draft decision");
         const string sid="shared-session";

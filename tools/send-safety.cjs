@@ -68,7 +68,27 @@ function adapterChanges(source) {
 }
 
 function draftConflict(el) {
+    // Use the same strict DOM and optional model checks as the host.
     return readSendEditor(el)==null;
+}
+
+// This label is only for the confirmation dialog. Authorization is bound
+// to the original composer snapshot, never to a guessed URL segment.
+function manualRecipient(editor, identity=[]) {
+    const heading=editor.closest('#main,[role="main"],main')?.querySelector('header [title],header h1,header h2,[role="heading"]');
+    const name=globalThis.__sdGate?.label() || heading?.title || heading?.textContent || '';
+    const param=params=>{
+        for (const [key,value] of params)
+            if (/^(itemId|thread|threadId|conversation|conversationId|chatId)$/i.test(key) && value) return value;
+    };
+    const route=path=>/\/(?:t|thread|conversations?|inbox|messages|chat)\/([^/?#]+)\/?$/i.exec(path)?.[1];
+    const hash=location.hash.slice(1);
+    const id=(identity[1]==='thread' && identity[2]) || globalThis.__sdGate?.thread() ||
+        param(new URLSearchParams(location.search)) || param(new URLSearchParams(hash.slice(hash.indexOf('?')+1))) ||
+        route('/'+hash.split('?')[0]) || route(location.pathname);
+    const label=value=>String(value||'').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,160);
+    const title=label(name), thread=label(id);
+    return title && thread ? title+' ('+thread+')' : thread || title || location.host+location.pathname;
 }
 
 // This layer runs even if the isolated translator throws during a gesture.
@@ -158,6 +178,7 @@ exports.main = source => {
         draftConflict + '\nconst chinese = el => !!el && (draftConflict(el) || (forbidden.test(adapter.text(el)) && !yueApproved(el)));');
     swap('adapter.route(button)?.editor !== editor || !chinese(editor)',
          'adapter.route(button)?.editor !== editor || draftConflict(editor) || !chinese(editor)');
+    source=section(source,'function manualRecipient(editor) {','function manualContext(editor, button)',String(manualRecipient));
     source=section(source,"    if (!window.confirm('仅发送这一条中文原文？","const forbidden =",
         "    e.preventDefault();\n},true);");
     swap('let pendingSubmission = null;', '');
@@ -252,7 +273,7 @@ function installSendGate() {
             (t.manual || translated === t.state && !leakBlocked(t.state.text));
     }
     const accepted = new WeakSet();
-    // MAIN checks the actual backing model again in the same task as click.
+    // MAIN rechecks the DOM and any readable model in the same task as click.
     for (const kind of ['click','submit']) document.addEventListener('bt-final-'+kind, e=>{
         if (!approved || approved[kind+'Checked'] || !ticketMatches(e.target)) return;
         approved[kind+'Checked'] = true;
@@ -264,9 +285,7 @@ function installSendGate() {
         let identity;
         try { identity=JSON.parse(state.mark); }
         catch { return cancel('无法识别当前会话，未发送'); }
-        const thread=identity?.[1]==='thread'?identity[2]:globalThis.__sdGate?.thread() ||
-            (!WA && /\/(?:t|thread|conversations?|inbox|messages)\/([A-Za-z0-9_-]+)\/?$/.exec(location.pathname)?.[1]);
-        if (!thread) return cancel('未核实当前聊天标识，草稿已保留，请稍后再试');
+        if (!Array.isArray(identity)) return cancel('无法识别当前会话，未发送');
         if (!button || button!==buttonFor(el)) return siteChanged({why:'button',host:location.hostname});
         if (verifying || held || !usable(state) || state.el!==el || needsReview()) return cancel('草稿或保护状态已改变，未发送');
         verifying=true;
@@ -283,8 +302,7 @@ function installSendGate() {
                 }
                 // Confirmation belongs to the private world. A page listener
                 // cancelling a custom event cannot replace this user action.
-                const name=globalThis.__sdGate?.label() || (WA && waHeaderLabel()) || '';
-                if (!window.confirm('仅发送这一条中文原文？\n收件人：'+name+' ('+thread+')\n\n'+state.text)) return;
+                if (!window.confirm('仅发送这一条中文原文？\n收件人：'+manualRecipient(el,identity)+'\n\n'+state.text)) return;
             }
             const final={};
             if (sequence!==seq || !usable(state) || !await verify(el,state.text,cfg.lang,manual?'confirmed':'send',final) ||
@@ -500,8 +518,8 @@ exports.translator = source => {
     swap("const hanTarget = () => cfg.lang === 'zh-CN' ||", "const hanTarget = () =>");
     swap("const value = el => clean(el ? ('value' in el ? el.value : el.innerText || el.textContent) : '');",
          "const value = el => clean(readSendEditor(el,'visible') ?? el?.value ?? el?.innerText ?? '');");
-    swap('mark: stamp(el), text: value(el), config: configRev','mark: stamp(el), raw: el && readSendEditor(el,"raw"), text: value(el), config: configRev');
-    swap('s.config === configRev && s.text === value(s.el);','s.config === configRev && s.text === value(s.el) && s.raw === readSendEditor(s.el,"raw");');
+    swap('mark: stamp(el), text: value(el), config: configRev','mark: stamp(el), url: location.href, raw: el && readSendEditor(el,"raw"), text: value(el), config: configRev');
+    swap('s.config === configRev && s.text === value(s.el);','s.config === configRev && s.url === location.href && s.text === value(s.el) && s.raw === readSendEditor(s.el,"raw");');
     swap('return hanTarget() && !!translated', 'return hanTarget() && !!translated?.verified');
     swap('const originalText = value(el);','const sendRevision=gate.revision(); translated=null; const originalText = value(el);');
     swap('if (outgoing !== job || !valid(s) || composing || document.hidden) return;',
@@ -517,7 +535,7 @@ exports.translator = source => {
         return manualDraft && manualDraft.button===button && strictGuardReady() &&
             valid(manualDraft.snapshot) && buttonFor(manualDraft.snapshot.el)===button;
     }`);
-    source=section(source,'    function act(el, b) {','    // ===== UI 5.12',installSendGate+'\n    const gate=installSendGate(), act=gate.act;');
+    source=section(source,'    function act(el, b) {','    // ===== UI 5.12',manualRecipient+'\n'+installSendGate+'\n    const gate=installSendGate(), act=gate.act;');
     source=section(source,'    // 回车直发（只用于','    // After a send','');
     source=section(source,'    // BT_SEND_TRANSLATE_FIX_V2','function waContactControl(target)', '');
     source=section(source,'        // 输入法组词时不阻断','        // Unknown buttons and non-text media',`

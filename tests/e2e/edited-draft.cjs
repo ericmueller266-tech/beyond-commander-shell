@@ -8,7 +8,7 @@ module.exports=async function editedDraft(page,{url,desktop=false,session}){
   const editor=page.locator(desktop?'.ql-editor':'#box'),button=page.locator(desktop?'button[aria-label=Send]':'#send');
   const out='Very, very good.',short=out.slice(0,-1);
   try{
-    for(const kind of ['period','emoji','word','rich-delete','han','han-removed','clear','switch','quote','hidden','script','late']){
+    for(const kind of ['period','emoji','word','rich-delete','han','han-removed','clear','switch','quote','hidden','script','late',...(desktop?['opaque-quill','opaque-hidden']:[])]){
       let requests=0;
       const checks=[];
       store[key]={draft:'edge',sendMode:'quick',lang:'en',livePreview:false,reverse:'off',bubble:'off',
@@ -20,6 +20,9 @@ module.exports=async function editedDraft(page,{url,desktop=false,session}){
       };
       hooks.verifyDraft=async d=>{
         checks.push([d.stage,d.text]);
+        if(kind==='opaque-hidden' && d.stage==='send')await editor.evaluate(n=>{
+          n.insertAdjacentHTML('beforeend','<span hidden>旧中文</span>');
+        });
         if(kind==='late' && d.stage==='send')await page.evaluate(()=>{window.staleDraft='保留中文';});
         return 'ok';
       };
@@ -46,6 +49,10 @@ module.exports=async function editedDraft(page,{url,desktop=false,session}){
           deliveries.push(window.staleDraft??(desktop?n.innerText:window.model));
         });
       },desktop);
+      if(desktop && (kind.startsWith('opaque-') || kind==='han'))await editor.evaluate(n=>{
+        delete n.parentElement.__quill;
+        if(n.__quill || window.Quill || !n.parentElement.__reactFiber$signal)throw Error('unexpected Quill fixture');
+      });
       await editor.press('Enter');
       await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor().catch(async e=>{
         console.error(kind,requests,checks,await page.locator('#ct-toast').allTextContents());throw e;
@@ -82,7 +89,7 @@ module.exports=async function editedDraft(page,{url,desktop=false,session}){
       });
       await beat();
       if(kind==='emoji')await button.click();else await editor.press('Enter');
-      const success=['period','emoji','word','rich-delete'].includes(kind), reject=kind==='hidden'||kind==='late';
+      const success=['period','emoji','word','rich-delete','opaque-quill'].includes(kind), reject=['hidden','late','opaque-hidden'].includes(kind);
       if(success)await page.waitForFunction(()=>deliveries.length).catch(async e=>{
         console.error(kind,requests,checks,await page.locator('#ct-toast,#bt-main-guard-alert').allTextContents());throw e;
       });
@@ -90,7 +97,7 @@ module.exports=async function editedDraft(page,{url,desktop=false,session}){
       const expected=kind==='emoji'?short+' 😊':kind==='word'?short+' indeed':short;
       assert.equal(requests,success||reject?1:2,kind+' translation count');
       assert.deepEqual(await page.evaluate(()=>deliveries),success?[expected]:[],kind);
-      if(success||kind==='late')assert.deepEqual(checks,[['write',out],['send',expected]],kind);
+      if(success||kind==='late'||kind==='opaque-hidden')assert.deepEqual(checks,[['write',out],['send',expected]],kind);
       if(kind==='hidden')assert.deepEqual(checks,[['write',out]]);
       console.log('PASS edited draft',desktop?'Signal':'WA',kind);
     }

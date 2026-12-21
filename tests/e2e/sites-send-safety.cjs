@@ -131,8 +131,7 @@ function mountEditor(box,kind) {
   box.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertLineBreak',bubbles:true,cancelable:true}));
 }
 
-// Use the same CDP reader as the host. Broken React metadata is optional
-// only when an independent editor bound to this exact root is readable.
+// Broken framework metadata must not hide conflicts in other readable models.
 async function editorBoundaries(page){
   await page.setContent('<div id="composer" data-bt-read="example" contenteditable="true" data-lexical-editor="true"><p><span data-lexical-text="true">Very,&nbsp;very good.</span></p><p>😊</p></div>');
   await page.addScriptTag({content:'window.readEditor='+readEditor});
@@ -170,12 +169,40 @@ async function editorBoundaries(page){
     editor.getEditorState=()=>{throw Error('异常中也可能包含原文');};
     result.exception=read();
     result.local=window.readEditor(el);
+    // An exception on one optional binding must not mask another.
+    el.__lexicalEditor={getRootElement:()=>el,getEditorState:()=>{throw Error('unavailable');}};
+    el.__reactProps$test={get editor(){throw Error('not accessible');},get value(){return '旧中文';}};
+    result.mixed=read();
+    delete el.__reactProps$test;
+    el.insertAdjacentHTML('beforeend','<span contenteditable="false"></span>');
+    result.opaque=read();
+    el.lastChild.remove();
+    el.insertAdjacentHTML('beforeend','<canvas></canvas>');
+    result.embed=read();
+    el.lastChild.remove();
+    el.style.visibility='hidden';
+    result.unavailable=read();
+    el.remove();
+    result.detached=read();
+    const input=document.createElement('textarea');
+    document.body.append(input);
+    input.value='Hello';
+    Object.defineProperty(input,'__reactProps$bad',{get(){throw Error('private metadata');}});
+    result.native=window.readEditor(input,'host');
+    input._valueTracker={getValue:()=>'原文'};
+    result.tracked=window.readEditor(input,'host');
+    delete input._valueTracker;
+    Object.defineProperty(input,'value',{get:()=>'伪装'});
+    result.overridden=window.readEditor(input,'host');
     return result;
   });
   assert.deepEqual(results,{
-    limit:{reason:'depth'},direct:'Very, very good.\n😊',stale:{reason:'mismatch'},
-    directCycle:'Very, very good.\n😊',cycle:{reason:'cycle'},siblingCycle:{reason:'cycle'},
-    conflicting:{reason:'ambiguous'},hidden:{reason:'hidden-node'},exception:{reason:'read-error'},local:null
+    limit:'Very, very good.\n😊',direct:'Very, very good.\n😊',stale:{reason:'mismatch'},
+    directCycle:'Very, very good.\n😊',cycle:'Very, very good.\n😊',siblingCycle:'Very, very good.\n😊',
+    conflicting:{reason:'ambiguous'},hidden:{reason:'hidden-node'},exception:'Very, very good.\n😊',local:'Very, very good.\n😊',
+    mixed:{reason:'mismatch'},opaque:{reason:'node-type'},embed:{reason:'node-type'},
+    unavailable:{reason:'unavailable'},detached:{reason:'unavailable'},
+    native:'Hello',tracked:{reason:'mismatch'},overridden:{reason:'mismatch'}
   });
 }
 
@@ -188,7 +215,7 @@ async function whatsappLexical(page,store,hooks) {
     ['direct','Very, very good.'],['placeholder','Very, very good.'],
     ['plain','Hello'],['emoji','Hello 😊'],['multiline','Hello\nthere 😊'],
     ['stale','Hello'],['unreadable','Hello'],['hidden','Hello'],['unknown','Hello'],
-    ['late','Hello 😊']
+    ['throws','Very, very good.'],['getter','Hello'],['broken-ref','Hello'],['late','Hello 😊']
   ];
   for(const [kind,output] of cases){
     let requests=0;
@@ -221,18 +248,24 @@ async function whatsappLexical(page,store,hooks) {
       document.querySelector('#go').replaceWith(go);
       window.edits=[]; window.writes=0;
       const model=()=>{
+        if(kind==='throws')throw Error('cannot export custom node');
         const lines=internal.split('\n');
         const children=lines.flatMap((s,i)=>[
           ...(i?[{type:'linebreak'}]:[]),
           ...s.split(/(😊)/u).filter(Boolean).map(t=>t==='😊'?{type:'whatsapp-emoji',emoji:t}:{type:'text',text:t})]);
         if(kind==='unknown')children.push({type:'unreadable-token'});
+        if(kind==='getter')children.push({get type(){throw Error('unavailable node');}});
         return {root:{type:'root',children:[{type:'paragraph',children}]}};
       };
       const lexical={getRootElement:()=>box,getEditorState:()=>({toJSON:model})};
-      if(kind!=='unreadable'){
+      if(kind==='broken-ref'){
+        box.__lexicalEditor={getRootElement:()=>box};
+        Object.defineProperty(box,'__reactProps$wa',{get(){throw Error('private props');}});
+      }else if(kind!=='unreadable'){
         const provider={memoizedProps:{value:[lexical,{}]}};
         const fiber=box.__reactFiber$wa={stateNode:box,return:provider};
-        if(kind==='direct'||kind==='stale'||kind==='late')box.__lexicalEditor=lexical;
+        if(['direct','stale','late','throws','getter'].includes(kind))box.__lexicalEditor=lexical;
+        if(kind==='stale')Object.defineProperty(provider.memoizedProps,'view',{get(){throw Error('missing view');}});
         let parent=provider;
         for(let i=0;i<240;i++)parent=parent.return={child:parent};
         parent.stateNode={current:parent};
@@ -285,7 +318,7 @@ async function whatsappLexical(page,store,hooks) {
       assert.deepEqual(await page.evaluate(()=>[edits,sent]),[['key','break'],[]]);
     }
     await field.press('Enter');
-    const success=['direct','placeholder','plain','emoji','multiline'].includes(kind);
+    const success=['direct','placeholder','plain','emoji','multiline','unreadable','throws','getter','broken-ref'].includes(kind);
     if(success){
       await page.waitForFunction(()=>sent.length).catch(async err=>{
         console.error(kind,await page.locator('#ct-toast,#bt-main-guard-alert').allTextContents());throw err;
@@ -299,7 +332,7 @@ async function whatsappLexical(page,store,hooks) {
       if(kind==='late')assert.deepEqual(stages,['write','send']);
       assert.deepEqual(await page.evaluate(()=>sent),[],kind);
     }
-    const reason={stale:'mismatch',hidden:'hidden-node',unknown:'node-type',unreadable:'no-model'}[kind];
+    const reason={stale:'mismatch',hidden:'hidden-node',unknown:'node-type'}[kind];
     assert.deepEqual(failures,reason?[reason]:[],kind);
     assert.ok(requests>0);
     assert.equal(await page.evaluate(()=>window.writes),1);
@@ -307,6 +340,66 @@ async function whatsappLexical(page,store,hooks) {
   }
   delete hooks.verifyDraft;
   delete hooks.readFailure;
+}
+
+// A real Google Voice thread is in itemId, not a DOM conversation ID.
+// Exercise the private-world confirmation and both sides of the host read.
+async function routeChecks(page) {
+  const voice='https://voice.google.com/u/0/messages?itemId=t.%2B18578228667';
+  const fixed='https://www.textnow.com/messaging';
+  const field=page.locator('#entry'),send=page.locator('#go');
+  const prompts=[];
+  const answer=async d=>{prompts.push(d.message());await d.dismiss();};
+  page.on('dialog',answer);
+  const previous=store['bt:hanMode:v1'];
+  try{
+    for (const [url,label] of [[voice,'t.+18578228667'],[fixed+'#/chat/abc','abc'],
+         [fixed+'#?chatId=xyz','xyz'],[fixed,'Alice'],[fixed,'www.textnow.com/messaging']]){
+      const {origin,hostname}=new URL(url);
+      store['bt:hanMode:v1']={[hostname]:true};
+      store['gm:translate:chat-tr-all-v3:'+origin]={draft:'edge',sendMode:'quick',lang:'en',reverse:'off',
+        bubble:'off',livePreview:false,btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+      hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
+        body:Buffer.from(JSON.stringify([{translations:[{text:'Hello',to:'en'}]}])).toString('base64')});
+      for (const action of url===voice?['normal','switch','change']:label==='abc'?['normal','hash']:['normal']){
+        const stages=[];
+        hooks.verifyDraft=async d=>{
+          stages.push(d.stage);
+          if(d.stage==='send' && action==='switch')await page.evaluate(()=>history.replaceState({},'','?itemId=t.other'));
+          if(d.stage==='send' && action==='hash')await page.evaluate(()=>{location.hash='#/chat/new';});
+          if(d.stage==='send' && action==='change')await field.evaluate(n=>{n.value='中文';});
+          return 'ok';
+        };
+        // Hash-only navigation reuses the document and its delivery log.
+        await page.goto('about:blank');
+        await page.goto(url);
+        await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+        await page.evaluate(noTitle=>{
+          document.querySelector('#main').removeAttribute('data-conversation-id');
+          if(noTitle)document.querySelector('header').remove();
+        },label===hostname+'/messaging');
+        await field.evaluate(mountEditor,'textarea');
+        if(action==='normal'){
+          await send.click();
+          assert.ok(prompts.pop()?.includes(label),url+' missing confirmation label '+label);
+          assert.deepEqual(await page.evaluate(()=>sent),[]);
+        }
+        await field.press('Enter');
+        await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
+        assert.deepEqual(await page.evaluate(()=>sent),[]);
+        await field.press('Enter');
+        if(action==='normal')await page.waitForFunction(()=>sent.length);
+        else await page.waitForTimeout(900);
+        assert.deepEqual(stages,['write','send'],url);
+        assert.deepEqual(await page.evaluate(()=>sent),action==='normal'?[['click','Hello']]:[],url);
+      }
+    }
+    console.log('PASS query, hash, fixed URL, manual labels and late conversation/draft changes');
+  }finally{
+    page.off('dialog',answer);
+    if(previous===undefined)delete store['bt:hanMode:v1'];else store['bt:hanMode:v1']=previous;
+    delete hooks.verifyDraft;
+  }
 }
 
 (async()=>{
@@ -324,6 +417,7 @@ async function whatsappLexical(page,store,hooks) {
     await attach(await page.context().newCDPSession(page),log,{loseHello:true});
     page.setDefaultTimeout(5000);
     await whatsappLexical(page,store,hooks);
+    await routeChecks(page);
     assert.ok(log.includes('lost hello') && log.includes('hello'));
     for(const site of sites){
       const url='https://'+site;
