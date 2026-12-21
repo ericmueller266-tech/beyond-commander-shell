@@ -58,6 +58,10 @@ internal static partial class Core
             FinalDraftDecision("Hello","en","send")!="ok" || FinalDraftDecision("Hello原文","en","send")!="block" ||
             FinalDraftDecision("hello","en","")!="block")
             throw new Exception("host draft decision");
+        var headers=ChatPolicy(JsonNode.Parse("""[{"name":"permissions-policy","value":"camera=(self), publickey-credentials-get=*, microphone=()"},{"name":"Set-Cookie","value":"a=1"},{"name":"Set-Cookie","value":"b=2"}]""").AsArray());
+        if (headers.Count!=3 || J.S(headers[2],"value")!="camera=(self), microphone=(), publickey-credentials-get=(), publickey-credentials-create=()" ||
+            J.Stringify(FetchPatterns(true)).Contains("Response") || !J.Stringify(FetchPatterns(false)).Contains("web.whatsapp.com"))
+            throw new Exception("chat permissions or green mode");
         const string sid="shared-session";
         var prior=(injectIsolated,injectMain);
         var scheduler=Js.UiSched;

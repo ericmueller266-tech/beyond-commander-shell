@@ -91,6 +91,7 @@ internal static partial class Core
                 var (iso, main) = injectSources(want);
                 p.isoId = J.Str(J.Get(await p.cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = iso, worldName = WORLD }, 20000, p.sid), "identifier"));
                 p.mainId = J.Str(J.Get(await p.cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = main }, 20000, p.sid), "identifier"));
+                await p.cdp.Send("Fetch.enable", FetchPatterns(want), 8000, p.sid);
                 p.green = want;
                 log("green mode", p.label, want ? "on" : "off");
             }
@@ -129,6 +130,43 @@ internal static partial class Core
 
     // 某个环境的旧扩展数据搬完了没有（没搬完的，启动时还要按旧方式带上扩展）
     static bool patchMigrated(string envKey) => !string.IsNullOrEmpty(envKey) && PatchStore.Exists(envKey) && PatchStore.For(envKey).Migrated;
+
+    // The local WebView2 shell rejects external navigation. Managed chat
+    // documents are loaded by the attached Chromium targets instead.
+    static readonly string[] ChatDocuments = [
+        "web.whatsapp.com/*", "www.messenger.com/*", "www.facebook.com/*",
+        "www.instagram.com/*", "instagram.com/*", "voice.google.com/*", "www.textnow.com/*",
+        "web.snapchat.com/*", "www.snapchat.com/web*", "www.pof.com/*", "pof.com/*",
+        "badoo.com/*", "*.badoo.com/*"
+    ];
+
+    static object FetchPatterns(bool green)
+    {
+        var patterns = new List<object> { new { urlPattern = PAGE_HOST + "/*", requestStage = "Request" } };
+        if (!green)
+            foreach (string site in ChatDocuments)
+                patterns.Add(new { urlPattern = "https://" + site, resourceType = "Document", requestStage = "Response" });
+        return new { patterns };
+    }
+
+    static JsonArray ChatPolicy(JsonArray headers)
+    {
+        var result = new JsonArray();
+        var keep = new List<string>();
+        foreach (var h in headers)
+        {
+            if (!J.S(h,"name").Equals("Permissions-Policy",StringComparison.OrdinalIgnoreCase))
+                result.Add(h.DeepClone());
+            else
+                foreach (string part in Regex.Split(J.S(h,"value"), @",(?=\s*[a-zA-Z][\w-]*\s*=)"))
+                    if (!string.IsNullOrWhiteSpace(part) && !Regex.IsMatch(part, @"^\s*publickey-credentials-(get|create)\s*=",RegexOptions.IgnoreCase))
+                        keep.Add(part.Trim());
+        }
+        keep.Add("publickey-credentials-get=()");
+        keep.Add("publickey-credentials-create=()");
+        result.Add(new JsonObject { ["name"]="Permissions-Policy", ["value"]=string.Join(", ",keep) });
+        return result;
+    }
 
     // ---------------------------------------------------------------- 每个网页会话
     static void retryInjection(Cdp cdp, string sid, string label)
@@ -169,7 +207,7 @@ internal static partial class Core
                 } catch { /* continue installing both complete bundles */ }
             }
             await cdp.Send("Page.enable", new { }, 8000, sid);
-            await cdp.Send("Fetch.enable", new { patterns = new[] { new { urlPattern = PAGE_HOST + "/*", requestStage = "Request" } } }, 8000, sid);
+            await cdp.Send("Fetch.enable", FetchPatterns(green), 8000, sid);
             page.fetchReady = true;   // 指挥舱自己的页面（工作台）从这里开始能打开
             // 不用 runImmediately：后台被冻结的网页会让这一步一直等到超时。当前页面由取请求的循环自己放进去（会等网页解冻）
             page.isoId = J.Str(J.Get(await cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = srcIso, worldName = WORLD }, 20000, sid), "identifier"));
@@ -1283,7 +1321,7 @@ internal static partial class Core
             !full.StartsWith(bgRoot, StringComparison.OrdinalIgnoreCase) ? full : null;
     }
 
-    // Fetch.requestPaused（在 R_Theme 的事件里转过来）：只回补丁文件夹里的页面文件
+    // Never fulfill a remote document with the local workspace response.
     static void patchPageRequest(Cdp cdp, string sid, JsonNode p)
     {
         string requestId = J.Str(J.Get(p, "requestId"));
@@ -1291,6 +1329,30 @@ internal static partial class Core
         Js.Fire(Js.Catch(Run()));
         async Task Run()
         {
+            if (!url.StartsWith(PAGE_HOST + "/", StringComparison.Ordinal))
+            {
+                // An older Chromium may lack continueResponse. Always resume
+                // navigation even if header rewriting is unavailable.
+                try
+                {
+                    if (J.Get(p,"responseHeaders") is JsonArray headers && J.N0(p,"responseStatusCode") is >= 200 and < 300 &&
+                        patchPages.Any(page=>page.sid==sid && page.cdp==cdp && !page.green) &&
+                        Uri.TryCreate(url,UriKind.Absolute,out var uri) && uri.Scheme=="https" &&
+                        ChatDocuments.Any(pattern=>pattern.StartsWith("*.",StringComparison.Ordinal)
+                            ? uri.Host.EndsWith(".badoo.com",StringComparison.Ordinal)
+                            : (uri.Host+uri.AbsolutePath).StartsWith(pattern[..^1],StringComparison.Ordinal)))
+                    {
+                        await cdp.Send("Fetch.continueResponse", new {
+                            requestId, responseCode=(int)J.N0(p,"responseStatusCode"),
+                            responsePhrase=J.S(p,"responseStatusText"),responseHeaders=ChatPolicy(headers)
+                        }, 3000, sid);
+                        return;
+                    }
+                }
+                catch { }
+                await cdp.Send("Fetch.continueRequest",new {requestId},3000,sid);
+                return;
+            }
             int status = 404; byte[] body = Encoding.UTF8.GetBytes("Not found"); string type = "text/plain; charset=utf-8";
             try
             {
