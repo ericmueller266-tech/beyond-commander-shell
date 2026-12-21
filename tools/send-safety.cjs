@@ -51,8 +51,27 @@ function editingField(e) {
     return editingGesture(e) && e.target?.closest?.('textarea,input[type=text],input:not([type]),[contenteditable]:not([contenteditable=false]),[role=textbox]');
 }
 const editing=editingGesture+'\n'+editingField+'\n';
+// Restrict the Enter-only contract to the focused primary chat composer.
+// A disabled send control or two possible editors is not a buttonless chat.
+function snapEnter(el,adapter) {
+    if (location.protocol!=='https:' || !(location.hostname==='web.snapchat.com' ||
+        location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) return false;
+    if (el!==document.activeElement || adapter.editorAt(el)!==el || adapter.editors().length!==1 ||
+        el.closest('dialog,[role=dialog],[aria-modal=true],nav,aside,[data-testid*="caption" i],[data-testid*="preview" i]') ||
+        /caption|comment|search|recipient|说明|說明|评论|搜索/i.test([el.ariaLabel,el.placeholder,el.dataset.testid].join(' ')) ||
+        adapter.buttonFor(el)) return false;
+    const area=el.closest('footer,[data-testid*="compose" i],[class*="composer" i],[class*="chat-input" i],[class*="message-input" i],form');
+    if (!area && !/message|chat|聊天|消息|訊息/i.test([el.ariaLabel,el.placeholder,el.dataset.placeholder,el.dataset.testid].join(' '))) return false;
+    // Disabled controls are invisible to route(). They may sit beside an
+    // inner composer wrapper, so also inspect its enclosing form or footer.
+    const root=el.closest('footer') || el.closest('form') || area || el.parentElement;
+    return ![...root.querySelectorAll('button,[role=button],input[type=submit],[data-icon],[data-testid],[onclick]')].some(b=>
+        !adapter.owned(b) && (adapter.sendButton(b) || unknownSend(b) ||
+        /(?:^|[\s_-])send(?:$|[\s_-])|发送|傳送|送信|enviar/i.test([b.id,b.ariaLabel,b.title,b.dataset.icon,b.dataset.testid,
+            b.getAttribute('class'),b.matches('button,[role=button]')?b.textContent:''].join(' '))));
+}
 function adapterChanges(source) {
-    source=replace(source,'function createBTComposerAdapter()',editing+nonChat+'\n'+unknownSend+'\nconst readSendEditor='+reader+';\nfunction createBTComposerAdapter()');
+    source=replace(source,'function createBTComposerAdapter()',editing+nonChat+'\n'+unknownSend+'\n'+snapEnter+'\nconst readSendEditor='+reader+';\nfunction createBTComposerAdapter()');
     source=replace(source,"const text = el => String(el && ('value' in el ? el.value : el.innerText || el.textContent) || '').trim();",
         "const text = el => (readSendEditor(el,'visible') ?? el?.value ?? el?.innerText ?? '').trim();");
     source=replace(source,'const editSelector = \'[contenteditable]:not([contenteditable="false"]),textarea\';',
@@ -135,6 +154,11 @@ function guardExtraEvents(e) {
     }
     if (!field && !fields.some(n=>adapter.text(n)||draftConflict(n)) &&
         el.closest('[role=dialog],[data-testid*="caption"],[data-testid*="media-preview"]')) return;
+    // The isolated window listener must already have consumed the exact
+    // KeyboardEvent. Re-read the page's React model before reaching the site.
+    if (e.type==='keydown' && !e.isTrusted && e.key==='Enter' && target===el &&
+        snapEnter(el,adapter) && translatorReady() && !chinese(el) &&
+        !el.dispatchEvent(new Event('bt-final-enter',{bubbles:true,cancelable:true}))) return;
     if ((submit || e.type==='click') && route?.editor===el && fields.length===1 && translatorReady() &&
         !draftConflict(el) && !route.button.dispatchEvent(new Event('bt-final-'+e.type,{bubbles:true,cancelable:true}))) {
         acceptedEvents.add(e);
@@ -260,7 +284,7 @@ function installSendGate() {
         el.setAttribute('data-bt-read',tag);
         try {
             const decision = await globalThis.__btRuntime.host('verifyDraft',{tag,text,language,stage},2200);
-            if (final && globalThis.__sdGate)
+            if (final && (globalThis.__sdGate || snapEnter(el,composerAdapter)))
                 final.check=()=>!el.dispatchEvent(new Event('bt-recheck-'+tag,{cancelable:true}));
             return matched && (decision==='ok'||decision==='review') && el.dataset.btRead===tag && exact(el,text);
         } finally {
@@ -269,7 +293,8 @@ function installSendGate() {
     }
     // A null adapter result can also mean disabled or ambiguous controls.
     function enterOnly(el) {
-        if (!globalThis.__sdGate || !el.matches(globalThis.__sdGate.field) ||
+        if (!globalThis.__sdGate) return snapEnter(el,composerAdapter);
+        if (!el.matches(globalThis.__sdGate.field) ||
             el.closest('[role=dialog],dialog,.module-Modal') || document.activeElement!==el || buttonFor(el)) return false;
         const area=el.closest('.CompositionArea') || el.closest('[data-testid="CompositionInput"]');
         return !area.querySelector('.CompositionArea__button-edit,.CompositionArea__button-send') &&
@@ -283,6 +308,16 @@ function installSendGate() {
             (t.manual || translated === t.state && !leakBlocked(t.state.text));
     }
     const accepted = new WeakSet();
+    // A DOM event cannot carry a KeyboardEvent reference across isolated
+    // worlds. Only acknowledge MAIN during that exact event's capture phase.
+    document.addEventListener('bt-final-enter',e=>{
+        const event=approved?.captured;
+        if (!event || event.eventPhase!==Event.CAPTURING_PHASE || event.currentTarget!==window ||
+            event.target!==e.target || !accepted.has(event) || !ticketMatches(null) ||
+            !snapEnter(e.target,composerAdapter)) return;
+        approved.captured=null;
+        e.preventDefault();
+    },true);
     // MAIN rechecks the DOM and any readable model in the same task as click.
     for (const kind of ['click','submit']) document.addEventListener('bt-final-'+kind, e=>{
         if (!approved || approved[kind+'Checked'] || !ticketMatches(e.target)) return;
@@ -384,6 +419,7 @@ function installSendGate() {
         if (approved?.enter===e && target===approved.state.el && field===target &&
             ticketMatches(null) && enterOnly(field)) {
             approved.enter=null;
+            if (!globalThis.__sdGate) { approved.captured=e; accepted.add(e); }
             return 'approved-enter';
         }
         if (approved && button && ticketMatches(button)) {
@@ -567,6 +603,7 @@ exports.translator = source => {
     source=section(source,'    // 回车直发（只用于','    // After a send','');
     source=section(source,'    // BT_SEND_TRANSLATE_FIX_V2','function waContactControl(target)', '');
     source=section(source,'        // 输入法组词时不阻断','        // Unknown buttons and non-text media',`
+        if (gate.accepted.delete(e)) return;
         if (composerAdapter.editorAt(e.target) && !editingGesture(e)) stop(e);
     },true);
     window.addEventListener('click',e=>{

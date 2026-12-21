@@ -372,9 +372,11 @@ internal static partial class Core
         const nodes = typeof tag === 'string' ? document.querySelectorAll('[data-bt-read="' + tag + '"]') : [tag];
         const el = nodes[0];
         if (nodes.length !== 1 || !el?.isConnected || document.hidden || !el.getClientRects().length) invalid('unavailable');
-        // Signal Desktop has no MAIN-world guard bundle. Arm a one-shot
-        // model recheck for the isolated gate just before dispatch.
-        if (typeof tag === 'string' && location.protocol === 'file:') {
+        // Enter-only sends need a one-shot check of the host's exact model
+        // immediately before dispatch. Snapchat also rechecks inside MAIN.
+        if (typeof tag === 'string' && (location.protocol === 'file:' ||
+            location.hostname==='web.snapchat.com' ||
+            location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) {
           const expected = readSendEditor(el,mode);
           if (typeof expected !== 'string') return expected;
           const event = 'bt-recheck-' + tag;
