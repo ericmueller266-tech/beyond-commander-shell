@@ -44,17 +44,22 @@ const {isSameDraft}=await load('public/translation-cache.js');
 const {chineseProblem}=await load('public/han-guard.js');
 const draftCode=ui.slice(ui.indexOf('let draftRequest=0;'),ui.indexOf('let candidateEnter = false;'));
 const guards=ui.slice(ui.indexOf('function modalBlocks('),ui.indexOf('function cacheDescriptor('));
+class Textarea {
+  get value(){return this.body;}
+  set value(text){this.body=text;}
+}
+const nativeRead=ui.slice(ui.indexOf('function signalValueMatches('),ui.indexOf('function signalEdits('));
 for (const change of ['normal','room','quote','edit','modal','han','timeout']) {
-  const state={activeId:'first',replyTo:{messageId:'a'}}, editor={value:'原始草稿',isConnected:true};
+  const state={activeId:'first',replyTo:{messageId:'a'}}, editor=Object.assign(new Textarea(),{value:'原始草稿',isConnected:true});
   let resolve, timer, modal=false, written='';
-  const sandbox={state,input:editor,epoch:1,configRev:1,busy:false,composing:false,imeUntil:0,draftStatus:{},
+  const sandbox={state,input:editor,HTMLTextAreaElement:Textarea,epoch:1,configRev:1,busy:false,composing:false,imeUntil:0,draftStatus:{},
     cfg:{draft:'google',profiles:{google:{name:'Google'}},lang:'en',reverse:'off'},
     snap:()=>({id:state.activeId,text:editor.value,epoch:1}),isSameDraft,chineseProblem,
     isAIProvider:()=>false,nativeVariant:()=>'',updateUndo(){},needsReview:()=>false,shortcutEnabled:()=>false,
     translateText:()=>new Promise(done=>{resolve=done;}),writeDraft:value=>{written=editor.value=value;},
     document:{querySelectorAll:()=>modal?[{contains:()=>false,closest:()=>null,getClientRects:()=>[1]}]:[]},
     getComputedStyle:()=>({visibility:'visible'}),setTimeout:fn=>{timer=fn;},clearTimeout(){}};
-  const job=vm.runInNewContext(guards+'\n'+draftCode+'\ntranslateDraft()',sandbox);
+  const job=vm.runInNewContext(guards+'\n'+nativeRead+'\n'+draftCode+'\ntranslateDraft()',sandbox);
   if(change==='room')state.activeId='second';
   if(change==='quote')state.replyTo=null;
   if(change==='edit')editor.value='新草稿';
@@ -70,20 +75,20 @@ console.log('PASS Signal draft, room, reply, typing, modal, Han and timeout guar
 const gateCode=ui.slice(ui.indexOf('function protectCaption('),ui.indexOf(' const sending=signalInputGate();'));
 function control(value=''){
   const handlers={};
-  return {value,isConnected:true,closest(){return null;},
+  return Object.assign(new Textarea(),{value,isConnected:true,closest(){return null;},
     addEventListener(type,fn){(handlers[type]??=[]).push(fn);},
     async fire(type,options={}){
       const e={type,key:'Enter',isTrusted:true,preventDefault(){this.prevented=true;},
         stopImmediatePropagation(){this.stopped=true;},...options};
       for(const fn of handlers[type]||[])await fn(e);
       return e;
-    }};
+    }});
 }
 {
   const state={activeId:'room',replyTo:{messageId:'A'}};
   const input=control('Hello'),button=control(),document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
   let now=1000,translated=0,sent=0,timeout;
-  const sandbox={state,input,document,Date:{now:()=>now},configRev:1,confirmed:null,busy:false,composing:false,
+  const sandbox={state,input,document,HTMLTextAreaElement:Textarea,Date:{now:()=>now},configRev:1,confirmed:null,busy:false,composing:false,
     imeUntil:0,applyingDraft:false,draftRequest:0,draftStatus:{},cfg:{draft:'edge',lang:'en'},
     productivity:{isOpen:()=>false},reviewGuard:()=>false,shortcutEnabled:()=>false,toast(){},
     setTimeout(fn){timeout=fn;},clearTimeout(){},chineseProblem,isSameDraft,
@@ -143,6 +148,68 @@ function control(value=''){
   assert.equal(release(click),false);
 }
 console.log('PASS Signal Web single-use, expiry, keyup, held keys, IME, GIF caption and reply');
+
+// Run the packaged translator and both authorization steps. Keep the
+// textarea's backing value independent from an overridden instance value.
+for(const kind of ['period','word','click','han','han-removed','clear','thread','reply','config','hidden','write-mismatch','review','untrusted','shortcut']){
+  const input=control('非常非常好'),button=control();
+  const document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
+  const state={activeId:'room',replyTo:{messageId:'A'},replyRevision:0};
+  let now=1000,requests=0,queued;
+  const sent=[],out='Very, very good.',short=out.slice(0,-1);
+  const sandbox={document,input,state,HTMLTextAreaElement:Textarea,Date:{now:()=>now},epoch:1,configRev:1,confirmed:null,
+    busy:false,composing:false,imeUntil:0,draftStatus:{},cfg:{draft:'edge',lang:'en',profiles:{edge:{name:'Edge'}},reverse:'off'},
+    snap:()=>({text:input.value,id:state.activeId,epoch:1}),chineseProblem,isSameDraft,shortcutEnabled:()=>kind==='shortcut',
+    writeDraft:value=>{
+      input.value=value;
+      if(kind==='write-mismatch'){
+        input.body='中文原文';
+        Object.defineProperty(input,'value',{configurable:true,value});
+      }
+    },translateText:async()=>{requests++;return out;},
+    isAIProvider:()=>false,nativeVariant:()=>'',updateUndo(){},needsReview:()=>kind==='review',reviewGuard:()=>false,
+    productivity:{isOpen:()=>false},setTimeout(fn,ms){if(ms===250)queued=fn;},clearTimeout(){},
+    sendPressed(e){if(gate.authorize(e)&&!gate.beforeSend())sent.push(input.body);}};
+  const gate=vm.runInNewContext(guards+'\n'+draftCode+'\n'+gateCode+'\nsignalInputGate()',sandbox);
+  const enter=async()=>{
+    await input.fire('keydown');await input.fire('keyup');
+    await new Promise(done=>setImmediate(done));
+    if(queued){const send=queued;queued=null;send();}
+    now+=500;
+  };
+  const edit=async(text,inputType='insertText',trusted=true)=>{
+    await input.fire('beforeinput',{inputType,isTrusted:trusted});
+    input.value=text;
+    await input.fire('input',{inputType,isTrusted:trusted});
+  };
+  await enter();
+  assert.equal(input.value,out);
+  assert.deepEqual(sent,[]);
+  if(kind==='write-mismatch'){
+    assert.equal(sandbox.confirmed,null);
+    assert.ok(!gate.authorize({type:'click',detail:1,isTrusted:true,currentTarget:button}));
+    continue;
+  }
+  await edit(short,'deleteContentBackward',kind!=='untrusted');
+  if(kind==='word')await edit('Very, very nice');
+  if(kind==='click')await edit(short+' 😊');
+  if(kind==='han'||kind==='han-removed')await edit(short+' 很好');
+  if(kind==='han-removed')await edit(short,'deleteContentBackward');
+  if(kind==='clear'){await edit('','deleteContentBackward');await edit('New message');}
+  if(kind==='thread')state.activeId='another';
+  if(kind==='reply')state.replyRevision++;
+  if(kind==='config')sandbox.configRev++;
+  if(kind==='hidden'){
+    input.body='中文原文';
+    Object.defineProperty(input,'value',{get:()=>short});
+  }
+  if(kind==='click'||kind==='shortcut')sandbox.sendPressed({type:'click',detail:1,isTrusted:true,currentTarget:button});
+  else await enter();
+  const good=['period','word','click'].includes(kind);
+  assert.deepEqual(sent,good?[input.value]:[],kind);
+  assert.equal(requests,good||kind==='shortcut'||kind==='hidden'?1:2,kind);
+}
+console.log('PASS Signal Web manual edits, scope, native textarea mismatch and mandatory translation');
 
 // Use the packaged gesture, review and native queue code. Observe only the
 // final send calls so that a suppressed toast cannot look like a safe send.

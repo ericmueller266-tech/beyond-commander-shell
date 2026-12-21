@@ -506,6 +506,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  assert.equal(await page.locator('#ct-ui').count(),0);
  await page.waitForTimeout(2200);
  assert.equal(await page.locator('#ct-ui').count(),0);
+ if(!deepl)await require('./edited-draft.cjs')(page,{url:page.url(),desktop:true,session:s});
  console.log('PASS Signal desktop plaintext-only Enter, reverse, Alt+T, IME, Esc, rail, replies, CRM, recording panel, bubble, Chinese guard, tray companion tools, hover preview, history actions, pinning and teardown');
  }finally{await b.close();fs.rmSync(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1;});

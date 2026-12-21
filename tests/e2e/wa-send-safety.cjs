@@ -47,6 +47,7 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       try {assert.deepEqual(actual,expected);console.log('PASS',label);}
       catch {console.error('FAIL',label,actual);failures.push({label,actual,expected});}
     }
+    await require('./edited-draft.cjs')(page,{url:origin+'/'});
     await start('en',english,'off');
     await send.press('Space');
     await send.press('Enter');

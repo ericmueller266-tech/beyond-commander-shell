@@ -369,11 +369,13 @@ async function whatsappLexical(page,store,hooks) {
         const result=kind==='input'?'Checked 😊':'Checked\nHello 😊';
         hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
           body:Buffer.from(JSON.stringify([{translations:[{text:result,to:'en'}]}])).toString('base64')});
-        for(const stale of [false,true]){
+        for(const stale of [false,true,'edit']){
+          const editing=stale==='edit';
+          store['gm:translate:chat-tr-all-v3:'+new URL(url).origin].sendMode=editing?'quick':'direct';
           const stages=[];
           hooks.verifyDraft=async d=>{
             stages.push(d.stage);
-            if(stale && d.stage==='send')await page.evaluate(()=>{
+            if(stale===true && d.stage==='send')await page.evaluate(()=>{
               window.previousDraft=window.draft;
               window.draft='中文残留';
             });
@@ -385,13 +387,19 @@ async function whatsappLexical(page,store,hooks) {
           assert.deepEqual(await page.evaluate(()=>editEvents),
             [...Array(3).fill(['keydown','keypress','keyup']).flat(),'beforeinput'],site);
           await editor.press('Enter');
+          if(editing){
+            await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
+            await editor.press('Control+End');
+            await page.keyboard.insertText('!');
+            await editor.press('Enter');
+          }
           await page.waitForFunction(()=>sent.length||document.querySelector('#bt-main-guard-alert:not([hidden])')).catch(async err=>{
             console.error(site,kind,stages,errors,await editor.evaluate(n=>[n.value,n.innerHTML,window.draft]),
               await page.locator('#ct-toast,#bt-main-guard-alert,#bt-input-lock-status').allTextContents());
             throw err;
           });
           assert.deepEqual(stages,['write','send'],site);
-          assert.deepEqual(await page.evaluate(()=>sent),stale?[]:[['click',result]],site+' '+kind);
+          assert.deepEqual(await page.evaluate(()=>sent),stale===true?[]:[['click',editing?result+'!':result]],site+' '+kind);
         }
         delete hooks.verifyDraft;
       }
