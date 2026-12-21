@@ -198,7 +198,7 @@ internal sealed class BridgeLocalApi : IDisposable
                 reply = new(unavailable ? 503 : 500, new JsonObject {
                     ["error"] = unavailable ? "signal-unreachable" : "bridge-error",
                     ["message"] = unavailable
-                        ? $"Cannot reach Signal Desktop. Make sure it is running with --remote-debugging-port={cdpPort} (run: npm run launch-signal)."
+                        ? "无法连接 Signal 桌面端，请在指挥舱的 Signal 账号面板中重新启动对应账号。"
                         : ex is BridgeOperationException ? ex.Message : "操作未完成，请检查桌面端状态。" });
             }
         }

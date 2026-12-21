@@ -4,7 +4,8 @@ using System.Text.RegularExpressions;
 
 namespace BeyondShell.SignalBridge;
 
-// One loopback host per account. Both static resources and API requests pass the same origin check.
+// Static files and APIs share the local origin check. Authenticated LAN requests
+// use lanAuth instead. Local extension media GETs have a separate route and header allowlist.
 internal sealed class BridgeHttp(BridgeLocalApi api, string work, int port) : IAsyncDisposable
 {
     readonly HttpListener listener = new();

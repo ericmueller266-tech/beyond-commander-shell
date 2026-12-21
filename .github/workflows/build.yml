@@ -1,10 +1,4 @@
 name: build
-# 组合输入保护和后台层级调整已通过全量自检 470。
-# GV 消息入口与信号桌面端通过全量自检 428。
-# 原生下载与 GV 短信布局通过完整自检 412。
-# GV 短信布局和 Esc 返回通过完整自检 408。
-# 正式发布基于完整自检 405，含桌宠图集管理和 GV 气泡翻译。
-# 第 400 次全量检查已通过，正式发布时复验安装向导五个步骤。
 
 # main 提交消息包含 [checks-only] 时只做全量自检，通过后再用普通提交触发正式发布。
 on:
@@ -627,6 +621,19 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+      - name: Generate GitHub release notes from in-app updates
+        shell: pwsh
+        run: |
+          $rows = Get-Content -LiteralPath tools/assets/update-notes.txt -Encoding utf8
+          $notes = foreach ($row in $rows) {
+            if ($row -notmatch '^([^　]+)　([^　]+)$') {
+              throw '每条更新说明须用一个全角空格分隔标题与说明'
+            }
+            "- **$($Matches[1])** $($Matches[2])"
+          }
+          if (!$notes) { throw '更新说明不能为空' }
+          [IO.File]::WriteAllLines("$env:RUNNER_TEMP/update-notes.md", [string[]]$notes, [Text.UTF8Encoding]::new($false))
+
       - name: Release
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !contains(github.event.head_commit.message, '[checks-only]')
         env:
@@ -638,7 +645,7 @@ jobs:
           $run = [int]$env:GITHUB_RUN_NUMBER
           $displayVersion = if ($run -ge 600) { "v1.0.$($run - 600)" } else { "67.0.$run" }
           for ($i = 1; $i -le 5; $i++) {
-            gh release create $tag "out/BeyondCommander-Setup.exe#出海指挥舱安装包" "out/installer-sha256.txt#安装包 SHA-256" "out/build-provenance.txt#构建来源" "out/stage-manifest.txt#文件构成清单" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "出海指挥舱 $displayVersion" --notes-file dist/release-notes.md --latest
+            gh release create $tag "out/BeyondCommander-Setup.exe#出海指挥舱安装包" "out/installer-sha256.txt#安装包 SHA-256" "out/build-provenance.txt#构建来源" "out/stage-manifest.txt#文件构成清单" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "出海指挥舱 $displayVersion" --notes-file "$env:RUNNER_TEMP/update-notes.md" --latest
             if ($LASTEXITCODE -eq 0) { exit 0 }
             Write-Host "release attempt $i failed, retrying"
             gh release delete $tag --repo "${{ github.repository }}" --yes --cleanup-tag 2>$null
@@ -678,9 +685,8 @@ jobs:
           $tag = "build-${{ github.run_number }}"
           $run = [int]$env:GITHUB_RUN_NUMBER
           $displayVersion = if ($run -ge 600) { "v1.0.$($run - 600)" } else { "67.0.$run" }
-          $notes = "出海指挥舱 $displayVersion`n`n下载 BeyondCommander-Setup.exe，双击安装。安装包 SHA-256 见 installer-sha256.txt。"
           for ($i = 1; $i -le 5; $i++) {
-            gh release create $tag "out/BeyondCommander-Setup.exe#出海指挥舱安装包" "out/installer-sha256.txt#安装包 SHA-256" --repo $env:DOWNLOAD_REPO --title "出海指挥舱 $displayVersion" --notes $notes --latest
+            gh release create $tag "out/BeyondCommander-Setup.exe#出海指挥舱安装包" "out/installer-sha256.txt#安装包 SHA-256" --repo $env:DOWNLOAD_REPO --title "出海指挥舱 $displayVersion" --notes-file "$env:RUNNER_TEMP/update-notes.md" --latest
             if ($LASTEXITCODE -eq 0) { exit 0 }
             Write-Host "download repo release attempt $i failed, retrying"
             gh release delete $tag --repo $env:DOWNLOAD_REPO --yes --cleanup-tag 2>$null

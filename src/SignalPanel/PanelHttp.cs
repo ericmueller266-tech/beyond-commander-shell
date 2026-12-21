@@ -12,10 +12,8 @@ namespace BeyondShell.SignalPanel;
 //
 // 比较规则照 PowerShell：-eq / -ne / -in 不分大小写，-ceq / -ccontains 区分大小写，.StartsWith 区分大小写。
 //
-// 比 PowerShell 版多一道：Host 头必须是 127.0.0.1:端口 或 localhost:端口（HostAllowed）。
-// HttpListener 监听 http://127.0.0.1:端口/ 并不会替我们挡别的 Host（测试里实测 Host: evil.example 也回 200），
-// PowerShell 版因此可以被 DNS 重绑定：恶意网站把自己的域名解析到 127.0.0.1，就能以“同源”读 /api/state，
-// 甚至读面板页里的会话密钥。正常使用中指挥舱、Signal 网页桥、面板页都用 127.0.0.1:7790（网页桥登录页另外认 localhost）。
+// 仅监听回环地址仍可能收到其他 Host。为防 DNS 重绑定，HostAllowed 只接受本机端口上的 127.0.0.1 或 localhost。
+// 设置页嵌入和特殊路由还要求 Host 为 127.0.0.1 加面板端口。特殊路由各自核对来源和请求条件，跳过一般接口的 Gate。
 
 // 面板收到的一个请求。测试时用假的实现，不用真开端口。
 internal interface IPanelRequest

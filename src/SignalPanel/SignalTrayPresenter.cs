@@ -16,8 +16,8 @@ namespace BeyondShell.SignalPanel;
 // Paint just the number. Explorer and Signal retain the icon, unread artwork,
 // callback window and context menu. No synthetic tray clicks are needed.
 
-// Account matching stays in the panel. A separate STA follows Explorer while the
-// PowerShell thread is serving requests. Only the existing number window is painted.
+// Account matching stays in the panel. A separate STA tracks Explorer and
+// repaints the number overlay independently of panel request handling.
 internal sealed class SignalTrayPresenter : IDisposable
 {
     readonly int pid;
