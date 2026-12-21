@@ -1333,8 +1333,8 @@ internal static partial class Core
         {
             if (!url.StartsWith(PAGE_HOST + "/", StringComparison.Ordinal))
             {
-                // An older Chromium may lack continueResponse. Always resume
-                // navigation even if header rewriting is unavailable.
+                // All remote documents pause at Response. Preserve redirects
+                // and errors verbatim, including the original Location header.
                 try
                 {
                     if (J.Get(p,"responseHeaders") is JsonArray headers && J.N0(p,"responseStatusCode") is >= 200 and < 300 &&
@@ -1348,11 +1348,14 @@ internal static partial class Core
                             requestId, responseCode=(int)J.N0(p,"responseStatusCode"),
                             responsePhrase=J.S(p,"responseStatusText"),responseHeaders=ChatPolicy(headers)
                         }, 3000, sid);
-                        return;
                     }
+                    else await cdp.Send("Fetch.continueResponse", new { requestId }, 3000, sid);
                 }
-                catch { }
-                await cdp.Send("Fetch.continueRequest",new {requestId},3000,sid);
+                catch
+                {
+                    // Older Chromium versions may not implement continueResponse.
+                    await cdp.Send("Fetch.continueRequest", new { requestId }, 3000, sid);
+                }
                 return;
             }
             int status = 404; byte[] body = Encoding.UTF8.GetBytes("Not found"); string type = "text/plain; charset=utf-8";

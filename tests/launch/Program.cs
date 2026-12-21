@@ -47,6 +47,35 @@ internal static partial class Core
         Console.WriteLine("PASS editor failure codes, timeout and private body isolation");
     }
 
+    static void CheckRedirectResume()
+    {
+        const string sid = "redirect-session", requestId = "interception-job-302";
+        var paused = J.Node(new {
+            requestId, request = new { url = "https://web.whatsapp.com/login/" },
+            resourceType = "Document", responseStatusCode = 302, responseStatusText = "Found",
+            responseHeaders = new[] { new { name = "Location", value = "/login/qr" } }
+        });
+        foreach (bool unsupported in new[] { false, true })
+        {
+            var calls = new List<JsonNode>();
+            Cdp transport = null;
+            transport = new Cdp(raw => {
+                var command = JsonNode.Parse(raw);
+                calls.Add(command);
+                int id = (int)command["id"];
+                transport.Receive(unsupported && calls.Count == 1
+                    ? J.Stringify(new { id, error = new { code = -32601, message = "Method not found" } })
+                    : J.Stringify(new { id, result = new { } }));
+            });
+            patchPageRequest(transport, sid, paused);
+            if (calls.Count != (unsupported ? 2 : 1) || J.S(calls[0], "method") != "Fetch.continueResponse" ||
+                unsupported && J.S(calls[1], "method") != "Fetch.continueRequest" ||
+                calls.Any(c => J.S(c, "sessionId") != sid || !JsonNode.DeepEquals(c["params"], J.Node(new { requestId }))))
+                throw new Exception("302 must preserve Location and resume at the response stage");
+        }
+        Console.WriteLine("PASS 302 response resume and legacy Chromium fallback");
+    }
+
     static async Task CheckInjectionRepair()
     {
         if (DraftDecision("Hello","en")!="ok" || DraftDecision("Hello中文","en")!="block" ||
@@ -82,6 +111,7 @@ internal static partial class Core
         var other=new Cdp(_=>{});
         try
         {
+            CheckRedirectResume();
             await CheckSendEditorReasons();
             injectIsolated="fixture-isolated";injectMain="fixture-main";
             c.pages.Add(sid);other.pages.Add(sid);
