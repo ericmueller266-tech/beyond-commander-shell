@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {pathToFileURL} from 'node:url';
+const {TranslationScheduler}=await import(pathToFileURL(path.resolve(process.argv[2],'public/translation-scheduler.js')));
 import path from 'node:path';
 import assert from 'node:assert/strict';
 
@@ -27,7 +29,7 @@ for(const hostname of ['localhost','example.org'])for(const status of [401,429])
     isAIProvider:()=>false,isCustomProvider:()=>false,configSignatureParts:()=>[],
     metric:noop,chatKey:noop,correctionFor:noop,nativeVariant:noop,button:noop,
     btDesign:{decorate:noop},failureEntry:noop,recordFailure:noop,failureWhy:noop,
-    el:()=>({setAttribute:noop,replaceChildren:noop}),scheduler:{enqueue:job=>job.run()},
+    el:()=>({setAttribute:noop,replaceChildren:noop}),scheduler:new TranslationScheduler(),
     cache:{get:k=>{reads++;return db.get(k)},set:(k,v)=>db.set(k,v)},
     api:async(_,req)=>{
       calls.push(JSON.parse(req.body));
@@ -38,7 +40,7 @@ for(const hostname of ['localhost','example.org'])for(const status of [401,429])
   function row(){
     let box;
     const host={querySelector:()=>box,append:b=>box=b};
-    return {isConnected:true,querySelector:()=>host};
+    return Object.assign(new EventTarget(),{isConnected:true,matches:()=>false,querySelector:()=>host});
   }
   const first=row();
   await ctx.bubble(first,msg);
@@ -61,6 +63,8 @@ for(const hostname of ['localhost','example.org'])for(const status of [401,429])
   assert.equal(await read('en'),'translated 2');
   assert.equal(await read(),'translated 3');
   await ctx.bubble(first,msg,true);
+  assert.equal(calls[0].interactive,false);
+  assert.equal(calls[3].interactive,true);
   assert.equal(calls[3].to,'fr');
   assert.equal(calls[3].model,'latest');
   assert.equal(calls[3].provider,'third');
