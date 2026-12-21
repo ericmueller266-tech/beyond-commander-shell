@@ -5,6 +5,45 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
+    static async Task CheckSendEditorReasons()
+    {
+        const string privateText="不能写入日志的正文";
+        const string tag="28d8b817-18a5-4416-9386-05f154000001";
+        object value=null;
+        bool timeout=false, error=false, unsafeExpression=false;
+        Cdp connection=null;
+        connection=new Cdp(raw=>{
+            var request=JsonNode.Parse(raw);
+            var expr=J.S(request["params"],"expression");
+            unsafeExpression |= expr.Contains(privateText) || !expr.Contains("('"+tag+"','host')");
+            if(timeout)return;
+            int id=(int)request["id"];
+            connection.Receive(error ? J.Stringify(new{id,error=new {message=privateText}}) :
+                J.Stringify(new{id,result=new{result=new{value}}}));
+        });
+        var page=new PatchPage{cdp=connection,sid="editor-check"};
+        async Task Expect(object result,string code)
+        {
+            value=result;
+            if(await SendEditorFailure(page,tag,privateText)!=code || unsafeExpression)
+                throw new Exception("unsafe or incorrect editor diagnostic");
+        }
+        try {
+            await Expect(privateText,null);
+            await Expect("Very, very good.","mismatch");
+            foreach(var reason in new[]{"depth","siblings","cycle","fiber","hidden-node","no-model","node-type","mismatch"})
+                await Expect(new{reason},reason);
+            await Expect(new{reason="depth\n"+privateText},"read-error");
+            await Expect(new{reason=new {text=privateText}},"read-error");
+            await Expect(null,"read-error");
+            error=true;
+            await Expect(null,"cdp-error");
+            timeout=true;
+            await Expect(null,"timeout");
+        } finally { connection.Close(); }
+        Console.WriteLine("PASS editor failure codes, timeout and private body isolation");
+    }
+
     static async Task CheckInjectionRepair()
     {
         if (DraftDecision("Hello","en")!="ok" || DraftDecision("Hello中文","en")!="block" ||
@@ -35,6 +74,7 @@ internal static partial class Core
         var other=new Cdp(_=>{});
         try
         {
+            await CheckSendEditorReasons();
             injectIsolated="fixture-isolated";injectMain="fixture-main";
             c.pages.Add(sid);other.pages.Add(sid);
             retryInjection(c,sid,"first");retryInjection(other,sid,"second");

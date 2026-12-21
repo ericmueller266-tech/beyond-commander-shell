@@ -66,8 +66,11 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
       switch(m.op){
         case 'hello': return;
         case 'verifyDraft': {
-          const check=await s.send('Runtime.evaluate',{expression:'('+readEditor+')('+JSON.stringify(m.data.tag)+')',returnByValue:true});
-          if(check.result.value!==m.data.text){v='block';break;}
+          const check=await s.send('Runtime.evaluate',{expression:'('+readEditor+')('+JSON.stringify(m.data.tag)+',"host")',returnByValue:true});
+          if(check.result.value!==m.data.text){
+            hooks.readFailure?.(check.result.value?.reason);
+            v='block';break;
+          }
           if(hooks.verifyDraft){v=await hooks.verifyDraft(m.data);break;}
         }
         case 'checkDraft': v=hooks.checkDraft?await hooks.checkDraft(m.data):
@@ -89,4 +92,4 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
     }catch(e){await reply(ctx,m.id,false,String(e.message||e));}
   }
 }
-module.exports={attach,store,hooks};
+module.exports={attach,store,hooks,readEditor};

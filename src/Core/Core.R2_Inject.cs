@@ -319,15 +319,19 @@ internal static partial class Core
     // isolated world. Only a random, short-lived locator crosses into the page.
     const string ReadSendEditor = """
     function readSendEditor(tag, mode) {
+      // Only CDP asks for diagnostics. Never return a caught error, node,
+      // or draft fragment as the failure reason.
+      let reason='read-error';
+      function invalid(code='node-type') { reason=code; throw Error('unreadable draft'); }
       try {
         const nodes = typeof tag === 'string' ? document.querySelectorAll('[data-bt-read="' + tag + '"]') : [tag];
         const el = nodes[0];
-        if (nodes.length !== 1 || !el?.isConnected || document.hidden || !el.getClientRects().length) return null;
+        if (nodes.length !== 1 || !el?.isConnected || document.hidden || !el.getClientRects().length) invalid('unavailable');
         // Signal Desktop has no MAIN-world guard bundle. Arm a one-shot
         // model recheck for the isolated gate just before its click.
         if (typeof tag === 'string' && location.protocol === 'file:') {
-          const expected = readSendEditor(el);
-          if (expected == null) return null;
+          const expected = readSendEditor(el,mode);
+          if (typeof expected !== 'string') return expected;
           const event = 'bt-recheck-' + tag;
           const check = e => { if (readSendEditor(el) === expected) e.preventDefault(); };
           el.addEventListener(event,check,{once:true});
@@ -339,15 +343,15 @@ internal static partial class Core
         if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
           const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
           const value = Object.getOwnPropertyDescriptor(proto,'value').get.call(el);
-          if (mode) return value;
-          if (props?.value != null && String(props.value) !== value) return null;
-          return value === el.value && (!el._valueTracker || el._valueTracker.getValue() === value) ? value : null;
+          if (mode==='raw' || mode==='visible') return value;
+          if (value!==el.value || props?.value!=null && String(props.value)!==value ||
+              el._valueTracker && el._valueTracker.getValue()!==value) invalid('mismatch');
+          return value;
         }
-        if (!el.isContentEditable) return null;
+        if (!el.isContentEditable) invalid('unavailable');
         // Keep internal line breaks and emoji joiners. Only normalize browser
         // space substitutions and padding at the end of the draft.
         const normalize = s => s.replace(/\r\n?/g,'\n').replace(/\u00a0/g,' ').replace(/[ \t\n]+$/,'');
-        function invalid() { throw Error('unreadable draft'); }
         function emoji(value) {
           if (typeof value !== 'string' || !/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(value) ||
               /[\p{Letter}\p{Script=Han}\s]/u.test(value)) invalid();
@@ -358,14 +362,23 @@ internal static partial class Core
           if (n.nodeType !== 1) return '';
           const style = getComputedStyle(n);
           if (n.hidden || style.display === 'none' || style.visibility !== 'visible' ||
-              style.contentVisibility === 'hidden' || style.opacity === '0') invalid();
+              style.contentVisibility === 'hidden' || style.opacity === '0') {
+            // An empty caret spacer is not a paragraph or a message. Never
+            // discard hidden text, embedded images or custom editor nodes.
+            if (n!==el && n.matches('span,div,br') && /^[ \t\r\n\u00a0\uFEFF\u200B]*$/.test(n.textContent) &&
+                !n.querySelector(':not(br)') && !n.matches('[data-lexical-decorator],[data-slate-void]')) return null;
+            invalid('hidden-node');
+          }
           if (n.tagName === 'IMG') return emoji(n.alt);
           if (n.matches('[data-slate-zero-width]') && /^[\uFEFF\u200B]*$/.test(n.textContent)) return '';
           if (n.tagName === 'BR') return n.parentNode.childNodes.length === 1 ? '' : '\n';
-          let text = '';
+          let text = '', seen = false;
           for (const child of n.childNodes) {
-            if (child !== n.firstChild && child.matches?.('p,div,li,[data-block=true]')) text += '\n';
-            text += dom(child);
+            const part=dom(child);
+            if (part==null) continue;
+            if (seen && child.matches?.('p,div,li,[data-block=true]')) text += '\n';
+            text += part;
+            seen = true;
           }
           return text;
         }
@@ -386,7 +399,10 @@ internal static partial class Core
         const slate = el.matches('[data-slate-editor]');
         const prose = el.matches('.ProseMirror');
         function leaf(n) {
-          if (n.type === 'linebreak' || n.type === 'hard_break' || n.type === 'hardBreak') return '\n';
+          if (n.type === 'linebreak' || n.type === 'hard_break' || n.type === 'hardBreak') {
+            if (n.text && n.text!=='\n') invalid();
+            return '\n';
+          }
           if (/emoji/i.test(n.type)) {
             const values = [n.text,n.emoji,n.alt,n.unicode,n.attrs?.emoji,n.attrs?.alt].filter(v=>typeof v==='string' && v);
             if (new Set(values).size !== 1) invalid();
@@ -416,24 +432,31 @@ internal static partial class Core
         // A DOM expando can still point at the previous commit. Walk back
         // down from HostRoot.current, including shared (bailed-out) subtrees.
         function committedPath(fiber) {
-          const path=[];
+          const path=[], visited=new Set();
           for (; fiber; fiber=fiber.return) {
-            if (path.length>=128) invalid();
+            if (path.length>=4096) return 'depth';
+            if (visited.has(fiber)) return 'cycle';
+            visited.add(fiber);
             path.push(fiber);
           }
           let parent=path.at(-1)?.stateNode?.current;
           if (!parent) {
-            if (path.some(f=>f.alternate)) invalid();
+            if (path.some(f=>f.alternate)) return 'fiber';
             return path;
           }
+          // Bound total work across all sibling lists, not the position of
+          // the composer in a long conversation. Detect cycles independently.
+          visited.clear();
           for (let i=path.length-1; i>=0; i--) {
             const expected=path[i];
             let node=i===path.length-1 ? parent : parent.child;
-            for (let n=0; node && node!==expected && node!==expected.alternate; n++) {
-              if (n>=1024) invalid();
+            while (node && node!==expected && node!==expected.alternate) {
+              if (visited.has(node)) return 'cycle';
+              if (visited.size>=65536) return 'siblings';
+              visited.add(node);
               node=node.sibling;
             }
-            if (!node) invalid();
+            if (!node) return 'fiber';
             path[i]=parent=node;
           }
           return path;
@@ -447,7 +470,7 @@ internal static partial class Core
           if (slate && Array.isArray(p.value) && p.value.every(n=>n?.children)) add(blocks(p.value));
         }
         if (lexical && el.__lexicalEditor) {
-          if (el.__lexicalEditor.getRootElement && el.__lexicalEditor.getRootElement() !== el) invalid();
+          if (el.__lexicalEditor.getRootElement && el.__lexicalEditor.getRootElement() !== el) invalid('wrong-root');
           editors.add(el.__lexicalEditor);
         }
         if (quill) {
@@ -455,6 +478,7 @@ internal static partial class Core
           bind(el.__quill); bind(container?.__quill);
           if (!editors.size && container) bind(window.Quill?.find?.(container));
         }
+        const direct=(lexical || quill) && editors.size===1;
         if (prose) {
           bind(el.pmViewDesc?.view);
           const doc = el.pmViewDesc?.node;
@@ -472,7 +496,18 @@ internal static partial class Core
           for (const root of roots) {
             const key=Object.getOwnPropertyNames(root).find(k=>k.startsWith('__reactFiber$'));
             if (!key) continue;
-            for (const fiber of committedPath(root[key]).slice(0,32)) {
+            // React is an alternate lookup route, not a prerequisite for
+            // a directly bound editor. Never suppress a model read failure
+            // or a conflict between two reachable editors.
+            let path;
+            try { path=committedPath(root[key]); } catch { path='fiber'; }
+            if (typeof path==='string') {
+              if (direct) continue;
+              invalid(path);
+            }
+            for (let i=0;i<path.length;i++) {
+              if (i>=32 && (editors.size || models.size)) break;
+              const fiber=path[i];
               react(fiber.memoizedProps);
               if (lexical || quill) {
                 bind(fiber.stateNode?.editor);
@@ -491,7 +526,7 @@ internal static partial class Core
               }
             }
           }
-          if (editors.size > 1) invalid();
+          if (editors.size > 1) invalid('ambiguous');
           for (const editor of editors) {
             if (lexical) {
               const state = editor.getEditorState().toJSON();
@@ -500,7 +535,7 @@ internal static partial class Core
               // Quill getText omits embeds. Delta retains their positions.
               if (editor.getContents) {
                 const ops = editor.getContents().ops;
-                if (editor.getText && normalize(editor.getText()) !== normalize(ops.map(o=>typeof o.insert==='string'?o.insert:'').join(''))) invalid();
+                if (editor.getText && normalize(editor.getText()) !== normalize(ops.map(o=>typeof o.insert==='string'?o.insert:'').join(''))) invalid('mismatch');
                 add(ops.map(({insert})=>{
                   if (typeof insert === 'string') return insert;
                   if (Object.keys(insert).length !== 1 || !insert.emoji) invalid();
@@ -511,17 +546,43 @@ internal static partial class Core
             else if (slate) add(blocks(editor.children));
             else if (prose) add(blocks(editor.state.doc.toJSON().content ?? []));
           }
-          if (!models.size) invalid();
+          if (!models.size) invalid('no-model');
           if (typeof props?.value==='string') add(props.value);
         } else if (props || el.hasAttribute('data-editor')) {
           if (typeof props?.value === 'string') add(props.value);
           if (typeof props?.children === 'string') add(props.children);
-          if (!models.size) invalid();
+          if (!models.size) invalid('no-model');
         } else if (el.querySelector('[contenteditable=false]:not(img)')) invalid();
-        return [...models].every(text=>text===visible) ? visible : null;
-      } catch { return null; }
+        if (![...models].every(text=>text===visible)) invalid('mismatch');
+        return visible;
+      } catch { return mode==='host' ? {reason} : null; }
     }
     """;
+
+    // Only allow fixed reason codes into the log. Neither a page-supplied
+    // value nor a CDP exception is safe to print, even on failed reads.
+    static async Task<string> SendEditorFailure(PatchPage page, string tag, string expected)
+    {
+        try
+        {
+            var check = await page.cdp.Send("Runtime.evaluate", new {
+                expression = "(" + ReadSendEditor + ")('" + tag + "','host')", returnByValue = true
+            }, 1800, page.sid);
+            if (J.Get(check,"exceptionDetails") != null) return "read-error";
+            var value = J.At(check,"result","value");
+            if (J.IsStr(value)) return J.Str(value) == expected ? null : "mismatch";
+            var code = J.Get(value,"reason");
+            if (!J.IsStr(code)) return "read-error";
+            var reason = J.Str(code);
+            return reason switch {
+                "depth" or "siblings" or "cycle" or "fiber" or "unavailable" or "hidden-node" or
+                "node-type" or "no-model" or "wrong-root" or "ambiguous" or "mismatch" => reason,
+                _ => "read-error"
+            };
+        }
+        catch (TimeoutException) { return "timeout"; }
+        catch (Exception) { return "cdp-error"; }
+    }
 
     static bool DraftSessionReady(PatchPage page, int ctx, string key) =>
         ctx > 0 && page.ctx == ctx && page.chat && !page.green && !string.IsNullOrEmpty(key) &&
@@ -548,11 +609,9 @@ internal static partial class Core
                         string tag = J.S(d,"tag");
                         if (!Regex.IsMatch(tag ?? "", @"\A[0-9a-f-]{36}\z")) throw new Exception("无法定位输入框");
                         var lifetime = page.Lifetime;
-                        var check = await page.cdp.Send("Runtime.evaluate", new {
-                            expression = "(" + ReadSendEditor + ")('" + tag + "')", returnByValue = true
-                        }, 1800, page.sid);
-                        if (J.Str(J.At(check,"result","value")) != J.S(d,"text") ||
-                            lifetime.IsCancellationRequested || !DraftSessionReady(page,ctx,key))
+                        var failure = await SendEditorFailure(page,tag,J.S(d,"text"));
+                        if (failure != null) log("ReadSendEditor",failure);
+                        if (failure != null || lifetime.IsCancellationRequested || !DraftSessionReady(page,ctx,key))
                             decision = "block";
                     }
                     v = JsonValue.Create(decision);

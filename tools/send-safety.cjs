@@ -231,14 +231,16 @@ function installSendGate() {
             !document.hidden && !offline() && !composing && !ime && !writing && !outgoing;
     }
     async function verify(el,text,language,stage='write',final) {
-        if (!exact(el,text)) return false;
+        // Keep both local checks mandatory. A failed first read still needs
+        // the independent host read so it can classify a hidden node.
+        const matched=exact(el,text);
         const tag = crypto.randomUUID();
         el.setAttribute('data-bt-read',tag);
         try {
             const decision = await globalThis.__btRuntime.host('verifyDraft',{tag,text,language,stage},2200);
             if (final && globalThis.__sdGate)
                 final.check=()=>!el.dispatchEvent(new Event('bt-recheck-'+tag,{cancelable:true}));
-            return (decision==='ok'||decision==='review') && el.dataset.btRead===tag && exact(el,text);
+            return matched && (decision==='ok'||decision==='review') && el.dataset.btRead===tag && exact(el,text);
         } finally {
             if (el.dataset.btRead===tag) el.removeAttribute('data-bt-read');
         }

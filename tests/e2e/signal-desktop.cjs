@@ -37,7 +37,11 @@ hooks.fetch=async d=>{
 };
 fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset="utf-8"><div class="module-message__container" style="width:fit-content"><div class="module-message__text module-message__text--incoming">See you tomorrow</div><div class="module-message__metadata module-message__metadata--inline" style="font:12px/14px Arial">刚刚</div></div>
 <div data-id="demo-A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div data-testid="CompositionInput"><div class="ql-container"><div class="ql-editor" contenteditable="plaintext-only"><p>你好</p></div></div></div><button aria-label="Send">Send</button></div>
-<script>const root=document.querySelector('.ql-editor');root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'\\n'};window.sent=0;document.querySelector('button').onclick=()=>sent++;document.addEventListener('keydown',e=>{if(e.key==='Enter')sent++})</script>`);
+<script>const root=document.querySelector('.ql-editor');
+let owner=root.parentElement.__reactFiber$signal={stateNode:root.parentElement};
+for(let i=0;i<240;i++)owner=owner.return={child:owner};
+owner.stateNode={current:owner};
+root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'\\n'};window.sent=0;document.querySelector('button').onclick=()=>sent++;document.addEventListener('keydown',e=>{if(e.key==='Enter')sent++})</script>`);
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
  try{
@@ -73,6 +77,12 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
    });
    const read=()=>quill.evaluate('('+reader+')(document.querySelector(".ql-editor"))');
    assert.equal(await read(),'Hello 😊\nthere');
+   await quill.evaluate(()=>{
+     const container=document.querySelector('.ql-container');
+     // A detached React path cannot override the directly bound instance.
+     container.__reactFiber$quill={stateNode:container,alternate:{}};
+   });
+   assert.equal(await read(),'Hello 😊\nthere');
    await quill.evaluate(()=>{window.emoji='中文';});
    assert.equal(await read(),null);
    await quill.evaluate(()=>{delete document.querySelector('.ql-container').__quill;});
@@ -80,7 +90,10 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
    await quill.evaluate(()=>{
      const root=document.querySelector('.ql-editor');
      const q={root,getText:()=>'Hello 😊\nthere\n'};
-     root.parentElement.__reactFiber$quill={return:{memoizedState:{memoizedState:{current:q}}}};
+     let owner=root.parentElement.__reactFiber$quill={stateNode:root.parentElement};
+     for(let i=0;i<240;i++)owner=owner.return={child:owner};
+     owner.memoizedState={memoizedState:{current:q}};
+     owner.stateNode={current:owner};
      window.editorRef=q;
    });
    assert.equal(await read(),'Hello 😊\nthere');

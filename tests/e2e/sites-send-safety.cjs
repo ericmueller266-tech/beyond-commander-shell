@@ -2,7 +2,7 @@
 // No external site, translation service or real account is used.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
-const {attach,store,hooks}=require('./inject-host.cjs');
+const {attach,store,hooks,readEditor}=require('./inject-host.cjs');
 const sites=[
   'web.whatsapp.com/', 'www.messenger.com/t/123', 'www.facebook.com/messages/t/123',
   'www.instagram.com/direct/t/123/', 'instagram.com/direct/t/123/',
@@ -72,8 +72,17 @@ function mountEditor(box,kind) {
       const oldRoot={tag:3,stateNode:host},newRoot=host.current={tag:3,stateNode:host};
       oldRoot.alternate=newRoot;
       const prior=fiber.return;
-      oldRoot.child=prior;prior.return=oldRoot;prior.child=fiber;
-      const committed=prior.alternate=newRoot.child={return:newRoot,memoizedProps:{editorState:currentState}};
+      // The DOM points to the previous tree. The committed path is deep
+      // and the composer follows a long list of sibling components.
+      let oldParent=oldRoot,newParent=newRoot;
+      for(let i=0;i<240;i++){
+        const old=oldParent.child={return:oldParent};
+        const next=newParent.child=old.alternate={return:newParent};
+        oldParent=old;newParent=next;
+      }
+      oldParent.child=prior;prior.return=oldParent;prior.child=fiber;
+      const committed=prior.alternate=newParent.child={return:newParent,memoizedProps:{editorState:currentState}};
+      for(let i=0;i<1500;i++)newParent.child={return:newParent,sibling:newParent.child};
       fiber.alternate=committed.child={stateNode:box,return:committed};
       // Initially the previous tree holds Chinese. On a later commit it
       // may hold English even though the active model has changed back.
@@ -122,19 +131,69 @@ function mountEditor(box,kind) {
   box.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertLineBreak',bubbles:true,cancelable:true}));
 }
 
+// Use the same CDP reader as the host. Broken React metadata is optional
+// only when an independent editor bound to this exact root is readable.
+async function editorBoundaries(page){
+  await page.setContent('<div id="composer" data-bt-read="example" contenteditable="true" data-lexical-editor="true"><p><span data-lexical-text="true">Very,&nbsp;very good.</span></p><p>😊</p></div>');
+  await page.addScriptTag({content:'window.readEditor='+readEditor});
+  const results=await page.evaluate(()=>{
+    const el=document.querySelector('#composer');
+    const read=()=>window.readEditor('example','host');
+    const editor={getRootElement:()=>el,getEditorState:()=>({toJSON:()=>({root:{children:[{
+      type:'paragraph',children:[{type:'text',text:body},{type:'emoji',text:'😊'}]
+    }]}})})};
+    let body='Very, very good.\r\n';
+    let parent=el.__reactFiber$deep={stateNode:el};
+    for(let i=0;i<4100;i++)parent=parent.return={child:parent};
+    const result={limit:read()};
+    el.__lexicalEditor=editor;
+    result.direct=read();
+    body='未放行中文';
+    result.stale=read();
+    body='Very, very good.\r\n';
+    const leaf=el.__reactFiber$deep={stateNode:el};
+    leaf.return=leaf;
+    result.directCycle=read();
+    delete el.__lexicalEditor;
+    result.cycle=read();
+    const top=leaf.return={child:{}};
+    top.stateNode={current:top};top.child.sibling=top.child;
+    result.siblingCycle=read();
+    top.child=leaf;
+    top.memoizedProps={editor};
+    el.__lexicalEditor={...editor};
+    result.conflicting=read();
+    delete el.__lexicalEditor;
+    el.insertAdjacentHTML('beforeend','<span hidden><img alt="残留"></span>');
+    result.hidden=read();
+    el.lastChild.remove();
+    editor.getEditorState=()=>{throw Error('异常中也可能包含原文');};
+    result.exception=read();
+    result.local=window.readEditor(el);
+    return result;
+  });
+  assert.deepEqual(results,{
+    limit:{reason:'depth'},direct:'Very, very good.\n😊',stale:{reason:'mismatch'},
+    directCycle:'Very, very good.\n😊',cycle:{reason:'cycle'},siblingCycle:{reason:'cycle'},
+    conflicting:{reason:'ambiguous'},hidden:{reason:'hidden-node'},exception:{reason:'read-error'},local:null
+  });
+}
+
 // A React-mounted composer may keep its editor in the Lexical context,
 // separate from the contenteditable. Record what the model would send.
 async function whatsappLexical(page,store,hooks) {
   const origin='https://web.whatsapp.com';
   const field=page.locator('#entry');
   const cases=[
+    ['direct','Very, very good.'],['placeholder','Very, very good.'],
     ['plain','Hello'],['emoji','Hello 😊'],['multiline','Hello\nthere 😊'],
     ['stale','Hello'],['unreadable','Hello'],['hidden','Hello'],['unknown','Hello'],
     ['late','Hello 😊']
   ];
   for(const [kind,output] of cases){
     let requests=0;
-    const stages=[];
+    const stages=[],failures=[];
+    hooks.readFailure=code=>failures.push(code);
     store['gm:translate:chat-tr-all-v3:'+origin]={draft:'edge',sendMode:'direct',lang:'en',reverse:'off',
       bubble:'off',livePreview:false,btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
     hooks.fetch=async d=>{
@@ -170,7 +229,15 @@ async function whatsappLexical(page,store,hooks) {
         return {root:{type:'root',children:[{type:'paragraph',children}]}};
       };
       const lexical={getRootElement:()=>box,getEditorState:()=>({toJSON:model})};
-      if(kind!=='unreadable')box.__reactFiber$wa={stateNode:box,return:{memoizedProps:{value:[lexical,{}]}}};
+      if(kind!=='unreadable'){
+        const provider={memoizedProps:{value:[lexical,{}]}};
+        const fiber=box.__reactFiber$wa={stateNode:box,return:provider};
+        if(kind==='direct'||kind==='stale'||kind==='late')box.__lexicalEditor=lexical;
+        let parent=provider;
+        for(let i=0;i<240;i++)parent=parent.return={child:parent};
+        parent.stateNode={current:parent};
+        provider.child=fiber;
+      }
       function render(s){
         box.replaceChildren();
         for(const line of s.split('\n')){
@@ -203,6 +270,7 @@ async function whatsappLexical(page,store,hooks) {
         window.writes++;
         if(kind!=='stale')internal=body;
         render(body+' ');
+        if(kind==='placeholder')box.insertAdjacentHTML('afterbegin','<span hidden>&#8203;</span><div style="display:none"><br></div>');
         if(kind==='hidden')box.insertAdjacentHTML('beforeend','<span hidden>隐藏中文</span>');
       });
       document.querySelector('footer').addEventListener('click',e=>{
@@ -217,7 +285,7 @@ async function whatsappLexical(page,store,hooks) {
       assert.deepEqual(await page.evaluate(()=>[edits,sent]),[['key','break'],[]]);
     }
     await field.press('Enter');
-    const success=['plain','emoji','multiline'].includes(kind);
+    const success=['direct','placeholder','plain','emoji','multiline'].includes(kind);
     if(success){
       await page.waitForFunction(()=>sent.length).catch(async err=>{
         console.error(kind,await page.locator('#ct-toast,#bt-main-guard-alert').allTextContents());throw err;
@@ -231,11 +299,14 @@ async function whatsappLexical(page,store,hooks) {
       if(kind==='late')assert.deepEqual(stages,['write','send']);
       assert.deepEqual(await page.evaluate(()=>sent),[],kind);
     }
+    const reason={stale:'mismatch',hidden:'hidden-node',unknown:'node-type',unreadable:'no-model'}[kind];
+    assert.deepEqual(failures,reason?[reason]:[],kind);
     assert.ok(requests>0);
     assert.equal(await page.evaluate(()=>window.writes),1);
     console.log('PASS WhatsApp Lexical',kind);
   }
   delete hooks.verifyDraft;
+  delete hooks.readFailure;
 }
 
 (async()=>{
@@ -248,6 +319,7 @@ async function whatsappLexical(page,store,hooks) {
     await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({
       contentType:'text/html',body:fixture(r.request().url().slice(8))
     }):r.abort());
+    await editorBoundaries(page);
     const log=[];
     await attach(await page.context().newCDPSession(page),log,{loseHello:true});
     page.setDefaultTimeout(5000);
