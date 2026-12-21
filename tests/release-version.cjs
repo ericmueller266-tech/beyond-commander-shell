@@ -26,9 +26,9 @@ test('both release titles use the display version while the updater sees build t
     assert.ok(step.includes('$tag = "build-${{ github.run_number }}"'));
     assert.ok(step.includes('gh release create $tag '));
     assert.ok(step.includes('--title "出海指挥舱 $displayVersion"'));
+    assert.ok(step.includes('--notes-file "$env:RUNNER_TEMP/update-notes.md"'));
     return step.match(/^ +\$run = .*\n +\$displayVersion = .*$/m)[0];
   });
-  assert.ok(steps[1].includes('$notes = "出海指挥舱 $displayVersion'));
   assert.equal(commands[0],commands[1]);
   const script='foreach ($n in 599,600,601,710) {\n$env:GITHUB_RUN_NUMBER=$n\n'+commands[0]+'\n$displayVersion\n}';
   const labels=execFileSync(process.platform==='win32'?'powershell.exe':'pwsh',
