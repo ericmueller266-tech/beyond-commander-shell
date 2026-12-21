@@ -17,62 +17,6 @@ function choices(s){
   return change(s,'lang:lang.value,tone:tone.value,translationContext:Number(context.value)',
     'lang:lang.value,tone:tone.value,translationTint:tint.value,translationContext:Number(context.value)');
 }
-exports.patch=s=>{
-  s=choices(preferences(s));
-  s=change(s,'function refreshWebSessionControls(){','function refreshWebSessionControls(){btDesign.apply();');
-  // TextNow ad removal can expand the thread beyond a fixed-width composer.
-  s=change(s,'r.left > ed.right + 80)',`(r.left > ed.right + 80 &&
-                    !(TEXTNOW && el.closest('.outgoing,[data-direction="outgoing"]') &&
-                      el.closest('main,[role="main"]')?.querySelector('textarea,[contenteditable="true"]'))))`);
-  s=section(s,"make('b', '文字外观（对照译文）', appearance);","    function needsProviderSetup",`btDesign.panel(appearance,()=>{appearance.remove();appearance=null});
-    }
-    function waPaintHost(el,row){
-      // A WhatsApp message may have many transparent wrappers and a square tail corner.
-      const message=el.closest('.message-in,.message-out')||el.closest('[data-testid="msg-container"]');
-      if(!message||!message.contains(row))return null;
-      const bounds=message.getBoundingClientRect();
-      let fallback=null;
-      for(let n=el.parentElement;n&&message.contains(n);n=n.parentElement){
-        if(!n.contains(row))continue;
-        if(n.matches('[role=log],main,#main,[role=main]')||n.querySelectorAll('.ct-row').length>1)break;
-        const r=n.getBoundingClientRect();
-        const cs=getComputedStyle(n);
-        if(!r.width||!r.height||cs.display==='contents')continue;
-        const marked=n.matches('[data-testid="msg-container"],._amk4,._amk6,[data-bt-paint]');
-        const filled=s=>s.backgroundImage!=='none'||(s.backgroundColor!=='transparent'&&!/,[ ]*0[ ]*\\)$/.test(s.backgroundColor));
-        const painted=filled(cs)||filled(getComputedStyle(n,'::before'));
-        if(painted&&(marked||n!==message||paintedBubble(n)))return n;
-        if(marked&&!fallback)fallback=n;
-        if(!fallback&&n!==message&&r.width<bounds.width*.97&&n.querySelector('[data-pre-plain-text]'))fallback=n;
-        if(n===message)break;
-      }
-      return fallback;
-    }
-    function decorateBubble(el,row,actions,incoming){
-      let bubble=el.closest('.module-message__container,gv-message-item .subject-content-container.bubble');
-      if(WA){
-        bubble=waPaintHost(el,row);
-        if(bubble){
-          const msg=el.closest('.message-in,.message-out');
-          if(msg)incoming=msg.classList.contains('message-in');
-          bubble.dataset.btWa='1';
-          el.dataset.btOriginal='1';
-          const meta=bubble.querySelector('[data-testid="msg-meta"],[data-testid="message-time"]');
-          if(meta&&!meta.contains(row)&&!row.contains(meta))meta.dataset.btClock='1';
-        }
-      }
-      if(!bubble&&!WA){
-        for(let n=el,level=0;n&&level<6&&n!==document.body;n=n.parentElement,level++){
-          if(n.matches('[role=main],[role=log],main,section')||n.querySelectorAll('.ct-row').length>1)break;
-          if(paintedBubble(n)&&n.contains(row)){bubble=n;break}
-        }
-      }
-      btDesign.decorate(row,actions,incoming,bubble||row);
-    }`);
-  s=change(s,'let ui, bar, tab, barLang', 'const btDesign='+design+'(()=>cfg,save,applyAppearanceAll);\n    let ui, bar, tab, barLang');
-  s=change(s,"ui.id = 'ct-ui'; ui.dataset.trOwned = '1';","ui.id = 'ct-ui'; ui.dataset.trOwned = '1'; btDesign.apply();");
-  return change(s,'row.append(actions);','row.append(actions); decorateBubble(el,row,actions,incoming);');
-};
 exports.web=dir=>{
   const fs=require('node:fs'),p=require('node:path').join(dir,'public/workspace-tools.js');
   for(const [file,apply] of [['translation-workbench.js',preferences],['translation-workbench-ui.js',choices]]){

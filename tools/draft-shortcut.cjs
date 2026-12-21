@@ -27,46 +27,6 @@ function setupShortcut(parent,current,update){
     };
     holder.append(record,hint);parent.append(holder);paint();return holder;
 }
-function web(file){
-    let s=fs.readFileSync(file,'utf8');
-    if(s.includes('function draftChord('))return;
-    function edit(a,b){if(s.split(a).length!==2)throw Error('Missing shortcut anchor '+a);s=s.replace(a,()=>b);}
-    edit("['quick', 'direct', 'strict'].includes(cfg.sendMode)","['quick', 'direct', 'strict','shortcut'].includes(cfg.sendMode)");
-    edit("const SEND_MODES = [",draftChord+'\n'+setupShortcut+"\n    const SEND_MODES = [\n        ['shortcut','快捷键翻译，点击发送','快捷键只写入译文。回车不发送，请核对后点发送按钮。','快捷键翻译'],");
-    edit("barMode.addEventListener('change', paintModeHelp); paintModeHelp();",`barMode.addEventListener('change', paintModeHelp); paintModeHelp();
-        const shortcutUI=setupShortcut(bar,()=>cfg.translateShortcut||'F8',v=>{cfg.translateShortcut=v;save();});
-        function paintShortcut(){shortcutUI.style.display=cfg.sendMode==='shortcut'?'flex':'none';}
-        barMode.addEventListener('change',paintShortcut);paintShortcut();`);
-    edit("cfg.sendMode = v; save(); cancelConfirm(); syncBar();","if(cfg.sendMode!==v)invalidate();cfg.sendMode = v; save(); cancelConfirm(); syncBar();");
-    edit("function translateBlockedDraft(target) {",`function translateBlockedDraft(target) {
-        if(cfg.sendMode==='shortcut')return notify('未发送，请按 '+(cfg.translateShortcut||'F8')+' 翻译');`);
-    edit("if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {",`if(cfg.sendMode==='shortcut'&&!own(e.target)&&!waContactControl(e.target)){
-            const matched=draftChord(e)===(cfg.translateShortcut||'F8');
-            if((matched||e.key==='Enter')&&composerAdapter.editorAt(e.target)){
-                if(editingGesture(e)||composing)return;
-                stop(e);
-                if(e.repeat||!e.isTrusted)return;
-                const field=sync(e.target);
-                if(!field||!(e.target===field||field.contains(e.target)))return;
-                if(!matched)return notify('快捷键模式：请按 '+(cfg.translateShortcut||'F8')+' 翻译，核对后点击发送');
-                if(cfg.draft==='off')return notify('请先选择输入翻译通道');
-                if(!strictGuardReady())return notify(guardUnavailable);
-                return void translateDraft(field,false);
-            }
-        }
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {`);
-    edit("if (e.key === 'Enter' && !own(e.target) && leakBlocked(value(composerAdapter.editorAt(e.target)))) {",`if(cfg.sendMode==='shortcut' && e.key==='Enter'&&!own(e.target)&&composerAdapter.editorAt(e.target)){e.stopImmediatePropagation();return;}
-        if (e.key === 'Enter' && !own(e.target) && leakBlocked(value(composerAdapter.editorAt(e.target)))) {`);
-    edit("else notify((cfg.sendMode === 'strict' ?", "else notify((cfg.sendMode==='shortcut'?'已翻译，请核对后点击发送':cfg.sendMode === 'strict' ?");
-    edit("if (needsTranslation(text)) return void translateDraft(el, cfg.sendMode === 'direct');","if (needsTranslation(text)) {if(cfg.sendMode==='shortcut')return notify('请先按 '+(cfg.translateShortcut||'F8')+' 翻译');return void translateDraft(el, cfg.sendMode === 'direct');}");
-    edit("停止打字约半秒就在输入框上方显示译文；按 Enter 时直接使用，几乎不用等。","停止输入约半秒后预览译文，按当前设置的翻译键使用。");
-    edit("cfg.sendMode === 'direct' ? '译文预览 · Enter 发送'","cfg.sendMode==='shortcut'?'译文预览 · '+(cfg.translateShortcut||'F8')+' 使用':cfg.sendMode === 'direct' ? '译文预览 · Enter 发送'");
-    edit("这次预览不像正常译文，按 Enter 会重新翻译","这次预览不像正常译文，请按翻译键重试");
-    edit("（按 Enter 仍会正常翻译）","（可按翻译键重试）");
-    edit("点击上方按钮修改。只翻译，不自动发送。","点击上方按钮，更换快捷键。");
-
-    fs.writeFileSync(file,s);
-}
 function signalWidget(input,bar,select,translate,feedback,blocked){
     const storageKey='cmd:draftShortcut:v1';
     let enabled=false,chord='F8';
@@ -117,4 +77,4 @@ function signal(file){
         .replace('可再按 Enter 重试或更换通道','可重试或更换通道');
     fs.writeFileSync(file,result);
 }
-module.exports={web,signal,draftChord,setupShortcut,signalWidget};
+module.exports={signal,draftChord,setupShortcut,signalWidget};

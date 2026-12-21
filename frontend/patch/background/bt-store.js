@@ -1,0 +1,229 @@
+/* Beyond storage coordinator v4.1: one queue for acknowledged, conflict-aware writes. */
+(() => {
+'use strict';
+const CRM = 'gm:crm:wa-crm-data';
+const fields = ['name','phone','job','platformId','email','notes','timezone','city','siteLabel'];
+const safe = key => typeof key === 'string' && key.length > 0 && key.length < 100000 && !['__proto__','prototype','constructor'].includes(key);
+const object = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+const copy = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+const equal = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+function contact(value) {
+  const out = {records:[]}, src = object(value) ? value : {};
+  for (const k of fields) out[k] = String(src[k] ?? '');
+  const seen = new Set();
+  for (const r of Array.isArray(src.records) ? src.records : []) {
+    if (!object(r) || typeof r.content !== 'string' || !r.content.trim()) continue;
+    const time = Number.isFinite(r.time) ? r.time : 0;
+    const id = String(r.id || `${time}:${r.content.length}:${r.content.slice(0,24)}`);
+    if (!safe(id) || seen.has(id)) continue;
+    seen.add(id);out.records.push({id,time,content:r.content,...(Number.isFinite(r.editedAt)?{editedAt:r.editedAt}:{})});
+  }
+  out.records.sort((a,b)=>b.time-a.time);
+  return out;
+}
+
+// 客户跟进防丢：合并不覆盖（不同的字段写进备注），被合并 / 删除的原资料进回收站
+const CRM_TRASH = 'bt:crm:trash';
+const fieldNames = {name:'资料姓名',phone:'电话',job:'职业',platformId:'平台 ID',email:'邮箱',notes:'备注',timezone:'时区',city:'城市'};
+function absorbContact(current, incoming, label) {
+  const out = contact(current), add = contact(incoming), extra = [];
+  for (const k of fields) {
+    if (!add[k].trim()) continue;
+    if (!out[k].trim()) { out[k] = add[k]; continue; }
+    if (k !== 'siteLabel' && add[k].trim() !== out[k].trim()) extra.push((fieldNames[k] || k) + '：' + add[k].trim());
+  }
+  if (extra.length) out.notes = (out.notes.trim() ? out.notes.replace(/\s+$/, '') + '\n\n' : '') + '【合并自 ' + label + '】\n' + extra.join('\n');
+  const ids = new Set(out.records.map(r => r.id));
+  out.records.push(...add.records.filter(r => !ids.has(r.id)));
+  out.records.sort((a, b) => b.time - a.time);
+  return out;
+}
+async function pushTrash(storage, entry) {
+  const state = await storage.get(CRM_TRASH), list = Array.isArray(state[CRM_TRASH]) ? state[CRM_TRASH] : [];
+  return [entry, ...list].slice(0, 200);
+}
+const contactLabel = (key, value) => { const c = contact(value); return c.name || c.siteLabel || key; };
+function mergeContact(current, incoming) {
+  const out = contact(current), add = contact(incoming);
+  for (const k of fields) if (!out[k]) out[k] = add[k];
+  const ids = new Set(out.records.map(r=>r.id));
+  out.records.push(...add.records.filter(r=>!ids.has(r.id)));
+  out.records.sort((a,b)=>b.time-a.time);return out;
+}
+function applyContactDelta(current, base, next) {
+  const out = contact(current), old = contact(base), value = contact(next);
+  for (const k of fields) if (old[k] !== value[k]) {
+    if (k !== 'siteLabel' && out[k] !== old[k] && out[k] !== value[k]) throw Error('其他页面已修改同一字段，请保留草稿并重新载入资料后合并');
+    out[k] = value[k];
+  }
+  const before = new Map(old.records.map(r=>[r.id,r]));
+  const after = new Map(value.records.map(r=>[r.id,r]));
+  const live = new Map(out.records.map(r=>[r.id,r]));
+  for (const [id, record] of before) {
+    if (equal(record,after.get(id))) continue;
+    if (live.has(id) && !equal(live.get(id),record) && !equal(live.get(id),after.get(id))) throw Error('这条记录已在其他页面更新，请保留草稿并重新载入');
+    if (!live.has(id) && after.has(id)) throw Error('这条记录已被其他页面删除，请重新载入');
+    if (after.has(id)) live.set(id,after.get(id));else live.delete(id);
+  }
+  for (const [id,record] of after) if (!before.has(id)) {
+    if (live.has(id) && !equal(live.get(id),record)) throw Error('记录编号冲突，请重新添加');
+    live.set(id,record);
+  }
+  out.records=[...live.values()].sort((a,b)=>b.time-a.time);return out;
+}
+function mergeById(live, base, next) {
+  const list = v => v === undefined ? [] : v;
+  const ok = v => v === undefined || (Array.isArray(v) && v.every(r => object(r) && r.id != null));
+  if (!ok(live) || !ok(base) || !ok(next)) return { done: false };
+  const before = new Map(list(base).map(r => [r.id, r])), after = new Map(list(next).map(r => [r.id, r]));
+  const out = new Map(list(live).map(r => [r.id, r]));
+  for (const id of before.keys()) if (!after.has(id)) out.delete(id);
+  for (const [id, r] of after) if (!equal(r, before.get(id)) || !out.has(id) && !before.has(id)) out.set(id, r);
+  const order = [...list(next).map(r => r.id).filter(id => out.has(id)), ...[...out.keys()].filter(id => !after.has(id))];
+  return { done: true, value: order.map(id => copy(out.get(id))) };
+}
+function patchSettings(current, base, next) {
+  const out = object(current) ? copy(current) : {};
+  for (const k of new Set([...Object.keys(base||{}),...Object.keys(next||{})])) {
+    if (!safe(k)) throw Error('无效设置字段');
+    if (equal(base?.[k],next?.[k])) continue;
+    if (object(base?.[k]) && object(next?.[k])) {out[k]=patchSettings(out[k],base[k],next[k]);continue;}
+    if (!equal(out[k],base?.[k]) && !equal(out[k],next?.[k])) {const m=mergeById(out[k],base?.[k],next?.[k]);if(m.done){out[k]=m.value;continue;}}
+    if (next?.[k] === undefined) delete out[k];else out[k]=copy(next[k]);
+  }
+  return out;
+}
+let archiveDb;
+function bubbleHistory(origin,mode,key,value){
+ // 注入版：这段代码在聊天网页的隔离环境里运行，IndexedDB 会是网站自己的（网站能看到）。改存到指挥舱。
+ const rt=globalThis.__btRuntime;
+ if(rt&&rt.host)return rt.host('bubble',{origin:String(origin),mode,key:key==null?null:String(key),value:value==null?null:String(value)});
+ if(!archiveDb)archiveDb=new Promise((resolve,reject)=>{
+   const req=indexedDB.open('beyond-bubble-history',1);
+   req.onupgradeneeded=()=>req.result.createObjectStore('messages');
+   req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+ }).catch(error=>{archiveDb=null;throw error;});
+ return archiveDb.then(db=>new Promise((resolve,reject)=>{
+   const tx=db.transaction('messages',mode==='read'?'readonly':'readwrite'),store=tx.objectStore('messages');
+   const req=mode==='read'?store.get([origin,key]):mode==='save'?store.put(value,[origin,key]):store.delete(IDBKeyRange.bound([origin],[origin,[]]));
+   tx.oncomplete=()=>resolve(req.result);tx.onabort=tx.onerror=()=>reject(tx.error||Error('气泡历史存储失败'));
+ }));
+}
+function create(storage) {
+  let tail=Promise.resolve(), pending=0;
+  async function execute(m, origin) {
+    if (!object(m) || JSON.stringify(m).length > 50*1024*1024) throw Error('保存内容无效或过大');
+    // R48：指挥舱把别的浏览器里的客户跟进同步过来。按客户逐个写：这个客户在这期间被页面改过（和指挥舱读到的不一样）就先跳过，下一轮再合
+    if (m.op === 'crm-sync') {
+      if (!object(m.base) || !object(m.next)) throw Error('同步格式错误');
+      const state=await storage.get(CRM);if(state[CRM]!=null&&!object(state[CRM]))throw Error('现有客户资料格式异常，已停止写入，请先导出备份');
+      const all=object(state[CRM])?copy(state[CRM]):{}, skipped=[];
+      for (const k of Object.keys(m.next)) {
+        if (!safe(k) || k.length > 512) continue;
+        const live=Object.hasOwn(all,k)?contact(all[k]):null, base=object(m.base[k])?contact(m.base[k]):null;
+        if (!equal(live,base)) { skipped.push(k); continue; }
+        if (object(m.next[k])) all[k]=contact(m.next[k]); else delete all[k];
+      }
+      await storage.set({[CRM]:all});return {value:all,skipped};
+    }
+    if (m.op === 'crm-merge' || m.op === 'crm-trash' || m.op === 'crm-restore') {
+      const state=await storage.get([CRM, CRM_TRASH]);if(state[CRM]!=null&&!object(state[CRM]))throw Error('现有客户资料格式异常，已停止写入，请先导出备份');
+      const all=object(state[CRM])?copy(state[CRM]):{}, trash=Array.isArray(state[CRM_TRASH])?state[CRM_TRASH]:[];
+      if (m.op === 'crm-trash') return {value:all,trash};
+      if (!safe(m.into) || m.into.length > 512) throw Error('客户编号无效');
+      const update={[CRM]:all};
+      if (m.op === 'crm-merge') {
+        if (!safe(m.from) || m.from === m.into) throw Error('客户编号无效');
+        if (!Object.hasOwn(all,m.from)) throw Error('旧记录已不在，可能已经合并过了');
+        if (!equal(contact(all[m.from]),contact(m.fromBase))) throw Error('旧记录刚被其他页面修改，请重新打开再合并');
+        const source=all[m.from];
+        update[CRM_TRASH]=await pushTrash(storage,{key:m.from,value:source,at:Date.now(),reason:'merged',into:m.into});
+        all[m.into]=absorbContact(all[m.into],source,contactLabel(m.from,source));
+        delete all[m.from];
+      } else {
+        const index=trash.findIndex(e=>object(e)&&e.key===m.key&&e.at===m.at);
+        if (index < 0) throw Error('回收站里没有这份记录了');
+        const entry=trash[index];
+        all[m.into]=absorbContact(all[m.into],entry.value,contactLabel(entry.key,entry.value));
+        update[CRM_TRASH]=trash.filter((_,i)=>i!==index);
+      }
+      await storage.set(update);return {value:all,contact:all[m.into]};
+    }
+    if (m.op === 'crm-delta' || m.op === 'crm-delete' || m.op === 'crm-import') {
+      const update={};
+      const state=await storage.get(CRM);if(state[CRM]!=null&&!object(state[CRM]))throw Error('现有客户资料格式异常，已停止写入，请先导出备份');
+      const all=object(state[CRM])?copy(state[CRM]):{};
+      if (m.op === 'crm-delta') {
+        if (!safe(m.key) || m.key.length > 512 || !object(m.base) || !object(m.next)) throw Error('客户资料格式错误');
+        if (!Object.hasOwn(all,m.key) && !equal(contact(m.base),contact({}))) throw Error('客户资料已被删除，请先保留草稿');
+        all[m.key]=applyContactDelta(all[m.key],m.base,m.next);
+      } else if (m.op === 'crm-delete') {
+        if (!safe(m.key)) throw Error('客户编号无效');
+        if (Object.hasOwn(all,m.key) && !equal(contact(all[m.key]),contact(m.base))) throw Error('客户资料已更新，请重新确认删除');
+        // Keep the latest deleted contact available for recovery, without removing other contacts.
+        if (Object.hasOwn(all,m.key)) { const entry={key:m.key,value:all[m.key],at:Date.now()}; update['bt:crm:last-deleted']=entry; update[CRM_TRASH]=await pushTrash(storage,{...entry,reason:'deleted'}); }
+        delete all[m.key];
+      } else {
+        if (!object(m.data) || !['merge','replace'].includes(m.mode)) throw Error('导入格式错误');
+        if (m.mode === 'replace') {
+          await storage.set({'bt:crm:before-replace':{data:all,at:Date.now()}});
+          for (const k of Object.keys(all)) delete all[k];
+        }
+        for (const [k,v] of Object.entries(m.data)) {
+          if (!safe(k) || k.length>512 || !object(v)) throw Error('导入包含无效客户');
+          all[k]=m.mode==='merge'?mergeContact(all[k],v):contact(v);
+        }
+      }
+      update[CRM]=all; await storage.set(update);return {value:all,contact:m.key?all[m.key]:undefined};
+    }
+    if(['bubble-read','bubble-save','bubble-seed'].includes(m.op)){
+      if(!safe(m.key)||m.op!=='bubble-read'&&(typeof m.text!=='string'||m.text.length>200000))throw Error('气泡记录无效');
+      const ek='bt:cache:epoch:'+origin;
+      if((Number((await storage.get(ek))[ek])||0)!==m.epoch)return {};
+      if(m.op==='bubble-read')return {text:await bubbleHistory(origin,'read',m.key)};
+      if(m.op==='bubble-seed'&&await bubbleHistory(origin,'read',m.key))return {};
+      await bubbleHistory(origin,'save',m.key,m.text);return {};
+    }
+    if(m.op==='cache-clear'&&typeof indexedDB!=='undefined')await bubbleHistory(origin,'clear');
+    if (m.op === 'cache-merge' || m.op === 'cache-clear') {
+      const key='gm:translate:chat-tr-bubble-cache:'+origin, epochKey='bt:cache:epoch:'+origin;
+      const state=await storage.get([key,epochKey]), epoch=Number(state[epochKey])||0;
+      if (m.op==='cache-clear') {await storage.set({[key]:{},[epochKey]:epoch+1});return {value:{},epoch:epoch+1};}
+      if (m.epoch!==epoch) return {value:state[key]||{},epoch,stale:true};
+      if (!object(m.entries)) throw Error('缓存格式错误');
+      const all=object(state[key])?copy(state[key]):{};
+      for (const [k,v] of Object.entries(m.entries)) {
+        if (!safe(k) || !object(v) || typeof v.text!=='string' || v.text.length>200000 || !Number.isFinite(v.t)) throw Error('缓存条目无效');
+        if (!Object.hasOwn(all,k) || (!m.preferExisting && (Number(all[k].t)||0)<=v.t)) all[k]=v;
+      }
+      const keys=Object.keys(all).sort((a,b)=>(Number(all[b].t)||0)-(Number(all[a].t)||0));
+      for (const k of keys.slice(800)) delete all[k];
+      await storage.set({[key]:all});return {value:all,epoch};
+    }
+    if (m.op === 'settings') {
+      const key='gm:translate:chat-tr-all-v3:'+origin,state=await storage.get(key);
+      if (!object(m.base) || !object(m.next)) throw Error('设置格式错误');
+      const value=patchSettings(state[key],m.base,m.next);await storage.set({[key]:value});return {value};
+    }
+    // Data page import: replace whole translation-settings objects for the given sites.
+    if (m.op === 'settings-replace') {
+      if (!object(m.sites)) throw Error('设置格式错误');
+      const out={};
+      for (const [site,v] of Object.entries(m.sites)) {
+        if (!/^https:\/\/[a-z0-9.-]+(?::\d+)?$/i.test(site) || !object(v)) throw Error('设置包含无效站点');
+        out['gm:translate:chat-tr-all-v3:'+site]=copy(v);
+      }
+      await storage.set(out);return {sites:Object.keys(m.sites)};
+    }
+    if (m.op==='theme' && ['dark','light','auto'].includes(m.value)) {await storage.set({'gm:crm:wa-crm-theme':m.value});return {value:m.value};}
+    throw Error('未知保存操作');
+  }
+  return {request(m,origin) {
+    if (pending>=128) return Promise.reject(Error('保存队列繁忙，请稍后重试'));
+    pending++;
+    const work=tail.then(()=>execute(m,origin));tail=work.catch(()=>{});
+    return work.finally(()=>{pending--;});
+  }};
+}
+globalThis.BTStorage={create,contact,applyContactDelta,patchSettings};
+})();

@@ -1,4 +1,4 @@
-// 草稿和气泡对接（tools/translation-dialogue.cjs）：
+// 草稿和气泡对接：
 // 1. 翻译上下文默认 4 条；旧设置里存着的 0 条升级时改成 4 条，只改一次（之后用户改回 0 就是 0）
 // 2. 「修正并记住」：上下文变了也认（同一聊天、同一句原文）；完全一样的那条优先
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');

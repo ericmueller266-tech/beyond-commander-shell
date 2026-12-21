@@ -50,6 +50,6 @@
 dotnet build BeyondShell.csproj -c Release
 ```
 
-完整构建由 `.github/workflows/build.yml` 执行。工作流检出指定版本的 `payload`，用 `tools/` 中的脚本处理界面、网页补丁和 Signal 网页桥，运行 `tests/` 中的检查，并通过 `installer/` 下的 Inno Setup 脚本打包。
+完整构建由 `.github/workflows/build.yml` 执行。界面、网页补丁和发送保护由 `frontend/` 直接打包。工作流另从固定版本的 payload 准备 Signal 网页桥，运行 `tests/` 中的检查，并通过 `installer/` 下的 Inno Setup 脚本打包。
 
 推送到 `main` 时，提交信息含 `[checks-only]` 只做检查，不正式发布。仅修改 Markdown 文件不会触发推送构建。正式发布前按 [AGENTS.md](AGENTS.md) 更新 [更新说明](tools/assets/update-notes.txt)，软件内提示和两处 GitHub 发布页共用这份内容。

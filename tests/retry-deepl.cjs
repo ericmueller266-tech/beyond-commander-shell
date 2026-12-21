@@ -1,5 +1,5 @@
 const test = require('node:test'), assert = require('node:assert/strict');
-const retry = require('../tools/retry-deepl.cjs');
+const retry = require('./fixtures/frontend.cjs').retryDeepL;
 test('DeepL retries a transient response once, respects server delay and cancellation', async () => {
     const make = () => ({options:{provider:'deepl'}});
     const a=make(), b=make(), restarted=[];

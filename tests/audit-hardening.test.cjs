@@ -54,8 +54,6 @@ test('delete and merge submit contact and recovery data in one write', async () 
       fs.mkdirSync(path.dirname(path.join(dir,f)));
       fs.writeFileSync(path.join(dir,f),read('payload/resources/app/patch/'+f));
     }
-    const patch=require('../tools/crm-no-loss.cjs');
-    patch(dir); patch(dir);
     require(path.join(dir,'background/bt-store.js'));
     const key='gm:crm:wa-crm-data';
     const record={name:'old'};

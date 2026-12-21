@@ -1,5 +1,5 @@
 // 客户跟进防丢：合并不覆盖、原资料进回收站、删除可恢复、旧记录被改过时不合并。
-// 用法：node tests/e2e/crm-store.cjs <patch 目录（已跑过 tools/crm-no-loss.cjs）>
+// 用法：node tests/e2e/crm-store.cjs <patch 目录>
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

@@ -1,0 +1,149 @@
+{
+  "manifest_version": 3,
+  "name": "出海指挥舱 翻译补丁",
+  "version": "6.1.34",
+  "description": "出海指挥舱的翻译、中文拦截与客户跟进补丁。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAgwOMHfn51YXwVTmC0K2NKyGyeqe4+S2ToIRcHYcsQY3Uwa9xnJoIvKY69wEQWbKQdRtkgPEgw41AXoGcWAgPUwIQy4Gp8A5lLEqw/RGErm9OoTjrrEoA4byY1EtBD+nf2hf2lEADvuxH7VvIZK2wgHpfJW90+AunAKekw9HHH+c23BlT1TgapR+iejmOSViT9vWdeaBRSXvjynQQmUTVdj4LaP/1H5U6iG/HqGgDRPMIimqQgI4gQSgAkp7Ud1UHDJnR/C2sFi/9FuzrHLxUFnvM2B+Aq9D4A9TNTgbREDWtauDj+PYbTKcbTHi1PLWJ2fBBmCBv+5za+bW0+U2AWQIDAQAB",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "background": {
+    "service_worker": "background/worker.js"
+  },
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "scripting",
+    "tabs",
+    "webNavigation",
+    "debugger",
+    "clipboardWrite"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://web.whatsapp.com/*",
+        "https://www.messenger.com/*",
+        "https://www.facebook.com/*",
+        "https://www.instagram.com/*",
+        "https://instagram.com/*",
+        "https://voice.google.com/*",
+        "https://www.textnow.com/*",
+        "https://web.snapchat.com/*",
+        "https://www.snapchat.com/web*",
+        "https://www.pof.com/*",
+        "https://pof.com/*",
+        "https://badoo.com/*",
+        "https://*.badoo.com/*"
+      ],
+      "js": [
+        "contentscript/wbx-input-lock.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://web.whatsapp.com/*",
+        "https://www.messenger.com/*",
+        "https://www.facebook.com/messages/*",
+        "https://www.instagram.com/*",
+        "https://instagram.com/*",
+        "https://voice.google.com/*",
+        "https://www.textnow.com/*",
+        "https://web.snapchat.com/*",
+        "https://www.snapchat.com/web*"
+      ],
+      "js": [
+        "contentscript/bt-clipboard.js",
+        "contentscript/bt-contact-key.js",
+        "contentscript/wbx-crm.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://web.whatsapp.com/*",
+        "https://www.messenger.com/*",
+        "https://www.facebook.com/messages/*",
+        "https://www.instagram.com/*",
+        "https://instagram.com/*",
+        "https://voice.google.com/*",
+        "https://www.textnow.com/*",
+        "https://web.snapchat.com/*",
+        "https://www.snapchat.com/web*",
+        "https://www.pof.com/*",
+        "https://pof.com/*",
+        "https://badoo.com/*",
+        "https://*.badoo.com/*"
+      ],
+      "js": [
+        "contentscript/wbx-media-draft.js",
+        "contentscript/bt-clipboard.js",
+        "contentscript/bt-translate-core.js",
+        "contentscript/wbx-translate.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://web.whatsapp.com/*",
+        "https://www.messenger.com/*",
+        "https://www.facebook.com/*",
+        "https://www.instagram.com/*",
+        "https://instagram.com/*",
+        "https://voice.google.com/*",
+        "https://www.textnow.com/*",
+        "https://web.snapchat.com/*",
+        "https://www.snapchat.com/web*",
+        "https://www.pof.com/*",
+        "https://pof.com/*",
+        "https://badoo.com/*",
+        "https://*.badoo.com/*"
+      ],
+      "js": [
+        "contentscript/bt-contact-key.js",
+        "contentscript/wbx-main-send-guard.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true,
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "contentscript/bt-signal-integration.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "drawer-relay.html"
+      ],
+      "matches": [
+        "https://web.whatsapp.com/*",
+        "https://www.messenger.com/*",
+        "https://www.facebook.com/*",
+        "https://www.instagram.com/*",
+        "https://instagram.com/*",
+        "https://voice.google.com/*",
+        "https://www.textnow.com/*",
+        "https://www.snapchat.com/*",
+        "https://web.snapchat.com/*"
+      ]
+    }
+  ]
+}

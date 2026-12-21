@@ -5,8 +5,10 @@ const vm=require('node:vm');
 const {execFileSync}=require('node:child_process');
 const cases=[[599,'67.0.599'],[600,'v1.0.0'],[601,'v1.0.1'],[710,'v1.0.110']];
 
+const production=fs.readFileSync('payload/resources/app/ui/app.js','utf8');
+const fragment=production.slice(production.indexOf("function displayReleaseVersion(build)"), production.indexOf("setInterval(()=>checkCommanderRelease(),6*60*60*1000);") + 54);
 test('update notices format numeric and string builds without changing update IDs',()=>{
-  const source=fs.readFileSync('tools/assets/release-check.js','utf8');
+  const source=fragment;
   const context={setTimeout(){},setInterval(){}};
   vm.runInNewContext(source,context);
   for(const [run,label] of cases){

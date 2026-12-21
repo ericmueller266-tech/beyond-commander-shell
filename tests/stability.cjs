@@ -73,7 +73,7 @@ test('429 persists across chats but is scoped to credential, endpoint and model'
     assert.ok(!JSON.stringify(held).includes('fake-one'));
     assert.match(draftFailure('openai',{message:'429（暂停请求，剩余 3 秒）'},String),/本次未发送/);
 });
-const {translationCache} = require('../tools/translation-stability.cjs');
+const {translationCache} = require('./fixtures/frontend.cjs');
 
 test('translation cache evicts by combined context and text size, preserves hot entries',()=>{
     const cache=translationCache(12);
@@ -179,7 +179,7 @@ test('obsolete queued tasks stop before a request is sent',async()=>{
     assert.deepEqual(finish,['已取消']);
 });
 test('wallpaper stall recovery is bounded, reset when the user switches wallpaper',()=>{
-    const code=fs.readFileSync('tools/prepare-video-wallpaper.cjs','utf8');
+    const code=fs.readFileSync('payload/resources/app/ui/personalize.js','utf8');
     const body=extract(code,'let stalledSince=', 'function tick(){');
     let time=100,loads=0;
     const v={currentTime:2,load(){loads++}};
@@ -209,12 +209,12 @@ test('Chinese mode waits for the write, ignores stale reads and blocks on failur
     fail=true;await chip.click();assert.equal(chip.mode(),false);assert.match(notices.at(-1),/未能确认/);
 });
 test('network errors allow only known host messages and release abort listeners',async()=>{
-    const {safeWorkerErrors,runtimeStability}=require('../tools/translation-stability.cjs');
-    const sanitize=vm.runInNewContext(safeWorkerErrors("e=>({error: 'request rejected or failed'}).error"));
+    const runtime=fs.readFileSync('payload/resources/app/patch/inject/bundle-isolated.js','utf8');
+    const result=extract(runtime,"{ type, error: (e?.fromHost"," } : { type }");
+    const sanitize=vm.runInNewContext("e=>{const type='error';return ("+result+" }).error}");
     const label='代理连接失败，请检查该通道的代理设置。';
     assert.equal(sanitize({fromHost:true,message:label}),label);
     for(const e of [{message:label},{fromHost:true,message:'secret'}])assert.equal(sanitize(e),'request rejected or failed');
-    const runtime=runtimeStability(fs.readFileSync('payload/resources/app/patch/inject/bt-runtime.js','utf8'));
     const code=extract(runtime,'let abort,result;','const status = result.status');
     const run=vm.runInNewContext('(async (call,signal)=>{'+code+'return result;})',{DOMException});
     const ctl=new AbortController();
@@ -225,14 +225,12 @@ test('network errors allow only known host messages and release abort listeners'
     const p=run(new Promise(()=>{}),ctl.signal);ctl.abort();await assert.rejects(p,{name:'AbortError'});assert.equal(count(),0);
 });
 
-test('Badoo registration is idempotent and only admits regional chat callers',()=>{
+test('Badoo registration covers all worlds and only admits regional chat callers',()=>{
     const dir='payload/resources/app/patch';
     const read=file=>fs.readFileSync(dir+'/'+file,'utf8');
     const files=['manifest.json','background/bt-remote-host.js','background/worker.js',
         'contentscript/wbx-translate.js','contentscript/wbx-main-send-guard.js','contentscript/wbx-input-lock.js'];
-    const before=files.map(read);
-    require('../tools/badoo.cjs')(dir);
-    assert.deepEqual(files.map(read),before);
+    for(const file of files) assert.match(read(file),/badoo\\?\.com/,file);
     const worker=read('background/worker.js');
     const caller=vm.runInNewContext(extract(worker,'function isBeyondCaller(sender)', '// Each service')+';isBeyondCaller',
         {URL,chrome:{runtime:{id:'fixture'}}});

@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -6,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace BeyondShell;
 
-// R51：维护工具（照 maintenance.js）——一键导入更新包（自动备份、校验、出错自动撤回、可以手动撤销）、导出诊断包、每天自动备份。
+// 维护工具——一键导入更新包（自动备份、校验、出错自动撤回、可以手动撤销）、导出诊断包、每天自动备份。
 internal sealed class ZipItem { public string name; public int method; public uint crc; public long size; public bool dir; public Func<byte[]> data; }
 internal sealed class UpdateFile { public string rel; public ZipItem entry; }
 internal sealed class UpdatePlan { public string zipFile; public List<UpdateFile> files = new(); public List<string> skipped = new(); public string from = "", to = "", readme = ""; public bool signal; public string expectedFrom; public int count; }
@@ -142,6 +143,23 @@ internal static class Maint
         .Select(s => new Regex(s, RegexOptions.IgnoreCase)).ToArray();
     public static string buildOf(string text) { var m = Regex.Match(text ?? "", @"log\('build', '([^']+)'\)"); return m.Success ? m.Groups[1].Value : ""; }
 
+    // 旧增量包绑定的是 Electron 构建标识。只有缺少旧入口时才采用宿主版本，
+    // 不能把读取失败或损坏的入口当成一次有效的版本匹配。
+    static string InstalledBuild(string root)
+    {
+        try { return buildOf(File.ReadAllText(P(root, "resources/app/main.js"), Encoding.UTF8)); }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
+        catch (IOException) { return ""; }
+        catch (UnauthorizedAccessException) { return ""; }
+
+        var assembly = typeof(Maint).Assembly;
+        var info = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        var version = info?.Split('+')[0];
+        return Version.TryParse(version, out var parsed) ? parsed.ToString() : assembly.GetName().Version?.ToString() ?? "";
+    }
+
+
     public static UpdatePlan planUpdate(string zipFile, string root)
     {
         (string from, string to)? header = null;
@@ -169,7 +187,7 @@ internal static class Maint
         }
         if (plan.files.Count == 0) throw new Exception("更新包是空的");
         var mainNew = plan.files.FirstOrDefault(f => f.rel == "resources/app/main.js");
-        try { plan.from = buildOf(File.ReadAllText(P(root, "resources/app/main.js"), Encoding.UTF8)); } catch { }
+        plan.from = InstalledBuild(root);
         plan.to = mainNew != null ? buildOf(Encoding.UTF8.GetString(mainNew.entry.data())) : "";
         var legacy = prefix == "" ? Regex.Match(Path.GetFileName(zipFile), @"^Beyond-R(\d+)\.(\d+)-to-R(\d+)\.(\d+)\.zip$", RegexOptions.IgnoreCase) : Match.Empty;
         (string from, string to)? expected = header;
@@ -184,7 +202,7 @@ internal static class Maint
     // 先把会被覆盖的文件备份起来，再一个一个写（先写临时文件再改名），写完逐个核对；任何一步出错就整个撤回
     public static UpdateDone applyUpdate(UpdatePlan plan, string root, string failAt = null)
     {
-        if (plan.expectedFrom != null && plan.expectedFrom != buildOf(File.ReadAllText(P(root, "resources/app/main.js"), Encoding.UTF8)))
+        if (plan.expectedFrom != null && plan.expectedFrom != InstalledBuild(root))
             throw new Exception("预览后程序版本已改变，请重新选择更新包。");
         string name = "update-" + stamp();
         string dir = UpdatePath(root, "backups/" + name);
@@ -605,7 +623,7 @@ internal static class Maint
         static string Stamp(JsonNode value) => Regex.IsMatch(J.Str(value) ?? "", @"^\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?Z?\z") ? J.Str(value) : "";
         static string Version(string value) => Regex.IsMatch(value ?? "", @"^(?:[RrVv]|build-)?\d{1,12}(?:\.\d{1,8}){0,4}\z") ? value : "";
         try { versions["patch"] = Version(J.S(JsonNode.Parse(File.ReadAllText(P(root, "resources/app/patch/manifest.json"), Encoding.UTF8)), "version")); } catch { }
-        try { versions["commander"] = Version(buildOf(File.ReadAllText(P(root, "resources/app/main.js"), Encoding.UTF8))); } catch { }
+        versions["commander"] = Version(InstalledBuild(root));
         versions["shell"] = Version(J.Str(J.At(extra, "versions", "shell")));
         var lu = lastUpdate(root);
         if (lu != null) versions["lastUpdate"] = new JsonObject { ["at"] = Stamp(lu["at"]), ["from"] = Version(J.Str(lu["from"])), ["to"] = Version(J.Str(lu["to"])) };

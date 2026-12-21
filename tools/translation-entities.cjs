@@ -31,20 +31,6 @@ function replace(source,anchor,value) {
     return source.replace(anchor,()=>value);
 }
 const helpers=addresses+'\n'+isolate+'\n';
-function web(source){
-    const anchor="const instruction=webInstruction(which,text,to,customPrompt==='reply'?'reply':'translate');";
-    source=replace(source,'    function request(text, to, laneName',helpers+'    function request(text, to, laneName');
-    source=replace(source,anchor,anchor+`
-        const safe=isolate(text,contextMessages,instruction);
-        if(customPrompt!=='reply' && safe.skip)return {promise:Promise.resolve(text),cancel(){}};`);
-    source=replace(source,'            tasks.set(taskKey, task);',`            Object.assign(task,{text:safe.text,contextMessages:safe.context,instruction:safe.instruction,restore:safe.restore,original:text});
-            tasks.set(taskKey, task);`);
-    return replace(source,'        recordDelivery(task,error);',`        if (!error && task.restore) {
-            try { out=task.restore(out); } catch(e) { error=e; }
-            task.text=task.original;
-        }
-        recordDelivery(task,error);`);
-}
 function signal(source){
     return helpers+replace(source,'try{return await translateTracked(input,fetcher,signal,trail);}',`try{
    if(typeof input?.text!=='string'||!input.text.trim()||input.text.length>16000||
@@ -91,4 +77,4 @@ function entityDifference(source,translation) {
     const missing=diff(left,1), added=diff(right,-1);
     return missing||added?'请核对数字、金额或地址\n原文有：'+(missing||'无')+'\n译文有：'+(added||'无'):'';
 }
-module.exports={addresses,isolate,web,signal,entityDifference};
+module.exports={addresses,isolate,signal,entityDifference};

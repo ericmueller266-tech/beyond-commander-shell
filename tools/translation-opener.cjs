@@ -15,18 +15,18 @@ function modelPreface(out,src){
     return (/\bhere(?:['’]s| is| are)\s+(?:(?:the|your|a)\s+)?(?:english\s+)?translations?\b/i.test(out)&&!/翻译|译文|translation/i.test(src))||
         (/\bas an ai\b/i.test(out)&&!/作为.{0,4}(?:AI|人工智能)|as an ai/i.test(src));
 }
-function guard(text,signal) {
+function guard(text) {
     const start='function looksLikeAnswer(';
-    const before=signal?'ANSWER_OPENERS.test(o)&&!SOURCE_OPENERS.test(src)':'ANSWER_OPENERS.test(out) && !SOURCE_OPENERS.test(src)';
+    const before='ANSWER_OPENERS.test(o)&&!SOURCE_OPENERS.test(src)';
     if(text.split(before).length!==2 || text.split(start).length!==2)throw Error('answer guard changed');
-    const result=signal?'o':'out';
-    return text.replace(signal?'export '+start:start,()=>translatedOpener.toString()+'\n'+modelPreface.toString()+'\n'+(signal?'export ':'')+start)
+    const result='o';
+    return text.replace('export '+start,()=>translatedOpener.toString()+'\n'+modelPreface.toString()+'\n'+('export ')+start)
         .replace(before,'modelPreface('+result+',src) || ('+before+' && !translatedOpener('+result+',src))');
 }
 function signalService(text) {
     const anchor='const e=new Error(\'AI 两次都没有按翻译回答';
     if (!text.includes(anchor)||!text.includes('translateOnce({...input,strict:true}')) throw Error('strict retry changed');
-    return guard(text,true).replace('translateOnce({...input,strict:true}', 'translateOnce({...input,context:[],strict:true}')
+    return guard(text).replace('translateOnce({...input,strict:true}', 'translateOnce({...input,context:[],strict:true}')
         .replace(/(catch\(e\)\{deadline\.throwIfAborted\(\);note\(trail,input\.provider\+'（严格重试）',netReason\(e,'网络到不了这个服务'\)\);)\}/,
           "$1const failure=new Error('翻译重试失败，请检查网络与通道设置后重试。');failure.trailed=true;throw failure;}");
 }

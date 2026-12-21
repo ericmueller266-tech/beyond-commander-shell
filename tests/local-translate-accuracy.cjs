@@ -1,4 +1,4 @@
-// 本机混元翻得更准（tools/local-translate-accuracy.cjs）：
+// 本机混元翻得更准：
 // 1. 口语说法、术语库作为参考译法，按官方“参考下面的翻译”模板交给模型
 // 2. 数字、金额、日期、网址丢了：把它们作为“原样保留”的参考再翻一次，取丢得少的那次
 const test = require('node:test'), assert = require('node:assert/strict'), path = require('node:path');

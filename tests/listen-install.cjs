@@ -1,5 +1,7 @@
 const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
 const test = require('node:test');
+const production=fs.readFileSync('payload/resources/app/patch/contentscript/wbx-translate.js','utf8');
+const fragment=production.slice(production.indexOf("// ---- 录音转写"), production.indexOf("function closeDock()"));
 test('录音面板安装进度、失败重试、重复点击、旧状态', async () => {
   let root, tick, installs = 0, status = {run:1,state:'error',error:'还没装语音运行库'};
   function make(tag, text, parent) {
@@ -21,7 +23,7 @@ test('录音面板安装进度、失败重试、重复点击、旧状态', async
       return {...status};
     }}
   };
-  vm.runInNewContext(fs.readFileSync(require.resolve('../tools/assets/listen-pane.js'),'utf8')+'\nrenderListenPane()',context);
+  vm.runInNewContext(fragment+'\nrenderListenPane()',context);
   await new Promise(setImmediate);
   const install=find('安装语音运行库');
   await tick();

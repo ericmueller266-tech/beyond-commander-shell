@@ -1,0 +1,6 @@
+/* 右键菜单单独一个透明小窗口：只显示菜单本身（样式和界面里的菜单同一套），四周留出阴影的位置 */
+html, body.menu-window { margin: 0; overflow: hidden; background: transparent !important; }
+body.menu-window { color: var(--ink); font: 13px/1.5 var(--font); }
+body.menu-window #root { display: inline-block; padding: 10px 14px 18px 10px; }
+body.menu-window .cm { position: static; box-sizing:border-box; max-height:calc(100vh - 28px); overflow-x:hidden; overflow-y:auto;
+    overscroll-behavior:contain; scrollbar-width:thin; animation: none; }

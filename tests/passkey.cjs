@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
-const script=fs.readFileSync('tools/assets/chat-credentials.js','utf8');
+const script=fs.readFileSync('frontend/inject/chat-credentials.js','utf8');
 const patterns=require('../payload/resources/app/patch/manifest.json').content_scripts.find(g=>g.js?.includes('contentscript/wbx-input-lock.js')).matches;
 test('response policy matches the same managed chat list as the MAIN script',()=>{
   const sites=fs.readFileSync('src/Core/Core.R2_Inject.cs','utf8').split('string[] ChatDocuments = [')[1].split('];')[0];
