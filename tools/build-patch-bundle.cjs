@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// 把补丁（resources/app/patch）组装成指挥舱直接注入用的两个脚本：
+// 网页补丁按执行环境拆分，避免把后台能力暴露给页面脚本。
 //   inject/bundle-isolated.js  —— 放进网页的隔离环境：注入运行时 + 原扩展后台 + 隔离环境的补丁脚本
 //   inject/bundle-main.js      —— 放进网页自己的环境（原扩展里 world: MAIN 的脚本，例如中文发送保护）
-// 打包时（CI）和测试里都用这个脚本生成，指挥舱运行时只读这两个文件。
+// Signal 桌面端另由 signal-desktop-bundle.cjs 生成普通和绿色模式脚本，宿主按模式选用。
 // 用法：node tools/build-patch-bundle.cjs <patch 文件夹>
 'use strict';
 const fs = require('fs');

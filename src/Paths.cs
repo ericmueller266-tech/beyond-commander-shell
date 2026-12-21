@@ -2,7 +2,7 @@ namespace BeyondShell;
 
 // 路径：照 main.js 的 ROOT / __dirname。
 // ROOT = 程序所在文件夹（config.json、chrome_profiles、Signal-web、LocalHY、backups 都在这里）。
-// APP_DIR = 界面和补丁所在的文件夹：优先用 Electron 版留下的 resources\app（放进同一个文件夹就能直接沿用），没有就用 app\。
+// 界面和补丁共用 APP_DIR。按 ui 子目录定位，优先 resources\app，其次 app，均缺失时仍指向 resources\app。
 internal static class Paths
 {
     public static readonly string ROOT;

@@ -14,7 +14,7 @@ string selfName = Path.GetFileNameWithoutExtension(Environment.ProcessPath ?? ""
 if (selfName.Equals("Signal", StringComparison.OrdinalIgnoreCase)) return FakeApps.Signal(args);
 if (selfName.Equals("node", StringComparison.OrdinalIgnoreCase)) return FakeApps.Node(args);
 
-// 开发时只跑一组：--only-cdp（网页桥 CDP）/ --only-app（面板接口）；CI 不用，CI 跑全部
+// 分组参数会提前返回。单跑一组无法覆盖默认流程和另行执行的网页桥对照测试。
 if (args is ["--only-account-admin"]) return AccountAdminTests.Run();
 if (args.Contains("--only-cdp")) { int f = CdpTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
 if (args.Contains("--only-app")) { int f = AppTests.Run(); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
@@ -211,7 +211,7 @@ try
     // 21d. 局域网共享与认证（RFC 7914 scrypt 兼容、子网校验、HTTPS 登录/Cookie/退出/管理路由隔离）
     fails += LanTests.Run();
 
-    // 22. 原来由 node.exe 跑的小程序改 C# 后，和原 JS 逐字节对照（需要安装包里的 Signal-web 目录）
+    // 22. 用安装包内的 Signal-web 对照原 JS 实现，迁移后的恢复副本按新目录单独核验。
     if (args.Length > 0 && File.Exists(args[0])) fails += DataTests.Run(Path.GetDirectoryName(Path.GetFullPath(args[0])));
     else Console.WriteLine("SKIP data compare (pass the path to SignalPanel.ps1 to run it)");
 }

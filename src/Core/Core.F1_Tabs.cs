@@ -620,7 +620,7 @@ internal static partial class Core
             }, 32);
         }
         if ((why == "input-mode" || why == "manual") && readFocus() != originalFocus) return skip("focus-changed");
-        // R55：激活后 0.06 / 0.18 / 0.4 / 0.8 秒各复查一次：焦点却停在指挥舱窗口框上，就放回浏览器
+        // 激活后焦点可能延迟落回宿主窗口框。只在原页面和输入意图未变时复查，避免抢走编辑焦点。
         if (replied && activationDue && W.IsWindow(originalFocus) && focusInsideBrowser(t, originalFocus))
         {
             nint target = originalFocus; long from = Now, epoch = selectionEpoch, keyAt = hostKeyAt; string nav = t.navActive;
@@ -645,7 +645,7 @@ internal static partial class Core
         return replied;
     }
 
-    // R35：做不成就隔一会儿再试（0.15 / 0.3 / 0.6 / 1 / 1.6 / 2.5 秒），直到做成、或者你已经切到别的窗口
+    // 仅对可重试的唤醒失败做有限次退避，切页、失去前台或用户已在宿主输入时停止。
     static readonly int[] INPUT_WAKE_RETRY = { 150, 300, 600, 1000, 1600, 2500 };
     static bool ensureInputWake(Tab t, string why, bool takeFocus = false, int tries = 0)
     {

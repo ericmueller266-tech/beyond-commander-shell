@@ -1,11 +1,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-// Signal 打开页（login.html）：这是 Signal 启动、同步时的过渡页，已登录的账号准备好就自动进聊天；只有没登录过的账号才在这里出二维码。
-// 以前不管哪种情况都写着「连接你的 Signal / 扫描二维码」，打开已有账号也像是让你重新扫码。改成：
-//   等待时：「正在打开 Signal」+ 正在启动并同步，完成后自动进入聊天；
-//   真的出二维码（或要确认设备名）时：才显示「连接你的 Signal」和扫码说明；
-//   等了 45 秒还没进去：提示点右下角托盘里带编号的 Signal 图标，打开官方窗口看看。
+// Signal 启动和同步共用过渡页。是否显示扫码说明取决于当前连接阶段，不能从账号的登录历史推断。
+// 已有账号在同步时也会经过这里，过早显示扫码提示容易让用户误以为需要重新关联。
+//   等待时保留启动和同步提示，准备好后进入聊天。
+//   进入 qr 或 linking 阶段才显示关联说明，并重置等待计时。
+//   等待超过 45 秒显示重试入口。页面可见且仍在 connecting 阶段时，尚未自动重连才尝试一次。
 function edit(file, pairs) {
   let s = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
   for (const [from, to] of pairs) {

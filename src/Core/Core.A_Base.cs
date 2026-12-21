@@ -5,8 +5,8 @@ using System.Text.Json.Nodes;
 
 namespace BeyondShell;
 
-// main.js 第 1~330 行：日志、配置、小工具。
-// 整个 main.js 搬成这一个 static partial class Core（分在 Core.*.cs 几个文件里），函数名、变量名都照原样，方便对照。
+// Core 各部分共用同一份配置，导航快照可能还在后台等待写入。
+// 同步保存前须取消 IdleConfigSaver 中待写的快照，防止旧值覆盖新设置。
 internal static partial class Core
 {
     public static bool IS_WIN = true;

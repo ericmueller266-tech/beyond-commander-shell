@@ -41,7 +41,7 @@ internal static partial class Core
         catch (Exception e) { log("release wait", e.Message); return false; }
     }
 
-    // ADS / 比特：等它自己说这个环境已经关了（最多 15 秒）
+    // 释放或收回 ADS 环境时给客户端留出关闭时间。轮询次数有限，接口异常时提前结束等待。
     static async Task adsWaitClosed(string userId)
     {
         for (int i = 0; i < 30; i++)
@@ -83,7 +83,7 @@ internal static partial class Core
         catch { }
         return list.Distinct().Take(20).ToList();
     }
-    // 等浏览器起来（最多 30 秒），再把缺的网页补开
+    // 等待浏览器恢复标签页后再补开缺项，避免重复打开。轮询间隔不包含接口请求耗时。
     static async Task reopenMissing(int port, List<string> want, string label)
     {
         if (port == 0 || want == null || want.Count == 0) return;

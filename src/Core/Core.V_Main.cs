@@ -380,7 +380,7 @@ internal static partial class Core
                 push();
                 if (!string.IsNullOrEmpty(alert)) toast($"「{t.name}」{alert}", status == "ready" ? "ok" : "warn");
             },
-            // R64：没在看的窗口，冻结 / 深度静默的先不查（查一次会把补丁后台叫醒）；确认正常过的、在后台的 5 分钟查一次
+            // 冻结或深度静默的后台窗口先跳过，避免检查唤醒页面。复查间隔由 PatchMonitor 按可见性和检查结果决定。
             shown: t => !away() && activeTab() == t,
             sleeping: t => t.frozen || (bgSaver != null && bgSaver.levelOf(t.windowPid) == "deep"));
         // R64：启动恢复那一阵先不查补丁、不同步客户跟进（每个都要连进浏览器），等窗口都开好了再查

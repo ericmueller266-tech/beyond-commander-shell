@@ -5,7 +5,7 @@ namespace BeyondShell;
 
 // 录电脑正在放出来的声音（Windows 的“环回录音”：录默认扬声器 / 耳机的输出，不录麦克风，也不碰任何网页）。
 // 边录边压成 16 kHz 单声道（语音识别用这个就够了），10 分钟约 19 MB；只放在内存里，不写硬盘。
-// 没有声音在放的时候 Windows 不送数据：静音的那几段自然就被跳过了，录到的只有有声音的部分。
+// 没有音频包时不会补帧。收到静音标记的包仍按帧数送入零值样本，避免读取无效缓冲区。
 internal sealed class LoopbackRecorder : IDisposable
 {
     public const int OutRate = 16000;

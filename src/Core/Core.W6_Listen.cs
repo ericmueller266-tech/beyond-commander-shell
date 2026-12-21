@@ -232,7 +232,7 @@ internal static partial class Core
         }
     }
 
-    // 本机语音服务跟着信号的账号面板运行：面板没开就把它拉起来（最多等 25 秒）
+    // 本机语音服务依赖 Signal 账号面板。启动探测按次数限制，各录音请求可以独立取消等待。
     static async Task listenEnsurePanel(CancellationToken ct = default)
     {
         if (await EnsurePanelReady(50,ct)) return;

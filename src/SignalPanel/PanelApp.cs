@@ -32,7 +32,7 @@ internal sealed partial class PanelApp
 
     static string S(JsonNode n) => PanelStore.Str(n);
 
-    // PowerShell 的 [bool]：null、false、0、"" 为假，其余（包括字符串 "false"）为真
+    // 下方 PsBool 兼容 PowerShell 的真假值约定，null、false、0、空字符串为假，非空字符串 "false" 为真。
     string PublicError(Exception e)
     {
         Store.Log(e.ToString());
@@ -66,7 +66,7 @@ internal sealed partial class PanelApp
         return S(account["webPort"]);
     }
 
-    // ---------------- 转写组件检测（后台跑 check-transcription.mjs，最多 60 秒） ----------------
+    // 转写检测随网页桥选择实现，原生路径查询 BridgeSpeech，Node 路径运行 check-transcription.mjs。
 
     (Process process, Task<string> stdout, Task<string> stderr, DateTime started)? transcription;
     readonly object transcriptionGate = new();

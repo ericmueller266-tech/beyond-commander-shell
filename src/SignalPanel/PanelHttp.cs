@@ -7,8 +7,8 @@ using System.Text.Json.Nodes;
 
 namespace BeyondShell.SignalPanel;
 
-// Signal 账号面板的本机网页服务：SignalPanel.ps1 的主循环（第 2600~2847 行）里“谁能访问、怎么回”的部分，
-// 以及 Send-Json / Send-Html / Test-PanelToken / Read-Body。具体每个接口做什么，后面几步再搬。
+// Signal 账号面板的本机 HTTP 服务统一处理访问限制、请求调度和响应头。
+// 接口由 PanelApp.Register 等入口注册。特殊路由有独立的访问检查，仍须通过公共 Host 检查。
 //
 // 比较规则照 PowerShell：-eq / -ne / -in 不分大小写，-ceq / -ccontains 区分大小写，.StartsWith 区分大小写。
 //
@@ -155,7 +155,7 @@ internal static class PanelSecurity
         return null;
     }
 
-    // /api/bt-web-audio：只给指挥舱扩展，POST 带 X-Beyond-Audio: 1；预检单独回
+    // 网页语音要求本机请求携带受信扩展的 Origin 和 X-Beyond-Audio 标记。宿主录音也沿用该约定，预检单独处理。
     public static PanelReply GateWebAudio(IPanelRequest req, PanelReply res, string host)
     {
         string origin = req.Header("Origin");
@@ -209,9 +209,9 @@ internal static class PanelSecurity
 
 // 真正开端口的服务。
 // PowerShell 版是单线程，一个慢请求（比如某个账号的网页端 1 秒没回应）会让整个面板跟着卡住。这里：
-// - 读请求（GET / HEAD / OPTIONS）并行处理，互不等待；
-// - 改东西的请求（POST / PATCH / DELETE 等）一个接一个，互相不会交叉改账号文件；改的时候读请求照常进行
-//   （账号文件都是整体原子替换，读到的要么是旧的要么是新的）；
+// - 普通读请求可以并行。存储迁移须等已进入的读请求退出，迁移期间拒绝新读请求。
+// - 普通写请求串行执行，非迁移写入允许并发读取，
+//   依靠账号文件的原子替换保证读取的是完整快照。
 // - 自带门禁的接口（翻译库、网页录音等）各管各的状态，不占用上面的写锁。
 internal sealed class PanelServer : IDisposable
 {

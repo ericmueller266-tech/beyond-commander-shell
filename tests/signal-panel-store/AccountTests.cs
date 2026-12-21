@@ -6,7 +6,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using BeyondShell.SignalPanel;
 
-// 面板第 3 步（下半）的测试：src/SignalPanel/PanelAccounts.cs。用 FakeApps 当真进程跑。
+// PanelAccounts.cs 的启停和排队测试使用 FakeApps 启动独立进程，以覆盖取消和进程退出的时序。
 static class AccountTests
 {
     static readonly HashSet<int> Reserved = new();
