@@ -56,4 +56,39 @@ function signal(source){
    return safe.restore(result);
  }`);
 }
-module.exports={addresses,isolate,web,signal};
+function entityDifference(source,translation) {
+    if(!source || source===translation)return '';
+    function collect(value){
+        const items=[];
+        const plain=addresses(value,v=>{items.push([v,v]);return ' ';});
+        const money={USD:'$',CNY:'¥',RMB:'¥',EUR:'€',GBP:'£'};
+        // Keep leading zeros in identifiers. Strip grouping only in complete
+        // triples, and keep the last decimal separator in mixed formats.
+        const number=/([+-]?)\s*(?:(USD|CNY|RMB|EUR|GBP|[$¥€£])\s*)?([+-]?\d{1,3}(?:[,.'’ \u00a0\u202f]\d{3})+(?!\d)(?:[.,]\d+)?|[+-]?\d+(?:[.,]\d+)?)(?:\s*(USD|CNY|RMB|EUR|GBP|[$¥€£]))?/gi;
+        let rest=plain.normalize('NFKC').replace(/\b(?=[A-Z0-9-]*[A-Z])(?=[A-Z0-9-]*\d)[A-Z0-9]+(?:-[A-Z0-9]+)*\b/gi,id=>{
+            if(/^(?:(?:USD|CNY|RMB|GBP|EUR)\d+|\d+(?:USD|CNY|RMB|GBP|EUR))$/i.test(id))return id;
+            items.push([id,id]);return ' ';
+        });
+        for(const m of rest.matchAll(number)){
+            const unit=(m[2]||m[4]||'').toUpperCase();
+            const amount=m[3].replace(/['’ \u00a0\u202f]/g,'').replace(/[.,](?=\d{3}(?:[.,]|$))/g,'').replace(',','.').replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
+            items.push([(money[unit]||unit)+m[1]+amount,m[0].trim()]);
+        }
+        return items;
+    }
+    const left=collect(source),right=collect(translation);
+    const counts=new Map();
+    for(const [k] of left)counts.set(k,(counts.get(k)||0)+1);
+    for(const [k] of right)counts.set(k,(counts.get(k)||0)-1);
+    function diff(list,sign){
+        const result=[];
+        for(const [k,v] of list)if(counts.get(k)*sign>0){
+            counts.set(k,counts.get(k)-sign);
+            result.push(v.length>90?v.slice(0,42)+'…'+v.slice(-42):v);
+        }
+        return result.slice(0,6).join('、')+(result.length>6?' 等':'');
+    }
+    const missing=diff(left,1), added=diff(right,-1);
+    return missing||added?'请核对数字、金额或地址\n原文有：'+(missing||'无')+'\n译文有：'+(added||'无'):'';
+}
+module.exports={addresses,isolate,web,signal,entityDifference};

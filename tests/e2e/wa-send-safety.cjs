@@ -48,6 +48,21 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       catch {console.error('FAIL',label,actual);failures.push({label,actual,expected});}
     }
     await require('./edited-draft.cjs')(page,{url:origin+'/'});
+    await start('en','Price $1500');
+    await box.fill('报价 $150');
+    await box.press('Enter');
+    await page.locator('#ct-toast').filter({hasText:'$1500'}).waitFor();
+    await page.waitForTimeout(550);
+    await expectSent('direct mode stops for changed amount');
+    const reviews=[];
+    for(const accept of [false,true]){
+      page.once('dialog',async d=>{reviews.push(d.message());if(accept)await d.accept();else await d.dismiss();});
+      await send.click();
+      if(accept)await page.waitForFunction(()=>sent.length);
+      await expectSent('amount review '+accept,accept?['Price $1500']:[]);
+    }
+    assert.equal(reviews.length,2);
+    assert.match(reviews[0],/\$150\n.*\$1500/);
     await start('en',english,'off');
     await send.press('Space');
     await send.press('Enter');

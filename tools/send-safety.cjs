@@ -233,6 +233,7 @@ exports.lock = source => {
         "if (e.type.startsWith('key') && sendLike(target)) return true;\n        if (e.type==='beforeinput' && /^insert(Paragraph|LineBreak)$/.test(e.inputType) || e.type.startsWith('key') && e.key!==' ') return");
     return source;
 };
+const {addresses,entityDifference}=require('./translation-entities.cjs');
 // These functions are installed in the private world. No DOM flag, custom
 // event or language setting can create a send ticket.
 function installSendGate() {
@@ -313,6 +314,8 @@ function installSendGate() {
                 // cancelling a custom event cannot replace this user action.
                 if (!window.confirm('仅发送这一条中文原文？\n收件人：'+manualRecipient(el,identity)+'\n\n'+state.text)) return;
             }
+            const diff=entityDifference((manual ? translated : state)?.original,state.text);
+            if(diff && !window.confirm(diff+'\n确认按当前内容发送？'))return;
             const final={};
             if (sequence!==seq || !usable(state) || !await verify(el,state.text,cfg.lang,manual?'confirmed':'send',final) ||
                 sequence!==seq || !usable(state) || (button ? button!==buttonFor(el) || button.disabled : !enterOnly(el)) ||
@@ -528,11 +531,11 @@ exports.translator = source => {
             if (outgoing !== job || !valid(s) || composing || document.hidden) return;
             if (decision !== 'ok' && decision !== 'review' || !hanOk(result) && leaksChinese(result)) {`);
     swap('observed = value(el); editRev++; translated = snapshot(el);',
-         'observed = value(el); editRev++; translated = {...snapshot(el),verified:true};');
+         'observed = value(el); editRev++; translated = {...snapshot(el),verified:true,original:originalText}; const difference=entityDifference(originalText,result);');
     // A language setting is not evidence that a provider translated the text.
     // A Chinese echo, or one followed by a kana suffix, must never auto-send.
     swap("else if (cfg.lang==='zh-CN') notify('中文已通过翻译通道，请核对后再次发送');",
-         "else if (decision==='review' || cfg.lang==='zh-CN' || leaksChinese(result)) notify('请核对输入框中的译文，确认无误后再发送');");
+         "else if (difference) notify(difference); else if (decision==='review' || cfg.lang==='zh-CN' || leaksChinese(result)) notify('请核对输入框中的译文，确认无误后再发送');");
     swap("const hanTarget = () => cfg.lang === 'zh-CN' ||", "const hanTarget = () =>");
     swap("const value = el => clean(el ? ('value' in el ? el.value : el.innerText || el.textContent) : '');",
          "const value = el => clean(readSendEditor(el,'visible') ?? el?.value ?? el?.innerText ?? '');");
@@ -553,7 +556,7 @@ exports.translator = source => {
         return manualDraft && manualDraft.button===button && strictGuardReady() &&
             valid(manualDraft.snapshot) && buttonFor(manualDraft.snapshot.el)===button;
     }`);
-    source=section(source,'    function act(el, b) {','    // ===== UI 5.12',manualRecipient+'\n'+installSendGate+'\n    const gate=installSendGate(), act=gate.act;');
+    source=section(source,'    function act(el, b) {','    // ===== UI 5.12',manualRecipient+'\n'+entityDifference+'\n'+installSendGate+'\n    const gate=installSendGate(), act=gate.act;');
     source=section(source,'    // 回车直发（只用于','    // After a send','');
     source=section(source,'    // BT_SEND_TRANSLATE_FIX_V2','function waContactControl(target)', '');
     source=section(source,'        // 输入法组词时不阻断','        // Unknown buttons and non-text media',`
@@ -692,6 +695,8 @@ function signalInputGate() {
             return false;
         }
         if(chineseProblem(input.value)){draftStatus.textContent='含中文，请点击发送并单独确认';return false;}
+        const diff=entityDifference(confirmed?.original,input.value);
+        if(diff && (!window.confirm(diff+'\n确认按当前内容发送？') || !verified() || blocked()))return false;
         permit={result:confirmed,safe:signalScope(state,input),until:Date.now()+300};
         return true;
     }
@@ -779,7 +784,10 @@ exports.signalTools=source=>{
             draftStatus.textContent='输入框或引用已变化，未发送';return;
         }
         undo=`);
-    swap('confirmed={id:s.id,text:out,epoch};','confirmed={id:s.id,text:out,epoch,safe,rev};');
+    swap('function cacheDescriptor(',addresses+'\n'+entityDifference+'\nfunction cacheDescriptor(');
+    swap('confirmed={id:s.id,text:out,epoch};','confirmed={id:s.id,text:out,epoch,safe,rev,original:s.text};');
+    swap("if(cfg.reverse!=='off'){const translated=snap();", "const difference=entityDifference(s.text,out);if(difference){draftStatus.textContent=difference;toast(difference,true);} if(cfg.reverse!=='off'){const translated=snap();");
+    swap("draftStatus.textContent='中文回翻：'+back","draftStatus.textContent=(difference?difference+'\\n':'')+'中文回翻：'+back");
     swap("cfg.draft!=='off' && !!confirmed && isSameDraft(confirmed,snap())","cfg.draft!=='off' && sending.verified()");
     source=section(source,' function beforeSend(){if(productivity.isOpen())',' let replyGeneration=0;',
         protectCaption+'\n'+editingGesture+'\n'+signalValueMatches+'\n'+signalEdits+'\n'+signalInputGate+'\n const sending=signalInputGate();');
@@ -816,12 +824,13 @@ function protectCaption(caption, buttons) {
             const out=await translateText({id:state.activeId,message:'caption',text:caption.value,to:cfg.lang,lane:'draft',force:true,context:[]});
             if (current!==version||configRev!==rev||!safe()||document.hidden)return;
             if (!out?.trim()||chineseProblem(out))return hint('说明文字仍含中文或为空，未发送');
+            const original=caption.value;
             caption.value=out;
             if (caption.value!==out || !signalValueMatches(caption))return hint('说明文字写入异常，未发送');
             await Promise.resolve();
             if (version===current && configRev===rev && safe(out) && signalValueMatches(caption)) {
-                result={rev,safe:signalScope(state,caption)};
-                toast('说明已翻译，请核对后点击发送');
+                result={rev,original,safe:signalScope(state,caption)};
+                toast(entityDifference(original,out)||'说明已翻译，请核对后点击发送');
             }
         } catch {hint('说明翻译失败，未发送');}
     },true);
@@ -838,6 +847,8 @@ function protectCaption(caption, buttons) {
         if(!signalValueMatches(caption) || caption.value && (!result?.safe() || result.rev!==configRev || chineseProblem(caption.value))){
             hint('请先在说明框翻译，核对后点击发送');return false;
         }
+        const diff=entityDifference(result?.original,caption.value);
+        if(diff && (!window.confirm(diff+'\n确认按当前说明发送？') || !result?.safe() || !signalValueMatches(caption)))return false;
         invalidate();
         return true;
     };
