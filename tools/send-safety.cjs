@@ -323,6 +323,13 @@ function installSendGate() {
                 !manual && (translated!==state || leakBlocked(state.text)) || final.check && !final.check()) {
                 return cancel('输入框、编辑器草稿、会话或保护状态不一致，未发送');
             }
+            if (button) {
+                const rect=button.getBoundingClientRect();
+                const left=Math.max(0,rect.left),right=Math.min(innerWidth,rect.right);
+                const top=Math.max(0,rect.top),bottom=Math.min(innerHeight,rect.bottom);
+                const hit=right>left && bottom>top && document.elementFromPoint((left+right)/2,(top+bottom)/2);
+                if (!hit || !button.contains(hit))return notify('发送按钮被遮挡，请先关闭浮层或滚动到按钮后再发送');
+            }
             const options={bubbles:true,cancelable:true,composed:true};
             const event=button ? new MouseEvent('click',options) :
                 new KeyboardEvent('keydown',{...options,key:'Enter',code:'Enter',keyCode:13,which:13});
