@@ -212,6 +212,7 @@ internal static class BridgeMediaFormat
         };
         foreach (string a in args) psi.ArgumentList.Add(a);
         using var proc = Process.Start(psi) ?? throw new BridgeMediaFormatException("media-conversion", "媒体转换失败：无法启动转换进程");
+        BackgroundJob.Manage(proc);
         try
         {
             proc.StandardInput.Close();

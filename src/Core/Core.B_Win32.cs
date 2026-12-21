@@ -1,6 +1,66 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
 namespace BeyondShell;
 
-// main.js 第 330~496 行：win32 对象（嵌窗口的那几步）
+// The handle lives with the launching process. Never assign the shell,
+// Guard, Signal Desktop or browser processes: their windows must survive it.
+internal sealed class BackgroundJob : IDisposable
+{
+    [StructLayout(LayoutKind.Sequential)]
+    struct Limits
+    {
+        public long ProcessTime, JobTime;
+        public uint Flags;
+        public nuint MinWorkingSet, MaxWorkingSet;
+        public uint ActiveProcesses;
+        public nuint Affinity;
+        public uint Priority, Scheduling;
+        public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes;
+        public nuint ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
+    }
+
+    [DllImport("kernel32.dll", EntryPoint="CreateJobObjectW", ExactSpelling=true)]
+    static extern SafeFileHandle CreateJobObject(nint attributes, nint name);
+    [DllImport("kernel32.dll")]
+    static extern bool SetInformationJobObject(SafeFileHandle job, int infoClass, ref Limits limits, uint size);
+    [DllImport("kernel32.dll")]
+    static extern bool AssignProcessToJobObject(SafeFileHandle job, SafeProcessHandle child);
+
+    readonly SafeFileHandle handle;
+    static readonly Lazy<BackgroundJob> owner = new(() => new BackgroundJob());
+    internal BackgroundJob()
+    {
+        const uint KillOnJobClose = 0x2000;
+        const int ExtendedLimitInformation = 9;
+        var limits = new Limits { Flags = KillOnJobClose };
+        handle = CreateJobObject(0, 0);
+        if (!handle.IsInvalid && !SetInformationJobObject(handle, ExtendedLimitInformation, ref limits, (uint)Marshal.SizeOf<Limits>()))
+            handle.Dispose();
+    }
+
+    internal bool Attach(Process child)
+    {
+        try
+        {
+            return child != null && child.StartInfo.CreateNoWindow && !child.StartInfo.UseShellExecute &&
+                !handle.IsClosed && !handle.IsInvalid && AssignProcessToJobObject(handle, child.SafeHandle);
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
+    }
+
+    internal static void Manage(Process child)
+    {
+        // Existing job restrictions can deny nesting. Keep the normal
+        // per-process cancellation and shutdown paths in that case.
+        if (OperatingSystem.IsWindows()) owner.Value.Attach(child);
+    }
+
+    public void Dispose() => handle.Dispose();
+}
+
+#if !BACKGROUND_JOB_ONLY
 internal static partial class Core
 {
     const long WS_CHILD = W.WS_CHILD, WS_POPUP = W.WS_POPUP, WS_CAPTION = W.WS_CAPTION, WS_THICKFRAME = W.WS_THICKFRAME,
@@ -208,3 +268,4 @@ internal static partial class Core
         }
     }
 }
+#endif

@@ -7,11 +7,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
+    <DefineConstants>$(DefineConstants);BACKGROUND_JOB_ONLY</DefineConstants>
     <RootNamespace>BeyondShell</RootNamespace>
     <UseWindowsForms>true</UseWindowsForms>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/Core/Core.B_Win32.cs" />
     <Compile Include="../../src/SignalPanel/PanelStore.cs" />
     <Compile Include="../../src/SignalPanel/PanelHttp.cs" />
     <Compile Include="../../src/SignalPanel/PanelProcess.cs" />

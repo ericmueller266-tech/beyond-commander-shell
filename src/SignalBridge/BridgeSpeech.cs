@@ -153,6 +153,7 @@ internal sealed partial class BridgeSpeech : IDisposable
         foreach (var key in new[] { "TMP", "TEMP", "TMPDIR" }) info.Environment[key] = cwd;
         timeout.Token.ThrowIfCancellationRequested();
         using var process = Process.Start(info);
+        BackgroundJob.Manage(process);
         try
         {
             process.StandardInput.Close();

@@ -411,6 +411,7 @@ internal sealed class AccountRunner
             psi.Environment.Remove("BEYOND_PANEL_SERVICES");
             if (services) SignalBridge.PanelServices.Configure(psi);
             proc = Process.Start(psi);
+            if (nativeBridge) BackgroundJob.Manage(proc);
             Task pump = null;
             if (services)
             {

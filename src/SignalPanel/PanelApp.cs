@@ -176,6 +176,7 @@ internal sealed partial class PanelApp
                 psi.Environment["SIGNAL_BUNDLED_TRANSCRIPTION"] = Path.Combine(Places.Here, @"bundled\transcription");
                 psi.Environment["SIGNAL_TRANSCRIPTION_CHECK_ROOT"] = Path.Combine(Store.Root, "transcription-data");
                 proc = Process.Start(psi);
+                BackgroundJob.Manage(proc);
                 transcription = (proc, proc.StandardOutput.ReadToEndAsync(), proc.StandardError.ReadToEndAsync(), DateTime.UtcNow);
                 return new JsonObject { ["ready"] = false, ["running"] = true };
             }
