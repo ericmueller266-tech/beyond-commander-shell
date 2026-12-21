@@ -13,7 +13,7 @@ const failures = [];
 const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) failures.push(what); };
 const PAGE = `<!doctype html><meta charset="utf-8"><title>WhatsApp</title>
 <div id="app"><div id="side"><div id="pane-side"><div role="row">Alice</div></div></div>
-<div id="main"><header><span title="Alice">Alice</span></header><div role="application" class="msgs"></div>
+<div id="main"><header><span title="Alice">Alice</span></header><div role="application" class="msgs" data-id="false_123456789@c.us_ABC"></div>
 <footer><div contenteditable="true" role="textbox" aria-label="Type a message" id="box" style="min-height:24px;border:1px solid #ccc"></div>
 <button type="button" aria-label="Send" id="send">send</button></footer></div></div>
 <script>window.sent=[];const box=document.getElementById('box');

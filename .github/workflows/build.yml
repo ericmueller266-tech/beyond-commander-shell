@@ -246,6 +246,8 @@ jobs:
           node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject
           node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject --chinese
           node tests/e2e/japanese-send.cjs payload/resources/app/patch/inject
+          node tests/e2e/wa-send-safety.cjs payload/resources/app/patch/inject
+          node tests/e2e/sites-send-safety.cjs payload/resources/app/patch/inject
           node tests/e2e/group-translate.cjs payload/resources/app/patch/inject
 
   # 精简版 FFmpeg（Signal 网页桥转 GIF / MP4、裁剪片段）：在 Linux 上交叉编译成 Windows 程序，编过的按配置缓存起来
@@ -391,6 +393,8 @@ jobs:
           Copy-Item payload/resources/app/ui launch-smoke/resources/app/ui -Recurse
           & ./launch-smoke/LaunchSmoke.exe --resize-surface
           if ($LASTEXITCODE) { throw 'Resize surface regression' }
+          & ./launch-smoke/LaunchSmoke.exe --send-guard
+          if ($LASTEXITCODE) { throw 'Send guard regression' }
           & ./launch-smoke/LaunchSmoke.exe --files
           if ($LASTEXITCODE) { throw 'Storage regression' }
           & ./launch-smoke/LaunchSmoke.exe

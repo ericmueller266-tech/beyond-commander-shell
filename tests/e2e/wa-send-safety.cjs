@@ -1,0 +1,313 @@
+// Real injected scripts and keyboard, local page and translation provider only.
+const {chromium} = require('playwright');
+const assert = require('node:assert/strict');
+const {attach,store,hooks} = require('./inject-host.cjs');
+const origin = 'https://web.whatsapp.com';
+const source = '一个帅气的男孩和一个有魅力的女孩';
+const english = 'A handsome boy and a charming girl.';
+const fixture = `<!doctype html><meta charset="utf-8"><title>WhatsApp</title>
+<div id="app"><div id="side"><div id="pane-side"></div></div>
+<div id="main"><header><span title="Alice">Alice</span></header>
+<div data-id="false_123456789@c.us_ABC"></div>
+<footer><div data-testid="reply-context">My son and his gf.</div>
+<div contenteditable="true" role="textbox" id="box" style="min-height:32px"></div>
+<button type="button" aria-label="Send" id="send">Send</button></footer></div></div>
+<script>
+window.sent=[];
+const field=document.getElementById('box'), button=document.getElementById('send');
+const record=()=>sent.push(window.model ?? field.textContent.trim());
+button.onclick=record;
+button.onkeydown=e=>{if(e.key==='Enter'||e.key===' ')record()};
+field.onbeforeinput=e=>{if(e.inputType==='insertParagraph')record()};
+field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
+</script>`;
+
+(async()=>{
+  const browser=await chromium.launch();
+  try {
+    const page=await browser.newPage();
+    page.setDefaultTimeout(6000);
+    const errors=[], failures=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.route('**/*',r=>r.request().isNavigationRequest()
+      ?r.fulfill({contentType:'text/html',body:fixture}):r.abort());
+    await attach(await page.context().newCDPSession(page),[]);
+    const box=page.locator('#box'), send=page.locator('#send');
+    async function start(lang,output,draft='edge',sendMode='direct'){
+      store['gm:translate:chat-tr-all-v3:'+origin]={draft,lang,sendMode,livePreview:false,
+        reverse:'off',bubble:'off',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+      hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
+        body:Buffer.from(JSON.stringify([{translations:[{text:output,to:lang}]}])).toString('base64')});
+      await page.goto(origin+'/');
+      await page.locator('#bt-rail').waitFor({state:'attached'});
+      await box.fill(source);
+    }
+    async function expectSent(label,expected=[]){
+      const actual=await page.evaluate(()=>sent.splice(0));
+      try {assert.deepEqual(actual,expected);console.log('PASS',label);}
+      catch {console.error('FAIL',label,actual);failures.push({label,actual,expected});}
+    }
+    await start('en',english,'off');
+    await send.press('Space');
+    await send.press('Enter');
+    await expectSent('keyboard activation of the send button');
+    await box.evaluate(n=>n.dispatchEvent(new InputEvent('beforeinput',{
+      bubbles:true,cancelable:true,inputType:'insertParagraph'
+    })));
+    await expectSent('paragraph input without keydown');
+    for (const quote of [false,true]){
+      await page.evaluate(show=>{
+        const footer=document.querySelector('footer');
+        footer.querySelector('[data-testid="reply-context"]')?.remove();
+        if(show)footer.insertAdjacentHTML('afterbegin','<div data-testid="reply-context">My son and his gf.</div>');
+      },quote);
+      for (const label of ['Send','Send reply','Send reply with icon']){
+        await send.evaluate((n,label)=>{
+          n.ariaLabel=n.textContent=label.replace(' with icon','');
+          if(label.endsWith('with icon'))n.innerHTML='<span data-icon="wds-ic-send-filled">➤</span>';
+        },label);
+        await send.click();
+        await expectSent('quote='+quote+', '+label);
+      }
+    }
+    await send.evaluate(n=>{n.ariaLabel=n.textContent='Send';});
+    await box.evaluate(n=>{n.innerHTML='Hello<span hidden>中文</span>';});
+    await send.click();
+    await expectSent('invisible original left in the composer');
+
+    await start('en',english);
+    await box.evaluate(n=>{
+      window.model=n.textContent;
+      n.__lexicalEditor={getEditorState:()=>({toJSON:()=>({
+        root:{children:[{children:[{type:'text',text:window.model}]}]}
+      })})};
+    });
+    await box.press('Enter');
+    await page.waitForFunction(s=>document.querySelector('#box').innerText===s,english);
+    await page.waitForTimeout(850);
+    await expectSent('visible translation with stale Chinese editor state');
+    await page.evaluate(s=>{window.model=s;},english);
+    await send.click();
+    await expectSent('stale verification cannot be revived');
+    await box.press('Enter');
+    await page.waitForFunction(()=>sent.length===1);
+    await expectSent('fresh translation after editor state catches up',[english]);
+    await box.evaluate(n=>{n.__lexicalEditor.getEditorState=()=>{throw Error('not ready')};});
+    await send.click();
+    await expectSent('unreadable editor state');
+
+    await start('en',english);
+    await box.press('Enter');
+    await page.waitForFunction(()=>sent.length);
+    await expectSent('direct English reply',[english]);
+    await send.click();
+    await expectSent('second click cannot reuse translation');
+
+    await start('en',english);
+    await box.fill('Raw English');
+    await box.press('Enter');
+    await page.waitForFunction(()=>sent.length);
+    await expectSent('Latin-only Enter goes through translation',[english]);
+
+    await start('en',english,'edge','quick');
+    await box.press('Enter');
+    await page.waitForFunction(s=>document.querySelector('#box').innerText===s,english);
+    await page.waitForTimeout(720);
+    await box.press('Enter');
+    await box.press('Enter');
+    await page.waitForTimeout(500);
+    await expectSent('double Enter after verified translation');
+    assert.equal(await box.innerText(),english);
+
+    await start('en',english);
+    await page.evaluate(()=>{
+      document.body.insertAdjacentHTML('beforeend','<div role="dialog"><input type="text" aria-label="Add caption" id="caption"><button id="photo" aria-label="Send photo">Send photo</button></div>');
+      document.querySelector('#photo').onclick=()=>sent.push(document.querySelector('#caption').value);
+    });
+    const caption=page.locator('#caption');
+    await caption.fill('图片说明');
+    await caption.press('Enter');
+    await page.locator('#ct-toast').filter({hasText:'确认 WhatsApp 联系人'}).waitFor();
+    await expectSent('detached caption with unverifiable recipient');
+    await caption.evaluate(n=>{n.closest('[role=dialog]').dataset.chatId='123456789@c.us';});
+    await page.waitForTimeout(300);
+    await caption.press('Enter');
+    await page.waitForFunction(()=>sent.length).catch(async err=>{
+      console.error(await caption.inputValue(),await page.locator('#ct-toast,#bt-main-guard-alert,#bt-site-changed').allTextContents(),errors);
+      throw err;
+    });
+    await expectSent('attachment has its own verified caption',[english]);
+    assert.equal(await box.innerText(),source);
+
+    await start('en',english);
+    await send.evaluate(b=>{b.ariaLabel=b.textContent='New action';});
+    await send.click();
+    await box.press('Enter');
+    await page.locator('#bt-site-changed').waitFor();
+    await expectSent('unknown send control');
+    await page.evaluate(()=>{
+      document.querySelector('footer').insertAdjacentHTML('beforeend','<div tabindex="0" data-testid="new-send-reply" id="new-send">➤</div>');
+      const button=document.querySelector('#new-send');
+      for(const type of ['pointerdown','click','keyup'])button.addEventListener(type,()=>sent.push('unknown'));
+    });
+    await page.locator('#new-send').click();
+    await page.locator('#new-send').press('Enter');
+    await expectSent('redesigned send icon without a button role');
+    await page.evaluate(()=>{
+      document.querySelector('#box').replaceWith(document.createElement('div'));
+      const b=document.querySelector('#send');
+      b.ariaLabel=b.textContent='Send';
+    });
+    await send.click();
+    await expectSent('send after composer disappears');
+
+    for(const scenario of ['held','repeat','double','ime']){
+      await start('en',english);
+      await page.evaluate(()=>{window.sendOnRelease=true;});
+      if(scenario==='ime'){
+        await box.evaluate(n=>{
+          n.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));
+          n.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,isComposing:true,bubbles:true}));
+          n.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true}));
+          for(const inputType of ['insertParagraph','insertLineBreak'])
+            n.dispatchEvent(new InputEvent('beforeinput',{inputType,bubbles:true,cancelable:true}));
+        });
+        await box.press('Enter');
+      }else{
+        await page.keyboard.down('Enter');
+        if(scenario==='repeat')await page.keyboard.down('Enter');
+        if(scenario==='held')await page.waitForTimeout(680);
+        await page.keyboard.up('Enter');
+        if(scenario==='double')await page.keyboard.press('Enter');
+      }
+      await page.waitForTimeout(950);
+      await expectSent('no key release leak '+scenario);
+      assert.ok((await box.innerText()).trim(),scenario+' retains the draft');
+      if(scenario==='ime')assert.equal(await box.innerText(),english,'IME suffix Enter translates without auto-send');
+    }
+
+    for (const scenario of ['disconnect','quote','quote restored','space','stale model','different recipient']){
+      await start('en',english);
+      let calls=0;
+      hooks.verifyDraft=async()=>{
+        if(++calls===2){
+          if(scenario==='disconnect')throw Error('disconnected');
+          await page.evaluate(scenario=>{
+            const n=document.querySelector('#box');
+            if(scenario==='quote')document.querySelector('[data-testid=reply-context]').dataset.replyTo='changed';
+            if(scenario==='quote restored'){
+              const reply=document.querySelector('[data-testid=reply-context]');
+              reply.dataset.replyTo='another';
+              delete reply.dataset.replyTo;
+            }
+            if(scenario==='space')n.textContent+='\u200b';
+            if(scenario==='different recipient')document.querySelector('[data-id]').dataset.id='false_987654321@c.us_NEW';
+            if(scenario==='stale model'){
+              window.model='中文';
+              n.__lexicalEditor={getEditorState:()=>({toJSON:()=>({root:{children:[{text:model}]}})})};
+            }
+          },scenario);
+        }
+        return 'ok';
+      };
+      await box.press('Enter');
+      await page.waitForTimeout(1350);
+      assert.equal(calls,2,scenario);
+      await expectSent('change during final host verification '+scenario);
+      if(scenario==='disconnect')assert.match(await page.locator('#ct-toast').innerText(),/指挥舱/);
+      delete hooks.verifyDraft;
+    }
+    hooks.checkDraft=async()=>{throw Error('unavailable');};
+    await start('en',english);
+    await box.press('Enter');
+    await page.locator('#ct-toast').filter({hasText:'指挥舱'}).waitFor();
+    assert.equal(await box.innerText(),source);
+    await expectSent('host unavailable before write');
+    delete hooks.checkDraft;
+
+    await start('en','Hello 中文');
+    await box.press('Enter');
+    await page.locator('#ct-toast').filter({hasText:'译文仍含中文'}).waitFor();
+    await expectSent('partial translation');
+    assert.equal(await box.innerText(),source);
+
+    await start('en',english);
+    await box.press('Enter');
+    await page.waitForFunction(s=>document.querySelector('#box').innerText===s,english);
+    await page.locator('[data-testid=reply-context]').evaluate(n=>{n.textContent='A different quote';});
+    await page.waitForTimeout(850);
+    await expectSent('reply changed during translation');
+
+    for(const [lang,output] of [['yue',source],['ja',source+'です'],['zh-CN',source]]){
+      await start(lang,output);
+      await page.evaluate(()=>{window.sendOnRelease=true;});
+      if(lang==='zh-CN'){
+        await page.evaluate(()=>document.querySelector('[data-testid=reply-context]').remove());
+        page.once('dialog',d=>d.accept());
+      }
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(()=>/核对|再按 Enter 发送/.test(document.querySelector('#ct-toast')?.textContent)||sent.length)
+        .catch(async e=>{console.error(lang,await page.locator('#ct-toast').textContent(),errors);throw e;});
+      await page.waitForTimeout(180);
+      await box.dispatchEvent('keyup',{key:'Enter'});
+      await expectSent(lang+' direct mode and delayed keyup');
+      await send.dispatchEvent('click');
+      await expectSent(lang+' programmatic click without review');
+      await send.click();
+      await page.waitForTimeout(300);
+      await expectSent(lang+' explicit review',[output]);
+    }
+    store['bt:hanMode:v1']={'web.whatsapp.com':true};
+    await start('en',english,'off');
+    await page.locator('[data-testid=reply-context]').evaluate(n=>n.remove());
+    const dialogs=[];
+    const answer=async d=>{dialogs.push(d.message());if(dialogs.length===2)await d.accept();else await d.dismiss();};
+    page.on('dialog',answer);
+    await box.press('Enter');
+    await expectSent('manual mode Enter cannot send');
+    await send.click();
+    await expectSent('manual review cancelled');
+    await send.click();
+    await page.waitForTimeout(300);
+    await expectSent('manual review confirmed',[source]);
+    await send.dispatchEvent('click');
+    await expectSent('manual review cannot be reused');
+    page.off('dialog',answer);
+    assert.equal(dialogs.length,2);
+    assert.ok(dialogs.every(message=>message.includes('Alice')&&message.includes(source)));
+    for(const mode of [{earlyOnly:true},{main:false},{isolated:false},{}]){
+      const offline=await browser.newPage();
+      offline.setDefaultTimeout(4500);
+      const form='<form id="edit"><h2>Edit contact</h2><input aria-label="First name"><button type="submit">Save</button></form>'+
+        '<form id="link"><input type="tel"><input autocomplete="one-time-code"><button type="submit">Send verification code</button></form>'+
+        '<form id="profile"><textarea aria-label="Group name"></textarea><button type="submit">Save</button></form>'+
+        '<div role="search"><input type="search"></div>';
+      await offline.route('**/*',r=>r.fulfill({contentType:'text/html',body:fixture+form}));
+      await attach(await offline.context().newCDPSession(offline),[],mode);
+      await offline.goto(origin+'/');
+      if(!Object.keys(mode).length)await offline.locator('#bt-rail').waitFor({state:'attached'});
+      await offline.evaluate(text=>{
+        document.querySelector('#box').textContent=text;
+        window.submits=[];window.enters=[];
+        document.addEventListener('submit',e=>{e.preventDefault();submits.push(e.target.id);});
+        document.addEventListener('keydown',e=>{if(e.key==='Enter')enters.push(e.target.tagName);});
+      },source);
+      for(const selector of ['#edit input','#profile textarea','#link input[type=tel]','#link input[autocomplete]','input[type=search]']){
+        const field=offline.locator(selector);
+        await field.fill(selector.includes('link')?'123456':'李明');
+        await field.press('Enter');
+      }
+      for(const id of ['edit','link','profile'])await offline.locator('#'+id+' button').click();
+      assert.deepEqual(await offline.evaluate(()=>submits.slice(-3)),['edit','link','profile']);
+      assert.equal(await offline.evaluate(()=>enters.length),5);
+      await offline.locator('#box').press('Enter');
+      await offline.locator('#send').click();
+      assert.deepEqual(await offline.evaluate(()=>[sent,enters.length]),[[],5]);
+      if(Object.keys(mode).length)assert.match(await offline.locator('#bt-main-guard-alert,#bt-input-lock-status').first().innerText(),/保护/);
+      console.log('PASS contact, profile, login and search remain independent',mode);
+      await offline.close();
+    }
+    assert.deepEqual(errors,[]);
+    assert.deepEqual(failures,[]);
+  } finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

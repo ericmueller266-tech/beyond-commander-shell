@@ -287,7 +287,7 @@ static partial class BridgeDiffTests
         Check((await Submit(await Issue(),text:"换了")).Status==409,"review: changed text");
         Check((await Submit(await Issue(),lan:true)).Status==409,"review: LAN cannot redeem");
         token = await Issue();
-        clock.Ms+=15000;
+        clock.Ms+=2000;
         Check((await Submit(token)).Status==409,"review: expiry boundary");
         token = await Issue();
         reader.OnlineContext = 2;

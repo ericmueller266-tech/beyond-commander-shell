@@ -4,7 +4,7 @@
  const field=':is(.CompositionArea,[data-testid="CompositionInput"]) .ql-editor:is([contenteditable="true"],[contenteditable="plaintext-only"])';
  const block=e=>{e.preventDefault();e.stopImmediatePropagation();};
  const owned=n=>n?.closest?.('[data-tr-owned],#ct-ui,#bt-dock');
- const han=/\p{Script=Han}/u;
+ // Keep this independent of the translator, including during startup and reconnect.
  let until=0,closed=false;
  function ready(){return !closed&&performance.now()<until&&!!document.querySelector('#ct-ui #bt-rail')&&!!globalThis.__sdBoot;}
  // This world is dedicated to one attachment; do not change Signal's own globals.
@@ -160,6 +160,8 @@
  },true);
  const gate=globalThis.__sdGate={
    approved:e=>approved.has(e)||auxiliary(e),
+   captions:()=>[...document.querySelectorAll(editFields)].filter(n=>!owned(n)&&!n.matches(field)&&
+     n.getClientRects().length && sendSurface(n) && !sendSurface(n).matches(composer) && !auxiliary({target:n})),
    temporary(el){
      const row=el.closest('.module-message, .module-message__container');
      return !row || !!el.closest('[data-expire-timer],[data-view-once],[data-expires-at]') ||
@@ -212,6 +214,7 @@
  // A media send belongs to the modal's caption, not the draft behind it.
  const contacts=base+',.module-left-pane,.module-contact-list__item';
  const composer='.CompositionArea,[data-testid="CompositionInput"]';
+ const editFields='[contenteditable]:not([contenteditable=false]),textarea,[role=textbox],input[type=text],input:not([type])';
  function sendSurface(n){
    const area=n?.closest?.(composer);
    if(area)return area;
@@ -219,15 +222,6 @@
    if(!m)return null;
    const heading=m.querySelector('h1,h2,[role=heading],.module-Modal__title,[class*="Modal__title"]');
    return /AddCaption|SendMedia|MediaEditor|ForwardMessage|添加消息|添加说明|add (?:a )?(?:message|caption)/i.test([m.className,m.ariaLabel,heading?.textContent].join(' '))?m:null;
- }
- function mediaSend(e,m){
-   if(!m||m.matches(composer)||m.closest('[class*="ForwardMessage"]')||!m.getClientRects().length)return null;
-   const b=e.target?.closest?.('button,[role=button],input[type=submit]');
-   if(!b||!/^(?:send|发送|傳送|送信|enviar)$/i.test((b.ariaLabel||b.textContent||b.value||'').trim()))return null;
-   if(![...m.querySelectorAll('video,img,canvas')].some(n=>n.clientWidth>=60&&n.clientHeight>=48))return null;
-   const editors=[...m.querySelectorAll('[contenteditable]:not([contenteditable=false]),textarea,[role=textbox],input[type=text],input:not([type])')].filter(n=>!owned(n)&&n.getClientRects().length);
-   return ready()&&e.isTrusted&&!!gate.thread()&&!e.isComposing&&e.keyCode!==229&&!e.repeat&&
-     !globalThis.__sdPending?.()&&editors.length>0&&!editors.some(n=>han.test(n.value??n.textContent??''));
  }
  function auxiliary(e,surface=sendSurface(e.target)){
    const n=e.target;
@@ -250,80 +244,42 @@
    const heading=panel.querySelector('h1,h2,[role=heading],.module-Modal__title');
    return /EditNickname|ContactName|EditContact|NicknameAndNote|昵称|暱稱|编辑联系人|修改联系人|编辑姓名|编辑名称|edit (?:name|contact|nickname)|nickname/i.test([panel.className,panel.ariaLabel,heading?.textContent].join(' '));
  }
- let gesture=null;
- const resetGesture=()=>{gesture=null;};
- window.addEventListener('blur',resetGesture);
- for(const type of ['input','compositionstart','pointercancel'])window.addEventListener(type,resetGesture,true);
- function guard(e){
-   if(e.type==='keydown'||e.type==='pointerdown')resetGesture();
-   if(closed||owned(e.target))return;
-   const key=e.type.startsWith('key');
-   if(key&&e.key!=='Enter'&&e.code!=='NumpadEnter'&&e.key!==' ')return;
-   const surface=sendSurface(e.target);
-   if(!surface&&e.target.closest?.(contacts)){approved.add(e);return;}
-   const button=e.target.closest?.('button,[role="button"],input[type=submit]');
-   if(!key&&!button&&e.type!=='submit')return;
-   const media=mediaSend(e,surface);
-   if(media!==null){if(media)approved.add(e);else block(e);return;}
-   if(auxiliary(e,surface))return;
-   // 表情 / 贴纸 / GIF 面板、消息上的点赞（回应）按钮：点表情只是往输入框里插入或给消息加回应，不会发出输入框里的文字，输入框有中文也要放行
-   if(e.target.closest?.('.FunPopover,[data-fun-overlay],.FunPanel,.module-emoji-picker,.module-sticker-picker,.module-ReactionPickerPicker,.module-message__buttons'))return;
-   if(key&&e.key===' '&&!button)return;
-   const editors=[...document.querySelectorAll('[contenteditable]:not([contenteditable=false]),textarea,[role=textbox],.CompositionArea input[type=text]')].filter(n=>!owned(n)&&n.getClientRects().length&&!n.closest('[role=search]'));
-   const input=editors.find(n=>n.matches(field));
-   const inComposer=e.target.closest?.(composer+',[contenteditable="true"],[contenteditable="plaintext-only"]');
-   const sendButton=button&&surface&&(/send|发送|傳送|送信|enviar/i.test([button.title,button.ariaLabel,button.className,button.textContent].join(' '))||button.closest('.CompositionArea__button-edit'));
-   // 只管会把输入框文字发出去的操作：在输入框里按 Enter、点发送类按钮、提交表单。
-   // 弹窗里的其他按钮（关闭、删除确认、转发选人、设置…）和别处按 Enter 都不拦（以前输入框有中文时会被一起拦）
-   if(key&&!inComposer&&!sendButton)return;
-   if(!key&&!inComposer&&!sendButton&&e.type!=='submit')return;
-   // 粤语 / 日语译文本来就带汉字：刚翻好、没改过的译文由翻译器确认放行（和网页端一样），别的带汉字的照样拦
-   const translatedHan=!!input&&editors.length===1&&!input.dispatchEvent(new Event('bt-verify-translated-han',{bubbles:true,cancelable:true}));
-   const chinese=!translatedHan&&editors.some(n=>han.test(n.value??n.textContent));
-   const unknown=editors.some(n=>!input||(!input.contains(n)&&!n.contains(input)));
-   const pending=globalThis.__sdPending?.()===true;
-   // A missing translator cannot approve Han text. Allow the user's native
-   // send only for an unambiguous, nonempty, unchanged foreign draft.
-   if(!ready()&&!chinese&&!unknown&&!pending&&input&&input.textContent.trim()&&e.isTrusted&&
-      !e.isComposing&&e.keyCode!==229&&!e.repeat&&gate.thread()&&
-      ((key&&input.contains(e.target)&&e.key==='Enter'&&!e.shiftKey&&!e.altKey&&!e.metaKey&&!e.ctrlKey)||
-       (sendButton&&button.closest('.CompositionArea')?.contains(input)))){
-     approved.add(e);return;
-   }
-   if(gesture?.denied&&button===gesture.button&&(e.type==='mousedown'||e.type==='click')){
-     if(e.type==='click')resetGesture();
-     block(e);return;
-   }
-   if(gesture&&e.isTrusted&&gesture.input===input&&input?.isConnected&&gesture.thread===gate.thread()&&
-      gesture.draft===input.textContent&&ready()&&!pending&&!unknown&&globalThis.__sdManual?.()&&
-      !e.isComposing&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&performance.now()<gesture.until){
-     const paired=gesture.key
-       ? e.key==='Enter'&&input.contains(e.target)&&(e.type==='keyup'||(e.type==='keypress'&&!gesture.pressed))
-       : button===gesture.button&&(e.type==='click'||(e.type==='mousedown'&&!gesture.pressed));
-     if(paired){
-       if(e.type==='keyup'||e.type==='click')resetGesture();else gesture.pressed=true;
-       approved.add(e);return;
-     }
-   }
-   if(!ready()||chinese||pending||(unknown&&(key||sendButton||inComposer||e.type==='submit'))||(!input&&(sendButton||e.type==='submit'))){
-     if(key&&e.key===' '&&inComposer&&!button)return;
-     if(key&&(e.isComposing||e.keyCode===229)){e.stopImmediatePropagation();return;}
-     if(key&&e.shiftKey&&!e.ctrlKey&&!e.metaKey&&input?.contains(e.target)&&e.key==='Enter'){e.stopImmediatePropagation();return;}
-     const enter=e.type==='keydown'&&e.key==='Enter'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&input?.contains(e.target);
-     const click=(e.type==='pointerdown'&&e.button===0||e.type==='click')&&sendButton&&button.closest('.CompositionArea')?.contains(input);
-     if(ready()&&chinese&&!unknown&&!pending&&input&&e.isTrusted&&(enter||click)&&globalThis.__sdManual?.()){
-       const draft=input.textContent,thread=gate.thread();
-       if(thread&&han.test(draft)&&window.confirm('这条消息含有中文。确认直接发送原文？')&&
-          ready()&&input.isConnected&&input.textContent===draft&&gate.thread()===thread&&globalThis.__sdManual()&&!globalThis.__sdPending?.()){
-         if(enter||e.type==='pointerdown')gesture={input,thread,draft,key:enter,button,until:performance.now()+1500};
-         approved.add(e);return;
-       }
-       if(e.type==='pointerdown')gesture={denied:true,button};
-       block(e);return;
-     }
-     block(e);
-     if(ready()&&chinese&&input?.contains(e.target)&&e.type==='keydown'&&e.key==='Enter'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey)globalThis.__sdDraft?.(input);
-   }
+ function warn(message){
+   if(globalThis.__sdNotice)return globalThis.__sdNotice(message);
+   if(!document.body)return;
+   const n=document.getElementById('bt-sd-warning')||document.createElement('div');
+   n.id='bt-sd-warning';n.dataset.trOwned='1';n.setAttribute('role','alert');
+   n.style.cssText='position:fixed;bottom:80px;left:20%;z-index:2147483647;padding:10px;background:#30272a;color:white;pointer-events:none';
+   n.textContent=message;document.body.append(n);setTimeout(()=>n.remove(),4500);
  }
- for(const type of ['keydown','keypress','keyup','pointerdown','mousedown','click','submit'])window.addEventListener(type,guard,true);
+ function guard(e){
+   if(closed || owned(e.target))return;
+   const key=e.type.startsWith('key'),paragraph=e.type==='beforeinput',submit=e.type==='submit';
+   if(paragraph&&!/^insert(Paragraph|LineBreak)$/.test(e.inputType))return;
+   if(key&&e.key!=='Enter'&&e.code!=='Enter'&&e.code!=='NumpadEnter'&&e.key!==' ')return;
+   const surface=sendSurface(e.target)||submit&&e.target.querySelector(composer);
+   if(!surface||auxiliary(e,surface)||e.target.closest?.('.FunPopover,[data-fun-overlay],.FunPanel,.module-emoji-picker,.module-sticker-picker,.module-ReactionPickerPicker,.module-message__buttons'))return;
+   const button=e.target.closest?.('button,[role="button"],input[type=submit],[data-testid*="send" i],[data-icon*="send" i],[aria-label^="send" i],[aria-label^="发送"],[class*="send-button" i]');
+   if(!key&&!paragraph&&!submit&&!button || key&&e.key===' '&&!button)return;
+   const label=button&&[button.title,button.ariaLabel,button.className,button.textContent,button.value].join(' ');
+   if(button&&!/send|发送|傳送|送信|enviar/i.test(label)&&!button.closest('.CompositionArea__button-edit')&&
+       /close|cancel|关闭|取消|attach|add file|附件|mic|voice|录音|语音|menu|more|format/i.test(label))return;
+   if(e.isComposing||e.keyCode===229||e.inputType==='insertLineBreak'||key&&e.shiftKey&&!button){
+     e.stopImmediatePropagation();return;
+   }
+   const local=[...surface.querySelectorAll(editFields)].filter(n=>!owned(n)&&n.getClientRects().length&&!auxiliary({target:n},surface));
+   const healthy=ready()&&gate.thread()&&globalThis.__btSendGate;
+   if(healthy&&local.length===1){
+     try { if(globalThis.__btSendGate(e))return; }
+     catch { block(e);warn('无法核实编辑器状态，已阻止发送。');return; }
+     if(e.isTrusted&&e.type==='click'&&e.detail===1&&button&&!surface.matches(composer)&&
+        local[0].matches('textarea')&&!local[0].value&&/send|发送|傳送|送信|enviar/i.test(label)&&
+        surface.querySelector('img,canvas,video')&&!globalThis.__sdPending?.()){approved.add(e);return;}
+   }
+   block(e);
+   if(e.type==='click'||e.type==='keydown'&&!e.repeat||submit)
+     warn(!healthy?'发送保护尚未就绪或与指挥舱断开，未发送。':'无法确认输入框或发送按钮，未发送。');
+ }
+ for(const type of ['keydown','keypress','keyup','beforeinput','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click','submit'])
+   window.addEventListener(type,guard,{capture:true,passive:false});
 })();

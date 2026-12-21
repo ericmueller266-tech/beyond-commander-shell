@@ -6,20 +6,43 @@ function modalBlocks(input) {
 }
 
 function watchComposer(input) {
-  const quote = () => {
-    const area = input.closest('footer,.CompositionArea,.module-composition-area,[data-testid="conversation-compose-box"]') || input.parentElement;
-    return area?.querySelector('.module-quote,[data-testid="quoted-message"],[data-testid="reply-context"],[data-quoted-message-id],[data-reply-to]') || null;
-  };
-  const signature = node => node && JSON.stringify([node.dataset.quotedMessageId,node.dataset.replyTo,node.dataset.id,node.textContent]);
+  const area = input.closest('footer,.CompositionArea,.module-composition-area,[data-testid="conversation-compose-box"],[class*="composer" i],form') || input.parentElement;
+  const selector = '.module-quote,[data-testid*="quoted" i],[data-testid*="reply-context" i],[data-testid*="reply-preview" i],[data-quoted-message-id],[data-reply-to],[class*="reply-preview" i],[aria-label^="Replying to" i],[aria-label^="正在回复"]';
+  const quote = () => area?.querySelector(selector) || null;
+  const signature = node => node && JSON.stringify([node.dataset.quotedMessageId,node.dataset.replyTo,node.dataset.id,node.dataset.messageId,node.textContent]);
   const original = quote(), before = signature(original);
-  return () => original === quote() && signature(original) === before && !modalBlocks(input) &&
+  // One observer per composer, including changes which were reverted before
+  // translation completed. Drain pending records during synchronous rechecks.
+  const history = watchComposer.history ??= new WeakMap();
+  let entry=history.get(area);
+  if (!entry && area && typeof MutationObserver==='function') {
+    const update=records=>{
+      for (const r of records) {
+        const target=r.target.nodeType===1?r.target:r.target.parentElement;
+        if (target?.closest(selector) || [...r.addedNodes,...r.removedNodes].some(n=>n.matches?.(selector)||n.querySelector?.(selector))) {
+          entry.version++;
+          return;
+        }
+      }
+    };
+    const observer=new MutationObserver(update);
+    entry={version:0,read:()=>{update(observer.takeRecords());return entry.version;}};
+    observer.observe(area,{subtree:true,childList:true,characterData:true,attributes:true,
+      attributeFilter:['data-quoted-message-id','data-reply-to','data-id','data-message-id']});
+    history.set(area,entry);
+  }
+  const version=entry?.read();
+  return () => version===entry?.read() && original === quote() && signature(original) === before && !modalBlocks(input) &&
     (!globalThis.__sdGate || !!globalThis.__sdGate.thread());
 }
 
 function signalScope(state, input) {
-  const quote = state.replyTo?.messageId, editing = state.editing, original = input.value;
-  return () => input.isConnected && !state.threadLoading && input.value === original &&
-    quote === state.replyTo?.messageId && editing === state.editing && !modalBlocks(input);
+  const quote = state.replyTo, id = quote?.messageId, editing = state.editing, original = input.value;
+  const chat = state.activeId, revision=state.replyRevision, files = [...(state.pendingAttachments || [])];
+  return (expected=original) => input.isConnected && !state.threadLoading && input.value === expected &&
+    chat === state.activeId && revision===state.replyRevision && quote === state.replyTo && id === state.replyTo?.messageId &&
+    files.length === (state.pendingAttachments?.length || 0) && files.every((file,i)=>state.pendingAttachments[i]===file) &&
+    editing === state.editing && !modalBlocks(input);
 }
 
 function replace(source, changes) {

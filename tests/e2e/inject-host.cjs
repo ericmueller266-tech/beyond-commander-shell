@@ -5,15 +5,24 @@ const inj=path.resolve(process.argv[2]);
 const ISO=fs.readFileSync(path.join(inj,'bundle-isolated.js'),'utf8'),MAIN=fs.readFileSync(path.join(inj,'bundle-main.js'),'utf8');
 const store={};
 const hooks={};
-async function attach(s, log){
+const readEditor=fs.readFileSync(path.resolve(__dirname,'../../src/Core/Core.R2_Inject.cs'),'utf8')
+  .match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1];
+async function attach(s, log, {isolated=true,main=true,earlyOnly=false}={}){
   await s.send('Page.enable');
   await s.send('Fetch.enable',{patterns:[{urlPattern:'https://beyond-commander.invalid/*',requestStage:'Request'}]});
   s.on('Fetch.requestPaused',async e=>{const rel=new URL(e.request.url).pathname.slice(1)||'home.html';const f=path.join(inj,'..',rel);
     let body,code=200;try{body=fs.readFileSync(f);}catch{body=Buffer.from('nf');code=404;}
     const t={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.png':'image/png','.svg':'image/svg+xml'}[path.extname(f)]||'application/octet-stream';
     await s.send('Fetch.fulfillRequest',{requestId:e.requestId,responseCode:code,responseHeaders:[{name:'Content-Type',value:t}],body:body.toString('base64')}).catch(()=>{});});
-  await s.send('Page.addScriptToEvaluateOnNewDocument',{source:ISO,worldName:'bt_patch',runImmediately:true});
-  await s.send('Page.addScriptToEvaluateOnNewDocument',{source:MAIN,runImmediately:true});
+  if(earlyOnly){
+    const end=ISO.indexOf('/* end of early send lock */');
+    if(end<=0)throw Error('missing early lock');
+    await s.send('Page.addScriptToEvaluateOnNewDocument',{source:ISO.slice(0,end),worldName:'bt_patch',runImmediately:true});
+    return;
+  }
+  if(isolated)await s.send('Page.addScriptToEvaluateOnNewDocument',{source:ISO,worldName:'bt_patch',runImmediately:true});
+  if(main)await s.send('Page.addScriptToEvaluateOnNewDocument',{source:MAIN,runImmediately:true});
+  if(!isolated)return;
   const contexts=new Set();
   (async function pump(){
     for(;;){
@@ -40,6 +49,13 @@ async function attach(s, log){
       let v;
       switch(m.op){
         case 'hello': return;
+        case 'verifyDraft': {
+          const check=await s.send('Runtime.evaluate',{expression:'('+readEditor+')('+JSON.stringify(m.data.tag)+')',returnByValue:true});
+          if(check.result.value!==m.data.text){v='block';break;}
+          if(hooks.verifyDraft){v=await hooks.verifyDraft(m.data);break;}
+        }
+        case 'checkDraft': v=hooks.checkDraft?await hooks.checkDraft(m.data):
+          (m.data.language==='zh-CN'||/\p{Script=Han}/u.test(m.data.text)?'review':'ok');break;
         case 'storage.get': v={};for(const k of m.data.all?Object.keys(store):m.data.keys)if(k in store)v[k]=store[k];break;
         case 'storage.set': {const ch={};for(const [k,val] of Object.entries(m.data.items)){ch[k]={oldValue:store[k],newValue:val};store[k]=val;}
           for(const c of contexts)s.send('Runtime.evaluate',{contextId:c,expression:`__btEvent("storage",${JSON.stringify(ch)})`}).catch(()=>{});break;}

@@ -7,6 +7,14 @@ internal static partial class Core
 {
     static async Task CheckInjectionRepair()
     {
+        if (DraftDecision("Hello","en")!="ok" || DraftDecision("Hello中文","en")!="block" ||
+            DraftDecision("原文","ja")!="block" || DraftDecision("明日です","ja")!="review" ||
+            DraftDecision("原文","yue")!="review" || DraftDecision("你好","zh-CN")!="review" ||
+            DraftDecision("𠀀","es")!="block" || DraftDecision("","en")!="block" ||
+            FinalDraftDecision("中文","zh-CN","send")!="block" || FinalDraftDecision("中文","en","confirmed")!="review" ||
+            FinalDraftDecision("中文","ja","send")!="block" || FinalDraftDecision("中文","yue","send")!="review" ||
+            FinalDraftDecision("hello","en","")!="block")
+            throw new Exception("host draft decision");
         const string sid="shared-session";
         var prior=(injectIsolated,injectMain);
         var scheduler=Js.UiSched;
@@ -615,6 +623,7 @@ internal static partial class Core
     {
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
         if(args is ["--foreground"]) { CheckForegroundHandoff(); return 0; }
+        if(args is ["--send-guard"]){CheckInjectionRepair().GetAwaiter().GetResult();return 0;}
         if(args is ["--resize-surface"])return ResizeSurfaceTest();
         if (args is ["--check-shared-route", var busy, var blocked])
         {

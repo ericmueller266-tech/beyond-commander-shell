@@ -151,8 +151,20 @@ internal static partial class Core
         var page = new PatchPage { cdp = cdp, sid = sid, label = label, green = green };
         var (srcIso, srcMain) = injectSources(green);
         patchPages.Add(page);
+        string earlyId = null;
         try
         {
+            // The small listener is independent of translator initialization,
+            // Fetch interception and MAIN. Older engines ignore runImmediately.
+            int end = green ? -1 : srcIso.IndexOf("/* end of early send lock */", StringComparison.Ordinal);
+            if (end > 0)
+            {
+                try {
+                    var early = await cdp.Send("Page.addScriptToEvaluateOnNewDocument",
+                        new { source = srcIso[..end], worldName = WORLD, runImmediately = true }, 3000, sid);
+                    earlyId = J.Str(J.Get(early, "identifier"));
+                } catch { /* continue installing both complete bundles */ }
+            }
             await cdp.Send("Page.enable", new { }, 8000, sid);
             await cdp.Send("Fetch.enable", new { patterns = new[] { new { urlPattern = PAGE_HOST + "/*", requestStage = "Request" } } }, 8000, sid);
             page.fetchReady = true;   // 指挥舱自己的页面（工作台）从这里开始能打开
@@ -168,6 +180,11 @@ internal static partial class Core
             // 第二段脚本注册失败时回收已经注册的第一段，避免下一次导航运行两次。
             if (page.isoId != null) await Js.Catch(cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = page.isoId }, 3000, sid));
             return;
+        }
+        finally
+        {
+            if (!string.IsNullOrEmpty(earlyId))
+                Js.Fire(Js.Catch(cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = earlyId }, 3000, sid)));
         }
         injectRetries.Remove((cdp,sid));
         Js.Fire(Js.Catch(pumpPage(page), e => log("patch pump", label, e.Message)));
@@ -273,6 +290,69 @@ internal static partial class Core
 
     static readonly HashSet<string> DBG_ALLOWED = new() { "Input.dispatchKeyEvent", "Input.insertText" };
 
+    // Check only the candidate for this composer. No global keyboard hook.
+    // Never log, store or forward the body.
+    internal static string DraftDecision(string text, string language)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 12000 || string.IsNullOrWhiteSpace(language)) return "block";
+        if (SignalBridge.BridgeSendApi.ChineseProblem(text) == null) return language == "zh-CN" ? "review" : "ok";
+        if (language is "zh-CN" or "yue" || language == "ja" && Regex.IsMatch(text, @"[ぁ-ヿ]")) return "review";
+        return "block";
+    }
+
+    internal static string FinalDraftDecision(string text, string language, string stage)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 12000) return "block";
+        if (stage == "write") return DraftDecision(text, language);
+        bool han = SignalBridge.BridgeSendApi.ChineseProblem(text) != null;
+        if (stage == "confirmed") return han ? DraftDecision(text, "zh-CN") : "block";
+        if (stage != "send" || (han && language is not ("yue" or "ja"))) return "block";
+        return DraftDecision(text, language);
+    }
+
+    // Evaluate in the page world. Editor instances are invisible to the
+    // isolated world. Only a random, short-lived locator crosses into the page.
+    const string ReadSendEditor = """
+    tag => {
+      const nodes = document.querySelectorAll('[data-bt-read="' + tag + '"]');
+      if (nodes.length !== 1 || document.hidden) return null;
+      const el = nodes[0];
+      if (!el.getClientRects().length) return null;
+      const propsKey = Object.getOwnPropertyNames(el).find(key=>key.startsWith('__reactProps$'));
+      if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+        const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const raw = Object.getOwnPropertyDescriptor(proto,'value').get.call(el);
+        if (propsKey && el[propsKey]?.value != null && el[propsKey].value !== raw) return null;
+        return raw === el.value && (!el._valueTracker || el._valueTracker.getValue() === raw) ? raw : null;
+      }
+      if (!el.isContentEditable) return null;
+      const visible = el.innerText;
+      let raw;
+      if (el.matches('.ql-editor')) {
+        const container = el.closest('.ql-container');
+        const quill = container?.__quill || window.Quill?.find(container);
+        if (!quill || quill.root !== el) return null;
+        raw = quill.getText().replace(/\n$/, '');
+      } else if (el.__lexicalEditor || el.hasAttribute('data-lexical-editor')) {
+        const root = el.__lexicalEditor.getEditorState().toJSON().root;
+        function read(node) {
+          if (Array.isArray(node.children)) return node.children.map(read).join('');
+          if (node.type === 'linebreak') return '\n';
+          if (typeof node.text !== 'string') throw Error('unsupported editor node');
+          return node.text;
+        }
+        raw = root.children.map(read).join('\n');
+      } else {
+        // A plain browser contenteditable has no separate editor model.
+        if (propsKey || el.matches('.ProseMirror,[data-slate-editor],[data-contents],[data-editor]') ||
+            el.querySelector('[data-block],[data-offset-key],[data-lexical-text],img,[contenteditable=false]')) return null;
+        raw = el.textContent;
+        if (raw === visible.replace(/\n/g,'')) raw = visible;
+      }
+      return raw === visible ? raw : null;
+    }
+    """;
+
     static async Task handlePatchMessage(PatchPage page, int ctx, JsonNode m)
     {
         double id = J.N0(m, "id");
@@ -284,6 +364,26 @@ internal static partial class Core
             JsonNode v = null;
             switch (op)
             {
+                case "verifyDraft":
+                case "checkDraft":
+                    if (quitting || page.ctx != ctx || !page.chat || page.green || string.IsNullOrEmpty(key) || greenFor(key) ||
+                        (!sessionAlive(page) && sdLinks.GetValueOrDefault(key) != page))
+                        throw new Exception("当前窗口发送保护未就绪");
+                    var decision = DraftDecision(J.S(d,"text"), J.S(d,"language"));
+                    if (op == "verifyDraft") {
+                        decision = FinalDraftDecision(J.S(d,"text"), J.S(d,"language"), J.S(d,"stage"));
+                        string tag = J.S(d,"tag");
+                        if (!Regex.IsMatch(tag ?? "", @"\A[0-9a-f-]{36}\z")) throw new Exception("无法定位输入框");
+                        var check = await page.cdp.Send("Runtime.evaluate", new {
+                            expression = "(" + ReadSendEditor + ")('" + tag + "')", returnByValue = true
+                        }, 1800, page.sid);
+                        if (J.Str(J.At(check,"result","value")) != J.S(d,"text") || page.ctx != ctx ||
+                            quitting || !page.chat || page.green || greenFor(key) ||
+                            (!sessionAlive(page) && sdLinks.GetValueOrDefault(key) != page))
+                            decision = "block";
+                    }
+                    v = JsonValue.Create(decision);
+                    break;
                 case "imeState":
                     if (page.ctx == ctx && !page.green)
                         page.composingUntil = J.IsTrue(J.Get(d,"active")) ? Now + 15000 : 0;
@@ -559,6 +659,8 @@ internal static partial class Core
     // ---------------------------------------------------------------- 补丁体检：聊天网页都注入好了、中文发送保护在
     static readonly Regex CHAT_URL = new(@"^https://(?:web\.whatsapp\.com/|www\.messenger\.com/|www\.facebook\.com/messages/|(?:www\.)?instagram\.com/direct/|voice\.google\.com/|www\.textnow\.com/messaging|web\.snapchat\.com/|www\.snapchat\.com/web|(?:www\.)?pof\.com/|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*badoo\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?messages/[^/?#]+)", RegexOptions.IgnoreCase);
     const string GUARD_PING_JS = "!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true}))";
+    const string SEND_READY_JS = GUARD_PING_JS +
+        " && !document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true}))";
     static readonly Dictionary<string, long> injectRepairs = new();
 
     static readonly Dictionary<string, int> guardMisses = new();
@@ -576,11 +678,16 @@ internal static partial class Core
             string tid = J.S(x, "targetId");
             string sid = conn.pageTarget.FirstOrDefault(kv => kv.Value == tid).Key;
             if (sid == null) { allOk = false; continue; }   // 还没接上，不能报告补丁正常
-            // 直接在网页里问中文发送保护在不在（不依赖和补丁的通信是否正常）
+            // The MAIN listener alone cannot translate or verify a draft.
             bool ok = false, answered = false;
-            try { var r = await conn.Send("Runtime.evaluate", new { expression = GUARD_PING_JS, returnByValue = true }, 3000, sid); ok = J.IsTrue(J.At(r, "result", "value")); answered = true; } catch { }
+            try {
+                var r = await conn.Send("Runtime.evaluate", new { expression = SEND_READY_JS, returnByValue = true }, 3000, sid);
+                ok = J.IsTrue(J.At(r, "result", "value")) &&
+                    patchPages.Any(p => p.cdp == conn && p.sid == sid && !p.green && p.chat && p.ctx > 0 && sessionAlive(p));
+                answered = true;
+            } catch { }
             if (ok) { guardMisses.Remove(tid); continue; }
-            if (!answered) continue;     // 网页没回话（冻结 / 正在跳转）：这次不算
+            if (!answered) { allOk = false; continue; } // No response is not proof of protection.
             allOk = false;
             // 只补缺失的脚本，不刷新或操作聊天内容。
             int n = guardMisses[tid] = guardMisses.TryGetValue(tid, out var m) ? m + 1 : 1;
@@ -628,7 +735,7 @@ internal static partial class Core
                 int ctx=page.ctx;
                 await EnsureDocumentScripts(page,ctx,true);
                 if (!sessionAlive(page) || page.ctx!=ctx || page.green) return;
-                var check=await conn.Send("Runtime.evaluate",new { expression=GUARD_PING_JS, returnByValue=true },3000,sid);
+                var check=await conn.Send("Runtime.evaluate",new { expression=SEND_READY_JS, returnByValue=true },3000,sid);
                 if (!J.IsTrue(J.At(check,"result","value"))) return;
             }
             finally { reloadingPatch.Remove((conn,sid)); }

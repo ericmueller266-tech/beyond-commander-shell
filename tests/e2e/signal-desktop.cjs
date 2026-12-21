@@ -37,7 +37,7 @@ hooks.fetch=async d=>{
 };
 fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset="utf-8"><div class="module-message__container" style="width:fit-content"><div class="module-message__text module-message__text--incoming">See you tomorrow</div><div class="module-message__metadata module-message__metadata--inline" style="font:12px/14px Arial">刚刚</div></div>
 <div data-id="demo-A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div data-testid="CompositionInput"><div class="ql-container"><div class="ql-editor" contenteditable="plaintext-only"><p>你好</p></div></div></div><button aria-label="Send">Send</button></div>
-<script>window.sent=0;document.querySelector('button').onclick=()=>sent++;document.addEventListener('keydown',e=>{if(e.key==='Enter')sent++})</script>`);
+<script>const root=document.querySelector('.ql-editor');root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'\\n'};window.sent=0;document.querySelector('button').onclick=()=>sent++;document.addEventListener('keydown',e=>{if(e.key==='Enter')sent++})</script>`);
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
  try{
@@ -72,10 +72,23 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  });
  await manual.locator('.ql-editor').press('Enter');
  await manual.locator('button').click();
- assert.deepEqual(await manual.evaluate(()=>seen),['keydown','keypress','keyup','pointerdown','mousedown','click']);
+ assert.deepEqual(await manual.evaluate(()=>seen),[],'missing translator cannot issue a ticket');
  await manual.evaluate(()=>{accept=false;seen=[];});
  await manual.locator('button').click();
- assert.deepEqual(await manual.evaluate(()=>[confirmed,seen]),[3,[]]);
+ assert.deepEqual(await manual.evaluate(()=>[confirmed,seen]),[0,[]]);
+ await manual.evaluate(()=>{
+   window.__sdManual=()=>false;
+   window.leaks=[];
+   for(const type of ['pointerup','mouseup','touchstart','touchend','beforeinput','keyup'])
+     document.addEventListener(type,e=>leaks.push(e.type));
+   const button=document.querySelector('button'),box=document.querySelector('.ql-editor');
+   for(const type of ['pointerup','mouseup','touchstart','touchend'])
+     button.dispatchEvent(new Event(type,{bubbles:true,cancelable:true}));
+   box.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertParagraph',bubbles:true,cancelable:true}));
+   box.addEventListener('bt-verify-translated-han',e=>e.preventDefault());
+ });
+ await manual.locator('.ql-editor').dispatchEvent('keyup',{key:'Enter'});
+ assert.deepEqual(await manual.evaluate(()=>leaks),[]);
  await manual.close();
  const page=await b.newPage();page.setDefaultTimeout(6500);
  page.on('pageerror',e=>console.log('page error',e.message));
@@ -125,14 +138,23 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
    document.querySelector('#gifPreview button').onclick=()=>window.previewClicks++;
  });
  const caption=page.locator('#gifPreview textarea');
- for(const [text,num] of [['',1],['nice',2],['中文',2],['OK 中文',2]]){
+ for(const [text,num] of [['',1],['nice',1],['中文',1],['OK 中文',1],['OK。',1]]){
    await caption.fill(text);
    assert(await run('__sdGate.beat()'));
    await page.locator('#gifPreview button').click();
    assert.equal(await page.evaluate(()=>previewClicks),num,'GIF caption '+text);
  }
+ await caption.fill('含中文的图片说明');
+ await caption.press('Enter');
+ assert.equal(await page.evaluate(()=>sent),0,'Enter in a caption must not reach the native sender');
+ await page.waitForFunction(()=>document.querySelector('#gifPreview textarea').value==='Hello');
+ await page.waitForTimeout(630);
+ assert.equal(drafts,1);
+ assert.equal(await page.evaluate(()=>previewClicks),1);
+ drafts=0;
  await page.locator('#gifPreview').evaluate(n=>n.remove());
 
+ await run('__sdGate.beat()');
  await editor.focus();
  await editor.dispatchEvent('keydown',{key:'Enter',keyCode:229,isComposing:true,bubbles:true});
  assert.equal(drafts,0);
@@ -154,7 +176,19 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  }
  assert.equal(await page.evaluate(()=>sent),0);
  await run('__sdGate.beat()');
- await editor.fill('Hello');await send.click();assert.equal(await page.evaluate(()=>sent),1);
+ await page.evaluate(()=>{window.staleDraft='中文';});
+ await send.click();
+ await page.locator('#ct-toast').filter({hasText:'不一致'}).waitFor();
+ assert.equal(await page.evaluate(()=>sent),0,'Quill model and visible text disagree');
+ await page.evaluate(()=>{delete window.staleDraft;});
+ await send.click();
+ assert.equal(await page.evaluate(()=>sent),0,'revoked ticket does not revive');
+ await editor.fill('你好');
+ await editor.press('Enter');
+ await page.waitForFunction(()=>document.querySelector('.ql-editor').textContent.trim()==='Hello');
+ await page.waitForTimeout(650);
+ await run('__sdGate.beat()');
+ await send.click();await page.waitForFunction(()=>sent===1);
  await page.locator('.module-message__text .ct-row').filter({hasText:'译文'}).waitFor();
  assert.equal(await run('__sdGate.thread()'),'signal:demo-A');
  assert.equal(await run('typeof globalThis.openBeyondMediaDraft'),'function');
@@ -264,9 +298,25 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  assert.equal(await han.getAttribute('aria-pressed'),'false');
  await run('__sdGate.beat()');
  await editor.fill('中文');
- page.once('dialog',d=>d.dismiss());
+ const dialogResults=[];
+ const answer=async d=>{dialogResults.push(d.message());if(dialogResults.length===2)await d.accept();else await d.dismiss();};
+ page.on('dialog',answer);
  await editor.press('Enter');
+ await page.waitForFunction(()=>document.querySelector('.ql-editor').textContent.trim()==='Hello');
+ await page.waitForTimeout(700);
+ assert.deepEqual(dialogResults,[],'manual mode Enter still translates');
  assert.equal(await page.evaluate(()=>sent),1);
+ await editor.fill('中文');
+ await run('__sdGate.beat()');
+ await send.click();
+ assert.equal(await page.evaluate(()=>sent),1);
+ await send.click();
+ await page.waitForFunction(()=>sent===2);
+ await send.dispatchEvent('click');
+ assert.equal(await page.evaluate(()=>sent),2,'only one manual click');
+ assert.equal(dialogResults.length,2);
+ page.off('dialog',answer);
+ await page.evaluate(()=>{window.sent=1;});
  await toggle('more');
  await page.locator('#bt-more-tools').getByRole('button',{name:'固定放中文'}).click();
  await toggle('more');
@@ -394,15 +444,15 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  assert.equal(await run('__sdGate.beat()'),false);
  assert.equal(await run('__sdGate.beat(true)'),true);
  await send.click();await editor.press('Enter');
- assert.equal(await page.evaluate(()=>sent),3);
+ assert.equal(await page.evaluate(()=>sent),1);
  await editor.fill('Hello 世界');
  assert.equal(await editor.textContent(),'Hello 世界');
  await send.click();await editor.press('Enter');
- assert.equal(await page.evaluate(()=>sent),3);
+ assert.equal(await page.evaluate(()=>sent),1);
  await editor.fill('再见');
  assert.equal(await editor.textContent(),'再见');
  await send.click();await editor.press('Enter');
- assert.equal(await page.evaluate(()=>sent),3);
+ assert.equal(await page.evaluate(()=>sent),1);
  await run('__sdGate.stop()');
  assert.equal(await page.locator('#ct-ui').count(),0);
  await page.waitForTimeout(2200);

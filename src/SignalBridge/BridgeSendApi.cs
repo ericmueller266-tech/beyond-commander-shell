@@ -81,7 +81,7 @@ internal sealed class BridgeSendApi(IBridgeSend bridge, Action<JsonNode> record,
         if (!IsString(draft["id"],out var id) || id.Length==0 || !IsString(draft["text"],out var text) ||
             ChineseProblem(text)==null) return Denied("无可确认的中文正文",400);
         if (bridge.OnlineContext is not int context) return Denied("发送保护尚未就绪");
-        var confirmation=new Confirmation(Guid.NewGuid().ToString(),id,text,context,Now+15000);
+        var confirmation=new Confirmation(Guid.NewGuid().ToString(),id,text,context,Now+2000);
         Interlocked.Exchange(ref pending,confirmation);
         return new(200,new JsonObject { ["token"]=confirmation.Token });
     }

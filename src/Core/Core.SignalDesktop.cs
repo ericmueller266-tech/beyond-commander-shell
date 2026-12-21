@@ -457,7 +457,7 @@ internal static partial class Core
                         if(op=="imeState" && p.ctx==ctx){p.composingUntil=J.IsTrue(J.At(m,"data","active"))?Now+15000:0;continue;}
                         if(op is "sdPeek" or "sdCopy" or "sdExport" or "sdAll")
                             Js.Fire(SdTranscript(key,p,ctx,m,op));
-                        else if(op is "hello" or "sharedReplies" or "storage.get" or "storage.set" or "storage.keys" or "storage.bytes" or "storage.remove" or "fetch" or "bubble" or "petTyping" or "listenStart" or "listenStop" or "listenStatus" or "listenCancel" or "listenInstall" or "dataInfo" or "railLayoutAll" or "replyDue" or "replyRead" or "sdTyping")
+                        else if(op is "hello" or "checkDraft" or "verifyDraft" or "sharedReplies" or "storage.get" or "storage.set" or "storage.keys" or "storage.bytes" or "storage.remove" or "fetch" or "bubble" or "petTyping" or "listenStart" or "listenStop" or "listenStatus" or "listenCancel" or "listenInstall" or "dataInfo" or "railLayoutAll" or "replyDue" or "replyRead" or "sdTyping")
                             Js.Fire(Js.Catch(handlePatchMessage(p,ctx,m),e=>log("desktop bridge",e.GetType().Name)));
                         else Js.Fire(patchReply(p,ctx,J.N0(m,"id"),false,JsonValue.Create("此操作不适用于信号桌面端")));
                     }

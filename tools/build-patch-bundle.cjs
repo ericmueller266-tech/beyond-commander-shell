@@ -100,6 +100,14 @@ const outMain = [
 fs.mkdirSync(path.join(patchDir, 'inject'), { recursive: true });
 outIsolated=require('./prepare-bubbles.cjs').patch(outIsolated);
 require('./signal-desktop-bundle.cjs')(patchDir,outIsolated);
+// The host can mount this self-contained capture listener while the full
+// runtime is loading. It also runs first on subsequent document starts.
+const earlyLock = read('contentscript/wbx-input-lock.js');
+const lockHosts = manifest.content_scripts.find(group=>group.js?.includes('contentscript/wbx-input-lock.js'))
+  .matches.map(match=>new URL(match).hostname);
+outIsolated = "if(location.protocol==='https:'&&"+JSON.stringify(lockHosts)+
+  ".some(h=>h===location.hostname||(h.startsWith('*.')&&location.hostname.endsWith(h.slice(1))))){\n" + earlyLock +
+  "\n}\n/* end of early send lock */\n" + outIsolated;
 fs.writeFileSync(path.join(patchDir, 'inject/bundle-isolated.js'), outIsolated);
 fs.writeFileSync(path.join(patchDir, 'inject/bundle-main.js'), outMain);
 console.log('patch bundle', (outIsolated.length / 1024).toFixed(0) + ' KB isolated,', (outMain.length / 1024).toFixed(0) + ' KB main,',

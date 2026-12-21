@@ -28,6 +28,7 @@ if (mode === 'signal') {
  require('./signal-chat-split.cjs')(directory);
  require('./signal-ui-fixes.cjs')(directory);
  require('./reply-clock.cjs')(directory,true);
+ edit(signal+'app.js',require('./send-safety.cjs').signalWeb);
 
  require('./prepare-bubbles.cjs').web(directory);
  edit(path.join(directory,'test/workspace-media29.test.mjs'), source => source.replace(
@@ -69,6 +70,12 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
  fs.copyFileSync(path.join(directory,'src/bt-translate-core.cjs'),signal+'bt-translate-core.js');
  edit(signal+'workspace-tools.js',s=>vault.patch("import './bt-translate-core.js';\n"+s));
  edit(signal+'workspace-tools.js',require('./composer-scope.cjs').signal);
+ edit(signal+'workspace-tools.js',require('./send-safety.cjs').signalTools);
+ edit(signal+'adult-media-picker.js',require('./send-safety.cjs').signalPicker);
+ edit(path.join(directory,'src/single-reviews.js'),s=>{
+   if(!s.includes('now() + 15000'))throw Error('Signal review timeout changed');
+   return s.replace('now() + 15000','now() + 2000');
+ });
  edit(signal+'translation-cache.js',vault.scopedClear);
  require('./signal-ui-fixes.cjs').translationPanels(signal);
 } else if (mode === 'app') {
@@ -174,6 +181,10 @@ require('./pet-models.cjs')(ui);
 require('./reply-clock.cjs')(path.join(directory,'patch'),false);
 require('./europe-languages.cjs')(edit,web,false);
 edit(web+'wbx-translate.js',require('./composer-scope.cjs').web);
+const sendSafety=require('./send-safety.cjs');
+edit(web+'wbx-input-lock.js',sendSafety.lock);
+edit(web+'wbx-main-send-guard.js',sendSafety.main);
+edit(web+'wbx-translate.js',sendSafety.translator);
 edit(ui+'app.css',s=>s.includes('.translation-pending')?s:s+`
 #modalActions:has(.translation-pending){align-items:center;flex-wrap:wrap}
 .translation-pending{margin-right:auto;color:var(--ink-2);font-size:13px;flex:1 1 160px}

@@ -51,7 +51,7 @@ module.exports=(dir,bundle)=>{
  swap('if (strictGuardReady() || !composerAdapter.active()) return;', `if (globalThis.__sdGate.approved(e) || strictGuardReady() || !composerAdapter.active()) return;
         if(e.isTrusted&&e.target.closest?.(globalThis.__sdGate.field)&&
            ((e.type==='beforeinput'&&/^(insertText|insertCompositionText|insertFromPaste|delete)/.test(e.inputType))||e.type==='paste'))return;`);
- swap('function editors() {','function editors() { return [...document.querySelectorAll(globalThis.__sdGate.field)].filter(visible);');
+ swap('function editors() {','function editors() { return [...document.querySelectorAll(globalThis.__sdGate.field)].filter(visible).concat(globalThis.__sdGate.captions());');
  swap('function stamp(el) {',`function stamp(el) {
    if(el)return JSON.stringify(['signalDesktop',globalThis.__sdGate.thread()]);`);
  swap("const webChatKey=()=>editor?", "const webChatKey=()=>editor&&globalThis.__sdGate.thread()?");
@@ -122,10 +122,9 @@ module.exports=(dir,bundle)=>{
    queueChat();
  `);
  swap('function boot() {',`function boot() {
-   globalThis.__sdManual=()=>cfg.lang!=='zh-CN'&&hanConfirm&&cfg.sendMode!=='shortcut'&&!composing&&!outgoing&&!writing&&!needsReview();
    globalThis.__sdSending=()=>!!outgoing;
    globalThis.__sdPending=()=>!!(outgoing||writing||composing);
-   globalThis.__sdDraft=el=>{if(cfg.draft!=='off'&&cfg.sendMode!=='shortcut'&&sync(el)===el)void translateDraft(el,false);};`);
+   globalThis.__sdNotice=notify;`);
  swap("document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);","document.addEventListener('bt-strict-translator-ready', e => e.preventDefault(), true);globalThis.__sdBoot=true;");
  swap('function waContactControl(target) {', 'function waContactControl(target) { if(globalThis.__sdGate.approved({target}))return true;');
  const guard=fs.readFileSync(path.join(__dirname,'assets/signal-desktop-guard.js'),'utf8');

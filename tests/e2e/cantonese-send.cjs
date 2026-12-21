@@ -16,7 +16,7 @@ const failures = [];
 const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) failures.push(what); };
 const PAGE = `<!doctype html><meta charset="utf-8"><title>WhatsApp</title>
 <div id="app"><div id="side"><div id="pane-side"><div role="row">Alice</div></div></div>
-<div id="main"><header><span title="Alice">Alice</span></header><div role="application" class="msgs"></div>
+<div id="main"><header><span title="Alice">Alice</span></header><div role="application" class="msgs" data-id="false_123456789@c.us_ABC"></div>
 <footer><div contenteditable="true" role="textbox" aria-label="Type a message" id="box" style="min-height:24px;border:1px solid #ccc"></div>
 <button type="button" aria-label="Send" id="send">send</button></footer></div></div>
 <script>window.sent=[];const box=document.getElementById('box');
@@ -51,6 +51,12 @@ hooks.fetch = async d => {
   check((await sent()).length === 0, '翻译这一下没有发出去');
 
   await page.click('#box'); await page.keyboard.press('End'); await page.keyboard.press('Enter'); await page.waitForTimeout(800);
+  if(chinese){
+    check(!(await sent()).length,'中文译文不能用回车发送');
+    page.once('dialog',d=>d.accept());
+    await page.click('#send');
+    await page.waitForTimeout(500);
+  }
   check(JSON.stringify(await sent()) === JSON.stringify([output]), '核对后的译文能发出去：' + JSON.stringify(await sent()));
 
   // 发出去后：网页会清空输入框（假页面手动清空），再打一条、翻好、改一个字
