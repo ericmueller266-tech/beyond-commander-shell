@@ -413,6 +413,31 @@ internal static partial class Core
           if (slate && Array.isArray(editor.children)) editors.add(editor);
           if (prose && editor.dom === el && editor.state?.doc) editors.add(editor);
         }
+        // A DOM expando can still point at the previous commit. Walk back
+        // down from HostRoot.current, including shared (bailed-out) subtrees.
+        function committedPath(fiber) {
+          const path=[];
+          for (; fiber; fiber=fiber.return) {
+            if (path.length>=128) invalid();
+            path.push(fiber);
+          }
+          let parent=path.at(-1)?.stateNode?.current;
+          if (!parent) {
+            if (path.some(f=>f.alternate)) invalid();
+            return path;
+          }
+          for (let i=path.length-1; i>=0; i--) {
+            const expected=path[i];
+            let node=i===path.length-1 ? parent : parent.child;
+            for (let n=0; node && node!==expected && node!==expected.alternate; n++) {
+              if (n>=1024) invalid();
+              node=node.sibling;
+            }
+            if (!node) invalid();
+            path[i]=parent=node;
+          }
+          return path;
+        }
         function react(p) {
           if (!p) return;
           bind(p.editor); bind(p.editorRef?.current); bind(p.view); bind(p.quill);
@@ -447,8 +472,7 @@ internal static partial class Core
           for (const root of roots) {
             const key=Object.getOwnPropertyNames(root).find(k=>k.startsWith('__reactFiber$'));
             if (!key) continue;
-            let fiber = root[key];
-            for (let i=0; fiber && i<32; i++,fiber=fiber.return) {
+            for (const fiber of committedPath(root[key]).slice(0,32)) {
               react(fiber.memoizedProps);
               if (lexical || quill) {
                 bind(fiber.stateNode?.editor);

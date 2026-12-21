@@ -67,7 +67,17 @@ function mountEditor(box,kind) {
       },{}]}};
     }else if(kind==='draft'){
       box.dataset.contents='true';
-      fiber.return.memoizedProps.editorState={getCurrentContent:()=>({getPlainText:sep=>lines().join(sep)})};
+      const currentState={getCurrentContent:()=>({getPlainText:sep=>lines().join(sep)})};
+      const host={};
+      const oldRoot={tag:3,stateNode:host},newRoot=host.current={tag:3,stateNode:host};
+      oldRoot.alternate=newRoot;
+      const prior=fiber.return;
+      oldRoot.child=prior;prior.return=oldRoot;prior.child=fiber;
+      const committed=prior.alternate=newRoot.child={return:newRoot,memoizedProps:{editorState:currentState}};
+      fiber.alternate=committed.child={stateNode:box,return:committed};
+      // Initially the previous tree holds Chinese. On a later commit it
+      // may hold English even though the active model has changed back.
+      prior.memoizedProps.editorState={getCurrentContent:()=>({getPlainText:()=>window.previousDraft??'你好'})};
     }else if(kind==='slate'){
       box.dataset.slateEditor='true';
       fiber.return.memoizedProps.editor={get children(){return blocks();}};
@@ -291,7 +301,10 @@ async function whatsappLexical(page,store,hooks) {
           const stages=[];
           hooks.verifyDraft=async d=>{
             stages.push(d.stage);
-            if(stale && d.stage==='send')await page.evaluate(()=>{window.draft='中文残留';});
+            if(stale && d.stage==='send')await page.evaluate(()=>{
+              window.previousDraft=window.draft;
+              window.draft='中文残留';
+            });
             return 'ok';
           };
           await page.reload();
