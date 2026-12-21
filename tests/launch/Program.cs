@@ -47,6 +47,35 @@ internal static partial class Core
         Console.WriteLine("PASS editor failure codes, timeout and private body isolation");
     }
 
+    static void CheckRedirectResume()
+    {
+        const string sid = "redirect-session", requestId = "interception-job-302";
+        var paused = J.Node(new {
+            requestId, request = new { url = "https://web.whatsapp.com/login/" },
+            resourceType = "Document", responseStatusCode = 302, responseStatusText = "Found",
+            responseHeaders = new[] { new { name = "Location", value = "/login/qr" } }
+        });
+        foreach (bool unsupported in new[] { false, true })
+        {
+            var calls = new List<JsonNode>();
+            Cdp transport = null;
+            transport = new Cdp(raw => {
+                var command = JsonNode.Parse(raw);
+                calls.Add(command);
+                int id = (int)command["id"];
+                transport.Receive(unsupported && calls.Count == 1
+                    ? J.Stringify(new { id, error = new { code = -32601, message = "Method not found" } })
+                    : J.Stringify(new { id, result = new { } }));
+            });
+            patchPageRequest(transport, sid, paused);
+            if (calls.Count != (unsupported ? 2 : 1) || J.S(calls[0], "method") != "Fetch.continueResponse" ||
+                unsupported && J.S(calls[1], "method") != "Fetch.continueRequest" ||
+                calls.Any(c => J.S(c, "sessionId") != sid || !JsonNode.DeepEquals(c["params"], J.Node(new { requestId }))))
+                throw new Exception("302 must preserve Location and resume at the response stage");
+        }
+        Console.WriteLine("PASS 302 response resume and legacy Chromium fallback");
+    }
+
     static async Task CheckInjectionRepair()
     {
         if (DraftDecision("Hello","en")!="ok" || DraftDecision("Hello中文","en")!="block" ||
@@ -58,6 +87,10 @@ internal static partial class Core
             FinalDraftDecision("Hello","en","send")!="ok" || FinalDraftDecision("Hello原文","en","send")!="block" ||
             FinalDraftDecision("hello","en","")!="block")
             throw new Exception("host draft decision");
+        var headers=ChatPolicy(JsonNode.Parse("""[{"name":"permissions-policy","value":"camera=(self), publickey-credentials-get=*, microphone=()"},{"name":"Set-Cookie","value":"a=1"},{"name":"Set-Cookie","value":"b=2"}]""").AsArray());
+        if (headers.Count!=3 || J.S(headers[2],"value")!="camera=(self), microphone=(), publickey-credentials-get=(), publickey-credentials-create=()" ||
+            J.Stringify(FetchPatterns(true)).Contains("Response") || !J.Stringify(FetchPatterns(false)).Contains("web.whatsapp.com"))
+            throw new Exception("chat permissions or green mode");
         const string sid="shared-session";
         var prior=(injectIsolated,injectMain);
         var scheduler=Js.UiSched;
@@ -78,6 +111,7 @@ internal static partial class Core
         var other=new Cdp(_=>{});
         try
         {
+            CheckRedirectResume();
             await CheckSendEditorReasons();
             injectIsolated="fixture-isolated";injectMain="fixture-main";
             c.pages.Add(sid);other.pages.Add(sid);
@@ -1122,7 +1156,18 @@ internal static partial class Core
             DurableFile.WriteText(config,"{}");
             const string note = "privatecustomertext";
             File.WriteAllText(Path.Combine(root,"commander.log"),"2026-12-06 12:03:04 user mark "+note);
-            using var zip = new ZipArchive(new MemoryStream(Maint.diagnosticZip(root,new JsonObject())));
+            var unsafeMeta = new JsonObject {
+                ["versions"] = new JsonObject { ["shell"] = note },
+                ["health"] = new JsonArray(new JsonObject { ["kind"]="mark", ["level"]="warn", ["first"]=note, ["last"]=note })
+            };
+            using var zip = new ZipArchive(new MemoryStream(Maint.diagnosticZip(root,unsafeMeta)));
+            foreach (var entry in zip.Entries)
+            {
+                using var content = new StreamReader(entry.Open());
+                if (content.ReadToEnd().Contains(note)) throw new Exception("Unsafe diagnostic metadata");
+            }
+            if (DiagnosticPrivacy.Panel("draft: "+note).Contains(note) || DiagnosticPrivacy.Summary(note).Contains(note))
+                throw new Exception("Unsafe diagnostic sink");
             using var reader = new StreamReader(zip.GetEntry("commander.log").Open());
             var report = reader.ReadToEnd();
             if (!report.Contains("user mark") || report.Contains(note)) throw new Exception("Diagnostic redaction failed");

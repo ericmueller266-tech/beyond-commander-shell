@@ -24,6 +24,29 @@ if (args is ["--panel-ui", var panelHtml]) return AppTests.Run(panelHtml);
 int diffAt = Array.IndexOf(args, "--bridge-diff");
 if (diffAt >= 0) { int f = BridgeDiffTests.Run(args[diffAt + 1], diffAt + 2 < args.Length ? args[diffAt + 2] : "node"); Console.WriteLine(f == 0 ? "ALL PASS" : f + " failed"); return f == 0 ? 0 : 1; }
 
+if (OperatingSystem.IsWindows())
+{
+    Process StartHelper() => Process.Start(new ProcessStartInfo(Environment.ProcessPath, "--test-hang") {
+        UseShellExecute = false, CreateNoWindow = true
+    });
+    using var managed = StartHelper();
+    using var other = StartHelper();
+    using var job = new BeyondShell.BackgroundJob();
+    try
+    {
+        if (!job.Attach(managed)) throw new Exception("job assignment failed");
+        job.Dispose();
+        if (!managed.WaitForExit(4000) || other.HasExited || job.Attach(other))
+            throw new Exception("unexpected child lifetime");
+        Console.WriteLine("PASS Win32 job closes only the assigned child and rejects a closed handle");
+    }
+    finally
+    {
+        if (!managed.HasExited) managed.Kill();
+        if (!other.HasExited) other.Kill();
+    }
+}
+if (args is ["--only-job"]) return 0;
 BridgeDiffTests.CheckDesktopWindow().GetAwaiter().GetResult();
 BridgeDiffTests.CheckPolish().GetAwaiter().GetResult();
 if (args is ["--only-polish"]) return 0;

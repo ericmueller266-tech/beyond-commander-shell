@@ -82,12 +82,14 @@ let outIsolated = [
 ].join('\n');
 
 // 网页自己的环境里不放任何全局变量：匹配函数和脚本都在一个立即执行的函数里
+const chatPatterns=manifest.content_scripts.find(group=>group.js?.includes('contentscript/wbx-input-lock.js')).matches;
 const outMain = [
   '/* 由 tools/build-patch-bundle.cjs 生成，不要手改 */',
   PAGE_SHIM,
   '(function () {',
   'var TOP; try { TOP = window.top === window; } catch (e) { TOP = false; }',
   'var priv = {};',
+  'try { ('+fs.readFileSync(path.join(__dirname,'assets/chat-credentials.js'),'utf8')+')('+JSON.stringify(chatPatterns)+'); } catch {}',
   fs.readFileSync(path.join(__dirname,'assets/wa-typing.js'),'utf8'),
   'function rx(p) { return new RegExp("^" + p.replace(/[.+?^${}()|[\\]\\\\]/g, "\\\\$&").replace(/\\*/g, ".*") + "$"); }',
   'function match(ps, h) { return ps.some(function (p) { try { return rx(p).test(h); } catch (e) { return false; } }); }',
@@ -104,8 +106,7 @@ require('./signal-desktop-bundle.cjs')(patchDir,outIsolated);
 // The host can mount this self-contained capture listener while the full
 // runtime is loading. It also runs first on subsequent document starts.
 const earlyLock = read('contentscript/wbx-input-lock.js');
-const lockHosts = manifest.content_scripts.find(group=>group.js?.includes('contentscript/wbx-input-lock.js'))
-  .matches.map(match=>new URL(match).hostname);
+const lockHosts = chatPatterns.map(match=>new URL(match).hostname);
 outIsolated = "if(location.protocol==='https:'&&"+JSON.stringify(lockHosts)+
   ".some(h=>h===location.hostname||(h.startsWith('*.')&&location.hostname.endsWith(h.slice(1))))){\n" + earlyLock +
   "\n}\n/* end of early send lock */\n" + outIsolated;

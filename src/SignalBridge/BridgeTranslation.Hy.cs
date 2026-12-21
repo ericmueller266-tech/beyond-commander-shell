@@ -13,7 +13,7 @@ internal sealed partial class BridgeTranslation
     static readonly HttpClient Loopback = new(new SocketsHttpHandler {
         UseProxy = false, UseCookies = false, AllowAutoRedirect = false
     }) { Timeout = Timeout.InfiniteTimeSpan };
-    readonly SemaphoreSlim hySlot = new(1,1);
+    readonly TranslationQueue.PrioritySlots hySlot = new(1);
     long skipUntil;
     string skipReason;
 
@@ -84,9 +84,9 @@ internal sealed partial class BridgeTranslation
             Regex.Matches(output,markers,options).Any(m=>!source.Contains(m.Value,StringComparison.OrdinalIgnoreCase));
     }
 
-    async Task<string> HyTranslate(string text,string to,JsonArray context,CancellationToken ct,CancellationToken caller)
+    async Task<string> HyTranslate(string text,string to,JsonArray context,CancellationToken ct,CancellationToken caller,bool interactive)
     {
-        try { await hySlot.WaitAsync(ct); }
+        try { await hySlot.WaitAsync(interactive,ct); }
         catch (OperationCanceledException) { throw new HyFailure("混元正忙（前面还有消息在翻），这条没等到"); }
         int timeout = HyTimeout(text);
         try

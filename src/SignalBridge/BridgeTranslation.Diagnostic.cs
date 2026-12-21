@@ -108,6 +108,16 @@ internal sealed partial class BridgeTranslation
         };
     }
 
+    // A date snapshot may pin the requested alias. Preserve size and variant suffixes.
+    internal static string ModelWarning(string requested, string actual)
+    {
+        static string Family(string id) => Regex.Replace(id.ToLowerInvariant(),
+            @"^(?:models/|openai/|anthropic/)|[-_]20[0-9]{2}-?(?:0[1-9]|1[0-2])-?(?:0[1-9]|[12][0-9]|3[01])\z", "");
+        static bool Valid(string id) => id != null && Regex.IsMatch(id, @"\A[a-zA-Z0-9._:/@+-]{1,200}\z");
+        if (!Valid(requested) || !Valid(actual) || Family(requested) == Family(actual)) return null;
+        return $"模型不匹配（请求 {requested}，实际返回 {actual}）";
+    }
+
     internal async Task<BridgeReply> Diagnose(Stream body, CancellationToken ct)
     {
         long start = Environment.TickCount64;
@@ -125,7 +135,7 @@ internal sealed partial class BridgeTranslation
             return new(200, result);
         }
         HttpRequestMessage request;
-        string wire;
+        string wire, requested;
         bool responses;
         Channel channel;
         try
@@ -134,6 +144,7 @@ internal sealed partial class BridgeTranslation
                 !IsString(input["provider"], out var provider) || input["profile"] is not JsonObject profile)
                 return Result("configuration", "通道参数无效");
             request = DiagnosticRequest(provider, profile, out wire, out responses, out channel);
+            requested = provider is "google" or "deepl" ? null : JsTrim(Field(profile, "model"));
         }
         catch (Failure e) { return Result("configuration", e.Message); }
         catch (InvalidOperationException) { return Result("configuration", RouteError); }
@@ -170,6 +181,8 @@ internal sealed partial class BridgeTranslation
                     if (status is 401 or 403 && AuthCode(data) is { Length: > 0 } reason) message += $"（{reason}）";
                     return Result(code, message, status);
                 }
+                if (IsString((data as JsonObject)?["model"], out var actual) && ModelWarning(requested, actual) is string warning)
+                    return Result("model-mismatch", warning, status);
                 string preview = "";
                 try
                 {

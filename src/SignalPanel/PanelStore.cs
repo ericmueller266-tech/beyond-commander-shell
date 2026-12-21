@@ -72,7 +72,7 @@ internal sealed class PanelStore
 
     public void Log(string message)
     {
-        try { File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + message + Environment.NewLine, new UTF8Encoding(false)); }
+        try { File.AppendAllText(LogPath, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + DiagnosticPrivacy.Panel(message ?? "") + Environment.NewLine, new UTF8Encoding(false)); }
         catch (Exception e) { System.Diagnostics.Trace.TraceWarning("Panel log: {0}", e.GetType().Name); }
     }
 

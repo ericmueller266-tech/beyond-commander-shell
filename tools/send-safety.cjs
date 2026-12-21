@@ -51,8 +51,27 @@ function editingField(e) {
     return editingGesture(e) && e.target?.closest?.('textarea,input[type=text],input:not([type]),[contenteditable]:not([contenteditable=false]),[role=textbox]');
 }
 const editing=editingGesture+'\n'+editingField+'\n';
+// Restrict the Enter-only contract to the focused primary chat composer.
+// A disabled send control or two possible editors is not a buttonless chat.
+function snapEnter(el,adapter) {
+    if (location.protocol!=='https:' || !(location.hostname==='web.snapchat.com' ||
+        location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) return false;
+    if (el!==document.activeElement || adapter.editorAt(el)!==el || adapter.editors().length!==1 ||
+        el.closest('dialog,[role=dialog],[aria-modal=true],nav,aside,[data-testid*="caption" i],[data-testid*="preview" i]') ||
+        /caption|comment|search|recipient|说明|說明|评论|搜索/i.test([el.ariaLabel,el.placeholder,el.dataset.testid].join(' ')) ||
+        adapter.buttonFor(el)) return false;
+    const area=el.closest('footer,[data-testid*="compose" i],[class*="composer" i],[class*="chat-input" i],[class*="message-input" i],form');
+    if (!area && !/message|chat|聊天|消息|訊息/i.test([el.ariaLabel,el.placeholder,el.dataset.placeholder,el.dataset.testid].join(' '))) return false;
+    // Disabled controls are invisible to route(). They may sit beside an
+    // inner composer wrapper, so also inspect its enclosing form or footer.
+    const root=el.closest('footer') || el.closest('form') || area || el.parentElement;
+    return ![...root.querySelectorAll('button,[role=button],input[type=submit],[data-icon],[data-testid],[onclick]')].some(b=>
+        !adapter.owned(b) && (adapter.sendButton(b) || unknownSend(b) ||
+        /(?:^|[\s_-])send(?:$|[\s_-])|发送|傳送|送信|enviar/i.test([b.id,b.ariaLabel,b.title,b.dataset.icon,b.dataset.testid,
+            b.getAttribute('class'),b.matches('button,[role=button]')?b.textContent:''].join(' '))));
+}
 function adapterChanges(source) {
-    source=replace(source,'function createBTComposerAdapter()',editing+nonChat+'\n'+unknownSend+'\nconst readSendEditor='+reader+';\nfunction createBTComposerAdapter()');
+    source=replace(source,'function createBTComposerAdapter()',editing+nonChat+'\n'+unknownSend+'\n'+snapEnter+'\nconst readSendEditor='+reader+';\nfunction createBTComposerAdapter()');
     source=replace(source,"const text = el => String(el && ('value' in el ? el.value : el.innerText || el.textContent) || '').trim();",
         "const text = el => (readSendEditor(el,'visible') ?? el?.value ?? el?.innerText ?? '').trim();");
     source=replace(source,'const editSelector = \'[contenteditable]:not([contenteditable="false"]),textarea\';',
@@ -135,6 +154,11 @@ function guardExtraEvents(e) {
     }
     if (!field && !fields.some(n=>adapter.text(n)||draftConflict(n)) &&
         el.closest('[role=dialog],[data-testid*="caption"],[data-testid*="media-preview"]')) return;
+    // The isolated window listener must already have consumed the exact
+    // KeyboardEvent. Re-read the page's React model before reaching the site.
+    if (e.type==='keydown' && !e.isTrusted && e.key==='Enter' && target===el &&
+        snapEnter(el,adapter) && translatorReady() && !chinese(el) &&
+        !el.dispatchEvent(new Event('bt-final-enter',{bubbles:true,cancelable:true}))) return;
     if ((submit || e.type==='click') && route?.editor===el && fields.length===1 && translatorReady() &&
         !draftConflict(el) && !route.button.dispatchEvent(new Event('bt-final-'+e.type,{bubbles:true,cancelable:true}))) {
         acceptedEvents.add(e);
@@ -233,6 +257,7 @@ exports.lock = source => {
         "if (e.type.startsWith('key') && sendLike(target)) return true;\n        if (e.type==='beforeinput' && /^insert(Paragraph|LineBreak)$/.test(e.inputType) || e.type.startsWith('key') && e.key!==' ') return");
     return source;
 };
+const {addresses,entityDifference}=require('./translation-entities.cjs');
 // These functions are installed in the private world. No DOM flag, custom
 // event or language setting can create a send ticket.
 function installSendGate() {
@@ -259,12 +284,22 @@ function installSendGate() {
         el.setAttribute('data-bt-read',tag);
         try {
             const decision = await globalThis.__btRuntime.host('verifyDraft',{tag,text,language,stage},2200);
-            if (final && globalThis.__sdGate)
+            if (final && (globalThis.__sdGate || snapEnter(el,composerAdapter)))
                 final.check=()=>!el.dispatchEvent(new Event('bt-recheck-'+tag,{cancelable:true}));
             return matched && (decision==='ok'||decision==='review') && el.dataset.btRead===tag && exact(el,text);
         } finally {
             if (el.dataset.btRead===tag) el.removeAttribute('data-bt-read');
         }
+    }
+    // A null adapter result can also mean disabled or ambiguous controls.
+    function enterOnly(el) {
+        if (!globalThis.__sdGate) return snapEnter(el,composerAdapter);
+        if (!el.matches(globalThis.__sdGate.field) ||
+            el.closest('[role=dialog],dialog,.module-Modal') || document.activeElement!==el || buttonFor(el)) return false;
+        const area=el.closest('.CompositionArea') || el.closest('[data-testid="CompositionInput"]');
+        return !area.querySelector('.CompositionArea__button-edit,.CompositionArea__button-send') &&
+            ![...area.querySelectorAll('button,[role=button],input[type=submit]')].some(b=>
+                composerAdapter.sendButton(b) || /send|发送|傳送|送信|enviar/i.test([b.ariaLabel,b.title,b.className,b.dataset.testid,b.textContent].join(' ')));
     }
     function ticketMatches(button) {
         const t = approved;
@@ -273,6 +308,16 @@ function installSendGate() {
             (t.manual || translated === t.state && !leakBlocked(t.state.text));
     }
     const accepted = new WeakSet();
+    // A DOM event cannot carry a KeyboardEvent reference across isolated
+    // worlds. Only acknowledge MAIN during that exact event's capture phase.
+    document.addEventListener('bt-final-enter',e=>{
+        const event=approved?.captured;
+        if (!event || event.eventPhase!==Event.CAPTURING_PHASE || event.currentTarget!==window ||
+            event.target!==e.target || !accepted.has(event) || !ticketMatches(null) ||
+            !snapEnter(e.target,composerAdapter)) return;
+        approved.captured=null;
+        e.preventDefault();
+    },true);
     // MAIN rechecks the DOM and any readable model in the same task as click.
     for (const kind of ['click','submit']) document.addEventListener('bt-final-'+kind, e=>{
         if (!approved || approved[kind+'Checked'] || !ticketMatches(e.target)) return;
@@ -286,7 +331,7 @@ function installSendGate() {
         try { identity=JSON.parse(state.mark); }
         catch { return cancel('无法识别当前会话，未发送'); }
         if (!Array.isArray(identity)) return cancel('无法识别当前会话，未发送');
-        if (!button || button!==buttonFor(el)) return siteChanged({why:'button',host:location.hostname});
+        if (button ? button!==buttonFor(el) : !enterOnly(el)) return siteChanged({why:'button',host:location.hostname});
         if (verifying || held || !usable(state) || state.el!==el || needsReview()) return cancel('草稿或保护状态已改变，未发送');
         verifying=true;
         try {
@@ -304,19 +349,32 @@ function installSendGate() {
                 // cancelling a custom event cannot replace this user action.
                 if (!window.confirm('仅发送这一条中文原文？\n收件人：'+manualRecipient(el,identity)+'\n\n'+state.text)) return;
             }
+            const diff=entityDifference((manual ? translated : state)?.original,state.text);
+            if(diff && !window.confirm(diff+'\n确认按当前内容发送？'))return;
             const final={};
             if (sequence!==seq || !usable(state) || !await verify(el,state.text,cfg.lang,manual?'confirmed':'send',final) ||
-                sequence!==seq || !usable(state) || button!==buttonFor(el) || button.disabled ||
+                sequence!==seq || !usable(state) || (button ? button!==buttonFor(el) || button.disabled : !enterOnly(el)) ||
                 manual && (hanPending || (cfg.lang==='zh-CN' ? !usable(translated) : !hanConfirm)) ||
                 !manual && (translated!==state || leakBlocked(state.text)) || final.check && !final.check()) {
                 return cancel('输入框、编辑器草稿、会话或保护状态不一致，未发送');
             }
-            const click=new MouseEvent('click',{bubbles:true,cancelable:true,composed:true});
-            approved={state,button,manual,seq,click,until:performance.now()+300};
-            try { button.dispatchEvent(click); }
-            finally { approved=null; translated=null; cancelConfirm(); }
-            clearPreview();
-            watchSentEcho(el,state.text);
+            if (button) {
+                const rect=button.getBoundingClientRect();
+                const left=Math.max(0,rect.left),right=Math.min(innerWidth,rect.right);
+                const top=Math.max(0,rect.top),bottom=Math.min(innerHeight,rect.bottom);
+                const hit=right>left && bottom>top && document.elementFromPoint((left+right)/2,(top+bottom)/2);
+                if (!hit || !button.contains(hit))return notify('发送按钮被遮挡，请先关闭浮层或滚动到按钮后再发送');
+            }
+            const options={bubbles:true,cancelable:true,composed:true};
+            const event=button ? new MouseEvent('click',options) :
+                new KeyboardEvent('keydown',{...options,key:'Enter',code:'Enter',keyCode:13,which:13});
+            approved={state,button,manual,seq,[button?'click':'enter']:event,until:performance.now()+300};
+            try { (button || el).dispatchEvent(event); }
+            finally {
+                approved=null; translated=null; cancelConfirm();
+                clearPreview();
+                watchSentEcho(el,state.text);
+            }
         } catch { cancel('指挥舱未确认编辑器草稿，已停止发送。请检查连接或刷新页面。'); }
         finally { verifying=false; }
     }
@@ -358,7 +416,13 @@ function installSendGate() {
         const fields=field?[field]:submit?editors().filter(el=>target.contains(el)):route?.editors||[];
         if (!fields.length) return false;
         const el=fields[0], button=route?.button;
-        if (approved && ticketMatches(button)) {
+        if (approved?.enter===e && target===approved.state.el && field===target &&
+            ticketMatches(null) && enterOnly(field)) {
+            approved.enter=null;
+            if (!globalThis.__sdGate) { approved.captured=e; accepted.add(e); }
+            return 'approved-enter';
+        }
+        if (approved && button && ticketMatches(button)) {
             if (e===approved.click && !approved.clicked && route.editor===el) {
                 approved.clicked=true; accepted.add(e); return true;
             }
@@ -510,11 +574,11 @@ exports.translator = source => {
             if (outgoing !== job || !valid(s) || composing || document.hidden) return;
             if (decision !== 'ok' && decision !== 'review' || !hanOk(result) && leaksChinese(result)) {`);
     swap('observed = value(el); editRev++; translated = snapshot(el);',
-         'observed = value(el); editRev++; translated = {...snapshot(el),verified:true};');
+         'observed = value(el); editRev++; translated = {...snapshot(el),verified:true,original:originalText}; const difference=entityDifference(originalText,result);');
     // A language setting is not evidence that a provider translated the text.
     // A Chinese echo, or one followed by a kana suffix, must never auto-send.
     swap("else if (cfg.lang==='zh-CN') notify('中文已通过翻译通道，请核对后再次发送');",
-         "else if (decision==='review' || cfg.lang==='zh-CN' || leaksChinese(result)) notify('请核对输入框中的译文，确认无误后再发送');");
+         "else if (difference) notify(difference); else if (decision==='review' || cfg.lang==='zh-CN' || leaksChinese(result)) notify('请核对输入框中的译文，确认无误后再发送');");
     swap("const hanTarget = () => cfg.lang === 'zh-CN' ||", "const hanTarget = () =>");
     swap("const value = el => clean(el ? ('value' in el ? el.value : el.innerText || el.textContent) : '');",
          "const value = el => clean(readSendEditor(el,'visible') ?? el?.value ?? el?.innerText ?? '');");
@@ -535,10 +599,11 @@ exports.translator = source => {
         return manualDraft && manualDraft.button===button && strictGuardReady() &&
             valid(manualDraft.snapshot) && buttonFor(manualDraft.snapshot.el)===button;
     }`);
-    source=section(source,'    function act(el, b) {','    // ===== UI 5.12',manualRecipient+'\n'+installSendGate+'\n    const gate=installSendGate(), act=gate.act;');
+    source=section(source,'    function act(el, b) {','    // ===== UI 5.12',manualRecipient+'\n'+entityDifference+'\n'+installSendGate+'\n    const gate=installSendGate(), act=gate.act;');
     source=section(source,'    // 回车直发（只用于','    // After a send','');
     source=section(source,'    // BT_SEND_TRANSLATE_FIX_V2','function waContactControl(target)', '');
     source=section(source,'        // 输入法组词时不阻断','        // Unknown buttons and non-text media',`
+        if (gate.accepted.delete(e)) return;
         if (composerAdapter.editorAt(e.target) && !editingGesture(e)) stop(e);
     },true);
     window.addEventListener('click',e=>{
@@ -674,6 +739,8 @@ function signalInputGate() {
             return false;
         }
         if(chineseProblem(input.value)){draftStatus.textContent='含中文，请点击发送并单独确认';return false;}
+        const diff=entityDifference(confirmed?.original,input.value);
+        if(diff && (!window.confirm(diff+'\n确认按当前内容发送？') || !verified() || blocked()))return false;
         permit={result:confirmed,safe:signalScope(state,input),until:Date.now()+300};
         return true;
     }
@@ -761,7 +828,10 @@ exports.signalTools=source=>{
             draftStatus.textContent='输入框或引用已变化，未发送';return;
         }
         undo=`);
-    swap('confirmed={id:s.id,text:out,epoch};','confirmed={id:s.id,text:out,epoch,safe,rev};');
+    swap('function cacheDescriptor(',addresses+'\n'+entityDifference+'\nfunction cacheDescriptor(');
+    swap('confirmed={id:s.id,text:out,epoch};','confirmed={id:s.id,text:out,epoch,safe,rev,original:s.text};');
+    swap("if(cfg.reverse!=='off'){const translated=snap();", "const difference=entityDifference(s.text,out);if(difference){draftStatus.textContent=difference;toast(difference,true);} if(cfg.reverse!=='off'){const translated=snap();");
+    swap("draftStatus.textContent='中文回翻：'+back","draftStatus.textContent=(difference?difference+'\\n':'')+'中文回翻：'+back");
     swap("cfg.draft!=='off' && !!confirmed && isSameDraft(confirmed,snap())","cfg.draft!=='off' && sending.verified()");
     source=section(source,' function beforeSend(){if(productivity.isOpen())',' let replyGeneration=0;',
         protectCaption+'\n'+editingGesture+'\n'+signalValueMatches+'\n'+signalEdits+'\n'+signalInputGate+'\n const sending=signalInputGate();');
@@ -798,12 +868,13 @@ function protectCaption(caption, buttons) {
             const out=await translateText({id:state.activeId,message:'caption',text:caption.value,to:cfg.lang,lane:'draft',force:true,context:[]});
             if (current!==version||configRev!==rev||!safe()||document.hidden)return;
             if (!out?.trim()||chineseProblem(out))return hint('说明文字仍含中文或为空，未发送');
+            const original=caption.value;
             caption.value=out;
             if (caption.value!==out || !signalValueMatches(caption))return hint('说明文字写入异常，未发送');
             await Promise.resolve();
             if (version===current && configRev===rev && safe(out) && signalValueMatches(caption)) {
-                result={rev,safe:signalScope(state,caption)};
-                toast('说明已翻译，请核对后点击发送');
+                result={rev,original,safe:signalScope(state,caption)};
+                toast(entityDifference(original,out)||'说明已翻译，请核对后点击发送');
             }
         } catch {hint('说明翻译失败，未发送');}
     },true);
@@ -820,6 +891,8 @@ function protectCaption(caption, buttons) {
         if(!signalValueMatches(caption) || caption.value && (!result?.safe() || result.rev!==configRev || chineseProblem(caption.value))){
             hint('请先在说明框翻译，核对后点击发送');return false;
         }
+        const diff=entityDifference(result?.original,caption.value);
+        if(diff && (!window.confirm(diff+'\n确认按当前说明发送？') || !result?.safe() || !signalValueMatches(caption)))return false;
         invalidate();
         return true;
     };

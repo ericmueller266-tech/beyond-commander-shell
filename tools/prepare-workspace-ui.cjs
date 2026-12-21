@@ -13,6 +13,7 @@ if (mode === 'signal') {
  const signal = path.join(directory, 'public') + path.sep;
  const opener=require('./translation-opener.cjs');
  edit(path.join(directory,'src/translation-service.js'),opener.signalService);
+ edit(path.join(directory,'src/translation-service.js'),require('./translation-entities.cjs').signal);
  edit(signal+'ui-errors.js',opener.uiErrors);
  edit(signal+'workspace-tools.js',s=>{
    const status="draftStatus.textContent='翻译失败，原文保留：'+e.message;";
@@ -71,6 +72,8 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
  edit(signal+'workspace-tools.js',s=>vault.patch("import './bt-translate-core.js';\n"+s));
  edit(signal+'workspace-tools.js',require('./composer-scope.cjs').signal);
  edit(signal+'workspace-tools.js',require('./send-safety.cjs').signalTools);
+ edit(signal+'translation-scheduler.js',require('./translation-priority.cjs').signal);
+ edit(signal+'workspace-tools.js',require('./translation-priority.cjs').workspace);
  edit(signal+'adult-media-picker.js',require('./send-safety.cjs').signalPicker);
  edit(path.join(directory,'src/single-reviews.js'),s=>{
    if(!s.includes('now() + 15000'))throw Error('Signal review timeout changed');
@@ -78,6 +81,11 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
  });
  edit(signal+'translation-cache.js',vault.scopedClear);
  require('./signal-ui-fixes.cjs').translationPanels(signal);
+ const privacy=require('./diagnostic-privacy.cjs');
+ edit(path.join(directory,'src/server.js'),privacy.server);
+ edit(path.join(directory,'src/translation-service.js'),privacy.service);
+ edit(signal+'translation-diagnostics.js',privacy.diagnostic);
+ edit(signal+'translation-failures.js',privacy.failures);
 } else if (mode === 'app') {
  const ui = path.join(directory, 'ui') + path.sep;
  const web = path.join(directory, 'patch/contentscript') + path.sep;
@@ -185,6 +193,13 @@ const sendSafety=require('./send-safety.cjs');
 edit(web+'wbx-input-lock.js',sendSafety.lock);
 edit(web+'wbx-main-send-guard.js',sendSafety.main);
 edit(web+'wbx-translate.js',sendSafety.translator);
+edit(web+'wbx-translate.js',require('./translation-entities.cjs').web);
+edit(web+'wbx-translate.js',require('./translation-priority.cjs').web);
+const privacy=require('./diagnostic-privacy.cjs');
+edit(web+'wbx-translate.js',privacy.web);
+edit(web+'wbx-crm.js',privacy.crm);
+edit(web+'wbx-main-send-guard.js',privacy.guard);
+edit(path.join(directory,'patch/background/bt-log.js'),privacy.logger);
 edit(ui+'app.css',s=>s.includes('.translation-pending')?s:s+`
 #modalActions:has(.translation-pending){align-items:center;flex-wrap:wrap}
 .translation-pending{margin-right:auto;color:var(--ink-2);font-size:13px;flex:1 1 160px}

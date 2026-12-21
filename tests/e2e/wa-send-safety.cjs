@@ -48,6 +48,38 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       catch {console.error('FAIL',label,actual);failures.push({label,actual,expected});}
     }
     await require('./edited-draft.cjs')(page,{url:origin+'/'});
+    await start('en',english,'edge','quick');
+    await box.press('Enter');
+    await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
+    await send.evaluate(b=>{
+      const {left,top,width,height}=b.getBoundingClientRect();
+      const layer=document.createElement('aside');
+      layer.id='picker';
+      layer.style.cssText='position:fixed;z-index:2147483647;left:'+left+'px;top:'+top+'px;width:'+width+'px;height:'+height+'px';
+      document.body.append(layer);
+    });
+    await box.press('Enter');
+    await page.locator('#ct-toast').filter({hasText:'被遮挡'}).waitFor();
+    await expectSent('picker blocks verified button');
+    await page.locator('#picker').evaluate(n=>n.remove());
+    await send.click();
+    await page.waitForFunction(()=>sent.length);
+    await expectSent('uncovered button reverified',[english]);
+    await start('en','Price $1500');
+    await box.fill('报价 $150');
+    await box.press('Enter');
+    await page.locator('#ct-toast').filter({hasText:'$1500'}).waitFor();
+    await page.waitForTimeout(550);
+    await expectSent('direct mode stops for changed amount');
+    const reviews=[];
+    for(const accept of [false,true]){
+      page.once('dialog',async d=>{reviews.push(d.message());if(accept)await d.accept();else await d.dismiss();});
+      await send.click();
+      if(accept)await page.waitForFunction(()=>sent.length);
+      await expectSent('amount review '+accept,accept?['Price $1500']:[]);
+    }
+    assert.equal(reviews.length,2);
+    assert.match(reviews[0],/\$150\n.*\$1500/);
     await start('en',english,'off');
     await send.press('Space');
     await send.press('Enter');

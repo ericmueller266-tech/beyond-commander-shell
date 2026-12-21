@@ -28,7 +28,8 @@ internal static class Log
         try { var it = Health.Mon.FromLog(line); if (it != null && it.level != "info") OnHealthDirty?.Invoke(); } catch { }
         lock (Gate)
         {
-            Buf.Add(Js.IsoNow() + " " + line + "\n");
+            var kind = Maint.DiagnosticEvent(line) ?? "event";
+            Buf.Add(Js.IsoNow() + " " + kind + (kind == line ? "" : " " + DiagnosticPrivacy.Summary(line)) + "\n");
             if (Buf.Count > 5000) Buf.RemoveRange(0, Buf.Count - 5000);   // 磁盘一直写不进去时不让内存越攒越多
             if (!scheduled && !writing) { scheduled = true; Later(); }
         }

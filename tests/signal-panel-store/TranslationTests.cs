@@ -78,7 +78,10 @@ static partial class BridgeDiffTests
         Add("hymt","Please send $45 today","es",Hy("Hoy"),Hy("Hoy $45"));
         Add("hymt","Call 1234","es",Hy("Llame"),Hy("Otra"));
         Add("hymt","Call 1234","es",Hy("Llame"),Response("offline",500));
-        Add("hymt","open https://example.org","es",Hy("Abrir"),Hy("Abrir https://example.org"));
+        Add("hymt","open https://example.org","es",Hy("Abrir"),Hy("Abrir __BT_URL_0__"));
+        Add("deepl","请发给 a+b@ex.org 和 ex.org/p?a=1&x=3","en",Response("""{"translations":[{"text":"Send to __BT_URL_0__ and __BT_URL_1__"}]}"""));
+        Add("local","https://a.com/q?x=1 123 😀 a@b.org","en");
+        Add("google","www.test.org/path 123","zh-CN");
         Add("hymt","Hello","es",Hy(new string('a',120),"length"));
         Add("hymt","Hello","es",Hy("[Source Text] Hello"),Hy("[Source Text] Hello"));
         Add("hymt","Hello","es",Hy("[Source Text] Hello"),Hy("Hola"));
@@ -251,6 +254,11 @@ static partial class BridgeDiffTests
             diagnostics.Add(new JsonObject{["diagnostic"]=true,
                 ["request"]=JsonNode.Parse("""{"provider":"venice","profile":{"key":"demo","model":"test"}}"""),
                 ["responses"]=new JsonArray(Response("""{"error":{"code":"insufficient_quota"}}""",status))});
+        int modelCases = diagnostics.Count;
+        foreach (var actual in new[] { "gpt-4o-2024-08-06", "OPENAI/gpt-4o-20240806", "gpt-4o-mini", "" })
+            diagnostics.Add(new JsonObject{["diagnostic"]=true,
+                ["request"]=JsonNode.Parse("""{"provider":"openai","profile":{"key":"demo","model":"gpt-4o"}}"""),
+                ["responses"]=new JsonArray(Response($$$"""{"model":"{{{actual}}}","choices":[{"message":{"content":"Hello"}}]}"""))});
         var baseline=RunNode(node,Path.Combine(Path.GetDirectoryName(driver),"translation-driver.mjs"),src,diagnostics,temp,temp);
         for(int i=0;i<diagnostics.Count;i++){
             mock.Calls=new();
@@ -259,6 +267,9 @@ static partial class BridgeDiffTests
             var result=await translation.Diagnose(input,default);
             result.Body.AsObject().Remove("elapsedMs");
             var actual=new JsonObject{["status"]=result.Status,["body"]=result.Body,["calls"]=mock.Calls};
+            if (i >= modelCases) Check(i == modelCases + 2
+                ? (string)result.Body["message"] == "模型不匹配（请求 gpt-4o，实际返回 gpt-4o-mini）"
+                : (bool)result.Body["ok"], "model snapshot or mismatch " + i);
             Check(Same(actual,baseline[i]),"channel diagnostic: "+i+" "+diagnostics[i]["request"]["provider"]);
             if(!Same(actual,baseline[i]))Console.WriteLine($"synthetic expected {Short(baseline[i])} actual {Short(actual)}");
         }

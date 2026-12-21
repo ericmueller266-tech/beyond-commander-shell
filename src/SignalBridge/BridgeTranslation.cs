@@ -72,10 +72,10 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
             view?.Dispose();
             memory?.Dispose();
             mutex?.Dispose();
-            Slots.Dispose();
+
         }
 
-        internal readonly SemaphoreSlim Slots = new(2, 2);
+        internal readonly PrioritySlots Slots = new(2);
         internal long Next, Until;
         internal int Users, Failures;
         internal string Reason;
@@ -193,13 +193,42 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
         }
     }
 
+    // Grant queued work in FIFO order within each class. Cancellation and
+    // handoff race through TrySet*, so a cancelled waiter cannot consume a slot.
+    internal sealed class PrioritySlots(int capacity)
+    {
+        readonly Queue<TaskCompletionSource> high = new(), low = new();
+        int available = capacity;
+        public async Task WaitAsync(bool interactive, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            var waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (high)
+            {
+                if (available > 0) { available--; return; }
+                (interactive ? high : low).Enqueue(waiter);
+            }
+            using var registration = ct.Register(() => waiter.TrySetCanceled(ct));
+            await waiter.Task;
+        }
+        public void Release()
+        {
+            lock (high)
+            {
+                while (high.TryDequeue(out var next) || low.TryDequeue(out next))
+                    if (next.TrySetResult()) return;
+                available++;
+            }
+        }
+    }
+
     internal sealed class Lease(Action release) : IDisposable
     {
         Action pending = release;
         public void Dispose() => Interlocked.Exchange(ref pending, null)?.Invoke();
     }
 
-    internal async Task<Lease> Enter(string key, bool manual, CancellationToken ct)
+    internal async Task<Lease> Enter(string key, bool manual, CancellationToken ct, bool interactive = false)
     {
         Route r;
         lock (routes) { r = Get(key); r.Users++; }
@@ -216,7 +245,7 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
         }
         try
         {
-            await r.Slots.WaitAsync(ct);
+            await r.Slots.WaitAsync(interactive || manual, ct);
             local = true;
             while (true)
             {
@@ -316,6 +345,10 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
                 context == null || context.Count > (mode == "reply" ? 8 : 12) ||
                 context.Any(x => !IsString(x,out var v) || v.Length > 4000)) throw new Failure(Invalid);
             bool manual = mode == "translate" && (input["manual"] is JsonValue flag && flag.TryGetValue<bool>(out var enabled) && enabled || Truthy(input["cache"]?["force"]));
+            bool interactive = manual || mode == "reply" || input["interactive"] is JsonValue priority && priority.TryGetValue<bool>(out var high) && high;
+            var isolation = new Isolation(text + "\n" + string.Join("\n",context.Select(x=>(string)x)) + "\n" + Field(input,"prompt"));
+            var wire = isolation.Mask(text, true);
+            if (mode == "translate" && isolation.Skip) return new(200, new JsonObject { ["text"] = text });
             var entry = mode == "translate" ? vault?.Identify(input, to, text) : null;
             ct.ThrowIfCancellationRequested();
             if (entry is {} id && !manual && vault.Read(id) is string cached)
@@ -336,21 +369,26 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             if (ai && key.Any(char.IsControl)) throw new Failure(Invalid);
             if (!ai && mode == "reply") throw new Failure("智能回复需要选择 AI 通道");
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            text = wire;
+            for (int i=0; i<context.Count; ++i) context[i] = isolation.Mask((string)context[i]);
+            if (ai && input.ContainsKey("prompt")) input["prompt"] = isolation.Mask(Field(input,"prompt"));
             int budget = provider switch { "local" => 12000, "hymt" => HyTimeout(text) + 5000, _ => 45000 };
             if (scheduleDeadline == null) deadline.CancelAfter(budget);
             else scheduleDeadline(deadline,budget);
             started = true;
-            var result = ai ? await Ai(input,provider,text,to,key,context,mode=="reply",model,format=="responses",trail,deadline.Token,channel,manual)
+            var result = ai ? await Ai(input,provider,text,to,key,context,mode=="reply",model,format=="responses",trail,deadline.Token,channel,manual,interactive)
                 : provider == "hymt"
-                ? await HyTranslate(text, to, context, deadline.Token,ct)
-                : await Translate(provider, text, to, key, context, Truthy(input["noExtras"]), deadline.Token, manual);
+                ? await HyTranslate(text, to, context, deadline.Token,ct,interactive)
+                : await Translate(provider, text, to, key, context, Truthy(input["noExtras"]), deadline.Token, manual, interactive);
             ct.ThrowIfCancellationRequested();
+            result = isolation.Restore(result);
             if (entry is {} target && trail.Count == 0) vault.Write(target, result);
             var success = new JsonObject { ["text"] = result };
             if (trail.Count > 0) success["trail"] = trail;
             return new(200, success);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (RegexMatchTimeoutException) { return Error(Invalid); }
         catch (HyFailure ex)
         {
             ct.ThrowIfCancellationRequested();
@@ -471,9 +509,9 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
         throw new Failure(reason + "（暂停请求，剩余 " + left + " 秒）", left);
     }
 
-    async Task<TranslationQueue.Lease> WaitTurn(string bucket, bool manual, CancellationToken ct)
+    async Task<TranslationQueue.Lease> WaitTurn(string bucket, bool manual, CancellationToken ct, bool interactive)
     {
-        var lease = await limits.Enter(bucket, manual, ct);
+        var lease = await limits.Enter(bucket, manual, ct, interactive);
         if (lease == null) CheckLimit(bucket);
         return lease ?? throw new Failure("请稍后重试");
     }
@@ -493,10 +531,15 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
         return new Failure(quota||limit?state.reason+"（"+retry+" 秒后可重试）":"翻译服务返回 429，请检查密钥、模型或额度",retry);
     }
 
-    internal Task<string> TranslateLocalAsync(string text, CancellationToken ct) =>
-        Translate("local", text, "en", "", new JsonArray(), false, ct);
+    internal async Task<string> TranslateLocalAsync(string text, CancellationToken ct)
+    {
+        var isolation = new Isolation(text);
+        var wire = isolation.Mask(text, true);
+        if (isolation.Skip) return text;
+        return isolation.Restore(await Translate("local", wire, "en", "", new JsonArray(), false, ct));
+    }
 
-    async Task<string> Translate(string provider, string text, string to, string key, JsonArray context, bool noExtras, CancellationToken ct, bool manual = false)
+    async Task<string> Translate(string provider, string text, string to, string key, JsonArray context, bool noExtras, CancellationToken ct, bool manual = false, bool interactive = true)
     {
         bool zh = Chinese(text);
         bool edge = provider == "local";
@@ -540,7 +583,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             string bucket=TranslationQueue.Bucket(request.RequestUri,key);
             bool bypass = manual;
             manual = false;
-            using var turn = await WaitTurn(bucket, bypass, ct);
+            using var turn = await WaitTurn(bucket, bypass, ct, interactive);
             using var route=transport==null&&provider=="deepl"?KeyTransport?.Invoke(request):null;
             request.Version = System.Net.HttpVersion.Version20;
             request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;

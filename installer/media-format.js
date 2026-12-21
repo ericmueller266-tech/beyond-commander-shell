@@ -84,9 +84,9 @@ export async function formatMedia(file, format, runtime, clipInput = null) {
     const run = async args => {
       try { return await runProcess(ffmpeg,[...input,...args,'-threads','2','-y',fileName],{cwd:dir,timeout:120000}); }
       catch (error) {
-        // FFmpeg 自己说的原因（最后一行有内容的输出）一起显示、写进日志
+        // 界面仍显示最后一行。命令参数和 stderr 可能带有私人文件名，不写入日志。
         const reason = String(error.diagnostic || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean).pop() || '';
-        if (reason) console.error('[media-format] ffmpeg failed:', args.join(' '), '\n' + String(error.diagnostic).slice(-1500));
+        if (reason) console.error('[media-format] ffmpeg failed, diagnostic length:', String(error.diagnostic).length);
         throw Object.assign(Error('媒体转换失败' + (reason ? '：' + reason.slice(0, 160) : '：' + error.message)), {mediaError:'media-conversion', diagnostic:error.diagnostic});
       }
     };

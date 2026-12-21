@@ -17,6 +17,8 @@ const editorKind=site=>site.includes('messenger')||site.includes('whatsapp')?'le
   site.startsWith('pof.com')?'input':'textarea';
 const fixture=site=>{
   const popup=/^(?:www\.)?(?:facebook|instagram)\.com\/$/.test(site);
+  const snap=site.includes('snapchat.com')&&site.endsWith('?enter');
+  const sendLabel=site.includes('messenger.com')?'Press enter to send':site.includes('facebook.com')?'按 Enter 键发送':'Send';
   const field=editorKind(site)==='input'?'<input type="text" id="entry" aria-label="Message">':
     editorKind(site)!=='textarea'
     ? '<div id="entry" contenteditable="true" role="textbox" aria-label="Message"></div>'
@@ -24,10 +26,9 @@ const fixture=site=>{
   return `<!doctype html><meta charset="utf-8"><div id="app"><div id="side"><div id="pane-side"></div></div>
   <main id="main" data-conversation-id="chat-123"><header><span title="Alice">Alice</span></header><div id="conversation-message-list" data-id="false_123456789@c.us_ABC"></div>
   <footer ${popup?'role="dialog"':''}>
-    <form class="csms-chat-composer-frame">
-      <div class="csms-chat-composer-frame__content">${field}</div>
-      <div class="csms-chat-composer-frame__action"><button id="go" type="button"
-        class="csms-chat-composer-action--active" aria-label="Send">Send</button></div>
+    <form class="${snap?'chat-input':'csms-chat-composer-frame'}">
+      <div class="${snap?'chat-composer-content':'csms-chat-composer-frame__content'}">${field}</div>
+      ${snap?'<button type="button" aria-label="Emoji">😊</button>':'<div class="csms-chat-composer-frame__action"><button id="go" type="button" class="csms-chat-composer-action--active" aria-label="'+sendLabel+'">'+(sendLabel==='Send'?'Send':'')+'</button></div>'}
     </form>
   </footer></main></div>
   <script>
@@ -35,7 +36,7 @@ const fixture=site=>{
     const box=document.getElementById('entry'),button=document.getElementById('go');
     const record=e=>{sent.push([e.type,box.value??box.textContent]);e.preventDefault()};
     for(const type of ['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click'])
-      button.addEventListener(type,record);
+      button?.addEventListener(type,record);
     for(const type of ['keydown','keypress','keyup'])
       document.addEventListener(type,e=>{if(e.key==='Enter'&&!e.shiftKey||e.target===button&&e.key===' ')record(e)});
     box.addEventListener('beforeinput',e=>{if(e.inputType==='insertParagraph')record(e)});
@@ -118,7 +119,14 @@ function mountEditor(box,kind) {
     });
   }
   const button=document.querySelector('#go');
-  button.addEventListener('click',()=>{sent.at(-1)[1]=draft;});
+  button?.addEventListener('click',()=>{sent.at(-1)[1]=draft;});
+  if(!button)box.addEventListener('keydown',e=>{
+    if(e.key!=='Enter'||e.shiftKey||e.keyCode===229||e.isComposing)return;
+    e.preventDefault();e.stopPropagation();
+    sent.push([e.type,draft]);
+    window.delivered=e;
+    if(sent.length===1)box.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,bubbles:true,cancelable:true}));
+  });
   for(const type of ['keydown','keypress','keyup','beforeinput'])
     box.closest('form').addEventListener(type,e=>{
       if(e.isComposing || e.keyCode===229 || e.shiftKey && e.key==='Enter' || e.inputType==='insertLineBreak')
@@ -342,6 +350,54 @@ async function whatsappLexical(page,store,hooks) {
   delete hooks.readFailure;
 }
 
+// Use a React-backed editor without a send button on both supported origins.
+async function snapchatEnter(page) {
+  for(const site of ['web.snapchat.com/','www.snapchat.com/web']){
+    const url='https://'+site+'?enter', editor=page.locator('#entry');
+    const cfg=store['gm:translate:chat-tr-all-v3:'+new URL(url).origin]={
+      draft:'edge',sendMode:'quick',lang:'en',reverse:'off',bubble:'off',livePreview:false,
+      btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+    hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
+      body:Buffer.from(JSON.stringify([{translations:[{text:'Hello',to:'en'}]}])).toString('base64')});
+    for(const action of ['quick','edit','direct','stale','block','dialog','disabled']){
+      const stages=[];
+      cfg.sendMode=action==='direct'?'direct':'quick';
+      hooks.verifyDraft=async d=>{
+        stages.push(d.stage);
+        if(d.stage==='send' && action==='stale')await page.evaluate(()=>{window.draft='中文残留'});
+        return d.stage==='send' && action==='block'?'block':'ok';
+      };
+      await page.goto(url);
+      await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+      await editor.evaluate(mountEditor,'react');
+      await editor.focus();
+      await editor.dispatchEvent('keydown',{key:'Enter',code:'Enter',keyCode:13});
+      assert.deepEqual(await page.evaluate(()=>sent),[],site+' unverified Chinese');
+      await editor.press('Enter');
+      if(action!=='direct'){
+        await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
+        assert.deepEqual(await page.evaluate(()=>sent),[]);
+        if(action==='edit'){await editor.press('Control+End');await page.keyboard.insertText('!');}
+        if(action==='dialog')await editor.evaluate(el=>el.closest('footer').role='dialog');
+        if(action==='disabled')await editor.evaluate(el=>el.closest('form').insertAdjacentHTML('beforeend','<button aria-label="Send" disabled></button>'));
+        await editor.press('Enter');
+      }
+      if(['quick','direct','edit'].includes(action)){
+        await page.waitForFunction(()=>sent.length===1).catch(async e=>{
+          console.error(site,action,stages,await page.locator('#ct-toast,#bt-main-guard-alert,#bt-input-lock-status').allTextContents());throw e;
+        });
+        await editor.evaluate(el=>el.dispatchEvent(window.delivered));
+        assert.deepEqual(await page.evaluate(()=>sent),[['keydown',action==='edit'?'Hello!':'Hello']],site+' '+action);
+      }else{
+        await page.waitForTimeout(950);
+        assert.deepEqual(await page.evaluate(()=>sent),[],site+' '+action);
+      }
+      if(!['dialog','disabled'].includes(action))assert.deepEqual(stages,['write','send'],site+' '+action);
+    }
+    delete hooks.verifyDraft;
+    console.log('PASS Snapchat Enter-only, replay, nested, stale React, blocked host, dialog and disabled control',site);
+  }
+}
 // A real Google Voice thread is in itemId, not a DOM conversation ID.
 // Exercise the private-world confirmation and both sides of the host read.
 async function routeChecks(page) {
@@ -418,6 +474,7 @@ async function routeChecks(page) {
     page.setDefaultTimeout(5000);
     await whatsappLexical(page,store,hooks);
     await routeChecks(page);
+    await snapchatEnter(page);
     assert.ok(log.includes('lost hello') && log.includes('hello'));
     for(const site of sites){
       const url='https://'+site;

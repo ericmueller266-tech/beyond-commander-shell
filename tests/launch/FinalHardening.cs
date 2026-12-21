@@ -108,7 +108,7 @@ namespace BeyondShell.SignalBridge
                 var channel=provider=="custom"?new Channel(new Uri("https://example.org/chat/completions"),"chat","none"):null;
                 for(int i=0;i<2;i++){
                     var value=provider=="deepl"?await bridge.Translate(provider,"你好","en","test",new(),false,default):
-                        await bridge.Ai(new(),provider,"你好","en","test",new(),false,model,false,new(),default,channel,false);
+                        await bridge.Ai(new(),provider,"你好","en","test",new(),false,model,false,new(),default,channel,false,interactive:true);
                     if(value!="Hello")throw new Exception("translation fallback "+provider);
                 }
                 if(handler.Calls!=3)throw new Exception("rejection cache "+provider);
