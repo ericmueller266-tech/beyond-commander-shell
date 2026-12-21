@@ -13,6 +13,7 @@ if (mode === 'signal') {
  const signal = path.join(directory, 'public') + path.sep;
  const opener=require('./translation-opener.cjs');
  edit(path.join(directory,'src/translation-service.js'),opener.signalService);
+ edit(path.join(directory,'src/translation-service.js'),require('./translation-entities.cjs').signal);
  edit(signal+'ui-errors.js',opener.uiErrors);
  edit(signal+'workspace-tools.js',s=>{
    const status="draftStatus.textContent='翻译失败，原文保留：'+e.message;";
@@ -185,6 +186,7 @@ const sendSafety=require('./send-safety.cjs');
 edit(web+'wbx-input-lock.js',sendSafety.lock);
 edit(web+'wbx-main-send-guard.js',sendSafety.main);
 edit(web+'wbx-translate.js',sendSafety.translator);
+edit(web+'wbx-translate.js',require('./translation-entities.cjs').web);
 edit(ui+'app.css',s=>s.includes('.translation-pending')?s:s+`
 #modalActions:has(.translation-pending){align-items:center;flex-wrap:wrap}
 .translation-pending{margin-right:auto;color:var(--ink-2);font-size:13px;flex:1 1 160px}

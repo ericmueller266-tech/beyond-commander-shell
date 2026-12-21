@@ -78,7 +78,10 @@ static partial class BridgeDiffTests
         Add("hymt","Please send $45 today","es",Hy("Hoy"),Hy("Hoy $45"));
         Add("hymt","Call 1234","es",Hy("Llame"),Hy("Otra"));
         Add("hymt","Call 1234","es",Hy("Llame"),Response("offline",500));
-        Add("hymt","open https://example.org","es",Hy("Abrir"),Hy("Abrir https://example.org"));
+        Add("hymt","open https://example.org","es",Hy("Abrir"),Hy("Abrir __BT_URL_0__"));
+        Add("deepl","请发给 a+b@ex.org 和 ex.org/p?a=1&x=3","en",Response("""{"translations":[{"text":"Send to __BT_URL_0__ and __BT_URL_1__"}]}"""));
+        Add("local","https://a.com/q?x=1 123 😀 a@b.org","en");
+        Add("google","www.test.org/path 123","zh-CN");
         Add("hymt","Hello","es",Hy(new string('a',120),"length"));
         Add("hymt","Hello","es",Hy("[Source Text] Hello"),Hy("[Source Text] Hello"));
         Add("hymt","Hello","es",Hy("[Source Text] Hello"),Hy("Hola"));

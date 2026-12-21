@@ -8,6 +8,12 @@ const input={provider:'openai',model:'gpt-4o-mini',key:'mock',to:'en',text:'我�
 const english='Of course I want to stay here long term. There are many opportunities here, and I want more time with my family. We could travel together next year if we get the chance.';
 const reply=t=>Response.json({choices:[{message:{content:t}}]});
 let calls=0;
+const mixed='请访问 https://a.test/q?a=12&b=2 或 email a+b@test.org';
+assert.equal(await translate({...input,text:mixed,context:['private@other.org']},async(url,options)=>{
+    assert.doesNotMatch(options.body,/a\.test|test\.org|other\.org/);
+    return reply('Visit __BT_URL_0__ or email __BT_URL_1__');
+}),'Visit https://a.test/q?a=12&b=2 or email a+b@test.org');
+assert.equal(await translate({...input,text:'www.test.org 123 🙂'},()=>assert.fail('unnecessary request')),'www.test.org 123 🙂');
 assert.equal(await translate(input,async()=>{calls++;return reply(english)}),english);
 assert.equal(calls,1);
 assert.equal(looksLikeAnswer('Of course I can help you translate that.',input.text),true);

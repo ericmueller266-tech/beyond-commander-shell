@@ -316,6 +316,9 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
                 context == null || context.Count > (mode == "reply" ? 8 : 12) ||
                 context.Any(x => !IsString(x,out var v) || v.Length > 4000)) throw new Failure(Invalid);
             bool manual = mode == "translate" && (input["manual"] is JsonValue flag && flag.TryGetValue<bool>(out var enabled) && enabled || Truthy(input["cache"]?["force"]));
+            var isolation = new Isolation(text + "\n" + string.Join("\n",context.Select(x=>(string)x)) + "\n" + Field(input,"prompt"));
+            var wire = isolation.Mask(text, true);
+            if (mode == "translate" && isolation.Skip) return new(200, new JsonObject { ["text"] = text });
             var entry = mode == "translate" ? vault?.Identify(input, to, text) : null;
             ct.ThrowIfCancellationRequested();
             if (entry is {} id && !manual && vault.Read(id) is string cached)
@@ -336,6 +339,9 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             if (ai && key.Any(char.IsControl)) throw new Failure(Invalid);
             if (!ai && mode == "reply") throw new Failure("智能回复需要选择 AI 通道");
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            text = wire;
+            for (int i=0; i<context.Count; ++i) context[i] = isolation.Mask((string)context[i]);
+            if (ai && input.ContainsKey("prompt")) input["prompt"] = isolation.Mask(Field(input,"prompt"));
             int budget = provider switch { "local" => 12000, "hymt" => HyTimeout(text) + 5000, _ => 45000 };
             if (scheduleDeadline == null) deadline.CancelAfter(budget);
             else scheduleDeadline(deadline,budget);
@@ -345,12 +351,14 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
                 ? await HyTranslate(text, to, context, deadline.Token,ct)
                 : await Translate(provider, text, to, key, context, Truthy(input["noExtras"]), deadline.Token, manual);
             ct.ThrowIfCancellationRequested();
+            result = isolation.Restore(result);
             if (entry is {} target && trail.Count == 0) vault.Write(target, result);
             var success = new JsonObject { ["text"] = result };
             if (trail.Count > 0) success["trail"] = trail;
             return new(200, success);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (RegexMatchTimeoutException) { return Error(Invalid); }
         catch (HyFailure ex)
         {
             ct.ThrowIfCancellationRequested();
@@ -493,8 +501,13 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
         return new Failure(quota||limit?state.reason+"（"+retry+" 秒后可重试）":"翻译服务返回 429，请检查密钥、模型或额度",retry);
     }
 
-    internal Task<string> TranslateLocalAsync(string text, CancellationToken ct) =>
-        Translate("local", text, "en", "", new JsonArray(), false, ct);
+    internal async Task<string> TranslateLocalAsync(string text, CancellationToken ct)
+    {
+        var isolation = new Isolation(text);
+        var wire = isolation.Mask(text, true);
+        if (isolation.Skip) return text;
+        return isolation.Restore(await Translate("local", wire, "en", "", new JsonArray(), false, ct));
+    }
 
     async Task<string> Translate(string provider, string text, string to, string key, JsonArray context, bool noExtras, CancellationToken ct, bool manual = false)
     {

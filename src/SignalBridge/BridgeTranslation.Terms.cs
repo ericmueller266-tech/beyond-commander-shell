@@ -6,6 +6,46 @@ namespace BeyondShell.SignalBridge;
 
 internal sealed partial class BridgeTranslation
 {
+    // Match tools/translation-entities.cjs. Only source tokens may be restored.
+    static readonly Regex Address = new(@"https?:\/\/[^\s<>""“”。，、；！？]+|(?<![a-z0-9_.+-])[a-z0-9_.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}|(?<![a-z0-9_.@-])(?:www\.(?:[a-z0-9-]+\.)*[a-z0-9-]+|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#][^\s<>""“”。，、；！？]*)?",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(250));
+
+    sealed class Isolation(string all)
+    {
+        string prefix = "__BT_URL_";
+        readonly List<string> links = [];
+        int sourceCount;
+        public bool Skip { get; private set; }
+        public string Mask(string text, bool source = false)
+        {
+            while (all.Contains(prefix, StringComparison.Ordinal)) prefix = "_" + prefix;
+            var result = Address.Replace(text, m =>
+            {
+                string value = m.Value.TrimEnd('.', ',', '!', '?', ';', ':', '\'', '）', '】', ']', '}');
+                int extra = value.Count(c => c == ')') - value.Count(c => c == '(');
+                while (extra-- > 0 && value.EndsWith(')')) value = value[..^1];
+                links.Add(value);
+                return prefix + (links.Count - 1) + "__" + m.Value[value.Length..];
+            });
+            if (source)
+            {
+                sourceCount = links.Count;
+                Skip = !Regex.IsMatch(text, "[㐀-䶿一-鿿豈-﫿]") &&
+                    !Address.Replace(text,"").EnumerateRunes().Any(Rune.IsLetter);
+            }
+            return result;
+        }
+
+        public string Restore(string value)
+        {
+            if (links.Count == 0) return value;
+            var result = Regex.Replace(value, prefix + @"([0-9]+)__", m =>
+                int.TryParse(m.Groups[1].Value, out int i) && i < sourceCount ? links[i] : m.Value);
+            if (result.Contains(prefix, StringComparison.Ordinal)) throw new Failure("链接或邮箱占位符异常，请核对原文后重试");
+            return result;
+        }
+    }
+
     static class Idioms
     {
         static readonly string[] languages;
