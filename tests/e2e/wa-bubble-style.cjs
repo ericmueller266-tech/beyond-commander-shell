@@ -12,7 +12,7 @@ function message(side,original){
  try{
  const page=await b.newPage({viewport:{width:820,height:410}});
  await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:
- '<meta charset="utf-8"><style>body{background:#efeae2;font:16px Arial;padding:32px 94px 32px 32px} .native{width:fit-content;background:white;padding:10px;margin:20px;border-radius:4px}.message-out .native{background:#d9fdd3;margin-left:auto;margin-right:74px}[data-testid=msg-meta]{float:right;font:12px/14px Arial;margin-top:-19px}.selectable-text{color:#111}</style><div id="app"><div id="side"><div id="pane-side"></div></div><div id="main"><header><span title="Alex">Alex</span></header>'+message('in','Okay')+message('out','Sounds good')+'<footer><div style="height:44px;width:420px" contenteditable="true" role="textbox" data-testid="conversation-compose-box-input"></div></footer></div></div>'}):r.abort());
+ '<meta charset="utf-8"><style>body{background:#efeae2;font:16px Arial;padding:32px 94px 32px 32px} .native{width:fit-content;background:white;padding:10px;margin:20px;border-radius:4px}.message-out .native{background:#d9fdd3;margin-left:auto;margin-right:74px}[data-testid=msg-meta]{float:right;font:12px/14px Arial;margin-top:-19px}.selectable-text{color:#111}</style><div id="app"><div id="side"><div id="pane-side"></div></div><div id="main"><header><span title="Alex">Alex</span></header><div data-id="false_123456789@c.us_ABC"></div>'+message('in','Okay')+message('out','Sounds good')+'<footer><div style="height:44px;width:420px" contenteditable="true" role="textbox" data-testid="conversation-compose-box-input"></div></footer></div></div>'}):r.abort());
  page.on('pageerror',e=>console.log(e.message));await attach(await page.context().newCDPSession(page),[]);
  await page.goto('https://web.whatsapp.com/');
  await page.waitForFunction(()=>document.querySelectorAll('.native .ct-row').length===2,null,{timeout:7000});
@@ -60,6 +60,20 @@ function message(side,original){
  await input.fill('123 😀');
  await page.waitForTimeout(950);
  assert.equal(await page.locator('#ct-reverse').isVisible(),false);
+ await openTool('tools');
+ await page.getByRole('button',{name:'当前聊天',exact:true}).click({timeout:4000});
+ await page.getByLabel('译文气泡颜色').selectOption('mint',{timeout:4000});
+ await page.getByRole('button',{name:'保存当前聊天设置'}).click();
+ const tint=async expected=>page.waitForFunction(color=>{
+   const n=document.querySelector('.ct-row[data-bt-side]>span');
+   return n&&getComputedStyle(n).backgroundColor===color;
+ },expected,{timeout:4500});
+ await tint('rgb(220, 252, 231)');
+ await page.reload();
+ await tint('rgb(220, 252, 231)');
+ const switchTo=id=>page.locator('#main>[data-id]').evaluate((n,id)=>n.dataset.id='false_'+id+'@c.us_ABC',id);
+ await switchTo('987654321');await tint('rgba(0, 0, 0, 0)');
+ await switchTo('123456789');await tint('rgb(220, 252, 231)');
  console.log('PASS WhatsApp deep wrappers, native whole message background, foreground and time');
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

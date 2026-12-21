@@ -56,6 +56,17 @@ html [data-bt-wa] .ct-row[data-bt-side] .bt-ops,html .module-message__container 
       css+='html '+row+'{--bt-op-alpha:'+(1-x.ba/100)+';--bt-op-color:'+(x.btn||'inherit')+';color:inherit!important}';
       if(x.tr)css+='html body '+row+'>:first-child{color:'+x.tr+'!important}';
     }
+    // Paint only the translation. The surrounding native bubble and its
+    // timestamp retain their own theme and contrast.
+    const tint={
+      sea:['#e0f2fe','#0369a1','#0c3550','#102f46','#38bdf8','#e0f2fe'],
+      mint:['#dcfce7','#047857','#064e3b','#083b32','#34d399','#dcfce7'],
+      amber:['#fef3c7','#b45309','#713f12','#422a12','#fbbf24','#fef3c7']
+    }[getConfig().translationTint];
+    if(Array.isArray(tint)){
+      const paint=i=>'html body :is(.ct-row,.message-translation)[data-bt-side]>:first-child:not(.bt-ops){display:block;padding:6px 9px;border-radius:8px;overflow-wrap:anywhere;background:'+tint[i]+'!important;border:1px solid '+tint[i+1]+'!important;color:'+tint[i+2]+'!important}';
+      css+=paint(0)+'@media(prefers-color-scheme:dark){'+paint(3)+'}';
+    }
     style.textContent=css;
     if(!style.isConnected)(web?document.head:document.getElementById('ct-ui')||document.head)?.append(style);
     for(const ops of document.querySelectorAll('[data-bt-side] .bt-ops'))fit(ops);
