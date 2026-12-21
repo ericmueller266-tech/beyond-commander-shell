@@ -266,6 +266,15 @@ function installSendGate() {
             if (el.dataset.btRead===tag) el.removeAttribute('data-bt-read');
         }
     }
+    // A null adapter result can also mean disabled or ambiguous controls.
+    function enterOnly(el) {
+        if (!globalThis.__sdGate || !el.matches(globalThis.__sdGate.field) ||
+            el.closest('[role=dialog],dialog,.module-Modal') || document.activeElement!==el || buttonFor(el)) return false;
+        const area=el.closest('.CompositionArea') || el.closest('[data-testid="CompositionInput"]');
+        return !area.querySelector('.CompositionArea__button-edit,.CompositionArea__button-send') &&
+            ![...area.querySelectorAll('button,[role=button],input[type=submit]')].some(b=>
+                composerAdapter.sendButton(b) || /send|发送|傳送|送信|enviar/i.test([b.ariaLabel,b.title,b.className,b.dataset.testid,b.textContent].join(' ')));
+    }
     function ticketMatches(button) {
         const t = approved;
         return !!t && t.button === button && t.until >= performance.now() && t.seq === sequence &&
@@ -286,7 +295,7 @@ function installSendGate() {
         try { identity=JSON.parse(state.mark); }
         catch { return cancel('无法识别当前会话，未发送'); }
         if (!Array.isArray(identity)) return cancel('无法识别当前会话，未发送');
-        if (!button || button!==buttonFor(el)) return siteChanged({why:'button',host:location.hostname});
+        if (button ? button!==buttonFor(el) : !enterOnly(el)) return siteChanged({why:'button',host:location.hostname});
         if (verifying || held || !usable(state) || state.el!==el || needsReview()) return cancel('草稿或保护状态已改变，未发送');
         verifying=true;
         try {
@@ -306,17 +315,21 @@ function installSendGate() {
             }
             const final={};
             if (sequence!==seq || !usable(state) || !await verify(el,state.text,cfg.lang,manual?'confirmed':'send',final) ||
-                sequence!==seq || !usable(state) || button!==buttonFor(el) || button.disabled ||
+                sequence!==seq || !usable(state) || (button ? button!==buttonFor(el) || button.disabled : !enterOnly(el)) ||
                 manual && (hanPending || (cfg.lang==='zh-CN' ? !usable(translated) : !hanConfirm)) ||
                 !manual && (translated!==state || leakBlocked(state.text)) || final.check && !final.check()) {
                 return cancel('输入框、编辑器草稿、会话或保护状态不一致，未发送');
             }
-            const click=new MouseEvent('click',{bubbles:true,cancelable:true,composed:true});
-            approved={state,button,manual,seq,click,until:performance.now()+300};
-            try { button.dispatchEvent(click); }
-            finally { approved=null; translated=null; cancelConfirm(); }
-            clearPreview();
-            watchSentEcho(el,state.text);
+            const options={bubbles:true,cancelable:true,composed:true};
+            const event=button ? new MouseEvent('click',options) :
+                new KeyboardEvent('keydown',{...options,key:'Enter',code:'Enter',keyCode:13,which:13});
+            approved={state,button,manual,seq,[button?'click':'enter']:event,until:performance.now()+300};
+            try { (button || el).dispatchEvent(event); }
+            finally {
+                approved=null; translated=null; cancelConfirm();
+                clearPreview();
+                watchSentEcho(el,state.text);
+            }
         } catch { cancel('指挥舱未确认编辑器草稿，已停止发送。请检查连接或刷新页面。'); }
         finally { verifying=false; }
     }
@@ -358,7 +371,12 @@ function installSendGate() {
         const fields=field?[field]:submit?editors().filter(el=>target.contains(el)):route?.editors||[];
         if (!fields.length) return false;
         const el=fields[0], button=route?.button;
-        if (approved && ticketMatches(button)) {
+        if (approved?.enter===e && target===approved.state.el && field===target &&
+            ticketMatches(null) && enterOnly(field)) {
+            approved.enter=null;
+            return 'approved-enter';
+        }
+        if (approved && button && ticketMatches(button)) {
             if (e===approved.click && !approved.clicked && route.editor===el) {
                 approved.clicked=true; accepted.add(e); return true;
             }

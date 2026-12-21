@@ -275,7 +275,12 @@
    const local=[...surface.querySelectorAll(editFields)].filter(n=>!owned(n)&&n.getClientRects().length&&!auxiliary({target:n},surface));
    const healthy=ready()&&gate.thread()&&globalThis.__btSendGate;
    if(healthy&&local.length===1){
-     try { if(globalThis.__btSendGate(e))return; }
+     try {
+       const result=globalThis.__btSendGate(e);
+       // The later translator listener must see the very same KeyboardEvent.
+       if(result==='approved-enter' && e.target===local[0] && e.target.matches(field))approved.add(e);
+       if(result)return;
+     }
      catch { block(e);warn('无法核实编辑器状态，已阻止发送。');return; }
      if(e.isTrusted&&e.type==='click'&&e.detail===1&&button&&!surface.matches(composer)&&
         local[0].matches('textarea')&&!local[0].value&&/send|发送|傳送|送信|enviar/i.test(label)&&

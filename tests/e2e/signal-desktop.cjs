@@ -35,13 +35,35 @@ hooks.fetch=async d=>{
  }
  return ({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(d.url.includes('sl=zh-CN')?(drafts++,[[['Hello','你好']]]):[[['译文','See you tomorrow']]])).toString('base64')});
 };
+fs.copyFileSync(require.resolve('quill/dist/quill.js'),path.join(dir,'quill.js'));
 fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset="utf-8"><div class="module-message__container" style="width:fit-content"><div class="module-message__text module-message__text--incoming">See you tomorrow</div><div class="module-message__metadata module-message__metadata--inline" style="font:12px/14px Arial">刚刚</div></div>
-<div data-id="demo-A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div data-testid="CompositionInput"><div class="ql-container"><div class="ql-editor" contenteditable="plaintext-only"><p>你好</p></div></div></div><button aria-label="Send">Send</button></div>
-<script>const root=document.querySelector('.ql-editor');
+<div data-id="demo-A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div data-testid="CompositionInput"><div class="ql-container"><div class="ql-editor" contenteditable="plaintext-only"><p>你好</p></div></div></div><button aria-label="Emoji">☺</button><button aria-label="Attach">+</button></div>
+<script src="quill.js"></script>
+<script>
+function showSend(){
+ const button=document.createElement('button');button.ariaLabel='Send';button.textContent='Send';
+ button.onclick=()=>sent++;document.querySelector('.CompositionArea').append(button);
+}
+window.sent=0;
+if(location.search==='?buttons'){
+ delete window.Quill;
+ showSend();
+ const root=document.querySelector('.ql-editor');
 let owner=root.parentElement.__reactFiber$signal={stateNode:root.parentElement};
 for(let i=0;i<240;i++)owner=owner.return={child:owner};
 owner.stateNode={current:owner};
-root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'\\n'};window.sent=0;document.querySelector('button').onclick=()=>sent++;document.addEventListener('keydown',e=>{if(e.key==='Enter')sent++})</script>`);
+root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'\\n'};document.addEventListener('keydown',e=>{if(e.key==='Enter')sent++})
+}else{
+ const q=new Quill('.ql-container',{modules:{keyboard:{bindings:{Enter:{key:'Enter',handler(range,{event}){
+   window.lastEnter=event;sent++;window.bodySent=q.getText().trim();
+   q.root.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+   return false;
+ }}}}}});
+ // Signal 8.39 accepts plaintext-only in Scroll.isEnabled, unlike upstream Quill.
+ q.scroll.isEnabled=()=>['true','plaintext-only'].includes(q.root.contentEditable);
+ q.root.contentEditable='plaintext-only';
+ q.root.setAttribute('role','textbox');
+}</script>`);
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
  try{
@@ -152,10 +174,36 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await attach(s,log,{loseHello:true});
  await page.goto(require('node:url').pathToFileURL(path.join(dir,'background.html')).href);
  const frameId=(await s.send('Page.getFrameTree')).frameTree.frame.id;
- const contextId=(await s.send('Page.createIsolatedWorld',{frameId,worldName:'bt_patch'})).executionContextId;
+ let contextId=(await s.send('Page.createIsolatedWorld',{frameId,worldName:'bt_patch'})).executionContextId;
  const run=async expression=>(await s.send('Runtime.evaluate',{contextId,expression,returnByValue:true})).result.value;
  await page.locator('#ct-ui').waitFor({state:'attached'}).catch(async e=>{console.log(log.slice(0,12),await run('globalThis.__btLoaded'));throw e;});
  const editor=page.locator('.ql-editor'),send=page.locator('button[aria-label=Send]');
+ assert.equal(await send.count(),0);
+ await editor.press('Enter');
+ assert.equal(await page.evaluate(()=>sent),0);
+ for(const edit of [false,true]){
+   assert(await run('__sdGate.beat()'));
+   await editor.fill('你好');
+   await page.waitForTimeout(300);
+   await editor.press('Enter');
+   await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
+   await page.waitForTimeout(350);
+   assert.equal(await page.evaluate(()=>sent),Number(edit));
+   if(edit){await editor.press('End');await editor.press('!');}
+   await editor.dispatchEvent('keydown',{key:'Enter',code:'Enter',keyCode:13});
+   await editor.press('Enter');
+   await page.waitForFunction(n=>sent===n,1+Number(edit));
+   assert.equal(await page.evaluate(()=>bodySent),edit?'Hello!':'Hello');
+   await editor.evaluate(el=>el.dispatchEvent(window.lastEnter));
+   assert.equal(await page.evaluate(()=>sent),1+Number(edit));
+ }
+ assert.equal(drafts,2);
+ drafts=0;
+ // The button-enabled variant also exercises stale and opaque editor models.
+ await page.goto('about:blank');
+ await page.goto(require('node:url').pathToFileURL(path.join(dir,'background.html')).href+'?buttons');
+ contextId=(await s.send('Page.createIsolatedWorld',{frameId,worldName:'bt_patch'})).executionContextId;
+ await page.locator('#ct-ui').waitFor({state:'attached'});
  await send.click();await editor.press('Enter');
  assert.equal(await page.evaluate(()=>sent),0);
  assert(await run('__sdGate.beat()'));

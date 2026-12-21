@@ -335,7 +335,7 @@ internal static partial class Core
         const el = nodes[0];
         if (nodes.length !== 1 || !el?.isConnected || document.hidden || !el.getClientRects().length) invalid('unavailable');
         // Signal Desktop has no MAIN-world guard bundle. Arm a one-shot
-        // model recheck for the isolated gate just before its click.
+        // model recheck for the isolated gate just before dispatch.
         if (typeof tag === 'string' && location.protocol === 'file:') {
           const expected = readSendEditor(el,mode);
           if (typeof expected !== 'string') return expected;
