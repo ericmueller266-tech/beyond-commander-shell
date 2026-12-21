@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 
 namespace BeyondShell.SignalPanel;
 
-// Signal 账号面板第 3 步（下半）：启动 / 停止账号、启动队列、更新网页桥、面板设置里的 GIF 密钥和“开机启动账号”。
+// Signal 账号的启停和排队、网页桥更新、GIF 密钥与账号自启设置。
 // 照 build-523 SignalPanel.ps1 的 Start-One、Stop-One、Stop-BridgeProcess、Wait-ExistingSignal、Start-OfficialClient、
 // Install-BridgeZip、Resolve-Bridge、Get-Settings、Save-AutoStartAccounts、Get-GiphyKey、Save-GiphyKey、
 // Update-StartPending、Cancel-QueuedStart、Pump-StartQueue 搬。

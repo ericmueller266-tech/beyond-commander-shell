@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace BeyondShell;
 
-// 照 patch-health.js：MV3 补丁后台闲着会休眠（正常）。只有扩展清单能证明补丁被关掉 / 不见了（后台睡着时也能查）。
+// 按窗口跟踪网页注入状态。连续检查结果用于区分短暂断联和持续异常，避免一次探测失败就报警。
 internal sealed class PatchMonitor
 {
     sealed class Rec { public long due; public string status = "starting", previous = ""; public int count; public bool alerted, everReady; }
@@ -14,8 +14,8 @@ internal sealed class PatchMonitor
     readonly Action<Tab, string, string> changed;
     bool busy;
 
-    // R80：补丁改为指挥舱直接注入网页。inspector 看这个环境里打开的聊天网页是不是都注入好了、中文发送保护在不在：
-    //   ready = 都好了；enabled = 没有打开聊天网页（没什么可查）；partial = 有聊天网页没注入好；unknown = 还在搬旧数据 / 连不上
+    // inspector 检查当前环境的聊天页。无需检查与实际验证通过是两种不同状态。
+    //   ready 表示检查通过，enabled 表示绿色模式或无匹配页，partial 表示有检查未通过，unknown 表示无法判断。
     public PatchMonitor(Func<Tab, Task<string>> inspector, Func<Tab, bool> isCurrent, Action<Tab, string, string> changed, Func<Tab, bool> shown = null, Func<Tab, bool> sleeping = null)
     {
         this.inspector = inspector; this.isCurrent = isCurrent; this.changed = changed;

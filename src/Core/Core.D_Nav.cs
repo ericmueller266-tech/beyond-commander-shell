@@ -95,8 +95,8 @@ internal static partial class Core
         return bestTop >= 20 * k && bestTop <= 260 * k ? bestTop.Value : 0;
     }
 
-    // 用户反馈：谷歌 / ADS / 比特每次打开都先露出浏览器自己的顶栏闪一下。顶栏高度早就按窗口、按浏览器种类记住了，
-    // 但以前要等指挥舱自己的顶栏连上才用。现在窗口一出现就用记住的高度裁掉；15 秒还没连上才退回显示浏览器自己的顶栏。
+    // 浏览器刚显示时若等调试连接就绪才裁剪，原生顶栏会先闪一下。
+    // 启用裁剪时优先沿用实测或保存的高度。连接超时不能自动切回原生顶栏。
     static int topInset(Tab t)
     {
         if (t?.type == SdType) return t.topH ?? 0;
@@ -498,7 +498,7 @@ internal static partial class Core
     }
 
     // 第一次显示这个浏览器、还没量过它自己的顶栏：先把窗口整个剪成看不见再显示（浏览器照常排版、建出内容区），
-    // 量到顶栏高度后直接剪成最终的样子再露出来。量不到（2.5 秒）就按存的高度 / 原样显示，和以前一样
+    // 测量超时后仍按 topInset 决定裁剪，缺少实测和保存值时可按 DPI 估算，避免顶栏闪现。
     static bool topMeasureWanted(Tab t) =>
         !t.topMeasuring && Now >= t.topRetryAfter && t.topH == null && navWanted(t) && !t.nativeBar && t.mode == "child" && !t.lifted && clipWanted(t);
 
@@ -536,7 +536,7 @@ internal static partial class Core
                 t.topH = h; rememberTopH(t, h);
                 // 窗口保持看不见；接下来的摆放按量到的高度挪好位置、换成最终的剪裁（topClip）再显示，中间不露出原生顶栏
                 t.clipKey = "";
-                // 指挥舱顶栏这时又不显示了（连接断开）：摆放不会剪顶栏，先把“看不见”撤掉，免得窗口一直看不见
+                // 测量期间若关闭自定义顶栏或切回原生顶栏，后续布局不会再裁剪，必须先撤掉空区域。
                 if (!navWanted(t)||t.nativeBar) timedNative("unclip", () => W.SetWindowRgn(t.hwnd, 0, true));
             }
             else
@@ -569,8 +569,8 @@ internal static partial class Core
         }, 60);
     }
 
-    // Read only already bound targets. On shutdown never associate a different
-    // tab by URL, or let a transient blank page replace the last useful URL.
+    // CheckRestoredGemini and CapturePinnedUrls both rely on the bound target ID.
+    // On shutdown never match tabs by URL or let a transient blank page replace the last useful URL.
     // Only on the first foreground visit to a restored Gemini landing page. Never read cookies.
     static async Task CheckRestoredGemini(Tab t,Cdp conn,string id)
     {

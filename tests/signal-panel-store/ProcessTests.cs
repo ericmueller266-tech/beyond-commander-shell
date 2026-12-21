@@ -5,7 +5,7 @@ using System.Text;
 using BeyondShell;
 using BeyondShell.SignalPanel;
 
-// 面板第 3 步（上半）的测试：src/SignalPanel/PanelProcess.cs
+// PanelProcess.cs 的进程识别测试须区分同名程序使用的不同账号目录。
 static class ProcessTests
 {
     // 标准答案：用客户电脑上（build-523）SignalPanel.ps1 的 Test-SignalProcess 逐条算出来的

@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace BeyondShell.SignalPanel;
 
-// 面板第 5 步：新建 / 删除账号、桌面快捷方式、导入其他方式多开的 Signal、桌面模式（只开官方 Signal，不开网页端）。
+// 面板账号管理涵盖新建、删除、快捷方式和导入。桌面模式只开官方 Signal，不启动网页端。
 // 照 build-523 SignalPanel.ps1 的 New-Account、Save-DesktopShortcut、Remove-Account、Get-SignalArgDir、
 // Get-ExternalSignalDir、Find-ExternalProfiles、Get-ExternalOwners、Stop-ExternalSignal、Import-ExternalAccount、
 // Get-DesktopView、Start-DesktopAccount 和对应接口搬。
@@ -277,7 +277,7 @@ internal sealed partial class PanelApp
     sealed record DesktopSnapshot(JsonObject View, DateTime At);
     DesktopSnapshot desktopView;
 
-    // 指挥舱会反复查；扫进程慢，3 秒内重复查直接用上一次结果
+    // 进程扫描开销较大。只短暂复用已找到 Signal 的快照，未找到时允许下次查询立即重试。
     public JsonObject DesktopView()
     {
         var cached = Volatile.Read(ref desktopView);   // 读请求会并行进来：先拿到本地，免得判断到一半被别的请求清掉

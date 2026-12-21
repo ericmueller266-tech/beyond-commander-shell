@@ -9,7 +9,7 @@ internal static partial class Core
     {
         long from = fromIn ?? Now;
         if (tooDeep("activate", () => activate(t, tries, from))) return;   // R68 C#
-        // R54b：每次切到这个窗口 / 指挥舱回到前台，都要真正“激活”一次浏览器
+        // 切回时记录激活需求。输入法组词、编辑宿主控件或前台已交给其他应用时不能强抢焦点。
         if (composingInPage(t)) return;
         if (t != null && tries == 0) t.needActivation = true;
         if (t != null && tries == 0) { try { bgSaver?.wake(t); } catch { } if (t.frozen) Js.Fire(setFrozen(t, false)); }   // R55 / R60
@@ -24,7 +24,7 @@ internal static partial class Core
             if (intent != null && intent.focus != 0 && intent.epoch == selectionEpoch && intent.target == t.navActive &&
                 W.ForegroundFocus() == intent.focus && focusInsideBrowser(t, intent.focus) &&
                 (win32.inputTarget(t, intent.focus) is nint it && it != 0 ? it : intent.focus) == intent.focus) return;
-            // R25 / R36：给焦点要等浏览器回应：它正忙就隔 0.15 秒再给（最多 2 秒）
+            // 给焦点前要等目标窗口响应。繁忙时只做有限次延迟重试，防止旧请求打断后续输入。
             string target = t.navActive; long pickedAt = t.pickedAt;
             nint beforeProbe = W.ForegroundFocus();
             if (!responsive(t.hwnd, 40)) { if (tries < 12) setTimeout(() => { if (activeTab() == t && t.navActive == target && t.pickedAt == pickedAt && hostKeyAt < from) activate(t, tries + 1, from); }, 150); return; }
@@ -148,7 +148,7 @@ internal static partial class Core
     }
     static void timedNative(string label, Action fn) => timedNative<bool>(label, () => { fn(); return true; });
 
-    // 等它能回应（不占主线程：每 0.15 秒问一次，每次最多等 50 毫秒）
+    // 单次窗口探测是有时限的同步调用，两次探测之间异步等待，避免持续占用界面线程。
     static async Task<bool> untilResponsive(nint hwnd, int ms)
     {
         long until = Now + ms;

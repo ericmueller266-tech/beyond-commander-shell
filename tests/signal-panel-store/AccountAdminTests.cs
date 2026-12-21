@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 using BeyondShell;
 using BeyondShell.SignalPanel;
 
-// 面板第 5 步的测试：新建 / 删除账号、桌面快捷方式、导入、桌面模式（src/SignalPanel/PanelApp.Accounts.cs）
+// 面板账号管理测试涵盖新建、删除、快捷方式、导入和桌面模式（src/SignalPanel/PanelApp.Accounts.cs）。
 static class AccountAdminTests
 {
     // 标准答案：客户电脑上（build-523）SignalPanel.ps1 的 Get-SignalArgDir 算出来的

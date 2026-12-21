@@ -133,7 +133,7 @@ internal static partial class Core
         finally { res.busy = false; }
     }
 
-    // ---- R59 体检：翻译补丁的情况（每 20 秒读一次：中文发出去了 / 拦下中文 / 网站改版禁止发送 / 翻译失败）。只读次数和时间
+    // 翻译体检按事件类型和时间汇总，失败记录还可带通道标记。返回宿主的摘要不包含消息正文。
     sealed class TrCount { public long at; public string key, kind; }
     sealed class TrHealthState { public bool busy; public Dictionary<string, long> since = new(); public List<TrCount> counts = new(); }
     static readonly TrHealthState trHealth = new();

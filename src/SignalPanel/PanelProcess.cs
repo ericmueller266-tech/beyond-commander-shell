@@ -9,7 +9,7 @@ using Microsoft.Win32;
 
 namespace BeyondShell.SignalPanel;
 
-// Signal 账号面板第 3 步（上半）：找 Signal 桌面版和 Node.js、修复包内 Node、认出某个账号的 Signal 进程、
+// Signal 面板的进程与环境检查涵盖桌面版定位、Node.js 检测与修复、账号进程识别、
 // 读网页桥状态、找网页桥压缩包、开机自启。照客户电脑上（build-523）SignalPanel.ps1 的同名函数搬：
 // Find-Signal、Repair-BundledNode、Test-NodeCandidate / Invoke-NodeVersion、Find-Node、Test-SignalProcess、
 // Get-SignalDebugPort、Get-BridgeStatus、BeyondSignalStatusBatch、Find-BridgeZip、Test-BridgeReady、

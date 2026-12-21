@@ -198,7 +198,7 @@ internal sealed class SignalTrayPresenter : IDisposable
     }
 }
 
-// 每个 Signal 账号的托盘图标画上自己的编号（不同颜色），鼠标停上去显示“Signal · 账号 N”。
+// 托盘图标的深色标签最多放两位账号编号，悬停提示保留完整编号。
 // 未读数从这个账号的 Signal 日志里读（Signal 每次改托盘图标都会记“setting unread count to N”），画成右上角红点；
 // 读不到未读数就不换图标（只改提示文字），免得把 Signal 自己的未读提醒盖掉。
 // 只改已有的图标（NIM_MODIFY），不新建托盘图标，点击、右键菜单仍然是 Signal 自己的。
@@ -304,7 +304,7 @@ internal sealed class AccountTrayIcon : IDisposable
     }
     // 托盘图标：底图就是 Signal 官方的程序图标（从正在运行的 Signal.exe 取），只在角落加东西区分：
     //   右下角深色小标签写账号编号（最多两位），有未读时右上角一个带白边的红点。取不到官方图标时退回成蓝色圆底。
-    // （这里会被 Windows PowerShell 5.1 的 Add-Type 编译：只能用 C# 5 写法）
+    // 面板直接编译本文件。供 Windows PowerShell 5.1 Add-Type 使用的版本在 installer/SignalTrayPresenter.cs。
     System.Drawing.Bitmap baseIcon; bool baseTried;
     System.Drawing.Bitmap BaseIcon()
     {

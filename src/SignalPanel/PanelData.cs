@@ -13,7 +13,7 @@ namespace BeyondShell.SignalPanel;
 // - account-delete.mjs（删账号资料）
 // - storage-migrate.mjs（把全部数据搬到另一个磁盘）
 // 以及它们共用的“本地转写任务锁”（transcription-runtime.js 的 acquireTranscriptionLock）。
-// 检查条件、报错文字、写出的文件格式都和原来的 JS 一样；网页端（Node 版或 C# 版）和面板仍然用同一把锁。
+// 面板与网页桥共用转写锁。迁移后主文件和恢复副本都必须指向新目录，不能照搬旧版副本。
 internal static class PanelPaths
 {
     // 完整路径，去掉末尾的 \（盘符根目录 D:\ 保留）

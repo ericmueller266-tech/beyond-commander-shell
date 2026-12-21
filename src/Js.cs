@@ -7,8 +7,8 @@ using System.Text.RegularExpressions;
 
 namespace BeyondShell;
 
-// main.js 是单线程 + 事件循环。这里照着做：所有逻辑都跑在界面线程上，
-// setTimeout / setInterval / Promise 的后续都回到界面线程，状态不用加锁，搬过来的逻辑行为不变。
+// 定时器回调通过 UiSched 回到界面线程，避免在计时任务的后台线程操作界面。
+// 这个约定只覆盖调度到界面线程的工作。后台任务访问共享状态仍需同步。
 internal sealed class JsTimer
 {
     readonly CancellationTokenSource stop = new();

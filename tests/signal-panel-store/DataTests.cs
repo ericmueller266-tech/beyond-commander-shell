@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using BeyondShell.SignalPanel;
 
 // 原来由 node.exe 跑的三个小程序（bt-channel-library.cjs、account-delete.mjs、storage-migrate.mjs）改成 C# 后的对照测试：
-// 同样的输入分别交给原 JS（用安装包自带的 node.exe 真跑）和 C# 版，回复和写出的每个文件都必须逐字节一样。
+// 同一输入分别交给安装包中的 Node 和 C#。比较前归一化时间和目录，迁移后有意变化的备份另行验证。
 static class DataTests
 {
     static int fails;

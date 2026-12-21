@@ -174,9 +174,9 @@ internal static partial class Core
         if (!W.GetWindowRect(t.hwnd, out var rc)) return;
         if (isFullscreen(t.hwnd, rc)) return;
         if (W.IsZoomed(t.hwnd) || W.IsIconic(t.hwnd)) { W.ShowWindow(t.hwnd, W.SW.SHOWNOACTIVATE); placeLiftedNow(t); return; }
-        // R68：浮起来的窗口也接着量原生顶栏多高（以前只有子窗口量，Electron 版也一样）。
-        // 第一次显示时没量出来（浏览器还藏着 / 调试接口还没连上），0.8 秒后先显示了；可它一显示就浮起来，之后再也不量，
-        // 浏览器自己的标签栏和地址栏就一直露在指挥舱自己的顶栏下面（新电脑上第一次开 ADS 就是这样）。网页里冒出提示条、书签栏时也一样要重新摆
+        // 浏览器浮起后仍需复测原生顶栏高度。
+        // 首次显示时窗口可能还藏着，或者调试连接尚未就绪，沿用估值会露出标签栏和地址栏。
+        // 提示条或书签栏出现时高度也会变化，需按新的测量结果重新摆放。
         if (t.type!=SdType && refreshTopH(t)) { placeLiftedNow(t); return; }
         var e = t.liftExpectR;
         if(e!=null){

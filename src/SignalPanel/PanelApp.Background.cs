@@ -6,10 +6,10 @@ namespace BeyondShell.SignalPanel;
 
 // 面板后台定时做的事（照 build-523 SignalPanel.ps1 主循环里每圈调用的函数）：
 // - Update-AccountTrays：给每个账号的 Signal 托盘图标画编号
-// - Test-TranslatorAlive：指挥舱（Application\wavebox.exe）关掉 8 秒后，面板停掉所有账号并退出
+// - 启用联动且曾检测到指挥舱后，连续检测不到满 8 秒才请求停止账号并退出，避免启动顺序造成误退出。
 // - Update-SignalParking / Release-ParkedSignalWindows / Restore-SignalParking：旧版“停车”窗口的处理（默认关）
 // - Watch-SignalUpdate：官方 Signal 自动更新后，把更新前开着的账号按原目录重新打开
-// PowerShell 版在单线程主循环里轮流调用；这里由一个后台线程调用（PanelHost.Tick），各自的状态只在这个线程里读写。
+// PanelHost 在启动后台循环前先探测指挥舱，随后由后台线程依次执行周期任务。
 internal sealed partial class PanelApp
 {
     public Func<DateTime> Clock = () => DateTime.UtcNow;   // 测试可以换掉
