@@ -142,7 +142,7 @@ internal sealed partial class BridgeTranslation
     }
 
     async Task<string> Ai(JsonObject input,string provider,string text,string to,string key,JsonArray context,bool reply,
-        string model,bool responses,JsonArray trail,CancellationToken ct,Channel channel,bool manual)
+        string model,bool responses,JsonArray trail,CancellationToken ct,Channel channel,bool manual,bool interactive)
     {
         string wire=channel?.Protocol switch { null=>provider, "anthropic"=>"anthropic","gemini"=>"gemini",_=>"openai" };
         string family=channel?.Protocol switch { null=>Family(provider,model),"anthropic"=>"claude","gemini"=>"gemini","responses"=>"openai",_=>"generic" };
@@ -162,7 +162,7 @@ internal sealed partial class BridgeTranslation
                 string bucket=TranslationQueue.Bucket(request.RequestUri,key);
                 bool bypass = manual;
                 manual = false;
-                using var turn = await WaitTurn(bucket, bypass, ct);
+                using var turn = await WaitTurn(bucket, bypass, ct, interactive);
                 using var route=ResolveRoute(request,channel);
                 request.Version = System.Net.HttpVersion.Version20;
                 request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;

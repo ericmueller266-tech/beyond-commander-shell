@@ -223,6 +223,19 @@ static class HttpTests
             Check(move.Result.Status == 200, "migration finishes");
             settings.Headers["Origin"] = "https://beyond.ui";
             Check(conc.Handle(settings).Result.Status == 403, "settings cannot fetch cross-origin state after migration");
+            var slots = new BeyondShell.SignalBridge.TranslationQueue.PrioritySlots(1);
+            slots.WaitAsync(false, default).GetAwaiter().GetResult();
+            var history = slots.WaitAsync(false, default);
+            using var cancelled = new CancellationTokenSource();
+            var abandoned = slots.WaitAsync(true, cancelled.Token);
+            var draft = slots.WaitAsync(true, default);
+            cancelled.Cancel();
+            slots.Release();
+            Check(draft.Wait(2000) && !history.IsCompleted && SpinWait.SpinUntil(()=>abandoned.IsCanceled,2000),
+                "interactive translation overtakes history and cancelled waiters");
+            slots.Release();
+            Check(history.Wait(2000), "history resumes when interactive translation completes");
+            slots.Release();
             var queue = new BeyondShell.SignalBridge.TranslationQueue(() => 1000L);
             using var limit = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
             limit.Headers.TryAddWithoutValidation("Retry-After", "60");

@@ -72,6 +72,8 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
  edit(signal+'workspace-tools.js',s=>vault.patch("import './bt-translate-core.js';\n"+s));
  edit(signal+'workspace-tools.js',require('./composer-scope.cjs').signal);
  edit(signal+'workspace-tools.js',require('./send-safety.cjs').signalTools);
+ edit(signal+'translation-scheduler.js',require('./translation-priority.cjs').signal);
+ edit(signal+'workspace-tools.js',require('./translation-priority.cjs').workspace);
  edit(signal+'adult-media-picker.js',require('./send-safety.cjs').signalPicker);
  edit(path.join(directory,'src/single-reviews.js'),s=>{
    if(!s.includes('now() + 15000'))throw Error('Signal review timeout changed');
@@ -187,6 +189,7 @@ edit(web+'wbx-input-lock.js',sendSafety.lock);
 edit(web+'wbx-main-send-guard.js',sendSafety.main);
 edit(web+'wbx-translate.js',sendSafety.translator);
 edit(web+'wbx-translate.js',require('./translation-entities.cjs').web);
+edit(web+'wbx-translate.js',require('./translation-priority.cjs').web);
 edit(ui+'app.css',s=>s.includes('.translation-pending')?s:s+`
 #modalActions:has(.translation-pending){align-items:center;flex-wrap:wrap}
 .translation-pending{margin-right:auto;color:var(--ink-2);font-size:13px;flex:1 1 160px}
