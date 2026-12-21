@@ -43,8 +43,7 @@ function web(file){
     edit("if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {",`if(cfg.sendMode==='shortcut'&&!own(e.target)&&!waContactControl(e.target)){
             const matched=draftChord(e)===(cfg.translateShortcut||'F8');
             if((matched||e.key==='Enter')&&composerAdapter.editorAt(e.target)){
-                if(e.isComposing||e.keyCode===229||composing){e.stopImmediatePropagation();return;}
-                if(e.key==='Enter'&&e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey){e.stopImmediatePropagation();return;}
+                if(editingGesture(e)||composing)return;
                 stop(e);
                 if(e.repeat||!e.isTrusted)return;
                 const field=sync(e.target);

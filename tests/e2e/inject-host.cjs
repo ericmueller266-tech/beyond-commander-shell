@@ -7,7 +7,7 @@ const store={};
 const hooks={};
 const readEditor=fs.readFileSync(path.resolve(__dirname,'../../src/Core/Core.R2_Inject.cs'),'utf8')
   .match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1];
-async function attach(s, log, {isolated=true,main=true,earlyOnly=false}={}){
+async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello=false}={}){
   await s.send('Page.enable');
   await s.send('Fetch.enable',{patterns:[{urlPattern:'https://beyond-commander.invalid/*',requestStage:'Request'}]});
   s.on('Fetch.requestPaused',async e=>{const rel=new URL(e.request.url).pathname.slice(1)||'home.html';const f=path.join(inj,'..',rel);
@@ -30,13 +30,29 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false}={}){
       try{const {frameTree}=await s.send('Page.getFrameTree');ctx=(await s.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'})).executionContextId;}
       catch(e){return;}
       contexts.add(ctx);
+      let reconnect=false, registered=false, dropped=false;
       for(;;){
         let r;
-        try{r=await s.send('Runtime.evaluate',{contextId:ctx,expression:'typeof __btPump==="function"?__btPump():null',awaitPromise:true,returnByValue:true});}
+        try{r=await s.send('Runtime.evaluate',{contextId:ctx,expression:`typeof __btPump==="function"?__btPump(${reconnect}):null`,awaitPromise:true,returnByValue:true});}
         catch(e){break;}
         if(r.exceptionDetails){log.push('pump exception '+r.exceptionDetails.text);break;}
         const msgs=r.result.value; if(msgs===null){await new Promise(r=>setTimeout(r,200));break;}
-        for(const m of msgs) handle(m,ctx).catch(()=>{});
+        reconnect=false;
+        for(const m of msgs){
+          // Simulate a new host connection after the old pump took the
+          // only startup hello. The isolated translator keeps running.
+          if(loseHello && m.op==='hello' && !dropped){
+            dropped=reconnect=true;
+            log.push('lost hello');
+            continue;
+          }
+          if(m.op==='hello')registered=true;
+          if(loseHello && !registered && ['checkDraft','verifyDraft'].includes(m.op)){
+            await reply(ctx,m.id,false,'当前窗口发送保护未就绪');
+            continue;
+          }
+          handle(m,ctx).catch(()=>{});
+        }
       }
       contexts.delete(ctx);
       await new Promise(r=>setTimeout(r,150));

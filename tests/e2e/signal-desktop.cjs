@@ -60,6 +60,33 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
    await previewPage.setContent(row(5,'Private','draft','<span class="draft-prefix"></span>'));
    assert.deepEqual(await previewPage.evaluate(script),{sender:'Private',snippet:''});
  }finally{await previewPage.close();}
+ // Signal's bundled Quill need not publish window.Quill. Its plain-text
+ // API omits embeds, so the Delta and rendered image must agree as well.
+ const quill=await b.newPage();
+ try{
+   await quill.setContent('<div class="ql-container"><div class="ql-editor" contenteditable="true"><p>Hello <img alt="😊"></p><p>there</p></div></div>');
+   const reader=fs.readFileSync('src/Core/Core.R2_Inject.cs','utf8').match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1];
+   await quill.evaluate(()=>{
+     const root=document.querySelector('.ql-editor');
+     root.parentElement.__quill={root,getText:()=>'Hello \nthere\n',
+       getContents:()=>({ops:[{insert:'Hello '},{insert:{emoji:window.emoji||'😊'}},{insert:'\nthere\n'}]})};
+   });
+   const read=()=>quill.evaluate('('+reader+')(document.querySelector(".ql-editor"))');
+   assert.equal(await read(),'Hello 😊\nthere');
+   await quill.evaluate(()=>{window.emoji='中文';});
+   assert.equal(await read(),null);
+   await quill.evaluate(()=>{delete document.querySelector('.ql-container').__quill;});
+   assert.equal(await read(),null);
+   await quill.evaluate(()=>{
+     const root=document.querySelector('.ql-editor');
+     const q={root,getText:()=>'Hello 😊\nthere\n'};
+     root.parentElement.__reactFiber$quill={return:{memoizedState:{memoizedState:{current:q}}}};
+     window.editorRef=q;
+   });
+   assert.equal(await read(),'Hello 😊\nthere');
+   await quill.evaluate(()=>{window.editorRef.root=document.createElement('div');});
+   assert.equal(await read(),null);
+ }finally{await quill.close();}
  const manual=await b.newPage();
  await manual.setContent('<div id="ct-ui"><div id="bt-rail"></div></div><div data-id="A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div class="ql-editor" contenteditable="true">中文</div><button>Send</button></div>');
  await manual.addScriptTag({path:path.resolve('tools/assets/signal-desktop-guard.js')});
@@ -80,7 +107,7 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
    window.__sdManual=()=>false;
    window.leaks=[];
    for(const type of ['pointerup','mouseup','touchstart','touchend','beforeinput','keyup'])
-     document.addEventListener(type,e=>leaks.push(e.type));
+     document.addEventListener(type,e=>{if(e.key!=='Shift')leaks.push(e.type);});
    const button=document.querySelector('button'),box=document.querySelector('.ql-editor');
    for(const type of ['pointerup','mouseup','touchstart','touchend'])
      button.dispatchEvent(new Event(type,{bubbles:true,cancelable:true}));
@@ -89,11 +116,13 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  });
  await manual.locator('.ql-editor').dispatchEvent('keyup',{key:'Enter'});
  assert.deepEqual(await manual.evaluate(()=>leaks),[]);
+ await manual.locator('.ql-editor').press('Shift+Enter');
+ assert.deepEqual(await manual.evaluate(()=>leaks),['beforeinput','keyup'],'Quill receives Shift+Enter');
  await manual.close();
  const page=await b.newPage();page.setDefaultTimeout(6500);
  page.on('pageerror',e=>console.log('page error',e.message));
  const log=[],s=await page.context().newCDPSession(page);
- await attach(s,log);
+ await attach(s,log,{loseHello:true});
  await page.goto(require('node:url').pathToFileURL(path.join(dir,'background.html')).href);
  const frameId=(await s.send('Page.getFrameTree')).frameTree.frame.id;
  const contextId=(await s.send('Page.createIsolatedWorld',{frameId,worldName:'bt_patch'})).executionContextId;
@@ -156,7 +185,10 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
 
  await run('__sdGate.beat()');
  await editor.focus();
+ await editor.evaluate(el=>el.addEventListener('keydown',e=>{if(e.isComposing)window.candidate=true;}));
  await editor.dispatchEvent('keydown',{key:'Enter',keyCode:229,isComposing:true,bubbles:true});
+ assert.deepEqual(await page.evaluate(()=>[window.candidate,sent]),[true,0]);
+ assert.ok(log.includes('lost hello') && log.includes('hello'));
  assert.equal(drafts,0);
  await editor.press('Enter');
  await page.waitForFunction(()=>document.querySelector('.ql-editor').textContent.trim()==='Hello');
@@ -176,10 +208,14 @@ fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset=
  }
  assert.equal(await page.evaluate(()=>sent),0);
  await run('__sdGate.beat()');
- await page.evaluate(()=>{window.staleDraft='中文';});
+ hooks.verifyDraft=async d=>{
+   if(d.stage==='send')await page.evaluate(()=>{window.staleDraft='中文';});
+   return 'ok';
+ };
  await send.click();
  await page.locator('#ct-toast').filter({hasText:'不一致'}).waitFor();
  assert.equal(await page.evaluate(()=>sent),0,'Quill model and visible text disagree');
+ delete hooks.verifyDraft;
  await page.evaluate(()=>{delete window.staleDraft;});
  await send.click();
  assert.equal(await page.evaluate(()=>sent),0,'revoked ticket does not revive');

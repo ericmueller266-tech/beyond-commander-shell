@@ -37,8 +37,24 @@ function unknownSend(target) {
     return /(?:^|[\s_-])send|发送|傳送|送信|enviar/i.test(label) &&
         !/verification|code|验证码|驗證碼|phone|关联|登录/i.test(label);
 }
+// Use the very same reader in CDP and at the last MAIN-world send event.
+// The isolated world can compare DOM snapshots but cannot see page expandos.
+const reader=require('node:fs').readFileSync(require('node:path').join(__dirname,'../src/Core/Core.R2_Inject.cs'),'utf8')
+    .match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1].trim();
+function editingGesture(e) {
+    if (e.type==='beforeinput') return e.inputType==='insertLineBreak' || e.inputType==='insertCompositionText';
+    if (!e.type.startsWith('key')) return false;
+    return e.isComposing || e.keyCode===229 || (e.key==='Enter'||e.code==='Enter'||e.code==='NumpadEnter') &&
+        e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+}
+function editingField(e) {
+    return editingGesture(e) && e.target?.closest?.('textarea,input[type=text],input:not([type]),[contenteditable]:not([contenteditable=false]),[role=textbox]');
+}
+const editing=editingGesture+'\n'+editingField+'\n';
 function adapterChanges(source) {
-    source=replace(source,'function createBTComposerAdapter()',nonChat+'\n'+unknownSend+'\nfunction createBTComposerAdapter()');
+    source=replace(source,'function createBTComposerAdapter()',editing+nonChat+'\n'+unknownSend+'\nconst readSendEditor='+reader+';\nfunction createBTComposerAdapter()');
+    source=replace(source,"const text = el => String(el && ('value' in el ? el.value : el.innerText || el.textContent) || '').trim();",
+        "const text = el => (readSendEditor(el,'visible') ?? el?.value ?? el?.innerText ?? '').trim();");
     source=replace(source,'const editSelector = \'[contenteditable]:not([contenteditable="false"]),textarea\';',
         'const editSelector = \'[contenteditable]:not([contenteditable="false"]),textarea,input[type=text],input:not([type])\';');
     source=replace(source,'if (el.closest(\'[role="search"],#side,#pane-side,#conversationList,[data-testid="chat-list"]\')) return false;',
@@ -52,15 +68,7 @@ function adapterChanges(source) {
 }
 
 function draftConflict(el) {
-    try {
-        if ('value' in el) return !!el._valueTracker && el._valueTracker.getValue()!==el.value;
-        const visible=el.innerText;
-        if (el.textContent!==visible && el.textContent!==visible.replace(/\n/g,'')) return true;
-        if (!el.__lexicalEditor) return el.hasAttribute('data-lexical-editor');
-        const root=el.__lexicalEditor.getEditorState().toJSON().root;
-        const read=n=>Array.isArray(n.children)?n.children.map(read).join(''):n.type==='linebreak'?'\n':n.text;
-        return root.children.map(read).join('\n')!==visible;
-    } catch {return true;}
+    return readSendEditor(el)==null;
 }
 
 // This layer runs even if the isolated translator throws during a gesture.
@@ -79,6 +87,13 @@ function guardExtraEvents(e) {
     }
     const field=(key||paragraph)&&chatEditor(target);
     if (field && key && !enter) return;
+    if (field && editingGesture(e)) {
+        // Let the editor and React root handle candidate selection, but keep
+        // document-level Enter shortcuts from treating it as a send.
+        if (key && (e.isComposing || e.keyCode===229))
+            document.body?.addEventListener(e.type,event=>{if(event===e)event.stopPropagation();},{once:true});
+        return;
+    }
     const submit=e.type==='submit';
     const route=adapter.route(submit?e.submitter:target);
     const fields=field?[field]:submit?[...target.querySelectorAll(FB_EDIT)].map(chatEditor).filter(Boolean):
@@ -105,7 +120,7 @@ function guardExtraEvents(e) {
         acceptedEvents.add(e);
         return;
     }
-    block(e,field && (e.isComposing||e.keyCode===229||e.inputType==='insertLineBreak'||e.shiftKey));
+    block(e);
     if (e.type==='click'||e.type==='keydown'&&!e.repeat||submit) {
         if (scBox(el)) scReport(el,'unrecognized');
         else if (popupSurface()) notice('小窗无法核实发送，请打开完整私信页翻译后发送。');
@@ -113,9 +128,32 @@ function guardExtraEvents(e) {
     }
 }
 
+// A reattached host may find a live isolated world whose startup hello was
+// consumed by the previous connection. Replay only its own registration,
+// ahead of queued operations, without restarting translation or the editor.
+exports.runtime = source => {
+    source=replace(source,"if (any) post({ id: 0, op: 'hello', data: { url: location.origin } });",
+        "registration = any ? { id: 0, op: 'hello', data: { url: location.origin } } : null;\n  if (registration) post(registration);");
+    return replace(source,'globalThis.__btPump = () => (lastPump = Date.now(), queue.length)',
+        `let registration;
+function pumpReady(reconnect) {
+  lastPump = Date.now();
+  if (reconnect && TOP && registration && registration.data.url === location.origin && queue[0] !== registration) {
+    const index = queue.indexOf(registration);
+    if (index > 0) queue.splice(index,1);
+    queue.unshift(registration);
+  }
+  return queue.length;
+}
+globalThis.__btPump = reconnect => pumpReady(reconnect)`);
+};
+
 exports.main = source => {
     source = adapterChanges(source);
     const swap = (from,to) => {source=replace(source,from,to);};
+    swap('function block(e, preserveDefault = false) {','function block(e, preserveDefault = false) {\n    if (editingField(e)) return;');
+    swap('function lockUnready(e) {','function lockUnready(e) {\n    if (editingField(e)) return;');
+    swap("if (e.key === 'Enter' && chinese(popupEditorAt(e.target)))", "if (e.key === 'Enter' && !editingField(e) && chinese(popupEditorAt(e.target)))");
     swap('const chinese = el => !!el && forbidden.test(adapter.text(el)) && !yueApproved(el);',
         draftConflict + '\nconst chinese = el => !!el && (draftConflict(el) || (forbidden.test(adapter.text(el)) && !yueApproved(el)));');
     swap('adapter.route(button)?.editor !== editor || !chinese(editor)',
@@ -151,10 +189,10 @@ exports.lock = source => {
     source=replace(source,"if (host === 'web.whatsapp.com') return !!document.querySelector('#side,#pane-side,#main');",
         "if (host === 'web.whatsapp.com') return !!document.querySelector('#side,#pane-side,#main,footer [contenteditable],[data-testid*=compose],[data-testid*=caption]');");
     source=source.replaceAll('[role="dialog"] [role="textbox"],[role="dialog"] footer','[role="dialog"] [role="textbox"],[role="dialog"] footer,footer[role="dialog"],[role=dialog] [aria-label*="message" i]');
-    source=replace(source,'function chatPage(target)',nonChat+'\n'+unknownSend+'\nfunction chatPage(target)');
+    source=replace(source,'function chatPage(target)',editing+nonChat+'\n'+unknownSend+'\nfunction chatPage(target)');
     source=replace(source,'function risky(e, target) {','function risky(e, target) {\n        if (unknownSend(target)) return true;');
     source=replace(source,'if (!chatPage(target) || waContactControl(target)) return;',
-        "if (!chatPage(target) || nonChat(target) || waContactControl(target)) return;");
+        "if (!chatPage(target) || nonChat(target) || waContactControl(target) || editingField(e)) return;");
     source=replace(source,"document.getElementById('bt-input-lock-status')?.remove();",
         "document.getElementById('bt-input-lock-status')?.remove();\n            globalThis.__btSendGate(e);");
     source=replace(source,"            globalThis.__btSendGate(e);\n            return;",
@@ -172,16 +210,15 @@ exports.lock = source => {
         }`);
     source=replace(source,"if (e.type.startsWith('key')) return e.key === 'Enter' && !(e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) &&",
         "if (e.type.startsWith('key') && sendLike(target)) return true;\n        if (e.type==='beforeinput' && /^insert(Paragraph|LineBreak)$/.test(e.inputType) || e.type.startsWith('key') && e.key!==' ') return");
-    return replace(source,'if (e.cancelable) e.preventDefault();',"if (e.cancelable && !(e.isComposing||e.keyCode===229||e.shiftKey||e.inputType==='insertLineBreak')) e.preventDefault();");
+    return source;
 };
 // These functions are installed in the private world. No DOM flag, custom
 // event or language setting can create a send ticket.
 function installSendGate() {
     let sequence = 0, verifying = false, held = null, lastEnter = -Infinity;
     let ime = null, committed = null, imeUntil = 0;
-    const raw = el => 'value' in el ? el.value : el.innerText;
-    const exact = (el, text) => el.isConnected && raw(el) === text &&
-        ('value' in el || el.textContent === text || el.textContent === text.replace(/\n/g,''));
+    const raw = el => readSendEditor(el,'visible') ?? el.value ?? el.innerText;
+    const exact = (el, text) => readSendEditor(el,'visible') === text;
     function cancel(reason) {
         sequence++;
         clearTimeout(held?.timer);
@@ -193,12 +230,14 @@ function installSendGate() {
         return !!s && s.verified && valid(s) && exact(s.el,s.text) && strictGuardReady() &&
             !document.hidden && !offline() && !composing && !ime && !writing && !outgoing;
     }
-    async function verify(el,text,language,stage='write') {
+    async function verify(el,text,language,stage='write',final) {
         if (!exact(el,text)) return false;
         const tag = crypto.randomUUID();
         el.setAttribute('data-bt-read',tag);
         try {
             const decision = await globalThis.__btRuntime.host('verifyDraft',{tag,text,language,stage},2200);
+            if (final && globalThis.__sdGate)
+                final.check=()=>!el.dispatchEvent(new Event('bt-recheck-'+tag,{cancelable:true}));
             return (decision==='ok'||decision==='review') && el.dataset.btRead===tag && exact(el,text);
         } finally {
             if (el.dataset.btRead===tag) el.removeAttribute('data-bt-read');
@@ -245,10 +284,11 @@ function installSendGate() {
                 const name=globalThis.__sdGate?.label() || (WA && waHeaderLabel()) || '';
                 if (!window.confirm('仅发送这一条中文原文？\n收件人：'+name+' ('+thread+')\n\n'+state.text)) return;
             }
-            if (sequence!==seq || !usable(state) || !await verify(el,state.text,cfg.lang,manual?'confirmed':'send') ||
+            const final={};
+            if (sequence!==seq || !usable(state) || !await verify(el,state.text,cfg.lang,manual?'confirmed':'send',final) ||
                 sequence!==seq || !usable(state) || button!==buttonFor(el) || button.disabled ||
                 manual && (hanPending || (cfg.lang==='zh-CN' ? !usable(translated) : !hanConfirm)) ||
-                !manual && (translated!==state || leakBlocked(state.text))) {
+                !manual && (translated!==state || leakBlocked(state.text)) || final.check && !final.check()) {
                 return cancel('输入框、编辑器草稿、会话或保护状态不一致，未发送');
             }
             const click=new MouseEvent('click',{bubbles:true,cancelable:true,composed:true});
@@ -303,9 +343,8 @@ function installSendGate() {
                 approved.submitted=true; accepted.add(e); return true;
             }
         }
-        if (e.isComposing || e.keyCode===229 || ime===el || field && (e.shiftKey || e.inputType==='insertLineBreak')) {
-            e.stopImmediatePropagation(); return true;
-        }
+        if (field && editingGesture(e)) return true;
+        if (ime===el) { stop(e); return true; }
         if (key && field && e.type==='keyup') {
             stop(e);
             if (held?.el===el && e.isTrusted) {
@@ -404,8 +443,10 @@ exports.translator = source => {
     swap("else if (cfg.lang==='zh-CN') notify('中文已通过翻译通道，请核对后再次发送');",
          "else if (decision==='review' || cfg.lang==='zh-CN' || leaksChinese(result)) notify('请核对输入框中的译文，确认无误后再发送');");
     swap("const hanTarget = () => cfg.lang === 'zh-CN' ||", "const hanTarget = () =>");
-    swap('mark: stamp(el), text: value(el), config: configRev','mark: stamp(el), raw: el && ("value" in el ? el.value : el.innerText), text: value(el), config: configRev');
-    swap('s.config === configRev && s.text === value(s.el);','s.config === configRev && s.text === value(s.el) && s.raw === ("value" in s.el ? s.el.value : s.el.innerText);');
+    swap("const value = el => clean(el ? ('value' in el ? el.value : el.innerText || el.textContent) : '');",
+         "const value = el => clean(readSendEditor(el,'visible') ?? el?.value ?? el?.innerText ?? '');");
+    swap('mark: stamp(el), text: value(el), config: configRev','mark: stamp(el), raw: el && readSendEditor(el,"raw"), text: value(el), config: configRev');
+    swap('s.config === configRev && s.text === value(s.el);','s.config === configRev && s.text === value(s.el) && s.raw === readSendEditor(s.el,"raw");');
     swap('return hanTarget() && !!translated', 'return hanTarget() && !!translated?.verified');
     swap('const originalText = value(el);','const sendRevision=gate.revision(); translated=null; const originalText = value(el);');
     swap('if (outgoing !== job || !valid(s) || composing || document.hidden) return;',
@@ -415,7 +456,7 @@ exports.translator = source => {
             if (writeError || !ok || !await gate.verify(el,result,cfg.lang))
                 throw Error('无法确认编辑器真实草稿，已阻止发送');
             if (!currentChat() || composing || gate.revision()!==sendRevision || document.hidden ||
-                ('value' in el ? el.value : el.innerText)!==result) return;`);
+                readSendEditor(el,'visible')!==result) return;`);
     source=section(source,'    function manualMatches(button)',"    document.addEventListener('bt-verify-manual-intent'",`
     function manualMatches(button) {
         return manualDraft && manualDraft.button===button && strictGuardReady() &&
@@ -425,7 +466,7 @@ exports.translator = source => {
     source=section(source,'    // 回车直发（只用于','    // After a send','');
     source=section(source,'    // BT_SEND_TRANSLATE_FIX_V2','function waContactControl(target)', '');
     source=section(source,'        // 输入法组词时不阻断','        // Unknown buttons and non-text media',`
-        if (composerAdapter.editorAt(e.target)) stop(e);
+        if (composerAdapter.editorAt(e.target) && !editingGesture(e)) stop(e);
     },true);
     window.addEventListener('click',e=>{
         if (own(e.target) || gate.accepted.has(e)) return;
@@ -437,7 +478,7 @@ exports.translator = source => {
         if (!gate.accepted.has(e) && editors().some(el=>e.target.contains(el)&&value(el))) stop(e);
     },true);`);
     swap("if (waContactControl(e.target)) return;\n        if (own(e.target)) return;",
-        "if (waContactControl(e.target) || nonChat(e.target)) return;\n        if (own(e.target)) return;");
+        "if (waContactControl(e.target) || nonChat(e.target) || editingField(e)) return;\n        if (own(e.target)) return;");
     swap('放中文：含中文的消息发送前单独确认，确认后发原文。','放中文：回车仍先翻译。点击发送并确认后才发中文原文。');
     swap('含中文的消息发送前会单独确认，确认后直接发原文。','回车仍先翻译。点击发送并确认后才发中文原文。');
     swap('Enter 把中文翻成外文写进输入框，核对后再按 Enter 发送','Enter 先翻译输入框中的文字，核对后再按 Enter 发送');
@@ -448,6 +489,16 @@ exports.translator = source => {
 // and recipient. Invalidate the UI approval while that request is in flight.
 exports.signalWeb = source => {
     const swap = (from,to) => { source=replace(source,from,to); };
+    // Focus and visibility changes can start overlapping status reads. An
+    // older HTTP completion must not supersede a newer SSE status or retry.
+    swap('function loadStatus() {',`let statusRevision=0;
+function loadStatus() {
+  const revision=++statusRevision;`);
+    swap('function setStatus(status,desktop) {','function setStatus(status,desktop) {\n  statusRevision++;');
+    swap('liveSync492?liveSync492.receive(s):setStatus(s.status,s.desktop);',
+        'if(revision===statusRevision)liveSync492?liveSync492.receive(s):setStatus(s.status,s.desktop);');
+    swap("}).catch(() => setStatus('disconnected'));",
+        "}).catch(() => {if(revision===statusRevision)setStatus('disconnected');});");
     source=source.replaceAll('state.replyTo = ', 'state.replyRevision=(state.replyRevision||0)+1; state.replyTo = ');
     swap('if (!event.isTrusted || reviewingManual ||',
          `if (event.type!=='click' || event.detail!==1 || !event.isTrusted || event.repeat || event.isComposing || event.keyCode===229 ||
@@ -466,16 +517,24 @@ exports.signalWeb = source => {
     input.removeEventListener('compositionstart',invalidate);
     document.removeEventListener('visibilitychange',invalidate);
   }`);
-    swap('if(!requireSendTarget()||state.sending||workspaceTools?.reviewGuard?.()', "if(!typingReady||!workspaceTools)return toast('发送保护未就绪，已阻止发送',true);if(!requireSendTarget()||state.sending||workspaceTools?.reviewGuard?.()");
+    swap('let reviewingManual = false;',`let reviewingManual = false;
+function sendBridgeReady() {
+  const live=liveSync492?.snapshot();
+  return typingReady && live?.transport==='open' && live.status==='ready' && live.desktop==='online';
+}`);
+    swap('!typingReady || !requireSendTarget()', '!sendBridgeReady() || !requireSendTarget()');
+    swap('!state.sending && typingReady &&', '!state.sending && sendBridgeReady() &&');
+    swap('!state.pendingAttachments.length && typingReady && workspaceTools?.manualReady?.()', '!state.pendingAttachments.length && sendBridgeReady() && workspaceTools?.manualReady?.()');
+    swap('if(!requireSendTarget()||state.sending||workspaceTools?.reviewGuard?.()', "if(!sendBridgeReady()||!workspaceTools)return toast('发送保护未就绪，已阻止发送',true);if(!requireSendTarget()||state.sending||workspaceTools?.reviewGuard?.()");
     swap('openMediaPicker({api,toast,initialQuery,captionText:', 'openMediaPicker({api,toast,initialQuery,protectCaption:workspaceTools?.protectCaption,captionText:');
     swap('const doSend = () => {',`const approve=workspaceTools?.protectCaption(caption,[sendBtn]);
     const doSend = event => {
       if(!approve?.(event))return;`);
     swap('installWorkspaceTools({state, api, toast, reloadThread:', 'installWorkspaceTools({state, api, toast, sendPressed:handleSendGesture, reloadThread:');
-    swap('if (event.isTrusted && workspaceTools?.chineseAllowed?.()', `if (!typingReady || !workspaceTools?.authorize) return toast('发送保护尚未就绪或连接已断开，草稿已保留',true);
+    swap('if (event.isTrusted && workspaceTools?.chineseAllowed?.()', `if (!sendBridgeReady() || !workspaceTools?.authorize) return toast('发送保护尚未就绪或连接已断开，草稿已保留',true);
   if (event.type==='click' && event.isTrusted && workspaceTools?.chineseAllowed?.()`);
     swap('  return sendMessage();\n}', '  if (workspaceTools.authorize(event)) return sendMessage();\n}');
-    swap('workspaceTools?.beforeSend() || blockChinese', '!typingReady || !workspaceTools || workspaceTools.beforeSend() || blockChinese');
+    swap('workspaceTools?.beforeSend() || blockChinese', '!sendBridgeReady() || !workspaceTools || workspaceTools.beforeSend() || blockChinese');
     return source;
 };
 
@@ -521,8 +580,9 @@ function signalInputGate() {
     document.addEventListener('visibilitychange',()=>{if(document.hidden)invalidate();});
     input.addEventListener('keydown',e=>{
         if(e.key!=='Enter' && e.code!=='NumpadEnter' && e.code!=='Enter')return;
+        if(editingGesture(e))return;
         e.stopImmediatePropagation();
-        if(e.isComposing || e.keyCode===229 || composing || e.shiftKey)return;
+        if(composing)return;
         e.preventDefault();
         if(!e.isTrusted||e.altKey||e.metaKey||e.ctrlKey)return;
         if(e.repeat||held||busy||Date.now()-last<250){
@@ -550,8 +610,9 @@ function signalInputGate() {
     for(const type of ['keypress','keyup','beforeinput'])input.addEventListener(type,e=>{
         if(type==='beforeinput'?!/^insert(Paragraph|LineBreak)$/.test(e.inputType):
             e.key!=='Enter'&&e.code!=='NumpadEnter'&&e.code!=='Enter')return;
+        if(editingGesture(e))return;
         e.stopImmediatePropagation();
-        if(!e.isComposing&&e.keyCode!==229&&!e.shiftKey&&e.inputType!=='insertLineBreak')e.preventDefault();
+        e.preventDefault();
         if(type!=='keyup'||!e.isTrusted||!held)return;
         const press=held;
         clearTimeout(press.timer);held=null;
@@ -595,7 +656,7 @@ exports.signalTools=source=>{
     swap('confirmed={id:s.id,text:out,epoch};','confirmed={id:s.id,text:out,epoch,safe,rev};');
     swap("cfg.draft!=='off' && !!confirmed && isSameDraft(confirmed,snap())","cfg.draft!=='off' && sending.verified()");
     source=section(source,' function beforeSend(){if(productivity.isOpen())',' let replyGeneration=0;',
-        protectCaption+'\n'+signalInputGate+'\n const sending=signalInputGate();');
+        protectCaption+'\n'+editingGesture+'\n'+signalInputGate+'\n const sending=signalInputGate();');
     swap('return {beforeSend,reviewGuard,chineseAllowed,manualReady:()=>chineseAllowed()',
         'return {protectCaption,beforeSend:sending.beforeSend,authorize:sending.authorize,reviewGuard,chineseAllowed,manualReady:()=>sending.manualReady()&&chineseAllowed()');
     return source;
@@ -613,8 +674,9 @@ function protectCaption(caption, buttons) {
         const enter=e.key==='Enter'||e.code==='NumpadEnter'||e.code==='Enter';
         const shortcut=shortcutEnabled() && type==='keydown' && draftChord(e)===shortcutEnabled.chord();
         if (!shortcut && !enter && !(type==='beforeinput' && /^insert(Paragraph|LineBreak)$/.test(e.inputType))) return;
+        if (editingGesture(e))return;
         e.stopImmediatePropagation();
-        if (composing||e.isComposing||e.keyCode===229||e.shiftKey&&!shortcut)return;
+        if (composing)return;
         e.preventDefault();
         if (type!=='keydown'||!e.isTrusted)return;
         invalidate();

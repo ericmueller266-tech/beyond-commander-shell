@@ -264,8 +264,13 @@
    const label=button&&[button.title,button.ariaLabel,button.className,button.textContent,button.value].join(' ');
    if(button&&!/send|发送|傳送|送信|enviar/i.test(label)&&!button.closest('.CompositionArea__button-edit')&&
        /close|cancel|关闭|取消|attach|add file|附件|mic|voice|录音|语音|menu|more|format/i.test(label))return;
-   if(e.isComposing||e.keyCode===229||e.inputType==='insertLineBreak'||key&&e.shiftKey&&!button){
-     e.stopImmediatePropagation();return;
+   if(!button&&e.target.closest?.(editFields)){
+     if(paragraph&&e.inputType==='insertLineBreak')return;
+     if(key&&e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey)return;
+     if(key&&(e.isComposing||e.keyCode===229)){
+       document.body?.addEventListener(e.type,event=>{if(event===e)event.stopPropagation();},{once:true});
+       return;
+     }
    }
    const local=[...surface.querySelectorAll(editFields)].filter(n=>!owned(n)&&n.getClientRects().length&&!auxiliary({target:n},surface));
    const healthy=ready()&&gate.thread()&&globalThis.__btSendGate;

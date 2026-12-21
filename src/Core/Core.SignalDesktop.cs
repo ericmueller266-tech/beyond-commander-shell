@@ -442,11 +442,13 @@ internal static partial class Core
                 var init=await patchEval(p,source);
                 if(!SdAlive(key,p))return;
                 if(init["exceptionDetails"]!=null)throw new InvalidOperationException("init");
-                // The same live document will not emit hello twice. New documents must re-register.
-                if(ctx==confirmedContext && !string.IsNullOrEmpty(loader) && loader==confirmedLoader)
+                // Green mode has a separate minimal pump without handshake replay.
+                if(p.green && ctx==confirmedContext && !string.IsNullOrEmpty(loader) && loader==confirmedLoader)
                     p.chat=await SdReady(p,true);
+                bool reconnect=!p.green;
                 while(SdAlive(key,p)){
-                    var r=await patchEval(p,"__btPump()",35000);
+                    var r=await patchEval(p,reconnect?"__btPump(true)":"__btPump()",35000);
+                    reconnect=false;
                     if(!SdAlive(key,p))return;
                     if(r["exceptionDetails"]!=null || J.At(r,"result","value") is not JsonArray)throw new InvalidOperationException("pump");
                     failures=0;

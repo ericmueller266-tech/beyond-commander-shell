@@ -11,9 +11,14 @@ const sites=[
   'badoo.com/messages/123', 'usc1.badoo.com/pt/messages/123',
   'www.facebook.com/', 'www.instagram.com/', 'instagram.com/'
 ];
+const editorKind=site=>site.includes('messenger')||site.includes('whatsapp')?'lexical':
+  site.includes('facebook')?'draft':site.startsWith('www.instagram')?'slate':
+  site.startsWith('instagram')?'prose':site.includes('snapchat')?'react':
+  site.startsWith('pof.com')?'input':'textarea';
 const fixture=site=>{
   const popup=/^(?:www\.)?(?:facebook|instagram)\.com\/$/.test(site);
-  const field=/facebook|instagram|whatsapp|messenger/.test(site)
+  const field=editorKind(site)==='input'?'<input type="text" id="entry" aria-label="Message">':
+    editorKind(site)!=='textarea'
     ? '<div id="entry" contenteditable="true" role="textbox" aria-label="Message"></div>'
     : '<textarea id="entry" placeholder="Message" class="csms-chat-controls-base-input-message__field"></textarea>';
   return `<!doctype html><meta charset="utf-8"><div id="app"><div id="side"><div id="pane-side"></div></div>
@@ -38,6 +43,191 @@ const fixture=site=>{
   </script>`;
 };
 
+// Exercise the editor contracts separately from the DOM, including a
+// late change between the host read and the website's click handler.
+function mountEditor(box,kind) {
+  window.draft='你好';
+  window.editEvents=[];
+  const native=box.matches('textarea,input');
+  const props=box.__reactProps$chat={contentEditable:!native};
+  const lines=()=>draft.split('\n');
+  const blocks=()=>lines().map(text=>({type:'paragraph',children:[{type:'text',text}]}));
+  const fiber=box.__reactFiber$chat={stateNode:box,return:{memoizedProps:{}}};
+  if(native){
+    box._valueTracker={getValue:()=>draft};
+    Object.defineProperty(props,'value',{get:()=>draft});
+    box.value=draft;
+    box.addEventListener('input',()=>{window.draft=box.value;});
+  }else{
+    box.style.whiteSpace='pre-wrap';
+    if(kind==='lexical'){
+      box.dataset.lexicalEditor='true';
+      fiber.dependencies={firstContext:{memoizedValue:[{
+        getRootElement:()=>box,getEditorState:()=>({toJSON:()=>({root:{children:blocks()}})})
+      },{}]}};
+    }else if(kind==='draft'){
+      box.dataset.contents='true';
+      fiber.return.memoizedProps.editorState={getCurrentContent:()=>({getPlainText:sep=>lines().join(sep)})};
+    }else if(kind==='slate'){
+      box.dataset.slateEditor='true';
+      fiber.return.memoizedProps.editor={get children(){return blocks();}};
+    }else if(kind==='prose'){
+      box.className='ProseMirror';
+      box.pmViewDesc={node:{type:{name:'doc'},toJSON:()=>({type:'doc',content:lines().map(text=>({
+        type:'paragraph',content:[{type:'text',text}]
+      }))})}};
+    }else Object.defineProperty(props,'children',{get:()=>draft});
+    function render(){
+      box.replaceChildren(...lines().map((text,i)=>{
+        const line=document.createElement(kind==='draft'?'div':'p');
+        const span=document.createElement('span');
+        if(kind==='draft'){line.dataset.block='true';span.dataset.offsetKey=i+'-0-0';}
+        if(kind==='slate'){line.dataset.slateNode='element';span.dataset.slateString='true';}
+        if(kind==='lexical')span.dataset.lexicalText='true';
+        span.textContent=text;line.append(span);return line;
+      }));
+    }
+    render();
+    box.addEventListener('paste',e=>{
+      e.preventDefault();window.draft=e.clipboardData.getData('text/plain');
+      render();
+      box.dispatchEvent(new InputEvent('input',{inputType:'insertFromPaste',bubbles:true}));
+    });
+    box.addEventListener('input',e=>{
+      if(e.inputType && e.inputType!=='insertFromPaste')
+        window.draft=box.querySelector('p,div')?[...box.children].map(n=>n.textContent).join('\n'):box.innerText;
+    });
+  }
+  const button=document.querySelector('#go');
+  button.addEventListener('click',()=>{sent.at(-1)[1]=draft;});
+  for(const type of ['keydown','keypress','keyup','beforeinput'])
+    box.closest('form').addEventListener(type,e=>{
+      if(e.isComposing || e.keyCode===229 || e.shiftKey && e.key==='Enter' || e.inputType==='insertLineBreak')
+        editEvents.push(type);
+    });
+  for(const flags of [{keyCode:229},{isComposing:true},{shiftKey:true}]){
+    for(const type of ['keydown','keypress','keyup'])
+      box.dispatchEvent(new KeyboardEvent(type,{key:'Enter',bubbles:true,cancelable:true,...flags}));
+  }
+  box.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertLineBreak',bubbles:true,cancelable:true}));
+}
+
+// A React-mounted composer may keep its editor in the Lexical context,
+// separate from the contenteditable. Record what the model would send.
+async function whatsappLexical(page,store,hooks) {
+  const origin='https://web.whatsapp.com';
+  const field=page.locator('#entry');
+  const cases=[
+    ['plain','Hello'],['emoji','Hello 😊'],['multiline','Hello\nthere 😊'],
+    ['stale','Hello'],['unreadable','Hello'],['hidden','Hello'],['unknown','Hello'],
+    ['late','Hello 😊']
+  ];
+  for(const [kind,output] of cases){
+    let requests=0;
+    const stages=[];
+    store['gm:translate:chat-tr-all-v3:'+origin]={draft:'edge',sendMode:'direct',lang:'en',reverse:'off',
+      bubble:'off',livePreview:false,btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+    hooks.fetch=async d=>{
+      if(d.url.includes('/translate/translatetext'))requests++;
+      return {status:200,url:d.url,headers:{'content-type':'application/json'},
+        body:Buffer.from(JSON.stringify([{translations:[{text:output,to:'en'}]}])).toString('base64')};
+    };
+    hooks.verifyDraft=async d=>{
+      stages.push(d.stage);
+      if(kind==='late'&&d.stage==='send')await page.evaluate(()=>{window.internal='迟到的中文';});
+      return 'ok';
+    };
+    await page.goto(origin+'/');
+    await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+    await page.evaluate(kind=>{
+      const old=document.querySelector('#entry');
+      const box=old.cloneNode(false);
+      old.replaceWith(box);
+      box.setAttribute('data-lexical-editor','true');
+      box.setAttribute('aria-multiline','true');
+      box.setAttribute('data-tab','10');
+      box.style.whiteSpace='pre-wrap';
+      box.parentElement.dataset.testid='conversation-compose-box-input';
+      const go=document.querySelector('#go').cloneNode(true);
+      document.querySelector('#go').replaceWith(go);
+      window.edits=[]; window.writes=0;
+      const model=()=>{
+        const lines=internal.split('\n');
+        const children=lines.flatMap((s,i)=>[
+          ...(i?[{type:'linebreak'}]:[]),
+          ...s.split(/(😊)/u).filter(Boolean).map(t=>t==='😊'?{type:'whatsapp-emoji',emoji:t}:{type:'text',text:t})]);
+        if(kind==='unknown')children.push({type:'unreadable-token'});
+        return {root:{type:'root',children:[{type:'paragraph',children}]}};
+      };
+      const lexical={getRootElement:()=>box,getEditorState:()=>({toJSON:model})};
+      if(kind!=='unreadable')box.__reactFiber$wa={stateNode:box,return:{memoizedProps:{value:[lexical,{}]}}};
+      function render(s){
+        box.replaceChildren();
+        for(const line of s.split('\n')){
+          const p=document.createElement('p');p.className='selectable-text copyable-text';
+          for(const t of line.split(/(😊)/u).filter(Boolean)){
+            if(t==='😊'){
+              const img=document.createElement('img');img.alt=t;img.className='emoji';img.contentEditable='false';
+              p.append(img);
+            }else{
+              const span=document.createElement('span');span.dataset.lexicalText='true';
+              span.textContent=t.replace(/ $/,'\u00a0');p.append(span);
+            }
+          }
+          if(!p.childNodes.length)p.append(document.createElement('br'));
+          box.append(p);
+        }
+        box.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertFromPaste'}));
+      }
+      window.internal='你好';render(internal);
+      box.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.shiftKey)edits.push('key');});
+      box.addEventListener('beforeinput',e=>{
+        if(e.inputType==='insertLineBreak'){
+          e.preventDefault();edits.push('break');internal+='\n';render(internal);
+        }
+        if(e.inputType==='insertParagraph')sent.push(['paragraph',internal]);
+      });
+      box.addEventListener('paste',e=>{
+        e.preventDefault();
+        const body=e.clipboardData.getData('text/plain');
+        window.writes++;
+        if(kind!=='stale')internal=body;
+        render(body+' ');
+        if(kind==='hidden')box.insertAdjacentHTML('beforeend','<span hidden>隐藏中文</span>');
+      });
+      document.querySelector('footer').addEventListener('click',e=>{
+        if(go.contains(e.target))sent.push(['click',internal]);
+      });
+    },kind);
+    if(kind==='multiline'){
+      await field.press('Shift+Enter');
+      assert.deepEqual(await page.evaluate(()=>[edits,internal,sent]),[['key','break'],'你好\n',[]]);
+      assert.equal(requests,0);
+      await field.press('Control+Shift+Enter');
+      assert.deepEqual(await page.evaluate(()=>[edits,sent]),[['key','break'],[]]);
+    }
+    await field.press('Enter');
+    const success=['plain','emoji','multiline'].includes(kind);
+    if(success){
+      await page.waitForFunction(()=>sent.length).catch(async err=>{
+        console.error(kind,await page.locator('#ct-toast,#bt-main-guard-alert').allTextContents());throw err;
+      });
+      assert.deepEqual(stages,['write','send']);
+      assert.deepEqual(await page.evaluate(()=>sent),[['click',output]]);
+      if(output.includes('😊'))assert.equal(await field.locator('img[alt="😊"]').count(),1);
+    }else{
+      await page.waitForFunction(()=>window.writes>0);
+      await page.waitForTimeout(950);
+      if(kind==='late')assert.deepEqual(stages,['write','send']);
+      assert.deepEqual(await page.evaluate(()=>sent),[],kind);
+    }
+    assert.ok(requests>0);
+    assert.equal(await page.evaluate(()=>window.writes),1);
+    console.log('PASS WhatsApp Lexical',kind);
+  }
+  delete hooks.verifyDraft;
+}
+
 (async()=>{
   const browser=await chromium.launch();
   try{
@@ -48,8 +238,11 @@ const fixture=site=>{
     await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({
       contentType:'text/html',body:fixture(r.request().url().slice(8))
     }):r.abort());
-    await attach(await page.context().newCDPSession(page),[]);
+    const log=[];
+    await attach(await page.context().newCDPSession(page),log,{loseHello:true});
     page.setDefaultTimeout(5000);
+    await whatsappLexical(page,store,hooks);
+    assert.ok(log.includes('lost hello') && log.includes('hello'));
     for(const site of sites){
       const url='https://'+site;
       store['gm:translate:chat-tr-all-v3:'+new URL(url).origin]={
@@ -90,17 +283,32 @@ const fixture=site=>{
       assert.deepEqual(await page.evaluate(()=>sent),[],site+' unverified Latin-only draft');
       if(!await page.locator('footer[role=dialog]').count()){
         Object.assign(store['gm:translate:chat-tr-all-v3:'+new URL(url).origin],{draft:'edge',sendMode:'direct'});
+        const kind=editorKind(site);
+        const result=kind==='input'?'Checked 😊':'Checked\nHello 😊';
         hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
-          body:Buffer.from(JSON.stringify([{translations:[{text:'Checked',to:'en'}]}])).toString('base64')});
-        await page.reload();
-        await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
-        await editor.fill('你好');
-        await editor.press('Enter');
-        await page.waitForFunction(()=>sent.length).catch(async err=>{
-          console.error(site,errors,await page.locator('#ct-toast,#bt-main-guard-alert,#bt-input-lock-status').allTextContents());
-          throw err;
-        });
-        assert.deepEqual(await page.evaluate(()=>sent),[['click','Checked']],site+' verified draft');
+          body:Buffer.from(JSON.stringify([{translations:[{text:result,to:'en'}]}])).toString('base64')});
+        for(const stale of [false,true]){
+          const stages=[];
+          hooks.verifyDraft=async d=>{
+            stages.push(d.stage);
+            if(stale && d.stage==='send')await page.evaluate(()=>{window.draft='中文残留';});
+            return 'ok';
+          };
+          await page.reload();
+          await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+          await editor.evaluate(mountEditor,kind);
+          assert.deepEqual(await page.evaluate(()=>editEvents),
+            [...Array(3).fill(['keydown','keypress','keyup']).flat(),'beforeinput'],site);
+          await editor.press('Enter');
+          await page.waitForFunction(()=>sent.length||document.querySelector('#bt-main-guard-alert:not([hidden])')).catch(async err=>{
+            console.error(site,kind,stages,errors,await editor.evaluate(n=>[n.value,n.innerHTML,window.draft]),
+              await page.locator('#ct-toast,#bt-main-guard-alert,#bt-input-lock-status').allTextContents());
+            throw err;
+          });
+          assert.deepEqual(stages,['write','send'],site);
+          assert.deepEqual(await page.evaluate(()=>sent),stale?[]:[['click',result]],site+' '+kind);
+        }
+        delete hooks.verifyDraft;
       }
       assert.deepEqual(errors,[],site);
       console.log('PASS Chinese send guard',site);

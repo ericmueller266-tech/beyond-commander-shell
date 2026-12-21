@@ -43,6 +43,38 @@ internal static partial class Core
             await EnsureDocumentScripts(page,42,true);
             await EnsureDocumentScripts(page,42,true);
             if (runs!=1)throw new Exception("main world not repaired exactly once");
+            const string key="chrome:send-guard";
+            var owner=new Tab{key=key,pipe=c};
+            var saved=config;
+            config=new Config();
+            pending.Add(owner);
+            patchPages.Add(page);
+            try {
+                var hello=J.Node(new { op="hello",data=new { url="https://web.whatsapp.com" } });
+                page.ctx=42;
+                if(DraftSessionReady(page,42,key))throw new Exception("missing handshake");
+                await handlePatchMessage(page,42,hello);
+                if(!DraftSessionReady(page,42,key))throw new Exception("active session");
+                var old=page.Lifetime;
+                page.ctx=0;
+                page.ctx=43;
+                await handlePatchMessage(page,42,hello);
+                if(!old.IsCancellationRequested || page.chat || DraftSessionReady(page,43,key))
+                    throw new Exception("stale hello after reconnect");
+                await handlePatchMessage(page,43,hello);
+                if(!DraftSessionReady(page,43,key))throw new Exception("replayed handshake");
+                c.pages.Remove(sid);
+                if(DraftSessionReady(page,43,key))throw new Exception("detached session");
+                sdLinks[key]=page;
+                if(!DraftSessionReady(page,43,key))throw new Exception("desktop session");
+                page.green=true;
+                if(DraftSessionReady(page,43,key))throw new Exception("green session");
+            } finally {
+                sdLinks.Remove(key);
+                patchPages.Remove(page);
+                pending.Remove(owner);
+                config=saved;
+            }
             foreach(var host in new[]{"usc1.badoo.com","badoo.com","www.badoo.com","euw4.badoo.com"})
                 if(!CHAT_URL.IsMatch($"https://{host}/pt-BR/messages/42") || CHAT_URL.IsMatch($"https://{host}/messages/?q=1") ||
                    CHAT_URL.IsMatch($"https://{host}/messages/"))throw new Exception("Badoo chat detection");

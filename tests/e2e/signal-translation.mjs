@@ -123,11 +123,20 @@ function control(value=''){
   assert.equal(sent,1,'paired key only');
   approve();await input.fire('input');assert.equal(gate.authorize(click),false);
   assert.ok((await input.fire('beforeinput',{inputType:'insertParagraph'})).stopped);
-  assert.equal((await input.fire('keydown',{keyCode:229,isComposing:true})).prevented,undefined);
+  for(const type of ['keydown','keypress','keyup'])for(const ime of [{isComposing:true},{keyCode:229}]){
+    const event=await input.fire(type,ime);
+    assert.ok(!event.stopped&&!event.prevented);
+  }
+  for(const type of ['keydown','keypress','keyup'])
+    assert.ok(!(await input.fire(type,{shiftKey:true})).stopped);
+  assert.ok(!(await input.fire('beforeinput',{inputType:'insertLineBreak'})).stopped);
   const caption=control('说明');
   sandbox.caption=caption;sandbox.button=button;
   const release=vm.runInNewContext('protectCaption(caption,[button])',sandbox);
   assert.equal(release(click),false);
+  for(const type of ['keydown','keypress','keyup'])for(const gesture of [{isComposing:true},{keyCode:229},{shiftKey:true}])
+    assert.ok(!(await caption.fire(type,gesture)).stopped);
+  assert.ok(!(await caption.fire('beforeinput',{inputType:'insertLineBreak'})).stopped);
   await caption.fire('keydown');assert.equal(caption.value,'Caption');
   assert.ok(release(click));assert.equal(release(click),false);
   now+=500;await caption.fire('keydown');state.replyTo=null;
@@ -138,8 +147,27 @@ console.log('PASS Signal Web single-use, expiry, keyup, held keys, IME, GIF capt
 // Use the packaged gesture, review and native queue code. Observe only the
 // final send calls so that a suppressed toast cannot look like a safe send.
 const app=fs.readFileSync(path.resolve(process.argv[2],'public/app.js'),'utf8');
+const statusCode=app.slice(app.indexOf('let statusRevision='),app.indexOf('// ---------- reactions ----------'))+
+  app.slice(app.indexOf('function setStatus('),app.indexOf('let toastTimer'));
+for(const late of ['ready','disconnected','error']){
+  let resolve,reject;
+  const sandbox={state:{},typingReady:false,liveSync492:null,$:()=>({}),
+    renderThreadSubtitle(){},renderConversations(){},api:()=>new Promise((yes,no)=>{resolve=yes;reject=no;})};
+  vm.runInNewContext(statusCode,sandbox);
+  const pending=sandbox.loadStatus();
+  sandbox.setStatus('ready',{state:late==='ready'?'offline':'online'});
+  if(late==='error')reject(Error('stale fetch'));
+  else resolve({status:late,desktop:{state:'online'}});
+  await pending;
+  assert.equal(sandbox.typingReady,late!=='ready','late '+late);
+  const retry=sandbox.loadStatus();
+  resolve({status:'ready',desktop:{state:'online'}});
+  await retry;
+  assert.equal(sandbox.typingReady,true);
+}
+console.log('PASS Signal Web late status, disconnection and recovery');
 const manual=app.slice(app.indexOf('let reviewingManual = false;'),app.indexOf('async function sendMessage(review)'));
-for(const change of ['normal','cancel','synthetic','repeat','room','input','ime','background','attachment','quote','enter','offline','unready']){
+for(const change of ['normal','cancel','synthetic','repeat','room','input','ime','background','attachment','quote','enter','offline','unready','transport','drop','unknown']){
   const input=Object.assign(new EventTarget(),{value:'你好',isConnected:true});
   const document=Object.assign(new EventTarget(),{hidden:false});
   const state={activeId:'a',conversations:[{id:'a'}],pendingAttachments:[]};
@@ -147,6 +175,8 @@ for(const change of ['normal','cancel','synthetic','repeat','room','input','ime'
   let sent=0,dialogs=0;
   const tools={authorize:()=>false,manualReady:()=>true,chineseAllowed:()=>true};
   const sandbox={document,state,event,workspaceTools:change==='unready'?null:tools,openToken:1,typingReady:change!=='offline',
+    liveSync492:{snapshot:()=>({transport:change==='transport' || change==='drop'&&dialogs?'connecting':'open',
+      status:'ready',desktop:change==='unknown'?'unknown':'online'})},
     $:()=>input,chineseProblem,toast(){},requireSendTarget:()=>true,parseFormatting:text=>({text}),
     window:{confirm(){dialogs++;return change!=='cancel';}},
     async api(){
@@ -161,7 +191,7 @@ for(const change of ['normal','cancel','synthetic','repeat','room','input','ime'
     sendMessage(review){if(review?.token==='once')sent++;}};
   await vm.runInNewContext(manual+'\nhandleSendGesture(event)',sandbox);
   assert.equal(sent,change==='normal'?1:0,change);
-  assert.equal(dialogs,['synthetic','repeat','enter','offline','unready'].includes(change)?0:1,change);
+  assert.equal(dialogs,['synthetic','repeat','enter','offline','unready','transport','unknown'].includes(change)?0:1,change);
 }
 const {outgoingChineseProblem}=await load('public/han-guard.js');
 const {createSendConfirmation}=await load('src/send-confirmation.js');

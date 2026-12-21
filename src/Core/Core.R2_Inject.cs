@@ -36,6 +36,9 @@ internal static partial class Core
             {
                 if (context == value) return;
                 context = value;
+                chat = false;
+                helloAt = composingUntil = 0;
+                origin = "";
                 var old = lifetime;
                 lifetime = null;
                 old?.Cancel();
@@ -254,17 +257,19 @@ internal static partial class Core
             }
             if (!sessionAlive(page)) break;
             page.ctx = ctx;
+            bool reconnect = !page.green;
             while (sessionAlive(page))
             {
                 JsonNode r;
-                try { r = await page.cdp.Send("Runtime.evaluate", new { contextId = ctx, expression = "__btPump()", awaitPromise = true, returnByValue = true }, 35000, page.sid); }
+                try { r = await page.cdp.Send("Runtime.evaluate", new { contextId = ctx, expression = reconnect ? "__btPump(true)" : "__btPump()", awaitPromise = true, returnByValue = true }, 35000, page.sid); }
                 catch { break; }
                 if (!sessionAlive(page) || J.Get(r, "exceptionDetails") != null) break;
+                reconnect = false;
                 failures = 0;
                 if (J.At(r, "result", "value") is JsonArray msgs)
                     foreach (var m in msgs) Js.Fire(Js.Catch(handlePatchMessage(page, ctx, m), e => log("patch op", page.label, e.Message)));
             }
-            if (page.ctx == ctx) { page.ctx = 0; page.composingUntil = 0; }
+            if (page.ctx == ctx) page.ctx = 0;
             await sleep(200);
         }
         patchPages.Remove(page);
@@ -313,45 +318,190 @@ internal static partial class Core
     // Evaluate in the page world. Editor instances are invisible to the
     // isolated world. Only a random, short-lived locator crosses into the page.
     const string ReadSendEditor = """
-    tag => {
-      const nodes = document.querySelectorAll('[data-bt-read="' + tag + '"]');
-      if (nodes.length !== 1 || document.hidden) return null;
-      const el = nodes[0];
-      if (!el.getClientRects().length) return null;
-      const propsKey = Object.getOwnPropertyNames(el).find(key=>key.startsWith('__reactProps$'));
-      if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
-        const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-        const raw = Object.getOwnPropertyDescriptor(proto,'value').get.call(el);
-        if (propsKey && el[propsKey]?.value != null && el[propsKey].value !== raw) return null;
-        return raw === el.value && (!el._valueTracker || el._valueTracker.getValue() === raw) ? raw : null;
-      }
-      if (!el.isContentEditable) return null;
-      const visible = el.innerText;
-      let raw;
-      if (el.matches('.ql-editor')) {
-        const container = el.closest('.ql-container');
-        const quill = container?.__quill || window.Quill?.find(container);
-        if (!quill || quill.root !== el) return null;
-        raw = quill.getText().replace(/\n$/, '');
-      } else if (el.__lexicalEditor || el.hasAttribute('data-lexical-editor')) {
-        const root = el.__lexicalEditor.getEditorState().toJSON().root;
-        function read(node) {
-          if (Array.isArray(node.children)) return node.children.map(read).join('');
-          if (node.type === 'linebreak') return '\n';
-          if (typeof node.text !== 'string') throw Error('unsupported editor node');
-          return node.text;
+    function readSendEditor(tag, mode) {
+      try {
+        const nodes = typeof tag === 'string' ? document.querySelectorAll('[data-bt-read="' + tag + '"]') : [tag];
+        const el = nodes[0];
+        if (nodes.length !== 1 || !el?.isConnected || document.hidden || !el.getClientRects().length) return null;
+        // Signal Desktop has no MAIN-world guard bundle. Arm a one-shot
+        // model recheck for the isolated gate just before its click.
+        if (typeof tag === 'string' && location.protocol === 'file:') {
+          const expected = readSendEditor(el);
+          if (expected == null) return null;
+          const event = 'bt-recheck-' + tag;
+          const check = e => { if (readSendEditor(el) === expected) e.preventDefault(); };
+          el.addEventListener(event,check,{once:true});
+          setTimeout(()=>el.removeEventListener(event,check),2200);
+          return expected;
         }
-        raw = root.children.map(read).join('\n');
-      } else {
-        // A plain browser contenteditable has no separate editor model.
-        if (propsKey || el.matches('.ProseMirror,[data-slate-editor],[data-contents],[data-editor]') ||
-            el.querySelector('[data-block],[data-offset-key],[data-lexical-text],img,[contenteditable=false]')) return null;
-        raw = el.textContent;
-        if (raw === visible.replace(/\n/g,'')) raw = visible;
-      }
-      return raw === visible ? raw : null;
+        const keys = Object.getOwnPropertyNames(el);
+        const props = el[keys.find(k => k.startsWith('__reactProps$'))];
+        if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+          const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          const value = Object.getOwnPropertyDescriptor(proto,'value').get.call(el);
+          if (mode) return value;
+          if (props?.value != null && String(props.value) !== value) return null;
+          return value === el.value && (!el._valueTracker || el._valueTracker.getValue() === value) ? value : null;
+        }
+        if (!el.isContentEditable) return null;
+        // Keep internal line breaks and emoji joiners. Only normalize browser
+        // space substitutions and padding at the end of the draft.
+        const normalize = s => s.replace(/\r\n?/g,'\n').replace(/\u00a0/g,' ').replace(/[ \t\n]+$/,'');
+        function invalid() { throw Error('unreadable draft'); }
+        function emoji(value) {
+          if (typeof value !== 'string' || !/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(value) ||
+              /[\p{Letter}\p{Script=Han}\s]/u.test(value)) invalid();
+          return value;
+        }
+        function dom(n) {
+          if (n.nodeType === 3) return n.data;
+          if (n.nodeType !== 1) return '';
+          const style = getComputedStyle(n);
+          if (n.hidden || style.display === 'none' || style.visibility !== 'visible' ||
+              style.contentVisibility === 'hidden' || style.opacity === '0') invalid();
+          if (n.tagName === 'IMG') return emoji(n.alt);
+          if (n.matches('[data-slate-zero-width]') && /^[\uFEFF\u200B]*$/.test(n.textContent)) return '';
+          if (n.tagName === 'BR') return n.parentNode.childNodes.length === 1 ? '' : '\n';
+          let text = '';
+          for (const child of n.childNodes) {
+            if (child !== n.firstChild && child.matches?.('p,div,li,[data-block=true]')) text += '\n';
+            text += dom(child);
+          }
+          return text;
+        }
+        const display = dom(el);
+        if (mode === 'raw') return display;
+        const visible = normalize(display);
+        if (mode === 'visible') return visible;
+        // Only inspect editor bindings on the active React ownership chain.
+        // A DOM match alone cannot attest to an opaque framework model.
+        const models = new Set();
+        const add = text => {
+          if (typeof text !== 'string') invalid();
+          models.add(normalize(text));
+        };
+        const lexical = el.hasAttribute('data-lexical-editor') || el.querySelector('[data-lexical-text]') || el.__lexicalEditor;
+        const quill = el.matches('.ql-editor');
+        const draft = el.matches('[data-contents],[data-block],[data-offset-key]') || el.querySelector('[data-block],[data-offset-key],[data-contents]') || props?.editorState?.getCurrentContent;
+        const slate = el.matches('[data-slate-editor]');
+        const prose = el.matches('.ProseMirror');
+        function leaf(n) {
+          if (n.type === 'linebreak' || n.type === 'hard_break' || n.type === 'hardBreak') return '\n';
+          if (/emoji/i.test(n.type)) {
+            const values = [n.text,n.emoji,n.alt,n.unicode,n.attrs?.emoji,n.attrs?.alt].filter(v=>typeof v==='string' && v);
+            if (new Set(values).size !== 1) invalid();
+            return emoji(values[0]);
+          }
+          if (typeof n.text !== 'string') invalid();
+          return n.text;
+        }
+        function tree(n) {
+          const children = n.children ?? n.content;
+          if (Array.isArray(children) && !/emoji/i.test(n.type)) {
+            if (n.text || (!children.length && n.type && n.type!=='paragraph')) invalid();
+            return children.map(tree).join('');
+          }
+          if (n.type === 'paragraph' && !children && prose) return '';
+          return leaf(n);
+        }
+        const blocks = children => children.map(tree).join('\n');
+        const editors = new Set();
+        function bind(editor) {
+          if (!editor) return;
+          if (lexical && editor.getRootElement?.() === el) editors.add(editor);
+          if (quill && editor.root === el && typeof editor.getText==='function') editors.add(editor);
+          if (slate && Array.isArray(editor.children)) editors.add(editor);
+          if (prose && editor.dom === el && editor.state?.doc) editors.add(editor);
+        }
+        function react(p) {
+          if (!p) return;
+          bind(p.editor); bind(p.editorRef?.current); bind(p.view); bind(p.quill);
+          if (Array.isArray(p.value)) bind(p.value[0]);
+          else if (lexical || quill || slate) bind(p.value);
+          if (draft && p.editorState?.getCurrentContent) editors.add(p.editorState);
+          if (slate && Array.isArray(p.value) && p.value.every(n=>n?.children)) add(blocks(p.value));
+        }
+        if (lexical && el.__lexicalEditor) {
+          if (el.__lexicalEditor.getRootElement && el.__lexicalEditor.getRootElement() !== el) invalid();
+          editors.add(el.__lexicalEditor);
+        }
+        if (quill) {
+          const container = el.closest('.ql-container');
+          bind(el.__quill); bind(container?.__quill);
+          if (!editors.size && container) bind(window.Quill?.find?.(container));
+        }
+        if (prose) {
+          bind(el.pmViewDesc?.view);
+          const doc = el.pmViewDesc?.node;
+          if (doc?.type?.name === 'doc') add(blocks(doc.toJSON().content ?? []));
+        }
+        if (lexical || quill || draft || slate || prose) {
+          react(props);
+          for (const key of keys) {
+            if (key.startsWith('__lexicalEditor')) bind(el[key]);
+          }
+          // Quill manages its own DOM. Its React owner can be on the
+          // container above the editable root, with only a local ref.
+          const owner=quill ? el.closest('.ql-container') : null;
+          const roots=owner ? [el,owner,owner.parentElement].filter(Boolean) : [el];
+          for (const root of roots) {
+            const key=Object.getOwnPropertyNames(root).find(k=>k.startsWith('__reactFiber$'));
+            if (!key) continue;
+            let fiber = root[key];
+            for (let i=0; fiber && i<32; i++,fiber=fiber.return) {
+              react(fiber.memoizedProps);
+              if (lexical || quill) {
+                bind(fiber.stateNode?.editor);
+                bind(fiber.ref?.current);
+                let hook=fiber.memoizedState;
+                for (let j=0; hook && j<32; j++,hook=hook.next) {
+                  const value=hook.memoizedState;
+                  bind(value?.current); bind(value);
+                }
+              }
+              let dep=fiber.dependencies?.firstContext;
+              for (let j=0; dep && j<16; j++,dep=dep.next) {
+                const ctx=dep.memoizedValue;
+                bind(Array.isArray(ctx) ? ctx[0] : ctx);
+                if (slate) bind(ctx?.editor);
+              }
+            }
+          }
+          if (editors.size > 1) invalid();
+          for (const editor of editors) {
+            if (lexical) {
+              const state = editor.getEditorState().toJSON();
+              add(blocks(state.root.children));
+            } else if (quill) {
+              // Quill getText omits embeds. Delta retains their positions.
+              if (editor.getContents) {
+                const ops = editor.getContents().ops;
+                if (editor.getText && normalize(editor.getText()) !== normalize(ops.map(o=>typeof o.insert==='string'?o.insert:'').join(''))) invalid();
+                add(ops.map(({insert})=>{
+                  if (typeof insert === 'string') return insert;
+                  if (Object.keys(insert).length !== 1 || !insert.emoji) invalid();
+                  return emoji(insert.emoji.value ?? insert.emoji);
+                }).join(''));
+              } else add(editor.getText());
+            } else if (draft) add(editor.getCurrentContent().getPlainText('\n'));
+            else if (slate) add(blocks(editor.children));
+            else if (prose) add(blocks(editor.state.doc.toJSON().content ?? []));
+          }
+          if (!models.size) invalid();
+          if (typeof props?.value==='string') add(props.value);
+        } else if (props || el.hasAttribute('data-editor')) {
+          if (typeof props?.value === 'string') add(props.value);
+          if (typeof props?.children === 'string') add(props.children);
+          if (!models.size) invalid();
+        } else if (el.querySelector('[contenteditable=false]:not(img)')) invalid();
+        return [...models].every(text=>text===visible) ? visible : null;
+      } catch { return null; }
     }
     """;
+
+    static bool DraftSessionReady(PatchPage page, int ctx, string key) =>
+        ctx > 0 && page.ctx == ctx && page.chat && !page.green && !string.IsNullOrEmpty(key) &&
+        (sessionAlive(page) || SdAlive(key,page)) && envKeyFor(page.cdp) == key && !greenFor(key);
 
     static async Task handlePatchMessage(PatchPage page, int ctx, JsonNode m)
     {
@@ -366,20 +516,19 @@ internal static partial class Core
             {
                 case "verifyDraft":
                 case "checkDraft":
-                    if (quitting || page.ctx != ctx || !page.chat || page.green || string.IsNullOrEmpty(key) || greenFor(key) ||
-                        (!sessionAlive(page) && sdLinks.GetValueOrDefault(key) != page))
+                    if (!DraftSessionReady(page,ctx,key))
                         throw new Exception("当前窗口发送保护未就绪");
                     var decision = DraftDecision(J.S(d,"text"), J.S(d,"language"));
                     if (op == "verifyDraft") {
                         decision = FinalDraftDecision(J.S(d,"text"), J.S(d,"language"), J.S(d,"stage"));
                         string tag = J.S(d,"tag");
                         if (!Regex.IsMatch(tag ?? "", @"\A[0-9a-f-]{36}\z")) throw new Exception("无法定位输入框");
+                        var lifetime = page.Lifetime;
                         var check = await page.cdp.Send("Runtime.evaluate", new {
                             expression = "(" + ReadSendEditor + ")('" + tag + "')", returnByValue = true
                         }, 1800, page.sid);
-                        if (J.Str(J.At(check,"result","value")) != J.S(d,"text") || page.ctx != ctx ||
-                            quitting || !page.chat || page.green || greenFor(key) ||
-                            (!sessionAlive(page) && sdLinks.GetValueOrDefault(key) != page))
+                        if (J.Str(J.At(check,"result","value")) != J.S(d,"text") ||
+                            lifetime.IsCancellationRequested || !DraftSessionReady(page,ctx,key))
                             decision = "block";
                     }
                     v = JsonValue.Create(decision);
@@ -403,6 +552,7 @@ internal static partial class Core
                     if(page.chat && !page.green && page.ctx==ctx)desktopPet?.AddTyping((int)J.N0(d,"count"));
                     return;
                 case "hello":
+                    if (ctx <= 0 || page.ctx != ctx || page.cdp.Closed || quitting) return;
                     page.chat = true; page.helloAt = Now; page.origin = J.Str(J.Get(d, "url")) ?? "";
                     return;
                 case "sharedReplies":

@@ -58,7 +58,8 @@ const PAGE_SHIM = `if (location.origin === ${JSON.stringify(PAGE_HOST)}) (functi
   };
   try { window.chrome = Object.assign(window.chrome || {}, api); } catch (e) { Object.defineProperty(window, 'chrome', { value: api, configurable: true }); }
 })();`;
-const runtime = require('./translation-stability.cjs').runtimeStability(read('inject/bt-runtime.js'));
+const runtime = require('./send-safety.cjs').runtime(
+  require('./translation-stability.cjs').runtimeStability(read('inject/bt-runtime.js')));
 let outIsolated = [
   '/* 由 tools/build-patch-bundle.cjs 生成，不要手改 */',
   'globalThis.__btManifest = ' + JSON.stringify(manifest) + ';',
