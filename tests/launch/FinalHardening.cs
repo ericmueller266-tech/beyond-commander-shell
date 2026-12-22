@@ -418,7 +418,7 @@ namespace BeyondShell
                 string fresh = Path.Combine(root,"crm-hub.json");
                 File.WriteAllText(fresh,"partial");
                 File.WriteAllText(Path.Combine(stage,"journal.json"),
-                    """{"Backup":"2026-12-19_010203","Files":{"config.json":true,"crm-hub.json":false},"Complete":false}""");
+                    """{"Backup":"2026-12-19_010203","Files":{"config.json":true,"patch-data/missing.json":false,"crm-hub.json":false},"Complete":false}""");
                 using (File.OpenRead(fresh))
                 {
                     try { Maint.RecoverRestore(root); throw new Exception("ignored locked rollback"); }

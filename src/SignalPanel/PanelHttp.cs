@@ -92,10 +92,10 @@ internal static class PanelSecurity
             return PanelReply.Error("拒绝其他网站访问本机账户面板", 403);
         bool isPanelToken = token != null && CEq(req.Header("Authorization"), "Bearer " + token);
         bool readOnlyApi = Eq(req.Path, "/api/state") || Eq(req.Path, "/api/cockpit-health");
-        bool publicPage = Eq(req.Path, "/") || Eq(req.Path, "/bt-signal.js") || Eq(req.Path, "/bt-signal.css") || Eq(req.Path, "/bt-logo.png");
-        if (!publicPage && req.Path.StartsWith("/api/", StringComparison.Ordinal) && !readOnlyApi && !isPanelToken)
+        bool api = req.Path.StartsWith("/api/", StringComparison.OrdinalIgnoreCase);
+        if (api && !readOnlyApi && !isPanelToken)
             return PanelReply.Error("面板会话无效，请刷新账户面板", 401);
-        if (req.Path.StartsWith("/api/", StringComparison.Ordinal) && !Eq(req.Method, "GET") && !Eq(req.Header("X-Signal-Panel"), "1"))
+        if (api && !Eq(req.Method, "GET") && !Eq(req.Header("X-Signal-Panel"), "1"))
             return PanelReply.Error("请刷新账户面板后重试", 403);
         return null;
     }

@@ -176,13 +176,20 @@ static class ProcessTests
 
             // ---- 网页桥压缩包 ----
             Directory.CreateDirectory(p.Here); Directory.CreateDirectory(p.Root);
-            string downloads = Path.Combine(p.UserProfile, "Downloads"); Directory.CreateDirectory(downloads);
-            string older = Path.Combine(p.Root, "signalwebapp-old.zip"); File.WriteAllText(older, "z"); File.SetLastWriteTime(older, DateTime.Now.AddDays(-2));
-            string newer = Path.Combine(downloads, "SignalWebApp-new.zip"); File.WriteAllText(newer, "z"); File.SetLastWriteTime(newer, DateTime.Now.AddDays(-1));
-            File.WriteAllText(Path.Combine(downloads, "other.zip"), "z");
-            Check(BridgePackage.FindZip(p)?.FullName == newer, "bridge zip: newest matching zip in known places");
-            string exact = Path.Combine(p.Here, "signalwebapp-main.zip"); File.WriteAllText(exact, "z"); File.SetLastWriteTime(exact, DateTime.Now.AddDays(-9));
-            Check(BridgePackage.FindZip(p)?.FullName == exact, "bridge zip: installed signalwebapp-main.zip always wins");
+            p.InstallDir = p.Here;
+            foreach (var dir in new[] { p.Root, Path.Combine(p.UserProfile, "Downloads"), Path.Combine(p.UserProfile, "Desktop"), p.Desktop })
+            {
+                Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir, "signalwebapp-main.zip"), "z");
+                File.WriteAllText(Path.Combine(dir, "SignalWebApp-new.zip"), "z");
+            }
+            File.WriteAllText(Path.Combine(p.InstallDir, "signalwebapp-other.zip"), "z");
+            p.Here = p.Desktop;
+            Check(BridgePackage.FindZip(p) == null, "bridge zip: reject downloads, desktop, account root, alternate names and --here");
+            p.Here = p.InstallDir;
+            string exact = Path.Combine(p.InstallDir, "signalwebapp-main.zip");
+            File.WriteAllText(exact, "z");
+            Check(BridgePackage.FindZip(p)?.FullName == exact, "bridge zip: fixed installer path only");
             Check(!BridgePackage.IsReady(p), "bridge ready: empty work folder -> not ready");
             Directory.CreateDirectory(Path.Combine(p.Work, "src"));
             foreach (string f in new[] { @"src\server.js", @"src\bridge.js", "bundle-manifest.json" }) File.WriteAllText(Path.Combine(p.Work, f), "");

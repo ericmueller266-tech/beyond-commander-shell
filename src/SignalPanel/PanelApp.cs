@@ -211,6 +211,19 @@ internal sealed partial class PanelApp
         return new JsonObject { ["schema"] = "beyond.signal.health.v1", ["accounts"] = rows };
     }
 
+    // 只回显可确认的端点，旧格式或损坏的配置也不能泄露凭证。
+    internal static string DisplayProxy(string raw)
+    {
+        const string hidden = "已配置（请重新填写）";
+        string proxy;
+        try { proxy = PanelStore.ToProxyUrl(raw); }
+        catch (PanelStoreException) { return hidden; }
+        if (proxy == "") return "";
+        var m = Regex.Match(proxy, @"^(https?|socks5h?|socks4)://(.+@)?([\w.-]+|\[[\da-f:]+\]):(\d{1,5})$", RegexOptions.IgnoreCase);
+        if (!m.Success) return hidden;
+        return m.Groups[2].Success ? m.Result("$1://***:***@$3:$4") : proxy;
+    }
+
     public JsonObject View()
     {
         UpdateTranscriptionCheck();
@@ -239,7 +252,7 @@ internal sealed partial class PanelApp
                 ["showWindow"] = PsBool(a["showWindow"]),
                 ["autoStart"] = PsBool(a["autoStart"]),
                 ["note"] = S(a["note"]),
-                ["proxy"] = S(a["proxy"]),
+                ["proxy"] = DisplayProxy(S(a["proxy"])),
                 ["url"] = "http://127.0.0.1:" + S(a["webPort"]),
                 ["running"] = status == "ready" || status == "linking",
                 ["starting"] = pending.Contains(name, StringComparer.OrdinalIgnoreCase),
@@ -354,7 +367,14 @@ internal sealed partial class PanelApp
                     }
                     if (body.ContainsKey("showWindow")) a["showWindow"] = PsBool(body["showWindow"]);
                     if (body.ContainsKey("note")) a["note"] = S(body["note"]);
-                    if (body.ContainsKey("proxy")) a["proxy"] = PanelStore.ToProxyUrl(S(body["proxy"]));
+                    if (body.ContainsKey("proxy"))
+                    {
+                        // 面板会原样提交显示值，不能把掩码写成密码或将旧凭证转交给新端点。
+                        string value = S(body["proxy"]).Trim();
+                        if (value == DisplayProxy(S(a["proxy"]))) continue;
+                        if (value.Contains("***:***@")) throw new PanelStoreException("更换代理时请重新填写用户名和密码。", userFacing: true);
+                        a["proxy"] = PanelStore.ToProxyUrl(value);
+                    }
                 }
             });
             return Done(View());

@@ -474,7 +474,11 @@ internal static class Maint
                             throw new IOException("恢复文件路径无效");
                         string live = Path.Combine(root, file);
                         if (existed) DurableFile.Copy(Path.Combine(backup, file), live);
-                        else DurableFile.RetryIo(() => File.Delete(live));
+                        else DurableFile.RetryIo(() =>
+                        {
+                            try { File.Delete(live); }
+                            catch (Exception e) when (e is DirectoryNotFoundException or FileNotFoundException) { }
+                        });
                     }
                     DurableFile.WriteText(journal, System.Text.Json.JsonSerializer.Serialize(tx with { Complete = true }));
                 }

@@ -637,7 +637,7 @@ internal sealed class AccountRunner
             }
         }
         if (BridgePackage.IsReady(places)) { BridgeError = ""; return true; }
-        BridgeError = "没找到 signalwebapp-main.zip。请确认它和 打开账户面板.bat 在同一层，然后重新打开面板。";
+        BridgeError = "安装目录中缺少 signalwebapp-main.zip，请重新运行指挥舱安装包修复。";
         return false;
     }
 
