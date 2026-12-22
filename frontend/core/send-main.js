@@ -94,6 +94,13 @@ function guardExtraEvents(e) {
     if (paragraph && !/^insert(Paragraph|LineBreak)$/.test(e.inputType)) return;
     const enter=e.key==='Enter'||e.code==='Enter'||e.code==='NumpadEnter';
     if (key && !enter && e.key!==' ') return;
+    if (choosingMention(e)) { acceptedEvents.add(e); return; }
+    const action=adapter.nativeAction(e.type==='submit'?e.submitter:target);
+    if (action!==null) {
+        if (action && e.isTrusted && translatorReady() && (e.type==='click' || e.type==='submit')) acceptedEvents.add(e);
+        else block(e);
+        return;
+    }
     if (unknownSend(target)) {
         block(e);
         if(e.type==='click'||e.type==='keydown')notice('发送控件已变化，无法核实本次发送。');
@@ -127,8 +134,6 @@ function guardExtraEvents(e) {
         if (key && fbRiskyButton(target)) block(e);
         return;
     }
-    if (!field && !fields.some(n=>adapter.text(n)||draftConflict(n)) &&
-        el.closest('[role=dialog],[data-testid*="caption"],[data-testid*="media-preview"]')) return;
     // The isolated window listener must already have consumed the exact
     // KeyboardEvent. Re-read the page's React model before reaching the site.
     if (e.type==='keydown' && !e.isTrusted && e.key==='Enter' && target===el &&
@@ -225,17 +230,12 @@ function quoteInfo(editor) {
 // 拦了反而没法单独回复对方发来的中文消息。只检查自己要发出去的文字。
 function quoteGate(editor, e) {
     return false;
-    // eslint-disable-next-line no-unreachable
-    if (!editor || !quoteInfo(editor).chinese) return false;
-    block(e);
-    notice('引用中含汉字或中文标点，请移除引用后重新发送。');
-    return true;
 }
 
 // ---- 事件挂接（注册在原有监听器之后；原有监听器已拦下的事件不会到这里） ----
 const plainEnter = e => e.key === 'Enter' && (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) && !e.isComposing && e.keyCode !== 229;
 window.addEventListener('keydown', e => {
-    if (e.key !== 'Enter') return;
+    if (acceptedEvents.has(e) || e.key !== 'Enter') return;
     const pop = popupEditorAt(e.target);
     if (pop) {
         const editing = e.isComposing || e.keyCode === 229;
@@ -346,6 +346,7 @@ function eventTarget(e) { return e.composedPath?.()[0] || e.target; }
 function lockUnknown(e) {
     // 只管回车（要发出去的那一下）；打字、粘贴、拖放都不拦
     if (!e.type.startsWith('key') || e.key !== 'Enter' || (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey)) return;
+    if (acceptedEvents.has(e)) return;
     const el = scBox(eventTarget(e));
     if (!el || !chinese(el)) return;
     block(e);
@@ -395,6 +396,7 @@ for (const key of ['keypress','keyup']) {
 document.addEventListener('bt-strict-send-guard-ready', e => e.preventDefault(), true);
 function lockUnready(e) {
     if (editingField(e)) return;
+    if (window !== window.top && window.frameElement && !eventTarget(e).closest?.('footer,form,[role=dialog],[data-testid*=compose],[class*=composer i]') && !adapter.editorAt(eventTarget(e)) && !scSendLike(eventTarget(e))) return;
     if (e.type.startsWith('key') && e.key !== 'Enter') return;
     const target = eventTarget(e);
     if (nonChat(target) || contactControl(target) || adapter.owned(target) || translatorReady() || (!adapter.active() && !popupSurface()) || scLoginPage()) return;

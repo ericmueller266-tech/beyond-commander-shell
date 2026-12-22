@@ -89,13 +89,13 @@ module.exports=async function editedDraft(page,{url,desktop=false,session}){
       });
       await beat();
       if(kind==='emoji')await button.click();else await editor.press('Enter');
-      const success=['period','emoji','word','rich-delete','opaque-quill'].includes(kind), reject=['hidden','late','opaque-hidden'].includes(kind);
+      const success=['period','emoji','word','rich-delete','opaque-quill','han-removed','clear'].includes(kind), reject=['hidden','late','opaque-hidden'].includes(kind);
       if(success)await page.waitForFunction(()=>deliveries.length).catch(async e=>{
         console.error(kind,requests,checks,await page.locator('#ct-toast,#bt-main-guard-alert').allTextContents());throw e;
       });
       else await page.waitForTimeout(950);
-      const expected=kind==='emoji'?short+' 😊':kind==='word'?short+' indeed':short;
-      assert.equal(requests,success||reject?1:2,kind+' translation count');
+      const expected=kind==='clear'?'New english':kind==='emoji'?short+' 😊':kind==='word'?short+' indeed':short;
+      assert.equal(requests,kind==='han'?2:1,kind+' translation count');
       assert.deepEqual(await page.evaluate(()=>deliveries),success?[expected]:[],kind);
       if(success||kind==='late'||kind==='opaque-hidden')assert.deepEqual(checks,[['write',out],['send',expected]],kind);
       if(kind==='hidden')assert.deepEqual(checks,[['write',out]]);

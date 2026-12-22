@@ -48,6 +48,7 @@
     function possibleComposer(target) { return !!composerAdapter.editorAt(target); }
 
     window.addEventListener('keydown', e => {
+        if (gate.accepted.has(e)) return;
         if(cfg.sendMode==='shortcut'&&!own(e.target)&&!contactControl(e.target)){
             const matched=draftChord(e)===(cfg.translateShortcut||'F8');
             if((matched||e.key==='Enter')&&composerAdapter.editorAt(e.target)){

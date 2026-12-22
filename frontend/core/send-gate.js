@@ -1,22 +1,20 @@
 // Editors, buttons and events are opaque identities here. Only the world that
 // observed an input may vouch for its draft or acknowledge its dispatch.
 function createSendGate({
-    now, clearTimer, onCancel, exact, beginRead, verifyDraft, recheckRequired,
+    now, onCancel, exact, beginRead, verifyDraft, recheckRequired,
     usable, current, blocked, buttonFor, enterOnly, triggerSend,
     manualSnapshot, routeChanged, needsReview, confirmDraft, language, manualAllowed,
     disabled, unobstructed, afterSend, notify
 }) {
     let revision = 0;
     let state = {phase: 'idle'};
-    let composing = null, committed = null, imeUntil = 0, lastEnter = -Infinity;
+    let composing = null, committed = null, imeUntil = 0;
     const accepted = new WeakSet();
     const verifying = () => state.phase === 'verifying' || state.phase === 'dispatching';
-    const held = () => state.phase === 'holding' ? state.press : null;
     const ticket = () => state.phase === 'dispatching' ? state.ticket : null;
 
     function cancel(reason) {
         revision++;
-        clearTimer(held()?.timer);
         // An in-flight host read still owns the lock until its finally block.
         // Revocation must invalidate its result even if the text is unchanged.
         state = {phase: verifying() ? 'verifying' : 'idle'};
@@ -35,20 +33,6 @@ function createSendGate({
     }
     function blur(el) {
         if (composing === el) composing = null;
-        if (held()?.el === el) cancel();
-    }
-    function hold(press) {
-        if (state.phase !== 'idle') return false;
-        state = {phase: 'holding', press};
-        return true;
-    }
-    function keyUp(el, trusted) {
-        const press = held();
-        if (!press || press.el !== el || !trusted) return;
-        clearTimer(press.timer);
-        state = {phase: 'idle'};
-        if (now() - lastEnter >= 450) return cancel('长按回车已取消发送，草稿已保留');
-        return press;
     }
 
     async function verify(el, text, language, stage = 'write', final) {
@@ -66,6 +50,7 @@ function createSendGate({
     }
 
     async function release(el, button, manual = false) {
+        if (verifying()) return;
         const draft = manual ? manualSnapshot(el) : current();
         const seq = revision;
         let identity;
@@ -73,7 +58,7 @@ function createSendGate({
         catch { return cancel('无法识别当前会话，未发送'); }
         if (!Array.isArray(identity)) return cancel('无法识别当前会话，未发送');
         if (!routeReady(el, button)) return routeChanged();
-        if (verifying() || held() || !usable(draft) || draft.el !== el || needsReview() ||
+        if (!usable(draft) || draft.el !== el || needsReview() ||
             !startVerification()) return cancel('草稿或保护状态已改变，未发送');
         try {
             if (!confirmDraft(draft, button, manual, identity)) return;
@@ -166,14 +151,11 @@ function createSendGate({
     return {
         get phase() { return state.phase; },
         get sequence() { return revision; },
-        get held() { return held(); },
         get verifying() { return verifying(); },
         get approved() { return ticket(); },
         get ime() { return composing; },
         justCommitted: el => el === committed && now() < imeUntil,
-        rapidEnter: () => now() - lastEnter < 250,
-        markEnter() { lastEnter = now(); },
-        startComposition, endComposition, blur, hold, keyUp, cancel,
+        startComposition, endComposition, blur, cancel,
         release, verify,
         accepted, acceptEnter, acceptButton, acknowledge
     };

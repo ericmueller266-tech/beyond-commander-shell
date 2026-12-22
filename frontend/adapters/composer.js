@@ -63,8 +63,62 @@ function createBTComposerAdapter(messages) {
     /^(?:send|send reply|发送回复|傳送回覆|send message|send now|send photo|send photos|send video|send attachment|send voice message|send audio|发送|发送消息|发送图片|发送语音|傳送|傳送訊息|送信|送信する|전송|보내기|enviar|envoyer|senden|invia|отправить)$/i;
   const sendIcon =
     /^(?:send|send-light|send-filled|wds-ic-send-filled|compose-btn-send|send-button|send_message|send-message|ptt-send)$/i;
+  const dialogScope = '[role=dialog],dialog,[aria-modal=true],.module-Modal,[class*="SendMediaModal"],[class*="ForwardMessage"]';
+  const composerScope = 'footer,.CompositionArea,[class*="composer" i],[data-testid*="compose"],[data-testid*="media-preview"]';
+  const cards = '[data-testid*="gif-picker" i],[data-testid*="sticker-picker" i],[class*="GifPicker" i],[class*="StickerPicker" i],.FunPanel,.FunPopover,[data-fun-overlay]';
+  const media = '[data-testid*="attachment-preview"],[data-testid*="media-preview"],[data-testid*="ptt-"],[data-icon="ptt-stop"],[data-icon="ptt-pause"],[class*="Attachment" i],video,audio,canvas,img:not([data-emoji]):not([class*="emoji" i])';
+  const controlName = b => [b.ariaLabel,b.title,b.value,b.dataset.icon,b.dataset.testid,b.textContent,
+    ...[...b.querySelectorAll('svg[aria-label],[data-icon],[data-testid],svg title')].flatMap(n=>[n.ariaLabel,n.dataset.icon,n.dataset.testid,n.textContent])]
+    .filter(Boolean).map(s=>s.trim());
+  function specialButton(target) {
+    const n = node(target);
+    if (n?.closest(editSelector)) return;
+    const b = n?.closest(buttonSelector+', [role=option],[tabindex],[onclick],[data-testid*="send" i],[aria-label^="send " i],[aria-label^="发送"]');
+    if (!b || owned(b) || nonChat(b) || contactControl(b) || b.disabled || b.getAttribute('aria-disabled')==='true') return;
+    const names = controlName(b);
+    if (names.some(s=>/cancel|close|取消|关闭|關閉/i.test(s))) return;
+    const panel = b.closest(cards);
+    const dialog = b.closest(dialogScope);
+    const area = dialog || b.closest(composerScope) || b.closest('form');
+    if (!area && !panel) return;
+    const kind = names.some(s=>/^(?:send (?:a )?(?:gif|sticker|photo|photos|image|video|attachment|file|audio|voice(?: message)?)|(?:发送|傳送)\s*(?:GIF|动图|貼圖|贴纸|图片|文件|视频|语音(?:消息)?)|ptt-send)$/i.test(s)) ? 'media'
+      : names.some(s=>/^(?:forward(?: messages?)?|转发|轉發)$/i.test(s)) && dialog ? 'forward'
+      : names.some(s=>/^(?:send (?:a )?like|like|赞|点赞|讚|👍️?)$/i.test(s)) ? 'like'
+      : names.some(s=>/^(?:✓|✔️?|save(?: edit| changes)?|confirm|done|checkmark|保存|完成|确认|確定)$/i.test(s)) &&
+        (b.closest(composerScope+',.CompositionArea__button-edit') || dialog?.querySelector('[contenteditable],textarea')) ? 'save'
+      : panel && (b.querySelector('img,video') || b.matches('[data-gif-id],[data-sticker-id]')) ? 'card' : '';
+    return kind && {button:b,kind};
+  }
+  // Native actions without a text route must never borrow a draft from behind a modal.
+  // Read the complete local surface again in MAIN, including hidden text and model conflicts.
+  function nativeAction(target) {
+    const special=specialButton(target);
+    const button=special?.button || sendButton(target);
+    if (!button) return null;
+    const panel=button.closest(cards);
+    const dialog=button.closest(dialogScope);
+    const area=dialog || button.closest('footer,.CompositionArea') || button.closest(composerScope) || button.closest('form') || panel;
+    if (!area) return null;
+    const preview=[...area.querySelectorAll(media)].some(n=>!n.closest(buttonSelector+',[contenteditable],[data-tr-owned],.module-quote,[data-testid*="reply"]'));
+    if (!special && !preview && !voiceButton(button) && !area.querySelector('[aria-label="Pause recording"],[aria-label="Stop recording"]') && !/forward|转发|轉發/i.test([area.className,area.ariaLabel,area.querySelector('h1,h2,[role=heading]')?.textContent].join(' '))) return null;
+    const surfaces=[area];
+    if (panel && !dialog && !panel.closest(composerScope)) surfaces.push(...document.querySelectorAll('footer,.CompositionArea'));
+    const fields=[...new Set(surfaces.flatMap(root=>[...root.querySelectorAll(editSelector+',[role=textbox],.ql-editor,[data-lexical-editor]')]))]
+      .filter(n=>!owned(n) && !nonChat(n) && !contactControl(n) && !n.parentElement?.closest(editSelector));
+    const texts=fields.map(n=>readSendEditor(n));
+    const unsafe=texts.some(text=>text==null || /\p{Script=Han}/u.test(text));
+    const text=texts.some(Boolean);
+    const kind=special?.kind;
+    if (kind==='save' || (text && kind!=='card' && kind!=='like' && !voiceButton(button))) {
+      if (unsafe) return false;
+      return fields.length===1 && editors().includes(fields[0]) ? null : false;
+    }
+    return !unsafe && (!text || kind!=='like');
+  }
   function sendButton(target) {
     if (!active()) return null;
+    const special = specialButton(target);
+    if (special) return visible(special.button) ? special.button : null;
     const b = node(target)?.closest(buttonSelector);
     if (
       !b ||
@@ -135,7 +189,7 @@ function createBTComposerAdapter(messages) {
   function route(target) {
     const b = sendButton(target);
     if (!b) return null;
-    if (voiceButton(b)) return { kind: 'media', button: b, editors: [] };
+    if (['card','like'].includes(specialButton(b)?.kind) || voiceButton(b)) return { kind: 'media', button: b, editors: [] };
     const dialog = b.closest('[role="dialog"]');
     const list = editors().filter((el) => el.closest('[role="dialog"]') === dialog);
     const boundary = b.closest(scopeSelector);
@@ -207,6 +261,8 @@ function createBTComposerAdapter(messages) {
     editors,
     editorAt,
     sendButton,
+    nativeAction,
+    choosingMention,
     route,
     buttonFor,
     findComposer,

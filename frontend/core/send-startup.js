@@ -6,6 +6,7 @@ function nonChat(target) {
     if (!el) return false;
     if (el.closest('[role=search],[role=searchbox],nav,#side,#pane-side,[data-tr-owned],input[type=tel],input[type=password],input[type=search],[autocomplete=one-time-code]')) return true;
     const hint=n=>['aria-label','aria-placeholder','placeholder','data-placeholder','data-testid','title','name','autocomplete'].map(k=>n?.getAttribute(k)||'').join(' ');
+    if (el.matches('input,textarea,[role=textbox],[contenteditable]') && /recipient|收件人/i.test(hint(el)) && !/message|caption|消息|配文/i.test(hint(el))) return true;
     const safe=/search|搜索|搜尋|查找|verification code|one.time.code|phone number|login code|验证码|驗證碼|手机号|電話號碼|电话号码|(?:first|last|full|given|family|display|group|profile|contact|user)[ _-]?name|group subject|edit name|昵称|暱稱|姓名|名字|姓氏|群名|群组名称|群組名稱|个人简介|bio\b/i;
     if (el.closest('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"],.CompositionArea') && !/search|搜索|搜尋/i.test(hint(el))) return false;
     if (safe.test(hint(el)) || el.matches('input[inputmode=numeric]')) return true;
@@ -53,7 +54,7 @@ function chatPage(target) {
         if (/^(?:pointer|mouse|touch|click)/.test(e.type)) {
             const button=target.closest?.('button,[role=button],input[type=submit]');
             return sendLike(target) || !!button?.closest('footer,[data-testid*=compose],[data-testid*=caption],[class*=composer i]') &&
-                !/emoji|表情|attach|附件|cancel|取消|close|关闭|更多|menu/i.test([button.ariaLabel,button.title,button.textContent].join(' '));
+                !/emoji|表情|attach|附件|cancel|取消|close|关闭|更多|menu|gif|sticker|贴纸|voice|mic|语音|录音|相机|camera/i.test([button.ariaLabel,button.title,button.textContent,button.dataset.icon,button.querySelector('[data-icon]')?.dataset.icon].join(' '));
         }
         return false;
     }
@@ -71,6 +72,8 @@ function chatPage(target) {
             try { globalThis.__btSendGate(e); return; } catch { /* fall through to the independent lock */ }
         }
         if (!risky(e, target)) return;
+        if (window !== window.top && window.frameElement && !target.closest?.('footer,form,[role=dialog],[data-testid*=compose],[class*=composer i]') &&
+            !sendLike(target) && !unknownSend(target) && !/message|caption|消息|配文/i.test([target.ariaLabel,target.placeholder].join(' '))) return;
         if (e.cancelable) e.preventDefault();
         e.stopImmediatePropagation();
         const lockText = hostOk ? '发送保护还在加载，这条先没发出去（打字不受影响）。稍等几秒再发；一直这样就刷新此页。' : '与指挥舱的连接断开了，这条先没发出去，防止中文误发。请确认指挥舱正在运行；几秒内没恢复就刷新此页。';

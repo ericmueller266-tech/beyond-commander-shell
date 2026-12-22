@@ -6,6 +6,7 @@ function nonChat(target) {
     if (!el) return false;
     if (el.closest('[role=search],[role=searchbox],nav,#side,#pane-side,[data-tr-owned],input[type=tel],input[type=password],input[type=search],[autocomplete=one-time-code]')) return true;
     const hint=n=>['aria-label','aria-placeholder','placeholder','data-placeholder','data-testid','title','name','autocomplete'].map(k=>n?.getAttribute(k)||'').join(' ');
+    if (el.matches('input,textarea,[role=textbox],[contenteditable]') && /recipient|收件人/i.test(hint(el)) && !/message|caption|消息|配文/i.test(hint(el))) return true;
     const safe=/search|搜索|搜尋|查找|verification code|one.time.code|phone number|login code|验证码|驗證碼|手机号|電話號碼|电话号码|(?:first|last|full|given|family|display|group|profile|contact|user)[ _-]?name|group subject|edit name|昵称|暱稱|姓名|名字|姓氏|群名|群组名称|群組名稱|个人简介|bio\b/i;
     if (el.closest('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"],.CompositionArea') && !/search|搜索|搜尋/i.test(hint(el))) return false;
     if (safe.test(hint(el)) || el.matches('input[inputmode=numeric]')) return true;
@@ -17,6 +18,16 @@ function nonChat(target) {
         (el.matches('button,[role=button],form,input[type=submit]') &&
          [...panel.querySelectorAll('input:not([type=hidden]):not([type=submit]),textarea,[contenteditable]')].some(n=>safe.test(hint(n))||n.type==='tel') &&
          !panel.querySelector('[contenteditable][aria-label*="message" i],textarea[placeholder*="message" i]'));
+}
+function choosingMention(e) {
+    if (!e.isTrusted || e.type !== 'keydown' || e.key !== 'Enter' || e.isComposing || e.keyCode===229) return false;
+    const el=e.target.closest?.('[contenteditable],textarea,input,[role=textbox]');
+    if (!el || !/@[^\s@]*$/u.test(el.value ?? el.innerText ?? '')) return false;
+    const combo=el.closest('[aria-expanded=true],[role=combobox]') || el;
+    const list=document.getElementById(combo.getAttribute('aria-controls') || combo.getAttribute('aria-owns')) ||
+        el.closest('footer,form,[class*=composer i],.CompositionArea')?.querySelector('[role=listbox]');
+    return !!list?.matches('[role=listbox]') && !!list.getClientRects().length &&
+        !list.closest('[hidden],[aria-hidden=true]') && !!list.querySelector('[role=option]');
 }
 function unknownSend(target) {
     if (!target?.closest || target.closest('button,[role=button],input,textarea,[contenteditable],[role=textbox]')) return false;

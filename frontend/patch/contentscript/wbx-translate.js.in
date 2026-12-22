@@ -719,7 +719,7 @@ function createWorkbenchTabs(host){
         sidebarWidth: null,
         persistCache: true,
         barCollapsed: false,   // 右侧侧边栏收起
-        sendMode: 'quick',     // quick 回车翻译→回车发送 / direct 回车翻译并发送 / strict 发送前再确认
+        sendMode: 'quick',     // 仅含汉字的草稿需要翻译。严格模式仍需确认，快捷键模式只允许点击发送。
         livePreview: true,     // 边打边翻译（免费通道）
         previewPaid: false,    // 付费 AI 通道也边打边翻译
         dockOpen: false,
@@ -1221,10 +1221,7 @@ function looksLikeAnswer(text, source) {
     }
     function scheduleReverse() { clearTimeout(reverseTimer); if (!composing) reverseTimer = setTimeout(() => runReverse(), 750); }
     function needsTranslation(text) {
-        if (cfg.lang==='zh-CN' && cfg.draft==='off')return true;
-        if (cfg.draft === 'off') return false;
-        if (translated && valid(translated)) return false;
-        return cfg.lang !== 'en' || leaksChinese(text) || /[\u3040-\u30ff\uac00-\ud7af\u0400-\u052f]/.test(text);
+        return cfg.draft !== 'off' && plainDraft(text) === null && !(translated && valid(translated));
     }
 
     function getProfile(which) {
@@ -1869,7 +1866,14 @@ function requestLimits(){
         } finally { live = false; clearTimeout(deadline); if(globalThis.__btTrustedWriteCheck === guard)globalThis.__btTrustedWriteCheck=previous; }
     }
 
+    let writeTarget = null;
     async function forceSetText(el, text) {
+        const seq = gate.revision();
+        writeTarget = clean(text);
+        try { return await writeEditor(el, text, seq); }
+        finally { writeTarget = null; }
+    }
+    async function writeEditor(el, text, seq) {
         const target = clean(text);
         const safeWrite = watchComposer(el);
         const owner = {epoch, config:configRev, mark:stamp(el)};
@@ -1882,6 +1886,7 @@ function requestLimits(){
             }
         };
         const check = () => {
+            if (seq !== gate.revision()) throw Object.assign(Error('输入已变化'),{contextChanged:true});
             if (!safeWrite()) throw Object.assign(Error('引用或弹窗已变化，已停止写入'),{contextChanged:true});
             if (editor !== el || !el.isConnected || !visible(el) || epoch !== owner.epoch || configRev !== owner.config || stamp(el) !== owner.mark) throw Error('聊天或输入框已变化，已停止写入');
             if (ownsFocus && document.activeElement !== el && !el.contains(document.activeElement)) throw Error('输入焦点已变化，已停止写入');
@@ -2084,6 +2089,7 @@ function requestLimits(){
     }
 
     async function translateDraft(el, autoSend = false) {
+        if (plainDraft(value(el)) !== null) return;
         if(messageRules.pending?.(stamp(el)))return notify(messageRules.pendingNotice);
         if (outgoing || writing) return notify('正在处理输入框，请稍候');
         if (navigator.onLine === false && cfg.draft !== 'hymt') return notify('网络已断开，暂时不能翻译和发送（内容还在输入框里）。请检查网络或代理，恢复后再按 Enter。');
@@ -2156,6 +2162,7 @@ function requestLimits(){
             try { ok = await forceSetText(el, result); } catch (error) { writeError = error; }
 
             if (!currentChat() || composing || gate.revision()!==sendRevision) return;
+            writeTarget = result;
             if (writeError || !ok || !await gate.verify(el,result,cfg.lang))
                 throw Error('无法确认编辑器真实草稿，已阻止发送');
             if (!currentChat() || composing || gate.revision()!==sendRevision || document.hidden ||
@@ -2177,6 +2184,7 @@ function requestLimits(){
             }
             scheduleReverse();
         } catch (e) {
+            if (gate.revision() !== sendRevision) return;
             if (e?.consent) consentDraft = s;
             if (currentChat()) {
                 cancelConfirm();
@@ -2189,6 +2197,7 @@ function requestLimits(){
             }
             lastOriginal = null;
         } finally {
+            writeTarget = null;
             writing = false;
             if (outgoing === job) outgoing = null;
         }
@@ -2989,8 +2998,8 @@ function setupShortcut(parent,current,update){
 }
     const SEND_MODES = [
         ['shortcut','快捷键翻译，点击发送','快捷键只写入译文。回车不发送，请核对后点发送按钮。','快捷键翻译'],
-        ['quick', '回车翻译，再回车发送', 'Enter 先翻译输入框中的文字，核对后再按 Enter 发送', '翻译后确认'],
-        ['direct', '回车翻译并直接发送', 'Enter 一步完成翻译和发送（AI 未正常翻译时会停下让你核对）', '一键翻译发送'],
+        ['quick', '回车翻译，再回车发送', '含汉字时先翻译，核对后再按 Enter 发送。外语直接发送', '翻译后确认'],
+        ['direct', '回车翻译并直接发送', '外语直接发送，含汉字时先翻译，译文异常时停下核对', '一键翻译发送'],
         ['strict', '发送前再确认一次', 'Enter 翻译；发送时需要再按一次 Enter 确认（最稳妥）', '二次确认'],
     ];
     const FREE_LANES = ['google', 'edge', 'hymt'];
@@ -3922,6 +3931,7 @@ function webPulse(key,on){
             cancelConfirm(); cancelReverse();
         } catch (e) { notify(e.message); return; }
         finally { writing = false; }
+        gate.remember(el);
         if (andSend) { if (needsTranslation(value(el))) void translateDraft(el, true); else act(el); return; }
         notify('已填入输入框' + (needsTranslation(value(el)) ? '，按 Enter 翻译' : '，按 Enter 发送') + '；Ctrl+Z 撤销');
         scheduleReverse(); schedulePreview();

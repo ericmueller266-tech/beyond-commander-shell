@@ -2,11 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = ['send-gate', 'ime', 'chinese-policy']
+const source = ['send-gate', 'ime', 'plain-draft', 'chinese-policy']
   .map((name) => fs.readFileSync(__dirname + '/../frontend/core/' + name + '.js', 'utf8'))
   .join('\n');
-const { createSendGate, leaksChinese, editingGesture } = vm.runInNewContext(
-  source + '\n({createSendGate, leaksChinese, editingGesture})',
+const { createSendGate, leaksChinese, editingGesture, plainDraft } = vm.runInNewContext(
+  source + '\n({createSendGate, leaksChinese, editingGesture, plainDraft})',
 );
 
 // No browser objects or timers. Identity tokens are sufficient for lock ownership,
@@ -30,7 +30,6 @@ function fixture(overrides = {}) {
   };
   const gate = createSendGate({
     now: () => f.now,
-    clearTimer() {},
     onCancel(reason) {
       f.current = null;
       f.errors.push(reason);
@@ -101,8 +100,10 @@ test('idle → verifying → dispatching → idle, with one acknowledgement per 
   };
   assert.equal(gate.phase, 'idle');
   const done = gate.release(el, button);
+  const repeat = gate.release(el, button);
   assert.equal(gate.phase, 'verifying');
-  await done;
+  await Promise.all([done,repeat]);
+  assert.equal(f.reads.length,1);
   assert.deepEqual(observed, ['dispatching', true, false, true, false, true, true, false]);
   assert.equal(gate.phase, 'idle');
   assert.equal(gate.acknowledge('click', button), false);
@@ -110,6 +111,12 @@ test('idle → verifying → dispatching → idle, with one acknowledgement per 
   assert.equal(f.reads[0][1], 2200);
   assert.equal(f.cleared, 1);
   assert.deepEqual(f.sends, [[el, button]]);
+});
+
+test('plain drafts normalize punctuation without treating any Han character as foreign', () => {
+  assert.equal(plainDraft("What's it on? 42"), "What's it on? 42");
+  assert.equal(plainDraft('？！。，'), '?!.,');
+  for(const text of ['发','發','𠀀','？發']) assert.equal(plainDraft(text),null);
 });
 
 test('unverified Chinese and punctuation stay blocked even with a positive host response', async () => {
@@ -123,18 +130,14 @@ test('unverified Chinese and punctuation stay blocked even with a positive host 
   }
 });
 
-test('IME signals, exact 100 ms commit boundary, long press and stale key-up', () => {
+test('IME signals and exact 100 ms commit boundary', () => {
   const { gate, el, ...f } = fixture();
   for (const signal of [{ isComposing: true }, { keyCode: 229 }])
     assert.ok(editingGesture({ type: 'keydown', key: 'Enter', ...signal }));
   assert.ok(!editingGesture({ type: 'keydown', key: 'Enter', keyCode: 13 }));
-  gate.markEnter();
-  gate.hold({ el });
-  assert.equal(gate.phase, 'holding');
   gate.startComposition(el);
   assert.equal(gate.phase, 'idle');
   assert.equal(gate.ime, el);
-  assert.equal(gate.keyUp(el, true), undefined);
   gate.endComposition(el);
   assert.equal(gate.ime, null);
   assert.equal(gate.justCommitted({}), false);
@@ -145,15 +148,6 @@ test('IME signals, exact 100 ms commit boundary, long press and stale key-up', (
   assert.ok(timeline.gate.justCommitted(timeline.el));
   timeline.now++;
   assert.equal(timeline.gate.justCommitted(timeline.el), false);
-  timeline.gate.markEnter();
-  timeline.gate.hold({ el: timeline.el });
-  timeline.now += 249;
-  assert.ok(timeline.gate.rapidEnter());
-  timeline.now++;
-  assert.equal(timeline.gate.rapidEnter(), false);
-  timeline.now += 200;
-  assert.equal(timeline.gate.keyUp(timeline.el, true), undefined);
-  assert.match(timeline.errors[0], /长按/);
   assert.equal(f.errors.length, 1);
 });
 

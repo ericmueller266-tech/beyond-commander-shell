@@ -18,7 +18,7 @@ function signalDesktop() {
         return false;
       const area = el.closest('.CompositionArea') || el.closest('[data-testid="CompositionInput"]');
       return (
-        !area.querySelector('.CompositionArea__button-edit,.CompositionArea__button-send') &&
+        !!area && !area.querySelector('.CompositionArea__button-edit,.CompositionArea__button-send') &&
         ![...area.querySelectorAll('button,[role=button],input[type=submit]')].some(
           (b) =>
             composerAdapter.sendButton(b) ||

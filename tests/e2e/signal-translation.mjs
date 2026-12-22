@@ -96,7 +96,7 @@ function control(value=''){
   let now=1000,translated=0,sent=0,timeout;
   const sandbox={state,input,document,HTMLTextAreaElement:Textarea,Date:{now:()=>now},configRev:1,confirmed:null,busy:false,composing:false,
     imeUntil:0,applyingDraft:false,draftRequest:0,draftStatus:{},cfg:{draft:'edge',lang:'en'},
-    productivity:{isOpen:()=>false},reviewGuard:()=>false,shortcutEnabled:()=>false,toast(){},
+    productivity:{isOpen:()=>false},needsReview:()=>false,reviewGuard:()=>false,shortcutEnabled:()=>false,toast(){},
     setTimeout(fn){timeout=fn;},clearTimeout(){},chineseProblem,isSameDraft,
     snap:()=>({text:input.value,id:state.activeId,epoch:1}),
     translateDraft(){translated++;},translateText:async()=> 'Caption',
@@ -106,9 +106,9 @@ function control(value=''){
   const click={type:'click',detail:1,isTrusted:true,currentTarget:button};
   await input.fire('keydown');
   await input.fire('keyup');
-  assert.equal(translated,1);
-  assert.equal(sent,0);
-  assert.equal(gate.authorize(click),false,'raw foreign text');
+  assert.equal(translated,0);
+  assert.equal(sent,1,'raw foreign text uses normal send verification');
+  assert.equal(gate.authorize(click),false,'unchanged text cannot reuse authorization');
   approve();
   assert.ok(gate.authorize(click));now+=301;
   assert.ok(gate.beforeSend(),'expired');
@@ -118,21 +118,19 @@ function control(value=''){
   approve();assert.ok(gate.authorize(click));
   assert.equal(gate.beforeSend(),false);assert.ok(gate.beforeSend(),'one shot');
   approve();now+=500;
-  await input.fire('keydown');timeout();await input.fire('keyup');
-  assert.equal(sent,0,'long hold');
-  approve();now+=500;
-  await input.fire('keydown');await input.fire('keydown',{repeat:true});await input.fire('keyup');
-  assert.equal(sent,0,'repeated Enter');
-  approve();now+=500;
-  await input.fire('keydown');await input.fire('keyup');
-  const queued=timeout;
-  await input.fire('keydown');await input.fire('keyup');queued();
-  assert.equal(sent,0,'double Enter on translated text');
-  approve();now+=500;
+  await input.fire('keydown');
+  assert.equal(sent,2,'send before keyup');
+  await input.fire('keydown',{repeat:true});await input.fire('keyup');
+  assert.equal(sent,2,'repeated Enter');
+  input.value='？！';await input.fire('input');
   await input.fire('keydown');await input.fire('keyup');await input.fire('keyup');
-  timeout();
-  assert.equal(sent,1,'paired key only');
-  approve();await input.fire('input');assert.equal(gate.authorize(click),false);
+  assert.equal(input.value,'?!');
+  assert.equal(sent,3,'one shot after verified punctuation');
+  sandbox.busy=true;
+  await input.fire('keydown');
+  assert.equal(sandbox.busy,true);
+  sandbox.busy=false;
+  await input.fire('input',{isTrusted:false});assert.equal(gate.authorize(click),false);
   assert.ok((await input.fire('beforeinput',{inputType:'insertParagraph'})).stopped);
   for(const type of ['keydown','keypress','keyup'])for(const ime of [{isComposing:true},{keyCode:229}]){
     const event=await input.fire(type,ime);
@@ -150,7 +148,9 @@ function control(value=''){
   assert.ok(!(await caption.fire('beforeinput',{inputType:'insertLineBreak'})).stopped);
   await caption.fire('keydown');assert.equal(caption.value,'Caption');
   assert.ok(release(click));assert.equal(release(click),false);
-  now+=500;await caption.fire('keydown');state.replyTo=null;
+  caption.value="What's it on?";await caption.fire('input');assert.ok(release(click));
+  caption.value='。';await caption.fire('input');assert.ok(release(click));assert.equal(caption.value,'.');
+  caption.value='说明';await caption.fire('input');now+=500;await caption.fire('keydown');state.replyTo=null;
   assert.equal(release(click),false);
 }
 console.log('PASS Signal Web single-use, expiry, keyup, held keys, IME, GIF caption and reply');
@@ -211,11 +211,11 @@ for(const kind of ['period','word','click','han','han-removed','clear','thread',
   }
   if(kind==='click'||kind==='shortcut')sandbox.sendPressed({type:'click',detail:1,isTrusted:true,currentTarget:button});
   else await enter();
-  const good=['period','word','click'].includes(kind);
+  const good=['period','word','click','han-removed','clear','shortcut'].includes(kind);
   assert.deepEqual(sent,good?[input.value]:[],kind);
-  assert.equal(requests,good||kind==='shortcut'||kind==='hidden'?1:2,kind);
+  assert.equal(requests,kind==='han'?2:1,kind);
 }
-console.log('PASS Signal Web manual edits, scope, native textarea mismatch and mandatory translation');
+console.log('PASS Signal Web manual edits, scope, native textarea mismatch and direct foreign text');
 
 // Use the packaged gesture, review and native queue code. Observe only the
 // final send calls so that a suppressed toast cannot look like a safe send.

@@ -400,6 +400,51 @@ async function snapchatEnter(page) {
 }
 // A real Google Voice thread is in itemId, not a DOM conversation ID.
 // Exercise the private-world confirmation and both sides of the host read.
+// Use the same document-start scripts, editor models and real pointer events as the platform regressions.
+async function checkActions(page, site) {
+  const input=page.locator('#entry');
+  await page.evaluate(()=>{
+    window.actions=[];
+    document.querySelector('footer').insertAdjacentHTML('beforeend',
+      '<button type="button" id="quick" aria-label="Send a like">👍</button>'+
+      '<button type="button" id="voice" data-testid="ptt-send">Send audio</button>'+
+      '<div data-testid="gif-picker"><div role="option" tabindex="0" id="card" data-testid="send-gif"><img alt="GIF"></div></div>');
+    for(const id of ['quick','voice','card'])document.getElementById(id).onclick=()=>actions.push(id);
+  });
+  for (const text of ['漢字𠀀','']) {
+    await input.fill(text);
+    for (const id of ['quick','voice','card']) await page.locator('#'+id).click();
+    assert.deepEqual(await page.evaluate(()=>actions.splice(0)),text?[]:['quick','voice','card'],site+' native actions');
+  }
+  await page.evaluate(()=>{
+    document.body.insertAdjacentHTML('beforeend','<div role="dialog" aria-label="Forward messages"><video></video>'+
+      '<div class="ql-editor" contenteditable="true"><p><br></p></div><button id="forward">Forward</button>'+
+      '<button id="media" aria-label="Send GIF">发送 GIF</button></div>');
+    for(const id of ['forward','media'])document.getElementById(id).onclick=()=>actions.push(id);
+  });
+  const caption=page.locator('.ql-editor');
+  for (const text of ['转發','']) {
+    await caption.fill(text);
+    await page.locator('#forward').click();await page.locator('#media').click();
+    assert.deepEqual(await page.evaluate(()=>actions.splice(0)),text?[]:['forward','media'],site+' rich caption');
+  }
+  await page.locator('[aria-label="Forward messages"]').evaluate(n=>n.remove());
+  if (/voice|textnow/.test(site)) {
+    await page.evaluate(()=>document.querySelector('footer').insertAdjacentHTML('beforeend','<input id="to" aria-label="Recipient 收件人">'));
+    await page.locator('#to').fill('联系人');
+    assert.equal(await page.locator('#to').inputValue(),'联系人');
+  }
+  await input.fill('Hi @al');
+  await input.evaluate(n=>{
+    n.setAttribute('aria-expanded','true');n.setAttribute('aria-controls','mention-list');
+    n.parentElement.insertAdjacentHTML('beforeend','<div id="mention-list" role="listbox"><div role="option">Alice</div></div>');
+    n.addEventListener('keydown',e=>{if(e.key==='Enter'){actions.push('selected');e.stopPropagation();e.preventDefault();}},{once:true});
+  });
+  await input.press('Enter');
+  assert.deepEqual(await page.evaluate(()=>actions),['selected'],site+' mention');
+  assert.deepEqual(await page.evaluate(()=>sent),[],site+' no accidental send');
+}
+
 async function routeChecks(page) {
   const voice='https://voice.google.com/u/0/messages?itemId=t.%2B18578228667';
   const fixed='https://www.textnow.com/messaging';
@@ -515,6 +560,7 @@ async function routeChecks(page) {
       await page.evaluate(()=>document.querySelector('form').requestSubmit());
       assert.deepEqual(await page.evaluate(()=>sent),[],site+' unverified Latin-only draft');
       if(!await page.locator('footer[role=dialog]').count()){
+        await checkActions(page,site);
         Object.assign(store['gm:translate:chat-tr-all-v3:'+new URL(url).origin],{draft:'edge',sendMode:'direct'});
         const kind=editorKind(site);
         const result=kind==='input'?'Checked 😊':'Checked\nHello 😊';

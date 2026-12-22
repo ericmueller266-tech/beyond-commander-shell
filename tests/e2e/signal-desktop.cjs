@@ -237,15 +237,41 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await send.click();assert.equal(await page.evaluate(()=>sent),0);
  await page.evaluate(()=>document.querySelector('#emoji').remove());
  await page.evaluate(()=>{
+   const area=document.querySelector('.CompositionArea');
+   area.insertAdjacentHTML('beforeend','<canvas class="AttachmentPreview"></canvas>');
+   area.insertAdjacentHTML('beforebegin','<div class="module-ConversationHeader" data-id="demo-A"><div class="module-ConversationHeader__header__info__title">Alice</div></div>');
+   window.selected=document.querySelector('[data-id="demo-A"].module-conversation-list__item--contact-or-conversation--is-selected');
+   selected.remove();
+ });
+ assert.equal(await run('__sdGate.thread()'),'signal:demo-A');
+ await send.click();assert.equal(await page.evaluate(()=>sent),0);
+ await editor.fill('');await send.click();assert.equal(await page.evaluate(()=>sent),1);
+ await page.evaluate(()=>{
+   document.querySelector('.AttachmentPreview').remove();
+   const b=document.querySelector('button[aria-label=Send]');
+   b.ariaLabel='Save';b.textContent='✓';b.className='CompositionArea__button-edit';
+ });
+ await editor.fill('漢字');await page.locator('button[aria-label=Save]').click();
+ assert.equal(await page.evaluate(()=>sent),1);
+ await editor.fill("What's it on?");await page.locator('button[aria-label=Save]').click();
+ await page.waitForFunction(()=>sent===2);
+ await page.evaluate(()=>{
+   const b=document.querySelector('.CompositionArea__button-edit');
+   b.ariaLabel=b.textContent='Send';b.className='';sent=0;
+   document.querySelector('.module-ConversationHeader').replaceWith(selected);
+ });
+ await editor.fill('你好');
+ await page.evaluate(()=>{
    document.body.insertAdjacentHTML('beforeend','<div role="dialog" id="gifPreview"><h2>添加消息</h2><canvas></canvas><textarea></textarea><button>发送</button></div>');
    window.previewClicks=0;
    document.querySelector('#gifPreview button').onclick=()=>window.previewClicks++;
  });
  const caption=page.locator('#gifPreview textarea');
- for(const [text,num] of [['',1],['nice',1],['中文',1],['OK 中文',1],['OK。',1]]){
+ for(const [text,num] of [['',1],['nice',2],['中文',2],['OK 中文',2],['OK。',3]]){
    await caption.fill(text);
    assert(await run('__sdGate.beat()'));
    await page.locator('#gifPreview button').click();
+   if(text==='nice'||text==='OK。')await page.waitForFunction(n=>previewClicks===n,num);
    assert.equal(await page.evaluate(()=>previewClicks),num,'GIF caption '+text);
  }
  await caption.fill('含中文的图片说明');
@@ -254,7 +280,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await page.waitForFunction(()=>document.querySelector('#gifPreview textarea').value==='Hello');
  await page.waitForTimeout(630);
  assert.equal(drafts,1);
- assert.equal(await page.evaluate(()=>previewClicks),1);
+ assert.equal(await page.evaluate(()=>previewClicks),3);
  drafts=0;
  await page.locator('#gifPreview').evaluate(n=>n.remove());
 
