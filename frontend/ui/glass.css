@@ -472,7 +472,7 @@ body.g-compat .scope::before { animation: none; }
 .setrow small .btn { display: inline-flex; margin: 6px 0 0; padding: 4px 12px; font-size: 12px; }
 .setrow small .btn[hidden] { display: none; }
 
-/* ---------- 使用须知（新用户第一次打开时弹出；设置 → 帮助 → 使用须知）：三张玻璃卡片，每张一个主题 */
+/* ---------- 使用须知（新用户第一次打开时弹出；设置 → 帮助 → 使用须知） */
 .notice { display: grid; gap: 10px; }
 .notice .nt-intro { color: var(--g-ink-2); font-size: 13px; }
 .nt-card { display: grid; gap: 7px; padding: 12px 16px 11px; border: 1px solid var(--g-edge-2); border-radius: 16px; background: color-mix(in srgb, var(--surface) 72%, transparent); box-shadow: var(--g-shadow-sm); }

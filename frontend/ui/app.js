@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const api = window.bt;
 let S = null;
 
-// Native Chromium windows and the Electron shell have separate focus owners.
+// Embedded browser windows and the WebView2 workspace have separate focus owners.
 function bindWorkspaceFocus(doc, api, state) {
   const command = 'button, [role="button"], [role="tab"], [role="menuitem"]';
   const toolbar = '.titlebar button, .navrow button';
@@ -2153,14 +2153,15 @@ async function showNotice(first = false) {
   const body = el('div', { class: 'notice' },
     el('p', { class: 'nt-intro', text: first ? '欢迎使用出海指挥舱。开始之前花一分钟看看下面几点，用起来会更顺手。' : '出海指挥舱和其他翻译器的区别、指纹隔离和 Signal 的用法。' }),
     noticeCard('diff', '和你以前用的翻译器有什么不同', null, [
-      ['中文不会误发', '在聊天输入框里打了中文，按回车会先翻译成外文再发，不会把中文直接发出去。搜索框、资料页这些别的输入框不受影响，照常打字。确实要发中文时，点网页右侧工具条上的盾牌切到“放中文”，每一条含中文的消息都要你单独确认才会发出。'],
-      ['每个网站都一样', 'WhatsApp、Signal 网页端和其他已接入的聊天网站，用的是同一套翻译、中文发送保护和客户跟进，换个平台不用重新学。'],
+      ['回车怎么发', '开启发送保护后，默认模式下，含汉字的草稿先按回车翻译，核对后再按回车发送。纯外语、数字或标点会跳过翻译，核验通过就发出。换行用 Shift+Enter。快捷键模式要点击发送，严格模式还要再次确认。'],
+      ['发送中文原文', '在提供“放中文”的网页上，先点侧栏盾牌切换，再点击发送并确认本条。绿色模式会关闭翻译和发送保护。'],
+      ['网页录音', '在有“录音”的网页侧栏点“录音”，先点“开始录制”，再播放语音或视频。停止后会自动转写，外语会自动翻成中文。录制的是电脑播放的声音，请先暂停其他音频。'],
       ['用真浏览器', '聊天网页在真的谷歌 Chrome、AdsPower、比特浏览器里打开，不是软件自带的仿制浏览器。翻译这些功能由指挥舱直接加进网页，不用另外装扩展。'],
       ['资料留在本机', '客户跟进、翻译记录、翻译设置和 API Key 都加密保存在这台电脑上；聊天记录由各个平台自己保存，和平时用浏览器一样。我们没有服务器收集这些资料，翻译请求从你的电脑直接发给你选的翻译服务。'],
       ['不按字数收费', '指挥舱不卖字数包：微软、谷歌这两个免费通道和在这台电脑上运行的腾讯混元都不要钱；用你自己的 API Key 时，按翻译服务商的价格直接付给他们。'],
       ['翻译怎么选', '为了更好的翻译体验，请在翻译设置里填 AI 的 API 密钥、用 AI 翻译。微软、谷歌免费通道和本地离线的腾讯混元只作过渡使用；觉得翻得不好，就换成 API 用 AI 翻译。'],
     ]),
-    noticeCard('crm', '客户跟进：换了名字也不会丢', null, [
+    noticeCard('crm', '客户跟进', '可用功能取决于聊天网站。POF 和 Badoo 暂不提供客户跟进。', [
       ['按号码认人', '客户资料跟着对方的账号走，不跟着显示的名字走。对方改昵称、你改备注名，打开聊天还是同一份跟进记录。'],
       ['当地情况', '填上客户所在城市，就能看到当地时间、天气、地震和灾害预警，以及当地新闻，聊天时心里有数。'],
       ['删错了能找回', '合并或删除的客户资料会先放进回收站，在客户跟进里点“找回记录”就能恢复。'],
@@ -2175,11 +2176,9 @@ async function showNotice(first = false) {
       ['桌面快捷方式', '右键谷歌分身，选“创建桌面快捷方式”，以后可以直接从桌面打开这个分身。'],
       ['浏览器扩展', '顶部的扩展按钮列出这个浏览器装的扩展，点一下打开；要开关扩展，选“管理扩展程序”。'],
     ]),
-    noticeCard('chat', 'Signal 怎么登录', '一个谷歌分身对应一个 Signal 账号，想同时用几个账号就建几个分身。', [
-      ['新账号', '新建一个谷歌分身，在它的工作台里点 Signal，选“新建账号”。进入加载页面后等二维码出来，用手机 Signal 的“设置 → 已关联设备”扫码。'],
-      ['一直不出码', '等了很久还没有二维码，就点开屏幕右下角托盘里带编号的 Signal 图标（每个账号多开出来的官方窗口），直接在那个窗口里扫码。扫完回到指挥舱，会自动进入聊天。'],
-      ['已有账号', '在工作台点 Signal，选“打开已有账号”，从列表里选要用的账号。'],
-      ['功能一样', 'Signal 网页端也有翻译、中文发送保护、客户跟进和语音转写，用法和其他网站相同。'],
+    noticeCard('chat', 'Signal 怎么登录', '可以使用官方桌面端，也可以通过本机网页桥聊天。', [
+      ['桌面端', '添加信号桌面端时，选择已有账号或“扫码添加新账号”。新账号请用手机 Signal 的“已关联设备”扫码。'],
+      ['网页端', '在“设置 → Signal → Signal 账号管理”查看账号和运行状态。使用网页端时，请保持对应账号的官方桌面端运行。附件说明和语音转写请按网页端提示操作。'],
     ]),
     first ? el('p', { class: 'nt-foot', text: '以后可以在“设置 → 帮助 → 使用须知”里再看这份说明。' }) : null);
   const action = await openModal('使用须知', body, first ? [btn('跳过引导', () => closeModal(null)), btn('认识指挥舱', () => closeModal('tour'), 'primary')] : [btn('关闭', () => closeModal(null), 'primary')], true);
@@ -3189,7 +3188,7 @@ function navPlaceholder(on) {
 window.addEventListener('scroll', () => { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); }, { passive: true });
 for (const n of [document.querySelector('.app'), document.querySelector('.side'), document.querySelector('.main')]) n?.addEventListener('scroll', e => { if (e.target.scrollTop || e.target.scrollLeft) { e.target.scrollTop = 0; e.target.scrollLeft = 0; } }, { passive: true });
 
-const UPDATE_NOTES=["修复回车发送　Signal 桌面端和 Snapchat 网页版的主聊天框没有发送按钮时，不再误报网站改版。默认模式下，按一次回车翻译，核对或微调译文后再按回车发送。","报价与单号核对　译文中的数字、金额、邮箱或网址与原文不一致时，会暂停直接发送并列出差异，方便你确认或修改。","网址和邮箱　翻译时会保留原来的网址和邮箱地址。只有链接、邮箱、数字或表情的消息会跳过翻译，节省额度。","优先翻译当前消息　加载大量历史消息时，输入翻译、手动重翻、回翻和悬停查看会优先处理。","译文气泡颜色　可在“当前聊天”中为联系人选择海蓝、薄荷绿或琥珀黄，也可以恢复默认。切换聊天后自动生效。","发送按钮遮挡　表情面板或弹窗挡住发送按钮时，会保留草稿并提示先关闭遮挡。","网页登录　减少聊天网页反复弹出通行密钥和 Windows Hello 验证的情况。仍可使用密码或扫码登录。","网页跳转　修复部分浏览器在聊天网站登录跳转时可能卡住的问题。","退出清理　指挥舱异常退出后，减少 Signal 网页桥、语音转写和媒体处理程序留在后台运行的情况。","翻译通道检测　检测时，若服务商返回的模型名称与所选模型明显不同，会提示你核对。","诊断隐私　导出错误日志、翻译失败记录、页面结构和诊断包时，会隐藏聊天正文、草稿和译文。"];
+// #update-notes
 function displayReleaseVersion(build){
   return Number(build)>=600?'v1.0.'+(Number(build)-600):'67.0.'+build;
 }

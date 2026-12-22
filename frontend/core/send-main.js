@@ -209,7 +209,7 @@ function popupRoute(target) {
     return [];
 }
 
-// ---- 3. 引用块检查：被引用的消息含中文时，对方会在引用框里看到它 ----
+// 引用与待发正文分开读取，供手动确认和关联区域检查使用。
 const QUOTE_SEL = '[data-testid*="quote" i],[data-testid*="reply" i],[aria-label*="repl" i],[aria-label*="回复"],[aria-label*="回覆"],[aria-label*="返信"]';
 const QUOTE_SKIP = '.message-in,.message-out,[data-message-id],[role="row"],[role="log"],[data-testid="conversation-panel-messages"],[data-tr-owned]';
 const REPLY_HEAD = /^(?:replying to|reply to|正在回复|回复|回覆|正在回覆|返信先|返信中|responder a|respondiendo a|répondre à|antworten)/i;
@@ -249,8 +249,7 @@ function quoteInfo(editor) {
     }
     return out;
 }
-// R81：不再因为引用里有中文而拦。被引用的是对方（或自己已经发出）的消息，对方本来就看得到，
-// 拦了反而没法单独回复对方发来的中文消息。只检查自己要发出去的文字。
+// 普通回复不单凭原引用含汉字而拦截。媒体关联区仍会独立检查引用。
 function quoteGate(editor, e) {
     return false;
 }
@@ -434,9 +433,7 @@ function lockUnready(e) {
 for (const event of ['beforeinput','paste','drop','keydown','keypress','keyup','click','submit','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend']) {
     window.addEventListener(event, lockUnready, true);
 }
-/* BEYOND GUARD FALLBACK v1：网站改版后认不出输入框 / 发送按钮时的兜底（宁可多拦，不能漏发）
- * 网站把发送按钮改了名字 / 图标（比如 “Send message now”、新图标名），原有逻辑认不出就会放行。
- * 现在：输入区里认不出的按钮，附近的输入框含中文时，除了明确不是发送的（表情、附件、语音、关闭…）一律先拦。 */
+/* BEYOND GUARD FALLBACK v1：聊天编辑区即使只有外语草稿，也不能放行未识别的可疑按钮。 */
 const FB_EDIT = '[contenteditable]:not([contenteditable="false"]),textarea,[role="textbox"],input:not([type]),input[type="text"]';
 const FB_SKIP_AREA = '[role="search"],#side,#pane-side,#conversationList,[data-testid="chat-list"],nav,[role="navigation"],[role="banner"]';
 const FB_SKIP_HINT = /search|搜索|搜尋|查找|filter|筛选|recipient|收件人|to:|subject|标题|name|名字|名称|email|phone|password|密码|comment|评论|評論|what's on your mind|在想什么|bio|简介|个性签名/i;
@@ -477,7 +474,7 @@ function fbRiskyButton(target) {
     }
     return null;
 }
-const FB_MSG = '输入框里有中文，这个按钮认不出是不是发送，已先拦下。请先按回车翻译，再发送。';
+const FB_MSG = '无法核对这次发送，已拦截。请保留草稿，检查聊天页面和发送按钮。';
 // 认不出的输入框（按回车 / 打字）由上面的 EXT v2 lockUnknown 整个锁住，这里只补“认得出的输入框 + 认不出的按钮”。
 for (const type of ['pointerdown','mousedown','pointerup','mouseup','touchstart','touchend','click']) {
     window.addEventListener(type, e => {

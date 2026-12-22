@@ -3710,7 +3710,7 @@ function webPulse(key,on){
             chip.setAttribute('aria-label', on ? '拦中文（点击切换为发送前逐条确认）' : '放中文（逐条确认，点击恢复拦截）');
             // R55：以前切换时只换了两个字，图标一直是同一个盾牌，看不出变了。现在放中文时换成划掉的盾牌、颜色变成警示色
             chip.querySelector('svg')?.remove(); btIcon(on ? 'shield' : 'shieldOff', chip);
-            chip.title = on ? '拦中文：含中文的消息发不出去，回车先翻译。点击切换为“放中文”。' : '放中文：回车仍先翻译。点击发送并确认后才发中文原文。点击恢复“拦中文”。';
+            chip.title = on ? '拦中文：含汉字的草稿请按当前发送模式翻译后再发。点击切换为“放中文”。' : '放中文：点击发送并逐条确认后才发中文原文。点击恢复“拦中文”。';
             paintStripInfo();
         };
         chip.addEventListener('click', toggleHan);

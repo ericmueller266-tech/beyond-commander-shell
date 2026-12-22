@@ -43,7 +43,7 @@
             const saved=(await chrome.storage.local.get(HAN_KEY))[HAN_KEY];
             if(revision!==hanRevision||!!saved?.[location.host]!==requested)throw Error('changed');
             applyHan(saved);
-            notify(hanConfirm?'已切换为“放中文”：回车仍先翻译。点击发送并确认后才发中文原文。':'已恢复“拦中文”：含中文的消息发不出去，回车会先翻译。');
+            notify(hanConfirm?'已切换为“放中文”：发送中文原文仍需点击发送并逐条确认。':'已恢复“拦中文”：含汉字的草稿请按当前发送模式翻译后再发。');
         }catch{
             hanConfirm=false;paintHanChip?.();
             notify('未能确认切换结果，本页继续拦截中文。请重新检查设置。');
