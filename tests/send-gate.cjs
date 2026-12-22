@@ -134,6 +134,28 @@ test('idle → verifying → dispatching → idle, with one acknowledgement per 
   assert.deepEqual(f.sends, [[el, button]]);
 });
 
+test('host verification binds the actual submit control for captions, media and Enter',async()=>{
+  for(const kind of ['caption','media','enter']){
+    const bound=[];
+    const f=fixture({
+      beginRead(el,control){
+        bound.push(control);
+        return {tag:'test',current:()=>true,clear(){},recheck:()=>true};
+      },
+    });
+    if(kind==='media'){
+      f.draft.text='';
+      await f.gate.releaseMedia(f.el,f.button,()=>true);
+    }else{
+      if(kind==='enter')f.button=null;
+      await f.gate.release(f.el,f.button);
+    }
+    assert.equal(bound.length,1,kind);
+    assert.equal(bound[0],f.button || f.el,kind);
+    assert.equal(f.sends.length,1,kind);
+  }
+});
+
 test('a recording verifies the adjacent draft without consuming it', async()=>{
   for (const change of ['none','model','surface','han']) {
     const f=fixture({recheckRequired:()=>false});

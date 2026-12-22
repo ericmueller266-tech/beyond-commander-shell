@@ -383,7 +383,7 @@ internal static partial class Core
     // Evaluate in the page world. Editor instances are invisible to the
     // isolated world. Only a random, short-lived locator crosses into the page.
     const string ReadSendEditor = """
-    function readSendEditor(tag, mode) {
+    function readSendEditor(tag, mode, control) {
       // Only CDP asks for diagnostics. Never return a caught error, node,
       // or draft fragment as the failure reason.
       let reason='read-error';
@@ -398,19 +398,47 @@ internal static partial class Core
       try {
         const nodes = typeof tag === 'string' ? document.querySelectorAll('[data-bt-read="' + tag + '"]') : [tag];
         const el = nodes[0];
-        if (nodes.length !== 1 || !el?.isConnected || document.hidden || !el.getClientRects().length) invalid('unavailable');
+        if (nodes.length !== 1 || !el?.isConnected || document.hidden) invalid('unavailable');
+        if (typeof tag==='string') {
+          const controls=document.querySelectorAll('[data-bt-submit-read="'+tag+'"]');
+          if (controls.length>1) invalid('ambiguous');
+          control=controls[0];
+        }
+        // A hidden message field mirrors the editor, it is not a second composer.
+        // Inspect successful controls by form ownership, including external buttons
+        // and inputs. Constructing FormData here would invoke page listeners.
+        function bodyField(name) {
+          const parts=name.replace(/([a-z0-9])([A-Z])/g,'$1 $2').toLowerCase().split(/[^a-z0-9\p{Script=Han}]+/u).filter(Boolean);
+          if (parts.some(p=>/^(?:csrf|xsrf|token|id|ids|uuid|nonce|key|hash|signature|timestamp|type|url|metadata)$/.test(p))) return false;
+          return parts.some(p=>/^(?:message|msg|caption|body|text|content|description|messagebody|messagetext|messagecontent|正文|消息|訊息|配文|说明|說明)$/.test(p));
+        }
+        function checked(text) {
+          if (control===undefined && mode!=='form') return text;
+          const forms=new Set([el,control].filter(Boolean).map(n=>n.form || n.closest('form')));
+          for (const form of forms) {
+            if (!form) continue;
+            for (const n of form.elements) {
+              if (!n.matches('input[type=hidden]:not(:disabled)') || !bodyField(n.name || n.id)) continue;
+              const value=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').get.call(n);
+              if (value!==n.value || value && value.replace(/\r\n?/g,'\n')!==text.replace(/\r\n?/g,'\n')) invalid('mismatch');
+            }
+          }
+          return text;
+        }
+        if (mode==='form') return checked('');
+        if (!el.getClientRects().length) invalid('unavailable');
         // Media and Enter-only sends recheck the host's model in the dispatch task.
         if (typeof tag === 'string' && (mode==='media' || location.protocol === 'file:' ||
             location.hostname==='web.snapchat.com' ||
             location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) {
-          const expected = readSendEditor(el,mode);
+          const expected = readSendEditor(el,mode,control);
           if (typeof expected !== 'string') return expected;
           // Signal has no MAIN guard. Re-read after final acknowledgement as well
           // as before dispatch, with a separate one-use check for the form submit.
           const suffixes=mode==='media' ? ['', '-click', '-submit', '-enter'] : [''];
           for (const suffix of suffixes) {
             const event = 'bt-recheck-' + tag + suffix;
-            const check = e => { if (readSendEditor(el,mode) === expected) e.preventDefault(); };
+            const check = e => { if (readSendEditor(el,mode,control) === expected) e.preventDefault(); };
             el.addEventListener(event,check,{once:true});
             setTimeout(()=>el.removeEventListener(event,check),2200);
           }
@@ -418,11 +446,17 @@ internal static partial class Core
         }
         // A preview without a caption control is distinct from an unreadable editor.
         // The host must still recheck the same surface if a control mounts during verification.
-        if (mode==='media' && el.matches('dialog,[role=dialog],[aria-modal=true],.module-Modal,.CompositionArea,footer,form,[class*="composer" i],[data-testid*="media-preview"]') && !el.matches('input,textarea,[contenteditable]')) {
+        if (mode==='media' && el.matches('dialog,[role=dialog],[aria-modal=true],.module-Modal,[class*="ForwardMessage"],.CompositionArea,footer,form,[class*="composer" i],[data-testid*="media-preview"]') && !el.matches('input,textarea,[contenteditable]')) {
           const fields='[contenteditable],[role=textbox],textarea,input:not([type]),input[type=text],.ql-editor,.ql-container,[data-lexical-editor],[data-slate-editor],.ProseMirror';
-          if (el.matches(fields) || el.querySelector(fields) || !el.querySelector('video,canvas,audio,img,[class*="Attachment" i],[data-testid*="ptt-"],[aria-label="Pause recording"],[aria-label="Stop recording"]') ||
+          const preview='video,canvas,audio,img,[role=img],[class*="Attachment" i],[data-testid*="attachment-preview" i],[data-testid*="media-preview" i],[data-testid*="ptt-"],[aria-label="Pause recording"],[aria-label="Stop recording"]';
+          const description=control?.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>document.getElementById(id)?.textContent).join(' ');
+          const forward=control && el.contains(control) && el.matches('dialog,[role=dialog],[aria-modal=true],.module-Modal,[class*="ForwardMessage"]') &&
+            [control.ariaLabel,description,control.title,control.value,control.textContent].some(s=>/^(?:forward(?: messages?)?|转发|轉發)$/i.test(s?.trim()));
+          const draft=[...el.querySelectorAll(fields)].some(n=>!n.matches('input') ||
+            !/search|搜索|搜尋|recipient|收件人/i.test([n.ariaLabel,n.placeholder].join(' ')));
+          if (el.matches(fields) || draft || !(forward || el.matches(preview) || el.querySelector(preview)) ||
               !el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})) invalid('unavailable');
-          return '';
+          return checked('');
         }
         const reactProps = () => {
           const key=Object.getOwnPropertyNames(el).find(k=>k.startsWith('__reactProps$'));
@@ -431,13 +465,13 @@ internal static partial class Core
         if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
           const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
           const value = Object.getOwnPropertyDescriptor(proto,'value').get.call(el);
-          if (mode==='raw' || mode==='visible') return value;
+          if (mode==='raw' || mode==='visible') return checked(value);
           if (value!==el.value) invalid('mismatch');
           const controlled=probe(()=>reactProps()?.value);
           if (controlled!=null && String(controlled)!==value) invalid('mismatch');
           const tracked=probe(()=>el._valueTracker?.getValue());
           if (tracked!==undefined && tracked!==value) invalid('mismatch');
-          return value;
+          return checked(value);
         }
         if (!el.isContentEditable || el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})===false) invalid('unavailable');
         // Keep internal line breaks and emoji joiners. Only normalize browser
@@ -479,7 +513,7 @@ internal static partial class Core
         const display = dom(el);
         if (mode === 'raw') return display;
         const visible = normalize(display);
-        if (mode === 'visible') return visible;
+        if (mode === 'visible') return checked(visible);
         // A readable model is independent evidence. Never discard a
         // mismatch because a different binding is absent or throws.
         const props=probe(reactProps);
@@ -586,7 +620,8 @@ internal static partial class Core
           const container=el.closest('.ql-container');
           probe(()=>bind(el.__quill));
           probe(()=>bind(container?.__quill));
-          if (!editors.size && container) probe(()=>bind(window.Quill?.find?.(container)));
+          // A cached binding can outlive a remount. Compare every instance for this root.
+          if (container) probe(()=>bind(window.Quill?.find?.(container)));
         }
         if (prose) {
           probe(()=>bind(el.pmViewDesc?.view));
@@ -667,7 +702,7 @@ internal static partial class Core
         }
         const value=probe(()=>props?.value);
         if (typeof value==='string') add(value);
-        return visible;
+        return checked(visible);
       } catch { return mode==='host' || mode==='media' ? {reason} : null; }
     }
     """;

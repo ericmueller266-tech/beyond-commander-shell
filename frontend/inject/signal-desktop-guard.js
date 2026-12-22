@@ -159,7 +159,13 @@
    e.preventDefault();e.stopImmediatePropagation();
  },true);
  // Virtual rows disappear on scroll. Bind a header fallback to its node and label, never the display name alone.
- let headerIds=new WeakMap(), threadRevision=0, lastThread='', lastRow, lastTitle, lastLabel, lastName;
+ let headerIds=new WeakMap(), threadRevision=0, lastThread='', lastRow, lastTitle, lastIdentity;
+ function titleIdentity(node){
+   if(!node)return '';
+   // Images contribute no textContent. A reused title node may change only its accessible name.
+   const labels=[node,...node.querySelectorAll('img,[aria-label],[title]')];
+   return [node.textContent.trim(),...labels.map(n=>[n.getAttribute('aria-label'),n.getAttribute('title'),n.getAttribute('alt'),n.getAttribute('src')])];
+ }
  function recordThread(key){
    if(key!==lastThread){threadRevision++;lastThread=key;}
    if(!key)headerIds=new WeakMap();
@@ -187,12 +193,14 @@
      const ids=new Set([row?.dataset.id,panel?.dataset.conversationId,header?.dataset.id,
        title?.closest('[data-conversation-id]')?.dataset.conversationId,header?.dataset.conversationId].filter(Boolean));
      const label=title?.textContent.trim();
-     const name=row?.querySelector(base+'__content__header__name')?.textContent.trim();
+     const rowTitle=row?.querySelector(base+'__content__header__name');
+     const name=rowTitle?.textContent.trim();
+     const identity=JSON.stringify([titleIdentity(title),titleIdentity(rowTitle)]);
      // The virtual list and header can commit separately. Invalidate old
      // approvals even if only one side exposes an ID or a readable title.
-     if(lastRow!==row || lastTitle!==title || lastLabel!==label || lastName!==name){
+     if(lastRow!==row || lastTitle!==title || lastIdentity!==identity){
        threadRevision++;
-       lastRow=row;lastTitle=title;lastLabel=label;lastName=name;
+       lastRow=row;lastTitle=title;lastIdentity=identity;
      }
      if(ids.size>1 || name && label && name!==label)return recordThread('');
      if(ids.size){
@@ -202,8 +210,8 @@
      if(row || !label)return recordThread('');
      // A virtualized row can disappear. A header-only key must never inherit an account ID.
      const prev=headerIds.get(title);
-     const key=prev?.label===label && prev.key===lastThread ? prev.key : 'signal:header-'+crypto.randomUUID();
-     headerIds.set(title,{label,key});
+     const key=prev?.identity===identity && prev.key===lastThread ? prev.key : 'signal:header-'+crypto.randomUUID();
+     headerIds.set(title,{identity,key});
      return recordThread(key);
    },
    label(){return document.querySelector('.module-ConversationHeader__header__info__title')?.textContent?.trim()||'';},
@@ -248,17 +256,21 @@
  const contacts=base+',.module-left-pane,.module-contact-list__item';
  const composer='.CompositionArea,[data-testid="CompositionInput"]';
  const editFields='[contenteditable]:not([contenteditable=false]),textarea,[role=textbox],input[type=text],input:not([type])';
+ function buttonName(b){
+   const described=(b.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.textContent).join(' ');
+   return [b.title,b.ariaLabel,described,b.className,b.dataset.testid,b.textContent,b.value].join(' ');
+ }
  function sendSurface(n){
    const m=n?.closest?.('[role=dialog],[aria-modal=true],dialog[open],.module-Modal,[class*="AddCaptionModal"],[class*="SendMediaModal"],[class*="ForwardMessage"]');
    const area=n?.closest?.('.CompositionArea')||n?.closest?.(composer);
    if(!m)return area;
    const heading=m.querySelector('h1,h2,[role=heading],.module-Modal__title,[class*="Modal__title"]');
-   if(/AddCaption|SendMedia|MediaEditor|ForwardMessage|添加消息|添加说明|add (?:a )?(?:message|caption)/i.test([m.className,m.ariaLabel,heading?.textContent].join(' ')))return m;
+   if(/AddCaption|SendMedia|MediaEditor|AttachmentPreview|ForwardMessage|添加消息|添加说明|add (?:a )?(?:message|caption)/i.test([m.className,m.ariaLabel,heading?.textContent].join(' ')))return m;
    // Untitled previews can use a plain dialog with no Signal-specific heading.
-   const media=m.querySelector('canvas,video,audio,[class*="Attachment" i],[data-testid*="preview" i],img:not([class*="emoji" i])');
+   const media=m.querySelector('canvas,video,audio,[role=img],[class*="Attachment" i],[data-testid*="preview" i],img:not([class*="emoji" i])');
    const send=[...m.querySelectorAll('button,[role=button],input[type=submit]')].some(b=>
      b.matches('input[type=submit],button[type=submit]') ||
-     /send|发送|傳送|送信|enviar|forward|转发|轉發/i.test([b.title,b.ariaLabel,b.className,b.dataset.testid,b.textContent].join(' ')));
+     /send|发送|傳送|送信|enviar|forward|转发|轉發/i.test(buttonName(b)));
    return (media && (send || m.querySelector(editFields)) || send && m.querySelector(editFields)) ? m : area;
  }
  function auxiliary(e,surface=sendSurface(e.target)){
@@ -266,15 +278,12 @@
    if(!n?.closest||n.closest(field)||n.closest('[class*="AttachmentCaption"],[class*="ForwardMessage"]'))return false;
    if(!surface&&n.closest(contacts))return true;
    const b=n.closest('button,[role=button],input[type=submit]');
-   const label=b&&[b.title,b.ariaLabel,b.className,b.dataset.testid,b.textContent].join(' ');
+   const label=b&&buttonName(b);
    if(surface&&b&&(/send|发送|傳送|送信|enviar/i.test(label)||b.closest('.CompositionArea__button-edit')))return false;
    if(n.closest('[role=search],input[type=search],[class*="GifSearch"],[class*="GIFSearch"],[class*="EmojiPicker__search"]'))return true;
    if(n.closest('input,textarea,[role=searchbox]')&&/搜索|search|查找/i.test([n.placeholder,n.ariaLabel].join(' ')))return true;
    if(b){
-     const described=(b.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.textContent).join(' ');
-     const name=label+' '+described;
-     if(surface&&/send|发送|傳送|送信|enviar/i.test(name))return false;
-     if(/emoji|表情|gif.?picker|sticker.?button/i.test(name)||b.matches('.FunButton')||
+     if(/emoji|表情|gif.?picker|sticker.?button/i.test(label)||b.matches('.FunButton')||
         b.querySelector('.FunButton__Icon--EmojiPicker,.FunButton__Icon--StickerPicker'))return true;
    }
    const panel=n.closest('[role=dialog],.module-Modal,[class*="EditNickname"],[class*="ContactName"],[class*="EditContact"]');
@@ -306,7 +315,7 @@
       e.target.closest?.('.module-emoji-picker,.module-ReactionPickerPicker,.module-message__buttons'))return;
    const button=e.target.closest?.('button,[role="button"],input[type=submit],[data-testid*="send" i],[data-icon*="send" i],[aria-label^="send" i],[aria-label^="发送"],[class*="send-button" i]');
    if(!key&&!paragraph&&!submit&&!button || key&&e.key===' '&&!button)return;
-   const label=button&&[button.title,button.ariaLabel,button.className,button.textContent,button.value].join(' ');
+   const label=button&&buttonName(button);
    if(button && /close|cancel|关闭|取消/i.test(label) && !/send|发送|傳送/i.test(label))return;
    if(button&&!/send|发送|傳送|送信|enviar/i.test(label)&&!button.closest('.CompositionArea__button-edit')&&
        /attach|add file|附件|mic|voice|录音|语音|menu|more|format/i.test(label))return;

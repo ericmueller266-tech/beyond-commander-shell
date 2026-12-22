@@ -66,8 +66,8 @@ function createBTComposerAdapter(messages) {
   const dialogScope = '[role=dialog],dialog,[aria-modal=true],.module-Modal,[class*="SendMediaModal"],[class*="ForwardMessage"]';
   const composerScope = 'footer,.CompositionArea,[class*="composer" i],[data-testid*="compose"],[data-testid*="media-preview"]';
   const cards = '[data-testid*="gif-picker" i],[data-testid*="sticker-picker" i],[class*="GifPicker" i],[class*="StickerPicker" i],.FunPanel,.FunPopover,[data-fun-overlay]';
-  const media = '[data-testid*="attachment-preview"],[data-testid*="media-preview"],[data-testid*="ptt-"],[data-icon="ptt-stop"],[data-icon="ptt-pause"],[class*="Attachment" i],video,audio,canvas,img:not([data-emoji]):not([class*="emoji" i])';
-  const controlName = b => [b.ariaLabel,b.title,b.value,b.dataset.icon,b.dataset.testid,b.textContent,
+  const media = '[data-testid*="attachment-preview"],[data-testid*="media-preview"],[data-testid*="ptt-"],[data-icon="ptt-stop"],[data-icon="ptt-pause"],[class*="Attachment" i],video,audio,canvas,[role=img]:not([data-emoji]):not([class*="emoji" i]),img:not([data-emoji]):not([class*="emoji" i])';
+  const controlName = b => [b.ariaLabel,controlDescription(b),b.title,b.value,b.dataset.icon,b.dataset.testid,b.textContent,
     ...[...b.querySelectorAll('svg[aria-label],[data-icon],[data-testid],svg title')].flatMap(n=>[n.ariaLabel,n.dataset.icon,n.dataset.testid,n.textContent])]
     .filter(Boolean).map(s=>s.trim());
   function specialButton(target) {
@@ -104,17 +104,25 @@ function createBTComposerAdapter(messages) {
   function formFields(form) {
     return sendFields([...form.querySelectorAll(sendField), ...[...(form.elements || [])].filter(n=>n.matches(sendField))]);
   }
+  // Caption routing and media verification must see the same preview even
+  // when the site nests the text form inside a larger composer.
+  function sendArea(button) {
+    return independentDialog(button) || button.closest('footer,.CompositionArea') ||
+      button.closest(composerScope) || button.form || button.closest('form') || button.closest(cards);
+  }
+  function hasPreview(area) {
+    return !!area && (area.matches(media) || [...area.querySelectorAll(media)].some(n=>
+      !n.closest(buttonSelector+',[contenteditable],[data-tr-owned],.module-quote,[data-testid*="reply"]')));
+  }
   function nativeAction(target, submittedForm) {
     const special=specialButton(target);
     const button=special?.button || sendButton(target);
     if (!button) return null;
-    const panel=button.closest(cards);
     const dialog=independentDialog(button);
     const form=button.form || button.closest('form');
-    const area=dialog || button.closest('footer,.CompositionArea') || button.closest(composerScope) || form || panel ||
-      (special && button.closest(scopeSelector));
+    const area=sendArea(button) || (special && button.closest(scopeSelector));
     if (!area) return null;
-    const preview=[...area.querySelectorAll(media)].some(n=>!n.closest(buttonSelector+',[contenteditable],[data-tr-owned],.module-quote,[data-testid*="reply"]'));
+    const preview=hasPreview(area);
     const recording=!!area.querySelector('[aria-label="Pause recording"],[aria-label="Stop recording"]');
     // A dialog's default submit still owns its external form, even without a preview.
     if (dialog && form && formFields(form).some(n=>!dialog.contains(n))) return false;
@@ -134,7 +142,7 @@ function createBTComposerAdapter(messages) {
       }
     }
     const fields=sendFields(candidates);
-    const texts=fields.map(n=>readSendEditor(n));
+    const texts=fields.map(n=>readSendEditor(n,undefined,button));
     if (texts.some(t=>t==null || /\p{Script=Han}/u.test(t))) return false;
     const kind=special?.kind;
     if (fields.length>1) return false;
@@ -147,7 +155,7 @@ function createBTComposerAdapter(messages) {
       return fields.length===1 && route(button)?.editor===fields[0] ? null : false;
     }
     if (fields.length) return {button,editor:fields[0]};
-    return (preview || recording || kind==='forward') && readSendEditor(area,'media')==='' ?
+    return (preview || recording || kind==='forward') && readSendEditor(area,'media',button)==='' ?
       {button,editor:area} : false;
   }
   function sendButton(target) {
@@ -170,6 +178,7 @@ function createBTComposerAdapter(messages) {
     // 认不出只写着“Send”、没有 aria-label 的发送按钮 —— 点它时中文保护就拦不住。
     const labels = [
       b.getAttribute('aria-label'),
+      controlDescription(b),
       b.getAttribute('title'),
       String(b.innerText || b.textContent || '').trim(),
     ];
@@ -276,7 +285,7 @@ function createBTComposerAdapter(messages) {
     const root=dialog || el.closest('form,footer,.CompositionArea,[data-testid*="media-preview"]');
     const caption=/caption|说明|說明|配文/i.test(hint(el)) || el.closest('[data-testid*="caption" i],[class*="Caption" i]');
     // Only an explicit click or an identified caption can select a media control.
-    if (!caption && !dialog && !root?.querySelector(media)) return null;
+    if (!caption && !dialog && !(clicked && hasPreview(sendArea(clicked)))) return null;
     const buttons=clicked ? [clicked] : caption && root ? [...root.querySelectorAll(buttonSelector)] : [];
     const matches=buttons.filter(b=>['media','forward'].includes(specialButton(b)?.kind) &&
       route(b)?.editor===el && nativeAction(b)===null);

@@ -1,33 +1,4 @@
-function editingField(e) {
-    return editingGesture(e) && e.target?.closest?.('textarea,input[type=text],input:not([type]),[contenteditable]:not([contenteditable=false]),[role=textbox]');
-}
-function nonChat(target) {
-    const el=target?.closest?.('input,textarea,[contenteditable],[role=textbox],button,[role=button],form');
-    if (!el) return false;
-    if (el.closest('[role=search],[role=searchbox],nav,#side,#pane-side,[data-tr-owned],input[type=tel],input[type=password],input[type=search],[autocomplete=one-time-code]')) return true;
-    const hint=n=>['aria-label','aria-placeholder','placeholder','data-placeholder','data-testid','title','name','autocomplete'].map(k=>n?.getAttribute(k)||'').join(' ');
-    if (el.matches('input,textarea,[role=textbox],[contenteditable]') && /recipient|收件人/i.test(hint(el)) && !/message|caption|消息|配文/i.test(hint(el))) return true;
-    const safe=/search|搜索|搜尋|查找|verification code|one.time.code|phone number|login code|验证码|驗證碼|手机号|電話號碼|电话号码|(?:first|last|full|given|family|display|group|profile|contact|user)[ _-]?name|group subject|edit name|昵称|暱稱|姓名|名字|姓氏|群名|群组名称|群組名稱|个人简介|bio\b/i;
-    if (el.closest('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"],.CompositionArea') && !/search|搜索|搜尋/i.test(hint(el))) return false;
-    if (safe.test(hint(el)) || el.matches('input[inputmode=numeric]')) return true;
-    if (/message|caption|消息|訊息|说明|說明/i.test(hint(el))) return false;
-    const panel=el.closest('[role=dialog],dialog,[data-testid^="drawer-"],[data-testid*="profile"],[data-testid*="contact"],form');
-    if (!panel || panel.querySelector('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"]')) return false;
-    const head=panel.querySelector('h1,h2,h3,[role=heading],header');
-    return /(?:add|new|edit) (?:a )?(?:contact|profile|group|name)|link with phone|新建联系人|新联系人|编辑联系人|修改联系人|编辑群名|编辑资料|关联手机号|個人資料/i.test(hint(panel)+' '+(head?.textContent||'')) ||
-        (el.matches('button,[role=button],form,input[type=submit]') &&
-         [...panel.querySelectorAll('input:not([type=hidden]):not([type=submit]),textarea,[contenteditable]')].some(n=>safe.test(hint(n))||n.type==='tel') &&
-         !panel.querySelector('[contenteditable][aria-label*="message" i],textarea[placeholder*="message" i]'));
-}
-function unknownSend(target) {
-    if (!target?.closest || target.closest('button,[role=button],input,textarea,[contenteditable],[role=textbox]')) return false;
-    const candidate=target.closest('[tabindex],[onclick],[aria-label],[data-icon],[data-testid],[class*="send" i]');
-    if (!candidate || !candidate.closest('footer,form,[class*="composer" i],[data-testid*="compose"],[role=dialog]')) return false;
-    const label=[candidate.ariaLabel,candidate.title,candidate.dataset.icon,candidate.dataset.testid,
-        candidate.getAttribute('class'),candidate.childElementCount?null:candidate.textContent].join(' ');
-    return /(?:^|[\s_-])send|发送|傳送|送信|enviar/i.test(label) &&
-        !/verification|code|验证码|驗證碼|phone|关联|登录/i.test(label);
-}
+// #include adapters/controls.js
 function chatPage(target) {
         const host = location.hostname, path = location.pathname;
         if (/^\/(?:login|accounts\/login|signup|register|checkpoint)(?:\/|$)/i.test(path)) return false;
@@ -35,18 +6,18 @@ function chatPage(target) {
         return btSite.chatPage(target, false);
     }
     // 保护没就绪时只拦“会把内容发出去”的操作：输入框里按回车、点发送按钮、提交表单
-    const SEND_WORDS = /send|发送|傳送|送信|enviar|envoyer|senden|invia|보내기|전송/i;
+    const SEND_WORDS = /forward|转发|轉發|send|发送|傳送|送信|enviar|envoyer|senden|invia|보내기|전송/i;
     function sendLike(target) {
         const b = target?.closest?.('button,[role="button"],input[type="submit"]');
         if (!b) return false;
-        if (btSite.isSend) return btSite.isSend(b);
-        const words = [b.getAttribute('aria-label'), b.getAttribute('title'), b.getAttribute('data-icon'), b.getAttribute('data-testid'), b.value, b.textContent];
+        if (btSite.isSend?.(b)) return true;
+        const words = [controlDescription(b),b.getAttribute('aria-label'), b.getAttribute('title'), b.getAttribute('data-icon'), b.getAttribute('data-testid'), b.value, b.textContent];
         for (const c of b.querySelectorAll('[aria-label],[data-icon],[data-testid],title')) words.push(c.getAttribute('aria-label'), c.getAttribute('data-icon'), c.getAttribute('data-testid'), c.tagName === 'title' ? c.textContent : '');
         return b.matches('input[type="submit"],button[type="submit"]') || words.some(w => SEND_WORDS.test(String(w || '').slice(0, 80)));
     }
     function risky(e, target) {
         if (unknownSend(target)) return true;
-        if (e.type === 'submit') return [...target.querySelectorAll('textarea,[contenteditable],[role=textbox],input[type=text]')].some(n=>!nonChat(n)&&!contactControl(n));
+        if (e.type === 'submit') return sendLike(e.submitter) || [...target.querySelectorAll('textarea,[contenteditable],[role=textbox],input[type=text]')].some(n=>!nonChat(n)&&!contactControl(n));
         if (e.type.startsWith('key') && sendLike(target)) return true;
         if (e.type==='beforeinput' && /^insert(Paragraph|LineBreak)$/.test(e.inputType) || e.type.startsWith('key') && e.key!==' ') return !!target?.closest?.('[contenteditable]:not([contenteditable="false"]),textarea,input,[role="textbox"]') &&
             // BT_INPUT_LOCK_SEARCH_V1：搜索框不算

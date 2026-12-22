@@ -37,13 +37,14 @@ function createSendGate({
 
     async function verify(el, text, language, stage = 'write', final) {
         // Even a failed local read needs the host read to classify hidden nodes.
-        const matched = exact(el, text, stage);
-        const read = beginRead(el);
+        const control = final && (final.button || el);
+        const matched = exact(el, text, stage, control);
+        const read = beginRead(el, control);
         try {
             const decision = await verifyDraft({tag: read.tag, text, language, stage}, 2200);
             if (final && (stage==='media' || stage==='voice' || recheckRequired(el))) final.check = read.recheck;
             return matched && (decision === 'ok' || decision === 'review') &&
-                read.current() && exact(el, text, stage);
+                read.current() && exact(el, text, stage, control);
         } finally {
             read.clear();
         }
@@ -62,7 +63,7 @@ function createSendGate({
             !startVerification()) return cancel('草稿或保护状态已改变，未发送');
         try {
             if (!confirmDraft(draft, button, manual, identity)) return;
-            const final = {};
+            const final = {button};
             if (revision !== seq || !usable(draft) ||
                 !await verify(el, draft.text, language(), manual ? 'confirmed' : 'send', final) ||
                 revision !== seq || !usable(draft) || !routeReady(el, button, disabled) ||
@@ -82,7 +83,7 @@ function createSendGate({
         const seq = revision;
         if (!currentSurface() || !startVerification()) return;
         try {
-            const final = {};
+            const final = {button};
             if (voiceText && blocked(voiceText) ||
                 !await verify(el, voiceText, language(), voiceText ? 'voice' : 'media', final) || seq !== revision ||
                 !currentSurface() || !unobstructed(button) || !final.check()) {
@@ -129,7 +130,8 @@ function createSendGate({
         const t = ticket();
         return !!t && t.button === button && t.until >= now() && t.seq === revision &&
             (t.state.currentSurface ? t.state.currentSurface() :
-              usable(t.state) && buttonFor(t.state.el, button) === button && draftAllowed(t.state, t.manual));
+              usable(t.state) && exact(t.state.el, t.state.text, 'send', button || t.state.el) &&
+              buttonFor(t.state.el, button) === button && draftAllowed(t.state, t.manual));
     }
     function acceptEnter(event, target, field, desktop) {
         const t = ticket();

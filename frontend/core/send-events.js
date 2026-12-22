@@ -1,7 +1,7 @@
 function installSendGate() {
   const raw = (el) => readSendEditor(el, 'visible') ?? el.value ?? el.innerText;
-  const exact = (el, text, stage) => readSendEditor(el,
-    stage==='media' && !el.matches('input,textarea,[contenteditable]') ? 'media' : 'visible') === text;
+  const exact = (el, text, stage, control) => readSendEditor(el,
+    stage==='media' && !el.matches('input,textarea,[contenteditable]') ? 'media' : 'visible', control) === text;
   // A fresh host read cannot prove who changed a draft or which chat it came from.
   const typed = new WeakMap();
   function remember(el) {
@@ -97,16 +97,21 @@ function installSendGate() {
       clearPreview();
       watchSentEcho(el, text);
     },
-    beginRead(el) {
+    beginRead(el, control) {
       const tag = crypto.randomUUID();
       el.setAttribute('data-bt-read', tag);
-      const current = () => el.dataset.btRead === tag;
+      // The host needs both ends of the route when a portal submits another form.
+      const form = control?.form || control?.closest('form');
+      control?.setAttribute('data-bt-submit-read', tag);
+      const current = () => el.dataset.btRead === tag && (!control ||
+        control.dataset.btSubmitRead === tag && (control.form || control.closest('form')) === form);
       return {
         tag,
         current,
         recheck: (suffix = '') => !el.dispatchEvent(new Event('bt-recheck-' + tag + suffix, { cancelable: true })),
         clear() {
-          if (current()) el.removeAttribute('data-bt-read');
+          if (el.dataset.btRead === tag) el.removeAttribute('data-bt-read');
+          if (control?.dataset.btSubmitRead === tag) control.removeAttribute('data-bt-submit-read');
         },
       };
     },
@@ -274,7 +279,13 @@ function installSendGate() {
       : submit
         ? composerAdapter.formFields(target)
         : route?.editors || [];
-    if (!fields.length) return false;
+    if (!fields.length) {
+      if (submit && readSendEditor(target,'form')!=='') {
+        stop(e);
+        return true;
+      }
+      return false;
+    }
     const el = fields[0],
       button = route?.button;
     if (machine.acceptEnter(e, target, field, btSite.desktop)) {

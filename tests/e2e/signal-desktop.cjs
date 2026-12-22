@@ -282,6 +282,23 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await send.click();
  await page.waitForFunction(()=>sent===1);
  assert.equal(await page.evaluate(()=>finalClicks),1);
+ // The container expando may still point at an old instance for the same root.
+ const conflicts=[];
+ hooks.readFailure=reason=>conflicts.push(reason);
+ await page.evaluate(()=>{
+   const c=document.querySelector('.ql-container');
+   const current={root:c.__quill.root,getText:()=>'底层中文\n'};
+   window.Quill={find:n=>n===c?current:null};
+ });
+ for(const text of ['','Hello']){
+   await editor.fill(text);
+   await send.click();
+   for(let i=0;conflicts.length<(text?2:1)&&i<100;i++)await page.waitForTimeout(10);
+   assert.equal(await page.evaluate(()=>sent),1,'conflicting Quill binding '+text);
+ }
+ assert.deepEqual(conflicts,['mismatch','mismatch']);
+ delete hooks.readFailure;
+ await page.evaluate(()=>{delete window.Quill;});
  for(const text of ['', 'Hello']){
    await editor.fill(text);
    await page.evaluate(()=>{
@@ -327,6 +344,35 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  assert.equal(drafts,1);
  drafts=0;
  assert.equal(await page.evaluate(()=>sent),1,'untitled Signal attachment preview');
+ for(const variant of ['labelled','svg','role-image']){
+   await page.locator('#addPic').evaluate((b,variant)=>{
+     const d=b.parentElement;
+     d.className=variant==='role-image'?'':'AttachmentPreview';
+     d.style.background='linear-gradient(white,grey)';
+     d.querySelector('canvas')?.remove();
+     if(variant==='role-image')d.insertAdjacentHTML('afterbegin','<div role=img aria-label="Photo preview"></div>');
+     d.insertAdjacentHTML('afterbegin','<span hidden id="send-description">Send photo</span>');
+     b.removeAttribute('aria-label');b.removeAttribute('aria-labelledby');
+     if(variant==='labelled')b.setAttribute('aria-labelledby','send-description');
+     b.type='button';b.innerHTML='<svg width="24" height="24"><path d="M1 1L23 12L1 23Z"/></svg>';
+   },variant);
+   await run('__sdGate.beat()');
+   const box=page.locator('[role=dialog] textarea');
+   await box.fill(({labelled:'附图说明',svg:'照片配文','role-image':'图片说明'})[variant]);
+   await page.locator('#addPic svg').click();
+   await box.press('Enter');
+   await page.waitForFunction(()=>document.querySelector('#addPic').parentElement.querySelector('textarea').value==='Hello')
+     .catch(async e=>{console.error(variant,drafts,await box.inputValue(),await page.locator('#ct-toast').allTextContents());throw e;});
+   await page.waitForTimeout(630);
+   assert.equal(await page.evaluate(()=>sent),1,variant+' cannot send a Chinese caption by click or Enter');
+   if(variant==='labelled'){
+     await page.locator('#addPic svg').click();
+     await page.waitForFunction(()=>sent===2);
+     await page.evaluate(()=>{sent=1;});
+   }
+   await page.locator('#send-description').evaluate(n=>n.remove());
+ }
+ drafts=0;
  await page.locator('#addPic').evaluate(n=>n.parentElement.remove());
  await page.evaluate(()=>{
    document.querySelector('.AttachmentPreview').remove();
@@ -357,6 +403,20 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    await editor.fill('');
  }
  await header.evaluate(n=>{selected.replaceChildren();n.removeAttribute('data-id');});
+ for(const attr of ['alt','aria-label','title']){
+   await header.evaluate(n=>{n.firstChild.innerHTML='Alex <img class="emoji" width="20" height="20" alt="🌝">';});
+   await run('__sdGate.beat()');
+   await editor.fill('Old draft '+attr);
+   await header.evaluate((n,attr)=>{
+     const title=n.firstChild;
+     (attr==='alt'?title.firstElementChild:title).setAttribute(attr,attr==='alt'?'🌞':'Bob');
+   },attr);
+   await blue.click();
+   await page.waitForTimeout(140);
+   assert.equal(await page.evaluate(()=>sent),2,'title changed only in '+attr);
+   await header.evaluate(n=>{n.firstChild.removeAttribute('title');n.firstChild.removeAttribute('aria-label');});
+ }
+ await header.evaluate(n=>{n.firstChild.textContent='Alice';});
  await editor.fill('Only for Alice');
  await header.evaluate(n=>{n.firstChild.textContent='Bob';});
  await blue.click();

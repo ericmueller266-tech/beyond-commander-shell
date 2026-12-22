@@ -359,7 +359,7 @@ async function snapchatEnter(page) {
       btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
     hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
       body:Buffer.from(JSON.stringify([{translations:[{text:'Hello',to:'en'}]}])).toString('base64')});
-    for(const action of ['quick','edit','direct','stale','block','dialog','disabled']){
+    for(const action of ['quick','edit','direct','stale','final','block','dialog','disabled']){
       const stages=[];
       cfg.sendMode=action==='direct'?'direct':'quick';
       hooks.verifyDraft=async d=>{
@@ -370,6 +370,9 @@ async function snapchatEnter(page) {
       await page.goto(url);
       await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
       await editor.evaluate(mountEditor,'react');
+      if(action==='final')await page.evaluate(()=>{
+        document.addEventListener('bt-final-enter',()=>{window.draft='最终确认时残留中文';},{once:true});
+      });
       await editor.focus();
       await editor.dispatchEvent('keydown',{key:'Enter',code:'Enter',keyCode:13});
       assert.deepEqual(await page.evaluate(()=>sent),[],site+' unverified Chinese');
@@ -392,6 +395,7 @@ async function snapchatEnter(page) {
         await page.waitForTimeout(950);
         assert.deepEqual(await page.evaluate(()=>sent),[],site+' '+action);
       }
+      if(action==='final')assert.equal(await page.evaluate(()=>draft),'最终确认时残留中文');
       if(!['dialog','disabled'].includes(action))assert.deepEqual(stages,['write','send'],site+' '+action);
     }
     delete hooks.verifyDraft;
@@ -566,6 +570,126 @@ async function checkActions(page, site) {
   }
 }
 
+// Exercise native form ownership, including the browser's actual submitter and
+// successful controls. A click count alone cannot detect a stale hidden caption.
+async function checkSubmission(page,site) {
+  const reads=[];
+  hooks.verifyDraft=async d=>{reads.push([d.stage,d.text]);return 'ok';};
+  await page.reload();
+  await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+  const input=page.locator('#entry'), photo=page.locator('#photo');
+  await page.evaluate(()=>{
+    const form=document.querySelector('form');
+    form.id='draft';
+    form.insertAdjacentHTML('afterbegin','<input type=hidden name=caption value="底层中文">'+
+      '<input type=hidden name=csrf_token value="令牌"><input type=hidden name=message_id value="消息标识">');
+    document.querySelector('footer').insertAdjacentHTML('afterbegin','<canvas data-testid="attachment-preview"></canvas>');
+    const b=document.querySelector('#go');
+    b.id='original';b.hidden=true;
+    const button=b.cloneNode(false);
+    button.hidden=false;button.id='photo';button.type='submit';button.ariaLabel=button.textContent='Send photo';
+    b.replaceWith(button);
+    window.deliveries=[];
+    button.onclick=()=>deliveries.push('click');
+    form.addEventListener('submit',e=>{
+      e.preventDefault();
+      deliveries.push([e.submitter?.id,new FormData(form).get('caption')]);
+    });
+  });
+  const take=()=>page.evaluate(()=>deliveries.splice(0));
+  const hostRead=()=>page.evaluate('('+readEditor+')(document.querySelector("#entry"),"host",document.querySelector("#photo"))');
+  assert.deepEqual(await hostRead(),{reason:'mismatch'},site+' host rejects the hidden caption');
+  await photo.click();
+  await page.evaluate(()=>document.querySelector('#draft').requestSubmit());
+  assert.deepEqual(await take(),[],site+' stale hidden caption with an empty composer');
+  await input.fill('Hello');
+  await photo.click();
+  assert.deepEqual(await take(),[],site+' stale hidden caption with English');
+  await page.evaluate(()=>document.querySelector('[name=caption]').value='Hello');
+  assert.equal(await hostRead(),'Hello',site+' identical hidden caption is not another editor');
+  await photo.click();
+  await page.waitForFunction(()=>deliveries.length===2);
+  assert.deepEqual(await take(),['click',['photo','Hello']],site+' matching mirror, outer preview and metadata');
+  assert.deepEqual(reads.splice(0),[['send','Hello']],site+' verified caption');
+  await input.fill('');
+  await page.evaluate(()=>{
+    document.querySelector('[name=caption]').value='';
+    document.addEventListener('bt-final-click',()=>document.querySelector('[name=caption]').value='延迟中文',{once:true});
+  });
+  await photo.click();
+  await page.waitForFunction(()=>document.querySelector('[name=caption]').value==='延迟中文');
+  assert.deepEqual(await take(),[],site+' mirror changed during final click');
+  assert.deepEqual(reads.splice(0),[['media','']]);
+  await page.evaluate(()=>{
+    window.detached=document.querySelector('#entry').parentElement;
+    detached.remove();
+    document.body.insertAdjacentHTML('beforeend','<div role=dialog id=portal><canvas></canvas></div>');
+    const button=document.querySelector('#photo');
+    button.setAttribute('form','draft');
+    document.querySelector('#portal').append(button);
+  });
+  const portalRead=()=>page.evaluate('('+readEditor+')(document.querySelector("#portal"),"media",document.querySelector("#photo"))');
+  assert.deepEqual(await portalRead(),{reason:'mismatch'},site+' host checks the actual external form');
+  await photo.click();
+  await page.evaluate(()=>document.querySelector('#draft').requestSubmit(document.querySelector('#photo')));
+  assert.deepEqual(await take(),[],site+' external form with stale hidden caption');
+  await page.evaluate(()=>document.querySelector('[name=caption]').value='');
+  await photo.click();
+  await page.waitForFunction(()=>deliveries.length===2);
+  assert.deepEqual(await take(),['click',['photo','']],site+' external clean attachment');
+  assert.deepEqual(reads.splice(0),[['media','']]);
+  await page.evaluate(()=>{
+    const form=document.querySelector('#draft');
+    form.prepend(detached);
+    document.querySelector('#portal').insertAdjacentHTML('afterbegin','<input placeholder="Search">');
+    const button=document.querySelector('#photo');
+    button.type='button';
+    button.addEventListener('pointerdown',()=>deliveries.push('pointerdown'));
+  });
+  await input.fill('保密中文');
+  await photo.click();
+  assert.deepEqual(await take(),[],site+' search cannot exempt an external submitter');
+  await page.evaluate(()=>{
+    const portal=document.querySelector('#portal'), form=document.querySelector('#draft');
+    form.append(document.querySelector('#photo'));
+    const n=document.querySelector('#entry');
+    n.removeAttribute('aria-label');n.removeAttribute('placeholder');
+    form.prepend(portal.querySelector('input'));
+    portal.append(form);
+    document.querySelector('#photo').removeAttribute('form');
+  });
+  await photo.click();
+  assert.deepEqual(await take(),[],site+' search with unlabeled media composer');
+  await page.evaluate(()=>{
+    const d=document.querySelector('#portal');
+    document.querySelector('footer').append(document.querySelector('#draft'));
+    d.innerHTML='<input placeholder="Search"><canvas></canvas><textarea aria-label="Add caption">配文中文</textarea>'+
+      '<button type=button aria-label="Forward">Forward</button>';
+    d.querySelector('button').onclick=()=>deliveries.push('forward');
+  });
+  const action=page.locator('#portal button');
+  await action.click();
+  assert.deepEqual(await take(),[],site+' search with Chinese forward caption');
+  await page.evaluate(()=>{
+    const d=document.querySelector('#portal');
+    d.querySelector('textarea').remove();d.querySelector('canvas').remove();d.querySelector('input').remove();
+    d.insertAdjacentHTML('afterbegin','<h2>Forward messages</h2><div>To Alice</div>');
+  });
+  await action.click();
+  await page.waitForFunction(()=>deliveries.length);
+  assert.deepEqual(await take(),['forward'],site+' text-only forward');
+  await action.evaluate(b=>{
+    b.parentElement.querySelector('h2').remove();
+    b.parentElement.insertAdjacentHTML('afterbegin','<div data-testid="attachment-preview" style="background:linear-gradient(red,grey);height:40px"></div>');
+    b.ariaLabel=b.textContent='Send photo';b.onclick=()=>deliveries.push('preview');
+  });
+  await action.click();
+  await page.waitForFunction(()=>deliveries.length);
+  assert.deepEqual(await take(),['preview'],site+' CSS preview');
+  assert.deepEqual(reads.splice(0),[['media',''],['media','']],site+' both native actions verified');
+  delete hooks.verifyDraft;
+}
+
 async function routeChecks(page) {
   const voice='https://voice.google.com/u/0/messages?itemId=t.%2B18578228667';
   const fixed='https://www.textnow.com/messaging';
@@ -682,6 +806,7 @@ async function routeChecks(page) {
       assert.deepEqual(await page.evaluate(()=>sent),[],site+' unverified Latin-only draft');
       if(!await page.locator('footer[role=dialog]').count()){
         await checkActions(page,site);
+        await checkSubmission(page,site);
         Object.assign(store['gm:translate:chat-tr-all-v3:'+new URL(url).origin],{draft:'edge',sendMode:'direct'});
         const kind=editorKind(site);
         const result=kind==='input'?'Checked 😊':'Checked\nHello 😊';
