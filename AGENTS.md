@@ -7,6 +7,14 @@
 - 用面向用户的白话中文写清变化和使用影响，禁止提及反破解、加固或内部实现细节。
 - 正式发布时，若内容与上一版相同，CI 会阻止发布。仅在明确需要沿用上一版说明时，才可在触发发布的提交信息中加入 `[keep-notes]`。分支检查和 `[checks-only]` 不触发此门禁。
 
+# 接手与复审
+
+- 先核对目标提交、分支和最近的正式标签。区分已发布版本、当前分支和待验证的改动。仓库 README、公开下载仓库 README、历史发布说明及 eval/ 报告都可能对应不同版本。更新使用说明时，沿界面入口、实际处理逻辑和对应测试核实，不能把旧文案当作功能依据。
+- 网站能力看 frontend/adapters/registry.json 和各 Adapter。九个网页站点、Signal 桌面端、Signal 网页桥分开核对。客户跟进看 crm 标记，群聊翻译开关看 inGroupChat。绿色模式不提供翻译和发送保护。
+- 发送审查先读 [回归矩阵](tests/chinese-media-regression.md)。区分是否需要翻译和是否允许发送。纯外语可跳过翻译，仍要核对草稿。旧 payload 的媒体放行规则已失效。
+- 核对语音功能时区分网页侧栏录音、原生语音消息发送和 Signal 网页桥转写。侧栏先开始录制再播放。核对 frontend/patch/contentscript/wbx-translate.js.in、src/Core/Core.W6_Listen.cs 和 tests/e2e/ 下的 listen-pane.cjs、wa-bare-ids.cjs。后者还检查消息下没有旧转写按钮。
+- 公开使用指南在 [下载仓库](https://github.com/ericmueller266-tech/beyond-commander-releases) 的 README.md 中独立维护。发布说明由工作流生成，不能覆盖使用指南。构建后核对 resources/app/ui/app.js 的弹窗内容与更新文件逐行一致。build-680 的工作台沿用了 build-669 的旧文案，审查该版本请以对应标签下的更新文件为准。
+
 # 代码注释维护规则
 
 - AI 和开发者每次改代码时，必须同步检查改动文件及直接关联处的注释和文件头，按实际执行路径删除或重写已失效的说明。
