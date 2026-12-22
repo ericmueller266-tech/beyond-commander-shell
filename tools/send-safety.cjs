@@ -102,20 +102,37 @@ function signalEdits(field,current,reset,adopt) {
 }
 function trackPlain(field) {
     const snapshot = () => ({safe:signalScope(state,field),rev:configRev});
-    let typed = snapshot();
+    let typed = snapshot(), trustedUntil = 0, lastReason = '';
+    field.addEventListener('beforeinput', e => {
+        if (e.isTrusted && !(field===input && applyingDraft)) trustedUntil = Date.now() + 80;
+    }, true);
+    field.addEventListener('compositionend', e => {
+        if (e.isTrusted && !(field===input && applyingDraft)) typed = snapshot();
+    }, true);
     field.addEventListener('input', e => {
-        typed = e.isTrusted && !(field===input && applyingDraft) ? snapshot() : null;
+        const trusted = (e.isTrusted || Date.now() <= trustedUntil) && !(field===input && applyingDraft);
+        if (trusted) { typed = snapshot(); return; }
+        if (typed?.safe() && typed.rev === configRev) return;
+        typed = null;
     },true);
-    return () => {
+    const check = () => {
+        lastReason = '';
         const text=plainDraft(field.value);
-        if (!typed?.safe() || typed.rev!==configRev || text===null || !signalValueMatches(field) || chineseProblem(text)) return null;
+        if (text===null) { lastReason = 'not-plain'; return null; }
+        if (!typed) { lastReason = 'no-typed'; return null; }
+        if (!typed.safe()) { lastReason = 'scope'; return null; }
+        if (typed.rev!==configRev) { lastReason = 'rev'; return null; }
+        if (!signalValueMatches(field)) { lastReason = 'value-mismatch'; return null; }
+        if (chineseProblem(text)) { lastReason = 'chinese'; return null; }
         if (text!==field.value) {
             field.value=text;
-            if (!typed.safe(text) || !signalValueMatches(field)) return null;
+            if (!typed.safe(text) || !signalValueMatches(field)) { lastReason = 'punct-mismatch'; return null; }
+            typed = snapshot();
         }
-        typed=null;
         return {...snapshot(),text};
     };
+    check.reason = () => lastReason || 'unknown';
+    return check;
 }
 function signalInputGate() {
     const plain=trackPlain(input);
@@ -144,12 +161,13 @@ function signalInputGate() {
     function authorize(event) {
         if(!event.isTrusted || event.repeat || !['keydown','click'].includes(event.type) ||
             event.type==='click' && event.detail!==1 || blocked() || reviewGuard())return false;
-        if(input.value && !verified() && !confirmed && !needsReview()) {
+        if(input.value && !verified() && !needsReview()) {
             const checked=plain();
             if (checked) confirmed={...snap(),...checked};
         }
         if(input.value && !verified()){
             if (plainDraft(input.value)!==null) {
+                console.warn('[bt-signal-web] plain-rejected:', plain.reason());
                 draftStatus.textContent='草稿、引用或会话已改变，请重新编辑后发送';
                 return false;
             }

@@ -4,10 +4,57 @@ function installSendGate() {
     stage==='media' && !el.matches('input,textarea,[contenteditable]') ? 'media' : 'visible', control) === text;
   // A fresh host read cannot prove who changed a draft or which chat it came from.
   const typed = new WeakMap();
+  let trustedGesture = null;
+  function validReason(s) {
+    if (!s) return 'no-draft';
+    sync();
+    if (s.el !== editor) return 'el';
+    if (!visible(s.el)) return 'visible';
+    if (!s.safe()) return 'safe';
+    if (s.epoch !== epoch) return 'epoch';
+    if (s.rev !== editRev) return 'rev';
+    if (s.mark !== stamp(s.el)) return 'mark';
+    if (s.config !== configRev) return 'config';
+    if (s.url !== location.href) return 'url';
+    const curText = s.exactText ? readSendEditor(s.el, 'visible') : value(s.el);
+    if (s.text !== curText) return 'text';
+    if (s.raw !== readSendEditor(s.el, 'raw')) return 'raw';
+    return '';
+  }
   function remember(el) {
     if (sync(el) !== el) return;
     changed();
-    typed.set(el, snapshot(el));
+    const snap = snapshot(el);
+    typed.set(el, snap);
+    // Quill / Lexical often strip placeholder <br> or normalize \u00a0 in a
+    // microtask right after capture-phase input without changing visible text.
+    if (el.isContentEditable) {
+      queueMicrotask(() => {
+        if (
+          typed.get(el) !== snap ||
+          el !== editor ||
+          writing ||
+          outgoing ||
+          composing ||
+          machine.ime ||
+          machine.verifying ||
+          machine.approved
+        )
+          return;
+        if (
+          snap.safe() &&
+          snap.epoch === epoch &&
+          snap.rev === editRev &&
+          snap.mark === stamp(el) &&
+          snap.config === configRev &&
+          snap.url === location.href &&
+          snap.text === value(el) &&
+          snap.raw !== readSendEditor(el, 'raw')
+        ) {
+          typed.set(el, snapshot(el));
+        }
+      });
+    }
   }
   function usable(s) {
     return (
@@ -148,8 +195,19 @@ function installSendGate() {
       true,
     );
   async function preparePlain(el, b, text) {
-    const draft = typed.get(el);
-    if (!draft || !valid(draft)) return notify('草稿、引用或会话已改变，请重新编辑后发送');
+    let draft = typed.get(el);
+    if (draft && !valid(draft)) {
+      const reason = validReason(draft);
+      // Absorb late editor <br>/\u00a0 normalization when visible text and scope are unchanged.
+      if (reason === 'raw' && readSendEditor(el, 'visible') === text && !leaksChinese(readSendEditor(el, 'raw') || '')) {
+        remember(el);
+        draft = typed.get(el);
+      }
+    }
+    if (!draft || !valid(draft)) {
+      console.warn('[bt-send-guard] plain-rejected:', validReason(draft));
+      return notify('草稿、引用或会话已改变，请重新编辑后发送');
+    }
     if (leaksChinese(text)) return notify('草稿含未识别的全角字符，请修改后发送');
     if (text !== raw(el)) {
       const seq = machine.sequence;
@@ -178,9 +236,13 @@ function installSendGate() {
     changed();
     if (needsReview()) return notify('请先核对译文');
     if (translated?.verified && !usable(translated)) {
+      const reason = validReason(translated);
       const retry = translated.edited && !b;
       cancel();
-      if (!retry) return notify('草稿、引用或会话已改变，请重新翻译');
+      if (!retry) {
+        console.warn('[bt-send-guard] translated-rejected:', reason || 'unusable');
+        return notify('草稿、引用或会话已改变，请重新翻译');
+      }
     }
     if (
       b &&
@@ -364,7 +426,35 @@ function installSendGate() {
   // A trusted edit can retain the translation history, never a send
   // ticket. Capture the verified draft before the browser changes it.
   let edit;
+  function noteTrustedGesture(e) {
+    if (!e.isTrusted || e.isComposing || e.keyCode === 229 || writing || outgoing || composing || machine.ime || machine.verifying || machine.approved)
+      return;
+    if (
+      e.type === 'beforeinput' &&
+      !/^(insertText|insertReplacementText|insertFromPaste|insertLineBreak|insertCompositionText|delete\w+)$/.test(e.inputType)
+    )
+      return;
+    if (e.type === 'keydown' && (e.ctrlKey || e.metaKey || e.altKey || ['Enter', 'Shift', 'Control', 'Alt', 'Meta', 'Escape', 'Tab'].includes(e.key)))
+      return;
+    const targetEl = composerAdapter.editorAt(e.target);
+    if (!targetEl) return;
+    const gesture = (trustedGesture = { el: targetEl, until: performance.now() + 80 });
+    if (targetEl.isContentEditable && e.type === 'beforeinput') {
+      const beforeRaw = readSendEditor(targetEl, 'raw');
+      const obs = new MutationObserver(() => {
+        if (trustedGesture === gesture && !writing && !outgoing && !composing && !machine.ime && readSendEditor(targetEl, 'raw') !== beforeRaw) {
+          remember(targetEl);
+        }
+      });
+      obs.observe(targetEl, { subtree: true, childList: true, characterData: true });
+      setTimeout(() => {
+        obs.disconnect();
+        if (trustedGesture === gesture) trustedGesture = null;
+      }, 0);
+    }
+  }
   function beginEdit(e) {
+    noteTrustedGesture(e);
     if (writing && e.isTrusted && editor?.contains(e.target) && writeTarget && same(editor, writeTarget) &&
         (e.type === 'beforeinput' || ['Backspace','Delete'].includes(e.key))) cancel();
     if (e.type === 'keydown' && !['Backspace', 'Delete'].includes(e.key)) return;
@@ -448,20 +538,37 @@ function installSendGate() {
   window.addEventListener(
     'input',
     (e) => {
-      if (e.__btTypingOnly || !editor?.contains(e.target)) return;
+      if (e.__btTypingOnly) return;
+      // window capture runs before document capture sync(); sync first so the
+      // first keystroke after closing a photo/caption modal is not dropped.
+      const targetEl =
+        editor?.isConnected && editor.contains(e.target)
+          ? editor
+          : e.isTrusted && !writing
+            ? sync(e.target)
+            : null;
+      if (!targetEl || !targetEl.contains(e.target)) return;
       if (writing) {
-        if (e.isTrusted && writeTarget && !same(editor, writeTarget) && !globalThis.__btTrustedWriteCheck) {
+        if (e.isTrusted && writeTarget && !same(targetEl, writeTarget) && !globalThis.__btTrustedWriteCheck) {
           cancel();
           // The normal changed() listener is suspended until the host write resolves.
-          observed = value(editor);
+          observed = value(targetEl);
           editRev++;
-          typed.set(editor, snapshot(editor));
+          typed.set(targetEl, snapshot(targetEl));
         }
         return;
       }
-      finishEdit(e.isTrusted && !e.isComposing && edit?.e.type === 'beforeinput' ? edit : null);
-      if (e.isTrusted) remember(editor);
-      else typed.delete(editor);
+      // Ignore synthetic no-op input events (e.g. Quill async normalization after
+      // translateDraft finishes) when the verified draft did not change.
+      if (!e.isTrusted && translated?.verified && valid(translated)) return;
+      const fromGesture =
+        !e.isTrusted &&
+        trustedGesture &&
+        trustedGesture.el === targetEl &&
+        performance.now() <= trustedGesture.until;
+      finishEdit((e.isTrusted || fromGesture) && !e.isComposing && edit?.e.type === 'beforeinput' ? edit : null);
+      if (e.isTrusted || fromGesture) remember(targetEl);
+      else typed.delete(targetEl);
     },
     true,
   );

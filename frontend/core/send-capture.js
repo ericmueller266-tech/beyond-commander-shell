@@ -117,7 +117,13 @@
     }, true);
     document.addEventListener('compositionend', e => {
         const el = sync(e.target);
-        if (el?.contains(e.target)) { composing = false; changed(); scheduleReverse(); schedulePreview(); }
+        if (el?.contains(e.target)) {
+            composing = false;
+            changed();
+            if (e.isTrusted) gate.remember(el);
+            scheduleReverse();
+            schedulePreview();
+        }
     }, true);
     window.addEventListener('popstate', invalidate);
     window.addEventListener('hashchange', invalidate);

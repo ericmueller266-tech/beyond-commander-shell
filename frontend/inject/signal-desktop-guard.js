@@ -159,7 +159,7 @@
    e.preventDefault();e.stopImmediatePropagation();
  },true);
  // Virtual rows disappear on scroll. Bind a header fallback to its node and label, never the display name alone.
- let headerIds=new WeakMap(), threadRevision=0, lastThread='', lastRow, lastTitle, lastIdentity;
+ let headerIds=new WeakMap(), threadRevision=0, lastThread='', lastRow, lastTitle, lastIdentity, lastHeaderIdentity='';
  function titleIdentity(node){
    if(!node)return '';
    // Images contribute no textContent. A reused title node may change only its accessible name.
@@ -197,15 +197,28 @@
      const name=rowTitle?.textContent.trim();
      const identity=JSON.stringify([titleIdentity(title),titleIdentity(rowTitle)]);
      // The virtual list and header can commit separately. Invalidate old
-     // approvals even if only one side exposes an ID or a readable title.
+     // approvals on conflict, thread switch, or header-only fallback, without
+     // breaking drafts when the virtual list re-mounts the same selected row.
+     if(ids.size>1 || name && label && name!==label){
+       if(lastRow!==row || lastTitle!==title || lastIdentity!==identity){
+         threadRevision++;
+         lastRow=row;lastTitle=title;lastIdentity=identity;lastHeaderIdentity='';
+       }
+       return recordThread('');
+     }
+     if(ids.size){
+       const nextKey='signal:'+ids.values().next().value;
+       const headerIdentity=JSON.stringify(titleIdentity(title));
+       if(nextKey!==lastThread || lastHeaderIdentity!==headerIdentity){
+         threadRevision++;
+       }
+       lastRow=row;lastTitle=title;lastIdentity=identity;lastHeaderIdentity=headerIdentity;
+       headerIds.delete(title);
+       return recordThread(nextKey);
+     }
      if(lastRow!==row || lastTitle!==title || lastIdentity!==identity){
        threadRevision++;
-       lastRow=row;lastTitle=title;lastIdentity=identity;
-     }
-     if(ids.size>1 || name && label && name!==label)return recordThread('');
-     if(ids.size){
-       headerIds.delete(title);
-       return recordThread('signal:'+ids.values().next().value);
+       lastRow=row;lastTitle=title;lastIdentity=identity;lastHeaderIdentity='';
      }
      if(row || !label)return recordThread('');
      // A virtualized row can disappear. A header-only key must never inherit an account ID.
