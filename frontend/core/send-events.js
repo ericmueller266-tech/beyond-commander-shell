@@ -21,6 +21,17 @@ function installSendGate() {
     if (s.raw !== readSendEditor(s.el, 'raw')) return 'raw';
     return '';
   }
+  function translationIssue(s) {
+    const reason = validReason(s);
+    // A rich editor can normalize trailing breaks or nonbreaking spaces after
+    // the write. Keep the original scope and never renew a dispatch in flight.
+    if (reason !== 'raw' || s !== translated || !s.el.isContentEditable ||
+        machine.verifying || machine.approved || !exact(s.el, s.text)) return reason;
+    const current = readSendEditor(s.el, 'raw');
+    if (current == null || leaksChinese(current)) return reason;
+    translated = { ...s, raw: current };
+    return '';
+  }
   function remember(el) {
     if (sync(el) !== el) return;
     changed();
@@ -205,7 +216,9 @@ function installSendGate() {
       }
     }
     if (!draft || !valid(draft)) {
-      console.warn('[bt-send-guard] plain-rejected:', validReason(draft));
+      const reason = validReason(draft);
+      console.warn('[bt-send-guard] plain-rejected:', reason);
+      btLog('warn', 'plain-rejected:' + reason);
       return notify('草稿、引用或会话已改变，请重新编辑后发送');
     }
     if (leaksChinese(text)) return notify('草稿含未识别的全角字符，请修改后发送');
@@ -236,12 +249,16 @@ function installSendGate() {
     changed();
     if (needsReview()) return notify('请先核对译文');
     if (translated?.verified && !usable(translated)) {
-      const reason = validReason(translated);
-      const retry = translated.edited && !b;
-      cancel();
-      if (!retry) {
-        console.warn('[bt-send-guard] translated-rejected:', reason || 'unusable');
-        return notify('草稿、引用或会话已改变，请重新翻译');
+      const reason = translationIssue(translated);
+      if (reason || !usable(translated)) {
+        const retry = translated?.edited && !b;
+        cancel();
+        if (!retry) {
+          const code = reason || 'unusable';
+          console.warn('[bt-send-guard] translated-rejected:', code);
+          btLog('warn', 'translated-rejected:' + code);
+          return notify('草稿、引用或会话已改变，请重新翻译');
+        }
       }
     }
     if (
@@ -259,7 +276,7 @@ function installSendGate() {
     }
     if (plain === null && cfg.draft === 'off') return notify('请先开启输入翻译通道，未发送');
     if (!usable(translated)) {
-      if (cfg.sendMode === 'shortcut') return notify('请先按 ' + (cfg.translateShortcut || 'F8') + ' 翻译');
+      if (cfg.sendMode === 'shortcut') return notify('请先按 ' + (cfg.translateShortcut || 'F8') + ' 翻译，再按回车发送');
       if (b) return notify('请先按回车翻译，再核对发送');
       return void translateDraft(el, cfg.sendMode === 'direct');
     }
@@ -396,17 +413,11 @@ function installSendGate() {
     }
     if (!raw(el)) return true;
     if (translated?.edited && !valid(translated)) cancel();
-    if (cfg.sendMode === 'shortcut') {
-      if (draftChord(e) === (cfg.translateShortcut || 'F8') && cfg.draft !== 'off' && strictGuardReady()) {
-        sync(el);
-        void translateDraft(el, false);
-      } else notify('快捷键模式：请按 ' + (cfg.translateShortcut || 'F8') + ' 翻译，核对后点击发送');
-      return true;
-    }
     sync(el);
     if (justCommitted) {
       if (plainDraft(value(el)) !== null) return true;
       if (cfg.draft === 'off') notify('请先开启输入翻译通道，未发送');
+      else if (cfg.sendMode === 'shortcut') notify('请先按 ' + (cfg.translateShortcut || 'F8') + ' 翻译，再按回车发送');
       else void translateDraft(el, false);
     } else act(el);
     return true;
@@ -461,7 +472,6 @@ function installSendGate() {
     const s = translated;
     if (
       !s?.verified ||
-      cfg.sendMode === 'shortcut' ||
       !s.el.contains(e.target) ||
       (e.type === 'keydown' && !s.el.isContentEditable) ||
       !e.isTrusted ||
@@ -516,7 +526,6 @@ function installSendGate() {
       s.config === configRev &&
       s.mark === stamp(editor) &&
       s.safe() &&
-      cfg.sendMode !== 'shortcut' &&
       !machine.verifying &&
       !machine.approved &&
       !composing &&
@@ -560,7 +569,11 @@ function installSendGate() {
       }
       // Ignore synthetic no-op input events (e.g. Quill async normalization after
       // translateDraft finishes) when the verified draft did not change.
-      if (!e.isTrusted && translated?.verified && valid(translated)) return;
+      if (!e.isTrusted && translated?.verified) {
+        const reason = translationIssue(translated);
+        if (!reason) return;
+        btLog('warn', 'untrusted-input-cancel:' + reason);
+      }
       const fromGesture =
         !e.isTrusted &&
         trustedGesture &&

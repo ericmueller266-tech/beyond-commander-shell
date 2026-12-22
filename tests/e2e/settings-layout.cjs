@@ -144,6 +144,8 @@ const UI = path.resolve(process.argv[2]);
     assert.equal(await page.locator('#modalRoot').isVisible(),false);
     await page.evaluate(()=>{window.notice='515';return showUpdateNotes();});
     await page.locator('.release-notes').waitFor();
+    const rows = require('node:fs').readFileSync(path.join(__dirname, '../../tools/assets/update-notes.txt'), 'utf8').trimEnd().split(/\r?\n/);
+    assert.deepEqual(await page.locator('.release-notes p').allTextContents(), rows);
     assert.equal(await page.evaluate(()=>window.seen),'515');
     if(process.env.NOTES_PREVIEW)await page.locator('#modalRoot .modal').screenshot({path:process.env.NOTES_PREVIEW});
     await page.getByText('知道了',{exact:true}).click();

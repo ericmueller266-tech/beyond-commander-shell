@@ -51,13 +51,12 @@
         if (gate.accepted.has(e)) return;
         if(cfg.sendMode==='shortcut'&&!own(e.target)&&!contactControl(e.target)){
             const matched=draftChord(e)===(cfg.translateShortcut||'F8');
-            if((matched||e.key==='Enter')&&composerAdapter.editorAt(e.target)){
+            if(matched&&composerAdapter.editorAt(e.target)){
                 if(editingGesture(e)||composing)return;
                 stop(e);
                 if(e.repeat||!e.isTrusted)return;
                 const field=sync(e.target);
                 if(!field||!(e.target===field||field.contains(e.target)))return;
-                if(!matched)return notify('快捷键模式：请按 '+(cfg.translateShortcut||'F8')+' 翻译，核对后点击发送');
                 if(cfg.draft==='off')return notify('请先选择输入翻译通道');
                 if(!strictGuardReady())return notify(guardUnavailable);
                 return void translateDraft(field,false);

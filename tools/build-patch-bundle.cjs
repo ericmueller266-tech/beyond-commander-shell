@@ -111,6 +111,12 @@ for (const rel of ['background/bt-wa-audio.js', 'background/bt-web-audio.js',
 if (path.basename(patchDir) === 'patch') {
   const app = path.dirname(patchDir);
   fs.cpSync(path.join(frontend, 'ui'), path.join(app, 'ui'), {recursive:true});
+  // 工作台和两个发布页共用同一份文案，避免源码快照带入旧版说明。
+  const rows = fs.readFileSync(path.join(__dirname, 'assets/update-notes.txt'), 'utf8').trimEnd().split(/\r?\n/);
+  const parts = moduleSource('ui/app.js').split(/^\/\/ #update-notes\r?$/m);
+  if (parts.length !== 2 || rows.some(row => !/^[^　]+　[^　]+$/.test(row)))
+    throw Error('检查工作台更新说明入口和 tools/assets/update-notes.txt 的格式');
+  fs.writeFileSync(path.join(app, 'ui/app.js'), parts.join('const UPDATE_NOTES=' + JSON.stringify(rows) + ';') + '\n');
   const legacy = path.join(app, 'send-guard');
   fs.mkdirSync(legacy, {recursive:true});
   fs.writeFileSync(path.join(legacy, 'manifest.json'), JSON.stringify(extensionManifest(path.join(frontend,'send-guard/manifest.json')), null, 2) + '\n');

@@ -36,9 +36,9 @@ function signalWidget(input,bar,select,translate,feedback,blocked){
         if(/^(F[24789]|(?:Ctrl\+)?Alt\+(?:Shift\+)?[A-Z0-9])$/.test(stored.chord))chord=stored.chord;
     }catch{}
     const record=setupShortcut(bar,()=>chord,v=>{chord=v;remember();});
-    const mode=select('回车',bar,[['default','默认方式'],['shortcut','快捷键翻译，点击发送']],enabled?'shortcut':'default',v=>{
+    const mode=select('回车',bar,[['default','默认方式'],['shortcut','快捷键翻译，回车发送']],enabled?'shortcut':'default',v=>{
         enabled=v==='shortcut';remember();paint();
-        feedback(enabled?'回车不发送。请按 '+chord+' 翻译，核对后点击发送。':'已恢复默认回车方式');
+        feedback(enabled?'按 '+chord+' 翻译，核对后按回车或点击发送；未翻译的中文按回车不发送。':'已恢复默认回车方式');
     });
     if(mode?.parentElement?.parentElement===bar)mode.parentElement.after(record);
     function paint(){record.style.display=enabled?'flex':'none';}
@@ -49,13 +49,11 @@ function signalWidget(input,bar,select,translate,feedback,blocked){
     paint();
     input.addEventListener('keydown',e=>{
         if(!enabled||e.isComposing||e.keyCode===229)return;
-        const enter=e.key==='Enter'||e.code==='NumpadEnter';
-        if(enter&&e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey)return;
-        if(!enter&&draftChord(e)!==chord)return;
+        // Enter belongs to signalInputGate, including IME and Shift+Enter.
+        if(draftChord(e)!==chord)return;
         if(blocked('ime')){e.stopImmediatePropagation();return;}
         e.preventDefault();e.stopImmediatePropagation();
         if(e.repeat||!e.isTrusted)return;
-        if(enter){feedback('快捷键模式：按 '+chord+' 翻译，核对后点击发送');return;}
         if(!blocked('draft'))translate();
     },true);
     return ()=>enabled;
@@ -72,7 +70,7 @@ function signal(file){
  });
  `;
     const result=source.replace(anchor,()=>init+anchor)
-        .replace("'翻译完成，请核对译文；Enter 发送，Shift+Enter 换行'","(shortcutEnabled()?'已翻译，请核对后点击发送':'翻译完成，请核对译文；Enter 发送，Shift+Enter 换行')")
+        .replace("'翻译完成，请核对译文；Enter 发送，Shift+Enter 换行'","(shortcutEnabled()?'已翻译，再按 Enter 或点击发送':'翻译完成，请核对译文；Enter 发送，Shift+Enter 换行')")
         .replace('草稿已保留，稍后再按 Enter','草稿已保留，稍后再试')
         .replace('可再按 Enter 重试或更换通道','可重试或更换通道');
     fs.writeFileSync(file,result);

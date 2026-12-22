@@ -141,10 +141,16 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       await start('en',english,'edge',mode);
       await box.fill('Plain text');
       await box.press('Enter');
-      await expectSent(mode+' preserves confirmation');
-      await send.click();
+      if(mode==='strict'){
+        await expectSent('strict preserves confirmation');
+        await send.click();
+      }
       await page.waitForFunction(()=>sent.length);
-      await expectSent(mode+' verified click',['Plain text']);
+      await expectSent(mode==='strict'?'strict verified click':'shortcut verified Enter',['Plain text']);
+      if(mode==='shortcut'){
+        await send.click();
+        await expectSent('shortcut cannot reuse the Enter approval');
+      }
     }
     for(const [text,expected,click] of [["What's it on?","What's it on?",true],['？！。，','?!.,',false],['42','42',false]]){
       await start('en',english);

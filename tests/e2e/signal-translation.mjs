@@ -184,7 +184,7 @@ for(const kind of ['period','word','click','han','han-removed','clear','thread',
   const sent=[],out='Very, very good.',short=out.slice(0,-1);
   const sandbox={document,input,state,HTMLTextAreaElement:Textarea,Date:{now:()=>now},epoch:1,configRev:1,confirmed:null,
     busy:false,composing:false,imeUntil:0,draftStatus:{},cfg:{draft:'edge',lang:'en',profiles:{edge:{name:'Edge'}},reverse:'off'},
-    snap:()=>({text:input.value,id:state.activeId,epoch:1}),chineseProblem,isSameDraft,shortcutEnabled:()=>kind==='shortcut',
+    snap:()=>({text:input.value,id:state.activeId,epoch:1}),chineseProblem,isSameDraft,shortcutEnabled:Object.assign(()=>kind==='shortcut',{chord:()=>'F4'}),
     writeDraft:value=>{
       input.value=value;
       if(kind==='write-mismatch'){
@@ -208,6 +208,12 @@ for(const kind of ['period','word','click','han','han-removed','clear','thread',
     await input.fire('input',{inputType,isTrusted:trusted});
   };
   await enter();
+  if(kind==='shortcut'){
+    assert.equal(requests,0);
+    assert.equal(input.value,'非常非常好');
+    assert.match(sandbox.draftStatus.textContent,/F4/);
+    await sandbox.translateDraft();
+  }
   assert.equal(input.value,out);
   assert.deepEqual(sent,[]);
   if(kind==='write-mismatch'){
@@ -228,7 +234,7 @@ for(const kind of ['period','word','click','han','han-removed','clear','thread',
     input.body='中文原文';
     Object.defineProperty(input,'value',{get:()=>short});
   }
-  if(kind==='click'||kind==='shortcut')sandbox.sendPressed({type:'click',detail:1,isTrusted:true,currentTarget:button});
+  if(kind==='click')sandbox.sendPressed({type:'click',detail:1,isTrusted:true,currentTarget:button});
   else await enter();
   const good=['period','word','click','han-removed','clear','shortcut'].includes(kind);
   assert.deepEqual(sent,good?[input.value]:[],kind);

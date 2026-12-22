@@ -17,7 +17,7 @@ hooks.sharedReplies=async req=>{
  assert(!('profiles' in (req.legacy||{})));
  return {revision:libraryRevision,phrases:[{id:'demo',title:'shared-'+libraryRevision,body:'sample',group:'test',pinned:true}],terms:[]};
 };
-let drafts=0,requests=0,reverseFailure=0;
+let translation='Hello',drafts=0,requests=0,reverseFailure=0;
 const media=[];
 hooks.fetch=async d=>{
  if(deepl&&d.url==='https://api.deepl.com/v2/translate'){
@@ -26,14 +26,14 @@ hooks.fetch=async d=>{
    if(draft)drafts++;
    if(!draft&&reverseFailure===1)throw Error('test network error');
    if(!draft&&reverseFailure===2)return {status:456,url:d.url,headers:{},body:'e30='};
-   return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify({translations:[{text:draft?'Hello':'译文'}]})).toString('base64')};
+   return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify({translations:[{text:draft?translation:'译文'}]})).toString('base64')};
  }
  if(d.url.includes('/api/bt-media-bridges')||d.url.includes('/api/adult-gif/search')){
    media.push(new URL(d.url).pathname);
    const result=d.url.includes('bridges')?{bridges:[{name:'fixture',url:'http://127.0.0.1:7703/'}]}:{sourceQuery:'',results:[]};
    return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(result)).toString('base64')};
  }
- return ({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(d.url.includes('sl=zh-CN')?(drafts++,[[['Hello','你好']]]):[[['译文','See you tomorrow']]])).toString('base64')});
+ return ({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(d.url.includes('sl=zh-CN')?(drafts++,[[[translation,'你好']]]):[[['译文','See you tomorrow']]])).toString('base64')});
 };
 fs.copyFileSync(require.resolve('quill/dist/quill.js'),path.join(dir,'quill.js'));
 fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset="utf-8"><div class="module-message__container" style="width:fit-content"><div class="module-message__text module-message__text--incoming">See you tomorrow</div><div class="module-message__metadata module-message__metadata--inline" style="font:12px/14px Arial">刚刚</div></div>
@@ -198,6 +198,36 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    assert.equal(await page.evaluate(()=>sent),1+Number(edit));
  }
  assert.equal(drafts,2);
+ translation='What?';
+ // Quill may add a terminal empty paragraph after the host has verified the write.
+ // Some renderers dispatch an input for the change, others only mutate the DOM.
+ for(const kind of ['input','silent','quote']){
+   await editor.fill('什么？');
+   await editor.press('Enter');
+   await page.waitForFunction(()=>document.querySelector('.ql-editor').innerText.trim()==='What?');
+   const sends=await page.evaluate(()=>sent);
+   await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
+   const checks=log.filter(op=>op==='verifyDraft').length;
+   await editor.evaluate((el,kind)=>{
+     const q=Quill.find(el.parentElement);
+     q.insertText(q.getLength()-1,'\n','silent');
+     if(kind==='quote')el.closest('.CompositionArea').insertAdjacentHTML('afterbegin','<div class="module-quote">另一条消息</div>');
+     if(kind==='input')el.dispatchEvent(new InputEvent('input',{bubbles:true}));
+   },kind);
+   assert.equal(await editor.locator('p').count(),2);
+   await editor.press('Enter');
+   if(kind==='quote'){
+     await page.locator('#ct-toast').filter({hasText:'草稿、引用或会话已改变'}).waitFor();
+     assert.equal(await page.evaluate(()=>sent),sends);
+   }else{
+     await page.waitForFunction(n=>sent===n+1,sends).catch(async err=>{
+       console.error(kind,await page.locator('#ct-toast').allTextContents());throw err;
+     });
+     assert.equal(await page.evaluate(()=>bodySent),'What?');
+     assert.ok(log.filter(op=>op==='verifyDraft').length>checks);
+   }
+ }
+ translation='Hello';
  drafts=0;
  // The button-enabled variant also exercises stale and opaque editor models.
  await page.goto('about:blank');
@@ -720,7 +750,9 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  assert.equal(await page.evaluate(()=>sent),1);
  await editor.press('Alt+t');
  await page.waitForFunction(()=>document.querySelector('.ql-editor').textContent.trim()==='Hello');
- await page.waitForTimeout(550);
+ await page.locator('#ct-toast').filter({hasText:'已翻译，再按 Enter 或点击发送'}).waitFor();
+ await editor.press('Enter');
+ await page.waitForFunction(()=>sent===2);
  await toggle('translate');
  await mode.selectOption(initial);
  await toggle('translate');
@@ -739,7 +771,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  assert(await page.evaluate(()=>document.documentElement.classList.contains('bt-railed')));
  await editor.evaluate(n=>{n.className='changed-composer';n.textContent='中文草稿';});
  await send.click();await page.locator('.changed-composer').press('Enter');
- assert.equal(await page.evaluate(()=>sent),1);
+ assert.equal(await page.evaluate(()=>sent),2);
  await page.locator('.changed-composer').evaluate(n=>{n.className='ql-editor';n.textContent='Hello';});
  await page.evaluate(()=>{window.closedChats=0;window.addEventListener('keydown',e=>{
    if(e.ctrlKey&&e.shiftKey&&e.key==='C'){closedChats++;e.preventDefault();}
@@ -757,21 +789,21 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await run('__sdGate.beat()');
  await editor.press('Escape');
  assert.equal(await page.evaluate(()=>closedChats),1);
- assert.equal(await page.evaluate(()=>sent),1);
+ assert.equal(await page.evaluate(()=>sent),2);
  await editor.fill('Hello');
  await run('globalThis.__sdBoot=false');
  assert.equal(await run('__sdGate.beat()'),false);
  assert.equal(await run('__sdGate.beat(true)'),true);
  await send.click();await editor.press('Enter');
- assert.equal(await page.evaluate(()=>sent),1);
+ assert.equal(await page.evaluate(()=>sent),2);
  await editor.fill('Hello 世界');
  assert.equal(await editor.textContent(),'Hello 世界');
  await send.click();await editor.press('Enter');
- assert.equal(await page.evaluate(()=>sent),1);
+ assert.equal(await page.evaluate(()=>sent),2);
  await editor.fill('再见');
  assert.equal(await editor.textContent(),'再见');
  await send.click();await editor.press('Enter');
- assert.equal(await page.evaluate(()=>sent),1);
+ assert.equal(await page.evaluate(()=>sent),2);
  await run('__sdGate.stop()');
  assert.equal(await page.locator('#ct-ui').count(),0);
  await page.waitForTimeout(2200);

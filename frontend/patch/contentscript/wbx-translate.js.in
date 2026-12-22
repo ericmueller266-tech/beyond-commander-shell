@@ -719,7 +719,7 @@ function createWorkbenchTabs(host){
         sidebarWidth: null,
         persistCache: true,
         barCollapsed: false,   // 右侧侧边栏收起
-        sendMode: 'quick',     // 仅含汉字的草稿需要翻译。严格模式仍需确认，快捷键模式只允许点击发送。
+        sendMode: 'quick',     // 仅含汉字的草稿需要翻译。严格模式仍需确认，快捷键模式由快捷键翻译、回车发送。
         livePreview: true,     // 边打边翻译（免费通道）
         previewPaid: false,    // 付费 AI 通道也边打边翻译
         dockOpen: false,
@@ -852,6 +852,8 @@ function createWorkbenchTabs(host){
         const s=String(value??'');
         if (/^\[已隐藏 \d+ 字(?: 含中文)?\]$/.test(s)) return s;
         if (/^(?:用户(?:同意|选择不)改用(?:微软|谷歌)|(?:腾讯混元|微软翻译|谷歌翻译|AI 通道)不可用，询问是否改用(?:微软|谷歌)|\[(?:draft|reverse|bubble)\] 选的=(?:local|edge|hymt|google|ai|custom|openai) 实际用=(?:edge|google|hymt|ai|local))$/.test(s)) return s;
+        // Only fixed send-guard codes may survive log storage and export.
+        if (/^(?:plain-rejected|translated-rejected|untrusted-input-cancel):(?:no-draft|el|visible|safe|epoch|rev|mark|config|url|text|raw|unusable)$/.test(s)) return s;
         if(s.includes('本机引擎')) return '本机引擎';
         const reason=s.match(/翻译服务返回 [45]\d\d|翻译接口拒绝（[45]\d\d）|翻译超时|本机引擎|连不上|严格重试|模型没有翻译|超时|限流|额度不足|网络错误|连接失败|HTTP [45]\d\d|TimeoutError|TypeError|SyntaxError/);
         if (reason) {
@@ -2176,7 +2178,7 @@ function requestLimits(){
             else if (difference) notify(difference); else if (decision==='review' || cfg.lang==='zh-CN' || leaksChinese(result)) notify('请核对输入框中的译文，确认无误后再发送');
             else if (autoSend && !fallbackNote && !writeError && ok && !job.lostContext && !job.usedFallback && !document.hidden) sendAfter = true;
             else {
-                notify((cfg.sendMode==='shortcut'?'已翻译，请核对后点击发送':cfg.sendMode === 'strict' ? '已替换，请核对输入框；按 Ctrl+Z 可撤销' : '已替换，再按 Enter 发送；Ctrl+Z 撤销') + fallbackNote);
+                notify((cfg.sendMode==='shortcut'?'已翻译，再按 Enter 或点击发送':cfg.sendMode === 'strict' ? '已替换，请核对输入框；按 Ctrl+Z 可撤销' : '已替换，再按 Enter 发送；Ctrl+Z 撤销') + fallbackNote);
             { // BT_DRAFT_HINT_DISMISS_V1
                 const hint=toast?.textContent,box=el;
                 const tick=()=>{if(!toast||toast.hidden||toast.textContent!==hint)return;if(!box.isConnected||!value(box).trim()){toast.hidden=true;clearTimeout(toastTimer);return;}setTimeout(tick,250);};
@@ -2998,7 +3000,7 @@ function setupShortcut(parent,current,update){
     holder.append(record,hint);parent.append(holder);paint();return holder;
 }
     const SEND_MODES = [
-        ['shortcut','快捷键翻译，点击发送','快捷键只写入译文。回车不发送，请核对后点发送按钮。','快捷键翻译'],
+        ['shortcut','快捷键翻译，回车发送','按快捷键翻译，核对后按回车或点击发送；纯外语可直接按回车发送。未翻译的中文按回车不会发送。','快捷键翻译'],
         ['quick', '回车翻译，再回车发送', '含汉字时先翻译，核对后再按 Enter 发送。外语直接发送', '翻译后确认'],
         ['direct', '回车翻译并直接发送', '外语直接发送，含汉字时先翻译，译文异常时停下核对', '一键翻译发送'],
         ['strict', '发送前再确认一次', 'Enter 翻译；发送时需要再按一次 Enter 确认（最稳妥）', '二次确认'],

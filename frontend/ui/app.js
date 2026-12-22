@@ -2153,7 +2153,7 @@ async function showNotice(first = false) {
   const body = el('div', { class: 'notice' },
     el('p', { class: 'nt-intro', text: first ? '欢迎使用出海指挥舱。开始之前花一分钟看看下面几点，用起来会更顺手。' : '出海指挥舱和其他翻译器的区别、指纹隔离和 Signal 的用法。' }),
     noticeCard('diff', '和你以前用的翻译器有什么不同', null, [
-      ['中文不会误发', '在聊天输入框里打了中文，按回车会先翻译成外文再发，不会把中文直接发出去。搜索框、资料页这些别的输入框不受影响，照常打字。确实要发中文时，点网页右侧工具条上的盾牌切到“放中文”，每一条含中文的消息都要你单独确认才会发出。'],
+      ['中文不会误发', '开启发送保护后，默认模式按回车翻译中文，快捷键模式按设置的快捷键翻译。核对译文后再按回车或点击发送。搜索框、资料页这些别的输入框不受影响，照常打字。确实要发中文时，点网页右侧工具条上的盾牌切到“放中文”，每一条含中文的消息都要你单独确认才会发出。'],
       ['每个网站都一样', 'WhatsApp、Signal 网页端和其他已接入的聊天网站，用的是同一套翻译、中文发送保护和客户跟进，换个平台不用重新学。'],
       ['用真浏览器', '聊天网页在真的谷歌 Chrome、AdsPower、比特浏览器里打开，不是软件自带的仿制浏览器。翻译这些功能由指挥舱直接加进网页，不用另外装扩展。'],
       ['资料留在本机', '客户跟进、翻译记录、翻译设置和 API Key 都加密保存在这台电脑上；聊天记录由各个平台自己保存，和平时用浏览器一样。我们没有服务器收集这些资料，翻译请求从你的电脑直接发给你选的翻译服务。'],
@@ -2440,7 +2440,7 @@ async function translationSection(footer) {
     ['tone', '翻译语气', '', [KEEP, ...[['custom','跟随自定义提示词'],['natural','自然简短'],['formal','商务正式'],['faithful','忠实直译']]]],
     ['translationContext', '翻译参考上下文', '翻译时带上前面几条消息，帮助理解', [KEEP, ...range(0, 12, ' 条')]],
     ['context', '智能回复参考条数', '生成回复建议时看前面几条消息', [KEEP, ...range(0, 8, ' 条')]],
-    ['sendMode', '发送翻译方式', '', [KEEP, ['shortcut', '快捷键翻译，点击发送'], ['quick', '回车翻译，再回车发送'], ['direct', '回车翻译并直接发送'], ['strict', '发送前再确认一次']]],
+    ['sendMode', '发送翻译方式', '', [KEEP, ['shortcut', '快捷键翻译，回车发送'], ['quick', '回车翻译，再回车发送'], ['direct', '回车翻译并直接发送'], ['strict', '发送前再确认一次']]],
     ['groupTranslate', '群聊消息翻译', '关掉后 WhatsApp 群聊里的消息不自动翻译（私聊照常），省翻译额度', [KEEP, ['on', '打开'], ['off', '关闭']]],
     ['livePreview', '边打边翻译（免费通道）', '', [KEEP, ['on', '打开'], ['off', '关闭']]],
     ['previewPaid', '付费 AI 通道也边打边翻译', '会多花 AI 额度', [KEEP, ['on', '打开'], ['off', '关闭']]],
@@ -3189,7 +3189,7 @@ function navPlaceholder(on) {
 window.addEventListener('scroll', () => { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); }, { passive: true });
 for (const n of [document.querySelector('.app'), document.querySelector('.side'), document.querySelector('.main')]) n?.addEventListener('scroll', e => { if (e.target.scrollTop || e.target.scrollLeft) { e.target.scrollTop = 0; e.target.scrollLeft = 0; } }, { passive: true });
 
-const UPDATE_NOTES=["修复回车发送　Signal 桌面端和 Snapchat 网页版的主聊天框没有发送按钮时，不再误报网站改版。默认模式下，按一次回车翻译，核对或微调译文后再按回车发送。","报价与单号核对　译文中的数字、金额、邮箱或网址与原文不一致时，会暂停直接发送并列出差异，方便你确认或修改。","网址和邮箱　翻译时会保留原来的网址和邮箱地址。只有链接、邮箱、数字或表情的消息会跳过翻译，节省额度。","优先翻译当前消息　加载大量历史消息时，输入翻译、手动重翻、回翻和悬停查看会优先处理。","译文气泡颜色　可在“当前聊天”中为联系人选择海蓝、薄荷绿或琥珀黄，也可以恢复默认。切换聊天后自动生效。","发送按钮遮挡　表情面板或弹窗挡住发送按钮时，会保留草稿并提示先关闭遮挡。","网页登录　减少聊天网页反复弹出通行密钥和 Windows Hello 验证的情况。仍可使用密码或扫码登录。","网页跳转　修复部分浏览器在聊天网站登录跳转时可能卡住的问题。","退出清理　指挥舱异常退出后，减少 Signal 网页桥、语音转写和媒体处理程序留在后台运行的情况。","翻译通道检测　检测时，若服务商返回的模型名称与所选模型明显不同，会提示你核对。","诊断隐私　导出错误日志、翻译失败记录、页面结构和诊断包时，会隐藏聊天正文、草稿和译文。"];
+// #update-notes
 function displayReleaseVersion(build){
   return Number(build)>=600?'v1.0.'+(Number(build)-600):'67.0.'+build;
 }
