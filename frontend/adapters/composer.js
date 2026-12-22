@@ -76,18 +76,24 @@ function createBTComposerAdapter(messages) {
     const b = n?.closest(buttonSelector+', [role=option],[tabindex],[onclick],[data-testid*="send" i],[aria-label^="send " i],[aria-label^="发送"]');
     if (!b || owned(b) || nonChat(b) || contactControl(b) || b.disabled || b.getAttribute('aria-disabled')==='true') return;
     const names = controlName(b);
-    if (names.some(s=>/cancel|close|取消|关闭|關閉/i.test(s))) return;
+    if ([...names,b.className].some(s=>/cancel|close|取消|关闭|關閉/i.test(s))) return;
     const panel = b.closest(cards);
     const dialog = b.closest(dialogScope);
     const area = dialog || b.closest(composerScope) || b.closest('form');
-    if (!area && !panel) return;
+    if (!area && !panel && (!b.closest(scopeSelector) || !names.some(s=>/^(send |发送|傳送|ptt-send)/i.test(s)))) return;
     const kind = names.some(s=>/^(?:send (?:a )?(?:gif|sticker|photo|photos|image|video|attachment|file|audio|voice(?: message)?)|(?:发送|傳送)\s*(?:GIF|动图|貼圖|贴纸|图片|文件|视频|语音(?:消息)?)|ptt-send)$/i.test(s)) ? 'media'
       : names.some(s=>/^(?:forward(?: messages?)?|转发|轉發)$/i.test(s)) && dialog ? 'forward'
       : names.some(s=>/^(?:send (?:a )?like|like|赞|点赞|讚|👍️?)$/i.test(s)) ? 'like'
-      : names.some(s=>/^(?:✓|✔️?|save(?: edit| changes)?|confirm|done|checkmark|保存|完成|确认|確定)$/i.test(s)) &&
-        (b.closest(composerScope+',.CompositionArea__button-edit') || dialog?.querySelector('[contenteditable],textarea')) ? 'save'
+      : btSite.isEditConfirm?.(b) || names.some(s=>/^(?:✓|✔️?|save(?: edit| changes)?|confirm|done|checkmark|保存|完成|确认|確定)$/i.test(s)) &&
+        (b.closest(composerScope) || dialog?.querySelector('[contenteditable],textarea')) ? 'save'
       : panel && (b.querySelector('img,video') || b.matches('[data-gif-id],[data-sticker-id]')) ? 'card' : '';
     return kind && {button:b,kind};
+  }
+  const rich = '.ql-editor,[data-lexical-editor],[data-slate-editor],.ProseMirror,[data-contents]';
+  // A picker nested in the composer is part of the same send surface.
+  function independentDialog(n) {
+    const dialog=n.closest(dialogScope);
+    return dialog?.parentElement?.closest('form,'+composerScope) && !dialog.matches('dialog,[aria-modal=true]') ? null : dialog;
   }
   // Native actions without a text route must never borrow a draft from behind a modal.
   // Read the complete local surface again in MAIN, including hidden text and model conflicts.
@@ -96,24 +102,36 @@ function createBTComposerAdapter(messages) {
     const button=special?.button || sendButton(target);
     if (!button) return null;
     const panel=button.closest(cards);
-    const dialog=button.closest(dialogScope);
-    const area=dialog || button.closest('footer,.CompositionArea') || button.closest(composerScope) || button.closest('form') || panel;
+    const dialog=independentDialog(button);
+    const form=button.form || button.closest('form');
+    const area=dialog || button.closest('footer,.CompositionArea') || button.closest(composerScope) || form || panel ||
+      (special && button.closest(scopeSelector));
     if (!area) return null;
     const preview=[...area.querySelectorAll(media)].some(n=>!n.closest(buttonSelector+',[contenteditable],[data-tr-owned],.module-quote,[data-testid*="reply"]'));
-    if (!special && !preview && !voiceButton(button) && !area.querySelector('[aria-label="Pause recording"],[aria-label="Stop recording"]') && !/forward|转发|轉發/i.test([area.className,area.ariaLabel,area.querySelector('h1,h2,[role=heading]')?.textContent].join(' '))) return null;
-    const surfaces=[area];
-    if (panel && !dialog && !panel.closest(composerScope)) surfaces.push(...document.querySelectorAll('footer,.CompositionArea'));
-    const fields=[...new Set(surfaces.flatMap(root=>[...root.querySelectorAll(editSelector+',[role=textbox],.ql-editor,[data-lexical-editor]')]))]
-      .filter(n=>!owned(n) && !nonChat(n) && !contactControl(n) && !n.parentElement?.closest(editSelector));
-    const texts=fields.map(n=>readSendEditor(n));
-    const unsafe=texts.some(text=>text==null || /\p{Script=Han}/u.test(text));
-    const text=texts.some(Boolean);
-    const kind=special?.kind;
-    if (kind==='save' || (text && kind!=='card' && kind!=='like' && !voiceButton(button))) {
-      if (unsafe) return false;
-      return fields.length===1 && editors().includes(fields[0]) ? null : false;
+    const recording=!!area.querySelector('[aria-label="Pause recording"],[aria-label="Stop recording"]');
+    if (!special && !preview && !voiceButton(button) && !recording && !/forward|转发|轉發/i.test([area.className,area.ariaLabel,area.querySelector('h1,h2,[role=heading]')?.textContent].join(' '))) return null;
+    const surfaces=dialog ? [dialog] : [area,form,button.closest(composerScope)].filter(Boolean);
+    const selector=editSelector+',[role=textbox],'+rich;
+    const candidates=surfaces.flatMap(root=>[...root.querySelectorAll(selector)]);
+    if (!dialog) {
+      candidates.push(...editors().filter(n=>!independentDialog(n)));
+      if (form) candidates.push(...[...form.elements].filter(n=>n.matches(selector)));
     }
-    return !unsafe && (!text || kind!=='like');
+    const fields=[...new Set(candidates)].filter(n=>!owned(n) && !nonChat(n) &&
+      !contactControl(n) && !n.parentElement?.closest(editSelector));
+    const texts=fields.map(n=>readSendEditor(n));
+    if (texts.some(t=>t==null || /\p{Script=Han}/u.test(t))) return false;
+    const kind=special?.kind;
+    if (kind==='save' || texts.some(Boolean)) {
+      if (kind==='like' || kind==='card' || voiceButton(button)) return false;
+      return fields.length===1 && route(button)?.editor===fields[0] ? null : false;
+    }
+    // An empty DOM cannot attest to a framework's private document.
+    if (btSite.recheckDraft || fields.some(n=>n.matches(rich))) {
+      if (!fields.length && preview && readSendEditor(area,'media')==='') return {button,editor:area};
+      return fields.length===1 ? {button,editor:fields[0]} : false;
+    }
+    return !!fields.length || preview || recording || kind==='forward';
   }
   function sendButton(target) {
     if (!active()) return null;
@@ -225,6 +243,8 @@ function createBTComposerAdapter(messages) {
       root = root.parentElement, depth++
     ) {
       const buttons = [...root.querySelectorAll(buttonSelector)].filter((b) => {
+        const kind = specialButton(b)?.kind;
+        if (kind && kind!=='save') return false;
         const r = route(b);
         return r?.kind === 'text' && r.editor === el;
       });
@@ -232,6 +252,16 @@ function createBTComposerAdapter(messages) {
       if (buttons.length > 1 || root === boundary) return null;
     }
     return null;
+  }
+  // A caption may have its own media submit. Never infer one for a normal message.
+  function captionButton(el, clicked) {
+    const dialog=independentDialog(el);
+    const caption=dialog && (/caption|说明|說明|配文/i.test(hint(el)) || el.closest('[data-testid*="caption" i],[class*="Caption" i]'));
+    if (clicked && !dialog && !el.closest('[data-testid*="media-preview"],[class*="Caption" i]')) return null;
+    const buttons=clicked ? [clicked] : caption ? [...dialog.querySelectorAll(buttonSelector)] : [];
+    const matches=buttons.filter(b=>['media','forward'].includes(specialButton(b)?.kind) &&
+      route(b)?.editor===el && nativeAction(b)===null);
+    return matches.length===1 ? matches[0] : null;
   }
   function findComposer(target, previous) {
     const list = editors();
@@ -267,6 +297,7 @@ function createBTComposerAdapter(messages) {
     buttonFor,
     findComposer,
     findSendButton: buttonFor,
+    captionButton,
     isEnterOnly,
     triggerSend,
     text,

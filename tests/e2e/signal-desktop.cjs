@@ -245,17 +245,75 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  });
  assert.equal(await run('__sdGate.thread()'),'signal:demo-A');
  await send.click();assert.equal(await page.evaluate(()=>sent),0);
- await editor.fill('');await send.click();assert.equal(await page.evaluate(()=>sent),1);
+ await editor.fill('');
+ const failures=[];
+ hooks.readFailure=reason=>failures.push(reason);
+ await page.evaluate(()=>{window.staleDraft='繁體𠀀';});
+ await send.click();
+ await page.locator('#ct-toast').filter({hasText:'附件说明'}).waitFor();
+ assert.equal(await page.evaluate(()=>sent),0);
+ assert.deepEqual(failures,['mismatch']);
+ await page.evaluate(()=>{
+   delete window.staleDraft;
+   const q=document.querySelector('.ql-container');
+   window.model=q.__quill;delete q.__quill;
+ });
+ await send.click();
+ for(let i=0;failures.length<2&&i<100;i++)await page.waitForTimeout(10);
+ assert.deepEqual(failures,['mismatch','unavailable']);
+ assert.equal(await page.evaluate(()=>sent),0);
+ delete hooks.readFailure;
+ await page.evaluate(()=>{
+   document.querySelector('.ql-container').__quill=window.model;
+   window.finalClicks=0;
+   document.addEventListener('bt-final-click',()=>finalClicks++);
+ });
+ hooks.verifyDraft=async d=>{
+   assert.equal(d.stage,'media');
+   await page.evaluate(()=>{window.staleDraft='迟到的中文';});
+   return 'ok';
+ };
+ await send.click();
+ await page.waitForFunction(()=>window.staleDraft);
+ await page.waitForTimeout(100);
+ assert.equal(await page.evaluate(()=>sent),0,'model changed after CDP read');
+ delete hooks.verifyDraft;
+ await page.evaluate(()=>{delete window.staleDraft;});
+ await send.click();
+ await page.waitForFunction(()=>sent===1);
+ assert.equal(await page.evaluate(()=>finalClicks),1);
  await page.evaluate(()=>{
    document.querySelector('.AttachmentPreview').remove();
    const b=document.querySelector('button[aria-label=Send]');
-   b.ariaLabel='Save';b.textContent='✓';b.className='CompositionArea__button-edit';
+   b.removeAttribute('aria-label');b.innerHTML='<svg width="18" height="18"><path stroke="blue" d="M1 9L7 14L17 1"/></svg>';b.className='CompositionArea__button-edit';
  });
- await editor.fill('漢字');await page.locator('button[aria-label=Save]').click();
+ await editor.fill('漢字');await page.locator('.CompositionArea__button-edit svg').click();
  assert.equal(await page.evaluate(()=>sent),1);
- await editor.fill("What's it on?");await page.locator('button[aria-label=Save]').click();
+ await editor.fill("What's it on?");await page.locator('.CompositionArea__button-edit svg').click();
  await page.waitForFunction(()=>sent===2);
  await page.evaluate(()=>{
+   selected.innerHTML='<div class="module-conversation-list__item--contact-or-conversation__content__header__name">Alice</div>';
+   document.body.prepend(selected);
+ });
+ const header=page.locator('.module-ConversationHeader');
+ const blue=page.locator('.CompositionArea__button-edit');
+ for(const reason of ['id','title']){
+   await editor.fill('approved for Alice');
+   await header.evaluate((n,reason)=>{
+     if(reason==='id')n.dataset.id='demo-B';else n.firstChild.textContent='Bob';
+   },reason);
+   await blue.click();
+   assert.equal(await run('__sdGate.thread()'),'');
+   await header.evaluate(n=>{n.dataset.id='demo-A';n.firstChild.textContent='Alice';});
+   await blue.click();
+   await page.waitForTimeout(120);
+   assert.equal(await page.evaluate(()=>sent),2,'conflicting '+reason+' invalidates old approval');
+   await editor.fill('');
+ }
+ await header.evaluate(n=>{selected.remove();n.removeAttribute('data-id');});
+ assert.match(await run('__sdGate.thread()'),/^signal:header-/);
+ await page.evaluate(()=>{
+   selected.replaceChildren();
    const b=document.querySelector('.CompositionArea__button-edit');
    b.ariaLabel=b.textContent='Send';b.className='';sent=0;
    document.querySelector('.module-ConversationHeader').replaceWith(selected);
@@ -267,11 +325,16 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    document.querySelector('#gifPreview button').onclick=()=>window.previewClicks++;
  });
  const caption=page.locator('#gifPreview textarea');
+ await caption.evaluate(n=>{window.detachedCaption=n;n.remove();});
+ await run('__sdGate.beat()');
+ await page.locator('#gifPreview button').click();
+ await page.waitForFunction(()=>previewClicks===1);
+ await page.evaluate(()=>{previewClicks=0;document.querySelector('#gifPreview').prepend(window.detachedCaption);});
  for(const [text,num] of [['',1],['nice',2],['中文',2],['OK 中文',2],['OK。',3]]){
    await caption.fill(text);
    assert(await run('__sdGate.beat()'));
    await page.locator('#gifPreview button').click();
-   if(text==='nice'||text==='OK。')await page.waitForFunction(n=>previewClicks===n,num);
+   if(!text||text==='nice'||text==='OK。')await page.waitForFunction(n=>previewClicks===n,num);
    assert.equal(await page.evaluate(()=>previewClicks),num,'GIF caption '+text);
  }
  await caption.fill('含中文的图片说明');

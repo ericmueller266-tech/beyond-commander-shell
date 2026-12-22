@@ -25,7 +25,7 @@ internal static partial class Core
         async Task Expect(object result,string code)
         {
             value=result;
-            if(await SendEditorFailure(page,tag,privateText)!=code || unsafeExpression)
+            if(await SendEditorFailure(page,tag,privateText,false)!=code || unsafeExpression)
                 throw new Exception("unsafe or incorrect editor diagnostic");
         }
         try {
@@ -95,6 +95,8 @@ internal static partial class Core
             FinalDraftDecision("中文","zh-CN","send")!="block" || FinalDraftDecision("中文","en","confirmed")!="review" ||
             FinalDraftDecision("中文","ja","send")!="block" || FinalDraftDecision("中文","yue","send")!="review" ||
             FinalDraftDecision("Hello","en","send")!="ok" || FinalDraftDecision("Hello原文","en","send")!="block" ||
+            FinalDraftDecision("","en","media")!="ok" || FinalDraftDecision("","en","send")!="block" ||
+            FinalDraftDecision("中文","en","media")!="block" || FinalDraftDecision("hello","en","media")!="block" ||
             FinalDraftDecision("hello","en","")!="block")
             throw new Exception("host draft decision");
         var headers=ChatPolicy(JsonNode.Parse("""[{"name":"permissions-policy","value":"camera=(self), publickey-credentials-get=*, microphone=()"},{"name":"Set-Cookie","value":"a=1"},{"name":"Set-Cookie","value":"b=2"}]""").AsArray());

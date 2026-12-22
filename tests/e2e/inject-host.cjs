@@ -66,7 +66,7 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
       switch(m.op){
         case 'hello': return;
         case 'verifyDraft': {
-          const check=await s.send('Runtime.evaluate',{expression:'('+readEditor+')('+JSON.stringify(m.data.tag)+',"host")',returnByValue:true});
+          const check=await s.send('Runtime.evaluate',{expression:'('+readEditor+')('+JSON.stringify(m.data.tag)+','+JSON.stringify(m.data.stage==='media'?'media':'host')+')',returnByValue:true});
           if(check.result.value!==m.data.text){
             hooks.readFailure?.(check.result.value?.reason);
             v='block';break;

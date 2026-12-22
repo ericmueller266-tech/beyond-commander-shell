@@ -94,10 +94,12 @@ function guardExtraEvents(e) {
     if (paragraph && !/^insert(Paragraph|LineBreak)$/.test(e.inputType)) return;
     const enter=e.key==='Enter'||e.code==='Enter'||e.code==='NumpadEnter';
     if (key && !enter && e.key!==' ') return;
-    if (choosingMention(e)) { acceptedEvents.add(e); return; }
+    if (choosingMention(e)) { block(e); return; }
     const action=adapter.nativeAction(e.type==='submit'?e.submitter:target);
     if (action!==null) {
-        if (action && e.isTrusted && translatorReady() && (e.type==='click' || e.type==='submit')) acceptedEvents.add(e);
+        if (action && translatorReady() && (e.type==='click' || e.type==='submit') &&
+            (action===true ? e.isTrusted : !action.button.dispatchEvent(
+              new Event('bt-final-'+e.type,{bubbles:true,cancelable:true})))) acceptedEvents.add(e);
         else block(e);
         return;
     }

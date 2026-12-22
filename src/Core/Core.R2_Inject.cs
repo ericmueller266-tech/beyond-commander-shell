@@ -369,6 +369,8 @@ internal static partial class Core
 
     internal static string FinalDraftDecision(string text, string language, string stage)
     {
+        // Empty captions are only valid for the model-checked media path.
+        if (stage == "media") return text == "" ? "ok" : "block";
         if (string.IsNullOrWhiteSpace(text) || text.Length > 12000) return "block";
         if (stage == "write") return DraftDecision(text, language);
         bool han = SignalBridge.BridgeSendApi.ChineseProblem(text) != null;
@@ -396,18 +398,25 @@ internal static partial class Core
         const nodes = typeof tag === 'string' ? document.querySelectorAll('[data-bt-read="' + tag + '"]') : [tag];
         const el = nodes[0];
         if (nodes.length !== 1 || !el?.isConnected || document.hidden || !el.getClientRects().length) invalid('unavailable');
-        // Enter-only sends need a one-shot check of the host's exact model
-        // immediately before dispatch. Snapchat also rechecks inside MAIN.
-        if (typeof tag === 'string' && (location.protocol === 'file:' ||
+        // Media and Enter-only sends recheck the host's model in the dispatch task.
+        if (typeof tag === 'string' && (mode==='media' || location.protocol === 'file:' ||
             location.hostname==='web.snapchat.com' ||
             location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) {
           const expected = readSendEditor(el,mode);
           if (typeof expected !== 'string') return expected;
           const event = 'bt-recheck-' + tag;
-          const check = e => { if (readSendEditor(el) === expected) e.preventDefault(); };
+          const check = e => { if (readSendEditor(el,mode) === expected) e.preventDefault(); };
           el.addEventListener(event,check,{once:true});
           setTimeout(()=>el.removeEventListener(event,check),2200);
           return expected;
+        }
+        // A preview without a caption control is distinct from an unreadable editor.
+        // The host must still recheck the same surface if a control mounts during verification.
+        if (mode==='media' && el.matches('dialog,[role=dialog],[aria-modal=true],.module-Modal,.CompositionArea')) {
+          const fields='[contenteditable],[role=textbox],textarea,input:not([type]),input[type=text],.ql-editor,.ql-container,[data-lexical-editor],[data-slate-editor],.ProseMirror';
+          if (el.matches(fields) || el.querySelector(fields) || !el.querySelector('video,canvas,audio,img,[class*="Attachment" i]') ||
+              !el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})) invalid('unavailable');
+          return '';
         }
         const reactProps = () => {
           const key=Object.getOwnPropertyNames(el).find(k=>k.startsWith('__reactProps$'));
@@ -645,6 +654,7 @@ internal static partial class Core
             readable++;
           });
           if (readable>1) invalid('ambiguous');
+          if (mode==='media' && !matched) invalid('unavailable');
         } else {
           const children=probe(()=>props?.children);
           if (typeof children==='string') add(children);
@@ -652,7 +662,7 @@ internal static partial class Core
         const value=probe(()=>props?.value);
         if (typeof value==='string') add(value);
         return visible;
-      } catch { return mode==='host' ? {reason} : null; }
+      } catch { return mode==='host' || mode==='media' ? {reason} : null; }
     }
     """;
 
@@ -660,12 +670,12 @@ internal static partial class Core
     // never be treated as a successful DOM fallback.
     // Only allow fixed reason codes into the log. Neither a page-supplied
     // value nor a CDP exception is safe to print, even on failed reads.
-    static async Task<string> SendEditorFailure(PatchPage page, string tag, string expected)
+    static async Task<string> SendEditorFailure(PatchPage page, string tag, string expected, bool media)
     {
         try
         {
             var check = await page.cdp.Send("Runtime.evaluate", new {
-                expression = "(" + ReadSendEditor + ")('" + tag + "','host')", returnByValue = true
+                expression = "(" + ReadSendEditor + ")('" + tag + "','" + (media ? "media" : "host") + "')", returnByValue = true
             }, 1800, page.sid);
             if (J.Get(check,"exceptionDetails") != null) return "read-error";
             var value = J.At(check,"result","value");
@@ -707,7 +717,7 @@ internal static partial class Core
                         string tag = J.S(d,"tag");
                         if (!Regex.IsMatch(tag ?? "", @"\A[0-9a-f-]{36}\z")) throw new Exception("无法定位输入框");
                         var lifetime = page.Lifetime;
-                        var failure = await SendEditorFailure(page,tag,J.S(d,"text"));
+                        var failure = await SendEditorFailure(page,tag,J.S(d,"text"),J.S(d,"stage") == "media");
                         if (failure != null) log("ReadSendEditor",failure);
                         if (failure != null || lifetime.IsCancellationRequested || !DraftSessionReady(page,ctx,key))
                             decision = "block";

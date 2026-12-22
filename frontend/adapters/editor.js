@@ -20,14 +20,21 @@ function nonChat(target) {
          !panel.querySelector('[contenteditable][aria-label*="message" i],textarea[placeholder*="message" i]'));
 }
 function choosingMention(e) {
-    if (!e.isTrusted || e.type !== 'keydown' || e.key !== 'Enter' || e.isComposing || e.keyCode===229) return false;
+    if (!e.isTrusted || e.type !== 'keydown' || e.key !== 'Enter' || e.repeat ||
+        e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     const el=e.target.closest?.('[contenteditable],textarea,input,[role=textbox]');
-    if (!el || !/@[^\s@]*$/u.test(el.value ?? el.innerText ?? '')) return false;
-    const combo=el.closest('[aria-expanded=true],[role=combobox]') || el;
-    const list=document.getElementById(combo.getAttribute('aria-controls') || combo.getAttribute('aria-owns')) ||
-        el.closest('footer,form,[class*=composer i],.CompositionArea')?.querySelector('[role=listbox]');
-    return !!list?.matches('[role=listbox]') && !!list.getClientRects().length &&
-        !list.closest('[hidden],[aria-hidden=true]') && !!list.querySelector('[role=option]');
+    if (!el || !/@[^\s@]*$/u.test(el.value ?? el.innerText ?? '')) return;
+    const combo=el.closest('[aria-expanded],[role=combobox]');
+    if (combo?.getAttribute('aria-expanded')!=='true') return;
+    const list=document.getElementById(combo.getAttribute('aria-controls') || combo.getAttribute('aria-owns'));
+    const visible=n=>n?.getClientRects().length && !n.closest('[hidden],[aria-hidden=true],[inert],[aria-disabled=true]') &&
+        n.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true});
+    if (!list?.matches('[role=listbox]') || !visible(list)) return;
+    const id=combo.getAttribute('aria-activedescendant') || el.getAttribute('aria-activedescendant');
+    const selected=id ? [document.getElementById(id)] : list.querySelectorAll('[role=option][aria-selected=true]');
+    const option=selected[0];
+    if (selected.length===1 && option?.matches('[role=option]') && option.closest('[role=listbox]')===list &&
+        visible(option) && !option.closest('a,button:not([type=button]),input,[type=submit]')) return option;
 }
 function unknownSend(target) {
     if (!target?.closest || target.closest('button,[role=button],input,textarea,[contenteditable],[role=textbox]')) return false;
@@ -55,18 +62,25 @@ const readSendEditor=function readSendEditor(tag, mode) {
         const nodes = typeof tag === 'string' ? document.querySelectorAll('[data-bt-read="' + tag + '"]') : [tag];
         const el = nodes[0];
         if (nodes.length !== 1 || !el?.isConnected || document.hidden || !el.getClientRects().length) invalid('unavailable');
-        // Enter-only sends need a one-shot check of the host's exact model
-        // immediately before dispatch. Snapchat also rechecks inside MAIN.
-        if (typeof tag === 'string' && (location.protocol === 'file:' ||
+        // Media and Enter-only sends recheck the host's model in the dispatch task.
+        if (typeof tag === 'string' && (mode==='media' || location.protocol === 'file:' ||
             location.hostname==='web.snapchat.com' ||
             location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) {
           const expected = readSendEditor(el,mode);
           if (typeof expected !== 'string') return expected;
           const event = 'bt-recheck-' + tag;
-          const check = e => { if (readSendEditor(el) === expected) e.preventDefault(); };
+          const check = e => { if (readSendEditor(el,mode) === expected) e.preventDefault(); };
           el.addEventListener(event,check,{once:true});
           setTimeout(()=>el.removeEventListener(event,check),2200);
           return expected;
+        }
+        // A preview without a caption control is distinct from an unreadable editor.
+        // The host must still recheck the same surface if a control mounts during verification.
+        if (mode==='media' && el.matches('dialog,[role=dialog],[aria-modal=true],.module-Modal,.CompositionArea')) {
+          const fields='[contenteditable],[role=textbox],textarea,input:not([type]),input[type=text],.ql-editor,.ql-container,[data-lexical-editor],[data-slate-editor],.ProseMirror';
+          if (el.matches(fields) || el.querySelector(fields) || !el.querySelector('video,canvas,audio,img,[class*="Attachment" i]') ||
+              !el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})) invalid('unavailable');
+          return '';
         }
         const reactProps = () => {
           const key=Object.getOwnPropertyNames(el).find(k=>k.startsWith('__reactProps$'));
@@ -304,6 +318,7 @@ const readSendEditor=function readSendEditor(tag, mode) {
             readable++;
           });
           if (readable>1) invalid('ambiguous');
+          if (mode==='media' && !matched) invalid('unavailable');
         } else {
           const children=probe(()=>props?.children);
           if (typeof children==='string') add(children);
@@ -311,5 +326,5 @@ const readSendEditor=function readSendEditor(tag, mode) {
         const value=probe(()=>props?.value);
         if (typeof value==='string') add(value);
         return visible;
-      } catch { return mode==='host' ? {reason} : null; }
+      } catch { return mode==='host' || mode==='media' ? {reason} : null; }
     };

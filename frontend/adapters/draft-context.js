@@ -29,7 +29,7 @@
       attributeFilter:['data-quoted-message-id','data-reply-to','data-id','data-message-id']});
     history.set(area,entry);
   }
-  const version=entry?.read();
+  const version=entry?.read(), thread=btSite.threadRevision?.();
   return () => version===entry?.read() && original === quote() && signature(original) === before && !modalBlocks(input) &&
-    (messageRules.hasThread?.() ?? true);
+    (messageRules.hasThread?.() ?? true) && thread===btSite.threadRevision?.();
 }

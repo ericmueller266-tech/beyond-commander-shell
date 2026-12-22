@@ -1,6 +1,7 @@
 function installSendGate() {
   const raw = (el) => readSendEditor(el, 'visible') ?? el.value ?? el.innerText;
-  const exact = (el, text) => readSendEditor(el, 'visible') === text;
+  const exact = (el, text, stage) => readSendEditor(el,
+    stage==='media' && !el.matches('input,textarea,[contenteditable]') ? 'media' : 'visible') === text;
   // A fresh host read cannot prove who changed a draft or which chat it came from.
   const typed = new WeakMap();
   function remember(el) {
@@ -145,7 +146,7 @@ function installSendGate() {
     const draft = typed.get(el);
     if (!draft || !valid(draft)) return notify('草稿、引用或会话已改变，请重新编辑后发送');
     if (leaksChinese(text)) return notify('草稿含未识别的全角字符，请修改后发送');
-    if (text !== draft.text) {
+    if (text !== raw(el)) {
       const seq = machine.sequence;
       writing = true;
       try {
@@ -160,7 +161,7 @@ function installSendGate() {
       remember(el);
     }
     if (!exact(el, text)) return notify('无法核对编辑器内容，未发送');
-    translated = { ...snapshot(el), verified: true };
+    translated = { ...snapshot(el, true), verified: true };
     if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
     await release(el, b || buttonFor(el));
   }
@@ -183,9 +184,9 @@ function installSendGate() {
       (cfg.lang === 'zh-CN' ? usable(translated) : hanConfirm)
     )
       return void release(el, b, true);
-    const plain = plainDraft(value(el));
+    const plain = plainDraft(raw(el));
     if (plain !== null && !usable(translated)) {
-      if (!plain) return;
+      if (!plain.trim()) return;
       if (messageRules.pending?.(stamp(el))) return notify(messageRules.pendingNotice);
       return void preparePlain(el, b, plain);
     }
@@ -209,9 +210,34 @@ function installSendGate() {
     if (key && !enter && e.key !== ' ') return false;
     const field = (key || paragraph) && composerAdapter.editorAt(target);
     if (field && key && !enter) return false;
-    if (field && choosingMention(e)) { accepted.add(e); return true; }
+    const option = field && choosingMention(e);
+    if (option) {
+      // A page may ignore the selection key and treat it as a send instead.
+      stop(e);
+      if (!machine.ime && !composing && !machine.verifying && !writing && !outgoing) option.click();
+      return true;
+    }
     const submit = e.type === 'submit';
     const native = !field && composerAdapter.nativeAction(submit ? e.submitter : target);
+    if (native && typeof native === 'object') {
+      const {editor:el, button} = native;
+      if (machine.acceptButton(e, button, el, el, submit, () => target === button.form)) {
+        // Desktop has no separate MAIN guard. Its CDP model check and this
+        // final acknowledgement must belong to the same synchronous dispatch.
+        if (btSite.desktop && button.dispatchEvent(new Event('bt-final-'+e.type, {bubbles:true,cancelable:true}))) stop(e);
+        return true;
+      }
+      stop(e);
+      if (!e.isTrusted || e.type !== 'click' || e.detail !== 1 || machine.justCommitted(el)) return true;
+      const mark = stamp(el), rev = configRev, safe = watchComposer(el), url = location.href;
+      void machine.releaseMedia(el, button, () => {
+        const surface = composerAdapter.nativeAction(button);
+        return surface?.editor === el && surface.button === button && !button.disabled &&
+          !writing && !outgoing && !machine.ime && !composing && !document.hidden &&
+          strictGuardReady() && !offline() && configRev===rev && location.href===url && mark===stamp(el) && safe();
+      });
+      return true;
+    }
     if (!field && native !== null) {
       if (native && !writing && !outgoing && !machine.verifying && !machine.ime && !composing &&
           strictGuardReady() && !offline() && e.isTrusted && (submit || e.type === 'click' && e.detail===1)) {
@@ -374,9 +400,8 @@ function installSendGate() {
     cancel();
     if (!retain) return;
     changed();
-    const text = value(editor);
-    // A space between words may temporarily be trailing whitespace.
-    // Bind the raw draft here. Sending still requires exact() in usable().
+    const text = s.exactText ? readSendEditor(editor,'visible') : value(editor);
+    // Keep native whitespace until final verification, including between edits.
     const current = readSendEditor(editor, 'raw');
     if (current != null && text && !leaksChinese(current) && !leaksChinese(text))
       translated = { ...s, text, raw: current, rev: editRev, edited: true };
@@ -390,6 +415,9 @@ function installSendGate() {
       if (writing) {
         if (e.isTrusted && writeTarget && !same(editor, writeTarget) && !globalThis.__btTrustedWriteCheck) {
           cancel();
+          // The normal changed() listener is suspended until the host write resolves.
+          observed = value(editor);
+          editRev++;
           typed.set(editor, snapshot(editor));
         }
         return;

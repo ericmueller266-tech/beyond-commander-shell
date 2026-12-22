@@ -159,7 +159,12 @@
    e.preventDefault();e.stopImmediatePropagation();
  },true);
  // Virtual rows disappear on scroll. Bind a header fallback to its node and label, never the display name alone.
- const headerIds=new WeakMap();
+ let headerIds=new WeakMap(), threadRevision=0, lastThread='';
+ function recordThread(key){
+   if(key!==lastThread){threadRevision++;lastThread=key;}
+   if(!key)headerIds=new WeakMap();
+   return key;
+ }
  const gate=globalThis.__sdGate={
    approved:e=>approved.has(e)||auxiliary(e),
    captions:()=>[...document.querySelectorAll(editFields)].filter(n=>!owned(n)&&!n.matches(field)&&
@@ -170,20 +175,30 @@
        !!row.querySelector('[class*="expire-timer" i],[class*="ExpirationTimer" i],[class*="expiration-timer" i],[class*="view-once" i]') ||
        !!document.querySelector('[class*="ConversationHeader" i] [class*="disappearing" i],[class*="ConversationHeader" i] [class*="timer" i],.module-conversation-header [class*="timer" i]');
    },
+   get threadRevision(){return threadRevision;},
    thread(){
-     const active=document.querySelectorAll('.module-conversation-list__item--contact-or-conversation--is-selected[data-id]');
-     if(active.length>1)return '';
+     const active=document.querySelectorAll(base+'--is-selected');
      const titles=[...document.querySelectorAll('.module-ConversationHeader__header__info__title')].filter(n=>n.getClientRects().length);
-     const title=titles.length===1?titles[0]:null;
-     const panel=title?.closest('[data-conversation-id],.ConversationPanel,.module-conversation-panel') ||
+     if(active.length>1 || titles.length>1)return recordThread('');
+     const row=active[0],title=titles[0];
+     const header=title?.closest('.module-ConversationHeader') || document.querySelector('.module-ConversationHeader');
+     const panel=title?.closest('.ConversationPanel,.module-conversation-panel') ||
        document.querySelector('.ConversationPanel[data-conversation-id],.module-conversation-panel[data-conversation-id]');
-     const id=active[0]?.dataset.id || panel?.dataset.conversationId || title?.closest('.module-ConversationHeader[data-id]')?.dataset.id;
+     const ids=new Set([row?.dataset.id,panel?.dataset.conversationId,header?.dataset.id,
+       title?.closest('[data-conversation-id]')?.dataset.conversationId,header?.dataset.conversationId].filter(Boolean));
      const label=title?.textContent.trim();
-     if(!label)return id?'signal:'+id:'';
+     const name=row?.querySelector(base+'__content__header__name')?.textContent.trim();
+     if(ids.size>1 || name && label && name!==label)return recordThread('');
+     if(ids.size){
+       headerIds.delete(title);
+       return recordThread('signal:'+ids.values().next().value);
+     }
+     if(row || !label)return recordThread('');
+     // A virtualized row can disappear. A header-only key must never inherit an account ID.
      const prev=headerIds.get(title);
-     const key=id?'signal:'+id:prev?.label===label?prev.key:'signal:header-'+crypto.randomUUID();
+     const key=prev?.label===label && prev.key===lastThread ? prev.key : 'signal:header-'+crypto.randomUUID();
      headerIds.set(title,{label,key});
-     return key;
+     return recordThread(key);
    },
    label(){return document.querySelector('.module-ConversationHeader__header__info__title')?.textContent?.trim()||'';},
    field,ready,

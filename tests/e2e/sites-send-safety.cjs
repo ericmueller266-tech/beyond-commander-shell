@@ -420,12 +420,18 @@ async function checkActions(page, site) {
     document.body.insertAdjacentHTML('beforeend','<div role="dialog" aria-label="Forward messages"><video></video>'+
       '<div class="ql-editor" contenteditable="true"><p><br></p></div><button id="forward">Forward</button>'+
       '<button id="media" aria-label="Send GIF">发送 GIF</button></div>');
+    const root=document.querySelector('.ql-editor');
+    root.__quill={root,getText:()=>root.innerText+'\n'};
     for(const id of ['forward','media'])document.getElementById(id).onclick=()=>actions.push(id);
   });
   const caption=page.locator('.ql-editor');
+  await input.fill('弹窗背后的草稿');
   for (const text of ['转發','']) {
     await caption.fill(text);
-    await page.locator('#forward').click();await page.locator('#media').click();
+    await page.locator('#forward').click();
+    if(!text)await page.waitForFunction(()=>actions.length===1);
+    await page.locator('#media').click();
+    if(!text)await page.waitForFunction(()=>actions.length===2);
     assert.deepEqual(await page.evaluate(()=>actions.splice(0)),text?[]:['forward','media'],site+' rich caption');
   }
   await page.locator('[aria-label="Forward messages"]').evaluate(n=>n.remove());
@@ -434,15 +440,57 @@ async function checkActions(page, site) {
     await page.locator('#to').fill('联系人');
     assert.equal(await page.locator('#to').inputValue(),'联系人');
   }
-  await input.fill('Hi @al');
+  await input.fill('你好 @al');
   await input.evaluate(n=>{
-    n.setAttribute('aria-expanded','true');n.setAttribute('aria-controls','mention-list');
-    n.parentElement.insertAdjacentHTML('beforeend','<div id="mention-list" role="listbox"><div role="option">Alice</div></div>');
-    n.addEventListener('keydown',e=>{if(e.key==='Enter'){actions.push('selected');e.stopPropagation();e.preventDefault();}},{once:true});
+    n.setAttribute('aria-expanded','false');n.setAttribute('aria-controls','mention-list');
+    n.parentElement.insertAdjacentHTML('beforeend','<div id="mention-list" role="listbox"><div role="option" id="alice" aria-selected="true">Alice</div></div>');
+    document.querySelector('#alice').onclick=()=>actions.push('selected');
   });
   await input.press('Enter');
-  assert.deepEqual(await page.evaluate(()=>actions),['selected'],site+' mention');
+  await input.evaluate(n=>{
+    n.setAttribute('aria-expanded','true');
+    document.querySelector('#mention-list').style.opacity='0';
+  });
+  await input.press('Enter');
+  await page.locator('#mention-list').evaluate(n=>{n.style.opacity='1';n.firstChild.removeAttribute('aria-selected');});
+  await input.press('Enter');
+  assert.deepEqual(await page.evaluate(()=>actions),[],site+' collapsed, invisible or inactive candidate');
+  await input.evaluate(n=>n.setAttribute('aria-activedescendant','alice'));
+  // No keydown listener consumes Enter in the menu.
+  await input.press('Enter');
+  await input.fill('Hi @al');
+  await input.evaluate(n=>{
+    n.removeAttribute('aria-activedescendant');
+    document.querySelector('#alice').setAttribute('aria-selected','true');
+  });
+  await input.press('Enter');
+  assert.deepEqual(await page.evaluate(()=>actions),['selected','selected'],site+' mention');
   assert.deepEqual(await page.evaluate(()=>sent),[],site+' no accidental send');
+  await input.fill('繁體中文');
+  await page.evaluate(()=>{
+    const form=document.querySelector('form'),button=document.querySelector('#go');
+    const footer=document.createElement('footer');
+    form.parentElement.replaceWith(form);
+    form.append(footer);footer.append(button);
+  });
+  for(const label of ['Send photo','Send voice message']){
+    const button=page.locator('#go');
+    await button.evaluate((b,name)=>{b.ariaLabel=name;b.textContent=name;},label);
+    await button.click();
+    assert.deepEqual(await page.evaluate(()=>sent),[],site+' sibling caption '+label);
+  }
+  if(['input','textarea'].includes(editorKind(site))){
+    await page.locator('#go').evaluate(b=>{
+      const form=b.closest('form'),footer=b.parentElement;
+      form.querySelector('.csms-chat-composer-frame__action').append(b);
+      footer.remove();
+      b.ariaLabel=b.textContent='Send';
+    });
+    await input.fill('Hello ');
+    await input.press('Enter');
+    await page.waitForFunction(()=>sent.length);
+    assert.deepEqual(await page.evaluate(()=>sent),[['click','Hello ']],site+' preserve trailing space');
+  }
 }
 
 async function routeChecks(page) {

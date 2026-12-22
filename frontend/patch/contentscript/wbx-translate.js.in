@@ -1202,11 +1202,11 @@ function looksLikeAnswer(text, source) {
     }
 
 // #include adapters/draft-context.js
-    function snapshot(el = editor) { return { el, safe:el && watchComposer(el), epoch, rev: editRev, mark: stamp(el), url: location.href, raw: el && readSendEditor(el,"raw"), text: value(el), config: configRev }; }
+    function snapshot(el = editor, exactText = false) { return { el, safe:el && watchComposer(el), epoch, rev: editRev, mark: stamp(el), url: location.href, raw: el && readSendEditor(el,"raw"), exactText, text: exactText ? readSendEditor(el,'visible') : value(el), config: configRev }; }
     function valid(s) {
         sync();
         return !!s && s.el === editor && visible(s.el) && s.safe() && s.epoch === epoch && s.rev === editRev &&
-            s.mark === stamp(s.el) && s.config === configRev && s.url === location.href && s.text === value(s.el) && s.raw === readSendEditor(s.el,"raw");
+            s.mark === stamp(s.el) && s.config === configRev && s.url === location.href && s.text === (s.exactText ? readSendEditor(s.el,'visible') : value(s.el)) && s.raw === readSendEditor(s.el,"raw");
     }
     function changed() {
         if (writing) return;

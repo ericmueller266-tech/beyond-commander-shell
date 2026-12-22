@@ -37,13 +37,13 @@ function createSendGate({
 
     async function verify(el, text, language, stage = 'write', final) {
         // Even a failed local read needs the host read to classify hidden nodes.
-        const matched = exact(el, text);
+        const matched = exact(el, text, stage);
         const read = beginRead(el);
         try {
             const decision = await verifyDraft({tag: read.tag, text, language, stage}, 2200);
-            if (final && recheckRequired(el)) final.check = read.recheck;
+            if (final && (stage==='media' || recheckRequired(el))) final.check = read.recheck;
             return matched && (decision === 'ok' || decision === 'review') &&
-                read.current() && exact(el, text);
+                read.current() && exact(el, text, stage);
         } finally {
             read.clear();
         }
@@ -78,6 +78,22 @@ function createSendGate({
             finishVerification();
         }
     }
+    async function releaseMedia(el, button, currentSurface) {
+        const seq = revision;
+        if (!currentSurface() || !startVerification()) return;
+        try {
+            const final = {};
+            if (!await verify(el, '', language(), 'media', final) || seq !== revision ||
+                !currentSurface() || !unobstructed(button) || !final.check()) {
+                return cancel('无法确认附件说明为空，未发送');
+            }
+            dispatch({el, currentSurface}, button, false, seq);
+        } catch {
+            cancel('附件说明核对失败，未发送');
+        } finally {
+            finishVerification();
+        }
+    }
     function startVerification() {
         if (state.phase !== 'idle') return false;
         state = {phase: 'verifying'};
@@ -90,7 +106,7 @@ function createSendGate({
         return manual || (current() === draft && !blocked(draft.text));
     }
     function routeReady(el, button, disabled = () => false) {
-        return button ? button === buttonFor(el) && !disabled(button) : enterOnly(el);
+        return button ? button === buttonFor(el, button) && !disabled(button) : enterOnly(el);
     }
     function dispatch(draft, button, manual, seq) {
         if (state.phase !== 'verifying' || seq !== revision) return false;
@@ -111,7 +127,8 @@ function createSendGate({
     function matches(button) {
         const t = ticket();
         return !!t && t.button === button && t.until >= now() && t.seq === revision &&
-            usable(t.state) && buttonFor(t.state.el) === button && draftAllowed(t.state, t.manual);
+            (t.state.currentSurface ? t.state.currentSurface() :
+              usable(t.state) && buttonFor(t.state.el, button) === button && draftAllowed(t.state, t.manual));
     }
     function acceptEnter(event, target, field, desktop) {
         const t = ticket();
@@ -127,7 +144,7 @@ function createSendGate({
     function acceptButton(event, button, routedEditor, el, submit, formMatches) {
         const t = ticket();
         if (!t || !button || !matches(button)) return false;
-        if (event === t.click && !t.clicked && routedEditor === el) t.clicked = true;
+        if (event === t.click && !t.clicked && routedEditor === el && el === t.state.el) t.clicked = true;
         else if (submit && t.clicked && !t.submitted && formMatches() && el === t.state.el) t.submitted = true;
         else return false;
         accepted.add(event);
@@ -156,7 +173,7 @@ function createSendGate({
         get ime() { return composing; },
         justCommitted: el => el === committed && now() < imeUntil,
         startComposition, endComposition, blur, cancel,
-        release, verify,
+        release, releaseMedia, verify,
         accepted, acceptEnter, acceptButton, acknowledge
     };
 }

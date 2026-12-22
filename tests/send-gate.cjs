@@ -113,6 +113,31 @@ test('idle → verifying → dispatching → idle, with one acknowledgement per 
   assert.deepEqual(f.sends, [[el, button]]);
 });
 
+test('empty media verifies once, rejects a stale model or surface, and revokes the click ticket', async () => {
+  for (const change of ['none','model','surface','cancel']) {
+    const f=fixture({recheckRequired:()=>false});
+    const {gate,el,button,event}=f;
+    f.draft.text='';
+    const accepted=[];
+    f.onDispatch=()=>{
+      accepted.push(gate.acceptButton(event,button,el,el,false),gate.acknowledge('click',button),
+                    gate.acknowledge('click',button));
+    };
+    let valid=true;
+    const done=gate.releaseMedia(el,button,()=>valid);
+    const repeat=gate.releaseMedia(el,button,()=>valid);
+    if(change==='model')f.changed=true;
+    if(change==='surface')valid=false;
+    if(change==='cancel')gate.cancel();
+    await Promise.all([done,repeat]);
+    assert.equal(f.reads.length,1);
+    assert.equal(f.reads[0][0].stage,'media');
+    assert.deepEqual(accepted,change==='none'?[true,true,false]:[]);
+    assert.equal(gate.acknowledge('click',button),false);
+    assert.equal(gate.phase,'idle');
+  }
+});
+
 test('plain drafts normalize punctuation without treating any Han character as foreign', () => {
   assert.equal(plainDraft("What's it on? 42"), "What's it on? 42");
   assert.equal(plainDraft('？！。，'), '?!.,');

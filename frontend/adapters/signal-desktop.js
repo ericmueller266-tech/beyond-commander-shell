@@ -3,6 +3,8 @@ function signalDesktop() {
     enterOnly: true,
     desktop: true,
     recheckDraft: true,
+    isEditConfirm: button => !!button.closest('.CompositionArea__button-edit'),
+    threadRevision: () => globalThis.__sdGate.threadRevision,
     editors: ({ visible }) =>
       [...document.querySelectorAll(globalThis.__sdGate.field)]
         .filter(visible)
