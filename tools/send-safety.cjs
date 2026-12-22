@@ -111,9 +111,7 @@ function trackPlain(field) {
     }, true);
     field.addEventListener('input', e => {
         const trusted = (e.isTrusted || Date.now() <= trustedUntil) && !(field===input && applyingDraft);
-        if (trusted) { typed = snapshot(); return; }
-        if (typed?.safe() && typed.rev === configRev) return;
-        typed = null;
+        typed = trusted ? snapshot() : null;
     },true);
     const check = () => {
         lastReason = '';
@@ -131,6 +129,7 @@ function trackPlain(field) {
         }
         return {...snapshot(),text};
     };
+    check.clear = () => { typed = null; };
     check.reason = () => lastReason || 'unknown';
     return check;
 }
@@ -156,6 +155,7 @@ function signalInputGate() {
         if(!input.value) return false;
         if(!verified() || confirmed!==once.result || chineseProblem(input.value))return true;
         confirmed=null;
+        plain.clear();
         return false;
     }
     function authorize(event) {
@@ -315,6 +315,7 @@ function protectCaption(caption, buttons) {
         const diff=entityDifference(result?.original,caption.value);
         if(diff && (!window.confirm(diff+'\n确认按当前说明发送？') || !result?.safe() || !signalValueMatches(caption)))return false;
         invalidate();
+        plain.clear();
         return true;
     };
 }
