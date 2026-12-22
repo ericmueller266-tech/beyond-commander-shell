@@ -84,13 +84,19 @@ internal sealed partial class BridgeTranslation
             Regex.Matches(output,markers,options).Any(m=>!source.Contains(m.Value,StringComparison.OrdinalIgnoreCase));
     }
 
-    async Task<string> HyTranslate(string text,string to,JsonArray context,CancellationToken ct,CancellationToken caller,bool interactive)
+    async Task<string> HyTranslate(string text,string to,JsonArray context,CancellationToken ct,CancellationToken caller,bool interactive,Action startDeadline)
     {
-        try { await hySlot.WaitAsync(interactive,ct); }
-        catch (OperationCanceledException) { throw new HyFailure("混元正忙（前面还有消息在翻），这条没等到"); }
+        using (var queue = CancellationTokenSource.CreateLinkedTokenSource(caller))
+        {
+            queue.CancelAfter(HyTimeout(text) + 5000);
+            try { await hySlot.WaitAsync(interactive,queue.Token); }
+            catch (OperationCanceledException) when (!caller.IsCancellationRequested)
+            { throw new HyFailure("混元正忙（前面还有消息在翻），这条没等到"); }
+        }
         int timeout = HyTimeout(text);
         try
         {
+            startDeadline();
             var remaining = skipUntil - Environment.TickCount64;
             if (remaining > 0) throw new HyFailure($"{skipReason}，这次先跳过（{(remaining+999)/1000} 秒后再试）");
             var refs=Idioms.References(text,to);

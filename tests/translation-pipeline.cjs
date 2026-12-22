@@ -18,6 +18,19 @@ test('isolation protects addresses in the draft, context and instruction without
   assert.equal(masked.skip, false);
 });
 
+test('web and bridge preserve sentence stops, decimal values and link ownership', () => {
+  for (const { isolate, entityDifference } of [pipeline, require('../tools/translation-entities.cjs')]) {
+    const text = 'Good.Morning ok.thanks ex.org';
+    const safe = isolate(text);
+    assert.equal(safe.text, 'Good.Morning ok.thanks __BT_URL_0__');
+    assert.equal(safe.restore(safe.text.replace('__BT_URL_', '__bt_url_')), text);
+    assert.throws(() => safe.restore('__bt_url_1__'));
+    assert.throws(() => isolate('ok').restore('__bt_url_0__'));
+    for (const raw of ['0.500', '1.234', '$1.500']) assert.ok(entityDifference(raw, raw.replace('.', '')));
+    assert.equal(entityDifference('1.234.567', '1234567'), '');
+  }
+});
+
 test('entity warning includes both sides for changed numbers, currencies, emails, URLs and multiplicity', () => {
   const diff = pipeline.entityDifference;
   assert.equal(diff('订单 A01，USD 1,234.50', 'Order A01, $1234.50'), '');
@@ -44,8 +57,9 @@ test('foreground FIFO is reserved for user work and hovering promotes a waiting 
   const history = add('bubble'),
     hovered = add('bubble');
   assert.equal(queue.next(false), undefined);
-  const draft = add('draft'),
-    refresh = add('bubble', true);
+  const refresh = add('bubble', true),
+    draft = add('draft');
+  assert.equal(draft.priority, 0);
   assert.equal(queue.promote(hovered), true);
   assert.equal(queue.promote(hovered), false);
   const interactive = add('bubble', false, true);

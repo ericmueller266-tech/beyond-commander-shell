@@ -1577,13 +1577,14 @@ function requestLimits(){
     // 没下载 / 没启动 / 还在加载 / 太慢：告诉用户原因；用户在这个网页里同意过才改用微软翻译，不会悄悄把消息发到第三方。
     // R54：每个网页同一时间只给混元一条（输入翻译插队到最前面），超时从真正发出去时才开始算；出错后跳过的时间较短。
     const hyQ = { busy: false, wait: [] };
+    function sortHyQueue() { hyQ.wait.sort((a,b)=>a.t.priority-b.t.priority); }
     function hyRun(t, fn) {
         let released = false;
         const release = () => { if (released) return; released = true; hyQ.busy = false; while (hyQ.wait.length) { const next = hyQ.wait.shift(); if (!next.t.done) { next.go(); return; } } };
         const go = () => { hyQ.busy = true; if (t.done) return release(); fn(release); };
         if (!hyQ.busy) return go();
         const item = { t, go, at: Date.now() };
-        hyQ.wait.push(item); hyQ.wait.sort((a,b)=>a.t.priority-b.t.priority);
+        hyQ.wait.push(item); sortHyQueue();
     }
     const HY_WAIT_MAX = 25000;
     // GM.xmlHttpRequest 包成公共代码要的 post(url, body, ms)：超时、连不上、取消时抛出带 name 的错误

@@ -7,7 +7,7 @@ namespace BeyondShell.SignalBridge;
 internal sealed partial class BridgeTranslation
 {
     // Match tools/translation-entities.cjs. Only source tokens may be restored.
-    static readonly Regex Address = new(@"https?:\/\/[^\s<>""“”。，、；！？]+|(?<![a-z0-9_.+-])[a-z0-9_.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}|(?<![a-z0-9_.@-])(?:www\.(?:[a-z0-9-]+\.)*[a-z0-9-]+|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#][^\s<>""“”。，、；！？]*)?",
+    static readonly Regex Address = new(@"https?:\/\/[^\s<>""“”。，、；！？]+|(?<![a-z0-9_.+-])[a-z0-9_.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}|(?<![a-z0-9_.@-])(?:www\.(?:[a-z0-9-]+\.)*[a-z0-9-]+|(?:[a-z0-9-]+\.)+(?:[a-z]{2}|com|org|net|edu|gov|mil|int|biz|info|name|pro|app|dev|xyz|online|shop|store|site|tech|cloud|live|link|top|me|tel|mobi|travel|museum|asia|club|work|news|email|digital|agency|finance|solutions|company|services|network|world|space|today|media|video|social|support|website|test|example|xn--[a-z0-9-]+)(?![a-z0-9-]))(?::\d+)?(?:[/?#][^\s<>""“”。，、；！？]*)?",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(250));
 
     sealed class Isolation(string all)
@@ -18,7 +18,7 @@ internal sealed partial class BridgeTranslation
         public bool Skip { get; private set; }
         public string Mask(string text, bool source = false)
         {
-            while (all.Contains(prefix, StringComparison.Ordinal)) prefix = "_" + prefix;
+            while (all.Contains(prefix, StringComparison.OrdinalIgnoreCase)) prefix = "_" + prefix;
             var result = Address.Replace(text, m =>
             {
                 string value = m.Value.TrimEnd('.', ',', '!', '?', ';', ':', '\'', '）', '】', ']', '}');
@@ -38,10 +38,9 @@ internal sealed partial class BridgeTranslation
 
         public string Restore(string value)
         {
-            if (links.Count == 0) return value;
             var result = Regex.Replace(value, prefix + @"([0-9]+)__", m =>
-                int.TryParse(m.Groups[1].Value, out int i) && i < sourceCount ? links[i] : m.Value);
-            if (result.Contains(prefix, StringComparison.Ordinal)) throw new Failure("链接或邮箱占位符异常，请核对原文后重试");
+                int.TryParse(m.Groups[1].Value, out int i) && i < sourceCount ? links[i] : m.Value, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (result.Contains(prefix, StringComparison.OrdinalIgnoreCase)) throw new Failure("链接或邮箱占位符异常，请核对原文后重试");
             return result;
         }
     }
@@ -119,7 +118,7 @@ internal sealed partial class BridgeTranslation
         foreach (Match m in Regex.Matches(rest, @"[$€£¥]?[+-]?[0-9]+(?:[,.' ][0-9]{3}(?![0-9]))*(?:[.,][0-9]+|(?:[/:年月-][0-9]+){1,2}日?)?(?: ?%)?"))
         {
             string raw = m.Value;
-            string key = Regex.Replace(raw.TrimStart('$', '€', '£', '¥'), @"(\d)[,.' ](?=\d{3}(?!\d))", "$1").Replace(',', '.');
+            string key = Regex.Replace(raw.TrimStart('$', '€', '£', '¥'), @"(\d)(?:[,' ](?=\d{3}(?!\d))|\.(?=\d{3}[.,])|(?<=\.\d{3})\.(?=\d{3}(?!\d)))", "$1").Replace(',', '.');
             key = Regex.Replace(key, @"(?<=\d)[年月-](?=\d)", "/").TrimEnd('日').Replace(" %", "%");
             key = Regex.Replace(key, @"\.0+(?=%?$)", "");
             list.Add((raw, "num:" + key, Regex.IsMatch(raw, @"\d{2}|[$€£¥%:/.,+-]")));

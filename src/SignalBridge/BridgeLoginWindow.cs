@@ -95,8 +95,6 @@ internal sealed class BridgeLoginWindow : IDisposable
         };
         psi.ArgumentList.Add("-NoProfile");
         psi.ArgumentList.Add("-NonInteractive");
-        psi.ArgumentList.Add("-ExecutionPolicy");
-        psi.ArgumentList.Add("Bypass");
         psi.ArgumentList.Add("-File");
         psi.ArgumentList.Add(script);
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("failed to start powershell");

@@ -301,6 +301,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
 
     static bool Chinese(string text)
     {
+        text = Regex.Replace(text, @"__BT_URL_[0-9]+__", " ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (Regex.IsMatch(text, "[぀-ヿㇰ-ㇿ가-힯ᄀ-ᇿ㄰-㆏]")) return false;
         int han = Regex.Count(text, "[㐀-䶿一-鿿豈-﫿]");
         if (han == 0) return false;
@@ -373,12 +374,16 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             for (int i=0; i<context.Count; ++i) context[i] = isolation.Mask((string)context[i]);
             if (ai && input.ContainsKey("prompt")) input["prompt"] = isolation.Mask(Field(input,"prompt"));
             int budget = provider switch { "local" => 12000, "hymt" => HyTimeout(text) + 5000, _ => 45000 };
-            if (scheduleDeadline == null) deadline.CancelAfter(budget);
-            else scheduleDeadline(deadline,budget);
+            void StartDeadline()
+            {
+                if (scheduleDeadline == null) deadline.CancelAfter(budget);
+                else scheduleDeadline(deadline,budget);
+            }
+            if (provider != "hymt") StartDeadline();
             started = true;
             var result = ai ? await Ai(input,provider,text,to,key,context,mode=="reply",model,format=="responses",trail,deadline.Token,channel,manual,interactive)
                 : provider == "hymt"
-                ? await HyTranslate(text, to, context, deadline.Token,ct,interactive)
+                ? await HyTranslate(text, to, context, deadline.Token,ct,interactive,StartDeadline)
                 : await Translate(provider, text, to, key, context, Truthy(input["noExtras"]), deadline.Token, manual, interactive);
             ct.ThrowIfCancellationRequested();
             result = isolation.Restore(result);
@@ -557,7 +562,15 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
             }
             else if (provider == "google")
             {
-                request.RequestUri = new($"https://translate.googleapis.com/translate_a/single?client=gtx&sl={(zh ? "zh-CN" : "auto")}&tl={to}&dt=t&q={Uri.EscapeDataString(text)}");
+                string endpoint = $"https://translate.googleapis.com/translate_a/single?client=gtx&sl={(zh ? "zh-CN" : "auto")}&tl={to}&dt=t";
+                string q = Uri.EscapeDataString(text);
+                if (endpoint.Length + q.Length + 3 <= 2000) request.RequestUri = new(endpoint + "&q=" + q);
+                else
+                {
+                    request.RequestUri = new(endpoint);
+                    request.Method = HttpMethod.Post;
+                    request.Content = new FormUrlEncodedContent(new Dictionary<string,string> { ["q"] = text });
+                }
             }
             else
             {

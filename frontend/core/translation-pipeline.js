@@ -2,7 +2,7 @@
 // by the isolated translator; the MAIN world never receives these functions.
 function addresses(text, visit) {
   return text.replace(
-    /https?:\/\/[^\s<>"“”。，、；！？]+|(?<![a-z0-9_.+-])[a-z0-9_.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}|(?<![a-z0-9_.@-])(?:www\.(?:[a-z0-9-]+\.)*[a-z0-9-]+|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#][^\s<>"“”。，、；！？]*)?/gi,
+    /https?:\/\/[^\s<>"“”。，、；！？]+|(?<![a-z0-9_.+-])[a-z0-9_.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}|(?<![a-z0-9_.@-])(?:www\.(?:[a-z0-9-]+\.)*[a-z0-9-]+|(?:[a-z0-9-]+\.)+(?:[a-z]{2}|com|org|net|edu|gov|mil|int|biz|info|name|pro|app|dev|xyz|online|shop|store|site|tech|cloud|live|link|top|me|tel|mobi|travel|museum|asia|club|work|news|email|digital|agency|finance|solutions|company|services|network|world|space|today|media|video|social|support|website|test|example|xn--[a-z0-9-]+)(?![a-z0-9-]))(?::\d+)?(?:[/?#][^\s<>"“”。，、；！？]*)?/gi,
     (value) => {
       let body = value.replace(/[.,!?;:'）】\]}]+$/u, '');
       if (body.endsWith(')')) {
@@ -16,18 +16,17 @@ function addresses(text, visit) {
 function isolate(text, context = [], instruction = '') {
   let prefix = '__BT_URL_';
   const all = [text, ...context, instruction].join('\n');
-  while (all.includes(prefix)) prefix = '_' + prefix;
+  while (all.toUpperCase().includes(prefix)) prefix = '_' + prefix;
   const links = [];
   const mask = (value) => addresses(value, (address) => prefix + (links.push(address) - 1) + '__');
   const skip = !/\p{Script=Han}/u.test(text) && !/\p{L}/u.test(addresses(text, () => ''));
   const wire = mask(text),
     count = links.length;
   const restore = (value) => {
-    if (!links.length) return value;
-    const out = value.replace(new RegExp(prefix + '(\\d+)__', 'g'), (token, i) =>
-      i < count ? links[i] : token,
+    const out = value.replace(new RegExp(prefix + '(\\d+)__', 'gi'), (token, i) =>
+      i < count ? links[Number(i)] : token,
     );
-    if (out.includes(prefix)) throw Error('链接或邮箱占位符异常，请核对原文后重试');
+    if (out.toUpperCase().includes(prefix)) throw Error('链接或邮箱占位符异常，请核对原文后重试');
     return out;
   };
   return { text: wire, context: context.map(mask), instruction: mask(instruction), restore, skip };
@@ -56,7 +55,7 @@ function entityDifference(source, translation) {
       const unit = (m[2] || m[4] || '').toUpperCase();
       const amount = m[3]
         .replace(/['’ \u00a0\u202f]/g, '')
-        .replace(/[.,](?=\d{3}(?:[.,]|$))/g, '')
+        .replace(/,(?=\d{3}(?:[.,]|$))|\.(?=\d{3}[.,])|(?<=\.\d{3})\.(?=\d{3}$)/g, '')
         .replace(',', '.')
         .replace(/(\.\d*?)0+$/, '$1')
         .replace(/\.$/, '');
@@ -85,10 +84,11 @@ function entityDifference(source, translation) {
     : '';
 }
 function waitingTranslations() {
-  const foreground = [],
+  const drafts = [],
+    foreground = [],
     history = [];
   function add(task) {
-    (task.priority < 2 ? foreground : history).push(task);
+    (task.priority === 0 ? drafts : task.priority === 0 ? drafts : task.priority < 2 ? foreground : history).push(task);
   }
   function remove(task) {
     const list = task.priority < 2 ? foreground : history;
@@ -104,12 +104,12 @@ function waitingTranslations() {
     return true;
   }
   function next(backgroundAllowed) {
-    return foreground.shift() || (backgroundAllowed ? history.shift() : undefined);
+    return drafts.shift() || foreground.shift() || (backgroundAllowed ? history.shift() : undefined);
   }
   return { add, remove, promote, next };
 }
 function translationPriority(lane, force, interactive) {
-  return lane === 'bubble' && !force && !interactive ? 2 : 1;
+  return lane === 'draft' ? 0 : lane === 'bubble' && !force && !interactive ? 2 : 1;
 }
 function translationTint(name) {
   return {

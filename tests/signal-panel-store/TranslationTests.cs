@@ -22,7 +22,8 @@ static partial class BridgeDiffTests
                 throw new Exception("Microsoft translation rejects a missing client identifier");
             Calls.Add(new JsonObject {
                 ["url"]=req.RequestUri.OriginalString,["method"]=req.Method.Method,
-                ["body"]=req.Content==null ? null : JsonNode.Parse(await req.Content.ReadAsStringAsync(ct)),
+                ["body"]=req.Content==null ? null : req.Content is FormUrlEncodedContent
+                    ? JsonValue.Create(await req.Content.ReadAsStringAsync(ct)) : JsonNode.Parse(await req.Content.ReadAsStringAsync(ct)),
                 ["auth"]=req.Headers.Authorization?.ToString(),
                 ["custom"]=req.Headers.Where(h=>h.Key is "api-key" or "x-api-key" or "x-goog-api-key").SelectMany(h=>h.Value).FirstOrDefault()
             });
@@ -184,6 +185,21 @@ static partial class BridgeDiffTests
             Check(ok,"translation: "+i+" "+cases[i]["request"]["provider"]);
             if(!ok) Console.WriteLine($"synthetic expected {Short(expected[i])} actual {Short(actual)}");
         }
+        var longText = new string('你', 500) + " &+ https://ex.org";
+        var googleMock = new TranslationMock { Calls=new(), Responses=new JsonArray(
+            Response("""[[["Hello __bt_url_0__"]]]"""), Response("""[[["Hello __bt_url_99__"]]]""")) };
+        using var googleClient = new HttpClient(googleMock);
+        var googleRoute = new BridgeTranslation(googleClient);
+        MemoryStream GoogleBody(string text) => new(Encoding.UTF8.GetBytes(new JsonObject { ["provider"]="google", ["text"]=text, ["to"]="en" }.ToJsonString()));
+        using var longBody = GoogleBody(longText);
+        var longResult = await googleRoute.Post(longBody,default);
+        Check(longResult.Status==200 && longResult.Body.ToString().Contains("https://ex.org") &&
+            googleMock.Calls[0]["method"].ToString()=="POST" && !googleMock.Calls[0]["url"].ToString().Contains("&q=") &&
+            WebUtility.UrlDecode(googleMock.Calls[0]["body"].ToString())=="q="+longText.Replace("https://ex.org","__BT_URL_0__"),
+            "translation: long Google form POST and lowercase placeholders");
+        using var shortBody = GoogleBody("你 ex.org");
+        Check((await googleRoute.Post(shortBody,default)).Status!=200 && googleMock.Calls[1]["url"].ToString().Contains("sl=zh-CN"),
+            "translation: ignore placeholder language and reject invalid link index");
         // An old key's 429 must not block a replacement credential or a free route.
         var routeMock=new TranslationMock{Calls=new(),Responses=new JsonArray(
             Response("""{"error":{"code":"insufficient_quota","message":"private-test"}}""",429),
@@ -282,7 +298,8 @@ static partial class BridgeDiffTests
         try { await task.WaitAsync(TimeSpan.FromSeconds(3)); Check(false,"translation: ignored cancellation"); }
         catch(OperationCanceledException) { Check(true,"translation: caller cancellation"); }
         mock.Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        var queued = new BridgeTranslation(client);
+        int armed = 0;
+        var queued = new BridgeTranslation(client, (deadline,ms) => { armed++; deadline.CancelAfter(ms); });
         using var firstCts = new CancellationTokenSource();
         using var secondCts = new CancellationTokenSource();
         static MemoryStream Local() => new("""{"provider":"hymt","text":"你好"}"""u8.ToArray());
@@ -291,6 +308,7 @@ static partial class BridgeDiffTests
         var running = queued.Post(first,firstCts.Token);
         await mock.Started.Task.WaitAsync(TimeSpan.FromSeconds(3));
         var waiting = queued.Post(second,secondCts.Token);
+        Check(armed==1,"translation: Hy inference deadline starts only after admission");
         secondCts.Cancel();
         firstCts.Cancel();
         foreach (var op in new[]{waiting,running})

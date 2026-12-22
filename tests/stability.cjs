@@ -132,12 +132,12 @@ test('same text in a reused message node cannot keep a translation from another 
     r.row.previousElementSibling={};assert.ok(!api.sameBubble(el,r));
     r.inside=true;r.row.parentElement=el;assert.ok(api.sameBubble(el,r));
 });
-test('late results release their slot without changing newer translations or metrics',()=>{
+test('late promoted results release their slot without changing newer translations or metrics',()=>{
     const body=extract(web,'function finish(task, error, out)','function drain()');
     const sched={active:1,background:1},tasks=new Map(),metrics=new Map([['bubble:x','running']]);
     let rejected,drains=0;
     const finish=vm.runInNewContext(body+'\nfinish',{configRev:2,tasks,sched,metrics,recordDelivery(){},clearTimeout,drain(){drains++}});
-    const task={key:'one',version:1,started:true,priority:2,which:'bubble',provider:'x',clients:new Set([{reject:e=>rejected=e.message}])};
+    const task={key:'one',version:1,started:true,background:true,priority:1,which:'bubble',provider:'x',clients:new Set([{reject:e=>rejected=e.message}])};
     tasks.set(task.key,task);finish(task,null,'old');finish(task,null,'old');
     assert.equal(rejected,'已取消');assert.equal(metrics.get('bubble:x'),'running');
     assert.deepEqual(sched,{active:0,background:0});assert.equal(drains,1);assert.equal(tasks.size,0);

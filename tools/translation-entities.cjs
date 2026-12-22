@@ -1,6 +1,6 @@
 'use strict';
 function addresses(text, visit) {
-    return text.replace(/https?:\/\/[^\s<>"“”。，、；！？]+|(?<![a-z0-9_.+-])[a-z0-9_.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}|(?<![a-z0-9_.@-])(?:www\.(?:[a-z0-9-]+\.)*[a-z0-9-]+|(?:[a-z0-9-]+\.)+[a-z]{2,})(?::\d+)?(?:[/?#][^\s<>"“”。，、；！？]*)?/gi, value=>{
+    return text.replace(/https?:\/\/[^\s<>"“”。，、；！？]+|(?<![a-z0-9_.+-])[a-z0-9_.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}|(?<![a-z0-9_.@-])(?:www\.(?:[a-z0-9-]+\.)*[a-z0-9-]+|(?:[a-z0-9-]+\.)+(?:[a-z]{2}|com|org|net|edu|gov|mil|int|biz|info|name|pro|app|dev|xyz|online|shop|store|site|tech|cloud|live|link|top|me|tel|mobi|travel|museum|asia|club|work|news|email|digital|agency|finance|solutions|company|services|network|world|space|today|media|video|social|support|website|test|example|xn--[a-z0-9-]+)(?![a-z0-9-]))(?::\d+)?(?:[/?#][^\s<>"“”。，、；！？]*)?/gi, value=>{
         let body=value.replace(/[.,!?;:'）】\]}]+$/u,'');
         if(body.endsWith(')')){
             const extra=body.split(')').length-body.split('(').length;
@@ -13,15 +13,14 @@ function addresses(text, visit) {
 function isolate(text,context=[],instruction='') {
     let prefix='__BT_URL_';
     const all=[text,...context,instruction].join('\n');
-    while(all.includes(prefix))prefix='_'+prefix;
+    while(all.toUpperCase().includes(prefix))prefix='_'+prefix;
     const links=[];
     const mask=value=>addresses(value,address=>prefix+(links.push(address)-1)+'__');
     const skip=!/\p{Script=Han}/u.test(text)&&!/\p{L}/u.test(addresses(text,()=>''));
     const wire=mask(text), count=links.length;
     const restore=value=>{
-        if(!links.length)return value;
-        const out=value.replace(new RegExp(prefix+'(\\d+)__','g'),(token,i)=>i<count?links[i]:token);
-        if(out.includes(prefix))throw Error('链接或邮箱占位符异常，请核对原文后重试');
+        const out=value.replace(new RegExp(prefix+'(\\d+)__','gi'),(token,i)=>i<count?links[Number(i)]:token);
+        if(out.toUpperCase().includes(prefix))throw Error('链接或邮箱占位符异常，请核对原文后重试');
         return out;
     };
     return {text:wire,context:context.map(mask),instruction:mask(instruction),restore,skip};
@@ -57,7 +56,7 @@ function entityDifference(source,translation) {
         });
         for(const m of rest.matchAll(number)){
             const unit=(m[2]||m[4]||'').toUpperCase();
-            const amount=m[3].replace(/['’ \u00a0\u202f]/g,'').replace(/[.,](?=\d{3}(?:[.,]|$))/g,'').replace(',','.').replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
+            const amount=m[3].replace(/['’ \u00a0\u202f]/g,'').replace(/,(?=\d{3}(?:[.,]|$))|\.(?=\d{3}[.,])|(?<=\.\d{3})\.(?=\d{3}$)/g,'').replace(',','.').replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'');
             items.push([(money[unit]||unit)+m[1]+amount,m[0].trim()]);
         }
         return items;

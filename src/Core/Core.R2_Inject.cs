@@ -1287,7 +1287,7 @@ internal static partial class Core
         int code = (int)res.StatusCode;
         if (follow && code is 301 or 302 or 303 or 307 or 308 && res.Headers.Location is Uri location)
         {
-            if (hops >= 10 || !Uri.TryCreate(uri, location, out var next) || next.Scheme != "https" ||
+            if (hops >= 10 || !Uri.TryCreate(uri, location, out var next) || (next.Scheme != "https" && !(loopback && next.Scheme == "http")) ||
                 next.UserInfo.Length != 0 || next.IsLoopback != loopback)
                 throw new Exception("重定向地址无效或次数过多");
             stripSecrets |= uri.Scheme != next.Scheme || uri.IdnHost != next.IdnHost || uri.Port != next.Port;
@@ -1375,10 +1375,17 @@ internal static partial class Core
                     }
                     else await cdp.Send("Fetch.continueResponse", new { requestId }, 3000, sid);
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Older Chromium versions may not implement continueResponse.
-                    await cdp.Send("Fetch.continueRequest", new { requestId }, 3000, sid);
+                    var code = (ex as Cdp.ProtocolError)?.Code;
+                    log("patch response", ex.GetType().Name, code, J.N0(p, "responseStatusCode"));
+                    if (code == -32601)
+                    {
+                        try { await cdp.Send("Fetch.continueRequest", new { requestId }, 3000, sid); return; }
+                        catch (Exception fallback) { log("patch legacy resume", fallback.GetType().Name); }
+                    }
+                    try { await cdp.Send("Fetch.failRequest", new { requestId, errorReason = "Failed" }, 3000, sid); }
+                    catch (Exception abort) { log("patch abort", abort.GetType().Name); }
                 }
                 return;
             }
@@ -1411,7 +1418,7 @@ internal static partial class Core
     static readonly HashSet<string> injectBeforeMigration = new();
     const string EXT_DISABLE_JS = @"(async () => {
   const all = await chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true, includeTerminated: true });
-  const ours = all.filter(e => /Beyond|指挥舱/.test(e.name));
+  const ours = all.filter(e => /^(?:Beyond|出海指挥舱)\s*翻译补丁$/i.test(e.name));
   for (const e of ours) { try { await chrome.management.setEnabled(e.id, false); } catch {} }
   return ours.length;
 })()";
@@ -1419,7 +1426,7 @@ internal static partial class Core
   const dp = chrome.developerPrivate;
   try { const pc = await dp.getProfileConfiguration(); if (!pc.inDeveloperMode && !pc.isDeveloperModeControlledByPolicy) await dp.updateProfileConfiguration({ inDeveloperMode: true }); } catch {}
   const all = await dp.getExtensionsInfo({ includeDisabled: true, includeTerminated: true });
-  const ours = all.filter(e => /Beyond 翻译补丁/.test(e.name));
+  const ours = all.filter(e => /^(?:Beyond|出海指挥舱)\s*翻译补丁$/i.test(e.name));
   for (const e of ours) { try { await chrome.management.setEnabled(e.id, true); } catch {} }
   return ours.length;
 })()";
@@ -1506,8 +1513,8 @@ internal static partial class Core
                 log("patch migrate", label, items != null ? "moved " + items.Count + " keys" : "no extension found (gave up after " + st.migrateTries + " tries)");
                 if (!loaded) toast($"「{label}」旧版补丁里的设置读不出来，已改用新版。翻译设置如有缺失请重新填写。", "warn");
             }
-            // 停用旧扩展，避免和注入的补丁同时运行；当前网页保持原状
-            await Js.Catch(extensionsPage(cdp, EXT_DISABLE_JS));
+            // 只在成功读取旧数据后停用对应补丁，重试期间保留原有保护。
+            if (loaded && items != null) await Js.Catch(extensionsPage(cdp, EXT_DISABLE_JS));
             foreach (var sid in cdp.pages?.ToList() ?? new List<string>())
             {
                 await injectPage(cdp, sid, label, false);

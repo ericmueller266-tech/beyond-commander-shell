@@ -73,6 +73,16 @@ internal static partial class Core
                 calls.Any(c => J.S(c, "sessionId") != sid || !JsonNode.DeepEquals(c["params"], J.Node(new { requestId }))))
                 throw new Exception("302 must preserve Location and resume at the response stage");
         }
+        var rejected = new List<string>();
+        Cdp broken = null;
+        broken = new Cdp(raw => {
+            var command = JsonNode.Parse(raw);
+            rejected.Add(J.S(command, "method"));
+            broken.Receive(J.Stringify(new { id = (int)command["id"], error = new { code = -32602, message = "Invalid params" } }));
+        });
+        patchPageRequest(broken, sid, paused);
+        if (!rejected.SequenceEqual(new[] { "Fetch.continueResponse", "Fetch.failRequest" }))
+            throw new Exception("response errors must not bypass the response policy");
         Console.WriteLine("PASS 302 response resume and legacy Chromium fallback");
     }
 

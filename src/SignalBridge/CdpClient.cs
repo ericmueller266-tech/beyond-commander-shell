@@ -552,7 +552,7 @@ internal sealed partial class CdpClient : IDisposable
                 if (!deadline.IsCancellationRequested && pending.ContainsKey(id))
                 {
                     var write = socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
-                    await WatchWrite(socket, write, timer.Token);
+                    await WatchWrite(socket, write, deadline.Token);
                 }
             }
             finally { sendLock.Release(); }
