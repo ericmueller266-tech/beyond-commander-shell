@@ -282,6 +282,52 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await send.click();
  await page.waitForFunction(()=>sent===1);
  assert.equal(await page.evaluate(()=>finalClicks),1);
+ for(const text of ['', 'Hello']){
+   await editor.fill(text);
+   await page.evaluate(()=>{
+     document.addEventListener('bt-final-click',()=>window.staleDraft='后到中文',{once:true});
+   });
+   await send.click();
+   await page.waitForFunction(()=>window.staleDraft);
+   assert.equal(await page.evaluate(()=>sent),1,'Quill changed in final click '+text);
+   await page.evaluate(()=>{delete window.staleDraft;});
+ }
+ await page.evaluate(()=>{
+   delete document.querySelector('.ql-container').__quill;
+   window.staleDraft='不可见的原文';
+ });
+ const unreadable=[];
+ hooks.readFailure=reason=>unreadable.push(reason);
+ await editor.fill('Opaque draft');
+ await send.click();
+ for(let i=0;!unreadable.length&&i<100;i++)await page.waitForTimeout(10);
+ delete hooks.readFailure;
+ assert.deepEqual(unreadable,['unavailable']);
+ assert.equal(await page.evaluate(()=>sent),1,'DOM alone cannot authorize a Signal send');
+ await page.evaluate(()=>{
+   delete window.staleDraft;
+   document.querySelector('.ql-container').__quill=window.model;
+   const b=document.querySelector('button[aria-label=Send]');
+   b.ariaLabel=b.textContent='Send photo';
+ });
+ await editor.fill('Hello');
+ await page.locator('button[aria-label="Send photo"]').click();
+ await page.waitForFunction(()=>sent===2);
+ await page.evaluate(()=>{
+   const b=document.querySelector('button[aria-label="Send photo"]');
+   b.ariaLabel=b.textContent='Send';
+   sent=1;
+   document.body.insertAdjacentHTML('beforeend','<div role="dialog" class="AttachmentPreview"><textarea>配文中文</textarea><canvas></canvas><button id="addPic" aria-label="Send">发送</button></div>');
+   document.querySelector('#addPic').onclick=()=>sent++;
+ });
+ await page.locator('#addPic').click();
+ await page.locator('[role=dialog] textarea').press('Enter');
+ await page.waitForFunction(()=>document.querySelector('#addPic').parentElement.querySelector('textarea').value==='Hello');
+ await page.waitForTimeout(630);
+ assert.equal(drafts,1);
+ drafts=0;
+ assert.equal(await page.evaluate(()=>sent),1,'untitled Signal attachment preview');
+ await page.locator('#addPic').evaluate(n=>n.parentElement.remove());
  await page.evaluate(()=>{
    document.querySelector('.AttachmentPreview').remove();
    const b=document.querySelector('button[aria-label=Send]');
@@ -310,6 +356,19 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    assert.equal(await page.evaluate(()=>sent),2,'conflicting '+reason+' invalidates old approval');
    await editor.fill('');
  }
+ await header.evaluate(n=>{selected.replaceChildren();n.removeAttribute('data-id');});
+ await editor.fill('Only for Alice');
+ await header.evaluate(n=>{n.firstChild.textContent='Bob';});
+ await blue.click();
+ await page.waitForTimeout(150);
+ assert.equal(await page.evaluate(()=>sent),2,'a left ID alone cannot carry a draft across header changes');
+ await header.evaluate(n=>{n.firstChild.textContent='Alice';});
+ await blue.click();
+ await page.waitForTimeout(150);
+ assert.equal(await page.evaluate(()=>sent),2,'restoring the title does not restore approval');
+ await editor.fill('Rechecked for Alice');
+ await blue.click();
+ await page.waitForFunction(()=>sent===3);
  await header.evaluate(n=>{selected.remove();n.removeAttribute('data-id');});
  assert.match(await run('__sdGate.thread()'),/^signal:header-/);
  await page.evaluate(()=>{

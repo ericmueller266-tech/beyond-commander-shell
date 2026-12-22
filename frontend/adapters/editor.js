@@ -22,7 +22,9 @@ function nonChat(target) {
 function choosingMention(e) {
     if (!e.isTrusted || e.type !== 'keydown' || e.key !== 'Enter' || e.repeat ||
         e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const el=e.target.closest?.('[contenteditable],textarea,input,[role=textbox]');
+    return activeMention(e.target.closest?.('[contenteditable],textarea,input,[role=textbox]'));
+}
+function activeMention(el) {
     if (!el || !/@[^\s@]*$/u.test(el.value ?? el.innerText ?? '')) return;
     const combo=el.closest('[aria-expanded],[role=combobox]');
     if (combo?.getAttribute('aria-expanded')!=='true') return;
@@ -68,17 +70,22 @@ const readSendEditor=function readSendEditor(tag, mode) {
             location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) {
           const expected = readSendEditor(el,mode);
           if (typeof expected !== 'string') return expected;
-          const event = 'bt-recheck-' + tag;
-          const check = e => { if (readSendEditor(el,mode) === expected) e.preventDefault(); };
-          el.addEventListener(event,check,{once:true});
-          setTimeout(()=>el.removeEventListener(event,check),2200);
+          // Signal has no MAIN guard. Re-read after final acknowledgement as well
+          // as before dispatch, with a separate one-use check for the form submit.
+          const suffixes=mode==='media' ? ['', '-click', '-submit', '-enter'] : [''];
+          for (const suffix of suffixes) {
+            const event = 'bt-recheck-' + tag + suffix;
+            const check = e => { if (readSendEditor(el,mode) === expected) e.preventDefault(); };
+            el.addEventListener(event,check,{once:true});
+            setTimeout(()=>el.removeEventListener(event,check),2200);
+          }
           return expected;
         }
         // A preview without a caption control is distinct from an unreadable editor.
         // The host must still recheck the same surface if a control mounts during verification.
-        if (mode==='media' && el.matches('dialog,[role=dialog],[aria-modal=true],.module-Modal,.CompositionArea')) {
+        if (mode==='media' && el.matches('dialog,[role=dialog],[aria-modal=true],.module-Modal,.CompositionArea,footer,form,[class*="composer" i],[data-testid*="media-preview"]') && !el.matches('input,textarea,[contenteditable]')) {
           const fields='[contenteditable],[role=textbox],textarea,input:not([type]),input[type=text],.ql-editor,.ql-container,[data-lexical-editor],[data-slate-editor],.ProseMirror';
-          if (el.matches(fields) || el.querySelector(fields) || !el.querySelector('video,canvas,audio,img,[class*="Attachment" i]') ||
+          if (el.matches(fields) || el.querySelector(fields) || !el.querySelector('video,canvas,audio,img,[class*="Attachment" i],[data-testid*="ptt-"],[aria-label="Pause recording"],[aria-label="Stop recording"]') ||
               !el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})) invalid('unavailable');
           return '';
         }

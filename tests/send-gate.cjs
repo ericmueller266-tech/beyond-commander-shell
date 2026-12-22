@@ -82,6 +82,27 @@ function fixture(overrides = {}) {
   return f;
 }
 
+test('desktop final model is checked after acknowledgement for each event',async()=>{
+  for(const kind of ['click','submit','enter']){
+    const f=fixture(), {gate,el,event}=f;
+    if(kind==='enter')f.button=null;
+    const checks=[];
+    f.onDispatch=()=>{
+      const b=f.button;
+      if(b){
+        checks.push(gate.acceptButton(event,b,el,el,false),gate.acknowledge('click',b));
+        if(kind==='submit')checks.push(gate.acceptButton({},b,el,el,true,()=>true),gate.acknowledge('submit',b));
+      }else checks.push(gate.acceptEnter(event,el,el,true));
+      f.changed=true;
+      checks.push(gate.finalModel(kind,b));
+    };
+    await gate.release(el,f.button);
+    assert.equal(checks.pop(),false,kind);
+    assert.ok(checks.length && checks.every(Boolean),kind);
+    assert.equal(gate.finalModel(kind,f.button),false);
+  }
+});
+
 test('idle → verifying → dispatching → idle, with one acknowledgement per click and submit', async () => {
   const f = fixture(),
     { gate, el, button, event } = f;
@@ -111,6 +132,23 @@ test('idle → verifying → dispatching → idle, with one acknowledgement per 
   assert.equal(f.reads[0][1], 2200);
   assert.equal(f.cleared, 1);
   assert.deepEqual(f.sends, [[el, button]]);
+});
+
+test('a recording verifies the adjacent draft without consuming it', async()=>{
+  for (const change of ['none','model','surface','han']) {
+    const f=fixture({recheckRequired:()=>false});
+    const {gate,el,button,draft}=f;
+    if(change==='han')draft.text='Hello 漢字';
+    let valid=true;
+    const done=gate.releaseMedia(el,button,()=>valid,draft.text);
+    if(change==='model')f.changed=true;
+    if(change==='surface')valid=false;
+    await done;
+    assert.deepEqual(f.reads.map(([r])=>[r.stage,r.text]),change==='han'?[]:[['voice','Hello']]);
+    assert.equal(f.sends.length,change==='none'?1:0);
+    if(change==='none')assert.equal(f.current,draft);
+    assert.equal(gate.phase,'idle');
+  }
 });
 
 test('empty media verifies once, rejects a stale model or surface, and revokes the click ticket', async () => {

@@ -159,7 +159,7 @@
    e.preventDefault();e.stopImmediatePropagation();
  },true);
  // Virtual rows disappear on scroll. Bind a header fallback to its node and label, never the display name alone.
- let headerIds=new WeakMap(), threadRevision=0, lastThread='';
+ let headerIds=new WeakMap(), threadRevision=0, lastThread='', lastRow, lastTitle, lastLabel, lastName;
  function recordThread(key){
    if(key!==lastThread){threadRevision++;lastThread=key;}
    if(!key)headerIds=new WeakMap();
@@ -188,6 +188,12 @@
        title?.closest('[data-conversation-id]')?.dataset.conversationId,header?.dataset.conversationId].filter(Boolean));
      const label=title?.textContent.trim();
      const name=row?.querySelector(base+'__content__header__name')?.textContent.trim();
+     // The virtual list and header can commit separately. Invalidate old
+     // approvals even if only one side exposes an ID or a readable title.
+     if(lastRow!==row || lastTitle!==title || lastLabel!==label || lastName!==name){
+       threadRevision++;
+       lastRow=row;lastTitle=title;lastLabel=label;lastName=name;
+     }
      if(ids.size>1 || name && label && name!==label)return recordThread('');
      if(ids.size){
        headerIds.delete(title);
@@ -247,7 +253,13 @@
    const area=n?.closest?.('.CompositionArea')||n?.closest?.(composer);
    if(!m)return area;
    const heading=m.querySelector('h1,h2,[role=heading],.module-Modal__title,[class*="Modal__title"]');
-   return /AddCaption|SendMedia|MediaEditor|ForwardMessage|添加消息|添加说明|add (?:a )?(?:message|caption)/i.test([m.className,m.ariaLabel,heading?.textContent].join(' '))?m:area;
+   if(/AddCaption|SendMedia|MediaEditor|ForwardMessage|添加消息|添加说明|add (?:a )?(?:message|caption)/i.test([m.className,m.ariaLabel,heading?.textContent].join(' ')))return m;
+   // Untitled previews can use a plain dialog with no Signal-specific heading.
+   const media=m.querySelector('canvas,video,audio,[class*="Attachment" i],[data-testid*="preview" i],img:not([class*="emoji" i])');
+   const send=[...m.querySelectorAll('button,[role=button],input[type=submit]')].some(b=>
+     b.matches('input[type=submit],button[type=submit]') ||
+     /send|发送|傳送|送信|enviar|forward|转发|轉發/i.test([b.title,b.ariaLabel,b.className,b.dataset.testid,b.textContent].join(' ')));
+   return (media && (send || m.querySelector(editFields)) || send && m.querySelector(editFields)) ? m : area;
  }
  function auxiliary(e,surface=sendSurface(e.target)){
    const n=e.target;
@@ -283,14 +295,15 @@
    const key=e.type.startsWith('key'),paragraph=e.type==='beforeinput',submit=e.type==='submit';
    if(paragraph&&!/^insert(Paragraph|LineBreak)$/.test(e.inputType))return;
    if(key&&e.key!=='Enter'&&e.code!=='Enter'&&e.code!=='NumpadEnter'&&e.key!==' ')return;
-   const surface=sendSurface(e.target)||submit&&e.target.querySelector(composer);
+   const surface=sendSurface(e.target)||submit&&(sendSurface(e.submitter)||e.target.querySelector(composer));
    const picker=e.target.closest?.('.FunPopover,[data-fun-overlay],.FunPanel,[class*="GifPicker" i],.module-sticker-picker');
    const card=picker&&e.target.closest?.('button,[role=button],[role=option],[data-gif-id],[data-sticker-id]');
    if(card && (card.querySelector('img:not([class*=emoji i]),video') || card.matches('[data-gif-id],[data-sticker-id]'))){
      if(ready()&&gate.thread()&&globalThis.__btSendGate?.(e))return;
      block(e);return;
    }
-   if(!surface||auxiliary(e,surface)||picker||e.target.closest?.('.module-emoji-picker,.module-ReactionPickerPicker,.module-message__buttons'))return;
+   if(!surface||auxiliary(e,surface)||
+      e.target.closest?.('.module-emoji-picker,.module-ReactionPickerPicker,.module-message__buttons'))return;
    const button=e.target.closest?.('button,[role="button"],input[type=submit],[data-testid*="send" i],[data-icon*="send" i],[aria-label^="send" i],[aria-label^="发送"],[class*="send-button" i]');
    if(!key&&!paragraph&&!submit&&!button || key&&e.key===' '&&!button)return;
    const label=button&&[button.title,button.ariaLabel,button.className,button.textContent,button.value].join(' ');

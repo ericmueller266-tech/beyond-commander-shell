@@ -8,7 +8,7 @@ function badoo() {
     active,
     enterOnly: false,
     isSend,
-    chatPage: (target) => active() && !!target?.closest?.('form.csms-chat-composer-frame,[role=dialog],dialog,[aria-modal=true]'),
+    chatPage: (target) => active() && !!target?.closest?.('form.csms-chat-composer-frame,footer,.chat-footer,[role=dialog],dialog,[aria-modal=true]'),
     editors: ({ visible, owned }) =>
       [
         ...document.querySelectorAll(

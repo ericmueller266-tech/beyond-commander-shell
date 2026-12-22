@@ -97,6 +97,7 @@ internal static partial class Core
             FinalDraftDecision("Hello","en","send")!="ok" || FinalDraftDecision("Hello原文","en","send")!="block" ||
             FinalDraftDecision("","en","media")!="ok" || FinalDraftDecision("","en","send")!="block" ||
             FinalDraftDecision("中文","en","media")!="block" || FinalDraftDecision("hello","en","media")!="block" ||
+            FinalDraftDecision("Hello","en","voice")!="ok" || FinalDraftDecision("中文","yue","voice")!="block" ||
             FinalDraftDecision("hello","en","")!="block")
             throw new Exception("host draft decision");
         var headers=ChatPolicy(JsonNode.Parse("""[{"name":"permissions-policy","value":"camera=(self), publickey-credentials-get=*, microphone=()"},{"name":"Set-Cookie","value":"a=1"},{"name":"Set-Cookie","value":"b=2"}]""").AsArray());

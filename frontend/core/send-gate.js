@@ -41,7 +41,7 @@ function createSendGate({
         const read = beginRead(el);
         try {
             const decision = await verifyDraft({tag: read.tag, text, language, stage}, 2200);
-            if (final && (stage==='media' || recheckRequired(el))) final.check = read.recheck;
+            if (final && (stage==='media' || stage==='voice' || recheckRequired(el))) final.check = read.recheck;
             return matched && (decision === 'ok' || decision === 'review') &&
                 read.current() && exact(el, text, stage);
         } finally {
@@ -70,7 +70,7 @@ function createSendGate({
                 return cancel('输入框、编辑器草稿、会话或保护状态不一致，未发送');
             }
             if (button && !unobstructed(button)) return notify('发送按钮被遮挡，请先关闭浮层或滚动到按钮后再发送');
-            try { dispatch(draft, button, manual, seq); }
+            try { dispatch(draft, button, manual, seq, final.check); }
             finally { afterSend(el, draft.text); }
         } catch {
             cancel('指挥舱未确认编辑器草稿，已停止发送。请检查连接或刷新页面。');
@@ -78,18 +78,19 @@ function createSendGate({
             finishVerification();
         }
     }
-    async function releaseMedia(el, button, currentSurface) {
+    async function releaseMedia(el, button, currentSurface, voiceText = '') {
         const seq = revision;
         if (!currentSurface() || !startVerification()) return;
         try {
             const final = {};
-            if (!await verify(el, '', language(), 'media', final) || seq !== revision ||
+            if (voiceText && blocked(voiceText) ||
+                !await verify(el, voiceText, language(), voiceText ? 'voice' : 'media', final) || seq !== revision ||
                 !currentSurface() || !unobstructed(button) || !final.check()) {
-                return cancel('无法确认附件说明为空，未发送');
+                return cancel(voiceText ? '无法核对语音旁的草稿，未发送' : '无法确认附件说明为空，未发送');
             }
-            dispatch({el, currentSurface}, button, false, seq);
+            dispatch({el, currentSurface}, button, false, seq, final.check);
         } catch {
-            cancel('附件说明核对失败，未发送');
+            cancel(voiceText ? '语音发送核对失败，未发送' : '附件说明核对失败，未发送');
         } finally {
             finishVerification();
         }
@@ -108,13 +109,13 @@ function createSendGate({
     function routeReady(el, button, disabled = () => false) {
         return button ? button === buttonFor(el, button) && !disabled(button) : enterOnly(el);
     }
-    function dispatch(draft, button, manual, seq) {
+    function dispatch(draft, button, manual, seq, recheck) {
         if (state.phase !== 'verifying' || seq !== revision) return false;
         try {
             triggerSend(draft.el, button, event => {
                 state = {
                     phase: 'dispatching',
-                    ticket: {state: draft, button, manual, seq, [button ? 'click' : 'enter']: event, until: now() + 300}
+                    ticket: {state: draft, button, manual, seq, recheck, [button ? 'click' : 'enter']: event, until: now() + 300}
                 };
             });
             return true;
@@ -159,10 +160,17 @@ function createSendGate({
                 !matches(null) || !enterOnly(target)) return false;
             t.captured = null;
         } else {
-            if (!['click','submit'].includes(kind) || t[kind + 'Checked'] || !matches(target)) return false;
+            if (!['click','submit'].includes(kind) || !(kind==='click' ? t.clicked : t.submitted) ||
+                t[kind + 'Checked'] || !matches(target)) return false;
             t[kind + 'Checked'] = true;
         }
         return true;
+    }
+
+    function finalModel(kind, button) {
+        const t = ticket();
+        return !!t && (kind==='enter' ? t.enter===null : t[kind+'Checked']) &&
+            matches(button) && t.recheck?.('-'+kind) && matches(button);
     }
 
     return {
@@ -174,6 +182,6 @@ function createSendGate({
         justCommitted: el => el === committed && now() < imeUntil,
         startComposition, endComposition, blur, cancel,
         release, releaseMedia, verify,
-        accepted, acceptEnter, acceptButton, acknowledge
+        accepted, acceptEnter, acceptButton, acknowledge, finalModel
     };
 }

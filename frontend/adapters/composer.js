@@ -95,9 +95,16 @@ function createBTComposerAdapter(messages) {
     const dialog=n.closest(dialogScope);
     return dialog?.parentElement?.closest('form,'+composerScope) && !dialog.matches('dialog,[aria-modal=true]') ? null : dialog;
   }
-  // Native actions without a text route must never borrow a draft from behind a modal.
-  // Read the complete local surface again in MAIN, including hidden text and model conflicts.
-  function nativeAction(target) {
+  const sendField=editSelector+',[role=textbox],'+rich;
+  function sendFields(nodes) {
+    return [...new Set(nodes)].filter(n=>!owned(n) && !nonChat(n) && !contactControl(n) &&
+      !n.parentElement?.closest(editSelector));
+  }
+  // Form-associated controls can live outside the DOM subtree, even in a portal.
+  function formFields(form) {
+    return sendFields([...form.querySelectorAll(sendField), ...[...(form.elements || [])].filter(n=>n.matches(sendField))]);
+  }
+  function nativeAction(target, submittedForm) {
     const special=specialButton(target);
     const button=special?.button || sendButton(target);
     if (!button) return null;
@@ -109,29 +116,39 @@ function createBTComposerAdapter(messages) {
     if (!area) return null;
     const preview=[...area.querySelectorAll(media)].some(n=>!n.closest(buttonSelector+',[contenteditable],[data-tr-owned],.module-quote,[data-testid*="reply"]'));
     const recording=!!area.querySelector('[aria-label="Pause recording"],[aria-label="Stop recording"]');
+    // A dialog's default submit still owns its external form, even without a preview.
+    if (dialog && form && formFields(form).some(n=>!dialog.contains(n))) return false;
     if (!special && !preview && !voiceButton(button) && !recording && !/forward|转发|轉發/i.test([area.className,area.ariaLabel,area.querySelector('h1,h2,[role=heading]')?.textContent].join(' '))) return null;
-    const surfaces=dialog ? [dialog] : [area,form,button.closest(composerScope)].filter(Boolean);
-    const selector=editSelector+',[role=textbox],'+rich;
-    const candidates=surfaces.flatMap(root=>[...root.querySelectorAll(selector)]);
+    if (submittedForm && button.form!==submittedForm) return false;
+    const candidates=[...area.querySelectorAll(sendField)];
+    if (form) candidates.push(...formFields(form));
     if (!dialog) {
       candidates.push(...editors().filter(n=>!independentDialog(n)));
-      if (form) candidates.push(...[...form.elements].filter(n=>n.matches(selector)));
+      // During a preview the original composer can be hidden in a sibling form.
+      // Keep it in the strict read, even though editors() only returns visible inputs.
+      const chat=btSite.chatRoot?.(button) || button.closest('#main,[role=main],main') || document;
+      for (const n of chat.querySelectorAll(sendField)) {
+        if (independentDialog(n) || n.closest('nav,aside,[role=search],#side,#pane-side')) continue;
+        if (n.closest('form,'+composerScope) || n.matches(rich+',textarea,[contenteditable]:not([contenteditable=false])') || /message|caption|消息|訊息|说明|說明|配文/i.test(hint(n)))
+          candidates.push(n);
+      }
     }
-    const fields=[...new Set(candidates)].filter(n=>!owned(n) && !nonChat(n) &&
-      !contactControl(n) && !n.parentElement?.closest(editSelector));
+    const fields=sendFields(candidates);
     const texts=fields.map(n=>readSendEditor(n));
     if (texts.some(t=>t==null || /\p{Script=Han}/u.test(t))) return false;
     const kind=special?.kind;
+    if (fields.length>1) return false;
     if (kind==='save' || texts.some(Boolean)) {
-      if (kind==='like' || kind==='card' || voiceButton(button)) return false;
+      if (kind==='like' || kind==='card') return false;
+      // A standalone recording may coexist with a typed draft. Verify it without
+      // treating the recording as a text send or consuming the user's draft.
+      if (voiceButton(button)) return button.type==='submit' && form ? false :
+        {button,editor:fields[0],voice:true,text:texts[0]};
       return fields.length===1 && route(button)?.editor===fields[0] ? null : false;
     }
-    // An empty DOM cannot attest to a framework's private document.
-    if (btSite.recheckDraft || fields.some(n=>n.matches(rich))) {
-      if (!fields.length && preview && readSendEditor(area,'media')==='') return {button,editor:area};
-      return fields.length===1 ? {button,editor:fields[0]} : false;
-    }
-    return !!fields.length || preview || recording || kind==='forward';
+    if (fields.length) return {button,editor:fields[0]};
+    return (preview || recording || kind==='forward') && readSendEditor(area,'media')==='' ?
+      {button,editor:area} : false;
   }
   function sendButton(target) {
     if (!active()) return null;
@@ -208,8 +225,8 @@ function createBTComposerAdapter(messages) {
     const b = sendButton(target);
     if (!b) return null;
     if (['card','like'].includes(specialButton(b)?.kind) || voiceButton(b)) return { kind: 'media', button: b, editors: [] };
-    const dialog = b.closest('[role="dialog"]');
-    const list = editors().filter((el) => el.closest('[role="dialog"]') === dialog);
+    const dialog = independentDialog(b);
+    const list = editors().filter((el) => independentDialog(el) === dialog);
     const boundary = b.closest(scopeSelector);
     // Associate only a local composer, never the previously focused draft.
     for (
@@ -256,9 +273,11 @@ function createBTComposerAdapter(messages) {
   // A caption may have its own media submit. Never infer one for a normal message.
   function captionButton(el, clicked) {
     const dialog=independentDialog(el);
-    const caption=dialog && (/caption|说明|說明|配文/i.test(hint(el)) || el.closest('[data-testid*="caption" i],[class*="Caption" i]'));
-    if (clicked && !dialog && !el.closest('[data-testid*="media-preview"],[class*="Caption" i]')) return null;
-    const buttons=clicked ? [clicked] : caption ? [...dialog.querySelectorAll(buttonSelector)] : [];
+    const root=dialog || el.closest('form,footer,.CompositionArea,[data-testid*="media-preview"]');
+    const caption=/caption|说明|說明|配文/i.test(hint(el)) || el.closest('[data-testid*="caption" i],[class*="Caption" i]');
+    // Only an explicit click or an identified caption can select a media control.
+    if (!caption && !dialog && !root?.querySelector(media)) return null;
+    const buttons=clicked ? [clicked] : caption && root ? [...root.querySelectorAll(buttonSelector)] : [];
     const matches=buttons.filter(b=>['media','forward'].includes(specialButton(b)?.kind) &&
       route(b)?.editor===el && nativeAction(b)===null);
     return matches.length===1 ? matches[0] : null;
@@ -292,6 +311,7 @@ function createBTComposerAdapter(messages) {
     editorAt,
     sendButton,
     nativeAction,
+    formFields,
     choosingMention,
     route,
     buttonFor,

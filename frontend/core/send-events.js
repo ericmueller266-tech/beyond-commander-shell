@@ -104,7 +104,7 @@ function installSendGate() {
       return {
         tag,
         current,
-        recheck: () => !el.dispatchEvent(new Event('bt-recheck-' + tag, { cancelable: true })),
+        recheck: (suffix = '') => !el.dispatchEvent(new Event('bt-recheck-' + tag + suffix, { cancelable: true })),
         clear() {
           if (current()) el.removeAttribute('data-bt-read');
         },
@@ -200,6 +200,23 @@ function installSendGate() {
     if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
     void release(el, b || buttonFor(el));
   }
+  // Only the synthetic click on the active option may pass the unknown-button guard.
+  let selection;
+  const selecting = () => selection && choosingMention(selection.key) === selection.option &&
+    !composerAdapter.sendButton(selection.option) && !unknownSend(selection.option);
+  document.addEventListener('bt-final-mention', e => {
+    if (selection?.option === e.target && selection.click.currentTarget === window &&
+        selection.click.eventPhase === Event.CAPTURING_PHASE && selecting()) e.preventDefault();
+  }, true);
+  function finishButton(e, button) {
+    // Desktop has no MAIN listener. A final-event handler can still change Quill.
+    if (btSite.desktop && (button.dispatchEvent(new Event('bt-final-'+e.type, {bubbles:true,cancelable:true})) ||
+        !machine.finalModel(e.type,button))) {
+      stop(e);
+      cancel('编辑器草稿不一致，未发送');
+    }
+    return true;
+  }
   function capture(e) {
     const target = e.composedPath?.()[0] || e.target;
     if (own(target) || contactControl(target) || !composerAdapter.active()) return false;
@@ -210,40 +227,44 @@ function installSendGate() {
     if (key && !enter && e.key !== ' ') return false;
     const field = (key || paragraph) && composerAdapter.editorAt(target);
     if (field && key && !enter) return false;
+    if (selection?.click === e && selecting()) return true;
     const option = field && choosingMention(e);
     if (option) {
       // A page may ignore the selection key and treat it as a send instead.
       stop(e);
-      if (!machine.ime && !composing && !machine.verifying && !writing && !outgoing) option.click();
+      if (!machine.ime && !composing && !machine.verifying && !writing && !outgoing && !selection) {
+        const click = new MouseEvent('click', {bubbles:true,cancelable:true,composed:true});
+        selection = {click,option,key:e};
+        try {
+          if (selecting()) {
+            option.dispatchEvent(click);
+            // A keyboard-only picker cannot safely receive the composer's Enter.
+            if (selecting()) notify('若未选中联系人，请在候选列表中点选');
+          }
+        } finally { selection = null; }
+      }
       return true;
     }
     const submit = e.type === 'submit';
-    const native = !field && composerAdapter.nativeAction(submit ? e.submitter : target);
+    const native = !field && composerAdapter.nativeAction(submit ? e.submitter : target, submit ? target : null);
     if (native && typeof native === 'object') {
       const {editor:el, button} = native;
-      if (machine.acceptButton(e, button, el, el, submit, () => target === button.form)) {
-        // Desktop has no separate MAIN guard. Its CDP model check and this
-        // final acknowledgement must belong to the same synchronous dispatch.
-        if (btSite.desktop && button.dispatchEvent(new Event('bt-final-'+e.type, {bubbles:true,cancelable:true}))) stop(e);
-        return true;
-      }
+      if (machine.acceptButton(e, button, el, el, submit, () => target === button.form))
+        return finishButton(e, button);
       stop(e);
       if (!e.isTrusted || e.type !== 'click' || e.detail !== 1 || machine.justCommitted(el)) return true;
       const mark = stamp(el), rev = configRev, safe = watchComposer(el), url = location.href;
+      const form = button.form, draft = native.voice && (typed.get(el) || translated);
       void machine.releaseMedia(el, button, () => {
         const surface = composerAdapter.nativeAction(button);
-        return surface?.editor === el && surface.button === button && !button.disabled &&
+        return surface?.editor === el && surface.button === button && button.form === form && !button.disabled &&
+          surface.text === native.text && (!native.voice || draft?.el === el && valid(draft)) &&
           !writing && !outgoing && !machine.ime && !composing && !document.hidden &&
           strictGuardReady() && !offline() && configRev===rev && location.href===url && mark===stamp(el) && safe();
-      });
+      }, native.text);
       return true;
     }
-    if (!field && native !== null) {
-      if (native && !writing && !outgoing && !machine.verifying && !machine.ime && !composing &&
-          strictGuardReady() && !offline() && e.isTrusted && (submit || e.type === 'click' && e.detail===1)) {
-        accepted.add(e);
-        return true;
-      }
+    if (!field && native === false) {
       stop(e);
       return true;
     }
@@ -251,12 +272,17 @@ function installSendGate() {
     const fields = field
       ? [field]
       : submit
-        ? editors().filter((el) => target.contains(el))
+        ? composerAdapter.formFields(target)
         : route?.editors || [];
     if (!fields.length) return false;
     const el = fields[0],
       button = route?.button;
-    if (machine.acceptEnter(e, target, field, btSite.desktop)) return 'approved-enter';
+    if (machine.acceptEnter(e, target, field, btSite.desktop)) {
+      if (!btSite.desktop || machine.finalModel('enter',null)) return 'approved-enter';
+      stop(e);
+      cancel('编辑器草稿不一致，未发送');
+      return true;
+    }
     if (
       machine.acceptButton(
         e,
@@ -267,7 +293,7 @@ function installSendGate() {
         () => e.target === button.form && fields.length === 1,
       )
     )
-      return true;
+      return finishButton(e, button);
     if (field && editingGesture(e)) return true;
     if (machine.ime === el) {
       stop(e);

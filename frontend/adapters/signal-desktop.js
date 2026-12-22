@@ -3,6 +3,7 @@ function signalDesktop() {
     enterOnly: true,
     desktop: true,
     recheckDraft: true,
+    chatRoot: button => button.closest('.ConversationPanel,.module-conversation-panel'),
     isEditConfirm: button => !!button.closest('.CompositionArea__button-edit'),
     threadRevision: () => globalThis.__sdGate.threadRevision,
     editors: ({ visible }) =>
