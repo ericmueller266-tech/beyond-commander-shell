@@ -25,7 +25,12 @@ test('each registered site provides the full isolated composer and message contr
     for (const url of urls) {
       const { site, adapter } = resolve(entry.desktop ? desktop : web, url, entry.desktop ? {} : undefined);
       assert.equal(site.id, entry.id, url);
-      assert.equal(site.enterOnly, ['signal-desktop','snapchat'].includes(entry.id), url);
+      // Pin existing send modes while requiring every new adapter to choose its own.
+      assert.equal(typeof site.enterOnly, 'boolean', entry.id + ' must declare enterOnly');
+      if (['signal-desktop', 'snapchat'].includes(entry.id)) assert.equal(site.enterOnly, true, url);
+      if (['whatsapp', 'messenger', 'facebook', 'instagram', 'google-voice', 'textnow', 'pof', 'badoo'].includes(entry.id))
+        assert.equal(site.enterOnly, false, url);
+      if (site.enterOnly) assert.equal(typeof site.isEnterOnly, 'function', entry.id + '.isEnterOnly');
       for (const name of ['matchHost','findComposer','findSendButton','triggerSend','readMessages','getContactKey','isEnterOnly'])
         assert.equal(typeof adapter[name], 'function', entry.id + '.' + name);
       assert.ok(adapter.matchHost());

@@ -474,7 +474,8 @@ jobs:
           Copy-Item publish/BeyondGuard.dll stage/BeyondGuard.dll
           ./tests/native-guard/Check-Release.ps1 -PublishDir publish -Stage stage
           Copy-Item installer/ShortcutAppearance.ps1 stage/Signal-web/ShortcutAppearance.ps1 -Force
-          # 旧版 Electron 留下、C# 版从不加载的文件（只在代码注释里提到）：不装给客户。
+          # 新包不带旧 Electron 入口。Maintenance 仍可从旧安装的 main.js 读取版本，新安装使用程序集元数据。
+          # 未迁移的环境仍加载 patch 扩展，Signal 网页桥也要从 contentscript 读取共享翻译核心。
           # 其中 lock-browser-drag.ps1 / launch-hidden.ps1 是现场编译 C#、全局钩子、隐藏启动的 PowerShell，最容易被杀毒软件误报。
           $legacy = 'main.js','app-lock.js','background-saver.js','bit-browser.js','bounded-map.js','caption-pixel-reader.js','chrome-profiles.js','health.js',
                     'idle-config-save.js','launch-hidden.ps1','lock-browser-drag.ps1','maintenance.js','menu-preload.js','patch-health.js','pinned-tabs.js',
