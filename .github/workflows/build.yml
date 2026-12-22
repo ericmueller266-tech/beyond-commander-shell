@@ -3,7 +3,7 @@ name: build
 # main 提交消息包含 [checks-only] 时只做全量自检，通过后再用普通提交触发正式发布。
 on:
   push:
-    branches: [ main, fix/av-friendly ]
+    branches: [ main, fix/av-friendly, codex/own-frontend-refactor ]
     # 只改说明文档（README 等 .md）不重新打包，省构建时长
     paths-ignore: [ '**.md' ]
   # 合进正式分支之前先完整编一遍、跑全部测试（不发布）：修复分支上的问题在合并前就能发现
@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # 装进安装包的现成文件（界面、翻译补丁、Signal 网页桥）放在 payload 分支，不和源代码混在一起
+  # Signal 网页桥等外部资源锁定到已验证的版本。网页补丁和工作台使用本仓库源码。
   PAYLOAD_REF: 13767995f1a9b1014e68a8ae7278143052b73b11
 
 jobs:
@@ -39,19 +39,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.PAYLOAD_REF }}
-          path: payload
-          persist-credentials: false
-          sparse-checkout: resources/app
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Build the same isolated translator for both releases
         run: |
-          node tools/prepare-wa-contacts.cjs payload/resources/app
-          node tools/prepare-workspace-ui.cjs app payload/resources/app
           node tools/build-patch-bundle.cjs payload/resources/app/patch
       - name: Build native desktop preview host
         if: matrix.from == '8.20.0' && contains(github.event.head_commit.message, '[preview]')
@@ -149,6 +141,12 @@ jobs:
         with:
           ref: ${{ env.PAYLOAD_REF }}
           path: payload
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/resources/app/patch/
+            !/resources/app/ui/
+            !/resources/app/send-guard/
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -156,14 +154,10 @@ jobs:
         run: |
           npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3
           npx playwright install --with-deps chromium
-      - name: Prepare WhatsApp contact form guards
-        run: node tools/prepare-wa-contacts.cjs payload/resources/app
-      - name: Prepare sidebar and translation toolbox
-        run: node tools/prepare-workspace-ui.cjs app payload/resources/app
-      - name: Check shared translation handling, context and bounded retries
-        run: node --test tests/listen-install.cjs tests/retry-deepl.cjs tests/reply-clock.test.cjs tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs tests/web-bubble-history.cjs tests/composer-scope.cjs tests/stability.cjs
-      - name: Build patch inject bundle
+      - name: Build frontend and compatibility extension
         run: node tools/build-patch-bundle.cjs payload/resources/app/patch
+      - name: Check shared translation handling, context and bounded retries
+        run: node --test tests/send-gate.cjs tests/translation-pipeline.cjs tests/adapters.cjs tests/listen-install.cjs tests/retry-deepl.cjs tests/reply-clock.test.cjs tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs tests/web-bubble-history.cjs tests/composer-scope.cjs tests/stability.cjs
       - name: Signal entry opens from the workbench
         run: node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web
       - name: Open new and stopped bridge accounts from management
@@ -308,6 +302,12 @@ jobs:
         with:
           ref: ${{ env.PAYLOAD_REF }}
           path: payload
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/resources/app/patch/
+            !/resources/app/ui/
+            !/resources/app/send-guard/
 
       - name: Record source and payload provenance
         shell: pwsh
@@ -321,11 +321,7 @@ jobs:
           Get-Content build-provenance.txt
 
       # R80：补丁由指挥舱直接注入网页：把补丁脚本组装成注入包（装进安装包，指挥舱运行时读取）
-      - name: Prepare WhatsApp contact form guards
-        run: node tools/prepare-wa-contacts.cjs payload/resources/app
-      - name: Prepare sidebar and translation toolbox
-        run: node tools/prepare-workspace-ui.cjs app payload/resources/app
-      - name: Build patch inject bundle
+      - name: Build frontend and compatibility extension
         run: node tools/build-patch-bundle.cjs payload/resources/app/patch
 
       - name: Test browser bubble history
@@ -467,7 +463,7 @@ jobs:
           name: media-samples
           path: media-samples
 
-      # 要装的文件：payload 分支（界面、翻译补丁、Signal 网页桥）+ 主程序
+      # 要装的文件：工作台、扩展和注入脚本、Signal 网页桥、主程序
       - name: Stage files
         shell: pwsh
         run: |
@@ -478,10 +474,10 @@ jobs:
           Copy-Item publish/BeyondGuard.dll stage/BeyondGuard.dll
           ./tests/native-guard/Check-Release.ps1 -PublishDir publish -Stage stage
           Copy-Item installer/ShortcutAppearance.ps1 stage/Signal-web/ShortcutAppearance.ps1 -Force
-          # 旧版 Electron 留下、C# 版从不加载的文件（只在代码注释里提到）：不装给客户。
+          # 新包不带旧 Electron 入口。Maintenance 仍可从旧安装的 main.js 读取版本，新安装使用程序集元数据。
+          # 未迁移的环境仍加载 patch 扩展，Signal 网页桥也要从 contentscript 读取共享翻译核心。
           # 其中 lock-browser-drag.ps1 / launch-hidden.ps1 是现场编译 C#、全局钩子、隐藏启动的 PowerShell，最容易被杀毒软件误报。
-          # main.js 保留：旧的增量更新包靠它核对版本号
-          $legacy = 'app-lock.js','background-saver.js','bit-browser.js','bounded-map.js','caption-pixel-reader.js','chrome-profiles.js','health.js',
+          $legacy = 'main.js','app-lock.js','background-saver.js','bit-browser.js','bounded-map.js','caption-pixel-reader.js','chrome-profiles.js','health.js',
                     'idle-config-save.js','launch-hidden.ps1','lock-browser-drag.ps1','maintenance.js','menu-preload.js','patch-health.js','pinned-tabs.js',
                     'preload.js','signal-health.js','task-limiter.js','theme-coordinator.js','theme-curtain.js','window-group.js','workspace-tray.js','package.json','node_modules'
           foreach ($name in $legacy) { $p = Join-Path stage/resources/app $name; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force } }

@@ -1,0 +1,38 @@
+function badoo() {
+  const active = () => /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?messages\/[^/]+/i.test(location.pathname);
+  const isSend = (button) =>
+    button.matches(
+      'form.csms-chat-composer-frame > .csms-chat-composer-frame__action:last-child button.csms-chat-composer-action--active',
+    );
+  return {
+    active,
+    enterOnly: false,
+    isSend,
+    chatPage: (target) => active() && !!target?.closest?.('form.csms-chat-composer-frame'),
+    editors: ({ visible, owned }) =>
+      [
+        ...document.querySelectorAll(
+          'form.csms-chat-composer-frame textarea.csms-chat-controls-base-input-message__field',
+        ),
+      ].filter((el) => visible(el) && !owned(el) && !el.disabled && !el.readOnly),
+    exemptButton: (b) =>
+      b?.matches(
+        'form.csms-chat-composer-frame > .csms-chat-composer-frame__action:first-child > button.csms-chat-composer-action--base[type=button]',
+      ),
+// #messages
+    messages() {
+      const selector =
+        '.csms-chat-messages .csms-chat-message-item .csms-chat-bubble-simple__content > .csms-chat-message-content-text > .csms-chat-message-content-text__message';
+      return {
+        sender: (el) => (el.closest('.csms-chat-message-item--out') ? '我' : '对方'),
+        isMessageText: (el) =>
+          el.matches(selector) && !own(el) && !!original(el) && !!el.getClientRects().length,
+        readMessages: () =>
+          new Set(
+            [...document.querySelectorAll(selector)].filter((el) => nearScreen(el) && isMessageText(el)),
+          ),
+      };
+    },
+// #endmessages
+  };
+}

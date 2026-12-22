@@ -1,0 +1,34 @@
+[
+  {
+    "id": "wbx-crm",
+    "js": [
+      "contentscript/bt-contact-key.js",
+      "contentscript/wbx-crm.js"
+    ],
+    "matches": [
+      "@crm"
+    ],
+    "world": "ISOLATED"
+  },
+  {
+    "id": "wbx-translate",
+    "js": [
+      "contentscript/bt-translate-core.js",
+      "contentscript/wbx-translate.js"
+    ],
+    "matches": [
+      "@legacy-translate"
+    ],
+    "world": "ISOLATED"
+  },
+  {
+    "id": "wbx-guard-main",
+    "js": [
+      "contentscript/wbx-main-send-guard.js"
+    ],
+    "matches": [
+      "@legacy"
+    ],
+    "world": "MAIN"
+  }
+]

@@ -1,0 +1,9 @@
+// Standalone at document_start so a failed translator or guard cannot enable the page.
+(() => {
+    'use strict';
+    if(globalThis.__btEarlySendLock)return;
+    globalThis.__btEarlySendLock=true;
+// #include adapters/registry.js
+// #include core/ime.js
+// #include core/send-startup.js
+})();

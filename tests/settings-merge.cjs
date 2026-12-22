@@ -1,5 +1,5 @@
 // 几个聊天页共用翻译设置：别的页面改过同一项时，本页保存要自动合并，不能再报「其他页面已修改相同设置」。
-// 用法：node tests/settings-merge.cjs [bt-store.js]（默认读 payload 里的，需先跑过 prepare-workspace-ui）
+// 用法：node tests/settings-merge.cjs [bt-store.js]（默认读 build-patch-bundle.cjs 生成的兼容扩展）
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');

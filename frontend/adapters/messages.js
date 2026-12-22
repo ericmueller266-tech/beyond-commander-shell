@@ -1,0 +1,159 @@
+// Adapter hooks can narrow the shared scan or supply a complete reader.
+// Returning undefined from a reader leaves the generic text fallback intact.
+function defaultContactKey(el) {
+  const root = el?.closest('#main,[role="main"]') || document;
+  const header = root.querySelector('header');
+  const title =
+    header?.querySelector('[title],h1,h2,[role=heading]')?.getAttribute('title') ||
+    header?.querySelector('h1,h2,[role=heading]')?.textContent ||
+    '';
+  // 单页聊天可能复用同一个 URL。只认输入框所在会话的稳定标识，不读取消息正文。
+  const thread = el?.closest('[data-conversation-id],[data-thread-id],[data-chat-id]');
+  const id =
+    thread?.getAttribute('data-conversation-id') ||
+    thread?.getAttribute('data-thread-id') ||
+    thread?.getAttribute('data-chat-id');
+  if (id) return JSON.stringify([location.origin, 'thread', id]);
+  return JSON.stringify([location.href, clean(title)]);
+}
+function messageAdapter(site) {
+  const rules = site.messages();
+  return {
+    ...rules,
+    getContactKey: (el) => (el && rules.getContactKey ? rules.getContactKey(el) : defaultContactKey(el)),
+    readMessages: rules.readMessages || scanMessages,
+    pane: rules.pane || ((el) => el?.closest('main,[role="main"],.conversation,#conversation-scene')),
+    rows: rules.rows || '[data-message-id],gv-text-message-item,li.conversation-message',
+    composerSelector:
+      rules.composerSelector ||
+      'gv-message-entry textarea, [data-testid="conversation-compose-box-input"], [data-testid="message-input"], [data-lexical-editor="true"][role="textbox"], textarea[placeholder]',
+  };
+}
+const messageRules = messageAdapter(btSite);
+const EXTRA = !!btSite.extra || !!btSite.desktop;
+const EXTRA_ROW =
+  'gv-message-item,gv-text-message-item,[role="row"],[role="listitem"],li,[class*="message" i],[class*="bubble" i]';
+const EXTRA_TEXT =
+  'gv-message-list gv-message-item .message-row .subject-content-container.bubble,gv-text-message-item .text,gv-message-item .message-text,gv-text-message-item [class*="caption" i],gv-message-item [class*="caption" i],gv-message-item figcaption,gv-text-message-item figcaption,gv-text-message-item .content,gv-message-item .content,[class*="message-text" i],[class*="messageText" i],[class*="bubble" i] p,[class*="bubble" i] span[dir="auto"],li span[dir="auto"],[role="listitem"] span[dir="auto"],[role="row"] span[dir="auto"],li.conversation-message .text';
+function isMessageText(el, keep = false) {
+  if (messageRules.isMessageText) return messageRules.isMessageText(el, keep);
+  if (!el || own(el) || !el.isConnected) return false;
+  if (el.closest('[data-tr-owned], #ct-ui, #ct-reverse, #ct-settings')) return false;
+  const classified = messageRules.classify?.(el);
+  if (classified !== undefined) return classified;
+  const buttonBubble = messageRules.allowButton?.(el);
+  const blocker = el.closest(
+    '[contenteditable]:not([contenteditable="false"]), textarea, input, header, footer, ' +
+      (buttonBubble ? '' : 'button, [role="button"], ') +
+      '#conversationList, .sidebar, [data-testid="chat-list"]',
+  );
+  if (blocker && !messageRules.allowBlocker?.(blocker)) return false;
+  const inGeneric = !!genericListEl?.isConnected && genericListEl.contains(el);
+  if (messageRules.accepts && !messageRules.accepts(el, keep, inGeneric)) return false;
+  const whole = messageRules.whole?.(el);
+  if (EXTRA) {
+    // Only the message column above the open composer; never the conversation list.
+    if (!(el.closest(EXTRA_ROW) || inGeneric)) return false;
+    if (messageRules.acceptsRow && !messageRules.acceptsRow(el)) return false;
+    if (!keep && !messageRules.skipBounds?.(el)) {
+      const ed = extraComposerBox(),
+        r = el.getBoundingClientRect();
+      if (!ed || r.bottom > ed.top + 4 || r.right < ed.left - 8) return false;
+      if (r.left > ed.right + 80) {
+// #target web desktop
+        if (!messageRules.outsideComposer?.(el)) return false;
+// #endtarget
+// #target compat
+        return false;
+// #endtarget
+      }
+    }
+    if (
+      !messageRules.merged &&
+      !whole &&
+      $$(EXTRA_TEXT, el).some((child) => child !== el && !own(child) && original(child))
+    )
+      return false;
+  }
+
+  const txt = original(el);
+  if (!txt || txt.length < 2) return false;
+  if (UI_LABEL.test(txt)) return false;
+  // 时间戳：有“时:分”，去掉月份 / 星期 / today / at / AM / PM 之后没有别的单词（如 “Nov 10, 10:12 PM”“Today, 9:41”）
+  if (
+    txt.length <= 32 &&
+    /\d{1,2}:\d{2}/.test(txt) &&
+    !/[A-Za-z\u3400-\u9fff]{4,}/.test(
+      txt.replace(
+        /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december|mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|yesterday|at|am|pm)\b/gi,
+        '',
+      ),
+    )
+  )
+    return false;
+  if (
+    /^(?:[A-Z][a-z]{2,8},?\s+)?(?:[A-Z][a-z]{2,8}\s+\d{1,2}(?:,\s*\d{4})?|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:,?\s*(?:at\s+)?\d{1,2}:\d{2}\s*(?:AM|PM)?)?$/i.test(
+      txt,
+    )
+  )
+    return false; // 日期分隔：Mon, Nov 9 at 3:14 PM
+  if (
+    /^(Use WhatsApp on your phone|Messages and calls are|end-to-end encrypted|\d{1,2}:\d{2}\s*(AM|PM)?)$/i.test(
+      txt,
+    )
+  )
+    return false;
+  if (/^\d{1,2}:\d{2}/.test(txt) && txt.length < 15) return false;
+
+  if (
+    !messageRules.skipNested?.(el) &&
+    !whole &&
+    $$('.msg-text, span.selectable-text, div[dir="auto"]', el).some((child) => !own(child) && original(child))
+  )
+    return false;
+
+  return /[\p{L}\p{N}]/u.test(txt);
+}
+function scanMessages() {
+  const result = new Set();
+  messageRules.seed?.(result);
+  const roots = [
+    ...new Set(
+      [
+        document.querySelector('#main'),
+        document.querySelector('.conversation'),
+        document.getElementById('conversation-scene'),
+        ...$$('[role="main"], main'),
+      ].filter(Boolean),
+    ),
+  ];
+  if (messageRules.roots) roots.push(...messageRules.roots());
+  if (messageRules.list) {
+    const list = document.querySelector(messageRules.list);
+    if (list) roots.push(list);
+  }
+  const selector =
+    '.msg-text, span.selectable-text, div[dir="auto"], .message-text, .msg-body' +
+    (messageRules.extraSelector || '') +
+    (EXTRA ? ',' + EXTRA_TEXT : '');
+
+  for (const root of roots.length ? roots : [document]) {
+    for (const el of $$(selector, root)) {
+      if (nearScreen(el) && isMessageText(el)) result.add(el);
+    }
+  }
+  messageRules.collect?.(result);
+  if (!result.size && (messageRules.fallback || EXTRA)) {
+    const list = genericList();
+    if (list) for (const el of genericTexts(list)) if (nearScreen(el) && isMessageText(el)) result.add(el);
+  }
+  messageRules.finish?.(result);
+  // 同一条消息里嵌套的文字容器只留最外层（避免一条消息出两份译文）
+  for (const el of [...result])
+    for (const o of result)
+      if (o !== el && o.contains(el)) {
+        result.delete(el);
+        break;
+      }
+  return result;
+}

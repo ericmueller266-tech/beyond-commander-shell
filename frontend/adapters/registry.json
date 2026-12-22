@@ -1,0 +1,12 @@
+[
+  {"id":"whatsapp","label":"WhatsApp","matches":["https://web.whatsapp.com/*"],"crm":true},
+  {"id":"messenger","label":"Messenger","matches":["https://www.messenger.com/*"],"crm":true},
+  {"id":"facebook","label":"Messenger","matches":["https://www.facebook.com/*"],"translationMatches":["https://www.facebook.com/messages/*"],"crm":true},
+  {"id":"instagram","healthPath":"/direct/","label":"Instagram","matches":["https://www.instagram.com/*","https://instagram.com/*"],"crm":true},
+  {"id":"google-voice","label":"Google Voice","matches":["https://voice.google.com/*"],"crm":true},
+  {"id":"textnow","healthPath":"/messaging","label":"TextNow","matches":["https://www.textnow.com/*"],"crm":true},
+  {"id":"snapchat","label":"Snapchat","matches":["https://web.snapchat.com/*","https://www.snapchat.com/web*"],"crm":true},
+  {"id":"pof","matches":["https://www.pof.com/*","https://pof.com/*"]},
+  {"id":"badoo","healthPath":"/(?:[a-z]{2}(?:-[a-z]{2})?/)?messages/[^/?#]+","matches":["https://badoo.com/*","https://*.badoo.com/*"],"legacy":false,"callerPath":"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?messages/[^/]+"},
+  {"id":"signal-desktop","matches":[],"desktop":true}
+]

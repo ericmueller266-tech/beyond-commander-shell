@@ -1,4 +1,4 @@
-// 草稿和气泡对接（tools/translation-dialogue.cjs）：
+// 草稿和气泡对接：
 // 1. 翻译上下文默认 4 条；旧设置里存着的 0 条升级时改成 4 条，只改一次（之后用户改回 0 就是 0）
 // 2. 「修正并记住」：上下文变了也认（同一聊天、同一句原文）；完全一样的那条优先
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
@@ -59,7 +59,7 @@ test('live global channel rename and removal preserve local channels and draft s
 
 test('one contact cannot change another contact or the default language',()=>{
  const state={TextEncoder,location:{href:'https://chat.example/inbox',origin:'https://chat.example'},WA:false,clean:x=>x};
- const stamp=source.slice(source.indexOf('function stamp(el) {'),source.indexOf('function sync(target) {'));
+ const stamp=source.slice(source.indexOf('function defaultContactKey(el)'),source.indexOf('function messageAdapter(site)'))+'\nvar stamp=defaultContactKey;';
  vm.runInNewContext(langs.replace('const BT_WB_LANGUAGES','var BT_WB_LANGUAGES')+'\n'+block+'\n'+stamp,state);
  function chat(id){return state.stamp({closest:s=>s.includes('data-thread-id')?{getAttribute:a=>a==='data-thread-id'?id:null}:{querySelector:()=>null}})}
  const a=chat('a'), b=chat('b');assert.notEqual(a,b);

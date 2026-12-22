@@ -53,28 +53,6 @@ function replace(source, changes) {
   return source;
 }
 
-function web(source) {
-  return replace(source,[
-    ['function snapshot(el = editor) { return { el, epoch,',modalBlocks+'\n    '+watchComposer+
-      '\n    function snapshot(el = editor) { return { el, safe:el && watchComposer(el), epoch,'],
-    ['return !!s && s.el === editor && visible(s.el)', 'return !!s && s.el === editor && visible(s.el) && s.safe()'],
-    ['const owner = {epoch, config:configRev, mark:stamp(el)};', 'const safeWrite = watchComposer(el);\n        $&'],
-    ['if (editor !== el || !el.isConnected || !visible(el) || epoch !== owner.epoch',
-     "if (!safeWrite()) throw Object.assign(Error('引用或弹窗已变化，已停止写入'),{contextChanged:true});\n            $&"],
-    // Remember the failed request while its own consent dialog is visible.
-    // Retry only after that dialog closes and the original snapshot still matches.
-    ['if (e?.consent) consentDraft = el;', ''],
-    ['if (currentChat()) {', 'if (e?.consent) consentDraft = s;\n            if (currentChat()) {'],
-    ['consentDraft = el;', 'consentDraft = s;'],
-    ['const el = consentDraft; consentDraft = null;', 'const draft = consentDraft; consentDraft = null;'],
-    ['if (el && el === editor && visible(el) && value(el)) translateDraft(el, false);',
-     'if (draft && valid(draft)) translateDraft(draft.el, false);'],
-    ['const currentChat = () => editor === el && visible(el)', '$& && s.safe()'],
-    ['const owner = { input, mark: stamp(input), epoch,', 'const owner = { input, safe:watchComposer(input), mark: stamp(input), epoch,'],
-    ['input === owner.input && epoch === owner.epoch', 'input === owner.input && owner.safe() && epoch === owner.epoch']
-  ]);
-}
-
 function signal(source) {
   return modalBlocks+'\n'+signalScope+'\n'+replace(source,[
     ['async function translateDraft(){','let draftRequest=0;\n async function translateDraft(){'],
@@ -89,4 +67,4 @@ function signal(source) {
     ['if(document.hidden||!current())return toast(', 'if(document.hidden||!current()||!canWrite())return toast(']
   ]);
 }
-module.exports={web,signal,watchComposer,signalScope,modalBlocks};
+module.exports={signal,watchComposer,signalScope,modalBlocks};

@@ -26,29 +26,6 @@ function replace(s,from,to){
     return s.replace(from,()=>to);
 }
 exports.waitingTranslations=waitingTranslations;
-exports.web=s=>{
-    const swap=(a,b)=>{s=replace(s,a,b);};
-    swap('const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: [] };',waitingTranslations+'\nconst sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: waitingTranslations() };');
-    swap("priority: laneName === 'draft' ? 0 : customPrompt === 'reply' ? 1 : 2,","priority: laneName==='bubble' && !force && !opts.interactive ? 2 : 1,");
-    swap('sched.queue.push(task);\n            sched.queue.sort((a, b) => a.priority - b.priority);','sched.queue.add(task);');
-    swap('get started() { return task.started; },',`get started() { return task.started; },
-            promote() { if(sched.queue.promote(task)) drain(); },`);
-    swap('else { const i = sched.queue.indexOf(task); if (i >= 0) sched.queue.splice(i, 1); }','else sched.queue.remove(task);');
-    const a=s.indexOf('for (let i = 0; i < sched.queue.length;)'),b=s.indexOf('task.started = true;',a);
-    if(a<0||b<a)throw Error('Missing translation drain');
-    s=s.slice(0,a)+`while(sched.active<sched.limit){
-            const task=sched.queue.next(sched.background<sched.backgroundLimit);
-            if(!task)return;
-            if(task.done)continue;
-            const bg=task.priority>=2;
-            `+s.slice(b);
-    swap("if (t.laneName === 'draft') hyQ.wait.unshift(item); else hyQ.wait.push(item);","hyQ.wait.push(item); hyQ.wait.sort((a,b)=>a.t.priority-b.t.priority);");
-    swap('get started(){return activeJob?.started;}', 'promote(){activeJob?.promote?.();},get started(){return activeJob?.started;}');
-    swap('record.job = { cancel()',`row.addEventListener('pointerenter',()=>mine.job.promote(),{once:true});
-        record.job = { cancel()`);
-    swap("force,contextMessages,null,{author:incoming?", "force,contextMessages,null,{interactive:row.matches(':hover'),author:incoming?");
-    return s;
-};
 exports.signal=s=>{
     s=replace(s,'export class TranslationScheduler',waitingTranslations+'\nexport class TranslationScheduler');
     const start=s.indexOf('this.queue=[];'),end=s.indexOf('export function validateCacheBackup');

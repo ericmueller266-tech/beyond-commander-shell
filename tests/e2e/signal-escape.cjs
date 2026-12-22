@@ -8,7 +8,7 @@ module.exports=async function checkEscape(browser){
      <div class="ConversationPanel"><div class="CompositionArea">
        <div class="ql-editor" contenteditable="true"><br></div>
      </div></div>`);
-   await page.addScriptTag({path:'tools/assets/signal-desktop-guard.js'});
+   await page.addScriptTag({path:'frontend/inject/signal-desktop-guard.js'});
    await page.evaluate(()=>{
      window.keys=[];
      window.__sdPending=()=>true;

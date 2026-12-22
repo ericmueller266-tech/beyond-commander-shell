@@ -1,0 +1,17 @@
+/* Same surfaces, type scale and density as the commander. */
+body { background:var(--bg);color:var(--ink); }
+main { max-width:1180px;padding:24px 28px 40px;gap:22px; }
+.band { min-height:88px;padding:18px 20px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);box-shadow:none; }
+.band-art { display:none; }.brand { gap:12px; }.brand img { width:34px;height:34px;border-radius:9px;box-shadow:none; }
+.brand h1 { font-size:20px;letter-spacing:-.02em;font-weight:650; }.brand p { color:var(--ink-3);font-size:11.5px;margin-top:6px; }
+.brand .ok { background:var(--card-2);border:1px solid var(--line);border-radius:5px;color:var(--ok);padding:1px 7px;font-size:10.5px; }
+.brand .ok::before { width:6px;height:6px;background:var(--ok);box-shadow:none; }
+.clock b { font-size:24px;color:var(--ink-2);font-family:var(--font);font-variant-numeric:tabular-nums; }.clock span { color:var(--ink-3);font-size:11px; }
+.search { height:42px;padding-inline:14px;border-radius:10px;box-shadow:none;background:var(--card); }.search input { font-size:13px; }
+.head { gap:9px; }.head h2 { font-size:14px; }.head span { font-size:11px; }
+.grid { gap:10px;grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); }.tile { min-height:76px;grid-template-columns:36px minmax(0,1fr);gap:12px;padding:12px 14px;border-radius:10px;box-shadow:none; }
+.tile:hover { transform:none;border-color:var(--brand);background:var(--card-2);box-shadow:none; }.tile b { font-size:13px; }.tile small { font-size:11px; }
+.mark { width:36px;height:36px;border-radius:9px;font-size:16px;box-shadow:none; }.mark .k { width:15px;height:15px;right:-2px;bottom:-2px;border-radius:5px; }.mark .k svg { width:10px;height:10px; }
+.mark.app { background:var(--card);border:1px solid var(--line); }.mark.app>img { width:27px;height:27px; }.tags { gap:4px;margin-top:4px; }.tags i { color:var(--ink-2);background:var(--card-2);border:1px solid var(--line);font-size:10px;line-height:16px;border-radius:4px; }
+.add,.adder,.adder input,.adder button { border-radius:8px; }.empty { padding:15px;border-radius:10px;border-style:solid;background:var(--card-2);font-size:12px; }
+@media(max-width:700px){main{padding:18px;gap:20px}.band{padding:16px;gap:12px}.brand h1{font-size:17px}.clock b{font-size:20px}.grid{grid-template-columns:repeat(auto-fill,minmax(205px,1fr))}.head span{font-size:10.5px}}

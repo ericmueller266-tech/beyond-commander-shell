@@ -1,0 +1,20 @@
+/* Beyond Translator MAIN-world text send guard v2.
+ * Site DOM heuristics are layered protection, not network interception.
+ * No API keys, chat text, or storage are sent over the bridge.
+ */
+(() => {
+'use strict';
+// R31：页面里已经有一份在跑就不再跑（后台补装脚本时不会装重）
+// R48：不再往网页里写全局变量（window.__btSendGuardV2）和 <html> 上的标记（data-bt-guard），网页脚本看不到守卫。
+// 改成“问一声”：发一个可取消的事件，已经在跑的守卫会把它取消；后台看门狗也这样问守卫在不在。
+const BT_GUARD_PING = 'bt-guard-ping-v4';
+if (!document.dispatchEvent(new Event(BT_GUARD_PING, { cancelable: true }))) return;
+document.addEventListener(BT_GUARD_PING, e => e.preventDefault(), true);
+// #include adapters/registry.js
+// #include core/ime.js
+// #include adapters/editor.js
+// #include adapters/composer.js
+
+const adapter = createBTComposerAdapter();
+// #include core/send-main.js
+})();

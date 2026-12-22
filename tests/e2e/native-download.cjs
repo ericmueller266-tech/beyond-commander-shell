@@ -1,7 +1,7 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const {compositionFilter,voiceBody}=require('../../tools/prepare-experience.cjs');
+const {compositionFilter}=require('../fixtures/frontend.cjs');
 const {attach}=require('./inject-host.cjs');
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
@@ -20,27 +20,26 @@ const {attach}=require('./inject-host.cjs');
   assert.equal(count({...event,type:'compositionend',timeStamp:200,data:'好'}),1);
   assert.equal(count({...event,timeStamp:220,data:'!'}),1,'punctuation after composition is distinct');
   assert.equal(count({...event,type:'compositionend',timeStamp:240,data:'你'}),1,'different one-character composition');
-  await page.setContent('<div id="msg"><span class="cdk-visually-hidden">Your message</span><img><span>Hi</span><time>11:30</time><div data-tr-owned>译文</div></div><div id="photo"><img><span class="attachment">Photo</span></div>');
-  assert.equal(await page.locator('#msg').evaluate(voiceBody),'Hi');
-  assert.equal(await page.locator('#photo').evaluate(voiceBody),'');
-  await page.setContent('<div id="body"><div>First</div><div>Second</div><span style="display:none">Private hint</span><time>11:30</time></div><div id="two">See <span class="attachment">Photo<img><span class="caption">my photo</span></span></div>');
-  assert.equal(await page.locator('#body').evaluate(voiceBody),'First\nSecond');
-  assert.equal(await page.locator('#two').evaluate(voiceBody),'See\nmy photo');
-  console.log('PASS composition and Google Voice text with media');
-  // 用实际生成的消息判断函数覆盖二次过滤，并在 Chromium 中触发完整的输入法事件序列。
   const app=require('node:path').resolve(process.argv[2],'..');
   const translated=fs.readFileSync(app+'/contentscript/wbx-translate.js','utf8');
   const runtime=fs.readFileSync(app+'/inject/bt-runtime.js','utf8');
+  const voice=fs.readFileSync('frontend/adapters/google-voice.js','utf8');
+  await page.addScriptTag({content:voice+'\nconst clean=t=>t; window.readVoiceBody=googleVoice().messages().voiceBody;'});
+  await page.setContent('<div id="msg"><span class="cdk-visually-hidden">Your message</span><img><span>Hi</span><time>11:30</time><div data-tr-owned>译文</div></div><div id="photo"><img><span class="attachment">Photo</span></div>');
+  assert.equal(await page.locator('#msg').evaluate(el=>window.readVoiceBody(el)),'Hi');
+  assert.equal(await page.locator('#photo').evaluate(el=>window.readVoiceBody(el)),'');
+  await page.setContent('<div id="body"><div>First</div><div>Second</div><span style="display:none">Private hint</span><time>11:30</time></div><div id="two">See <span class="attachment">Photo<img><span class="caption">my photo</span></span></div>');
+  assert.equal(await page.locator('#body').evaluate(el=>window.readVoiceBody(el)),'First\nSecond');
+  assert.equal(await page.locator('#two').evaluate(el=>window.readVoiceBody(el)),'See\nmy photo');
+  console.log('PASS composition and Google Voice text with media');
+  // 用实际生成的消息判断函数覆盖二次过滤，并在 Chromium 中触发完整的输入法事件序列。
   const gv=await browser.newPage();
   await gv.route('https://voice.google.com/**',r=>r.fulfill({contentType:'text/html',body:'<main></main><textarea></textarea>'}));
   await gv.goto('https://voice.google.com/u/0/messages');
-  const declarations=translated.split('\n').filter(line=>/const (EXTRA_TEXT|EXTRA_ROW|UI_LABEL|clean) =/.test(line)).join('\n');
-  const extract=name=>{
-    const at=translated.indexOf(name);assert.notEqual(at,-1);
-    return translated.slice(at,translated.indexOf('\n    }',at)+6);
-  };
-  const body=translated.slice(translated.indexOf('const gvBubbleSelector='),translated.indexOf('const original = el =>'));
-  await gv.evaluate('(()=>{const $$=(sel,el)=>[...el.querySelectorAll(sel)],own=()=>false,POF=false,BADOO=false,IG=false,WA=false,META=false,EXTRA=true,genericListEl=null,pofWhole=new WeakSet();'+declarations+body+extract('const original = el =>')+';'+extract('function isMessageText(el, keep')+';window.messages=()=>[...document.querySelectorAll(EXTRA_TEXT+",div[dir=auto]")].filter(el=>isMessageText(el,true)).map(original)})()');
+  const declarations=translated.split('\n').filter(line=>/const (UI_LABEL|clean) =/.test(line)).join('\n');
+  const readers=translated.slice(translated.indexOf('function defaultContactKey(el)'),translated.indexOf('    const composerAdapter ='));
+  const original=translated.slice(translated.indexOf('    const original = el =>'),translated.indexOf('    function paintedBubble'));
+  await gv.evaluate('(()=>{const $=(sel,el)=>[...el.querySelectorAll(sel)],own=()=>false,genericListEl=null;'+declarations+'\n'+voice+'\nconst btSite=googleVoice();\n'+readers+'\n'+original+'\n;window.messages=()=>[...document.querySelectorAll(EXTRA_TEXT+",div[dir=auto]")].filter(el=>isMessageText(el,true)).map(original)})()');
   const texts=await gv.evaluate(()=>{
     document.querySelector('main').innerHTML='<gv-text-message-item><div class="content"><div dir="auto">First</div><div dir="auto">Second</div></div></gv-text-message-item><gv-text-message-item><div class="content"><div class="attachment"><img><div class="caption" dir="auto">Hello</div></div></div></gv-text-message-item>';
     return window.messages();

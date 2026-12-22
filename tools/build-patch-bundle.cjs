@@ -2,15 +2,125 @@
 // 网页补丁按执行环境拆分，避免把后台能力暴露给页面脚本。
 //   inject/bundle-isolated.js  —— 放进网页的隔离环境：注入运行时 + 原扩展后台 + 隔离环境的补丁脚本
 //   inject/bundle-main.js      —— 放进网页自己的环境（原扩展里 world: MAIN 的脚本，例如中文发送保护）
-// Signal 桌面端另由 signal-desktop-bundle.cjs 生成普通和绿色模式脚本，宿主按模式选用。
+// Signal 桌面端使用独立入口。绿色模式只包含嵌入所需的通信代码。
 // 用法：node tools/build-patch-bundle.cjs <patch 文件夹>
 'use strict';
 const fs = require('fs');
 const path = require('path');
 
 const patchDir = path.resolve(process.argv[2] || path.join(__dirname, '../payload/resources/app/patch'));
-const read = rel => fs.readFileSync(path.join(patchDir, rel), 'utf8');
-const manifest = JSON.parse(read('manifest.json'));
+const frontend = path.resolve(__dirname, '../frontend');
+const source = path.join(frontend, 'patch');
+
+// 同一份源码服务旧扩展、网页隔离世界和桌面端。只按显式声明选择目标，
+// 不依赖函数名、缩进或文件顺序定位代码。未声明目标的行由三者共用。
+const registry = require('../frontend/adapters/registry.json');
+function patterns(scope) {
+  if (!['guard', 'translate', 'crm', 'legacy', 'legacy-translate'].includes(scope)) throw Error('Unknown scope: ' + scope);
+  return registry.filter(entry => !entry.desktop && (scope !== 'crm' || entry.crm) &&
+    (!scope.startsWith('legacy') || entry.legacy !== false)).flatMap(entry =>
+      scope.endsWith('translate') || scope === 'crm' ? entry.translationMatches || entry.matches : entry.matches);
+}
+function extensionManifest(file) {
+  const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+  for (const group of manifest.content_scripts || manifest) {
+    const key = group.matches[0];
+    if (key.startsWith('@')) group.matches = patterns(key.slice(1));
+  }
+  return manifest;
+}
+// The translation port enforces route prefixes. Trusted editor writes historically
+// check the top-frame host only, except for sites with an explicit callerPath.
+function callerCheck(channel) {
+  if (!['worker', 'remote'].includes(channel)) throw Error('Unknown channel: ' + channel);
+  const rules = registry.filter(entry => !entry.desktop).flatMap(entry =>
+    (entry.translationMatches || entry.matches).map(pattern => {
+      const [,host,prefix] = pattern.match(/^https:\/\/([^/]+)(\/.*)\*$/);
+      return [host, channel === 'worker' ? prefix : '/', entry.callerPath || null];
+    }));
+  return JSON.stringify(rules) + '.some(([host, prefix, path]) => (' + moduleSource('adapters/caller.js') + ')(url, host, prefix, path))';
+}
+function translationScope(target) {
+  if (target === 'desktop') return 'if (globalThis.__sdGate) {';
+  return 'if (location.protocol === "https:" && ' + JSON.stringify(patterns('translate')) +
+    '.some(pattern => (' + moduleSource('adapters/match.js') + ')(pattern, location))) {';
+}
+function moduleSource(file) {
+  return fs.readFileSync(path.join(frontend, file), 'utf8').trimEnd();
+}
+function adapterFactories(target, translator) {
+  // MAIN 和启动锁只拿输入及发送规则，桌面端规则只进入受宿主验证的桌面脚本。
+  return registry.filter(entry => !!entry.desktop === (target === 'desktop' && translator)).map(entry => {
+    const factory = moduleSource('adapters/' + entry.id + '.js');
+    const lines = [];
+    let messages = false;
+    for (const line of factory.split('\n')) {
+      if (line.trim() === '// #messages') messages = true;
+      else if (line.trim() === '// #endmessages') messages = false;
+      else if (!messages || translator) lines.push(line);
+    }
+    if (messages) throw Error('Unterminated messages section in ' + entry.id);
+    return '[' + JSON.stringify(entry) + ', ' + lines.join('\n') + '],';
+  }).join('\n');
+}
+
+
+function compile(source, target, translator = false) {
+  const output = [];
+  let active = true, section = false;
+  for (const line of source.split('\n')) {
+    if (line.startsWith('// #target ')) {
+      const targets = line.slice(11).split(' ');
+      if (section || targets.some(name => !['web', 'desktop', 'compat'].includes(name)))
+        throw Error('Invalid target declaration: ' + line);
+      section = true;
+      active = targets.includes(target);
+    } else if (line === '// #endtarget') {
+      if (!section) throw Error('Unmatched endtarget');
+      section = false;
+      active = true;
+    } else if (active) {
+      if (line.startsWith('// #include ')) output.push(compile(moduleSource(line.slice(12)), target, translator));
+      else if (line.startsWith('// #patterns ')) output.push(JSON.stringify(patterns(line.slice(13))));
+      else if (line.startsWith('// #caller ')) output.push(callerCheck(line.slice(11)));
+      else if (line === '// #factories') output.push(adapterFactories(target, translator));
+      else if (line === '// #translate-scope') output.push(translationScope(target));
+      else output.push(line);
+    }
+  }
+  if (section) throw Error('Missing endtarget');
+  return output.join('\n');
+}
+function read(rel, target = 'web') {
+  const file = path.join(source, rel);
+  if (fs.existsSync(file + '.in')) return compile(fs.readFileSync(file + '.in', 'utf8'), target, rel === 'contentscript/wbx-translate.js');
+  return fs.readFileSync(file, 'utf8');
+}
+
+fs.cpSync(source, patchDir, { recursive: true, filter: file => !file.endsWith('.in') });
+for (const file of fs.readdirSync(source, { recursive: true })) {
+  if (!file.endsWith('.in')) continue;
+  const rel = file.slice(0, -3).split(path.sep).join('/');
+  fs.writeFileSync(path.join(patchDir, rel), read(rel, 'compat'));
+}
+// 早期的 payload 包含已停用的转写脚本，不能把它们重新带回旧扩展。
+for (const rel of ['background/bt-wa-audio.js', 'background/bt-web-audio.js',
+  'contentscript/bt-wa-transcription.js', 'contentscript/bt-web-transcription.js'])
+  fs.rmSync(path.join(patchDir, rel), { force: true });
+
+if (path.basename(patchDir) === 'patch') {
+  const app = path.dirname(patchDir);
+  fs.cpSync(path.join(frontend, 'ui'), path.join(app, 'ui'), {recursive:true});
+  const legacy = path.join(app, 'send-guard');
+  fs.mkdirSync(legacy, {recursive:true});
+  fs.writeFileSync(path.join(legacy, 'manifest.json'), JSON.stringify(extensionManifest(path.join(frontend,'send-guard/manifest.json')), null, 2) + '\n');
+  fs.writeFileSync(path.join(legacy, 'wbx-input-lock.js'), compile(moduleSource('send-guard/wbx-input-lock.js.in'), 'compat'));
+}
+
+const scripts = 'contentscript/wbx-scripts.json';
+fs.writeFileSync(path.join(patchDir, scripts), JSON.stringify(extensionManifest(path.join(source, scripts)), null, 2) + '\n');
+const manifest = extensionManifest(path.join(source, 'manifest.json'));
+fs.writeFileSync(path.join(patchDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 
 // 原扩展后台：worker.js 用 importScripts 依次加载这些模块；drawer-service.js 的函数要和 worker.js 在同一个作用域
 const BG_MODULES = ['background/bt-log.js', 'background/bt-remote-host.js',
@@ -19,13 +129,13 @@ const BG_WORKER = ['background/drawer-service.js', 'background/worker.js'];
 
 const SOURCE_URL = rel => '\n//# sourceURL=beyond-patch/' + rel + '\n';
 // 每个文件包成一个函数：一个文件出错不影响其它文件（和浏览器里一个文件一个脚本一样）
-const fileFn = rel => JSON.stringify(rel) + ', function () {\n' + read(rel) + SOURCE_URL(rel) + '}';
+const fileFn = (rel, target) => JSON.stringify(rel) + ', function () {\n' + read(rel, target) + SOURCE_URL(rel) + '}';
 // 网页环境里的脚本不带 sourceURL：网页的报错处理能看到出错文件名，别让它看到补丁的文件名
 // 网页环境里的脚本拿到的 globalThis 是一个私有对象：它们之间共享的东西（BTContactKey）不挂到网页的 window 上，网页看不到
 const mainFileFn = rel => '"f"' + ', function (globalThis) {\n' + read(rel) + '\n}';
 // 后台代码里的 fetch 换成运行时的 bgFetch（跨站请求由指挥舱发）；importScripts 不需要（模块已经按顺序放进来了）
-const bgFn = rels => JSON.stringify(rels.join('+')) + ', function () { return (function (fetch, importScripts) {\n' +
-  rels.map(rel => (rel==='background/worker.js'?require('./translation-stability.cjs').safeWorkerErrors(read(rel)):read(rel)) + SOURCE_URL(rel)).join('\n;\n') + '\n}).call(globalThis, globalThis.__btRuntime.bgFetch, function () {}); }';
+const bgFn = (rels, target) => JSON.stringify(rels.join('+')) + ', function () { return (function (fetch, importScripts) {\n' +
+  rels.map(rel => read(rel, target) + SOURCE_URL(rel)).join('\n;\n') + '\n}).call(globalThis, globalThis.__btRuntime.bgFetch, function () {}); }';
 
 const isolated = [], main = [];
 const seen = { ISOLATED: new Set(), MAIN: new Set() };
@@ -58,16 +168,16 @@ const PAGE_SHIM = `if (location.origin === ${JSON.stringify(PAGE_HOST)}) (functi
   };
   try { window.chrome = Object.assign(window.chrome || {}, api); } catch (e) { Object.defineProperty(window, 'chrome', { value: api, configurable: true }); }
 })();`;
-const runtime = require('./send-safety.cjs').runtime(
-  require('./translation-stability.cjs').runtimeStability(read('inject/bt-runtime.js')));
-let outIsolated = [
+function isolatedBundle(target) {
+  const runtime = read('inject/bt-runtime.js', target);
+  return [
   '/* 由 tools/build-patch-bundle.cjs 生成，不要手改 */',
   'globalThis.__btManifest = ' + JSON.stringify(manifest) + ';',
   runtime,
   ';(function (R) {',
   'if (!R || R.__bundled) return; R.__bundled = true;',
-  'R.background([' + [...BG_MODULES.map(rel => '[' + bgFn([rel]) + ']'), '[' + bgFn(BG_WORKER) + ']'].join(',\n') + ']);',
-  ...isolated.map(({ def, files }) => 'R.group(' + JSON.stringify(def) + ', [' + files.map(f => '[' + fileFn(f) + ']').join(',\n') + ']);'),
+  'R.background([' + [...BG_MODULES.map(rel => '[' + bgFn([rel], target) + ']'), '[' + bgFn(BG_WORKER, target) + ']'].join(',\n') + ']);',
+  ...isolated.map(({ def, files }) => 'R.group(' + JSON.stringify(def) + ', [' + files.map(f => '[' + fileFn(f, target) + ']').join(',\n') + ']);'),
   'R.start();',
   `if(location.hostname==='127.0.0.1'&&location.protocol==='http:'&&location.pathname==='/'){
     const valid=()=>document.querySelector('#app #thread #messages')&&document.querySelector('#conversationList');
@@ -81,6 +191,8 @@ let outIsolated = [
   '})(globalThis.__btRuntime);'
 ].join('\n');
 
+}
+
 // 网页自己的环境里不放任何全局变量：匹配函数和脚本都在一个立即执行的函数里
 const chatPatterns=manifest.content_scripts.find(group=>group.js?.includes('contentscript/wbx-input-lock.js')).matches;
 const outMain = [
@@ -89,8 +201,8 @@ const outMain = [
   '(function () {',
   'var TOP; try { TOP = window.top === window; } catch (e) { TOP = false; }',
   'var priv = {};',
-  'try { ('+fs.readFileSync(path.join(__dirname,'assets/chat-credentials.js'),'utf8')+')('+JSON.stringify(chatPatterns)+'); } catch {}',
-  fs.readFileSync(path.join(__dirname,'assets/wa-typing.js'),'utf8'),
+  'try { ('+fs.readFileSync(path.join(frontend,'inject/chat-credentials.js'),'utf8')+')('+JSON.stringify(chatPatterns)+'); } catch {}',
+  fs.readFileSync(path.join(frontend,'inject/wa-typing.js'),'utf8'),
   'function rx(p) { return new RegExp("^" + p.replace(/[.+?^${}()|[\\]\\\\]/g, "\\\\$&").replace(/\\*/g, ".*") + "$"); }',
   'function match(ps, h) { return ps.some(function (p) { try { return rx(p).test(h); } catch (e) { return false; } }); }',
   'var groups = [' + main.map(({ def, files }) => '{ def: ' + JSON.stringify(def) + ', done: false, files: [' + files.map(f => '[' + mainFileFn(f) + ']').join(',\n') + '] }').join(',\n') + '];',
@@ -100,16 +212,21 @@ const outMain = [
   '})();'
 ].join('\n');
 
-fs.mkdirSync(path.join(patchDir, 'inject'), { recursive: true });
-outIsolated=require('./prepare-bubbles.cjs').patch(outIsolated);
-require('./signal-desktop-bundle.cjs')(patchDir,outIsolated);
+const desktopGuard = fs.readFileSync(path.join(frontend, 'inject/signal-desktop-guard.js'), 'utf8');
+const desktop = "(()=>{if(window!==top||location.protocol!=='file:'||!location.pathname.endsWith('/background.html'))return;\n" +
+  desktopGuard + "\nif(globalThis.__btRuntime)return;\n" + isolatedBundle('desktop') + "\n})();";
+new Function(desktop);
+fs.writeFileSync(path.join(patchDir, 'inject/signal-desktop.js'), desktop);
+fs.copyFileSync(path.join(frontend, 'inject/signal-desktop-green.js'), path.join(patchDir, 'inject/signal-desktop-green.js'));
+
+
 // The host can mount this self-contained capture listener while the full
 // runtime is loading. It also runs first on subsequent document starts.
 const earlyLock = read('contentscript/wbx-input-lock.js');
 const lockHosts = chatPatterns.map(match=>new URL(match).hostname);
-outIsolated = "if(location.protocol==='https:'&&"+JSON.stringify(lockHosts)+
+const outIsolated = "if(location.protocol==='https:'&&"+JSON.stringify(lockHosts)+
   ".some(h=>h===location.hostname||(h.startsWith('*.')&&location.hostname.endsWith(h.slice(1))))){\n" + earlyLock +
-  "\n}\n/* end of early send lock */\n" + outIsolated;
+  "\n}\n/* end of early send lock */\n" + isolatedBundle('web');
 fs.writeFileSync(path.join(patchDir, 'inject/bundle-isolated.js'), outIsolated);
 fs.writeFileSync(path.join(patchDir, 'inject/bundle-main.js'), outMain);
 console.log('patch bundle', (outIsolated.length / 1024).toFixed(0) + ' KB isolated,', (outMain.length / 1024).toFixed(0) + ' KB main,',

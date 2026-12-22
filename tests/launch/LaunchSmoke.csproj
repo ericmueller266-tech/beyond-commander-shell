@@ -9,6 +9,7 @@
     <NoWarn>$(NoWarn);CS1998;CS4014;CA1416;CS0162;CS0168;CS0219;CS0414;CS0649;CS8321</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="../../frontend/adapters/registry.json" LogicalName="Beyond.ChatAdapters" />
     <Compile Include="../../src/**/*.cs" Exclude="../../src/NativeGuard/**" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
   </ItemGroup>

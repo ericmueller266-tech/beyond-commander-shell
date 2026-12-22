@@ -8,7 +8,7 @@ module.exports=async function checkContactClicks(browser){
      <div role="button" class="${row}" data-id="A"><span>I'll send it</span></div>
      <div role="button" class="${row}" data-id="B"><span>发送了图片</span></div>
      <div role="button" id="other">Send feedback</div>`);
-   await page.addScriptTag({path:'tools/assets/signal-desktop-guard.js'});
+   await page.addScriptTag({path:'frontend/inject/signal-desktop-guard.js'});
    await page.evaluate(()=>{
      window.__sdBoot=true;
      window.eventsSeen=[];

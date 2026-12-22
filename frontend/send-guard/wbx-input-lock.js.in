@@ -1,0 +1,6 @@
+// Standalone at document_start so a failed translator or guard cannot enable the page.
+(() => {
+    'use strict';
+// #include adapters/registry.js
+// #include core/send-legacy.js
+})();

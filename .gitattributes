@@ -14,3 +14,4 @@ installer/signal-dynamic-port.patch text eol=lf
 installer/signal-isolated-context.patch text eol=lf
 installer/SignalUpdateWatch.ps1 text eol=lf
 installer/SignalImport.ps1 text eol=lf
+frontend/** text=auto eol=lf

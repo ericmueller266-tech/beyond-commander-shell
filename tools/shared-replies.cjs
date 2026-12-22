@@ -51,8 +51,8 @@ function connectReplies({send,read,apply,offlineKey}){
  };
 }
 
-function install(dir,signal){
- const file=path.join(dir,signal?'public/workspace-tools.js':'patch/contentscript/wbx-translate.js');
+function install(dir){
+ const file=path.join(dir,'public/workspace-tools.js');
  function edit(f,fn){
    const text=fs.readFileSync(f,'utf8').replace(/\r\n/g,'\n');
    const value=fn(text);
@@ -60,31 +60,28 @@ function install(dir,signal){
    fs.writeFileSync(f,value);
  }
  const language="['yue','粤语（香港）']";
- edit(signal?path.join(dir,'public/translation-productivity.js'):file,s=>{
+ edit(path.join(dir,'public/translation-productivity.js'),s=>{
    const langs=s.match(/const TERM_LANGUAGES=.*?;/)[0];
-   const extra=signal?language:"['it','意大利语'],['nl','荷兰语'],['pl','波兰语'],['tr','土耳其语'],['ar','阿拉伯语'],['id','印尼语'],['vi','越南语'],['th','泰语'],['ms','马来语'],['hi','印地语'],['tl','菲律宾语']";
-   return s.replace(langs,langs.includes(signal?"['yue'":"['tl'")?langs:langs.replace("['*',",extra+",['*',"))
+   const extra=language;
+   return s.replace(langs,langs.includes("['yue'")?langs:langs.replace("['*',",extra+",['*',"))
     .replace('已保存，仅保存在当前网站或聊天地址','已保存')
     .replace('return{open,close,isOpen:','return{open,close,refreshLibrary(){if(!root.hidden&&!editor&&!saving&&(active==="phrases"||active==="terms"))render();},isOpen:');
  });
- const transport=signal?"send:request=>api('/api/commander-replies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)}),offlineKey:configKey+':unsynced'":"send:request=>globalThis.__btRuntime.sharedReplies(request)";
+ const transport="send:request=>api('/api/commander-replies',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)}),offlineKey:configKey+':unsynced'";
  const setup=connectReplies.toString()+'\n'+
  'const saveSharedReplies=connectReplies({'+transport+',read:()=>cfg.productivity,apply:async (lists,local)=>{'+
  'const old=cfg,changed=JSON.stringify(cfg.productivity.terms)!==JSON.stringify(lists.terms);'+
  'cfg={...cfg,productivity:normalizeProductivity({...cfg.productivity,...lists})};'+
- (signal?"if(!saveCfg(changed)){cfg=old;throw Error('本机保存失败');}":"if(changed){configRev++;invalidate(true);cache.clear();}if(local)await saveCfg(false);")+
+ ("if(!saveCfg(changed)){cfg=old;throw Error('本机保存失败');}")+
  'if(changed){review=null;productivity.invalidate();}productivity.refreshLibrary();'+
- (signal?'':"if(dockOpenTab()==='replies')dockPanes.replies?.refreshSharedList?.();")+'}});\n';
+ '}});\n';
  edit(file,s=>{
-   const from=signal?'const productivity=createProductivityTools({':'productivity=createProductivityTools({';
+   const from='const productivity=createProductivityTools({';
    const start=s.indexOf(from),i=s.indexOf('setValue:',start),j=s.indexOf('insertPhrase:',i);
    if(start<0||i<0||j<i||j-i>700||!s.slice(i,j).includes('productivity:next'))throw Error('Productivity setter changed');
-   if(!signal)s=s.replace('const all = replyRows();','let all = replyRows();pane.refreshSharedList=()=>{all=replyRows();paint();};');
    return s.slice(0,start)+setup+s.slice(start,i)+'setValue:saveSharedReplies,\n'+s.slice(j);
  });
- if(!signal){
-   edit(path.join(dir,'patch/inject/bt-runtime.js'),s=>s.replace('globalThis.__btRuntime = {',"globalThis.__btRuntime = {\n  sharedReplies:data=>host('sharedReplies',data,6000),"));
- }else{
+ {
    edit(path.join(dir,'src/server.js'),s=>s.replace("    if (pathname === '/api/translation-library'",String.raw`
     if (pathname === '/api/commander-replies' && req.method === 'POST') {
       if(req[LAN_AUTH]||!localLibraryRequest(req)||!req.headers['content-type']?.startsWith('application/json'))return sendJson(res,403,{error:'仅本机可使用共享回复'});

@@ -1161,6 +1161,9 @@ internal static partial class Core
                 ["health"] = new JsonArray(new JsonObject { ["kind"]="mark", ["level"]="warn", ["first"]=note, ["last"]=note })
             };
             using var zip = new ZipArchive(new MemoryStream(Maint.diagnosticZip(root,unsafeMeta)));
+            using var versionReader = new StreamReader(zip.GetEntry("版本.json").Open());
+            string installed = JsonNode.Parse(versionReader.ReadToEnd())["commander"].GetValue<string>();
+            if (string.IsNullOrEmpty(installed) || installed.Contains('+')) throw new Exception("Missing assembly build");
             foreach (var entry in zip.Entries)
             {
                 using var content = new StreamReader(entry.Open());
@@ -1177,6 +1180,14 @@ internal static partial class Core
             DurableFile.WriteText(live,"original");
             File.WriteAllBytes(archive,Maint.writeZip([(first,"new"u8.ToArray()),(second,"added"u8.ToArray())]));
             var plan=Maint.planUpdate(archive,root);
+            if (plan.from != installed) throw new Exception("Preview and diagnostics disagree");
+            plan.expectedFrom = installed;
+            string legacyEntry = Path.Combine(root, "resources/app/main.js");
+            File.WriteAllText(legacyEntry, "log('build', 'commander-r51-steady-fix1')");
+            if (Maint.planUpdate(archive,root).from != "commander-r51-steady-fix1") throw new Exception("Legacy version lost");
+            try { Maint.applyUpdate(plan,root); throw new Exception("Changed version accepted"); }
+            catch (Exception e) when (e.Message.Contains("预览后程序版本已改变")) { }
+            File.Delete(legacyEntry);
             bool interrupted=false;
             try { Maint.applyUpdate(plan,root,second); }
             catch (Exception e) when (e.Message.Contains("已经自动恢复")) { interrupted=true; }

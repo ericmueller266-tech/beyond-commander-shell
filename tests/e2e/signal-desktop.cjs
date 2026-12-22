@@ -138,7 +138,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  }finally{await quill.close();}
  const manual=await b.newPage();
  await manual.setContent('<div id="ct-ui"><div id="bt-rail"></div></div><div data-id="A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div class="ql-editor" contenteditable="true">中文</div><button>Send</button></div>');
- await manual.addScriptTag({path:path.resolve('tools/assets/signal-desktop-guard.js')});
+ await manual.addScriptTag({path:path.resolve('frontend/inject/signal-desktop-guard.js')});
  await manual.evaluate(()=>{
    window.__sdBoot=true;window.__sdManual=()=>true;window.__sdGate.beat();
    window.confirmed=0;window.accept=true;window.confirm=()=>{confirmed++;return accept;};

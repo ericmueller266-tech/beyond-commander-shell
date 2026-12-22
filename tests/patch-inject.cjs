@@ -8,14 +8,25 @@ const { execFileSync } = require('node:child_process');
 
 // R80：补丁由指挥舱直接注入网页。这里用和打包时同一个脚本生成注入包，检查它完整、能编译、没有带回被检测的痕迹。
 const patch = path.join(__dirname, '../payload/resources/app/patch');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bt-patch-'));
-fs.cpSync(patch, tmp, { recursive: true });
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bt-patch-'));
+const tmp = path.join(root, 'patch');
+test.after(() => fs.rmSync(root, {recursive:true, force:true}));
 execFileSync(process.execPath, [path.join(__dirname, '../tools/build-patch-bundle.cjs'), tmp]);
 const iso = fs.readFileSync(path.join(tmp, 'inject/bundle-isolated.js'), 'utf8');
 const main = fs.readFileSync(path.join(tmp, 'inject/bundle-main.js'), 'utf8');
 const manifest = JSON.parse(fs.readFileSync(path.join(patch, 'manifest.json'), 'utf8'));
 const cs = fs.readdirSync(path.join(__dirname, '../src'), { recursive: true }).filter(f => f.endsWith('.cs'))
   .map(f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8')).join('\n');
+
+test('a clean build supplies the migration extension, desktop bundles and workspace', () => {
+  for (const file of ['contentscript/bt-translate-core.js', 'background/worker.js', 'manifest.json',
+    'inject/signal-desktop.js', 'inject/signal-desktop-green.js', '../send-guard/wbx-input-lock.js', '../ui/index.html'])
+    assert.ok(fs.statSync(path.join(tmp, file)).size, file);
+  const reader = cs.match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1].trim().replaceAll('\r\n', '\n');
+  for (const bundle of [iso, main]) assert.ok(bundle.includes(reader), 'host and page must read the same draft');
+  assert.doesNotMatch(main, /sourceURL/);
+  assert.match(main, /f\[1\]\.call\(window, priv\)/);
+});
 
 test('inject bundles compile', () => {
   new vm.Script(iso, { filename: 'bundle-isolated.js' });

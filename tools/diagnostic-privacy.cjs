@@ -52,38 +52,6 @@ function diagnostic(s) {
         "\n const warning=modelWarning(request,data);if(warning)return{ok:false,code:'model-mismatch',message:warning,...common};\n try{let text;if(request.provider");
 }
 const projection='const btPrivacy=('+diagnosticPrivacy.toString()+')();\n';
-function logger(s) {
-    s=change(s,/const (?:btRedact|red) = s => [^\n]+/,projection+'const '+(s.includes('const btRedact =')?'btRedact':'red')+' = btPrivacy.summary;');
-    return change(s,'.concat(add).slice(-200)', '.concat(add).slice(-200).map(btPrivacy.log)');
-}
-function web(s) {
-    s=logger(diagnostic(s));
-    s=change(s,'.concat(add).slice(-300)', '.concat(add).slice(-300).map(btPrivacy.failure)');
-    for(const [start,end,type] of [['async function btExportLog()', 'if (!n)', 'log'],['async function btExportFailures()', 'if (!n)', 'failure']]){
-        const a=s.indexOf(start), b=s.indexOf(end,a);
-        if(a<0 || b<0)throw Error(start);
-        const old=s.slice(a,b);
-        let body=change(old,'for (const e of v)','for (const e of v.map(btPrivacy.'+type+'))');
-        body=change(body,/k\.slice\([78]\)/,"(k.endsWith('·客户')?'客户':k.endsWith('后台')?'后台':'翻译')");
-        body=body.replace(/cfg\.(draft|bubble|reverse)\b/g,'btPrivacy.provider($&)').replace('cfg.lang','btPrivacy.language(cfg.lang)')
-            .replace('cfg.sendMode',"(SEND_MODES.find(m=>m[0]===cfg.sendMode)?.[0]||'?')").replace('navigator.userAgent',"(navigator.userAgent.match(/Chrome\\/[0-9.]+/)?.[0]||'Chromium')");
-        s=change(s,old,body);
-    }
-    // Accessibility labels can contain a complete message after a fixed prefix.
-    s=change(s,/const KEEP_LABEL = [^\n]+/,"const KEEP_LABEL = /^(?:message|send|chat|conversation|thread|reply|composer|textbox|messages|消息|发送|聊天|回复|輸入|傳送|訊息)$/i;");
-    s=change(s,/const mask = v => String\(v\).replace\([^\n]+/,"const mask = v => /^(?:true|false|auto|ltr|rtl|textbox|button|main|list|listitem|application|row|grid|dialog|send|chat|message|msg-container|composer|contenteditable|plaintext-only)$/i.test(v) ? v : btRedact(v);");
-    s=change(s,/location\.hostname \+ location\.pathname\.replace\([^\n]+?, '.*?'\)\.slice\(0, 60\)/,'location.hostname');
-    s=change(s,"console.warn('[BT-HEALTH]', code, text);","console.warn('[BT-HEALTH]', code, btRedact(text));");
-    return change(s,"console.warn('[BT-HEALTH] check failed', e);","console.warn('[BT-HEALTH] check failed', btRedact(e));");
-}
-function guard(s) {
-    s=change(s,'host: location.hostname, path: location.pathname, surface:', 'host: location.hostname, surface:');
-    return change(s,'editor: ed ? ed.outerHTML.slice(0, 300) : null, quote: q','editor: ed ? ed.tagName : null, quote: !!q');
-}
-function crm(s) {
-    return change(logger(s),"console.log('[BT-CRM]', { site: CRM_SITE, key: key, label: label });",
-        "console.log('[BT-CRM]', { site: CRM_SITE, hasKey: !!key, hasLabel: !!label });");
-}
 function failures(s) {
     s=change(s,'const clean=',projection+'const clean=');
     s=change(s,'return{t:now,','return btPrivacy.failure({t:now,');
@@ -100,4 +68,4 @@ function server(s) {
 function service(s) {
     return change(s,/console\.warn\('\[translate\] '[^;]+\);/,"console.warn('[translate] 不支持可选参数，已去掉重发');");
 }
-module.exports={service,server,diagnostic,guard,crm,logger,web,failures,diagnosticPrivacy,modelWarning};
+module.exports={service,server,diagnostic,failures,diagnosticPrivacy,modelWarning};

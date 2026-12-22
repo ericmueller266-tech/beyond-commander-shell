@@ -1,0 +1,45 @@
+/* v17: calm, connected shell; no extra browser header. */
+.side { background:var(--sidebar); border-right:1px solid var(--line); }
+.side-head { padding:12px 12px 10px; gap:10px; background:var(--sidebar); }
+body.merged .side-head { background:linear-gradient(180deg,var(--frame-color) 0 38px,var(--sidebar) 150px); }
+.brand { grid-template-columns:28px minmax(0,1fr); gap:8px; padding:3px 26px 3px 2px; border-radius:7px; min-height:42px; }
+.brand-logo,.brand-logo svg { width:28px;height:28px;filter:none; }
+.brand-words small { font-size:10px;letter-spacing:.07em; }
+.brand-words b { font-size:14px;letter-spacing:0; }
+body.merged .brand-words b,body.merged .rail-btn2 { color:var(--frame-ink); }
+.add { height:34px;border-radius:8px;box-shadow:none;background:var(--brand);font-size:12px; }
+.search { height:33px;border-radius:8px;background:var(--panel);font-size:12px; }
+.group-head { font-size:11px;color:var(--ink-3);letter-spacing:0; }
+.list { padding:0 8px 10px; }
+.ws { min-height:45px;grid-template-columns:28px minmax(0,1fr) auto;gap:9px;padding:7px 8px;border-radius:8px; }
+.ws .flag { width:28px;height:28px;font-size:13px;box-shadow:none; }
+.ws-name { font-size:12.5px;font-weight:500; }
+.ws.open .ws-name { font-weight:600; }
+.ws-sub { font-size:10.5px;gap:4px; }
+.ws.active { background:var(--brand-soft);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--brand) 12%,transparent); }
+.ws.active::before { left:-8px;top:11px;bottom:11px;width:2px; }
+.ws .pill { font-size:10px;padding:0 4px;line-height:16px;background:transparent; }
+.ws .pill.local { color:var(--ink-3);background:transparent; }
+.side-foot { padding:9px 10px 10px;gap:7px;background:var(--sidebar); }
+.signal { padding:7px 9px;background:transparent;border:0;border-radius:0;gap:7px; }
+.sig-text b { font-size:12px; }.sig-text small { font-size:10.5px; }
+.tool { height:30px;border-radius:7px;background:var(--panel);font-size:11px;gap:5px;padding:0 7px; }
+.tool.icon { width:28px; }.tools { gap:5px; }
+.titlebar { background:var(--sidebar);border-bottom:1px solid var(--line); }
+.titlebar::after { display:none; }.titlebar .nm { font-size:14px; }
+.main { background:var(--bg); }.home { padding:24px 28px 36px; }
+.home-in { gap:22px; }.hero { min-height:112px;padding:18px 20px;background:var(--panel);border:1px solid var(--line);border-radius:12px;color:var(--ink);box-shadow:none;align-items:center;gap:20px; }
+.hero-art { display:none; }.today { margin:0 0 5px;color:var(--ink-3);font-size:11px; }
+.hero h1 { font-size:22px;font-weight:650;letter-spacing:-.02em; }.hero h1 .n { color:var(--brand);font-size:1em;text-shadow:none; }
+.hero-lead { margin:7px 0 0;color:var(--ink-2);font-size:12px;max-width:440px; }
+.stats { gap:0;flex-wrap:nowrap; }.stat { box-shadow:none;min-width:78px;padding:4px 13px;border:0;border-left:1px solid var(--line);border-radius:0;background:none;backdrop-filter:none; }
+.stat b { font-size:23px;color:var(--ink);font-family:var(--font);font-variant-numeric:tabular-nums; }.stat span { color:var(--ink-3);font-size:10.5px;margin-top:5px; }
+.card { border-radius:12px;padding:16px;box-shadow:none; }.split { gap:20px; }
+.sec-head h2 { font-size:14px; }.sec-head span { font-size:11px; }.choice,.tile,.unread-item { border-radius:10px;box-shadow:none; }
+.choice { padding:12px;background:var(--panel-2); }.choice b { font-size:13px; }.choice small { font-size:11.5px; }
+.tile:hover { transform:none; }.all-clear { border:1px solid var(--line);border-radius:9px;font-size:12px;background:var(--panel-2); }
+.hero+.split .all-clear { padding:14px; }.engines { gap:10px; }.engine { border-radius:10px;box-shadow:none; }
+.modal { border-radius:12px;border-top:1px solid var(--line); }.modal .choice { border-radius:9px; }
+body.merged .side-msg:not(:empty) { margin-inline:10px;border-radius:7px;font-size:11px; }
+body.rail .brand { padding:3px; }.rail-btn2 { width:24px;height:24px; }body.merged .rail-btn2 { top:16px;right:9px; }
+@media(max-width:1150px){.hero{grid-template-columns:1fr;gap:17px}.stats{justify-content:flex-start}.stat{flex:1}.stat:first-child{border-left:0;padding-left:0}.home{padding:20px}.hero h1{font-size:20px}}

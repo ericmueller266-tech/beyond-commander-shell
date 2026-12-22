@@ -4,13 +4,15 @@ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const code=fs.readFileSync(path.join(__dirname,'../tools/assets/reply-clock.js'),'utf8');
 const settle=()=>new Promise(r=>setImmediate(r));
 
+const production=fs.readFileSync('payload/resources/app/patch/contentscript/wbx-translate.js','utf8');
+const fragment=production.slice(production.indexOf("function webThread(node)"), production.indexOf("const clockButton=railButton"));
 test('WhatsApp cannot start on stale selection, missing bridge or invalid id',async()=>{
   const document=new EventTarget(),window=new EventTarget(),actions=[];
   window.top=window;
   let active='123@c.us',available=false;
   window.require=name=>name==='WAWebChatCollection'?{ChatCollection:{getActive:()=>({id:{_serialized:active}})}}:
     available?{sendChatStateComposing:id=>actions.push(id._serialized),sendChatStatePaused:()=>actions.push('off')}:null;
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../tools/assets/wa-typing.js'),'utf8'),{
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../frontend/inject/wa-typing.js'),'utf8'),{
     window,document,CustomEvent,location:{origin:'https://web.whatsapp.com'},setTimeout,clearTimeout
   });
   const start=id=>new Promise(resolve=>{
@@ -30,11 +32,11 @@ test('WhatsApp cannot start on stale selection, missing bridge or invalid id',as
 
 test('web input hint preserves draft, refuses ambiguous threads and pauses for IME or another contact',()=>{
   const events=[],node={value:'中文草稿',isConnected:true,dispatchEvent:e=>events.push(e.type)};
-  const ctx={WA:false,choose:()=>node,composing:false,clockContact:()=>'当前会话',location:{href:'https://www.textnow.com/messaging'},
+  const ctx={messageRules:{},choose:()=>node,composing:false,clockContact:()=>'当前会话',location:{href:'https://www.textnow.com/messaging'},
     InputEvent:class {constructor(type){this.type=type;}}};
   let key=JSON.stringify([ctx.location.href,'']);
   ctx.stamp=()=>key;
-  const pulse=vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../tools/assets/web-typing.js'),'utf8')+';webPulse',ctx);
+  const pulse=vm.runInNewContext(fragment+';webPulse',ctx);
   assert.equal(pulse(key,true).ok,false);
   key='thread-A';
   ctx.composing=true;
@@ -52,7 +54,7 @@ test('reminder matches the saved link and title or exact thread id',()=>{
   const a={origin,href,title:'Alice',hasAttribute:()=>false,getAttribute:()=>null,querySelectorAll:()=>[]};
   const row={querySelector:()=>null};
   const el={getAttribute:k=>k==='data-chat-id'?'42':null,closest:()=>row};
-  const find=vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../tools/assets/web-typing.js'),'utf8')+';webReminderRows',{
+  const find=vm.runInNewContext(fragment+';webReminderRows',{
     location:{origin},document:{querySelectorAll:q=>q==='a[href]'?[a]:[el]}
   });
   assert.equal(find(JSON.stringify([href,'Alice']))[0],a);

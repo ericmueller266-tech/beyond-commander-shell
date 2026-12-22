@@ -3,6 +3,22 @@ using System.Text.Json.Nodes;
 var cdp=Assembly.Load("BeyondShell").GetType("BeyondShell.Cdp",true)!;
 var chatUrl=(System.Text.RegularExpressions.Regex)cdp.Assembly.GetType("BeyondShell.Core",true)!
     .GetField("CHAT_URL",BindingFlags.NonPublic|BindingFlags.Static)!.GetValue(null)!;
+var docs=(string[])cdp.Assembly.GetType("BeyondShell.Core",true)!
+    .GetField("ChatDocuments",BindingFlags.NonPublic|BindingFlags.Static)!.GetValue(null)!;
+using(var registry=cdp.Assembly.GetManifestResourceStream("Beyond.ChatAdapters")!)
+{
+    var matches=JsonNode.Parse(registry)!.AsArray().SelectMany(x=>x!["matches"]!.AsArray())
+        .Select(x=>x!.GetValue<string>());
+    if(!docs.Select(x=>"https://"+x).SequenceEqual(matches)) throw new Exception("CDP document patterns differ");
+}
+foreach(string route in new[]{"web.whatsapp.com/","www.messenger.com/t/1","www.facebook.com/messages/1",
+    "www.instagram.com/direct/","instagram.com/direct/","voice.google.com/","www.textnow.com/messaging",
+    "web.snapchat.com/","www.snapchat.com/web","www.pof.com/","pof.com/"})
+    if(!chatUrl.IsMatch("https://"+route)||chatUrl.IsMatch("http://"+route))
+        throw new Exception("Chat health URL mismatch: "+route);
+foreach(string route in new[]{"www.facebook.com/","instagram.com/profile/","www.textnow.com/login",
+    "www.snapchat.com/","web.whatsapp.com.example.org/"})
+    if(chatUrl.IsMatch("https://"+route)) throw new Exception("Unexpected chat health URL: "+route);
 foreach(var host in new[]{"usc1.badoo.com","euw4.badoo.com","www.badoo.com","badoo.com","eu-1.chat.badoo.com"})
     if(!chatUrl.IsMatch($"https://{host}/pt-BR/messages/42")||!chatUrl.IsMatch($"https://{host}/messages/42")||
        chatUrl.IsMatch($"https://{host}/profile/42")||chatUrl.IsMatch($"https://{host}/login"))

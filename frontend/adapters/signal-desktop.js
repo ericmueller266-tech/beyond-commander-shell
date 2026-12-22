@@ -1,0 +1,174 @@
+function signalDesktop() {
+  return {
+    enterOnly: true,
+    desktop: true,
+    recheckDraft: true,
+    editors: ({ visible }) =>
+      [...document.querySelectorAll(globalThis.__sdGate.field)]
+        .filter(visible)
+        .concat(globalThis.__sdGate.captions()),
+    contactControl: (target) => globalThis.__sdGate.approved({ target }),
+    isEnterOnly(el, composerAdapter) {
+      if (
+        !el.matches(globalThis.__sdGate.field) ||
+        el.closest('[role=dialog],dialog,.module-Modal') ||
+        document.activeElement !== el ||
+        composerAdapter.buttonFor(el)
+      )
+        return false;
+      const area = el.closest('.CompositionArea') || el.closest('[data-testid="CompositionInput"]');
+      return (
+        !area.querySelector('.CompositionArea__button-edit,.CompositionArea__button-send') &&
+        ![...area.querySelectorAll('button,[role=button],input[type=submit]')].some(
+          (b) =>
+            composerAdapter.sendButton(b) ||
+            /send|发送|傳送|送信|enviar/i.test(
+              [b.ariaLabel, b.title, b.className, b.dataset.testid, b.textContent].join(' '),
+            ),
+        )
+      );
+    },
+    manualText: (el) =>
+      el.matches(globalThis.__sdGate.field) &&
+      !el.closest('.CompositionArea')?.querySelector('.module-quote,[class*="Attachment"]'),
+    approved: (e) => globalThis.__sdGate.approved(e),
+    nativeInput: (e) =>
+      e.isTrusted &&
+      e.target.closest?.(globalThis.__sdGate.field) &&
+      ((e.type === 'beforeinput' &&
+        /^(insertText|insertCompositionText|insertFromPaste|delete)/.test(e.inputType)) ||
+        e.type === 'paste'),
+// #messages
+    messages() {
+      function signalConversationVisible() {
+        const visibleNode = (n) =>
+          !!n.getClientRects().length &&
+          getComputedStyle(n).visibility === 'visible' &&
+          !n.closest('[aria-hidden="true"],[hidden]');
+        if (
+          [
+            ...document.querySelectorAll(
+              globalThis.__sdGate.field + ',.module-ConversationHeader__header__info__title',
+            ),
+          ].some(visibleNode)
+        )
+          return true;
+        return (
+          !!globalThis.__sdGate.thread() &&
+          [...document.querySelectorAll('.module-message__text')].some(visibleNode)
+        );
+      }
+      return {
+        conversationVisible: signalConversationVisible,
+        observeConversation() {
+          const sends = new WeakMap();
+          setInterval(() => {
+            if (document.hidden) return;
+            const thread = globalThis.__sdGate.thread();
+            if (!thread) return;
+            for (const node of document.querySelectorAll(
+              '.module-message--outgoing .module-message__metadata__status-icon--sending',
+            )) {
+              const state = sends.get(node),
+                now = Date.now();
+              if (!state || state.thread !== thread || now - state.last > 15000) {
+                sends.set(node, { thread, start: now, last: now });
+                continue;
+              }
+              state.last = now;
+              if (!state.warned && now - state.start >= 45000) {
+                state.warned = true;
+                notify(
+                  navigator.onLine
+                    ? 'Signal 仍在发送。请检查网络、手机端消息和已关联设备，避免重复发送。'
+                    : '网络已断开，请恢复连接后核对发送状态，避免重复发送。',
+                );
+              }
+            }
+          }, 5000);
+          let wasChat,
+            queued = false;
+          const checkChat = () => {
+            queued = false;
+            const isChat = signalConversationVisible();
+            if (isChat === wasChat) return;
+            wasChat = isChat;
+            if (!isChat) {
+              if (crmOpen()) crmCommand('close');
+              globalThis.closeBeyondMediaDraft?.();
+              for (const id of ['bt-more-tools', 'bt-rail-menu']) {
+                const el = document.getElementById(id);
+                if (el) {
+                  el.hidden = true;
+                  el.style.setProperty('display', 'none', 'important');
+                }
+              }
+            }
+            applyBar();
+          };
+          const queueChat = (changes) => {
+            if (queued || document.hidden) return;
+            if (
+              Array.isArray(changes) &&
+              changes.every((m) =>
+                m.target.closest?.('#ct-ui,[data-tr-owned],.ql-editor,.module-message__text'),
+              )
+            )
+              return;
+            queued = true;
+            setTimeout(checkChat, 80);
+          };
+          document.addEventListener('visibilitychange', queueChat);
+          new MutationObserver(queueChat).observe(document.body, {
+            subtree: true,
+            childList: true,
+            attributes: true,
+            attributeFilter: ['hidden', 'aria-hidden', 'class'],
+          });
+          window.addEventListener('resize', queueChat);
+          queueChat();
+        },
+        reminderRows: (key) =>
+          [
+            ...document.querySelectorAll('.module-conversation-list__item--contact-or-conversation[data-id]'),
+          ].filter((n) => 'signal:' + n.dataset.id === key),
+        clickReminder(nodes) {
+          nodes[0].click();
+          return true;
+        },
+        hasThread: () => !!globalThis.__sdGate.thread(),
+        legacyKey: () => ['signalDesktop', globalThis.__sdGate.thread(), globalThis.__sdGate.label()],
+        getContactKey: () => JSON.stringify(['signalDesktop', globalThis.__sdGate.thread()]),
+        sender(el) {
+          if (el.closest('.module-message__text--outgoing,.module-message--outgoing')) return '我';
+          if (el.closest('.module-message__text--incoming,.module-message--incoming')) return '对方';
+        },
+        readText(el) {
+          if (el.matches('.module-message__text')) {
+            if (el.closest('.module-message__alt-accessibility-tree')) return '';
+            const clone = el.cloneNode(true);
+            clone
+              .querySelectorAll('[data-tr-owned],button,time,[class*="metadata"],[class*="timestamp"]')
+              .forEach((n) => n.remove());
+            return clean(clone.textContent);
+          }
+        },
+        appendInside: (el) => el.matches('.module-message__text'),
+        isMessageText: (el) =>
+          el.matches(
+            '.module-message__text:not(.module-message__text--error):not(.module-message__text--delete-for-everyone)',
+          ) &&
+          !el.closest('.module-message__alt-accessibility-tree') &&
+          !!original(el) &&
+          !!el.getClientRects().length,
+        readMessages: () =>
+          new Set(
+            [...document.querySelectorAll('.module-message__text')].filter(
+              (n) => nearScreen(n) && isMessageText(n),
+            ),
+          ),
+      };
+    },
+// #endmessages
+  };
+}
