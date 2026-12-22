@@ -124,9 +124,11 @@ internal sealed class CommanderPet : Form
         if(!Convert.TryFromBase64String(raw,bytes,out int size)||size!=bytes.Length)return null;
         for(int i=0;i<size;i+=4)(bytes[i],bytes[i+2])=(bytes[i+2],bytes[i]);
         var b=new Bitmap(96,104,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        var data=b.LockBits(new Rectangle(0,0,96,104),System.Drawing.Imaging.ImageLockMode.WriteOnly,b.PixelFormat);
-        try{System.Runtime.InteropServices.Marshal.Copy(bytes,0,data.Scan0,size);}finally{b.UnlockBits(data);}
-        return b;
+        try{
+            var data=b.LockBits(new Rectangle(0,0,96,104),System.Drawing.Imaging.ImageLockMode.WriteOnly,b.PixelFormat);
+            try{System.Runtime.InteropServices.Marshal.Copy(bytes,0,data.Scan0,size);}finally{b.UnlockBits(data);}
+            return b;
+        }catch{b.Dispose();throw;}
     }
     void LoadLevels(JsonNode doc){
         ClearLevels();

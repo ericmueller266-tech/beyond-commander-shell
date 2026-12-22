@@ -55,8 +55,8 @@ namespace BeyondShell.SignalBridge
 
             speech.Dispose();
             try { await speech.FormatMedia(new JsonObject(), "video", null, default); throw new Exception("conversion after shutdown"); }
-            catch (MediaError) { }
-            if (speech.converting != 0) throw new Exception("conversion left busy");
+            catch (BridgeMediaFormatException) { }
+            if (BridgeMediaFormat.Converting) throw new Exception("conversion left busy");
 
             // The candidate path is occupied again before post-install inspection fails.
             string candidate = Directory.CreateDirectory(Path.Combine(root, "candidate")).FullName;

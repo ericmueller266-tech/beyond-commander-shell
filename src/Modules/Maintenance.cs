@@ -70,7 +70,7 @@ internal static class Maint
                         inf.ReadExactly(d);
                         if (inf.ReadByte() != -1) throw new InvalidDataException();
                     }
-                    catch { throw new Exception("zip 文件已损坏（下载不完整？）：" + name); }
+                    catch (Exception e) when (e is IOException or InvalidDataException) { throw new InvalidDataException("zip 文件已损坏（下载不完整？）：" + name, e); }
                 }
                 else throw new Exception("不支持的压缩方式：" + name);
                 if (d.Length != usize || crc32(d) != crc) throw new Exception("zip 里的文件校验不对（下载不完整？）：" + name);
@@ -88,7 +88,11 @@ internal static class Maint
 
     public static byte[] writeZip(IEnumerable<(string name, byte[] data)> entries)
     {
-        var outp = new MemoryStream(); var central = new MemoryStream(); int count = 0;
+        using var outp = new MemoryStream();
+        using var central = new MemoryStream();
+        using var lh = new BinaryWriter(outp, Encoding.UTF8, true);
+        using var ch = new BinaryWriter(central, Encoding.UTF8, true);
+        int count = 0;
         var now = DateTime.Now;
         ushort dt = (ushort)(((now.Hour << 11) | (now.Minute << 5) | (now.Second >> 1)) & 0xffff), dd = (ushort)((((now.Year - 1980) << 9) | (now.Month << 5) | now.Day) & 0xffff);
         foreach (var (nm, data) in entries)
@@ -96,18 +100,16 @@ internal static class Maint
             byte[] name = Encoding.UTF8.GetBytes(nm);
             byte[] comp; using (var ms = new MemoryStream()) { using (var def = new DeflateStream(ms, CompressionLevel.Optimal, true)) def.Write(data); comp = ms.ToArray(); }
             uint crc = crc32(data); uint off = (uint)outp.Length;
-            var lh = new BinaryWriter(outp, Encoding.UTF8, true);
             lh.Write(0x04034b50u); lh.Write((ushort)20); lh.Write((ushort)0x800); lh.Write((ushort)8); lh.Write(dt); lh.Write(dd);
             lh.Write(crc); lh.Write((uint)comp.Length); lh.Write((uint)data.Length); lh.Write((ushort)name.Length); lh.Write((ushort)0);
             lh.Write(name); lh.Write(comp); lh.Flush();
-            var ch = new BinaryWriter(central, Encoding.UTF8, true);
             ch.Write(0x02014b50u); ch.Write((ushort)20); ch.Write((ushort)20); ch.Write((ushort)0x800); ch.Write((ushort)8); ch.Write(dt); ch.Write(dd);
             ch.Write(crc); ch.Write((uint)comp.Length); ch.Write((uint)data.Length); ch.Write((ushort)name.Length); ch.Write((ushort)0); ch.Write((ushort)0);
             ch.Write((ushort)0); ch.Write((ushort)0); ch.Write(0u); ch.Write(off); ch.Write(name); ch.Flush();
             count++;
         }
         long cdOff = outp.Length; byte[] cd = central.ToArray(); outp.Write(cd);
-        var end = new BinaryWriter(outp, Encoding.UTF8, true);
+        using var end = new BinaryWriter(outp, Encoding.UTF8, true);
         end.Write(0x06054b50u); end.Write((ushort)0); end.Write((ushort)0); end.Write((ushort)count); end.Write((ushort)count); end.Write((uint)cd.Length); end.Write((uint)cdOff); end.Write((ushort)0); end.Flush();
         return outp.ToArray();
     }

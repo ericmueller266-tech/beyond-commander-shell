@@ -705,6 +705,13 @@ internal static partial class Core
 
     static void CheckSafety()
     {
+        listenRec = new LoopbackRecorder();
+        listenState = "recording";
+        listenFinish("stopped");
+        if (listenRec != null || listenState != "error" || string.IsNullOrEmpty(listenError))
+            throw new Exception("empty recording left the recorder active");
+        listenOp("listenCancel").GetAwaiter().GetResult();
+        if (listenState != "idle") throw new Exception("cancel failed to reset recording");
         if (!AppLock.Valid("123456") || AppLock.Valid("123456\n") || AppLock.Valid("１２３４５６"))
             throw new Exception("PIN must be six ASCII digits");
         string root = AppContext.BaseDirectory;
@@ -724,6 +731,9 @@ internal static partial class Core
         try
         {
             byte[] zip = Maint.writeZip(new[] { ("a", new byte[] { 1 }) });
+            File.WriteAllBytes(file, Maint.writeZip([("a", new byte[] { 1 }), ("目录/b", new byte[] { 2 })]));
+            if (!Maint.readZip(file).SelectMany(entry => entry.data()).SequenceEqual(new byte[] { 1, 2 }))
+                throw new Exception("multi-entry ZIP did not round trip");
             int end = zip.Length - 22, central = BitConverter.ToInt32(zip, end + 16);
             foreach (int offset in new[] { end + 16, central + 28, central + 42 })
             {

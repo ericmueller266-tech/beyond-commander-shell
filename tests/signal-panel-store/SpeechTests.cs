@@ -128,13 +128,61 @@ static partial class BridgeDiffTests
             ("""{"start":"12.25","end":"27.25"}""",true,"ok")})
         {
             string actual = "ok";
-            try { BridgeSpeech.Clip(JsonNode.Parse(clip), gif); }
-            catch (BridgeSpeech.MediaError error) { actual = error.Code; }
+            try { BridgeMediaFormat.NormalizeClip(JsonNode.Parse(clip), gif ? "gif" : "video"); }
+            catch (BridgeMediaFormatException error) { actual = error.Code; }
             Check(actual == code, "media: clip " + clip);
         }
         var still = new JsonObject { ["contentType"] = "image/gif", ["base64"] = "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" };
         try { await speech.FormatMedia(still, "gif", null, default); Check(false, "media accepted single frame"); }
-        catch (BridgeSpeech.MediaError e) { Check(e.Code == "not-animated", "media: reject single frame"); }
+        catch (BridgeMediaFormatException e) { Check(e.Code == "not-animated", "media: reject single frame"); }
+        var attempts = new List<bool>();
+        await BridgeMediaFormat.EncodeAsync((retry, token) =>
+        {
+            attempts.Add(retry);
+            if (!retry) throw new BridgeMediaFormatException("media-conversion", "first encoder unavailable");
+            return Task.CompletedTask;
+        }, default);
+        Check(attempts.SequenceEqual(new[] { false, true }), "media: one fallback after encoder failure");
+        attempts.Clear();
+        try
+        {
+            await BridgeMediaFormat.EncodeAsync((retry, token) =>
+            {
+                attempts.Add(retry);
+                throw new BridgeMediaFormatException("media-conversion", "invalid source");
+            }, default);
+        }
+        catch (BridgeMediaFormatException) { }
+        Check(attempts.Count == 2, "media: persistent errors have a bounded retry");
+        attempts.Clear();
+        try
+        {
+            await BridgeMediaFormat.EncodeAsync((retry, token) =>
+            {
+                attempts.Add(retry);
+                return BridgeMediaFormat.RunProcessAsync(Environment.ProcessPath, ["--test-hang"], root, token);
+            }, default, 500);
+            Check(false, "media: timeout missing");
+        }
+        catch (BridgeMediaFormatException e)
+        {
+            Check(attempts.Count == 1 && e.Message.Contains("超时"), "media: stop hanging process without retry");
+        }
+        using (var stopEncode = new CancellationTokenSource())
+        {
+            attempts.Clear();
+            try
+            {
+                await BridgeMediaFormat.EncodeAsync((retry, token) =>
+                {
+                    attempts.Add(retry);
+                    stopEncode.Cancel();
+                    throw new BridgeMediaFormatException("media-conversion", "shutdown");
+                }, stopEncode.Token);
+                Check(false, "media: ignored caller cancellation");
+            }
+            catch (OperationCanceledException) { Check(attempts.Count == 1, "media: caller cancellation stops fallback"); }
+        }
         Directory.Move(current, current + ".previous");
         Check((bool)(await Call("GET", status)).Body["ready"], "speech previous runtime fallback");
         File.WriteAllText(Path.Combine(current + ".previous", "ready.json"), """{"whisper":"../whisper-cli.exe"}""");

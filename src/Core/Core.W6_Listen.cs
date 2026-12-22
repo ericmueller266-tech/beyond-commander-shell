@@ -41,7 +41,16 @@ internal static partial class Core
                 listenRec?.Dispose();
                 listenRun++; listenText = listenError = listenNote = ""; listenSeconds = 0;
                 listenRec = new LoopbackRecorder();
-                listenRec.Start();
+                try { listenRec.Start(); }
+                catch
+                {
+                    var failed = listenRec;
+                    listenRec = null;
+                    listenState = "error";
+                    listenError = "录音启动失败，请重试";
+                    try { failed.Dispose(); } catch (ThreadStateException) { }
+                    throw;
+                }
                 listenState = "recording";
                 log("listen start", listenRun);
                 clearTimeout(listenWatch);
@@ -193,24 +202,35 @@ internal static partial class Core
     {
         clearTimeout(listenWatch);
         var rec = listenRec; if (rec == null) return;
-        rec.Stop();
-        listenSeconds = rec.Seconds;
-        log("listen stop", why, Math.Round(listenSeconds, 1), "s heard", rec.HeardSound, rec.Error);
-        if (!rec.HeardSound || listenSeconds < 0.5)
+        listenRec = null;
+        byte[] wav;
+        try
         {
-            listenRec = null; rec.Dispose();
+            rec.Stop();
+            listenSeconds = rec.Seconds;
+            log("listen stop", why, Math.Round(listenSeconds, 1), "s heard", rec.HeardSound, rec.Error);
+            if (!rec.HeardSound || listenSeconds < 0.5)
+            {
+                listenState = "error";
+                listenError = rec.Error != "" && !rec.Interrupted ? rec.Error
+                    : "没录到声音：先点「开始录制」，再在聊天里播放语音；电脑静音或音量为 0 时录不到。";
+                return;
+            }
+            var notes = new List<string>();
+            if (rec.Interrupted) notes.Add(rec.Error + "，已转写录到的部分");
+            if (rec.StartedMidSound) notes.Add("按下录制时已经在放声音，开头可能没录全");
+            if (why == "max") notes.Add("录满 10 分钟，已自动停止");
+            listenNote = string.Join("；", notes);
+            wav = rec.Wav();
+        }
+        catch (Exception e)
+        {
             listenState = "error";
-            listenError = rec.Error != "" && !rec.Interrupted ? rec.Error
-                : "没录到声音：先点「开始录制」，再在聊天里播放语音；电脑静音或音量为 0 时录不到。";
+            listenError = "录音处理失败，请重试";
+            log("listen finish", e.GetType().Name);
             return;
         }
-        var notes = new List<string>();
-        if (rec.Interrupted) notes.Add(rec.Error + "，已转写录到的部分");
-        if (rec.StartedMidSound) notes.Add("按下录制时已经在放声音，开头可能没录全");
-        if (why == "max") notes.Add("录满 10 分钟，已自动停止");
-        listenNote = string.Join("；", notes);
-        byte[] wav = rec.Wav();
-        listenRec = null; rec.Dispose();
+        finally { rec.Dispose(); }
         listenState = "transcribing";
         int run = listenRun;
         var cts = listenCts = new CancellationTokenSource();
