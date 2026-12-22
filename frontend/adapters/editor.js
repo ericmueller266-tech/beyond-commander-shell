@@ -1,9 +1,3 @@
-function editingGesture(e) {
-    if (e.type==='beforeinput') return e.inputType==='insertLineBreak' || e.inputType==='insertCompositionText';
-    if (!e.type.startsWith('key')) return false;
-    return e.isComposing || e.keyCode===229 || (e.key==='Enter'||e.code==='Enter'||e.code==='NumpadEnter') &&
-        e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
-}
 function editingField(e) {
     return editingGesture(e) && e.target?.closest?.('textarea,input[type=text],input:not([type]),[contenteditable]:not([contenteditable=false]),[role=textbox]');
 }

@@ -157,7 +157,7 @@ jobs:
       - name: Build frontend and compatibility extension
         run: node tools/build-patch-bundle.cjs payload/resources/app/patch
       - name: Check shared translation handling, context and bounded retries
-        run: node --test tests/adapters.cjs tests/listen-install.cjs tests/retry-deepl.cjs tests/reply-clock.test.cjs tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs tests/web-bubble-history.cjs tests/composer-scope.cjs tests/stability.cjs
+        run: node --test tests/send-gate.cjs tests/translation-pipeline.cjs tests/adapters.cjs tests/listen-install.cjs tests/retry-deepl.cjs tests/reply-clock.test.cjs tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs tests/web-bubble-history.cjs tests/composer-scope.cjs tests/stability.cjs
       - name: Signal entry opens from the workbench
         run: node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web
       - name: Open new and stopped bridge accounts from management

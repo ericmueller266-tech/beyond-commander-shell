@@ -1,0 +1,103 @@
+    const original = el => {
+        const body = messageRules.readText?.(el);
+        if (body !== undefined) return body;
+        if (!el.querySelector('[data-tr-owned]')) return clean(el.innerText || el.textContent);
+        const copy = el.cloneNode(true);
+        copy.querySelectorAll('[data-tr-owned]').forEach(n => n.remove());
+        copy.querySelectorAll('br').forEach(n => n.replaceWith('\n'));
+        return clean(copy.textContent);
+    };
+
+
+    function paintedBubble(el) {
+        try {
+            const cs = getComputedStyle(el);
+            const radius = Math.max(parseFloat(cs.borderTopLeftRadius) || 0, parseFloat(cs.borderTopRightRadius) || 0, parseFloat(cs.borderBottomLeftRadius) || 0, parseFloat(cs.borderBottomRightRadius) || 0);
+            const bg = cs.backgroundColor || '', fill = (!!bg && bg !== 'transparent' && !/,\s*0(?:\.0+)?\s*\)$/.test(bg)) || /gradient/.test(cs.backgroundImage || '');
+            const line = (parseFloat(cs.borderTopWidth) || 0) > 0 && cs.borderTopStyle !== 'none' && (parseFloat(cs.borderBottomWidth) || 0) > 0;
+            return radius >= 6 && (fill || line);
+        } catch { return false; }
+    }
+
+    // 通用：输入框正上方那块能滚动的区域就是消息列表（不依赖网站的类名 / 标记；网站专用规则一条都没找到时才用）。
+    let genericListEl = null, genericListAt = 0;
+    function scrollableAt(x, y) {
+        for (const n of document.elementsFromPoint(x, y)) {
+            if (own(n) || n === document.body || n === document.documentElement) continue;
+            const cs = getComputedStyle(n);
+            if (/(auto|scroll)/.test(cs.overflowY) && (n.scrollHeight > n.clientHeight + 4 || n.childElementCount >= 3)) return n;
+        }
+        return null;
+    }
+    function genericList() {
+        const now = Date.now();
+        if (now - genericListAt < 1500 && genericListEl?.isConnected) return genericListEl;
+        genericListAt = now; genericListEl = null;
+        const ed = composerAdapter.editors()[0]; if (!ed) return null;
+        const er = ed.getBoundingClientRect(), x = er.left + Math.min(er.width / 2, 160);
+        for (const dy of [48, 120, 220]) {
+            const y = er.top - dy; if (y < 40) break;
+            const el = scrollableAt(x, y);
+            if (!el || el.closest('#side,#pane-side,nav,[role="navigation"],aside')) continue;
+            const r = el.getBoundingClientRect();
+            if (r.height < 100 || r.width < 160 || r.bottom > er.top + 12) continue;
+            genericListEl = el; break;
+        }
+        if (!genericListEl) {
+            // 整页一起滚动的网站（没有单独的滚动区域）：取输入框上方最近的列表元素
+            let best = null, gap = Infinity;
+            for (const el of document.querySelectorAll('ul,ol,[role="list"],[role="log"],[role="feed"]')) {
+                if (own(el) || el.closest('nav,[role="navigation"],aside,header,footer,#side,#pane-side') || !visible(el)) continue;
+                const r = el.getBoundingClientRect();
+                if (!el.childElementCount || r.width < 160 || r.bottom > er.top + 12 || r.right < er.left || r.left > er.right) continue;
+                const g = er.top - r.bottom;
+                if (g < gap && g < 400) { best = el; gap = g; }
+            }
+            genericListEl = best;
+        }
+        return genericListEl;
+    }
+    const UI_LABEL = /^(?:you sent|you replied|you unsent a message|seen|sent|delivered|read|edited|today|yesterday|active now|typing…?|已发送|已读|已送达|已编辑|今天|昨天|对方正在输入…?)$/i;
+    function genericTexts(list, allowButtons = false) {
+        const out = [], seen = new Set();
+        const skip = (allowButtons ? '' : 'button,[role="button"],') + 'time,svg,script,style,h1,h2,h3,header,footer,[aria-hidden="true"],[contenteditable],textarea,input';
+        const walker = document.createTreeWalker(list, NodeFilter.SHOW_TEXT);
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (clean(n.nodeValue).length < 2) continue;
+            let el = n.parentElement;
+            if (!el || own(el) || el.closest(skip)) continue;
+            // 往上穿过行内的包装（span / b / a …），停在块级元素或带 dir 的文字容器上。
+            // 只有外层里全是行内内容（同一段文字被拆成几段）才往上走；外层里还有段落等块级内容时，
+            // 这个行内元素是独立的一项（比如气泡里正文后面的时间），停在它本身 —— 否则会把整个气泡（正文 + 时间）当成一条消息。
+            // 我们自己放进去的译文不算（不然译文一放进去，下次就停在里面那段文字上，同一条又出一份译文）
+            const inlineOnly = parent => [...parent.children].every(c => c === el || own(c) || getComputedStyle(c).display.startsWith('inline') || !clean(c.textContent));
+            while (el.parentElement && el.parentElement !== list && !el.hasAttribute('dir') && getComputedStyle(el).display.startsWith('inline') && inlineOnly(el.parentElement)) el = el.parentElement;
+            if (!seen.has(el)) { seen.add(el); out.push(el); }
+        }
+        return out.filter(e => !out.some(o => o !== e && o.contains(e)));   // 同一条消息只取最外层的文字容器
+    }
+
+
+    // R53：以前每次扫描都对聊天里的每一条消息量一次位置（getClientRects / getBoundingClientRect），消息一多、页面一忙，
+    // 每 0.35 秒就要量几百上千次。现在交给浏览器的 IntersectionObserver 记着哪些消息在屏幕附近，扫描时只量这几十条。
+    // 第一次见到的消息仍当场量一次（不多等一帧）；消息滚进屏幕时浏览器会通知，马上补扫。
+    const ioTargets = new Set(), ioNear = new WeakSet(); let ioPrune = 0;
+    const io = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+        let any = false;
+        for (const e of entries) { if (e.isIntersecting) { if (!ioNear.has(e.target)) any = true; ioNear.add(e.target); } else ioNear.delete(e.target); }
+        if (any) scheduleScan();
+    }, { rootMargin: '200px 0px 200px 0px' }) : null;
+    const nearScreen = el => {
+        if (!io) return onScreen(el);
+        if (!ioTargets.has(el)) { ioTargets.add(el); io.observe(el); return onScreen(el); }
+        return ioNear.has(el) && visible(el);
+    };
+    function pruneIo() {
+        if (!io || ++ioPrune % 20) return;
+        for (const el of ioTargets) if (!el.isConnected) { io.unobserve(el); ioTargets.delete(el); ioNear.delete(el); }
+    }
+    function candidates() {
+        pruneIo();
+        if (!composerAdapter.active()) return new Set();
+        return composerAdapter.readMessages();
+    }
