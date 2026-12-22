@@ -1,5 +1,6 @@
     const sendControl = target => composerAdapter.sendButton(target);
-    const buttonFor = el => composerAdapter.findSendButton(el);
+    const buttonFor = (el, clicked) => clicked && composerAdapter.captionButton(el, clicked) ||
+        composerAdapter.findSendButton(el) || composerAdapter.captionButton(el);
     function askConfirm() {
         pending = snapshot(); ensureUI();
         confirmation.textContent = '再次按 Enter 或点击发送；改字、Esc、切换聊天取消（5 秒内）';

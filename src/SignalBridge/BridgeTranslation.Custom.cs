@@ -26,20 +26,22 @@ internal sealed partial class BridgeTranslation
         KeepAlivePingDelay = TimeSpan.FromSeconds(30),
         KeepAlivePingTimeout = TimeSpan.FromSeconds(10),
         AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate|DecompressionMethods.Brotli,
-        ConnectCallback=async (context,ct) =>
-        {
-            var endpoint=context.DnsEndPoint;
-            var addresses=await Dns.GetHostAddressesAsync(endpoint.Host,ct);
-            if (!PublicAddresses(addresses)) throw new HttpRequestException("Non-public translation endpoint");
-            var socket=new Socket(SocketType.Stream,ProtocolType.Tcp) { NoDelay=true };
-            try
-            {
-                await socket.ConnectAsync(addresses,endpoint.Port,ct);
-                return new NetworkStream(socket,true);
-            }
-            catch { socket.Dispose(); throw; }
-        }
+        ConnectCallback=ConnectPublic
     }) { Timeout=Timeout.InfiniteTimeSpan };
+
+    internal static async ValueTask<Stream> ConnectPublic(SocketsHttpConnectionContext context, CancellationToken ct)
+    {
+        var endpoint=context.DnsEndPoint;
+        var addresses=await Dns.GetHostAddressesAsync(endpoint.Host,ct);
+        if (!PublicAddresses(addresses)) throw new HttpRequestException("Non-public endpoint");
+        var socket=new Socket(SocketType.Stream,ProtocolType.Tcp) { NoDelay=true };
+        try
+        {
+            await socket.ConnectAsync(addresses,endpoint.Port,ct);
+            return new NetworkStream(socket,true);
+        }
+        catch { socket.Dispose(); throw; }
+    }
 
     static Channel CustomChannel(JsonObject input,string protocol,string model,string key)
     {

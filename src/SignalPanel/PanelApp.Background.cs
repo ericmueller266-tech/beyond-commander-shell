@@ -89,29 +89,30 @@ internal sealed partial class PanelApp
     DateTime? translatorGoneSince;
     DateTime translatorNextCheck = DateTime.MinValue;
     public bool BindToTranslator => !File.Exists(Path.Combine(Places.Here, "panel-standalone.flag"));
-    public string TranslatorExe => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Places.Here.TrimEnd('\\')) ?? Places.Here, "Application", "wavebox.exe"));
+    public string TranslatorExe => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(Places.Here.TrimEnd('\\')) ?? Places.Here, "出海指挥舱.exe"));
     public Func<bool> TranslatorRunning;
 
-    bool DefaultTranslatorRunning()
+    internal bool DefaultTranslatorRunning()
     {
-        // 指挥舱工作台（Chrome / AdsPower 启动器）运行时把自己的 PID 写在这里
-        try
-        {
-            string pidFile = Path.Combine(Places.LocalAppData, "BeyondTranslator", "workbench.pid");
-            if (File.Exists(pidFile) && int.TryParse(File.ReadAllText(pidFile).Trim(), out int wbPid))
-            {
-                using var wb = Process.GetProcessById(wbPid);
-                if (string.Equals(wb.ProcessName, "node", StringComparison.OrdinalIgnoreCase)) return true;
-            }
-        }
-        catch { }
         string exe = TranslatorExe;
-        foreach (var p in Process.GetProcessesByName("wavebox"))
+        foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
         {
             using (p)
             {
-                try { string path = p.MainModule?.FileName; if (path != null && string.Equals(Path.GetFullPath(path), exe, StringComparison.OrdinalIgnoreCase)) return true; }
-                catch { try { if (string.Equals(W.ProcessImage((uint)p.Id), exe, StringComparison.OrdinalIgnoreCase)) return true; } catch { } }
+                if (p.Id == Environment.ProcessId) continue;
+                try
+                {
+                    string image;
+                    try { image = p.MainModule?.FileName; }
+                    catch { image = W.ProcessImage((uint)p.Id); }
+                    if (!string.Equals(image, exe, StringComparison.OrdinalIgnoreCase)) continue;
+                    // Program.Main dispatches the helper modes before Core.Start.
+                    string[] argv = AccountRunner.SplitCommandLine(W.CommandLineOf((uint)p.Id));
+                    if (argv.Length == 0 || argv.Length > 1 && argv[1] is
+                        "--signal-panel" or "--signal-bridge" or "--guard" or "--extract-speech" or "--after-update-exit") continue;
+                    if (!p.HasExited) return true;
+                }
+                catch (Exception) { /* A process can exit between enumeration and inspection. */ }
             }
         }
         return false;

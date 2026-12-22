@@ -23,7 +23,8 @@ namespace BeyondShell.SignalPanel;
 // 面板所在的环境：测试时换成临时目录
 internal sealed class PanelPlaces
 {
-    public string Here;          // SignalPanel.ps1 / 面板程序所在目录（安装目录\Signal-web）
+    public string Here;          // 面板资源可由 --here 指定，不能据此信任可执行包。
+    public string InstallDir = Path.Combine(AppContext.BaseDirectory, "Signal-web");
     public string Root;          // 账号设置所在目录（默认 %USERPROFILE%\signalwebapp）
     public string Work => Path.Combine(Root, "signalwebapp-main");
     public string LocalAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -472,24 +473,12 @@ internal sealed class BridgeStatusReader
 
 internal static class BridgePackage
 {
-    // 网页桥压缩包：先认安装目录里的 signalwebapp-main.zip，没有再到几个常见位置找名字带 signalwebapp 的最新一个
     public static FileInfo FindZip(PanelPlaces p)
     {
-        var exact = new FileInfo(Path.Combine(p.Here, "signalwebapp-main.zip"));
-        if (exact.Exists) return exact;
-        var places = new[] { p.Here, p.Root, Path.Combine(p.UserProfile ?? "", "Downloads"), Path.Combine(p.UserProfile ?? "", "Desktop"), p.Desktop };
-        var hits = new List<FileInfo>();
-        foreach (string dir in places)
-        {
-            if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
-            try
-            {
-                hits.AddRange(new DirectoryInfo(dir).GetFiles("*.zip")
-                    .Where(f => f.Name.Contains("signalwebapp", StringComparison.OrdinalIgnoreCase)));
-            }
-            catch { }
-        }
-        return hits.OrderByDescending(f => f.LastWriteTime).FirstOrDefault();
+        var zip = new FileInfo(Path.Combine(p.InstallDir, "signalwebapp-main.zip"));
+        if (!zip.Exists || (zip.Directory.Attributes & FileAttributes.ReparsePoint) != 0 ||
+            (zip.Attributes & FileAttributes.ReparsePoint) != 0) return null;
+        return zip;
     }
 
     public static bool IsReady(PanelPlaces p) =>

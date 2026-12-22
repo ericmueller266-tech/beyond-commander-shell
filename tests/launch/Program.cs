@@ -25,7 +25,7 @@ internal static partial class Core
         async Task Expect(object result,string code)
         {
             value=result;
-            if(await SendEditorFailure(page,tag,privateText)!=code || unsafeExpression)
+            if(await SendEditorFailure(page,tag,privateText,false)!=code || unsafeExpression)
                 throw new Exception("unsafe or incorrect editor diagnostic");
         }
         try {
@@ -73,6 +73,16 @@ internal static partial class Core
                 calls.Any(c => J.S(c, "sessionId") != sid || !JsonNode.DeepEquals(c["params"], J.Node(new { requestId }))))
                 throw new Exception("302 must preserve Location and resume at the response stage");
         }
+        var rejected = new List<string>();
+        Cdp broken = null;
+        broken = new Cdp(raw => {
+            var command = JsonNode.Parse(raw);
+            rejected.Add(J.S(command, "method"));
+            broken.Receive(J.Stringify(new { id = (int)command["id"], error = new { code = -32602, message = "Invalid params" } }));
+        });
+        patchPageRequest(broken, sid, paused);
+        if (!rejected.SequenceEqual(new[] { "Fetch.continueResponse", "Fetch.failRequest" }))
+            throw new Exception("response errors must not bypass the response policy");
         Console.WriteLine("PASS 302 response resume and legacy Chromium fallback");
     }
 
@@ -85,6 +95,9 @@ internal static partial class Core
             FinalDraftDecision("中文","zh-CN","send")!="block" || FinalDraftDecision("中文","en","confirmed")!="review" ||
             FinalDraftDecision("中文","ja","send")!="block" || FinalDraftDecision("中文","yue","send")!="review" ||
             FinalDraftDecision("Hello","en","send")!="ok" || FinalDraftDecision("Hello原文","en","send")!="block" ||
+            FinalDraftDecision("","en","media")!="ok" || FinalDraftDecision("","en","send")!="block" ||
+            FinalDraftDecision("中文","en","media")!="block" || FinalDraftDecision("hello","en","media")!="block" ||
+            FinalDraftDecision("Hello","en","voice")!="ok" || FinalDraftDecision("中文","yue","voice")!="block" ||
             FinalDraftDecision("hello","en","")!="block")
             throw new Exception("host draft decision");
         var headers=ChatPolicy(JsonNode.Parse("""[{"name":"permissions-policy","value":"camera=(self), publickey-credentials-get=*, microphone=()"},{"name":"Set-Cookie","value":"a=1"},{"name":"Set-Cookie","value":"b=2"}]""").AsArray());
@@ -695,6 +708,13 @@ internal static partial class Core
 
     static void CheckSafety()
     {
+        listenRec = new LoopbackRecorder();
+        listenState = "recording";
+        listenFinish("stopped");
+        if (listenRec != null || listenState != "error" || string.IsNullOrEmpty(listenError))
+            throw new Exception("empty recording left the recorder active");
+        listenOp("listenCancel").GetAwaiter().GetResult();
+        if (listenState != "idle") throw new Exception("cancel failed to reset recording");
         if (!AppLock.Valid("123456") || AppLock.Valid("123456\n") || AppLock.Valid("１２３４５６"))
             throw new Exception("PIN must be six ASCII digits");
         string root = AppContext.BaseDirectory;
@@ -714,6 +734,9 @@ internal static partial class Core
         try
         {
             byte[] zip = Maint.writeZip(new[] { ("a", new byte[] { 1 }) });
+            File.WriteAllBytes(file, Maint.writeZip([("a", new byte[] { 1 }), ("目录/b", new byte[] { 2 })]));
+            if (!Maint.readZip(file).SelectMany(entry => entry.data()).SequenceEqual(new byte[] { 1, 2 }))
+                throw new Exception("multi-entry ZIP did not round trip");
             int end = zip.Length - 22, central = BitConverter.ToInt32(zip, end + 16);
             foreach (int offset in new[] { end + 16, central + 28, central + 42 })
             {

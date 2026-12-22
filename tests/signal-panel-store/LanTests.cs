@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
+using BeyondShell;
 using System.Text;
 using System.Text.Json.Nodes;
 using BeyondShell.SignalBridge;
@@ -13,17 +13,6 @@ static class LanTests
         using var l = new TcpListener(IPAddress.Loopback, 0);
         l.Start();
         return ((IPEndPoint)l.LocalEndpoint).Port;
-    }
-
-    static X509Certificate2 SelfSignedCert()
-    {
-        using var rsa = RSA.Create(2048);
-        var req = new CertificateRequest("CN=127.0.0.1", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        var san = new SubjectAlternativeNameBuilder();
-        san.AddIpAddress(IPAddress.Loopback);
-        req.CertificateExtensions.Add(san.Build());
-        using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(7));
-        return new X509Certificate2(cert.Export(X509ContentType.Pfx, "test"), "test", X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable);
     }
 
     internal static async Task CheckEventDeadline()
@@ -82,15 +71,58 @@ static class LanTests
         int port = FreePort();
         using var lan = new BridgeLan(tmp, tmp, 9302, port,
             (req, _) => Task.FromResult(new BridgeReply(200, new JsonObject { ["ok"] = true, ["path"] = req.RawUrl }).ToHttp()),
-            () => Array.Empty<LanNet>(),
-            () => Task.FromResult((SelfSignedCert(), "AA:BB:CC")));
+            () => Array.Empty<LanNet>());
         try
         {
+            Check(!BridgeLan.ValidTarget("other/path") && !BridgeLan.ValidTarget("//other") &&
+                BridgeLan.ValidTarget("/api/status"), "lan: only origin-form request targets");
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            Check(lan.TryBeginLogin("a", now) && !lan.TryBeginLogin("a", now) &&
+                lan.TryBeginLogin("b", now) && !lan.TryBeginLogin("c", now), "lan: reserve hash capacity per source");
+            lan.EndLogin("a", false);
+            lan.EndLogin("b", false);
+            for (int i = 0; i < 260; i++)
+            {
+                string ip = "10.0.0." + (i % 256);
+                if (!lan.TryBeginLogin(ip, now)) throw new Exception("login cache filled too early");
+                lan.EndLogin(ip, true);
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                if (!lan.TryBeginLogin("10.0.0.0", now)) throw new Exception("early rate limit");
+                lan.EndLogin("10.0.0.0", true);
+            }
+            Check(lan.TryBeginLogin("new", now) && !lan.TryBeginLogin("10.0.0.0", now), "lan: evict least recent, keep active limit");
+            lan.EndLogin("new", true);
             var view = lan.ConfigureAsync(new JsonObject { ["enabled"] = true, ["username"] = "alice", ["password"] = "SecretPassword123!" }, default).GetAwaiter().GetResult();
             Check((bool)view["enabled"] && (bool)view["listening"] && (string)view["username"] == "alice", "lan: ConfigureAsync enables and starts HTTPS listener");
             if (!(bool)view["listening"])
                 throw new InvalidOperationException($"Test HTTPS listener failed to start: {view["error"]}");
 
+            string tlsFile = Path.Combine(tmp, "tls.json");
+            var metadata = JsonNode.Parse(File.ReadAllText(tlsFile)).AsObject();
+            string pass = SecureFile.Decode(Convert.FromBase64String((string)metadata["sealedPassphrase"]), out bool plain);
+            Check(!plain && !metadata.ContainsKey("passphrase"), "lan: TLS metadata protected at creation");
+            metadata.Remove("sealedPassphrase");
+            metadata["passphrase"] = pass;
+            File.WriteAllText(tlsFile, metadata.ToJsonString());
+            lan.ConfigureAsync(new JsonObject { ["enabled"] = true, ["username"] = "alice" }, default).GetAwaiter().GetResult();
+            Check(!File.ReadAllText(tlsFile).Contains(pass), "lan: legacy TLS metadata migrated before HTTPS login");
+            foreach (bool corruptKey in new[] { false, true })
+            {
+                var old = JsonNode.Parse(File.ReadAllText(tlsFile)).AsObject();
+                if (corruptKey) File.WriteAllBytes(Path.Combine(tmp, "server.pfx"), [0, 1, 2]);
+                else
+                {
+                    var damaged = Convert.FromBase64String(old["sealedPassphrase"].ToString());
+                    damaged[^1] ^= 1;
+                    old["sealedPassphrase"] = Convert.ToBase64String(damaged);
+                    File.WriteAllText(tlsFile, old.ToJsonString());
+                }
+                var repaired = lan.ConfigureAsync(new JsonObject { ["enabled"] = true, ["username"] = "alice" }, default).GetAwaiter().GetResult();
+                Check((bool)repaired["listening"] && JsonNode.Parse(File.ReadAllText(tlsFile))["fingerprint"].ToString() != old["fingerprint"].ToString(),
+                    "lan: replace unusable TLS " + (corruptKey ? "key" : "secret"));
+            }
             using var handler = new HttpClientHandler
             {
                 UseProxy = false,
@@ -198,6 +230,11 @@ static class LanTests
             using var afterLogout = new HttpRequestMessage(HttpMethod.Get, origin + "/api/status");
             afterLogout.Headers.Add("Cookie", cookiePair);
             Check(http.SendAsync(afterLogout).GetAwaiter().GetResult().StatusCode == HttpStatusCode.Unauthorized, "lan: session invalidated after logout");
+            lan.CloseListener();
+            File.Delete(Path.Combine(tmp, "server.pfx"));
+            using var reopened = new BridgeLan(tmp, tmp, 9302, port, null, () => Array.Empty<LanNet>());
+            reopened.InitializeAsync().GetAwaiter().GetResult();
+            Check((bool)reopened.View()["listening"], "lan: repair missing key on startup");
         }
         finally
         {

@@ -1,6 +1,14 @@
 function installSendGate() {
   const raw = (el) => readSendEditor(el, 'visible') ?? el.value ?? el.innerText;
-  const exact = (el, text) => readSendEditor(el, 'visible') === text;
+  const exact = (el, text, stage, control) => readSendEditor(el,
+    stage==='media' && !el.matches('input,textarea,[contenteditable]') ? 'media' : 'visible', control) === text;
+  // A fresh host read cannot prove who changed a draft or which chat it came from.
+  const typed = new WeakMap();
+  function remember(el) {
+    if (sync(el) !== el) return;
+    changed();
+    typed.set(el, snapshot(el));
+  }
   function usable(s) {
     return (
       !!s &&
@@ -47,7 +55,6 @@ function installSendGate() {
   }
   const machine = createSendGate({
     now: () => performance.now(),
-    clearTimer: clearTimeout,
     onCancel(reason) {
       translated = null;
       cancelConfirm();
@@ -76,24 +83,35 @@ function installSendGate() {
         bottom = Math.min(innerHeight, rect.bottom);
       const hit =
         right > left && bottom > top && document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-      return !!hit && button.contains(hit);
+      if (!hit) return false;
+      if (button.contains(hit) || hit.contains(button) && button.parentElement === hit) return true;
+      const overlay = hit.closest('[data-tr-owned]');
+      if (!overlay || !(getComputedStyle(overlay).pointerEvents === 'none' || getComputedStyle(overlay).opacity === '0')) return false;
+      const below = document.elementsFromPoint((left+right)/2,(top+bottom)/2).find(n => !overlay.contains(n));
+      return !!below && (button.contains(below) || button.parentElement === below);
     },
     afterSend(el, text) {
+      typed.delete(el);
       translated = null;
       cancelConfirm();
       clearPreview();
       watchSentEcho(el, text);
     },
-    beginRead(el) {
+    beginRead(el, control) {
       const tag = crypto.randomUUID();
       el.setAttribute('data-bt-read', tag);
-      const current = () => el.dataset.btRead === tag;
+      // The host needs both ends of the route when a portal submits another form.
+      const form = control?.form || control?.closest('form');
+      control?.setAttribute('data-bt-submit-read', tag);
+      const current = () => el.dataset.btRead === tag && (!control ||
+        control.dataset.btSubmitRead === tag && (control.form || control.closest('form')) === form);
       return {
         tag,
         current,
-        recheck: () => !el.dispatchEvent(new Event('bt-recheck-' + tag, { cancelable: true })),
+        recheck: (suffix = '') => !el.dispatchEvent(new Event('bt-recheck-' + tag + suffix, { cancelable: true })),
         clear() {
-          if (current()) el.removeAttribute('data-bt-read');
+          if (el.dataset.btRead === tag) el.removeAttribute('data-bt-read');
+          if (control?.dataset.btSubmitRead === tag) control.removeAttribute('data-bt-submit-read');
         },
       };
     },
@@ -129,13 +147,35 @@ function installSendGate() {
       },
       true,
     );
+  async function preparePlain(el, b, text) {
+    const draft = typed.get(el);
+    if (!draft || !valid(draft)) return notify('草稿、引用或会话已改变，请重新编辑后发送');
+    if (leaksChinese(text)) return notify('草稿含未识别的全角字符，请修改后发送');
+    if (text !== raw(el)) {
+      const seq = machine.sequence;
+      writing = true;
+      try {
+        if (!await forceSetText(el, text) || seq !== machine.sequence ||
+            !draft.safe() || draft.mark !== stamp(el) || draft.epoch !== epoch ||
+            !await verify(el, text, cfg.lang) || seq !== machine.sequence ||
+            !draft.safe() || draft.mark !== stamp(el) || draft.epoch !== epoch) return;
+      } catch {
+        if (seq === machine.sequence) notify('无法核对标点，未发送');
+        return;
+      } finally { writing = false; }
+      remember(el);
+    }
+    if (!exact(el, text)) return notify('无法核对编辑器内容，未发送');
+    translated = { ...snapshot(el, true), verified: true };
+    if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
+    await release(el, b || buttonFor(el));
+  }
   function act(el, b) {
+    if (composing || machine.ime || writing || outgoing || machine.verifying) return;
     if (!strictGuardReady()) return notify(guardUnavailable);
     if (offline()) return notify(OFFLINE_MSG);
     if (sync(el) !== el) return cancel('会话已变化，未发送');
     changed();
-    if (composing || machine.ime || writing || outgoing || machine.verifying)
-      return cancel('输入或翻译尚未完成，已停止发送');
     if (needsReview()) return notify('请先核对译文');
     if (translated?.verified && !usable(translated)) {
       const retry = translated.edited && !b;
@@ -144,12 +184,18 @@ function installSendGate() {
     }
     if (
       b &&
-      leaksChinese(raw(el)) &&
+      plainDraft(raw(el)) === null &&
       !yueDraftOk(raw(el)) &&
       (cfg.lang === 'zh-CN' ? usable(translated) : hanConfirm)
     )
       return void release(el, b, true);
-    if (cfg.draft === 'off') return notify('请先开启输入翻译通道，未发送');
+    const plain = plainDraft(raw(el));
+    if (plain !== null && !usable(translated)) {
+      if (!plain.trim()) return;
+      if (messageRules.pending?.(stamp(el))) return notify(messageRules.pendingNotice);
+      return void preparePlain(el, b, plain);
+    }
+    if (plain === null && cfg.draft === 'off') return notify('请先开启输入翻译通道，未发送');
     if (!usable(translated)) {
       if (cfg.sendMode === 'shortcut') return notify('请先按 ' + (cfg.translateShortcut || 'F8') + ' 翻译');
       if (b) return notify('请先按回车翻译，再核对发送');
@@ -158,6 +204,23 @@ function installSendGate() {
     if (leakBlocked(raw(el))) return notify('本条含中文，须点击发送并确认');
     if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
     void release(el, b || buttonFor(el));
+  }
+  // Only the synthetic click on the active option may pass the unknown-button guard.
+  let selection;
+  const selecting = () => selection && choosingMention(selection.key) === selection.option &&
+    !composerAdapter.sendButton(selection.option) && !unknownSend(selection.option);
+  document.addEventListener('bt-final-mention', e => {
+    if (selection?.option === e.target && selection.click.currentTarget === window &&
+        selection.click.eventPhase === Event.CAPTURING_PHASE && selecting()) e.preventDefault();
+  }, true);
+  function finishButton(e, button) {
+    // Desktop has no MAIN listener. A final-event handler can still change Quill.
+    if (btSite.desktop && (button.dispatchEvent(new Event('bt-final-'+e.type, {bubbles:true,cancelable:true})) ||
+        !machine.finalModel(e.type,button))) {
+      stop(e);
+      cancel('编辑器草稿不一致，未发送');
+    }
+    return true;
   }
   function capture(e) {
     const target = e.composedPath?.()[0] || e.target;
@@ -169,17 +232,68 @@ function installSendGate() {
     if (key && !enter && e.key !== ' ') return false;
     const field = (key || paragraph) && composerAdapter.editorAt(target);
     if (field && key && !enter) return false;
+    if (selection?.click === e && selecting()) return true;
+    const option = field && choosingMention(e);
+    if (option) {
+      // A page may ignore the selection key and treat it as a send instead.
+      stop(e);
+      if (!machine.ime && !composing && !machine.verifying && !writing && !outgoing && !selection) {
+        const click = new MouseEvent('click', {bubbles:true,cancelable:true,composed:true});
+        selection = {click,option,key:e};
+        try {
+          if (selecting()) {
+            option.dispatchEvent(click);
+            // A keyboard-only picker cannot safely receive the composer's Enter.
+            if (selecting()) notify('若未选中联系人，请在候选列表中点选');
+          }
+        } finally { selection = null; }
+      }
+      return true;
+    }
     const submit = e.type === 'submit';
+    const native = !field && composerAdapter.nativeAction(submit ? e.submitter : target, submit ? target : null);
+    if (native && typeof native === 'object') {
+      const {editor:el, button} = native;
+      if (machine.acceptButton(e, button, el, el, submit, () => target === button.form))
+        return finishButton(e, button);
+      stop(e);
+      if (!e.isTrusted || e.type !== 'click' || e.detail !== 1 || machine.justCommitted(el)) return true;
+      const mark = stamp(el), rev = configRev, safe = watchComposer(el), url = location.href;
+      const form = button.form, draft = native.voice && (typed.get(el) || translated);
+      void machine.releaseMedia(el, button, () => {
+        const surface = composerAdapter.nativeAction(button);
+        return surface?.editor === el && surface.button === button && button.form === form && !button.disabled &&
+          surface.text === native.text && (!native.voice || draft?.el === el && valid(draft)) &&
+          !writing && !outgoing && !machine.ime && !composing && !document.hidden &&
+          strictGuardReady() && !offline() && configRev===rev && location.href===url && mark===stamp(el) && safe();
+      }, native.text);
+      return true;
+    }
+    if (!field && native === false) {
+      stop(e);
+      return true;
+    }
     const route = !field && composerAdapter.route(submit ? e.submitter : target);
     const fields = field
       ? [field]
       : submit
-        ? editors().filter((el) => target.contains(el))
+        ? composerAdapter.formFields(target)
         : route?.editors || [];
-    if (!fields.length) return false;
+    if (!fields.length) {
+      if (submit && readSendEditor(target,'form')!=='') {
+        stop(e);
+        return true;
+      }
+      return false;
+    }
     const el = fields[0],
       button = route?.button;
-    if (machine.acceptEnter(e, target, field, btSite.desktop)) return 'approved-enter';
+    if (machine.acceptEnter(e, target, field, btSite.desktop)) {
+      if (!btSite.desktop || machine.finalModel('enter',null)) return 'approved-enter';
+      stop(e);
+      cancel('编辑器草稿不一致，未发送');
+      return true;
+    }
     if (
       machine.acceptButton(
         e,
@@ -190,46 +304,16 @@ function installSendGate() {
         () => e.target === button.form && fields.length === 1,
       )
     )
-      return true;
+      return finishButton(e, button);
     if (field && editingGesture(e)) return true;
     if (machine.ime === el) {
       stop(e);
-      return true;
-    }
-    if (key && field && e.type === 'keyup') {
-      stop(e);
-      const prev = machine.keyUp(el, e.isTrusted);
-      if (prev?.next) {
-        // Do not mint a ticket until a potential second Enter has
-        // had a chance to cancel this press, even on a fast host.
-        const reviewed = translated;
-        setTimeout(() => {
-          if (
-            prev.seq === machine.sequence &&
-            reviewed === translated &&
-            !machine.held &&
-            document.activeElement === el &&
-            valid(prev.snapshot)
-          )
-            prev.next();
-        }, 250);
-      }
       return true;
     }
     if ((!field && !submit && e.type !== 'click') || (field && e.type !== 'keydown')) {
       stop(e);
       return true;
     }
-    if (
-      !field &&
-      !submit &&
-      !raw(el) &&
-      fields.length === 1 &&
-      !el.textContent &&
-      el.closest('[role=dialog],[data-testid*="caption"],[data-testid*="media-preview"]') &&
-      !el.matches('[data-lexical-editor],.ql-editor')
-    )
-      return false;
     stop(e);
     if (submit) return true;
     if (fields.length !== 1 || (!field && route?.kind !== 'text')) {
@@ -243,22 +327,11 @@ function installSendGate() {
       cancel('刚完成选字，请核对后再发送');
       return true;
     }
-    if (
-      e.repeat ||
-      machine.held ||
-      machine.verifying ||
-      outgoing ||
-      writing ||
-      (field && machine.rapidEnter())
-    ) {
-      cancel('连续操作已取消发送，草稿已保留');
-      return true;
-    }
+    if (e.repeat || machine.verifying || outgoing || writing) return true;
     if (!field) {
       act(el, button);
       return true;
     }
-    machine.markEnter();
     if (!raw(el)) return true;
     if (translated?.edited && !valid(translated)) cancel();
     if (cfg.sendMode === 'shortcut') {
@@ -269,19 +342,11 @@ function installSendGate() {
       return true;
     }
     sync(el);
-    const before = snapshot(el);
-    machine.hold({
-      el,
-      seq: machine.sequence,
-      snapshot: before,
-      next: translated?.verified ? () => act(el) : null,
-      timer: setTimeout(() => cancel('长按回车已取消发送，草稿已保留'), 450),
-    });
     if (justCommitted) {
-      machine.held.next = null;
+      if (plainDraft(value(el)) !== null) return true;
       if (cfg.draft === 'off') notify('请先开启输入翻译通道，未发送');
       else void translateDraft(el, false);
-    } else if (!machine.held.next) act(el);
+    } else act(el);
     return true;
   }
   globalThis.__btSendGate = capture;
@@ -300,6 +365,8 @@ function installSendGate() {
   // ticket. Capture the verified draft before the browser changes it.
   let edit;
   function beginEdit(e) {
+    if (writing && e.isTrusted && editor?.contains(e.target) && writeTarget && same(editor, writeTarget) &&
+        (e.type === 'beforeinput' || ['Backspace','Delete'].includes(e.key))) cancel();
     if (e.type === 'keydown' && !['Backspace', 'Delete'].includes(e.key)) return;
     const s = translated;
     if (
@@ -311,7 +378,6 @@ function installSendGate() {
       e.isComposing ||
       e.keyCode === 229 ||
       machine.verifying ||
-      machine.held ||
       machine.approved ||
       document.activeElement !== s.el ||
       leaksChinese(s.text) ||
@@ -361,7 +427,6 @@ function installSendGate() {
       s.mark === stamp(editor) &&
       s.safe() &&
       cfg.sendMode !== 'shortcut' &&
-      !machine.held &&
       !machine.verifying &&
       !machine.approved &&
       !composing &&
@@ -372,9 +437,8 @@ function installSendGate() {
     cancel();
     if (!retain) return;
     changed();
-    const text = value(editor);
-    // A space between words may temporarily be trailing whitespace.
-    // Bind the raw draft here. Sending still requires exact() in usable().
+    const text = s.exactText ? readSendEditor(editor,'visible') : value(editor);
+    // Keep native whitespace until final verification, including between edits.
     const current = readSendEditor(editor, 'raw');
     if (current != null && text && !leaksChinese(current) && !leaksChinese(text))
       translated = { ...s, text, raw: current, rev: editRev, edited: true };
@@ -384,13 +448,25 @@ function installSendGate() {
   window.addEventListener(
     'input',
     (e) => {
-      if (!writing && !e.__btTypingOnly && editor?.contains(e.target))
-        finishEdit(e.isTrusted && !e.isComposing && edit?.e.type === 'beforeinput' ? edit : null);
+      if (e.__btTypingOnly || !editor?.contains(e.target)) return;
+      if (writing) {
+        if (e.isTrusted && writeTarget && !same(editor, writeTarget) && !globalThis.__btTrustedWriteCheck) {
+          cancel();
+          // The normal changed() listener is suspended until the host write resolves.
+          observed = value(editor);
+          editRev++;
+          typed.set(editor, snapshot(editor));
+        }
+        return;
+      }
+      finishEdit(e.isTrusted && !e.isComposing && edit?.e.type === 'beforeinput' ? edit : null);
+      if (e.isTrusted) remember(editor);
+      else typed.delete(editor);
     },
     true,
   );
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) cancel();
   });
-  return { act, verify, accepted, capture, revision: () => machine.sequence };
+  return { act, remember, verify, accepted, capture, revision: () => machine.sequence };
 }

@@ -311,7 +311,9 @@ static class AccountTests
             Check(Err(() => runner.InstallBridgeZip(new FileInfo(selfFail))).StartsWith("Signal 网页端自检没通过") && File.ReadAllText(Path.Combine(places.Work, @"src\cdp.js")) == "// v2", "bridge update: self-test failure refused");
 
             Directory.CreateDirectory(places.Here);
-            Check(runner.ResolveBridge() && runner.BridgeError == "", "resolve bridge: no zip but installed code ready");
+            places.InstallDir = places.Here;
+            File.Copy(broken, Path.Combine(places.Root, "signalwebapp-main.zip"));
+            Check(runner.ResolveBridge() && runner.BridgeError == "", "resolve bridge: ignore account root zip, keep installed code");
             File.Copy(good, Path.Combine(places.Here, "signalwebapp-main.zip"));
             Check(runner.ResolveBridge() && File.ReadAllText(Path.Combine(places.Work, @"src\cdp.js")) == "// v2", "resolve bridge: installer zip used");
 

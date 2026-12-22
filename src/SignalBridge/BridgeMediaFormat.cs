@@ -16,6 +16,7 @@ internal static class BridgeMediaFormat
     const string GifFilter = "fps=12,scale=360:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4";
     const string VideoScale = "scale=trunc(min(iw\\,1280)/2)*2:-2";
     static int converting;
+    internal static bool Converting => Volatile.Read(ref converting) != 0;
 
     internal sealed record ClipRange(double Start, double End);
 
@@ -108,6 +109,7 @@ internal static class BridgeMediaFormat
     internal static async Task<JsonObject> FormatMediaAsync(JsonObject file, string format,
         Func<CancellationToken, Task<string>> resolveEncoder, JsonNode clipInput, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         bool gif = format == "gif";
         if (!gif && format != "video") throw new BridgeMediaFormatException("media-conversion", "请选择 GIF 或视频");
         var clip = NormalizeClip(clipInput, format);
@@ -153,24 +155,17 @@ internal static class BridgeMediaFormat
             }
             input.Add("-an");
 
-            async Task RunFfmpeg(IEnumerable<string> extra)
+            var gifArgs = new[] { "-filter_complex", "[0:v:0]" + GifFilter, "-loop", "0" };
+            string[] common = ["-map", "0:v:0", "-vf", VideoScale, "-pix_fmt", "yuv420p", "-movflags", "+faststart"];
+            await EncodeAsync(async (retry, token) =>
             {
                 var args = new List<string>(input);
-                args.AddRange(extra);
+                if (gif) args.AddRange(gifArgs);
+                else if (retry) args.AddRange(["-c:v", "h264_mf", "-b:v", "1800k", ..common]);
+                else args.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-crf", "26", ..common]);
                 args.AddRange(["-threads", "2", "-y", fileName]);
-                await RunProcessAsync(ffmpeg, args, dir, ct);
-            }
-
-            if (gif)
-            {
-                await RunFfmpeg(["-filter_complex", "[0:v:0]" + GifFilter, "-loop", "0"]);
-            }
-            else
-            {
-                string[] common = ["-map", "0:v:0", "-vf", VideoScale, "-pix_fmt", "yuv420p", "-movflags", "+faststart"];
-                try { await RunFfmpeg(["-c:v", "libx264", "-preset", "veryfast", "-crf", "26", ..common]); }
-                catch (BridgeMediaFormatException) { await RunFfmpeg(["-c:v", "h264_mf", "-b:v", "1800k", ..common]); }
-            }
+                await RunProcessAsync(ffmpeg, args, dir, token);
+            }, ct);
 
             string outputPath = Path.Combine(dir, fileName);
             var info = new FileInfo(outputPath);
@@ -196,10 +191,30 @@ internal static class BridgeMediaFormat
         }
     }
 
-    static async Task RunProcessAsync(string file, IEnumerable<string> args, string cwd, CancellationToken ct)
+    // The fallback encoder shares the original deadline. Caller cancellation never starts another process.
+    internal static async Task EncodeAsync(Func<bool,CancellationToken,Task> encode, CancellationToken ct, int timeoutMs = 120000)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(120));
+        timeout.CancelAfter(timeoutMs);
+        try
+        {
+            timeout.Token.ThrowIfCancellationRequested();
+            try { await encode(false, timeout.Token); }
+            catch (BridgeMediaFormatException e) when (e.Code == "media-conversion")
+            {
+                timeout.Token.ThrowIfCancellationRequested();
+                await encode(true, timeout.Token);
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && timeout.IsCancellationRequested)
+        {
+            throw new BridgeMediaFormatException("media-conversion", "媒体转换失败：处理超时");
+        }
+    }
+
+    internal static async Task RunProcessAsync(string file, IEnumerable<string> args, string cwd, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         var psi = new ProcessStartInfo(file)
         {
             WorkingDirectory = cwd,
@@ -212,13 +227,13 @@ internal static class BridgeMediaFormat
         };
         foreach (string a in args) psi.ArgumentList.Add(a);
         using var proc = Process.Start(psi) ?? throw new BridgeMediaFormatException("media-conversion", "媒体转换失败：无法启动转换进程");
-        BackgroundJob.Manage(proc);
         try
         {
+            BackgroundJob.Manage(proc);
             proc.StandardInput.Close();
-            var stdoutTask = proc.StandardOutput.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-            var stderrTask = proc.StandardError.ReadToEndAsync(timeout.Token);
-            await proc.WaitForExitAsync(timeout.Token);
+            var stdoutTask = proc.StandardOutput.BaseStream.CopyToAsync(Stream.Null, ct);
+            var stderrTask = proc.StandardError.ReadToEndAsync(ct);
+            await proc.WaitForExitAsync(ct);
             await stdoutTask;
             string stderr = await stderrTask;
             if (proc.ExitCode != 0)
@@ -227,13 +242,9 @@ internal static class BridgeMediaFormat
                 throw new BridgeMediaFormatException("media-conversion", "媒体转换失败，请检查文件格式。");
             }
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            throw new BridgeMediaFormatException("media-conversion", "媒体转换失败：处理超时");
-        }
         finally
         {
-            try { if (!proc.HasExited) { proc.Kill(true); await proc.WaitForExitAsync(); } } catch { }
+            try { if (!proc.HasExited) { proc.Kill(true); await proc.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3)); } } catch { }
         }
     }
 }

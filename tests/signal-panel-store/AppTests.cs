@@ -61,10 +61,11 @@ static class AppTests
         using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(30) };
         string url = "http://127.0.0.1:" + port;
 
-        (int code, JsonNode body) Call(string method, string path, string json = null, bool auth = true)
+        (int code, JsonNode body) Call(string method, string path, string json = null, bool auth = true, bool marker = true)
         {
             var msg = new HttpRequestMessage(new HttpMethod(method), url + path);
-            if (auth) { msg.Headers.Add("Authorization", "Bearer " + token); msg.Headers.Add("X-Signal-Panel", "1"); }
+            if (auth) msg.Headers.Add("Authorization", "Bearer " + token);
+            if (marker) msg.Headers.Add("X-Signal-Panel", "1");
             if (json != null) msg.Content = new StringContent(json, Encoding.UTF8, "application/json");
             var r = http.SendAsync(msg).Result;
             string text = r.Content.ReadAsStringAsync().Result;
@@ -108,7 +109,15 @@ static class AppTests
             Check((bool)r3["showWindow"], "state: PowerShell [bool] semantics (\"false\" string is true)");
 
             Check((string)r3["proxy"]=="" && !view.ToJsonString().Contains("fixture:dummy"), "state: legacy reads omit proxy credentials");
-            Check(((string)AccountRow(Call("GET","/api/state").body,"Account3")["proxy"]).Contains("fixture:dummy"), "state: authorized proxy editing preserved");
+            const string mask = "http://***:***@127.0.0.1:8080";
+            Check((string)AccountRow(Call("GET","/API/state").body,"Account3")["proxy"] == mask, "state: mask both proxy credentials");
+            Check(PanelApp.DisplayProxy("127.0.0.1:8080:fixture:dummy") == mask, "state: mask provider format");
+            const string patch = "/aPi/accounts/Account3";
+            Check(Call("PATCH", patch, "{}", auth:false).code == 401 && Call("PATCH", patch, "{}", marker:false).code == 403,
+                "mixed case account writes need both token and CSRF marker");
+            var saved = Call("PATCH", patch, new JsonObject { ["proxy"] = mask }.ToJsonString());
+            Check(saved.code == 200 && (string)AccountRow(saved.body, "Account3")["proxy"] == mask &&
+                  (string)store.GetAccounts()[1]["proxy"] == "http://fixture:dummy@127.0.0.1:8080", "masked proxy round trip preserves credentials");
             var failed = Task.FromException(new IOException(@"C:\private\start at System.IO.File"));
             typeof(StartQueue).GetField("current", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 .SetValue(app.Queue, ("Account2", failed, new CancellationTokenSource()));

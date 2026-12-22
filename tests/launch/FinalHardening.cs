@@ -55,8 +55,8 @@ namespace BeyondShell.SignalBridge
 
             speech.Dispose();
             try { await speech.FormatMedia(new JsonObject(), "video", null, default); throw new Exception("conversion after shutdown"); }
-            catch (MediaError) { }
-            if (speech.converting != 0) throw new Exception("conversion left busy");
+            catch (BridgeMediaFormatException) { }
+            if (BridgeMediaFormat.Converting) throw new Exception("conversion left busy");
 
             // The candidate path is occupied again before post-install inspection fails.
             string candidate = Directory.CreateDirectory(Path.Combine(root, "candidate")).FullName;
@@ -184,11 +184,11 @@ namespace BeyondShell.SignalBridge
             }
             for (int i=0; i<20; i++) if (!await Login("10.1.1.2",400)) throw new Exception("early throttle");
             if (!await Login("10.1.1.2",429) || !await Login("10.1.1.3",400)) throw new Exception("per IP throttle");
-            for (int i=0; i<256; i++) probe.RecordFailure("locked"+i,probe.now());
-            if (!await Login("10.1.1.4",429) || !probe.failures.ContainsKey("locked0")) throw new Exception("failure cap");
+            for (int i=0; i<256; i++) probe.EndLogin("locked"+i,true);
+            if (!await Login("10.1.1.4",400) || !probe.failures.ContainsKey("locked0")) throw new Exception("failure cap");
             probe.failures.Clear();
             while (probe.logins.Count < 256) probe.logins["ip"+probe.logins.Count] = new FailureEntry(1,probe.now()+60000);
-            if (!await Login("10.1.1.5",429)) throw new Exception("login cap");
+            if (!await Login("10.1.1.5",400) || probe.logins.Count != 256) throw new Exception("login cap");
             probe.logins["ip3"] = new FailureEntry(1,0);
             if (!await Login("10.1.1.5",400)) throw new Exception("expired login not pruned");
             foreach (var (header, status) in new[] { ("Content-Length: 1\r\nContent-Length: 2",400), ("Transfer-Encoding: chunked",501) })
@@ -218,8 +218,8 @@ namespace BeyondShell.SignalBridge
             resume.SetResult();
             await Task.WhenAll(init,disable).WaitAsync(TimeSpan.FromSeconds(5));
             if (lan.listener != null || cert.Handle != IntPtr.Zero || (bool)lan.config["enabled"]) throw new Exception("stale listener");
-            for (int i=0;i<257;i++) lan.RecordFailure("10.0."+i/256+"."+i%256,i);
-            if (lan.failures.Count!=256 || !lan.failures.ContainsKey("10.0.0.0") || lan.failures.ContainsKey("10.0.1.0"))
+            for (int i=0;i<257;i++) lan.EndLogin("10.0."+i/256+"."+i%256,true);
+            if (lan.failures.Count!=256 || lan.failures.ContainsKey("10.0.0.0") || !lan.failures.ContainsKey("10.0.1.0"))
                 throw new Exception("incorrect LAN eviction");
         }
     }
@@ -418,7 +418,7 @@ namespace BeyondShell
                 string fresh = Path.Combine(root,"crm-hub.json");
                 File.WriteAllText(fresh,"partial");
                 File.WriteAllText(Path.Combine(stage,"journal.json"),
-                    """{"Backup":"2026-12-19_010203","Files":{"config.json":true,"crm-hub.json":false},"Complete":false}""");
+                    """{"Backup":"2026-12-19_010203","Files":{"config.json":true,"patch-data/missing.json":false,"crm-hub.json":false},"Complete":false}""");
                 using (File.OpenRead(fresh))
                 {
                     try { Maint.RecoverRestore(root); throw new Exception("ignored locked rollback"); }

@@ -359,7 +359,7 @@ async function snapchatEnter(page) {
       btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
     hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
       body:Buffer.from(JSON.stringify([{translations:[{text:'Hello',to:'en'}]}])).toString('base64')});
-    for(const action of ['quick','edit','direct','stale','block','dialog','disabled']){
+    for(const action of ['quick','edit','direct','stale','final','block','dialog','disabled']){
       const stages=[];
       cfg.sendMode=action==='direct'?'direct':'quick';
       hooks.verifyDraft=async d=>{
@@ -370,6 +370,9 @@ async function snapchatEnter(page) {
       await page.goto(url);
       await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
       await editor.evaluate(mountEditor,'react');
+      if(action==='final')await page.evaluate(()=>{
+        document.addEventListener('bt-final-enter',()=>{window.draft='最终确认时残留中文';},{once:true});
+      });
       await editor.focus();
       await editor.dispatchEvent('keydown',{key:'Enter',code:'Enter',keyCode:13});
       assert.deepEqual(await page.evaluate(()=>sent),[],site+' unverified Chinese');
@@ -392,6 +395,7 @@ async function snapchatEnter(page) {
         await page.waitForTimeout(950);
         assert.deepEqual(await page.evaluate(()=>sent),[],site+' '+action);
       }
+      if(action==='final')assert.equal(await page.evaluate(()=>draft),'最终确认时残留中文');
       if(!['dialog','disabled'].includes(action))assert.deepEqual(stages,['write','send'],site+' '+action);
     }
     delete hooks.verifyDraft;
@@ -400,6 +404,292 @@ async function snapchatEnter(page) {
 }
 // A real Google Voice thread is in itemId, not a DOM conversation ID.
 // Exercise the private-world confirmation and both sides of the host read.
+// Use the same document-start scripts, editor models and real pointer events as the platform regressions.
+async function checkActions(page, site) {
+  const input=page.locator('#entry');
+  await page.evaluate(()=>{
+    window.actions=[];
+    document.querySelector('footer').insertAdjacentHTML('beforeend',
+      '<button type="button" id="quick" aria-label="Send a like">👍</button>'+
+      '<button type="button" id="voice" data-testid="ptt-send">Send audio</button>'+
+      '<div data-testid="gif-picker"><div role="option" tabindex="0" id="card" data-testid="send-gif"><img alt="GIF"></div></div>');
+    for(const id of ['quick','voice','card'])document.getElementById(id).onclick=()=>actions.push(id);
+  });
+  for (const text of ['漢字𠀀','']) {
+    await input.fill(text);
+    for (const id of ['quick','voice','card']) {
+      await page.locator('#'+id).click();
+      if(!text)await page.waitForFunction(id=>actions.includes(id),id);
+    }
+    assert.deepEqual(await page.evaluate(()=>actions.splice(0)),text?[]:['quick','voice','card'],site+' native actions');
+  }
+  await page.evaluate(()=>{
+    document.body.insertAdjacentHTML('beforeend','<div role="dialog" aria-label="Forward messages"><video></video>'+
+      '<div class="ql-editor" contenteditable="true"><p><br></p></div><button id="forward">Forward</button>'+
+      '<button id="media" aria-label="Send GIF">发送 GIF</button></div>');
+    const root=document.querySelector('.ql-editor');
+    root.__quill={root,getText:()=>root.innerText+'\n'};
+    for(const id of ['forward','media'])document.getElementById(id).onclick=()=>actions.push(id);
+  });
+  const caption=page.locator('.ql-editor');
+  await input.fill('弹窗背后的草稿');
+  for (const text of ['转發','']) {
+    await caption.fill(text);
+    await page.locator('#forward').click();
+    if(!text)await page.waitForFunction(()=>actions.length===1);
+    await page.locator('#media').click();
+    if(!text)await page.waitForFunction(()=>actions.length===2);
+    assert.deepEqual(await page.evaluate(()=>actions.splice(0)),text?[]:['forward','media'],site+' rich caption');
+  }
+  await page.locator('[aria-label="Forward messages"]').evaluate(n=>n.remove());
+  if (/voice|textnow/.test(site)) {
+    await page.evaluate(()=>document.querySelector('footer').insertAdjacentHTML('beforeend','<input id="to" aria-label="Recipient 收件人">'));
+    await page.locator('#to').fill('联系人');
+    assert.equal(await page.locator('#to').inputValue(),'联系人');
+  }
+  await input.fill('你好 @al');
+  await input.evaluate(n=>{
+    n.setAttribute('aria-expanded','false');n.setAttribute('aria-controls','mention-list');
+    n.parentElement.insertAdjacentHTML('beforeend','<div id="mention-list" role="listbox"><div role="option" id="alice" aria-selected="true">Alice</div></div>');
+    document.querySelector('#alice').onclick=()=>actions.push('selected');
+  });
+  await input.press('Enter');
+  await input.evaluate(n=>{
+    n.setAttribute('aria-expanded','true');
+    document.querySelector('#mention-list').style.opacity='0';
+  });
+  await input.press('Enter');
+  await page.locator('#mention-list').evaluate(n=>{n.style.opacity='1';n.firstChild.removeAttribute('aria-selected');});
+  await input.press('Enter');
+  assert.deepEqual(await page.evaluate(()=>actions),[],site+' collapsed, invisible or inactive candidate');
+  await input.evaluate(n=>n.setAttribute('aria-activedescendant','alice'));
+  // No keydown listener consumes Enter in the menu.
+  await input.press('Enter');
+  await input.fill('Hi @al');
+  await input.evaluate(n=>{
+    n.removeAttribute('aria-activedescendant');
+    document.querySelector('#alice').setAttribute('aria-selected','true');
+  });
+  await input.press('Enter');
+  assert.deepEqual(await page.evaluate(()=>actions),['selected','selected'],site+' mention');
+  await input.fill('你好 @al');
+  for(const portal of [false,true]){
+    await page.locator('#mention-list').evaluate((menu,portal)=>{
+      if(portal)document.body.append(menu);
+      menu.innerHTML='<button type="button" role="option" aria-selected="true">Alice</button>';
+      menu.firstChild.onclick=()=>actions.push('button');
+    },portal);
+    await input.press('Enter');
+  }
+  await page.locator('#mention-list').evaluate(menu=>{menu.firstChild.onclick=null;});
+  await input.press('Enter');
+  assert.deepEqual(await page.evaluate(()=>actions.splice(0)),['selected','selected','button','button'],site+' button options');
+  assert.deepEqual(await page.evaluate(()=>sent),[],site+' no raw Enter even when the site ignores selection');
+  await page.locator('#mention-list').evaluate(n=>n.remove());
+  const go=page.locator('#go');
+  await go.evaluate(b=>{
+    b.closest('form').insertAdjacentHTML('afterbegin','<canvas data-testid="attachment-preview"></canvas>');
+    b.ariaLabel=b.textContent='Send photo';
+  });
+  await input.fill('Hello');
+  await go.click();
+  await page.waitForFunction(()=>sent.length);
+  assert.deepEqual(await page.evaluate(()=>sent.splice(0)),[['click','Hello']],site+' inline caption');
+  await go.evaluate(b=>{
+    b.closest('form').querySelector('canvas').remove();
+    b.ariaLabel=b.textContent='Send';
+    document.querySelector('#voice').ariaLabel='Send voice message';
+  });
+  await input.fill('Keep this draft');
+  await page.locator('#voice').click();
+  await page.waitForFunction(()=>actions.length);
+  assert.deepEqual(await page.evaluate(()=>[actions.splice(0),sent]),[['voice'],[]],site+' recording only');
+  assert.equal(await input.evaluate(n=>n.value??n.textContent),'Keep this draft');
+  await go.click();
+  await page.waitForFunction(()=>sent.length);
+  assert.deepEqual(await page.evaluate(()=>sent.splice(0)),[['click','Keep this draft']],site+' draft still usable');
+  await input.fill('繁體中文');
+  await page.evaluate(()=>{
+    const form=document.querySelector('form'),button=document.querySelector('#go');
+    const footer=document.createElement('footer');
+    form.parentElement.replaceWith(form);
+    form.append(footer);footer.append(button);
+  });
+  for(const label of ['Send photo','Send voice message']){
+    const button=page.locator('#go');
+    await button.evaluate((b,name)=>{b.ariaLabel=name;b.textContent=name;},label);
+    await button.click();
+    assert.deepEqual(await page.evaluate(()=>sent),[],site+' sibling caption '+label);
+  }
+  await go.evaluate(b=>{
+    const f=b.closest('form');
+    f.id='draft';
+    document.body.insertAdjacentHTML('beforeend','<div role="dialog" id="external"><canvas></canvas>'+
+      '<button id="photo" form="draft" type="submit" aria-label="Send photo">Send photo</button></div>');
+    document.querySelector('#photo').onclick=()=>actions.push('photo');
+  });
+  for(const modal of [false,true]){
+    if(modal)await page.evaluate(()=>{
+      const d=document.querySelector('#external');
+      d.setAttribute('aria-modal','true');
+      document.querySelector('#draft').append(d);
+      document.querySelector('#photo').removeAttribute('form');
+    });
+    await page.locator('#photo').click();
+    await page.evaluate(()=>document.querySelector('#draft').requestSubmit(document.querySelector('#photo')));
+    assert.deepEqual(await page.evaluate(()=>[actions,sent]),[[],[]],site+' dialog form association '+modal);
+  }
+  await go.evaluate(b=>{
+    document.querySelector('#external').remove();
+    const f=b.closest('form'),footer=b.parentElement;
+    f.after(footer);
+    footer.insertAdjacentHTML('afterbegin','<canvas data-testid="attachment-preview"></canvas>');
+    document.querySelector('#entry').style.display='none';
+    b.ariaLabel=b.textContent='Send photo';
+  });
+  await go.click();
+  await page.evaluate(()=>document.querySelector('#draft').requestSubmit());
+  assert.deepEqual(await page.evaluate(()=>sent),[],site+' hidden sibling composer');
+  await go.evaluate(b=>{
+    const footer=b.parentElement;
+    footer.querySelector('canvas').remove();
+    document.querySelector('#draft').append(footer);
+    document.querySelector('#entry').style.display='';
+  });
+  if(['input','textarea'].includes(editorKind(site))){
+    await page.locator('#go').evaluate(b=>{
+      const form=b.closest('form'),footer=b.parentElement;
+      form.querySelector('.csms-chat-composer-frame__action').append(b);
+      footer.remove();
+      b.ariaLabel=b.textContent='Send';
+    });
+    await input.fill('Hello ');
+    await input.press('Enter');
+    await page.waitForFunction(()=>sent.length);
+    assert.deepEqual(await page.evaluate(()=>sent),[['click','Hello ']],site+' preserve trailing space');
+  }
+}
+
+// Exercise native form ownership, including the browser's actual submitter and
+// successful controls. A click count alone cannot detect a stale hidden caption.
+async function checkSubmission(page,site) {
+  const reads=[];
+  hooks.verifyDraft=async d=>{reads.push([d.stage,d.text]);return 'ok';};
+  await page.reload();
+  await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+  const input=page.locator('#entry'), photo=page.locator('#photo');
+  await page.evaluate(()=>{
+    const form=document.querySelector('form');
+    form.id='draft';
+    form.insertAdjacentHTML('afterbegin','<input type=hidden name=caption value="底层中文">'+
+      '<input type=hidden name=csrf_token value="令牌"><input type=hidden name=message_id value="消息标识">');
+    document.querySelector('footer').insertAdjacentHTML('afterbegin','<canvas data-testid="attachment-preview"></canvas>');
+    const b=document.querySelector('#go');
+    b.id='original';b.hidden=true;
+    const button=b.cloneNode(false);
+    button.hidden=false;button.id='photo';button.type='submit';button.ariaLabel=button.textContent='Send photo';
+    b.replaceWith(button);
+    window.deliveries=[];
+    button.onclick=()=>deliveries.push('click');
+    form.addEventListener('submit',e=>{
+      e.preventDefault();
+      deliveries.push([e.submitter?.id,new FormData(form).get('caption')]);
+    });
+  });
+  const take=()=>page.evaluate(()=>deliveries.splice(0));
+  const hostRead=()=>page.evaluate('('+readEditor+')(document.querySelector("#entry"),"host",document.querySelector("#photo"))');
+  assert.deepEqual(await hostRead(),{reason:'mismatch'},site+' host rejects the hidden caption');
+  await photo.click();
+  await page.evaluate(()=>document.querySelector('#draft').requestSubmit());
+  assert.deepEqual(await take(),[],site+' stale hidden caption with an empty composer');
+  await input.fill('Hello');
+  await photo.click();
+  assert.deepEqual(await take(),[],site+' stale hidden caption with English');
+  await page.evaluate(()=>document.querySelector('[name=caption]').value='Hello');
+  assert.equal(await hostRead(),'Hello',site+' identical hidden caption is not another editor');
+  await photo.click();
+  await page.waitForFunction(()=>deliveries.length===2);
+  assert.deepEqual(await take(),['click',['photo','Hello']],site+' matching mirror, outer preview and metadata');
+  assert.deepEqual(reads.splice(0),[['send','Hello']],site+' verified caption');
+  await input.fill('');
+  await page.evaluate(()=>{
+    document.querySelector('[name=caption]').value='';
+    document.addEventListener('bt-final-click',()=>document.querySelector('[name=caption]').value='延迟中文',{once:true});
+  });
+  await photo.click();
+  await page.waitForFunction(()=>document.querySelector('[name=caption]').value==='延迟中文');
+  assert.deepEqual(await take(),[],site+' mirror changed during final click');
+  assert.deepEqual(reads.splice(0),[['media','']]);
+  await page.evaluate(()=>{
+    window.detached=document.querySelector('#entry').parentElement;
+    detached.remove();
+    document.body.insertAdjacentHTML('beforeend','<div role=dialog id=portal><canvas></canvas></div>');
+    const button=document.querySelector('#photo');
+    button.setAttribute('form','draft');
+    document.querySelector('#portal').append(button);
+  });
+  const portalRead=()=>page.evaluate('('+readEditor+')(document.querySelector("#portal"),"media",document.querySelector("#photo"))');
+  assert.deepEqual(await portalRead(),{reason:'mismatch'},site+' host checks the actual external form');
+  await photo.click();
+  await page.evaluate(()=>document.querySelector('#draft').requestSubmit(document.querySelector('#photo')));
+  assert.deepEqual(await take(),[],site+' external form with stale hidden caption');
+  await page.evaluate(()=>document.querySelector('[name=caption]').value='');
+  await photo.click();
+  await page.waitForFunction(()=>deliveries.length===2);
+  assert.deepEqual(await take(),['click',['photo','']],site+' external clean attachment');
+  assert.deepEqual(reads.splice(0),[['media','']]);
+  await page.evaluate(()=>{
+    const form=document.querySelector('#draft');
+    form.prepend(detached);
+    document.querySelector('#portal').insertAdjacentHTML('afterbegin','<input placeholder="Search">');
+    const button=document.querySelector('#photo');
+    button.type='button';
+    button.addEventListener('pointerdown',()=>deliveries.push('pointerdown'));
+  });
+  await input.fill('保密中文');
+  await photo.click();
+  assert.deepEqual(await take(),[],site+' search cannot exempt an external submitter');
+  await page.evaluate(()=>{
+    const portal=document.querySelector('#portal'), form=document.querySelector('#draft');
+    form.append(document.querySelector('#photo'));
+    const n=document.querySelector('#entry');
+    n.removeAttribute('aria-label');n.removeAttribute('placeholder');
+    form.prepend(portal.querySelector('input'));
+    portal.append(form);
+    document.querySelector('#photo').removeAttribute('form');
+  });
+  await photo.click();
+  assert.deepEqual(await take(),[],site+' search with unlabeled media composer');
+  await page.evaluate(()=>{
+    const d=document.querySelector('#portal');
+    document.querySelector('footer').append(document.querySelector('#draft'));
+    d.innerHTML='<input placeholder="Search"><canvas></canvas><textarea aria-label="Add caption">配文中文</textarea>'+
+      '<button type=button aria-label="Forward">Forward</button>';
+    d.querySelector('button').onclick=()=>deliveries.push('forward');
+  });
+  const action=page.locator('#portal button');
+  await action.click();
+  assert.deepEqual(await take(),[],site+' search with Chinese forward caption');
+  await page.evaluate(()=>{
+    const d=document.querySelector('#portal');
+    d.querySelector('textarea').remove();d.querySelector('canvas').remove();d.querySelector('input').remove();
+    d.insertAdjacentHTML('afterbegin','<h2>Forward messages</h2><div>To Alice</div>');
+  });
+  await action.click();
+  await page.waitForFunction(()=>deliveries.length);
+  assert.deepEqual(await take(),['forward'],site+' text-only forward');
+  await action.evaluate(b=>{
+    b.parentElement.querySelector('h2').remove();
+    b.parentElement.insertAdjacentHTML('afterbegin','<div data-testid="attachment-preview" style="background:linear-gradient(red,grey);height:40px"></div>');
+    b.ariaLabel=b.textContent='Send photo';b.onclick=()=>deliveries.push('preview');
+  });
+  await action.click();
+  await page.waitForFunction(()=>deliveries.length);
+  assert.deepEqual(await take(),['preview'],site+' CSS preview');
+  assert.deepEqual(reads.splice(0),[['media',''],['media','']],site+' both native actions verified');
+  delete hooks.verifyDraft;
+}
+
 async function routeChecks(page) {
   const voice='https://voice.google.com/u/0/messages?itemId=t.%2B18578228667';
   const fixed='https://www.textnow.com/messaging';
@@ -515,6 +805,8 @@ async function routeChecks(page) {
       await page.evaluate(()=>document.querySelector('form').requestSubmit());
       assert.deepEqual(await page.evaluate(()=>sent),[],site+' unverified Latin-only draft');
       if(!await page.locator('footer[role=dialog]').count()){
+        await checkActions(page,site);
+        await checkSubmission(page,site);
         Object.assign(store['gm:translate:chat-tr-all-v3:'+new URL(url).origin],{draft:'edge',sendMode:'direct'});
         const kind=editorKind(site);
         const result=kind==='input'?'Checked 😊':'Checked\nHello 😊';

@@ -47,10 +47,9 @@ internal static class Log
         {
             if (size < 0) { try { size = new FileInfo(LogPath).Exists ? new FileInfo(LogPath).Length : 0; } catch { size = 0; } }
             if (size + add <= LOG_MAX) return;
-            try { if (File.Exists(LogOld)) File.Delete(LogOld); } catch { }
-            File.Move(LogPath, LogOld); size = 0;
+            File.Move(LogPath, LogOld, true); size = 0;
         }
-        catch { size = 0; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { size = -1; }
     }
 
     static string Take()
@@ -103,9 +102,10 @@ internal static class Log
             var bytes = Encoding.UTF8.GetBytes(data);
             Rotate(bytes.Length);
             using var f = new FileStream(LogPath, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-            f.Write(bytes); size += bytes.Length;
+            f.Write(bytes);
+            if (size >= 0) size += bytes.Length;
         }
-        catch { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { size = -1; }
     }
 
     // R16：漏掉的异常只记日志；同一条最多记 20 次。启动还没完成就出错：弹框告诉你并退出

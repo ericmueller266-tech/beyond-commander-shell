@@ -63,8 +63,105 @@ function createBTComposerAdapter(messages) {
     /^(?:send|send reply|发送回复|傳送回覆|send message|send now|send photo|send photos|send video|send attachment|send voice message|send audio|发送|发送消息|发送图片|发送语音|傳送|傳送訊息|送信|送信する|전송|보내기|enviar|envoyer|senden|invia|отправить)$/i;
   const sendIcon =
     /^(?:send|send-light|send-filled|wds-ic-send-filled|compose-btn-send|send-button|send_message|send-message|ptt-send)$/i;
+  const dialogScope = '[role=dialog],dialog,[aria-modal=true],.module-Modal,[class*="SendMediaModal"],[class*="ForwardMessage"]';
+  const composerScope = 'footer,.CompositionArea,[class*="composer" i],[data-testid*="compose"],[data-testid*="media-preview"]';
+  const cards = '[data-testid*="gif-picker" i],[data-testid*="sticker-picker" i],[class*="GifPicker" i],[class*="StickerPicker" i],.FunPanel,.FunPopover,[data-fun-overlay]';
+  const media = '[data-testid*="attachment-preview"],[data-testid*="media-preview"],[data-testid*="ptt-"],[data-icon="ptt-stop"],[data-icon="ptt-pause"],[class*="Attachment" i],video,audio,canvas,[role=img]:not([data-emoji]):not([class*="emoji" i]),img:not([data-emoji]):not([class*="emoji" i])';
+  const controlName = b => [b.ariaLabel,controlDescription(b),b.title,b.value,b.dataset.icon,b.dataset.testid,b.textContent,
+    ...[...b.querySelectorAll('svg[aria-label],[data-icon],[data-testid],svg title')].flatMap(n=>[n.ariaLabel,n.dataset.icon,n.dataset.testid,n.textContent])]
+    .filter(Boolean).map(s=>s.trim());
+  function specialButton(target) {
+    const n = node(target);
+    if (n?.closest(editSelector)) return;
+    const b = n?.closest(buttonSelector+', [role=option],[tabindex],[onclick],[data-testid*="send" i],[aria-label^="send " i],[aria-label^="发送"]');
+    if (!b || owned(b) || nonChat(b) || contactControl(b) || b.disabled || b.getAttribute('aria-disabled')==='true') return;
+    const names = controlName(b);
+    if ([...names,b.className].some(s=>/cancel|close|取消|关闭|關閉/i.test(s))) return;
+    const panel = b.closest(cards);
+    const dialog = b.closest(dialogScope);
+    const area = dialog || b.closest(composerScope) || b.closest('form');
+    if (!area && !panel && (!b.closest(scopeSelector) || !names.some(s=>/^(send |发送|傳送|ptt-send)/i.test(s)))) return;
+    const kind = names.some(s=>/^(?:send (?:a )?(?:gif|sticker|photo|photos|image|video|attachment|file|audio|voice(?: message)?)|(?:发送|傳送)\s*(?:GIF|动图|貼圖|贴纸|图片|文件|视频|语音(?:消息)?)|ptt-send)$/i.test(s)) ? 'media'
+      : names.some(s=>/^(?:forward(?: messages?)?|转发|轉發)$/i.test(s)) && dialog ? 'forward'
+      : names.some(s=>/^(?:send (?:a )?like|like|赞|点赞|讚|👍️?)$/i.test(s)) ? 'like'
+      : btSite.isEditConfirm?.(b) || names.some(s=>/^(?:✓|✔️?|save(?: edit| changes)?|confirm|done|checkmark|保存|完成|确认|確定)$/i.test(s)) &&
+        (b.closest(composerScope) || dialog?.querySelector('[contenteditable],textarea')) ? 'save'
+      : panel && (b.querySelector('img,video') || b.matches('[data-gif-id],[data-sticker-id]')) ? 'card' : '';
+    return kind && {button:b,kind};
+  }
+  const rich = '.ql-editor,[data-lexical-editor],[data-slate-editor],.ProseMirror,[data-contents]';
+  // A picker nested in the composer is part of the same send surface.
+  function independentDialog(n) {
+    const dialog=n.closest(dialogScope);
+    return dialog?.parentElement?.closest('form,'+composerScope) && !dialog.matches('dialog,[aria-modal=true]') ? null : dialog;
+  }
+  const sendField=editSelector+',[role=textbox],'+rich;
+  function sendFields(nodes) {
+    return [...new Set(nodes)].filter(n=>!owned(n) && !nonChat(n) && !contactControl(n) &&
+      !n.parentElement?.closest(editSelector));
+  }
+  // Form-associated controls can live outside the DOM subtree, even in a portal.
+  function formFields(form) {
+    return sendFields([...form.querySelectorAll(sendField), ...[...(form.elements || [])].filter(n=>n.matches(sendField))]);
+  }
+  // Caption routing and media verification must see the same preview even
+  // when the site nests the text form inside a larger composer.
+  function sendArea(button) {
+    return independentDialog(button) || button.closest('footer,.CompositionArea') ||
+      button.closest(composerScope) || button.form || button.closest('form') || button.closest(cards);
+  }
+  function hasPreview(area) {
+    return !!area && (area.matches(media) || [...area.querySelectorAll(media)].some(n=>
+      !n.closest(buttonSelector+',[contenteditable],[data-tr-owned],.module-quote,[data-testid*="reply"]')));
+  }
+  function nativeAction(target, submittedForm) {
+    const special=specialButton(target);
+    const button=special?.button || sendButton(target);
+    if (!button) return null;
+    const dialog=independentDialog(button);
+    const form=button.form || button.closest('form');
+    const area=sendArea(button) || (special && button.closest(scopeSelector));
+    if (!area) return null;
+    const preview=hasPreview(area);
+    const recording=!!area.querySelector('[aria-label="Pause recording"],[aria-label="Stop recording"]');
+    // A dialog's default submit still owns its external form, even without a preview.
+    if (dialog && form && formFields(form).some(n=>!dialog.contains(n))) return false;
+    if (!special && !preview && !voiceButton(button) && !recording && !/forward|转发|轉發/i.test([area.className,area.ariaLabel,area.querySelector('h1,h2,[role=heading]')?.textContent].join(' '))) return null;
+    if (submittedForm && button.form!==submittedForm) return false;
+    const candidates=[...area.querySelectorAll(sendField)];
+    if (form) candidates.push(...formFields(form));
+    if (!dialog) {
+      candidates.push(...editors().filter(n=>!independentDialog(n)));
+      // During a preview the original composer can be hidden in a sibling form.
+      // Keep it in the strict read, even though editors() only returns visible inputs.
+      const chat=btSite.chatRoot?.(button) || button.closest('#main,[role=main],main') || document;
+      for (const n of chat.querySelectorAll(sendField)) {
+        if (independentDialog(n) || n.closest('nav,aside,[role=search],#side,#pane-side')) continue;
+        if (n.closest('form,'+composerScope) || n.matches(rich+',textarea,[contenteditable]:not([contenteditable=false])') || /message|caption|消息|訊息|说明|說明|配文/i.test(hint(n)))
+          candidates.push(n);
+      }
+    }
+    const fields=sendFields(candidates);
+    const texts=fields.map(n=>readSendEditor(n,undefined,button));
+    if (texts.some(t=>t==null || /\p{Script=Han}/u.test(t))) return false;
+    const kind=special?.kind;
+    if (fields.length>1) return false;
+    if (kind==='save' || texts.some(Boolean)) {
+      if (kind==='like' || kind==='card') return false;
+      // A standalone recording may coexist with a typed draft. Verify it without
+      // treating the recording as a text send or consuming the user's draft.
+      if (voiceButton(button)) return button.type==='submit' && form ? false :
+        {button,editor:fields[0],voice:true,text:texts[0]};
+      return fields.length===1 && route(button)?.editor===fields[0] ? null : false;
+    }
+    if (fields.length) return {button,editor:fields[0]};
+    return (preview || recording || kind==='forward') && readSendEditor(area,'media',button)==='' ?
+      {button,editor:area} : false;
+  }
   function sendButton(target) {
     if (!active()) return null;
+    const special = specialButton(target);
+    if (special) return visible(special.button) ? special.button : null;
     const b = node(target)?.closest(buttonSelector);
     if (
       !b ||
@@ -81,6 +178,7 @@ function createBTComposerAdapter(messages) {
     // 认不出只写着“Send”、没有 aria-label 的发送按钮 —— 点它时中文保护就拦不住。
     const labels = [
       b.getAttribute('aria-label'),
+      controlDescription(b),
       b.getAttribute('title'),
       String(b.innerText || b.textContent || '').trim(),
     ];
@@ -135,9 +233,9 @@ function createBTComposerAdapter(messages) {
   function route(target) {
     const b = sendButton(target);
     if (!b) return null;
-    if (voiceButton(b)) return { kind: 'media', button: b, editors: [] };
-    const dialog = b.closest('[role="dialog"]');
-    const list = editors().filter((el) => el.closest('[role="dialog"]') === dialog);
+    if (['card','like'].includes(specialButton(b)?.kind) || voiceButton(b)) return { kind: 'media', button: b, editors: [] };
+    const dialog = independentDialog(b);
+    const list = editors().filter((el) => independentDialog(el) === dialog);
     const boundary = b.closest(scopeSelector);
     // Associate only a local composer, never the previously focused draft.
     for (
@@ -171,6 +269,8 @@ function createBTComposerAdapter(messages) {
       root = root.parentElement, depth++
     ) {
       const buttons = [...root.querySelectorAll(buttonSelector)].filter((b) => {
+        const kind = specialButton(b)?.kind;
+        if (kind && kind!=='save') return false;
         const r = route(b);
         return r?.kind === 'text' && r.editor === el;
       });
@@ -178,6 +278,18 @@ function createBTComposerAdapter(messages) {
       if (buttons.length > 1 || root === boundary) return null;
     }
     return null;
+  }
+  // A caption may have its own media submit. Never infer one for a normal message.
+  function captionButton(el, clicked) {
+    const dialog=independentDialog(el);
+    const root=dialog || el.closest('form,footer,.CompositionArea,[data-testid*="media-preview"]');
+    const caption=/caption|说明|說明|配文/i.test(hint(el)) || el.closest('[data-testid*="caption" i],[class*="Caption" i]');
+    // Only an explicit click or an identified caption can select a media control.
+    if (!caption && !dialog && !(clicked && hasPreview(sendArea(clicked)))) return null;
+    const buttons=clicked ? [clicked] : caption && root ? [...root.querySelectorAll(buttonSelector)] : [];
+    const matches=buttons.filter(b=>['media','forward'].includes(specialButton(b)?.kind) &&
+      route(b)?.editor===el && nativeAction(b)===null);
+    return matches.length===1 ? matches[0] : null;
   }
   function findComposer(target, previous) {
     const list = editors();
@@ -207,10 +319,14 @@ function createBTComposerAdapter(messages) {
     editors,
     editorAt,
     sendButton,
+    nativeAction,
+    formFields,
+    choosingMention,
     route,
     buttonFor,
     findComposer,
     findSendButton: buttonFor,
+    captionButton,
     isEnterOnly,
     triggerSend,
     text,

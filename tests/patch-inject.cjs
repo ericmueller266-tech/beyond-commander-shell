@@ -28,6 +28,15 @@ test('a clean build supplies the migration extension, desktop bundles and worksp
   assert.match(main, /f\[1\]\.call\(window, priv\)/);
 });
 
+test('only message mirrors participate in the submitted body check',()=>{
+  const reader=cs.match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1];
+  const bodyField=vm.runInNewContext('('+reader.match(/function bodyField\(name\)[\s\S]*?\n        }/)[0]+')');
+  for(const name of ['caption','draft[message]','messageBody','text','attachment_caption','message.content','正文','配文'])
+    assert.equal(bodyField(name),true,name);
+  for(const name of ['csrf_token','message_id','messageId','captionToken','recipient','threadId','nonce','message[type]'])
+    assert.equal(bodyField(name),false,name);
+});
+
 test('inject bundles compile', () => {
   new vm.Script(iso, { filename: 'bundle-isolated.js' });
   new vm.Script(main, { filename: 'bundle-main.js' });

@@ -1,22 +1,20 @@
 // Editors, buttons and events are opaque identities here. Only the world that
 // observed an input may vouch for its draft or acknowledge its dispatch.
 function createSendGate({
-    now, clearTimer, onCancel, exact, beginRead, verifyDraft, recheckRequired,
+    now, onCancel, exact, beginRead, verifyDraft, recheckRequired,
     usable, current, blocked, buttonFor, enterOnly, triggerSend,
     manualSnapshot, routeChanged, needsReview, confirmDraft, language, manualAllowed,
     disabled, unobstructed, afterSend, notify
 }) {
     let revision = 0;
     let state = {phase: 'idle'};
-    let composing = null, committed = null, imeUntil = 0, lastEnter = -Infinity;
+    let composing = null, committed = null, imeUntil = 0;
     const accepted = new WeakSet();
     const verifying = () => state.phase === 'verifying' || state.phase === 'dispatching';
-    const held = () => state.phase === 'holding' ? state.press : null;
     const ticket = () => state.phase === 'dispatching' ? state.ticket : null;
 
     function cancel(reason) {
         revision++;
-        clearTimer(held()?.timer);
         // An in-flight host read still owns the lock until its finally block.
         // Revocation must invalidate its result even if the text is unchanged.
         state = {phase: verifying() ? 'verifying' : 'idle'};
@@ -35,37 +33,25 @@ function createSendGate({
     }
     function blur(el) {
         if (composing === el) composing = null;
-        if (held()?.el === el) cancel();
-    }
-    function hold(press) {
-        if (state.phase !== 'idle') return false;
-        state = {phase: 'holding', press};
-        return true;
-    }
-    function keyUp(el, trusted) {
-        const press = held();
-        if (!press || press.el !== el || !trusted) return;
-        clearTimer(press.timer);
-        state = {phase: 'idle'};
-        if (now() - lastEnter >= 450) return cancel('长按回车已取消发送，草稿已保留');
-        return press;
     }
 
     async function verify(el, text, language, stage = 'write', final) {
         // Even a failed local read needs the host read to classify hidden nodes.
-        const matched = exact(el, text);
-        const read = beginRead(el);
+        const control = final && (final.button || el);
+        const matched = exact(el, text, stage, control);
+        const read = beginRead(el, control);
         try {
             const decision = await verifyDraft({tag: read.tag, text, language, stage}, 2200);
-            if (final && recheckRequired(el)) final.check = read.recheck;
+            if (final && (stage==='media' || stage==='voice' || recheckRequired(el))) final.check = read.recheck;
             return matched && (decision === 'ok' || decision === 'review') &&
-                read.current() && exact(el, text);
+                read.current() && exact(el, text, stage, control);
         } finally {
             read.clear();
         }
     }
 
     async function release(el, button, manual = false) {
+        if (verifying()) return;
         const draft = manual ? manualSnapshot(el) : current();
         const seq = revision;
         let identity;
@@ -73,11 +59,11 @@ function createSendGate({
         catch { return cancel('无法识别当前会话，未发送'); }
         if (!Array.isArray(identity)) return cancel('无法识别当前会话，未发送');
         if (!routeReady(el, button)) return routeChanged();
-        if (verifying() || held() || !usable(draft) || draft.el !== el || needsReview() ||
+        if (!usable(draft) || draft.el !== el || needsReview() ||
             !startVerification()) return cancel('草稿或保护状态已改变，未发送');
         try {
             if (!confirmDraft(draft, button, manual, identity)) return;
-            const final = {};
+            const final = {button};
             if (revision !== seq || !usable(draft) ||
                 !await verify(el, draft.text, language(), manual ? 'confirmed' : 'send', final) ||
                 revision !== seq || !usable(draft) || !routeReady(el, button, disabled) ||
@@ -85,10 +71,27 @@ function createSendGate({
                 return cancel('输入框、编辑器草稿、会话或保护状态不一致，未发送');
             }
             if (button && !unobstructed(button)) return notify('发送按钮被遮挡，请先关闭浮层或滚动到按钮后再发送');
-            try { dispatch(draft, button, manual, seq); }
+            try { dispatch(draft, button, manual, seq, final.check); }
             finally { afterSend(el, draft.text); }
         } catch {
             cancel('指挥舱未确认编辑器草稿，已停止发送。请检查连接或刷新页面。');
+        } finally {
+            finishVerification();
+        }
+    }
+    async function releaseMedia(el, button, currentSurface, voiceText = '') {
+        const seq = revision;
+        if (!currentSurface() || !startVerification()) return;
+        try {
+            const final = {button};
+            if (voiceText && blocked(voiceText) ||
+                !await verify(el, voiceText, language(), voiceText ? 'voice' : 'media', final) || seq !== revision ||
+                !currentSurface() || !unobstructed(button) || !final.check()) {
+                return cancel(voiceText ? '无法核对语音旁的草稿，未发送' : '无法确认附件说明为空，未发送');
+            }
+            dispatch({el, currentSurface}, button, false, seq, final.check);
+        } catch {
+            cancel(voiceText ? '语音发送核对失败，未发送' : '附件说明核对失败，未发送');
         } finally {
             finishVerification();
         }
@@ -105,15 +108,15 @@ function createSendGate({
         return manual || (current() === draft && !blocked(draft.text));
     }
     function routeReady(el, button, disabled = () => false) {
-        return button ? button === buttonFor(el) && !disabled(button) : enterOnly(el);
+        return button ? button === buttonFor(el, button) && !disabled(button) : enterOnly(el);
     }
-    function dispatch(draft, button, manual, seq) {
+    function dispatch(draft, button, manual, seq, recheck) {
         if (state.phase !== 'verifying' || seq !== revision) return false;
         try {
             triggerSend(draft.el, button, event => {
                 state = {
                     phase: 'dispatching',
-                    ticket: {state: draft, button, manual, seq, [button ? 'click' : 'enter']: event, until: now() + 300}
+                    ticket: {state: draft, button, manual, seq, recheck, [button ? 'click' : 'enter']: event, until: now() + 300}
                 };
             });
             return true;
@@ -126,7 +129,9 @@ function createSendGate({
     function matches(button) {
         const t = ticket();
         return !!t && t.button === button && t.until >= now() && t.seq === revision &&
-            usable(t.state) && buttonFor(t.state.el) === button && draftAllowed(t.state, t.manual);
+            (t.state.currentSurface ? t.state.currentSurface() :
+              usable(t.state) && exact(t.state.el, t.state.text, 'send', button || t.state.el) &&
+              buttonFor(t.state.el, button) === button && draftAllowed(t.state, t.manual));
     }
     function acceptEnter(event, target, field, desktop) {
         const t = ticket();
@@ -142,7 +147,7 @@ function createSendGate({
     function acceptButton(event, button, routedEditor, el, submit, formMatches) {
         const t = ticket();
         if (!t || !button || !matches(button)) return false;
-        if (event === t.click && !t.clicked && routedEditor === el) t.clicked = true;
+        if (event === t.click && !t.clicked && routedEditor === el && el === t.state.el) t.clicked = true;
         else if (submit && t.clicked && !t.submitted && formMatches() && el === t.state.el) t.submitted = true;
         else return false;
         accepted.add(event);
@@ -157,24 +162,28 @@ function createSendGate({
                 !matches(null) || !enterOnly(target)) return false;
             t.captured = null;
         } else {
-            if (!['click','submit'].includes(kind) || t[kind + 'Checked'] || !matches(target)) return false;
+            if (!['click','submit'].includes(kind) || !(kind==='click' ? t.clicked : t.submitted) ||
+                t[kind + 'Checked'] || !matches(target)) return false;
             t[kind + 'Checked'] = true;
         }
         return true;
     }
 
+    function finalModel(kind, button) {
+        const t = ticket();
+        return !!t && (kind==='enter' ? t.enter===null : t[kind+'Checked']) &&
+            matches(button) && t.recheck?.('-'+kind) && matches(button);
+    }
+
     return {
         get phase() { return state.phase; },
         get sequence() { return revision; },
-        get held() { return held(); },
         get verifying() { return verifying(); },
         get approved() { return ticket(); },
         get ime() { return composing; },
         justCommitted: el => el === committed && now() < imeUntil,
-        rapidEnter: () => now() - lastEnter < 250,
-        markEnter() { lastEnter = now(); },
-        startComposition, endComposition, blur, hold, keyUp, cancel,
-        release, verify,
-        accepted, acceptEnter, acceptButton, acknowledge
+        startComposition, endComposition, blur, cancel,
+        release, releaseMedia, verify,
+        accepted, acceptEnter, acceptButton, acknowledge, finalModel
     };
 }

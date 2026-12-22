@@ -9,7 +9,10 @@ internal sealed class BridgePreview(HttpClient transport = null)
 {
     const int MiB = 1024 * 1024;
     static readonly HttpClient Remote = new(new SocketsHttpHandler {
-        AllowAutoRedirect = false, UseCookies = false, Proxy = CurrentSystemProxy.Create(),
+        // ConnectPublic must validate and connect to the destination itself. A system
+        // proxy would resolve it independently, so proxy-only networks skip previews.
+        AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
+        ConnectCallback = BridgeTranslation.ConnectPublic,
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         AutomaticDecompression = System.Net.DecompressionMethods.All
     })

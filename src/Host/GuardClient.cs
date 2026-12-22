@@ -13,20 +13,32 @@ internal static class GuardClient
     [DllImport(Library, EntryPoint="bg_authorize_v1", ExactSpelling=true, CallingConvention=CallingConvention.Cdecl)]
     static extern unsafe int Authorize(byte* code,int length,int resource,byte* result,int capacity);
 
+    // DllImport caches entry points for the process lifetime. Share a single validated module reference.
+    static readonly object LoadGate = new();
+    static IntPtr loaded;
     static GuardClient()
     {
         NativeLibrary.SetDllImportResolver(typeof(GuardClient).Assembly, (name,assembly,_) =>
         {
             if (name != Library) return IntPtr.Zero;
-            var expected=assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-                .SingleOrDefault(a=>a.Key=="Beyond.Guard.SHA256")?.Value;
-            if (string.IsNullOrEmpty(expected)) throw new InvalidDataException("缺少授权组件校验信息");
-            string file=Path.Combine(AppContext.BaseDirectory, Library);
-            using var input=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read);
-            if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(input),Convert.FromHexString(expected)))
-                throw new InvalidDataException("授权组件与程序版本不匹配");
-            return NativeLibrary.Load(file);
+            lock (LoadGate)
+            {
+                if (loaded == IntPtr.Zero) loaded = LoadVerified(assembly);
+                return loaded;
+            }
         });
+    }
+
+    static IntPtr LoadVerified(Assembly assembly)
+    {
+        var expected=assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .SingleOrDefault(a=>a.Key=="Beyond.Guard.SHA256")?.Value;
+        if (string.IsNullOrEmpty(expected)) throw new InvalidDataException("缺少授权组件校验信息");
+        string file=Path.Combine(AppContext.BaseDirectory, Library);
+        using var input=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.Read);
+        if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(input),Convert.FromHexString(expected)))
+            throw new InvalidDataException("授权组件与程序版本不匹配");
+        return NativeLibrary.Load(file);
     }
 
     static unsafe bool Check(string code,int resource, ReadOnlySpan<byte> asset,out string reason)
@@ -47,7 +59,7 @@ internal static class GuardClient
             return true;
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or
-            BadImageFormatException or FormatException or IOException or UnauthorizedAccessException or InvalidDataException)
+            InvalidOperationException or BadImageFormatException or FormatException or IOException or UnauthorizedAccessException or InvalidDataException)
         { return false; }
         finally
         {

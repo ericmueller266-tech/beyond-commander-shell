@@ -158,6 +158,19 @@
    e.clipboardData.setData('text/plain',lines.join('\n\n'));
    e.preventDefault();e.stopImmediatePropagation();
  },true);
+ // Virtual rows disappear on scroll. Bind a header fallback to its node and label, never the display name alone.
+ let headerIds=new WeakMap(), threadRevision=0, lastThread='', lastRow, lastTitle, lastIdentity;
+ function titleIdentity(node){
+   if(!node)return '';
+   // Images contribute no textContent. A reused title node may change only its accessible name.
+   const labels=[node,...node.querySelectorAll('img,[aria-label],[title]')];
+   return [node.textContent.trim(),...labels.map(n=>[n.getAttribute('aria-label'),n.getAttribute('title'),n.getAttribute('alt'),n.getAttribute('src')])];
+ }
+ function recordThread(key){
+   if(key!==lastThread){threadRevision++;lastThread=key;}
+   if(!key)headerIds=new WeakMap();
+   return key;
+ }
  const gate=globalThis.__sdGate={
    approved:e=>approved.has(e)||auxiliary(e),
    captions:()=>[...document.querySelectorAll(editFields)].filter(n=>!owned(n)&&!n.matches(field)&&
@@ -168,14 +181,42 @@
        !!row.querySelector('[class*="expire-timer" i],[class*="ExpirationTimer" i],[class*="expiration-timer" i],[class*="view-once" i]') ||
        !!document.querySelector('[class*="ConversationHeader" i] [class*="disappearing" i],[class*="ConversationHeader" i] [class*="timer" i],.module-conversation-header [class*="timer" i]');
    },
+   get threadRevision(){return threadRevision;},
    thread(){
-     const active=document.querySelectorAll('.module-conversation-list__item--contact-or-conversation--is-selected[data-id]');
-     const id=active.length===1&&active[0].dataset.id;
-     return id?'signal:'+id:'';
+     const active=document.querySelectorAll(base+'--is-selected');
+     const titles=[...document.querySelectorAll('.module-ConversationHeader__header__info__title')].filter(n=>n.getClientRects().length);
+     if(active.length>1 || titles.length>1)return recordThread('');
+     const row=active[0],title=titles[0];
+     const header=title?.closest('.module-ConversationHeader') || document.querySelector('.module-ConversationHeader');
+     const panel=title?.closest('.ConversationPanel,.module-conversation-panel') ||
+       document.querySelector('.ConversationPanel[data-conversation-id],.module-conversation-panel[data-conversation-id]');
+     const ids=new Set([row?.dataset.id,panel?.dataset.conversationId,header?.dataset.id,
+       title?.closest('[data-conversation-id]')?.dataset.conversationId,header?.dataset.conversationId].filter(Boolean));
+     const label=title?.textContent.trim();
+     const rowTitle=row?.querySelector(base+'__content__header__name');
+     const name=rowTitle?.textContent.trim();
+     const identity=JSON.stringify([titleIdentity(title),titleIdentity(rowTitle)]);
+     // The virtual list and header can commit separately. Invalidate old
+     // approvals even if only one side exposes an ID or a readable title.
+     if(lastRow!==row || lastTitle!==title || lastIdentity!==identity){
+       threadRevision++;
+       lastRow=row;lastTitle=title;lastIdentity=identity;
+     }
+     if(ids.size>1 || name && label && name!==label)return recordThread('');
+     if(ids.size){
+       headerIds.delete(title);
+       return recordThread('signal:'+ids.values().next().value);
+     }
+     if(row || !label)return recordThread('');
+     // A virtualized row can disappear. A header-only key must never inherit an account ID.
+     const prev=headerIds.get(title);
+     const key=prev?.identity===identity && prev.key===lastThread ? prev.key : 'signal:header-'+crypto.randomUUID();
+     headerIds.set(title,{identity,key});
+     return recordThread(key);
    },
    label(){return document.querySelector('.module-ConversationHeader__header__info__title')?.textContent?.trim()||'';},
    field,ready,
-   beat(guardOnly=false){if(closed||controller.signal.aborted)return false;until=performance.now()+4000;return guardOnly||ready();},
+   beat(guardOnly=false){if(closed||controller.signal.aborted)return false;until=performance.now()+12000;return guardOnly||ready();},
    stop(){closed=true;until=0;controller.abort();
      for(const id of intervals)clearInterval(id);
      for(const observer of watches)observer.disconnect();
@@ -215,28 +256,34 @@
  const contacts=base+',.module-left-pane,.module-contact-list__item';
  const composer='.CompositionArea,[data-testid="CompositionInput"]';
  const editFields='[contenteditable]:not([contenteditable=false]),textarea,[role=textbox],input[type=text],input:not([type])';
+ function buttonName(b){
+   const described=(b.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.textContent).join(' ');
+   return [b.title,b.ariaLabel,described,b.className,b.dataset.testid,b.textContent,b.value].join(' ');
+ }
  function sendSurface(n){
-   const area=n?.closest?.(composer);
-   if(area)return area;
    const m=n?.closest?.('[role=dialog],[aria-modal=true],dialog[open],.module-Modal,[class*="AddCaptionModal"],[class*="SendMediaModal"],[class*="ForwardMessage"]');
-   if(!m)return null;
+   const area=n?.closest?.('.CompositionArea')||n?.closest?.(composer);
+   if(!m)return area;
    const heading=m.querySelector('h1,h2,[role=heading],.module-Modal__title,[class*="Modal__title"]');
-   return /AddCaption|SendMedia|MediaEditor|ForwardMessage|添加消息|添加说明|add (?:a )?(?:message|caption)/i.test([m.className,m.ariaLabel,heading?.textContent].join(' '))?m:null;
+   if(/AddCaption|SendMedia|MediaEditor|AttachmentPreview|ForwardMessage|添加消息|添加说明|add (?:a )?(?:message|caption)/i.test([m.className,m.ariaLabel,heading?.textContent].join(' ')))return m;
+   // Untitled previews can use a plain dialog with no Signal-specific heading.
+   const media=m.querySelector('canvas,video,audio,[role=img],[class*="Attachment" i],[data-testid*="preview" i],img:not([class*="emoji" i])');
+   const send=[...m.querySelectorAll('button,[role=button],input[type=submit]')].some(b=>
+     b.matches('input[type=submit],button[type=submit]') ||
+     /send|发送|傳送|送信|enviar|forward|转发|轉發/i.test(buttonName(b)));
+   return (media && (send || m.querySelector(editFields)) || send && m.querySelector(editFields)) ? m : area;
  }
  function auxiliary(e,surface=sendSurface(e.target)){
    const n=e.target;
    if(!n?.closest||n.closest(field)||n.closest('[class*="AttachmentCaption"],[class*="ForwardMessage"]'))return false;
    if(!surface&&n.closest(contacts))return true;
    const b=n.closest('button,[role=button],input[type=submit]');
-   const label=b&&[b.title,b.ariaLabel,b.className,b.dataset.testid,b.textContent].join(' ');
+   const label=b&&buttonName(b);
    if(surface&&b&&(/send|发送|傳送|送信|enviar/i.test(label)||b.closest('.CompositionArea__button-edit')))return false;
    if(n.closest('[role=search],input[type=search],[class*="GifSearch"],[class*="GIFSearch"],[class*="EmojiPicker__search"]'))return true;
    if(n.closest('input,textarea,[role=searchbox]')&&/搜索|search|查找/i.test([n.placeholder,n.ariaLabel].join(' ')))return true;
    if(b){
-     const described=(b.getAttribute('aria-labelledby')||'').split(/\s+/).map(id=>document.getElementById(id)?.textContent).join(' ');
-     const name=label+' '+described;
-     if(surface&&/send|发送|傳送|送信|enviar/i.test(name))return false;
-     if(/emoji|表情|gif.?picker|sticker.?button/i.test(name)||b.matches('.FunButton')||
+     if(/emoji|表情|gif.?picker|sticker.?button/i.test(label)||b.matches('.FunButton')||
         b.querySelector('.FunButton__Icon--EmojiPicker,.FunButton__Icon--StickerPicker'))return true;
    }
    const panel=n.closest('[role=dialog],.module-Modal,[class*="EditNickname"],[class*="ContactName"],[class*="EditContact"]');
@@ -257,13 +304,21 @@
    const key=e.type.startsWith('key'),paragraph=e.type==='beforeinput',submit=e.type==='submit';
    if(paragraph&&!/^insert(Paragraph|LineBreak)$/.test(e.inputType))return;
    if(key&&e.key!=='Enter'&&e.code!=='Enter'&&e.code!=='NumpadEnter'&&e.key!==' ')return;
-   const surface=sendSurface(e.target)||submit&&e.target.querySelector(composer);
-   if(!surface||auxiliary(e,surface)||e.target.closest?.('.FunPopover,[data-fun-overlay],.FunPanel,.module-emoji-picker,.module-sticker-picker,.module-ReactionPickerPicker,.module-message__buttons'))return;
+   const surface=sendSurface(e.target)||submit&&(sendSurface(e.submitter)||e.target.querySelector(composer));
+   const picker=e.target.closest?.('.FunPopover,[data-fun-overlay],.FunPanel,[class*="GifPicker" i],.module-sticker-picker');
+   const card=picker&&e.target.closest?.('button,[role=button],[role=option],[data-gif-id],[data-sticker-id]');
+   if(card && (card.querySelector('img:not([class*=emoji i]),video') || card.matches('[data-gif-id],[data-sticker-id]'))){
+     if(ready()&&gate.thread()&&globalThis.__btSendGate?.(e))return;
+     block(e);return;
+   }
+   if(!surface||auxiliary(e,surface)||
+      e.target.closest?.('.module-emoji-picker,.module-ReactionPickerPicker,.module-message__buttons'))return;
    const button=e.target.closest?.('button,[role="button"],input[type=submit],[data-testid*="send" i],[data-icon*="send" i],[aria-label^="send" i],[aria-label^="发送"],[class*="send-button" i]');
    if(!key&&!paragraph&&!submit&&!button || key&&e.key===' '&&!button)return;
-   const label=button&&[button.title,button.ariaLabel,button.className,button.textContent,button.value].join(' ');
+   const label=button&&buttonName(button);
+   if(button && /close|cancel|关闭|取消/i.test(label) && !/send|发送|傳送/i.test(label))return;
    if(button&&!/send|发送|傳送|送信|enviar/i.test(label)&&!button.closest('.CompositionArea__button-edit')&&
-       /close|cancel|关闭|取消|attach|add file|附件|mic|voice|录音|语音|menu|more|format/i.test(label))return;
+       /attach|add file|附件|mic|voice|录音|语音|menu|more|format/i.test(label))return;
    if(!button&&e.target.closest?.(editFields)){
      if(paragraph&&e.inputType==='insertLineBreak')return;
      if(key&&e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey)return;
@@ -273,8 +328,9 @@
      }
    }
    const local=[...surface.querySelectorAll(editFields)].filter(n=>!owned(n)&&n.getClientRects().length&&!auxiliary({target:n},surface));
-   const healthy=ready()&&gate.thread()&&globalThis.__btSendGate;
-   if(healthy&&local.length===1){
+   const connected=ready()&&globalThis.__btSendGate;
+   const healthy=connected&&gate.thread();
+   if(healthy&&local.length<=1){
      try {
        const result=globalThis.__btSendGate(e);
        // The later translator listener must see the very same KeyboardEvent.
@@ -282,13 +338,10 @@
        if(result)return;
      }
      catch { block(e);warn('无法核实编辑器状态，已阻止发送。');return; }
-     if(e.isTrusted&&e.type==='click'&&e.detail===1&&button&&!surface.matches(composer)&&
-        local[0].matches('textarea')&&!local[0].value&&/send|发送|傳送|送信|enviar/i.test(label)&&
-        surface.querySelector('img,canvas,video')&&!globalThis.__sdPending?.()){approved.add(e);return;}
    }
    block(e);
    if(e.type==='click'||e.type==='keydown'&&!e.repeat||submit)
-     warn(!healthy?'发送保护尚未就绪或与指挥舱断开，未发送。':'无法确认输入框或发送按钮，未发送。');
+     warn(!connected?'发送保护尚未就绪或与指挥舱断开，未发送。':!healthy?'未能识别当前会话，未发送。':'无法确认输入框或发送按钮，未发送。');
  }
  for(const type of ['keydown','keypress','keyup','beforeinput','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click','submit'])
    window.addEventListener(type,guard,{capture:true,passive:false});

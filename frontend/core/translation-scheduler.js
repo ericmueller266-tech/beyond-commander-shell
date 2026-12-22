@@ -8,7 +8,7 @@
         }
         recordDelivery(task,error);
         clearTimeout(task.timer);
-        if (task.started) { sched.active--; if (task.priority >= 2) sched.background--; }
+        if (task.started) { sched.active--; if (task.background) sched.background--; }
         else sched.queue.remove(task);
         if (tasks.get(task.key) === task) tasks.delete(task.key);
         if (error) {
@@ -37,7 +37,7 @@
             if(!task)return;
             if(task.done)continue;
             const bg=task.priority>=2;
-            task.started = true; sched.active++; if (bg) sched.background++;
+            task.background = bg; task.started = true; sched.active++; if (bg) sched.background++;
             task.t0 = performance.now();
             metric(task.which, task.provider, 'running', { start: task.t0 });
             startRequest(task);

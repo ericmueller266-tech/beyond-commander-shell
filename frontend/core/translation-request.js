@@ -42,7 +42,13 @@
         return {
             promise,
             get started() { return task.started; },
-            promote() { if(sched.queue.promote(task)) drain(); },
+            promote() {
+                if (sched.queue.promote(task)) drain();
+                else if (task.started && !task.done && task.priority >= 2) {
+                    task.priority = 1;
+                    sortHyQueue();
+                }
+            },
             get usedFallback(){return !!task.trail?.length;},
             get lostContext() { return task.lostContext === true; },
             cancel() {

@@ -122,9 +122,10 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
     await page.evaluate(s=>{window.model=s;},english);
     await send.click();
     await expectSent('stale verification cannot be revived');
+    await box.press('Control+End');await box.press('Backspace');await box.press('.');
     await box.press('Enter');
     await page.waitForFunction(()=>sent.length===1);
-    await expectSent('fresh translation after editor state catches up',[english]);
+    await expectSent('fresh edit after editor state catches up',[english]);
     await box.evaluate(n=>{n.__lexicalEditor.getEditorState=()=>{throw Error('not ready')};});
     await send.click();
     await expectSent('unreadable model does not revive a consumed ticket');
@@ -136,11 +137,47 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
     await send.click();
     await expectSent('second click cannot reuse translation');
 
+    for(const mode of ['strict','shortcut']){
+      await start('en',english,'edge',mode);
+      await box.fill('Plain text');
+      await box.press('Enter');
+      await expectSent(mode+' preserves confirmation');
+      await send.click();
+      await page.waitForFunction(()=>sent.length);
+      await expectSent(mode+' verified click',['Plain text']);
+    }
+    for(const [text,expected,click] of [["What's it on?","What's it on?",true],['？！。，','?!.,',false],['42','42',false]]){
+      await start('en',english);
+      hooks.fetch=async()=>{throw Error('no translation for plain text')};
+      await box.fill(text);
+      if(click)await send.click();else await page.keyboard.down('Enter');
+      await page.waitForFunction(()=>sent.length);
+      if(!click)await page.keyboard.up('Enter');
+      await expectSent('verified plain draft '+text,[expected]);
+    }
     await start('en',english);
+    let resumeWrite;
+    hooks.verifyDraft=d=>d.stage==='write'?new Promise(resolve=>{resumeWrite=resolve;}):'ok';
+    await box.press('Enter');
+    await page.waitForFunction(s=>document.querySelector('#box').innerText===s,english);
+    for(let i=0;!resumeWrite&&i<100;i++)await page.waitForTimeout(10);
+    assert.ok(resumeWrite);
+    await box.press('Control+End');
+    await box.press('Backspace');
+    resumeWrite('ok');delete hooks.verifyDraft;
+    await page.waitForTimeout(700);
+    await expectSent('trusted edit during verification stops direct send');
+    assert.equal(await box.innerText(),english.slice(0,-1));
+    assert.equal(await page.getByText('替换失败：可复制译文').isVisible(),false);
+    await box.press('Enter');
+    await page.waitForFunction(()=>sent.length);
+    await expectSent('trusted edit can be sent after fresh verification',[english.slice(0,-1)]);
+    await start('en',english);
+    await page.locator('#main footer').evaluate(n=>n.insertAdjacentHTML('beforeend','<button aria-label="Send GIF">GIF</button>'));
     await box.fill('Raw English');
     await box.press('Enter');
     await page.waitForFunction(()=>sent.length);
-    await expectSent('Latin-only Enter goes through translation',[english]);
+    await expectSent('Latin-only Enter keeps the original',['Raw English']);
 
     await start('en',english,'edge','quick');
     await box.press('Enter');
@@ -149,7 +186,7 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
     await box.press('Enter');
     await box.press('Enter');
     await page.waitForTimeout(500);
-    await expectSent('double Enter after verified translation');
+    await expectSent('double Enter after verified translation sends once',[english]);
     assert.equal(await box.innerText(),english);
 
     await start('en',english);
@@ -213,8 +250,11 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
         await page.keyboard.up('Enter');
         if(scenario==='double')await page.keyboard.press('Enter');
       }
+      // Translation and host verification may finish after the key events on a busy runner.
+      if(scenario!=='ime')await page.waitForFunction(()=>sent.length>0);
+      // Observe late duplicates and IME leaks even after the first dispatch.
       await page.waitForTimeout(950);
-      await expectSent('no key release leak '+scenario);
+      await expectSent('no key release leak '+scenario,scenario==='ime'?[]:[english]);
       assert.ok((await box.innerText()).trim(),scenario+' retains the draft');
       if(scenario==='ime')assert.equal(await box.innerText(),english,'IME suffix Enter translates without auto-send');
     }
@@ -319,6 +359,16 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       await attach(await offline.context().newCDPSession(offline),[],mode);
       await offline.goto(origin+'/');
       if(!Object.keys(mode).length)await offline.locator('#bt-rail').waitFor({state:'attached'});
+      await offline.evaluate(()=>{
+        const frame=document.createElement('iframe');document.body.append(frame);
+        frame.src='/utility';
+        document.querySelector('footer').insertAdjacentHTML('beforeend','<button id="open-gif" aria-label="GIF">GIF</button>');
+        document.getElementById('open-gif').onclick=()=>window.opened=true;
+      });
+      await offline.locator('#open-gif').click();
+      assert.ok(await offline.evaluate(()=>window.opened));
+      const nested=offline.frameLocator('iframe').locator('#edit input');
+      await nested.fill('李明');assert.equal(await nested.inputValue(),'李明');
       await offline.evaluate(text=>{
         document.querySelector('#box').textContent=text;
         window.submits=[];window.enters=[];

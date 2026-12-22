@@ -1,10 +1,11 @@
 'use strict';
 // Priority is independent of the explicit retry flag used for 429 handling.
 function waitingTranslations(){
-    const foreground=[],history=[];
-    function add(task){ (task.priority<2?foreground:history).push(task); }
+    const drafts=[],foreground=[],history=[];
+    const queue=task=>task.priority===0?drafts:task.priority<2?foreground:history;
+    function add(task){ queue(task).push(task); }
     function remove(task){
-        const list=task.priority<2?foreground:history;
+        const list=queue(task);
         const i=list.indexOf(task);
         if(i<0)return false;
         list.splice(i,1);
@@ -17,7 +18,7 @@ function waitingTranslations(){
         return true;
     }
     function next(backgroundAllowed){
-        return foreground.shift() || (backgroundAllowed ? history.shift() : undefined);
+        return drafts.shift() || foreground.shift() || (backgroundAllowed ? history.shift() : undefined);
     }
     return {add,remove,promote,next};
 }
@@ -58,9 +59,12 @@ exports.signal=s=>{
 `+s.slice(end);
 };
 exports.workspace=s=>{
-    s=replace(s,"mode='translate',context=[],onFallback","mode='translate',context=[],onFallback,row");
+    s=replace(s,"mode='translate',context=[],onFallback","mode='translate',context=[],onFallback,row,captionValid");
+    // Captions are neither the main input nor a message in the timeline.
+    s=replace(s,"(lane!=='draft'||input.value===text)","(lane!=='draft'||(message==='caption'?captionValid?.():input.value===text))");
+    s=replace(s,"(message==='draft'||message==='reverse'||state.messages.some", "((lane==='draft'&&message==='caption')||message==='draft'||message==='reverse'||state.messages.some");
     s=replace(s,"lane:'bubble',force,context:bubbleContext","lane:'bubble',force,row,context:bubbleContext");
-    s=replace(s,"priority:lane==='draft'?0:mode==='reply'?1:2","row,priority:lane==='bubble'&&!force&&mode!=='reply'&&!row?.matches(':hover')?2:1");
+    s=replace(s,"priority:lane==='draft'?0:mode==='reply'?1:2","row,priority:lane==='draft'?0:lane==='bubble'&&!force&&mode!=='reply'&&!row?.matches(':hover')?2:1");
     s=replace(s,"run:async()=>{const started=performance.now();try{const res=await api('/api/translate'","run:async interactive=>{const started=performance.now();try{const res=await api('/api/translate'");
     return replace(s,'text,to,mode,context,prompt,manual:', 'text,to,mode,context,prompt,interactive,manual:');
 };

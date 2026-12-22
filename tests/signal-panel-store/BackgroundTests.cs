@@ -4,7 +4,7 @@ using BeyondShell;
 using BeyondShell.SignalPanel;
 
 // 面板后台任务（src/SignalPanel/PanelApp.Background.cs）：跟着指挥舱退出、Signal 自动更新后恢复账号、托盘编号。
-// 用假 Signal 真进程 + 可调的时钟；只看假 Signal，不碰这台电脑上真的 Signal。
+// 使用隔离目录的测试进程和可调时钟，不操作已安装的 Signal 和指挥舱。
 static class BackgroundTests
 {
     public static int Run()
@@ -46,6 +46,25 @@ static class BackgroundTests
         try
         {
             // ---- 跟着指挥舱退出 ----
+            foreach (string f in Directory.GetFiles(bin)) File.Copy(f, Path.Combine(root, Path.GetFileName(f)));
+            string commander = Path.Combine(root, "出海指挥舱.exe");
+            Check(app.TranslatorExe == commander && !app.DefaultTranslatorRunning(), "background: host path belongs to this installation");
+            File.Copy(hostExe, commander);
+            using (var self = Process.Start(new ProcessStartInfo(commander, "--test-self") { UseShellExecute = false, CreateNoWindow = true }))
+                Check(self.WaitForExit(5000) && self.ExitCode == 0, "background: exclude own executable");
+            foreach (string role in new[] { "--signal-panel", "--signal-bridge", "--guard" })
+                procs.Add(Process.Start(new ProcessStartInfo(commander, role + " --test-hang") { UseShellExecute = false, CreateNoWindow = true }));
+            Check(!app.DefaultTranslatorRunning(), "background: same-image helpers are not the commander");
+            var host = Process.Start(new ProcessStartInfo(commander, "--test-hang") { UseShellExecute = false, CreateNoWindow = true });
+            procs.Add(host);
+            Check(SpinWait.SpinUntil(app.DefaultTranslatorRunning, 3000), "background: detect native commander");
+            var bound = new PanelApp(store, places) { Clock = () => clock };
+            bound.TestTranslatorAlive();
+            host.Kill(); host.WaitForExit();
+            clock = clock.AddSeconds(2); bound.TestTranslatorAlive();
+            clock = clock.AddSeconds(8);
+            Check(bound.TestTranslatorAlive() && procs.Take(3).All(Alive), "background: exit despite live helper processes");
+            Check(!app.DefaultTranslatorRunning(), "background: native commander exited");
             bool translator = false;
             app.TranslatorRunning = () => translator;
             bool exitAny = false;

@@ -1,34 +1,24 @@
-function editingField(e) {
-    return editingGesture(e) && e.target?.closest?.('textarea,input[type=text],input:not([type]),[contenteditable]:not([contenteditable=false]),[role=textbox]');
+// #include adapters/controls.js
+function choosingMention(e) {
+    if (!e.isTrusted || e.type !== 'keydown' || e.key !== 'Enter' || e.repeat ||
+        e.isComposing || e.keyCode===229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    return activeMention(e.target.closest?.('[contenteditable],textarea,input,[role=textbox]'));
 }
-function nonChat(target) {
-    const el=target?.closest?.('input,textarea,[contenteditable],[role=textbox],button,[role=button],form');
-    if (!el) return false;
-    if (el.closest('[role=search],[role=searchbox],nav,#side,#pane-side,[data-tr-owned],input[type=tel],input[type=password],input[type=search],[autocomplete=one-time-code]')) return true;
-    const hint=n=>['aria-label','aria-placeholder','placeholder','data-placeholder','data-testid','title','name','autocomplete'].map(k=>n?.getAttribute(k)||'').join(' ');
-    const safe=/search|搜索|搜尋|查找|verification code|one.time.code|phone number|login code|验证码|驗證碼|手机号|電話號碼|电话号码|(?:first|last|full|given|family|display|group|profile|contact|user)[ _-]?name|group subject|edit name|昵称|暱稱|姓名|名字|姓氏|群名|群组名称|群組名稱|个人简介|bio\b/i;
-    if (el.closest('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"],.CompositionArea') && !/search|搜索|搜尋/i.test(hint(el))) return false;
-    if (safe.test(hint(el)) || el.matches('input[inputmode=numeric]')) return true;
-    if (/message|caption|消息|訊息|说明|說明/i.test(hint(el))) return false;
-    const panel=el.closest('[role=dialog],dialog,[data-testid^="drawer-"],[data-testid*="profile"],[data-testid*="contact"],form');
-    if (!panel || panel.querySelector('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"]')) return false;
-    const head=panel.querySelector('h1,h2,h3,[role=heading],header');
-    return /(?:add|new|edit) (?:a )?(?:contact|profile|group|name)|link with phone|新建联系人|新联系人|编辑联系人|修改联系人|编辑群名|编辑资料|关联手机号|個人資料/i.test(hint(panel)+' '+(head?.textContent||'')) ||
-        (el.matches('button,[role=button],form,input[type=submit]') &&
-         [...panel.querySelectorAll('input:not([type=hidden]):not([type=submit]),textarea,[contenteditable]')].some(n=>safe.test(hint(n))||n.type==='tel') &&
-         !panel.querySelector('[contenteditable][aria-label*="message" i],textarea[placeholder*="message" i]'));
+function activeMention(el) {
+    if (!el || !/@[^\s@]*$/u.test(el.value ?? el.innerText ?? '')) return;
+    const combo=el.closest('[aria-expanded],[role=combobox]');
+    if (combo?.getAttribute('aria-expanded')!=='true') return;
+    const list=document.getElementById(combo.getAttribute('aria-controls') || combo.getAttribute('aria-owns'));
+    const visible=n=>n?.getClientRects().length && !n.closest('[hidden],[aria-hidden=true],[inert],[aria-disabled=true]') &&
+        n.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true});
+    if (!list?.matches('[role=listbox]') || !visible(list)) return;
+    const id=combo.getAttribute('aria-activedescendant') || el.getAttribute('aria-activedescendant');
+    const selected=id ? [document.getElementById(id)] : list.querySelectorAll('[role=option][aria-selected=true]');
+    const option=selected[0];
+    if (selected.length===1 && option?.matches('[role=option]') && option.closest('[role=listbox]')===list &&
+        visible(option) && !option.closest('a,button:not([type=button]),input,[type=submit]')) return option;
 }
-function unknownSend(target) {
-    if (!target?.closest || target.closest('button,[role=button],input,textarea,[contenteditable],[role=textbox]')) return false;
-    const candidate=target.closest('[tabindex],[onclick],[aria-label],[data-icon],[data-testid],[class*="send" i]');
-    if (!candidate || !candidate.closest('footer,form,[class*="composer" i],[data-testid*="compose"],[role=dialog]')) return false;
-    const label=[candidate.ariaLabel,candidate.title,candidate.dataset.icon,candidate.dataset.testid,
-        candidate.getAttribute('class'),candidate.childElementCount?null:candidate.textContent].join(' ');
-    return /(?:^|[\s_-])send|发送|傳送|送信|enviar/i.test(label) &&
-        !/verification|code|验证码|驗證碼|phone|关联|登录/i.test(label);
-}
-
-const readSendEditor=function readSendEditor(tag, mode) {
+const readSendEditor=function readSendEditor(tag, mode, control) {
       // Only CDP asks for diagnostics. Never return a caught error, node,
       // or draft fragment as the failure reason.
       let reason='read-error';
@@ -43,19 +33,65 @@ const readSendEditor=function readSendEditor(tag, mode) {
       try {
         const nodes = typeof tag === 'string' ? document.querySelectorAll('[data-bt-read="' + tag + '"]') : [tag];
         const el = nodes[0];
-        if (nodes.length !== 1 || !el?.isConnected || document.hidden || !el.getClientRects().length) invalid('unavailable');
-        // Enter-only sends need a one-shot check of the host's exact model
-        // immediately before dispatch. Snapchat also rechecks inside MAIN.
-        if (typeof tag === 'string' && (location.protocol === 'file:' ||
+        if (nodes.length !== 1 || !el?.isConnected || document.hidden) invalid('unavailable');
+        if (typeof tag==='string') {
+          const controls=document.querySelectorAll('[data-bt-submit-read="'+tag+'"]');
+          if (controls.length>1) invalid('ambiguous');
+          control=controls[0];
+        }
+        // A hidden message field mirrors the editor, it is not a second composer.
+        // Inspect successful controls by form ownership, including external buttons
+        // and inputs. Constructing FormData here would invoke page listeners.
+        function bodyField(name) {
+          const parts=name.replace(/([a-z0-9])([A-Z])/g,'$1 $2').toLowerCase().split(/[^a-z0-9\p{Script=Han}]+/u).filter(Boolean);
+          if (parts.some(p=>/^(?:csrf|xsrf|token|id|ids|uuid|nonce|key|hash|signature|timestamp|type|url|metadata)$/.test(p))) return false;
+          return parts.some(p=>/^(?:message|msg|caption|body|text|content|description|messagebody|messagetext|messagecontent|正文|消息|訊息|配文|说明|說明)$/.test(p));
+        }
+        function checked(text) {
+          if (control===undefined && mode!=='form') return text;
+          const forms=new Set([el,control].filter(Boolean).map(n=>n.form || n.closest('form')));
+          for (const form of forms) {
+            if (!form) continue;
+            for (const n of form.elements) {
+              if (!n.matches('input[type=hidden]:not(:disabled)') || !bodyField(n.name || n.id)) continue;
+              const value=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').get.call(n);
+              if (value!==n.value || value && value.replace(/\r\n?/g,'\n')!==text.replace(/\r\n?/g,'\n')) invalid('mismatch');
+            }
+          }
+          return text;
+        }
+        if (mode==='form') return checked('');
+        if (!el.getClientRects().length) invalid('unavailable');
+        // Media and Enter-only sends recheck the host's model in the dispatch task.
+        if (typeof tag === 'string' && (mode==='media' || location.protocol === 'file:' ||
             location.hostname==='web.snapchat.com' ||
             location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) {
-          const expected = readSendEditor(el,mode);
+          const expected = readSendEditor(el,mode,control);
           if (typeof expected !== 'string') return expected;
-          const event = 'bt-recheck-' + tag;
-          const check = e => { if (readSendEditor(el) === expected) e.preventDefault(); };
-          el.addEventListener(event,check,{once:true});
-          setTimeout(()=>el.removeEventListener(event,check),2200);
+          // Signal has no MAIN guard. Re-read after final acknowledgement as well
+          // as before dispatch, with a separate one-use check for the form submit.
+          const suffixes=mode==='media' ? ['', '-click', '-submit', '-enter'] : [''];
+          for (const suffix of suffixes) {
+            const event = 'bt-recheck-' + tag + suffix;
+            const check = e => { if (readSendEditor(el,mode,control) === expected) e.preventDefault(); };
+            el.addEventListener(event,check,{once:true});
+            setTimeout(()=>el.removeEventListener(event,check),2200);
+          }
           return expected;
+        }
+        // A preview without a caption control is distinct from an unreadable editor.
+        // The host must still recheck the same surface if a control mounts during verification.
+        if (mode==='media' && el.matches('dialog,[role=dialog],[aria-modal=true],.module-Modal,[class*="ForwardMessage"],.CompositionArea,footer,form,[class*="composer" i],[data-testid*="media-preview"]') && !el.matches('input,textarea,[contenteditable]')) {
+          const fields='[contenteditable],[role=textbox],textarea,input:not([type]),input[type=text],.ql-editor,.ql-container,[data-lexical-editor],[data-slate-editor],.ProseMirror';
+          const preview='video,canvas,audio,img,[role=img],[class*="Attachment" i],[data-testid*="attachment-preview" i],[data-testid*="media-preview" i],[data-testid*="ptt-"],[aria-label="Pause recording"],[aria-label="Stop recording"]';
+          const description=control?.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>document.getElementById(id)?.textContent).join(' ');
+          const forward=control && el.contains(control) && el.matches('dialog,[role=dialog],[aria-modal=true],.module-Modal,[class*="ForwardMessage"]') &&
+            [control.ariaLabel,description,control.title,control.value,control.textContent].some(s=>/^(?:forward(?: messages?)?|转发|轉發)$/i.test(s?.trim()));
+          const draft=[...el.querySelectorAll(fields)].some(n=>!n.matches('input') ||
+            !/search|搜索|搜尋|recipient|收件人/i.test([n.ariaLabel,n.placeholder].join(' ')));
+          if (el.matches(fields) || draft || !(forward || el.matches(preview) || el.querySelector(preview)) ||
+              !el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})) invalid('unavailable');
+          return checked('');
         }
         const reactProps = () => {
           const key=Object.getOwnPropertyNames(el).find(k=>k.startsWith('__reactProps$'));
@@ -64,13 +100,13 @@ const readSendEditor=function readSendEditor(tag, mode) {
         if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
           const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
           const value = Object.getOwnPropertyDescriptor(proto,'value').get.call(el);
-          if (mode==='raw' || mode==='visible') return value;
+          if (mode==='raw' || mode==='visible') return checked(value);
           if (value!==el.value) invalid('mismatch');
           const controlled=probe(()=>reactProps()?.value);
           if (controlled!=null && String(controlled)!==value) invalid('mismatch');
           const tracked=probe(()=>el._valueTracker?.getValue());
           if (tracked!==undefined && tracked!==value) invalid('mismatch');
-          return value;
+          return checked(value);
         }
         if (!el.isContentEditable || el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})===false) invalid('unavailable');
         // Keep internal line breaks and emoji joiners. Only normalize browser
@@ -112,7 +148,7 @@ const readSendEditor=function readSendEditor(tag, mode) {
         const display = dom(el);
         if (mode === 'raw') return display;
         const visible = normalize(display);
-        if (mode === 'visible') return visible;
+        if (mode === 'visible') return checked(visible);
         // A readable model is independent evidence. Never discard a
         // mismatch because a different binding is absent or throws.
         const props=probe(reactProps);
@@ -219,7 +255,8 @@ const readSendEditor=function readSendEditor(tag, mode) {
           const container=el.closest('.ql-container');
           probe(()=>bind(el.__quill));
           probe(()=>bind(container?.__quill));
-          if (!editors.size && container) probe(()=>bind(window.Quill?.find?.(container)));
+          // A cached binding can outlive a remount. Compare every instance for this root.
+          if (container) probe(()=>bind(window.Quill?.find?.(container)));
         }
         if (prose) {
           probe(()=>bind(el.pmViewDesc?.view));
@@ -293,12 +330,13 @@ const readSendEditor=function readSendEditor(tag, mode) {
             readable++;
           });
           if (readable>1) invalid('ambiguous');
+          if (mode==='media' && !matched) invalid('unavailable');
         } else {
           const children=probe(()=>props?.children);
           if (typeof children==='string') add(children);
         }
         const value=probe(()=>props?.value);
         if (typeof value==='string') add(value);
-        return visible;
-      } catch { return mode==='host' ? {reason} : null; }
+        return checked(visible);
+      } catch { return mode==='host' || mode==='media' ? {reason} : null; }
     };

@@ -2,11 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = ['send-gate', 'ime', 'chinese-policy']
+const source = ['send-gate', 'ime', 'plain-draft', 'chinese-policy']
   .map((name) => fs.readFileSync(__dirname + '/../frontend/core/' + name + '.js', 'utf8'))
   .join('\n');
-const { createSendGate, leaksChinese, editingGesture } = vm.runInNewContext(
-  source + '\n({createSendGate, leaksChinese, editingGesture})',
+const { createSendGate, leaksChinese, editingGesture, plainDraft } = vm.runInNewContext(
+  source + '\n({createSendGate, leaksChinese, editingGesture, plainDraft})',
 );
 
 // No browser objects or timers. Identity tokens are sufficient for lock ownership,
@@ -30,7 +30,6 @@ function fixture(overrides = {}) {
   };
   const gate = createSendGate({
     now: () => f.now,
-    clearTimer() {},
     onCancel(reason) {
       f.current = null;
       f.errors.push(reason);
@@ -83,6 +82,27 @@ function fixture(overrides = {}) {
   return f;
 }
 
+test('desktop final model is checked after acknowledgement for each event',async()=>{
+  for(const kind of ['click','submit','enter']){
+    const f=fixture(), {gate,el,event}=f;
+    if(kind==='enter')f.button=null;
+    const checks=[];
+    f.onDispatch=()=>{
+      const b=f.button;
+      if(b){
+        checks.push(gate.acceptButton(event,b,el,el,false),gate.acknowledge('click',b));
+        if(kind==='submit')checks.push(gate.acceptButton({},b,el,el,true,()=>true),gate.acknowledge('submit',b));
+      }else checks.push(gate.acceptEnter(event,el,el,true));
+      f.changed=true;
+      checks.push(gate.finalModel(kind,b));
+    };
+    await gate.release(el,f.button);
+    assert.equal(checks.pop(),false,kind);
+    assert.ok(checks.length && checks.every(Boolean),kind);
+    assert.equal(gate.finalModel(kind,f.button),false);
+  }
+});
+
 test('idle → verifying → dispatching → idle, with one acknowledgement per click and submit', async () => {
   const f = fixture(),
     { gate, el, button, event } = f;
@@ -101,8 +121,10 @@ test('idle → verifying → dispatching → idle, with one acknowledgement per 
   };
   assert.equal(gate.phase, 'idle');
   const done = gate.release(el, button);
+  const repeat = gate.release(el, button);
   assert.equal(gate.phase, 'verifying');
-  await done;
+  await Promise.all([done,repeat]);
+  assert.equal(f.reads.length,1);
   assert.deepEqual(observed, ['dispatching', true, false, true, false, true, true, false]);
   assert.equal(gate.phase, 'idle');
   assert.equal(gate.acknowledge('click', button), false);
@@ -110,6 +132,76 @@ test('idle → verifying → dispatching → idle, with one acknowledgement per 
   assert.equal(f.reads[0][1], 2200);
   assert.equal(f.cleared, 1);
   assert.deepEqual(f.sends, [[el, button]]);
+});
+
+test('host verification binds the actual submit control for captions, media and Enter',async()=>{
+  for(const kind of ['caption','media','enter']){
+    const bound=[];
+    const f=fixture({
+      beginRead(el,control){
+        bound.push(control);
+        return {tag:'test',current:()=>true,clear(){},recheck:()=>true};
+      },
+    });
+    if(kind==='media'){
+      f.draft.text='';
+      await f.gate.releaseMedia(f.el,f.button,()=>true);
+    }else{
+      if(kind==='enter')f.button=null;
+      await f.gate.release(f.el,f.button);
+    }
+    assert.equal(bound.length,1,kind);
+    assert.equal(bound[0],f.button || f.el,kind);
+    assert.equal(f.sends.length,1,kind);
+  }
+});
+
+test('a recording verifies the adjacent draft without consuming it', async()=>{
+  for (const change of ['none','model','surface','han']) {
+    const f=fixture({recheckRequired:()=>false});
+    const {gate,el,button,draft}=f;
+    if(change==='han')draft.text='Hello 漢字';
+    let valid=true;
+    const done=gate.releaseMedia(el,button,()=>valid,draft.text);
+    if(change==='model')f.changed=true;
+    if(change==='surface')valid=false;
+    await done;
+    assert.deepEqual(f.reads.map(([r])=>[r.stage,r.text]),change==='han'?[]:[['voice','Hello']]);
+    assert.equal(f.sends.length,change==='none'?1:0);
+    if(change==='none')assert.equal(f.current,draft);
+    assert.equal(gate.phase,'idle');
+  }
+});
+
+test('empty media verifies once, rejects a stale model or surface, and revokes the click ticket', async () => {
+  for (const change of ['none','model','surface','cancel']) {
+    const f=fixture({recheckRequired:()=>false});
+    const {gate,el,button,event}=f;
+    f.draft.text='';
+    const accepted=[];
+    f.onDispatch=()=>{
+      accepted.push(gate.acceptButton(event,button,el,el,false),gate.acknowledge('click',button),
+                    gate.acknowledge('click',button));
+    };
+    let valid=true;
+    const done=gate.releaseMedia(el,button,()=>valid);
+    const repeat=gate.releaseMedia(el,button,()=>valid);
+    if(change==='model')f.changed=true;
+    if(change==='surface')valid=false;
+    if(change==='cancel')gate.cancel();
+    await Promise.all([done,repeat]);
+    assert.equal(f.reads.length,1);
+    assert.equal(f.reads[0][0].stage,'media');
+    assert.deepEqual(accepted,change==='none'?[true,true,false]:[]);
+    assert.equal(gate.acknowledge('click',button),false);
+    assert.equal(gate.phase,'idle');
+  }
+});
+
+test('plain drafts normalize punctuation without treating any Han character as foreign', () => {
+  assert.equal(plainDraft("What's it on? 42"), "What's it on? 42");
+  assert.equal(plainDraft('？！。，'), '?!.,');
+  for(const text of ['发','發','𠀀','？發']) assert.equal(plainDraft(text),null);
 });
 
 test('unverified Chinese and punctuation stay blocked even with a positive host response', async () => {
@@ -123,18 +215,14 @@ test('unverified Chinese and punctuation stay blocked even with a positive host 
   }
 });
 
-test('IME signals, exact 100 ms commit boundary, long press and stale key-up', () => {
+test('IME signals and exact 100 ms commit boundary', () => {
   const { gate, el, ...f } = fixture();
   for (const signal of [{ isComposing: true }, { keyCode: 229 }])
     assert.ok(editingGesture({ type: 'keydown', key: 'Enter', ...signal }));
   assert.ok(!editingGesture({ type: 'keydown', key: 'Enter', keyCode: 13 }));
-  gate.markEnter();
-  gate.hold({ el });
-  assert.equal(gate.phase, 'holding');
   gate.startComposition(el);
   assert.equal(gate.phase, 'idle');
   assert.equal(gate.ime, el);
-  assert.equal(gate.keyUp(el, true), undefined);
   gate.endComposition(el);
   assert.equal(gate.ime, null);
   assert.equal(gate.justCommitted({}), false);
@@ -145,15 +233,6 @@ test('IME signals, exact 100 ms commit boundary, long press and stale key-up', (
   assert.ok(timeline.gate.justCommitted(timeline.el));
   timeline.now++;
   assert.equal(timeline.gate.justCommitted(timeline.el), false);
-  timeline.gate.markEnter();
-  timeline.gate.hold({ el: timeline.el });
-  timeline.now += 249;
-  assert.ok(timeline.gate.rapidEnter());
-  timeline.now++;
-  assert.equal(timeline.gate.rapidEnter(), false);
-  timeline.now += 200;
-  assert.equal(timeline.gate.keyUp(timeline.el, true), undefined);
-  assert.match(timeline.errors[0], /长按/);
   assert.equal(f.errors.length, 1);
 });
 

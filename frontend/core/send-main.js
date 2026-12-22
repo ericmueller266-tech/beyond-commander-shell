@@ -94,6 +94,28 @@ function guardExtraEvents(e) {
     if (paragraph && !/^insert(Paragraph|LineBreak)$/.test(e.inputType)) return;
     const enter=e.key==='Enter'||e.code==='Enter'||e.code==='NumpadEnter';
     if (key && !enter && e.key!==' ') return;
+    if (choosingMention(e)) { block(e); return; }
+    if (e.type==='click' && !e.isTrusted && target.matches?.('[role=option]') &&
+        !adapter.sendButton(target) && !unknownSend(target) && adapter.editors().some(el=>activeMention(el)===target) &&
+        !target.dispatchEvent(new Event('bt-final-mention',{bubbles:true,cancelable:true}))) {
+        acceptedEvents.add(e);
+        return;
+    }
+    const submit=e.type==='submit';
+    const action=adapter.nativeAction(submit?e.submitter:target,submit?target:null);
+    if (action!==null) {
+        if (action && translatorReady() && (e.type==='click' || submit) &&
+            !action.button.dispatchEvent(new Event('bt-final-'+e.type,{bubbles:true,cancelable:true}))) {
+            const final=adapter.nativeAction(action.button,submit?target:null);
+            if (final?.editor===action.editor && final.button===action.button && final.text===action.text &&
+                readSendEditor(final.editor,'media',final.button)===(action.text ?? '')) {
+                acceptedEvents.add(e);
+                return;
+            }
+        }
+        block(e);
+        return;
+    }
     if (unknownSend(target)) {
         block(e);
         if(e.type==='click'||e.type==='keydown')notice('发送控件已变化，无法核实本次发送。');
@@ -108,12 +130,15 @@ function guardExtraEvents(e) {
             document.body?.addEventListener(e.type,event=>{if(event===e)event.stopPropagation();},{once:true});
         return;
     }
-    const submit=e.type==='submit';
     const route=adapter.route(submit?e.submitter:target);
-    const fields=field?[field]:submit?[...target.querySelectorAll(FB_EDIT)].map(chatEditor).filter(Boolean):
+    const fields=field?[field]:submit?adapter.formFields(target):
         route?.editors?.length?route.editors:popupRoute(target);
+    // Authentication forms can contain an unlabeled account or phone input.
+    // Keep hidden chat fields and external send controls in the submit check.
+    if (submit && !route && fields.length && scLoginPage() && fields.every(n=>n.matches('input') && !chatEditor(n))) return;
     const el=fields[0];
     if (!el) {
+        if (submit && readSendEditor(target,'form')!=='') return block(e);
         const area=target.closest?.('footer,[class*="composer" i],[data-testid*="compose"],[data-testid*="caption"],[role=dialog]');
         const b=route?.button || scSendLike(target);
         if (area && (b||submit) && !scLoginPage() && !area.closest('[data-testid^="drawer-"]') &&
@@ -127,15 +152,18 @@ function guardExtraEvents(e) {
         if (key && fbRiskyButton(target)) block(e);
         return;
     }
-    if (!field && !fields.some(n=>adapter.text(n)||draftConflict(n)) &&
-        el.closest('[role=dialog],[data-testid*="caption"],[data-testid*="media-preview"]')) return;
     // The isolated window listener must already have consumed the exact
     // KeyboardEvent. Re-read the page's React model before reaching the site.
     if (e.type==='keydown' && !e.isTrusted && e.key==='Enter' && target===el &&
-        adapter.isEnterOnly(el) && translatorReady() && !chinese(el) &&
-        !el.dispatchEvent(new Event('bt-final-enter',{bubbles:true,cancelable:true}))) return;
-    if ((submit || e.type==='click') && route?.editor===el && fields.length===1 && translatorReady() &&
-        !draftConflict(el) && !route.button.dispatchEvent(new Event('bt-final-'+e.type,{bubbles:true,cancelable:true}))) {
+        adapter.isEnterOnly(el) && translatorReady() && !chinese(el)) {
+        const expected=readSendEditor(el,undefined,el);
+        if (expected!=null && !el.dispatchEvent(new Event('bt-final-enter',{bubbles:true,cancelable:true})) &&
+            adapter.isEnterOnly(el) && readSendEditor(el,undefined,el)===expected) return;
+    }
+    const before=route?.editor===el && (submit || e.type==='click') ? readSendEditor(el,undefined,route.button) : null;
+    if (before!=null && fields.length===1 && translatorReady() && !route.button.dispatchEvent(new Event('bt-final-'+e.type,{bubbles:true,cancelable:true})) &&
+        readSendEditor(el,undefined,route.button)===before && adapter.route(route.button)?.editor===el &&
+        (!submit || route.button.form===target && adapter.formFields(target).length===1)) {
         acceptedEvents.add(e);
         return;
     }
@@ -225,17 +253,12 @@ function quoteInfo(editor) {
 // 拦了反而没法单独回复对方发来的中文消息。只检查自己要发出去的文字。
 function quoteGate(editor, e) {
     return false;
-    // eslint-disable-next-line no-unreachable
-    if (!editor || !quoteInfo(editor).chinese) return false;
-    block(e);
-    notice('引用中含汉字或中文标点，请移除引用后重新发送。');
-    return true;
 }
 
 // ---- 事件挂接（注册在原有监听器之后；原有监听器已拦下的事件不会到这里） ----
 const plainEnter = e => e.key === 'Enter' && (!e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) && !e.isComposing && e.keyCode !== 229;
 window.addEventListener('keydown', e => {
-    if (e.key !== 'Enter') return;
+    if (acceptedEvents.has(e) || e.key !== 'Enter') return;
     const pop = popupEditorAt(e.target);
     if (pop) {
         const editing = e.isComposing || e.keyCode === 229;
@@ -346,6 +369,7 @@ function eventTarget(e) { return e.composedPath?.()[0] || e.target; }
 function lockUnknown(e) {
     // 只管回车（要发出去的那一下）；打字、粘贴、拖放都不拦
     if (!e.type.startsWith('key') || e.key !== 'Enter' || (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey)) return;
+    if (acceptedEvents.has(e)) return;
     const el = scBox(eventTarget(e));
     if (!el || !chinese(el)) return;
     block(e);
@@ -395,6 +419,7 @@ for (const key of ['keypress','keyup']) {
 document.addEventListener('bt-strict-send-guard-ready', e => e.preventDefault(), true);
 function lockUnready(e) {
     if (editingField(e)) return;
+    if (window !== window.top && window.frameElement && !eventTarget(e).closest?.('footer,form,[role=dialog],[data-testid*=compose],[class*=composer i]') && !adapter.editorAt(eventTarget(e)) && !scSendLike(eventTarget(e))) return;
     if (e.type.startsWith('key') && e.key !== 'Enter') return;
     const target = eventTarget(e);
     if (nonChat(target) || contactControl(target) || adapter.owned(target) || translatorReady() || (!adapter.active() && !popupSurface()) || scLoginPage()) return;

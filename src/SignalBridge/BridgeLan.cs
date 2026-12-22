@@ -38,6 +38,7 @@ internal sealed partial class BridgeLan : IDisposable
     sealed class FailureEntry(int count, long until)
     {
         public int Count = count;
+        public long LastUse;
         public long Until = until;
     }
 
@@ -56,7 +57,9 @@ internal sealed partial class BridgeLan : IDisposable
     volatile JsonObject config = new() { ["enabled"] = false };
     string fingerprint = "";
     string lastError = "";
-    int activeHashes, disposed;
+    readonly HashSet<string> activeHashes = new(StringComparer.Ordinal);
+    long loginSequence;
+    int disposed;
     readonly SemaphoreSlim lifecycle = new(1, 1);
     long generation;
 
@@ -274,7 +277,11 @@ internal sealed partial class BridgeLan : IDisposable
                     if (version != generation || disposed != 0) return;
                     config = cfg;
                 }
-                if (JsCompat.Truthy(config["enabled"])) await ListenAsync(version);
+                if (JsCompat.Truthy(config["enabled"]))
+                {
+                    await EnsureTlsAsync(default);
+                    await ListenAsync(version);
+                }
             }
         }
         catch (Exception ex)
@@ -314,17 +321,32 @@ internal sealed partial class BridgeLan : IDisposable
     {
         if (tlsProvider != null) return await tlsProvider();
         var meta = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, "tls.json"), Encoding.UTF8)) as JsonObject;
-        string pass = meta?["passphrase"]?.ToString() ?? "";
-        string fp = meta?["fingerprint"]?.ToString() ?? "";
+        string pass = meta["passphrase"]?.ToString() ?? "";
+        if (meta["sealedPassphrase"] is JsonNode secret)
+        {
+            pass = SecureFile.Decode(Convert.FromBase64String(secret.ToString()), out bool plain);
+            if (plain) throw new InvalidDataException("证书口令无效");
+        }
+        string fp = meta["fingerprint"]?.ToString() ?? "";
         byte[] pfx = await File.ReadAllBytesAsync(Path.Combine(root, "server.pfx"));
-        var cert = new X509Certificate2(pfx, pass, X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.Exportable);
+        var cert = new X509Certificate2(pfx, pass, X509KeyStorageFlags.UserKeySet);
+        try
+        {
+            if (meta.Remove("passphrase")) SaveTls(meta, pass);
+        }
+        catch { cert.Dispose(); throw; }
         return (cert, fp);
+    }
+
+    void SaveTls(JsonObject meta, string pass)
+    {
+        meta["sealedPassphrase"] = Convert.ToBase64String(SecureFile.Protect(pass));
+        DurableFile.WriteText(Path.Combine(root, "tls.json"), meta.ToJsonString());
     }
 
     async Task EnsureTlsAsync(CancellationToken ct)
     {
         if (tlsProvider != null) return;
-        bool good = false;
         try
         {
             string tlsFile = Path.Combine(root, "tls.json");
@@ -333,19 +355,43 @@ internal sealed partial class BridgeLan : IDisposable
                 var meta = JsonNode.Parse(await File.ReadAllTextAsync(tlsFile, ct)) as JsonObject;
                 long expires = meta?["expires"]?.GetValue<long>() ?? 0;
                 var addrs = (meta?["addresses"] as JsonArray)?.Select(x => x?.ToString()).ToHashSet(StringComparer.Ordinal) ?? new();
-                good = expires > now() + 86400000L && interfaces().All(n => addrs.Contains(n.Address));
+                if (expires > now() + 86400000L && interfaces().All(n => addrs.Contains(n.Address)))
+                {
+                    // DPAPI is user-bound. Metadata alone cannot prove the key is usable.
+                    var (loaded, fingerprint) = await LoadTlsAsync();
+                    using (loaded)
+                    {
+                        if (loaded.HasPrivateKey && new DateTimeOffset(loaded.NotAfter).ToUnixTimeMilliseconds() > now() + 86400000L &&
+                            fingerprint == BitConverter.ToString(SHA256.HashData(loaded.RawData)).Replace('-', ':')) return;
+                    }
+                }
             }
         }
-        catch { }
-        if (good) return;
+        catch (Exception ex) when (ex is CryptographicException or InvalidDataException or FormatException or
+            System.Text.Json.JsonException or InvalidOperationException or FileNotFoundException or SecureFile.UnreadableException or DurableFile.BlankException) { }
+        ct.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows()) throw new BridgeOperationException("请在 Windows 主人电脑上开启共享");
-        string script = Path.Combine(work, "scripts", "setup-lan.ps1");
-        var input = new JsonObject
-        {
-            ["passphrase"] = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant(),
-            ["addresses"] = new JsonArray(interfaces().Select(n => (JsonNode)n.Address).ToArray())
-        };
-        await RunPsAsync(script, ["-Mode", "Certificate", "-Directory", root, "-Port", port.ToString(CultureInfo.InvariantCulture)], input, ct);
+        // 旧脚本在写入证书元数据时会同时写出口令。直接生成证书，避免临时明文和用户证书库残留。
+        var addresses = interfaces().Select(n => n.Address).Append("127.0.0.1").Distinct().ToArray();
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddDnsName("localhost");
+        foreach (string address in addresses) names.AddIpAddress(IPAddress.Parse(address));
+        using var key = RSA.Create(2048);
+        var request = new CertificateRequest("CN=Signal Web LAN", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(names.Build());
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(new OidCollection { new Oid("1.3.6.1.5.5.7.3.1") }, false));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, false));
+        using var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(2));
+        string pass = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        ct.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(root);
+        DurableFile.Write(Path.Combine(root, "server.pfx"), cert.Export(X509ContentType.Pfx, pass));
+        DurableFile.Write(Path.Combine(root, "server.cer"), cert.RawData);
+        SaveTls(new JsonObject {
+            ["fingerprint"] = BitConverter.ToString(SHA256.HashData(cert.RawData)).Replace('-', ':'),
+            ["expires"] = new DateTimeOffset(cert.NotAfter).ToUnixTimeMilliseconds(),
+            ["addresses"] = new JsonArray(addresses.Select(a => (JsonNode)a).ToArray())
+        }, pass);
     }
 
     static async Task RunPsAsync(string script, string[] args, JsonObject input, CancellationToken ct)
@@ -364,8 +410,6 @@ internal sealed partial class BridgeLan : IDisposable
         };
         psi.ArgumentList.Add("-NoProfile");
         psi.ArgumentList.Add("-NonInteractive");
-        psi.ArgumentList.Add("-ExecutionPolicy");
-        psi.ArgumentList.Add("Bypass");
         psi.ArgumentList.Add("-File");
         psi.ArgumentList.Add(script);
         foreach (string a in args) psi.ArgumentList.Add(a);
@@ -746,19 +790,42 @@ internal sealed partial class BridgeLan : IDisposable
         return (null,"请求无法处理");
     }
 
-    bool RecordFailure(string ip, long t)
+    // Called under sync after Prune. A busy address cannot consume both hash slots.
+    FailureEntry Touch(Dictionary<string, FailureEntry> entries, string ip, long until)
     {
+        if (!entries.TryGetValue(ip, out var entry))
+        {
+            if (entries.Count >= 256) entries.Remove(entries.MinBy(pair => pair.Value.LastUse).Key);
+            entries[ip] = entry = new FailureEntry(0, until);
+        }
+        entry.LastUse = ++loginSequence;
+        return entry;
+    }
+
+    internal bool TryBeginLogin(string ip, long t)
+    {
+        Prune();
         lock (sync)
         {
-            if (!failures.TryGetValue(ip, out var f))
-            {
-                if (failures.Count >= 256) return false;
-                failures[ip] = f = new FailureEntry(0, t + 15L * 60000);
-            }
-            f.Count++;
+            var window = Touch(logins, ip, t + 60000);
+            if (failures.TryGetValue(ip, out var f)) f.LastUse = ++loginSequence;
+            if (window.Count >= 20 || f?.Count >= 5 || activeHashes.Count >= 2 || !activeHashes.Add(ip)) return false;
+            window.Count++;
             return true;
         }
     }
+
+    internal void EndLogin(string ip, bool failed)
+    {
+        lock (sync)
+        {
+            activeHashes.Remove(ip);
+            if (failed) Touch(failures, ip, now() + 15L * 60000).Count++;
+        }
+    }
+
+    internal static bool ValidTarget(string rawUrl) => rawUrl != null && rawUrl.StartsWith('/') &&
+        !rawUrl.StartsWith("//", StringComparison.Ordinal) && !rawUrl.Contains('\\');
 
     async Task HandleRequestAsync(TcpClient client, IPAddress peer, string method, string rawUrl,
         Dictionary<string, string> headers, MemoryStream body, Stream output, CancellationTokenSource reqTimeout, CancellationToken ct)
@@ -777,7 +844,7 @@ internal sealed partial class BridgeLan : IDisposable
             await WriteJsonAsync(output, 403, new JsonObject { ["error"] = "局域网地址无效" }, null, ct);
             return;
         }
-        if (!Uri.TryCreate("https://" + host + rawUrl, UriKind.Absolute, out var uri))
+        if (!ValidTarget(rawUrl) || !Uri.TryCreate("https://" + host + rawUrl, UriKind.Absolute, out var uri))
         {
             await WriteJsonAsync(output, 400, new JsonObject { ["error"] = "请求无法处理" }, null, ct);
             return;
@@ -807,16 +874,8 @@ internal sealed partial class BridgeLan : IDisposable
             }
             string ip = NormalizeIPv4(peer);
             long t = now();
-            Prune();
-            bool throttled;
-            lock (sync)
-            {
-                if (!logins.TryGetValue(ip, out var window) && logins.Count < 256)
-                    logins[ip] = window = new FailureEntry(0, t + 60000);
-                throttled = window == null || (failures.Count >= 256 && !failures.ContainsKey(ip)) || activeHashes >= 2 || window.Count >= 20 || (failures.TryGetValue(ip, out var f) && f.Count >= 5);
-                if (!throttled) { window.Count++; activeHashes++; }
-            }
-            if (throttled)
+            bool failed = false;
+            if (!TryBeginLogin(ip, t))
             {
                 await WriteJsonAsync(output, 429, new JsonObject { ["error"] = "尝试过于频繁，请稍后再试（连续失败需等待 15 分钟）" }, null, ct);
                 return;
@@ -838,7 +897,7 @@ internal sealed partial class BridgeLan : IDisposable
                 }
                 if (!matches || data?["username"]?.ToString() != cfg["username"]?.ToString())
                 {
-                    if (!RecordFailure(ip, t)) { await WriteJsonAsync(output, 429, new JsonObject { ["error"] = "登录请求过多" }, null, ct); return; }
+                    failed = true;
                     await WriteJsonAsync(output, 401, new JsonObject { ["error"] = "登录名或密码错误" }, null, ct);
                     return;
                 }
@@ -861,7 +920,7 @@ internal sealed partial class BridgeLan : IDisposable
                     $"{cookieName}={newToken}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age={SessionMs / 1000}", ct);
                 return;
             }
-            finally { lock (sync) activeHashes--; }
+            finally { EndLogin(ip, failed); }
         }
 
         string token = GetCookie(H("Cookie"), cookieName);

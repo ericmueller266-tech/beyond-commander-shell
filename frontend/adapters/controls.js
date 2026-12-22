@@ -1,0 +1,46 @@
+function editingField(e) {
+    return editingGesture(e) && e.target?.closest?.('textarea,input[type=text],input:not([type]),[contenteditable]:not([contenteditable=false]),[role=textbox]');
+}
+function controlDescription(el) {
+    return (el.getAttribute('aria-labelledby') || '').split(/\s+/)
+        .map(id=>document.getElementById(id)?.textContent).join(' ').trim();
+}
+function nonChat(target) {
+    const el=target?.closest?.('input,textarea,[contenteditable],[role=textbox],button,[role=button],form');
+    if (!el) return false;
+    if (el.closest('[role=search],[role=searchbox],nav,#side,#pane-side,[data-tr-owned],input[type=tel],input[type=password],input[type=search],[autocomplete=one-time-code]')) return true;
+    const hint=n=>['aria-label','aria-placeholder','placeholder','data-placeholder','data-testid','title','name','autocomplete'].map(k=>n?.getAttribute(k)||'').join(' ');
+    if (el.matches('input,textarea,[role=textbox],[contenteditable]') && /recipient|收件人/i.test(hint(el)) && !/message|caption|消息|配文/i.test(hint(el))) return true;
+    const safe=/search|搜索|搜尋|查找|verification code|one.time.code|phone number|login code|验证码|驗證碼|手机号|電話號碼|电话号码|(?:first|last|full|given|family|display|group|profile|contact|user)[ _-]?name|group subject|edit name|昵称|暱稱|姓名|名字|姓氏|群名|群组名称|群組名稱|个人简介|bio\b/i;
+    if (el.closest('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"],.CompositionArea') && !/search|搜索|搜尋/i.test(hint(el))) return false;
+    if (safe.test(hint(el)) || el.matches('input[inputmode=numeric]')) return true;
+    if (/message|caption|消息|訊息|说明|說明/i.test(hint(el))) return false;
+    // A search input only identifies itself. In particular it cannot exempt
+    // a forward button, a caption or a submit belonging to another form.
+    const action=el.matches('button,[role=button],form,input[type=submit]');
+    const sends=n=>{
+        const name=[hint(n),n.matches('form')?'':n.textContent,n.value,controlDescription(n)].join(' ');
+        return /send|forward|发送|傳送|转发|轉發|送信|enviar/i.test(name) &&
+            !/verification code|one.time.code|login code|验证码|驗證碼/i.test(name);
+    };
+    if (action && sends(el)) return false;
+    const panel=el.closest('[role=dialog],dialog,[data-testid^="drawer-"],[data-testid*="profile"],[data-testid*="contact"],form');
+    if (!panel || panel.querySelector('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"]')) return false;
+    const head=panel.querySelector('h1,h2,h3,[role=heading],header');
+    if (/(?:add|new|edit) (?:a )?(?:contact|profile|group|name)|link with phone|新建联系人|新联系人|编辑联系人|修改联系人|编辑群名|编辑资料|关联手机号|個人資料/i.test(hint(panel)+' '+(head?.textContent||''))) return true;
+    if (!action) return false;
+    const fields=[...panel.querySelectorAll('input:not([type=hidden]):not([type=submit]),textarea,[contenteditable],[role=textbox]')];
+    if (el.form && !panel.contains(el.form)) return false;
+    // requestSubmit() can lack a submitter even when the form has a send button.
+    if (el.matches('form') && [...el.elements].some(n=>n.matches('button,input[type=submit]') && sends(n))) return false;
+    return fields.length>0 && fields.every(n=>n.matches('input[type=tel],input[type=search],[autocomplete=one-time-code]') || safe.test(hint(n)));
+}
+function unknownSend(target) {
+    if (!target?.closest || target.closest('button,[role=button],input,textarea,[contenteditable],[role=textbox]')) return false;
+    const candidate=target.closest('[tabindex],[onclick],[aria-label],[data-icon],[data-testid],[class*="send" i]');
+    if (!candidate || !candidate.closest('footer,form,[class*="composer" i],[data-testid*="compose"],[role=dialog]')) return false;
+    const label=[candidate.ariaLabel,candidate.title,candidate.dataset.icon,candidate.dataset.testid,
+        candidate.getAttribute('class'),candidate.childElementCount?null:candidate.textContent].join(' ');
+    return /(?:^|[\s_-])send|发送|傳送|送信|enviar/i.test(label) &&
+        !/verification|code|验证码|驗證碼|phone|关联|登录/i.test(label);
+}

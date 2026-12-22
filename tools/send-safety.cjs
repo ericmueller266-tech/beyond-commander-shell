@@ -15,6 +15,7 @@ function editingGesture(e) {
     return e.isComposing || e.keyCode===229 || (e.key==='Enter'||e.code==='Enter'||e.code==='NumpadEnter') &&
         e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
 }
+const plainDraftSource = require('node:fs').readFileSync(require('node:path').join(__dirname,'../frontend/core/plain-draft.js'),'utf8');
 const {addresses,entityDifference}=require('./translation-entities.cjs');
 // Signal Web already requires a single-use server token for the exact body
 // and recipient. Invalidate the UI approval while that request is in flight.
@@ -99,12 +100,28 @@ function signalEdits(field,current,reset,adopt) {
         if(keep)adopt({...s,text:field.value,safe:signalScope(state,field)});
     },true);
 }
+function trackPlain(field) {
+    const snapshot = () => ({safe:signalScope(state,field),rev:configRev});
+    let typed = snapshot();
+    field.addEventListener('input', e => {
+        typed = e.isTrusted && !(field===input && applyingDraft) ? snapshot() : null;
+    },true);
+    return () => {
+        const text=plainDraft(field.value);
+        if (!typed?.safe() || typed.rev!==configRev || text===null || !signalValueMatches(field) || chineseProblem(text)) return null;
+        if (text!==field.value) {
+            field.value=text;
+            if (!typed.safe(text) || !signalValueMatches(field)) return null;
+        }
+        typed=null;
+        return {...snapshot(),text};
+    };
+}
 function signalInputGate() {
-    let held, last=-Infinity, permit=null;
+    const plain=trackPlain(input);
+    let permit=null;
     function invalidate() {
         confirmed=permit=null;
-        clearTimeout(held?.timer);
-        held=null;
         draftRequest++;
         busy=false;
     }
@@ -126,8 +143,16 @@ function signalInputGate() {
     }
     function authorize(event) {
         if(!event.isTrusted || event.repeat || !['keydown','click'].includes(event.type) ||
-            event.type==='click' && event.detail!==1 || blocked() || held || reviewGuard())return false;
+            event.type==='click' && event.detail!==1 || blocked() || reviewGuard())return false;
+        if(input.value && !verified() && !confirmed && !needsReview()) {
+            const checked=plain();
+            if (checked) confirmed={...snap(),...checked};
+        }
         if(input.value && !verified()){
+            if (plainDraft(input.value)!==null) {
+                draftStatus.textContent='草稿、引用或会话已改变，请重新编辑后发送';
+                return false;
+            }
             draftStatus.textContent='请先'+(shortcutEnabled()?'按翻译快捷键':'按回车')+'翻译，再核对发送';
             return false;
         }
@@ -137,10 +162,9 @@ function signalInputGate() {
         permit={result:confirmed,safe:signalScope(state,input),until:Date.now()+300};
         return true;
     }
-    signalEdits(input,()=>!held && !permit && !blocked() && confirmed?.safe && confirmed.id===state.activeId &&
+    signalEdits(input,()=>!permit && !blocked() && confirmed?.safe && confirmed.id===state.activeId &&
         confirmed.epoch===snap().epoch ? confirmed : null,invalidate,s=>{confirmed=s;});
     input.addEventListener('compositionstart',invalidate,true);
-    input.addEventListener('blur',()=>{if(held)invalidate();},true);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)invalidate();});
     input.addEventListener('keydown',e=>{
         if(e.key!=='Enter' && e.code!=='NumpadEnter' && e.code!=='Enter')return;
@@ -149,28 +173,20 @@ function signalInputGate() {
         if(composing)return;
         e.preventDefault();
         if(!e.isTrusted||e.altKey||e.metaKey||e.ctrlKey)return;
-        if(e.repeat||held||busy||Date.now()-last<250){
-            invalidate();draftStatus.textContent='连续操作已取消发送，草稿已保留';return;
-        }
+        if(e.repeat||busy||state.sending)return;
         if(!signalValueMatches(input)){
             invalidate();draftStatus.textContent='输入框与实际草稿不一致，未发送';return;
         }
         if(Date.now()<imeUntil){
             const safe=signalScope(state,input), ticket=++draftRequest;
-            last=Date.now();
             setTimeout(()=>{
-                if(ticket===draftRequest && safe() && !blocked() && cfg.draft!=='off' && chineseProblem(input.value))
+                if(ticket===draftRequest && safe() && !blocked() && cfg.draft!=='off' && plainDraft(input.value)===null)
                     void translateDraft();
             },imeUntil-Date.now()+1);
             return;
         }
         if(blocked())return;
-        last=Date.now();
-        const send=verified()||!input.value;
-        const press={event:e,send,safe:signalScope(state,input)};
-        held=press;
-        press.timer=setTimeout(()=>{invalidate();draftStatus.textContent='长按回车已取消发送';},450);
-        if(send)return;
+        if(verified()||plainDraft(input.value)!==null)return sendPressed(e);
         if(cfg.draft==='off')draftStatus.textContent='请开启输入翻译通道，未发送';
         else void translateDraft();
     },true);
@@ -180,16 +196,6 @@ function signalInputGate() {
         if(editingGesture(e))return;
         e.stopImmediatePropagation();
         e.preventDefault();
-        if(type!=='keyup'||!e.isTrusted||!held)return;
-        const press=held;
-        clearTimeout(press.timer);held=null;
-        if(press.send&&press.safe()&&!blocked()&&Date.now()-last<450){
-            const ticket=draftRequest, reviewed=confirmed;
-            setTimeout(()=>{
-                if(ticket===draftRequest && reviewed===confirmed && !held && press.safe() &&
-                    document.activeElement===input && !blocked())sendPressed(press.event);
-            },250);
-        }
     },true);
     const button=document.querySelector('#sendBtn');
     for(const type of ['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','keydown','keypress','keyup']){
@@ -200,7 +206,7 @@ function signalInputGate() {
         },true);
     }
     input.closest('form')?.addEventListener('submit',e=>{e.preventDefault();e.stopImmediatePropagation();},true);
-    return {beforeSend,authorize,verified,manualReady:()=>!held&&!blocked()};
+    return {beforeSend,authorize,verified,manualReady:()=>!blocked()};
 }
 
 exports.signalTools=source=>{
@@ -209,7 +215,7 @@ exports.signalTools=source=>{
     swap("enabled=v==='shortcut';remember();paint();","enabled=v==='shortcut';configRev++;confirmed=null;remember();paint();");
     swap('return ()=>enabled;','return Object.assign(()=>enabled,{chord:()=>chord});');
     swap('let draftRequest=0;','let draftRequest=0;let applyingDraft=false;');
-    swap('if(!s.text.trim())return;busy=true;', 'if(!s.text.trim())return;confirmed=null;busy=true;');
+    swap('if(!s.text.trim())return;busy=true;', 'if(!s.text.trim()||plainDraft(s.text)!==null)return;confirmed=null;busy=true;');
     swap("lane:'draft',force:cfg.lang==='zh-CN'","lane:'draft',force:true");
     swap('writeDraft(out);undo=',String.raw`
         applyingDraft=true;
@@ -221,13 +227,13 @@ exports.signalTools=source=>{
             draftStatus.textContent='输入框或引用已变化，未发送';return;
         }
         undo=`);
-    swap('function cacheDescriptor(',addresses+'\n'+entityDifference+'\nfunction cacheDescriptor(');
+    swap('function cacheDescriptor(',plainDraftSource+'\n'+addresses+'\n'+entityDifference+'\nfunction cacheDescriptor(');
     swap('confirmed={id:s.id,text:out,epoch};','confirmed={id:s.id,text:out,epoch,safe,rev,original:s.text};');
     swap("if(cfg.reverse!=='off'){const translated=snap();", "const difference=entityDifference(s.text,out);if(difference){draftStatus.textContent=difference;toast(difference,true);} if(cfg.reverse!=='off'){const translated=snap();");
     swap("draftStatus.textContent='中文回翻：'+back","draftStatus.textContent=(difference?difference+'\\n':'')+'中文回翻：'+back");
     swap("cfg.draft!=='off' && !!confirmed && isSameDraft(confirmed,snap())","cfg.draft!=='off' && sending.verified()");
     source=section(source,' function beforeSend(){if(productivity.isOpen())',' let replyGeneration=0;',
-        protectCaption+'\n'+editingGesture+'\n'+signalValueMatches+'\n'+signalEdits+'\n'+signalInputGate+'\n const sending=signalInputGate();');
+        protectCaption+'\n'+editingGesture+'\n'+signalValueMatches+'\n'+signalEdits+'\n'+trackPlain+'\n'+signalInputGate+'\n const sending=signalInputGate();');
     swap('return {beforeSend,reviewGuard,chineseAllowed,manualReady:()=>chineseAllowed()',
         'return {protectCaption,beforeSend:sending.beforeSend,authorize:sending.authorize,reviewGuard,chineseAllowed,manualReady:()=>sending.manualReady()&&chineseAllowed()');
     return source;
@@ -235,7 +241,8 @@ exports.signalTools=source=>{
 // GIF preview editors live outside #composerInput and have separate send
 // callbacks. Bind authorization to the exact preview node and reply.
 function protectCaption(caption, buttons) {
-    let version=0, result, composing=false, until=0, last=-Infinity;
+    const plain=trackPlain(caption);
+    let version=0, result, composing=false, until=0, translating=false;
     const invalidate=()=>{version++;result=null;};
     const hint=text=>toast(text,true);
     signalEdits(caption,()=>!composing && Date.now()>=until ? result : null,invalidate,s=>{result=s;});
@@ -250,16 +257,17 @@ function protectCaption(caption, buttons) {
         if (composing)return;
         e.preventDefault();
         if (type!=='keydown'||!e.isTrusted)return;
+        if (Date.now()<until || e.repeat || translating || plainDraft(caption.value)!==null) return;
         invalidate();
-        if (Date.now()<until || e.repeat || Date.now()-last<250) return;
-        last=Date.now();
         if (shortcutEnabled()&&!shortcut)return hint('请先按翻译快捷键翻译说明文字');
         if (!caption.value)return;
         if (!state.activeId||cfg.draft==='off'||state.threadLoading)return hint('聊天或翻译通道未就绪');
         const current=version, rev=configRev, safe=signalScope(state,caption);
+        translating=true;
         try {
-            const out=await translateText({id:state.activeId,message:'caption',text:caption.value,to:cfg.lang,lane:'draft',force:true,context:[]});
-            if (current!==version||configRev!==rev||!safe()||document.hidden)return;
+            const captionValid=()=>current===version && configRev===rev && !document.hidden && safe() && signalValueMatches(caption);
+            const out=await translateText({id:state.activeId,message:'caption',text:caption.value,to:cfg.lang,lane:'draft',force:true,context:[],captionValid});
+            if (!captionValid())return;
             if (!out?.trim()||chineseProblem(out))return hint('说明文字仍含中文或为空，未发送');
             const original=caption.value;
             caption.value=out;
@@ -269,7 +277,8 @@ function protectCaption(caption, buttons) {
                 result={rev,original,safe:signalScope(state,caption)};
                 toast(entityDifference(original,out)||'说明已翻译，请核对后点击发送');
             }
-        } catch {hint('说明翻译失败，未发送');}
+        } catch {if(version===current)hint('说明翻译失败，未发送');}
+        finally {translating=false;}
     },true);
     for(const b of buttons)for(const type of ['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','keydown','keypress','keyup']){
         b.addEventListener(type,e=>{
@@ -280,7 +289,8 @@ function protectCaption(caption, buttons) {
     }
     return e=>{
         if(!e?.isTrusted||e.type!=='click'||e.detail!==1||!buttons.includes(e.currentTarget)||
-            composing||Date.now()<until||document.hidden||!caption.isConnected||state.threadLoading||state.sending)return false;
+            translating||composing||Date.now()<until||document.hidden||!caption.isConnected||state.threadLoading||state.sending)return false;
+        if (caption.value && !result) result=plain();
         if(!signalValueMatches(caption) || caption.value && (!result?.safe() || result.rev!==configRev || chineseProblem(caption.value))){
             hint('请先在说明框翻译，核对后点击发送');return false;
         }

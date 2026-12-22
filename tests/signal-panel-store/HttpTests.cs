@@ -61,7 +61,8 @@ static class HttpTests
         Check(Status(Req("GET", "/api/accounts", ("Authorization", "Bearer " + Token))) == 200, "gate: token accepted");
         Check(Status(Req("GET", "/api/accounts", ("Authorization", "bearer " + Token))) == 401, "gate: token compare is case-sensitive like -ceq");
         Check(Status(Req("GET", "/api/accounts", ("Authorization", "Bearer " + Token.ToLowerInvariant()))) == 401, "gate: token value is case-sensitive");
-        Check(Status(Req("GET", "/API/accounts")) == 200, "gate: StartsWith('/api/') is case-sensitive (falls through to 404 later)");
+        Check(Status(Req("GET", "/API/accounts")) == 401, "gate: uppercase API requires a token");
+        Check(Status(Req("POST", "/aPi/start", ("Authorization", "Bearer " + Token))) == 403, "gate: mixed case write requires marker");
         var noMark = PanelSecurity.Gate(Req("POST", "/api/start", ("Authorization", "Bearer " + Token)), false, Token, Port);
         Check(noMark?.Status == 403 && Err(noMark) == "请刷新账户面板后重试", "gate: writes need X-Signal-Panel: 1");
         Check(Status(Req("POST", "/api/start", ("Authorization", "Bearer " + Token), ("X-Signal-Panel", "1"))) == 200, "gate: write with token and marker allowed");

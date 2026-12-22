@@ -3,6 +3,9 @@ function signalDesktop() {
     enterOnly: true,
     desktop: true,
     recheckDraft: true,
+    chatRoot: button => button.closest('.ConversationPanel,.module-conversation-panel'),
+    isEditConfirm: button => !!button.closest('.CompositionArea__button-edit'),
+    threadRevision: () => globalThis.__sdGate.threadRevision,
     editors: ({ visible }) =>
       [...document.querySelectorAll(globalThis.__sdGate.field)]
         .filter(visible)
@@ -18,7 +21,7 @@ function signalDesktop() {
         return false;
       const area = el.closest('.CompositionArea') || el.closest('[data-testid="CompositionInput"]');
       return (
-        !area.querySelector('.CompositionArea__button-edit,.CompositionArea__button-send') &&
+        !!area && !area.querySelector('.CompositionArea__button-edit,.CompositionArea__button-send') &&
         ![...area.querySelectorAll('button,[role=button],input[type=submit]')].some(
           (b) =>
             composerAdapter.sendButton(b) ||

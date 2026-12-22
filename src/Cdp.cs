@@ -12,6 +12,7 @@ namespace BeyondShell;
 // 收发都回到界面线程处理（和 Node 一样单线程），读写管道 / WebSocket 在后台线程。
 internal sealed class Cdp
 {
+    internal sealed class ProtocolError(int code, string message) : Exception(message) { public int Code => code; }
     int n;
     bool closed;
     readonly Dictionary<int, (TaskCompletionSource<JsonNode> tcs, JsTimer timer, string method)> waiting = new();
@@ -69,7 +70,7 @@ internal sealed class Cdp
             if (!waiting.Remove(id, out var item)) return;
             item.timer.Clear();
             var err = J.Get(j, "error");
-            if (err != null) item.tcs.TrySetException(new Exception(J.Truthy(J.Get(err, "message")) ? J.Str(J.Get(err, "message")) : "调试请求失败"));
+            if (err != null) item.tcs.TrySetException(new ProtocolError((int)J.N0(err, "code"), J.Truthy(J.Get(err, "message")) ? J.Str(J.Get(err, "message")) : "调试请求失败"));
             else item.tcs.TrySetResult(J.Get(j, "result") ?? new JsonObject());
         }
         else if (J.Truthy(J.Get(j, "method")))
@@ -108,6 +109,15 @@ internal sealed class Cdp
 
     public static Cdp ForPipe(ChromeProc child)
     {
+        // Exit can detach either handle while the worker threads are starting.
+        var input = Volatile.Read(ref child.Pipe4);
+        var output = Volatile.Read(ref child.Pipe3);
+        if (input == null || output == null)
+        {
+            ClosePipe(ref child.Pipe4);
+            ClosePipe(ref child.Pipe3);
+            throw new IOException("Chrome 调试管道已关闭");
+        }
         var outQ = new BlockingCollection<byte[]>();
         Cdp api = null;
         api = new Cdp(raw =>
@@ -129,7 +139,7 @@ internal sealed class Cdp
         {
             try
             {
-                foreach (var b in outQ.GetConsumingEnumerable()) { child.Pipe3.Write(b, 0, b.Length); child.Pipe3.Flush(); }
+                foreach (var b in outQ.GetConsumingEnumerable()) { output.Write(b, 0, b.Length); output.Flush(); }
             }
             catch { Disconnected(); }
             finally { Js.Post(() => outQ.Dispose()); }
@@ -143,7 +153,7 @@ internal sealed class Cdp
             {
                 while (true)
                 {
-                    int got = child.Pipe4.Read(chunk, 0, chunk.Length);
+                    int got = input.Read(chunk, 0, chunk.Length);
                     if (got <= 0) break;
                     int start = 0;
                     for (int i = 0; i < got; i++)

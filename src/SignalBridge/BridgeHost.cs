@@ -57,39 +57,50 @@ internal static class BridgeHost
         }
 
         using var stop = new ManualResetEventSlim(false);
-        Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Set(); };
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => stop.Set();
-
-        try { http.Start(); }
-        catch (Exception e) when (e is System.Net.HttpListenerException or InvalidOperationException)
+        void SignalStop()
         {
-            Console.Error.WriteLine($"Signal 网页桥无法监听本机端口 {port}，请检查端口占用和权限。");
-            lan.Dispose();
-            http.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            return 2;
+            try { stop.Set(); } catch (ObjectDisposedException) { }
         }
-        Console.WriteLine($"\n  Signal web app  ->  http://127.0.0.1:{port}\n");
-        Console.WriteLine($"  Bridging to Signal Desktop CDP on port {cdpPort} ...");
-        using var loginWindow = BridgeLoginWindow.StartForBridge(bridge, work);
-
-        _ = Task.Run(async () =>
+        void Cancel(object sender, ConsoleCancelEventArgs e) { e.Cancel = true; SignalStop(); }
+        void Exit(object sender, EventArgs e) => SignalStop();
+        Console.CancelKeyPress += Cancel;
+        AppDomain.CurrentDomain.ProcessExit += Exit;
+        try
         {
-            try { await lan.InitializeAsync(); }
-            catch (Exception ex) { Console.Error.WriteLine("LAN initialization failed: " + ex.GetType().Name); }
-        });
-        bridge.StatusChanged += s => Console.WriteLine("  [bridge] status: " + s);
-        _ = Task.Run(async () =>
-        {
-            try { await bridge.Start(); }
-            catch (Exception ex) { Console.Error.WriteLine("  [bridge] failed to start: " + ex.GetType().Name); }
-        });
+            try { http.Start(); }
+            catch (Exception e) when (e is System.Net.HttpListenerException or InvalidOperationException)
+            {
+                Console.Error.WriteLine($"Signal 网页桥无法监听本机端口 {port}，请检查端口占用和权限。");
+                return 2;
+            }
+            Console.WriteLine($"\n  Signal web app  ->  http://127.0.0.1:{port}\n");
+            Console.WriteLine($"  Bridging to Signal Desktop CDP on port {cdpPort} ...");
+            using var loginWindow = BridgeLoginWindow.StartForBridge(bridge, work);
 
-        stop.Wait();
-        loginWindow?.Dispose();
-        lan.Dispose();
-        bridge.Stop();
-        try { http.DisposeAsync().AsTask().Wait(3000); } catch { }
-        return 0;
+            _ = Task.Run(async () =>
+            {
+                try { await lan.InitializeAsync(); }
+                catch (Exception ex) { Console.Error.WriteLine("LAN initialization failed: " + ex.GetType().Name); }
+            });
+            bridge.StatusChanged += s => Console.WriteLine("  [bridge] status: " + s);
+            _ = Task.Run(async () =>
+            {
+                try { await bridge.Start(); }
+                catch (Exception ex) { Console.Error.WriteLine("  [bridge] failed to start: " + ex.GetType().Name); }
+            });
+
+            stop.Wait();
+            return 0;
+        }
+        finally
+        {
+            Console.CancelKeyPress -= Cancel;
+            AppDomain.CurrentDomain.ProcessExit -= Exit;
+            lan.Dispose();
+            bridge.Stop();
+            try { http.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult(); }
+            catch (Exception e) { Console.Error.WriteLine("Bridge shutdown: " + e.GetType().Name); }
+        }
     }
 
     internal static (string Install, string Drain, string Build) LoadRenderedScripts(string work)

@@ -42,7 +42,7 @@
   const RE_LATIN_WORD = /[A-Za-zÀ-ɏ]+/g;
   const RE_ZH_GRAMMAR = /[的了吗呢吧啊呀嘛是在我你他她们这那个不没有就都也很要会能把被给让到吧哦嗯]/;
   function scriptStats(text) {
-    const s = String(text || "");
+    const s = String(text || "").replace(/__BT_URL_\d+__/gi, " ");
     return {
       han: (s.match(RE_HAN) || []).length,
       latinWords: (s.match(RE_LATIN_WORD) || []).length,
@@ -324,7 +324,7 @@
     });
     const numbers=/[$€£¥]?[+-]?\d+(?:[,.' ]\d{3}(?!\d))*(?:[.,]\d+|(?:[/:年月-]\d+){1,2}日?)?(?:[ ]?%)?/g;
     for(const [raw] of rest.matchAll(numbers)){
-      const key=raw.replace(/^[$€£¥]/,"").replace(/(\d)[,.' ](?=\d{3}(?!\d))/g,"$1")
+      const key=raw.replace(/^[$€£¥]/,"").replace(/(\d)(?:[,' ](?=\d{3}(?!\d))|\.(?=\d{3}[.,])|(?<=\.\d{3})\.(?=\d{3}(?!\d)))/g,"$1")
         .replace(/(\d),(\d)/,"$1.$2").replace(/[年月-](?=\d)/g,(s,i)=>i?"/":s)
         .replace(/日$/,"").replace(/ %$/,"%").replace(/\.0+(?=%?$)/,"");
       list.push({raw,key:"num:"+key,required:/\d{2}|[$€£¥%:/.,+-]/.test(raw)});

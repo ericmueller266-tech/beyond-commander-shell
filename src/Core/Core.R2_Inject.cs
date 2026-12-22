@@ -369,6 +369,9 @@ internal static partial class Core
 
     internal static string FinalDraftDecision(string text, string language, string stage)
     {
+        // Empty captions are only valid for the model-checked media path.
+        if (stage == "media") return text == "" ? "ok" : "block";
+        if (stage == "voice") return DraftDecision(text, "en") == "ok" ? "ok" : "block";
         if (string.IsNullOrWhiteSpace(text) || text.Length > 12000) return "block";
         if (stage == "write") return DraftDecision(text, language);
         bool han = SignalBridge.BridgeSendApi.ChineseProblem(text) != null;
@@ -380,7 +383,7 @@ internal static partial class Core
     // Evaluate in the page world. Editor instances are invisible to the
     // isolated world. Only a random, short-lived locator crosses into the page.
     const string ReadSendEditor = """
-    function readSendEditor(tag, mode) {
+    function readSendEditor(tag, mode, control) {
       // Only CDP asks for diagnostics. Never return a caught error, node,
       // or draft fragment as the failure reason.
       let reason='read-error';
@@ -395,19 +398,65 @@ internal static partial class Core
       try {
         const nodes = typeof tag === 'string' ? document.querySelectorAll('[data-bt-read="' + tag + '"]') : [tag];
         const el = nodes[0];
-        if (nodes.length !== 1 || !el?.isConnected || document.hidden || !el.getClientRects().length) invalid('unavailable');
-        // Enter-only sends need a one-shot check of the host's exact model
-        // immediately before dispatch. Snapchat also rechecks inside MAIN.
-        if (typeof tag === 'string' && (location.protocol === 'file:' ||
+        if (nodes.length !== 1 || !el?.isConnected || document.hidden) invalid('unavailable');
+        if (typeof tag==='string') {
+          const controls=document.querySelectorAll('[data-bt-submit-read="'+tag+'"]');
+          if (controls.length>1) invalid('ambiguous');
+          control=controls[0];
+        }
+        // A hidden message field mirrors the editor, it is not a second composer.
+        // Inspect successful controls by form ownership, including external buttons
+        // and inputs. Constructing FormData here would invoke page listeners.
+        function bodyField(name) {
+          const parts=name.replace(/([a-z0-9])([A-Z])/g,'$1 $2').toLowerCase().split(/[^a-z0-9\p{Script=Han}]+/u).filter(Boolean);
+          if (parts.some(p=>/^(?:csrf|xsrf|token|id|ids|uuid|nonce|key|hash|signature|timestamp|type|url|metadata)$/.test(p))) return false;
+          return parts.some(p=>/^(?:message|msg|caption|body|text|content|description|messagebody|messagetext|messagecontent|正文|消息|訊息|配文|说明|說明)$/.test(p));
+        }
+        function checked(text) {
+          if (control===undefined && mode!=='form') return text;
+          const forms=new Set([el,control].filter(Boolean).map(n=>n.form || n.closest('form')));
+          for (const form of forms) {
+            if (!form) continue;
+            for (const n of form.elements) {
+              if (!n.matches('input[type=hidden]:not(:disabled)') || !bodyField(n.name || n.id)) continue;
+              const value=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').get.call(n);
+              if (value!==n.value || value && value.replace(/\r\n?/g,'\n')!==text.replace(/\r\n?/g,'\n')) invalid('mismatch');
+            }
+          }
+          return text;
+        }
+        if (mode==='form') return checked('');
+        if (!el.getClientRects().length) invalid('unavailable');
+        // Media and Enter-only sends recheck the host's model in the dispatch task.
+        if (typeof tag === 'string' && (mode==='media' || location.protocol === 'file:' ||
             location.hostname==='web.snapchat.com' ||
             location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) {
-          const expected = readSendEditor(el,mode);
+          const expected = readSendEditor(el,mode,control);
           if (typeof expected !== 'string') return expected;
-          const event = 'bt-recheck-' + tag;
-          const check = e => { if (readSendEditor(el) === expected) e.preventDefault(); };
-          el.addEventListener(event,check,{once:true});
-          setTimeout(()=>el.removeEventListener(event,check),2200);
+          // Signal has no MAIN guard. Re-read after final acknowledgement as well
+          // as before dispatch, with a separate one-use check for the form submit.
+          const suffixes=mode==='media' ? ['', '-click', '-submit', '-enter'] : [''];
+          for (const suffix of suffixes) {
+            const event = 'bt-recheck-' + tag + suffix;
+            const check = e => { if (readSendEditor(el,mode,control) === expected) e.preventDefault(); };
+            el.addEventListener(event,check,{once:true});
+            setTimeout(()=>el.removeEventListener(event,check),2200);
+          }
           return expected;
+        }
+        // A preview without a caption control is distinct from an unreadable editor.
+        // The host must still recheck the same surface if a control mounts during verification.
+        if (mode==='media' && el.matches('dialog,[role=dialog],[aria-modal=true],.module-Modal,[class*="ForwardMessage"],.CompositionArea,footer,form,[class*="composer" i],[data-testid*="media-preview"]') && !el.matches('input,textarea,[contenteditable]')) {
+          const fields='[contenteditable],[role=textbox],textarea,input:not([type]),input[type=text],.ql-editor,.ql-container,[data-lexical-editor],[data-slate-editor],.ProseMirror';
+          const preview='video,canvas,audio,img,[role=img],[class*="Attachment" i],[data-testid*="attachment-preview" i],[data-testid*="media-preview" i],[data-testid*="ptt-"],[aria-label="Pause recording"],[aria-label="Stop recording"]';
+          const description=control?.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>document.getElementById(id)?.textContent).join(' ');
+          const forward=control && el.contains(control) && el.matches('dialog,[role=dialog],[aria-modal=true],.module-Modal,[class*="ForwardMessage"]') &&
+            [control.ariaLabel,description,control.title,control.value,control.textContent].some(s=>/^(?:forward(?: messages?)?|转发|轉發)$/i.test(s?.trim()));
+          const draft=[...el.querySelectorAll(fields)].some(n=>!n.matches('input') ||
+            !/search|搜索|搜尋|recipient|收件人/i.test([n.ariaLabel,n.placeholder].join(' ')));
+          if (el.matches(fields) || draft || !(forward || el.matches(preview) || el.querySelector(preview)) ||
+              !el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})) invalid('unavailable');
+          return checked('');
         }
         const reactProps = () => {
           const key=Object.getOwnPropertyNames(el).find(k=>k.startsWith('__reactProps$'));
@@ -416,13 +465,13 @@ internal static partial class Core
         if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
           const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
           const value = Object.getOwnPropertyDescriptor(proto,'value').get.call(el);
-          if (mode==='raw' || mode==='visible') return value;
+          if (mode==='raw' || mode==='visible') return checked(value);
           if (value!==el.value) invalid('mismatch');
           const controlled=probe(()=>reactProps()?.value);
           if (controlled!=null && String(controlled)!==value) invalid('mismatch');
           const tracked=probe(()=>el._valueTracker?.getValue());
           if (tracked!==undefined && tracked!==value) invalid('mismatch');
-          return value;
+          return checked(value);
         }
         if (!el.isContentEditable || el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})===false) invalid('unavailable');
         // Keep internal line breaks and emoji joiners. Only normalize browser
@@ -464,7 +513,7 @@ internal static partial class Core
         const display = dom(el);
         if (mode === 'raw') return display;
         const visible = normalize(display);
-        if (mode === 'visible') return visible;
+        if (mode === 'visible') return checked(visible);
         // A readable model is independent evidence. Never discard a
         // mismatch because a different binding is absent or throws.
         const props=probe(reactProps);
@@ -571,7 +620,8 @@ internal static partial class Core
           const container=el.closest('.ql-container');
           probe(()=>bind(el.__quill));
           probe(()=>bind(container?.__quill));
-          if (!editors.size && container) probe(()=>bind(window.Quill?.find?.(container)));
+          // A cached binding can outlive a remount. Compare every instance for this root.
+          if (container) probe(()=>bind(window.Quill?.find?.(container)));
         }
         if (prose) {
           probe(()=>bind(el.pmViewDesc?.view));
@@ -645,14 +695,15 @@ internal static partial class Core
             readable++;
           });
           if (readable>1) invalid('ambiguous');
+          if (mode==='media' && !matched) invalid('unavailable');
         } else {
           const children=probe(()=>props?.children);
           if (typeof children==='string') add(children);
         }
         const value=probe(()=>props?.value);
         if (typeof value==='string') add(value);
-        return visible;
-      } catch { return mode==='host' ? {reason} : null; }
+        return checked(visible);
+      } catch { return mode==='host' || mode==='media' ? {reason} : null; }
     }
     """;
 
@@ -660,12 +711,12 @@ internal static partial class Core
     // never be treated as a successful DOM fallback.
     // Only allow fixed reason codes into the log. Neither a page-supplied
     // value nor a CDP exception is safe to print, even on failed reads.
-    static async Task<string> SendEditorFailure(PatchPage page, string tag, string expected)
+    static async Task<string> SendEditorFailure(PatchPage page, string tag, string expected, bool requireModel)
     {
         try
         {
             var check = await page.cdp.Send("Runtime.evaluate", new {
-                expression = "(" + ReadSendEditor + ")('" + tag + "','host')", returnByValue = true
+                expression = "(" + ReadSendEditor + ")('" + tag + "','" + (requireModel ? "media" : "host") + "')", returnByValue = true
             }, 1800, page.sid);
             if (J.Get(check,"exceptionDetails") != null) return "read-error";
             var value = J.At(check,"result","value");
@@ -707,7 +758,9 @@ internal static partial class Core
                         string tag = J.S(d,"tag");
                         if (!Regex.IsMatch(tag ?? "", @"\A[0-9a-f-]{36}\z")) throw new Exception("无法定位输入框");
                         var lifetime = page.Lifetime;
-                        var failure = await SendEditorFailure(page,tag,J.S(d,"text"));
+                        string stage = J.S(d, "stage");
+                        bool requireModel = stage is "media" or "voice" || (stage != "write" && SdAlive(key,page));
+                        var failure = await SendEditorFailure(page,tag,J.S(d,"text"),requireModel);
                         if (failure != null) log("ReadSendEditor",failure);
                         if (failure != null || lifetime.IsCancellationRequested || !DraftSessionReady(page,ctx,key))
                             decision = "block";
@@ -1287,7 +1340,7 @@ internal static partial class Core
         int code = (int)res.StatusCode;
         if (follow && code is 301 or 302 or 303 or 307 or 308 && res.Headers.Location is Uri location)
         {
-            if (hops >= 10 || !Uri.TryCreate(uri, location, out var next) || next.Scheme != "https" ||
+            if (hops >= 10 || !Uri.TryCreate(uri, location, out var next) || (next.Scheme != "https" && !(loopback && next.Scheme == "http")) ||
                 next.UserInfo.Length != 0 || next.IsLoopback != loopback)
                 throw new Exception("重定向地址无效或次数过多");
             stripSecrets |= uri.Scheme != next.Scheme || uri.IdnHost != next.IdnHost || uri.Port != next.Port;
@@ -1375,10 +1428,17 @@ internal static partial class Core
                     }
                     else await cdp.Send("Fetch.continueResponse", new { requestId }, 3000, sid);
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Older Chromium versions may not implement continueResponse.
-                    await cdp.Send("Fetch.continueRequest", new { requestId }, 3000, sid);
+                    var code = (ex as Cdp.ProtocolError)?.Code;
+                    log("patch response", ex.GetType().Name, code, J.N0(p, "responseStatusCode"));
+                    if (code == -32601)
+                    {
+                        try { await cdp.Send("Fetch.continueRequest", new { requestId }, 3000, sid); return; }
+                        catch (Exception fallback) { log("patch legacy resume", fallback.GetType().Name); }
+                    }
+                    try { await cdp.Send("Fetch.failRequest", new { requestId, errorReason = "Failed" }, 3000, sid); }
+                    catch (Exception abort) { log("patch abort", abort.GetType().Name); }
                 }
                 return;
             }
@@ -1411,7 +1471,7 @@ internal static partial class Core
     static readonly HashSet<string> injectBeforeMigration = new();
     const string EXT_DISABLE_JS = @"(async () => {
   const all = await chrome.developerPrivate.getExtensionsInfo({ includeDisabled: true, includeTerminated: true });
-  const ours = all.filter(e => /Beyond|指挥舱/.test(e.name));
+  const ours = all.filter(e => /^(?:Beyond|出海指挥舱)\s*翻译补丁$/i.test(e.name));
   for (const e of ours) { try { await chrome.management.setEnabled(e.id, false); } catch {} }
   return ours.length;
 })()";
@@ -1419,7 +1479,7 @@ internal static partial class Core
   const dp = chrome.developerPrivate;
   try { const pc = await dp.getProfileConfiguration(); if (!pc.inDeveloperMode && !pc.isDeveloperModeControlledByPolicy) await dp.updateProfileConfiguration({ inDeveloperMode: true }); } catch {}
   const all = await dp.getExtensionsInfo({ includeDisabled: true, includeTerminated: true });
-  const ours = all.filter(e => /Beyond 翻译补丁/.test(e.name));
+  const ours = all.filter(e => /^(?:Beyond|出海指挥舱)\s*翻译补丁$/i.test(e.name));
   for (const e of ours) { try { await chrome.management.setEnabled(e.id, true); } catch {} }
   return ours.length;
 })()";
@@ -1506,8 +1566,8 @@ internal static partial class Core
                 log("patch migrate", label, items != null ? "moved " + items.Count + " keys" : "no extension found (gave up after " + st.migrateTries + " tries)");
                 if (!loaded) toast($"「{label}」旧版补丁里的设置读不出来，已改用新版。翻译设置如有缺失请重新填写。", "warn");
             }
-            // 停用旧扩展，避免和注入的补丁同时运行；当前网页保持原状
-            await Js.Catch(extensionsPage(cdp, EXT_DISABLE_JS));
+            // 只在成功读取旧数据后停用对应补丁，重试期间保留原有保护。
+            if (loaded && items != null) await Js.Catch(extensionsPage(cdp, EXT_DISABLE_JS));
             foreach (var sid in cdp.pages?.ToList() ?? new List<string>())
             {
                 await injectPage(cdp, sid, label, false);

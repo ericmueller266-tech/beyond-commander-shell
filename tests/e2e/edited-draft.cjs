@@ -21,6 +21,7 @@ module.exports=async function editedDraft(page,{url,desktop=false,session}){
       hooks.verifyDraft=async d=>{
         checks.push([d.stage,d.text]);
         if(kind==='opaque-hidden' && d.stage==='send')await editor.evaluate(n=>{
+          delete n.parentElement.__quill;
           n.insertAdjacentHTML('beforeend','<span hidden>旧中文</span>');
         });
         if(kind==='late' && d.stage==='send')await page.evaluate(()=>{window.staleDraft='保留中文';});
@@ -49,7 +50,7 @@ module.exports=async function editedDraft(page,{url,desktop=false,session}){
           deliveries.push(window.staleDraft??(desktop?n.innerText:window.model));
         });
       },desktop);
-      if(desktop && (kind.startsWith('opaque-') || kind==='han'))await editor.evaluate(n=>{
+      if(desktop && (kind==='opaque-quill' || kind==='han'))await editor.evaluate(n=>{
         delete n.parentElement.__quill;
         if(n.__quill || window.Quill || !n.parentElement.__reactFiber$signal)throw Error('unexpected Quill fixture');
       });
@@ -89,16 +90,16 @@ module.exports=async function editedDraft(page,{url,desktop=false,session}){
       });
       await beat();
       if(kind==='emoji')await button.click();else await editor.press('Enter');
-      const success=['period','emoji','word','rich-delete','opaque-quill'].includes(kind), reject=['hidden','late','opaque-hidden'].includes(kind);
+      const success=['period','emoji','word','rich-delete','han-removed','clear'].includes(kind);
       if(success)await page.waitForFunction(()=>deliveries.length).catch(async e=>{
         console.error(kind,requests,checks,await page.locator('#ct-toast,#bt-main-guard-alert').allTextContents());throw e;
       });
       else await page.waitForTimeout(950);
-      const expected=kind==='emoji'?short+' 😊':kind==='word'?short+' indeed':short;
-      assert.equal(requests,success||reject?1:2,kind+' translation count');
+      const expected=kind==='clear'?'New english':kind==='emoji'?short+' 😊':kind==='word'?short+' indeed':short;
+      assert.equal(requests,kind==='han'?2:1,kind+' translation count');
       assert.deepEqual(await page.evaluate(()=>deliveries),success?[expected]:[],kind);
       if(success||kind==='late'||kind==='opaque-hidden')assert.deepEqual(checks,[['write',out],['send',expected]],kind);
-      if(kind==='hidden')assert.deepEqual(checks,[['write',out]]);
+      if(kind==='hidden'||kind==='opaque-quill')assert.deepEqual(checks,[['write',out]]);
       console.log('PASS edited draft',desktop?'Signal':'WA',kind);
     }
   }finally{store[key]=original;hooks.fetch=fetch;delete hooks.verifyDraft;}

@@ -42,7 +42,8 @@ if (!$Restore) {
     [IO.File]::WriteAllText($index,(ConvertTo-Json -InputObject @($files) -Compress))
     exit 0
 }
-foreach ($item in ([IO.File]::ReadAllText($index) | ConvertFrom-Json)) {
+$saved = [IO.File]::ReadAllText($index) | ConvertFrom-Json
+foreach ($item in $saved) {
     $target = [IO.Path]::GetFullPath((Join-Path $App $item.name))
     if (!$target.StartsWith($App.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid backup path' }
     $path = $target
@@ -59,4 +60,11 @@ foreach ($item in ([IO.File]::ReadAllText($index) | ConvertFrom-Json)) {
     [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
     [IO.File]::Copy($source,$target,$true)
     if ((Get-FileHash -LiteralPath $target).Hash -ne $item.hash) { throw "Restore mismatch: $target" }
+}
+# A legacy panel has no native marker. Keep it only when it was in the backup.
+$marker = 'Signal-web\panel-cs1.flag'
+if ($saved.name -notcontains $marker -and (Test-Path -LiteralPath (Join-Path $App $marker) -PathType Leaf)) {
+    Check-Path (Join-Path $App 'Signal-web')
+    Check-Path (Join-Path $App $marker)
+    [IO.File]::Delete((Join-Path $App $marker))
 }
