@@ -277,7 +277,11 @@ internal sealed partial class BridgeLan : IDisposable
                     if (version != generation || disposed != 0) return;
                     config = cfg;
                 }
-                if (JsCompat.Truthy(config["enabled"])) await ListenAsync(version);
+                if (JsCompat.Truthy(config["enabled"]))
+                {
+                    await EnsureTlsAsync(default);
+                    await ListenAsync(version);
+                }
             }
         }
         catch (Exception ex)
@@ -343,7 +347,6 @@ internal sealed partial class BridgeLan : IDisposable
     async Task EnsureTlsAsync(CancellationToken ct)
     {
         if (tlsProvider != null) return;
-        bool good = false;
         try
         {
             string tlsFile = Path.Combine(root, "tls.json");
@@ -352,11 +355,21 @@ internal sealed partial class BridgeLan : IDisposable
                 var meta = JsonNode.Parse(await File.ReadAllTextAsync(tlsFile, ct)) as JsonObject;
                 long expires = meta?["expires"]?.GetValue<long>() ?? 0;
                 var addrs = (meta?["addresses"] as JsonArray)?.Select(x => x?.ToString()).ToHashSet(StringComparer.Ordinal) ?? new();
-                good = expires > now() + 86400000L && interfaces().All(n => addrs.Contains(n.Address));
+                if (expires > now() + 86400000L && interfaces().All(n => addrs.Contains(n.Address)))
+                {
+                    // DPAPI is user-bound. Metadata alone cannot prove the key is usable.
+                    var (loaded, fingerprint) = await LoadTlsAsync();
+                    using (loaded)
+                    {
+                        if (loaded.HasPrivateKey && new DateTimeOffset(loaded.NotAfter).ToUnixTimeMilliseconds() > now() + 86400000L &&
+                            fingerprint == BitConverter.ToString(SHA256.HashData(loaded.RawData)).Replace('-', ':')) return;
+                    }
+                }
             }
         }
-        catch { }
-        if (good) return;
+        catch (Exception ex) when (ex is CryptographicException or InvalidDataException or FormatException or
+            System.Text.Json.JsonException or InvalidOperationException or FileNotFoundException or SecureFile.UnreadableException or DurableFile.BlankException) { }
+        ct.ThrowIfCancellationRequested();
         if (!OperatingSystem.IsWindows()) throw new BridgeOperationException("请在 Windows 主人电脑上开启共享");
         // 旧脚本在写入证书元数据时会同时写出口令。直接生成证书，避免临时明文和用户证书库残留。
         var addresses = interfaces().Select(n => n.Address).Append("127.0.0.1").Distinct().ToArray();

@@ -9,6 +9,8 @@ internal sealed class BridgePreview(HttpClient transport = null)
 {
     const int MiB = 1024 * 1024;
     static readonly HttpClient Remote = new(new SocketsHttpHandler {
+        // ConnectPublic must validate and connect to the destination itself. A system
+        // proxy would resolve it independently, so proxy-only networks skip previews.
         AllowAutoRedirect = false, UseCookies = false, UseProxy = false,
         ConnectCallback = BridgeTranslation.ConnectPublic,
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),

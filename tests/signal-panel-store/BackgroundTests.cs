@@ -50,10 +50,20 @@ static class BackgroundTests
             string commander = Path.Combine(root, "出海指挥舱.exe");
             Check(app.TranslatorExe == commander && !app.DefaultTranslatorRunning(), "background: host path belongs to this installation");
             File.Copy(hostExe, commander);
+            using (var self = Process.Start(new ProcessStartInfo(commander, "--test-self") { UseShellExecute = false, CreateNoWindow = true }))
+                Check(self.WaitForExit(5000) && self.ExitCode == 0, "background: exclude own executable");
+            foreach (string role in new[] { "--signal-panel", "--signal-bridge", "--guard" })
+                procs.Add(Process.Start(new ProcessStartInfo(commander, role + " --test-hang") { UseShellExecute = false, CreateNoWindow = true }));
+            Check(!app.DefaultTranslatorRunning(), "background: same-image helpers are not the commander");
             var host = Process.Start(new ProcessStartInfo(commander, "--test-hang") { UseShellExecute = false, CreateNoWindow = true });
             procs.Add(host);
             Check(SpinWait.SpinUntil(app.DefaultTranslatorRunning, 3000), "background: detect native commander");
+            var bound = new PanelApp(store, places) { Clock = () => clock };
+            bound.TestTranslatorAlive();
             host.Kill(); host.WaitForExit();
+            clock = clock.AddSeconds(2); bound.TestTranslatorAlive();
+            clock = clock.AddSeconds(8);
+            Check(bound.TestTranslatorAlive() && procs.Take(3).All(Alive), "background: exit despite live helper processes");
             Check(!app.DefaultTranslatorRunning(), "background: native commander exited");
             bool translator = false;
             app.TranslatorRunning = () => translator;

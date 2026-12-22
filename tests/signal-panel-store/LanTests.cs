@@ -108,6 +108,21 @@ static class LanTests
             File.WriteAllText(tlsFile, metadata.ToJsonString());
             lan.ConfigureAsync(new JsonObject { ["enabled"] = true, ["username"] = "alice" }, default).GetAwaiter().GetResult();
             Check(!File.ReadAllText(tlsFile).Contains(pass), "lan: legacy TLS metadata migrated before HTTPS login");
+            foreach (bool corruptKey in new[] { false, true })
+            {
+                var old = JsonNode.Parse(File.ReadAllText(tlsFile)).AsObject();
+                if (corruptKey) File.WriteAllBytes(Path.Combine(tmp, "server.pfx"), [0, 1, 2]);
+                else
+                {
+                    var damaged = Convert.FromBase64String(old["sealedPassphrase"].ToString());
+                    damaged[^1] ^= 1;
+                    old["sealedPassphrase"] = Convert.ToBase64String(damaged);
+                    File.WriteAllText(tlsFile, old.ToJsonString());
+                }
+                var repaired = lan.ConfigureAsync(new JsonObject { ["enabled"] = true, ["username"] = "alice" }, default).GetAwaiter().GetResult();
+                Check((bool)repaired["listening"] && JsonNode.Parse(File.ReadAllText(tlsFile))["fingerprint"].ToString() != old["fingerprint"].ToString(),
+                    "lan: replace unusable TLS " + (corruptKey ? "key" : "secret"));
+            }
             using var handler = new HttpClientHandler
             {
                 UseProxy = false,
@@ -215,6 +230,11 @@ static class LanTests
             using var afterLogout = new HttpRequestMessage(HttpMethod.Get, origin + "/api/status");
             afterLogout.Headers.Add("Cookie", cookiePair);
             Check(http.SendAsync(afterLogout).GetAwaiter().GetResult().StatusCode == HttpStatusCode.Unauthorized, "lan: session invalidated after logout");
+            lan.CloseListener();
+            File.Delete(Path.Combine(tmp, "server.pfx"));
+            using var reopened = new BridgeLan(tmp, tmp, 9302, port, null, () => Array.Empty<LanNet>());
+            reopened.InitializeAsync().GetAwaiter().GetResult();
+            Check((bool)reopened.View()["listening"], "lan: repair missing key on startup");
         }
         finally
         {

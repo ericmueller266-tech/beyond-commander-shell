@@ -95,17 +95,27 @@ internal sealed partial class PanelApp
     internal bool DefaultTranslatorRunning()
     {
         string exe = TranslatorExe;
-        bool found = false;
         foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
         {
             using (p)
             {
-                if (found) continue;
-                try { found = string.Equals(p.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase); }
-                catch { try { found = string.Equals(W.ProcessImage((uint)p.Id), exe, StringComparison.OrdinalIgnoreCase); } catch { } }
+                if (p.Id == Environment.ProcessId) continue;
+                try
+                {
+                    string image;
+                    try { image = p.MainModule?.FileName; }
+                    catch { image = W.ProcessImage((uint)p.Id); }
+                    if (!string.Equals(image, exe, StringComparison.OrdinalIgnoreCase)) continue;
+                    // Program.Main dispatches the helper modes before Core.Start.
+                    string[] argv = AccountRunner.SplitCommandLine(W.CommandLineOf((uint)p.Id));
+                    if (argv.Length == 0 || argv.Length > 1 && argv[1] is
+                        "--signal-panel" or "--signal-bridge" or "--guard" or "--extract-speech" or "--after-update-exit") continue;
+                    if (!p.HasExited) return true;
+                }
+                catch (Exception) { /* A process can exit between enumeration and inspection. */ }
             }
         }
-        return found;
+        return false;
     }
 
     // 返回 true = 该退出了
