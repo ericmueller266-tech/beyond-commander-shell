@@ -1,10 +1,4 @@
-/* BEYOND_SITE_SCOPE_V1 */
-// #target web compat
-if (location.protocol === "https:" && (location.hostname === "web.whatsapp.com" || location.hostname === "www.messenger.com" || (location.hostname === "www.facebook.com" && location.pathname.startsWith("/messages/")) || location.hostname === "www.instagram.com" || location.hostname === "instagram.com" || location.hostname === "voice.google.com" || location.hostname === "www.textnow.com" || location.hostname === "web.snapchat.com" || (location.hostname === "www.snapchat.com" && location.pathname.startsWith("/web")) || location.hostname === "www.pof.com" || location.hostname === "pof.com" || /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*badoo\.com$/i.test(location.hostname))) {
-// #endtarget
-// #target desktop
-if (globalThis.__sdGate || (location.hostname === "web.whatsapp.com" || location.hostname === "www.messenger.com" || (location.hostname === "www.facebook.com" && location.pathname.startsWith("/messages/")) || location.hostname === "www.instagram.com" || location.hostname === "instagram.com" || location.hostname === "voice.google.com" || location.hostname === "www.textnow.com" || location.hostname === "web.snapchat.com" || (location.hostname === "www.snapchat.com" && location.pathname.startsWith("/web")) || location.hostname === "www.pof.com" || location.hostname === "pof.com" || /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*badoo\.com$/i.test(location.hostname))) {
-// #endtarget
+// #translate-scope
 (async () => {
 const __NS = 'translate';
 // R31：页面里已经有一份在跑就不再跑（后台在“网页先打开、补丁后装上”或“站内跳进聊天页”时会补装）
@@ -593,727 +587,14 @@ function createWorkbenchTabs(host){
     /* end BT translation config */
 
     const VERSION = '2.8.3-bt2';
-// BT_COMPOSER_ADAPTER_V2 - identical in MAIN and ISOLATED worlds.
-function editingGesture(e) {
-    if (e.type==='beforeinput') return e.inputType==='insertLineBreak' || e.inputType==='insertCompositionText';
-    if (!e.type.startsWith('key')) return false;
-    return e.isComposing || e.keyCode===229 || (e.key==='Enter'||e.code==='Enter'||e.code==='NumpadEnter') &&
-        e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
-}
-function editingField(e) {
-    return editingGesture(e) && e.target?.closest?.('textarea,input[type=text],input:not([type]),[contenteditable]:not([contenteditable=false]),[role=textbox]');
-}
-function nonChat(target) {
-    const el=target?.closest?.('input,textarea,[contenteditable],[role=textbox],button,[role=button],form');
-    if (!el) return false;
-    if (el.closest('[role=search],[role=searchbox],nav,#side,#pane-side,[data-tr-owned],input[type=tel],input[type=password],input[type=search],[autocomplete=one-time-code]')) return true;
-    const hint=n=>['aria-label','aria-placeholder','placeholder','data-placeholder','data-testid','title','name','autocomplete'].map(k=>n?.getAttribute(k)||'').join(' ');
-    const safe=/search|搜索|搜尋|查找|verification code|one.time.code|phone number|login code|验证码|驗證碼|手机号|電話號碼|电话号码|(?:first|last|full|given|family|display|group|profile|contact|user)[ _-]?name|group subject|edit name|昵称|暱稱|姓名|名字|姓氏|群名|群组名称|群組名稱|个人简介|bio\b/i;
-    if (el.closest('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"],.CompositionArea') && !/search|搜索|搜尋/i.test(hint(el))) return false;
-    if (safe.test(hint(el)) || el.matches('input[inputmode=numeric]')) return true;
-    if (/message|caption|消息|訊息|说明|說明/i.test(hint(el))) return false;
-    const panel=el.closest('[role=dialog],dialog,[data-testid^="drawer-"],[data-testid*="profile"],[data-testid*="contact"],form');
-    if (!panel || panel.querySelector('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"]')) return false;
-    const head=panel.querySelector('h1,h2,h3,[role=heading],header');
-    return /(?:add|new|edit) (?:a )?(?:contact|profile|group|name)|link with phone|新建联系人|新联系人|编辑联系人|修改联系人|编辑群名|编辑资料|关联手机号|個人資料/i.test(hint(panel)+' '+(head?.textContent||'')) ||
-        (el.matches('button,[role=button],form,input[type=submit]') &&
-         [...panel.querySelectorAll('input:not([type=hidden]):not([type=submit]),textarea,[contenteditable]')].some(n=>safe.test(hint(n))||n.type==='tel') &&
-         !panel.querySelector('[contenteditable][aria-label*="message" i],textarea[placeholder*="message" i]'));
-}
-function unknownSend(target) {
-    if (!target?.closest || target.closest('button,[role=button],input,textarea,[contenteditable],[role=textbox]')) return false;
-    const candidate=target.closest('[tabindex],[onclick],[aria-label],[data-icon],[data-testid],[class*="send" i]');
-    if (!candidate || !candidate.closest('footer,form,[class*="composer" i],[data-testid*="compose"],[role=dialog]')) return false;
-    const label=[candidate.ariaLabel,candidate.title,candidate.dataset.icon,candidate.dataset.testid,
-        candidate.getAttribute('class'),candidate.childElementCount?null:candidate.textContent].join(' ');
-    return /(?:^|[\s_-])send|发送|傳送|送信|enviar/i.test(label) &&
-        !/verification|code|验证码|驗證碼|phone|关联|登录/i.test(label);
-}
-function snapEnter(el,adapter) {
-    if (location.protocol!=='https:' || !(location.hostname==='web.snapchat.com' ||
-        location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) return false;
-    if (el!==document.activeElement || adapter.editorAt(el)!==el || adapter.editors().length!==1 ||
-        el.closest('dialog,[role=dialog],[aria-modal=true],nav,aside,[data-testid*="caption" i],[data-testid*="preview" i]') ||
-        /caption|comment|search|recipient|说明|說明|评论|搜索/i.test([el.ariaLabel,el.placeholder,el.dataset.testid].join(' ')) ||
-        adapter.buttonFor(el)) return false;
-    const area=el.closest('footer,[data-testid*="compose" i],[class*="composer" i],[class*="chat-input" i],[class*="message-input" i],form');
-    if (!area && !/message|chat|聊天|消息|訊息/i.test([el.ariaLabel,el.placeholder,el.dataset.placeholder,el.dataset.testid].join(' '))) return false;
-    // Disabled controls are invisible to route(). They may sit beside an
-    // inner composer wrapper, so also inspect its enclosing form or footer.
-    const root=el.closest('footer') || el.closest('form') || area || el.parentElement;
-    return ![...root.querySelectorAll('button,[role=button],input[type=submit],[data-icon],[data-testid],[onclick]')].some(b=>
-        !adapter.owned(b) && (adapter.sendButton(b) || unknownSend(b) ||
-        /(?:^|[\s_-])send(?:$|[\s_-])|发送|傳送|送信|enviar/i.test([b.id,b.ariaLabel,b.title,b.dataset.icon,b.dataset.testid,
-            b.getAttribute('class'),b.matches('button,[role=button]')?b.textContent:''].join(' '))));
-}
-const readSendEditor=function readSendEditor(tag, mode) {
-      // Only CDP asks for diagnostics. Never return a caught error, node,
-      // or draft fragment as the failure reason.
-      let reason='read-error';
-      const rejected=Symbol();
-      function invalid(code='node-type') { reason=code; throw rejected; }
-      // Only optional framework probes may fail open to the checked DOM.
-      // A detected conflict or unsupported embed is always a hard failure.
-      function probe(read) {
-        try { return read(); }
-        catch (e) { if (e===rejected) throw e; }
-      }
-      try {
-        const nodes = typeof tag === 'string' ? document.querySelectorAll('[data-bt-read="' + tag + '"]') : [tag];
-        const el = nodes[0];
-        if (nodes.length !== 1 || !el?.isConnected || document.hidden || !el.getClientRects().length) invalid('unavailable');
-        // Enter-only sends need a one-shot check of the host's exact model
-        // immediately before dispatch. Snapchat also rechecks inside MAIN.
-        if (typeof tag === 'string' && (location.protocol === 'file:' ||
-            location.hostname==='web.snapchat.com' ||
-            location.hostname==='www.snapchat.com' && /^\/web(?:\/|$)/.test(location.pathname))) {
-          const expected = readSendEditor(el,mode);
-          if (typeof expected !== 'string') return expected;
-          const event = 'bt-recheck-' + tag;
-          const check = e => { if (readSendEditor(el) === expected) e.preventDefault(); };
-          el.addEventListener(event,check,{once:true});
-          setTimeout(()=>el.removeEventListener(event,check),2200);
-          return expected;
-        }
-        const reactProps = () => {
-          const key=Object.getOwnPropertyNames(el).find(k=>k.startsWith('__reactProps$'));
-          return key && el[key];
-        };
-        if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
-          const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-          const value = Object.getOwnPropertyDescriptor(proto,'value').get.call(el);
-          if (mode==='raw' || mode==='visible') return value;
-          if (value!==el.value) invalid('mismatch');
-          const controlled=probe(()=>reactProps()?.value);
-          if (controlled!=null && String(controlled)!==value) invalid('mismatch');
-          const tracked=probe(()=>el._valueTracker?.getValue());
-          if (tracked!==undefined && tracked!==value) invalid('mismatch');
-          return value;
-        }
-        if (!el.isContentEditable || el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})===false) invalid('unavailable');
-        // Keep internal line breaks and emoji joiners. Only normalize browser
-        // space substitutions and padding at the end of the draft.
-        const normalize = s => s.replace(/\r\n?/g,'\n').replace(/\u00a0/g,' ').replace(/[ \t\n]+$/,'');
-        function emoji(value) {
-          if (typeof value !== 'string' || !/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(value) ||
-              /[\p{Letter}\p{Script=Han}\s]/u.test(value)) invalid();
-          return value;
-        }
-        function dom(n) {
-          if (n.nodeType === 3) return n.data;
-          if (n.nodeType !== 1) return '';
-          const style = getComputedStyle(n);
-          if (n.hidden || style.display === 'none' || style.visibility !== 'visible' ||
-              style.contentVisibility === 'hidden' || style.opacity === '0') {
-            // An empty caret spacer is not a paragraph or a message. Never
-            // discard hidden text, embedded images or custom editor nodes.
-            if (n!==el && n.matches('span,div,br') && /^[ \t\r\n\u00a0\uFEFF\u200B]*$/.test(n.textContent) &&
-                !n.querySelector(':not(br)') && !n.matches('[data-lexical-decorator],[data-slate-void]')) return null;
-            invalid('hidden-node');
-          }
-          if (n.tagName === 'IMG') return emoji(n.alt);
-          if (n.matches('object,embed,iframe,svg,canvas,video,audio,input,textarea,select,script,style')) invalid();
-          if (n.matches('[data-slate-zero-width]') && /^[\uFEFF\u200B]*$/.test(n.textContent)) return '';
-          if (n.tagName === 'BR') return n.parentNode.childNodes.length === 1 ? '' : '\n';
-          let text = '', seen = false;
-          for (const child of n.childNodes) {
-            const part=dom(child);
-            if (part==null) continue;
-            if (seen && child.matches?.('p,div,li,[data-block=true]')) text += '\n';
-            text += part;
-            seen = true;
-          }
-          if (n!==el && n.matches('[contenteditable=false],[data-lexical-decorator],[data-slate-void]'))
-            return emoji(text);
-          return text;
-        }
-        const display = dom(el);
-        if (mode === 'raw') return display;
-        const visible = normalize(display);
-        if (mode === 'visible') return visible;
-        // A readable model is independent evidence. Never discard a
-        // mismatch because a different binding is absent or throws.
-        const props=probe(reactProps);
-        const direct=probe(()=>el.__lexicalEditor);
-        let matched=false;
-        const add = text => {
-          if (typeof text !== 'string') invalid();
-          if (normalize(text)!==visible) invalid('mismatch');
-          matched=true;
-        };
-        const lexical = el.hasAttribute('data-lexical-editor') || el.querySelector('[data-lexical-text]') || direct;
-        const quill = el.matches('.ql-editor');
-        const draft = el.matches('[data-contents],[data-block],[data-offset-key]') || el.querySelector('[data-block],[data-offset-key],[data-contents]') || probe(()=>props?.editorState?.getCurrentContent);
-        const slate = el.matches('[data-slate-editor]');
-        const prose = el.matches('.ProseMirror');
-        function leaf(n) {
-          if (n.type === 'linebreak' || n.type === 'hard_break' || n.type === 'hardBreak') {
-            if (n.text && n.text!=='\n') invalid();
-            return '\n';
-          }
-          if (/emoji/i.test(n.type)) {
-            const values = [n.text,n.emoji,n.alt,n.unicode,n.attrs?.emoji,n.attrs?.alt].filter(v=>typeof v==='string' && v);
-            if (new Set(values).size !== 1) invalid();
-            return emoji(values[0]);
-          }
-          if (typeof n.text !== 'string') invalid();
-          return n.text;
-        }
-        function tree(n) {
-          const children = n.children ?? n.content;
-          if (Array.isArray(children) && !/emoji/i.test(n.type)) {
-            if (n.text || (!children.length && n.type && n.type!=='paragraph')) invalid();
-            return children.map(tree).join('');
-          }
-          if (n.type === 'paragraph' && !children && prose) return '';
-          return leaf(n);
-        }
-        const blocks = children => children.map(tree).join('\n');
-        const editors = new Set();
-        function bind(editor) {
-          if (!editor) return;
-          if (lexical && typeof editor.getEditorState==='function' &&
-              typeof editor.getRootElement==='function' && editor.getRootElement()===el) editors.add(editor);
-          if (quill && editor.root===el && (probe(()=>typeof editor.getText==='function') ||
-              probe(()=>typeof editor.getContents==='function'))) editors.add(editor);
-          if (slate && Array.isArray(editor.children)) editors.add(editor);
-          if (prose && editor.dom === el && editor.state?.doc) editors.add(editor);
-        }
-        // A DOM expando can still point at the previous commit. Walk back
-        // down from HostRoot.current, including shared (bailed-out) subtrees.
-        function committedPath(fiber) {
-          const path=[], visited=new Set();
-          for (; fiber; fiber=fiber.return) {
-            if (path.length>=4096) return 'depth';
-            if (visited.has(fiber)) return 'cycle';
-            visited.add(fiber);
-            path.push(fiber);
-          }
-          let parent=path.at(-1)?.stateNode?.current;
-          if (!parent) {
-            if (path.some(f=>f.alternate)) return 'fiber';
-            return path;
-          }
-          // Bound total work across all sibling lists, not the position of
-          // the composer in a long conversation. Detect cycles independently.
-          visited.clear();
-          for (let i=path.length-1; i>=0; i--) {
-            const expected=path[i];
-            let node=i===path.length-1 ? parent : parent.child;
-            while (node && node!==expected && node!==expected.alternate) {
-              if (visited.has(node)) return 'cycle';
-              if (visited.size>=65536) return 'siblings';
-              visited.add(node);
-              node=node.sibling;
-            }
-            if (!node) return 'fiber';
-            path[i]=parent=node;
-          }
-          return path;
-        }
-        function react(p) {
-          if (!p) return;
-          probe(()=>bind(p.editor));
-          probe(()=>bind(p.editorRef?.current));
-          probe(()=>bind(p.view));
-          probe(()=>bind(p.quill));
-          probe(()=>{
-            const value=p.value;
-            if (Array.isArray(value)) bind(value[0]);
-            else if (lexical || quill || slate) bind(value);
-            if (slate && Array.isArray(value) && value.every(n=>n?.children)) add(blocks(value));
-          });
-          if (draft) probe(()=>{
-            const state=p.editorState;
-            if (typeof state?.getCurrentContent==='function') editors.add(state);
-          });
-        }
-        if (direct) probe(()=>{
-          if (typeof direct.getEditorState!=='function') return;
-          if (typeof direct.getRootElement==='function' && direct.getRootElement()!==el) invalid('wrong-root');
-          editors.add(direct);
-        });
-        if (quill) {
-          const container=el.closest('.ql-container');
-          probe(()=>bind(el.__quill));
-          probe(()=>bind(container?.__quill));
-          if (!editors.size && container) probe(()=>bind(window.Quill?.find?.(container)));
-        }
-        if (prose) {
-          probe(()=>bind(el.pmViewDesc?.view));
-          probe(()=>{
-            const doc=el.pmViewDesc?.node;
-            if (doc?.type?.name==='doc') add(blocks(doc.toJSON().content ?? []));
-          });
-        }
-        if (lexical || quill || draft || slate || prose) {
-          react(props);
-          for (const key of probe(()=>Object.getOwnPropertyNames(el)) || []) {
-            if (key.startsWith('__lexicalEditor')) probe(()=>bind(el[key]));
-          }
-          // Quill manages its own DOM. Its React owner can be on the
-          // container above the editable root, with only a local ref.
-          const owner=quill ? el.closest('.ql-container') : null;
-          const roots=owner ? [el,owner,owner.parentElement].filter(Boolean) : [el];
-          for (const root of roots) {
-            const path=probe(()=>{
-              const key=Object.getOwnPropertyNames(root).find(k=>k.startsWith('__reactFiber$'));
-              return key && committedPath(root[key]);
-            });
-            if (!Array.isArray(path)) continue;
-            for (let i=0;i<path.length;i++) {
-              if (i>=32 && (editors.size || matched)) break;
-              const fiber=path[i];
-              react(probe(()=>fiber.memoizedProps));
-              if (lexical || quill) {
-                probe(()=>bind(fiber.stateNode?.editor));
-                probe(()=>bind(fiber.ref?.current));
-                let hook=probe(()=>fiber.memoizedState);
-                for (let j=0; hook && j<32; j++,hook=probe(()=>hook.next)) {
-                  const value=probe(()=>hook.memoizedState);
-                  probe(()=>bind(value?.current));
-                  probe(()=>bind(value));
-                }
-              }
-              let dep=probe(()=>fiber.dependencies?.firstContext);
-              for (let j=0; dep && j<16; j++,dep=probe(()=>dep.next)) {
-                const ctx=probe(()=>dep.memoizedValue);
-                probe(()=>bind(Array.isArray(ctx) ? ctx[0] : ctx));
-                if (slate) probe(()=>bind(ctx?.editor));
-              }
-            }
-          }
-          let readable=0;
-          for (const editor of editors) probe(()=>{
-            if (lexical) {
-              const state = editor.getEditorState().toJSON();
-              add(blocks(state.root.children));
-            } else if (quill) {
-              // Quill getText omits embeds. Delta retains their positions.
-              const text=probe(()=>editor.getText());
-              const delta=probe(()=>{
-                const ops=editor.getContents?.().ops;
-                if (!ops) return;
-                const plain=ops.map(o=>typeof o.insert==='string'?o.insert:'').join('');
-                if (typeof text==='string' && normalize(text)!==normalize(plain)) invalid('mismatch');
-                return ops.map(({insert})=>{
-                  if (typeof insert === 'string') return insert;
-                  if (Object.keys(insert).length !== 1 || !insert.emoji) invalid();
-                  return emoji(insert.emoji.value ?? insert.emoji);
-                }).join('');
-              });
-              if (typeof delta==='string') add(delta);
-              else if (typeof text==='string') add(text);
-              else return;
-            } else if (draft) add(editor.getCurrentContent().getPlainText('\n'));
-            else if (slate) add(blocks(editor.children));
-            else if (prose) add(blocks(editor.state.doc.toJSON().content ?? []));
-            readable++;
-          });
-          if (readable>1) invalid('ambiguous');
-        } else {
-          const children=probe(()=>props?.children);
-          if (typeof children==='string') add(children);
-        }
-        const value=probe(()=>props?.value);
-        if (typeof value==='string') add(value);
-        return visible;
-      } catch { return mode==='host' ? {reason} : null; }
-    };
-function createBTComposerAdapter() {
-    const editSelector = '[contenteditable]:not([contenteditable="false"]),textarea,input[type=text],input:not([type])';
-    const buttonSelector = 'button,[role="button"],input[type="submit"]';
-    const scopeSelector = '[role="dialog"],#main,[role="main"],main';
-    const node = x => x?.nodeType === 1 ? x : x?.parentElement;
-    const owned = x => !!node(x)?.closest('[data-tr-owned],#wa-crm-panel,#wa-crm-toggle,[data-crm-overlay]');
-// #target web compat
-    const active = () => location.protocol === 'https:' && (
-// #endtarget
-// #target desktop
-    const active = () => !!globalThis.__sdGate || (
-// #endtarget
-        location.hostname === 'web.whatsapp.com' || location.hostname === 'www.messenger.com' ||
-        (location.hostname === 'www.facebook.com' && location.pathname.startsWith('/messages/')) ||
-        (['www.instagram.com', 'instagram.com'].includes(location.hostname) && location.pathname.startsWith('/direct/')) ||
-        (location.hostname === 'voice.google.com' && location.pathname.includes('/messages')) ||
-        (location.hostname === 'www.textnow.com' && location.pathname.startsWith('/messaging')) ||
-        location.hostname === 'web.snapchat.com' || (location.hostname === 'www.snapchat.com' && location.pathname.startsWith('/web')) ||
-        ['www.pof.com', 'pof.com'].includes(location.hostname) || (/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*badoo\.com$/i.test(location.hostname) && (/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?messages\/[^/]+/i.test(location.pathname)))
-    );
-    // Google Voice / TextNow / Snapchat (beta): generic composer rules.
-    const extraSite = /^(?:voice\.google\.com|www\.textnow\.com|web\.snapchat\.com|www\.snapchat\.com|www\.pof\.com|pof\.com)$/.test(location.hostname);
-    // POF（R29）：聊天页消息列表下面的输入框就是回复框。它的提示文字不一定带 message / chat，页面也不一定有 main，
-    // 以前这种情况认不出回复框：输入翻译、拦中文、消息翻译（要以回复框定位消息那一栏）全都不工作。
-    const pofSite = /^(?:www\.)?pof\.com$/.test(location.hostname);
-    const pofReplyBox = el => {
-        const list = document.querySelector('#conversation-message-list, ul[title="message list"]');
-        if (!list || !(list.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
-        const a = list.getBoundingClientRect(), b = el.getBoundingClientRect();
-        return b.right > a.left && b.left < a.right;
-    };
-    const text = el => (readSendEditor(el,'visible') ?? el?.value ?? el?.innerText ?? '').trim();
-    const visible = el => !!el?.isConnected && el.getClientRects().length > 0 &&
-        !el.closest('[hidden],[aria-hidden="true"],[inert]') &&
-        getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).display !== 'none';
-    const hint = el => ['aria-label','title','data-placeholder','placeholder','data-testid'].map(k => el.getAttribute(k) || '').join(' ');
-// #target web compat
-    function editors() {
-// #endtarget
-// #target desktop
-    function editors() { return [...document.querySelectorAll(globalThis.__sdGate.field)].filter(visible).concat(globalThis.__sdGate.captions());
-// #endtarget
-        if (!active()) return [];
-        if(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*badoo\.com$/i.test(location.hostname))return [...document.querySelectorAll('form.csms-chat-composer-frame textarea.csms-chat-controls-base-input-message__field')].filter(el=>visible(el)&&!owned(el)&&!el.disabled&&!el.readOnly);
-        return [...document.querySelectorAll(editSelector)].filter(el => {
-            if (!visible(el) || owned(el) || nonChat(el) || waContactControl(el) || el.disabled || el.readOnly || el.parentElement?.closest(editSelector)) return false;
-            if (el.matches('input') && !/message|caption|消息|訊息|说明|說明/i.test(hint(el)) &&
-                !el.closest('[data-testid*="caption"],[data-testid*="compose"]')) return false;
-            if (el.closest('[role="search"],#side,#pane-side,#conversationList,[data-testid="chat-list"]')) return false;
-            if (/search|搜索|搜尋|comment|评论|評論|feedback|反馈|反饋|recipient|收件人/i.test(hint(el))) return false;
-            // Do not include profile fields, file inputs, filename labels or page navigation.
-            return !!el.closest(scopeSelector + ',footer,[data-testid*="compose"]') || /message|caption|消息|訊息|说明|說明/i.test(hint(el)) ||
-                (extraSite && (/chat|text|聊天|短信/i.test(hint(el)) || !!el.closest('gv-message-entry,[class*="composer" i],[class*="message-input" i],[class*="chat-input" i]'))) ||
-                (pofSite && pofReplyBox(el));
-        });
-    }
-    function editorAt(target) {
-        const el = node(target)?.closest(editSelector);
-        return el && editors().includes(el) ? el : null;
-    }
-    const sendLabel = /^(?:send|send reply|发送回复|傳送回覆|send message|send now|send photo|send photos|send video|send attachment|send voice message|send audio|发送|发送消息|发送图片|发送语音|傳送|傳送訊息|送信|送信する|전송|보내기|enviar|envoyer|senden|invia|отправить)$/i;
-    const sendIcon = /^(?:send|send-light|send-filled|wds-ic-send-filled|compose-btn-send|send-button|send_message|send-message|ptt-send)$/i;
-    function sendButton(target) {
-        if (!active()) return null;
-        const b = node(target)?.closest(buttonSelector);
-        if (!b || owned(b) || nonChat(b) || !visible(b) || b.disabled || b.getAttribute('aria-disabled') === 'true') return null;
-        if(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*badoo\.com$/i.test(location.hostname))return b.matches('form.csms-chat-composer-frame > .csms-chat-composer-frame__action:last-child button.csms-chat-composer-action--active')?b:null;
-        if (b.closest('.message-in,.message-out,[data-message-id]')) return null;
-        // 按钮上显示的文字。不能用 text()：<button> 也有 value 属性（默认空字符串），text() 会读到空，
-        // 认不出只写着“Send”、没有 aria-label 的发送按钮 —— 点它时中文保护就拦不住。
-        const labels = [b.getAttribute('aria-label'), b.getAttribute('title'), String(b.innerText || b.textContent || '').trim()];
-        // IG commonly labels the nested SVG instead of its role=button parent.
-        for (const child of b.querySelectorAll('svg[aria-label],svg title,[data-icon],[data-testid]')) {
-            labels.push(child.getAttribute('aria-label'), child.tagName.toLowerCase() === 'title' ? text(child) : '');
-            if (sendIcon.test(child.getAttribute('data-icon') || '') || sendIcon.test(child.getAttribute('data-testid') || '')) return b;
-        }
-        if (extraSite && (/(?:^|[-_])send(?:[-_]|$)|^send/i.test(b.id || '') || /(?:^|[-_ ])send(?:[-_ ]?(?:button|btn|message))?(?:$|[-_ ])/i.test(String(b.getAttribute('class') || '')))) return b;
-        if (labels.some(s => sendLabel.test((s || '').trim())) ||
-            sendIcon.test(b.getAttribute('data-icon') || '') || sendIcon.test(b.getAttribute('data-testid') || '')) return b;
-        // Any integrated platform may label the send control "按 Enter 键发送" / "Press Enter to send"
-        // (Messenger, and others after a redesign) instead of a bare "发送"; accept that phrasing everywhere.
-        if (labels.some(s => /(?:press\s+)?enter(?:\s+key)?\s+to\s+send|按[\s\u00a0]*enter[\s\u00a0]*键?[\s\u00a0]*(?:发送|傳送)|回车发送|送信する?|傳送訊息/i.test((s || '').trim()))) return b;
-        return null;
-    }
-    function voiceButton(b) {
-        // Explicit voice-send controls never use the text-draft workflow.
-        return /^(?:send voice message|send audio|发送语音|发送语音消息|傳送語音)$/i.test((b.getAttribute('aria-label') || b.getAttribute('title') || '').trim()) ||
-            b.matches('[data-testid="ptt-send"],[data-icon="ptt-send"]') || !!b.querySelector('[data-testid="ptt-send"],[data-icon="ptt-send"]');
-    }
-    function route(target) {
-        const b = sendButton(target);
-        if (!b) return null;
-        if (voiceButton(b)) return { kind: 'media', button: b, editors: [] };
-        const dialog = b.closest('[role="dialog"]');
-        const list = editors().filter(el => el.closest('[role="dialog"]') === dialog);
-        const boundary = b.closest(scopeSelector);
-        // Associate only a local composer, never the previously focused draft.
-        for (let root = b.parentElement, depth = 0; root && root !== document.body && depth < 12; root = root.parentElement, depth++) {
-            if (root !== boundary && root.querySelector('[data-testid="ptt-preview"],[data-testid="ptt-recording"],[data-icon="ptt-stop"],[data-icon="ptt-pause"],[aria-label="Pause recording"],[aria-label="Stop recording"]')) {
-                return { kind: 'media', button: b, editors: [] };
-            }
-            const local = list.filter(el => root.contains(el));
-            if (local.length) {
-                if (local.length !== 1) return { kind: 'ambiguous', button: b, editors: local };
-                return { kind: 'text', button: b, editor: local[0], editors: local };
-            }
-            if (root === boundary) break;
-        }
-        // Voice, attachment-only and other non-text sends must keep native behavior.
-        return { kind: 'media', button: b, editors: [] };
-    }
-    function buttonFor(el) {
-        const boundary = el?.closest(scopeSelector);
-        for (let root = el?.parentElement, depth = 0; root && root !== document.body && depth < 12; root = root.parentElement, depth++) {
-            const buttons = [...root.querySelectorAll(buttonSelector)].filter(b => {
-                const r = route(b);
-                return r?.kind === 'text' && r.editor === el;
-            });
-            if (buttons.length === 1) return buttons[0];
-            if (buttons.length > 1 || root === boundary) return null;
-        }
-        return null;
-    }
-    return { active, editors, editorAt, sendButton, route, buttonFor, text, owned };
-}
+// #include adapters/registry.js
+// #include adapters/editor.js
+// #include adapters/composer.js
 
-    const composerAdapter = createBTComposerAdapter();
-    const IG = ['www.instagram.com', 'instagram.com'].includes(location.hostname);
-    const WA = location.hostname === 'web.whatsapp.com';
-    const META = /(^|\.)(messenger|facebook)\.com$/.test(location.hostname);
-    const SIGNAL = location.hostname.includes('signal');
-    // Beta sites: no stable markup, so bubbles are found by shape and position.
-    const BADOO=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*badoo\.com$/i.test(location.hostname);
-    const POF = /^(?:www\.)?pof\.com$/.test(location.hostname);
-// #target web compat
-    const EXTRA = /^(?:voice\.google\.com|www\.textnow\.com|web\.snapchat\.com|www\.snapchat\.com|www\.pof\.com|pof\.com)$/.test(location.hostname);
-// #endtarget
-// #target desktop
-    const EXTRA = true || /^(?:voice\.google\.com|www\.textnow\.com|web\.snapchat\.com|www\.snapchat\.com|www\.pof\.com|pof\.com)$/.test(location.hostname);
-// #endtarget
-    // TextNow ad blocking: network rules live in background/bt-adblock.js; this hides the empty ad slots.
-    const TEXTNOW = location.hostname === 'www.textnow.com';
-    const AD_KEY = 'bt:adblock:v1';
-    const AD_CSS = '[id^="div-gpt-ad"],[id^="google_ads_iframe"],[id*="google_ads_frame"],ins.adsbygoogle,iframe[src*="doubleclick.net"],iframe[src*="googlesyndication"],iframe[src*="amazon-adsystem"],iframe[id^="google_ads"],[data-google-query-id],[class^="ad-"],[class*=" ad-"],[id^="ad-"],[id^="ad_"],[class*="AdSlot"],[class*="adSlot"],[class*="AdBanner"],[class*="AdContainer"],[aria-label="Advertisement" i],[data-ad-slot],[data-ad-unit]{display:none!important}';
-    let adblockOn = true, paintAdChip = null;
-    function applyAdblock() {
-        if (!TEXTNOW || btSignInPage()) return;   // R48：登录页上不加样式
-        let st = document.getElementById('bt-adblock-style');
-        if (adblockOn && !st) { st = document.createElement('style'); st.id = 'bt-adblock-style'; st.setAttribute('data-tr-owned', ''); st.textContent = AD_CSS + AD_FIT_CSS; (document.head || document.documentElement).append(st); }
-        if (!adblockOn && st) st.remove();
-        paintAdChip?.();
-        fitTextNowChat();
-    }
-    // With the ads gone TextNow leaves an empty column on the right. Look at what sits to the right of the chat:
-    // if it is empty (no text, inputs or visible media) hide it and stretch the chat into the space.
-    // Anything with real content stops the process; switching ad blocking off undoes it.
-    const AD_FIT_CSS = '[data-bt-adcol]{display:none!important}[data-bt-adfill]{flex:1 1 auto!important;max-width:none!important;width:auto!important;grid-column-end:-1!important;margin-right:0!important}[data-bt-adfillv]{height:var(--bt-fillh)!important;max-height:none!important}';
-    let adFillH = 0, adFitSig = '';
-    function adEmptyish(el) {
-        if (el.closest('[data-tr-owned],#wa-crm-panel,#wa-crm-toggle,[data-crm-overlay]')) return false;
-        if (el.querySelector('[contenteditable]:not([contenteditable="false"]),textarea,input:not([type=hidden]),select')) return false;
-        const text = String(el.innerText || '').replace(/\s+/g, ' ').trim();
-        if (text && (text.length > 60 || !/\b(?:ad|ads|advert|advertisement|advertising|sponsored|remove ads|go ad[- ]free)\b|广告/i.test(text))) return false;
-        for (const m of el.querySelectorAll('img,video,canvas,svg,picture,iframe,object,embed')) {
-            const rr = m.getBoundingClientRect();
-            if (rr.width * rr.height > 2500 && !/doubleclick|googlesyndication|amazon-adsystem|adnxs|google_ads/i.test((m.src || '') + ' ' + (m.id || ''))) return false;
-        }
-        return true;
-    }
-    function fitTextNowChat() {
-        if (!TEXTNOW || !document.body) return;
-        if (!adblockOn) { for (const n of document.querySelectorAll('[data-bt-adcol],[data-bt-adfill],[data-bt-adfillv]')) { n.removeAttribute('data-bt-adcol'); n.removeAttribute('data-bt-adfill'); clearFillV(n); } adFillH = 0; adFitSig = ''; return; }
-        // The site may reuse a hidden node for real content later: un-hide anything that is no longer empty.
-        for (const n of document.querySelectorAll('[data-bt-adcol]')) if (!adEmptyish(n)) { n.removeAttribute('data-bt-adcol'); adFitSig = ''; }
-        const ed = composerAdapter.editors()[0];
-        if (!ed) return;
-        const bodyR = document.body.getBoundingClientRect();
-        let col = ed;
-        for (let n = ed.parentElement; n && n !== document.body; n = n.parentElement) { if (n.getBoundingClientRect().width < bodyR.width * 0.9) col = n; else break; }
-        // Runs every 2 s: skip the work entirely while the layout has not changed since the last pass.
-        const cr = col.getBoundingClientRect(), sig = [innerWidth, innerHeight, location.pathname, Math.round(cr.right), Math.round(cr.bottom), Math.round(bodyR.width)].join('|');
-        if (sig === adFitSig) return;
-        fitRight(col, bodyR);
-        fitBottom(col);
-        const cr2 = col.getBoundingClientRect();
-        adFitSig = [innerWidth, innerHeight, location.pathname, Math.round(cr2.right), Math.round(cr2.bottom), Math.round(document.body.getBoundingClientRect().width)].join('|');
-    }
-    function clearFillV(n) { n.removeAttribute('data-bt-adfillv'); n.style.removeProperty('--bt-fillh'); }
-    // Is the probed spot empty? Hide empty branches (they hold the blocked ads); false = real content there.
-    function clearSpot(x, y, col) {
-        for (const h of document.elementsFromPoint(x, y)) {
-            if (h === document.documentElement || h === document.body || h.contains(col) || h.closest('[data-tr-owned]')) continue;
-            let t = h;
-            while (t.parentElement && t.parentElement !== document.body && !t.parentElement.contains(col)) t = t.parentElement;
-            if (!adEmptyish(t)) return false;
-            t.setAttribute('data-bt-adcol', '');
-            return 'hid';
-        }
-        return true;
-    }
-    function fitBottom(col) {
-        if (adFillH && adFillH !== innerHeight) { for (const n of document.querySelectorAll('[data-bt-adfillv]')) clearFillV(n); adFillH = 0; }
-        for (let pass = 0; pass < 4; pass++) {
-            const gap = innerHeight - col.getBoundingClientRect().bottom;
-            if (gap < 80) return;
-            const y = innerHeight - Math.min(gap / 2, 120);
-            let hid = false;
-            for (const fx of [0.25, 0.5, 0.75]) {
-                const res = clearSpot(document.body.getBoundingClientRect().width * fx, y, col);
-                if (res === false) return;
-                if (res === 'hid') hid = true;
-            }
-            if (!hid) break;
-        }
-        // Grow the page's bottom-aligned panels (outer first) so the app reaches the bottom of the window.
-        const line = col.getBoundingClientRect().bottom;
-        if (innerHeight - line < 80) return;
-        let top = col;
-        while (top.parentElement && top.parentElement !== document.body && top.parentElement.getBoundingClientRect().bottom <= line + 3) top = top.parentElement;
-        const list = [top, ...top.querySelectorAll('*')].filter(n => { const r = n.getBoundingClientRect(); return Math.abs(r.bottom - line) <= 3 && r.height >= 200 && r.width >= 40 && !n.closest('[data-tr-owned]'); }).slice(0, 80);
-        for (const n of list) {
-            const r = n.getBoundingClientRect(), deficit = innerHeight - r.bottom;
-            if (deficit < 40 || Math.abs(r.bottom - line) > 3) continue;
-            n.style.setProperty('--bt-fillh', Math.round(r.height + deficit) + 'px');
-            n.setAttribute('data-bt-adfillv', '');
-        }
-        adFillH = innerHeight;
-    }
-    function fitRight(col, bodyR) {
-        for (let pass = 0; pass < 4; pass++) {
-            const r = col.getBoundingClientRect(), gap = bodyR.right - r.right;
-            if (gap < 120) return;
-            const x = r.right + Math.min(gap / 2, 160);
-            let hid = false;
-            for (const fy of [0.3, 0.55, 0.8]) {
-                const res = clearSpot(x, innerHeight * fy, col);
-                if (res === false) return;
-                if (res === 'hid') hid = true;
-            }
-            if (!hid) break;
-        }
-        for (let n = col; n && n !== document.body; n = n.parentElement) {
-            const p = n.parentElement;
-            if (!p) break;
-            if (p.getBoundingClientRect().right - n.getBoundingClientRect().right > 120 && !n.hasAttribute('data-bt-adfill')) n.setAttribute('data-bt-adfill', '');
-        }
-    }
-    if (TEXTNOW) {
-        try { chrome.storage.local.get(AD_KEY, r => { adblockOn = (r && r[AD_KEY] && r[AD_KEY].textnow) !== false; applyAdblock(); }); } catch {}
-        try { chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c[AD_KEY]) { adblockOn = (c[AD_KEY].newValue || {}).textnow !== false; applyAdblock(); } }); } catch {}
-        applyAdblock();
-    }
-    const EXTRA_ROW = 'gv-message-item,gv-text-message-item,[role="row"],[role="listitem"],li,[class*="message" i],[class*="bubble" i]';
-    if(location.hostname==='voice.google.com'&&!document.getElementById('bt-gv-room')){
-        const style=document.createElement('style');style.id='bt-gv-room';
-        style.textContent='.content-container:has(> gv-threads-view gv-message-entry) > gv-call-sidebar:has(> .root:only-child > gv-in-call:only-child > gv-make-call-panel:only-child):not(:focus-within){display:none!important}';
-        (document.head||document.documentElement).appendChild(style);
-        // Only change the local layout of the two visible SMS panes.
-(()=>{
- const key='beyond:gv:threads-width:v1';
- const sheet=document.createElement('style');
- sheet.textContent=`
- [data-bt-gv-view] > [data-bt-gv-left]{position:relative!important;box-sizing:border-box}
- [data-bt-gv-view][data-bt-sized] > [data-bt-gv-left]{flex:0 0 var(--bt-left)!important;width:var(--bt-left)!important;min-width:0!important;max-width:none!important}
- [data-bt-gv-view][data-bt-sized] > [data-bt-gv-right]{flex:1 1 0%!important;width:auto!important;min-width:0!important}
- [data-bt-gv-right] gv-message-list :is(.messages-container,ul.list,ul.list>li,gv-message-item,gv-text-message-item,.full-container,.full-container>.container,.message-row),
- [data-bt-gv-right] gv-message-list,[data-bt-gv-right] gv-message-list>section{
-   box-sizing:border-box!important;width:100%!important;max-width:none!important;max-inline-size:none!important;min-width:0!important;margin-inline:0!important
- }
- [data-bt-gv-right] gv-message-list ul.list{padding-inline:clamp(10px,1.2vw,24px)!important}
- [data-bt-gv-right] gv-message-list .message-row .bubble-container{max-width:65%!important;min-width:0!important;box-sizing:border-box}
- [data-bt-gv-right] gv-message-list .bubble-container>.bubble{max-width:100%!important;box-sizing:border-box;overflow-wrap:anywhere}
- [data-bt-gv-right] gv-message-list .bubble-container :is(img:not(.emoji),video){max-width:100%!important}
- [data-bt-gv-grip]{position:absolute;inset:0 0 0 auto;width:7px;z-index:5;cursor:col-resize;touch-action:none;user-select:none}
- [data-bt-gv-grip]:is(:hover,:active,:focus-visible){background:linear-gradient(90deg,transparent 3px,#4285f6 3px 5px,transparent 5px)}
- `;
- (document.head||document.documentElement).append(sheet);
- let current=null,preferred=null;
- try{const n=Number(localStorage.getItem(key));if(n>=224&&n<=640)preferred=n;}catch{}
- function sync(){
-   if(document.hidden)return;
-   const list=location.pathname.split('/').includes('messages')&&document.querySelector('gv-thread-list');
-   const view=list&&list.closest('.messaging-view,gv-threads-view');
-   const left=view&&view.querySelector(':scope > :is(.threads,gv-thread-list),:scope > :has(gv-thread-list)');
-   const right=view&&view.querySelector(':scope > .thread-detail-container,:scope > gv-thread-details,:scope > :has(gv-thread-details)');
-   if(left&&left===right){current?.dispose();current=null;return;}
-   if(current&&current.view===view&&current.left===left&&current.right===right&&current.grip.isConnected)return;
-   current?.dispose();current=null;
-   if(!left||!right)return;
-   const grip=document.createElement('div');
-   grip.dataset.btGvGrip='';grip.dataset.trOwned='1';grip.tabIndex=0;
-   grip.setAttribute('role','separator');grip.setAttribute('aria-orientation','vertical');
-   grip.setAttribute('aria-label','联系人列表宽度');grip.title='拖动调整宽度，双击恢复默认';
-   const measure=()=>left.offsetWidth;
-   let drag=null,frame=0;
-   function reset(){
-     delete view.dataset.btGvView;delete view.dataset.btSized;
-     delete left.dataset.btGvLeft;delete right.dataset.btGvRight;
-     view.style.removeProperty('--bt-left');grip.hidden=true;drag=null;
-   }
-   function resize(){
-     const l=left.getBoundingClientRect(),r=right.getBoundingClientRect();
-     const max=Math.min(640,left.offsetWidth+right.offsetWidth-380);
-     if(max<224||!l.width||!r.width||l.right>r.left+2||!getComputedStyle(view).display.includes('flex')){reset();return;}
-     if(!view.hasAttribute('data-bt-gv-view')){
-       view.dataset.btGvView='';left.dataset.btGvLeft='';right.dataset.btGvRight='';grip.hidden=false;
-     }
-     const value=drag?.value??preferred;
-     const width=Math.round(Math.min(max,Math.max(224,value??measure())));
-     if(value==null){delete view.dataset.btSized;view.style.removeProperty('--bt-left');}
-     else if(view.style.getPropertyValue('--bt-left')!==width+'px'){
-       view.style.setProperty('--bt-left',width+'px');view.dataset.btSized='';
-     }
-     grip.setAttribute('aria-valuemin','224');grip.setAttribute('aria-valuemax',String(max));grip.setAttribute('aria-valuenow',String(width));
-   }
-   function save(n){
-     preferred=n;resize();
-     try{if(n==null)localStorage.removeItem(key);else localStorage.setItem(key,String(n));}catch{}
-   }
-   function schedule(){if(!frame)frame=requestAnimationFrame(()=>{frame=0;resize();});}
-   grip.onpointerdown=e=>{
-     if(e.button!==0||drag)return;
-     e.stopPropagation();grip.setPointerCapture(e.pointerId);
-     drag={id:e.pointerId,x:e.clientX,start:measure()};
-   };
-   grip.onpointermove=e=>{
-     if(e.pointerId!==drag?.id)return;
-     drag.value=drag.start+(e.clientX-drag.x)*measure()/Math.max(1,left.getBoundingClientRect().width);schedule();
-   };
-   grip.onpointerup=e=>{
-     if(e.pointerId!==drag?.id)return;
-     resize();const changed=drag?.value!=null;drag=null;
-     if(changed)save(Number(grip.getAttribute('aria-valuenow')));
-   };
-   grip.onlostpointercapture=()=>{drag=null;resize();};
-   grip.onclick=e=>e.stopPropagation();
-   grip.ondblclick=e=>{e.stopPropagation();save(null);};
-   grip.onkeydown=e=>{
-     if(!['ArrowLeft','ArrowRight','Home'].includes(e.key))return;
-     e.preventDefault();e.stopPropagation();
-     save(e.key==='Home'?null:Math.round(Math.max(224,Math.min(Number(grip.getAttribute('aria-valuemax')),measure()+(e.key==='ArrowRight'?16:-16)))));
-   };
-   left.append(grip);
-   const ro=new ResizeObserver(schedule);ro.observe(view);ro.observe(left);ro.observe(right);
-   current={view,left,right,grip,resize,dispose(){ro.disconnect();cancelAnimationFrame(frame);reset();grip.remove();}};
-   resize();
- }
- // Only a physical unmodified Escape in the open SMS conversation may leave it.
- const visible=n=>!!n.getClientRects().length&&getComputedStyle(n).visibility==='visible';
- const overlay='dialog[open],[role="dialog"],[role="menu"],[role="listbox"],.cdk-overlay-pane,.cdk-overlay-backdrop,[data-crm-overlay],.ct-panel:not([hidden]),#bt-dock:not([hidden]),gv-active-call,gv-ongoing-call,gv-emoji-picker,gv-attachment-preview';
- const blocked=()=>document.fullscreenElement||document.hidden||Array.from(document.querySelectorAll(overlay)).some(visible);
- let consumeUp=false;
- window.addEventListener('keyup',e=>{
-   if(e.key==='Escape'&&consumeUp&&e.isTrusted){consumeUp=false;e.preventDefault();e.stopImmediatePropagation();}
- },true);
- window.addEventListener('blur',()=>{consumeUp=false;});
- window.addEventListener('keydown',e=>{
-   if(e.key!=='Escape'||!e.isTrusted)return;
-   if(e.repeat&&consumeUp){e.preventDefault();e.stopImmediatePropagation();return;}
-   consumeUp=false;
-   if(e.isComposing||e.keyCode===229||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.defaultPrevented)return;
-   const url=new URL(location.href);
-   if(!/^\/u\/\d+\/messages\/?$/.test(url.pathname)||!url.searchParams.get('itemId')||blocked())return;
-   const entries=[...document.querySelectorAll('gv-message-entry textarea')].filter(visible);
-   if(entries.length!==1||entries[0].value||entries[0].disabled||entries[0].readOnly)return;
-   if(e.target!==entries[0]&&e.target.closest?.('input,textarea,[contenteditable=true],[role=search],[role=combobox],[aria-expanded=true],#ct-ui,#bt-dock'))return;
-   if([...document.querySelectorAll('gv-message-entry input[type=file]')].some(n=>n.files?.length)||
-      Array.from(document.querySelectorAll('gv-message-entry :is(img:not(.emoji):not(button img),video,[class*="attachment-preview" i],[class*="media-preview" i],gv-message-attachment)')).some(visible))return;
-   const accountPath=url.pathname.replace(/\/$/,'');
-   const links=[...document.querySelectorAll('mat-nav-list :is(a,button,[role=link]),.navListItemWrapper .navListItem,nav a.navListItem')].filter(n=>{
-     if(!visible(n)||n.closest('[hidden],[inert],[disabled],[aria-disabled="true"],[aria-hidden="true"]')||n.hasAttribute('download')||(n.target&&n.target!=='_self'))return false;
-     const href=n.getAttribute('href');
-     if(href&&href!=='#'){
-       try{
-         const u=new URL(href,location.href);
-         return u.origin===location.origin&&u.pathname.replace(/\/$/,'')===accountPath&&!u.searchParams.has('itemId')&&!u.hash;
-       }catch{return false;}
-     }
-     const label=n.querySelector('.navItemLabel')?.textContent||n.getAttribute('aria-label')||n.title||'';
-     return /^(messages|短信|消息|信息|簡訊|訊息|mensajes)$/i.test(label.trim());
-   });
-   if(links.length!==1)return;
-   const link=links[0];
-   consumeUp=true;e.preventDefault();e.stopImmediatePropagation();
-   const cancelFallback=event=>{if(event.target===link)event.preventDefault();};
-   window.addEventListener('click',cancelFallback);
-   try{link.click();}finally{window.removeEventListener('click',cancelFallback);}
- },true);
- document.addEventListener('visibilitychange',sync);
- window.addEventListener('pageshow',sync);
- setInterval(sync,1200);sync();
-})();
-    }
-    const EXTRA_TEXT = 'gv-message-list gv-message-item .message-row .subject-content-container.bubble,gv-text-message-item .text,gv-message-item .message-text,gv-text-message-item [class*="caption" i],gv-message-item [class*="caption" i],gv-message-item figcaption,gv-text-message-item figcaption,gv-text-message-item .content,gv-message-item .content,[class*="message-text" i],[class*="messageText" i],[class*="bubble" i] p,[class*="bubble" i] span[dir="auto"],li span[dir="auto"],[role="listitem"] span[dir="auto"],[role="row"] span[dir="auto"],li.conversation-message .text';
+// #include adapters/messages.js
+    const composerAdapter = createBTComposerAdapter(messageRules);
+
+    messageRules.layout?.();
     function extraComposerBox() {
         const ed = composerAdapter.editors()[0];
         return ed ? ed.getBoundingClientRect() : null;
@@ -2080,16 +1361,11 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
 
     let lastWebPreference='';
     const environmentScope=()=>__btContextInfo.scope;
-// #target web compat
-    const webChatKey=()=>editor?JSON.stringify([environmentScope(),stamp(editor)]):'';
-// #endtarget
-// #target desktop
-    const webChatKey=()=>editor&&globalThis.__sdGate.thread()?JSON.stringify([environmentScope(),stamp(editor)]):'';
-// #endtarget
+    const webChatKey=()=>editor && (messageRules.hasThread?.() ?? true) ? JSON.stringify([environmentScope(),stamp(editor)]) : '';
     function savedChatPreferences(){
         const key=webChatKey(),scope=environmentScope(),wb=cfg.workbench;
         if(!wb.chats?.[key]&&editor){
-            const legacy=globalThis.__sdGate?['signalDesktop',globalThis.__sdGate.thread(),globalThis.__sdGate.label()]:WA?[location.href,waHeaderLabel()]:null;
+            const legacy=messageRules.legacyKey?.();
             if(legacy&&legacy.at(-1)){
                 const old=JSON.stringify([scope,JSON.stringify(legacy)]);
                 if(wb.chats?.[old]){
@@ -2343,69 +1619,8 @@ function looksLikeAnswer(text, source) {
 
     function editors() { return composerAdapter.editors(); }
 
-    function choose(target) {
-        const list = editors();
-        return list.find(el => el === target || (target instanceof Node && el.contains(target))) ||
-            list.find(el => el === document.activeElement || el.contains(document.activeElement)) ||
-            (list.includes(editor) ? editor : list.length === 1 ? list[0] : null);
-    }
-
-    function waHeaderLabel(){
-        if(!WA)return '';
-        const n=document.querySelector('#main header [data-testid="conversation-info-header-chat-title"],#main header [data-testid="conversation-info-header-chat-title"] span,#main header span[title],#main header [role="heading"],#main header span[dir="auto"]');
-        return clean(n?.title||n?.textContent||'');
-    }
-    const waKnownNames=new Map();
-    function waStamp(el){
-        let id='';
-        const receive=e=>{if(/^\d+(?:-\d+)?@(c\.us|lid|g\.us)$/.test(e.detail))id=e.detail;};
-        document.addEventListener('bt-wa-typing-id',receive);
-        try{document.dispatchEvent(new CustomEvent('bt-wa-typing-query'));}
-        finally{document.removeEventListener('bt-wa-typing-id',receive);}
-        const label=waHeaderLabel();
-        const dialog=el.closest('[role=dialog]');
-        const host=el.closest('#main') || (dialog && document.querySelectorAll('#main').length===1 && document.querySelector('#main'));
-        const raw=host?.querySelector('[data-id^="true_"],[data-id^="false_"]')?.dataset.id;
-        const wid=raw?.match(/^(?:true|false)_(\d+(?:-\d+)?@(?:c\.us|lid|g\.us))_/);
-        if(!id&&wid)id=wid[1];
-        if (dialog && !el.closest('#main')) {
-            const recipient=dialog.dataset.chatId||dialog.dataset.conversationId;
-            if (!id || recipient!==id) return 'wa:pending';
-        }
-        if(id){
-            if(label)waKnownNames.set(label,true);
-            return JSON.stringify([location.origin,'thread',id]);
-        }
-        // A temporary empty header or missing thread id is not a new English conversation.
-        if(waKnownNames.has(label)||(!label&&waKnownNames.size))return 'wa:pending';
-        return JSON.stringify([location.origin,label]);
-    }
-    function waReminderRows(key,name){
-        const rows=[...document.querySelectorAll('#pane-side [role="row"],#pane-side [role="listitem"]')];
-        const matches=rows.filter(row=>[row,...row.querySelectorAll('[data-id],[data-chat-id]')].some(x=>
-            key.startsWith('wa:')&&[x.dataset.id,x.dataset.chatId].includes(key.slice(3))));
-        if(matches.length)return matches;
-        if(!name||name==='当前会话')return [];
-        return rows.filter(row=>{
-            const label=row.querySelector('span[title],[role="heading"],span[dir="auto"]');
-            return clean(label?.title||label?.textContent||'')===name;
-        });
-    }
-
-    function stamp(el) {
-// #target desktop
-   if(el)return JSON.stringify(['signalDesktop',globalThis.__sdGate.thread()]);
-// #endtarget
-        if(WA&&el)return waStamp(el);
-        const root = el?.closest('#main,[role="main"]') || document;
-        const header = root.querySelector('header');
-        const title=header?.querySelector('[title],h1,h2,[role=heading]')?.getAttribute('title')||header?.querySelector('h1,h2,[role=heading]')?.textContent||'';
-        // 单页聊天可能复用同一个 URL。只认输入框所在会话的稳定标识，不读取消息正文。
-        const thread=el?.closest('[data-conversation-id],[data-thread-id],[data-chat-id]');
-        const id=thread?.getAttribute('data-conversation-id')||thread?.getAttribute('data-thread-id')||thread?.getAttribute('data-chat-id');
-        if(id&&!WA)return JSON.stringify([location.origin,'thread',id]);
-        return JSON.stringify([location.href, clean(title)]);
-    }
+    function choose(target) { return composerAdapter.findComposer(target, editor); }
+    function stamp(el) { return composerAdapter.getContactKey(el); }
 
     function sync(target) {
         const next = choose(target);
@@ -2418,41 +1633,7 @@ function looksLikeAnswer(text, source) {
         return editor;
     }
 
-    function modalBlocks(input) {
-  return [...document.querySelectorAll('dialog[open],[aria-modal="true"],[role="dialog"],[role="alertdialog"],[role="menu"],.dlg-overlay,.gif-overlay')]
-    .some(n => !n.contains(input) && !n.closest('[hidden],[aria-hidden="true"]') &&
-      n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden');
-}
-    function watchComposer(input) {
-  const area = input.closest('footer,.CompositionArea,.module-composition-area,[data-testid="conversation-compose-box"],[class*="composer" i],form') || input.parentElement;
-  const selector = '.module-quote,[data-testid*="quoted" i],[data-testid*="reply-context" i],[data-testid*="reply-preview" i],[data-quoted-message-id],[data-reply-to],[class*="reply-preview" i],[aria-label^="Replying to" i],[aria-label^="正在回复"]';
-  const quote = () => area?.querySelector(selector) || null;
-  const signature = node => node && JSON.stringify([node.dataset.quotedMessageId,node.dataset.replyTo,node.dataset.id,node.dataset.messageId,node.textContent]);
-  const original = quote(), before = signature(original);
-  // One observer per composer, including changes which were reverted before
-  // translation completed. Drain pending records during synchronous rechecks.
-  const history = watchComposer.history ??= new WeakMap();
-  let entry=history.get(area);
-  if (!entry && area && typeof MutationObserver==='function') {
-    const update=records=>{
-      for (const r of records) {
-        const target=r.target.nodeType===1?r.target:r.target.parentElement;
-        if (target?.closest(selector) || [...r.addedNodes,...r.removedNodes].some(n=>n.matches?.(selector)||n.querySelector?.(selector))) {
-          entry.version++;
-          return;
-        }
-      }
-    };
-    const observer=new MutationObserver(update);
-    entry={version:0,read:()=>{update(observer.takeRecords());return entry.version;}};
-    observer.observe(area,{subtree:true,childList:true,characterData:true,attributes:true,
-      attributeFilter:['data-quoted-message-id','data-reply-to','data-id','data-message-id']});
-    history.set(area,entry);
-  }
-  const version=entry?.read();
-  return () => version===entry?.read() && original === quote() && signature(original) === before && !modalBlocks(input) &&
-    (!globalThis.__sdGate || !!globalThis.__sdGate.thread());
-}
+// #include adapters/draft-context.js
     function snapshot(el = editor) { return { el, safe:el && watchComposer(el), epoch, rev: editRev, mark: stamp(el), url: location.href, raw: el && readSendEditor(el,"raw"), text: value(el), config: configRev }; }
     function valid(s) {
         sync();
@@ -2500,20 +1681,16 @@ function looksLikeAnswer(text, source) {
     // 判断一条消息是谁发的。顺序：网站明确标记 → "You sent" 类无障碍文字 → 气泡在聊天区里的左右位置。
     // 所有主流聊天界面都是"自己发的靠右、对方的靠左"（阿拉伯语等从右到左界面相反）。
     const SELF_HINT = /^(?:you sent|you replied|you|你发送了|您发送了|你已发送|你|我)$/i;
-    function senderBySite(el) {if(BADOO)return el.closest('.csms-chat-message-item--out')?'我':'对方';
-        if (POF) { const side = pofSide(el); if (side) return side; }
-        if (IG) { const side = igSide(el); if (side) return side; }
-        if (WA) {
-            if (el.closest('.message-out')) return '我';
-            if (el.closest('.message-in')) return '对方';
-        }
+    function senderBySite(el) {
+        const sender = messageRules.sender?.(el);
+        if (sender) return sender;
         const box = el.closest('[class~="outgoing"],[class~="message-out"],[class~="mine"],[class~="incoming"],[class~="message-in"],[class~="received"],[data-direction],[data-outgoing]');
         if (box) {
             const dir = (box.getAttribute('data-direction') || '').toLowerCase(), out = box.getAttribute('data-outgoing');
             if (dir === 'outgoing' || out === 'true' || box.matches('[class~="outgoing"],[class~="message-out"],[class~="mine"]')) return '我';
             if (dir === 'incoming' || out === 'false' || box.matches('[class~="incoming"],[class~="message-in"],[class~="received"]')) return '对方';
         }
-        if (META || IG) {
+        if (messageRules.senderHint) {
             const row = el.closest('[role="row"], [role="gridcell"], [data-scope="messages_table"] > div');
             if (row) {
                 for (const h of row.querySelectorAll('h4, h5, h6, [data-scope="message_sender"], span[dir="auto"]')) {
@@ -2526,8 +1703,7 @@ function looksLikeAnswer(text, source) {
         return '';
     }
     function chatPaneRect(el) {
-        // R31：Instagram 先认消息列表本身（main 连左边的会话列表也包进去了，按它算左右会把对方的消息当成自己的）
-        const pane = (IG && el.closest(IG_LIST)) || el.closest('#main, [role="main"], main, [data-scope="messages_table"], [aria-label*="Messages" i], [aria-label*="Conversation" i], [aria-label*="消息"], [aria-label*="对话"]');
+        const pane = (messageRules.list && el.closest(messageRules.list)) || el.closest('#main, [role="main"], main, [data-scope="messages_table"], [aria-label*="Messages" i], [aria-label*="Conversation" i], [aria-label*="消息"], [aria-label*="对话"]');
         let r = pane?.getBoundingClientRect();
         if (!r || r.width < 200) {
             const ed = composerAdapter.editors?.()[0]?.getBoundingClientRect?.();
@@ -2545,14 +1721,7 @@ function looksLikeAnswer(text, source) {
         const right = gapRight < gapLeft;
         return right !== rtl ? '我' : '对方';
     }
-// #target web compat
     function getSenderLabel(el) {
-// #endtarget
-// #target desktop
-    function getSenderLabel(el) {if(el.closest('.module-message__text--outgoing,.module-message--outgoing'))return '我';if(el.closest('.module-message__text--incoming,.module-message--incoming'))return '对方';
-// #endtarget
-        if(location.hostname==='voice.google.com'&&el.closest('gv-message-item .message-row.outgoing'))return '我';
-        if(location.hostname==='voice.google.com'&&el.closest('gv-message-item .message-row.incoming'))return '对方';
         return senderBySite(el) || senderByPosition(el) || '对方';
     }
 
@@ -3286,12 +2455,8 @@ function requestLimits(){
             el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: target }));
             return verifyWritten(el, target, check);
         }
-        // Lexical/React editors on Messenger/Facebook and Snapchat intercept programmatic edits and append
-        // instead of replacing; go straight to the trusted browser-level write so the draft is replaced in
-        // one step (no brief "原文+译文" flash). Fall back to the DOM path only if that write can't run.
-        // R31：Instagram 的输入框也是 Lexical，以前没算进来：先“贴”一次，译文接在中文后面（“哈哈哈Hahaha”），过一会儿才整段换成英文
-        const APPEND_PRONE = /(?:^|\.)(?:messenger|facebook|instagram)\.com$|(?:^|\.)snapchat\.com$/.test(location.hostname);
-        if (APPEND_PRONE) {
+        // Some controlled inputs append programmatic edits instead of replacing the draft.
+        if (btSite.trustedWrite) {
             try {
                 el.focus();
                 const r = await trustedReplace(el, target, check);
@@ -3477,7 +2642,7 @@ function requestLimits(){
     }
 
     async function translateDraft(el, autoSend = false) {
-        if(WA&&stamp(el)==='wa:pending')return notify('正在确认 WhatsApp 联系人，原文保留，请稍后重试');
+        if(messageRules.pending?.(stamp(el)))return notify(messageRules.pendingNotice);
         if (outgoing || writing) return notify('正在处理输入框，请稍候');
         if (navigator.onLine === false && cfg.draft !== 'hymt') return notify('网络已断开，暂时不能翻译和发送（内容还在输入框里）。请检查网络或代理，恢复后再按 Enter。');
         if (!value(el)) return notify('请先输入要翻译的文字');
@@ -3590,7 +2755,7 @@ function requestLimits(){
     }
 
     const sendControl = target => composerAdapter.sendButton(target);
-    const buttonFor = el => composerAdapter.buttonFor(el);
+    const buttonFor = el => composerAdapter.findSendButton(el);
     function askConfirm() {
         pending = snapshot(); ensureUI();
         confirmation.textContent = '再次按 Enter 或点击发送；改字、Esc、切换聊天取消（5 秒内）';
@@ -3612,22 +2777,7 @@ function requestLimits(){
     // 断网就不发，原文 / 译文留在输入框里，等网络恢复再按发送。
     const offline = () => navigator.onLine === false;
     const OFFLINE_MSG = '网络已断开，这条没有发出（内容还在输入框里）。请检查网络或代理，恢复后再发送。';
-function manualRecipient(editor, identity=[]) {
-    const heading=editor.closest('#main,[role="main"],main')?.querySelector('header [title],header h1,header h2,[role="heading"]');
-    const name=globalThis.__sdGate?.label() || heading?.title || heading?.textContent || '';
-    const param=params=>{
-        for (const [key,value] of params)
-            if (/^(itemId|thread|threadId|conversation|conversationId|chatId)$/i.test(key) && value) return value;
-    };
-    const route=path=>/\/(?:t|thread|conversations?|inbox|messages|chat)\/([^/?#]+)\/?$/i.exec(path)?.[1];
-    const hash=location.hash.slice(1);
-    const id=(identity[1]==='thread' && identity[2]) || globalThis.__sdGate?.thread() ||
-        param(new URLSearchParams(location.search)) || param(new URLSearchParams(hash.slice(hash.indexOf('?')+1))) ||
-        route('/'+hash.split('?')[0]) || route(location.pathname);
-    const label=value=>String(value||'').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,' ').trim().slice(0,160);
-    const title=label(name), thread=label(id);
-    return title && thread ? title+' ('+thread+')' : thread || title || location.host+location.pathname;
-}
+// #include adapters/recipient.js
 function entityDifference(source,translation) {
     if(!source || source===translation)return '';
     function collect(value){
@@ -3687,23 +2837,14 @@ function installSendGate() {
         el.setAttribute('data-bt-read',tag);
         try {
             const decision = await globalThis.__btRuntime.host('verifyDraft',{tag,text,language,stage},2200);
-            if (final && (globalThis.__sdGate || snapEnter(el,composerAdapter)))
+            if (final && (btSite.recheckDraft || composerAdapter.isEnterOnly(el)))
                 final.check=()=>!el.dispatchEvent(new Event('bt-recheck-'+tag,{cancelable:true}));
             return matched && (decision==='ok'||decision==='review') && el.dataset.btRead===tag && exact(el,text);
         } finally {
             if (el.dataset.btRead===tag) el.removeAttribute('data-bt-read');
         }
     }
-    // A null adapter result can also mean disabled or ambiguous controls.
-    function enterOnly(el) {
-        if (!globalThis.__sdGate) return snapEnter(el,composerAdapter);
-        if (!el.matches(globalThis.__sdGate.field) ||
-            el.closest('[role=dialog],dialog,.module-Modal') || document.activeElement!==el || buttonFor(el)) return false;
-        const area=el.closest('.CompositionArea') || el.closest('[data-testid="CompositionInput"]');
-        return !area.querySelector('.CompositionArea__button-edit,.CompositionArea__button-send') &&
-            ![...area.querySelectorAll('button,[role=button],input[type=submit]')].some(b=>
-                composerAdapter.sendButton(b) || /send|发送|傳送|送信|enviar/i.test([b.ariaLabel,b.title,b.className,b.dataset.testid,b.textContent].join(' ')));
-    }
+    const enterOnly = composerAdapter.isEnterOnly;
     function ticketMatches(button) {
         const t = approved;
         return !!t && t.button === button && t.until >= performance.now() && t.seq === sequence &&
@@ -3717,7 +2858,7 @@ function installSendGate() {
         const event=approved?.captured;
         if (!event || event.eventPhase!==Event.CAPTURING_PHASE || event.currentTarget!==window ||
             event.target!==e.target || !accepted.has(event) || !ticketMatches(null) ||
-            !snapEnter(e.target,composerAdapter)) return;
+            !enterOnly(e.target)) return;
         approved.captured=null;
         e.preventDefault();
     },true);
@@ -3739,8 +2880,8 @@ function installSendGate() {
         verifying=true;
         try {
             if (manual) {
-                if (globalThis.__sdGate) {
-                    if (!el.matches(globalThis.__sdGate.field) || el.closest('.CompositionArea')?.querySelector('.module-quote,[class*="Attachment"]'))
+                if (btSite.manualText) {
+                    if (!btSite.manualText(el))
                         return notify('手动确认仅支持无附件和引用的纯文字消息');
                 } else {
                     manualDraft={button,snapshot:state};
@@ -3768,11 +2909,11 @@ function installSendGate() {
                 const hit=right>left && bottom>top && document.elementFromPoint((left+right)/2,(top+bottom)/2);
                 if (!hit || !button.contains(hit))return notify('发送按钮被遮挡，请先关闭浮层或滚动到按钮后再发送');
             }
-            const options={bubbles:true,cancelable:true,composed:true};
-            const event=button ? new MouseEvent('click',options) :
-                new KeyboardEvent('keydown',{...options,key:'Enter',code:'Enter',keyCode:13,which:13});
-            approved={state,button,manual,seq,[button?'click':'enter']:event,until:performance.now()+300};
-            try { (button || el).dispatchEvent(event); }
+            try {
+                composerAdapter.triggerSend(el,button,event=>{
+                    approved={state,button,manual,seq,[button?'click':'enter']:event,until:performance.now()+300};
+                });
+            }
             finally {
                 approved=null; translated=null; cancelConfirm();
                 clearPreview();
@@ -3807,7 +2948,7 @@ function installSendGate() {
     }
     function capture(e) {
         const target=e.composedPath?.()[0]||e.target;
-        if (own(target) || waContactControl(target) || !composerAdapter.active()) return false;
+        if (own(target) || contactControl(target) || !composerAdapter.active()) return false;
         const key=e.type.startsWith('key'), paragraph=e.type==='beforeinput';
         if (paragraph && !/^insert(Paragraph|LineBreak)$/.test(e.inputType)) return false;
         const enter=e.key==='Enter'||e.code==='Enter'||e.code==='NumpadEnter';
@@ -3822,7 +2963,7 @@ function installSendGate() {
         if (approved?.enter===e && target===approved.state.el && field===target &&
             ticketMatches(null) && enterOnly(field)) {
             approved.enter=null;
-            if (!globalThis.__sdGate) { approved.captured=e; accepted.add(e); }
+            if (!btSite.desktop) { approved.captured=e; accepted.add(e); }
             return 'approved-enter';
         }
         if (approved && button && ticketMatches(button)) {
@@ -3953,13 +3094,13 @@ function installSendGate() {
 }
     const gate=installSendGate(), act=gate.act;
     // ===== UI 5.12：网站改版保护（拦截由页面守卫完成，这里负责醒目提示和记日志） =====
-    const SITE_NAMES = { 'web.whatsapp.com': 'WhatsApp', 'www.messenger.com': 'Messenger', 'www.facebook.com': 'Messenger', 'www.instagram.com': 'Instagram', 'instagram.com': 'Instagram', 'voice.google.com': 'Google Voice', 'www.textnow.com': 'TextNow', 'web.snapchat.com': 'Snapchat', 'www.snapchat.com': 'Snapchat' };
+
     const siteLogged = new Set();
     function siteChanged(info) {
         const why = info?.why || 'unknown';
         if (!siteLogged.has(why)) { siteLogged.add(why); btLog('网站结构异常', JSON.stringify(info).slice(0, 500)); }
         healthEvent('site');   // R59
-        const name = SITE_NAMES[location.hostname] || location.hostname;
+        const name = btSite.label || location.hostname;
         const reason = why === 'button' ? '翻译找不到这个聊天的发送按钮' : '翻译没有识别到这个聊天输入框';
         let n = document.getElementById('bt-site-changed');
         if (!n) {
@@ -4013,63 +3154,13 @@ function installSendGate() {
         setTimeout(tick, 150);
     }
 
-// #target web compat
-function waContactControl(target) {
-// #endtarget
-// #target desktop
-function waContactControl(target) { if(globalThis.__sdGate.approved({target}))return true;
-// #endtarget
-    if (location.hostname !== 'web.whatsapp.com' || !target?.closest) return false;
-    const input = 'input:not([type]),input[type=text],input[type=tel],[role=textbox],[contenteditable=true]';
-    const control = target.closest(input + ',button,[role=button],input[type=submit],form');
-    if (!control || control.closest('footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"],[data-message-id],.message-in,.message-out,[data-tr-owned]')) return false;
-    const title = /^(new contact|add (?:a )?contact|edit contact|新联系人|新聯絡人|添加联系人|新增聯絡人|编辑联系人|編輯聯絡人)$/i;
-    const identity = /^(first name|last name|given name|family name|username|phone(?: number)?|mobile number|名字|姓名|姓氏|用户名|用戶名稱|使用者名稱|电话号码|電話號碼|手机号码|手機號碼)$/i;
-    function named(field, pattern) {
-        const labels = [field.getAttribute('aria-label'), field.getAttribute('placeholder'), field.getAttribute('data-placeholder')];
-        for (const id of (field.getAttribute('aria-labelledby') || '').split(/\s+/)) {
-            if (id) labels.push(document.getElementById(id)?.textContent);
-        }
-        for (const label of field.labels || []) labels.push(label.textContent);
-        for (let node = field, depth = 0; node?.parentElement && depth < 9; node = node.parentElement, depth++) {
-            if (node.parentElement.querySelectorAll(input).length !== 1) break;
-            for (const sibling of node.parentElement.children) {
-                if (sibling !== node && !sibling.matches(input) && !sibling.querySelector(input)) labels.push(sibling.textContent);
-            }
-        }
-        return labels.some(label => pattern.test((label || '').trim()));
-    }
-    const field = control.matches(input);
-    if (field && !named(control, identity)) return false;
-    if (!field && !control.matches('form') && !/^(save(?: contact)?|保存(?:联系人)?|儲存(?:聯絡人)?)$/i.test((control.getAttribute('aria-label') || control.textContent || control.value || '').trim())) return false;
-    for (let panel = control, depth = 0; panel && depth < 16; panel = panel.parentElement, depth++) {
-        if (panel.matches('#app,#side,#pane-side,body,html')) break;
-        const heading = panel.querySelector('header,[role=heading],h1,h2,h3,[data-testid="drawer-title"]');
-        const knownTitle = title.test((panel.getAttribute('aria-label') || '').trim()) ||
-            heading && title.test(heading.textContent.trim());
-        const plainHeading = !knownTitle && panel.querySelectorAll(input).length >= 2 && [...panel.querySelectorAll('span,div,label')].some(node =>
-            node.childElementCount === 0 && !node.closest('[contenteditable],[role=textbox],.message-in,.message-out,[data-message-id]') &&
-            title.test(node.textContent.trim()));
-        if (!(knownTitle || plainHeading) || panel.querySelector('#main,#pane-side,footer:not(form footer),[data-testid*="compose"]')) continue;
-        const fields = [...panel.querySelectorAll(input)].filter(el => !el.parentElement.closest(input));
-        if (fields.length >= 2 && fields.some(el => el.type === 'tel' || named(el, /^(?:phone(?: number)?|mobile number|电话号码|電話號碼|手机号码|手機號碼)$/i))) {
-            return field || fields.every(el => el.type === 'tel' || named(el, identity));
-        }
-    }
-    return false;
-}
+
     function protectWithoutMain(e) {
-        if (waContactControl(e.target) || nonChat(e.target) || editingField(e)) return;
+        if (contactControl(e.target) || nonChat(e.target) || editingField(e)) return;
         if (own(e.target)) return;
         if (e.type.startsWith('key') && e.key !== 'Enter') return;
-// #target web compat
-        if (strictGuardReady() || !composerAdapter.active()) return;
-// #endtarget
-// #target desktop
-        if (globalThis.__sdGate.approved(e) || strictGuardReady() || !composerAdapter.active()) return;
-        if(e.isTrusted&&e.target.closest?.(globalThis.__sdGate.field)&&
-           ((e.type==='beforeinput'&&/^(insertText|insertCompositionText|insertFromPaste|delete)/.test(e.inputType))||e.type==='paste'))return;
-// #endtarget
+        if (btSite.approved?.(e) || strictGuardReady() || !composerAdapter.active()) return;
+        if (btSite.nativeInput?.(e)) return;
         const selector = 'textarea,input:not([type]),input[type="text"],[contenteditable]:not([contenteditable="false"]),[role="textbox"]';
         const el = asElement(e.composedPath?.()[0] || e.target)?.closest(selector);
         if (el && (isSearch(el) || el.closest('nav') || /recipient|收件人/i.test(el.getAttribute('placeholder') || ''))) return;
@@ -4084,7 +3175,7 @@ function waContactControl(target) { if(globalThis.__sdGate.approved({target}))re
     function possibleComposer(target) { return !!composerAdapter.editorAt(target); }
 
     window.addEventListener('keydown', e => {
-        if(cfg.sendMode==='shortcut'&&!own(e.target)&&!waContactControl(e.target)){
+        if(cfg.sendMode==='shortcut'&&!own(e.target)&&!contactControl(e.target)){
             const matched=draftChord(e)===(cfg.translateShortcut||'F8');
             if((matched||e.key==='Enter')&&composerAdapter.editorAt(e.target)){
                 if(editingGesture(e)||composing)return;
@@ -4114,12 +3205,7 @@ function waContactControl(target) { if(globalThis.__sdGate.approved({target}))re
             if (dock && !dock.hidden && dock.contains(asElement(e.target))) { closeDock(); sync()?.focus(); }
             return;
         }
-// #target web compat
-        if (e.key !== 'Enter' || own(e.target) || waContactControl(e.target)) return;
-// #endtarget
-// #target desktop
-        if(globalThis.__sdGate.approved(e))return; if (e.key !== 'Enter' || own(e.target) || waContactControl(e.target)) return;
-// #endtarget
+        if (btSite.approved?.(e) || e.key !== 'Enter' || own(e.target) || contactControl(e.target)) return;
 
         if (gate.accepted.delete(e)) return;
         if (composerAdapter.editorAt(e.target) && !editingGesture(e)) stop(e);
@@ -4127,12 +3213,8 @@ function waContactControl(target) { if(globalThis.__sdGate.approved({target}))re
     window.addEventListener('click',e=>{
         if (own(e.target) || gate.accepted.has(e)) return;
         const node=asElement(e.target);
-// #target web compat
+        if (btSite.approved?.(e)) return;
         const route = composerAdapter.route(node);
-// #endtarget
-// #target desktop
-        if(globalThis.__sdGate.approved(e))return; const route = composerAdapter.route(node);
-// #endtarget
         if (route?.editors.some(el=>value(el))) return stop(e);
         // Unknown buttons and non-text media sends are not text-send intents.
         if (node?.closest('#conversationList,#pane-side,[data-testid="chat-list"]')) invalidate();
@@ -4236,104 +3318,7 @@ function waContactControl(target) { if(globalThis.__sdGate.approved({target}))re
         handle.addEventListener('click', e => { if (suppress) { stop(e); suppress = false; } }, true);
     }
 
-    // WhatsApp 侧边栏拖动
-    let resizeHandle = null;
-    let sidebarContainer = null;
 
-    function findSidebarContainer() {
-        const side = document.querySelector('#side');
-        if (!side) return null;
-        const two = document.querySelector('.two');
-        if (two) {
-            for (const child of two.children) {
-                if (child.contains(side) && child !== side) return child;
-            }
-        }
-        return side.parentElement;
-    }
-
-    function applyWidth(w) {
-        if (!sidebarContainer) return;
-        sidebarContainer.style.setProperty('width', w + 'px', 'important');
-        sidebarContainer.style.setProperty('min-width', w + 'px', 'important');
-        sidebarContainer.style.setProperty('max-width', w + 'px', 'important');
-        sidebarContainer.style.setProperty('flex', '0 0 ' + w + 'px', 'important');
-        if (resizeHandle) {
-            const r = sidebarContainer.getBoundingClientRect();
-            resizeHandle.style.left = (r.right - 4) + 'px';
-        }
-    }
-
-    function setupSidebarResize() {
-        if (!WA) return;
-        if (document.getElementById('ct-resize-handle')) return;
-
-        sidebarContainer = findSidebarContainer();
-        if (!sidebarContainer) return;
-
-        const borderStyle = document.createElement('style');
-        borderStyle.id = 'ct-border-style';
-        borderStyle.textContent = `
-            [data-testid="drawer-left"],
-            [data-testid="drawer-middle"] {
-                border: none !important;
-                border-inline-start: none !important;
-                border-left: none !important;
-                width: 0 !important;
-                min-width: 0 !important;
-                padding: 0 !important;
-                margin: 0 !important;
-            }
-        `;
-        document.head.append(borderStyle);
-
-        resizeHandle = make('div');
-        resizeHandle.id = 'ct-resize-handle';
-        resizeHandle.dataset.trOwned = '1';
-        resizeHandle.style.cssText = 'position:fixed;top:0;width:10px;height:100vh;cursor:col-resize;z-index:99999;background:transparent;';
-        document.body.append(resizeHandle);
-
-        if (cfg.sidebarWidth > 180) applyWidth(cfg.sidebarWidth);
-        else setTimeout(() => {
-            const r = sidebarContainer.getBoundingClientRect();
-            resizeHandle.style.left = (r.right - 4) + 'px';
-        }, 200);
-
-        let sx, sw;
-        resizeHandle.addEventListener('pointerdown', e => {
-            if (e.button !== 0) return;
-            sx = e.clientX;
-            sw = sidebarContainer.getBoundingClientRect().width;
-            resizeHandle.setPointerCapture(e.pointerId);
-            e.preventDefault();
-            e.stopPropagation();
-            document.body.style.cursor = 'col-resize';
-            document.body.style.userSelect = 'none';
-        });
-
-        document.addEventListener('pointermove', e => {
-            if (!resizeHandle.hasPointerCapture(e.pointerId)) return;
-            let nw = Math.max(180, Math.min(sw + e.clientX - sx, innerWidth * 0.55));
-            applyWidth(nw);
-            cfg.sidebarWidth = Math.round(nw);
-        });
-
-        const end = e => {
-            if (!resizeHandle.hasPointerCapture(e.pointerId)) return;
-            resizeHandle.releasePointerCapture(e.pointerId);
-            document.body.style.cursor = '';
-            document.body.style.userSelect = '';
-            save();
-        };
-        document.addEventListener('pointerup', end);
-        document.addEventListener('pointercancel', end);
-        window.addEventListener('resize', () => {
-            if (sidebarContainer && resizeHandle) {
-                const r = sidebarContainer.getBoundingClientRect();
-                resizeHandle.style.left = (r.right - 4) + 'px';
-            }
-        });
-    }
 
     function ensureUI() {
         if (ui?.isConnected || !document.body) return;
@@ -4949,19 +3934,9 @@ insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==co
     }
 
 
-// #target web compat
+    function conversationVisible() { return messageRules.conversationVisible?.() ?? true; }
     function applyBar() {
-        const active = composerAdapter.active();
-// #endtarget
-// #target desktop
-    function signalConversationVisible(){
-   const visibleNode=n=>!!n.getClientRects().length&&getComputedStyle(n).visibility==='visible'&&!n.closest('[aria-hidden="true"],[hidden]');
-   if([...document.querySelectorAll(globalThis.__sdGate.field+',.module-ConversationHeader__header__info__title')].some(visibleNode))return true;
-   return !!globalThis.__sdGate.thread()&&[...document.querySelectorAll('.module-message__text')].some(visibleNode);
- }
- function applyBar() {
-        const active = composerAdapter.active() && signalConversationVisible();
-// #endtarget
+        const active = composerAdapter.active() && conversationVisible();
         if (ui) ui.hidden = !active;
         const on = active && !cfg.barCollapsed;
         const root = document.documentElement;
@@ -5189,12 +4164,7 @@ function setupShortcut(parent,current,update){
     }
     function paintDock() {
         if (!dock) return;
-// #target web compat
-        const on = !!cfg.dockOpen && !cfg.barCollapsed && composerAdapter.active();
-// #endtarget
-// #target desktop
-        const on = !!cfg.dockOpen && !cfg.barCollapsed && composerAdapter.active() && signalConversationVisible();
-// #endtarget
+        const on = !!cfg.dockOpen && !cfg.barCollapsed && composerAdapter.active() && conversationVisible();
         if (dock.hidden === on) dock.hidden = !on;
         const root = document.documentElement;
         if (root.classList.contains('bt-dock-open') !== on) root.classList.toggle('bt-dock-open', on);
@@ -5488,9 +4458,9 @@ function smallRail(){
         const brand = make('div', null, rail); brand.className = 'bt-rail-brand'; createToolbarMark(brand); brand.dataset.version = BT_UI_VERSION;
         railButton('translate', '翻译', 'globe', () => openDock('translate'), '翻译设置：通道、发送语言、语气、回车发送方式');
         railButton('replies', '回复', 'toolbox', () => openDock('replies', { focus: true }), '快捷回复：点一下填入输入框');
-        if (!POF&&!BADOO) railButton('crm', '客户', 'user', () => { const open = crmOpen(); if (!open && cfg.dockOpen) { cfg.dockOpen = false; save(); } crmCommand(open ? 'close' : 'open'); setTimeout(() => { paintDock(); anchorStrip(); }, 0); }, '客户资料与跟进记录');
-        // R81：POF 不提供 18禁媒体栏
-        if (!POF&&!BADOO) railButton('media', '18禁', 'toolbox', () => {
+        if (btSite.crm || btSite.desktop) railButton('crm', '客户', 'user', () => { const open = crmOpen(); if (!open && cfg.dockOpen) { cfg.dockOpen = false; save(); } crmCommand(open ? 'close' : 'open'); setTimeout(() => { paintDock(); anchorStrip(); }, 0); }, '客户资料与跟进记录');
+        // 媒体和客户面板只在已接入对应功能的页面显示。
+        if (btSite.crm || btSite.desktop) railButton('media', '18禁', 'toolbox', () => {
             const html=document.documentElement;
             if(html.classList.contains('bt-media-open')){globalThis.closeBeyondMediaDraft?.();return;}
             if(!globalThis.openBeyondMediaDraft)return notify('媒体功能还没加载好，请刷新网页后再试');
@@ -5666,16 +4636,9 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
 
         const nativeSignal=globalThis.__sdGate;
 function webThread(node){
-  if(WA){
-    let id='';
-    const receive=e=>{if(typeof e.detail==='string')id=e.detail;};
-    document.addEventListener('bt-wa-typing-id',receive);
-    try{document.dispatchEvent(new CustomEvent('bt-wa-typing-query'));}
-    finally{document.removeEventListener('bt-wa-typing-id',receive);}
-    if(id)return 'wa:'+id;
-  }
+  if(messageRules.threadKey)return messageRules.threadKey(node);
   const mark=stamp(node);
-  return !WA&&clockContact()!=='当前会话'&&mark===JSON.stringify([location.href,''])?
+  return clockContact()!=='当前会话'&&mark===JSON.stringify([location.href,''])?
     JSON.stringify([location.href,clockContact()]):mark;
 }
 // Match the same two key formats produced by stamp() and webThread().
@@ -5703,23 +4666,7 @@ function webReminderRows(key){
   });
 }
 function webPulse(key,on){
-  if(WA){
-    if(!key.startsWith('wa:'))return {ok:false};
-    return new Promise(resolve=>{
-      const token=crypto.randomUUID();
-      function done(ok){
-        clearTimeout(timer);
-        document.removeEventListener('bt-wa-typing-result',receive);
-        resolve({ok});
-      }
-      function receive(e){
-        try{const data=JSON.parse(e.detail);if(data.token===token)done(data.ok===true);}catch{}
-      }
-      const timer=setTimeout(()=>done(false),3000);
-      document.addEventListener('bt-wa-typing-result',receive);
-      document.dispatchEvent(new CustomEvent('bt-wa-typing-set',{detail:JSON.stringify({id:key.slice(3),token,on})}));
-    });
-  }
+  if(messageRules.pulse)return messageRules.pulse(key,on);
   // No conversation-addressed API here. Never edit, focus or send a draft.
   // An input event can be ignored by the site, so never report delivery.
   if(!on)return;
@@ -5733,30 +4680,17 @@ function webPulse(key,on){
 }
 
         const clockButton=railButton('replyClock','输入','replyClock',()=>{},'模拟正在输入（对方能否看到取决于平台和设置）');
-        const clockContact=()=>nativeSignal?.label()||waHeaderLabel()||
+        const clockContact=()=>nativeSignal?.label()||messageRules.headerLabel?.()||
           document.querySelector('[role="main"] header h2,gv-message-list-header [title],header [role="heading"]')?.textContent?.trim()||'当前会话';
         const clock=installReplyClock({
           root:ui,trigger:clockButton,notify,
           contact:clockContact,
           pulse:nativeSignal?(key,on)=>globalThis.__btRuntime.host('sdTyping',{thread:key,on},2500):webPulse,
           returnTo:(key,name)=>{
-            if(WA&&key.startsWith('wa:')){
-              const id=key.slice(3);
-              if(!document.dispatchEvent(new CustomEvent('bt-wa-reminder-open',{detail:id,cancelable:true}))){
-                setTimeout(()=>{if(webThread(choose())!==key)notify('未切换到目标会话，请手动选择 '+name);},2000);
-                return true;
-              }
-            }
-            const nodes=nativeSignal?[...document.querySelectorAll('.module-conversation-list__item--contact-or-conversation[data-id]')].filter(n=>'signal:'+n.dataset.id===key):
-              WA?waReminderRows(key,name):
-              webReminderRows(key);
+            if(messageRules.openReminder?.(key,name,()=>webThread(choose())))return true;
+            const nodes=messageRules.reminderRows?.(key,name) ?? webReminderRows(key);
             if(nodes.length!==1){if(!nativeSignal)notify('请在会话列表选择 '+name);return false;}
-            if(nativeSignal){nodes[0].click();return true;}
-            if(WA){
-              const row=nodes[0].closest('[role="row"],[role="listitem"]')||nodes[0];
-              row.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,button:0}));
-              row.click();return true;
-            }
+            if(messageRules.clickReminder)return messageRules.clickReminder(nodes);
             (nodes[0].closest('[role="row"]')||nodes[0]).click();return true;
           },
           current:()=>{const n=choose();return n?(nativeSignal?nativeSignal.thread():webThread(n)):'';},
@@ -5787,13 +4721,7 @@ function webPulse(key,on){
         };
         chip.addEventListener('click', toggleHan);
         syncChinesePolicy();
-        if (TEXTNOW) {
-            const ad = make('button', null, rail); ad.type = 'button'; ad.className = 'bt-rail-btn bt-rail-state bt-ad-chip'; ad.dataset.btAction = 'adblock';
-            btIcon('noads', ad); const adName = make('span', '', ad); adName.className = 'bt-rail-label';
-            paintAdChip = () => { ad.dataset.state = adblockOn ? 'on' : 'off'; ad.setAttribute('aria-pressed', String(adblockOn)); adName.textContent = adblockOn ? '去广告' : '有广告'; ad.title = adblockOn ? '已拦截 TextNow 的广告。如果页面功能异常，点这里关闭拦截后刷新。' : '点击开启广告拦截（刷新页面后完全生效）'; };
-            ad.addEventListener('click', () => { const next = !adblockOn; try { chrome.storage.local.set({ [AD_KEY]: { textnow: next } }); } catch {} adblockOn = next; applyAdblock(); notify(next ? '已开启广告拦截，刷新页面后完全生效' : '已关闭广告拦截，刷新页面后广告会恢复显示'); });
-            paintAdChip();
-        }
+        messageRules.mountRail?.(rail);
         railButton('settings', '偏好', 'adjust', () => openSettings(), '翻译偏好、提示词与缓存');
         railButton('appearance', '外观', 'type', () => openAppearance(), '译文字体、字号与颜色');
         railButton('collapse', '收起', 'chevRight', () => setBarCollapsed(true), '收起侧边栏（中文拦截仍然有效）');
@@ -5881,7 +4809,7 @@ function webPulse(key,on){
         };
 
         check('livePreview', '边打边翻译', '停止输入约半秒后预览译文，按当前设置的翻译键使用。', true, () => { clearPreview(); schedulePreview(); });
-        check('groupTranslate', '群聊消息翻译', '关掉后，WhatsApp 群聊里的消息不自动翻译（私聊照常），省翻译额度。', true, () => { groupSeen.at = 0; scan(); });
+        check('groupTranslate', '群聊消息翻译', '关掉后，WhatsApp 群聊里的消息不自动翻译（私聊照常），省翻译额度。', true, () => { messageRules.invalidateGroup?.(); scan(); });
         make('h4', '版本与问题反馈', bar);
         const about = make('div', null, bar); about.className = 'bt-about';
         make('b', '出海指挥舱 翻译补丁 ' + BT_UI_VERSION, about);
@@ -5941,7 +4869,7 @@ function webPulse(key,on){
     function anchorStrip() {
         if (!strip) return;
         const el = editor && visible(editor) ? editor : null;
-        const picking=WA && !!el && [ ...document.querySelectorAll('[data-testid="emoji-picker"],[data-testid="emoji-panel"],[data-testid="emoji-picker-panel"],[data-testid="expression-picker"],[data-testid="emoji-picker-container"],[role="dialog"] [data-emoji],footer [aria-expanded="true"],[data-emoji-index="0"],footer [data-icon="keyboard"]') ].some(n=>visible(n));
+        const picking=messageRules.picking?.(el);
         const show = !picking && !!el && !document.hidden && composerAdapter.active() && ((previewLine && !previewLine.hidden) || (reverseBox && !reverseBox.hidden));
         if (strip.hidden === show) strip.hidden = !show;
         if (!show) { placeToast(); return; }
@@ -6100,42 +5028,11 @@ function webPulse(key,on){
 // #endtarget
     }
 // #target web desktop
-    function waPaintHost(el,row){
-      // A WhatsApp message may have many transparent wrappers and a square tail corner.
-      const message=el.closest('.message-in,.message-out')||el.closest('[data-testid="msg-container"]');
-      if(!message||!message.contains(row))return null;
-      const bounds=message.getBoundingClientRect();
-      let fallback=null;
-      for(let n=el.parentElement;n&&message.contains(n);n=n.parentElement){
-        if(!n.contains(row))continue;
-        if(n.matches('[role=log],main,#main,[role=main]')||n.querySelectorAll('.ct-row').length>1)break;
-        const r=n.getBoundingClientRect();
-        const cs=getComputedStyle(n);
-        if(!r.width||!r.height||cs.display==='contents')continue;
-        const marked=n.matches('[data-testid="msg-container"],._amk4,._amk6,[data-bt-paint]');
-        const filled=s=>s.backgroundImage!=='none'||(s.backgroundColor!=='transparent'&&!/,[ ]*0[ ]*\)$/.test(s.backgroundColor));
-        const painted=filled(cs)||filled(getComputedStyle(n,'::before'));
-        if(painted&&(marked||n!==message||paintedBubble(n)))return n;
-        if(marked&&!fallback)fallback=n;
-        if(!fallback&&n!==message&&r.width<bounds.width*.97&&n.querySelector('[data-pre-plain-text]'))fallback=n;
-        if(n===message)break;
-      }
-      return fallback;
-    }
+
     function decorateBubble(el,row,actions,incoming){
       let bubble=el.closest('.module-message__container,gv-message-item .subject-content-container.bubble');
-      if(WA){
-        bubble=waPaintHost(el,row);
-        if(bubble){
-          const msg=el.closest('.message-in,.message-out');
-          if(msg)incoming=msg.classList.contains('message-in');
-          bubble.dataset.btWa='1';
-          el.dataset.btOriginal='1';
-          const meta=bubble.querySelector('[data-testid="msg-meta"],[data-testid="message-time"]');
-          if(meta&&!meta.contains(row)&&!row.contains(meta))meta.dataset.btClock='1';
-        }
-      }
-      if(!bubble&&!WA){
+      if (messageRules.paint) ({bubble,incoming}=messageRules.paint(el,row,incoming));
+      if (!bubble && !messageRules.paint) {
         for(let n=el,level=0;n&&level<6&&n!==document.body;n=n.parentElement,level++){
           if(n.matches('[role=main],[role=log],main,section')||n.querySelectorAll('.ct-row').length>1)break;
           if(paintedBubble(n)&&n.contains(row)){bubble=n;break}
@@ -6264,76 +5161,9 @@ function webPulse(key,on){
         settings.append(footer);
     }
 
-    const gvBubbleSelector='gv-message-list :is(gv-message-item,gv-text-message-item) .message-row :is(.subject-content-container.bubble,.bubble-container > .bubble)';
-    function gvRendered(el){
-        if(!el?.isConnected||el.closest('[hidden],.cdk-visually-hidden,.visually-hidden,.sr-only,gv-thread-list,[data-tr-owned]'))return false;
-        const rect=el.getBoundingClientRect();
-        return rect.width>2&&rect.height>2&&getComputedStyle(el).visibility==='visible'&&(!el.checkVisibility||el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
-    }
-    function gvText(bubble){
-        if(!gvRendered(bubble))return '';
-        const skip='[hidden],.cdk-visually-hidden,.visually-hidden,.sr-only,[data-tr-owned],.ct-row,button,textarea,input,time,svg,mat-icon,[class*="timestamp" i],[class*="attachment" i],video,audio,gv-avatar';
-        const body=bubble.querySelector('gv-annotation.content,gv-annotation.message-content,.message-text')||bubble;
-        if(body.closest(skip))return '';
-        const out=[];
-        function visit(node){
-            if(node.nodeType===3){out.push(node.nodeValue);return;}
-            if(node.nodeType!==1||node.matches(skip))return;
-            const css=getComputedStyle(node);
-            if(css.display==='none'||css.visibility!=='visible'||css.contentVisibility==='hidden'||css.opacity==='0')return;
-            if(node.localName==='br'){out.push('\n');return;}
-            if(node.localName==='img'&&node.classList.contains('emoji'))out.push(node.alt||'');
-            for(const child of node.childNodes)visit(child);
-            if(node!==body&&css.display==='block')out.push('\n');
-        }
-        for(let n=body;n&&n!==bubble;n=n.parentElement){
-            const css=getComputedStyle(n);
-            if(css.display==='none'||css.visibility!=='visible'||css.opacity==='0')return '';
-        }
-        visit(body);
-        return out.join('').trim();
-    }
-    function voiceBody(el){
-  if(el.matches(gvBubbleSelector))return gvText(el);
-  const skip='img,video,audio,time,button,[role="button"],[hidden],[aria-hidden="true"],.cdk-visually-hidden,.visually-hidden,.sr-only,[class*="timestamp" i],[data-tr-owned]';
-  const attachment='[class*="attachment" i]';
-  const caption='[class*="caption" i],figcaption';
-  const lines=[];
-  let current='';
-  function flush(force=false){
-    if(force||current.trim())lines.push(current.trim());
-    current='';
-  }
-  function walk(node,inAttachment){
-    if(node.nodeType===3){
-      if(!inAttachment)current+=node.nodeValue;
-      return;
-    }
-    if(node.nodeType!==1 || node.matches(skip))return;
-    const css=getComputedStyle(node);
-    if(css.display==='none'||css.visibility==='hidden'||css.visibility==='collapse'||css.contentVisibility==='hidden')return;
-    const isCaption=node.matches(caption);
-    const suppress=!isCaption && (inAttachment||node.matches(attachment));
-    if(node.localName==='br'){if(!suppress)flush(true);return;}
-    const block=isCaption||['block','flex','grid','list-item','table-row','flow-root'].includes(css.display);
-    if(block)flush();
-    for(const child of node.childNodes)walk(child,suppress);
-    if(block)flush();
-  }
-  if(el.closest(skip))return '';
-  walk(el,false);flush();
-  return lines.join(String.fromCharCode(10)).trim();
-}
     const original = el => {
-// #target desktop
-   if(el.matches('.module-message__text')){
-     if(el.closest('.module-message__alt-accessibility-tree'))return '';
-     const clone=el.cloneNode(true);clone.querySelectorAll('[data-tr-owned],button,time,[class*="metadata"],[class*="timestamp"]').forEach(n=>n.remove());
-     return clean(clone.textContent);
-   }
-// #endtarget
-        if(location.hostname==='voice.google.com' && el?.closest?.('gv-text-message-item,gv-message-item'))return clean(voiceBody(el));
-        if (pofWhole.has(el)) return pofText(el);
+        const body = messageRules.readText?.(el);
+        if (body !== undefined) return body;
         if (!el.querySelector('[data-tr-owned]')) return clean(el.innerText || el.textContent);
         const copy = el.cloneNode(true);
         copy.querySelectorAll('[data-tr-owned]').forEach(n => n.remove());
@@ -6341,17 +5171,7 @@ function webPulse(key,on){
         return clean(copy.textContent);
     };
 
-    // ===== 按真实页面结构识别消息 =====
-    // Instagram（2026）：去掉了 role="grid" / role="row"；消息列表在 [data-pagelet="IGDMessagesList"] 里，
-    // 每条消息是列表里的普通 div，内容在 role="none" / role="presentation" 里（参考仍在维护的 instagram-dm-unsender，2026-05）。
-    const IG_LIST = '[data-pagelet="IGDMessagesList"]';
-    // POF（2026-11 用户导出的真实页面结构）：整页滚动；消息列表 ul#conversation-message-list（title="message list"），
-    // 每条 li[data-testid="conversation-message-list-item"]：头像链接、带图标的“first contact”提示（#sent-a-first-contact）、
-    // 正文（只有随机类名的 div）、时间。正文没有任何可认的类名 / 属性，只能在条目里按“带文字的元素”取，并排除提示和时间。
-    const POF_LIST = '#conversation-message-list, ul[title="message list"]';
-    // R29：POF 的气泡（发出的粉色底、收到的白底描边，带圆角）就是一条消息。
-    // 气泡里分了几段（<p>）、夹着表情 / 链接时，以前每段各算一条、一个气泡出两三份译文；现在整个气泡算一条。
-    const pofWhole = new WeakSet();
+
     function paintedBubble(el) {
         try {
             const cs = getComputedStyle(el);
@@ -6361,96 +5181,7 @@ function webPulse(key,on){
             return radius >= 6 && (fill || line);
         } catch { return false; }
     }
-    function pofBubble(el, li) {
-        for (let n = el, depth = 0; n && n !== li && depth < 5; n = n.parentElement, depth++) {
-            if (!paintedBubble(n)) continue;
-            // 气泡里不会有头像那样的大图：带着大图的是整行，不是气泡
-            if ([...n.querySelectorAll('img')].some(i => i.getBoundingClientRect().width >= 32)) return null;
-            return n;
-        }
-        return null;
-    }
-    // 只看屏幕上（上下各多看 200 像素）的条目：POF 整页滚动，长对话的几百条消息都在页面里，每次全扫太浪费。
-    function pofTexts(list) {
-        const out = [];
-        for (const li of list.children) {
-            const r = li.getBoundingClientRect();
-            if (!r.height || r.bottom < -200 || r.top > innerHeight + 200) continue;
-            // 有的账号把自己发的整条消息包在一个按钮里（MUI Button，点开有菜单）：按钮里的文字只认气泡，别的（按钮上的字）不翻
-            for (let el of genericTexts(li, true)) {
-                const b = pofBubble(el, li);
-                if (b) { pofWhole.add(b); el = b; }
-                else if (el.closest('button,[role="button"]')) continue;
-                if (!out.includes(el)) out.push(el);
-            }
-        }
-        return out.filter(e => !out.some(o => o !== e && o.contains(e)));
-    }
-    // 整条气泡的原文：分段（<p>、<br>、换行）留成换行，跳过放进气泡里的译文。
-    // 不能用 innerText：译文放进气泡以后会把译文也算进去；克隆出来再取又丢了分段（“vulnerableHave you…”连在一起），
-    // 前后两次取到的原文不一样，每条都要白白再翻一遍。
-    function pofText(el) {
-        let s = '';
-        const walk = n => {
-            for (const c of n.childNodes) {
-                if (c.nodeType === 3) { s += c.nodeValue; continue; }
-                if (c.nodeType !== 1 || c.hasAttribute('data-tr-owned') || /^(?:script|style|svg)$/i.test(c.tagName)) continue;
-                if (c.tagName === 'BR') { s += '\n'; continue; }
-                if (c.tagName === 'IMG') { s += c.getAttribute('alt') || ''; continue; }   // 图片表情
-                const block = !getComputedStyle(c).display.startsWith('inline');
-                if (block) s += '\n';
-                walk(c);
-                if (block) s += '\n';
-            }
-        };
-        walk(el);
-        return clean(s.replace(/[ \t\f\r ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n'));
-    }
-    // 谁发的：POF 没有标记。看同一条里头像在气泡哪一边（对方的在左，自己的在右）；没有头像时看这一行是不是靠右排。
-    // 以前按气泡离两边的距离猜，长消息两边都贴边，猜不出来就当成对方的 —— 自己发的长消息下面多出“智能回复”。
-    // R31：Instagram 的气泡。认得出气泡的页面，只翻气泡里的字：顶部的头像卡片（名字、“用户名 · Instagram”、查看主页）、
-    // “You're now friends. Say hi!”这类提示、群聊里消息上方的名字都不在气泡里。一个气泡都认不出时（改版了）退回原来的认法。
-    let igBubbleSeen = false;
-    function igBubble(el) {
-        const list = el.closest(IG_LIST) || document.body;
-        for (let n = el, depth = 0; n && n !== list && depth < 6; n = n.parentElement, depth++) if (paintedBubble(n)) return n;
-        return null;
-    }
-    // 认不出气泡时的退路：消息列表正中间、不在气泡里的字（头像卡片、系统提示）不翻 —— 消息都是靠左或靠右的
-    function igCenteredNote(el) {
-        const list = el.closest(IG_LIST); if (!list) return false;
-        const r = el.getBoundingClientRect(), l = list.getBoundingClientRect();
-        if (!r.width || !l.width || r.width > l.width * 0.8) return false;
-        return Math.abs((r.left + r.right) / 2 - (l.left + l.right) / 2) < Math.max(24, l.width * 0.04);
-    }
-    // 自己发的气泡是彩色（蓝 / 紫）或渐变，对方的是灰色
-    function igSide(el) {
-        const b = igBubble(el); if (!b) return '';
-        const cs = getComputedStyle(b);
-        if (/gradient/.test(cs.backgroundImage || '')) return '我';
-        const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(cs.backgroundColor || ''); if (!m) return '';
-        const [r, g, bl] = m.slice(1, 4).map(Number), max = Math.max(r, g, bl), min = Math.min(r, g, bl), sat = max ? (max - min) / max : 0;
-        return sat > 0.35 ? '我' : sat < 0.12 ? '对方' : '';
-    }
-    function pofSide(el) {
-        const li = el.closest('li'); if (!li) return '';
-        const b = el.getBoundingClientRect(); if (!b.width) return '';
-        const mid = (b.left + b.right) / 2;
-        for (const n of li.querySelectorAll('img, a[href]')) {
-            if (el.contains(n) || n.contains(el) || own(n) || clean(n.textContent)) continue;
-            const a = n.getBoundingClientRect();
-            if (a.width < 24 || a.height < 24) continue;
-            const c = (a.left + a.right) / 2;
-            if (Math.abs(c - mid) > 12) return c > mid ? '我' : '对方';
-        }
-        for (let n = el.parentElement; n && n !== li.parentElement; n = n.parentElement) {
-            const cs = getComputedStyle(n);
-            if (!/flex/.test(cs.display)) continue;
-            const row = !/column/.test(cs.flexDirection), align = row ? cs.justifyContent : cs.alignItems;
-            if ((row && /reverse/.test(cs.flexDirection)) || align === 'flex-end' || align === 'end') return '我';
-        }
-        return '';
-    }
+
     // 通用：输入框正上方那块能滚动的区域就是消息列表（不依赖网站的类名 / 标记；网站专用规则一条都没找到时才用）。
     let genericListEl = null, genericListAt = 0;
     function scrollableAt(x, y) {
@@ -6508,81 +5239,7 @@ function webPulse(key,on){
         }
         return out.filter(e => !out.some(o => o !== e && o.contains(e)));   // 同一条消息只取最外层的文字容器
     }
-    // keep：检查已经翻好的消息还算不算数。位置不再算（滚到输入框后面、输入框一时不见了都不删译文）——
-    // 以前一删，气泡变矮、页面跳一下，最底下那条又露出来却没人再去翻它。
-// #target web compat
-    function isMessageText(el, keep = false) {if(BADOO)return el.matches('.csms-chat-messages .csms-chat-message-item .csms-chat-bubble-simple__content > .csms-chat-message-content-text > .csms-chat-message-content-text__message')&&!own(el)&&!!original(el)&&!!el.getClientRects().length;
-// #endtarget
-// #target desktop
-    function isMessageText(el, keep = false) {
-   return el.matches('.module-message__text:not(.module-message__text--error):not(.module-message__text--delete-for-everyone)')&&!el.closest('.module-message__alt-accessibility-tree')&&!!original(el)&&!!el.getClientRects().length;if(BADOO)return el.matches('.csms-chat-messages .csms-chat-message-item .csms-chat-bubble-simple__content > .csms-chat-message-content-text > .csms-chat-message-content-text__message')&&!own(el)&&!!original(el)&&!!el.getClientRects().length;
-// #endtarget
-        if (!el || own(el) || !el.isConnected) return false;
-        if (el.closest('[data-tr-owned], #ct-ui, #ct-reverse, #ct-settings')) return false;
-        // R29：POF 有的账号把自己发的消息包在按钮里（用户导出的真实结构：li > div > button.MuiButton-text > … > 气泡），
-        // 以前一律当成按钮跳过 —— 这些账号只有对方的消息有译文。消息列表里认出来的气泡，外面包着按钮也算。
-        if(location.hostname==='voice.google.com'&&el.closest(gvBubbleSelector)){
-            if(!el.matches(gvBubbleSelector))return false;
-            const txt=gvText(el);
-            return !!txt&&/[\p{L}\p{N}]/u.test(txt)&&!/^\d{1,2}:\d{2}(?:\s*[ap]m)?$/i.test(txt);
-        }
-        const pofButtonBubble = POF && pofWhole.has(el) && !!el.closest(POF_LIST);
-        const blocker = el.closest('[contenteditable]:not([contenteditable="false"]), textarea, input, header, footer, ' + (pofButtonBubble ? '' : 'button, [role="button"], ') + '#conversationList, .sidebar, [data-testid="chat-list"]');
-        // Instagram 的整条消息可能包在 role="button" 里（可点开菜单 / 双击点赞）；悬停出现的“更多”按钮带 aria-haspopup，不算消息
-        if (blocker && !(IG && blocker.matches('[role="button"]:not([aria-haspopup])') && blocker.closest(IG_LIST))) return false;
-        const inGeneric = !!genericListEl?.isConnected && genericListEl.contains(el);
-        if (POF && el.closest('[id*="first-contact" i]')) return false;   // “first contact”之类带图标的系统提示
 
-        if (WA && !el.closest('.message-in, .message-out, [data-testid="msg-container"]')) return false;
-        if (META && !el.closest('[role="row"], [data-message-id]')) return false;
-        if (IG && !el.closest('[role="row"], [data-message-id], ' + IG_LIST) && !inGeneric) return false;
-        if (IG && (igBubbleSeen ? !igBubble(el) : !keep && igCenteredNote(el))) return false;
-        if (EXTRA) {
-            // Only the message column above the open composer; never the conversation list.
-            if (!(el.closest(EXTRA_ROW) || inGeneric)) return false;
-            if(location.hostname==='voice.google.com'){
-                const row=el.closest('gv-text-message-item,gv-message-item');
-                const bubble=el.closest('gv-message-list gv-message-item .message-row .subject-content-container.bubble');
-                if(bubble && bubble.querySelector('gv-annotation.content') && bubble!==el)return false;
-                if(bubble===el && !bubble.querySelector('gv-annotation.content'))return false;
-                if(!row || el===row || (el.closest('[class*="attachment" i]')&&!el.closest('[class*="caption" i],figcaption')) || el.closest('time,button,[role="button"],[hidden],.cdk-visually-hidden,.visually-hidden,.sr-only,[class*="timestamp" i]'))return false;
-                const box=el.getBoundingClientRect();
-                if(box.width<=2 || box.height<=2 || getComputedStyle(el).visibility==='hidden')return false;
-                // 一个消息正文仅插入一份译文，图注已由外层正文合并。
-                const parentBody=el.parentElement?.closest('.content,.message-text,.text');
-                if(parentBody && row.contains(parentBody) && parentBody.matches(EXTRA_TEXT) && !parentBody.closest('[class*="attachment" i]'))return false;
-                if(!voiceBody(el))return false;
-                if(!el.innerText?.trim())return false;
-            }
-            // POF：消息列表里的条目本身就是消息，不再按输入框的位置筛。自己发的消息靠右，短的（“Ok”“Sounds good!”）
-            // 整个落在输入框右边很远（输入框右边还有表情、发送按钮），以前被这条位置限制筛掉 —— 只有对方的消息有译文。
-            if (!keep && !(POF && el.closest(POF_LIST)) && !(location.hostname==='voice.google.com' && el.closest('gv-message-list gv-message-item .message-row'))) {
-                const ed = extraComposerBox(), r = el.getBoundingClientRect();
-// #target web desktop
-                if (!ed || r.bottom > ed.top + 4 || r.right < ed.left - 8 || (r.left > ed.right + 80 &&
-                    !(TEXTNOW && el.closest('.outgoing,[data-direction="outgoing"]') &&
-                      el.closest('main,[role="main"]')?.querySelector('textarea,[contenteditable="true"]')))) return false;
-// #endtarget
-// #target compat
-                if (!ed || r.bottom > ed.top + 4 || r.right < ed.left - 8 || r.left > ed.right + 80) return false;
-// #endtarget
-            }
-            if (location.hostname!=='voice.google.com' && !pofWhole.has(el) && $$(EXTRA_TEXT, el).some(child => child !== el && !own(child) && original(child))) return false;
-        }
-
-        const txt = original(el);
-        if (!txt || txt.length < 2) return false;
-        if (UI_LABEL.test(txt)) return false;
-        // 时间戳：有“时:分”，去掉月份 / 星期 / today / at / AM / PM 之后没有别的单词（如 “Nov 10, 10:12 PM”“Today, 9:41”）
-        if (txt.length <= 32 && /\d{1,2}:\d{2}/.test(txt) && !/[A-Za-z\u3400-\u9fff]{4,}/.test(txt.replace(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|july|august|september|october|november|december|mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|today|yesterday|at|am|pm)\b/gi, ''))) return false;
-        if (/^(?:[A-Z][a-z]{2,8},?\s+)?(?:[A-Z][a-z]{2,8}\s+\d{1,2}(?:,\s*\d{4})?|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:,?\s*(?:at\s+)?\d{1,2}:\d{2}\s*(?:AM|PM)?)?$/i.test(txt)) return false;   // 日期分隔：Mon, Nov 9 at 3:14 PM
-        if (/^(Use WhatsApp on your phone|Messages and calls are|end-to-end encrypted|\d{1,2}:\d{2}\s*(AM|PM)?)$/i.test(txt)) return false;
-        if (/^\d{1,2}:\d{2}/.test(txt) && txt.length < 15) return false;
-
-        if (!(location.hostname==='voice.google.com' && el.matches(EXTRA_TEXT)) && !pofWhole.has(el) && $$('.msg-text, span.selectable-text, div[dir="auto"]', el).some(child => !own(child) && original(child))) return false;
-
-        return /[\p{L}\p{N}]/u.test(txt);
-    }
 
     // R53：以前每次扫描都对聊天里的每一条消息量一次位置（getClientRects / getBoundingClientRect），消息一多、页面一忙，
     // 每 0.35 秒就要量几百上千次。现在交给浏览器的 IntersectionObserver 记着哪些消息在屏幕附近，扫描时只量这几十条。
@@ -6603,56 +5260,9 @@ function webPulse(key,on){
         for (const el of ioTargets) if (!el.isConnected) { io.unobserve(el); ioTargets.delete(el); ioNear.delete(el); }
     }
     function candidates() {
-// #target desktop
-   pruneIo();
-   return new Set([...document.querySelectorAll('.module-message__text')].filter(n=>nearScreen(n)&&isMessageText(n)));
-// #endtarget
-        const result = new Set();
         pruneIo();
-        if (!composerAdapter.active()) return result;
-        if(BADOO)return new Set([...document.querySelectorAll('.csms-chat-messages .csms-chat-message-item .csms-chat-bubble-simple__content > .csms-chat-message-content-text > .csms-chat-message-content-text__message')].filter(el=>nearScreen(el)&&isMessageText(el)));
-        if(location.hostname==='voice.google.com'){
-            for(const bubble of document.querySelectorAll(gvBubbleSelector)){
-                const r=bubble.getBoundingClientRect();
-                if(r.bottom>=-200&&r.top<=innerHeight+200&&r.right>0&&r.left<innerWidth&&isMessageText(bubble))result.add(bubble);
-            }
-        }
-        const roots = [...new Set([
-            document.querySelector('#main'),
-            document.querySelector('.conversation'),
-            document.getElementById('conversation-scene'),
-            ...$$('[role="main"], main')
-        ].filter(Boolean))];
-
-        if(location.hostname==='voice.google.com')for(const list of document.querySelectorAll('gv-message-list'))roots.push(list);
-        const igList = IG ? document.querySelector(IG_LIST) : null;
-        if (igList) roots.push(igList);   // Instagram 的消息列表不一定在 main 里
-        const selector = '.msg-text, span.selectable-text, div[dir="auto"], .message-text, .msg-body' +
-            (IG ? ',[role="row"] span[dir="auto"],[data-message-id] span[dir="auto"],' + IG_LIST + ' span[dir="auto"],' + IG_LIST + ' [role="presentation"] span,' + IG_LIST + ' [role="none"] span' : '') + (EXTRA ? ',' + EXTRA_TEXT : '');
-
-        for (const root of roots.length ? roots : [document]) {
-            for (const el of $$(selector, root)) {
-                if (nearScreen(el) && isMessageText(el)) result.add(el);
-            }
-        }
-        if (POF) {
-            const lists = $$(POF_LIST);
-            // 有消息列表时只认列表里的（不再靠位置挡掉左边的会话列表）
-            if (lists.length) for (const el of [...result]) if (!lists.some(l => l.contains(el))) result.delete(el);
-            for (const list of lists) for (const el of pofTexts(list)) if (nearScreen(el) && isMessageText(el)) result.add(el);
-        }
-        // 网站专用规则一条都没找到（Instagram 又改版、测试版网站）：按“输入框上方的消息列表”通用识别
-        if (!result.size && (IG || EXTRA)) {
-            const list = genericList();
-            if (list) for (const el of genericTexts(list)) if (nearScreen(el) && isMessageText(el)) result.add(el);
-        }
-        if (IG && !igBubbleSeen && [...result].some(el => igBubble(el))) {
-            igBubbleSeen = true;
-            for (const el of [...result]) if (!igBubble(el)) result.delete(el);
-        }
-        // 同一条消息里嵌套的文字容器只留最外层（避免一条消息出两份译文）
-        for (const el of [...result]) for (const o of result) if (o !== el && o.contains(el)) { result.delete(el); break; }
-        return result;
+        if (!composerAdapter.active()) return new Set();
+        return composerAdapter.readMessages();
     }
 
     function clearBubbles(keepReady=false) {
@@ -6722,21 +5332,10 @@ function webPulse(key,on){
             row.className = 'ct-row';
             row.dataset.trOwned = '1';
             text = make('span', '', row);
-            if(location.hostname==='voice.google.com'){
-                row.translate=false;
-                row.style.minWidth='0';
-                row.style.maxWidth='100%';
-                row.style.boxSizing='border-box';
-                text.style.whiteSpace='pre-wrap';
-                text.style.overflowWrap='anywhere';
-                text.dir='auto';
-            }
-// #target web compat
-            if ((location.hostname==='voice.google.com' && el.matches('gv-message-list gv-message-item .subject-content-container.bubble')) || bubbleItself(el)) { row.classList.add('ct-row-in'); el.append(row); } else el.after(row);
-// #endtarget
-// #target desktop
-            if (el.matches(".module-message__text") || (location.hostname==='voice.google.com' && el.matches('gv-message-list gv-message-item .subject-content-container.bubble')) || bubbleItself(el)) { row.classList.add('ct-row-in'); el.append(row); } else el.after(row);
-// #endtarget
+            messageRules.prepareRow?.(row,text);
+            if (messageRules.appendInside?.(el) || bubbleItself(el)) {
+                row.classList.add('ct-row-in'); el.append(row);
+            } else el.after(row);
             // 气泡外面包着网站自己的按钮（POF）：点我们的“刷新”“修正并记住”不能顺带点到网站的按钮（弹菜单、水波纹）
             if (el.closest('button,[role="button"]')) for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'keydown', 'keyup']) row.addEventListener(type, e => e.stopPropagation());
 
@@ -6847,17 +5446,7 @@ function webPulse(key,on){
     }
 
     // BT_GROUP_TRANSLATE_V1：当前是不是 WhatsApp 群聊（问页面世界当前聊天编号，1 秒内复用）
-    let groupSeen = { at: 0, group: false };
-    function inGroupChat() {
-        if (location.hostname !== 'web.whatsapp.com') return false;
-        if (Date.now() - groupSeen.at < 1000) return groupSeen.group;
-        let id = '';
-        const take = e => { if (!id && typeof e.detail === 'string') id = e.detail; };
-        document.addEventListener('bt-wa-active-chat', take);
-        try { document.dispatchEvent(new Event('bt-wa-active-chat-ask')); } finally { document.removeEventListener('bt-wa-active-chat', take); }
-        groupSeen = { at: Date.now(), group: /@g\.us(?:\||$)/.test(id) };
-        return groupSeen.group;
-    }
+    function inGroupChat() { return !!messageRules.inGroupChat?.(); }
     let scanRound = 0;
     function scan() {
         if (cfg.bubble === 'off' || document.hidden) return;
@@ -6866,7 +5455,7 @@ function webPulse(key,on){
         // R53：已经翻好的消息，文字没变就不用每次都把整套“是不是消息”的判断再跑一遍（每 10 次全量复核一次）
         const full = ++scanRound % 10 === 0;
         for (const [el, r] of records) {
-            if (location.hostname!=='voice.google.com' && io && ioTargets.has(el) && el.isConnected && !ioNear.has(el) && r.row.isConnected && (r.ready || r.sig === configRev)) continue;   // 不在屏幕附近：不读文字
+            if (!messageRules.alwaysCheck && io && ioTargets.has(el) && el.isConnected && !ioNear.has(el) && r.row.isConnected && (r.ready || r.sig === configRev)) continue;   // 不在屏幕附近：不读文字
             const src = el.isConnected ? original(el) : null;
             const ok = src != null && (!full && r.keepOk === src && src === r.src ? true : isMessageText(el, true));
             r.keepOk = ok ? src : null;
@@ -6895,24 +5484,21 @@ function webPulse(key,on){
     function visibleEl(n) { try { return !!n && n.isConnected && n.getClientRects().length > 0 && !n.closest('[data-tr-owned]'); } catch { return false; } }
     // An unrecognised search box or attachment caption is not a failed chat composer.
     function pageComposer() {
-        const selector = WA ? '#main footer [contenteditable="true"]' :
-            'gv-message-entry textarea, [data-testid="conversation-compose-box-input"], [data-testid="message-input"], [data-lexical-editor="true"][role="textbox"], textarea[placeholder]';
+        const selector = messageRules.composerSelector;
         for (const el of document.querySelectorAll(selector)) {
             if (!visibleEl(el) || el.closest('#ct-ui,[hidden],[aria-hidden="true"],[role="dialog"],[role="search"],nav,aside,header,#pane-side')) continue;
             const label = [el.getAttribute('aria-label'),el.getAttribute('placeholder'),el.getAttribute('data-placeholder')].filter(Boolean).join(' ');
             if (/search|搜索/i.test(label)) continue;
-            if (WA || el.closest('gv-message-entry') || /message|消息|发信|发言/i.test(label)) return el;
+            if (messageRules.primaryComposer?.(el) || /message|消息|发信|发言/i.test(label)) return el;
         }
         return null;
     }
     function pageLooksLikeThread(composer) {
         // Require authored message text in the active conversation. Generic rows also include
         // dates, encryption banners, contact lists, attachment controls and empty states.
-        const pane = WA ? composer?.closest('#main') : IG ? document.querySelector(IG_LIST) :
-            POF ? document.querySelector(POF_LIST) : META ? document.querySelector('[data-scope="messages_table"]') : composer?.closest('main,[role="main"],.conversation,#conversation-scene');
+        const pane = messageRules.pane(composer);
         if (!pane) return false;
-        const rowSelector = WA ? '.message-in,.message-out,[data-testid^="conv-msg-"]' :
-            POF ? '[data-testid="conversation-message-list-item"]' : '[data-message-id],gv-text-message-item,li.conversation-message';
+        const rowSelector = messageRules.rows;
         for (const row of pane.querySelectorAll(rowSelector)) {
             if (!visibleEl(row) || !onScreen(row)) continue;
             const body = row.querySelector('[data-pre-plain-text] .selectable-text,.msg-text,.message-text,.msg-body,[data-testid="selectable-text"],.text,.content,[data-message-text]');
@@ -6972,48 +5558,9 @@ function webPulse(key,on){
    globalThis.__sdSending=()=>!!outgoing;
    globalThis.__sdPending=()=>!!(outgoing||writing||composing);
    globalThis.__sdNotice=notify;
-   const sends=new WeakMap();
-   setInterval(()=>{
-     if(document.hidden)return;
-     const thread=globalThis.__sdGate.thread();
-     if(!thread)return;
-     for(const node of document.querySelectorAll('.module-message--outgoing .module-message__metadata__status-icon--sending')){
-       const state=sends.get(node),now=Date.now();
-       if(!state||state.thread!==thread||now-state.last>15000){sends.set(node,{thread,start:now,last:now});continue;}
-       state.last=now;
-       if(!state.warned&&now-state.start>=45000){
-         state.warned=true;
-         notify(navigator.onLine?'Signal 仍在发送。请检查网络、手机端消息和已关联设备，避免重复发送。':'网络已断开，请恢复连接后核对发送状态，避免重复发送。');
-       }
-     }
-   },5000);
-   let wasChat,queued=false;
-   const checkChat=()=>{
-     queued=false;
-     const isChat=signalConversationVisible();
-     if(isChat===wasChat)return;
-     wasChat=isChat;
-     if(!isChat){
-       if(crmOpen())crmCommand('close');
-       globalThis.closeBeyondMediaDraft?.();
-       for(const id of ['bt-more-tools','bt-rail-menu']){
-         const el=document.getElementById(id);if(el){el.hidden=true;el.style.setProperty('display','none','important');}
-       }
-     }
-     applyBar();
-   };
-   const queueChat=changes=>{
-     if(queued||document.hidden)return;
-     if(Array.isArray(changes)&&changes.every(m=>m.target.closest?.('#ct-ui,[data-tr-owned],.ql-editor,.module-message__text')))return;
-     queued=true;setTimeout(checkChat,80);
-   };
-   document.addEventListener('visibilitychange',queueChat);
-   new MutationObserver(queueChat).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['hidden','aria-hidden','class']});
-   window.addEventListener('resize',queueChat);
-   queueChat();
- 
+   messageRules.observeConversation();
 // #endtarget
-        if (TEXTNOW) applyAdblock();
+        messageRules.refreshLayout?.();
         ensureUI(); sync(); applyBar();void pullWebLibrary();
         document.addEventListener('visibilitychange', () => {
             health.composerMissSince = health.bubbleMissSince = 0;
@@ -7022,18 +5569,18 @@ function webPulse(key,on){
         setInterval(checkHealth, 5000);
         setInterval(() => { if (!document.hidden && dockOpenTab() === 'translate') paintMetrics(); }, 1000);
         scheduleScan();
-        if (WA) setTimeout(setupSidebarResize, 2000);
+        if(messageRules.setupSidebarResize) setTimeout(messageRules.setupSidebarResize,2000);
 
         setInterval(() => {
             if (document.hidden) return;
-            ensureUI(); sync(); changed(); applyBar(); syncBar(); anchorStrip(); fitTextNowChat();
+            ensureUI(); sync(); changed(); applyBar(); syncBar(); anchorStrip(); messageRules.fit?.();
             if (pending && !valid(pending)) cancelConfirm();
-            if (WA && !document.getElementById('ct-resize-handle')) setupSidebarResize();
+            messageRules.setupSidebarResize?.();
         }, 2000);
 
         let pickerFrame;
         const observer = new MutationObserver(mutations => {
-            if(WA && strip && (!previewLine?.hidden || !reverseBox?.hidden) && !pickerFrame && mutations.some(m=>!own(m.target)&&m.type==='childList')){
+            if(messageRules.picking && strip && (!previewLine?.hidden || !reverseBox?.hidden) && !pickerFrame && mutations.some(m=>!own(m.target)&&m.type==='childList')){
                 pickerFrame=requestAnimationFrame(()=>{pickerFrame=0;anchorStrip();});
             }
             if (cfg.bubble === 'off' || document.hidden) return;
@@ -7051,30 +5598,9 @@ function webPulse(key,on){
 
         observer.observe(document.body, { subtree: true, childList: true, characterData: true });
         document.addEventListener('scroll', scheduleScan, { capture: true, passive: true });
-        if(location.hostname==='voice.google.com'){
-            const recheck=()=>{if(!document.hidden&&cfg.bubble!=='off'&&composerAdapter.active())scheduleScan();};
-            document.addEventListener('visibilitychange',recheck);
-            window.addEventListener('pageshow',recheck);
-            let lastRoute='';
-            setInterval(()=>{
-                if(document.hidden||cfg.bubble==='off'||!composerAdapter.active())return;
-                if(lastRoute!==location.href){lastRoute=location.href;recheck();return;}
-                const list=document.querySelector('gv-message-list');
-                if(!list)return;
-                for(const b of list.querySelectorAll('.subject-content-container.bubble')){
-                    if(records.get(b)?.row.isConnected)continue;
-                    const r=b.getBoundingClientRect();
-                    if(r.top<innerHeight&&r.bottom>0&&gvText(b)){recheck();break;}
-                }
-            },3000);
-        }
+        messageRules.observe?.();
         new MutationObserver(() => {
-// #target web compat
-            if (!cfg.barCollapsed && composerAdapter.active() && !document.documentElement.classList.contains('bt-railed')) applyBar();
-// #endtarget
-// #target desktop
-            if (!cfg.barCollapsed && signalConversationVisible() && composerAdapter.active() && !document.documentElement.classList.contains('bt-railed')) applyBar();
-// #endtarget
+            if (!cfg.barCollapsed && conversationVisible() && composerAdapter.active() && !document.documentElement.classList.contains('bt-railed')) applyBar();
         }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
 
 // #target web compat
@@ -7094,7 +5620,7 @@ function webPulse(key,on){
 
 // R48：登录 / 注册页上什么都不装（不加按钮、样式、面板），登录进去以后再装。网站在登录页看不到任何翻译插件的痕迹
     function btSignInPage() { return document.readyState === 'loading' || /^\/(?:accounts\/(?:login|emailsignup|signup|password)|login|signup|register|checkpoint|recover|reg\/)/i.test(location.pathname) ||
-        !!document.querySelector('input[type="password"]') || (location.hostname === 'web.whatsapp.com' && !document.querySelector('#side,#pane-side')); }
+        !!document.querySelector('input[type="password"]') || !!btSite.signedOut?.(); }
     function btWhenSignedIn(fn) { const go = () => (!document.body || btSignInPage()) ? setTimeout(go, 1500) : fn(); go(); }
     btWhenSignedIn(boot);
 })();
@@ -7103,69 +5629,7 @@ function webPulse(key,on){
 
 }
 
-/* Beyond UI 5: presentation lives in the single bt-ui5-style sheet. */
-
-
-/* BT_POF_MODULE (UI 5.13): Plenty of Fish — background auto-refresh + unread->title badge for Wavebox.
-   POF has no CRM here, only translation (above) plus these two conveniences. */
-(() => {
-  'use strict';
-  if (location.protocol !== 'https:' || !/^(?:www\.)?pof\.com$/.test(location.hostname)) return;
-  const REFRESH_MS = 5 * 60 * 1000;
-  // 角标：实测 POF 自己不会在标题里加数字（title 一直是 "POF - Conversations"），所以得我们主动写。
-  // 只数“收件箱真正的未读会话”：每条未读会话行里有一个 .new-pill 标记（console 实测结构）。
-  // 这样天然避开顶部铃铛(9+ 通知)和 Interested(55 点赞)那些非收件箱数字。
-  const stripCount = s => String(s || '').replace(/^\((?:\d+|●)\)\s*/, '');
-  let baseTitle = 'Plenty of Fish';
-  function unreadCount() {
-    try {
-      let n = 0;
-      for (const p of document.querySelectorAll('.new-pill')) {
-        // 只算真正显示出来的（排除隐藏/未渲染的占位）
-        if (p.isConnected && p.getClientRects().length) n++;
-      }
-      return n;
-    } catch { return 0; }
-  }
-  function apply() {
-    const cur = stripCount(document.title);
-    if (cur) baseTitle = cur;                 // 记住 POF 当前的原始标题，便于前面挂 (N)
-    const n = unreadCount();
-    const want = n > 0 ? '(' + n + ') ' + baseTitle : baseTitle;
-    if (document.title !== want) document.title = want;   // Wavebox 读到 "(N)" 就显示角标
-  }
-  let rt;
-  // 回复框里有还没发出去的字：先不刷新（刷新会把它清掉），过 5 分钟再看。翻译补丁自己的设置框不算。
-  function hasDraft() {
-    try {
-      return [...document.querySelectorAll('textarea,input[type="text"],input:not([type]),[contenteditable]:not([contenteditable="false"])')]
-        .some(el => !el.closest('[data-tr-owned]') && String('value' in el ? el.value : el.textContent || '').trim());
-    } catch { return false; }
-  }
-  function scheduleRefresh() {
-    clearTimeout(rt);
-    if (document.visibilityState === 'hidden') rt = setTimeout(() => {
-      if (document.visibilityState !== 'hidden') return;
-      if (hasDraft()) { scheduleRefresh(); return; }
-      location.reload();
-    }, REFRESH_MS);
-  }
-  function boot() {
-    baseTitle = stripCount(document.title) || 'Plenty of Fish';
-    apply();
-    let queued = 0;
-    const later = () => { if (!queued) queued = setTimeout(() => { queued = 0; apply(); }, 500); };
-    try { new MutationObserver(later).observe(document.body, { subtree: true, childList: true, characterData: true }); } catch {}
-    setInterval(() => { if (!document.hidden) apply(); }, 15000);
-    document.addEventListener('visibilitychange', scheduleRefresh);
-    scheduleRefresh();
-  }
-// R48：登录 / 注册页上什么都不装（不加按钮、样式、面板），登录进去以后再装。网站在登录页看不到任何翻译插件的痕迹
-  function btSignInPage() { return document.readyState === 'loading' || /^\/(?:accounts\/(?:login|emailsignup|signup|password)|login|signup|register|checkpoint|recover|reg\/)/i.test(location.pathname) ||
-      !!document.querySelector('input[type="password"]') || (location.hostname === 'web.whatsapp.com' && !document.querySelector('#side,#pane-side')); }
-  function btWhenSignedIn(fn) { const go = () => (!document.body || btSignInPage()) ? setTimeout(go, 1500) : fn(); go(); }
-  btWhenSignedIn(boot);
-})();
+// #include adapters/pof-page.js
 /* BT_TRANSLATION_SELECT_V1 */
 ;(() => {
   const inText = n => { const el = n && (n.nodeType === 1 ? n : n.parentElement); return el && el.closest && el.closest('.ct-row > span'); };

@@ -1,0 +1,413 @@
+function whatsapp() {
+  function waContactControl(target) {
+    if (!target?.closest) return false;
+    const input = 'input:not([type]),input[type=text],input[type=tel],[role=textbox],[contenteditable=true]';
+    const control = target.closest(input + ',button,[role=button],input[type=submit],form');
+    if (
+      !control ||
+      control.closest(
+        'footer:not(form footer),[data-testid*="compose"],[data-testid*="caption"],[data-message-id],.message-in,.message-out,[data-tr-owned]',
+      )
+    )
+      return false;
+    const title =
+      /^(new contact|add (?:a )?contact|edit contact|新联系人|新聯絡人|添加联系人|新增聯絡人|编辑联系人|編輯聯絡人)$/i;
+    const identity =
+      /^(first name|last name|given name|family name|username|phone(?: number)?|mobile number|名字|姓名|姓氏|用户名|用戶名稱|使用者名稱|电话号码|電話號碼|手机号码|手機號碼)$/i;
+    function named(field, pattern) {
+      const labels = [
+        field.getAttribute('aria-label'),
+        field.getAttribute('placeholder'),
+        field.getAttribute('data-placeholder'),
+      ];
+      for (const id of (field.getAttribute('aria-labelledby') || '').split(/\s+/)) {
+        if (id) labels.push(document.getElementById(id)?.textContent);
+      }
+      for (const label of field.labels || []) labels.push(label.textContent);
+      for (
+        let node = field, depth = 0;
+        node?.parentElement && depth < 9;
+        node = node.parentElement, depth++
+      ) {
+        if (node.parentElement.querySelectorAll(input).length !== 1) break;
+        for (const sibling of node.parentElement.children) {
+          if (sibling !== node && !sibling.matches(input) && !sibling.querySelector(input))
+            labels.push(sibling.textContent);
+        }
+      }
+      return labels.some((label) => pattern.test((label || '').trim()));
+    }
+    const field = control.matches(input);
+    if (field && !named(control, identity)) return false;
+    if (
+      !field &&
+      !control.matches('form') &&
+      !/^(save(?: contact)?|保存(?:联系人)?|儲存(?:聯絡人)?)$/i.test(
+        (control.getAttribute('aria-label') || control.textContent || control.value || '').trim(),
+      )
+    )
+      return false;
+    for (let panel = control, depth = 0; panel && depth < 16; panel = panel.parentElement, depth++) {
+      if (panel.matches('#app,#side,#pane-side,body,html')) break;
+      const heading = panel.querySelector('header,[role=heading],h1,h2,h3,[data-testid="drawer-title"]');
+      const knownTitle =
+        title.test((panel.getAttribute('aria-label') || '').trim()) ||
+        (heading && title.test(heading.textContent.trim()));
+      const plainHeading =
+        !knownTitle &&
+        panel.querySelectorAll(input).length >= 2 &&
+        [...panel.querySelectorAll('span,div,label')].some(
+          (node) =>
+            node.childElementCount === 0 &&
+            !node.closest('[contenteditable],[role=textbox],.message-in,.message-out,[data-message-id]') &&
+            title.test(node.textContent.trim()),
+        );
+      if (
+        !(knownTitle || plainHeading) ||
+        panel.querySelector('#main,#pane-side,footer:not(form footer),[data-testid*="compose"]')
+      )
+        continue;
+      const fields = [...panel.querySelectorAll(input)].filter((el) => !el.parentElement.closest(input));
+      if (
+        fields.length >= 2 &&
+        fields.some(
+          (el) =>
+            el.type === 'tel' ||
+            named(el, /^(?:phone(?: number)?|mobile number|电话号码|電話號碼|手机号码|手機號碼)$/i),
+        )
+      ) {
+        return field || fields.every((el) => el.type === 'tel' || named(el, identity));
+      }
+    }
+    return false;
+  }
+  return {
+    enterOnly: false,
+    contactControl: waContactControl,
+    chatPage(target, legacy) {
+      if (legacy)
+        return [
+          ...document.querySelectorAll(
+            '#side,#pane-side,#main,[contenteditable="true"],[role="textbox"],textarea',
+          ),
+        ].some((el) => !el.closest('[data-tr-owned],#wa-crm-panel,#wa-crm-toggle,[data-crm-overlay]'));
+      return !!document.querySelector(
+        '#side,#pane-side,#main,footer [contenteditable],[data-testid*=compose],[data-testid*=caption]',
+      );
+    },
+    loginPage(owned) {
+      const SC_CHAT_UI =
+        '#side,#pane-side,#main,[data-testid="chat-list"],[aria-label="Chat list" i],[aria-label="聊天列表"],' +
+        '[contenteditable]:not([contenteditable="false"]),textarea,[role="textbox"]';
+      for (const el of document.querySelectorAll(SC_CHAT_UI)) if (!owned(el)) return false;
+      return true;
+    },
+    ignoreField: (el) =>
+      el.closest('[data-testid^="drawer-"],[data-testid="chatlist-header"],#side,#pane-side'),
+    signedOut: () => !document.querySelector('#side,#pane-side'),
+
+// #messages
+    messages() {
+      function waHeaderLabel() {
+        const n = document.querySelector(
+          '#main header [data-testid="conversation-info-header-chat-title"],#main header [data-testid="conversation-info-header-chat-title"] span,#main header span[title],#main header [role="heading"],#main header span[dir="auto"]',
+        );
+        return clean(n?.title || n?.textContent || '');
+      }
+      const waKnownNames = new Map();
+      function waStamp(el) {
+        let id = '';
+        const receive = (e) => {
+          if (/^\d+(?:-\d+)?@(c\.us|lid|g\.us)$/.test(e.detail)) id = e.detail;
+        };
+        document.addEventListener('bt-wa-typing-id', receive);
+        try {
+          document.dispatchEvent(new CustomEvent('bt-wa-typing-query'));
+        } finally {
+          document.removeEventListener('bt-wa-typing-id', receive);
+        }
+        const label = waHeaderLabel();
+        const dialog = el.closest('[role=dialog]');
+        const host =
+          el.closest('#main') ||
+          (dialog && document.querySelectorAll('#main').length === 1 && document.querySelector('#main'));
+        const raw = host?.querySelector('[data-id^="true_"],[data-id^="false_"]')?.dataset.id;
+        const wid = raw?.match(/^(?:true|false)_(\d+(?:-\d+)?@(?:c\.us|lid|g\.us))_/);
+        if (!id && wid) id = wid[1];
+        if (dialog && !el.closest('#main')) {
+          const recipient = dialog.dataset.chatId || dialog.dataset.conversationId;
+          if (!id || recipient !== id) return 'wa:pending';
+        }
+        if (id) {
+          if (label) waKnownNames.set(label, true);
+          return JSON.stringify([location.origin, 'thread', id]);
+        }
+        // A temporary empty header or missing thread id is not a new English conversation.
+        if (waKnownNames.has(label) || (!label && waKnownNames.size)) return 'wa:pending';
+        return JSON.stringify([location.origin, label]);
+      }
+      function waReminderRows(key, name) {
+        const rows = [...document.querySelectorAll('#pane-side [role="row"],#pane-side [role="listitem"]')];
+        const matches = rows.filter((row) =>
+          [row, ...row.querySelectorAll('[data-id],[data-chat-id]')].some(
+            (x) => key.startsWith('wa:') && [x.dataset.id, x.dataset.chatId].includes(key.slice(3)),
+          ),
+        );
+        if (matches.length) return matches;
+        if (!name || name === '当前会话') return [];
+        return rows.filter((row) => {
+          const label = row.querySelector('span[title],[role="heading"],span[dir="auto"]');
+          return clean(label?.title || label?.textContent || '') === name;
+        });
+      }
+      function waPaintHost(el, row) {
+        // A WhatsApp message may have many transparent wrappers and a square tail corner.
+        const message = el.closest('.message-in,.message-out') || el.closest('[data-testid="msg-container"]');
+        if (!message || !message.contains(row)) return null;
+        const bounds = message.getBoundingClientRect();
+        let fallback = null;
+        for (let n = el.parentElement; n && message.contains(n); n = n.parentElement) {
+          if (!n.contains(row)) continue;
+          if (n.matches('[role=log],main,#main,[role=main]') || n.querySelectorAll('.ct-row').length > 1)
+            break;
+          const r = n.getBoundingClientRect();
+          const cs = getComputedStyle(n);
+          if (!r.width || !r.height || cs.display === 'contents') continue;
+          const marked = n.matches('[data-testid="msg-container"],._amk4,._amk6,[data-bt-paint]');
+          const filled = (s) =>
+            s.backgroundImage !== 'none' ||
+            (s.backgroundColor !== 'transparent' && !/,[ ]*0[ ]*\)$/.test(s.backgroundColor));
+          const painted = filled(cs) || filled(getComputedStyle(n, '::before'));
+          if (painted && (marked || n !== message || paintedBubble(n))) return n;
+          if (marked && !fallback) fallback = n;
+          if (
+            !fallback &&
+            n !== message &&
+            r.width < bounds.width * 0.97 &&
+            n.querySelector('[data-pre-plain-text]')
+          )
+            fallback = n;
+          if (n === message) break;
+        }
+        return fallback;
+      }
+      let groupSeen = { at: 0, group: false };
+      function inGroupChat() {
+        if (Date.now() - groupSeen.at < 1000) return groupSeen.group;
+        let id = '';
+        const take = (e) => {
+          if (!id && typeof e.detail === 'string') id = e.detail;
+        };
+        document.addEventListener('bt-wa-active-chat', take);
+        try {
+          document.dispatchEvent(new Event('bt-wa-active-chat-ask'));
+        } finally {
+          document.removeEventListener('bt-wa-active-chat', take);
+        }
+        groupSeen = { at: Date.now(), group: /@g\.us(?:\||$)/.test(id) };
+        return groupSeen.group;
+      }
+      // WhatsApp 侧边栏拖动
+      let resizeHandle = null;
+      let sidebarContainer = null;
+
+      function findSidebarContainer() {
+        const side = document.querySelector('#side');
+        if (!side) return null;
+        const two = document.querySelector('.two');
+        if (two) {
+          for (const child of two.children) {
+            if (child.contains(side) && child !== side) return child;
+          }
+        }
+        return side.parentElement;
+      }
+
+      function applyWidth(w) {
+        if (!sidebarContainer) return;
+        sidebarContainer.style.setProperty('width', w + 'px', 'important');
+        sidebarContainer.style.setProperty('min-width', w + 'px', 'important');
+        sidebarContainer.style.setProperty('max-width', w + 'px', 'important');
+        sidebarContainer.style.setProperty('flex', '0 0 ' + w + 'px', 'important');
+        if (resizeHandle) {
+          const r = sidebarContainer.getBoundingClientRect();
+          resizeHandle.style.left = r.right - 4 + 'px';
+        }
+      }
+
+      function setupSidebarResize() {
+        if (document.getElementById('ct-resize-handle')) return;
+
+        sidebarContainer = findSidebarContainer();
+        if (!sidebarContainer) return;
+
+        const borderStyle = document.createElement('style');
+        borderStyle.id = 'ct-border-style';
+        borderStyle.textContent = `
+            [data-testid="drawer-left"],
+            [data-testid="drawer-middle"] {
+                border: none !important;
+                border-inline-start: none !important;
+                border-left: none !important;
+                width: 0 !important;
+                min-width: 0 !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+        `;
+        document.head.append(borderStyle);
+
+        resizeHandle = make('div');
+        resizeHandle.id = 'ct-resize-handle';
+        resizeHandle.dataset.trOwned = '1';
+        resizeHandle.style.cssText =
+          'position:fixed;top:0;width:10px;height:100vh;cursor:col-resize;z-index:99999;background:transparent;';
+        document.body.append(resizeHandle);
+
+        if (cfg.sidebarWidth > 180) applyWidth(cfg.sidebarWidth);
+        else
+          setTimeout(() => {
+            const r = sidebarContainer.getBoundingClientRect();
+            resizeHandle.style.left = r.right - 4 + 'px';
+          }, 200);
+
+        let sx, sw;
+        resizeHandle.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0) return;
+          sx = e.clientX;
+          sw = sidebarContainer.getBoundingClientRect().width;
+          resizeHandle.setPointerCapture(e.pointerId);
+          e.preventDefault();
+          e.stopPropagation();
+          document.body.style.cursor = 'col-resize';
+          document.body.style.userSelect = 'none';
+        });
+
+        document.addEventListener('pointermove', (e) => {
+          if (!resizeHandle.hasPointerCapture(e.pointerId)) return;
+          let nw = Math.max(180, Math.min(sw + e.clientX - sx, innerWidth * 0.55));
+          applyWidth(nw);
+          cfg.sidebarWidth = Math.round(nw);
+        });
+
+        const end = (e) => {
+          if (!resizeHandle.hasPointerCapture(e.pointerId)) return;
+          resizeHandle.releasePointerCapture(e.pointerId);
+          document.body.style.cursor = '';
+          document.body.style.userSelect = '';
+          save();
+        };
+        document.addEventListener('pointerup', end);
+        document.addEventListener('pointercancel', end);
+        window.addEventListener('resize', () => {
+          if (sidebarContainer && resizeHandle) {
+            const r = sidebarContainer.getBoundingClientRect();
+            resizeHandle.style.left = r.right - 4 + 'px';
+          }
+        });
+      }
+      return {
+        setupSidebarResize,
+        picking: (el) =>
+          !!el &&
+          [
+            ...document.querySelectorAll(
+              '[data-testid="emoji-picker"],[data-testid="emoji-panel"],[data-testid="emoji-picker-panel"],[data-testid="expression-picker"],[data-testid="emoji-picker-container"],[role="dialog"] [data-emoji],footer [aria-expanded="true"],[data-emoji-index="0"],footer [data-icon="keyboard"]',
+            ),
+          ].some((n) => visible(n)),
+        threadKey(node) {
+          let id = '';
+          const receive = (e) => {
+            if (typeof e.detail === 'string') id = e.detail;
+          };
+          document.addEventListener('bt-wa-typing-id', receive);
+          try {
+            document.dispatchEvent(new CustomEvent('bt-wa-typing-query'));
+          } finally {
+            document.removeEventListener('bt-wa-typing-id', receive);
+          }
+          if (id) return 'wa:' + id;
+          return stamp(node);
+        },
+        pulse(key, on) {
+          if (!key.startsWith('wa:')) return { ok: false };
+          return new Promise((resolve) => {
+            const token = crypto.randomUUID();
+            function done(ok) {
+              clearTimeout(timer);
+              document.removeEventListener('bt-wa-typing-result', receive);
+              resolve({ ok });
+            }
+            function receive(e) {
+              try {
+                const data = JSON.parse(e.detail);
+                if (data.token === token) done(data.ok === true);
+              } catch {}
+            }
+            const timer = setTimeout(() => done(false), 3000);
+            document.addEventListener('bt-wa-typing-result', receive);
+            document.dispatchEvent(
+              new CustomEvent('bt-wa-typing-set', {
+                detail: JSON.stringify({ id: key.slice(3), token, on }),
+              }),
+            );
+          });
+        },
+        openReminder(key, name, current) {
+          if (key.startsWith('wa:')) {
+            const id = key.slice(3);
+            if (
+              !document.dispatchEvent(
+                new CustomEvent('bt-wa-reminder-open', { detail: id, cancelable: true }),
+              )
+            ) {
+              setTimeout(() => {
+                if (current() !== key) notify('未切换到目标会话，请手动选择 ' + name);
+              }, 2000);
+              return true;
+            }
+          }
+        },
+        clickReminder(nodes) {
+          const row = nodes[0].closest('[role="row"],[role="listitem"]') || nodes[0];
+          row.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+          row.click();
+          return true;
+        },
+        pendingNotice: '正在确认 WhatsApp 联系人，原文保留，请稍后重试',
+        legacyKey: () => [location.href, waHeaderLabel()],
+        primaryComposer: () => true,
+        getContactKey: waStamp,
+        headerLabel: waHeaderLabel,
+        reminderRows: waReminderRows,
+        inGroupChat,
+        invalidateGroup() {
+          groupSeen.at = 0;
+        },
+        pending: (key) => key === 'wa:pending',
+        composerSelector: '#main footer [contenteditable="true"]',
+        pane: (el) => el?.closest('#main'),
+        rows: '.message-in,.message-out,[data-testid^="conv-msg-"]',
+        accepts: (el) => !!el.closest('.message-in, .message-out, [data-testid="msg-container"]'),
+        sender(el) {
+          if (el.closest('.message-out')) return '我';
+          if (el.closest('.message-in')) return '对方';
+        },
+        paint(el, row, incoming) {
+          let bubble;
+          bubble = waPaintHost(el, row);
+          if (bubble) {
+            const msg = el.closest('.message-in,.message-out');
+            if (msg) incoming = msg.classList.contains('message-in');
+            bubble.dataset.btWa = '1';
+            el.dataset.btOriginal = '1';
+            const meta = bubble.querySelector('[data-testid="msg-meta"],[data-testid="message-time"]');
+            if (meta && !meta.contains(row) && !row.contains(meta)) meta.dataset.btClock = '1';
+          }
+          return { bubble, incoming };
+        },
+      };
+    },
+// #endmessages
+  };
+}

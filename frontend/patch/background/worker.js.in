@@ -35,13 +35,7 @@ function isBeyondCaller(sender) {
   try {
     const url = new URL(sender.url);
     return url.protocol === 'https:' && (
-      url.hostname === 'web.whatsapp.com' ||
-      url.hostname === 'www.messenger.com' ||
-      (url.hostname === 'www.facebook.com' && url.pathname.startsWith('/messages/')) ||
-      (url.hostname === 'www.instagram.com' || url.hostname === 'instagram.com') ||
-      url.hostname === 'voice.google.com' || url.hostname === 'www.textnow.com' || url.hostname === 'web.snapchat.com' ||
-      (url.hostname === 'www.snapchat.com' && url.pathname.startsWith('/web')) ||
-      url.hostname === 'www.pof.com' || url.hostname === 'pof.com' || (/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*badoo\.com$/i.test(url.hostname) && (/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?messages\/[^/]+/i.test(url.pathname)))
+// #caller worker
     );
   } catch { return false; }
 }
@@ -96,9 +90,15 @@ const reg = async () => {
     const list = await (await fetch(chrome.runtime.getURL('contentscript/wbx-scripts.json'))).json();
     // Explicit allowlist: no arbitrary MAIN-world injection via edited JSON.
     const allowed = new Map([
-      ['wbx-crm', { js:['contentscript/bt-contact-key.js','contentscript/wbx-crm.js'], world:'ISOLATED', matches:['https://web.whatsapp.com/*','https://www.messenger.com/*','https://www.facebook.com/messages/*','https://www.instagram.com/*','https://instagram.com/*','https://voice.google.com/*','https://www.textnow.com/*','https://web.snapchat.com/*','https://www.snapchat.com/web*'] }],
-      ['wbx-translate', { js:['contentscript/bt-translate-core.js','contentscript/wbx-translate.js'], world:'ISOLATED', matches:['https://web.whatsapp.com/*','https://www.messenger.com/*','https://www.facebook.com/messages/*','https://www.instagram.com/*','https://instagram.com/*','https://voice.google.com/*','https://www.textnow.com/*','https://web.snapchat.com/*','https://www.snapchat.com/web*','https://www.pof.com/*','https://pof.com/*',"https://badoo.com/*","https://*.badoo.com/*"] }],
-      ['wbx-guard-main', { js:'contentscript/wbx-main-send-guard.js', world:'MAIN', matches:['https://web.whatsapp.com/*','https://www.messenger.com/*','https://www.facebook.com/*','https://www.instagram.com/*','https://instagram.com/*','https://voice.google.com/*','https://www.textnow.com/*','https://web.snapchat.com/*','https://www.snapchat.com/web*','https://www.pof.com/*','https://pof.com/*',"https://badoo.com/*","https://*.badoo.com/*"] }]
+      ['wbx-crm', { js:['contentscript/bt-contact-key.js','contentscript/wbx-crm.js'], world:'ISOLATED', matches:
+// #patterns crm
+       }],
+      ['wbx-translate', { js:['contentscript/bt-translate-core.js','contentscript/wbx-translate.js'], world:'ISOLATED', matches:
+// #patterns translate
+       }],
+      ['wbx-guard-main', { js:'contentscript/wbx-main-send-guard.js', world:'MAIN', matches:
+// #patterns guard
+       }]
     ]);
     if (!Array.isArray(list) || list.length !== allowed.size || list.some(s => {
       const a = allowed.get(s.id);

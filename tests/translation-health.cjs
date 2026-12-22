@@ -6,7 +6,7 @@ test('self chat banners, sidebar rows, search fields, images and dates cannot tr
  const pane={querySelectorAll(sel){assert.doesNotMatch(sel,/role="row"/);return rows;}};
  const field={closest:sel=>sel==='#main'?pane:null,getAttribute:k=>k==='aria-label'&&search?'Search':''};
  const ctx=vm.createContext({WA:true,visibleEl:()=>true,onScreen:()=>true,original:()=>content,UI_LABEL:/^Today$/,document:{querySelectorAll:()=>[field]}});
- vm.runInContext(code,ctx);assert.equal(ctx.pageComposer(),null);search=false;assert.equal(ctx.pageComposer(),field);
+ vm.runInContext(fs.readFileSync('frontend/adapters/whatsapp.js','utf8')+'\nconst messageRules=whatsapp().messages();\n'+code,ctx);assert.equal(ctx.pageComposer(),null);search=false;assert.equal(ctx.pageComposer(),field);
  assert.equal(ctx.pageLooksLikeThread(field),false);rows=[row];assert.equal(ctx.pageLooksLikeThread(field),false);
  content='';assert.equal(ctx.pageLooksLikeThread(field),false);content='A real message';assert.equal(ctx.pageLooksLikeThread(field),true);
 });

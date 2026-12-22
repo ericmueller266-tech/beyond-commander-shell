@@ -80,8 +80,10 @@
     (async () => {
       try {
         const url=new URL(sender.url||'');
-        const allowed=['web.whatsapp.com','www.messenger.com','www.facebook.com','www.instagram.com','instagram.com','voice.google.com','www.textnow.com','web.snapchat.com','www.snapchat.com','www.pof.com','pof.com'];
-        if(sender.id!==chrome.runtime.id||sender.frameId!==0||!Number.isInteger(tabId)||url.protocol!=='https:'||!(allowed.includes(url.hostname)||(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*badoo\.com$/i.test(url.hostname) && (/^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?messages\/[^/]+/i.test(url.pathname))))||typeof msg.token!=='string'||msg.token.length<8||msg.token.length>128||typeof msg.text!=='string'||msg.text.length>200000)throw Error('invalid caller');
+        const allowed = (
+// #caller remote
+        );
+        if(sender.id!==chrome.runtime.id||sender.frameId!==0||!Number.isInteger(tabId)||url.protocol!=='https:'||!allowed||typeof msg.token!=='string'||msg.token.length<8||msg.token.length>128||typeof msg.text!=='string'||msg.text.length>200000)throw Error('invalid caller');
         reply(await cdpReplace(tabId,msg.text,msg.token));
       } catch { reply({ok:false,error:'trusted-write-unavailable'}); }
     })();

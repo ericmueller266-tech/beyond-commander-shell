@@ -32,7 +32,7 @@ test('WhatsApp cannot start on stale selection, missing bridge or invalid id',as
 
 test('web input hint preserves draft, refuses ambiguous threads and pauses for IME or another contact',()=>{
   const events=[],node={value:'中文草稿',isConnected:true,dispatchEvent:e=>events.push(e.type)};
-  const ctx={WA:false,choose:()=>node,composing:false,clockContact:()=>'当前会话',location:{href:'https://www.textnow.com/messaging'},
+  const ctx={messageRules:{},choose:()=>node,composing:false,clockContact:()=>'当前会话',location:{href:'https://www.textnow.com/messaging'},
     InputEvent:class {constructor(type){this.type=type;}}};
   let key=JSON.stringify([ctx.location.href,'']);
   ctx.stamp=()=>key;

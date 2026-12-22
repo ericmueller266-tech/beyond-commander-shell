@@ -2,8 +2,8 @@ const test=require('node:test'),assert=require('node:assert/strict'),vm=require(
 const script=fs.readFileSync('frontend/inject/chat-credentials.js','utf8');
 const patterns=require('../payload/resources/app/patch/manifest.json').content_scripts.find(g=>g.js?.includes('contentscript/wbx-input-lock.js')).matches;
 test('response policy matches the same managed chat list as the MAIN script',()=>{
-  const sites=fs.readFileSync('src/Core/Core.R2_Inject.cs','utf8').split('string[] ChatDocuments = [')[1].split('];')[0];
-  assert.deepEqual([...sites.matchAll(/"([^"]+)"/g)].map(m=>'https://'+m[1]),patterns);
+  const sites=require('../frontend/adapters/registry.json').filter(entry=>!entry.desktop);
+  assert.deepEqual(sites.flatMap(entry=>entry.matches),patterns);
 });
 test('only managed chat publicKey operations reject, password and OTP delegate unchanged',async()=>{
   for(const [url,managed] of [['https://web.whatsapp.com/',true],['https://uk.badoo.com/chat',true],

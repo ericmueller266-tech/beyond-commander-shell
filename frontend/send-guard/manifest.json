@@ -5,17 +5,7 @@
   "content_scripts": [
     {
       "matches": [
-        "https://web.whatsapp.com/*",
-        "https://www.messenger.com/*",
-        "https://www.facebook.com/*",
-        "https://www.instagram.com/*",
-        "https://instagram.com/*",
-        "https://voice.google.com/*",
-        "https://www.textnow.com/*",
-        "https://web.snapchat.com/*",
-        "https://www.snapchat.com/web*",
-        "https://www.pof.com/*",
-        "https://pof.com/*"
+        "@legacy"
       ],
       "js": [
         "wbx-input-lock.js"

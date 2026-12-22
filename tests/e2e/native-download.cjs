@@ -23,8 +23,8 @@ const {attach}=require('./inject-host.cjs');
   const app=require('node:path').resolve(process.argv[2],'..');
   const translated=fs.readFileSync(app+'/contentscript/wbx-translate.js','utf8');
   const runtime=fs.readFileSync(app+'/inject/bt-runtime.js','utf8');
-  const body=translated.slice(translated.indexOf('const gvBubbleSelector='),translated.indexOf('const original = el =>'));
-  await page.addScriptTag({content:body+';window.readVoiceBody=voiceBody;'});
+  const voice=fs.readFileSync('frontend/adapters/google-voice.js','utf8');
+  await page.addScriptTag({content:voice+'\nconst clean=t=>t; window.readVoiceBody=googleVoice().messages().voiceBody;'});
   await page.setContent('<div id="msg"><span class="cdk-visually-hidden">Your message</span><img><span>Hi</span><time>11:30</time><div data-tr-owned>译文</div></div><div id="photo"><img><span class="attachment">Photo</span></div>');
   assert.equal(await page.locator('#msg').evaluate(el=>window.readVoiceBody(el)),'Hi');
   assert.equal(await page.locator('#photo').evaluate(el=>window.readVoiceBody(el)),'');
@@ -36,12 +36,10 @@ const {attach}=require('./inject-host.cjs');
   const gv=await browser.newPage();
   await gv.route('https://voice.google.com/**',r=>r.fulfill({contentType:'text/html',body:'<main></main><textarea></textarea>'}));
   await gv.goto('https://voice.google.com/u/0/messages');
-  const declarations=translated.split('\n').filter(line=>/const (EXTRA_TEXT|EXTRA_ROW|UI_LABEL|clean) =/.test(line)).join('\n');
-  const extract=name=>{
-    const at=translated.indexOf(name);assert.notEqual(at,-1);
-    return translated.slice(at,translated.indexOf('\n    }',at)+6);
-  };
-  await gv.evaluate('(()=>{const $$=(sel,el)=>[...el.querySelectorAll(sel)],own=()=>false,POF=false,BADOO=false,IG=false,WA=false,META=false,EXTRA=true,genericListEl=null,pofWhole=new WeakSet();'+declarations+body+extract('const original = el =>')+';'+extract('function isMessageText(el, keep')+';window.messages=()=>[...document.querySelectorAll(EXTRA_TEXT+",div[dir=auto]")].filter(el=>isMessageText(el,true)).map(original)})()');
+  const declarations=translated.split('\n').filter(line=>/const (UI_LABEL|clean) =/.test(line)).join('\n');
+  const readers=translated.slice(translated.indexOf('function defaultContactKey(el)'),translated.indexOf('    const composerAdapter ='));
+  const original=translated.slice(translated.indexOf('    const original = el =>'),translated.indexOf('    function paintedBubble'));
+  await gv.evaluate('(()=>{const $=(sel,el)=>[...el.querySelectorAll(sel)],own=()=>false,genericListEl=null;'+declarations+'\n'+voice+'\nconst btSite=googleVoice();\n'+readers+'\n'+original+'\n;window.messages=()=>[...document.querySelectorAll(EXTRA_TEXT+",div[dir=auto]")].filter(el=>isMessageText(el,true)).map(original)})()');
   const texts=await gv.evaluate(()=>{
     document.querySelector('main').innerHTML='<gv-text-message-item><div class="content"><div dir="auto">First</div><div dir="auto">Second</div></div></gv-text-message-item><gv-text-message-item><div class="content"><div class="attachment"><img><div class="caption" dir="auto">Hello</div></div></div></gv-text-message-item>';
     return window.messages();

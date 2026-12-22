@@ -133,12 +133,36 @@ internal static partial class Core
 
     // The local WebView2 shell rejects external navigation. Managed chat
     // documents are loaded by the attached Chromium targets instead.
-    static readonly string[] ChatDocuments = [
-        "web.whatsapp.com/*", "www.messenger.com/*", "www.facebook.com/*",
-        "www.instagram.com/*", "instagram.com/*", "voice.google.com/*", "www.textnow.com/*",
-        "web.snapchat.com/*", "www.snapchat.com/web*", "www.pof.com/*", "pof.com/*",
-        "badoo.com/*", "*.badoo.com/*"
-    ];
+    // Embed the same registry used for both worlds. A profile or a migrated
+    // extension must never be able to expand the host's document scope.
+    static readonly (string[] Documents, string Check) ChatSites = LoadChatSites();
+    static readonly string[] ChatDocuments = ChatSites.Documents;
+
+    static (string[], string) LoadChatSites()
+    {
+        using var stream = typeof(Core).Assembly.GetManifestResourceStream("Beyond.ChatAdapters")
+            ?? throw new InvalidDataException("Missing chat adapter registry");
+        var documents = new List<string>();
+        var routes = new List<string>();
+        foreach (var site in JsonNode.Parse(stream)!.AsArray())
+        {
+            if (site!["desktop"]?.GetValue<bool>() == true) continue;
+            foreach (var pattern in site["matches"]!.AsArray())
+                documents.Add(pattern!.GetValue<string>()["https://".Length..]);
+            foreach (var pattern in (site["translationMatches"] ?? site["matches"])!.AsArray())
+            {
+                // Chat health checks can have a narrower scope than document injection.
+                var route = pattern!.GetValue<string>()["https://".Length..^1];
+                int slash = route.IndexOf('/');
+                string host = route[..slash];
+                string domain = host.StartsWith("*.", StringComparison.Ordinal)
+                    ? @"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+" + Regex.Escape(host[2..])
+                    : Regex.Escape(host);
+                routes.Add(domain + (site["healthPath"]?.GetValue<string>() ?? Regex.Escape(route[slash..])));
+            }
+        }
+        return (documents.ToArray(), "^https://(?:" + string.Join("|", routes) + ")");
+    }
 
     static object FetchPatterns(bool green)
     {
@@ -964,7 +988,7 @@ internal static partial class Core
     }
 
     // ---------------------------------------------------------------- 补丁体检：聊天网页都注入好了、中文发送保护在
-    static readonly Regex CHAT_URL = new(@"^https://(?:web\.whatsapp\.com/|www\.messenger\.com/|www\.facebook\.com/messages/|(?:www\.)?instagram\.com/direct/|voice\.google\.com/|www\.textnow\.com/messaging|web\.snapchat\.com/|www\.snapchat\.com/web|(?:www\.)?pof\.com/|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*badoo\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?messages/[^/?#]+)", RegexOptions.IgnoreCase);
+    static readonly Regex CHAT_URL = new(ChatSites.Check, RegexOptions.IgnoreCase);
     const string GUARD_PING_JS = "!document.dispatchEvent(new Event('bt-strict-send-guard-ready',{cancelable:true}))";
     const string SEND_READY_JS = GUARD_PING_JS +
         " && !document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true}))";

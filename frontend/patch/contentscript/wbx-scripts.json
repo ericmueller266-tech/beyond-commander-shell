@@ -6,15 +6,7 @@
       "contentscript/wbx-crm.js"
     ],
     "matches": [
-      "https://web.whatsapp.com/*",
-      "https://www.messenger.com/*",
-      "https://www.facebook.com/messages/*",
-      "https://www.instagram.com/*",
-      "https://instagram.com/*",
-      "https://voice.google.com/*",
-      "https://www.textnow.com/*",
-      "https://web.snapchat.com/*",
-      "https://www.snapchat.com/web*"
+      "@crm"
     ],
     "world": "ISOLATED"
   },
@@ -25,17 +17,7 @@
       "contentscript/wbx-translate.js"
     ],
     "matches": [
-      "https://web.whatsapp.com/*",
-      "https://www.messenger.com/*",
-      "https://www.facebook.com/messages/*",
-      "https://www.instagram.com/*",
-      "https://instagram.com/*",
-      "https://voice.google.com/*",
-      "https://www.textnow.com/*",
-      "https://web.snapchat.com/*",
-      "https://www.snapchat.com/web*",
-      "https://www.pof.com/*",
-      "https://pof.com/*"
+      "@legacy-translate"
     ],
     "world": "ISOLATED"
   },
@@ -45,17 +27,7 @@
       "contentscript/wbx-main-send-guard.js"
     ],
     "matches": [
-      "https://web.whatsapp.com/*",
-      "https://www.messenger.com/*",
-      "https://www.facebook.com/*",
-      "https://www.instagram.com/*",
-      "https://instagram.com/*",
-      "https://voice.google.com/*",
-      "https://www.textnow.com/*",
-      "https://web.snapchat.com/*",
-      "https://www.snapchat.com/web*",
-      "https://www.pof.com/*",
-      "https://pof.com/*"
+      "@legacy"
     ],
     "world": "MAIN"
   }

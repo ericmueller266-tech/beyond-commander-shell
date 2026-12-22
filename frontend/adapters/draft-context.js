@@ -1,0 +1,35 @@
+    function modalBlocks(input) {
+  return [...document.querySelectorAll('dialog[open],[aria-modal="true"],[role="dialog"],[role="alertdialog"],[role="menu"],.dlg-overlay,.gif-overlay')]
+    .some(n => !n.contains(input) && !n.closest('[hidden],[aria-hidden="true"]') &&
+      n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden');
+}
+    function watchComposer(input) {
+  const area = input.closest('footer,.CompositionArea,.module-composition-area,[data-testid="conversation-compose-box"],[class*="composer" i],form') || input.parentElement;
+  const selector = '.module-quote,[data-testid*="quoted" i],[data-testid*="reply-context" i],[data-testid*="reply-preview" i],[data-quoted-message-id],[data-reply-to],[class*="reply-preview" i],[aria-label^="Replying to" i],[aria-label^="正在回复"]';
+  const quote = () => area?.querySelector(selector) || null;
+  const signature = node => node && JSON.stringify([node.dataset.quotedMessageId,node.dataset.replyTo,node.dataset.id,node.dataset.messageId,node.textContent]);
+  const original = quote(), before = signature(original);
+  // One observer per composer, including changes which were reverted before
+  // translation completed. Drain pending records during synchronous rechecks.
+  const history = watchComposer.history ??= new WeakMap();
+  let entry=history.get(area);
+  if (!entry && area && typeof MutationObserver==='function') {
+    const update=records=>{
+      for (const r of records) {
+        const target=r.target.nodeType===1?r.target:r.target.parentElement;
+        if (target?.closest(selector) || [...r.addedNodes,...r.removedNodes].some(n=>n.matches?.(selector)||n.querySelector?.(selector))) {
+          entry.version++;
+          return;
+        }
+      }
+    };
+    const observer=new MutationObserver(update);
+    entry={version:0,read:()=>{update(observer.takeRecords());return entry.version;}};
+    observer.observe(area,{subtree:true,childList:true,characterData:true,attributes:true,
+      attributeFilter:['data-quoted-message-id','data-reply-to','data-id','data-message-id']});
+    history.set(area,entry);
+  }
+  const version=entry?.read();
+  return () => version===entry?.read() && original === quote() && signature(original) === before && !modalBlocks(input) &&
+    (messageRules.hasThread?.() ?? true);
+}
