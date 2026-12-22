@@ -1,0 +1,328 @@
+// Build-time transformations for the pinned Signal web bridge.
+function replace(source, from, to) {
+    if (source.split(from).length !== 2) throw Error('Send guard anchor changed: '+from.slice(0,80));
+    return source.replace(from, () => to);
+}
+function section(source, start, end, value) {
+    const a=source.indexOf(start), b=source.indexOf(end,a+start.length);
+    if (a<0 || b<0 || source.lastIndexOf(start)!==a) throw Error('Send guard section changed: '+start);
+    return source.slice(0,a)+value+'\n'+source.slice(b);
+}
+
+function editingGesture(e) {
+    if (e.type==='beforeinput') return e.inputType==='insertLineBreak' || e.inputType==='insertCompositionText';
+    if (!e.type.startsWith('key')) return false;
+    return e.isComposing || e.keyCode===229 || (e.key==='Enter'||e.code==='Enter'||e.code==='NumpadEnter') &&
+        e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+}
+const plainDraftSource = require('node:fs').readFileSync(require('node:path').join(__dirname,'../frontend/core/plain-draft.js'),'utf8');
+const {addresses,entityDifference}=require('./translation-entities.cjs');
+// Signal Web already requires a single-use server token for the exact body
+// and recipient. Invalidate the UI approval while that request is in flight.
+exports.signalWeb = source => {
+    const swap = (from,to) => { source=replace(source,from,to); };
+    // Focus and visibility changes can start overlapping status reads. An
+    // older HTTP completion must not supersede a newer SSE status or retry.
+    swap('function loadStatus() {',`let statusRevision=0;
+function loadStatus() {
+  const revision=++statusRevision;`);
+    swap('function setStatus(status,desktop) {','function setStatus(status,desktop) {\n  statusRevision++;');
+    swap('liveSync492?liveSync492.receive(s):setStatus(s.status,s.desktop);',
+        'if(revision===statusRevision)liveSync492?liveSync492.receive(s):setStatus(s.status,s.desktop);');
+    swap("}).catch(() => setStatus('disconnected'));",
+        "}).catch(() => {if(revision===statusRevision)setStatus('disconnected');});");
+    source=source.replaceAll('state.replyTo = ', 'state.replyRevision=(state.replyRevision||0)+1; state.replyTo = ');
+    swap('if (!event.isTrusted || reviewingManual ||',
+         `if (event.type!=='click' || event.detail!==1 || !event.isTrusted || event.repeat || event.isComposing || event.keyCode===229 ||
+      event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.detail>1 ||
+      document.hidden || reviewingManual ||`);
+    swap('const current = () => version === openToken && state.activeId === id && input.value === raw',
+         'const revision=state.replyRevision; const current = () => revision===state.replyRevision && !document.hidden && input.isConnected && version === openToken && state.activeId === id && input.value === raw');
+    swap("input.addEventListener('input',invalidate);",
+         `input.addEventListener('input',invalidate);
+  input.addEventListener('compositionstart',invalidate);
+  document.addEventListener('visibilitychange',invalidate);`);
+    swap("finally { reviewingManual = false; input.removeEventListener('input',invalidate); }",
+         `finally {
+    reviewingManual = false;
+    input.removeEventListener('input',invalidate);
+    input.removeEventListener('compositionstart',invalidate);
+    document.removeEventListener('visibilitychange',invalidate);
+  }`);
+    swap('let reviewingManual = false;',`let reviewingManual = false;
+function sendBridgeReady() {
+  const live=liveSync492?.snapshot();
+  return typingReady && live?.transport==='open' && live.status==='ready' && live.desktop==='online';
+}`);
+    swap('!typingReady || !requireSendTarget()', '!sendBridgeReady() || !requireSendTarget()');
+    swap('!state.sending && typingReady &&', '!state.sending && sendBridgeReady() &&');
+    swap('!state.pendingAttachments.length && typingReady && workspaceTools?.manualReady?.()', '!state.pendingAttachments.length && sendBridgeReady() && workspaceTools?.manualReady?.()');
+    swap('if(!requireSendTarget()||state.sending||workspaceTools?.reviewGuard?.()', "if(!sendBridgeReady()||!workspaceTools)return toast('发送保护未就绪，已阻止发送',true);if(!requireSendTarget()||state.sending||workspaceTools?.reviewGuard?.()");
+    swap('openMediaPicker({api,toast,initialQuery,captionText:', 'openMediaPicker({api,toast,initialQuery,protectCaption:workspaceTools?.protectCaption,captionText:');
+    swap('const doSend = () => {',`const approve=workspaceTools?.protectCaption(caption,[sendBtn]);
+    const doSend = event => {
+      if(!approve?.(event))return;`);
+    swap('installWorkspaceTools({state, api, toast, reloadThread:', 'installWorkspaceTools({state, api, toast, sendPressed:handleSendGesture, reloadThread:');
+    swap('if (event.isTrusted && workspaceTools?.chineseAllowed?.()', `if (!sendBridgeReady() || !workspaceTools?.authorize) return toast('发送保护尚未就绪或连接已断开，草稿已保留',true);
+  if (event.type==='click' && event.isTrusted && workspaceTools?.chineseAllowed?.()`);
+    swap('  return sendMessage();\n}', '  if (workspaceTools.authorize(event)) return sendMessage();\n}');
+    swap('workspaceTools?.beforeSend() || blockChinese', '!sendBridgeReady() || !workspaceTools || workspaceTools.beforeSend() || blockChinese');
+    return source;
+};
+
+// Compare the native draft and caption with the values used by the send handler.
+function signalValueMatches(field) {
+    try {
+        const proto=field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        return Object.getOwnPropertyDescriptor(proto,'value').get.call(field)===field.value;
+    } catch { return false; }
+}
+function signalEdits(field,current,reset,adopt) {
+    let editing;
+    field.addEventListener('beforeinput',e=>{
+        editing=null;
+        if (!e.isTrusted || e.isComposing || shortcutEnabled() || document.activeElement!==field ||
+            !/^(insertText|insertReplacementText|insertFromPaste|insertLineBreak|delete\w+)$/.test(e.inputType))return;
+        const s=current();
+        if (!s || s.rev!==configRev || !s.safe() || !signalValueMatches(field) ||
+            field===input && needsReview() || chineseProblem(field.value))return;
+        const action=editing={s};
+        setTimeout(()=>{if(editing===action)editing=null;},0);
+    },true);
+    field.addEventListener('input',e=>{
+        const s=editing?.s;
+        editing=null;
+        if(applyingDraft && field===input)return;
+        const keep=s && e.isTrusted && !e.isComposing && !shortcutEnabled() && s===current() &&
+            s.rev===configRev && s.safe(field.value) && field.value.trim() &&
+            !chineseProblem(field.value) && signalValueMatches(field);
+        reset();
+        if(keep)adopt({...s,text:field.value,safe:signalScope(state,field)});
+    },true);
+}
+function trackPlain(field) {
+    const snapshot = () => ({safe:signalScope(state,field),rev:configRev});
+    let typed = snapshot(), trustedUntil = 0, lastReason = '';
+    field.addEventListener('beforeinput', e => {
+        if (e.isTrusted && !(field===input && applyingDraft)) trustedUntil = Date.now() + 80;
+    }, true);
+    field.addEventListener('compositionend', e => {
+        if (e.isTrusted && !(field===input && applyingDraft)) typed = snapshot();
+    }, true);
+    field.addEventListener('input', e => {
+        const trusted = (e.isTrusted || Date.now() <= trustedUntil) && !(field===input && applyingDraft);
+        if (trusted) { typed = snapshot(); return; }
+        if (typed?.safe() && typed.rev === configRev) return;
+        typed = null;
+    },true);
+    const check = () => {
+        lastReason = '';
+        const text=plainDraft(field.value);
+        if (text===null) { lastReason = 'not-plain'; return null; }
+        if (!typed) { lastReason = 'no-typed'; return null; }
+        if (!typed.safe()) { lastReason = 'scope'; return null; }
+        if (typed.rev!==configRev) { lastReason = 'rev'; return null; }
+        if (!signalValueMatches(field)) { lastReason = 'value-mismatch'; return null; }
+        if (chineseProblem(text)) { lastReason = 'chinese'; return null; }
+        if (text!==field.value) {
+            field.value=text;
+            if (!typed.safe(text) || !signalValueMatches(field)) { lastReason = 'punct-mismatch'; return null; }
+            typed = snapshot();
+        }
+        return {...snapshot(),text};
+    };
+    check.reason = () => lastReason || 'unknown';
+    return check;
+}
+function signalInputGate() {
+    const plain=trackPlain(input);
+    let permit=null;
+    function invalidate() {
+        confirmed=permit=null;
+        draftRequest++;
+        busy=false;
+    }
+    function verified() {
+        return !!confirmed?.safe && signalValueMatches(input) && confirmed.safe() && confirmed.rev===configRev && isSameDraft(confirmed,snap());
+    }
+    function blocked() {
+        return !input.isConnected || state.threadLoading || !state.activeId || state.sending || document.hidden ||
+            productivity.isOpen() || composing || Date.now()<imeUntil || busy;
+    }
+    function beforeSend(){
+        const once=permit;
+        permit=null;
+        if(!once || blocked() || once.until<Date.now() || !once.safe() || !signalValueMatches(input)) return true;
+        if(!input.value) return false;
+        if(!verified() || confirmed!==once.result || chineseProblem(input.value))return true;
+        confirmed=null;
+        return false;
+    }
+    function authorize(event) {
+        if(!event.isTrusted || event.repeat || !['keydown','click'].includes(event.type) ||
+            event.type==='click' && event.detail!==1 || blocked() || reviewGuard())return false;
+        if(input.value && !verified() && !needsReview()) {
+            const checked=plain();
+            if (checked) confirmed={...snap(),...checked};
+        }
+        if(input.value && !verified()){
+            if (plainDraft(input.value)!==null) {
+                console.warn('[bt-signal-web] plain-rejected:', plain.reason());
+                draftStatus.textContent='草稿、引用或会话已改变，请重新编辑后发送';
+                return false;
+            }
+            draftStatus.textContent='请先'+(shortcutEnabled()?'按翻译快捷键':'按回车')+'翻译，再核对发送';
+            return false;
+        }
+        if(chineseProblem(input.value)){draftStatus.textContent='含中文，请点击发送并单独确认';return false;}
+        const diff=entityDifference(confirmed?.original,input.value);
+        if(diff && (!window.confirm(diff+'\n确认按当前内容发送？') || !verified() || blocked()))return false;
+        permit={result:confirmed,safe:signalScope(state,input),until:Date.now()+300};
+        return true;
+    }
+    signalEdits(input,()=>!permit && !blocked() && confirmed?.safe && confirmed.id===state.activeId &&
+        confirmed.epoch===snap().epoch ? confirmed : null,invalidate,s=>{confirmed=s;});
+    input.addEventListener('compositionstart',invalidate,true);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)invalidate();});
+    input.addEventListener('keydown',e=>{
+        if(e.key!=='Enter' && e.code!=='NumpadEnter' && e.code!=='Enter')return;
+        if(editingGesture(e))return;
+        e.stopImmediatePropagation();
+        if(composing)return;
+        e.preventDefault();
+        if(!e.isTrusted||e.altKey||e.metaKey||e.ctrlKey)return;
+        if(e.repeat||busy||state.sending)return;
+        if(!signalValueMatches(input)){
+            invalidate();draftStatus.textContent='输入框与实际草稿不一致，未发送';return;
+        }
+        if(Date.now()<imeUntil){
+            const safe=signalScope(state,input), ticket=++draftRequest;
+            setTimeout(()=>{
+                if(ticket===draftRequest && safe() && !blocked() && cfg.draft!=='off' && plainDraft(input.value)===null)
+                    void translateDraft();
+            },imeUntil-Date.now()+1);
+            return;
+        }
+        if(blocked())return;
+        if(verified()||plainDraft(input.value)!==null)return sendPressed(e);
+        if(cfg.draft==='off')draftStatus.textContent='请开启输入翻译通道，未发送';
+        else void translateDraft();
+    },true);
+    for(const type of ['keypress','keyup','beforeinput'])input.addEventListener(type,e=>{
+        if(type==='beforeinput'?!/^insert(Paragraph|LineBreak)$/.test(e.inputType):
+            e.key!=='Enter'&&e.code!=='NumpadEnter'&&e.code!=='Enter')return;
+        if(editingGesture(e))return;
+        e.stopImmediatePropagation();
+        e.preventDefault();
+    },true);
+    const button=document.querySelector('#sendBtn');
+    for(const type of ['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','keydown','keypress','keyup']){
+        button?.addEventListener(type,e=>{
+            if(type.startsWith('key')&&!['Enter',' '].includes(e.key))return;
+            e.stopImmediatePropagation();
+            if(type.startsWith('key'))e.preventDefault();
+        },true);
+    }
+    input.closest('form')?.addEventListener('submit',e=>{e.preventDefault();e.stopImmediatePropagation();},true);
+    return {beforeSend,authorize,verified,manualReady:()=>!blocked()};
+}
+
+exports.signalTools=source=>{
+    const swap=(from,to)=>{source=replace(source,from,to);};
+    swap('installWorkspaceTools({state,api,toast,reloadThread})','installWorkspaceTools({state,api,toast,reloadThread,sendPressed})');
+    swap("enabled=v==='shortcut';remember();paint();","enabled=v==='shortcut';configRev++;confirmed=null;remember();paint();");
+    swap('return ()=>enabled;','return Object.assign(()=>enabled,{chord:()=>chord});');
+    swap('let draftRequest=0;','let draftRequest=0;let applyingDraft=false;');
+    swap('if(!s.text.trim())return;busy=true;', 'if(!s.text.trim()||plainDraft(s.text)!==null)return;confirmed=null;busy=true;');
+    swap("lane:'draft',force:cfg.lang==='zh-CN'","lane:'draft',force:true");
+    swap('writeDraft(out);undo=',String.raw`
+        applyingDraft=true;
+        try{writeDraft(out);}finally{applyingDraft=false;}
+        const safe=signalScope(state,input);
+        if(input.value!==out||!signalValueMatches(input)||!canWrite(out))return;
+        await Promise.resolve();
+        if(ticket!==draftRequest||!safe()||rev!==configRev||composing||input.value!==out||!signalValueMatches(input)||document.hidden){
+            draftStatus.textContent='输入框或引用已变化，未发送';return;
+        }
+        undo=`);
+    swap('function cacheDescriptor(',plainDraftSource+'\n'+addresses+'\n'+entityDifference+'\nfunction cacheDescriptor(');
+    swap('confirmed={id:s.id,text:out,epoch};','confirmed={id:s.id,text:out,epoch,safe,rev,original:s.text};');
+    swap("if(cfg.reverse!=='off'){const translated=snap();", "const difference=entityDifference(s.text,out);if(difference){draftStatus.textContent=difference;toast(difference,true);} if(cfg.reverse!=='off'){const translated=snap();");
+    swap("draftStatus.textContent='中文回翻：'+back","draftStatus.textContent=(difference?difference+'\\n':'')+'中文回翻：'+back");
+    swap("cfg.draft!=='off' && !!confirmed && isSameDraft(confirmed,snap())","cfg.draft!=='off' && sending.verified()");
+    source=section(source,' function beforeSend(){if(productivity.isOpen())',' let replyGeneration=0;',
+        protectCaption+'\n'+editingGesture+'\n'+signalValueMatches+'\n'+signalEdits+'\n'+trackPlain+'\n'+signalInputGate+'\n const sending=signalInputGate();');
+    swap('return {beforeSend,reviewGuard,chineseAllowed,manualReady:()=>chineseAllowed()',
+        'return {protectCaption,beforeSend:sending.beforeSend,authorize:sending.authorize,reviewGuard,chineseAllowed,manualReady:()=>sending.manualReady()&&chineseAllowed()');
+    return source;
+};
+// GIF preview editors live outside #composerInput and have separate send
+// callbacks. Bind authorization to the exact preview node and reply.
+function protectCaption(caption, buttons) {
+    const plain=trackPlain(caption);
+    let version=0, result, composing=false, until=0, translating=false;
+    const invalidate=()=>{version++;result=null;};
+    const hint=text=>toast(text,true);
+    signalEdits(caption,()=>!composing && Date.now()>=until ? result : null,invalidate,s=>{result=s;});
+    caption.addEventListener('compositionstart',()=>{invalidate();composing=true;},true);
+    caption.addEventListener('compositionend',()=>{composing=false;until=Date.now()+100;},true);
+    for (const type of ['keydown','keypress','keyup','beforeinput']) caption.addEventListener(type,async e=>{
+        const enter=e.key==='Enter'||e.code==='NumpadEnter'||e.code==='Enter';
+        const shortcut=shortcutEnabled() && type==='keydown' && draftChord(e)===shortcutEnabled.chord();
+        if (!shortcut && !enter && !(type==='beforeinput' && /^insert(Paragraph|LineBreak)$/.test(e.inputType))) return;
+        if (editingGesture(e))return;
+        e.stopImmediatePropagation();
+        if (composing)return;
+        e.preventDefault();
+        if (type!=='keydown'||!e.isTrusted)return;
+        if (Date.now()<until || e.repeat || translating || plainDraft(caption.value)!==null) return;
+        invalidate();
+        if (shortcutEnabled()&&!shortcut)return hint('请先按翻译快捷键翻译说明文字');
+        if (!caption.value)return;
+        if (!state.activeId||cfg.draft==='off'||state.threadLoading)return hint('聊天或翻译通道未就绪');
+        const current=version, rev=configRev, safe=signalScope(state,caption);
+        translating=true;
+        try {
+            const captionValid=()=>current===version && configRev===rev && !document.hidden && safe() && signalValueMatches(caption);
+            const out=await translateText({id:state.activeId,message:'caption',text:caption.value,to:cfg.lang,lane:'draft',force:true,context:[],captionValid});
+            if (!captionValid())return;
+            if (!out?.trim()||chineseProblem(out))return hint('说明文字仍含中文或为空，未发送');
+            const original=caption.value;
+            caption.value=out;
+            if (caption.value!==out || !signalValueMatches(caption))return hint('说明文字写入异常，未发送');
+            await Promise.resolve();
+            if (version===current && configRev===rev && safe(out) && signalValueMatches(caption)) {
+                result={rev,original,safe:signalScope(state,caption)};
+                toast(entityDifference(original,out)||'说明已翻译，请核对后点击发送');
+            }
+        } catch {if(version===current)hint('说明翻译失败，未发送');}
+        finally {translating=false;}
+    },true);
+    for(const b of buttons)for(const type of ['pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','keydown','keypress','keyup']){
+        b.addEventListener(type,e=>{
+            if(type.startsWith('key')&&!['Enter',' '].includes(e.key))return;
+            e.stopImmediatePropagation();
+            if(type.startsWith('key'))e.preventDefault();
+        },true);
+    }
+    return e=>{
+        if(!e?.isTrusted||e.type!=='click'||e.detail!==1||!buttons.includes(e.currentTarget)||
+            translating||composing||Date.now()<until||document.hidden||!caption.isConnected||state.threadLoading||state.sending)return false;
+        if (caption.value && !result) result=plain();
+        if(!signalValueMatches(caption) || caption.value && (!result?.safe() || result.rev!==configRev || chineseProblem(caption.value))){
+            hint('请先在说明框翻译，核对后点击发送');return false;
+        }
+        const diff=entityDifference(result?.original,caption.value);
+        if(diff && (!window.confirm(diff+'\n确认按当前说明发送？') || !result?.safe() || !signalValueMatches(caption)))return false;
+        invalidate();
+        return true;
+    };
+}
+
+exports.signalPicker=source=>{
+    const swap=(from,to)=>{source=replace(source,from,to);};
+    swap("captionText='', choose, onClose","captionText='', choose, onClose, protectCaption");
+    swap('const doSend = async format => {','const approve=draft?null:protectCaption?.(caption,[sendBtn,videoBtn]);\n    const doSend = async (format,event) => {\n      if(!draft&&!approve?.(event))return;');
+    for(const format of ['gif','video'])swap("() => doSend('"+format+"')","e => doSend('"+format+"',e)");
+    return source;
+};
