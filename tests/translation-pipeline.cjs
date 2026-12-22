@@ -21,8 +21,16 @@ test('isolation protects addresses in the draft, context and instruction without
 test('web and bridge preserve sentence stops, decimal values and link ownership', () => {
   for (const { isolate, entityDifference } of [pipeline, require('../tools/translation-entities.cjs')]) {
     const text = 'Good.Morning ok.thanks ex.org';
+    assert.equal(isolate('Good.Morning? ok.thanks!').text, 'Good.Morning? ok.thanks!');
     const safe = isolate(text);
     assert.equal(safe.text, 'Good.Morning ok.thanks __BT_URL_0__');
+    for (const link of ['orders.design/private-document','docs.engineering','x.studio','x.ai','x.io','x.co',
+                        'host.academy:8443','new.photography/p?q=secret']) {
+      const masked = isolate('查看 '+link);
+      assert.equal(masked.text, '查看 __BT_URL_0__');
+      assert.equal(masked.restore(masked.text), '查看 '+link);
+      assert.ok(entityDifference(link, 'changed.com'));
+    }
     assert.equal(safe.restore(safe.text.replace('__BT_URL_', '__bt_url_')), text);
     assert.throws(() => safe.restore('__bt_url_1__'));
     assert.throws(() => isolate('ok').restore('__bt_url_0__'));
@@ -49,6 +57,10 @@ test('entity warning includes both sides for changed numbers, currencies, emails
 
 test('foreground FIFO is reserved for user work and hovering promotes a waiting history row just once', () => {
   const queue = pipeline.waitingTranslations();
+  const cancelled = { priority: 0 };
+  queue.add(cancelled);
+  assert.ok(queue.remove(cancelled));
+  assert.equal(queue.next(true), undefined);
   const add = (...input) => {
     const task = { priority: pipeline.translationPriority(...input) };
     queue.add(task);

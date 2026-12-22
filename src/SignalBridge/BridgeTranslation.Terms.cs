@@ -7,7 +7,7 @@ namespace BeyondShell.SignalBridge;
 internal sealed partial class BridgeTranslation
 {
     // Match tools/translation-entities.cjs. Only source tokens may be restored.
-    static readonly Regex Address = new(@"https?:\/\/[^\s<>""“”。，、；！？]+|(?<![a-z0-9_.+-])[a-z0-9_.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}|(?<![a-z0-9_.@-])(?:www\.(?:[a-z0-9-]+\.)*[a-z0-9-]+|(?:[a-z0-9-]+\.)+(?:[a-z]{2}|com|org|net|edu|gov|mil|int|biz|info|name|pro|app|dev|xyz|online|shop|store|site|tech|cloud|live|link|top|me|tel|mobi|travel|museum|asia|club|work|news|email|digital|agency|finance|solutions|company|services|network|world|space|today|media|video|social|support|website|test|example|xn--[a-z0-9-]+)(?![a-z0-9-]))(?::\d+)?(?:[/?#][^\s<>""“”。，、；！？]*)?",
+    static readonly Regex Address = new(@"https?:\/\/[^\s<>""“”。，、；！？]+|(?<![a-z0-9_.+-])[a-z0-9_.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}|(?<![a-z0-9_.@-])(?:www\.(?:[a-z0-9-]+\.)*[a-z0-9-]+|(?:[a-z0-9-]+\.)+(?:[a-z]{2}|com|org|net|edu|gov|mil|int|biz|info|name|pro|app|dev|xyz|online|shop|store|site|tech|cloud|live|link|top|me|tel|mobi|travel|museum|asia|club|work|news|email|digital|agency|finance|solutions|company|services|network|world|space|today|media|video|social|support|website|design|engineering|studio|art|[a-z]{3,63}(?=\/|:\d+|[?#][a-z0-9])|test|example|xn--[a-z0-9-]+)(?![a-z0-9-]))(?::\d+)?(?:[/?#][^\s<>""“”。，、；！？]*)?",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(250));
 
     sealed class Isolation(string all)

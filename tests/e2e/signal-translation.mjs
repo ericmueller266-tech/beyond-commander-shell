@@ -91,7 +91,11 @@ function control(value=''){
     }});
 }
 {
-  const state={activeId:'room',replyTo:{messageId:'A'}};
+  const {TranslationScheduler}=await load('public/translation-scheduler.js');
+  const scheduler=new TranslationScheduler({limit:1});
+  const translateCode=ui.slice(ui.indexOf('async function translateText('),ui.indexOf('let draftRequest=0;'));
+  const requests=[];
+  const state={activeId:'room',replyTo:{messageId:'A'},messages:[]};
   const input=control('Hello'),button=control(),document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
   let now=1000,translated=0,sent=0,timeout;
   const sandbox={state,input,document,HTMLTextAreaElement:Textarea,Date:{now:()=>now},configRev:1,confirmed:null,busy:false,composing:false,
@@ -99,9 +103,14 @@ function control(value=''){
     productivity:{isOpen:()=>false},needsReview:()=>false,reviewGuard:()=>false,shortcutEnabled:()=>false,toast(){},
     setTimeout(fn){timeout=fn;},clearTimeout(){},chineseProblem,isSameDraft,
     snap:()=>({text:input.value,id:state.activeId,epoch:1}),
-    translateDraft(){translated++;},translateText:async()=> 'Caption',
+    translateDraft(){translated++;},scheduler,epoch:1,performance,AbortSignal,scopeReady:Promise.resolve(),account:'fixture',
+    location:{hostname:'localhost'},jobs:new Map(),cache:{get:async()=>null,set:async()=>{}},
+    isAIProvider:()=>false,isCustomProvider:()=>false,MODELS:{},normalizeModel:()=>'',normalizeAPIFormat:()=>'',
+    configSignatureParts:()=>[],cacheIdentity:(...args)=>JSON.stringify(args),metric(){},
+    api:async(url,{body})=>{requests.push([url,JSON.parse(body)]);return {text:'Caption'};},
     sendPressed(e){if(gate.authorize(e)&&!gate.beforeSend())sent++;}};
-  const gate=vm.runInNewContext(guards+'\n'+gateCode+'\nsignalInputGate()',sandbox);
+  sandbox.cfg.profiles={edge:{}};
+  const gate=vm.runInNewContext(guards+'\n'+translateCode+'\n'+gateCode+'\nsignalInputGate()',sandbox);
   const approve=()=>{sandbox.confirmed={...sandbox.snap(),rev:1,safe:vm.runInNewContext('signalScope(state,input)',sandbox)};};
   const click={type:'click',detail:1,isTrusted:true,currentTarget:button};
   await input.fire('keydown');
@@ -147,9 +156,19 @@ function control(value=''){
     assert.ok(!(await caption.fire(type,gesture)).stopped);
   assert.ok(!(await caption.fire('beforeinput',{inputType:'insertLineBreak'})).stopped);
   await caption.fire('keydown');assert.equal(caption.value,'Caption');
+  assert.deepEqual(requests.map(([url,body])=>[url,body.text,body.interactive]),[['/api/translate','说明',true]]);
   assert.ok(release(click));assert.equal(release(click),false);
   caption.value="What's it on?";await caption.fire('input');assert.ok(release(click));
   caption.value='。';await caption.fire('input');assert.ok(release(click));assert.equal(caption.value,'.');
+  let resume;
+  const holding=scheduler.enqueue({priority:0,run:()=>new Promise(resolve=>{resume=resolve;})});
+  caption.value='旧说明';await caption.fire('input');now+=500;
+  const stale=caption.fire('keydown');
+  await new Promise(done=>setImmediate(done));
+  state.replyTo={messageId:'changed'};
+  resume();await holding;await stale;
+  assert.equal(requests.length,1,'a queued caption cannot outlive its quote');
+  assert.equal(caption.value,'旧说明');
   caption.value='说明';await caption.fire('input');now+=500;await caption.fire('keydown');state.replyTo=null;
   assert.equal(release(click),false);
 }

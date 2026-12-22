@@ -2,7 +2,7 @@
 // by the isolated translator; the MAIN world never receives these functions.
 function addresses(text, visit) {
   return text.replace(
-    /https?:\/\/[^\s<>"“”。，、；！？]+|(?<![a-z0-9_.+-])[a-z0-9_.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}|(?<![a-z0-9_.@-])(?:www\.(?:[a-z0-9-]+\.)*[a-z0-9-]+|(?:[a-z0-9-]+\.)+(?:[a-z]{2}|com|org|net|edu|gov|mil|int|biz|info|name|pro|app|dev|xyz|online|shop|store|site|tech|cloud|live|link|top|me|tel|mobi|travel|museum|asia|club|work|news|email|digital|agency|finance|solutions|company|services|network|world|space|today|media|video|social|support|website|test|example|xn--[a-z0-9-]+)(?![a-z0-9-]))(?::\d+)?(?:[/?#][^\s<>"“”。，、；！？]*)?/gi,
+    /https?:\/\/[^\s<>"“”。，、；！？]+|(?<![a-z0-9_.+-])[a-z0-9_.+-]+@(?:[a-z0-9-]+\.)+[a-z]{2,}|(?<![a-z0-9_.@-])(?:www\.(?:[a-z0-9-]+\.)*[a-z0-9-]+|(?:[a-z0-9-]+\.)+(?:[a-z]{2}|com|org|net|edu|gov|mil|int|biz|info|name|pro|app|dev|xyz|online|shop|store|site|tech|cloud|live|link|top|me|tel|mobi|travel|museum|asia|club|work|news|email|digital|agency|finance|solutions|company|services|network|world|space|today|media|video|social|support|website|design|engineering|studio|art|[a-z]{3,63}(?=\/|:\d+|[?#][a-z0-9])|test|example|xn--[a-z0-9-]+)(?![a-z0-9-]))(?::\d+)?(?:[/?#][^\s<>"“”。，、；！？]*)?/gi,
     (value) => {
       let body = value.replace(/[.,!?;:'）】\]}]+$/u, '');
       if (body.endsWith(')')) {
@@ -87,11 +87,12 @@ function waitingTranslations() {
   const drafts = [],
     foreground = [],
     history = [];
+  const queue = task => task.priority === 0 ? drafts : task.priority < 2 ? foreground : history;
   function add(task) {
-    (task.priority === 0 ? drafts : task.priority === 0 ? drafts : task.priority < 2 ? foreground : history).push(task);
+    queue(task).push(task);
   }
   function remove(task) {
-    const list = task.priority < 2 ? foreground : history;
+    const list = queue(task);
     const i = list.indexOf(task);
     if (i < 0) return false;
     list.splice(i, 1);

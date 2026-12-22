@@ -265,8 +265,9 @@ function protectCaption(caption, buttons) {
         const current=version, rev=configRev, safe=signalScope(state,caption);
         translating=true;
         try {
-            const out=await translateText({id:state.activeId,message:'caption',text:caption.value,to:cfg.lang,lane:'draft',force:true,context:[]});
-            if (current!==version||configRev!==rev||!safe()||document.hidden)return;
+            const captionValid=()=>current===version && configRev===rev && !document.hidden && safe() && signalValueMatches(caption);
+            const out=await translateText({id:state.activeId,message:'caption',text:caption.value,to:cfg.lang,lane:'draft',force:true,context:[],captionValid});
+            if (!captionValid())return;
             if (!out?.trim()||chineseProblem(out))return hint('说明文字仍含中文或为空，未发送');
             const original=caption.value;
             caption.value=out;
