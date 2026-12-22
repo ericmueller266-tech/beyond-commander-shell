@@ -81,7 +81,7 @@ function signalEdits(field,current,reset,adopt) {
     let editing;
     field.addEventListener('beforeinput',e=>{
         editing=null;
-        if (!e.isTrusted || e.isComposing || shortcutEnabled() || document.activeElement!==field ||
+        if (!e.isTrusted || e.isComposing || document.activeElement!==field ||
             !/^(insertText|insertReplacementText|insertFromPaste|insertLineBreak|delete\w+)$/.test(e.inputType))return;
         const s=current();
         if (!s || s.rev!==configRev || !s.safe() || !signalValueMatches(field) ||
@@ -93,7 +93,7 @@ function signalEdits(field,current,reset,adopt) {
         const s=editing?.s;
         editing=null;
         if(applyingDraft && field===input)return;
-        const keep=s && e.isTrusted && !e.isComposing && !shortcutEnabled() && s===current() &&
+        const keep=s && e.isTrusted && !e.isComposing && s===current() &&
             s.rev===configRev && s.safe(field.value) && field.value.trim() &&
             !chineseProblem(field.value) && signalValueMatches(field);
         reset();
@@ -198,14 +198,15 @@ function signalInputGate() {
         if(Date.now()<imeUntil){
             const safe=signalScope(state,input), ticket=++draftRequest;
             setTimeout(()=>{
-                if(ticket===draftRequest && safe() && !blocked() && cfg.draft!=='off' && plainDraft(input.value)===null)
+                if(ticket===draftRequest && safe() && !blocked() && !shortcutEnabled() && cfg.draft!=='off' && plainDraft(input.value)===null)
                     void translateDraft();
             },imeUntil-Date.now()+1);
             return;
         }
         if(blocked())return;
         if(verified()||plainDraft(input.value)!==null)return sendPressed(e);
-        if(cfg.draft==='off')draftStatus.textContent='请开启输入翻译通道，未发送';
+        if(shortcutEnabled())draftStatus.textContent='请先按 '+shortcutEnabled.chord()+' 翻译，再按回车发送';
+        else if(cfg.draft==='off')draftStatus.textContent='请开启输入翻译通道，未发送';
         else void translateDraft();
     },true);
     for(const type of ['keypress','keyup','beforeinput'])input.addEventListener(type,e=>{

@@ -175,7 +175,7 @@ jobs:
           node tests/e2e/native-download.cjs payload/resources/app/patch/inject
           node tests/e2e/pet-actions.cjs payload/resources/app/ui
           node tests/e2e/listen-pane.cjs payload/resources/app/patch/inject
-          # 回归覆盖网页与 Signal 的快捷键翻译，回车不得发送草稿。
+          # 快捷键只翻译，回车发送仍需核验，不能直接发出中文原文。
           node tests/e2e/draft-shortcut.cjs payload/resources/app/patch/inject
           node tests/e2e/signal-desktop-menu.cjs payload/resources/app/ui
           node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject

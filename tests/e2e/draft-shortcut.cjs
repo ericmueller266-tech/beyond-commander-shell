@@ -39,8 +39,8 @@ hooks.fetch = async d => {
     await sig.addScriptTag({content:[widget.draftChord,widget.setupShortcut,widget.signalWidget].join('\n')});
     await sig.evaluate(()=>{
       const input=document.createElement('textarea'),bar=document.createElement('div');document.body.replaceChildren(input,bar);
-      window.sends=window.translations=0;
-      input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing)window.sends++});
+      window.gateEnters=window.translations=0;
+      input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();window.gateEnters++;}});
       window.signalWidget(input,bar,(_,parent,options,v,change)=>{
         const sel=document.createElement('select');
         for(const [id,label] of options)sel.add(new Option(label,id));sel.value=v;
@@ -50,10 +50,10 @@ hooks.fetch = async d => {
     await sig.locator('select').selectOption('shortcut');
     await sig.locator('textarea').focus();
     await sig.keyboard.press('Enter');await sig.keyboard.press('F8');await sig.keyboard.press('Enter');
-    assert.deepEqual(await sig.evaluate(()=>[window.sends,window.translations]),[0,1]);
+    assert.deepEqual(await sig.evaluate(()=>[window.gateEnters,window.translations]),[2,1]);
     await sig.keyboard.press('Shift+Enter');assert.equal(await sig.locator('textarea').inputValue(),'\n');
     await sig.locator('select').selectOption('default');await sig.locator('textarea').press('Enter');
-    assert.equal(await sig.evaluate(()=>window.sends),1);
+    assert.equal(await sig.evaluate(()=>window.gateEnters),3);
     await sig.close();
     page.setDefaultTimeout(8000);
     await page.goto('https://web.whatsapp.com/');
@@ -63,8 +63,10 @@ hooks.fetch = async d => {
     await page.keyboard.press('Alt+t');
     await page.getByText('快捷键　Alt+T',{exact:true}).waitFor();
     await page.evaluate(()=>{
-      window.sent=0;document.getElementById('send').onclick=()=>window.sent++;
-      document.getElementById('box').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing)window.sent++});
+      const box=document.getElementById('box');
+      window.sent=[];
+      document.getElementById('send').onclick=()=>{window.sent.push(box.innerText);box.replaceChildren();};
+      box.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing)window.sent.push('raw Enter')});
     });
     await page.click('#box');await page.keyboard.insertText('你好，明天见');
     await page.locator('#box').dispatchEvent('compositionstart');
@@ -72,21 +74,28 @@ hooks.fetch = async d => {
     await page.locator('#box').dispatchEvent('compositionend');
     await page.keyboard.press('Enter');await page.waitForTimeout(420);
     assert.equal(await box(),'你好，明天见');
-    assert.equal(await page.evaluate(()=>window.sent),0);
+    assert.deepEqual(await page.evaluate(()=>window.sent),[]);
     await page.keyboard.down('Alt');await page.keyboard.down('t');await page.keyboard.down('t');await page.keyboard.up('t');await page.keyboard.up('Alt');
     await page.waitForFunction(()=>document.getElementById('box').innerText.includes('Hello, see you tomorrow'));
-    await page.getByText('已翻译，请核对后点击发送',{exact:true}).waitFor();
-    await page.keyboard.press('Enter');await page.waitForTimeout(650);
-    assert.equal(await page.evaluate(()=>window.sent),0);
-    assert.equal(await box(),'Hello, see you tomorrow');
+    await page.getByText('已翻译，再按 Enter 或点击发送',{exact:true}).waitFor();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>window.sent.length===1);
+    await page.locator('#ct-toast').waitFor({state:'hidden'});
+    await page.click('#box');await page.keyboard.insertText('你好，明天见');
+    await page.keyboard.press('Alt+t');
+    await page.waitForFunction(()=>document.getElementById('box').innerText==='Hello, see you tomorrow');
+    await page.getByText('已翻译，再按 Enter 或点击发送',{exact:true}).waitFor();
     await page.locator('#send').click();
-    await page.waitForFunction(()=>window.sent===1);
+    await page.waitForFunction(()=>window.sent.length===2);
+    await page.click('#box');await page.keyboard.insertText('What?');await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>window.sent.length===3);
+    assert.deepEqual(await page.evaluate(()=>window.sent),['Hello, see you tomorrow','Hello, see you tomorrow','What?']);
     const saved=store['gm:translate:chat-tr-all-v3:https://web.whatsapp.com'];
     assert.equal(saved.sendMode,'shortcut');assert.equal(saved.translateShortcut,'Alt+T');
     await page.reload();await page.locator('#bt-rail').waitFor();await page.locator('#box').click();await page.keyboard.insertText('你好，明天见');
     assert.equal(await box(),'你好，明天见');await page.keyboard.press('Enter');await page.waitForTimeout(600);assert.equal(await box(),'你好，明天见');
     await page.keyboard.press('Alt+t');await page.waitForFunction(()=>document.getElementById('box').innerText.includes('Hello, see you tomorrow'));
     assert.deepEqual(errors,[]);
-    console.log('PASS custom shortcut only translates and Enter does not send');
+    console.log('PASS custom shortcut translates and Enter sends translated draft while blocking untranslated Chinese');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});
