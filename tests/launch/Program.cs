@@ -62,6 +62,38 @@ internal static partial class Core
         Console.WriteLine("PASS editor failure codes, timeout and private body isolation");
     }
 
+    static async Task CheckReloadSession()
+    {
+        foreach(var mode in new[]{"active","switch","rejected","other"}){
+            bool selected=true;
+            int attempts=0,attachments=0;
+            Cdp pipe=null;
+            pipe=new Cdp(raw=>{
+                var command=JsonNode.Parse(raw);
+                int id=(int)command["id"];
+                if(J.S(command,"method")=="Target.attachToTarget"){
+                    if(J.S(command["params"],"targetId")!="page")throw new Exception("wrong target");
+                    if(++attachments==2 && mode=="switch")selected=false;
+                    pipe.Receive(J.Stringify(new{id,result=new{sessionId="s"+attachments}}));
+                    return;
+                }
+                if(J.S(command,"method")!="Page.reload" || J.S(command,"sessionId")!="s"+(++attempts) ||
+                    !J.IsTrue(command["params"]["ignoreCache"]))throw new Exception("invalid refresh");
+                if(attempts==1 || mode=="rejected")
+                    pipe.Receive(J.Stringify(new{id,error=new{code=-32000,message=mode=="other"?"Page busy":"Not attached to an active page"}}));
+                else pipe.Receive(J.Stringify(new{id,result=new{}}));
+            });
+            try{
+                bool ok=await ReloadSelected(pipe,"page",true,()=>selected);
+                if(mode is "other" or "rejected" || ok!=selected)throw new Exception("unexpected reload");
+            }catch(Cdp.ProtocolError) when(mode=="other"){}
+            catch(InvalidOperationException) when(mode=="rejected"){}
+            finally{pipe.Close();}
+            if(attempts!=(mode is "switch" or "other"?1:2))throw new Exception("duplicate reload");
+        }
+        Console.WriteLine("PASS stale navigation session, bounded refresh and target switch");
+    }
+
     static void CheckRedirectResume()
     {
         const string sid = "redirect-session", requestId = "interception-job-302";
@@ -88,6 +120,30 @@ internal static partial class Core
                 calls.Any(c => J.S(c, "sessionId") != sid || !JsonNode.DeepEquals(c["params"], J.Node(new { requestId }))))
                 throw new Exception("302 must preserve Location and resume at the response stage");
         }
+        foreach(var phrase in new[]{null,""," ","OK"}){
+            var success=paused.DeepClone();
+            success["responseStatusCode"]=200;
+            success["responseStatusText"]=phrase;
+            success["responseHeaders"]=new JsonArray(new JsonObject{["name"]="Content-Type",["value"]="text/html"});
+            var calls=new List<JsonNode>();
+            Cdp client=null;
+            client=new Cdp(raw=>{
+                var command=JsonNode.Parse(raw);
+                calls.Add(command);
+                client.Receive(J.Stringify(new{id=(int)command["id"],result=new{}}));
+            });
+            var page=new PatchPage{cdp=client,sid=sid};
+            patchPages.Add(page);
+            try{patchPageRequest(client,sid,success);}
+            finally{patchPages.Remove(page);client.Close();}
+            var sent=calls.Single();
+            var args=sent["params"].AsObject();
+            if(J.S(sent,"method")!="Fetch.continueResponse" || (int)args["responseCode"]!=200 ||
+               (phrase=="OK" ? J.S(args,"responsePhrase")!="OK" : args.ContainsKey("responsePhrase")) ||
+               !J.Stringify(args["responseHeaders"]).Contains("publickey-credentials-get=()"))
+                throw new Exception("invalid intercepted response");
+        }
+        Console.WriteLine("PASS managed document without HTTP reason phrase");
         var rejected = new List<string>();
         Cdp broken = null;
         broken = new Cdp(raw => {
@@ -140,6 +196,7 @@ internal static partial class Core
         try
         {
             CheckRedirectResume();
+            await CheckReloadSession();
             await CheckSendEditorReasons();
             injectIsolated="fixture-isolated";injectMain="fixture-main";
             c.pages.Add(sid);other.pages.Add(sid);

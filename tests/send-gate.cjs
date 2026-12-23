@@ -82,6 +82,29 @@ function fixture(overrides = {}) {
   return f;
 }
 
+test('slow final checks stay bound to the admitted event and unchanged draft',async()=>{
+  for(const kind of ['enter','click'])for(const change of ['none','late','other','phase','model','han']){
+    const f=fixture(), {gate,el,event}=f;
+    if(kind==='enter')f.button=null;
+    let result;
+    f.onDispatch=()=>{
+      event.eventPhase=1;
+      if(change==='late')f.now+=301;
+      const accepted=f.button ? gate.acceptButton(event,f.button,el,el,false) && gate.acknowledge(kind,f.button)
+        : gate.acceptEnter(event,el,el,true);
+      if(!accepted){result=false;return;}
+      f.now+=301;
+      if(change==='phase')event.eventPhase=0;
+      if(change==='model')f.changed=true;
+      if(change==='han')f.draft.text='中文';
+      result=gate.finalModel(kind,f.button,change==='other'?{eventPhase:1}:event);
+    };
+    await gate.release(el,f.button);
+    assert.equal(result,change==='none',kind+' '+change);
+    assert.equal(gate.finalModel(kind,f.button,event),false);
+  }
+});
+
 test('desktop final model is checked after acknowledgement for each event',async()=>{
   for(const kind of ['click','submit','enter']){
     const f=fixture(), {gate,el,event}=f;

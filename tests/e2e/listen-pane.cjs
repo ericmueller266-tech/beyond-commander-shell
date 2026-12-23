@@ -40,7 +40,7 @@ for (const op of ['listenStatus', 'listenStart', 'listenStop', 'listenCancel', '
   const actions=await page.locator('#bt-rail [data-bt-action]:visible').evaluateAll(nodes=>nodes.map(n=>n.dataset.btAction));
   check(actions.join(',')==='translate,replies,crm,replyClock,listen,phoneShot,more','默认侧栏按序显示翻译、回复、客户、计时、录音、截屏、更多');
   const shot=page.locator('#bt-rail [data-bt-action="phoneShot"]');
-  check(await shot.locator('svg path').count()>0,'截屏使用侧栏图标');
+  check(await shot.locator('svg[fill="none"][stroke="currentColor"] path').count()===1,'截屏使用跟随主题的线条苹果图标');
   await shot.click();
   const preview=page.getByRole('dialog',{name:'手机截屏'});
   await preview.waitFor({timeout:3000});

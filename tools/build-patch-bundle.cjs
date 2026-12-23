@@ -115,7 +115,9 @@ if (path.basename(patchDir) === 'patch') {
   const rows = fs.readFileSync(path.join(__dirname, 'assets/update-notes.txt'), 'utf8').trimEnd().split(/\r?\n/);
   const sites=registry.filter(site=>!site.desktop).map(site=>{
     if(!site.launchName || !site.matches.some(m=>site.launchUrl?.startsWith(m.slice(0,-1))))throw Error('Invalid launch target: '+site.id);
-    return [site.id,site.launchName];
+    const icon={textnow:['textnow.webp','webp'],badoo:['badoo.ico','x-icon'],'google-voice':['google-voice.svg','svg+xml'],pof:['pof.png','png']}[site.id];
+    // 同一份图片用于网站入口和可保存为 PNG 的分身图标。
+    return [site.id,site.launchName,icon?'data:image/'+icon[1]+';base64,'+fs.readFileSync(path.join(frontend,'ui',icon[0])).toString('base64'):''];
   });
   const parts = moduleSource('ui/app.js').replace('/* registered-sites */ []', JSON.stringify(sites)).split(/^\/\/ #update-notes\r?$/m);
   if (parts.length !== 2 || rows.some(row => !/^[^　]+　[^　]+$/.test(row)))

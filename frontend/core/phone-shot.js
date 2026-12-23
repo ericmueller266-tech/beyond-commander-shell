@@ -1,5 +1,9 @@
+function phoneShotIconPath() {
+  return 'M16.6 2C16.3 4.3 14.7 5.7 12.4 6C12.7 3.9 14.1 2.5 16.6 2ZM20 9C16.4 11.2 17 15.3 20.4 16.8C19 20 17.5 22 15.7 22C14.4 22 13.7 21.1 12 21.1S9.7 22 8.5 22C6.2 22 3.3 16.9 3.3 12.9C3.3 9.3 5.5 7 8.5 7C10 7 11.1 8 12.2 8S14.9 7 16.3 7C17.8 7 19.1 7.7 20 9Z';
+}
+
 // 原图和预览仅在本地处理。提交前重新核对目标，绝不触发发送。
-function openPhoneShot(insert) {
+function openPhoneShot(insert, initialFile) {
   const shotOptions = {
     mode: 'cover',          // 'cover' | 'prepend' | 'transparent'
     bgColor: '#ffffff',
@@ -637,8 +641,8 @@ function openPhoneShot(insert) {
   field('signal2','副卡信号',{min:0,max:4},more);
   for(const [key,label] of Object.entries({charging:'充电',lowPower:'低电量',vpn:'VPN',bluetooth:'蓝牙',alarm:'闹钟',homeBar:'底部横条',carrierEnabled:'用运营商替代时间'}))field(key,label,'checkbox',more);
   field('carrierText','运营商','text',more).maxLength=30;
-  file.onchange=async()=>{
-    const source=file.files[0];file.value='';
+  file.onchange=()=>{const source=file.files[0];file.value='';void load(source);};
+  async function load(source){
     if(!source)return;
     const mark=++ticket;
     ok.disabled=true;
@@ -653,7 +657,7 @@ function openPhoneShot(insert) {
       render();empty.hidden=true;preview.hidden=false;pick.textContent='更换图片';ok.disabled=false;
       hint.textContent='仅插入当前聊天，确认后再发送。';
     }catch{if(mark===ticket)hint.textContent='请选择较小的 PNG、JPG 或 WebP 图片。';}
-  };
+  }
   ok.onclick=async e=>{
     if(!e.isTrusted||!image||ok.disabled)return;
     if(Object.values(controls).some(n=>!n.validity.valid||(!n.value&&n.type!=='text'))){hint.textContent='请检查时间、电量和更多设置中的数值。';return;}
@@ -669,4 +673,5 @@ function openPhoneShot(insert) {
     finally{ok.disabled=pick.disabled=false;}
   };
   document.body.append(dialog);dialog.showModal();
+  if(initialFile){pick.hidden=true;void load(initialFile);}
 }

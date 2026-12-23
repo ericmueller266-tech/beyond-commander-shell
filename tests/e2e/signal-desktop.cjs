@@ -207,8 +207,16 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    assert.match(await isolated.locator('#ct-toast').textContent(),/编辑器草稿、会话或保护状态不一致/);
    assert.deepEqual(await evaluate('delivered'),[]);
    world=electron;
+   // Simulate a busy renderer during the synchronous final Quill read.
+   hooks.verifyDraft=async ({tag})=>{
+     await evaluate("q.root.addEventListener('bt-recheck-"+tag+"-enter',()=>{const end=performance.now()+320;while(performance.now()<end){}},{once:true,capture:true})");
+     return 'ok';
+   };
    await input.press('Enter');
-   await isolated.locator('.ql-editor[data-sent="1"]').waitFor();
+   await isolated.locator('.ql-editor[data-sent="1"]').waitFor({timeout:4000}).catch(async err=>{
+     console.error(await isolated.locator('#ct-toast').textContent());throw err;
+   });
+   delete hooks.verifyDraft;
    assert.deepEqual(await evaluate('delivered'),['dasd1']);
    // A restored Quill model can have content before any trusted input.
    await evaluate("q.setText('Restored text','silent');q.setSelection(13,0,'silent');void 0");
@@ -274,6 +282,30 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  assert.equal(await page.evaluate(()=>bodySent),'Assad');
  assert.ok(log.filter(op=>op==='verifyDraft').length>resumeReads);
  translation='Hello';
+ // Expiration only reminds the user. Exercise both manual Enter routes.
+ hooks.sdTyping=hooks.replyDue=hooks.replyRead=async()=>({ok:true});
+ await page.locator('#bt-rail [data-bt-action="replyClock"]').click();
+ const reminder=page.locator('#bt-reply-clock');
+ await reminder.locator('select').selectOption('custom');
+ await reminder.locator('input').fill('5');
+ await reminder.getByText('开始',{exact:true}).click();
+ await editor.fill('');
+ await editor.pressSequentially('ff');
+ await reminder.waitFor({state:'hidden',timeout:8000});
+ assert.equal(await page.evaluate(()=>sent),3);
+ await run('__sdGate.beat()');
+ await editor.press('Enter');
+ await page.waitForFunction(()=>sent===4);
+ assert.equal(await page.evaluate(()=>bodySent),'ff');
+ await editor.fill('你好');
+ await editor.press('Enter');
+ await page.waitForFunction(()=>document.querySelector('.ql-editor').textContent.trim()==='Hello');
+ await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
+ assert.equal(await page.evaluate(()=>sent),4);
+ await editor.press('Enter');
+ await page.waitForFunction(()=>sent===5);
+ assert.equal(await page.evaluate(()=>bodySent),'Hello');
+ await page.evaluate(()=>window.sent=3);
  // A silent Quill commit after translation and a hidden/restored window
  // both leave an older trusted input record behind.
  for(const reason of ['rev','epoch']){
@@ -307,6 +339,8 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await editor.evaluate(el=>{
    const q=Quill.find(el.parentElement);
    class Emoji extends Quill.import('formats/image'){
+     // Keep the embed alt text when applying a Delta through Quill's image blot.
+     static formats(){return {};}
      static blotName='emoji';
      static className='emoji';
      static create(data){
@@ -325,16 +359,21 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
      panel.querySelector('button').focus();
      panel.onclick=()=>{
        panel.remove();el.hidden=false;
-       q.insertEmbed(q.getLength()-1,'emoji',{value:'😃'},'user');
+       if(window.pickMode==='delta'||window.pickMode==='space'){
+         const Delta=Quill.import('delta');
+         const change=new Delta().retain(q.getLength()-1).delete(0);
+         if(window.pickMode==='space')change.insert(' ');
+         q.updateContents(change.insert({emoji:{value:'😃'}}),'user');
+       }else q.insertEmbed(q.getLength()-1,'emoji',{value:'😃'},'user');
        q.setSelection(q.getLength()-1,0,'silent');
        if(window.pickMode==='input')el.dispatchEvent(new InputEvent('input',{bubbles:true}));
      };
    };
  });
- for(const mode of ['restore','silent','input','only']){
+ for(const mode of ['restore','silent','input','only','delta','space']){
    const before=await page.evaluate(mode=>{window.pickMode=mode;return sent;},mode);
    const prefix=mode==='only'?'':'Hello';
-   await editor.fill(prefix);
+   if(mode==='delta'||mode==='space'){await editor.fill('');await editor.pressSequentially(prefix);}else await editor.fill(prefix);
    await page.locator('[aria-label=Emoji]').click();
    await page.locator('#pickFace').click();
    assert.equal(await editor.locator('img[alt="😃"]').count(),1);
@@ -344,7 +383,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    await page.waitForFunction(n=>sent===n+1,before).catch(async err=>{
      console.error(mode,await page.locator('#ct-toast').allTextContents());throw err;
    });
-   assert.equal(await page.evaluate(()=>bodySent),prefix+'😃');
+   assert.equal(await page.evaluate(()=>bodySent),prefix+(mode==='space'?' ':'')+'😃');
    assert.ok(log.filter(op=>op==='verifyDraft').length>checks);
  }
  translation='What?';

@@ -257,8 +257,13 @@ function installSendGate() {
       // write for a verified edit of the original Chinese input.
       const missing = reason === 'no-draft';
       const scope = plainScope.get(el);
-      const pickerEdit = saved && scope?.entry === saved && saved.url === location.href &&
-        emojiOnlyEdit(saved.text, text) && scope.safe(true);
+      // 清空会删除最近的文字记录。仅在原编辑器、原会话仍一致时，允许从空白开始核验纯表情。
+      const emptyPicker = !saved && draft?.raw === '' && draft.text === '' &&
+        draft.el === el && draft.mark === mark && draft.url === location.href &&
+        draft.chatRevision === chatRevision && draft.config === configRev &&
+        emojiOnlyEdit('',text) && draft.safe(true);
+      const pickerEdit = emptyPicker || (saved && scope?.entry === saved && saved.url === location.href &&
+        emojiOnlyEdit(saved.text, text) && scope.safe(true));
       const eligible = pickerEdit || (missing || returning
         ? (saved ? saved.url === location.href && saved.text === text
                  : ![...recent.values()].some(entry => entry.text === text))
@@ -361,7 +366,7 @@ function installSendGate() {
   function finishButton(e, button) {
     // Desktop has no MAIN listener. A final-event handler can still change Quill.
     if (btSite.desktop && (button.dispatchEvent(new Event('bt-final-'+e.type, {bubbles:true,cancelable:true})) ||
-        !machine.finalModel(e.type,button))) {
+        !machine.finalModel(e.type,button,e))) {
       stop(e);
       cancel('编辑器草稿不一致，未发送');
     }
@@ -434,7 +439,7 @@ function installSendGate() {
     const el = fields[0],
       button = route?.button;
     if (machine.acceptEnter(e, target, field, btSite.desktop)) {
-      if (!btSite.desktop || machine.finalModel('enter',null)) return 'approved-enter';
+      if (!btSite.desktop || machine.finalModel('enter',null,e)) return 'approved-enter';
       stop(e);
       cancel('编辑器草稿不一致，未发送');
       return true;

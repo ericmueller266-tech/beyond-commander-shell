@@ -5,6 +5,10 @@ const path = require('node:path');
 const { chromium } = require('playwright-core');
 const pub = path.resolve(process.argv[2], 'public');
 const read = file => fs.readFileSync(path.join(pub,file),'utf8');
+assert.doesNotMatch(read('app.js'),/phoneShotBtn/);
+assert.match(read('image-editor.js'),/shot\.innerHTML=.*fill="none" stroke="currentColor".*phoneShotIconPath/);
+assert.doesNotMatch(read('signal-theme-a.css'),/--sa-adult/);
+assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8px solid currentColor/);
 
 (async () => {
   const browser = await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER || undefined});
@@ -17,6 +21,7 @@ const read = file => fs.readFileSync(path.join(pub,file),'utf8');
       const url = new URL(route.request().url());
       const name = url.pathname.slice(1);
       if(url.origin !== 'http://localhost')return route.abort();
+      if(name==='image-editor.js')return route.fulfill({contentType:'text/javascript',body:read(name).replace("attachShadow({mode:'closed'})","attachShadow({mode:'open'})")});
       if(!name)return route.fulfill({contentType:'text/html',body:read('index.html')
         .replace(/<script[^>]*src="\/(?:lan-session|app)\.js[^>]*><\/script>/g,'')});
       if(/^[\w-]+\.(css|js)$/.test(name))return route.fulfill({path:path.join(pub,name)});
@@ -42,12 +47,28 @@ const read = file => fs.readFileSync(path.join(pub,file),'utf8');
         tools.restoredDraft(id);
       };
     });
+    const source=read('app.js');
+    await page.evaluate(js=>{
+      const state={activeId:'test',conversations:[{id:'test'}]},recipientMatches=()=>true;
+      const $=selector=>document.querySelector(selector),toast=()=>{},typingReady=true,api=async()=>({ok:true});
+      let replyClock;
+      eval(js);
+    },source.slice(source.indexOf('function installReplyClock('),source.indexOf('let replyClock;'))+
+      source.slice(source.indexOf("const clock=document.createElement('button');"),source.indexOf("  document.addEventListener('bt-reply-jump'")));
     const fold=page.locator('#translationFold');
     const bar=page.locator('#signalTranslationBar');
     const dialog=page.locator('#signalTranslationPanel');
     const box=selector=>page.locator(selector).boundingBox();
     for(const [width,height] of [[1280,800],[760,540],[390,620]]){
       await page.setViewportSize({width,height});
+      const timer=page.locator('#replyClockBtn');
+      const [mic,tick,send]=await Promise.all(['#voiceBtn','#replyClockBtn','#sendBtn'].map(box));
+      assert.ok(mic.x+mic.width<=tick.x+1 && tick.x+tick.width<=send.x+1 && send.x+send.width<=width+1,JSON.stringify({mic,tick,send}));
+      await timer.click();
+      const clock=page.locator('#bt-reply-clock');
+      await clock.getByText('开始',{exact:true}).click();
+      await clock.getByText('关闭',{exact:true}).click();
+      await clock.waitFor({state:'hidden'});
       await fold.locator('summary').click();
       await bar.waitFor();
       const header=await box('.thread-header');
@@ -118,7 +139,26 @@ const read = file => fs.readFileSync(path.join(pub,file),'utf8');
     assert.equal(await input.inputValue(),'Hello😃');
     await input.press('Enter');
     assert.deepEqual(await page.evaluate(()=>sent),['Back in chat','Hello😃']);
+    await page.evaluate(()=>switchChat('test','Hello '));
+    await input.press('Control+End');
+    await page.locator('#pickFace').click();
+    await input.press('Enter');
+    assert.deepEqual(await page.evaluate(()=>sent),['Back in chat','Hello😃','Hello 😃']);
     assert.deepEqual(prompts,[]);
+    await page.setViewportSize({width:1000,height:720});
+    await page.evaluate(async()=>{
+      const {editImage}=await import('/image-editor.js');
+      const canvas=document.createElement('canvas');canvas.width=360;canvas.height=640;
+      const blob=await new Promise(ok=>canvas.toBlob(ok));
+      window.edited=editImage(new File([blob],'fixture.png',{type:'image/png'}));
+    });
+    const apple=page.getByRole('button',{name:'苹果截屏'});
+    await apple.click();
+    const phone=page.getByRole('dialog',{name:'手机截屏'});
+    await phone.getByRole('button',{name:'关闭',exact:true}).click();
+    await apple.click();
+    await phone.getByText('插入聊天框').click();
+    assert.equal(await page.evaluate(async()=>(await window.edited).name),'手机截屏.png');
     assert.deepEqual(errors,[]);
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

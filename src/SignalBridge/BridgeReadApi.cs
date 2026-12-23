@@ -193,9 +193,10 @@ internal sealed class BridgeReadApi(IBridgeReader bridge, int port, ContactStore
             opts = MessageOptions(true, limit);
             if (opts.ContainsKey("limit")) opts["fullWindow"] = true;
         }
+        else if (mode == "restore") opts = new JsonObject { ["restore"] = true };
         else if (mode == "newest") opts = new JsonObject();
         else opts["loadedOnly"] = mode == "history";
-        if(mode is "older" or "newest") opts["desktopExport"]=true;
+        if(mode is "older" or "newest" or "restore") opts["desktopExport"]=true;
         var data = await bridge.GetMessages(id, opts) as JsonObject;
         if ((string)data?["error"] == "load-failed") return Error(503, "history unavailable");
         if ((string)data?["error"] == "message-format-failed") return Error(422, "history format");
@@ -209,7 +210,7 @@ internal sealed class BridgeReadApi(IBridgeReader bridge, int port, ContactStore
             if (Truthy(m["isViewOnce"]) || Truthy(m["deletedForEveryone"]) || Truthy(m["isErased"]) ||
                 (Truthy(m["expiresAt"]) && (!IsNumber(m["expiresAt"], out double expires) || expires <= now)))
             {
-                if (mode is "older" or "newest" or "history" && m["id"] is JsonValue value && value.TryGetValue<string>(out var keyId) && keyId.Length > 0)
+                if (mode is "older" or "newest" or "restore" or "history" && m["id"] is JsonValue value && value.TryGetValue<string>(out var keyId) && keyId.Length > 0)
                     removed.Add(keyId);
                 continue;
             }

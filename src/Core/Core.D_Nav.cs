@@ -188,6 +188,25 @@ internal static partial class Core
         }
     }
 
+    // Only an explicit rejection permits a second refresh. A timeout may mean
+    // the first one already started, and focus can change during attachment.
+    static async Task<bool> ReloadSelected(Cdp conn,string target,bool ignoreCache,Func<bool> selected)
+    {
+        for(int attempt=0;attempt<2 && selected();attempt++){
+            var session=navSession(conn,target);
+            string sid=await session;
+            if(!selected())return false;
+            try{
+                await conn.Send("Page.reload",new {ignoreCache},5000,sid);
+                return true;
+            }catch(Cdp.ProtocolError error) when(error.Message is "Not attached to an active page" or "Session with given id not found"){
+                if(conn.navSess.TryGetValue(target,out var current) && current==session)conn.navSess.Remove(target);
+                if(attempt!=0)throw new InvalidOperationException("当前标签页连接已断开，请重新打开该标签页。");
+            }
+        }
+        return false;
+    }
+
     static bool navPage(JsonNode x) => x != null && J.Str(J.Get(x, "type")) == "page" && !Regex.IsMatch(J.S(x, "url"), "^devtools:", RegexOptions.IgnoreCase);
     static string navTitle(JsonNode x)
     {
@@ -363,15 +382,33 @@ internal static partial class Core
         if (revision != t.navRevision || layout != hostLayoutEpoch || conn != navConn(t)) return null;
         if (t.navActive != initialActive) { if (t.navActive != null && byId.ContainsKey(t.navActive)) active = t.navActive; }
         else t.navActive = active;
+        int? latency=null;
+        // 复用视口采样，只返回最近一次同源网络请求的首字节耗时，不探测外部地址。
+        const string viewportAndLatency = """
+        [innerHeight,devicePixelRatio,document.fullscreenElement?1:0,(()=>{
+          try {
+            if(document.hidden || !/^https?:$/.test(location.protocol) || ['127.0.0.1','localhost','beyond-commander.invalid'].includes(location.hostname))return null;
+            let latest=0,ms=null;
+            for(const type of ['navigation','resource'])for(const e of performance.getEntriesByType(type)){
+              if(e.responseStart<=latest || !e.transferSize || !e.requestStart || e.responseStart<e.requestStart ||
+                 performance.now()-e.responseStart>60000 || new URL(e.name).origin!==location.origin)continue;
+              latest=e.responseStart;
+              ms=Math.round(latest-e.requestStart);
+            }
+            return ms;
+          }catch{return null;}
+        })()]
+        """;
         // R43 / R48：当前网页的可见高度（量原生顶栏用）；问之前、问完各量一次窗口高度，两次一样才算数
         if (active != null)
         {
             try
             {
                 int ch0 = clientH(t.hwnd); long asked = Now;
-                var r = await navCall(conn, active, "Runtime.evaluate", new { expression = "[innerHeight, devicePixelRatio, document.fullscreenElement ? 1 : 0]", returnByValue = true }, 1500);
+                var r = await navCall(conn, active, "Runtime.evaluate", new { expression = viewportAndLatency, returnByValue = true }, 1500);
                 var arr = J.At(r, "result", "value") as JsonArray;
                 double ih = arr != null && arr.Count > 0 ? J.Num(arr[0]) : 0, dpr = arr != null && arr.Count > 1 ? J.Num(arr[1]) : 0;
+                if(arr?.Count>3 && arr[3] is JsonValue sample && sample.TryGetValue<int>(out int ms) && ms>=0)latency=ms;
                 bool fs = arr != null && arr.Count > 2 && J.Truthy(arr[2]);
                 int ch = clientH(t.hwnd);
                 if (ih > 0 && dpr > 0 && ch > 0 && ch == ch0) t.vpInfo = J.Node(new VpInfo { ih = ih, dpr = dpr, fs = fs, ch = ch, at = Now, asked = asked });
@@ -411,7 +448,7 @@ internal static partial class Core
         return new JsonObject
         {
             ["tabId"] = t.id, ["supported"] = true, ["nativeBar"] = t.nativeBar, ["hidden"] = topInset(t) > 0, ["active"] = active,
-            ["url"] = cur != null ? J.S(cur, "url") : "", ["canBack"] = canBack, ["canFwd"] = canFwd,
+            ["latency"]=latency, ["url"] = cur != null ? J.S(cur, "url") : "", ["canBack"] = canBack, ["canFwd"] = canFwd,
             ["tabs"] = new JsonArray(displayTabs.Select(x => (JsonNode)x.DeepClone()).ToArray()),
         };
     }
@@ -844,7 +881,9 @@ internal static partial class Core
                 }
             case "reload":
                 if (target == null) return false;
-                await navCall(conn, target, "Page.reload", new { ignoreCache = J.Truthy(value) }, 5000); navBack2Page(t); return true;
+                if(!await ReloadSelected(conn,target,J.Truthy(value),()=>stillSelected() && t.navActive==target))return false;
+                if(stillSelected() && t.navActive==target)navBack2Page(t);
+                return true;
             case "tab":
                 {
                     string id = J.Str(value) ?? "";

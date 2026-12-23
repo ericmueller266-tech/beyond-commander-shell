@@ -240,8 +240,20 @@ internal static partial class Core
             }
             IEnumerable<JsonNode> records=J.Items(data["messages"]);
             if(all){
-                records=await SdOlderPages(data,limit=>Read("older",limit),ms=>Task.Delay(ms,stop.Token),
-                    ()=>Read("history"),count=>toast($"正在加载历史，已读取 {count} 条…","ok"));
+                bool restore=J.IsTrue(data["older"]);
+                try{
+                    records=await SdOlderPages(data,limit=>Read("older",limit),ms=>Task.Delay(ms,stop.Token),
+                        async ()=>{
+                            var latest=await Read("restore");
+                            restore=false;
+                            return latest;
+                        },count=>toast($"正在加载历史，已读取 {count} 条…","ok"));
+                }finally{
+                    // Read revalidates the active conversation before moving the timeline.
+                    if(restore && !stop.IsCancellationRequested && Live()){
+                        try{await Read("restore",attempt:2);}catch(Exception){log("Signal export","restore-failed");}
+                    }
+                }
             }
             await Check();
             var lines=SdVisible(records).ToArray();

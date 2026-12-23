@@ -179,14 +179,8 @@ internal static partial class Core
         h("openWs", a => openByKey(a.Str(0)));
         h("sdList", a=>SdList());
         h("sdAdd", a=>SdAdd(a.Str(0)));
-        h("netSpeed", _ => Task.Run(NetworkSample));
-        h("addSite", a=>{
-            using var stream=typeof(Core).Assembly.GetManifestResourceStream("Beyond.ChatAdapters");
-            var site=JsonNode.Parse(stream).AsArray().SingleOrDefault(x=>J.S(x,"id")==a.Str(0));
-            if(site==null||!J.S(site,"launchUrl").StartsWith("https://",StringComparison.Ordinal))throw new Exception("未找到已接入的网站。");
-            return CreateSiteWindow(J.S(site,"launchName"),J.S(site,"launchUrl"));
-        });
-        h("sdWebAdd", a=>SdAdd(a.Str(0),web:true));
+        h("netSpeed", _ => Task.Run(()=>new {connected=System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable()}));
+        h("sdWebAdd", a=>SdAdd(a.Str(0),web:true,profileName:a.Str(1).Trim(),note:a.S(2)));
         h("sdAction",a=>SdAction(a.Str(0),a.Str(1)));
         h("closeWs", a => { var t = tabs.FirstOrDefault(x => x.key == a.Str(0)); return t != null ? closeTab(t, true) : null; });
         h("setOrdinaryChrome", a =>
@@ -213,7 +207,12 @@ internal static partial class Core
             string name = a.Str(0).Trim(); string note = a.S(1);
             if (!validName(name)) { toast("名称不能为空，也不能包含 \\ / : * ? \" < > | 这些字符。", "warn"); return null; }
             if (engines.chrome == "") { toast("这台电脑没有检测到谷歌 Chrome。", "warn"); return null; }
-            return CreateChromeWindow(name,note);
+            var siteId=a.S(2);
+            if(string.IsNullOrEmpty(siteId))return CreateChromeWindow(name,note);
+            using var stream=typeof(Core).Assembly.GetManifestResourceStream("Beyond.ChatAdapters");
+            var site=JsonNode.Parse(stream).AsArray().SingleOrDefault(x=>J.S(x,"id")==siteId);
+            if(site==null||!J.S(site,"launchUrl").StartsWith("https://",StringComparison.Ordinal))throw new Exception("未找到已接入的网站。");
+            return CreateChromeWindow(name,note,J.S(site,"launchUrl"));
         });
         h("setBrowserNotifications", a =>
         {
@@ -280,54 +279,17 @@ internal static partial class Core
             return true;
         });
     }
-    // 网卡计数器是整机累计值。逐接口做差，避免断开、重连时把历史流量当成本秒速率。
-    static readonly object networkLock=new();
-    static Dictionary<string,(long down,long up)> lastTraffic=new();
-    static long trafficAt;
-    static object NetworkSample()
-    {
-        lock(networkLock){
-            var interfaces=System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces();
-            long now=Environment.TickCount64,down=0,up=0;
-            var next=new Dictionary<string,(long down,long up)>();
-            foreach(var adapter in interfaces){
-                if(adapter.OperationalStatus!=System.Net.NetworkInformation.OperationalStatus.Up ||
-                    adapter.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Loopback or System.Net.NetworkInformation.NetworkInterfaceType.Tunnel)continue;
-                try{
-                    var stats=adapter.GetIPStatistics();
-                    var current=(down:stats.BytesReceived,up:stats.BytesSent);
-                    next[adapter.Id]=current;
-                    if(lastTraffic.TryGetValue(adapter.Id,out var prev)){
-                        down+=Math.Max(0,current.down-prev.down);
-                        up+=Math.Max(0,current.up-prev.up);
-                    }
-                }catch(System.Net.NetworkInformation.NetworkInformationException){}
-            }
-            var seconds=Math.Max(1,now-trafficAt)/1000.0;
-            lastTraffic=next;trafficAt=now;
-            return new {down=(long)(down/seconds),up=(long)(up/seconds),connected=System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable()};
-        }
-    }
-
-    static Task<Task> CreateSiteWindow(string label,string url)
-    {
-        if (engines.chrome=="") throw new Exception("这台电脑没有检测到谷歌 Chrome。");
-        var root=profilesRoot();
-        string name=label;
-        for(int n=2;Path.Exists(Path.Combine(root,name));n++)name=label+" "+n;
-        return CreateChromeWindow(name,"",url) ?? Task.FromResult(Task.CompletedTask);
-    }
-
-    static Task<Task> CreateChromeWindow(string name,string note,string firstUrl=null)
+    static async Task<bool> CreateChromeWindow(string name,string note,string firstUrl=null)
     {
         string key = "chrome:" + name.ToLowerInvariant();
-        if (!resourceOkToOpen(key)) return null;
+        if (!resourceOkToOpen(key)) return false;
         ChromeProfiles.Create(profilesRoot(), name, DEFAULT_PROFILES);
         profileListing = null;
         // 同名旧分身可能留有备份设置，新建的分身无需搬迁扩展数据。
         if (config.ordinaryChrome.Contains(key)) setOrdinaryChrome(key, false);
         if (!string.IsNullOrEmpty(note)) setNote(key, note);
         try { var st = PatchStore.For(key); if (!st.Migrated) st.MarkMigrated(); } catch (Exception e) { log("new profile store", e.Message); }
-        return openChrome(name, new OpenOpts { fresh = true, firstUrl=firstUrl });
+        await openChrome(name, new OpenOpts { fresh = true, firstUrl=firstUrl });
+        return true;
     }
 }
