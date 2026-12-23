@@ -7,7 +7,7 @@ const store={};
 const hooks={};
 const readEditor=fs.readFileSync(path.resolve(__dirname,'../../src/Core/Core.R2_Inject.cs'),'utf8')
   .match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1];
-async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello=false}={}){
+async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello=false,editorContext}={}){
   await s.send('Page.enable');
   await s.send('Fetch.enable',{patterns:[{urlPattern:'https://beyond-commander.invalid/*',requestStage:'Request'}]});
   s.on('Fetch.requestPaused',async e=>{const rel=new URL(e.request.url).pathname.slice(1)||'home.html';const f=path.join(inj,'..',rel);
@@ -66,7 +66,7 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
       switch(m.op){
         case 'hello': return;
         case 'verifyDraft': {
-          const check=await s.send('Runtime.evaluate',{expression:'('+readEditor+')('+JSON.stringify(m.data.tag)+','+JSON.stringify(['media','voice'].includes(m.data.stage)||m.data.stage!=='write'&&!MAIN?'media':'host')+')',returnByValue:true});
+          const check=await s.send('Runtime.evaluate',{contextId:editorContext?.(),expression:'('+readEditor+')('+JSON.stringify(m.data.tag)+','+JSON.stringify(['media','voice'].includes(m.data.stage)||m.data.stage!=='write'&&!MAIN?'media':'host')+')',returnByValue:true});
           if(check.result.value!==m.data.text){
             hooks.readFailure?.(check.result.value?.reason);
             v='block';break;

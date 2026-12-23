@@ -388,29 +388,40 @@ internal static partial class Core
         }catch(Exception e){log("signal desktop failed",e.GetType().Name,e.Message);if(!intent.Background)alertAction("Signal 桌面端未打开", Friendly.HasChinese(e.Message)?e.Message:"信号桌面端暂不可用，请检查账号面板中的启动状态。", intent.Quiet);}
         finally{if(link!=null)await SdDisconnect(key,link);sdLaunches.Remove(key);push();}
     }
-    // 信号桌面端跟着指挥舱换深浅色（BT_SD_THEME_V1）。Signal 主窗口开了 contextIsolation，主题接口 window.Events
-    // 在 Electron 的隔离环境里，网页环境和补丁的隔离环境都拿不到：临时打开 Runtime 列出各环境，挑有 Events.setThemeSetting 的那个，
-    // 调官方接口设浅色 / 深色（等于在 Signal「设置 → 外观 → 主题」里选），再关掉 Runtime。
+    // Signal 的主题接口和 Quill 绑定都受 contextIsolation 隔离。复用主题同步时的环境列表，
+    // 发送核对只认补丁所在帧唯一的 Electron 预加载环境，避免选到旧补丁或子帧。
     static void SdApplyThemeAll(){foreach(var (key,p) in sdLinks.ToList())Js.Fire(SdTheme(key,p));}
+    static int SdEditorWorld(IEnumerable<(int id,bool main,string frame,bool electron)> worlds,int patch)
+    {
+        var frame=worlds.FirstOrDefault(w=>w.id==patch).frame;
+        if(string.IsNullOrEmpty(frame))return 0;
+        var candidates=worlds.Where(w=>w.frame==frame && !w.main && w.electron && w.id!=patch)
+            .Select(w=>w.id).Distinct().ToArray();
+        return candidates.Length==1?candidates[0]:0;
+    }
     static async Task SdTheme(string key,PatchPage p)
     {
         if(!SdAlive(key,p))return;
         string want=themeValue();
-        var ctxs=new List<(int id,bool main)>();
+        int patch=p.ctx;
+        var ctxs=new List<(int id,bool main,string frame,bool electron)>();
         var off=p.cdp.On(j=>{
             if(J.Str(j,"method")!="Runtime.executionContextCreated")return;
             var c=J.At(j,"params","context");
             int id=(int)J.N0(c,"id");
-            if(id>0)lock(ctxs)ctxs.Add((id,J.IsTrue(J.At(c,"auxData","isDefault"))));
+            bool electron=J.S(c,"name")==SignalBridge.CdpClient.ElectronWorld && J.Str(J.At(c,"auxData","type"))=="isolated";
+            if(id>0)lock(ctxs)ctxs.Add((id,J.IsTrue(J.At(c,"auxData","isDefault")),J.Str(J.At(c,"auxData","frameId")),electron));
         });
         try{await p.cdp.Send("Runtime.enable",new{},5000);await sleep(200);}
         catch(Exception e){log("signal desktop theme","enable",e.Message);}
         finally{off();try{await p.cdp.Send("Runtime.disable",new{},3000);}catch{}}
         string js="(async()=>{const E=globalThis.Events;if(!E||typeof E.setThemeSetting!=='function')return 'no-api';let cur='';try{cur=await E.getThemeSetting();}catch{}"+
             "if(cur==='"+want+"')return 'same';await E.setThemeSetting('"+want+"');try{globalThis.reduxActions?.user?.userChanged?.({theme:'"+want+"'});}catch{}return 'set from '+cur;})()";
-        List<(int id,bool main)> list;lock(ctxs)list=ctxs.OrderBy(c=>c.main).ToList();
+        if(!SdAlive(key,p)||patch!=p.ctx)return;
+        List<(int id,bool main,string frame,bool electron)> list;lock(ctxs)list=ctxs.OrderBy(c=>c.main).ToList();
+        if(!p.green)p.signalEditorContext=SdEditorWorld(list,patch);
         p.signalWorlds=list.Select(x=>x.id).Where(id=>id!=p.ctx).Distinct().ToArray();
-        foreach(var (id,_) in list){
+        foreach(var (id,_,_,_) in list){
             if(!SdAlive(key,p))return;
             try{
                 var r=await p.cdp.Send("Runtime.evaluate",new{contextId=id,expression=js,awaitPromise=true,returnByValue=true},5000);
@@ -442,6 +453,8 @@ internal static partial class Core
                 var init=await patchEval(p,source);
                 if(!SdAlive(key,p))return;
                 if(init["exceptionDetails"]!=null)throw new InvalidOperationException("init");
+                // A renderer reload replaces both the patch and Electron worlds.
+                if(failures>0 && !p.green)Js.Fire(SdTheme(key,p));
                 // Green mode has a separate minimal pump without handshake replay.
                 if(p.green && ctx==confirmedContext && !string.IsNullOrEmpty(loader) && loader==confirmedLoader)
                     p.chat=await SdReady(p,true);

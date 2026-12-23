@@ -11,10 +11,12 @@ internal static partial class Core
         const string tag="28d8b817-18a5-4416-9386-05f154000001";
         object value=null;
         bool timeout=false, error=false, unsafeExpression=false;
+        int editorContext=0;
         Cdp connection=null;
         connection=new Cdp(raw=>{
             var request=JsonNode.Parse(raw);
             var expr=J.S(request["params"],"expression");
+            editorContext=(int)J.N0(request["params"],"contextId");
             unsafeExpression |= expr.Contains(privateText) || !expr.Contains("('"+tag+"','host')");
             if(timeout)return;
             int id=(int)request["id"];
@@ -30,6 +32,19 @@ internal static partial class Core
         }
         try {
             await Expect(privateText,null);
+            if(editorContext!=0)throw new Exception("browser verification left the default world");
+            page.ctx=41;
+            var worlds=new (int id,bool main,string frame,bool electron)[]{
+                (42,false,"other",true),(41,false,"chat",false),(1,true,"chat",false),
+                (2,false,"chat",true),(40,false,"chat",false)
+            };
+            page.signalEditorContext=SdEditorWorld(worlds,page.ctx);
+            await Expect(privateText,null);
+            if(editorContext!=2 || SdEditorWorld(worlds.Append((3,false,"chat",true)),page.ctx)!=0 ||
+                SdEditorWorld(worlds,99)!=0)throw new Exception("Signal editor world selection");
+            page.ctx=43;
+            await Expect(privateText,null);
+            if(editorContext!=0)throw new Exception("Signal editor context survived reload");
             await Expect("Very, very good.","mismatch");
             foreach(var reason in new[]{"unavailable","hidden-node","node-type","wrong-root","ambiguous","mismatch"})
                 await Expect(new{reason},reason);

@@ -168,6 +168,54 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await manual.locator('.ql-editor').press('Shift+Enter');
  assert.deepEqual(await manual.evaluate(()=>leaks),['beforeinput','keyup'],'Quill receives Shift+Enter');
  await manual.close();
+ // Electron shares DOM nodes with the default world, but not Quill's bindings.
+ const isolated=await b.newPage();
+ try{
+   isolated.setDefaultTimeout(6500);
+   const session=await isolated.context().newCDPSession(isolated);
+   let world;
+   await attach(session,[],{editorContext:()=>world});
+   const file=path.join(dir,'electron','background.html');
+   fs.mkdirSync(path.dirname(file));
+   fs.writeFileSync(file,fs.readFileSync(path.join(dir,'background.html'),'utf8').split('<script')[0]);
+   await isolated.goto(require('node:url').pathToFileURL(file).href);
+   const frameId=(await session.send('Page.getFrameTree')).frameTree.frame.id;
+   const electron=(await session.send('Page.createIsolatedWorld',{frameId,worldName:'Electron Isolated Context'})).executionContextId;
+   const evaluate=async expression=>{
+     const result=await session.send('Runtime.evaluate',{contextId:electron,expression,returnByValue:true});
+     assert.ok(!result.exceptionDetails,result.exceptionDetails?.exception?.description);
+     return result.result.value;
+   };
+   await evaluate(fs.readFileSync(path.join(dir,'quill.js'),'utf8')+'\n;void 0');
+   await evaluate(`window.delivered=[];
+     const q=new Quill('.ql-container',{modules:{keyboard:{bindings:{Enter:{key:'Enter',handler(){
+       delivered.push(q.getText().trim());q.root.dataset.sent=String(delivered.length);return false;
+     }}}}}});
+     q.scroll.isEnabled=()=>true;
+     q.root.contentEditable='plaintext-only';
+     q.root.setAttribute('role','textbox');`);
+   await isolated.locator('#ct-ui').waitFor({state:'attached'});
+   const patch=(await session.send('Page.createIsolatedWorld',{frameId,worldName:'bt_patch'})).executionContextId;
+   await session.send('Runtime.evaluate',{contextId:patch,expression:'__sdGate.beat()'});
+   const input=isolated.locator('.ql-editor');
+   await input.fill('');
+   await input.pressSequentially('dasd1');
+   assert.equal(await evaluate('q.getText().trim()'),'dasd1');
+   await input.press('Enter');
+   await isolated.locator('#ct-toast').filter({hasText:'未发送'}).waitFor();
+   assert.match(await isolated.locator('#ct-toast').textContent(),/编辑器草稿、会话或保护状态不一致/);
+   assert.deepEqual(await evaluate('delivered'),[]);
+   world=electron;
+   await input.press('Enter');
+   await isolated.locator('.ql-editor[data-sent="1"]').waitFor();
+   assert.deepEqual(await evaluate('delivered'),['dasd1']);
+   await input.press('2');
+   await isolated.locator('#ct-toast').evaluate(n=>n.hidden=true);
+   await evaluate("q.getText=()=> '中文残留\\n';void 0");
+   await input.press('Enter');
+   await isolated.locator('#ct-toast').filter({hasText:'编辑器草稿、会话或保护状态不一致'}).waitFor();
+   assert.deepEqual(await evaluate('delivered'),['dasd1']);
+ }finally{await isolated.close();}
  const page=await b.newPage();page.setDefaultTimeout(6500);
  page.on('pageerror',e=>console.log('page error',e.message));
  const log=[],s=await page.context().newCDPSession(page);

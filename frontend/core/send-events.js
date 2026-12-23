@@ -4,6 +4,18 @@ function installSendGate() {
     stage==='media' && !el.matches('input,textarea,[contenteditable]') ? 'media' : 'visible', control) === text;
   // A fresh host read cannot prove who changed a draft or which chat it came from.
   const typed = new WeakMap();
+  // A remounted editor loses its WeakMap entry. Keep only comparison data
+  // for recent conversations in this page, never a reusable send approval.
+  const recent = new Map();
+  function retainPlain(s, text) {
+    recent.delete(s.mark);
+    if (!text?.trim() || text.length > 12000 || leaksChinese(text) || !s.safe(true)) return;
+    let identity;
+    try { identity = JSON.parse(s.mark); } catch { return; }
+    if (!Array.isArray(identity) || !((identity[1] === 'thread' && identity[2]) || messageRules.hasThread?.())) return;
+    recent.set(s.mark, { text, url: s.url, chatRevision: s.chatRevision });
+    if (recent.size > 20) recent.delete(recent.keys().next().value);
+  }
   let trustedGesture = null;
   function validReason(s) {
     if (!s) return 'no-draft';
@@ -37,6 +49,7 @@ function installSendGate() {
     changed();
     const snap = snapshot(el);
     typed.set(el, snap);
+    retainPlain(snap, readSendEditor(el, 'visible'));
     // Quill / Lexical often strip placeholder <br> or normalize \u00a0 in a
     // microtask right after capture-phase input without changing visible text.
     if (el.isContentEditable) {
@@ -72,6 +85,7 @@ function installSendGate() {
       !!s &&
       s.verified &&
       valid(s) &&
+      (!s.returning || s.safe(true)) &&
       exact(s.el, s.text) &&
       strictGuardReady() &&
       !document.hidden &&
@@ -158,6 +172,7 @@ function installSendGate() {
       return !!below && (button.contains(below) || button.parentElement === below);
     },
     afterSend(el, text) {
+      recent.delete(translated?.mark || context);
       typed.delete(el);
       translated = null;
       cancelConfirm();
@@ -230,9 +245,14 @@ function installSendGate() {
       btLog('warn', 'plain-rejected:' + reason);
       // A stale revision cannot authorize a send. Ask for a new decision on
       // the exact current body, retaining the original chat and quote boundary.
-      if ((reason === 'rev' || reason === 'epoch') && draft.mark === stamp(el) &&
-          draft.url === location.href && draft.safe() && exact(el, text) && !leaksChinese(text)) {
-        const fresh = { ...snapshot(el, true), verified: true, recheckPlain: true };
+      const saved = recent.get(stamp(el));
+      const returning = !!saved && saved.chatRevision !== chatRevision;
+      const eligible = returning
+        ? saved.url === location.href && saved.text === text
+        : (reason === 'rev' || reason === 'epoch') && draft.chatRevision === chatRevision && draft.mark === stamp(el) &&
+          draft.url === location.href && draft.safe();
+      if (eligible && exact(el, text) && !leaksChinese(text)) {
+        const fresh = { ...snapshot(el, true), verified: true, recheckPlain: true, returning };
         if (fresh.raw == null || leaksChinese(fresh.raw) || fresh.text !== text || !usable(fresh))
           return notify('无法核对编辑器内容，未发送');
         if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
@@ -614,5 +634,5 @@ function installSendGate() {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) cancel();
   });
-  return { act, remember, verify, accepted, capture, revision: () => machine.sequence };
+  return { act, remember, retainPlain, verify, accepted, capture, revision: () => machine.sequence };
 }

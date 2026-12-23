@@ -809,6 +809,10 @@ async function routeChecks(page) {
         await checkSubmission(page,site);
         await page.goto(url);
         await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+        await editor.pressSequentially('dasd1');
+        await editor.press('Enter');
+        await page.waitForFunction(()=>sent.length);
+        assert.deepEqual(await page.evaluate(()=>sent.splice(0)),[['click','dasd1']],site+' direct English');
         await editor.fill('Back in chat');
         await page.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));
         const prompts=[];

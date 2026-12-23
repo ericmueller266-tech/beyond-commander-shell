@@ -27,6 +27,7 @@ internal static partial class Core
 
     sealed class PatchPage { public long settingsRevision,hanRevision; public Cdp cdp; public string sid, label;
         int context;
+        public int signalEditorContext;
         CancellationTokenSource lifetime;
         public CancellationToken Lifetime => (lifetime ??= new()).Token;
         public int ctx
@@ -36,6 +37,7 @@ internal static partial class Core
             {
                 if (context == value) return;
                 context = value;
+                signalEditorContext = 0;
                 chat = false;
                 helloAt = composingUntil = 0;
                 origin = "";
@@ -715,9 +717,14 @@ internal static partial class Core
     {
         try
         {
-            var check = await page.cdp.Send("Runtime.evaluate", new {
-                expression = "(" + ReadSendEditor + ")('" + tag + "','" + (requireModel ? "media" : "host") + "')", returnByValue = true
-            }, 1800, page.sid);
+            var request = new JsonObject {
+                ["expression"] = "(" + ReadSendEditor + ")('" + tag + "','" + (requireModel ? "media" : "host") + "')",
+                ["returnByValue"] = true
+            };
+            // Signal's DOM is shared across worlds, but Quill bindings and the
+            // one-use model rechecks must live in the renderer that owns Quill.
+            if (page.signalEditorContext > 0) request["contextId"] = page.signalEditorContext;
+            var check = await page.cdp.Send("Runtime.evaluate", request, 1800, page.sid);
             if (J.Get(check,"exceptionDetails") != null) return "read-error";
             var value = J.At(check,"result","value");
             if (J.IsStr(value)) return J.Str(value) == expected ? null : "mismatch";

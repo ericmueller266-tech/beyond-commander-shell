@@ -320,6 +320,7 @@ function createBTComposerAdapter(messages) {
     editorAt,
     sendButton,
     nativeAction,
+    hasPreview,
     formFields,
     choosingMention,
     route,

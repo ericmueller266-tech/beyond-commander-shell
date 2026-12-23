@@ -950,7 +950,7 @@ const btRedact = btPrivacy.summary;
     let productivity=null,review=null;
     let replyBox, replyList, replyJob = null;
     let toastTimer, confirmTimer, reverseTimer, scanTimer;
-    let editor = null, context = '', epoch = 0, editRev = 0, observed = '';
+    let editor = null, context = '', epoch = 0, editRev = 0, observed = '', chatRevision = 0;
     let composing = false, writing = false, pending = null, translated = null;
     let outgoing = null, reverseJob = null, reverseKey = '', reverseToken = 0;
 // #include core/translation-cache.js
@@ -1196,6 +1196,7 @@ function looksLikeAnswer(text, source) {
         const next = choose(target);
         const mark = stamp(next);
         if (next !== editor || mark !== context) {
+            if (next) chatRevision++;
             invalidate();
             editor = next; context = mark; observed = value(next); editRev++;applyWebSessionPreferences();
             scheduleReverse(); schedulePreview(); anchorStrip();
@@ -1204,7 +1205,7 @@ function looksLikeAnswer(text, source) {
     }
 
 // #include adapters/draft-context.js
-    function snapshot(el = editor, exactText = false) { return { el, safe:el && watchComposer(el), epoch, rev: editRev, mark: stamp(el), url: location.href, raw: el && readSendEditor(el,"raw"), exactText, text: exactText ? readSendEditor(el,'visible') : value(el), config: configRev }; }
+    function snapshot(el = editor, exactText = false) { return { el, safe:el && watchComposer(el), epoch, chatRevision, rev: editRev, mark: stamp(el), url: location.href, raw: el && readSendEditor(el,"raw"), exactText, text: exactText ? readSendEditor(el,'visible') : value(el), config: configRev }; }
     function valid(s) {
         sync();
         return !!s && s.el === editor && visible(s.el) && s.safe() && s.epoch === epoch && s.rev === editRev &&
@@ -2174,7 +2175,9 @@ function requestLimits(){
             lastOriginal = originalText; lastTranslated = clean(result);
             review={...snapshot(el),original:originalText,translated:value(el),back:'',memoryVariant,contextMessages,language:cfg.lang,provider:cfg.profiles[cfg.draft]?.name||PROVIDERS.find(([id])=>id===cfg.draft)?.[1]||cfg.draft};
             clearPreview();
-            if (needsReview()) notify('译文为空，请重新翻译');
+            const reviewRequired=needsReview();
+            if (!difference && !reviewRequired) gate.retainPlain(translated,result);
+            if (reviewRequired) notify('译文为空，请重新翻译');
             else if (difference) notify(difference); else if (decision==='review' || cfg.lang==='zh-CN' || leaksChinese(result)) notify('请核对输入框中的译文，确认无误后再发送');
             else if (autoSend && !fallbackNote && !writeError && ok && !job.lostContext && !job.usedFallback && !document.hidden) sendAfter = true;
             else {
