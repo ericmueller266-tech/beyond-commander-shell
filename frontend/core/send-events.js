@@ -8,6 +8,7 @@ function installSendGate() {
   // A remounted editor loses its WeakMap entry. Keep only comparison data
   // for recent conversations in this page, never a reusable send approval.
   const recent = new Map();
+  const plainScope = new WeakMap();
   function knownThread(mark) {
     let identity;
     try { identity = JSON.parse(mark); } catch { return false; }
@@ -19,7 +20,9 @@ function installSendGate() {
     if (!text?.trim() || text.length > 12000 || leaksChinese(text) || !knownThread(s.mark)) return;
     if (s.verified) checkedScope = s.safe;
     if (!s.safe(true)) return;
-    recent.set(s.mark, { text, url: s.url, chatRevision: s.chatRevision });
+    const entry = { text, url: s.url, chatRevision: s.chatRevision };
+    recent.set(s.mark, entry);
+    plainScope.set(s.el, { entry, safe: s.safe });
     if (recent.size > 20) recent.delete(recent.keys().next().value);
   }
   let trustedGesture = null;
@@ -172,6 +175,7 @@ function installSendGate() {
     },
     afterSend(el, text) {
       recent.delete(translated?.mark || context);
+      plainScope.delete(el);
       checkedScope = null;
       trustedGesture = null;
       typed.delete(el);
@@ -252,18 +256,21 @@ function installSendGate() {
       // Do not recover another chat's text or mistake a failed translation
       // write for a verified edit of the original Chinese input.
       const missing = reason === 'no-draft';
-      const eligible = missing || returning
+      const scope = plainScope.get(el);
+      const pickerEdit = saved && scope?.entry === saved && saved.url === location.href &&
+        emojiOnlyEdit(saved.text, text) && scope.safe(true);
+      const eligible = pickerEdit || (missing || returning
         ? (saved ? saved.url === location.href && saved.text === text
                  : ![...recent.values()].some(entry => entry.text === text))
         : (reason === 'rev' || reason === 'epoch') && draft.chatRevision === chatRevision &&
           draft.mark === mark && draft.url === location.href && draft.safe() &&
-          (draft.text === value(el) || checkedScope?.());
+          (draft.text === value(el) || checkedScope?.()));
       if (userSend && eligible && knownThread(mark) && exact(el, text) && !leaksChinese(text)) {
         const identity = JSON.parse(mark);
         const recipient = manualRecipient(el, identity);
         if (!recipient || recipient === location.host + location.pathname)
           return notify('无法确认收件人，未发送');
-        const fresh = { ...snapshot(el, true), verified: true, identity, recipient, plainOnly: returning || missing };
+        const fresh = { ...snapshot(el, true), verified: true, identity, recipient, plainOnly: returning || missing || pickerEdit };
         if (fresh.raw == null || leaksChinese(fresh.raw) || fresh.text !== text || !usable(fresh))
           return notify('无法核对编辑器内容，未发送');
         if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();

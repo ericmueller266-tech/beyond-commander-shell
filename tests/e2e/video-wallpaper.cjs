@@ -34,14 +34,14 @@ async function until(page, fn, timeout = 8000) {
     await until(page, () => /动态壁纸/.test(document.querySelector('#modalRoot .feedback')?.textContent || ''),18000).catch(async e=>{console.error(await page.locator('#modalRoot .feedback').allTextContents());throw e;});
     await page.getByText('全局壁纸',{exact:true}).click();
     await until(page,()=>document.documentElement.hasAttribute('data-shared-wall'));
-    await until(page,()=>window.lastFrame?.[7]===true&&window.lastFrame[0]===''&&window.lastFrame[8]===82);
+    await until(page,()=>window.lastFrame?.[1]===true&&window.lastFrame[0]===''&&window.lastFrame[2]===82);
     await page.getByLabel('窗口不透明度',{exact:true}).press('ArrowLeft');
-    await until(page,()=>window.lastFrame?.[8]===81);
+    await until(page,()=>window.lastFrame?.[2]===81);
     await page.getByText('全局壁纸',{exact:true}).click();
-    await until(page,()=>window.lastFrame?.[7]===false&&window.lastFrame[0].startsWith('data:image/webp'));
+    await until(page,()=>window.lastFrame?.[1]===false&&window.lastFrame[0].startsWith('data:image/webp'));
     assert.equal(await page.locator('html[data-shared-wall]').count(),0);
     await page.getByText('全局壁纸',{exact:true}).click();
-    await until(page,()=>window.lastFrame?.[7]===true&&window.lastFrame[0]===''&&window.lastFrame[8]===81);
+    await until(page,()=>window.lastFrame?.[1]===true&&window.lastFrame[0]===''&&window.lastFrame[2]===81);
         await page.getByRole('button', { name: '保存', exact: true }).click();
     await edit;
     const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('cmd:appearance:v1')));
@@ -95,7 +95,7 @@ async function until(page, fn, timeout = 8000) {
     // 重开：视频从本机存储读回来接着播
     await page.reload(); await page.evaluate(() => document.querySelector('.splash')?.remove());
     await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && v.src.startsWith('blob:') && !v.paused; });
-    await until(page,()=>document.documentElement.hasAttribute('data-shared-wall')&&window.lastFrame?.[7]===true&&window.lastFrame[8]===81);
+    await until(page,()=>document.documentElement.hasAttribute('data-shared-wall')&&window.lastFrame?.[1]===true&&window.lastFrame[2]===81);
     // Verify different wallpaper crops update the actual SVG stroke and glow.
     const colors = [];
     for (const fill of ['#de763c', '#329acf']) {

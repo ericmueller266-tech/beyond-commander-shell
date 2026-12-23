@@ -82,3 +82,23 @@ for(const hostname of ['localhost','example.org'])for(const status of [401,429])
   else assert.equal([...db.values()][0].text,'translated 6');
 }
 console.log('Signal bubble history, retries, refresh and disappearing messages passed');
+
+{
+  const {INSTALL_SCRIPT}=await import(pathToFileURL(path.resolve(process.argv[2],'src/page-api.js')));
+  const metrics={newest:{id:'m2'}}, loaded={messageIds:['m1'],metrics};
+  const messagesLookup=Object.fromEntries(['m0','m1','m2'].map(id=>[id,{id,conversationId:'a',type:'incoming',body:id,attachments:[],timestamp:1}]));
+  let loads=0;
+  const conv={id:'a',get:()=>0,loadNewestMessages:async()=>{loads++;loaded.messageIds=['m1','m2']},loadOlderMessages:async()=>loaded.messageIds.unshift('m0')};
+  const window={reduxStore:{getState:()=>({conversations:{messagesLookup,messagesByConversation:{a:loaded},conversationLookup:{a:{id:'a'}}}}),subscribe:()=>()=>{}},ConversationController:{get:()=>conv}};
+  vm.runInNewContext(INSTALL_SCRIPT,{window,setTimeout,console});
+  const read=(older=false)=>window.__sb.getMessages('a',{desktopExport:true,older});
+  assert.equal((await read()).error,'load-failed','missing history boundary');
+  metrics.oldest={id:'m0'};
+  assert.equal((await read()).hasOlder,true);
+  const all=await read(true);
+  assert.equal(all.hasOlder,false);
+  assert.equal(all.messages.length,3);
+  assert.equal(loads,1);
+  delete messagesLookup.m1;
+  assert.equal((await read()).error,'load-failed','hole in loaded history');
+}

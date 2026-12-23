@@ -129,13 +129,11 @@ const CommanderAppearance = (() => {
           root.style.setProperty('--scope-sat',Math.min(92,delta*3)+'%');
           imageVar('--wall-frame',frame);lastSignal='';
         }
-        const box=host.getBoundingClientRect();
-        if(frame&&!p.sharedWall&&(!box.width||!box.height))return;
-        const geometry=p.sharedWall||!frame?[p.surface,1,1,0,0,1]:[p.surface,w/box.width,h/box.height,box.left/box.width,box.top/box.height,box.height/box.width];
         const global=!!frame&&!!p.sharedWall;
-        const tag=global?'glass:'+p.windowOpacity:frame?geometry.join(','):'clear';
+        const tag=global?'glass:'+p.windowOpacity:frame?'card':'clear';
         if(tag!==lastSignal && window.bt?.signalWallpaper){
-          const ok=await window.bt.signalWallpaper(global?'':frame,...geometry,global,p.windowOpacity);
+          // 非全局时静帧只供本机通知卡片使用，聊天页保留网页桥主题。
+          const ok=await window.bt.signalWallpaper(global?'':frame,global,p.windowOpacity);
           if(ok&&ticket===frameVersion)lastSignal=tag;
         }
       }catch(e){if(ticket===frameVersion)status('壁纸预览失败，试试其他图片。','warn');}
@@ -146,7 +144,19 @@ const CommanderAppearance = (() => {
     if(host)new ResizeObserver(()=>renderWall(wallState)).observe(host);
     window.addEventListener('resize',()=>renderWall(wallState));
   },{once:true});
+  let currentLogo='',currentIcon='',iconVersion=0;
+  function publishBrand(){
+    window.bt?.pageBrand?.(currentLogo,currentIcon)?.catch(()=>{});
+    window.dispatchEvent(new CustomEvent('commander-icon',{detail:currentIcon||currentLogo}));
+  }
+  function useIcon(icon){
+    iconVersion++;
+    currentIcon=icon||'';
+    publishBrand();
+  }
+  window.bt?.shortcutIcon?.({op:'get'})?.then(r=>{if(!iconVersion&&r?.icon)useIcon(r.icon);},()=>{});
   function apply(p) {
+    if(currentLogo!==(p.logo||'')){currentLogo=p.logo||'';publishBrand();}
     WorkScenes.apply(p.scenes,switchTo);
     imageVar('--user-logo',p.logo);
     root.toggleAttribute('data-wallpaper',!!p.wall); root.toggleAttribute('data-shared-wall',!!p.wall&&!!p.sharedWall); root.toggleAttribute('data-custom-logo',!!p.logo);
@@ -317,7 +327,7 @@ const CommanderAppearance = (() => {
     let busy=false;
     async function run(o,done){
       if(busy)return;busy=true;row.classList.add('busy');say('正在更新图标…');
-      try{show(await window.bt.shortcutIcon(o));say(done);}catch(e){say(e?.message||'图标没能更新，请稍后再试。',true);}finally{busy=false;row.classList.remove('busy');}
+      try{const result=await window.bt.shortcutIcon(o);show(result);useIcon(result?.icon);say(done);}catch(e){say(e?.message||'图标没能更新，请稍后再试。',true);}finally{busy=false;row.classList.remove('busy');}
     }
     picker.onchange=()=>{
       const file=picker.files[0];picker.value='';if(!file)return;
@@ -1003,5 +1013,5 @@ const CommanderAppearance = (() => {
     return el('label',{class:'setrow'},el('b',{text:'全局壁纸'}),enabled,
       el('small',{text:'内嵌浏览器和 Signal 桌面端透出同一张壁纸。视频随首页播放，可在个性化中调节窗口不透明度。'}));
   }
-  return {edit,wallpaperRow,sharedWallRow};
+  return {edit,wallpaperRow,sharedWallRow,icon:()=>currentIcon||currentLogo};
 })();

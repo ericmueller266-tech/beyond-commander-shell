@@ -443,7 +443,7 @@ internal static partial class Core
             }
         }
         if (!navWanted(t) || away() || appLock.Locked) {
-            if (t!=null && !away() && !appLock.Locked && signalFrame!=null) Js.Fire(SyncNativeSignalWallpaper(t));
+            if (t!=null && !away() && !appLock.Locked && pageBrand!=null) Js.Fire(SyncNativePageBrand(t));
             navSend(null); return;
         }
         if (t.navPolling) return;
@@ -463,7 +463,7 @@ internal static partial class Core
                 {
                     t.navMisses = 0; t.navMissSince = 0; t.navErrLogged = false;
                     t.navView = view; navAvailability(t, true); navSend(view);
-                    Js.Fire(SyncSignalWallpaper(t, view));
+                    Js.Fire(SyncPageBrand(t, view));
                 }
                 else unavailable();
             }

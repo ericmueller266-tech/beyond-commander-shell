@@ -35,7 +35,7 @@ internal static partial class Core
             SetStyle(ControlStyles.Selectable, false);
             Cursor = Cursors.Hand;
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(S(360), S(114));
+            ClientSize = new Size(S(376), S(108));
         }
 
         const uint Passive = W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER;
@@ -77,7 +77,7 @@ internal static partial class Core
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            BrandTheme.RoundWindow(this, S(9));
+            BrandTheme.RoundWindow(this, S(14));
         }
 
         protected virtual void HoverChanged() => Invalidate();
@@ -91,6 +91,7 @@ internal static partial class Core
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (press is Point start && Moved(start,e)) dragged=true;
             bool close = CloseBox.Contains(e.Location);
             if (overClose == close) return;
             overClose = close;
@@ -106,8 +107,30 @@ internal static partial class Core
 
         protected int S(int px) => (int)Math.Round(px * DeviceDpi / 96d);
         Rectangle CloseBox => new(ClientSize.Width - S(36), 0, S(36), S(36));
+        Point? press;
+        bool dragged;
+        bool Moved(Point start, MouseEventArgs e) => Math.Abs(e.X-start.X)>S(8) || Math.Abs(e.Y-start.Y)>S(8);
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            press = e.Button == MouseButtons.Left ? e.Location : null;
+            dragged = false;
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (press is Point start && e.Button == MouseButtons.Left) {
+                press = null;
+                int dx = e.X-start.X;
+                if (!IsDisposed && dx >= S(64) && dx > 2*Math.Abs(e.Y-start.Y)) Dispose();
+            }
+            base.OnMouseUp(e);
+        }
+
         protected override void OnMouseClick(MouseEventArgs e)
         {
+            // WinForms raises Click before MouseUp, and skips Click for an outside release.
+            if (press is Point start && (dragged || Moved(start,e))) return;
             if (e.Button == MouseButtons.Right || CloseBox.Contains(e.Location)) Dispose();
             else if (e.Button == MouseButtons.Left) OpenTarget();
         }
@@ -125,8 +148,8 @@ internal static partial class Core
                     TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width > ClientSize.Width-S(26);
                 if (wrap != needsWrap) {
                     wrap = needsWrap;
-                    SetBoundsNoActivate(Left, Top, Width, S(wrap ? 128 : 114));
-                    BrandTheme.RoundWindow(this, S(9));
+                    SetBoundsNoActivate(Left, Top, Width, S(wrap ? 132 : 108));
+                    BrandTheme.RoundWindow(this, S(14));
                     ReplyCard.Stack();
                 }
             }
@@ -153,36 +176,48 @@ internal static partial class Core
             var p = BrandTheme.P;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             var accent = reply ? p.Warn : p.Accent;
-            using var edge = BrandTheme.Round(new RectangleF(.5f, .5f, Width-1, Height-1), S(9));
+            using var edge = BrandTheme.Round(new RectangleF(.5f, .5f, Width-1, Height-1), S(14));
             using var border = new Pen(Hovered ? Color.FromArgb(155, accent) : p.Edge);
             if (Hovered) {
                 using var tint = new SolidBrush(Color.FromArgb(15, accent));
                 g.FillPath(tint, edge);
             }
-            using var stripe = BrandTheme.Round(new RectangleF(S(1), S(10), S(4), Height-S(20)), S(2));
-            using var gradient = new LinearGradientBrush(ClientRectangle, accent, reply ? p.Warn2 : p.Accent2, 90f);
-            g.FillPath(gradient, stripe);
+            using var gradient = new LinearGradientBrush(ClientRectangle, accent, reply ? p.Warn2 : p.Accent2, 0f);
             if (Remaining > 0)
-                g.FillRectangle(gradient, S(10), Height-S(3), (Width-S(20))*Remaining, S(2));
+                g.FillRectangle(gradient, S(18), Height-S(4), (Width-S(36))*Remaining, S(2));
             if (overClose) {
                 using var hot = new SolidBrush(Color.FromArgb(36, p.Hot));
                 g.FillEllipse(hot, Rectangle.Inflate(CloseBox, -S(5), -S(5)));
             }
             g.DrawPath(border, edge);
             var icon = mainWin?.Icon ?? BrandTheme.AppIcon;
-            if (icon != null) g.DrawIcon(icon, new Rectangle(S(15), S(10), S(18), S(18)));
+            if (icon != null) g.DrawIcon(icon, new Rectangle(S(16), S(10), S(20), S(20)));
             using var small = BrandTheme.UiFont(9);
             using var title = BrandTheme.UiFont(11, FontStyle.Bold);
             using var body = BrandTheme.UiFont(10);
             const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine |
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
-            TextRenderer.DrawText(g, Text, small, new Rectangle(S(39), S(1), Width-S(76), S(36)), p.Text, flags);
+            var suffix = Text.LastIndexOf("（共 ", StringComparison.Ordinal);
+            var label = UnreadTotal > 1 && suffix > 0 ? Text[..suffix] : Text;
+            int badge = 0;
+            if(UnreadTotal > 1) {
+                string count = UnreadTotal > 99 ? "99+" : UnreadTotal.ToString();
+                badge = S(40);
+                var box = new Rectangle(Width-S(74), S(10), S(34), S(20));
+                using var pill = BrandTheme.Round(box, S(10));
+                using var ink = new SolidBrush(accent);
+                g.FillPath(ink,pill);
+                TextRenderer.DrawText(g,count,small,box,Color.White,flags|TextFormatFlags.HorizontalCenter);
+            }
+            TextRenderer.DrawText(g, label, small, new Rectangle(S(41), S(2), Width-S(80)-badge, S(36)), p.Text, flags);
             TextRenderer.DrawText(g, "×", title, CloseBox, overClose ? p.Hot : p.Title, flags | TextFormatFlags.HorizontalCenter);
             TextRenderer.DrawText(g, Heading, title, new Rectangle(S(13), S(37), Width-S(26), S(32)), p.Title, flags);
-            var detailBox = new Rectangle(S(13), S(70), Width-S(26), wrap ? Math.Max(S(36), Height - S(82)) : S(32));
-            TextRenderer.DrawText(g, Detail, body, detailBox, p.Text, wrap
-                ? TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis
-                : flags);
+            var detailBox = new Rectangle(S(14), S(69), Width-S(28), Height-S(80));
+            if (wrap) {
+                using var format = new StringFormat(StringFormatFlags.LineLimit) { Trimming=StringTrimming.EllipsisCharacter };
+                using var ink = new SolidBrush(p.Text);
+                g.DrawString(Detail,body,ink,detailBox,format);
+            } else TextRenderer.DrawText(g, Detail, body, detailBox, p.Text, flags);
         }
     }
 
@@ -276,7 +311,7 @@ internal static partial class Core
                 TextFormatFlags.NoPrefix|TextFormatFlags.WordBreak).Height;
             int h=Math.Min(area.Height-20,Math.Clamp(lines+card.S(88),card.S(118),card.S(300)));
             card.SetBoundsNoActivate(area.Left+(area.Width-w)/2,area.Top+Math.Min(card.S(54),area.Height-h-10),w,h);
-            BrandTheme.RoundWindow(card,card.S(9));
+            BrandTheme.RoundWindow(card,card.S(14));
             card.remaining=7000;
             card.lastTick=Environment.TickCount64;
             card.ShowNoActivate();

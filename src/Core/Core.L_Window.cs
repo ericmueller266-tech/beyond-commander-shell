@@ -279,7 +279,7 @@ internal static partial class Core
             try{
                 Process.Start(new ProcessStartInfo(Paths.EXE){UseShellExecute=false,WorkingDirectory=ROOT,
                     ArgumentList={"--after-update-exit",Environment.ProcessId.ToString(),installOnExit.ToString()}})?.Dispose();
-            }catch{MessageBox.Show("更新未启动，安装包已保留。请重新打开指挥舱重试。");}
+            }catch{BrandDialog.Show("更新未启动，安装包已保留。请重新打开指挥舱重试。");}
         }
         else if (relaunchAfterQuit) { try { Process.Start(new ProcessStartInfo { FileName = Paths.EXE, UseShellExecute = false, WorkingDirectory = ROOT, ArgumentList = { "--after", Environment.ProcessId.ToString() } })?.Dispose(); } catch { } }
         Environment.Exit(0);

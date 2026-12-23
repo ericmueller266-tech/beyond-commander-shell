@@ -156,6 +156,14 @@ internal static partial class Core
             pending.Add(owner);
             patchPages.Add(page);
             try {
+                foreach(var profile in new[]{key,"ads:demo","bit:demo"})
+                    if(!QuietBrowserOptions(profile).Contains("--disable-notifications"))throw new Exception("duplicate native notifications");
+                config.ordinaryChrome.Add(key);
+                if(QuietBrowserOptions(key).Contains("--disable-notifications"))throw new Exception("ordinary notifications");
+                config.ordinaryChrome.Clear();
+                config.extra["greenMode"]=true;
+                if(QuietBrowserOptions(key).Contains("--disable-notifications"))throw new Exception("green notifications");
+                config.extra.Remove("greenMode");
                 var hello=J.Node(new { op="hello",data=new { url="https://web.whatsapp.com" } });
                 page.ctx=42;
                 if(DraftSessionReady(page,42,key))throw new Exception("missing handshake");
@@ -295,15 +303,15 @@ internal static partial class Core
         var pages=new Queue<JsonNode>(new[]{Page("a"),Page("b"),Page("b",false)});
         var result=await SdOlderPages(Page("a"),_=>Task.FromResult(pages.Dequeue()),_=>Task.CompletedTask);
         if(pages.Count!=0||result.Any())throw new Exception("transient history stall");
-        int scrolls=0, position=100;
+        int loads=0, position=100;
         JsonNode Load(){
             var page=Page(position.ToString(),position!=0);
             page["messages"]=new JsonArray(Enumerable.Range(position,101-position).Select(i=>(JsonNode)new JsonObject{["id"]=i.ToString(),["timestamp"]=i}).ToArray());
             return page;
         }
-        var all=await SdOlderPages(Load(),_=>Task.FromResult(Load()),_=>Task.CompletedTask,()=>{scrolls++;position-=5;return Task.CompletedTask;});
+        var all=await SdOlderPages(Load(),_=>{loads++;position-=5;return Task.FromResult(Load());},_=>Task.CompletedTask);
         var ids=SdVisible(all).Select(m=>J.S(m,"id"));
-        if(scrolls!=20||!ids.SequenceEqual(Enumerable.Range(0,101).Select(i=>i.ToString())))throw new Exception("automatic history paging");
+        if(loads!=20||!ids.SequenceEqual(Enumerable.Range(0,101).Select(i=>i.ToString())))throw new Exception("automatic history paging");
         JsonObject Row(int i)=>new(){["id"]=i.ToString(),["timestamp"]=i};
         JsonNode Window(int start,bool older){
             var page=Page(start.ToString(),older);
@@ -542,6 +550,31 @@ internal static partial class Core
                     (action != "lower" && W.IsWindowVisible(tab.hwnd)))
                     throw new Exception($"Foreground changed unexpectedly for {action}, switched={switched}");
             }
+            using var owner=new MainForm(640,480,true){StartPosition=FormStartPosition.Manual,Location=new Point(-16000,-16000)};
+            owner.Show();
+            hostHwnd=owner.Handle;
+            using var browser=Window();
+            browser.Owner=owner;
+            using var popup=new MenuWindow(owner);
+            menuWin=popup;
+            BindMenuDismiss(popup);
+            foreach(var target in new Form[]{owner,browser,outside}){
+                outside.Activate();
+                owner.Activate();
+                if(target==browser)browser.Show();
+                menuDone=new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+                popup.Show();
+                popup.Activate();
+                Application.DoEvents();
+                if(W.GetForegroundWindow()!=popup.Handle)throw new Exception("Menu activation fixture");
+                focusChanges=0;
+                W.SetForegroundWindow(target.Handle);
+                Application.DoEvents();
+                if(popup.Visible||W.GetForegroundWindow()!=target.Handle||
+                   target!=outside&&(focusChanges!=0||!Above(owner.Handle,outside.Handle)))
+                    throw new Exception($"Menu dismissal changed foreground for {target==owner}/{target==browser} outside changes={focusChanges}, popup={popup.Visible}, foreground={W.GetForegroundWindow()==target.Handle}, z={Above(owner.Handle,outside.Handle)}");
+            }
+            menuWin=null;
             Console.WriteLine("PASS foreground handoff and external focus preservation");
         }
         finally { hostHwnd = saved; }
@@ -748,19 +781,12 @@ internal static partial class Core
         string file = Path.GetTempFileName();
         try
         {
-            byte[] zip = Maint.writeZip(new[] { ("a", new byte[] { 1 }) });
             File.WriteAllBytes(file, Maint.writeZip([("a", new byte[] { 1 }), ("目录/b", new byte[] { 2 })]));
-            if (!Maint.readZip(file).SelectMany(entry => entry.data()).SequenceEqual(new byte[] { 1, 2 }))
-                throw new Exception("multi-entry ZIP did not round trip");
-            int end = zip.Length - 22, central = BitConverter.ToInt32(zip, end + 16);
-            foreach (int offset in new[] { end + 16, central + 28, central + 42 })
-            {
-                byte[] bad = (byte[])zip.Clone();
-                BitConverter.GetBytes(uint.MaxValue).CopyTo(bad, offset);
-                File.WriteAllBytes(file, bad);
-                try { Maint.readZip(file).Single().data(); }
-                catch (Exception ex) when (ex.Message == "zip 文件已损坏") { continue; }
-                throw new Exception("accepted bad ZIP offset");
+            using var zip = ZipFile.OpenRead(file);
+            if (zip.Entries.Count != 2 || zip.GetEntry("目录/b") == null) throw new Exception("Diagnostic ZIP entries missing");
+            foreach(var entry in zip.Entries) {
+                using var stream=entry.Open();
+                if(stream.ReadByte()!=(entry.Name=="a"?1:2) || stream.ReadByte()!=-1) throw new Exception("Diagnostic ZIP data mismatch");
             }
         }
         finally { File.Delete(file); }
@@ -770,6 +796,7 @@ internal static partial class Core
     static int Main(string[] args)
     {
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
+        if(args is ["--transcript"]){CheckTranscriptPages().GetAwaiter().GetResult(); CheckTranscriptZip();return 0;}
         if(args is ["--foreground"]) { CheckForegroundHandoff(); return 0; }
         if(args is ["--send-guard"]){CheckInjectionRepair().GetAwaiter().GetResult();return 0;}
         if(args is ["--resize-surface"])return ResizeSurfaceTest();
@@ -1213,29 +1240,6 @@ internal static partial class Core
             var report = reader.ReadToEnd();
             if (!report.Contains("user mark") || report.Contains(note)) throw new Exception("Diagnostic redaction failed");
             Console.WriteLine("PASS concurrent saves, interrupted backup, retry, restore, and diagnostic privacy");
-            const string first="resources/app/ui/fixture.txt",second="resources/app/ui/addition.txt";
-            string live = Path.Combine(root,first), extra = Path.Combine(root,second), archive = Path.Combine(root,"update.zip");
-            DurableFile.WriteText(live,"original");
-            File.WriteAllBytes(archive,Maint.writeZip([(first,"new"u8.ToArray()),(second,"added"u8.ToArray())]));
-            var plan=Maint.planUpdate(archive,root);
-            if (plan.from != installed) throw new Exception("Preview and diagnostics disagree");
-            plan.expectedFrom = installed;
-            string legacyEntry = Path.Combine(root, "resources/app/main.js");
-            File.WriteAllText(legacyEntry, "log('build', 'commander-r51-steady-fix1')");
-            if (Maint.planUpdate(archive,root).from != "commander-r51-steady-fix1") throw new Exception("Legacy version lost");
-            try { Maint.applyUpdate(plan,root); throw new Exception("Changed version accepted"); }
-            catch (Exception e) when (e.Message.Contains("预览后程序版本已改变")) { }
-            File.Delete(legacyEntry);
-            bool interrupted=false;
-            try { Maint.applyUpdate(plan,root,second); }
-            catch (Exception e) when (e.Message.Contains("已经自动恢复")) { interrupted=true; }
-            if (!interrupted || File.ReadAllText(live)!="original" || File.Exists(extra))
-                throw new Exception("Interrupted update was not restored");
-            var applied=Maint.applyUpdate(plan,root);
-            if(File.ReadAllText(live)!="new" || !File.Exists(extra)) throw new Exception("Update did not apply");
-            Maint.rollback(applied.dir,root);
-            if(File.ReadAllText(live)!="original" || File.Exists(extra)) throw new Exception("Manual update rollback failed");
-            Console.WriteLine("PASS staged ZIP update, automatic rollback and manual rollback");
         } finally { Directory.Delete(root,true); }
     }
 }

@@ -3,7 +3,7 @@ const {chromium}=require('playwright');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'desktop-signal-'));
 const src=path.resolve(process.argv[2]);
 // Observe copy data without writing to the system clipboard.
-const fixture=fs.readFileSync(path.join(src,'signal-desktop.js'),'utf8').replace("e.clipboardData.setData('text/plain',lines.join","globalThis.__copiedDemo=(0,lines.join");
+const fixture=fs.readFileSync(path.join(src,'signal-desktop.js'),'utf8').replace("const root=host.attachShadow({mode:'closed'});","const root=host.attachShadow({mode:'open'});").replace("e.clipboardData.setData('text/plain',lines.join","globalThis.__copiedDemo=(0,lines.join");
 fs.writeFileSync(path.join(dir,'bundle-isolated.js'),fixture);
 fs.writeFileSync(path.join(dir,'bundle-main.js'),'');
 process.argv[2]=dir;
@@ -55,7 +55,8 @@ owner.stateNode={current:owner};
 root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'\\n'};document.addEventListener('keydown',e=>{if(e.key==='Enter')sent++})
 }else{
  const q=new Quill('.ql-container',{modules:{keyboard:{bindings:{Enter:{key:'Enter',handler(range,{event}){
-   window.lastEnter=event;sent++;window.bodySent=q.getText().trim();
+   window.lastEnter=event;sent++;window.bodySent=q.getContents().ops.map(({insert})=>
+     typeof insert==='string'?insert:insert.emoji.value).join('').trim();
    q.root.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
    return false;
  }}}}}});
@@ -299,6 +300,51 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    await editor.press('Enter');
    await page.waitForFunction(n=>sent===n+1,before);
    assert.equal(await page.evaluate(()=>bodySent),body);
+   assert.ok(log.filter(op=>op==='verifyDraft').length>checks);
+ }
+ // Signal inserts image embeds from its own picker. Quill.getText omits
+ // them and there may be no native beforeinput or input event.
+ await editor.evaluate(el=>{
+   const q=Quill.find(el.parentElement);
+   class Emoji extends Quill.import('formats/image'){
+     static blotName='emoji';
+     static className='emoji';
+     static create(data){
+       const node=document.createElement('img');
+       node.alt=data.value;node.contentEditable='false';return node;
+     }
+     static value(node){return {value:node.alt};}
+   }
+   Quill.register(Emoji);
+   document.querySelector('[aria-label=Emoji]').onclick=()=>{
+     const panel=document.createElement('div');
+     panel.className='FunPopover';
+     panel.innerHTML='<button id="pickFace">😃</button>';
+     document.body.append(panel);
+     if(window.pickMode==='restore')el.hidden=true;
+     panel.querySelector('button').focus();
+     panel.onclick=()=>{
+       panel.remove();el.hidden=false;
+       q.insertEmbed(q.getLength()-1,'emoji',{value:'😃'},'user');
+       q.setSelection(q.getLength()-1,0,'silent');
+       if(window.pickMode==='input')el.dispatchEvent(new InputEvent('input',{bubbles:true}));
+     };
+   };
+ });
+ for(const mode of ['restore','silent','input','only']){
+   const before=await page.evaluate(mode=>{window.pickMode=mode;return sent;},mode);
+   const prefix=mode==='only'?'':'Hello';
+   await editor.fill(prefix);
+   await page.locator('[aria-label=Emoji]').click();
+   await page.locator('#pickFace').click();
+   assert.equal(await editor.locator('img[alt="😃"]').count(),1);
+   assert.equal(await page.evaluate(()=>sent),before);
+   const checks=log.filter(op=>op==='verifyDraft').length;
+   await editor.press('Enter');
+   await page.waitForFunction(n=>sent===n+1,before).catch(async err=>{
+     console.error(mode,await page.locator('#ct-toast').allTextContents());throw err;
+   });
+   assert.equal(await page.evaluate(()=>bodySent),prefix+'😃');
    assert.ok(log.filter(op=>op==='verifyDraft').length>checks);
  }
  translation='What?';
@@ -663,6 +709,17 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await rail.locator('[data-bt-action="translate"]').click();
  await page.locator('#bt-dock').waitFor({state:'visible'});
  await rail.locator('[data-bt-action="translate"]').click();
+ await rail.locator('[data-bt-action="phoneShot"]').click();
+ const phone=page.getByRole('dialog',{name:'手机截屏'});
+ await phone.waitFor({timeout:3000});
+ const png=await page.locator('body').screenshot();
+ await page.evaluate(()=>document.addEventListener('paste',e=>{
+   if(e.clipboardData.files.length){e.preventDefault();globalThis.testShot=e.clipboardData.files[0].type;}
+ },{once:true,capture:true}));
+ await phone.locator('input[type=file]').setInputFiles({name:'sample.png',mimeType:'image/png',buffer:png},{timeout:3000});
+ await phone.getByText('插入聊天框').click({timeout:5000});
+ await page.waitForFunction(()=>window.testShot==='image/png',null,{timeout:3000});
+ await phone.waitFor({state:'detached',timeout:3000});
  const toggle=id=>rail.locator('[data-bt-action="'+id+'"]').click();
  const calls=[];
  for(const op of ['sdPeek','sdCopy','sdExport','sdAll'])hooks[op]=async d=>{calls.push([op,d.id,d.split||'']);return op==='sdPeek'?[{line:'Only <b>text</b>'}]:'';};
@@ -702,7 +759,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  });
  await page.keyboard.press('Control+c');
  assert.equal(await run('globalThis.__copiedDemo'),'irst\n译文：第一句\n\nSecond\n译文：第二');
- for(const [choice,expected] of [['partial','irs'],['original','Alex：First'],['translated','我：第二句'],['both','Alex：First\n译文：第一句\n\n我：Second\n译文：第二句']]){
+ for(const [choice,expected] of [['partial','irs'],['original','Alex · 22分钟：First'],['translated','我：第二句'],['both','Alex · 22分钟：First\n译文：第一句\n\n我：Second\n译文：第二句']]){
    await page.evaluate(choice=>{
      const [a,b]=document.querySelectorAll('#copy-fixture .module-message__text');
      const r=document.createRange();globalThis.__copiedDemo=null;

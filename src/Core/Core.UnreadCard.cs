@@ -202,6 +202,14 @@ internal static partial class Core
                     card.Dispose();
         }
 
+        static long nextChime;
+        internal static bool TakeChime(long now)
+        {
+            if(now < nextChime)return false;
+            nextChime=now+2000;
+            return true;
+        }
+
         public static void Update(Tab t, int delta, int port, Func<Task<UnreadPreview>> read)
         {
             if (quitting || appLock?.Locked == true) { Dismiss(); return; }
@@ -223,6 +231,10 @@ internal static partial class Core
             card.signalPort = port;
             card.Render(delta, t.unread);
             if (!card.IsShown) card.ShowNoActivate();
+            if (card.IsShown && TakeChime(Environment.TickCount64)) {
+                try { System.Media.SystemSounds.Asterisk.Play(); }
+                catch (Exception e) { log("notification sound",e.GetType().Name); }
+            }
             card.elapsed.Reset();
             card.HoverChanged();
             int version = ++card.generation;

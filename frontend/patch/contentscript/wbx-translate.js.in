@@ -2881,6 +2881,7 @@ insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==co
     // Fixed, code-owned line icons (no HTML parsing).
     const BT_ICONS = {replyClock:['M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20','M12 6v6l4 2'],
         mic: ['M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z', 'M19 11a7 7 0 0 1-14 0', 'M12 18v3', 'M8.5 21h7'],
+        phoneShot:['M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2z','M10 5h4M11 19h2M5 16l5-5 3 3 2-2 4 4'],
         toolbox: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', 'M8 9h8', 'M8 13h5'],
         key: ['M2.5 18.5a4.5 4.5 0 1 0 9 0 4.5 4.5 0 1 0-9 0', 'M10.2 15.3 20 5.5', 'M16.5 9l2.5 2.5', 'M18.5 7l2 2'],
         adjust: ['M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10','M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0'], type: ['M4 7V5h16v2', 'M9 19h6', 'M12 5v14'],
@@ -3278,7 +3279,21 @@ function setupShortcut(parent,current,update){
       (id.startsWith('custom:')&&profiles?.[id]?.authMode==='none'&&profiles[id].baseUrl&&profiles[id].model))
       .map(([id,label])=>[id,free.includes(id)?label:String(profiles[id]?.name||'').trim()||label]);
 }
+// #include core/phone-shot.js
 function smallRail(){
+    railButton('phoneShot','截屏','phoneShot',()=>{
+        const field=choose(editor)||pageComposer(),contact=field&&stamp(field),rev=chatRevision;
+        if(!field||!contact||contact==='wa:pending')return notify('请先打开要插入图片的聊天');
+        openPhoneShot(async file=>{
+            if(!field.isConnected||!visibleEl(field)||stamp(field)!==contact||chatRevision!==rev)
+                throw Error('聊天已变化，请重新打开截屏工具。');
+            const transfer=new DataTransfer();
+            transfer.items.add(file);
+            const accepted=!field.dispatchEvent(new ClipboardEvent('paste',{clipboardData:transfer,bubbles:true,cancelable:true}));
+            if(!accepted)throw Error('当前网站未确认接收图片，请检查附件区。');
+        });
+    },'手机截屏 · 编辑并插入图片');
+    delete railBtns.phoneShot;
 // #target desktop
     const historyButton=railButton('history','记录','history',openHistory,'聊天记录');
     delete railBtns.history;
@@ -3306,7 +3321,7 @@ function smallRail(){
     }}
 // #endtarget
     const sources=Object.fromEntries(Array.from(rail.querySelectorAll('[data-bt-action]'),b=>[b.dataset.btAction,b]));
-    const primary=['translate','replies','crm','listen','replyClock'];
+    const primary=['translate','replies','crm','listen','replyClock','phoneShot'];
     const ids=[...primary,'history','media','tools','settings','appearance','han','adblock','collapse'].filter(id=>sources[id]);
     const storeKey='bt:rail:pins:v1';
     let pins=new Set(),changed=false;

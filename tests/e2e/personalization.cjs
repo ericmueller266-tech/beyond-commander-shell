@@ -53,7 +53,7 @@ async function run(){
   await until(()=>!!document.querySelector('[aria-label="我的桌宠"]').value);
   await until(()=>window.petCalls.some(call=>call[0]&&call[4]?.startsWith('data:image/png;')));
   await until(()=>window.wallFrame?.[0]?.startsWith('data:image/webp;'));
-  const previousFrame=await page.evaluate(()=>window.wallFrame[0]);
+  assert.equal(await page.evaluate(()=>window.wallFrame[1]),false);
   assert.equal(await page.getByLabel('壁纸虚化').count(),0);
   assert.equal(await page.locator('.aurora').first().evaluate(n=>getComputedStyle(n).filter),'none');
   await page.evaluate(()=>{
@@ -144,7 +144,9 @@ async function run(){
   assert.equal(await page.getByLabel('图像 API 密钥').inputValue(),'');
   assert.equal(await page.evaluate(()=>localStorage.getItem('cmd:appearance:v1').includes('test-only')),false);
   const native=fs.readFileSync(path.resolve(__dirname,'../../src/Core/Core.SignalWallpaper.cs'),'utf8');
-  const apply=native.split('const string ApplySignalWallpaper = """')[1].split('""";')[0].trim();
+  assert.doesNotMatch(native,/adoptedStyleSheets|ApplySignalWallpaper/);
+  const apply=native.split('const string ApplyPageBrand = """')[1].split('""";')[0].trim();
+  const previousFrame=await page.evaluate(()=>window.wallFrame[0]);
   const chat=await browser.newPage();
   // Load the packaged bridge HTML and styles, with no account scripts or network.
   const unpack=require(path.join(ui,'fflate.js'));
@@ -154,34 +156,32 @@ async function run(){
   const markup=Buffer.from(files[base+'index.html']).toString().replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'');
   await chat.route('**/*',route=>{
     const file=new URL(route.request().url()).pathname.slice(1);
+    if(file==='home.html')return route.fulfill({body:fs.readFileSync(path.join(ui,'../patch/home.html'),'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,''),contentType:'text/html'});
     if(!file)return route.fulfill({body:markup,contentType:'text/html'});
     const data=files[base+file];
     return data?route.fulfill({body:Buffer.from(data),contentType:'text/css'}):route.abort();
   });
   for(const url of ['http://127.0.0.1:7703/','https://example.test/']){
     await chat.goto(url);
-    const update=async image=>chat.evaluate('('+apply+').apply(document,'+JSON.stringify(['test',image,52,1.2,1.1,.2,.1])+')');
-    await chat.evaluate(()=>document.documentElement.dataset.theme='light');
-    const original=await chat.locator('#app').evaluate(n=>getComputedStyle(n).backgroundImage);
+    const update=async image=>chat.evaluate('('+apply+').apply(document,'+JSON.stringify(['test',image,''])+')');
+    const state=()=>chat.evaluate(()=>[getComputedStyle(document.querySelector('#app')).backgroundImage,getComputedStyle(document.querySelector('.empty-logo')).backgroundImage,document.querySelector('link[rel=icon]').href]);
+    const original=await state();
     await update(previousFrame);
-    const hasWall=await chat.locator('#app').evaluate(n=>getComputedStyle(n).backgroundImage.includes('data:image/webp'));
-    assert.equal(hasWall,url.startsWith('http://127.'));
-    if(hasWall){
-      for(const theme of ['light','dark']){
-        await chat.evaluate(theme=>document.documentElement.dataset.theme=theme,theme);
-        for(const selector of ['.thread-header','.composer']){
-          assert.equal(await chat.locator(selector).first().evaluate(n=>getComputedStyle(n).backdropFilter),'none');
-          assert.match(await chat.locator(selector).first().evaluate(n=>getComputedStyle(n).backgroundColor),/0\.44/);
-        }
-        for(const id of ['messages','emptyState','conversationView']){
-          assert.equal(await chat.locator('#'+id).evaluate(n=>getComputedStyle(n).backgroundColor),'rgba(0, 0, 0, 0)');
-        }
-      }
-      await chat.evaluate(()=>document.documentElement.dataset.theme='light');
-    }
+    const after=await state();
+    assert.equal(after[0],original[0]);
+    assert.equal(after[1].includes('data:image/webp'),url.startsWith('http://127.'));
+    assert.equal(after[2].startsWith('data:image/webp'),url.startsWith('http://127.'));
     await update('');
-    assert.equal(await chat.locator('#app').evaluate(n=>getComputedStyle(n).backgroundImage),original);
+    assert.deepEqual(await state(),original);
   }
+  await chat.goto('https://beyond-commander.invalid/home.html');
+  const brand=async value=>chat.evaluate('('+apply+').apply(document,'+JSON.stringify(['home',value,value])+')');
+  const logos=()=>chat.evaluate(()=>[document.querySelector('.brand img').src,document.querySelector('link[rel=icon]').href]);
+  const defaults=await logos();
+  await brand(previousFrame);
+  assert.deepEqual(await logos(),[previousFrame,previousFrame]);
+  await brand('');
+  assert.deepEqual(await logos(),defaults);
   await chat.close();
   assert.deepEqual(failures,[]);console.log('PASS: settings entry, wallpaper and derived color, logo, pet, unread, reload, cancellation and reset.');
  }finally{await browser.close();}

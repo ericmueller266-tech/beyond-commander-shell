@@ -112,6 +112,18 @@ module.exports = function signalUiFixes(app) {
      "  window.addEventListener('blur', () => { const press = state.contactPointer; if (!press) return; setTimeout(() => { if (state.contactPointer !== press) return; state.contactPointer = null; renderConversations(); }, 1000); });   // BT_CONTACT_BLUR_V1"]
   ]);
   edit(path.join(app,'src/page-api.js'),[
+    // 桌面导出必须确认历史起点，不能把虚拟列表暂时丢失的边界当成已读完。
+    ['var metrics = mbc && mbc.metrics ? mbc.metrics : null;',`var metrics = mbc && mbc.metrics ? mbc.metrics : null;
+      if(opts.desktopExport && (!ids.length || !metrics?.oldest?.id || ids.some(mid=>!lookup[mid])))
+        return {error:'load-failed'};`],
+    ['if (opts.peek) {\n          // Cached state only:',`if (opts.desktopExport && !opts.older) {
+          const loaded=window.reduxStore.getState().conversations.messagesByConversation[id];
+          const newest=loaded?.metrics?.newest?.id;
+          if(!newest || loaded.messageIds?.at(-1)!==newest)await conv.loadNewestMessages(undefined,undefined);
+          const current=window.reduxStore.getState().conversations.messagesByConversation[id];
+          if(!current?.metrics?.newest?.id || current.messageIds?.at(-1)!==current.metrics.newest.id)return {error:'load-failed'};
+        } else if (opts.peek) {
+          // Cached state only:`],
     ['var first = opts.peek ?', 'var first = opts.fullWindow || opts.peek && opts.loadedOnly ? 0 : opts.peek ?']
   ]);
   edit(path.join(app, 'src/server.js'), [
@@ -122,7 +134,7 @@ module.exports = function signalUiFixes(app) {
         const mode=url.searchParams.get('desktop');
         const limit=Math.max(0,Math.min(20000,Number.parseInt(url.searchParams.get('limit'),10)||0));
         const older=limit?{older:true,limit,fullWindow:true}:{older:true};
-        const data=await bridge.getMessages(id,mode==='older'?older:mode==='newest'?{}:{peek:true,loadedOnly:mode==='history'});
+        const data=await bridge.getMessages(id,mode==='older'?{...older,desktopExport:true}:mode==='newest'?{desktopExport:true}:{peek:true,loadedOnly:mode==='history'});
         if(data?.error==='load-failed')return sendJson(res,503,{error:'history unavailable'});
         if(data?.error==='message-format-failed')return sendJson(res,422,{error:'history format'});
         if(data?.error||data?.conversation?.id!==id||!Array.isArray(data.messages)||data.messages.some(x=>x.conversationId!==id))
@@ -132,7 +144,7 @@ module.exports = function signalUiFixes(app) {
         const removedIds=[],now=Date.now();
         const messages=data.messages.filter(x=>{
           if(!x.isViewOnce&&!x.deletedForEveryone&&!x.isErased&&(!x.expiresAt||x.expiresAt>now))return true;
-          if((mode==='older'||mode==='newest')&&typeof x.id==='string'&&x.id)removedIds.push(x.id);
+          if((mode==='older'||mode==='newest'||mode==='history')&&typeof x.id==='string'&&x.id)removedIds.push(x.id);
           return false;
         })
           .map(({id,text,direction,timestamp,authorTitle,expiresAt,attachments})=>({id,text,direction,timestamp,authorTitle,expiresAt,attachment:!!attachments?.length}));

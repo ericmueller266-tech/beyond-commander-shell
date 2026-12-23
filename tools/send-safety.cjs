@@ -142,7 +142,7 @@ function signalInputGate() {
         plain.clear();
         // The bridge restores .value without an input event, before the
         // conversation preferences load. Keep the original scope, not a permit.
-        restored=id===state.activeId && input.value ? signalScope(state,input) : null;
+        restored=id===state.activeId && input.value ? {text:input.value,safe:signalScope(state,input)} : null;
     }
     input.addEventListener('input',e=>{if(e.isTrusted||applyingDraft)restored=null;},true);
     function invalidate() {
@@ -181,7 +181,8 @@ function signalInputGate() {
                 if (checked) confirmed={...snap(),...checked};
                 else if (plain.reason()==='no-typed' && !confirmed && !suspended &&
                     !state.replyTo && !state.editing && !state.pendingAttachments?.length &&
-                    (!restored || restored()) && state.composerId===state.activeId &&
+                    (!restored || restored.safe() || emojiOnlyEdit(restored.text,input.value) && restored.safe(input.value)) &&
+                    state.composerId===state.activeId &&
                     plainDraft(input.value)===input.value && !chineseProblem(input.value)) {
                     const draft={...snap(),rev:configRev,safe:signalScope(state,input)};
                     if(!verified(draft))return false;

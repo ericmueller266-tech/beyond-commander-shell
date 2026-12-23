@@ -422,3 +422,34 @@ internal sealed class BrandDialog : Form
         base.Dispose(disposing);
     }
 }
+
+// 托盘、网页桥和备用菜单使用同一套深浅色，保留系统键盘导航和辅助功能。
+internal sealed class CommanderMenu : ContextMenuStrip
+{
+    sealed class MenuPainter : ToolStripProfessionalRenderer
+    {
+        public MenuPainter(){RoundedEdges=false;}
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)=>e.Graphics.Clear(BrandTheme.P.Top);
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)=>ControlPaint.DrawBorder(e.Graphics,e.AffectedBounds,BrandTheme.P.Edge,ButtonBorderStyle.Solid);
+        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e){}
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
+            if(!e.Item.Selected || !e.Item.Enabled)return;
+            using var brush=new SolidBrush(BrandTheme.P.Accent);
+            e.Graphics.FillRectangle(brush,1,1,e.Item.Width-2,e.Item.Height-2);
+        }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){
+            e.TextColor=!e.Item.Enabled?BrandTheme.P.Dim:e.Item.Selected?Color.White:BrandTheme.P.Title;
+            base.OnRenderItemText(e);
+        }
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e){
+            e.ArrowColor=e.Item.Selected?Color.White:BrandTheme.P.Text;
+            base.OnRenderArrow(e);
+        }
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e){
+            using var pen=new Pen(BrandTheme.P.Edge);
+            int y=e.Item.Height/2;
+            e.Graphics.DrawLine(pen,6,y,e.Item.Width-6,y);
+        }
+    }
+    public CommanderMenu(){base.Renderer=new MenuPainter();}
+}

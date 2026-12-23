@@ -102,6 +102,23 @@ const read = file => fs.readFileSync(path.join(pub,file),'utf8');
     await input.press('Enter');
     assert.deepEqual(prompts,[]);
     assert.deepEqual(await page.evaluate(()=>sent),['Back in chat']);
+    const app=read('app.js');
+    const picker=app.slice(app.indexOf('function insertEmoji(ch)'),app.indexOf('function renderEmojiPicker('));
+    await page.evaluate(source=>{
+      const $=selector=>document.querySelector(selector),bumpEmojiFreq=()=>{};
+      const pick=document.createElement('button');
+      pick.textContent='😃';pick.id='pickFace';
+      pick.onclick=eval('('+source+')').bind(null,'😃');
+      document.body.append(pick);
+    },picker);
+    await page.evaluate(()=>switchChat('second',''));
+    await page.evaluate(()=>switchChat('test','Hello'));
+    await input.press('Control+End');
+    await page.locator('#pickFace').click();
+    assert.equal(await input.inputValue(),'Hello😃');
+    await input.press('Enter');
+    assert.deepEqual(await page.evaluate(()=>sent),['Back in chat','Hello😃']);
+    assert.deepEqual(prompts,[]);
     assert.deepEqual(errors,[]);
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -17,12 +17,13 @@ internal static partial class Core
         return messages.Where(m=>m!=null&&!string.IsNullOrEmpty(J.Str(m,"id"))&&SdReadable(m,now))
             .DistinctBy(m=>J.Str(m,"id")).OrderBy(m=>J.N0(m,"timestamp"));
     }
-    static string SdLine(JsonNode m)
+    static string SdLine(JsonNode m)=>SdLine(m,null);
+    static string SdLine(JsonNode m,TimeZoneInfo zone)
     {
         var who=J.Str(m,"direction") switch{"outgoing"=>"我","system"=>"系统",_=>J.Str(m,"authorTitle")??"对方"};
         if(string.IsNullOrWhiteSpace(who))who="对方";
         var time=J.N0(m,"timestamp");
-        var stamp=time>0&&time<253402300799000?DateTimeOffset.FromUnixTimeMilliseconds((long)time).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz"):"时间未知";
+        var stamp=time>0&&time<253402300799000?TimeZoneInfo.ConvertTime(DateTimeOffset.FromUnixTimeMilliseconds((long)time),zone??TimeZoneInfo.Local).ToString("yyyy-MM-dd HH:mm:ss zzz"):"时间未知";
         var body=(J.Str(m,"text")??"")+(J.IsTrue(m["attachment"])?" [附件]":"");
         return $"{who} · {stamp}\r\n"+(body.Length==0?"[无文字内容]":body);
     }
@@ -110,7 +111,7 @@ internal static partial class Core
     // The desktop can unload either end of the timeline. Only explicit removals
     // invalidate a cached row, even if a later retry returns a stale copy.
     static async Task<IEnumerable<JsonNode>> SdOlderPages(JsonNode data,Func<int,Task<JsonNode>> read,Func<int,Task> delay,
-        Func<Task> reveal=null,Func<Task<JsonNode>> newest=null,Action<int> progress=null)
+        Func<Task<JsonNode>> newest=null,Action<int> progress=null)
     {
         var rows=new Dictionary<string,JsonNode>(StringComparer.Ordinal);
         var removed=new HashSet<string>(StringComparer.Ordinal);
@@ -138,13 +139,12 @@ internal static partial class Core
             if(string.IsNullOrWhiteSpace(cursor)||!seen.Add(cursor))
                 throw new InvalidDataException("历史记录分页异常，未保存。请在 Signal 中向上翻页后重试。");
             for(int attempt=0;attempt<6;attempt++){
-                // Signal can discard offscreen rows when the timeline stays at its newest end.
-                if(attempt>0 && reveal!=null)await reveal();
                 await delay(Math.Min(3200,200<<attempt));
                 // Beyond the web limit, omit it to keep loading older messages.
                 data=await read(limit<=20000?limit:0);
                 Merge(data);
-                limit+=100;
+                // 限制值必须大于已加载窗口，否则网页桥只会重复返回同一页。
+                limit=Math.Max(limit+100,rows.Count+removed.Count+100);
                 if(++reads%10==0)progress?.Invoke(rows.Count);
                 if(!J.IsTrue(data["older"])||J.Str(data,"oldest")!=cursor)break;
                 if(attempt==5)throw new InvalidDataException("Signal 多次加载后仍未到达最早记录，未保存。请检查桌面端同步状态后重试。");
@@ -240,31 +240,19 @@ internal static partial class Core
             }
             IEnumerable<JsonNode> records=J.Items(data["messages"]);
             if(all){
-                async Task RevealOlder(){
-                    await Check();
-                    await patchEval(p,"""
-                        (()=>{
-                            const first=[...document.querySelectorAll('.module-message__container,.module-message__text,[data-testid="message"]')]
-                               .find(n=>n.getClientRects().length && !n.closest('.module-message__alt-accessibility-tree'));
-                            for(let n=first?.parentElement;n&&n!==document.body;n=n.parentElement){
-                                if(n.scrollHeight<=n.clientHeight||!['auto','scroll'].includes(getComputedStyle(n).overflowY))continue;
-                                n.scrollTop=Math.min(32,n.scrollHeight-n.clientHeight);
-                                n.scrollTop=0;
-                                n.dispatchEvent(new Event('scroll'));
-                                return true;
-                            }
-                            return false;
-                        })()
-                        """,2500);
-                    await Check();
-                }
                 records=await SdOlderPages(data,limit=>Read("older",limit),ms=>Task.Delay(ms,stop.Token),
-                    RevealOlder,()=>Read("newest"),count=>toast($"正在加载历史，已读取 {count} 条…","ok"));
+                    ()=>Read("history"),count=>toast($"正在加载历史，已读取 {count} 条…","ok"));
             }
             await Check();
             var lines=SdVisible(records).ToArray();
             if(lines.Length==0){result=JsonValue.Create("没有可读取的聊天记录");return;}
-            var text=file!=null?null:string.Join("\r\n\r\n",lines.Select(SdLine));
+            TimeZoneInfo zone=null;
+            if(file==null){
+                var customer=store(key).Get(false,new[]{CRM_DATA_KEY})[CRM_DATA_KEY]?["signal:"+id];
+                var tz=J.S(customer,"timezone");
+                if(!string.IsNullOrWhiteSpace(tz))TimeZoneInfo.TryFindSystemTimeZoneById(tz,out zone);
+            }
+            var text=file!=null?null:string.Join("\r\n\r\n",lines.Select(m=>SdLine(m,zone)));
             if(file==null){if(!clipboardSet(text))throw new IOException("复制失败，请重试");}
             else{
                 saving=true;
@@ -287,9 +275,9 @@ internal static partial class Core
             }
             result=JsonValue.Create((file==null?"已复制":"已导出")+lines.Length+" 条记录");
         }catch(OperationCanceledException){result=JsonValue.Create("会话已切换或读取超时，操作已取消");}
-        catch(InvalidDataException e){result=JsonValue.Create(e.Message);}
+        catch(InvalidDataException e){if(all)log("Signal export",e.GetType().Name);result=JsonValue.Create(e.Message);}
         catch(UnauthorizedAccessException){result=JsonValue.Create("没有保存权限，请更换导出位置");}
-        catch(HttpRequestException){result=JsonValue.Create("记录服务连接中断，请稍后重试");}
+        catch(HttpRequestException){if(all)log("Signal export","connection");result=JsonValue.Create("记录服务连接中断，请稍后重试");}
         catch(IOException e) when(saving&&(e.HResult&65535) is 32 or 33){result=JsonValue.Create("文件被占用，请关闭正在使用它的程序或换个文件名。");}
         catch(IOException e){result=JsonValue.Create((saving?"写入文件失败，请检查磁盘空间和保存位置":"读取记录失败，请检查本地记录服务")+$"（错误 {e.HResult&65535}）");}
         catch(Exception e){log("Signal transcript",e.GetType().Name);result=JsonValue.Create("记录处理未完成，请重试");}

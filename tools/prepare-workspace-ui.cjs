@@ -86,4 +86,52 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
  edit(path.join(directory,'src/translation-service.js'),privacy.service);
  edit(signal+'translation-diagnostics.js',privacy.diagnostic);
  edit(signal+'translation-failures.js',privacy.failures);
+ const brief=fs.readFileSync(path.join(__dirname,'../frontend/core/contact-brief.js'),'utf8');
+ edit(signal+'app.js',s=>{
+   const list="noteFor(conv) ? el('span', { class: 'conv-note', text: ' · ' + notePreview(noteFor(conv)) }) : null,";
+   const header="$('#threadTitle').textContent = note ? conv.title + '（' + notePreview(note) + '）' : conv.title;";
+   const title="const title = note ? active.title + '（' + notePreview(note) + '）' : active.title;";
+   if(![list,header,title].every(x=>s.includes(x)))throw Error('Signal contact titles changed');
+   return s.replace(list,'').replace(header,"$('#threadTitle').textContent = conv.title;refreshContactBriefs();")
+      .replace(title,"const title = active.title;refreshContactBriefs();")
+      .replace('function installChatClocks() {',()=>brief+`
+function refreshContactBriefs(){
+  if(document.hidden)return;
+  const rows=new Map(state.conversations.map(c=>[c.id,c]));
+  function render(anchor,id){
+    const c=rows.get(id);
+    contactBrief(anchor,id,c?noteFor(c):'',chatZones.get(id),text=>navigator.clipboard.writeText(text),
+      (key,text)=>anchor.isConnected&&noteFor(state.conversations.find(v=>v.id===key)||{})===text&&
+        (anchor.id==='threadTitle'?state.activeId===key:anchor.closest('.conv')?.querySelector('[data-peek-id]')?.dataset.peekId===key));
+  }
+  render($('#threadTitle'),state.headerId===state.activeId?state.activeId:'');
+  for(const n of document.querySelectorAll('.conv-preview[data-peek-id]'))render(n.closest('.conv-body')?.querySelector('.conv-top'),n.dataset.peekId);
+}
+function installChatClocks() {
+  const list=document.getElementById('conversationList');
+  if(list)new MutationObserver(refreshContactBriefs).observe(list,{childList:true,subtree:true});
+  chatZones.subscribe(refreshContactBriefs);
+  setInterval(refreshContactBriefs,30000);`);
+ });
+ const phoneShot=fs.readFileSync(path.join(__dirname,'../frontend/core/phone-shot.js'),'utf8');
+ edit(signal+'app.js',s=>{
+   const anchor="  $('#attachBtn').addEventListener('click', () => fileInput.click());";
+   if(!s.includes(anchor))throw Error('Signal attachment toolbar changed');
+   return s.replace(anchor,()=>anchor+`
+  const shot=document.createElement('button');
+  shot.type='button';shot.className='attach-btn';shot.id='phoneShotBtn';
+  shot.title='手机截屏';shot.setAttribute('aria-label',shot.title);
+  shot.innerHTML='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M10 5h4M11 19h2M5 16l5-5 3 3 2-2 4 4"/></svg>';
+  fileInput.after(shot);
+  shot.onclick=()=>{
+    const id=state.activeId,visit=openToken;
+    if(!id)return;
+    openPhoneShot(async file=>{
+      if(id!==state.activeId||visit!==openToken)throw Error('聊天已变化，请重新打开截屏工具。');
+      const count=state.pendingAttachments.length;
+      await addPendingFiles([file]);
+      if(state.activeId===id&&state.pendingAttachments.length<=count)throw Error('未能添加图片，请检查附件大小和数量。');
+    });
+  };`)+'\n'+phoneShot;
+ });
 } else throw Error('Expected signal');

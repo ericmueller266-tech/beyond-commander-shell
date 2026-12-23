@@ -618,25 +618,29 @@ function extRow(x) {
     flag(x.type, x.name, 'open', x.unread || 0), el('div', { class: 'ws-text' }, el('span', { class: 'ws-name', text: x.name }), el('span', { class: 'ws-sub' }, el('span', { class: 'pill ext', text: KIND[x.type]?.label || '外部窗口' }))), countPill(x.unread || 0)), x.type);
 }
 
-// R49：AdsPower、比特浏览器自己的程序图标（主进程从装在电脑上的程序里取）；取不到就还是字母
-let APP_ICONS = null, appIconsLoading = null;
-function loadAppIcons() {
-  if (APP_ICONS || appIconsLoading || !api.appIcons) return appIconsLoading || Promise.resolve(APP_ICONS);
-  appIconsLoading = api.appIcons().then(v => { APP_ICONS = v || {}; appIconsLoading = null; return APP_ICONS; }, () => { appIconsLoading = null; return null; });
-  return appIconsLoading;
-}
 function choiceIcon(type) {
   if (type === 'chrome') return typeof CHROME_ICON !== 'undefined' ? { img: CHROME_ICON } : null;
-  const img = APP_ICONS && APP_ICONS[type];
-  return img ? { img } : null;
+  if (type==='ads'||type==='bit')return {img:type+'.png'};
+  return null;
 }
+const ADD_SITES = /* registered-sites */ [];
 function choiceButtons(onPick) {
   const e = S?.engines || {};
   const choice = (type, name, title, sub, pillText, pillCls, enabled, value) => paint(el('button', { class: 'choice' + (/New$/.test(value) ? ' is-new' : value === 'chrome' ? '' : ' is-add'), disabled: !enabled, onclick: () => onPick(value) },
-    (() => { const f = flag(type, name, 'closed', 0, choiceIcon(type)); if (type !== 'chrome') f.append(el('span', { class: 'choice-mark', 'aria-hidden': 'true' }, svg(...(/New$/.test(value) ? ['M12 6v12', 'M6 12h12'] : ['M5 12h11', 'M12 7l5 5-5 5'])))); return f; })(), el('span', {}, el('b', { text: title }), el('small', { text: enabled ? sub : (type === 'chrome' ? '没检测到谷歌 Chrome。' : type === 'bit' ? '比特浏览器没连上，先打开比特浏览器。' : 'AdsPower 没连上，先打开 AdsPower 客户端。') }),
+    (() => { const f = flag(type, name, 'closed', 0, choiceIcon(type)); if (type !== 'chrome') f.append(el('span', { class: 'choice-mark', 'aria-hidden': 'true' }, svg(...(/New$/.test(value) ? ['M12 6v12', 'M6 12h12'] : ['M5 12h11', 'M12 7l5 5-5 5'])))); return f; })(), el('span', {}, el('b', { text: title }), el('small', { text: enabled ? sub : (type === 'chrome' || type === 'signal' ? '没检测到谷歌 Chrome。' : type === 'bit' ? '比特浏览器没连上，先打开比特浏览器。' : 'AdsPower 没连上，先打开 AdsPower 客户端。') }),
       el('span', { class: 'pill ' + pillCls, text: pillText }))), type);
   const rel = relevance(S), missing = [!rel.chrome && '谷歌 Chrome', !rel.ads && 'AdsPower', !rel.bit && '比特浏览器'].filter(Boolean);
   return [
+    el('p',{class:'add-info',text:'网站会在新的 Chrome 分身中打开，使用本机 IP。如需指纹隔离或代理节点，请先在 AdsPower 或比特浏览器中配置，再在这里添加对应环境。'}),
+    el('div',{class:'add-sites'},ADD_SITES.map(([id,name])=>{
+      const src=BRAND_ICONS.find(([label])=>label===name)?.[1]||({textnow:'textnow.webp',badoo:'badoo.ico','google-voice':'google-voice.svg',pof:'pof.png'})[id];
+      return el('button',{class:'add-site',type:'button',disabled:!e.chrome,title:e.chrome?'新建 Chrome 分身并打开 '+name:'未检测到谷歌 Chrome',onclick:()=>onPick('site:'+id)},
+        el('img',{src,alt:''}),el('span',{text:name}));
+    })),
+    el('b',{class:'add-heading',text:'Signal'}),
+    choice('signalDesktop','S','信号桌面端','使用本机官方 Signal，可选网页端已有账号或扫码新增。','与网页端共用账号','local',true,'signalDesktop'),
+    choice('signal','S','信号网页端','自动创建 Chrome 分身，添加已有账号或新建并扫码。','与桌面端共用账号','local',!!e.chrome,'signalWeb'),
+    el('b',{class:'add-heading',text:'浏览器环境'}),
     ...(rel.chrome ? [choice('chrome', 'G', '谷歌 Chrome 分身', '使用独立的 Chrome 资料目录，与日常浏览器分开。', LOCAL_NOTE, 'local', !!e.chrome, 'chrome')] : []),
     // 装了就能选（没开会自动启动）；没装的不列出来
     ...(rel.ads ? [
@@ -644,7 +648,6 @@ function choiceButtons(onPick) {
       choice('ads', 'A', '添加 ADS 环境', '选择 AdsPower 里已有的环境，支持一次添加多个。', '指纹、代理由 AdsPower 管理', 'ads', !!(e.ads || e.adsInstalled), 'ads')] : []),
     ...(rel.bit ? [
       choice('bit', 'B', '添加比特环境', '选择比特浏览器里已有的环境，支持一次添加多个。', '指纹、代理由比特浏览器管理', 'bit', true, 'bit')] : []),
-    choice('signalDesktop','S','信号桌面端','使用本机官方 Signal，可选网页端已有账号或扫码新增。','与网页端共用账号','local',true,'signalDesktop'),
     missing.length ? el('p', { class: 'choices-hint', text: `没检测到 ${missing.join('、')}。装好后点＋时会自动检测，这里就会出现对应的选项（也可以在设置里点“重新检测”）。` }) : null,
   ].filter(Boolean);
 }
@@ -748,8 +751,7 @@ function renderHome(s) {
   // 还一个窗口都没有：只摊开“从这里开始”的三个选项，其它空的区块先不显示
   $('homeStart').hidden = all.length > 0;
   for (const id of ['secUnread', 'secAll', 'heroStats']) $(id).hidden = !all.length;
-  if (!all.length && !APP_ICONS) loadAppIcons().then(v => { if (v && S) renderHome(S); });
-  if (!all.length) $('homeChoices').replaceChildren(...choiceButtons(v => v === 'signalDesktop' ? addSignalDesktop() : v === 'chrome' ? newChrome() : v === 'adsNew' ? newAds() : v === 'bitNew' ? newBit() : v === 'bit' ? addBit() : addAds()));
+  if (!all.length) $('homeChoices').replaceChildren(...choiceButtons(v => v.startsWith('site:') ? api.addSite(v.slice(5)) : v === 'signalWeb' ? addSignalDesktop(true) : v === 'signalDesktop' ? addSignalDesktop() : v === 'chrome' ? newChrome() : v === 'adsNew' ? newAds() : v === 'bitNew' ? newBit() : v === 'bit' ? addBit() : addAds()));
   const e = s.engines;
   const engButton = (name, ok, text, onclick) => el('button', { type: 'button', class: 'engine engine-btn' + (ok ? ' ok' : ''), title: name + '：' + text, onclick },
     el('i'), el('b', { text: name }), ok ? null : el('span', { text: '未连接' }));
@@ -1639,17 +1641,24 @@ function field(label, value = '', placeholder = '') {
   return { input, node: el('label', { class: 'field' }, el('span', { text: label }), input) };
 }
 
-// ---------- 添加窗口：两个选项
-async function addSignalDesktop(){
+// 网页端和桌面端共用本机账号清单，创建分身前必须先选定账号。
+async function addSignalDesktop(web=false){
    try{
+     function option(title,sub,key){
+       return paint(el('button',{class:'choice is-add',type:'button',onclick:()=>closeModal(key)},
+         flag(web?'signal':'signalDesktop',title,'closed',0),el('span',{},el('b',{text:title}),el('small',{text:sub}))), 'signalDesktop');
+     }
+     if(web){
+       const action=await openModal('信号网页端',el('div',{class:'choices'},
+         option('添加已有','从本机默认目录、多开目录和已管理账号中选择。','existing'),
+         option('新建并扫码','创建独立 Chrome 分身，用手机扫码登录。','new')),[btn('取消',()=>closeModal(null))],true);
+       if(!action)return;
+       if(action==='new')return await api.sdWebAdd('');
+     }
      const model=await api.sdList();
      if(!model)return status('Signal 账号管理暂时无法连接，请稍后重试。','warn');
      if(!model.installed)return status('未找到 Signal.exe。已安装的话，请先打开一次官方 Signal，再回来添加。','warn');
      const box=el('div',{class:'choices'});
-     function option(title,sub,key){
-       return paint(el('button',{class:'choice is-add',type:'button',onclick:()=>closeModal(key)},
-         flag('signalDesktop',title,'closed',0),el('span',{},el('b',{text:title}),el('small',{text:sub}))), 'signalDesktop');
-     }
      for(const a of model.accounts)box.append(option(a.note||a.name,(a.note?a.name+' · ':'')+(a.running?'正在运行':'使用已有资料'),a.key));
      // 其他方式多开的 Signal：资料留在原文件夹，接进来后桌面端、网页端都能用（BT_IMPORT_ACCOUNT_V1）
      if(model.external?.length){
@@ -1661,14 +1670,14 @@ async function addSignalDesktop(){
          box.append(option(title,sub,'import:'+x.dataDir));
        }
      }
-     box.append(option('扫码添加新账号','同时加入信号网页端的账号管理。','new'));
-     const choice=await openModal('信号桌面端',box,[btn('取消',()=>closeModal(null))],true);
-     if(choice)await api.sdAdd(choice==='new'?'':choice);
+     if(!web)box.append(option('扫码添加新账号','同时加入信号网页端的账号管理。','new'));
+     if(web&&!box.childElementCount)return status('未发现已有账号，请选择新建并扫码。','info');
+     const choice=await openModal(web?'添加已有信号账号':'信号桌面端',box,[btn('取消',()=>closeModal(null))],true);
+     if(choice)await (web?api.sdWebAdd(choice):api.sdAdd(choice==='new'?'':choice));
    }catch(e){status(e.message||'信号账号面板暂不可用。','warn');}
  }
  async function addMenu() {
-  const box = el('div', { class: 'choices' }, choiceButtons(x => closeModal(x)));
-  if (!APP_ICONS) loadAppIcons().then(v => { if (v && box.isConnected) box.replaceChildren(...choiceButtons(x => closeModal(x))); });
+  const box = el('div', { class: 'choices add-grid' }, choiceButtons(x => closeModal(x)));
   const rel0 = relevance(S);
   if (!rel0.ads || !rel0.bit) {
     // 还有没检测到的：弹窗先打开，后台再查一次；新装的检测到了就直接把选项补进这个弹窗
@@ -1679,7 +1688,7 @@ async function addSignalDesktop(){
     }).catch(() => {});
   }
   const v = await openModal('添加窗口', box, [btn('取消', () => closeModal(null))], true);
-  if(v==='signalDesktop')await addSignalDesktop();else if (v === 'chrome') newChrome(); else if (v === 'adsNew') newAds(); else if (v === 'ads') addAds(); else if (v === 'bitNew') newBit(); else if (v === 'bit') addBit();
+  if(v?.startsWith('site:'))await api.addSite(v.slice(5));else if(v==='signalWeb')await addSignalDesktop(true);else if(v==='signalDesktop')await addSignalDesktop();else if (v === 'chrome') newChrome(); else if (v === 'adsNew') newAds(); else if (v === 'ads') addAds(); else if (v === 'bitNew') newBit(); else if (v === 'bit') addBit();
 }
 const CHROME_MODE_HELP = '兼容模式：指挥舱不再自动给这个分身加载翻译补丁，登录资料照常保留。需要翻译、中文拦截和客户跟进时，要在 Chrome 里手动装一次翻译补丁；跨窗口的客户跟进同步和顶栏联动只有“全套补丁”模式才有。一般用不到这个模式，只在网页和补丁有冲突时临时用。';
 async function setupChromePatch(key) {
@@ -2082,17 +2091,12 @@ function lockSection() {
     el('div', { class: 'setrow' }, el('b', { text: '离开多久自动锁上' }), auto, el('small', { text: '按整台电脑多久没有键盘、鼠标操作来算。' })),
     el('label', { class: 'setrow' }, el('b', { text: '电脑锁屏或睡眠时一起锁上' }), sys, el('small', { text: '按 Win + L 锁电脑、合上笔记本时，指挥舱也锁上。' })));
 }
-// R67：设置最上面显示当前版本（装完更新包一打开设置就能确认装上了没有）。“复制”把版本信息整段复制下来，发给我时直接粘贴
-const fmtWhen = at => { const d = new Date(at); return isNaN(d) ? '' : d.toLocaleString('zh-CN', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }); };
 async function versionSection() {
   let v = null; try { v = await api.versionInfo?.(); } catch {}
   const main = v ? [`出海指挥舱 ${v.label}`, v.patch && `翻译补丁 ${v.patch}`, v.bridge && `Signal 网页桥 ${v.bridge}`].filter(Boolean).join(' · ') : '读不到版本信息';
-  const lu = v?.lastUpdate;
-  const sub = lu ? `上次更新：${fmtWhen(lu.at)}${lu.fromLabel && lu.toLabel && lu.fromLabel !== lu.toLabel ? `，${lu.fromLabel} → ${lu.toLabel}` : ''}` : '';
   const copyText = v ? [
     `出海指挥舱 ${v.label}（${v.build || '未知'}）`,
     v.patch ? `翻译补丁 ${v.patch}` : '', v.bridge ? `Signal 网页桥 ${v.bridge}（随指挥舱附带的版本）` : '',
-    lu ? `上次更新 ${fmtWhen(lu.at)}（${lu.from || '?'} → ${lu.to || '?'}）` : '',
     `运行环境：${v.electron} · ${v.chromium} · ${v.os}`,
   ].filter(Boolean).join('\n') : '';
   const copy = btn('复制', async () => {
@@ -2104,10 +2108,10 @@ async function versionSection() {
   if (!v) copy.disabled = true;
   return el('div', { class: 'set-sec set-version' }, el('h4', { text: '版本' }), releaseSettingsRow(),
     el('div', { class: 'setrow' }, el('b', { class: 'ver-main', text: main, title: v?.build || '' }), copy,
-      el('small', { text: !v ? '版本信息没读出来，重启指挥舱后再打开设置看看。' : (sub || '联系客服时，点“复制”把版本信息一起发过去。') })));
+      el('small', { text: !v ? '版本信息没读出来，重启指挥舱后再打开设置看看。' : '联系客服时，点“复制”把版本信息一起发过去。' })));
 }
 // ---------- 使用须知：新用户第一次打开时弹一次；以后在“设置 → 帮助 → 使用须知”里随时再看
-// 内容大改时把 NOTICE_VERSION 加 1，所有人会再看到一次
+// 已看过的用户可以从帮助重开，无需在升级后强制弹出。
 const NOTICE_VERSION = 2;
 const NOTICE_ICONS = {
   diff: ['M12 3.5l2.3 6.2 6.2 2.3-6.2 2.3-2.3 6.2-2.3-6.2-6.2-2.3 6.2-2.3z'],
@@ -2124,16 +2128,17 @@ function noticeCard(icon, title, lead, points) {
 }
 async function commanderTour() {
   const steps = [
-    ['认识首页', '首页的“待处理”汇总未读，“全部窗口”列出已添加的窗口。点左上角名称回到首页，右键名称可改名。', '回到首页', () => $('btnHome').click()],
-    ['添加窗口', '点左上角「＋」。第一次用网页选谷歌分身，要接入已有 Signal 就选 Signal 桌面端。已有窗口从左栏打开，不用重复添加。', '查看添加选项', addMenu],
-    ['切换工作窗口', '点左侧图标切换窗口。顶部标签放不下时，点两端箭头翻页。右键标签可固定。', '去看窗口列表', () => $('btnHome').click()],
-    ['使用 Signal 网页桥', '侧栏的 Signal 状态会打开设置中的账号管理。点“Signal 使用引导”查看扫码和启动步骤。', '打开 Signal 控制面板', () => $('signalRow').click()],
-    ['设置与帮助', '翻译失败先去首页「AI 密钥」点「检测密钥」。点左下角齿轮，搜索「文件保存位置」或「检查更新」。', '打开设置', settings],
+    ['认识首页','左上角的名称带你回到首页。在“待处理”查看未读，已有窗口直接点左侧图标打开。','回到首页',()=>$('btnHome').click()],
+    ['添加窗口','点左上角“＋”，选网站图标会自动创建 Chrome 分身并打开网站。已有的 AdsPower 或比特环境可从下方添加。','查看添加选项',addMenu],
+    ['使用 Signal','在“＋”中选信号网页端，再选“添加已有”或“新建并扫码”。网页端与桌面端共用本机 Signal 账号。','打开账号管理',()=>$('signalRow').click()],
+    ['翻译和发送','开启发送保护后，中文先按回车或设置的快捷键翻译，核对译文后再发送。手动发送外语和表情会在后台核验。','查看翻译设置',settings],
+    ['切换工作窗口','右键左侧窗口可查看操作，右键顶部标签可以固定。个性化中开启全局壁纸后，内嵌窗口会透出主界面背景。','去看窗口列表',()=>$('btnHome').click()],
+    ['设置与帮助','从设置进入“版本与诊断”检查更新。遇到页面打不开或翻译异常时，记下时间并导出诊断包。','打开设置',settings],
   ];
   let index = 0;
   while (index < steps.length) {
     const [title, instruction, label, visit] = steps[index];
-    const result = await openModal('指挥舱使用引导', [
+    const result = await openModal('指挥舱使用引导 · '+(index+1)+' / '+steps.length, [
       el('h4', { text: title }),
       el('p', { text: instruction }),
       btn(label, () => closeModal('visit')),
@@ -2151,35 +2156,42 @@ async function commanderTour() {
 
 async function showNotice(first = false) {
   const body = el('div', { class: 'notice' },
-    el('p', { class: 'nt-intro', text: first ? '欢迎使用出海指挥舱。开始之前花一分钟看看下面几点，用起来会更顺手。' : '出海指挥舱和其他翻译器的区别、指纹隔离和 Signal 的用法。' }),
-    noticeCard('diff', '和你以前用的翻译器有什么不同', null, [
-      ['中文不会误发', '开启发送保护后，默认模式按回车翻译中文，快捷键模式按设置的快捷键翻译。核对译文后再按回车或点击发送。搜索框、资料页这些别的输入框不受影响，照常打字。确实要发中文时，点网页右侧工具条上的盾牌切到“放中文”，每一条含中文的消息都要你单独确认才会发出。'],
-      ['每个网站都一样', 'WhatsApp、Signal 网页端和其他已接入的聊天网站，用的是同一套翻译、中文发送保护和客户跟进，换个平台不用重新学。'],
-      ['用真浏览器', '聊天网页在真的谷歌 Chrome、AdsPower、比特浏览器里打开，不是软件自带的仿制浏览器。翻译这些功能由指挥舱直接加进网页，不用另外装扩展。'],
-      ['资料留在本机', '客户跟进、翻译记录、翻译设置和 API Key 都加密保存在这台电脑上；聊天记录由各个平台自己保存，和平时用浏览器一样。我们没有服务器收集这些资料，翻译请求从你的电脑直接发给你选的翻译服务。'],
-      ['不按字数收费', '指挥舱不卖字数包：微软、谷歌这两个免费通道和在这台电脑上运行的腾讯混元都不要钱；用你自己的 API Key 时，按翻译服务商的价格直接付给他们。'],
-      ['翻译怎么选', '为了更好的翻译体验，请在翻译设置里填 AI 的 API 密钥、用 AI 翻译。微软、谷歌免费通道和本地离线的腾讯混元只作过渡使用；觉得翻得不好，就换成 API 用 AI 翻译。'],
+    el('p',{class:'nt-intro',text:'从左上角“＋”添加窗口。已有窗口点左侧图标即可打开，不用重复添加。'}),
+    noticeCard('diff','翻译和发送保护',null,[
+      ['中文先翻译','开启保护后，在聊天输入框按回车翻译中文。使用快捷键模式时按自己设置的组合键。核对收件人和译文后再发送。'],
+      ['外语与表情','手动发送外语或表情时会在后台核对。切回会话后缺少输入记录时，只有能核实收件人、正文且没有引用和附件才可直接发送。'],
+      ['未能核验','先保留草稿，检查收件人和引用。若提示保护未就绪，暂停发送并右键窗口选择“重新载入补丁”。绿色模式不加载翻译补丁。'],
+      ['确需发中文','在支持该功能的聊天页点盾牌切换到“放中文”，每条含中文的消息都要单独确认。'],
+      ['翻译服务','在线翻译会把待译内容发给所选服务。使用自己的 API 密钥时，请查看服务商的计费规则。'],
+
     ]),
     noticeCard('crm', '客户跟进：换了名字也不会丢', null, [
       ['按号码认人', '客户资料跟着对方的账号走，不跟着显示的名字走。对方改昵称、你改备注名，打开聊天还是同一份跟进记录。'],
       ['当地情况', '填上客户所在城市，就能看到当地时间、天气、地震和灾害预警，以及当地新闻，聊天时心里有数。'],
       ['删错了能找回', '合并或删除的客户资料会先放进回收站，在客户跟进里点“找回记录”就能恢复。'],
     ]),
-    noticeCard('finger', '指纹隔离：为什么交给 AdsPower 和比特浏览器', '平台判断几个账号是不是同一个人在用，主要看浏览器指纹（设备、显卡、字体、时区等）和 IP。', [
-      ['不自己改指纹', '很多翻译器是在自带的浏览器里，用脚本把这些参数改成别的值。改出来的指纹容易露出破绽，网站一旦发现参数被改过，反而会把它当成异常浏览器。'],
-      ['交给专业的', 'AdsPower 和比特是专门做指纹浏览器的：在浏览器内核里把每个环境的指纹、Cookie、缓存分开，配合每个环境自己的代理 IP，并且一直跟着平台的检测在更新。'],
-      ['怎么选', '需要防关联的账号，请在 ADS 或比特的环境里打开。谷歌分身只把登录和 Cookie 分开，用的是这台电脑本来的指纹和 IP，适合不怕关联的账号。'],
+    noticeCard('finger','选择浏览器环境',null,[
+      ['网站直达','点击网站图标会新建独立 Chrome 资料目录并直接打开该网站。需要空白分身时选择“谷歌 Chrome 分身”。'],
+      ['网络环境','Chrome 分身使用本机网络，不提供指纹隔离。需要指纹隔离或代理节点时，先在 AdsPower 或比特中配置，再添加对应环境。'],
     ]),
     noticeCard('window', '窗口的几个用法', null, [
+      ['消息通知','点击通知打开会话，按住向右滑、右键或点 × 可关闭。连续来消息时提示音会合并。右键侧栏窗口可关闭该窗口的提醒。'],
+      ['重复提醒','从指挥舱启动翻译窗口时会请求关闭网页原生通知。已打开的环境请保存草稿，完全退出该环境后从指挥舱重开。'],
       ['释放成独立窗口', '在左侧右键一个浏览器，选“释放成独立窗口”，它会变成桌面上一个普通窗口（不带翻译和发送保护）。再在左侧点它就收回来，所有功能恢复，客户跟进等资料都还在。'],
       ['桌面快捷方式', '右键谷歌分身，选“创建桌面快捷方式”，以后可以直接从桌面打开这个分身。'],
       ['浏览器扩展', '顶部的扩展按钮列出这个浏览器装的扩展，点一下打开；要开关扩展，选“管理扩展程序”。'],
     ]),
-    noticeCard('chat', 'Signal 怎么登录', '一个谷歌分身对应一个 Signal 账号，想同时用几个账号就建几个分身。', [
-      ['新账号', '新建一个谷歌分身，在它的工作台里点 Signal，选“新建账号”。进入加载页面后等二维码出来，用手机 Signal 的“设置 → 已关联设备”扫码。'],
-      ['一直不出码', '等了很久还没有二维码，就点开屏幕右下角托盘里带编号的 Signal 图标（每个账号多开出来的官方窗口），直接在那个窗口里扫码。扫完回到指挥舱，会自动进入聊天。'],
-      ['已有账号', '在工作台点 Signal，选“打开已有账号”，从列表里选要用的账号。'],
-      ['功能一样', 'Signal 网页端也有翻译、中文发送保护、客户跟进和语音转写，用法和其他网站相同。'],
+    noticeCard('chat','Signal 桌面端与网页端','请先安装并打开一次官方 Signal 桌面端。',[
+      ['桌面端通知','若仍有双份提醒，在 Signal 桌面端点头像，进入设置 → 通知，关闭消息通知并取消播放通知音。该设置在单独使用 Signal 时也生效，指挥舱不会代为更改。'],
+      ['已有账号','点“＋”选择信号网页端，再点“添加已有”。可选择已管理的账号、本机默认目录或已发现的多开目录。导入正在运行的账号前请保存草稿。'],
+      ['新建并扫码','点“新建并扫码”，用手机 Signal 的“已关联设备”扫描二维码。等待连接时不要反复创建。'],
+      ['账号管理','点侧栏底部的 Signal 状态查看运行情况。打开信号桌面端时可选择同一个账号。'],
+      ['导出记录','桌面端可导出已加载记录或全部可读取记录。导出期间请留在原会话。手机上尚未同步到本机的历史无法导出。'],
+    ]),
+    noticeCard('window','外观、更新与排障',null,[
+      ['个性化','更换指挥舱 Logo 后，工作台和信号网页端会同步。全局壁纸关闭时，信号网页端保留默认背景。'],
+      ['检查更新','进入设置中的“版本与诊断”，点“检查更新”。资料备份与恢复在“资料与备份”中。'],
+      ['页面打不开','记下出错时间、浏览器环境和错误码，在“版本与诊断”导出诊断包。不要清空浏览器资料。'],
     ]),
     first ? el('p', { class: 'nt-foot', text: '以后可以在“设置 → 帮助 → 使用须知”里再看这份说明。' }) : null);
   const action = await openModal('使用须知', body, first ? [btn('跳过引导', () => closeModal(null)), btn('认识指挥舱', () => closeModal('tour'), 'primary')] : [btn('关闭', () => closeModal(null), 'primary')], true);
@@ -2594,10 +2606,6 @@ async function settings() {
         el('small', { text: '每天自动备份一次指挥舱设置（分组、备注、图标、主题）、锁屏设置和客户跟进，保留最近 7 天，在程序目录的 backups 文件夹里。' }))),
     // R51：维护
     el('div', { class: 'set-sec' }, el('h4', { text: '更新与诊断' }),
-      el('div', { class: 'setrow' }, el('b', { text: '导入更新包' }), btn('选择更新包…', () => closeModal('upd')),
-        el('small', { text: '只在拿到 ZIP 更新包时使用，无需解压。日常升级请点上方「检查更新」，下载的 EXE 安装包要双击运行。' })),
-      el('div', { class: 'setrow' }, el('b', { text: '撤销上次更新' }), btn('撤销…', () => closeModal('updUndo')),
-        el('small', { text: '仅能撤销上次导入的 ZIP 更新包。通过 EXE 安装的版本无法在这里回退。' })),
       el('div', { class: 'setrow' }, el('b', { text: '指挥舱体检' }), btn('打开体检', () => closeModal('health')),
         el('small', { text: '看内存、CPU、浏览器窗口有没有卡住、键盘焦点在哪、最近出过什么异常。侧栏底部那个心电图按钮也能打开。' })),
       el('div', { class: 'setrow' }, el('b', { text: '导出诊断包' }), btn('导出…', () => closeModal('diag')),
@@ -2620,37 +2628,11 @@ async function settings() {
   else if (v === 'export') api.exportConfig();
   else if (v === 'import') api.importConfig();
   else if (v === 'data') api.openDataPage();
-  else if (v === 'upd') importUpdate();
-  else if (v === 'updUndo') undoUpdate();
   else if (v === 'diag') { const r = await api.diagExport(); if (r?.ok) status('诊断包已导出到：' + r.file, 'ok'); }
   else if (v === 'health') healthPanel();
   else if (v === 'bkNow') { const r = await api.backupNow(); if (r?.ok) status('已备份（' + r.name + '）。', 'ok'); else if (r?.error) status(r.error, 'warn'); }
   else if (v === 'bkOpen') api.backupOpen();
   else if (v === 'bkRestore') restoreBackup();
-}
-// ---------- R51：一键更新 / 撤销 / 从备份恢复
-async function importUpdate() {
-  const p = await api.updatePick(); if (!p || p.cancelled) return;
-  if (!p.ok) return confirmBox('这个更新包装不了', [el('p', { text: p.error || '读不了这个文件。' })], '知道了');
-  const ok = await confirmBox('安装更新？', [
-    el('p', { text: `更新包：${p.zip}（${p.count} 个文件）` }),
-    el('p', { text: `版本：${p.from || '未知'} → ${p.to || '（这个包没换主程序）'}` }),
-    p.older ? el('p', { class: 'err', text: '注意：这个包比现在装的版本旧。确定要装吗？' }) : null,
-    el('p', { class: 'hint', text: '会先备份要换掉的文件，装好后指挥舱会关掉浏览器并自动重新打开。你的设置、客户资料、浏览器资料不会被动。' + (p.signal ? '这个包里还有 Signal 网页桥的更新，重启后会问你要不要一起更新。' : '') }),
-  ].filter(Boolean), '安装并重启');
-  if (!ok) return;
-  status('正在安装更新…');
-  const r = await api.updateApply();
-  if (r?.ok) status(`更新装好了（换了 ${r.replaced} 个、新增 ${r.added} 个文件），正在重启…`, 'ok');
-  else confirmBox('更新没装上', [el('p', { text: r?.error || '未知原因' }), el('p', { class: 'hint', text: '已经恢复原样，可以继续用。可以在设置里“导出诊断包”发给客服。' })], '知道了');
-}
-async function undoUpdate() {
-  const u = await api.updateLast();
-  if (!u) return confirmBox('没有可以撤销的更新', [el('p', { text: '只有用“导入更新包”装的更新才能撤销。' })], '知道了');
-  const ok = await confirmBox('撤销上次更新？', [el('p', { text: `上次更新：${u.zip}（${new Date(u.at).toLocaleString()}）` }), el('p', { text: `会从 ${u.to || '新版本'} 换回 ${u.from || '更新前的版本'}，然后重启指挥舱。` })], '撤销并重启', true);
-  if (!ok) return;
-  const r = await api.updateRollback();
-  if (r?.ok) status('已经换回更新前的版本，正在重启…', 'ok'); else status('撤销没成功：' + (r?.error || ''), 'warn');
 }
 async function restoreBackup() {
   const list = await api.backupList();
@@ -2662,14 +2644,6 @@ async function restoreBackup() {
   const r = await api.backupRestore(sel.value);
   if (r?.ok) status('正在恢复并重启…', 'ok'); else status('恢复没成功：' + (r?.error || ''), 'warn');
 }
-// 用“导入更新包”装好、重启以后：说一声；Signal 网页桥也有更新的，问要不要现在更新
-async function afterUpdate() {
-  const n = await api.updateNotice?.(); if (!n) return;
-  status('已更新到 ' + (n.to || '新版本') + '。', 'ok');
-  if (n.signal && await confirmBox('Signal 网页桥也有新版本', [el('p', { text: '现在更新吗？会打开一个窗口自动更新并检查，等到出现 UPDATE VERIFIED 就好了。Signal 网页要按 Ctrl+F5 刷新一次。' })], '现在更新'))
-    { const r = await api.signalUpdateRun(); if (!r?.ok) status(r?.error || '没能启动网页桥更新', 'warn'); }
-}
-setTimeout(() => { afterUpdate().catch(() => {}); }, 4000);
 async function setKey() {
   const url = field('本地接口地址', S?.adsUrl || S?.adsBase || '', '默认 127.0.0.1:50325，也可以只填端口');
   const f = el('input', { type: 'password', 'aria-label': 'API Key', spellcheck: 'false', autocomplete: 'off', placeholder: S?.hasKey ? '已填写；不改就留空' : '没开 API Key 就留空' });
@@ -3063,6 +3037,38 @@ async function navTabMenu(e, owner, tab) {
     if (name!==null && name!==undefined) await request(action,name);
   } else await request(action);
 }
+function watchNetwork(){
+  const node=$('netSpeed');
+  if(!node||!api.netSpeed)return;
+  let last,busy=false;
+  const rate=n=>n>=1048576?(n/1048576).toFixed(1)+' MB/s':Math.round(n/1024)+' KB/s';
+  async function update(){
+    if(busy||document.hidden)return;
+    busy=true;
+    try{
+      const sample=await api.netSpeed();
+      if(typeof sample?.connected!=='boolean')return;
+      const online=sample.connected&&navigator.onLine;
+      node.hidden=false;
+      node.classList.toggle('disconnected',!online);
+      if(online)node.replaceChildren(el('span',{text:'↓ '+rate(sample.down)}),el('span',{text:'↑ '+rate(sample.up)}));
+      else node.textContent='网络已断开';
+      if(last!==online){
+        if(!online)status('网络已断开，请检查网络连接。','warn');
+        else if(last===false)status('网络连接已恢复。','ok');
+        last=online;
+      }
+    }catch{node.hidden=true;}finally{busy=false;}
+  }
+  for(const event of ['online','offline','visibilitychange'])window.addEventListener(event,update,true);
+  setInterval(update,1500);update();
+}
+watchNetwork();
+let commanderIcon=CommanderAppearance.icon?.()||'';
+window.addEventListener('commander-icon',e=>{
+  commanderIcon=e.detail;
+  if(navState){$('navTabs').dataset.sig='';renderNav(navState);}
+});
 function renderNav(v) {
   navState = v;
   const n = $('nav'), on = !!(S && S.navMode && v && v.tabId === S.activeId);
@@ -3098,7 +3104,8 @@ function renderNav(v) {
     b.setAttribute('aria-label', (t.title || '新标签页') + (t.pinId ? '，已固定' : ''));
     b.addEventListener('contextmenu',e=>navTabMenu(e,v.tabId,t));
     const letter = () => el('span', { class: 'ico letter', 'aria-hidden': 'true', text: ((t.title || t.url || '?').replace(/^\(\d+\+?\)\s*/, '').trim()[0] || '?').toUpperCase() });
-    const icon=t.customIcon;
+    const ownPage=t.url==='https://beyond-commander.invalid/home.html'||/^http:\/\/127\.0\.0\.1:\d+\/\?chat=1(?:&|$)/.test(t.url);
+    const icon=t.customIcon||(ownPage&&commanderIcon?{img:commanderIcon}:null);
     if (icon && !icon.img) {
       const mark=letter();
       if (icon.text) mark.textContent=icon.text;

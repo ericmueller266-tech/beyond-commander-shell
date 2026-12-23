@@ -7,81 +7,13 @@ using System.Text.RegularExpressions;
 
 namespace BeyondShell;
 
-// 维护工具——一键导入更新包（自动备份、校验、出错自动撤回、可以手动撤销）、导出诊断包、每天自动备份。
-internal sealed class ZipItem { public string name; public int method; public uint crc; public long size; public bool dir; public Func<byte[]> data; }
-internal sealed class UpdateFile { public string rel; public ZipItem entry; }
-internal sealed class UpdatePlan { public string zipFile; public List<UpdateFile> files = new(); public List<string> skipped = new(); public string from = "", to = "", readme = ""; public bool signal; public string expectedFrom; public int count; }
-internal sealed class UpdateDone { public bool ok; public string dir; public int replaced, added; public string from, to, readme; public bool signal; }
+// 维护设置备份与恢复，导出诊断包。
 internal sealed class BackupDone { public string dir; public int files; public bool skipped; }
 internal sealed class BackupInfo { public string name, dir; public List<string> files; public double at; }
 internal sealed class RestoreDone { public int restored; public string before; }
 
 internal static class Maint
 {
-    const int MaxZipEntries = 10000;
-    const long MaxZipExpandedBytes = 512L * 1024 * 1024;
-    const long MaxZipEntryBytes = 256L * 1024 * 1024;
-    const double MaxZipExpansionRatio = 250.0;
-    // ---------- zip 读写（只用到普通 zip：不加密、不分卷、不超过 4GB）
-    static uint U32(byte[] b, long p) => BitConverter.ToUInt32(b, checked((int)p));
-    static int U16(byte[] b, long p) => BitConverter.ToUInt16(b, checked((int)p));
-
-    public static List<ZipItem> readZip(string file, Action<string> onComment = null)
-    {
-        using var archive = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (archive.Length < 22 || archive.Length > MaxZipExpandedBytes) throw new IOException("更新包大小超出支持范围");
-        byte[] buf = new byte[checked((int)archive.Length)];
-        archive.ReadExactly(buf);
-        long e = buf.Length - 22;
-        long limit = Math.Max(0, e - 65535);
-        while (e >= limit && (U32(buf, e) != 0x06054b50 || e + 22 + U16(buf, e + 20) != buf.Length)) e--;
-        if (e < limit) throw new Exception("这不是完整的 zip 文件");
-        onComment?.Invoke(Encoding.UTF8.GetString(buf, (int)e + 22, buf.Length - (int)e - 22));
-        int n = U16(buf, e + 10); if (n > MaxZipEntries) throw new Exception("zip 文件条目过多");
-        long p = U32(buf, e + 16), expanded = 0; var output = new List<ZipItem>();
-        for (int i = 0; i < n; i++)
-        {
-            if (p < 0 || p + 46 > buf.Length) throw new Exception("zip 文件已损坏");
-            if (U32(buf, p) != 0x02014b50) throw new Exception("zip 文件已损坏");
-            int flag = U16(buf, p + 8), method = U16(buf, p + 10); uint crc = U32(buf, p + 16), csize = U32(buf, p + 20), usize = U32(buf, p + 24);
-            int nlen = U16(buf, p + 28), xlen = U16(buf, p + 30), clen = U16(buf, p + 32); long off = U32(buf, p + 42);
-            if (p + 46 + nlen + xlen + clen > buf.Length) throw new Exception("zip 文件已损坏");
-            string name = Encoding.UTF8.GetString(buf, (int)p + 46, nlen);
-            if ((flag & 1) != 0) throw new Exception("不支持加密的 zip：" + name);
-            if (csize == 0xffffffff || usize == 0xffffffff || usize > MaxZipEntryBytes || expanded > MaxZipExpandedBytes - usize) throw new Exception("zip 解压内容过大");
-            if (csize > 0 && usize / (double)csize > MaxZipExpansionRatio) throw new Exception("zip 压缩比异常，已拒绝");
-            expanded += usize;
-            var entry = new ZipItem { name = name, method = method, crc = crc, size = usize, dir = name.EndsWith("/", StringComparison.Ordinal) };
-            entry.data = () =>
-            {
-                if (off < 0 || off + 30 > buf.Length) throw new Exception("zip 文件已损坏");
-                long start = off + 30 + U16(buf, off + 26) + U16(buf, off + 28);
-                if (start < 0 || start + csize > buf.Length) throw new Exception("zip 文件已损坏（下载不完整？）：" + name);
-                byte[] d;
-                if (method == 0 && csize != usize) throw new IOException("更新包文件长度不一致");
-                if (method == 0) d = buf.AsSpan((int)start, (int)csize).ToArray();
-                else if (method == 8)
-                {
-                    try
-                    {
-                        using var src = new MemoryStream(buf, (int)start, (int)csize, false);
-                        using var inf = new DeflateStream(src, CompressionMode.Decompress);
-                        d = new byte[checked((int)usize)];
-                        inf.ReadExactly(d);
-                        if (inf.ReadByte() != -1) throw new InvalidDataException();
-                    }
-                    catch (Exception e) when (e is IOException or InvalidDataException) { throw new InvalidDataException("zip 文件已损坏（下载不完整？）：" + name, e); }
-                }
-                else throw new Exception("不支持的压缩方式：" + name);
-                if (d.Length != usize || crc32(d) != crc) throw new Exception("zip 里的文件校验不对（下载不完整？）：" + name);
-                return d;
-            };
-            output.Add(entry);
-            p += 46 + nlen + xlen + clen;
-        }
-        return output;
-    }
-
     static readonly uint[] CRC_T = MakeCrc();
     static uint[] MakeCrc() { var t = new uint[256]; for (uint n = 0; n < 256; n++) { uint c = n; for (int k = 0; k < 8; k++) c = (c & 1) != 0 ? 0xedb88320 ^ (c >> 1) : c >> 1; t[n] = c; } return t; }
     public static uint crc32(byte[] b) { uint c = 0xffffffff; foreach (var x in b) c = CRC_T[(c ^ x) & 0xff] ^ (c >> 8); return c ^ 0xffffffff; }
@@ -117,36 +49,8 @@ internal static class Maint
     static string stamp(DateTime? d0 = null) { var d = d0 ?? DateTime.Now; return d.ToString("yyyyMMdd-HHmmss"); }
     static string P(string root, string rel) => Path.Combine(root, rel.Replace('/', Path.DirectorySeparatorChar));
 
-    static string UpdatePath(string root, string rel)
-    {
-        if (string.IsNullOrEmpty(rel) || rel.Length > 4096 || rel.Contains('\\'))
-            throw new InvalidDataException("更新包路径无效。");
-        string target = Path.GetFullPath(root);
-        foreach (var name in rel.Split('/'))
-        {
-            if (name.Length == 0 || name.EndsWith('.') || name.EndsWith(' ') ||
-                name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
-                Regex.IsMatch(name, @"^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])(?:\.|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-                throw new InvalidDataException("更新包包含 Windows 无法安全使用的文件名。");
-            target = Path.Combine(target, name);
-            try {
-                if ((File.GetAttributes(target) & FileAttributes.ReparsePoint) != 0)
-                    throw new InvalidDataException("更新路径包含重定向目录或文件。");
-            }
-            catch (FileNotFoundException) { }
-            catch (DirectoryNotFoundException) { }
-        }
-        return target;
-    }
-
-    // ---------- 更新包
-    // 你的资料（设置、锁屏 PIN、客户跟进中转、日志、各个分身的浏览器资料、腾讯混元模型、备份）更新包永远不碰
-    public static readonly Regex[] KEEP = new[] { @"^config\.json", @"^lock\.json", @"^crm-hub\.json", @"^shared-replies\.dat", @"^ai-keys\.json", @"^ai-keys-signal\.json", @"^patch-data/", @"^license\.key", @"^commander(\.\d+)?\.log", @"^chrome_profiles/", @"^LocalHY/", @"^backups/", @"\.exe$", @"^Signal-web/signal-update-report\.txt$" }
-        .Select(s => new Regex(s, RegexOptions.IgnoreCase)).ToArray();
     public static string buildOf(string text) { var m = Regex.Match(text ?? "", @"log\('build', '([^']+)'\)"); return m.Success ? m.Groups[1].Value : ""; }
 
-    // 旧增量包绑定的是 Electron 构建标识。只有缺少旧入口时才采用宿主版本，
-    // 不能把读取失败或损坏的入口当成一次有效的版本匹配。
     static string InstalledBuild(string root)
     {
         try { return buildOf(File.ReadAllText(P(root, "resources/app/main.js"), Encoding.UTF8)); }
@@ -161,168 +65,6 @@ internal static class Maint
         return Version.TryParse(version, out var parsed) ? parsed.ToString() : assembly.GetName().Version?.ToString() ?? "";
     }
 
-
-    public static UpdatePlan planUpdate(string zipFile, string root)
-    {
-        (string from, string to)? header = null;
-        var entries = readZip(zipFile, comment =>
-        {
-            if (comment.StartsWith("Beyond-Delta-v1 ", StringComparison.Ordinal))
-            {
-                var parts = Regex.Match(comment, "^Beyond-Delta-v1 ([a-z0-9-]+) ([a-z0-9-]+)$");
-                if (!parts.Success) throw new Exception("增量包版本标记无效。");
-                header = (parts.Groups[1].Value, parts.Groups[2].Value);
-            }
-        }).Where(e => !e.dir).ToList();
-        string prefix = entries.Any(e => e.name.StartsWith("Beyond-workspace/", StringComparison.Ordinal)) ? "Beyond-workspace/" : "";
-        if (prefix == "" && !entries.Any(e => e.name.StartsWith("resources/app/", StringComparison.Ordinal))) throw new Exception("这不是出海指挥舱的更新包（里面没有 Beyond-workspace 文件夹）");
-        var plan = new UpdatePlan { zipFile = zipFile };
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var e in entries)
-        {
-            if (prefix != "" && !e.name.StartsWith(prefix, StringComparison.Ordinal)) continue;
-            string rel = e.name[prefix.Length..];
-            UpdatePath(root, rel);
-            if (KEEP.Any(re => re.IsMatch(rel))) { plan.skipped.Add(rel); continue; }
-            if (!names.Add(rel)) throw new InvalidDataException("更新包包含重复文件。");
-            plan.files.Add(new UpdateFile { rel = rel, entry = e });
-        }
-        if (plan.files.Count == 0) throw new Exception("更新包是空的");
-        var mainNew = plan.files.FirstOrDefault(f => f.rel == "resources/app/main.js");
-        plan.from = InstalledBuild(root);
-        plan.to = mainNew != null ? buildOf(Encoding.UTF8.GetString(mainNew.entry.data())) : "";
-        var legacy = prefix == "" ? Regex.Match(Path.GetFileName(zipFile), @"^Beyond-R(\d+)\.(\d+)-to-R(\d+)\.(\d+)\.zip$", RegexOptions.IgnoreCase) : Match.Empty;
-        (string from, string to)? expected = header;
-        if (expected == null && legacy.Success) expected = ("commander-r" + legacy.Groups[1].Value + "-steady-fix" + legacy.Groups[2].Value, "commander-r" + legacy.Groups[3].Value + "-steady-fix" + legacy.Groups[4].Value);
-        if (expected != null && (plan.from != expected.Value.from || plan.to != expected.Value.to)) throw new Exception("增量包版本不匹配。当前版本：" + (plan.from != "" ? plan.from : "未知") + "；此包需要：" + expected.Value.from + "。");
-        plan.readme = plan.files.Select(f => f.rel).FirstOrDefault(r => Regex.IsMatch(r, @"^先看我.*\.txt$")) ?? "";
-        plan.signal = plan.files.Any(f => Regex.IsMatch(f.rel, @"^Signal-web/(signalwebapp-main\.zip|SignalPanel\.ps1|update-and-check\.ps1)$"));
-        plan.expectedFrom = expected?.from; plan.count = plan.files.Count;
-        return plan;
-    }
-
-    // 先把会被覆盖的文件备份起来，再一个一个写（先写临时文件再改名），写完逐个核对；任何一步出错就整个撤回
-    public static UpdateDone applyUpdate(UpdatePlan plan, string root, string failAt = null)
-    {
-        if (plan.expectedFrom != null && plan.expectedFrom != InstalledBuild(root))
-            throw new Exception("预览后程序版本已改变，请重新选择更新包。");
-        string name = "update-" + stamp();
-        string dir = UpdatePath(root, "backups/" + name);
-        for (int suffix = 1; Directory.Exists(dir); suffix++)
-            dir = UpdatePath(root, "backups/" + name + "-" + suffix.ToString("D6"));
-        string saved = Path.Combine(dir, "files");
-        Directory.CreateDirectory(saved);
-        var replaced = new List<string>(); var added = new List<string>();
-        bool wroteManifest = false;
-        try
-        {
-            foreach (var it in plan.files)
-            {
-                string dst = UpdatePath(root, it.rel);
-                DurableFile.Write(UpdatePath(dir, "staged/" + it.rel), it.entry.data());
-                if (File.Exists(dst)) { DurableFile.Copy(dst, UpdatePath(saved, it.rel)); replaced.Add(it.rel); }
-                else if (Directory.Exists(dst)) throw new IOException("文件位置已被目录占用。");
-                else added.Add(it.rel);
-            }
-            var manifest = new JsonObject { ["at"] = Js.IsoNow(), ["zip"] = Path.GetFileName(plan.zipFile), ["from"] = plan.from, ["to"] = plan.to, ["replaced"] = J.Node(replaced), ["added"] = J.Node(added), ["signal"] = plan.signal };
-            DurableFile.WriteText(Path.Combine(dir, "manifest.json"), manifest.ToJsonString(J.Pretty));
-            wroteManifest = true;
-            foreach (var it in plan.files)
-            {
-                if (failAt == it.rel) throw new Exception("模拟写入失败");
-                string dst = UpdatePath(root, it.rel), staged = UpdatePath(dir, "staged/" + it.rel);
-                DurableFile.Copy(staged, dst);
-                using var expected = File.OpenRead(staged);
-                using var actual = File.OpenRead(dst);
-                if (!SHA256.HashData(actual).AsSpan().SequenceEqual(SHA256.HashData(expected)))
-                    throw new IOException("写进去的文件核对不上：" + it.rel);
-            }
-            return new UpdateDone { ok = true, dir = dir, replaced = replaced.Count, added = added.Count, from = plan.from, to = plan.to, signal = plan.signal, readme = plan.readme };
-        }
-        catch (Exception e)
-        {
-            if (!wroteManifest) throw new IOException("更新包准备失败，原文件保留。", e);
-            try { rollback(dir, root); }
-            catch (Exception e2) { throw new Exception("更新没装上：" + Friendly.Why(e) + "。自动撤回也没成功：" + Friendly.Why(e2) + "。更新前的文件备份在 " + dir + "，请联系客服帮忙恢复。"); }
-            throw new Exception("更新没装上，已经自动恢复原样：" + Friendly.Why(e));
-        }
-        finally {
-            try { Directory.Delete(wroteManifest ? Path.Combine(dir,"staged") : dir, true); } catch { }
-        }
-    }
-
-    public static JsonNode rollback(string dir, string root)
-    {
-        var folder = Path.GetFileName(Path.TrimEndingDirectorySeparator(dir));
-        if (!IsUpdateFolder(folder) || !Path.GetFullPath(dir).Equals(UpdatePath(root, "backups/"+folder), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("没有找到有效的更新备份。");
-        UpdatePath(dir, "manifest.json");
-        var m = JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "manifest.json"), Encoding.UTF8));
-        foreach (var field in new[] {"replaced", "added"})
-        {
-            if (m?[field] is not JsonArray entries) throw new InvalidDataException("更新备份清单不完整。");
-            foreach (var item in entries)
-            {
-                var rel = J.Str(item);
-                UpdatePath(root, rel);
-                if (KEEP.Any(re => re.IsMatch(rel))) throw new InvalidDataException("更新备份含有受保护的资料路径。");
-                if (field == "replaced" && !File.Exists(UpdatePath(dir, "files/"+rel))) throw new IOException("用于撤销的备份文件不完整。");
-            }
-        }
-        foreach (var r in J.Items(J.Get(m, "replaced")))
-        {
-            string rel = J.Str(r); if (string.IsNullOrEmpty(rel)) continue;
-            string src = P(Path.Combine(dir, "files"), rel), dst = P(root, rel);
-            Directory.CreateDirectory(Path.GetDirectoryName(dst));
-            DurableFile.Copy(src, dst);
-        }
-        foreach (var a in J.Items(J.Get(m, "added")))
-        {
-            string rel = J.Str(a); if (string.IsNullOrEmpty(rel)) continue;
-            try { File.Delete(P(root, rel)); } catch (DirectoryNotFoundException) { } catch (FileNotFoundException) { }
-            // 更新时新建的空文件夹也收掉
-            for (string d = Path.GetDirectoryName(rel.Replace('/', Path.DirectorySeparatorChar)); !string.IsNullOrEmpty(d) && d != "."; d = Path.GetDirectoryName(d))
-            {
-                try { Directory.Delete(Path.Combine(root, d), false); } catch { break; }
-            }
-        }
-        File.WriteAllText(Path.Combine(dir, "rolled-back.txt"), Js.IsoNow());
-        return m;
-    }
-
-    static bool IsUpdateFolder(string name) => Regex.IsMatch(name, @"^update-\d{8}-\d{6}(?:-\d{6})?$");
-    static List<string> updateDirs(string root)
-    {
-        try { return Directory.EnumerateDirectories(Path.Combine(root, "backups")).Select(Path.GetFileName).Where(IsUpdateFolder).OrderBy(n => n, StringComparer.Ordinal).ToList(); }
-        catch { return new List<string>(); }
-    }
-
-    public static JsonObject lastUpdate(string root)
-    {
-        var list = updateDirs(root); list.Reverse();
-        foreach (var n in list)
-        {
-            string dir = Path.Combine(root, "backups", n);
-            if (File.Exists(Path.Combine(dir, "rolled-back.txt")) || !File.Exists(Path.Combine(dir, "manifest.json"))) continue;
-            try
-            {
-                var m = JsonNode.Parse(File.ReadAllText(Path.Combine(dir, "manifest.json"), Encoding.UTF8)) as JsonObject;
-                if (m == null) continue;
-                var r = m.DeepClone().AsObject();
-                r["dir"] = dir;
-                return r;
-            }
-            catch { }
-        }
-        return null;
-    }
-
-    // 更新备份只留最近 5 个（每个只有被换掉的那些文件，不大）
-    public static void pruneUpdates(string root, int keep = 5)
-    {
-        var list = updateDirs(root);
-        foreach (var n in list.Take(Math.Max(0, list.Count - keep))) { try { Directory.Delete(Path.Combine(root, "backups", n), true); } catch { } }
-    }
 
     // ---------- 每天自动备份：设置（含分组、备注、图标）、锁屏设置、客户跟进；留 7 天
     static readonly string[] DAILY = { "config.json", "config.json.bak", "lock.json", "crm-hub.json", "shared-replies.dat" };
@@ -631,8 +373,6 @@ internal static class Maint
         try { versions["patch"] = Version(J.S(JsonNode.Parse(File.ReadAllText(P(root, "resources/app/patch/manifest.json"), Encoding.UTF8)), "version")); } catch { }
         versions["commander"] = Version(InstalledBuild(root));
         versions["shell"] = Version(J.Str(J.At(extra, "versions", "shell")));
-        var lu = lastUpdate(root);
-        if (lu != null) versions["lastUpdate"] = new JsonObject { ["at"] = Stamp(lu["at"]), ["from"] = Version(J.Str(lu["from"])), ["to"] = Version(J.Str(lu["to"])) };
         add("版本.json", versions.ToJsonString(J.Pretty));
         add("状态（已隐藏密钥）.json", safeState(J.Get(extra, "state")).ToJsonString(J.Pretty));
         // R58：体检记下的异常，只有类型 / 级别 / 时间 / 次数；R61：显卡驱动被重置的时间
