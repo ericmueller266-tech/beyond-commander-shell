@@ -84,6 +84,15 @@ function installSendGate() {
   }
   function confirmDraft(state, button, manual, identity) {
     const el = state.el;
+    if (state.recheckPlain) {
+      const recipient = manualRecipient(el, identity);
+      if (!recipient || recipient === location.host + location.pathname) {
+        notify('无法确认收件人，请重新打开聊天并编辑后发送');
+        return false;
+      }
+      if (!window.confirm('草稿状态已变化，请核对后确认发送。\n收件人：' + recipient + '\n\n' + state.text) ||
+          recipient !== manualRecipient(el, identity)) return false;
+    }
     if (manual) {
       if (btSite.manualText) {
         if (!btSite.manualText(el)) {
@@ -219,6 +228,23 @@ function installSendGate() {
       const reason = validReason(draft);
       console.warn('[bt-send-guard] plain-rejected:', reason);
       btLog('warn', 'plain-rejected:' + reason);
+      // A stale revision cannot authorize a send. Ask for a new decision on
+      // the exact current body, retaining the original chat and quote boundary.
+      if ((reason === 'rev' || reason === 'epoch') && draft.mark === stamp(el) &&
+          draft.url === location.href && draft.safe() && exact(el, text) && !leaksChinese(text)) {
+        const fresh = { ...snapshot(el, true), verified: true, recheckPlain: true };
+        if (fresh.raw == null || leaksChinese(fresh.raw) || fresh.text !== text || !usable(fresh))
+          return notify('无法核对编辑器内容，未发送');
+        if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
+        translated = fresh;
+        try {
+          await release(el, b || buttonFor(el));
+        } finally {
+          // Dismissal, failed verification and covered buttons must not leave approval behind.
+          if (translated === fresh) translated = null;
+        }
+        return;
+      }
       return notify('草稿、引用或会话已改变，请重新编辑后发送');
     }
     if (leaksChinese(text)) return notify('草稿含未识别的全角字符，请修改后发送');

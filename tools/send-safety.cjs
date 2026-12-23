@@ -135,14 +135,14 @@ function trackPlain(field) {
 }
 function signalInputGate() {
     const plain=trackPlain(input);
-    let permit=null;
+    let permit=null, suspended=null;
     function invalidate() {
-        confirmed=permit=null;
+        suspended=confirmed=permit=null;
         draftRequest++;
         busy=false;
     }
-    function verified() {
-        return !!confirmed?.safe && signalValueMatches(input) && confirmed.safe() && confirmed.rev===configRev && isSameDraft(confirmed,snap());
+    function verified(draft=confirmed) {
+        return !!draft?.safe && signalValueMatches(input) && draft.safe() && draft.rev===configRev && isSameDraft(draft,snap());
     }
     function blocked() {
         return !input.isConnected || state.threadLoading || !state.activeId || state.sending || document.hidden ||
@@ -162,8 +162,18 @@ function signalInputGate() {
         if(!event.isTrusted || event.repeat || !['keydown','click'].includes(event.type) ||
             event.type==='click' && event.detail!==1 || blocked() || reviewGuard())return false;
         if(input.value && !verified() && !needsReview()) {
-            const checked=plain();
-            if (checked) confirmed={...snap(),...checked};
+            if(suspended && verified(suspended) && plainDraft(input.value)===input.value && !chineseProblem(input.value)){
+                const draft=suspended;
+                const title=state.conversations?.find(c=>c.id===draft.id)?.title;
+                const recipient=title?title+' ('+draft.id+')':draft.id;
+                if(!window.confirm('返回聊天后，请核对再发送。\n收件人：'+recipient+'\n\n'+draft.text) ||
+                    suspended!==draft || blocked() || !verified(draft))return false;
+                confirmed=draft;
+                suspended=null;
+            } else {
+                const checked=plain();
+                if (checked) confirmed={...snap(),...checked};
+            }
         }
         if(input.value && !verified()){
             if (plainDraft(input.value)!==null) {
@@ -183,7 +193,14 @@ function signalInputGate() {
     signalEdits(input,()=>!permit && !blocked() && confirmed?.safe && confirmed.id===state.activeId &&
         confirmed.epoch===snap().epoch ? confirmed : null,invalidate,s=>{confirmed=s;});
     input.addEventListener('compositionstart',invalidate,true);
-    document.addEventListener('visibilitychange',()=>{if(document.hidden)invalidate();});
+    document.addEventListener('visibilitychange',()=>{
+        if(!document.hidden)return;
+        // A translated write clears the trusted typing record. Keep only the
+        // comparison data across a hide, never a live permit or auto-send.
+        const previous=confirmed || suspended;
+        invalidate();
+        suspended=previous;
+    });
     input.addEventListener('keydown',e=>{
         if(e.key!=='Enter' && e.code!=='NumpadEnter' && e.code!=='Enter')return;
         if(editingGesture(e))return;

@@ -198,6 +198,41 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    assert.equal(await page.evaluate(()=>sent),1+Number(edit));
  }
  assert.equal(drafts,2);
+ // A silent Quill commit after translation and a hidden/restored window
+ // both leave an older trusted input record behind.
+ for(const reason of ['rev','epoch']){
+   const before=await page.evaluate(()=>sent);
+   const body=reason==='rev'?'Hello!':'Fresh draft';
+   if(reason==='rev'){
+     await editor.fill('你好');
+     await editor.press('Enter');
+     await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
+     await editor.evaluate(el=>{
+       const q=Quill.find(el.parentElement);
+       q.insertText(q.getLength()-1,'!','silent');
+     });
+   }else{
+     await editor.fill(body);
+     await run(`(()=>{
+       Object.defineProperty(document,'hidden',{value:true,configurable:true});
+       document.dispatchEvent(new Event('visibilitychange'));
+       delete document.hidden;
+       document.dispatchEvent(new Event('visibilitychange'));
+     })()`);
+   }
+   const prompts=[];
+   const checks=log.filter(op=>op==='verifyDraft').length;
+   for(const accept of [false,true]){
+     page.once('dialog',async d=>{prompts.push(d.message());await (accept?d.accept():d.dismiss());});
+     await editor.press('Enter');
+     assert.equal(prompts.length,accept?2:1,reason+' '+await page.locator('#ct-toast').textContent());
+     assert.ok(prompts.at(-1).includes('demo-A')&&prompts.at(-1).endsWith(body));
+     if(accept)await page.waitForFunction(n=>sent===n+1,before);
+     assert.equal(await page.evaluate(()=>sent),before+Number(accept));
+   }
+   assert.equal(await page.evaluate(()=>bodySent),body);
+   assert.ok(log.filter(op=>op==='verifyDraft').length>checks);
+ }
  translation='What?';
  // Quill may add a terminal empty paragraph after the host has verified the write.
  // Some renderers dispatch an input for the change, others only mutate the DOM.

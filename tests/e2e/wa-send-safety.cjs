@@ -49,6 +49,18 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
     }
     await require('./edited-draft.cjs')(page,{url:origin+'/'});
     await start('en',english,'edge','quick');
+    await box.fill('Checking in');
+    await page.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));
+    const retryPrompts=[];
+    for(const accept of [false,true]){
+      page.once('dialog',async d=>{retryPrompts.push(d.message());await (accept?d.accept():d.dismiss());});
+      await send.click();
+      if(accept)await page.waitForFunction(()=>sent.length);
+      await expectSent('stale revision review '+accept,accept?['Checking in']:[]);
+    }
+    assert.equal(retryPrompts.length,2);
+    assert.match(retryPrompts[0],/Alice.*123456789@c\.us[\s\S]*Checking in$/);
+    await start('en',english,'edge','quick');
     await box.press('Enter');
     await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
     await send.evaluate(b=>{
@@ -265,11 +277,19 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       if(scenario==='ime')assert.equal(await box.innerText(),english,'IME suffix Enter translates without auto-send');
     }
 
-    for (const scenario of ['disconnect','quote','quote restored','space','stale model','different recipient']){
+    for (const [scenario,recheck] of [
+      ...['disconnect','quote','quote restored','space','stale model','different recipient'].map(name=>[name,false]),
+      ...['quote restored','space','stale model','different recipient'].map(name=>[name,true])
+    ]){
       await start('en',english);
+      if(recheck){
+        await box.fill('Checking in');
+        await page.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));
+        page.once('dialog',d=>d.accept());
+      }
       let calls=0;
       hooks.verifyDraft=async()=>{
-        if(++calls===2){
+        if(++calls===(recheck?1:2)){
           if(scenario==='disconnect')throw Error('disconnected');
           await page.evaluate(scenario=>{
             const n=document.querySelector('#box');
@@ -291,8 +311,8 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       };
       await box.press('Enter');
       await page.waitForTimeout(1350);
-      assert.equal(calls,2,scenario);
-      await expectSent('change during final host verification '+scenario);
+      assert.equal(calls,recheck?1:2,scenario);
+      await expectSent('change during final host verification '+scenario+(recheck?' after review':''));
       if(scenario==='disconnect')assert.match(await page.locator('#ct-toast').innerText(),/指挥舱/);
       delete hooks.verifyDraft;
     }

@@ -176,7 +176,7 @@ console.log('PASS Signal Web single-use, expiry, keyup, held keys, IME, GIF capt
 
 // Run the packaged translator and both authorization steps. Keep the
 // textarea's backing value independent from an overridden instance value.
-for(const kind of ['period','word','click','han','han-removed','clear','thread','reply','config','hidden','write-mismatch','review','untrusted','shortcut']){
+for(const kind of ['period','word','click','han','han-removed','clear','thread','reply','config','hidden','write-mismatch','review','untrusted','shortcut','resume','resume-thread','resume-reply','resume-edit']){
   const input=control('非常非常好'),button=control();
   const document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
   const state={activeId:'room',replyTo:{messageId:'A'},replyRevision:0};
@@ -216,6 +216,26 @@ for(const kind of ['period','word','click','han','han-removed','clear','thread',
   }
   assert.equal(input.value,out);
   assert.deepEqual(sent,[]);
+  if(kind.startsWith('resume')){
+    state.conversations=[{id:'room',title:'Alice'}];
+    const prompts=[];
+    sandbox.window={confirm(message){prompts.push(message);return prompts.length>1;}};
+    document.hidden=true;
+    await document.fire('visibilitychange');
+    assert.equal(sandbox.confirmed,null);
+    document.hidden=false;
+    await document.fire('visibilitychange');
+    if(kind==='resume-thread')state.activeId='another';
+    if(kind==='resume-reply')state.replyRevision++;
+    if(kind==='resume-edit')input.value='changed by script';
+    await enter();
+    assert.deepEqual(sent,[]);
+    await enter();
+    assert.deepEqual(sent,kind==='resume'?[out]:[],kind);
+    assert.equal(prompts.length,kind==='resume'?2:0);
+    if(prompts.length)assert.ok(prompts[0].includes('Alice')&&prompts[0].endsWith(out));
+    continue;
+  }
   if(kind==='write-mismatch'){
     assert.equal(sandbox.confirmed,null);
     assert.ok(!gate.authorize({type:'click',detail:1,isTrusted:true,currentTarget:button}));
