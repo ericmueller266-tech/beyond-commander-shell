@@ -209,12 +209,24 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    await input.press('Enter');
    await isolated.locator('.ql-editor[data-sent="1"]').waitFor();
    assert.deepEqual(await evaluate('delivered'),['dasd1']);
-   await input.press('2');
+   // A restored Quill model can have content before any trusted input.
+   await evaluate("q.setText('Restored text','silent');q.setSelection(13,0,'silent');void 0");
+   const reviews=[];
+   for(const accept of [false,true]){
+     isolated.once('dialog',async d=>{reviews.push(d.message());await (accept?d.accept():d.dismiss());});
+     await input.press('Enter');
+     assert.equal(reviews.length,accept?2:1,await isolated.locator('#ct-toast').textContent());
+     assert.match(reviews.at(-1),/demo-A[\s\S]*Restored text$/);
+     if(accept)await isolated.locator('.ql-editor[data-sent="2"]').waitFor();
+     assert.deepEqual(await evaluate('delivered'),accept?['dasd1','Restored text']:['dasd1']);
+   }
    await isolated.locator('#ct-toast').evaluate(n=>n.hidden=true);
    await evaluate("q.getText=()=> '中文残留\\n';void 0");
+   isolated.once('dialog',async d=>{reviews.push(d.message());await d.accept();});
    await input.press('Enter');
    await isolated.locator('#ct-toast').filter({hasText:'编辑器草稿、会话或保护状态不一致'}).waitFor();
-   assert.deepEqual(await evaluate('delivered'),['dasd1']);
+   assert.equal(reviews.length,3);
+   assert.deepEqual(await evaluate('delivered'),['dasd1','Restored text']);
  }finally{await isolated.close();}
  const page=await b.newPage();page.setDefaultTimeout(6500);
  page.on('pageerror',e=>console.log('page error',e.message));
@@ -246,6 +258,24 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    assert.equal(await page.evaluate(()=>sent),1+Number(edit));
  }
  assert.equal(drafts,2);
+ // Quill re-emits input on resume after the active translation was invalidated.
+ translation='Assad';
+ await editor.fill('阿萨德');
+ await editor.press('Enter');
+ await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
+ await run(`(()=>{
+   Object.defineProperty(document,'hidden',{value:true,configurable:true});
+   document.dispatchEvent(new Event('visibilitychange'));
+   delete document.hidden;
+   document.dispatchEvent(new Event('visibilitychange'));
+ })()`);
+ await editor.dispatchEvent('input');
+ const resumeReads=log.filter(op=>op==='verifyDraft').length;
+ await editor.press('Enter');
+ await page.waitForFunction(()=>sent===3);
+ assert.equal(await page.evaluate(()=>bodySent),'Assad');
+ assert.ok(log.filter(op=>op==='verifyDraft').length>resumeReads);
+ translation='Hello';
  // A silent Quill commit after translation and a hidden/restored window
  // both leave an older trusted input record behind.
  for(const reason of ['rev','epoch']){

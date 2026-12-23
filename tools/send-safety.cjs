@@ -32,6 +32,7 @@ function loadStatus() {
     swap("}).catch(() => setStatus('disconnected'));",
         "}).catch(() => {if(revision===statusRevision)setStatus('disconnected');});");
     source=source.replaceAll('state.replyTo = ', 'state.replyRevision=(state.replyRevision||0)+1; state.replyTo = ');
+    swap('state.replyTo = draft.replyTo;', 'state.replyTo = draft.replyTo;\n  workspaceTools?.restoredDraft(id);');
     swap('if (!event.isTrusted || reviewingManual ||',
          `if (event.type!=='click' || event.detail!==1 || !event.isTrusted || event.repeat || event.isComposing || event.keyCode===229 ||
       event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.detail>1 ||
@@ -129,13 +130,21 @@ function trackPlain(field) {
         }
         return {...snapshot(),text};
     };
-    check.clear = () => { typed = null; };
+    check.clear = () => { typed = null; trustedUntil = 0; };
     check.reason = () => lastReason || 'unknown';
     return check;
 }
 function signalInputGate() {
     const plain=trackPlain(input);
-    let permit=null, suspended=null;
+    let permit=null, suspended=null, restored=null;
+    function restoredDraft(id) {
+        invalidate();
+        plain.clear();
+        // The bridge restores .value without an input event, before the
+        // conversation preferences load. Keep the original scope, not a permit.
+        restored=id===state.activeId && input.value ? signalScope(state,input) : null;
+    }
+    input.addEventListener('input',e=>{if(e.isTrusted||applyingDraft)restored=null;},true);
     function invalidate() {
         suspended=confirmed=permit=null;
         draftRequest++;
@@ -153,8 +162,9 @@ function signalInputGate() {
         permit=null;
         if(!once || blocked() || once.until<Date.now() || !once.safe() || !signalValueMatches(input)) return true;
         if(!input.value) return false;
-        if(!verified() || confirmed!==once.result || chineseProblem(input.value))return true;
+        if(!verified(once.result) || (!once.reviewed && confirmed!==once.result) || chineseProblem(input.value))return true;
         confirmed=null;
+        restored=null;
         plain.clear();
         return false;
     }
@@ -173,12 +183,26 @@ function signalInputGate() {
             } else {
                 const checked=plain();
                 if (checked) confirmed={...snap(),...checked};
+                else if (plain.reason()==='no-typed' && !confirmed && !suspended &&
+                    !state.replyTo && !state.editing && !state.pendingAttachments?.length &&
+                    (!restored || restored()) && state.composerId===state.activeId &&
+                    plainDraft(input.value)===input.value && !chineseProblem(input.value)) {
+                    const draft={...snap(),rev:configRev,safe:signalScope(state,input)};
+                    const recipient=()=>state.conversations?.find(c=>c.id===draft.id)?.title || draft.id;
+                    const name=recipient();
+                    if(!verified(draft) || !window.confirm('请核对收件人和完整消息，确认发送？\n收件人：'+
+                        name+(name===draft.id?'':' ('+draft.id+')')+'\n\n'+draft.text) ||
+                        blocked() || !verified(draft) || recipient()!==name || state.composerId!==draft.id)return false;
+                    permit={result:draft,reviewed:true,until:Date.now()+300,
+                        safe:()=>state.composerId===draft.id && recipient()===name && draft.safe()};
+                    return true;
+                }
             }
         }
         if(input.value && !verified()){
             if (plainDraft(input.value)!==null) {
                 console.warn('[bt-signal-web] plain-rejected:', plain.reason());
-                draftStatus.textContent='草稿、引用或会话已改变，请重新编辑后发送';
+                draftStatus.textContent='无法核对收件人或正文，请重新编辑后发送';
                 return false;
             }
             draftStatus.textContent='请先'+(shortcutEnabled()?'按翻译快捷键':'按回车')+'翻译，再核对发送';
@@ -242,7 +266,7 @@ function signalInputGate() {
         },true);
     }
     input.closest('form')?.addEventListener('submit',e=>{e.preventDefault();e.stopImmediatePropagation();},true);
-    return {beforeSend,authorize,verified,manualReady:()=>!blocked()};
+    return {beforeSend,authorize,verified,restoredDraft,manualReady:()=>!blocked()};
 }
 
 exports.signalTools=source=>{
@@ -271,7 +295,7 @@ exports.signalTools=source=>{
     source=section(source,' function beforeSend(){if(productivity.isOpen())',' let replyGeneration=0;',
         protectCaption+'\n'+editingGesture+'\n'+signalValueMatches+'\n'+signalEdits+'\n'+trackPlain+'\n'+signalInputGate+'\n const sending=signalInputGate();');
     swap('return {beforeSend,reviewGuard,chineseAllowed,manualReady:()=>chineseAllowed()',
-        'return {protectCaption,beforeSend:sending.beforeSend,authorize:sending.authorize,reviewGuard,chineseAllowed,manualReady:()=>sending.manualReady()&&chineseAllowed()');
+        'return {protectCaption,restoredDraft:sending.restoredDraft,beforeSend:sending.beforeSend,authorize:sending.authorize,reviewGuard,chineseAllowed,manualReady:()=>sending.manualReady()&&chineseAllowed()');
     return source;
 };
 // GIF preview editors live outside #composerInput and have separate send

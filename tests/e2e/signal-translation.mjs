@@ -265,6 +265,42 @@ console.log('PASS Signal Web manual edits, scope, native textarea mismatch and d
 // Use the packaged gesture, review and native queue code. Observe only the
 // final send calls so that a suppressed toast cannot look like a safe send.
 const app=fs.readFileSync(path.resolve(process.argv[2],'public/app.js'),'utf8');
+const composerDrafts=app.slice(app.indexOf('const conversationDrafts = new Map();'),app.indexOf('function recoverFailedDraft('));
+for(const kind of ['restore','missing','cancel','body','thread','quote','file','han','late','model']){
+  const input=control('Restored\nmessage'),button=control();
+  const document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
+  const state={activeId:'A',composerId:'A',pendingAttachments:[],conversations:[{id:'A',title:'Alice'}]};
+  const prompts=[];
+  const sandbox={state,input,document,HTMLTextAreaElement:Textarea,configRev:1,confirmed:null,busy:false,composing:false,
+    imeUntil:0,applyingDraft:false,draftRequest:0,draftStatus:{},productivity:{isOpen:()=>false},
+    needsReview:()=>false,reviewGuard:()=>false,chineseProblem,isSameDraft,snap:()=>({text:input.value,id:state.activeId,epoch:1}),
+    shortcutEnabled:()=>false,$:()=>input,renderPending(){},renderReplyBanner(){},autoGrow(){},updateSendEnabled(){},
+    window:{confirm(message){
+      prompts.push(message);
+      if(kind==='body')input.value='changed';
+      if(kind==='thread')state.activeId='B';
+      if(kind==='quote')state.replyRevision++;
+      return kind!=='cancel';
+    }}};
+  const gate=sandbox.workspaceTools=vm.runInNewContext(guards+'\n'+gateCode+'\nsignalInputGate()',sandbox);
+  if(kind==='missing')await input.fire('input',{isTrusted:false});
+  else{
+    if(kind==='file')state.pendingAttachments.push({});
+    if(kind==='han')input.value='English 中文';
+    vm.runInNewContext(composerDrafts+`
+      captureComposerDraft('A');state.activeId='B';restoreComposerDraft('B');
+      state.activeId='A';restoreComposerDraft('A');configRev++;`,sandbox);
+  }
+  const event={type:'keydown',isTrusted:true};
+  assert.equal(gate.authorize(event),['restore','missing','late','model'].includes(kind),kind);
+  assert.equal(prompts.length,['file','han'].includes(kind)?0:1,kind);
+  if(prompts.length)assert.match(prompts[0],/Alice \(A\)\n\nRestored\nmessage$/);
+  if(kind==='late')state.activeId='B';
+  if(kind==='model'){input.body='中文';Object.defineProperty(input,'value',{value:'Restored\nmessage'});}
+  assert.equal(gate.beforeSend(),!['restore','missing'].includes(kind),kind);
+  assert.ok(gate.beforeSend(),'review cannot be reused');
+}
+console.log('PASS Signal Web restored and missing drafts, single review and late changes');
 const statusCode=app.slice(app.indexOf('let statusRevision='),app.indexOf('// ---------- reactions ----------'))+
   app.slice(app.indexOf('function setStatus('),app.indexOf('let toastTimer'));
 for(const late of ['ready','disconnected','error']){
