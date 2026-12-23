@@ -99,6 +99,20 @@ console.log('Signal bubble history, retries, refresh and disappearing messages p
   assert.equal(all.hasOlder,false);
   assert.equal(all.messages.length,3);
   assert.equal(loads,1);
+  // At the bottom Signal trims old rows even when no user scrolls.
+  loaded.messageIds=['m1','m2'];
+  const centers=[];
+  conv.loadOlderMessages=async()=>{loaded.messageIds=['m0','m1','m2'].slice(-2);};
+  conv.loadAndScroll=async mid=>{centers.push(mid);loaded.messageIds=mid==='m1'?['m0','m1']:['m1','m2'];};
+  const older=await window.__sb.getMessages('a',{desktopExport:true,older:true,fullWindow:true,limit:2});
+  assert.equal(older.hasOlder,false);
+  assert.equal(older.oldestLoaded,'m0');
+  const restored=await window.__sb.getMessages('a',{desktopExport:true,restore:true});
+  assert.equal(restored.messages.at(-1).id,'m2');
+  assert.deepEqual(centers,['m1','m2']);
+  conv.loadAndScroll=async()=>{loaded.messageIds=['m0'];};
+  assert.equal((await read(true)).error,'load-failed','missing page overlap');
+  loaded.messageIds=['m1','m2'];
   delete messagesLookup.m1;
   assert.equal((await read()).error,'load-failed','hole in loaded history');
 }

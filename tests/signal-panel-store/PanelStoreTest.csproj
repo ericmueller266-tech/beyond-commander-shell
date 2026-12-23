@@ -77,8 +77,9 @@
     <Compile Include="../../src/SignalBridge/JsCompat.cs" />
     <Compile Include="../../src/SignalBridge/ContactStore.cs" />
     <Compile Include="../../src/SignalBridge/NotesStore.cs" />
-    <Compile Include="../../src/SignalBridge/TimeZoneNames.cs" />
+    <!-- Match the application glob order so timezone validation exercises production initialization. -->
     <Compile Include="../../src/SignalBridge/TimeZoneNames.Check.cs" />
+    <Compile Include="../../src/SignalBridge/TimeZoneNames.cs" />
     <Compile Include="../../src/SignalBridge/JsLowerMap.cs" />
     <Compile Include="../../src/SignalBridge/JsLowerMap.Lookup.cs" />
     <Compile Include="../../src/Native.cs" />

@@ -55,6 +55,10 @@ static partial class BridgeDiffTests
                 reply.Body["messages"].AsArray().Count != 250 || (string)reply.Body["removedIds"][0] != "removed" ||
                 reply.Body.ToJsonString().Contains("hidden")) throw new Exception("desktop history window");
         }
+        var restored = await api.Get(new Uri($"http://localhost/api/conversations/{id}/peek?desktop=restore"),false,"9301");
+        var restore = reader.Calls.Last()[2];
+        if(restored.Status != 200 || !(bool)restore["desktopExport"] || !(bool)restore["restore"] ||
+            (string)restored.Body["removedIds"][0] != "removed") throw new Exception("desktop history restore");
         Console.WriteLine("PASS desktop history window and removals");
     }
 

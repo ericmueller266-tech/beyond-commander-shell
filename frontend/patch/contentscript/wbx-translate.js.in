@@ -2881,7 +2881,7 @@ insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==co
     // Fixed, code-owned line icons (no HTML parsing).
     const BT_ICONS = {replyClock:['M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20','M12 6v6l4 2'],
         mic: ['M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z', 'M19 11a7 7 0 0 1-14 0', 'M12 18v3', 'M8.5 21h7'],
-        phoneShot:['M7 2h10q2 0 2 2v16q0 2-2 2H7q-2 0-2-2V4q0-2 2-2z','M10 5h4M11 19h2M5 16l5-5 3 3 2-2 4 4'],
+        phoneShot:[phoneShotIconPath()],
         toolbox: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z', 'M8 9h8', 'M8 13h5'],
         key: ['M2.5 18.5a4.5 4.5 0 1 0 9 0 4.5 4.5 0 1 0-9 0', 'M10.2 15.3 20 5.5', 'M16.5 9l2.5 2.5', 'M18.5 7l2 2'],
         adjust: ['M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10','M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0'], type: ['M4 7V5h16v2', 'M9 19h6', 'M12 5v14'],
@@ -3016,8 +3016,8 @@ function setupShortcut(parent,current,update){
         b.type = 'button'; b.className = 'bt-rail-btn'; b.dataset.btAction = id;
         if(id==='media'){
             const mark=make('span','18',b);mark.setAttribute('aria-hidden','true');
-            mark.style.cssText='display:inline-grid;place-items:center;position:relative;box-sizing:border-box;width:25px;height:25px;flex:none;border:2px solid currentColor;border-radius:50%;color:#db3b51;font:800 13px/1 system-ui';
-            const slash=make('i',null,mark);slash.style.cssText='position:absolute;width:24px;height:2px;background:currentColor;transform:rotate(-45deg);border-radius:2px';
+            mark.style.cssText='display:inline-grid;place-items:center;position:relative;box-sizing:border-box;width:21px;height:21px;flex:none;border:1.8px solid currentColor;border-radius:50%;font:700 10px/1 system-ui';
+            const slash=make('i',null,mark);slash.style.cssText='position:absolute;width:100%;height:1.8px;background:currentColor;transform:rotate(-45deg);border-radius:2px';
         }else btIcon(icon,b); make('span', label, b).className = 'bt-rail-label';
         b.title = title || label; b.setAttribute('aria-label', label);
         

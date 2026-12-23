@@ -113,6 +113,11 @@ function installChatClocks() {
   chatZones.subscribe(refreshContactBriefs);
   setInterval(refreshContactBriefs,30000);`);
  });
+ edit(signal+'signal-theme-a.css',s=>{
+   const start=s.indexOf('/* 18+ 按钮'),mark=s.indexOf(':root[data-theme] #app .composer-row .adult-gif-mark {');
+   if(start<0||mark<start||!s.includes('var(--sa-adult)'))throw Error('Signal media icon changed');
+   return s.slice(0,start)+s.slice(mark).replaceAll('var(--sa-adult)','currentColor');
+ });
  const phoneShot=fs.readFileSync(path.join(__dirname,'../frontend/core/phone-shot.js'),'utf8');
  edit(signal+'app.js',s=>{
    const anchor="  $('#attachBtn').addEventListener('click', () => fileInput.click());";
@@ -121,7 +126,7 @@ function installChatClocks() {
   const shot=document.createElement('button');
   shot.type='button';shot.className='attach-btn';shot.id='phoneShotBtn';
   shot.title='手机截屏';shot.setAttribute('aria-label',shot.title);
-  shot.innerHTML='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M10 5h4M11 19h2M5 16l5-5 3 3 2-2 4 4"/></svg>';
+  shot.innerHTML='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+phoneShotIconPath()+'"/></svg>';
   fileInput.after(shot);
   shot.onclick=()=>{
     const id=state.activeId,visit=openToken;

@@ -363,15 +363,33 @@ internal static partial class Core
         if (revision != t.navRevision || layout != hostLayoutEpoch || conn != navConn(t)) return null;
         if (t.navActive != initialActive) { if (t.navActive != null && byId.ContainsKey(t.navActive)) active = t.navActive; }
         else t.navActive = active;
+        int? latency=null;
+        // 复用视口采样，只返回最近一次同源网络请求的首字节耗时，不探测外部地址。
+        const string viewportAndLatency = """
+        [innerHeight,devicePixelRatio,document.fullscreenElement?1:0,(()=>{
+          try {
+            if(document.hidden || !/^https?:$/.test(location.protocol) || ['127.0.0.1','localhost','beyond-commander.invalid'].includes(location.hostname))return null;
+            let latest=0,ms=null;
+            for(const type of ['navigation','resource'])for(const e of performance.getEntriesByType(type)){
+              if(e.responseStart<=latest || !e.transferSize || !e.requestStart || e.responseStart<e.requestStart ||
+                 performance.now()-e.responseStart>60000 || new URL(e.name).origin!==location.origin)continue;
+              latest=e.responseStart;
+              ms=Math.round(latest-e.requestStart);
+            }
+            return ms;
+          }catch{return null;}
+        })()]
+        """;
         // R43 / R48：当前网页的可见高度（量原生顶栏用）；问之前、问完各量一次窗口高度，两次一样才算数
         if (active != null)
         {
             try
             {
                 int ch0 = clientH(t.hwnd); long asked = Now;
-                var r = await navCall(conn, active, "Runtime.evaluate", new { expression = "[innerHeight, devicePixelRatio, document.fullscreenElement ? 1 : 0]", returnByValue = true }, 1500);
+                var r = await navCall(conn, active, "Runtime.evaluate", new { expression = viewportAndLatency, returnByValue = true }, 1500);
                 var arr = J.At(r, "result", "value") as JsonArray;
                 double ih = arr != null && arr.Count > 0 ? J.Num(arr[0]) : 0, dpr = arr != null && arr.Count > 1 ? J.Num(arr[1]) : 0;
+                if(arr?.Count>3 && arr[3] is JsonValue sample && sample.TryGetValue<int>(out int ms) && ms>=0)latency=ms;
                 bool fs = arr != null && arr.Count > 2 && J.Truthy(arr[2]);
                 int ch = clientH(t.hwnd);
                 if (ih > 0 && dpr > 0 && ch > 0 && ch == ch0) t.vpInfo = J.Node(new VpInfo { ih = ih, dpr = dpr, fs = fs, ch = ch, at = Now, asked = asked });
@@ -411,7 +429,7 @@ internal static partial class Core
         return new JsonObject
         {
             ["tabId"] = t.id, ["supported"] = true, ["nativeBar"] = t.nativeBar, ["hidden"] = topInset(t) > 0, ["active"] = active,
-            ["url"] = cur != null ? J.S(cur, "url") : "", ["canBack"] = canBack, ["canFwd"] = canFwd,
+            ["latency"]=latency, ["url"] = cur != null ? J.S(cur, "url") : "", ["canBack"] = canBack, ["canFwd"] = canFwd,
             ["tabs"] = new JsonArray(displayTabs.Select(x => (JsonNode)x.DeepClone()).ToArray()),
         };
     }

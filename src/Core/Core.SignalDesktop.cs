@@ -60,7 +60,7 @@ internal static partial class Core
         var external=J.Items(ext?["profiles"]).Select(x=>new{dataDir=J.Str(x,"dataDir"),source=J.Str(x,"source"),running=J.IsTrue(x["running"]),isDefault=J.IsTrue(x["isDefault"])}).Where(x=>!string.IsNullOrEmpty(x.dataDir)).ToArray();
         return new {installed=File.Exists(J.Str(r,"signal")),accounts=J.Items(r["accounts"]).Where(a=>SdIdentity(a)!="").Select(a=>new {key=SdIdentity(a),name=J.Str(a,"name"),note=J.Str(a,"note"),running=J.IsTrue(a["running"])}).ToArray(),external};
     }
-    static async Task OpenSignalWebAccount(JsonNode account,string key)
+    static async Task<bool> OpenSignalWebAccount(JsonNode account,string key,string profileName,string note)
     {
         var name=J.S(account,"name");
         int port=(int)J.N0(account,"webPort"), profile=(int)J.N0(account,"cdpPort");
@@ -83,18 +83,19 @@ internal static partial class Core
                     var state=await SdState();
                     if(!J.Items(state["accounts"]).Any(a=>SdIdentity(a)==key && J.N0(a,"webPort")==port && J.N0(a,"cdpPort")==profile))
                         throw new Exception("账号列表已变化，请重新选择。");
-                    if(!quitting)await CreateSiteWindow("Signal "+name,origin+"/?chat=1&panel=http%3A%2F%2F127.0.0.1%3A7790%2F%3Fmanage%3D1");
-                    return;
+                    return !quitting && await CreateChromeWindow(profileName,note,origin+"/?chat=1&panel=http%3A%2F%2F127.0.0.1%3A7790%2F%3Fmanage%3D1");
                 }
             }
             await sleep(750);
         }
         if(!quitting)throw new Exception("网页桥暂未就绪，请稍后从添加已有中选择 "+name+"，无需再次新建。");
+        return false;
     }
-    static async Task SdAdd(string key,bool web=false)
+    static async Task<bool> SdAdd(string key,bool web=false,string profileName=null,string note=null)
     {
         if(web && engines.chrome=="")throw new Exception("未检测到谷歌 Chrome。");
-        if(sdCreating)return;
+        if(web && (!validName(profileName)||Path.Exists(Path.Combine(profilesRoot(),profileName))))throw new Exception("分身名称无效或已存在，请换一个名称。");
+        if(sdCreating)return false;
         sdCreating=true;
         try{
             var r=await SdState();
@@ -125,13 +126,13 @@ internal static partial class Core
             var account=J.Items(r["accounts"]).SingleOrDefault(a=>SdIdentity(a)==key);
             if(account==null||string.IsNullOrEmpty(key))throw new Exception("账号列表已变化，请重新选择。");
             if(web){
-                await OpenSignalWebAccount(account,key);
-                return;
+                return await OpenSignalWebAccount(account,key,profileName,note);
             }
             if(SdProfiles==null)config.extra["signalDesktopProfiles"]=new JsonObject();
             SdProfiles[key]=J.Str(account,"name");
             saveConfig();push();
             Js.Fire(SdOpen(key));
+            return true;
         }finally{sdCreating=false;}
     }
     // Signal 自己挑调试端口，写在账号目录的 DevToolsActivePort 第一行；cdpPort 只是账号编号

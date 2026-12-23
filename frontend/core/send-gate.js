@@ -126,9 +126,9 @@ function createSendGate({
             state = {phase: 'verifying'};
         }
     }
-    function matches(button) {
+    function matches(button, admitted = false) {
         const t = ticket();
-        return !!t && t.button === button && t.until >= now() && t.seq === revision &&
+        return !!t && t.button === button && (admitted || t.until >= now()) && t.seq === revision &&
             (t.state.currentSurface ? t.state.currentSurface() :
               usable(t.state) && exact(t.state.el, t.state.text, 'send', button || t.state.el) &&
               buttonFor(t.state.el, button) === button && draftAllowed(t.state, t.manual));
@@ -138,7 +138,8 @@ function createSendGate({
         if (t?.enter !== event || target !== t.state.el || field !== target ||
             !matches(null) || !enterOnly(field)) return false;
         t.enter = null;
-        if (!desktop) {
+        if (desktop) t.admitted = event;
+        else {
             t.captured = event;
             accepted.add(event);
         }
@@ -150,6 +151,7 @@ function createSendGate({
         if (event === t.click && !t.clicked && routedEditor === el && el === t.state.el) t.clicked = true;
         else if (submit && t.clicked && !t.submitted && formMatches() && el === t.state.el) t.submitted = true;
         else return false;
+        t.admitted = event;
         accepted.add(event);
         return true;
     }
@@ -169,10 +171,13 @@ function createSendGate({
         return true;
     }
 
-    function finalModel(kind, button) {
+    function finalModel(kind, button, event) {
         const t = ticket();
+        // Admission has a deadline. Once inside that exact capture, a slow
+        // model read cannot change the event identity or yield to another task.
+        const admitted = !!event && t?.admitted === event && event.eventPhase === 1;
         return !!t && (kind==='enter' ? t.enter===null : t[kind+'Checked']) &&
-            matches(button) && t.recheck?.('-'+kind) && matches(button);
+            matches(button, admitted) && t.recheck?.('-'+kind) && matches(button, admitted);
     }
 
     return {

@@ -13,7 +13,7 @@ const UI = path.resolve(process.argv[2]);
         workspaces: [{ key: 'chrome:客户 A', type: 'chrome', name: '客户 A', state: 'open', tabId: 5 }, { key:'signalDesktop:Account1-fake', type:'signalDesktop',name:'信号桌面端 · Account1',state:'open',tabId:6 }] };
       window.__calls = []; window.__menus = [];
       S.groups=[{id:'chat',name:'聊天'}];S.workspaces.forEach(w=>w.group='chat');
-      window.added=[];window.reloads=[];const impl = {addSite:async id=>window.added.push(id),sdWebAdd:async key=>window.added.push(key),sdList:async()=>({installed:true,accounts:[{key:'signalDesktop:Account1-fake',name:'Account1',running:true}],external:[{dataDir:'C:\\Users\\u\\AppData\\Roaming\\Signal',source:'running',running:true,isDefault:true},{dataDir:'D:\\多开\\号2',source:'shortcut:Signal 号2',running:false,isDefault:false}]}),sdAdd:async key=>window.__calls.push(key),nav: async (kind,arg)=>{if(kind==='reloadPatch')window.reloads.push(arg);return true;},state: async () => S,
+      window.added=[];window.reloads=[];const impl = {setIcon:async(key,icon)=>window.iconSaved={key,img:icon.img},newChrome:async(name,note,id)=>{window.added.push(id);window.createdName=name;return true;},sdWebAdd:async(key,name)=>{window.added.push(key);window.signalName=name;return true;},sdList:async()=>({installed:true,accounts:[{key:'signalDesktop:Account1-fake',name:'Account1',running:true}],external:[{dataDir:'C:\\Users\\u\\AppData\\Roaming\\Signal',source:'running',running:true,isDefault:true},{dataDir:'D:\\多开\\号2',source:'shortcut:Signal 号2',running:false,isDefault:false}]}),sdAdd:async key=>window.__calls.push(key),nav: async (kind,arg)=>{if(kind==='reloadPatch')window.reloads.push(arg);return true;},state: async () => S,
         popupMenu: async items => { window.__menus.push(items.map(i => i.id || i.label || (i.sep ? '-' : ''))); return window.__pick; },
         moveSidebar:async(...args)=>window.__moved=args,
         chromeShortcut: async name => { window.__calls.push(name); return { ok: true, file: '客户 A - 谷歌分身.lnk', open: true }; } };
@@ -57,12 +57,27 @@ const UI = path.resolve(process.argv[2]);
       assert.equal(await page.locator('.add-site').count(),sites.length);
       assert.equal(await page.locator('.add-grid').evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
       await page.locator('.add-site',{hasText:site.launchName}).click();
+      const input=page.locator('#modalBody input').first();
+      assert.equal(await input.inputValue(),site.launchName);
+      assert.equal(await page.locator('.ic-quick [aria-checked=true]').getAttribute('title'),site.launchName);
+      const name=site.launchName+' 02';
+      await input.fill(name);
+      await page.getByRole('button',{name:'新建并打开'}).click();
+      await page.waitForFunction(n=>window.createdName===n&&window.iconSaved?.key==='chrome:'+n.toLowerCase(),name);
+      const saved=await page.evaluate(()=>window.iconSaved);
+      assert.equal(saved.key,'chrome:'+name.toLowerCase());
+      assert.match(saved.img,/^data:image\/png;base64,/);
     }
     for(const existing of [true,false]){
       await page.locator('#btnAdd').click();
       await page.locator('.choice',{hasText:'信号网页端'}).click();
       await page.locator('.choice',{hasText:existing?'添加已有':'新建并扫码'}).click();
       if(existing)await page.locator('.choice',{hasText:'默认的 Signal'}).click();
+      assert.equal(await page.locator('.ic-quick [aria-checked=true]').getAttribute('title'),'Signal');
+      const profile=existing?'Signal Work':'Signal New';
+      await page.locator('#modalBody input').first().fill(profile);
+      await page.getByRole('button',{name:'新建并打开'}).click();
+      await page.waitForFunction(n=>window.signalName===n&&window.iconSaved?.key==='chrome:'+n.toLowerCase(),profile);
     }
     assert.deepEqual(await page.evaluate(()=>window.added),[...sites.map(s=>s.id),'import:C:\\Users\\u\\AppData\\Roaming\\Signal','']);
     const menu=await browser.newPage({viewport:{width:280,height:285}});

@@ -626,33 +626,36 @@ function choiceIcon(type) {
 const ADD_SITES = /* registered-sites */ [];
 function choiceButtons(onPick) {
   const e = S?.engines || {};
-  const choice = (type, name, title, sub, pillText, pillCls, enabled, value) => paint(el('button', { class: 'choice' + (/New$/.test(value) ? ' is-new' : value === 'chrome' ? '' : ' is-add'), disabled: !enabled, onclick: () => onPick(value) },
-    (() => { const f = flag(type, name, 'closed', 0, choiceIcon(type)); if (type !== 'chrome') f.append(el('span', { class: 'choice-mark', 'aria-hidden': 'true' }, svg(...(/New$/.test(value) ? ['M12 6v12', 'M6 12h12'] : ['M5 12h11', 'M12 7l5 5-5 5'])))); return f; })(), el('span', {}, el('b', { text: title }), el('small', { text: enabled ? sub : (type === 'chrome' || type === 'signal' ? '没检测到谷歌 Chrome。' : type === 'bit' ? '比特浏览器没连上，先打开比特浏览器。' : 'AdsPower 没连上，先打开 AdsPower 客户端。') }),
-      el('span', { class: 'pill ' + pillCls, text: pillText }))), type);
-  const rel = relevance(S), missing = [!rel.chrome && '谷歌 Chrome', !rel.ads && 'AdsPower', !rel.bit && '比特浏览器'].filter(Boolean);
+  const choice = (type,title,sub,value,enabled=true) => el('button',{
+    class:'choice',type:'button',disabled:!enabled,onclick:()=>onPick(value)
+  },flag(type,title,'closed',0,choiceIcon(type)),
+    el('span',{},el('b',{text:title}),el('small',{text:enabled?sub:'未检测到 Chrome'})));
+  const icons=new Map(platformIcons());
+  const rel=relevance(S);
+  const missing=[!rel.chrome&&'Chrome',!rel.ads&&'AdsPower',!rel.bit&&'比特浏览器'].filter(Boolean);
+  const heading=(text,hint)=>el('div',{class:'add-heading'},el('b',{text}),el('span',{text:hint}));
   return [
-    el('p',{class:'add-info',text:'网站会在新的 Chrome 分身中打开，使用本机 IP。如需指纹隔离或代理节点，请先在 AdsPower 或比特浏览器中配置，再在这里添加对应环境。'}),
+    el('div',{class:'add-info'},svg('M12 8h.01M12 12v4','M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'),el('span',{text:'如需指纹隔离或代理节点，请先在 AdsPower 或比特浏览器中配置，再添加对应环境。'})),
+    heading('聊天网站','自动创建 Chrome 分身 · 本机 IP'),
     el('div',{class:'add-sites'},ADD_SITES.map(([id,name])=>{
-      const src=BRAND_ICONS.find(([label])=>label===name)?.[1]||({textnow:'textnow.webp',badoo:'badoo.ico','google-voice':'google-voice.svg',pof:'pof.png'})[id];
-      return el('button',{class:'add-site',type:'button',disabled:!e.chrome,title:e.chrome?'新建 Chrome 分身并打开 '+name:'未检测到谷歌 Chrome',onclick:()=>onPick('site:'+id)},
-        el('img',{src,alt:''}),el('span',{text:name}));
+      const src=icons.get(name);
+      return el('button',{class:'add-site',type:'button','data-site':id,disabled:!e.chrome,title:e.chrome?'新建 Chrome 分身并打开 '+name:'未检测到谷歌 Chrome',onclick:()=>onPick('site:'+id)},
+        el('img',{src,alt:''}),el('span',{text:name}),svg('M6 18 18 6M6 6h12v12'));
     })),
-    el('b',{class:'add-heading',text:'Signal'}),
-    choice('signalDesktop','S','信号桌面端','使用本机官方 Signal，可选网页端已有账号或扫码新增。','与网页端共用账号','local',true,'signalDesktop'),
-    choice('signal','S','信号网页端','自动创建 Chrome 分身，添加已有账号或新建并扫码。','与桌面端共用账号','local',!!e.chrome,'signalWeb'),
-    el('b',{class:'add-heading',text:'浏览器环境'}),
-    ...(rel.chrome ? [choice('chrome', 'G', '谷歌 Chrome 分身', '使用独立的 Chrome 资料目录，与日常浏览器分开。', LOCAL_NOTE, 'local', !!e.chrome, 'chrome')] : []),
-    // 装了就能选（没开会自动启动）；没装的不列出来
-    ...(rel.ads ? [
-      // R49：只留“添加已有”（新建环境在 AdsPower / 比特浏览器里做）
-      choice('ads', 'A', '添加 ADS 环境', '选择 AdsPower 里已有的环境，支持一次添加多个。', '指纹、代理由 AdsPower 管理', 'ads', !!(e.ads || e.adsInstalled), 'ads')] : []),
-    ...(rel.bit ? [
-      choice('bit', 'B', '添加比特环境', '选择比特浏览器里已有的环境，支持一次添加多个。', '指纹、代理由比特浏览器管理', 'bit', true, 'bit')] : []),
-    missing.length ? el('p', { class: 'choices-hint', text: `没检测到 ${missing.join('、')}。装好后点＋时会自动检测，这里就会出现对应的选项（也可以在设置里点“重新检测”）。` }) : null,
+    heading('Signal','添加已有账号或新建并扫码'),
+    el('div',{class:'add-signal'},
+      choice('signalDesktop','信号桌面端','打开本机 Signal','signalDesktop'),
+      choice('signal','信号网页端','使用独立 Chrome 分身','signalWeb',!!e.chrome)),
+    heading('浏览器环境',''),
+    el('div',{class:'add-engines'},
+      rel.chrome?choice('chrome','Chrome 分身','新建空白分身','chrome',!!e.chrome):null,
+      rel.ads?choice('ads','AdsPower','添加已有环境','ads'):null,
+      rel.bit?choice('bit','比特浏览器','添加已有环境','bit'):null),
+    missing.length?el('p',{class:'choices-hint',text:'未检测到 '+missing.join('、')+'，安装后可在设置中重新检测。'}):null,
   ].filter(Boolean);
 }
 const WEEK = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
-// 首页：先看哪里有人在等你回复（按未读数从多到少），再是全部窗口。添加窗口的三个选项只在还没有窗口时摊开。
+// 首页：先看哪里有人在等你回复（按未读数从多到少），再是全部窗口。添加窗口的选项只在还没有窗口时摊开。
 function tickClock() {
   const d = new Date(), p2 = n => String(n).padStart(2, '0');
   $('today').replaceChildren(el('span', { text: `${d.getMonth() + 1}月${d.getDate()}日 ${WEEK[d.getDay()]}` }), el('b', { text: `${p2(d.getHours())}:${p2(d.getMinutes())}` }));
@@ -751,7 +754,7 @@ function renderHome(s) {
   // 还一个窗口都没有：只摊开“从这里开始”的三个选项，其它空的区块先不显示
   $('homeStart').hidden = all.length > 0;
   for (const id of ['secUnread', 'secAll', 'heroStats']) $(id).hidden = !all.length;
-  if (!all.length) $('homeChoices').replaceChildren(...choiceButtons(v => v.startsWith('site:') ? api.addSite(v.slice(5)) : v === 'signalWeb' ? addSignalDesktop(true) : v === 'signalDesktop' ? addSignalDesktop() : v === 'chrome' ? newChrome() : v === 'adsNew' ? newAds() : v === 'bitNew' ? newBit() : v === 'bit' ? addBit() : addAds()));
+  if (!all.length) $('homeChoices').replaceChildren(...choiceButtons(v => v.startsWith('site:') ? newChrome(v.slice(5)) : v === 'signalWeb' ? addSignalDesktop(true) : v === 'signalDesktop' ? addSignalDesktop() : v === 'chrome' ? newChrome() : v === 'adsNew' ? newAds() : v === 'bitNew' ? newBit() : v === 'bit' ? addBit() : addAds()));
   const e = s.engines;
   const engButton = (name, ok, text, onclick) => el('button', { type: 'button', class: 'engine engine-btn' + (ok ? ' ok' : ''), title: name + '：' + text, onclick },
     el('i'), el('b', { text: name }), ok ? null : el('span', { text: '未连接' }));
@@ -1653,7 +1656,7 @@ async function addSignalDesktop(web=false){
          option('添加已有','从本机默认目录、多开目录和已管理账号中选择。','existing'),
          option('新建并扫码','创建独立 Chrome 分身，用手机扫码登录。','new')),[btn('取消',()=>closeModal(null))],true);
        if(!action)return;
-       if(action==='new')return await api.sdWebAdd('');
+       if(action==='new')return await newChrome('signalWeb','');
      }
      const model=await api.sdList();
      if(!model)return status('Signal 账号管理暂时无法连接，请稍后重试。','warn');
@@ -1673,7 +1676,7 @@ async function addSignalDesktop(web=false){
      if(!web)box.append(option('扫码添加新账号','同时加入信号网页端的账号管理。','new'));
      if(web&&!box.childElementCount)return status('未发现已有账号，请选择新建并扫码。','info');
      const choice=await openModal(web?'添加已有信号账号':'信号桌面端',box,[btn('取消',()=>closeModal(null))],true);
-     if(choice)await (web?api.sdWebAdd(choice):api.sdAdd(choice==='new'?'':choice));
+     if(choice)await (web?newChrome('signalWeb',choice):api.sdAdd(choice==='new'?'':choice));
    }catch(e){status(e.message||'信号账号面板暂不可用。','warn');}
  }
  async function addMenu() {
@@ -1688,7 +1691,7 @@ async function addSignalDesktop(web=false){
     }).catch(() => {});
   }
   const v = await openModal('添加窗口', box, [btn('取消', () => closeModal(null))], true);
-  if(v?.startsWith('site:'))await api.addSite(v.slice(5));else if(v==='signalWeb')await addSignalDesktop(true);else if(v==='signalDesktop')await addSignalDesktop();else if (v === 'chrome') newChrome(); else if (v === 'adsNew') newAds(); else if (v === 'ads') addAds(); else if (v === 'bitNew') newBit(); else if (v === 'bit') addBit();
+  if(v?.startsWith('site:'))await newChrome(v.slice(5));else if(v==='signalWeb')await addSignalDesktop(true);else if(v==='signalDesktop')await addSignalDesktop();else if (v === 'chrome') newChrome(); else if (v === 'adsNew') newAds(); else if (v === 'ads') addAds(); else if (v === 'bitNew') newBit(); else if (v === 'bit') addBit();
 }
 const CHROME_MODE_HELP = '兼容模式：指挥舱不再自动给这个分身加载翻译补丁，登录资料照常保留。需要翻译、中文拦截和客户跟进时，要在 Chrome 里手动装一次翻译补丁；跨窗口的客户跟进同步和顶栏联动只有“全套补丁”模式才有。一般用不到这个模式，只在网页和补丁有冲突时临时用。';
 async function setupChromePatch(key) {
@@ -1701,9 +1704,12 @@ async function setupChromePatch(key) {
     if (result?.copied) status(result.requested ? '已复制补丁文件夹位置，并在这个分身里打开了扩展管理页。' : '已复制补丁文件夹位置。打开这个分身，在地址栏输入 chrome://extensions。', 'ok');
   }
 }
-async function newChrome() {
+async function newChrome(siteId='',account='') {
   if (!S?.engines.chrome) return status('没检测到谷歌 Chrome。', 'warn');
-  const n = field('分身名称', '', '比如：美国客户-01'), note = field('备注（可选）', '', '方便自己辨认'), pick = iconPicker('chrome');
+  const site=siteId==='signalWeb'?'Signal':ADD_SITES.find(([id])=>id===siteId)?.[1]||'';
+  let name=site;
+  for(let i=2;name&&S.workspaces.some(w=>w.type==='chrome'&&w.name.toLowerCase()===name.toLowerCase());i++)name=site+' '+i;
+  const n = field('分身名称', name, '比如：美国客户-01'), note = field('备注（可选）', '', '方便自己辨认'), pick = iconPicker('chrome',site);
   const err = el('div', { class: 'err' });
   const ok = () => {
     const v = n.input.value.trim(), msg = badName(v) || (S.workspaces.some(w => w.type === 'chrome' && w.name.toLowerCase() === v.toLowerCase()) ? `已经有叫「${v}」的分身了` : '');
@@ -1713,7 +1719,10 @@ async function newChrome() {
   for (const f of [n, note]) f.input.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.isComposing) ok(); });
   const r = await openModal('新建谷歌 Chrome 分身', [n.node, note.node, pick.node, err],
     [btn('取消', () => closeModal(null)), btn('新建并打开', ok, 'primary')]);
-  if (r) { await applyIcon(['chrome:' + r.name.toLowerCase()], pick.get()); await api.newChrome(r.name, r.note); }
+  if(!r)return;
+  const key='chrome:'+r.name.toLowerCase();
+  const created=siteId==='signalWeb'?await api.sdWebAdd(account,r.name,r.note):await api.newChrome(r.name,r.note,siteId);
+  if(created===true)await applyIcon([key],pick.get());
 }
 async function newAds() {
   // R49：先选图标（可跳过），再去 AdsPower 里建；建好保存、自动加进来时用这个图标
@@ -1851,17 +1860,18 @@ async function bitSettings() {
 
 // ---------- R49：新建 / 添加环境时顺手选图标（以后也能右键 → 更换图标）
 // 一排小图标：自动（名称首字 / 编号）、常用平台、几个表情。选好的图标在环境建好 / 加进来以后存上。
-function iconPicker(type) {
+function iconPicker(type,site='') {
   let chosen = null;
   const grid = el('div', { class: 'ic-grid ic-quick', role: 'radiogroup', 'aria-label': '图标' });
   const opts = [];
   const add = (label, icon, ...kids) => {
-    const b = el('button', { type: 'button', class: 'ic-opt' + (icon ? '' : ' auto'), title: label, 'aria-label': label, role: 'radio', 'aria-checked': String(!icon),
+    const b = el('button', { type: 'button', class: 'ic-opt' + (icon ? '' : ' auto'), title: label, 'aria-label': label, role: 'radio', 'aria-checked': String(site?site===label:!icon),
       onclick: () => { chosen = icon; for (const o of opts) o.setAttribute('aria-checked', String(o === b)); } }, ...kids);
+    if(site===label)chosen=icon;
     opts.push(b); grid.append(b);
   };
   add('自动（名称首字或编号）', null, el('i', { text: '自动' }));
-  for (const [n, src] of (typeof BRAND_ICONS !== 'undefined' ? BRAND_ICONS : [])) add(n, { img: src }, el('img', { src, alt: '' }));
+  for (const [n, src] of platformIcons()) add(n, { img: src }, el('img', { src, alt: '' }));
   for (const [n, t, c] of PRESETS) { const i = el('i', { text: t }); i.style.setProperty('background', c); add(n, { bg: c, text: t }, i); }
   for (const e of EMOJIS.slice(0, 10)) add(e, { text: e }, e);
   return { node: el('div', { class: 'field ic-field' }, el('span', { text: '图标（可选）' }), grid), get: () => chosen };
@@ -1886,8 +1896,12 @@ function checkPendingIcon(s) {
 }
 // ---------- 更换图标：常用平台 / 颜色 + 文字 / 表情 / 图片
 const SWATCHES = ['#0b5fe0', '#0f97b4', '#17845a', '#5aa93a', '#e0a100', '#f07a1a', '#ec4639', '#d63384', '#7653db', '#4b5bd6', '#334155', '#8b5e3c'];
-// 常用平台：有真实图标的用 BRAND_ICONS（brand-icons.js）；下面这几个两个开源图标库都没有收录，用品牌色 + 文字
-const PRESETS = [['TextNow', 'TN', '#6c2bd9'], ['Google Voice', 'GV', '#1e8e3e'], ['Plenty of Fish', 'P', '#f26b21'], ['Amazon', 'A', '#ff9900']];
+function platformIcons(){
+  const icons=new Map(typeof BRAND_ICONS!=='undefined'?BRAND_ICONS:[]);
+  for(const [,name,src] of ADD_SITES)if(src)icons.set(name,src);
+  return [...icons];
+}
+const PRESETS = [['Amazon', 'A', '#ff9900']];
 const EMOJIS = ['💬', '🛍️', '💎', '👜', '👟', '👗', '⌚', '🧴', '📦', '🚀', '⭐', '🔥', '🎯', '🌍', '🌸', '🍀', '🐱', '🦊', '🐼', '💼', '📱', '🎁', '❤️', '✅'];
 async function editIcon(w, savePinnedIcon) {
   let imagePending = null, imageGeneration = 0;
@@ -1907,7 +1921,7 @@ async function editIcon(w, savePinnedIcon) {
     catch { if (generation === imageGeneration) status('这张图片读不出来，图标未保存。', 'warn'); }
     file.value = '';
   });
-  const brandBtns = (typeof BRAND_ICONS !== 'undefined' ? BRAND_ICONS : []).map(([n, src]) => {
+  const brandBtns = platformIcons().map(([n, src]) => {
     const b = opt('brand', n, 'img:' + n, () => { icon = { bg: '', text: '', img: src }; }, el('img', { src, alt: '' }), n);
     b.dataset.img = src; return b;
   });
@@ -3037,11 +3051,17 @@ async function navTabMenu(e, owner, tab) {
     if (name!==null && name!==undefined) await request(action,name);
   } else await request(action);
 }
+function renderLatency(view){
+  const node=$('netSpeed');
+  if(node.classList.contains('disconnected'))return;
+  const ms=view?.tabId===S?.activeId && view?.active && view.latency;
+  node.textContent='延迟 '+(Number.isFinite(ms)&&ms>=0?ms+' ms':'—');
+}
 function watchNetwork(){
   const node=$('netSpeed');
   if(!node||!api.netSpeed)return;
   let last,busy=false;
-  const rate=n=>n>=1048576?(n/1048576).toFixed(1)+' MB/s':Math.round(n/1024)+' KB/s';
+
   async function update(){
     if(busy||document.hidden)return;
     busy=true;
@@ -3051,7 +3071,7 @@ function watchNetwork(){
       const online=sample.connected&&navigator.onLine;
       node.hidden=false;
       node.classList.toggle('disconnected',!online);
-      if(online)node.replaceChildren(el('span',{text:'↓ '+rate(sample.down)}),el('span',{text:'↑ '+rate(sample.up)}));
+      if(online)renderLatency(navState);
       else node.textContent='网络已断开';
       if(last!==online){
         if(!online)status('网络已断开，请检查网络连接。','warn');
@@ -3071,12 +3091,12 @@ window.addEventListener('commander-icon',e=>{
 });
 function renderNav(v) {
   navState = v;
+  renderLatency(v);
   const n = $('nav'), on = !!(S && S.navMode && v && v.tabId === S.activeId);
   if (!on) { navPlaceholder(!!(S && S.navMode)); return; }
   n.hidden = false; $('navRow').hidden = false;
   document.body.classList.toggle('browser-native',!!v.nativeBar);
-  // A single local Signal chat needs no second row. Retain the new-tab
-  // control in the address bar and restore the strip on other pages.
+  // 单标签 Signal 保留标签栏，避免与其他网页切换时改变可用高度。
   document.body.classList.toggle('single-signal',v.tabs?.length===1 &&
     /^http:\/\/127\.0\.0\.1:\d+\/\?/.test(v.url||'') &&
     new URLSearchParams(v.url.split('?')[1]).get('chat')==='1');
@@ -3184,6 +3204,7 @@ $('navTabs').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(
 
 // R47：顶栏数据还没到：先把两排摆出来（按钮灰着、标签行空着），高度和有数据时一样
 function navPlaceholder(on) {
+  renderLatency(null);
   document.body.classList.remove('browser-native');
   document.body.classList.remove('single-signal');
   $('nav').hidden = !on; $('navRow').hidden = !on; if (!on) return;

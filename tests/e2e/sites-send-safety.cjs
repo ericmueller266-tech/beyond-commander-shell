@@ -222,7 +222,7 @@ async function whatsappLexical(page,store,hooks) {
   const cases=[
     ['direct','Very, very good.'],['placeholder','Very, very good.'],
     ['plain','Hello'],['emoji','Hello 😊'],['multiline','Hello\nthere 😊'],
-    ['picker-enter','😉'],['picker-click','Hi😉'],['picker-stale','😉'],['picker-hidden','😉'],
+    ['picker-enter','😉'],['picker-clear','😍'],['picker-click','Hi😉'],['picker-stale','😉'],['picker-hidden','😉'],
     ['stale','Hello'],['unreadable','Hello'],['hidden','Hello'],['unknown','Hello'],
     ['throws','Very, very good.'],['getter','Hello'],['broken-ref','Hello'],['late','Hello 😊']
   ];
@@ -261,7 +261,7 @@ async function whatsappLexical(page,store,hooks) {
         const lines=internal.split('\n');
         const children=lines.flatMap((s,i)=>[
           ...(i?[{type:'linebreak'}]:[]),
-          ...s.split(/([😊😉])/u).filter(Boolean).map(t=>/^[😊😉]$/u.test(t)?{type:'whatsapp-emoji',emoji:t}:{type:'text',text:t})]);
+          ...s.split(/([😊😉😍])/u).filter(Boolean).map(t=>/^[😊😉😍]$/u.test(t)?{type:'whatsapp-emoji',emoji:t}:{type:'text',text:t})]);
         if(kind==='unknown')children.push({type:'unreadable-token'});
         if(kind==='getter')children.push({get type(){throw Error('unavailable node');}});
         return {root:{type:'root',children:[{type:'paragraph',children}]}};
@@ -284,8 +284,8 @@ async function whatsappLexical(page,store,hooks) {
         box.replaceChildren();
         for(const line of s.split('\n')){
           const p=document.createElement('p');p.className='selectable-text copyable-text';
-          for(const t of line.split(/([😊😉])/u).filter(Boolean)){
-            if(/^[😊😉]$/u.test(t)){
+          for(const t of line.split(/([😊😉😍])/u).filter(Boolean)){
+            if(/^[😊😉😍]$/u.test(t)){
               const img=document.createElement('img');img.alt=t;img.className='emoji';img.contentEditable='false';
               p.append(img);
             }else{
@@ -296,7 +296,7 @@ async function whatsappLexical(page,store,hooks) {
           if(!p.childNodes.length)p.append(document.createElement('br'));
           box.append(p);
         }
-        box.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertFromPaste'}));
+        if(kind!=='picker-clear')box.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertFromPaste'}));
       }
       window.internal=kind.startsWith('picker-')?'':'你好';render(internal);
       if(kind.startsWith('picker-')){
@@ -304,7 +304,7 @@ async function whatsappLexical(page,store,hooks) {
         const panel=document.createElement('div');panel.dataset.testid='emoji-picker';
         panel.innerHTML='<button id="pickFace">😉</button>';
         panel.onclick=()=>{
-          const body=box.textContent+'😉';
+          const body=box.textContent+(kind==='picker-clear'?'😍':'😉');
           internal=kind==='picker-stale'?'中文':body;
           render(body);
           if(kind==='picker-hidden')box.insertAdjacentHTML('beforeend','<span hidden>中文</span>');
@@ -333,11 +333,15 @@ async function whatsappLexical(page,store,hooks) {
       });
     },kind);
     if(kind.startsWith('picker-')){
+      if(kind==='picker-clear'){
+        await field.fill('draft');await field.fill('');
+        await page.keyboard.press('Control+f');
+      }
       if(kind==='picker-click')await field.pressSequentially('Hi');
       await page.locator('#pickFace').click();
       assert.deepEqual(await page.evaluate(()=>sent),[]);
       if(kind==='picker-click')await page.locator('#go').click();else await field.press('Enter');
-      const ok=['picker-enter','picker-click'].includes(kind);
+      const ok=['picker-enter','picker-click','picker-clear'].includes(kind);
       if(ok)await page.waitForFunction(()=>sent.length);
       else if(kind==='picker-stale')await page.locator('#ct-toast').filter({hasText:'未发送'}).waitFor();
       else {

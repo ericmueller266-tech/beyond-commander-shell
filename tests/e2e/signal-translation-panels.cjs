@@ -5,6 +5,9 @@ const path = require('node:path');
 const { chromium } = require('playwright-core');
 const pub = path.resolve(process.argv[2], 'public');
 const read = file => fs.readFileSync(path.join(pub,file),'utf8');
+assert.match(read('app.js'),/shot\.innerHTML=.*fill="none" stroke="currentColor".*phoneShotIconPath/);
+assert.doesNotMatch(read('signal-theme-a.css'),/--sa-adult/);
+assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8px solid currentColor/);
 
 (async () => {
   const browser = await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER || undefined});
@@ -118,6 +121,11 @@ const read = file => fs.readFileSync(path.join(pub,file),'utf8');
     assert.equal(await input.inputValue(),'Hello😃');
     await input.press('Enter');
     assert.deepEqual(await page.evaluate(()=>sent),['Back in chat','Hello😃']);
+    await page.evaluate(()=>switchChat('test','Hello '));
+    await input.press('Control+End');
+    await page.locator('#pickFace').click();
+    await input.press('Enter');
+    assert.deepEqual(await page.evaluate(()=>sent),['Back in chat','Hello😃','Hello 😃']);
     assert.deepEqual(prompts,[]);
     assert.deepEqual(errors,[]);
   } finally { await browser.close(); }
