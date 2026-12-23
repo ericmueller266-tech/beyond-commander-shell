@@ -212,20 +212,17 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    // A restored Quill model can have content before any trusted input.
    await evaluate("q.setText('Restored text','silent');q.setSelection(13,0,'silent');void 0");
    const reviews=[];
-   for(const accept of [false,true]){
-     isolated.once('dialog',async d=>{reviews.push(d.message());await (accept?d.accept():d.dismiss());});
-     await input.press('Enter');
-     assert.equal(reviews.length,accept?2:1,await isolated.locator('#ct-toast').textContent());
-     assert.match(reviews.at(-1),/demo-A[\s\S]*Restored text$/);
-     if(accept)await isolated.locator('.ql-editor[data-sent="2"]').waitFor();
-     assert.deepEqual(await evaluate('delivered'),accept?['dasd1','Restored text']:['dasd1']);
-   }
+   isolated.on('dialog',async d=>{reviews.push(d.message());await d.dismiss();});
+   await input.dispatchEvent('keydown',{key:'Enter',code:'Enter'});
+   assert.deepEqual(await evaluate('delivered'),['dasd1']);
+   await input.press('Enter');
+   await isolated.locator('.ql-editor[data-sent="2"]').waitFor();
+   assert.deepEqual(await evaluate('delivered'),['dasd1','Restored text']);
    await isolated.locator('#ct-toast').evaluate(n=>n.hidden=true);
    await evaluate("q.getText=()=> '中文残留\\n';void 0");
-   isolated.once('dialog',async d=>{reviews.push(d.message());await d.accept();});
    await input.press('Enter');
    await isolated.locator('#ct-toast').filter({hasText:'编辑器草稿、会话或保护状态不一致'}).waitFor();
-   assert.equal(reviews.length,3);
+   assert.deepEqual(reviews,[]);
    assert.deepEqual(await evaluate('delivered'),['dasd1','Restored text']);
  }finally{await isolated.close();}
  const page=await b.newPage();page.setDefaultTimeout(6500);
@@ -298,16 +295,9 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
        document.dispatchEvent(new Event('visibilitychange'));
      })()`);
    }
-   const prompts=[];
    const checks=log.filter(op=>op==='verifyDraft').length;
-   for(const accept of [false,true]){
-     page.once('dialog',async d=>{prompts.push(d.message());await (accept?d.accept():d.dismiss());});
-     await editor.press('Enter');
-     assert.equal(prompts.length,accept?2:1,reason+' '+await page.locator('#ct-toast').textContent());
-     assert.ok(prompts.at(-1).includes('demo-A')&&prompts.at(-1).endsWith(body));
-     if(accept)await page.waitForFunction(n=>sent===n+1,before);
-     assert.equal(await page.evaluate(()=>sent),before+Number(accept));
-   }
+   await editor.press('Enter');
+   await page.waitForFunction(n=>sent===n+1,before);
    assert.equal(await page.evaluate(()=>bodySent),body);
    assert.ok(log.filter(op=>op==='verifyDraft').length>checks);
  }

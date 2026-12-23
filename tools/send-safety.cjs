@@ -162,7 +162,7 @@ function signalInputGate() {
         permit=null;
         if(!once || blocked() || once.until<Date.now() || !once.safe() || !signalValueMatches(input)) return true;
         if(!input.value) return false;
-        if(!verified(once.result) || (!once.reviewed && confirmed!==once.result) || chineseProblem(input.value))return true;
+        if(!verified(once.result) || (!once.recovered && confirmed!==once.result) || chineseProblem(input.value))return true;
         confirmed=null;
         restored=null;
         plain.clear();
@@ -172,13 +172,9 @@ function signalInputGate() {
         if(!event.isTrusted || event.repeat || !['keydown','click'].includes(event.type) ||
             event.type==='click' && event.detail!==1 || blocked() || reviewGuard())return false;
         if(input.value && !verified() && !needsReview()) {
-            if(suspended && verified(suspended) && plainDraft(input.value)===input.value && !chineseProblem(input.value)){
-                const draft=suspended;
-                const title=state.conversations?.find(c=>c.id===draft.id)?.title;
-                const recipient=title?title+' ('+draft.id+')':draft.id;
-                if(!window.confirm('返回聊天后，请核对再发送。\n收件人：'+recipient+'\n\n'+draft.text) ||
-                    suspended!==draft || blocked() || !verified(draft))return false;
-                confirmed=draft;
+            if(suspended && verified(suspended) && state.composerId===state.activeId &&
+                plainDraft(input.value)===input.value && !chineseProblem(input.value)){
+                confirmed=suspended;
                 suspended=null;
             } else {
                 const checked=plain();
@@ -188,13 +184,9 @@ function signalInputGate() {
                     (!restored || restored()) && state.composerId===state.activeId &&
                     plainDraft(input.value)===input.value && !chineseProblem(input.value)) {
                     const draft={...snap(),rev:configRev,safe:signalScope(state,input)};
-                    const recipient=()=>state.conversations?.find(c=>c.id===draft.id)?.title || draft.id;
-                    const name=recipient();
-                    if(!verified(draft) || !window.confirm('请核对收件人和完整消息，确认发送？\n收件人：'+
-                        name+(name===draft.id?'':' ('+draft.id+')')+'\n\n'+draft.text) ||
-                        blocked() || !verified(draft) || recipient()!==name || state.composerId!==draft.id)return false;
-                    permit={result:draft,reviewed:true,until:Date.now()+300,
-                        safe:()=>state.composerId===draft.id && recipient()===name && draft.safe()};
+                    if(!verified(draft))return false;
+                    permit={result:draft,recovered:true,until:Date.now()+300,
+                        safe:()=>state.composerId===draft.id && draft.safe()};
                     return true;
                 }
             }

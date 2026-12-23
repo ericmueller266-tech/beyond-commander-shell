@@ -800,9 +800,11 @@ async function routeChecks(page) {
         if('value' in n)n.value='Unverified draft';else n.textContent='Unverified draft';
         n.dispatchEvent(new InputEvent('input',{bubbles:true}));
       });
+      hooks.verifyDraft=async()=> 'block';
       await editor.press('Enter');
       await button.click();
       await page.evaluate(()=>document.querySelector('form').requestSubmit());
+      delete hooks.verifyDraft;
       assert.deepEqual(await page.evaluate(()=>sent),[],site+' unverified Latin-only draft');
       if(!await page.locator('footer[role=dialog]').count()){
         await checkActions(page,site);
@@ -818,23 +820,21 @@ async function routeChecks(page) {
           if('value' in n)n.value='Recovered';else n.textContent='Recovered';
           n.dispatchEvent(new InputEvent('input',{bubbles:true}));
         });
-        const reviews=[];
-        for(const accept of [false,true]){
-          page.once('dialog',async d=>{reviews.push(d.message());await (accept?d.accept():d.dismiss());});
-          await editor.press('Enter');
-          assert.equal(reviews.length,accept?2:1,site+' missing input');
-          assert.match(reviews.at(-1),/Alice[\s\S]*Recovered$/);
-          if(accept)await page.waitForFunction(()=>sent.length);
-          assert.deepEqual(await page.evaluate(()=>sent.splice(0)),accept?[['click','Recovered']]:[],site);
-        }
+        const prompts=[];
+        const reject=async d=>{prompts.push(d.message());await d.dismiss();};
+        page.on('dialog',reject);
+        await editor.dispatchEvent('keydown',{key:'Enter',code:'Enter'});
+        await button.dispatchEvent('click');
+        assert.deepEqual(await page.evaluate(()=>sent),[],site+' requires a user gesture');
+        await editor.press('Enter');
+        await page.waitForFunction(()=>sent.length);
+        assert.deepEqual(await page.evaluate(()=>sent.splice(0)),[['click','Recovered']],site);
         await editor.fill('Back in chat');
         await page.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));
-        const prompts=[];
-        page.once('dialog',async d=>{prompts.push(d.message());await d.accept();});
         await editor.press('Enter');
-        assert.equal(prompts.length,1,site+' restored draft');
-        assert.match(prompts[0],/Alice[\s\S]*Back in chat$/);
         await page.waitForFunction(()=>sent.length);
+        page.off('dialog',reject);
+        assert.deepEqual(prompts,[],site+' silent verification');
         assert.deepEqual(await page.evaluate(()=>sent),[['click','Back in chat']],site+' restored draft');
         Object.assign(store['gm:translate:chat-tr-all-v3:'+new URL(url).origin],{draft:'edge',sendMode:'direct'});
         const kind=editorKind(site);

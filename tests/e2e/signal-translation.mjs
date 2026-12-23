@@ -179,7 +179,7 @@ console.log('PASS Signal Web single-use, expiry, keyup, held keys, IME, GIF capt
 for(const kind of ['period','word','click','han','han-removed','clear','thread','reply','config','hidden','write-mismatch','review','untrusted','shortcut','resume','resume-thread','resume-reply','resume-edit']){
   const input=control('非常非常好'),button=control();
   const document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
-  const state={activeId:'room',replyTo:{messageId:'A'},replyRevision:0};
+  const state={activeId:'room',composerId:'room',replyTo:{messageId:'A'},replyRevision:0};
   let now=1000,requests=0,queued;
   const sent=[],out='Very, very good.',short=out.slice(0,-1);
   const sandbox={document,input,state,HTMLTextAreaElement:Textarea,Date:{now:()=>now},epoch:1,configRev:1,confirmed:null,
@@ -218,8 +218,7 @@ for(const kind of ['period','word','click','han','han-removed','clear','thread',
   assert.deepEqual(sent,[]);
   if(kind.startsWith('resume')){
     state.conversations=[{id:'room',title:'Alice'}];
-    const prompts=[];
-    sandbox.window={confirm(message){prompts.push(message);return prompts.length>1;}};
+    sandbox.window={confirm(){assert.fail('unexpected resume prompt');}};
     document.hidden=true;
     await document.fire('visibilitychange');
     assert.equal(sandbox.confirmed,null);
@@ -228,12 +227,9 @@ for(const kind of ['period','word','click','han','han-removed','clear','thread',
     if(kind==='resume-thread')state.activeId='another';
     if(kind==='resume-reply')state.replyRevision++;
     if(kind==='resume-edit')input.value='changed by script';
-    await enter();
     assert.deepEqual(sent,[]);
     await enter();
     assert.deepEqual(sent,kind==='resume'?[out]:[],kind);
-    assert.equal(prompts.length,kind==='resume'?2:0);
-    if(prompts.length)assert.ok(prompts[0].includes('Alice')&&prompts[0].endsWith(out));
     continue;
   }
   if(kind==='write-mismatch'){
@@ -266,22 +262,15 @@ console.log('PASS Signal Web manual edits, scope, native textarea mismatch and d
 // final send calls so that a suppressed toast cannot look like a safe send.
 const app=fs.readFileSync(path.resolve(process.argv[2],'public/app.js'),'utf8');
 const composerDrafts=app.slice(app.indexOf('const conversationDrafts = new Map();'),app.indexOf('function recoverFailedDraft('));
-for(const kind of ['restore','missing','cancel','body','thread','quote','file','han','late','model']){
+for(const kind of ['restore','missing','synthetic','body','thread','quote','file','han','late','model']){
   const input=control('Restored\nmessage'),button=control();
   const document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
   const state={activeId:'A',composerId:'A',pendingAttachments:[],conversations:[{id:'A',title:'Alice'}]};
-  const prompts=[];
   const sandbox={state,input,document,HTMLTextAreaElement:Textarea,configRev:1,confirmed:null,busy:false,composing:false,
     imeUntil:0,applyingDraft:false,draftRequest:0,draftStatus:{},productivity:{isOpen:()=>false},
     needsReview:()=>false,reviewGuard:()=>false,chineseProblem,isSameDraft,snap:()=>({text:input.value,id:state.activeId,epoch:1}),
     shortcutEnabled:()=>false,$:()=>input,renderPending(){},renderReplyBanner(){},autoGrow(){},updateSendEnabled(){},
-    window:{confirm(message){
-      prompts.push(message);
-      if(kind==='body')input.value='changed';
-      if(kind==='thread')state.activeId='B';
-      if(kind==='quote')state.replyRevision++;
-      return kind!=='cancel';
-    }}};
+    window:{confirm(){assert.fail('unexpected recovery prompt');}}};
   const gate=sandbox.workspaceTools=vm.runInNewContext(guards+'\n'+gateCode+'\nsignalInputGate()',sandbox);
   if(kind==='missing')await input.fire('input',{isTrusted:false});
   else{
@@ -291,16 +280,17 @@ for(const kind of ['restore','missing','cancel','body','thread','quote','file','
       captureComposerDraft('A');state.activeId='B';restoreComposerDraft('B');
       state.activeId='A';restoreComposerDraft('A');configRev++;`,sandbox);
   }
-  const event={type:'keydown',isTrusted:true};
+  if(kind==='body')input.value='changed';
+  if(kind==='thread')state.activeId='B';
+  if(kind==='quote')state.replyRevision++;
+  const event={type:'keydown',isTrusted:kind!=='synthetic'};
   assert.equal(gate.authorize(event),['restore','missing','late','model'].includes(kind),kind);
-  assert.equal(prompts.length,['file','han'].includes(kind)?0:1,kind);
-  if(prompts.length)assert.match(prompts[0],/Alice \(A\)\n\nRestored\nmessage$/);
   if(kind==='late')state.activeId='B';
   if(kind==='model'){input.body='中文';Object.defineProperty(input,'value',{value:'Restored\nmessage'});}
   assert.equal(gate.beforeSend(),!['restore','missing'].includes(kind),kind);
-  assert.ok(gate.beforeSend(),'review cannot be reused');
+  assert.ok(gate.beforeSend(),'send authorization cannot be reused');
 }
-console.log('PASS Signal Web restored and missing drafts, single review and late changes');
+console.log('PASS Signal Web silent draft verification, trusted gesture and late changes');
 const statusCode=app.slice(app.indexOf('let statusRevision='),app.indexOf('// ---------- reactions ----------'))+
   app.slice(app.indexOf('function setStatus('),app.indexOf('let toastTimer'));
 for(const late of ['ready','disconnected','error']){
