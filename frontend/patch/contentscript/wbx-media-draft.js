@@ -305,7 +305,6 @@
  async function attach(file,{editor,current,resolveEditor,cancelled}){
    if(resolveEditor)editor=resolveEditor();
    if(!editor||!current())throw Error('请在原聊天输入框就绪后重新打开媒体栏。');
-   // 所有接入的网站都试（Google Voice、TextNow、Snapchat、POF……不只 Meta 系）
    clearAttachment?.();
    {
      const transfer=()=>{const t=new DataTransfer();t.items.add(file);return t;};

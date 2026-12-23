@@ -53,6 +53,11 @@ function layout(site){
  const bubbles=[...document.querySelectorAll('.native')];
  return {rail:!!document.querySelector('#bt-rail'),translated:document.querySelectorAll('.ct-row').length===2&&[...document.querySelectorAll('.ct-row>span')].every(s=>s.innerText.includes('中文译文')),paint:bubbles.every((n,i)=>getComputedStyle(n).backgroundImage.includes('gradient')&&n.dataset.btPaint===(i?'out':'in')),icons:document.querySelectorAll('.bt-ops button svg').length===5};
  });
+ const supportsImages=!site.includes('pof.');
+ for(const id of ['phoneShot','media','crm']){
+   report[id]=(await p.locator('#bt-rail [data-bt-action="'+id+'"]').count())===(supportsImages?1:0);
+ }
+ report.shotPin=(await p.locator('#bt-more-tools [aria-label="固定截屏"]').count())===(supportsImages?1:0);
  const editor=p.locator('#entry');
  if(provider==='deepl'){
    await p.evaluate(()=>{
