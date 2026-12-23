@@ -3,7 +3,7 @@ function phoneShotIconPath() {
 }
 
 // 原图和预览仅在本地处理。提交前重新核对目标，绝不触发发送。
-function openPhoneShot(insert) {
+function openPhoneShot(insert, initialFile) {
   const shotOptions = {
     mode: 'cover',          // 'cover' | 'prepend' | 'transparent'
     bgColor: '#ffffff',
@@ -641,8 +641,8 @@ function openPhoneShot(insert) {
   field('signal2','副卡信号',{min:0,max:4},more);
   for(const [key,label] of Object.entries({charging:'充电',lowPower:'低电量',vpn:'VPN',bluetooth:'蓝牙',alarm:'闹钟',homeBar:'底部横条',carrierEnabled:'用运营商替代时间'}))field(key,label,'checkbox',more);
   field('carrierText','运营商','text',more).maxLength=30;
-  file.onchange=async()=>{
-    const source=file.files[0];file.value='';
+  file.onchange=()=>{const source=file.files[0];file.value='';void load(source);};
+  async function load(source){
     if(!source)return;
     const mark=++ticket;
     ok.disabled=true;
@@ -657,7 +657,7 @@ function openPhoneShot(insert) {
       render();empty.hidden=true;preview.hidden=false;pick.textContent='更换图片';ok.disabled=false;
       hint.textContent='仅插入当前聊天，确认后再发送。';
     }catch{if(mark===ticket)hint.textContent='请选择较小的 PNG、JPG 或 WebP 图片。';}
-  };
+  }
   ok.onclick=async e=>{
     if(!e.isTrusted||!image||ok.disabled)return;
     if(Object.values(controls).some(n=>!n.validity.valid||(!n.value&&n.type!=='text'))){hint.textContent='请检查时间、电量和更多设置中的数值。';return;}
@@ -673,4 +673,5 @@ function openPhoneShot(insert) {
     finally{ok.disabled=pick.disabled=false;}
   };
   document.body.append(dialog);dialog.showModal();
+  if(initialFile){pick.hidden=true;void load(initialFile);}
 }

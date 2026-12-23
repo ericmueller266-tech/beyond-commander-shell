@@ -119,24 +119,22 @@ function installChatClocks() {
    return s.slice(0,start)+s.slice(mark).replaceAll('var(--sa-adult)','currentColor');
  });
  const phoneShot=fs.readFileSync(path.join(__dirname,'../frontend/core/phone-shot.js'),'utf8');
- edit(signal+'app.js',s=>{
-   const anchor="  $('#attachBtn').addEventListener('click', () => fileInput.click());";
-   if(!s.includes(anchor))throw Error('Signal attachment toolbar changed');
-   return s.replace(anchor,()=>anchor+`
-  const shot=document.createElement('button');
-  shot.type='button';shot.className='attach-btn';shot.id='phoneShotBtn';
-  shot.title='手机截屏';shot.setAttribute('aria-label',shot.title);
-  shot.innerHTML='<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+phoneShotIconPath()+'"/></svg>';
-  fileInput.after(shot);
-  shot.onclick=()=>{
-    const id=state.activeId,visit=openToken;
-    if(!id)return;
-    openPhoneShot(async file=>{
-      if(id!==state.activeId||visit!==openToken)throw Error('聊天已变化，请重新打开截屏工具。');
-      const count=state.pendingAttachments.length;
-      await addPendingFiles([file]);
-      if(state.activeId===id&&state.pendingAttachments.length<=count)throw Error('未能添加图片，请检查附件大小和数量。');
-    });
-  };`)+'\n'+phoneShot;
+ edit(signal+'image-editor.js',s=>{
+   const insert='    // option rows';
+   const done='finish(new File([blob], name, { type, lastModified: Date.now() }));';
+   if(!s.includes(insert)||!s.includes(done)||!s.includes('async function exportImage()'))throw Error('Signal image editor changed');
+   return s.replace(insert,()=>`    const shot=btn(toolbar,'ie-tool','',()=>exportImage(true),'苹果截屏');
+    shot.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+phoneShotIconPath()+'"/></svg>';
+    shot.append(make('span','ie-tool-label','苹果截屏'));
+`+insert)
+     .replace('[cancelBtn, originalBtn, doneBtn]','[cancelBtn, originalBtn, doneBtn, shot]')
+     .replace('async function exportImage()', 'async function exportImage(phone=false)')
+     .replace('if (!isDirty()) { finish(file); return; }','if (!isDirty() && !phone) { finish(file); return; }')
+     .replace(done,()=>`const edited=new File([blob], name, { type, lastModified: Date.now() });
+        if(!phone){finish(edited);return;}
+        busy=false;render();
+        openPhoneShot(result=>{if(!closed)finish(result);},edited);`)
+     .replace('function onKey(e) {','function onKey(e) {\n      if(document.querySelector("dialog[data-phone-shot][open]"))return;')
+     +'\n'+phoneShot;
  });
 } else throw Error('Expected signal');

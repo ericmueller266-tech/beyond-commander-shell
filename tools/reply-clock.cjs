@@ -15,8 +15,11 @@ module.exports=directory=>{
     const init="  window.addEventListener('pagehide', () => state.outgoingTyping.stop());";
     inject(init,init+`
   const clock=document.createElement('button');
-  clock.type='button';clock.className='voice-btn';clock.textContent='◷';
-  clock.style.fontSize='22px';clock.title='模拟正在输入 · 对方是否能看到取决于双方设置';
+  clock.type='button';clock.className='voice-btn';clock.id='replyClockBtn';
+  clock.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>';
+  clock.title='模拟正在输入 · 对方是否能看到取决于双方设置';
+  // The flexible sixth column precedes Send. Auto-placement creates a clipped extra column.
+  clock.style.cssText='grid-column:6;grid-row:2;justify-self:start';
   clock.setAttribute('aria-label','模拟正在输入');$('#voiceBtn').after(clock);
   replyClock=installReplyClock({
     root:document.body,trigger:clock,notify:text=>toast(text),
