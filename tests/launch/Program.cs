@@ -120,6 +120,30 @@ internal static partial class Core
                 calls.Any(c => J.S(c, "sessionId") != sid || !JsonNode.DeepEquals(c["params"], J.Node(new { requestId }))))
                 throw new Exception("302 must preserve Location and resume at the response stage");
         }
+        foreach(var phrase in new[]{null,""," ","OK"}){
+            var success=paused.DeepClone();
+            success["responseStatusCode"]=200;
+            success["responseStatusText"]=phrase;
+            success["responseHeaders"]=new JsonArray(new JsonObject{["name"]="Content-Type",["value"]="text/html"});
+            var calls=new List<JsonNode>();
+            Cdp client=null;
+            client=new Cdp(raw=>{
+                var command=JsonNode.Parse(raw);
+                calls.Add(command);
+                client.Receive(J.Stringify(new{id=(int)command["id"],result=new{}}));
+            });
+            var page=new PatchPage{cdp=client,sid=sid};
+            patchPages.Add(page);
+            try{patchPageRequest(client,sid,success);}
+            finally{patchPages.Remove(page);client.Close();}
+            var sent=calls.Single();
+            var args=sent["params"].AsObject();
+            if(J.S(sent,"method")!="Fetch.continueResponse" || (int)args["responseCode"]!=200 ||
+               (phrase=="OK" ? J.S(args,"responsePhrase")!="OK" : args.ContainsKey("responsePhrase")) ||
+               !J.Stringify(args["responseHeaders"]).Contains("publickey-credentials-get=()"))
+                throw new Exception("invalid intercepted response");
+        }
+        Console.WriteLine("PASS managed document without HTTP reason phrase");
         var rejected = new List<string>();
         Cdp broken = null;
         broken = new Cdp(raw => {

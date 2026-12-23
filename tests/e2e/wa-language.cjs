@@ -19,9 +19,41 @@ hooks.fetch=d=>{
  const to=url.searchParams.get('to');targets.push(to);
  return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify([{translations:[{to,text:to==='ru'?'Привет':'Hello'}]}])).toString('base64')};
 };
+// Routing mocks synthesize "OK". Use an actual response with an empty reason phrase.
+async function checkReload(browser){
+ const server=require('node:http').createServer((req,res)=>{
+   res.writeHead(200,'',{'Content-Type':'text/html','Cache-Control':'no-store'});
+   res.end('<title>fixture</title>');
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const page=await browser.newPage();
+ try{
+   const url='http://127.0.0.1:'+server.address().port+'/';
+   const client=await page.context().newCDPSession(page);
+   await client.send('Fetch.enable',{patterns:[{urlPattern:url,resourceType:'Document',requestStage:'Response'}]});
+   let checked=0;
+   const errors=[];
+   client.on('Fetch.requestPaused',async event=>{
+     const {requestId,responseStatusCode:responseCode,responseStatusText,responseHeaders}=event;
+     try{
+       assert.equal(responseStatusText,'');
+       responseHeaders.push({name:'Permissions-Policy',value:'publickey-credentials-get=(), publickey-credentials-create=()'});
+       await client.send('Fetch.continueResponse',{requestId,responseCode,responseHeaders});
+       checked++;
+     }catch(e){errors.push(e);await client.send('Fetch.failRequest',{requestId,errorReason:'Failed'});}
+   });
+   await page.goto(url,{timeout:5000});
+   await page.reload({timeout:5000});
+   assert.equal(await page.title(),'fixture');
+   assert.deepEqual(errors,[]);
+   assert.equal(checked,2);
+   console.log('PASS Chromium empty status text on open and refresh');
+ }finally{await page.close();server.close();}
+}
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
  try{
+ await checkReload(browser);
  const ctx=await browser.newContext({viewport:{width:1280,height:860}});
  await ctx.route('**/*',r=>r.fulfill({status:200,contentType:'text/html; charset=utf-8',body:PAGE}));
  const page=await ctx.newPage();page.setDefaultTimeout(5500);

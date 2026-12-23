@@ -1428,10 +1428,14 @@ internal static partial class Core
                             ? uri.Host.EndsWith(".badoo.com",StringComparison.Ordinal)
                             : (uri.Host+uri.AbsolutePath).StartsWith(pattern[..^1],StringComparison.Ordinal)))
                     {
-                        await cdp.Send("Fetch.continueResponse", new {
-                            requestId, responseCode=(int)J.N0(p,"responseStatusCode"),
-                            responsePhrase=J.S(p,"responseStatusText"),responseHeaders=ChatPolicy(headers)
-                        }, 3000, sid);
+                        // Chromium rejects an explicit empty reason phrase even for a successful response.
+                        var response=new JsonObject {
+                            ["requestId"]=requestId, ["responseCode"]=(int)J.N0(p,"responseStatusCode"),
+                            ["responseHeaders"]=ChatPolicy(headers)
+                        };
+                        string phrase=J.S(p,"responseStatusText");
+                        if(!string.IsNullOrWhiteSpace(phrase))response["responsePhrase"]=phrase;
+                        await cdp.Send("Fetch.continueResponse",response,3000,sid);
                     }
                     else await cdp.Send("Fetch.continueResponse", new { requestId }, 3000, sid);
                 }
