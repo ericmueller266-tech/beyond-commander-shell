@@ -4,15 +4,21 @@ function installSendGate() {
     stage==='media' && !el.matches('input,textarea,[contenteditable]') ? 'media' : 'visible', control) === text;
   // A fresh host read cannot prove who changed a draft or which chat it came from.
   const typed = new WeakMap();
+  let checkedScope = null;
   // A remounted editor loses its WeakMap entry. Keep only comparison data
   // for recent conversations in this page, never a reusable send approval.
   const recent = new Map();
+  function knownThread(mark) {
+    let identity;
+    try { identity = JSON.parse(mark); } catch { return false; }
+    return Array.isArray(identity) && !!((identity[1] === 'thread' && identity[2]) || messageRules.hasThread?.());
+  }
   function retainPlain(s, text) {
     recent.delete(s.mark);
-    if (!text?.trim() || text.length > 12000 || leaksChinese(text) || !s.safe(true)) return;
-    let identity;
-    try { identity = JSON.parse(s.mark); } catch { return; }
-    if (!Array.isArray(identity) || !((identity[1] === 'thread' && identity[2]) || messageRules.hasThread?.())) return;
+    checkedScope = null;
+    if (!text?.trim() || text.length > 12000 || leaksChinese(text) || !knownThread(s.mark)) return;
+    if (s.verified) checkedScope = s.safe;
+    if (!s.safe(true)) return;
     recent.set(s.mark, { text, url: s.url, chatRevision: s.chatRevision });
     if (recent.size > 20) recent.delete(recent.keys().next().value);
   }
@@ -85,7 +91,7 @@ function installSendGate() {
       !!s &&
       s.verified &&
       valid(s) &&
-      (!s.returning || s.safe(true)) &&
+      (!s.plainOnly || s.safe(true)) &&
       exact(s.el, s.text) &&
       strictGuardReady() &&
       !document.hidden &&
@@ -104,7 +110,7 @@ function installSendGate() {
         notify('无法确认收件人，请重新打开聊天并编辑后发送');
         return false;
       }
-      if (!window.confirm('草稿状态已变化，请核对后确认发送。\n收件人：' + recipient + '\n\n' + state.text) ||
+      if (!window.confirm('请核对收件人和完整消息，确认发送？\n收件人：' + recipient + '\n\n' + state.text) ||
           recipient !== manualRecipient(el, identity)) return false;
     }
     if (manual) {
@@ -137,6 +143,7 @@ function installSendGate() {
   const machine = createSendGate({
     now: () => performance.now(),
     onCancel(reason) {
+      checkedScope = null;
       translated = null;
       cancelConfirm();
       if (reason) notify(reason);
@@ -173,6 +180,8 @@ function installSendGate() {
     },
     afterSend(el, text) {
       recent.delete(translated?.mark || context);
+      checkedScope = null;
+      trustedGesture = null;
       typed.delete(el);
       translated = null;
       cancelConfirm();
@@ -245,14 +254,19 @@ function installSendGate() {
       btLog('warn', 'plain-rejected:' + reason);
       // A stale revision cannot authorize a send. Ask for a new decision on
       // the exact current body, retaining the original chat and quote boundary.
-      const saved = recent.get(stamp(el));
+      const mark = stamp(el);
+      const saved = recent.get(mark);
       const returning = !!saved && saved.chatRevision !== chatRevision;
-      const eligible = returning
-        ? saved.url === location.href && saved.text === text
-        : (reason === 'rev' || reason === 'epoch') && draft.chatRevision === chatRevision && draft.mark === stamp(el) &&
-          draft.url === location.href && draft.safe();
+      // Missing input events cannot prove provenance. Never offer a body
+      // known to belong to another conversation as an untracked message.
+      const missing = reason === 'no-draft' && knownThread(mark);
+      const eligible = missing || returning
+        ? (saved ? saved.url === location.href && saved.text === text
+                 : ![...recent.values()].some(entry => entry.text === text))
+        : (reason === 'rev' || reason === 'epoch') && draft.chatRevision === chatRevision &&
+          draft.mark === mark && draft.url === location.href && draft.safe();
       if (eligible && exact(el, text) && !leaksChinese(text)) {
-        const fresh = { ...snapshot(el, true), verified: true, recheckPlain: true, returning };
+        const fresh = { ...snapshot(el, true), verified: true, recheckPlain: true, plainOnly: returning || missing };
         if (fresh.raw == null || leaksChinese(fresh.raw) || fresh.text !== text || !usable(fresh))
           return notify('无法核对编辑器内容，未发送');
         if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
@@ -265,7 +279,7 @@ function installSendGate() {
         }
         return;
       }
-      return notify('草稿、引用或会话已改变，请重新编辑后发送');
+      return notify(reason === 'no-draft' ? '无法核对收件人或正文，请重新输入后发送' : '草稿、引用或会话已改变，请重新编辑后发送');
     }
     if (leaksChinese(text)) return notify('草稿含未识别的全角字符，请修改后发送');
     if (text !== raw(el)) {
@@ -620,6 +634,7 @@ function installSendGate() {
         if (!reason) return;
         btLog('warn', 'untrusted-input-cancel:' + reason);
       }
+      if (!e.isTrusted && !translated && typed.has(targetEl) && valid(typed.get(targetEl))) return;
       const fromGesture =
         !e.isTrusted &&
         trustedGesture &&
@@ -631,8 +646,14 @@ function installSendGate() {
     },
     true,
   );
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) cancel();
-  });
-  return { act, remember, retainPlain, verify, accepted, capture, revision: () => machine.sequence };
+  function suspend() {
+    const previous = translated && checkedScope === translated.safe && translated.epoch === epoch &&
+      !machine.verifying && !machine.approved ? translated : null;
+    cancel();
+    invalidate();
+    // Hidden editors cannot be read. Compare the original body, editor and
+    // quote on the next trusted gesture, without carrying a dispatch ticket.
+    if (previous) typed.set(previous.el, { ...previous, verified: false, epoch });
+  }
+  return { act, remember, retainPlain, suspend, verify, accepted, capture, revision: () => machine.sequence };
 }

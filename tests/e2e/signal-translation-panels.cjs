@@ -28,8 +28,19 @@ const read = file => fs.readFileSync(path.join(pub,file),'utf8');
       document.getElementById('emptyState').remove();
       document.getElementById('conversationView').classList.remove('hidden');
       document.getElementById('threadTitle').textContent='测试联系人';
-      installWorkspaceTools({state:{activeId:'test',messages:[],conversations:[{id:'test'}]},
+      const state={activeId:'test',composerId:'test',messages:[],pendingAttachments:[],conversations:[{id:'test',title:'Alice'}]};
+      window.sent=[];
+      const tools=installWorkspaceTools({state,sendPressed(event){
+        if(tools.authorize(event) && !tools.beforeSend())sent.push(document.querySelector('#composerInput').value);
+      },
         api:async()=>({}),toast(){},reloadThread(){}});
+      window.switchChat=(id,text)=>{
+        tools.scopeChanged(id);
+        state.composerId=state.activeId=id;
+        state.replyRevision=(state.replyRevision||0)+1;
+        document.querySelector('#composerInput').value=text;
+        tools.restoredDraft(id);
+      };
     });
     const fold=page.locator('#translationFold');
     const bar=page.locator('#signalTranslationBar');
@@ -79,6 +90,18 @@ const read = file => fs.readFileSync(path.join(pub,file),'utf8');
       await dialog.waitFor({state:'hidden'});
       await bar.waitFor({state:'hidden'});
       console.log('PASS Signal translation panels',width,height);
+    }
+    const input=page.locator('#composerInput');
+    await input.fill('Back in chat');
+    await page.evaluate(()=>switchChat('second',''));
+    await page.evaluate(()=>switchChat('test','Back in chat'));
+    const prompts=[];
+    for(const accept of [false,true]){
+      page.once('dialog',async d=>{prompts.push(d.message());await (accept?d.accept():d.dismiss());});
+      await input.press('Enter');
+      assert.equal(prompts.length,accept?2:1);
+      assert.match(prompts.at(-1),/Alice \(test\)\n\nBack in chat$/);
+      assert.deepEqual(await page.evaluate(()=>sent),accept?['Back in chat']:[]);
     }
     assert.deepEqual(errors,[]);
   } finally { await browser.close(); }

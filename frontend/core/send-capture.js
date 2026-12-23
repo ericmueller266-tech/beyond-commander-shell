@@ -127,6 +127,6 @@
     window.addEventListener('popstate', invalidate);
     window.addEventListener('hashchange', invalidate);
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden) { invalidate(); flushBubbleCache(); }
+        if (document.hidden) { gate.suspend(); flushBubbleCache(); }
         else { sync(); scheduleReverse(); scheduleScan(); }
     });

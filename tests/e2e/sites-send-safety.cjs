@@ -813,6 +813,20 @@ async function routeChecks(page) {
         await editor.press('Enter');
         await page.waitForFunction(()=>sent.length);
         assert.deepEqual(await page.evaluate(()=>sent.splice(0)),[['click','dasd1']],site+' direct English');
+        // Restore the editor without a trusted keystroke after the prior send.
+        await editor.evaluate(n=>{
+          if('value' in n)n.value='Recovered';else n.textContent='Recovered';
+          n.dispatchEvent(new InputEvent('input',{bubbles:true}));
+        });
+        const reviews=[];
+        for(const accept of [false,true]){
+          page.once('dialog',async d=>{reviews.push(d.message());await (accept?d.accept():d.dismiss());});
+          await editor.press('Enter');
+          assert.equal(reviews.length,accept?2:1,site+' missing input');
+          assert.match(reviews.at(-1),/Alice[\s\S]*Recovered$/);
+          if(accept)await page.waitForFunction(()=>sent.length);
+          assert.deepEqual(await page.evaluate(()=>sent.splice(0)),accept?[['click','Recovered']]:[],site);
+        }
         await editor.fill('Back in chat');
         await page.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));
         const prompts=[];
