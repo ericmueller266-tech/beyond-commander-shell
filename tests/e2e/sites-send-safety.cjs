@@ -807,6 +807,17 @@ async function routeChecks(page) {
       if(!await page.locator('footer[role=dialog]').count()){
         await checkActions(page,site);
         await checkSubmission(page,site);
+        await page.goto(url);
+        await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+        await editor.fill('Back in chat');
+        await page.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));
+        const prompts=[];
+        page.once('dialog',async d=>{prompts.push(d.message());await d.accept();});
+        await editor.press('Enter');
+        assert.equal(prompts.length,1,site+' restored draft');
+        assert.match(prompts[0],/Alice[\s\S]*Back in chat$/);
+        await page.waitForFunction(()=>sent.length);
+        assert.deepEqual(await page.evaluate(()=>sent),[['click','Back in chat']],site+' restored draft');
         Object.assign(store['gm:translate:chat-tr-all-v3:'+new URL(url).origin],{draft:'edge',sendMode:'direct'});
         const kind=editorKind(site);
         const result=kind==='input'?'Checked 😊':'Checked\nHello 😊';
