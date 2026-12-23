@@ -8,6 +8,7 @@ function installSendGate() {
   // A remounted editor loses its WeakMap entry. Keep only comparison data
   // for recent conversations in this page, never a reusable send approval.
   const recent = new Map();
+  const plainScope = new WeakMap();
   function knownThread(mark) {
     let identity;
     try { identity = JSON.parse(mark); } catch { return false; }
@@ -19,7 +20,9 @@ function installSendGate() {
     if (!text?.trim() || text.length > 12000 || leaksChinese(text) || !knownThread(s.mark)) return;
     if (s.verified) checkedScope = s.safe;
     if (!s.safe(true)) return;
-    recent.set(s.mark, { text, url: s.url, chatRevision: s.chatRevision });
+    const entry = { text, url: s.url, chatRevision: s.chatRevision };
+    recent.set(s.mark, entry);
+    plainScope.set(s.el, { entry, safe: s.safe });
     if (recent.size > 20) recent.delete(recent.keys().next().value);
   }
   let trustedGesture = null;
@@ -92,6 +95,7 @@ function installSendGate() {
       s.verified &&
       valid(s) &&
       (!s.plainOnly || s.safe(true)) &&
+      (!s.recipient || s.recipient === manualRecipient(s.el, s.identity)) &&
       exact(s.el, s.text) &&
       strictGuardReady() &&
       !document.hidden &&
@@ -104,15 +108,6 @@ function installSendGate() {
   }
   function confirmDraft(state, button, manual, identity) {
     const el = state.el;
-    if (state.recheckPlain) {
-      const recipient = manualRecipient(el, identity);
-      if (!recipient || recipient === location.host + location.pathname) {
-        notify('无法确认收件人，请重新打开聊天并编辑后发送');
-        return false;
-      }
-      if (!window.confirm('请核对收件人和完整消息，确认发送？\n收件人：' + recipient + '\n\n' + state.text) ||
-          recipient !== manualRecipient(el, identity)) return false;
-    }
     if (manual) {
       if (btSite.manualText) {
         if (!btSite.manualText(el)) {
@@ -180,6 +175,7 @@ function installSendGate() {
     },
     afterSend(el, text) {
       recent.delete(translated?.mark || context);
+      plainScope.delete(el);
       checkedScope = null;
       trustedGesture = null;
       typed.delete(el);
@@ -238,7 +234,7 @@ function installSendGate() {
       },
       true,
     );
-  async function preparePlain(el, b, text) {
+  async function preparePlain(el, b, text, userSend) {
     let draft = typed.get(el);
     if (draft && !valid(draft)) {
       const reason = validReason(draft);
@@ -250,23 +246,31 @@ function installSendGate() {
     }
     if (!draft || !valid(draft)) {
       const reason = validReason(draft);
-      console.warn('[bt-send-guard] plain-rejected:', reason);
-      btLog('warn', 'plain-rejected:' + reason);
-      // A stale revision cannot authorize a send. Ask for a new decision on
-      // the exact current body, retaining the original chat and quote boundary.
+      // A new trusted send may request a fresh verification. Automatic
+      // translation callbacks cannot recover an expired draft.
       const mark = stamp(el);
       const saved = recent.get(mark);
-      const returning = !!saved && saved.chatRevision !== chatRevision;
-      // Missing input events cannot prove provenance. Never offer a body
-      // known to belong to another conversation as an untracked message.
-      const missing = reason === 'no-draft' && knownThread(mark);
-      const eligible = missing || returning
+      // A conflicting header can briefly remove the thread ID and then
+      // restore it. That must not override a failed scope check on this editor.
+      const returning = !!saved && saved.chatRevision !== chatRevision && reason !== 'safe';
+      // Do not recover another chat's text or mistake a failed translation
+      // write for a verified edit of the original Chinese input.
+      const missing = reason === 'no-draft';
+      const scope = plainScope.get(el);
+      const pickerEdit = saved && scope?.entry === saved && saved.url === location.href &&
+        emojiOnlyEdit(saved.text, text) && scope.safe(true);
+      const eligible = pickerEdit || (missing || returning
         ? (saved ? saved.url === location.href && saved.text === text
                  : ![...recent.values()].some(entry => entry.text === text))
         : (reason === 'rev' || reason === 'epoch') && draft.chatRevision === chatRevision &&
-          draft.mark === mark && draft.url === location.href && draft.safe();
-      if (eligible && exact(el, text) && !leaksChinese(text)) {
-        const fresh = { ...snapshot(el, true), verified: true, recheckPlain: true, plainOnly: returning || missing };
+          draft.mark === mark && draft.url === location.href && draft.safe() &&
+          (draft.text === value(el) || checkedScope?.()));
+      if (userSend && eligible && knownThread(mark) && exact(el, text) && !leaksChinese(text)) {
+        const identity = JSON.parse(mark);
+        const recipient = manualRecipient(el, identity);
+        if (!recipient || recipient === location.host + location.pathname)
+          return notify('无法确认收件人，未发送');
+        const fresh = { ...snapshot(el, true), verified: true, identity, recipient, plainOnly: returning || missing || pickerEdit };
         if (fresh.raw == null || leaksChinese(fresh.raw) || fresh.text !== text || !usable(fresh))
           return notify('无法核对编辑器内容，未发送');
         if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
@@ -274,12 +278,14 @@ function installSendGate() {
         try {
           await release(el, b || buttonFor(el));
         } finally {
-          // Dismissal, failed verification and covered buttons must not leave approval behind.
+          // Failed verification and covered buttons must not leave approval behind.
           if (translated === fresh) translated = null;
         }
         return;
       }
-      return notify(reason === 'no-draft' ? '无法核对收件人或正文，请重新输入后发送' : '草稿、引用或会话已改变，请重新编辑后发送');
+      console.warn('[bt-send-guard] plain-rejected:', reason);
+      btLog('warn', 'plain-rejected:' + reason);
+      return notify('无法核对收件人或正文，未发送');
     }
     if (leaksChinese(text)) return notify('草稿含未识别的全角字符，请修改后发送');
     if (text !== raw(el)) {
@@ -301,7 +307,7 @@ function installSendGate() {
     if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
     await release(el, b || buttonFor(el));
   }
-  function act(el, b) {
+  function act(el, b, userSend = false) {
     if (composing || machine.ime || writing || outgoing || machine.verifying) return;
     if (!strictGuardReady()) return notify(guardUnavailable);
     if (offline()) return notify(OFFLINE_MSG);
@@ -332,7 +338,7 @@ function installSendGate() {
     if (plain !== null && !usable(translated)) {
       if (!plain.trim()) return;
       if (messageRules.pending?.(stamp(el))) return notify(messageRules.pendingNotice);
-      return void preparePlain(el, b, plain);
+      return void preparePlain(el, b, plain, userSend);
     }
     if (plain === null && cfg.draft === 'off') return notify('请先开启输入翻译通道，未发送');
     if (!usable(translated)) {
@@ -468,7 +474,7 @@ function installSendGate() {
     }
     if (e.repeat || machine.verifying || outgoing || writing) return true;
     if (!field) {
-      act(el, button);
+      act(el, button, true);
       return true;
     }
     if (!raw(el)) return true;
@@ -479,7 +485,7 @@ function installSendGate() {
       if (cfg.draft === 'off') notify('请先开启输入翻译通道，未发送');
       else if (cfg.sendMode === 'shortcut') notify('请先按 ' + (cfg.translateShortcut || 'F8') + ' 翻译，再按回车发送');
       else void translateDraft(el, false);
-    } else act(el);
+    } else act(el, null, true);
     return true;
   }
   globalThis.__btSendGate = capture;

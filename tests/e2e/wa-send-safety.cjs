@@ -83,26 +83,17 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
         kind==='quote'?'<div data-testid="reply-context">Quote</div>':kind==='attachment'?'<div data-testid="attachment-preview">File</div>':'');
       await box.press('Enter');
       const ok=['typed','translated'].includes(kind);
-      assert.equal(prompts.length,Number(ok),kind+' '+await page.locator('#ct-toast').textContent());
-      if(ok){
-        await page.waitForFunction(()=>sent.length);
-        assert.ok(prompts[0].includes('Alice')&&prompts[0].endsWith(body));
-      }
+      if(ok)await page.waitForFunction(()=>sent.length);
+      assert.deepEqual(prompts,[],kind+' should not prompt');
       await expectSent('restored '+kind,ok?[['Alice',body]]:[]);
       page.off('dialog',answer);
     }
     await start('en',english,'edge','quick');
     await box.fill('Checking in');
     await page.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));
-    const retryPrompts=[];
-    for(const accept of [false,true]){
-      page.once('dialog',async d=>{retryPrompts.push(d.message());await (accept?d.accept():d.dismiss());});
-      await send.click();
-      if(accept)await page.waitForFunction(()=>sent.length);
-      await expectSent('stale revision review '+accept,accept?['Checking in']:[]);
-    }
-    assert.equal(retryPrompts.length,2);
-    assert.match(retryPrompts[0],/Alice.*123456789@c\.us[\s\S]*Checking in$/);
+    await send.click();
+    await page.waitForFunction(()=>sent.length);
+    await expectSent('stale revision verified without confirmation',['Checking in']);
     await start('en',english,'edge','quick');
     await box.press('Enter');
     await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
@@ -328,7 +319,6 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       if(recheck){
         await box.fill('Checking in');
         await page.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));
-        page.once('dialog',d=>d.accept());
       }
       let calls=0;
       hooks.verifyDraft=async()=>{
@@ -355,7 +345,7 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       await box.press('Enter');
       await page.waitForTimeout(1350);
       assert.equal(calls,recheck?1:2,scenario);
-      await expectSent('change during final host verification '+scenario+(recheck?' after review':''));
+      await expectSent('change during final host verification '+scenario+(recheck?' on retry':''));
       if(scenario==='disconnect')assert.match(await page.locator('#ct-toast').innerText(),/指挥舱/);
       delete hooks.verifyDraft;
     }

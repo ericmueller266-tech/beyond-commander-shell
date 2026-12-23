@@ -222,6 +222,7 @@ async function whatsappLexical(page,store,hooks) {
   const cases=[
     ['direct','Very, very good.'],['placeholder','Very, very good.'],
     ['plain','Hello'],['emoji','Hello 😊'],['multiline','Hello\nthere 😊'],
+    ['picker-enter','😉'],['picker-click','Hi😉'],['picker-stale','😉'],['picker-hidden','😉'],
     ['stale','Hello'],['unreadable','Hello'],['hidden','Hello'],['unknown','Hello'],
     ['throws','Very, very good.'],['getter','Hello'],['broken-ref','Hello'],['late','Hello 😊']
   ];
@@ -260,7 +261,7 @@ async function whatsappLexical(page,store,hooks) {
         const lines=internal.split('\n');
         const children=lines.flatMap((s,i)=>[
           ...(i?[{type:'linebreak'}]:[]),
-          ...s.split(/(😊)/u).filter(Boolean).map(t=>t==='😊'?{type:'whatsapp-emoji',emoji:t}:{type:'text',text:t})]);
+          ...s.split(/([😊😉])/u).filter(Boolean).map(t=>/^[😊😉]$/u.test(t)?{type:'whatsapp-emoji',emoji:t}:{type:'text',text:t})]);
         if(kind==='unknown')children.push({type:'unreadable-token'});
         if(kind==='getter')children.push({get type(){throw Error('unavailable node');}});
         return {root:{type:'root',children:[{type:'paragraph',children}]}};
@@ -283,8 +284,8 @@ async function whatsappLexical(page,store,hooks) {
         box.replaceChildren();
         for(const line of s.split('\n')){
           const p=document.createElement('p');p.className='selectable-text copyable-text';
-          for(const t of line.split(/(😊)/u).filter(Boolean)){
-            if(t==='😊'){
+          for(const t of line.split(/([😊😉])/u).filter(Boolean)){
+            if(/^[😊😉]$/u.test(t)){
               const img=document.createElement('img');img.alt=t;img.className='emoji';img.contentEditable='false';
               p.append(img);
             }else{
@@ -297,7 +298,20 @@ async function whatsappLexical(page,store,hooks) {
         }
         box.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertFromPaste'}));
       }
-      window.internal='你好';render(internal);
+      window.internal=kind.startsWith('picker-')?'':'你好';render(internal);
+      if(kind.startsWith('picker-')){
+        document.querySelector('#conversation-message-list').dataset.id='false_123456789@lid_ABC';
+        const panel=document.createElement('div');panel.dataset.testid='emoji-picker';
+        panel.innerHTML='<button id="pickFace">😉</button>';
+        panel.onclick=()=>{
+          const body=box.textContent+'😉';
+          internal=kind==='picker-stale'?'中文':body;
+          render(body);
+          if(kind==='picker-hidden')box.insertAdjacentHTML('beforeend','<span hidden>中文</span>');
+          panel.remove();box.focus();
+        };
+        document.body.append(panel);
+      }
       box.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.shiftKey)edits.push('key');});
       box.addEventListener('beforeinput',e=>{
         if(e.inputType==='insertLineBreak'){
@@ -318,6 +332,25 @@ async function whatsappLexical(page,store,hooks) {
         if(go.contains(e.target))sent.push(['click',internal]);
       });
     },kind);
+    if(kind.startsWith('picker-')){
+      if(kind==='picker-click')await field.pressSequentially('Hi');
+      await page.locator('#pickFace').click();
+      assert.deepEqual(await page.evaluate(()=>sent),[]);
+      if(kind==='picker-click')await page.locator('#go').click();else await field.press('Enter');
+      const ok=['picker-enter','picker-click'].includes(kind);
+      if(ok)await page.waitForFunction(()=>sent.length);
+      else if(kind==='picker-stale')await page.locator('#ct-toast').filter({hasText:'未发送'}).waitFor();
+      else {
+        assert.equal(await field.locator('span[hidden]').textContent(),'中文');
+        await page.waitForTimeout(950);
+        assert.deepEqual(stages,[]);
+      }
+      assert.deepEqual(await page.evaluate(()=>sent),ok?[['click',output]]:[],kind);
+      if(ok)assert.deepEqual(stages,['send']);
+      assert.equal(requests,0);
+      console.log('PASS WhatsApp Lexical',kind);
+      continue;
+    }
     if(kind==='multiline'){
       await field.press('Shift+Enter');
       assert.deepEqual(await page.evaluate(()=>[edits,internal,sent]),[['key','break'],'你好\n',[]]);
@@ -800,9 +833,11 @@ async function routeChecks(page) {
         if('value' in n)n.value='Unverified draft';else n.textContent='Unverified draft';
         n.dispatchEvent(new InputEvent('input',{bubbles:true}));
       });
+      hooks.verifyDraft=async()=> 'block';
       await editor.press('Enter');
       await button.click();
       await page.evaluate(()=>document.querySelector('form').requestSubmit());
+      delete hooks.verifyDraft;
       assert.deepEqual(await page.evaluate(()=>sent),[],site+' unverified Latin-only draft');
       if(!await page.locator('footer[role=dialog]').count()){
         await checkActions(page,site);
@@ -818,26 +853,56 @@ async function routeChecks(page) {
           if('value' in n)n.value='Recovered';else n.textContent='Recovered';
           n.dispatchEvent(new InputEvent('input',{bubbles:true}));
         });
-        const reviews=[];
-        for(const accept of [false,true]){
-          page.once('dialog',async d=>{reviews.push(d.message());await (accept?d.accept():d.dismiss());});
-          await editor.press('Enter');
-          assert.equal(reviews.length,accept?2:1,site+' missing input');
-          assert.match(reviews.at(-1),/Alice[\s\S]*Recovered$/);
-          if(accept)await page.waitForFunction(()=>sent.length);
-          assert.deepEqual(await page.evaluate(()=>sent.splice(0)),accept?[['click','Recovered']]:[],site);
-        }
+        const prompts=[];
+        const reject=async d=>{prompts.push(d.message());await d.dismiss();};
+        page.on('dialog',reject);
+        await editor.dispatchEvent('keydown',{key:'Enter',code:'Enter'});
+        await button.dispatchEvent('click');
+        assert.deepEqual(await page.evaluate(()=>sent),[],site+' requires a user gesture');
+        await editor.press('Enter');
+        await page.waitForFunction(()=>sent.length);
+        assert.deepEqual(await page.evaluate(()=>sent.splice(0)),[['click','Recovered']],site);
         await editor.fill('Back in chat');
         await page.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));
-        const prompts=[];
-        page.once('dialog',async d=>{prompts.push(d.message());await d.accept();});
         await editor.press('Enter');
-        assert.equal(prompts.length,1,site+' restored draft');
-        assert.match(prompts[0],/Alice[\s\S]*Back in chat$/);
         await page.waitForFunction(()=>sent.length);
+        page.off('dialog',reject);
+        assert.deepEqual(prompts,[],site+' silent verification');
         assert.deepEqual(await page.evaluate(()=>sent),[['click','Back in chat']],site+' restored draft');
-        Object.assign(store['gm:translate:chat-tr-all-v3:'+new URL(url).origin],{draft:'edge',sendMode:'direct'});
+        // Exercise user sends after rich editors commit a paste or an emoji
+        // outside the browser's native typing events.
         const kind=editorKind(site);
+        await page.reload();
+        await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+        await editor.evaluate(mountEditor,kind);
+        for(const suffix of ['', '👍🏽', '👩‍💻']){
+          const body=kind==='input'?'Back again':'Back\nagain';
+          await editor.evaluate((el,body)=>{
+            if('value' in el){
+              el.value=body;
+              el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertFromPaste'}));
+            }else{
+              const clipboardData=new DataTransfer();
+              clipboardData.setData('text/plain',body);
+              el.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
+            }
+          },body);
+          if(suffix){
+            await editor.press('Control+End');
+            await page.keyboard.insertText('!');
+            await editor.evaluate((el,suffix)=>{
+              if('value' in el)el.value+=suffix;
+              else el.lastElementChild.firstElementChild.textContent+=suffix;
+              el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText'}));
+            },suffix);
+          }
+          await editor.press('Enter');
+          await page.waitForFunction(()=>sent.length).catch(async err=>{
+            console.error(site,kind,suffix,await page.locator('#ct-toast').allTextContents());throw err;
+          });
+          assert.deepEqual(await page.evaluate(()=>sent.splice(0)),[['click',body+(suffix?'!'+suffix:'')]],site);
+        }
+        Object.assign(store['gm:translate:chat-tr-all-v3:'+new URL(url).origin],{draft:'edge',sendMode:'direct'});
         const result=kind==='input'?'Checked 😊':'Checked\nHello 😊';
         hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
           body:Buffer.from(JSON.stringify([{translations:[{text:result,to:'en'}]}])).toString('base64')});

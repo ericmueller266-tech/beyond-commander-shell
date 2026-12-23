@@ -37,12 +37,24 @@ internal static partial class Core
         try { if (w != null && !w.IsDisposed) w.Dispose(); } catch { }
     }
 
+    static void BindMenuDismiss(MenuWindow w)
+    {
+        // Deactivate 在前台切换尚未结束时触发，此时隐藏菜单会让系统另选下层窗口。
+        w.Deactivate+=(_,_)=>{
+            var current=menuDone;
+            if(current==null||w.IsDisposed||!w.IsHandleCreated)return;
+            w.BeginInvoke((Action)(()=>{
+                if(menuWin==w && menuDone==current && W.GetForegroundWindow()!=w.Handle)finishMenu(null);
+            }));
+        };
+    }
+
     static MenuWindow ensureMenuWin()
     {
         if (menuWin != null && !menuWin.IsDisposed) return menuWin;
         var w = new MenuWindow(mainWin);
         menuWin = w;
-        w.Deactivate += (_, _) => finishMenu(null);               // 点到别处就关
+        BindMenuDismiss(w);
         w.FormClosed += (_, _) => { if (menuWin == w) { menuWin = null; finishMenu(null); } };
         w.Gone += why => { if (menuWin == w) menuFallback("gone " + why); };
         w.Message += m =>

@@ -20,7 +20,7 @@ internal static class PanelHost
     static void ShowFail(PanelStore store, string message, string title = "出海指挥舱 · Signal")
     {
         try { store?.Log(message); } catch { }
-        try { System.Windows.Forms.MessageBox.Show(message, title); } catch { }
+        try { BrandDialog.Show(message, title); } catch { }
     }
 
     static bool PanelAnswers()
@@ -56,7 +56,7 @@ internal static class PanelHost
 
             var places = new PanelPlaces { Here = here };
             try { store = PanelStore.Open(places.LocalAppData, places.UserProfile); }
-            catch (PanelStoreException e) { System.Windows.Forms.MessageBox.Show(e.Message, "出海指挥舱 · Signal 数据位置"); return 1; }
+            catch (PanelStoreException e) { BrandDialog.Show(e.Message, "出海指挥舱 · Signal 数据位置"); return 1; }
             places.Root = store.Root;
             if (!File.Exists(Path.Combine(here, "panel.html"))) { ShowFail(store, "Signal 账号面板缺少文件（panel.html），请重新运行出海指挥舱安装包修复。"); return 1; }
             var app = new PanelApp(store, places) { PanelToken = token };
@@ -95,7 +95,7 @@ internal static class PanelHost
             using var exit = new CancellationTokenSource();
             void RequestExit() { try { exit.Cancel(); } catch (ObjectDisposedException) { } }
             app.ExitRequested += RequestExit;
-            using var menu = new System.Windows.Forms.ContextMenuStrip();
+            using var menu = new CommanderMenu();
             menu.Items.Add("Signal 账号管理", null, (_, _) => OpenManager(store));
             menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
             menu.Items.Add("退出 Signal 网页端", null, (_, _) => RequestExit());

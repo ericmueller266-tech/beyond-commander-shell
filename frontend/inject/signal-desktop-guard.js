@@ -30,6 +30,33 @@
  window.setTimeout=(fn,...args)=>closed||typeof fn!=='function'?0:later((...a)=>{if(!closed)fn(...a)},...args);
  // Hover never selects a conversation. A late response must still belong to the same visible unread row.
  const base='.module-conversation-list__item--contact-or-conversation';
+ // 只响应本次点击。未读会话交给 Signal 定位，用户开始滚动后不再调整。
+ let jump;
+ function cancelJump(){jump?.disconnect();jump=null;}
+ for(const type of ['wheel','touchstart','keydown','pointerdown'])window.addEventListener(type,cancelJump,true);
+ document.addEventListener('pointerdown',e=>{
+   if(owned(e.target))return;
+   const item=e.target.closest?.(base+'[data-id]');
+   if(!e.isTrusted||e.button!==0||!item||item.matches(base+'--is-selected')||item.querySelector(base+'__unread-indicator'))return;
+   const id=item.dataset.id;
+   const before=document.querySelector('.module-message__container,.module-message__text,[data-testid="message"]');
+   const watch=jump=new MutationObserver(()=>{
+     if(closed||jump!==watch)return;
+     const selected=document.querySelector(base+'--is-selected');
+     if(selected?.dataset.id!==id||gate.thread()!=='signal:'+id)return;
+     if(selected.querySelector(base+'__unread-indicator'))return cancelJump();
+     const first=document.querySelector('.module-message__container,.module-message__text,[data-testid="message"]');
+     if(!first||first===before)return;
+     for(let n=first.parentElement;n&&n!==document.body;n=n.parentElement){
+       if(n.scrollHeight<=n.clientHeight||!['auto','scroll'].includes(getComputedStyle(n).overflowY))continue;
+       cancelJump();
+       n.scrollTop=n.scrollHeight;
+       break;
+     }
+   });
+   watch.observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','data-conversation-id']});
+   setTimeout(()=>{if(jump===watch)cancelJump();},3000);
+ },true);
  function rowSummary(n){
    const text=n.querySelector(base+'__content__message__text');
    if(!text?.getClientRects().length||text.closest('[aria-hidden="true"]')||getComputedStyle(text).visibility!=='visible')return '';
@@ -152,7 +179,10 @@
      const outgoing=body.closest('.module-message__text--outgoing,.module-message--outgoing');
      const sender=body.closest('.module-message')?.querySelector('.module-message__author,.module-message__author-name')?.textContent.trim();
      const who=outgoing?'我':sender||gate.label()||'对方';
-     lines.push((complete?who+'：':'')+(original||translated)+(original&&translated?'\n译文：'+translated:''));
+     const bubble=body.closest('.module-message')||body;
+     const time=[...bubble.querySelectorAll('time,[class*="timestamp" i]')].find(n=>!n.closest('.module-quote,[data-tr-owned]'));
+     const stamp=complete&&time?(globalThis.__btCustomerStamp?.(time)||time.textContent.trim()):'';
+     lines.push((complete?who+(stamp?' · '+stamp:'')+'：':'')+(original||translated)+(original&&translated?'\n译文：'+translated:''));
    }
    if(!lines.length)return;
    e.clipboardData.setData('text/plain',lines.join('\n\n'));

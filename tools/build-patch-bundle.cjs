@@ -113,7 +113,11 @@ if (path.basename(patchDir) === 'patch') {
   fs.cpSync(path.join(frontend, 'ui'), path.join(app, 'ui'), {recursive:true});
   // 工作台和两个发布页共用同一份文案，避免源码快照带入旧版说明。
   const rows = fs.readFileSync(path.join(__dirname, 'assets/update-notes.txt'), 'utf8').trimEnd().split(/\r?\n/);
-  const parts = moduleSource('ui/app.js').split(/^\/\/ #update-notes\r?$/m);
+  const sites=registry.filter(site=>!site.desktop).map(site=>{
+    if(!site.launchName || !site.matches.some(m=>site.launchUrl?.startsWith(m.slice(0,-1))))throw Error('Invalid launch target: '+site.id);
+    return [site.id,site.launchName];
+  });
+  const parts = moduleSource('ui/app.js').replace('/* registered-sites */ []', JSON.stringify(sites)).split(/^\/\/ #update-notes\r?$/m);
   if (parts.length !== 2 || rows.some(row => !/^[^　]+　[^　]+$/.test(row)))
     throw Error('检查工作台更新说明入口和 tools/assets/update-notes.txt 的格式');
   fs.writeFileSync(path.join(app, 'ui/app.js'), parts.join('const UPDATE_NOTES=' + JSON.stringify(rows) + ';') + '\n');

@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 
 namespace BeyondShell;
@@ -49,15 +47,6 @@ internal static partial class Core
         return t == null || (!t.pendingReveal && !t.parked && !t.deferred && W.IsWindowVisible(t.hwnd));
     }
 
-    // R49：AdsPower、比特浏览器自己的程序图标（从装在这台电脑上的程序里取）
-    static readonly Dictionary<string, string> appIconCache = new();
-    static string appIconOf(string exe)
-    {
-        if (string.IsNullOrEmpty(exe) || !exists(exe)) return "";
-        if (appIconCache.TryGetValue(exe, out var cached)) return cached;
-        string url = IconTools.FileIconDataUrl(exe, 96);
-        appIconCache[exe] = url; return url;
-    }
 
     static void setOrdinaryChrome(string key, bool on)
     {
@@ -118,13 +107,6 @@ internal static partial class Core
         h("hyCancel", a => hyCancel());
         h("hyUpgrade", a => { Js.Fire(hyUpgrade()); return hyState(); });
         h("hyRemove", a => hyRemove());
-        h("appIcons", a => AppIcons());
-        async Task<object> AppIcons()
-        {
-            string adsExe = !string.IsNullOrEmpty(config.adsExe) && exists(config.adsExe) ? config.adsExe : await Js.Catch(findAdsExe(), "");
-            string bitExe = !string.IsNullOrEmpty(config.bitExe) && exists(config.bitExe) ? config.bitExe : await Js.Catch(bit.findExe(), "");
-            return new { ads = appIconOf(adsExe), bit = appIconOf(bitExe) };
-        }
         h("inputOwner", a =>
         {
             string action = a.S(0); var t = activeTab();
@@ -197,6 +179,14 @@ internal static partial class Core
         h("openWs", a => openByKey(a.Str(0)));
         h("sdList", a=>SdList());
         h("sdAdd", a=>SdAdd(a.Str(0)));
+        h("netSpeed", _ => Task.Run(NetworkSample));
+        h("addSite", a=>{
+            using var stream=typeof(Core).Assembly.GetManifestResourceStream("Beyond.ChatAdapters");
+            var site=JsonNode.Parse(stream).AsArray().SingleOrDefault(x=>J.S(x,"id")==a.Str(0));
+            if(site==null||!J.S(site,"launchUrl").StartsWith("https://",StringComparison.Ordinal))throw new Exception("未找到已接入的网站。");
+            return CreateSiteWindow(J.S(site,"launchName"),J.S(site,"launchUrl"));
+        });
+        h("sdWebAdd", a=>SdAdd(a.Str(0),web:true));
         h("sdAction",a=>SdAction(a.Str(0),a.Str(1)));
         h("closeWs", a => { var t = tabs.FirstOrDefault(x => x.key == a.Str(0)); return t != null ? closeTab(t, true) : null; });
         h("setOrdinaryChrome", a =>
@@ -223,16 +213,7 @@ internal static partial class Core
             string name = a.Str(0).Trim(); string note = a.S(1);
             if (!validName(name)) { toast("名称不能为空，也不能包含 \\ / : * ? \" < > | 这些字符。", "warn"); return null; }
             if (engines.chrome == "") { toast("这台电脑没有检测到谷歌 Chrome。", "warn"); return null; }
-            if (!resourceOkToOpen("chrome:" + name.ToLowerInvariant())) return null;
-            ChromeProfiles.Create(profilesRoot(), name, DEFAULT_PROFILES);
-            profileListing = null;
-            // 删过的分身可能在恢复的备份里留下旧设置
-            string key = "chrome:" + name.ToLowerInvariant();
-            if (config.ordinaryChrome.Contains(key)) setOrdinaryChrome(key, false);
-            if (!string.IsNullOrEmpty(note)) setNote(key, note);
-            // 新建的分身没有旧版扩展数据可搬：直接记成“已搬完”，不再按旧方式装扩展、开扩展管理页（以前第一次打开会多出一个“扩展程序”标签、还拖慢打开）
-            try { var st = PatchStore.For(key); if (!st.Migrated) st.MarkMigrated(); } catch (Exception e) { log("new profile store", e.Message); }
-            return openChrome(name, new OpenOpts { fresh = true });
+            return CreateChromeWindow(name,note);
         });
         h("setBrowserNotifications", a =>
         {
@@ -299,47 +280,54 @@ internal static partial class Core
             return true;
         });
     }
-}
-
-// 程序图标（照 nativeImage.createThumbnailFromPath）：用系统的缩略图接口取 96×96，透明背景，转成 data: 图片
-internal static class IconTools
-{
-    [StructLayout(LayoutKind.Sequential)] struct SIZE { public int cx, cy; }
-    [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    interface IShellItemImageFactory { [PreserveSig] int GetImage(SIZE size, int flags, out nint phbm); }
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
-    static extern void SHCreateItemFromParsingName(string path, nint pbc, [MarshalAs(UnmanagedType.LPStruct)] Guid riid, [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory ppv);
-    [StructLayout(LayoutKind.Sequential)] struct BITMAP { public int bmType, bmWidth, bmHeight, bmWidthBytes; public ushort bmPlanes, bmBitsPixel; public nint bmBits; }
-    [DllImport("gdi32.dll")] static extern int GetObject(nint h, int size, out BITMAP bmp);
-
-    public static string FileIconDataUrl(string file, int size)
+    // 网卡计数器是整机累计值。逐接口做差，避免断开、重连时把历史流量当成本秒速率。
+    static readonly object networkLock=new();
+    static Dictionary<string,(long down,long up)> lastTraffic=new();
+    static long trafficAt;
+    static object NetworkSample()
     {
-        nint hbm = 0;
-        try
-        {
-            SHCreateItemFromParsingName(file, 0, typeof(IShellItemImageFactory).GUID, out var f);
-            if (f.GetImage(new SIZE { cx = size, cy = size }, 0x1 | 0x4 /* BIGGERSIZEOK | ICONONLY */, out hbm) != 0 || hbm == 0) return Fallback(file);
-            if (GetObject(hbm, Marshal.SizeOf<BITMAP>(), out var bm) == 0 || bm.bmBits == 0 || bm.bmBitsPixel != 32) { using var b0 = Image.FromHbitmap(hbm); return ToUrl(b0); }
-            using var raw = new Bitmap(bm.bmWidth, Math.Abs(bm.bmHeight), bm.bmWidthBytes, PixelFormat.Format32bppPArgb, bm.bmBits);
-            using var copy = new Bitmap(raw);
-            if (bm.bmHeight > 0) copy.RotateFlip(RotateFlipType.RotateNoneFlipY);   // 自下而上的位图
-            return ToUrl(copy);
+        lock(networkLock){
+            var interfaces=System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces();
+            long now=Environment.TickCount64,down=0,up=0;
+            var next=new Dictionary<string,(long down,long up)>();
+            foreach(var adapter in interfaces){
+                if(adapter.OperationalStatus!=System.Net.NetworkInformation.OperationalStatus.Up ||
+                    adapter.NetworkInterfaceType is System.Net.NetworkInformation.NetworkInterfaceType.Loopback or System.Net.NetworkInformation.NetworkInterfaceType.Tunnel)continue;
+                try{
+                    var stats=adapter.GetIPStatistics();
+                    var current=(down:stats.BytesReceived,up:stats.BytesSent);
+                    next[adapter.Id]=current;
+                    if(lastTraffic.TryGetValue(adapter.Id,out var prev)){
+                        down+=Math.Max(0,current.down-prev.down);
+                        up+=Math.Max(0,current.up-prev.up);
+                    }
+                }catch(System.Net.NetworkInformation.NetworkInformationException){}
+            }
+            var seconds=Math.Max(1,now-trafficAt)/1000.0;
+            lastTraffic=next;trafficAt=now;
+            return new {down=(long)(down/seconds),up=(long)(up/seconds),connected=System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable()};
         }
-        catch { return Fallback(file); }
-        finally { if (hbm != 0) W.DeleteObject(hbm); }
     }
 
-    static string Fallback(string file)
+    static Task<Task> CreateSiteWindow(string label,string url)
     {
-        try { using var ic = Icon.ExtractAssociatedIcon(file); if (ic == null) return ""; using var b = ic.ToBitmap(); return ToUrl(b); }
-        catch { return ""; }
+        if (engines.chrome=="") throw new Exception("这台电脑没有检测到谷歌 Chrome。");
+        var root=profilesRoot();
+        string name=label;
+        for(int n=2;Path.Exists(Path.Combine(root,name));n++)name=label+" "+n;
+        return CreateChromeWindow(name,"",url) ?? Task.FromResult(Task.CompletedTask);
     }
 
-    static string ToUrl(Image img)
+    static Task<Task> CreateChromeWindow(string name,string note,string firstUrl=null)
     {
-        using var ms = new MemoryStream();
-        img.Save(ms, ImageFormat.Png);
-        return "data:image/png;base64," + Convert.ToBase64String(ms.ToArray());
+        string key = "chrome:" + name.ToLowerInvariant();
+        if (!resourceOkToOpen(key)) return null;
+        ChromeProfiles.Create(profilesRoot(), name, DEFAULT_PROFILES);
+        profileListing = null;
+        // 同名旧分身可能留有备份设置，新建的分身无需搬迁扩展数据。
+        if (config.ordinaryChrome.Contains(key)) setOrdinaryChrome(key, false);
+        if (!string.IsNullOrEmpty(note)) setNote(key, note);
+        try { var st = PatchStore.For(key); if (!st.Migrated) st.MarkMigrated(); } catch (Exception e) { log("new profile store", e.Message); }
+        return openChrome(name, new OpenOpts { fresh = true, firstUrl=firstUrl });
     }
 }
-

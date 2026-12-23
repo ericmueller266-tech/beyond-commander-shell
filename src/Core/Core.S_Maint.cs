@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace BeyondShell;
 
-// main.js 第 5181~5347 行：R51 维护（一键更新 / 撤销、导出诊断、每天自动备份）、版本号、资料与备份、窗口按钮
+// 在线升级、版本诊断、资料与备份。
 internal static partial class Core
 {
     static readonly SemaphoreSlim shortcutNameLock = new(1, 1);
@@ -26,7 +26,6 @@ internal static partial class Core
         catch { return ""; }
     }
 
-    static UpdatePlan pendingUpdate;
 
     const string PublicRepo="ericmueller266-tech/beyond-commander-releases";
     static string InstallerUrl(int build)=>$"https://github.com/{PublicRepo}/releases/download/build-{build}/BeyondCommander-Setup.exe";
@@ -115,25 +114,6 @@ internal static partial class Core
         catch(Exception e){log("release check",e.GetType().Name);return await CheckReleasePage(current,"无法连接 GitHub，请检查网络和系统代理后再点「检查更新」。");}
     }
 
-    // JS 的 a.localeCompare(b, 'en', { numeric: true })：数字按大小比，其它按字母
-    static int naturalCompare(string a, string b)
-    {
-        var ra = Regex.Matches(a ?? "", @"[0-9]+|[^0-9]+"); var rb = Regex.Matches(b ?? "", @"[0-9]+|[^0-9]+");
-        for (int i = 0; i < Math.Min(ra.Count, rb.Count); i++)
-        {
-            string x = ra[i].Value, y = rb[i].Value; int c;
-            if (char.IsAsciiDigit(x[0]) && char.IsAsciiDigit(y[0]))
-            {
-                x = x.TrimStart('0'); y = y.TrimStart('0');
-                c = x.Length.CompareTo(y.Length);
-                if (c == 0) c = string.CompareOrdinal(x, y);
-            }
-            else c = string.Compare(x, y, CultureInfo.InvariantCulture, CompareOptions.IgnoreCase);
-            if (c != 0) return c;
-        }
-        return ra.Count.CompareTo(rb.Count);
-    }
-
     static string pickFile(string title, string filterName, string ext)
     {
         using var dlg = new OpenFileDialog { Title = title, Filter = $"{filterName} (*.{ext})|*.{ext}", Multiselect = false, CheckFileExists = true };
@@ -162,13 +142,10 @@ internal static partial class Core
     {
         string patch = ""; try { patch = J.Str(J.Get(JsonNode.Parse(File.ReadAllText(Path.Combine(PATCH_DIR, "manifest.json"), Encoding.UTF8)), "version")) ?? ""; } catch { }
         int bridge = bridgeVersionOf(Path.Combine(ROOT, "Signal-web", "signalwebapp-main.zip"));
-        JsonObject lu = null; try { lu = Maint.lastUpdate(ROOT); } catch { }
-        string from = J.S(lu, "from"), to = J.S(lu, "to");
         return new
         {
             build = BUILD, label = int.TryParse(buildRun(), out var run) ? DisplayReleaseVersion(run) : versionLabel(BUILD),
             patch, bridge = bridge != 0 ? "media." + bridge : "",
-            lastUpdate = lu != null && J.Truthy(J.Get(lu, "at")) ? new { at = J.Clone(J.Get(lu, "at")), from, to, fromLabel = from != "" ? versionLabel(from) : "", toLabel = to != "" ? versionLabel(to) : "" } : null,
             electron = "C#/.NET " + Environment.Version, chromium = "WebView2 " + webviewVersion(), os = "Windows " + osRelease(),
         };
     }
@@ -249,37 +226,6 @@ internal static partial class Core
 
     static void registerIpcMaint()
     {
-        h("updatePick", a =>
-        {
-            string file = pickFile("选择出海指挥舱更新包", "更新包", "zip");
-            if (file == null) return new { cancelled = true };
-            try
-            {
-                var plan = Maint.planUpdate(file, ROOT); pendingUpdate = plan;
-                log("update plan", Path.GetFileName(plan.zipFile), plan.count, "files", plan.from, "->", plan.to);
-                return new
-                {
-                    ok = true, zip = Path.GetFileName(plan.zipFile), count = plan.count, from = plan.from, to = plan.to, signal = plan.signal, kept = plan.skipped.Count,
-                    older = plan.from != "" && plan.to != "" && naturalCompare(plan.to, plan.from) < 0,
-                };
-            }
-            catch (Exception e) { log("update plan failed", e.Message); return new { ok = false, error = Friendly.Why(e) }; }
-        });
-        h("updateApply", a =>
-        {
-            var plan = pendingUpdate; pendingUpdate = null;
-            if (plan == null) return new { ok = false, error = "请重新选择更新包" };
-            try
-            {
-                var res = Maint.applyUpdate(plan, ROOT);
-                try { Maint.pruneUpdates(ROOT); } catch { }
-                File.WriteAllText(Path.Combine(ROOT, "backups", "last-update.json"), J.Stringify(new { at = Now, from = res.from, to = res.to, signal = res.signal, readme = res.readme, shown = false }), new UTF8Encoding(false));
-                log("update applied", res.replaced, "replaced", res.added, "added", res.from, "->", res.to, res.dir);
-                relaunchSoon();
-                return new { ok = true, dir = res.dir, replaced = res.replaced, added = res.added, from = res.from, to = res.to, signal = res.signal, readme = res.readme };
-            }
-            catch (Exception e) { log("update failed", e.Message); return new { ok = false, error = Friendly.Why(e) }; }
-        });
         h("versionInfo", a => versionInfo());
         h("releaseCheck", _ => CheckPublicRelease());
         h("releaseDownload", a => BeginRelease(a.Str(0)));
@@ -291,36 +237,6 @@ internal static partial class Core
         {
             string text = Js.Slice(a.Str(0), 0, 4000);
             return clipboardSet(text);
-        });
-        h("updateLast", a =>
-        {
-            var u = Maint.lastUpdate(ROOT);
-            return u == null ? null : new { at = J.Clone(J.Get(u, "at")), zip = J.Clone(J.Get(u, "zip")), from = J.Clone(J.Get(u, "from")), to = J.Clone(J.Get(u, "to")), count = J.Arr(u, "replaced").Count + J.Arr(u, "added").Count };
-        });
-        h("updateRollback", a =>
-        {
-            var u = Maint.lastUpdate(ROOT); if (u == null) return new { ok = false, error = "没有可以撤销的更新" };
-            try { Maint.rollback(J.Str(J.Get(u, "dir")), ROOT); log("update rolled back", J.Str(J.Get(u, "zip")), J.Str(J.Get(u, "to")), "->", J.Str(J.Get(u, "from"))); relaunchSoon(); return new { ok = true, from = J.Str(J.Get(u, "to")), to = J.Str(J.Get(u, "from")) }; }
-            catch (Exception e) { log("rollback failed", e.Message); return new { ok = false, error = Friendly.Why(e) }; }
-        });
-        // 更新后重启：提示一下装好了；网页桥也有新版本的，问要不要现在更新
-        h("updateNotice", a =>
-        {
-            string f = Path.Combine(ROOT, "backups", "last-update.json");
-            try
-            {
-                var n = JsonNode.Parse(File.ReadAllText(f, Encoding.UTF8)) as JsonObject;
-                if (n == null || J.Truthy(n["shown"]) || Now - J.Num(n["at"]) > 30 * 60000 || !double.IsFinite(J.Num(n["at"]))) return null;
-                n["shown"] = true; File.WriteAllText(f, n.ToJsonString(J.Opts), new UTF8Encoding(false)); return n;
-            }
-            catch { return null; }
-        });
-        h("signalUpdateRun", a =>
-        {
-            string bat = Path.Combine(ROOT, "Signal-web", "更新并检查.bat");
-            if (!File.Exists(bat)) return new { ok = false, error = "找不到 Signal 更新脚本。" };
-            string error = openPath(bat);
-            return error != "" ? new { ok = false, error } : (object)new { ok = true };
         });
         h("diagExport", _ => ExportDiagnostic());
         async Task<object> ExportDiagnostic()
@@ -367,6 +283,7 @@ internal static partial class Core
             return new { ok = true };
         }
         h("backupOpen", a => { string d = Path.Combine(ROOT, "backups", "daily"); Directory.CreateDirectory(d); openPath(d); return true; });
+        h("pageBrand", a => SetPageBrand(a));
         h("signalWallpaper", a => SetSignalWallpaper(a));
         h("petModels",a=>PetPortrait.ListModels(a.Str(0)));
         h("generatePetPortrait", a => PetPortrait.Generate(a.Str(0),a.Str(1),PetPortrait.Style(a.Str(2)),selectedModel:a.Str(3)));
@@ -489,7 +406,7 @@ internal static partial class Core
             }).ToArray();
             var tpl = build(a[0]);
             if (tpl.Length == 0 || mainWin == null || mainWin.IsDestroyed) { finish(null); return tcs.Task; }
-            var menu = new ContextMenuStrip();
+            var menu = new CommanderMenu();
             menu.Items.AddRange(tpl);
             menu.Closed += (_, _) => setTimeout(() => { finish(null); try { menu.Dispose(); } catch { } }, 0);
             menu.Show(Cursor.Position);

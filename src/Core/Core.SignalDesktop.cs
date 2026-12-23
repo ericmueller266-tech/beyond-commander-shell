@@ -60,8 +60,40 @@ internal static partial class Core
         var external=J.Items(ext?["profiles"]).Select(x=>new{dataDir=J.Str(x,"dataDir"),source=J.Str(x,"source"),running=J.IsTrue(x["running"]),isDefault=J.IsTrue(x["isDefault"])}).Where(x=>!string.IsNullOrEmpty(x.dataDir)).ToArray();
         return new {installed=File.Exists(J.Str(r,"signal")),accounts=J.Items(r["accounts"]).Where(a=>SdIdentity(a)!="").Select(a=>new {key=SdIdentity(a),name=J.Str(a,"name"),note=J.Str(a,"note"),running=J.IsTrue(a["running"])}).ToArray(),external};
     }
-    static async Task SdAdd(string key)
+    static async Task OpenSignalWebAccount(JsonNode account,string key)
     {
+        var name=J.S(account,"name");
+        int port=(int)J.N0(account,"webPort"), profile=(int)J.N0(account,"cdpPort");
+        if(port is <=1024 or >65535 or 7790 || profile is <=1024 or >65535 || name=="")
+            throw new Exception("网页端账号端口无效，请重新选择。");
+        toast("正在连接信号网页端…");
+        await signalPanelCall("/api/start","POST",new {name});
+        string origin=$"http://127.0.0.1:{port}";
+        long deadline=Now+45000;
+        while(!quitting && Now<deadline){
+            using var cancel=new CancellationTokenSource(1700);
+            JsonNode status=null;
+            try{
+                using var response=await httpLocal.GetAsync(origin+"/api/status?light=1",cancel.Token);
+                if(response.IsSuccessStatusCode)status=JsonNode.Parse(await response.Content.ReadAsStringAsync(cancel.Token));
+            }catch(Exception e) when(e is HttpRequestException or TaskCanceledException){}
+            if(status!=null){
+                if(J.N0(status,"cdpPort")!=profile)throw new Exception("网页端账号端口不匹配，已停止打开。");
+                if(J.S(status,"status")=="ready" || J.IsTrue(status["loginAvailable"])){
+                    var state=await SdState();
+                    if(!J.Items(state["accounts"]).Any(a=>SdIdentity(a)==key && J.N0(a,"webPort")==port && J.N0(a,"cdpPort")==profile))
+                        throw new Exception("账号列表已变化，请重新选择。");
+                    if(!quitting)await CreateSiteWindow("Signal "+name,origin+"/?chat=1&panel=http%3A%2F%2F127.0.0.1%3A7790%2F%3Fmanage%3D1");
+                    return;
+                }
+            }
+            await sleep(750);
+        }
+        if(!quitting)throw new Exception("网页桥暂未就绪，请稍后从添加已有中选择 "+name+"，无需再次新建。");
+    }
+    static async Task SdAdd(string key,bool web=false)
+    {
+        if(web && engines.chrome=="")throw new Exception("未检测到谷歌 Chrome。");
         if(sdCreating)return;
         sdCreating=true;
         try{
@@ -92,6 +124,10 @@ internal static partial class Core
             }
             var account=J.Items(r["accounts"]).SingleOrDefault(a=>SdIdentity(a)==key);
             if(account==null||string.IsNullOrEmpty(key))throw new Exception("账号列表已变化，请重新选择。");
+            if(web){
+                await OpenSignalWebAccount(account,key);
+                return;
+            }
             if(SdProfiles==null)config.extra["signalDesktopProfiles"]=new JsonObject();
             SdProfiles[key]=J.Str(account,"name");
             saveConfig();push();

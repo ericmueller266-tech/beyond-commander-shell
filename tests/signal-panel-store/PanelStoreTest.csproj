@@ -27,6 +27,7 @@
     <Compile Include="../../src/SignalPanel/ChannelLibrary.cs" />
     <Compile Include="../../src/SignalPanel/PanelApp.Background.cs" />
     <Compile Include="../../src/SignalPanel/SignalTrayPresenter.cs" />
+    <Compile Include="../../src/Host/BrandDialog.cs" />
     <Compile Include="../../src/SignalPanel/PanelHost.cs" />
     <Compile Include="../../src/SignalBridge/CdpClient.cs" />
     <Compile Include="../../src/SignalBridge/BridgeReadApi.cs" />

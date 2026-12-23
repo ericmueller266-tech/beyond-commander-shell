@@ -95,7 +95,7 @@ internal static partial class Core
             using var setup=Process.Start(SetupCommand(path,ROOT))??throw new IOException();
             return 0;
         }catch{
-            MessageBox.Show("更新未启动。请重新打开指挥舱，再次检查更新。","指挥舱更新");
+            BrandDialog.Show("更新未启动。请重新打开指挥舱，再次检查更新。","指挥舱更新");
             return 1;
         }
     }

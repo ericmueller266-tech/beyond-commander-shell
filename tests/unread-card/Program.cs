@@ -115,6 +115,7 @@ internal static partial class Core
         protected override float Remaining => Text.EndsWith("新消息") ? 0.68f : 0;
         public PreviewCard(bool reply, string heading, string detail) : base(reply)
         {
+            if(!reply)UnreadTotal=12;
             Heading = heading;
             Detail = detail;
             RefreshAppearance();
@@ -127,7 +128,7 @@ internal static partial class Core
         mainWin.DisplayName = "远航工作台";
         using var icon = new Icon("app.ico");
         mainWin.Icon = icon;
-        using var message = new PreviewCard(false, "新加坡 · 客服 02", "有 3 条新消息（共 12 条未读）· 点击切换");
+        using var message = new PreviewCard(false, "新加坡 · 客服 02", "Sam · I just dropped off the documents and will reply after the meeting this afternoon. Could you check the last page?");
         using var reply = new PreviewCard(true, "Signal · 陈先生", "点击回到会话");
         int w = message.Width, h = message.Height;
         using var output = new Bitmap((w+48)*2, 2*h+60);
@@ -154,6 +155,7 @@ internal static partial class Core
         BrandTheme.ModeSource = () => "light";
         BrandTheme.AppIcon = SystemIcons.Application;
         BrandTheme.Logger = Console.WriteLine;
+        Check(UnreadCard.TakeChime(100) && !UnreadCard.TakeChime(2099) && UnreadCard.TakeChime(2100), "burst chime");
         var cards = UnreadCard.Open;
         Tab Add(string key) {
             var t = new Tab { id = tabs.Count, key = key, name = key, type = "browser" };
@@ -223,7 +225,7 @@ internal static partial class Core
         AssertFocus("reshow preserves typing");
         reply.Dispose();
         AssertFocus("reply disposal preserves typing");
-        void ClickCard(NotificationCard card, MouseButtons button,int x) {
+        void ClickCard(NotificationCard card, MouseButtons button,int x,int move=0) {
             // WinForms hit-tests the screen point on mouse-up. Avoid the notification
             // area, where an unrelated system toast can cover the test window.
             var area=Screen.FromHandle(hostHwnd).WorkingArea;
@@ -232,7 +234,8 @@ internal static partial class Core
             nint point=(12 << 16) | x;
             W.SendMessageW(card.Handle,down,button==MouseButtons.Left ? 1 : 2,point);
             AssertFocus("mouse down preserves typing");
-            W.SendMessageW(card.Handle,down+1,0,point);
+            if(move!=0)W.SendMessageW(card.Handle,0x0200,1,point+move);
+            W.SendMessageW(card.Handle,down+1,0,point+move);
         }
         ClickCard(notice,MouseButtons.Left,notice.Width-12);
         Check(notice.IsDisposed && current==null,"close button does not select a tab");
@@ -242,6 +245,12 @@ internal static partial class Core
         Check(cards.Count==0 && current==null,"right click only dismisses");
         AssertFocus("right click preserves typing");
         ConfirmUnread(target,4,new());
+        ClickCard(cards.Single(),MouseButtons.Left,50,32);
+        Check(cards.Count==1 && current==null,"short drag does not select");
+        ClickCard(cards.Single(),MouseButtons.Left,50,cards.Single().Width/2);
+        Check(cards.Count==0 && current==null,"swipe dismisses without opening");
+        AssertFocus("swipe preserves typing");
+        ConfirmUnread(target,5,new());
         ClickCard(cards.Single(),MouseButtons.Left,50);
         Check(cards.Count==0 && current==target && selectionEpoch==1,"left body click opens target");
         current=null;

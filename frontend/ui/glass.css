@@ -517,3 +517,35 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
  .modal-actions .feedback { flex-basis:100% }
 }
 .pet-ai textarea { font:inherit; line-height:1.6; box-sizing:border-box; width:100%; padding:9px; resize:vertical; color:inherit; background:var(--reading-surface); border:1px solid var(--g-edge-2); border-radius:8px; }
+
+/* 添加窗口独立布局，账号选择列表仍按原来的单列展示。 */
+:root body .modal.wide:has(.add-grid) { width:min(740px,100%); }
+:root[data-theme] body :is(.choices.add-grid,#homeChoices.choices){grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px}
+:is(.add-grid,#homeChoices) :is(.add-info,.add-sites,.add-heading){grid-column:1/-1}
+.add-info{font-size:13px;line-height:1.65;color:var(--g-ink-2);padding:10px 14px;border:1px solid var(--line);border-radius:12px}
+.add-sites{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,114px),1fr));gap:8px}
+.add-sites .add-site{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;min-height:82px;height:auto;padding:10px 4px;font-size:13px;font-weight:600;color:var(--g-ink);background:var(--panel-2);border:1px solid var(--line);border-radius:14px}
+.add-sites .add-site:is(:hover,:focus-visible){border-color:var(--accent);background:var(--hover)}
+.add-site img{width:32px;height:32px;object-fit:contain;border-radius:9px}
+.add-heading{margin-top:4px;font-size:14px}
+:root[data-theme] body :is(.add-grid,#homeChoices) .choice{padding:12px;gap:10px;align-items:center;min-width:0}
+:root[data-theme] body :is(.add-grid,#homeChoices) .choice .flag{width:36px;height:36px;flex-shrink:0}
+:root[data-theme] body :is(.add-grid,#homeChoices) .choice :is(.pill,.choice-mark){display:none}
+:root[data-theme] body :is(.add-grid,#homeChoices) .choice b{font-size:14px}
+:root[data-theme] body :is(.add-grid,#homeChoices) .choice small{font-size:12px;line-height:1.45;margin-top:3px}
+
+:root[data-theme=dark]{color-scheme:dark}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme] body .modal :is(select,textarea,input[type=text],input[type=number],input[type=password]){color:var(--g-ink);background-color:var(--panel-2);border:1px solid var(--line);border-radius:10px;font:inherit}
+:root[data-theme] body .modal select option{color:var(--g-ink);background:var(--surface)}
+:root[data-theme] body :is(input[type=checkbox],input[type=radio],input[type=range]){accent-color:var(--accent)}
+:root[data-theme] body input::file-selector-button{background:var(--panel-2);color:var(--g-ink);border:1px solid var(--line);border-radius:9px;padding:6px 12px;font:inherit}
+
+#netSpeed{flex:none;align-self:center;white-space:pre;font:600 11px/1.25 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--g-ink-2);padding:0 6px;min-width:78px}
+#netSpeed.disconnected{color:var(--g-hot,#e24968)}
+@media(max-width:850px){#netSpeed{font-size:10px;padding:0 2px;min-width:64px}}
+
+#netSpeed span{display:block}
+#netSpeed span:first-child{color:light-dark(#047c67,#51e2bf)}
+#netSpeed span:last-child{color:light-dark(#205cca,#8fbaff)}
+#netSpeed.disconnected{color:light-dark(#c63340,#ffa08c);font-size:12px}

@@ -6,7 +6,7 @@ namespace BeyondShell;
 // main.js 第 2438~2640 行：Chrome 分身——私有管道启动并装补丁（谷歌 137+ 不再支持 --load-extension）
 internal static partial class Core
 {
-    sealed class OpenOpts { public bool quiet, restoring, fresh, automatic; }   // fresh：刚新建的分身（等工作台加载好再露出来）
+    sealed class OpenOpts { public bool quiet, restoring, fresh, automatic; public string firstUrl; }   // firstUrl 只来自注册网站或已核对的本机网页桥
 
     // 只允许恢复仍停留在原地址的本地加载错误页。
     static async Task reloadTarget(Cdp pipe, string targetId, string expected)
@@ -28,7 +28,9 @@ internal static partial class Core
         var flags=new List<string>{"--disable-features=Translate,TranslateBubbleUI","--disable-translate","--no-default-browser-check"};
         // Preserve browser-managed session state for pinned workspaces. Never copy credentials across profiles.
         if(config.pinnedTabs.TryGetValue(key,out var pins)&&pins.Count>0&&!key.StartsWith("chrome:"))flags.Add("--restore-last-session");
-        if(config.mutedBrowsers.Contains(key))flags.Add("--disable-notifications");
+        // Scope suppression to this launch. Never rewrite the user’s site permissions.
+        if(config.mutedBrowsers.Contains(key)||(!greenFor(key)&&!config.ordinaryChrome.Contains(key)))
+            flags.Add("--disable-notifications");
         if(config.downloadAccel) flags.Add(ParallelDownloadFlag);
         return flags.ToArray();
     }
@@ -164,7 +166,7 @@ internal static partial class Core
         if (!ordinary) p.pipe = Cdp.ForPipe(child);
         TaskCompletionSource windowHandled = null;
         if (ordinary && opts.restoring) { windowHandled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); p.finishRestore = () => windowHandled.TrySetResult(); }
-        p.freshWorkbench = opts.fresh && !ordinary;
+        p.freshWorkbench = opts.fresh && opts.firstUrl==null && !ordinary;
         pending.Add(p); push();
         if (!opts.quiet) toast($"正在启动 Chrome 分身「{name}」…");
         bool exited = false;
@@ -227,18 +229,18 @@ internal static partial class Core
             p.patchLoaded = true;
             var pages = J.Items(J.Get(await p.pipe.Send("Target.getTargets"), "targetInfos")).Where(x => J.Str(J.Get(x, "type")) == "page").ToList();
             var restored = pages.Where(x => !isBlankUrl(J.S(x, "url"))).ToList();
-            if (restored.Count == 0)
+            if (restored.Count == 0 || opts.firstUrl!=null)
             {
                 // 复用已有标签，保留已接入的 HWND；不要创建新窗口后关闭旧窗口
-                if (pages.Count > 0)
+                if (pages.Count > 0 && restored.Count==0)
                 {
                     // 先等这个浏览器的网页装好拦截（最多 3 秒），再打开工作台：不然 Chrome 会真的去找 beyond-commander.invalid，先显示“无法访问此网站”
                     for (int i = 0; i < 30 && patchMigrated(key) && !patchPages.Any(pp => pp.cdp == p.pipe && pp.fetchReady); i++) await sleep(100);
                     string sessionId = J.Str(J.Get(await p.pipe.Send("Target.attachToTarget", new { targetId = J.S(pages[0], "targetId"), flatten = true }, 5000), "sessionId"));
-                    try { await p.pipe.Send("Page.navigate", new { url = HOME_URL }, 10000, sessionId); }
+                    try { await p.pipe.Send("Page.navigate", new { url = opts.firstUrl ?? HOME_URL }, 10000, sessionId); }
                     finally { await Js.Catch(p.pipe.Send("Target.detachFromTarget", new { sessionId }, 3000)); }
                 }
-                else await p.pipe.Send("Target.createTarget", new { url = HOME_URL, background = true });
+                else await p.pipe.Send("Target.createTarget", new { url = opts.firstUrl ?? HOME_URL, background = opts.firstUrl==null });
             }
             else
             {

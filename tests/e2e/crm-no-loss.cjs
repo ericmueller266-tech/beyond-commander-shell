@@ -9,9 +9,9 @@ const CRM = 'gm:crm:wa-crm-data';
 const failures = [];
 const check = (ok, what) => { console.log((ok ? 'ok   ' : 'FAIL ') + what); if (!ok) failures.push(what); };
 const doc = body => `<!doctype html><meta charset="utf-8"><title>page</title>${body}`;
-const WA = `<div id="app"><div id="side"><div id="pane-side"><div role="row">Anna</div></div></div>
+const WA = `<div id="app"><div id="side"><div id="pane-side"><div role="row" data-id="15551234567@c.us"><span title="Anna">Anna</span></div></div></div>
   <div id="main"><header><span title="Anna New Name" dir="auto">Anna New Name</span></header>
-  <div role="application"><div role="row"><div data-id="false_15551234567@c.us_3EB0AAAA">hi</div></div>
+  <div role="application"><div role="row"><div data-id="false_15551234567@c.us_3EB0AAAA" class="message-in"><span class="message-text">hi</span><time datetime="2026-01-01T10:15:00Z">10:15</time></div></div>
   <div role="row"><div data-id="true_15551234567@c.us_3EB0BBBB">hello</div></div></div>
   <footer><div contenteditable="true" role="textbox"></div></footer></div></div>`;
 const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
@@ -20,7 +20,7 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   Object.assign(store, {
     [CRM]: {
       'wa:88001122@lid': { name: 'Anna', notes: 'met in March', siteLabel: 'Anna', records: [{ id: 'old1', time: 1700000000000, content: 'asked about prices' }] },
-      'wa:15551234567@c.us': { name: 'Anna Brown', siteLabel: 'Anna', records: [{ id: 'new1', time: 1710000000000, content: 'sent catalog' }] },
+      'wa:15551234567@c.us': { name: 'Anna Brown', timezone:'America/New_York', siteLabel: 'Anna', records: [{ id: 'new1', time: 1710000000000, content: 'sent catalog' }] },
       'msgr:123': { name: '', siteLabel: 'Bob Smith', records: [{ id: 'm1', time: 1700000000000, content: 'old thread note' }] },
       'msgr:555': { name: 'Carol', siteLabel: 'Carol', records: [] },
       'msgr:888': { name: '', siteLabel: 'Bob Smith', records: [{ id: 'z1', time: 1600000000000, content: 'another bob' }] },
@@ -45,6 +45,11 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   }
 
   await openPanel('https://web.whatsapp.com/', WA);
+  await page.waitForFunction(()=>document.querySelectorAll('[data-contact-brief]').length===2);
+  check(await page.locator('.message-in time').innerText()==='05:15','客户时区换算');
+  check(await page.locator('.message-in time').getAttribute('datetime')==='2026-01-01T10:15:00Z','保留原时间');
+  await page.evaluate(()=>{document.querySelector('#pane-side [data-id]').dataset.id='98888888888@c.us';});
+  await page.waitForFunction(()=>!document.querySelector('#pane-side [data-contact-brief]'));
   const wa = store[CRM];
   check(!wa['wa:88001122@lid'], 'WhatsApp：旧编号（@lid）的记录已并走');
   const anna = wa['wa:15551234567@c.us'] || {};

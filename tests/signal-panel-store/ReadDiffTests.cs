@@ -51,7 +51,7 @@ static partial class BridgeDiffTests
             var uri = new Uri($"http://localhost/api/conversations/{id}/peek?desktop=older&limit={limit}");
             var reply = await api.Get(uri,false,"9301");
             var opts = reader.Calls.Last()[2];
-            if (reply.Status != 200 || !(bool)opts["older"] || !(bool)opts["fullWindow"] || (int)opts["limit"] != Math.Min(limit,20000) ||
+            if (reply.Status != 200 || !(bool)opts["desktopExport"] || !(bool)opts["older"] || !(bool)opts["fullWindow"] || (int)opts["limit"] != Math.Min(limit,20000) ||
                 reply.Body["messages"].AsArray().Count != 250 || (string)reply.Body["removedIds"][0] != "removed" ||
                 reply.Body.ToJsonString().Contains("hidden")) throw new Exception("desktop history window");
         }

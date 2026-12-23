@@ -45,6 +45,24 @@ module.exports=async function checkContactClicks(browser){
    const a=await page.locator('[data-id=B]').boundingBox(),b=await peek.boundingBox();
    assert(b.x>=a.x+a.width||b.x+b.width<=a.x||b.y>=a.y+a.height||b.y+b.height<=a.y,'preview overlaps contact');
    await check('[data-id=B]',received);
+   await page.evaluate(row=>{
+     document.body.insertAdjacentHTML('beforeend','<div class="ConversationPanel"><div class="module-Timeline" style="overflow-y:auto;height:80px"></div></div>');
+     document.addEventListener('click',e=>{
+       const item=e.target.closest('.'+row);
+       if(!item)return;
+       document.querySelectorAll('.'+row).forEach(n=>n.classList.toggle(row+'--is-selected',n===item));
+       const list=document.querySelector('.module-Timeline');
+       list.closest('.ConversationPanel').dataset.conversationId=item.dataset.id;
+       list.innerHTML='<div class="module-message__container" style="height:800px">hello</div>';
+       list.scrollTop=45;
+     });
+   },row);
+   await check('[data-id=A]',received);
+   assert.equal(await page.locator('.module-Timeline').evaluate(n=>n.scrollTop),720);
+   await page.locator('.module-Timeline').evaluate(n=>{n.scrollTop=60;n.firstChild.append('test')});
+   assert.equal(await page.locator('.module-Timeline').evaluate(n=>n.scrollTop),60);
+   await check('[data-id=B]',received);
+   assert.equal(await page.locator('.module-Timeline').evaluate(n=>n.scrollTop),45);
    console.log('PASS Signal contact gestures, Chinese send guard and narrow preview');
  }finally{await page.close();}
 };

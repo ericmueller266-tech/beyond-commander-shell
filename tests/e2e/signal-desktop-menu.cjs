@@ -8,12 +8,12 @@ const UI = path.resolve(process.argv[2]);
     page.setDefaultTimeout(6000);
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.addInitScript(() => {
-      const S = { engines: { chrome: true, hy: {} }, external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1,
+      const S = { engines: { chrome: true, adsInstalled:true,bitInstalled:true, hy: {} }, external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1,
         profilesRoot: 'D:\\p', activeId: 5, embedding: true,
         workspaces: [{ key: 'chrome:客户 A', type: 'chrome', name: '客户 A', state: 'open', tabId: 5 }, { key:'signalDesktop:Account1-fake', type:'signalDesktop',name:'信号桌面端 · Account1',state:'open',tabId:6 }] };
       window.__calls = []; window.__menus = [];
       S.groups=[{id:'chat',name:'聊天'}];S.workspaces.forEach(w=>w.group='chat');
-      window.reloads=[];const impl = {sdList:async()=>({installed:true,accounts:[{key:'signalDesktop:Account1-fake',name:'Account1',running:true}],external:[{dataDir:'C:\\Users\\u\\AppData\\Roaming\\Signal',source:'running',running:true,isDefault:true},{dataDir:'D:\\多开\\号2',source:'shortcut:Signal 号2',running:false,isDefault:false}]}),sdAdd:async key=>window.__calls.push(key),nav: async (kind,arg)=>{if(kind==='reloadPatch')window.reloads.push(arg);return true;},state: async () => S,
+      window.added=[];window.reloads=[];const impl = {addSite:async id=>window.added.push(id),sdWebAdd:async key=>window.added.push(key),sdList:async()=>({installed:true,accounts:[{key:'signalDesktop:Account1-fake',name:'Account1',running:true}],external:[{dataDir:'C:\\Users\\u\\AppData\\Roaming\\Signal',source:'running',running:true,isDefault:true},{dataDir:'D:\\多开\\号2',source:'shortcut:Signal 号2',running:false,isDefault:false}]}),sdAdd:async key=>window.__calls.push(key),nav: async (kind,arg)=>{if(kind==='reloadPatch')window.reloads.push(arg);return true;},state: async () => S,
         popupMenu: async items => { window.__menus.push(items.map(i => i.id || i.label || (i.sep ? '-' : ''))); return window.__pick; },
         moveSidebar:async(...args)=>window.__moved=args,
         chromeShortcut: async name => { window.__calls.push(name); return { ok: true, file: '客户 A - 谷歌分身.lnk', open: true }; } };
@@ -49,6 +49,22 @@ const UI = path.resolve(process.argv[2]);
     assert.equal(await page.locator('.choice',{hasText:'正在运行，导入时会请求正常关闭这个窗口'}).count(),1);
     await page.locator('.choice',{hasText:'Signal 号2'}).click();
     assert.deepEqual(await page.evaluate(()=>window.__calls),['signalDesktop:Account1-fake','import:D:\\多开\\号2']);
+    const sites=require('../../frontend/adapters/registry.json').filter(x=>!x.desktop);
+    await page.setViewportSize({width:880,height:600});
+    for(const site of sites){
+      await page.locator('#btnAdd').click();
+      await page.waitForFunction(()=>[...document.querySelectorAll('.add-grid img')].every(n=>n.naturalWidth>0));
+      assert.equal(await page.locator('.add-site').count(),sites.length);
+      assert.equal(await page.locator('.add-grid').evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
+      await page.locator('.add-site',{hasText:site.launchName}).click();
+    }
+    for(const existing of [true,false]){
+      await page.locator('#btnAdd').click();
+      await page.locator('.choice',{hasText:'信号网页端'}).click();
+      await page.locator('.choice',{hasText:existing?'添加已有':'新建并扫码'}).click();
+      if(existing)await page.locator('.choice',{hasText:'默认的 Signal'}).click();
+    }
+    assert.deepEqual(await page.evaluate(()=>window.added),[...sites.map(s=>s.id),'import:C:\\Users\\u\\AppData\\Roaming\\Signal','']);
     const menu=await browser.newPage({viewport:{width:280,height:285}});
     menu.setDefaultTimeout(4000);
     menu.on('pageerror',e=>errors.push(e.message));

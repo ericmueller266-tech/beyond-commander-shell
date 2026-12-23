@@ -48,7 +48,7 @@ internal sealed class WorkspaceTray
         {
             if (tray == null)
             {
-                var menu = new ContextMenuStrip();
+                var menu = new CommanderMenu();
                 menu.Items.Add("打开指挥舱", null, (_, _) => Restore());
                 var toTray = menu.Items.Add("收到托盘", null, (_, _) => Hide());
                 menu.Items.Add(new ToolStripSeparator());
