@@ -3281,7 +3281,7 @@ function setupShortcut(parent,current,update){
 }
 // #include core/phone-shot.js
 function smallRail(){
-    railButton('phoneShot','截屏','phoneShot',()=>{
+    const shotButton=railButton('phoneShot','截屏','phoneShot',()=>{
         const field=choose(editor)||pageComposer(),contact=field&&stamp(field),rev=chatRevision;
         if(!field||!contact||contact==='wa:pending')return notify('请先打开要插入图片的聊天');
         openPhoneShot(async file=>{
@@ -3331,7 +3331,7 @@ function smallRail(){
     panel.style.cssText='position:fixed;z-index:2147483020;right:calc(var(--bt-rail-w,60px) + 10px);top:86px;max-height:calc(100vh - 110px);overflow:auto;width:min(230px,calc(100vw - 85px));padding:10px;box-sizing:border-box;border-radius:16px;border:1px solid var(--b-line);background:var(--b-surface);box-shadow:0 8px 36px #13244030;pointer-events:auto';
     const more=railButton('more','更多','toolbox',()=>show(panel.hidden),'更多工具与固定入口');
     delete railBtns.more;
-    railBtns.listen.after(more);
+    railBtns.listen.after(shotButton,more);
     more.querySelector('svg')?.remove();
     const dots=make('strong','•••',more);more.prepend(dots);dots.style.cssText='letter-spacing:2px;font-size:15px;line-height:20px';
     function show(open){panel.hidden=!open;panel.style.setProperty('display',open?'block':'none','important');more.setAttribute('aria-expanded',String(open));}
