@@ -1,5 +1,7 @@
 # 翻译代码审查（优化前）
 
+> 历史评测资料，描述当时的翻译版本和实验条件。当前工作台、翻译源码和发布流程请从 [README](../README.md) 和 [AGENTS.md](../AGENTS.md) 查起。
+
 审查对象：优化前的代码。指挥舱 `migration/full-stability-installer` 2626e7e，翻译补丁 `payload` bcacc84，Signal 网页端按安装包里的补丁打好后的源码。
 只看翻译相关的部分；授权、客户资料、加密模块不在本项目范围内，没有改动。
 

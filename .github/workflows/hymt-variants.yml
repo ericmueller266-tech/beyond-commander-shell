@@ -1,6 +1,6 @@
 name: hymt-variants
 
-# 混元配置对比：同一批 700 道模拟题、产品里现在的翻译代码，比较模型精度（Q4_K_M / Q8_0）× 采样温度（0.7 / 0.2）
+# 混元配置对比：同一批 700 道模拟题、本工作流 PAYLOAD_REF 固定的翻译代码，比较模型精度（Q4_K_M / Q8_0）× 采样温度（0.7 / 0.2）
 # 的准确度（COMET-22、chrF++，自动指标）和速度。改 eval/variant-request.txt 并推到 hymt-variants 分支时运行，也可以手动运行。
 on:
   push:
