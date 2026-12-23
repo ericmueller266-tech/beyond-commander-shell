@@ -30,6 +30,13 @@
     history.set(area,entry);
   }
   const version=entry?.read(), thread=btSite.threadRevision?.();
-  return () => version===entry?.read() && original === quote() && signature(original) === before && !modalBlocks(input) &&
+  function plainSurface() {
+    // A restored editor may be nested below a sibling quote or attachment tray.
+    const scope=input.closest('footer,.CompositionArea') || area;
+    return !original && !scope.querySelector(selector) && !input.closest('dialog,[role=dialog],[aria-modal=true]') &&
+      !composerAdapter.hasPreview(scope) && ![...scope.querySelectorAll('input[type=file]')].some(n=>n.files?.length);
+  }
+  return (plainOnly=false) => version===entry?.read() && original === quote() && signature(original) === before && !modalBlocks(input) &&
+    (!plainOnly || plainSurface()) &&
     (messageRules.hasThread?.() ?? true) && thread===btSite.threadRevision?.();
 }

@@ -48,6 +48,49 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       catch {console.error('FAIL',label,actual);failures.push({label,actual,expected});}
     }
     await require('./edited-draft.cjs')(page,{url:origin+'/'});
+    for(const kind of ['typed','translated','changed','quote','attachment']){
+      await start('en',english,'edge','quick');
+      await page.locator('[data-testid=reply-context]').evaluate(n=>n.remove());
+      const body=kind==='translated'?english:'Back to Alice';
+      if(kind==='translated'){
+        await box.fill(source+'！');
+        await box.press('Enter');
+        await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
+      }else await box.fill(body);
+      const prompts=[];
+      const answer=async d=>{prompts.push(d.message());await d.accept();};
+      page.on('dialog',answer);
+      const open=async (id,name,text,extra='')=>page.evaluate(({id,name,text,extra})=>{
+        document.querySelector('#main [data-id]').dataset.id='false_'+id+'@c.us_ABC';
+        const title=document.querySelector('header span');
+        title.title=title.textContent=name;
+        const old=document.querySelector('#box'),field=old.cloneNode(false);
+        old.replaceWith(field);
+        field.setAttribute('data-lexical-editor','true');
+        field.innerHTML='<p><span data-lexical-text="true"></span></p>';
+        field.querySelector('span').textContent=text;
+        field.__lexicalEditor={getRootElement:()=>field,getEditorState:()=>({toJSON:()=>({root:{children:[{children:[{text}]}]}})})};
+        document.querySelector('#send').onclick=()=>sent.push([title.title,field.textContent]);
+        if(extra)field.insertAdjacentHTML('beforebegin',extra);
+        field.focus();
+        field.dispatchEvent(new InputEvent('input',{bubbles:true}));
+      },{id,name,text,extra});
+      await open('987654321','Bob',body);
+      await box.press('Enter');
+      await expectSent('never restore Alice in Bob');
+      assert.equal(prompts.length,0);
+      await open('123456789','Alice',kind==='changed'?body+' changed':body,
+        kind==='quote'?'<div data-testid="reply-context">Quote</div>':kind==='attachment'?'<div data-testid="attachment-preview">File</div>':'');
+      await box.press('Enter');
+      const ok=['typed','translated'].includes(kind);
+      assert.equal(prompts.length,Number(ok),kind+' '+await page.locator('#ct-toast').textContent());
+      if(ok){
+        await page.waitForFunction(()=>sent.length);
+        assert.ok(prompts[0].includes('Alice')&&prompts[0].endsWith(body));
+      }
+      await expectSent('restored '+kind,ok?[['Alice',body]]:[]);
+      page.off('dialog',answer);
+    }
     await start('en',english,'edge','quick');
     await box.fill('Checking in');
     await page.evaluate(()=>window.dispatchEvent(new PopStateEvent('popstate')));
