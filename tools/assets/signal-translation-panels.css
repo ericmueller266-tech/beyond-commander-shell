@@ -100,15 +100,24 @@
 #signalTranslationPanel #ct-settings{padding:0 20px 14px}
 #signalTranslationPanel[data-panel=settings]::backdrop,#signalTranslationPanel[data-panel=appearance]::backdrop{background:transparent}
 
-#signalTranslationPanel #bt-translation-productivity.bt-productivity {
-  position: static; display: block; padding: 0; background: transparent;
+#signalTranslationPanel[data-panel=replies]{height:fit-content;width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 32px)}
+#signalTranslationPanel #bt-translation-productivity.bt-productivity{position:static;padding:0;background:transparent;box-shadow:none}
+#signalTranslationPanel #bt-translation-productivity .bp-dialog{box-shadow:none;border:none;max-height:calc(100dvh - 36px)}
+#bt-dock .bt-reply-pane{
+  --b-bg:var(--rail-bg);--b-surface:var(--rail-surface);--b-line:var(--rail-line);--b-line-strong:var(--rail-text);
+  --b-text:var(--text);--b-text-2:var(--rail-text);--b-text-3:var(--rail-text);--b-accent:var(--rail-active);
+  --b-ring:0 0 0 3px var(--rail-soft);--b-font:"Segoe UI","Microsoft YaHei UI",sans-serif;
+  padding:14px 16px;color:var(--b-text);font:13px/1.5 var(--b-font);
 }
-#signalTranslationPanel #bt-translation-productivity :is(.bp-dialog, .bp-body, .bp-card pre, .bp-readonly) {
-  display: block; width: 100%; max-height: none; overflow: visible;
-}
-#signalTranslationPanel #bt-translation-productivity .bp-dialog {
-  box-shadow: none; border: none; border-radius: 0;
-}
+#bt-dock .bt-reply-pane button{border:1px solid var(--rail-line);border-radius:8px;color:var(--rail-active);background:var(--rail-soft);cursor:pointer}
+#bt-dock .bt-reply-top .bt-icon-btn{width:34px;height:34px;display:grid;place-items:center}
+#bt-dock .bt-reply-top svg{width:18px;height:18px}
+#bt-dock .bt-reply-acts button{height:28px;padding:0 12px}
+#bt-dock .bt-pane-tip{font-size:12px;color:var(--rail-text)}
+body .gif-overlay:has(> .adult-mode){justify-content:flex-end;align-items:stretch;padding:10px min(70px,10vw) 10px 10px;background:transparent}
+body .gif-overlay > .gif-panel.adult-mode{width:min(420px,calc(100vw - min(70px,10vw) - 10px));height:calc(100dvh - 20px);max-height:none;margin:0 0 0 auto}
+body .adult-mode .gif-head input{min-width:0}
+body .adult-mode .adult-gif-footer{flex-wrap:wrap}
 #signalTranslationPanel :is(.settings-heading, .bp-head) {
   display: flex; justify-content: space-between; align-items: center; gap: 8px;
 }

@@ -29,6 +29,11 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     });
     await page.goto('http://localhost/');
     await page.evaluate(async()=>{
+      localStorage.setItem('signal-workspace-translation-v1',JSON.stringify({productivity:{
+        phrases:[{id:'first',title:'问候',group:'常用',body:'Hello!'}]
+      }}));
+      const {openMediaPicker}=await import('/adult-media-picker.js');
+      document.getElementById('adultGifBtn').onclick=()=>openMediaPicker({api:async()=>({revision:'18gif-r60-20261118',results:[],sourceQuery:''}),toast(){}});
       const {installWorkspaceTools}=await import('/workspace-tools.js');
       document.getElementById('emptyState').remove();
       document.getElementById('conversationView').classList.remove('hidden');
@@ -117,18 +122,36 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       const composer=await box('#composerInput');
       const guard=await box('.composer-safety > strong');
       assert.ok(composer.y+composer.height<=height+1 && guard.x>=0 && guard.x+guard.width<=width+1);
-      for(const title of ['翻译偏好','快捷回复','气泡外观']){
+      await rail.locator('[data-bt-action=replies]').click();
+      const replies=page.locator('#bt-dock .bt-reply-pane');
+      await replies.getByRole('searchbox').waitFor();
+      assert.equal(await replies.getByText('填入并发送').count(),0);
+      assert.equal(await dialog.isVisible(),false);
+      await page.locator('#composerInput').fill('Before');
+      await replies.getByRole('searchbox').fill('问候');
+      await replies.getByRole('option').click();
+      assert.match(await page.locator('#composerInput').inputValue(),/^Before\s*Hello!$/);
+      assert.deepEqual(await page.evaluate(()=>window.sent),[]);
+      await replies.getByRole('button',{name:'管理快捷回复'}).click();
+      await dialog.getByText('翻译工具箱',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'hidden'});
+      await fold.locator('summary').click();
+      await bar.waitFor();
+      for(const title of ['翻译偏好','术语库','气泡外观']){
         const open=()=>rail.getByRole('button',{name:title,exact:true}).click();
         await open();
         await dialog.waitFor();
         const rect=await dialog.boundingBox();
         const bubble=title==='气泡外观';
-        if(title!=='快捷回复'){
+        if(title!=='术语库'){
           assert.ok(Math.abs(rect.x+rect.width+Math.min(70,width*.1)-width)<2);
           assert.ok(rect.height<=height-19);
         }else{
-          assert.ok(rect.width<=Math.min(560,width-40)+1);
-          assert.ok(rect.height<=Math.min(640,height*.76)+1);
+          assert.ok(rect.width<=Math.min(760,width-32)+1);
+          assert.ok(rect.height<=height-30);
+          await dialog.getByText('新建术语',{exact:true}).waitFor();
+          assert.ok(Math.abs(rect.height-(await box('.bp-dialog')).height)<4,'toolbox fits content');
         }
         assert.ok(rect.x>=0 && rect.y>=0 && rect.height>90);
         assert.equal(await dialog.locator(':scope > :visible').count(),1);
@@ -155,6 +178,14 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       await fold.evaluate(n=>n.open=false);
       await dialog.waitFor({state:'hidden'});
       await bar.waitFor({state:'hidden'});
+      await more.click();
+      await menu.getByText('18禁',{exact:true}).click();
+      const media=page.locator('.gif-panel.adult-mode');
+      await media.getByText('暂无可显示的热门动图').waitFor();
+      const mediaBox=await media.boundingBox();
+      assert.ok(mediaBox.width<=421&&mediaBox.x>=0&&Math.abs(mediaBox.x+mediaBox.width+Math.min(70,width*.1)-width)<2,JSON.stringify(mediaBox));
+      await media.locator('.gif-close').click();
+
       console.log('PASS Signal translation panels',width,height);
     }
     await page.setViewportSize({width:1360,height:830});

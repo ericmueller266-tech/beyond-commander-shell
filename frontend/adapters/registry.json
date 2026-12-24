@@ -7,6 +7,7 @@
   {"id":"textnow","healthPath":"/messaging","label":"TextNow","launchName":"TextNow","launchUrl":"https://www.textnow.com/messaging","matches":["https://www.textnow.com/*"],"crm":true,"imageDraft":true},
   {"id":"snapchat","label":"Snapchat","launchName":"Snapchat","launchUrl":"https://www.snapchat.com/web","matches":["https://web.snapchat.com/*","https://www.snapchat.com/web*"],"crm":true,"imageDraft":true},
   {"id":"pof","launchName":"Plenty of Fish","launchUrl":"https://www.pof.com/","matches":["https://www.pof.com/*","https://pof.com/*"]},
+  {"id":"telegram","label":"Telegram","launchName":"Telegram","launchUrl":"https://web.telegram.org/k/","matches":["https://web.telegram.org/k/*","https://web.telegram.org/a/*"],"callerPath":"^/(?:a|k)/","healthPath":"/(?:a|k)/"},
   {"id":"badoo","healthPath":"/(?:[a-z]{2}(?:-[a-z]{2})?/)?messages/[^/?#]+","launchName":"Badoo","launchUrl":"https://badoo.com/","matches":["https://badoo.com/*","https://*.badoo.com/*"],"legacy":false,"callerPath":"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?messages/[^/]+"},
   {"id":"signal-desktop","matches":[],"desktop":true,"imageDraft":true}
 ]

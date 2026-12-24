@@ -1,4 +1,4 @@
-function installSignalRail(fold,bar,el,openTerms){
+function installSignalRail(fold,bar,el,library){
   const view=document.getElementById('conversationView');
   const rail=el('nav',undefined,view);
   rail.id='bt-rail';
@@ -9,7 +9,7 @@ function installSignalRail(fold,bar,el,openTerms){
   dock.id='bt-dock';
   dock.setAttribute('aria-label','翻译设置');
   const header=el('header',undefined,dock);
-  el('strong','翻译设置',header);
+  const title=el('strong','翻译设置',header);
   const close=el('button',undefined,header);
   close.type='button';
   close.setAttribute('aria-label','关闭翻译设置');
@@ -35,19 +35,45 @@ function installSignalRail(fold,bar,el,openTerms){
   fold.dataset.btAction='translate';
   fold.setAttribute('aria-label',labels.translate);
   summary.setAttribute('aria-controls',dock.id);
+  const pane=el('section',undefined,body);
+  pane.className='bt-reply-pane';
+  let replies=false,replyButton;
   const sync=()=>{
-    dock.hidden=bar.hidden=!fold.open;
-    summary.setAttribute('aria-pressed',String(fold.open));
+    dock.hidden=!fold.open;
+    bar.hidden=!fold.open||replies;
+    pane.hidden=!fold.open||!replies;
+    title.textContent=replies?'快捷回复':'翻译设置';
+    dock.setAttribute('aria-label',title.textContent);
+    close.setAttribute('aria-label','关闭'+title.textContent);
+    replyButton?.setAttribute('aria-pressed',String(!pane.hidden));
+    if(!fold.open)replies=false;
+    summary.setAttribute('aria-pressed',String(!bar.hidden));
     const crm=view.querySelector('.followup-panel');
     if(fold.open&&crm)crm.hidden=true;
   };
+  summary.addEventListener('click',e=>{
+    if(replies){e.preventDefault();replies=false;sync();}
+  });
   sync();
   fold.addEventListener('toggle',sync);
   // Retain the original buttons and their listeners, including the trusted
   // pointer sequence required to change Chinese protection.
   queueMicrotask(()=>{
     const controls=new Map([...bar.querySelectorAll('button')].map(n=>[n.textContent.trim(),n]));
-    rail.append(tool(controls.get('回复与术语'),'replies','快捷回复','toolbox'));
+    controls.get('回复与术语').remove();
+    replyButton=tool(el('button',undefined,rail),'replies','快捷回复','toolbox');
+    replyButton.type='button';
+    replyButton.onclick=()=>{
+      if(!pane.hidden){fold.open=false;sync();return;}
+      replies=true;fold.open=true;sync();
+      const context=library.context();
+      drawReplyList({pane,focus:true,make:el,button,btIcon,replyRows:library.rows,
+        manage:()=>library.open('phrases'),allowSend:false,state:{replyQuery:'',replySel:0},
+        insertReply:async text=>{
+          try{await library.insert(text,context);library.focus();}
+          catch(error){toast(error.message,true);}
+        }});
+    };
     const crm=view.querySelector('.followup-open');
     rail.append(tool(crm,'crm','客户跟进','user'));
     crm.addEventListener('click',()=>{fold.open=false;});
@@ -60,7 +86,7 @@ function installSignalRail(fold,bar,el,openTerms){
     rail.append(media);
     const clock=document.getElementById('replyClockBtn');
     const terms=tool(el('button',undefined,rail),'tools','术语库','book');
-    terms.type='button';terms.onclick=openTerms;
+    terms.type='button';terms.onclick=()=>library.open('terms');
     el('div',undefined,rail).className='bt-rail-spacer';
     const safety=view.querySelector('.composer-safety'),shield=safety.querySelector('strong');
     rail.append(safety);
