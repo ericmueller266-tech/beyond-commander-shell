@@ -264,7 +264,9 @@ function installSendGate() {
         emojiOnlyEdit('',text) && draft.safe(true);
       // A picker can be open during the last keystroke, so retainPlain may
       // have no entry. Recheck that exact edit scope once the panel closes.
-      const inlinePicker = !saved && reason === 'rev' && !b && draft.el === el &&
+      // Only a fresh trusted Enter or a uniquely routed send click may retry.
+      // Both must prove the editor model again in the dispatch event.
+      const inlinePicker = !saved && reason === 'rev' && userSend && draft.el === el &&
         draft.chatRevision === chatRevision && draft.mark === mark && draft.config === configRev &&
         draft.url === location.href && draft.raw != null && !leaksChinese(draft.raw) &&
         /\p{Letter}/u.test(draft.text) && /\p{Extended_Pictographic}/u.test(text) &&

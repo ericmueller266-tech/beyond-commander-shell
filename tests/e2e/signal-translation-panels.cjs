@@ -56,7 +56,43 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     },source.slice(source.indexOf('function installReplyClock('),source.indexOf('let replyClock;'))+
       source.slice(source.indexOf("const clock=document.createElement('button');"),source.indexOf("  document.addEventListener('bt-reply-jump'")));
     const rail=page.locator('#bt-rail');
-    assert.deepEqual(await rail.locator('[data-bt-action]').evaluateAll(nodes=>nodes.map(n=>n.dataset.btAction)),['translate','replies','crm','media','replyClock','tools','han','settings','appearance','collapse']);
+    assert.deepEqual(await rail.locator('[data-bt-action]').evaluateAll(nodes=>nodes.map(n=>n.dataset.btAction)),['translate','replies','crm','media','replyClock','tools','more','han','settings','appearance','collapse']);
+    const more=rail.locator('[data-bt-action=more]');
+    const menu=page.locator('#bt-more-tools');
+    await more.click();
+    const protection=rail.locator('[data-bt-action=han]');
+    const guardAction=menu.getByRole('button',{name:'拦中文',exact:true});
+    await guardAction.evaluate(n=>n.click());
+    assert.equal(await protection.getAttribute('aria-pressed'),'true');
+    for(const [name,state] of [['拦中文','false'],['放中文','true']]){
+      await more.click();
+      await menu.getByRole('button',{name,exact:true}).click();
+      assert.equal(await protection.getAttribute('aria-pressed'),state);
+    }
+    await more.click();
+    await menu.getByText('收起',{exact:true}).click();
+    await rail.getByRole('button',{name:'展开侧边栏'}).click();
+    await rail.locator('#translationFold summary').click({button:'right'});
+    await page.locator('#bt-rail-menu').getByText('取消固定').click();
+    assert.equal(await rail.locator('#translationFold summary').isVisible(),false);
+    await more.click();
+    await menu.getByText('翻译',{exact:true}).click();
+    await page.locator('#bt-dock').waitFor();
+    await page.locator('#bt-dock header button').click();
+    await more.click();
+    await menu.getByText('编辑侧栏布局…').click();
+    const layout=page.locator('#bt-rail-menu');
+    await layout.locator('select').selectOption('compact');
+    await layout.getByRole('button',{name:'上移回复'}).click();
+    assert.equal(await rail.getAttribute('data-bt-size'),'compact');
+    assert.equal(await rail.locator('[data-bt-action]').first().getAttribute('data-bt-action'),'replies');
+    await layout.getByText('恢复默认').click();
+    await page.keyboard.press('Escape');
+    for(const name of ['偏好','外观','拦中文','收起','术语']){
+      if(!await menu.isVisible())await more.click();
+      await menu.getByRole('button',{name:'固定'+name,exact:true}).click();
+    }
+    await page.keyboard.press('Escape');
     const fold=page.locator('#translationFold');
     const bar=page.locator('#signalTranslationBar');
     const dialog=page.locator('#signalTranslationPanel');
@@ -66,6 +102,8 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       const timer=page.locator('#replyClockBtn');
       const [mic,tick,send]=await Promise.all(['#voiceBtn','#replyClockBtn','#sendBtn'].map(box));
       assert.ok(mic.x+mic.width<=send.x+1 && tick.x>=send.x+send.width-1 && tick.x+tick.width<=width+1,JSON.stringify({mic,tick,send}));
+      const [emoji,gif]=await Promise.all(['#emojiBtn','#gifBtn'].map(box));
+      assert.ok(Math.abs((mic.x-gif.x)-(gif.x-emoji.x))<2,'no empty media slot');
       await timer.click();
       const clock=page.locator('#bt-reply-clock');
       await clock.getByText('开始',{exact:true}).click();
@@ -85,8 +123,13 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
         await dialog.waitFor();
         const rect=await dialog.boundingBox();
         const bubble=title==='气泡外观';
-        assert.ok(rect.width<=Math.min(bubble?360:560,width-(bubble?32:40))+1);
-        assert.ok(rect.height<=Math.min(bubble?560:640,bubble?height-120:height*.76)+1);
+        if(title!=='快捷回复'){
+          assert.ok(Math.abs(rect.x+rect.width+Math.min(70,width*.1)-width)<2);
+          assert.ok(rect.height<=height-19);
+        }else{
+          assert.ok(rect.width<=Math.min(560,width-40)+1);
+          assert.ok(rect.height<=Math.min(640,height*.76)+1);
+        }
         assert.ok(rect.x>=0 && rect.y>=0 && rect.height>90);
         assert.equal(await dialog.locator(':scope > :visible').count(),1);
         assert.deepEqual(await box('#composerInput'),composer);
@@ -122,8 +165,8 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     }
     const collapse=rail.locator('[data-bt-action=collapse]');
     await collapse.click();
-    assert.equal(await rail.locator('[data-bt-action]:visible').count(),1);
-    await collapse.click();
+    assert.equal(await rail.locator('[data-bt-action]:visible').count(),0);
+    await rail.getByRole('button',{name:'展开侧边栏'}).click();
     await rail.locator('[data-bt-action=tools]').click();
     await dialog.waitFor({state:'visible'});
     await page.keyboard.press('Escape');
@@ -134,6 +177,14 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     await page.evaluate(()=>switchChat('test','Back in chat'));
     const prompts=[];
     page.on('dialog',async d=>{prompts.push(d.message());await d.dismiss();});
+    await page.locator('#replyClockBtn').click();
+    const countdown=page.locator('#bt-reply-clock');
+    await countdown.locator('select').selectOption('custom');
+    await countdown.locator('input[type=number]').fill('5');
+    await countdown.getByText('开始',{exact:true}).click();
+    await countdown.waitFor({state:'hidden',timeout:9000});
+    assert.deepEqual(await page.evaluate(()=>sent),[]);
+    assert.equal(await input.inputValue(),'Back in chat');
     await input.dispatchEvent('keydown',{key:'Enter',code:'Enter'});
     assert.deepEqual(await page.evaluate(()=>sent),[]);
     await input.press('Enter');

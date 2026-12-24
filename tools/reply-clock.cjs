@@ -20,7 +20,7 @@ module.exports=directory=>{
   clock.title='模拟正在输入 · 对方是否能看到取决于双方设置';
   clock.setAttribute('aria-label','模拟正在输入');
   const rail=document.getElementById('bt-rail');
-  if(rail){clock.className='bt-rail-btn';clock.dataset.btAction='replyClock';rail.querySelector('[data-bt-action="media"]').after(clock);}
+  if(rail){clock.className='bt-rail-btn';clock.dataset.btAction='replyClock';rail.querySelector('[data-bt-action="media"]').after(clock);rail.dispatchEvent(new Event('clockready'));}
   else $('#voiceBtn').after(clock);
   replyClock=installReplyClock({
     root:document.body,trigger:clock,notify:text=>toast(text),

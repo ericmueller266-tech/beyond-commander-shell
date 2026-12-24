@@ -1,0 +1,26 @@
+#ct-settings .settings-heading {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  margin: 0 -20px; padding: 16px 20px 14px; background: var(--b-surface); border-bottom: 1px solid var(--b-line);
+}
+#ct-settings .settings-heading strong { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
+#ct-settings .settings-heading + p { margin-top: 14px; }
+#ct-settings .key-card {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; margin-top: 12px; margin-bottom: 4px; padding: 14px 16px 16px;
+  background: var(--b-bg); border: 1px solid var(--b-line); border-radius: 10px;
+}
+#ct-settings .key-card > label { margin-top: 8px; min-width: 0; }
+#ct-settings .key-card > label:has(input[type=password]), #ct-settings .key-card > label:has(input[autocomplete=off][spellcheck=false]:not([list])) { grid-column: 1 / -1; }
+#ct-settings .key-card > p { grid-column: 1 / -1; margin: 6px 0 0; }
+#ct-settings .key-card .key-state { grid-column: 1 / -1; margin: 8px 0 0; font-size: 12px; color: var(--b-text-3); }
+#ct-settings .key-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--b-line); }
+#ct-settings .key-actions .bt-push { margin-left: auto; }
+#ct-settings > label { margin-top: 14px; }
+#ct-settings > label input { max-width: 120px; }
+#ct-settings .settings-actions {
+  position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+  margin: 16px -20px 0; padding: 12px 20px; background: var(--b-surface); border-top: 1px solid var(--b-line);
+}
+#ct-settings .settings-actions button { height: 34px; padding: 0 16px; }
+#ct-settings .key-btn { margin-left: 6px; }
+#ct-settings .channel-block { border: 1px solid var(--b-line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+#ct-settings .channel-block h4 { margin: 0 0 6px; font-size: 13px; }

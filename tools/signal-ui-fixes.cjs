@@ -226,6 +226,7 @@ function translationPanels(fold, bar, el, openTerms) {
   dialog.id='signalTranslationPanel';
   dialog.dataset.trOwned='1';
   const settings=el('section',undefined,dialog);
+  settings.id='ct-settings';
   settings.className='workspace-config';
   const appearance=el('section',undefined,dialog);
   appearance.className='workspace-appearance';
@@ -268,8 +269,17 @@ module.exports.translationPanels = function(pub){
   const icons=fs.readFileSync(path.join(__dirname,'../frontend/core/rail-icons.js'),'utf8')
     .replace(/ *phoneShot:\[phoneShotIconPath\(\)\],/,'')
     .replace(/\/\/ #target desktop[\s\S]*?\/\/ #endtarget/,'');
-  const rail=fs.readFileSync(path.join(__dirname,'assets/signal-rail.js'),'utf8');
+  const shared=name=>fs.readFileSync(path.join(__dirname,'../frontend/core',name),'utf8');
+  const rail=shared('rail-channels.js')+'\n'+shared('rail-menu.js')+'\n'+fs.readFileSync(path.join(__dirname,'assets/signal-rail.js'),'utf8');
+  // The media picker now lives in the rail. Keep the original four-column composer.
+  const media=path.join(pub,'adult-gif.css');
+  const css=fs.readFileSync(media,'utf8');
+  fs.writeFileSync(media,css.replace(/\/\* Add exactly one tool slot[^]*?@media\(max-width:720px\)\s*\{[^]*?\n\}/,''));
+
   edit(path.join(pub,'workspace-tools.js'),[
+    ["const flip=()=>{hanBox.checked=!hanBox.checked;hanBox.onchange();};","const flip=()=>{hanBox.checked=!hanBox.checked;hanBox.onchange();};function bindShield(knob){"],
+    ["  });\n }\n function paintHan()", "  });\n  }\n  bindShield(knob);knob.bindShield=bindShield;\n }\n function paintHan()"],
+    ["pick.title=laneDestination(v);","pick.title=laneDestination(v);const dest=pick.parentElement.querySelector('.ct-dest');if(dest)dest.textContent=pick.title;"],
     ["document.querySelector('#app').prepend(top);","document.querySelector('.composer-safety').prepend(top);"],
     ["const bar=el('div',undefined,top);bar.className='workspace-bar';","const bar=el('div');bar.className='workspace-bar';"],
     ["const settings=el('section');settings.className='workspace-config';settings.hidden=true;bar.after(settings);",
@@ -277,7 +287,7 @@ module.exports.translationPanels = function(pub){
     ["createProductivityTools({parent:document.body,", "createProductivityTools({parent:panels.dialog,onOpen:close=>panels.show('replies',close),onClose:()=>panels.close('replies'),"],
     ["button('翻译偏好',bar,()=>{if(!settings.hidden)settings.hidden=true;else openSettings();});","button('翻译偏好',bar,()=>openSettings());"],
     ["top.open=true;settings.replaceChildren();settings.hidden=false;","settings.replaceChildren(); panels.show('settings');"],
-    ["button('收起',heading,()=>{settings.hidden=true;});","button('收起',heading,()=>panels.close('settings'));"],
+    ["button('收起',heading,()=>{settings.hidden=true;});","button('关闭',heading,()=>panels.close('settings'));"],
     ["if(close)settings.hidden=true;refreshSessionControls();","if(close)panels.close('settings');refreshSessionControls();"],
     ["button('关闭',cacheTools,()=>{settings.hidden=true;});","button('关闭',cacheTools,()=>panels.close('settings'));"]
   ]);
@@ -298,5 +308,5 @@ module.exports.translationPanels = function(pub){
   ]);
   const theme=path.join(pub,'glass-theme.css');
   if(!fs.readFileSync(theme,'utf8').includes('#signalTranslationPanel'))
-    fs.appendFileSync(theme,'\n'+fs.readFileSync(path.join(__dirname,'assets/signal-translation-panels.css'),'utf8').replace(/\r\n/g,'\n'));
+    fs.appendFileSync(theme,'\n'+shared('rail-settings.css')+'\n'+shared('rail-panel.css').replaceAll('#ct-bar','#bt-dock #signalTranslationBar')+'\n'+fs.readFileSync(path.join(__dirname,'assets/signal-translation-panels.css'),'utf8').replace(/\r\n/g,'\n'));
 };

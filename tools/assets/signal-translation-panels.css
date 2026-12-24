@@ -14,7 +14,7 @@
   #conversationView:has(> #bt-dock:not([hidden]),> .followup-panel:not([hidden])){padding-inline-end:calc(var(--rail) + var(--panel))}
 }
 #conversationView:has(> #bt-rail.collapsed){--rail:30px}
-#conversationView #bt-rail.collapsed > :not([data-bt-action=collapse]){display:none!important}
+#conversationView #bt-rail.collapsed > :not([aria-label="展开侧边栏"]),#conversationView #bt-rail button[hidden]{display:none!important}
 #conversationView #bt-rail.collapsed button{width:28px}
 #bt-rail,#bt-dock{position:absolute;box-sizing:border-box;top:0;bottom:0;display:flex;flex-direction:column;border-left:1px solid var(--rail-line);color:var(--rail-text);z-index:91}
 #bt-rail {
@@ -24,7 +24,7 @@
 #bt-rail .bt-rail-brand{position:relative;flex:none;width:34px;height:34px;border-radius:9px;margin-bottom:8px;background:var(--rail-surface) url(/beyond-shell-logo.png) center/cover}
 #bt-rail .bt-rail-brand:after{content:"";position:absolute;right:-3px;bottom:-3px;width:9px;height:9px;border-radius:50%;background:#2865d8;border:2px solid var(--rail-surface)}
 #bt-rail .bt-rail-spacer{flex:1 1 auto;min-height:6px}
-#app #bt-rail:not(.collapsed) :is(#translationFold,.composer-safety){display:contents!important}
+#app #bt-rail:not(.collapsed) :is(#translationFold,.composer-safety){display:contents}
 #app #bt-rail :is(summary > span,.composer-safety > span),#bt-rail summary::after,#bt-rail summary::before,#bt-rail strong::before{display:none!important}
 :root[data-theme] #app #bt-rail .bt-rail-btn{
   flex:none;box-sizing:border-box;display:grid;place-items:center;cursor:pointer;position:static;
@@ -43,9 +43,24 @@
 #bt-dock header button{width:32px;height:32px;background:transparent;color:inherit;border:0;cursor:pointer}
 #bt-dock .bt-dock-body{overflow:auto;scrollbar-width:thin;min-height:0;flex:1}
 :root[data-theme] #app #bt-dock #signalTranslationBar{position:static;display:flex;flex-direction:column;align-items:stretch;flex-wrap:nowrap;width:100%;box-sizing:border-box;max-height:none;gap:8px;padding:14px 16px 28px;background:transparent;border:0;box-shadow:none}
-#bt-dock #signalTranslationBar h4{margin:10px 0 0;font-size:12px;font-weight:650;opacity:.82}
-:root[data-theme] #app #bt-dock #signalTranslationBar label{display:flex;align-items:center;gap:8px;padding:4px 10px 4px 12px;border:1px solid var(--rail-line);border-radius:10px;box-sizing:border-box;background:var(--rail-surface);font-size:12.5px;color:inherit;min-height:44px;min-width:0;width:100%}
-:root[data-theme] #app #bt-dock #signalTranslationBar select{background-color:transparent;color:inherit;flex:1;width:0;min-width:0;max-width:none;font-size:13px;font-weight:600;text-overflow:ellipsis;border:0;box-shadow:none}
+#conversationView{
+  --bt-rail-w:var(--rail);--b-line:var(--rail-line);--b-surface:var(--rail-surface);--b-bg:var(--rail-bg);
+  --b-text:var(--rail-text);--b-text-2:var(--rail-text);--b-text-3:var(--rail-text);
+  --b-accent:var(--rail-active);--b-accent-text:var(--rail-active);--b-font:inherit;
+}
+#bt-rail .bt-rail-label{display:none}
+#bt-rail [data-bt-action=more] strong{font-size:15px}
+#bt-rail[data-bt-size] .bt-rail-btn{overflow:hidden}
+#bt-more-tools,#bt-rail-menu{color:var(--b-text);font-size:13px}
+#conversationView :is(#bt-more-tools,#bt-rail-menu,.bt-about-btns) :is(button,select){
+  padding:5px 9px;border-radius:8px;background:var(--rail-bg);color:inherit;border:1px solid var(--b-line);cursor:pointer;font:inherit
+}
+#conversationView :is(#bt-more-tools,#bt-rail-menu,.bt-about-btns) button:hover{background:var(--rail-soft);color:var(--rail-active)}
+#bt-rail-menu button:disabled{opacity:.45}
+:root[data-theme] #app #bt-dock #signalTranslationBar label.ct-group{display:grid;width:100%;box-sizing:border-box;white-space:normal;min-width:0}
+:root[data-theme] #app #bt-dock #signalTranslationBar select{background-color:transparent;color:inherit;width:100%;min-width:0;max-width:none;font-size:13px;font-weight:600;text-overflow:ellipsis;border:0;box-shadow:none;appearance:auto;padding:0}
+#bt-dock #signalTranslationBar .han-toggle{display:flex;align-items:center;gap:6px;font-size:13px}
+
 #bt-dock select option{background:var(--rail-surface)}
 #bt-dock .channel-timing{font-size:11px;opacity:.8}
 #bt-dock #signalTranslationBar .han-toggle input{accent-color:#0a64ff}
@@ -76,7 +91,15 @@
 #signalTranslationPanel .workspace-config :is(input, select, textarea) {
   box-sizing: border-box; max-width: 100%;
 }
-#signalTranslationPanel .settings-actions { position: static; }
+#signalTranslationPanel[data-panel=settings],#signalTranslationPanel[data-panel=appearance]{
+  --b-surface:var(--ds-surface,var(--bg-header));--b-line:var(--ds-line,var(--border));--b-bg:var(--bg);
+  margin:0;inset:10px min(70px,10vw) auto auto;max-width:calc(100vw - min(70px,10vw) - 10px);
+  max-height:calc(100dvh - 20px);scrollbar-width:thin;
+}
+#signalTranslationPanel[data-panel=settings]{width:600px}
+#signalTranslationPanel #ct-settings{padding:0 20px 14px}
+#signalTranslationPanel[data-panel=settings]::backdrop,#signalTranslationPanel[data-panel=appearance]::backdrop{background:transparent}
+
 #signalTranslationPanel #bt-translation-productivity.bt-productivity {
   position: static; display: block; padding: 0; background: transparent;
 }
