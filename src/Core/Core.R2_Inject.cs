@@ -27,6 +27,7 @@ internal static partial class Core
 
     sealed class PatchPage { public long settingsRevision,hanRevision; public Cdp cdp; public string sid, label;
         int context;
+        public bool greenDirty, greenUncertain;
         public int signalEditorContext;
         CancellationTokenSource lifetime;
         public CancellationToken Lifetime => (lifetime ??= new()).Token;
@@ -69,18 +70,28 @@ internal static partial class Core
         greenIsolated ??= onlyOnOwnPages(injectIsolated); greenMain ??= onlyOnOwnPages(injectMain);
         return (greenIsolated, greenMain);
     }
-    // The user has confirmed discarding drafts. Reload only after both
-    // worlds have switched, and never redirect a reload to a replacement tab.
-    static async Task applyGreen(string message)
+    // 切换可能跨越下一次用户确认。按顺序处理，保留原会话集合，不能刷新后来打开的标签。
+    static readonly SemaphoreSlim greenSwitch = new(1,1);
+    static async Task applyGreen(string message,string scope=null)
     {
-        bool failed=false;
         // 信号桌面端：换脚本要重新接管窗口（不关 Signal、不影响网页端）
         foreach (var (sdKey, link) in sdLinks.ToList())
-            if (greenFor(sdKey) != link.green) { log("green mode", sdKey, greenFor(sdKey) ? "on" : "off"); Js.Fire(Js.Catch(SdAction(sdKey, "reload"), e => log("green mode", sdKey, e.Message))); }
-        foreach (var p in patchPages.ToList())
+            if ((scope==null || scope==sdKey) && greenFor(sdKey) != link.green) { log("green mode", sdKey, greenFor(sdKey) ? "on" : "off"); Js.Fire(Js.Catch(SdAction(sdKey, "reload"), e => log("green mode", sdKey, e.Message))); }
+        var pages=patchPages.Where(p=>scope==null || envKeyFor(p.cdp)==scope).ToArray();
+        await greenSwitch.WaitAsync();
+        try { await applyGreenPages(message,pages); }
+        finally { greenSwitch.Release(); }
+    }
+
+    static async Task applyGreenPages(string message,PatchPage[] pages)
+    {
+        bool failed=false;
+        foreach (var p in pages)
         {
+            if (!sessionAlive(p)) continue;
             string key = envKeyFor(p.cdp); if (key == null) continue;
-            bool want = greenFor(key); if (want == p.green) continue;
+            bool want = greenFor(key); if (want == p.green && !p.greenDirty) continue;
+            if (p.greenUncertain) { failed=true; continue; }
             try
             {
                 if (!want && !patchMigrated(key) && !injectBeforeMigration.Contains(key))
@@ -92,19 +103,33 @@ internal static partial class Core
                 }
                 if (p.earlyCleanup!=null) await p.earlyCleanup;
                 if (!sessionAlive(p) || greenFor(key)!=want) continue;
-                if (p.isoId == null || p.mainId == null) { failed=true; continue; }
-                await p.cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = p.isoId }, 8000, p.sid);
-                await p.cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = p.mainId }, 8000, p.sid);
+                if (!p.greenDirty && (p.isoId == null || p.mainId == null)) { failed=true; continue; }
+                p.greenDirty=true;
+                if (p.isoId != null) {
+                    await p.cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = p.isoId }, 8000, p.sid);
+                    p.isoId=null;
+                }
+                if (p.mainId != null) {
+                    await p.cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = p.mainId }, 8000, p.sid);
+                    p.mainId=null;
+                }
                 var (iso, main) = injectSources(want);
                 p.isoId = J.Str(J.Get(await p.cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = iso, worldName = WORLD }, 20000, p.sid), "identifier"));
                 p.mainId = J.Str(J.Get(await p.cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = main }, 20000, p.sid), "identifier"));
+                if (string.IsNullOrEmpty(p.isoId) || string.IsNullOrEmpty(p.mainId)) { p.greenUncertain=failed=true; continue; }
                 await p.cdp.Send("Fetch.enable", FetchPatterns(want), 8000, p.sid);
                 p.green = want;
-                if (!sessionAlive(p) || greenFor(key)!=want) continue;
+                if (!sessionAlive(p) || greenFor(key)!=want) { message=null; continue; }
                 await p.cdp.Send("Page.reload", new { }, 8000, p.sid);
+                p.greenDirty=false;
+                if (greenFor(key)!=want) message=null;
                 log("green mode", p.label, want ? "on" : "off");
             }
-            catch (Exception e) { failed=true; log("green mode", p.label, e.Message); }
+            catch (Exception e) {
+                // 注册命令超时可能已生效但没有返回标识，不能盲目重复注册。
+                if (e is TimeoutException && p.greenDirty) p.greenUncertain=true;
+                failed=true; log("green mode", p.label, e.Message);
+            }
         }
         if(failed) toast("部分网页未能切换，请重新打开对应窗口后再发送。","warn");
         else if(message!=null) toast(message);
@@ -757,7 +782,7 @@ internal static partial class Core
     }
 
     static bool DraftSessionReady(PatchPage page, int ctx, string key) =>
-        ctx > 0 && page.ctx == ctx && page.chat && !page.green && !string.IsNullOrEmpty(key) &&
+        ctx > 0 && page.ctx == ctx && page.chat && !page.green && !page.greenDirty && !string.IsNullOrEmpty(key) &&
         (sessionAlive(page) || SdAlive(key,page)) && envKeyFor(page.cdp) == key && !greenFor(key);
 
     static async Task handlePatchMessage(PatchPage page, int ctx, JsonNode m)
@@ -1073,7 +1098,15 @@ internal static partial class Core
     static readonly Dictionary<string, int> guardMisses = new();
     static async Task<string> inspectPatch(Tab t)
     {
-        var conn = navConn(t); if (conn == null || string.IsNullOrEmpty(t.key)) return "unknown";
+        if (string.IsNullOrEmpty(t.key)) return "unknown";
+        var conn = navConn(t);
+        if ((conn==null || conn.Closed) && t.type is "ads" or "bit" && !t.ordinary && !quitting &&
+            appLock?.Locked!=true && tabs.Contains(t)) {
+            await retryNavConnection(t);
+            conn=navConn(t);
+        }
+        if (conn==null || conn.Closed) return "unknown";
+        if (patchPages.Any(p=>p.cdp==conn && p.greenDirty && sessionAlive(p))) return "partial";
         if (greenFor(t.key)) return "enabled";   // 绿色模式：本来就不放补丁，不算缺失、不去修
         if (!patchMigrated(t.key) && !injectBeforeMigration.Contains(t.key)) return "unknown";
         var chats = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos"))

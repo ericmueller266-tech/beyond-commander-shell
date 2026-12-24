@@ -15,13 +15,18 @@ const editor=require('esbuild').buildSync({
         {'data-chat-input-editor':'tiptap',class:'input-message-input tiptap scrollable'})}
     });
     window.sent=[];
-    const send=e=>sent.push(e&&e.type==='keydown'?e.type+':'+e.keyCode:view.state.doc.textContent);
+    const send=e=>sent.push(e&&e.type==='keydown'?e.type+':'+e.keyCode:
+      view.state.doc.textBetween(0,view.state.doc.content.size,'\\n'));
     view.dom.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!view.composing){e.preventDefault();send(e)}},true);
     document.querySelector('button').onclick=send;
   `}
 }).outputFiles[0].text;
-store['gm:translate:chat-tr-all-v3:'+origin]={bubble:'edge',draft:'edge',reverse:'off',sendMode:'quick',lang:'en',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true,livePreview:false};
+const settings={bubble:'edge',draft:'edge',reverse:'off',sendMode:'quick',lang:'en',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true,livePreview:false};
 hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify([{translations:[{text:'Hello',to:'en'}]}])).toString('base64')});
+hooks.sharedReplies=async()=>({revision:1,terms:[],phrases:[
+  {id:'demo',title:'Greeting',body:'hello',group:'test',pinned:true},
+  {id:'han',title:'Chinese',body:'中文短语',group:'test'}
+]});
 const fixtures={
   k:'<div class="chat tabs-tab active"><div class="topbar"><span class="user-title">Sample</span></div><div class="bubble is-in" data-mid="1" data-peer-id="123"><div class="bubble-content"><div class="message spoilers-container">Sample message<span class="time">10:00</span></div></div></div><div class="chat-input chat-input-main rich-message-input"><div class="chat-input-main-container"><div class="mount"></div><div class="btn-send-container"><button class="btn-icon btn-circle btn-send animated-button-icon send">Send</button></div></div></div></div>',
   a:'<div id="MiddleColumn"><div data-testid="chat-header-info"><span class="title">Sample</span></div><div class="Message" data-testid="message" data-message-id="1"><div class="text-content">Sample message<span class="MessageMeta">10:00</span></div></div><div class="Composer"><div class="message-input-wrapper mount"></div><button class="Button main-button send" data-testid="composer-main-button">Send</button></div></div>'
@@ -30,6 +35,8 @@ const fixtures={
   const browser=await chromium.launch();
   try{
     for(const version of ['k','a']){
+      // Both routes share an origin. Start each fixture with the dock closed.
+      store['gm:translate:chat-tr-all-v3:'+origin]={...settings};
       const page=await browser.newPage();
       page.setDefaultTimeout(5500);
       const errors=[];
@@ -42,7 +49,7 @@ const fixtures={
       const field=page.locator('.ProseMirror');
       await page.locator('.ct-row').first().waitFor({state:'attached'});
       for(const input of ['[type=search]','[type=tel]','[autocomplete=one-time-code]','[name=rename]']){
-        const box=page.locator(input);
+        const box=page.locator('body > input'+input);
         await box.fill('123');
         assert.equal(await box.evaluate(n=>n.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))),true);
       }
@@ -87,10 +94,72 @@ const fixtures={
         return 'ok';
       };
       await field.press('Enter');
-      await page.locator('#ct-toast').filter({hasText:'未发送'}).waitFor();
+      await page.waitForFunction(()=>sent.length===3);
       delete hooks.verifyDraft;
       assert.ok(switched);
+      assert.deepEqual(await sent(),['Hi','Hello','Check']);
+      await page.evaluate(()=>sent.splice(2));
+
+      // The manager is itself a modal. Only the selected phrase may leave it,
+      // and it must still go through a separate, model-checked manual send.
+      const replies=page.locator('#bt-rail [data-bt-action="replies"]');
+      const manage=page.getByRole('button',{name:'管理快捷回复'});
+      const dialog=page.getByRole('dialog',{name:'翻译工具箱'});
+      const fill=title=>dialog.locator('article').filter({hasText:title}).getByText('填入草稿',{exact:true}).click();
+      await field.press('Control+a');
+      await page.keyboard.insertText('Test');
+      await replies.click();
+      await manage.click();
+      await fill('Greeting');
+      await page.locator('#ct-toast').filter({hasText:'已追加到草稿'}).waitFor();
+      assert.equal(await dialog.isVisible(),false);
+      assert.match(await field.innerText(),/^Test\s+hello$/);
       assert.deepEqual(await sent(),['Hi','Hello']);
+      await replies.click();
+      const reads=[];
+      hooks.verifyDraft=async d=>{reads.push([d.stage,d.requireModel]);return 'ok';};
+      await field.press('Enter');
+      await page.waitForFunction(()=>sent.length===3);
+      assert.deepEqual(reads,[['send',true]]);
+      const afterReply=['Hi','Hello','Test\nhello'];
+      assert.deepEqual(await sent(),afterReply);
+      delete hooks.verifyDraft;
+
+      // A site menu can own Enter even when it does not cover the editor.
+      // Closing our own toolbox must never suppress that separate guard.
+      await page.evaluate(()=>{
+        const menu=document.createElement('div');
+        menu.id='picker';menu.role='menu';menu.innerHTML='<button role="menuitem">😀</button>';
+        document.body.append(menu);
+      });
+      await field.press('Control+a');
+      await page.keyboard.insertText('MenuTest');
+      assert.equal(await field.innerText(),'MenuTest');
+      await field.press('Enter');
+      await page.locator('#ct-toast').filter({hasText:'请先关闭菜单'}).waitFor();
+      assert.deepEqual(await sent(),afterReply);
+      await page.locator('#picker').evaluate(n=>n.remove());
+      await field.press('Enter');
+      await page.waitForFunction(()=>sent.length===4);
+      assert.deepEqual(await sent(),[...afterReply,'MenuTest']);
+      await replies.click();
+      await manage.click();
+      await fill('Chinese');
+      await page.waitForFunction(()=>document.querySelector('.ProseMirror').innerText.includes('中文短语'));
+      await page.locator('#ct-toast').filter({hasText:'已追加到草稿'}).waitFor();
+      await replies.click();
+      await page.locator(version==='k'?'.btn-send':'.main-button').click();
+      await page.locator('#ct-toast').filter({hasText:'请先按回车翻译'}).waitFor();
+      assert.deepEqual(await sent(),[...afterReply,'MenuTest']);
+      const original=await field.innerText();
+      await replies.click();
+      await manage.click();
+      await page.evaluate(()=>document.body.insertAdjacentHTML('beforeend',
+        '<div role="dialog" aria-modal="true"><textarea aria-label="Add caption"></textarea></div>'));
+      await fill('Greeting');
+      await page.locator('#ct-toast').filter({hasText:'引用或弹窗已变化'}).waitFor();
+      assert.equal(await field.innerText(),original);
+      assert.deepEqual(await sent(),[...afterReply,'MenuTest']);
       assert.deepEqual(errors,[]);
       console.log('PASS Telegram Web',version);
       await page.close();

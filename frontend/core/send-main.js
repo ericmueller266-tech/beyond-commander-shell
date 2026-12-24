@@ -3,7 +3,6 @@ const acceptedEvents = new WeakSet();
 function translatorReady() {
     return !document.dispatchEvent(new Event('bt-strict-translator-ready', {cancelable:true}));
 }
-// #include adapters/recipient.js
 function manualContext(editor, button) {
     if (!translatorReady() || !editor?.isConnected || adapter.editors().length !== 1 ||
         adapter.route(button)?.editor !== editor || draftConflict(editor) || !chinese(editor)) return null;
@@ -11,14 +10,13 @@ function manualContext(editor, button) {
     const scope = editor.closest('form,footer,[role="dialog"]') || editor.parentElement;
     if (quoteInfo(editor).nodes.length || scope?.querySelector('[data-testid*="attachment-preview" i],[data-testid*="media-preview" i]') ||
         [...(scope?.querySelectorAll('input[type="file"]') || [])].some(field => field.files?.length)) return null;
-    const recipient = manualRecipient(editor);
-    return recipient ? {recipient, body:adapter.text(editor), url:location.href} : null;
+    return true;
 }
 document.addEventListener('bt-review-single-body', e => {
     const editor = adapter.editorAt(e.target), button = editor && adapter.buttonFor(editor);
     if (!button) return;
     const context = manualContext(editor,button);
-    if (!context) return notice('无法核实收件人、正文或保护状态。手动发送仅支持可识别会话中的纯文字。');
+    if (!context) return notice('无法核实正文或保护状态。手动发送仅支持纯文字。');
     e.preventDefault();
 },true);
 const forbidden = /[\p{Script=Han}\u2E80-\u2FDF\u3001-\u3003\u3005-\u3011\u3014-\u301F\u3030\u303D\u3100-\u312F\u31A0-\u31BF\u31C0-\u31EF\uFE10-\uFE1F\uFE30-\uFE6F\uFF01-\uFF60]/u;

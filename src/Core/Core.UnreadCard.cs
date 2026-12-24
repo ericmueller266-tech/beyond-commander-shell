@@ -86,19 +86,20 @@ internal static partial class Core
         return total+shared.Values.Sum();
     }
 
-    // Compare the same set before and after a confirmed sample. A mirrored
-    // Signal count can increase locally without increasing the account total.
+    // 静音窗口仍更新自身基线，但不能先于同账号的未静音窗口消耗通知增量。
+    static int NotificationUnread() => UniqueUnread(tabs.Where(t=>config?.mutedBrowsers.Contains(t.key)!=true));
+
     static void ConfirmUnread(Tab t, int count, Dictionary<int,int> signals, Func<Task<UnreadPreview>> read = null)
     {
         int delta = t.unreadInitialized ? count - t.unread : 0;
         t.unreadInitialized = true;
-        int before = delta > 0 ? UniqueUnread(tabs) : 0;
+        int before = delta > 0 ? NotificationUnread() : 0;
         int port = t.type == SdType ? t.signalWebPort : 0;
         if (delta > 0 && port == 0 && count - signals.Values.Sum() == t.unread - t.signalCounts.Values.Sum())
             port = signals.FirstOrDefault(p => p.Value - t.signalCounts.GetValueOrDefault(p.Key) == delta).Key;
         t.signalCounts = signals;
         t.unread = count;
-        if (delta > 0) delta = Math.Min(delta, UniqueUnread(tabs) - before);
+        if (delta > 0) delta = Math.Min(delta, NotificationUnread() - before);
         if (config != null && tabs.Contains(t)) UnreadCard.Update(t, delta, port, read);
     }
 

@@ -4,9 +4,19 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const source = fs.readFileSync(process.argv[2] || path.join(__dirname, '../payload/resources/app/patch/contentscript/wbx-translate.js'), 'utf8');
 const langs = source.slice(source.indexOf('const BT_WB_LANGUAGES'), source.indexOf('];', source.indexOf('const BT_WB_LANGUAGES')) + 2);
-const block = source.slice(source.indexOf('const BT_TONES'), source.indexOf('\n', source.indexOf('function correctionFor(')));
+const block = source.slice(source.indexOf('const BT_TONES'), source.indexOf('function labelFor('));
 const ctx = { TextEncoder }; vm.runInNewContext(langs.replace('const BT_WB_LANGUAGES', 'var BT_WB_LANGUAGES') + '\n' + block + '\nthis.api={normalizeWorkbench,normalizeChatPreferences,correctionFor};', ctx);
 const { normalizeWorkbench, normalizeChatPreferences, correctionFor } = ctx.api;
+
+test('all selectable language targets round-trip through correction memory',()=>{
+  const record={id:'fixture',scope:'chat',lane:'bubble',source:'明天见',text:'fixture',variant:'test'};
+  for(const [to] of ctx.BT_WB_LANGUAGES){
+    const row={...record,to};
+    const saved=ctx.rememberCorrection(normalizeWorkbench(),row);
+    assert.equal(correctionFor(normalizeWorkbench(JSON.parse(JSON.stringify(saved))),row)?.text,row.text,to);
+  }
+  assert.throws(()=>ctx.rememberCorrection(normalizeWorkbench(),{...record,to:'invalid'}),/人工修订格式错误/);
+});
 
 test('new chats get 4 context messages by default', () => {
   assert.equal(normalizeChatPreferences({}).translationContext, 4);
@@ -27,6 +37,16 @@ test('saved corrections still apply when the context changed', () => {
   assert.equal(q('ctx-old'), '他放我鸽子了', 'exact context match wins');
   assert.equal(q('ctx-new'), '他又放我鸽子了', 'otherwise the latest correction for the same sentence');
   assert.equal(correctionFor(wb, { scope: 'chat2', lane: 'bubble', to: 'zh-CN', source: 'Me ha dejado plantado', variant: 'x' }), null, 'other chats are not affected');
+});
+test('editing or removing one variant preserves other exact matches and the latest fallback',()=>{
+  const a={id:'a',scope:'room',lane:'bubble',to:'zh-CN',source:'bank',variant:'river',text:'河岸',updated:1};
+  const b={...a,id:'b',variant:'money',text:'银行',updated:2};
+  const before=normalizeWorkbench({memory:[a,b]});
+  const edited=ctx.rememberCorrection(before,{...a,text:'河畔'});
+  const removed=normalizeWorkbench({...edited,memory:edited.memory.filter(r=>r.id!=='a')});
+  for (const wb of [before,edited,removed])assert.equal(correctionFor(wb,b).text,'银行');
+  assert.equal(correctionFor(edited,a).text,'河畔');
+  assert.equal(correctionFor(removed,a).text,'银行');
 });
 test('context for the draft carries the bubble translation of their messages', () => {
   const fn = source.slice(source.indexOf('    function getRecentContext('), source.indexOf('    function request('));

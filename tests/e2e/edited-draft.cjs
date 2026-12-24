@@ -90,10 +90,16 @@ module.exports=async function editedDraft(page,{url,desktop=false,session}){
       });
       await beat();
       if(kind==='emoji')await button.click();else await editor.press('Enter');
-      const success=['period','emoji','word','rich-delete','han-removed','clear'].includes(kind);
+      const success=['period','emoji','word','rich-delete','han-removed','clear','switch'].includes(kind);
       if(success)await page.waitForFunction(()=>deliveries.length).catch(async e=>{
         console.error(kind,requests,checks,await page.locator('#ct-toast,#bt-main-guard-alert').allTextContents());throw e;
       });
+      else if(kind==='han'){
+        // 等第二次翻译确实完成，避免下一条用例接收到上一条的写入核验。
+        await page.waitForFunction(({selector,out})=>document.querySelector(selector).innerText.trim()===out,
+          {selector:desktop?'.ql-editor':'#box',out});
+        await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
+      }
       else await page.waitForTimeout(950);
       const expected=kind==='clear'?'New english':kind==='emoji'?short+' 😊':kind==='word'?short+' indeed':short;
       assert.equal(requests,kind==='han'?2:1,kind+' translation count');

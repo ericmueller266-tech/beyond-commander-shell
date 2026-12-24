@@ -204,7 +204,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    assert.equal(await evaluate('q.getText().trim()'),'dasd1');
    await input.press('Enter');
    await isolated.locator('#ct-toast').filter({hasText:'未发送'}).waitFor();
-   assert.match(await isolated.locator('#ct-toast').textContent(),/编辑器草稿、会话或保护状态不一致/);
+   assert.match(await isolated.locator('#ct-toast').textContent(),/编辑器草稿或保护状态不一致/);
    assert.deepEqual(await evaluate('delivered'),[]);
    world=electron;
    // Simulate a busy renderer during the synchronous final Quill read.
@@ -230,7 +230,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    await isolated.locator('#ct-toast').evaluate(n=>n.hidden=true);
    await evaluate("q.getText=()=> '中文残留\\n';void 0");
    await input.press('Enter');
-   await isolated.locator('#ct-toast').filter({hasText:'编辑器草稿、会话或保护状态不一致'}).waitFor();
+   await isolated.locator('#ct-toast').filter({hasText:'编辑器草稿或保护状态不一致'}).waitFor();
    assert.deepEqual(reviews,[]);
    assert.deepEqual(await evaluate('delivered'),['dasd1','Restored text']);
    await evaluate(`q.setText('','silent');q.setSelection(0,0,'silent');
@@ -618,17 +618,19 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  });
  const header=page.locator('.module-ConversationHeader');
  const blue=page.locator('.CompositionArea__button-edit');
+ let expectedSends=2;
+ async function sendCurrentBody(){
+   await blue.click();
+   await page.waitForFunction(n=>sent===n,++expectedSends);
+ }
  for(const reason of ['id','title']){
    await editor.fill('approved for Alice');
    await header.evaluate((n,reason)=>{
      if(reason==='id')n.dataset.id='demo-B';else n.firstChild.textContent='Bob';
    },reason);
-   await blue.click();
+   await sendCurrentBody();
    assert.equal(await run('__sdGate.thread()'),'');
    await header.evaluate(n=>{n.dataset.id='demo-A';n.firstChild.textContent='Alice';});
-   await blue.click();
-   await page.waitForTimeout(120);
-   assert.equal(await page.evaluate(()=>sent),2,'conflicting '+reason+' invalidates old approval');
    await editor.fill('');
  }
  await header.evaluate(n=>{selected.replaceChildren();n.removeAttribute('data-id');});
@@ -640,24 +642,16 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
      const title=n.firstChild;
      (attr==='alt'?title.firstElementChild:title).setAttribute(attr,attr==='alt'?'🌞':'Bob');
    },attr);
-   await blue.click();
-   await page.waitForTimeout(140);
-   assert.equal(await page.evaluate(()=>sent),2,'title changed only in '+attr);
+   await sendCurrentBody();
    await header.evaluate(n=>{n.firstChild.removeAttribute('title');n.firstChild.removeAttribute('aria-label');});
  }
  await header.evaluate(n=>{n.firstChild.textContent='Alice';});
  await editor.fill('Only for Alice');
  await header.evaluate(n=>{n.firstChild.textContent='Bob';});
- await blue.click();
- await page.waitForTimeout(150);
- assert.equal(await page.evaluate(()=>sent),2,'a left ID alone cannot carry a draft across header changes');
+ await sendCurrentBody();
  await header.evaluate(n=>{n.firstChild.textContent='Alice';});
- await blue.click();
- await page.waitForTimeout(150);
- assert.equal(await page.evaluate(()=>sent),2,'restoring the title does not restore approval');
  await editor.fill('Rechecked for Alice');
- await blue.click();
- await page.waitForFunction(()=>sent===3);
+ await sendCurrentBody();
  await header.evaluate(n=>{selected.remove();n.removeAttribute('data-id');});
  assert.match(await run('__sdGate.thread()'),/^signal:header-/);
  await page.evaluate(()=>{
@@ -819,6 +813,27 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    },choice);
    await page.keyboard.press('Control+c');
    assert.equal(await run('globalThis.__copiedDemo'),expected);
+ }
+ await page.evaluate(()=>{
+   document.querySelector('#copy-fixture').innerHTML='<div class="module-message"><div class="module-message__author">Alex</div><div class="module-quote"><time>引用时间</time></div><time datetime="2026-01-02T12:45:00Z">昨天</time><div class="module-message__text"> abc def ghi <br><img alt="😊"> end <div data-tr-owned="1" class="ct-row"><span>甲 乙 丙</span><button>刷新</button></div></div></div>';
+ });
+ const stamp=await run("globalThis.__btCustomerStamp(document.querySelector('#copy-fixture .module-message > time'))");
+ assert.match(stamp,/GMT/);
+ for(const [choice,expected] of [['spaces',' def '],['blank',' '],['break',' \n😊 '],['translation',' 乙 '],
+   ['omit-space','abc def ghi \n😊 end '],['whole','Alex · '+stamp+'：abc def ghi \n😊 end']]){
+   await page.evaluate(choice=>{
+     const a=document.querySelector('#copy-fixture .module-message__text'),r=document.createRange();
+     const t=a.querySelector('span').firstChild;
+     if(choice==='translation'){r.setStart(t,1);r.setEnd(t,4);}
+     else if(choice==='omit-space'){r.setStart(a.firstChild,1);r.setEnd(a,4);}
+     else if(choice==='whole'){r.setStart(a,0);r.setEnd(a,4);}
+     else if(choice==='break'){r.setStart(a.firstChild,12);r.setEnd(a.childNodes[3],1);}
+     else {r.setStart(a.firstChild,4);r.setEnd(a.firstChild,choice==='blank'?5:9);}
+     getSelection().removeAllRanges();getSelection().addRange(r);
+   },choice);
+   await run('globalThis.__copiedDemo=null');
+   await page.keyboard.press('Control+c');
+   assert.equal(await run('globalThis.__copiedDemo'),expected,choice);
  }
  await page.evaluate(()=>document.querySelector('#copy-fixture').remove());
  const unreadRow=page.locator('[data-id="demo-B"]');

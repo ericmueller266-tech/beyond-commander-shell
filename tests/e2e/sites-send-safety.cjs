@@ -793,25 +793,36 @@ async function routeChecks(page) {
       store['bt:hanMode:v1']={[hostname]:true};
       store['gm:translate:chat-tr-all-v3:'+origin]={draft:'edge',sendMode:'quick',lang:'en',reverse:'off',
         bubble:'off',livePreview:false,btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
-      hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
-        body:Buffer.from(JSON.stringify([{translations:[{text:'Hello',to:'en'}]}])).toString('base64')});
-      for (const action of url===voice?['normal','switch','change']:label==='abc'?['normal','hash']:['normal']){
+      const cases=url===voice?['normal','switch','change']:label==='abc'?['normal','hash']:
+        label==='Alice'?['normal','lateTranslation','sameTitle','stableId']:['normal'];
+      for (const action of cases){
         const stages=[];
+        const replaceHeader=()=>page.evaluate(()=>{
+          const old=document.querySelector('header');
+          old.replaceWith(old.cloneNode(true));
+          document.querySelector('#conversation-message-list').replaceChildren(document.createTextNode('New history'));
+        });
+        hooks.fetch=async d=>{
+          if(action==='lateTranslation')await replaceHeader();
+          return {status:200,url:d.url,headers:{'content-type':'application/json'},
+            body:Buffer.from(JSON.stringify([{translations:[{text:'Hello',to:'en'}]}])).toString('base64')};
+        };
         hooks.verifyDraft=async d=>{
           stages.push(d.stage);
           if(d.stage==='send' && action==='switch')await page.evaluate(()=>history.replaceState({},'','?itemId=t.other'));
           if(d.stage==='send' && action==='hash')await page.evaluate(()=>{location.hash='#/chat/new';});
           if(d.stage==='send' && action==='change')await field.evaluate(n=>{n.value='中文';});
+          if(d.stage==='send' && ['sameTitle','stableId'].includes(action))await replaceHeader();
           return 'ok';
         };
         // Hash-only navigation reuses the document and its delivery log.
         await page.goto('about:blank');
         await page.goto(url);
         await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
-        await page.evaluate(noTitle=>{
-          document.querySelector('#main').removeAttribute('data-conversation-id');
+        await page.evaluate(({noTitle,stable})=>{
+          if(!stable)document.querySelector('#main').removeAttribute('data-conversation-id');
           if(noTitle)document.querySelector('header').remove();
-        },label===hostname+'/messaging');
+        },{noTitle:label===hostname+'/messaging',stable:action==='stableId'});
         await field.evaluate(mountEditor,'textarea');
         if(action==='normal'){
           await send.click();
@@ -819,13 +830,21 @@ async function routeChecks(page) {
           assert.deepEqual(await page.evaluate(()=>sent),[]);
         }
         await field.press('Enter');
+        if(action==='lateTranslation'){
+          await page.locator('#ct-toast').filter({hasText:'已停止写入'}).waitFor();
+          assert.equal(await field.inputValue(),'你好');
+          assert.deepEqual(stages,[]);
+          assert.deepEqual(await page.evaluate(()=>sent),[]);
+          continue;
+        }
         await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
         assert.deepEqual(await page.evaluate(()=>sent),[]);
         await field.press('Enter');
-        if(action==='normal')await page.waitForFunction(()=>sent.length);
+        const expected=action!=='change';
+        if(expected)await page.waitForFunction(()=>sent.length);
         else await page.waitForTimeout(900);
         assert.deepEqual(stages,['write','send'],url);
-        assert.deepEqual(await page.evaluate(()=>sent),action==='normal'?[['click','Hello']]:[],url);
+        assert.deepEqual(await page.evaluate(()=>sent),expected?[['click','Hello']]:[],url+' '+action);
       }
     }
     console.log('PASS query, hash, fixed URL, manual labels and late conversation/draft changes');

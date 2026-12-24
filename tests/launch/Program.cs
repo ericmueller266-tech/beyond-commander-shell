@@ -62,6 +62,67 @@ internal static partial class Core
         Console.WriteLine("PASS editor failure codes, timeout and private body isolation");
     }
 
+    static async Task CheckWaRepair()
+    {
+        var prior=(config,activeId,activeSlot);
+        config=new Config();
+        var tab=new Tab{id=23456,type="chrome",name="fixture"};
+        tabs.Add(tab);
+        activeId=tab.id;
+        try {
+            foreach(var mode in new[]{"diagnostic","clearing","same-origin","target","session","intent","wrong-origin","no-loader","stable"}){
+                tab.navActive="page";
+                string origin=mode=="wrong-origin"?"https://example.org":"https://web.whatsapp.com";
+                string loader=mode=="no-loader"?"":"a";
+                int cleared=0,reloaded=0;
+                string reloadLoader=null;
+                tab.pipe=new Cdp(raw=>{
+                    var msg=JsonNode.Parse(raw);
+                    if(J.S(msg,"sessionId")!="s")throw new Exception("wrong repair session");
+                    var args=msg["params"];
+                    object result=new{};
+                    switch(J.S(msg,"method")){
+                        case "Page.getFrameTree":
+                            result=new{frameTree=new{frame=new{url=origin+"/",securityOrigin=origin,loaderId=loader}}};
+                            break;
+                        case "Runtime.evaluate":
+                            if(J.S(args,"expression")=="location.origin")result=new{result=new{value=origin}};
+                            else {
+                                if(mode=="diagnostic"){origin="https://example.org";loader="b";}
+                                if(mode=="same-origin")loader="b";
+                                if(mode=="target")tab.navActive="other";
+                                if(mode=="session")tab.pipe.pageTarget.Remove("s");
+                                if(mode=="intent")tab.navIntent++;
+                                result=new{result=new{value=""}};
+                            }
+                            break;
+                        case "Storage.clearDataForOrigin":
+                            if(J.S(args,"origin")!="https://web.whatsapp.com" || J.S(args,"storageTypes")!="service_workers,cache_storage")
+                                throw new Exception("unexpected storage scope");
+                            cleared++;
+                            if(mode=="clearing"){origin="https://example.org";loader="b";}
+                            break;
+                        case "Page.reload":
+                            if(!J.IsTrue(args["ignoreCache"]))throw new Exception("repair must bypass cache");
+                            reloaded++;
+                            reloadLoader=J.S(args,"loaderId");
+                            break;
+                        default: throw new Exception("unexpected repair command");
+                    }
+                    tab.pipe.Receive(J.Stringify(new{id=(int)msg["id"],result}));
+                });
+                tab.pipe.pageTarget["s"]="page";
+                try {
+                    var ok=(bool)await navAction("repairWa",J.Node(new{tabId=tab.id,target="page"}));
+                    if(ok!=(mode=="stable") || cleared!=(mode is "stable" or "clearing"?1:0) ||
+                       reloaded!=(mode=="stable"?1:0) || ok&&reloadLoader!="a")
+                        throw new Exception($"repair {mode}: clear={cleared}, reload={reloaded}, ok={ok}");
+                } finally {tab.pipe.Close();}
+            }
+        } finally {tabs.Remove(tab);(config,activeId,activeSlot)=prior;}
+        Console.WriteLine("PASS WhatsApp repair stays bound to the selected document");
+    }
+
     static async Task CheckReloadSession()
     {
         foreach(var mode in new[]{"active","switch","rejected","other"}){
@@ -154,7 +215,164 @@ internal static partial class Core
         patchPageRequest(broken, sid, paused);
         if (!rejected.SequenceEqual(new[] { "Fetch.continueResponse", "Fetch.failRequest" }))
             throw new Exception("response errors must not bypass the response policy");
+        // A managed 200 carries a policy change. A protocol rejection must
+        // never silently resume it with the original headers.
+        var managed=paused.DeepClone();
+        managed["responseStatusCode"]=200;
+        managed["responseStatusText"]="";
+        managed["responseHeaders"]=new JsonArray();
+        var commands=new List<JsonNode>();
+        Cdp failed=null;
+        failed=new Cdp(raw=>{
+            var cmd=JsonNode.Parse(raw);
+            commands.Add(cmd);
+            int id=(int)cmd["id"];
+            failed.Receive(commands.Count==1
+                ? J.Stringify(new{id,error=new{code=-32602,message="Invalid params"}})
+                : J.Stringify(new{id,result=new{}}));
+        });
+        var managedPage=new PatchPage{cdp=failed,sid=sid};
+        patchPages.Add(managedPage);
+        try { patchPageRequest(failed,sid,managed); }
+        finally { patchPages.Remove(managedPage); failed.Close(); }
+        if(commands.Count!=2 || J.S(commands[0],"method")!="Fetch.continueResponse" ||
+           !J.Stringify(commands[0]["params"]).Contains("publickey-credentials-get=()") ||
+           J.S(commands[1],"method")!="Fetch.failRequest" ||
+           J.S(commands[1]["params"],"errorReason")!="Failed" ||
+           commands.Any(cmd=>J.S(cmd,"sessionId")!=sid || J.S(cmd["params"],"requestId")!=requestId))
+            throw new Exception("unexpected managed document rejection handling");
         Console.WriteLine("PASS 302 response resume and legacy Chromium fallback");
+    }
+
+    static async Task CheckBrowserRecovery()
+    {
+        var saved=config;
+        config=new Config { ownBar=false };
+        try {
+            using var window=new Control();
+            foreach(var type in new[]{"ads","bit"}){
+                var record=new Tab { navRetryUrl="invalid endpoint" };
+                var tab=new Tab { type=type,key=type+":test",launchRecord=record,hwnd=window.Handle,windowPid=(uint)Environment.ProcessId };
+                tabs.Add(tab);
+                try {
+                    if(type=="bit"){ tab.cdp=new Cdp(_=>{});tab.cdp.Close(); }
+                    if(navWanted(tab)||!tab.OwnsWindow)throw new Exception("browser recovery fixture");
+                    await inspectPatch(tab);
+                    if(tab.navFailures!=1)throw new Exception("native bar prevented "+type+" connection recovery");
+                    await inspectPatch(tab);
+                    if(tab.navFailures!=1)throw new Exception("connection retry ignored backoff");
+                    tab.navRetryAt=0;tab.windowPid=0;
+                    await inspectPatch(tab);
+                    if(tab.navFailures!=1)throw new Exception("connection retry lost window ownership");
+                } finally { tabs.Remove(tab); }
+            }
+        } finally { config=saved; }
+        Console.WriteLine("PASS browser recovery without custom navigation bar");
+    }
+
+    static async Task CheckGreenRecovery()
+    {
+        const string sid="switch-test",key="chrome:switch-test";
+        var saved=config;
+        config=new Config();
+        var registrations=new HashSet<string>{"iso","main"};
+        int reloads=0;
+        string fail="Page.reload";
+        Task reverse=null;
+        bool flip=false,missingId=false;
+        Cdp c=null;
+        c=new Cdp(raw=>{
+            var msg=JsonNode.Parse(raw);
+            int id=(int)msg["id"];
+            var method=J.S(msg,"method");
+            if(method=="Page.reload")reloads++;
+            if(fail==method){
+                fail=null;
+                c.Receive(J.Stringify(new{id,error=new{code=-32000,message="fixture rejection"}}));
+                return;
+            }
+            var identifier=Guid.NewGuid().ToString();
+            if(method=="Page.removeScriptToEvaluateOnNewDocument"){
+                if(!registrations.Remove(J.S(msg["params"],"identifier")))throw new Exception("stale script identifier");
+                if(flip){
+                    flip=false;config.extra["greenMode"]=false;
+                    reverse=applyGreen(null);
+                }
+            }
+            if(method=="Page.addScriptToEvaluateOnNewDocument"){
+                registrations.Add(identifier);
+                if(missingId)identifier=null;
+            }
+            c.Receive(J.Stringify(new{id,result=new{identifier}}));
+        });
+        var owner=new Tab{key=key,type="chrome",pipe=c};
+        var page=new PatchPage{cdp=c,sid=sid,isoId="iso",mainId="main"};
+        c.pages.Add(sid);pending.Add(owner);patchPages.Add(page);injectBeforeMigration.Add(key);
+        try {
+            config.extra["greenMode"]=true;
+            await applyGreen(null);
+            if(await inspectPatch(owner)!="partial")throw new Exception("rejected green refresh reported ready");
+            await applyGreen(null,"chrome:another");
+            if(reloads!=1)throw new Exception("unrelated confirmation retried a failed refresh");
+            await applyGreen(null);
+            if(!page.green||reloads!=2||registrations.Count!=2)throw new Exception("rejected green refresh was never retried");
+            config.extra["greenMode"]=false;
+            fail="Page.addScriptToEvaluateOnNewDocument";
+            await applyGreen(null);
+            if(await inspectPatch(owner)!="partial")throw new Exception("partial registration reported ready");
+            await applyGreen(null);
+            if(page.green||reloads!=3||registrations.Count!=2)throw new Exception("partial registration not repaired");
+            config.extra["greenMode"]=true;
+            flip=true;
+            await applyGreen(null);
+            await reverse;
+            if(page.green||reloads!=4||registrations.Count!=2)throw new Exception("superseded mode retained");
+            page.ctx=42;
+            page.chat=true;
+            if(!DraftSessionReady(page,42,key))throw new Exception("recovered fixture not ready");
+            missingId=true;
+            config.extra["greenMode"]=true;
+            await applyGreen(null);
+            config.extra["greenMode"]=false;
+            await applyGreen(null);
+            if(DraftSessionReady(page,42,key)||reloads!=4||registrations.Count!=2||await inspectPatch(owner)!="partial")
+                throw new Exception("uncertain registration accepted or duplicated");
+        } finally {
+            injectBeforeMigration.Remove(key);patchPages.Remove(page);pending.Remove(owner);c.Close();config=saved;
+        }
+        Console.WriteLine("PASS green mode rejection, partial registration and reversal");
+    }
+
+    static async Task CheckDestroyedTargetState()
+    {
+        var saved=config;
+        config=new Config{downloadFolder=Path.GetTempPath()};
+        Cdp client=null;
+        client=new Cdp(raw=>client.Receive(J.Stringify(new{id=(int)J.Parse(raw)["id"],result=new{}})));
+        const string live="repair-live";
+        try {
+            await followTheme(client,"fixture",true);
+            var at=Now;
+            injectRepairs[live]=at;
+            guardMisses[live]=1;
+            client.pages.Add("old-session");
+            client.pageTarget["old-session"]=live;
+            client.Receive(J.Stringify(new{method="Target.detachedFromTarget",@params=new{sessionId="old-session",targetId=live}}));
+            int repairs=injectRepairs.Count, misses=guardMisses.Count;
+            for(int i=0;i<256;i++){
+                string targetId="repair-closed-"+i;
+                injectRepairs[targetId]=at;
+                guardMisses[targetId]=2;
+                client.Receive(J.Stringify(new{method="Target.targetDestroyed",@params=new{targetId}}));
+            }
+            if(injectRepairs.Count!=repairs||guardMisses.Count!=misses)
+                throw new Exception("destroyed targets retained repair state");
+            if(injectRepairs[live]!=at||guardMisses[live]!=1)
+                throw new Exception("session detach reset the live target cooldown");
+        } finally {
+            client.Close();config=saved;injectRepairs.Remove(live);guardMisses.Remove(live);
+        }
+        Console.WriteLine("PASS destroyed target cleanup and live session cooldown");
     }
 
     static async Task CheckInjectionRepair()
@@ -204,8 +422,12 @@ internal static partial class Core
         {
             CheckRedirectResume();
             await CheckReloadSession();
+            await CheckWaRepair();
             await CheckSendEditorReasons();
             injectIsolated="fixture-isolated";injectMain="fixture-main";
+            await CheckGreenRecovery();
+            await CheckBrowserRecovery();
+            await CheckDestroyedTargetState();
             c.pages.Add(sid);other.pages.Add(sid);
             retryInjection(c,sid,"first");retryInjection(other,sid,"second");
             if (injectRetries[(c,sid)]!=1 || injectRetries[(other,sid)]!=1)throw new Exception("session collision");
@@ -366,8 +588,48 @@ internal static partial class Core
         }finally{File.Delete(file);File.Delete(file+".bak");}
     }
 
+    static void CheckFollowupLimits()
+    {
+        var dir=Directory.CreateTempSubdirectory("signal-followup-");
+        try {
+            var store=new SignalBridge.ContactStore(dir.FullName);
+            const string id="287b5d8d-4647-4387-a67f-b14e395cf200";
+            var web=store.Read(id);
+            web["fields"]["notes"]="";
+            var local=J.Node(new{job=new string('x',2001),notes=new string('y',3000),city="B"});
+            JsonObject Payload()=>SdWebBody(SdShared(SdMergeContact(local,null,web)),web["revision"]);
+            var oversized=Payload();
+            if(SdFollowupProblem(oversized,out var blocked)?.Contains("职业")!=true || blocked!=null ||
+               J.S(local,"job").Length!=2001 || J.S(oversized["fields"],"job").Length!=2001)
+                throw new Exception("overlong field must remain intact and explain why sync paused");
+            try {store.Write(id,oversized);throw new Exception("bridge accepted overlong field");}
+            catch(SignalBridge.BridgeHttpException e) when(e.Message=="资料字段过长或格式无效"){}
+            local["job"]=new string('z',2000);
+            var corrected=Payload();
+            corrected["records"].AsArray().Add(J.Node(new{id="a",time=1,content=new string('c',100000)}));
+            if(SdFollowupProblem(corrected,out var body)!=null || J.S(J.Parse(body)["fields"],"notes").Length!=3000)
+                throw new Exception("valid field or separately stored note rejected");
+            store.Write(id,J.Parse(body));
+            var saved=store.Read(id);
+            if(J.N0(saved,"revision")!=1 || J.S(saved["fields"],"city")!="B" || J.S(saved["fields"],"job").Length!=2000)
+                throw new Exception("sync failed to resume after correction");
+            corrected["records"][0]["content"]=new string('c',100001);
+            if(SdFollowupProblem(corrected,out _)?.Contains("100000")!=true)throw new Exception("overlong record");
+            corrected["records"][0]["content"]="ok";
+            corrected["records"][0]["id"]=new string('i',101);
+            if(SdFollowupProblem(corrected,out _)?.Contains("编号")!=true)throw new Exception("overlong record id");
+            corrected["records"]=new JsonArray(Enumerable.Range(0,10001).Select(i=>J.Node(new{id=i.ToString(),time=i,content="ok"})).ToArray());
+            if(SdFollowupProblem(corrected,out _)?.Contains("10000")!=true)throw new Exception("record count limit");
+            corrected["records"]=new JsonArray();
+            corrected["baseNote"]=new string('n',SignalBridge.BridgeFollowup.BodyLimit);
+            if(SdFollowupProblem(corrected,out _)?.Contains("容量")!=true)throw new Exception("sync size limit");
+        } finally {dir.Delete(true);}
+        Console.WriteLine("PASS Signal follow-up limits, local retention and corrected bridge write");
+    }
+
     static async Task CheckTranscriptPages()
     {
+        CheckFollowupLimits();
         JsonNode Page(string id,bool older=true)=>new JsonObject{["oldest"]=id,["older"]=older};
         var pages=new Queue<JsonNode>(new[]{Page("a"),Page("b"),Page("b",false)});
         var result=await SdOlderPages(Page("a"),_=>Task.FromResult(pages.Dequeue()),_=>Task.CompletedTask);
@@ -1275,8 +1537,45 @@ internal static partial class Core
         if (await mainWin.ExecJs("!!document.querySelector('#btnSettings') && typeof window.bt.state === 'function'") != "true")
             throw new Exception("Missing settings or IPC");
     }
+    static void CheckBackupRetention()
+    {
+        var root = Directory.CreateTempSubdirectory("beyond-retention-").FullName;
+        try {
+            var day = new DateTime(2026,1,1,12,34,56);
+            DurableFile.WriteText(Path.Combine(root,"config.json"),"{}");
+            DurableFile.WriteText(Path.Combine(root,"patch-data","test.json"),"fixture");
+            string daily = Path.Combine(root,"backups","daily");
+            var first = Maint.dailyBackup(root,now:day);
+            var manual = Maint.dailyBackup(root,manual:true,now:day);
+            var second = Maint.dailyBackup(root,manual:true,now:day);
+            string prefix = Path.GetFileName(first.dir);
+            string[] outside = {
+                Path.Combine(daily,prefix+"_notes.txt"),
+                Path.Combine(daily,prefix+"_archive","config.json"),
+                Path.Combine(daily,prefix+"_101010","notes.txt"),
+                Path.Combine(daily,prefix+"_101011","patch-data","notes.txt"),
+                Path.Combine(daily,"2099-01-01_extra","config.json")
+            };
+            foreach (string path in outside) DurableFile.WriteText(path,"keep");
+            DurableFile.WriteText(Path.Combine(daily,prefix+"_101011","config.json"),"{}");
+            for (int i=1; i<7; i++) Maint.dailyBackup(root,now:day.AddDays(i));
+            if (!Directory.Exists(first.dir)) throw new Exception("Unrelated items displaced a backup");
+            Maint.dailyBackup(root,now:day.AddDays(7));
+            if (outside.Any(path => !File.Exists(path) || File.ReadAllText(path)!="keep"))
+                throw new Exception("Backup rotation touched unrelated files");
+            if (new[]{first,manual,second}.Any(copy=>Directory.Exists(copy.dir)))
+                throw new Exception("Expired daily or manual backups remain");
+            if (Maint.listBackups(root).Any(x=>x.name.EndsWith("_archive") || x.name.EndsWith("_extra")))
+                throw new Exception("Non-backup directories offered for restore");
+            var protectedCopy = Maint.dailyBackup(root,manual:true,now:day.AddDays(1));
+            Maint.dailyBackup(root,now:day.AddDays(8),preserveDay:Path.GetFileName(protectedCopy.dir)[..10]);
+            if (!File.Exists(Path.Combine(protectedCopy.dir,"config.json"))) throw new Exception("Restore source day expired");
+            Console.WriteLine("PASS daily backup retention and unrelated file preservation");
+        } finally { Directory.Delete(root,true); }
+    }
     static void CheckStorage()
     {
+        CheckBackupRetention();
         var root = Directory.CreateTempSubdirectory("beyond-storage-").FullName;
         try {
             var config = Path.Combine(root,"config.json");

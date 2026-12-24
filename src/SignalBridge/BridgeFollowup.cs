@@ -7,6 +7,7 @@ namespace BeyondShell.SignalBridge;
 // Resolve each write afresh: a previous GET may precede a relink or contact merge.
 internal sealed class BridgeFollowup(IBridgeReader bridge, int port, ContactStore contacts, Action<JsonObject> broadcast, LocalNotesStore notes)
 {
+    internal const int BodyLimit = 8 << 20;
     static BridgeReply Error(int status, string error) => new(status,new JsonObject { ["error"]=error });
     static string Encode(string key) => Uri.EscapeDataString(key).Replace("%21","!").Replace("%27","'")
         .Replace("%28","(").Replace("%29",")").Replace("%2A","*");
@@ -25,7 +26,7 @@ internal sealed class BridgeFollowup(IBridgeReader bridge, int port, ContactStor
         JsonNode data=null;
         if (method=="POST")
         {
-            try { data=await BridgeWriteApi.ReadBody(input,8<<20,token); }
+            try { data=await BridgeWriteApi.ReadBody(input,BodyLimit,token); }
             catch (BridgeHttpException e) { return Error(e.StatusCode>0 ? e.StatusCode : 400,e.Message).ToHttp(); }
         }
         if (desktop)

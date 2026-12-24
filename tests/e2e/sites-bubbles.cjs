@@ -98,6 +98,27 @@ function layout(site){
  await editor.fill('明天见');await editor.press('Enter');
  await p.waitForFunction(()=>{const n=document.querySelector('#entry');return (n.value||n.innerText).includes('See you tomorrow')},null,{timeout:3500}).catch(()=>{});
  report.translateInput=await editor.evaluate(n=>(n.value||n.innerText).includes('See you tomorrow'));
+ if(provider==='edge'&&site.includes('whatsapp')){
+   const row=p.locator('.incoming .ct-row');
+   await p.locator('select[aria-label="发送语言"]').selectOption('it',{force:true});
+   await row.hover();
+   await p.locator('[aria-label="修正并记住"]').first().click();
+   await p.locator('[aria-label="人工修订译文"]').fill('明天再见');
+   await p.getByText('保存修订并应用',{exact:true}).click();
+   await p.getByText(/修订已记住|消息已变化|修订保存失败/).first().waitFor();
+   report.correctAfterSettings=await row.evaluate(n=>n.innerText.includes('明天再见'));
+   await p.getByText('忘记这条修订',{exact:true}).click();
+   await row.filter({hasText:'中文译文'}).waitFor();
+   report.forgotCorrection=await p.getByText('当前聊天已保存 0 条',{exact:true}).isVisible();
+   await p.locator('.bp-head').getByText('关闭',{exact:true}).click();
+   await row.hover();
+   await p.locator('[aria-label="修正并记住"]').first().click();
+   await p.locator('[aria-label="人工修订译文"]').fill('不可写入其他消息');
+   await p.locator('.incoming').evaluate(n=>n.dataset.id='replacement');
+   await p.getByText('保存修订并应用',{exact:true}).click();
+   await p.locator('.bp-status').filter({hasText:'消息已变化，请重新打开修订'}).waitFor();
+   report.replacedBubbleBlocked=await row.evaluate(n=>!n.innerText.includes('不可写入其他消息'));
+ }
  report.block=await p.evaluate(()=>sends===0);
  report.clean=err.length===0;
  report.route=provider==='deepl'?calls.filter(u=>u.includes('api-free.deepl.com/v2/translate')).length>=3:!calls.some(u=>u.includes('deepl.com'));

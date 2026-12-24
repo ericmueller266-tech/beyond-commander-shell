@@ -339,7 +339,7 @@ function createProductivityTools({parent=document.body,getValue,setValue,getCont
   if(editor){const form=make('section',undefined,body);form.className='bp-editor';let fields;if(kind==='phrases')fields={title:field('回复标题',form,editor.title||'',false,80),group:field('分组',form,editor.group||'',false,40),body:field('回复正文',form,editor.body||'',true,8000)};else{fields={source:field('原词',form,editor.source||'',false,100),target:field('固定译法',form,editor.target||'',false,160)};const l=make('label','目标语言',form),n=make('select',undefined,l);n.setAttribute('aria-label','术语目标语言');for(const [id,name]of TERM_LANGUAGES)make('option',name,n).value=id;n.value=editor.language||'en';fields.language=n;}
    const actions=make('div',undefined,form);actions.className='bp-row';button('保存'+(kind==='phrases'?'回复':'术语'),actions,async()=>{try{const next=value(),r={...editor,...Object.fromEntries(Object.entries(fields).map(([k,n])=>[k,n.value]))},i=next[kind].findIndex(p=>p.id===r.id);if(i<0)next[kind].push(r);else next[kind][i]=r;if(await persist(next)){editor=null;render();message('已保存');}}catch(e){message(e.message,true);}}).className='bp-primary';button('取消编辑',actions,()=>{editor=null;render();});
   }
-  const list=make('div',undefined,body);list.dataset.productivityList=kind;function fill(){list.replaceChildren();const rows=data[kind].filter(r=>JSON.stringify(kind==='phrases'?[r.title,r.body,r.group]:[r.source,r.target,r.language]).toLowerCase().includes(query.toLowerCase().trim()));if(kind==='phrases')rows.sort((a,b)=>Number(b.pinned)-Number(a.pinned));if(!rows.length)make('div',kind==='phrases'?'还没有匹配的回复，先新建一条。':'还没有匹配的术语，填写原词和固定译法。',list).className='bp-empty';for(const r of rows){const card=make('article',undefined,list);card.className='bp-card';make('h4',kind==='phrases'?(r.pinned?'★ ':'')+r.title:r.source+' → '+r.target,card);if(kind==='phrases'){make('p',r.group||'未分组',card).className='bp-small';make('pre',r.body,card);}else make('p',TERM_LANGUAGES.find(([id])=>id===r.language)?.[1]||r.language,card);const actions=make('div',undefined,card);actions.className='bp-row';if(kind==='phrases'){button('填入草稿',actions,async()=>{try{if(getContext()!==context)throw Error('聊天已切换，请关闭工具箱后重新打开');await insertPhrase(r.body,context);close(false);notify('已追加到草稿，请核对后发送');}catch(e){message(e.message,true);}});button(r.pinned?'取消置顶':'置顶',actions,async()=>{const next=value();next.phrases=next.phrases.map(p=>p.id===r.id?{...p,pinned:!p.pinned}:p);if(await persist(next))render();});}button('编辑',actions,()=>{editor={...r};render();});button('删除',actions,async()=>{if(!confirm('删除这条'+(kind==='phrases'?'回复':'术语')+'？'))return;const next=value();next[kind]=next[kind].filter(p=>p.id!==r.id);if(await persist(next)){editor=null;render();}});}make('p','已保存 '+data[kind].length+' / '+PRODUCTIVITY_LIMITS[kind]+' 条',list).className='bp-small';}search.oninput=()=>{query=search.value;fill();};fill();
+  const list=make('div',undefined,body);list.dataset.productivityList=kind;function fill(){list.replaceChildren();const rows=data[kind].filter(r=>JSON.stringify(kind==='phrases'?[r.title,r.body,r.group]:[r.source,r.target,r.language]).toLowerCase().includes(query.toLowerCase().trim()));if(kind==='phrases')rows.sort((a,b)=>Number(b.pinned)-Number(a.pinned));if(!rows.length)make('div',kind==='phrases'?'还没有匹配的回复，先新建一条。':'还没有匹配的术语，填写原词和固定译法。',list).className='bp-empty';for(const r of rows){const card=make('article',undefined,list);card.className='bp-card';make('h4',kind==='phrases'?(r.pinned?'★ ':'')+r.title:r.source+' → '+r.target,card);if(kind==='phrases'){make('p',r.group||'未分组',card).className='bp-small';make('pre',r.body,card);}else make('p',TERM_LANGUAGES.find(([id])=>id===r.language)?.[1]||r.language,card);const actions=make('div',undefined,card);actions.className='bp-row';if(kind==='phrases'){button('填入草稿',actions,async()=>{try{if(getContext()!==context)throw Error('聊天已切换，请关闭工具箱后重新打开');close(false);await insertPhrase(r.body,context);notify('已追加到草稿，请核对后发送');}catch(e){message(e.message,true);}});button(r.pinned?'取消置顶':'置顶',actions,async()=>{const next=value();next.phrases=next.phrases.map(p=>p.id===r.id?{...p,pinned:!p.pinned}:p);if(await persist(next))render();});}button('编辑',actions,()=>{editor={...r};render();});button('删除',actions,async()=>{if(!confirm('删除这条'+(kind==='phrases'?'回复':'术语')+'？'))return;const next=value();next[kind]=next[kind].filter(p=>p.id!==r.id);if(await persist(next)){editor=null;render();}});}make('p','已保存 '+data[kind].length+' / '+PRODUCTIVITY_LIMITS[kind]+' 条',list).className='bp-small';}search.oninput=()=>{query=search.value;fill();};fill();
  }
  function close(restore=true){root.hidden=true;editor=null;clearInterval(watcher);watcher=null;if(restore&&previousFocus?.isConnected)previousFocus.focus();}
  function open(tab='phrases'){if(saving)return;active=Object.hasOwn(tabs,tab)?tab:'phrases';context=getContext();query='';editor=null;previousFocus=doc.activeElement;root.hidden=false;render();tabs[active].focus();clearInterval(watcher);watcher=setInterval(()=>{if(active==='review')try{if(context!==getContext()||(reviewWasVisible&&!getReview()))close(false);}catch{close(false);}},300);}
@@ -964,22 +964,42 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
     function webInstruction(lane,text,to,mode='translate'){return isAIProvider(cfg[lane])?terminologyPrompt(withAddress(tonePrompt(getCustomPrompt(cfg.prompts,mode==='reply'?'reply':lane),cfg.tone),lane),cfg.productivity,text,to):'';}
     function webVariant(lane,text,to,contextMessages=[],mode='translate'){return JSON.stringify([channelSignature(lane),promptSignature(webInstruction(lane,text,to,mode)),...(contextMessages.length?[contextSignature(contextMessages)]:[])]);}
     function webReviewRecord(){const r=currentReview();return r?{scope:webChatKey(),lane:'draft',to:r.language,source:r.original,text:r.translated,variant:r.memoryVariant||webVariant('draft',r.original,r.language,r.contextMessages||[]),context:r.contextMessages||[],configRevision:r.config}:null;}
+    function refreshCorrection(record,previous){
+        if(record?.lane!=='bubble'||record.scope!==webChatKey())return;
+        for(const [el,row] of records){
+            if(!row.ready||row.src!==record.source||row.to!==record.to||!el.isConnected||!sameBubble(el,row)||original(el)!==row.src)continue;
+            const query={...record,variant:row.memoryVariant};
+            const saved=correctionFor(cfg.workbench,query);
+            if(saved?.text===correctionFor(previous,query)?.text)continue;
+            if(saved){
+                row.output=saved.text;
+                row.text.textContent=renderedTranslation(row.src,saved.text);
+            }else{
+                row.row.remove();
+                records.delete(el);
+            }
+        }
+    }
     async function saveWebCorrection(record,text){
         if(!webChatKey()||record.scope!==webChatKey())throw Error('聊天已切换，请重新打开修订');
-        const exists=record.id&&cfg.workbench.memory.some(r=>r.id===record.id),r=currentReview();if(!exists&&record.lane==='bubble'&&![...records].some(([el,row])=>el.isConnected&&row.ready&&row.src===record.source&&original(el)===record.source&&row.sig===configRev))throw Error('消息已变化，请重新打开修订');
+        const exists=record.id&&cfg.workbench.memory.some(r=>r.id===record.id),r=currentReview();
+        // 已完成的译文可跨设置版本保留，修订只认打开时的消息行和编辑期间的配置版本。
+        if(!exists&&record.lane==='bubble'&&![...records].some(([el,row])=>record.editId&&row.editId===record.editId&&el.isConnected&&row.ready&&row.to===record.to&&row.src===record.source&&original(el)===record.source&&sameBubble(el,row)))throw Error('消息已变化，请重新打开修订');
         if(!exists&&record.configRevision!==configRev)throw Error('翻译设置已变化，请重新打开修订');
         if(!exists&&record.lane==='draft'&&(!r||r.original!==record.source||r.translated!==record.text))throw Error('草稿已变化，未写入旧修订');
         if(record.lane==='draft'){const problem=chineseProblem(text);if(problem&&record.to!=='ja')throw Error(problem.message);if(text.length>12000)throw Error('修订超过草稿长度限制');}
         const old=cfg,el=editor,mark=stamp(el),oldText=value(el),oldReview=r;cfg={...cfg,workbench:rememberCorrection(cfg.workbench,{...record,text})};if(!await saveCfg()){cfg=old;throw Error('修订保存失败，原数据保留');}
         if(record.lane==='draft'&&oldReview&&oldReview.original===record.source&&editor===el&&stamp(el)===mark&&value(el)===oldText&&oldReview.translated===oldText){writing=true;try{if(!await forceSetText(el,text))throw Error('修订已记住，但填入未稳定，请核对输入框');if(editor!==el||stamp(el)!==mark)throw Error('聊天已切换，未授权发送');observed=value(el);editRev++;translated=snapshot(el);lastOriginal=record.source;lastTranslated=value(el);review={...snapshot(el),original:record.source,translated:value(el),language:record.to,provider:oldReview.provider,memoryVariant:record.variant,contextMessages:record.context||[]};}finally{writing=false;}}
+        refreshCorrection(record,old.workbench);
         scheduleScan();
     }
-    function openMessageCorrection(el){const r=records.get(el);if(!r||!r.ready||r.src!==original(el)||!sameBubble(el,r))return notify('请等当前译文完成后再修订');workbenchUI.seedMemory({scope:webChatKey(),lane:'bubble',to:r.to,source:r.src,text:r.output||r.text.textContent,variant:r.memoryVariant,context:r.contextMessages,configRevision:configRev});productivity.open('memory');}
+    let correctionEditId=0;
+    function openMessageCorrection(el){const r=records.get(el);if(!r||!r.ready||r.src!==original(el)||!sameBubble(el,r))return notify('请等当前译文完成后再修订');r.editId=++correctionEditId;workbenchUI.seedMemory({scope:webChatKey(),lane:'bubble',to:r.to,source:r.src,text:r.output||r.text.textContent,variant:r.memoryVariant,context:r.contextMessages,configRevision:configRev,editId:r.editId});productivity.open('memory');}
     const workbenchUI=createWorkbenchTabs({getState:()=>cfg,getChatScope:webChatKey,getLabel:webLabel,providers:()=>[['off','关闭'],...compactProviders(PROVIDERS,cfg.profiles,customProviderOptions(cfg.profiles))],providerName:id=>PROVIDERS.find(([v])=>v===id)?.[1]||id,contextPreview:count=>getRecentContext(editor,count),library:sharedLibrary,libraryChanged:mergeWebLibrary,importableProfiles:importableWebProfiles,diagnose:diagnoseWeb,openProvider:id=>openSettings(id),
         async saveSession(next,{asDefault,label}){if(!webChatKey())throw Error('请先打开聊天');validateToneBudget(cfg.prompts,next.tone);const old=cfg,nextWB=normalizeWorkbench({...cfg.workbench,labels:{...cfg.workbench.labels,[environmentScope()]:label},...(asDefault?{defaultsByScope:{...cfg.workbench.defaultsByScope,[environmentScope()]:next}}:{})});cfg={...cfg,...next,workbench:rememberChat(nextWB,environmentScope(),webChatKey(),next)};if(!await saveCfg()){cfg=old;throw Error('聊天设置保存失败');}try{const response=await chrome.runtime.sendMessage({channel:'__bt_translation_context_v46',label});if(response?.ok)__btContextInfo=response.value;}catch{}refreshWebSessionControls();scheduleScan();},
         async resetSession(){const old=cfg,nextWB={...cfg.workbench,chats:{...cfg.workbench.chats}};delete nextWB.chats[webChatKey()];cfg={...cfg,...chatPreferences(nextWB,environmentScope(),webChatKey()),workbench:nextWB};lastWebPreference=JSON.stringify(normalizeChatPreferences(cfg));if(!await saveCfg()){cfg=old;throw Error('恢复设置失败');}refreshWebSessionControls();scheduleScan();},
         async useProvider(lane,id){if(cfg.workbench.pendingShared[id]){if(!confirm('本页有未同步修改。使用统一库版本会替换本页这个通道的配置，是否继续？'))return false;dropPendingWebShared(id);await mergeWebLibrary();}cfg[lane]=id;if(!await saveCfg())throw Error('保存失败');refreshWebSessionControls();scheduleScan();},getReviewRecord:webReviewRecord,saveCorrection:saveWebCorrection,
-        async forgetCorrection(id){const old=cfg;cfg={...cfg,workbench:{...cfg.workbench,memory:cfg.workbench.memory.filter(r=>r.id!==id)}};if(!await saveCfg()){cfg=old;throw Error('删除修订失败');}scheduleScan();}
+        async forgetCorrection(id){const old=cfg;cfg={...cfg,workbench:{...cfg.workbench,memory:cfg.workbench.memory.filter(r=>r.id!==id)}};if(!await saveCfg()){cfg=old;throw Error('删除修订失败');}refreshCorrection(old.workbench.memory.find(r=>r.id===id),old.workbench);scheduleScan();}
     });
     setInterval(()=>{if(!document.hidden)void pullWebLibrary();},30000);
     window.addEventListener('focus',async()=>{try{const response=await chrome.runtime.sendMessage({channel:'__bt_translation_context_v46'});if(response?.ok){const previous=__btContextInfo.scope;__btContextInfo=response.value;if(previous!==__btContextInfo.scope){invalidate();applyWebSessionPreferences();}paintWebEnvironment();}}catch{}void pullWebLibrary();});
@@ -1157,6 +1177,8 @@ function looksLikeAnswer(text, source) {
     function sync(target) {
         const next = choose(target);
         const mark = stamp(next);
+        // 最终核验期间延后同一输入框的联系人设置刷新。换框、改字仍立即失效。
+        if (next && next === editor && mark !== context && gate.verifying()) return editor;
         if (next !== editor || mark !== context) {
             if (next) chatRevision++;
             invalidate();
@@ -2056,7 +2078,6 @@ function requestLimits(){
 
     async function translateDraft(el, autoSend = false) {
         if (plainDraft(value(el)) !== null) return;
-        if(messageRules.pending?.(stamp(el)))return notify(messageRules.pendingNotice);
         if (outgoing || writing) return notify('正在处理输入框，请稍候');
         if (navigator.onLine === false && cfg.draft !== 'hymt') return notify('网络已断开，暂时不能翻译和发送（内容还在输入框里）。请检查网络或代理，恢复后再按 Enter。');
         if (!value(el)) return notify('请先输入要翻译的文字');
@@ -2732,7 +2753,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
 const saveSharedReplies=connectReplies({send:request=>globalThis.__btRuntime.sharedReplies(request),read:()=>cfg.productivity,apply:async (lists,local)=>{const old=cfg,changed=JSON.stringify(cfg.productivity.terms)!==JSON.stringify(lists.terms);cfg={...cfg,productivity:normalizeProductivity({...cfg.productivity,...lists})};if(changed){configRev++;invalidate(true);cache.clear();}if(local)await saveCfg(false);if(changed){review=null;productivity.invalidate();}productivity.refreshLibrary();if(dockOpenTab()==='replies')dockPanes.replies?.refreshSharedList?.();}});
 productivity=createProductivityTools({parent:ui,getValue:()=>cfg.productivity,getContext:productContext,getDraft:()=>value(sync()),getReview:currentReview,notify,extraTabs:workbenchUI.tabs,onRememberReview:()=>productivity.open('memory'),
             setValue:saveSharedReplies,
-insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==context||outgoing||writing)throw Error('聊天已变化或输入框正忙，请重新打开工具');const prev=value(el),next=appendPhrase(prev,text);writing=true;try{if(!await forceSetText(el,next))throw Error('填入未稳定，请核对输入框');if(productContext()!==context)throw Error('聊天已切换，请核对草稿');observed=value(el);editRev++;translated=null;review=null;lastOriginal=prev;lastTranslated=clean(next);cancelConfirm();cancelReverse();}finally{writing=false;}},
+insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==context||outgoing||writing)throw Error('聊天已变化或输入框正忙，请重新打开工具');const prev=value(el),next=appendPhrase(prev,text);writing=true;try{if(!await forceSetText(el,next))throw Error('填入未稳定，请核对输入框');if(productContext()!==context)throw Error('聊天已切换，请核对草稿');observed=value(el);editRev++;translated=null;review=null;lastOriginal=prev;lastTranslated=clean(next);cancelConfirm();cancelReverse();}finally{writing=false;}gate.remember(el);},
             onReturn:context=>{if(context===productContext()&&editor)editor.focus();}
         });
     }

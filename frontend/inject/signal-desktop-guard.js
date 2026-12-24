@@ -173,8 +173,9 @@
        whole[i]+=value;
        if(range.intersectsNode(n))selected[i]+=value.slice(n.nodeType===3&&n===range.startContainer?range.startOffset:0,n.nodeType===3&&n===range.endContainer?range.endOffset:undefined);
      }
-     const [original,translated]=selected.map(v=>v.trim());
-     const complete=selected.every((v,i)=>!v.trim()||v.trim()===whole[i].trim());
+     // Compare before trimming. Even a single omitted space makes this a partial selection.
+     const complete=selected.every((v,i)=>!v||v===whole[i]);
+     const [original,translated]=complete?selected.map(v=>v.trim()):selected;
      if(!original&&!translated)continue;
      const outgoing=body.closest('.module-message__text--outgoing,.module-message--outgoing');
      const sender=body.closest('.module-message')?.querySelector('.module-message__author,.module-message__author-name')?.textContent.trim();
@@ -226,9 +227,7 @@
      const rowTitle=row?.querySelector(base+'__content__header__name');
      const name=rowTitle?.textContent.trim();
      const identity=JSON.stringify([titleIdentity(title),titleIdentity(rowTitle)]);
-     // The virtual list and header can commit separately. Invalidate old
-     // approvals on conflict, thread switch, or header-only fallback, without
-     // breaking drafts when the virtual list re-mounts the same selected row.
+     // 列表与标题可能分步刷新。发生冲突时暂停依赖联系人身份的操作，保留输入框正文核验。
      if(ids.size>1 || name && label && name!==label){
        if(lastRow!==row || lastTitle!==title || lastIdentity!==identity){
          threadRevision++;
@@ -351,7 +350,7 @@
    const picker=e.target.closest?.('.FunPopover,[data-fun-overlay],.FunPanel,[class*="GifPicker" i],.module-sticker-picker');
    const card=picker&&e.target.closest?.('button,[role=button],[role=option],[data-gif-id],[data-sticker-id]');
    if(card && (card.querySelector('img:not([class*=emoji i]),video') || card.matches('[data-gif-id],[data-sticker-id]'))){
-     if(ready()&&gate.thread()&&globalThis.__btSendGate?.(e))return;
+     if(ready()&&globalThis.__btSendGate?.(e))return;
      block(e);return;
    }
    if(!surface||auxiliary(e,surface)||
@@ -372,8 +371,7 @@
    }
    const local=[...surface.querySelectorAll(editFields)].filter(n=>!owned(n)&&n.getClientRects().length&&!auxiliary({target:n},surface));
    const connected=ready()&&globalThis.__btSendGate;
-   const healthy=connected&&gate.thread();
-   if(healthy&&local.length<=1){
+   if(connected&&local.length<=1){
      try {
        const result=globalThis.__btSendGate(e);
        // The later translator listener must see the very same KeyboardEvent.
@@ -384,7 +382,7 @@
    }
    block(e);
    if(e.type==='click'||e.type==='keydown'&&!e.repeat||submit)
-     warn(!connected?'发送保护尚未就绪或与指挥舱断开，未发送。':!healthy?'未能识别当前会话，未发送。':'无法确认输入框或发送按钮，未发送。');
+     warn(!connected?'发送保护尚未就绪或与指挥舱断开，未发送。':'无法确认输入框或发送按钮，未发送。');
  }
  for(const type of ['keydown','keypress','keyup','beforeinput','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click','submit'])
    window.addEventListener(type,guard,{capture:true,passive:false});

@@ -258,7 +258,7 @@ internal static partial class Core
                 msg = greenFor(key) ? "这个窗口已开启绿色模式，网页发送保护已关闭。" : "这个窗口已恢复补丁，请等待发送保护就绪。";
             }
             saveConfig(); push();
-            Js.Fire(Js.Catch(applyGreen(msg), e => log("green mode", e.Message)));
+            Js.Fire(Js.Catch(applyGreen(msg,J.Has(o,"global") ? null : J.S(o,"key")), e => log("green mode", e.Message)));
             return true;
         });
         // R56：右键“随指挥舱启动”

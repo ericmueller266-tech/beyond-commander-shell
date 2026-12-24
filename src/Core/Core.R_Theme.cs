@@ -172,6 +172,12 @@ internal static partial class Core
             string method = J.Str(J.Get(m, "method"));
             var p = J.Get(m, "params");
             if(method is "Browser.downloadWillBegin" or "Browser.downloadProgress"){Js.Fire(DownloadEvent(cdp,method,p));return;}
+            // 调试会话断开后网页仍可能重连，只有目标销毁才能丢弃修复冷却和连续缺失计数。
+            if (method == "Target.targetDestroyed" && J.S(p,"targetId") is { Length: > 0 } closedTarget)
+            {
+                injectRepairs.Remove(closedTarget);
+                guardMisses.Remove(closedTarget);
+            }
             if (((method is "Target.targetInfoChanged" or "Target.targetCreated") && J.S(J.Get(p, "targetInfo"), "type") == "page") ||
                 method == "Target.targetDestroyed") unreadTargetChanged(cdp);
             if (method == "Target.attachedToTarget" && J.Str(J.At(p, "targetInfo", "type")) == "page")

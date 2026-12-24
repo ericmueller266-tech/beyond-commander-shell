@@ -1,25 +1,32 @@
 // Adapter hooks can narrow the shared scan or supply a complete reader.
 // Returning undefined from a reader leaves the generic text fallback intact.
 function defaultContactKey(el) {
-  const root = el?.closest('#main,[role="main"]') || document;
-  const header = root.querySelector('header');
+  const id = threadIdFor(el);
+  if (id) return JSON.stringify([location.origin, 'thread', id]);
+  const header = conversationHeader(el);
   const title =
     header?.querySelector('[title],h1,h2,[role=heading]')?.getAttribute('title') ||
     header?.querySelector('h1,h2,[role=heading]')?.textContent ||
     '';
-  // 单页聊天可能复用同一个 URL。只认输入框所在会话的稳定标识，不读取消息正文。
+  return JSON.stringify([location.href, clean(title)]);
+}
+function conversationHeader(el) {
+  return (el?.closest('#main,[role="main"]') || document).querySelector('header');
+}
+function threadIdFor(el) {
   const thread = el?.closest('[data-conversation-id],[data-thread-id],[data-chat-id]');
-  const id =
+  return (
     thread?.getAttribute('data-conversation-id') ||
     thread?.getAttribute('data-thread-id') ||
-    thread?.getAttribute('data-chat-id');
-  if (id) return JSON.stringify([location.origin, 'thread', id]);
-  return JSON.stringify([location.href, clean(title)]);
+    thread?.getAttribute('data-chat-id')
+  );
 }
 function messageAdapter(site) {
   const rules = site.messages();
   return {
     ...rules,
+    // 同名联系人可以共用地址和编辑器。节点身份仅约束在途操作，不写入持久化的会话键。
+    fallbackHeader: el => rules.getContactKey || threadIdFor(el) ? null : conversationHeader(el),
     getContactKey: (el) => (el && rules.getContactKey ? rules.getContactKey(el) : defaultContactKey(el)),
     readMessages: rules.readMessages || scanMessages,
     pane: rules.pane || ((el) => el?.closest('main,[role="main"],.conversation,#conversation-scene')),
