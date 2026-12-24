@@ -352,7 +352,7 @@ assert.equal(queued,1);
 console.log('PASS Signal Web explicit review, cancellation and native outgoing checks');
 
 const panelStyle=fs.readFileSync(path.resolve(process.argv[2],'public/glass-theme.css'),'utf8');
-assert.match(ui,/querySelector\('#conversationView > \.thread-header'\)\.after\(bar\)/);
+assert.match(ui,/body\.append\(bar\)/);
 assert.match(ui,/el\('dialog',undefined,document.body\)/);
 assert.match(ui,/createProductivityTools\(\{parent:panels.dialog/);
 assert.match(ui,/btDesign.panel\(panels.appearance/);

@@ -55,8 +55,8 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       eval(js);
     },source.slice(source.indexOf('function installReplyClock('),source.indexOf('let replyClock;'))+
       source.slice(source.indexOf("const clock=document.createElement('button');"),source.indexOf("  document.addEventListener('bt-reply-jump'")));
-    const rail=page.locator('#signalToolRail');
-    assert.equal(await rail.locator('svg').count(),5);
+    const rail=page.locator('#bt-rail');
+    assert.deepEqual(await rail.locator('[data-bt-action]').evaluateAll(nodes=>nodes.map(n=>n.dataset.btAction)),['translate','replies','crm','media','replyClock','tools','han','settings','appearance','collapse']);
     const fold=page.locator('#translationFold');
     const bar=page.locator('#signalTranslationBar');
     const dialog=page.locator('#signalTranslationPanel');
@@ -65,7 +65,7 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       await page.setViewportSize({width,height});
       const timer=page.locator('#replyClockBtn');
       const [mic,tick,send]=await Promise.all(['#voiceBtn','#replyClockBtn','#sendBtn'].map(box));
-      assert.ok(mic.x+mic.width<=tick.x+1 && tick.x+tick.width<=send.x+1 && send.x+send.width<=width+1,JSON.stringify({mic,tick,send}));
+      assert.ok(mic.x+mic.width<=send.x+1 && tick.x>=send.x+send.width-1 && tick.x+tick.width<=width+1,JSON.stringify({mic,tick,send}));
       await timer.click();
       const clock=page.locator('#bt-reply-clock');
       await clock.getByText('开始',{exact:true}).click();
@@ -75,11 +75,11 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       await bar.waitFor();
       const header=await box('.thread-header');
       const controls=await bar.boundingBox();
-      assert.ok(controls.y>=header.y+header.height-1 && controls.y<=header.y+header.height+2,'bar follows full header');
+      assert.ok(controls.x+controls.width<=tick.x && controls.width<=360 && controls.height>controls.width && controls.y<header.y+65,'translation controls dock vertically');
       const composer=await box('#composerInput');
       const guard=await box('.composer-safety > strong');
       assert.ok(composer.y+composer.height<=height+1 && guard.x>=0 && guard.x+guard.width<=width+1);
-      for(const title of ['翻译偏好','回复与术语','气泡外观']){
+      for(const title of ['翻译偏好','快捷回复','气泡外观']){
         const open=()=>rail.getByRole('button',{name:title,exact:true}).click();
         await open();
         await dialog.waitFor();
@@ -114,6 +114,20 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       await bar.waitFor({state:'hidden'});
       console.log('PASS Signal translation panels',width,height);
     }
+    await page.setViewportSize({width:1360,height:830});
+    const shield=rail.locator('[data-bt-action=han]');
+    for(const state of ['false','true']){
+      await shield.click();
+      assert.equal(await shield.getAttribute('aria-pressed'),state);
+    }
+    const collapse=rail.locator('[data-bt-action=collapse]');
+    await collapse.click();
+    assert.equal(await rail.locator('[data-bt-action]:visible').count(),1);
+    await collapse.click();
+    await rail.locator('[data-bt-action=tools]').click();
+    await dialog.waitFor({state:'visible'});
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state:'hidden'});
     const input=page.locator('#composerInput');
     await input.fill('Back in chat');
     await page.evaluate(()=>switchChat('second',''));

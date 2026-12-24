@@ -187,7 +187,7 @@ internal static partial class Core
       };
       swap(document.querySelector('link[rel="icon"]'),'href',icon||logo);
       if(home)swap(document.querySelector('.brand img'),'src',logo);
-      else for(const n of document.querySelectorAll('#emptyState .empty-logo,.sidebar-header .brand .logo')){
+      else for(const n of document.querySelectorAll('#emptyState .empty-logo,.sidebar-header .brand .logo,#bt-rail .bt-rail-brand')){
         if(logo)n.style.setProperty('background-image','url("'+logo+'")','important');
         else n.style.removeProperty('background-image');
       }
