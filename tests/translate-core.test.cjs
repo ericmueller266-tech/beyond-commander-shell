@@ -144,6 +144,8 @@ test("DeepL: context, source language and quality model are optional extras", ()
 });
 
 test("Microsoft and Google: source language only when the text is clearly Chinese", () => {
+  for (const text of ['我係一名工程師，今日開始返工', '今日過得點呀，朋友？']) assert.equal(core.sourceHint(text),'yue');
+  assert.equal(core.sourceHint('我的系统已经更新'),'zh-CN');
   assert.equal(core.edgeQuery("en", core.sourceHint("你好")), "from=zh-Hans&to=en&isEnterpriseClient=false");
   assert.equal(core.edgeQuery("zh-CN", core.sourceHint("Hola")), "from=&to=zh-Hans&isEnterpriseClient=false");
   assert.equal(core.googleQuery("Hola", "zh-CN", core.sourceHint("Hola")), "client=gtx&sl=auto&tl=zh-CN&dt=t&q=Hola");

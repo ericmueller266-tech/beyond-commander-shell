@@ -46,8 +46,7 @@ internal static partial class Core
             catch (Exception e) { return new { ok = false, error = e.Message }; }
         });
         h("aiKeyRemove", a => { AiKeys.Remove(a.Str(0)); refreshSharedKeys(); log("ai key removed"); Js.Fire(syncSignalKeys("remove")); return true; });
-        // 设置 → 翻译设置：通道、对方语言、语气、上下文、发送方式等一次性统一到所有浏览器、所有聊天
-        // （包括以前单独给联系人改过的）；以后新开的环境也默认用它。留空的一项不改。
+        // Apply defaults without rewriting explicit per-chat choices.
         h("aiApplyChannel", a => ApplyChannels(a));
         static async Task<object> ApplyChannels(A a)
         {
@@ -60,8 +59,8 @@ internal static partial class Core
             // Assign a separate revision per explicitly applied field. An unrelated change
             // must never reapply an old language over a later per-contact choice.
             var signal=config.extra["signalTranslationApply"] as JsonObject??new JsonObject();
-            foreach(var f in new[]{"draft","bubble","reverse","lang","tone","translationContext"})
-                if(top.ContainsKey(f)&&J.Str(top[f])!="yue")signal[f]=new JsonObject{
+            foreach(var f in new[]{"draft","bubble","reverse","lang","tone","translationContext","sendMode"})
+                if(top.ContainsKey(f)&&J.Str(top[f])!="yue" && (f!="sendMode" || J.Str(top[f]) is "shortcut" or "quick"))signal[f]=new JsonObject{
                     ["revision"]=Guid.NewGuid().ToString("N"),["value"]=top[f].DeepClone(),["source"]=o[f]?.DeepClone()};
             ReconcileSharedSelection(remembered, signal, o);
             if(signal.Parent==null)config.extra["signalTranslationApply"]=signal;
@@ -77,12 +76,13 @@ internal static partial class Core
                 {
                     if (!k.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal) || v is not JsonObject cfg) continue;
                     foreach (var (f, val) in top) cfg[f] = val.DeepClone();
+                    if(top.ContainsKey("sendMode"))cfg["defaultSendMode"]=top["sendMode"].DeepClone();
                     void set(JsonNode p) { if (p is JsonObject po) foreach (var (f, val) in perChat) po[f] = val.DeepClone(); }
                     if (perChat.Count > 0 && cfg["workbench"] is JsonObject wb)
                     {
                         set(wb["defaults"]);
                         if (wb["defaultsByScope"] is JsonObject ds) foreach (var (_, p) in ds.ToList()) set(p);
-                        if (wb["chats"] is JsonObject cs) foreach (var (_, p) in cs.ToList()) { set(p); chats++; }
+                        if (wb["chats"] is JsonObject cs) chats += cs.Count;
                     }
                     changes[k] = cfg.DeepClone();
                 }

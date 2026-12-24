@@ -233,6 +233,17 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    await isolated.locator('#ct-toast').filter({hasText:'编辑器草稿、会话或保护状态不一致'}).waitFor();
    assert.deepEqual(reviews,[]);
    assert.deepEqual(await evaluate('delivered'),['dasd1','Restored text']);
+   await evaluate(`q.setText('','silent');q.setSelection(0,0,'silent');
+     q.root.closest('.CompositionArea').insertAdjacentHTML('afterbegin',
+       '<div class="CompositionArea__attachment-list"><div class="module-attachments__rail"><div class="module-attachments--editable"><div class="module-staged-attachment"><img width="80" height="80" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="></div></div></div></div>');void 0`);
+   await isolated.locator('.module-staged-attachment img').evaluate(img=>img.decode());
+   await input.press('Enter');
+   await isolated.waitForTimeout(400);
+   assert.equal(await evaluate('delivered.length'),2,'nonempty underlying Quill draft cannot accompany a picture');
+   await evaluate("delete q.getText;void 0");
+   await input.press('Enter');
+   await isolated.locator('.ql-editor[data-sent="3"]').waitFor();
+   assert.deepEqual(await evaluate('delivered'),['dasd1','Restored text','']);
  }finally{await isolated.close();}
  const page=await b.newPage();page.setDefaultTimeout(6500);
  page.on('pageerror',e=>console.log('page error',e.message));

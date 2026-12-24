@@ -262,7 +262,14 @@ function installSendGate() {
         draft.el === el && draft.mark === mark && draft.url === location.href &&
         draft.chatRevision === chatRevision && draft.config === configRev &&
         emojiOnlyEdit('',text) && draft.safe(true);
-      const pickerEdit = emptyPicker || (saved && scope?.entry === saved && saved.url === location.href &&
+      // A picker can be open during the last keystroke, so retainPlain may
+      // have no entry. Recheck that exact edit scope once the panel closes.
+      const inlinePicker = !saved && reason === 'rev' && !b && draft.el === el &&
+        draft.chatRevision === chatRevision && draft.mark === mark && draft.config === configRev &&
+        draft.url === location.href && draft.raw != null && !leaksChinese(draft.raw) &&
+        /\p{Letter}/u.test(draft.text) && /\p{Extended_Pictographic}/u.test(text) &&
+        emojiOnlyEdit(draft.text, text) && draft.safe(true);
+      const pickerEdit = inlinePicker || emptyPicker || (saved && scope?.entry === saved && saved.url === location.href &&
         emojiOnlyEdit(saved.text, text) && scope.safe(true));
       const eligible = pickerEdit || (missing || returning
         ? (saved ? saved.url === location.href && saved.text === text
@@ -275,7 +282,7 @@ function installSendGate() {
         const recipient = manualRecipient(el, identity);
         if (!recipient || recipient === location.host + location.pathname)
           return notify('无法确认收件人，未发送');
-        const fresh = { ...snapshot(el, true), verified: true, identity, recipient, plainOnly: returning || missing || pickerEdit };
+        const fresh = { ...snapshot(el, true), verified: true, identity, recipient, requireModel: !!inlinePicker, plainOnly: returning || missing || pickerEdit };
         if (fresh.raw == null || leaksChinese(fresh.raw) || fresh.text !== text || !usable(fresh))
           return notify('无法核对编辑器内容，未发送');
         if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
@@ -351,6 +358,8 @@ function installSendGate() {
       if (b) return notify('请先按回车翻译，再核对发送');
       return void translateDraft(el, cfg.sendMode === 'direct');
     }
+    if (!b && cfg.lang === 'zh-CN' && leakBlocked(raw(el)) && usable(translated))
+      return void release(el, buttonFor(el), true);
     if (leakBlocked(raw(el))) return notify('本条含中文，须点击发送并确认');
     if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
     void release(el, b || buttonFor(el));
@@ -482,7 +491,22 @@ function installSendGate() {
       act(el, button, true);
       return true;
     }
-    if (!raw(el)) return true;
+    if (!raw(el)) {
+      const images = !justCommitted && btSite.stagedImages?.(el);
+      if (!images || !composerAdapter.isEnterOnly(el)) return true;
+      const mark = stamp(el), rev = configRev, safe = watchComposer(el), url = location.href;
+      if (!knownThread(mark)) return true;
+      const sources = images.map(node => node.currentSrc);
+      void machine.releaseMedia(el, null, () => {
+        const current = btSite.stagedImages(el);
+        return current?.length === images.length &&
+          images.every((node, i) => node === current[i] && node.currentSrc === sources[i]) &&
+          composerAdapter.isEnterOnly(el) && !writing && !outgoing && !machine.ime && !composing &&
+          !document.hidden && strictGuardReady() && !offline() && configRev === rev &&
+          location.href === url && mark === stamp(el) && safe();
+      });
+      return true;
+    }
     if (translated?.edited && !valid(translated)) cancel();
     sync(el);
     if (justCommitted) {

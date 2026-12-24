@@ -31,6 +31,17 @@ function signalDesktop() {
         )
       );
     },
+    stagedImages(el) {
+      const area = el.closest('.CompositionArea');
+      if (!area || area.querySelector('.module-quote,textarea,input:not([type=file]),[class*="Caption"],video,audio') ||
+          area.querySelectorAll('[contenteditable]:not([contenteditable=false])').length !== 1 ||
+          [...document.querySelectorAll('[role=dialog],dialog[open],.module-Modal')].some(n=>n.getClientRects().length)) return null;
+      const rail = area.querySelector('.CompositionArea__attachment-list .module-attachments__rail');
+      if (!rail?.getClientRects().length) return null;
+      const images = [...rail.querySelectorAll('.module-attachments--editable .module-staged-attachment img')];
+      return images.length && images.length === rail.querySelectorAll('.module-staged-attachment').length &&
+        images.every(node => node.complete && node.naturalWidth && node.getClientRects().length) ? images : null;
+    },
     manualText: (el) =>
       el.matches(globalThis.__sdGate.field) &&
       !el.closest('.CompositionArea')?.querySelector('.module-quote,[class*="Attachment"]'),

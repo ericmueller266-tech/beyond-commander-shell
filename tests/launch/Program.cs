@@ -181,8 +181,15 @@ internal static partial class Core
         Js.UiSched=TaskScheduler.Default;
         int runs=0;
         Cdp c=null;
+        var switching=new List<string>();
         c=new Cdp(raw=>{
             var msg=JsonNode.Parse(raw);
+            var method=J.S(msg,"method");
+            if(method.StartsWith("Page.")||method=="Fetch.enable"){
+                switching.Add(method);
+                c.Receive(J.Stringify(new{id=(int)msg["id"],result=new{identifier=Guid.NewGuid().ToString()}}));
+                return;
+            }
             var expr=J.S(msg["params"],"expression");
             object value=expr switch {
                 "typeof __btPump"=>"function",
@@ -220,6 +227,11 @@ internal static partial class Core
                 config.ordinaryChrome.Clear();
                 config.extra["greenMode"]=true;
                 if(QuietBrowserOptions(key).Contains("--disable-notifications"))throw new Exception("green notifications");
+                page.isoId="iso";page.mainId="main";
+                await applyGreen(null);
+                if(!page.green||!switching.SequenceEqual(new[]{"Page.removeScriptToEvaluateOnNewDocument","Page.removeScriptToEvaluateOnNewDocument","Page.addScriptToEvaluateOnNewDocument","Page.addScriptToEvaluateOnNewDocument","Fetch.enable","Page.reload"}))
+                    throw new Exception("green reload before script switch");
+                page.green=false;
                 config.extra.Remove("greenMode");
                 var hello=J.Node(new { op="hello",data=new { url="https://web.whatsapp.com" } });
                 page.ctx=42;
@@ -664,6 +676,12 @@ internal static partial class Core
             for(int i=0;i<10;i++){
                 int width=client.Width,height=client.Height;
                 if(!topClip(tab,width,height,0))throw new Exception("Signal initial clip");
+                if(W.SetWindowRgn(tab.hwnd,W.CreateRectRgn(0,0,0,0),true)==0)throw new Exception("Signal mask fixture");
+                win32.raise(background.Handle);
+                RestoreThemeClip(tab,width,height);
+                RestoreSignalSurface(tab,host.Handle);
+                if(W.GetWindowRgn(tab.hwnd,region)<=1 || W.GetWindow(host.Handle,GW_CHILD)!=tab.hwnd)
+                    throw new Exception("Signal still clipped or covered after theme presentation");
                 tab.settled=true;
                 HideGestureSurface(tab);
                 host.Left+=5;
@@ -1037,9 +1055,13 @@ internal static partial class Core
         var webContact=J.Parse("""{"revision":3,"fields":{"city":"NY"},"records":[{"id":"w","time":1,"content":"web"}]}""").AsObject();
         var combined=SdMergeContact(local,null,webContact);
         var payload=SdWebBody(SdShared(combined),webContact["revision"]);
-        if(J.Str(combined,"city")!="NY"||J.Str(combined,"notes")!="keep"||J.Str(payload["fields"],"name")!="Alice"||
+        if(J.Str(combined,"city")!="NY"||J.Str(combined,"notes")!="keep"||J.Str(payload["fields"],"name")!="Alice"||J.Str(payload["fields"],"notes")!="keep"||
            J.Items(payload["records"]).Count()!=2||!crmEq(SdMergeContact(combined,SdShared(combined),payload),combined))
             throw new Exception("Follow-up merge must preserve both sources and converge");
+        webContact["fields"]["notes"]="other";
+        var conflict=SdMergeContact(local,null,webContact);
+        if(J.Str(conflict,"notes")!="other" || !J.Items(conflict["records"]).Any(r=>J.Str(r,"content").Contains("keep")))
+            throw new Exception("Follow-up note conflict lost a version");
         if (args.Contains("--files")) { WarnCard.CheckRouting(); CheckShutdownLaunchGuard(); CheckSignalRestore(); CheckStorage(); return 0; }
         if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) != "LaunchSmoke" ||
             !File.Exists(Path.Combine(AppContext.BaseDirectory,"resources","app","ui","index.html")))

@@ -266,7 +266,7 @@ exports.signalTools=source=>{
     const swap=(from,to)=>{source=replace(source,from,to);};
     swap('installWorkspaceTools({state,api,toast,reloadThread})','installWorkspaceTools({state,api,toast,reloadThread,sendPressed})');
     swap("enabled=v==='shortcut';remember();paint();","enabled=v==='shortcut';configRev++;confirmed=null;remember();paint();");
-    swap('return ()=>enabled;','return Object.assign(()=>enabled,{chord:()=>chord});');
+    swap('return ()=>enabled;','return Object.assign(()=>enabled,{chord:()=>chord,restoreMode});');
     swap('let draftRequest=0;','let draftRequest=0;let applyingDraft=false;');
     swap('if(!s.text.trim())return;busy=true;', 'if(!s.text.trim()||plainDraft(s.text)!==null)return;confirmed=null;busy=true;');
     swap("lane:'draft',force:cfg.lang==='zh-CN'","lane:'draft',force:true");

@@ -1,12 +1,12 @@
 [
-  {"id":"whatsapp","label":"WhatsApp","launchName":"WhatsApp","launchUrl":"https://web.whatsapp.com/","matches":["https://web.whatsapp.com/*"],"crm":true},
-  {"id":"messenger","label":"Messenger","launchName":"Messenger","launchUrl":"https://www.messenger.com/","matches":["https://www.messenger.com/*"],"crm":true},
-  {"id":"facebook","label":"Messenger","launchName":"Facebook","launchUrl":"https://www.facebook.com/messages/","matches":["https://www.facebook.com/*"],"translationMatches":["https://www.facebook.com/messages/*"],"crm":true},
-  {"id":"instagram","healthPath":"/direct/","label":"Instagram","launchName":"Instagram","launchUrl":"https://www.instagram.com/direct/inbox/","matches":["https://www.instagram.com/*","https://instagram.com/*"],"crm":true},
-  {"id":"google-voice","label":"Google Voice","launchName":"Google Voice","launchUrl":"https://voice.google.com/u/0/messages","matches":["https://voice.google.com/*"],"crm":true},
-  {"id":"textnow","healthPath":"/messaging","label":"TextNow","launchName":"TextNow","launchUrl":"https://www.textnow.com/messaging","matches":["https://www.textnow.com/*"],"crm":true},
-  {"id":"snapchat","label":"Snapchat","launchName":"Snapchat","launchUrl":"https://www.snapchat.com/web","matches":["https://web.snapchat.com/*","https://www.snapchat.com/web*"],"crm":true},
+  {"id":"whatsapp","label":"WhatsApp","launchName":"WhatsApp","launchUrl":"https://web.whatsapp.com/","matches":["https://web.whatsapp.com/*"],"crm":true,"imageDraft":true},
+  {"id":"messenger","label":"Messenger","launchName":"Messenger","launchUrl":"https://www.messenger.com/","matches":["https://www.messenger.com/*"],"crm":true,"imageDraft":true},
+  {"id":"facebook","label":"Messenger","launchName":"Facebook","launchUrl":"https://www.facebook.com/messages/","matches":["https://www.facebook.com/*"],"translationMatches":["https://www.facebook.com/messages/*"],"crm":true,"imageDraft":true},
+  {"id":"instagram","healthPath":"/direct/","label":"Instagram","launchName":"Instagram","launchUrl":"https://www.instagram.com/direct/inbox/","matches":["https://www.instagram.com/*","https://instagram.com/*"],"crm":true,"imageDraft":true},
+  {"id":"google-voice","label":"Google Voice","launchName":"Google Voice","launchUrl":"https://voice.google.com/u/0/messages","matches":["https://voice.google.com/*"],"crm":true,"imageDraft":true},
+  {"id":"textnow","healthPath":"/messaging","label":"TextNow","launchName":"TextNow","launchUrl":"https://www.textnow.com/messaging","matches":["https://www.textnow.com/*"],"crm":true,"imageDraft":true},
+  {"id":"snapchat","label":"Snapchat","launchName":"Snapchat","launchUrl":"https://www.snapchat.com/web","matches":["https://web.snapchat.com/*","https://www.snapchat.com/web*"],"crm":true,"imageDraft":true},
   {"id":"pof","launchName":"Plenty of Fish","launchUrl":"https://www.pof.com/","matches":["https://www.pof.com/*","https://pof.com/*"]},
   {"id":"badoo","healthPath":"/(?:[a-z]{2}(?:-[a-z]{2})?/)?messages/[^/?#]+","launchName":"Badoo","launchUrl":"https://badoo.com/","matches":["https://badoo.com/*","https://*.badoo.com/*"],"legacy":false,"callerPath":"^/(?:[a-z]{2}(?:-[a-z]{2})?/)?messages/[^/]+"},
-  {"id":"signal-desktop","matches":[],"desktop":true}
+  {"id":"signal-desktop","matches":[],"desktop":true,"imageDraft":true}
 ]

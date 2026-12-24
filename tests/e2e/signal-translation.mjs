@@ -352,7 +352,7 @@ assert.equal(queued,1);
 console.log('PASS Signal Web explicit review, cancellation and native outgoing checks');
 
 const panelStyle=fs.readFileSync(path.resolve(process.argv[2],'public/glass-theme.css'),'utf8');
-assert.match(ui,/querySelector\('#conversationView > \.thread-header'\)\.after\(bar\)/);
+assert.match(ui,/body\.append\(bar\)/);
 assert.match(ui,/el\('dialog',undefined,document.body\)/);
 assert.match(ui,/createProductivityTools\(\{parent:panels.dialog/);
 assert.match(ui,/btDesign.panel\(panels.appearance/);
@@ -361,3 +361,22 @@ assert.match(panelStyle,/#signalTranslationPanel\s*\{\s*position: fixed/);
 assert.match(panelStyle,/width: min\(360px, calc\(100vw - 32px\)\)/);
 assert.match(panelStyle,/\.settings-heading > button,[^{}]+\{[^}]*height: 28px;[^}]*font-size: 12px;/);
 console.log('PASS Signal translation bar and independent panel layout');
+
+{
+  const {normalizeChatPreferences,chatPreferences}=await load('public/translation-workbench.js');
+  const manual={lang:'ja',draft:'local',reverse:'off',bubble:'local'};
+  const storage=new Map();
+  const context={normalizeChatPreferences,account:'account',configKey:'global',settings:{hidden:true},
+    chatKey:()=> 'first',structuredClone,saveCfg:()=>true,applySessionPreferences(){},refreshSessionControls(){},
+    localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
+    cfg:{chatSendModes:{first:'quick'},workbench:{defaults:{},defaultsByScope:{scope:{}},chats:{first:manual}}}};
+  vm.runInNewContext(ui.slice(ui.indexOf('function applyCommanderChoices('),ui.indexOf('async function pullShared(')),context);
+  context.applyCommanderChoices({draft:{revision:'1',value:'google'},lang:{revision:'1',value:'es'},sendMode:{revision:'1',value:'shortcut'}});
+  const wb=context.cfg.workbench;
+  assert.deepEqual(wb.chats.first,manual);
+  assert.equal(chatPreferences(wb,'scope','new').lang,'es');
+  assert.equal(chatPreferences(wb,'scope','new').draft,'google');
+  assert.equal(context.cfg.defaultSendMode,'shortcut');
+  assert.equal(context.cfg.chatSendModes.first,'quick');
+  console.log('PASS Signal global defaults preserve conversation language, provider and send mode');
+}

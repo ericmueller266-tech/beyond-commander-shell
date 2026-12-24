@@ -305,8 +305,12 @@ const readSendEditor=function readSendEditor(tag, mode, control) {
           let readable=0;
           for (const editor of editors) probe(()=>{
             if (lexical) {
-              const state = editor.getEditorState().toJSON();
-              add(blocks(state.root.children));
+              const state = editor.getEditorState();
+              // Custom emoji nodes can reject JSON export. Only use the
+              // committed root inside its own read scope, never DOM text.
+              const json = probe(()=>state.toJSON());
+              if (json) add(blocks(json.root.children));
+              else add(state.read(()=>state._nodeMap.get('root').getTextContent()));
             } else if (quill) {
               // Quill getText omits embeds. Delta retains their positions.
               const text=probe(()=>editor.getText());

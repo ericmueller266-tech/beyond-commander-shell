@@ -18,6 +18,9 @@ function row(side,text){
  await page.goto(origin+'/pt/messages/test-thread');
  await page.waitForFunction(()=>document.querySelectorAll('.ct-row').length===2,null,{timeout:6000});
  assert.equal(await page.locator('.quote .ct-row,.csms-chat-message-item-status .ct-row').count(),0);
+ await page.locator('#bt-rail [data-bt-action="replyClock"]').waitFor({state:'attached'});
+ for(const id of ['phoneShot','media','crm'])assert.equal(await page.locator('#bt-rail [data-bt-action="'+id+'"]').count(),0);
+ assert.equal(await page.locator('#bt-more-tools [aria-label="固定截屏"]').count(),0);
  const input=page.locator('.csms-chat-controls-base-input-message__field');
  await input.fill('Hello friend');
  await page.locator('#ct-reverse').filter({hasText:'测试译文'}).waitFor();

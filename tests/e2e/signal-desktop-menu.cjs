@@ -54,6 +54,7 @@ const UI = path.resolve(process.argv[2]);
     for(const site of sites){
       await page.locator('#btnAdd').click();
       await page.waitForFunction(()=>[...document.querySelectorAll('.add-grid img')].every(n=>n.naturalWidth>0));
+      assert.match(await page.locator('.add-grid .add-info').innerText(),/除信号网页端外.*快捷键翻译/);
       assert.equal(await page.locator('.add-site').count(),sites.length);
       assert.equal(await page.locator('.add-grid').evaluate(n=>n.scrollWidth<=n.clientWidth+1),true);
       await page.locator('.add-site',{hasText:site.launchName}).click();

@@ -50,11 +50,13 @@ hooks.fetch = async d => {
   check(await box() === output, '译文写进输入框：' + await box());
   check((await sent()).length === 0, '翻译这一下没有发出去');
 
+  let reviewed=false;
+  if(chinese)page.once('dialog',async d=>{reviewed=d.message().includes(output);await d.dismiss();});
   await page.click('#box'); await page.keyboard.press('End'); await page.keyboard.press('Enter'); await page.waitForTimeout(800);
   if(chinese){
-    check(!(await sent()).length,'中文译文不能用回车发送');
+    check(reviewed&&!(await sent()).length,'中文译文回车须核对，取消不发送');
     page.once('dialog',d=>d.accept());
-    await page.click('#send');
+    await page.keyboard.press('Enter');
     await page.waitForTimeout(500);
   }
   check(JSON.stringify(await sent()) === JSON.stringify([output]), '核对后的译文能发出去：' + JSON.stringify(await sent()));
