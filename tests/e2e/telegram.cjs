@@ -6,7 +6,7 @@ const editor=require('esbuild').buildSync({
   bundle:true,write:false,nodePaths:require.resolve.paths('prosemirror-state'),
   stdin:{resolveDir:process.cwd(),contents:`
     import {EditorView} from 'prosemirror-view';
-    import {EditorState} from 'prosemirror-state';
+    import {EditorState,AllSelection} from 'prosemirror-state';
     import {schema} from 'prosemirror-schema-basic';
     const a=location.pathname==='/a/';
     const view=new EditorView(document.querySelector('.mount'),{
@@ -14,6 +14,8 @@ const editor=require('esbuild').buildSync({
         {'data-testid':'message-input',id:'editable-message-text'}:
         {'data-chat-input-editor':'tiptap',class:'input-message-input tiptap scrollable'})}
     });
+    // 浏览器原生全选可能在跨段落时被 ProseMirror 的选区同步覆盖。
+    window.selectDraft=()=>{view.focus();view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));};
     window.sent=[];
     const send=e=>sent.push(e&&e.type==='keydown'?e.type+':'+e.keyCode:
       view.state.doc.textBetween(0,view.state.doc.content.size,'\\n'));
@@ -132,7 +134,7 @@ const fixtures={
         menu.id='picker';menu.role='menu';menu.innerHTML='<button role="menuitem">😀</button>';
         document.body.append(menu);
       });
-      await field.press('Control+a');
+      await page.evaluate(()=>selectDraft());
       await page.keyboard.insertText('MenuTest');
       assert.equal(await field.innerText(),'MenuTest');
       await field.press('Enter');
