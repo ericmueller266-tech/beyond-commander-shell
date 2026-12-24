@@ -30,6 +30,7 @@ const UI = path.resolve(process.argv[2]);
   await page.waitForTimeout(500);
   const calls = name => page.evaluate(n => window.__calls.filter(c => c[0] === n).map(c => c.slice(1)), name);
 
+  const confirmReload=()=>page.getByRole('button',{name:'确认并刷新'}).click();
   // 1. 设置 → 绿色模式（只多开）：打勾 → setGreenMode({ global: true })
   await page.evaluate(() => { settings(); });
   await page.waitForTimeout(300);
@@ -40,11 +41,17 @@ const UI = path.resolve(process.argv[2]);
   const group = await box.evaluate(b => b.closest('.set-panel')?.dataset.group);
   if (group) await page.locator('.set-tab[data-group="' + group + '"]').click();
   await page.locator('label.setrow', { has: box }).click();
+  await page.getByRole('button',{name:'取消',exact:true}).click();
+  assert.deepEqual(await calls('setGreenMode'),[]);
+  if (group) await page.locator('.set-tab[data-group="' + group + '"]').click();
+  await page.locator('label.setrow', { has: box }).click();
+  await confirmReload();
   await page.waitForTimeout(100);
   assert.deepEqual(await calls('setGreenMode'), [[{ global: true }]], '打勾 = 全局开');
 
   // 2. 右键账号：菜单里有「绿色模式：关（跟随全局）」，选「开」→ setGreenMode({ key, value: true })
   await page.evaluate(() => { window.__picks.push('green:on'); wsMenu(window.__S.workspaces[0]); });
+  await confirmReload();
   await page.waitForTimeout(200);
   const menu = await page.evaluate(() => window.__menus.at(-1));
   const item = menu.find(i => i && i.label && i.label.startsWith('绿色模式'));
@@ -61,6 +68,7 @@ const UI = path.resolve(process.argv[2]);
   assert.equal(tags.length >= 1, true, '绿色模式的账号卡片上有「绿色」标签');
   assert.ok(tags.every(t => t.includes('美国客户')), '只有单独开了的那个账号有标签');
   await page.evaluate(() => { window.__picks.push('green:follow'); wsMenu(window.__S.workspaces[0]); });
+  await confirmReload();
   await page.waitForTimeout(200);
   const menu2 = await page.evaluate(() => window.__menus.at(-1));
   const item2 = menu2.find(i => i && i.label && i.label.startsWith('绿色模式'));

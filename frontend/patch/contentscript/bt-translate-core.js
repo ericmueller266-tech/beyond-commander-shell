@@ -65,6 +65,7 @@
   const RE_YUE = /[嘅唔咗佢冇啲喺嚟乜嘢睇哋嗰啱噉咩搵諗㗎喎囉嘞嚿攞冚瞓]|點解|邊個|而家|琴日|聽日|係咪|唔該|多謝晒/g;
   function isCantoneseText(text) {
     const s = String(text || "");
+    if (/[我你佢]係|今日過得點|過得點呀|过得点呀|你個臭|我系一名/.test(s)) return true;
     if (!isChineseText(s)) return false;
     const hits = (s.match(RE_YUE) || []).length;
     return hits >= 2 || (hits === 1 && s.replace(/\s/g, "").length <= 12);

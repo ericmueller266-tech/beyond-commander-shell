@@ -5,7 +5,7 @@ namespace BeyondShell.SignalBridge;
 
 // Bind desktop edits to both the account and current stable contact identity.
 // Resolve each write afresh: a previous GET may precede a relink or contact merge.
-internal sealed class BridgeFollowup(IBridgeReader bridge, int port, ContactStore contacts, Action<JsonObject> broadcast)
+internal sealed class BridgeFollowup(IBridgeReader bridge, int port, ContactStore contacts, Action<JsonObject> broadcast, LocalNotesStore notes)
 {
     static BridgeReply Error(int status, string error) => new(status,new JsonObject { ["error"]=error });
     static string Encode(string key) => Uri.EscapeDataString(key).Replace("%21","!").Replace("%27","'")
@@ -46,12 +46,27 @@ internal sealed class BridgeFollowup(IBridgeReader bridge, int port, ContactStor
         {
             token.ThrowIfCancellationRequested();
             contacts.Adopt(id,cid);
-            if (method=="GET") reply=new(200,contacts.Read(id));
+            if (method=="GET")
+            {
+                var resultData=contacts.Read(id).DeepClone();
+                if(desktop) resultData["fields"]["notes"]=notes.Read(cid);
+                reply=new(200,resultData);
+            }
             else
             {
                 writing=true;
                 token.ThrowIfCancellationRequested();
+                // The web note has its own store and revision. A concurrent edit must
+                // survive even if the contact fields have already been committed.
+                bool updateNote=desktop && data?["fields"]?["notes"]!=null;
+                string note=null;
+                if(updateNote && (!JsCompat.IsString(data["fields"]["notes"],out note) ||
+                    !JsCompat.IsString(data["baseNote"],out string prior) || notes.Read(cid)!=prior))
+                    return Error(409,"note changed").ToHttp();
                 reply=new(200,contacts.Write(id,data));
+                if(updateNote && note!=(string)data["baseNote"] && !notes.TrySet(cid,note,true,data["baseNote"]))
+                    return Error(409,"note changed").ToHttp();
+                if(updateNote && note!=(string)data["baseNote"]) broadcast(new JsonObject { ["type"]="conversations" });
                 broadcast(new JsonObject { ["type"]="followup", ["conversationId"]=id });
             }
         }

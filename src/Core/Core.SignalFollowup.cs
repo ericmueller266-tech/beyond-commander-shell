@@ -6,13 +6,13 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
-    static readonly string[] SdSharedFields={"name","phone","job","platformId","email","city","timezone"};
+    static readonly string[] SdSharedFields={"name","phone","job","platformId","email","city","timezone","notes"};
 
-    // Web contact-store has no editedAt, notes or siteLabel. Never erase desktop-only fields.
+    // The bridge provides notes separately from the contact store. Never erase desktop-only fields.
     static JsonObject SdShared(JsonNode contact)
     {
         var result=crmNorm(contact);
-        result.Remove("notes");result.Remove("siteLabel");
+        result.Remove("siteLabel");
         foreach(var r in J.Items(result["records"]))r.AsObject().Remove("editedAt");
         return result;
     }
@@ -29,7 +29,7 @@ internal static partial class Core
         var incoming=web["fields"].DeepClone().AsObject();
         incoming["records"]=web["records"].DeepClone();
         var merged=crmApply3(SdShared(incoming),before,SdShared(local));
-        foreach(var k in new[]{"notes","siteLabel"})merged[k]=J.Get(local,k)?.DeepClone()??JsonValue.Create("");
+        merged["siteLabel"]=J.Get(local,"siteLabel")?.DeepClone()??JsonValue.Create("");
         var edits = new Dictionary<string, JsonNode>();
         foreach (var x in J.Items(crmNorm(local)["records"]))
         {
@@ -69,14 +69,16 @@ internal static partial class Core
             var baseKey="sd:followup:v1:"+key;
             JsonObject Read()=>db.Get(false,new[]{CRM_DATA_KEY,baseKey});
             var data=Read();
-            if(data[baseKey] is JsonObject known && J.Str(known,"account")!=account)return;
+            if(data[baseKey] is JsonObject known && (J.Str(known,"account")!=account || (known["binding"]!=null && J.Str(known,"binding")!=binding)))return;
             var local=data[CRM_DATA_KEY]?[key];
             var previous=data[baseKey]?["shared"];
             if(local==null&&previous!=null)return; // Explicit local deletion must not delete the bridge's archive.
-            if(local==null&&J.N0(web,"revision")==0)return;
+            if(web["fields"]["notes"]==null)return;
+            if(local==null&&J.N0(web,"revision")==0&&J.Str(web["fields"],"notes")=="")return;
             var merged=SdMergeContact(local,previous,web);
             var shared=SdShared(merged);
             var outgoing=SdWebBody(shared,web["revision"]);
+            outgoing["baseNote"]=web["fields"]["notes"].DeepClone();
             var remote=web["fields"].DeepClone().AsObject();
             remote["records"]=web["records"].DeepClone();
             bool send=!crmEq(SdShared(remote),shared);
@@ -97,7 +99,7 @@ internal static partial class Core
             if(!crmEq(contacts[key],local))return;
             if(crmEq(previous,shared)&&crmEq(crmNorm(local),merged))return;
             contacts[key]=merged;
-            var changes=db.Set(new JsonObject{[CRM_DATA_KEY]=contacts,[baseKey]=new JsonObject{["account"]=account,["shared"]=shared}});
+            var changes=db.Set(new JsonObject{[CRM_DATA_KEY]=contacts,[baseKey]=new JsonObject{["account"]=account,["binding"]=binding,["shared"]=shared}});
             changes.Remove(baseKey);
             broadcastStorage(t.key,changes);
         }catch(Exception e){log("signal followup",e.GetType().Name);t.signalSyncAt=Now+30000;}

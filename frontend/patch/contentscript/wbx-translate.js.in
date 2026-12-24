@@ -1039,6 +1039,7 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
     function adoptLive(base,next,normalize,applied){
         const out={...base};
         for(const f of LIVE_FIELDS)if(f in next)out[f]=structuredClone(next[f]);
+        if(applied?.sendMode)out.defaultSendMode=applied.sendMode;
         const wb=next.workbench,old=base.workbench;
         if(wb&&typeof wb==='object'&&old&&typeof old==='object'){
             const merged={...old,defaults:wb.defaults??old.defaults,defaultsByScope:wb.defaultsByScope??old.defaultsByScope,chats:wb.chats??old.chats};
@@ -1052,7 +1053,7 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
             }
             if(Object.keys(patch).length){
                 const live=structuredClone(out.workbench);
-                for(const row of [live.defaults,...Object.values(live.defaultsByScope||{}),...Object.values(live.chats||{})])if(row)Object.assign(row,patch);
+                for(const row of [live.defaults,...Object.values(live.defaultsByScope||{})])if(row)Object.assign(row,patch);
                 out.workbench=normalizeWorkbench(live);
             }
         }
@@ -3190,6 +3191,11 @@ function setupShortcut(parent,current,update){
     }
     function setSendMode(v, say = false) {
         if (!SEND_MODES.some(([id]) => id === v)) return;
+        const key=webChatKey();
+        if(key && stamp(editor)===context && context!=='wa:pending'){
+            cfg.defaultSendMode??=cfg.sendMode;
+            (cfg.chatSendModes??={})[key]=v;
+        }else cfg.defaultSendMode=v;
         if(cfg.sendMode!==v)invalidate();cfg.sendMode = v; save(); cancelConfirm(); syncBar();
         if (say) notify('回车发送方式：' + SEND_MODES.find(([id]) => id === v)[1]);
     }

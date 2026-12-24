@@ -45,7 +45,7 @@ internal static partial class Core
             library["commanderProfiles"] = synced;
             if(!File.Exists(Paths.CONFIG_PATH)||J.Parse(File.ReadAllText(Paths.CONFIG_PATH))?["signalTranslationApply"] is not JsonObject choices)return;
             var fields=new JsonObject();
-            foreach(var name in new[]{"draft","bubble","reverse","lang","tone","translationContext"}){
+            foreach(var name in new[]{"draft","bubble","reverse","lang","tone","translationContext","sendMode"}){
                 if(choices[name] is not JsonObject item||!Guid.TryParseExact(J.S(item,"revision"),"N",out _))continue;
                 var selected=J.S(item,"value");
                 if(name is "draft" or "bubble" or "reverse"){

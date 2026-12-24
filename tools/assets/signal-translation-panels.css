@@ -1,6 +1,23 @@
-/* Keep the composer switch independent of the height of the controls. */
-#app .composer-safety > #translationFold {
-  flex: none; max-height: none; overflow: visible; min-width: 0;
+#conversationView:has(> #signalToolRail) { position:relative; padding-inline-end:52px; box-sizing:border-box }
+#signalToolRail {
+  position:absolute; inset:0 0 0 auto; width:52px; box-sizing:border-box; overflow:auto;
+  display:flex; flex-direction:column; align-items:center; padding:12px 0; gap:7px;
+  border-inline-start:1px solid color-mix(in srgb,currentColor 12%,transparent);
+  background:var(--ds-surface,var(--bg-header)); color:var(--text-secondary,inherit);
+}
+#signalToolRail #translationFold { display:block; margin:0; padding:0; border:0; background:none; width:auto }
+#signalToolRail :is(button,summary) {
+  flex:none; display:grid; place-items:center; padding:0; margin:0; width:40px; min-width:0;
+  height:40px; font-size:0; background:none; border:0; border-radius:12px; cursor:pointer; color:inherit;
+}
+#signalToolRail summary :is(span,i),#signalToolRail summary::after,#signalToolRail summary::before {display:none}
+#signalToolRail svg {width:22px;height:22px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+#signalToolRail :is(button,summary):is(:hover,:focus-visible),#signalToolRail details[open] summary {
+  background:color-mix(in srgb,#438eff 14%,transparent); color:var(--accent,#377cf5);
+}
+@media(max-width:600px){
+  #conversationView:has(> #signalToolRail){padding-inline-end:0}
+  #signalToolRail{position:static;flex:none;order:-1;flex-direction:row;justify-content:center;width:100%;padding:2px 0}
 }
 #conversationView > #signalTranslationBar {
   position: static; box-sizing: border-box; flex: 0 1 auto; min-height: 0;

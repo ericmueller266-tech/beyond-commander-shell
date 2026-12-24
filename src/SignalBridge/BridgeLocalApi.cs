@@ -58,7 +58,7 @@ internal sealed class BridgeLocalApi : IDisposable
             ()=>Volatile.Read(ref lastSend));
         writes=new BridgeWriteApi(bridge,notes,()=>events.Signal(new JsonObject { ["type"]="conversations" }));
         media=new BridgeMedia(bridge);
-        followup=new BridgeFollowup(bridge,cdpPort,contacts,events.Signal);
+        followup=new BridgeFollowup(bridge,cdpPort,contacts,events.Signal,notes);
         libraries=new BridgeLibraries(contacts);
         link = new BridgeLink(() => bridge.RecoveryPaused, () => bridge.Cdp.IsConnected, () => bridge.Status == "ready",
             (expression, ct) => bridge.Cdp.Evaluate(expression, retryOnContextLoss: false, timeoutMs: 5000, ct: ct));

@@ -55,6 +55,8 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       eval(js);
     },source.slice(source.indexOf('function installReplyClock('),source.indexOf('let replyClock;'))+
       source.slice(source.indexOf("const clock=document.createElement('button');"),source.indexOf("  document.addEventListener('bt-reply-jump'")));
+    const rail=page.locator('#signalToolRail');
+    assert.equal(await rail.locator('svg').count(),5);
     const fold=page.locator('#translationFold');
     const bar=page.locator('#signalTranslationBar');
     const dialog=page.locator('#signalTranslationPanel');
@@ -78,7 +80,7 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       const guard=await box('.composer-safety > strong');
       assert.ok(composer.y+composer.height<=height+1 && guard.x>=0 && guard.x+guard.width<=width+1);
       for(const title of ['翻译偏好','回复与术语','气泡外观']){
-        const open=()=>bar.getByRole('button',{name:title,exact:true}).click();
+        const open=()=>rail.getByRole('button',{name:title,exact:true}).click();
         await open();
         await dialog.waitFor();
         const rect=await dialog.boundingBox();
@@ -106,7 +108,7 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
         await dialog.waitFor({state:'hidden'});
         assert.ok(await bar.isVisible());
       }
-      await bar.getByRole('button',{name:'气泡外观'}).click();
+      await rail.getByRole('button',{name:'气泡外观'}).click();
       await fold.evaluate(n=>n.open=false);
       await dialog.waitFor({state:'hidden'});
       await bar.waitFor({state:'hidden'});

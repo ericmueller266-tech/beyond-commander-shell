@@ -65,7 +65,8 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
  edit(signal+'workspace-tools.js',s=>{
    const anchor='async function pullShared(){try{await sharedLibrary.pull();if(settings.hidden)await mergeSharedLibrary();}catch{}}';
    if(!s.includes(anchor))throw Error('Signal library refresh changed');
-   return s.replace(anchor,fs.readFileSync(path.join(__dirname,'assets/signal-choices.js'),'utf8'));
+   return s.replace(anchor,fs.readFileSync(path.join(__dirname,'assets/signal-choices.js'),'utf8'))
+     .replace('function applySessionPreferences(){if(!chatKey())return;', 'function applySessionPreferences(){shortcutEnabled.restoreMode();if(!chatKey())return;');
  });
  const vault = require('./translation-vault.cjs');
  fs.copyFileSync(path.join(directory,'src/bt-translate-core.cjs'),signal+'bt-translate-core.js');

@@ -635,7 +635,9 @@ function choiceButtons(onPick) {
   const missing=[!rel.chrome&&'Chrome',!rel.ads&&'AdsPower',!rel.bit&&'比特浏览器'].filter(Boolean);
   const heading=(text,hint)=>el('div',{class:'add-heading'},el('b',{text}),el('span',{text:hint}));
   return [
-    el('div',{class:'add-info'},svg('M12 8h.01M12 12v4','M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'),el('span',{text:'如需指纹隔离或代理节点，请先在 AdsPower 或比特浏览器中配置，再添加对应环境。'})),
+    el('div',{class:'add-info'},svg('M12 8h.01M12 12v4','M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0'),el('span',{},
+      el('b',{text:'除信号网页端外，其他平台无法保证完全拦住中文误发。建议使用快捷键翻译，核对译文后再发送。'}),
+      el('br'), '如需指纹隔离或代理节点，请先在 AdsPower 或比特浏览器中配置，再添加对应环境。')),
     heading('聊天网站','自动创建 Chrome 分身 · 本机 IP'),
     el('div',{class:'add-sites'},ADD_SITES.map(([id,name])=>{
       const src=icons.get(name);
@@ -1350,7 +1352,7 @@ async function wsMenu(w) {
   else if (id === 'badgeColor') await editWorkspaceBadge(w);
   else if (id === 'notifications') await api.setBrowserNotifications(w.key, !!w.muted);
   else if (id && id.startsWith('bg:')) await api.setBgMode(w.key, id.slice(3));
-  else if (id && id.startsWith('green:')) await api.setGreenMode({ key: w.key, value: id === 'green:on' ? true : id === 'green:off' ? false : null });
+  else if (id && id.startsWith('green:') && await confirmGreenSwitch(nm(w))) await api.setGreenMode({ key: w.key, value: id === 'green:on' ? true : id === 'green:off' ? false : null });
   else if (id === 'autoLaunch') await api.setAutoLaunch(w.key, !S.autoLaunch?.[w.key]);
   else if (id === 'repairWa') {
     const target=navState?.active;
@@ -1637,6 +1639,13 @@ document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !ev.isCo
 const btn = (text, onclick, kind) => el('button', { class: 'btn' + (kind ? ' ' + kind : ''), text, onclick });
 const confirmBox = (title, body, okText, danger = false) =>
   openModal(title, body, [btn('取消', () => closeModal(false)), btn(okText, () => closeModal(true), danger ? 'danger' : 'primary')]);
+
+function confirmGreenSwitch(name) {
+  return confirmBox('切换绿色模式并刷新？', [
+    el('p',{text:(name ? '「'+name+'」' : '所有窗口')+'中模式发生变化的网页将刷新。未发送的文字和附件可能丢失，请先保存。'}),
+    el('p',{text:'开启后仅保留窗口管理，翻译和中文发送保护都会关闭。关闭绿色模式后请等发送保护就绪。'})
+  ],'确认并刷新');
+}
 
 const badName = v => (!v ? '请填写名称' : v.length > 60 ? '名称太长了' : /[<>:"/\\|?*]/.test(v) ? '不能包含 \\ / : * ? " < > | 这些字符' : /[. ]$/.test(v) ? '结尾不能是空格或点' : '');
 function field(label, value = '', placeholder = '') {
@@ -2462,7 +2471,7 @@ async function translationSection(footer) {
     ['draft', '输入翻译通道', '我打的中文翻成外文', channels],
     ['bubble', '消息翻译通道', '对方发来的消息翻成中文', channels],
     ['reverse', '中文回翻通道', '把译文翻回中文，检查意思', channels],
-    ['lang', '对方语言', '统一后每个联系人的对方语言都会变成这个，按联系人分别设的会被覆盖', [KEEP, ...[ ['en', '英语'], ['zh-CN', '中文（须翻译核对）'], ['yue', '粤语（香港）'], ['ja', '日语'], ['ko', '韩语'], ['yue', '粤语（香港）'], ['es', '西班牙语'], ['fr', '法语'], ['de', '德语'], ['pt', '葡萄牙语'], ['ru', '俄语'], ['it', '意大利语'], ['nl', '荷兰语'], ['pl', '波兰语'], ['tr', '土耳其语'], ['ar', '阿拉伯语'], ['id', '印尼语'], ['vi', '越南语'], ['th', '泰语'], ['ms', '马来语'], ['hi', '印地语'], ['tl', '菲律宾语'] ,["da","丹麦语"],["sv","瑞典语"],["fi","芬兰语"],["el","希腊语"],["ga","爱尔兰语"],["cs","捷克语"],["sk","斯洛伐克语"],["hu","匈牙利语"],["ro","罗马尼亚语"],["bg","保加利亚语"],["hr","克罗地亚语"],["sl","斯洛文尼亚语"],["et","爱沙尼亚语"],["lv","拉脱维亚语"],["lt","立陶宛语"],["mt","马耳他语"],["uk","乌克兰语"],["be","白俄罗斯语"],["no","挪威语"],["se","萨米语（北萨米语）"],["is","冰岛语"],["sr","塞尔维亚语"],["bs","波斯尼亚语"],["cnr","黑山语"],["mk","马其顿语"],["sq","阿尔巴尼亚语"],["lb","卢森堡语"],["rm","罗曼什语"],["ca","加泰罗尼亚语"],["la","拉丁语"],["cy","威尔士语"],["eu","巴斯克语"],["gl","加利西亚语"],["gd","苏格兰盖尔语"],["fo","法罗语"],["hy","亚美尼亚语"],["ka","格鲁吉亚语"],["az","阿塞拜疆语"],["kk","哈萨克语"]]]],
+    ['lang', '对方语言', '已单独设置的会话保留原语言', [KEEP, ...[ ['en', '英语'], ['zh-CN', '中文（须翻译核对）'], ['yue', '粤语（香港）'], ['ja', '日语'], ['ko', '韩语'], ['yue', '粤语（香港）'], ['es', '西班牙语'], ['fr', '法语'], ['de', '德语'], ['pt', '葡萄牙语'], ['ru', '俄语'], ['it', '意大利语'], ['nl', '荷兰语'], ['pl', '波兰语'], ['tr', '土耳其语'], ['ar', '阿拉伯语'], ['id', '印尼语'], ['vi', '越南语'], ['th', '泰语'], ['ms', '马来语'], ['hi', '印地语'], ['tl', '菲律宾语'] ,["da","丹麦语"],["sv","瑞典语"],["fi","芬兰语"],["el","希腊语"],["ga","爱尔兰语"],["cs","捷克语"],["sk","斯洛伐克语"],["hu","匈牙利语"],["ro","罗马尼亚语"],["bg","保加利亚语"],["hr","克罗地亚语"],["sl","斯洛文尼亚语"],["et","爱沙尼亚语"],["lv","拉脱维亚语"],["lt","立陶宛语"],["mt","马耳他语"],["uk","乌克兰语"],["be","白俄罗斯语"],["no","挪威语"],["se","萨米语（北萨米语）"],["is","冰岛语"],["sr","塞尔维亚语"],["bs","波斯尼亚语"],["cnr","黑山语"],["mk","马其顿语"],["sq","阿尔巴尼亚语"],["lb","卢森堡语"],["rm","罗曼什语"],["ca","加泰罗尼亚语"],["la","拉丁语"],["cy","威尔士语"],["eu","巴斯克语"],["gl","加利西亚语"],["gd","苏格兰盖尔语"],["fo","法罗语"],["hy","亚美尼亚语"],["ka","格鲁吉亚语"],["az","阿塞拜疆语"],["kk","哈萨克语"]]]],
     ['tone', '翻译语气', '', [KEEP, ...[['custom','跟随自定义提示词'],['natural','自然简短'],['formal','商务正式'],['faithful','忠实直译']]]],
     ['translationContext', '翻译参考上下文', '翻译时带上前面几条消息，帮助理解', [KEEP, ...range(0, 12, ' 条')]],
     ['context', '智能回复参考条数', '生成回复建议时看前面几条消息', [KEEP, ...range(0, 8, ' 条')]],
@@ -2490,7 +2499,7 @@ async function translationSection(footer) {
     const changed=rows.filter(r=>r.pick.value!==before[r.id]);
     for(const r of rows)r.row.classList.toggle('translation-edited',changed.includes(r));
     hint.hidden=!dirty();
-    hint.textContent=busy?'正在保存翻译设置…':armed!==null?'会覆盖所选项目的联系人设置，请确认。':'翻译设置有 '+changed.length+' 项未应用';
+    hint.textContent=busy?'正在保存翻译设置…':armed!==null?'将更新默认设置，保留会话单独设置。':'翻译设置有 '+changed.length+' 项未应用';
     apply.disabled=done.disabled=discard.disabled=busy;
     discard.hidden=!dirty();discard.style.display=dirty()?'':'none';
     done.textContent=busy?'正在应用…':!dirty()?'完成':armed===true?'确认应用并关闭':'应用到全部并关闭';
@@ -2510,7 +2519,7 @@ async function translationSection(footer) {
     if(armed!==exit){
       armed=exit;refresh();
       if($('modalToast'))$('modalToast').hidden=true;
-      if(!exit)status('将覆盖所选项目的联系人设置，请再点一次确认。');
+      if(!exit)status('将更新默认设置，请再点一次确认。');
       return;
     }
     armed=null;busy=true;refresh();
@@ -2521,14 +2530,14 @@ async function translationSection(footer) {
       saved=JSON.stringify(choice);
       busy=false;
       if(exit&&done.isConnected){if($('modalToast'))$('modalToast').hidden=true;closeModal(null);}
-      status('已保存为默认设置。已更新 '+r.envs+' 个浏览器、'+r.chats+' 个聊天。');
+      status('已保存为默认设置。已更新 '+r.envs+' 个浏览器，保留 '+r.chats+' 个聊天的单独设置。');
     } catch (e) { status(String(e?.message || e), 'warn'); }
     finally {busy=false;for(const {pick} of rows)pick.disabled=false;refresh();}
   }
   return el('div', { class: 'set-sec' }, el('h4', { text: '翻译' }),
-    el('p', { class: 'hint', text: '选好后，点底部「应用到全部并关闭」并确认。所有选定项都会覆盖已接入网页里各联系人的设置，新窗口也会沿用。只想改一个人，请在对应聊天右侧点「翻译」。Signal 网页端会同步语言、语气、上下文和可用通道，密钥与统一库不一致时保留本页设置。' }),
+    el('p', { class: 'hint', text: '选好后，点底部「应用到全部并关闭」并确认。更新各窗口的默认值，保留会话单独设置。只想改一个人，请在对应聊天右侧点「翻译」。Signal 网页端同步支持的语言、语气、上下文、通道和快捷键或两次回车模式，密钥与统一库不一致时保留本页设置。' }),
     ...rows.map(r => r.row),
-    el('div', { class: 'setrow' }, el('b', { text: '应用到全部浏览器和聊天' }), apply),
+    el('div', { class: 'setrow' }, el('b', { text: '应用到全部浏览器的默认设置' }), apply),
     el('div', { class: 'setrow' }, el('b', { text: 'AI 密钥' }), btn('管理', () => closeModal('aiKeys')),
       el('small', { text: '想用 OpenAI、DeepSeek 等通道，先在这里填密钥，再回到上面选。' })));
 }
@@ -2541,7 +2550,12 @@ async function settings() {
   const restore = el('input', { type: 'checkbox', checked: S?.restoreOnStart !== false, 'aria-label': '启动时后台恢复上次的分身' });
   restore.addEventListener('change', () => api.setRestore(restore.checked));
   const green = el('input', { type: 'checkbox', checked: S?.greenMode === true, 'aria-label': '绿色模式（只多开）' });
-  green.addEventListener('change', () => api.setGreenMode({ global: green.checked }));
+  green.addEventListener('change', async () => {
+    const global = green.checked;
+    green.checked = !global;
+    if (await confirmGreenSwitch()) await api.setGreenMode({ global });
+    settings();
+  });
   const service = el('input', { type: 'checkbox', checked: S?.adsServiceMode === true, 'aria-label': 'ADS 无界面服务启动' });
   service.addEventListener('change', async () => {
     await api.setAdsServiceMode(service.checked);
@@ -2602,7 +2616,7 @@ async function settings() {
     el('div', { class: 'set-sec' }, el('h4', { text: '窗口' }),
       el('label', { class: 'setrow' }, el('b', { text: '点击关闭按钮时' }), closeAction),
       el('label', { class: 'setrow' }, el('b', { text: '启动时后台恢复上次的分身' }), restore, el('small', { text: '自动启动上次的分身保持在线，不自动切换当前页面。' })),
-      el('label', { class: 'setrow' }, el('b', { text: '绿色模式（只多开）' }), green, el('small', { text: '打开后，浏览器网页里不放指挥舱的任何脚本：没有翻译、发送前中文检查、客户跟进、语音转写和指挥舱通知，只保留多开和窗口管理。这个开关管所有窗口（会清掉以前单独设置过的）；之后个别窗口想例外，右键窗口 → 绿色模式 单独设置。新网页立即生效。已打开的网页请保存草稿后手动刷新。' })),
+      el('label', { class: 'setrow' }, el('b', { text: '绿色模式（只多开）' }), green, el('small', { text: '打开后，浏览器网页里不放指挥舱的任何脚本：没有翻译、发送前中文检查、客户跟进、语音转写和指挥舱通知，只保留多开和窗口管理。这个开关管所有窗口（会清掉以前单独设置过的）；之后个别窗口想例外，右键窗口 → 绿色模式 单独设置。确认切换后会刷新受影响的网页，请先保存草稿。' })),
       el('div', { class: 'setrow' }, el('b', { text: '谷歌 Chrome 分身保存目录' }), btn('更改', () => closeModal('path')), el('small', { text: S?.profilesRoot || '' })),
       !relevance(S).ads ? null : el('div', { class: 'setrow' }, el('b', { text: 'AdsPower' }), btn('接口与 Key', () => closeModal('key')),
         el('small', { text: '本地接口：' + (S?.adsUrl || S?.adsBase || '自动（127.0.0.1:50325）') + '；API Key ' + (S?.hasKey ? '已填写' : '未填写') + '（启用无界面服务时必须填写，只在本机保存）。' })),

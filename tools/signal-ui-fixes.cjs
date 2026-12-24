@@ -221,11 +221,37 @@ module.exports = function signalUiFixes(app) {
   if (!fs.readFileSync(css, 'utf8').includes('.bt-side-resize')) fs.appendFileSync(css, CSS);
 };
 
-// The composer owns only the switch. The bar takes space from the message list,
+// Rail actions share the existing controls. The channel bar takes space from the message list,
 // and all secondary panels share one native modal outside the application grid.
 function translationPanels(fold, bar, el) {
   document.querySelector('#conversationView > .thread-header').after(bar);
   bar.id='signalTranslationBar';
+  const view=bar.parentElement,rail=el('nav',undefined,view);
+  rail.id='signalToolRail';
+  rail.setAttribute('aria-label','会话工具');
+  function icon(button,label,path){
+    button.title=label;
+    button.setAttribute('aria-label',label);
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('aria-hidden','true');
+    const line=document.createElementNS(svg.namespaceURI,'path');
+    line.setAttribute('d',path);svg.append(line);button.prepend(svg);
+  }
+  rail.append(fold);
+  icon(fold.querySelector('summary'),'翻译设置','M3 5h12M9 2v3M5 8q2 5 8 8M13 5Q11 13 3 17M12 21l5-12 5 12M14 17h6');
+  const paths={'翻译偏好':'M3 6h4m4 0h10M3 12h10m4 0h4M3 18h4m4 0h10M7 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M13 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
+    '回复与术语':'M4 21V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8zM8 8h9m-9 4h6',
+    '气泡外观':'M4 8V4h16v4m-8-4v16m-4 0h8',
+    '跟进记录':'M8 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0M5 21v-3a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v3'};
+  queueMicrotask(()=>{
+    for(const btn of [...bar.querySelectorAll('button'),view.querySelector('.followup-open')]){
+      if(!btn)continue;
+      const label=btn.classList.contains('followup-open')?'跟进记录':btn.textContent.trim();
+      if(!paths[label])continue;
+      rail.append(btn);icon(btn,label,paths[label]);
+    }
+  });
   fold.querySelector('summary').setAttribute('aria-controls',bar.id);
   const dialog=el('dialog',undefined,document.body);
   dialog.id='signalTranslationPanel';
@@ -294,12 +320,12 @@ module.exports.translationPanels = function(pub){
     ["make('strong','翻译工具箱',head);","make('strong','回复与术语',head);"]
   ]);
   edit(path.join(pub,'signal-ui-a.js'),[
-    ["点开后在输入区上方弹出原来那排设置","点开后在聊天标题下方显示设置栏"],
+    ["从页面最上方的横条，挪到输入框上方那一行，做成小标签；点开后在输入区上方弹出原来那排设置","在会话工具栏，点开后在聊天标题下方显示通道设置"],
     ["const row = document.querySelector('.composer .composer-safety');","const bar = document.getElementById('signalTranslationBar');"],
     ["if (!fold || !row) return false;\n    if (fold.parentElement !== row) row.prepend(fold);","if (!fold || !bar) return false;"],
     ["fold.querySelectorAll('label')","bar.querySelectorAll('label')"],
     ["fold.addEventListener('change', paint);","bar.addEventListener('change', paint);"],
-    ["fold.open && !fold.contains(e.target)", "fold.open && !fold.contains(e.target) && !bar.contains(e.target) && !document.querySelector('#signalTranslationPanel[open]')"],
+    ["fold.open && !fold.contains(e.target)", "fold.open && !fold.contains(e.target) && !e.target.closest('#signalToolRail') && !bar.contains(e.target) && !document.querySelector('#signalTranslationPanel[open]')"],
     ["e.key === 'Escape' && fold.open", "e.key === 'Escape' && fold.open && !document.querySelector('#signalTranslationPanel[open]')"]
   ]);
   const theme=path.join(pub,'glass-theme.css');

@@ -41,8 +41,10 @@ function createSendGate({
         const matched = exact(el, text, stage, control);
         const read = beginRead(el, control);
         try {
-            const decision = await verifyDraft({tag: read.tag, text, language, stage}, 2200);
-            if (final && (stage==='media' || stage==='voice' || recheckRequired(el))) final.check = read.recheck;
+            const request = {tag: read.tag, text, language, stage};
+            if (final?.requireModel) request.requireModel = true;
+            const decision = await verifyDraft(request, 2200);
+            if (final && (final.requireModel || stage==='media' || stage==='voice' || recheckRequired(el))) final.check = read.recheck;
             return matched && (decision === 'ok' || decision === 'review') &&
                 read.current() && exact(el, text, stage, control);
         } finally {
@@ -63,7 +65,7 @@ function createSendGate({
             !startVerification()) return cancel('草稿或保护状态已改变，未发送');
         try {
             if (!confirmDraft(draft, button, manual, identity)) return;
-            const final = {button};
+            const final = {button, requireModel:draft.requireModel};
             if (revision !== seq || !usable(draft) ||
                 !await verify(el, draft.text, language(), manual ? 'confirmed' : 'send', final) ||
                 revision !== seq || !usable(draft) || !routeReady(el, button, disabled) ||
@@ -86,7 +88,7 @@ function createSendGate({
             const final = {button};
             if (voiceText && blocked(voiceText) ||
                 !await verify(el, voiceText, language(), voiceText ? 'voice' : 'media', final) || seq !== revision ||
-                !currentSurface() || !unobstructed(button) || !final.check()) {
+                !currentSurface() || !(button ? unobstructed(button) : enterOnly(el)) || !final.check()) {
                 return cancel(voiceText ? '无法核对语音旁的草稿，未发送' : '无法确认附件说明为空，未发送');
             }
             dispatch({el, currentSurface}, button, false, seq, final.check);

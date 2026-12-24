@@ -477,7 +477,7 @@ function fbRiskyButton(target) {
     }
     return null;
 }
-const FB_MSG = '输入框里有中文，这个按钮认不出是不是发送，已先拦下。请先按回车翻译，再发送。';
+const FB_MSG = '无法确认这个按钮是否用于发送，已保留草稿。';
 // 认不出的输入框（按回车 / 打字）由上面的 EXT v2 lockUnknown 整个锁住，这里只补“认得出的输入框 + 认不出的按钮”。
 for (const type of ['pointerdown','mousedown','pointerup','mouseup','touchstart','touchend','click']) {
     window.addEventListener(type, e => {

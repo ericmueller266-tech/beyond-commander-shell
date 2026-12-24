@@ -47,7 +47,7 @@ internal static partial class Core
                 old?.Dispose();
             }
         }
-        public int[] signalWorlds=Array.Empty<int>(); public bool chat, fetchReady; public long helloAt, composingUntil; public string origin = ""; public bool green; public string isoId, mainId; public int retryMainContext; }
+        public int[] signalWorlds=Array.Empty<int>(); public bool chat, fetchReady; public long helloAt, composingUntil; public string origin = ""; public bool green; public string isoId, mainId; public Task earlyCleanup; public int retryMainContext; }
 
     // ---------------------------------------------------------------- 绿色模式（只多开）
     // 打开后，这个浏览器的网页里不放任何指挥舱脚本：没有翻译、发送前检查、客户跟进、转写、指挥舱通知，只保留多开和窗口管理。
@@ -69,9 +69,11 @@ internal static partial class Core
         greenIsolated ??= onlyOnOwnPages(injectIsolated); greenMain ??= onlyOnOwnPages(injectMain);
         return (greenIsolated, greenMain);
     }
-    // 仅更新下一次加载的注册。当前文档等用户自行刷新，以免丢失输入。
-    static async Task applyGreen()
+    // The user has confirmed discarding drafts. Reload only after both
+    // worlds have switched, and never redirect a reload to a replacement tab.
+    static async Task applyGreen(string message)
     {
+        bool failed=false;
         // 信号桌面端：换脚本要重新接管窗口（不关 Signal、不影响网页端）
         foreach (var (sdKey, link) in sdLinks.ToList())
             if (greenFor(sdKey) != link.green) { log("green mode", sdKey, greenFor(sdKey) ? "on" : "off"); Js.Fire(Js.Catch(SdAction(sdKey, "reload"), e => log("green mode", sdKey, e.Message))); }
@@ -81,24 +83,31 @@ internal static partial class Core
             bool want = greenFor(key); if (want == p.green) continue;
             try
             {
-                if (p.isoId != null) await p.cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = p.isoId }, 8000, p.sid);
-                if (p.mainId != null) await p.cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = p.mainId }, 8000, p.sid);
                 if (!want && !patchMigrated(key) && !injectBeforeMigration.Contains(key))
                 {
-                    // 这个环境的旧数据还没搬：走正常的注入流程（会先搬数据）
-                    patchPages.Remove(p);
-                    await injectPage(p.cdp, p.sid, p.label);
-                    continue;
+                    // Keep the existing registration until migration has finished.
+                    await migratePatchData(p.cdp,key,p.label);
+                    if (!sessionAlive(p) || greenFor(key)!=want) continue;
+                    if (!patchMigrated(key) && !injectBeforeMigration.Contains(key)) { failed=true; continue; }
                 }
+                if (p.earlyCleanup!=null) await p.earlyCleanup;
+                if (!sessionAlive(p) || greenFor(key)!=want) continue;
+                if (p.isoId == null || p.mainId == null) { failed=true; continue; }
+                await p.cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = p.isoId }, 8000, p.sid);
+                await p.cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = p.mainId }, 8000, p.sid);
                 var (iso, main) = injectSources(want);
                 p.isoId = J.Str(J.Get(await p.cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = iso, worldName = WORLD }, 20000, p.sid), "identifier"));
                 p.mainId = J.Str(J.Get(await p.cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = main }, 20000, p.sid), "identifier"));
                 await p.cdp.Send("Fetch.enable", FetchPatterns(want), 8000, p.sid);
                 p.green = want;
+                if (!sessionAlive(p) || greenFor(key)!=want) continue;
+                await p.cdp.Send("Page.reload", new { }, 8000, p.sid);
                 log("green mode", p.label, want ? "on" : "off");
             }
-            catch (Exception e) { log("green mode", p.label, e.Message); }
+            catch (Exception e) { failed=true; log("green mode", p.label, e.Message); }
         }
+        if(failed) toast("部分网页未能切换，请重新打开对应窗口后再发送。","warn");
+        else if(message!=null) toast(message);
     }
     static readonly List<PatchPage> patchPages = new();
 
@@ -218,7 +227,7 @@ internal static partial class Core
         var page = new PatchPage { cdp = cdp, sid = sid, label = label, green = green };
         var (srcIso, srcMain) = injectSources(green);
         patchPages.Add(page);
-        string earlyId = null;
+        string earlyId=null;
         try
         {
             // The small listener is independent of translator initialization,
@@ -251,7 +260,10 @@ internal static partial class Core
         finally
         {
             if (!string.IsNullOrEmpty(earlyId))
-                Js.Fire(Js.Catch(cdp.Send("Page.removeScriptToEvaluateOnNewDocument", new { identifier = earlyId }, 3000, sid)));
+            {
+                page.earlyCleanup=cdp.Send("Page.removeScriptToEvaluateOnNewDocument",new { identifier=earlyId },3000,sid);
+                Js.Fire(Js.Catch(page.earlyCleanup));
+            }
         }
         injectRetries.Remove((cdp,sid));
         Js.Fire(Js.Catch(pumpPage(page), e => log("patch pump", label, e.Message)));
@@ -672,8 +684,12 @@ internal static partial class Core
           let readable=0;
           for (const editor of editors) probe(()=>{
             if (lexical) {
-              const state = editor.getEditorState().toJSON();
-              add(blocks(state.root.children));
+              const state = editor.getEditorState();
+              // Custom emoji nodes can reject JSON export. Only use the
+              // committed root inside its own read scope, never DOM text.
+              const json = probe(()=>state.toJSON());
+              if (json) add(blocks(json.root.children));
+              else add(state.read(()=>state._nodeMap.get('root').getTextContent()));
             } else if (quill) {
               // Quill getText omits embeds. Delta retains their positions.
               const text=probe(()=>editor.getText());
@@ -766,7 +782,7 @@ internal static partial class Core
                         if (!Regex.IsMatch(tag ?? "", @"\A[0-9a-f-]{36}\z")) throw new Exception("无法定位输入框");
                         var lifetime = page.Lifetime;
                         string stage = J.S(d, "stage");
-                        bool requireModel = stage is "media" or "voice" || (stage != "write" && SdAlive(key,page));
+                        bool requireModel = J.IsTrue(J.Get(d,"requireModel")) || stage is "media" or "voice" || (stage != "write" && SdAlive(key,page));
                         var failure = await SendEditorFailure(page,tag,J.S(d,"text"),requireModel);
                         if (failure != null) log("ReadSendEditor",failure);
                         if (failure != null || lifetime.IsCancellationRequested || !DraftSessionReady(page,ctx,key))

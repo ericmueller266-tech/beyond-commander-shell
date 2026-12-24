@@ -562,6 +562,13 @@ internal static partial class Core
         return tcs.Task;
     }
 
+    static void RestoreThemeClip(Tab tab,int width,int height)
+    {
+        // Signal can retain a mask even when there is no browser caption.
+        int inset=topInset(tab);
+        if(tab.type==SdType || inset!=0)topClip(tab,width,height,inset);
+    }
+
     static async Task presentTheme(string mode, JsonObject result, ThemeOpts options)
     {
         options.check();
@@ -580,7 +587,7 @@ internal static partial class Core
                 else
                 {
                     var f = embedFrame(t, r);
-                    if (topInset(t) != 0) topClip(t, f.w, f.h, topInset(t));
+                    RestoreThemeClip(t,f.w,f.h);
                     win32.place(t.hwnd, f);
                 }
                 showTab(t, true); nudgeVisibility(t);
@@ -653,6 +660,7 @@ internal static partial class Core
             {
                 themeSyncBusy = false;
                 try { releaseThemeActivation(); } finally { layout(); push(); }
+                if(activeTab() is Tab current && current.type==SdType)ScheduleSignalRestore(current);
                 // 切完了把焦点还给你正在用的那个，不然要先点一下才能打字
                 setTimeout(() => { var t = activeTab(); if (t != null && !overlay && mainWin != null && !mainWin.IsDestroyed && mainWin.IsFocused && cursorInHost()) activate(t); }, 60);
             }

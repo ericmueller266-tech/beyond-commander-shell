@@ -245,8 +245,7 @@ internal static partial class Core
                 config.extra["greenMode"] = on;
                 // 总开关管所有窗口：以前右键单独设置过的（包括设成“关”的）一并清掉，全部跟总开关；之后还想例外，再右键单独设
                 config.extra["greenOverrides"] = new JsonObject();
-                msg = on ? "绿色模式已开启：所有浏览器窗口的网页里都不放指挥舱的功能，已打开的网页请保存草稿后手动刷新生效。"
-                         : "绿色模式已关闭：所有浏览器窗口恢复翻译、发送前检查等功能，已打开的网页请保存草稿后手动刷新生效。";
+                msg = on ? "已开启绿色模式，网页不再提供翻译和发送保护。" : "已关闭绿色模式，请等待网页发送保护就绪。";
             }
             if (J.IsStr(J.Get(o, "key")))
             {
@@ -256,11 +255,10 @@ internal static partial class Core
                 var v = J.Get(o, "value");
                 if (J.IsTrue(v) || J.IsFalse(v)) ov[key] = J.IsTrue(v); else ov.Remove(key);
                 config.extra["greenOverrides"] = ov;
-                msg = greenFor(key) ? "这个窗口已改为绿色模式（只多开，不放指挥舱功能），保存草稿后手动刷新生效。" : "这个窗口已恢复指挥舱功能（翻译、发送前检查等），保存草稿后手动刷新生效。";
+                msg = greenFor(key) ? "这个窗口已开启绿色模式，网页发送保护已关闭。" : "这个窗口已恢复补丁，请等待发送保护就绪。";
             }
             saveConfig(); push();
-            Js.Fire(Js.Catch(applyGreen(), e => log("green mode", e.Message)));
-            if (msg != null) toast(msg);
+            Js.Fire(Js.Catch(applyGreen(msg), e => log("green mode", e.Message)));
             return true;
         });
         // R56：右键“随指挥舱启动”
