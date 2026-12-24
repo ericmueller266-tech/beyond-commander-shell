@@ -318,47 +318,7 @@ function translationChecks(original, translated, language='en') {
 }
 
 const PRODUCTIVITY_CSS=`
-.bt-productivity{--bp-bg:#fff;--bp-field:#fff;--bp-soft:#f1f4f8;--bp-text:#0f1b2d;--bp-text2:#4a5a70;--bp-muted:#7a889c;--bp-line:#e3e8ef;--bp-line2:#cbd3de;--bp-accent:#2865d8;--bp-accent2:#1f55bd;--bp-accent-soft:#eaf1fd;--bp-ring:0 0 0 3px rgba(40,101,216,.22);position:fixed;inset:0;z-index:2147483645;background:rgba(10,18,32,.42);display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;color:var(--bp-text);font:13px/1.55 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",system-ui,sans-serif;text-align:left;color-scheme:light;-webkit-font-smoothing:antialiased}
-.bt-productivity[hidden]{display:none!important}.bt-productivity *{box-sizing:border-box}
-.bt-productivity .bp-dialog{width:min(760px,100%);max-height:calc(100dvh - 32px);display:flex;flex-direction:column;background:var(--bp-bg);border:1px solid var(--bp-line);border-radius:14px;box-shadow:0 24px 64px rgba(10,18,32,.28),0 2px 8px rgba(10,18,32,.08);overflow:hidden}
-.bt-productivity .bp-head{display:flex;align-items:center;gap:8px;padding:14px 20px;flex-shrink:0}.bt-productivity .bp-head strong{font-size:15px;font-weight:650;letter-spacing:-.01em;flex:1}
-.bt-productivity .bp-head button{border-color:transparent;background:transparent;color:var(--bp-text2)}.bt-productivity .bp-head button:hover{background:var(--bp-soft);color:var(--bp-text)}
-.bt-productivity .bp-tabs{display:flex;gap:2px;padding:0 16px;border-bottom:1px solid var(--bp-line);flex-shrink:0;overflow-x:auto;scrollbar-width:none}
-.bt-productivity .bp-tabs button{position:relative;height:38px;min-height:0;padding:0 10px;border:0;border-radius:0;background:transparent;color:var(--bp-muted);font-weight:500}
-.bt-productivity .bp-tabs button:hover{color:var(--bp-text);background:transparent}
-.bt-productivity .bp-tabs button[aria-selected=true]{color:var(--bp-accent);background:transparent}
-.bt-productivity .bp-tabs button[aria-selected=true]::after{content:"";position:absolute;left:8px;right:8px;bottom:-1px;height:2px;border-radius:2px;background:var(--bp-accent)}
-.bt-productivity .bp-body{overflow:auto;min-height:0;padding:16px 20px 20px;overscroll-behavior:contain;scrollbar-width:thin}
-.bt-productivity .bp-foot{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;padding:12px 20px;border-top:1px solid var(--bp-line);background:var(--bp-soft);flex-shrink:0}
-.bt-productivity .bp-foot button{flex:none;white-space:nowrap}
-.bt-productivity button{width:auto;height:auto;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--bp-line);border-radius:8px;background:var(--bp-field);color:var(--bp-text);padding:0 12px;cursor:pointer;min-height:32px;font-family:inherit;font-size:12.5px;font-weight:500;line-height:1.2;white-space:nowrap;transition:background-color .12s,border-color .12s}
-.bt-productivity button:hover{border-color:var(--bp-line2);background:var(--bp-soft)}
-.bt-productivity button:focus-visible,.bt-productivity input:focus-visible,.bt-productivity textarea:focus-visible,.bt-productivity select:focus-visible{outline:none;box-shadow:var(--bp-ring)}
-.bt-productivity .bp-primary{background:var(--bp-accent);color:#fff;border-color:var(--bp-accent)}.bt-productivity .bp-primary:hover{background:var(--bp-accent2);border-color:var(--bp-accent2)}
-.bt-productivity button:disabled{opacity:.5;cursor:wait}
-.bt-productivity label{display:block;font-size:12px;font-weight:500;margin:10px 0 0;color:var(--bp-text2)}
-.bt-productivity input:not([type=checkbox]),.bt-productivity textarea,.bt-productivity select{display:block;width:100%;margin-top:5px;background:var(--bp-field);color:var(--bp-text);border:1px solid var(--bp-line);border-radius:8px;padding:7px 10px;font-family:inherit;font-size:13px;line-height:1.5;min-height:34px;transition:border-color .12s}
-.bt-productivity input:not([type=checkbox]):hover,.bt-productivity textarea:hover,.bt-productivity select:hover{border-color:var(--bp-line2)}
-.bt-productivity input:focus-visible,.bt-productivity textarea:focus-visible,.bt-productivity select:focus-visible{border-color:var(--bp-accent)}
-.bt-productivity textarea{resize:vertical;min-height:96px;line-height:1.6}
-.bt-productivity p{margin:6px 0;color:var(--bp-muted);font-size:12px;line-height:1.6}
-.bt-productivity .bp-row{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}.bt-productivity .bp-row label{flex:1;min-width:140px}
-.bt-productivity .bp-card{padding:12px 14px;border:1px solid var(--bp-line);border-radius:10px;margin-top:10px;overflow-wrap:anywhere;transition:border-color .12s}
-.bt-productivity .bp-card:hover{border-color:var(--bp-line2)}
-.bt-productivity .bp-card pre{white-space:pre-wrap;font:inherit;margin:6px 0 8px;max-height:130px;overflow:auto;color:var(--bp-text2)}
-.bt-productivity .bp-card h4{margin:0;font-size:13px;font-weight:600}
-.bt-productivity .bp-empty{padding:32px 12px;text-align:center;border:1px dashed var(--bp-line2);border-radius:10px;margin-top:12px;color:var(--bp-muted)}
-.bt-productivity .bp-editor{padding:14px;background:var(--bp-soft);border-radius:10px;margin:12px 0}
-.bt-productivity .bp-check{padding:10px 12px;border:1px solid #efd3a4;border-radius:8px;background:#fdf6ea;color:#7a4a05;margin:8px 0;white-space:pre-wrap}
-.bt-productivity .bp-readonly{white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 12px;background:var(--bp-soft);border-radius:8px;max-height:200px;overflow:auto;font:inherit}
-.bt-productivity .bp-review-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.bt-productivity .bp-review-grid>section{min-width:0}.bt-productivity .bp-review-grid>section:last-child{grid-column:1/-1}
-.bt-productivity h4{margin:12px 0 6px;font-size:13px;font-weight:600}
-.bt-productivity .bp-status{font-size:12px;flex:1;min-width:0;color:var(--bp-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.bt-productivity .bp-small{font-size:12px}.bt-productivity .bp-checkline{display:flex;gap:8px;align-items:center}
-@media(prefers-color-scheme:dark){.bt-productivity{--bp-bg:#161f2c;--bp-field:#161f2c;--bp-soft:#1c2737;--bp-text:#e7edf5;--bp-text2:#a9b6c7;--bp-muted:#7f8da1;--bp-line:#263243;--bp-line2:#34445a;--bp-accent:#5b93f5;--bp-accent2:#74a5f8;--bp-accent-soft:#1d2f4d;--bp-ring:0 0 0 3px rgba(91,147,245,.32);background:rgba(0,0,0,.55);color-scheme:dark}.bt-productivity .bp-check{background:#33260f;border-color:#5c4419;color:#f0c98a}}
-[data-theme=dark] .bt-productivity{--bp-bg:#161f2c;--bp-field:#161f2c;--bp-soft:#1c2737;--bp-text:#e7edf5;--bp-text2:#a9b6c7;--bp-muted:#7f8da1;--bp-line:#263243;--bp-line2:#34445a;--bp-accent:#5b93f5;--bp-accent2:#74a5f8;color-scheme:dark}
-[data-theme=light] .bt-productivity{--bp-bg:#fff;--bp-field:#fff;--bp-soft:#f1f4f8;--bp-text:#0f1b2d;--bp-text2:#4a5a70;--bp-muted:#7a889c;--bp-line:#e3e8ef;--bp-line2:#cbd3de;--bp-accent:#2865d8;--bp-accent2:#1f55bd;color-scheme:light}
-@media(max-width:600px){.bt-productivity{padding:8px}.bt-productivity .bp-dialog{max-height:calc(100dvh - 16px)}.bt-productivity .bp-head,.bt-productivity .bp-foot,.bt-productivity .bp-body{padding-left:14px;padding-right:14px}.bt-productivity .bp-row label{min-width:100%}.bt-productivity .bp-review-grid{grid-template-columns:1fr}.bt-productivity .bp-foot{flex-wrap:wrap}}
+// #include core/productivity.css
 `;
 function createProductivityTools({parent=document.body,getValue,setValue,getContext,getDraft,insertPhrase,getReview,onReturn,notify=()=>{},extraTabs=[],onRememberReview}){
  const doc=parent.ownerDocument||document,make=(tag,text,where)=>{const n=doc.createElement(tag);if(text!==undefined)n.textContent=text;where?.append(n);return n;},button=(text,where,fn)=>{const b=make('button',text,where);b.type='button';b.onclick=fn;return b;};
@@ -853,6 +813,7 @@ function createWorkbenchTabs(host){
         if (/^\[已隐藏 \d+ 字(?: 含中文)?\]$/.test(s)) return s;
         if (/^(?:用户(?:同意|选择不)改用(?:微软|谷歌)|(?:腾讯混元|微软翻译|谷歌翻译|AI 通道)不可用，询问是否改用(?:微软|谷歌)|\[(?:draft|reverse|bubble)\] 选的=(?:local|edge|hymt|google|ai|custom|openai) 实际用=(?:edge|google|hymt|ai|local))$/.test(s)) return s;
         // Only fixed send-guard codes may survive log storage and export.
+        if (/^plain-rejected:rev-(?:gesture|context|surface|edit|thread|visible|policy)$/.test(s)) return s;
         if (/^(?:plain-rejected|translated-rejected|untrusted-input-cancel):(?:no-draft|el|visible|safe|epoch|rev|mark|config|url|text|raw|unusable)$/.test(s)) return s;
         if(s.includes('本机引擎')) return '本机引擎';
         const reason=s.match(/翻译服务返回 [45]\d\d|翻译接口拒绝（[45]\d\d）|翻译超时|本机引擎|连不上|严格重试|模型没有翻译|超时|限流|额度不足|网络错误|连接失败|HTTP [45]\d\d|TimeoutError|TypeError|SyntaxError/);
@@ -943,7 +904,7 @@ const btRedact = btPrivacy.summary;
     // UI 5.9 side rail / dock / composer strip state
     let rail = null, dock = null, dockTitle = null, strip = null, stripCss = '', stripRefs = {};
     let previewLine = null, previewText = null, previewLabel = null, previewTimer = null, previewJob = null;
-    let replyQuery = '', replySel = 0;
+    const replyState = {replyQuery:'',replySel:0};
     const dockPanes = {}, railBtns = {};
     const barRefs = {};
     let toolbarResizeObserver = null;
@@ -2455,24 +2416,7 @@ html.bt-railed #wa-crm-panel.collapsed { display: none !important; }
 /* translate pane (#ct-bar keeps its id for the lane logic) */
 // #include core/rail-panel.css
 
-/* quick replies pane */
-#bt-dock .bt-reply-top { position: sticky; top: -14px; z-index: 1; display: flex; gap: 8px; margin: -14px -16px 10px; padding: 12px 16px; background: var(--b-bg); }
-#bt-dock .bt-reply-top input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--b-line); border-radius: 8px; background: var(--b-surface); color: var(--b-text); font: 13px var(--b-font); }
-#bt-dock .bt-reply-top input:focus-visible { outline: none; border-color: var(--b-accent); box-shadow: var(--b-ring); }
-#bt-dock .bt-reply-list { display: flex; flex-direction: column; gap: 8px; }
-#bt-dock .bt-reply { position: relative; padding: 10px 12px; border: 1px solid var(--b-line); border-radius: 10px; background: var(--b-surface); cursor: pointer; transition: border-color .12s; }
-#bt-dock .bt-reply:hover { border-color: var(--b-line-strong); }
-#bt-dock .bt-reply[aria-selected=true] { border-color: var(--b-accent); box-shadow: var(--b-ring); }
-#bt-dock .bt-reply-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
-#bt-dock .bt-reply-head b { font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#bt-dock .bt-reply-head small { margin-left: auto; flex: none; font-size: 11px; color: var(--b-text-3); }
-#bt-dock kbd { flex: none; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 4px; background: var(--b-subtle); border: 1px solid var(--b-line); font: 600 10.5px/1 var(--b-font); color: var(--b-text-2); }
-#bt-dock .bt-reply p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--b-text-2); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-#bt-dock .bt-reply-acts { display: none; gap: 6px; justify-content: flex-end; margin-top: 8px; }
-#bt-dock .bt-reply:hover .bt-reply-acts, #bt-dock .bt-reply[aria-selected=true] .bt-reply-acts { display: flex; }
-#ct-ui #bt-dock .bt-reply-acts button { height: 28px; padding: 0 12px; }
-#bt-dock .bt-empty { display: flex; flex-direction: column; gap: 4px; padding: 28px 12px; text-align: center; border: 1px dashed var(--b-line-strong); border-radius: 10px; color: var(--b-text-3); font-size: 12.5px; }
-#bt-dock .bt-empty b { color: var(--b-text-2); font-size: 13px; }
+// #include core/rail-replies.css
 
 /* collapsed handle */
 #ct-tab {
@@ -2957,7 +2901,7 @@ function setupShortcut(parent,current,update){
         if (changed) save();
         if (crmOpen()) crmCommand('close');
         paintDock();
-        if (tabId === 'replies') { if (changed) { replyQuery = ''; replySel = 0; } renderRepliesPane(opts.focus); }
+        if (tabId === 'replies') { if (changed) { replyState.replyQuery = ''; replyState.replySel = 0; } renderRepliesPane(opts.focus); }
         else if (tabId === 'listen') renderListenPane();
         else { paintMetrics(); if (opts.focus) setTimeout(() => barRefs.draft?.sel.focus(), 0); }
     }
@@ -3741,58 +3685,12 @@ function webPulse(key,on){
         notify('已填入输入框' + (needsTranslation(value(el)) ? '，按 Enter 翻译' : '，按 Enter 发送') + '；Ctrl+Z 撤销');
         scheduleReverse(); schedulePreview();
     }
+// #include core/rail-replies.js
     function renderRepliesPane(focus) {
-        const pane = dockPanes.replies;
-        if (!pane) return;
-        pane.replaceChildren();
-        const top = make('div', null, pane); top.className = 'bt-reply-top';
-        const search = make('input', null, top);
-        search.type = 'search'; search.placeholder = '搜索回复：标题、内容或分组'; search.value = replyQuery; search.setAttribute('aria-label', '搜索快捷回复');
-        const add = button('', top, () => { sync(); productivity?.open('phrases'); });
-        add.className = 'bt-icon-btn'; add.title = '新建、编辑、置顶、导入导出回复'; add.setAttribute('aria-label', '管理快捷回复'); btIcon('plus', add);
-        const list = make('div', null, pane); list.className = 'bt-reply-list'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', '快捷回复');
-        const tip = make('p', null, pane); tip.className = 'bt-pane-tip'; tip.style.marginTop = '12px';
-        let all = replyRows();pane.refreshSharedList=()=>{all=replyRows();paint();};
-        let rows = [];
-        const paint = () => {
-            const q = replyQuery.trim().toLowerCase();
-            rows = all.map((r, i) => ({ r, i })).filter(({ r }) => !q || (r.title + '\n' + r.body + '\n' + r.group).toLowerCase().includes(q));
-            replySel = Math.max(0, Math.min(replySel, rows.length - 1));
-            list.replaceChildren();
-            if (!all.length) {
-                const em = make('div', null, list); em.className = 'bt-empty';
-                make('b', '还没有快捷回复', em);
-                make('span', '点右上角“＋”新建；也可以先在输入框写好，再用“用当前草稿新建”。', em);
-            } else if (!rows.length) make('div', '没有匹配的回复', list).className = 'bt-empty';
-            rows.forEach(({ r, i }, k) => {
-                const item = make('div', null, list);
-                item.className = 'bt-reply'; item.setAttribute('role', 'option'); item.setAttribute('aria-selected', String(k === replySel));
-                item.title = '点击填入输入框';
-                const h = make('div', null, item); h.className = 'bt-reply-head';
-                make('b', (r.pinned ? '★ ' : '') + r.title, h);
-                if (r.group) make('small', r.group, h);
-                make('p', r.body, item);
-                const acts = make('div', null, item); acts.className = 'bt-reply-acts';
-                button('填入', acts, ev => { ev.stopPropagation(); insertReply(r.body, false); });
-                const sb = button('填入并发送', acts, ev => { ev.stopPropagation(); insertReply(r.body, true); }); sb.className = 'bt-primary';
-                item.addEventListener('click', () => insertReply(r.body, false));
-                item.addEventListener('mouseenter', () => { if (replySel !== k) { replySel = k; for (const [j, n] of [...list.children].entries()) n.setAttribute('aria-selected', String(j === k)); } });
-            });
-            tip.textContent = all.length ? '点一下填入输入框；搜索框里可用 ↑↓ 选择、Enter 填入' : '';
-        };
-        paint();
-        search.addEventListener('input', () => { replyQuery = search.value; replySel = 0; paint(); });
-        search.addEventListener('keydown', e => {
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault(); replySel += e.key === 'ArrowDown' ? 1 : -1; paint();
-                list.children[replySel]?.scrollIntoView({ block: 'nearest' });
-            } else if (e.key === 'Enter' && !e.isComposing && rows[replySel]) {
-                e.preventDefault(); insertReply(rows[replySel].r.body, false);
-            }
-        });
-        if (focus) setTimeout(() => { search.focus(); search.select(); }, 0);
+        drawReplyList({pane:dockPanes.replies,focus,make,button,btIcon,replyRows,insertReply,allowSend:true,
+            manage:()=>{sync();productivity?.open('phrases');},
+            state:replyState});
     }
-
 
     function selectField(label, parent, values, value, change) {
         const l = make('label', label, parent), s = make('select', null, l);

@@ -202,7 +202,8 @@ function installSendGate() {
         },
       };
     },
-    verifyDraft: (request, timeout) => globalThis.__btRuntime.host('verifyDraft', request, timeout),
+    verifyDraft: (request, timeout) => globalThis.__btRuntime.host('verifyDraft',
+      btSite.requireModel && request.stage !== 'write' ? { ...request, requireModel: true } : request, timeout),
     recheckRequired: (el) => btSite.recheckDraft || composerAdapter.isEnterOnly(el),
   });
   const { accepted, cancel, release, verify } = machine;
@@ -262,29 +263,36 @@ function installSendGate() {
         draft.el === el && draft.mark === mark && draft.url === location.href &&
         draft.chatRevision === chatRevision && draft.config === configRev &&
         emojiOnlyEdit('',text) && draft.safe(true);
-      // A picker can be open during the last keystroke, so retainPlain may
-      // have no entry. Recheck that exact edit scope once the panel closes.
+      // Picker insertion can leave an invisible caret separator beside an emoji.
+      // Compare cleaned text only for eligibility. Verify the unmodified body
+      // against the live model and keep the original scope until dispatch.
       // Only a fresh trusted Enter or a uniquely routed send click may retry.
       // Both must prove the editor model again in the dispatch event.
-      const inlinePicker = !saved && reason === 'rev' && userSend && draft.el === el &&
+      const inlinePicker = reason === 'rev' && userSend && draft.el === el &&
         draft.chatRevision === chatRevision && draft.mark === mark && draft.config === configRev &&
         draft.url === location.href && draft.raw != null && !leaksChinese(draft.raw) &&
-        /\p{Letter}/u.test(draft.text) && /\p{Extended_Pictographic}/u.test(text) &&
-        emojiOnlyEdit(draft.text, text) && draft.safe(true);
-      const pickerEdit = inlinePicker || emptyPicker || (saved && scope?.entry === saved && saved.url === location.href &&
+        !!draft.text && /\p{Extended_Pictographic}/u.test(text) &&
+        emojiOnlyEdit(draft.text, clean(text)) && draft.safe(true);
+      const savedPicker = (saved && scope?.entry === saved && saved.url === location.href &&
         emojiOnlyEdit(saved.text, text) && scope.safe(true));
+      const pickerEdit = inlinePicker || emptyPicker || savedPicker;
       const eligible = pickerEdit || (missing || returning
         ? (saved ? saved.url === location.href && saved.text === text
                  : ![...recent.values()].some(entry => entry.text === text))
         : (reason === 'rev' || reason === 'epoch') && draft.chatRevision === chatRevision &&
           draft.mark === mark && draft.url === location.href && draft.safe() &&
           (draft.text === value(el) || checkedScope?.()));
-      if (userSend && eligible && knownThread(mark) && exact(el, text) && !leaksChinese(text)) {
+      const rejected = !userSend ? 'gesture' : !eligible ?
+        (draft && (draft.el !== el || draft.chatRevision !== chatRevision || draft.mark !== mark ||
+          draft.config !== configRev || draft.url !== location.href) ? 'context' :
+          draft && !draft.safe(true) ? 'surface' : 'edit') :
+        !knownThread(mark) ? 'thread' : !exact(el, text) ? 'visible' : leaksChinese(text) ? 'policy' : '';
+      if (!rejected) {
         const identity = JSON.parse(mark);
         const recipient = manualRecipient(el, identity);
         if (!recipient || recipient === location.host + location.pathname)
           return notify('无法确认收件人，未发送');
-        const fresh = { ...snapshot(el, true), verified: true, identity, recipient, requireModel: !!inlinePicker, plainOnly: returning || missing || pickerEdit };
+        const fresh = { ...snapshot(el, true), verified: true, identity, recipient, requireModel: !!inlinePicker && !savedPicker, plainOnly: returning || missing || pickerEdit };
         if (fresh.raw == null || leaksChinese(fresh.raw) || fresh.text !== text || !usable(fresh))
           return notify('无法核对编辑器内容，未发送');
         if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
@@ -297,8 +305,9 @@ function installSendGate() {
         }
         return;
       }
-      console.warn('[bt-send-guard] plain-rejected:', reason);
-      btLog('warn', 'plain-rejected:' + reason);
+      const code = reason === 'rev' ? 'rev-' + rejected : reason;
+      console.warn('[bt-send-guard] plain-rejected:', code);
+      btLog('warn', 'plain-rejected:' + code);
       return notify('无法核对收件人或正文，未发送');
     }
     if (leaksChinese(text)) return notify('草稿含未识别的全角字符，请修改后发送');

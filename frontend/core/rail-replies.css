@@ -1,0 +1,18 @@
+/* quick replies pane */
+#bt-dock .bt-reply-top { position: sticky; top: -14px; z-index: 1; display: flex; gap: 8px; margin: -14px -16px 10px; padding: 12px 16px; background: var(--b-bg); }
+#bt-dock .bt-reply-top input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--b-line); border-radius: 8px; background: var(--b-surface); color: var(--b-text); font: 13px var(--b-font); }
+#bt-dock .bt-reply-top input:focus-visible { outline: none; border-color: var(--b-accent); box-shadow: var(--b-ring); }
+#bt-dock .bt-reply-list { display: flex; flex-direction: column; gap: 8px; }
+#bt-dock .bt-reply { position: relative; padding: 10px 12px; border: 1px solid var(--b-line); border-radius: 10px; background: var(--b-surface); cursor: pointer; transition: border-color .12s; }
+#bt-dock .bt-reply:hover { border-color: var(--b-line-strong); }
+#bt-dock .bt-reply[aria-selected=true] { border-color: var(--b-accent); box-shadow: var(--b-ring); }
+#bt-dock .bt-reply-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#bt-dock .bt-reply-head b { font-size: 13px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#bt-dock .bt-reply-head small { margin-left: auto; flex: none; font-size: 11px; color: var(--b-text-3); }
+#bt-dock kbd { flex: none; display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 4px; background: var(--b-subtle); border: 1px solid var(--b-line); font: 600 10.5px/1 var(--b-font); color: var(--b-text-2); }
+#bt-dock .bt-reply p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--b-text-2); white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+#bt-dock .bt-reply-acts { display: none; gap: 6px; justify-content: flex-end; margin-top: 8px; }
+#bt-dock .bt-reply:hover .bt-reply-acts, #bt-dock .bt-reply[aria-selected=true] .bt-reply-acts { display: flex; }
+#ct-ui #bt-dock .bt-reply-acts button { height: 28px; padding: 0 12px; }
+#bt-dock .bt-empty { display: flex; flex-direction: column; gap: 4px; padding: 28px 12px; text-align: center; border: 1px dashed var(--b-line-strong); border-radius: 10px; color: var(--b-text-3); font-size: 12.5px; }
+#bt-dock .bt-empty b { color: var(--b-text-2); font-size: 13px; }

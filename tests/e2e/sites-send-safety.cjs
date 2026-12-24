@@ -232,13 +232,17 @@ async function whatsappLexical(page,store,hooks) {
   const cases=[
     ['direct','Very, very good.'],['placeholder','Very, very good.'],
     ['plain','Hello'],['emoji','Hello 😊'],['multiline','Hello\nthere 😊'],
-    ['picker-enter','😉'],['picker-clear','😍'],['picker-click','Hi😉'],['picker-inline','Hi😂'],['picker-inline-stale','Hi😂'],['picker-inline-click','Hi😂'],['picker-inline-click-stale','Hi😂'],['picker-inline-late','Hi😂'],['picker-stale','😉'],['picker-hidden','😉'],
+    ['picker-inline-epoch','Hi😂'],['picker-inline-epoch-stale','Hi😂'],['picker-inline-input','Hi😂'],['picker-inline-input-stale','Hi😂'],['picker-inline-gap','Hi\u200b😂'],['picker-inline-gap-stale','Hi\u200b😂'],['picker-inline-surface','Hi😂'],
+    ['picker-inline-number','1😂'],['picker-enter','😉'],['picker-clear','😍'],['picker-click','Hi😉'],['picker-inline','Hi😂'],['picker-inline-stale','Hi😂'],['picker-inline-click','Hi😂'],['picker-inline-click-stale','Hi😂'],['picker-inline-late','Hi😂'],['picker-stale','😉'],['picker-hidden','😉'],
     ['stale','Hello'],['timer-stale','Hello'],['unreadable','Hello'],['hidden','Hello'],['unknown','Hello'],
     ['throws','Very, very good.'],['getter','Hello'],['broken-ref','Hello'],['late','Hello 😊']
   ];
   for(const [kind,output] of cases){
     let requests=0;
     const stages=[],failures=[];
+    const rejection=kind==='picker-inline-surface' ? page.waitForEvent('console',{
+      predicate:message=>message.text().includes('plain-rejected:')
+    }) : null;
     hooks.readFailure=code=>failures.push(code);
     store['gm:translate:chat-tr-all-v3:'+origin]={draft:'edge',sendMode:kind==='timer-stale'?'quick':'direct',lang:'en',reverse:'off',
       bubble:'off',livePreview:false,btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
@@ -308,7 +312,7 @@ async function whatsappLexical(page,store,hooks) {
           if(!p.childNodes.length)p.append(document.createElement('br'));
           box.append(p);
         }
-        if(!inline&&kind!=='picker-clear')box.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertFromPaste'}));
+        if(kind.startsWith('picker-inline-input')||(!inline&&kind!=='picker-clear'))box.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertFromPaste'}));
       }
       window.internal=kind.startsWith('picker-')?'':'你好';render(internal);
       if(kind.startsWith('picker-')){
@@ -326,10 +330,11 @@ async function whatsappLexical(page,store,hooks) {
         if(inline)panel.setAttribute('role','dialog');
         panel.innerHTML='<button id="pickFace">😉</button>';
         panel.onclick=()=>{
-          const body=box.textContent+(inline?'😂':kind==='picker-clear'?'😍':'😉');
+          const body=box.textContent+(kind.startsWith('picker-inline-gap')?'\u200b😂':inline?'😂':kind==='picker-clear'?'😍':'😉');
           internal=kind.endsWith('-stale')?'中文':body;
           render(body);
           if(kind==='picker-hidden')box.insertAdjacentHTML('beforeend','<span hidden>中文</span>');
+          if(kind==='picker-inline-surface')box.closest('footer').insertAdjacentHTML('beforeend','<div data-testid="attachment-preview"><canvas></canvas></div>');
           panel.remove();box.focus();
         };
         document.body.append(panel);
@@ -359,12 +364,18 @@ async function whatsappLexical(page,store,hooks) {
         await field.fill('draft');await field.fill('');
         await page.keyboard.press('Control+f');
       }
-      if(kind==='picker-click'||kind.startsWith('picker-inline'))await field.pressSequentially('Hi');
+      if(kind==='picker-click'||kind.startsWith('picker-inline'))await field.pressSequentially(kind==='picker-inline-number'?'1':'Hi');
       await page.locator('#pickFace').click();
+      if(kind.startsWith('picker-inline-epoch'))await page.evaluate(()=>{
+        Object.defineProperty(document,'hidden',{configurable:true,value:true});
+        document.dispatchEvent(new Event('visibilitychange'));
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
       assert.deepEqual(await page.evaluate(()=>sent),[]);
       if(kind.startsWith('picker-inline-click'))await expireTypingTimer(page);
       if(kind==='picker-click'||kind.startsWith('picker-inline-click'))await page.locator('#go').click();else await field.press('Enter');
-      const ok=['picker-inline','picker-inline-click','picker-enter','picker-click','picker-clear'].includes(kind);
+      const ok=['picker-inline-epoch','picker-inline-input','picker-inline-gap','picker-inline-number','picker-inline','picker-inline-click','picker-enter','picker-click','picker-clear'].includes(kind);
       if(ok)await page.waitForFunction(()=>sent.length);
       else if(kind==='picker-stale'||kind.startsWith('picker-inline-'))await page.locator('#ct-toast').filter({hasText:'未发送'}).waitFor();
       else {
@@ -373,6 +384,7 @@ async function whatsappLexical(page,store,hooks) {
         assert.deepEqual(stages,[]);
       }
       assert.deepEqual(await page.evaluate(()=>sent),ok?[['click',output]]:[],kind);
+      if(rejection)assert.match((await rejection).text(),/plain-rejected: rev-surface$/);
       if(ok)assert.deepEqual(stages,['send']);
       assert.equal(requests,0);
       console.log('PASS WhatsApp Lexical',kind);

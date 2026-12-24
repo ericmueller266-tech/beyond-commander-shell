@@ -13,6 +13,8 @@ const G = {   // 角标小图（自己画的通用图形）
 };
 const PLATFORMS = [
   { id: 'wa', name: 'WhatsApp', url: 'https://web.whatsapp.com/', site: 'web.whatsapp.com', t: 'W', m: '#13a35b', m2: '#36d07f', g: 'chat', tags: ['输入翻译', '消息翻译', '客户跟进'] },
+  { id: 'telegram-k', name: 'Telegram Web K', url: 'https://web.telegram.org/k/', site: 'web.telegram.org', t: 'TG', m: '#229ed9', m2: '#41b5ed', g: 'chat', tags: ['输入翻译', '消息翻译'] },
+  { id: 'telegram-a', name: 'Telegram Web A', url: 'https://web.telegram.org/a/', site: 'web.telegram.org', t: 'TG', m: '#229ed9', m2: '#41b5ed', g: 'chat', tags: ['输入翻译', '消息翻译'] },
   { id: 'ig', name: 'Instagram', url: 'https://www.instagram.com/direct/inbox/', site: 'instagram.com', t: 'IG', m: '#c1357f', m2: '#f3743f', g: 'cam', tags: ['私信翻译'] },
   { id: 'ms', name: 'Messenger', url: 'https://www.messenger.com/', site: 'messenger.com', t: 'M', m: '#1767e8', m2: '#4aa2ff', g: 'chat', tags: ['Facebook 私信翻译'] },
   { id: 'sg', name: 'Signal', url: 'http://127.0.0.1:7790/', site: 'signal.org', t: 'S', m: '#2f63d8', m2: '#5d8cf5', g: 'chat', tags: ['需要 Signal 面板在运行'] },
