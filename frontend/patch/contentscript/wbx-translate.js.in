@@ -2453,42 +2453,7 @@ html.bt-railed #wa-crm-panel.collapsed { display: none !important; }
 #ct-ui button.bt-icon-btn { width: 32px; padding: 0; }
 
 /* translate pane (#ct-bar keeps its id for the lane logic) */
-#ct-bar { display: flex; flex-direction: column; gap: 8px; }
-#ct-bar h4 { margin: 12px 0 0; font-size: 11.5px; font-weight: 650; color: var(--b-text-3); letter-spacing: .02em; }
-#ct-bar .bt-ws { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: var(--b-surface); border: 1px solid var(--b-line); font-size: 12.5px; color: var(--b-text-2); }
-#ct-bar .bt-ws-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--b-ws, #2865d8); flex: none; }
-#ct-bar .bt-ws-name { font-weight: 600; color: var(--b-text); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#ct-bar[data-workspace-color=green] { --b-ws: #27785b; } #ct-bar[data-workspace-color=purple] { --b-ws: #7953a7; }
-#ct-bar[data-workspace-color=orange] { --b-ws: #c27a22; } #ct-bar[data-workspace-color=pink] { --b-ws: #b04e79; }
-#ct-bar[data-workspace-color=teal] { --b-ws: #297c86; }
-#ct-bar .ct-group {
-  display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 2px 8px; min-height: 42px;
-  padding: 4px 6px 4px 12px; border: 1px solid var(--b-line); border-radius: 10px; background: var(--b-surface);
-  transition: border-color .12s;
-}
-#ct-bar .ct-group:hover { border-color: var(--b-line-strong); }
-#ct-bar .ct-group:focus-within { border-color: var(--b-accent); box-shadow: var(--b-ring); }
-#ct-bar .ct-name { font-size: 12.5px; font-weight: 500; color: var(--b-text-2); white-space: nowrap; }
-#ct-bar select {
-  -webkit-appearance: none; appearance: none; width: 100%; min-width: 0; height: 32px; padding: 0 24px 0 6px;
-  border: 0; border-radius: 6px; background: transparent var(--b-chev) no-repeat right 8px center;
-  color: var(--b-text); font: 600 13px/32px var(--b-font); cursor: pointer; text-overflow: ellipsis; box-shadow: none;
-}
-#ct-bar select:focus-visible { box-shadow: none; }
-#ct-bar select option { color: #0f1b2d; background: #fff; font-weight: 400; }
-#ct-bar .ct-help { grid-column: 1 / -1; margin: 0 0 4px; font-size: 11.5px; line-height: 1.5; color: var(--b-text-3); }
-#ct-bar .ct-st { flex: none; font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 5px; color: var(--b-text-3); background: var(--b-subtle); font-variant-numeric: tabular-nums; white-space: nowrap; }
-#ct-bar .ct-st:empty, #ct-bar .ct-st:not([data-state]), #ct-bar .ct-st[data-state=""] { visibility: hidden; }
-#ct-bar .ct-st[data-state=running] { color: var(--b-accent-text); background: var(--b-accent-soft); }
-#ct-bar .ct-st[data-state=done], #ct-bar .ct-st[data-state=cache], #ct-bar .ct-st[data-state=memory] { color: var(--b-ok); background: var(--b-ok-soft); }
-#ct-bar .ct-st[data-state=fail] { color: var(--b-danger); background: var(--b-danger-soft); }
-#ct-bar .bt-check { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 8px 4px; font-size: 12.5px; font-weight: 500; color: var(--b-text); cursor: pointer; }
-#ct-bar .bt-check input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--b-accent); }
-#ct-bar .bt-about { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--b-line); border-radius: 10px; background: var(--b-surface); }
-#ct-bar .bt-about b { font-size: 12.5px; font-weight: 650; }
-#ct-bar .bt-about small { font-size: 11.5px; line-height: 1.55; color: var(--b-text-3); }
-#ct-bar .bt-about-btns { display: flex; gap: 8px; margin-top: 4px; }
-#ct-bar .bt-check small { display: block; margin-top: 2px; font-size: 11.5px; font-weight: 400; color: var(--b-text-3); }
+// #include core/rail-panel.css
 
 /* quick replies pane */
 #bt-dock .bt-reply-top { position: sticky; top: -14px; z-index: 1; display: flex; gap: 8px; margin: -14px -16px 10px; padding: 12px 16px; background: var(--b-bg); }
@@ -2619,32 +2584,7 @@ html.bt-railed #wa-crm-panel.collapsed { display: none !important; }
   max-height: calc(100vh - 20px); overflow: auto; overscroll-behavior: contain;
   padding: 0 20px !important; scrollbar-width: thin;
 }
-#ct-settings .settings-heading {
-  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  margin: 0 -20px; padding: 16px 20px 14px; background: var(--b-surface); border-bottom: 1px solid var(--b-line);
-}
-#ct-settings .settings-heading strong { font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
-#ct-settings .settings-heading + p { margin-top: 14px; }
-#ct-settings .key-card {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 2px 14px; margin-top: 12px; margin-bottom: 4px; padding: 14px 16px 16px;
-  background: var(--b-bg); border: 1px solid var(--b-line); border-radius: 10px;
-}
-#ct-settings .key-card > label { margin-top: 8px; min-width: 0; }
-#ct-settings .key-card > label:has(input[type=password]), #ct-settings .key-card > label:has(input[autocomplete=off][spellcheck=false]:not([list])) { grid-column: 1 / -1; }
-#ct-settings .key-card > p { grid-column: 1 / -1; margin: 6px 0 0; }
-#ct-settings .key-card .key-state { grid-column: 1 / -1; margin: 8px 0 0; font-size: 12px; color: var(--b-text-3); }
-#ct-settings .key-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--b-line); }
-#ct-settings .key-actions .bt-push { margin-left: auto; }
-#ct-settings > label { margin-top: 14px; }
-#ct-settings > label input { max-width: 120px; }
-#ct-settings .settings-actions {
-  position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: flex-end; gap: 8px;
-  margin: 16px -20px 0; padding: 12px 20px; background: var(--b-surface); border-top: 1px solid var(--b-line);
-}
-#ct-settings .settings-actions button { height: 34px; padding: 0 16px; }
-#ct-settings .key-btn { margin-left: 6px; }
-#ct-settings .channel-block { border: 1px solid var(--b-line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
-#ct-settings .channel-block h4 { margin: 0 0 6px; font-size: 13px; }
+// #include core/rail-settings.css
 
 /* ---------- inline message translation ---------- */
 .ct-row {
@@ -3254,8 +3194,9 @@ function setupShortcut(parent,current,update){
       .map(([id,label])=>[id,free.includes(id)?label:String(profiles[id]?.name||'').trim()||label]);
 }
 // #include core/phone-shot.js
+// #include core/rail-menu.js
 function smallRail(){
-    const shotButton=btSite.imageDraft && railButton('phoneShot','截屏','phoneShot',()=>{
+    if(btSite.imageDraft)railButton('phoneShot','截屏','phoneShot',()=>{
         const field=choose(editor)||pageComposer(),contact=field&&stamp(field),rev=chatRevision;
         if(!field||!contact||contact==='wa:pending')return notify('请先打开要插入图片的聊天');
         openPhoneShot(async file=>{
@@ -3294,141 +3235,9 @@ function smallRail(){
       flyout.style.top=Math.max(8,Math.min(innerHeight-flyout.offsetHeight-8,historyButton.getBoundingClientRect().top||86))+'px';
     }}
 // #endtarget
-    const sources=Object.fromEntries(Array.from(rail.querySelectorAll('[data-bt-action]'),b=>[b.dataset.btAction,b]));
-    const primary=['translate','replies','crm','listen','replyClock','phoneShot'];
-    const ids=[...primary,'history','media','tools','settings','appearance','han','adblock','collapse'].filter(id=>sources[id]);
-    const storeKey='bt:rail:pins:v1';
-    let pins=new Set(),changed=false;
-    const panel=make('div',null,ui);
-    panel.id='bt-more-tools';panel.hidden=true;panel.dataset.trOwned='1';
-    panel.setAttribute('role','group');panel.setAttribute('aria-label','更多工具');
-    panel.style.cssText='position:fixed;z-index:2147483020;right:calc(var(--bt-rail-w,60px) + 10px);top:86px;max-height:calc(100vh - 110px);overflow:auto;width:min(230px,calc(100vw - 85px));padding:10px;box-sizing:border-box;border-radius:16px;border:1px solid var(--b-line);background:var(--b-surface);box-shadow:0 8px 36px #13244030;pointer-events:auto';
-    const more=railButton('more','更多','toolbox',()=>show(panel.hidden),'更多工具与固定入口');
+    const {menu,flyout,closeMenu}=installRailMenu({rail,ui,make,button,railButton,toggleHan,storage:chrome.storage,notify,
+        syncAll:data=>globalThis.__btRuntime?.host?.('railLayoutAll',data,8000)});
     delete railBtns.more;
-    railBtns.listen.after(more);
-    if(shotButton)more.before(shotButton);
-    more.querySelector('svg')?.remove();
-    const dots=make('strong','•••',more);more.prepend(dots);dots.style.cssText='letter-spacing:2px;font-size:15px;line-height:20px';
-    function show(open){panel.hidden=!open;panel.style.setProperty('display',open?'block':'none','important');more.setAttribute('aria-expanded',String(open));}
-    const flyout=panel.cloneNode(false);
-    flyout.id='bt-rail-menu';ui.append(flyout);
-    function closeMenu(){flyout.hidden=true;flyout.style.setProperty('display','none','important');}
-    function menu(title,source){
-        show(false);flyout.replaceChildren();flyout.setAttribute('aria-label',title);
-        flyout.hidden=false;flyout.style.setProperty('display','block','important');
-        const top=source.getBoundingClientRect().top;
-        flyout.style.top=Math.max(8,Math.min(innerHeight-170,top||86))+'px';
-    }
-    closeMenu();
-    const toggles=new Map();
-    const pinned=id=>primary.includes(id)?!pins.has('!'+id):pins.has(id);
-    let saving=Promise.resolve();
-    function setPin(id,on){
-        changed=true;
-        const key=primary.includes(id)?'!'+id:id;
-        if(on!==primary.includes(id))pins.add(key);else pins.delete(key);
-        closeMenu();paint();
-        const value=[...pins];
-        saving=saving.then(()=>chrome.storage.local.set({[storeKey]:value})).catch(()=>notify('本次固定生效，未能保存到本机'));
-    }
-    function paint(){
-        for(const id of ids){
-            if(pinned(id))sources[id].style.removeProperty('display');else sources[id].style.setProperty('display','none','important');
-            const pin=toggles.get(id);
-            pin.parentElement.style.setProperty('display',pinned(id)?'none':'flex','important');
-        }
-        if(ids.every(pinned)){show(false);more.style.setProperty('display','none','important');}
-        else more.style.removeProperty('display');
-    }
-    for(const id of ids){
-        const source=sources[id],label=source.querySelector('.bt-rail-label')?.textContent||source.getAttribute('aria-label')||source.title;
-        const row=make('div',null,panel);row.style.cssText='display:flex;align-items:center;gap:6px;padding:3px 0';
-        const action=button(label,row,event=>{show(false);if(id==='han')toggleHan(event);else source.click();});
-        action.title=source.title;action.style.cssText='flex:1;text-align:left;padding-inline:10px;min-height:32px';
-        const pin=button('固定',row,()=>setPin(id,true));
-        source.addEventListener('contextmenu',event=>{
-            if(!pinned(id))return;
-            event.preventDefault();event.stopImmediatePropagation();
-            menu(label,source);
-            const unpin=button('取消固定',flyout,()=>setPin(id,false));
-            unpin.style.cssText='width:100%;text-align:left;min-height:32px;padding-inline:10px';
-        },true);
-        pin.setAttribute('aria-label','固定'+label);pin.style.cssText='font-size:12px;min-width:68px;color:var(--b-accent-text)';
-        toggles.set(id,pin);
-        if(id==='han'||id==='adblock'){
-            const syncState=()=>{
-                const state=source.querySelector('.bt-rail-label')?.textContent||label;
-                action.textContent=state;action.title=source.title;pin.setAttribute('aria-label','固定'+state);
-            };
-            new MutationObserver(syncState).observe(source,{subtree:true,childList:true,characterData:true});
-            syncState();
-        }
-    }
-    paint();show(false);
-    chrome.storage.local.get([storeKey]).then(data=>{
-        if(!changed&&Array.isArray(data?.[storeKey])){pins=new Set(data[storeKey]);paint();}
-    }).catch(()=>{});
-    document.addEventListener('pointerdown',ev=>{
-        if(!flyout.hidden&&!ev.composedPath().includes(flyout))closeMenu();
-        if(!panel.hidden&&!ev.composedPath().includes(panel)&&!ev.composedPath().includes(more))show(false);
-    },true);
-    window.addEventListener('blur',()=>{show(false);closeMenu();});
-
-    // BT_RAIL_LAYOUT_V1
-    (()=>{
-        const layoutKey='bt:rail:layout:v1';
-        let layout={order:[],size:'normal'};
-        const spacer=rail.querySelector('.bt-rail-spacer');
-        const top=()=>[...rail.children].filter(n=>n.dataset?.btAction&&spacer&&(n.compareDocumentPosition(spacer)&Node.DOCUMENT_POSITION_FOLLOWING));
-        const defaults=top().map(n=>n.dataset.btAction).filter(id=>id!=='more');
-        function apply(){
-            const want=[...layout.order.filter(id=>defaults.includes(id)),...defaults.filter(id=>!layout.order.includes(id))];
-            for(const id of want){const n=rail.querySelector(':scope > [data-bt-action="'+id+'"]');if(n&&spacer)rail.insertBefore(n,spacer);}
-            if(spacer)rail.insertBefore(more,spacer);
-            rail.dataset.btSize=['compact','normal','roomy'].includes(layout.size)?layout.size:'normal';
-        }
-        const style=make('style',null,ui);style.textContent='#bt-rail[data-bt-size=compact] .bt-rail-btn{height:32px!important;font-size:10px!important}#bt-rail[data-bt-size=compact] .bt-rail-btn svg{width:16px;height:16px}#bt-rail[data-bt-size=roomy] .bt-rail-btn{height:50px!important;font-size:12px!important}#bt-rail[data-bt-size=roomy] .bt-rail-btn svg{width:22px;height:22px}';
-        function store(value,all){
-            layout=value;apply();
-            const save=chrome.storage.local.set({[layoutKey]:value}).catch(()=>notify('本次布局生效，未能保存到本机'));
-            if(all)save.then(()=>globalThis.__btRuntime?.host?.('railLayoutAll',{layout:value,pins:[...pins]},8000)).then(r=>notify(r?.envs?'已用到 '+r.envs+' 个浏览器。':'已保存。')).catch(()=>notify('没能同步到其他浏览器，请稍后再试'));
-        }
-        function editor(){
-            menu('编辑侧栏布局',more);
-            const list=make('div',null,flyout);
-            const order=()=>{const cur=top().map(n=>n.dataset.btAction).filter(id=>id!=='more'&&defaults.includes(id));return cur;};
-            function paintList(){
-                list.replaceChildren();
-                const cur=order();
-                cur.forEach((id,i)=>{
-                    const src=sources[id]||rail.querySelector(':scope > [data-bt-action="'+id+'"]');
-                    const label=src?.querySelector('.bt-rail-label')?.textContent||src?.getAttribute('aria-label')||id;
-                    const row=make('div',null,list);row.style.cssText='display:flex;align-items:center;gap:4px;padding:2px 0';
-                    const name=make('span',label,row);name.style.cssText='flex:1;font-size:13px';
-                    const up=button('↑',row,()=>{const o=order();[o[i-1],o[i]]=[o[i],o[i-1]];store({...layout,order:o});paintList();});up.disabled=i===0;up.setAttribute('aria-label','上移'+label);
-                    const down=button('↓',row,()=>{const o=order();[o[i+1],o[i]]=[o[i],o[i+1]];store({...layout,order:o});paintList();});down.disabled=i===cur.length-1;down.setAttribute('aria-label','下移'+label);
-                    if(toggles.has(id)){const box=make('input',null,row);box.type='checkbox';box.checked=pinned(id);box.title='显示在侧栏（不勾就收进「更多」）';box.setAttribute('aria-label','显示'+label);box.addEventListener('change',()=>{setPin(id,box.checked);editor();});}
-                });
-            }
-            paintList();
-            const sizeRow=make('label',null,flyout);sizeRow.style.cssText='display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px';
-            make('span','按钮大小',sizeRow);
-            const size=make('select',null,sizeRow);for(const [v,t] of [['compact','紧凑'],['normal','标准'],['roomy','宽松']]){const o=make('option',t,size);o.value=v;}
-            size.value=layout.size||'normal';size.addEventListener('change',()=>store({...layout,size:size.value}));
-            const actions=make('div',null,flyout);actions.style.cssText='display:flex;gap:6px;margin-top:10px;flex-wrap:wrap';
-            button('恢复默认',actions,()=>{for(const id of ids)if(toggles.has(id))setPin(id,['translate','replies','crm','listen'].includes(id));store({order:[],size:'normal'});editor();});
-            button('用到所有浏览器',actions,()=>store(layout,true));
-        }
-        const row=make('div',null,panel);row.style.cssText='border-top:1px solid var(--b-line);margin-top:6px;padding-top:6px';
-        const edit=button('编辑侧栏布局…',row,()=>editor());edit.style.cssText='width:100%;text-align:left;min-height:32px;padding-inline:10px';
-        chrome.storage.local.get([layoutKey]).then(d=>{const v=d?.[layoutKey];if(v&&typeof v==='object'){layout={order:Array.isArray(v.order)?v.order.filter(x=>typeof x==='string'):[],size:v.size||'normal'};apply();}}).catch(()=>{});
-        chrome.storage.onChanged?.addListener?.(ch=>{
-            const l=ch?.[layoutKey]?.newValue;if(l&&typeof l==='object'){layout={order:Array.isArray(l.order)?l.order:[],size:l.size||'normal'};apply();}
-            const p=ch?.[storeKey]?.newValue;if(Array.isArray(p)){pins=new Set(p);paint();}
-        });
-        apply();
-    })();
-    document.addEventListener('keydown',ev=>{if(!flyout.hidden&&ev.key==='Escape'){closeMenu();ev.stopImmediatePropagation();return;}if(!panel.hidden&&ev.key==='Escape'){show(false);more.focus();}},true);
 }
     function fillLaneOptions(sel, offLabel) {
         if (!sel) return;
@@ -3732,8 +3541,8 @@ function webPulse(key,on){
         const ws = make('div', null, bar); ws.className = 'bt-ws'; ws.title = '当前工作区（每个工作区的通道和语言单独记忆）';
         make('span', null, ws).className = 'bt-ws-dot'; make('span', '', ws).className = 'bt-ws-name';
         make('h4', '翻译通道', bar);
-        const channels = [['draft', '输入', '把输入框里的中文翻成发送语言'], ['bubble', '消息', '在聊天气泡下显示中文译文'], ['reverse', '回翻', '把要发出的外文再翻回中文，显示在输入框上方核对']];
-        for (const [which, label, hint] of channels) {
+// #include core/rail-channels.js
+        for (const [which, label, hint] of RAIL_CHANNELS) {
             const g = make('label', null, bar); g.className = 'ct-group'; g.title = label + '翻译：' + hint;
             make('span', label, g).className = 'ct-name';
             const sel = make('select', null, g); sel.setAttribute('aria-label', label + '翻译通道');

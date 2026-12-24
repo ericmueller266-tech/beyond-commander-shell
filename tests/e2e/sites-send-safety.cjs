@@ -216,13 +216,23 @@ async function editorBoundaries(page){
 
 // A React-mounted composer may keep its editor in the Lexical context,
 // separate from the contenteditable. Record what the model would send.
+async function expireTypingTimer(page){
+  await page.locator('#bt-rail [data-bt-action="replyClock"]').click();
+  const timer=page.locator('#bt-reply-clock');
+  await timer.locator('select').selectOption('custom');
+  await timer.locator('input[type=number]').fill('5');
+  await timer.getByText('开始',{exact:true}).click();
+  await timer.waitFor({state:'hidden',timeout:9000});
+  assert.deepEqual(await page.evaluate(()=>sent),[],'timer must never send');
+}
+
 async function whatsappLexical(page,store,hooks) {
   const origin='https://web.whatsapp.com';
   const field=page.locator('#entry');
   const cases=[
     ['direct','Very, very good.'],['placeholder','Very, very good.'],
     ['plain','Hello'],['emoji','Hello 😊'],['multiline','Hello\nthere 😊'],
-    ['picker-enter','😉'],['picker-clear','😍'],['picker-click','Hi😉'],['picker-inline','Hi😂'],['picker-inline-stale','Hi😂'],['picker-inline-click-stale','Hi😂'],['picker-inline-late','Hi😂'],['picker-stale','😉'],['picker-hidden','😉'],
+    ['picker-enter','😉'],['picker-clear','😍'],['picker-click','Hi😉'],['picker-inline','Hi😂'],['picker-inline-stale','Hi😂'],['picker-inline-click','Hi😂'],['picker-inline-click-stale','Hi😂'],['picker-inline-late','Hi😂'],['picker-stale','😉'],['picker-hidden','😉'],
     ['stale','Hello'],['timer-stale','Hello'],['unreadable','Hello'],['hidden','Hello'],['unknown','Hello'],
     ['throws','Very, very good.'],['getter','Hello'],['broken-ref','Hello'],['late','Hello 😊']
   ];
@@ -352,17 +362,9 @@ async function whatsappLexical(page,store,hooks) {
       if(kind==='picker-click'||kind.startsWith('picker-inline'))await field.pressSequentially('Hi');
       await page.locator('#pickFace').click();
       assert.deepEqual(await page.evaluate(()=>sent),[]);
-      if(kind==='picker-inline-click-stale'){
-        await page.locator('#bt-rail [data-bt-action="replyClock"]').click();
-        const timer=page.locator('#bt-reply-clock');
-        await timer.locator('select').selectOption('custom');
-        await timer.locator('input[type=number]').fill('5');
-        await timer.getByText('开始',{exact:true}).click();
-        await timer.waitFor({state:'hidden',timeout:8000});
-        assert.deepEqual(await page.evaluate(()=>sent),[],'timer must never send');
-      }
-      if(kind==='picker-click'||kind==='picker-inline-click-stale')await page.locator('#go').click();else await field.press('Enter');
-      const ok=['picker-inline','picker-enter','picker-click','picker-clear'].includes(kind);
+      if(kind.startsWith('picker-inline-click'))await expireTypingTimer(page);
+      if(kind==='picker-click'||kind.startsWith('picker-inline-click'))await page.locator('#go').click();else await field.press('Enter');
+      const ok=['picker-inline','picker-inline-click','picker-enter','picker-click','picker-clear'].includes(kind);
       if(ok)await page.waitForFunction(()=>sent.length);
       else if(kind==='picker-stale'||kind.startsWith('picker-inline-'))await page.locator('#ct-toast').filter({hasText:'未发送'}).waitFor();
       else {
@@ -453,6 +455,7 @@ async function snapchatEnter(page) {
       if(action!=='direct'){
         await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
         assert.deepEqual(await page.evaluate(()=>sent),[]);
+        if(action==='quick'||action==='stale')await expireTypingTimer(page);
         if(action==='edit'){await editor.press('Control+End');await page.keyboard.insertText('!');}
         if(action==='dialog')await editor.evaluate(el=>el.closest('footer').role='dialog');
         if(action==='disabled')await editor.evaluate(el=>el.closest('form').insertAdjacentHTML('beforeend','<button aria-label="Send" disabled></button>'));
@@ -915,7 +918,7 @@ async function routeChecks(page) {
         await page.reload();
         await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
         await editor.evaluate(mountEditor,kind);
-        for(const suffix of ['', '👍🏽', '👩‍💻']){
+        for(const suffix of ['', '👍🏽', '👩‍💻', '😅']){
           const body=kind==='input'?'Back again':'Back\nagain';
           await editor.evaluate((el,body)=>{
             if('value' in el){
@@ -936,7 +939,10 @@ async function routeChecks(page) {
               el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText'}));
             },suffix);
           }
-          await editor.press('Enter');
+          if(suffix==='😅'){
+            await expireTypingTimer(page);
+            await button.click();
+          }else await editor.press('Enter');
           await page.waitForFunction(()=>sent.length).catch(async err=>{
             console.error(site,kind,suffix,await page.locator('#ct-toast').allTextContents());throw err;
           });
@@ -963,6 +969,7 @@ async function routeChecks(page) {
           await editor.evaluate(mountEditor,kind);
           assert.deepEqual(await page.evaluate(()=>editEvents),
             [...Array(3).fill(['keydown','keypress','keyup']).flat(),'beforeinput'],site);
+          if(stale===true)await expireTypingTimer(page);
           await editor.press('Enter');
           if(editing){
             await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
