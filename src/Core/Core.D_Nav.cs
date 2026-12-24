@@ -32,10 +32,11 @@ internal static partial class Core
     {
         var record = t.launchRecord;
         if (record == null || string.IsNullOrEmpty(record.navRetryUrl) || Now < t.navRetryAt || !t.OwnsWindow) return;
-        t.navRetryAt = Now + 5000;
         var previous = navConn(t);
         if (previous != null && !previous.Closed) return;
         var endpoint = record.navRetryUrl;
+        // 顶栏和补丁体检共享连接。握手可能比最短退避时间长。
+        t.navRetryAt = long.MaxValue;
         try
         {
             var restored = await wsCdp(endpoint);
@@ -52,6 +53,7 @@ internal static partial class Core
             t.navRetryAt = Now + Math.Min(30000, 5000 << (t.navFailures - 1));
             if (t.navFailures == 1) log("navigation reconnect", t.type, e.GetType().Name);
         }
+        finally { if (t.navRetryAt == long.MaxValue) t.navRetryAt = 0; }
     }
 
     // R45：量到的顶栏高度存进设置（按环境，另外每种浏览器存一个最近的值）
@@ -811,18 +813,27 @@ internal static partial class Core
             }
             case "repairWa":
             {
-                // 修复 WhatsApp 加载（借鉴另一款工作台）：一直转圈 / 白屏多半是网页自己的后台服务（Service Worker）和缓存坏了。
-                // 只清这两样，登录资料（IndexedDB、Cookie）不动，所以不用重新扫码；清完强制刷新当前标签页。
+                // 同一 target 可在诊断或清理期间换站。绑定主文档，清理范围不含 Cookie 和 IndexedDB。
                 if (!scoped || string.IsNullOrEmpty(target) || J.S(arg,"target")!=target) return false;
                 string session=conn.pageTarget.FirstOrDefault(x=>x.Value==target).Key;
                 if (session==null) return false;
-                string origin=J.Str(J.Get(J.Get(await conn.Send("Runtime.evaluate",new{expression="location.origin",returnByValue=true},4000,session),"result"),"value"));
-                if (origin!="https://web.whatsapp.com") { toast("当前标签页不是 WhatsApp 网页，请先切到 WhatsApp 再修复。","warn"); return false; }
+                const string origin="https://web.whatsapp.com";
+                bool currentPage()=>stillSelected() && t.navActive==target && conn.pageTarget.GetValueOrDefault(session)==target;
+                async Task<string> documentLoader(){
+                    if(!currentPage())return null;
+                    var frame=J.At(await conn.Send("Page.getFrameTree",new{},4000,session),"frameTree","frame");
+                    return currentPage() && J.S(frame,"securityOrigin")==origin && J.S(frame,"url").StartsWith(origin+"/",StringComparison.Ordinal)
+                        ? J.Str(frame,"loaderId") : null;
+                }
+                string loaderId=await documentLoader();
+                if(string.IsNullOrEmpty(loaderId))return false;
                 const string diag="(async()=>{let s='';try{const e=await navigator.storage.estimate();s+='网页数据 '+Math.round((e.usage||0)/1048576)+' MB';}catch{}try{const r=await navigator.serviceWorker.getRegistrations();s+='，后台服务 '+r.length+' 个';}catch{}return s})()";
                 string before="";
                 try{before=J.Str(J.Get(J.Get(await conn.Send("Runtime.evaluate",new{expression=diag,awaitPromise=true,returnByValue=true},6000,session),"result"),"value"))??"";}catch{}
-                await conn.Send("Storage.clearDataForOrigin",new{origin="https://web.whatsapp.com",storageTypes="service_workers,cache_storage"},15000,session);
-                await conn.Send("Page.reload",new{ignoreCache=true},4000,session);
+                if(await documentLoader()!=loaderId)return false;
+                await conn.Send("Storage.clearDataForOrigin",new{origin,storageTypes="service_workers,cache_storage"},15000,session);
+                if(await documentLoader()!=loaderId)return false;
+                await conn.Send("Page.reload",new{ignoreCache=true,loaderId},4000,session);
                 log("whatsapp repair",t.name,before);
                 toast("已清理「"+t.name+"」WhatsApp 的网页缓存并刷新，登录不受影响"+(before!=""?"（清理前："+before+"）":"")+"。如果还是转圈，等 1 分钟让它重新同步。","info");
                 return true;

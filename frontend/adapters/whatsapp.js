@@ -374,7 +374,6 @@ function whatsapp() {
           row.click();
           return true;
         },
-        pendingNotice: '正在确认 WhatsApp 联系人，原文保留，请稍后重试',
         legacyKey: () => [location.href, waHeaderLabel()],
         primaryComposer: () => true,
         getContactKey: waStamp,
@@ -384,7 +383,6 @@ function whatsapp() {
         invalidateGroup() {
           groupSeen.at = 0;
         },
-        pending: (key) => key === 'wa:pending',
         composerSelector: '#main footer [contenteditable="true"]',
         pane: (el) => el?.closest('#main'),
         rows: '.message-in,.message-out,[data-testid^="conv-msg-"]',

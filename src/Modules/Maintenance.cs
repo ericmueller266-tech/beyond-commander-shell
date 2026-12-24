@@ -123,6 +123,38 @@ internal static class Maint
         return n;
     }
 
+    static bool BackupName(string name) =>
+        Regex.IsMatch(name ?? "", @"^[0-9]{4}-[0-9]{2}-[0-9]{2}(_[0-9]{6}(_[0-9]{4,})?)?\z") &&
+        DateTime.TryParseExact(name[..Math.Min(name.Length,17)], name.Length == 10 ? "yyyy-MM-dd" : "yyyy-MM-dd_HHmmss",
+            System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _);
+
+    // 同一目录下可能有人另存的资料。只有内容完全符合备份布局时才参与轮转。
+    static List<string> RotationFiles(string dir)
+    {
+        try
+        {
+            var files = new List<string>();
+            if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) return null;
+            foreach (var item in new DirectoryInfo(dir).EnumerateFileSystemInfos())
+            {
+                if ((item.Attributes & FileAttributes.ReparsePoint) != 0) return null;
+                if (item is FileInfo && DAILY.Contains(item.Name)) files.Add(item.FullName);
+                else if (item is DirectoryInfo patch && item.Name == "patch-data")
+                {
+                    foreach (var child in patch.EnumerateFileSystemInfos())
+                    {
+                        if (child is not FileInfo || (child.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                            !child.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) return null;
+                        files.Add(child.FullName);
+                    }
+                }
+                else return null;
+            }
+            return files.Count > 0 ? files : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     public static BackupDone dailyBackup(string root, bool manual = false, DateTime? now = null, int keep = 7, string preserveDay = null)
     {
         lock (dailyLock) return DailyBackupCore(root, manual, now, keep, preserveDay);
@@ -159,19 +191,36 @@ internal static class Maint
             try { Directory.Delete(stage, true); } catch { }
             throw;
         }
-        // 保留最近 7 天（同一天手动备份的也算在那一天里）
-        var names = Directory.EnumerateFileSystemEntries(bas).Select(Path.GetFileName).ToList();
-        var days = names.Select(x => x.Length >= 10 ? x[..10] : x).Where(x => Regex.IsMatch(x, @"^\d{4}-\d{2}-\d{2}$")).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
-        foreach (var old in days.Take(Math.Max(0, days.Count - keep)))
-            foreach (var x in names)
-                if (old != preserveDay && x.StartsWith(old, StringComparison.Ordinal)) { try { string p = Path.Combine(bas, x); if (Directory.Exists(p)) Directory.Delete(p, true); else File.Delete(p); } catch { } }
+        // 同日多份备份只占一天。系统时钟回拨时，不让未来日期挤掉刚生成的恢复副本。
+        var days = Directory.EnumerateDirectories(bas).Where(p => BackupName(Path.GetFileName(p)))
+            .GroupBy(p => Path.GetFileName(p)[..10]).OrderByDescending(g => g.Key, StringComparer.Ordinal);
+        foreach (var group in days)
+        {
+            if (string.CompareOrdinal(group.Key, day) > 0) continue;
+            foreach (var path in group)
+            {
+                var files = RotationFiles(path);
+                if (files == null) continue;
+                if (keep > 0) { keep--; break; }
+                if (group.Key == preserveDay) break;
+                try
+                {
+                    // 只删已核对的文件，避免递归删除检查后新增的内容。
+                    foreach (var file in files) File.Delete(file);
+                    var patch = Path.Combine(path, "patch-data");
+                    if (Directory.Exists(patch)) Directory.Delete(patch);
+                    Directory.Delete(path);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            }
+        }
         return new BackupDone { dir = dir, files = count };
     }
 
     public static List<BackupInfo> listBackups(string root)
     {
         string bas = Path.Combine(root, "backups", "daily"); List<string> list;
-        try { list = Directory.EnumerateFileSystemEntries(bas).Select(Path.GetFileName).Where(x => Regex.IsMatch(x, @"^\d{4}-\d{2}-\d{2}")).OrderByDescending(x => x, StringComparer.Ordinal).ToList(); }
+        try { list = Directory.EnumerateDirectories(bas).Select(Path.GetFileName).Where(BackupName).OrderByDescending(x => x, StringComparer.Ordinal).ToList(); }
         catch { list = new List<string>(); }
         return list.Select(name =>
         {
@@ -235,7 +284,7 @@ internal static class Maint
     {
         RecoverRestore(root);
         string dir = Path.Combine(root, "backups", "daily", name ?? "");
-        if (!Regex.IsMatch(name ?? "", @"^\d{4}-\d{2}-\d{2}(_\d{6}(_\d{4,})?)?$") || !Directory.Exists(dir)) throw new Exception("没找到这个备份");
+        if (!BackupName(name) || !Directory.Exists(dir)) throw new Exception("没找到这个备份");
         var files = Daily(dir, requireComplete: true);
         if (files.Count == 0) throw new Exception("备份中没有可恢复的文件");
         var before = dailyBackup(root, manual: true, preserveDay: name[..10]);

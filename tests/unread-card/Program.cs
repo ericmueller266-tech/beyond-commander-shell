@@ -148,6 +148,35 @@ internal static partial class Core
         output.Save(path, System.Drawing.Imaging.ImageFormat.Png);
     }
 
+    static void CheckMutedMirrors()
+    {
+        foreach(bool desktopFirst in new[]{true,false})
+        foreach(int muteMask in new[]{1,2,3,0}) {
+            var desktop=new Tab{key="signal:test",type=SdType,signalWebPort=8123};
+            var web=new Tab{key="chrome:test",type="browser"};
+            tabs.Add(desktop);tabs.Add(web);
+            if((muteMask&1)!=0)muted.Add(desktop.key);
+            if((muteMask&2)!=0)muted.Add(web.key);
+            int before=bridge.Calls;
+            void Sample(Tab t,int count) => ApplyUnreadSample(t,count,
+                t==web ? new(){[8123]=count} : new(),Environment.TickCount64,null);
+            Sample(desktop,0);Sample(web,0);
+            Sample(desktopFirst?desktop:web,1);
+            Sample(desktopFirst?web:desktop,1);
+            int expected=muteMask==3?0:1;
+            if(UnreadCard.Open.Count!=expected || bridge.Calls-before!=expected ||
+                NotificationUnread()!=expected || UniqueUnread(tabs)!=1)
+                throw new Exception($"Signal mirror notification mismatch desktopFirst={desktopFirst}, muteMask={muteMask}");
+            UnreadCard.Dismiss();
+            muted.Clear();
+            Sample(desktop,1);Sample(web,1);
+            if(UnreadCard.Open.Count!=0 || bridge.Calls-before!=expected)throw new Exception("unmute replayed old unread");
+            tabs.Clear();
+        }
+        bridge.Calls=0;
+        Console.WriteLine("PASS Signal mute and mirrored sample ordering");
+    }
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -156,6 +185,7 @@ internal static partial class Core
         BrandTheme.AppIcon = SystemIcons.Application;
         BrandTheme.Logger = Console.WriteLine;
         Check(UnreadCard.TakeChime(100) && !UnreadCard.TakeChime(2099) && UnreadCard.TakeChime(2100), "burst chime");
+        CheckMutedMirrors();
         var cards = UnreadCard.Open;
         Tab Add(string key) {
             var t = new Tab { id = tabs.Count, key = key, name = key, type = "browser" };

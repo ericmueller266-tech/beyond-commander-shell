@@ -48,6 +48,23 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       catch {console.error('FAIL',label,actual);failures.push({label,actual,expected});}
     }
     await require('./edited-draft.cjs')(page,{url:origin+'/'});
+    for(const [lang,text] of [
+      ['tr','Öğleden sonra görüşürüz. Şu an İstanbul’da biraz yağmur yağıyor. Hazırlıklarımızı bitirdikten sonra çiçekleri alıp yürüyüşe çıkacağız.'],
+      ['ar','مرحبا بك في المنزل'],['ru','Привет, как дела?'],['fr','À bientôt, bonne journée !']
+    ]){
+      await start(lang,text,'edge','quick');
+      await box.fill(text);
+      await send.click();
+      await page.waitForFunction(()=>sent.length);
+      await expectSent(lang+' typed reply',[text]);
+      await start(lang,text,'edge','quick');
+      await box.press('Enter');
+      await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
+      await expectSent(lang+' translation waits for confirmation');
+      await send.click();
+      await page.waitForFunction(()=>sent.length);
+      await expectSent(lang+' translated reply',[text]);
+    }
     for(const kind of ['typed','translated','changed','quote','attachment']){
       await start('en',english,'edge','quick');
       await page.locator('[data-testid=reply-context]').evaluate(n=>n.remove());
@@ -77,15 +94,16 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       },{id,name,text,extra});
       await open('987654321','Bob',body);
       await box.press('Enter');
-      await expectSent('never restore Alice in Bob');
+      await page.waitForFunction(()=>sent.length);
+      await expectSent('fresh user send in current editor',[['Bob',body]]);
       assert.equal(prompts.length,0);
       await open('123456789','Alice',kind==='changed'?body+' changed':body,
         kind==='quote'?'<div data-testid="reply-context">Quote</div>':kind==='attachment'?'<div data-testid="attachment-preview">File</div>':'');
       await box.press('Enter');
-      const ok=['typed','translated'].includes(kind);
+      const ok=['typed','translated','changed'].includes(kind);
       if(ok)await page.waitForFunction(()=>sent.length);
       assert.deepEqual(prompts,[],kind+' should not prompt');
-      await expectSent('restored '+kind,ok?[['Alice',body]]:[]);
+      await expectSent('restored '+kind,ok?[['Alice',kind==='changed'?body+' changed':body]]:[]);
       page.off('dialog',answer);
     }
     await start('en',english,'edge','quick');
@@ -249,8 +267,9 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
     const caption=page.locator('#caption');
     await caption.fill('图片说明');
     await caption.press('Enter');
-    await page.locator('#ct-toast').filter({hasText:'确认 WhatsApp 联系人'}).waitFor();
-    await expectSent('detached caption with unverifiable recipient');
+    await page.waitForFunction(()=>sent.length);
+    await expectSent('verified caption without a contact label',[english]);
+    await caption.fill('图片说明');
     await caption.evaluate(n=>{n.closest('[role=dialog]').dataset.chatId='123456789@c.us';});
     await page.waitForTimeout(300);
     await caption.press('Enter');
@@ -345,7 +364,7 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       await box.press('Enter');
       await page.waitForTimeout(1350);
       assert.equal(calls,recheck?1:2,scenario);
-      await expectSent('change during final host verification '+scenario+(recheck?' on retry':''));
+      await expectSent('change during final host verification '+scenario+(recheck?' on retry':''),scenario==='different recipient'?[recheck?'Checking in':english]:[]);
       if(scenario==='disconnect')assert.match(await page.locator('#ct-toast').innerText(),/指挥舱/);
       delete hooks.verifyDraft;
     }

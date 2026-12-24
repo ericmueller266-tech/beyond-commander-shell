@@ -1,13 +1,12 @@
 using System.Text.Json.Nodes;
 using System.Net.Http;
 using System.Text;
+using ContactStore = BeyondShell.SignalBridge.ContactStore;
 
 namespace BeyondShell;
 
 internal static partial class Core
 {
-    static readonly string[] SdSharedFields={"name","phone","job","platformId","email","city","timezone","notes"};
-
     // The bridge provides notes separately from the contact store. Never erase desktop-only fields.
     static JsonObject SdShared(JsonNode contact)
     {
@@ -20,7 +19,8 @@ internal static partial class Core
     static JsonObject SdWebBody(JsonObject shared,JsonNode revision)
     {
         var fields=new JsonObject();
-        foreach(var k in SdSharedFields)fields[k]=shared[k]?.DeepClone();
+        foreach(var k in ContactStore.FieldNames)fields[k]=shared[k]?.DeepClone();
+        fields["notes"]=shared["notes"]?.DeepClone();
         return new JsonObject{["revision"]=revision.DeepClone(),["fields"]=fields,["records"]=shared["records"].DeepClone()};
     }
 
@@ -40,6 +40,27 @@ internal static partial class Core
             if(edits.TryGetValue(J.S(r,"id"),out var prior)&&prior["editedAt"]!=null&&J.Str(r,"content")==J.Str(prior,"content"))
                 r["editedAt"]=prior["editedAt"].DeepClone();
         return merged;
+    }
+
+    // 校验合并后的完整快照。备注单独存储，不受普通字段长度限制。
+    static string SdFollowupProblem(JsonObject outgoing,out string body)
+    {
+        body=null;
+        foreach(var key in ContactStore.FieldNames){
+            if(J.S(outgoing["fields"],key).Length<=ContactStore.FieldLimit)continue;
+            var label=key switch{"name"=>"资料姓名","phone"=>"电话","job"=>"职业","platformId"=>"平台 ID","email"=>"邮箱","city"=>"城市",_=>"时区"};
+            return $"请将「{label}」缩短到 {ContactStore.FieldLimit} 个字符以内。";
+        }
+        var records=outgoing["records"].AsArray();
+        if(records.Count>ContactStore.RecordLimit)return $"合并后跟进记录超过 {ContactStore.RecordLimit} 条。";
+        foreach(var record in records){
+            if(J.S(record,"id").Length>ContactStore.RecordIdLimit)return "跟进记录编号过长。";
+            if(J.S(record,"content").Length>ContactStore.ContentLimit)return $"单条跟进记录超过 {ContactStore.ContentLimit} 个字符。";
+        }
+        var json=outgoing.ToJsonString();
+        if(Encoding.UTF8.GetByteCount(json)>SignalBridge.BridgeFollowup.BodyLimit)return "合并后的资料超过单次同步容量。";
+        body=json;
+        return null;
     }
 
     static async Task SdFollowup(Tab t,PatchPage p)
@@ -82,17 +103,32 @@ internal static partial class Core
             var remote=web["fields"].DeepClone().AsObject();
             remote["records"]=web["records"].DeepClone();
             bool send=!crmEq(SdShared(remote),shared);
+            if(!send)t.signalSyncWarning=null;
             if(!send&&crmEq(previous,shared)&&crmEq(crmNorm(local),merged))return;
             var current=await patchEval(p,"globalThis.__sdGate?.thread()",1200);
             if(!Live()||J.Str(J.At(current,"result","value"))!=key||!crmEq(Read()[CRM_DATA_KEY]?[key],local))return;
             if(send){
+                void Warn(string reason){
+                    if(!Live()||activeTab()!=t||t.signalSyncWarning==key+reason)return;
+                    t.signalSyncWarning=key+reason;
+                    toast("Signal 客户跟进未同步，本地资料已保留。"+reason,"warn");
+                }
+                if(SdFollowupProblem(outgoing,out var body) is string problem){Warn(problem);return;}
                 using var write=new HttpRequestMessage(HttpMethod.Post,url);
                 write.Headers.Add("X-Commander-Profile",profile);
                 write.Headers.Add("X-Commander-Account",account);
                 write.Headers.Add("X-Commander-Binding",binding);
-                write.Content=new StringContent(outgoing.ToJsonString(),Encoding.UTF8,"application/json");
+                write.Content=new StringContent(body,Encoding.UTF8,"application/json");
                 using var posted=await httpLocal.SendAsync(write,cancel.Token);
-                if(!posted.IsSuccessStatusCode)return; // revision changed, retry from fresh data
+                if(!posted.IsSuccessStatusCode){
+                    // 版本冲突由下一轮重新读取并合并，格式错误需要用户处理。
+                    if((int)posted.StatusCode is 400 or 413 or 422){
+                        Warn("请检查资料格式、时区和记录大小。");
+                        t.signalSyncAt=Now+30000;
+                    }
+                    return;
+                }
+                t.signalSyncWarning=null;
             }
             if(!Live())return;
             var contacts=Read()[CRM_DATA_KEY]?.DeepClone().AsObject()??new JsonObject();

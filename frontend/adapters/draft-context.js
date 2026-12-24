@@ -1,5 +1,6 @@
-    function modalBlocks(input) {
-  return [...document.querySelectorAll('dialog[open],[aria-modal="true"],[role="dialog"],[role="alertdialog"],[role="menu"],.dlg-overlay,.gif-overlay')]
+    function modalBlocks(input, menuOnly = false) {
+  return [...document.querySelectorAll(menuOnly ? '[role="menu"]' :
+    'dialog[open],[aria-modal="true"],[role="dialog"],[role="alertdialog"],[role="menu"],.dlg-overlay,.gif-overlay')]
     .some(n => !n.contains(input) && !n.closest('[hidden],[aria-hidden="true"]') &&
       n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden');
 }
@@ -30,13 +31,19 @@
     history.set(area,entry);
   }
   const version=entry?.read(), thread=btSite.threadRevision?.();
+  const header=messageRules.fallbackHeader(input);
   function plainSurface() {
     // A restored editor may be nested below a sibling quote or attachment tray.
     const scope=input.closest('footer,.CompositionArea') || area;
     return !original && !scope.querySelector(selector) && !input.closest('dialog,[role=dialog],[aria-modal=true]') &&
       !composerAdapter.hasPreview(scope) && ![...scope.querySelectorAll('input[type=file]')].some(n=>n.files?.length);
   }
-  return (plainOnly=false) => version===entry?.read() && original === quote() && signature(original) === before && !modalBlocks(input) &&
-    (!plainOnly || plainSurface()) &&
-    (messageRules.hasThread?.() ?? true) && thread===btSite.threadRevision?.();
+  // 发送只校验输入区。异步写入、修订和快捷回复仍需绑定原聊天。
+  const body=(plainOnly=false) => version===entry?.read() && original === quote() && signature(original) === before && !modalBlocks(input) &&
+    (!plainOnly || plainSurface());
+  const safe=(plainOnly=false) => body(plainOnly) &&
+    (messageRules.hasThread?.() ?? true) && thread===btSite.threadRevision?.() &&
+    header===messageRules.fallbackHeader(input);
+  safe.body=body;
+  return safe;
 }

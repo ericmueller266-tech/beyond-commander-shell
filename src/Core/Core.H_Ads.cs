@@ -492,7 +492,7 @@ internal static partial class Core
 
     static void updateUnreadIndicator(long now, bool preferenceChanged = false)
     {
-        int total = UniqueUnread(tabs.Where(t=>!config.mutedBrowsers.Contains(t.key)));
+        int total = NotificationUnread();
         UnreadCard.Prune();
         if (preferenceChanged) unreadShown.Clear();
         if (total == unreadTotal) return;

@@ -56,10 +56,8 @@ function createSendGate({
         if (verifying()) return;
         const draft = manual ? manualSnapshot(el) : current();
         const seq = revision;
-        let identity;
-        try { identity = JSON.parse(draft.mark); }
-        catch { return cancel('无法识别当前会话，未发送'); }
-        if (!Array.isArray(identity)) return cancel('无法识别当前会话，未发送');
+        let identity = [];
+        if (manual) try { identity = JSON.parse(draft.mark) || []; } catch { /* 仅用于显示 */ }
         if (!routeReady(el, button)) return routeChanged();
         if (!usable(draft) || draft.el !== el || needsReview() ||
             !startVerification()) return cancel('草稿或保护状态已改变，未发送');
@@ -70,7 +68,7 @@ function createSendGate({
                 !await verify(el, draft.text, language(), manual ? 'confirmed' : 'send', final) ||
                 revision !== seq || !usable(draft) || !routeReady(el, button, disabled) ||
                 manual && !manualAllowed() || !draftAllowed(draft, manual) || final.check && !final.check()) {
-                return cancel('输入框、编辑器草稿、会话或保护状态不一致，未发送');
+                return cancel('输入框、编辑器草稿或保护状态不一致，未发送');
             }
             if (button && !unobstructed(button)) return notify('发送按钮被遮挡，请先关闭浮层或滚动到按钮后再发送');
             try { dispatch(draft, button, manual, seq, final.check); }

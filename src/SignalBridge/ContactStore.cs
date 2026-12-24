@@ -14,7 +14,8 @@ internal sealed class ContactStore
     readonly Dictionary<string, string> zoneFileNames = new();
     Task zoneLoad;
 
-    static readonly string[] FieldNames = { "name", "phone", "job", "platformId", "email", "city", "timezone" };
+    internal const int FieldLimit = 2000, RecordLimit = 10000, RecordIdLimit = 100, ContentLimit = 100000;
+    internal static readonly string[] FieldNames = { "name", "phone", "job", "platformId", "email", "city", "timezone" };
     static readonly Regex ContactFile = new("^[0-9a-f]{64}\\.json$", RegexOptions.CultureInvariant);
 
     public ContactStore(string directory) { Directory = directory; }
@@ -179,19 +180,19 @@ internal sealed class ContactStore
                 var raw = obj["fields"] is JsonObject f ? f[k] : null;
                 string v;
                 if (raw == null) v = "";
-                else if (!JsCompat.IsString(raw, out v) || v.Length > 2000) throw new BridgeHttpException("资料字段过长或格式无效");
+                else if (!JsCompat.IsString(raw, out v) || v.Length > FieldLimit) throw new BridgeHttpException("资料字段过长或格式无效");
                 fields[k] = v;
             }
             string tz = (string)fields["timezone"];
             if (tz != "" && !TimeZoneNames.IsValid(tz)) throw new BridgeHttpException("时区无效");
-            if (obj["records"] is not JsonArray recs || recs.Count > 10000) throw new BridgeHttpException("跟进记录格式无效或过多");
+            if (obj["records"] is not JsonArray recs || recs.Count > RecordLimit) throw new BridgeHttpException("跟进记录格式无效或过多");
             var ids = new HashSet<string>(StringComparer.Ordinal);
             var records = new JsonArray();
             foreach (var r in recs)
             {
                 if (r == null) throw BridgeHttpException.NullRead("id");
-                if (r is not JsonObject ro || !JsCompat.IsString(ro["id"], out string rid) || rid.Length > 100 || ids.Contains(rid) ||
-                    !JsCompat.IsString(ro["content"], out string content) || content.Length > 100000 || !JsCompat.IsNumber(ro["time"], out double time) || !double.IsFinite(time))
+                if (r is not JsonObject ro || !JsCompat.IsString(ro["id"], out string rid) || rid.Length > RecordIdLimit || ids.Contains(rid) ||
+                    !JsCompat.IsString(ro["content"], out string content) || content.Length > ContentLimit || !JsCompat.IsNumber(ro["time"], out double time) || !double.IsFinite(time))
                     throw new BridgeHttpException("跟进记录格式无效");
                 ids.Add(rid);
                 records.Add(new JsonObject { ["id"] = rid, ["content"] = content, ["time"] = time });

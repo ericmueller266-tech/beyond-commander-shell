@@ -124,8 +124,9 @@
             schedulePreview();
         }
     }, true);
-    window.addEventListener('popstate', invalidate);
-    window.addEventListener('hashchange', invalidate);
+    const routeChange=()=>{if(!gate.verifying())invalidate();};
+    window.addEventListener('popstate', routeChange);
+    window.addEventListener('hashchange', routeChange);
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) { gate.suspend(); flushBubbleCache(); }
         else { sync(); scheduleReverse(); scheduleScan(); }
