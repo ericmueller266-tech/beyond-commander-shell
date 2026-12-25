@@ -408,6 +408,8 @@ internal static partial class Core
 
     internal static string FinalDraftDecision(string text, string language, string stage)
     {
+        // 替换前可核对空稿和待翻译原文。match 不授予写入或发送许可。
+        if (stage == "inspect") return text != null && text.Length <= 12000 ? "match" : "block";
         // Empty captions are only valid for the model-checked media path.
         if (stage == "media") return text == "" ? "ok" : "block";
         if (stage == "voice") return DraftDecision(text, "en") == "ok" ? "ok" : "block";
@@ -485,7 +487,7 @@ internal static partial class Core
         }
         // A preview without a caption control is distinct from an unreadable editor.
         // The host must still recheck the same surface if a control mounts during verification.
-        if (mode==='media' && el.matches('dialog,[role=dialog],[aria-modal=true],.module-Modal,[class*="ForwardMessage"],.CompositionArea,footer,form,[class*="composer" i],[data-testid*="media-preview"]') && !el.matches('input,textarea,[contenteditable]')) {
+        if (mode==='media' && el.matches('dialog,[role=dialog],[aria-modal=true],.module-Modal,[class*="ForwardMessage"],.CompositionArea,footer,form,[class*="composer" i],[data-testid*="media-preview"],[data-testid="ptt-recording"],[data-testid="ptt-preview"]') && !el.matches('input,textarea,[contenteditable]')) {
           const fields='[contenteditable],[role=textbox],textarea,input:not([type]),input[type=text],.ql-editor,.ql-container,[data-lexical-editor],[data-slate-editor],.ProseMirror';
           const preview='video,canvas,audio,img,[role=img],[class*="Attachment" i],[data-testid*="attachment-preview" i],[data-testid*="media-preview" i],[data-testid*="ptt-"],[aria-label="Pause recording"],[aria-label="Stop recording"]';
           const description=control?.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>document.getElementById(id)?.textContent).join(' ');
@@ -493,7 +495,7 @@ internal static partial class Core
             [control.ariaLabel,description,control.title,control.value,control.textContent].some(s=>/^(?:forward(?: messages?)?|转发|轉發)$/i.test(s?.trim()));
           const draft=[...el.querySelectorAll(fields)].some(n=>!n.matches('input') ||
             !/search|搜索|搜尋|recipient|收件人/i.test([n.ariaLabel,n.placeholder].join(' ')));
-          if (el.matches(fields) || draft || !(forward || el.matches(preview) || el.querySelector(preview)) ||
+          if (el.matches(fields) || draft || !(forward || el.matches(preview) || el.querySelector(preview) || [...el.querySelectorAll('input[type=file]')].some(n=>n.files?.length)) ||
               !el.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true})) invalid('unavailable');
           return checked('');
         }

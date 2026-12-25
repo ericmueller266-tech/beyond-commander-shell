@@ -72,6 +72,7 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
             hooks.readFailure?.(check.result.value?.reason);
             v='block';break;
           }
+          if(m.data.stage==='inspect'){v='match';break;}
           if(hooks.verifyDraft){v=await hooks.verifyDraft(m.data);break;}
         }
         case 'checkDraft': v=m.data.text.length>12000?'block':hooks.checkDraft?await hooks.checkDraft(m.data):

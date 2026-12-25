@@ -34,6 +34,24 @@ function layout(site,contextTest=false){
  await web.close();
  if(!process.env.ONLY||'web.whatsapp.com/'.includes(process.env.ONLY)){
    const p=await b.newPage(),url='https://web.whatsapp.com/',key='gm:translate:chat-tr-all-v3:https://web.whatsapp.com';
+   const assert=require('node:assert/strict'),requests=[];
+   store[key]={lang:'en',bubble:'off',draft:'off',reverse:'off',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+   hooks.fetch=async d=>{
+     if(!d.url.startsWith('http://127.0.0.1:'))requests.push(d.url);
+     return {status:503,url:d.url,headers:{},body:''};
+   };
+   try{
+     const html=layout('web.whatsapp.com/').replace('See you tomorrow','对方发的中文').replace('Sounds good','好');
+     await p.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:html}):r.abort());
+     await attach(await p.context().newCDPSession(p),[]);
+     await p.goto(url);
+     await p.locator('li.outgoing [data-bt-han-warning]').waitFor({timeout:8000});
+     assert.equal(await p.locator('li.incoming .ct-row').count(),0);
+     assert.deepEqual(requests,[]);
+   }finally{await p.close();delete store[key];}
+ }
+ if(!process.env.ONLY||'web.whatsapp.com/'.includes(process.env.ONLY)){
+   const p=await b.newPage(),url='https://web.whatsapp.com/',key='gm:translate:chat-tr-all-v3:https://web.whatsapp.com';
    const assert=require('node:assert/strict'),calls=[];
    store[key]={profiles:{deepseek:{name:'DeepSeek',key:'demo',model:'deepseek-chat'}},bubble:'deepseek',draft:'off',reverse:'off',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
    hooks.fetch=async d=>{
@@ -173,6 +191,24 @@ function layout(site,contextTest=false){
  }
  report.clean=err.length===0;
  report.route=provider==='deepl'?calls.filter(u=>u.includes('api-free.deepl.com/v2/translate')).length>=3:!calls.some(u=>u.includes('deepl.com'));
+ if(provider==='edge'){
+   const requests=()=>calls.filter(u=>u.includes('edge.microsoft.com')).length;
+   const before=requests();
+   await p.locator('li.outgoing').evaluate(n=>{
+     const source=n.querySelector('.native .content,.native .selectable-text,.native p,.native .message-text');
+     source.firstChild.nodeValue='hello 王';
+   });
+   const warning=p.locator('li.outgoing [data-bt-han-warning] strong');
+   await warning.waitFor();
+   report.warning=await warning.evaluate(n=>getComputedStyle(n).color==='rgb(180, 35, 24)'&&n.innerText==='⚠ 这条消息的原文含中文，请核对，必要时尽快撤回');
+   report.noLeakTranslation=requests()===before&&await p.locator('li.outgoing .ct-actions').count()===0;
+   await p.locator('li.outgoing').evaluate(n=>{
+     const source=n.querySelector('.native .content,.native .selectable-text,.native p,.native .message-text');
+     source.firstChild.nodeValue='Goodbye';
+   });
+   await p.locator('li.outgoing .ct-row>span').filter({hasText:'中文译文'}).waitFor();
+   report.restoredTranslation=await warning.count()===0;
+ }
  if(Object.values(report).includes(false))console.log(calls,await p.locator('main').evaluate(n=>[n.innerText.slice(0,140),n.querySelector('li').outerHTML.slice(0,330),n.offsetWidth]));
  console.log(provider,site,JSON.stringify(report),err.join(','));
  if(Object.values(report).includes(false))failed.push(site);

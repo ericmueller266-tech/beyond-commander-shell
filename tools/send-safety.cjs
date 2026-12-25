@@ -114,18 +114,18 @@ function trackPlain(field) {
         const trusted = (e.isTrusted || Date.now() <= trustedUntil) && !(field===input && applyingDraft);
         typed = trusted ? snapshot() : null;
     },true);
-    const check = () => {
+    const check = (fresh=false) => {
         lastReason = '';
         const text=plainDraft(field.value);
         if (text===null) { lastReason = 'not-plain'; return null; }
         if (!typed) { lastReason = 'no-typed'; return null; }
-        if (!typed.safe()) { lastReason = 'scope'; return null; }
-        if (typed.rev!==configRev) { lastReason = 'rev'; return null; }
+        if (!typed.safe(undefined,fresh)) { lastReason = 'scope'; return null; }
+        if (!fresh && typed.rev!==configRev) { lastReason = 'rev'; return null; }
         if (!signalValueMatches(field)) { lastReason = 'value-mismatch'; return null; }
         if (chineseProblem(text)) { lastReason = 'chinese'; return null; }
         if (text!==field.value) {
             field.value=text;
-            if (!typed.safe(text) || !signalValueMatches(field)) { lastReason = 'punct-mismatch'; return null; }
+            if (!typed.safe(text,fresh) || !signalValueMatches(field)) { lastReason = 'punct-mismatch'; return null; }
             typed = snapshot();
         }
         return {...snapshot(),text};
@@ -172,16 +172,19 @@ function signalInputGate() {
         if(!event.isTrusted || event.repeat || !['keydown','click'].includes(event.type) ||
             event.type==='click' && event.detail!==1 || blocked() || reviewGuard())return false;
         if(input.value && !verified() && !needsReview()) {
-            if(suspended && verified(suspended) && state.composerId===state.activeId &&
+            const prior=confirmed || suspended;
+            const fresh=!!state.activeId && state.composerId===state.activeId && !state.editing &&
+                !state.pendingAttachments?.length && signalValueMatches(input);
+            if(prior && fresh && prior.safe?.(undefined,true) && isSameDraft(prior,snap()) &&
                 plainDraft(input.value)===input.value && !chineseProblem(input.value)){
-                confirmed=suspended;
+                confirmed={...prior,rev:configRev,safe:signalScope(state,input)};
                 suspended=null;
             } else {
-                const checked=plain();
+                const checked=plain(fresh);
                 if (checked) confirmed={...snap(),...checked};
                 else if (plain.reason()==='no-typed' && !confirmed && !suspended &&
-                    !state.replyTo && !state.editing && !state.pendingAttachments?.length &&
-                    (!restored || restored.safe() || emojiOnlyEdit(restored.text,input.value) && restored.safe(input.value)) &&
+                    fresh && (!state.replyTo || restored) &&
+                    (!restored || restored.safe(undefined,true) || emojiOnlyEdit(restored.text,input.value) && restored.safe(input.value,true)) &&
                     state.composerId===state.activeId &&
                     plainDraft(input.value)===input.value && !chineseProblem(input.value)) {
                     const draft={...snap(),rev:configRev,safe:signalScope(state,input)};
@@ -195,7 +198,12 @@ function signalInputGate() {
         if(input.value && !verified()){
             if (plainDraft(input.value)!==null) {
                 console.warn('[bt-signal-web] plain-rejected:', plain.reason());
-                draftStatus.textContent='无法核对收件人或正文，请重新编辑后发送';
+                draftStatus.textContent=!signalValueMatches(input)?'输入框与实际草稿不一致，未发送':
+                    state.composerId!==state.activeId?'聊天正在切换，请等加载完成后再发送':
+                    state.pendingAttachments?.length?'附件或说明已变化，请重新核对':
+                    state.editing?'编辑状态已变化，请核对正在修改的消息':
+                    needsReview()?'请先核对译文':
+                    '草稿已变化，无法确认当前正文，请重新编辑后发送';
                 return false;
             }
             draftStatus.textContent='请先'+(shortcutEnabled()?'按翻译快捷键':'按回车')+'翻译，再核对发送';

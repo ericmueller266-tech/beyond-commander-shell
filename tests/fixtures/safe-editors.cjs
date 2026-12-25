@@ -1,0 +1,66 @@
+const esbuild = require('esbuild');
+
+const html = `<!doctype html><meta charset="utf-8"><style>
+body{margin:0;background:#efeae2;font:16px system-ui}
+#app{height:100vh}#main{position:fixed;inset:0 84px 0 230px}
+header,footer{background:#f5f7f8;padding:12px}
+footer{position:absolute;bottom:0;left:0;right:0}
+.line{display:flex;gap:9px;align-items:center}
+#entry{min-height:42px;white-space:pre-wrap;flex:1;min-width:0;background:white;border-radius:15px}
+#media[role=dialog]{position:fixed;top:100px;left:80px;background:white;padding:15px;z-index:20}button{height:40px;width:40px;border-radius:50%;border:0;background:white}
+#go{background:#087c63;color:white}p{margin:0}
+</style><div id="app"><div id="side"><div id="pane-side"></div></div>
+<main id="main"><header><span title="Alice">Alice</span></header>
+<div id="message" data-id="false_123456789@c.us_ABC"></div>
+<footer><div class="line"><button aria-label="Attach">+</button><button aria-label="Emoji" id="face">☺</button>
+<div id="entry" role="textbox" contenteditable="true" aria-label="Message"></div>
+<button aria-label="Voice message" id="mic"><span data-icon="ptt">♪</span></button>
+<button hidden aria-label="Send" id="go"><span data-icon="send">➤</span></button></div></footer>
+</main></div>`;
+
+const bundle = (contents) => esbuild.buildSync({
+  bundle: true, write: false, nodePaths: require.resolve.paths('esbuild'),
+  stdin: { resolveDir: process.cwd(), contents },
+}).outputFiles[0].text;
+
+const lexical = bundle(`
+  import {createEditor,$createParagraphNode,$createTextNode,$getRoot,$getSelection,CONTROLLED_TEXT_INSERTION_COMMAND,PASTE_COMMAND,COMMAND_PRIORITY_EDITOR} from 'lexical';
+  const box=document.getElementById('entry');
+  const editor=createEditor({namespace:'chat',onError(e){throw e}});
+  editor.setRootElement(box);
+  editor.registerCommand(CONTROLLED_TEXT_INSERTION_COMMAND,event=>{
+    const text = typeof event === "string" ? event : event.data;
+    if (text == null || !$getSelection()) return false;
+    $getSelection().insertText(text);
+    return true;
+  },COMMAND_PRIORITY_EDITOR);
+  editor.registerCommand(PASTE_COMMAND,e=>{
+    if (!e.clipboardData || !$getSelection()) return false;
+    e.preventDefault();
+    $getSelection().insertRawText(e.clipboardData.getData('text/plain'));
+    return true;
+  },COMMAND_PRIORITY_EDITOR);
+  window.draft=value=>editor.update(()=>{const root=$getRoot();root.clear();root.append($createParagraphNode().append($createTextNode(value)));},{discrete:true});
+  window.bodyText=()=>editor.getEditorState().read(()=>$getRoot().getTextContent());
+`);
+
+
+async function mount(page){
+  await page.addScriptTag({content: lexical});
+  await page.evaluate(()=>{
+    window.sent=[];window.edits=[];
+    const el=document.querySelector('#entry'),go=document.querySelector('#go'),mic=document.querySelector('#mic');
+    new MutationObserver(()=>{
+      edits.push(el.textContent);
+      go.hidden=!el.textContent;mic.hidden=!go.hidden;
+    }).observe(el,{subtree:true,childList:true,characterData:true});
+    go.onclick=()=>{sent.push(bodyText());draft('');};
+    document.querySelector('#face').onclick=()=>{
+      const p=document.createElement('div');
+      p.dataset.testid='emoji-picker';p.innerHTML='<button>😂</button>';
+      document.body.append(p);
+      p.onclick=()=>{draft(bodyText()+'😂');p.remove();};
+    };
+  });
+}
+module.exports={html,mount};

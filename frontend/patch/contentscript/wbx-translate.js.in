@@ -1139,7 +1139,7 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
     function invalidate(settingsChanged=false) {
         if(settingsChanged){
             clearBubbles(cfg.bubble!=='off');
-            if(cfg.bubble!=='off')scheduleScan();
+            scheduleScan();
         }
         epoch++; lastOriginal = null; lastTranslated = null; translated = null; composing = false; review=null;productivity?.invalidate();
         cancelConfirm(); cancelReverse(); cancelReply(); clearPreview();
@@ -1206,6 +1206,7 @@ function looksLikeAnswer(text, source) {
         // 最终核验期间延后同一输入框的联系人设置刷新。换框、改字仍立即失效。
         if (next && next === editor && mark !== context && gate.verifying()) return editor;
         if (next !== editor || mark !== context) {
+            safeComposer?.switchChat(next,mark);
             if (next) chatRevision++;
             invalidate();
             editor = next; context = mark; observed = value(next); editRev++;applyWebSessionPreferences();
@@ -1881,15 +1882,17 @@ function requestLimits(){
     }
 
     let writeTarget = null;
-    async function forceSetText(el, text) {
+    async function forceSetText(el, text, allowIdleMenu=false) {
+        if(leaksChinese(text) && safeComposer?.accepts(el))
+            throw Error('安全框不写入中文原文，请先翻译');
         const seq = gate.revision();
         writeTarget = clean(text);
-        try { return await writeEditor(el, text, seq); }
+        try { return await writeEditor(el, text, seq, allowIdleMenu); }
         finally { writeTarget = null; }
     }
-    async function writeEditor(el, text, seq) {
+    async function writeEditor(el, text, seq, allowIdleMenu) {
         const target = clean(text);
-        const safeWrite = watchComposer(el);
+        const safeWrite = watchComposer(el,allowIdleMenu);
         const owner = {epoch, config:configRev, mark:stamp(el)};
         let ownsFocus = false;
         const initialDraft = value(el);
@@ -1936,7 +1939,21 @@ function requestLimits(){
             // the next paste/insert replaces the draft instead of appending to it.
             try { document.execCommand('selectAll'); } catch {}
         };
-        selectEditor();
+        if(initialDraft && btSite.syncSelection?.(el)){
+            // Lexical updates its model selection on selectionchange. Pasting
+            // before that event can append to an existing emoji or old draft.
+            const controller=new AbortController();
+            try{
+                const changed=new Promise(resolve=>document.addEventListener('selectionchange',resolve,{once:true,signal:controller.signal}));
+                selectEditor();
+                if(!await Promise.race([changed,sleep(350)]))throw Error('编辑器没有确认选区');
+                checkRetry();
+                const selection=window.getSelection();
+                if(!selection?.rangeCount || selection.isCollapsed || !el.contains(selection.anchorNode) ||
+                    !el.contains(selection.focusNode) || clean(selection.toString())!==initialDraft)
+                    throw Error('无法完整选中原草稿');
+            }finally{controller.abort();}
+        }else selectEditor();
         if (!target) {
             document.execCommand('delete');
             return verifyWritten(el, target, check);
@@ -2226,6 +2243,10 @@ function requestLimits(){
 // #include core/send-gate.js
 // #include core/send-events.js
     const gate=installSendGate(), act=gate.act;
+    let safeComposer;
+    function offerSafeComposer(el) { safeComposer?.offer(el); }
+// #include core/safe-composer-ui.js
+// #include core/safe-composer.js
     // ===== UI 5.12：网站改版保护（拦截由页面守卫完成，这里负责醒目提示和记日志） =====
 
     const siteLogged = new Set();
@@ -2779,7 +2800,7 @@ html .ct-row { border-left-color: var(--b-accent) !important; }
 const saveSharedReplies=connectReplies({send:request=>globalThis.__btRuntime.sharedReplies(request),read:()=>cfg.productivity,apply:async (lists,local)=>{const old=cfg,changed=JSON.stringify(cfg.productivity.terms)!==JSON.stringify(lists.terms);cfg={...cfg,productivity:normalizeProductivity({...cfg.productivity,...lists})};if(changed){configRev++;invalidate(true);cache.clear();}if(local)await saveCfg(false);if(changed){review=null;productivity.invalidate();}productivity.refreshLibrary();if(dockOpenTab()==='replies')dockPanes.replies?.refreshSharedList?.();}});
 productivity=createProductivityTools({parent:ui,getValue:()=>cfg.productivity,getContext:productContext,getDraft:()=>value(sync()),getReview:currentReview,notify,extraTabs:workbenchUI.tabs,onRememberReview:()=>productivity.open('memory'),
             setValue:saveSharedReplies,
-insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==context||outgoing||writing)throw Error('聊天已变化或输入框正忙，请重新打开工具');const prev=value(el),next=appendPhrase(prev,text);writing=true;try{if(!await forceSetText(el,next))throw Error('填入未稳定，请核对输入框');if(productContext()!==context)throw Error('聊天已切换，请核对草稿');observed=value(el);editRev++;translated=null;review=null;lastOriginal=prev;lastTranslated=clean(next);cancelConfirm();cancelReverse();}finally{writing=false;}gate.remember(el);},
+insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==context||outgoing||writing)throw Error('聊天已变化或输入框正忙，请重新打开工具');if(safeComposer?.insert(el,text))return;const prev=value(el),next=appendPhrase(prev,text);writing=true;try{if(!await forceSetText(el,next))throw Error('填入未稳定，请核对输入框');if(productContext()!==context)throw Error('聊天已切换，请核对草稿');observed=value(el);editRev++;translated=null;review=null;lastOriginal=prev;lastTranslated=clean(next);cancelConfirm();cancelReverse();}finally{writing=false;}gate.remember(el);},
             onReturn:context=>{if(context===productContext()&&editor)editor.focus();}
         });
     }
@@ -2864,7 +2885,7 @@ insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==co
         saveCfg();
         // 选了第三方通道：明确告诉用户内容会发到哪里
         if (value !== 'off' && value !== 'hymt') notify('已选' + shortProvider((PROVIDERS.find(([id]) => id === value) || [])[1] || cfg.profiles?.[value]?.name || value) + '：' + laneDestination(value));
-        if (which === 'bubble') { if (value === 'off') clearBubbles(); else scheduleScan(); }
+        if (which === 'bubble') { if (value === 'off') clearBubbles(); scheduleScan(); }
         if (which === 'reverse') { if (value === 'off') cancelReverse(); else scheduleReverse(); }
         if (which === 'draft') schedulePreview();
         if (needsProviderSetup(value)) openSettings(value);
@@ -3618,6 +3639,8 @@ function webPulse(key,on){
         tab.addEventListener('click', () => setBarCollapsed(false));
 
         buildStrip();
+        safeComposer?.dispose();
+        safeComposer=btSite.inlineComposer ? createSafeComposer(ui) : null;
         applyBar(); syncBar(); paintWebEnvironment();
         if (cfg.dockOpen && cfg.dockTab === 'replies') renderRepliesPane(false);
     }
@@ -3657,6 +3680,7 @@ function webPulse(key,on){
     }
     function anchorStrip() {
         if (!strip) return;
+        safeComposer?.layout();
         const el = editor && visible(editor) ? editor : null;
         const picking=messageRules.picking?.(el);
         const show = !picking && !!el && !document.hidden && composerAdapter.active() && ((previewLine && !previewLine.hidden) || (reverseBox && !reverseBox.hidden));
@@ -3715,6 +3739,8 @@ function webPulse(key,on){
         const el = sync() || editors()[0];
         if (!el) return notify('请先打开一个聊天');
         if (outgoing || writing) return notify('输入框正忙，请稍候');
+        try { if(safeComposer?.insert(el,body,andSend))return; }
+        catch(e){return notify(e.message);}
         const prev = value(el);
         let next;
         try { next = appendPhrase(prev, body); } catch (e) { return notify(e.message); }
@@ -3973,7 +3999,7 @@ function webPulse(key,on){
             if(messageRules.picking && strip && (!previewLine?.hidden || !reverseBox?.hidden) && !pickerFrame && mutations.some(m=>!own(m.target)&&m.type==='childList')){
                 pickerFrame=requestAnimationFrame(()=>{pickerFrame=0;anchorStrip();});
             }
-            if (cfg.bubble === 'off' || document.hidden) return;
+            if (document.hidden) return;
             const relevant = mutations.some(m => {
                 if (own(m.target) || churnOnly(m.target)) return false;
                 if (editor && editor.contains(m.target)) return false;   // 输入框里打字不是新消息，不用扫气泡

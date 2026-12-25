@@ -154,17 +154,20 @@ test('failed page refresh cannot acknowledge the same settings without retrying'
     update();update();assert.equal(attempts,2);assert.equal(ctx.savedCfg.lang,'ja');
 });
 test('a new edit or IME composition during an asynchronous paste prevents retry',async()=>{
-    const body=extract(web,'async function forceSetText(el, text)', 'let addressField=');
+    const body=extract(web,'async function forceSetText(el, text, allowIdleMenu=false)', 'let addressField=');
     for(const mode of ['edit','ime','revoked']){
         let draft='original',writes=0;
         const el={isConnected:true,focus(){},matches(){return false},dispatchEvent(){return true}};
         let seq=0;
         const env={gate:{revision:()=>seq},btSite:{trustedWrite:false},watchComposer:()=>()=>true,editor:el,epoch:1,configRev:1,stamp:()=>1,clean:x=>x,value:()=>draft,
+            leaksChinese:x=>/\p{Script=Han}/u.test(x),safeComposer:{accepts:()=>true},
             same:(_,x)=>draft===x,composing:false,visible:()=>true,location:{hostname:'example.org'},
             document:{activeElement:el,createRange:()=>({selectNodeContents(){}}),execCommand(op){if(op==='insertText')writes++}},
             window:{getSelection:()=>({removeAllRanges(){},addRange(){}})},
             sleep:async()=>{if(mode==='edit')draft='new text';else if(mode==='revoked')seq++;else env.composing=true}};
         const write=vm.runInNewContext(body+'\nforceSetText',env);
+        await assert.rejects(write(el,'中文原文'),/不写入中文原文/);
+        assert.equal(draft,'original');
         await assert.rejects(write(el,'translated'),e=>e.contextChanged===true);
         assert.equal(writes,0);
         assert.equal(draft,mode==='edit'?'new text':'original');

@@ -156,7 +156,7 @@ jobs:
           node-version: 22
       - name: Install a browser for the checks
         run: |
-          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
           npx playwright install --with-deps chromium
       - name: Build frontend and compatibility extension
         run: node tools/build-patch-bundle.cjs payload/resources/app/patch
@@ -169,6 +169,7 @@ jobs:
           case "$SUITE" in
             workspace)
               node --test tests/send-gate.cjs tests/translation-pipeline.cjs tests/adapters.cjs tests/listen-install.cjs tests/retry-deepl.cjs tests/reply-clock.test.cjs tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs tests/web-bubble-history.cjs tests/composer-scope.cjs tests/stability.cjs
+              node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject
               node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web
               node tests/e2e/signal-account-manager.cjs
               node tests/e2e/host-loading.cjs payload/resources/app/ui

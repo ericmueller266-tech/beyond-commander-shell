@@ -46,5 +46,6 @@ function drawReplyList({pane,focus,make,button,btIcon,replyRows,insertReply,mana
             e.preventDefault(); insertReply(rows[state.replySel].r.body, false);
         }
     });
-    if (focus) setTimeout(() => { search.focus(); search.select(); }, 0);
+    // Finish focusing while opening the pane. A later task can steal input from the composer.
+    if (focus) { search.focus(); search.select(); }
 }
