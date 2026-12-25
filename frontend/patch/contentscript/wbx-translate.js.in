@@ -376,9 +376,15 @@ function boundedContext(messages,count,currentId=null){
  }
  return rows;
 }
-function correctionFor(workbench,{scope,lane,to,source,variant}){const same=workbench.memory.filter(row=>row.scope===scope&&row.lane===lane&&row.to===to&&row.source===source);return same.find(row=>row.variant===variant)||same.sort((a,b)=>(b.updated||0)-(a.updated||0))[0]||null;}
+function correctionFor(workbench,{scope,lane,to,source,variant},exactOnly=false){
+ const same=workbench.memory.filter(row=>row.scope===scope&&row.lane===lane&&row.to===to&&row.source===source);
+ const exact=same.find(row=>row.variant===variant);
+ if(exact||exactOnly)return exact||null;
+ return same.sort((a,b)=>(b.updated||0)-(a.updated||0))[0]||null;
+}
 function rememberCorrection(workbench,record){
- const old=correctionFor(workbench,record),row={...record,id:old?.id||record.id||crypto.randomUUID(),updated:Date.now()};
+ // 回退命中只供读取，不能用它的 ID 覆盖另一语境的修订。
+ const old=correctionFor(workbench,record,true),row={...record,id:old?.id||record.id||crypto.randomUUID(),updated:Date.now()};
  return normalizeWorkbench({...workbench,memory:[row,...workbench.memory.filter(r=>r.id!==row.id)]});
 }
 function labelFor(workbench,scope,fallback='当前账号'){
