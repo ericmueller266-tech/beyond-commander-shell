@@ -152,6 +152,60 @@ async function panel(page, session) {
     assert(!(await page.evaluate(()=>edits.some(t=>/\p{Script=Han}/u.test(t)))));
     assert(log.filter(m=>m==='verifyDraft').length>=3);
     console.log('PASS inline layout, multiline, quote, review, native Escape, Ctrl+Z, Han rejection, one shot');
+    const lines="One, let's go\nTwo\n\nFour 😊";
+    const rootText=lines.split('\n').join('\n\n');
+    for(const retry of [false,true]){
+      await load();
+      await page.evaluate(()=>useParagraphs());
+      output=lines;
+      await fill('一\n二\n\n四');await enter();await wait(lines);
+      if(retry)host.hooks.verifyDraft=async()=> 'block';
+      await ui.click('send');
+      if(retry){
+        await ui.until(s=>s.import.visible && s.status.value.includes('未发送'));
+        assert.deepEqual(await sent(),[]);
+        assert.equal(await native(),rootText);
+        delete host.hooks.verifyDraft;
+        await page.locator('#entry').click();await enter();
+      }
+      await expectSent(rootText);
+    }
+    await load();await page.evaluate(()=>useParagraphs());
+    output='One\nTwo\nThree\nFour';
+    host.hooks.verifyDraft=async()=> 'block';
+    await fill('一\n二\n三\n四');await enter();await wait(output);await enter();
+    await ui.until(s=>s.import.visible);
+    delete host.hooks.verifyDraft;
+    await page.evaluate(()=>{
+      const el=document.querySelector('#entry');
+      const root=el.__lexicalEditor.getEditorState()._nodeMap.get('root');
+      const read=root.getTextContent.bind(root);
+      root.constructor.prototype.getTextContent=()=>read()+'中文';
+    });
+    const failure=new Promise(resolve=>{host.hooks.readFailure=resolve;});
+    await page.locator('#entry').click();await enter();
+    assert.equal(await Promise.race([failure,page.waitForTimeout(3000)]),'mismatch');
+    delete host.hooks.readFailure;
+    assert.deepEqual(await sent(),[]);
+    output='Hello';
+    console.log('PASS Lexical paragraph fallback, blank line, native retry and stale root');
+    await load();
+    await page.evaluate(()=>{
+      window.pulses=[];window.activeChat='123456789@c.us';
+      window.require=name=>name==='WAWebChatCollection'?{ChatCollection:{getActive:()=>({id:{_serialized:activeChat}})}}:
+        name==='WAWebChatStateBridge'?{sendChatStateComposing:id=>pulses.push(['on',id._serialized]),
+          sendChatStatePaused:id=>pulses.push(['off',id._serialized])}:{};
+    });
+    await page.addStyleTag({content:'#entry{background:transparent}.line{background:rgb(36,38,38)}'});
+    await fill('测试');await page.keyboard.press('Control+a');await page.keyboard.press('Backspace');
+    await wait('');
+    await fill('Hello');await enter();await expectSent('Hello');
+    await fill('再来');
+    await page.evaluate(()=>{window.activeChat='987654321@c.us';});
+    await change();await wait('');
+    assert.deepEqual(await page.evaluate(()=>pulses),Array.from({length:3},()=>[['on','123456789@c.us'],['off','123456789@c.us']]).flat());
+    assert.equal(await page.locator('#bt-safe-composer').evaluate(el=>el.style.getPropertyValue('--composer-bg')),'rgb(36, 38, 38)');
+    console.log('PASS inline typing on clear, dispatch and switch, native surface');
     await load();await fill('Plain text');await enter();await expectSent('Plain text');
     await load('quick','zh-CN');await fill('Merci 😊');await enter();await expectSent('Merci 😊');
     await load('quick','en',true);await fill('实时预览');

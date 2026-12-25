@@ -35,9 +35,14 @@
       Promise.resolve(result).catch(()=>{});
     }catch{}
   });
-  function release(id,lease){
+  function release(id,lease,source){
     if(leases.get(id)!==lease)return;
-    clearTimeout(lease.timer);
+    // The countdown and composer can independently keep the same chat active.
+    if(source){
+      clearTimeout(lease.timers.get(source));
+      lease.timers.delete(source);
+      if(lease.timers.size)return;
+    }else for(const timer of lease.timers.values())clearTimeout(timer);
     leases.delete(id);
     return lease.bridge.sendChatStatePaused(lease.wid);
   }
@@ -47,19 +52,21 @@
       const data=JSON.parse(event.detail),id=data.id;
       token=data.token;
       if(typeof token!=='string'||typeof data.on!=='boolean')return;
+      const source=data.source==='composer'?'composer':'clock';
       let lease=leases.get(id);
       if(data.on){
+        if(source==='composer' && active()?._serialized!==id)return;
         if(!lease){
           const wid=active(),bridge=window.require('WAWebChatStateBridge');
           if(!wid||wid._serialized!==id||typeof bridge?.sendChatStateComposing!=='function'||
             typeof bridge.sendChatStatePaused!=='function')return;
-          lease={wid,bridge};leases.set(id,lease);
+          lease={wid,bridge,timers:new Map()};leases.set(id,lease);
         }
-        clearTimeout(lease.timer);
-        lease.timer=setTimeout(()=>{Promise.resolve().then(()=>release(id,lease)).catch(()=>{});},8000);
+        clearTimeout(lease.timers.get(source));
+        lease.timers.set(source,setTimeout(()=>{Promise.resolve().then(()=>release(id,lease,source)).catch(()=>{});},8000));
         ok=(await lease.bridge.sendChatStateComposing(lease.wid))!==false&&leases.get(id)===lease;
       }else{
-        if(lease)await release(id,lease);
+        if(lease)await release(id,lease,source);
         ok=true;
       }
     }catch{}finally{

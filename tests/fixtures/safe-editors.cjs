@@ -37,9 +37,20 @@ const lexical = bundle(`
   editor.registerCommand(PASTE_COMMAND,e=>{
     if (!e.clipboardData || !$getSelection()) return false;
     e.preventDefault();
-    $getSelection().insertRawText(e.clipboardData.getData('text/plain'));
+    const text=e.clipboardData.getData('text/plain');
+    if(window.paragraphPaste){
+      $getRoot().clear().append(...text.split(String.fromCharCode(10)).map(line=>{
+        const p=$createParagraphNode();
+        return line?p.append($createTextNode(line)):p;
+      }));
+    }else $getSelection().insertRawText(text);
     return true;
   },COMMAND_PRIORITY_EDITOR);
+  window.useParagraphs=()=>{
+    window.paragraphPaste=true;
+    // Simulate an unexportable custom node without replacing Lexical's model or DOM.
+    Object.getPrototypeOf(editor.getEditorState()).toJSON=()=>{throw Error('export unavailable')};
+  };
   window.draft=value=>editor.update(()=>{const root=$getRoot();root.clear();root.append($createParagraphNode().append($createTextNode(value)));},{discrete:true});
   window.bodyText=()=>editor.getEditorState().read(()=>$getRoot().getTextContent());
 `);
