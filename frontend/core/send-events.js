@@ -123,7 +123,7 @@ function installSendGate() {
       if (scope) scope.verified = false;
       translated = null;
       cancelConfirm();
-      if (reason) notify(reason);
+      if (reason && !safeComposer?.gateNotice(editor,reason)) notify(reason);
     },
     exact,
     usable,
@@ -178,6 +178,7 @@ function installSendGate() {
       return !!below && (button.contains(below) || button.parentElement === below);
     },
     afterSend(el, text, draft, sent) {
+      if(sent)safeComposer?.sentNative(el,text);
       if(sent && draft.safe?.quoted) dispatchedReply.set(el,{text,sameQuote:draft.safe.sameQuote});
       plainScope.delete(el);
       trustedGesture = null;

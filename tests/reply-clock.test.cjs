@@ -26,8 +26,16 @@ test('WhatsApp cannot start on stale selection, missing bridge or invalid id',as
   assert.equal(await start(active),false);
   active='123@c.us';
   assert.equal(await start(active),true);
+  const compose=on=>document.dispatchEvent(new CustomEvent('bt-wa-typing-set',{
+    detail:JSON.stringify({token:'b',id:'123@c.us',source:'composer',on})
+  }));
+  compose(true);
+  active='456@lid';
+  compose(true);
+  compose(false);
+  assert.deepEqual(actions,['123@c.us','123@c.us']);
   window.dispatchEvent(new Event('pagehide'));
-  assert.deepEqual(actions,['123@c.us','off']);
+  assert.deepEqual(actions,['123@c.us','123@c.us','off']);
 });
 
 test('web input hint preserves draft, refuses ambiguous threads and pauses for IME or another contact',()=>{

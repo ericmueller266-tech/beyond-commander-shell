@@ -10,20 +10,25 @@ function buildSafeComposer(parent) {
 :host([hidden]),[hidden]{display:none!important}
 *{box-sizing:border-box}
 section,aside,button{pointer-events:auto}
-section{height:100%;display:flex;align-items:center;gap:4px;background:var(--b-surface);border-radius:12px;box-shadow:inset 0 0 0 1px var(--b-line);padding:0 5px}
-section:focus-within{box-shadow:inset 0 0 0 1px #159879}
-textarea{min-width:0;flex:1;resize:none;border:0;outline:0;background:transparent;color:inherit;font:16px/21px var(--b-font);padding:0 6px;max-height:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+section{height:100%;display:flex;align-items:center;gap:4px;background:var(--composer-bg);color:var(--composer-fg)}
+textarea::placeholder{color:var(--composer-fg);opacity:.64}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+textarea{min-width:0;flex:1;resize:none;border:0;outline:0;background:transparent;color:inherit;font:16px/21px var(--composer-font);padding:0;margin:0;caret-color:#21c063;max-height:100%;white-space:pre-wrap;overflow-wrap:anywhere}
 button{white-space:nowrap;cursor:pointer;border:0;border-radius:18px;padding:4px 8px;font:12px/1.4 var(--b-font);background:var(--b-subtle);color:var(--b-text)}
 button:disabled{opacity:.6;cursor:default}
 button:hover{filter:brightness(.96)}
-[data-safe=toggle]{color:#08664d;background:#e4f5ec;display:flex;align-items:center;gap:4px}
-[data-safe=send]{border-radius:50%;background:#087c63;color:white;display:grid;place-items:center;height:26px;width:26px;padding:0}
+[data-safe=toggle]{color:var(--accent);background:transparent;display:flex;align-items:center;gap:5px;height:100%;min-width:28px;justify-content:center;padding:0 5px}
+[data-safe=send]{border-radius:50%;background:#21c063;color:#071810;display:grid;place-items:center;height:26px;width:26px;padding:0}
 [data-safe=send].external{position:fixed}
 svg{width:15px;height:15px;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;fill:none}
+[data-safe=toggle] svg{width:17px;height:17px}
+[data-safe=send] svg{fill:currentColor}
 .external svg{width:21px;height:21px}
-aside{position:fixed;display:flex;align-items:center;flex-wrap:wrap;gap:5px;max-width:calc(100vw - 16px);background:var(--b-surface);color:var(--b-text);box-shadow:var(--b-shadow);border:1px solid var(--b-line);border-radius:12px;padding:5px 7px;width:max-content}
+aside button{background:transparent;color:var(--accent);font-weight:600}
+aside button:hover,[data-safe=toggle]:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
+aside{position:fixed;display:flex;align-items:center;flex-wrap:wrap;gap:5px;max-width:calc(100vw - 16px);background:var(--composer-bg);color:var(--composer-fg);box-shadow:0 1px 9px #0003;border-radius:12px;padding:5px 7px;width:max-content}
 [data-safe=status]{white-space:pre-wrap;overflow-wrap:anywhere;flex:1;min-width:86px;max-height:76px;overflow:auto}
-[data-error=true]{color:var(--b-danger)}
+[data-error=true]{color:var(--warning)}
 `,root);
     const bar=make('section',null,root);
     const field=make('textarea',null,bar);
@@ -42,9 +47,9 @@ aside{position:fixed;display:flex;align-items:center;flex-wrap:wrap;gap:5px;max-
     }
     const toggle=button(bar,'toggle','');
     icon(toggle,'M12 2 3 6v6q0 6 9 10 9-4 9-10V6ZM8 12l3 3 5-6');
-    const label=make('span','安全',toggle);
+    const label=make('span','',toggle);
     const send=button(bar,'send','');
-    icon(send,'M3 3 21 12 3 21 7 12ZM7 12H20');
+    icon(send,'M3 3 21 12 3 21 4 14 14 12 4 10Z');
     const tray=make('aside',null,root);
     const status=make('span','',tray);status.dataset.safe='status';status.setAttribute('role','status');
     const bring=button(tray,'import','带入安全框'),native=button(tray,'native','使用原生框');

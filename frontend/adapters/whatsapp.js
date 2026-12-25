@@ -338,7 +338,7 @@ function whatsapp() {
           if (id) return 'wa:' + id;
           return stamp(node);
         },
-        pulse(key, on) {
+        pulse(key, on, source='clock') {
           if (!key.startsWith('wa:')) return { ok: false };
           return new Promise((resolve) => {
             const token = crypto.randomUUID();
@@ -357,7 +357,7 @@ function whatsapp() {
             document.addEventListener('bt-wa-typing-result', receive);
             document.dispatchEvent(
               new CustomEvent('bt-wa-typing-set', {
-                detail: JSON.stringify({ id: key.slice(3), token, on }),
+                detail: JSON.stringify({ id: key.slice(3), token, on, source }),
               }),
             );
           });

@@ -310,7 +310,17 @@ const readSendEditor=function readSendEditor(tag, mode, control) {
               // committed root inside its own read scope, never DOM text.
               const json = probe(()=>state.toJSON());
               if (json) add(blocks(json.root.children));
-              else add(state.read(()=>state._nodeMap.get('root').getTextContent()));
+              else add(state.read(()=>{
+                const root=state._nodeMap.get('root'), text=root.getTextContent();
+                const nodes=root.getChildren?.();
+                // Lexical inserts two newlines BETWEEN blocks. Preserve every
+                // in-paragraph break and require the complete root to agree.
+                if (!Array.isArray(nodes) || nodes.length<2 ||
+                    !nodes.every(n=>n.getType?.()==='paragraph' && n.isInline?.()===false)) return text;
+                const lines=nodes.map(n=>n.getTextContent());
+                if (lines.some(s=>typeof s!=='string') || lines.join('\n\n')!==text) invalid('mismatch');
+                return lines.join('\n');
+              }));
             } else if (quill) {
               // Quill getText omits embeds. Delta retains their positions.
               const text=probe(()=>editor.getText());

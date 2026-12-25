@@ -2284,7 +2284,7 @@ function requestLimits(){
     function runReverse(force = false) {
         const el = sync();
         const text = value(el);
-        if (cfg.reverse === 'off' || !el || !text || composing || outgoing || document.hidden ||
+        if (cfg.reverse === 'off' || !el || !text || safeComposer?.suppressReverse(el) || composing || outgoing || document.hidden ||
             !(/(?!\p{Script=Han})\p{L}/u.test(text) || yueDraftOk(text))) {cancelReverse();anchorStrip();return;}
         const key = JSON.stringify([epoch, editRev, configRev, text]);
         if (!force && key === reverseKey) return;
