@@ -159,7 +159,19 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       await replies.getByRole('searchbox').waitFor();
       assert.equal(await replies.getByText('填入并发送').count(),0);
       assert.equal(await dialog.isVisible(),false);
+      // A delayed search focus can steal the next composer keystroke.
+      const replyButton=rail.locator('[data-bt-action=replies]');
+      await replyButton.click();
+      await replies.getByRole('searchbox').waitFor({state:'hidden'});
+      assert.equal(await replyButton.evaluate(button=>{
+        button.click();
+        const focused=document.activeElement===document.querySelector('#bt-dock .bt-reply-pane input[type=search]');
+        document.querySelector('#composerInput').focus();
+        return focused;
+      }),true);
+      assert.equal(await page.locator('#composerInput').evaluate(el=>el===document.activeElement),true);
       await page.locator('#composerInput').fill('Before');
+      assert.equal(await page.locator('#composerInput').inputValue(),'Before');
       await replies.getByRole('searchbox').fill('问候');
       await replies.getByRole('option').click();
       assert.match(await page.locator('#composerInput').inputValue(),/^Before\s*Hello!$/);
