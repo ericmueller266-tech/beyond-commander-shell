@@ -396,7 +396,7 @@ internal static partial class Core
         }, 10000);
         setTimeout(() => Js.Fire(Js.Catch(resourceTick())), 15000); setInterval(() => Js.Fire(Js.Catch(resourceTick())), 30000);   // R60：资源优化
         setTimeout(autoBackup, 20000); setInterval(autoBackup, 6 * 3600000);   // R51：每天自动备份
-        // 本机敏感数据加密：旧版留下的明文（补丁数据、crm-hub.json、最近 7 天的备份）改成 DPAPI 加密（见 SecureFile）。
+        // 迁移旧版明文时，备份按归属识别，不能假定保留期外的目录都已清理。
         // 只在界面线程取活跃工作区状态。备份目录的迁移与备份、恢复共用互斥锁。
         setTimeout(async () =>
         {

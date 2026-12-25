@@ -106,10 +106,9 @@ internal sealed class Config
             c=ReadObject(path+".bak");
             string root=Path.GetDirectoryName(Path.GetFullPath(path))!;
             string snapshots=Path.Combine(root,"backups","daily");
-            if(c==null&&Directory.Exists(snapshots)){
-                foreach(var dir in Directory.EnumerateDirectories(snapshots).Where(d=>Regex.IsMatch(Path.GetFileName(d),@"^\d{4}-\d{2}-\d{2}")).OrderByDescending(d=>d).Take(32)){
-                    if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)continue;
-                    c=ReadObject(Path.Combine(dir,"config.json"));
+            if(c==null){
+                foreach(var file in Maint.ConfigSnapshots(snapshots).Take(32)){
+                    c=ReadObject(file);
                     if(c!=null)break;
                 }
             }

@@ -5,7 +5,7 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const source = fs.readFileSync(process.argv[2] || path.join(__dirname, '../payload/resources/app/patch/contentscript/wbx-translate.js'), 'utf8');
 const langs = source.slice(source.indexOf('const BT_WB_LANGUAGES'), source.indexOf('];', source.indexOf('const BT_WB_LANGUAGES')) + 2);
 const block = source.slice(source.indexOf('const BT_TONES'), source.indexOf('function labelFor('));
-const ctx = { TextEncoder }; vm.runInNewContext(langs.replace('const BT_WB_LANGUAGES', 'var BT_WB_LANGUAGES') + '\n' + block + '\nthis.api={normalizeWorkbench,normalizeChatPreferences,correctionFor};', ctx);
+const ctx = { TextEncoder, crypto:require('node:crypto') }; vm.runInNewContext(langs.replace('const BT_WB_LANGUAGES', 'var BT_WB_LANGUAGES') + '\n' + block + '\nthis.api={normalizeWorkbench,normalizeChatPreferences,correctionFor};', ctx);
 const { normalizeWorkbench, normalizeChatPreferences, correctionFor } = ctx.api;
 
 test('all selectable language targets round-trip through correction memory',()=>{
@@ -37,6 +37,28 @@ test('saved corrections still apply when the context changed', () => {
   assert.equal(q('ctx-old'), '他放我鸽子了', 'exact context match wins');
   assert.equal(q('ctx-new'), '他又放我鸽子了', 'otherwise the latest correction for the same sentence');
   assert.equal(correctionFor(wb, { scope: 'chat2', lane: 'bubble', to: 'zh-CN', source: 'Me ha dejado plantado', variant: 'x' }), null, 'other chats are not affected');
+});
+test('creating corrections in different contexts never overwrites the fallback record',()=>{
+  for(const lane of ['bubble','draft','reverse']){
+    const q={scope:'room',lane,to:'zh-CN',source:'bank'};
+    let wb=normalizeWorkbench({});
+    const save=(variant,text)=>{wb=normalizeWorkbench(JSON.parse(JSON.stringify(ctx.rememberCorrection(wb,{...q,variant,text}))));};
+    const read=variant=>correctionFor(wb,{...q,variant});
+    save('river','河岸');
+    const first=read('river').id;
+    save('finance','银行');
+    assert.equal(wb.memory.length,2);
+    assert.notEqual(read('finance').id,first);
+    assert.equal(read('river').text,'河岸');
+    assert.equal(read('other').text,'银行');
+    save('river','河畔');
+    assert.equal(read('river').id,first);
+    assert.equal(wb.memory.length,2);
+    assert.equal(read('other').text,'河畔');
+    assert.equal(read('finance').text,'银行');
+    wb=normalizeWorkbench({memory:wb.memory.filter(row=>row.id!==first)});
+    assert.equal(read('river').text,'银行');
+  }
 });
 test('editing or removing one variant preserves other exact matches and the latest fallback',()=>{
   const a={id:'a',scope:'room',lane:'bubble',to:'zh-CN',source:'bank',variant:'river',text:'河岸',updated:1};

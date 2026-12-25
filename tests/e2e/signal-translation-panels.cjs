@@ -28,6 +28,34 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       return route.fulfill({json:{}});
     });
     await page.goto('http://localhost/');
+    const copies=await page.evaluate(async()=>{
+      const {installTranscriptCopy}=await import('/chat-export.js');
+      const text=' abc\n😊 def ';
+      const msg={id:'m',conversationId:'test',authorTitle:'Alex',timestamp:1700000000000,text};
+      installTranscriptCopy({state:{activeId:'test',messages:[msg]},getTitle:()=> 'Test'});
+      const row=document.createElement('div');
+      row.dataset.mid=msg.id;
+      row.innerHTML='<div class="bubble"><span class="msg-text"></span><div class="message-translation"><div></div></div></div>';
+      document.getElementById('messagesInner').append(row);
+      const results=[];
+      for(const node of row.querySelectorAll('.msg-text,.message-translation>div')){
+        node.textContent=text;
+        for(const [start,end] of [[1,text.length-1],[0,text.length-1],[1,text.length],[0,text.length]]){
+          const range=document.createRange();
+          range.setStart(node.firstChild,start);range.setEnd(node.firstChild,end);
+          getSelection().removeAllRanges();getSelection().addRange(range);
+          const event=new ClipboardEvent('copy',{cancelable:true,clipboardData:new DataTransfer()});
+          document.dispatchEvent(event);
+          results.push(event.clipboardData.getData('text/plain'));
+        }
+      }
+      getSelection().removeAllRanges();row.remove();
+      return results;
+    });
+    for(const i of [0,4]){
+      assert.deepEqual(copies.slice(i,i+3),['abc\n😊 def',' abc\n😊 def','abc\n😊 def ']);
+      assert.match(copies[i+3],/^Alex · .+\n abc\n😊 def $/);
+    }
     await page.evaluate(async()=>{
       localStorage.setItem('signal-workspace-translation-v1',JSON.stringify({productivity:{
         phrases:[{id:'first',title:'问候',group:'常用',body:'Hello!'}]

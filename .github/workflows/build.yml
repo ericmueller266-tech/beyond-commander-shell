@@ -504,6 +504,11 @@ jobs:
           # 用自带的 FFmpeg 真转一遍（和 Signal 网页桥发 18 禁动图同一段代码）
           $probe = Join-Path $env:RUNNER_TEMP 'bridge-probe'
           Expand-Archive -LiteralPath stage/Signal-web/signalwebapp-main.zip -DestinationPath $probe -Force
+          $env:NODE_PATH = Join-Path $env:RUNNER_TEMP 'panel-ui/node_modules'
+          $env:BEYOND_TEST_BROWSER = (Get-Command chrome.exe -ErrorAction SilentlyContinue).Source
+          if (!$env:BEYOND_TEST_BROWSER) { $env:BEYOND_TEST_BROWSER = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" }
+          node tests/e2e/signal-translation-panels.cjs (Join-Path $probe 'signalwebapp-main')
+          if ($LASTEXITCODE) { throw 'Signal translation and selection checks failed' }
           node tests/win/media-format-real.mjs (Join-Path $probe 'signalwebapp-main') stage/Signal-web/bundled/media media-samples
           if ($LASTEXITCODE) { throw 'Bundled FFmpeg could not convert the media samples' }
           $files = Get-ChildItem stage -Recurse -File | Sort-Object FullName

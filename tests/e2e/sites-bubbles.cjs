@@ -1,7 +1,7 @@
 const {attach,store,hooks}=require('./inject-host.cjs');
 const {chromium}=require('playwright');
 const sites=['web.whatsapp.com/','www.messenger.com/t/123','www.facebook.com/messages/t/123','www.instagram.com/direct/t/123/','instagram.com/direct/t/123/','voice.google.com/u/0/messages?itemId=demo','www.textnow.com/messaging','web.snapchat.com/','www.snapchat.com/web','www.pof.com/inbox','pof.com/inbox'];
-function layout(site){
+function layout(site,contextTest=false){
  const gv=site.includes('voice.google'),wa=site.includes('whatsapp'),ig=site.includes('instagram'),pof=site.includes('pof.');
  const row=(side,text)=>{
  const body=gv?'<gv-message-item><div class="message-row '+side+'"><div class="subject-content-container bubble native"><gv-annotation class="content">'+text+'</gv-annotation></div></div></gv-message-item>':wa?'<div class="native"><div data-pre-plain-text="user"><span class="selectable-text" dir="auto">'+text+'</span></div></div>':pof?'<div class="native"><p>'+text+'</p></div>':'<div class="native"><div class="message-text" dir="auto">'+text+'</div></div>';
@@ -9,6 +9,8 @@ function layout(site){
  };
  const editor=gv?'<gv-message-entry><textarea class="cdk-textarea-autosize message-input" placeholder="Message" id="entry"></textarea></gv-message-entry>':wa||ig||site.includes('facebook')||site.includes('messenger')?'<div role="textbox" contenteditable="true" aria-label="Message" id="entry"></div>':'<textarea placeholder="Message" id="entry"></textarea>';
  const tags=gv?'gv-message-list':'ul';
+ if(contextTest)return layout(site).replace(row('incoming','See you tomorrow')+row('outgoing','Sounds good'),
+   row('outgoing','Rivers are full')+row('incoming','bank')+row('outgoing','Deposit the money')+row('incoming','bank'));
  return '<!doctype html><meta charset="utf-8"><style>body{font:16px Arial;padding:40px}main{width:770px}li{display:flex;padding:15px}li.outgoing{justify-content:end}.native{width:fit-content;max-width:420px;padding:13px;background:#eee;border-radius:18px}.outgoing .native{background:#1363db}#entry{width:700px;height:45px;border:1px solid}gv-message-item,gv-message-list,gv-message-entry{display:block}</style><div id="app"><div id="side"><div id="pane-side"></div></div><main role="main" id="main"><header><span title="Alex">Alex</span></header><'+tags+(ig?' data-pagelet="IGDMessagesList"':pof?' id="conversation-message-list"':'')+'>'+row('incoming','See you tomorrow')+row('outgoing','Sounds good')+'</'+tags+'><footer>'+editor+'<button aria-label="Send">Send</button></footer></main></div><script>window.sends=0;document.addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.defaultPrevented)sends++});document.querySelector("button").onclick=()=>sends++</script>';
 }
 (async()=>{
@@ -30,6 +32,33 @@ function layout(site){
  console.log('Signal Web shared designer',webOK);
  if(!webOK)failed.push('Signal Web');
  await web.close();
+ if(!process.env.ONLY||'web.whatsapp.com/'.includes(process.env.ONLY)){
+   const p=await b.newPage(),url='https://web.whatsapp.com/',key='gm:translate:chat-tr-all-v3:https://web.whatsapp.com';
+   const assert=require('node:assert/strict'),calls=[];
+   store[key]={profiles:{deepseek:{name:'DeepSeek',key:'demo',model:'deepseek-chat'}},bubble:'deepseek',draft:'off',reverse:'off',btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true};
+   hooks.fetch=async d=>{
+     const body=String(d.body),bank=body.includes('bank');
+     if(bank)calls.push(body);
+     const content=body.includes('Deposit')?'银行':bank?(body.includes('Rivers')?'Me: 你好\nThem: 你好':'河岸'):'河流';
+     return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify({choices:[{message:{content}}]})).toString('base64')};
+   };
+   try{
+     await p.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:layout('web.whatsapp.com/',true)}):r.abort());
+     await attach(await p.context().newCDPSession(p),[]);
+     await p.goto(url);
+     const rows=p.locator('li.incoming .ct-row>span');
+     const check=async()=>{
+       await rows.first().filter({hasText:'未使用上下文'}).waitFor({timeout:8000});
+       await rows.last().filter({hasText:'银行'}).waitFor({timeout:8000});
+       assert.deepEqual(await rows.allTextContents(),['河岸 · 本次译文未使用上下文','银行']);
+     };
+     await check();
+     const before=calls.length;
+     await p.locator('li.incoming').first().evaluate(n=>{const copy=n.cloneNode(true);copy.querySelector('.ct-row').remove();n.replaceWith(copy);});
+     await check();
+     assert.equal(calls.length,before);
+   }finally{await p.close();delete store[key];}
+ }
  for(const provider of ['deepl','edge'])for(const site of sites){
  if(process.env.ONLY&&!site.includes(process.env.ONLY))continue;
  const url='https://'+site,p=await b.newPage({viewport:{width:1280,height:850}});
@@ -98,6 +127,17 @@ function layout(site){
  await editor.fill('明天见');await editor.press('Enter');
  await p.waitForFunction(()=>{const n=document.querySelector('#entry');return (n.value||n.innerText).includes('See you tomorrow')},null,{timeout:3500}).catch(()=>{});
  report.translateInput=await editor.evaluate(n=>(n.value||n.innerText).includes('See you tomorrow'));
+ if(provider==='deepl'&&site.includes('whatsapp')){
+   await p.getByText(/^已替换/).first().waitFor();
+   await p.locator('#bt-rail [data-bt-action="more"]').click();
+   await p.locator('#bt-more-tools').getByText('术语',{exact:true}).click();
+   await p.getByText('修订记忆',{exact:true}).click();
+   await p.locator('[aria-label="人工修订译文"]').fill('See you later');
+   await p.getByText('保存修订并应用',{exact:true}).click();
+   await p.getByText('修订已记住并填入草稿，请核对后发送',{exact:true}).waitFor();
+   await p.waitForFunction(()=>document.querySelector('#entry').innerText==='See you later');
+   report.appliedDraft=await p.locator('.bp-head').isHidden()&&await p.evaluate(()=>sends===0);
+ }
  if(provider==='edge'&&site.includes('whatsapp')){
    const row=p.locator('.incoming .ct-row');
    await p.locator('select[aria-label="发送语言"]').selectOption('it',{force:true});
@@ -120,6 +160,17 @@ function layout(site){
    report.replacedBubbleBlocked=await row.evaluate(n=>!n.innerText.includes('不可写入其他消息'));
  }
  report.block=await p.evaluate(()=>sends===0);
+ if(provider==='deepl'&&site.includes('whatsapp')){
+   await p.evaluate(()=>{
+     window.sentTexts=[];
+     const record=()=>sentTexts.push(document.querySelector('#entry').innerText);
+     document.querySelector('footer button').addEventListener('click',record);
+     document.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.defaultPrevented)record();});
+   });
+   await editor.press('Enter');
+   await p.waitForFunction(()=>sends>0);
+   report.sentCorrection=await p.evaluate(()=>sends===1&&sentTexts.length===1&&sentTexts[0]==='See you later');
+ }
  report.clean=err.length===0;
  report.route=provider==='deepl'?calls.filter(u=>u.includes('api-free.deepl.com/v2/translate')).length>=3:!calls.some(u=>u.includes('deepl.com'));
  if(Object.values(report).includes(false))console.log(calls,await p.locator('main').evaluate(n=>[n.innerText.slice(0,140),n.querySelector('li').outerHTML.slice(0,330),n.offsetWidth]));

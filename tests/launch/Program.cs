@@ -384,6 +384,7 @@ internal static partial class Core
             FinalDraftDecision("中文","zh-CN","send")!="block" || FinalDraftDecision("中文","en","confirmed")!="review" ||
             FinalDraftDecision("中文","ja","send")!="block" || FinalDraftDecision("中文","yue","send")!="review" ||
             FinalDraftDecision("Hello","en","send")!="ok" || FinalDraftDecision("Hello原文","en","send")!="block" ||
+            FinalDraftDecision(new string('a',12000),"en","send")!="ok" || FinalDraftDecision(new string('a',12001),"en","send")!="block" ||
             FinalDraftDecision("","en","media")!="ok" || FinalDraftDecision("","en","send")!="block" ||
             FinalDraftDecision("中文","en","media")!="block" || FinalDraftDecision("hello","en","media")!="block" ||
             FinalDraftDecision("Hello","en","voice")!="ok" || FinalDraftDecision("中文","yue","voice")!="block" ||
@@ -597,7 +598,7 @@ internal static partial class Core
             var web=store.Read(id);
             web["fields"]["notes"]="";
             var local=J.Node(new{job=new string('x',2001),notes=new string('y',3000),city="B"});
-            JsonObject Payload()=>SdWebBody(SdShared(SdMergeContact(local,null,web)),web["revision"]);
+            JsonObject Payload()=>SdWebBody(SdShared(SdMergeContact(local,null,web)),web["revision"],web["fields"]["notes"]);
             var oversized=Payload();
             if(SdFollowupProblem(oversized,out var blocked)?.Contains("职业")!=true || blocked!=null ||
                J.S(local,"job").Length!=2001 || J.S(oversized["fields"],"job").Length!=2001)
@@ -623,6 +624,21 @@ internal static partial class Core
             corrected["records"]=new JsonArray();
             corrected["baseNote"]=new string('n',SignalBridge.BridgeFollowup.BodyLimit);
             if(SdFollowupProblem(corrected,out _)?.Contains("容量")!=true)throw new Exception("sync size limit");
+            string largeNote=new string('字',700000)+"😊";
+            saved["fields"]["notes"]=largeNote;
+            var before=SdShared(saved["fields"]);
+            var edited=before.DeepClone();
+            edited["job"]="new";
+            var merged=SdShared(SdMergeContact(edited,before,saved));
+            var fieldsOnly=SdWebBody(merged,saved["revision"],saved["fields"]["notes"]);
+            if(fieldsOnly["fields"]["notes"]!=null || fieldsOnly["baseNote"]!=null ||
+               SdFollowupProblem(fieldsOnly,out var small)!=null || J.Str(merged,"notes")!=largeNote ||
+               J.Str(store.Write(id,J.Parse(small))["fields"],"job")!="new")
+                throw new Exception("unchanged large note blocked unrelated update");
+            merged["notes"]="";
+            var clearNote=SdWebBody(merged,saved["revision"],saved["fields"]["notes"]);
+            if(J.Str(clearNote["fields"],"notes")!="" || J.Str(clearNote,"baseNote")!=largeNote ||
+               SdFollowupProblem(clearNote,out _)!=null)throw new Exception("explicit clear lost note baseline");
         } finally {dir.Delete(true);}
         Console.WriteLine("PASS Signal follow-up limits, local retention and corrected bridge write");
     }
@@ -1316,7 +1332,7 @@ internal static partial class Core
         var local=J.Parse("""{"name":"Alice","notes":"keep","records":[{"id":"d","time":2,"content":"desktop"}]}""");
         var webContact=J.Parse("""{"revision":3,"fields":{"city":"NY"},"records":[{"id":"w","time":1,"content":"web"}]}""").AsObject();
         var combined=SdMergeContact(local,null,webContact);
-        var payload=SdWebBody(SdShared(combined),webContact["revision"]);
+        var payload=SdWebBody(SdShared(combined),webContact["revision"],JsonValue.Create(""));
         if(J.Str(combined,"city")!="NY"||J.Str(combined,"notes")!="keep"||J.Str(payload["fields"],"name")!="Alice"||J.Str(payload["fields"],"notes")!="keep"||
            J.Items(payload["records"]).Count()!=2||!crmEq(SdMergeContact(combined,SdShared(combined),payload),combined))
             throw new Exception("Follow-up merge must preserve both sources and converge");
@@ -1573,9 +1589,53 @@ internal static partial class Core
             Console.WriteLine("PASS daily backup retention and unrelated file preservation");
         } finally { Directory.Delete(root,true); }
     }
+    static void CheckBackupOwnership()
+    {
+        var root = Directory.CreateTempSubdirectory("beyond-ownership-").FullName;
+        try {
+            string daily = Path.Combine(root,"backups","daily");
+            string valid = Path.Combine(daily,"2026-01-01_101010_0001");
+            string configPath = Path.Combine(root,"config.json");
+            string good = """{"lastActive":"chrome:expected"}""";
+            string extra = """{"lastActive":"chrome:archive"}""";
+            DurableFile.WriteText(Path.Combine(valid,"config.json"),good);
+            DurableFile.WriteText(configPath,"{");
+            DurableFile.WriteText(configPath+".bak","{");
+            for (int i=0;i<33;i++)
+                DurableFile.WriteText(Path.Combine(daily,"2026-01-02_archive"+i,"config.json"),extra);
+            DurableFile.WriteText(Path.Combine(daily,"2026-02-30","config.json"),extra);
+            DurableFile.WriteText(Path.Combine(daily,"2026-03-01","config.json"),extra);
+            DurableFile.WriteText(Path.Combine(daily,"2026-03-01","notes.txt"),"keep");
+            string crm = Path.Combine(valid,"crm-hub.json.bak");
+            DurableFile.WriteText(crm,good);
+            var patch = Directory.CreateDirectory(Path.Combine(daily,"2026-01-01","patch-data")).FullName;
+            var json = Path.Combine(patch,"ok.json");
+            File.WriteAllText(json,good,System.Text.Encoding.UTF8);
+            var untouched = new Dictionary<string,byte[]> {
+                [Path.Combine(daily,"2026-01-02_archive0","crm-hub.json")] = System.Text.Encoding.UTF8.GetBytes(extra),
+                [Path.Combine(daily,"2026-03-01","crm-hub.json")] = System.Text.Encoding.UTF8.GetBytes(extra),
+                [Path.Combine(patch,"wrong.json")] = [123,34,97,34,58,34,255,34,125],
+                [Path.Combine(patch,"broken.json")] = [123],
+                [Path.Combine(patch,"utf16.json")] = System.Text.Encoding.Unicode.GetBytes(extra),
+                [Path.Combine(patch,"protected.json")] = SecureFile.Protect(good)
+            };
+            foreach (var (path,bytes) in untouched) File.WriteAllBytes(path,bytes);
+            if (Maint.encryptLegacyBackups(root)!=2 || Maint.encryptLegacyBackups(root)!=0)
+                throw new Exception("Unexpected migration count");
+            foreach (var path in new[]{json,crm})
+                if (SecureFile.Decode(File.ReadAllBytes(path),out bool plain)!=good || plain)
+                    throw new Exception("Legacy backup content changed");
+            foreach (var (path,bytes) in untouched)
+                if (!File.ReadAllBytes(path).SequenceEqual(bytes)) throw new Exception("Unrelated or invalid file rewritten");
+            if (Config.Load(configPath).lastActive!="chrome:expected" || File.ReadAllText(configPath)!=good)
+                throw new Exception("Restored unrelated archive instead of a valid snapshot");
+            Console.WriteLine("PASS legacy backup migration, encoding, unrelated archives and automatic config recovery");
+        } finally { Directory.Delete(root,true); }
+    }
     static void CheckStorage()
     {
         CheckBackupRetention();
+        CheckBackupOwnership();
         var root = Directory.CreateTempSubdirectory("beyond-storage-").FullName;
         try {
             var config = Path.Combine(root,"config.json");

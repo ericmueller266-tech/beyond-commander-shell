@@ -5,6 +5,7 @@ function installSendGate() {
   // 只保留当前编辑器的正文凭据，不按联系人查找或复用发送许可。
   const typed = new WeakMap(), plainScope = new WeakMap();
   function retainPlain(s, text) {
+    stopEchoWatch(s.el);
     plainScope.delete(s.el);
     if (!text?.trim() || text.length > 12000 || leaksChinese(text)) return;
     plainScope.set(s.el,{text,safe:s.safe.body,verified:s.verified,picker:s.safe.body(true)});
@@ -227,6 +228,15 @@ function installSendGate() {
       }
     }
     if (reason) {
+      // 引用变动只允许用户重新确认当前正文，不能沿用此前的发送授权。
+      if (userSend && reason === 'safe' && !draft.safe.sameQuote() && !modalBlocks(el) &&
+          draft.rev === editRev && draft.epoch === epoch && draft.config === configRev &&
+          draft.text === value(el) && draft.raw === readSendEditor(el, 'raw') &&
+          draft.raw != null && !leaksChinese(draft.raw) && !leaksChinese(text) && exact(el, text)) {
+        cancelConfirm();
+        typed.set(el, snapshot(el));
+        return notify('引用已变化，请核对后再次发送');
+      }
       // A new trusted send may request a fresh verification. Automatic
       // translation callbacks cannot recover an expired draft.
       const scope = plainScope.get(el);
@@ -291,6 +301,7 @@ function installSendGate() {
     if (offline()) return notify(OFFLINE_MSG);
     if (sync(el) !== el) return cancel('会话已变化，未发送');
     changed();
+    if (raw(el)?.length > 12000) return cancel('文字过长，请分段发送（每段最多 12000 个字符，部分表情占多个字符）');
     if (needsReview()) return notify('请先核对译文');
     if (translated?.verified && !usable(translated)) {
       const reason = translationIssue(translated);

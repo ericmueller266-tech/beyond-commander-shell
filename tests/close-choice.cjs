@@ -13,11 +13,17 @@ function dialog(saved = 'ask', trayAvailable = true) {
   const state = { saved, asked: 0, quit: 0, tray: 0 };
   let resolve, remember, next;
   const api = { win: async () => { state.tray++; return trayAvailable; }, quit: async () => { state.quit++; } };
-  const ask = vm.runInNewContext('(' + source.slice(start, end + 2) + ')', {
+  const nameStart = source.indexOf('const defaultCommanderName =');
+  const nameEnd = source.indexOf('async function editCommanderName()', nameStart);
+  const elements = {};
+  const { ask, rename } = vm.runInNewContext(source.slice(nameStart, nameEnd) +
+    source.slice(start, end + 2) + '\n({ ask: askQuit, rename: showCommanderName })', {
+    document: {}, $: id => elements[id] ??= {},
     S: {}, api, store: { get: () => state.saved, set: (_, v) => { state.saved = v; } },
     el: (tag) => tag === 'input' ? (remember = { checked: false }) : {},
     btn: (text, click) => ({ text, click }), closeModal: choice => resolve(choice),
-    openModal: (_, body, buttons) => {
+    openModal: (title, body, buttons) => {
+      state.title = title;
       state.asked++;
       return new Promise(r => {
         resolve = r;
@@ -26,8 +32,17 @@ function dialog(saved = 'ask', trayAvailable = true) {
       });
     },
   });
-  return { state, click: (button, remember = false) => { next = {button, remember}; return ask(); } };
+  rename('');
+  return { state, rename, click: (button, remember = false) => { next = {button, remember}; return ask(); } };
 }
+test('close dialog follows the current display name and reset', async () => {
+  const d = dialog();
+  for (const name of ['', '  客服组  ', '🌍'.repeat(20), '']) {
+    d.rename(name);
+    await d.click('取消');
+    assert.equal(d.state.title, '关闭' + (name.trim() || '出海指挥舱'));
+  }
+});
 test('tray and quit are remembered only after selecting an action', async () => {
   for (const [button, action] of [['收进托盘', 'tray'], ['退出指挥舱', 'quit']]) {
     const d = dialog();

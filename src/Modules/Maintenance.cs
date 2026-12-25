@@ -92,31 +92,38 @@ internal static class Maint
         try
         {
             string bas = Path.Combine(root, "backups", "daily");
-            if (!Directory.Exists(bas)) return 0;
+            if (!HasBackupRoot(bas)) return 0;
             foreach (var dir in Directory.EnumerateDirectories(bas))
             {
+                if (!BackupName(Path.GetFileName(dir))) continue;
+                var files = BackupFiles(dir, allowLegacy: true);
+                if (files == null) continue;
                 // 备份列表按文件夹的修改时间显示备份时间：改完文件后把文件夹时间还原
                 DateTime dirAt = Directory.GetLastWriteTimeUtc(dir), pdAt = default;
-                var files = new List<string>();
-                foreach (var f in new[] { "crm-hub.json", "crm-hub.json.bak" }) files.Add(Path.Combine(dir, f));
                 string pd = Path.Combine(dir, "patch-data");
-                if (Directory.Exists(pd)) { pdAt = Directory.GetLastWriteTimeUtc(pd); files.AddRange(Directory.EnumerateFiles(pd, "*.json")); }
+                if (Directory.Exists(pd)) pdAt = Directory.GetLastWriteTimeUtc(pd);
+                bool changed = false;
                 foreach (var f in files)
                 {
+                    if (Path.GetDirectoryName(f) != pd && Path.GetFileName(f) is not ("crm-hub.json" or "crm-hub.json.bak")) continue;
                     try
                     {
-                        if (!File.Exists(f)) continue;
                         var raw = File.ReadAllBytes(f);
-                        if (DurableFile.IsBlank(raw) || SecureFile.IsProtected(raw)) continue;   // 坏文件 / 已加密的不动
-                        string text = SecureFile.Decode(raw, out _);
+                        if (DurableFile.IsBlank(raw) || SecureFile.IsProtected(raw)) continue;
+                        // 就地迁移不能用替代字符掩盖错误编码。只接受可完整解码的旧版 UTF-8 JSON。
+                        int skip = raw.AsSpan().StartsWith(Encoding.UTF8.Preamble) ? 3 : 0;
+                        string text = strictUtf8.GetString(raw, skip, raw.Length - skip);
+                        JsonNode.Parse(text);
                         var mtime = File.GetLastWriteTimeUtc(f);
                         DurableFile.Write(f, SecureFile.Protect(text));
+                        changed = true;
                         try { File.SetLastWriteTimeUtc(f, mtime); } catch { }
                         n++;
                     }
                     catch { }
                 }
-                try { if (pdAt != default) Directory.SetLastWriteTimeUtc(pd, pdAt); Directory.SetLastWriteTimeUtc(dir, dirAt); } catch { }
+                if (changed)
+                    try { if (pdAt != default) Directory.SetLastWriteTimeUtc(pd, pdAt); Directory.SetLastWriteTimeUtc(dir, dirAt); } catch { }
             }
         }
         catch { }
@@ -128,8 +135,24 @@ internal static class Maint
         DateTime.TryParseExact(name[..Math.Min(name.Length,17)], name.Length == 10 ? "yyyy-MM-dd" : "yyyy-MM-dd_HHmmss",
             System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _);
 
-    // 同一目录下可能有人另存的资料。只有内容完全符合备份布局时才参与轮转。
-    static List<string> RotationFiles(string dir)
+    static readonly UTF8Encoding strictUtf8 = new(false, true);
+
+    static bool HasBackupRoot(string daily) =>
+        Directory.Exists(daily) && (File.GetAttributes(daily) & FileAttributes.ReparsePoint) == 0 &&
+        (File.GetAttributes(Path.GetDirectoryName(daily)) & FileAttributes.ReparsePoint) == 0;
+
+    internal static IEnumerable<string> ConfigSnapshots(string daily)
+    {
+        if (!HasBackupRoot(daily)) yield break;
+        foreach (var dir in Directory.EnumerateDirectories(daily).Where(d => BackupName(Path.GetFileName(d))).OrderByDescending(d => d, StringComparer.Ordinal))
+        {
+            string file = Path.Combine(dir, "config.json");
+            if (BackupFiles(dir, allowLegacy: true)?.Contains(file) == true) yield return file;
+        }
+    }
+
+    // 归档和链接不参与自动处理。旧版客户备份可迁移，但不能扩大轮转删除范围。
+    static List<string> BackupFiles(string dir, bool allowLegacy = false)
     {
         try
         {
@@ -138,7 +161,7 @@ internal static class Maint
             foreach (var item in new DirectoryInfo(dir).EnumerateFileSystemInfos())
             {
                 if ((item.Attributes & FileAttributes.ReparsePoint) != 0) return null;
-                if (item is FileInfo && DAILY.Contains(item.Name)) files.Add(item.FullName);
+                if (item is FileInfo && (DAILY.Contains(item.Name) || (allowLegacy && item.Name == "crm-hub.json.bak"))) files.Add(item.FullName);
                 else if (item is DirectoryInfo patch && item.Name == "patch-data")
                 {
                     foreach (var child in patch.EnumerateFileSystemInfos())
@@ -199,7 +222,7 @@ internal static class Maint
             if (string.CompareOrdinal(group.Key, day) > 0) continue;
             foreach (var path in group)
             {
-                var files = RotationFiles(path);
+                var files = BackupFiles(path);
                 if (files == null) continue;
                 if (keep > 0) { keep--; break; }
                 if (group.Key == preserveDay) break;

@@ -20,6 +20,10 @@
         } catch { return false; }
     }
     const historyCache=translationCache();
+    function noteLostContext(text){
+        const note = make('small', ' · 本次译文未使用上下文', text);
+        note.title = '本次只翻译了当前消息。可点刷新重新尝试带上下文翻译。';
+    }
     function bubbleAnchor(el) {
         const scope=webChatKey(),owner=el.closest('[data-message-id],[data-mid],[data-id]');
         const mid=owner?.getAttribute('data-message-id')||owner?.getAttribute('data-mid')||owner?.getAttribute('data-id')||'';
@@ -91,15 +95,19 @@
         // 对方的消息是不是中文：看汉字是不是主体（夹一个中文名字、地址的外语消息仍翻成中文）；是中文才翻成对方语言
         const to = bubbleTarget(src);   // 粤语消息翻成普通话
         const memoryVariant=webVariant('bubble',src,to,contextMessages);
-        const stableKey=scope?JSON.stringify(['message-v2',scope,mid||time,src,incoming,...(to==='zh-CN'?[]:[to])]):'';
-        const archiveKey=stableKey||JSON.stringify([scope,getBubbleCacheKey(src,to,contextMessages)]);
+        // 只有消息 ID 可以跨上下文固定译文。同秒、同文的两条消息也可能含义不同。
+        const archiveKey=scope&&mid?JSON.stringify(['message-v2',scope,mid,src,incoming,...(to==='zh-CN'?[]:[to])])
+            :JSON.stringify(['context-message-v1',scope,time,src,incoming,to,memoryVariant]);
+        const historyKey=JSON.stringify([cacheEpoch,archiveKey]);
         const persist=cfg.persistCache!==false&&!globalThis.__sdGate?.temporary(el);
         const epochAtStart=cacheEpoch;
         const unchangedEnglish = value => value && to==='zh-CN' && value.trim()===src.trim() &&
             !/[\u3400-\u9fff]/.test(src) && (src.replace(/(?:https?:\/\/|www\.)\S+|\S+@\S+|\b\S+\.\w{2,}\b/gi,'').match(/\b[a-zA-Z]{2,}\b/g)||[]).length>=2;
-        const pinned=!force&&stableKey&&historyCache.get(JSON.stringify([cacheEpoch,stableKey]));
-        const candidate = !force && (correctionFor(cfg.workbench,{scope,lane:'bubble',to,source:src,variant:memoryVariant})?.text||pinned||(persist&&getCachedBubble(src, to,contextMessages)));
-        const cached = unchangedEnglish(candidate) && !correctionFor(cfg.workbench,{scope,lane:'bubble',to,source:src,variant:memoryVariant}) ? null : candidate;
+        const history=!force&&scope&&historyCache.get(historyKey);
+        const pinned=history&&JSON.parse(history);
+        const manual=!force&&correctionFor(cfg.workbench,{scope,lane:'bubble',to,source:src,variant:memoryVariant});
+        const candidate = !force && (manual?.text||pinned?.text||(persist&&getCachedBubble(src, to,contextMessages,incoming)));
+        const cached = unchangedEnglish(candidate) && !manual ? null : candidate;
 
         text.textContent = cached ? (renderedTranslation(src, cached)) : '翻译中…';
         styleText(text);
@@ -108,7 +116,7 @@
         records.set(el, record);
 
         if(cached){
-            const manual=correctionFor(cfg.workbench,{scope,lane:'bubble',to,source:src,variant:memoryVariant});
+            if(!manual&&pinned?.lostContext)noteLostContext(text);
             if(manual||pinned||!persist){metric('bubble',cfg.bubble,'cache');return;}
         }
         if (src.length > 12000) { text.textContent = '消息过长，请分段翻译'; return; }
@@ -117,9 +125,9 @@
         const pk = JSON.stringify([sig,epochAtStart,archiveKey]);
         let entry = !force && pendingBubbles.get(pk);
         if (!entry) {
-            let activeJob,cancelled=false;
+            let activeJob,cancelled=false,removedContext=false;
             const job={
-                promote(){activeJob?.promote?.();},get started(){return activeJob?.started;},get lostContext(){return activeJob?.lostContext;},
+                promote(){activeJob?.promote?.();},get started(){return activeJob?.started;},get lostContext(){return removedContext||activeJob?.lostContext;},
                 cancel(){if(cancelled)return;cancelled=true;activeJob?.cancel();}
             };
             job.promise=(async()=>{
@@ -135,17 +143,19 @@
                 activeJob=request(src,to,'bubble',force,contextMessages,null,{interactive:row.matches(':hover'),author:incoming?'them':'me'});
                 let out=await activeJob.promise;
                 if(unchangedEnglish(out) && cfg.bubble==='hymt' && !cancelled && sig===configRev && scope===webChatKey()){
+                    removedContext=contextMessages.length>0;
                     activeJob=request(src,to,'bubble',true,[],null,{author:incoming?'them':'me',strict:true});
                     out=await activeJob.promise;
                 }
                 if(unchangedEnglish(out))throw Error('通道返回了原文，可能包含专名或缩写，请刷新或修正译文');
-                if(out && !cancelled && sig===configRev && epochAtStart===cacheEpoch && persist){void __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out}).catch(()=>notify('本条译文未能存入历史记录，请检查浏览器存储空间'));}
+                // 持久层只存正文，无法还原降级提示。此类译文仅带标记留在页面缓存中。
+                if(out && !job.lostContext && !cancelled && sig===configRev && epochAtStart===cacheEpoch && persist){void __btWrite({op:'bubble-save',key:archiveKey,epoch:epochAtStart,text:out}).catch(()=>notify('本条译文未能存入历史记录，请检查浏览器存储空间'));}
                 return out;
             })();
             entry = { job, watchers: 0, started: () => !!job.started };
             entry.promise = job.promise.then(out => {
-                if(stableKey&&out&&!cancelled&&sig===configRev&&epochAtStart===cacheEpoch)historyCache.set(JSON.stringify([cacheEpoch,stableKey]),out);
-                if (persist && !cancelled && !job.lostContext && sig === configRev && scope===webChatKey() && !correctionFor(cfg.workbench,{scope,lane:'bubble',source:src,to,variant:memoryVariant})) setCachedBubble(src, to, out, contextMessages);
+                if(scope&&out&&!cancelled&&sig===configRev&&epochAtStart===cacheEpoch)historyCache.set(historyKey,JSON.stringify({text:out,lostContext:job.lostContext}));
+                if (persist && !cancelled && !job.lostContext && sig === configRev && scope===webChatKey() && !correctionFor(cfg.workbench,{scope,lane:'bubble',source:src,to,variant:memoryVariant})) setCachedBubble(src, to, out, contextMessages,incoming);
                 return out;
             });
             entry.promise.catch(() => {}).finally(() => { if (pendingBubbles.get(pk) === entry) pendingBubbles.delete(pk); const i = orphanJobs.indexOf(pk); if (i >= 0) orphanJobs.splice(i, 1); });
@@ -162,10 +172,7 @@
             .then(out => {
                 if (fresh()) {
                     text.textContent = renderedTranslation(src, out);
-                    if (mine.job.lostContext) {
-                        const note = make('small', ' · 本次译文未使用上下文', text);
-                        note.title = '本次只翻译了当前消息。可点刷新重新尝试带上下文翻译。';
-                    }
+                    if (mine.job.lostContext) noteLostContext(text);
                     record.ready=true;record.output=out;
                 }
             })

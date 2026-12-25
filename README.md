@@ -5,7 +5,8 @@
 ## 支持的账号和窗口
 
 - Chrome 分身、AdsPower 和比特浏览器的窗口可嵌入指挥舱，随主窗口移动和缩放。点击左侧账号即可切换。在「添加窗口」点击网站图标，会新建 Chrome 分身并打开网站。需要代理或指纹隔离时，先在 AdsPower 或比特浏览器配置，再添加对应环境。
-- 接入的聊天网页包括 WhatsApp Web、Messenger、Facebook、Instagram、Google Voice、TextNow、Snapchat、POF 和 Badoo。部分站点的小窗无法核实发送内容，需要打开完整私信页。
+- 接入的聊天网页包括 WhatsApp Web、Messenger、Facebook、Instagram、Google Voice、TextNow、Snapchat、POF、Telegram Web 和 Badoo。部分站点的小窗无法核实发送内容，需要打开完整私信页。
+- Telegram Web 默认打开 K 版，也支持 A 版。两个版本均支持普通文字消息翻译和发送，暂未接入客户跟进和图片草稿工具。
 - Signal 可使用桌面端，也可通过本机网页桥在浏览器中聊天。网页桥需要对应账号的 Signal 桌面端保持运行。「信号网页端」可选择已有账号，也可新建并扫码关联。
 
 ## 翻译和发送

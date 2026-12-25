@@ -1,22 +1,31 @@
-    // After a send the composer empties. If the exact text we just sent comes back on its own
-    // within a few seconds (a late paste / editor re-sync), clear it so it is not sent twice.
-    // If the composer never empties, the send failed and the text is left alone.
+    // 重复文字也可能是新草稿。无按键的输入、快捷回复和新译文都应终止旧回填观察。
+    const echoWatches = new WeakMap();
+    function stopEchoWatch(el) {
+        echoWatches.get(el)?.abort();
+        echoWatches.delete(el);
+    }
     function watchSentEcho(el, sentText) {
+        stopEchoWatch(el);
         const chatAtSend=epoch,markAtSend=stamp(el),settingsAtSend=configRev;
         if (!sentText) return;
-        let emptied = false, typed = false;
+        const controller = new AbortController();
+        echoWatches.set(el, controller);
+        const options = {capture:true, signal:controller.signal};
+        let emptied = false;
         const started = Date.now();
-        const onKey = e => { if (e.key !== 'Enter' && e.key !== 'Shift') typed = true; };
-        el.addEventListener('keydown', onKey, true);
+        el.addEventListener('keydown', e => {
+            if (e.key !== 'Enter' && e.key !== 'Shift') stopEchoWatch(el);
+        }, options);
+        for (const type of ['beforeinput','paste','compositionstart'])
+            el.addEventListener(type, e => { if (e.isTrusted) stopEchoWatch(el); }, options);
         const tick = async () => {
-            if (!el.isConnected || typed || el!==editor || epoch!==chatAtSend || configRev!==settingsAtSend || stamp(el)!==markAtSend || Date.now() - started > 4000) return el.removeEventListener('keydown', onKey, true);
+            if (controller.signal.aborted) return;
+            if (!el.isConnected || el!==editor || epoch!==chatAtSend || configRev!==settingsAtSend || stamp(el)!==markAtSend || Date.now() - started > 4000) return stopEchoWatch(el);
             const now = value(el);
             if (!now) emptied = true;
-            // R36：输入框里出现了别的内容（右键粘贴、点快捷回复等，不经过键盘）= 你已经在写下一条：不再盯着。
-            // 不然紧接着再发一条译文相同的消息（比如连发两次“好的”），会被当成“重复出现的译文”清掉、发不出去。
-            else if (now !== sentText) typed = true;
+            else if (now !== sentText) return stopEchoWatch(el);
             else if (emptied && now === sentText && !writing && !outgoing) {
-                el.removeEventListener('keydown', onKey, true);
+                stopEchoWatch(el);
                 writing = true;
                 try { if (await forceSetText(el, '')) { observed = ''; editRev++; translated = null; notify('已发送；输入框里重复出现的译文已清除'); } }
                 finally { writing = false; }

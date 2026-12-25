@@ -7,6 +7,13 @@ const read = name => fs.readFileSync('payload/resources/app/patch/' + name, 'utf
 const web = read('contentscript/wbx-translate.js');
 const desktop = read('inject/signal-desktop.js');
 
+test('the supported sites list includes every registered web launcher', () => {
+  const section = fs.readFileSync('README.md', 'utf8').split('## 支持的账号和窗口')[1].split('\n## ')[0];
+  for (const site of registry.filter(s => s.launchUrl)) {
+    assert.ok(section.includes(site.launchName) || section.includes(site.id.toUpperCase()), site.id);
+  }
+});
+
 function resolve(script, url, gate) {
   const end = script.indexOf('const composerAdapter = createBTComposerAdapter(messageRules);');
   const start = script.lastIndexOf('function resolveAdapter()', end);

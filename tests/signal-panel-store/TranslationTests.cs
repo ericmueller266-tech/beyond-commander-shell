@@ -206,7 +206,8 @@ static partial class BridgeDiffTests
             Response("""{"error":{"code":"insufficient_quota","message":"private-test"}}""",429),
             Hy("Hello"),Response(google),Response(edge))};
         using var routesClient=new HttpClient(routeMock);
-        var routes=new BridgeTranslation(routesClient);
+        // Parallel test processes must not inherit one another's simulated quota holds.
+        var routes=new BridgeTranslation(routesClient){Clock=()=>Environment.TickCount64};
         async Task<int> SendRoute(string provider,string key){
             var request=new JsonObject{["provider"]=provider,["key"]=key,["model"]="test",["text"]="你好",["to"]="en"};
             using var input=new MemoryStream(Encoding.UTF8.GetBytes(request.ToJsonString()));
