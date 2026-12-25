@@ -100,7 +100,7 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       await open('123456789','Alice',kind==='changed'?body+' changed':body,
         kind==='quote'?'<div data-testid="reply-context">Quote</div>':kind==='attachment'?'<div data-testid="attachment-preview">File</div>':'');
       await box.press('Enter');
-      const ok=['typed','translated','changed'].includes(kind);
+      const ok=['typed','translated','changed','quote'].includes(kind);
       if(ok)await page.waitForFunction(()=>sent.length);
       assert.deepEqual(prompts,[],kind+' should not prompt');
       await expectSent('restored '+kind,ok?[['Alice',kind==='changed'?body+' changed':body]]:[]);

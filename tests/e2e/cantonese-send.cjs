@@ -6,6 +6,8 @@
 // 用法：node tests/e2e/cantonese-send.cjs <补丁 inject 文件夹>
 const { chromium } = require('playwright');
 const { attach, hooks, store } = require('./inject-host.cjs');
+// 原生输入回归直接操作网页编辑器。安全模式另由 safe-composer.cjs 验证。
+store['gm:translate:inline-composer:https://web.whatsapp.com']=false;
 store['gm:translate:chat-tr-all-v3:https://web.whatsapp.com'] = {
   draft: 'edge', reverse: 'off', bubble: 'off', lang: 'yue', btFreeDefaultV4: true, btLaneFixV1: true, btLocalGoneV1: true
 };

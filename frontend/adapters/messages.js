@@ -84,7 +84,8 @@ function isMessageText(el, keep = false) {
   }
 
   const txt = original(el);
-  if (!txt || txt.length < 2) return false;
+  // 屏蔽短标签时保留自己发出的单字汉字警示，不扩展普通翻译范围。
+  if (!txt || (txt.length < 2 && (!warnOutgoingHan(txt) || isIncoming(el)))) return false;
   if (UI_LABEL.test(txt)) return false;
   // 时间戳：有“时:分”，去掉月份 / 星期 / today / at / AM / PM 之后没有别的单词（如 “Nov 10, 10:12 PM”“Today, 9:41”）
   if (

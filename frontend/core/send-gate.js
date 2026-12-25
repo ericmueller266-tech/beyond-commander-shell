@@ -71,8 +71,9 @@ function createSendGate({
                 return cancel('输入框、编辑器草稿或保护状态不一致，未发送');
             }
             if (button && !unobstructed(button)) return notify('发送按钮被遮挡，请先关闭浮层或滚动到按钮后再发送');
-            try { dispatch(draft, button, manual, seq, final.check); }
-            finally { afterSend(el, draft.text); }
+            let sent=false;
+            try { sent=dispatch(draft, button, manual, seq, final.check); return sent; }
+            finally { afterSend(el, draft.text, draft, sent); }
         } catch {
             cancel('指挥舱未确认编辑器草稿，已停止发送。请检查连接或刷新页面。');
         } finally {
@@ -113,13 +114,12 @@ function createSendGate({
     function dispatch(draft, button, manual, seq, recheck) {
         if (state.phase !== 'verifying' || seq !== revision) return false;
         try {
-            triggerSend(draft.el, button, event => {
+            return triggerSend(draft.el, button, event => {
                 state = {
                     phase: 'dispatching',
                     ticket: {state: draft, button, manual, seq, recheck, [button ? 'click' : 'enter']: event, until: now() + 300}
                 };
-            });
-            return true;
+            }) === true;
         } finally {
             // Revocation is synchronous. Neither a microtask nor a later click can
             // reuse this permit, even while the 300 ms upper bound is still open.

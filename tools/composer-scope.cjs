@@ -39,8 +39,10 @@ function watchComposer(input) {
 function signalScope(state, input) {
   const quote = state.replyTo, id = quote?.messageId, editing = state.editing, original = input.value;
   const chat = state.activeId, revision=state.replyRevision, files = [...(state.pendingAttachments || [])];
-  return (expected=original) => input.isConnected && !state.threadLoading && input.value === expected &&
-    chat === state.activeId && revision===state.replyRevision && quote === state.replyTo && id === state.replyTo?.messageId &&
+  // Only the user's new gesture can adopt a different quote. A translation,
+  // in-flight authorization or caption must still match the original quote.
+  return (expected=original, freshQuote=false) => input.isConnected && !state.threadLoading && input.value === expected &&
+    chat === state.activeId && (freshQuote || revision===state.replyRevision && quote === state.replyTo && id === state.replyTo?.messageId) &&
     files.length === (state.pendingAttachments?.length || 0) && files.every((file,i)=>state.pendingAttachments[i]===file) &&
     editing === state.editing && !modalBlocks(input);
 }

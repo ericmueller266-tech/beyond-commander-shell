@@ -8,7 +8,7 @@ module.exports=async function editedDraft(page,{url,desktop=false,session}){
   const editor=page.locator(desktop?'.ql-editor':'#box'),button=page.locator(desktop?'button[aria-label=Send]':'#send');
   const out='Very, very good.',short=out.slice(0,-1);
   try{
-    for(const kind of ['period','emoji','word','rich-delete','han','han-removed','clear','switch','quote','hidden','script','late',...(desktop?['opaque-quill','opaque-hidden']:[])]){
+    for(const kind of ['period','emoji','word','rich-delete','han','han-removed','clear','switch','quote','late-quote','hidden','script','late',...(desktop?['opaque-quill','opaque-hidden']:[])]){
       let requests=0;
       const checks=[];
       store[key]={draft:'edge',sendMode:'quick',lang:'en',livePreview:false,reverse:'off',bubble:'off',
@@ -25,6 +25,10 @@ module.exports=async function editedDraft(page,{url,desktop=false,session}){
           n.insertAdjacentHTML('beforeend','<span hidden>旧中文</span>');
         });
         if(kind==='late' && d.stage==='send')await page.evaluate(()=>{window.staleDraft='保留中文';});
+        if(kind==='late-quote' && d.stage==='send')await editor.evaluate(n=>{
+          const q=document.createElement('div');q.className='module-quote';q.textContent='quote';
+          n.closest('footer,.CompositionArea').prepend(q);q.remove();
+        });
         return 'ok';
       };
       await page.goto(url);
@@ -90,7 +94,7 @@ module.exports=async function editedDraft(page,{url,desktop=false,session}){
       });
       await beat();
       if(kind==='emoji')await button.click();else await editor.press('Enter');
-      const success=['period','emoji','word','rich-delete','han-removed','clear','switch'].includes(kind);
+      const success=['period','emoji','word','rich-delete','han-removed','clear','switch','quote'].includes(kind);
       if(success)await page.waitForFunction(()=>deliveries.length).catch(async e=>{
         console.error(kind,requests,checks,await page.locator('#ct-toast,#bt-main-guard-alert').allTextContents());throw e;
       });
@@ -104,7 +108,7 @@ module.exports=async function editedDraft(page,{url,desktop=false,session}){
       const expected=kind==='clear'?'New english':kind==='emoji'?short+' 😊':kind==='word'?short+' indeed':short;
       assert.equal(requests,kind==='han'?2:1,kind+' translation count');
       assert.deepEqual(await page.evaluate(()=>deliveries),success?[expected]:[],kind);
-      if(success||kind==='late'||kind==='opaque-hidden')assert.deepEqual(checks,[['write',out],['send',expected]],kind);
+      if(success||kind==='late'||kind==='late-quote'||kind==='opaque-hidden')assert.deepEqual(checks,[['write',out],['send',expected]],kind);
       if(kind==='hidden'||kind==='opaque-quill')assert.deepEqual(checks,[['write',out]]);
       console.log('PASS edited draft',desktop?'Signal':'WA',kind);
     }

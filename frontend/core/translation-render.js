@@ -38,23 +38,33 @@
         return r.inside ? r.row.parentElement===el : r.row.previousElementSibling===el;
     }
     function bubbleTarget(src) { return TC.isChineseText(src) && !TC.isCantoneseText(src) ? cfg.lang : 'zh-CN'; }
-    function translateBubble(el, force = false) {
+    function warnOutgoingHan(src) {
+        return /\p{Script=Han}/u.test(src) && !hanOk(src);
+    }
+    function translateBubble(el, force = false, warningsOnly = false) {
         const src = original(el);
         if (!src) return;
-        if (!records.has(el) && typeof checkLeak === 'function') checkLeak(el, src);   // R59
+        const possibleLeak=warnOutgoingHan(src);
+        if(warningsOnly&&!possibleLeak&&!records.has(el))return;
         const sig = configRev;
         const identity=bubbleAnchor(el);
         const {scope,mid,time}=identity;
         let existing=records.get(el);
-        if(existing&&!sameBubble(el,existing,identity)){
+        if(existing&&(existing.src!==src||!sameBubble(el,existing,identity))){
             existing.job?.cancel();existing.row.remove();records.delete(el);existing=null;
         }
+        // 同一条消息沿用着色前识别的方向，避免把自定义渐变背景误认成自己发送。
+        const incoming = existing?.incoming ?? isIncoming(el);
+        const warning = !incoming && possibleLeak;
+        if(existing&&existing.warning!==warning){
+            existing.job?.cancel();existing.row.remove();records.delete(el);existing=null;
+        }
+        if(warningsOnly&&!warning)return;
+        if (!existing && warning && typeof checkLeak === 'function') checkLeak(el, src);
         // Neighbour changes must not restart a pending request or a completed row.
-        if(!force && existing && existing.src===src && existing.to===bubbleTarget(src) && (existing.ready===true || existing.sig===sig))return;
-        const contextMessages=usesContext(cfg.bubble)?getRecentContext(el,cfg.translationContext):[];
+        if(existing && (warning || !force && existing.to===bubbleTarget(src) && (existing.ready===true || existing.sig===sig)))return;
 
         let row, text, actions;
-        const incoming = isIncoming(el);
 
         if (existing?.row.isConnected) {
             existing.job?.cancel();
@@ -68,7 +78,8 @@
             row = make('div');
             row.className = 'ct-row';
             row.dataset.trOwned = '1';
-            text = make('span', '', row);
+            // Signal 桌面的整条复制只把直属 span 当作译文，警示不可混入复制内容。
+            text = make(warning?'strong':'span', '', row);
             messageRules.prepareRow?.(row,text);
             if (messageRules.appendInside?.(el) || bubbleItself(el)) {
                 row.classList.add('ct-row-in'); el.append(row);
@@ -76,6 +87,20 @@
             // 气泡外面包着网站自己的按钮（POF）：点我们的“刷新”“修正并记住”不能顺带点到网站的按钮（弹菜单、水波纹）
             if (el.closest('button,[role="button"]')) for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'keydown', 'keyup']) row.addEventListener(type, e => e.stopPropagation());
 
+        }
+        // 警示不属于译文，不参与修订、历史缓存和翻译上下文。
+        if(warning){
+            if(!existing){
+                row.dataset.btHanWarning='1';
+                row.style.cssText='min-width:0;padding:0;border:0;opacity:1';
+                text.setAttribute('role','status');
+                text.textContent='⚠ 这条消息的原文含中文，请核对，必要时尽快撤回';
+                text.style.cssText='display:block;padding:4px 7px;border-radius:6px;color:#b42318!important;background:#fff1f0!important;white-space:normal';
+            }
+            records.set(el,{scope,mid,time,inside:row.parentElement===el,src,sig,row,text,incoming,warning});
+            return;
+        }
+        if(!actions){
             actions = make('div');
             actions.className = 'ct-actions';
             actions.dataset.trOwned = '1';
@@ -91,7 +116,7 @@
             row.append(actions);
 // #endtarget
         }
-
+        const contextMessages=usesContext(cfg.bubble)?getRecentContext(el,cfg.translationContext):[];
         // 对方的消息是不是中文：看汉字是不是主体（夹一个中文名字、地址的外语消息仍翻成中文）；是中文才翻成对方语言
         const to = bubbleTarget(src);   // 粤语消息翻成普通话
         const memoryVariant=webVariant('bubble',src,to,contextMessages);
@@ -112,7 +137,7 @@
         text.textContent = cached ? (renderedTranslation(src, cached)) : '翻译中…';
         styleText(text);
 
-        const record = { scope,mid,time,inside:row.parentElement===el, src, sig, row, text, job: null, actions,to,contextMessages,memoryVariant,ready:!!cached,output:cached||'' };
+        const record = { scope,mid,time,inside:row.parentElement===el, src, sig, row, text, job: null, actions,to,contextMessages,memoryVariant,incoming,warning,ready:!!cached,output:cached||'' };
         records.set(el, record);
 
         if(cached){
@@ -188,8 +213,8 @@
     function inGroupChat() { return !!messageRules.inGroupChat?.(); }
     let scanRound = 0;
     function scan() {
-        if (cfg.bubble === 'off' || document.hidden) return;
-        if (cfg.groupTranslate === false && inGroupChat()) return;
+        if (document.hidden) return;
+        const warningsOnly = cfg.bubble === 'off' || (cfg.groupTranslate === false && inGroupChat());
         const found = candidates();
         // R53：已经翻好的消息，文字没变就不用每次都把整套“是不是消息”的判断再跑一遍（每 10 次全量复核一次）
         const full = ++scanRound % 10 === 0;
@@ -204,11 +229,11 @@
                 found.add(el);
             }
         }
-        if (cfg.translationContext > 0 && usesContext(cfg.bubble)) {
+        if (!warningsOnly && cfg.translationContext > 0 && usesContext(cfg.bubble)) {
             msgListCache = [...found].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
             msgListTime = Date.now();
         }
-        for (const el of found) translateBubble(el);
+        for (const el of found) translateBubble(el,false,warningsOnly);
     }
 
     // Mutations here never add or change message bubbles (typing in the composer, chat list, header).

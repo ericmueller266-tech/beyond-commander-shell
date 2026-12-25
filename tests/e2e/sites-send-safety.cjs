@@ -232,6 +232,7 @@ async function whatsappLexical(page,store,hooks) {
   const cases=[
     ['direct','Very, very good.'],['placeholder','Very, very good.'],
     ['plain','Hello'],['emoji','Hello 😊'],['multiline','Hello\nthere 😊'],
+    ['picker-inline-open','Hi😂'],['picker-inline-open-click','Hi😂'],['picker-inline-open-stale','Hi😂'],
     ['picker-inline-epoch','Hi😂'],['picker-inline-epoch-stale','Hi😂'],['picker-inline-input','Hi😂'],['picker-inline-input-stale','Hi😂'],['picker-inline-gap','Hi\u200b😂'],['picker-inline-gap-stale','Hi\u200b😂'],['picker-inline-surface','Hi😂'],
     ['picker-inline-number','1😂'],['picker-enter','😉'],['picker-clear','😍'],['picker-click','Hi😉'],['picker-inline','Hi😂'],['picker-inline-stale','Hi😂'],['picker-inline-click','Hi😂'],['picker-inline-click-stale','Hi😂'],['picker-inline-late','Hi😂'],['picker-stale','😉'],['picker-hidden','😉'],
     ['stale','Hello'],['timer-stale','Hello'],['unreadable','Hello'],['hidden','Hello'],['unknown','Hello'],
@@ -335,7 +336,8 @@ async function whatsappLexical(page,store,hooks) {
           render(body);
           if(kind==='picker-hidden')box.insertAdjacentHTML('beforeend','<span hidden>中文</span>');
           if(kind==='picker-inline-surface')box.closest('footer').insertAdjacentHTML('beforeend','<div data-testid="attachment-preview"><canvas></canvas></div>');
-          panel.remove();box.focus();
+          if(!kind.startsWith('picker-inline-open'))panel.remove();
+          box.focus();
         };
         document.body.append(panel);
       }
@@ -374,8 +376,8 @@ async function whatsappLexical(page,store,hooks) {
       });
       assert.deepEqual(await page.evaluate(()=>sent),[]);
       if(kind.startsWith('picker-inline-click'))await expireTypingTimer(page);
-      if(kind==='picker-click'||kind.startsWith('picker-inline-click'))await page.locator('#go').click();else await field.press('Enter');
-      const ok=['picker-inline-epoch','picker-inline-input','picker-inline-gap','picker-inline-number','picker-inline','picker-inline-click','picker-enter','picker-click','picker-clear'].includes(kind);
+      if(kind==='picker-click'||kind==='picker-inline-open-click'||kind.startsWith('picker-inline-click'))await page.locator('#go').click();else await field.press('Enter');
+      const ok=['picker-inline-open-click','picker-inline-open','picker-inline-epoch','picker-inline-input','picker-inline-gap','picker-inline-number','picker-inline','picker-inline-click','picker-enter','picker-click','picker-clear'].includes(kind);
       if(ok)await page.waitForFunction(()=>sent.length);
       else if(kind==='picker-stale'||kind.startsWith('picker-inline-'))await page.locator('#ct-toast').filter({hasText:'未发送'}).waitFor();
       else {

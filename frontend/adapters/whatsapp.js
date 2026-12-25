@@ -83,6 +83,15 @@ function whatsapp() {
   }
   return {
     enterOnly: false,
+    syncSelection: el=>el.hasAttribute('data-lexical-editor'),
+    inlineComposer(el) {
+      const footer=el?.closest('#main footer');
+      if(!footer || !el.matches('[contenteditable=true][role=textbox]') ||
+          el.closest('[role=dialog],dialog,[data-testid*="caption" i]') ||
+          footer.querySelector('[data-icon="ptt-stop"],[data-icon="ptt-pause"],[data-testid="ptt-recording"],[data-icon="checkmark"]'))return null;
+      const mic=footer.querySelector('[data-icon="ptt"],[data-icon="microphone"],[data-icon="mic"],[data-icon="wds-ic-mic-filled"],[aria-label="Voice message" i],[aria-label="Record voice message" i],[aria-label="语音消息"]');
+      return {footer,mic:mic?.closest('button,[role=button]'),pane:footer.closest('#main')};
+    },
     contactControl: waContactControl,
     chatPage(target, legacy) {
       if (legacy)

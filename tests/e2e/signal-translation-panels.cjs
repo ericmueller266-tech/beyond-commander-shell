@@ -68,6 +68,10 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       document.getElementById('threadTitle').textContent='测试联系人';
       const state={activeId:'test',composerId:'test',messages:[],pendingAttachments:[],conversations:[{id:'test',title:'Alice'}]};
       window.sent=[];
+      window.quoteMessage=id=>{
+        state.replyTo={messageId:id};
+        state.replyRevision=(state.replyRevision||0)+1;
+      };
       const tools=installWorkspaceTools({state,sendPressed(event){
         if(tools.authorize(event) && !tools.beforeSend())sent.push(document.querySelector('#composerInput').value);
       },
@@ -270,6 +274,10 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     await page.locator('#pickFace').click();
     await input.press('Enter');
     assert.deepEqual(await page.evaluate(()=>sent),['Back in chat','Hello😃','Hello 😃']);
+    await input.fill('Reply 😊');
+    await page.evaluate(()=>quoteMessage('reply-2'));
+    await input.press('Enter');
+    assert.deepEqual(await page.evaluate(()=>sent),['Back in chat','Hello😃','Hello 😃','Reply 😊']);
     assert.deepEqual(prompts,[]);
     await page.setViewportSize({width:1000,height:720});
     await page.evaluate(async()=>{

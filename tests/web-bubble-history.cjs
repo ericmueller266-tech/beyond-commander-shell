@@ -6,10 +6,29 @@ function fixture(replies=[]){
  const db=new Map(),records=new Map(),context={records,messageRules:{},translationCache:require('./fixtures/frontend.cjs').translationCache,cache:require('./fixtures/frontend.cjs').translationCache(),pendingBubbles:new Map(),orphanJobs:[],configRev:0,cacheEpoch:0,cfg:{bubble:'hymt',persistCache:true},HAN:/中文/,TC:require(path.join(__dirname,'../payload/resources/app/patch/contentscript/bt-translate-core.js')),usesContext:p=>p==='hymt'||p==='deepl',original:n=>n.source,isAIProvider:()=>false,getRecentContext:()=>history,contextSignature:JSON.stringify,isIncoming:()=>true,webVariant:(lane,src,to,ctx)=>JSON.stringify([lane,to,ctx]),webChatKey:()=>chat,location:{pathname:'/t/thread'},getCachedBubble:()=>hot,setCachedBubble(){},correctionFor:()=>null,styleText(){},metric(){},notify(){},button(){},bubbleItself:()=>false,make:()=>Object.assign(new EventTarget(),{dataset:{},isConnected:true,matches:()=>false,append(){},remove(){}}),
  __btWrite:async m=>{if(m.op==='bubble-read')return {text:db.get(m.key)};if(m.op!=='bubble-seed'||!db.has(m.key))db.set(m.key,m.text);return {};},
  request:()=>({started:true,cancel(){},promise:Promise.resolve(replies[calls++]??'译文'+calls)})};
- vm.runInNewContext(production,context);
+ const policy=fs.readFileSync(path.join(__dirname,'../frontend/core/send-policy.js'),'utf8').match(/const hanOk = .*;/)[0];
+ vm.runInNewContext(policy+'\n'+production,context);
  return {context,records,db,clearMemory:()=>vm.runInNewContext("historyCache.clear()",context),setHistory:v=>history=v,setChat:v=>chat=v,setHot:v=>hot=v,calls:()=>calls,
  async draw(id,source,force=false){const node={source,isConnected:true,closest:s=>s.startsWith('[data-message-id]')&&id?{getAttribute:k=>k==='data-mid'?id:null}:null,after(row){row.previousElementSibling=this}};context.translateBubble(node,force);await new Promise(setImmediate);return records.get(node).output;}};
 }
+test('Han warnings use the send language and never become cached translations',async()=>{
+ const f=fixture(),c=f.context;
+ c.isIncoming=()=>false;
+ c.make=()=>Object.assign(new EventTarget(),{style:{},dataset:{},setAttribute(){},isConnected:true,matches:()=>false,append(){},remove(){}});
+ for(const [lang,text] of [['en','hello 王'],['ja','今天晚上'],['ar','𠀀'],['ko','好']]){
+   c.cfg.lang=lang;
+   assert.equal(await f.draw(lang,text),undefined);
+   assert.equal([...f.records.values()].at(-1).warning,true);
+ }
+ assert.equal(f.calls(),0);assert.equal(f.db.size,0);
+ for(const [lang,text] of [['en','Sounds good'],['ja','明日会いましょう'],['yue','我搵你'],['zh-CN','你好']]){
+   c.cfg.lang=lang;
+   assert.ok(await f.draw(lang,text));
+ }
+ c.cfg.lang='fr';c.isIncoming=()=>true;
+ assert.ok(await f.draw('in','你好'));
+ assert.equal(f.calls(),5);
+});
 test('hover promotes a pending history row once',async()=>{
  const {context:c}=fixture();
  let row,promotions=0;

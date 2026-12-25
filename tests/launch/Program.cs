@@ -385,6 +385,8 @@ internal static partial class Core
             FinalDraftDecision("中文","ja","send")!="block" || FinalDraftDecision("中文","yue","send")!="review" ||
             FinalDraftDecision("Hello","en","send")!="ok" || FinalDraftDecision("Hello原文","en","send")!="block" ||
             FinalDraftDecision(new string('a',12000),"en","send")!="ok" || FinalDraftDecision(new string('a',12001),"en","send")!="block" ||
+            FinalDraftDecision("中文","en","inspect")!="match" || FinalDraftDecision("","en","inspect")!="match" ||
+            FinalDraftDecision("中文","en","send")!="block" || FinalDraftDecision(new string('a',12001),"en","inspect")!="block" ||
             FinalDraftDecision("","en","media")!="ok" || FinalDraftDecision("","en","send")!="block" ||
             FinalDraftDecision("中文","en","media")!="block" || FinalDraftDecision("hello","en","media")!="block" ||
             FinalDraftDecision("Hello","en","voice")!="ok" || FinalDraftDecision("中文","yue","voice")!="block" ||

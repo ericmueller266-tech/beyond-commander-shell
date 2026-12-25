@@ -229,7 +229,7 @@ for(const kind of ['period','word','click','han','han-removed','clear','thread',
     if(kind==='resume-edit')input.value='changed by script';
     assert.deepEqual(sent,[]);
     await enter();
-    assert.deepEqual(sent,kind==='resume'?[out]:[],kind);
+    assert.deepEqual(sent,['resume','resume-reply'].includes(kind)?[out]:[],kind);
     continue;
   }
   if(kind==='write-mismatch'){
@@ -252,7 +252,7 @@ for(const kind of ['period','word','click','han','han-removed','clear','thread',
   }
   if(kind==='click')sandbox.sendPressed({type:'click',detail:1,isTrusted:true,currentTarget:button});
   else await enter();
-  const good=['period','word','click','han-removed','clear','shortcut'].includes(kind);
+  const good=['period','word','click','han-removed','clear','shortcut','reply','config'].includes(kind);
   assert.deepEqual(sent,good?[input.value]:[],kind);
   assert.equal(requests,kind==='han'?2:1,kind);
 }
@@ -262,7 +262,7 @@ console.log('PASS Signal Web manual edits, scope, native textarea mismatch and d
 // final send calls so that a suppressed toast cannot look like a safe send.
 const app=fs.readFileSync(path.resolve(process.argv[2],'public/app.js'),'utf8');
 const composerDrafts=app.slice(app.indexOf('const conversationDrafts = new Map();'),app.indexOf('function recoverFailedDraft('));
-for(const kind of ['restore','missing','synthetic','body','thread','quote','file','han','late','model']){
+for(const kind of ['restore','missing','synthetic','body','thread','quote','new-quote','late-quote','file','han','late','model']){
   const input=control('Restored\nmessage'),button=control();
   const document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
   const state={activeId:'A',composerId:'A',pendingAttachments:[],conversations:[{id:'A',title:'Alice'}]};
@@ -283,11 +283,16 @@ for(const kind of ['restore','missing','synthetic','body','thread','quote','file
   if(kind==='body')input.value='changed';
   if(kind==='thread')state.activeId='B';
   if(kind==='quote')state.replyRevision++;
+  if(kind==='new-quote')state.replyTo={messageId:'new'};
   const event={type:'keydown',isTrusted:kind!=='synthetic'};
-  assert.equal(gate.authorize(event),['restore','missing','late','model'].includes(kind),kind);
+  assert.equal(gate.authorize(event),['restore','missing','quote','new-quote','late-quote','late','model'].includes(kind),kind);
+  if(kind==='late-quote')state.replyTo={messageId:'other'};
+  if(kind==='thread')assert.match(sandbox.draftStatus.textContent,/聊天正在切换/);
+  if(kind==='file')assert.match(sandbox.draftStatus.textContent,/附件/);
+  if(kind==='body')assert.match(sandbox.draftStatus.textContent,/草稿已变化/);
   if(kind==='late')state.activeId='B';
   if(kind==='model'){input.body='中文';Object.defineProperty(input,'value',{value:'Restored\nmessage'});}
-  assert.equal(gate.beforeSend(),!['restore','missing'].includes(kind),kind);
+  assert.equal(gate.beforeSend(),!['restore','missing','quote','new-quote'].includes(kind),kind);
   assert.ok(gate.beforeSend(),'send authorization cannot be reused');
 }
 console.log('PASS Signal Web silent draft verification, trusted gesture and late changes');

@@ -4,6 +4,7 @@ function installSendGate() {
     stage==='media' && !el.matches('input,textarea,[contenteditable]') ? 'media' : 'visible', control) === text;
   // 只保留当前编辑器的正文凭据，不按联系人查找或复用发送许可。
   const typed = new WeakMap(), plainScope = new WeakMap();
+  const dispatchedReply = new WeakMap();
   function retainPlain(s, text) {
     stopEchoWatch(s.el);
     plainScope.delete(s.el);
@@ -15,7 +16,7 @@ function installSendGate() {
     if (!s) return 'no-draft';
     if (s.el !== editor || choose(s.el) !== s.el) return 'el';
     if (!visible(s.el)) return 'visible';
-    if (!s.safe.body()) return 'safe';
+    if (!s.safe.body(s.plainOnly, s.nativePlain)) return 'safe';
     if (s.epoch !== epoch) return 'epoch';
     if (s.rev !== editRev) return 'rev';
     if (s.config !== configRev) return 'config';
@@ -37,6 +38,7 @@ function installSendGate() {
   }
   function remember(el) {
     if (sync(el) !== el) return;
+    dispatchedReply.delete(el);
     changed();
     const snap = snapshot(el);
     typed.set(el, snap);
@@ -73,8 +75,8 @@ function installSendGate() {
     return (
       !!s &&
       s.verified &&
+      (!s.safeWriteCurrent || s.safeWriteCurrent()) &&
       !validReason(s) &&
-      (!s.plainOnly || s.safe.body(true)) &&
       exact(s.el, s.text) &&
       strictGuardReady() &&
       !document.hidden &&
@@ -129,7 +131,29 @@ function installSendGate() {
     blocked: leakBlocked,
     buttonFor,
     enterOnly: composerAdapter.isEnterOnly,
-    triggerSend: composerAdapter.triggerSend,
+    triggerSend(el, button, arm) {
+      // Observe propagation after both window guards. dispatchEvent's return
+      // value alone is ambiguous because site handlers also preventDefault().
+      let sent, ticket, passed=false, submitted=false;
+      const receipt=e=>{
+        if (e===sent) passed=button ? ticket.clickChecked : ticket.captured===null || btSite.approved?.(e);
+        if (e.type==='submit' && e.target===button?.form && ticket.submitChecked) submitted=true;
+      };
+      const type=button?'click':'keydown';
+      document.addEventListener(type,receipt,true);
+      if(button?.form)document.addEventListener('submit',receipt,true);
+      try {
+        composerAdapter.triggerSend(el,button,e=>{
+          arm(e);
+          sent=e;
+          ticket=machine.approved;
+        });
+        return !!passed && (!ticket.submitted || submitted);
+      } finally {
+        document.removeEventListener(type,receipt,true);
+        document.removeEventListener('submit',receipt,true);
+      }
+    },
     manualSnapshot: (el) => ({ ...snapshot(el), verified: true }),
     routeChanged: () => siteChanged({ why: 'button', host: location.hostname }),
     needsReview,
@@ -153,7 +177,8 @@ function installSendGate() {
       const below = document.elementsFromPoint((left+right)/2,(top+bottom)/2).find(n => !overlay.contains(n));
       return !!below && (button.contains(below) || button.parentElement === below);
     },
-    afterSend(el, text) {
+    afterSend(el, text, draft, sent) {
+      if(sent && draft.safe?.quoted) dispatchedReply.set(el,{text,sameQuote:draft.safe.sameQuote});
       plainScope.delete(el);
       trustedGesture = null;
       typed.delete(el);
@@ -185,6 +210,15 @@ function installSendGate() {
     recheckRequired: (el) => btSite.recheckDraft || composerAdapter.isEnterOnly(el),
   });
   const { accepted, cancel, release, verify } = machine;
+  async function sendSafe(el,draft) {
+    if (!draft?.verified || draft!==translated || draft.el!==el || !usable(draft) ||
+        leaksChinese(draft.text) || leaksChinese(draft.raw) || needsReview()) return false;
+    if (cfg.sendMode==='strict' && (!pending || !valid(pending))) {
+      askConfirm();
+      return false;
+    }
+    return await release(el,buttonFor(el))===true;
+  }
   // A DOM event cannot carry a KeyboardEvent reference across isolated
   // worlds. Only acknowledge MAIN during that exact event's capture phase.
   document.addEventListener(
@@ -228,35 +262,43 @@ function installSendGate() {
       }
     }
     if (reason) {
-      // 引用变动只允许用户重新确认当前正文，不能沿用此前的发送授权。
-      if (userSend && reason === 'safe' && !draft.safe.sameQuote() && !modalBlocks(el) &&
-          draft.rev === editRev && draft.epoch === epoch && draft.config === configRev &&
-          draft.text === value(el) && draft.raw === readSendEditor(el, 'raw') &&
-          draft.raw != null && !leaksChinese(draft.raw) && !leaksChinese(text) && exact(el, text)) {
+      if (userSend && cfg.sendMode==='strict' && reason==='safe' && !draft.safe.sameQuote() && !modalBlocks(el) &&
+          draft.text===value(el) && draft.raw!=null && draft.raw===readSendEditor(el,'raw') && !leaksChinese(draft.raw) &&
+          !leaksChinese(text) && exact(el,text)) {
         cancelConfirm();
-        typed.set(el, snapshot(el));
+        typed.set(el,snapshot(el));
         return notify('引用已变化，请核对后再次发送');
       }
       // A new trusted send may request a fresh verification. Automatic
       // translation callbacks cannot recover an expired draft.
       const scope = plainScope.get(el);
       const missing = reason === 'no-draft';
+      // Restoring an existing reply can authorize a fresh read, but not a
+      // second dispatch of the same uncleared reply after double Enter.
+      const previous=missing && dispatchedReply.get(el);
+      if(previous && previous.text===text && previous.sameQuote())
+        return notify('这条引用回复已交给网页发送，请先核对发送记录');
+      const nativePlain = userSend && cfg.sendMode!=='strict' && text===readSendEditor(el,'visible') && !leaksChinese(text);
+      // Snapshot the current quote at the user's gesture. A quote mutation
+      // after this point must invalidate the in-flight host verification.
+      const refresh = nativePlain && draft?.el===el && ['safe','epoch','rev','config'].includes(reason) &&
+        draft.text===value(el) && draft.raw!=null && draft.raw===readSendEditor(el,'raw') && !leaksChinese(draft.raw);
       const pickerEdit = !!draft && draft.el === el && draft.config === configRev && /\p{Extended_Pictographic}/u.test(text) &&
-        draft.raw != null && !leaksChinese(draft.raw) && draft.safe.body(true) &&
+        draft.raw != null && !leaksChinese(draft.raw) && draft.safe.body(true,nativePlain) &&
         emojiOnlyEdit(draft.text, clean(text));
-      const savedPicker = scope?.safe(true) && emojiOnlyEdit(scope.text,text);
+      const savedPicker = scope?.safe(true,nativePlain) && emojiOnlyEdit(scope.text,text);
       // Quill 的静默编辑可能没有 input 事件。已核验的输入区可以重新提交正文给宿主核验。
       const unchanged = draft?.el === el && draft.safe.body() &&
         (draft.text === value(el) || (scope?.verified && scope.safe()));
       const eligible = missing ? !scope || scope.text === text || savedPicker :
-        pickerEdit || savedPicker || (['rev','epoch','config'].includes(reason) && unchanged);
+        refresh || pickerEdit || savedPicker || (['rev','epoch','config'].includes(reason) && unchanged);
       const rejected = !userSend ? 'gesture' : !eligible ? (draft && !draft.safe.body(true) ? 'surface' : 'edit') :
         !exact(el, text) ? 'visible' : leaksChinese(text) ? 'policy' : '';
       if (!rejected) {
         const fresh = {
           ...snapshot(el, true), verified: true,
           requireModel: !!pickerEdit && !!draft.text && !(savedPicker && scope.picker),
-          plainOnly: missing || pickerEdit || !!savedPicker
+          nativePlain, plainOnly: missing || refresh || pickerEdit || !!savedPicker
         };
         if (fresh.raw == null || leaksChinese(fresh.raw) || fresh.text !== text || !usable(fresh))
           return notifyBlockedDraft(el, '无法核对编辑器内容，未发送');
@@ -303,6 +345,14 @@ function installSendGate() {
     changed();
     if (raw(el)?.length > 12000) return cancel('文字过长，请分段发送（每段最多 12000 个字符，部分表情占多个字符）');
     if (needsReview()) return notify('请先核对译文');
+    if (userSend && leaksChinese(raw(el)) && typeof offerSafeComposer==='function') offerSafeComposer(el);
+    if (userSend && cfg.sendMode!=='strict' && translated?.verified && translated.el===el &&
+        ['safe','rev','epoch','config'].includes(validReason(translated)) &&
+        translated.raw!=null && translated.raw===readSendEditor(el,'raw') && !leaksChinese(translated.raw) &&
+        !leaksChinese(translated.text) && exact(el,translated.text)) {
+      const current={...translated,...snapshot(el,true),nativePlain:true,plainOnly:true};
+      if (usable(current)) translated=current;
+    }
     if (translated?.verified && !usable(translated)) {
       const reason = translationIssue(translated);
       if (reason || !usable(translated)) {
@@ -393,14 +443,13 @@ function installSendGate() {
         return finishButton(e, button);
       stop(e);
       if (!e.isTrusted || e.type !== 'click' || e.detail !== 1 || machine.justCommitted(el)) return true;
-      const rev = configRev, safe = watchComposer(el).body;
-      const form = button.form, draft = native.voice && (typed.get(el) || translated);
+      const safe = watchComposer(el,true).body;
+      const form = button.form;
       void machine.releaseMedia(el, button, () => {
         const surface = composerAdapter.nativeAction(button);
         return surface?.editor === el && surface.button === button && button.form === form && !button.disabled &&
-          surface.text === native.text && (!native.voice || draft?.el === el && valid(draft)) &&
-          !writing && !outgoing && !machine.ime && !composing && !document.hidden &&
-          strictGuardReady() && !offline() && configRev===rev && safe();
+          surface.text === native.text && surface.voice===native.voice &&
+          !document.hidden && strictGuardReady() && !offline() && safe();
       }, native.text);
       return true;
     }
@@ -451,6 +500,10 @@ function installSendGate() {
     }
     stop(e);
     if (submit) return true;
+    if (safeComposer?.ownsDraft(el)) {
+      notify('请在安全框里发送，或先切回原生输入');
+      return true;
+    }
     if (fields.length !== 1 || (!field && route?.kind !== 'text')) {
       cancel('无法确认唯一输入框，已阻止发送');
       return true;
@@ -665,5 +718,5 @@ function installSendGate() {
     // quote on the next trusted gesture, without carrying a dispatch ticket.
     if (previous) typed.set(previous.el, { ...previous, verified: false, epoch });
   }
-  return { act, remember, retainPlain, suspend, verify, accepted, capture, verifying: () => machine.verifying, revision: () => machine.sequence };
+  return { act, remember, retainPlain, suspend, verify, sendSafe, accepted, capture, verifying: () => machine.verifying, revision: () => machine.sequence };
 }

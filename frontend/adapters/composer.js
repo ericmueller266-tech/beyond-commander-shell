@@ -111,7 +111,8 @@ function createBTComposerAdapter(messages) {
       button.closest(composerScope) || button.form || button.closest('form') || button.closest(cards);
   }
   function hasPreview(area) {
-    return !!area && (area.matches(media) || [...area.querySelectorAll(media)].some(n=>
+    return !!area && (area.matches(media) || [...area.querySelectorAll('input[type=file]')].some(n=>n.files?.length) ||
+      [...area.querySelectorAll(media)].some(n=>
       !n.closest(buttonSelector+',[contenteditable],[data-tr-owned],.module-quote,[data-testid*="reply"]')));
   }
   function nativeAction(target, submittedForm) {
@@ -126,6 +127,11 @@ function createBTComposerAdapter(messages) {
     const recording=!!area.querySelector('[aria-label="Pause recording"],[aria-label="Stop recording"]');
     // A dialog's default submit still owns its external form, even without a preview.
     if (dialog && form && formFields(form).some(n=>!dialog.contains(n))) return false;
+    // A dedicated recorder has no caption or form association. Never infer
+    // this from a generic Send button beside a potentially hidden text field.
+    const recorder=voiceButton(button) && !form && !submittedForm && button.closest('[data-testid="ptt-recording"],[data-testid="ptt-preview"]');
+    if(recorder && !recorder.querySelector(sendField) && readSendEditor(recorder,'media',button)==='')
+      return {button,editor:recorder};
     if (!special && !preview && !voiceButton(button) && !recording && !/forward|转发|轉發/i.test([area.className,area.ariaLabel,area.querySelector('h1,h2,[role=heading]')?.textContent].join(' '))) return null;
     if (submittedForm && button.form!==submittedForm) return false;
     const candidates=[...area.querySelectorAll(sendField)];

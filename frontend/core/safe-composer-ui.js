@@ -1,0 +1,56 @@
+function buildSafeComposer(parent) {
+    const host=make('div',null,parent);
+    host.id='bt-safe-composer';
+    host.dataset.trOwned='1';
+    host.hidden=true;
+    // The website must not discover a second form control when scanning for drafts.
+    const root = host.attachShadow({mode:'closed'});
+    make('style',`
+:host{position:fixed;z-index:2147482996;pointer-events:none;font:13px/1.4 var(--b-font);color:var(--b-text);direction:ltr}
+:host([hidden]),[hidden]{display:none!important}
+*{box-sizing:border-box}
+section,aside,button{pointer-events:auto}
+section{height:100%;display:flex;align-items:center;gap:4px;background:var(--b-surface);border-radius:12px;box-shadow:inset 0 0 0 1px var(--b-line);padding:0 5px}
+section:focus-within{box-shadow:inset 0 0 0 1px #159879}
+textarea{min-width:0;flex:1;resize:none;border:0;outline:0;background:transparent;color:inherit;font:16px/21px var(--b-font);padding:0 6px;max-height:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+button{white-space:nowrap;cursor:pointer;border:0;border-radius:18px;padding:4px 8px;font:12px/1.4 var(--b-font);background:var(--b-subtle);color:var(--b-text)}
+button:disabled{opacity:.6;cursor:default}
+button:hover{filter:brightness(.96)}
+[data-safe=toggle]{color:#08664d;background:#e4f5ec;display:flex;align-items:center;gap:4px}
+[data-safe=send]{border-radius:50%;background:#087c63;color:white;display:grid;place-items:center;height:26px;width:26px;padding:0}
+[data-safe=send].external{position:fixed}
+svg{width:15px;height:15px;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.external svg{width:21px;height:21px}
+aside{position:fixed;display:flex;align-items:center;flex-wrap:wrap;gap:5px;max-width:calc(100vw - 16px);background:var(--b-surface);color:var(--b-text);box-shadow:var(--b-shadow);border:1px solid var(--b-line);border-radius:12px;padding:5px 7px;width:max-content}
+[data-safe=status]{white-space:pre-wrap;overflow-wrap:anywhere;flex:1;min-width:86px;max-height:76px;overflow:auto}
+[data-error=true]{color:var(--b-danger)}
+`,root);
+    const bar=make('section',null,root);
+    const field=make('textarea',null,bar);
+    field.dataset.safe='field';field.rows=1;field.dir='auto';field.placeholder='输入消息';
+    field.spellcheck=false;field.autocomplete='off';field.setAttribute('aria-label','安全输入');
+    function button(parent,id,label){
+        const b=make('button',label,parent);
+        b.type='button';b.dataset.safe=id;
+        return b;
+    }
+    function icon(b,d){
+        const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+        svg.setAttribute('viewBox','0 0 24 24');
+        const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);
+        svg.append(path);b.prepend(svg);
+    }
+    const toggle=button(bar,'toggle','');
+    icon(toggle,'M12 2 3 6v6q0 6 9 10 9-4 9-10V6ZM8 12l3 3 5-6');
+    const label=make('span','安全',toggle);
+    const send=button(bar,'send','');
+    icon(send,'M3 3 21 12 3 21 7 12ZM7 12H20');
+    const tray=make('aside',null,root);
+    const status=make('span','',tray);status.dataset.safe='status';status.setAttribute('role','status');
+    const bring=button(tray,'import','带入安全框'),native=button(tray,'native','使用原生框');
+    const restore=button(tray,'restore','切回安全框');
+    const back=button(tray,'back','恢复原文');
+    for(const type of ['keydown','keyup','keypress','input','beforeinput','paste','click','compositionstart','compositionend'])
+        root.addEventListener(type,e=>{if(e.key!=='Escape')e.stopPropagation();});
+    return {host,root,bar,field,toggle,label,send,tray,status,bring,native,restore,back};
+}

@@ -128,11 +128,10 @@ const fixtures={
       assert.deepEqual(await sent(),afterReply);
       delete hooks.verifyDraft;
 
-      // A site menu can own Enter even when it does not cover the editor.
-      // Closing our own toolbox must never suppress that separate guard.
+      // A selected candidate can own Enter even when the menu doesn't cover the editor.
       await page.evaluate(()=>{
         const menu=document.createElement('div');
-        menu.id='picker';menu.role='menu';menu.innerHTML='<button role="menuitem">😀</button>';
+        menu.id='picker';menu.role='menu';menu.innerHTML='<button role="menuitem" aria-selected="true">😀</button>';
         document.body.append(menu);
       });
       await page.evaluate(()=>selectDraft());
@@ -141,10 +140,11 @@ const fixtures={
       await field.press('Enter');
       await page.locator('#ct-toast').filter({hasText:'请先关闭菜单'}).waitFor();
       assert.deepEqual(await sent(),afterReply);
-      await page.locator('#picker').evaluate(n=>n.remove());
+      await page.locator('#picker button').evaluate(n=>n.removeAttribute('aria-selected'));
       await field.press('Enter');
       await page.waitForFunction(()=>sent.length===4);
       assert.deepEqual(await sent(),[...afterReply,'MenuTest']);
+      await page.locator('#picker').evaluate(n=>n.remove());
       const typeDraft=async text=>{
         await page.evaluate(()=>selectDraft());
         await page.keyboard.insertText(text);
@@ -160,13 +160,22 @@ const fixtures={
           if(remove)quote.remove();
         },remove);
         await field.press('Enter');
-        await page.locator('#ct-toast').filter({hasText:'引用已变化'}).waitFor();
-        assert.deepEqual(await sent(),baseline);
-        await field.press('Enter');
         await page.waitForFunction(n=>sent.length>n,baseline.length);
         assert.deepEqual(await page.evaluate(n=>sent.splice(n),baseline.length),[text]);
         await page.locator('[data-reply-to]').evaluateAll(nodes=>nodes.forEach(n=>n.remove()));
       }
+      await typeDraft('In flight');
+      hooks.verifyDraft=async d=>{
+        if(d.stage==='send')await field.evaluate(n=>{
+          const quote=document.createElement('div');
+          quote.dataset.replyTo='456';n.before(quote);quote.remove();
+        });
+        return 'ok';
+      };
+      await field.press('Enter');
+      await page.locator('#ct-toast').filter({hasText:'不一致'}).waitFor();
+      delete hooks.verifyDraft;
+      assert.deepEqual(await sent(),baseline);
       await typeDraft('Repeat');
       await field.press('Enter');
       await page.waitForFunction(n=>sent.length>n,baseline.length);

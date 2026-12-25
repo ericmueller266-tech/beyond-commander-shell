@@ -1,10 +1,21 @@
-    function modalBlocks(input, menuOnly = false) {
+    function modalBlocks(input, menuOnly = false, nativePlain = false) {
+  // Only an explicit plain-text send may ignore an idle menu. A focused or
+  // linked picker can still own Enter even when it doesn't cover the button.
+  function idleMenu(n) {
+    if (!nativePlain || !n.matches('[role="menu"],[role=dialog][data-testid*="emoji" i],[role=dialog][aria-label*="emoji" i],[role=dialog][aria-label*="表情"]') ||
+        n.matches('dialog,[aria-modal=true],.dlg-overlay,.gif-overlay') || n.querySelector('[contenteditable=true],textarea,input[type=file]')) return false;
+    const owner=input.closest('[aria-controls],[aria-owns],[aria-activedescendant],[aria-expanded=true]');
+    if (owner && (owner.matches('[aria-expanded=true]') ||
+        ['aria-controls','aria-owns','aria-activedescendant'].some(k=>
+          owner.getAttribute(k)?.split(/\s+/).some(id=>id && n.contains(document.getElementById(id)))))) return false;
+    return !n.contains(document.activeElement) && !n.querySelector('[aria-selected=true],[aria-activedescendant],[role=option],[role=listbox]');
+  }
   return [...document.querySelectorAll(menuOnly ? '[role="menu"]' :
     'dialog[open],[aria-modal="true"],[role="dialog"],[role="alertdialog"],[role="menu"],.dlg-overlay,.gif-overlay')]
     .some(n => !n.contains(input) && !n.closest('[hidden],[aria-hidden="true"]') &&
-      n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden');
+      n.getClientRects().length && getComputedStyle(n).visibility !== 'hidden' && !idleMenu(n));
 }
-    function watchComposer(input) {
+    function watchComposer(input, allowIdleMenu = false) {
   const area = input.closest('footer,.CompositionArea,.module-composition-area,[data-testid="conversation-compose-box"],[class*="composer" i],form') || input.parentElement;
   const selector = '.module-quote,[data-testid*="quoted" i],[data-testid*="reply-context" i],[data-testid*="reply-preview" i],[data-quoted-message-id],[data-reply-to],[class*="reply-preview" i],[aria-label^="Replying to" i],[aria-label^="正在回复"]';
   const quote = () => area?.querySelector(selector) || null;
@@ -32,20 +43,22 @@
   }
   const version=entry?.read(), thread=btSite.threadRevision?.();
   const header=messageRules.fallbackHeader(input);
-  function plainSurface() {
+  function plainSurface(nativePlain) {
     // A restored editor may be nested below a sibling quote or attachment tray.
     const scope=input.closest('footer,.CompositionArea') || area;
-    return !original && !scope.querySelector(selector) && !input.closest('dialog,[role=dialog],[aria-modal=true]') &&
+    const quoted=scope.querySelector(selector);
+    return (!original && !quoted || nativePlain && quoted===original && !input.contains(quoted)) && !input.closest('dialog,[role=dialog],[aria-modal=true]') &&
       !composerAdapter.hasPreview(scope) && ![...scope.querySelectorAll('input[type=file]')].some(n=>n.files?.length);
   }
   // 发送只校验输入区。异步写入、修订和快捷回复仍需绑定原聊天。
   const sameQuote=() => version===entry?.read() && original === quote() && signature(original) === before;
-  const body=(plainOnly=false) => sameQuote() && !modalBlocks(input) &&
-    (!plainOnly || plainSurface());
+  const body=(plainOnly=false,nativePlain=allowIdleMenu) => sameQuote() && !modalBlocks(input,false,nativePlain) &&
+    (!plainOnly || plainSurface(nativePlain));
   const safe=(plainOnly=false) => body(plainOnly) &&
     (messageRules.hasThread?.() ?? true) && thread===btSite.threadRevision?.() &&
     header===messageRules.fallbackHeader(input);
   safe.body=body;
   safe.sameQuote=sameQuote;
+  safe.quoted=!!original;
   return safe;
 }
