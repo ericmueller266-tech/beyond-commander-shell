@@ -66,6 +66,7 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
       switch(m.op){
         case 'hello': return;
         case 'verifyDraft': {
+          if(m.data.text.length>12000){v='block';break;}
           const check=await s.send('Runtime.evaluate',{contextId:editorContext?.(),expression:'('+readEditor+')('+JSON.stringify(m.data.tag)+','+JSON.stringify(m.data.requireModel||['media','voice'].includes(m.data.stage)||m.data.stage!=='write'&&!MAIN?'media':'host')+')',returnByValue:true});
           if(check.result.value!==m.data.text){
             hooks.readFailure?.(check.result.value?.reason);
@@ -73,7 +74,7 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
           }
           if(hooks.verifyDraft){v=await hooks.verifyDraft(m.data);break;}
         }
-        case 'checkDraft': v=hooks.checkDraft?await hooks.checkDraft(m.data):
+        case 'checkDraft': v=m.data.text.length>12000?'block':hooks.checkDraft?await hooks.checkDraft(m.data):
           (m.data.language==='zh-CN'||/\p{Script=Han}/u.test(m.data.text)?'review':'ok');break;
         case 'storage.get': v={};for(const k of m.data.all?Object.keys(store):m.data.keys)if(k in store)v[k]=store[k];break;
         case 'storage.set': {const ch={};for(const [k,val] of Object.entries(m.data.items)){ch[k]={oldValue:store[k],newValue:val};store[k]=val;}

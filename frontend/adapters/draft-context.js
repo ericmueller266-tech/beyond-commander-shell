@@ -39,11 +39,13 @@
       !composerAdapter.hasPreview(scope) && ![...scope.querySelectorAll('input[type=file]')].some(n=>n.files?.length);
   }
   // 发送只校验输入区。异步写入、修订和快捷回复仍需绑定原聊天。
-  const body=(plainOnly=false) => version===entry?.read() && original === quote() && signature(original) === before && !modalBlocks(input) &&
+  const sameQuote=() => version===entry?.read() && original === quote() && signature(original) === before;
+  const body=(plainOnly=false) => sameQuote() && !modalBlocks(input) &&
     (!plainOnly || plainSurface());
   const safe=(plainOnly=false) => body(plainOnly) &&
     (messageRules.hasThread?.() ?? true) && thread===btSite.threadRevision?.() &&
     header===messageRules.fallbackHeader(input);
   safe.body=body;
+  safe.sameQuote=sameQuote;
   return safe;
 }

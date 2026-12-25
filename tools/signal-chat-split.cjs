@@ -75,7 +75,11 @@ export function saveChatSplit(messages,id,title,options){
 module.exports = function signalChatSplit(app) {
   fs.copyFileSync(path.join(__dirname, '../installer/signal-tests/chat-split.test.mjs'), path.join(app, 'test/chat-split.test.mjs'));
   const pub = path.join(app, 'public');
-  edit(path.join(pub, 'chat-export.js'), [['export function installTranscriptCopy(', SPLIT + 'export function installTranscriptCopy(', 'export function saveChatSplit(']]);
+  edit(path.join(pub, 'chat-export.js'), [
+    ['export function installTranscriptCopy(', SPLIT + 'export function installTranscriptCopy(', 'export function saveChatSplit('],
+    // Omitting even one edge space makes a single-message selection partial.
+    ['if(value.trim()!==bounds.toString().trim())whole=false;', 'if(value!==bounds.toString())whole=false;'],
+  ]);
   const hist = path.join(pub, 'history.js');
   let s = fs.readFileSync(hist, 'utf8').replace(/\r\n/g, '\n');
   if (!s.includes('saveChatSplit')) {

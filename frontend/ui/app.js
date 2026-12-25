@@ -2049,7 +2049,7 @@ async function askQuit() {
   if (saved === 'quit') { await api.quit(); return; }
   if (saved === 'tray' && await api.win('tray')) return;
   const remember = el('input', { type: 'checkbox' });
-  const action = await openModal('关闭出海指挥舱', [
+  const action = await openModal('关闭' + $('commanderName').textContent, [
     el('p', { text: '收进托盘后，当前工作区继续运行。点击右下角的指挥舱图标可恢复窗口。' }),
     el('p', { text: '选择退出会关闭已打开的分身和环境，并释放收进来的外部窗口。' }),
     el('label', {}, remember, ' 记住此选择')

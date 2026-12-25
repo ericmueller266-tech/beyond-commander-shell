@@ -777,14 +777,14 @@ function createWorkbenchTabs(host){
         return JSON.stringify([prov, URLS[prov] || '', (prov === 'google' || prov === 'edge' || prov === 'local' || prov === 'hymt' || prov === 'off') ? '' : getModel(prov), ...(isAIProvider(prov) ? configSignatureParts(tonePrompt(getCustomPrompt(cfg.prompts, which),cfg.tone), normalizeAPIFormat(prov, cfg.profiles?.[prov]?.apiFormat)) : [])]);
     }
 
-    function getBubbleCacheKey(src, to,contextMessages=[]) {
+    function getBubbleCacheKey(src, to,contextMessages=[],incoming) {
         const hints=isAIProvider(cfg.bubble)?webInstruction('bubble',src,to):'';
-        return JSON.stringify([...(usesContext(cfg.bubble) ? ['context-v3',webChatKey()] : []), channelSignature('bubble'), to, src,...(hints?[promptSignature(hints)]:[]),...(contextMessages.length?[contextSignature(contextMessages)]:[])]);
+        return JSON.stringify([...(usesContext(cfg.bubble) ? ['context-v4',webChatKey(),incoming] : []), channelSignature('bubble'), to, src,...(hints?[promptSignature(hints)]:[]),...(contextMessages.length?[contextSignature(contextMessages)]:[])]);
     }
 
-    function getCachedBubble(src, to,contextMessages=[]) {
+    function getCachedBubble(src, to,contextMessages=[],incoming) {
         const manual=correctionFor(cfg.workbench,{scope:webChatKey(),lane:'bubble',to,source:src,variant:webVariant('bubble',src,to,contextMessages)});if(manual)return manual.text;
-        const item = bubbleCache[getBubbleCacheKey(src, to, contextMessages)];
+        const item = bubbleCache[getBubbleCacheKey(src, to, contextMessages,incoming)];
         if (item && item.text && !TC.dialogueEcho(item.text,src)) {
             item.t = Date.now();
             return item.text;
@@ -792,8 +792,8 @@ function createWorkbenchTabs(host){
         return null;
     }
 
-    function setCachedBubble(src, to, text,contextMessages=[]) {
-        const k=getBubbleCacheKey(src,to,contextMessages),entry={text,t:Date.now()};
+    function setCachedBubble(src, to, text,contextMessages=[],incoming) {
+        const k=getBubbleCacheKey(src,to,contextMessages,incoming),entry={text,t:Date.now()};
         bubbleCache[k]=entry;dirtyCache.set(k,entry);
         saveBubbleCache();
     }
@@ -988,8 +988,28 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
         if(!exists&&record.configRevision!==configRev)throw Error('翻译设置已变化，请重新打开修订');
         if(!exists&&record.lane==='draft'&&(!r||r.original!==record.source||r.translated!==record.text))throw Error('草稿已变化，未写入旧修订');
         if(record.lane==='draft'){const problem=chineseProblem(text);if(problem&&record.to!=='ja')throw Error(problem.message);if(text.length>12000)throw Error('修订超过草稿长度限制');}
-        const old=cfg,el=editor,mark=stamp(el),oldText=value(el),oldReview=r;cfg={...cfg,workbench:rememberCorrection(cfg.workbench,{...record,text})};if(!await saveCfg()){cfg=old;throw Error('修订保存失败，原数据保留');}
-        if(record.lane==='draft'&&oldReview&&oldReview.original===record.source&&editor===el&&stamp(el)===mark&&value(el)===oldText&&oldReview.translated===oldText){writing=true;try{if(!await forceSetText(el,text))throw Error('修订已记住，但填入未稳定，请核对输入框');if(editor!==el||stamp(el)!==mark)throw Error('聊天已切换，未授权发送');observed=value(el);editRev++;translated=snapshot(el);lastOriginal=record.source;lastTranslated=value(el);review={...snapshot(el),original:record.source,translated:value(el),language:record.to,provider:oldReview.provider,memoryVariant:record.variant,contextMessages:record.context||[]};}finally{writing=false;}}
+        const old=cfg,applyDraft=record.lane==='draft'&&r&&r.original===record.source&&r.language===record.to&&
+            r.memoryVariant===record.variant&&(!exists||r.translated===record.text);
+        cfg={...cfg,workbench:rememberCorrection(cfg.workbench,{...record,text})};
+        if(!await saveCfg()){cfg=old;throw Error('修订保存失败，原数据保留');}
+        if(applyDraft){
+            // 写入和存储回显都会更新配置版本，重核当前语言和翻译设置，沿用翻译时的会话、正文和引用。
+            const owner={...r,epoch,config:configRev};
+            const el=owner.el;
+            productivity.close(false);
+            if(composing||writing||outgoing||!valid(owner)||owner.chatRevision!==chatRevision||record.scope!==webChatKey()||
+                record.to!==cfg.lang||webVariant('draft',record.source,record.to,r.contextMessages)!==record.variant)
+                throw Error('修订已记住，输入框、设置或引用已变化，未应用到草稿');
+            writing=true;
+            try{
+                if(!await forceSetText(el,text))throw Error('修订已记住，但填入未稳定，请核对输入框');
+                if(editor!==el||stamp(el)!==owner.mark)throw Error('聊天已切换，未授权发送');
+                observed=value(el);editRev++;translated=snapshot(el);lastOriginal=record.source;lastTranslated=observed;
+                review={...translated,original:record.source,translated:observed,language:record.to,provider:r.provider,memoryVariant:record.variant,contextMessages:r.contextMessages};
+                notify('修订已记住并填入草稿，请核对后发送');
+            }finally{writing=false;}
+            gate.remember(el);
+        }
         refreshCorrection(record,old.workbench);
         scheduleScan();
     }

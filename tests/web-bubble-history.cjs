@@ -83,9 +83,13 @@ test('ignore unchanged English history and bound local retries',async()=>{
  assert.equal(await f.draw('1',src),'译文');assert.equal(f.calls(),4);
  const num=fixture(['11']);assert.equal(await num.draw('1','11'),'11');assert.equal(num.calls(),1);
 });
-test('stable chat route without DOM message ids restores previously displayed text',async()=>{
- const f=fixture();assert.equal(await f.draw(null,'hi'),'译文1');f.setHistory(['older messages']);
+test('without DOM message ids restore only the same context, including after a reload',async()=>{
+ const f=fixture();assert.equal(await f.draw(null,'hi'),'译文1');
  assert.equal(await f.draw(null,'hi'),'译文1');assert.equal(f.calls(),1);
+ f.setHistory(['older messages']);
+ assert.equal(await f.draw(null,'hi'),'译文2');assert.equal(f.calls(),2);
+ f.clearMemory();f.setHistory(['hello']);
+ assert.equal(await f.draw(null,'hi'),'译文1');assert.equal(f.calls(),2);
 });
 
 test('relative labels never replace a live row or partition its archive',async()=>{
@@ -108,7 +112,7 @@ test('relative labels never replace a live row or partition its archive',async()
    assert.equal(records.get(node),record);
  }
  assert.equal(removed,0);assert.equal(f.calls(),1);assert.equal(record.ready,true);
- f.clearMemory();
+ f.clearMemory();f.setHistory(['hello']);
  assert.equal(await f.draw(null,'hi'),record.output);assert.equal(f.calls(),1);
  label='2026-12-19T12:01:00Z';
  const dated={...record,...context.bubbleAnchor(node)};
@@ -117,9 +121,10 @@ test('relative labels never replace a live row or partition its archive',async()
  assert.equal(context.sameBubble(node,dated),false);
 });
 
-for(const code of [401,429])test('only failed or explicitly refreshed rows use changed settings after '+code,async()=>{
+for(const code of [401,429])for(const id of [null,'stable'])test('only failed or explicitly refreshed rows use changed settings after '+code+' id='+id,async()=>{
  const f=fixture(),{context:c,records}=f,calls=[];
- const node={source:'你好朋友',isConnected:true,closest:()=>null,after(row){row.previousElementSibling=this}};
+ if(!id)f.setHistory([]);
+ const node={source:'你好朋友',isConnected:true,closest:q=>id&&q.startsWith('[data-message-id]')?{getAttribute:()=>id}:null,after(row){row.previousElementSibling=this}};
  c.cfg.lang='en';
  c.request=(src,to,lane,force)=>{
    calls.push([c.cfg.bubble,to,force]);
@@ -132,11 +137,11 @@ for(const code of [401,429])test('only failed or explicitly refreshed rows use c
  Object.assign(c.cfg,{bubble:'deepl',draft:'google',model:'new',prompt:'new',translationContext:6});
  c.configRev++;c.cache.clear();
  assert.equal(await run(),ready);assert.equal(calls.length,2);
- f.clearMemory();assert.equal(await f.draw(null,node.source),'ok2');
+ f.clearMemory();assert.equal(await f.draw(id,node.source),'ok2');
  c.cfg.lang='fr';c.configRev++;
  assert.equal((await run()).output,'ok3');
  assert.equal((await run(true)).output,'ok4');
- f.clearMemory();assert.equal(await f.draw(null,node.source),'ok4');
+ f.clearMemory();assert.equal(await f.draw(id,node.source),'ok4');
  assert.deepEqual(calls,[['hymt','en',false],['google','en',false],['deepl','fr',false],['deepl','fr',true]]);
 });
 

@@ -16,6 +16,7 @@ const editor=require('esbuild').buildSync({
     });
     // 浏览器原生全选可能在跨段落时被 ProseMirror 的选区同步覆盖。
     window.selectDraft=()=>{view.focus();view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));};
+    window.clearDraft=()=>view.dispatch(view.state.tr.delete(0,view.state.doc.content.size));
     window.sent=[];
     const send=e=>sent.push(e&&e.type==='keydown'?e.type+':'+e.keyCode:
       view.state.doc.textBetween(0,view.state.doc.content.size,'\\n'));
@@ -144,6 +145,47 @@ const fixtures={
       await field.press('Enter');
       await page.waitForFunction(()=>sent.length===4);
       assert.deepEqual(await sent(),[...afterReply,'MenuTest']);
+      const typeDraft=async text=>{
+        await page.evaluate(()=>selectDraft());
+        await page.keyboard.insertText(text);
+      };
+      const baseline=await sent();
+      for(const remove of [false,true]){
+        const text=remove?'Reply removed':'Reply added';
+        await typeDraft(text);
+        await field.evaluate((n,remove)=>{
+          const quote=document.createElement('div');
+          quote.dataset.replyTo='123';quote.textContent='Original';
+          n.before(quote);
+          if(remove)quote.remove();
+        },remove);
+        await field.press('Enter');
+        await page.locator('#ct-toast').filter({hasText:'引用已变化'}).waitFor();
+        assert.deepEqual(await sent(),baseline);
+        await field.press('Enter');
+        await page.waitForFunction(n=>sent.length>n,baseline.length);
+        assert.deepEqual(await page.evaluate(n=>sent.splice(n),baseline.length),[text]);
+        await page.locator('[data-reply-to]').evaluateAll(nodes=>nodes.forEach(n=>n.remove()));
+      }
+      await typeDraft('Repeat');
+      await field.press('Enter');
+      await page.waitForFunction(n=>sent.length>n,baseline.length);
+      assert.deepEqual(await page.evaluate(n=>sent.splice(n),baseline.length),['Repeat']);
+      await page.evaluate(()=>clearDraft());
+      await page.waitForTimeout(420);
+      await page.keyboard.insertText('Repeat');
+      await page.waitForTimeout(800);
+      assert.equal(await field.innerText(),'Repeat');
+      await field.evaluate(n=>Object.assign(n.style,{maxHeight:'140px',overflow:'auto',overflowWrap:'anywhere'}));
+      await typeDraft('a'.repeat(12001));
+      await field.press('Enter');
+      await page.locator('#ct-toast').filter({hasText:'请分段发送'}).waitFor();
+      assert.deepEqual(await sent(),baseline);
+      await typeDraft('a'.repeat(12000));
+      await field.press('Enter');
+      await page.waitForFunction(n=>sent.length>n,baseline.length);
+      assert.deepEqual(await page.evaluate(n=>sent.splice(n),baseline.length),['a'.repeat(12000)]);
+      await typeDraft('MenuTest');
       await replies.click();
       await manage.click();
       await fill('Chinese');

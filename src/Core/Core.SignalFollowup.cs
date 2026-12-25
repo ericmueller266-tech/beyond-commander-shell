@@ -16,12 +16,17 @@ internal static partial class Core
         return result;
     }
 
-    static JsonObject SdWebBody(JsonObject shared,JsonNode revision)
+    static JsonObject SdWebBody(JsonObject shared,JsonNode revision,JsonNode baseNote)
     {
         var fields=new JsonObject();
         foreach(var k in ContactStore.FieldNames)fields[k]=shared[k]?.DeepClone();
-        fields["notes"]=shared["notes"]?.DeepClone();
-        return new JsonObject{["revision"]=revision.DeepClone(),["fields"]=fields,["records"]=shared["records"].DeepClone()};
+        var body=new JsonObject{["revision"]=revision.DeepClone(),["fields"]=fields,["records"]=shared["records"].DeepClone()};
+        // Omission leaves the separate note store untouched. Only edits need both copies for concurrency control.
+        if(J.Str(shared,"notes")!=J.Str(baseNote)){
+            fields["notes"]=shared["notes"].DeepClone();
+            body["baseNote"]=baseNote.DeepClone();
+        }
+        return body;
     }
 
     static JsonObject SdMergeContact(JsonNode local,JsonNode before,JsonObject web)
@@ -98,8 +103,6 @@ internal static partial class Core
             if(local==null&&J.N0(web,"revision")==0&&J.Str(web["fields"],"notes")=="")return;
             var merged=SdMergeContact(local,previous,web);
             var shared=SdShared(merged);
-            var outgoing=SdWebBody(shared,web["revision"]);
-            outgoing["baseNote"]=web["fields"]["notes"].DeepClone();
             var remote=web["fields"].DeepClone().AsObject();
             remote["records"]=web["records"].DeepClone();
             bool send=!crmEq(SdShared(remote),shared);
@@ -113,6 +116,7 @@ internal static partial class Core
                     t.signalSyncWarning=key+reason;
                     toast("Signal 客户跟进未同步，本地资料已保留。"+reason,"warn");
                 }
+                var outgoing=SdWebBody(shared,web["revision"],web["fields"]["notes"]);
                 if(SdFollowupProblem(outgoing,out var body) is string problem){Warn(problem);return;}
                 using var write=new HttpRequestMessage(HttpMethod.Post,url);
                 write.Headers.Add("X-Commander-Profile",profile);

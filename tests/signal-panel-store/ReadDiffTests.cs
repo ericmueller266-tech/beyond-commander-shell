@@ -268,6 +268,12 @@ static partial class BridgeDiffTests
         Check(notes.Read(cid)=="web","followup: preserve concurrent note");
         Check((int)saved.StatusCode==200 && (int)stale.StatusCode==409 && events.Count==2 &&
             (string)events[0]["type"]=="conversations" && (string)events[1]["conversationId"]=="aci:first","followup: only committed update broadcasts");
+        string webNote=new string('字',700000)+"😊";
+        notes.Set(cid,webNote);
+        using var fields=new MemoryStream("""{"revision":1,"fields":{"job":"new"},"records":[]}"""u8.ToArray());
+        using var changed=await api.Handle(url,"POST",false,"9301",account,binding,fields,default);
+        Check(changed.IsSuccessStatusCode && notes.Read(cid)==webNote && (string)contacts.Read("aci:first")["fields"]["job"]=="new" &&
+            events.Count==3 && (string)events[2]["type"]=="followup","followup: field update preserves concurrent large web note");
     }
 
     sealed class ReviewClock : TimeProvider
