@@ -74,7 +74,9 @@ aside{position:fixed;display:flex;align-items:center;flex-wrap:wrap;gap:5px;max-
     const tray=make('aside',null,root);
     const status=make('span','',tray);status.dataset.safe='status';status.setAttribute('role','status');
     const back=button(tray,'back','恢复原文');
+    const swap=button(tray,'swap','切换草稿');
+    swap.hidden=true;
     for(const type of ['keydown','keyup','keypress','input','beforeinput','paste','click','compositionstart','compositionend'])
         root.addEventListener(type,e=>{if(e.key!=='Escape')e.stopPropagation();});
-    return {host,root,field,shield,label,send,tray,status,back};
+    return {host,root,field,shield,label,send,tray,status,back,swap};
 }

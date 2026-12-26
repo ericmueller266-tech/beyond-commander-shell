@@ -328,6 +328,33 @@ test('revocation while verifying keeps the lock and invalidates late success eve
   assert.equal(f.sends.length, 0);
 });
 
+test('a second draft IME commit requires a fresh final read and cannot revive a cancelled dispatch', async () => {
+  for (const outcome of ['match', 'cancel', 'mismatch']) {
+    const f = fixture();
+    let finish;
+    const waiting = new Promise(resolve => {
+      f.draft.waitForComposition = () => new Promise(done => {
+        finish = done;
+        resolve();
+      });
+    });
+    const result = f.gate.release(f.el, f.button);
+    await waiting;
+    assert.equal(f.gate.phase, 'verifying');
+    assert.equal(f.sends.length, 0);
+    assert.equal(f.cleared, 1);
+    if (outcome === 'cancel') f.gate.cancel();
+    if (outcome === 'mismatch') f.changed = true;
+    delete f.draft.waitForComposition;
+    finish();
+    await result;
+    assert.equal(f.reads.length, outcome === 'cancel' ? 1 : 2);
+    assert.equal(f.cleared, f.reads.length);
+    assert.equal(f.sends.length, outcome === 'match' ? 1 : 0);
+    assert.equal(f.gate.phase, 'idle');
+  }
+});
+
 test('a failed local read still needs the host and cannot be overridden by approval', async () => {
   const f = fixture({ exact: () => false });
   assert.equal(await f.gate.verify(f.el, 'other', 'en'), false);

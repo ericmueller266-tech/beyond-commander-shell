@@ -24,34 +24,63 @@ const bundle = (contents) => esbuild.buildSync({
 }).outputFiles[0].text;
 
 const lexical = bundle(`
-  import {createEditor,$createParagraphNode,$createTextNode,$getRoot,$getSelection,CONTROLLED_TEXT_INSERTION_COMMAND,PASTE_COMMAND,COMMAND_PRIORITY_EDITOR} from 'lexical';
+  import {DecoratorNode,createEditor,$createParagraphNode,$createTextNode,$getRoot,$getSelection,CONTROLLED_TEXT_INSERTION_COMMAND,PASTE_COMMAND,COMMAND_PRIORITY_EDITOR} from 'lexical';
   const box=document.getElementById('entry');
-  const editor=createEditor({namespace:'chat',onError(e){throw e}});
-  editor.setRootElement(box);
-  editor.registerCommand(CONTROLLED_TEXT_INSERTION_COMMAND,event=>{
-    const text = typeof event === "string" ? event : event.data;
-    if (text == null || !$getSelection()) return false;
-    $getSelection().insertText(text);
-    return true;
-  },COMMAND_PRIORITY_EDITOR);
-  editor.registerCommand(PASTE_COMMAND,e=>{
-    if (!e.clipboardData || !$getSelection()) return false;
-    e.preventDefault();
-    const text=e.clipboardData.getData('text/plain');
-    if(window.paragraphPaste){
-      $getRoot().clear().append(...text.split(String.fromCharCode(10)).map(line=>{
-        const p=$createParagraphNode();
-        return line?p.append($createTextNode(line)):p;
-      }));
-    }else $getSelection().insertRawText(text);
-    return true;
-  },COMMAND_PRIORITY_EDITOR);
+  class PickerEmoji extends DecoratorNode {
+    static getType(){return 'emoji';}
+    static clone(node){return new PickerEmoji(node.__key);}
+    getTextContent(){return '😍';}
+    createDOM(){
+      const span=document.createElement('span'), img=document.createElement('img');
+      img.alt=this.getTextContent();
+      span.append(img);
+      return span;
+    }
+    updateDOM(){return false;}
+    decorate(){return null;}
+    exportJSON(){return {...super.exportJSON(),emoji:this.getTextContent()};}
+  }
+  function createChatEditor(box){
+    const editor=createEditor({namespace:'chat',nodes:[PickerEmoji],onError(e){throw e}});
+    editor.setRootElement(box);
+    editor.registerCommand(CONTROLLED_TEXT_INSERTION_COMMAND,event=>{
+      const text = typeof event === "string" ? event : event.data;
+      if (text == null || !$getSelection()) return false;
+      $getSelection().insertText(text);
+      return true;
+    },COMMAND_PRIORITY_EDITOR);
+    editor.registerCommand(PASTE_COMMAND,e=>{
+      if (!e.clipboardData || !$getSelection()) return false;
+      e.preventDefault();
+      const text=e.clipboardData.getData('text/plain');
+      if(window.paragraphPaste){
+        $getRoot().clear().append(...text.split(String.fromCharCode(10)).map(line=>{
+          const p=$createParagraphNode();
+          return line?p.append($createTextNode(line)):p;
+        }));
+      }else $getSelection().insertRawText(text);
+      return true;
+    },COMMAND_PRIORITY_EDITOR);
+    return editor;
+  }
+  const editor=createChatEditor(box);
+  window.mountCaption=()=>{
+    const caption=createChatEditor(document.querySelector('#caption'));
+    window.captionText=()=>caption.getEditorState().read(()=>$getRoot().getTextContent());
+  };
   window.useParagraphs=()=>{
     window.paragraphPaste=true;
     // Simulate an unexportable custom node without replacing Lexical's model or DOM.
     Object.getPrototypeOf(editor.getEditorState()).toJSON=()=>{throw Error('export unavailable')};
   };
   window.draft=value=>editor.update(()=>{const root=$getRoot();root.clear();root.append($createParagraphNode().append($createTextNode(value)));},{discrete:true});
+  window.pickImageEmoji=(prefix='')=>editor.update(()=>{
+    const p=$createParagraphNode();
+    if(prefix)p.append($createTextNode(prefix));
+    p.append(new PickerEmoji());
+    $getRoot().clear().append(p);
+    p.selectEnd();
+  },{discrete:true});
   window.bodyText=()=>editor.getEditorState().read(()=>$getRoot().getTextContent());
 `);
 

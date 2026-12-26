@@ -18,7 +18,7 @@ async function panel(page, session) {
         if(!this.host.isConnected)throw Error('panel detached');
         return Object.fromEntries([...this.querySelectorAll('[data-safe]')].map(el=>{
           const b=el.getBoundingClientRect(), x=b.x+b.width/2, y=b.y+b.height/2;
-          return [el.dataset.safe, {value:el.value??el.textContent, placeholder:el.placeholder, disabled:el.disabled, x, y,
+          return [el.dataset.safe, {value:el.value??el.textContent, placeholder:el.placeholder, disabled:el.disabled, busy:el.ariaBusy==='true', readOnly:el.readOnly, x, y,
             visible:b.width>0&&b.height>0&&getComputedStyle(el).visibility==='visible',
             clickable:el.contains(this.elementFromPoint(x,y))}];
         }));
@@ -83,7 +83,7 @@ async function panel(page, session) {
   };
   const fill=text=>ui.fill('field',text);
   const enter=()=>page.keyboard.press('Enter');
-  const wait=text=>ui.until(s=>s.field.value===text);
+  const wait=text=>ui.until(s=>s.field.value===text && (text!=='' || !s.field.busy));
   const expectSent=async text=>{
     await page.waitForFunction(()=>window.sent.length>0);
     await wait('');
@@ -267,6 +267,91 @@ async function panel(page, session) {
     assert.deepEqual(await sent(),[]);
     delete host.store['bt:hanMode:v1'];
     console.log('PASS role, size, visibility, removal, mid-send failure and deliberate recovery');
+    // Block a specific verification stage instead of racing a wall-clock delay.
+    // All typing goes to the active control, without clicking the safe field again.
+    function holdCheck(stage){
+      let signal,release;
+      const reached=new Promise(resolve=>{signal=resolve;});
+      const result=new Promise(resolve=>{release=resolve;});
+      host.hooks.verifyDraft=async d=>{
+        if(d.stage!==stage)return 'ok';
+        signal();
+        return result;
+      };
+      return {
+        async ready(){
+          assert(await Promise.race([reached.then(()=>true),page.waitForTimeout(4000)]),'missing '+stage);
+        },
+        resume(decision='ok'){delete host.hooks.verifyDraft;release(decision);}
+      };
+    }
+    const noNativeChinese=async()=>assert.deepEqual(await page.evaluate(()=>edits.filter(t=>/\p{Script=Han}/u.test(t))),[]);
+    await load();await fill('First');
+    const pendingWrite=holdCheck('write');
+    await enter();await page.keyboard.type('Next');
+    await pendingWrite.ready();
+    await ui.until(s=>s.field.busy && !s.field.readOnly && s.field.value==='Next');
+    await enter();await enter();pendingWrite.resume();
+    await page.waitForFunction(()=>sent.length===2);await wait('');
+    assert.deepEqual(await sent(),['First','Next']);
+    await load();await fill('第一条');await enter();await wait('Hello');
+    const pendingSend=holdCheck('send');
+    await ui.click('send');await pendingSend.ready();
+    assert.equal(await native(),'Hello');
+    await session.send('Input.imeSetComposition',{text:'xiatiao',selectionStart:7,selectionEnd:7});
+    await ui.until(s=>s.field.value==='xiatiao' && s.field.busy);
+    pendingSend.resume();
+    await page.waitForTimeout(80);
+    assert.deepEqual(await sent(),[]);
+    await page.keyboard.insertText('下一条');
+    await page.waitForFunction(()=>sent.length===1);
+    await wait('下一条');await noNativeChinese();
+    assert.equal(await native(),'');
+    await page.waitForTimeout(120);
+    output='Next message';await enter();await wait(output);await enter();
+    await page.waitForFunction(()=>sent.length===2);await wait('');
+    assert.deepEqual(await sent(),['Hello','Next message']);await noNativeChinese();
+    await load();await page.evaluate(()=>draft('stale'));
+    await fill('First');await enter();
+    await session.send('Input.imeSetComposition',{text:'ni',selectionStart:2,selectionEnd:2});
+    await ui.until(s=>s.field.value==='ni' && s.field.busy);
+    await page.keyboard.insertText('你好');
+    await page.waitForFunction(()=>sent.length===1);
+    await wait('你好');await noNativeChinese();
+    assert.deepEqual(await sent(),['First']);assert.equal(await native(),'');
+    console.log('PASS consecutive Enter, type immediately, IME during replacement and across dispatch');
+
+    await load();output='First';await fill('原稿');await enter();await wait(output);
+    await fill('First edited');
+    const failedWrite=holdCheck('write');
+    await enter();await failedWrite.ready();
+    await page.keyboard.insertText('第二条');await enter();
+    failedWrite.resume('block');
+    await ui.until(s=>!s.field.busy && s.field.value==='第二条' && s.swap.clickable && s.status.value.includes('未发送'));
+    assert.deepEqual(await sent(),[]);await noNativeChinese();
+    await ui.click('swap');await wait('First edited');
+    await page.keyboard.type('!');await wait('First edited!');
+    await page.keyboard.press('Control+z');await wait('First edited');
+    await page.keyboard.press('Control+z');await wait('First');
+    await page.keyboard.press('Control+z');await wait('原稿');
+    await enter();await wait('First');await enter();
+    await page.waitForFunction(()=>sent.length===1);
+    await ui.until(s=>!s.field.busy && s.field.value==='第二条' && !s.swap.visible);
+    assert.deepEqual(await sent(),['First']);await noNativeChinese();
+    await load();await fill('One');
+    const editAgain=holdCheck('write');
+    await enter();await editAgain.ready();
+    await page.keyboard.type('Next');await ui.click('send');await page.keyboard.type('!');
+    editAgain.resume();await page.waitForFunction(()=>sent.length===1);
+    await ui.until(s=>!s.field.busy && s.field.value==='Next!');
+    assert.deepEqual(await sent(),['One']);
+    await load();await fill('One');
+    const leaveChat=holdCheck('write');
+    await enter();await leaveChat.ready();await page.keyboard.type('Two');await enter();
+    await change();leaveChat.resume();await wait('');
+    assert.deepEqual(await sent(),[]);assert(!(await ui.snapshot()).swap.visible);
+    console.log('PASS failed first draft and editable second draft, cancel queued gesture on edit or chat change');
+    output='Hello';
     const lines="One, let's go\nTwo\n\nFour 😊";
     const rootText=lines.split('\n').join('\n\n');
     for(const retry of [false,true]){
@@ -390,6 +475,34 @@ async function panel(page, session) {
     await page.locator('[data-testid=emoji-picker] button').click();await wait('你好😂');
     await page.waitForFunction(()=>bodyText()==='');
     output='Hello 😂';await enter();await wait(output);await ui.click('send');await expectSent(output);
+    // Real Lexical DecoratorNode, not a text emoji. Some paste handlers
+    // consume an empty payload without removing the selected image.
+    for(const failFirst of [false,true]){
+      await load();await fill('中文加表情');await page.locator('#face').click();
+      await page.locator('[data-testid=emoji-picker] button').evaluate(button=>{
+        const el=document.querySelector('#entry');
+        el.addEventListener('paste',event=>{
+          if(!event.clipboardData.getData('text/plain')){
+            event.stopImmediatePropagation();event.preventDefault();
+          }
+        },true);
+        button.parentNode.onclick=()=>{pickImageEmoji();button.parentNode.remove();};
+      });
+      await page.locator('[data-testid=emoji-picker] button').click();
+      await wait('中文加表情😍');output='A question 😍';await enter();await wait(output);
+      if(failFirst)host.hooks.verifyDraft=async()=> 'block';
+      await ui.click('send');
+      if(failFirst){
+        await ui.until(s=>s.status.value.includes('未发送') && s.field.value===output);
+        assert.deepEqual(await sent(),[]);delete host.hooks.verifyDraft;
+        await page.evaluate(()=>pickImageEmoji('Leftover '));
+        await fill('Plain retry');await enter();await expectSent('Plain retry');
+      }else await expectSent(output);
+      await noNativeChinese();
+      assert.equal(await page.locator('#entry img').count(),0);
+      assert.equal(await native(),'');
+    }
+    console.log('PASS native picker image before translation, stuck emoji and subsequent plain retry');
     output='Hello';
     console.log('PASS consecutive picker, mixed emoji clusters, invisible separators, translated emoji');
     host.store['gm:translate:inline-composer:'+new URL(url).origin]=false;
@@ -465,8 +578,8 @@ async function panel(page, session) {
       await page.locator('#media').evaluate(n=>n.remove());
     }
     console.log('PASS independent pure file, picture, video and voice with unrelated Chinese draft');
-    const openMedia=async kind=>{
-      await page.evaluate(kind=>{
+    const openMedia=async (kind,lexical=false)=>{
+      await page.evaluate(({kind,lexical})=>{
         const panel=document.createElement('section');
         panel.id='preview';
         panel.style.cssText='position:fixed;left:330px;top:60px;width:370px;padding:30px;background:white';
@@ -476,12 +589,13 @@ async function panel(page, session) {
           '<div role="textbox" contenteditable="true" aria-label="添加配文" style="min-height:32px" id="caption"></div>'+
           '<button aria-label="Send" id="mediaSend"><span data-icon="send">➤</span></button>';
         document.querySelector('#main').append(panel);
+        if(lexical)mountCaption();
         panel.querySelector('button').onclick=()=>{
-          sent.push([kind,document.querySelector('#caption').innerText.trim()]);
+          sent.push([kind,lexical?captionText():document.querySelector('#caption').innerText.trim()]);
           panel.remove();
         };
         panel.querySelector('#caption').focus();
-      },kind);
+      },{kind,lexical});
       await ui.until(s=>s.field.visible && s.field.placeholder==='添加配文');
     };
     for(const kind of ['image','gif']){
@@ -501,6 +615,61 @@ async function panel(page, session) {
       await openMedia(kind);await page.locator('#mediaSend').click();await wait('聊天草稿');
       assert.deepEqual(await sent(),[[kind,'Edited caption 😊'],[kind,'']]);
     }
+    // The background chat remains visible beside the preview. Both controls
+    // have live, independent Lexical models and separate Send buttons.
+    for(const kind of ['gif','image']){
+      await load();await fill('聊天草稿');await enter();await wait('Hello');
+      await fill('Edited message 😍');
+      host.hooks.verifyDraft=async()=> 'block';
+      await enter();await ui.until(s=>s.status.value.includes('未发送'));
+      delete host.hooks.verifyDraft;
+      await page.evaluate(()=>pickImageEmoji());
+      await openMedia(kind,true);await wait('');
+      await fill('中文配文');await enter();await wait('Hello');
+      if(kind==='image')await page.locator('#mediaSend').click();else await enter();
+      await wait('Edited message 😍');
+      assert.deepEqual(await sent(),[[kind,'Hello']]);
+      assert.equal(await native(),'😍');
+      await fill('Next chat');await enter();
+      await page.waitForFunction(()=>sent.length===2);await wait('');
+      assert.deepEqual(await sent(),[[kind,'Hello'],'Next chat']);
+      assert.equal(await native(),'');await noNativeChinese();
+    }
+    console.log('PASS real Lexical media caption beside an occupied chat, then resume chat');
+    // The page can restore focus to the chat behind a GIF preview while
+    // the caption is still being checked. Neither input may absorb new text.
+    for(const failed of [false,true]){
+      await load();await fill('已有草稿');await page.evaluate(()=>pickImageEmoji());
+      await openMedia('gif',true);await wait('');
+      await fill('配文');await enter();await wait('Hello');
+      const checking=holdCheck('write');
+      await page.locator('#mediaSend').click();await checking.ready();
+      await page.evaluate(()=>document.querySelector('#entry').focus());
+      await page.keyboard.insertText('下一条');
+      await ui.until(s=>s.field.busy && s.field.value==='下一条');
+      await enter();
+      assert.equal(await page.evaluate(()=>captionText()),'Hello');
+      assert.equal(await native(),'😍');
+      checking.resume(failed?'block':'ok');
+      if(failed){
+        await ui.until(s=>s.status.value.includes('未发送') && !s.field.busy && s.field.value==='Hello');
+        assert.deepEqual(await sent(),[]);
+        await page.locator('#mediaSend').click();
+      }
+      await ui.until(s=>!s.field.busy && s.field.placeholder==='输入消息' && s.field.value==='下一条' && s.swap.clickable);
+      assert.deepEqual(await sent(),[['gif','Hello']]);
+      await ui.click('swap');await wait('已有草稿');await noNativeChinese();
+      await ui.click('swap');await wait('下一条');await noNativeChinese();
+      assert.equal(await native(),'😍');
+    }
+    await load();await fill('聊天草稿');await openMedia('image',true);
+    await fill('Picture');const leaving=holdCheck('write');
+    await enter();await leaving.ready();await page.keyboard.insertText('下一条');
+    await change();leaving.resume();
+    await page.locator('#preview').evaluate(n=>n.remove());
+    await ui.until(s=>!s.field.busy && s.field.placeholder==='输入消息' && !s.field.value && !s.swap.visible);
+    assert.deepEqual(await sent(),[]);await noNativeChinese();
+    console.log('PASS caption focus recovery, typing during verification, failed retry and switching chats');
     await load('quick','zh-CN');await openMedia('gif');output='周末快乐';
     await fill('Happy weekend');await enter();await wait(output);
     await page.locator('#mediaSend').click();await wait('');

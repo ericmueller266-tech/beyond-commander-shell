@@ -154,7 +154,7 @@ test('failed page refresh cannot acknowledge the same settings without retrying'
     update();update();assert.equal(attempts,2);assert.equal(ctx.savedCfg.lang,'ja');
 });
 test('a new edit or IME composition during an asynchronous paste prevents retry',async()=>{
-    const body=extract(web,'async function forceSetText(el, text, allowIdleMenu=false, targetHan=false)', 'let addressField=');
+    const body=extract(web,'async function forceSetText(el, text, allowIdleMenu=false, targetHan=false, handoff=null)', 'let addressField=');
     for(const mode of ['edit','ime','revoked']){
         let draft='original',writes=0;
         const el={isConnected:true,focus(){},matches(){return false},dispatchEvent(){return true}};
