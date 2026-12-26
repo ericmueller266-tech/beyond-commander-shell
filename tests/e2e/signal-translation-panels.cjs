@@ -60,7 +60,7 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       assert.match(copies[i+3],/^Alex · .+\n abc\n😊 def $/);
     }
     await page.evaluate(async()=>{
-      localStorage.setItem('signal-workspace-translation-v1',JSON.stringify({productivity:{
+      localStorage.setItem('signal-workspace-translation-v1',JSON.stringify({draft:'local',productivity:{
         phrases:[{id:'first',title:'问候',group:'常用',body:'Hello!'}]
       }}));
       const {openMediaPicker}=await import('/adult-media-picker.js');
@@ -76,9 +76,12 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
         state.replyRevision=(state.replyRevision||0)+1;
       };
       const tools=installWorkspaceTools({state,sendPressed(event){
-        if(tools.authorize(event) && !tools.beforeSend())sent.push(document.querySelector('#composerInput').value);
+        if(!tools.authorize(event) || tools.beforeSend())return;
+        if(state.editing)return window.editFixture.submitEdit();
+        sent.push(document.querySelector('#composerInput').value);
       },
-        api:async()=>({}),toast(){},reloadThread(){}});
+        api:async url=>url==='/api/workspace'?{account:'test'}:url==='/api/translate'?{text:'Revised'}:{},toast(){},reloadThread(){}});
+      window.workspaceFixture={state,tools};
       window.switchChat=(id,text)=>{
         tools.scopeChanged(id);
         state.composerId=state.activeId=id;
@@ -141,6 +144,17 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     assert.equal(await page.evaluate(()=>localStorage.getItem('bt-signal-sidebar-w')),null);
     console.log('PASS Signal contact sidebar drag, avatars, unread, search and drawer');
     const rail=page.locator('#bt-rail');
+    const target=rail.locator('.bt-rail-brand');
+    assert.equal(await target.locator('strong').innerText(),'EN');
+    await target.click();
+    const sendLanguage=page.locator('#signalTranslationBar select').filter({has:page.locator('option[value="zh-CN"]')}).first();
+    await sendLanguage.selectOption('tr');
+    assert.equal(await target.locator('span').innerText(),'土耳其语');
+    await sendLanguage.selectOption('zh-CN');
+    assert.equal(await target.getAttribute('data-language'),'zh-CN');
+    assert.equal(await target.locator('span').innerText(),'中文');
+    await sendLanguage.selectOption('en');
+    await page.locator('#bt-dock header button').click();
     assert.deepEqual(await rail.locator('[data-bt-action]').evaluateAll(nodes=>nodes.map(n=>n.dataset.btAction)),['translate','replies','crm','media','replyClock','tools','more','settings','appearance','collapse']);
     const more=rail.locator('[data-bt-action=more]');
     const menu=page.locator('#bt-more-tools');
@@ -350,6 +364,42 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     await input.press('Enter');
     assert.deepEqual(await page.evaluate(()=>sent),['Back in chat','Hello😃','Hello 😃','Sounds good 😃','Reply 😊']);
     assert.deepEqual(prompts,[]);
+    // Drive the packaged edit and conversation-draft functions. Record the
+    // request locally so an edit can never be mistaken for a new message.
+    await page.evaluate(code=>{
+      const {state,tools:workspaceTools}=workspaceFixture;
+      const $=s=>document.querySelector(s),noop=()=>{};
+      const messageBelongsToActive=m=>m.conversationId===state.activeId;
+      const toMarkdown=t=>t,cancelReply=()=>{state.replyTo=null;state.replyRevision++};
+      const autoGrow=noop,updateSendEnabled=noop,closeEmojiPop=noop,renderPending=noop,renderReplyBanner=noop;
+      const requireSendTarget=()=>state.composerId===state.activeId,blockChinese=t=>/\p{Script=Han}/u.test(t);
+      const rowByMid=()=>null,parseFormatting=text=>({text}),validateOutgoingDraft=()=>true;
+      const scheduleRefreshActive=noop,toast=noop;
+      window.editedRequests=[];
+      const api=async(path,{body})=>{editedRequests.push([path,JSON.parse(body).text]);return {ok:true}};
+      window.editFixture=eval(code+'\n;({startEdit,cancelEdit,submitEdit,captureComposerDraft,restoreComposerDraft})');
+      window.editOriginal=()=>editFixture.startEdit({id:'m1',conversationId:'test',text:'Before 😄'});
+    },app.slice(app.indexOf('const conversationDrafts = new Map();'),app.indexOf('function recoverFailedDraft('))+
+      app.slice(app.indexOf('function startEdit(msg)'),app.indexOf('// ----- delete -----',app.indexOf('async function submitEdit()'))));
+    await page.evaluate(()=>{switchChat('test','Keep this draft 😄');editOriginal();});
+    assert.equal(await input.inputValue(),'Before 😄');
+    await input.fill('Cancelled');
+    await page.evaluate(()=>editFixture.cancelEdit());
+    assert.equal(await input.inputValue(),'Keep this draft 😄');
+    await page.evaluate(()=>{editOriginal();editFixture.captureComposerDraft('test');editFixture.cancelEdit(false);
+      switchChat('other','');switchChat('test','');editFixture.restoreComposerDraft('test');});
+    assert.equal(await input.inputValue(),'Keep this draft 😄');
+    await page.evaluate(()=>editOriginal());
+    await input.fill('编辑后再翻译');await input.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#composerInput').value==='Revised');
+    assert.deepEqual(await page.evaluate(()=>editedRequests),[]);
+    await input.fill('New line\nNice 😊');
+    await input.press('Enter');
+    await page.waitForFunction(()=>editedRequests.length===1);
+    assert.deepEqual(await page.evaluate(()=>editedRequests),[['/api/conversations/test/messages/m1/edit','New line\nNice 😊']]);
+    assert.equal(await input.inputValue(),'Keep this draft 😄');
+    assert.equal(await page.evaluate(()=>sent.length),5);
+    console.log('PASS Signal Web edit, cancel, switch, restore and save');
     await page.setViewportSize({width:1000,height:720});
     await page.evaluate(async()=>{
       const {editImage}=await import('/image-editor.js');

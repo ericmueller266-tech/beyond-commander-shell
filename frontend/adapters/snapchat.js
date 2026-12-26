@@ -58,6 +58,8 @@ function snapchat() {
     enterOnly: true,
     extra: true,
     trustedWrite: true,
+    secondary: chatDialogs('main[data-conversation-id],[class*=chat-input i],[data-testid*=compose i]',
+      '[contenteditable=true][role=textbox],textarea'),
     active: () => location.hostname === 'web.snapchat.com' || location.pathname.startsWith('/web'),
     isEnterOnly: snapEnter,
 // #messages
@@ -67,7 +69,10 @@ function snapchat() {
       return footer && {footer};
     },
     messages() {
-      return { fallback: true };
+      return {
+        draftRoute: /^\/(?:web\/)?[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/?$/i,
+        fallback: true,
+      };
     },
 // #endmessages
   };

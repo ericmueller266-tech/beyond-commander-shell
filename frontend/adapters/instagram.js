@@ -3,6 +3,8 @@ function instagram() {
     enterOnly: false,
     trustedWrite: true,
     popup: true,
+    secondary: chatDialogs('[data-pagelet*=IGD],main[data-conversation-id],[role=main] [role=textbox]',
+      '[data-slate-editor=true],.ProseMirror,[contenteditable=true][role=textbox],textarea'),
     active: () => location.pathname.startsWith('/direct/'),
 // #messages
     safeArea(el) {
@@ -49,6 +51,7 @@ function instagram() {
         return sat > 0.35 ? '我' : sat < 0.12 ? '对方' : '';
       }
       return {
+        draftRoute: /^\/direct\/t\/[^/]+\/?$/,
         pane: () => document.querySelector(IG_LIST),
         list: IG_LIST,
         fallback: true,

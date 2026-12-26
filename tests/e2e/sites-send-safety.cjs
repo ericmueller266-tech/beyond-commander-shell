@@ -48,18 +48,19 @@ const fixture=(site,wide=false)=>{
 // Exercise the editor contracts separately from the DOM, including a
 // late change between the host read and the website's click handler.
 function mountEditor(box,kind) {
-  window.draft='你好';
-  window.editEvents=[];
+  const state=box.dataset.initial===undefined?window:(box.fixture={});
+  state.draft=box.dataset.initial??'你好';
+  if(state===window)window.editEvents=[];
   const native=box.matches('textarea,input');
   const props=box.__reactProps$chat={contentEditable:!native};
-  const lines=()=>draft.split('\n');
+  const lines=()=>state.draft.split('\n');
   const blocks=()=>lines().map(text=>({type:'paragraph',children:[{type:'text',text}]}));
   const fiber=box.__reactFiber$chat={stateNode:box,return:{memoizedProps:{}}};
   if(native){
-    box._valueTracker={getValue:()=>draft};
-    Object.defineProperty(props,'value',{get:()=>draft});
-    box.value=draft;
-    box.addEventListener('input',()=>{window.draft=box.value;});
+    box._valueTracker={getValue:()=>state.draft};
+    Object.defineProperty(props,'value',{get:()=>state.draft});
+    box.value=state.draft;
+    box.addEventListener('input',()=>{state.draft=box.value;});
   }else{
     box.style.whiteSpace='pre-wrap';
     if(kind==='lexical'){
@@ -97,7 +98,7 @@ function mountEditor(box,kind) {
       box.pmViewDesc={node:{type:{name:'doc'},toJSON:()=>({type:'doc',content:lines().map(text=>({
         type:'paragraph',content:[{type:'text',text}]
       }))})}};
-    }else Object.defineProperty(props,'children',{get:()=>draft});
+    }else Object.defineProperty(props,'children',{get:()=>state.draft});
     function render(){
       box.replaceChildren(...lines().map((text,i)=>{
         const line=document.createElement(kind==='draft'?'div':'p');
@@ -110,15 +111,16 @@ function mountEditor(box,kind) {
     }
     render();
     box.addEventListener('paste',e=>{
-      e.preventDefault();window.draft=e.clipboardData.getData('text/plain');
+      e.preventDefault();state.draft=e.clipboardData.getData('text/plain');
       render();
       box.dispatchEvent(new InputEvent('input',{inputType:'insertFromPaste',bubbles:true}));
     });
     box.addEventListener('input',e=>{
       if(e.inputType && e.inputType!=='insertFromPaste')
-        window.draft=box.querySelector('p,div')?[...box.children].map(n=>n.textContent).join('\n'):box.innerText;
+        state.draft=box.querySelector('p,div')?[...box.children].map(n=>n.textContent).join('\n'):box.innerText;
     });
   }
+  if(state!==window)return;
   const button=document.querySelector('#go');
   button?.addEventListener('click',()=>{sent.at(-1)[1]=draft;});
   if(!button)box.addEventListener('keydown',e=>{
@@ -493,9 +495,6 @@ async function snapchatEnter(page) {
     console.log('PASS Snapchat Enter-only, replay, nested, stale React, blocked host, dialog and disabled control',site);
   }
 }
-// A real Google Voice thread is in itemId, not a DOM conversation ID.
-// Exercise the private-world confirmation and both sides of the host read.
-// Use the same document-start scripts, editor models and real pointer events as the platform regressions.
 async function checkActions(page, site) {
   const input=page.locator('#entry');
   await page.evaluate(()=>{
@@ -800,6 +799,7 @@ async function checkSubmission(page,site) {
   delete hooks.verifyDraft;
 }
 
+// Exercise both sides of the host read, including URL-only conversations.
 async function routeChecks(page) {
   const voice='https://voice.google.com/u/0/messages?itemId=t.%2B18578228667';
   const fixed='https://www.textnow.com/messaging';
@@ -878,6 +878,123 @@ async function routeChecks(page) {
   }
 }
 
+// Dialogs are scoped independently of the visible chat. Exercise its actual
+// editor contract, including React's committed value rather than just textContent.
+async function checkSecondaryInputs(page, ui, site, event) {
+  await ui.fill('field','Keep this chat draft');
+  await page.locator('main').evaluate(n=>n.dataset.conversationId='chat-456');
+  await ui.until(s=>s.field.value==='');
+  await ui.fill('field','Separate draft');
+  await page.locator('main').evaluate(async n=>{
+    n.dataset.conversationId='chat-123';
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+  });
+  assert.equal((await ui.snapshot()).field.value,'Keep this chat draft',site+' should switch before polling');
+  async function openSecondary(kind){
+    await page.evaluate(({kind,site})=>{
+      const edit=kind==='edit';
+      const area=document.createElement('section');
+      area.role='dialog';area.setAttribute('aria-modal','true');
+      area.ariaLabel=edit?'Edit message':'Media preview';
+      area.style.cssText='position:fixed;inset:90px 200px;background:white;padding:10px';
+      area.id='secondary';area.hidden=true;
+      const header=document.createElement('h2');header.textContent=area.ariaLabel;area.append(header);
+      if(edit){const ref=document.createElement('div');ref.dataset.messageId='52';ref.textContent='Original';area.append(ref);}
+      else area.append(document.createElement('canvas'));
+      const editor=document.createElement(/textnow|voice|pof|badoo/.test(site)?'textarea':'div');
+      if(editor.tagName==='DIV'){
+        editor.contentEditable='true';editor.role='textbox';editor.style.whiteSpace='pre-wrap';
+      }
+      editor.style.cssText+=';width:460px;min-height:34px;display:block';
+      editor.ariaLabel=edit?'Edit message':'Add a caption';
+      editor.id='secondaryField';editor.dataset.initial=edit?'Original':'';
+      const action=document.createElement('button');
+      action.ariaLabel=edit?'Save changes':'Send photo';
+      action.innerHTML='<span>'+action.ariaLabel+'</span>';
+      area.append(editor,action);document.querySelector('main').append(area);
+      window.secondaryResult=[];window.writes=[];
+      action.onclick=e=>{e.preventDefault();secondaryResult.push(editor.fixture.draft);area.remove()};
+    },{kind,site});
+    await page.locator('#secondaryField').evaluate(mountEditor,editorKind(site));
+    await page.locator('#secondaryField').evaluate(box=>{
+      const dialog=box.closest('section');
+      dialog.hidden=false;
+      dialog.style.transform='translate(2px,5px)';
+      window.outsideFocus=0;
+      document.addEventListener('focusin',e=>{
+        if(!dialog.isConnected || e.target.id!=='bt-safe-composer' || dialog.contains(e.target))return;
+        if(++outsideFocus<4)queueMicrotask(()=>box.focus());
+      },true);
+      box.addEventListener('input',()=>{
+        const body=box.value??box.textContent;
+        writes.push(body);
+        if(box.dataset.initial && !body){
+          // Some controlled edit forms restore the original on an empty update.
+          box.fixture.draft=box.dataset.initial;
+          if(box.matches('textarea,input'))box.value=box.dataset.initial;
+          else box.textContent=box.dataset.initial;
+        }
+      });
+    });
+  }
+  for(const kind of ['caption','edit']){
+    await openSecondary(kind);
+    const editing=kind==='edit';
+    const expected=editing?'编辑消息':'添加配文';
+    await ui.until(s=>s.field.visible&&s.field.placeholder===expected);
+    if(editing)assert.equal((await ui.snapshot()).field.value,'Original',site);
+    await ui.click('field');
+    assert.equal(await page.locator('#secondary #bt-safe-composer').count(),1,site+' '+kind+' modal owner');
+    assert.equal(await page.evaluate(()=>outsideFocus),0,site+' '+kind+' focus left dialog');
+    await ui.fill('field','测试输入');
+    await page.keyboard.press('Enter');
+    await ui.until(s=>s.field.value==='Hello');
+    if(!editing){
+      await page.locator('#secondary canvas').evaluate(n=>n.replaceWith(n.cloneNode()));
+      await page.keyboard.press('Enter');
+      await ui.until(s=>s.field.value==='测试输入');
+      assert.deepEqual(await page.evaluate(()=>secondaryResult),[]);
+      await page.keyboard.press('Enter');
+      await ui.until(s=>s.field.value==='Hello');
+    }
+    // Re-render two plausible controls between review and dispatch.
+    await ui.fill('field','Ready! 😊');
+    await page.locator('#secondary button').evaluate(b=>{
+      const copy=b.cloneNode(true);copy.onclick=b.onclick;b.after(copy);
+    });
+    await page.keyboard.press('Enter');
+    await ui.until(s=>!s.field.busy && s.status.visible && s.field.value==='Ready! 😊');
+    assert.deepEqual(await page.evaluate(()=>secondaryResult),[],site+' ambiguous '+kind);
+    await page.locator('#secondary button').last().evaluate(b=>b.remove());
+    if(editing){
+      await ui.click('field');
+      await page.keyboard.down('Enter');await page.keyboard.down('Enter');await page.keyboard.up('Enter');
+    }else await page.locator('#secondary button span').click();
+    await ui.until(s=>s.field.visible&&s.field.value==='Keep this chat draft');
+    if(editing)assert(!await page.evaluate(()=>writes.includes('')),site+' exposed an empty edit');
+    assert.deepEqual(await page.evaluate(()=>[secondaryResult,writes.some(t=>/测试/.test(t)),sent]),[['Ready! 😊'],false,[[event,'Hello there 😊'],[event,'OK']]],site+' '+kind);
+  }
+  console.log('PASS media and edit isolation',site);
+  if(site.includes('voice.google') || site.includes('textnow')){
+    // The same heading and textarea can serve several recipients with no ID
+    // on the DOM. Voice also uses the same item ID across Google accounts.
+    const routes=site.includes('voice.google') ?
+      ['/u/0/messages?itemId=t.first','/u/0/messages?itemId=t.second','/u/1/messages?itemId=t.first'] :
+      ['/messaging#/chat/first','/messaging#/chat/second','/messaging#?chatId=third'];
+    await page.locator('main').evaluate(n=>n.removeAttribute('data-conversation-id'));
+    const visit=url=>page.evaluate(path=>history.replaceState({},'',path),url);
+    for(const path of routes){
+      await visit(path);await ui.until(s=>s.field.value==='');
+      await ui.fill('field','Draft '+path);
+    }
+    for(const path of routes){
+      await visit(path);await ui.until(s=>s.field.value==='Draft '+path);
+    }
+    assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊'],[event,'OK']]);
+    console.log('PASS URL-only draft isolation',site);
+  }
+}
+
 // Exercise the overlay at normal widths and the guarded native editor
 // on the same hosts in the compact fixtures below.
 async function safeRoutes(browser){
@@ -904,6 +1021,15 @@ async function safeRoutes(browser){
       await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
       await page.locator('#entry').evaluate(mountEditor,editorKind(site));
       const ui=await panel(page,session);
+      // A newly painted paragraph can shift the row between pointer sampling
+      // and the click. Even the strip above the first line must accept input.
+      await ui.until(s=>s.field.visible && s.field.clickable);
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      const bar=await page.locator('#bt-safe-composer').boundingBox();
+      await page.mouse.click(bar.x+20,bar.y+1);
+      assert((await ui.snapshot()).field.focused,site+' top of input');
+      await page.keyboard.insertText('草稿');
+      assert.equal((await ui.snapshot()).field.value,'草稿',site);
       await ui.fill('field','测试内容');
       await session.send('Input.imeSetComposition',{text:'ni',selectionStart:2,selectionEnd:2});
       await page.keyboard.press('Enter');
@@ -922,6 +1048,8 @@ async function safeRoutes(browser){
       await page.keyboard.press('Enter');
       await ui.until(s=>!s.field.busy && s.field.value==='');
       assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊'],[event,'OK']],site);
+      assert.deepEqual(errors,[]);
+      await checkSecondaryInputs(page,ui,site,event);
       assert.deepEqual(errors,[]);
       console.log('PASS safe input, IME, replacement, manual edits, emoji, click and Enter',site);
     }

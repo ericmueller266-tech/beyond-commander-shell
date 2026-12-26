@@ -49,6 +49,30 @@ const panel=require('../fixtures/safe-panel.cjs');
     await host.attach(session,log);
     await load();
     await ui.until(s=>s.field.visible);
+    const returnToFirst=()=>page.evaluate(()=>{
+      document.querySelector('#message').dataset.id='false_123456789@c.us_NEW';
+      const title=document.querySelector('header span');
+      title.title=title.textContent='Alice';
+    });
+    await fill('第一段\n第二段 😄');await change();await wait('');
+    await fill('Reply in B');
+    await returnToFirst();await wait('第一段\n第二段 😄');
+    assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
+    await ui.click('field');await enter();await wait('Hello');
+    await fill('Edited by me 🙂');
+    await change();await wait('Reply in B');
+    await returnToFirst();await wait('Edited by me 🙂');
+    assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
+    await ui.click('field');await page.keyboard.press('Control+z');await wait('Hello');
+    await page.keyboard.press('Control+z');await wait('第一段\n第二段 😄');
+    await fill('');await change();await wait('Reply in B');
+    await ui.click('field');await enter();await expectSent('Reply in B');
+    await returnToFirst();await wait('');await change();await wait('');
+    await page.waitForTimeout(300);
+    assert.equal((await ui.snapshot()).field.value,'');
+    assert.deepEqual(await sent(),['Reply in B']);
+    console.log('PASS chat-local original, modified translation, undo, deletion and successful dispatch');
+    await load();
     const align=async()=>{
       await page.waitForFunction(()=>{
         const a=document.querySelector('#entry').getBoundingClientRect(),b=document.querySelector('#bt-safe-composer').getBoundingClientRect();
@@ -135,6 +159,18 @@ const panel=require('../fixtures/safe-panel.cjs');
     await load();
     const language=page.locator('select[aria-label="发送语言"]');
     await language.waitFor({state:'attached'});
+    const badge=page.locator('#bt-rail .bt-rail-brand');
+    assert.equal(await badge.locator('strong').textContent(),'EN');
+    await badge.click();
+    await language.waitFor({state:'visible'});
+    for(const id of ['tr','gd','yue','ja','zh-CN']){
+      await language.selectOption(id);
+      const label=(await language.locator('option:checked').innerText()).split('（')[0];
+      assert.equal((await badge.locator('span').innerText()).replace(/\s/g,''),label);
+      assert(await badge.evaluate(n=>n.scrollWidth<=n.clientWidth && n.scrollHeight<=n.clientHeight));
+    }
+    await badge.click();
+    await language.waitFor({state:'hidden'});
     assert.equal(await page.locator('[data-bt-action="han"]').count(),0);
     assert.doesNotMatch(await page.locator('#bt-more-tools').textContent(),/拦中文|放中文/);
     assert.equal(await language.locator('option[value="zh-CN"]').textContent(),'中文');
@@ -144,6 +180,7 @@ const panel=require('../fixtures/safe-panel.cjs');
     assert.equal(attempts,0);
     await page.evaluate(()=>{window.sent.length=0;});
     await language.selectOption('en',{force:true});
+    assert.equal(await badge.getAttribute('data-language'),'en');
     output='Back to English';await fill('切回英语');await enter();await wait(output);
     assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
     await enter();await expectSent(output);assert.equal(attempts,1);
@@ -327,6 +364,22 @@ const panel=require('../fixtures/safe-panel.cjs');
     await enter();await leaveChat.ready();await page.keyboard.type('Two');await enter();
     await change();leaveChat.resume();await wait('');
     assert.deepEqual(await sent(),[]);assert(!(await ui.snapshot()).swap.visible);
+    await returnToFirst();await wait('Two');
+    await ui.click('swap');await wait('One');
+    assert.deepEqual(await sent(),[]);
+    await load();await fill('One');
+    const switchDuringSend=holdCheck('send');
+    await enter();await switchDuringSend.ready();
+    await page.keyboard.type('Two');
+    await change();await page.keyboard.insertText('其他会话');
+    await ui.until(s=>s.field.value==='其他会话' && !s.field.readOnly);
+    await page.keyboard.insertText(' 😊');switchDuringSend.resume();
+    await ui.until(s=>!s.field.busy && s.field.value==='其他会话 😊' && !s.status.visible);
+    await returnToFirst();await wait('Two');
+    await ui.click('swap');await wait('One');
+    await change();await wait('其他会话 😊');
+    await noNativeChinese();assert.deepEqual(await sent(),[]);
+    console.log('PASS chat switch while the host verifies a send, including immediate input');
     console.log('PASS failed first draft and editable second draft, cancel queued gesture on edit or chat change');
     output='Hello';
     const lines="One, let's go\nTwo\n\nFour 😊";
@@ -635,24 +688,25 @@ const panel=require('../fixtures/safe-panel.cjs');
     }
     console.log('PASS independent pure file, picture, video and voice with unrelated Chinese draft');
     // A portal edits a previous message while the chat underneath still has both drafts.
-    const openEdit=async (heading='编辑消息',icon='wds-ic-checkmark')=>{
+    const openEdit=async (heading='编辑消息',icon='wds-ic-checkmark',initial='Morning')=>{
       await load();
       await fill('待发草稿');
       await page.evaluate(()=>draft('old draft'));
-      await page.evaluate(({heading,icon})=>{
+      await page.evaluate(({heading,icon,initial})=>{
         const dialog=document.createElement('div');
         dialog.id='edit-dialog';
         dialog.setAttribute('role','dialog');
         dialog.style.cssText='position:fixed;top:80px;left:300px;width:560px;background:white;padding:20px;z-index:30';
         dialog.innerHTML='<header><button aria-label="关闭">×</button><span>'+heading+'</span></header>'+
-          '<div class="message-out"><span>Morning <img alt="😍"></span></div>'+
+          '<div class="message-out"><span><img alt="😍"></span></div>'+
           '<div class="line" data-testid="conversation-compose-box">'+
           '<div style="flex:1;white-space:pre-wrap" contenteditable="true" role="textbox" id="caption" aria-label="消息"></div>'+
           '<button aria-label="表情">☺</button><button id="save-edit" type="button"><span data-icon="'+icon+'"><svg width="20" height="20"><path d="M1 10 L8 17 L18 3"/></svg></span></button></div>';
         document.body.append(dialog);
+        dialog.querySelector('.message-out span').prepend(initial+' ');
         window.saved=[];
         window.handleDeletion=true;
-        mountCaption('Morning ');
+        mountCaption(initial+' ');
         window.changes=[];
         new MutationObserver(()=>changes.push(captionText())).observe(dialog.querySelector('#caption'),{subtree:true,characterData:true,childList:true});
         dialog.querySelector('header button').onclick=()=>dialog.remove();
@@ -667,14 +721,14 @@ const panel=require('../fixtures/safe-panel.cjs');
           }
         }
         dialog.querySelector('#caption').focus();
-      },{heading,icon});
-      await page.waitForFunction(()=>captionText()==='Morning 😍');
-      await ui.until(s=>s.field.visible && s.field.placeholder==='编辑消息' && s.field.value==='Morning 😍');
+      },{heading,icon,initial});
+      await page.waitForFunction(text=>captionText()===text,initial+' 😍');
+      await ui.until(s=>s.field.visible && s.field.placeholder==='编辑消息' && s.field.value===initial+' 😍');
       assert.equal(await page.evaluate(()=>document.activeElement.id),'bt-safe-composer');
       await page.keyboard.press('End');
       await page.keyboard.press('Backspace');await page.keyboard.press('Backspace');
-      await wait('Morning');
-      assert.equal(await page.evaluate(()=>captionText()),'Morning 😍');
+      await wait(initial);
+      assert.equal(await page.evaluate(()=>captionText()),initial+' 😍');
     };
     const saved=()=>page.evaluate(()=>saved);
     const checkEdit=async expected=>{
@@ -684,6 +738,65 @@ const panel=require('../fixtures/safe-panel.cjs');
       assert.equal(await native(),'old draft');
       assert.equal(await page.locator('#bt-main-guard-alert:visible,#bt-safe-paused:visible').count(),0);
     };
+    // The edit portal can enforce focus containment while the chat remains mounted.
+    // Bound the synthetic focus loop so a regression cannot hang the test process.
+    await openEdit();
+    await page.evaluate(()=>{
+      const area=document.querySelector('#edit-dialog');
+      area.style.transform='translate(4px,6px)';
+      window.trapped=0;
+      document.addEventListener('focusin',e=>{
+        if(!area.isConnected || area.contains(e.target) || trapped>=8)return;
+        trapped++;
+        queueMicrotask(()=>area.querySelector('#caption').focus());
+      },true);
+      area.querySelector('#caption').focus();
+    });
+    await page.waitForTimeout(320);
+    assert.equal(await page.evaluate(()=>trapped),0,'edit focus must stay inside the dialog');
+    await ui.until(s=>s.field.focused && s.field.clickable);
+    await fill('New text 😊');await enter();await checkEdit('New text 😊');
+    console.log('PASS confined modal focus, transformed dialog, exact saved edit');
+    await openEdit();
+    await page.evaluate(()=>{window.restoreEmptyEdit=true});
+    await fill('Revised amount');await enter();await checkEdit('Revised amount');
+    assert.equal(await page.evaluate(()=>window.reverted),0,'the edit must never become an empty message');
+    console.log('PASS native editor restores empty edits, direct replacement keeps the full revision');
+    for(const [glyph,label] of [['wds-ic-checkmark-medium','发送'],['wds-ic-checkmark-bold',''],['checkmark','Save changes']]){
+      await openEdit('编辑消息',glyph);
+      await page.locator('#save-edit').evaluate((n,label)=>{if(label)n.ariaLabel=label;},label);
+      await fill('修订文字');
+      await page.locator('#save-edit svg').click();await wait('Hello');
+      assert.deepEqual(await saved(),[]);
+      await fill('Reviewed revision 🎈');await enter();await checkEdit('Reviewed revision 🎈');
+    }
+    await openEdit();
+    await page.locator('#save-edit').evaluate(b=>{
+      b.ariaLabel='发送消息';
+      b.dataset.testid='compose-btn-send';
+      b.firstElementChild.tabIndex=0;
+    });
+    await fill('Water and electricity bills');
+    await page.locator('#save-edit svg').click();
+    await checkEdit('Water and electricity bills');
+    for(const click of [false,true]){
+      await openEdit('编辑消息','wds-ic-checkmark-medium','示例文字');
+      await page.locator('#save-edit').evaluate(b=>{
+        b.ariaLabel='发送消息';
+        window.restoreEmptyEdit=true;
+        const chat=document.querySelector('#main');
+        chat.inert=true;
+        chat.setAttribute('aria-hidden','true');
+        b.addEventListener('click',()=>{chat.inert=false;chat.removeAttribute('aria-hidden')});
+      });
+      await fill('新的内容');await enter();await wait('Hello');
+      assert.equal(await page.evaluate(()=>captionText()),'示例文字 😍');
+      await fill('Revised 👋');
+      if(click)await page.locator('#save-edit svg').click();else await enter();
+      await checkEdit('Revised 👋');
+      assert.equal(await page.evaluate(()=>window.reverted),0);
+    }
+    console.log('PASS scoped save icons and localised labels, independent of the chat Send button');
     await openEdit();
     const checks=log.filter(m=>m==='verifyDraft').length;
     await page.locator('#save-edit svg').click();
@@ -725,10 +838,14 @@ const panel=require('../fixtures/safe-panel.cjs');
     });
     saveCheck.resume();
     await page.waitForTimeout(400);assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
-    for(const scenario of ['ambiguous','wrong title','changed chat']){
+    for(const scenario of ['ambiguous','separate send','wrong title','changed chat']){
       await openEdit();
       if(scenario==='ambiguous')await page.evaluate(()=>{
         const b=document.querySelector('#save-edit');b.after(b.cloneNode(true));
+      });
+      if(scenario==='separate send')await page.evaluate(()=>{
+        const b=document.querySelector('#save-edit');
+        b.insertAdjacentHTML('afterend','<button aria-label="发送消息"><span data-icon="wds-ic-send-filled"></span></button>');
       });
       if(scenario==='wrong title')await page.evaluate(()=>{
         document.querySelector('#edit-dialog header span').textContent='其他操作';
@@ -846,7 +963,18 @@ const panel=require('../fixtures/safe-panel.cjs');
     for(const [kind,shape,click] of [['gif','tab',false],['gif','tab',true],['gif','dialog',true],
         ['gif','icon',false],['image','deep',false]]){
       await splitPreview(kind,shape);
-      await fill('中文配文');await enter();await wait('Hello');
+      await fill('中文配文');
+      if(shape==='dialog' || shape==='icon'){
+        // The preview can gain or lose its dialog role while typing. Keep
+        // focus through a paint and send without clicking the textarea again.
+        await page.locator('#preview').evaluate(async pane=>{
+          if(pane.role==='dialog')pane.removeAttribute('role');else pane.role='dialog';
+          pane.dispatchEvent(new Event('transitionend',{bubbles:true}));
+          await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        });
+        assert((await ui.snapshot()).field.focused);
+      }
+      await enter();await wait('Hello');
       assert.deepEqual(await sent(),[]);
       assert.equal(await page.evaluate(()=>captionText()),'');
       await fill('Edited caption 😊');
@@ -932,7 +1060,17 @@ const panel=require('../fixtures/safe-panel.cjs');
       }
       await ui.until(s=>!s.field.busy && s.field.placeholder==='输入消息' && s.field.value==='下一条' && s.swap.clickable);
       assert.deepEqual(await sent(),[['gif','Hello']]);
+      await align();
       await ui.click('swap');await wait('已有草稿');await noNativeChinese();
+      // The rail can move the button by 60px between swaps. Exercise that
+      // reflow and sample the new location before issuing the second click.
+      const width=await page.locator('#main').evaluate(n=>{
+        const before=n.getBoundingClientRect().width;
+        n.style.width=(before-60)+'px';
+        return before;
+      });
+      await align();
+      assert.equal((await page.locator('#main').boundingBox()).width,width-60);
       await ui.click('swap');await wait('下一条');await noNativeChinese();
       assert.equal(await native(),'😍');
     }

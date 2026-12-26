@@ -1,0 +1,18 @@
+#bt-rail button.bt-rail-brand {
+  --target:var(--rail-active,var(--b-accent-text));
+  position:relative; display:flex; flex:none; flex-direction:column; align-items:center; justify-content:center;
+  box-sizing:border-box; gap:2px; width:48px; height:auto; min-height:46px; margin:0 0 6px; padding:6px 0;
+  border-radius:13px; border:1px solid color-mix(in srgb,var(--target) 22%,transparent);
+  background:linear-gradient(155deg,color-mix(in srgb,var(--target) 13%,transparent),color-mix(in srgb,var(--target) 5%,transparent));
+  color:var(--target); cursor:pointer; font-family:"Segoe UI","Microsoft YaHei UI",sans-serif; text-align:center;
+  box-shadow:none; letter-spacing:normal; text-transform:none;
+}
+#bt-rail button.bt-rail-brand[data-language="zh-CN"] { --target:var(--rail-caution,#a94b06) }
+#bt-rail button.bt-rail-brand strong { font:700 16px/18px "Segoe UI",sans-serif; color:inherit; letter-spacing:.4px }
+#bt-rail button.bt-rail-brand span { display:block; color:inherit; font:500 10px/13px "Microsoft YaHei UI",sans-serif; white-space:pre }
+#bt-rail button.bt-rail-brand::after {
+  content:""; position:absolute; right:0; top:0; width:10px; height:10px; box-sizing:border-box;
+  background:var(--b-ws,#2865d8); border:2px solid var(--rail-surface,var(--b-surface)); border-radius:50%;
+}
+#bt-rail button.bt-rail-brand:hover { border-color:var(--target) }
+#bt-rail button.bt-rail-brand:focus-visible { outline:2px solid var(--target); outline-offset:2px }

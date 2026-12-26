@@ -13,8 +13,11 @@ function defaultContactKey(el) {
 function conversationHeader(el) {
   return (el?.closest('#main,[role="main"]') || document).querySelector('header');
 }
+function threadElement(el) {
+  return el?.closest('[data-conversation-id],[data-thread-id],[data-chat-id]');
+}
 function threadIdFor(el) {
-  const thread = el?.closest('[data-conversation-id],[data-thread-id],[data-chat-id]');
+  const thread = threadElement(el);
   return (
     thread?.getAttribute('data-conversation-id') ||
     thread?.getAttribute('data-thread-id') ||
@@ -25,6 +28,17 @@ function messageAdapter(site) {
   const rules = site.messages();
   return {
     ...rules,
+    threadElement: rules.threadElement || threadElement,
+    watchEdit: rules.watchEdit || site.watchEdit,
+    // A display name can be shared by several chats. Never use it to restore text.
+    draftKey(el, mark) {
+      if (!el || !mark || site.pendingThread?.(mark)) return null;
+      if (rules.draftKey) return rules.draftKey(mark);
+      if (rules.hasThread) return rules.hasThread() ? mark : null;
+      if (threadIdFor(el)) return mark;
+      if (rules.draftAddress) return rules.draftAddress();
+      return rules.draftRoute?.test(location.pathname) ? location.pathname : null;
+    },
     // 同名联系人可以共用地址和编辑器。节点身份仅约束在途操作，不写入持久化的会话键。
     fallbackHeader: el => rules.getContactKey || threadIdFor(el) ? null : conversationHeader(el),
     getContactKey: (el) => (el && rules.getContactKey ? rules.getContactKey(el) : defaultContactKey(el)),

@@ -3,8 +3,11 @@ function installSignalRail(fold,bar,el,library){
   const rail=el('nav',undefined,view);
   rail.id='bt-rail';
   rail.setAttribute('aria-label','出海指挥舱侧边栏');
-  const brand=el('div',undefined,rail);
+  const brand=el('button',undefined,rail);
+  brand.type='button';
   brand.className='bt-rail-brand';
+  paintRailLanguage(brand,cfg.lang,langs);
+  brand.onclick=()=>{fold.open=true;};
   const dock=el('aside',undefined,view);
   dock.id='bt-dock';
   dock.setAttribute('aria-label','翻译设置');

@@ -1,10 +1,20 @@
 function signalDesktop() {
+  const captionArea = el=>globalThis.__sdGate.captions().includes(el) ?
+    el.closest('[role=dialog],dialog,.module-Modal,[class*=SendMedia],[class*=AddCaption]') : null;
   return {
     enterOnly: true,
     desktop: true,
     recheckDraft: true,
     chatRoot: button => button.closest('.ConversationPanel,.module-conversation-panel'),
-    isEditConfirm: button => !!button.closest('.CompositionArea__button-edit'),
+    secondary: {
+      edit(n) {
+        const area = n.closest('.CompositionArea');
+        return area?.querySelector('.CompositionArea__button-edit') ? area : null;
+      },
+      save: b => !!b.closest('.CompositionArea__button-edit'),
+      reference: area => area.querySelector('.module-quote,[data-message-id]'),
+    },
+    watchCaption: el=>watchPreviewMedia(el,captionArea),
     threadRevision: () => globalThis.__sdGate.threadRevision,
     editors: ({ visible }) =>
       [...document.querySelectorAll(globalThis.__sdGate.field)]
@@ -58,10 +68,8 @@ function signalDesktop() {
         const footer=el.closest('.CompositionArea') || el.closest('[data-testid="CompositionInput"]');
         return footer && {footer};
       }
-      if(globalThis.__sdGate.captions().includes(el)){
-        const footer=el.closest('[role=dialog],dialog,.module-Modal,[class*=SendMedia],[class*=AddCaption]');
-        return footer && {footer,caption:true};
-      }
+      const footer=captionArea(el);
+      return footer && {footer,caption:true,focusRoot:footer};
     },
     messages() {
       function signalConversationVisible() {
@@ -161,6 +169,7 @@ function signalDesktop() {
           return true;
         },
         hasThread: () => !!globalThis.__sdGate.thread(),
+        threadElement: () => document.querySelector('.module-conversation-list__item--contact-or-conversation--is-selected'),
         legacyKey: () => ['signalDesktop', globalThis.__sdGate.thread(), globalThis.__sdGate.label()],
         getContactKey: () => JSON.stringify(['signalDesktop', globalThis.__sdGate.thread()]),
         sender(el) {

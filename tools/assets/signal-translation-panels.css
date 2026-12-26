@@ -30,8 +30,7 @@
   right:0;width:var(--rail);overflow:auto;scrollbar-width:none;align-items:center;gap:2px;padding:14px 0 8px;
   background:var(--rail-gradient);box-shadow:inset 1px 0 0 var(--rim),-10px 0 30px -18px var(--glow)
 }
-#bt-rail .bt-rail-brand{position:relative;flex:none;width:34px;height:34px;border-radius:9px;margin-bottom:8px;background:var(--rail-surface) url(/beyond-shell-logo.png) center/cover}
-#bt-rail .bt-rail-brand:after{content:"";position:absolute;right:-3px;bottom:-3px;width:9px;height:9px;border-radius:50%;background:#2865d8;border:2px solid var(--rail-surface)}
+:root[data-theme=dark] #bt-rail { --rail-caution:#ffc06b }
 #bt-rail .bt-rail-spacer{flex:1 1 auto;min-height:6px}
 #app #bt-rail:not(.collapsed) #translationFold{display:contents}
 #app #bt-rail summary > span,#bt-rail summary::after,#bt-rail summary::before,#bt-rail strong::before{display:none!important}

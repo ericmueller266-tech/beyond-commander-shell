@@ -325,13 +325,14 @@ module.exports.translationPanels = function(pub){
   const workspace=fs.readFileSync(path.join(pub,'workspace-tools.js'),'utf8');
   const insert=workspace.match(/insertPhrase:(async\(text,context\)=>\{[^\n]+?\}),/);
   if(!insert)throw Error('Signal draft insertion changed');
-  const rail=shared('rail-replies.js')+'\n'+shared('rail-channels.js')+'\n'+shared('rail-menu.js')+'\n'+fs.readFileSync(path.join(__dirname,'assets/signal-rail.js'),'utf8');
+  const rail=shared('rail-language.js')+'\n'+shared('rail-replies.js')+'\n'+shared('rail-channels.js')+'\n'+shared('rail-menu.js')+'\n'+fs.readFileSync(path.join(__dirname,'assets/signal-rail.js'),'utf8');
   // The media picker now lives in the rail. Keep the original four-column composer.
   const media=path.join(pub,'adult-gif.css');
   const css=fs.readFileSync(media,'utf8');
   fs.writeFileSync(media,css.replace(/\/\* Add exactly one tool slot[^]*?@media\(max-width:720px\)\s*\{[^]*?\n\}/,''));
 
   edit(path.join(pub,'workspace-tools.js'),[
+    ["function paintEnvironment(){const scope=environmentScope();","function paintEnvironment(){paintRailLanguage(document.querySelector('#bt-rail .bt-rail-brand'),cfg.lang,langs);const scope=environmentScope();"],
     ["pick.title=laneDestination(v);","pick.title=laneDestination(v);const dest=pick.parentElement.querySelector('.ct-dest');if(dest)dest.textContent=pick.title;"],
     ["document.querySelector('#app').prepend(top);","document.querySelector('.composer-safety').prepend(top);"],
     ["const bar=el('div',undefined,top);bar.className='workspace-bar';","const bar=el('div');bar.className='workspace-bar';"],
@@ -366,5 +367,5 @@ module.exports.translationPanels = function(pub){
   ]);
   const theme=path.join(pub,'glass-theme.css');
   if(!fs.readFileSync(theme,'utf8').includes('#signalTranslationPanel'))
-    fs.appendFileSync(theme,'\n'+shared('rail-replies.css')+'\n'+shared('rail-settings.css')+'\n'+shared('rail-panel.css').replaceAll('#ct-bar','#bt-dock #signalTranslationBar')+'\n'+fs.readFileSync(path.join(__dirname,'assets/signal-translation-panels.css'),'utf8').replace(/\r\n/g,'\n'));
+    fs.appendFileSync(theme,'\n'+shared('rail-language.css')+'\n'+shared('rail-replies.css')+'\n'+shared('rail-settings.css')+'\n'+shared('rail-panel.css').replaceAll('#ct-bar','#bt-dock #signalTranslationBar')+'\n'+fs.readFileSync(path.join(__dirname,'assets/signal-translation-panels.css'),'utf8').replace(/\r\n/g,'\n'));
 };

@@ -5,19 +5,44 @@ function telegram() {
   const composer = () => scope() + (webA() ? ' [data-testid="message-input"]' :
     ' .input-message-input[data-chat-input-editor="tiptap"]') + '[role="textbox"][contenteditable="true"]';
   const thread = () => /^#(?:-?\d+|@[\w]+)(?:$|[/?_&])/.test(location.hash) ? location.href : '';
+  const caption = () => webA() ? '#caption-input-text [data-testid="caption-input"][contenteditable=true]' :
+    '.simple-message-input-container .input-message-input.simple-message-input-input[contenteditable=true]';
+  const preview = () => webA() ? '.Modal,[role=dialog]' : '.popup-send-photo.popup-new-media';
+  const sendMedia = b => b.matches(webA() ? 'button[data-testid="attachment-send"]' :
+    '.simple-message-input-container button.simple-message-input-confirm');
+  const save = () => webA() ? 'button.main-button.edit[data-testid="composer-main-button"]' :
+    '.btn-send-container button.btn-send.edit';
+  function captionArea(n) {
+    const root = n.closest(preview());
+    return root && root.querySelector(caption()) ? root : null;
+  }
   return {
     active,
     enterOnly: false,
     // ProseMirror may paste at the old cursor before it observes a DOM selection change.
     trustedWrite: true,
+    // ProseMirror tracks its own selection. A DOM-only selection can append
+    // the revision at the previous caret instead of replacing the old text.
+    syncSelection: el=>el.matches(composer()) && el.classList.contains('ProseMirror'),
     requireModel: true,
     recheckDraft: true,
-    editors: ({visible, owned}) => [...document.querySelectorAll(composer())]
-      .filter(el => !owned(el) && visible(el)),
-    isSend: b => b.matches(scope() + (webA() ?
+    secondary: {
+      caption: captionArea,
+      send: sendMedia,
+      edit(n) {
+        const root = n.closest(scope());
+        return root?.querySelector(save()) ? root : null;
+      },
+      save: b => b.matches(save()),
+      reference: root => root.querySelector(webA() ? '.EmbeddedMessage' : '.reply-wrapper'),
+    },
+    editors: ({visible, owned}) => [...document.querySelectorAll(composer()+','+caption())]
+      .filter(el => !owned(el) && visible(el) && (el.matches(composer()) || captionArea(el))),
+    isSend: b => !!captionArea(b) && sendMedia(b) || b.matches(scope()+' '+save()) ||
+      b.matches(scope() + (webA() ?
       ' button.main-button.send[data-testid="composer-main-button"]' :
       ' .btn-send-container button.btn-send.send')),
-    chatPage: target => active() && !!target?.closest?.(scope()),
+    chatPage: target => active() && !!target?.closest?.(scope()+','+preview()),
     threadRevision: () => {
       const header = document.querySelector(webA() ? '#MiddleColumn [data-testid="chat-header-info"] .title' :
         '.chat.active .topbar .user-title');

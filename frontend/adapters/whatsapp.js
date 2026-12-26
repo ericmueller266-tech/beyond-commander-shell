@@ -59,14 +59,27 @@ function whatsapp() {
       editTitle.test(n.textContent.trim())) ? dialog : null;
   }
   function editSave(dialog){
-    if(dialog.querySelectorAll('[contenteditable=true],textarea,input[type=text]').length!==1 ||
-        dialog.querySelector('[data-icon*="send" i],[aria-label="Send" i],[aria-label="发送"]'))return null;
-    const icon='[data-icon="checkmark"],[data-icon="wds-ic-checkmark"],[data-icon="wds-ic-checkmark-filled"],[data-icon="checkmark-medium"],[data-icon="check"]';
-    const saves=[...dialog.querySelectorAll('button,[role=button],[tabindex="0"]')].filter(b=>
-      b.closest(editModal)===dialog && !b.closest('header,[contenteditable],.message-in,.message-out,[data-message-id],[role=menu],[data-tr-owned]') &&
-      !b.querySelector('button,[role=button],[contenteditable]') &&
-      (/^(?:save edit|save changes|保存编辑|保存修改)$/i.test((b.ariaLabel || b.title || '').trim()) ||
-       (b.matches(icon) || b.querySelector(icon)) && /^(?:save|confirm|done|保存|确认|确定|完成|儲存|確定)?$/i.test((b.ariaLabel || b.title || '').trim())));
+    if(dialog.querySelectorAll('[contenteditable=true],textarea,input[type=text]').length!==1)return null;
+    const tick=/^(?:wds-ic-)?(?:checkmark|check)(?:-medium|-filled|-bold)?$/i;
+    const save=/^(?:save(?: edit| changes| message)?|done|保存(?:编辑|修改|更改)?|完成|儲存(?:變更)?)$/i;
+    const sendLabel=/^(?:send(?: message)?|发送(?:消息)?|傳送(?:訊息)?)$/i;
+    const saves=[];
+    for(const b of dialog.querySelectorAll('button,[role=button],[tabindex="0"]')){
+      if(b.closest(editModal)!==dialog || b.parentElement?.closest('button,[role=button]') ||
+         b.closest('header,[contenteditable=true],.message-in,.message-out,[data-message-id],[role=menu],[data-tr-owned]') ||
+         b.querySelector('button,[role=button],[contenteditable]') || b.disabled || b.getAttribute('aria-disabled')==='true' ||
+         !b.getClientRects().length || b.closest('[hidden],[aria-hidden=true],[inert]'))continue;
+      const icons=[b,...b.querySelectorAll('[data-icon],[data-testid]')];
+      const label=(b.ariaLabel || b.title || controlDescription(b) || '').trim();
+      const check=icons.some(n=>tick.test(n.dataset.icon) || tick.test(n.dataset.testid));
+      // The edit checkmark can reuse the composer's Send label and test ID.
+      // An actual send glyph or a separate send action remains ambiguous.
+      const isSend=/(?:^|-)send(?:-|$)/i;
+      if(icons.some(n=>isSend.test(n.dataset.icon) ||
+          isSend.test(n.dataset.testid) && !(check && n.dataset.testid==='compose-btn-send')) ||
+          !check && sendLabel.test(label))return null;
+      if(save.test(label) || check && (sendLabel.test(label) || /^(?:confirm|确认|确定|確定)?$/i.test(label)))saves.push(b);
+    }
     return saves.length===1 ? saves[0] : null;
   }
   function nativeEdit(footer){
@@ -251,6 +264,7 @@ function whatsapp() {
         return clean(n?.title || n?.textContent || '');
       }
       const waKnownNames = new Map();
+      const threadElement = host => host?.querySelector('[data-id^="true_"],[data-id^="false_"]');
       function waStamp(el) {
         let id = '';
         const receive = (e) => {
@@ -267,7 +281,7 @@ function whatsapp() {
         const host =
           el.closest('#main') ||
           (dialog && document.querySelectorAll('#main').length === 1 && document.querySelector('#main'));
-        const raw = host?.querySelector('[data-id^="true_"],[data-id^="false_"]')?.dataset.id;
+        const raw = threadElement(host)?.dataset.id;
         const wid = raw?.match(/^(?:true|false)_(\d+(?:-\d+)?@(?:c\.us|lid|g\.us))_/);
         if (!id && wid) id = wid[1];
         if (dialog && !el.closest('#main')) {
@@ -526,6 +540,11 @@ function whatsapp() {
         legacyKey: () => [location.href, waHeaderLabel()],
         primaryComposer: () => true,
         getContactKey: waStamp,
+        threadElement: el => threadElement(el?.closest('#main')),
+        draftKey(mark) {
+          const [,kind,id]=JSON.parse(mark);
+          return kind==='thread' && id ? mark : null;
+        },
         headerLabel: waHeaderLabel,
         reminderRows: waReminderRows,
         inGroupChat,

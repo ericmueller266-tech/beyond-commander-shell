@@ -267,6 +267,38 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    assert.equal(await wide.evaluate(()=>sent),1);
    assert.equal((await wide.locator('.ql-editor').innerText()).trim(),'Hello 😊');
    assert.equal(drafts,priorDrafts+1);
+   await panel.fill('field','Pending reply');
+   const selectedRow=wide.locator('[data-id="demo-A"]');
+   await selectedRow.evaluate(n=>n.dataset.id='demo-B');
+   await panel.until(s=>s.field.value==='');
+   await panel.fill('field','私密草稿 B');
+   await wide.locator('[data-id="demo-B"]').evaluate(n=>n.dataset.id='demo-A');
+   await panel.until(s=>s.field.value==='Pending reply');
+   await wide.evaluate(()=>{
+     const q=Quill.find(document.querySelector('.ql-container'));
+     q.setText('Original edit','silent');
+     const check=document.createElement('button');
+     check.className='CompositionArea__button-edit';
+     check.innerHTML='<svg width="20" height="20"><path d="M1 10L8 15L19 2"/></svg>';
+     check.onclick=()=>{window.saved=q.getText().trim();q.setText('','silent');check.remove()};
+     document.querySelector('.CompositionArea').append(check);
+   });
+   await panel.until(s=>s.field.placeholder==='编辑消息' && s.field.value==='Original edit');
+   await panel.fill('field','修改消息');
+   await wide.keyboard.press('Enter');
+   await panel.until(s=>s.field.value==='Hello');
+   assert.equal((await wide.locator('.ql-editor').innerText()).trim(),'Original edit');
+   await panel.fill('field','Corrected 😊');
+   await wide.locator('.CompositionArea__button-edit').evaluate(n=>{
+     const copy=n.cloneNode(true);copy.onclick=n.onclick;n.after(copy);
+   });
+   await wide.keyboard.press('Enter');
+   await panel.until(s=>!s.field.busy && s.status.visible);
+   assert.deepEqual(await wide.evaluate(()=>[!!window.saved,sent]),[false,1]);
+   await wide.locator('.CompositionArea__button-edit').last().evaluate(n=>n.remove());
+   await wide.locator('.CompositionArea__button-edit svg').click();
+   await panel.until(s=>s.field.value==='Pending reply' && !s.field.busy);
+   assert.deepEqual(await wide.evaluate(()=>[saved,sent]),['Corrected 😊',1]);
  }finally{drafts=priorDrafts;requests=priorRequests;await wide.close();}
  const page=await b.newPage();page.setDefaultTimeout(6500);
  page.on('pageerror',e=>console.log('page error',e.message));
@@ -713,6 +745,8 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  // Reuse the same preview at chat width, now with an independent caption.
  await caption.evaluate(el=>{el.style.width='370px';el.value='Prior caption';});
  assert(await run('__sdGate.beat()'));
+ // Moving the host into the preview invalidates its old DevTools node ID.
+ await page.locator('#gifPreview #bt-safe-composer').waitFor({state:'attached'});
  const gifPanel=await require('../fixtures/safe-panel.cjs')(page,s);
  await gifPanel.until(x=>x.field.visible&&x.field.placeholder==='添加配文');
  await gifPanel.fill('field','测试配文');
@@ -720,13 +754,23 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await gifPanel.until(x=>x.field.value==='Hello');
  assert.equal(await caption.inputValue(),'Prior caption');
  assert.equal(await page.evaluate(()=>previewClicks),3);
+ assert.equal(drafts,1,'exactly one translation for the first caption');
+ assert.equal(await page.locator('#gifPreview #bt-safe-composer').count(),1);
+ await page.locator('#gifPreview canvas').evaluate(n=>n.replaceWith(n.cloneNode()));
+ await page.keyboard.press('Enter');
+ await gifPanel.until(x=>x.field.value==='测试配文');
+ assert.equal(await page.evaluate(()=>previewClicks),3);
+ assert.equal(drafts,1,'a replacement alone cannot request a translation');
+ await gifPanel.fill('field','新图片的新配文');
+ await page.keyboard.press('Enter');
+ await gifPanel.until(x=>x.field.value==='Hello');
  await gifPanel.fill('field','Hello 😊');
  await run('__sdGate.beat()');
  await page.keyboard.press('Enter');
  await page.waitForFunction(()=>previewClicks===4);
  assert.equal(await caption.inputValue(),'Hello 😊');
  assert.equal(await page.evaluate(()=>sent),0);
- assert.equal(drafts,1,'exactly one translation for the wide caption');
+ assert.equal(drafts,2,'one translation per confirmed attachment, including its replacement');
  drafts=0;
  await page.locator('#gifPreview').evaluate(n=>n.remove());
 

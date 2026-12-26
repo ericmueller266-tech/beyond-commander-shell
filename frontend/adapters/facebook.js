@@ -3,6 +3,8 @@ function facebook() {
     enterOnly: false,
     trustedWrite: true,
     popup: true,
+    secondary: chatDialogs('[data-pagelet*=ChatTab],[data-scope="messages_table"],main[data-conversation-id]',
+      '[contenteditable=true][role=textbox],[data-contents=true],textarea'),
     active: () => location.pathname.startsWith('/messages/'),
 // #messages
     safeArea(el) {
@@ -14,6 +16,7 @@ function facebook() {
     },
     messages() {
       return {
+        draftRoute: /^\/messages\/(?:e2ee\/)?t\/[^/]+\/?$/,
         pane: () => document.querySelector('[data-scope="messages_table"]'),
         accepts: (el) => !!el.closest('[role="row"], [data-message-id]'),
         senderHint: true,

@@ -77,7 +77,7 @@ function signal(file){
  const shortcutEnabled=signalWidget(input,bar,select,()=>translateDraft(),message=>{draftStatus.textContent=message;},stage=>{
    if(stage==='ime')return composing||Date.now()<imeUntil;
    if(cfg.draft==='off'){draftStatus.textContent='请先选择输入翻译通道';return true;}
-   return busy||state.editing||productivity.isOpen();
+   return busy||state.threadLoading||state.sending||productivity.isOpen();
  });
  `;
     const result=source.replace(anchor,()=>init+anchor)

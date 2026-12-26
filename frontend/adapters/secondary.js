@@ -1,0 +1,90 @@
+  // Only opt in to an explicitly labelled message editor in this site's chat.
+  // A dialog with a Save button may also be a contact or profile editor.
+  function chatDialogs(chat, field) {
+    const dialog = 'dialog,[role=dialog],[aria-modal=true]';
+    const editTitle = /^(?:edit message|edit your message|编辑消息|編輯訊息|修改消息)$/i;
+    const captionTitle = /^(?:add (?:a )?caption|write a caption|caption|添加配文|添加说明|新增說明)(?:…|\.{3})?$/i;
+    const named = (b, pattern) => [b.ariaLabel,controlDescription(b),b.title,b.value,b.textContent,
+      b.querySelector('svg[aria-label]')?.ariaLabel].some(s=>s && pattern.test(s.trim()));
+    function area(n, editing) {
+      const root = n.closest(dialog);
+      if (!root || !document.querySelector(chat) || root.querySelector('[role=search],input[type=search]')) return null;
+      const boxes = root.querySelectorAll('textarea,input[type=text],[contenteditable]:not([contenteditable=false])');
+      const box = boxes[0];
+      if (boxes.length!==1 || !box.matches(field) || box.closest(dialog)!==root ||
+          box.closest('[data-tr-owned],[role=search]')) return null;
+      const label = [box.ariaLabel,controlDescription(box),box.placeholder,box.dataset.placeholder,box.getAttribute('aria-placeholder')].filter(Boolean);
+      if (editing) {
+        const title = root.querySelector('h1,h2,h3,[role=heading]')?.textContent;
+        return [...label,root.ariaLabel,controlDescription(root),title].some(s=>s && editTitle.test(s.trim())) ? root : null;
+      }
+      if (!label.some(s=>captionTitle.test(s.trim()))) return null;
+      const preview = [...root.querySelectorAll('canvas,video,img,[data-attachment-id],[data-testid*="media-preview" i]')]
+        .some(m=>!box.contains(m) && !m.closest('button,[role=button],[data-emoji],[data-tr-owned]'));
+      return preview ? root : null;
+    }
+    return {
+      edit: n=>area(n,true),
+      save: b=>named(b,/^(?:save(?: edit| changes| message)?|done|保存(?:修改|更改|编辑)?|完成|儲存(?:變更)?)$/i),
+      reference: root=>root.querySelector('[data-message-id],[data-edit-message-id]'),
+      caption: n=>area(n,false),
+      send: b=>named(b,/^(?:send(?: (?:message|photos?|video|attachment|file|image))?|发送(?:图片|视频|文件)?|傳送|送信|enviar|envoyer|senden|отправить)$/i)
+    };
+  }
+  // The site owns the selectors. Both event worlds must resolve the same
+  // field and action even if the main chat is still mounted behind a dialog.
+  function attachSecondary(site, spec) {
+    const usable = n => !!n?.isConnected && !!n.getClientRects().length &&
+      !n.closest('[hidden],[aria-hidden=true],[inert],[data-tr-owned]') &&
+      getComputedStyle(n).visibility !== 'hidden';
+    const actions = area => [...area.querySelectorAll('button,[role=button],input[type=submit]')]
+      .filter(b=>usable(b) && !b.disabled && b.getAttribute('aria-disabled')!=='true');
+    const editDialog = n => n && spec.edit?.(n) || null;
+    const captionArea = n => n && spec.caption?.(n) || null;
+    const safeArea = site.safeArea;
+    if (safeArea) site.safeArea = el => {
+      const edit = editDialog(el);
+      if (edit) return {footer:edit,pane:edit,editing:true};
+      const preview = captionArea(el);
+      if (preview) return {footer:preview,pane:preview,caption:true};
+      return safeArea(el);
+    };
+    if (spec.edit) {
+      site.editDialog = editDialog;
+      site.nativeEdit = area => {
+        if (!area || editDialog(area)!==area) return null;
+        const saves = actions(area).filter(b=>editDialog(b)===area && !b.closest('[role=menu],[role=listbox],[contenteditable=true]') && spec.save(b));
+        return saves.length===1 ? saves[0] : null;
+      };
+      const confirm = site.isEditConfirm;
+      site.isEditConfirm = b => confirm?.(b) || !!editDialog(b) && spec.save(b);
+      site.watchEdit = el => {
+        const area = editDialog(el);
+        if (!area) return null;
+        const ref = spec.reference?.(area);
+        const identity = () => JSON.stringify([area.dataset.messageId,ref?.dataset.messageId,ref?.dataset.editMessageId,
+          ref?.dataset.mid,ref?.textContent]);
+        const key = identity();
+        return () => area===editDialog(el) && ref===spec.reference?.(area) && key===identity();
+      };
+    }
+    if (spec.caption) {
+      site.captionArea = captionArea;
+      site.captionBoundary = captionArea;
+      site.captionAction = spec.send;
+      site.watchCaption = el => watchPreviewMedia(el,captionArea);
+    }
+  }
+  function watchPreviewMedia(el,captionArea) {
+    const area = captionArea(el);
+    if (!area) return null;
+    const media = () => [...area.querySelectorAll('img,video,canvas,source,[aria-selected=true],[aria-current=true],[data-attachment-id]')]
+      .filter(n=>!el.contains(n) && !n.closest('button,[role=button],[data-emoji],[data-tr-owned]'));
+    const key = n => JSON.stringify([n.getAttribute('src'),n.dataset.attachmentId]);
+    const before = media(), keys = before.map(key);
+    return () => {
+      const now = media();
+      return area===captionArea(el) && now.length===before.length &&
+        now.every((n,i)=>n===before[i] && key(n)===keys[i]);
+    };
+  }

@@ -77,6 +77,12 @@ const lexical = bundle(`
       $getRoot().clear().append(p);
       p.selectEnd();
     },{discrete:true});
+    window.reverted=0;
+    caption.registerUpdateListener(({editorState,prevEditorState})=>{
+      if(window.restoreEmptyEdit && !editorState.read(()=>$getRoot().getTextContent()) && !window.reverted++){
+        caption.setEditorState(prevEditorState);
+      }
+    });
     window.captionText=()=>caption.getEditorState().read(()=>$getRoot().getTextContent());
   };
   window.useParagraphs=()=>{

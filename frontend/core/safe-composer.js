@@ -90,6 +90,17 @@ function createSafeComposer(parent) {
     }
     // Previews and message edits own distinct drafts. Only restore the same chat's field.
     let parked,reviewAttachment;
+    // This cache belongs to this document. Keep only editable text, never
+    // a pending gesture, translation request, attachment or send permission.
+    const drafts=new Map();
+    let draftKey=null;
+    function rememberChat(saved){
+        if(!saved?.key)return;
+        drafts.delete(saved.key);
+        if(!saved.draft.value && !saved.held?.value)return;
+        drafts.set(saved.key,{draft:saved.draft,held:saved.held});
+        if(drafts.size>100)drafts.delete(drafts.keys().next().value);
+    }
     // Text entered while confirming a caption belongs to the chat. It must
     // never be sent automatically or replace an existing chat draft.
     function keepFollowingText(){
@@ -98,27 +109,41 @@ function createSafeComposer(parent) {
         parked.draft=draft();
         return true;
     }
-    function switchChat(next,mark,previous,oldMark){
+    function switchChat(next,mark,previous,oldMark,oldSurface){
         const caption=next && btSite.inlineComposer(next)?.caption;
         const editing=btSite.editDialog?.(next);
         // A portal can have no thread ID. Keep the chat draft bound to
         // the underlying editor, never to the edit dialog's identity.
         const chat=parked?.el || previous;
-        const chatMark=editing ? (chat?.isConnected && stamp(chat)) : mark;
+        const chatMark=editing || caption ? (chat?.isConnected && stamp(chat)) : mark;
         keepFollowingText();
-        if((caption || editing) && previous?.isConnected && !btSite.inlineComposer(previous)?.caption && !btSite.editDialog?.(previous) &&
+        // The previous DOM node can already belong to the next chat. Bind
+        // its draft to the key captured when that chat became active.
+        const leaving={key:draftKey,draft:draft(),held:held || (!flight?.issued && flight?.draft)};
+        if((caption || editing) && previous?.isConnected && !btSite.inlineComposer(previous)?.caption && !oldSurface &&
             oldMark===chatMark && !!chatMark && !btSite.pendingThread?.(chatMark)){
-            parked={el:previous,mark:chatMark,url,draft:draft(),held:held || flight?.draft};
-        }
+            parked={el:previous,mark:chatMark,url,...leaving};
+        }else rememberChat(leaving);
+        draftKey=caption || editing ? null : messageRules.draftKey(next,mark);
         reset();
-        if(parked && (parked.mark!==chatMark || parked.url!==location.href))parked=null;
-        if(!caption && !editing){
-            const saved=parked,start=generation;
+        if(parked && (parked.mark!==chatMark || parked.url!==location.href || !parked.el.isConnected)){
+            rememberChat(parked);
             parked=null;
-            if(saved && next===saved.el)return ()=>{
+        }
+        if(!next && btSignInPage()){
+            drafts.clear();
+            parked=null;
+        }
+        if(!caption && !editing){
+            if(parked && next!==parked.el)rememberChat(parked);
+            const saved=parked && next===parked.el ? parked : drafts.get(draftKey);
+            const start=generation,link=location.href;
+            parked=null;
+            if(saved && next)return ()=>{
                 // Reapplying the same chat preferences advances configRev.
                 // Restore only after that step, under the actual target language.
-                if(start!==generation || editor!==next || saved.url!==location.href || stamp(next)!==mark)return;
+                if(start!==generation || editor!==next || link!==location.href || stamp(next)!==mark)return;
+                drafts.delete(draftKey);
                 settings=configRev;
                 showDraft(saved.draft.value?saved.draft:saved.held);
                 held=saved.draft.value?saved.held:null;
@@ -174,7 +199,6 @@ function createSafeComposer(parent) {
         return true;
     }
     function refresh(){
-        if(url!==location.href)reset();
         if(settings!==configRev){
             settings=configRev;stop();preview='';
             if(original!==null){
@@ -188,14 +212,39 @@ function createSafeComposer(parent) {
     let sizing;
     const measure=new ResizeObserver(layout);
     const mountObserver=new MutationObserver(layout);
+    // A reused editor can change owner without a single text or child mutation.
+    // Watch just the element providing the ID, never every message attribute.
+    const threadObserver=new MutationObserver(layout);
+    let threadNode;
     mountObserver.observe(parent,{childList:true});
     mountObserver.observe(host,{attributes:true,attributeFilter:['hidden','style','class','inert','aria-hidden']});
+    // A modal focus trap will pull focus out of a sibling overlay. Keep the
+    // same closed shadow inside the modal for its lifetime, outside the editor.
+    let mount=parent;
+    const portalObserver=new MutationObserver(()=>{
+        if(!mount.isConnected){placeIn(parent);layout();}
+    });
+    function placeIn(root){
+        if(root===mount || host.parentNode!==mount)return;
+        portalObserver.disconnect();
+        // Appending a connected host blurs its textarea, even between keydown
+        // and input. A modal can acquire its role after typing has started.
+        if(host.isConnected && root.isConnected && root.moveBefore)root.moveBefore(host,null);
+        else{
+            const focused=ui.root.activeElement===field;
+            root.append(host);
+            if(focused && document.activeElement===document.body)field.focus({preventScroll:true});
+        }
+        mount=root;
+        if(root!==parent)portalObserver.observe(document.body,{childList:true,subtree:true});
+    }
     const mutations=new MutationObserver(()=>{
         if(picker && !busy && editor===picker.el)adoptEmoji(editor,read(editor));
         layout();
     });
     const listen=(target,type,fn)=>target?.addEventListener(type,fn,{capture:true,signal:events.signal});
-    for(const type of ['resize','scroll','input','transitionend','focusin'])listen(window,type,layout);
+    for(const type of ['resize','scroll','input','transitionend','focusin','hashchange','popstate'])listen(window,type,layout);
+    listen(window.navigation,'currententrychange',layout);
     // A page may request focus again from the blur microtask. Don't let
     // repeated handoffs starve browser input, rendering or host probes.
     function recoverFocus(target){
@@ -231,8 +280,18 @@ function createSafeComposer(parent) {
     }
     function paint(){
         frame=0;
-        refresh();
         const el=sync(),parts=el && btSite.inlineComposer(el);
+        const identity=el && messageRules.threadElement(el);
+        if(identity!==threadNode){
+            threadObserver.disconnect();
+            threadNode=identity;
+            if(identity)threadObserver.observe(identity,{attributes:true,
+                attributeFilter:['data-conversation-id','data-chat-id','data-thread-id','data-id']});
+        }
+        refresh();
+        const modal=parts && (parts.caption || parts.editing) &&
+            (el.closest('dialog,[role=dialog],[aria-modal=true]') || (mount.contains(el) && mount));
+        placeIn(parts?.focusRoot || modal || parent);
         if(sizing!==el){
             measure.disconnect();sizing=el;
             if(el)measure.observe(el);
@@ -295,7 +354,7 @@ function createSafeComposer(parent) {
         send.title=send.ariaLabel=action;
         const ownToolbar=parts.caption || parts.editing;
         send.hidden=!!ownToolbar || (busy ? !flight || flight.dispatching : !field.value.trim());
-        send.disabled=field.readOnly=!!editSession?.complete || busy && !flight?.canType;
+        send.disabled=field.readOnly=!!editSession?.complete || !!flight && !flight.canType;
         ui.swap.hidden=busy || !held;
         ui.back.hidden=!reviewMode || busy || !notice;
         const mention=/(?:^|\s)@/u.test(field.value);
@@ -322,7 +381,10 @@ function createSafeComposer(parent) {
             }else restoreHeight();
         }
         r=el.getBoundingClientRect();
-        Object.assign(host.style,{left:r.left+'px',top:r.top+'px',height:r.height+'px',width:r.width+'px'});
+        // A transformed dialog establishes a local origin for fixed children.
+        const origin=mount!==parent && host.offsetParent?.getBoundingClientRect();
+        const dx=origin?.left || 0,dy=origin?.top || 0;
+        Object.assign(host.style,{left:r.left-dx+'px',top:r.top-dy+'px',height:r.height+'px',width:r.width+'px'});
         if(external){
             const box=control.getBoundingClientRect();
             Object.assign(send.style,{left:box.left+'px',top:box.top+'px',width:box.width+'px',height:box.height+'px'});
@@ -331,8 +393,9 @@ function createSafeComposer(parent) {
             const a=area.getBoundingClientRect();
             const top=Math.min(ownToolbar?r.top:a.top,strip && !strip.hidden && strip.getBoundingClientRect().top>0?strip.getBoundingClientRect().top:innerHeight);
             Object.assign(tray.style,{maxWidth:Math.min(innerWidth-16,Math.max(250,r.width))+'px',
-                right:Math.max(8,innerWidth-r.right)+'px',top:top>tray.offsetHeight+8?'auto':a.bottom+4+'px',
-                bottom:top>tray.offsetHeight+8?innerHeight-top+4+'px':'auto'});
+                right:(origin?origin.right-r.right:Math.max(8,innerWidth-r.right))+'px',
+                top:top>tray.offsetHeight+8?'auto':a.bottom-dy+4+'px',
+                bottom:top>tray.offsetHeight+8?(origin?.bottom ?? innerHeight)-top+4+'px':'auto'});
         }
         if(!ready(el))return pause(el);
         warnComposer(null);
@@ -418,13 +481,17 @@ function createSafeComposer(parent) {
         finally{if(current===job)job=null;layout();}
     }
     function action(shortcut=false){
+        const start=generation;
+        sync();
+        if(start!==generation || url!==location.href)return;
         refresh();
         if(ime || Date.now()<until || !requireReady(editor))return;
         if(editSession?.complete)return;
         if(editSession && !editSession.current())return say('编辑对象已变化，请关闭后重新编辑。',true);
         if(busy){
-            if(flight?.caption)return say('配文发送中，下一条请回到聊天后发送。');
-            if(flight?.typed){
+            if(!flight)return say('正在结束上一条操作，请稍后重试。');
+            if(flight.caption)return say('配文发送中，下一条请回到聊天后发送。');
+            if(flight.typed){
                 flight.next={shortcut,value:field.value};
                 say('上一条发送后继续处理。');
             }
@@ -460,7 +527,7 @@ function createSafeComposer(parent) {
     // remounting the field. Invalidate the old scope before the browser
     // inserts the first character, never after it has joined the old draft.
     function syncBeforeEdit(){
-        if(!editor?.isConnected || stamp(editor)!==context)sync();
+        if(!editor?.isConnected || url!==location.href || stamp(editor)!==context)sync();
     }
     listen(field,'beforeinput',syncBeforeEdit);
     listen(field,'compositionstart',()=>{syncBeforeEdit();ime=true;stop();if(flight)flight.next=null;});
@@ -720,13 +787,15 @@ function createSafeComposer(parent) {
             try{
                 if(ime)await waitForInput();
                 if(!unchanged())throw Error();
-                // Confirm an empty web editor before inserting, even if the old
-                // draft already looks identical to the approved message.
-                failure='网页旧草稿未清空';
-                const empty=await clearWebDraft(el,s,current,handoff);
-                if(ime)await waitForInput();
-                if(!current() || read(el).occupied || readSendEditor(el,'raw')!==empty.raw ||
-                    !handoff.active())throw Error();
+                // Some edit dialogs restore the original on empty. Replace the
+                // entire selection in one operation and verify the committed body.
+                if(!editing){
+                    failure='网页旧草稿未清空';
+                    const empty=await clearWebDraft(el,s,current,handoff);
+                    if(ime)await waitForInput();
+                    if(!current() || read(el).occupied || readSendEditor(el,'raw')!==empty.raw ||
+                        !handoff.active())throw Error();
+                }
                 failure='写入网页失败';
                 if(!await forceSetText(el,text,true,targetHan,handoff) || !current())throw Error();
                 writeTarget=text;
@@ -735,7 +804,8 @@ function createSafeComposer(parent) {
                 observed=value(el);
                 editRev++;
                 translated={...snapshot(el,true),safe:s.safe,verified:true,original:source,approvedBody:text,
-                    safeWriteCurrent:current,handoff,targetHan,nativePlain:true,plainOnly,waitForComposition:waitForInput};
+                    safeWriteCurrent:current,handoff,targetHan,nativePlain:true,plainOnly,waitForComposition:waitForInput,
+                    onDispatch:()=>{item.issued=true;}};
                 if(cfg.sendMode==='strict')pending=translated;
             }finally{writing=false;writeTarget=null;}
             // Let the actual button through only during the verified dispatch.
@@ -783,6 +853,9 @@ function createSafeComposer(parent) {
         }
     }
     function dispose(){
+        threadObserver.disconnect();
+        portalObserver.disconnect();
+        drafts.clear();parked=null;
         reset();events.abort();measure.disconnect();observer.disconnect();mutations.disconnect();mountObserver.disconnect();warnComposer(null);
         restoreHeight();cancelAnimationFrame(frame);host.remove();
     }
@@ -794,7 +867,9 @@ function createSafeComposer(parent) {
             return busy || ime || error || needsTranslation(field.value)?'':field.value.trim();
         },
         gateNotice(el,reason){
-            if(!accepts(el) || host.hidden || !busy)return false;
+            if(!busy)return false;
+            if(!flight)return true; // A cancelled check still belongs to the previous chat.
+            if(!accepts(el) || host.hidden)return false;
             say(reason,true);return true;
         },
         hasCaption(el){
