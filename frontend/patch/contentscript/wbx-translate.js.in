@@ -1188,6 +1188,14 @@ function looksLikeAnswer(text, source) {
         return msgListCache.filter(e => e.isConnected);
     }
 
+    // Both ends of the excerpt participate in the saved translation context.
+    function contextExcerpt(text, limit) {
+        const s = String(text || '');
+        if (s.length <= limit) return s;
+        const head = Math.floor((limit - 1) / 2);
+        return s.slice(0, head) + '…' + s.slice(-(limit - 1 - head));
+    }
+
     function getRecentContext(currentEl, max, forReply = false) {
         const count = typeof max === 'number' ? max : (cfg.context || 0);
         if (count <= 0) return [];

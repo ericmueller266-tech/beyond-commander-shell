@@ -110,6 +110,18 @@ function extract(text,start,end) {
     assert.ok(a>=0&&b>a,start);
     return text.slice(a,b);
 }
+test('built translator keeps both ends of long context for bubbles, drafts and replies',()=>{
+    const source=extract(web,'function contextExcerpt(', 'function getRecentContext(');
+    const excerpt=vm.runInNewContext(source+'\ncontextExcerpt');
+    for(const limit of [300,600,1200]){
+        const exact='x'.repeat(limit);
+        assert.equal(excerpt(exact,limit),exact);
+        const long='start'+exact+'end';
+        const result=excerpt(long,limit);
+        assert.equal(result.length,limit);
+        assert.match(result,/^startx+…x+end$/);
+    }
+});
 test('browser accepts translated affirmation only for the matching speaker',()=>{
     const body=extract(web,'const ANSWER_OPENERS =','function isSearch(');
     const check=vm.runInNewContext(body+'\nlooksLikeAnswer');
