@@ -2,5 +2,6 @@
 (() => {
     'use strict';
 // #include adapters/registry.js
+// #include adapters/controls.js
 // #include core/send-legacy.js
 })();

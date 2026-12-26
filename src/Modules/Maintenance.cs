@@ -254,7 +254,74 @@ internal static class Maint
         }).ToList();
     }
 
-    // 从备份恢复：先把现在的再备份一份（恢复错了还能回来），再把备份里的文件放回去
+    static string Category(string file) => file switch
+    {
+        "config.json" or "config.json.bak" => "工作台设置",
+        "lock.json" => "锁屏设置",
+        "crm-hub.json" => "客户跟进",
+        "shared-replies.dat" => "常用回复与术语",
+        _ => "窗口翻译资料"
+    };
+
+    static void ValidateContents(string dir, List<string> files)
+    {
+        foreach (var file in files)
+        {
+            string path = Path.Combine(dir, file);
+            try
+            {
+                if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidDataException();
+                if (file == "lock.json")
+                {
+                    if (!AppLock.ValidSnapshot(path)) throw new InvalidDataException();
+                    continue;
+                }
+                var bytes = File.ReadAllBytes(path);
+                bool encrypted = SecureFile.IsProtected(bytes);
+                if (encrypted && file.StartsWith("config.", StringComparison.Ordinal)) throw new InvalidDataException();
+                var text = encrypted ? SecureFile.Decode(bytes, out _) : strictUtf8.GetString(bytes).TrimStart('\uFEFF');
+                if (JsonNode.Parse(text) is not JsonObject data ||
+                    file == "crm-hub.json" && data["contacts"] is not JsonObject)
+                    throw new InvalidDataException();
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidDataException($"「{Category(file)}」无法读取或格式异常，请选择另一份备份。", ex);
+            }
+        }
+    }
+
+    static List<string> CheckedFiles(string root, string name)
+    {
+        var daily = Path.Combine(root, "backups", "daily");
+        if (!BackupName(name) || !HasBackupRoot(daily)) throw new InvalidDataException("没找到这份备份。");
+        var dir = Path.Combine(daily, name);
+        if (BackupFiles(dir, allowLegacy:true) == null) throw new InvalidDataException("备份目录为空、不可读或含有无法确认的文件。");
+        var files = Daily(dir, requireComplete:true);
+        if (files.Count == 0) throw new InvalidDataException("备份中没有可恢复的资料。");
+        ValidateContents(dir, files);
+        return files;
+    }
+
+    // Return only category counts. File names can contain workspace identifiers.
+    internal record BackupGroup(string label, int count);
+    internal record BackupCheck(bool ok, string error=null, int count=0, BackupGroup[] groups=null);
+    internal static BackupCheck CheckBackup(string root, string name)
+    {
+        try
+        {
+            lock (dailyLock)
+            {
+                var files = CheckedFiles(root, name);
+                return new(true, count:files.Count, groups:files.GroupBy(Category).Select(g => new BackupGroup(g.Key,g.Count())).ToArray());
+            }
+        }
+        catch (InvalidDataException e) { return new(false, e.Message); }
+        catch (Exception) { return new(false, "无法读取备份，请检查目录和访问权限。"); }
+    }
+
+    // 预览与退出之间备份可能发生变化。暂存后也核对一次，再允许替换本机资料。
     public static RestoreDone restoreBackup(string root, string name)
     {
         lock (dailyLock) return RestoreBackupCore(root, name);
@@ -306,10 +373,8 @@ internal static class Maint
     static RestoreDone RestoreBackupCore(string root, string name)
     {
         RecoverRestore(root);
+        var files = CheckedFiles(root, name);
         string dir = Path.Combine(root, "backups", "daily", name ?? "");
-        if (!BackupName(name) || !Directory.Exists(dir)) throw new Exception("没找到这个备份");
-        var files = Daily(dir, requireComplete: true);
-        if (files.Count == 0) throw new Exception("备份中没有可恢复的文件");
         var before = dailyBackup(root, manual: true, preserveDay: name[..10]);
         string stage = Path.Combine(root, RestoreStage);
         Directory.CreateDirectory(stage);
@@ -320,6 +385,7 @@ internal static class Maint
         {
             // 先完整复制到暂存目录并落盘，再逐个改名放回（改名之后断电也不会留下全 0 的文件）
             foreach (var f in files) DurableFile.Copy(Path.Combine(dir, f), Path.Combine(stage, f));
+            ValidateContents(stage, files);
             DurableFile.WriteText(journal, System.Text.Json.JsonSerializer.Serialize(tx));
             foreach (var f in files)
             {

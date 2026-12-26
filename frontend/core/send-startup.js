@@ -5,7 +5,7 @@ function chatPage(target) {
         if (document.querySelector('input[type="password"]') && !target?.closest?.('footer,[data-testid*=compose],[class*=composer i]')) return false;
         return btSite.chatPage(target, false);
     }
-    // 保护没就绪时只拦“会把内容发出去”的操作：输入框里按回车、点发送按钮、提交表单
+    // 输入和提交分别判断。页面已有草稿时，禁止输入仍不足以防止发送。
     const SEND_WORDS = /forward|转发|轉發|send|发送|傳送|送信|enviar|envoyer|senden|invia|보내기|전송/i;
     function sendLike(target) {
         const b = target?.closest?.('button,[role="button"],input[type="submit"]');
@@ -32,32 +32,40 @@ function chatPage(target) {
     function ready(name) {
         return !document.dispatchEvent(new Event(name, {cancelable:true}));
     }
+    const connected=()=>!globalThis.__btRuntime?.hostAlive || globalThis.__btRuntime.hostAlive();
+    const operational=()=>connected() && globalThis.__btSendGate && ready('bt-strict-send-guard-ready') && ready('bt-strict-translator-ready');
+    function clearOnRecovery(note){
+        if(!note.isConnected)return;
+        if(operational())note.remove();
+        else setTimeout(()=>clearOnRecovery(note),500);
+    }
     function protect(e) {
         const target = e.composedPath?.()[0] || e.target;
-        if (!chatPage(target) || nonChat(target) || contactControl(target) || editingField(e)) return;
-        if (e.type.startsWith('key') && e.key !== 'Enter' && e.code!=='Enter' && e.code!=='NumpadEnter' && e.key !== ' ') return;
-        // 注入版：指挥舱断开（异常退出等）时补丁的翻译、存储都不工作了，也锁住。扩展版没有运行时，不查这一项
-        const hostOk = !globalThis.__btRuntime?.hostAlive || globalThis.__btRuntime.hostAlive();
-        if (hostOk && globalThis.__btSendGate && ready('bt-strict-send-guard-ready') && ready('bt-strict-translator-ready')) {
+        const field=textEntry(e) && target?.closest?.(textFieldSelector);
+        if (!field && (editingField(e) || e.type.startsWith('key') && e.key !== 'Enter' && e.code!=='Enter' && e.code!=='NumpadEnter' && e.key !== ' ')) return;
+        if (!chatPage(target) || nonChat(target) || contactControl(target)) return;
+        if (operational()) {
             document.getElementById('bt-input-lock-status')?.remove();
+            if(field && e.key!==' ')return;
             try { globalThis.__btSendGate(e); return; } catch { /* fall through to the independent lock */ }
         }
-        if (!risky(e, target)) return;
+        if (field ? !chatInputArea(field) && (!field.matches('textarea,[contenteditable],[role=textbox]') || btSite.ignoreField?.(field)) : !risky(e, target)) return;
         if (window !== window.top && window.frameElement && !target.closest?.('footer,form,[role=dialog],[data-testid*=compose],[class*=composer i]') &&
             !sendLike(target) && !unknownSend(target) && !/message|caption|消息|配文/i.test([target.ariaLabel,target.placeholder].join(' '))) return;
-        if (e.cancelable) e.preventDefault();
-        e.stopImmediatePropagation();
-        const lockText = hostOk ? '发送保护还在加载，这条先没发出去（打字不受影响）。稍等几秒再发；一直这样就刷新此页。' : '与指挥舱的连接断开了，这条先没发出去，防止中文误发。请确认指挥舱正在运行；几秒内没恢复就刷新此页。';
+        pauseTextEntry(e,field);
+        const lockText = connected() ? '发送保护正在加载，聊天输入和发送已暂停。提示消失后可继续输入。' : '发送保护已断开，聊天输入和发送已暂停。请检查指挥舱连接。';
         const shown = document.getElementById('bt-input-lock-status');
         if (shown) { if (shown.textContent !== lockText) shown.textContent = lockText; return; }
         if (!document.body) return;
         const note = document.createElement('div');
         note.id = 'bt-input-lock-status';
+        note.dataset.trOwned='1';
         note.setAttribute('role','alert');
         note.textContent = lockText;
         note.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);z-index:2147483647;box-sizing:border-box;max-width:min(560px,calc(100vw - 32px));background:rgba(24,28,38,.96);color:#f5f7fb;border-radius:12px;border-left:4px solid #f5a524;box-shadow:0 10px 30px rgba(0,0,0,.28);font:13.5px/1.6 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;padding:11px 16px;bottom:24px;pointer-events:none';
         document.body.append(note);
+        clearOnRecovery(note);
     }
-    for (const event of ['beforeinput','paste','drop','keydown','keypress','keyup','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click','submit']) {
+    for (const event of ['compositionstart','beforeinput','paste','drop','keydown','keypress','keyup','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click','submit']) {
         window.addEventListener(event, protect, {capture:true,passive:false});
     }

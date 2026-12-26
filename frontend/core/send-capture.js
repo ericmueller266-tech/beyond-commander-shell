@@ -93,7 +93,7 @@
         if (composerAdapter.editorAt(e.target) && !editingGesture(e)) stop(e);
     },true);
     window.addEventListener('click',e=>{
-        if (own(e.target) || gate.accepted.has(e)) return;
+        if (own(e.target) || gate.accepted.has(e) || buttonOnlyDialog(e.target)) return;
         const node=asElement(e.target);
         if (btSite.approved?.(e)) return;
         const route = composerAdapter.route(node);
@@ -120,10 +120,12 @@
         if (el?.contains(e.target)) changed();
     }, true);
     document.addEventListener('compositionstart', e => {
+        if (own(e.target)) return;
         const el = sync(e.target);
         if (el?.contains(e.target)) { composing = true; cancelConfirm(); cancelReverse(!value(el)); clearPreview(); outgoing?.cancel(); outgoing = null; }
     }, true);
     document.addEventListener('compositionend', e => {
+        if (own(e.target)) return;
         const el = sync(e.target);
         if (el?.contains(e.target)) {
             composing = false;

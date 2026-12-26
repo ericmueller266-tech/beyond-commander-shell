@@ -204,7 +204,7 @@
  }
  const gate=globalThis.__sdGate={
    approved:e=>approved.has(e)||auxiliary(e),
-   captions:()=>[...document.querySelectorAll(editFields)].filter(n=>!owned(n)&&!n.matches(field)&&
+   captions:()=>[...document.querySelectorAll(editFields)].filter(n=>!owned(n)&&
      n.getClientRects().length && sendSurface(n) && !sendSurface(n).matches(composer) && !auxiliary({target:n})),
    temporary(el){
      const row=el.closest('.module-message, .module-message__container');
@@ -344,6 +344,19 @@
  function guard(e){
    if(closed || owned(e.target))return;
    const key=e.type.startsWith('key'),paragraph=e.type==='beforeinput',submit=e.type==='submit';
+   if(!ready()){
+     const entering=e.type==='compositionstart'||e.type==='paste'||e.type==='drop'||
+       paragraph&&e.inputType.startsWith('insert')||
+       e.type==='keydown'&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&(e.key?.length===1||e.keyCode===229);
+     const box=entering&&e.target.closest?.(editFields);
+     if(box&&sendSurface(box)&&!auxiliary(e)){
+       block(e);
+       if(e.type==='compositionstart')box.blur();
+       if(!e.repeat)warn('发送保护尚未就绪，聊天输入已暂停。连接恢复后可继续输入。');
+       return;
+     }
+   }
+   if(['compositionstart','paste','drop'].includes(e.type))return;
    if(paragraph&&!/^insert(Paragraph|LineBreak)$/.test(e.inputType))return;
    if(key&&e.key!=='Enter'&&e.code!=='Enter'&&e.code!=='NumpadEnter'&&e.key!==' ')return;
    const surface=sendSurface(e.target)||submit&&(sendSurface(e.submitter)||e.target.querySelector(composer));
@@ -384,6 +397,6 @@
    if(e.type==='click'||e.type==='keydown'&&!e.repeat||submit)
      warn(!connected?'发送保护尚未就绪或与指挥舱断开，未发送。':'无法确认输入框或发送按钮，未发送。');
  }
- for(const type of ['keydown','keypress','keyup','beforeinput','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click','submit'])
+ for(const type of ['compositionstart','paste','drop','keydown','keypress','keyup','beforeinput','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend','click','submit'])
    window.addEventListener(type,guard,{capture:true,passive:false});
 })();

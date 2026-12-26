@@ -333,7 +333,7 @@ function scBox(target) {
     if (!el || nonChat(el) || contactControl(el) || el.closest('[data-tr-owned]') || el.disabled || el.readOnly || el.parentElement?.closest(SC_EDIT)) return null;
     if (adapter.editorAt(el) || popupEditorAt(el)) return null; // 已被翻译接管，正常流程
     if (btSite.ignoreField?.(el)) return null;
-    if (adapter.editors().length && !el.closest('footer,[data-testid*="compose"],[role="dialog"]')) return null;
+    if (adapter.editors().length && !el.closest('[role="dialog"]') && !chatInputArea(el)) return null;
     if (!el.isConnected || !el.getClientRects().length) return null;
     if (el.closest('[role="search"],#side,#pane-side,#conversationList,[data-testid="chat-list"],nav')) return null;
     if (scAuthField(el) || scLoginPage()) return null;
@@ -359,21 +359,23 @@ function scReport(el, why) {
     if (unhandled && (why !== 'typing' || Date.now() - scLast > 10000)) notice(SC_MSG);
     scLast = Date.now();
 }
-// 认不出的输入框：只有里面有中文时才算危险（没中文的群名、简介、搜索随便用）
+// 网站仍可能从历史草稿还原文字，提交时也要查。
 function unknownFields(root) {
     return [...root.querySelectorAll(SC_EDIT)].map(scBox).filter(el => el && chinese(el));
 }
 function eventTarget(e) { return e.composedPath?.()[0] || e.target; }
 function lockUnknown(e) {
-    // 只管回车（要发出去的那一下）；打字、粘贴、拖放都不拦
-    if (!e.type.startsWith('key') || e.key !== 'Enter' || (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey)) return;
     if (acceptedEvents.has(e)) return;
+    const inserting=textEntry(e);
+    if (!inserting && (!e.type.startsWith('key') || e.key !== 'Enter' || (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey))) return;
+    if(inserting && !chatInputArea(eventTarget(e)?.closest?.(SC_EDIT)))return;
     const el = scBox(eventTarget(e));
-    if (!el || !chinese(el)) return;
-    block(e);
-    if (!e.repeat && Date.now() - scLast > 1500) scReport(el, 'unrecognized');
+    if (!el || !inserting && !chinese(el)) return;
+    if(inserting)pauseTextEntry(e,el);
+    else block(e);
+    if (!e.repeat && Date.now() - scLast > 1500) scReport(el, inserting?'typing':'unrecognized');
 }
-for (const type of ['beforeinput','paste','drop','keydown','keypress','keyup']) {
+for (const type of ['compositionstart','beforeinput','paste','drop','keydown','keypress','keyup']) {
     window.addEventListener(type, lockUnknown, true);
 }
 function protectControl(e) {
@@ -416,9 +418,10 @@ for (const key of ['keypress','keyup']) {
 }
 document.addEventListener('bt-strict-send-guard-ready', e => e.preventDefault(), true);
 function lockUnready(e) {
-    if (editingField(e)) return;
+    const inserting=textEntry(e);
+    if (!inserting && editingField(e)) return;
     if (window !== window.top && window.frameElement && !eventTarget(e).closest?.('footer,form,[role=dialog],[data-testid*=compose],[class*=composer i]') && !adapter.editorAt(eventTarget(e)) && !scSendLike(eventTarget(e))) return;
-    if (e.type.startsWith('key') && e.key !== 'Enter') return;
+    if (!inserting && e.type.startsWith('key') && e.key !== 'Enter') return;
     const target = eventTarget(e);
     if (nonChat(target) || contactControl(target) || adapter.owned(target) || translatorReady() || (!adapter.active() && !popupSurface()) || scLoginPage()) return;
     const field = chatEditor(target);
@@ -426,10 +429,11 @@ function lockUnready(e) {
     const form = e.type === 'submit' && target?.querySelectorAll &&
         [...target.querySelectorAll(SC_EDIT)].some(el => chatEditor(el));
     if (!field && !send && !form) return;
-    block(e);
+    if(inserting && field)pauseTextEntry(e,field);
+    else block(e);
     if (!e.repeat) notice('聊天保护尚未就绪，输入和发送已锁住。请刷新聊天页。');
 }
-for (const event of ['beforeinput','paste','drop','keydown','keypress','keyup','click','submit','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend']) {
+for (const event of ['compositionstart','beforeinput','paste','drop','keydown','keypress','keyup','click','submit','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend']) {
     window.addEventListener(event, lockUnready, true);
 }
 /* BEYOND GUARD FALLBACK v1：网站改版时，未知按钮可能直接发送网页里残留的正文。

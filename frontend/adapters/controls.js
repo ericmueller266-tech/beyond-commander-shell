@@ -5,9 +5,42 @@ function controlDescription(el) {
     return (el.getAttribute('aria-labelledby') || '').split(/\s+/)
         .map(id=>document.getElementById(id)?.textContent).join(' ').trim();
 }
+const textFieldSelector='textarea,input[type=text],input:not([type]),[contenteditable]:not([contenteditable=false]),[role=textbox]';
+// A standalone confirmation does not own the background chat draft. A
+// form-associated button can, even when the form is outside the dialog.
+function buttonOnlyDialog(target) {
+    const control=target?.closest?.('button,[role=button],input[type=submit],form');
+    const panel=control?.closest('dialog,[role=dialog],[role=alertdialog],[aria-modal=true]');
+    if(!panel || panel.querySelector(textFieldSelector) || control.form && !panel.contains(control.form))return false;
+    if([...panel.querySelectorAll('form')].some(f=>[...f.elements].some(el=>el.matches(textFieldSelector))))return false;
+    const label=[control.ariaLabel,control.title,control.value,control.dataset.icon,control.dataset.testid,
+        controlDescription(control),control.querySelector('[data-icon]')?.dataset.icon,
+        control.matches('form')?'':control.textContent].join(' ');
+    return !/(?:^|[\s_-])(?:send|forward)(?:$|[\s_-])|发送|傳送|转发|轉發|送信|enviar|envoyer|senden|전송/i.test(label) && !btSite.isSend?.(control);
+}
+function textEntry(e) {
+    if(e.type==='keydown')return !e.ctrlKey && !e.metaKey && !e.altKey && (e.key?.length===1 || e.keyCode===229);
+    if(e.type==='beforeinput')return e.inputType?.startsWith('insert') && !/^insert(Paragraph|LineBreak)$/.test(e.inputType);
+    if(e.type==='compositionstart')return true;
+    if(e.type!=='paste' && e.type!=='drop')return false;
+    const data=e.clipboardData || e.dataTransfer;
+    return !data?.files?.length || Array.from(data.types).some(type=>type.startsWith('text/'));
+}
+function chatInputArea(el) {
+    return !!el?.closest('footer,[data-testid*="compose" i],[data-testid*="caption" i],[class*="composer" i],[class*="message-input" i],[class*="chat-input" i]') ||
+        /message|caption|quick.?reply|消息|訊息|配文|快速回复/i.test([el?.ariaLabel,el?.placeholder,el?.dataset.placeholder,el?.getAttribute('aria-placeholder')].join(' '));
+}
+function pauseTextEntry(e,el) {
+    if(e.cancelable)e.preventDefault();
+    e.stopImmediatePropagation();
+    // Chromium's composition updates can be non-cancellable. End composition
+    // before the first update, without deleting a pre-existing website draft.
+    if(e.type==='compositionstart' && el.contains(document.activeElement))el.blur();
+}
 function nonChat(target) {
     const el=target?.closest?.('input,textarea,[contenteditable],[role=textbox],button,[role=button],form');
     if (!el) return false;
+    if (buttonOnlyDialog(el)) return true;
     if (el.closest('[role=search],[role=searchbox],nav,#side,#pane-side,[data-tr-owned],input[type=tel],input[type=password],input[type=search],[autocomplete=one-time-code]')) return true;
     const hint=n=>['aria-label','aria-placeholder','placeholder','data-placeholder','data-testid','title','name','autocomplete'].map(k=>n?.getAttribute(k)||'').join(' ');
     if (el.matches('input,textarea,[role=textbox],[contenteditable]') && /recipient|收件人/i.test(hint(el)) && !/message|caption|消息|配文/i.test(hint(el))) return true;

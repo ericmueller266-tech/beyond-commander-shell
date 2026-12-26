@@ -1,6 +1,7 @@
 function googleVoice() {
   return {
     enterOnly: false,
+    emojiPicker: 'gv-emoji-picker',
     extra: true,
     secondary: chatDialogs('gv-message-entry,gv-message-compose,gv-message-list,main[data-conversation-id]',
       'textarea,gv-message-entry [contenteditable=true]'),

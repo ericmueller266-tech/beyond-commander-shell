@@ -238,6 +238,7 @@ internal static partial class Core
                 string sid = J.Str(J.Get(p, "sessionId")) ?? "";
                 string target = cdp.pageTarget.TryGetValue(sid, out var tg) ? tg : J.Str(J.Get(p, "targetId"));
                 cdp.pages.Remove(sid); cdp.pageTarget.Remove(sid);
+                if(inputLocks.TryGetValue(cdp,out var locks))locks.Remove(sid);
                 if (!string.IsNullOrEmpty(target)) setTimeout(() => { foreach (var (s2, t2) in cdp.pageTarget.ToList()) if (t2 == target && cdp.pages.Contains(s2)) Js.Fire(emulate(cdp, s2)); }, 30);
             }
         });

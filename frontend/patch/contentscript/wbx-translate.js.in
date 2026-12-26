@@ -1857,10 +1857,19 @@ function requestLimits(){
 
     function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
-    async function verifyWritten(el, target, check = () => {}) {
+    async function verifyWritten(el, target, check = () => {}, confirmCommit) {
         for (const delay of [80, 160, 240]) {
             await sleep(delay); check();
             if (!same(el, target)) throw Error('输入内容已变化，已停止继续回填，请核对草稿');
+            // Never shorten a delete or an unconfirmed write. The safe
+            // composer also requires a fresh model read at final dispatch.
+            if (confirmCommit) {
+                const committed = await confirmCommit();
+                check();
+                if (!same(el,target)) throw Error('输入内容已变化，已停止继续回填，请核对草稿');
+                if (committed) return true;
+                confirmCommit = null;
+            }
         }
         return true;
     }
@@ -2036,7 +2045,7 @@ function requestLimits(){
         if(handoff){await Promise.resolve();handoff.restore();}
         for (const delay of sitePasted ? [60, 120, 200, 300, 400] : [120]) {
             await sleep(delay); check();
-            if (same(el, target)) return verifyWritten(el, target, check);
+            if (same(el, target)) return verifyWritten(el, target, check, handoff?.confirmCommit);
         }
         // Some editors drop a single programmatic insert; retry a couple of times before giving up so a
         // transient failure doesn't force the "译文未稳定写入" copy fallback.
@@ -2044,7 +2053,7 @@ function requestLimits(){
             selectEditor();
             document.execCommand('insertText', false, target);
             if(handoff){await Promise.resolve();handoff.restore();}
-            if (same(el, target) && await verifyWritten(el, target, check)) return true;
+            if (same(el, target) && await verifyWritten(el, target, check, handoff?.confirmCommit)) return true;
             await sleep(60); check();
         }
         // Background keyboard input cannot be scoped to a synchronous focus handoff.

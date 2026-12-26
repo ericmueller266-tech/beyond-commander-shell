@@ -99,7 +99,7 @@ internal static class Bounded
     }
 }
 
-// Chrome 分身文件夹：照 chrome-profiles.js
+// Single and numbered profiles share the same name limits and ownership marker.
 internal static class ChromeProfiles
 {
     const string marker = ".beyond-workspace-profile";
@@ -186,7 +186,7 @@ internal static class ChromeProfiles
         if (string.Equals(Path.GetFullPath(root), Path.GetFullPath(defaultRoot), StringComparison.OrdinalIgnoreCase)) Directory.CreateDirectory(root);
         if (!Directory.Exists(root)) throw new Exception("分身保存目录不可用，请接回磁盘或重新选择目录。");
         string dir = Path.GetFullPath(Path.Combine(root, name));
-        if (Directory.Exists(dir) || File.Exists(dir)) throw new Exception("同名文件或文件夹已经存在，请换一个分身名称。");
+        if (Directory.Exists(dir) || File.Exists(dir)) throw new IOException("同名文件或文件夹已经存在，请换一个分身名称。");
         Directory.CreateDirectory(dir);
         try
         {
@@ -194,6 +194,22 @@ internal static class ChromeProfiles
             var b = Encoding.UTF8.GetBytes(markerText); f.Write(b);
         }
         catch { try { Directory.Delete(dir); } catch { } throw; }
+    }
+
+    // Validate the entire preview before creating anything. Never adopt an
+    // existing directory, even if it is absent from the workspace list.
+    internal static (List<string> Created, List<string> Skipped) CreateBatch(string root, string defaultRoot, string[] names)
+    {
+        if (names.Length is < 1 or > 100 || names.Any(n => !ValidName(n) || n != n.Trim()) ||
+            names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length)
+            throw new ArgumentException("分身名称无效或重复，请检查编号。");
+        List<string> created = new(), skipped = new();
+        foreach (var name in names)
+        {
+            try { Create(root, name, defaultRoot); created.Add(name); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { skipped.Add(name); }
+        }
+        return (created, skipped);
     }
 
     static readonly StringComparer Zh = StringComparer.Create(CultureInfo.GetCultureInfo("zh-CN"), false);

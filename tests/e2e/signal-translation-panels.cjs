@@ -312,7 +312,28 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     await page.keyboard.press('Escape');
     await dialog.waitFor({state:'hidden'});
     const input=page.locator('#composerInput');
+    const lock=source.slice(source.indexOf('function installSignalInputLock('),source.indexOf('\ninstallSignalInputLock(()=>'));
+    await page.evaluate(code=>{
+      const install=eval('('+code+')');
+      window.connectionReady=false;
+      install(()=>window.connectionReady,()=>{window.paused=true;});
+      document.body.insertAdjacentHTML('beforeend','<input class="gif-caption" id="test-caption"><div role="dialog" id="test-popup"><button onclick="window.ok=true">确认</button></div>');
+    },lock);
+    for(const box of [input,page.locator('#test-caption')]){
+      await box.focus();
+      const previous=await box.inputValue();
+      await page.keyboard.type('AB');
+      await page.keyboard.insertText('中文');
+      assert.equal(await box.inputValue(),previous);
+    }
+    await page.locator('#test-popup button').click();
+    assert(await page.evaluate(()=>window.ok && window.paused));
+    await page.evaluate(()=>{window.connectionReady=true;document.querySelector('#test-popup').remove();});
+    await page.locator('#test-caption').fill('Recovered');
+    assert.equal(await page.locator('#test-caption').inputValue(),'Recovered');
+    await page.locator('#test-caption').evaluate(n=>n.remove());
     await input.fill('Back in chat');
+    assert.equal(await input.inputValue(),'Back in chat');
     await page.evaluate(()=>switchChat('second',''));
     await page.evaluate(()=>switchChat('test','Back in chat'));
     const prompts=[];

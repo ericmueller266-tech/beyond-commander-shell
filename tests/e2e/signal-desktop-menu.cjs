@@ -17,6 +17,14 @@ const UI = path.resolve(process.argv[2]);
         popupMenu: async items => { window.__menus.push(items.map(i => i.id || i.label || (i.sep ? '-' : ''))); return window.__pick; },
         moveSidebar:async(...args)=>window.__moved=args,
         chromeShortcut: async name => { window.__calls.push(name); return { ok: true, file: '客户 A - 谷歌分身.lnk', open: true }; } };
+      impl.newChromeBatch=async (names,group)=>{window.batch={names,group};return {ok:true,count:names.length,skipped:[]};};
+      impl.backupList=async()=>[{name:'2026-02-03',count:2},{name:'2026-02-02',count:1}];
+      impl.backupCheck=async name=>{
+        if(name==='2026-02-02')return {ok:false,error:'窗口翻译资料无法读取'};
+        if(!window.oldCheck)await new Promise(resolve=>window.oldCheck=resolve);
+        return {ok:true,count:2,groups:[{label:'客户跟进',count:1},{label:'工作台设置',count:1}]};
+      };
+      impl.backupRestore=async name=>{window.restored=name;return {ok:true};};
       window.bt = new Proxy({}, { get: (_, k) => k === 'then' ? undefined : k === 'on' ? () => {} : impl[k] || (() => Promise.resolve(null)) });
     });
     await page.goto('file://' + path.join(UI, 'index.html'));
@@ -51,6 +59,33 @@ const UI = path.resolve(process.argv[2]);
     assert.deepEqual(await page.evaluate(()=>window.__calls),['signalDesktop:Account1-fake','import:D:\\多开\\号2']);
     const sites=require('../../frontend/adapters/registry.json').filter(x=>!x.desktop);
     await page.setViewportSize({width:880,height:600});
+    await page.locator('#btnAdd').click();
+    await page.locator('.add-engines .choice',{hasText:'Chrome 分身'}).click();
+    await page.getByRole('button',{name:'批量编号'}).click();
+    await page.getByLabel('名称前缀').fill('售后');
+    await page.getByLabel('起始编号').fill('007');
+    await page.getByLabel('创建数量').fill('101');
+    assert(await page.locator('#modalActions .primary').isDisabled());
+    await page.getByLabel('创建数量').fill('3');
+    assert.match(await page.locator('.workspace-preview').innerText(),/售后-007.*售后-009/);
+    await page.getByLabel('放入分组',{exact:true}).selectOption('chat');
+    if(process.env.WORKSPACE_PREVIEW_DIR)await page.locator('#modalRoot .modal').screenshot({path:path.join(process.env.WORKSPACE_PREVIEW_DIR,'batch.png')});
+    await page.getByRole('button',{name:'创建 3 个'}).click();
+    assert.deepEqual(await page.evaluate(()=>batch),{names:['售后-007','售后-008','售后-009'],group:'chat'});
+    assert.deepEqual(await page.evaluate(()=>added),[]);
+    await page.evaluate(()=>{void restoreBackup();});
+    const select=page.getByLabel('选择备份',{exact:true}), restore=page.getByRole('button',{name:'恢复并重启'});
+    await page.waitForFunction(()=>!!window.oldCheck);
+    assert(await restore.isDisabled());
+    await select.selectOption('2026-02-02');
+    await page.evaluate(()=>oldCheck());
+    await page.getByText('窗口翻译资料无法读取').waitFor();
+    assert(await restore.isDisabled());
+    await select.selectOption('2026-02-03');
+    await page.getByText('2 个文件通过检查').waitFor();
+    if(process.env.WORKSPACE_PREVIEW_DIR)await page.locator('#modalRoot .modal').screenshot({path:path.join(process.env.WORKSPACE_PREVIEW_DIR,'restore.png')});
+    await restore.click();
+    assert.equal(await page.evaluate(()=>window.restored),'2026-02-03');
     for(const site of sites){
       await page.locator('#btnAdd').click();
       await page.waitForFunction(()=>[...document.querySelectorAll('.add-grid img')].every(n=>n.naturalWidth>0));

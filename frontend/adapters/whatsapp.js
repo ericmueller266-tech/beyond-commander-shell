@@ -34,7 +34,11 @@ function whatsapp() {
     const control=node.closest('[tabindex="0"]') || node.closest(captionLabel) || icon;
     if(!control || control.querySelector('[contenteditable],textarea,input,button,[role=button]'))return null;
     const label=(control.ariaLabel || control.title || '').trim();
-    if(label ? !/^(?:发送|傳送|send)(?:\s*(?:gif|图片|视频|文件|photo|video|file|message))?$/i.test(label) :
+    // The album control includes the item count in its accessible name.
+    // Require the same send glyph as the single-media toolbar.
+    const album=/^(?:(?:发送|傳送)\s*[1-9]\d*\s*(?:张|張|个|個)?\s*(?:照片|图片|圖片|媒体|媒體|视频|影片|文件)|send\s+[1-9]\d*\s+(?:photos?|images?|videos?|files?|items?))$/i.test(label) &&
+      !!control.querySelector(captionIcon);
+    if(label ? !album && !/^(?:发送|傳送|send)(?:\s*(?:gif|图片|视频|文件|photo|video|file|message))?$/i.test(label) :
        !control.matches(captionIcon) && !control.querySelector(captionIcon))return null;
     const area=captionBoundary(control);
     if(!area || area===control)return null;

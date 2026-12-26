@@ -404,11 +404,13 @@ internal static partial class Core
         int runs=0;
         Cdp c=null;
         var switching=new List<string>();
+        JsonNode earlyRegistration=null;
         c=new Cdp(raw=>{
             var msg=JsonNode.Parse(raw);
             var method=J.S(msg,"method");
             if(method.StartsWith("Page.")||method=="Fetch.enable"){
                 switching.Add(method);
+                if(method=="Page.addScriptToEvaluateOnNewDocument")earlyRegistration=msg["params"];
                 c.Receive(J.Stringify(new{id=(int)msg["id"],result=new{identifier=Guid.NewGuid().ToString()}}));
                 return;
             }
@@ -451,7 +453,20 @@ internal static partial class Core
                 config.ordinaryChrome.Add(key);
                 if(QuietBrowserOptions(key).Contains("--disable-notifications"))throw new Exception("ordinary notifications");
                 config.ordinaryChrome.Clear();
+                await registerInputLock(c,sid,key);
+                await registerInputLock(c,sid,key);
+                if(!switching.SequenceEqual(new[]{"Page.enable","Page.addScriptToEvaluateOnNewDocument"}) ||
+                    J.S(earlyRegistration,"worldName")!=WORLD ||
+                    !J.IsTrue(earlyRegistration["runImmediately"]) ||
+                    !J.S(earlyRegistration,"source").Contains("__btEarlySendLock"))
+                    throw new Exception("standalone input lock not registered exactly once");
+                await removeInputLock(c,sid,false);
+                if(switching.Count!=3 || switching.Last()!="Page.removeScriptToEvaluateOnNewDocument")
+                    throw new Exception("startup lock recovery must not reload the document");
+                switching.Clear();
                 config.extra["greenMode"]=true;
+                await registerInputLock(c,sid,key);
+                if(switching.Count!=0)throw new Exception("green mode installed an input lock");
                 if(QuietBrowserOptions(key).Contains("--disable-notifications"))throw new Exception("green notifications");
                 page.isoId="iso";page.mainId="main";
                 await applyGreen(null);
@@ -1150,6 +1165,7 @@ internal static partial class Core
         if(args is ["--transcript"]){CheckTranscriptPages().GetAwaiter().GetResult(); CheckTranscriptZip();return 0;}
         if(args is ["--foreground"]) { CheckForegroundHandoff(); return 0; }
         if(args is ["--send-guard"]){CheckInjectionRepair().GetAwaiter().GetResult();return 0;}
+        if(args is ["--workspace-files"]){CheckStorage();return 0;}
         if(args is ["--resize-surface"])return ResizeSurfaceTest();
         if (args is ["--check-shared-route", var busy, var blocked])
         {
@@ -1641,8 +1657,53 @@ internal static partial class Core
             Console.WriteLine("PASS legacy backup migration, encoding, unrelated archives and automatic config recovery");
         } finally { Directory.Delete(root,true); }
     }
+    static void CheckWorkspaceFiles()
+    {
+        string root=Directory.CreateTempSubdirectory("workspace-files-").FullName;
+        try
+        {
+            string profiles=Path.Combine(root,"profiles");
+            Directory.CreateDirectory(Path.Combine(profiles,"Team-02"));
+            File.WriteAllText(Path.Combine(profiles,"Team-02","keep.txt"),"untouched");
+            foreach (var bad in new[]{new[]{"A","a"},new[]{"A","../B"},new[]{"A","CON"},Enumerable.Range(1,101).Select(i=>"A"+i).ToArray()})
+            {
+                try { ChromeProfiles.CreateBatch(profiles,profiles,bad); throw new Exception("Invalid preview accepted"); }
+                catch(ArgumentException) {}
+            }
+            if (ChromeProfiles.List(profiles).Count!=0) throw new Exception("Invalid preview created profiles");
+            var batch=ChromeProfiles.CreateBatch(profiles,profiles,new[]{"Team-01","Team-02","Team-03"});
+            if (!batch.Created.SequenceEqual(new[]{"Team-01","Team-03"}) || !batch.Skipped.SequenceEqual(new[]{"Team-02"}) ||
+                !batch.Created.All(n=>ChromeProfiles.Identify(profiles,n)) || ChromeProfiles.Identify(profiles,"Team-02") ||
+                File.ReadAllText(Path.Combine(profiles,"Team-02","keep.txt"))!="untouched")
+                throw new Exception("Batch ownership or preview mismatch");
+            var config=Path.Combine(root,"config.json");
+            DurableFile.WriteText(config,"{}");
+            DurableFile.Write(Path.Combine(root,"crm-hub.json"),SecureFile.Protect("""{"contacts":{}}"""));
+            DurableFile.Write(Path.Combine(root,"patch-data","private.json"),SecureFile.Protect("{}"));
+            var backup=Maint.dailyBackup(root);
+            var name=Path.GetFileName(backup.dir);
+            var report=Maint.CheckBackup(root,name);
+            if (!report.ok || report.count!=3 || report.groups.Length!=3 || Maint.CheckBackup(root,"../profiles").ok)
+                throw new Exception("Backup summary incorrect");
+            DurableFile.WriteText(config,"""{"live":true}""");
+            var patch=Path.Combine(backup.dir,"patch-data","private.json");
+            DurableFile.WriteText(patch,"{");
+            var broken=Maint.CheckBackup(root,name);
+            if (broken.ok || broken.error.Contains("private") || !broken.error.Contains("窗口翻译资料"))
+                throw new Exception("Backup diagnostic incorrect");
+            try { Maint.restoreBackup(root,name);throw new Exception("Restored damaged backup"); }
+            catch(InvalidDataException) {}
+            if (!File.ReadAllText(config).Contains("live")) throw new Exception("Live config changed before validation");
+            DurableFile.WriteText(patch,"{}");
+            DurableFile.WriteText(Path.Combine(backup.dir,"lock.json"),"{}");
+            if (Maint.CheckBackup(root,name).ok) throw new Exception("Invalid lock file accepted");
+            Console.WriteLine("PASS numbered profiles, protected backup preview and refusal before live writes");
+        }
+        finally { Directory.Delete(root,true); }
+    }
     static void CheckStorage()
     {
+        CheckWorkspaceFiles();
         CheckBackupRetention();
         CheckBackupOwnership();
         var root = Directory.CreateTempSubdirectory("beyond-storage-").FullName;
@@ -1650,7 +1711,8 @@ internal static partial class Core
             var config = Path.Combine(root,"config.json");
             DurableFile.WriteText(config,"{}");
             var data = Path.Combine(root,"patch-data","test.json");
-            DurableFile.WriteText(data,"fixture");
+            const string fixture = """{"value":"fixture"}""";
+            DurableFile.WriteText(data,fixture);
             using (var held = new FileStream(data,FileMode.Open,FileAccess.ReadWrite,FileShare.None)) {
                 try { Maint.dailyBackup(root); throw new Exception("Expected locked file error"); }
                 catch (IOException) { }
@@ -1658,9 +1720,9 @@ internal static partial class Core
             }
             var copy = Maint.dailyBackup(root);
             if (copy.files != 2 || !Maint.dailyBackup(root).skipped) throw new Exception("Backup retry failed");
-            DurableFile.WriteText(data,"new");
+            DurableFile.WriteText(data,"""{"value":"new"}""");
             Maint.restoreBackup(root,Path.GetFileName(copy.dir));
-            if (File.ReadAllText(data) != "fixture") throw new Exception("Restore failed");
+            if (File.ReadAllText(data) != fixture) throw new Exception("Restore failed");
             var writers = Enumerable.Range(1,16).Select(i => Task.Run(() => DurableFile.WriteText(config,new string((char)('A'+i),10000)))).ToArray();
             Task.WaitAll(writers);
             var saved = File.ReadAllText(config);

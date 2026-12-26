@@ -38,6 +38,8 @@
     <Compile Remove="tests\**;installer\**;payload\**;stage\**;out\**;installer-out\**;signer\**" />
     <None Remove="installer\**;payload\**;stage\**;out\**;installer-out\**;signer\**" />
     <EmbeddedResource Remove="installer\**;payload\**;stage\**;out\**;installer-out\**;signer\**" />
+    <!-- The startup lock must still be available when the installed patch files cannot be read. -->
+    <EmbeddedResource Include="payload/resources/app/patch/contentscript/wbx-input-lock.js" LogicalName="Beyond.ChatInputLock" Condition="Exists('payload/resources/app/patch/contentscript/wbx-input-lock.js')" />
   </ItemGroup>
 
   <ItemGroup>
@@ -63,6 +65,7 @@
 
   <!-- Bind the shipped UI code to this build. The Windows release job checks out the pinned payload before publishing. -->
   <Target Name="RecordTrustedUi" BeforeTargets="GetAssemblyAttributes">
+    <Error Condition="'$(PublishSingleFile)' == 'true' And !Exists('payload/resources/app/patch/contentscript/wbx-input-lock.js')" Text="Build the chat input lock before publishing." />
     <ItemGroup>
       <_TrustedUi Include="payload/resources/app/ui/*.html;payload/resources/app/ui/*.js;payload/resources/app/ui/*.css" />
     </ItemGroup>

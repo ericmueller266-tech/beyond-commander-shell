@@ -650,7 +650,7 @@ function choiceButtons(onPick) {
       choice('signal','信号网页端','使用独立 Chrome 分身','signalWeb',!!e.chrome)),
     heading('浏览器环境',''),
     el('div',{class:'add-engines'},
-      rel.chrome?choice('chrome','Chrome 分身','新建空白分身','chrome',!!e.chrome):null,
+      rel.chrome?choice('chrome','Chrome 分身','新建单个或批量编号','chrome',!!e.chrome):null,
       rel.ads?choice('ads','AdsPower','添加已有环境','ads'):null,
       rel.bit?choice('bit','比特浏览器','添加已有环境','bit'):null),
     missing.length?el('p',{class:'choices-hint',text:'未检测到 '+missing.join('、')+'，安装后可在设置中重新检测。'}):null,
@@ -1436,19 +1436,23 @@ const hTime = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0'
     prev.disabled=box.scrollLeft<=0.5;
     next.disabled=box.scrollLeft+box.clientWidth>=box.scrollWidth-1;
   }
-  let frame, resize=false;
+  let frame, resize=false, lastSelection;
   function update(reveal){
     resize ||= reveal;
     if(frame)return;
     frame=requestAnimationFrame(()=>{
       frame=0;
+      // The paging arrows take space. Reveal the last selected tab only
+      // after measuring the final strip, outside the host-rectangle report.
+      const selected=box.dataset.selected;
       const left=box.scrollLeft;
       prev.style.display=next.style.display='none';
       if(box.clientWidth && box.scrollWidth>box.clientWidth){
         prev.style.display=next.style.display='grid';
         box.scrollLeft=left;
-        if(resize)box.querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
+        if(resize || selected!==lastSelection)box.querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
       }
+      lastSelection=selected;
       resize=false;
       state();
     });
@@ -1708,6 +1712,49 @@ async function setupChromePatch(key) {
     if (result?.copied) status(result.requested ? '已复制补丁文件夹位置，并在这个分身里打开了扩展管理页。' : '已复制补丁文件夹位置。打开这个分身，在地址栏输入 chrome://extensions。', 'ok');
   }
 }
+async function numberedChrome(prefix) {
+  const name=field('名称前缀',prefix || '工作窗口'), start=field('起始编号','01'), amount=field('创建数量','3');
+  for(const f of [start,amount]) f.input.inputMode='numeric';
+  const group=el('select',{'aria-label':'放入分组'},el('option',{value:'',text:'默认分组'}),
+    ...(S.groups||[]).map(g=>el('option',{value:g.id,text:g.name})));
+  const summary=el('div',{class:'workspace-preview','aria-live':'polite'});
+  const existing=new Set(S.workspaces.filter(w=>w.type==='chrome').map(w=>w.name.toLowerCase()));
+  const create=btn('批量创建',()=>{const names=preview();if(names.length)closeModal(names);},'primary');
+  function preview(){
+    const stem=name.input.value.trim(), first=start.input.value.trim(), count=amount.input.value.trim();
+    create.disabled=true;create.textContent='批量创建';
+    const invalid=message=>{summary.replaceChildren(el('span',{class:'err',text:message}));return [];};
+    if(!stem)return invalid('请填写名称前缀');
+    if(!/^\d{1,8}$/.test(first))return invalid('起始编号请填 1 到 8 位数字，可以保留开头的 0');
+    if(!/^\d{1,3}$/.test(count)||+count<1||+count>100)return invalid('每次可创建 1 到 100 个分身');
+    const all=Array.from({length:+count},(_,i)=>stem+'-'+String(+first+i).padStart(first.length,'0'));
+    const error=badName(all.at(-1));
+    if(error)return invalid(error);
+    const available=all.filter(value=>!existing.has(value.toLowerCase()));
+    const skipped=all.filter(value=>existing.has(value.toLowerCase()));
+    summary.replaceChildren(el('strong',{text:'将创建 '+available.length+' 个空白分身'}));
+    if(available.length)summary.append(el('span',{text:available.length>4?available.slice(0,2).join('、')+' … '+available.at(-1):available.join('、')}));
+    if(skipped.length)summary.append(el('span',{text:'同名跳过 '+skipped.length+' 个　'+skipped.slice(0,3).join('、')+(skipped.length>3?' …':'')}));
+    create.disabled=!available.length;
+    create.textContent='创建 '+available.length+' 个';
+    return available;
+  }
+  for(const f of [name,start,amount]) f.input.addEventListener('input',preview);
+  preview();
+  const names=await openModal('批量新建 Chrome 分身',[name.node,
+    el('div',{class:'workspace-numbers'},start.node,amount.node),summary,
+    group.options.length>1 && el('label',{class:'field'},el('span',{text:'放入分组'}),group),
+    el('p',{class:'hint',text:'每个分身单独保存资料。创建后从左侧按需打开，不会同时启动浏览器。'})],
+    [btn('取消',()=>closeModal(null)),create]);
+  if(!names)return;
+  const result=await api.newChromeBatch(names,group.value);
+  if(!result?.ok)return status(result?.error || '未能创建分身，请检查保存目录。','warn');
+  if(result.skipped.length)return confirmBox('已创建 '+result.count+' 个分身',[
+    el('p',{text:'以下名称未创建，请检查是否重名或目录不可写。'}),
+    el('div',{class:'workspace-preview',text:result.skipped.join('、')})],'知道了');
+  if(result.groupMissing)return status('已创建 '+result.count+' 个分身，原分组已移除。','warn');
+  status('已创建 '+result.count+' 个分身，可从左侧打开。','ok');
+}
 async function newChrome(siteId='',account='') {
   if (!S?.engines.chrome) return status('没检测到谷歌 Chrome。', 'warn');
   const site=siteId==='signalWeb'?'Signal':ADD_SITES.find(([id])=>id===siteId)?.[1]||'';
@@ -1722,8 +1769,9 @@ async function newChrome(siteId='',account='') {
   };
   for (const f of [n, note]) f.input.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.isComposing) ok(); });
   const r = await openModal('新建谷歌 Chrome 分身', [n.node, note.node, pick.node, err],
-    [btn('取消', () => closeModal(null)), btn('新建并打开', ok, 'primary')]);
+    [!siteId && btn('批量编号',()=>closeModal({batch:true}),'ghost'),btn('取消', () => closeModal(null)), btn('新建并打开', ok, 'primary')]);
   if(!r)return;
+  if(r.batch)return numberedChrome(n.input.value.trim());
   const key='chrome:'+r.name.toLowerCase();
   const created=siteId==='signalWeb'?await api.sdWebAdd(account,r.name,r.note):await api.newChrome(r.name,r.note,siteId);
   if(created===true)await applyIcon([key],pick.get());
@@ -2651,11 +2699,31 @@ async function settings() {
 async function restoreBackup() {
   const list = await api.backupList();
   if (!list?.length) return confirmBox('还没有备份', [el('p', { text: '指挥舱每天会自动备份一次；也可以点“立即备份”。' })], '知道了');
-  const sel = el('select', { 'aria-label': '选择备份' }, ...list.map(b => el('option', { value: b.name, text: b.name.replace('_', ' ') + '（' + b.files.length + ' 个文件）' })));
-  const ok = await confirmBox('从备份恢复', [el('label', { class: 'field' }, el('span', { text: '恢复到哪一天' }), sel),
-    el('p', { class: 'hint', text: '会换回那一天的指挥舱设置（分组、备注、图标、主题）、锁屏设置和客户跟进中转。现在的会先另外备份一份，恢复错了还能换回来。指挥舱会关掉浏览器并重新打开。' })], '恢复并重启', true);
-  if (!ok) return;
-  const r = await api.backupRestore(sel.value);
+  const sel = el('select', { 'aria-label': '选择备份' }, ...list.map(b => el('option', { value:b.name, text:b.name.replace(/_(\d{2})(\d{2})(\d{2})/,' $1:$2:$3')+'（'+b.count+' 个文件）' })));
+  const summary=el('div',{class:'workspace-preview','aria-live':'polite'});
+  let revision=0, checked='';
+  const restore=btn('恢复并重启',()=>{if(checked && checked===sel.value)closeModal(checked);},'danger');
+  async function check(){
+    const current=++revision, name=sel.value;
+    checked='';restore.disabled=true;summary.textContent='正在检查备份文件…';
+    const result=await api.backupCheck(name).catch(()=>null);
+    if(current!==revision || !sel.isConnected || name!==sel.value)return;
+    if(!result?.ok){
+      summary.replaceChildren(el('span',{class:'err',text:result?.error||'检查失败，请重新选择。'}));
+      return;
+    }
+    summary.replaceChildren(el('strong',{text:result.count+' 个文件通过检查'}),
+      ...result.groups.map(g=>el('div',{},el('span',{text:g.label}),el('span',{text:g.count+' 个'}))));
+    checked=name;restore.disabled=false;
+  }
+  sel.addEventListener('change',check);
+  const choice=openModal('从备份恢复',[el('label',{class:'field'},el('span',{text:'选择恢复时间'}),sel),summary,
+    el('p',{class:'hint',text:'只替换上面列出的资料。恢复前会另存当前资料，然后关闭浏览器并重启指挥舱。请先保存未发送的草稿。'})],
+    [btn('取消',()=>closeModal(null)),restore]);
+  void check();
+  const selected=await choice;
+  if(!selected)return;
+  const r = await api.backupRestore(selected);
   if (r?.ok) status('正在恢复并重启…', 'ok'); else status('恢复没成功：' + (r?.error || ''), 'warn');
 }
 async function setKey() {
@@ -2795,6 +2863,13 @@ api.on('selection', delta => {
   const id = delta.activeId;
   if (!S || S.locked || (id != null && !S.workspaces.some(w => w.tabId === id) && !S.external.some(w => w.id === id))) {
     api.requestState(); return;
+  }
+  // The host acknowledges placement separately. With the same account,
+  // geometry and navbar, only the loading indicator can have changed.
+  if (id != null && id === S.activeId && delta.layoutEpoch === S.layoutEpoch && delta.navMode === S.navMode) {
+    S = { ...S, shownId: delta.shownId };
+    host.classList.toggle('shown', delta.shownId === id);
+    return;
   }
   render({ ...S, activeId: id, navMode: delta.navMode, layoutEpoch: delta.layoutEpoch, shownId: delta.shownId }, true);
 });
@@ -3114,11 +3189,7 @@ function renderNav(v) {
     b.addEventListener('auxclick', e => { if (e.button === 1) { e.preventDefault(); api.nav('close', {tabId:v.tabId,value:t.id}); } });   // 鼠标中键关闭
     return b;
   }));
-  const selectedKey = JSON.stringify([v.tabId,v.active]);
-  if (box.dataset.selected !== selectedKey) {
-    box.dataset.selected = selectedKey;
-    box.querySelector('.nav-tab.active')?.scrollIntoView({ block:'nearest', inline:'nearest' });
-  }
+  box.dataset.selected = JSON.stringify([v.tabId,v.active]);
 }
 api.on('navbar', v => {
   if (S?.locked) return;
@@ -3179,7 +3250,7 @@ function navPlaceholder(on) {
   for (const id of ['navBack', 'navFwd', 'navReload', 'navNew']) $(id).disabled = true;
   $('navAddr').disabled = true;
   if (!navEditing) $('navAddr').value = '';
-  const box = $('navTabs'); if (box.dataset.sig !== 'none') { box.dataset.sig = 'none'; box.replaceChildren(); }
+  const box = $('navTabs'); if (box.dataset.sig !== 'none') { box.dataset.sig = 'none'; delete box.dataset.selected; box.replaceChildren(); }
 }
 // R47：整页永远不卷动（聚焦、滚到可见之类偶尔会把整页卷上去，浏览器嵌入的位置就跟着错了）
 window.addEventListener('scroll', () => { if (window.scrollX || window.scrollY) window.scrollTo(0, 0); }, { passive: true });
