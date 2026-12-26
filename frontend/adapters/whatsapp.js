@@ -43,7 +43,34 @@ function whatsapp() {
     if(control===icon && owner && owner!==area && area.contains(owner))return null;
     return control;
   }
+  const editModal='[role=dialog],dialog,[aria-modal=true]';
+  const editTitle=/^(?:edit message|编辑消息|編輯訊息|編輯消息)$/i;
+  function editDialog(node){
+    const dialog=node?.closest(editModal);
+    if(!dialog || dialog.querySelector('#main,[data-testid*="media-preview"],[role=search]'))return null;
+    // Neither the old message nor the user's draft can identify a dialog.
+    if(editTitle.test(dialog.ariaLabel?.trim()) || editTitle.test(controlDescription(dialog)))return dialog;
+    const title=dialog.querySelector('header,[role=heading],h1,h2,h3,[data-testid="dialog-title"]');
+    const bubble=dialog.querySelector('.message-out,[data-testid="msg-container"]');
+    const titles=title ? [title,...title.querySelectorAll('span,div')] : bubble ? dialog.querySelectorAll('span,div') : [];
+    return [...titles].some(n=>n.closest(editModal)===dialog &&
+      !n.closest('button,[role=button],[contenteditable],.message-in,.message-out,[data-message-id],[data-testid="msg-container"],[data-tr-owned]') &&
+      (title || !n.childElementCount && (n.compareDocumentPosition(bubble)&Node.DOCUMENT_POSITION_FOLLOWING)) &&
+      editTitle.test(n.textContent.trim())) ? dialog : null;
+  }
+  function editSave(dialog){
+    if(dialog.querySelectorAll('[contenteditable=true],textarea,input[type=text]').length!==1 ||
+        dialog.querySelector('[data-icon*="send" i],[aria-label="Send" i],[aria-label="发送"]'))return null;
+    const icon='[data-icon="checkmark"],[data-icon="wds-ic-checkmark"],[data-icon="wds-ic-checkmark-filled"],[data-icon="checkmark-medium"],[data-icon="check"]';
+    const saves=[...dialog.querySelectorAll('button,[role=button],[tabindex="0"]')].filter(b=>
+      b.closest(editModal)===dialog && !b.closest('header,[contenteditable],.message-in,.message-out,[data-message-id],[role=menu],[data-tr-owned]') &&
+      !b.querySelector('button,[role=button],[contenteditable]') &&
+      (/^(?:save edit|save changes|保存编辑|保存修改)$/i.test((b.ariaLabel || b.title || '').trim()) ||
+       (b.matches(icon) || b.querySelector(icon)) && /^(?:save|confirm|done|保存|确认|确定|完成|儲存|確定)?$/i.test((b.ariaLabel || b.title || '').trim())));
+    return saves.length===1 ? saves[0] : null;
+  }
   function nativeEdit(footer){
+    if(footer?.matches(editModal))return editDialog(footer) && editSave(footer);
     // A checkmark in a quote, menu or a changed Send icon isn't an edit.
     const save=footer?.querySelector('[data-icon="checkmark"]')?.closest('button,[role=button]');
     if(!save || footer.querySelector('[data-icon*="send" i],[aria-label="Send" i],[aria-label="发送"]'))return null;
@@ -52,7 +79,7 @@ function whatsapp() {
   // Only called for chat editors selected by the common adapter. Losing a
   // role, label or footer must not turn a new message into a native edit.
   function requiresInline(el) {
-    return !!el && (!nativeEdit(el.closest('#main footer')) || !!captionArea(el));
+    return !!el && (!nativeEdit(el.closest(editModal) || el.closest('#main footer')) || !!captionArea(el));
   }
   function waContactControl(target) {
     if (!target?.closest) return false;
@@ -154,6 +181,8 @@ function whatsapp() {
     pendingThread:mark=>mark==='wa:pending',
     requiresInline,
     nativeEdit,
+    editDialog,
+    isEditConfirm: b=>!!b.closest(editModal) && nativeEdit(b.closest(editModal))===b,
     missingInline(){
       return [...document.querySelectorAll('#main footer [role=textbox],[data-testid*="compose" i] [role=textbox]')]
         .find(el=>!nonChat(el) && !waContactControl(el) && el.getClientRects().length &&
@@ -411,6 +440,19 @@ function whatsapp() {
       }
       return {
         setupSidebarResize,
+        watchEdit(input){
+          const dialog=editDialog(input);
+          if(!dialog)return null;
+          // A portal without a chat ID stays "pending" across navigation.
+          // Bind pending work to the underlying chat and original message.
+          const main=document.querySelector('#main'),thread=main && waStamp(main);
+          const original=()=>dialog.querySelector('.message-out,[data-testid="msg-container"]');
+          const bubble=original(),message=bubble?.closest('[data-id],[data-message-id]');
+          const key=()=>message?.dataset.id || message?.dataset.messageId;
+          const before=key();
+          return ()=>dialog===editDialog(input) && main===document.querySelector('#main') &&
+            (!main || thread===waStamp(main)) && bubble===original() && before===key();
+        },
         picking: (el) =>
           !!el &&
           [

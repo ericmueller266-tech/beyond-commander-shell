@@ -43,6 +43,7 @@
   }
   const version=entry?.read(), thread=btSite.threadRevision?.();
   const caption=btSite.watchCaption?.(input);
+  const edit=messageRules.watchEdit?.(input);
   const header=messageRules.fallbackHeader(input);
   function plainSurface(nativePlain) {
     // A restored editor may be nested below a sibling quote or attachment tray.
@@ -53,7 +54,7 @@
   }
   // 发送只校验输入区。异步写入、修订和快捷回复仍需绑定原聊天。
   const sameQuote=() => version===entry?.read() && original === quote() && signature(original) === before;
-  const body=(plainOnly=false,nativePlain=allowIdleMenu) => sameQuote() && (!caption || caption()) && !modalBlocks(input,false,nativePlain) &&
+  const body=(plainOnly=false,nativePlain=allowIdleMenu) => sameQuote() && (!caption || caption()) && (!edit || edit()) && !modalBlocks(input,false,nativePlain) &&
     (!plainOnly || plainSurface(nativePlain));
   const safe=(plainOnly=false) => body(plainOnly) &&
     (messageRules.hasThread?.() ?? true) && thread===btSite.threadRevision?.() &&

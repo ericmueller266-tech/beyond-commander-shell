@@ -88,7 +88,7 @@ function createSafeComposer(parent) {
         url=location.href;
         layout();
     }
-    // The preview owns a distinct draft. Only restore the same chat's field.
+    // Previews and message edits own distinct drafts. Only restore the same chat's field.
     let parked,reviewAttachment;
     // Text entered while confirming a caption belongs to the chat. It must
     // never be sent automatically or replace an existing chat draft.
@@ -100,14 +100,19 @@ function createSafeComposer(parent) {
     }
     function switchChat(next,mark,previous,oldMark){
         const caption=next && btSite.inlineComposer(next)?.caption;
+        const editing=btSite.editDialog?.(next);
+        // A portal can have no thread ID. Keep the chat draft bound to
+        // the underlying editor, never to the edit dialog's identity.
+        const chat=parked?.el || previous;
+        const chatMark=editing ? (chat?.isConnected && stamp(chat)) : mark;
         keepFollowingText();
-        if(caption && previous && !btSite.inlineComposer(previous)?.caption &&
-            previous.isConnected && oldMark===mark && !!mark && !btSite.pendingThread?.(mark)){
-            parked={el:previous,mark,url,draft:draft(),held:held || flight?.draft};
+        if((caption || editing) && previous?.isConnected && !btSite.inlineComposer(previous)?.caption && !btSite.editDialog?.(previous) &&
+            oldMark===chatMark && !!chatMark && !btSite.pendingThread?.(chatMark)){
+            parked={el:previous,mark:chatMark,url,draft:draft(),held:held || flight?.draft};
         }
         reset();
-        if(parked && (parked.mark!==mark || parked.url!==location.href))parked=null;
-        if(!caption){
+        if(parked && (parked.mark!==chatMark || parked.url!==location.href))parked=null;
+        if(!caption && !editing){
             const saved=parked,start=generation;
             parked=null;
             if(saved && next===saved.el)return ()=>{

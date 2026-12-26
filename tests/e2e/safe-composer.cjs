@@ -657,6 +657,108 @@ async function panel(page, session) {
       await page.locator('#media').evaluate(n=>n.remove());
     }
     console.log('PASS independent pure file, picture, video and voice with unrelated Chinese draft');
+    // A portal edits a previous message while the chat underneath still has both drafts.
+    const openEdit=async (heading='编辑消息',icon='wds-ic-checkmark')=>{
+      await load();
+      await fill('待发草稿');
+      await page.evaluate(()=>draft('old draft'));
+      await page.evaluate(({heading,icon})=>{
+        const dialog=document.createElement('div');
+        dialog.id='edit-dialog';
+        dialog.setAttribute('role','dialog');
+        dialog.style.cssText='position:fixed;top:80px;left:300px;width:560px;background:white;padding:20px;z-index:30';
+        dialog.innerHTML='<header><button aria-label="关闭">×</button><span>'+heading+'</span></header>'+
+          '<div class="message-out"><span>Morning <img alt="😍"></span></div>'+
+          '<div class="line" data-testid="conversation-compose-box">'+
+          '<div style="flex:1;white-space:pre-wrap" contenteditable="true" role="textbox" id="caption" aria-label="消息"></div>'+
+          '<button aria-label="表情">☺</button><button id="save-edit" type="button"><span data-icon="'+icon+'"><svg width="20" height="20"><path d="M1 10 L8 17 L18 3"/></svg></span></button></div>';
+        document.body.append(dialog);
+        window.saved=[];
+        window.handleDeletion=true;
+        mountCaption('Morning ');
+        dialog.querySelector('header button').onclick=()=>dialog.remove();
+        dialog.querySelector('#save-edit').onclick=()=>{saved.push(captionText());dialog.remove()};
+        if(heading==='Edit message'){
+          const header=dialog.querySelector('header');
+          header.replaceWith(...header.childNodes);
+          const save=dialog.querySelector('#save-edit');
+          for(let i=0;i<14;i++){
+            const wrap=document.createElement('div');
+            save.replaceWith(wrap);wrap.append(save);
+          }
+        }
+        dialog.querySelector('#caption').focus();
+      },{heading,icon});
+      await page.waitForFunction(()=>captionText()==='Morning 😍');
+      await page.keyboard.press('Backspace');
+      await page.keyboard.press('Backspace');
+      await page.waitForFunction(()=>captionText()==='Morning');
+    };
+    const saved=()=>page.evaluate(()=>saved);
+    const checkEdit=async expected=>{
+      await page.waitForFunction(()=>saved.length);
+      await ui.until(s=>s.field.visible && s.field.value==='待发草稿');
+      assert.deepEqual(await saved(),[expected]);assert.deepEqual(await sent(),[]);
+      assert.equal(await native(),'old draft');
+      assert.equal(await page.locator('#bt-main-guard-alert:visible,#bt-safe-paused:visible').count(),0);
+    };
+    await openEdit();
+    const checks=log.filter(m=>m==='verifyDraft').length;
+    await page.locator('#save-edit svg').click();
+    await checkEdit('Morning');
+    assert(log.filter(m=>m==='verifyDraft').length>checks);
+    await openEdit('Edit message','checkmark');
+    await enter();await checkEdit('Morning');
+    await openEdit();
+    await page.keyboard.insertText('中文');
+    await page.locator('#save-edit').click();
+    await page.waitForTimeout(250);
+    assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
+    assert.equal(await page.evaluate(()=>captionText()),'Morning中文');
+    await page.locator('#caption').focus();
+    await enter();
+    await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
+    assert.equal(await page.evaluate(()=>captionText()),'Hello');
+    assert.deepEqual(await saved(),[]);
+    await enter();await checkEdit('Hello');
+    console.log('PASS edit dialog: delete Lexical emoji, click or Enter to save only the verified edit, keep chat drafts');
+
+    await openEdit();
+    const saveCheck=holdCheck('send');
+    await page.locator('#save-edit').click();await saveCheck.ready();
+    await page.locator('#save-edit').evaluate(b=>{
+      const copy=b.cloneNode(true);
+      copy.onclick=b.onclick;b.replaceWith(copy);
+    });
+    saveCheck.resume();
+    await page.waitForTimeout(400);assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
+    for(const scenario of ['ambiguous','wrong title','changed chat']){
+      await openEdit();
+      if(scenario==='ambiguous')await page.evaluate(()=>{
+        const b=document.querySelector('#save-edit');b.after(b.cloneNode(true));
+      });
+      if(scenario==='wrong title')await page.evaluate(()=>{
+        document.querySelector('#edit-dialog header span').textContent='其他操作';
+        document.querySelector('#edit-dialog .message-out span').textContent='编辑消息';
+      });
+      if(scenario==='changed chat'){
+        await page.keyboard.insertText('中文');
+        let finish;
+        hold=new Promise(resolve=>{finish=resolve;});
+        await enter();
+        await page.locator('#ct-toast').filter({hasText:'正在翻译'}).waitFor();
+        await change();finish();hold=null;
+        await page.waitForTimeout(600);
+        assert.equal(await page.evaluate(()=>captionText()),'Morning中文');
+      }
+      else{
+        await page.locator('#save-edit').first().click();await page.waitForTimeout(250);
+      }
+      await page.locator('#edit-dialog').evaluate(el=>el.remove());
+      await ui.until(s=>s.field.visible && s.field.value===(scenario==='changed chat'?'':'待发草稿'));
+      assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
+    }
+    console.log('PASS no save for ambiguous controls or quoted edit titles, no chat draft restored after switching');
     const openMedia=async (kind,lexical=false)=>{
       await page.evaluate(({kind,lexical})=>{
         const panel=document.createElement('section');

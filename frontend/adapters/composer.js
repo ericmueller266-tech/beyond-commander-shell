@@ -250,11 +250,12 @@ function createBTComposerAdapter(messages) {
     const preview = btSite.captionBoundary?.(b);
     const dialog = independentDialog(b,b.closest(dialogScope) || preview);
     const list = editors().filter((el) => independentDialog(el) === dialog);
-    const boundary = preview || b.closest(scopeSelector);
+    const scoped = preview || btSite.editDialog?.(b);
+    const boundary = scoped || b.closest(scopeSelector);
     // Associate only a local composer, never the previously focused draft.
     for (
       let root = b.parentElement, depth = 0;
-      root && root !== document.body && (preview || depth < 12);
+      root && root !== document.body && (scoped || depth < 12);
       root = root.parentElement, depth++
     ) {
       if (
@@ -276,6 +277,11 @@ function createBTComposerAdapter(messages) {
     return { kind: 'media', button: b, editors: [] };
   }
   function buttonFor(el) {
+    const edit=btSite.editDialog?.(el);
+    if(edit){
+      const save=btSite.nativeEdit(edit);
+      return save && route(save)?.editor===el ? save : null;
+    }
     // An identified preview is a tighter boundary than the surrounding
     // conversation. Its caption and toolbar can be deeply nested siblings.
     const preview=el && btSite.captionArea?.(el);
