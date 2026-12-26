@@ -332,26 +332,6 @@ internal static partial class Core
             finally { shortcutNameLock.Release(); }
         }
         h("syncCommanderName", a => syncName(a));
-        static async Task RefreshAfterPicker(System.Diagnostics.Process process)
-        {
-            using(process){
-                await process.WaitForExitAsync();
-                if(mainWin is { IsDestroyed:false })mainWin.RefreshWindowIcon();
-            }
-        }
-        h("openShortcutAppearance", a =>
-        {
-            var script = Path.Combine(ROOT, "Signal-web", "ShortcutAppearance.ps1");
-            if (!File.Exists(script)) return false;
-            // 不建控制台窗口就看不到黑框，不需要再加「-WindowStyle Hidden」
-            var start = new System.Diagnostics.ProcessStartInfo(PS_EXE) { UseShellExecute = false, CreateNoWindow = true };
-            foreach (string arg in psFileArgs(script, new[] { "-NoProfile", "-STA" }))
-                start.ArgumentList.Add(arg);
-            var process = System.Diagnostics.Process.Start(start);
-            if(process==null)return false;
-            Js.Fire(RefreshAfterPicker(process));
-            return true;
-        });
         // 设置面板里换桌面快捷方式 / 任务栏图标：{op:"get"} 取当前图标预览；{op:"set", data, name} 用面板里选的图片；{op:"reset"} 恢复默认
         h("shortcutIcon", a => shortcutIcon(a));
         static async Task<object> shortcutIcon(A a)

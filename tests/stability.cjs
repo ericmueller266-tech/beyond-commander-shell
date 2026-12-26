@@ -111,7 +111,7 @@ function extract(text,start,end) {
     return text.slice(a,b);
 }
 test('browser accepts translated affirmation only for the matching speaker',()=>{
-    const body=extract(web,'const ANSWER_OPENERS =','function cleanTranslation(');
+    const body=extract(web,'const ANSWER_OPENERS =','function isSearch(');
     const check=vm.runInNewContext(body+'\nlooksLikeAnswer');
     const source='我当然是想在这里长期发展。不得不说，这里有很多机会。';
     assert.equal(check('Of course I want to stay here long term. There are many opportunities here.',source),false);

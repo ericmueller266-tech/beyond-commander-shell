@@ -2383,30 +2383,7 @@ async function networkReview() {
     [btn('返回设置',()=>closeModal('back')),btn('刷新',refresh),btn('关闭',()=>closeModal(null),'primary')],true);
   refresh();if(await result==='back')await settings();
 }
-function securityRow(){
-  const info=el('small',{text:'正在读取本次排查状态…'});
-  const restore=btn('恢复启动提示',async()=>{
-    try{if(!await api.securityReset())throw Error();await refresh();}
-    catch{info.textContent='未能恢复启动提示，请重试。';}
-  });
-  restore.hidden=true;
-  const review=btn('查看报告 / 重新排查',async()=>{
-    review.disabled=true;
-    try{if(!await api.securityReport())throw Error();await refresh();}
-    catch{info.textContent='无法打开报告，请先别登录，联系管理员。';}
-    finally{review.disabled=false;}
-  });
-  async function refresh(){
-    try{
-      const r=await api.securityStatus();if(!r)throw Error();
-      restore.hidden=!r.fast;
-      info.textContent=(r.fast?'启动后后台排查':'启动前排查并确认')+' · '+(r.summary||'暂无结果');
-    }catch{info.textContent='安全排查状态未知。';}
-  }
-  refresh();
-  return el('div',{class:'setrow'},el('b',{text:'远控风险排查'}),el('div',{class:'btn-row'},review,restore),info);
-}
-// ---------- 设置：左边分类、右边内容、可以搜（每一项本身不变，只是重新归类）
+// 搜索和分类共用同一组设置项。
 const SETTINGS_GROUPS = [['look', '外观'], ['smooth', '流畅与省电'], ['window', '窗口与启动'], ['translate', '翻译设置'], ['accounts', '浏览器与账号'], ['lock', '锁屏'], ['data', '资料与备份'], ['update', '版本与诊断'], ['help', '帮助']];
 const SETTINGS_ROW = { '主题': 'look', '壁纸主题': 'look', '全局壁纸': 'look', '个性化': 'look', '指挥舱名称': 'look', '窗口玻璃边': 'look', '左侧栏宽度': 'look',
   '流畅模式': 'smooth', '后台窗口省电': 'smooth', '兼容显示模式': 'smooth', '背景极光流动': 'smooth',
@@ -2486,11 +2463,6 @@ function smoothSection() {
   pick.onchange = () => { store.set('cmd:smooth', pick.value); applySmooth(); say(); };
   say();
   return el('div', { class: 'set-sec' }, el('h4', { text: '流畅' }), comfortPicker(), el('label', { class: 'setrow' }, el('b', { text: '流畅模式' }), pick, note));
-}
-function aiKeysSection() {
-  return el('div', { class: 'set-sec' }, el('h4', { text: 'AI' }),
-    el('div', { class: 'setrow' }, el('b', { text: 'AI 密钥' }), btn('管理', () => closeModal('aiKeys')),
-      el('small', { text: '翻译、电脑排查、Signal 网页共用的 AI 密钥。只在本机加密保存。' })));
 }
 // BT_GLOBAL_TRANSLATION_V1
 async function translationSection(footer) {

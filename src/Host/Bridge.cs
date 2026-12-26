@@ -127,7 +127,6 @@ internal static class Bridge
     aiGlobalChannel: () => call('aiGlobalChannel'),
     aiScanCollect: () => call('aiScanCollect'),
     aiScanAsk: (id, model, messages) => call('aiScanAsk', id, model, messages),
-    openShortcutAppearance: () => call('openShortcutAppearance'),
     shortcutIcon: o => call('shortcutIcon', o),
     themePainted: token => call('themePainted', token),
     hyInstall: () => call('hyInstall'), hyInstallRuntime: () => call('hyInstallRuntime'), hyCancel: () => call('hyCancel'), hyUpgrade: () => call('hyUpgrade'), hyRemove: () => call('hyRemove'),

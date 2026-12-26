@@ -18,10 +18,7 @@ const __btWrite = async request => {
 };
 
 // Only load this module's existing keys; do not copy the whole Wavebox profile into a page content script.
-const __storageKeys = [
-  'gm:crm:wa-crm-data',
-  'gm:crm:wa-crm-theme'
-];
+const __storageKeys = ['gm:crm:wa-crm-data'];
 const __storageKeySet = new Set(__storageKeys);
 const __store = await chrome.storage.local.get(__storageKeys);
 chrome.storage.onChanged.addListener((ch, area) => {
@@ -33,10 +30,6 @@ chrome.storage.onChanged.addListener((ch, area) => {
 });
 const __k = k => 'gm:' + __NS + ':' + k;
 const GM_getValue = (k, d) => { const key = __k(k); return key in __store ? JSON.parse(JSON.stringify(__store[key])) : d; };
-const GM_setValue = async (k,v) => {
-  if (k !== 'wa-crm-theme') throw Error('请通过后台保存客户资料');
-  await __btWrite({op:'theme',value:v});__store[__k(k)] = v;
-};
 const GM_setClipboard = text => globalThis.btCopyText(text);
 const GM = { xmlHttpRequest: o => {
   const port = chrome.runtime.connect({ name: '__wbx_gm_xhr' });
@@ -59,16 +52,12 @@ const GM = { xmlHttpRequest: o => {
 
     const VERSION = '1.3.0-bt4.1';
     const KEY = 'wa-crm-data';
-    const THEME_KEY = 'wa-crm-theme';
     const OWNED = 'data-tr-owned'; // 翻译插件会忽略带这个属性的界面（避免把备注当聊天草稿去翻译）
     const FIELDS = ['name', 'phone', 'job', 'platformId', 'email', 'notes', 'timezone', 'city', 'siteLabel'];
-
-    let theme = GM_getValue(THEME_KEY, 'dark');
 
     let panel, toggle, currentChat = null, session = null, crmTitle, statusEl;
     let collapsed = true;
     let timeInterval = null;
-    let weatherToken = 0;
     const sessions = new Map();
     const drafts = new Map();       // 每个联系人未提交的“新增跟进”草稿
     const weatherCache = new Map(); // 城市 -> { t, w }
@@ -147,7 +136,6 @@ const GM = { xmlHttpRequest: o => {
         try {const r=await __btWrite({op:'crm-delete',key,base:normalizeContact(loadAll()[key])});__store[__k(KEY)]=r.value;sessions.delete(key);drafts.delete(key);if(session?.key===key)session=null;return true;}
         catch(e){btLog('客户资料','删除未完成：'+e.message);alert('删除未完成：'+e.message);return false;}
     }
-    function saveTheme() {GM_setValue(THEME_KEY,theme).catch(()=>setStatus('主题设置未保存'));}
 
     function stopTimer() {
         clearInterval(timeInterval);
@@ -608,10 +596,6 @@ const GM = { xmlHttpRequest: o => {
         }
     }
 
-    function isChatOpen() {
-        return !!getCurrentName();
-    }
-
     function formatTime(ts) {
         const d = new Date(ts);
         const pad = n => String(n).padStart(2, '0');
@@ -621,16 +605,6 @@ const GM = { xmlHttpRequest: o => {
     function validTz(tz) {
         try { new Intl.DateTimeFormat('en', { timeZone: tz }); return true; }
         catch { return false; }
-    }
-
-    function getLocalTime(tz) {
-        if (!tz) return '';
-        try {
-            return new Date().toLocaleString('zh-CN', {
-                timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit',
-                hour12: false, weekday: 'short', month: 'numeric', day: 'numeric'
-            });
-        } catch { return ''; }
     }
 
     // ===== 天气（带缓存、超时、状态码校验）=====
@@ -853,8 +827,6 @@ function cityViews(host,lat,lon){
     function getStyles() {
         const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
         const bg = dark ? '#1b2028' : '#f6f8fb';
-        const bg2 = dark ? '#242b35' : '#ffffff';
-        const bg3 = dark ? '#364150' : '#e1e7ef';
         const text = dark ? '#e2e9f3' : '#243247';
         const text2 = dark ? '#a1aec0' : '#68778c';
         const border = dark ? '#364150' : '#e1e7ef';

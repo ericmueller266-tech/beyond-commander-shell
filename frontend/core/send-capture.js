@@ -54,7 +54,6 @@
     for (const event of ['beforeinput', 'paste', 'drop', 'keydown', 'keypress', 'keyup', 'pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'submit']) {
         window.addEventListener(event, protectWithoutMain, true);
     }
-    function possibleComposer(target) { return !!composerAdapter.editorAt(target); }
 
     window.addEventListener('keydown', e => {
         if (gate.accepted.has(e)) return;
