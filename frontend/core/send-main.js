@@ -432,9 +432,8 @@ function lockUnready(e) {
 for (const event of ['beforeinput','paste','drop','keydown','keypress','keyup','click','submit','pointerdown','pointerup','mousedown','mouseup','touchstart','touchend']) {
     window.addEventListener(event, lockUnready, true);
 }
-/* BEYOND GUARD FALLBACK v1：网站改版后认不出输入框 / 发送按钮时的兜底（宁可多拦，不能漏发）
- * 网站把发送按钮改了名字 / 图标（比如 “Send message now”、新图标名），原有逻辑认不出就会放行。
- * 现在：输入区里认不出的按钮，附近的输入框含中文时，除了明确不是发送的（表情、附件、语音、关闭…）一律先拦。 */
+/* BEYOND GUARD FALLBACK v1：网站改版时，未知按钮可能直接发送网页里残留的正文。
+ * 聊天输入区有内容（包括表情）就要检查未知按钮。明确的辅助控件由站点适配器识别。 */
 const FB_EDIT = '[contenteditable]:not([contenteditable="false"]),textarea,[role="textbox"],input:not([type]),input[type="text"]';
 const FB_SKIP_AREA = '[role="search"],#side,#pane-side,#conversationList,[data-testid="chat-list"],nav,[role="navigation"],[role="banner"]';
 const FB_SKIP_HINT = /search|搜索|搜尋|查找|filter|筛选|recipient|收件人|to:|subject|标题|name|名字|名称|email|phone|password|密码|comment|评论|評論|what's on your mind|在想什么|bio|简介|个性签名/i;

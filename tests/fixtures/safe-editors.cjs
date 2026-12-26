@@ -24,7 +24,7 @@ const bundle = (contents) => esbuild.buildSync({
 }).outputFiles[0].text;
 
 const lexical = bundle(`
-  import {DecoratorNode,createEditor,$createParagraphNode,$createTextNode,$getRoot,$getSelection,CONTROLLED_TEXT_INSERTION_COMMAND,PASTE_COMMAND,COMMAND_PRIORITY_EDITOR} from 'lexical';
+  import {DecoratorNode,createEditor,$createParagraphNode,$createTextNode,$getRoot,$getSelection,CONTROLLED_TEXT_INSERTION_COMMAND,DELETE_CHARACTER_COMMAND,PASTE_COMMAND,COMMAND_PRIORITY_EDITOR} from 'lexical';
   const box=document.getElementById('entry');
   class PickerEmoji extends DecoratorNode {
     static getType(){return 'emoji';}
@@ -43,6 +43,12 @@ const lexical = bundle(`
   function createChatEditor(box){
     const editor=createEditor({namespace:'chat',nodes:[PickerEmoji],onError(e){throw e}});
     editor.setRootElement(box);
+    editor.registerCommand(DELETE_CHARACTER_COMMAND,backwards=>{
+      const selection=$getSelection();
+      if(!selection || !window.handleDeletion)return false;
+      selection.deleteCharacter(backwards);
+      return true;
+    },COMMAND_PRIORITY_EDITOR);
     editor.registerCommand(CONTROLLED_TEXT_INSERTION_COMMAND,event=>{
       const text = typeof event === "string" ? event : event.data;
       if (text == null || !$getSelection()) return false;

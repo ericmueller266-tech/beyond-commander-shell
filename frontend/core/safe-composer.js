@@ -9,7 +9,14 @@ function createSafeComposer(parent) {
     const events=new AbortController();
     let watching,area,frame,oldHeight,ourHeight;
     let generation=0,busy=false,ime=false,until=0,url=location.href,settings=configRev;
-    let returnFocus=false,borrowing=false,finishComposition;
+    let returnFocus=false,borrowing=false,finishComposition,focusClaimed=false;
+    const focusLocks=new Set();
+    function releaseFocusLocks(){
+        for(const el of focusLocks){
+            if(el.getAttribute('inert')==='bt-focus')el.removeAttribute('inert');
+        }
+        focusLocks.clear();
+    }
     // The active field owns only the editable draft. Keep the confirmed
     // message separate until dispatch, or alongside it on failure.
     let flight,held,recoveredEdit;
@@ -69,6 +76,7 @@ function createSafeComposer(parent) {
         notice=text;error=danger;layout();
     }
     function reset(){
+        releaseFocusLocks();
         generation++;
         flight=held=recoveredEdit=null;finishComposition?.();
         pauseTyping();
@@ -181,12 +189,25 @@ function createSafeComposer(parent) {
     });
     const listen=(target,type,fn)=>target?.addEventListener(type,fn,{capture:true,signal:events.signal});
     for(const type of ['resize','scroll','input','transitionend','focusin'])listen(window,type,layout);
-    // Native editors can refocus themselves while committing a paste or
-    // clearing a sent message. The next keystroke belongs to the safe field.
-    listen(document,'focusin',e=>{
-        if(flight && !borrowing && (e.target===editor || flight.caption && e.target===parked?.el) &&
-            ready(editor))field.focus({preventScroll:true});
-    });
+    // A page may request focus again from the blur microtask. Don't let
+    // repeated handoffs starve browser input, rendering or host probes.
+    function recoverFocus(target){
+        if(!target || borrowing || target.inert || document.activeElement!==target)return;
+        if(target!==editor && !(flight?.caption && target===parked?.el))return;
+        if(!flight && (busy || writing || composing || picker || cleanup ||
+            messageRules.picking?.(target) || modalBlocks(target)))return;
+        if(!ready(editor))return;
+        if(focusClaimed){
+            // Hold only the competing editor until this task's entire blur
+            // chain drains. A single microtask can race nested focus requests.
+            target.setAttribute('inert','bt-focus');
+            focusLocks.add(target);
+            setTimeout(releaseFocusLocks,0);
+        }
+        focusClaimed=true;
+        field.focus({preventScroll:true});
+    }
+    listen(document,'focusin',e=>recoverFocus(e.target));
     listen(window.visualViewport,'resize',layout);
     listen(window.visualViewport,'scroll',layout);
     listen(window,'pagehide',pauseTyping);
@@ -195,6 +216,8 @@ function createSafeComposer(parent) {
         layout();
     });
     function draw(){
+        releaseFocusLocks();
+        focusClaimed=false;
         try{paint();}
         catch{pause(editor);}
         finally{mountObserver.takeRecords();}
@@ -236,11 +259,7 @@ function createSafeComposer(parent) {
         field.ariaLabel=following?'下一条聊天消息':parts.caption?'安全配文':'安全输入';
         if(picker && performance.now()>picker.until)picker=null;
         if(!busy && picker)adoptEmoji(el,read(el));
-        // The site may focus its composer after opening a conversation or preview.
-        // Do not steal focus from a picker, caption or programmatic write.
-        if(!busy && !writing && !composing && !picker && !cleanup &&
-            document.activeElement===el &&
-            !messageRules.picking?.(el) && !modalBlocks(el))field.focus({preventScroll:true});
+        recoverFocus(document.activeElement);
         if(returnFocus && !busy){
             returnFocus=false;
             if(document.activeElement===el || document.activeElement===document.body)field.focus({preventScroll:true});
@@ -467,9 +486,12 @@ function createSafeComposer(parent) {
         stop();
         // Never forward the clipboard's text/plain or text/html alongside files.
         const paste=attachmentPaste(files);
-        el.focus();
-        if(el!==sync() || document.activeElement!==el || read(el).occupied)return;
-        if(el.dispatchEvent(paste))say('如未出现附件预览，请使用网页附件按钮');
+        borrowing=true;
+        try{
+            el.focus();
+            if(el!==sync() || document.activeElement!==el || read(el).occupied)return;
+            if(el.dispatchEvent(paste))say('如未出现附件预览，请使用网页附件按钮');
+        }finally{borrowing=false;}
         if(document.activeElement===el && !read(el).occupied)field.focus();
     };
     let picker,cleanup;
@@ -526,7 +548,7 @@ function createSafeComposer(parent) {
                 if(!sel || sel.isCollapsed || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode))return;
             }
             if(!current() || !valid(s) || document.activeElement!==el)return;
-            if(!clearSelectedDraft(el) && current() && valid(s) && document.activeElement===el)document.execCommand('delete');
+            await clearSelectedDraft(el,()=>current() && valid(s));
             await Promise.resolve();
             if(!current())return;
             if(document.activeElement===el && !host.hidden)field.focus({preventScroll:true});
@@ -669,6 +691,7 @@ function createSafeComposer(parent) {
                 say(reason+(kept?'下一条已保留在聊天框。':held?'上一条已单独保留。':''),true);
             }
         }finally{
+            releaseFocusLocks();
             cancelConfirm();busy=false;field.ariaBusy='false';field.readOnly=false;layout();
             if(editor===el && !host.hidden && document.activeElement===el)field.focus();
             if(flight===item){

@@ -1883,17 +1883,32 @@ function requestLimits(){
         } finally { live = false; clearTimeout(deadline); if(globalThis.__btTrustedWriteCheck === guard)globalThis.__btTrustedWriteCheck=previous; }
     }
 
-    // Controlled editors can cancel native delete. Offer an empty replacement
-    // to the editor's paste handler without touching the system clipboard.
-    function clearSelectedDraft(el) {
-        // An image emoji is an atomic Lexical node. An empty paste can be
-        // consumed without removing it. Replace the selection via browser
-        // editing instead, then require a fresh empty model before writing.
-        if (el.querySelector('img,[data-lexical-decorator]') &&
-            document.execCommand('insertText',false,'')) return true;
-        const data=new DataTransfer();
-        data.setData('text/plain','');
-        return !el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+    // Empty pastes can be accepted without deleting a text or image emoji.
+    // Give the editor's own selection deletion a chance to commit first.
+    async function clearSelectedDraft(el, current) {
+        if (!btSite.syncSelection?.(el)) {
+            const data=new DataTransfer();
+            data.setData('text/plain','');
+            if (el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true})) &&
+                current() && document.activeElement===el) document.execCommand('delete');
+            return;
+        }
+        const selected=window.getSelection();
+        if (document.activeElement!==el || selected?.rangeCount!==1 || selected.isCollapsed ||
+            !el.contains(selected.anchorNode) || !el.contains(selected.focusNode)) throw Error('草稿选区已变化');
+        const {anchorNode,anchorOffset,focusNode,focusOffset}=selected;
+        const before=readSendEditor(el,'raw');
+        if (before==null) throw Error('无法读取原草稿');
+        el.dispatchEvent(new InputEvent('beforeinput',{
+            inputType:'deleteContentBackward',bubbles:true,cancelable:true,composed:true
+        }));
+        await Promise.resolve();
+        // A cancelled event is not a receipt. Only retry the original, still
+        // selected draft. A changed selection may belong to the next user edit.
+        if (readSendEditor(el,'raw')!==before || !current() || document.activeElement!==el ||
+            selected.anchorNode!==anchorNode || selected.anchorOffset!==anchorOffset ||
+            selected.focusNode!==focusNode || selected.focusOffset!==focusOffset) return;
+        document.execCommand('insertText',false,'');
     }
     let writeTarget = null;
     async function forceSetText(el, text, allowIdleMenu=false, targetHan=false, handoff=null) {
@@ -1915,6 +1930,7 @@ function requestLimits(){
             if (composing || (value(el) !== initialDraft && !same(el,target))) {
                 throw Object.assign(Error('草稿已变化，已停止写入'),{contextChanged:true});
             }
+            return true;
         };
         const check = () => {
             if (seq !== gate.revision()) throw Object.assign(Error('输入已变化'),{contextChanged:true});
@@ -1998,12 +2014,7 @@ function requestLimits(){
         }else selectEditor();
         if (!target) {
             if (!allowIdleMenu || !btSite.syncSelection?.(el)) document.execCommand('delete');
-            else if (!clearSelectedDraft(el)) {
-                checkRetry();
-                const selection=window.getSelection();
-                if (value(el)===initialDraft && selection && !selection.isCollapsed &&
-                    el.contains(selection.anchorNode) && el.contains(selection.focusNode)) document.execCommand('delete');
-            }
+            else await clearSelectedDraft(el,checkRetry);
             if(handoff){await Promise.resolve();handoff.restore();}
             return verifyWritten(el, target, check);
         }
