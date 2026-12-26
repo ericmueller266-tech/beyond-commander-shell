@@ -262,9 +262,14 @@ console.log('PASS Signal Web manual edits, scope, native textarea mismatch and d
 // final send calls so that a suppressed toast cannot look like a safe send.
 const app=fs.readFileSync(path.resolve(process.argv[2],'public/app.js'),'utf8');
 assert.doesNotMatch(app,/当前收件人：|无法核对收件人或正文|收件人：.*recipient\.title/);
-const readyCode=app.slice(app.indexOf('function requireSendTarget('),app.indexOf('function acceptConversationResponse('));
+const readyCode=app.slice(app.indexOf('function composerReadyForSend('),app.indexOf('function acceptConversationResponse('));
 for(const [composerId,threadLoading,ready] of [['A',false,true],['B',false,false],['A',true,false]]) {
   const state={activeId:'A',composerId,threadLoading,conversations:[{id:'A'}],draftNeedsReview:true};
+  const updateCode=app.slice(app.indexOf('function updateSendEnabled()'),app.indexOf('// Optimistic preview of a staged attachment'));
+  const button={};
+  state.pendingAttachments=[];
+  vm.runInNewContext(readyCode+updateCode+'\nupdateSendEnabled()', {state,deferredChatClock:null,$:key=>key==='#sendBtn'?button:{value:'Hi 😊'}});
+  assert.equal(button.disabled,!ready);
   assert.equal(vm.runInNewContext(readyCode+'\nrequireSendTarget()', {state,traceRecipient(){},toast(){}}),ready);
 }
 const composerDrafts=app.slice(app.indexOf('const conversationDrafts = new Map();'),app.indexOf('function recoverFailedDraft('));

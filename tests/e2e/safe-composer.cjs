@@ -224,7 +224,8 @@ const panel=require('../fixtures/safe-panel.cjs');
       let signal,release;
       const reached=new Promise(resolve=>{signal=resolve;});
       const result=new Promise(resolve=>{release=resolve;});
-      host.hooks.verifyDraft=async d=>{
+      const hook=stage==='inspect'?'inspectDraft':'verifyDraft';
+      host.hooks[hook]=async d=>{
         if(d.stage!==stage)return 'ok';
         signal();
         return result;
@@ -233,7 +234,7 @@ const panel=require('../fixtures/safe-panel.cjs');
         async ready(){
           assert(await Promise.race([reached.then(()=>true),page.waitForTimeout(4000)]),'missing '+stage);
         },
-        resume(decision='ok'){delete host.hooks.verifyDraft;release(decision);}
+        resume(decision='ok'){delete host.hooks[hook];release(decision);}
       };
     }
     const noNativeChinese=async()=>assert.deepEqual(await page.evaluate(()=>edits.filter(t=>/\p{Script=Han}/u.test(t))),[]);
@@ -383,22 +384,29 @@ const panel=require('../fixtures/safe-panel.cjs');
     assert.equal(await page.locator('#bt-safe-composer').evaluate(el=>el.style.getPropertyValue('--composer-bg')),'rgb(36, 38, 38)');
     console.log('PASS inline typing on clear, dispatch and switch, native surface');
     await load();await page.evaluate(()=>draft('Old reply 😊'));
-    await ui.until(s=>s.discard.clickable);
-    await ui.click('field');await enter();await page.locator('#go').click();
-    assert.equal(await native(),'Old reply 😊');assert.deepEqual(await sent(),[]);
-    page.once('dialog',d=>d.dismiss());await ui.click('discard');
+    await ui.click('field');await page.keyboard.press('Shift+Enter');
     assert.equal(await native(),'Old reply 😊');
-    page.once('dialog',d=>d.accept());await ui.click('discard');
-    await ui.until(s=>!s.discard.visible&&!s.status.value);
-    assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
+    await enter();await page.waitForFunction(()=>!bodyText());
+    assert.deepEqual(await sent(),[]);
+    await load();await page.evaluate(()=>draft('Other old draft'));
+    await page.locator('#go').click();await page.waitForFunction(()=>!bodyText());
+    assert.deepEqual(await sent(),[]);
+    await load();
+    await page.evaluate(()=>draft('Draft A'));
+    const switching=holdCheck('inspect');
+    await fill('第一条');await enter();await switching.ready();
+    await change();await wait('');await page.evaluate(()=>draft('Draft B'));
+    switching.resume('match');
+    await ui.click('field');await page.keyboard.insertText('第二条');
+    await wait('第二条');assert.equal(await native(),'Draft B');assert.deepEqual(await sent(),[]);
+    await load();
     await page.evaluate(()=>draft('Old draft'));
     output='阿萨';attempts=0;
     await fill('阿萨');await enter();await ui.until(s=>s.status.value.includes('重译后仍有中文'));
-    assert.equal(attempts,2);assert.equal(await native(),'Old draft');assert.deepEqual(await sent(),[]);
+    assert.equal(attempts,2);assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
     output='Hello';await fill('Ready 😊');await enter();await expectSent('Ready 😊');
-    console.log('PASS web draft visibility, explicit clear, empty send and retry after short echoed translation');
+    console.log('PASS automatic web draft cleanup, empty send and retry after short echoed translation');
     await load();await page.evaluate(()=>draft('old draft'));await ui.until(s=>s.field.visible);
-    await page.locator('#go').click();assert.deepEqual(await sent(),[]);
     await fill('Plain text');await enter();await expectSent('Plain text');
     const assertCleared=async(old,final)=>{
       const edits=await page.evaluate(()=>window.edits);
@@ -557,12 +565,12 @@ const panel=require('../fixtures/safe-panel.cjs');
     await load();await page.evaluate(()=>draft('原生草稿'));
     await ui.until(s=>s.field.visible && !s.field.value && !s.toggle && !s.restore && !s.native && !s.import);
     await ui.click('shield');await fill('新消息');await enter();await wait('Hello');
-    assert.equal(await native(),'原生草稿');
+    assert.equal(await native(),'');
     await page.evaluate(()=>draft('new text'));await wait('Hello');
     assert.equal(await native(),'new text');assert.deepEqual(await sent(),[]);
     await fill('Edited 😊');await ui.click('send');await expectSent('Edited 😊');
     await assertCleared('new text','Edited 😊');
-    console.log('PASS foreign direct, emoji, old preferences ignored, replace only on send');
+    console.log('PASS foreign direct, emoji, old preferences ignored, clear before translation and replace fresh residue on send');
     await load();
     await ui.click('field');
     await page.keyboard.press('@');

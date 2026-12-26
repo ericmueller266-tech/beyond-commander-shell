@@ -912,7 +912,7 @@ async function safeRoutes(browser){
       await page.waitForTimeout(130);
       await page.keyboard.press('Enter');
       await ui.until(s=>s.field.value==='Hello');
-      assert.deepEqual(await page.evaluate(()=>[sent,draft]),[[],'你好']);
+      assert.deepEqual(await page.evaluate(()=>[sent,draft]),[[],'']);
       await ui.fill('field','Hello there 😊');
       await ui.click('send');
       await ui.until(s=>!s.field.busy && s.field.value==='');

@@ -299,13 +299,10 @@ function createSafeComposer(parent) {
         ui.swap.hidden=busy || !held;
         ui.back.hidden=!reviewMode || busy || !notice;
         const mention=/(?:^|\s)@/u.test(field.value);
-        const leftover=!ownToolbar && !busy && !cleanup && !picker && !writing && !outgoing &&
-            !field.value && !held && read(el);
-        ui.discard.hidden=!(leftover && leftover.known && leftover.occupied);
-        const message=notice || (!ui.discard.hidden?'网页有旧草稿，发送新消息时会替换。':'') || (mention?'@ 仅作为文字发送，不会提醒群成员。':preview);
+        const message=notice || (mention?'@ 仅作为文字发送，不会提醒群成员。':preview);
         if(status.textContent!==message)status.textContent=message;
         status.hidden=!message;status.dataset.error=String(error);
-        tray.hidden=!message && ui.discard.hidden && ui.back.hidden && ui.swap.hidden;
+        tray.hidden=!message && ui.back.hidden && ui.swap.hidden;
         let r=el.getBoundingClientRect();
         if(r.width<130 || r.height<12)return pause(el);
         // Captions and edits keep the site's own toolbar.
@@ -422,7 +419,7 @@ function createSafeComposer(parent) {
     }
     function action(shortcut=false){
         refresh();
-        if(ime || Date.now()<until || !field.value.trim() || !requireReady(editor))return;
+        if(ime || Date.now()<until || !requireReady(editor))return;
         if(editSession?.complete)return;
         if(editSession && !editSession.current())return say('编辑对象已变化，请关闭后重新编辑。',true);
         if(busy){
@@ -438,6 +435,12 @@ function createSafeComposer(parent) {
             cleanup.send={shortcut,value:field.value};
             return;
         }
+        const empty=!field.value.trim();
+        const parts=btSite.inlineComposer(editor);
+        if(!parts.caption && !parts.editing && (empty || needsRetranslation() ||
+            original===null && needsTranslation(field.value)) && read(editor).occupied)
+            return void clearBeforeReview(editor,shortcut);
+        if(empty)return;
         if(original!==null && reviewAttachment && !reviewAttachment()){
             back();say('附件已变化，请重新核对配文。',true);return;
         }
@@ -463,6 +466,7 @@ function createSafeComposer(parent) {
     listen(field,'compositionstart',()=>{syncBeforeEdit();ime=true;stop();if(flight)flight.next=null;});
     listen(field,'compositionend',()=>{ime=false;until=Date.now()+100;finishComposition?.();});
     field.oninput=e=>{
+        if(cleanup)cleanup.send=null;
         if(flight){flight.typed=true;flight.next=null;}
         if(e.isTrusted){
             if(editor && url===location.href && stamp(editor)===context)publishTyping();
@@ -635,41 +639,39 @@ function createSafeComposer(parent) {
         if(empty.text || read(el).occupied || !await inspect(empty) || !current() || read(el).occupied)throw Error();
         return empty;
     }
-    // Explicit removal uses the same editor and model checks as replacement.
-    // There is no outgoing message or queued send associated with this action.
-    ui.discard.onclick=async e=>{
-        const el=sync();
-        if(!e.isTrusted || ui.discard.hidden || editingBusy() || !ready(el))return;
-        const parts=btSite.inlineComposer(el);
-        if(parts.caption || parts.editing)return;
-        const s=snapshot(el,true),start=generation;
+    // An empty send gesture only clears the hidden chat draft. A translation
+    // starts after clearing, so even a rejected result leaves no old body.
+    async function clearBeforeReview(el,shortcut){
+        if(writing || outgoing || composing || gate.verifying())return say('输入区正忙，请稍后重试。',true);
+        const s=snapshot(el,true),seq=gate.revision();
         s.safe=watchComposer(el,true);
-        const current=()=>start===generation && editor===el && s.url===location.href && s.epoch===epoch &&
-            s.mark===stamp(el) && s.config===configRev && s.safe() && ready(el);
-        const unchanged=()=>current() && readSendEditor(el,'visible')===s.text && readSendEditor(el,'raw')===s.raw;
-        if(!unchanged() || !read(el).occupied || !window.confirm('清空当前聊天的网页草稿？此操作不会发送消息。'))return;
-        if(editingBusy() || !unchanged())return;
-        busy=true;
+        const task=cleanup={el,send:{shortcut,value:field.value}};
+        const current=()=>cleanup===task && !ime && !composing && seq===gate.revision() &&
+            editor===el && s.url===location.href && s.epoch===epoch && s.mark===stamp(el) &&
+            s.config===configRev && s.safe() && s.safe.body(true,true) && ready(el);
+        stop();preview='';
         field.focus({preventScroll:true});
-        say('正在清空网页草稿…');
+        let next;
         try{
-            if(!await inspect(s) || !unchanged() || writing || outgoing || composing || ime)throw Error();
+            if(!current() || !valid(s) || !await inspect(s) || !current() || !valid(s) || writing || outgoing)throw Error();
             writing=true;
             try{
                 cancelConfirm();cancelReverse();translated=review=null;
                 await clearWebDraft(el,s,current,focusHandoff(el,current));
                 observed=value(el);editRev++;
             }finally{writing=false;}
-            if(current())say('');
+            if(current()){
+                say('');
+                next=task.send;
+            }
         }catch{
-            if(start===generation)say('未能确认网页草稿已清空，请重试。',true);
+            if(cleanup===task && task.send)say('网页旧草稿未清空，未发送。请重试。',true);
         }finally{
-            busy=false;layout();
+            if(cleanup===task)cleanup=null;
+            layout();
         }
-        function editingBusy(){
-            return busy || ime || composing || writing || outgoing || cleanup || picker || field.value || held || gate.verifying();
-        }
-    };
+        if(next?.value.trim() && next.value===field.value)action(next.shortcut);
+    }
     async function deliver(){
         const el=sync();
         refresh();
@@ -798,7 +800,9 @@ function createSafeComposer(parent) {
         hasCaption(el){
             return accepts(el) && !!btSite.inlineComposer(el).caption && !!(busy || field.value.trim());
         },
-        handleGesture(el){
+        handleGesture(el,button){
+            // An unidentified control is never permission to discard a draft.
+            if(button && !field.value.trim() && composerAdapter.buttonFor(el)!==button)return;
             if(ime || Date.now()<until || !requireReady(el))return;
             field.focus({preventScroll:true});
             action();

@@ -73,9 +73,15 @@ function sendBridgeReady() {
          "api('/api/review-single-chinese',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,text,language})})");
     source=section(source,"  if (!window.confirm('仅发送这一条中文原文？","  if (!current()) return;",
         "  if (!window.confirm('确认按当前发送语言发送这条消息？\\n\\n' + text)) return;");
-    swap('function requireSendTarget(reviewDraft = false) {','function requireSendTarget() {');
+    swap('function requireSendTarget(reviewDraft = false) {',
+        'function composerReadyForSend() { return !!state.activeId && !state.threadLoading && state.composerId === state.activeId; }\nfunction requireSendTarget() {');
+    swap('!recipientMatches(state) || state.sending || (!hasText','!composerReadyForSend() || state.sending || (!hasText');
+    swap("if (state.activeId !== id || !recipientMatches(state)) throw new Error('聊天已切换，未发送');",
+         "if (state.activeId !== id || !composerReadyForSend()) throw new Error('聊天已切换，未发送');");
+    swap('isCurrent: target => state.activeId === target && recipientMatches(state), send: sendVoiceNote',
+         'isCurrent: target => state.activeId === target && composerReadyForSend(), send: sendVoiceNote');
     source=section(source,'  if (recipientMatches(state)) {\n    if (reviewDraft && state.draftNeedsReview)',"  traceRecipient('send-blocked'",
-        '  if (state.activeId && !state.threadLoading && state.composerId === state.activeId) return true;');
+        '  if (composerReadyForSend()) return true;');
     swap('聊天身份尚未确认，草稿已保留，请重新选择联系人后再发送','聊天正在切换，请等加载完成后再发送');
     swap('  return sendMessage();\n}', '  if (workspaceTools.authorize(event)) return sendMessage();\n}');
     swap('workspaceTools?.beforeSend() || blockChinese', '!sendBridgeReady() || !workspaceTools || workspaceTools.beforeSend() || blockChinese');

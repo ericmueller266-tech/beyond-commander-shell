@@ -260,7 +260,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    await panel.fill('field','新消息');
    await wide.keyboard.press('Enter');
    await panel.until(s=>s.field.value==='Hello');
-   assert.equal((await wide.locator('.ql-editor').innerText()).trim(),'你好');
+   assert.equal((await wide.locator('.ql-editor').innerText()).trim(),'');
    await panel.fill('field','Hello 😊');
    await wide.keyboard.press('Enter');
    await panel.until(s=>!s.field.busy && !s.field.value);
