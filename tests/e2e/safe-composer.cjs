@@ -676,6 +676,8 @@ async function panel(page, session) {
         window.saved=[];
         window.handleDeletion=true;
         mountCaption('Morning ');
+        window.changes=[];
+        new MutationObserver(()=>changes.push(captionText())).observe(dialog.querySelector('#caption'),{subtree:true,characterData:true,childList:true});
         dialog.querySelector('header button').onclick=()=>dialog.remove();
         dialog.querySelector('#save-edit').onclick=()=>{saved.push(captionText());dialog.remove()};
         if(heading==='Edit message'){
@@ -690,9 +692,12 @@ async function panel(page, session) {
         dialog.querySelector('#caption').focus();
       },{heading,icon});
       await page.waitForFunction(()=>captionText()==='Morning 😍');
-      await page.keyboard.press('Backspace');
-      await page.keyboard.press('Backspace');
-      await page.waitForFunction(()=>captionText()==='Morning');
+      await ui.until(s=>s.field.visible && s.field.placeholder==='编辑消息' && s.field.value==='Morning 😍');
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'bt-safe-composer');
+      await page.keyboard.press('End');
+      await page.keyboard.press('Backspace');await page.keyboard.press('Backspace');
+      await wait('Morning');
+      assert.equal(await page.evaluate(()=>captionText()),'Morning 😍');
     };
     const saved=()=>page.evaluate(()=>saved);
     const checkEdit=async expected=>{
@@ -710,18 +715,29 @@ async function panel(page, session) {
     await openEdit('Edit message','checkmark');
     await enter();await checkEdit('Morning');
     await openEdit();
-    await page.keyboard.insertText('中文');
-    await page.locator('#save-edit').click();
-    await page.waitForTimeout(250);
-    assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
-    assert.equal(await page.evaluate(()=>captionText()),'Morning中文');
-    await page.locator('#caption').focus();
-    await enter();
-    await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
-    assert.equal(await page.evaluate(()=>captionText()),'Hello');
+    await fill('测试编辑');await page.locator('#save-edit svg').click();await wait('Hello');
+    assert.equal(await page.evaluate(()=>captionText()),'Morning 😍');
     assert.deepEqual(await saved(),[]);
-    await enter();await checkEdit('Hello');
-    console.log('PASS edit dialog: delete Lexical emoji, click or Enter to save only the verified edit, keep chat drafts');
+    await page.keyboard.press('Control+z');await wait('测试编辑');
+    await enter();await wait('Hello');
+    await fill('Hey again 😊');await enter();await checkEdit('Hey again 😊');
+    assert(!(await page.evaluate(()=>changes.some(t=>/\p{Script=Han}/u.test(t)))));
+    console.log('PASS edit overlay prefill, emoji deletion, translated edit and isolated chat drafts');
+    await openEdit();await fill('临时修改');
+    await page.locator('#edit-dialog header button').click();
+    await ui.until(s=>s.field.visible && s.field.value==='待发草稿');
+    assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
+    assert.equal(await page.evaluate(()=>captionText()),'Morning 😍');
+    await openEdit();await page.keyboard.press('Control+a');await page.keyboard.press('Backspace');await wait('');
+    await enter();await page.locator('#save-edit').click();await page.waitForTimeout(250);
+    assert.deepEqual(await saved(),[]);assert.equal(await page.evaluate(()=>captionText()),'Morning 😍');
+    await wait('');
+    await fill('Safe revision');
+    host.hooks.verifyDraft=async()=> 'block';
+    await enter();await ui.until(s=>!s.field.busy && s.status.value.includes('未保存'));
+    delete host.hooks.verifyDraft;
+    assert.deepEqual(await saved(),[]);await wait('Safe revision');
+    await enter();await checkEdit('Safe revision');
 
     await openEdit();
     const saveCheck=holdCheck('send');
@@ -746,10 +762,11 @@ async function panel(page, session) {
         let finish;
         hold=new Promise(resolve=>{finish=resolve;});
         await enter();
-        await page.locator('#ct-toast').filter({hasText:'正在翻译'}).waitFor();
+        await ui.until(s=>s.status.value.includes('正在翻译'));
         await change();finish();hold=null;
         await page.waitForTimeout(600);
-        assert.equal(await page.evaluate(()=>captionText()),'Morning中文');
+        assert.equal(await page.evaluate(()=>captionText()),'Morning 😍');
+        await wait('Morning中文');
       }
       else{
         await page.locator('#save-edit').first().click();await page.waitForTimeout(250);

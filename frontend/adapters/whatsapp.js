@@ -76,10 +76,10 @@ function whatsapp() {
     if(!save || footer.querySelector('[data-icon*="send" i],[aria-label="Send" i],[aria-label="发送"]'))return null;
     return /^(?:save edit|save changes|保存编辑|保存修改)$/i.test(save.ariaLabel || save.title || '') ? save : null;
   }
-  // Only called for chat editors selected by the common adapter. Losing a
-  // role, label or footer must not turn a new message into a native edit.
+  // Only the legacy in-footer editor retains native edit handling.
+  // A dialog must never fall back to saving its prefilled body.
   function requiresInline(el) {
-    return !!el && (!nativeEdit(el.closest(editModal) || el.closest('#main footer')) || !!captionArea(el));
+    return !!el && (!!el.closest(editModal) || !nativeEdit(el.closest('#main footer')) || !!captionArea(el));
   }
   function waContactControl(target) {
     if (!target?.closest) return false;
@@ -208,6 +208,10 @@ function whatsapp() {
     inlineComposer(el) {
       const preview=captionArea(el);
       if(preview)return {caption:true,footer:preview,pane:preview.closest('#main') || preview};
+      const dialog=editDialog(el);
+      if(dialog && dialog.querySelectorAll('[contenteditable=true],textarea,input[type=text]').length===1 &&
+          el.matches('[contenteditable=true],textarea,input[type=text]') && !el.closest('.message-in,.message-out,[data-message-id]'))
+        return {editing:true,footer:dialog,pane:dialog};
       const footer=el?.closest('#main footer');
       if(!footer || !el.matches('[contenteditable=true][role=textbox]') ||
           el.closest('[role=dialog],dialog,[data-testid*="caption" i]') ||
@@ -459,7 +463,7 @@ function whatsapp() {
             ...document.querySelectorAll(
               '[data-testid="emoji-picker"],[data-testid="emoji-panel"],[data-testid="emoji-picker-panel"],[data-testid="expression-picker"],[data-testid="emoji-picker-container"],[role="dialog"] [data-emoji],footer [aria-expanded="true"],[data-emoji-index="0"],footer [data-icon="keyboard"]',
             ),
-          ].some((n) => visible(n)),
+          ].some((n) => visible(n) && !(n.hasAttribute('data-emoji') && n.closest('.message-out,[contenteditable]') && editDialog(n))),
         threadKey(node) {
           let id = '';
           const receive = (e) => {

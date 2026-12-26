@@ -19,7 +19,7 @@ function createSafeComposer(parent) {
     }
     // The active field owns only the editable draft. Keep the confirmed
     // message separate until dispatch, or alongside it on failure.
-    let flight,held,recoveredEdit;
+    let flight,held,recoveredEdit,editSession;
     function draft(){
         return {value:field.value,original,initialTranslation,edited,reviewAttachment,language:cfg.lang,provider:cfg.draft};
     }
@@ -78,7 +78,7 @@ function createSafeComposer(parent) {
     function reset(){
         releaseFocusLocks();
         generation++;
-        flight=held=recoveredEdit=null;finishComposition?.();
+        flight=held=recoveredEdit=editSession=null;finishComposition?.();
         pauseTyping();
         stop();
         original=null;reviewAttachment=null;
@@ -233,9 +233,18 @@ function createSafeComposer(parent) {
         const el=sync(),parts=el && btSite.inlineComposer(el);
         if(document.hidden || !composerAdapter.active() || btSite.recording(el))return pause(null);
         if(!visible(el))return pause(btSite.missingInline());
-        if(parts && !parts.caption && composerAdapter.hasPreview(parts.footer) ||
+        if(parts && !parts.caption && !parts.editing && composerAdapter.hasPreview(parts.footer) ||
             modalBlocks(el,false,true) && !messageRules.picking?.(el))return pause(null);
         if(!parts || !host.isConnected)return pause(btSite.requiresInline(el)?el:null);
+        // The web editor is prefilled. Import its visible message only once,
+        // never after the user clears it or during our own native write.
+        if(parts.editing && !editSession){
+            const body=read(el),current=messageRules.watchEdit(el);
+            if(!body.known || !body.text || !current)return pause(el);
+            editSession={current,complete:false};
+            field.value=body.text;
+            returnFocus=true;
+        }
         if(watching!==el || area!==parts.footer){
             restoreHeight();observer.disconnect();mutations.disconnect();
             watching=el;area=parts.footer;
@@ -260,8 +269,8 @@ function createSafeComposer(parent) {
         host.style.setProperty('--warning',dark?'#ffb4a8':'#ae2920');
         host.hidden=false;
         const following=flight?.caption && flight.canType;
-        field.placeholder=following?'输入下一条消息':parts.caption?'添加配文':'输入消息';
-        field.ariaLabel=following?'下一条聊天消息':parts.caption?'安全配文':'安全输入';
+        field.placeholder=following?'输入下一条消息':parts.editing?'编辑消息':parts.caption?'添加配文':'输入消息';
+        field.ariaLabel=following?'下一条聊天消息':parts.editing?'安全编辑消息':parts.caption?'安全配文':'安全输入';
         if(picker && performance.now()>picker.until)picker=null;
         if(!busy && picker)adoptEmoji(el,read(el));
         recoverFocus(document.activeElement);
@@ -278,8 +287,9 @@ function createSafeComposer(parent) {
         ui.shield.title=reviewMode?'Ctrl+Z 逐步撤销，退到初始译文后再按一次恢复原文':'安全输入';
         const action=reviewMode?(needsRetranslation()?'重新翻译':'确认发送'):needsTranslation(field.value)?'翻译':'发送';
         send.title=send.ariaLabel=action;
-        send.hidden=!!parts.caption || (busy ? !flight || flight.dispatching : !field.value.trim());
-        send.disabled=field.readOnly=busy && !flight?.canType;
+        const ownToolbar=parts.caption || parts.editing;
+        send.hidden=!!ownToolbar || (busy ? !flight || flight.dispatching : !field.value.trim());
+        send.disabled=field.readOnly=!!editSession?.complete || busy && !flight?.canType;
         ui.swap.hidden=busy || !held;
         ui.back.hidden=!reviewMode || busy || !notice;
         const mention=/(?:^|\s)@/u.test(field.value);
@@ -289,8 +299,8 @@ function createSafeComposer(parent) {
         tray.hidden=!message && ui.back.hidden && ui.swap.hidden;
         let r=el.getBoundingClientRect();
         if(r.width<130 || r.height<12)return pause(el);
-        // Captions use the site's own toolbar. Resolve its action at send time only.
-        const control=parts.caption ? null : parts.mic && visible(parts.mic) ? parts.mic : composerAdapter.buttonFor(el);
+        // Captions and edits keep the site's own toolbar.
+        const control=ownToolbar ? null : parts.mic && visible(parts.mic) ? parts.mic : composerAdapter.buttonFor(el);
         const b=control?.getBoundingClientRect();
         const external=!!b && b.left>=r.right-1 && b.width>=24 && b.height>=24 && b.width<=72 && b.height<=72;
         send.classList.toggle('external',external);
@@ -313,7 +323,7 @@ function createSafeComposer(parent) {
         }else send.removeAttribute('style');
         if(!tray.hidden){
             const a=area.getBoundingClientRect();
-            const top=Math.min(parts.caption?r.top:a.top,strip && !strip.hidden && strip.getBoundingClientRect().top>0?strip.getBoundingClientRect().top:innerHeight);
+            const top=Math.min(ownToolbar?r.top:a.top,strip && !strip.hidden && strip.getBoundingClientRect().top>0?strip.getBoundingClientRect().top:innerHeight);
             Object.assign(tray.style,{maxWidth:Math.min(innerWidth-16,Math.max(250,r.width))+'px',
                 right:Math.max(8,innerWidth-r.right)+'px',top:top>tray.offsetHeight+8?'auto':a.bottom+4+'px',
                 bottom:top>tray.offsetHeight+8?innerHeight-top+4+'px':'auto'});
@@ -402,6 +412,8 @@ function createSafeComposer(parent) {
     function action(shortcut=false){
         refresh();
         if(ime || Date.now()<until || !field.value.trim() || !requireReady(editor))return;
+        if(editSession?.complete)return;
+        if(editSession && !editSession.current())return say('编辑对象已变化，请关闭后重新编辑。',true);
         if(busy){
             if(flight?.caption)return say('配文发送中，下一条请回到聊天后发送。');
             if(flight?.typed){
@@ -617,7 +629,9 @@ function createSafeComposer(parent) {
         if(writing || outgoing || composing || gate.verifying() || !strictGuardReady() || offline())
             return say('输入框或连接尚未就绪，请稍后重试',true);
         // A web draft is only the replacement target. Never use it as the outgoing body.
-        const plainOnly=!btSite.inlineComposer(el).caption;
+        const {caption,editing}=btSite.inlineComposer(el);
+        const plainOnly=!caption && !editing;
+        if(editing && (!editSession?.current() || editSession.complete))return say('请关闭后重新编辑。',true);
         if(!read(el).known)return say('无法核对网页输入区，未发送。',true);
         const s=snapshot(el,true),start=generation,seq=gate.revision();
         s.safe=watchComposer(el,true);
@@ -627,15 +641,16 @@ function createSafeComposer(parent) {
         const unchanged=()=>current() && visible(el) && readSendEditor(el,'visible')===s.text &&
             readSendEditor(el,'raw')===s.raw;
         if(!unchanged())return say('输入区或附件有变化，请核对后重试。',true);
-        if(cfg.sendMode==='strict' && !window.confirm('确认发送以下内容？\n\n'+text))return;
+        if(cfg.sendMode==='strict' && !window.confirm((editing?'确认保存以下修改？':'确认发送以下内容？')+'\n\n'+text))return;
         busy=true;
         field.ariaBusy='true';
         stopEchoWatch(el);
         const sentDraft=draft();
-        const item=flight={draft:sentDraft,caption:!plainOnly,canType:plainOnly || !!(parked && !parked.held)};
+        const item=flight={draft:sentDraft,caption,canType:plainOnly || !!(caption && parked && !parked.held)};
         const handoff=focusHandoff(el,current);
         pauseTyping();
-        showDraft(held);held=null;
+        if(!editing)showDraft(held);
+        held=null;
         field.readOnly=!item.canType;
         field.focus({preventScroll:true});
         let attempted=false,success=false;
@@ -680,7 +695,10 @@ function createSafeComposer(parent) {
             if(!await gate.sendSafe(el,translated))throw Error();
             success=true;
             if(start===generation){
-                if(item.caption){
+                if(editing){
+                    editSession.complete=true;
+                    say('');
+                }else if(item.caption){
                     keepFollowingText();
                     reset();
                 }else say('');
@@ -690,10 +708,10 @@ function createSafeComposer(parent) {
             if(flight===item && item.caption && ime && !document.hidden)await waitForInput();
             if(flight===item){
                 const kept=keepFollowingText();
-                if(!item.caption && (field.value || ime))held=sentDraft;
+                if(plainOnly && (field.value || ime))held=sentDraft;
                 else showDraft(sentDraft);
-                const reason=attempted ? (error && notice || '请先核对聊天记录，确认没有发出再重试。') :
-                    failure+'，未发送。';
+                const reason=attempted ? (error && notice || (editing?'请先核对修改是否已保存。':'请先核对聊天记录，确认没有发出再重试。')) :
+                    failure+(editing?'，未保存。':'，未发送。');
                 say(reason+(kept?'下一条已保留在聊天框。':held?'上一条已单独保留。':''),true);
             }
         }finally{
@@ -705,7 +723,7 @@ function createSafeComposer(parent) {
                 // A queued gesture belongs only to the unchanged second draft.
                 // Never replay it after a failure, settings change or chat switch.
                 if(success && item.next && item.next.value===field.value && current())action(item.next.shortcut);
-                else if(success && field.value && !ime){
+                else if(success && !editing && field.value && !ime){
                     scheduleReverse();
                     if(original===null && previewAllowed())timer=setTimeout(()=>translate(true),450);
                 }

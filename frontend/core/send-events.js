@@ -226,6 +226,10 @@ function installSendGate() {
       return false;
     }
     const button=buttonFor(el);
+    if(!button && btSite.editDialog?.(el)){
+      cancel('无法确定保存按钮，未保存。修改已保留。');
+      return false;
+    }
     if(!button && btSite.captionArea?.(el)){
       cancel('无法确定配文发送按钮，未发送。配文已保留。');
       return false;

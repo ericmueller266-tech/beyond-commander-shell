@@ -330,6 +330,10 @@ function createBTComposerAdapter(messages) {
   }
   function findComposer(target, previous) {
     const list = editors();
+    if(btSite.editDialog){
+      const edits=list.filter(el=>btSite.editDialog(el));
+      if(edits.length===1)return edits[0];
+    }
     if(btSite.captionArea){
       const captions=list.filter(el=>btSite.captionArea(el));
       if(captions.length===1)return captions[0];
