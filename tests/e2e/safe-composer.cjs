@@ -715,6 +715,86 @@ async function panel(page, session) {
       assert.equal(await native(),'');await noNativeChinese();
     }
     console.log('PASS real Lexical media caption beside an occupied chat, then resume chat');
+    // The preview can be a plain pane, with a caption several wrappers
+    // away from the clock and a non-button Send action in the bottom bar.
+    const splitPreview=async (kind,shape)=>{
+      await load();
+      await page.evaluate(()=>draft('Unrelated draft'));
+      await openMedia(kind,true);
+      await page.evaluate(shape=>{
+        const pane=document.querySelector('#preview'),cap=document.querySelector('#caption');
+        const first=document.querySelector('#mediaSend'),bar=document.createElement('div');
+        if(shape!=='dialog')pane.removeAttribute('role');
+        bar.style='display:flex;gap:12px;align-items:center';
+        bar.innerHTML='<button aria-label="设置定时消息" type="button"><span data-icon="clock">◷</span></button>';
+        bar.firstChild.onclick=()=>sent.push('clock');
+        first.before(bar);
+        const send=document.createElement('div');
+        send.id='mediaSend';send.style='display:grid;place-items:center;width:52px;height:52px;border-radius:50%';
+        if(shape!=='icon')send.tabIndex=0;
+        if(shape==='deep'){send.role='button';send.ariaLabel='发送';}
+        if(shape==='dialog')send.ariaLabel='发送 GIF';
+        send.innerHTML='<span data-icon="wds-ic-send-filled"><svg width="22" height="22"><path d="M1 1 L20 11 L1 21 Z"/></svg></span>';
+        send.onclick=first.onclick;first.remove();bar.append(send);
+        if(shape==='deep')for(const el of [cap,send]){
+          for(let i=0;i<15;i++){
+            const layer=document.createElement('div');
+            el.before(layer);layer.append(el);
+          }
+        }
+        window.captionEdits=[];
+        new MutationObserver(()=>captionEdits.push(captionText())).observe(cap,{subtree:true,childList:true,characterData:true});
+      },shape);
+      await ui.until(s=>s.field.visible && s.field.placeholder==='添加配文');
+    };
+    for(const [kind,shape,click] of [['gif','tab',false],['gif','tab',true],['gif','dialog',true],
+        ['gif','icon',false],['image','deep',false]]){
+      await splitPreview(kind,shape);
+      await fill('中文配文');await enter();await wait('Hello');
+      assert.deepEqual(await sent(),[]);
+      assert.equal(await page.evaluate(()=>captionText()),'');
+      await fill('Edited caption 😊');
+      if(click)await page.locator('#mediaSend svg').click();else await enter();
+      await page.waitForFunction(()=>window.sent.length>0);await wait('');
+      assert.deepEqual(await sent(),[[kind,'Edited caption 😊']]);
+      assert.equal(await native(),'Unrelated draft');
+      assert(!(await page.evaluate(()=>captionEdits.some(t=>/\p{Script=Han}/u.test(t)))));
+      assert(!(await page.locator('#bt-site-changed').isVisible()));
+    }
+    await splitPreview('gif','tab');
+    await page.locator('#mediaSend svg').click();
+    await page.waitForFunction(()=>window.sent.length>0);
+    assert.deepEqual(await sent(),[['gif','']]);assert.equal(await native(),'Unrelated draft');
+    await splitPreview('gif','tab');
+    await fill('中文配文');await page.locator('#mediaSend svg').click();await wait('Hello');
+    assert.deepEqual(await sent(),[]);assert.equal(await page.evaluate(()=>captionText()),'');
+    await fill('Hello 再见');await page.locator('#mediaSend svg').click();await wait('Hello');
+    assert.deepEqual(await sent(),[]);assert.equal(await page.evaluate(()=>captionText()),'');
+    console.log('PASS separate media toolbar, caption Enter and SVG click send only the approved media');
+    await page.locator('#mediaSend').evaluate(b=>b.setAttribute('aria-disabled','true'));
+    await enter();await ui.until(s=>!s.field.busy && s.status.value.includes('未发送'));
+    assert.deepEqual(await sent(),[]);assert.equal(await native(),'Unrelated draft');
+    await splitPreview('gif','tab');
+    await page.locator('#mediaSend').evaluate(b=>{
+      const other=b.cloneNode(true);other.id='duplicate';other.onclick=()=>sent.push('wrong');b.after(other);
+    });
+    await fill('中文配文');await enter();await wait('Hello');await enter();
+    await ui.until(s=>!s.field.busy && s.status.value.includes('配文发送按钮') && s.status.value.includes('未发送'));
+    assert(!(await page.locator('#bt-site-changed').isVisible()));
+    assert.deepEqual(await sent(),[]);await wait('Hello');
+    await page.locator('#duplicate').evaluate(n=>n.remove());
+    await enter();await page.waitForFunction(()=>window.sent.length>0);await wait('');
+    assert.deepEqual(await sent(),[['gif','Hello']]);assert.equal(await native(),'Unrelated draft');
+    await splitPreview('gif','tab');await fill('Reviewed caption');
+    const pendingCaption=holdCheck('send');
+    await enter();await pendingCaption.ready();
+    await page.locator('#mediaSend').evaluate(b=>{
+      const other=b.cloneNode(true);other.onclick=()=>sent.push('wrong');b.replaceWith(other);
+    });
+    pendingCaption.resume();
+    await ui.until(s=>!s.field.busy && s.field.value==='Reviewed caption');
+    assert.deepEqual(await sent(),[]);assert.equal(await native(),'Unrelated draft');
+    console.log('PASS ambiguous or replaced media control keeps the caption and never targets the chat');
     await load();await openMedia('gif',true);await fill('🤓🧐🧐🧐');
     const gifCheck=holdCheck('write');
     await page.locator('#mediaSend').click();await gifCheck.ready();

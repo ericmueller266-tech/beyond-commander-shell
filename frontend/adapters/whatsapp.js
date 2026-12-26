@@ -1,4 +1,7 @@
 function whatsapp() {
+  const captionIcon='[data-icon="send"],[data-icon="send-filled"],[data-icon="wds-ic-send-filled"]';
+  const captionLabel='[aria-label^="发送"],[aria-label^="Send" i],[aria-label^="傳送"]';
+  const captionExtras='[tabindex="0"],'+captionLabel+','+captionIcon;
   // Scope a caption to its media preview, never to the conversation behind it.
   function captionArea(el) {
     if(!el?.matches('input[type=text],textarea,[contenteditable=true]') || el.closest('[role=search],#side,#pane-side'))return null;
@@ -7,11 +10,38 @@ function whatsapp() {
     for(let n=el.parentElement;n && !n.matches('body,#main');n=n.parentElement){
       if(n.querySelector('footer,[role=search]'))break;
       if(n.querySelector('canvas,video,img:not([data-emoji]),[data-testid*="media-preview"]') &&
-          n.querySelector('button,[role=button]') &&
+          n.querySelector('button,[role=button],'+captionLabel+','+captionIcon) &&
           (n.matches('[role=dialog],dialog,[aria-modal=true],[data-testid*="media-preview"]') ||
-           n.querySelector('[data-icon*="send"],[aria-label^="Send" i],[aria-label^="发送"]')))return n;
+           n.querySelector('[data-icon*="send"],'+captionLabel)))return n;
     }
     return null;
+  }
+  function captionBoundary(node){
+    if(node.matches('input[type=text],textarea,[contenteditable=true]'))return captionArea(node);
+    if(!node.matches('button,[role=button],input[type=submit],'+captionExtras))return null;
+    for(const field of document.querySelectorAll('[contenteditable=true],textarea,input[type=text]')){
+      const area=captionArea(field);
+      if(area?.contains(node))return area;
+    }
+    return null;
+  }
+  // A media toolbar may render a focusable div around the send glyph.
+  // A click on its SVG and a lookup from the caption must yield the same
+  // control. Never infer a control from position, colour or focus alone.
+  function captionControl(node){
+    if(!node || node.closest('button,[role=button],input,textarea,[contenteditable],[role=textbox],[data-tr-owned],[role=menu],[role=listbox],[aria-disabled=true],[disabled]'))return null;
+    const icon=node.closest(captionIcon);
+    const control=node.closest('[tabindex="0"]') || node.closest(captionLabel) || icon;
+    if(!control || control.querySelector('[contenteditable],textarea,input,button,[role=button]'))return null;
+    const label=(control.ariaLabel || control.title || '').trim();
+    if(label ? !/^(?:发送|傳送|send)(?:\s*(?:gif|图片|视频|文件|photo|video|file|message))?$/i.test(label) :
+       !control.matches(captionIcon) && !control.querySelector(captionIcon))return null;
+    const area=captionBoundary(control);
+    if(!area || area===control)return null;
+    // A nested glyph must not override another named action, such as the clock.
+    const owner=control.parentElement?.closest('[aria-label],[title],[tabindex]');
+    if(control===icon && owner && owner!==area && area.contains(owner))return null;
+    return control;
   }
   function nativeEdit(footer){
     // A checkmark in a quote, menu or a changed Send icon isn't an edit.
@@ -131,15 +161,9 @@ function whatsapp() {
     },
     recording: el=>!!el?.closest('footer')?.querySelector('[data-icon="ptt-stop"],[data-icon="ptt-pause"],[data-testid="ptt-recording"]'),
     captionArea,
-    captionBoundary(node){
-      if(node.matches('input[type=text],textarea,[contenteditable=true]'))return captionArea(node);
-      if(!node.matches('button,[role=button],input[type=submit]'))return null;
-      for(const field of document.querySelectorAll('[contenteditable=true],textarea,input[type=text]')){
-        const area=captionArea(field);
-        if(area?.contains(node))return area;
-      }
-      return null;
-    },
+    captionBoundary,
+    captionExtras,
+    captionControl,
     watchCaption(el){
       const area=captionArea(el);
       if(!area)return null;

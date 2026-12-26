@@ -284,7 +284,8 @@ function createSafeComposer(parent) {
         tray.hidden=!message && ui.back.hidden && ui.swap.hidden;
         let r=el.getBoundingClientRect();
         if(r.width<130 || r.height<12)return pause(el);
-        const control=parts.mic && visible(parts.mic) ? parts.mic : composerAdapter.buttonFor(el);
+        // Captions use the site's own toolbar. Resolve its action at send time only.
+        const control=parts.caption ? null : parts.mic && visible(parts.mic) ? parts.mic : composerAdapter.buttonFor(el);
         const b=control?.getBoundingClientRect();
         const external=!!b && b.left>=r.right-1 && b.width>=24 && b.height>=24 && b.width<=72 && b.height<=72;
         send.classList.toggle('external',external);

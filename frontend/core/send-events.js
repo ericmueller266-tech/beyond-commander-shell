@@ -225,7 +225,12 @@ function installSendGate() {
       askConfirm();
       return false;
     }
-    return await release(el,buttonFor(el))===true;
+    const button=buttonFor(el);
+    if(!button && btSite.captionArea?.(el)){
+      cancel('无法确定配文发送按钮，未发送。配文已保留。');
+      return false;
+    }
+    return await release(el,button)===true;
   }
   // A DOM event cannot carry a KeyboardEvent reference across isolated
   // worlds. Only acknowledge MAIN during that exact event's capture phase.

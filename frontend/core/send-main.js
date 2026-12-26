@@ -114,7 +114,7 @@ function guardExtraEvents(e) {
         block(e);
         return;
     }
-    if (unknownSend(target)) {
+    if (unknownSend(target) && !(btSite.captionControl?.(target) && adapter.route(target)?.editor)) {
         block(e);
         if(e.type==='click'||e.type==='keydown')notice('发送控件已变化，无法核实本次发送。');
         return;
