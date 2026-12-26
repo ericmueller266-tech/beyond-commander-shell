@@ -298,6 +298,31 @@ async function panel(page, session) {
     const pendingSend=holdCheck('send');
     await ui.click('send');await pendingSend.ready();
     assert.equal(await native(),'Hello');
+    const competeForFocus=nested=>page.evaluate(nested=>new Promise(resolve=>{
+      const chat=document.querySelector('#entry');
+      let count=0;
+      // Cap the site's simulated refocus loop so the unfixed browser can
+      // still report a failure even if no timer or readiness probe can run.
+      function reclaim(){
+        if(++count<40)queueMicrotask(()=>{
+          if(nested)queueMicrotask(()=>chat.focus());
+          else chat.focus();
+        });
+      }
+      chat.addEventListener('blur',reclaim);
+      chat.focus();
+      setTimeout(()=>{
+        chat.removeEventListener('blur',reclaim);
+        resolve({count,focus:document.activeElement.id});
+      },0);
+    }),nested);
+    const checkFocus=async(nested=false)=>{
+      const {count,focus}=await competeForFocus(nested);
+      assert(count>0 && count<5,'native focus loop: '+count);
+      assert.equal(focus,'bt-safe-composer');
+      await page.waitForFunction(()=>!document.querySelector('#entry').inert);
+    };
+    await checkFocus();
     await session.send('Input.imeSetComposition',{text:'xiatiao',selectionStart:7,selectionEnd:7});
     await ui.until(s=>s.field.value==='xiatiao' && s.field.busy);
     pendingSend.resume();
@@ -415,8 +440,41 @@ async function panel(page, session) {
       assert(from>=0 && to>from && edits.slice(from+1,to).includes(''),JSON.stringify(edits));
     };
     await assertCleared('old draft','Plain text');
+    for(const kind of ['text','image','text-fallback']){
+      await load();
+      await page.evaluate(kind=>{
+        const el=document.querySelector('#entry');
+        window.handleDeletion=kind!=='text-fallback';
+        if(kind==='image')pickImageEmoji();
+        else draft(kind==='text'?'😍':'\u200b😍');
+        // WhatsApp can consume an empty paste. A cleared DOM alone is not
+        // enough when a controlled editor ignores browser text replacement.
+        el.addEventListener('paste',e=>{
+          if(!e.clipboardData.getData('text/plain')){
+            e.preventDefault();e.stopImmediatePropagation();
+          }
+        },true);
+        if(handleDeletion)el.addEventListener('input',e=>{
+          if(e.inputType==='insertText' && !e.data)e.stopImmediatePropagation();
+        },true);
+        window.writes=[];
+        el.addEventListener('paste',e=>{
+          if(e.clipboardData.getData('text/plain'))writes.push(bodyText());
+        },true);
+      },kind);
+      await fill('新的原文');await enter();await wait('Hello');
+      if(kind==='text')await ui.click('send');else await enter();
+      await expectSent('Hello');
+      assert.deepEqual(await page.evaluate(()=>writes),['']);
+      assert.equal(await native(),'');await noNativeChinese();
+    }
+    console.log('PASS restored emoji cleared from Lexical before plain review, including ignored empty paste');
     await load();await page.evaluate(()=>{
       draft('😂');
+      // A page may also restore the old model immediately on focus loss.
+      document.querySelector('#entry').addEventListener('blur',()=>{
+        if(!bodyText())queueMicrotask(()=>draft('😂'));
+      });
       document.querySelector('#entry').addEventListener('paste',event=>{
         if(!event.clipboardData.getData('text/plain')){
           event.stopImmediatePropagation();event.preventDefault();
@@ -427,6 +485,27 @@ async function panel(page, session) {
     await ui.until(s=>s.status.value.includes('未发送'));
     await wait('Keep this');assert.equal(await native(),'😂');assert.deepEqual(await sent(),[]);
     assert(!(await page.evaluate(()=>edits.includes('Keep this'))));
+    await load();
+    await page.evaluate(()=>{
+      draft('😍');
+      const button=document.createElement('button');
+      button.id='clock';button.type='button';button.ariaLabel='设置定时消息';
+      button.innerHTML='<span data-icon="clock"><svg width="16" height="16"><circle cx="8" cy="8" r="6"/></svg></span>';
+      window.clockClicks=0;button.onclick=()=>clockClicks++;
+      document.querySelector('#go').before(button);
+    });
+    const clock=page.locator('#clock');
+    await clock.click();
+    assert.equal(await page.evaluate(()=>clockClicks),1);
+    await clock.evaluate(n=>n.ariaLabel='未知操作');
+    await clock.click();
+    await clock.evaluate(n=>{n.ariaLabel='设置定时消息';n.type='submit';});
+    await clock.click();
+    await clock.evaluate(n=>{n.type='button';n.firstChild.dataset.icon='send';});
+    await clock.click();
+    assert.equal(await page.evaluate(()=>clockClicks),1);
+    assert.equal(await native(),'😍');assert.deepEqual(await sent(),[]);
+    console.log('PASS only the labeled schedule settings button opens with a web draft');
     await load('quick','zh-CN');output='谢谢 😊';await fill('Merci 😊');await enter();await wait(output);
     assert.equal(await native(),'');await enter();await expectSent(output);
     await load('quick','zh-CN');await fill('中文目标');await enter();await expectSent('中文目标');
@@ -636,6 +715,25 @@ async function panel(page, session) {
       assert.equal(await native(),'');await noNativeChinese();
     }
     console.log('PASS real Lexical media caption beside an occupied chat, then resume chat');
+    await load();await openMedia('gif',true);await fill('🤓🧐🧐🧐');
+    const gifCheck=holdCheck('write');
+    await page.locator('#mediaSend').click();await gifCheck.ready();
+    await checkFocus(true);
+    await session.send('Input.imeSetComposition',{text:'ni',selectionStart:2,selectionEnd:2});
+    await ui.until(s=>s.field.value==='ni' && s.field.busy);
+    await page.keyboard.insertText('下一条');
+    await ui.until(s=>s.field.value==='下一条' && s.field.busy);
+    assert.equal(await native(),'');assert.equal(await page.evaluate(()=>captionText()),'🤓🧐🧐🧐');
+    gifCheck.resume();
+    await ui.until(s=>!s.field.busy && s.field.placeholder==='输入消息' && s.field.value==='下一条' && !s.status.visible);
+    // The page can also restore the chat editor after the preview was removed.
+    await checkFocus(true);
+    await page.keyboard.press('End');await page.keyboard.insertText('消息');
+    await wait('下一条消息');assert.equal(await native(),'');
+    assert.deepEqual(await sent(),[['gif','🤓🧐🧐🧐']]);await noNativeChinese();
+    assert(await page.evaluate(()=>['bt-strict-send-guard-ready','bt-strict-translator-ready'].every(
+      name=>!document.dispatchEvent(new Event(name,{cancelable:true})))));
+    console.log('PASS GIF focus contention yields to browser tasks and keeps the next draft isolated');
     // The page can restore focus to the chat behind a GIF preview while
     // the caption is still being checked. Neither input may absorb new text.
     for(const failed of [false,true]){

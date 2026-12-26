@@ -108,6 +108,18 @@ function whatsapp() {
   }
   return {
     enterOnly: false,
+    // The clock opens settings. Never exempt the dialog's confirmation,
+    // an unlabeled clock icon, or a button that can submit a form.
+    exemptButton(b) {
+      if (!b?.closest('#main footer') || b.form || b.closest('form,dialog,[role=dialog]') ||
+          b.matches('[type=submit],[form]')) return false;
+      const names = [b.ariaLabel, b.title, b.innerText, controlDescription(b),
+        ...Array.from(b.querySelectorAll('[aria-label]'), n => n.ariaLabel)]
+        .map(s => s?.trim()).filter(Boolean);
+      const send = '[data-icon*="send" i],[data-testid*="send" i]';
+      return names.length > 0 && names.every(s => s === '设置定时消息') &&
+        !b.matches(send) && !b.querySelector(send);
+    },
     syncSelection: el=>el.hasAttribute('data-lexical-editor'),
     pendingThread:mark=>mark==='wa:pending',
     requiresInline,
