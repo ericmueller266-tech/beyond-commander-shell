@@ -1,3 +1,23 @@
+// The warning must survive the loss or concealment of the overlay itself.
+let composerWarning;
+function warnComposer(el){
+    if(!el || document.hidden){
+        composerWarning?.remove();
+        return;
+    }
+    if(!composerWarning){
+        composerWarning=document.createElement('div');
+        composerWarning.dataset.trOwned='1';
+        composerWarning.id='bt-safe-paused';
+        composerWarning.setAttribute('role','alert');
+        composerWarning.textContent='⚠ 安全框未接管，文字发送已暂停。请勿在网页输入中文，刷新后再试。';
+        composerWarning.style.cssText='position:fixed;z-index:2147483646;pointer-events:none;background:#b42318;color:#fff;padding:9px 14px;border-radius:10px;box-shadow:0 3px 15px #0003;font:600 14px/1.5 "Microsoft YaHei UI",sans-serif;box-sizing:border-box;max-width:calc(100vw - 24px);width:max-content;transform:translateX(-50%)';
+    }
+    if(!composerWarning.isConnected)document.documentElement.append(composerWarning);
+    const r=el.getBoundingClientRect(), half=composerWarning.offsetWidth/2+12;
+    composerWarning.style.left=Math.max(half,Math.min(innerWidth-half,r.left+r.width/2))+'px';
+    composerWarning.style.top=Math.max(8,Math.min(innerHeight-8,r.top-8)-composerWarning.offsetHeight)+'px';
+}
 function buildSafeComposer(parent) {
     const host=make('div',null,parent);
     host.id='bt-safe-composer';
@@ -17,15 +37,15 @@ textarea{min-width:0;flex:1;resize:none;border:0;outline:0;background:transparen
 button{white-space:nowrap;cursor:pointer;border:0;border-radius:18px;padding:4px 8px;font:12px/1.4 var(--b-font);background:var(--b-subtle);color:var(--b-text)}
 button:disabled{opacity:.6;cursor:default}
 button:hover{filter:brightness(.96)}
-[data-safe=toggle]{color:var(--accent);background:transparent;display:flex;align-items:center;gap:5px;height:100%;min-width:28px;justify-content:center;padding:0 5px}
+[data-safe=shield]{color:var(--accent);background:transparent;display:flex;align-items:center;gap:5px;height:100%;min-width:28px;justify-content:center;padding:0 5px}
 [data-safe=send]{border-radius:50%;background:#21c063;color:#071810;display:grid;place-items:center;height:26px;width:26px;padding:0}
 [data-safe=send].external{position:fixed}
 svg{width:15px;height:15px;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;fill:none}
-[data-safe=toggle] svg{width:17px;height:17px}
+[data-safe=shield] svg{width:17px;height:17px}
 [data-safe=send] svg{fill:currentColor}
 .external svg{width:21px;height:21px}
 aside button{background:transparent;color:var(--accent);font-weight:600}
-aside button:hover,[data-safe=toggle]:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
+aside button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
 aside{position:fixed;display:flex;align-items:center;flex-wrap:wrap;gap:5px;max-width:calc(100vw - 16px);background:var(--composer-bg);color:var(--composer-fg);box-shadow:0 1px 9px #0003;border-radius:12px;padding:5px 7px;width:max-content}
 [data-safe=status]{white-space:pre-wrap;overflow-wrap:anywhere;flex:1;min-width:86px;max-height:76px;overflow:auto}
 [data-error=true]{color:var(--warning)}
@@ -45,17 +65,16 @@ aside{position:fixed;display:flex;align-items:center;flex-wrap:wrap;gap:5px;max-
         const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',d);
         svg.append(path);b.prepend(svg);
     }
-    const toggle=button(bar,'toggle','');
-    icon(toggle,'M12 2 3 6v6q0 6 9 10 9-4 9-10V6ZM8 12l3 3 5-6');
-    const label=make('span','',toggle);
+    const shield=make('span',null,bar);
+    shield.dataset.safe='shield';shield.setAttribute('role','img');
+    icon(shield,'M12 2 3 6v6q0 6 9 10 9-4 9-10V6ZM8 12l3 3 5-6');
+    const label=make('span','',shield);
     const send=button(bar,'send','');
     icon(send,'M3 3 21 12 3 21 4 14 14 12 4 10Z');
     const tray=make('aside',null,root);
     const status=make('span','',tray);status.dataset.safe='status';status.setAttribute('role','status');
-    const bring=button(tray,'import','带入安全框'),native=button(tray,'native','使用原生框');
-    const restore=button(tray,'restore','切回安全框');
     const back=button(tray,'back','恢复原文');
     for(const type of ['keydown','keyup','keypress','input','beforeinput','paste','click','compositionstart','compositionend'])
         root.addEventListener(type,e=>{if(e.key!=='Escape')e.stopPropagation();});
-    return {host,root,bar,field,toggle,label,send,tray,status,bring,native,restore,back};
+    return {host,root,field,shield,label,send,tray,status,back};
 }

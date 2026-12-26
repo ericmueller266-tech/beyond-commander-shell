@@ -92,7 +92,7 @@ function createBTComposerAdapter(messages) {
   const rich = '.ql-editor,[data-lexical-editor],[data-slate-editor],.ProseMirror,[data-contents]';
   // A picker nested in the composer is part of the same send surface.
   function independentDialog(n) {
-    const dialog=n.closest(dialogScope);
+    const dialog=n.closest(dialogScope) || btSite.captionBoundary?.(n);
     return dialog?.parentElement?.closest('form,'+composerScope) && !dialog.matches('dialog,[aria-modal=true]') ? null : dialog;
   }
   const sendField=editSelector+',[role=textbox],'+rich;
@@ -148,8 +148,16 @@ function createBTComposerAdapter(messages) {
       }
     }
     const fields=sendFields(candidates);
+    // An explicit text edit is never an empty attachment. Route it through
+    // the text gate even when the model is unreadable so it reports the error.
+    if(fields.length===1 && special?.kind==='save' && btSite.nativeEdit?.(area)===button &&
+        route(button)?.editor===fields[0])return null;
     const texts=fields.map(n=>readSendEditor(n,undefined,button));
-    if (texts.some(t=>t==null || /\p{Script=Han}/u.test(t))) return false;
+    if (texts.some(t=>t==null)) return false;
+    // A caption with a body must use the full text gate, including language approval.
+    if(fields.length===1 && texts[0] && btSite.captionArea?.(fields[0]) && route(button)?.editor===fields[0] &&
+        !voiceButton(button) && (!special || special.kind==='media'))return null;
+    if (texts.some(t=>/\p{Script=Han}/u.test(t))) return false;
     const kind=special?.kind;
     if (fields.length>1) return false;
     if (kind==='save' || texts.some(Boolean)) {
@@ -299,6 +307,10 @@ function createBTComposerAdapter(messages) {
   }
   function findComposer(target, previous) {
     const list = editors();
+    if(btSite.captionArea){
+      const captions=list.filter(el=>btSite.captionArea(el));
+      if(captions.length===1)return captions[0];
+    }
     return (
       list.find((el) => el === target || (target instanceof Node && el.contains(target))) ||
       list.find((el) => el === document.activeElement || el.contains(document.activeElement)) ||

@@ -1,4 +1,4 @@
-// Real injected scripts and keyboard, local page and translation provider only.
+// 原生编辑确认仍走共享发送保护。新消息和接管失败另由 safe-composer.cjs 验证。
 const {chromium} = require('playwright');
 const assert = require('node:assert/strict');
 const {attach,store,hooks} = require('./inject-host.cjs');
@@ -11,7 +11,7 @@ const fixture = `<!doctype html><meta charset="utf-8"><title>WhatsApp</title>
 <div data-id="false_123456789@c.us_ABC"></div>
 <footer><div data-testid="reply-context">My son and his gf.</div>
 <div contenteditable="true" role="textbox" id="box" style="min-height:32px"></div>
-<button type="button" aria-label="Send" id="send">Send</button></footer></div></div>
+<button type="button" aria-label="Save edit" id="send" data-icon="checkmark">✓</button></footer></div></div>
 <script>
 window.sent=[];
 const field=document.getElementById('box'), button=document.getElementById('send');
@@ -262,17 +262,28 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
     await start('en',english);
     await page.evaluate(()=>{
       document.body.insertAdjacentHTML('beforeend','<div role="dialog"><input type="text" aria-label="Add caption" id="caption"><button id="photo" aria-label="Send photo">Send photo</button></div>');
-      document.querySelector('#photo').onclick=()=>sent.push(document.querySelector('#caption').value);
+      document.querySelector('#photo').onclick=()=>{
+        const caption=document.querySelector('#caption');
+        sent.push(caption.value);caption.value='';
+      };
     });
     const caption=page.locator('#caption');
     await caption.fill('图片说明');
+    await page.locator('#bt-safe-paused').waitFor();
     await caption.press('Enter');
+    await page.locator('#photo').click();
+    await expectSent('unidentified caption cannot send');
+    await caption.evaluate(n=>n.insertAdjacentHTML('beforebegin','<canvas width="160" height="90"></canvas>'));
+    const safe=page.locator('#bt-safe-composer');
+    await safe.waitFor({state:'visible'});
+    await safe.click();await page.keyboard.insertText('图片说明');
+    await page.keyboard.press('Enter');
     await page.waitForFunction(()=>sent.length);
     await expectSent('verified caption without a contact label',[english]);
-    await caption.fill('图片说明');
     await caption.evaluate(n=>{n.closest('[role=dialog]').dataset.chatId='123456789@c.us';});
-    await page.waitForTimeout(300);
-    await caption.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#caption').value==='');
+    await safe.click();await page.keyboard.insertText('图片说明');
+    await page.keyboard.press('Enter');
     await page.waitForFunction(()=>sent.length).catch(async err=>{
       console.error(await caption.inputValue(),await page.locator('#ct-toast,#bt-main-guard-alert,#bt-site-changed').allTextContents(),errors);
       throw err;
@@ -281,9 +292,10 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
     assert.equal(await box.innerText(),source);
 
     await start('en',english);
-    await send.evaluate(b=>{b.ariaLabel=b.textContent='New action';});
+    await send.evaluate(b=>{b.ariaLabel=b.textContent='New action';delete b.dataset.icon;});
     await send.click();
     await box.press('Enter');
+    await safe.click();await page.keyboard.insertText('Hello');await page.keyboard.press('Enter');
     await page.locator('#bt-site-changed').waitFor();
     await expectSent('unknown send control');
     await page.evaluate(()=>{
@@ -412,20 +424,20 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
     await start('en',english,'off');
     await page.locator('[data-testid=reply-context]').evaluate(n=>n.remove());
     const dialogs=[];
-    const answer=async d=>{dialogs.push(d.message());if(dialogs.length===2)await d.accept();else await d.dismiss();};
+    const answer=async d=>{dialogs.push(d.message());await d.accept();};
     page.on('dialog',answer);
     await box.press('Enter');
-    await expectSent('manual mode Enter cannot send');
+    await expectSent('old preference does not allow Enter to save a Chinese edit');
     await send.click();
-    await expectSent('manual review cancelled');
+    await expectSent('old preference does not allow click to save a Chinese edit');
     await send.click();
     await page.waitForTimeout(300);
-    await expectSent('manual review confirmed',[source]);
+    await expectSent('repeated clicks cannot override the target language');
     await send.dispatchEvent('click');
-    await expectSent('manual review cannot be reused');
+    await expectSent('synthetic click cannot override the target language');
     page.off('dialog',answer);
-    assert.equal(dialogs.length,2);
-    assert.ok(dialogs.every(message=>message.includes('Alice')&&message.includes(source)));
+    assert.deepEqual(dialogs,[]);
+    assert.equal(await box.innerText(),source);
     for(const mode of [{earlyOnly:true},{main:false},{isolated:false},{}]){
       const offline=await browser.newPage();
       offline.setDefaultTimeout(4500);

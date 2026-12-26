@@ -1,4 +1,29 @@
 function whatsapp() {
+  // Scope a caption to its media preview, never to the conversation behind it.
+  function captionArea(el) {
+    if(!el?.matches('input[type=text],textarea,[contenteditable=true]') || el.closest('[role=search],#side,#pane-side'))return null;
+    const label=[el.ariaLabel,el.getAttribute('placeholder'),el.getAttribute('data-placeholder'),el.dataset.testid].join(' ');
+    if(!/caption|添加配文|新增說明|添加说明|新增配文/i.test(label) && !el.closest('[data-testid*="caption" i]'))return null;
+    for(let n=el.parentElement;n && !n.matches('body,#main');n=n.parentElement){
+      if(n.querySelector('footer,[role=search]'))break;
+      if(n.querySelector('canvas,video,img:not([data-emoji]),[data-testid*="media-preview"]') &&
+          n.querySelector('button,[role=button]') &&
+          (n.matches('[role=dialog],dialog,[aria-modal=true],[data-testid*="media-preview"]') ||
+           n.querySelector('[data-icon*="send"],[aria-label^="Send" i],[aria-label^="发送"]')))return n;
+    }
+    return null;
+  }
+  function nativeEdit(footer){
+    // A checkmark in a quote, menu or a changed Send icon isn't an edit.
+    const save=footer?.querySelector('[data-icon="checkmark"]')?.closest('button,[role=button]');
+    if(!save || footer.querySelector('[data-icon*="send" i],[aria-label="Send" i],[aria-label="发送"]'))return null;
+    return /^(?:save edit|save changes|保存编辑|保存修改)$/i.test(save.ariaLabel || save.title || '') ? save : null;
+  }
+  // Only called for chat editors selected by the common adapter. Losing a
+  // role, label or footer must not turn a new message into a native edit.
+  function requiresInline(el) {
+    return !!el && (!nativeEdit(el.closest('#main footer')) || !!captionArea(el));
+  }
   function waContactControl(target) {
     if (!target?.closest) return false;
     const input = 'input:not([type]),input[type=text],input[type=tel],[role=textbox],[contenteditable=true]';
@@ -84,7 +109,40 @@ function whatsapp() {
   return {
     enterOnly: false,
     syncSelection: el=>el.hasAttribute('data-lexical-editor'),
+    pendingThread:mark=>mark==='wa:pending',
+    requiresInline,
+    nativeEdit,
+    missingInline(){
+      return [...document.querySelectorAll('#main footer [role=textbox],[data-testid*="compose" i] [role=textbox]')]
+        .find(el=>!nonChat(el) && !waContactControl(el) && el.getClientRects().length &&
+          !el.closest('[hidden],[aria-hidden=true],[inert]') && !el.closest('footer')?.querySelector('[data-testid^="ptt-"]'));
+    },
+    recording: el=>!!el?.closest('footer')?.querySelector('[data-icon="ptt-stop"],[data-icon="ptt-pause"],[data-testid="ptt-recording"]'),
+    captionArea,
+    captionBoundary(node){
+      if(node.matches('input[type=text],textarea,[contenteditable=true]'))return captionArea(node);
+      if(!node.matches('button,[role=button],input[type=submit]'))return null;
+      for(const field of document.querySelectorAll('[contenteditable=true],textarea,input[type=text]')){
+        const area=captionArea(field);
+        if(area?.contains(node))return area;
+      }
+      return null;
+    },
+    watchCaption(el){
+      const area=captionArea(el);
+      if(!area)return null;
+      const media=()=>[...area.querySelectorAll('img,video,canvas,[aria-selected=true],[aria-current=true]')]
+        .filter(n=>!el.contains(n) && !n.closest('[data-emoji]'));
+      const before=media(),src=before.map(n=>n.getAttribute('src'));
+      return ()=>{
+        const now=media();
+        return area===captionArea(el) && now.length===before.length &&
+          now.every((n,i)=>n===before[i] && n.getAttribute('src')===src[i]);
+      };
+    },
     inlineComposer(el) {
+      const preview=captionArea(el);
+      if(preview)return {caption:true,footer:preview,pane:preview.closest('#main') || preview};
       const footer=el?.closest('#main footer');
       if(!footer || !el.matches('[contenteditable=true][role=textbox]') ||
           el.closest('[role=dialog],dialog,[data-testid*="caption" i]') ||

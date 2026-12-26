@@ -6,8 +6,7 @@
 // 用法：node tests/e2e/cantonese-send.cjs <补丁 inject 文件夹>
 const { chromium } = require('playwright');
 const { attach, hooks, store } = require('./inject-host.cjs');
-// 原生输入回归直接操作网页编辑器。安全模式另由 safe-composer.cjs 验证。
-store['gm:translate:inline-composer:https://web.whatsapp.com']=false;
+// 原生编辑确认仍走共享发送保护。新消息和接管失败另由 safe-composer.cjs 验证。
 store['gm:translate:chat-tr-all-v3:https://web.whatsapp.com'] = {
   draft: 'edge', reverse: 'off', bubble: 'off', lang: 'yue', btFreeDefaultV4: true, btLaneFixV1: true, btLocalGoneV1: true
 };
@@ -20,7 +19,7 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>WhatsApp</title>
 <div id="app"><div id="side"><div id="pane-side"><div role="row">Alice</div></div></div>
 <div id="main"><header><span title="Alice">Alice</span></header><div role="application" class="msgs" data-id="false_123456789@c.us_ABC"></div>
 <footer><div contenteditable="true" role="textbox" aria-label="Type a message" id="box" style="min-height:24px;border:1px solid #ccc"></div>
-<button type="button" aria-label="Send" id="send">send</button></footer></div></div>
+<button type="button" aria-label="Save edit" id="send" data-icon="checkmark">✓</button></footer></div></div>
 <script>window.sent=[];const box=document.getElementById('box');
 box.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.defaultPrevented){window.sent.push(box.innerText.trim());}});
 document.getElementById('send').addEventListener('click',()=>window.sent.push(box.innerText.trim()));</script>`;
@@ -43,8 +42,8 @@ hooks.fetch = async d => {
   const sent = () => page.evaluate(() => window.sent.slice());
 
   await page.goto('https://web.whatsapp.com/'); await page.waitForTimeout(2000);
-  const lang = await page.evaluate(() => [...document.querySelectorAll('select')].map(x => [...x.options].map(o => o.value + ':' + o.text)).flat());
-  check(lang.includes(chinese?'zh-CN:中文（须翻译核对）':'yue:粤语（香港）'), '目标语言可选');
+  const lang = await page.locator('select[aria-label="发送语言"]').evaluate(x => [...x.options].map(o => o.value + ':' + o.text));
+  check(lang.includes(chinese?'zh-CN:中文':'yue:粤语（香港）'), '目标语言可选');
 
   await page.click('#box'); await page.keyboard.insertText('你吃饭了吗？明天见'); await page.waitForTimeout(300);
   await page.keyboard.press('Enter'); await page.waitForTimeout(3000);

@@ -75,6 +75,7 @@ function installSendGate() {
     return (
       !!s &&
       s.verified &&
+      (!btSite.requiresInline?.(s.el) || !!s.safeWriteCurrent) &&
       (!s.safeWriteCurrent || s.safeWriteCurrent()) &&
       !validReason(s) &&
       exact(s.el, s.text) &&
@@ -128,7 +129,7 @@ function installSendGate() {
     exact,
     usable,
     current: () => translated,
-    blocked: leakBlocked,
+    blocked: (text,draft) => draft?.safeWriteCurrent ? !safeTarget(draft) : leakBlocked(text),
     buttonFor,
     enterOnly: composerAdapter.isEnterOnly,
     triggerSend(el, button, arm) {
@@ -178,7 +179,6 @@ function installSendGate() {
       return !!below && (button.contains(below) || button.parentElement === below);
     },
     afterSend(el, text, draft, sent) {
-      if(sent)safeComposer?.sentNative(el,text);
       if(sent && draft.safe?.quoted) dispatchedReply.set(el,{text,sameQuote:draft.safe.sameQuote});
       plainScope.delete(el);
       trustedGesture = null;
@@ -211,9 +211,14 @@ function installSendGate() {
     recheckRequired: (el) => btSite.recheckDraft || composerAdapter.isEnterOnly(el),
   });
   const { accepted, cancel, release, verify } = machine;
+  function safeTarget(draft){
+    // A safe write binds the exact approved body to this dispatch. It has no
+    // native typing history or single-message override to authorize again.
+    return draft===translated && draft?.safeWriteCurrent?.() &&
+      draft.text===draft.approvedBody && (!draft.targetHan || hanOk(draft.text));
+  }
   async function sendSafe(el,draft) {
-    if (!draft?.verified || draft!==translated || draft.el!==el || !usable(draft) ||
-        leaksChinese(draft.text) || leaksChinese(draft.raw) || needsReview()) return false;
+    if (!draft?.verified || draft.el!==el || !safeTarget(draft) || !usable(draft) || needsReview()) return false;
     if (cfg.sendMode==='strict' && (!pending || !valid(pending))) {
       askConfirm();
       return false;
@@ -339,6 +344,7 @@ function installSendGate() {
     await release(el, b || buttonFor(el));
   }
   function act(el, b, userSend = false) {
+    if(btSite.requiresInline?.(el))return;
     if (composing || machine.ime || writing || outgoing || machine.verifying) return;
     if (!strictGuardReady()) return notify(guardUnavailable);
     if (offline()) return notify(OFFLINE_MSG);
@@ -346,7 +352,6 @@ function installSendGate() {
     changed();
     if (raw(el)?.length > 12000) return cancel('文字过长，请分段发送（每段最多 12000 个字符，部分表情占多个字符）');
     if (needsReview()) return notify('请先核对译文');
-    if (userSend && leaksChinese(raw(el)) && typeof offerSafeComposer==='function') offerSafeComposer(el);
     if (userSend && cfg.sendMode!=='strict' && translated?.verified && translated.el===el &&
         ['safe','rev','epoch','config'].includes(validReason(translated)) &&
         translated.raw!=null && translated.raw===readSendEditor(el,'raw') && !leaksChinese(translated.raw) &&
@@ -444,6 +449,10 @@ function installSendGate() {
         return finishButton(e, button);
       stop(e);
       if (!e.isTrusted || e.type !== 'click' || e.detail !== 1 || machine.justCommitted(el)) return true;
+      if(safeComposer?.hasCaption(el)){
+        safeComposer.handleGesture(el);
+        return true;
+      }
       const safe = watchComposer(el,true).body;
       const form = button.form;
       void machine.releaseMedia(el, button, () => {
@@ -501,8 +510,10 @@ function installSendGate() {
     }
     stop(e);
     if (submit) return true;
-    if (safeComposer?.ownsDraft(el)) {
-      notify('请在安全框里发送，或先切回原生输入');
+    if (btSite.requiresInline?.(el)) {
+      if(!safeComposer){warnComposer(el);return true;}
+      if(e.isTrusted && !e.repeat && !e.isComposing && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey &&
+          (field || e.detail===1) && !machine.justCommitted(el))safeComposer.handleGesture(el);
       return true;
     }
     if (fields.length !== 1 || (!field && route?.kind !== 'text')) {

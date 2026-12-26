@@ -10,7 +10,7 @@ const PAGE = `<!doctype html><script>window.wid="111@c.us";window.require=()=>({
 <div id="app"><div id="side"><div id="pane-side"><div role="row">Alice</div></div></div>
 <div id="main"><header><span title="Alice">Alice</span></header><div role="application" class="msgs"></div>
 <footer><div contenteditable="true" role="textbox" aria-label="Type a message" id="box" style="min-height:24px;border:1px solid #ccc"></div>
-<button type="button" aria-label="Send" id="send">send</button></footer></div></div>`;
+<button type="button" aria-label="Save edit" id="send" data-icon="checkmark">✓</button></footer></div></div>`;
 
 const targets=[];
 hooks.fetch=d=>{
@@ -142,6 +142,33 @@ async function checkReload(browser){
  await page.waitForFunction(()=>document.querySelector('#box').innerText.trim()==='Hello');
  assert.deepEqual(calls,['Bearer fake-old','Bearer fake-old','Bearer fake-new','Bearer fake-new']);
  console.log('PASS stale Signal library cannot replace active homepage credential on focus');
+ const ready=()=>page.locator('#ct-toast').filter({hasText:/已翻译|已替换|请核对输入框/}).waitFor();
+ await ready();
+ const preview=page.locator('.bt-preview[data-state=ok]:not([hidden])');
+ await editor.fill('编辑时预览');
+ await preview.waitFor({state:'attached'});
+ assert.equal(calls.length,5);
+ await editor.press('Alt+t');
+ await page.waitForFunction(()=>document.querySelector('#box').innerText.trim()==='Hello');
+ await ready();
+ assert.equal(calls.length,5,'using a completed paid preview must not bill twice');
+ const serve=hooks.fetch;
+ let resume;
+ const waiting=new Promise(resolve=>{resume=resolve;});
+ hooks.fetch=async d=>{
+   const response=serve(d);
+   if(new URL(d.url).hostname!=='127.0.0.1')await waiting;
+   return response;
+ };
+ await editor.fill('正在生成预览');
+ await page.locator('.bt-preview[data-state=wait]:not([hidden])').waitFor({state:'attached'});
+ await editor.press('Alt+t');
+ resume();
+ await page.waitForFunction(()=>document.querySelector('#box').innerText.trim()==='Hello');
+ await ready();
+ assert.equal(calls.length,6,'using a pending paid preview must not bill twice');
+ hooks.fetch=serve;
+ console.log('PASS pending and completed native edit previews each use one translation request');
  const destinations=[];
  hooks.fetch=d=>{
    const host=new URL(d.url).hostname;
@@ -163,5 +190,30 @@ async function checkReload(browser){
  }
  assert.deepEqual(destinations,[['translate.googleapis.com',false],['edge.microsoft.com',false]]);
  console.log('PASS live global selection without saved chat settings reaches the requested service');
+ await ready();
+ const originalLang=await sel.inputValue();
+ const nextLang=originalLang==='ru'?'en':'ru';
+ const changed=[];
+ hooks.fetch=d=>{
+   const url=new URL(d.url);
+   if(url.hostname==='127.0.0.1')return {status:404,url:d.url,body:''};
+   const lang=url.searchParams.get('to');
+   changed.push(lang);
+   const text=lang===nextLang?'New language':'Old language';
+   return {status:200,url:d.url,headers:{'content-type':'application/json'},
+     body:Buffer.from(JSON.stringify([{translations:[{to:lang,text}]}])).toString('base64')};
+ };
+ await editor.fill('切换语言前');
+ await preview.waitFor({state:'attached'});
+ await sel.selectOption(nextLang,{force:true});
+ await editor.press('Alt+t');
+ await page.waitForFunction(()=>document.querySelector('#box').innerText.trim()==='New language');
+ await ready();
+ assert.deepEqual(changed,[originalLang,nextLang]);
+ await editor.fill('旧草稿');await preview.waitFor({state:'attached'});
+ await editor.fill('新草稿');await editor.press('Alt+t');
+ await page.waitForFunction(()=>document.querySelector('#box').innerText.trim()==='New language');
+ assert.deepEqual(changed,[originalLang,nextLang,nextLang,nextLang]);
+ console.log('PASS changing language or draft invalidates the previous edit preview');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

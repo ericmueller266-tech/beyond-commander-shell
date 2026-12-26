@@ -5,16 +5,15 @@ function attachmentPaste(files){
 }
 function createSafeComposer(parent) {
     const ui=buildSafeComposer(parent);
-    const {host,field,status,send,tray,bar}=ui;
-    const key=__k('inline-composer:'+location.origin);
+    const {host,field,status,send,tray}=ui;
     const events=new AbortController();
-    let open=true,selected=false,temporary=false,watching,area,frame,oldHeight,ourHeight;
+    let watching,area,frame,oldHeight,ourHeight;
     let generation=0,busy=false,ime=false,until=0,url=location.href,settings=configRev;
     let returnFocus=false;
-    let job,timer,original=null,imported,notice='',error=false,offered=false;
+    let job,timer,original=null,notice='',error=false;
     let initialTranslation='',edited=false;
-    let nativeOnly=false,hasDraft=false,preview='',previewWarn=false,previewScope;
-    let typingKey='',lastPulse=0,idleTimer,failedWrite;
+    let preview='',previewWarn=false,previewScope;
+    let typingKey='',lastPulse=0,idleTimer;
     function pauseTyping(){
         clearTimeout(idleTimer);
         const key=typingKey;
@@ -23,7 +22,7 @@ function createSafeComposer(parent) {
     }
     function publishTyping(){
         if(!messageRules.pulse || !messageRules.threadKey || !field.value.trim() || document.hidden ||
-            busy || nativeOnly || !editor || host.hidden)return pauseTyping();
+            busy || !editor || host.hidden)return pauseTyping();
         const key=messageRules.threadKey(editor);
         if(typingKey!==key)pauseTyping();
         if(!key)return;
@@ -46,14 +45,34 @@ function createSafeComposer(parent) {
     }
     function reset(){
         generation++;
-        pauseTyping();failedWrite=null;
+        pauseTyping();
         stop();
-        imported=original=null;
+        original=null;reviewAttachment=null;
         initialTranslation='';edited=false;
         field.value=preview=notice='';
-        picker=null;ime=offered=temporary=returnFocus=false;
+        picker=cleanup=null;ime=returnFocus=false;
         url=location.href;
         layout();
+    }
+    // The preview owns a distinct draft. Only restore the same chat's field.
+    let parked,reviewAttachment;
+    function switchChat(next,mark,previous,oldMark){
+        const caption=next && btSite.inlineComposer(next)?.caption;
+        if(caption && previous && !busy && !btSite.inlineComposer(previous)?.caption &&
+            previous.isConnected && oldMark===mark && !!mark && !btSite.pendingThread?.(mark) && field.value){
+            parked={el:previous,mark,url,language:cfg.lang,provider:cfg.draft,value:field.value,original,initialTranslation,edited};
+        }
+        reset();
+        if(parked && (parked.mark!==mark || parked.url!==location.href))parked=null;
+        if(!caption){
+            if(parked && next===parked.el){
+                if(parked.language===cfg.lang && parked.provider===cfg.draft){
+                    field.value=parked.value;original=parked.original;
+                    initialTranslation=parked.initialTranslation;edited=parked.edited;
+                }else field.value=parked.original ?? parked.value;
+            }
+            parked=null;
+        }
     }
     function restoreHeight(){
         if(ourHeight && watching?.style.minHeight===ourHeight)watching.style.minHeight=oldHeight;
@@ -62,22 +81,43 @@ function createSafeComposer(parent) {
     function read(el){
         const raw=readSendEditor(el,'raw'),text=readSendEditor(el,'visible');
         const known=raw!=null && text!=null;
-        return {known,text,raw,occupied:!known || !!(clean(raw) || clean(text)),adopted:known && imported && imported.el===el &&
-            clean(imported.text)===clean(text) && clean(imported.raw)===clean(raw)};
+        return {known,text,raw,occupied:!known || !!(clean(raw) || clean(text))};
     }
     function accepts(el){
-        if(!el || !open || temporary || el!==editor || !btSite.inlineComposer(el))return false;
-        const d=read(el);
-        return !d.occupied || d.adopted;
+        return !!el && el===editor && !!btSite.inlineComposer(el);
+    }
+    function ready(el){
+        if(!accepts(el) || el!==watching || !host.isConnected || host.hidden || document.hidden ||
+            !visible(el) || field.disabled || field.closest('[inert]') || host.closest('[inert],[aria-hidden=true]') ||
+            !strictGuardReady())return false;
+        const shown=n=>n.getClientRects().length && (n.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true}) ?? true);
+        const r=el.getBoundingClientRect();
+        return r.width>=130 && r.height>=12 && shown(host) && shown(ui.shield) && shown(field) &&
+            field.clientWidth>0 && getComputedStyle(field).pointerEvents!=='none';
+    }
+    function requireReady(el){
+        if(ready(el))return true;
+        if(btSite.requiresInline(el))warnComposer(el);
+        return false;
+    }
+    function pause(el){
+        if(el && !host.hidden){
+            // A later recovery must never complete an old automatic send.
+            stop();generation++;preview='';notice='';
+        }
+        warnComposer(el);
+        pauseTyping();host.hidden=true;restoreHeight();
     }
     function insert(el,text,andSend=false){
+        if(btSite.requiresInline(el) && !requireReady(el))throw Error('安全框未接管，文字发送已暂停');
         if(!accepts(el))return false;
         if(busy || ime || original!==null)throw Error('请先处理安全框里的译文或输入');
         stop();preview='';
         field.value=appendPhrase(field.value,text);
         say('');field.focus();
+        scheduleReverse();
         if(andSend){
-            if(leaksChinese(field.value))void translate(false,true);
+            if(needsTranslation(field.value))void translate(false,true);
             else action();
         }
         return true;
@@ -86,12 +126,21 @@ function createSafeComposer(parent) {
         if(url!==location.href)reset();
         if(settings!==configRev){
             settings=configRev;stop();preview='';
-            if(original!==null){field.value=original;original=null;say('设置改变，请重新翻译');}
+            if(original!==null){
+                field.value=original;original=null;
+                say(needsTranslation(field.value)?'设置改变，请重新翻译':'已恢复原文，请核对后发送');
+            }else if(!busy && !error)notice='';
         }
     }
     function layout(){if(!frame)frame=requestAnimationFrame(draw);}
     const observer=new ResizeObserver(layout);
-    const mutations=new MutationObserver(layout);
+    const mountObserver=new MutationObserver(layout);
+    mountObserver.observe(parent,{childList:true});
+    mountObserver.observe(host,{attributes:true,attributeFilter:['hidden','style','class','inert','aria-hidden']});
+    const mutations=new MutationObserver(()=>{
+        if(picker && !busy && editor===picker.el)adoptEmoji(editor,read(editor));
+        layout();
+    });
     const listen=(target,type,fn)=>target?.addEventListener(type,fn,{capture:true,signal:events.signal});
     for(const type of ['resize','scroll','input','transitionend','focusin'])listen(window,type,layout);
     listen(window.visualViewport,'resize',layout);
@@ -102,19 +151,24 @@ function createSafeComposer(parent) {
         layout();
     });
     function draw(){
+        try{paint();}
+        catch{pause(editor);}
+        finally{mountObserver.takeRecords();}
+    }
+    function paint(){
         frame=0;
-        if(!host.isConnected){dispose();return;}
         refresh();
-        const el=editor,parts=el && btSite.inlineComposer(el);
-        if(!parts || !visible(el) || !composerAdapter.active() || document.hidden ||
-            composerAdapter.hasPreview(parts.footer) || modalBlocks(el,false,true) && !messageRules.picking?.(el)){
-            pauseTyping();host.hidden=true;restoreHeight();return;
-        }
+        const el=sync(),parts=el && btSite.inlineComposer(el);
+        if(document.hidden || !composerAdapter.active() || btSite.recording(el))return pause(null);
+        if(!visible(el))return pause(btSite.missingInline());
+        if(parts && !parts.caption && composerAdapter.hasPreview(parts.footer) ||
+            modalBlocks(el,false,true) && !messageRules.picking?.(el))return pause(null);
+        if(!parts || !host.isConnected)return pause(btSite.requiresInline(el)?el:null);
         if(watching!==el || area!==parts.footer){
             restoreHeight();observer.disconnect();mutations.disconnect();
             watching=el;area=parts.footer;
             for(const n of new Set([el,el.parentElement,area,parts.pane]))if(n)observer.observe(n);
-            mutations.observe(area,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','hidden','aria-label','data-icon']});
+            mutations.observe(area,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','hidden','aria-label','role','contenteditable','data-icon']});
             for(const node of [parts.pane,document.documentElement])mutations.observe(node,{attributes:true,attributeFilter:['style','class']});
         }
         // Match the opaque surface behind the editable, even if the toolbar uses another theme.
@@ -133,21 +187,16 @@ function createSafeComposer(parent) {
         host.style.setProperty('--accent',dark?'#5bc993':'#087456');
         host.style.setProperty('--warning',dark?'#ffb4a8':'#ae2920');
         host.hidden=false;
-        const d=read(el);
-        if(!busy && open && !temporary && picker)adoptEmoji(el,d);
-        hasDraft=d.occupied && !d.adopted && !busy;
-        nativeOnly=!open || temporary || hasDraft;
-        if(nativeOnly)pauseTyping();
-        if(failedWrite && (failedWrite.el!==el || failedWrite.text!==d.text || !hasDraft)){
-            failedWrite=null;notice='';
-        }
-        bar.hidden=nativeOnly;
-        // The site may focus its empty composer after opening a conversation.
+        field.placeholder=parts.caption?'添加配文':'输入消息';
+        field.ariaLabel=parts.caption?'安全配文':'安全输入';
+        if(picker && performance.now()>picker.until)picker=null;
+        if(!busy && picker)adoptEmoji(el,read(el));
+        // The site may focus its composer after opening a conversation or preview.
         // Do not steal focus from a picker, caption or programmatic write.
-        if(!nativeOnly && !busy && !writing && !composing && !picker &&
-            document.activeElement===el && parts.mic && visible(parts.mic) &&
+        if(!busy && !writing && !composing && !picker && !cleanup &&
+            document.activeElement===el &&
             !messageRules.picking?.(el) && !modalBlocks(el))field.focus({preventScroll:true});
-        if(returnFocus && !nativeOnly && !busy){
+        if(returnFocus && !busy){
             returnFocus=false;
             if(document.activeElement===el || document.activeElement===document.body)field.focus({preventScroll:true});
         }
@@ -155,30 +204,27 @@ function createSafeComposer(parent) {
         const lang=LANGS.find(([id])=>id===cfg.lang)?.[1] || cfg.lang;
         const label=reviewMode?'核对 · '+lang:'';
         ui.label.hidden=!reviewMode;
-        ui.toggle.ariaLabel=(label || '安全输入')+'，切回原生框';
+        ui.shield.ariaLabel=label || '安全输入';
         if(ui.label.textContent!==label)ui.label.textContent=label;
-        ui.toggle.title=reviewMode?'Ctrl+Z 逐步撤销，退到初始译文后再按一次恢复原文。点击切回原生框':'中文只在安全框翻译，点击切回网页原生输入';
-        const action=reviewMode?'确认发送':leaksChinese(field.value)?'翻译':'发送';
+        ui.shield.title=reviewMode?'Ctrl+Z 逐步撤销，退到初始译文后再按一次恢复原文':'安全输入';
+        const action=reviewMode?(needsRetranslation()?'重新翻译':'确认发送'):needsTranslation(field.value)?'翻译':'发送';
         send.title=send.ariaLabel=action;
-        send.hidden=busy || nativeOnly || !field.value.trim();
-        send.disabled=ui.toggle.disabled=field.readOnly=busy;
-        ui.bring.hidden=!open && !offered || !hasDraft || !d.known || !d.text;
-        ui.native.hidden=!hasDraft || !open || temporary;
-        ui.restore.hidden=open && !temporary;
-        ui.back.hidden=nativeOnly || !reviewMode || busy || !notice;
-        const message=failedWrite ? notice : hasDraft && open && !temporary ? (d.known?'网页已有草稿，尚未覆盖':'读不到可靠正文，请核对原生框') :
-            nativeOnly ? (temporary?'临时使用原生框':'') : notice || preview;
+        send.hidden=busy || !!parts.caption || !field.value.trim();
+        send.disabled=field.readOnly=busy;
+        ui.back.hidden=!reviewMode || busy || !notice;
+        const mention=/(?:^|\s)@/u.test(field.value);
+        const message=notice || (mention?'@ 仅作为文字发送，不会提醒群成员。':preview);
         if(status.textContent!==message)status.textContent=message;
-        status.hidden=!message;status.dataset.error=String(error && (!nativeOnly || !!failedWrite));
-        tray.hidden=!message && ui.restore.hidden && ui.bring.hidden && ui.back.hidden;
+        status.hidden=!message;status.dataset.error=String(error);
+        tray.hidden=!message && ui.back.hidden;
         let r=el.getBoundingClientRect();
-        if(r.width<130 || r.height<12){host.hidden=true;restoreHeight();return;}
+        if(r.width<130 || r.height<12)return pause(el);
         const control=parts.mic && visible(parts.mic) ? parts.mic : composerAdapter.buttonFor(el);
         const b=control?.getBoundingClientRect();
         const external=!!b && b.left>=r.right-1 && b.width>=24 && b.height>=24 && b.width<=72 && b.height<=72;
         send.classList.toggle('external',external);
         host.style.width=r.width+'px';
-        if(!nativeOnly){
+        {
             field.style.height='21px';
             const lines=Math.min(147,Math.max(21,field.scrollHeight));
             field.style.height=lines+'px';
@@ -187,7 +233,7 @@ function createSafeComposer(parent) {
                 const height=lines+10+'px';
                 if(ourHeight!==height){el.style.minHeight=ourHeight=height;}
             }else restoreHeight();
-        }else restoreHeight();
+        }
         r=el.getBoundingClientRect();
         Object.assign(host.style,{left:r.left+'px',top:r.top+'px',height:r.height+'px',width:r.width+'px'});
         if(external){
@@ -196,62 +242,64 @@ function createSafeComposer(parent) {
         }else send.removeAttribute('style');
         if(!tray.hidden){
             const a=area.getBoundingClientRect();
-            const top=Math.min(a.top,strip && !strip.hidden && strip.getBoundingClientRect().top>0?strip.getBoundingClientRect().top:innerHeight);
+            const top=Math.min(parts.caption?r.top:a.top,strip && !strip.hidden && strip.getBoundingClientRect().top>0?strip.getBoundingClientRect().top:innerHeight);
             Object.assign(tray.style,{maxWidth:Math.min(innerWidth-16,Math.max(250,r.width))+'px',
                 right:Math.max(8,innerWidth-r.right)+'px',top:top>tray.offsetHeight+8?'auto':a.bottom+4+'px',
                 bottom:top>tray.offsetHeight+8?innerHeight-top+4+'px':'auto'});
         }
+        if(!ready(el))return pause(el);
+        warnComposer(null);
     }
-    function select(value,temp=false){
-        if(busy)return;
-        pauseTyping();failedWrite=null;notice='';
-        selected=true;stop();temporary=temp;offered=false;
-        if(!temp){
-            open=value;
-            chrome.storage.local.set({[key]:open}).catch(()=>notify('模式未能保存'));
-        }
-        layout();
-        if(value)requestAnimationFrame(()=>{if(!nativeOnly)field.focus();});
-        else editor?.focus();
-    }
-    chrome.storage.local.get([key]).then(data=>{
-        if(!selected && !field.value && data[key]===false)open=false;
-        layout();
-    }).catch(layout);
-    ui.toggle.onclick=ui.native.onclick=e=>{if(e.isTrusted)select(false);};
-    ui.restore.onclick=e=>{if(e.isTrusted)select(true);};
-    ui.bring.onclick=e=>{
-        const el=sync();
-        if(!e.isTrusted || !el || busy)return;
-        changed();const s=snapshot(el,true);
-        if(!s.text || s.raw==null || !valid(s))return notify('无法读取草稿，请核对原生框');
-        if(field.value && !window.confirm('要用网页草稿替换安全框里的文字吗？'))return;
-        if(!valid(s))return;
-        imported=s;original=null;preview='';field.value=s.text;
-        select(true);say('发送时才替换网页草稿');
-    };
     function back(){
         if(busy || original===null)return;
         initialTranslation='';edited=false;
-        field.value=original;original=null;preview='';say('');field.focus();
+        cancelReverse();field.value=original;original=null;preview='';say('');field.focus();
     }
     ui.back.onclick=e=>{if(e.isTrusted)back();};
     function reviewOutput(output,warning,autoSend){
-        original=field.value;
+        reviewAttachment=btSite.watchCaption?.(editor);
+        // Keep the first source for Ctrl+Z across repeated edits and translations.
+        original??=field.value;
         field.value=output;preview='';
         initialTranslation=field.value;edited=false;
+        scheduleReverse();
         say(warning?'通道或上下文有变化，请仔细核对译文':'',warning);
         if(autoSend && !warning && !entityDifference(original,output) && !translationChecks(original,output,cfg.lang).length)
             void deliver();
     }
-    async function translate(background,direct=false){
+    // Convert punctuation only. NFKC on the whole body would change names,
+    // identifiers, measurements and other user-supplied characters.
+    function outgoingText(text){
+        if(cfg.lang==='zh-CN' || hanTarget())return text;
+        const symbols={'。':'.','、':',','【':'[','】':']','《':'<','》':'>','「':'"','」':'"','『':'"','』':'"','〈':'<','〉':'>'};
+        return text.replace(/[！-／：-＠［-｀｛-～。、【】《》「」『』〈〉]/gu,
+            ch=>symbols[ch] ?? String.fromCharCode(ch.charCodeAt(0)-0xfee0));
+    }
+    function needsTranslation(text){
+        text=outgoingText(text);
+        return cfg.lang==='zh-CN' ? /\p{Letter}/u.test(text) && !/\p{Script=Han}/u.test(text) : leaksChinese(text);
+    }
+    function needsRetranslation(){
+        return original!==null && field.value!==initialTranslation && cfg.lang!=='zh-CN' && leaksChinese(outgoingText(field.value));
+    }
+    function targetMatches(text){
+        if(cfg.lang==='zh-CN')return /\p{Script=Han}/u.test(text) || !/\p{Letter}/u.test(text);
+        if(leaksChinese(text) && !hanOk(text))return false;
+        if(!/\p{Letter}/u.test(text))return true;
+        if(cfg.lang==='en')return /\p{Script=Latin}/u.test(text);
+        if(cfg.lang==='ja')return /[ぁ-ヿ]/u.test(text);
+        if(cfg.lang==='yue')return /\p{Script=Han}/u.test(text);
+        return true;
+    }
+    async function translate(background,direct=false,retry=false){
         const el=sync(),text=field.value.trim();
-        if(!el || !open || temporary || busy || ime || document.hidden || !text || original!==null)return;
-        if(background && (!previewAllowed() || text.length>3000 || !leaksChinese(text)))return;
+        const revision=original!==null;
+        if(!el || busy || ime || document.hidden || !text || (revision && (background || !needsRetranslation())))return;
+        if(background && (!previewAllowed() || text.length>3000 || !needsTranslation(text)))return;
         if(cfg.draft==='off')return say('请先开启输入翻译',true);
         if(text.length>12000)return say('原文过长，请分段翻译',true);
-        if(!background && preview && valid(previewScope))return reviewOutput(preview,previewWarn,direct);
-        if(el!==editor || !open || field.value.trim()!==text)return;
+        if(!revision && !background && preview && valid(previewScope))return reviewOutput(preview,previewWarn,direct);
+        if(el!==editor || field.value.trim()!==text)return;
         preview='';
         if(job){if(!background){job.requested=true;job.direct=direct;job.promote?.();}return;}
         clearTimeout(timer);
@@ -259,28 +307,49 @@ function createSafeComposer(parent) {
         scope.safe=watchComposer(el,true);
         if(!background)say('正在翻译…');
         let current;
+        // Switching language can reject a request before the next layout clears it.
+        const stillCurrent=()=>sync()===el && job===current && generation===start && rev===configRev && link===location.href;
         try{
-            current=job=request(text,cfg.lang,'draft',false,usesContext(cfg.draft)?getRecentContext(el,cfg.translationContext):[],null,{manual:!background});
-            const output=await current.promise;
-            if(sync()!==el || job!==current || generation!==start || rev!==configRev || link!==location.href)return;
+            current=job=request(text,cfg.lang,'draft',retry,usesContext(cfg.draft)?getRecentContext(el,cfg.translationContext):[],null,{manual:!background});
+            const result=await current.promise;
+            if(!stillCurrent())return;
             if(!valid(scope))return say('输入区或引用已变化，请重新翻译',true);
+            const output=outgoingText(result || '');
             if(!output?.trim() || isRefusal(output,text) || isAIProvider(cfg.draft) && looksLikeAnswer(output,text) || cfg.guardOutput!==false &&
                 /(?:^|\n)\s*(?:system prompt|developer message|translation instructions|original text to translate|系统提示词|翻译指令)\s*[:：]/i.test(output))throw Error();
-            if(leaksChinese(output))return say('译文含中文或中文标点，未写入。请重试或切回原生模式核对',true);
+            if(!targetMatches(output)){
+                if(retry)return say('重译后仍不符合目标语言，未写入。请检查原文或更换通道。',true);
+                job=null;
+                return translate(background && !current.requested,direct || current.direct,true);
+            }
             previewWarn=!!(current.usedFallback || current.lostContext);
             if(background && !current.requested){previewScope=scope;preview=output;say('');}
-            else reviewOutput(output,previewWarn,direct || current.direct);
-        }catch{if(current===job)say('翻译失败，请重试或切换通道',true);}
+            else reviewOutput(output,previewWarn,!revision && (direct || current.direct));
+        }catch{if(stillCurrent())say('翻译失败，请重试或切换通道',true);}
         finally{if(current===job)job=null;layout();}
     }
     function action(shortcut=false){
         refresh();
-        if(ime || busy || Date.now()<until || !field.value.trim() || nativeOnly)return;
-        if(original!==null || !leaksChinese(field.value))return void deliver();
+        if(ime || busy || Date.now()<until || !field.value.trim() || !requireReady(editor))return;
+        if(picker && editor===picker.el)adoptEmoji(editor,read(editor));
+        if(cleanup){
+            cleanup.send={shortcut,value:field.value};
+            return;
+        }
+        if(original!==null && reviewAttachment && !reviewAttachment()){
+            back();say('附件已变化，请重新核对配文。',true);return;
+        }
+        if(needsRetranslation())return void translate(false);
+        if(original!==null || !needsTranslation(field.value))return void deliver();
         if(cfg.sendMode==='shortcut' && !shortcut)return say('请先按 '+(cfg.translateShortcut||'F8')+' 翻译');
         void translate(false,cfg.sendMode==='direct');
     }
-    send.onclick=e=>{if(e.isTrusted && e.detail<=1)action();};
+    send.onclick=e=>{
+        if(!e.isTrusted || e.detail>1)return;
+        // Keep the next Enter or Ctrl+Z on the reviewed text after a button click.
+        field.focus({preventScroll:true});
+        action();
+    };
     field.oncompositionstart=()=>{ime=true;stop();};
     field.oncompositionend=()=>{ime=false;until=Date.now()+100;};
     field.oninput=e=>{
@@ -290,8 +359,10 @@ function createSafeComposer(parent) {
         }
         // Keep browser undo grouping for typing, paste and IME. Typing the
         // original translation again by hand is itself an undoable edit.
-        if(original!==null)edited=!(e.inputType==='historyUndo' && field.value===initialTranslation);
+        if(!field.value){original=null;initialTranslation='';edited=false;}
+        else if(original!==null)edited=!(e.inputType==='historyUndo' && field.value===initialTranslation);
         stop();preview='';say('');
+        cancelReverse();scheduleReverse();
         if(original===null && previewAllowed())timer=setTimeout(()=>translate(true),450);
     };
     field.onkeydown=e=>{
@@ -300,12 +371,6 @@ function createSafeComposer(parent) {
             original!==null && !edited && field.value===initialTranslation){
             e.preventDefault();
             if(!e.repeat)back();
-            return;
-        }
-        if(e.key==='@' && !busy && editor && !read(editor).occupied &&
-            (!field.value || /\s$/.test(field.value.slice(0,field.selectionStart)))){
-            e.preventDefault();select(false,true);
-            if(document.activeElement===editor)document.execCommand('insertText',false,'@');
             return;
         }
         const shortcut=cfg.sendMode==='shortcut' && draftChord(e)===(cfg.translateShortcut||'F8');
@@ -330,29 +395,76 @@ function createSafeComposer(parent) {
         if(el.dispatchEvent(paste))say('如未出现附件预览，请使用网页附件按钮');
         if(document.activeElement===el && !read(el).occupied)field.focus();
     };
-    let picker;
+    let picker,cleanup;
     listen(document,'pointerdown',e=>{
-        if(!busy && open && !nativeOnly && e.isTrusted && editor && messageRules.picking?.(editor)){
+        if(picker && editor===picker.el)adoptEmoji(editor,read(editor));
+        if(!busy && e.isTrusted && editor && !own(e.target) && messageRules.picking?.(editor)){
             picker={el:editor,mark:stamp(editor),before:read(editor).text,position:field.selectionStart,until:performance.now()+1500};
         }else picker=null;
     });
-    // Keep the original emoji in the site model until a verified replacement.
     // Only adopt a contiguous insertion from an actual picker interaction.
+    // Ignore caret padding, but never strip emoji joiners or variation selectors.
     function adoptEmoji(el,d){
         if(!picker || picker.el!==el || picker.mark!==stamp(el) || performance.now()>picker.until ||
-            !d.known || !d.text || picker.before==null || !emojiOnlyEdit(picker.before,d.text))return;
-        const {before,position}=picker;
+            !d.known || !d.text || picker.before==null)return;
+        const {position,before:pickerBefore}=picker,before=clean(picker.before),after=clean(d.text);
+        if(!emojiOnlyEdit(before,after))return;
         let i=0;
-        while(i<before.length && before[i]===d.text[i])i++;
-        const insert=d.text.slice(i,i+d.text.length-before.length);
+        while(i<before.length && before[i]===after[i])i++;
+        const insert=after.slice(i,i+after.length-before.length);
         if(!insert || !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(insert) ||
-            before.slice(0,i)+insert+before.slice(i)!==d.text || leaksChinese(insert))return;
+            before.slice(0,i)+insert+before.slice(i)!==after || leaksChinese(insert))return;
         picker=null;stop();preview='';
         field.focus({preventScroll:true});
         field.setSelectionRange(position,position);
         if(ui.root.activeElement!==field || !document.execCommand('insertText',false,insert))return;
-        changed();imported={el,text:d.text,raw:d.raw,rev:editRev};
+        changed();
         say('');field.focus();
+        // Never rewrite an unrelated draft just to clear a picker placeholder.
+        if(!pickerBefore || cleanup?.el===el && cleanup.text===pickerBefore){
+            const token={el,text:d.text,send:null};
+            cleanup=token;
+            void clearPicker(token,snapshot(el,true));
+        }
+    }
+    async function clearPicker(token,s){
+        const el=s.el;
+        s.safe=watchComposer(el,true);
+        const current=()=>cleanup===token && !busy && !ime && !writing && !outgoing && !document.hidden &&
+            s.url===location.href && s.epoch===epoch && editor===el && s.mark===stamp(el) && s.safe();
+        try{
+            if(!current() || !await inspect(s) || !current() || !valid(s))return;
+            // Lexical must observe the selection before accepting a replacement.
+            el.focus({preventScroll:true});
+            if(!current() || !valid(s) || document.activeElement!==el)return;
+            if(el instanceof HTMLTextAreaElement)el.select();
+            else {
+                const controller=new AbortController();
+                try{
+                    const changed=new Promise(resolve=>document.addEventListener('selectionchange',resolve,{once:true,signal:controller.signal}));
+                    getSelection().selectAllChildren(el);
+                    document.execCommand('selectAll');
+                    if(!await Promise.race([changed,sleep(350)]))return;
+                    const sel=getSelection();
+                    if(!sel || sel.isCollapsed || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode))return;
+                }finally{controller.abort();}
+            }
+            if(!current() || !valid(s) || document.activeElement!==el)return;
+            if(!clearSelectedDraft(el) && current() && valid(s) && document.activeElement===el)document.execCommand('delete');
+            await Promise.resolve();
+            if(!current())return;
+            const empty=snapshot(el,true);
+            if(empty.text || !await inspect(empty))return;
+        }catch{
+            // The normal send path independently verifies and replaces any residue.
+        }finally{
+            if(cleanup===token){
+                const resume=current() && token.send;
+                cleanup=null;
+                if(document.activeElement===el && !busy && !host.hidden)field.focus({preventScroll:true});
+                if(resume && resume.value===field.value)action(resume.shortcut);
+            }
+        }
     }
     async function inspect(s){
         const tag=crypto.randomUUID();
@@ -366,40 +478,52 @@ function createSafeComposer(parent) {
     async function deliver(){
         const el=sync();
         refresh();
-        if(!el || !open || busy || temporary || ime || host.hidden || !btSite.inlineComposer(el))return;
-        const text=clean(field.value),source=original ?? field.value;
-        if(!text || leaksChinese(text) || text.length>12000)return say('含中文或文字过长，请修改后发送',true);
+        if(!el || busy || ime || !requireReady(el))return;
+        const text=clean(outgoingText(field.value)),source=original ?? field.value;
+        if(!text || text.length>12000)return say('请分段发送，每段最多 12000 个字符。',true);
+        const targetHan=leaksChinese(text) && (cfg.lang==='zh-CN' ||
+            hanTarget() && original!==null && initialTranslation===field.value && hanOk(text));
+        if(leaksChinese(text) && !targetHan)return say('含中文或中文标点，请修改后发送。',true);
+        if(original!==null && !targetMatches(text))return say('请核对目标语言，未发送。',true);
         if(writing || outgoing || composing || gate.verifying() || !strictGuardReady() || offline())
             return say('输入框或连接尚未就绪，请稍后重试',true);
-        const d=read(el);
-        if(d.occupied && !d.adopted)return say('请先处理网页草稿',true);
+        // A web draft is only the replacement target. Never use it as the outgoing body.
+        const plainOnly=!btSite.inlineComposer(el).caption;
+        if(!read(el).known)return say('无法核对网页输入区，未发送。',true);
         const s=snapshot(el,true),start=generation,seq=gate.revision();
         s.safe=watchComposer(el,true);
         const current=()=>sync()===el && start===generation && s.url===location.href && s.config===configRev &&
-            s.epoch===epoch && s.mark===stamp(el) && s.safe() && s.safe.body(true,true) &&
-            !composing && !document.hidden && gate.revision()===seq && !!btSite.inlineComposer(el);
+            s.epoch===epoch && s.mark===stamp(el) && s.safe() && s.safe.body(plainOnly,true) &&
+            !composing && gate.revision()===seq && ready(el);
         const unchanged=()=>current() && visible(el) && readSendEditor(el,'visible')===s.text &&
             readSendEditor(el,'raw')===s.raw;
-        if(!unchanged())return say('请先核对原生框和附件',true);
+        if(!unchanged())return say('输入区或附件有变化，请核对后重试。',true);
         if(cfg.sendMode==='strict' && !window.confirm('确认发送以下内容？\n\n'+text))return;
         busy=true;
         let attempted=false;
         stop();
         say('正在核对草稿…');
         try{
-            const decision=await globalThis.__btRuntime.host('checkDraft',{text,language:cfg.lang},3500);
-            if((decision!=='ok' && !(decision==='review' && cfg.lang==='zh-CN' && !leaksChinese(text))) ||
-                !unchanged() || !await inspect(s) || !unchanged() || writing || outgoing || gate.verifying())throw Error();
+            if(!unchanged() || !await inspect(s) || !unchanged() || writing || outgoing || gate.verifying())throw Error();
             writing=true;
             cancelConfirm();cancelReverse();translated=review=null;
             try{
                 el.focus();
-                if(!unchanged() || !await forceSetText(el,text,true) || !current())throw Error();
+                if(!unchanged())throw Error();
+                // Confirm an empty web editor before inserting, even if the old
+                // draft already looks identical to the approved message.
+                if(s.text || s.raw || read(el).occupied){
+                    if(!await forceSetText(el,'',true) || !current())throw Error();
+                }
+                const empty=snapshot(el,true);
+                if(empty.text || read(el).occupied || !await inspect(empty) || !current() ||
+                    read(el).occupied || readSendEditor(el,'raw')!==empty.raw || document.activeElement!==el)throw Error();
+                if(!await forceSetText(el,text,true,targetHan) || !current())throw Error();
                 writeTarget=text;
                 if(!await gate.verify(el,text,cfg.lang) || !current() || readSendEditor(el,'visible')!==text)throw Error();
                 observed=value(el);
                 editRev++;
-                translated={...snapshot(el,true),safe:s.safe,verified:true,original:source,safeWriteCurrent:current,nativePlain:true,plainOnly:true};
+                translated={...snapshot(el,true),safe:s.safe,verified:true,original:source,approvedBody:text,safeWriteCurrent:current,targetHan,nativePlain:true,plainOnly};
                 if(cfg.sendMode==='strict')pending=translated;
             }finally{writing=false;writeTarget=null;}
             // Let the actual button through only during the verified dispatch.
@@ -410,35 +534,36 @@ function createSafeComposer(parent) {
             if(start===generation){reset();returnFocus=true;}
         }catch{
             if(start===generation){
-                imported=null;
                 pauseTyping();cancelReverse();
-                if(read(el).text===text)failedWrite={el,text};
                 say(attempted ? (error && notice || '请先核对聊天记录，确认没有发出再重试。') :
-                    failedWrite?'译文已填入，正文核验未通过，未发送。':'未发送，译文已保留，请核对网页草稿。',true);
+                    '未发送，内容已保留，请在此重试。',true);
             }
         }finally{
             cancelConfirm();busy=false;layout();
-            if(editor===el && !read(el).occupied && document.activeElement===el)field.focus();
+            if(editor===el && !host.hidden && document.activeElement===el)field.focus();
         }
     }
     function dispose(){
-        reset();events.abort();observer.disconnect();mutations.disconnect();
+        reset();events.abort();observer.disconnect();mutations.disconnect();mountObserver.disconnect();warnComposer(null);
         restoreHeight();cancelAnimationFrame(frame);host.remove();
     }
     layout();
-    return {layout,switchChat:reset,dispose,insert,accepts,
-        suppressReverse(el){return !!el && (busy || failedWrite?.el===el && failedWrite.text===value(el));},
+    return {layout,switchChat,dispose,insert,accepts,
+        reverseSource(el){
+            if(!accepts(el))return null;
+            return busy || ime || error || needsTranslation(field.value)?'':field.value.trim();
+        },
         gateNotice(el,reason){
-            if(!el || host.hidden || !(busy || failedWrite?.el===el && failedWrite.text===value(el)))return false;
+            if(!accepts(el) || host.hidden || !busy)return false;
             say(reason,true);return true;
         },
-        sentNative(el,text){
-            if(!busy && failedWrite?.el===el && failedWrite.text===text)reset();
+        hasCaption(el){
+            return accepts(el) && !!btSite.inlineComposer(el).caption && !!(busy || field.value.trim());
         },
-        ownsDraft(el){
-        return open && !temporary && !nativeOnly && !host.hidden && el===editor &&
-            (busy || !!imported && read(el).adopted);
-    },offer(el){
-        if(el===editor){offered=true;layout();}
-    }};
+        handleGesture(el){
+            if(busy || ime || Date.now()<until || !requireReady(el))return;
+            field.focus({preventScroll:true});
+            action();
+        }
+    };
 }
