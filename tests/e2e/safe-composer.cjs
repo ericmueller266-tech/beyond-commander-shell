@@ -1039,16 +1039,33 @@ const panel=require('../fixtures/safe-panel.cjs');
         if(shape==='dialog')send.ariaLabel='发送 GIF';
         send.innerHTML='<span data-icon="wds-ic-send-filled"><svg width="22" height="22"><path d="M1 1 L20 11 L1 21 Z"/></svg></span>';
         send.onclick=first.onclick;first.remove();bar.append(send);
-        if(shape==='selected' || shape==='selectedMany'){
+        if(shape==='selected' || shape==='selectedMany' || shape==='portal'){
           // Desktop exposes the count on the action itself. The nested
           // artwork need not provide a stable icon name.
           bar.insertAdjacentHTML('afterbegin','<button aria-label="打开动图"><img width="32" height="32"></button><button aria-label="移除附件">×</button><button aria-label="添加文件">+</button>');
-          if(shape==='selected')send.role='button';
-          send.ariaLabel=shape==='selected'?'发送 1 项所选内容':'发送 2 项所选内容';
+          if(shape!=='selectedMany')send.role='button';
+          send.ariaLabel=shape==='selectedMany'?'发送 2 项所选内容':'发送 1 项所选内容';
           send.firstChild.removeAttribute('data-icon');
           send.firstChild.ariaHidden='true';
           const group=document.createElement('div');
           group.role='group';send.before(group);group.append(send);
+          if(shape==='portal'){
+            // The attachment tray is a sibling of the preview body. Neither
+            // owns the chat footer or inherits a dialog role from the app.
+            pane.removeAttribute('data-testid');
+            pane.className='copyable-area';
+            pane.style.zIndex='20';
+            const body=document.createElement('div'),line=document.createElement('div');
+            body.append(pane.querySelector('img'),line);
+            line.append(cap);
+            line.insertAdjacentHTML('beforeend','<div role="button" aria-label="Emoji">☺</div>');
+            bar.insertAdjacentHTML('afterbegin','<div role="tablist"><div role="list"><div role="listitem"><div role="button"><div role="tab" aria-selected="true"><img width="30" height="30"></div></div></div></div></div>');
+            bar.querySelector('[data-icon=clock]').parentElement.onclick=()=>{window.clockClicked=true;};
+            pane.prepend(body);
+            pane.append(Object.assign(document.createElement('input'),{type:'file',hidden:true}));
+            document.querySelector('#app').prepend(pane);
+            cap.focus();
+          }
         }
         if(shape==='sibling'){
           // The preview canvas, caption and emoji tool can share a test ID
@@ -1085,6 +1102,7 @@ const panel=require('../fixtures/safe-panel.cjs');
       await ui.until(s=>s.field.visible && s.field.placeholder==='添加配文');
     };
     for(const [kind,shape,click] of [['gif','sibling',false],['gif','wrapper',false],['gif','labelled',false],
+        ['gif','portal',false],['image','portal',true],
         ['gif','selected',false],['gif','selected',true],['image','selectedMany',false],['image','selectedMany',true],
         ['gif','sibling',true],['gif','wrapper',true],['gif','labelled',true],
         ['gif','tab',false],['gif','tab',true],['gif','dialog',true],
@@ -1112,6 +1130,18 @@ const panel=require('../fixtures/safe-panel.cjs');
       assert(!(await page.evaluate(()=>captionEdits.some(t=>/\p{Script=Han}/u.test(t)))));
       assert(!(await page.locator('#bt-site-changed').isVisible()));
     }
+    await splitPreview('gif','portal');
+    await fill('中文配文');await enter();await wait('Hello');
+    await page.locator('#preview [data-icon=clock]').click();
+    assert.equal(await page.evaluate(()=>window.clockClicked),true);
+    assert.equal((await ui.snapshot()).field.value,'Hello');
+    await ui.click('field');
+    // Only the stable ID changes when two contacts have the same display name.
+    await page.locator('#message').evaluate(m=>m.dataset.id='false_987654321@c.us_DEF');
+    await enter();await wait('');
+    assert.deepEqual(await sent(),[]);
+    assert.equal(await page.evaluate(()=>captionText()),'');
+    assert.equal(await native(),'Unrelated draft');
     await splitPreview('gif','tab');
     await page.locator('#mediaSend svg').click();
     await page.waitForFunction(()=>window.sent.length>0);

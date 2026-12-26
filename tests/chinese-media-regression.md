@@ -13,6 +13,7 @@
 | 普通英文、平台表情、英文加表情 | 已核实当前聊天和正文的手动发送不因缺少输入事件而弹窗 | signal-desktop.cjs、sites-send-safety.cjs |
 | Signal 桌面端的表情与 GIF 面板 | 新旧弹窗里可连续选表情，保留选区和聊天草稿。GIF 搜索结果可点，配文仍须单独确认 | signal-desktop.cjs |
 | WhatsApp 预览中带所选数量的发送按钮 | 回车和点击均只提交当前预览及核对过的配文。按钮不唯一时保留配文 | safe-composer.cjs |
+| WhatsApp 独立附件预览 | 聊天外的「添加配文」也接入安全框。时钟只打开定时设置，切换到同名联系人后不得提交原配文 | safe-composer.cjs |
 | 切换页面并连续选表情 | 每个页面保留自己的输入和译文，底层旧草稿不会混入最终提交 | multi-page.cjs、telegram.cjs |
 | 中文原文、输入法选字、编辑器模型残留中文 | 不得误发原文，输入法选字不触发发送 | wa-send-safety.cjs、sites-send-safety.cjs、signal-desktop.cjs |
 | 切回原会话，找不到输入记录 | 只对能重新核实的手动纯外语草稿静默恢复，引用和附件不可沿用该路径 | wa-send-safety.cjs、signal-translation-panels.cjs |

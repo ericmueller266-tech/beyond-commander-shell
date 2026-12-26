@@ -218,6 +218,9 @@ function whatsapp() {
           !el.closest('[hidden],[aria-hidden=true],[inert]') && !el.closest('footer')?.querySelector('[data-testid^="ptt-"]'));
     },
     recording: el=>!!el?.closest('footer')?.querySelector('[data-icon="ptt-stop"],[data-icon="ptt-pause"],[data-testid="ptt-recording"]'),
+    // A media preview can be a sibling of the chat without a dialog role.
+    // Only accept its localized textbox with the matching media and toolbar.
+    acceptsComposer: el=>!!captionArea(el),
     captionArea,
     captionBoundary,
     captionExtras,
@@ -303,9 +306,11 @@ function whatsapp() {
         }
         const label = waHeaderLabel();
         const dialog = el.closest('[role=dialog]');
+        // A detached preview keeps its own editor when the underlying chat
+        // changes. Track the chat ID even when both headers have the same name.
         const host =
           el.closest('#main') ||
-          (dialog && document.querySelectorAll('#main').length === 1 && document.querySelector('#main'));
+          ((dialog || captionArea(el)) && document.querySelectorAll('#main').length === 1 && document.querySelector('#main'));
         const raw = threadElement(host)?.dataset.id;
         const wid = raw?.match(/^(?:true|false)_(\d+(?:-\d+)?@(?:c\.us|lid|g\.us))_/);
         if (!id && wid) id = wid[1];
