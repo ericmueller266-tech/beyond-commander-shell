@@ -15,6 +15,7 @@ const editor=require('esbuild').buildSync({
         {'data-chat-input-editor':'tiptap',class:'input-message-input tiptap scrollable'})}
     });
     // 浏览器原生全选可能在跨段落时被 ProseMirror 的选区同步覆盖。
+    window.viewForTest=view;
     window.selectDraft=()=>{view.focus();view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc)));};
     window.clearDraft=()=>view.dispatch(view.state.tr.delete(0,view.state.doc.content.size));
     window.sent=[];
@@ -69,6 +70,81 @@ const fixtures={
       await page.keyboard.press('Enter');
       await panel.until(s=>s.field.value==='' && !s.field.busy);
       assert.deepEqual(await sent(),['Hello 😊']);
+      // Attachment dialogs and in-place edits use different fields and buttons on Web K and A.
+      await panel.fill('field','Pending chat');
+      await page.evaluate(()=>{location.hash='#456';});
+      await panel.until(s=>s.field.value==='');
+      await panel.fill('field','其他会话');
+      await page.evaluate(()=>{location.hash='#123';});
+      await panel.until(s=>s.field.value==='Pending chat');
+      assert.deepEqual(await sent(),['Hello 😊']);
+      await page.evaluate(()=>{
+        const a=location.pathname==='/a/';
+        const dialog=document.createElement('div');
+        dialog.className=a?'Modal open':'popup popup-send-photo popup-new-media active';
+        dialog.style.cssText='position:fixed;inset:40px 120px;background:white;padding:14px';
+        dialog.role='dialog';
+        dialog.innerHTML='<canvas width="110" height="80"></canvas>'+(a?
+          '<div id="caption-input-text"><div class="input-scroller-content"><div data-testid="caption-input" contenteditable="true" role="textbox"> </div></div></div><div><button data-testid="attachment-send"><i>Send</i></button></div>':
+          '<div class="simple-message-input-container"><div class="input-message-container simple-message-input-inputs"><div class="input-message-input simple-message-input-input" contenteditable="true"></div></div><button class="simple-message-input-confirm" aria-label="Send"><span>Send</span></button></div>');
+        const body=dialog.querySelector('[contenteditable]');
+        body.style.cssText='width:480px;min-height:40px;white-space:pre-wrap';
+        document.body.append(dialog);
+        window.captions=[];
+        window.captionWrites=[];
+        body.addEventListener('input',()=>captionWrites.push(body.innerText));
+        dialog.querySelector('button').onclick=()=>{captions.push(body.innerText);dialog.remove()};
+      });
+      await panel.until(s=>s.field.visible&&s.field.placeholder==='添加配文');
+      await panel.fill('field','测试配文');
+      await page.keyboard.press('Enter');
+      await panel.until(s=>s.field.value==='Hello');
+      assert.equal(await page.locator('[role=dialog] #bt-safe-composer').count(),1);
+      await page.locator('[role=dialog] canvas').evaluate(n=>n.replaceWith(n.cloneNode()));
+      await page.keyboard.press('Enter');
+      await panel.until(s=>s.field.value==='测试配文');
+      assert.deepEqual(await page.evaluate(()=>captions),[]);
+      await page.keyboard.press('Enter');await panel.until(s=>s.field.value==='Hello');
+      await panel.fill('field','Reviewed 🎵');
+      if(version==='a')await page.keyboard.press('Enter');
+      else await page.locator('.simple-message-input-confirm span').click();
+      await panel.until(s=>s.field.value==='Pending chat');
+      assert.deepEqual(await page.evaluate(()=>captions),['Reviewed 🎵']);
+      assert.equal(await page.evaluate(()=>captionWrites.some(t=>/测试/.test(t))),false);
+      assert.deepEqual(await sent(),['Hello 😊']);
+      console.log('PASS Telegram attachment',version);
+      await page.evaluate(()=>{
+        const button=document.querySelector('button.btn-send.send,button.main-button.send');
+        button.classList.replace('send','edit');
+        button.ariaLabel='Save';
+        button.textContent='Save';
+        const note=document.createElement('div');
+        note.className=location.pathname==='/a/'?'EmbeddedMessage':'reply-wrapper';
+        note.dataset.messageId='25';note.textContent='Earlier message';
+        document.querySelector('.mount').before(note);
+        viewForTest.dispatch(viewForTest.state.tr.insertText('Earlier message',1,viewForTest.state.doc.content.size-1));
+        window.edits=[];
+        button.onclick=()=>{
+          edits.push(viewForTest.state.doc.textBetween(0,viewForTest.state.doc.content.size,'\n'));
+          clearDraft();note.remove();button.classList.replace('edit','send');button.textContent=button.ariaLabel='Send';
+        };
+      });
+      await panel.until(s=>s.field.placeholder==='编辑消息' && s.field.value==='Earlier message');
+      await panel.fill('field','改成这条');
+      await page.keyboard.press('Enter');
+      await panel.until(s=>s.field.value==='Hello');
+      await panel.fill('field','Edited ✅');
+      const check=page.locator('button.btn-send.edit,button.main-button.edit');
+      await check.evaluate(b=>{const copy=b.cloneNode(true);copy.onclick=b.onclick;b.after(copy);});
+      await page.keyboard.press('Enter');
+      await panel.until(s=>s.status.visible && !s.field.busy);
+      assert.deepEqual(await page.evaluate(()=>edits),[]);
+      await check.last().evaluate(b=>b.remove());
+      if(version==='k')await page.keyboard.press('Enter');else await check.click();
+      await panel.until(s=>s.field.value==='Pending chat'&&!s.field.busy);
+      assert.deepEqual(await page.evaluate(()=>edits),['Edited ✅']);
+      assert.deepEqual(await sent(),['Hello 😊']);
+      console.log('PASS Telegram edit',version);
       await page.reload();await page.addScriptTag({content:editor});
       await page.locator('.ct-row').first().waitFor({state:'attached'});
       await field.click();

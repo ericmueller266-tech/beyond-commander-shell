@@ -121,6 +121,11 @@ function control(value=''){
   approve();
   assert.ok(gate.authorize(click));now+=301;
   assert.ok(gate.beforeSend(),'expired');
+  state.editing={messageId:'previous'};
+  approve();assert.ok(gate.authorize(click));
+  state.editing.messageId='different';
+  assert.ok(gate.beforeSend(),'the edit target changed in place');
+  state.editing=null;
   approve();assert.ok(gate.authorize(click));
   state.replyTo={messageId:'B'};
   assert.ok(gate.beforeSend(),'reply changed');
@@ -169,6 +174,11 @@ function control(value=''){
   resume();await holding;await stale;
   assert.equal(requests.length,1,'a queued caption cannot outlive its quote');
   assert.equal(caption.value,'旧说明');
+  state.pendingAttachments=[{id:'first'}];
+  caption.value='New caption';await caption.fire('input');
+  state.pendingAttachments=[{id:'second'}];
+  assert.equal(release(click),false,'do not reuse the approval on a replacement file');
+  state.pendingAttachments=[];
   caption.value='说明';await caption.fire('input');now+=500;await caption.fire('keydown');state.replyTo=null;
   assert.equal(release(click),false);
 }

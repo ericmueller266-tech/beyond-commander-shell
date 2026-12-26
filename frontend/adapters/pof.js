@@ -9,6 +9,7 @@ function pof() {
   return {
     enterOnly: false,
     extra: true,
+    secondary: chatDialogs('#conversation-message-list,ul[title="message list"]','textarea,input[type=text]'),
     acceptsComposer: pofReplyBox,
     chatPage: () =>
       /message|inbox|conversation/i.test(location.pathname) ||
@@ -122,6 +123,7 @@ function pof() {
         return '';
       }
       return {
+        draftRoute: /^\/(?:inbox|messages)\/\d+\/?$/i,
         pane: () => document.querySelector(POF_LIST),
         rows: '[data-testid="conversation-message-list-item"]',
         sender: pofSide,

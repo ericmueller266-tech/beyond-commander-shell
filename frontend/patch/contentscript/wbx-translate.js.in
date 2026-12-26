@@ -919,6 +919,7 @@ const btRedact = btPrivacy.summary;
     let replyBox, replyList, replyJob = null;
     let toastTimer, confirmTimer, reverseTimer, scanTimer;
     let editor = null, context = '', epoch = 0, editRev = 0, observed = '', chatRevision = 0;
+    let editSurface = null, editorUrl = location.href;
     let composing = false, writing = false, pending = null, translated = null;
     let outgoing = null, reverseJob = null, reverseKey = '', reverseToken = 0;
 // #include core/translation-cache.js
@@ -958,7 +959,7 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
     }
 // #include core/translation-session.js
     function webLabel(){return __btContextInfo.label||labelFor(cfg.workbench,environmentScope(),__btContextInfo.identified?'当前工作区':'工作区未识别');}
-    function paintWebEnvironment(){const label=webLabel(),language=LANGS.find(([id])=>id===cfg.lang)?.[1]||cfg.lang;if(rail){rail.dataset.workspaceColor=label.color;const brand=rail.querySelector('.bt-rail-brand');if(brand)brand.title='出海指挥舱 翻译补丁 '+BT_UI_VERSION+' · '+label.title+' · 发送语言：'+language;}if(bar){bar.dataset.workspaceColor=label.color;const n=bar.querySelector('.bt-ws-name');if(n)n.textContent=label.title;}if(tab){tab.dataset.color=label.color;tab.title='展开侧边栏 · '+label.title+' · '+language;}paintStripInfo();}
+    function paintWebEnvironment(){const label=webLabel(),language=LANGS.find(([id])=>id===cfg.lang)?.[1]||cfg.lang;if(rail){rail.dataset.workspaceColor=label.color;const brand=rail.querySelector('.bt-rail-brand');paintRailLanguage(brand,cfg.lang,LANGS);if(brand)brand.title='发送语言 · '+language+' · '+label.title+' · '+BT_UI_VERSION;}if(bar){bar.dataset.workspaceColor=label.color;const n=bar.querySelector('.bt-ws-name');if(n)n.textContent=label.title;}if(tab){tab.dataset.color=label.color;tab.title='展开侧边栏 · '+label.title+' · '+language;}paintStripInfo();}
     const sharedLibrary=new TranslationLibraryClient(async payload=>{const result=await chrome.runtime.sendMessage({channel:'__bt_translation_library_v46',request:payload});if(!result?.ok)throw Error(result?.error||'本机统一库未连接');return result.value;},cfg.workbench.sharedRevision);
     async function mergeWebLibrary(deletedId=null){if(typeof deletedId==='string')dropPendingWebShared(deletedId);for(const id of commanderIds(cfg.savedKeys)){
         if(cfg.workbench.pendingShared?.[id])dropPendingWebShared(id);
@@ -1204,10 +1205,15 @@ function looksLikeAnswer(text, source) {
     function sync(target) {
         const next = choose(target);
         const mark = stamp(next);
-        // 最终核验期间延后同一输入框的联系人设置刷新。换框、改字仍立即失效。
-        if (next && next === editor && mark !== context && gate.verifying()) return editor;
-        if (next !== editor || mark !== context) {
-            const restoreDraft=safeComposer?.switchChat(next,mark,editor,context);
+        // Legacy editors defer preference changes during the final check. A safe
+        // field already accepts the next draft, so switch its owner before input.
+        if (next && next === editor && mark !== context && gate.verifying() && !safeComposer?.accepts(next)) return editor;
+        // Some sites reuse the same editable for a new message and for editing an old one.
+        const surface = btSite.editDialog?.(next) || null;
+        if (next !== editor || mark !== context || surface !== editSurface || editorUrl !== location.href) {
+            const restoreDraft=safeComposer?.switchChat(next,mark,editor,context,editSurface);
+            editSurface=surface;
+            editorUrl=location.href;
             if (next) chatRevision++;
             invalidate();
             editor = next; context = mark; observed = value(next); editRev++;applyWebSessionPreferences();
@@ -2525,10 +2531,8 @@ html.bt-railed #wa-crm-panel.collapsed { display: none !important; }
   overflow-y: auto; overflow-x: hidden; scrollbar-width: none;
 }
 #bt-rail[hidden] { display: none !important; }
-#bt-rail .bt-rail-brand { position: relative; flex: none; width: 34px; height: 34px; margin-bottom: 8px; }
-#bt-rail .bt-rail-brand .bt-identity-mark { display: block; width: 34px; height: 34px; border-radius: 9px; overflow: hidden; }
-#bt-rail .bt-rail-brand svg { display: block; width: 100%; height: 100%; }
-#bt-rail .bt-rail-brand::after { content: ""; position: absolute; right: -3px; bottom: -3px; width: 11px; height: 11px; border-radius: 50%; background: var(--b-ws, #2865d8); border: 2px solid var(--b-surface); }
+// #include core/rail-language.css
+@media (prefers-color-scheme: dark) { #bt-rail { --rail-caution:#ffc06b } }
 #bt-rail[data-workspace-color=green] { --b-ws: #27785b; } #bt-rail[data-workspace-color=purple] { --b-ws: #7953a7; }
 #bt-rail[data-workspace-color=orange] { --b-ws: #c27a22; } #bt-rail[data-workspace-color=pink] { --b-ws: #b04e79; }
 #bt-rail[data-workspace-color=teal] { --b-ws: #297c86; }
@@ -2885,29 +2889,7 @@ insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==co
     function productContext(){return JSON.stringify([environmentScope(),stamp(editor),epoch]);}
     function currentReview(){return review&&review.el===editor&&review.epoch===epoch&&review.config===configRev&&review.mark===stamp(editor)&&review.translated===value(editor)?review:null;}
 
-    // Fixed, code-owned SVG: no extension URL, network request or HTML parsing.
-    function createToolbarMark(parent) {
-        const mark = make('span', null, parent);
-        mark.className = 'bt-identity-mark';
-        mark.setAttribute('aria-hidden', 'true');
-        const svgNS = 'http://www.w3.org/2000/svg';
-        const svg = document.createElementNS(svgNS, 'svg');
-        svg.setAttribute('viewBox', '0 0 512 512');
-        svg.setAttribute('focusable', 'false');
-        for (const [tag, attrs] of [
-            ['rect', {x:20,y:20,width:472,height:472,rx:114,fill:'#f4f8ff'}],
-            ['rect', {x:21,y:21,width:470,height:470,rx:113,fill:'none',stroke:'#cfdded','stroke-width':2}],
-            ['path', {d:'M98 295c88-126 203-127 315-12v55C294 220 192 235 98 338Z',fill:'#69a9ff'}],
-            ['path', {d:'M117 362c70-132 167-211 265-202 17 2 29 9 32 17 8 18-7 44-31 64-12-18-37-20-65-9-66 26-127 79-201 130Z',fill:'#2378e5'}],
-            ['path', {d:'M102 298c57-25 111-28 158-8',fill:'none',stroke:'#a7cfff','stroke-width':8,'stroke-linecap':'round',opacity:.75}],
-        ]) {
-            const node = document.createElementNS(svgNS, tag);
-            for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, String(value));
-            svg.append(node);
-        }
-        mark.append(svg);
-    }
-
+// #include core/rail-language.js
 // #include core/rail-icons.js
     function iconButton(text, name, parent, fn, opts = {}) {
         const b = button(text, parent, fn);
@@ -2953,6 +2935,7 @@ insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==co
         if (!bar?.isConnected) return;
         for (const w of LANES) { const r = barRefs[w]; if(r){const chosen=Array.from(r.sel.options).some(o=>o.value===cfg[w])?cfg[w]:'off';if(r.sel.value!==chosen)r.sel.value=chosen;} if (r?.dest) r.dest.textContent = laneDestination(cfg[w]); }
         if (barLang && barLang.value !== cfg.lang) barLang.value = cfg.lang;
+        paintRailLanguage(rail?.querySelector('.bt-rail-brand'),cfg.lang,LANGS);
         if (barMode && barMode.value !== cfg.sendMode) barMode.value = cfg.sendMode;
         paintMetrics(); paintStripInfo();
     }
@@ -3342,7 +3325,10 @@ function smallRail(){
         // ---- rail ----
         rail = make('nav', null, ui);
         rail.id = 'bt-rail'; rail.dataset.trOwned = '1'; rail.setAttribute('aria-label', '出海指挥舱侧边栏');
-        const brand = make('div', null, rail); brand.className = 'bt-rail-brand'; createToolbarMark(brand); brand.dataset.version = BT_UI_VERSION;
+        const brand = make('button', null, rail);
+        brand.type='button'; brand.className='bt-rail-brand'; brand.dataset.version=BT_UI_VERSION;
+        brand.onclick=()=>openDock('translate');
+        paintRailLanguage(brand,cfg.lang,LANGS);
         railButton('translate', '翻译', 'globe', () => openDock('translate'), '翻译设置：通道、发送语言、语气、回车发送方式');
         railButton('replies', '回复', 'toolbox', () => openDock('replies', { focus: true }), '快捷回复：点一下填入输入框');
         if (btSite.crm || btSite.desktop) railButton('crm', '客户', 'user', () => { const open = crmOpen(); if (!open && cfg.dockOpen) { cfg.dockOpen = false; save(); } crmCommand(open ? 'close' : 'open'); setTimeout(() => { paintDock(); anchorStrip(); }, 0); }, '客户资料与跟进记录');

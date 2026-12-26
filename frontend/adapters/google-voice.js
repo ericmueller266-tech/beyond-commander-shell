@@ -2,6 +2,8 @@ function googleVoice() {
   return {
     enterOnly: false,
     extra: true,
+    secondary: chatDialogs('gv-message-entry,gv-message-compose,gv-message-list,main[data-conversation-id]',
+      'textarea,gv-message-entry [contenteditable=true]'),
     active: () => location.pathname.includes('/messages'),
 // #messages
     safeArea(el) {
@@ -108,6 +110,14 @@ function googleVoice() {
         return lines.join(String.fromCharCode(10)).trim();
       }
       return {
+        draftAddress() {
+          const path=location.pathname;
+          if (/^\/(?:u\/\d+\/)?messages\/t\/[^/]+\/?$/.test(path)) return path;
+          const ids=new URLSearchParams(location.search).getAll('itemId');
+          // Include the active Google account, even for an identical phone number.
+          return /^\/(?:u\/\d+\/)?messages\/?$/.test(path) && ids.length===1 && ids[0] ?
+            JSON.stringify([path,ids[0]]) : null;
+        },
         voiceBody,
         primaryComposer: (el) => el.closest('gv-message-entry'),
         layout() {

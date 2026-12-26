@@ -73,7 +73,11 @@ function createBTComposerAdapter(messages) {
   function specialButton(target) {
     const n = node(target);
     if (n?.closest(editSelector)) return;
-    const b = n?.closest(buttonSelector+', [role=option],[tabindex],[onclick],[data-testid*="send" i],[aria-label^="send " i],[aria-label^="发送"]');
+    // A focusable glyph may live inside the actual save button. Resolve a
+    // click on it to the same owner as a keyboard save.
+    const owner = n?.closest(buttonSelector);
+    const b = owner && owner!==n && btSite.isEditConfirm?.(owner) ? owner :
+      n?.closest(buttonSelector+', [role=option],[tabindex],[onclick],[data-testid*="send" i],[aria-label^="send " i],[aria-label^="发送"]');
     if (!b || owned(b) || nonChat(b) || contactControl(b) || b.disabled || b.getAttribute('aria-disabled')==='true') return;
     const names = controlName(b);
     if ([...names,b.className].some(s=>/cancel|close|取消|关闭|關閉/i.test(s))) return;
@@ -291,6 +295,7 @@ function createBTComposerAdapter(messages) {
       for(const candidate of preview.querySelectorAll(selector)){
         const b=sendButton(candidate);
         if(!b || !preview.contains(b) || controls.has(b))continue;
+        if(btSite.captionAction && !btSite.captionAction(b))continue;
         const kind=specialButton(b)?.kind;
         if((kind && kind!=='media') || voiceButton(b) || route(b)?.editor!==el)continue;
         controls.add(b);

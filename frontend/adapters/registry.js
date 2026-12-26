@@ -1,6 +1,7 @@
 // Each world selects its own adapter. A same-document navigation can change
 // eligibility without changing origin, so active() always reads the current path.
 function resolveAdapter() {
+// #include adapters/secondary.js
   // Preserve the guarded native path for editors initially too small to
   // show the field and its status. Once attached, a resize must never make
   // the underlying draft eligible for a native send.
@@ -37,6 +38,7 @@ function resolveAdapter() {
   if (!pair) return {active:()=>false,chatPage:()=>false};
   const [def, create] = pair;
   const impl = create();
+  if (impl.secondary) attachSecondary(impl, impl.secondary);
   const active = () => (def.desktop || location.protocol==='https:') && (impl.active?.() ?? true);
   return {
     ...def, ...impl, ...(impl.safeArea ? safeInput(impl.safeArea) : {}), active, matchHost:()=>matchHost(def),

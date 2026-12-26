@@ -157,6 +157,9 @@ function installSendGate() {
           arm(e);
           sent=e;
           ticket=machine.approved;
+          // Only the actual dispatch can consume a draft. Switching chats
+          // during an earlier host read must still preserve the unsent text.
+          ticket.state.onDispatch?.();
         });
         return !!passed && (!ticket.submitted || submitted);
       } finally {

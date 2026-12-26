@@ -35,6 +35,23 @@ function loadStatus() {
     swap("}).catch(() => setStatus('disconnected'));",
         "}).catch(() => {if(revision===statusRevision)setStatus('disconnected');});");
     source=source.replaceAll('state.replyTo = ', 'state.replyRevision=(state.replyRevision||0)+1; state.replyTo = ');
+    // The same textarea hosts chat and edit mode. Park the chat (including
+    // its reply and files) once. Navigation must leave it parked in that chat.
+    swap("  cancelReply(); // a reply in progress isn't what's being edited",
+         `  if (!state.editing) {
+    captureComposerDraft(state.activeId);
+    state.pendingAttachments = [];
+    renderPending();
+  }
+  cancelReply();`);
+    swap("  if (!id) return;\n  if (!(state.editing ? '' : $('#composerInput').value)",
+         "  if (!id || state.editing) return;\n  if (!$('#composerInput').value");
+    swap("text: state.editing ? '' : $('#composerInput').value,", "text: $('#composerInput').value,");
+    swap('function cancelEdit() {','function cancelEdit(restore = true) {');
+    swap("  $('#editBanner').classList.add('hidden');\n  const input",
+         "  $('#editBanner').classList.add('hidden');\n  if (restore && state.activeId && state.activeId === state.composerId) return restoreComposerDraft(state.activeId);\n  const input");
+    swap('    cancelEdit();   // an in-progress edit belongs to the conversation it started in','    cancelEdit(false);');
+    swap('  closeEmojiPop();\n  cancelEdit();\n  cancelReply();','  closeEmojiPop();\n  cancelEdit(false);\n  cancelReply();');
     swap('state.replyTo = draft.replyTo;', 'state.replyTo = draft.replyTo;\n  workspaceTools?.restoredDraft(id);');
     swap('if (!event.isTrusted || reviewingManual ||',
          `if (event.type!=='click' || event.detail!==1 || !event.isTrusted || event.repeat || event.isComposing || event.keyCode===229 ||

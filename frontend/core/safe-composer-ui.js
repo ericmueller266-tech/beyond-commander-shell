@@ -26,15 +26,15 @@ function buildSafeComposer(parent) {
     // The website must not discover a second form control when scanning for drafts.
     const root = host.attachShadow({mode:'closed'});
     make('style',`
-:host{position:fixed;z-index:2147482996;pointer-events:none;font:13px/1.4 var(--b-font);color:var(--b-text);direction:ltr}
+:host{position:fixed;z-index:2147482996;pointer-events:none;font:13px/1.4 var(--b-font,"Microsoft YaHei UI",sans-serif);color:var(--b-text,var(--composer-fg));direction:ltr}
 :host([hidden]),[hidden]{display:none!important}
 *{box-sizing:border-box}
 section,aside,button{pointer-events:auto}
-section{height:100%;display:flex;align-items:center;gap:4px;background:var(--composer-bg);color:var(--composer-fg)}
+section{height:100%;display:flex;align-items:center;gap:4px;background:var(--composer-bg);color:var(--composer-fg);cursor:text}
 textarea::placeholder{color:var(--composer-fg);opacity:.64}
 button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 textarea{min-width:0;flex:1;resize:none;border:0;outline:0;background:transparent;color:inherit;font:16px/21px var(--composer-font);padding:0;margin:0;caret-color:#21c063;max-height:100%;white-space:pre-wrap;overflow-wrap:anywhere}
-button{white-space:nowrap;cursor:pointer;border:0;border-radius:18px;padding:4px 8px;font:12px/1.4 var(--b-font);background:var(--b-subtle);color:var(--b-text)}
+button{white-space:nowrap;cursor:pointer;border:0;border-radius:18px;padding:4px 8px;font:12px/1.4 var(--b-font,"Microsoft YaHei UI",sans-serif);background:var(--b-subtle,transparent);color:var(--b-text,var(--composer-fg))}
 button:disabled{opacity:.6;cursor:default}
 button:hover{filter:brightness(.96)}
 [data-safe=shield]{color:var(--accent);background:transparent;display:flex;align-items:center;gap:5px;height:100%;min-width:28px;justify-content:center;padding:0 5px}
@@ -67,6 +67,13 @@ aside{position:fixed;display:flex;align-items:center;flex-wrap:wrap;gap:5px;max-
     }
     const shield=make('span',null,bar);
     shield.dataset.safe='shield';shield.setAttribute('role','img');
+    // A one-line textarea is shorter than the native composer. Its padding
+    // should still take focus, without moving the caret on a text selection.
+    bar.onmousedown=e=>{
+        if(!e.isTrusted || e.button!==0 || (e.target!==bar && !shield.contains(e.target)))return;
+        e.preventDefault();
+        field.focus({preventScroll:true});
+    };
     icon(shield,'M12 2 3 6v6q0 6 9 10 9-4 9-10V6ZM8 12l3 3 5-6');
     const label=make('span','',shield);
     const send=button(bar,'send','');

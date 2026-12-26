@@ -2,6 +2,8 @@ function textnow() {
   return {
     enterOnly: false,
     extra: true,
+    secondary: chatDialogs('[class*=message-input i],[class*=chat-input i],main[data-conversation-id]',
+      'textarea,[contenteditable=true][role=textbox]'),
     active: () => location.pathname.startsWith('/messaging'),
 // #messages
     safeArea(el) {
@@ -212,6 +214,15 @@ function textnow() {
         }
       }
       return {
+        draftAddress() {
+          const path=location.pathname;
+          if (/^\/messaging\/[^/]+\/?$/.test(path)) return path;
+          const route=location.hash.slice(1);
+          const id=/^\/?chat\/([^/?#]+)\/?(?:\?|$)/i.exec(route)?.[1];
+          const ids=new URLSearchParams(route.slice(route.indexOf('?')+1)).getAll('chatId');
+          const key=id || (ids.length===1 && ids[0]);
+          return key ? JSON.stringify([path,key]) : null;
+        },
         layout() {
           try {
             chrome.storage.local.get(AD_KEY, (r) => {
