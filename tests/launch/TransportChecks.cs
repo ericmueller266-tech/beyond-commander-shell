@@ -8,7 +8,7 @@ internal static class TransportChecks
 {
     sealed class Fixture(byte[] bytes) : HttpMessageHandler
     {
-        public int Full, Ranges;
+        public int Full, Ranges, InFlight;
         public bool IgnoreRange, Throttle, Pause;
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
@@ -17,6 +17,9 @@ internal static class TransportChecks
             reply.Headers.ETag = new EntityTagHeaderValue("\"fixture\"");
             if (request.Headers.Range?.Ranges.First() is {} block)
             {
+                if(Interlocked.Increment(ref InFlight)!=1)throw new Exception("overlapping download requests");
+                try { await Task.Yield(); }
+                finally { Interlocked.Decrement(ref InFlight); }
                 Interlocked.Increment(ref Ranges);
                 if (Pause && block.From != 0) await Task.Delay(Timeout.Infinite,ct);
                 if (!IgnoreRange)

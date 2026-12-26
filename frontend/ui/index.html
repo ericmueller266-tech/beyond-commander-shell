@@ -1,5 +1,5 @@
 <!doctype html>
-<html data-ui-revision="r49" lang="zh-CN">
+<html data-ui-revision="r50" lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self'; script-src 'self'; frame-src http://127.0.0.1:7790">
@@ -10,9 +10,7 @@
 <link rel="stylesheet" href="personalize.css">
 <script src="theme.js"></script>
 <script src="work-scenes.js"></script>
-<script src="fflate.js"></script>
 <script src="fast-average-color.js"></script>
-<script src="pet-library.js"></script>
 <script src="personalize.js"></script>
 </head>
 <body>
@@ -72,7 +70,6 @@
       </div>
       <div class="msg" id="msg" role="status" aria-live="polite"></div>
       <div class="winctl">
-        <div id="netSpeed" hidden title="当前网站最近一次同源请求到首字节的时间，含服务端处理时间。无近期数据时显示 —"></div>
         <button id="wMin" aria-label="最小化整个指挥舱" title="最小化整个指挥舱"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10"/></svg></button>
         <button id="wMax" aria-label="最大化整个指挥舱" title="最大化整个指挥舱"><svg viewBox="0 0 10 10" aria-hidden="true"><rect x=".5" y=".5" width="9" height="9"/></svg></button>
         <button id="wClose" class="close" aria-label="退出整个指挥舱" title="退出整个指挥舱"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 0l10 10M10 0L0 10"/></svg></button>

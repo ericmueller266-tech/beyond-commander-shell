@@ -204,7 +204,7 @@ const PetLibrary = (() => {
     const crop=canvas(r-l+1,b-t+1);crop.getContext('2d').drawImage(c,l,t,crop.width,crop.height,0,0,crop.width,crop.height);
     return crop;
   }
-  const breeds={cat:'奶橘',dog:'柯基',bunny:'蜜桃兔'};
+  const breeds=CommanderPetBreeds;
   let builtIn;
   async function sheet(breed){
     if(!Object.hasOwn(breeds,breed))throw Error('未知的桌宠造型。');

@@ -196,33 +196,19 @@ test('wallpaper stall recovery is bounded, reset when the user switches wallpape
     time+=7000;stalled(v);assert.equal(loads,3);
     v.currentTime++;assert.equal(stalled(v),false);
 });
-test('Chinese mode waits for the write, ignores stale reads and blocks on failure',async()=>{
-    let initial,change,values={},writes=0,fail=false;
-    const local={
-        get(k,cb){if(cb){initial=cb;return;}return Promise.resolve(values)},
-        async set(v){writes++;if(fail)throw Error('disk');values=v;change({['bt:hanMode:v1']:{newValue:v['bt:hanMode:v1']}},'local')}
-    };
-    const notices=[];
-    const code=extract(web,"const HAN_KEY = 'bt:hanMode:v1'",'let manualDraft = null;');
-    const chip=vm.runInNewContext(code+';({click:()=>toggleHan({isTrusted:true}),mode:()=>hanConfirm})',{
-        btSite:{},chrome:{storage:{local,onChanged:{addListener(f){change=f}}}},location:{host:'demo'},paintHanChip(){},notify:m=>notices.push(m)
-    });
-    const first=chip.click();assert.equal(chip.mode(),false);
-    await chip.click();await first;assert.equal(chip.mode(),true);assert.equal(writes,1);
-    initial({});assert.equal(chip.mode(),true);
-    fail=true;await chip.click();assert.equal(chip.mode(),false);assert.match(notices.at(-1),/未能确认/);
-});
-test('Inline composer ignores the stored native Han override and never changes it',async()=>{
-    const code=extract(web,"const HAN_KEY = 'bt:hanMode:v1'",'let manualDraft = null;');
-    const actions=[];
-    const chip=vm.runInNewContext(code+';({click:()=>toggleHan({isTrusted:true}),mode:()=>hanConfirm})',{
-        btSite:{requiresInline:()=>true},location:{host:'web.whatsapp.com'},notify(){},
-        chrome:{storage:{local:{get(){actions.push('get')},set(){actions.push('set')}},
-            onChanged:{addListener(){actions.push('listener')}}}}
-    });
-    await chip.click();
-    assert.equal(chip.mode(),false);
+test('Only the Chinese target can authorize an original, independent of stored site preferences',()=>{
+    const code=extract(web,"const allowChineseOriginal =", 'let manualDraft = null;');
+    const cfg={lang:'en'},actions=[];
+    const allowed=vm.runInNewContext(code+';allowChineseOriginal',{cfg,
+        chrome:{get storage(){actions.push('storage');throw Error('must ignore old override')}}});
+    for(const lang of ['en','es','ja','yue','zh-CN','en',undefined]){
+        cfg.lang=lang;assert.equal(allowed(),lang==='zh-CN');
+    }
     assert.deepEqual(actions,[]);
+});
+test('The built translator cannot load, restore or toggle the old per-site authorization',()=>{
+    assert.doesNotMatch(web,/bt:hanMode:v1|toggleHan|hanConfirm|manualHanMode/);
+    assert.match(web,/manualAllowed:.*allowChineseOriginal\(\).*usable\(translated\)/);
 });
 test('network errors allow only known host messages and release abort listeners',async()=>{
     const runtime=fs.readFileSync('payload/resources/app/patch/inject/bundle-isolated.js','utf8');

@@ -47,6 +47,49 @@ internal static partial class Core
         throw new IOException();
     }
 
+    internal static System.Diagnostics.ProcessStartInfo DownloadLocation(string path)
+    {
+        if(!Path.IsPathFullyQualified(path)||!File.Exists(path))throw new FileNotFoundException();
+        return new System.Diagnostics.ProcessStartInfo(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"))
+        {
+            UseShellExecute=false,
+            Arguments="/select,\""+Path.GetFullPath(path)+"\""
+        };
+    }
+
+    static readonly Queue<string> completedDownloads=new();
+    static bool promptingDownload;
+
+    static async Task OfferDownloadLocation(string path)
+    {
+        completedDownloads.Enqueue(path);
+        if(promptingDownload)return;
+        promptingDownload=true;
+        try{
+            // Keep completed downloads in order across nested dialogs and app locks.
+            while(!quitting && completedDownloads.Count!=0){
+                if(mainWin==null || mainWin.IsDestroyed)break;
+                if(mainWin.IsMinimized || !mainWin.Visible || !mainWin.IsHandleCreated ||
+                   appLock?.Locked==true || modalOverlay || showingAction){
+                    await Task.Delay(500);
+                    continue;
+                }
+                var file=completedDownloads.Dequeue();
+                try{
+                    showingAction=true;
+                    var choice=BrandDialog.Show(mainWin,Path.GetFileName(file)+"\n\n要打开文件所在的位置吗？",
+                        "下载完成",MessageBoxButtons.YesNo,MessageBoxIcon.Information,MessageBoxDefaultButton.Button2,
+                        new[]{"打开文件位置","暂不打开"});
+                    if(choice==DialogResult.Yes && !quitting && appLock?.Locked!=true)
+                        System.Diagnostics.Process.Start(DownloadLocation(file))?.Dispose();
+                }catch{
+                    if(!quitting)toast("无法定位下载的文件，请检查下载目录。","warn");
+                }finally{showingAction=false;}
+            }
+        }finally{promptingDownload=false;}
+    }
+
     static async Task DownloadEvent(Cdp cdp,string method,JsonNode data)
     {
         string id=J.S(data,"guid");
@@ -61,7 +104,8 @@ internal static partial class Core
             var reported=J.S(data,"filePath");
             if(!string.IsNullOrEmpty(reported)&&!string.Equals(Path.GetFullPath(reported),Path.Combine(pendingFile.Folder,id),StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException();
-            await Task.Run(()=>FinishDownload(pendingFile.Folder,id,pendingFile.Name));
+            var path=await Task.Run(()=>FinishDownload(pendingFile.Folder,id,pendingFile.Name));
+            Js.Post(()=>Js.Fire(OfferDownloadLocation(path)));
         }catch{
             if(!quitting)toast("下载已结束，未能恢复文件名。请在下载目录中查找 "+id,"warn");
         }

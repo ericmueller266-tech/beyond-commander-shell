@@ -4,6 +4,11 @@ function googleVoice() {
     extra: true,
     active: () => location.pathname.includes('/messages'),
 // #messages
+    safeArea(el) {
+      const footer=el.closest('gv-message-entry,gv-message-compose,footer,[data-testid*=compose i]') || (el.matches('textarea[placeholder*=message i]') &&
+        el.parentElement);
+      return footer && {footer};
+    },
     messages() {
       const gvBubbleSelector =
         'gv-message-list :is(gv-message-item,gv-text-message-item) .message-row :is(.subject-content-container.bubble,.bubble-container > .bubble)';
@@ -356,10 +361,10 @@ function googleVoice() {
                   )
                     return;
                   const entries = [...document.querySelectorAll('gv-message-entry textarea')].filter(visible);
-                  if (entries.length !== 1 || entries[0].value || entries[0].disabled || entries[0].readOnly)
+                  if (entries.length !== 1 || entries[0].value || safeComposer?.hasDraft(entries[0]) || entries[0].disabled || entries[0].readOnly)
                     return;
                   if (
-                    e.target !== entries[0] &&
+                    e.target !== entries[0] && e.target.id !== 'bt-safe-composer' &&
                     e.target.closest?.(
                       'input,textarea,[contenteditable=true],[role=search],[role=combobox],[aria-expanded=true],#ct-ui,#bt-dock',
                     )

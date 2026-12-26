@@ -414,7 +414,12 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
     await page.waitForTimeout(850);
     await expectSent('reply changed during translation');
 
-    for(const [lang,output] of [['yue',source],['ja',source+'です'],['zh-CN',source]]){
+    await start('yue',source);
+    await page.keyboard.press('Enter');
+    await page.locator('#ct-toast').filter({hasText:'译文仍含中文'}).waitFor();
+    await send.click();
+    await expectSent('unchanged Chinese source cannot be approved as Cantonese');
+    for(const [lang,output] of [['yue','聽日見啦'],['ja',source+'です'],['zh-CN',source]]){
       await start(lang,output);
       await page.evaluate(()=>{window.sendOnRelease=true;});
       if(lang==='zh-CN'){

@@ -17,6 +17,9 @@ function editingGesture(e) {
 }
 const plainDraftSource = require('node:fs').readFileSync(require('node:path').join(__dirname,'../frontend/core/plain-draft.js'),'utf8');
 const {addresses,entityDifference}=require('./translation-entities.cjs');
+exports.signalReview = source => replace(source,
+    "typeof draft.text !== 'string' || !chineseProblem(draft.text)",
+    "typeof draft.text !== 'string' || !(draft.language==='zh-CN' || (draft.language==='ja' && /[ぁ-ヿ]/u.test(draft.text))) || !chineseProblem(draft.text)");
 // Signal Web already requires a single-use server token for the exact body
 // and recipient. Invalidate the UI approval while that request is in flight.
 exports.signalWeb = source => {
@@ -38,7 +41,7 @@ function loadStatus() {
       event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.detail>1 ||
       document.hidden || reviewingManual ||`);
     swap('const current = () => version === openToken && state.activeId === id && input.value === raw',
-         'const revision=state.replyRevision; const current = () => revision===state.replyRevision && !document.hidden && input.isConnected && version === openToken && state.activeId === id && input.value === raw');
+         'const language=workspaceTools.reviewLanguage(),revision=state.replyRevision; const current = () => !!language && workspaceTools.reviewLanguage()===language && revision===state.replyRevision && !document.hidden && input.isConnected && version === openToken && state.activeId === id && input.value === raw');
     swap("input.addEventListener('input',invalidate);",
          `input.addEventListener('input',invalidate);
   input.addEventListener('compositionstart',invalidate);
@@ -66,6 +69,20 @@ function sendBridgeReady() {
     swap('installWorkspaceTools({state, api, toast, reloadThread:', 'installWorkspaceTools({state, api, toast, sendPressed:handleSendGesture, reloadThread:');
     swap('if (event.isTrusted && workspaceTools?.chineseAllowed?.()', `if (!sendBridgeReady() || !workspaceTools?.authorize) return toast('发送保护尚未就绪或连接已断开，草稿已保留',true);
   if (event.type==='click' && event.isTrusted && workspaceTools?.chineseAllowed?.()`);
+    swap("api('/api/review-single-chinese',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,text})})",
+         "api('/api/review-single-chinese',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,text,language})})");
+    source=section(source,"  if (!window.confirm('仅发送这一条中文原文？","  if (!current()) return;",
+        "  if (!window.confirm('确认按当前发送语言发送这条消息？\\n\\n' + text)) return;");
+    swap('function requireSendTarget(reviewDraft = false) {',
+        'function composerReadyForSend() { return !!state.activeId && !state.threadLoading && state.composerId === state.activeId; }\nfunction requireSendTarget() {');
+    swap('!recipientMatches(state) || state.sending || (!hasText','!composerReadyForSend() || state.sending || (!hasText');
+    swap("if (state.activeId !== id || !recipientMatches(state)) throw new Error('聊天已切换，未发送');",
+         "if (state.activeId !== id || !composerReadyForSend()) throw new Error('聊天已切换，未发送');");
+    swap('isCurrent: target => state.activeId === target && recipientMatches(state), send: sendVoiceNote',
+         'isCurrent: target => state.activeId === target && composerReadyForSend(), send: sendVoiceNote');
+    source=section(source,'  if (recipientMatches(state)) {\n    if (reviewDraft && state.draftNeedsReview)',"  traceRecipient('send-blocked'",
+        '  if (composerReadyForSend()) return true;');
+    swap('聊天身份尚未确认，草稿已保留，请重新选择联系人后再发送','聊天正在切换，请等加载完成后再发送');
     swap('  return sendMessage();\n}', '  if (workspaceTools.authorize(event)) return sendMessage();\n}');
     swap('workspaceTools?.beforeSend() || blockChinese', '!sendBridgeReady() || !workspaceTools || workspaceTools.beforeSend() || blockChinese');
     return source;
@@ -102,7 +119,7 @@ function signalEdits(field,current,reset,adopt) {
     },true);
 }
 function trackPlain(field) {
-    const snapshot = () => ({safe:signalScope(state,field),rev:configRev});
+    const snapshot = () => ({text:field.value,safe:signalScope(state,field),rev:configRev});
     let typed = snapshot(), trustedUntil = 0, lastReason = '';
     field.addEventListener('beforeinput', e => {
         if (e.isTrusted && !(field===input && applyingDraft)) trustedUntil = Date.now() + 80;
@@ -112,7 +129,12 @@ function trackPlain(field) {
     }, true);
     field.addEventListener('input', e => {
         const trusted = (e.isTrusted || Date.now() <= trustedUntil) && !(field===input && applyingDraft);
-        typed = trusted ? snapshot() : null;
+        // The site's picker replaces the selection and emits a synthetic input.
+        // Keep the trusted body only for an emoji-only delta in this composer.
+        const prior=field===input && (confirmed || typed);
+        const picked=!trusted && prior && !applyingDraft && prior.rev===configRev &&
+            emojiOnlyEdit(prior.text,field.value) && prior.safe(field.value,true) && signalValueMatches(field);
+        typed = trusted || picked ? snapshot() : null;
     },true);
     const check = (fresh=false) => {
         lastReason = '';
@@ -209,7 +231,7 @@ function signalInputGate() {
             draftStatus.textContent='请先'+(shortcutEnabled()?'按翻译快捷键':'按回车')+'翻译，再核对发送';
             return false;
         }
-        if(chineseProblem(input.value)){draftStatus.textContent='含中文，请点击发送并单独确认';return false;}
+        if(chineseProblem(input.value)){draftStatus.textContent='请核对发送语言，中文原文仅在目标为中文时可发';return false;}
         const diff=entityDifference(confirmed?.original,input.value);
         if(diff && (!window.confirm(diff+'\n确认按当前内容发送？') || !verified() || blocked()))return false;
         permit={result:confirmed,safe:signalScope(state,input),until:Date.now()+300};
@@ -296,7 +318,7 @@ exports.signalTools=source=>{
     source=section(source,' function beforeSend(){if(productivity.isOpen())',' let replyGeneration=0;',
         protectCaption+'\n'+editingGesture+'\n'+signalValueMatches+'\n'+signalEdits+'\n'+trackPlain+'\n'+signalInputGate+'\n const sending=signalInputGate();');
     swap('return {beforeSend,reviewGuard,chineseAllowed,manualReady:()=>chineseAllowed()',
-        'return {protectCaption,restoredDraft:sending.restoredDraft,beforeSend:sending.beforeSend,authorize:sending.authorize,reviewGuard,chineseAllowed,manualReady:()=>sending.manualReady()&&chineseAllowed()');
+        'return {protectCaption,restoredDraft:sending.restoredDraft,beforeSend:sending.beforeSend,authorize:sending.authorize,reviewGuard,chineseAllowed,reviewLanguage:()=>chineseAllowed()?cfg.lang:null,manualReady:()=>sending.manualReady()&&chineseAllowed()');
     return source;
 };
 // GIF preview editors live outside #composerInput and have separate send

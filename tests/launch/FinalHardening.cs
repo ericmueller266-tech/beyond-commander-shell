@@ -464,22 +464,23 @@ namespace BeyondShell
                 if ((string)history[newKey]!="bonjour") throw new Exception("lost refreshed translation");
 
                 var patch = PatchStore.For(key);
-                patch.Set(new JsonObject { [PatchStore.HanKey]=new JsonObject { ["a"]=true } });
-                int calls = 0;
-                try
-                {
-                    await patch.SetHan("a",false,()=>true,_=>
-                    {
-                        if (++calls==2) throw new Exception("secondary failure");
-                        patch.Set(new JsonObject { [PatchStore.HanKey]=new JsonObject { ["b"]=true } });
-                        return Task.FromResult(false);
-                    });
-                    throw new Exception("failed delivery accepted");
-                }
-                catch (IOException e) when (e.Message.Contains("未完全同步")) { }
-                var flags = patch.Get(true,null)[PatchStore.HanKey];
-                if (calls!=2 || !J.IsTrue(flags["a"]) || !J.IsTrue(flags["b"])) throw new Exception("lost Han setting");
-                Console.WriteLine("PASS leases, queue, CDP timeout, LAN lifecycle, 429, recovery, accounts, IPC and Han rollback");
+                const string retired = "bt:hanMode:v1";
+                var legacy = new JsonObject { [retired]=new JsonObject { ["a.test"]=true, ["b.test"]=true, [""]=true } };
+                if (patch.Set(legacy).Count!=0 || patch.SetMissing(legacy).Count!=0 ||
+                    patch.MergeLegacy(legacy,"crm").Count!=0 || patch.Keys().Contains(retired))
+                    throw new Exception("obsolete send permission restored");
+                var a=AiKeys.TranslateConfigPrefix+"a.test";
+                var b=AiKeys.TranslateConfigPrefix+"b.test";
+                legacy[a]=new JsonObject { ["lang"]="en" };
+                legacy[b]=new JsonObject { ["lang"]="fr" };
+                var updates=patch.Set(legacy);
+                if (updates.Count!=2 || updates.ContainsKey(retired) || !await patch.ConfirmSaved())
+                    throw new Exception("failed to isolate retired preference");
+                patch.Set(new JsonObject { [a]=new JsonObject { ["lang"]="es" } });
+                var current=patch.Get(true,null);
+                if ((string)current[b]["lang"]!="fr" || (string)current[a]["lang"]!="es" || current.ContainsKey(retired))
+                    throw new Exception("lost per-site language settings");
+                Console.WriteLine("PASS leases, queue, CDP timeout, LAN lifecycle, 429, recovery, accounts, IPC and retired send flags");
             }
             finally
             {

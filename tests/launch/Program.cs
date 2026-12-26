@@ -381,7 +381,8 @@ internal static partial class Core
             DraftDecision("原文","ja")!="block" || DraftDecision("明日です","ja")!="review" ||
             DraftDecision("原文","yue")!="review" || DraftDecision("你好","zh-CN")!="review" ||
             DraftDecision("𠀀","es")!="block" || DraftDecision("","en")!="block" ||
-            FinalDraftDecision("中文","zh-CN","send")!="block" || FinalDraftDecision("中文","en","confirmed")!="review" ||
+            FinalDraftDecision("中文","zh-CN","send")!="block" || FinalDraftDecision("中文","en","confirmed")!="block" ||
+            FinalDraftDecision("中文","zh-CN","confirmed")!="review" || FinalDraftDecision("中文","yue","confirmed")!="block" ||
             FinalDraftDecision("中文","ja","send")!="block" || FinalDraftDecision("中文","yue","send")!="review" ||
             FinalDraftDecision("Hello","en","send")!="ok" || FinalDraftDecision("Hello原文","en","send")!="block" ||
             FinalDraftDecision(new string('a',12000),"en","send")!="ok" || FinalDraftDecision(new string('a',12001),"en","send")!="block" ||
@@ -1077,11 +1078,6 @@ internal static partial class Core
 
     static async Task CheckStorageReceipts()
     {
-        var both=PatchStore.MergeHan(PatchStore.MergeHan(null,"a.test",true),"b.test",true);
-        var first=PatchStore.MergeHan(both,"a.test",false);
-        if(!J.IsTrue(first["b.test"])||!J.IsTrue(both["a.test"])||PatchStore.MergeHan(first,"b.test",false).Count!=0)
-            throw new Exception("cross-site setting overwrite");
-        if(!J.IsTrue(PatchStore.MergeHan(null,"",true)[""]))throw new Exception("desktop host missing");
         var previous=Js.UiSched;
         Js.UiSched=TaskScheduler.Default;
         const string key="receipt-fixture";
@@ -1095,9 +1091,9 @@ internal static partial class Core
                 c.Receive(J.Stringify(new{id,result=new{result=new{value=attempts==2}}}));
             });
             sdLinks.Add(key,new PatchPage{ctx=1,cdp=c,sid="fixture"});
-            var change=new JsonObject{["bt:hanMode:v1"]=new JsonObject{["newValue"]=true}};
-            if(!await DeliverSettings(key,change,true)||attempts!=2)throw new Exception("missing page retry");
-            if(await DeliverSettings(key,change,true)||attempts!=3)throw new Exception("stale context retry");
+            var change=new JsonObject{[AiKeys.TranslateConfigPrefix+"a.test"]=new JsonObject{["newValue"]=new JsonObject{["lang"]="en"}}};
+            if(!await DeliverSettings(key,change)||attempts!=2)throw new Exception("missing page retry");
+            if(await DeliverSettings(key,change)||attempts!=3)throw new Exception("stale context retry");
             var now=DateTime.UtcNow;
             var name="upload-"+new string('a',32)+".png";
             if(!ExpiredScratch(name,now.AddDays(-3),now)||ExpiredScratch(name,now,now)||
@@ -1262,17 +1258,25 @@ internal static partial class Core
                 return FinishDownload(work,id,"同名 文件.txt");
             }).ToArray();
             if(files.Distinct().Count()!=4||files.Select(File.ReadAllText).Distinct().Count()!=4)throw new Exception("download collision");
+            foreach(var completed in files){
+                var locate=DownloadLocation(completed);
+                if(locate.UseShellExecute || Path.GetFileName(locate.FileName)!="explorer.exe" ||
+                   locate.Arguments!="/select,\""+completed+"\"")throw new Exception("must select the final file without running it");
+            }
+            try{DownloadLocation(Path.Combine(work,"missing"));throw new Exception("selected missing file");}
+            catch(FileNotFoundException){}
             try{FinishDownload(work,Guid.NewGuid().ToString("D"),@"..\bad.txt");throw new Exception("download path escaped");}
             catch(InvalidDataException){}
             var path=Path.Combine(work,"config.json");
             File.WriteAllText(path,new Config{downloadFolder=work}.Serialize());
             var saved=Config.Load(path);
-            if(saved.downloadFolder!=work || !saved.downloadAccel)throw new Exception("download settings lost");
-            saved.downloadAccel=false;
-            File.WriteAllText(path,saved.Serialize());
-            if(Config.Load(path).downloadAccel)throw new Exception("download acceleration disable lost");
-            File.WriteAllText(path,"{}");
-            if(!Config.Load(path).downloadAccel)throw new Exception("legacy download default");
+            if(saved.downloadFolder!=work)throw new Exception("download folder lost");
+            var previous=JsonNode.Parse(saved.Serialize());
+            previous["downloadAccel"]=true;
+            File.WriteAllText(path,previous.ToJsonString());
+            var migrated=Config.Load(path);
+            if(migrated.downloadFolder!=work || migrated.Serialize().Contains("downloadAccel"))
+                throw new Exception("retired acceleration setting still persisted");
         }finally{Directory.Delete(work,true);}
         Console.WriteLine("PASS concurrent same-name downloads and saved folder");
         var pin=new Pin{id="p",target="tab",url="https://gemini.google.com/app",lastUrl="https://accounts.google.com/signin?continue=test"};

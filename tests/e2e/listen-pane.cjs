@@ -44,6 +44,26 @@ for (const op of ['listenStatus', 'listenStart', 'listenStop', 'listenCancel', '
   await shot.click();
   const preview=page.getByRole('dialog',{name:'手机截屏'});
   await preview.waitFor({timeout:3000});
+  // 截屏对话框使用封闭的 Shadow DOM，沿实际无障碍树和键盘路径操作。
+  const controls=async()=> (await s.send('Accessibility.getFullAXTree')).nodes.filter(n=>!n.ignored);
+  const names=['电量 %','信号格数','运营商'];
+  const folded=await controls();
+  check(names.every(text=>!folded.some(n=>n.name?.value===text)),'电量、信号格、运营商默认收起');
+  const toggle=async()=>{
+    const advanced=(await controls()).find(n=>n.name?.value==='高级设置'&&n.properties?.some(p=>p.name==='expanded'));
+    if(!advanced)throw Error('缺少高级设置');
+    await s.send('DOM.focus',{backendNodeId:advanced.backendDOMNodeId});
+    await page.keyboard.press('Space');
+  };
+  await toggle();
+  const shown=await controls();
+  for(const name of names)check(shown.some(n=>n.name?.value===name&&['textbox','spinbutton'].includes(n.role.value)),name+' 可编辑');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('53');
+  await toggle();
+  await toggle();
+  check((await controls()).some(n=>n.name?.value==='电量 %'&&Number(n.value?.value)===53),'收起再展开仍保留电量设置');
   await page.keyboard.press('Escape');
   await preview.waitFor({state:'detached'});
   await more.click();

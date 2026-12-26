@@ -36,7 +36,7 @@ hooks.fetch=async d=>{
  return ({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(d.url.includes('sl=zh-CN')?(drafts++,[[[translation,'你好']]]):[[['译文','See you tomorrow']]])).toString('base64')});
 };
 fs.copyFileSync(require.resolve('quill/dist/quill.js'),path.join(dir,'quill.js'));
-fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset="utf-8"><div class="module-message__container" style="width:fit-content"><div class="module-message__text module-message__text--incoming">See you tomorrow</div><div class="module-message__metadata module-message__metadata--inline" style="font:12px/14px Arial">刚刚</div></div>
+fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset="utf-8"><style>.ql-editor{width:110px}</style><div class="module-message__container" style="width:fit-content"><div class="module-message__text module-message__text--incoming">See you tomorrow</div><div class="module-message__metadata module-message__metadata--inline" style="font:12px/14px Arial">刚刚</div></div>
 <div data-id="demo-A" class="module-conversation-list__item--contact-or-conversation--is-selected"></div><div class="CompositionArea"><div data-testid="CompositionInput"><div class="ql-container"><div class="ql-editor" contenteditable="plaintext-only"><p>你好</p></div></div></div><button aria-label="Emoji">☺</button><button aria-label="Attach">+</button></div>
 <script src="quill.js"></script>
 <script>
@@ -245,6 +245,29 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    await isolated.locator('.ql-editor[data-sent="3"]').waitFor();
    assert.deepEqual(await evaluate('delivered'),['dasd1','Restored text','']);
  }finally{await isolated.close();}
+ const priorDrafts=drafts, priorRequests=requests;
+ const wide=await b.newPage();
+ try{
+   const session=await wide.context().newCDPSession(wide);
+   await attach(session,[]);
+   await wide.goto(require('node:url').pathToFileURL(path.join(dir,'background.html')).href);
+   await wide.locator('#ct-ui').waitFor({state:'attached'});
+   const frameId=(await session.send('Page.getFrameTree')).frameTree.frame.id;
+   const contextId=(await session.send('Page.createIsolatedWorld',{frameId,worldName:'bt_patch'})).executionContextId;
+   assert.equal((await session.send('Runtime.evaluate',{contextId,expression:'__sdGate.beat()'})).result.value,true);
+   await wide.locator('.ql-editor').evaluate(n=>Object.assign(n.style,{width:'460px',minHeight:'38px'}));
+   const panel=await require('../fixtures/safe-panel.cjs')(wide,session);
+   await panel.fill('field','新消息');
+   await wide.keyboard.press('Enter');
+   await panel.until(s=>s.field.value==='Hello');
+   assert.equal((await wide.locator('.ql-editor').innerText()).trim(),'');
+   await panel.fill('field','Hello 😊');
+   await wide.keyboard.press('Enter');
+   await panel.until(s=>!s.field.busy && !s.field.value);
+   assert.equal(await wide.evaluate(()=>sent),1);
+   assert.equal((await wide.locator('.ql-editor').innerText()).trim(),'Hello 😊');
+   assert.equal(drafts,priorDrafts+1);
+ }finally{drafts=priorDrafts;requests=priorRequests;await wide.close();}
  const page=await b.newPage();page.setDefaultTimeout(6500);
  page.on('pageerror',e=>console.log('page error',e.message));
  const log=[],s=await page.context().newCDPSession(page);
@@ -563,7 +586,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    const b=document.querySelector('button[aria-label="Send photo"]');
    b.ariaLabel=b.textContent='Send';
    sent=1;
-   document.body.insertAdjacentHTML('beforeend','<div role="dialog" class="AttachmentPreview"><textarea>配文中文</textarea><canvas></canvas><button id="addPic" aria-label="Send">发送</button></div>');
+   document.body.insertAdjacentHTML('beforeend','<div role="dialog" class="AttachmentPreview"><textarea style="width:110px">配文中文</textarea><canvas></canvas><button id="addPic" aria-label="Send">发送</button></div>');
    document.querySelector('#addPic').onclick=()=>sent++;
  });
  await page.locator('#addPic').click();
@@ -662,7 +685,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  });
  await editor.fill('你好');
  await page.evaluate(()=>{
-   document.body.insertAdjacentHTML('beforeend','<div role="dialog" id="gifPreview"><h2>添加消息</h2><canvas></canvas><textarea></textarea><button>发送</button></div>');
+   document.body.insertAdjacentHTML('beforeend','<div role="dialog" id="gifPreview"><h2>添加消息</h2><canvas></canvas><textarea style="width:110px"></textarea><button>发送</button></div>');
    window.previewClicks=0;
    document.querySelector('#gifPreview button').onclick=()=>window.previewClicks++;
  });
@@ -686,6 +709,24 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await page.waitForTimeout(630);
  assert.equal(drafts,1);
  assert.equal(await page.evaluate(()=>previewClicks),3);
+ drafts=0;
+ // Reuse the same preview at chat width, now with an independent caption.
+ await caption.evaluate(el=>{el.style.width='370px';el.value='Prior caption';});
+ assert(await run('__sdGate.beat()'));
+ const gifPanel=await require('../fixtures/safe-panel.cjs')(page,s);
+ await gifPanel.until(x=>x.field.visible&&x.field.placeholder==='添加配文');
+ await gifPanel.fill('field','测试配文');
+ await page.keyboard.press('Enter');
+ await gifPanel.until(x=>x.field.value==='Hello');
+ assert.equal(await caption.inputValue(),'Prior caption');
+ assert.equal(await page.evaluate(()=>previewClicks),3);
+ await gifPanel.fill('field','Hello 😊');
+ await run('__sdGate.beat()');
+ await page.keyboard.press('Enter');
+ await page.waitForFunction(()=>previewClicks===4);
+ assert.equal(await caption.inputValue(),'Hello 😊');
+ assert.equal(await page.evaluate(()=>sent),0);
+ assert.equal(drafts,1,'exactly one translation for the wide caption');
  drafts=0;
  await page.locator('#gifPreview').evaluate(n=>n.remove());
 
@@ -864,12 +905,8 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await run('__sdGate.beat()');
  const icon=id=>rail.locator('[data-bt-action="'+id+'"] svg').innerHTML();
  assert.notEqual(await icon('appearance'),await icon('settings'));
- const han=rail.locator('[data-bt-action="han"]');
- await toggle('more');
- await page.locator('#bt-more-tools').getByText('拦中文',{exact:true}).click();
- await rail.locator('[data-bt-action="han"][aria-pressed="false"][aria-busy="false"]').waitFor({state:'attached',timeout:4000});
- assert.equal(store['bt:hanMode:v1'][''],true);
- assert.equal(await han.getAttribute('aria-pressed'),'false');
+ store['bt:hanMode:v1']={'':true};
+ assert.equal(await rail.locator('[data-bt-action=han]').count(),0);
  await run('__sdGate.beat()');
  await editor.fill('中文');
  const dialogResults=[];
@@ -878,27 +915,18 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await editor.press('Enter');
  await page.waitForFunction(()=>document.querySelector('.ql-editor').textContent.trim()==='Hello');
  await page.waitForTimeout(700);
- assert.deepEqual(dialogResults,[],'manual mode Enter still translates');
+ assert.deepEqual(dialogResults,[],'legacy override Enter still translates');
  assert.equal(await page.evaluate(()=>sent),1);
  await editor.fill('中文');
  await run('__sdGate.beat()');
  await send.click();
  assert.equal(await page.evaluate(()=>sent),1);
  await send.click();
- await page.waitForFunction(()=>sent===2);
  await send.dispatchEvent('click');
- assert.equal(await page.evaluate(()=>sent),2,'only one manual click');
- assert.equal(dialogResults.length,2);
+ assert.equal(await page.evaluate(()=>sent),1,'legacy override cannot release Chinese');
+ assert.deepEqual(dialogResults,[]);
  page.off('dialog',answer);
- await page.evaluate(()=>{window.sent=1;});
- await toggle('more');
- await page.locator('#bt-more-tools').getByRole('button',{name:'固定放中文'}).click();
- await toggle('more');
- await han.click();
- await page.waitForFunction(()=>document.querySelector('[data-bt-action="han"]')?.getAttribute('aria-pressed')==='true',null,{timeout:4000});
- await rail.locator('[data-bt-action="han"][aria-busy="false"]').waitFor({state:'attached',timeout:4000});
- assert.equal(store['bt:hanMode:v1'][''],undefined);
- assert.equal(await han.getAttribute('aria-pressed'),'true');
+ delete store['bt:hanMode:v1'];
  await editor.fill('');
  const moreBtn=rail.locator('[data-bt-action="more"]');
  const moreMenu=page.locator('#bt-more-tools');
@@ -907,7 +935,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  const pins=moreMenu.getByRole('button',{name:/^固定/});
  for(let i=0;i<16&&await pins.count();i++)await pins.first().click();
  assert.equal(await moreBtn.isVisible(),false);
- for(const id of ['translate','listen','history','han']){
+ for(const id of ['translate','listen','history','settings']){
    const item=rail.locator('[data-bt-action="'+id+'"]');
    await item.click({button:'right'});
    await page.locator('#bt-rail-menu').getByText('取消固定').click();

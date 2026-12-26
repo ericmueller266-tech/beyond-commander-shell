@@ -12,43 +12,94 @@ function edit(file, pairs) {
   fs.writeFileSync(file, s);
 }
 const RESIZE = `
-// ---- 左侧联系人栏拖动改宽度（记住宽度）
+// Keep the native conversation rows and pointer handlers when only avatars fit.
 (() => {
-  const app = document.getElementById('app'), side = document.querySelector('#app > .sidebar');
-  if (!app || !side || side.querySelector('.bt-side-resize')) return;
-  const KEY = 'bt-signal-sidebar-w', clamp = w => Math.max(200, Math.min(520, Math.round(w)));
-  const apply = w => app.style.setProperty('--sidebar-w', clamp(w) + 'px');
-  try { const saved = Number(localStorage.getItem(KEY)); if (saved) apply(saved); } catch {}
-  const handle = document.createElement('div');
-  handle.className = 'bt-side-resize'; handle.setAttribute('role', 'separator'); handle.setAttribute('aria-orientation', 'vertical');
-  handle.title = '拖动调整联系人栏宽度（双击恢复默认）';
+  const app=document.getElementById('app'), side=app?.querySelector(':scope > .sidebar');
+  if (!side || side.querySelector('.bt-side-resize')) return;
+  const KEY='bt-signal-sidebar-w', mini=64, min=200, max=520;
+  const handle=document.createElement('div');
+  handle.className='bt-side-resize'; handle.tabIndex=0;
+  handle.setAttribute('role','separator'); handle.setAttribute('aria-orientation','vertical');
+  handle.setAttribute('aria-label','调整联系人栏宽度');
+  handle.setAttribute('aria-valuemin',mini); handle.setAttribute('aria-valuemax',max);
+  handle.title='向左拖动只看头像，双击恢复默认宽度';
+  const search=document.createElement('button');
+  search.type='button';search.className='bt-side-find';
+  search.title='展开并搜索联系人';search.setAttribute('aria-label',search.title);
+  search.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>';
+  side.querySelector('.search-wrap').before(search);
+  const add=side.querySelector('#newChatBtn');
+  add.title=add.textContent.trim();add.setAttribute('aria-label',add.title);
+  side.querySelector('#btSettingsBtn').setAttribute('aria-label','设置');
   side.append(handle);
-  let drag = null;
-  handle.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
-    e.preventDefault(); handle.setPointerCapture(e.pointerId);
-    drag = { x: e.clientX, w: side.getBoundingClientRect().width }; document.body.classList.add('bt-side-resizing');
-  });
-  handle.addEventListener('pointermove', e => { if (drag) apply(drag.w + e.clientX - drag.x); });
-  const end = () => {
-    if (!drag) return; drag = null; document.body.classList.remove('bt-side-resizing');
-    try { localStorage.setItem(KEY, String(Math.round(side.getBoundingClientRect().width))); } catch {}
+  const apply=w=>{
+    const width=w<150 ? mini : Math.max(min,Math.min(max,Math.round(w)));
+    app.classList.toggle('bt-avatars',width===mini);
+    app.style.setProperty('--sidebar-w',width+'px');
+    handle.setAttribute('aria-valuenow',width);
   };
-  handle.addEventListener('pointerup', end); handle.addEventListener('pointercancel', end);
-  handle.addEventListener('dblclick', () => { app.style.removeProperty('--sidebar-w'); try { localStorage.removeItem(KEY); } catch {} });
+  function reset(){
+    app.classList.remove('bt-avatars');
+    app.style.removeProperty('--sidebar-w');
+    handle.setAttribute('aria-valuenow',Math.round(side.getBoundingClientRect().width));
+    try { localStorage.removeItem(KEY); } catch {}
+  }
+  function save(){
+    try { localStorage.setItem(KEY,handle.getAttribute('aria-valuenow')); } catch {}
+  }
+  handle.setAttribute('aria-valuenow',Math.round(side.getBoundingClientRect().width));
+  try { const saved=Number(localStorage.getItem(KEY)); if (saved>0&&Number.isFinite(saved)) apply(saved); } catch {}
+  search.onclick=()=>{reset();side.querySelector('#search').focus();};
+  handle.ondblclick=reset;
+  handle.onkeydown=e=>{
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;
+    e.preventDefault();
+    const w=Number(handle.getAttribute('aria-valuenow'));
+    apply(e.key==='Home'?mini:e.key==='End'?max:e.key==='ArrowLeft'?(w<=min?mini:w-12):Math.max(min,w+12));
+    save();
+  };
+  let drag=null;
+  handle.onpointerdown=e=>{
+    if(e.button!==0||drag)return;
+    e.preventDefault();handle.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,x:e.clientX,w:side.getBoundingClientRect().width};
+    document.body.classList.add('bt-side-resizing');
+  };
+  handle.onpointermove=e=>{if(drag?.id===e.pointerId)apply(drag.w+e.clientX-drag.x);};
+  handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=e=>{
+    if(drag?.id!==e.pointerId)return;
+    drag=null;document.body.classList.remove('bt-side-resizing');save();
+  };
 })();
 `;
 const CSS = `
-/* 左侧联系人栏拖动改宽度 */
-/* 只在宽窗口生效：窄窗口（≤760 像素）时联系人栏是左边滑出来的抽屉（position: fixed），不能改成 relative，否则会占住左边一大块空白 */
-@media (min-width: 761px) { #app > .sidebar { position: relative; } }
-.bt-side-resize { position: absolute; top: 0; right: -3px; width: 7px; height: 100%; cursor: col-resize; z-index: 20; }
-.bt-side-resize:hover, body.bt-side-resizing .bt-side-resize { background: color-mix(in srgb, var(--accent, #2f6fed) 35%, transparent); }
-body.bt-side-resizing { cursor: col-resize; user-select: none; }
-@media (max-width: 760px) { .bt-side-resize { display: none; } }
-/* 中文发送保护：只有按钮能点，旁边的说明文字不是按钮 */
-.composer-safety { cursor: default; }
-.composer-safety > strong[role=button] { cursor: pointer; }
+.bt-side-find { display:none }
+.bt-side-resize { position:absolute;top:0;right:0;width:7px;height:100%;cursor:col-resize;touch-action:none;z-index:20 }
+.bt-side-resize:is(:hover,:focus-visible),body.bt-side-resizing .bt-side-resize { background:color-mix(in srgb,var(--accent,#2f6fed) 35%,transparent) }
+body.bt-side-resizing { cursor:col-resize;user-select:none }
+/* The narrow window drawer always shows the full list, including a previously saved search. */
+@media (max-width:760px){ .bt-side-resize { display:none } }
+@media (min-width:761px){
+  #app > .sidebar { position:relative }
+  :root #app.bt-avatars > .sidebar { min-width:0;width:64px }
+  :root #app.bt-avatars .sidebar :is(.sidebar-header,.search-wrap,.contact-views,#btSettingsBtn span,.conv-preview,.muted-icon,.conv-time){display:none!important}
+  :root #app.bt-avatars .sidebar :is(#newChatBtn,.bt-side-find,#btSettingsBtn) {
+    display:grid;place-items:center;width:40px;height:40px;min-height:40px;min-width:0;flex:none;margin:6px auto;padding:0;border-radius:14px
+  }
+  :root #app.bt-avatars .sidebar #newChatBtn { font-size:0;margin-top:12px }
+  :root #app.bt-avatars .sidebar #newChatBtn:before { content:"+";font:500 24px/1 system-ui }
+  :root #app.bt-avatars .sidebar .bt-side-find { color:var(--ds-accent);border:0;background:transparent;cursor:pointer }
+  :root #app.bt-avatars .sidebar .bt-side-find:hover { background:var(--ds-hover) }
+  :root #app.bt-avatars #conversationList { padding:4px 0;scrollbar-width:none;overflow-x:hidden }
+  :root #app.bt-avatars #conversationList > .conv {
+    display:grid;place-items:center;grid-template-columns:1fr;position:relative;width:52px;height:54px;min-height:54px;
+    padding:0;gap:0;margin:3px auto;contain-intrinsic-size:auto 54px;box-sizing:border-box
+  }
+  :root #app.bt-avatars #conversationList .conv-avatar { width:36px;height:36px;min-width:36px }
+  :root #app.bt-avatars #conversationList :is(.conv-body,.conv-bottom) { display:contents }
+  :root #app.bt-avatars #conversationList .conv-top { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%) }
+  :root #app.bt-avatars #conversationList .conv-badge { position:absolute;top:2px;right:2px;max-width:46px;pointer-events:none }
+}
 `;
 const CITY_UI = `
  // 客户所在地：当地动态（时间、预警、地震、新闻）
@@ -106,6 +157,7 @@ module.exports = function signalUiFixes(app) {
   // 刚打开指挥舱时窗口焦点会来回切几下：以前一失焦就立刻清掉“按下的是哪个联系人”，紧接着的点击就对不上，
   // 每次打开指挥舱第一次点联系人都弹「联系人列表发生变化」。失焦后等 1 秒还没点下去才清。
   edit(path.join(pub, 'app.js'), [
+    ["const row = el('div', {\n      class: 'conv' +","const row = el('div', {\n      title: conv.title,\n      class: 'conv' +"],
     ["  window.addEventListener('blur', releaseContactPointer);",
      "  window.addEventListener('blur', () => { const press = state.contactPointer; if (!press) return; setTimeout(() => { if (state.contactPointer !== press) return; state.contactPointer = null; renderConversations(); }, 1000); });   // BT_CONTACT_BLUR_V1"]
   ]);
@@ -280,8 +332,6 @@ module.exports.translationPanels = function(pub){
   fs.writeFileSync(media,css.replace(/\/\* Add exactly one tool slot[^]*?@media\(max-width:720px\)\s*\{[^]*?\n\}/,''));
 
   edit(path.join(pub,'workspace-tools.js'),[
-    ["const flip=()=>{hanBox.checked=!hanBox.checked;hanBox.onchange();};","const flip=()=>{hanBox.checked=!hanBox.checked;hanBox.onchange();};function bindShield(knob){"],
-    ["  });\n }\n function paintHan()", "  });\n  }\n  bindShield(knob);knob.bindShield=bindShield;\n }\n function paintHan()"],
     ["pick.title=laneDestination(v);","pick.title=laneDestination(v);const dest=pick.parentElement.querySelector('.ct-dest');if(dest)dest.textContent=pick.title;"],
     ["document.querySelector('#app').prepend(top);","document.querySelector('.composer-safety').prepend(top);"],
     ["const bar=el('div',undefined,top);bar.className='workspace-bar';","const bar=el('div');bar.className='workspace-bar';"],

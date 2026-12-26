@@ -1,4 +1,7 @@
 function whatsapp() {
+  const captionIcon='[data-icon="send"],[data-icon="send-filled"],[data-icon="wds-ic-send-filled"]';
+  const captionLabel='[aria-label^="发送"],[aria-label^="Send" i],[aria-label^="傳送"]';
+  const captionExtras='[tabindex="0"],'+captionLabel+','+captionIcon;
   // Scope a caption to its media preview, never to the conversation behind it.
   function captionArea(el) {
     if(!el?.matches('input[type=text],textarea,[contenteditable=true]') || el.closest('[role=search],#side,#pane-side'))return null;
@@ -7,22 +10,76 @@ function whatsapp() {
     for(let n=el.parentElement;n && !n.matches('body,#main');n=n.parentElement){
       if(n.querySelector('footer,[role=search]'))break;
       if(n.querySelector('canvas,video,img:not([data-emoji]),[data-testid*="media-preview"]') &&
-          n.querySelector('button,[role=button]') &&
+          n.querySelector('button,[role=button],'+captionLabel+','+captionIcon) &&
           (n.matches('[role=dialog],dialog,[aria-modal=true],[data-testid*="media-preview"]') ||
-           n.querySelector('[data-icon*="send"],[aria-label^="Send" i],[aria-label^="发送"]')))return n;
+           n.querySelector('[data-icon*="send"],'+captionLabel)))return n;
     }
     return null;
   }
+  function captionBoundary(node){
+    if(node.matches('input[type=text],textarea,[contenteditable=true]'))return captionArea(node);
+    if(!node.matches('button,[role=button],input[type=submit],'+captionExtras))return null;
+    for(const field of document.querySelectorAll('[contenteditable=true],textarea,input[type=text]')){
+      const area=captionArea(field);
+      if(area?.contains(node))return area;
+    }
+    return null;
+  }
+  // A media toolbar may render a focusable div around the send glyph.
+  // A click on its SVG and a lookup from the caption must yield the same
+  // control. Never infer a control from position, colour or focus alone.
+  function captionControl(node){
+    if(!node || node.closest('button,[role=button],input,textarea,[contenteditable],[role=textbox],[data-tr-owned],[role=menu],[role=listbox],[aria-disabled=true],[disabled]'))return null;
+    const icon=node.closest(captionIcon);
+    const control=node.closest('[tabindex="0"]') || node.closest(captionLabel) || icon;
+    if(!control || control.querySelector('[contenteditable],textarea,input,button,[role=button]'))return null;
+    const label=(control.ariaLabel || control.title || '').trim();
+    if(label ? !/^(?:发送|傳送|send)(?:\s*(?:gif|图片|视频|文件|photo|video|file|message))?$/i.test(label) :
+       !control.matches(captionIcon) && !control.querySelector(captionIcon))return null;
+    const area=captionBoundary(control);
+    if(!area || area===control)return null;
+    // A nested glyph must not override another named action, such as the clock.
+    const owner=control.parentElement?.closest('[aria-label],[title],[tabindex]');
+    if(control===icon && owner && owner!==area && area.contains(owner))return null;
+    return control;
+  }
+  const editModal='[role=dialog],dialog,[aria-modal=true]';
+  const editTitle=/^(?:edit message|编辑消息|編輯訊息|編輯消息)$/i;
+  function editDialog(node){
+    const dialog=node?.closest(editModal);
+    if(!dialog || dialog.querySelector('#main,[data-testid*="media-preview"],[role=search]'))return null;
+    // Neither the old message nor the user's draft can identify a dialog.
+    if(editTitle.test(dialog.ariaLabel?.trim()) || editTitle.test(controlDescription(dialog)))return dialog;
+    const title=dialog.querySelector('header,[role=heading],h1,h2,h3,[data-testid="dialog-title"]');
+    const bubble=dialog.querySelector('.message-out,[data-testid="msg-container"]');
+    const titles=title ? [title,...title.querySelectorAll('span,div')] : bubble ? dialog.querySelectorAll('span,div') : [];
+    return [...titles].some(n=>n.closest(editModal)===dialog &&
+      !n.closest('button,[role=button],[contenteditable],.message-in,.message-out,[data-message-id],[data-testid="msg-container"],[data-tr-owned]') &&
+      (title || !n.childElementCount && (n.compareDocumentPosition(bubble)&Node.DOCUMENT_POSITION_FOLLOWING)) &&
+      editTitle.test(n.textContent.trim())) ? dialog : null;
+  }
+  function editSave(dialog){
+    if(dialog.querySelectorAll('[contenteditable=true],textarea,input[type=text]').length!==1 ||
+        dialog.querySelector('[data-icon*="send" i],[aria-label="Send" i],[aria-label="发送"]'))return null;
+    const icon='[data-icon="checkmark"],[data-icon="wds-ic-checkmark"],[data-icon="wds-ic-checkmark-filled"],[data-icon="checkmark-medium"],[data-icon="check"]';
+    const saves=[...dialog.querySelectorAll('button,[role=button],[tabindex="0"]')].filter(b=>
+      b.closest(editModal)===dialog && !b.closest('header,[contenteditable],.message-in,.message-out,[data-message-id],[role=menu],[data-tr-owned]') &&
+      !b.querySelector('button,[role=button],[contenteditable]') &&
+      (/^(?:save edit|save changes|保存编辑|保存修改)$/i.test((b.ariaLabel || b.title || '').trim()) ||
+       (b.matches(icon) || b.querySelector(icon)) && /^(?:save|confirm|done|保存|确认|确定|完成|儲存|確定)?$/i.test((b.ariaLabel || b.title || '').trim())));
+    return saves.length===1 ? saves[0] : null;
+  }
   function nativeEdit(footer){
+    if(footer?.matches(editModal))return editDialog(footer) && editSave(footer);
     // A checkmark in a quote, menu or a changed Send icon isn't an edit.
     const save=footer?.querySelector('[data-icon="checkmark"]')?.closest('button,[role=button]');
     if(!save || footer.querySelector('[data-icon*="send" i],[aria-label="Send" i],[aria-label="发送"]'))return null;
     return /^(?:save edit|save changes|保存编辑|保存修改)$/i.test(save.ariaLabel || save.title || '') ? save : null;
   }
-  // Only called for chat editors selected by the common adapter. Losing a
-  // role, label or footer must not turn a new message into a native edit.
+  // Only the legacy in-footer editor retains native edit handling.
+  // A dialog must never fall back to saving its prefilled body.
   function requiresInline(el) {
-    return !!el && (!nativeEdit(el.closest('#main footer')) || !!captionArea(el));
+    return !!el && (!!el.closest(editModal) || !nativeEdit(el.closest('#main footer')) || !!captionArea(el));
   }
   function waContactControl(target) {
     if (!target?.closest) return false;
@@ -124,6 +181,8 @@ function whatsapp() {
     pendingThread:mark=>mark==='wa:pending',
     requiresInline,
     nativeEdit,
+    editDialog,
+    isEditConfirm: b=>!!b.closest(editModal) && nativeEdit(b.closest(editModal))===b,
     missingInline(){
       return [...document.querySelectorAll('#main footer [role=textbox],[data-testid*="compose" i] [role=textbox]')]
         .find(el=>!nonChat(el) && !waContactControl(el) && el.getClientRects().length &&
@@ -131,15 +190,9 @@ function whatsapp() {
     },
     recording: el=>!!el?.closest('footer')?.querySelector('[data-icon="ptt-stop"],[data-icon="ptt-pause"],[data-testid="ptt-recording"]'),
     captionArea,
-    captionBoundary(node){
-      if(node.matches('input[type=text],textarea,[contenteditable=true]'))return captionArea(node);
-      if(!node.matches('button,[role=button],input[type=submit]'))return null;
-      for(const field of document.querySelectorAll('[contenteditable=true],textarea,input[type=text]')){
-        const area=captionArea(field);
-        if(area?.contains(node))return area;
-      }
-      return null;
-    },
+    captionBoundary,
+    captionExtras,
+    captionControl,
     watchCaption(el){
       const area=captionArea(el);
       if(!area)return null;
@@ -155,6 +208,10 @@ function whatsapp() {
     inlineComposer(el) {
       const preview=captionArea(el);
       if(preview)return {caption:true,footer:preview,pane:preview.closest('#main') || preview};
+      const dialog=editDialog(el);
+      if(dialog && dialog.querySelectorAll('[contenteditable=true],textarea,input[type=text]').length===1 &&
+          el.matches('[contenteditable=true],textarea,input[type=text]') && !el.closest('.message-in,.message-out,[data-message-id]'))
+        return {editing:true,footer:dialog,pane:dialog};
       const footer=el?.closest('#main footer');
       if(!footer || !el.matches('[contenteditable=true][role=textbox]') ||
           el.closest('[role=dialog],dialog,[data-testid*="caption" i]') ||
@@ -387,13 +444,26 @@ function whatsapp() {
       }
       return {
         setupSidebarResize,
+        watchEdit(input){
+          const dialog=editDialog(input);
+          if(!dialog)return null;
+          // A portal without a chat ID stays "pending" across navigation.
+          // Bind pending work to the underlying chat and original message.
+          const main=document.querySelector('#main'),thread=main && waStamp(main);
+          const original=()=>dialog.querySelector('.message-out,[data-testid="msg-container"]');
+          const bubble=original(),message=bubble?.closest('[data-id],[data-message-id]');
+          const key=()=>message?.dataset.id || message?.dataset.messageId;
+          const before=key();
+          return ()=>dialog===editDialog(input) && main===document.querySelector('#main') &&
+            (!main || thread===waStamp(main)) && bubble===original() && before===key();
+        },
         picking: (el) =>
           !!el &&
           [
             ...document.querySelectorAll(
               '[data-testid="emoji-picker"],[data-testid="emoji-panel"],[data-testid="emoji-picker-panel"],[data-testid="expression-picker"],[data-testid="emoji-picker-container"],[role="dialog"] [data-emoji],footer [aria-expanded="true"],[data-emoji-index="0"],footer [data-icon="keyboard"]',
             ),
-          ].some((n) => visible(n)),
+          ].some((n) => visible(n) && !(n.hasAttribute('data-emoji') && n.closest('.message-out,[contenteditable]') && editDialog(n))),
         threadKey(node) {
           let id = '';
           const receive = (e) => {

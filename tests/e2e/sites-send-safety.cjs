@@ -15,7 +15,7 @@ const editorKind=site=>site.includes('messenger')||site.includes('whatsapp')?'le
   site.includes('facebook')?'draft':site.startsWith('www.instagram')?'slate':
   site.startsWith('instagram')?'prose':site.includes('snapchat')?'react':
   site.startsWith('pof.com')?'input':'textarea';
-const fixture=site=>{
+const fixture=(site,wide=false)=>{
   const popup=/^(?:www\.)?(?:facebook|instagram)\.com\/$/.test(site);
   const snap=site.includes('snapchat.com')&&site.endsWith('?enter');
   const sendLabel=site.includes('whatsapp')?'Save edit':site.includes('messenger.com')?'Press enter to send':site.includes('facebook.com')?'按 Enter 键发送':'Send';
@@ -28,7 +28,7 @@ const fixture=site=>{
   <main id="main" data-conversation-id="chat-123"><header><span title="Alice">Alice</span></header><div id="conversation-message-list" data-id="false_123456789@c.us_ABC"></div>
   <footer ${popup?'role="dialog"':''}>
     <form class="${snap?'chat-input':'csms-chat-composer-frame'}">
-      <div class="${snap?'chat-composer-content':'csms-chat-composer-frame__content'}">${field}</div>
+      <div class="${snap?'chat-composer-content':'csms-chat-composer-frame__content'}">${field.replace('id="entry"','id="entry" style="width:'+(wide||site.includes('whatsapp')?480:110)+'px;min-height:34px"')}</div>
       ${snap?'<button type="button" aria-label="Emoji">😊</button>':'<div class="csms-chat-composer-frame__action"><button id="go" type="button" '+(site.includes('whatsapp')?'data-icon="checkmark" ':'')+'class="csms-chat-composer-action--active" aria-label="'+sendLabel+'">'+(sendLabel==='Send'?'Send':'')+'</button></div>'}
     </form>
   </footer></main></div>
@@ -846,9 +846,10 @@ async function routeChecks(page) {
           if(noTitle)document.querySelector('header').remove();
         },{noTitle:label===hostname+'/messaging',stable:action==='stableId'});
         await field.evaluate(mountEditor,'textarea');
+        if(hostname.includes('textnow'))assert.equal(await field.getAttribute('data-bt-adfill'),null);
         if(action==='normal'){
           await send.click();
-          assert.ok(prompts.pop()?.includes(label),url+' missing confirmation label '+label);
+          assert.deepEqual(prompts,[],url+' legacy setting cannot enable Chinese originals');
           assert.deepEqual(await page.evaluate(()=>sent),[]);
         }
         await field.press('Enter');
@@ -869,7 +870,7 @@ async function routeChecks(page) {
         assert.deepEqual(await page.evaluate(()=>sent),expected?[['click','Hello']]:[],url+' '+action);
       }
     }
-    console.log('PASS query, hash, fixed URL, manual labels and late conversation/draft changes');
+    console.log('PASS query, hash, fixed URL, disabled legacy override and late conversation/draft changes');
   }finally{
     page.off('dialog',answer);
     if(previous===undefined)delete store['bt:hanMode:v1'];else store['bt:hanMode:v1']=previous;
@@ -877,6 +878,55 @@ async function routeChecks(page) {
   }
 }
 
+// Exercise the overlay at normal widths and the guarded native editor
+// on the same hosts in the compact fixtures below.
+async function safeRoutes(browser){
+  const panel=require('../fixtures/safe-panel.cjs');
+  const page=await browser.newPage();
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({
+    contentType:'text/html',body:fixture(r.request().url().slice(8),true)
+  }):r.abort());
+  const session=await page.context().newCDPSession(page);
+  await attach(session,[]);
+  const old=hooks.fetch;
+  hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
+    body:Buffer.from(JSON.stringify([{translations:[{text:'Hello',to:'en'}]}])).toString('base64')});
+  try {
+    for(const site of [...sites.slice(1,-3),'web.snapchat.com/?enter','www.snapchat.com/web?enter']){
+      const url='https://'+site;
+      store['gm:translate:chat-tr-all-v3:'+new URL(url).origin]={
+        draft:'edge',reverse:'off',bubble:'off',lang:'en',sendMode:'quick',livePreview:false,
+        btFreeDefaultV4:true,btLaneFixV1:true,btLocalGoneV1:true
+      };
+      await page.goto(url);
+      await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+      await page.locator('#entry').evaluate(mountEditor,editorKind(site));
+      const ui=await panel(page,session);
+      await ui.fill('field','测试内容');
+      await session.send('Input.imeSetComposition',{text:'ni',selectionStart:2,selectionEnd:2});
+      await page.keyboard.press('Enter');
+      assert.deepEqual(await page.evaluate(()=>[sent,draft]),[[],'你好']);
+      await session.send('Input.insertText',{text:'你'});
+      await page.waitForTimeout(130);
+      await page.keyboard.press('Enter');
+      await ui.until(s=>s.field.value==='Hello');
+      assert.deepEqual(await page.evaluate(()=>[sent,draft]),[[],'']);
+      await ui.fill('field','Hello there 😊');
+      await ui.click('send');
+      await ui.until(s=>!s.field.busy && s.field.value==='');
+      const event=site.endsWith('?enter')?'keydown':'click';
+      assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊']],site);
+      await ui.fill('field','OK');
+      await page.keyboard.press('Enter');
+      await ui.until(s=>!s.field.busy && s.field.value==='');
+      assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊'],[event,'OK']],site);
+      assert.deepEqual(errors,[]);
+      console.log('PASS safe input, IME, replacement, manual edits, emoji, click and Enter',site);
+    }
+  }finally{hooks.fetch=old;await page.close();}
+}
 (async()=>{
   const browser=await chromium.launch();
   try{
@@ -888,6 +938,7 @@ async function routeChecks(page) {
       contentType:'text/html',body:fixture(r.request().url().slice(8))
     }):r.abort());
     await editorBoundaries(page);
+    await safeRoutes(browser);
     const log=[];
     await attach(await page.context().newCDPSession(page),log,{loseHello:true});
     page.setDefaultTimeout(5000);

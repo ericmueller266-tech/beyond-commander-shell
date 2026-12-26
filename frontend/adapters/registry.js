@@ -1,6 +1,25 @@
 // Each world selects its own adapter. A same-document navigation can change
 // eligibility without changing origin, so active() always reads the current path.
 function resolveAdapter() {
+  // Preserve the guarded native path for editors initially too small to
+  // show the field and its status. Once attached, a resize must never make
+  // the underlying draft eligible for a native send.
+  function safeInput(locate) {
+    const attached=new WeakSet();
+    function inlineComposer(el) {
+      if(!el?.isConnected)return null;
+      const parts=locate(el);
+      if(!parts?.footer)return null;
+      const r=el.getBoundingClientRect();
+      if(!attached.has(el) && (r.width<130 || r.height<12))return null;
+      attached.add(el);
+      return {pane:parts.footer.parentElement || parts.footer,...parts};
+    }
+    return {
+      inlineComposer,
+      requiresInline:el=>!!el && (attached.has(el) || !!inlineComposer(el)),
+    };
+  }
   const factories = [
 // #factories
   ];
@@ -20,7 +39,7 @@ function resolveAdapter() {
   const impl = create();
   const active = () => (def.desktop || location.protocol==='https:') && (impl.active?.() ?? true);
   return {
-    ...def, ...impl, active, matchHost:()=>matchHost(def),
+    ...def, ...impl, ...(impl.safeArea ? safeInput(impl.safeArea) : {}), active, matchHost:()=>matchHost(def),
     chatPage(target, legacy) {
       if (impl.chatPage) return impl.chatPage(target,legacy);
       if (active()) return true;

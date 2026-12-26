@@ -551,9 +551,3 @@ body:not(.win-max):not(.no-round):not(.menu-window) .app::after { display:none; 
 :root[data-theme] body .modal select option{color:var(--g-ink);background:var(--surface)}
 :root[data-theme] body :is(input[type=checkbox],input[type=radio],input[type=range]){accent-color:var(--accent)}
 :root[data-theme] body input::file-selector-button{background:var(--panel-2);color:var(--g-ink);border:1px solid var(--line);border-radius:9px;padding:6px 12px;font:inherit}
-
-#netSpeed{flex:none;align-self:center;white-space:pre;font:600 11px/1.25 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--g-ink-2);padding:0 6px;min-width:78px}
-#netSpeed:not(.disconnected){color:light-dark(#047c67,#51e2bf);font-size:12px}
-@media(max-width:850px){#netSpeed{font-size:10px;padding:0 2px;min-width:64px}}
-
-#netSpeed.disconnected{color:light-dark(#c63340,#ffa08c);font-size:12px}

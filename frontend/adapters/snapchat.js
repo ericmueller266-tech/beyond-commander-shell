@@ -1,5 +1,5 @@
 function snapchat() {
-  function snapEnter(el, adapter) {
+  function snapEnter(el, adapter, overlayFocused) {
     if (
       location.protocol !== 'https:' ||
       !(
@@ -9,7 +9,7 @@ function snapchat() {
     )
       return false;
     if (
-      el !== document.activeElement ||
+      (!overlayFocused && el !== document.activeElement) ||
       adapter.editorAt(el) !== el ||
       adapter.editors().length !== 1 ||
       el.closest(
@@ -61,6 +61,11 @@ function snapchat() {
     active: () => location.hostname === 'web.snapchat.com' || location.pathname.startsWith('/web'),
     isEnterOnly: snapEnter,
 // #messages
+    safeArea(el) {
+      const footer=el.closest('footer,[data-testid*=compose i],[class*=composer i],[class*=chat-input i],[class*=message-input i],form') || (el.matches('[aria-label*=chat i],[aria-label*=message i],[data-placeholder*=chat i]') &&
+        el.parentElement);
+      return footer && {footer};
+    },
     messages() {
       return { fallback: true };
     },

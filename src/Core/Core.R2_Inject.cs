@@ -25,7 +25,7 @@ internal static partial class Core
     static string injectIsolated, injectMain;
     static bool injectLoadLogged;
 
-    sealed class PatchPage { public long settingsRevision,hanRevision; public Cdp cdp; public string sid, label;
+    sealed class PatchPage { public long settingsRevision; public Cdp cdp; public string sid, label;
         int context;
         public bool greenDirty, greenUncertain;
         public int signalEditorContext;
@@ -416,7 +416,7 @@ internal static partial class Core
         if (string.IsNullOrWhiteSpace(text) || text.Length > 12000) return "block";
         if (stage == "write") return DraftDecision(text, language);
         bool han = SignalBridge.BridgeSendApi.ChineseProblem(text) != null;
-        if (stage == "confirmed") return han ? DraftDecision(text, "zh-CN") : "block";
+        if (stage == "confirmed") return han && language == "zh-CN" ? DraftDecision(text, language) : "block";
         if (stage != "send" || (han && language is not ("yue" or "ja"))) return "block";
         return DraftDecision(text, language);
     }
@@ -866,12 +866,7 @@ internal static partial class Core
                             if (itemKey.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal))
                                 items[itemKey] = AiKeys.Strip(incoming, J.Get(envStore.Get(false, new[] { itemKey }), itemKey))?.DeepClone();
                         if(page.ctx!=ctx||page.cdp.Closed)throw new Exception("页面已切换，请重新操作。");
-                        if(items.ContainsKey(PatchStore.HanKey)){
-                            var host=J.Str(d,"hanHost");
-                            if(host==null||items.Count!=1||items[PatchStore.HanKey] is not JsonObject modes)throw new IOException("请重新载入补丁。");
-                            await envStore.SetHan(host,J.IsTrue(modes[host]),()=>page.ctx==ctx&&!page.cdp.Closed&&!quitting,
-                                changes=>DeliverSettings(key,changes,true));
-                        }else broadcastStorage(key,envStore.Set(items));
+                        broadcastStorage(key,envStore.Set(items));
                         break;
                     }
                 case "railLayoutAll":
@@ -1051,7 +1046,7 @@ internal static partial class Core
         }
     }
 
-    static async Task<bool> DeliverSettings(string key, JsonObject changes,bool han=false)
+    static async Task<bool> DeliverSettings(string key, JsonObject changes)
     {
         if(changes.Count==0)return true;
         var expr=StorageEvent(changes);
@@ -1059,10 +1054,10 @@ internal static partial class Core
         async Task<bool> Deliver(PatchPage p)
         {
             int ctx=p.ctx;var connection=p.cdp;var session=p.sid;
-            long revision=han?++p.hanRevision:++p.settingsRevision;
+            long revision=++p.settingsRevision;
             bool Current()=>!quitting&&!connection.Closed&&p.cdp==connection&&p.sid==session&&p.ctx==ctx&&
                 !p.green&&(patchPages.Contains(p)||sdLinks.ContainsValue(p))&&envKeyFor(connection)==key&&
-                (han?p.hanRevision:p.settingsRevision)==revision;
+                p.settingsRevision==revision;
             for(int attempt=0;attempt<3;attempt++){
                 if(attempt>0)await Task.Delay(250*attempt);
                 if(!Current())return false;
@@ -1095,7 +1090,6 @@ internal static partial class Core
             if (p.ctx > 0 && envKeyFor(p.cdp) == key)
             {
                 if(settings)p.settingsRevision++;
-                if(changes.ContainsKey("bt:hanMode:v1"))p.hanRevision++;
                 Js.Fire(Js.Catch(p.cdp.Send("Runtime.evaluate", new { contextId = p.ctx, expression = expr }, 15000, p.sid)));
             }
     }

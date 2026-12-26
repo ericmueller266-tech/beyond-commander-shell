@@ -17,6 +17,9 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.setDefaultTimeout(3500);
+    // 准备测试资源时一次读完，避免首次导航的每个并发请求都等磁盘。页面仍加载全部样式和脚本。
+    const resources=new Map(fs.readdirSync(pub).filter(name=>/^[\w-]+\.(css|js)$/.test(name))
+      .map(name=>[name,{contentType:name.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(path.join(pub,name))}]));
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
       const name = url.pathname.slice(1);
@@ -24,7 +27,7 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       if(name==='image-editor.js')return route.fulfill({contentType:'text/javascript',body:read(name).replace("attachShadow({mode:'closed'})","attachShadow({mode:'open'})")});
       if(!name)return route.fulfill({contentType:'text/html',body:read('index.html')
         .replace(/<script[^>]*src="\/(?:lan-session|app)\.js[^>]*><\/script>/g,'')});
-      if(/^[\w-]+\.(css|js)$/.test(name))return route.fulfill({path:path.join(pub,name)});
+      if(/^[\w-]+\.(css|js)$/.test(name))return resources.has(name)?route.fulfill(resources.get(name)):route.abort();
       return route.fulfill({json:{}});
     });
     await page.goto('http://localhost/');
@@ -92,21 +95,58 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       eval(js);
     },source.slice(source.indexOf('function installReplyClock('),source.indexOf('let replyClock;'))+
       source.slice(source.indexOf("const clock=document.createElement('button');"),source.indexOf("  document.addEventListener('bt-reply-jump'")));
+    await page.evaluate(async js=>{
+      const {el}=await import('/picker-dom.js'),{contactClickMatches}=await import('/recipient-guard.js');
+      const state={activeId:'a'},openConversation=id=>window.opened=id,traceRecipient=()=>{};
+      const typingVisible=()=>false,typingReady=false,typingReceivedAt=null,listReceiptStatus=()=>false,previewText=()=>'Hello';
+      const colorFor=()=>'blue',initials=t=>t[0],chatZones={clock:()=>({list:()=>'01:00'})};
+      const list=document.querySelector('#conversationList');
+      eval(js+'\nfor(const c of [{id:"a",title:"Alice"},{id:"b",title:"Bob",unreadCount:12},{id:"c",title:"Carol",markedUnread:true}])list.append(buildConversationRow(c));');
+    },source.slice(source.indexOf('function avatarEl('),source.indexOf('// Contact time zones'))+
+      source.slice(source.indexOf('function buildConversationRow('),source.indexOf('let conversationsLoading'))+
+      source.slice(source.indexOf('// Keep the native conversation rows'),source.indexOf('})();',source.indexOf('// Keep the native conversation rows'))+5));
+    const side=page.locator('#app > .sidebar'),handle=side.locator('.bt-side-resize');
+    const dragSide=async dx=>{
+      const b=await handle.boundingBox(),x=b.x+b.width/2,y=b.y+b.height/2;
+      await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+dx,y,{steps:8});await page.mouse.up();
+    };
+    const defaultWidth=(await side.boundingBox()).width;
+    await dragSide(66);
+    assert.equal((await side.boundingBox()).width,defaultWidth+66);
+    await dragSide(70-defaultWidth-66);
+    assert.equal((await side.boundingBox()).width,64);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('bt-signal-sidebar-w')),'64');
+    const rows=side.locator('.conv');
+    assert.equal(await rows.locator('.conv-avatar:visible').count(),3);
+    assert.equal(await rows.locator('.conv-preview:visible').count(),0);
+    assert.equal(await rows.locator('.conv-badge:visible').count(),2);
+    assert.equal(await rows.nth(1).getAttribute('title'),'Bob');
+    const badge=await rows.nth(1).locator('.conv-badge').boundingBox();
+    assert.ok(badge.x>0 && badge.x+badge.width<=64);
+    await rows.nth(1).locator('.conv-avatar').click();
+    assert.equal(await page.evaluate(()=>window.opened),'b');
+    await side.locator('.bt-side-find').click();
+    assert.ok(await page.locator('#search').evaluate(n=>n===document.activeElement));
+    await handle.press('Home');
+    await page.setViewportSize({width:750,height:600});
+    assert.equal(await handle.isVisible(),false);
+    assert.notEqual(await page.locator('.search-wrap').evaluate(n=>getComputedStyle(n).display),'none');
+    await page.setViewportSize({width:1280,height:720});
+    assert.equal((await side.boundingBox()).width,64);
+    await dragSide(170);
+    assert.equal((await side.boundingBox()).width,234);
+    assert.equal(await rows.locator('.conv-preview:visible').count(),3);
+    await handle.dblclick();
+    assert.equal((await side.boundingBox()).width,defaultWidth);
+    assert.equal(await page.evaluate(()=>localStorage.getItem('bt-signal-sidebar-w')),null);
+    console.log('PASS Signal contact sidebar drag, avatars, unread, search and drawer');
     const rail=page.locator('#bt-rail');
-    assert.deepEqual(await rail.locator('[data-bt-action]').evaluateAll(nodes=>nodes.map(n=>n.dataset.btAction)),['translate','replies','crm','media','replyClock','tools','more','han','settings','appearance','collapse']);
+    assert.deepEqual(await rail.locator('[data-bt-action]').evaluateAll(nodes=>nodes.map(n=>n.dataset.btAction)),['translate','replies','crm','media','replyClock','tools','more','settings','appearance','collapse']);
     const more=rail.locator('[data-bt-action=more]');
     const menu=page.locator('#bt-more-tools');
     await more.click();
-    const protection=rail.locator('[data-bt-action=han]');
-    const guardAction=menu.getByRole('button',{name:'拦中文',exact:true});
-    await guardAction.evaluate(n=>n.click());
-    assert.equal(await protection.getAttribute('aria-pressed'),'true');
-    for(const [name,state] of [['拦中文','false'],['放中文','true']]){
-      await more.click();
-      await menu.getByRole('button',{name,exact:true}).click();
-      assert.equal(await protection.getAttribute('aria-pressed'),state);
-    }
-    await more.click();
+    assert.equal(await page.locator('[data-bt-action=han],.han-toggle').count(),0);
+    assert.equal(await menu.getByText(/放中文|拦中文/).count(),0);
     await menu.getByText('收起',{exact:true}).click();
     await rail.getByRole('button',{name:'展开侧边栏'}).click();
     await rail.locator('#translationFold summary').click({button:'right'});
@@ -125,7 +165,7 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     assert.equal(await rail.locator('[data-bt-action]').first().getAttribute('data-bt-action'),'replies');
     await layout.getByText('恢复默认').click();
     await page.keyboard.press('Escape');
-    for(const name of ['偏好','外观','拦中文','收起','术语']){
+    for(const name of ['偏好','外观','收起','术语']){
       if(!await menu.isVisible())await more.click();
       await menu.getByRole('button',{name:'固定'+name,exact:true}).click();
     }
@@ -136,6 +176,21 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     const box=selector=>page.locator(selector).boundingBox();
     for(const [width,height] of [[1280,800],[760,540],[390,620]]){
       await page.setViewportSize({width,height});
+      const originalTheme=await page.evaluate(()=>document.documentElement.dataset.theme);
+      for (const theme of ['light','dark']){
+        await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+        await rail.locator('[data-bt-action=collapse]').click();
+        const tab=rail.getByRole('button',{name:'展开侧边栏'});
+        const rect=await tab.boundingBox(),view=await box('#conversationView');
+        assert.equal(await tab.textContent(),'B');
+        assert.equal(rect.width,22);
+        assert.equal(rect.height,72);
+        assert.ok(Math.abs(rect.y+rect.height/2-view.y-view.height/2)<1);
+        assert.ok(Math.abs(rect.x+rect.width-view.x-view.width)<2);
+        assert.equal(await page.locator('#conversationView').evaluate(n=>getComputedStyle(n).paddingInlineEnd),'0px');
+        await tab.click();
+      }
+      await page.evaluate(t=>document.documentElement.dataset.theme=t,originalTheme);
       const timer=page.locator('#replyClockBtn');
       const [mic,tick,send]=await Promise.all(['#voiceBtn','#replyClockBtn','#sendBtn'].map(box));
       assert.ok(mic.x+mic.width<=send.x+1 && tick.x>=send.x+send.width-1 && tick.x+tick.width<=width+1,JSON.stringify({mic,tick,send}));
@@ -152,8 +207,9 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       const controls=await bar.boundingBox();
       assert.ok(controls.x+controls.width<=tick.x && controls.width<=360 && controls.height>controls.width && controls.y<header.y+65,'translation controls dock vertically');
       const composer=await box('#composerInput');
-      const guard=await box('.composer-safety > strong');
-      assert.ok(composer.y+composer.height<=height+1 && guard.x>=0 && guard.x+guard.width<=width+1);
+      assert.equal(await page.locator('.composer-safety').count(),0);
+      const sendRect=await box('#sendBtn');
+      assert.ok(composer.y+composer.height<=height+1 && sendRect.x>=0 && sendRect.x+sendRect.width<=width+1);
       await rail.locator('[data-bt-action=replies]').click();
       const replies=page.locator('#bt-dock .bt-reply-pane');
       await replies.getByRole('searchbox').waitFor();
@@ -200,7 +256,7 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
         assert.ok(rect.x>=0 && rect.y>=0 && rect.height>90);
         assert.equal(await dialog.locator(':scope > :visible').count(),1);
         assert.deepEqual(await box('#composerInput'),composer);
-        assert.deepEqual(await box('.composer-safety > strong'),guard);
+        assert.deepEqual(await box('#sendBtn'),sendRect);
         assert.equal(await dialog.evaluate(d=>[...d.querySelectorAll('*')].some(n=>
           !n.matches('textarea,select,input') && n.scrollHeight>n.clientHeight+1 &&
           ['auto','scroll'].includes(getComputedStyle(n).overflowY))),false);
@@ -233,11 +289,6 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       console.log('PASS Signal translation panels',width,height);
     }
     await page.setViewportSize({width:1360,height:830});
-    const shield=rail.locator('[data-bt-action=han]');
-    for(const state of ['false','true']){
-      await shield.click();
-      assert.equal(await shield.getAttribute('aria-pressed'),state);
-    }
     const collapse=rail.locator('[data-bt-action=collapse]');
     await collapse.click();
     assert.equal(await rail.locator('[data-bt-action]:visible').count(),0);
@@ -286,10 +337,18 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     await page.locator('#pickFace').click();
     await input.press('Enter');
     assert.deepEqual(await page.evaluate(()=>sent),['Back in chat','Hello😃','Hello 😃']);
+    await page.evaluate(()=>{switchChat('test','');quoteMessage('reply-1');});
+    await input.fill('Sounds good ');
+    await page.waitForTimeout(110); // A later picker action has its own input event.
+    await input.press('Control+End');
+    await page.locator('#pickFace').click();
+    assert.equal(await input.inputValue(),'Sounds good 😃');
+    await input.press('Enter');
+    assert.deepEqual(await page.evaluate(()=>sent.slice(3)),['Sounds good 😃'],'fresh reply plus site emoji');
     await input.fill('Reply 😊');
     await page.evaluate(()=>quoteMessage('reply-2'));
     await input.press('Enter');
-    assert.deepEqual(await page.evaluate(()=>sent),['Back in chat','Hello😃','Hello 😃','Reply 😊']);
+    assert.deepEqual(await page.evaluate(()=>sent),['Back in chat','Hello😃','Hello 😃','Sounds good 😃','Reply 😊']);
     assert.deepEqual(prompts,[]);
     await page.setViewportSize({width:1000,height:720});
     await page.evaluate(async()=>{
@@ -301,6 +360,10 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     const apple=page.getByRole('button',{name:'苹果截屏'});
     await apple.click();
     const phone=page.getByRole('dialog',{name:'手机截屏'});
+    const details=phone.locator('details').filter({hasText:'高级设置'});
+    assert.equal(await details.evaluate(n=>n.open),false);
+    await details.locator('summary').click();
+    for(const text of ['电量 %','信号格数','运营商'])assert.equal(await details.getByLabel(text,{exact:true}).isVisible(),true);
     await phone.getByRole('button',{name:'关闭',exact:true}).click();
     await apple.click();
     await phone.getByText('插入聊天框').click();

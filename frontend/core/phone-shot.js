@@ -626,9 +626,9 @@ function openPhoneShot(insert, initialFile) {
   field('mode','合成方式',[['cover','覆盖顶部'],['prepend','上方拼接'],['transparent','透明叠加']]);
   field('time','显示时间','time');
   field('netType','网络',[['wifi','Wi-Fi'],'5G','5G+','5G UC','5G UW','LTE','4G',['none','隐藏']]);
-  field('battery','电量 %',{min:0,max:100});
   field('dynamicIsland','灵动岛','checkbox');
-  const more=add('details',form);add('summary',more,'更多设置');
+  const more=add('details',form);add('summary',more,'高级设置');
+  field('battery','电量 %',{min:0,max:100},more);
   field('bgColor','背景颜色','color',more);
   field('theme','图标颜色',[['light','白色'],['dark','黑色']],more);
   field('barHeight','状态栏高度',{min:80,max:240},more);
@@ -660,7 +660,7 @@ function openPhoneShot(insert, initialFile) {
   }
   ok.onclick=async e=>{
     if(!e.isTrusted||!image||ok.disabled)return;
-    if(Object.values(controls).some(n=>!n.validity.valid||(!n.value&&n.type!=='text'))){hint.textContent='请检查时间、电量和更多设置中的数值。';return;}
+    if(Object.values(controls).some(n=>!n.validity.valid||(!n.value&&n.type!=='text'))){more.open=true;hint.textContent='请检查时间和高级设置中的数值。';return;}
     const mark=ticket;
     ok.disabled=pick.disabled=true;
     try{

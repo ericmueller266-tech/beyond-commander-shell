@@ -17,6 +17,11 @@ function pof() {
       return !this.chatPage();
     },
 // #messages
+    safeArea(el) {
+      const footer=pofReplyBox(el) &&
+        (el.closest('form,footer,[data-testid*=compose i]') || el.parentElement);
+      return footer && {footer};
+    },
     messages() {
       // POF（2026-11 用户导出的真实页面结构）：整页滚动；消息列表 ul#conversation-message-list（title="message list"），
       // 每条 li[data-testid="conversation-message-list-item"]：头像链接、带图标的“first contact”提示（#sent-a-first-contact）、

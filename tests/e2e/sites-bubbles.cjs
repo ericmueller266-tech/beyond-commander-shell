@@ -106,6 +106,9 @@ function layout(site,contextTest=false){
  }
  report.shotPin=(await p.locator('#bt-more-tools [aria-label="固定截屏"]').count())===(supportsImages?1:0);
  const editor=p.locator('#entry');
+ const panel=await p.locator('#bt-safe-composer').isVisible()?await require('../fixtures/safe-panel.cjs')(p,session):null;
+ const composingText=async text=>{if(!panel)return editor.evaluate((n,text)=>n===document.activeElement&&(n.value||n.innerText).includes(text),text);
+   const {field}=await panel.snapshot();return field.focused&&field.value.includes(text);};
  if(provider==='deepl'){
    await p.evaluate(()=>{
      window.signals=[];
@@ -132,19 +135,26 @@ function layout(site,contextTest=false){
      await editor.evaluate(n=>!(n.value||n.innerText))&&await p.evaluate(()=>sends===0);
    if(!report.typing)console.log('typing events',events);
    await p.evaluate(()=>{delete document.querySelector('main').dataset.threadId;});
-   await editor.focus();
+   if(panel)await panel.click('field');else await editor.focus();
    await session.send('Input.imeSetComposition',{text:'ming',selectionStart:4,selectionEnd:4});
    await p.waitForTimeout(450);
-   const held=await editor.evaluate(n=>n===document.activeElement&&(n.value||n.innerText).includes('ming'));
+   const held=await composingText('ming');
    await session.send('Input.insertText',{text:'明'});
    for(let n=0;n<30&&ime.length<2;n++)await p.waitForTimeout(50);
    // Separate the user's next Enter from the 80 ms candidate-commit guard.
    await p.waitForTimeout(120);
-   report.ime=held&&JSON.stringify(ime)==='[{"active":true},{"active":false}]'&&await editor.evaluate(n=>n===document.activeElement&&(n.value||n.innerText).includes('明'));
+   report.ime=held&&JSON.stringify(ime)==='[{"active":true},{"active":false}]'&&await composingText('明');
  }
+ if(panel){
+   await panel.fill('field','明天见');await p.keyboard.press('Enter');
+   await panel.until(s=>s.field.value==='See you tomorrow');
+   report.translateInput=await editor.evaluate(n=>!(n.value||n.innerText));
+ }else{
  await editor.fill('明天见');await editor.press('Enter');
  await p.waitForFunction(()=>{const n=document.querySelector('#entry');return (n.value||n.innerText).includes('See you tomorrow')},null,{timeout:3500}).catch(()=>{});
  report.translateInput=await editor.evaluate(n=>(n.value||n.innerText).includes('See you tomorrow'));
+
+ }
  if(provider==='deepl'&&site.includes('whatsapp')){
    await p.getByText(/^已替换/).first().waitFor();
    await p.locator('#bt-rail [data-bt-action="more"]').click();

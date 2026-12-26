@@ -3,56 +3,7 @@ const path=require('node:path');
 const {chromium}=require('playwright');
 const {html,mount}=require('../fixtures/safe-editors.cjs');
 const host=require('./inject-host.cjs');
-// Observe the closed shadow via DevTools. Keep the production bundles intact;
-// all actions go through real mouse/keyboard input, never element.click().
-async function panel(page, session) {
-  await page.locator('#bt-safe-composer').waitFor({state: 'attached'});
-  const {root} = await session.send('DOM.getDocument');
-  const {nodeId} = await session.send('DOM.querySelector', {nodeId: root.nodeId, selector: '#bt-safe-composer'});
-  const {node} = await session.send('DOM.describeNode', {nodeId, pierce: true});
-  const {object} = await session.send('DOM.resolveNode', {backendNodeId: node.shadowRoots[0].backendNodeId});
-  async function snapshot() {
-    const {result, exceptionDetails} = await session.send('Runtime.callFunctionOn', {
-      objectId: object.objectId, returnByValue: true,
-      functionDeclaration: `function(){
-        if(!this.host.isConnected)throw Error('panel detached');
-        return Object.fromEntries([...this.querySelectorAll('[data-safe]')].map(el=>{
-          const b=el.getBoundingClientRect(), x=b.x+b.width/2, y=b.y+b.height/2;
-          return [el.dataset.safe, {value:el.value??el.textContent, placeholder:el.placeholder, disabled:el.disabled, busy:el.ariaBusy==='true', readOnly:el.readOnly, x, y,
-            visible:b.width>0&&b.height>0&&getComputedStyle(el).visibility==='visible',
-            clickable:el.contains(this.elementFromPoint(x,y))}];
-        }));
-      }`
-    });
-    assert(!exceptionDetails, exceptionDetails?.exception?.description);
-    return result.value;
-  }
-  async function until(predicate) {
-    const deadline = Date.now() + 10000;
-    let state;
-    do {
-      state = await snapshot();
-      if (predicate(state)) return state;
-      await page.waitForTimeout(40);
-    } while (Date.now() < deadline);
-    assert.fail(`Panel condition ${predicate} not reached: ${JSON.stringify(state)}`);
-  }
-  async function click(key, twice = false) {
-    const state = await until(s => s[key]?.clickable && !s[key].disabled);
-    const {x,y} = state[key];
-    if (twice) await page.mouse.dblclick(x,y);
-    else await page.mouse.click(x,y);
-  }
-  async function fill(key, value) {
-    await click(key);
-    await page.keyboard.press('Control+a');
-    await page.keyboard.insertText(value);
-    await until(s => s[key].value === value);
-  }
-  return {snapshot, until, click, fill};
-}
-
-
+const panel=require('../fixtures/safe-panel.cjs');
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
   const page=await browser.newPage({viewport:{width:1280,height:820}});
@@ -273,7 +224,8 @@ async function panel(page, session) {
       let signal,release;
       const reached=new Promise(resolve=>{signal=resolve;});
       const result=new Promise(resolve=>{release=resolve;});
-      host.hooks.verifyDraft=async d=>{
+      const hook=stage==='inspect'?'inspectDraft':'verifyDraft';
+      host.hooks[hook]=async d=>{
         if(d.stage!==stage)return 'ok';
         signal();
         return result;
@@ -282,7 +234,7 @@ async function panel(page, session) {
         async ready(){
           assert(await Promise.race([reached.then(()=>true),page.waitForTimeout(4000)]),'missing '+stage);
         },
-        resume(decision='ok'){delete host.hooks.verifyDraft;release(decision);}
+        resume(decision='ok'){delete host.hooks[hook];release(decision);}
       };
     }
     const noNativeChinese=async()=>assert.deepEqual(await page.evaluate(()=>edits.filter(t=>/\p{Script=Han}/u.test(t))),[]);
@@ -431,8 +383,30 @@ async function panel(page, session) {
     assert.deepEqual(await page.evaluate(()=>pulses),Array.from({length:3},()=>[['on','123456789@c.us'],['off','123456789@c.us']]).flat());
     assert.equal(await page.locator('#bt-safe-composer').evaluate(el=>el.style.getPropertyValue('--composer-bg')),'rgb(36, 38, 38)');
     console.log('PASS inline typing on clear, dispatch and switch, native surface');
+    await load();await page.evaluate(()=>draft('Old reply 😊'));
+    await ui.click('field');await page.keyboard.press('Shift+Enter');
+    assert.equal(await native(),'Old reply 😊');
+    await enter();await page.waitForFunction(()=>!bodyText());
+    assert.deepEqual(await sent(),[]);
+    await load();await page.evaluate(()=>draft('Other old draft'));
+    await page.locator('#go').click();await page.waitForFunction(()=>!bodyText());
+    assert.deepEqual(await sent(),[]);
+    await load();
+    await page.evaluate(()=>draft('Draft A'));
+    const switching=holdCheck('inspect');
+    await fill('第一条');await enter();await switching.ready();
+    await change();await wait('');await page.evaluate(()=>draft('Draft B'));
+    switching.resume('match');
+    await ui.click('field');await page.keyboard.insertText('第二条');
+    await wait('第二条');assert.equal(await native(),'Draft B');assert.deepEqual(await sent(),[]);
+    await load();
+    await page.evaluate(()=>draft('Old draft'));
+    output='阿萨';attempts=0;
+    await fill('阿萨');await enter();await ui.until(s=>s.status.value.includes('重译后仍有中文'));
+    assert.equal(attempts,2);assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
+    output='Hello';await fill('Ready 😊');await enter();await expectSent('Ready 😊');
+    console.log('PASS automatic web draft cleanup, empty send and retry after short echoed translation');
     await load();await page.evaluate(()=>draft('old draft'));await ui.until(s=>s.field.visible);
-    await page.locator('#go').click();assert.deepEqual(await sent(),[]);
     await fill('Plain text');await enter();await expectSent('Plain text');
     const assertCleared=async(old,final)=>{
       const edits=await page.evaluate(()=>window.edits);
@@ -510,6 +484,9 @@ async function panel(page, session) {
     assert.equal(await native(),'');await enter();await expectSent(output);
     await load('quick','zh-CN');await fill('中文目标');await enter();await expectSent('中文目标');
     for(const [lang,answer] of [['ja','明日です'],['yue','聽日見啦']]){
+      await load('quick',lang);output=lang==='ja'?'未翻译です':'未翻译';attempts=0;
+      await fill(output);await enter();await ui.until(s=>s.status.value.includes('重译后仍'));
+      assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
       await load('quick',lang);output=answer;await fill('明天见');await enter();await wait(answer);
       await enter();await expectSent(answer);
     }
@@ -588,12 +565,12 @@ async function panel(page, session) {
     await load();await page.evaluate(()=>draft('原生草稿'));
     await ui.until(s=>s.field.visible && !s.field.value && !s.toggle && !s.restore && !s.native && !s.import);
     await ui.click('shield');await fill('新消息');await enter();await wait('Hello');
-    assert.equal(await native(),'原生草稿');
+    assert.equal(await native(),'');
     await page.evaluate(()=>draft('new text'));await wait('Hello');
     assert.equal(await native(),'new text');assert.deepEqual(await sent(),[]);
     await fill('Edited 😊');await ui.click('send');await expectSent('Edited 😊');
     await assertCleared('new text','Edited 😊');
-    console.log('PASS foreign direct, emoji, old preferences ignored, replace only on send');
+    console.log('PASS foreign direct, emoji, old preferences ignored, clear before translation and replace fresh residue on send');
     await load();
     await ui.click('field');
     await page.keyboard.press('@');
@@ -657,6 +634,125 @@ async function panel(page, session) {
       await page.locator('#media').evaluate(n=>n.remove());
     }
     console.log('PASS independent pure file, picture, video and voice with unrelated Chinese draft');
+    // A portal edits a previous message while the chat underneath still has both drafts.
+    const openEdit=async (heading='编辑消息',icon='wds-ic-checkmark')=>{
+      await load();
+      await fill('待发草稿');
+      await page.evaluate(()=>draft('old draft'));
+      await page.evaluate(({heading,icon})=>{
+        const dialog=document.createElement('div');
+        dialog.id='edit-dialog';
+        dialog.setAttribute('role','dialog');
+        dialog.style.cssText='position:fixed;top:80px;left:300px;width:560px;background:white;padding:20px;z-index:30';
+        dialog.innerHTML='<header><button aria-label="关闭">×</button><span>'+heading+'</span></header>'+
+          '<div class="message-out"><span>Morning <img alt="😍"></span></div>'+
+          '<div class="line" data-testid="conversation-compose-box">'+
+          '<div style="flex:1;white-space:pre-wrap" contenteditable="true" role="textbox" id="caption" aria-label="消息"></div>'+
+          '<button aria-label="表情">☺</button><button id="save-edit" type="button"><span data-icon="'+icon+'"><svg width="20" height="20"><path d="M1 10 L8 17 L18 3"/></svg></span></button></div>';
+        document.body.append(dialog);
+        window.saved=[];
+        window.handleDeletion=true;
+        mountCaption('Morning ');
+        window.changes=[];
+        new MutationObserver(()=>changes.push(captionText())).observe(dialog.querySelector('#caption'),{subtree:true,characterData:true,childList:true});
+        dialog.querySelector('header button').onclick=()=>dialog.remove();
+        dialog.querySelector('#save-edit').onclick=()=>{saved.push(captionText());dialog.remove()};
+        if(heading==='Edit message'){
+          const header=dialog.querySelector('header');
+          header.replaceWith(...header.childNodes);
+          const save=dialog.querySelector('#save-edit');
+          for(let i=0;i<14;i++){
+            const wrap=document.createElement('div');
+            save.replaceWith(wrap);wrap.append(save);
+          }
+        }
+        dialog.querySelector('#caption').focus();
+      },{heading,icon});
+      await page.waitForFunction(()=>captionText()==='Morning 😍');
+      await ui.until(s=>s.field.visible && s.field.placeholder==='编辑消息' && s.field.value==='Morning 😍');
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'bt-safe-composer');
+      await page.keyboard.press('End');
+      await page.keyboard.press('Backspace');await page.keyboard.press('Backspace');
+      await wait('Morning');
+      assert.equal(await page.evaluate(()=>captionText()),'Morning 😍');
+    };
+    const saved=()=>page.evaluate(()=>saved);
+    const checkEdit=async expected=>{
+      await page.waitForFunction(()=>saved.length);
+      await ui.until(s=>s.field.visible && s.field.value==='待发草稿');
+      assert.deepEqual(await saved(),[expected]);assert.deepEqual(await sent(),[]);
+      assert.equal(await native(),'old draft');
+      assert.equal(await page.locator('#bt-main-guard-alert:visible,#bt-safe-paused:visible').count(),0);
+    };
+    await openEdit();
+    const checks=log.filter(m=>m==='verifyDraft').length;
+    await page.locator('#save-edit svg').click();
+    await checkEdit('Morning');
+    assert(log.filter(m=>m==='verifyDraft').length>checks);
+    await openEdit('Edit message','checkmark');
+    await enter();await checkEdit('Morning');
+    await openEdit();
+    await fill('测试编辑');await page.locator('#save-edit svg').click();await wait('Hello');
+    assert.equal(await page.evaluate(()=>captionText()),'Morning 😍');
+    assert.deepEqual(await saved(),[]);
+    await page.keyboard.press('Control+z');await wait('测试编辑');
+    await enter();await wait('Hello');
+    await fill('Hey again 😊');await enter();await checkEdit('Hey again 😊');
+    assert(!(await page.evaluate(()=>changes.some(t=>/\p{Script=Han}/u.test(t)))));
+    console.log('PASS edit overlay prefill, emoji deletion, translated edit and isolated chat drafts');
+    await openEdit();await fill('临时修改');
+    await page.locator('#edit-dialog header button').click();
+    await ui.until(s=>s.field.visible && s.field.value==='待发草稿');
+    assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
+    assert.equal(await page.evaluate(()=>captionText()),'Morning 😍');
+    await openEdit();await page.keyboard.press('Control+a');await page.keyboard.press('Backspace');await wait('');
+    await enter();await page.locator('#save-edit').click();await page.waitForTimeout(250);
+    assert.deepEqual(await saved(),[]);assert.equal(await page.evaluate(()=>captionText()),'Morning 😍');
+    await wait('');
+    await fill('Safe revision');
+    host.hooks.verifyDraft=async()=> 'block';
+    await enter();await ui.until(s=>!s.field.busy && s.status.value.includes('未保存'));
+    delete host.hooks.verifyDraft;
+    assert.deepEqual(await saved(),[]);await wait('Safe revision');
+    await enter();await checkEdit('Safe revision');
+
+    await openEdit();
+    const saveCheck=holdCheck('send');
+    await page.locator('#save-edit').click();await saveCheck.ready();
+    await page.locator('#save-edit').evaluate(b=>{
+      const copy=b.cloneNode(true);
+      copy.onclick=b.onclick;b.replaceWith(copy);
+    });
+    saveCheck.resume();
+    await page.waitForTimeout(400);assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
+    for(const scenario of ['ambiguous','wrong title','changed chat']){
+      await openEdit();
+      if(scenario==='ambiguous')await page.evaluate(()=>{
+        const b=document.querySelector('#save-edit');b.after(b.cloneNode(true));
+      });
+      if(scenario==='wrong title')await page.evaluate(()=>{
+        document.querySelector('#edit-dialog header span').textContent='其他操作';
+        document.querySelector('#edit-dialog .message-out span').textContent='编辑消息';
+      });
+      if(scenario==='changed chat'){
+        await page.keyboard.insertText('中文');
+        let finish;
+        hold=new Promise(resolve=>{finish=resolve;});
+        await enter();
+        await ui.until(s=>s.status.value.includes('正在翻译'));
+        await change();finish();hold=null;
+        await page.waitForTimeout(600);
+        assert.equal(await page.evaluate(()=>captionText()),'Morning 😍');
+        await wait('Morning中文');
+      }
+      else{
+        await page.locator('#save-edit').first().click();await page.waitForTimeout(250);
+      }
+      await page.locator('#edit-dialog').evaluate(el=>el.remove());
+      await ui.until(s=>s.field.visible && s.field.value===(scenario==='changed chat'?'':'待发草稿'));
+      assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
+    }
+    console.log('PASS no save for ambiguous controls or quoted edit titles, no chat draft restored after switching');
     const openMedia=async (kind,lexical=false)=>{
       await page.evaluate(({kind,lexical})=>{
         const panel=document.createElement('section');
@@ -715,6 +811,86 @@ async function panel(page, session) {
       assert.equal(await native(),'');await noNativeChinese();
     }
     console.log('PASS real Lexical media caption beside an occupied chat, then resume chat');
+    // The preview can be a plain pane, with a caption several wrappers
+    // away from the clock and a non-button Send action in the bottom bar.
+    const splitPreview=async (kind,shape)=>{
+      await load();
+      await page.evaluate(()=>draft('Unrelated draft'));
+      await openMedia(kind,true);
+      await page.evaluate(shape=>{
+        const pane=document.querySelector('#preview'),cap=document.querySelector('#caption');
+        const first=document.querySelector('#mediaSend'),bar=document.createElement('div');
+        if(shape!=='dialog')pane.removeAttribute('role');
+        bar.style='display:flex;gap:12px;align-items:center';
+        bar.innerHTML='<button aria-label="设置定时消息" type="button"><span data-icon="clock">◷</span></button>';
+        bar.firstChild.onclick=()=>sent.push('clock');
+        first.before(bar);
+        const send=document.createElement('div');
+        send.id='mediaSend';send.style='display:grid;place-items:center;width:52px;height:52px;border-radius:50%';
+        if(shape!=='icon')send.tabIndex=0;
+        if(shape==='deep'){send.role='button';send.ariaLabel='发送';}
+        if(shape==='dialog')send.ariaLabel='发送 GIF';
+        send.innerHTML='<span data-icon="wds-ic-send-filled"><svg width="22" height="22"><path d="M1 1 L20 11 L1 21 Z"/></svg></span>';
+        send.onclick=first.onclick;first.remove();bar.append(send);
+        if(shape==='deep')for(const el of [cap,send]){
+          for(let i=0;i<15;i++){
+            const layer=document.createElement('div');
+            el.before(layer);layer.append(el);
+          }
+        }
+        window.captionEdits=[];
+        new MutationObserver(()=>captionEdits.push(captionText())).observe(cap,{subtree:true,childList:true,characterData:true});
+      },shape);
+      await ui.until(s=>s.field.visible && s.field.placeholder==='添加配文');
+    };
+    for(const [kind,shape,click] of [['gif','tab',false],['gif','tab',true],['gif','dialog',true],
+        ['gif','icon',false],['image','deep',false]]){
+      await splitPreview(kind,shape);
+      await fill('中文配文');await enter();await wait('Hello');
+      assert.deepEqual(await sent(),[]);
+      assert.equal(await page.evaluate(()=>captionText()),'');
+      await fill('Edited caption 😊');
+      if(click)await page.locator('#mediaSend svg').click();else await enter();
+      await page.waitForFunction(()=>window.sent.length>0);await wait('');
+      assert.deepEqual(await sent(),[[kind,'Edited caption 😊']]);
+      assert.equal(await native(),'Unrelated draft');
+      assert(!(await page.evaluate(()=>captionEdits.some(t=>/\p{Script=Han}/u.test(t)))));
+      assert(!(await page.locator('#bt-site-changed').isVisible()));
+    }
+    await splitPreview('gif','tab');
+    await page.locator('#mediaSend svg').click();
+    await page.waitForFunction(()=>window.sent.length>0);
+    assert.deepEqual(await sent(),[['gif','']]);assert.equal(await native(),'Unrelated draft');
+    await splitPreview('gif','tab');
+    await fill('中文配文');await page.locator('#mediaSend svg').click();await wait('Hello');
+    assert.deepEqual(await sent(),[]);assert.equal(await page.evaluate(()=>captionText()),'');
+    await fill('Hello 再见');await page.locator('#mediaSend svg').click();await wait('Hello');
+    assert.deepEqual(await sent(),[]);assert.equal(await page.evaluate(()=>captionText()),'');
+    console.log('PASS separate media toolbar, caption Enter and SVG click send only the approved media');
+    await page.locator('#mediaSend').evaluate(b=>b.setAttribute('aria-disabled','true'));
+    await enter();await ui.until(s=>!s.field.busy && s.status.value.includes('未发送'));
+    assert.deepEqual(await sent(),[]);assert.equal(await native(),'Unrelated draft');
+    await splitPreview('gif','tab');
+    await page.locator('#mediaSend').evaluate(b=>{
+      const other=b.cloneNode(true);other.id='duplicate';other.onclick=()=>sent.push('wrong');b.after(other);
+    });
+    await fill('中文配文');await enter();await wait('Hello');await enter();
+    await ui.until(s=>!s.field.busy && s.status.value.includes('配文发送按钮') && s.status.value.includes('未发送'));
+    assert(!(await page.locator('#bt-site-changed').isVisible()));
+    assert.deepEqual(await sent(),[]);await wait('Hello');
+    await page.locator('#duplicate').evaluate(n=>n.remove());
+    await enter();await page.waitForFunction(()=>window.sent.length>0);await wait('');
+    assert.deepEqual(await sent(),[['gif','Hello']]);assert.equal(await native(),'Unrelated draft');
+    await splitPreview('gif','tab');await fill('Reviewed caption');
+    const pendingCaption=holdCheck('send');
+    await enter();await pendingCaption.ready();
+    await page.locator('#mediaSend').evaluate(b=>{
+      const other=b.cloneNode(true);other.onclick=()=>sent.push('wrong');b.replaceWith(other);
+    });
+    pendingCaption.resume();
+    await ui.until(s=>!s.field.busy && s.field.value==='Reviewed caption');
+    assert.deepEqual(await sent(),[]);assert.equal(await native(),'Unrelated draft');
+    console.log('PASS ambiguous or replaced media control keeps the caption and never targets the chat');
     await load();await openMedia('gif',true);await fill('🤓🧐🧐🧐');
     const gifCheck=holdCheck('write');
     await page.locator('#mediaSend').click();await gifCheck.ready();

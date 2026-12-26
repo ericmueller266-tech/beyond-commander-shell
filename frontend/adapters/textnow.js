@@ -4,6 +4,11 @@ function textnow() {
     extra: true,
     active: () => location.pathname.startsWith('/messaging'),
 // #messages
+    safeArea(el) {
+      const footer=el.closest('footer,[class*=composer i],[class*=message-input i],[class*=chat-input i],[data-testid*=compose i]') || (el.matches('textarea[placeholder*=message i],[contenteditable=true][role=textbox]') &&
+        el.parentElement);
+      return footer && {footer};
+    },
     messages() {
       const AD_KEY = 'bt:adblock:v1';
       const AD_CSS =
@@ -83,7 +88,8 @@ function textnow() {
         const ed = composerAdapter.editors()[0];
         if (!ed) return;
         const bodyR = document.body.getBoundingClientRect();
-        let col = ed;
+        let col = ed.parentElement;
+        if (!col || col === document.body) return;
         for (let n = ed.parentElement; n && n !== document.body; n = n.parentElement) {
           if (n.getBoundingClientRect().width < bodyR.width * 0.9) col = n;
           else break;

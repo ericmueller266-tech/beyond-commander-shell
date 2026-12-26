@@ -70,8 +70,13 @@ const lexical = bundle(`
     return editor;
   }
   const editor=createChatEditor(box);
-  window.mountCaption=()=>{
+  window.mountCaption=(prefill='')=>{
     const caption=createChatEditor(document.querySelector('#caption'));
+    if(prefill)caption.update(()=>{
+      const p=$createParagraphNode().append($createTextNode(prefill),new PickerEmoji());
+      $getRoot().clear().append(p);
+      p.selectEnd();
+    },{discrete:true});
     window.captionText=()=>caption.getEditorState().read(()=>$getRoot().getTextContent());
   };
   window.useParagraphs=()=>{

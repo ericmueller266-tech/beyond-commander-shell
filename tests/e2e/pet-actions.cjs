@@ -33,14 +33,26 @@ const ui=path.resolve(process.argv[2]);
     await page.evaluate(()=>document.querySelector('.splash')?.remove());
     await page.locator('#btnHealth').evaluate(n=>n.click());
     await page.getByRole('button',{name:'故障修复中心'}).click();
-    await page.getByLabel('性能模式',{exact:true}).selectOption('eco');
+    const modes=page.getByLabel('性能模式',{exact:true});
+    assert.deepEqual(await modes.locator('option').evaluateAll(nodes=>nodes.map(n=>n.value)),['auto','balanced','eco','smooth']);
+    await modes.selectOption('eco');
     assert.equal(await page.evaluate(()=>document.documentElement.hasAttribute('data-smooth')),true);
     await page.getByLabel('性能模式',{exact:true}).selectOption('balanced');
     await page.getByRole('button',{name:'修复布局并复检'}).click();
     await until(page,()=>window.localCalls.includes('repairLocal'));
     await page.locator('#btnSettings').evaluate(n=>n.click());
     await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
+    const loaded=()=>page.evaluate(()=>[...document.scripts].map(n=>n.src.split('/').pop()).filter(n=>['pet-library.js','fflate.js','pet-editor.js'].includes(n)).sort());
+    assert.deepEqual(await loaded(),[]);
+    assert.deepEqual(await page.evaluate(()=>window.modelQueries),[]);
     await page.getByLabel('显示桌宠').check();
+    await page.getByLabel('我的桌宠',{exact:true}).waitFor();
+    assert.deepEqual(await loaded(),['fflate.js','pet-editor.js','pet-library.js']);
+    await page.getByLabel('显示桌宠').uncheck();
+    assert.equal(await page.locator('.pet-choices').count(),0);
+    await page.getByLabel('显示桌宠').check();
+    await page.getByLabel('我的桌宠',{exact:true}).waitFor();
+    assert.deepEqual(await loaded(),['fflate.js','pet-editor.js','pet-library.js']);
     // 12 行的图集：第 10～12 行放自定义动作
     const zip=Buffer.from(await page.evaluate(()=>{
       const atlas=document.createElement('canvas');atlas.width=1536;atlas.height=208*12;

@@ -95,12 +95,7 @@ const local = {
       return out;
     }), cb);
   },
-// #target web desktop
-  set(items, cb) { return withCallback(host('storage.set', { items: clone(items) || {}, hanHost:globalThis.location?.host ?? '' }).then(() => undefined), cb); },
-// #endtarget
-// #target compat
   set(items, cb) { return withCallback(host('storage.set', { items: clone(items) || {} }).then(() => undefined), cb); },
-// #endtarget
   remove(keys, cb) { return withCallback(host('storage.remove', { keys: [].concat(keys).map(String) }).then(() => undefined), cb); },
   clear(cb) { return withCallback(host('storage.clear', {}).then(() => undefined), cb); },
   getKeys(cb) { return withCallback(host('storage.keys', {}), cb); },

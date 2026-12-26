@@ -44,14 +44,21 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
  require('./draft-shortcut.cjs').signal(signal+'workspace-tools.js');
  require('./shared-replies.cjs')(directory);
  require('./signal-login-wording.cjs')(directory);   // 要在上面把核对面板换成提示之后
- edit(signal+'translation-workbench.js',s=>s.replace("['en', '英语'], ['ja', '日语']", "['en', '英语'], ['zh-CN', '中文（须翻译核对）'], ['ja', '日语']"));
+ edit(signal+'translation-workbench.js',s=>s.replace("['en', '英语'], ['ja', '日语']", "['en', '英语'], ['zh-CN', '中文'], ['ja', '日语']"));
  edit(signal+'workspace-tools.js',s=>{
    if(!s.includes('const chineseAllowed=()=>cfg.blockChinese===false;')||!s.includes('const problem=chineseProblem(out);if(problem)')) throw Error('Signal draft guard changed');
-   return s.replace('const chineseAllowed=()=>cfg.blockChinese===false;',`const chineseAllowed=()=>cfg.lang==='zh-CN'
-    ? cfg.draft!=='off' && !!confirmed && isSameDraft(confirmed,snap()) && currentReview()?.language==='zh-CN'
-    : cfg.blockChinese===false;`)
+   const start=s.indexOf('const chineseAllowed=()=>cfg.blockChinese===false;');
+   const end=s.indexOf(" bar.title='翻译会将文字",start);
+   if(end<0)throw Error('Signal language policy boundary changed');
+   return (s.slice(0,start)+`
+ const chineseAllowed=()=>cfg.lang==='zh-CN'
+    ? signalValueMatches(input)
+    : cfg.draft!=='off' && !!confirmed && isSameDraft(confirmed,snap()) &&
+      currentReview()?.language===cfg.lang && currentReview()?.translated===input.value &&
+      confirmed.original!==input.value && cfg.lang==='ja' && /[ぁ-ヿ]/u.test(input.value);
+`+s.slice(end)).replace("if(typeof paintHan==='function')paintHan();","")
     .replace("text:s.text,to:cfg.lang,lane:'draft',context:draftContext","text:s.text,to:cfg.lang,lane:'draft',force:cfg.lang==='zh-CN',context:draftContext")
-    .replace('const problem=chineseProblem(out);if(problem)',"const problem=chineseProblem(out);if(problem&&cfg.lang!=='zh-CN')")
+    .replace('const problem=chineseProblem(out);if(problem)',"const problem=chineseProblem(out);if(problem&&cfg.lang!=='zh-CN'&&!(cfg.lang==='ja'&&/[ぁ-ヿ]/u.test(out)&&out.trim()!==s.text.trim()))")
     .replace("cfg.lang!=='ja'&&chineseProblem(out)","cfg.lang!=='ja'&&cfg.lang!=='zh-CN'&&chineseProblem(out)")
     .replace('请核对输入框中的英文','请核对输入框中的译文')
     .replace("if(chineseAllowed()||cfg.draft==='off'||state.editing)return false;",`if(cfg.lang==='zh-CN'&&!chineseAllowed()){
@@ -84,6 +91,7 @@ edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',t
  require('./signal-ui-fixes.cjs').translationPanels(signal);
  const privacy=require('./diagnostic-privacy.cjs');
  edit(path.join(directory,'src/server.js'),privacy.server);
+ edit(path.join(directory,'src/server.js'),require('./send-safety.cjs').signalReview);
  edit(path.join(directory,'src/translation-service.js'),privacy.service);
  edit(signal+'translation-diagnostics.js',privacy.diagnostic);
  edit(signal+'translation-failures.js',privacy.failures);

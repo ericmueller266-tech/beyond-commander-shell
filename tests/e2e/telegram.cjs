@@ -45,8 +45,9 @@ const fixtures={
       const errors=[];
       page.on('pageerror',e=>errors.push(e.message));
       await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:
-        '<style>.ProseMirror{white-space:pre-wrap}</style><input type="search"><input type="tel"><input autocomplete="one-time-code"><input name="rename">'+fixtures[version]}):r.abort());
-      await attach(await page.context().newCDPSession(page),[]);
+        '<style>.ProseMirror{white-space:pre-wrap;width:110px}</style><input type="search"><input type="tel"><input autocomplete="one-time-code"><input name="rename">'+fixtures[version]}):r.abort());
+      const session=await page.context().newCDPSession(page);
+      await attach(session,[]);
       await page.goto(origin+'/'+version+'/#123');
       await page.addScriptTag({content:editor});
       const field=page.locator('.ProseMirror');
@@ -57,6 +58,19 @@ const fixtures={
         assert.equal(await box.evaluate(n=>n.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))),true);
       }
       const sent=()=>page.evaluate(()=>sent);
+      // Keep the native-path coverage below and exercise full-width ProseMirror separately.
+      await field.evaluate(n=>n.style.width='480px');
+      const panel=await require('../fixtures/safe-panel.cjs')(page,session);
+      await panel.fill('field','你好');
+      await page.keyboard.press('Enter');
+      await panel.until(s=>s.field.value==='Hello');
+      assert.equal((await field.innerText()).trim(),'');
+      await panel.fill('field','Hello 😊');
+      await page.keyboard.press('Enter');
+      await panel.until(s=>s.field.value==='' && !s.field.busy);
+      assert.deepEqual(await sent(),['Hello 😊']);
+      await page.reload();await page.addScriptTag({content:editor});
+      await page.locator('.ct-row').first().waitFor({state:'attached'});
       await field.click();
       await page.keyboard.insertText('Hi');
       await field.press('Enter');

@@ -20,6 +20,11 @@ function badoo() {
         'form.csms-chat-composer-frame > .csms-chat-composer-frame__action:first-child > button.csms-chat-composer-action--base[type=button]',
       ),
 // #messages
+    safeArea(el) {
+      const footer=el.matches('textarea.csms-chat-controls-base-input-message__field') &&
+        el.closest('form.csms-chat-composer-frame');
+      return footer && {footer};
+    },
     messages() {
       const selector =
         '.csms-chat-messages .csms-chat-message-item .csms-chat-bubble-simple__content > .csms-chat-message-content-text > .csms-chat-message-content-text__message';

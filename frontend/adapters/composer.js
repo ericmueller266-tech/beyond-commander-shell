@@ -91,8 +91,7 @@ function createBTComposerAdapter(messages) {
   }
   const rich = '.ql-editor,[data-lexical-editor],[data-slate-editor],.ProseMirror,[data-contents]';
   // A picker nested in the composer is part of the same send surface.
-  function independentDialog(n) {
-    const dialog=n.closest(dialogScope) || btSite.captionBoundary?.(n);
+  function independentDialog(n, dialog=n.closest(dialogScope) || btSite.captionBoundary?.(n)) {
     return dialog?.parentElement?.closest('form,'+composerScope) && !dialog.matches('dialog,[aria-modal=true]') ? null : dialog;
   }
   const sendField=editSelector+',[role=textbox],'+rich;
@@ -176,7 +175,7 @@ function createBTComposerAdapter(messages) {
     if (!active()) return null;
     const special = specialButton(target);
     if (special) return visible(special.button) ? special.button : null;
-    const b = node(target)?.closest(buttonSelector);
+    const b = node(target)?.closest(buttonSelector) || btSite.captionControl?.(node(target));
     if (
       !b ||
       owned(b) ||
@@ -248,13 +247,15 @@ function createBTComposerAdapter(messages) {
     const b = sendButton(target);
     if (!b) return null;
     if (['card','like'].includes(specialButton(b)?.kind) || voiceButton(b)) return { kind: 'media', button: b, editors: [] };
-    const dialog = independentDialog(b);
+    const preview = btSite.captionBoundary?.(b);
+    const dialog = independentDialog(b,b.closest(dialogScope) || preview);
     const list = editors().filter((el) => independentDialog(el) === dialog);
-    const boundary = b.closest(scopeSelector);
+    const scoped = preview || btSite.editDialog?.(b);
+    const boundary = scoped || b.closest(scopeSelector);
     // Associate only a local composer, never the previously focused draft.
     for (
       let root = b.parentElement, depth = 0;
-      root && root !== document.body && depth < 12;
+      root && root !== document.body && (scoped || depth < 12);
       root = root.parentElement, depth++
     ) {
       if (
@@ -276,6 +277,26 @@ function createBTComposerAdapter(messages) {
     return { kind: 'media', button: b, editors: [] };
   }
   function buttonFor(el) {
+    const edit=btSite.editDialog?.(el);
+    if(edit){
+      const save=btSite.nativeEdit(edit);
+      return save && route(save)?.editor===el ? save : null;
+    }
+    // An identified preview is a tighter boundary than the surrounding
+    // conversation. Its caption and toolbar can be deeply nested siblings.
+    const preview=el && btSite.captionArea?.(el);
+    if(preview){
+      const controls=new Set();
+      const selector=btSite.captionExtras ? buttonSelector+','+btSite.captionExtras : buttonSelector;
+      for(const candidate of preview.querySelectorAll(selector)){
+        const b=sendButton(candidate);
+        if(!b || !preview.contains(b) || controls.has(b))continue;
+        const kind=specialButton(b)?.kind;
+        if((kind && kind!=='media') || voiceButton(b) || route(b)?.editor!==el)continue;
+        controls.add(b);
+      }
+      return controls.size===1 ? [...controls][0] : null;
+    }
     const boundary = el?.closest(scopeSelector);
     for (
       let root = el?.parentElement, depth = 0;
@@ -295,6 +316,8 @@ function createBTComposerAdapter(messages) {
   }
   // A caption may have its own media submit. Never infer one for a normal message.
   function captionButton(el, clicked) {
+    // Scoped previews must resolve uniquely even when the gesture was a click.
+    if(btSite.captionArea?.(el))return null;
     const dialog=independentDialog(el);
     const root=dialog || el.closest('form,footer,.CompositionArea,[data-testid*="media-preview"]');
     const caption=/caption|说明|說明|配文/i.test(hint(el)) || el.closest('[data-testid*="caption" i],[class*="Caption" i]');
@@ -307,6 +330,10 @@ function createBTComposerAdapter(messages) {
   }
   function findComposer(target, previous) {
     const list = editors();
+    if(btSite.editDialog){
+      const edits=list.filter(el=>btSite.editDialog(el));
+      if(edits.length===1)return edits[0];
+    }
     if(btSite.captionArea){
       const captions=list.filter(el=>btSite.captionArea(el));
       if(captions.length===1)return captions[0];
@@ -317,8 +344,8 @@ function createBTComposerAdapter(messages) {
       (list.includes(previous) ? previous : list.length === 1 ? list[0] : null)
     );
   }
-  function isEnterOnly(el) {
-    return !!btSite.enterOnly && btSite.isEnterOnly(el, api);
+  function isEnterOnly(el, overlayFocused=false) {
+    return !!btSite.enterOnly && btSite.isEnterOnly(el, api, overlayFocused);
   }
   // Approval is bound to the exact event before synchronous capture starts.
   function triggerSend(el, button, arm) {
