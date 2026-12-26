@@ -3,14 +3,14 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const {attach,store,hooks,readEditor}=require('./inject-host.cjs');
-const sites=[
-  'web.whatsapp.com/', 'www.messenger.com/t/123', 'www.facebook.com/messages/t/123',
+const chatRoutes=[
+  'www.messenger.com/t/123', 'www.facebook.com/messages/t/123',
   'www.instagram.com/direct/t/123/', 'instagram.com/direct/t/123/',
   'voice.google.com/u/0/messages', 'www.textnow.com/messaging',
   'web.snapchat.com/', 'www.snapchat.com/web', 'www.pof.com/inbox','pof.com/inbox',
-  'badoo.com/messages/123', 'usc1.badoo.com/pt/messages/123',
-  'www.facebook.com/', 'www.instagram.com/', 'instagram.com/'
+  'badoo.com/messages/123', 'usc1.badoo.com/pt/messages/123'
 ];
+const sites=['web.whatsapp.com/',...chatRoutes,'www.facebook.com/','www.instagram.com/','instagram.com/'];
 const editorKind=site=>site.includes('messenger')||site.includes('whatsapp')?'lexical':
   site.includes('facebook')?'draft':site.startsWith('www.instagram')?'slate':
   site.startsWith('instagram')?'prose':site.includes('snapchat')?'react':
@@ -1016,7 +1016,7 @@ async function safeRoutes(browser){
   hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
     body:Buffer.from(JSON.stringify([{translations:[{text:'Hello',to:'en'}]}])).toString('base64')});
   try {
-    for(const site of [...sites.slice(1,-3),'web.snapchat.com/?enter','www.snapchat.com/web?enter']){
+    for(const site of [...chatRoutes,'web.snapchat.com/?enter','www.snapchat.com/web?enter']){
       const url='https://'+site;
       store['gm:translate:chat-tr-all-v3:'+new URL(url).origin]={
         draft:'edge',reverse:'off',bubble:'off',lang:'en',sendMode:'quick',livePreview:false,
@@ -1111,7 +1111,7 @@ async function startupRoutes(browser){
     assert.deepEqual(errors,[]);
   }finally{await page.close();}
 }
-(async()=>{
+async function main(){
   const browser=await chromium.launch();
   try{
     await startupRoutes(browser);
@@ -1280,4 +1280,6 @@ async function startupRoutes(browser){
       console.log('PASS Chinese send guard',site);
     }
   }finally{await browser.close();}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+}
+if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={chatRoutes,editorKind,fixture,mountEditor};

@@ -1,20 +1,28 @@
 function whatsapp() {
-  const captionIcon='[data-icon="send"],[data-icon="send-filled"],[data-icon="wds-ic-send-filled"]';
+  const captionIcon='[data-icon="send"],[data-icon="send-light"],[data-icon="send-filled"],[data-icon="wds-ic-send-filled"],[data-testid="compose-btn-send"]';
   const captionLabel='[aria-label^="发送"],[aria-label^="Send" i],[aria-label^="傳送"]';
-  const captionExtras='[tabindex="0"],'+captionLabel+','+captionIcon;
+  const selectionLabel=/^(?:(?:发送|傳送)\s*[1-9]\d*\s*(?:项所选内容|項所選內容)|send\s+[1-9]\d*\s+selected\s+items?)$/i;
+  const captionTarget='[tabindex="0"],[tabindex="-1"]';
+  const captionExtras=captionTarget+','+captionLabel+','+captionIcon;
   // Scope a caption to its media preview, never to the conversation behind it.
   function captionArea(el) {
     if(!el?.matches('input[type=text],textarea,[contenteditable=true]') || el.closest('[role=search],#side,#pane-side'))return null;
     const label=[el.ariaLabel,el.getAttribute('placeholder'),el.getAttribute('data-placeholder'),el.dataset.testid].join(' ');
     if(!/caption|添加配文|新增說明|添加说明|新增配文/i.test(label) && !el.closest('[data-testid*="caption" i]'))return null;
+    let preview=null;
     for(let n=el.parentElement;n && !n.matches('body,#main');n=n.parentElement){
       if(n.querySelector('footer,[role=search]'))break;
-      if(n.querySelector('canvas,video,img:not([data-emoji]),[data-testid*="media-preview"]') &&
-          n.querySelector('button,[role=button],'+captionLabel+','+captionIcon) &&
-          (n.matches('[role=dialog],dialog,[aria-modal=true],[data-testid*="media-preview"]') ||
-           n.querySelector('[data-icon*="send"],'+captionLabel)))return n;
+      const dialog=n.matches('[role=dialog],dialog,[aria-modal=true]');
+      if(n.querySelector('canvas,video,img:not([data-emoji]),[data-testid*="media-preview"]')){
+        // The caption and emoji tools can be inside the preview body while
+        // Send lives in a sibling toolbar. Never cross the owning dialog.
+        if(n.querySelector(captionIcon+','+captionLabel+',[data-icon*="send"]'))return n;
+        if(!preview && (dialog || n.matches('[data-testid*="media-preview"]')) &&
+            n.querySelector('button,[role=button]'))preview=n;
+      }
+      if(dialog)break;
     }
-    return null;
+    return preview;
   }
   function captionBoundary(node){
     if(node.matches('input[type=text],textarea,[contenteditable=true]'))return captionArea(node);
@@ -31,15 +39,19 @@ function whatsapp() {
   function captionControl(node){
     if(!node || node.closest('button,[role=button],input,textarea,[contenteditable],[role=textbox],[data-tr-owned],[role=menu],[role=listbox],[aria-disabled=true],[disabled]'))return null;
     const icon=node.closest(captionIcon);
-    const control=node.closest('[tabindex="0"]') || node.closest(captionLabel) || icon;
+    // Some preview toolbars remove the button from the tab order and
+    // hide just its decorative SVG from accessibility APIs.
+    const control=node.closest(captionTarget+','+captionLabel) || icon;
     if(!control || control.querySelector('[contenteditable],textarea,input,button,[role=button]'))return null;
     const label=(control.ariaLabel || control.title || '').trim();
     // The album control includes the item count in its accessible name.
     // Require the same send glyph as the single-media toolbar.
     const album=/^(?:(?:发送|傳送)\s*[1-9]\d*\s*(?:张|張|个|個)?\s*(?:照片|图片|圖片|媒体|媒體|视频|影片|文件)|send\s+[1-9]\d*\s+(?:photos?|images?|videos?|files?|items?))$/i.test(label) &&
       !!control.querySelector(captionIcon);
-    if(label ? !album && !/^(?:发送|傳送|send)(?:\s*(?:gif|图片|视频|文件|photo|video|file|message))?$/i.test(label) :
+    if(label ? !album && !selectionLabel.test(label) && !/^(?:发送|傳送|send)(?:\s*(?:gif|图片|视频|文件|photo|video|file|message))?$/i.test(label) :
        !control.matches(captionIcon) && !control.querySelector(captionIcon))return null;
+    // A labelled wrapper around a focusable action is not a second Send.
+    if(control.querySelector(':scope :is('+captionTarget+') :is('+captionIcon+')'))return null;
     const area=captionBoundary(control);
     if(!area || area===control)return null;
     // A nested glyph must not override another named action, such as the clock.
@@ -206,10 +218,22 @@ function whatsapp() {
           !el.closest('[hidden],[aria-hidden=true],[inert]') && !el.closest('footer')?.querySelector('[data-testid^="ptt-"]'));
     },
     recording: el=>!!el?.closest('footer')?.querySelector('[data-icon="ptt-stop"],[data-icon="ptt-pause"],[data-testid="ptt-recording"]'),
+    // A media preview can be a sibling of the chat without a dialog role.
+    // Only accept its localized textbox with the matching media and toolbar.
+    acceptsComposer: el=>!!captionArea(el),
     captionArea,
     captionBoundary,
     captionExtras,
     captionControl,
+    isCaptionSend(b){
+      // The preview can expose only a counted selection label, without
+      // a named icon. The same label outside this preview is insufficient.
+      if(!selectionLabel.test((b.ariaLabel || controlDescription(b) || b.title || '').trim()) ||
+          b.closest('[role=menu],[role=listbox],[aria-disabled=true],[disabled]') ||
+          b.querySelector('button,[role=button],[contenteditable],input,textarea'))return false;
+      const area=captionBoundary(b);
+      return !!area && area!==b;
+    },
     watchCaption(el){
       const area=captionArea(el);
       if(!area)return null;
@@ -282,9 +306,11 @@ function whatsapp() {
         }
         const label = waHeaderLabel();
         const dialog = el.closest('[role=dialog]');
+        // A detached preview keeps its own editor when the underlying chat
+        // changes. Track the chat ID even when both headers have the same name.
         const host =
           el.closest('#main') ||
-          (dialog && document.querySelectorAll('#main').length === 1 && document.querySelector('#main'));
+          ((dialog || captionArea(el)) && document.querySelectorAll('#main').length === 1 && document.querySelector('#main'));
         const raw = threadElement(host)?.dataset.id;
         const wid = raw?.match(/^(?:true|false)_(\d+(?:-\d+)?@(?:c\.us|lid|g\.us))_/);
         if (!id && wid) id = wid[1];

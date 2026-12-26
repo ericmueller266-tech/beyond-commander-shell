@@ -270,6 +270,87 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    await panel.until(s=>s.field.value==='Hello');
    assert.equal((await wide.locator('.ql-editor').innerText()).trim(),'');
    await wide.locator('.ql-editor').evaluate(mountNativeEmoji,true);
+   // Signal's React Aria and Radix popovers place the dialog role on
+   // different elements. Both hide the application while the picker is open.
+   async function openPicker(gifs,radix,caption=false){
+     await wide.evaluate(({gifs,radix,caption})=>{
+       const popup=document.createElement('div');
+       popup.className='FunPopover';
+       popup.innerHTML=`<div class="FunPopover__Dialog"><div class="FunPanel">
+         <div class="FunPanel__Header"><input type="text" placeholder="搜索 GIF"></div>
+         <div class="FunPanel__Body">
+           <div class="FunWaterfall__Container"><div class="FunWaterfall__Item" data-key="demo">
+             <button type="button" class="FunItem__Button" aria-label="Good night"><video class="FunGif" width="80" height="56"></video></button>
+           </div></div>
+           <div role="gridcell"><button class="FunItem__Button" type="button" aria-label="飞吻">
+             <img class="FunStaticEmoji" role="presentation" data-emoji="😘" width="26" height="26">
+           </button></div>
+           <button type="button" class="FunItem__Button" aria-label="Send GIF" id="other"><video width="64" height="48"></video></button>
+         </div></div></div>`;
+       const container=document.querySelector(caption?'#gif':'.CompositionArea');
+       const trigger=container.querySelector('button[aria-label=Emoji]');
+       trigger.id='picker-trigger';
+       if(radix){
+         popup.role='dialog';popup.dataset.state='open';
+         popup.setAttribute('aria-labelledby',trigger.id);
+         popup.querySelector('[role=gridcell] button').insertAdjacentHTML('beforeend','<span class="FunStaticEmoji FunStaticEmoji__Text" data-emoji="😘">😘</span>');
+       }else{
+         popup.dataset.funOverlay='';
+         popup.firstChild.role='dialog';
+       }
+       if(!caption)popup.firstChild.insertAdjacentHTML('afterbegin','<div role="tablist" class="FunTabs__TabList"><button role="tab">表情符号</button><button role="tab">贴纸</button><button role="tab">GIF</button></div>');
+       const q=Quill.find(container.querySelector('.ql-container'));
+       window.pickerEvents=[];
+       const gif=popup.querySelector('.FunGif').parentElement;
+       for(const type of ['pointerdown','pointerup','click'])gif.addEventListener(type,()=>pickerEvents.push(type));
+       popup.querySelector('#other').onclick=()=>pickerEvents.push('other');
+       popup.querySelector('[role=gridcell] button').onclick=()=>{
+         pickerEvents.push('native-emoji');
+         q.insertEmbed(q.getLength()-1,'emoji',{value:'😘'},'user');
+       };
+       if(gifs)popup.querySelector('[role=gridcell]').remove();
+       else{
+         popup.querySelector('.FunWaterfall__Container').remove();
+         popup.querySelector('#other').remove();
+         popup.querySelector('input').placeholder='搜索表情符号';
+       }
+       document.body.append(popup);
+       popup.querySelector('input').focus();
+       for(const n of document.querySelectorAll('.CompositionArea,#ct-ui,#gif'))n.ariaHidden='true';
+     },{gifs,radix,caption});
+     if(gifs)await wide.locator('.FunPanel input').fill('晚安');
+     await wide.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   }
+   async function closePicker(){
+     await wide.evaluate(()=>{
+       document.querySelector('.FunPopover').remove();
+       document.querySelector('#picker-trigger').removeAttribute('id');
+       for(const n of document.querySelectorAll('.CompositionArea,#ct-ui,#gif'))n.removeAttribute('aria-hidden');
+       (document.querySelector('#gif .ql-editor') || document.querySelector('.ql-editor')).focus();
+     });
+     await panel.until(s=>s.field.visible);
+   }
+   for(const radix of [true,false]){
+     await openPicker(true,radix);
+     await wide.locator('.FunGif').click();
+     await wide.locator('#other').click();
+     assert.deepEqual(await wide.evaluate(()=>pickerEvents),['pointerdown','pointerup','click'],'GIF result opens a preview, other media controls stay guarded');
+     await closePicker();
+     await panel.fill('field','Hi X!');
+     await wide.keyboard.press('ArrowLeft');
+     await wide.keyboard.press('Shift+ArrowLeft');
+     await openPicker(false,radix);
+     await wide.locator('.FunPanel img.FunStaticEmoji').click({clickCount:2});
+     assert.deepEqual(await wide.evaluate(()=>pickerEvents),[],'emoji must never enter Quill');
+     assert.equal(await wide.locator('.ql-editor [data-emoji]').count(),0);
+     assert.equal((await panel.snapshot()).field.value,'Hi 😘😘!');
+     assert(await wide.locator('.FunPanel').evaluate(n=>n.contains(document.activeElement)));
+     await wide.locator('.FunPanel [role=gridcell] button').press('Enter');
+     assert.deepEqual(await wide.evaluate(()=>pickerEvents),[]);
+     await closePicker();
+     await panel.until(s=>s.field.value==='Hi 😘😘😘!');
+     assert.equal(await wide.evaluate(()=>sent),0);
+   }
    await panel.fill('field','Hello X😊');
    await wide.keyboard.press('ArrowLeft');
    await wide.keyboard.press('Shift+ArrowLeft');
@@ -364,6 +445,12 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
      q.focus();
    });
    await panel.until(s=>s.field.visible && s.field.placeholder==='添加配文' && !s.field.value);
+   await openPicker(false,true,true);
+   await wide.locator('.FunPanel .FunStaticEmoji__Text').click();
+   assert.deepEqual(await wide.evaluate(()=>pickerEvents),[]);
+   await closePicker();
+   await panel.until(s=>s.field.placeholder==='添加配文' && s.field.value==='😘');
+   assert.equal((await wide.locator('#gif .ql-editor').innerText()).trim(),'Old caption');
    await panel.fill('field','爱你');
    await wide.keyboard.press('Enter');
    await panel.until(s=>s.field.value==='Hello');

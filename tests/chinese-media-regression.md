@@ -11,6 +11,10 @@
 | 场景 | 预期 | 可复查的测试 |
 |---|---|---|
 | 普通英文、平台表情、英文加表情 | 已核实当前聊天和正文的手动发送不因缺少输入事件而弹窗 | signal-desktop.cjs、sites-send-safety.cjs |
+| Signal 桌面端的表情与 GIF 面板 | 新旧弹窗里可连续选表情，保留选区和聊天草稿。GIF 搜索结果可点，配文仍须单独确认 | signal-desktop.cjs |
+| WhatsApp 预览中带所选数量的发送按钮 | 回车和点击均只提交当前预览及核对过的配文。按钮不唯一时保留配文 | safe-composer.cjs |
+| WhatsApp 独立附件预览 | 聊天外的「添加配文」也接入安全框。时钟只打开定时设置，切换到同名联系人后不得提交原配文 | safe-composer.cjs |
+| 切换页面并连续选表情 | 每个页面保留自己的输入和译文，底层旧草稿不会混入最终提交 | multi-page.cjs、telegram.cjs |
 | 中文原文、输入法选字、编辑器模型残留中文 | 不得误发原文，输入法选字不触发发送 | wa-send-safety.cjs、sites-send-safety.cjs、signal-desktop.cjs |
 | 切回原会话，找不到输入记录 | 只对能重新核实的手动纯外语草稿静默恢复，引用和附件不可沿用该路径 | wa-send-safety.cjs、signal-translation-panels.cjs |
 | 媒体带说明文字 | 核验实际待发说明。不能用纯图片逻辑绕过中文保护。收件人无法确认时停止 | wa-send-safety.cjs、sites-send-safety.cjs |
@@ -20,3 +24,18 @@
 表中脚本位于 `tests/e2e/`。普通网页和 Signal 桌面端按 `build.yml` 里的参数传入构建目录，Signal 网页桥使用准备后的网页桥目录。
 
 中文发送保护不对图片像素做 OCR。截屏工具只把图片交给附件区，发送前仍需检查图片内容。真实网站改版、文件拖入和系统粘贴行为需要另行实测，不能从编辑器回归推断所有媒体都能发送。
+
+## 复现多页回归
+
+在临时工作区按 `build.yml` 的 `regression` 分组安装测试依赖和 Chromium，构建注入包后运行以下命令。
+
+```sh
+node tests/e2e/bundle-references.cjs payload/resources/app
+node tests/e2e/multi-page.cjs payload/resources/app/patch/inject
+```
+
+第一条检查打包后八个入口中的未定义变量。第二条同时打开 12 个隔离页面，使用合成草稿和模拟的翻译结果，覆盖 Messenger、Facebook、Instagram、Google Voice、TextNow、Snapchat、POF 和 Badoo 的聊天路径。测试只记录页面本地提交，不连接真实账号。
+
+默认执行固定流程和三组固定种子，CI 再从提交号取一个种子。失败时用日志中 `Replay` 后的整条命令重跑。也可在第二条命令末尾加 `--fixed` 只跑固定流程，或加 `--all` 跑固定流程和 15 组预设种子。种子可复现操作顺序，浏览器的实际调度可能有差异。
+
+WhatsApp、Telegram Web A 和 K、Signal 桌面端、Signal 网页桥分别使用专门的测试。Signal 的官方客户端升级测试只用未关联的空配置，不能证明已登录会话中的实际发送结果。

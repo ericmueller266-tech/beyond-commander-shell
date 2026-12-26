@@ -66,6 +66,6 @@ dotnet build BeyondShell.csproj -c Release
 
 完整构建由 `.github/workflows/build.yml` 执行。界面、网页补丁和发送保护由 `frontend/` 直接打包。工作流另从固定版本的 payload 准备 Signal 网页桥，运行 `tests/` 中的检查，并通过 `installer/` 下的 Inno Setup 脚本打包。
 
-网页测试由 `.github/workflows/build.yml` 的 `e2e` 矩阵并行运行。工作台、翻译与 Signal、WhatsApp 和其他网站四组都必须通过。新增测试时把命令加入对应分组，核对每组结果。网页端源码和构建产物的区别见[发送与媒体回归](tests/chinese-media-regression.md)。
+网页测试由 `.github/workflows/build.yml` 的 `e2e` 矩阵并行运行。工作台、翻译与 Signal、WhatsApp、其他网站、多页与构建产物回归五组都必须通过。新增测试时把命令加入对应分组，核对每组结果。复现步骤和测试范围见[发送与媒体回归](tests/chinese-media-regression.md)。
 
 推送到 `main` 时，提交信息含 `[checks-only]` 只做检查，不正式发布。仅修改 Markdown 文件不会触发推送构建。正式发布前按 [AGENTS.md](AGENTS.md) 更新 [更新说明](tools/assets/update-notes.txt)，软件内提示和两处 GitHub 发布页共用这份内容。

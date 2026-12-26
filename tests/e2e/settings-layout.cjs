@@ -13,6 +13,7 @@ const UI = path.resolve(process.argv[2]);
       const S = { engines: { chrome: true, ads: true, adsInstalled: true, bit: true, hy: {} }, workspaces: [], external: [], adsAll: [], bitAll: [], groups: [], sidebarOrder: [], theme: 'light', layoutEpoch: 1,
         profilesRoot: 'D:\\p', activeId: null, embedding: true, lock: { on: false } };
       const impl = { state: async () => S, versionInfo: async () => ({ label: '2.0', build: 'build-300' }) };
+      impl.healthSnapshot=async()=>({embedded:2,disconnected:1,checks:[{id:'patch',level:'warn',name:'补丁',text:'private detail'}]});
       window.releaseFixture={current:510,latest:510};
       impl.releaseCheck=async()=>window.releaseFixture;
       impl.releaseDownload=async build=>{window.downloaded=build;return window.job={phase:'download',bytes:63*1366213,total:100*1366213,build};};
@@ -158,6 +159,16 @@ const UI = path.resolve(process.argv[2]);
     await page.getByText('知道了',{exact:true}).click();
     await page.evaluate(()=>{window.notice='515';return showUpdateNotes();});
     assert.equal(await page.locator('#modalRoot').isVisible(),false);
+    await page.evaluate(()=>{void recoveryCenter()});
+    await page.locator('#modalBody select[aria-label="性能模式"]').selectOption('eco');
+    const [download]=await Promise.all([
+      page.waitForEvent('download'),
+      page.getByText('导出脱敏摘要',{exact:true}).click()
+    ]);
+    assert.equal(download.suggestedFilename(),'指挥舱体检摘要.json');
+    const {created,...report}=JSON.parse(require('node:fs').readFileSync(await download.path(),'utf8'));
+    assert(Number.isFinite(Date.parse(created)));
+    assert.deepEqual(report,{mode:'eco',connected:2,disconnected:1,checks:[{id:'patch',level:'warn'}]});
     assert.deepEqual(errors, []);
     console.log('PASS settings: grouped tabs, search across groups, smooth mode');
   } finally { await browser.close(); }

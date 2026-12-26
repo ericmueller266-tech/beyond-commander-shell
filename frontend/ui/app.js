@@ -1504,7 +1504,7 @@ async function recoveryCenter(){
     btn('修复布局并复检',()=>closeModal('local'),'primary'),
     btn('重新载入当前补丁',()=>closeModal('patch')),
     btn('导出脱敏摘要',()=>{
-      const summary={created:new Date().toISOString(),mode:mode.value,connected:h.embedded,disconnected:h.disconnected,
+      const summary={created:new Date().toISOString(),mode:requestedComfort,connected:h.embedded,disconnected:h.disconnected,
         checks:h.checks.map(({id,level})=>({id,level}))};
       const a=document.createElement('a');a.download='指挥舱体检摘要.json';
       a.href=URL.createObjectURL(new Blob([JSON.stringify(summary,null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);

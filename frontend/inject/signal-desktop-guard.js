@@ -204,6 +204,8 @@
  }
  const gate=globalThis.__sdGate={
    approved:e=>approved.has(e)||auxiliary(e),
+   pickerItem,
+   pickerEditor,
    captions:()=>[...document.querySelectorAll(editFields)].filter(n=>!owned(n)&&
      n.getClientRects().length && sendSurface(n) && !sendSurface(n).matches(composer) && !auxiliary({target:n})),
    temporary(el){
@@ -315,11 +317,40 @@
      /send|发送|傳送|送信|enviar|forward|转发|轉發/i.test(buttonName(b)));
    return (media && (send || m.querySelector(editFields)) || send && m.querySelector(editFields)) ? m : area;
  }
+ // The dialog role moved from the inner React Aria dialog to the outer
+ // Radix popover. A reaction or profile picker must not edit a chat draft.
+ function pickerEditor(n){
+   const body=n?.closest?.('.FunPopover__Dialog');
+   const popup=body?.closest('.FunPopover,[data-fun-overlay]');
+   const dialog=n?.closest?.('[role=dialog]');
+   if(!popup || (dialog!==body && dialog!==popup) ||
+      popup.closest('[hidden],[inert],[aria-hidden=true]') ||
+      body.querySelector('[contenteditable=true],textarea,[data-testid="CompositionInput"]'))return;
+   const trigger=document.getElementById(dialog.getAttribute('aria-labelledby') || '');
+   const owner=trigger?.closest('.CompositionArea,.CompositionTextArea');
+   if(owner)return owner.querySelector(field);
+   if(trigger?.closest('button,[role=button]') || !body.querySelector('.FunTabs__TabList'))return;
+   const chats=document.querySelectorAll('.CompositionArea .ql-editor[contenteditable]');
+   if(chats.length===1 && chats[0].matches(field))return chats[0];
+ }
+ // A waterfall GIF opens the caption dialog. Stickers and the final
+ // submit still need the send gate, even when a search field has focus.
+ function pickerItem(n){
+   const b=n?.closest?.('button.FunItem__Button[type=button]');
+   if(!b || b.form || b.disabled || b.closest('[aria-disabled=true],[hidden],[inert]') ||
+      !b.closest('.FunPopover__Dialog .FunPanel'))return;
+   const editor=pickerEditor(b);
+   if(!editor)return;
+   if(b.closest('.FunWaterfall__Item') && b.querySelector('video.FunGif'))return {gif:true};
+   const emoji=b.querySelector('.FunStaticEmoji[data-emoji]')?.dataset.emoji;
+   if(emoji && !b.querySelector('video,img:not(.FunStaticEmoji)'))return {emoji,editor};
+ }
  function auxiliary(e,surface=sendSurface(e.target)){
    const n=e.target;
    if(!n?.closest||n.closest(field)||n.closest('[class*="AttachmentCaption"],[class*="ForwardMessage"]'))return false;
    if(!surface&&n.closest(contacts))return true;
    const b=n.closest('button,[role=button],input[type=submit]');
+   if(b && pickerItem(n))return true;
    const label=b&&buttonName(b);
    if(surface&&b&&(/send|发送|傳送|送信|enviar/i.test(label)||b.closest('.CompositionArea__button-edit')))return false;
    if(n.closest('[role=search],input[type=search],[class*="GifSearch"],[class*="GIFSearch"],[class*="EmojiPicker__search"]'))return true;
@@ -361,6 +392,7 @@
    if(key&&e.key!=='Enter'&&e.code!=='Enter'&&e.code!=='NumpadEnter'&&e.key!==' ')return;
    const surface=sendSurface(e.target)||submit&&(sendSurface(e.submitter)||e.target.querySelector(composer));
    const picker=e.target.closest?.('.FunPopover,[data-fun-overlay],.FunPanel,[class*="GifPicker" i],.module-sticker-picker');
+   if(picker && pickerItem(e.target))return;
    const card=picker&&e.target.closest?.('button,[role=button],[role=option],[data-gif-id],[data-sticker-id]');
    if(card && (card.querySelector('img:not([class*=emoji i]),video') || card.matches('[data-gif-id],[data-sticker-id]'))){
      if(ready()&&globalThis.__btSendGate?.(e))return;

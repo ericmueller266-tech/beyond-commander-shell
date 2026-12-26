@@ -8,6 +8,18 @@ function signalDesktop() {
     enterOnly: true,
     desktop: true,
     emojiPicker: '.FunPopover,.FunPanel,[data-fun-overlay],.FunPanelEmojis__CellPopoverDialog',
+    pickedEmoji(target,el){
+      const item=globalThis.__sdGate.pickerItem?.(target);
+      if(item?.editor===el)return item?.emoji;
+    },
+    pickerCovers(el){
+      // A modal picker temporarily hides the conversation from assistive
+      // technology while the portal owns focus. It is still the same draft.
+      if(!el?.isConnected || !el.matches(globalThis.__sdGate.field) ||
+          !el.getClientRects().length || el.closest('[hidden]'))return false;
+      return [...document.querySelectorAll('.FunPopover__Dialog .FunPanel')]
+        .some(p=>p.getClientRects().length && globalThis.__sdGate.pickerEditor?.(p)===el);
+    },
     recheckDraft: true,
     chatRoot: button => button.closest('.ConversationPanel,.module-conversation-panel'),
     secondary: {
