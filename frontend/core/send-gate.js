@@ -65,7 +65,7 @@ function createSendGate({
             if (!confirmDraft(draft, button, manual, identity)) return;
             const final = {button, requireModel:draft.requireModel};
             if (revision !== seq || !usable(draft) ||
-                !await verify(el, draft.text, language(), manual ? 'confirmed' : 'send', final) ||
+                !await verify(el, draft.text, language(), manual || draft.targetHan && language()==='zh-CN' ? 'confirmed' : 'send', final) ||
                 revision !== seq || !usable(draft) || !routeReady(el, button, disabled) ||
                 manual && !manualAllowed() || !draftAllowed(draft, manual) || final.check && !final.check()) {
                 return cancel('输入框、编辑器草稿或保护状态不一致，未发送');
@@ -106,7 +106,7 @@ function createSendGate({
         state = {phase: 'idle'};
     }
     function draftAllowed(draft, manual) {
-        return manual || (current() === draft && !blocked(draft.text));
+        return manual || (current() === draft && !blocked(draft.text,draft));
     }
     function routeReady(el, button, disabled = () => false) {
         return button ? button === buttonFor(el, button) && !disabled(button) : enterOnly(el);

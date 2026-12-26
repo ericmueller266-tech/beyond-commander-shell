@@ -536,6 +536,7 @@ function createWorkbenchTabs(host){
     const EDITABLE = '[contenteditable]:not([contenteditable="false"])';
 
     const LANGS = BT_WB_LANGUAGES;
+    if(btSite.requiresInline)LANGS.find(([id])=>id==='zh-CN')[1]='中文';
     const LANG_EN = {
         en: 'natural American English', ja: 'Japanese', ko: 'Korean', es: 'Spanish',
         fr: 'French', de: 'German', pt: 'Portuguese', ru: 'Russian', 'zh-CN': 'Simplified Chinese', yue: 'Hong Kong Cantonese (Traditional Chinese characters)',
@@ -1206,7 +1207,7 @@ function looksLikeAnswer(text, source) {
         // 最终核验期间延后同一输入框的联系人设置刷新。换框、改字仍立即失效。
         if (next && next === editor && mark !== context && gate.verifying()) return editor;
         if (next !== editor || mark !== context) {
-            safeComposer?.switchChat(next,mark);
+            safeComposer?.switchChat(next,mark,editor,context);
             if (next) chatRevision++;
             invalidate();
             editor = next; context = mark; observed = value(next); editRev++;applyWebSessionPreferences();
@@ -1881,9 +1882,16 @@ function requestLimits(){
         } finally { live = false; clearTimeout(deadline); if(globalThis.__btTrustedWriteCheck === guard)globalThis.__btTrustedWriteCheck=previous; }
     }
 
+    // Controlled editors can cancel native delete. Offer an empty replacement
+    // to the editor's paste handler without touching the system clipboard.
+    function clearSelectedDraft(el) {
+        const data=new DataTransfer();
+        data.setData('text/plain','');
+        return !el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
+    }
     let writeTarget = null;
-    async function forceSetText(el, text, allowIdleMenu=false) {
-        if(leaksChinese(text) && safeComposer?.accepts(el))
+    async function forceSetText(el, text, allowIdleMenu=false, targetHan=false) {
+        if(leaksChinese(text) && safeComposer?.accepts(el) && !(targetHan && hanOk(text)))
             throw Error('安全框不写入中文原文，请先翻译');
         const seq = gate.revision();
         writeTarget = clean(text);
@@ -1949,13 +1957,28 @@ function requestLimits(){
                 if(!await Promise.race([changed,sleep(350)]))throw Error('编辑器没有确认选区');
                 checkRetry();
                 const selection=window.getSelection();
-                if(!selection?.rangeCount || selection.isCollapsed || !el.contains(selection.anchorNode) ||
-                    !el.contains(selection.focusNode) || clean(selection.toString())!==initialDraft)
+                if(selection?.rangeCount!==1 || selection.isCollapsed || !el.contains(selection.anchorNode) ||
+                    !el.contains(selection.focusNode) || value(el)!==initialDraft)
                     throw Error('无法完整选中原草稿');
+                // Selection.toString doubles paragraph breaks and can omit image emoji.
+                // Verify text boundaries and atomic nodes in the actual range instead.
+                const range=selection.getRangeAt(0);
+                const nodes=document.createTreeWalker(el,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
+                for(let n=nodes.nextNode();n;n=nodes.nextNode()){
+                    if(n.nodeType===3 ? n.length && (range.comparePoint(n,0) || range.comparePoint(n,n.length)) :
+                        n.matches('img,[contenteditable=false],[data-lexical-decorator]') && !selection.containsNode(n,false))
+                        throw Error('无法完整选中原草稿');
+                }
             }finally{controller.abort();}
         }else selectEditor();
         if (!target) {
-            document.execCommand('delete');
+            if (!allowIdleMenu || !btSite.syncSelection?.(el)) document.execCommand('delete');
+            else if (!clearSelectedDraft(el)) {
+                checkRetry();
+                const selection=window.getSelection();
+                if (value(el)===initialDraft && selection && !selection.isCollapsed &&
+                    el.contains(selection.anchorNode) && el.contains(selection.focusNode)) document.execCommand('delete');
+            }
             return verifyWritten(el, target, check);
         }
         // If the site's editor took the paste (preventDefault), it applies it on its own schedule:
@@ -2067,6 +2090,13 @@ function requestLimits(){
         }
         if (outgoing || writing || composing) return notify('输入框正忙，请稍候');
         if (value(input) !== owner.draft) return notify('草稿已修改，已保留当前输入');
+        if(btSite.requiresInline?.(input)){
+            try{
+                if(!safeComposer?.insert(input,text))return warnComposer(input);
+                replyBox.hidden=true;
+            }catch(error){notify(error.message);}
+            return;
+        }
         writing = true;
         cancelConfirm(); cancelReverse(); clearPreview();
         try {
@@ -2120,6 +2150,7 @@ function requestLimits(){
     }
 
     async function translateDraft(el, autoSend = false) {
+        if(btSite.requiresInline?.(el))return;
         if (plainDraft(value(el)) !== null) return;
         if (outgoing || writing) return notify('正在处理输入框，请稍候');
         if (navigator.onLine === false && cfg.draft !== 'hymt') return notify('网络已断开，暂时不能翻译和发送（内容还在输入框里）。请检查网络或代理，恢复后再按 Enter。');
@@ -2134,8 +2165,15 @@ function requestLimits(){
         try {
         const contextMessages = usesContext(cfg.draft)?getRecentContext(el,cfg.translationContext):[];
         const memoryVariant=webVariant('draft',s.text,cfg.lang,contextMessages);
+        // A shortcut can arrive while a paid edit preview is running or already visible.
+        // Transfer the same job, including its fallback flags, before clearing the strip.
+        if (previewJob?.matchesEdit?.(memoryVariant)) {
+            job = previewJob;
+            previewJob = null;
+            job.promote?.();
+        }
         clearPreview();
-        job = request(s.text, cfg.lang, 'draft', true, contextMessages, null, {manual:true});
+        if (!job) job = request(s.text, cfg.lang, 'draft', true, contextMessages, null, {manual:true});
         outgoing = job;
         notify('正在翻译…');
             result = await job.promise;
@@ -2244,7 +2282,6 @@ function requestLimits(){
 // #include core/send-events.js
     const gate=installSendGate(), act=gate.act;
     let safeComposer;
-    function offerSafeComposer(el) { safeComposer?.offer(el); }
 // #include core/safe-composer-ui.js
 // #include core/safe-composer.js
     // ===== UI 5.12：网站改版保护（拦截由页面守卫完成，这里负责醒目提示和记日志） =====
@@ -2283,8 +2320,8 @@ function requestLimits(){
 
     function runReverse(force = false) {
         const el = sync();
-        const text = value(el);
-        if (cfg.reverse === 'off' || !el || !text || safeComposer?.suppressReverse(el) || composing || outgoing || document.hidden ||
+        const text = safeComposer?.reverseSource(el) ?? value(el);
+        if (cfg.reverse === 'off' || !el || !text || composing || outgoing || document.hidden ||
             !(/(?!\p{Script=Han})\p{L}/u.test(text) || yueDraftOk(text))) {cancelReverse();anchorStrip();return;}
         const key = JSON.stringify([epoch, editRev, configRev, text]);
         if (!force && key === reverseKey) return;
@@ -3180,7 +3217,7 @@ function setupShortcut(parent,current,update){
             const all = await chrome.storage.local.get(null), pad = n => String(n).padStart(2, '0'), d = new Date();
             const lines = ['出海指挥舱 错误日志', '版本：UI ' + BT_UI_VERSION, '导出时间：' + d.toLocaleString('zh-CN'), '浏览器：' + (navigator.userAgent.match(/Chrome\/[0-9.]+/)?.[0]||'Chromium'),
                 '屏幕：' + screen.width + 'x' + screen.height + '　窗口：' + innerWidth + 'x' + innerHeight, '导出页面：' + location.host,
-                '本站设置：输入=' + btPrivacy.provider(cfg.draft) + ' 消息=' + btPrivacy.provider(cfg.bubble) + ' 回翻=' + btPrivacy.provider(cfg.reverse) + ' 发送语言=' + btPrivacy.language(cfg.lang) + ' 回车=' + (SEND_MODES.find(m=>m[0]===cfg.sendMode)?.[0]||'?') + ' 边打边译=' + (cfg.livePreview !== false) + ' 中文拦截=' + (hanConfirm ? '逐条确认' : '已开启') + '' + ' 侧边栏收起=' + !!cfg.barCollapsed, ''];
+                '本站设置：输入=' + btPrivacy.provider(cfg.draft) + ' 消息=' + btPrivacy.provider(cfg.bubble) + ' 回翻=' + btPrivacy.provider(cfg.reverse) + ' 发送语言=' + btPrivacy.language(cfg.lang) + ' 回车=' + (SEND_MODES.find(m=>m[0]===cfg.sendMode)?.[0]||'?') + ' 边打边译=' + (cfg.livePreview !== false) + ' 中文拦截=' + (manualHanMode ? (hanConfirm ? '逐条确认' : '已开启') : '按发送语言') + ' 侧边栏收起=' + !!cfg.barCollapsed, ''];
             let n = 0;
             for (const [k, v] of Object.entries(all).sort()) {
                 if (!k.startsWith('bt:log:') || !Array.isArray(v) || !v.length) continue;
@@ -3247,7 +3284,7 @@ function smallRail(){
       flyout.style.top=Math.max(8,Math.min(innerHeight-flyout.offsetHeight-8,historyButton.getBoundingClientRect().top||86))+'px';
     }}
 // #endtarget
-    const {menu,flyout,closeMenu}=installRailMenu({rail,ui,make,button,railButton,toggleHan,storage:chrome.storage,notify,
+    const {menu,flyout,closeMenu}=installRailMenu({rail,ui,make,button,railButton,toggleHan:manualHanMode?toggleHan:null,storage:chrome.storage,notify,
         syncAll:data=>globalThis.__btRuntime?.host?.('railLayoutAll',data,8000)});
     delete railBtns.more;
 }
@@ -3514,27 +3551,28 @@ function webPulse(key,on){
         railButton('listen', '录音', 'mic', () => openDock('listen'), '录电脑放出来的声音，转成文字并翻成中文（先点开始，再播放语音）');
         railButton('tools', '术语', 'book', () => { sync(); productivity?.open('terms'); }, '术语库、修订记忆、常用回复管理');
         make('div', null, rail).className = 'bt-rail-spacer';
-        const chip = make('button', null, rail);
-        chip.type = 'button'; chip.className = 'bt-rail-btn bt-rail-state'; chip.dataset.btAction = 'han';
-        btIcon('shield', chip);
-        const hanName = make('span', '', chip); hanName.className = 'bt-rail-label';
-        paintHanChip = () => {
-            chip.setAttribute('aria-busy',String(hanPending));const on = !hanConfirm;
-            chip.dataset.state = on ? 'on' : 'off';
-            chip.setAttribute('aria-pressed', String(on));
-            hanName.textContent = on ? '拦中文' : '放中文';
-            chip.setAttribute('aria-label', on ? '拦中文（点击切换为发送前逐条确认）' : '放中文（逐条确认，点击恢复拦截）');
-            // R55：以前切换时只换了两个字，图标一直是同一个盾牌，看不出变了。现在放中文时换成划掉的盾牌、颜色变成警示色
-            chip.querySelector('svg')?.remove(); btIcon(on ? 'shield' : 'shieldOff', chip);
-            chip.title = on ? '拦中文：含中文的消息发不出去，回车先翻译。点击切换为“放中文”。' : '放中文：回车仍先翻译。点击发送并确认后才发中文原文。点击恢复“拦中文”。';
-            paintStripInfo();
-        };
-        chip.addEventListener('click', toggleHan);
-        syncChinesePolicy();
+        if(manualHanMode){
+            const chip = make('button', null, rail);
+            chip.type = 'button'; chip.className = 'bt-rail-btn bt-rail-state'; chip.dataset.btAction = 'han';
+            btIcon('shield', chip);
+            const hanName = make('span', '', chip); hanName.className = 'bt-rail-label';
+            paintHanChip = () => {
+                chip.setAttribute('aria-busy',String(hanPending));const on = !hanConfirm;
+                chip.dataset.state = on ? 'on' : 'off';
+                chip.setAttribute('aria-pressed', String(on));
+                hanName.textContent = (on ? '拦中文' : '放中文');
+                chip.setAttribute('aria-label', (on ? '拦中文（点击切换为发送前逐条确认）' : '放中文（逐条确认，点击恢复拦截）'));
+                chip.querySelector('svg')?.remove(); btIcon(on ? 'shield' : 'shieldOff', chip);
+                chip.title = on ? '拦中文：含中文的消息发不出去，回车先翻译。点击切换为“放中文”。' : '放中文：回车仍先翻译。点击发送并确认后才发中文原文。点击恢复“拦中文”。';
+                paintStripInfo();
+            };
+            chip.addEventListener('click', toggleHan);
+            syncChinesePolicy();
+        }
         messageRules.mountRail?.(rail);
         railButton('settings', '偏好', 'adjust', () => openSettings(), '翻译偏好、提示词与缓存');
         railButton('appearance', '外观', 'type', () => openAppearance(), '译文字体、字号与颜色');
-        railButton('collapse', '收起', 'chevRight', () => setBarCollapsed(true), '收起侧边栏（中文拦截仍然有效）');
+        railButton('collapse', '收起', 'chevRight', () => setBarCollapsed(true), manualHanMode?'收起侧边栏（中文拦截仍然有效）':'收起侧边栏（安全框仍然有效）');
 
         smallRail();
         // ---- dock ----
@@ -3719,18 +3757,25 @@ function webPulse(key,on){
     function runPreview() {
         previewTimer = null;
         const el = sync(), text = value(el);
-        if (!el || !text || composing || outgoing || writing || document.hidden || text.length > 3000 || !previewAllowed() || !needsTranslation(text)) return;
+        if (!el || btSite.requiresInline?.(el) || !text || composing || outgoing || writing || document.hidden || text.length > 3000 || !previewAllowed() || !needsTranslation(text)) return;
         const s = snapshot(el), contextMessages = usesContext(cfg.draft) ? getRecentContext(el, cfg.translationContext) : [];
         const job = request(text, cfg.lang, 'draft', false, contextMessages);
+        // On inline sites only native edits reach this preview path.
+        if (btSite.nativeEdit) {
+            const to = cfg.lang, variant = webVariant('draft',text,to,contextMessages);
+            job.matchesEdit = key => key === variant && cfg.lang === to && valid(s);
+        }
+        let reusable = false;
         previewJob = job; ensureUI();
         showPreview('翻译中…', 'wait');
         job.promise.then(out => {
             if (previewJob !== job || !valid(s)) return;
             const bad = typeof out !== 'string' || !out.trim() || (!hanOk(out) && leaksChinese(out)) || isRefusal(out, text) || (isAIProvider(cfg.draft) && looksLikeAnswer(out, text));
+            reusable = !bad && !!job.matchesEdit;
             showPreview(bad ? '这次预览不像正常译文，请按翻译键重试' : out, bad ? 'bad' : 'ok');
         }).catch(e => {
             if (previewJob === job && valid(s) && !/已取消/.test(e?.message || '')) showPreview('预览失败：' + (e?.message || '未知错误') + '（可按翻译键重试）', 'bad');
-        }).finally(() => { if (previewJob === job) previewJob = null; });
+        }).finally(() => { if (!reusable && previewJob === job) previewJob = null; });
     }
 
     // ---- quick replies pane ----

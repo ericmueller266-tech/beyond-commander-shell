@@ -139,7 +139,7 @@ internal static partial class Core
     static readonly TrHealthState trHealth = new();
     static readonly Dictionary<string, (string level, Func<string, string> text)> TR_KIND = new()
     {
-        ["leak"] = ("bad", n => "「" + n + "」有一条中文发出去了（自己发的消息里出现中文，而且没在“放中文”里确认过）"),
+        ["leak"] = ("bad", n => "「" + n + "」自己发出的消息里含有中文，请核对聊天记录。如有误发，请尽快撤回。"),
         ["site"] = ("bad", n => "「" + n + "」翻译找不到输入框 / 发送按钮，已禁止发送（网站可能改版了）"),
         ["fail"] = ("warn", n => "「" + n + "」翻译失败"),
         ["blocked"] = ("info", n => "「" + n + "」拦下了一条要发出去的中文"),

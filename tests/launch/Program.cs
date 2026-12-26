@@ -1165,6 +1165,9 @@ internal static partial class Core
         }
         if(args is ["--notice-tiers"]){
             WarnCard.CheckRouting();
+            var leak = TR_KIND["leak"].text("WhatsApp");
+            if(!leak.Contains("WhatsApp") || !leak.Contains("撤回") || leak.Contains("放中文"))
+                throw new Exception("Outgoing Chinese alert must identify the chat without assuming a manual override");
             Js.Init();
             using var owner=new MainForm(800,560,false){ShowInTaskbar=false,StartPosition=FormStartPosition.Manual,Left=-16000,Top=-16000};
             mainWin=owner;

@@ -18,7 +18,7 @@ async function panel(page, session) {
         if(!this.host.isConnected)throw Error('panel detached');
         return Object.fromEntries([...this.querySelectorAll('[data-safe]')].map(el=>{
           const b=el.getBoundingClientRect(), x=b.x+b.width/2, y=b.y+b.height/2;
-          return [el.dataset.safe, {value:el.value??el.textContent, disabled:el.disabled, x, y,
+          return [el.dataset.safe, {value:el.value??el.textContent, placeholder:el.placeholder, disabled:el.disabled, x, y,
             visible:b.width>0&&b.height>0&&getComputedStyle(el).visibility==='visible',
             clickable:el.contains(this.elementFromPoint(x,y))}];
         }));
@@ -61,11 +61,12 @@ async function panel(page, session) {
   page.on('pageerror', e=>errors.push(e.message));
   const url='https://web.whatsapp.com/',key='gm:translate:chat-tr-all-v3:https://web.whatsapp.com';
   host.hooks.sharedReplies=async()=>({revision:1,phrases:[],terms:[]});
-  let output='Hello',hold;
+  let output='Hello',hold,attempts=0,firstOutput;
   host.hooks.fetch=async d=>{
     if(hold)await hold;
+    const result=attempts++===0 && firstOutput ? firstOutput : output;
     return {status:200,url:d.url,headers:{'content-type':'application/json'},
-      body:Buffer.from(JSON.stringify([{translations:[{text:output,to:'en'}]}])).toString('base64')};
+      body:Buffer.from(JSON.stringify([{translations:[{text:result,to:host.store[key].lang}]}])).toString('base64')};
   };
   await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html; charset=utf-8',body:html}):r.abort());
   const session=await page.context().newCDPSession(page);
@@ -78,7 +79,7 @@ async function panel(page, session) {
     await page.goto(url);
     await mount(page);
     ui=await panel(page,session);
-    await ui.until(s=>s.toggle.visible || s.restore.visible);
+    await ui.until(s=>s.shield.visible && s.field.visible);
   };
   const fill=text=>ui.fill('field',text);
   const enter=()=>page.keyboard.press('Enter');
@@ -141,8 +142,10 @@ async function panel(page, session) {
     }
     await page.keyboard.press('Control+z');await wait('你好\n再见');
     await enter();await wait('Hello');
+    output='Hello 中文';attempts=0;
     await fill('Hello 中文');await enter();
-    await ui.until(s=>s.status.value.includes('中文'));
+    await ui.until(s=>s.status.value.includes('重译后仍'));
+    await wait('Hello 中文');assert.equal(attempts,2);output='Hello';
     assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
     await page.keyboard.press('Control+z');await wait('Hello');
     await page.keyboard.press('Control+z');await wait('你好\n再见');
@@ -152,6 +155,118 @@ async function panel(page, session) {
     assert(!(await page.evaluate(()=>edits.some(t=>/\p{Script=Han}/u.test(t)))));
     assert(log.filter(m=>m==='verifyDraft').length>=3);
     console.log('PASS inline layout, multiline, quote, review, native Escape, Ctrl+Z, Han rejection, one shot');
+    for(const click of [false,true]){
+      await load();output='Hello';await fill('你好');await enter();await wait(output);
+      await fill('Hello 明天见 😊');output='Hello see you tomorrow 😊';attempts=0;
+      if(click)await ui.click('send');else await enter();
+      await wait(output);assert.equal(attempts,1);
+      assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
+      if(click){
+        await page.keyboard.press('Control+z');await wait('你好');
+      }else{
+        await fill('Hello see you soon 😊');await enter();await expectSent('Hello see you soon 😊');
+        assert.equal(attempts,1);
+      }
+    }
+    output='Hello';
+    console.log('PASS edited Chinese retranslates on Enter or click, review before sending and undo to source');
+    await load();attempts=0;
+    await fill('Hello，Tom！😊');await enter();await expectSent('Hello,Tom!😊');
+    assert.equal(attempts,0);
+    await load();output='Hello，Tom！';attempts=0;
+    await fill('你好，汤姆！');await enter();await wait('Hello,Tom!');
+    await fill('Hello，Tom！【OK】');await ui.click('send');await expectSent('Hello,Tom![OK]');
+    assert.equal(attempts,1);
+    console.log('PASS punctuation does not trigger a translation, retry or native Chinese warning');
+    output='Hello';
+    const paused=page.locator('#bt-safe-paused[role=alert]');
+    host.store['bt:hanMode:v1']={'web.whatsapp.com':true};
+    await load();
+    const language=page.locator('select[aria-label="发送语言"]');
+    await language.waitFor({state:'attached'});
+    assert.equal(await page.locator('[data-bt-action="han"]').count(),0);
+    assert.doesNotMatch(await page.locator('#bt-more-tools').textContent(),/拦中文|放中文/);
+    assert.equal(await language.locator('option[value="zh-CN"]').textContent(),'中文');
+    await language.selectOption('zh-CN',{force:true});
+    attempts=0;
+    await fill('主动发送中文');await enter();await expectSent('主动发送中文');
+    assert.equal(attempts,0);
+    await page.evaluate(()=>{window.sent.length=0;});
+    await language.selectOption('en',{force:true});
+    output='Back to English';await fill('切回英语');await enter();await wait(output);
+    assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
+    await enter();await expectSent(output);assert.equal(attempts,1);
+    output='Hello';
+    await load('direct');
+    await fill('切换前的中文');
+    let releaseEnglish;
+    hold=new Promise(resolve=>{releaseEnglish=resolve;});
+    await enter();await ui.until(s=>s.status.value.includes('正在翻译'));
+    await language.selectOption('zh-CN',{force:true});
+    releaseEnglish();hold=null;
+    await ui.until(s=>s.status.value==='' && !s.status.visible);
+    await wait('切换前的中文');
+    assert.deepEqual(await sent(),[]);assert.equal(await native(),'');
+    await ui.click('field');await enter();await expectSent('切换前的中文');
+    console.log('PASS changing the target to Chinese and back overrides stale preferences without reload');
+    for(const [language,message] of [['tr','Yarın görüşürüz!'],['ko','감사합니다'],['ar','مرحبا!'],['fr','Merci！'],
+        ['en','Hello，Tom！'],['es','¡Hola!'],['pt','Olá'],['de','Grüße'],['ru','Привет']]){
+      await load('quick',language);attempts=0;await fill(message);await enter();
+      await expectSent(message.replace('！','!').replace('，',','));assert.equal(attempts,0);
+    }
+    await load('direct');await fill('原稿');
+    let finishPaused;
+    hold=new Promise(resolve=>{finishPaused=resolve;});
+    await enter();await ui.until(s=>s.status.value.includes('正在翻译'));
+    await page.locator('#entry').evaluate(n=>n.removeAttribute('role'));await paused.waitFor();
+    await page.locator('#entry').evaluate(n=>n.setAttribute('role','textbox'));await paused.waitFor({state:'detached'});
+    finishPaused();hold=null;
+    await page.waitForTimeout(1000);await wait('原稿');
+    assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
+    await load();await page.locator('#entry').evaluate(n=>n.contentEditable='false');await paused.waitFor();
+    assert.deepEqual(await sent(),[]);
+    console.log('PASS foreign messages, missing editable and no automatic resume with legacy manual mode enabled');
+    for(const failure of ['role','size','invisible','removed']){
+      await load();await fill('Keep draft');
+      await page.evaluate(failure=>{
+        const host=document.querySelector('#bt-safe-composer'),box=document.querySelector('#entry');
+        if(failure==='role')box.removeAttribute('role');
+        if(failure==='size')box.style.flex='0 0 80px';
+        if(failure==='invisible')host.style.opacity='0';
+        if(failure==='removed')host.remove();
+        draft('Old English');
+      },failure);
+      await paused.waitFor();
+      assert.match(await paused.innerText(),/文字发送已暂停/);
+      await page.locator('#entry').press('Enter');
+      await page.locator('#go').click();
+      await page.waitForTimeout(350);
+      assert.deepEqual(await sent(),[],failure);
+      assert.equal(await native(),'Old English');
+      await page.evaluate(()=>draft('旧中文'));
+      await page.locator('#entry').press('Enter');await page.locator('#go').click();
+      await page.waitForTimeout(350);
+      assert.deepEqual(await sent(),[],failure);
+      assert.equal(await native(),'旧中文');
+      if(failure==='removed')continue;
+      await page.evaluate(()=>{
+        const box=document.querySelector('#entry');
+        box.setAttribute('role','textbox');box.style.flex='';
+        document.querySelector('#bt-safe-composer').style.opacity='';
+      });
+      await paused.waitFor({state:'detached'});await wait('Keep draft');
+      assert.deepEqual(await sent(),[]);
+      await ui.click('send');await expectSent('Keep draft');
+    }
+    await load();await fill('Pending');
+    host.hooks.verifyDraft=async ({stage})=>{
+      if(stage==='send')await page.locator('#bt-safe-composer').evaluate(n=>n.remove());
+      return 'ok';
+    };
+    await enter();await paused.waitFor();delete host.hooks.verifyDraft;
+    assert.deepEqual(await sent(),[]);
+    delete host.store['bt:hanMode:v1'];
+    console.log('PASS role, size, visibility, removal, mid-send failure and deliberate recovery');
     const lines="One, let's go\nTwo\n\nFour 😊";
     const rootText=lines.split('\n').join('\n\n');
     for(const retry of [false,true]){
@@ -162,11 +277,11 @@ async function panel(page, session) {
       if(retry)host.hooks.verifyDraft=async()=> 'block';
       await ui.click('send');
       if(retry){
-        await ui.until(s=>s.import.visible && s.status.value.includes('未发送'));
+        await ui.until(s=>s.field.visible && s.status.value.includes('未发送'));
         assert.deepEqual(await sent(),[]);
         assert.equal(await native(),rootText);
         delete host.hooks.verifyDraft;
-        await page.locator('#entry').click();await enter();
+        await ui.click('field');await enter();
       }
       await expectSent(rootText);
     }
@@ -174,7 +289,7 @@ async function panel(page, session) {
     output='One\nTwo\nThree\nFour';
     host.hooks.verifyDraft=async()=> 'block';
     await fill('一\n二\n三\n四');await enter();await wait(output);await enter();
-    await ui.until(s=>s.import.visible);
+    await ui.until(s=>s.field.visible && s.status.value.includes('未发送'));
     delete host.hooks.verifyDraft;
     await page.evaluate(()=>{
       const el=document.querySelector('#entry');
@@ -183,12 +298,12 @@ async function panel(page, session) {
       root.constructor.prototype.getTextContent=()=>read()+'中文';
     });
     const failure=new Promise(resolve=>{host.hooks.readFailure=resolve;});
-    await page.locator('#entry').click();await enter();
+    await ui.click('field');await enter();
     assert.equal(await Promise.race([failure,page.waitForTimeout(3000)]),'mismatch');
     delete host.hooks.readFailure;
     assert.deepEqual(await sent(),[]);
     output='Hello';
-    console.log('PASS Lexical paragraph fallback, blank line, native retry and stale root');
+    console.log('PASS Lexical paragraph fallback, blank line, same-field retry and stale root');
     await load();
     await page.evaluate(()=>{
       window.pulses=[];window.activeChat='123456789@c.us';
@@ -206,8 +321,39 @@ async function panel(page, session) {
     assert.deepEqual(await page.evaluate(()=>pulses),Array.from({length:3},()=>[['on','123456789@c.us'],['off','123456789@c.us']]).flat());
     assert.equal(await page.locator('#bt-safe-composer').evaluate(el=>el.style.getPropertyValue('--composer-bg')),'rgb(36, 38, 38)');
     console.log('PASS inline typing on clear, dispatch and switch, native surface');
-    await load();await fill('Plain text');await enter();await expectSent('Plain text');
-    await load('quick','zh-CN');await fill('Merci 😊');await enter();await expectSent('Merci 😊');
+    await load();await page.evaluate(()=>draft('old draft'));await ui.until(s=>s.field.visible);
+    await page.locator('#go').click();assert.deepEqual(await sent(),[]);
+    await fill('Plain text');await enter();await expectSent('Plain text');
+    const assertCleared=async(old,final)=>{
+      const edits=await page.evaluate(()=>window.edits);
+      const from=edits.indexOf(old),to=edits.indexOf(final);
+      assert(from>=0 && to>from && edits.slice(from+1,to).includes(''),JSON.stringify(edits));
+    };
+    await assertCleared('old draft','Plain text');
+    await load();await page.evaluate(()=>{
+      draft('😂');
+      document.querySelector('#entry').addEventListener('paste',event=>{
+        if(!event.clipboardData.getData('text/plain')){
+          event.stopImmediatePropagation();event.preventDefault();
+        }
+      },true);
+    });
+    await fill('Keep this');await enter();
+    await ui.until(s=>s.status.value.includes('未发送'));
+    await wait('Keep this');assert.equal(await native(),'😂');assert.deepEqual(await sent(),[]);
+    assert(!(await page.evaluate(()=>edits.includes('Keep this'))));
+    await load('quick','zh-CN');output='谢谢 😊';await fill('Merci 😊');await enter();await wait(output);
+    assert.equal(await native(),'');await enter();await expectSent(output);
+    await load('quick','zh-CN');await fill('中文目标');await enter();await expectSent('中文目标');
+    for(const [lang,answer] of [['ja','明日です'],['yue','聽日見啦']]){
+      await load('quick',lang);output=answer;await fill('明天见');await enter();await wait(answer);
+      await enter();await expectSent(answer);
+    }
+    await load();firstOutput='Please contact 张伟';output='Please contact Zhang Wei';attempts=0;
+    await fill('请联系张伟');await enter();await wait(output);
+    assert.equal(attempts,2);assert.equal(await native(),'');await enter();await expectSent(output);
+    firstOutput=null;output='Hello';
+    console.log('PASS target Chinese, Japanese, Cantonese and one fresh translation on mixed output');
     await load('quick','en',true);await fill('实时预览');
     await ui.until(s=>s.status.value==='Hello');
     assert.equal(await native(),'');
@@ -220,24 +366,48 @@ async function panel(page, session) {
     await page.waitForTimeout(600);
     await wait('Thanks, that works 😊');
     await enter();await expectSent('Thanks, that works 😊');
+    await load();await fill('原文');await enter();await wait('Hello');
+    await page.keyboard.press('Control+a');await page.keyboard.press('Backspace');await wait('');
+    await fill('下一条');await enter();await wait('Hello');await enter();await expectSent('Hello');
     await load();await fill('Hi');await page.locator('#face').click();
     await page.locator('[data-testid=emoji-picker] button').click();await wait('Hi😂');
     await ui.click('send');await expectSent('Hi😂');
-    await load();await page.evaluate(()=>draft('原生草稿'));await ui.click('import');await ui.until(s=>s.field.visible && s.field.value==='原生草稿');
-    await enter();await wait('Hello');assert.equal(await native(),'原生草稿');
-    await page.evaluate(()=>draft('new text'));await ui.until(s=>s.import.visible);
+    await load();await fill('翻译后加表情');await enter();await wait('Hello');
+    for(const expected of ['Hello😂','Hello😂😂']){
+      await page.locator('#face').click();await page.locator('[data-testid=emoji-picker] button').click();
+      await wait(expected);assert.deepEqual(await sent(),[]);
+      await page.waitForFunction(()=>bodyText()==='' && !document.querySelector('#entry').textContent);
+    }
+    await enter();await expectSent('Hello😂😂');
+    await load();await fill('👍🏽👩‍💻🇵🇹');await enter();await expectSent('👍🏽👩‍💻🇵🇹');
+    await load();await fill('Hi');await page.locator('#face').click();
+    await page.locator('[data-testid=emoji-picker] button').evaluate(button=>{
+      button.parentNode.onclick=()=>{draft('\u200b🤓');button.parentNode.remove();};
+    });
+    await page.locator('[data-testid=emoji-picker] button').click();
+    await ui.click('send');await expectSent('Hi🤓');
+    await load();await fill('你好');await page.locator('#face').click();
+    await page.locator('[data-testid=emoji-picker] button').click();await wait('你好😂');
+    await page.waitForFunction(()=>bodyText()==='');
+    output='Hello 😂';await enter();await wait(output);await ui.click('send');await expectSent(output);
+    output='Hello';
+    console.log('PASS consecutive picker, mixed emoji clusters, invisible separators, translated emoji');
+    host.store['gm:translate:inline-composer:'+new URL(url).origin]=false;
+    await load();await page.evaluate(()=>draft('原生草稿'));
+    await ui.until(s=>s.field.visible && !s.field.value && !s.toggle && !s.restore && !s.native && !s.import);
+    await ui.click('shield');await fill('新消息');await enter();await wait('Hello');
+    assert.equal(await native(),'原生草稿');
+    await page.evaluate(()=>draft('new text'));await wait('Hello');
     assert.equal(await native(),'new text');assert.deepEqual(await sent(),[]);
-    await ui.click('native');await load();await ui.until(s=>s.restore.visible && !s.field.visible);
-    await ui.click('restore');await ui.until(s=>s.field.visible);
-    console.log('PASS foreign direct, emoji, restored draft conflict, remembered native mode');
+    await fill('Edited 😊');await ui.click('send');await expectSent('Edited 😊');
+    await assertCleared('new text','Edited 😊');
+    console.log('PASS foreign direct, emoji, old preferences ignored, replace only on send');
     await load();
     await ui.click('field');
     await page.keyboard.press('@');
-    await ui.until(s=>s.restore.visible);
-    assert.equal(await native(),'@');
-    await page.evaluate(()=>draft(''));
-    await ui.click('restore');
-    await ui.until(s=>s.field.visible);
+    await ui.until(s=>s.field.value==='@' && s.status.value.includes('不会提醒'));
+    assert.equal(await native(),'');
+    await page.keyboard.type('Alice');await enter();await expectSent('@Alice');await load();
     await ui.click('field');
     await session.send('Input.imeSetComposition',{text:'ni',selectionStart:2,selectionEnd:2});
     await enter();
@@ -264,10 +434,10 @@ async function panel(page, session) {
     },require('fs').readFileSync(path.join(process.argv[2],'bundle-isolated.js'),'utf8')
         .match(/function attachmentPaste\(files\)\{[\s\S]*?\n\}/)[0]);
     assert.deepEqual(filesOnly,['shot.png','doc.txt','','']);
-    console.log('PASS temporary mention, IME selection and file-only paste payload');
+    console.log('PASS plain @ without mention, IME selection and file-only paste payload');
     await load();
     await page.evaluate(()=>draft('原生中文草稿'));
-    await ui.until(s=>s.import.visible);
+    await ui.until(s=>s.field.visible && !s.import);
     for(const kind of ['file','photo','video','voice']){
       await page.evaluate(kind=>{
         const container=document.createElement('div');
@@ -295,12 +465,77 @@ async function panel(page, session) {
       await page.locator('#media').evaluate(n=>n.remove());
     }
     console.log('PASS independent pure file, picture, video and voice with unrelated Chinese draft');
+    const openMedia=async kind=>{
+      await page.evaluate(kind=>{
+        const panel=document.createElement('section');
+        panel.id='preview';
+        panel.style.cssText='position:fixed;left:330px;top:60px;width:370px;padding:30px;background:white';
+        if(kind==='gif')panel.setAttribute('role','dialog');
+        else panel.dataset.testid='media-preview';
+        panel.innerHTML='<img alt="preview" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==">'+
+          '<div role="textbox" contenteditable="true" aria-label="添加配文" style="min-height:32px" id="caption"></div>'+
+          '<button aria-label="Send" id="mediaSend"><span data-icon="send">➤</span></button>';
+        document.querySelector('#main').append(panel);
+        panel.querySelector('button').onclick=()=>{
+          sent.push([kind,document.querySelector('#caption').innerText.trim()]);
+          panel.remove();
+        };
+        panel.querySelector('#caption').focus();
+      },kind);
+      await ui.until(s=>s.field.visible && s.field.placeholder==='添加配文');
+    };
+    for(const kind of ['image','gif']){
+      await load();await fill('聊天草稿');await openMedia(kind);await wait('');
+      await fill('配文');await page.locator('#mediaSend').click();await wait('Hello');
+      assert.equal(await page.locator('#caption').innerText(),'');
+      assert.deepEqual(await sent(),[]);
+      await fill('Hello 新配文');output='Hello new caption';
+      await page.locator('#mediaSend').click();await wait(output);
+      assert.equal(await page.locator('#caption').innerText(),'');assert.deepEqual(await sent(),[]);
+      output='Hello';
+      await fill('Edited caption 😊');
+      if(kind==='image')await page.locator('#mediaSend').click();else await enter();
+      await wait('聊天草稿');
+      assert.deepEqual(await sent(),[[kind,'Edited caption 😊']]);
+      assert.equal(await native(),'');
+      await openMedia(kind);await page.locator('#mediaSend').click();await wait('聊天草稿');
+      assert.deepEqual(await sent(),[[kind,'Edited caption 😊'],[kind,'']]);
+    }
+    await load('quick','zh-CN');await openMedia('gif');output='周末快乐';
+    await fill('Happy weekend');await enter();await wait(output);
+    await page.locator('#mediaSend').click();await wait('');
+    assert.deepEqual(await sent(),[['gif',output]]);
+    await load('quick','zh-CN');await openMedia('image');attempts=0;
+    await fill('中文配文');await page.locator('#mediaSend').click();await wait('');
+    assert.deepEqual(await sent(),[['image','中文配文']]);assert.equal(attempts,0);
+    output='Hello';
+    await load();await openMedia('image');await fill('旧的图片说明');await enter();await wait(output);
+    await page.locator('#preview img').evaluate(n=>n.replaceWith(n.cloneNode()));
+    await page.locator('#mediaSend').click();await wait('旧的图片说明');
+    assert.deepEqual(await sent(),[]);
+    await load();await fill('保留聊天草稿');await openMedia('gif');
+    await fill('旧配文');
+    let finishCaption;
+    hold=new Promise(resolve=>{finishCaption=resolve;});
+    await enter();await ui.until(s=>s.status.value.includes('正在翻译'));
+    await page.locator('#preview img').evaluate(n=>n.replaceWith(n.cloneNode()));
+    finishCaption();hold=null;
+    await ui.until(s=>s.status.value.includes('变化'));
+    assert.deepEqual(await sent(),[]);assert.equal(await page.locator('#caption').innerText(),'');
+    await page.locator('#preview').evaluate(n=>n.remove());
+    await wait('保留聊天草稿');
+    console.log('PASS separate image/GIF caption, native send, no caption and replaced media');
     await load('strict');await fill('你好');await enter();await wait('Hello');
     let prompts=0;
     page.once('dialog',async d=>{prompts++;await d.dismiss();});
     await enter();assert.equal(prompts,1);assert.equal(await native(),'');
     page.once('dialog',async d=>{prompts++;await d.accept();});
     await enter();await expectSent('Hello');assert.equal(prompts,2);
+    await load('strict','zh-CN');attempts=0;await fill('中文严格模式');
+    page.once('dialog',async d=>{prompts++;await d.dismiss();});
+    await enter();assert.equal(prompts,3);assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
+    page.once('dialog',async d=>{prompts++;await d.accept();});
+    await enter();await expectSent('中文严格模式');assert.equal(prompts,4);assert.equal(attempts,0);
     await load('direct');await fill('你好');await enter();await enter();await expectSent('Hello');
     await load('shortcut');await fill('你好');await enter();
     await ui.until(s=>s.status.value.includes('F8'));await page.keyboard.press('F8');await wait('Hello');
@@ -318,18 +553,18 @@ async function panel(page, session) {
     assert(verified);assert.deepEqual(await sent(),[]);
     await load();await fill('你好');await enter();await wait('Hello');
     host.hooks.verifyDraft=async()=> 'block';
-    await enter();await ui.until(s=>s.import.visible);
+    await enter();await ui.until(s=>s.field.visible && s.status.value.includes('未发送'));
     assert.deepEqual(await sent(),[]);await wait('Hello');delete host.hooks.verifyDraft;
     await load();
     await page.evaluate(()=>draft('原稿'));
-    await ui.click('import');await ui.until(s=>s.field.visible);
+    await fill('新的原稿');assert.equal(await native(),'原稿');
     await enter();await wait('Hello');await enter();await expectSent('Hello');
     await load('direct');
-    output='含中文的译文';
+    attempts=0;output='含中文的译文';
     await fill('不要发送');await enter();
     await ui.until(s=>s.status.value.includes('未写入'));
     assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
-    assert.deepEqual(await page.evaluate(()=>edits.filter(Boolean)),[]);
+    assert.deepEqual(await page.evaluate(()=>edits.filter(Boolean)),[]);assert.equal(attempts,2);
     output='Hello';
     await load();
     await page.evaluate(()=>{
@@ -338,7 +573,7 @@ async function panel(page, session) {
       },true);
     });
     await fill('写入测试');await enter();await wait('Hello');await enter();
-    await ui.until(s=>s.import.visible);
+    await ui.until(s=>s.field.visible && s.status.value.includes('未发送'));
     assert.equal(await native(),'unexpected');
     assert.deepEqual(await sent(),[]);await wait('Hello');
     console.log('PASS strict, direct, shortcut, late chat isolation, failed verification');

@@ -18,9 +18,10 @@ const editorKind=site=>site.includes('messenger')||site.includes('whatsapp')?'le
 const fixture=site=>{
   const popup=/^(?:www\.)?(?:facebook|instagram)\.com\/$/.test(site);
   const snap=site.includes('snapchat.com')&&site.endsWith('?enter');
-  const sendLabel=site.includes('messenger.com')?'Press enter to send':site.includes('facebook.com')?'按 Enter 键发送':'Send';
+  const sendLabel=site.includes('whatsapp')?'Save edit':site.includes('messenger.com')?'Press enter to send':site.includes('facebook.com')?'按 Enter 键发送':'Send';
   const field=editorKind(site)==='input'?'<input type="text" id="entry" aria-label="Message">':
     editorKind(site)!=='textarea'
+    // The native edit path and the new-message overlay have separate contracts.
     ? '<div id="entry" contenteditable="true" role="textbox" aria-label="Message"></div>'
     : '<textarea id="entry" placeholder="Message" class="csms-chat-controls-base-input-message__field"></textarea>';
   return `<!doctype html><meta charset="utf-8"><div id="app"><div id="side"><div id="pane-side"></div></div>
@@ -28,7 +29,7 @@ const fixture=site=>{
   <footer ${popup?'role="dialog"':''}>
     <form class="${snap?'chat-input':'csms-chat-composer-frame'}">
       <div class="${snap?'chat-composer-content':'csms-chat-composer-frame__content'}">${field}</div>
-      ${snap?'<button type="button" aria-label="Emoji">😊</button>':'<div class="csms-chat-composer-frame__action"><button id="go" type="button" class="csms-chat-composer-action--active" aria-label="'+sendLabel+'">'+(sendLabel==='Send'?'Send':'')+'</button></div>'}
+      ${snap?'<button type="button" aria-label="Emoji">😊</button>':'<div class="csms-chat-composer-frame__action"><button id="go" type="button" '+(site.includes('whatsapp')?'data-icon="checkmark" ':'')+'class="csms-chat-composer-action--active" aria-label="'+sendLabel+'">'+(sendLabel==='Send'?'Send':'')+'</button></div>'}
     </form>
   </footer></main></div>
   <script>
@@ -582,12 +583,20 @@ async function checkActions(page, site) {
     b.ariaLabel=b.textContent='Send photo';
   });
   await input.fill('Hello');
+  if(site.includes('whatsapp')){
+    // A native draft isn't the user's send intent. Confirm the body through
+    // the same caption overlay used for the standalone media dialog.
+    await input.evaluate(n=>n.ariaLabel='Add caption');
+    await page.locator('#bt-safe-composer').click();
+    await page.keyboard.insertText('Hello');
+  }
   await go.click();
   await page.waitForFunction(()=>sent.length);
   assert.deepEqual(await page.evaluate(()=>sent.splice(0)),[['click','Hello']],site+' inline caption');
   await go.evaluate(b=>{
     b.closest('form').querySelector('canvas').remove();
-    b.ariaLabel=b.textContent='Send';
+    b.ariaLabel=b.textContent=b.dataset.icon==='checkmark'?'Save edit':'Send';
+    document.querySelector('#entry').ariaLabel='Message';
     document.querySelector('#voice').ariaLabel='Send voice message';
   });
   await input.fill('Keep this draft');
@@ -697,11 +706,22 @@ async function checkSubmission(page,site) {
   assert.deepEqual(await take(),[],site+' stale hidden caption with English');
   await page.evaluate(()=>document.querySelector('[name=caption]').value='Hello');
   assert.equal(await hostRead(),'Hello',site+' identical hidden caption is not another editor');
+  if(site.includes('whatsapp')){
+    await input.evaluate(n=>{
+      n.ariaLabel='Add caption';
+      n.addEventListener('input',()=>document.querySelector('[name=caption]').value=n.innerText.trim());
+    });
+    await page.locator('#bt-safe-composer').click();
+    await page.keyboard.insertText('Hello');
+  }
   await photo.click();
   await page.waitForFunction(()=>deliveries.length===2);
   assert.deepEqual(await take(),['click',['photo','Hello']],site+' matching mirror, outer preview and metadata');
-  assert.deepEqual(reads.splice(0),[['send','Hello']],site+' verified caption');
-  await input.fill('');
+  assert.deepEqual(reads.splice(0),site.includes('whatsapp')?[['write','Hello'],['send','Hello']]:[['send','Hello']],site+' verified caption');
+  // The site clears the underlying editor after a successful attachment.
+  // Keyboard input now belongs to the safety overlay.
+  if(site.includes('whatsapp'))await input.evaluate(n=>n.replaceChildren());
+  else await input.fill('');
   await page.evaluate(()=>{
     document.querySelector('[name=caption]').value='';
     document.addEventListener('bt-final-click',()=>document.querySelector('[name=caption]').value='延迟中文',{once:true});

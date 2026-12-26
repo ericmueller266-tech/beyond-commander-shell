@@ -154,7 +154,7 @@ test('failed page refresh cannot acknowledge the same settings without retrying'
     update();update();assert.equal(attempts,2);assert.equal(ctx.savedCfg.lang,'ja');
 });
 test('a new edit or IME composition during an asynchronous paste prevents retry',async()=>{
-    const body=extract(web,'async function forceSetText(el, text, allowIdleMenu=false)', 'let addressField=');
+    const body=extract(web,'async function forceSetText(el, text, allowIdleMenu=false, targetHan=false)', 'let addressField=');
     for(const mode of ['edit','ime','revoked']){
         let draft='original',writes=0;
         const el={isConnected:true,focus(){},matches(){return false},dispatchEvent(){return true}};
@@ -205,12 +205,24 @@ test('Chinese mode waits for the write, ignores stale reads and blocks on failur
     const notices=[];
     const code=extract(web,"const HAN_KEY = 'bt:hanMode:v1'",'let manualDraft = null;');
     const chip=vm.runInNewContext(code+';({click:()=>toggleHan({isTrusted:true}),mode:()=>hanConfirm})',{
-        chrome:{storage:{local,onChanged:{addListener(f){change=f}}}},location:{host:'demo'},paintHanChip(){},notify:m=>notices.push(m)
+        btSite:{},chrome:{storage:{local,onChanged:{addListener(f){change=f}}}},location:{host:'demo'},paintHanChip(){},notify:m=>notices.push(m)
     });
     const first=chip.click();assert.equal(chip.mode(),false);
     await chip.click();await first;assert.equal(chip.mode(),true);assert.equal(writes,1);
     initial({});assert.equal(chip.mode(),true);
     fail=true;await chip.click();assert.equal(chip.mode(),false);assert.match(notices.at(-1),/未能确认/);
+});
+test('Inline composer ignores the stored native Han override and never changes it',async()=>{
+    const code=extract(web,"const HAN_KEY = 'bt:hanMode:v1'",'let manualDraft = null;');
+    const actions=[];
+    const chip=vm.runInNewContext(code+';({click:()=>toggleHan({isTrusted:true}),mode:()=>hanConfirm})',{
+        btSite:{requiresInline:()=>true},location:{host:'web.whatsapp.com'},notify(){},
+        chrome:{storage:{local:{get(){actions.push('get')},set(){actions.push('set')}},
+            onChanged:{addListener(){actions.push('listener')}}}}
+    });
+    await chip.click();
+    assert.equal(chip.mode(),false);
+    assert.deepEqual(actions,[]);
 });
 test('network errors allow only known host messages and release abort listeners',async()=>{
     const runtime=fs.readFileSync('payload/resources/app/patch/inject/bundle-isolated.js','utf8');

@@ -45,6 +45,8 @@ const UI = path.resolve(process.argv[2]);
     await page.evaluate(()=>{const row=document.getElementById('navRow');row.removeAttribute('style');row.hidden=true;});
     await page.evaluate(()=>{void showNotice()});
     await page.getByText('选择浏览器环境',{exact:true}).waitFor();
+    await page.getByText('WhatsApp 发中文',{exact:true}).waitFor();
+    await page.getByText(/发送语言选为“中文”.*消息和配文/).waitFor();
     await page.locator('#modalActions button').first().click();
     await page.evaluate(()=>{void commanderTour()});
     await page.getByText('下一步',{exact:true}).click();

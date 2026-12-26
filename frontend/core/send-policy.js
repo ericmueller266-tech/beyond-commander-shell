@@ -15,22 +15,26 @@
     // 每个站点独立保存选择，网页脚本不能改写。
     const HAN_KEY = 'bt:hanMode:v1';
 
+    // The inline composer uses the target language, never a stored override.
+    const manualHanMode=!btSite.requiresInline;
     let hanConfirm=false, hanPending=false, hanRevision=0;
     function applyHan(value){
         hanConfirm=!!value?.[location.host];
         paintHanChip?.();
     }
-    chrome.storage.onChanged.addListener((c,area)=>{
-        if(area!=='local'||!c[HAN_KEY])return;
-        hanRevision++;
-        if(!hanPending)applyHan(c[HAN_KEY].newValue);
-    });
-    const initialHanRevision=hanRevision;
-    chrome.storage.local.get(HAN_KEY,r=>{
-        if(initialHanRevision===hanRevision&&!hanPending)applyHan(r?.[HAN_KEY]);
-    });
+    if(manualHanMode){
+        chrome.storage.onChanged.addListener((c,area)=>{
+            if(area!=='local'||!c[HAN_KEY])return;
+            hanRevision++;
+            if(!hanPending)applyHan(c[HAN_KEY].newValue);
+        });
+        const initialHanRevision=hanRevision;
+        chrome.storage.local.get(HAN_KEY,r=>{
+            if(initialHanRevision===hanRevision&&!hanPending)applyHan(r?.[HAN_KEY]);
+        });
+    }
     async function toggleHan(event){
-        if(!event.isTrusted||hanPending)return;
+        if(!manualHanMode||!event.isTrusted||hanPending)return;
         const requested=!hanConfirm;
         hanPending=true;hanRevision++;
         try{
