@@ -1207,10 +1207,11 @@ function looksLikeAnswer(text, source) {
         // 最终核验期间延后同一输入框的联系人设置刷新。换框、改字仍立即失效。
         if (next && next === editor && mark !== context && gate.verifying()) return editor;
         if (next !== editor || mark !== context) {
-            safeComposer?.switchChat(next,mark,editor,context);
+            const restoreDraft=safeComposer?.switchChat(next,mark,editor,context);
             if (next) chatRevision++;
             invalidate();
             editor = next; context = mark; observed = value(next); editRev++;applyWebSessionPreferences();
+            restoreDraft?.();
             scheduleReverse(); schedulePreview(); anchorStrip();
         }
         return editor;
@@ -1885,20 +1886,25 @@ function requestLimits(){
     // Controlled editors can cancel native delete. Offer an empty replacement
     // to the editor's paste handler without touching the system clipboard.
     function clearSelectedDraft(el) {
+        // An image emoji is an atomic Lexical node. An empty paste can be
+        // consumed without removing it. Replace the selection via browser
+        // editing instead, then require a fresh empty model before writing.
+        if (el.querySelector('img,[data-lexical-decorator]') &&
+            document.execCommand('insertText',false,'')) return true;
         const data=new DataTransfer();
         data.setData('text/plain','');
         return !el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));
     }
     let writeTarget = null;
-    async function forceSetText(el, text, allowIdleMenu=false, targetHan=false) {
+    async function forceSetText(el, text, allowIdleMenu=false, targetHan=false, handoff=null) {
         if(leaksChinese(text) && safeComposer?.accepts(el) && !(targetHan && hanOk(text)))
             throw Error('安全框不写入中文原文，请先翻译');
         const seq = gate.revision();
         writeTarget = clean(text);
-        try { return await writeEditor(el, text, seq, allowIdleMenu); }
-        finally { writeTarget = null; }
+        try { return await writeEditor(el, text, seq, allowIdleMenu, handoff); }
+        finally { writeTarget = null; handoff?.restore(); }
     }
-    async function writeEditor(el, text, seq, allowIdleMenu) {
+    async function writeEditor(el, text, seq, allowIdleMenu, handoff) {
         const target = clean(text);
         const safeWrite = watchComposer(el,allowIdleMenu);
         const owner = {epoch, config:configRev, mark:stamp(el)};
@@ -1914,10 +1920,14 @@ function requestLimits(){
             if (seq !== gate.revision()) throw Object.assign(Error('输入已变化'),{contextChanged:true});
             if (!safeWrite()) throw Object.assign(Error('引用或弹窗已变化，已停止写入'),{contextChanged:true});
             if (editor !== el || !el.isConnected || !visible(el) || epoch !== owner.epoch || configRev !== owner.config || stamp(el) !== owner.mark) throw Error('聊天或输入框已变化，已停止写入');
-            if (ownsFocus && document.activeElement !== el && !el.contains(document.activeElement)) throw Error('输入焦点已变化，已停止写入');
+            if (ownsFocus && document.activeElement !== el && !el.contains(document.activeElement) && !handoff?.active()) throw Error('输入焦点已变化，已停止写入');
         };
         check();
-        el.focus();
+        if (handoff){
+            handoff.borrow();
+            // Allow Lexical to commit its focus update before selecting the draft.
+            await Promise.resolve();
+        }else el.focus();
         ownsFocus = true; checkRetry();
         if (el.matches('textarea,input')) {
             const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -1925,10 +1935,11 @@ function requestLimits(){
             if (!setter) throw Error('当前输入框不支持可靠写入');
             setter.call(el, target);
             el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: target }));
+            handoff?.restore();
             return verifyWritten(el, target, check);
         }
         // Some controlled inputs append programmatic edits instead of replacing the draft.
-        if (btSite.trustedWrite) {
+        if (!handoff && btSite.trustedWrite) {
             try {
                 el.focus();
                 const r = await trustedReplace(el, target, check);
@@ -1938,7 +1949,10 @@ function requestLimits(){
             if (same(el, target)) return verifyWritten(el,target,check);
         }
         const selectEditor = () => {
-            checkRetry(); el.focus(); checkRetry();
+            checkRetry();
+            if (handoff && document.activeElement!==el) handoff.borrow();
+            else el.focus();
+            checkRetry();
             const range = document.createRange();
             range.selectNodeContents(el);
             const selection = window.getSelection();
@@ -1947,14 +1961,25 @@ function requestLimits(){
             // the next paste/insert replaces the draft instead of appending to it.
             try { document.execCommand('selectAll'); } catch {}
         };
-        if(initialDraft && btSite.syncSelection?.(el)){
+        if(handoff && !initialDraft && btSite.syncSelection?.(el) && el.firstElementChild?.matches('p:only-child')){
+            // A root selection can insert a new paragraph before the empty one.
+            const selection=window.getSelection();
+            selection.collapse(el.firstElementChild,0);
+            document.dispatchEvent(new Event('selectionchange'));
+            checkRetry();
+        }else if(initialDraft && btSite.syncSelection?.(el)){
             // Lexical updates its model selection on selectionchange. Pasting
             // before that event can append to an existing emoji or old draft.
             const controller=new AbortController();
             try{
                 const changed=new Promise(resolve=>document.addEventListener('selectionchange',resolve,{once:true,signal:controller.signal}));
                 selectEditor();
-                if(!await Promise.race([changed,sleep(350)]))throw Error('编辑器没有确认选区');
+                // Never leave keyboard focus in the web editor across an input task.
+                if(handoff){
+                    document.dispatchEvent(new Event('selectionchange'));
+                    await Promise.resolve();
+                }
+                else if(!await Promise.race([changed,sleep(350)]))throw Error('编辑器没有确认选区');
                 checkRetry();
                 const selection=window.getSelection();
                 if(selection?.rangeCount!==1 || selection.isCollapsed || !el.contains(selection.anchorNode) ||
@@ -1979,6 +2004,7 @@ function requestLimits(){
                 if (value(el)===initialDraft && selection && !selection.isCollapsed &&
                     el.contains(selection.anchorNode) && el.contains(selection.focusNode)) document.execCommand('delete');
             }
+            if(handoff){await Promise.resolve();handoff.restore();}
             return verifyWritten(el, target, check);
         }
         // If the site's editor took the paste (preventDefault), it applies it on its own schedule:
@@ -1990,6 +2016,7 @@ function requestLimits(){
             dt.setData('text/plain', target);
             sitePasted = !el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
         } catch {}
+        if(handoff){await Promise.resolve();handoff.restore();}
         for (const delay of sitePasted ? [60, 120, 200, 300, 400] : [120]) {
             await sleep(delay); check();
             if (same(el, target)) return verifyWritten(el, target, check);
@@ -1999,10 +2026,12 @@ function requestLimits(){
         for (let attempt = 0; attempt < 3; attempt++) {
             selectEditor();
             document.execCommand('insertText', false, target);
+            if(handoff){await Promise.resolve();handoff.restore();}
             if (same(el, target) && await verifyWritten(el, target, check)) return true;
             await sleep(60); check();
         }
-        if (!same(el, target)) {
+        // Background keyboard input cannot be scoped to a synchronous focus handoff.
+        if (!handoff && !same(el, target)) {
             // Last resort: framework editors (Messenger/Snapchat Lexical, React, …) intercept programmatic
             // edits and append instead of replacing; ask the background to replace via trusted browser-level
             // input (select-all + type), which is indistinguishable from a real user and cannot be rejected.

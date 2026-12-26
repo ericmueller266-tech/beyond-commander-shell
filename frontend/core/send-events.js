@@ -186,7 +186,9 @@ function installSendGate() {
       translated = null;
       cancelConfirm();
       clearPreview();
-      watchSentEcho(el, text);
+      // The inline composer replaces any residual web draft before its next
+      // send. A delayed background erase would steal focus from that draft.
+      if (!draft.safeWriteCurrent) watchSentEcho(el, text);
     },
     beginRead(el, control) {
       const tag = crypto.randomUUID();

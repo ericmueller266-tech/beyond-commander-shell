@@ -64,9 +64,17 @@ function createSendGate({
         try {
             if (!confirmDraft(draft, button, manual, identity)) return;
             const final = {button, requireModel:draft.requireModel};
-            if (revision !== seq || !usable(draft) ||
-                !await verify(el, draft.text, language(), manual || draft.targetHan && language()==='zh-CN' ? 'confirmed' : 'send', final) ||
-                revision !== seq || !usable(draft) || !routeReady(el, button, disabled) ||
+            const stage=manual || draft.targetHan && language()==='zh-CN' ? 'confirmed' : 'send';
+            let verified=false;
+            while (revision === seq && usable(draft)) {
+                if (!await verify(el, draft.text, language(), stage, final)) break;
+                // Clearing the native editor on click can take focus from the
+                // next IME candidate. After it commits, acquire a fresh check.
+                const composingNext=draft.waitForComposition?.();
+                if (!composingNext) { verified=true; break; }
+                await composingNext;
+            }
+            if (!verified || revision !== seq || !usable(draft) || !routeReady(el, button, disabled) ||
                 manual && !manualAllowed() || !draftAllowed(draft, manual) || final.check && !final.check()) {
                 return cancel('输入框、编辑器草稿或保护状态不一致，未发送');
             }

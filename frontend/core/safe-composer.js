@@ -9,7 +9,32 @@ function createSafeComposer(parent) {
     const events=new AbortController();
     let watching,area,frame,oldHeight,ourHeight;
     let generation=0,busy=false,ime=false,until=0,url=location.href,settings=configRev;
-    let returnFocus=false;
+    let returnFocus=false,borrowing=false,finishComposition;
+    // The active field owns only the editable draft. Keep the confirmed
+    // message separate until dispatch, or alongside it on failure.
+    let flight,held,recoveredEdit;
+    function draft(){
+        return {value:field.value,original,initialTranslation,edited,reviewAttachment,language:cfg.lang,provider:cfg.draft};
+    }
+    function showDraft(saved){
+        stop();cancelReverse();preview='';
+        const same=saved && saved.language===cfg.lang && saved.provider===cfg.draft;
+        field.value=same?saved.value:(saved?.original ?? saved?.value ?? '');
+        original=same?saved.original:null;
+        reviewAttachment=same?saved.reviewAttachment:null;
+        initialTranslation=same?saved.initialTranslation:'';
+        edited=!!(same && saved.edited);
+        recoveredEdit=edited?{value:saved.value,atStart:true}:null;
+        layout();
+    }
+    ui.swap.onclick=e=>{
+        if(!e.isTrusted || busy || ime || !requireReady(sync()) || !held)return;
+        const saved=held;
+        held=field.value?draft():null;
+        showDraft(saved);
+        say(held?'另有一条草稿已保留。':'');
+        field.focus();
+    };
     let job,timer,original=null,notice='',error=false;
     let initialTranslation='',edited=false;
     let preview='',previewWarn=false,previewScope;
@@ -22,7 +47,7 @@ function createSafeComposer(parent) {
     }
     function publishTyping(){
         if(!messageRules.pulse || !messageRules.threadKey || !field.value.trim() || document.hidden ||
-            busy || !editor || host.hidden)return pauseTyping();
+            !editor || host.hidden)return pauseTyping();
         const key=messageRules.threadKey(editor);
         if(typingKey!==key)pauseTyping();
         if(!key)return;
@@ -45,6 +70,7 @@ function createSafeComposer(parent) {
     }
     function reset(){
         generation++;
+        flight=held=recoveredEdit=null;finishComposition?.();
         pauseTyping();
         stop();
         original=null;reviewAttachment=null;
@@ -56,22 +82,34 @@ function createSafeComposer(parent) {
     }
     // The preview owns a distinct draft. Only restore the same chat's field.
     let parked,reviewAttachment;
+    // Text entered while confirming a caption belongs to the chat. It must
+    // never be sent automatically or replace an existing chat draft.
+    function keepFollowingText(){
+        if(!flight?.caption || !flight.canType || !field.value || !parked)return false;
+        if(parked.draft.value)parked.held=parked.draft;
+        parked.draft=draft();
+        return true;
+    }
     function switchChat(next,mark,previous,oldMark){
         const caption=next && btSite.inlineComposer(next)?.caption;
-        if(caption && previous && !busy && !btSite.inlineComposer(previous)?.caption &&
-            previous.isConnected && oldMark===mark && !!mark && !btSite.pendingThread?.(mark) && field.value){
-            parked={el:previous,mark,url,language:cfg.lang,provider:cfg.draft,value:field.value,original,initialTranslation,edited};
+        keepFollowingText();
+        if(caption && previous && !btSite.inlineComposer(previous)?.caption &&
+            previous.isConnected && oldMark===mark && !!mark && !btSite.pendingThread?.(mark)){
+            parked={el:previous,mark,url,draft:draft(),held:held || flight?.draft};
         }
         reset();
         if(parked && (parked.mark!==mark || parked.url!==location.href))parked=null;
         if(!caption){
-            if(parked && next===parked.el){
-                if(parked.language===cfg.lang && parked.provider===cfg.draft){
-                    field.value=parked.value;original=parked.original;
-                    initialTranslation=parked.initialTranslation;edited=parked.edited;
-                }else field.value=parked.original ?? parked.value;
-            }
+            const saved=parked,start=generation;
             parked=null;
+            if(saved && next===saved.el)return ()=>{
+                // Reapplying the same chat preferences advances configRev.
+                // Restore only after that step, under the actual target language.
+                if(start!==generation || editor!==next || saved.url!==location.href || stamp(next)!==mark)return;
+                settings=configRev;
+                showDraft(saved.draft.value?saved.draft:saved.held);
+                held=saved.draft.value?saved.held:null;
+            };
         }
     }
     function restoreHeight(){
@@ -103,7 +141,7 @@ function createSafeComposer(parent) {
     function pause(el){
         if(el && !host.hidden){
             // A later recovery must never complete an old automatic send.
-            stop();generation++;preview='';notice='';
+            stop();generation++;finishComposition?.();preview='';notice='';
         }
         warnComposer(el);
         pauseTyping();host.hidden=true;restoreHeight();
@@ -143,11 +181,17 @@ function createSafeComposer(parent) {
     });
     const listen=(target,type,fn)=>target?.addEventListener(type,fn,{capture:true,signal:events.signal});
     for(const type of ['resize','scroll','input','transitionend','focusin'])listen(window,type,layout);
+    // Native editors can refocus themselves while committing a paste or
+    // clearing a sent message. The next keystroke belongs to the safe field.
+    listen(document,'focusin',e=>{
+        if(flight && !borrowing && (e.target===editor || flight.caption && e.target===parked?.el) &&
+            ready(editor))field.focus({preventScroll:true});
+    });
     listen(window.visualViewport,'resize',layout);
     listen(window.visualViewport,'scroll',layout);
     listen(window,'pagehide',pauseTyping);
     listen(document,'visibilitychange',()=>{
-        if(document.hidden){pauseTyping();stop();generation++;preview='';notice='';}
+        if(document.hidden){pauseTyping();stop();generation++;finishComposition?.();preview='';notice='';}
         layout();
     });
     function draw(){
@@ -187,8 +231,9 @@ function createSafeComposer(parent) {
         host.style.setProperty('--accent',dark?'#5bc993':'#087456');
         host.style.setProperty('--warning',dark?'#ffb4a8':'#ae2920');
         host.hidden=false;
-        field.placeholder=parts.caption?'添加配文':'输入消息';
-        field.ariaLabel=parts.caption?'安全配文':'安全输入';
+        const following=flight?.caption && flight.canType;
+        field.placeholder=following?'输入下一条消息':parts.caption?'添加配文':'输入消息';
+        field.ariaLabel=following?'下一条聊天消息':parts.caption?'安全配文':'安全输入';
         if(picker && performance.now()>picker.until)picker=null;
         if(!busy && picker)adoptEmoji(el,read(el));
         // The site may focus its composer after opening a conversation or preview.
@@ -209,14 +254,15 @@ function createSafeComposer(parent) {
         ui.shield.title=reviewMode?'Ctrl+Z 逐步撤销，退到初始译文后再按一次恢复原文':'安全输入';
         const action=reviewMode?(needsRetranslation()?'重新翻译':'确认发送'):needsTranslation(field.value)?'翻译':'发送';
         send.title=send.ariaLabel=action;
-        send.hidden=busy || !!parts.caption || !field.value.trim();
-        send.disabled=field.readOnly=busy;
+        send.hidden=!!parts.caption || (busy ? !flight || flight.dispatching : !field.value.trim());
+        send.disabled=field.readOnly=busy && !flight?.canType;
+        ui.swap.hidden=busy || !held;
         ui.back.hidden=!reviewMode || busy || !notice;
         const mention=/(?:^|\s)@/u.test(field.value);
         const message=notice || (mention?'@ 仅作为文字发送，不会提醒群成员。':preview);
         if(status.textContent!==message)status.textContent=message;
         status.hidden=!message;status.dataset.error=String(error);
-        tray.hidden=!message && ui.back.hidden;
+        tray.hidden=!message && ui.back.hidden && ui.swap.hidden;
         let r=el.getBoundingClientRect();
         if(r.width<130 || r.height<12)return pause(el);
         const control=parts.mic && visible(parts.mic) ? parts.mic : composerAdapter.buttonFor(el);
@@ -252,7 +298,7 @@ function createSafeComposer(parent) {
     }
     function back(){
         if(busy || original===null)return;
-        initialTranslation='';edited=false;
+        initialTranslation='';edited=false;recoveredEdit=null;
         cancelReverse();field.value=original;original=null;preview='';say('');field.focus();
     }
     ui.back.onclick=e=>{if(e.isTrusted)back();};
@@ -261,7 +307,7 @@ function createSafeComposer(parent) {
         // Keep the first source for Ctrl+Z across repeated edits and translations.
         original??=field.value;
         field.value=output;preview='';
-        initialTranslation=field.value;edited=false;
+        initialTranslation=field.value;edited=false;recoveredEdit=null;
         scheduleReverse();
         say(warning?'通道或上下文有变化，请仔细核对译文':'',warning);
         if(autoSend && !warning && !entityDifference(original,output) && !translationChecks(original,output,cfg.lang).length)
@@ -330,7 +376,15 @@ function createSafeComposer(parent) {
     }
     function action(shortcut=false){
         refresh();
-        if(ime || busy || Date.now()<until || !field.value.trim() || !requireReady(editor))return;
+        if(ime || Date.now()<until || !field.value.trim() || !requireReady(editor))return;
+        if(busy){
+            if(flight?.caption)return say('配文发送中，下一条请回到聊天后发送。');
+            if(flight?.typed){
+                flight.next={shortcut,value:field.value};
+                say('上一条发送后继续处理。');
+            }
+            return;
+        }
         if(picker && editor===picker.el)adoptEmoji(editor,read(editor));
         if(cleanup){
             cleanup.send={shortcut,value:field.value};
@@ -344,34 +398,50 @@ function createSafeComposer(parent) {
         if(cfg.sendMode==='shortcut' && !shortcut)return say('请先按 '+(cfg.translateShortcut||'F8')+' 翻译');
         void translate(false,cfg.sendMode==='direct');
     }
+    send.onmousedown=e=>e.preventDefault();
     send.onclick=e=>{
         if(!e.isTrusted || e.detail>1)return;
         // Keep the next Enter or Ctrl+Z on the reviewed text after a button click.
         field.focus({preventScroll:true});
         action();
     };
-    field.oncompositionstart=()=>{ime=true;stop();};
-    field.oncompositionend=()=>{ime=false;until=Date.now()+100;};
+    listen(field,'compositionstart',()=>{ime=true;stop();if(flight)flight.next=null;});
+    listen(field,'compositionend',()=>{ime=false;until=Date.now()+100;finishComposition?.();});
     field.oninput=e=>{
+        if(flight){flight.typed=true;flight.next=null;}
         if(e.isTrusted){
             if(editor && url===location.href && stamp(editor)===context)publishTyping();
             else pauseTyping();
         }
         // Keep browser undo grouping for typing, paste and IME. Typing the
         // original translation again by hand is itself an undoable edit.
-        if(!field.value){original=null;initialTranslation='';edited=false;}
+        if(recoveredEdit)recoveredEdit.atStart=e.inputType==='historyUndo' && field.value===recoveredEdit.value;
+        if(!field.value){original=null;initialTranslation='';edited=false;recoveredEdit=null;}
         else if(original!==null)edited=!(e.inputType==='historyUndo' && field.value===initialTranslation);
         stop();preview='';say('');
         cancelReverse();scheduleReverse();
-        if(original===null && previewAllowed())timer=setTimeout(()=>translate(true),450);
+        if(!busy && original===null && previewAllowed())timer=setTimeout(()=>translate(true),450);
     };
     field.onkeydown=e=>{
         if(!e.isTrusted || ime || e.isComposing || e.keyCode===229)return;
         if(e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase()==='z' &&
-            original!==null && !edited && field.value===initialTranslation){
-            e.preventDefault();
-            if(!e.repeat)back();
-            return;
+            original!==null){
+            // Restoring a failed draft resets Chromium's native undo stack.
+            // Undo any new edits first, then offer the pre-send translation.
+            if(recoveredEdit?.atStart && edited){
+                e.preventDefault();
+                if(!e.repeat){
+                    field.value=initialTranslation;
+                    edited=false;recoveredEdit=null;
+                    cancelReverse();scheduleReverse();say('');
+                }
+                return;
+            }
+            if(!edited && field.value===initialTranslation){
+                e.preventDefault();
+                if(!e.repeat)back();
+                return;
+            }
         }
         const shortcut=cfg.sendMode==='shortcut' && draftChord(e)===(cfg.translateShortcut||'F8');
         if(shortcut || e.key==='Enter' && !e.shiftKey){
@@ -434,25 +504,25 @@ function createSafeComposer(parent) {
             s.url===location.href && s.epoch===epoch && editor===el && s.mark===stamp(el) && s.safe();
         try{
             if(!current() || !await inspect(s) || !current() || !valid(s))return;
-            // Lexical must observe the selection before accepting a replacement.
+            // Commit focus and selection inside this task, just like a send.
+            if(ui.root.activeElement!==field)return;
             el.focus({preventScroll:true});
+            await Promise.resolve();
             if(!current() || !valid(s) || document.activeElement!==el)return;
             if(el instanceof HTMLTextAreaElement)el.select();
             else {
-                const controller=new AbortController();
-                try{
-                    const changed=new Promise(resolve=>document.addEventListener('selectionchange',resolve,{once:true,signal:controller.signal}));
-                    getSelection().selectAllChildren(el);
-                    document.execCommand('selectAll');
-                    if(!await Promise.race([changed,sleep(350)]))return;
-                    const sel=getSelection();
-                    if(!sel || sel.isCollapsed || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode))return;
-                }finally{controller.abort();}
+                getSelection().selectAllChildren(el);
+                document.execCommand('selectAll');
+                document.dispatchEvent(new Event('selectionchange'));
+                await Promise.resolve();
+                const sel=getSelection();
+                if(!sel || sel.isCollapsed || !el.contains(sel.anchorNode) || !el.contains(sel.focusNode))return;
             }
             if(!current() || !valid(s) || document.activeElement!==el)return;
             if(!clearSelectedDraft(el) && current() && valid(s) && document.activeElement===el)document.execCommand('delete');
             await Promise.resolve();
             if(!current())return;
+            if(document.activeElement===el && !host.hidden)field.focus({preventScroll:true});
             const empty=snapshot(el,true);
             if(empty.text || !await inspect(empty))return;
         }catch{
@@ -474,6 +544,30 @@ function createSafeComposer(parent) {
             const decision=await globalThis.__btRuntime.host('verifyDraft',{tag,text:s.text,language:cfg.lang,stage:'inspect',requireModel:!!btSite.requireModel},2200);
             return decision==='match' && el.getAttribute('data-bt-read')===tag;
         }finally{if(el.getAttribute('data-bt-read')===tag)el.removeAttribute('data-bt-read');}
+    }
+    // Focus may move to the native editor for a single edit, never for the
+    // asynchronous stability checks. Do not interrupt an active IME candidate.
+    function focusHandoff(el,current){
+        const active=()=>ui.root.activeElement===field;
+        return {
+            active,
+            borrow(){
+                if(ime || !active() || !current())throw Error();
+                borrowing=true;
+                el.focus({preventScroll:true});
+                if(document.activeElement!==el || !current())throw Error();
+            },
+            restore(){
+                borrowing=false;
+                if(editor===el && document.activeElement===el && !host.hidden)field.focus({preventScroll:true});
+            }
+        };
+    }
+    function waitForInput(){
+        if(!ime)return null;
+        return new Promise(resolve=>{
+            finishComposition=()=>{finishComposition=null;resolve();};
+        });
     }
     async function deliver(){
         const el=sync();
@@ -500,7 +594,17 @@ function createSafeComposer(parent) {
         if(!unchanged())return say('输入区或附件有变化，请核对后重试。',true);
         if(cfg.sendMode==='strict' && !window.confirm('确认发送以下内容？\n\n'+text))return;
         busy=true;
-        let attempted=false;
+        field.ariaBusy='true';
+        stopEchoWatch(el);
+        const sentDraft=draft();
+        const item=flight={draft:sentDraft,caption:!plainOnly,canType:plainOnly || !!(parked && !parked.held)};
+        const handoff=focusHandoff(el,current);
+        pauseTyping();
+        showDraft(held);held=null;
+        field.readOnly=!item.canType;
+        field.focus({preventScroll:true});
+        let attempted=false,success=false;
+        let failure='网页草稿核对失败';
         stop();
         say('正在核对草稿…');
         try{
@@ -508,39 +612,68 @@ function createSafeComposer(parent) {
             writing=true;
             cancelConfirm();cancelReverse();translated=review=null;
             try{
-                el.focus();
+                if(ime)await waitForInput();
                 if(!unchanged())throw Error();
                 // Confirm an empty web editor before inserting, even if the old
                 // draft already looks identical to the approved message.
                 if(s.text || s.raw || read(el).occupied){
-                    if(!await forceSetText(el,'',true) || !current())throw Error();
+                    failure='网页旧草稿未清空';
+                    if(!await forceSetText(el,'',true,false,handoff) || !current())throw Error();
                 }
                 const empty=snapshot(el,true);
-                if(empty.text || read(el).occupied || !await inspect(empty) || !current() ||
-                    read(el).occupied || readSendEditor(el,'raw')!==empty.raw || document.activeElement!==el)throw Error();
-                if(!await forceSetText(el,text,true,targetHan) || !current())throw Error();
+                if(empty.text || read(el).occupied || !await inspect(empty))throw Error();
+                if(ime)await waitForInput();
+                if(!current() || read(el).occupied || readSendEditor(el,'raw')!==empty.raw ||
+                    !handoff.active())throw Error();
+                failure='写入网页失败';
+                if(!await forceSetText(el,text,true,targetHan,handoff) || !current())throw Error();
                 writeTarget=text;
+                failure='网页正文核对失败';
                 if(!await gate.verify(el,text,cfg.lang) || !current() || readSendEditor(el,'visible')!==text)throw Error();
                 observed=value(el);
                 editRev++;
-                translated={...snapshot(el,true),safe:s.safe,verified:true,original:source,approvedBody:text,safeWriteCurrent:current,targetHan,nativePlain:true,plainOnly};
+                translated={...snapshot(el,true),safe:s.safe,verified:true,original:source,approvedBody:text,
+                    safeWriteCurrent:current,targetHan,nativePlain:true,plainOnly,waitForComposition:waitForInput};
                 if(cfg.sendMode==='strict')pending=translated;
             }finally{writing=false;writeTarget=null;}
             // Let the actual button through only during the verified dispatch.
+            if(ime)await waitForInput();
+            item.dispatching=true;
             send.hidden=true;
             if(!current())throw Error();
             attempted=true;
             if(!await gate.sendSafe(el,translated))throw Error();
-            if(start===generation){reset();returnFocus=true;}
-        }catch{
+            success=true;
             if(start===generation){
-                pauseTyping();cancelReverse();
-                say(attempted ? (error && notice || '请先核对聊天记录，确认没有发出再重试。') :
-                    '未发送，内容已保留，请在此重试。',true);
+                if(item.caption){
+                    keepFollowingText();
+                    reset();
+                }else say('');
+                returnFocus=true;
+            }
+        }catch{
+            if(flight===item && item.caption && ime && !document.hidden)await waitForInput();
+            if(flight===item){
+                const kept=keepFollowingText();
+                if(!item.caption && (field.value || ime))held=sentDraft;
+                else showDraft(sentDraft);
+                const reason=attempted ? (error && notice || '请先核对聊天记录，确认没有发出再重试。') :
+                    failure+'，未发送。';
+                say(reason+(kept?'下一条已保留在聊天框。':held?'上一条已单独保留。':''),true);
             }
         }finally{
-            cancelConfirm();busy=false;layout();
+            cancelConfirm();busy=false;field.ariaBusy='false';field.readOnly=false;layout();
             if(editor===el && !host.hidden && document.activeElement===el)field.focus();
+            if(flight===item){
+                flight=null;
+                // A queued gesture belongs only to the unchanged second draft.
+                // Never replay it after a failure, settings change or chat switch.
+                if(success && item.next && item.next.value===field.value && current())action(item.next.shortcut);
+                else if(success && field.value && !ime){
+                    scheduleReverse();
+                    if(original===null && previewAllowed())timer=setTimeout(()=>translate(true),450);
+                }
+            }
         }
     }
     function dispose(){
@@ -561,7 +694,7 @@ function createSafeComposer(parent) {
             return accepts(el) && !!btSite.inlineComposer(el).caption && !!(busy || field.value.trim());
         },
         handleGesture(el){
-            if(busy || ime || Date.now()<until || !requireReady(el))return;
+            if(ime || Date.now()<until || !requireReady(el))return;
             field.focus({preventScroll:true});
             action();
         }
