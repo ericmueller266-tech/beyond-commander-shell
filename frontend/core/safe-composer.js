@@ -405,7 +405,14 @@ function createSafeComposer(parent) {
         field.focus({preventScroll:true});
         action();
     };
-    listen(field,'compositionstart',()=>{ime=true;stop();if(flight)flight.next=null;});
+    // A preview can acquire its chat ID between two captions without
+    // remounting the field. Invalidate the old scope before the browser
+    // inserts the first character, never after it has joined the old draft.
+    function syncBeforeEdit(){
+        if(!editor?.isConnected || stamp(editor)!==context)sync();
+    }
+    listen(field,'beforeinput',syncBeforeEdit);
+    listen(field,'compositionstart',()=>{syncBeforeEdit();ime=true;stop();if(flight)flight.next=null;});
     listen(field,'compositionend',()=>{ime=false;until=Date.now()+100;finishComposition?.();});
     field.oninput=e=>{
         if(flight){flight.typed=true;flight.next=null;}

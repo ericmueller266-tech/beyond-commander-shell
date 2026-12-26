@@ -290,6 +290,19 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
     });
     await expectSent('attachment has its own verified caption',[english]);
     assert.equal(await box.innerText(),source);
+    // Reuse the focused caption control. A delayed identity update just
+    // before insertion must discard the stale draft, not the new keystrokes.
+    await safe.click();await page.keyboard.insertText('Old draft');
+    await caption.evaluate(n=>{
+      window.addEventListener('beforeinput',()=>{delete n.closest('[role=dialog]').dataset.chatId;},
+        {capture:true,once:true});
+    });
+    await page.keyboard.insertText('New caption');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>sent.length);
+    await expectSent('caption rebind before input keeps only fresh text',['New caption']);
+    assert.equal(await box.innerText(),source);
+
 
     await start('en',english);
     await send.evaluate(b=>{b.ariaLabel=b.textContent='New action';delete b.dataset.icon;});
