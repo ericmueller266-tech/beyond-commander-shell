@@ -191,6 +191,7 @@ function createBTComposerAdapter(messages) {
       return null;
     if (btSite.isSend) return btSite.isSend(b) ? b : null;
     if (b.closest('.message-in,.message-out,[data-message-id]')) return null;
+    if (btSite.isCaptionSend?.(b)) return b;
     // 按钮上显示的文字。不能用 text()：<button> 也有 value 属性（默认空字符串），text() 会读到空，
     // 认不出只写着“Send”、没有 aria-label 的发送按钮 —— 点它时中文保护就拦不住。
     const labels = [
@@ -335,6 +336,7 @@ function createBTComposerAdapter(messages) {
   }
   function findComposer(target, previous) {
     const list = editors();
+    if(!list.length && previous?.closest('[aria-hidden=true]') && btSite.pickerCovers?.(previous))return previous;
     if(btSite.editDialog){
       const edits=list.filter(el=>btSite.editDialog(el));
       if(edits.length===1)return edits[0];

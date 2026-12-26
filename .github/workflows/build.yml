@@ -29,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        from: ['8.37.0', '8.20.0']
+        from: ['8.37.0', '8.20.0', '8.38.0']
     runs-on: windows-latest
     timeout-minutes: 10
     permissions:
@@ -58,7 +58,9 @@ jobs:
           $env:CLIENT="$env:LOCALAPPDATA\Programs\signal-desktop\Signal.exe"
           # Only the disposable test client runs offline so automatic updates cannot race the pinned installer.
           New-NetFirewallRule -DisplayName "Signal offline migration fixture" -Direction Outbound -Program $env:CLIENT -Action Block | Out-Null
-          foreach($version in @('${{ matrix.from }}','8.38.0')){
+          # Keep the earlier upgrade paths and exercise the Radix client as well.
+          $upgrade=if('${{ matrix.from }}' -eq '8.38.0'){'8.39.3'}else{'8.38.0'}
+          foreach($version in @('${{ matrix.from }}',$upgrade)){
             Invoke-WebRequest "https://updates.signal.org/desktop/signal-desktop-win-$version.exe" -OutFile setup.exe
             $sig=Get-AuthenticodeSignature .\setup.exe
             if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike '*Signal Messenger*'){throw 'publisher'}
@@ -136,7 +138,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [workspace, translation, whatsapp, sites]
+        suite: [workspace, translation, whatsapp, sites, regression]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -156,7 +158,11 @@ jobs:
           node-version: 22
       - name: Install a browser for the checks
         run: |
-          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4
+          extra=()
+          if [[ "${{ matrix.suite }}" == regression ]]; then
+            extra=(acorn@8.14.1 eslint-scope@8.2.0 globals@15.14.0)
+          fi
+          npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4 "${extra[@]}"
           npx playwright install --with-deps chromium
       - name: Build frontend and compatibility extension
         run: node tools/build-patch-bundle.cjs payload/resources/app/patch
@@ -167,6 +173,10 @@ jobs:
         run: |
           set -euxo pipefail
           case "$SUITE" in
+            regression)
+              node tests/e2e/bundle-references.cjs payload/resources/app
+              node tests/e2e/multi-page.cjs payload/resources/app/patch/inject
+              ;;
             workspace)
               node --test tests/send-gate.cjs tests/translation-pipeline.cjs tests/adapters.cjs tests/listen-install.cjs tests/retry-deepl.cjs tests/reply-clock.test.cjs tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs tests/web-bubble-history.cjs tests/composer-scope.cjs tests/stability.cjs
               node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject

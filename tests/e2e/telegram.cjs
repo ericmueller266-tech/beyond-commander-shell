@@ -67,8 +67,9 @@ const fixtures={
         const picker=document.createElement('div');
         picker.className=version==='a'?'SymbolMenu':'emoji-dropdown';
         picker.innerHTML='<button id="pickEmoji">😁</button>';
+        let picks=0;
         picker.onclick=()=>{
-          picker.remove();
+          if(++picks===2)picker.remove();
           const view=window.viewForTest;
           view.dispatch(view.state.tr.insertText('😁'));
         };
@@ -76,6 +77,9 @@ const fixtures={
       },version);
       await page.locator('#pickEmoji').click();
       await panel.until(s=>s.field.value==='你好😁' && s.field.focused);
+      await page.locator('#pickEmoji').click();
+      await panel.until(s=>s.field.value==='你好😁😁' && s.field.focused);
+      assert.equal(await page.locator('#pickEmoji').count(),0);
       assert.deepEqual(await sent(),[]);
       await page.keyboard.press('Enter');
       await panel.until(s=>s.field.value==='Hello');

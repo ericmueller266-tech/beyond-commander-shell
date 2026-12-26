@@ -324,6 +324,10 @@ function createSafeComposer(parent) {
             if(el)measure.observe(el);
         }
         if(document.hidden || !composerAdapter.active() || btSite.recording?.(el))return pause(null);
+        // Preserve the mounted textarea and selection under a native picker.
+        // ready() still rejects sends while the dialog hides its owner.
+        if(el && el===watching && !host.hidden && connected() &&
+            (el.closest('[aria-hidden=true]') || host.closest('[aria-hidden=true]')) && btSite.pickerCovers?.(el))return;
         if(!visible(el))return pause(btSite.missingInline?.());
         if(parts && !parts.caption && !parts.editing && !parts.staged && composerAdapter.hasPreview(parts.footer) ||
             modalBlocks(el,false,true) && !messageRules.picking?.(el))return pause(null);
@@ -651,6 +655,19 @@ function createSafeComposer(parent) {
         if(document.activeElement===el && !read(el).occupied)field.focus();
     };
     let picker,cleanup;
+    if(btSite.pickedEmoji)listen(window,'click',e=>{
+        const glyph=btSite.pickedEmoji(e.target,editor);
+        if(!glyph || !editor || !btSite.requiresInline(editor))return;
+        // A persistent picker traps focus. Insert at the last selection
+        // without focusing the editor or creating a second native draft.
+        e.preventDefault();e.stopImmediatePropagation();picker=null;
+        if(!e.isTrusted || busy || ime || field.readOnly || field.disabled || !connected() ||
+            document.hidden || host.hidden || !host.isConnected || editor!==watching ||
+            url!==location.href || stamp(editor)!==context || choose()!==editor ||
+            !emojiOnlyEdit('',glyph) || leaksChinese(glyph))return;
+        field.setRangeText(glyph,field.selectionStart,field.selectionEnd,'end');
+        field.dispatchEvent(new InputEvent('input',{inputType:'insertText',data:glyph}));
+    });
     function trackPicker(e){
         if(picker && editor===picker.el)adoptEmoji(editor,read(editor));
         if(!busy && !ime && e.isTrusted && editor && e.target?.closest && !own(e.target) &&

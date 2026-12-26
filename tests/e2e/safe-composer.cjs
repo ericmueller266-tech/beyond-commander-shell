@@ -1039,6 +1039,35 @@ const panel=require('../fixtures/safe-panel.cjs');
         if(shape==='dialog')send.ariaLabel='发送 GIF';
         send.innerHTML='<span data-icon="wds-ic-send-filled"><svg width="22" height="22"><path d="M1 1 L20 11 L1 21 Z"/></svg></span>';
         send.onclick=first.onclick;first.remove();bar.append(send);
+        if(shape==='selected' || shape==='selectedMany'){
+          // Desktop exposes the count on the action itself. The nested
+          // artwork need not provide a stable icon name.
+          bar.insertAdjacentHTML('afterbegin','<button aria-label="打开动图"><img width="32" height="32"></button><button aria-label="移除附件">×</button><button aria-label="添加文件">+</button>');
+          if(shape==='selected')send.role='button';
+          send.ariaLabel=shape==='selected'?'发送 1 项所选内容':'发送 2 项所选内容';
+          send.firstChild.removeAttribute('data-icon');
+          send.firstChild.ariaHidden='true';
+          const group=document.createElement('div');
+          group.role='group';send.before(group);group.append(send);
+        }
+        if(shape==='sibling'){
+          // The preview canvas, caption and emoji tool can share a test ID
+          // while the clock, thumbnail and Send are in a sibling toolbar.
+          const body=document.createElement('div');
+          body.dataset.testid='media-preview';
+          body.append(pane.querySelector('img'),cap);
+          body.insertAdjacentHTML('beforeend','<button aria-label="Emoji">☺</button>');
+          pane.prepend(body);
+          bar.insertAdjacentHTML('afterbegin','<button aria-selected="true"><img width="32" height="32"></button>');
+        }
+        if(shape==='wrapper'){
+          send.tabIndex=-1;
+          send.firstChild.ariaHidden='true';
+        }
+        if(shape==='labelled'){
+          const label=document.createElement('div');
+          label.ariaLabel='发送';send.before(label);label.append(send);
+        }
         if(shape==='album'){
           bar.insertAdjacentHTML('afterbegin','<button><img width="32" height="32"></button><button aria-selected="true"><img width="32" height="32"></button><button aria-label="Add media">+</button>');
           send.ariaLabel='发送 2 张照片';
@@ -1055,7 +1084,10 @@ const panel=require('../fixtures/safe-panel.cjs');
       },shape);
       await ui.until(s=>s.field.visible && s.field.placeholder==='添加配文');
     };
-    for(const [kind,shape,click] of [['gif','tab',false],['gif','tab',true],['gif','dialog',true],
+    for(const [kind,shape,click] of [['gif','sibling',false],['gif','wrapper',false],['gif','labelled',false],
+        ['gif','selected',false],['gif','selected',true],['image','selectedMany',false],['image','selectedMany',true],
+        ['gif','sibling',true],['gif','wrapper',true],['gif','labelled',true],
+        ['gif','tab',false],['gif','tab',true],['gif','dialog',true],
         ['gif','icon',false],['image','deep',false],['image','album',true],['image','album',false]]){
       await splitPreview(kind,shape);
       await fill('中文配文');
@@ -1114,6 +1146,19 @@ const panel=require('../fixtures/safe-panel.cjs');
     await ui.until(s=>!s.field.busy && s.field.value==='Reviewed caption');
     assert.deepEqual(await sent(),[]);assert.equal(await native(),'Unrelated draft');
     console.log('PASS ambiguous or replaced media control keeps the caption and never targets the chat');
+    await splitPreview('gif','selected');
+    await fill('Reviewed caption');
+    const action=page.locator('#mediaSend');
+    for(const label of ['发送 0 项所选内容','发送 1 项所选内容到其他聊天']){
+      await action.evaluate((n,label)=>n.ariaLabel=label,label);
+      await enter();
+      await ui.until(s=>!s.field.busy && s.status.value.includes('未发送'));
+      assert.deepEqual(await sent(),[]);
+      assert.equal(await native(),'Unrelated draft');
+    }
+    await action.evaluate(n=>n.ariaLabel='发送 1 项所选内容');
+    await enter();await page.waitForFunction(()=>window.sent.length>0);await wait('');
+    assert.deepEqual(await sent(),[['gif','Reviewed caption']]);
     await load();await openMedia('gif',true);await fill('🤓🧐🧐🧐');
     const gifCheck=holdCheck('write');
     await page.locator('#mediaSend').click();await gifCheck.ready();
