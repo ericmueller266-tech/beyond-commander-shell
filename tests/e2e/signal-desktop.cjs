@@ -17,13 +17,13 @@ hooks.sharedReplies=async req=>{
  assert(!('profiles' in (req.legacy||{})));
  return {revision:libraryRevision,phrases:[{id:'demo',title:'shared-'+libraryRevision,body:'sample',group:'test',pinned:true}],terms:[]};
 };
-let translation='Hello',drafts=0,requests=0,reverseFailure=0;
+let translation='Hello',drafts=0,requests=0,reverseFailure=0,onDraft;
 const media=[];
 hooks.fetch=async d=>{
  if(deepl&&d.url==='https://api.deepl.com/v2/translate'){
    requests++;
    const draft=JSON.parse(d.body).target_lang.startsWith('EN');
-   if(draft)drafts++;
+   if(draft){drafts++;await onDraft?.();}
    if(!draft&&reverseFailure===1)throw Error('test network error');
    if(!draft&&reverseFailure===2)return {status:456,url:d.url,headers:{},body:'e30='};
    return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify({translations:[{text:draft?translation:'译文'}]})).toString('base64')};
@@ -33,7 +33,9 @@ hooks.fetch=async d=>{
    const result=d.url.includes('bridges')?{bridges:[{name:'fixture',url:'http://127.0.0.1:7703/'}]}:{sourceQuery:'',results:[]};
    return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(result)).toString('base64')};
  }
- return ({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(d.url.includes('sl=zh-CN')?(drafts++,[[[translation,'你好']]]):[[['译文','See you tomorrow']]])).toString('base64')});
+ const draft=d.url.includes('sl=zh-CN');
+ if(draft){drafts++;await onDraft?.();}
+ return ({status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(JSON.stringify(draft?[[[translation,'你好']]]:[[['译文','See you tomorrow']]])).toString('base64')});
 };
 fs.copyFileSync(require.resolve('quill/dist/quill.js'),path.join(dir,'quill.js'));
 fs.writeFileSync(path.join(dir,'background.html'),`<!doctype html><meta charset="utf-8"><style>.ql-editor{width:110px}</style><div class="module-message__container" style="width:fit-content"><div class="module-message__text module-message__text--incoming">See you tomorrow</div><div class="module-message__metadata module-message__metadata--inline" style="font:12px/14px Arial">刚刚</div></div>
@@ -258,14 +260,28 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    await wide.locator('.ql-editor').evaluate(n=>Object.assign(n.style,{width:'460px',minHeight:'38px'}));
    const panel=await require('../fixtures/safe-panel.cjs')(wide,session);
    await panel.fill('field','新消息');
+   await session.send('Runtime.evaluate',{contextId,expression:'__sdBoot=false'});
+   await wide.keyboard.insertText('连接断开');
+   await panel.until(s=>!s.field.visible && s.field.value==='新消息');
+   await session.send('Runtime.evaluate',{contextId,expression:'__sdBoot=true;__sdGate.beat()'});
+   await panel.until(s=>s.field.visible && s.field.value==='新消息');
+   await panel.click('field');
    await wide.keyboard.press('Enter');
    await panel.until(s=>s.field.value==='Hello');
    assert.equal((await wide.locator('.ql-editor').innerText()).trim(),'');
-   await panel.fill('field','Hello 😊');
+   await wide.locator('.ql-editor').evaluate(mountNativeEmoji,true);
+   await panel.fill('field','Hello X😊');
+   await wide.keyboard.press('ArrowLeft');
+   await wide.keyboard.press('Shift+ArrowLeft');
+   await wide.locator('[aria-label=Emoji]').click();
+   await wide.locator('#pickFace').click();
+   await panel.until(s=>s.field.focused && s.field.value==='Hello 😃😊');
+   assert.equal(await wide.evaluate(()=>sent),0);
    await wide.keyboard.press('Enter');
    await panel.until(s=>!s.field.busy && !s.field.value);
    assert.equal(await wide.evaluate(()=>sent),1);
-   assert.equal((await wide.locator('.ql-editor').innerText()).trim(),'Hello 😊');
+   assert.equal(await wide.evaluate(()=>bodySent),'Hello 😃😊');
+   assert.equal((await wide.locator('.ql-editor').innerText()).trim(),'Hello 😃😊');
    assert.equal(drafts,priorDrafts+1);
    await panel.fill('field','Pending reply');
    const selectedRow=wide.locator('[data-id="demo-A"]');
@@ -299,6 +315,62 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    await wide.locator('.CompositionArea__button-edit svg').click();
    await panel.until(s=>s.field.value==='Pending reply' && !s.field.busy);
    assert.deepEqual(await wide.evaluate(()=>[saved,sent]),['Corrected 😊',1]);
+   await session.send('Runtime.evaluate',{contextId,expression:'__sdGate.beat()'});
+   await panel.fill('field','附图文字');
+   await wide.evaluate(()=>{
+     const area=document.querySelector('.CompositionArea');
+     area.insertAdjacentHTML('afterbegin','<div class="CompositionArea__attachment-list"><div class="module-attachments__rail"><div class="module-attachments--editable"><div class="module-staged-attachment"><img width="80" height="80" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="><button aria-label="Remove">×</button></div></div><button aria-label="Add file">+</button></div></div>');
+   });
+   await wide.locator('.module-staged-attachment img').evaluate(img=>img.decode());
+   await panel.until(s=>s.field.visible && s.field.value==='附图文字');
+   await panel.click('field');
+   await wide.keyboard.press('Enter');
+   await panel.until(s=>s.field.value==='Hello');
+   await wide.locator('.module-staged-attachment img').evaluate(img=>img.replaceWith(img.cloneNode()));
+   await wide.keyboard.press('Enter');
+   await panel.until(s=>s.field.value==='附图文字');
+   assert.equal(await wide.evaluate(()=>sent),1);
+   await wide.keyboard.press('Enter');
+   await panel.until(s=>s.field.value==='Hello');
+   await wide.keyboard.press('Enter');
+   await wide.waitForFunction(()=>sent===2,{},{timeout:5000});
+   assert.equal(await wide.evaluate(()=>bodySent),'Hello');
+   await panel.until(s=>!s.field.busy);
+   await wide.evaluate(()=>{
+     Quill.find(document.querySelector('.ql-container')).setText('','silent');
+   });
+   await panel.click('field');
+   await wide.keyboard.press('Enter');
+   await wide.waitForFunction(()=>sent===3,undefined,{timeout:5000});
+   assert.equal(await wide.evaluate(()=>bodySent),'');
+   await wide.evaluate(()=>{
+     document.querySelector('.CompositionArea__attachment-list').remove();
+     return new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   });
+   await panel.fill('field','聊天里没发的下一条');
+   await wide.evaluate(()=>{
+     const dialog=document.createElement('div');
+     dialog.role='dialog';dialog.ariaModal='true';dialog.id='gif';
+     dialog.innerHTML='<h2>添加消息</h2><video width="240" height="90"></video><div class="CompositionTextArea"><div class="CompositionTextArea__input" data-testid="CompositionInput"><div class="ql-container"></div></div><div class="CompositionTextArea__emoji"><button aria-label="Emoji">☺</button></div></div><footer><button>取消</button><button id="gif-send">发送</button></footer>';
+     document.body.append(dialog);
+     const q=new Quill(dialog.querySelector('.ql-container'));
+     q.scroll.isEnabled=()=>['true','plaintext-only'].includes(q.root.contentEditable);
+     q.root.contentEditable='plaintext-only';
+     q.root.setAttribute('role','textbox');
+     Object.assign(q.root.style,{width:'290px',minHeight:'26px'});
+     q.setText('Old caption','silent');
+     window.gifSent=[];
+     document.querySelector('#gif-send').onclick=()=>{gifSent.push(q.getText().trim());dialog.remove()};
+     q.focus();
+   });
+   await panel.until(s=>s.field.visible && s.field.placeholder==='添加配文' && !s.field.value);
+   await panel.fill('field','爱你');
+   await wide.keyboard.press('Enter');
+   await panel.until(s=>s.field.value==='Hello');
+   assert.equal((await wide.locator('#gif .ql-editor').innerText()).trim(),'Old caption');
+   await wide.locator('#gif-send').click();
+   await panel.until(s=>s.field.value==='聊天里没发的下一条');
+   assert.deepEqual(await wide.evaluate(()=>[gifSent,sent]),[['Hello'],3]);
  }finally{drafts=priorDrafts;requests=priorRequests;await wide.close();}
  const page=await b.newPage();page.setDefaultTimeout(6500);
  page.on('pageerror',e=>console.log('page error',e.message));
@@ -402,24 +474,31 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  }
  // Signal inserts image embeds from its own picker. Quill.getText omits
  // them and there may be no native beforeinput or input event.
- await editor.evaluate(el=>{
+ function mountNativeEmoji(el,modern=false){
    const q=Quill.find(el.parentElement);
-   class Emoji extends Quill.import('formats/image'){
-     // Keep the embed alt text when applying a Delta through Quill's image blot.
+   class Emoji extends (modern ? Quill.import('parchment').EmbedBlot : Quill.import('formats/image')){
+     // Newer Signal builds use a text-bearing Parchment span. Older builds
+     // expose an image embed whose alt text is omitted by Quill.getText().
      static formats(){return {};}
      static blotName='emoji';
-     static className='emoji';
+     static tagName=modern?'SPAN':'IMG';
+     static className=modern?'FunStaticEmoji':'emoji';
      static create(data){
+       if(modern){
+         const node=super.create();
+         node.role='img';node.contentEditable='false';node.dataset.emoji=data.value;
+         node.classList.add('FunStaticEmoji--Blot');node.innerText=data.value;return node;
+       }
        const node=document.createElement('img');
        node.alt=data.value;node.contentEditable='false';return node;
      }
-     static value(node){return {value:node.alt};}
+     static value(node){return {value:node.dataset.emoji || node.alt};}
    }
    Quill.register(Emoji);
    document.querySelector('[aria-label=Emoji]').onclick=()=>{
      const panel=document.createElement('div');
      panel.className='FunPopover';
-     panel.innerHTML='<button id="pickFace">😃</button>';
+     panel.innerHTML=modern?'<div role="dialog" class="FunPopover__Dialog"><button class="FunItem__Button" id="pickFace"><span role="img" data-emoji="😃" class="FunStaticEmoji">😃</span></button></div>':'<button id="pickFace">😃</button>';
      document.body.append(panel);
      if(window.pickMode==='restore')el.hidden=true;
      panel.querySelector('button').focus();
@@ -435,7 +514,8 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
        if(window.pickMode==='input')el.dispatchEvent(new InputEvent('input',{bubbles:true}));
      };
    };
- });
+ }
+ await editor.evaluate(mountNativeEmoji);
  for(const mode of ['restore','silent','input','only','delta','space']){
    const before=await page.evaluate(mode=>{window.pickMode=mode;return sent;},mode);
    const prefix=mode==='only'?'':'Hello';
@@ -750,8 +830,18 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  const gifPanel=await require('../fixtures/safe-panel.cjs')(page,s);
  await gifPanel.until(x=>x.field.visible&&x.field.placeholder==='添加配文');
  await gifPanel.fill('field','测试配文');
- await page.keyboard.press('Enter');
- await gifPanel.until(x=>x.field.value==='Hello');
+ // The preview can restore its own caption silently and notify us after Enter.
+ // A late notification for the exact same draft must not invalidate translation.
+ let notified=false;
+ onDraft=async ()=>{
+   await caption.evaluate(el=>el.dispatchEvent(new InputEvent('input',{bubbles:true})));
+   notified=true;
+ };
+ try{
+   await page.keyboard.press('Enter');
+   await gifPanel.until(x=>x.field.value==='Hello');
+   assert(notified);
+ }finally{onDraft=null;}
  assert.equal(await caption.inputValue(),'Prior caption');
  assert.equal(await page.evaluate(()=>previewClicks),3);
  assert.equal(drafts,1,'exactly one translation for the first caption');
@@ -771,6 +861,24 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  assert.equal(await caption.inputValue(),'Hello 😊');
  assert.equal(await page.evaluate(()=>sent),0);
  assert.equal(drafts,2,'one translation per confirmed attachment, including its replacement');
+ // A real change during the request still invalidates the result, even when
+ // the website restores the previous value before the translation returns.
+ await gifPanel.fill('field','保留这条修改');
+ onDraft=()=>caption.evaluate(el=>{
+   const initial=el.value;
+   for(const value of ['Different caption',initial]){
+     el.value=value;
+     el.dispatchEvent(new InputEvent('input',{bubbles:true}));
+   }
+ });
+ try{
+   await page.keyboard.press('Enter');
+   await gifPanel.until(x=>x.status.value.includes('输入区或引用已变化'));
+   assert.equal((await gifPanel.snapshot()).field.value,'保留这条修改');
+   assert.equal(await caption.inputValue(),'Hello 😊');
+   assert.equal(await page.evaluate(()=>previewClicks),4);
+   assert.equal(drafts,3);
+ }finally{onDraft=null;}
  drafts=0;
  await page.locator('#gifPreview').evaluate(n=>n.remove());
 
@@ -1093,13 +1201,19 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  assert.equal(await run('__sdGate.beat(true)'),true);
  await send.click();await editor.press('Enter');
  assert.equal(await page.evaluate(()=>sent),2);
- await editor.fill('Hello 世界');
- assert.equal(await editor.textContent(),'Hello 世界');
+ await editor.focus();await page.keyboard.press('End');
+ await page.keyboard.insertText(' 世界');
+ assert.equal(await editor.textContent(),'Hello');
+ await editor.evaluate(n=>{n.textContent='Hello 世界'});
  await send.click();await editor.press('Enter');
  assert.equal(await page.evaluate(()=>sent),2);
- await editor.fill('再见');
- assert.equal(await editor.textContent(),'再见');
+ await editor.evaluate(n=>{n.textContent='再见'});
  await send.click();await editor.press('Enter');
+ assert.equal(await page.evaluate(()=>sent),2);
+ await run('globalThis.__sdBoot=true');
+ assert(await run('__sdGate.beat()'));
+ await editor.focus();await page.keyboard.press('End');await page.keyboard.insertText(' again');
+ assert.equal(await editor.textContent(),'再见 again');
  assert.equal(await page.evaluate(()=>sent),2);
  await run('__sdGate.stop()');
  assert.equal(await page.locator('#ct-ui').count(),0);

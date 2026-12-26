@@ -63,6 +63,20 @@ const fixtures={
       await field.evaluate(n=>n.style.width='480px');
       const panel=await require('../fixtures/safe-panel.cjs')(page,session);
       await panel.fill('field','你好');
+      await page.evaluate(version=>{
+        const picker=document.createElement('div');
+        picker.className=version==='a'?'SymbolMenu':'emoji-dropdown';
+        picker.innerHTML='<button id="pickEmoji">😁</button>';
+        picker.onclick=()=>{
+          picker.remove();
+          const view=window.viewForTest;
+          view.dispatch(view.state.tr.insertText('😁'));
+        };
+        document.body.append(picker);
+      },version);
+      await page.locator('#pickEmoji').click();
+      await panel.until(s=>s.field.value==='你好😁' && s.field.focused);
+      assert.deepEqual(await sent(),[]);
       await page.keyboard.press('Enter');
       await panel.until(s=>s.field.value==='Hello');
       assert.equal((await field.innerText()).trim(),'');

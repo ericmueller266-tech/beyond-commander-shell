@@ -9,7 +9,7 @@ function chatPage(target) {
     }
     function protect(e) {
         const target = e.composedPath?.()[0] || e.target;
-        if (!chatPage(target) || contactControl(target)) return;
+        if (!chatPage(target) || nonChat(target) || contactControl(target)) return;
         if (e.type.startsWith('key') && e.key !== 'Enter' && e.key !== ' ' && e.key?.length !== 1) return;
         if (ready('bt-strict-send-guard-ready') && ready('bt-strict-translator-ready')) {
             document.getElementById('bt-input-lock-status')?.remove();

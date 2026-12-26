@@ -268,13 +268,15 @@ internal static partial class Core
             var r = await Task.Run(() => Maint.dailyBackup(ROOT, manual: true));
             log("manual backup", r.dir); return new { ok = true, name = Path.GetFileName(r.dir) };
         }
-        h("backupList", a => Maint.listBackups(ROOT).Select(b => new { name = b.name, files = b.files, at = b.at }).ToList());
+        h("backupList", a => Maint.listBackups(ROOT).Select(b => new { name = b.name, count = b.files.Count, at = b.at }).ToList());
+        h("backupCheck", a => Task.Run(() => Maint.CheckBackup(ROOT, a.Str(0))));
         h("backupRestore", a => WithBackupGuard(() => RestoreWhenSaved(a)));
         async Task<object> RestoreWhenSaved(A a)
         {
             // 设置还在内存里、退出过程中还会写：等指挥舱收完、最后一刻再把备份放回去，然后重新打开
             string name = a.Str(0);
-            if (!Maint.listBackups(ROOT).Any(b => b.name == name && b.files.Count > 0)) return new { ok = false, error = "没找到可恢复的备份文件" };
+            var check = await Task.Run(() => Maint.CheckBackup(ROOT, name));
+            if (!check.ok) return check;
             if (!await PatchStore.FlushForBackup().ConfigureAwait(true)) return new { ok = false, error = "翻译资料尚未写入磁盘，未开始恢复。请稍后重试。" };
             if (quitting) return new { ok = false, error = "正在退出，未开始恢复。" };
             pendingRestore = name;
@@ -330,26 +332,6 @@ internal static partial class Core
             finally { shortcutNameLock.Release(); }
         }
         h("syncCommanderName", a => syncName(a));
-        static async Task RefreshAfterPicker(System.Diagnostics.Process process)
-        {
-            using(process){
-                await process.WaitForExitAsync();
-                if(mainWin is { IsDestroyed:false })mainWin.RefreshWindowIcon();
-            }
-        }
-        h("openShortcutAppearance", a =>
-        {
-            var script = Path.Combine(ROOT, "Signal-web", "ShortcutAppearance.ps1");
-            if (!File.Exists(script)) return false;
-            // 不建控制台窗口就看不到黑框，不需要再加「-WindowStyle Hidden」
-            var start = new System.Diagnostics.ProcessStartInfo(PS_EXE) { UseShellExecute = false, CreateNoWindow = true };
-            foreach (string arg in psFileArgs(script, new[] { "-NoProfile", "-STA" }))
-                start.ArgumentList.Add(arg);
-            var process = System.Diagnostics.Process.Start(start);
-            if(process==null)return false;
-            Js.Fire(RefreshAfterPicker(process));
-            return true;
-        });
         // 设置面板里换桌面快捷方式 / 任务栏图标：{op:"get"} 取当前图标预览；{op:"set", data, name} 用面板里选的图片；{op:"reset"} 恢复默认
         h("shortcutIcon", a => shortcutIcon(a));
         static async Task<object> shortcutIcon(A a)

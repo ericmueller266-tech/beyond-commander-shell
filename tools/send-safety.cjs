@@ -17,6 +17,21 @@ function editingGesture(e) {
 }
 const plainDraftSource = require('node:fs').readFileSync(require('node:path').join(__dirname,'../frontend/core/plain-draft.js'),'utf8');
 const {addresses,entityDifference}=require('./translation-entities.cjs');
+// The built-in composer is also the editor. Both media pickers create their
+// caption fields on demand, so test the live bridge on each input gesture.
+function installSignalInputLock(ready,notify){
+    function guard(e){
+        if(!e.target.matches?.('#composerInput,input.gif-caption'))return;
+        if(e.type==='keydown' && (e.ctrlKey || e.metaKey || e.altKey || e.key?.length!==1 && e.keyCode!==229))return;
+        if(e.type==='beforeinput' && !e.inputType.startsWith('insert'))return;
+        if(ready())return;
+        if(e.cancelable)e.preventDefault();
+        e.stopImmediatePropagation();
+        if(e.type==='compositionstart')e.target.blur();
+        if(!e.repeat)notify('发送保护尚未就绪，聊天输入已暂停。连接恢复后可继续输入。',true);
+    }
+    for(const type of ['compositionstart','beforeinput','paste','drop','keydown'])document.addEventListener(type,guard,true);
+}
 exports.signalReview = source => replace(source,
     "typeof draft.text !== 'string' || !chineseProblem(draft.text)",
     "typeof draft.text !== 'string' || !(draft.language==='zh-CN' || (draft.language==='ja' && /[ぁ-ヿ]/u.test(draft.text))) || !chineseProblem(draft.text)");
@@ -24,6 +39,8 @@ exports.signalReview = source => replace(source,
 // and recipient. Invalidate the UI approval while that request is in flight.
 exports.signalWeb = source => {
     const swap = (from,to) => { source=replace(source,from,to); };
+    swap('let workspaceTools;', 'let workspaceTools;\n'+installSignalInputLock+
+        '\ninstallSignalInputLock(()=>!!workspaceTools?.authorize && sendBridgeReady(),toast);');
     // Focus and visibility changes can start overlapping status reads. An
     // older HTTP completion must not supersede a newer SSE status or retry.
     swap('function loadStatus() {',`let statusRevision=0;

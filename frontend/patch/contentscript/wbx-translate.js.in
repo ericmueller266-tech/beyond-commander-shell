@@ -10,10 +10,8 @@ globalThis.__btLoaded.translate = Date.now();
 // 翻译公共代码（bt-translate-core.js，在本文件之前加载；Signal 网页端和翻译准确性测试用的是同一份）
 const TC = globalThis.__btTranslateCore;
 if (!TC) throw Error('bt-translate-core.js 没有加载');
-// Venice API adapter shared by Signal and the isolated website translator.
+// Keep Venice prompt and response handling aligned with the Signal translator.
 const VENICE_CHAT_URL='https://api.venice.ai/api/v1/chat/completions';
-const VENICE_MODELS_URL='https://api.venice.ai/api/v1/models';
-const VENICE_KEYS_URL='https://venice.ai/settings/api';
 function veniceBody(model,system,user){
  return {model,messages:[{role:'system',content:system},{role:'user',content:user}],stream:false,
   reasoning:{enabled:false},venice_parameters:{include_venice_system_prompt:false,disable_thinking:true,strip_thinking_response:true,enable_web_search:'off',enable_web_scraping:false,enable_web_citations:false,enable_x_search:false}};
@@ -26,49 +24,6 @@ function veniceText(data){
  if(typeof text!=='string'||!text.trim())throw Error('Venice 未返回有效译文，请检查模型，原文已保留');
  return text.trim();
 }
-function parseVeniceCatalog(status,raw){
- if(status<200||status>=300)throw Error('Venice 模型列表暂不可用，可手填模型 ID');
- if(typeof raw!=='string'||raw.length>2*1024*1024)throw Error('Venice 模型列表返回异常，可手填模型 ID');
- let data;try{data=JSON.parse(raw.replace(/^\uFEFF/,''));}catch{throw Error('Venice 模型列表格式异常，可手填模型 ID');}
- if(!Array.isArray(data?.data)||data.data.length>2000)throw Error('Venice 模型列表格式异常，可手填模型 ID');
- const rows=new Map;
- for(const m of data.data){
-  if(!m||m.type&&m.type!=='text'||m.model_spec?.offline===true||m.offline===true)continue;
-  if(typeof m.id!=='string'||!m.id||m.id.length>200||/[\s\u0000-\u001f\u007f]/u.test(m.id)||m.id.includes('://'))continue;
-  rows.set(m.id,{id:m.id,name:typeof m.model_spec?.name==='string'?m.model_spec.name.slice(0,120):m.id});
- }
- if(!rows.size)throw Error('Venice 暂无可用文本模型列表，可手填模型 ID');
- return [...rows.values()].sort((a,b)=>a.id.localeCompare(b.id));
-}
-async function fetchVeniceCatalog(fetcher=fetch){
- const res=await fetcher(VENICE_MODELS_URL,{method:'GET',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(15000)});
- if(res.status<200||res.status>=300)return parseVeniceCatalog(res.status,'');
- const reader=res.body?.getReader();if(!reader)throw Error('Venice 模型列表为空，可手填模型 ID');
- const chunks=[];let size=0;
- try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2*1024*1024){await reader.cancel();throw Error('Venice 模型列表过大，可手填模型 ID');}chunks.push(value);}}finally{reader.releaseLock();}
- const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
- return parseVeniceCatalog(res.status,new TextDecoder().decode(bytes));
-}
-function installVeniceModelPicker({make,parent,model,suggestions,provider,request}){
- const holder=make('span',null,parent);holder.style.cssText='display:block;margin-top:6px';
- const button=make('button','获取最新模型',holder);button.type='button';button.style.cssText='font-size:12px;padding:5px 8px';
- const status=make('small','',holder);status.style.cssText='display:block;margin-top:5px;font-size:11px';status.setAttribute('aria-live','polite');
- const placeholder=model.placeholder;let catalog=[],busy=false,generation=0;
- function options(){if(!catalog.length)return;suggestions.replaceChildren();for(const row of catalog){const option=make('option',row.name,suggestions);option.value=row.id;}if(model.value&&!catalog.some(r=>r.id===model.value))make('option',model.value,suggestions).value=model.value;}
- button.onclick=async()=>{
-  if(busy||provider()!=='venice')return;busy=true;button.disabled=true;const visit=generation;status.textContent='正在获取 Venice 文本模型…';
-  try{const result=await request();if(provider()!=='venice'||visit!==generation||holder.isConnected===false)return;
-   if(!Array.isArray(result)||!result.length)throw Error();catalog=result;options();
-   status.textContent='已获取 '+catalog.length+' 个模型。请在模型 ID 输入框中选择，或手填；不会自动更换已选模型。';
-  }catch{if(provider()==='venice'&&visit===generation)status.textContent='获取失败，已保留当前模型；可直接手填模型 ID 后保存。';}
-  finally{busy=false;button.disabled=false;}
- };
- function paint(){generation++;const active=provider()==='venice';holder.hidden=!active;holder.style.display=active?'block':'none';model.placeholder=active?'获取最新模型后选择，或手填 Venice 模型 ID':placeholder;
-  if(active){options();status.textContent=catalog.length?'可从模型建议中选择，也可手填其他可用模型 ID。':'点击获取 Venice 当前文本模型，也可直接手填模型 ID。';}
- }
- return {paint};
-}
-
 let __historyWorker=true;
 const __archivePrefix='bt:bubble-compat:'+location.origin+':';
 async function __compatKey(request){
@@ -358,24 +313,6 @@ function tonePrompt(prompt,tone){
 }
 function validateToneBudget(prompts,tone){for(const lane of ['draft','bubble','reverse','reply'])tonePrompt(prompts?.[lane]||'',tone);}
 function contextSignature(context=[]){if(!context.length)return '';const text=JSON.stringify(context);let h=0xcbf29ce484222325n;for(let i=0;i<text.length;i++)h=BigInt.asUintN(64,(h^BigInt(text.charCodeAt(i)))*0x100000001b3n);return 'context:'+h.toString(16);}
-function contextExcerpt(text, limit) {
- const s=String(text||'');
- if(s.length<=limit)return s;
- const head=Math.floor((limit-1)/2);
- return s.slice(0,head)+'…'+s.slice(-(limit-1-head));
-}
-function boundedContext(messages,count,currentId=null){
- const n=Math.max(0,Math.min(12,Number(count)||0));if(!n)return [];
- const index=currentId?messages.findIndex(m=>m.id===currentId):messages.length;
- if(index<0)return [];
- const rows=[];
- for(let i=index-1;i>=0&&rows.length<n;i--){
-  const m=messages[i];
-  if(m?.text&&!m.deletedForEveryone&&!m.isViewOnce&&m.direction!=='system')
-   rows.unshift((m.direction==='outgoing'?'Me: ':'Them: ')+contextExcerpt(m.text,Math.min(1200,Math.floor(8000/n))));
- }
- return rows;
-}
 function correctionFor(workbench,{scope,lane,to,source,variant},exactOnly=false){
  const same=workbench.memory.filter(row=>row.scope===scope&&row.lane===lane&&row.to===to&&row.source===source);
  const exact=same.find(row=>row.variant===variant);
@@ -403,10 +340,6 @@ function libraryProfileSignature(profile={}){return JSON.stringify(Object.fromEn
 async function flushPendingProfiles(config,library){
  const versions=library.versions(),changes=Object.entries(config.workbench.pendingShared||{}).filter(([id,row])=>config.profiles[id]&&(versions[id]||0)===row.baseRevision).map(([id,row])=>({id,baseRevision:row.baseRevision,profile:config.profiles[id]}));
  if(changes.length)await library.mutate(changes);
-}
-function removeChannelBindings(config,id){
- const profiles={...config.profiles};delete profiles[id];const off=p=>{const value={...p};for(const lane of ['draft','bubble','reverse'])if(value[lane]===id)value[lane]='off';return value;},wb=config.workbench,pending={...wb.pendingShared},versions={...wb.sharedVersions};delete pending[id];delete versions[id];
- return{...off(config),profiles,savedKeys:(config.savedKeys||[]).filter(row=>row.provider!==id),workbench:{...wb,defaults:off(wb.defaults),defaultsByScope:Object.fromEntries(Object.entries(wb.defaultsByScope).map(([k,p])=>[k,off(p)])),chats:Object.fromEntries(Object.entries(wb.chats).map(([k,p])=>[k,off(p)])),sharedIds:wb.sharedIds.filter(value=>value!==id),sharedVersions:versions,pendingShared:pending}};
 }
 // The transport is fixed by the host: Signal's local API or the extension background.
 function validateLibrarySnapshot(state){
@@ -531,17 +464,8 @@ function createWorkbenchTabs(host){
     const KEY = 'chat-tr-all-v3:' + location.origin;
     const BUBBLE_CACHE_KEY = 'chat-tr-bubble-cache:' + location.origin;
 
-    const HAN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
-    const PUNCT = /[\u3000-\u303f\uff01-\uff60\ufe30-\ufe4f]/;
-    const EDITABLE = '[contenteditable]:not([contenteditable="false"])';
-
     const LANGS = BT_WB_LANGUAGES;
     if(btSite.requiresInline)LANGS.find(([id])=>id==='zh-CN')[1]='中文';
-    const LANG_EN = {
-        en: 'natural American English', ja: 'Japanese', ko: 'Korean', es: 'Spanish',
-        fr: 'French', de: 'German', pt: 'Portuguese', ru: 'Russian', 'zh-CN': 'Simplified Chinese', yue: 'Hong Kong Cantonese (Traditional Chinese characters)',
-        it: 'Italian', nl: 'Dutch', pl: 'Polish', tr: 'Turkish', ar: 'Arabic', id: 'Indonesian', vi: 'Vietnamese', th: 'Thai', ms: 'Malay', hi: 'Hindi', tl: 'Filipino (Tagalog)',"da":"Danish","sv":"Swedish","fi":"Finnish","el":"Greek","ga":"Irish","cs":"Czech","sk":"Slovak","hu":"Hungarian","ro":"Romanian","bg":"Bulgarian","hr":"Croatian","sl":"Slovenian","et":"Estonian","lv":"Latvian","lt":"Lithuanian","mt":"Maltese","uk":"Ukrainian","be":"Belarusian","no":"Norwegian","se":"Northern Sami","is":"Icelandic","sr":"Serbian","bs":"Bosnian","cnr":"Montenegrin","mk":"Macedonian","sq":"Albanian","lb":"Luxembourgish","rm":"Romansh","ca":"Catalan","la":"Latin","cy":"Welsh","eu":"Basque","gl":"Galician","gd":"Scottish Gaelic","fo":"Faroese","hy":"Armenian","ka":"Georgian","az":"Azerbaijani","kk":"Kazakh"
-    };
     const DEEPL_LANG = {
         en: 'EN-US', pt: 'PT-BR', 'zh-CN': 'ZH', ja: 'JA', ko: 'KO',
         es: 'ES', fr: 'FR', de: 'DE', ru: 'RU',
@@ -567,21 +491,6 @@ function createWorkbenchTabs(host){
         ['venice', 'Venice AI（威尼斯）']
     ];
 
-    const KEY_URLS = {
-        openai: 'https://platform.openai.com/api-keys',
-        anthropic: 'https://console.anthropic.com/settings/keys',
-        gemini: 'https://aistudio.google.com/app/apikey',
-        deepl: 'https://www.deepl.com/pro-api',
-        groq: 'https://console.groq.com/keys',
-        openrouter: 'https://openrouter.ai/keys',
-        deepseek: 'https://platform.deepseek.com/api_keys',
-        together: 'https://api.together.xyz/settings/api-keys',
-        fireworks: 'https://fireworks.ai/account/api-keys',
-        mistral: 'https://console.mistral.ai/api-keys/',
-        cohere: 'https://dashboard.cohere.com/api-keys',
-        venice: 'https://venice.ai/settings/api'
-    };
-
     const DEEPL_PRO_URL = 'https://api.deepl.com/v2/translate';
     const URLS = {
         openai: 'https://api.openai.com/v1/chat/completions',
@@ -598,21 +507,6 @@ function createWorkbenchTabs(host){
         venice: VENICE_CHAT_URL
     };
 
-    // 模型预设与 Signal 面板保持一致（2026-10-20 按各家文档核对，实际可用性取决于你的 API 账号）
-    const MODEL_LISTS = {
-        venice: [],
-        openai: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4.1-nano', 'gpt-5-mini', 'gpt-5-nano'],
-        anthropic: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'claude-sonnet-4-6'],
-        gemini: ['gemini-3.1-flash-lite', 'gemini-3.6-flash', 'gemini-2.5-flash', 'gemini-2.5-pro'],
-        groq: ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'],
-        openrouter: ['openai/gpt-4.1-mini', 'anthropic/claude-sonnet-4.5', 'google/gemini-2.5-flash', 'minimax/minimax-m3.1-flash:free', 'deepseek/deepseek-v4.1-flash-1017'],
-        deepseek: ['deepseek-flash', 'deepseek-v4-pro'],
-        together: ['openai/gpt-oss-120b', 'Qwen/Qwen3.5-9B', 'deepseek-ai/DeepSeek-V4.1-Flash-1017'],
-        fireworks: ['accounts/fireworks/models/deepseek-v4p1-flash-1017'],
-        mistral: ['mistral-small-2603', 'mistral-medium-2508'],
-        cohere: ['command-a-03-2025', 'command-r7b-12-2024', 'command-r-plus-08-2024'],
-        deepl: []
-    };
     const MODELS = {
         venice: '',
         openai: 'gpt-4.1-mini',
@@ -639,27 +533,6 @@ function createWorkbenchTabs(host){
             out.push({ id: crypto.randomUUID(), provider, name: '原有密钥', key: p.key.trim(), model: p.model || '', apiFormat:p.apiFormat||'chat',baseUrl:p.baseUrl||'',addressMode:p.addressMode||'auto',authMode:p.authMode||'auto' });
         }
         return out;
-    }
-    function saveKeyRecord(rows, { id, provider, name, key, model = '', apiFormat='chat',baseUrl='',addressMode='auto',authMode='auto' }) {
-        key = String(key || '').trim();
-        name = String(name || '').trim() || '常用密钥';
-        if (!key || key.length > 4096) throw Error('请填写有效的 API 密钥');
-        if (name.length > 60) throw Error('密钥名称最多 60 个字');
-        const out = rows.map(r => ({ ...r }));
-        const i = out.findIndex(r => r.provider === provider && (id ? r.id === id : r.key === key));
-        const record = { id: i >= 0 ? out[i].id : crypto.randomUUID(), provider,name,key,model,apiFormat,baseUrl,addressMode,authMode };
-        if (i >= 0) out[i] = record; else out.push(record);
-        return { rows: out, record };
-    }
-    const maskedKey = key => key.length > 8 ? '•••• ' + key.slice(-4) : '••••••••';
-    function removeSavedKey(c, id) {
-        const target = c.savedKeys.find(r => r.id === id);
-        if (!target) return c;
-        return {
-            ...c,
-            savedKeys: c.savedKeys.filter(r => r.id !== id),
-            profiles: Object.fromEntries(Object.entries(c.profiles).map(([p, v]) => [p, p === target.provider && v.key === target.key ? { ...v, key: '' } : { ...v }]))
-        };
     }
 
     const REFUSAL_PATTERNS = [
@@ -908,13 +781,12 @@ const btRedact = btPrivacy.summary;
 // #include core/send-policy.js
 // #include core/translation-design.js
     let ui, bar, tab, barLang, barTone, barMode, appearance = null, toast, confirmation, reverseBox, reverseText, recovery, recoveryText, settings, consentBox, consentText, consentYes;
-    // UI 5.9 side rail / dock / composer strip state
-    let rail = null, dock = null, dockTitle = null, strip = null, stripCss = '', stripRefs = {};
+    // Shared state for the side rail, dock and composer strip.
+    let rail = null, dock = null, dockTitle = null, strip = null, stripCss = '';
     let previewLine = null, previewText = null, previewLabel = null, previewTimer = null, previewJob = null;
     const replyState = {replyQuery:'',replySel:0};
     const dockPanes = {}, railBtns = {};
     const barRefs = {};
-    let toolbarResizeObserver = null;
     let productivity=null,review=null;
     let replyBox, replyList, replyJob = null;
     let toastTimer, confirmTimer, reverseTimer, scanTimer;
@@ -1181,17 +1053,6 @@ function looksLikeAnswer(text, source) {
         return out.length > 160 && out.length > src.length * ratio;
     }
 
-    function cleanTranslation(out) {
-        let text = String(out || '').trim();
-        if (!text) return text;
-        text = text.replace(/^PREVIOUS MESSAGES[\s\S]*?\n\n/i, '');
-        text = text.replace(/^(?:Translation|Translated|Output|Result|翻译|译文)\s*[:：]\s*/i, '');
-        text = text.replace(/^\s*<\/?(?:source|translation|target)>\s*/ig, '').replace(/\s*<\/?(?:source|translation|target)>\s*$/ig, '');
-        const m = text.match(/^(["“「])([\s\S]*)(["”」])$/);
-        if (m && !/["“”「」]/.test(m[2])) text = m[2];
-        return text.replace(/\n{3,}/g, '\n\n').trim();
-    }
-
     function isSearch(el) {
         return !!el.closest('[role="search"],#side,#pane-side,#conversationList,[data-testid="chat-list"]') ||
             /search|搜索|搜尋/i.test([el.getAttribute('aria-label'), el.getAttribute('data-placeholder')].join(' '));
@@ -1325,6 +1186,14 @@ function looksLikeAnswer(text, source) {
             msgListTime = now;
         }
         return msgListCache.filter(e => e.isConnected);
+    }
+
+    // Both ends of the excerpt participate in the saved translation context.
+    function contextExcerpt(text, limit) {
+        const s = String(text || '');
+        if (s.length <= limit) return s;
+        const head = Math.floor((limit - 1) / 2);
+        return s.slice(0, head) + '…' + s.slice(-(limit - 1 - head));
     }
 
     function getRecentContext(currentEl, max, forReply = false) {
@@ -1857,10 +1726,19 @@ function requestLimits(){
 
     function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
-    async function verifyWritten(el, target, check = () => {}) {
+    async function verifyWritten(el, target, check = () => {}, confirmCommit) {
         for (const delay of [80, 160, 240]) {
             await sleep(delay); check();
             if (!same(el, target)) throw Error('输入内容已变化，已停止继续回填，请核对草稿');
+            // Never shorten a delete or an unconfirmed write. The safe
+            // composer also requires a fresh model read at final dispatch.
+            if (confirmCommit) {
+                const committed = await confirmCommit();
+                check();
+                if (!same(el,target)) throw Error('输入内容已变化，已停止继续回填，请核对草稿');
+                if (committed) return true;
+                confirmCommit = null;
+            }
         }
         return true;
     }
@@ -2036,7 +1914,7 @@ function requestLimits(){
         if(handoff){await Promise.resolve();handoff.restore();}
         for (const delay of sitePasted ? [60, 120, 200, 300, 400] : [120]) {
             await sleep(delay); check();
-            if (same(el, target)) return verifyWritten(el, target, check);
+            if (same(el, target)) return verifyWritten(el, target, check, handoff?.confirmCommit);
         }
         // Some editors drop a single programmatic insert; retry a couple of times before giving up so a
         // transient failure doesn't force the "译文未稳定写入" copy fallback.
@@ -2044,7 +1922,7 @@ function requestLimits(){
             selectEditor();
             document.execCommand('insertText', false, target);
             if(handoff){await Promise.resolve();handoff.restore();}
-            if (same(el, target) && await verifyWritten(el, target, check)) return true;
+            if (same(el, target) && await verifyWritten(el, target, check, handoff?.confirmCommit)) return true;
             await sleep(60); check();
         }
         // Background keyboard input cannot be scoped to a synchronous focus handoff.
@@ -2891,23 +2769,7 @@ insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==co
 
 // #include core/rail-language.js
 // #include core/rail-icons.js
-    function iconButton(text, name, parent, fn, opts = {}) {
-        const b = button(text, parent, fn);
-        btIcon(name, b);
-        if (opts.iconOnly) {
-            b.classList.add('bt-icon-btn');
-            b.title = opts.title || text; b.setAttribute('aria-label', opts.title || text);
-            for (const n of [...b.childNodes]) if (n.nodeType === 3) n.remove();
-        } else {
-            if (opts.title) b.title = opts.title;
-            b.setAttribute('aria-label', text);
-            for (const n of [...b.childNodes]) if (n.nodeType === 3) { const t = document.createElement('span'); t.className = 'bt-btn-text'; t.textContent = n.textContent; n.replaceWith(t); }
-        }
-        if (opts.cls) b.classList.add(...opts.cls.split(' '));
-        return b;
-    }
-
-    // The top bar is gone (UI 5.9): nothing covers the top of the page any more.
+    // Reset the top inset left by older toolbar layouts.
     function syncToolbarHeight() {
         const root = document.documentElement;
         if (root.style.getPropertyValue('--ct-bar-h') !== '0px') root.style.setProperty('--ct-bar-h', '0px');
@@ -3311,16 +3173,6 @@ function smallRail(){
         syncAll:data=>globalThis.__btRuntime?.host?.('railLayoutAll',data,8000)});
     delete railBtns.more;
 }
-    function fillLaneOptions(sel, offLabel) {
-        if (!sel) return;
-        const want = [['off', offLabel], ...compactProviders(PROVIDERS,cfg.profiles,customProviderOptions(cfg.profiles))];
-        const sig = JSON.stringify(want);
-        if (sel.dataset.sig === sig) return;
-        sel.replaceChildren();
-        for (const [v, t] of want) { const o = make('option', v === 'off' || isCustomProvider(v) ? t : shortProvider(t), sel); o.value = v; o.title = t; }
-        sel.dataset.sig = sig;
-    }
-
     function buildBar() {
         // ---- rail ----
         rail = make('nav', null, ui);

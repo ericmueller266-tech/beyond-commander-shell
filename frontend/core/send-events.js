@@ -131,10 +131,10 @@ function installSendGate() {
     current: () => translated,
     blocked: (text,draft) => draft?.safeWriteCurrent ? !safeTarget(draft) : leakBlocked(text),
     buttonFor,
-    enterOnly(el) {
-      return composerAdapter.isEnterOnly(el, translated?.el===el && translated.handoff?.active());
+    enterOnly(el, handoff) {
+      return composerAdapter.isEnterOnly(el, handoff?.active() || translated?.el===el && translated.handoff?.active());
     },
-    triggerSend(el, button, arm) {
+    triggerSend(el, button, arm, transfer) {
       // Observe propagation after both window guards. dispatchEvent's return
       // value alone is ambiguous because site handlers also preventDefault().
       let sent, ticket, passed=false, submitted=false;
@@ -144,7 +144,7 @@ function installSendGate() {
       };
       // Enter-only sites require native focus during synchronous dispatch.
       // Keep the next message in the overlay during the host's async reads.
-      const handoff=button ? null : translated?.handoff;
+      const handoff=button ? null : transfer;
       const type=button?'click':'keydown';
       document.addEventListener(type,receipt,true);
       if(button?.form)document.addEventListener('submit',receipt,true);
@@ -437,9 +437,25 @@ function installSendGate() {
     }
     return true;
   }
+  // Native and overlay Enter both require the very same loaded images and
+  // an empty editor. Only the final synchronous dispatch borrows focus.
+  function sendImages(el, stillEmpty, handoff) {
+    const images = btSite.stagedImages?.(el);
+    if (!images || !composerAdapter.isEnterOnly(el,handoff?.active())) return;
+    const rev = configRev, safe = watchComposer(el);
+    const sources = images.map(node => node.currentSrc);
+    void machine.releaseMedia(el, null, () => {
+      const current = btSite.stagedImages(el);
+      return current?.length === images.length &&
+        images.every((node, i) => node === current[i] && node.currentSrc === sources[i]) &&
+        composerAdapter.isEnterOnly(el,handoff?.active()) && !writing && !outgoing && !machine.ime && !composing &&
+        !document.hidden && strictGuardReady() && !offline() && configRev === rev &&
+        (stillEmpty ? stillEmpty() && safe() : safe.body());
+    }, '', handoff);
+  }
   function capture(e) {
     const target = e.composedPath?.()[0] || e.target;
-    if (own(target) || contactControl(target) || !composerAdapter.active()) return false;
+    if (own(target) || contactControl(target) || buttonOnlyDialog(target) || !composerAdapter.active()) return false;
     const key = e.type.startsWith('key'),
       paragraph = e.type === 'beforeinput';
     if (paragraph && !/^insert(Paragraph|LineBreak)$/.test(e.inputType)) return false;
@@ -557,18 +573,7 @@ function installSendGate() {
       return true;
     }
     if (!raw(el)) {
-      const images = !justCommitted && btSite.stagedImages?.(el);
-      if (!images || !composerAdapter.isEnterOnly(el)) return true;
-      const rev = configRev, safe = watchComposer(el).body;
-      const sources = images.map(node => node.currentSrc);
-      void machine.releaseMedia(el, null, () => {
-        const current = btSite.stagedImages(el);
-        return current?.length === images.length &&
-          images.every((node, i) => node === current[i] && node.currentSrc === sources[i]) &&
-          composerAdapter.isEnterOnly(el) && !writing && !outgoing && !machine.ime && !composing &&
-          !document.hidden && strictGuardReady() && !offline() && configRev === rev &&
-          safe();
-      });
+      if(!justCommitted)sendImages(el);
       return true;
     }
     if (translated?.edited && validReason(translated)) cancel();
@@ -706,7 +711,9 @@ function installSendGate() {
   window.addEventListener(
     'input',
     (e) => {
-      if (e.__btTypingOnly) return;
+      // Shadow inputs are retargeted to our host. The safe field checks its
+      // own chat before editing, so this can't be a native editor change.
+      if (e.__btTypingOnly || own(e.target)) return;
       // window capture runs before document capture sync(); sync first so the
       // first keystroke after closing a photo/caption modal is not dropped.
       const targetEl =
@@ -734,6 +741,10 @@ function installSendGate() {
         btLog('warn', 'untrusted-input-cancel:' + reason);
       }
       if (!e.isTrusted && !translated && typed.has(targetEl) && !validReason(typed.get(targetEl))) return;
+      // A restored native draft may report its initial value after inspection
+      // starts. Ignore only an exact echo before any write or send verification.
+      if (!e.isTrusted && !e.isComposing && !edit && !translated && !machine.verifying &&
+          safeComposer?.samePendingDraft(targetEl)) return;
       const fromGesture =
         !e.isTrusted &&
         trustedGesture &&
@@ -754,5 +765,5 @@ function installSendGate() {
     // quote on the next trusted gesture, without carrying a dispatch ticket.
     if (previous) typed.set(previous.el, { ...previous, verified: false, epoch });
   }
-  return { act, remember, retainPlain, suspend, verify, sendSafe, accepted, capture, verifying: () => machine.verifying, revision: () => machine.sequence };
+  return { act, remember, retainPlain, suspend, verify, sendSafe, sendImages, accepted, capture, verifying: () => machine.verifying, revision: () => machine.sequence };
 }

@@ -464,7 +464,8 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
         '<form id="profile"><textarea aria-label="Group name"></textarea><button type="submit">Save</button></form>'+
         '<div role="search"><input type="search"></div>';
       await offline.route('**/*',r=>r.fulfill({contentType:'text/html',body:fixture+form}));
-      await attach(await offline.context().newCDPSession(offline),[],mode);
+      const session=await offline.context().newCDPSession(offline);
+      await attach(session,[],mode);
       await offline.goto(origin+'/');
       if(!Object.keys(mode).length)await offline.locator('#bt-rail').waitFor({state:'attached'});
       await offline.evaluate(()=>{
@@ -477,6 +478,26 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       assert.ok(await offline.evaluate(()=>window.opened));
       const nested=offline.frameLocator('iframe').locator('#edit input');
       await nested.fill('李明');assert.equal(await nested.inputValue(),'李明');
+      if(Object.keys(mode).length){
+        const field=offline.locator('#box');
+        await field.focus();
+        await offline.keyboard.type('Hi');
+        await offline.keyboard.insertText('原稿');
+        assert.equal(await field.textContent(),'',JSON.stringify(mode));
+        assert.deepEqual(await field.evaluate(el=>{
+          const data=new DataTransfer();data.setData('text/plain','测试');
+          return [
+            new ClipboardEvent('paste',{clipboardData:data,cancelable:true,bubbles:true}),
+            new DragEvent('drop',{dataTransfer:data,cancelable:true,bubbles:true}),
+            new CompositionEvent('compositionstart',{cancelable:true,bubbles:true})
+          ].map(e=>el.dispatchEvent(e));
+        }),[false,false,false]);
+        if(mode.earlyOnly){
+          await field.focus();
+          await session.send('Input.imeSetComposition',{text:'中文',selectionStart:2,selectionEnd:2});
+          assert.equal(await field.textContent(),'');
+        }
+      }
       await offline.evaluate(text=>{
         document.querySelector('#box').textContent=text;
         window.submits=[];window.enters=[];
@@ -495,6 +516,25 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       await offline.locator('#send').click();
       assert.deepEqual(await offline.evaluate(()=>[sent,enters.length]),[[],5]);
       if(Object.keys(mode).length)assert.match(await offline.locator('#bt-main-guard-alert,#bt-input-lock-status').first().innerText(),/保护/);
+      await offline.evaluate(()=>{
+        document.body.insertAdjacentHTML('beforeend','<div role="dialog" aria-modal="true" id="settings-popup"><form id="preferences"><footer><button type="submit"><span>确认</span></button></footer></form></div>');
+      });
+      await offline.locator('#preferences button span').click();
+      await offline.locator('#preferences button').press('Enter');
+      assert.deepEqual(await offline.evaluate(()=>submits.slice(-2)),['preferences','preferences']);
+      assert.deepEqual(await offline.evaluate(()=>sent),[]);
+      await offline.evaluate(()=>document.querySelector('#settings-popup').remove());
+      if(mode.earlyOnly){
+        await attach(session,[]);
+        await offline.locator('#bt-rail').waitFor({state:'attached'});
+        await offline.locator('#bt-input-lock-status').waitFor({state:'detached'});
+        assert.equal(await offline.locator('#box').textContent(),source);
+        await offline.locator('#box').focus();
+        await offline.keyboard.press('End');
+        await offline.keyboard.insertText(' again');
+        assert.equal(await offline.locator('#box').textContent(),source+' again');
+        assert.deepEqual(await offline.evaluate(()=>sent),[]);
+      }
       console.log('PASS contact, profile, login and search remain independent',mode);
       await offline.close();
     }

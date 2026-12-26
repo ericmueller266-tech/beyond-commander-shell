@@ -353,13 +353,7 @@ const CommanderAppearance = (() => {
       return {src,sample:wall?palette.getColor(canvas,{algorithm:'dominant'}).hex:''};
     } finally {bitmap.close();}
   }
-  async function shortcutTool(feedback) {
-    try {
-      if (await window.bt.openShortcutAppearance?.()) { feedback.textContent='已打开桌面快捷方式图标工具。'; return; }
-    } catch {}
-    feedback.textContent='可打开指挥舱安装目录下 Signal-web 文件夹里的「自定义桌面图标」。';
-  }
-  function shortcutIconRow(feedback){
+  function shortcutIconRow(){
     const prev=el('img',{class:'sc-icon-prev',alt:'',src:'brand-light.png'}), note=el('small',{class:'sc-icon-note',text:'用在桌面快捷方式和任务栏上。'});
     const picker=el('input',{type:'file',hidden:true,accept:'.ico,.png,.jpg,.jpeg,.bmp,image/png,image/jpeg,image/bmp,image/x-icon'});
     const say=(t,warn)=>{note.textContent=t;note.classList.toggle('warn',!!warn);};
@@ -540,7 +534,7 @@ const CommanderAppearance = (() => {
           }})),
           el('p',{class:'muted',text:'内嵌浏览器和 Signal 桌面端共用一张壁纸。窗口越透明，文字和图片也越淡。释放后恢复原样。'}),
           ...(draft.sharedWall?[slider('窗口不透明度','windowOpacity',65,95)]:[])),
-        group('品牌图标',choose('选择指挥舱 Logo','logo'),shortcutIconRow(feedback)),
+        group('品牌图标',choose('选择指挥舱 Logo','logo'),shortcutIconRow()),
         group('指挥舱桌宠',label('显示桌宠',el('input',{type:'checkbox',checked:draft.pet,onchange:togglePet})),
           ...(draft.pet&&petEditor?petEditor.controls(draft,label,slider):[])),
         WorkScenes.editor(draft.scenes,()=>{apply(draft);draw();},feedback),

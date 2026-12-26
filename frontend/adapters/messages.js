@@ -26,8 +26,21 @@ function threadIdFor(el) {
 }
 function messageAdapter(site) {
   const rules = site.messages();
+  const picker = ['[data-testid*="emoji-picker" i]','[role=dialog][aria-label*="emoji" i]',
+    '[role=dialog][aria-label*="表情"]','emoji-picker','[class*="emoji-picker" i]',
+    '[class*="EmojiPicker"]',site.emojiPicker].filter(Boolean).join(',');
   return {
     ...rules,
+    picking: rules.picking || ((el, target) => {
+      if(!el)return false;
+      if(!target)return [...document.querySelectorAll(picker)].some(n=>n.getClientRects().length &&
+        !n.closest('[aria-hidden=true],[hidden],[inert]') && getComputedStyle(n).visibility==='visible');
+      if(target.closest('[data-message-id],[role=log],[contenteditable],input,textarea,[data-sticker-id],[data-gif-id]'))return false;
+      if(target.closest(picker))return true;
+      const item=target.closest('button,[role=button],[role=option],[role=gridcell],[data-emoji]');
+      const glyph=item && (item.dataset.emoji || item.querySelector('img[alt]')?.alt || item.textContent.trim());
+      return !!glyph && emojiOnlyEdit('',glyph);
+    }),
     threadElement: rules.threadElement || threadElement,
     watchEdit: rules.watchEdit || site.watchEdit,
     // A display name can be shared by several chats. Never use it to restore text.

@@ -115,6 +115,8 @@ internal sealed class AppLock
         return c;
     }
 
+    internal static bool ValidSnapshot(string path) => Parse(path) != null;
+
     // 文件不存在返回 null；读不了 / 内容不对抛出给用户看的提示
     static Cfg Parse(string f)
     {

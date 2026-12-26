@@ -162,10 +162,17 @@ function createSafeComposer(parent) {
     function accepts(el){
         return !!el && el===editor && !!btSite.inlineComposer(el);
     }
+    function connected(){
+        return strictGuardReady() && globalThis.__btRuntime?.hostAlive?.()!==false;
+    }
+    let recovery;
+    function retryLayout(){
+        if(!recovery)recovery=setTimeout(()=>{recovery=0;if(!events.signal.aborted)layout();},500);
+    }
     function ready(el){
         if(!accepts(el) || el!==watching || !host.isConnected || host.hidden || document.hidden ||
             !visible(el) || field.disabled || field.closest('[inert]') || host.closest('[inert],[aria-hidden=true]') ||
-            !strictGuardReady())return false;
+            !connected())return false;
         const shown=n=>n.getClientRects().length && (n.checkVisibility?.({checkOpacity:true,checkVisibilityCSS:true}) ?? true);
         const r=el.getBoundingClientRect();
         return r.width>=130 && r.height>=12 && shown(host) && shown(ui.shield) && shown(field) &&
@@ -207,7 +214,18 @@ function createSafeComposer(parent) {
             }else if(!busy && !error)notice='';
         }
     }
-    function layout(){if(!frame)frame=requestAnimationFrame(draw);}
+    let scrollOnly=false;
+    function layout(){
+        // Any non-scroll signal takes precedence over a queued geometry check.
+        scrollOnly=false;
+        if(!frame)frame=requestAnimationFrame(draw);
+    }
+    function scrolled({target}){
+        if(!(target instanceof Element) || !watching || target.contains(watching) || area?.contains(target))return layout();
+        if(frame)return;
+        scrollOnly=true;
+        frame=requestAnimationFrame(draw);
+    }
     const observer=new ResizeObserver(layout);
     let sizing;
     const measure=new ResizeObserver(layout);
@@ -243,7 +261,8 @@ function createSafeComposer(parent) {
         layout();
     });
     const listen=(target,type,fn)=>target?.addEventListener(type,fn,{capture:true,signal:events.signal});
-    for(const type of ['resize','scroll','input','transitionend','focusin','hashchange','popstate'])listen(window,type,layout);
+    for(const type of ['resize','input','transitionend','focusin','hashchange','popstate'])listen(window,type,layout);
+    listen(window,'scroll',scrolled);
     listen(window.navigation,'currententrychange',layout);
     // A page may request focus again from the blur microtask. Don't let
     // repeated handoffs starve browser input, rendering or host probes.
@@ -280,6 +299,14 @@ function createSafeComposer(parent) {
     }
     function paint(){
         frame=0;
+        // History and contact lists usually scroll independently. A sticky
+        // ancestor can still move the field, so compare the actual rectangles.
+        if(scrollOnly && mount===parent && !busy && !picker && !returnFocus && !host.hidden &&
+            watching===editor && editor?.isConnected && host.isConnected && url===location.href &&
+            (!threadNode || threadNode.isConnected) && !document.hidden && connected()){
+            const a=editor.getBoundingClientRect(),b=host.getBoundingClientRect();
+            if(a.width && a.height && ['left','top','width','height'].every(k=>Math.abs(a[k]-b[k])<0.5))return;
+        }
         const el=sync(),parts=el && btSite.inlineComposer(el);
         const identity=el && messageRules.threadElement(el);
         if(identity!==threadNode){
@@ -298,9 +325,13 @@ function createSafeComposer(parent) {
         }
         if(document.hidden || !composerAdapter.active() || btSite.recording?.(el))return pause(null);
         if(!visible(el))return pause(btSite.missingInline?.());
-        if(parts && !parts.caption && !parts.editing && composerAdapter.hasPreview(parts.footer) ||
+        if(parts && !parts.caption && !parts.editing && !parts.staged && composerAdapter.hasPreview(parts.footer) ||
             modalBlocks(el,false,true) && !messageRules.picking?.(el))return pause(null);
         if(!parts || !host.isConnected)return pause(btSite.requiresInline(el)?el:null);
+        if(!connected()){
+            retryLayout();
+            return pause(el);
+        }
         // The web editor is prefilled. Import its visible message only once,
         // never after the user clears it or during our own native write.
         if(parts.editing && !editSession){
@@ -441,6 +472,14 @@ function createSafeComposer(parent) {
         if(cfg.lang==='yue')return /\p{Script=Han}/u.test(text);
         return true;
     }
+    function captureWebDraft(el){
+        // The page may silently restore a draft before notifying us. Record
+        // that revision now, so only later changes invalidate this snapshot.
+        changed();
+        const scope=snapshot(el,true);
+        scope.safe=watchComposer(el,true);
+        return scope;
+    }
     async function translate(background,direct=false,retry=false){
         const el=sync(),text=field.value.trim();
         const revision=original!==null;
@@ -453,8 +492,7 @@ function createSafeComposer(parent) {
         preview='';
         if(job){if(!background){job.requested=true;job.direct=direct;job.promote?.();}return;}
         clearTimeout(timer);
-        const start=generation,rev=configRev,link=location.href,scope=snapshot(el,true);
-        scope.safe=watchComposer(el,true);
+        const start=generation,rev=configRev,link=location.href,scope=captureWebDraft(el);
         if(!background)say('正在翻译…');
         let current;
         // Switching language can reject a request before the next layout clears it.
@@ -507,6 +545,12 @@ function createSafeComposer(parent) {
         if(!parts.caption && !parts.editing && (empty || needsRetranslation() ||
             original===null && needsTranslation(field.value)) && read(editor).occupied)
             return void clearBeforeReview(editor,shortcut);
+        if(empty && parts.staged && !shortcut){
+            const el=editor,start=generation,mark=stamp(el);
+            const current=()=>start===generation && !ime && !busy && !field.value && ready(el) &&
+                mark===stamp(el) && !read(el).occupied;
+            return gate.sendImages(el,current,focusHandoff(el,current));
+        }
         if(empty)return;
         if(original!==null && reviewAttachment && !reviewAttachment()){
             back();say('附件已变化，请重新核对配文。',true);return;
@@ -529,10 +573,22 @@ function createSafeComposer(parent) {
     function syncBeforeEdit(){
         if(!editor?.isConnected || url!==location.href || stamp(editor)!==context)sync();
     }
+    // Document listeners cannot see the textarea inside the closed shadow.
+    // Check readiness here too if the connection drops between paints.
+    for(const type of ['beforeinput','compositionstart','paste','drop']){
+        listen(field,type,e=>{
+            if(!connected()){
+                e.preventDefault();e.stopImmediatePropagation();
+                if(e.type==='compositionstart')field.blur();
+                layout();
+            }
+        });
+    }
     listen(field,'beforeinput',syncBeforeEdit);
     listen(field,'compositionstart',()=>{syncBeforeEdit();ime=true;stop();if(flight)flight.next=null;});
     listen(field,'compositionend',()=>{ime=false;until=Date.now()+100;finishComposition?.();});
     field.oninput=e=>{
+        picker=null;
         if(cleanup)cleanup.send=null;
         if(flight){flight.typed=true;flight.next=null;}
         if(e.isTrusted){
@@ -595,27 +651,36 @@ function createSafeComposer(parent) {
         if(document.activeElement===el && !read(el).occupied)field.focus();
     };
     let picker,cleanup;
-    listen(document,'pointerdown',e=>{
+    function trackPicker(e){
         if(picker && editor===picker.el)adoptEmoji(editor,read(editor));
-        if(!busy && e.isTrusted && editor && !own(e.target) && messageRules.picking?.(editor)){
-            picker={el:editor,mark:stamp(editor),before:read(editor).text,position:field.selectionStart,until:performance.now()+1500};
+        if(!busy && !ime && e.isTrusted && editor && e.target?.closest && !own(e.target) &&
+            messageRules.picking(editor,e.target) && ready(editor)){
+            picker={el:editor,mark:stamp(editor),before:read(editor).text,position:field.selectionStart,end:field.selectionEnd,until:performance.now()+1500};
+            layout();
         }else picker=null;
+    }
+    listen(document,'pointerdown',trackPicker);
+    listen(document,'keydown',e=>{
+        if(!e.repeat && !e.isComposing && (e.key==='Enter' || e.key===' ') && !own(e.target))trackPicker(e);
     });
+    listen(document,'click',()=>{if(picker)layout();});
     // Only adopt a contiguous insertion from an actual picker interaction.
     // Ignore caret padding, but never strip emoji joiners or variation selectors.
     function adoptEmoji(el,d){
         if(!picker || picker.el!==el || picker.mark!==stamp(el) || performance.now()>picker.until ||
             !d.known || !d.text || picker.before==null)return;
-        const {position,before:pickerBefore}=picker,before=clean(picker.before),after=clean(d.text);
+        const {position,end,before:pickerBefore}=picker,before=clean(picker.before),after=clean(d.text);
         if(!emojiOnlyEdit(before,after))return;
         let i=0;
         while(i<before.length && before[i]===after[i])i++;
+        // Two different faces can share a UTF-16 high surrogate.
+        if(i && /[\uD800-\uDBFF]/.test(before[i-1]))i--;
         const insert=after.slice(i,i+after.length-before.length);
-        if(!insert || !/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(insert) ||
+        if(!insert || !emojiOnlyEdit('',insert) ||
             before.slice(0,i)+insert+before.slice(i)!==after || leaksChinese(insert))return;
         picker=null;stop();preview='';
         field.focus({preventScroll:true});
-        field.setSelectionRange(position,position);
+        field.setSelectionRange(position,end);
         if(ui.root.activeElement!==field || !document.execCommand('insertText',false,insert))return;
         changed();
         say('');field.focus();
@@ -638,7 +703,7 @@ function createSafeComposer(parent) {
             el.focus({preventScroll:true});
             await Promise.resolve();
             if(!current() || !valid(s) || document.activeElement!==el)return;
-            if(el instanceof HTMLTextAreaElement)el.select();
+            if(el.matches('textarea,input'))el.select();
             else {
                 getSelection().selectAllChildren(el);
                 document.execCommand('selectAll');
@@ -665,12 +730,12 @@ function createSafeComposer(parent) {
             }
         }
     }
-    async function inspect(s){
+    async function inspect(s,requireModel=!!btSite.requireModel){
         const tag=crypto.randomUUID();
         const el=s.el;
         el.setAttribute('data-bt-read',tag);
         try{
-            const decision=await globalThis.__btRuntime.host('verifyDraft',{tag,text:s.text,language:cfg.lang,stage:'inspect',requireModel:!!btSite.requireModel},2200);
+            const decision=await globalThis.__btRuntime.host('verifyDraft',{tag,text:s.text,language:cfg.lang,stage:'inspect',requireModel},2200);
             return decision==='match' && el.getAttribute('data-bt-read')===tag;
         }finally{if(el.getAttribute('data-bt-read')===tag)el.removeAttribute('data-bt-read');}
     }
@@ -710,17 +775,17 @@ function createSafeComposer(parent) {
     // starts after clearing, so even a rejected result leaves no old body.
     async function clearBeforeReview(el,shortcut){
         if(writing || outgoing || composing || gate.verifying())return say('输入区正忙，请稍后重试。',true);
-        const s=snapshot(el,true),seq=gate.revision();
-        s.safe=watchComposer(el,true);
-        const task=cleanup={el,send:{shortcut,value:field.value}};
+        const s=captureWebDraft(el),seq=gate.revision(),plainOnly=!btSite.inlineComposer(el).staged;
+        const task=cleanup={el,inspection:s,send:{shortcut,value:field.value}};
         const current=()=>cleanup===task && !ime && !composing && seq===gate.revision() &&
             editor===el && s.url===location.href && s.epoch===epoch && s.mark===stamp(el) &&
-            s.config===configRev && s.safe() && s.safe.body(true,true) && ready(el);
+            s.config===configRev && s.safe(plainOnly) && ready(el);
         stop();preview='';
         field.focus({preventScroll:true});
         let next;
         try{
             if(!current() || !valid(s) || !await inspect(s) || !current() || !valid(s) || writing || outgoing)throw Error();
+            task.inspection=null;
             writing=true;
             try{
                 cancelConfirm();cancelReverse();translated=review=null;
@@ -752,15 +817,17 @@ function createSafeComposer(parent) {
         if(writing || outgoing || composing || gate.verifying() || !strictGuardReady() || offline())
             return say('输入框或连接尚未就绪，请稍后重试',true);
         // A web draft is only the replacement target. Never use it as the outgoing body.
-        const {caption,editing}=btSite.inlineComposer(el);
-        const plainOnly=!caption && !editing;
+        const {caption,editing,staged}=btSite.inlineComposer(el);
+        const plainOnly=!caption && !editing && !staged;
         if(editing && (!editSession?.current() || editSession.complete))return say('请关闭后重新编辑。',true);
         if(!read(el).known)return say('无法核对网页输入区，未发送。',true);
         const s=snapshot(el,true),start=generation,seq=gate.revision();
         s.safe=watchComposer(el,true);
+        const modelEditor=plainOnly && !s.safe.quoted && !s.text && !s.raw && composerAdapter.modelMarker(el);
+        let committed=false;
         const current=()=>sync()===el && start===generation && s.url===location.href && s.config===configRev &&
-            s.epoch===epoch && s.mark===stamp(el) && s.safe() && s.safe.body(plainOnly,true) &&
-            !composing && gate.revision()===seq && ready(el);
+            s.epoch===epoch && s.mark===stamp(el) && s.safe(plainOnly) &&
+            !composing && gate.revision()===seq && ready(el) && (!committed || el.matches(modelEditor));
         const unchanged=()=>current() && visible(el) && readSendEditor(el,'visible')===s.text &&
             readSendEditor(el,'raw')===s.raw;
         if(!unchanged())return say('输入区或附件有变化，请核对后重试。',true);
@@ -771,6 +838,16 @@ function createSafeComposer(parent) {
         const sentDraft=draft();
         const item=flight={draft:sentDraft,caption,canType:plainOnly || !!(caption && parked && !parked.held)};
         const handoff=focusHandoff(el,current);
+        // Only a fresh, plain message can settle early. A host read of the
+        // committed model is extra evidence, never permission to dispatch.
+        if(modelEditor){
+            handoff.confirmCommit=async()=>{
+                if(!current() || !el.matches(modelEditor))throw Error();
+                committed=await inspect({el,text},true);
+                if(!current())throw Error();
+                return committed;
+            };
+        }
         pauseTyping();
         if(!editing)showDraft(held);
         held=null;
@@ -804,7 +881,7 @@ function createSafeComposer(parent) {
                 observed=value(el);
                 editRev++;
                 translated={...snapshot(el,true),safe:s.safe,verified:true,original:source,approvedBody:text,
-                    safeWriteCurrent:current,handoff,targetHan,nativePlain:true,plainOnly,waitForComposition:waitForInput,
+                    safeWriteCurrent:current,handoff,targetHan,nativePlain:true,plainOnly,requireModel:committed,waitForComposition:waitForInput,
                     onDispatch:()=>{item.issued=true;}};
                 if(cfg.sendMode==='strict')pending=translated;
             }finally{writing=false;writeTarget=null;}
@@ -861,6 +938,10 @@ function createSafeComposer(parent) {
     }
     layout();
     return {layout,switchChat,dispose,insert,accepts,
+        samePendingDraft(el){
+            const s=cleanup?.inspection;
+            return s?.el===el && valid(s);
+        },
         hasDraft(el){return accepts(el) && !!(field.value || busy || held || ime);},
         reverseSource(el){
             if(!accepts(el))return null;
@@ -873,7 +954,8 @@ function createSafeComposer(parent) {
             say(reason,true);return true;
         },
         hasCaption(el){
-            return accepts(el) && !!btSite.inlineComposer(el).caption && !!(busy || field.value.trim());
+            const parts=accepts(el) && btSite.inlineComposer(el);
+            return !!(parts?.caption || parts?.staged) && !!(busy || field.value.trim());
         },
         handleGesture(el,button){
             // An unidentified control is never permission to discard a draft.

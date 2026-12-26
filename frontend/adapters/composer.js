@@ -352,6 +352,10 @@ function createBTComposerAdapter(messages) {
   function isEnterOnly(el, overlayFocused=false) {
     return !!btSite.enterOnly && btSite.isEnterOnly(el, api, overlayFocused);
   }
+  // A marker only selects a candidate. The host still has to read the
+  // framework's committed body independently of the visible DOM.
+  const modelMarker = el => ['[data-lexical-editor]', '.ql-editor', '.ProseMirror', '[data-slate-editor]']
+    .find(selector => el.matches(selector));
   // Approval is bound to the exact event before synchronous capture starts.
   function triggerSend(el, button, arm) {
     const options = { bubbles: true, cancelable: true, composed: true };
@@ -376,6 +380,7 @@ function createBTComposerAdapter(messages) {
     route,
     buttonFor,
     findComposer,
+    modelMarker,
     findSendButton: buttonFor,
     captionButton,
     isEnterOnly,

@@ -145,10 +145,33 @@ const UI = path.resolve(process.argv[2]);
   await expect('浏览器显示出来了：下面不再垫加载动画', 60, (v) => v.display === 'none');
   await page.evaluate(() => window.__ls.selection({ activeId: 2, shownId: null, layoutEpoch: 2, navMode: false }));
   await expect('切到另一个窗口：前 0.35 秒看不到加载动画', 60, (v) => v.display !== 'none' && v.opacity < 0.05);
-  await page.evaluate(() => window.__ls.selection({ activeId: 2, shownId: 2, layoutEpoch: 2, navMode: false }));
+  const reveal=await page.evaluate(() => {
+    const changes=new MutationObserver(()=>{});
+    changes.observe(document.getElementById('signalRow'),{subtree:true,attributes:true,childList:true});
+    const panel=document.getElementById('host');
+    window.__ls.selection({activeId:2,shownId:2,layoutEpoch:2,navMode:false});
+    window.__ls.selection({activeId:1,shownId:1,layoutEpoch:1,navMode:false});
+    const updates=changes.takeRecords().length;
+    changes.disconnect();
+    return [updates,panel.classList.contains('shown'),document.querySelector('#list .ws.active')?.dataset.tab];
+  });
+  assert.deepEqual(reveal,[0,true,'2'],'a reveal or stale reply must not rebuild or switch the selected account');
   await expect('另一个窗口显示出来了：下面不再垫加载动画', 60, (v) => v.display === 'none');
   await page.evaluate(() => { Object.assign(window.__S, { activeId: 2, shownId: 2, layoutEpoch: 2 }); window.__ls.state({ ...window.__S }); });
   await expect('普通的状态刷新不会把加载动画叫回来', 300, (v) => v.display === 'none');
+  await page.evaluate(()=>{
+    const tabs=Array.from({length:20},(_,i)=>({id:'page'+i,title:'Tab '+i,url:'https://example.test/'+i}));
+    for(const tabId of [1,2]){
+      __ls.navbar({tabId,supported:true,active:tabId===1?'page0':'page19',tabs});
+      __ls.selection({activeId:tabId,shownId:null,layoutEpoch:tabId+2,navMode:true});
+    }
+  });
+  assert(await page.evaluate(async()=>{
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const box=document.getElementById('navTabs'),tab=box.querySelector('.nav-tab.active');
+    return tab===box.lastElementChild && !!tab && box.scrollLeft>0 &&
+      tab.getBoundingClientRect().right<=box.getBoundingClientRect().right+1;
+  }),'the final selected tab must be visible after a rapid switch');
 
   if (errors.length) failures.push('页面脚本出错：' + errors.slice(0, 3).join(' | '));
   await browser.close();

@@ -57,6 +57,10 @@ function mountEditor(box,kind) {
   const blocks=()=>lines().map(text=>({type:'paragraph',children:[{type:'text',text}]}));
   const fiber=box.__reactFiber$chat={stateNode:box,return:{memoizedProps:{}}};
   if(native){
+    box.chooseEmoji=emoji=>{
+      box.value+=emoji;
+      box.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:emoji}));
+    };
     box._valueTracker={getValue:()=>state.draft};
     Object.defineProperty(props,'value',{get:()=>state.draft});
     box.value=state.draft;
@@ -109,6 +113,7 @@ function mountEditor(box,kind) {
         span.textContent=text;line.append(span);return line;
       }));
     }
+    box.chooseEmoji=emoji=>{state.draft+=emoji;render();};
     render();
     box.addEventListener('paste',e=>{
       e.preventDefault();state.draft=e.clipboardData.getData('text/plain');
@@ -1030,10 +1035,20 @@ async function safeRoutes(browser){
       assert((await ui.snapshot()).field.focused,site+' top of input');
       await page.keyboard.insertText('草稿');
       assert.equal((await ui.snapshot()).field.value,'草稿',site);
+      await page.locator('#entry').evaluate(box=>{
+        const picker=document.createElement('div');
+        picker.dataset.testid='emoji-picker';
+        picker.innerHTML='<button id="chooseFace" type="button"><span data-emoji="👩🏽‍💻">👩🏽‍💻</span></button>';
+        picker.onclick=()=>{picker.remove();box.chooseEmoji('👩🏽‍💻')};
+        document.body.append(picker);
+      });
+      await page.locator('#chooseFace span').click();
+      await ui.until(s=>s.field.value==='草稿👩🏽‍💻' && s.field.focused);
+      assert.deepEqual(await page.evaluate(()=>[sent,draft]),[[],'你好👩🏽‍💻'],site+' unrelated draft is not the picker placeholder');
       await ui.fill('field','测试内容');
       await session.send('Input.imeSetComposition',{text:'ni',selectionStart:2,selectionEnd:2});
       await page.keyboard.press('Enter');
-      assert.deepEqual(await page.evaluate(()=>[sent,draft]),[[],'你好']);
+      assert.deepEqual(await page.evaluate(()=>[sent,draft]),[[],'你好👩🏽‍💻']);
       await session.send('Input.insertText',{text:'你'});
       await page.waitForTimeout(130);
       await page.keyboard.press('Enter');
@@ -1055,9 +1070,51 @@ async function safeRoutes(browser){
     }
   }finally{hooks.fetch=old;await page.close();}
 }
+// Exercise the standalone resource embedded in the Windows host, without
+// installing either full patch bundle. All pages stay in this test context.
+async function startupRoutes(browser){
+  const page=await browser.newPage();
+  try{
+    const path=require('node:path');
+    const source=require('node:fs').readFileSync(path.resolve(process.argv[2],'../contentscript/wbx-input-lock.js'),'utf8');
+    const session=await page.context().newCDPSession(page);
+    await session.send('Page.enable');
+    await session.send('Page.addScriptToEvaluateOnNewDocument',{source,worldName:'bt_patch',runImmediately:true});
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    await page.route('**/*',r=>{
+      if(!r.request().isNavigationRequest())return r.abort();
+      const site=r.request().url().slice(8);
+      const tg=site.startsWith('web.telegram.org/');
+      const body=!tg?fixture(site,true):site.includes('/a/')?
+        '<main id="MiddleColumn"><div class="Composer"><div id="entry" data-testid="message-input" contenteditable="true" role="textbox"></div></div></main>':
+        '<main class="chat active"><div class="chat-input-main"><div id="entry" class="input-message-input" contenteditable="true" data-chat-input-editor="tiptap" role="textbox"></div></div></main>';
+      return r.fulfill({contentType:'text/html',body:body+
+        '<div role="dialog"><form id="choice"><footer><button type="submit">确认</button></footer></form></div><input id="find" type="search">'});
+    });
+    for(const site of [...sites,'web.telegram.org/a/','web.telegram.org/k/']){
+      await page.goto('https://'+site);
+      await page.evaluate(()=>{
+        window.confirmed=0;
+        document.querySelector('#choice').onsubmit=e=>{e.preventDefault();window.confirmed++};
+      });
+      await page.locator('#entry').focus();
+      await page.keyboard.type('Hi');
+      await page.keyboard.insertText('测试');
+      assert.equal(await page.locator('#entry').evaluate(n=>n.value??n.textContent),'',site);
+      await page.locator('#choice button').click();
+      assert.equal(await page.evaluate(()=>window.confirmed),1,site);
+      await page.locator('#find').fill('联系人');
+      assert.equal(await page.locator('#find').inputValue(),'联系人',site);
+      console.log('PASS standalone lock, search and button-only popup',site);
+    }
+    assert.deepEqual(errors,[]);
+  }finally{await page.close();}
+}
 (async()=>{
   const browser=await chromium.launch();
   try{
+    await startupRoutes(browser);
     const page=await browser.newPage();
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));

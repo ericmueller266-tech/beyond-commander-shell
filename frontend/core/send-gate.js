@@ -88,17 +88,17 @@ function createSendGate({
             finishVerification();
         }
     }
-    async function releaseMedia(el, button, currentSurface, voiceText = '') {
+    async function releaseMedia(el, button, currentSurface, voiceText = '', handoff) {
         const seq = revision;
         if (!currentSurface() || !startVerification()) return;
         try {
             const final = {button};
             if (voiceText && blocked(voiceText) ||
                 !await verify(el, voiceText, language(), voiceText ? 'voice' : 'media', final) || seq !== revision ||
-                !currentSurface() || !(button ? unobstructed(button) : enterOnly(el)) || !final.check()) {
+                !currentSurface() || !(button ? unobstructed(button) : enterOnly(el,handoff)) || !final.check()) {
                 return cancel(voiceText ? '无法核对语音旁的草稿，未发送' : '无法确认附件说明为空，未发送');
             }
-            dispatch({el, currentSurface}, button, false, seq, final.check);
+            dispatch({el, currentSurface, handoff}, button, false, seq, final.check);
         } catch {
             cancel(voiceText ? '语音发送核对失败，未发送' : '附件说明核对失败，未发送');
         } finally {
@@ -127,7 +127,7 @@ function createSendGate({
                     phase: 'dispatching',
                     ticket: {state: draft, button, manual, seq, recheck, [button ? 'click' : 'enter']: event, until: now() + 300}
                 };
-            }) === true;
+            }, draft.handoff) === true;
         } finally {
             // Revocation is synchronous. Neither a microtask nor a later click can
             // reuse this permit, even while the 300 ms upper bound is still open.

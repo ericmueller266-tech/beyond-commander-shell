@@ -18,6 +18,7 @@ function telegram() {
   }
   return {
     active,
+    emojiPicker: '.SymbolMenu,.emoji-dropdown,.emoji-tabs',
     enterOnly: false,
     // ProseMirror may paste at the old cursor before it observes a DOM selection change.
     trustedWrite: true,

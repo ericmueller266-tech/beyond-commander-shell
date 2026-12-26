@@ -94,8 +94,12 @@ function layout(site,contextTest=false){
  hooks.imeState=data=>ime.push(data);
  await attach(session,[]);
  await p.goto(url);
- await p.waitForFunction(()=>document.querySelectorAll('.ct-row').length>=2,null,{timeout:3500}).catch(()=>{});
- await p.waitForTimeout(600);
+ // 译文行先占位，两个方向的翻译分别返回。等正文和操作栏都完成再取样。
+ await p.waitForFunction(()=>{
+   const rows=[...document.querySelectorAll('.ct-row')];
+   return rows.length===2&&rows.every(row=>row.querySelector(':scope > span')?.innerText.includes('中文译文'))
+     &&document.querySelectorAll('.bt-ops button svg').length===5;
+ },null,{timeout:4100});
  const report=await p.evaluate(()=>{
  const bubbles=[...document.querySelectorAll('.native')];
  return {rail:!!document.querySelector('#bt-rail'),translated:document.querySelectorAll('.ct-row').length===2&&[...document.querySelectorAll('.ct-row>span')].every(s=>s.innerText.includes('中文译文')),paint:bubbles.every((n,i)=>getComputedStyle(n).backgroundImage.includes('gradient')&&n.dataset.btPaint===(i?'out':'in')),icons:document.querySelectorAll('.bt-ops button svg').length===5};

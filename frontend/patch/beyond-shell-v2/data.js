@@ -15,7 +15,6 @@
   const note = (id, text, kind = 'info') => { const n = $(id); n.textContent = text || ''; n.className = 'note ' + kind; };
   const fmtBytes = (n) => !n ? '0 KB' : n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
   const stamp = () => { const d = new Date(), p = (x) => String(x).padStart(2, '0'); return d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()); };
-  const siteName = (o) => ({ 'https://web.whatsapp.com': 'WhatsApp', 'https://www.messenger.com': 'Messenger', 'https://www.facebook.com': 'Facebook', 'https://www.instagram.com': 'Instagram', 'https://instagram.com': 'Instagram', 'https://voice.google.com': 'Google Voice', 'https://www.textnow.com': 'TextNow', 'https://web.snapchat.com': 'Snapchat', 'https://www.snapchat.com': 'Snapchat', 'https://web.telegram.org': 'Telegram' }[o] || o.replace(/^https:\/\//, ''));
 
   let snap = null;
 

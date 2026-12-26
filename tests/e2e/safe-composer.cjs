@@ -80,6 +80,37 @@ const panel=require('../fixtures/safe-panel.cjs');
       });
     };
     await align();
+    const historyQueries=await page.evaluate(async()=>{
+      const main=document.querySelector('#main');
+      const list=document.createElement('div');
+      list.style.cssText='height:250px;overflow:auto';
+      list.innerHTML='<div style="height:2000px"></div>';
+      main.append(list);
+      const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+      await frame();await frame();
+      let queries=0;
+      const count=()=>queries++;
+      document.addEventListener('bt-wa-typing-query',count);
+      for(let i=0;i<24;i++){list.scrollTop+=16;await frame();}
+      await frame();
+      document.removeEventListener('bt-wa-typing-query',count);
+      list.remove();
+      return queries;
+    });
+    // Periodic health checks can overlap the scroll, but a stationary
+    // composer should not resolve the active chat on every frame.
+    assert(historyQueries<12,'repeated chat lookups while reading history: '+historyQueries);
+    await page.locator('main').evaluate(n=>{
+      n.style.overflow='auto';
+      n.insertAdjacentHTML('beforeend','<div id="spacer" style="height:1800px"></div>');
+    });
+    await align();
+    await page.locator('main').evaluate(n=>n.scrollTop=60);
+    assert.equal(await page.locator('main').evaluate(n=>n.scrollTop),60);
+    await align();
+    await page.locator('main').evaluate(n=>{n.scrollTop=0;n.style.overflow='';n.querySelector('#spacer').remove();});
+    await align();
+    console.log('PASS stationary history scroll and moving composer alignment');
     await page.setViewportSize({width:970,height:670});
     await page.locator('main').evaluate(n=>{n.style.left='121px';n.style.right='170px';});
     await align();
@@ -275,6 +306,65 @@ const panel=require('../fixtures/safe-panel.cjs');
       };
     }
     const noNativeChinese=async()=>assert.deepEqual(await page.evaluate(()=>edits.filter(t=>/\p{Script=Han}/u.test(t))),[]);
+    // Exercise the committed-model path without depending on timer precision.
+    // Hold the final host reply, then change only Lexical's state: the DOM
+    // still shows the approved text and cannot detect the mismatch by itself.
+    await load();
+    const quickChecks=[];
+    host.hooks.inspectDraft=async d=>{if(d.text)quickChecks.push(['inspect',d.requireModel]);return 'match';};
+    host.hooks.verifyDraft=async d=>{quickChecks.push([d.stage,!!d.requireModel]);return 'ok';};
+    await ui.click('field');await page.keyboard.type('Quick message');
+    await enter();await expectSent('Quick message');
+    assert.deepEqual(quickChecks,[['inspect',true],['write',false],['send',true]]);
+    quickChecks.length=0;
+    await page.evaluate(()=>draft('Existing draft'));
+    await fill('Replace');await enter();await page.waitForFunction(()=>sent.length===2);await wait('');
+    assert.deepEqual(await sent(),['Quick message','Replace']);
+    assert.deepEqual(quickChecks,[['inspect',false],['write',false],['send',false]]);
+    delete host.hooks.inspectDraft;delete host.hooks.verifyDraft;
+    await load();
+    await page.evaluate(()=>{
+      draft('旧稿');
+      window.earlierState=document.querySelector('#entry').__lexicalEditor.getEditorState();
+      draft('');
+    });
+    const staleCommit=holdCheck('send');
+    await fill('Checked');await enter();await staleCommit.ready();
+    await page.evaluate(()=>{
+      const el=document.querySelector('#entry');
+      el.__lexicalEditor.getEditorState=()=>window.earlierState;
+    });
+    assert.equal(await native(),'旧稿');
+    assert.equal(await page.locator('#entry').textContent(),'Checked');
+    staleCommit.resume();
+    await ui.until(s=>!s.field.busy && s.field.value==='Checked');
+    assert.deepEqual(await sent(),[]);
+    console.log('PASS committed empty-editor send, full replacement checks and late model-only rollback');
+    // Lexical may emit input for an already restored emoji after inspection
+    // begins. It is still the same web draft, never the outgoing body.
+    await load();await fill('新的原文');
+    await page.evaluate(()=>draft('😍'));
+    const delayedInput=holdCheck('inspect');
+    await enter();await delayedInput.ready();
+    await page.locator('#entry').evaluate(el=>el.dispatchEvent(new InputEvent('input',{bubbles:true})));
+    delayedInput.resume('match');
+    await wait('Hello');
+    assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
+    await enter();await expectSent('Hello');await noNativeChinese();
+    console.log('PASS delayed native input for unchanged restored emoji during inspection');
+    await load();await fill('保留原文');await page.evaluate(()=>draft('😍'));
+    const differentDraft=holdCheck('inspect');
+    await enter();await differentDraft.ready();
+    await page.locator('#entry').evaluate(el=>{
+      for(const value of ['a different draft','😍']){
+        draft(value);
+        el.dispatchEvent(new InputEvent('input',{bubbles:true}));
+      }
+    });
+    differentDraft.resume('match');
+    await ui.until(s=>s.status.value.includes('未发送'));
+    await wait('保留原文');
+    assert.equal(await native(),'😍');assert.deepEqual(await sent(),[]);
     await load();await fill('First');
     const pendingWrite=holdCheck('write');
     await enter();await page.keyboard.type('Next');
@@ -949,6 +1039,11 @@ const panel=require('../fixtures/safe-panel.cjs');
         if(shape==='dialog')send.ariaLabel='发送 GIF';
         send.innerHTML='<span data-icon="wds-ic-send-filled"><svg width="22" height="22"><path d="M1 1 L20 11 L1 21 Z"/></svg></span>';
         send.onclick=first.onclick;first.remove();bar.append(send);
+        if(shape==='album'){
+          bar.insertAdjacentHTML('afterbegin','<button><img width="32" height="32"></button><button aria-selected="true"><img width="32" height="32"></button><button aria-label="Add media">+</button>');
+          send.ariaLabel='发送 2 张照片';
+          send.insertAdjacentHTML('beforeend','<span class="count">2</span>');
+        }
         if(shape==='deep')for(const el of [cap,send]){
           for(let i=0;i<15;i++){
             const layer=document.createElement('div');
@@ -961,7 +1056,7 @@ const panel=require('../fixtures/safe-panel.cjs');
       await ui.until(s=>s.field.visible && s.field.placeholder==='添加配文');
     };
     for(const [kind,shape,click] of [['gif','tab',false],['gif','tab',true],['gif','dialog',true],
-        ['gif','icon',false],['image','deep',false]]){
+        ['gif','icon',false],['image','deep',false],['image','album',true],['image','album',false]]){
       await splitPreview(kind,shape);
       await fill('中文配文');
       if(shape==='dialog' || shape==='icon'){

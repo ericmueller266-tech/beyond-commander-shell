@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace BeyondShell;
 
-// main.js 第 3970~4155 行：界面调过来的请求（第一批）
+// Workspace commands available to the built-in UI.
 internal static partial class Core
 {
     static readonly HashSet<string> LOCK_OK = new() { "state", "hostRect", "overlay", "themePainted", "win", "quit", "unlock", "lockNow" };
@@ -201,6 +201,7 @@ internal static partial class Core
             }
             return new { copied = true, requested = false };
         });
+        h("newChromeBatch", a => CreateNumberedProfiles(a));
         h("newChrome", a =>
         {
             string name = a.Str(0).Trim(); string note = a.S(1);
@@ -276,16 +277,49 @@ internal static partial class Core
             return true;
         });
     }
+    static bool creatingProfiles;
+    static async Task<object> CreateNumberedProfiles(A a)
+    {
+        if (creatingProfiles || quitting || BackupProtected) return new { ok=false, error="正在处理其他操作，请稍后重试。" };
+        if (engines.chrome == "") return new { ok=false, error="未检测到 Chrome。" };
+        if (a[0] is not JsonArray input || input.Count is < 1 or > 100)
+            return new { ok=false, error="一次最多创建 100 个分身。" };
+        var names = input.Select(n => J.IsStr(n) ? J.Str(n) : "").ToArray();
+        if (names.Any(deleting.Contains)) return new { ok=false, error="同名分身正在删除，请稍后重试。" };
+        string group = a.S(1);
+        if (!string.IsNullOrEmpty(group) && !config.groups.Any(g=>g.id==group))
+            return new { ok=false, error="所选分组已移除，请重新选择。" };
+        string root = profilesRoot();
+        creatingProfiles = true;
+        try
+        {
+            var (created, skipped) = await Task.Run(() => ChromeProfiles.CreateBatch(root, DEFAULT_PROFILES, names));
+            bool grouped = !string.IsNullOrEmpty(group) && config.groups.Any(g=>g.id==group);
+            foreach (string name in created)
+            {
+                var key = "chrome:" + name.ToLowerInvariant();
+                InitializeChromeProfile(key);
+                if (grouped) config.groupOf[key] = group;
+            }
+            if (grouped && created.Count>0) saveConfig();
+            return new { ok=true, count=created.Count, skipped, groupMissing=!string.IsNullOrEmpty(group) && !grouped };
+        }
+        finally { creatingProfiles = false; profileListing = null; push(); }
+    }
+    static void InitializeChromeProfile(string key)
+    {
+        // 同名旧分身可能留有备份设置，新建的分身无需搬迁扩展数据。
+        if (config.ordinaryChrome.Contains(key)) setOrdinaryChrome(key, false);
+        try { var st = PatchStore.For(key); if (!st.Migrated) st.MarkMigrated(); } catch (Exception e) { log("new profile store", e.Message); }
+    }
     static async Task<bool> CreateChromeWindow(string name,string note,string firstUrl=null)
     {
         string key = "chrome:" + name.ToLowerInvariant();
         if (!resourceOkToOpen(key)) return false;
         ChromeProfiles.Create(profilesRoot(), name, DEFAULT_PROFILES);
         profileListing = null;
-        // 同名旧分身可能留有备份设置，新建的分身无需搬迁扩展数据。
-        if (config.ordinaryChrome.Contains(key)) setOrdinaryChrome(key, false);
+        InitializeChromeProfile(key);
         if (!string.IsNullOrEmpty(note)) setNote(key, note);
-        try { var st = PatchStore.For(key); if (!st.Migrated) st.MarkMigrated(); } catch (Exception e) { log("new profile store", e.Message); }
         await openChrome(name, new OpenOpts { fresh = true, firstUrl=firstUrl });
         return true;
     }

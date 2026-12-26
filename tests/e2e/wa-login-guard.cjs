@@ -67,21 +67,23 @@ const CHAT = [
   for (const [label, url, body] of CHAT) {
     await open(url, body);
     await page.evaluate(() => { window.__enters = 0; document.addEventListener('keydown', e => { if (e.key === 'Enter') window.__enters++; }); });
-    // 已知聊天区域改版：仍可编辑，任何语言的发送都要停下
+    // 已知聊天区域改版时，原生框连第一笔输入也不能接收。
     await page.click('#odd');
     await page.keyboard.type('hello');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
-    check(await page.inputValue('#odd') === 'hello', label + '：认不出的输入框能打英文');
+    check(await page.inputValue('#odd') === '', label + '：未接管的聊天区暂停英文输入');
     check(await page.evaluate(() => window.__enters) === 0 && (await alerts()).length>0, label + '：改版后英文也不能直接发');
-    // 有中文：打字不拦，回车（发出去）拦下并提示
+    // 已有草稿即使由网站自己恢复，也不能通过回车发出。
     await page.fill('#odd', '');
     await page.click('#odd');
     await page.keyboard.type('你好');
+    check(await page.inputValue('#odd') === '', label + '：未接管的聊天区暂停中文输入');
+    await page.evaluate(()=>{document.querySelector('#odd').value='你好';});
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
     const odd = await page.inputValue('#odd');
-    check(odd === '你好', label + '：认不出的输入框里能打中文（现在是 "' + odd + '"）');
+    check(odd === '你好', label + '：保留网站恢复的草稿');
     check(await page.evaluate(() => window.__enters) === 0, label + '：带中文按回车被拦下');
     const shown = await alerts();
     check(shown.some(t => /改版/.test(t)), label + '：带中文要发出去时提示“可能改版了”' + (shown.length ? '' : '（没有提示）'));

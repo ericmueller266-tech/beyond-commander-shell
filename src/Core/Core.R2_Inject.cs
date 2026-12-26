@@ -8,7 +8,8 @@ namespace BeyondShell;
 // 补丁不再作为浏览器扩展加载，改由指挥舱通过调试连接直接放进每个网页（R80）。
 //
 // 每个网页（ADS / 比特 / 谷歌分身里自动跟着的网页会话）：
-//   1. Page.enable，把 inject/bundle-isolated.js 放进名为 bt_patch 的隔离环境（网页自己的脚本看不到），
+//   1. 先在隔离环境注册输入保护，完整补丁无法读取时使用随宿主编译的同一份保护。
+//      Page.enable 后，把 inject/bundle-isolated.js 放进名为 bt_patch 的隔离环境（网页自己的脚本看不到），
 //      inject/bundle-main.js 放进网页环境（原扩展里 world: MAIN 的脚本）。以后每次打开 / 刷新都会自动先放进去。
 //   2. 和隔离环境通信：不打开 Runtime 调试域（网页能检测到）。用一个一直挂着的 Runtime.evaluate(__btPump()) 取请求，
 //      用 Runtime.evaluate(__btReply(...)) 回复。请求有：存储读写、跨站请求、在网页环境运行函数、模拟键盘输入、打开网页。
@@ -79,13 +80,21 @@ internal static partial class Core
             if ((scope==null || scope==sdKey) && greenFor(sdKey) != link.green) { log("green mode", sdKey, greenFor(sdKey) ? "on" : "off"); Js.Fire(Js.Catch(SdAction(sdKey, "reload"), e => log("green mode", sdKey, e.Message))); }
         var pages=patchPages.Where(p=>scope==null || envKeyFor(p.cdp)==scope).ToArray();
         await greenSwitch.WaitAsync();
-        try { await applyGreenPages(message,pages); }
+        try { await applyGreenPages(message,pages,scope); }
         finally { greenSwitch.Release(); }
     }
 
-    static async Task applyGreenPages(string message,PatchPage[] pages)
+    static async Task applyGreenPages(string message,PatchPage[] pages,string scope)
     {
         bool failed=false;
+        foreach(var (conn,locks) in inputLocks.ToArray())
+        {
+            var env=envKeyFor(conn);
+            if(env==null || scope!=null && env!=scope || !greenFor(env))continue;
+            foreach(string sid in locks.Keys.ToArray())
+                try { await removeInputLock(conn,sid,true); }
+                catch(Exception e){failed=true;log("green input lock",e.Message);}
+        }
         foreach (var p in pages)
         {
             if (!sessionAlive(p)) continue;
@@ -229,6 +238,47 @@ internal static partial class Core
     }
 
     // ---------------------------------------------------------------- 每个网页会话
+    // 只在正常补丁不可用时保留独立注册。重试期间刷新仍有保护，恢复时先让完整脚本接手。
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Cdp, Dictionary<string, Task<string>>> inputLocks = new();
+    static readonly Lazy<string> inputLockSource = new(() => {
+        using var stream=typeof(Core).Assembly.GetManifestResourceStream("Beyond.ChatInputLock")
+            ?? throw new InvalidDataException("Missing chat input lock");
+        using var reader=new StreamReader(stream,Encoding.UTF8);
+        return reader.ReadToEnd();
+    });
+    static async Task registerInputLock(Cdp conn,string sid,string key)
+    {
+        if(quitting || conn.Closed || !conn.pages.Contains(sid) || key==null || envKeyFor(conn)!=key || greenFor(key))return;
+        var locks=inputLocks.GetOrCreateValue(conn);
+        async Task<string> install()
+        {
+            // Without Page.enable the current page may be covered while
+            // subsequent navigations silently lose the standalone listener.
+            await conn.Send("Page.enable",new {},3000,sid);
+            if(quitting || conn.Closed || !conn.pages.Contains(sid) || envKeyFor(conn)!=key || greenFor(key))
+                throw new OperationCanceledException("Input lock scope changed");
+            var reg=await conn.Send("Page.addScriptToEvaluateOnNewDocument",
+                new {source=inputLockSource.Value,worldName=WORLD,runImmediately=true},3000,sid);
+            var id=J.Str(J.Get(reg,"identifier"));
+            return !string.IsNullOrEmpty(id)?id:throw new InvalidDataException("Missing input lock registration");
+        }
+        if(!locks.TryGetValue(sid,out var pendingLock))locks[sid]=pendingLock=install();
+        try { await pendingLock; }
+        catch(Exception e){
+            if(locks.GetValueOrDefault(sid)==pendingLock)locks.Remove(sid);
+            log("chat input lock",e.Message);
+        }
+    }
+    static async Task removeInputLock(Cdp conn,string sid,bool green)
+    {
+        if(!inputLocks.TryGetValue(conn,out var locks) || !locks.TryGetValue(sid,out var task))return;
+        var id=await task;
+        if(locks.GetValueOrDefault(sid)!=task || conn.Closed || !conn.pages.Contains(sid))return;
+        await conn.Send("Page.removeScriptToEvaluateOnNewDocument",new {identifier=id},3000,sid);
+        locks.Remove(sid);
+        if(green && envKeyFor(conn) is string key && greenFor(key) && conn.pages.Contains(sid))
+            await conn.Send("Page.reload",new {},8000,sid);
+    }
     static void retryInjection(Cdp cdp, string sid, string label)
     {
         int tries = injectRetries.TryGetValue((cdp,sid), out var n) ? n + 1 : 1;
@@ -242,10 +292,15 @@ internal static partial class Core
     }
     static async Task injectPage(Cdp cdp, string sid, string label, bool reloadOwn = true)
     {
-        if (!LoadInjectBundle()) { retryInjection(cdp,sid,label); return; }
+        bool loaded=LoadInjectBundle();
         string key = await waitEnvKey(cdp);
         if (key == null) { log("patch inject", label, "no environment"); retryInjection(cdp,sid,label); return; }
         if (quitting || cdp.Closed || cdp.pages?.Contains(sid) != true) return;
+        if(!loaded){
+            await registerInputLock(cdp,sid,key);
+            retryInjection(cdp,sid,label);
+            return;
+        }
         bool green = greenFor(key);
         if (!green && !patchMigrated(key) && !injectBeforeMigration.Contains(key)) { Js.Fire(Js.Catch(migratePatchData(cdp, key, label), e => log("patch migrate", label, e.Message))); return; }   // 搬完后会回来重新注入
         if (patchPages.Any(p => p.cdp == cdp && p.sid == sid)) return;
@@ -276,6 +331,7 @@ internal static partial class Core
         catch (Exception e)
         {
             log("patch inject", label, e.Message); patchPages.Remove(page);
+            await registerInputLock(cdp,sid,key);
             // 网页忙 / 被冻结：过一会儿再试（最多 6 次），不能就这样没有保护
             retryInjection(cdp,sid,label);
             // 第二段脚本注册失败时回收已经注册的第一段，避免下一次导航运行两次。
@@ -291,6 +347,7 @@ internal static partial class Core
             }
         }
         injectRetries.Remove((cdp,sid));
+        Js.Fire(Js.Catch(removeInputLock(cdp,sid,false)));
         Js.Fire(Js.Catch(pumpPage(page), e => log("patch pump", label, e.Message)));
         if (!reloadOwn) return;
         // 打开时就是指挥舱自己的页面（当时还没拦截，显示的是“打不开”）：现在刷新一次

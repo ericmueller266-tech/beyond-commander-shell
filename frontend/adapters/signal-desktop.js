@@ -1,9 +1,13 @@
 function signalDesktop() {
+  // GIF dialogs also mount CompositionInput. Their Quill must never borrow
+  // the chat's Enter binding, draft or send button.
   const captionArea = el=>globalThis.__sdGate.captions().includes(el) ?
-    el.closest('[role=dialog],dialog,.module-Modal,[class*=SendMedia],[class*=AddCaption]') : null;
+    el.closest('[role=dialog],[aria-modal=true],dialog,.module-Modal,[class*=SendMedia],[class*=AddCaption]') : null;
+  const stagedRail = el=>el.closest('.CompositionArea')?.querySelector('.CompositionArea__attachment-list .module-attachments__rail');
   return {
     enterOnly: true,
     desktop: true,
+    emojiPicker: '.FunPopover,.FunPanel,[data-fun-overlay],.FunPanelEmojis__CellPopoverDialog',
     recheckDraft: true,
     chatRoot: button => button.closest('.ConversationPanel,.module-conversation-panel'),
     secondary: {
@@ -14,12 +18,26 @@ function signalDesktop() {
       save: b => !!b.closest('.CompositionArea__button-edit'),
       reference: area => area.querySelector('.module-quote,[data-message-id]'),
     },
-    watchCaption: el=>watchPreviewMedia(el,captionArea),
+    captionArea,
+    watchCaption(el){
+      const rail=stagedRail(el);
+      if(!rail)return watchPreviewMedia(el,captionArea);
+      // The chat editor stays mounted when an attachment is replaced.
+      // Bind both thumbnails and their sources, including button-wrapped images.
+      const media=()=>[...rail.querySelectorAll('.module-staged-attachment,img,video,source,[data-attachment-id]')];
+      const key=n=>JSON.stringify([n.getAttribute('src'),n.dataset.attachmentId]);
+      const before=media(),keys=before.map(key);
+      return ()=>{
+        const now=media();
+        return stagedRail(el)===rail && before.length>0 && before.length===now.length &&
+          now.every((n,i)=>n===before[i] && key(n)===keys[i]);
+      };
+    },
     threadRevision: () => globalThis.__sdGate.threadRevision,
     editors: ({ visible }) =>
-      [...document.querySelectorAll(globalThis.__sdGate.field)]
+      [...new Set([...document.querySelectorAll(globalThis.__sdGate.field)]
         .filter(visible)
-        .concat(globalThis.__sdGate.captions()),
+        .concat(globalThis.__sdGate.captions()))],
     contactControl: (target) => globalThis.__sdGate.approved({ target }),
     isEnterOnly(el, composerAdapter, overlayFocused) {
       if (
@@ -64,12 +82,13 @@ function signalDesktop() {
         e.type === 'paste'),
 // #messages
     safeArea(el) {
+      const preview=captionArea(el);
+      if(preview)return {footer:preview,caption:true,focusRoot:preview};
       if(el.matches(globalThis.__sdGate.field)){
         const footer=el.closest('.CompositionArea') || el.closest('[data-testid="CompositionInput"]');
-        return footer && {footer};
+        return footer && {footer,staged:!!stagedRail(el)};
       }
-      const footer=captionArea(el);
-      return footer && {footer,caption:true,focusRoot:footer};
+      return null;
     },
     messages() {
       function signalConversationVisible() {
