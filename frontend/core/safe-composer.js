@@ -185,6 +185,8 @@ function createSafeComposer(parent) {
     }
     function layout(){if(!frame)frame=requestAnimationFrame(draw);}
     const observer=new ResizeObserver(layout);
+    let sizing;
+    const measure=new ResizeObserver(layout);
     const mountObserver=new MutationObserver(layout);
     mountObserver.observe(parent,{childList:true});
     mountObserver.observe(host,{attributes:true,attributeFilter:['hidden','style','class','inert','aria-hidden']});
@@ -231,8 +233,12 @@ function createSafeComposer(parent) {
         frame=0;
         refresh();
         const el=sync(),parts=el && btSite.inlineComposer(el);
-        if(document.hidden || !composerAdapter.active() || btSite.recording(el))return pause(null);
-        if(!visible(el))return pause(btSite.missingInline());
+        if(sizing!==el){
+            measure.disconnect();sizing=el;
+            if(el)measure.observe(el);
+        }
+        if(document.hidden || !composerAdapter.active() || btSite.recording?.(el))return pause(null);
+        if(!visible(el))return pause(btSite.missingInline?.());
         if(parts && !parts.caption && !parts.editing && composerAdapter.hasPreview(parts.footer) ||
             modalBlocks(el,false,true) && !messageRules.picking?.(el))return pause(null);
         if(!parts || !host.isConnected)return pause(btSite.requiresInline(el)?el:null);
@@ -293,10 +299,13 @@ function createSafeComposer(parent) {
         ui.swap.hidden=busy || !held;
         ui.back.hidden=!reviewMode || busy || !notice;
         const mention=/(?:^|\s)@/u.test(field.value);
-        const message=notice || (mention?'@ 仅作为文字发送，不会提醒群成员。':preview);
+        const leftover=!ownToolbar && !busy && !cleanup && !picker && !writing && !outgoing &&
+            !field.value && !held && read(el);
+        ui.discard.hidden=!(leftover && leftover.known && leftover.occupied);
+        const message=notice || (!ui.discard.hidden?'网页有旧草稿，发送新消息时会替换。':'') || (mention?'@ 仅作为文字发送，不会提醒群成员。':preview);
         if(status.textContent!==message)status.textContent=message;
         status.hidden=!message;status.dataset.error=String(error);
-        tray.hidden=!message && ui.back.hidden && ui.swap.hidden;
+        tray.hidden=!message && ui.discard.hidden && ui.back.hidden && ui.swap.hidden;
         let r=el.getBoundingClientRect();
         if(r.width<130 || r.height<12)return pause(el);
         // Captions and edits keep the site's own toolbar.
@@ -398,8 +407,10 @@ function createSafeComposer(parent) {
             const output=outgoingText(result || '');
             if(!output?.trim() || isRefusal(output,text) || isAIProvider(cfg.draft) && looksLikeAnswer(output,text) || cfg.guardOutput!==false &&
                 /(?:^|\n)\s*(?:system prompt|developer message|translation instructions|original text to translate|系统提示词|翻译指令)\s*[:：]/i.test(output))throw Error();
-            if(!targetMatches(output)){
-                if(retry)return say('重译后仍不符合目标语言，未写入。请检查原文或更换通道。',true);
+            if(!targetMatches(output) || echoedHan(text,output)){
+                if(retry)return say(leaksChinese(output) && !hanTarget() && cfg.lang!=='zh-CN' ?
+                    '重译后仍有中文，未写入网页，也未发送。请换个说法或直接输入外文。' :
+                    '重译后仍不符合目标语言，未写入网页，也未发送。请检查原文或更换通道。',true);
                 job=null;
                 return translate(background && !current.requested,direct || current.direct,true);
             }
@@ -616,6 +627,49 @@ function createSafeComposer(parent) {
             finishComposition=()=>{finishComposition=null;resolve();};
         });
     }
+    async function clearWebDraft(el,s,current,handoff){
+        if(s.text || s.raw || read(el).occupied){
+            if(!await forceSetText(el,'',true,false,handoff) || !current())throw Error();
+        }
+        const empty=snapshot(el,true);
+        if(empty.text || read(el).occupied || !await inspect(empty) || !current() || read(el).occupied)throw Error();
+        return empty;
+    }
+    // Explicit removal uses the same editor and model checks as replacement.
+    // There is no outgoing message or queued send associated with this action.
+    ui.discard.onclick=async e=>{
+        const el=sync();
+        if(!e.isTrusted || ui.discard.hidden || editingBusy() || !ready(el))return;
+        const parts=btSite.inlineComposer(el);
+        if(parts.caption || parts.editing)return;
+        const s=snapshot(el,true),start=generation;
+        s.safe=watchComposer(el,true);
+        const current=()=>start===generation && editor===el && s.url===location.href && s.epoch===epoch &&
+            s.mark===stamp(el) && s.config===configRev && s.safe() && ready(el);
+        const unchanged=()=>current() && readSendEditor(el,'visible')===s.text && readSendEditor(el,'raw')===s.raw;
+        if(!unchanged() || !read(el).occupied || !window.confirm('清空当前聊天的网页草稿？此操作不会发送消息。'))return;
+        if(editingBusy() || !unchanged())return;
+        busy=true;
+        field.focus({preventScroll:true});
+        say('正在清空网页草稿…');
+        try{
+            if(!await inspect(s) || !unchanged() || writing || outgoing || composing || ime)throw Error();
+            writing=true;
+            try{
+                cancelConfirm();cancelReverse();translated=review=null;
+                await clearWebDraft(el,s,current,focusHandoff(el,current));
+                observed=value(el);editRev++;
+            }finally{writing=false;}
+            if(current())say('');
+        }catch{
+            if(start===generation)say('未能确认网页草稿已清空，请重试。',true);
+        }finally{
+            busy=false;layout();
+        }
+        function editingBusy(){
+            return busy || ime || composing || writing || outgoing || cleanup || picker || field.value || held || gate.verifying();
+        }
+    };
     async function deliver(){
         const el=sync();
         refresh();
@@ -666,12 +720,8 @@ function createSafeComposer(parent) {
                 if(!unchanged())throw Error();
                 // Confirm an empty web editor before inserting, even if the old
                 // draft already looks identical to the approved message.
-                if(s.text || s.raw || read(el).occupied){
-                    failure='网页旧草稿未清空';
-                    if(!await forceSetText(el,'',true,false,handoff) || !current())throw Error();
-                }
-                const empty=snapshot(el,true);
-                if(empty.text || read(el).occupied || !await inspect(empty))throw Error();
+                failure='网页旧草稿未清空';
+                const empty=await clearWebDraft(el,s,current,handoff);
                 if(ime)await waitForInput();
                 if(!current() || read(el).occupied || readSendEditor(el,'raw')!==empty.raw ||
                     !handoff.active())throw Error();
@@ -683,7 +733,7 @@ function createSafeComposer(parent) {
                 observed=value(el);
                 editRev++;
                 translated={...snapshot(el,true),safe:s.safe,verified:true,original:source,approvedBody:text,
-                    safeWriteCurrent:current,targetHan,nativePlain:true,plainOnly,waitForComposition:waitForInput};
+                    safeWriteCurrent:current,handoff,targetHan,nativePlain:true,plainOnly,waitForComposition:waitForInput};
                 if(cfg.sendMode==='strict')pending=translated;
             }finally{writing=false;writeTarget=null;}
             // Let the actual button through only during the verified dispatch.
@@ -731,11 +781,12 @@ function createSafeComposer(parent) {
         }
     }
     function dispose(){
-        reset();events.abort();observer.disconnect();mutations.disconnect();mountObserver.disconnect();warnComposer(null);
+        reset();events.abort();measure.disconnect();observer.disconnect();mutations.disconnect();mountObserver.disconnect();warnComposer(null);
         restoreHeight();cancelAnimationFrame(frame);host.remove();
     }
     layout();
     return {layout,switchChat,dispose,insert,accepts,
+        hasDraft(el){return accepts(el) && !!(field.value || busy || held || ime);},
         reverseSource(el){
             if(!accepts(el))return null;
             return busy || ime || error || needsTranslation(field.value)?'':field.value.trim();

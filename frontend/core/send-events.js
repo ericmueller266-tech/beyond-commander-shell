@@ -131,7 +131,9 @@ function installSendGate() {
     current: () => translated,
     blocked: (text,draft) => draft?.safeWriteCurrent ? !safeTarget(draft) : leakBlocked(text),
     buttonFor,
-    enterOnly: composerAdapter.isEnterOnly,
+    enterOnly(el) {
+      return composerAdapter.isEnterOnly(el, translated?.el===el && translated.handoff?.active());
+    },
     triggerSend(el, button, arm) {
       // Observe propagation after both window guards. dispatchEvent's return
       // value alone is ambiguous because site handlers also preventDefault().
@@ -140,10 +142,17 @@ function installSendGate() {
         if (e===sent) passed=button ? ticket.clickChecked : ticket.captured===null || btSite.approved?.(e);
         if (e.type==='submit' && e.target===button?.form && ticket.submitChecked) submitted=true;
       };
+      // Enter-only sites require native focus during synchronous dispatch.
+      // Keep the next message in the overlay during the host's async reads.
+      const handoff=button ? null : translated?.handoff;
       const type=button?'click':'keydown';
       document.addEventListener(type,receipt,true);
       if(button?.form)document.addEventListener('submit',receipt,true);
       try {
+        if(handoff){
+          handoff.borrow();
+          if(!composerAdapter.isEnterOnly(el))return false;
+        }
         composerAdapter.triggerSend(el,button,e=>{
           arm(e);
           sent=e;
@@ -151,6 +160,7 @@ function installSendGate() {
         });
         return !!passed && (!ticket.submitted || submitted);
       } finally {
+        handoff?.restore();
         document.removeEventListener(type,receipt,true);
         document.removeEventListener('submit',receipt,true);
       }
@@ -160,7 +170,7 @@ function installSendGate() {
     needsReview,
     confirmDraft,
     language: () => cfg.lang,
-    manualAllowed: () => !hanPending && (cfg.lang === 'zh-CN' ? usable(translated) : hanConfirm),
+    manualAllowed: () => allowChineseOriginal() && usable(translated),
     disabled: (button) => button.disabled,
     notify,
     unobstructed(button) {
@@ -210,7 +220,7 @@ function installSendGate() {
     },
     verifyDraft: (request, timeout) => globalThis.__btRuntime.host('verifyDraft',
       btSite.requireModel && request.stage !== 'write' ? { ...request, requireModel: true } : request, timeout),
-    recheckRequired: (el) => btSite.recheckDraft || composerAdapter.isEnterOnly(el),
+    recheckRequired: (el) => btSite.recheckDraft || composerAdapter.isEnterOnly(el, translated?.el===el && translated.handoff?.active()),
   });
   const { accepted, cancel, release, verify } = machine;
   function safeTarget(draft){
@@ -387,7 +397,7 @@ function installSendGate() {
       b &&
       plainDraft(raw(el)) === null &&
       !yueDraftOk(raw(el)) &&
-      (cfg.lang === 'zh-CN' ? usable(translated) : hanConfirm)
+      allowChineseOriginal() && usable(translated)
     )
       return void release(el, b, true);
     const plain = plainDraft(raw(el));
@@ -403,7 +413,7 @@ function installSendGate() {
     }
     if (!b && cfg.lang === 'zh-CN' && leakBlocked(raw(el)) && usable(translated))
       return void release(el, buttonFor(el), true);
-    if (leakBlocked(raw(el))) return notify('本条含中文，须点击发送并确认');
+    if (leakBlocked(raw(el))) return notify('含中文，请先翻译或将发送语言设为中文');
     if (cfg.sendMode === 'strict' && (!pending || !valid(pending))) return askConfirm();
     void release(el, b || buttonFor(el));
   }

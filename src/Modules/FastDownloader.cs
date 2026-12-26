@@ -6,7 +6,6 @@ namespace BeyondShell;
 
 internal static class FastDownloader
 {
-    internal static volatile bool Enabled = true;
     const int MiB = 1 << 20;
     static readonly HttpClient Client = new(new SocketsHttpHandler {
         Proxy = CurrentSystemProxy.Create(), UseCookies = false, MaxAutomaticRedirections = 10,
@@ -26,19 +25,19 @@ internal static class FastDownloader
             Directory.CreateDirectory(Path.GetDirectoryName(part));
             using var lease = new FileStream(part + ".lock", FileMode.OpenOrCreate, FileAccess.Write,
                 FileShare.None, 1, FileOptions.DeleteOnClose);
-            bool parallel = Enabled;
+            bool resumable = true;
             for (int attempt = 0; ; attempt++)
             {
                 try
                 {
-                    await Transfer(transport ?? Client, url, part, meta, minimum, exact, progress, parallel, verify != null, ct);
+                    await Transfer(transport ?? Client, url, part, meta, minimum, exact, progress, resumable, verify != null, ct);
                     break;
                 }
-                catch (RangeRejected) { parallel = false; }
+                catch (RangeRejected) { resumable = false; }
                 catch (HttpRequestException e) when (attempt < 3 &&
                     e.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
                 {
-                    parallel = false;
+                    resumable = false;
                     await Task.Delay(TimeSpan.FromSeconds(1 << attempt), ct);
                 }
             }
@@ -81,7 +80,7 @@ internal static class FastDownloader
     }
 
     static async Task Transfer(HttpClient client, string url, string part, string meta, long minimum, long? exact,
-        Action<long,long> progress, bool parallel, bool verifiedAsset, CancellationToken ct)
+        Action<long,long> progress, bool resumable, bool verifiedAsset, CancellationToken ct)
     {
         // Reuse the first GET as the single stream when HEAD or ranges aren't available.
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -90,23 +89,19 @@ internal static class FastDownloader
         if (response.StatusCode != HttpStatusCode.OK || size < minimum || (exact != null && size != null && size != exact))
             throw new InvalidDataException("下载文件大小不符");
         long total = size ?? exact ?? 0, received = 0;
-        var gate = new object();
         long lastReport = 0;
         void Report(int n)
         {
-            lock (gate)
-            {
-                received += n;
-                long now = Environment.TickCount64;
-                if (n > 0 && received != total && now - lastReport < 100) return;
-                lastReport = now;
-                progress?.Invoke(received, total);
-            }
+            received += n;
+            long now = Environment.TickCount64;
+            if (n > 0 && received != total && now - lastReport < 100) return;
+            lastReport = now;
+            progress?.Invoke(received, total);
         }
         var tag = response.Headers.ETag is { IsWeak:false } strong ? strong : null;
         var modified = response.Content.Headers.LastModified;
         // Without a validator, only SHA-256 checked assets may safely reuse parts.
-        if (!parallel || size is not > 8 * MiB ||
+        if (!resumable || size is not > 8 * MiB ||
             !response.Headers.AcceptRanges.Any(v => v.Equals("bytes", StringComparison.OrdinalIgnoreCase)) ||
             (tag == null && modified == null && !verifiedAsset))
         {
@@ -146,28 +141,26 @@ internal static class FastDownloader
         var pending = Enumerable.Range(0, count).Where(i => !state.Done[i]).ToArray();
         received = total - pending.Sum(Length);
         Report(0);
-        await Parallel.ForEachAsync(pending, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct },
-            async (i, token) =>
-            {
-                long start = (long)i * block, end = start + Length(i) - 1;
-                using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                req.Headers.Range = new RangeHeaderValue(start, end);
-                if (tag != null) req.Headers.IfRange = new RangeConditionHeaderValue(tag);
-                else if (modified.HasValue) req.Headers.IfRange = new RangeConditionHeaderValue(modified.Value);
-                using var res = await Get(client, req, token);
-                var range = res.Content.Headers.ContentRange;
-                if (res.StatusCode != HttpStatusCode.PartialContent || range?.Unit != "bytes" ||
-                    range.From != start || range.To != end || range.Length != total ||
-                    (tag != null && res.Headers.ETag != null && !tag.Equals(res.Headers.ETag)) ||
-                    (modified != null && res.Content.Headers.LastModified is {} date && date != modified))
-                    throw new RangeRejected();
-                await CopyBody(res, handle, start, Length(i), Report, token, maxBytes: Length(i));
-                lock (gate)
-                {
-                    state.Done[i] = true;
-                    Save();
-                }
-            });
+        // Resume one validated range at a time without parallel network requests.
+        foreach (int i in pending)
+        {
+            ct.ThrowIfCancellationRequested();
+            long start = (long)i * block, end = start + Length(i) - 1;
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Range = new RangeHeaderValue(start, end);
+            if (tag != null) req.Headers.IfRange = new RangeConditionHeaderValue(tag);
+            else if (modified.HasValue) req.Headers.IfRange = new RangeConditionHeaderValue(modified.Value);
+            using var res = await Get(client, req, ct);
+            var range = res.Content.Headers.ContentRange;
+            if (res.StatusCode != HttpStatusCode.PartialContent || range?.Unit != "bytes" ||
+                range.From != start || range.To != end || range.Length != total ||
+                (tag != null && res.Headers.ETag != null && !tag.Equals(res.Headers.ETag)) ||
+                (modified != null && res.Content.Headers.LastModified is {} date && date != modified))
+                throw new RangeRejected();
+            await CopyBody(res, handle, start, Length(i), Report, ct, maxBytes: Length(i));
+            state.Done[i] = true;
+            Save();
+        }
         if (received != total || RandomAccess.GetLength(handle) != total) throw new InvalidDataException("文件没下完整");
     }
 

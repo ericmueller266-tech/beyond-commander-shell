@@ -3,56 +3,7 @@ const path=require('node:path');
 const {chromium}=require('playwright');
 const {html,mount}=require('../fixtures/safe-editors.cjs');
 const host=require('./inject-host.cjs');
-// Observe the closed shadow via DevTools. Keep the production bundles intact;
-// all actions go through real mouse/keyboard input, never element.click().
-async function panel(page, session) {
-  await page.locator('#bt-safe-composer').waitFor({state: 'attached'});
-  const {root} = await session.send('DOM.getDocument');
-  const {nodeId} = await session.send('DOM.querySelector', {nodeId: root.nodeId, selector: '#bt-safe-composer'});
-  const {node} = await session.send('DOM.describeNode', {nodeId, pierce: true});
-  const {object} = await session.send('DOM.resolveNode', {backendNodeId: node.shadowRoots[0].backendNodeId});
-  async function snapshot() {
-    const {result, exceptionDetails} = await session.send('Runtime.callFunctionOn', {
-      objectId: object.objectId, returnByValue: true,
-      functionDeclaration: `function(){
-        if(!this.host.isConnected)throw Error('panel detached');
-        return Object.fromEntries([...this.querySelectorAll('[data-safe]')].map(el=>{
-          const b=el.getBoundingClientRect(), x=b.x+b.width/2, y=b.y+b.height/2;
-          return [el.dataset.safe, {value:el.value??el.textContent, placeholder:el.placeholder, disabled:el.disabled, busy:el.ariaBusy==='true', readOnly:el.readOnly, x, y,
-            visible:b.width>0&&b.height>0&&getComputedStyle(el).visibility==='visible',
-            clickable:el.contains(this.elementFromPoint(x,y))}];
-        }));
-      }`
-    });
-    assert(!exceptionDetails, exceptionDetails?.exception?.description);
-    return result.value;
-  }
-  async function until(predicate) {
-    const deadline = Date.now() + 10000;
-    let state;
-    do {
-      state = await snapshot();
-      if (predicate(state)) return state;
-      await page.waitForTimeout(40);
-    } while (Date.now() < deadline);
-    assert.fail(`Panel condition ${predicate} not reached: ${JSON.stringify(state)}`);
-  }
-  async function click(key, twice = false) {
-    const state = await until(s => s[key]?.clickable && !s[key].disabled);
-    const {x,y} = state[key];
-    if (twice) await page.mouse.dblclick(x,y);
-    else await page.mouse.click(x,y);
-  }
-  async function fill(key, value) {
-    await click(key);
-    await page.keyboard.press('Control+a');
-    await page.keyboard.insertText(value);
-    await until(s => s[key].value === value);
-  }
-  return {snapshot, until, click, fill};
-}
-
-
+const panel=require('../fixtures/safe-panel.cjs');
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
   const page=await browser.newPage({viewport:{width:1280,height:820}});
@@ -431,6 +382,21 @@ async function panel(page, session) {
     assert.deepEqual(await page.evaluate(()=>pulses),Array.from({length:3},()=>[['on','123456789@c.us'],['off','123456789@c.us']]).flat());
     assert.equal(await page.locator('#bt-safe-composer').evaluate(el=>el.style.getPropertyValue('--composer-bg')),'rgb(36, 38, 38)');
     console.log('PASS inline typing on clear, dispatch and switch, native surface');
+    await load();await page.evaluate(()=>draft('Old reply 😊'));
+    await ui.until(s=>s.discard.clickable);
+    await ui.click('field');await enter();await page.locator('#go').click();
+    assert.equal(await native(),'Old reply 😊');assert.deepEqual(await sent(),[]);
+    page.once('dialog',d=>d.dismiss());await ui.click('discard');
+    assert.equal(await native(),'Old reply 😊');
+    page.once('dialog',d=>d.accept());await ui.click('discard');
+    await ui.until(s=>!s.discard.visible&&!s.status.value);
+    assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
+    await page.evaluate(()=>draft('Old draft'));
+    output='阿萨';attempts=0;
+    await fill('阿萨');await enter();await ui.until(s=>s.status.value.includes('重译后仍有中文'));
+    assert.equal(attempts,2);assert.equal(await native(),'Old draft');assert.deepEqual(await sent(),[]);
+    output='Hello';await fill('Ready 😊');await enter();await expectSent('Ready 😊');
+    console.log('PASS web draft visibility, explicit clear, empty send and retry after short echoed translation');
     await load();await page.evaluate(()=>draft('old draft'));await ui.until(s=>s.field.visible);
     await page.locator('#go').click();assert.deepEqual(await sent(),[]);
     await fill('Plain text');await enter();await expectSent('Plain text');
@@ -510,6 +476,9 @@ async function panel(page, session) {
     assert.equal(await native(),'');await enter();await expectSent(output);
     await load('quick','zh-CN');await fill('中文目标');await enter();await expectSent('中文目标');
     for(const [lang,answer] of [['ja','明日です'],['yue','聽日見啦']]){
+      await load('quick',lang);output=lang==='ja'?'未翻译です':'未翻译';attempts=0;
+      await fill(output);await enter();await ui.until(s=>s.status.value.includes('重译后仍'));
+      assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
       await load('quick',lang);output=answer;await fill('明天见');await enter();await wait(answer);
       await enter();await expectSent(answer);
     }

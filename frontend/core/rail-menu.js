@@ -1,7 +1,7 @@
-function installRailMenu({rail,ui,make,button,railButton,toggleHan,bindShield,storage,notify,syncAll}){
+function installRailMenu({rail,ui,make,button,railButton,storage,notify,syncAll}){
     const sources=Object.fromEntries(Array.from(rail.querySelectorAll('[data-bt-action]'),b=>[b.dataset.btAction,b]));
     const primary=['translate','replies','crm','listen','replyClock','phoneShot'];
-    const ids=[...primary,'history','media','tools','settings','appearance','han','adblock','collapse'].filter(id=>sources[id]);
+    const ids=[...primary,'history','media','tools','settings','appearance','adblock','collapse'].filter(id=>sources[id]);
     const storeKey='bt:rail:pins:v1';
     let pins=new Set(),changed=false;
     const panel=make('div',null,ui);
@@ -48,8 +48,7 @@ function installRailMenu({rail,ui,make,button,railButton,toggleHan,bindShield,st
     for(const id of ids){
         const source=sources[id],label=source.querySelector('.bt-rail-label')?.textContent||source.getAttribute('aria-label')||source.title;
         const row=make('div',null,panel);row.style.cssText='display:flex;align-items:center;gap:6px;padding:3px 0';
-        const action=button(label,row,event=>{show(false);if(id==='han')toggleHan?.(event);else (source.querySelector(':scope > summary')||source).click();});
-        if(id==='han')bindShield?.(action);
+        const action=button(label,row,()=>{show(false);(source.querySelector(':scope > summary')||source).click();});
         action.title=source.title;action.style.cssText='flex:1;text-align:left;padding-inline:10px;min-height:32px';
         const pin=button('固定',row,()=>setPin(id,true));
         source.addEventListener('contextmenu',event=>{
@@ -61,7 +60,7 @@ function installRailMenu({rail,ui,make,button,railButton,toggleHan,bindShield,st
         },true);
         pin.setAttribute('aria-label','固定'+label);pin.style.cssText='font-size:12px;min-width:68px;color:var(--b-accent-text)';
         toggles.set(id,pin);
-        if(id==='han'||id==='adblock'){
+        if(id==='adblock'){
             const syncState=()=>{
                 const state=source.querySelector('.bt-rail-label')?.textContent||label;
                 action.textContent=state;action.title=source.title;pin.setAttribute('aria-label','固定'+state);

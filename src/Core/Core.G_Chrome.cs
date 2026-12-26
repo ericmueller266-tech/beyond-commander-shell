@@ -22,7 +22,6 @@ internal static partial class Core
         finally { await Js.Catch(pipe.Send("Target.detachFromTarget", new { sessionId }, 3000)); }
     }
 
-    const string ParallelDownloadFlag = "--enable-features=ParallelDownloading";
     static string[] QuietBrowserOptions(string key)
     {
         var flags=new List<string>{"--disable-features=Translate,TranslateBubbleUI","--disable-translate","--no-default-browser-check"};
@@ -31,7 +30,6 @@ internal static partial class Core
         // Scope suppression to this launch. Never rewrite the user’s site permissions.
         if(config.mutedBrowsers.Contains(key)||(!greenFor(key)&&!config.ordinaryChrome.Contains(key)))
             flags.Add("--disable-notifications");
-        if(config.downloadAccel) flags.Add(ParallelDownloadFlag);
         return flags.ToArray();
     }
 
@@ -103,7 +101,7 @@ internal static partial class Core
     }
 
     // 返回值：普通 Chrome 恢复时，等窗口接好的那个任务（restoreSession 用）
-    static async Task<Task> openChrome(string name, OpenOpts opts = null, bool legacy = false)
+    static async Task<Task> openChrome(string name, OpenOpts opts = null)
     {
         opts ??= new OpenOpts();
         if (engines.chrome == "") { alertAction("Chrome 分身未打开", "这台电脑没有检测到谷歌 Chrome。", opts.quiet || opts.automatic); return null; }
@@ -134,7 +132,6 @@ internal static partial class Core
         string executable = engines.chrome;
         var args = ordinary ? new List<string> { $"--user-data-dir={dir}", "--profile-directory=" + lastProfileDir(dir) }.Concat(opts.quiet ? new[] { "--start-minimized" } : Array.Empty<string>()).ToList() : new List<string>();
         args.AddRange(QuietBrowserOptions(key));
-        if (legacy) args.Remove(ParallelDownloadFlag);
         if (!ordinary)
         {
             if (opts.quiet) args.Add("--start-minimized");
@@ -157,10 +154,6 @@ internal static partial class Core
         long started0 = Now;
         var p = new Tab { type = "chrome", name = name, key = key, ordinary = ordinary, dir = dir, executable = executable, deadline = Now + 40000, patchError = "", quiet = opts.quiet, selectionEpoch = requestEpoch };
         try { child = ChromeProc.Start(executable, args, !ordinary, opts.quiet); }
-        catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 87 && args.Contains(ParallelDownloadFlag))
-        {
-            return await openChrome(name, opts, legacy:true);
-        }
         catch (Exception e) { alertAction("Chrome 分身未打开", "谷歌 Chrome 分身没能打开：" + Friendly.Why(e), opts.quiet || opts.automatic); return null; }
         p.child = child; p.pid = (uint)child.Pid;
         if (!ordinary) p.pipe = Cdp.ForPipe(child);
@@ -182,23 +175,7 @@ internal static partial class Core
                 vanish(t);
                 if (!quitting && (!ordinary || code != 0)) recoverChrome(name, key, code, Now - started0, wasActive);   // 意外退出：提示，必要时自动重开一次
             }
-            bool retryLegacy = !quitting && code is > 0 && Now-started0 < 3000 && args.Contains(ParallelDownloadFlag);
-            if (retryLegacy) p.finishRestore = null; // transfer the slot before drop completes it
             if (!drop(p)) return;
-            if (retryLegacy)
-            {
-                Js.Fire(Reopen());
-                async Task Reopen()
-                {
-                    try
-                    {
-                        var handled = await openChrome(name, opts, legacy:true);
-                        if (handled != null) await handled;
-                    }
-                    finally { windowHandled?.TrySetResult(); }
-                }
-                return;
-            }
             if (ordinary)
             {
                 if (!quitting) alertAction("Chrome 分身未打开", "普通 Chrome 窗口没有接入。请检查这个分身是否已经在别处打开。", p.quiet || opts.automatic);

@@ -56,8 +56,7 @@ function installSignalRail(fold,bar,el,library){
   });
   sync();
   fold.addEventListener('toggle',sync);
-  // Retain the original buttons and their listeners, including the trusted
-  // pointer sequence required to change Chinese protection.
+  // Reuse the original controls after the translation panel finishes mounting.
   queueMicrotask(()=>{
     const controls=new Map([...bar.querySelectorAll('button')].map(n=>[n.textContent.trim(),n]));
     controls.get('回复与术语').remove();
@@ -88,24 +87,13 @@ function installSignalRail(fold,bar,el,library){
     const terms=tool(el('button',undefined,rail),'tools','术语库','book');
     terms.type='button';terms.onclick=()=>library.open('terms');
     el('div',undefined,rail).className='bt-rail-spacer';
-    const safety=view.querySelector('.composer-safety'),shield=safety.querySelector('strong');
-    rail.append(safety);
-    const paint=()=>{
-      const on=safety.dataset.state==='on';
-      shield.className='bt-rail-btn';shield.dataset.btAction='han';
-      shield.setAttribute('aria-label',on?'中文发送保护':'中文逐条确认');
-      shield.setAttribute('aria-pressed',String(on));
-      shield.replaceChildren();
-      shield.title=safety.title;
-      el('span',on?'拦中文':'放中文',shield).className='bt-rail-label';
-      btIcon(on?'shield':'shieldOff',shield);
-    };
-    new MutationObserver(paint).observe(safety,{attributes:true,attributeFilter:['data-state']});
-    paint();
+    // The fold and its controls have moved to the rail and dock.
+    view.querySelector('.composer-safety')?.remove();
     rail.append(tool(controls.get('翻译偏好'),'settings','翻译偏好','adjust'),
       tool(controls.get('气泡外观'),'appearance','气泡外观','type'));
     const expand=el('button',undefined,rail);
     expand.type='button';expand.className='bt-rail-btn';expand.title='展开侧边栏';expand.setAttribute('aria-label',expand.title);btIcon('chevLeft',expand);
+    el('span','B',expand).setAttribute('aria-hidden','true');
     const collapse=tool(el('button',undefined,rail),'collapse','收起侧边栏','chevRight');
     collapse.type='button';
     collapse.onclick=()=>{
@@ -129,7 +117,7 @@ function installSignalRail(fold,bar,el,library){
         async get(keys){return Object.fromEntries(keys.map(key=>[key,JSON.parse(localStorage.getItem(key))]));},
         async set(items){for(const [key,value] of Object.entries(items))localStorage.setItem(key,JSON.stringify(value));}
       };
-      installRailMenu({rail,ui:view,make:el,button,railButton,storage:{local},notify:toast,bindShield:shield.bindShield});
+      installRailMenu({rail,ui:view,make:el,button,railButton,storage:{local},notify:toast});
     };
     if(clock)install();else rail.addEventListener('clockready',install,{once:true});
     const ws=el('div');ws.className='bt-ws';
@@ -157,8 +145,6 @@ function installSignalRail(fold,bar,el,library){
         el('small',select.title,label).className='ct-help ct-dest';
       }
     }
-    const checkbox=bar.querySelector('.han-toggle');
-    if(checkbox)bar.append(checkbox);
     const shortcuts=el('div',undefined,bar);shortcuts.className='bt-about-btns';
     for(const id of ['settings','appearance','tools']){
       const n=el('button',labels[id],shortcuts);n.type='button';

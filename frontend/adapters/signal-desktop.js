@@ -11,11 +11,11 @@ function signalDesktop() {
         .filter(visible)
         .concat(globalThis.__sdGate.captions()),
     contactControl: (target) => globalThis.__sdGate.approved({ target }),
-    isEnterOnly(el, composerAdapter) {
+    isEnterOnly(el, composerAdapter, overlayFocused) {
       if (
         !el.matches(globalThis.__sdGate.field) ||
         el.closest('[role=dialog],dialog,.module-Modal') ||
-        document.activeElement !== el ||
+        (!overlayFocused && document.activeElement !== el) ||
         composerAdapter.buttonFor(el)
       )
         return false;
@@ -53,6 +53,16 @@ function signalDesktop() {
         /^(insertText|insertCompositionText|insertFromPaste|delete)/.test(e.inputType)) ||
         e.type === 'paste'),
 // #messages
+    safeArea(el) {
+      if(el.matches(globalThis.__sdGate.field)){
+        const footer=el.closest('.CompositionArea') || el.closest('[data-testid="CompositionInput"]');
+        return footer && {footer};
+      }
+      if(globalThis.__sdGate.captions().includes(el)){
+        const footer=el.closest('[role=dialog],dialog,.module-Modal,[class*=SendMedia],[class*=AddCaption]');
+        return footer && {footer,caption:true};
+      }
+    },
     messages() {
       function signalConversationVisible() {
         const visibleNode = (n) =>

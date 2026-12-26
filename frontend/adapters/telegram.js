@@ -25,6 +25,11 @@ function telegram() {
       return JSON.stringify([thread(), header?.textContent, reply?.textContent]);
     },
 // #messages
+    safeArea(el) {
+      const footer=el.matches(composer()) &&
+        el.closest(scope());
+      return footer && {footer};
+    },
     messages() {
       const selector = webA() ? '#MiddleColumn .Message[data-message-id] .text-content' :
         '.chat.active .bubble[data-mid][data-peer-id] .message.spoilers-container';

@@ -5,6 +5,13 @@ function instagram() {
     popup: true,
     active: () => location.pathname.startsWith('/direct/'),
 // #messages
+    safeArea(el) {
+      const footer=location.pathname.startsWith('/direct/') &&
+        el.matches('[contenteditable=true],textarea') &&
+        (el.closest('footer,main,[role=main],[data-pagelet*=IGD]') || el.matches('[aria-label*=message i],[aria-label*=消息]')) &&
+        (el.closest('footer,form,[data-testid*=compose i]') || el.parentElement);
+      return footer && {footer};
+    },
     messages() {
       // Instagram（2026）：去掉了 role="grid" / role="row"；消息列表在 [data-pagelet="IGDMessagesList"] 里，
       // 每条消息是列表里的普通 div，内容在 role="none" / role="presentation" 里（参考仍在维护的 instagram-dm-unsender，2026-05）。

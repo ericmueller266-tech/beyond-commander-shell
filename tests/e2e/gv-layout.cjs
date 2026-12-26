@@ -21,7 +21,8 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  const page=await browser.newPage({viewport:{width:1350,height:930}});
  await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:layout}):r.abort());
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await attach(await page.context().newCDPSession(page),[]);
+ const session=await page.context().newCDPSession(page);
+ await attach(session,[]);
  await page.goto('https://voice.google.com/u/0/messages?itemId=demo');
  await page.waitForFunction(()=>[...document.querySelectorAll('gv-message-item .ct-row')].filter(n=>n.innerText.includes('中文译文')).length===3,null,{timeout:7000});
  await page.waitForTimeout(440);
@@ -115,9 +116,11 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
    menu.insertAdjacentHTML('beforeend','<a id="gv-msg" class="navListItem" href="/u/0/messages">消息</a>');
    document.querySelector('#gv-msg').onclick=e=>{if(!e.defaultPrevented)history.pushState({},'',e.currentTarget.href);};
  });
- await editor.fill('unsent');await editor.press('Escape');
- assert.equal(await editor.inputValue(),'unsent');assert.equal(page.url(),conversation);
- await editor.fill('');
+ const panel=await require('../fixtures/safe-panel.cjs')(page,session);
+ await panel.fill('field','unsent');await page.keyboard.press('Escape');
+ assert.equal((await panel.snapshot()).field.value,'unsent');assert.equal(page.url(),conversation);
+ assert.equal(await editor.inputValue(),'');
+ await page.keyboard.press('Control+a');await page.keyboard.press('Backspace');
  await page.evaluate(()=>{const d=document.createElement('dialog');d.textContent='preview';document.body.append(d);d.showModal();});
  await page.keyboard.press('Escape');
  await page.waitForFunction(()=>!document.querySelector('dialog[open]'));

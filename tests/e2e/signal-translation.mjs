@@ -261,8 +261,14 @@ console.log('PASS Signal Web manual edits, scope, native textarea mismatch and d
 // Use the packaged gesture, review and native queue code. Observe only the
 // final send calls so that a suppressed toast cannot look like a safe send.
 const app=fs.readFileSync(path.resolve(process.argv[2],'public/app.js'),'utf8');
+assert.doesNotMatch(app,/当前收件人：|无法核对收件人或正文|收件人：.*recipient\.title/);
+const readyCode=app.slice(app.indexOf('function requireSendTarget('),app.indexOf('function acceptConversationResponse('));
+for(const [composerId,threadLoading,ready] of [['A',false,true],['B',false,false],['A',true,false]]) {
+  const state={activeId:'A',composerId,threadLoading,conversations:[{id:'A'}],draftNeedsReview:true};
+  assert.equal(vm.runInNewContext(readyCode+'\nrequireSendTarget()', {state,traceRecipient(){},toast(){}}),ready);
+}
 const composerDrafts=app.slice(app.indexOf('const conversationDrafts = new Map();'),app.indexOf('function recoverFailedDraft('));
-for(const kind of ['restore','missing','synthetic','body','thread','quote','new-quote','late-quote','file','han','late','model']){
+for(const kind of ['fresh-quote-emoji','fresh-quote-late','fresh-quote-han','restore','missing','synthetic','body','thread','quote','new-quote','late-quote','file','han','late','model']){
   const input=control('Restored\nmessage'),button=control();
   const document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
   const state={activeId:'A',composerId:'A',pendingAttachments:[],conversations:[{id:'A',title:'Alice'}]};
@@ -272,7 +278,12 @@ for(const kind of ['restore','missing','synthetic','body','thread','quote','new-
     shortcutEnabled:()=>false,$:()=>input,renderPending(){},renderReplyBanner(){},autoGrow(){},updateSendEnabled(){},
     window:{confirm(){assert.fail('unexpected recovery prompt');}}};
   const gate=sandbox.workspaceTools=vm.runInNewContext(guards+'\n'+gateCode+'\nsignalInputGate()',sandbox);
-  if(kind==='missing')await input.fire('input',{isTrusted:false});
+  if(kind.startsWith('fresh-quote')){
+    state.replyTo={messageId:'one'};input.value='Sounds good ';
+    await input.fire('input',{isTrusted:true});
+    input.value=kind==='fresh-quote-han'?'中文 😃':'Sounds good 😃';
+    await input.fire('input',{isTrusted:false});
+  }else if(kind==='missing')await input.fire('input',{isTrusted:false});
   else{
     if(kind==='file')state.pendingAttachments.push({});
     if(kind==='han')input.value='English 中文';
@@ -285,14 +296,14 @@ for(const kind of ['restore','missing','synthetic','body','thread','quote','new-
   if(kind==='quote')state.replyRevision++;
   if(kind==='new-quote')state.replyTo={messageId:'new'};
   const event={type:'keydown',isTrusted:kind!=='synthetic'};
-  assert.equal(gate.authorize(event),['restore','missing','quote','new-quote','late-quote','late','model'].includes(kind),kind);
-  if(kind==='late-quote')state.replyTo={messageId:'other'};
+  assert.equal(gate.authorize(event),['fresh-quote-emoji','fresh-quote-late','restore','missing','quote','new-quote','late-quote','late','model'].includes(kind),kind);
+  if(kind==='late-quote'||kind==='fresh-quote-late')state.replyTo={messageId:'other'};
   if(kind==='thread')assert.match(sandbox.draftStatus.textContent,/聊天正在切换/);
   if(kind==='file')assert.match(sandbox.draftStatus.textContent,/附件/);
   if(kind==='body')assert.match(sandbox.draftStatus.textContent,/草稿已变化/);
   if(kind==='late')state.activeId='B';
   if(kind==='model'){input.body='中文';Object.defineProperty(input,'value',{value:'Restored\nmessage'});}
-  assert.equal(gate.beforeSend(),!['restore','missing','quote','new-quote'].includes(kind),kind);
+  assert.equal(gate.beforeSend(),!['fresh-quote-emoji','restore','missing','quote','new-quote'].includes(kind),kind);
   assert.ok(gate.beforeSend(),'send authorization cannot be reused');
 }
 console.log('PASS Signal Web silent draft verification, trusted gesture and late changes');
@@ -316,20 +327,22 @@ for(const late of ['ready','disconnected','error']){
 }
 console.log('PASS Signal Web late status, disconnection and recovery');
 const manual=app.slice(app.indexOf('let reviewingManual = false;'),app.indexOf('async function sendMessage(review)'));
-for(const change of ['normal','cancel','synthetic','repeat','room','input','ime','background','attachment','quote','enter','offline','unready','transport','drop','unknown']){
+for(const change of ['normal','cancel','synthetic','repeat','room','input','ime','background','attachment','quote','enter','offline','unready','transport','drop','unknown','language']){
   const input=Object.assign(new EventTarget(),{value:'你好',isConnected:true});
   const document=Object.assign(new EventTarget(),{hidden:false});
   const state={activeId:'a',conversations:[{id:'a'}],pendingAttachments:[]};
   const event={type:change==='enter'?'keydown':'click',detail:1,isTrusted:change!=='synthetic',repeat:change==='repeat'};
   let sent=0,dialogs=0;
-  const tools={authorize:()=>false,manualReady:()=>true,chineseAllowed:()=>true};
+  const tools={authorize:()=>false,manualReady:()=>true,chineseAllowed:()=>true,reviewLanguage:()=> 'zh-CN'};
   const sandbox={document,state,event,workspaceTools:change==='unready'?null:tools,openToken:1,typingReady:change!=='offline',
     liveSync492:{snapshot:()=>({transport:change==='transport' || change==='drop'&&dialogs?'connecting':'open',
       status:'ready',desktop:change==='unknown'?'unknown':'online'})},
     $:()=>input,chineseProblem,toast(){},requireSendTarget:()=>true,parseFormatting:text=>({text}),
     window:{confirm(){dialogs++;return change!=='cancel';}},
-    async api(){
+    async api(url,opts){
+      assert.equal(JSON.parse(opts.body).language,'zh-CN');
       if(change==='room')state.activeId='b';
+      if(change==='language')tools.reviewLanguage=()=>null;
       if(change==='input')input.dispatchEvent(new Event('input'));
       if(change==='ime')input.dispatchEvent(new Event('compositionstart'));
       if(change==='background')document.dispatchEvent(new Event('visibilitychange'));

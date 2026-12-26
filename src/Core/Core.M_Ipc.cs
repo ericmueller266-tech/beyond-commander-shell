@@ -179,7 +179,6 @@ internal static partial class Core
         h("openWs", a => openByKey(a.Str(0)));
         h("sdList", a=>SdList());
         h("sdAdd", a=>SdAdd(a.Str(0)));
-        h("netSpeed", _ => Task.Run(()=>new {connected=System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable()}));
         h("sdWebAdd", a=>SdAdd(a.Str(0),web:true,profileName:a.Str(1).Trim(),note:a.S(2)));
         h("sdAction",a=>SdAction(a.Str(0),a.Str(1)));
         h("closeWs", a => { var t = tabs.FirstOrDefault(x => x.key == a.Str(0)); return t != null ? closeTab(t, true) : null; });

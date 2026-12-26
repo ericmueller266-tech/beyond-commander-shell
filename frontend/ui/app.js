@@ -2183,8 +2183,8 @@ async function showNotice(first = false) {
     noticeCard('diff','翻译和发送保护',null,[
       ['中文先翻译','选好发送语言，按回车翻译中文。快捷键模式下按设置的组合键。一键译发会在翻译完成后直接发送。'],
       ['外语与表情','发送语言是外语时，可以直接输入外语或表情。发送前会核对网页里的消息正文。'],
-      ['WhatsApp 发中文','把当前聊天的发送语言选为“中文”，安全框里的中文就能原样发出。消息和配文都适用。发完记得切回对方的语言。'],
-      ['其他聊天页','如果有“放中文”开关，打开后仍需逐条确认才能发中文原文。'],
+      ['发送中文原文','需要发送中文时，把当前聊天的发送语言改为“中文”。发完记得切回对方的语言。'],
+      ['日语和粤语','核对翻译后的日语或粤语再发送。修改后混入中文，需要重新翻译。'],
       ['未能核验','先检查聊天记录和草稿，避免重复发送。若提示保护未就绪，暂停发送并右键窗口选择“重新载入补丁”。绿色模式不加载翻译补丁。'],
       ['翻译服务','在线翻译会把待译内容发给所选服务。使用自己的 API 密钥时，请查看服务商的计费规则。'],
 
@@ -2393,16 +2393,6 @@ function settingsLayout(sections) {
     }catch{status('无法保存，请选择有写入权限的文件夹。');}
     finally{choose.disabled=reset.disabled=false;}
   }
-  const accel=el('input',{type:'checkbox',role:'switch','aria-label':'开启下载加速'});
-  accel.checked=S?.downloadAccel!==false;
-  accel.onchange=async()=>{
-    accel.disabled=true;
-    try{await api.setDownloadAccel(accel.checked);}
-    catch{accel.checked=!accel.checked;status('无法保存下载加速设置。');}
-    finally{accel.disabled=false;}
-  };
-  groups.get('data').rows.unshift(el('div',{class:'setrow'},el('b',{text:'开启下载加速'}),accel,
-    el('small',{text:'主程序下载立即生效；Chrome / AdsPower / 比特浏览器环境重新打开后生效'})));
   groups.get('data').rows.unshift(el('div',{class:'setrow'},el('b',{text:'文件保存位置'}),el('div',{class:'btn-row'},choose,reset),locationNote));
   const list = [...groups.values()].filter(g => g.rows.length);
   const panels = list.map(g => { const p = el('section', { class: 'set-sec set-panel', 'data-group': g.id }, el('h4', { text: g.title }), ...g.rows); return p; });
@@ -3066,39 +3056,9 @@ async function navTabMenu(e, owner, tab) {
     if (name!==null && name!==undefined) await request(action,name);
   } else await request(action);
 }
-function renderLatency(view){
-  const node=$('netSpeed');
-  if(node.classList.contains('disconnected'))return;
-  const ms=view?.tabId===S?.activeId && view?.active && view.latency;
-  node.textContent='延迟 '+(Number.isFinite(ms)&&ms>=0?ms+' ms':'—');
-}
-function watchNetwork(){
-  const node=$('netSpeed');
-  if(!node||!api.netSpeed)return;
-  let last,busy=false;
-
-  async function update(){
-    if(busy||document.hidden)return;
-    busy=true;
-    try{
-      const sample=await api.netSpeed();
-      if(typeof sample?.connected!=='boolean')return;
-      const online=sample.connected&&navigator.onLine;
-      node.hidden=false;
-      node.classList.toggle('disconnected',!online);
-      if(online)renderLatency(navState);
-      else node.textContent='网络已断开';
-      if(last!==online){
-        if(!online)status('网络已断开，请检查网络连接。','warn');
-        else if(last===false)status('网络连接已恢复。','ok');
-        last=online;
-      }
-    }catch{node.hidden=true;}finally{busy=false;}
-  }
-  for(const event of ['online','offline','visibilitychange'])window.addEventListener(event,update,true);
-  setInterval(update,1500);update();
-}
-watchNetwork();
+// Standard connectivity events keep offline feedback without polling each tab.
+window.addEventListener('offline',()=>status('网络已断开，请检查网络连接。','warn'));
+window.addEventListener('online',()=>status('网络连接已恢复。','ok'));
 let commanderIcon=CommanderAppearance.icon?.()||'';
 window.addEventListener('commander-icon',e=>{
   commanderIcon=e.detail;
@@ -3106,7 +3066,6 @@ window.addEventListener('commander-icon',e=>{
 });
 function renderNav(v) {
   navState = v;
-  renderLatency(v);
   const n = $('nav'), on = !!(S && S.navMode && v && v.tabId === S.activeId);
   if (!on) { navPlaceholder(!!(S && S.navMode)); return; }
   n.hidden = false; $('navRow').hidden = false;
@@ -3219,7 +3178,6 @@ $('navTabs').addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(
 
 // R47：顶栏数据还没到：先把两排摆出来（按钮灰着、标签行空着），高度和有数据时一样
 function navPlaceholder(on) {
-  renderLatency(null);
   document.body.classList.remove('browser-native');
   document.body.classList.remove('single-signal');
   $('nav').hidden = !on; $('navRow').hidden = !on; if (!on) return;

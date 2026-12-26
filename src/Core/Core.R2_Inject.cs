@@ -416,7 +416,7 @@ internal static partial class Core
         if (string.IsNullOrWhiteSpace(text) || text.Length > 12000) return "block";
         if (stage == "write") return DraftDecision(text, language);
         bool han = SignalBridge.BridgeSendApi.ChineseProblem(text) != null;
-        if (stage == "confirmed") return han ? DraftDecision(text, "zh-CN") : "block";
+        if (stage == "confirmed") return han && language == "zh-CN" ? DraftDecision(text, language) : "block";
         if (stage != "send" || (han && language is not ("yue" or "ja"))) return "block";
         return DraftDecision(text, language);
     }

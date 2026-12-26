@@ -291,11 +291,14 @@ static partial class BridgeDiffTests
             using var input = new MemoryStream(JsCompat.Utf8.GetBytes(body.ToJsonString()));
             return await send.Post(new Uri("http://127.0.0.1/api/"+route),lan,input,default);
         }
-        Task<BridgeReply> Review(bool lan=false) => Post("review-single-chinese",new JsonObject{["text"]="你好",["id"]="a"},lan);
+        Task<BridgeReply> Review(bool lan=false) => Post("review-single-chinese",new JsonObject{["text"]="你好",["id"]="a",["language"]="zh-CN"},lan);
         async Task<string> Issue() => (string)(await Review()).Body["token"];
         Task<BridgeReply> Submit(string key,string id="a",string text="你好",bool lan=false) =>
             Post("conversations/"+id+"/send",new JsonObject { ["expectedConversationId"]=id,["text"]=text,["manualToken"]=key },lan);
         Check((await Review(true)).Status==409, "review: LAN cannot issue");
+        foreach (string language in new[] {"en","ja","yue",""})
+            Check((await Post("review-single-chinese",new JsonObject{["text"]="你好",["id"]="a",["language"]=language})).Status==400,
+                "review: only Chinese target accepts original Han text");
         string token = await Issue();
         Check((await Submit(token,"b")).Status==409 && (await Submit(token)).Status==409,"review: wrong chat consumes token");
         Check((await Submit(await Issue(),text:"换了")).Status==409,"review: changed text");

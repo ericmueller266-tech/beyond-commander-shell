@@ -2256,7 +2256,7 @@ function requestLimits(){
                 decision = await globalThis.__btRuntime.host('checkDraft',{text:result,language:cfg.lang},3500);
             } catch { return notify('指挥舱没有确认发送保护状态，原文已保留，未发送'); }
             if (gate.revision()!==sendRevision || outgoing !== job || !valid(s) || composing || document.hidden) return;
-            if (decision !== 'ok' && decision !== 'review' || !hanOk(result) && leaksChinese(result)) {
+            if (decision !== 'ok' && decision !== 'review' || echoedHan(s.text,result) || !hanOk(result) && leaksChinese(result)) {
                 notify('译文仍含中文（可能没翻译成功），已拦截、未写入；请重试或更换通道');
                 translated = null;
                 lastOriginal = null;
@@ -3257,7 +3257,7 @@ function setupShortcut(parent,current,update){
             const all = await chrome.storage.local.get(null), pad = n => String(n).padStart(2, '0'), d = new Date();
             const lines = ['出海指挥舱 错误日志', '版本：UI ' + BT_UI_VERSION, '导出时间：' + d.toLocaleString('zh-CN'), '浏览器：' + (navigator.userAgent.match(/Chrome\/[0-9.]+/)?.[0]||'Chromium'),
                 '屏幕：' + screen.width + 'x' + screen.height + '　窗口：' + innerWidth + 'x' + innerHeight, '导出页面：' + location.host,
-                '本站设置：输入=' + btPrivacy.provider(cfg.draft) + ' 消息=' + btPrivacy.provider(cfg.bubble) + ' 回翻=' + btPrivacy.provider(cfg.reverse) + ' 发送语言=' + btPrivacy.language(cfg.lang) + ' 回车=' + (SEND_MODES.find(m=>m[0]===cfg.sendMode)?.[0]||'?') + ' 边打边译=' + (cfg.livePreview !== false) + ' 中文拦截=' + (manualHanMode ? (hanConfirm ? '逐条确认' : '已开启') : '按发送语言') + ' 侧边栏收起=' + !!cfg.barCollapsed, ''];
+                '本站设置：输入=' + btPrivacy.provider(cfg.draft) + ' 消息=' + btPrivacy.provider(cfg.bubble) + ' 回翻=' + btPrivacy.provider(cfg.reverse) + ' 发送语言=' + btPrivacy.language(cfg.lang) + ' 回车=' + (SEND_MODES.find(m=>m[0]===cfg.sendMode)?.[0]||'?') + ' 边打边译=' + (cfg.livePreview !== false) + ' 中文拦截=' + '按发送语言' + ' 侧边栏收起=' + !!cfg.barCollapsed, ''];
             let n = 0;
             for (const [k, v] of Object.entries(all).sort()) {
                 if (!k.startsWith('bt:log:') || !Array.isArray(v) || !v.length) continue;
@@ -3324,7 +3324,7 @@ function smallRail(){
       flyout.style.top=Math.max(8,Math.min(innerHeight-flyout.offsetHeight-8,historyButton.getBoundingClientRect().top||86))+'px';
     }}
 // #endtarget
-    const {menu,flyout,closeMenu}=installRailMenu({rail,ui,make,button,railButton,toggleHan:manualHanMode?toggleHan:null,storage:chrome.storage,notify,
+    const {menu,flyout,closeMenu}=installRailMenu({rail,ui,make,button,railButton,storage:chrome.storage,notify,
         syncAll:data=>globalThis.__btRuntime?.host?.('railLayoutAll',data,8000)});
     delete railBtns.more;
 }
@@ -3591,28 +3591,10 @@ function webPulse(key,on){
         railButton('listen', '录音', 'mic', () => openDock('listen'), '录电脑放出来的声音，转成文字并翻成中文（先点开始，再播放语音）');
         railButton('tools', '术语', 'book', () => { sync(); productivity?.open('terms'); }, '术语库、修订记忆、常用回复管理');
         make('div', null, rail).className = 'bt-rail-spacer';
-        if(manualHanMode){
-            const chip = make('button', null, rail);
-            chip.type = 'button'; chip.className = 'bt-rail-btn bt-rail-state'; chip.dataset.btAction = 'han';
-            btIcon('shield', chip);
-            const hanName = make('span', '', chip); hanName.className = 'bt-rail-label';
-            paintHanChip = () => {
-                chip.setAttribute('aria-busy',String(hanPending));const on = !hanConfirm;
-                chip.dataset.state = on ? 'on' : 'off';
-                chip.setAttribute('aria-pressed', String(on));
-                hanName.textContent = (on ? '拦中文' : '放中文');
-                chip.setAttribute('aria-label', (on ? '拦中文（点击切换为发送前逐条确认）' : '放中文（逐条确认，点击恢复拦截）'));
-                chip.querySelector('svg')?.remove(); btIcon(on ? 'shield' : 'shieldOff', chip);
-                chip.title = on ? '拦中文：含中文的消息发不出去，回车先翻译。点击切换为“放中文”。' : '放中文：回车仍先翻译。点击发送并确认后才发中文原文。点击恢复“拦中文”。';
-                paintStripInfo();
-            };
-            chip.addEventListener('click', toggleHan);
-            syncChinesePolicy();
-        }
         messageRules.mountRail?.(rail);
         railButton('settings', '偏好', 'adjust', () => openSettings(), '翻译偏好、提示词与缓存');
         railButton('appearance', '外观', 'type', () => openAppearance(), '译文字体、字号与颜色');
-        railButton('collapse', '收起', 'chevRight', () => setBarCollapsed(true), manualHanMode?'收起侧边栏（中文拦截仍然有效）':'收起侧边栏（安全框仍然有效）');
+        railButton('collapse', '收起', 'chevRight', () => setBarCollapsed(true), '收起侧边栏（安全框仍然有效）');
 
         smallRail();
         // ---- dock ----

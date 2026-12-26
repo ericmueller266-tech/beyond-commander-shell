@@ -344,8 +344,8 @@ function createBTComposerAdapter(messages) {
       (list.includes(previous) ? previous : list.length === 1 ? list[0] : null)
     );
   }
-  function isEnterOnly(el) {
-    return !!btSite.enterOnly && btSite.isEnterOnly(el, api);
+  function isEnterOnly(el, overlayFocused=false) {
+    return !!btSite.enterOnly && btSite.isEnterOnly(el, api, overlayFocused);
   }
   // Approval is bound to the exact event before synchronous capture starts.
   function triggerSend(el, button, arm) {
