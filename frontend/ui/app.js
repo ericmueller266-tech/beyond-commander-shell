@@ -373,7 +373,7 @@ function renderSidebar(s, sameData = false) {
   const next = document.createDocumentFragment();
   buildList(s, q, next);
   list.replaceChildren(next);
-  const freshRow=list.querySelector('.ws.fresh.hot');
+  const freshRow=document.documentElement.hasAttribute('data-pet-enabled')&&list.querySelector('.ws.fresh.hot');
   if(freshRow&&api.petNoticeAt)requestAnimationFrame(()=>{
     if(!freshRow.isConnected||document.hidden||!innerWidth||!innerHeight)return;
     const r=freshRow.getBoundingClientRect(),box=list.getBoundingClientRect();
@@ -1494,11 +1494,6 @@ document.addEventListener('DOMContentLoaded',()=>{
 async function recoveryCenter(){
   let h;try{h=await api.healthSnapshot();}catch{}
   if(!h?.checks)return status('体检数据暂时不可用。');
-  const mode=el('select',{'aria-label':'性能模式'},...['节能','均衡','动画优先','自动（推荐）'].map((text,i)=>el('option',{text,value:['eco','balanced','smooth','auto'][i]})));
-  mode.value=requestedComfort;
-  const hint=el('p',{class:'hint'});
-  const explain=()=>hint.textContent=({auto:'连续卡顿时临时使用节能档，两分钟后恢复均衡。',eco:'暂停动态壁纸，简化玻璃效果，降低桌宠和后台巡检频率。',balanced:'按窗口状态调整壁纸播放和桌宠帧率。',smooth:'提高桌宠待机帧率，保留当前外观。'})[mode.value]+' 不会自动切换会话或替你发送消息。';
-  explain();mode.onchange=()=>{comfort(mode.value);explain();};
   const active=S?.activeId,target=navState?.active;
   const report=el('p',{class:'hint',role:'status',text:'已接入 '+(h.embedded||0)+' 个浏览器窗口，连接异常 '+(h.disconnected||0)+' 个。'});
   const tools=el('div',{class:'appearance-actions',style:'display:flex;flex-wrap:wrap;gap:8px'},
@@ -1525,7 +1520,7 @@ async function recoveryCenter(){
     return el('div',{class:'h-row',style:'display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;height:auto;overflow-wrap:anywhere'},el('b',{text:k.name||k.provider}),probe,Object.assign(result,{style:'grid-column:1/-1;white-space:normal'}));
   });
   const action=await openModal('故障修复中心',[el('div',{class:'health'},
-    el('label',{class:'setrow'},el('b',{text:'性能模式'}),mode),hint,report,
+    comfortPicker(),report,
     el('div',{class:'h-rows'},...h.checks.filter(x=>['win','patch','gpu','translate','stall'].includes(x.id)).map(c=>el('div',{class:'h-row','data-level':c.level},el('b',{text:c.name}),el('span',{class:'h-text',text:c.text})))),
     tools,el('h5',{text:'API 与代理'}),el('p',{class:'hint',text:rows.length?'点击检测才会通过该密钥的连接配置请求模型列表，不发送聊天内容。部分服务不支持此项。':'暂无可检测的密钥。'}),...rows)],
     [btn('返回体检',()=>closeModal('back')),btn('关闭',()=>closeModal(null))],true);

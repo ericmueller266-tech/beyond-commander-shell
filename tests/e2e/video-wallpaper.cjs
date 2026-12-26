@@ -26,6 +26,8 @@ async function until(page, fn, timeout = 8000) {
     });
     await page.goto('file://' + path.join(UI, 'index.html'));
     await page.evaluate(() => document.querySelector('.splash')?.remove());
+    assert.equal(await page.locator('.wall-video').count(),0);
+    assert.equal(await page.evaluate(()=>typeof PetLibrary),'undefined');
     // Two seconds of changing colour, VP8 at 15 fps. Headless captureStream sometimes produced only a WebM header.
     const bytes = require('node:fs').readFileSync(path.join(__dirname,'../fixtures/wall.webm'));
     const edit = page.evaluate(() => CommanderAppearance.edit()).catch(() => {});
@@ -92,10 +94,27 @@ async function until(page, fn, timeout = 8000) {
     assert.ok(await page.evaluate(() => { localStorage.setItem('cmd:smooth', JSON.stringify('on')); applySmooth(); return document.documentElement.hasAttribute('data-smooth'); }));
     await until(page, () => document.querySelector('.aurora .wall-video').paused, 4000);
     await page.evaluate(() => { localStorage.setItem('cmd:smooth', JSON.stringify('off')); applySmooth(); });
+    // 升级时保留旧版已经选好的动态背景。
+    await page.evaluate(()=>{const key='cmd:appearance:v1',p=JSON.parse(localStorage.getItem(key));delete p.playVideo;localStorage.setItem(key,JSON.stringify(p));});
     // 重开：视频从本机存储读回来接着播
     await page.reload(); await page.evaluate(() => document.querySelector('.splash')?.remove());
     await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && v.src.startsWith('blob:') && !v.paused; });
     await until(page,()=>document.documentElement.hasAttribute('data-shared-wall')&&window.lastFrame?.[1]===true&&window.lastFrame[2]===81);
+    const turnOff=page.evaluate(()=>CommanderAppearance.edit());
+    await page.getByLabel('播放动态壁纸').uncheck();
+    await page.getByRole('button',{name:'保存',exact:true}).click();
+    await turnOff;
+    await page.reload();
+    await page.evaluate(()=>document.querySelector('.splash')?.remove());
+    assert.equal(await page.locator('.wall-video').count(),0);
+    assert.equal(await page.locator('html[data-wallpaper]:not([data-wall-video])').count(),1);
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('cmd:appearance:v1')).wallVideo),saved.wallVideo);
+    const turnOn=page.evaluate(()=>CommanderAppearance.edit());
+    await page.getByLabel('播放动态壁纸').check();
+    await until(page,()=>document.querySelector('.wall-video')?.paused===false);
+    await page.getByRole('button',{name:'取消',exact:true}).click();
+    await turnOn;
+    assert.equal(await page.locator('.wall-video').count(),0);
     // Verify different wallpaper crops update the actual SVG stroke and glow.
     const colors = [];
     for (const fill of ['#de763c', '#329acf']) {

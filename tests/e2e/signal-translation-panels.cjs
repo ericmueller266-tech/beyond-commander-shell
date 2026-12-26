@@ -17,6 +17,9 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     page.setDefaultTimeout(3500);
+    // 准备测试资源时一次读完，避免首次导航的每个并发请求都等磁盘。页面仍加载全部样式和脚本。
+    const resources=new Map(fs.readdirSync(pub).filter(name=>/^[\w-]+\.(css|js)$/.test(name))
+      .map(name=>[name,{contentType:name.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(path.join(pub,name))}]));
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
       const name = url.pathname.slice(1);
@@ -24,7 +27,7 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       if(name==='image-editor.js')return route.fulfill({contentType:'text/javascript',body:read(name).replace("attachShadow({mode:'closed'})","attachShadow({mode:'open'})")});
       if(!name)return route.fulfill({contentType:'text/html',body:read('index.html')
         .replace(/<script[^>]*src="\/(?:lan-session|app)\.js[^>]*><\/script>/g,'')});
-      if(/^[\w-]+\.(css|js)$/.test(name))return route.fulfill({path:path.join(pub,name)});
+      if(/^[\w-]+\.(css|js)$/.test(name))return resources.has(name)?route.fulfill(resources.get(name)):route.abort();
       return route.fulfill({json:{}});
     });
     await page.goto('http://localhost/');
@@ -357,6 +360,10 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     const apple=page.getByRole('button',{name:'苹果截屏'});
     await apple.click();
     const phone=page.getByRole('dialog',{name:'手机截屏'});
+    const details=phone.locator('details').filter({hasText:'高级设置'});
+    assert.equal(await details.evaluate(n=>n.open),false);
+    await details.locator('summary').click();
+    for(const text of ['电量 %','信号格数','运营商'])assert.equal(await details.getByLabel(text,{exact:true}).isVisible(),true);
     await phone.getByRole('button',{name:'关闭',exact:true}).click();
     await apple.click();
     await phone.getByText('插入聊天框').click();

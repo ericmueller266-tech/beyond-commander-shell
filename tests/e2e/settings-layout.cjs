@@ -119,6 +119,8 @@ const UI = path.resolve(process.argv[2]);
     await page.locator('.set-search').fill('');
     await nav.getByRole('button', { name: '流畅与省电', exact: true }).click();
     if (process.argv[3]) await page.screenshot({ path: process.argv[3] });
+    const modes=page.getByLabel('性能模式',{exact:true});
+    assert.deepEqual(await modes.locator('option').evaluateAll(nodes=>nodes.map(n=>n.value)),['auto','balanced','eco','smooth']);
     const more=page.locator('[data-group="smooth"] details');
     assert.equal(await more.evaluate(d=>d.open),false);
     await page.locator('.set-search').fill('兼容显示');

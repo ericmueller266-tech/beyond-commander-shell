@@ -1078,11 +1078,6 @@ internal static partial class Core
 
     static async Task CheckStorageReceipts()
     {
-        var both=PatchStore.MergeHan(PatchStore.MergeHan(null,"a.test",true),"b.test",true);
-        var first=PatchStore.MergeHan(both,"a.test",false);
-        if(!J.IsTrue(first["b.test"])||!J.IsTrue(both["a.test"])||PatchStore.MergeHan(first,"b.test",false).Count!=0)
-            throw new Exception("cross-site setting overwrite");
-        if(!J.IsTrue(PatchStore.MergeHan(null,"",true)[""]))throw new Exception("desktop host missing");
         var previous=Js.UiSched;
         Js.UiSched=TaskScheduler.Default;
         const string key="receipt-fixture";
@@ -1096,9 +1091,9 @@ internal static partial class Core
                 c.Receive(J.Stringify(new{id,result=new{result=new{value=attempts==2}}}));
             });
             sdLinks.Add(key,new PatchPage{ctx=1,cdp=c,sid="fixture"});
-            var change=new JsonObject{["bt:hanMode:v1"]=new JsonObject{["newValue"]=true}};
-            if(!await DeliverSettings(key,change,true)||attempts!=2)throw new Exception("missing page retry");
-            if(await DeliverSettings(key,change,true)||attempts!=3)throw new Exception("stale context retry");
+            var change=new JsonObject{[AiKeys.TranslateConfigPrefix+"a.test"]=new JsonObject{["newValue"]=new JsonObject{["lang"]="en"}}};
+            if(!await DeliverSettings(key,change)||attempts!=2)throw new Exception("missing page retry");
+            if(await DeliverSettings(key,change)||attempts!=3)throw new Exception("stale context retry");
             var now=DateTime.UtcNow;
             var name="upload-"+new string('a',32)+".png";
             if(!ExpiredScratch(name,now.AddDays(-3),now)||ExpiredScratch(name,now,now)||
