@@ -9,7 +9,7 @@ function createSafeComposer(parent) {
     const events=new AbortController();
     let watching,area,frame,oldHeight,ourHeight;
     let generation=0,busy=false,ime=false,until=0,url=location.href,settings=configRev;
-    let returnFocus=false,borrowing=false,finishComposition,focusClaimed=false;
+    let returnFocus=false,borrowing=false,finishComposition,focusClaimed=false,sentFocus;
     const focusLocks=new Set();
     function releaseFocusLocks(){
         for(const el of focusLocks){
@@ -78,6 +78,7 @@ function createSafeComposer(parent) {
     function reset(){
         releaseFocusLocks();
         generation++;
+        sentFocus=null;
         flight=held=recoveredEdit=editSession=null;finishComposition?.();
         pauseTyping();
         stop();
@@ -184,6 +185,7 @@ function createSafeComposer(parent) {
         return false;
     }
     function pause(el){
+        sentFocus=null;
         if(el && !host.hidden){
             // A later recovery must never complete an old automatic send.
             stop();generation++;finishComposition?.();preview='';notice='';
@@ -264,6 +266,26 @@ function createSafeComposer(parent) {
     for(const type of ['resize','input','transitionend','focusin','hashchange','popstate'])listen(window,type,layout);
     listen(window,'scroll',scrolled);
     listen(window.navigation,'currententrychange',layout);
+    // The site may focus Send, its replacement mic, or nothing after a paint.
+    // Follow only this dispatch, once. Let the browser finish the focus change
+    // before checking its destination so a search or menu keeps the keyboard.
+    listen(field,'blur',e=>{
+        const pending=sentFocus;
+        if(!pending || borrowing || e.relatedTarget===editor)return;
+        const destination=e.relatedTarget;
+        queueMicrotask(()=>{
+            if(sentFocus!==pending)return;
+            sentFocus=null;
+            const {el,button}=pending;
+            if(!document.hasFocus() || ime || picker || !ready(el) || url!==location.href ||
+                stamp(el)!==context || choose()!==el || modalBlocks(el) || messageRules.picking?.(el))return;
+            const toolbar=n=>n===button || n===btSite.inlineComposer(el)?.mic;
+            if((!destination || toolbar(destination)) &&
+                (document.activeElement===document.body || toolbar(document.activeElement)))
+                field.focus({preventScroll:true});
+        });
+    });
+    listen(window,'blur',e=>{if(e.target===window)sentFocus=null;});
     // A page may request focus again from the blur microtask. Don't let
     // repeated handoffs starve browser input, rendering or host probes.
     function recoverFocus(target){
@@ -400,10 +422,8 @@ function createSafeComposer(parent) {
         const reviewMode=original!==null;
         const lang=LANGS.find(([id])=>id===cfg.lang)?.[1] || cfg.lang;
         const label=reviewMode?'核对 · '+lang:'';
-        ui.label.hidden=!reviewMode;
         ui.shield.ariaLabel=label || '安全输入';
-        if(ui.label.textContent!==label)ui.label.textContent=label;
-        ui.shield.title=reviewMode?'Ctrl+Z 逐步撤销，退到初始译文后再按一次恢复原文':'安全输入';
+        ui.shield.title=reviewMode?label+'。Ctrl+Z 逐步撤销，退到初始译文后再按一次恢复原文':'安全输入';
         const action=reviewMode?(needsRetranslation()?'重新翻译':'确认发送'):needsTranslation(field.value)?'翻译':'发送';
         send.title=send.ariaLabel=action;
         const ownToolbar=parts.caption || parts.editing;
@@ -424,21 +444,43 @@ function createSafeComposer(parent) {
         const external=!!b && b.left>=r.right-1 && b.width>=24 && b.height>=24 && b.width<=72 && b.height<=72;
         send.classList.toggle('external',external);
         host.style.width=r.width+'px';
+        // A fixed overlay escapes native scroll containers. Respect their
+        // height limits before growing the editor, then clip to its visible box.
+        const clips=[];
+        let limit=157;
+        for(let n=el;n && n!==area.parentElement;n=n.parentElement){
+            const css=n===el?style:getComputedStyle(n);
+            if(n!==el && css.overflowY==='visible')continue;
+            if(n!==el)clips.push(n);
+            if(css.maxHeight.endsWith('px')){
+                const extra=n===el?0:Math.max(0,n.scrollHeight-el.offsetHeight);
+                limit=Math.min(limit,parseFloat(css.maxHeight)-extra);
+            }
+        }
         {
             field.style.height='21px';
             const lines=Math.min(147,Math.max(21,field.scrollHeight));
             field.style.height=lines+'px';
             if(lines>21){
                 if(!ourHeight)oldHeight=el.style.minHeight;
-                const height=lines+10+'px';
+                const padding=style.boxSizing==='border-box'?0:parseFloat(style.paddingTop)+parseFloat(style.paddingBottom);
+                const height=Math.max(0,Math.min(lines+10,limit)-padding)+'px';
                 if(ourHeight!==height){el.style.minHeight=ourHeight=height;}
             }else restoreHeight();
         }
         r=el.getBoundingClientRect();
+        let top=Math.max(0,r.top),bottom=Math.min(innerHeight,r.bottom);
+        for(const clip of clips){
+            const box=clip.getBoundingClientRect();
+            if(!box.height)continue;
+            top=Math.max(top,box.top);
+            bottom=Math.min(bottom,box.bottom);
+        }
+        if(bottom-top<12)return pause(el);
         // A transformed dialog establishes a local origin for fixed children.
         const origin=mount!==parent && host.offsetParent?.getBoundingClientRect();
         const dx=origin?.left || 0,dy=origin?.top || 0;
-        Object.assign(host.style,{left:r.left-dx+'px',top:r.top-dy+'px',height:r.height+'px',width:r.width+'px'});
+        Object.assign(host.style,{left:r.left-dx+'px',top:top-dy+'px',height:bottom-top+'px',width:r.width+'px'});
         if(external){
             const box=control.getBoundingClientRect();
             Object.assign(send.style,{left:box.left+'px',top:box.top+'px',width:box.width+'px',height:box.height+'px'});
@@ -703,10 +745,12 @@ function createSafeComposer(parent) {
         }else picker=null;
     }
     listen(document,'pointerdown',e=>{
+        if(e.isTrusted)sentFocus=null;
         if(pickerReturn && !pickerReturn.popup.isConnected)pickerReturn=null;
         trackPicker(e);
     });
     listen(document,'keydown',e=>{
+        if(e.isTrusted && (e.key==='Tab' || e.key==='Escape'))sentFocus=null;
         if(pickerReturn && !pickerReturn.popup.isConnected)pickerReturn=null;
         if(!e.repeat && !e.isComposing && (e.key==='Enter' || e.key===' ') && !own(e.target))trackPicker(e);
     });
@@ -889,6 +933,7 @@ function createSafeComposer(parent) {
         if(!unchanged())return say('输入区或附件有变化，请核对后重试。',true);
         if(cfg.sendMode==='strict' && !window.confirm((editing?'确认保存以下修改？':'确认发送以下内容？')+'\n\n'+text))return;
         busy=true;
+        sentFocus=null;
         field.ariaBusy='true';
         stopEchoWatch(el);
         const sentDraft=draft();
@@ -956,7 +1001,13 @@ function createSafeComposer(parent) {
                 editRev++;
                 translated={...snapshot(el,true),safe:s.safe,verified:true,original:source,approvedBody:text,
                     safeWriteCurrent:current,handoff,targetHan,nativePlain:true,plainOnly,requireModel:committed,waitForComposition:waitForInput,
-                    onDispatch:()=>{item.issued=true;}};
+                    onDispatch:button=>{
+                        item.issued=true;
+                        if(plainOnly && button && handoff.active()){
+                            item.trackingFocus=true;
+                            sentFocus={el,button};
+                        }
+                    }};
                 if(cfg.sendMode==='strict')pending=translated;
             }finally{writing=false;writeTarget=null;}
             // Let the actual button through only during the verified dispatch.
@@ -975,7 +1026,7 @@ function createSafeComposer(parent) {
                     keepFollowingText();
                     reset();
                 }else say('');
-                returnFocus=true;
+                returnFocus=!item.trackingFocus;
             }
         }catch{
             // Roll back only our own still-bound write. Never clear another

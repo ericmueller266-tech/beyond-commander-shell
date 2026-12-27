@@ -905,7 +905,11 @@ async function checkSecondaryInputs(page, ui, site, event) {
       area.id='secondary';area.hidden=true;
       const header=document.createElement('h2');header.textContent=area.ariaLabel;area.append(header);
       if(edit){const ref=document.createElement('div');ref.dataset.messageId='52';ref.textContent='Original';area.append(ref);}
-      else area.append(document.createElement('canvas'));
+      else if(kind==='photo'){
+        const image=new Image(72,48);
+        image.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="72" height="48"/>';
+        area.append(image);
+      }else area.append(document.createElement('canvas'));
       const editor=document.createElement(/textnow|voice|pof|badoo/.test(site)?'textarea':'div');
       if(editor.tagName==='DIV'){
         editor.contentEditable='true';editor.role='textbox';editor.style.whiteSpace='pre-wrap';
@@ -942,6 +946,18 @@ async function checkSecondaryInputs(page, ui, site, event) {
       });
     });
   }
+  await openSecondary('photo');
+  await page.locator('#secondary img').evaluate(img=>img.decode());
+  await ui.until(s=>s.field.visible && s.field.placeholder==='添加配文' && !s.field.value);
+  const photo=page.locator('#secondary button span');
+  await page.locator('#secondaryField').evaluate(el=>el.fixture.draft='残留中文');
+  await photo.click();
+  assert.deepEqual(await page.evaluate(()=>secondaryResult),[],site+' stale photo caption');
+  await page.locator('#secondaryField').evaluate(el=>el.fixture.draft='');
+  await photo.click();
+  await ui.until(s=>s.field.visible && s.field.value==='Keep this chat draft');
+  assert.deepEqual(await page.evaluate(()=>secondaryResult),[''],site+' image without caption');
+  console.log('PASS image only, stale caption and retained main draft',site);
   for(const kind of ['caption','edit']){
     await openSecondary(kind);
     const editing=kind==='edit';
@@ -1000,6 +1016,39 @@ async function checkSecondaryInputs(page, ui, site, event) {
   }
 }
 
+// Inline uploads keep the original field, unlike a dedicated caption dialog.
+// Model the site clearing its editor after sending the previous text.
+async function checkInlinePhoto(page,ui,site){
+  await ui.click('field');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Backspace');
+  await ui.until(s=>s.field.value==='');
+  const before=await page.evaluate(()=>sent.slice());
+  await page.locator('#entry').evaluate(box=>{
+    const image=new Image(72,48);
+    image.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="72" height="48"/>';
+    const form=box.closest('form');
+    form.prepend(image);
+    window.draft='残留中文';
+    if('value' in box)box.value=draft;
+    else box.chooseEmoji('');
+    return image.decode();
+  });
+  await page.locator('#go').click();
+  assert.deepEqual(await page.evaluate(()=>sent),before,site+' inline image with residual text');
+  await page.locator('#entry').evaluate(box=>{
+    window.draft='';
+    if('value' in box)box.value='';
+    else box.chooseEmoji('');
+  });
+  await page.locator('#go').click();
+  await page.waitForFunction(n=>sent.length>n,before.length,{timeout:3500});
+  assert.deepEqual(await page.evaluate(()=>sent),[...before,['click','']],site+' inline image');
+  await page.locator('form img').evaluate(img=>img.remove());
+  await ui.until(s=>s.field.clickable && !s.field.value);
+  console.log('PASS inline photo button, blocked stale body and restored composer',site);
+}
+
 // Exercise the overlay at normal widths and the guarded native editor
 // on the same hosts in the compact fixtures below.
 async function safeRoutes(browser){
@@ -1030,6 +1079,12 @@ async function safeRoutes(browser){
       // and the click. Even the strip above the first line must accept input.
       await ui.until(s=>s.field.visible && s.field.clickable);
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      await ui.fill('field','one\ntwo\nthree');
+      await ui.until(s=>s.field.height>=60 && s.send.clickable && s.shield.visible);
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('Backspace');
+      await ui.until(s=>!s.field.value && s.field.height===21);
+      assert.equal(await page.locator('#ct-tab .bt-rail-language').textContent(),'英',site);
       const bar=await page.locator('#bt-safe-composer').boundingBox();
       await page.mouse.click(bar.x+20,bar.y+1);
       assert((await ui.snapshot()).field.focused,site+' top of input');
@@ -1065,6 +1120,7 @@ async function safeRoutes(browser){
       assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊'],[event,'OK']],site);
       assert.deepEqual(errors,[]);
       await checkSecondaryInputs(page,ui,site,event);
+      if(event==='click')await checkInlinePhoto(page,ui,site);
       assert.deepEqual(errors,[]);
       console.log('PASS safe input, IME, replacement, manual edits, emoji, click and Enter',site);
     }

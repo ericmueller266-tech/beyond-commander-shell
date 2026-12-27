@@ -72,7 +72,7 @@
       site.captionArea = captionArea;
       site.captionBoundary = captionArea;
       site.captionAction = spec.send;
-      site.watchCaption = el => watchPreviewMedia(el,captionArea);
+      site.watchCaption = el => site.watchStaged?.(el) || watchPreviewMedia(el,captionArea);
     }
   }
   function watchPreviewMedia(el,captionArea) {

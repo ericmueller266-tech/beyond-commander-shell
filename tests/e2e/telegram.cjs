@@ -62,6 +62,11 @@ const fixtures={
       // Keep the native-path coverage below and exercise full-width ProseMirror separately.
       await field.evaluate(n=>n.style.width='480px');
       const panel=await require('../fixtures/safe-panel.cjs')(page,session);
+      await panel.fill('field','one\ntwo\nthree');
+      await panel.until(s=>s.field.height>=60 && s.send.clickable && s.shield.visible);
+      await page.keyboard.press('Control+a');
+      await page.keyboard.press('Backspace');
+      await panel.until(s=>!s.field.value && s.field.height===21);
       await panel.fill('field','你好');
       await page.evaluate(version=>{
         const picker=document.createElement('div');
@@ -96,7 +101,7 @@ const fixtures={
       await page.evaluate(()=>{location.hash='#123';});
       await panel.until(s=>s.field.value==='Pending chat');
       assert.deepEqual(await sent(),['Hello 😊']);
-      await page.evaluate(()=>{
+      const openPhoto=()=>page.evaluate(()=>{
         const a=location.pathname==='/a/';
         const dialog=document.createElement('div');
         dialog.className=a?'Modal open':'popup popup-send-photo popup-new-media active';
@@ -113,6 +118,12 @@ const fixtures={
         body.addEventListener('input',()=>captionWrites.push(body.innerText));
         dialog.querySelector('button').onclick=()=>{captions.push(body.innerText);dialog.remove()};
       });
+      await openPhoto();
+      await panel.until(s=>s.field.visible&&s.field.placeholder==='添加配文');
+      await page.locator('[role=dialog] button:is([data-testid="attachment-send"],.simple-message-input-confirm)').click();
+      await panel.until(s=>s.field.value==='Pending chat');
+      assert.deepEqual(await page.evaluate(()=>captions.map(t=>t.trim())),['']);
+      await openPhoto();
       await panel.until(s=>s.field.visible&&s.field.placeholder==='添加配文');
       await panel.fill('field','测试配文');
       await page.keyboard.press('Enter');

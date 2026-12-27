@@ -165,6 +165,7 @@ function control(value=''){
   assert.ok(release(click));assert.equal(release(click),false);
   caption.value="What's it on?";await caption.fire('input');assert.ok(release(click));
   caption.value='。';await caption.fire('input');assert.ok(release(click));assert.equal(caption.value,'.');
+  caption.value='';await caption.fire('input');assert.ok(release(click),'image without caption');
   let resume;
   const holding=scheduler.enqueue({priority:0,run:()=>new Promise(resolve=>{resume=resolve;})});
   caption.value='旧说明';await caption.fire('input');now+=500;

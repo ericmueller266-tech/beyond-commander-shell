@@ -109,8 +109,8 @@ function createBTComposerAdapter(messages) {
   }
   // Caption routing and media verification must see the same preview even
   // when the site nests the text form inside a larger composer.
-  function sendArea(button) {
-    return independentDialog(button) || button.closest('footer,.CompositionArea') ||
+  function sendArea(button, inline=btSite.mediaArea?.(button)) {
+    return independentDialog(button) || inline || button.closest('footer,.CompositionArea') ||
       button.closest(composerScope) || button.form || button.closest('form') || button.closest(cards);
   }
   function hasPreview(area) {
@@ -124,9 +124,10 @@ function createBTComposerAdapter(messages) {
     if (!button) return null;
     const dialog=independentDialog(button);
     const form=button.form || button.closest('form');
-    const area=sendArea(button) || (special && button.closest(scopeSelector));
+    const inline=!dialog && btSite.mediaArea?.(button);
+    const area=sendArea(button,inline) || (special && button.closest(scopeSelector));
     if (!area) return null;
-    const preview=hasPreview(area);
+    const preview=!!inline || hasPreview(area);
     const recording=!!area.querySelector('[aria-label="Pause recording"],[aria-label="Stop recording"]');
     // A dialog's default submit still owns its external form, even without a preview.
     if (dialog && form && formFields(form).some(n=>!dialog.contains(n))) return false;

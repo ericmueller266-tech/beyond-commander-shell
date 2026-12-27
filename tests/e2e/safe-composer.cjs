@@ -47,6 +47,44 @@ const panel=require('../fixtures/safe-panel.cjs');
   });
   try {
     await host.attach(session,log);
+    // WhatsApp can finish updating the toolbar after the send has settled.
+    // insertText alone can restore focus in Chromium and hide a lost first key.
+    for(const target of ['button','mic','body','search','background','chat']){
+      await load();
+      await page.evaluate(()=>{
+        document.querySelector('#side').innerHTML='<input type="search" id="search">';
+      });
+      await fill('第一条');await enter();await wait('Hello');
+      if(target==='body')await ui.click('send');else await enter();
+      await expectSent('Hello');
+      await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done()))));
+      if(target==='search')await page.locator('#search').click();
+      if(target==='background')await page.mouse.click(280,200);
+      if(target==='chat')await change();
+      await page.evaluate(target=>{
+        if(target==='button'){
+          const go=document.querySelector('#go');
+          go.hidden=false;
+          go.focus();
+        }else if(target==='mic')document.querySelector('#mic').focus();
+        else if(target==='body' || target==='chat')document.activeElement.blur();
+      },target);
+      await page.keyboard.type('Next');
+      const follow=['button','mic','body'].includes(target);
+      const {field}=await ui.snapshot();
+      assert.equal(field.focused,follow,'post-send focus: '+target);
+      assert.equal(field.value,follow?'Next':'','first keystrokes: '+target);
+      if(target==='search')assert.equal(await page.locator('#search').inputValue(),'Next');
+      if(follow){
+        await session.send('Input.imeSetComposition',{text:'ni',selectionStart:2,selectionEnd:2});
+        await wait('Nextni');
+        await page.keyboard.insertText('你好');await wait('Next你好');
+      }
+      assert.deepEqual(await sent(),['Hello']);
+      assert.equal(await native(),'');
+      assert.deepEqual(await page.evaluate(()=>edits.filter(t=>/Next|ni|你好/.test(t))),[]);
+    }
+    console.log('PASS delayed toolbar focus and blur, real next keys, IME isolation and deliberate focus changes');
     await load();
     await ui.until(s=>s.field.visible);
     const returnToFirst=()=>page.evaluate(()=>{
@@ -192,12 +230,25 @@ const panel=require('../fixtures/safe-panel.cjs');
     await language.waitFor({state:'attached'});
     const badge=page.locator('#bt-rail .bt-rail-brand');
     assert.equal(await badge.locator('strong').textContent(),'EN');
+    const tab=page.locator('#ct-tab');
+    await page.locator('#bt-rail [data-bt-action="more"]').click();
+    await page.locator('#bt-more-tools button').filter({hasText:'收起'}).click();
+    await tab.waitFor({state:'visible'});
+    assert.equal(await tab.textContent(),'英');
+    await page.evaluate(()=>{window.thread=document.querySelector('#main');thread.remove();});
+    await tab.locator('.bt-rail-language svg').waitFor({state:'visible'});
+    await tab.click();
+    await badge.locator('svg').waitFor({state:'visible'});
+    assert.doesNotMatch(await badge.getAttribute('title'),/英语/);
+    await page.evaluate(()=>document.querySelector('#app').append(thread));
+    await badge.locator('strong').waitFor({state:'visible'});
     await badge.click();
     await language.waitFor({state:'visible'});
-    for(const id of ['tr','gd','yue','ja','zh-CN']){
+    for(const id of ['de','vi','tr','gd','yue','ja','zh-CN']){
       await language.selectOption(id);
       const label=(await language.locator('option:checked').innerText()).split('（')[0];
       assert.equal((await badge.locator('span').innerText()).replace(/\s/g,''),label);
+      assert.equal(await tab.textContent(),label[0]);
       assert(await badge.evaluate(n=>n.scrollWidth<=n.clientWidth && n.scrollHeight<=n.clientHeight));
     }
     await badge.click();

@@ -1,4 +1,26 @@
 function googleVoice() {
+  // The MMS button and thumbnail strip are siblings of the input row.
+  // Exclude the gallery launcher, avatars and images from the message list.
+  function entry(n) {
+    if (!n || n.closest('dialog,[role=dialog],gv-message-list')) return null;
+    return n.closest('.message-entry-container,gv-message-compose') || n.closest('gv-message-entry');
+  }
+  const preview='gv-attachment-preview,gv-message-attachment,[class*=attachment-preview i],[class*=media-preview i],[class*=thumbnail i]';
+  function thumbnails(area) {
+    if (!area) return [];
+    return [...area.querySelectorAll('img,'+preview+',[style*="background-image"]')].filter(n=>{
+      if(n.closest('gv-message-list,gv-avatar,gv-message-actions,[data-tr-owned],[data-emoji],.emoji,[hidden]'))return false;
+      const wrapped=n.closest(preview);
+      if(!wrapped && n.closest('button,[role=button]'))return false;
+      if(!n.getClientRects().length || getComputedStyle(n).visibility!=='visible')return false;
+      return n.matches('img') ? !!(n.currentSrc || n.getAttribute('src')) :
+        !!wrapped && getComputedStyle(n).backgroundImage.startsWith('url(');
+    });
+  }
+  function mediaArea(n) {
+    const area=entry(n);
+    return thumbnails(area).length ? area : null;
+  }
   return {
     enterOnly: false,
     emojiPicker: 'gv-emoji-picker',
@@ -6,8 +28,28 @@ function googleVoice() {
     secondary: chatDialogs('gv-message-entry,gv-message-compose,gv-message-list,main[data-conversation-id]',
       'textarea,gv-message-entry [contenteditable=true]'),
     active: () => location.pathname.includes('/messages'),
+    mediaArea,
+    isCaptionSend: b => /^(?:send\s*)?(?:MMS|彩信)$/i.test((b.innerText || '').trim()) && !!mediaArea(b),
 // #messages
+    stagedImages(el) {
+      const images=thumbnails(entry(el));
+      return images.length && images.every(n=>!n.matches('img') || n.complete && n.naturalWidth) ? images : null;
+    },
+    watchStaged(el) {
+      const area=mediaArea(el);
+      if (!area) return null;
+      const key=n=>JSON.stringify([n.closest('[data-attachment-id]')?.dataset.attachmentId,
+        n.matches('img') ? [n.src,n.currentSrc] : getComputedStyle(n).backgroundImage]);
+      const url=location.href,images=thumbnails(area),sources=images.map(key);
+      return ()=>{
+        const now=thumbnails(area);
+        return url===location.href && entry(el)===area && now.length===images.length &&
+          now.every((n,i)=>n===images[i] && key(n)===sources[i]);
+      };
+    },
     safeArea(el) {
+      const staged=mediaArea(el);
+      if (staged) return {footer:staged,staged:true};
       const footer=el.closest('gv-message-entry,gv-message-compose,footer,[data-testid*=compose i]') || (el.matches('textarea[placeholder*=message i]') &&
         el.parentElement);
       return footer && {footer};
@@ -382,6 +424,7 @@ function googleVoice() {
                   )
                     return;
                   if (
+                    mediaArea(entries[0]) ||
                     [...document.querySelectorAll('gv-message-entry input[type=file]')].some(
                       (n) => n.files?.length,
                     ) ||

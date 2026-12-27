@@ -1,3 +1,8 @@
+function paintSignalRailLanguage(){
+  const id=state.activeId ? cfg.lang : null;
+  paintRailLanguage(document.querySelector('#bt-rail .bt-rail-brand'),id,langs);
+  paintRailLanguage(document.querySelector('#bt-rail .bt-rail-language'),id,langs,true);
+}
 function installSignalRail(fold,bar,el,library){
   const view=document.getElementById('conversationView');
   const rail=el('nav',undefined,view);
@@ -6,7 +11,7 @@ function installSignalRail(fold,bar,el,library){
   const brand=el('button',undefined,rail);
   brand.type='button';
   brand.className='bt-rail-brand';
-  paintRailLanguage(brand,cfg.lang,langs);
+  paintSignalRailLanguage();
   brand.onclick=()=>{fold.open=true;};
   const dock=el('aside',undefined,view);
   dock.id='bt-dock';
@@ -96,7 +101,10 @@ function installSignalRail(fold,bar,el,library){
       tool(controls.get('气泡外观'),'appearance','气泡外观','type'));
     const expand=el('button',undefined,rail);
     expand.type='button';expand.className='bt-rail-btn';expand.title='展开侧边栏';expand.setAttribute('aria-label',expand.title);btIcon('chevLeft',expand);
-    el('span','B',expand).setAttribute('aria-hidden','true');
+    const short=el('span',undefined,expand);
+    short.className='bt-rail-language';
+    short.setAttribute('aria-hidden','true');
+    paintSignalRailLanguage();
     const collapse=tool(el('button',undefined,rail),'collapse','收起侧边栏','chevRight');
     collapse.type='button';
     collapse.onclick=()=>{

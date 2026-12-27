@@ -332,7 +332,7 @@ module.exports.translationPanels = function(pub){
   fs.writeFileSync(media,css.replace(/\/\* Add exactly one tool slot[^]*?@media\(max-width:720px\)\s*\{[^]*?\n\}/,''));
 
   edit(path.join(pub,'workspace-tools.js'),[
-    ["function paintEnvironment(){const scope=environmentScope();","function paintEnvironment(){paintRailLanguage(document.querySelector('#bt-rail .bt-rail-brand'),cfg.lang,langs);const scope=environmentScope();"],
+    ["function paintEnvironment(){const scope=environmentScope();","function paintEnvironment(){paintSignalRailLanguage();const scope=environmentScope();"],
     ["pick.title=laneDestination(v);","pick.title=laneDestination(v);const dest=pick.parentElement.querySelector('.ct-dest');if(dest)dest.textContent=pick.title;"],
     ["document.querySelector('#app').prepend(top);","document.querySelector('.composer-safety').prepend(top);"],
     ["const bar=el('div',undefined,top);bar.className='workspace-bar';","const bar=el('div');bar.className='workspace-bar';"],
