@@ -4,7 +4,8 @@ function telegram() {
   const scope = () => webA() ? '#MiddleColumn .Composer' : '.chat.active .chat-input-main';
   const composer = () => scope() + (webA() ? ' [data-testid="message-input"]' :
     ' .input-message-input[data-chat-input-editor="tiptap"]') + '[role="textbox"][contenteditable="true"]';
-  const thread = () => /^#(?:-?\d+|@[\w]+)(?:$|[/?_&])/.test(location.hash) ? location.href : '';
+  const peer = () => /^#(?:-?\d+|@[\w]+)(?=$|[/?_&])/.exec(location.hash)?.[0] || '';
+  const thread = () => peer() ? location.href : '';
   const caption = () => webA() ? '#caption-input-text [data-testid="caption-input"][contenteditable=true]' :
     '.simple-message-input-container .input-message-input.simple-message-input-input[contenteditable=true]';
   const preview = () => webA() ? '.Modal,[role=dialog]' : '.popup-send-photo.popup-new-media';
@@ -62,6 +63,7 @@ function telegram() {
       return {
         composerSelector: composer(),
         hasThread: () => !!thread(),
+        sendAddress: peer,
         getContactKey: () => JSON.stringify([location.origin, 'thread', thread()]),
         sender: el => el.closest('.Message.own,.bubble.is-out') ? '我' : '对方',
         readText(el) {

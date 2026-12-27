@@ -93,7 +93,9 @@ function whatsapp() {
       !line.contains(source) && (source.compareDocumentPosition(line)&Node.DOCUMENT_POSITION_FOLLOWING) &&
       picker.querySelector(glyph) && b.querySelector(glyph));
   }
-  function editSave(dialog){
+  // The lock must recognise each potential Save, even if the toolbar is
+  // being rebuilt. Dispatch still requires one unambiguous action.
+  function editSave(dialog,candidate){
     const fields=dialog.querySelectorAll('[contenteditable=true],textarea,input[type=text]');
     if(fields.length!==1)return null;
     const tick=/^(?:(?:wds-)?ic-)?(?:checkmark|check)(?:-small|-medium|-large|-filled|-bold)?$/i;
@@ -118,10 +120,14 @@ function whatsapp() {
       const isSend=/(?:^|-)send(?:-|$)/i;
       if(titles.some(t=>isSend.test(t)) || icons.some(n=>isSend.test(n.dataset.icon) ||
           isSend.test(n.dataset.testid) && !((check || row) && n.dataset.testid==='compose-btn-send')) ||
-          !check && !row && sendLabel.test(label))return null;
+          !check && !row && sendLabel.test(label)){
+        if(!candidate)return null;
+        continue;
+      }
       if(save.test(label) || check && editTitle.test(label) ||
           (check || row) && (sendLabel.test(label) || confirm.test(label)))saves.push(b);
     }
+    if(candidate)return saves.includes(candidate) ? candidate : null;
     return saves.length===1 ? saves[0] : null;
   }
   function nativeEdit(footer){
@@ -252,8 +258,7 @@ function whatsapp() {
     isEditConfirm(b){
       const dialog=editDialog(b);
       if(!dialog)return false;
-      const save=editSave(dialog);
-      if(save)return save===b;
+      if(editSave(dialog,b))return true;
       // A click on an ambiguous, unnamed edit action must still enter the
       // guard. Only nativeEdit can authorize a unique target for dispatch.
       return b.matches('button[type=button]') && !b.closest('header,[role=row],[role=menu]') &&
@@ -546,13 +551,12 @@ function whatsapp() {
           // Bind pending work to the underlying chat and original message.
           const main=document.querySelector('#main'),thread=main && waStamp(main);
           const original=()=>dialog.querySelector('.message-out,[data-testid="msg-container"]') || editRowSource(dialog);
-          const bubble=original(),message=bubble?.closest('[data-id],[data-message-id]');
-          const key=()=>message?.dataset.id || message?.dataset.messageId;
+          const bubble=original();
+          // A clock update or a newly rendered translation does not change the original.
+          const key=()=>editPreviewKey(dialog,bubble,'[data-tr-owned],[data-testid="msg-meta"],[data-testid="message-time"],time,svg');
           const before=key();
-          const preview=!before && bubble?.matches('.selectable-text.copyable-text') ? bubble.textContent : null;
           return ()=>dialog===editDialog(input) && main===document.querySelector('#main') &&
-            (!main || thread===waStamp(main)) && bubble===original() && before===key() &&
-            (preview===null || preview===bubble.textContent);
+            (!main || thread===waStamp(main)) && bubble===original() && before===key();
         },
         picking: (el) =>
           !!el &&

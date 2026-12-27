@@ -220,9 +220,14 @@ const fixtures={
         return 'ok';
       };
       await field.press('Enter');
-      await page.waitForFunction(()=>sent.length===3);
+      await page.locator('#ct-toast').filter({hasText:'不一致'}).waitFor();
       delete hooks.verifyDraft;
       assert.ok(switched);
+      assert.deepEqual(await sent(),['Hi','Hello']);
+      assert.equal(await field.innerText(),'Check');
+      await page.evaluate(()=>location.hash='#123');
+      await field.press('Enter');
+      await page.waitForFunction(()=>sent.length===3);
       assert.deepEqual(await sent(),['Hi','Hello','Check']);
       await page.evaluate(()=>sent.splice(2));
 

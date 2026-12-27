@@ -1202,6 +1202,35 @@ const panel=require('../fixtures/safe-panel.cjs');
     pendingEdit.resume();
     await ui.until(s=>!s.field.busy);
     assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
+    for(const change of ['body','emoji','identity','metadata']){
+      await openEdit();
+      await fill('My revision');
+      const check=holdCheck('send');
+      if(change==='emoji')await page.locator('#save-edit svg').click();
+      else await enter();
+      await check.ready();
+      await page.locator('#edit-dialog .message-out').evaluate((bubble,kind)=>{
+        if(kind==='body')bubble.querySelector('span').firstChild.data='Different message ';
+        if(kind==='emoji')bubble.querySelector('img').alt='😅';
+        if(kind==='identity')bubble.dataset.messageId='different-id';
+        if(kind==='metadata'){
+          const time=document.createElement('span');
+          time.dataset.testid='msg-meta';
+          time.textContent='12:30';
+          bubble.append(time);
+        }
+      },change);
+      check.resume();
+      if(change==='metadata')await checkEdit('My revision');
+      else{
+        await ui.until(s=>!s.field.busy);
+        assert.deepEqual(await saved(),[],change);
+        assert.deepEqual(await sent(),[]);
+        await wait('My revision');
+        assert.equal(await native(),'old draft');
+      }
+    }
+    console.log('PASS edit preview body, emoji and identity changes cancel save, metadata changes do not');
     console.log('PASS edit row preserves translated drafts, rejects conflicting controls and changed messages');
     await openEdit();
     const checks=log.filter(m=>m==='verifyDraft').length;

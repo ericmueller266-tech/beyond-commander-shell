@@ -1085,11 +1085,12 @@ function looksLikeAnswer(text, source) {
     function sync(target) {
         const next = choose(target);
         const mark = stamp(next);
-        // Legacy editors defer preference changes during the final check. A safe
-        // field already accepts the next draft, so switch its owner before input.
-        if (next && next === editor && mark !== context && gate.verifying() && !safeComposer?.accepts(next)) return editor;
         // Some sites reuse the same editable for a new message and for editing an old one.
         const surface = btSite.editDialog?.(next) || null;
+        // Native sends recheck the recipient independently. Defer unrelated URL
+        // and preference updates, but switch a safe field before its next input.
+        if (next && next === editor && surface === editSurface && (mark !== context || editorUrl !== location.href) &&
+            gate.verifying() && !safeComposer?.accepts(next)) return editor;
         if (next !== editor || mark !== context || surface !== editSurface || editorUrl !== location.href) {
             const restoreDraft=safeComposer?.switchChat(next,mark,editor,context,editSurface);
             editSurface=surface;
