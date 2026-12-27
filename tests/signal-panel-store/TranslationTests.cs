@@ -112,6 +112,10 @@ static partial class BridgeDiffTests
         Add("hymt","Hello","es",Response("context exceeded",400),Hy("Ho","length"),Hy("Hola"));
         Add("hymt","Hello","zh-CN",Hy("你好"));
         Add("hymt","brb","zh-CN",Hy("马上回来"));
+        int spanish=cases.Count;
+        Add("hymt","Me cuadra.","zh-CN",Hy("我觉得合适。"));
+        Add("hymt","Sí, me cuadra.","zh-CN",Hy("对，我觉得合适。"));
+        Add("hymt","No me cuadra.","zh-CN",Hy("说不通。"));
         Add("hymt","一言为定","en",Hy("It's a deal."));
         Add("hymt","Please send $45 today","es",Hy("Hoy"),Hy("Hoy $45"));
         Add("hymt","Call 1234","es",Hy("Llame"),Hy("Otra"));
@@ -204,6 +208,12 @@ static partial class BridgeDiffTests
             using var body=new MemoryStream(Encoding.UTF8.GetBytes(cases[i]["request"].ToJsonString()));
             var result=await translation.Post(body,default);
             var actual=new JsonObject { ["status"]=result.Status,["body"]=result.Body,["calls"]=mock.Calls };
+            if(i>=spanish && i<spanish+3)
+            {
+                string prompt=mock.Calls.Count==1?(string)mock.Calls[0]["body"]["messages"][0]["content"]:null;
+                Check(result.Status==200 && prompt!=null && prompt.Contains("说不通")== (i==spanish+2),
+                    "translation: Spanish negative reference only for explicit no, case "+(i-spanish));
+            }
             if(i==retry429)
             {
                 Check((double)expected[i]["status"]==400 && expected[i]["body"]["retryAfter"]==null &&
