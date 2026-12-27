@@ -1007,11 +1007,11 @@ const panel=require('../fixtures/safe-panel.cjs');
     }
     console.log('PASS independent pure file, picture, video and voice with unrelated Chinese draft');
     // A portal edits a previous message while the chat underneath still has both drafts.
-    const openEdit=async (heading='编辑消息',icon='wds-ic-checkmark',initial='Morning',webRow=false)=>{
+    const openEdit=async (heading='编辑消息',icon='wds-ic-checkmark',initial='Morning',webRow=false,splitPreview=false)=>{
       await load();
       await fill('待发草稿');
       await page.evaluate(()=>draft('old draft'));
-      await page.evaluate(({heading,icon,initial,webRow})=>{
+      await page.evaluate(({heading,icon,initial,webRow,splitPreview})=>{
         const dialog=document.createElement('div');
         dialog.id='edit-dialog';
         dialog.setAttribute('role','dialog');
@@ -1036,6 +1036,13 @@ const panel=require('../fixtures/safe-panel.cjs');
             '<div style="flex:1;white-space:pre-wrap" contenteditable="true" role="textbox" id="caption" aria-label="消息"></div>'+
             '<button aria-label="表情">☺</button><button id="save-edit" type="button"><span data-icon="'+icon+'"><svg width="20" height="20"><path d="M1 10 L8 17 L18 3"/></svg></span></button></div>';
           dialog.querySelector('.message-out span').prepend(initial+' ');
+          if(splitPreview){
+            const bubble=dialog.querySelector('.message-out');
+            const first=document.createElement('p'),second=document.createElement('p');
+            first.append(bubble.firstChild.firstChild);
+            second.append(bubble.querySelector('img'));
+            bubble.replaceChildren(first,second);
+          }
         }
         document.body.append(dialog);
         window.saved=[];
@@ -1055,7 +1062,7 @@ const panel=require('../fixtures/safe-panel.cjs');
           }
         }
         dialog.querySelector('#caption').focus();
-      },{heading,icon,initial,webRow});
+      },{heading,icon,initial,webRow,splitPreview});
       await page.waitForFunction(text=>captionText()===text,initial+' 😍');
       await ui.until(s=>s.field.visible && s.field.placeholder==='编辑消息' && s.field.value===initial+' 😍');
       assert.equal(await page.evaluate(()=>document.activeElement.id),'bt-safe-composer');
@@ -1204,8 +1211,9 @@ const panel=require('../fixtures/safe-panel.cjs');
     pendingEdit.resume();
     await ui.until(s=>!s.field.busy);
     assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
-    for(const change of ['body','emoji','identity','metadata']){
-      await openEdit();
+    for(const change of ['body','emoji','identity','paragraph','blank-paragraph','wrapper','metadata']){
+      if(change==='blank-paragraph')await openEdit('编辑消息','wds-ic-checkmark','Morning',false,true);
+      else await openEdit();
       await fill('My revision');
       const check=holdCheck('send');
       if(change==='emoji')await page.locator('#save-edit svg').click();
@@ -1215,6 +1223,17 @@ const panel=require('../fixtures/safe-panel.cjs');
         if(kind==='body')bubble.querySelector('span').firstChild.data='Different message ';
         if(kind==='emoji')bubble.querySelector('img').alt='😅';
         if(kind==='identity')bubble.dataset.messageId='different-id';
+        if(kind==='blank-paragraph')bubble.firstChild.insertAdjacentHTML('afterend','<p><br></p>');
+        if(kind==='paragraph'||kind==='wrapper'){
+          const p=document.createElement('p');
+          p.append(...bubble.firstElementChild.childNodes);
+          bubble.replaceChildren(p);
+          if(kind==='paragraph'){
+            const next=document.createElement('p');
+            next.append(p.lastChild);
+            p.after(next);
+          }
+        }
         if(kind==='metadata'){
           const time=document.createElement('span');
           time.dataset.testid='msg-meta';
@@ -1223,7 +1242,7 @@ const panel=require('../fixtures/safe-panel.cjs');
         }
       },change);
       check.resume();
-      if(change==='metadata')await checkEdit('My revision');
+      if(change==='metadata'||change==='wrapper')await checkEdit('My revision');
       else{
         await ui.until(s=>!s.field.busy);
         assert.deepEqual(await saved(),[],change);
@@ -1232,7 +1251,7 @@ const panel=require('../fixtures/safe-panel.cjs');
         assert.equal(await native(),'old draft');
       }
     }
-    console.log('PASS edit preview body, emoji and identity changes cancel save, metadata changes do not');
+    console.log('PASS edit preview body, emoji and identity changes cancel save, paragraph changes cancel save, wrapper and metadata changes do not');
     console.log('PASS edit row preserves translated drafts, rejects conflicting controls and changed messages');
     await openEdit();
     const checks=log.filter(m=>m==='verifyDraft').length;

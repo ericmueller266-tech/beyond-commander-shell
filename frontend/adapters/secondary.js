@@ -41,14 +41,25 @@
       const walker=document.createTreeWalker(ref,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT,ignore ? {
         acceptNode:n=>n.nodeType===1 && n.matches(ignore) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
       } : null);
-      let text='';
+      // A single wrapper must not change the key. A paragraph containing
+      // only a placeholder BR still occupies a line between its neighbours.
+      const blocks=[];
+      let lastBlock;
       for(let n=walker.nextNode();n;n=walker.nextNode()){
-        if(n.nodeType===3){text+=n.data;continue;}
-        if(n.matches('[data-id],[data-message-id]'))parts.push([n.dataset.id,n.dataset.messageId]);
-        if(n.matches('img'))text+=n.alt || n.dataset.emoji || n.getAttribute('src') || '';
-        else if(n.matches('br'))text+='\n';
+        let fragment;
+        if(n.nodeType===3)fragment=n.data;
+        else{
+          if(n.matches('[data-id],[data-message-id]'))parts.push([n.dataset.id,n.dataset.messageId]);
+          if(n.matches('img'))fragment=n.alt || n.dataset.emoji || n.getAttribute('src');
+          else if(n.matches('br'))fragment='\n';
+        }
+        if(!fragment)continue;
+        const block=n.parentElement.closest('p,div,li,pre,blockquote');
+        if(block!==lastBlock)blocks.push('');
+        blocks[blocks.length-1]+=fragment;
+        lastBlock=block;
       }
-      parts.push(text);
+      parts.push(blocks.map(text=>text==='\n'?'':text).join('\n'));
     }
     return JSON.stringify(parts);
   }
