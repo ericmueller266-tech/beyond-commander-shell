@@ -1167,9 +1167,19 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await unreadRow.hover();await peek.filter({hasText:'temporary'}).waitFor();
  await peek.hover();await peek.waitFor({state:'detached',timeout:4000});
  await page.mouse.move(450,200);
- hooks.sdPeek=async()=>{await new Promise(r=>setTimeout(r,550));return [{line:'stale reply'}];};
+ // 先验证列表摘要，再让迟到的结果返回。机器繁忙时，首次可见性检查本身可能超过 550 ms。
+ const releasePeek=Promise.withResolvers();
+ let previewRequest;
+ hooks.sdPeek=async({id})=>{
+   previewRequest=id;
+   await Promise.all([releasePeek.promise,new Promise(r=>setTimeout(r,550))]);
+   return [{line:'stale reply'}];
+ };
  await unreadRow.hover();await peek.waitFor();assert.equal(await peek.textContent(),'12');
- await page.mouse.move(450,200);await page.waitForTimeout(750);
+ await page.mouse.move(450,200);
+ releasePeek.resolve();
+ await page.waitForTimeout(750);
+ assert.equal(previewRequest,'demo-B');
  assert.equal(await peek.count(),0);
  assert.equal(await unreadRow.getAttribute('data-preview-clicked'),null,'hover preview must not select the conversation');
  await run('__sdGate.beat()');
