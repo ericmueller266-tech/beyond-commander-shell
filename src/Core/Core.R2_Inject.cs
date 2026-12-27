@@ -903,6 +903,13 @@ internal static partial class Core
                 case "sdTyping":
                     v=await SignalTyping(page,ctx,key,d);
                     break;
+                case "googleTranslate":
+                    if (!DraftSessionReady(page,ctx,key) || quitting || away() || appLock?.Locked == true ||
+                        activeTab() is not Tab tab || tab.key != key || !tab.OwnsWindow ||
+                        !WindowIntent.InFront(hostHwnd, tab.hwnd, W.GetForegroundWindow()))
+                        throw new Exception("请在当前聊天窗口打开谷歌翻译");
+                    v = JsonValue.Create(ToggleGoogleTranslate(mainWin));
+                    break;
                 case "replyRead":
                 case "replyDue":
                     if(page.ctx==ctx&&!page.green&&tabs.FirstOrDefault(t=>t.key==key) is Tab reminder &&
@@ -917,6 +924,7 @@ internal static partial class Core
                 case "hello":
                     if (ctx <= 0 || page.ctx != ctx || page.cdp.Closed || quitting) return;
                     page.chat = true; page.helloAt = Now; page.origin = J.Str(J.Get(d, "url")) ?? "";
+                    if (googleWindow != null) PaintGoogleButton(page);
                     return;
                 case "sharedReplies":
                     if(page.ctx!=ctx||!page.chat||page.green||string.IsNullOrEmpty(key))throw new Exception("聊天窗口未就绪");

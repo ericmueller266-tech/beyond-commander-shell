@@ -77,7 +77,7 @@ internal static partial class Core
             {
                 W.SetOwner(h, hostHwnd);
                 W.SetExStyle(h, exStyle & ~WS_EX_APPWINDOW);
-                after = desktopPet?.WorkspaceAnchor(hostHwnd) ?? 0;
+                after = WorkspaceAnchor();
             }
             bool positioned = timedNative(phase + " position", () => W.SetWindowPos(h, after, origin.x, origin.y,
                 rect.right - rect.left, rect.bottom - rect.top, W.SWP.NOACTIVATE | W.SWP.NOOWNERZORDER | W.SWP.FRAMECHANGED |

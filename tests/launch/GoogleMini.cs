@@ -1,0 +1,126 @@
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using System.Text;
+
+namespace BeyondShell;
+
+internal static partial class Core
+{
+    static void CheckGoogleMini(bool windows)
+    {
+        static void Require(bool result, string reason)
+        {
+            if (!result) throw new Exception("Google mini: " + reason);
+        }
+        static void Until(Func<bool> ready, string reason)
+        {
+            var start = Environment.TickCount64;
+            while (!ready())
+            {
+                Application.DoEvents();
+                if (Environment.TickCount64 - start > 15000) throw new Exception("Google mini timeout: " + reason);
+                Thread.Sleep(10);
+            }
+        }
+        Require(GoogleTranslateWindow.Allowed(GoogleTranslateWindow.StartUrl, false), "official origin");
+        foreach (string url in new[]{"http://translate.google.com/", "https://translate.google.com.example.org/", "https://translate.google.com:8080/", "https://accounts.google.com/", "file:///tmp/a"})
+            Require(!GoogleTranslateWindow.Allowed(url, true), "unexpected navigation");
+        using var host = new Form { StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(10,10,565,520) };
+        using var chat = new Form { Owner = host };
+        using var second = new Form { Owner = host };
+        try
+        {
+            if (windows)
+            {
+                host.Show();
+                hostHwnd = host.Handle;
+                chat.Show();
+                Require(ToggleGoogleTranslate(host), "open");
+            }
+            using var mini = windows ? googleWindow : new GoogleTranslateWindow(host) {
+                Opacity = 0, Location = new Point(-16000,-16000)
+            };
+            Require(mini.Owner == host && !mini.TopMost && mini.FormBorderStyle == FormBorderStyle.None, "modeless ownership");
+            // Intercept before the first navigation, including favicon loads. No Google requests in CI.
+            WebView2 view = null;
+            int loads = 0;
+            string failure = null;
+            mini.ControlAdded += (_, e) => {
+                if (e.Control is not WebView2 web) return;
+                view = web;
+                web.CoreWebView2InitializationCompleted += (_, init) => {
+                    if (!init.IsSuccess) { failure = "WebView2 initialization " + init.InitializationException; return; }
+                    var core = web.CoreWebView2;
+                    core.NavigationCompleted += (_, result) => { if (!result.IsSuccess) failure = "navigation " + result.WebErrorStatus; };
+                    core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+                    core.WebResourceRequested += (_, req) => {
+                        var body = "<header id=gb>Toolbar</header><section role=main><textarea>sample</textarea><output>result</output></section>";
+                        if (req.ResourceContext == CoreWebView2WebResourceContext.Document) loads++;
+                        req.Response = core.Environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(body)), 200, "OK", "Content-Type: text/html");
+                    };
+                };
+            };
+            if (windows)
+            {
+                var close = mini.Controls.OfType<Button>().Single(b=>b.AccessibleName=="关闭谷歌翻译");
+                nint Hit(int x, int y)
+                {
+                    var pt = mini.PointToScreen(new Point(x,y));
+                    return W.SendMessageW(mini.Handle,0x0084,0,(ushort)pt.X | ((int)(ushort)pt.Y << 16));
+                }
+                Require(Hit(mini.Width/2,15)==W.HTCAPTION && Hit(close.Left+4,close.Top+4)!=W.HTCAPTION && Hit(30,100)!=W.HTCAPTION, "drag target");
+                var position = mini.Location = new Point(host.Right+12,65);
+                Require(!host.Bounds.IntersectsWith(mini.Bounds), "place outside the workspace");
+                second.Show();
+                for(int i=0; i<12; ++i)
+                {
+                    var current = i%2==0 ? second : chat;
+                    var tab = new Tab { mode = "dock", hwnd = current.Handle, windowPid = (uint)Environment.ProcessId };
+                    host.Activate();
+                    current.Activate();
+                    Application.DoEvents();
+                    var focus = W.GetForegroundWindow();
+                    KeepGoogleAbove(tab);
+                    Application.DoEvents();
+                    Require(focus == W.GetForegroundWindow(), "tool took foreground");
+                    if (focus == current.Handle)
+                        Require(IsAboveInWorkspace(mini.Handle,current.Handle), "browser covered the tool");
+                    Require(mini.Visible && googleWindow == mini && host.OwnedForms.OfType<GoogleTranslateWindow>().Count()==1, "tool lifetime");
+                    Require(mini.Location == position, "tool moved to " + mini.Location);
+                    Require(WorkspaceAnchor() == mini.Handle, "tool owner or visibility");
+                }
+                host.Hide();
+                Require(!mini.Visible, "tray");
+                host.Show();
+                Require(mini.Visible && mini.Location==position, "tray restore");
+                mini.Suspend(true);
+                Require(!mini.Visible, "lock");
+                mini.Suspend(false);
+                Require(mini.Visible && googleWindow == mini, "unlock preserves window");
+                Require(!ToggleGoogleTranslate(host) && googleWindow == null && mini.IsDisposed, "toggle close");
+                Require(ToggleGoogleTranslate(host), "reopen");
+                googleWindow.Controls.OfType<Button>().Single(b=>b.AccessibleName=="关闭谷歌翻译").PerformClick();
+                Require(googleWindow == null, "title bar close");
+                Console.WriteLine("PASS Google mini title hit test, external placement, 12 browser switches, tray, lock and both close paths");
+                return;
+            }
+            mini.Show();
+            Until(() => failure != null || mini.Controls.OfType<Button>().Any(b => b.AccessibleName==null && b.Enabled) ||
+                (view != null && loads > 0 && mini.Controls[0] == view), "render");
+            Require(failure == null && loads == 1 && mini.Controls[0] == view, failure ?? "initial render " + loads);
+            var settings = view.CoreWebView2.Settings;
+            Require(!settings.AreHostObjectsAllowed && !settings.IsWebMessageEnabled, "no host bridge");
+            var check = view.CoreWebView2.ExecuteScriptAsync("!document.querySelector('header').offsetHeight && !!document.querySelector('textarea').offsetHeight && !!document.querySelector('output').offsetHeight");
+            Until(() => check.IsCompleted, "layout");
+            Require(check.Result == "true", "compact page");
+            mini.Close();
+            Require(view.IsDisposed, "browser disposal");
+            Console.WriteLine("PASS Google mini WebView2 isolation, compact layout and disposal");
+        }
+        finally
+        {
+            googleWindow?.Close();
+            hostHwnd = 0;
+        }
+    }
+}

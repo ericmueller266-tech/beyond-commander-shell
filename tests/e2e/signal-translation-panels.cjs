@@ -186,9 +186,51 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     assert.equal(await target.locator('span').innerText(),'中文');
     await sendLanguage.selectOption('en');
     await page.locator('#bt-dock header button').click();
-    assert.deepEqual(await rail.locator('[data-bt-action]').evaluateAll(nodes=>nodes.map(n=>n.dataset.btAction)),['translate','replies','crm','media','replyClock','tools','more','settings','appearance','collapse']);
+    assert.deepEqual(await rail.locator('[data-bt-action]').evaluateAll(nodes=>nodes.map(n=>n.dataset.btAction)),['translate','googleTranslate','replies','crm','media','replyClock','tools','more','settings','appearance','collapse']);
+    const google=rail.locator('[data-bt-action=googleTranslate]');
+    await page.evaluate(()=>{
+      window.savedOpen=window.open;
+      window.miniCalls=[];
+      window.open=(url,name,features)=>{
+        const popup={url,name,features,closed:false,close(){this.closed=true;}};
+        window.miniCalls.push(popup);
+        return popup;
+      };
+    });
+    await google.click();
+    await target.click();
+    await page.locator('#bt-dock header button').click();
+    assert.deepEqual(await page.evaluate(()=>window.miniCalls.map(p=>[p.url,p.closed,p.opener])),
+      [['https://translate.google.com/?hl=zh-CN&sl=auto&tl=en&op=translate',false,null]]);
+    await google.click();
+    assert.deepEqual(await page.evaluate(()=>window.miniCalls.map(p=>p.closed)),[true]);
     const more=rail.locator('[data-bt-action=more]');
     const menu=page.locator('#bt-more-tools');
+    const cdp=await page.context().newCDPSession(page);
+    const {frameTree}=await cdp.send('Page.getFrameTree');
+    const {executionContextId:contextId}=await cdp.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+    const evaluate=async expression=>{
+      const {result,exceptionDetails}=await cdp.send('Runtime.evaluate',{expression,contextId,awaitPromise:true,returnByValue:true});
+      assert.equal(exceptionDetails,undefined,exceptionDetails?.exception?.description);
+      return result.value;
+    };
+    const inject=process.argv[3]||'payload/resources/app/patch/inject';
+    await evaluate(fs.readFileSync(path.resolve(inject,'bundle-isolated.js'),'utf8'));
+    await google.evaluate(el=>el.click());
+    await google.locator('svg').click();
+    await google.click({button:'right'});
+    await page.locator('#bt-rail-menu').getByText('取消固定').click();
+    await more.click();
+    await menu.getByText('谷歌',{exact:true}).click();
+    const commands=await evaluate('Promise.race([__btPump(),new Promise(resolve=>setTimeout(()=>resolve([]),1500))])');
+    assert.deepEqual(commands.filter(c=>c.op==='googleTranslate').map(c=>c.data),[{},{}]);
+    for(const c of commands)if(c.id)await evaluate('__btReply('+c.id+',true,null)');
+    assert.equal(await page.evaluate(()=>window.miniCalls.length),1);
+    await page.evaluate(()=>{window.open=window.savedOpen;delete window.savedOpen;delete window.miniCalls;});
+    await more.click();
+    await menu.getByRole('button',{name:'固定谷歌',exact:true}).click();
+    await page.keyboard.press('Escape');
+    console.log('PASS Signal web Google mini browser fallback, host rail and More menu');
     await more.click();
     assert.equal(await page.locator('[data-bt-action=han],.han-toggle').count(),0);
     assert.equal(await menu.getByText(/放中文|拦中文/).count(),0);
@@ -205,6 +247,7 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     await menu.getByText('编辑侧栏布局…').click();
     const layout=page.locator('#bt-rail-menu');
     await layout.locator('select').selectOption('compact');
+    await layout.getByRole('button',{name:'上移回复'}).click();
     await layout.getByRole('button',{name:'上移回复'}).click();
     assert.equal(await rail.getAttribute('data-bt-size'),'compact');
     assert.equal(await rail.locator('[data-bt-action]').first().getAttribute('data-bt-action'),'replies');

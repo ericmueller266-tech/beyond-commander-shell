@@ -29,6 +29,7 @@ function message(side,original){
    assert.deepEqual(state,[side,true,'none',true,true]);
  }
  if(process.env.WA_SHOT)await page.screenshot({path:process.env.WA_SHOT});
+ await require('./google-mini.cjs')(page,hooks);
  const tab=page.locator('#bt-rail [data-bt-action="appearance"]');
  if(await tab.isVisible())await tab.click();
  else{await page.locator('#bt-rail [data-bt-action="more"]').click();await page.locator('#bt-more-tools').getByText('外观',{exact:true}).click()}

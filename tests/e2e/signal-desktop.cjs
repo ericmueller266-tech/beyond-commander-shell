@@ -1046,6 +1046,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  for(let i=0;i<30&&typing.length<2;i++)await page.waitForTimeout(50);
  assert.deepEqual(typing.slice(0,2),[{thread:'signal:demo-A',on:true},{thread:'signal:demo-A',on:false}]);
  for(const id of ['translate','replies','crm','listen','more'])assert.equal(await rail.locator('[data-bt-action="'+id+'"]').count(),1,id);
+ await require('./google-mini.cjs')(page,hooks);
  await rail.locator('[data-bt-action="translate"]').click();
  await page.locator('#bt-dock').waitFor({state:'visible'});
  await rail.locator('[data-bt-action="translate"]').click();

@@ -193,6 +193,12 @@ function isolatedBundle(target) {
   'R.start();',
   `if(location.hostname==='127.0.0.1'&&location.protocol==='http:'&&location.pathname==='/'){
     const valid=()=>document.querySelector('#app #thread #messages')&&document.querySelector('#conversationList');
+    // Signal 网页桥的侧栏属于页面。仅接收用户直接点按，抢在独立浏览器回退前处理。
+    document.addEventListener('click',e=>{
+      if(!e.isTrusted||!e.target.closest?.('#bt-rail [data-bt-action=googleTranslate],#bt-more-tools [data-bt-google-shortcut]')||!valid())return;
+      e.preventDefault();
+      R.host('googleTranslate',{},4000).catch(()=>{});
+    },true);
     document.addEventListener('bt-reply-due',e=>{
       if(!valid())return;
       try{const {token,name}=JSON.parse(e.detail);R.host('replyDue',{token,name},3000).catch(()=>{});}catch{}
