@@ -145,18 +145,20 @@ internal static partial class Core
     internal static void ValidateCrmTable(JsonNode table)
     {
         if (table is not JsonObject contacts) throw new InvalidDataException("客户资料格式异常");
-        foreach (var (_, value) in contacts)
-        {
-            if (value is not JsonObject contact) throw new InvalidDataException("客户资料格式异常");
-            if (!contact.TryGetPropertyValue("records", out var list)) continue;
-            if (list is not JsonArray rows) throw new InvalidDataException("跟进记录格式异常");
-            if (rows.Count == 0) continue;
-            var seen = new HashSet<string>();
-            foreach (var row in rows)
-                if (!TryCrmRecord(row, out string id, out _, out _) || id.Length is 0 or >= 100000 ||
-                    id is "__proto__" or "prototype" or "constructor" || !seen.Add(id))
-                    throw new InvalidDataException("客户资料中有无效或重复的跟进记录");
-        }
+        foreach (var (_, value) in contacts) ValidateCrmContact(value);
+    }
+
+    static void ValidateCrmContact(JsonNode value)
+    {
+        if (value is not JsonObject contact) throw new InvalidDataException("客户资料格式异常");
+        if (!contact.TryGetPropertyValue("records", out var list)) return;
+        if (list is not JsonArray rows) throw new InvalidDataException("跟进记录格式异常");
+        if (rows.Count == 0) return;
+        var seen = new HashSet<string>();
+        foreach (var row in rows)
+            if (!TryCrmRecord(row, out string id, out _, out _) || id.Length is 0 or >= 100000 ||
+                id is "__proto__" or "prototype" or "constructor" || !seen.Add(id))
+                throw new InvalidDataException("客户资料中有无效或重复的跟进记录");
     }
 
     static JsonObject ReadCrmHub(string main, out bool dirty)
