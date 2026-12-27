@@ -103,12 +103,16 @@ body.bt-side-resizing { cursor:col-resize;user-select:none }
 `;
 const CITY_UI = `
  // 客户所在地：当地动态（时间、预警、地震、新闻）
- {const cityBox=el('div',undefined,body);cityBox.className='followup-city';
+ const cityBox=el('div',undefined,body);cityBox.className='followup-city';
+ let cityRevision=0;
+ function invalidateCity(){cityRevision++;cityBox.replaceChildren();}
  button('当地动态：时间、预警、地震、新闻',body,async()=>{
   const city=(s.data.fields.city||'').trim();if(!city){cityBox.textContent='请先在“城市”里填客户告诉你的城市';return;}
+  const request=++cityRevision;
+  const fresh=()=>request===cityRevision&&current===s&&state.activeId===s.id&&cityBox.isConnected&&(s.data.fields.city||'').trim()===city;
   cityBox.textContent='查询中…';
-  let v;try{v=await api('/api/local-info?city='+encodeURIComponent(city),{signal:AbortSignal.timeout(30000)});}catch(e){if(current===s)cityBox.textContent=e.message||'暂时查不到';return;}
-  if(current!==s||!cityBox.isConnected)return;
+  let v;try{v=await api('/api/local-info?city='+encodeURIComponent(city),{signal:AbortSignal.timeout(30000)});}catch(e){if(fresh())cityBox.textContent=e.message||'暂时查不到';return;}
+  if(!fresh())return;
   if(v.tz&&!s.data.fields.timezone&&[...tz.options].some(o=>o.value===v.tz)){s.data.fields.timezone=v.tz;tz.value=v.tz;change(s);void save(s);setHeaderFields(s.data.fields,false);clock();}
   const zone=s.data.fields.timezone||v.tz||undefined;
   const when=ms=>{try{return new Date(ms).toLocaleString('zh-CN',{timeZone:zone,month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});}catch{return '';}};
@@ -130,7 +134,7 @@ const CITY_UI = `
   if(!v.news)line('暂时查不到','fc-small');else if(!v.news.length)line('没有找到','fc-small');
   for(const n of v.news||[])link((n.zh||n.title)+(n.source?' — '+n.source:'')+(n.time?' · '+when(n.time):''),n.link);
   line('数据来自 Open-Meteo、美国地质调查局、美国国家气象局和 Google 新闻；只发送城市名和坐标。','fc-small');
- });}
+ });
 `;
 const CITY_CSS = `
 /* 客户跟进：当地动态 */
@@ -249,6 +253,7 @@ module.exports = function signalUiFixes(app) {
      "    if (pathname === '/api/local-info' && req.method === 'GET') {try {return sendJson(res,200,await (await import('./local-info.js')).localInfo(url.searchParams.get('city')));}catch(e){return sendJson(res,400,{error:e.message});}}\n    if (pathname === '/api/weather' && req.method === 'GET') {"],
   ]);
   edit(path.join(pub, 'workspace-tools.js'), [
+    ["if(key==='city')input.onchange=", "if(key==='city')input.addEventListener('input',invalidateCity);if(key==='city')input.onchange="],
     ["el('small','填写城市后，打开聊天时会按需向天气服务查询该城市。也可以手动刷新，请核对返回的地区。',body);\n",
      "el('small','填写城市后，打开聊天时会按需向天气服务查询该城市。也可以手动刷新，请核对返回的地区。',body);\n" + CITY_UI],
   ]);
@@ -333,7 +338,16 @@ module.exports.translationPanels = function(pub){
 
   edit(path.join(pub,'workspace-tools.js'),[
     ["function paintEnvironment(){const scope=environmentScope();","function paintEnvironment(){paintSignalRailLanguage();const scope=environmentScope();"],
-    ["pick.title=laneDestination(v);","pick.title=laneDestination(v);const dest=pick.parentElement.querySelector('.ct-dest');if(dest)dest.textContent=pick.title;"],
+    ["function refreshCustomLanes(){",`function syncLaneDestination(pick){
+   pick.title=laneDestination(pick.value);
+   const dest=pick.parentElement.querySelector('.ct-dest');
+   if(dest)dest.textContent=pick.title;
+ }
+ function refreshCustomLanes(){`],
+    ["node.value=providerValues().some(([id])=>id===cfg[lane])?cfg[lane]:'off';",
+     "node.value=providerValues().some(([id])=>id===cfg[lane])?cfg[lane]:'off';syncLaneDestination(node);"],
+    ["pick.title=laneDestination(v);","syncLaneDestination(pick);"],
+    ["pick.title=laneDestination(cfg[lane]);","syncLaneDestination(laneSelects[lane]);"],
     ["document.querySelector('#app').prepend(top);","document.querySelector('.composer-safety').prepend(top);"],
     ["const bar=el('div',undefined,top);bar.className='workspace-bar';","const bar=el('div');bar.className='workspace-bar';"],
     ["const settings=el('section');settings.className='workspace-config';settings.hidden=true;bar.after(settings);",

@@ -6,13 +6,18 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'start-panel.vbs') -Destination 
 & (Join-Path $PSScriptRoot 'Update-SignalTrayTiming.ps1') -PanelPath (Join-Path $directory 'SignalPanel.ps1')
 node (Join-Path $PSScriptRoot '../tools/prepare-signal-node.cjs') $directory
 if ($LASTEXITCODE) { throw 'Signal Node recovery preparation failed' }
+node (Join-Path $PSScriptRoot '../tests/signal-prepared-storage.mjs') $directory
+if ($LASTEXITCODE) { throw 'Signal storage migration regression' }
 $patch = Join-Path $PSScriptRoot 'signal-image-names.patch'
 $seven = (Get-Command 7z.exe -ErrorAction SilentlyContinue).Source
 if (!$seven) { $seven = Join-Path $env:ProgramFiles '7-Zip/7z.exe' }
 $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $work = Join-Path $tempRoot ('beyond-signal-package-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
+$previousCeiling = $env:GIT_CEILING_DIRECTORIES
 try {
+    # TEMP 可能位于源码树内。禁止 git apply 从外层仓库推断前缀，否则 --no-index 也会静默跳过整份补丁。
+    $env:GIT_CEILING_DIRECTORIES = $work
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $directory 'signalwebapp-main.zip'), $work)
     $app = Join-Path $work 'signalwebapp-main'
@@ -116,6 +121,7 @@ try {
         Remove-Item -LiteralPath (Join-Path $directory 'signalwebapp-main.7z') -Force -ErrorAction SilentlyContinue
     } finally { Pop-Location }
 } finally {
+    $env:GIT_CEILING_DIRECTORIES = $previousCeiling
     if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($work)).TrimEnd('\') -eq $tempRoot.TrimEnd('\') -and
         [IO.Path]::GetFileName($work) -match '^beyond-signal-package-[a-f0-9]{32}$') {
         Remove-Item -LiteralPath $work -Recurse -Force

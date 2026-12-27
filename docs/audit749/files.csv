@@ -1,0 +1,760 @@
+仓库路径,相对于749,字节数,文件内容 SHA-256（工作树）,检查状态,专项范围、证据与限制
+.gitattributes,未改,803,9070aecc85e138df4d65ddcd5c8f19f6495381b92a7a065c892974482fd1f098,编码与内容检查,仓库规则、版本、工程入口、清单或文档链接核对
+.github/workflows/build.yml,修改,42493,8aeae5c9eee393b0264d4b81b29c7028fe0c3993a2193423446773652d5a0d48,工作流结构解析通过,触发条件、权限、检查依赖和产物流向，未触发远端执行
+.github/workflows/hymt-variants.yml,未改,6946,50cf42d69b376c1e8c932a9e7c3470abde7d6e352e83e35b957f314d9e347500,工作流结构解析通过,触发条件、权限、检查依赖和产物流向，未触发远端执行
+.github/workflows/translation-eval.yml,未改,8212,9e124c04e7098e2a12aaf98ffd4b356ed2455c736c6e72d1e342d4711a2b3307,工作流结构解析通过,触发条件、权限、检查依赖和产物流向，未触发远端执行
+.gitignore,未改,160,fb8ff6f75ad7e50e8bcd3c1fef1b8236d7cbee5ec321e299aff519d69bfcacd3,编码与内容检查,仓库规则、版本、工程入口、清单或文档链接核对
+AGENTS.md,未改,8299,aa5d38354777dbeb37d9e44a1280604fb9ca8c579ad4a0368f3ab1f986963038,编码与内容检查,仓库规则、版本、工程入口、清单或文档链接核对
+BeyondShell.csproj,未改,5618,bbbec4f933745c7ec2541d49beb429adafb232ef160414112a8e22eb2ac2fb62,XML 解析通过,仓库规则、版本、工程入口、清单或文档链接核对
+CLAUDE.md,未改,89,b5da9b524a8f9ae85a81526e745bad3092f8ff7af280edef2771b5e5c0610cad,编码与内容检查,仓库规则、版本、工程入口、清单或文档链接核对
+Directory.Build.targets,未改,459,b7a27185bf61393d5ed26e61e767da19b98b5ae7b086a68ccd7e8222f7aba434,XML 解析通过,仓库规则、版本、工程入口、清单或文档链接核对
+Program.cs,未改,2660,d72d42cfeafe97a979e9b9f9804ffa50b01665199dc2528a7e52e269f2060a73,工程依赖或编译检查,调用核对（Main），启动参数分发、单实例和异常交接
+README.md,未改,7964,a4656cd1da7522cb331b36dd023b7a2ab157760db510707fccc4986941a59e73,编码与内容检查,仓库规则、版本、工程入口、清单或文档链接核对
+app.ico,未改,33382,82ea800b4d39a52dc70e4ffb1fd434e0e1d321b991a307ac94bfa527dcd1f0fb,资源头与体积核对,仓库规则、版本、工程入口、清单或文档链接核对
+app.manifest,未改,1029,adc5a0c940b743a50398a39c4f277693bd6d7783c8af1464ac78df0d30173179,XML 解析通过,仓库规则、版本、工程入口、清单或文档链接核对
+eval/.gitignore,未改,14,6252093f8103b25bf77e3171bfc9952ba9c964480ae8f326dc9c4bb12e6aea28,编码与内容检查,离线评测，续跑、指标边界与结果来源，未调用远程通道
+eval/AUDIT.md,未改,8163,423aaeeaec4056a39ed1a0f1e98325642174e399b8aed814b5d589891c8d28f1,编码与内容检查,离线评测，续跑、指标边界与结果来源，未调用远程通道
+eval/PLAN.md,未改,5726,9e719d6264205dcef403514e96502ac3a0070e81ef557439e4e89862e3123d01,编码与内容检查,离线评测，续跑、指标边界与结果来源，未调用远程通道
+eval/REPORT.md,未改,11097,a4a0440d83503dc615a63832eed243f58aad3704c412a9f490228474a8624bd4,编码与内容检查,离线评测，续跑、指标边界与结果来源，未调用远程通道
+eval/baseline.cjs,未改,3932,07e9cfeb3d9b9eb599a3a0378ca9e3e60f396f6f0b90c010ca2e314f26b7d26d,语法通过,离线评测，续跑、指标边界与结果来源，未调用远程通道
+eval/build-items.mjs,未改,3594,077b1c73e5c14790d1a0ef74bfad6a51a3acbca8050dd64d30ac170eb6c35959,语法通过,离线评测，续跑、指标边界与结果来源，未调用远程通道
+eval/results/run-1/human-review-key.json,未改,88200,e906f65d0dbadcfb918c7f4e77a585d368ea636638fcf24dece42db75cf4871d,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/human-review-sheet.csv,未改,672611,68e5e4c5b9931c96cf203df121b74ae0b139d02cdb71e201be6cccfc8507473c,表格解析 2801 行,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/provenance.txt,未改,196,0367754ef4d3ba6e4dafeedc29ecfafc876884f9230d418a51c0a700571de7d1,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/comet-edge-after.json,未改,185,56cb6cab6c7d0602fe8eb942c508300fc18661c7fb4a6b2ad38d525a9d65c728,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/comet-edge-before.json,未改,186,fb06aa6e3bba042e9c55d1bc77c026ee17a4f5848c6091fcbf08fe65d63d112a,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/comet-google-after.json,未改,205,554051d4c96924d826d2a0aeea65c6ad34acfe87609a7df999e0fe1f2c57d36d,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/comet-google-before.json,未改,206,e2e9e8a9cb8baf8861a6a7cfd5b4d15d8655d5dfc3b5537b746b486078b3aa0f,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/edge-after-0.jsonl,未改,948,2fae4aa89a3939483762bfb39ee120a7c0e4841856a67b43d194fb4d93a586d0,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/edge-after-0.summary.json,未改,192,e1d02f1a0de549460e06b9d26f719af9b8d3242cc053f7249ab9ed66242bc894,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/edge-before-0.jsonl,未改,954,87696815b2781a231ac381594b58c25c637d311632e33bfd57c053b6469bd678,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/edge-before-0.summary.json,未改,193,b22b08498a672149fbb05288d7feadc3a8e4718e8ab912655641f4e6b9b27e70,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/google-after-0.jsonl,未改,1366,63a781828875b37af46052ba556607f05e3781b5d794ce1bc6727868188eb140,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/google-after-0.summary.json,未改,194,60b77a904bc0c4c9547bd20e325fe738030b4c5195f0391651bc15889a06798a,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/google-before-0.jsonl,未改,1373,4fc1b32772e69a918ebf1a135fdad308739e93f3aa6832f038814c13a74c2604,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/google-before-0.summary.json,未改,195,a4aae9874fa9f2385d5189d8f5082149fefabef6176ef8b13fcf7a67e5bddcca,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/llama-hymt-after-0.log,未改,0,e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/llama-hymt-after-1.log,未改,0,e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/llama-hymt-after-2.log,未改,0,e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/llama-hymt-after-3.log,未改,0,e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/llama-hymt-before-0.log,未改,0,e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/llama-hymt-before-1.log,未改,0,e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/llama-hymt-before-2.log,未改,0,e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/llama-hymt-before-3.log,未改,0,e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/machine-hymt-after-0.txt,未改,424,e5ed7b26367412a15ff240e5b9d2cbd805bcf81452478d72035be16b3df12f38,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/machine-hymt-after-1.txt,未改,431,ea200332e0c47187d89c3f59dd9eae4874912b461d6f510524fde48bf411f8b1,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/machine-hymt-after-2.txt,未改,431,51aa294366597cee3ea823da263a41712b236c2e28ac791a932978442cedc692,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/machine-hymt-after-3.txt,未改,431,fde915d8ec9ae1638024da2d29d7184635f15818a85ee54434ca111a9b60ba46,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/machine-hymt-before-0.txt,未改,431,b05a2a96fe3e332675bd6fd40b1000ea2916d27ac78f5ad11c999c0e2244d95b,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/machine-hymt-before-1.txt,未改,431,b54cc5b312825a0d52104ae5eb245fed3216c05ee086fe27fb5fd2e859c248a9,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/machine-hymt-before-2.txt,未改,431,f505995b11d9153bcf6324b8ce0d75bea0125cdfcb41e7657d0039f3f5b07521,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/raw/machine-hymt-before-3.txt,未改,431,5f52f809ee92bff604b2d99666b45b484e596826136fc8daa50db55af7d430c2,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/scores.jsonl,未改,852391,588dc35595a428062468e695db923287e9dfcaa8bbee417af3e0827208b43ae9,逐行结构检查 2800 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/summary.json,未改,19724,5e47f964b449c9c8a61376be920c553d95431d054037b263262d77de29fd7af0,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-1/说明.txt,未改,761,fc0110918d283169b4220a6b0c172c906b6f845d10645cde29556854aeb8a647,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/human-review-key.json,未改,2208,dc796e0a8e023aef40b1b66327c95e6e37589673fbe418ac68921f0f837aa32b,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/human-review-sheet.csv,未改,14450,77acda08bc1fd9a9fe09b8a643f7823c22824aea24fa2fd875d71e3199341868,表格解析 73 行,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/provenance.txt,未改,196,9ee290130174f0fe99b7b7e354bef6b901b5ceac1c687781a7cca5f4a5ddab96,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/comet-edge-after.json,未改,203,286697d6b1aef03836c7b38f50f21e3a6ccb03abe278457b4e9abf3d33f45c5e,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/comet-edge-auto.json,未改,202,3d6e977a25d3da695818cb00d875a434091cf6819ea3342861a0e71471d1640c,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/comet-edge-before.json,未改,186,fb06aa6e3bba042e9c55d1bc77c026ee17a4f5848c6091fcbf08fe65d63d112a,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/comet-google-after.json,未改,205,554051d4c96924d826d2a0aeea65c6ad34acfe87609a7df999e0fe1f2c57d36d,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/comet-google-before.json,未改,206,e2e9e8a9cb8baf8861a6a7cfd5b4d15d8655d5dfc3b5537b746b486078b3aa0f,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/comet-hymt-after.json,未改,597,6e1a5c0ddc62c2fa56f1e33a232dbfc5c3d795fcc40ea05cdef716ce405249c0,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/comet-hymt-before.json,未改,598,ae138b0a7b6068341a3799770f3d5326a91232399a49a504e3e23b7ae472111e,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/edge-after-0.jsonl,未改,1406,54cb19deec8f6b6ff14bc51c5c8af1222e56d85908a1b64bdb8cc5666bd983fc,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/edge-after-0.summary.json,未改,192,83921a2ea7e8eb23fc05ae3acf0d50cf60b54b6a110a436c220a0b22b494162e,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/edge-auto-0.jsonl,未改,1382,17f19671c92470a233be6bb2fed215a92804bc6d67e04c2977071e273bafbf72,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/edge-auto-0.summary.json,未改,191,0f9160e2051ea6e950bf28fe2b5a6ac448ec0d079c61c11f7e56c70987984f0a,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/edge-before-0.jsonl,未改,943,22cc21d93d30c19ec289af04814b34b5f121daa9a0ad92bdfb76de7d682530e1,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/edge-before-0.summary.json,未改,193,c160797a13c323c33b8a69a3013a2e732e7c502e262ca7f9972027d8751d26b7,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/google-after-0.jsonl,未改,1369,deff1740166a146cbf78e243a50ca01efcec48e5b82b1fffe9d6d24b7b638e7d,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/google-after-0.summary.json,未改,194,fe2ffeaf52f4f7a78b7953bf3a2abbc5c5794b425f5a84907571d0ca96a31d85,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/google-before-0.jsonl,未改,1367,7abe44b5eaec77df23a28f69d2fb53c9d94fa53265966a70e19c0b970ed5eea5,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/google-before-0.summary.json,未改,195,5ac49f7201a7ef081a2a2b2b81eddaabcdc68ea6440181fc5ae0091ccfe77cdc,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-after-0.jsonl,未改,1530,f99a87084d16641b07c5e80adec5db529ab0e2b3da11ff32c7a3ea7edecc4970,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-after-0.summary.json,未改,321,7374f407269d981bd54f8dd0d33318375085f73f9651d13a10ea8eedbc585c4e,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-after-1.jsonl,未改,1486,5fc822599a4dc742333d1305deb5b9e51fff7a06d23a5d550f3208fbe44658ff,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-after-1.summary.json,未改,320,f7eacce40a42c242516802bbb0be5773014712d71666b9ed82fc0739142565d5,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-after-2.jsonl,未改,1560,bca59b1f01acf86771305b6ea7314d84751fa4380796c3aa2ec0de5cd9d8dc32,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-after-2.summary.json,未改,321,ff595a0d05940def6f7b45239e35bb3d60929570c347856952d296e15ecd9005,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-after-3.jsonl,未改,1506,c548b853b2cacc9ed0638d0eecdcbde663885c1b526f0e895563beeba87788ae,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-after-3.summary.json,未改,321,bd851d294992c6fde5b70fb7c0bd74d308dcaee2e4d39160ed0884371286bddc,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-before-0.jsonl,未改,1911,07b0a281ef53dec311e9fe02a87068279648f19520c760545994771c63e4bef8,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-before-0.summary.json,未改,322,f886db588c9c961754e85d5437987d58e87e34b19302da90c8bf4a2b33836765,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-before-1.jsonl,未改,1877,2dae086ead19423033c4537e903231f8b1ba1c070f0df8b7a82efe5603cc3a4d,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-before-1.summary.json,未改,322,f626c9d045a659e3e1f2d4db5abd2fab9061379cfac1521a14646e8632a5dcf7,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-before-2.jsonl,未改,1937,e5aff14ccb1d2e8af5fc41b7601592c0260183ade8d49cf08627be970c1e9afe,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-before-2.summary.json,未改,322,e3e73631c7032281d9e790582b8a19f497366460dce5b90dbbf1be513a4256a4,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-before-3.jsonl,未改,1885,55754040b10035010df9bae3e571e0c3ee99fcb9ef417a24c8c206805971bee9,逐行结构检查 6 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/hymt-before-3.summary.json,未改,322,9d454827e80c4c85d8a9a5b3188981e0a21bbf98fd19b9c179b37b07fd85f9c3,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/llama-hymt-after-0.log,未改,6799,bdea517ed811e03e2ef148674a0edf6e1924d2f53521d4bd9efaa44eb70d8b23,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/llama-hymt-after-1.log,未改,6838,6c539e65dbb775b2c603dcb211d806fef712c655fe7610089f8183a0d06a449e,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/llama-hymt-after-2.log,未改,6915,947c0badabac8a143a3262a0a73cf3d59e6dad4f5707250005f87f4474bbb8aa,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/llama-hymt-after-3.log,未改,6612,ba22407a4428c49635c2129da5265bb8225054224823d3c2d9e7be88be6a1016,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/llama-hymt-before-0.log,未改,6799,bdf9eac1acccdf4e5097821a1469aea190e72ee13ead13cb19e9ed3c1432bddb,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/llama-hymt-before-1.log,未改,6838,02794f30c3a63a6aaac508933eeaa5551e14fde67421d82513d2090c5ae1c49d,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/llama-hymt-before-2.log,未改,6915,f4196a0158b5f87747d8102e81a638ea4598dac68a50b30eedb93548babe2376,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/llama-hymt-before-3.log,未改,6705,db4f1ca9d6e85c4d97ba57b43c86d07cb25b5f4188aec869b93397d4df51399f,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/machine-hymt-after-0.txt,未改,404,4dbe19a5099fccf0aa0c34e0e06712f6d2e68cae1f5801dc2b462983962e4de1,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/machine-hymt-after-1.txt,未改,404,fa1508911f9b44c896dc0d72c98e56b69bcff94d982a3bf37931891ed94c3480,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/machine-hymt-after-2.txt,未改,451,8737d5fde18322e83e3a973649ea2bddcd234ad786cc09606512123a9eb2d0be,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/machine-hymt-after-3.txt,未改,404,d038586061d3cb964000fb05a75d3479211489396633a3a5db597946093f4775,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/machine-hymt-before-0.txt,未改,404,e3ea28f611647b1261e49a81dac4d608a320d31020f7c8924ef5d06b55f96ab9,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/machine-hymt-before-1.txt,未改,404,a4be98f27f028d9b74e96b5f0373f1f6b2f3dd7b8877834df260a51b4bf1361c,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/machine-hymt-before-2.txt,未改,451,bc6ade0b2f8617bd830168fe36e07d7bcce5febb7b22f3f8f67d04718803c492,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/raw/machine-hymt-before-3.txt,未改,404,c84123e83d9ec2a73e1959166c9d9ce34f1a39897f46a257021756d0b0df7bb8,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/scores.jsonl,未改,28088,f557d4645f928743544c42a92f2e96b83a9db9b4d497dd1a4d37e447e19e578e,逐行结构检查 78 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-2/summary.json,未改,32173,2a1b9bce168c8a190c337f141162362e8b6d97f2b0742cc4de67500f1d9af38a,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/human-review-key.json,未改,151200,ff7cf1d491729eeaba6aa68e394e9144ca175566d2780e514683575bcd00063e,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/human-review-sheet.csv,未改,1413958,1b5e3d074687afdf038df663e4b3101150b858eddcb4383fed4cb2ae22c11843,表格解析 4901 行,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/provenance.txt,未改,196,3cda680ce4b4fb1aa49c796beae74d56f7645168283db7454fe4d1d958c42174,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/comet-edge-after.json,未改,15383,1686ad792522778142cdede1e6a619dcf8de2e596a1f56f34370652f54f7f1ef,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/comet-edge-auto.json,未改,15382,3c794b6de7ec7914dd89dc99d4ba09ea3df5b4a7088ab3c2bf3ca7195427ec09,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/comet-edge-before.json,未改,13372,b350f88dc688c5c20265ed6d7f5e49b00f4c3c60ef3a3d6f256e30fd2ce843de,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/comet-google-after.json,未改,15389,5fbf2432c17b04df57695b1fb6c84520773ba0eb605f5569d405c477a33035e4,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/comet-google-before.json,未改,15390,85f472151b05ed1e204bfdd4397eea1a7b8ac48a1f0dcda86fabcb83ab429427,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/comet-hymt-after.json,未改,15407,8d66e00040b32ffffc987cc3d17690b8b7318f8283bf05985d55b29289c8147a,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/comet-hymt-before.json,未改,15403,9dc9cb3a1cbd1fba9910bce2a611eac86c86deeb7f7c685a53f018a9eff449e0,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/comet-hymt-repeat.json,未改,15400,70a9cfe39a536331de792d20be5080aeec1a5dcdaaee14dd71a7149f9a3409a1,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/edge-after-0.jsonl,未改,180940,38e171dabf5cc9441da672bdd542cb20759bcbb4af038f93f998660cf5bdb786,逐行结构检查 700 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/edge-after-0.summary.json,未改,196,e7cc521717c2b5ae86acea2e09637dbf0268e2119acb12fe57fbe01b55b9bc3b,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/edge-auto-0.jsonl,未改,178711,94b597286e8b9db82449517e47494cb093e6f7b339eadc061b3b692fc59eb9be,逐行结构检查 700 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/edge-auto-0.summary.json,未改,195,1d5be2dc13f10ae1f554897541617733ed051bc771af5d068af301719cb7a18a,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/edge-before-0.jsonl,未改,109900,6bb68ab4bec12ef0bfef1ac481d17410f6e18392cabe48a5d99e365d67a66180,逐行结构检查 700 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/edge-before-0.summary.json,未改,199,cf44215142ad992163e8a1e4952d62bba6e2b05eb77f697a40c9d74ee48abff2,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/google-after-0.jsonl,未改,176352,dad6ab04bd046ede90f4a5f7c15b9fe36477b9d5f7946a29bdcd66e582fbbf1b,逐行结构检查 700 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/google-after-0.summary.json,未改,198,5faa22ed9f7e8a854bbc8452948205fca97a665eee978d2ef95a0da9b1ee7e82,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/google-before-0.jsonl,未改,176810,2582c11196ef68a7f3ab8abd7c0470fb00aa7d634fbc24c066bee4061d18b9a6,逐行结构检查 700 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/google-before-0.summary.json,未改,199,a2ba1464575ab0131695f72b327bf1079ba018294906e83fba08efc0d3d98007,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-after-0.jsonl,未改,50788,767e2683160d50593283acdde58bdcca71a9de5172ae3f211012a0cae2c89a55,逐行结构检查 175 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-after-0.summary.json,未改,326,531ea3a849f6cb0aa1b87e0664f7c2257f589da677abf31299f011f7bea61ba5,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-after-1.jsonl,未改,48261,f046e66b9c4a8af7d4704710196a130bdd6ac6c97a6ce904e76b25ef85bece55,逐行结构检查 175 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-after-1.summary.json,未改,326,910b395826a511b4500f69b79a3633395d9918ca6faf5665d55536a866ebad2c,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-after-2.jsonl,未改,50801,5d9702ad0eebb8574499e91d66f827380ac25c86eedfaad99943356f04731b21,逐行结构检查 175 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-after-2.summary.json,未改,326,308ea9a5f6eaf160b09b83cb467f4058e8f63e4d118b1115e742345988ec7249,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-after-3.jsonl,未改,48527,2978772910db778fae0f99358a686eddac2ad2bd718a68f5ca69d3e36caea7c0,逐行结构检查 175 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-after-3.summary.json,未改,326,86ece273e078b40eaa363751773d69bb6f21cf941f9300433595ee107b13a7e3,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-before-0.jsonl,未改,61987,1271afa8ee41bc484fd6c88cea779a00863af24882e2d4ead17e8da0c635c163,逐行结构检查 175 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-before-0.summary.json,未改,327,778ee51257697e8e23edef92e329f51dbfd4bc8d3444fe4d8ae3db5072152ab6,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-before-1.jsonl,未改,59642,47a3b2fbbb40de60d3c4e3024e203b4e2145272486353362e72d87d49101da68,逐行结构检查 175 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-before-1.summary.json,未改,327,627c9c53e7ad8be2011d2e030e7e6958c5ef58d918ad6ce3eec76d5df6c16538,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-before-2.jsonl,未改,62091,fcf7c3dd479191716fca41ef629a5b72fa7aeaf27c463e508b4f69a9a7aa318a,逐行结构检查 175 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-before-2.summary.json,未改,327,2485d2b48f869157fb5b8ca25236ad06bff84e623f1d8ccf05e777a67066b5e8,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-before-3.jsonl,未改,59797,f19708b7ab5597ea4337413514d0eae045494fb2966b0bd39b518bd04cf76669,逐行结构检查 175 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-before-3.summary.json,未改,327,8233f5f5ba8d37ca76fc4b801132782bcfb8d806dc9f0b1d6ec25f6128d0f098,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-repeat-0.jsonl,未改,51019,45226bc7f6e95f82facfb288a16f3de35dfafe7fb7a50691388e7b0a6c026637,逐行结构检查 175 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-repeat-0.summary.json,未改,327,5d93afc26859de4fcd387038aba5c43846de3b8cbd3db9dd8cb33c75366b8ce4,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-repeat-1.jsonl,未改,48523,ea9008f31fc4d9a39975001f5d9f375674fa6c227776bde5cc67e9566b3d425b,逐行结构检查 175 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-repeat-1.summary.json,未改,327,301307d3701e04632d203e08a555d1c9be400180b2ac2b8ca6e6962b41828be7,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-repeat-2.jsonl,未改,50867,45c41c1c4ad8fcb60448e2d058d68e9190ad336258899d70091705d88fae9614,逐行结构检查 175 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-repeat-2.summary.json,未改,327,fc6dc84525c97d96a761c417d371faf749518c99b436c17e8223bbfe164127df,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-repeat-3.jsonl,未改,48752,72157bffaca85992037b4ec1c3d7271184978caf659aa015530ad01d02f029c0,逐行结构检查 175 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/hymt-repeat-3.summary.json,未改,327,8e63013e966d1f21c262de1497c999f6e1f3a1685130535c814e616b025e039d,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/llama-hymt-after-0.log,未改,8463,fee4402345d7198e92401cdcce34d9d7d083a4c25e604240790b855bdf236070,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/llama-hymt-after-1.log,未改,8535,2d222e1917c89427f2f47dc5e7e7e49ab78ec0e4cc55f593a46ff27d5fcee92a,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/llama-hymt-after-2.log,未改,8548,3eb13125f4af1d451b0cc222bfbdda1fdb38efba91ae63647d5ab1fa57c2c184,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/llama-hymt-after-3.log,未改,8535,f0388fc2094bf93bad7025fe7434945c3b2e1f534a2f7eda7806ebbe74d7f024,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/llama-hymt-before-0.log,未改,8349,029f75fbab0abdadad348c6aac6fd490fc0fc0115fc17aee94aff63745b3b0bd,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/llama-hymt-before-1.log,未改,8342,be5afab4e51114e7d92c8f2042927d7c1e7464f3781b7142fdfbcd3bed869bfe,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/llama-hymt-before-2.log,未改,8286,08a02419b368aa4868e7cd8e6a4c99a29548af593b6c2a3fee8ebac066ba7081,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/llama-hymt-before-3.log,未改,7845,b2830b9641e9000fc902ece963dbafab9e80323d2822b991182072ec26b6a1a2,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/llama-hymt-repeat-0.log,未改,8505,e777491129c29d3c5f3e1251ae3824eeaa334b4d7b00fd01ce2f74f8f719fadf,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/llama-hymt-repeat-1.log,未改,8535,f55b4d7e5399518c0d346431be7fd9ec193a15b0fc67a9ca93b57016fe41572d,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/llama-hymt-repeat-2.log,未改,8548,a05a9a017dce24a70572dd8cc31f6a888c7137de4f6e20b852d9864e730e7399,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/llama-hymt-repeat-3.log,未改,8535,bae8de8ce06b0ddfd883f05541a38032220fd08cba1916152e3a40de3529b642,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/machine-hymt-after-0.txt,未改,404,c8f942f0b1c9342ff33c46ef513baa9c0b2a81b5b7b555014026e8e2947379ad,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/machine-hymt-after-1.txt,未改,404,77e35d925acbfaf55100eab589a7b1ae45f13d27b6360eb5d3a73a5c6eed74e1,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/machine-hymt-after-2.txt,未改,404,cc39b9a42da662f474f7e27b1004fcac967ed01a4bee051acfbb5f9aa139ee0b,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/machine-hymt-after-3.txt,未改,404,60f705c6df18d570087f757dd6f7d8f32a62bc41e897376579d959efc708b586,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/machine-hymt-before-0.txt,未改,404,9d3999354bfbf48631f9ab91913a3900d6f56fc2e7475fe423c458e5ef409af1,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/machine-hymt-before-1.txt,未改,404,3fd9274e7ca0fd98fb67918bfc0175e0f4fb7a7f6269b77a8f29261de5ff5f89,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/machine-hymt-before-2.txt,未改,404,493c15dbbfc7927dfd25203f365021cde102cb82949b3fa9fb52f904465040a9,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/machine-hymt-before-3.txt,未改,404,31fc4614ddae5405f666195ec7d587636e286c1164572baf800dc05dfd3cb070,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/machine-hymt-repeat-0.txt,未改,404,c1c5b3302a3a5c9b76ea2a0c3d7fe00744d3fdbaedc8917f0b2a2f1a0a613fcd,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/machine-hymt-repeat-1.txt,未改,404,321192ec2e8823fce071f5017f07ccc22c3df7ae93c74544120cc607305789f8,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/machine-hymt-repeat-2.txt,未改,404,bdb7c04fd6e564449638fc086e28a86b5fdfa910c9b2b88f3c106ae82277ff62,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/raw/machine-hymt-repeat-3.txt,未改,404,56e1e31c9ec081fc9909905956b57a8ad38b16062baa4b12488f446ee41a4819,编码与内容检查,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/scores.jsonl,未改,2034240,cead4a00aa1e06a90d191abf8e31079dec1307cc0586250d011215efc2d25cd4,逐行结构检查 5600 条,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/results/run-3/summary.json,未改,48495,4d0d727b83edb1424327602e9fb9f6ecf78f91e07ee46a4f3bc9e5ad17f42dce,JSON 键与结构通过,历史评测存档，按轮核对结构与引用，未重跑外部翻译或模型评分
+eval/run-request.txt,未改,285,7f68a552b321550daf6e0b4dc660b40e7f90827d5002017547c388c0c18e9137,编码与内容检查,离线评测，续跑、指标边界与结果来源，未调用远程通道
+eval/run.mjs,修改,11640,bbd7b8c3bcbba12b76f3c83513161d319d36005a3a2dde90074d51e88dfe39c6,语法通过,离线评测，续跑、指标边界与结果来源，未调用远程通道
+eval/score.py,修改,17648,d63e84571eefbf7189e61689975ea392caaa87d1091b3f18ff86e66500cf4833,Python 语法通过,离线评测，续跑、指标边界与结果来源，未调用远程通道
+eval/testset/ambiguity.jsonl,未改,13533,8a342c46818b907db7d1ec64e0369f2c0d52e59efddaa4acc1dc446320b062e0,逐行结构检查 50 条,评测样本，核对题目生成、编号与分组
+eval/testset/colloquial.jsonl,未改,4919,885247f76daa59ff266a933fbfcc7a57b77f78e82f2e33eefaa65a063bc2c8ed,逐行结构检查 34 条,评测样本，核对题目生成、编号与分组
+eval/testset/items.jsonl,未改,201067,9c2225ecda47ea57c346c9ba8e44a39408ed36c9b84cd08808fb734090f1e96c,逐行结构检查 700 条,评测样本，核对题目生成、编号与分组
+eval/testset/langid.jsonl,未改,4875,b4707f7dfb75b162c20ce75d9222f7e992babba18a15882f7197b1b56c3b1ddd,逐行结构检查 100 条,评测样本，核对题目生成、编号与分组
+eval/testset/long.jsonl,未改,21357,38b79a0278bb59c9406063a2d19ed60cd1c3796c47f5b6816e52820888838490,逐行结构检查 34 条,评测样本，核对题目生成、编号与分组
+eval/testset/numbers.jsonl,未改,12830,5a06fe78f113550feeaa27cf647bc009086bd017f5b3a501858ace9c8db0c627,逐行结构检查 34 条,评测样本，核对题目生成、编号与分组
+eval/testset/single.jsonl,未改,15230,c150e719c8094f370887193ca8a992934daa445ca599acb095eada09c39c1199,逐行结构检查 100 条,评测样本，核对题目生成、编号与分组
+eval/variant-request.txt,未改,236,3bdbbb2d6a643adce9af4800fdc69c0c9c1423448a539a28bf61c2ccf903cd5c,编码与内容检查,离线评测，续跑、指标边界与结果来源，未调用远程通道
+eval/variants.py,修改,4077,39caa1c3708cedd35fb5e6a470c60ae7dee91a23fffab3b03aa5dbbfb1789ffc,Python 语法通过,离线评测，续跑、指标边界与结果来源，未调用远程通道
+frontend/adapters/badoo.js,未改,2299,3485e7630e7b29d210d26089d4e86a45f331b41362ee4535d9f61e9f3c9fbe16,语法通过,静态核对，Badoo 独立消息路径、末位发送按钮与编辑区域
+frontend/adapters/caller.js,未改,381,49e0c26c22eb7ec08009f217ae641d70e1fb17b277ce45431fa443ce7f029cea,语法通过,静态核对，页面调用者路径与注册条件的交集
+frontend/adapters/composer.js,未改,20757,25f64e0cf4b6989436f2d06285ca4afc126dd34c01a3668dccf36db4f4714c97,语法通过,静态核对，原生编辑器选择、对话框覆盖、按钮候选与按钮缺失时的拒绝
+frontend/adapters/controls.js,未改,6738,7dee75cc6d6b688a1a7e475af9d35c25ee213132410f2ecf08ec525d866c4bec,语法通过,静态核对，按钮文案、编辑菜单与无输入框弹层
+frontend/adapters/draft-context.js,未改,4639,e8197933be72680f03eaf4d211b6bc3ab421bebdabf1462bf7b7ebf4ab83fa1e,语法通过,静态核对，编辑替换、引用、弹层和待发送快照失效条件
+frontend/adapters/editor.js,未改,20717,feb90e7b8ff0a716522bc9e84d213fa7993e4ce4dc6ca9e928598d036b656397,语法通过,静态核对，提及选择、换行、图片表情与隐藏文本读取
+frontend/adapters/facebook.js,未改,1075,6bf9bcade8243dbddcd673e9c04b7578e691893c788b8e04337967645151577d,语法通过,静态核对，Facebook 消息路径、可编辑区域和普通信息流隔离
+frontend/adapters/google-voice.js,修改,27316,b374ca27ed587588b981c2d398ca3c28c0cb90881a3d12fe119cb612b5888c43,语法通过,复核与回归，单图预览、无障碍节点和消息正文，新增账号路径与条目联合限定
+frontend/adapters/instagram.js,未改,4051,769f8bca6a06d8854de6b63a765fba76fede4acf8a5e96060f7b9c324108cf10,语法通过,静态核对，Instagram 私信、居中系统文案、正文方向
+frontend/adapters/match.js,未改,383,55cbaee9447743fc4f9ecaaa8ee9f95b29ccfba2754b43315692c1fddb0a8e6f,语法通过,静态核对，平台主机与路径匹配边界
+frontend/adapters/messages.js,修改,9185,bffe8d6782933da8c49f9586b119a785be2de9daf6bfac6ec7fd2a8b8f9036ea,语法通过,复核与回归，会话键、表情判断和正文聚合，旧27及新增同编号地址隔离
+frontend/adapters/messenger.js,未改,984,e4ddf1bb2fee7a28d6a1cf78a1b4ec0f71f25616b5e814e3b3f329dc2182c5a7,语法通过,静态核对，Messenger 加密会话地址、富文本框及发送按钮
+frontend/adapters/pof-page.js,修改,2448,94e2f4aa9b0edf669b041ba12ef8eb67a33f99f8488543b924d3fa3fa734ba64,语法通过,复核与回归，旧23，后台刷新前安全框草稿和原生输入检查
+frontend/adapters/pof.js,修改,7063,7f91b2051eea17c6723c1749b533d7274e707fb1d7ab048f8996d5ad69862003,语法通过,复核与回归，旧23和27，POF 消息去重与页面观察器注册
+frontend/adapters/recipient.js,未改,1157,9ffce865de183131e8a14e4561c7321c4d837fc3443961144eb09534dbb06da9,语法通过,静态核对，手动核对目标联系人、参数和标题显示
+frontend/adapters/registry.js,未改,2430,e516569e96eee4a9b312b77fc113af1cd884133bda8c5d579279f96c9d918edf,语法通过,静态核对，各平台工厂、无按钮声明与安全框资格
+frontend/adapters/registry.json,未改,2161,c56249b105b939648be8748dbc7e4685c2ab77a39aa1685ade378b0983850dc5,JSON 键与结构通过,静态核对，11 个平台、域名路径、旧扩展及附件能力
+frontend/adapters/secondary.js,修改,5548,67b24e381f6f18a405fff174f5feb6be5a5db402211b9dec33bdba96fe1e082c,语法通过,复核与回归，旧25，预览快照、选中缩略图和专属附件观察器优先级
+frontend/adapters/signal-desktop.js,未改,11421,f72d20d1f1db6fceba37fd3a8802688fb3b802aa04f27f30f5049aae6ed05aab,语法通过,静态核对，Signal Quill 输入、表情选择器、附件轨与会话可见性
+frontend/adapters/snapchat.js,未改,2902,b8f210a7445a58be4faea00e2cb1baa000ec49a65733ae4057f8d69b2dfdcf04,语法通过,静态核对，Snapchat 无按钮回车条件与按钮存在时的优先级
+frontend/adapters/telegram.js,未改,4284,e58e48e9de7891d79f928f945f69dbad629276ace21449c6425107eb76e5a622,语法通过,静态核对，Telegram A/K 编辑器、附件区与编辑状态
+frontend/adapters/textnow.js,修改,12068,f4b30abac991a2739bd54721f8d5fa0fbd15c0ea85ca7d099c6953f29a9fc9f8,语法通过,复核与回归，新增路径和查询会话隔离，单独核对原有哈希路由与布局
+frontend/adapters/whatsapp.js,修改,32485,d0ebdbcedd5dd9090c61942da2f54dcb9150517019a3867dbfd854dfe2635aad,语法通过,复核与回归，旧25和26，视频源、缩略图、侧栏重挂及中断拖动收尾
+frontend/core/chinese-policy.js,未改,817,c4fc67e045c85cec2606b03cfd4f850e168a0252b46ab23ede15871a3e2e2787,语法通过,静态核对，中文检测与目标语言例外
+frontend/core/contact-brief.js,未改,2710,c7865164dca94d2c6e2326d2d2c844146c9018fbea300d22d779303d3189acbe,语法通过,静态核对，联系人跟进摘要、时区显示
+frontend/core/ime.js,未改,364,62408ce1642cbc77f16a4f44ce2598b4899f533b4743f2d69def06d5eb209c0f,语法通过,静态核对，输入法组合和选字键处理
+frontend/core/phone-shot.js,未改,27042,9d0da583d0803859fdf5ce2eaa7609714bf4f93b322fc639b112ed40c3bf7a34,语法通过,静态核对，手机截图画布、预览下载与资源回收路径
+frontend/core/plain-draft.js,未改,1057,b38a592e4a6e97fdfcd135811996f6d4bc3490d1bd847bc9b00d121f1f7abe45,语法通过,静态核对，纯表情、普通消息和原始草稿判定
+frontend/core/productivity.css,未改,7236,28e5f0476a67d1274eb44e78be89673b0c33a726adf60b7377607f35e1091fd7,样式块配对检查,静态核对，生产力面板布局与交互状态样式
+frontend/core/rail-channels.js,未改,249,1f6502b83824e6febfe951242a8909d64253a13f2a1a2d56459f2bf1dcbb0300,语法通过,静态核对，草稿、消息和回翻通道声明
+frontend/core/rail-icons.js,未改,2689,39b108965be151f0bffd65bf0150922d378d9eed03f34bb01176b7eef0904ac6,语法通过,静态核对，图标声明与 SVG 使用
+frontend/core/rail-language.css,未改,1790,af7fdd20e331ee70ed5774f5ef0750921d12a4d306a6bc0505739d815e0384bb,样式块配对检查,静态核对，单字语言、空会话标志及侧栏尺寸
+frontend/core/rail-language.js,未改,2059,41cc88e5d34e69872b432ec82a60484844ed12ad031684e9e71856cec786c0d6,语法通过,静态核对，会话语言更新与未识别会话占位
+frontend/core/rail-menu.js,未改,10453,d632bd3ab859302118966bb7d3fd07d894b654ebd0d2605528c1de104382e004,语法通过,静态核对，侧栏菜单打开、关闭与焦点退回
+frontend/core/rail-panel.css,未改,3552,b47294a4dc43843393e7b886954dbb7a2945bc1e121d05ad3200217f3629a877,样式块配对检查,静态核对，侧栏面板开合与定位样式
+frontend/core/rail-replies.css,未改,2374,7023694f37b4e32da828a9c3d4771b6cc4cd40c7eb8793711515b4d159ce478b,样式块配对检查,静态核对，常用回复列表样式和滚动
+frontend/core/rail-replies.js,未改,3753,30121ecf86fd6093204a6d30bab2678fe9bc4382e07c11281bc4720af5386a9e,语法通过,静态核对，话术列表绘制和操作入口
+frontend/core/rail-settings.css,未改,1973,6891f18f7f65208a68d98d2220a0527c525bf01c8e7e2b2ca1851012914a6b73,样式块配对检查,静态核对，设置样式与小窗宽度约束
+frontend/core/safe-composer-ui.js,未改,6015,9e25a49fa2d8d2b37dbc4b0c5eef5bbbf4ce9aa5bec98fa1293c1cd2b02b328c,语法通过,静态核对，安全框闭合组件、绿盾和发送按钮触点
+frontend/core/safe-composer.js,修改,59181,882cf55d93fc8f9db3eca878bf8e29c1ada4ca10db653e0dd6b02ebdaf538855,语法通过,复核与回归，旧23和24，草稿缓存、替换、翻译撤销、焦点及切换中止
+frontend/core/send-capture.js,未改,7457,c457d51c3a066849f1ca5eb4bbd67a3457255c92e02eab2472797a62d608a45f,语法通过,静态核对，实际发送事件监听、回显及补丁未就绪分支
+frontend/core/send-confirmation.js,未改,948,8aca25a985d1a34c6d642f0cb7b0533a31ec69abb7b579f8dab877bb54d01869,语法通过,静态核对，二次确认入口和取消处理
+frontend/core/send-events.js,未改,34375,16a6670b2f810601f9c16ee75ac4fa1813427a4c620e7a1197e9992de9abce2f,语法通过,静态核对，原生发送路径、核对前后快照、附件及失败恢复
+frontend/core/send-gate.js,未改,9506,f4e536ebe85dffb12283ff52ae74c22d03659b41a54d9eef9cb220f82c2853c7,语法通过,静态核对，组合态、发送状态转换、确认有效期及取消
+frontend/core/send-legacy.js,未改,1820,6c627715e86d50f43a5e24392188a5c1733bd909c7d1f7d00dd2c5ecbb1bd925,语法通过,静态核对，旧扩展聊天匹配和保护接管
+frontend/core/send-main.js,未改,32770,57675f250cfa58c82665af30e008426eb1c0b5c99b409c8b0440a973f923ff1e,语法通过,静态核对，MAIN 最终核对、原生草稿冲突及回车与鼠标放行
+frontend/core/send-policy.js,未改,1911,da6e4eb16b05d76e0aeab7c53a541fb5bd4594bce36364bcbfee444dcba80950,语法通过,静态核对，日语、粤语、原稿重合与人工确认策略
+frontend/core/send-startup.js,未改,6036,37413bdc042a10539e4303e502a4d969bf38d072725fd8febecc97fa98e46fb5,语法通过,静态核对，启动期聊天输入暂停及非聊天表单放行
+frontend/core/translation-appearance.js,未改,2442,7bcad54ef521ff68fe114e6d04363e418035f7528a31c861effc7157b5bb9f80,语法通过,静态核对，气泡外观应用及更新
+frontend/core/translation-cache.js,未改,1929,b7a13d0153142ad3552e9e3513217898ec0c8e42974df5f63023d02e2b63eecd,语法通过,静态核对，译文缓存容量、淘汰和孤立任务
+frontend/core/translation-contacts.js,修改,1375,ae3a1d920e3cf223a557b797c8a29cc7ba851d2de4d3a4bdf678b350b61cd150,语法通过,复核与回归，新增同编号会话语言隔离，旧偏好数据保留边界
+frontend/core/translation-design.js,未改,16631,04e1246233036f16f321f03fc9107da73fe526c37cc751122d4269127922e103,语法通过,静态核对，气泡设计设置、时间显示和布局适配
+frontend/core/translation-pipeline.js,未改,5566,802b5ab08171458403e57b807c99489562b92bf93a7e99b1502e6adff961aa9c,语法通过,静态核对，实体隔离、上下文与译文差异
+frontend/core/translation-preferences.js,未改,5193,27392af1f691f7764c129c5b239b9f471df10c19eb4397d183514ade6c9b33c8,构建片段，按构建物验证,静态核对，默认偏好、工作台规范化和会话覆盖
+frontend/core/translation-render.js,未改,15483,dc2f75673945b661e17e452ce7ceb7650216ec40d54ce295796d3efa35cd363d,语法通过,静态核对，过期翻译结果、消息更新和气泡移除
+frontend/core/translation-request.js,未改,3801,8aa1bfad80ad3215987af19af9747af0af94d38daf4928e935b0ec5a0a902dd5,语法通过,静态核对，上下文缓存键、优先级、取消与请求复用
+frontend/core/translation-scan.js,修改,7093,45f854669cbf5ce944090d695d7dae2ddc207f968a2b47c181b8a21149aae4f4,语法通过,复核与回归，旧27，通用正文扫描、滚动对象与祖先链去重
+frontend/core/translation-scheduler.js,未改,2613,e0277a7928301acb4df6fac856fa42d3db811e60ba4422ab8a633bb88b6e824b,语法通过,静态核对，翻译任务队列、前台预留和后台优先级
+frontend/core/translation-session.js,未改,720,90c4d21c30f416bcd1e02a4fba2e5456ed91fe671813aa1ada391ec7c93a4ac8,语法通过,静态核对，会话切换时刷新通道、确认和偏好
+frontend/core/translation-style.js,未改,311,ee02c99928cdb7516040bf10f3844b46cdf3c536132c5843179719db41fef006,语法通过,静态核对，翻译样式模板与注入引用
+frontend/inject/chat-credentials.js,未改,1082,938a7caa6987aa473a277d03f565b0d848743b6caaf545a21788a596154cce20,语法通过,静态核对，聊天站点匹配及密码与验证码原生处理边界
+frontend/inject/signal-desktop-green.js,未改,1037,5bed01936410ded9a40ec3ed2eb1f7dd6bb99ef0dc182ce57c74ac028c518920,语法通过,静态核对，Signal 绿色模式最小通信入口
+frontend/inject/signal-desktop-guard.js,未改,28281,52650fe5972e7af0da699d2880ac50dd6173f953d64ed048bf639e7081c3ddbe,语法通过,静态核对，Signal 选择器、跳转、会话切换和接管条件
+frontend/inject/wa-typing.js,未改,3594,934f0adf7be552655919f68ca8bd00c5586e4ca6fe05f4248a1cc01536454887,语法通过,静态核对，WhatsApp 输入状态启停和会话释放
+frontend/patch/background/bt-custom-channels.js,修改,4537,052e38a58daa1b21545122739fdc1abd8323e9900123f319a5aaed1d350e0e0e,语法通过,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/background/bt-data.js,修改,5670,93518794a692d4221a59bbae4cb503ddafb7317fd54319d03fd4a8f319ade420,语法通过,客户资料包校验、导入和恢复，crm-store、crm-import 或入口回归
+frontend/patch/background/bt-log.js,未改,3740,faea12f145f4bcad932eda188c4f78c5513c7e119184e927cdddf4c89616cd9d,语法通过,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/background/bt-remote-host.js.in,修改,4893,cfe0a0764c39ce870837586056d3f0eb0c42e744503db280148edc17d73dcf7b,构建片段，按构建物验证,写入失败时保留残留输入，wa-send-safety 回归
+frontend/patch/background/bt-store.js,修改,15715,f62262ccf506aab6872f4c5ce98e8d53e9c35c57dcc57b1120e76db98441b43a,语法通过,客户资料包校验、导入和恢复，crm-store、crm-import 或入口回归
+frontend/patch/background/drawer-service.js.in,未改,5406,168432c4620d74ccdd5f65d0bf31de7bafdb214031458064e77b21e142592f12,语法通过,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/background/worker.js.in,未改,25827,2b2e30ea315b8b2c6d73cf541bc6b6aa23ec0b17da65052b9dfda382de6fc6a9,构建片段，按构建物验证,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/beyond-shell-v2/bt-pack.js,未改,7224,fbc2c6053cc944b9aa3266a0e5576eda6a4522e356f06c088809678ffa430b97,语法通过,客户资料包校验、导入和恢复，crm-store、crm-import 或入口回归
+frontend/patch/beyond-shell-v2/data.html,未改,22281,3942ebd5c57fe9478d7a0f19edbae920c9b4008761319e8f797da1af0ea4bc49,编码与内容检查,客户资料包校验、导入和恢复，crm-store、crm-import 或入口回归
+frontend/patch/beyond-shell-v2/data.js,修改,12994,b541055ab89df7a69195b8d1e1d6f489082f87ca0e4a009bbc635b012b066e43,语法通过,客户资料包校验、导入和恢复，crm-store、crm-import 或入口回归
+frontend/patch/contentscript/bt-clipboard.js,未改,1651,567417a9a29aac5ca69afe8eb32e933d252cc73d7b7767f14c181ce0094f1df9,语法通过,静态核对，仅静态核对文本复制接口与回退，未调用真实剪贴板
+frontend/patch/contentscript/bt-contact-key.js,未改,5669,294472dc844b53c00f18771bd73d11de8244f71adbe10cb130ec05c655639421,语法通过,静态核对，WhatsApp 号码、别名与联系人证据归一
+frontend/patch/contentscript/bt-media-return.js,未改,622,6b605c703776a8260f7c3f3280d736acb1cb3c07b32621c4483b1ea5deea3549,语法通过,静态核对，媒体回传事件入口
+frontend/patch/contentscript/bt-signal-integration.js,未改,745,9330548c7518f4f89f667e3829e77290ff58bb61edf8a93aa25d89109b363a69,语法通过,静态核对，Signal 本地站点与宿主通信范围
+frontend/patch/contentscript/bt-translate-core.js,修改,62195,abdf2fdfef5987a56b0a12323815ca1671abaaf2f1f9c5451881460bb9e713a1,语法通过,复核与回归，旧36，部分响应、语言识别和可选请求参数
+frontend/patch/contentscript/wbx-crm.js.in,未改,118594,15527225543e71fa6659a36062436a1ca893ee9885b7e43d4a5417bb67439789,构建片段，按构建物验证,静态核对，客户键、号码别名、合并回收站、旧资料查找与跟进提醒
+frontend/patch/contentscript/wbx-input-lock.js.in,未改,363,614159a114444ac626a31172fa22c0d2fe1273fb3670b75c0bdd99abadcf9e5a,语法通过,静态核对，扩展兼容环境启动锁与站点匹配
+frontend/patch/contentscript/wbx-main-send-guard.js.in,未改,996,f9a75d834986dc8331fb7a72e648ef65b15f5207d63f15167584acc9631fee46,语法通过,静态核对，主世界守卫模板与共享发送链拼装
+frontend/patch/contentscript/wbx-media-draft.js,修改,38077,08d3333de6a7d18f47bb6367688e07a446be5b72a5061603b328507aa6df9078,语法通过,复核与回归，旧32，上传框归属、异步交接与预览资源释放
+frontend/patch/contentscript/wbx-scripts.json,未改,560,3f672c6568defb633ec92d4551745d92837b0db5e06d822725c7d089d53b1c39,JSON 键与结构通过,静态核对，注入顺序、站点引用和世界声明
+frontend/patch/contentscript/wbx-translate.js.in,修改,307248,0931624b31deb56913b0deda87bedc84ea0e3e2d8adb4e127256948e53e105ba,构建片段，按构建物验证,复核与回归，旧23、24、32、36，页面重建、媒体来源、通道请求与会话撤销
+frontend/patch/design-system.css,未改,6436,8b581ed744b95cfc3897a3cd21333e62285f7551392a4d0d47aea34197b0dcba,样式块配对检查,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/drawer-relay.html,未改,128,c50ac665e843a5502a60359d9b7333f980f0985265b57973f6272c0a20ae45b2,编码与内容检查,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/drawer-relay.js,未改,799,35b74f3ad322c2f5b9ce49bd510d7efa3aea43f04898ce5365c698856798c2ad,语法通过,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/foundation.css,未改,1711,a1f7b6bed30bb2f56e2288ad2ca88147eb669447d1c90f54b5295cb3a6688c79,样式块配对检查,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/home.css,修改,23640,4243261741887905de7693b24e5691c28e3c963bbc442c706947ffa2f853ffaf,样式块配对检查,独立首页快捷方式、Signal 菜单及主题，signal-entry 回归
+frontend/patch/home.html,未改,2889,7e586f196dd485911fc17ac0739c5ae7604c60ac01fe7b00b7704e78ff23487f,编码与内容检查,独立首页快捷方式、Signal 菜单及主题，signal-entry 回归
+frontend/patch/home.js,修改,27910,f36d779263de857720c949629fdcf9a4dbfd9ae0430f30f393a7d8af69aef08f,语法通过,独立首页快捷方式、Signal 菜单及主题，signal-entry 回归
+frontend/patch/icons/icon-128.png,未改,7555,6ab3aa7a5b2a5c82dc235cd7952e35715ecad2ba42552791ce73195155e07cd0,资源头与体积核对,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/icons/icon-16.png,未改,647,a00d3ed73a1f1553cf09751d9ae028d89e3653aedc1bdaf0411421d42b11148e,资源头与体积核对,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/icons/icon-32.png,未改,1366,5d7ede74c64a89c552a51139145f5e87e910485d9cbf4349ec7f0d29515b3a27,资源头与体积核对,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/icons/icon-48.png,未改,2347,986f7d42210e343e94393c4027d1669f308379602ae874257b869838901a389f,资源头与体积核对,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/inject/bt-runtime.js.in,修改,24441,20fb9044c11f3aebf1646629c4a25801ba6cba85b1af9cd24512573746f31cc1,构建片段，按构建物验证,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/manifest.json,未改,2701,b612f4d76acce3924bec699f39e1fda1216b7f74b7f86b6f0a7fa4fdf9131a71,JSON 键与结构通过,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/product-ui.css,未改,4392,bdf0c48edfee3b6a9f4dd5de0a8c2a6e933cc8735ef4330de3972c41a03a9640,样式块配对检查,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/unified.css,未改,2384,24d8ea544778828d13dde7070f9a8a547f2d27841b339755467c27195ec9a08f,样式块配对检查,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/send-guard/manifest.json,未改,281,1a7e8daa7e13c56c38acb27835cb1b447871a4551e1fe08c8b0112987ab66796,JSON 键与结构通过,静态核对，独立保护扩展清单及启动条件
+frontend/send-guard/wbx-input-lock.js.in,未改,219,28eb9cb458992819e878851eaccd5f1e2cf120ac39139e15956190cd89987c7f,语法通过,静态核对，宿主独立输入锁模板和启动保护
+frontend/ui/ads.png,未改,834,420ffef41eb539af652c6d8ac34481b8ecb928e366e8e783214ae68df298366d,资源头与体积核对,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/alpine.jpg,未改,272502,859ee4cd6a1d0eb1aed949ce39e1c1fd75bb38194f314397d7dfed92512dbfb3,资源头与体积核对,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/app.css,未改,107741,be4f4bb80a5087a5c796ca993d06f3a12fb4566e706f6667f61885eb57d17dfa,样式块配对检查,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/app.js,修改,253941,571fd170d084f2eee9f94ddfeb55b66a6b6cb0b39f40e68087841d328cdc374c,语法通过,工作区恢复与选择、菜单、锁屏、时钟、体检、更新、重复提交，构建后工作台回归
+frontend/ui/badoo.ico,未改,15086,441b014d0eb3e692185e7fc3b51f550d5cd7c2b285d94c5a34a6514db8859d76,资源头与体积核对,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/beyond.css,未改,8698,7e2cfa73a5a19e8a3417ed7d74f54a30b24d51f8a9fe8d43a752ccc2549b4f57,样式块配对检查,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/bit.png,未改,1756,99b9fd15a6d53db6896e524b48ff8b7f382a17166f954009cb2dbf9e5cc4c74f,资源头与体积核对,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/brand-dark.png,未改,214839,7cc3804e3459b7bc86226e3a64e0098255b2c575c2540993cfafc5d4600c3d2d,资源头与体积核对,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/brand-icons.js,未改,43869,6e49ed036f1753a5d6151dd72d1986c7106d1a5d58c01414f588b86fdd8f0cf8,语法通过,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/brand-light.png,未改,26248,a8904a2d95433142f468a5b892834ab96431bc10794a52c07b0638f089ca2aaf,资源头与体积核对,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/brand.css,未改,668,40d698da0309848f24bd68eff965e0d46506fe554ddca693e5c510dc040a18ad,样式块配对检查,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/design-system.css,未改,6436,8b581ed744b95cfc3897a3cd21333e62285f7551392a4d0d47aea34197b0dcba,样式块配对检查,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/fast-average-color.js,未改,6602,de6d022bbd6c3c25b6cd7f16877fa5af0643c2ae1c672921f02754b5a145d0a4,语法通过,随附第三方资源及许可，检查引用和随包交付
+frontend/ui/fast-average-color.js.LICENSE,未改,1098,3a85a9db7976ce6fd5cadfaf9799521c134075b3e8ae78f27ecbe7cba753a028,编码与内容检查,随附第三方资源及许可，检查引用和随包交付
+frontend/ui/fflate.js,未改,32665,c3b34f2e9f5e74d4d7d64e01cac7a0c01954c6c406414d42185c7b53d6875ddf,语法通过,随附第三方资源及许可，检查引用和随包交付
+frontend/ui/fflate.js.LICENSE,未改,1069,805f6cb28bb8b6d3a0badd83c93bccd9671fa01a3b4b92b7042b0743325ac243,编码与内容检查,随附第三方资源及许可，检查引用和随包交付
+frontend/ui/foundation.css,未改,1711,a1f7b6bed30bb2f56e2288ad2ca88147eb669447d1c90f54b5295cb3a6688c79,样式块配对检查,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/glass.css,修改,55503,92b6ae53911a56318885bf10419706816f3532fe8c12f2309e39bd2252d2dba2,样式块配对检查,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/glass.js,未改,5689,e6183a55a6ee63648691bc654696a30ec8d1bc1297ce6c4b8ca7b9bd481c2c12,语法通过,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/google-voice.svg,未改,401,d02ee5a4c139f8fcc5859780acf0c60025fb71e10476da185c27bb93fa72b8c7,XML 解析通过,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/icon.ico,未改,33382,82ea800b4d39a52dc70e4ffb1fd434e0e1d321b991a307ac94bfa527dcd1f0fb,资源头与体积核对,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/icon.png,未改,16721,13c73428a2de9e66e72cf3efe7a8c5a44a17f79ec0560dc88d1825cdc7969e8b,资源头与体积核对,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/index.html,未改,11860,a4c045b3895319828f2d0c425db9156ab5efe5b797c4ff8e3a42c433bb1acdf3,编码与内容检查,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/menu.css,未改,587,a6ba45bce79d276b2b58306621468216b2b4e61777475b5787ff2da5a39733bc,样式块配对检查,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/menu.html,未改,446,9db3c9bb4c259c12dab17dd9416104e1122494fe992cb402c2f7d09ca76d79a2,编码与内容检查,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/menu.js,未改,4578,19b2ab544c6e298840e9d01c68784cf7bbf4e04a71d7be045841eed6a7a66fd0,语法通过,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/personalize.css,未改,17504,38887f33e7eb3e8a0ac124f4cdad2c73654495323747c4a59bfb30f3cd3e7048,样式块配对检查,外观、壁纸、桌宠暂存和恢复，工作台外观回归
+frontend/ui/personalize.js,修改,35865,e71b22b59fdcb8618d320eac05361af798fd3b5f1449cfb6f3a1bb75b73306fe,语法通过,外观、壁纸、桌宠暂存和恢复，工作台外观回归
+frontend/ui/pet-bunny.webp,未改,81926,cd5a3e9c89e7e0c74ae94114af989362cbf3fafc025902dfe761d1f742a02ce8,资源头与体积核对,外观、壁纸、桌宠暂存和恢复，工作台外观回归
+frontend/ui/pet-cat.webp,未改,88574,e6dbd61ba482c157062cdd9a99fd7b616989417ac14303485db78ed44b9efbca,资源头与体积核对,外观、壁纸、桌宠暂存和恢复，工作台外观回归
+frontend/ui/pet-dog.webp,未改,76030,664244de1dcce7f080397e04a59d749a7d840c4ab32527af947784440837f91d,资源头与体积核对,外观、壁纸、桌宠暂存和恢复，工作台外观回归
+frontend/ui/pet-editor.js,修改,43531,c841bf3739745c4c217eeb7da5b0951d5b555b49a49eb7d9d57d01987244ca58,语法通过,外观、壁纸、桌宠暂存和恢复，工作台外观回归
+frontend/ui/pet-library.js,未改,17136,78c9381aacf9d955b2930c81f38376f289e04a7a4e10fc632e2497ec9af9928c,语法通过,外观、壁纸、桌宠暂存和恢复，工作台外观回归
+frontend/ui/pof.png,未改,914,becb4274de8638f21b0b442841a5a04cf7e074801920e3a779444dff39fb7db4,资源头与体积核对,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/product-menu.css,未改,630,b806f8575a834a501bca266a491b5197d517bb67d02596e356f6deae0e2685fe,样式块配对检查,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/product-ui.css,未改,13387,38270f8bd228da94340d8c29734899e63d26b1e404478dc88ceada0c8e185a82,样式块配对检查,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/sidebar-order.js,未改,2523,632364d7b0ef8845d05fb9b692e80f931b97fa864e0ddb7ff745b4992b34b0b0,语法通过,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/textnow.webp,未改,1422,865bb5a5388590aeb474f5880b58e29fd5cdd8e7c5172e7137a0942ad2dc2ce2,资源头与体积核对,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/theme-transition.html,未改,1575,df8e9048203ea0493ff237191c2c77781fead58707502a61da6bbf34896dfe06,编码与内容检查,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/theme.js,未改,385,e4a8406437a446460be62691aa57ef2fb7b7538bd66eafc6558ccb80bce73a61,语法通过,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/unified.css,未改,4147,ef467c82929cfd66d7e13aa61f1ceaec315a51d20f57b86851d43ea4294d1050,样式块配对检查,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/work-scenes.js,未改,5992,456b40e51428be0a277df81532f1e67f2acfdacd234698cd1ebd097c927fbab1,语法通过,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+global.json,未改,115,faea07da57769846bb912e796f1d3e1989316d595673be7c04b1f27b96daa325,JSON 键与结构通过,仓库规则、版本、工程入口、清单或文档链接核对
+installer/BeyondCommander.iss,未改,40714,fe181e07827327f0b5dcd6805396eb4f8d8e8513aeb9e36ec2eea20bfaccf3a8,编码与内容检查,静态核对，安装前检查、环境接管、回退与恢复顺序，向导需专用虚机
+installer/Build-WizardArt.ps1,未改,4394,86976b113284389c9c24a6f160ca3ee5bbf1c4ffb689fb72f36d3ecb84dd9e56,PowerShell 语法树检查,调用核对（Write-WizardBitmap），位图和 Inno 向导资源交接
+installer/Check-NativeSignalUpgrade.ps1,未改,1230,b7f85e22cfb39d503768442d8a7f9c5223a467d496feb1ec9dbc956223806791,PowerShell 语法树检查,依赖与源码核对，升级前检查原进程及独占文件，未在真实安装目录执行
+installer/Close-CommanderForSetup.ps1,修改,5002,729d7569a1aac7e775cfc5839f4622cb6b5a0f16dfff5f88a72fd09ee8fc4cc1,PowerShell 语法树检查,静态核对，旧16，自定义名称与升级退出目标，隐藏窗口测试通过
+installer/Prepare-SignalBridge.ps1,修改,12462,b254bcad12a00171a9973b05037d630b0e124c3574d3e31b01e9b6ac1d073788,PowerShell 语法树检查,修改复核，工程内临时目录重建成功，新增回退存储验证及 Git 外层工作树限制
+installer/Restore-Previous.ps1,未改,2821,5747b8ddb4605309c5fc5054c405111ce87652c1a6dc9a28b8ae93db82979fac,PowerShell 语法树检查,静态核对，历史包选择、校验与设置备份，未执行安装
+installer/Save-UpgradeFiles.ps1,修改,4002,dba9778576c473e61eb6c46e670b6ae856dc8f65c62feb7ac2cf672bc32d1def,PowerShell 语法树检查,调用核对（Save-ProgramFile），旧54，回退文件统一预检及标记恢复，5.1 测试通过
+installer/ShortcutAppearance.ps1,修改,10219,244b8d8d720ccc61529acf95cc08c60ef762d5e7a1f8ebdab8a547a7de0c5f44,PowerShell 语法树检查,调用核对（Write-ShortcutIcon），旧17，恢复默认与按钮命名冲突，验证隐藏构造
+installer/SignalDesktopStart.ps1,未改,3837,c379b187d470a9b7206138b498eb247d96ddd099be38ecd7e2a0df19b30aa4bf,PowerShell 语法树检查,依赖与源码核对，启动独立客户端参数和句柄释放，合成独立运行回归通过
+installer/SignalImport.ps1,未改,6350,3c9a6e8d4b7c934d17720dbbe24fb20d2a2191994a928b79cae47c9502b187bd,PowerShell 语法树检查,依赖与源码核对，导入快捷方式发现和去重，使用临时账户回归
+installer/SignalLocations.ps1,未改,1696,711c9b2c74fe08db48791be3994f25918319233b5acedf92ae7c41c89539fe23,PowerShell 语法树检查,依赖与源码核对，独立版目录与多版本路径查找，未探测真实账号
+installer/SignalNodeRepair.ps1,未改,1515,5f9afb6a042e8ac703573406be03ab5e0c825e0671c7bc119a0a3c90df313d1c,PowerShell 语法树检查,依赖与源码核对，内置 Node 修复与错误回退，Windows PowerShell 合成修复通过
+installer/SignalStartup.ps1,未改,2861,9c15c5695d856dc72707925dea8f75be6e948f1238dde6f7746bbabe801acc34,PowerShell 语法树检查,依赖与源码核对，启动参数、窗口切换与桌面守护，合成启动双版本通过
+installer/SignalStatusBatch.cs,未改,1946,b3d635fd28ddeb7a4220784996e0e0473bb014cc27e03eebb6ae717a9378060c,工程依赖或编译检查,依赖与源码核对，并行查询状态与超时，status-batch 通过
+installer/SignalTrayPresenter.cs,未改,20366,bc6f7eb091292dc5d7615b20adc2c34b0c1d1b267ef8ce73e2b825cdc038540e,工程依赖或编译检查,依赖与源码核对，托盘状态与线程结束，合成托盘回归
+installer/SignalUpdateIndex.cs,未改,2356,3f26bdc8ecf7fe4321e7b9af6d1ac57534d43dc40b72aa2b1ab16d0984f8e211,工程依赖或编译检查,依赖与源码核对，升级索引读取与版本筛选，合成升级监测通过
+installer/SignalUpdateWatch.ps1,未改,8725,3406288d1b3f35ba5cebba35b3eb6c5273dd93c2bb0fd3c842882bd4fa5f438c,PowerShell 语法树检查,依赖与源码核对，升级检测生命周期，合成更新监测通过
+installer/Test-FirstInstall.ps1,未改,4027,6a153edb5cb0ee939d72489239f5f3e1e5f9850bf0ae63c0d8826f4688eb6990,PowerShell 语法树检查,静态核对，临时安装目录与标准用户验证，待专机
+installer/Test-FirstInstallRunner.ps1,未改,2993,c57bf67afee3dc7c4db688dc73cb9a036eb2a193023e354bcaa90f972bc1b91c,PowerShell 语法树检查,静态核对，创建测试用户及授权范围，待专机
+installer/Test-RunningUpgrade.ps1,未改,20421,b79eece78a0cb79abbb42158bfba3b560e128b94b0301fb6e026214dca8f9c7e,PowerShell 语法树检查,调用核对（Install），运行中升级、快捷方式和面板探测，待专机
+installer/Test-Wizard.ps1,未改,5695,fc604d4148167f7228b1b6d81fd1dd96f0b5ef3e74160a77fcba095264ba5bf3,PowerShell 语法树检查,静态核对，安装向导截图与可见声明，待专机
+installer/Update-RunningBridge.ps1,未改,15165,426b3679a0d0f3abbe21e0897b1daaa84008ed190b185f927444f5e02088dff0,PowerShell 语法树检查,依赖与源码核对，多账号关闭、重装与卸载，端口隔离副本验证
+installer/Update-SignalTrayTiming.ps1,未改,4595,e9a31ce1c308625c1d6bb46092eba79f99e6ae9d5684b6b35e61eca1cfb14624,PowerShell 语法树检查,依赖与源码核对，托盘补丁定位及幂等重入，保持原编码
+installer/Verify-WebView2.ps1,未改,1154,90a62600693ee7a25ce323b575a079205b0a3af9c53bf19b2c354ce74223b843,PowerShell 语法树检查,静态核对，WebView2 前置检查和验证入口
+installer/install-voice-runtime.ps1,未改,2394,8406c8ebea3a8113a21269e053b5610952cae8c3de3804be96975bc7d10707bb,PowerShell 语法树检查,静态核对，语音运行时安装依赖和启动边界
+installer/lang/ChineseSimplified-minimal.isl,未改,83,fb8c4e583b51cd5b07c2a47c62a342f620ee8929aecc9a200ecc382497bdda87,编码与内容检查,静态核对，中文语言配置的最小回退
+installer/lang/ChineseSimplified-partial.isl,未改,3675,6db8afb38c7ff1c3f2c518c02f7d3e7eb51746d93b6735d2e2c053755fb7c860,编码与内容检查,静态核对，中文向导文案与语言回退
+installer/media-format.js,未改,6196,430c7f21ae82cd9bd5371ec6febd55d40eccc37926001309819ccffce656cf82,语法通过,依赖与源码核对，媒体尺寸、编码和临时输出，实码流见媒体专项
+installer/media-result.patch,未改,943,d233782e3cfb880a1c77c4be73e059157bcc4d171d83befc5dd7b2eb493278ec,编码与内容检查,依赖与源码核对，媒体处理结果和错误传递，补丁目标 1 处，生成包通过
+installer/panel-services.mjs,未改,4344,ab88900219f4642b5e77935477d74bb1506cf82cdd4bd9546542829696bc0705,语法通过,依赖与源码核对，服务脚本和兼容调用，检查回退路径
+installer/signal-adult-gif-search.patch,未改,10545,4ed76bcf3694475f5f1960001c757499913da4b7cb353e08881b3873fe88f04c,编码与内容检查,依赖与源码核对，素材搜索翻译与回退，补丁目标 2 处，生成包通过
+installer/signal-branding.patch,修改,8764,98e672cd68e00b96ac28e99d71c930975d41f9e8583ee21bc35986feb4a96e6e,编码与内容检查,修改复核，同通道重试显示与诊断一致，补丁目标 5 处，生成包通过
+installer/signal-durable-writes.patch,未改,5924,0e49b6f10d979d3ef1f5012d6fb273a2c59573d41d0c7f6ff923eed3967c4606,编码与内容检查,依赖与源码核对，本地文件替换与存储，补丁目标 2 处，生成包通过
+installer/signal-dynamic-port.patch,未改,4378,19ba1a22d95d9b4273646e1245ee9ad0e30d5610061d407cbda3b81710eac638,编码与内容检查,依赖与源码核对，端口文件加载和重启切换，独立回环测试通过，补丁目标 3 处，生成包通过
+installer/signal-followup-layout.patch,未改,2567,ea388cabf161852300ccfa9134639544788bd77bb15439d3f953a9d92dcbbcef,编码与内容检查,依赖与源码核对，跟进面板和窄窗布局，补丁目标 2 处，生成包通过
+installer/signal-image-names.patch,未改,6439,70ee7f186e526cad9f4c2aab06c7b46d95a71c8eabfe309981ab734c7433c6f5,编码与内容检查,依赖与源码核对，导出图片命名与文件类型，补丁目标 4 处，生成包通过
+installer/signal-isolated-context.patch,未改,13042,db05d5c5083887c14f061f4dab271a27dabe086ca8cdc841440854c4225eedab,编码与内容检查,依赖与源码核对，上下文选择、冲突和销毁，用合成世界验证，补丁目标 2 处，生成包通过
+installer/signal-local-info.js,修改,6412,1d5eca6f15937eb0e1f556ac6397bfde1e450accb60e0766383a384bb577afaf,语法通过,修改复核，恢复经纬度，东京实景链接回归
+installer/signal-message-kinds.patch,未改,42794,684da68cc95db08099b36b62f0e5a13b3c8d15df758c19b20528a56d4729acc1,编码与内容检查,依赖与源码核对，不同消息类型的识别和过滤，补丁目标 9 处，生成包通过
+installer/signal-message-window.patch,未改,7614,8841e162d50eb57e8e584af9713274ce1167fd6b030fd7130320e6340e1e4b62,编码与内容检查,依赖与源码核对，消息窗口与历史分页，补丁目标 4 处，生成包通过
+installer/signal-overlay.patch,未改,4039,b6ffb77ac522ac6b88d3ae28176662d302149ca1ca247ab114e294055a882f79,编码与内容检查,依赖与源码核对，悬浮层、输入和焦点，补丁目标 7 处，生成包通过
+installer/signal-quote-chinese.patch,未改,5738,2d9e5d7a5990e950810e4cdc670c309c1ee7b02e641825cea457accfe4d52b55,编码与内容检查,依赖与源码核对，引用显示与中文正文区分，补丁目标 4 处，生成包通过
+installer/signal-tests/chat-split.test.mjs,未改,2183,9de1b7f5de508550bbff82dc3650bce7f8add7b0bdf2b67dd87eaee65acd4ebd,语法通过,依赖与源码核对，聊天拆分生成包回归
+installer/signal-translation-accuracy.patch,修改,60333,9ffe6a8822faab6b2cb602f8f273c8c81df646c148c9b694eaedc143dad25295,编码与内容检查,修改复核，译文质量重试和结果分类，补丁目标 8 处，生成包通过
+installer/signal-window-input.patch,未改,2755,a424c87a273b4a0ee1784fd2c24d82d4f9e4e397663dec52e4cef6b928e839c5,编码与内容检查,依赖与源码核对，输入区域和窗口事件，补丁目标 2 处，生成包通过
+installer/start-panel.vbs,未改,680,a6593db025aa58019ab842320ab85bdad8a257791b2563a111d43387c7f226de,编码与内容检查,依赖与源码核对，兼容启动入口与脚本依赖，未启动真实面板
+signer/Program.cs,未改,331,621bf6768078e4f2339eeb620859a1e23c05f915d2f913454dba36cccd9cf5ab,工程依赖或编译检查,签发工具编译和工程引用核对，未使用实际签发材料
+signer/Signer.csproj,未改,1189,a938b03a8b9e30774e6060a6f45d50da53dc94287711d0803111b82534ab226d,XML 解析通过,签发工具编译和工程引用核对，未使用实际签发材料
+signer/SignerForm.cs,未改,9763,1309dde2fbcfab81d763cee13226c6309ce47472f1f7e8b4bafe95585286a0f4,工程依赖或编译检查,签发工具编译和工程引用核对，未使用实际签发材料
+src/Cdp.cs,未改,20326,f840e7c45b0c1ff7dbb64ff48ce63d4cac488349c5608aace80fe6c00a748056,工程依赖或编译检查,调用核对（ForWebSocket），连接关闭、发送队列与超时，合成会话验证
+src/Config.cs,修改,28359,8ef40ee28dae832f6eb4700544bca787e1f13e160125c72db5cc21e10c7da733,工程依赖或编译检查,调用核对（Load），旧1，备注和设置类型、旧格式、备份和延迟写入
+src/Core/Core.A_Base.cs,未改,9404,c8de3e4027656e305790358e5e9c3cdfdb337377635e0f7b65f5412ca77ddbfa,工程依赖或编译检查,调用核对（run），配置保存、导航写入取消与文件错误
+src/Core/Core.B_Win32.cs,未改,15594,679e424cdebe154e66d01019c93a21f6ec7c9601fe0de7c3a59f714a333f1aeb,工程依赖或编译检查,调用核对（embed），嵌入窗口、停靠与后台层级
+src/Core/Core.C_Engines.cs,修改,44394,a095fcc1be64dad414b6bc1227b0b7b9f6106dc8bb95bc094c9f215d131ffa27,工程依赖或编译检查,调用核对（hyStart），旧4/6，完整行校验、地址与环境索引
+src/Core/Core.D2_Crm.cs,修改,17352,96dd5e1a66d524322ecf6bc1385f9f8865f4068d060869742c4ba906d498efad,工程依赖或编译检查,调用核对（crmSyncTick），旧1/9，客户资料三方合并、坏文件恢复与占用处理
+src/Core/Core.D3_Ext.cs,修改,6190,20099de69e2ed0cc3060b3ef1cdfd9e8d0df00012ed5fcfd76829c0e1a7897fd,工程依赖或编译检查,调用核对（navExtensionOpen），旧2，扩展所在用户目录识别
+src/Core/Core.D_Nav.cs,修改,54598,1f005caeac7e62a667d384caacb661e731e484189967905adafadff013d23dd7,工程依赖或编译检查,调用核对（navAction），固定页、地址、历史、H10 当前可见页与旧窗口迟到回执，合成调试连接通过
+src/Core/Core.E_Signal.cs,未改,10154,0817672d80e49f13e851ba180ccd190fc36a0f010c993624a22e2e99eabc5bbd,工程依赖或编译检查,调用核对（PanelRequest），Signal 面板调用与自动启动生命周期
+src/Core/Core.F1_Tabs.cs,未改,50210,3989664ccc8a3b1d940f58e1dc5c298b2061c5d3b016910672bc2aaec3014390,工程依赖或编译检查,调用核对（wakeInput），输入恢复、前台判断与窗口状态广播
+src/Core/Core.F2_Layout.cs,修改,38006,b4af7ed4012ac90ebff6e9819bf83dfafdf47a5286d202edf0182e1097fa2775,工程依赖或编译检查,调用核对（activate），旧7，关窗与连接释放，H9 选择启动中的记录与已接管窗口，前台实机待测
+src/Core/Core.F3_Cover.cs,未改,2787,60dadfeb79f5715d2e386e59fa7ac3c8b8c3ebe2d3bdbc561b07a684896d028c,工程依赖或编译检查,调用核对（keepUnderDialog），弹窗遮挡和监视器启停，卡顿夹具通过
+src/Core/Core.F4_Hold.cs,修改,9929,4914e58f6579e5055ed4671802a986fb381d505844a37db17a1887307bb991f8,工程依赖或编译检查,调用核对（workbenchState），首帧过渡、窗口显示时机与超时边界，--window-ready 合成回归通过
+src/Core/Core.G_Chrome.cs,修改,17518,7d3147f7199a662358bbc69c7100cc1b195e9b9fc237f03209b17f0f26e3420d,工程依赖或编译检查,调用核对（openChrome），旧2，Chrome 进程归属和完整路径
+src/Core/Core.H_Ads.cs,修改,51251,9692a69a32a643f140e59f4b29da61942608095e11ba207e03a9af17293c9695,工程依赖或编译检查,调用核对（restoreSession），旧2/4/13，环境发现、未读数字与会话恢复
+src/Core/Core.I_Caption.cs,未改,9323,905fb2e8b7b45625665dddee88d25b3dc62fc9f2f6d26e401472afd9e165fba6,工程依赖或编译检查,调用核对（grabScreen），标题区域采样、边界和遮罩
+src/Core/Core.J_AdsProc.cs,修改,19535,1d8ecb8b65e7378f8108f47a860e423cb5871b2e5da06d96d526825960f1f0e8,工程依赖或编译检查,调用核对（findAdsExe），旧12/14，服务退出及活跃列表，未结束实际服务
+src/Core/Core.K_Poll.cs,修改,31595,c4253d3f989f7fd88e2c57bb31d4dc18e3fa557be76d16811d1853f2f15d78a5,工程依赖或编译检查,调用核对（pollOnce），旧7/14，挂起窗口到期与子进程退出，H9 保留隐藏候选
+src/Core/Core.L_Window.cs,未改,19533,95a6d919b3327b32c9134af34ecafc2e9575591dba233f7b342f4abf8dedda76,工程依赖或编译检查,调用核对（shutdown），WebView2 重建、退出收尾及恢复前置条件
+src/Core/Core.M_Ipc.cs,修改,20408,6b2dbc15c21654f1fb9b053482e8f4eb4a743e0f918d7a6ac0077874edf2351e,工程依赖或编译检查,调用核对（registerIpc1），工作台命令、锁定范围、编号分身，H9 选择在途窗口 IPC
+src/Core/Core.N_Health.cs,修改,18765,14512b1811e794bb1ab000371954680944aa3a4155930c2ed234e5f22abd6486,工程依赖或编译检查,调用核对（healthSnapshot），旧10，内存按进程计数与补丁状态
+src/Core/Core.NotificationCard.cs,未改,14802,8db74129f69216a8be70a011a19c5ab19a9d0e8e859cbe048b62ec1c0cd42f1f,工程依赖或编译检查,调用核对（OnPaint），提醒卡片显隐，前台前提未满足
+src/Core/Core.O_Lift.cs,未改,21948,2ff018a04541ae20a16929a2981c05a59826ea031166d8e2e88ee6beb686d99c,工程依赖或编译检查,调用核对（changeLift），升降窗口与输入法，交互桌面待测
+src/Core/Core.P_Res.cs,修改,11244,fd3c51b9e868ccfd5b136c2ff3a07e8b0056f3b5b0138ae6bb42d4bd46aa9a05,工程依赖或编译检查,调用核对（resourceTick），旧10，关闭后内存排名与后台资源
+src/Core/Core.Q_Ipc2.cs,未改,17528,970b20be869201af7abb343800c55d20f9072973e76f7e8d6cd85c24892a875c,工程依赖或编译检查,调用核对（registerIpc2），手动补丁复查入口、分组和窗口设置
+src/Core/Core.R2_Inject.cs,未改,103658,5d895571b49cf8fdd79518ea074b72284dbf936bee56ebc45f7e64ff6cf13e78,工程依赖或编译检查,调用核对（handlePatchMessage），注入及选页、请求取消和存储回执，合成发送通过
+src/Core/Core.R_Theme.cs,未改,51557,d83b02e0dc9fc22b91e17406e5921c4043edb58a5dce0354c97d099079a6762b,工程依赖或编译检查,调用核对（updateBrowserScheme），主题同步、并发变更与下载完成路径
+src/Core/Core.Release.cs,未改,10637,4903fb711435c1a66c33a33273cb0bf0bdd7bb6626df0f2ac9210e12aef17404,工程依赖或编译检查,调用核对（InstallRelease），更新下载到安装交接和退出流程
+src/Core/Core.ReplyReminder.cs,未改,8352,29b6b31bcce4c64093d90a69240ed512a74ac537bbbc0fb181528006f0dc42bd,工程依赖或编译检查,调用核对（OpenChat），提醒请求与聊天窗口定位
+src/Core/Core.S_Maint.cs,修改,36080,46945ade67a8b7e7d73ad2077fdbca45c0a331d4def513806ad283cc297312bc,工程依赖或编译检查,调用核对（registerIpcMaint），旧15，设置导入及手动备份互斥
+src/Core/Core.SignalDesktop.cs,未改,38796,db87c79918b0c10e174bdd41d22965e9a3d0254ff352f10ea667a7cd7e548bf2,工程依赖或编译检查,调用核对（SdOpen），Signal 窗口归属、切换和释放
+src/Core/Core.SignalFollowup.cs,未改,8726,828f498b09639159f7ef9d3bc8c432dc79131d64f472cf4ccf6cfc2687bd69cc,工程依赖或编译检查,调用核对（SdFollowup），联系人同步、字段冲突和确认范围
+src/Core/Core.SignalTranscript.cs,未改,18304,95e123eed8517fe5356c650dbc1515b197bd8ec6ec3a67c30b10d5b0867366f1,工程依赖或编译检查,调用核对（SdTranscript），记录分页、导出和压缩完整性
+src/Core/Core.SignalWallpaper.cs,未改,10252,527445c51242f2136390e3073f7eb72cd74ea4ff62af24762e955d4519b5f8c1,工程依赖或编译检查,调用核对（SyncPageBrand），壁纸缓存和窗体透明度，合成测试通过
+src/Core/Core.T_Menu.cs,修改,12874,442704a30fce23d5b27ce41838ce3e34b8c9bced4300e8a266940e38aa319fd7,工程依赖或编译检查,调用核对（InitAsync），旧11，菜单选择和尺寸回执按请求归属
+src/Core/Core.U_Bit.cs,修改,19478,91a46d86b6cf309726dd0e90cd8589c08769eedec730ce1be6abf397aef7532a,工程依赖或编译检查,调用核对（openBitImpl），旧3，比特环境索引与不完整列表保护
+src/Core/Core.UnreadCard.cs,未改,14422,df8c6eb0d3a470a8514a28b591edb9e99eed389d2b9981bb5ab0289c006bd709,工程依赖或编译检查,调用核对（SignalPreviewFromList），提醒、预览和多端计数，焦点需交互桌面
+src/Core/Core.UnreadSample.cs,未改,2721,190eb49b678e3f4740367a6be73ae834cf1677bc39e9e8e8188b6370b5896f57,工程依赖或编译检查,调用核对（AcceptUnread），未读样本和短暂降为零的确认
+src/Core/Core.V_Main.cs,未改,25625,9a75c8364b0a433fd64b1797d26bd0c970feced8dcac2b14dc0ce3a9e59809e6,工程依赖或编译检查,调用核对（WhenReady），单实例、恢复与后台任务启动
+src/Core/Core.W2_Shortcut.cs,未改,1332,f9b3b6f8206d26f375fc726bc55640e34958e24e9558274fdb726e159efccd25,工程依赖或编译检查,调用核对（registerIpcShortcut），快捷方式指向和生成开关
+src/Core/Core.W3_SignalKeys.cs,未改,7137,0dbef09b3294aac7dea8de03a2106676f10aba5ffc09138a52707da089a35758,工程依赖或编译检查,调用核对（SignalKeyPlan），Signal 与网页通道同步和迁移
+src/Core/Core.W4_Release.cs,修改,13559,b74fd4397920bcae353ba03224e4c48ce04c47d2077be92de5e704d67c9568c3,工程依赖或编译检查,调用核对（releaseWs），旧5，标签完整地址去重，保留聊天片段，H9 重复点击复用启动记录
+src/Core/Core.W6_Listen.cs,未改,16760,b9c5e7742606a2922969c51ecf9b4cffe3a8d221d79d9db3662b9814a6fdd8d3,工程依赖或编译检查,调用核对（listenInstallRuntime），监听控制、语音依赖安装与退出
+src/Core/Core.W_AiScan.cs,未改,10130,1e102bfaaf344f2cbdab434e8a7ef0689443e67854fcb9c6c5c45d7b359408bf,工程依赖或编译检查,调用核对（registerIpcAiScan），本地诊断和 AI 通道设置，未收集真实设备
+src/Core/Tab.cs,未改,6580,64bcdf684109178671ecf46ff340ee1ced83cb869b08206ca731c24d6a9352bf,工程依赖或编译检查,调用核对（PinBindings），页签、窗口和进程身份字段
+src/CrashInfo.cs,未改,5682,c492f89f83db32c03ca5f2d1b6a33079c369ad5661053bb22c3c5440a123a5fa,工程依赖或编译检查,调用核对（Events），故障记录位置与启动异常
+src/DiagnosticPrivacy.cs,未改,1427,60543f646b2cf4a3104c42d7698d012e21c30e2ff017ab163e074a50382d096b,工程依赖或编译检查,调用核对（Panel），诊断导出摘要，合成敏感内容排除
+src/Friendly.cs,未改,2512,9e9bdd373be6f64939d1969064a30315999838ed47fefcc0a8613b666a645cc9,工程依赖或编译检查,调用核对（Why），错误转用户提示路径
+src/Guard.cs,未改,16126,f689699ccb44c9dae8ef091547965d1f2ed51515b9e63940992501be52018c3c,工程依赖或编译检查,调用核对（Run），守护退出流程和窗口回收，未执行现场接管
+src/Host/ActivationForm.cs,未改,17461,db6a645e2df5441651f6f6c2d35975539337b44559e5b863305cfd761b3f142b,工程依赖或编译检查,调用核对（ActivationForm），激活界面构造和启动调用关系
+src/Host/BrandDialog.cs,未改,25071,ab4059c915fb38b3b1d8388b4288d82bbc50d9e16bb4ccff05c1b62f06a7a4cc,工程依赖或编译检查,调用核对（LayoutNow），弹窗文本和按钮测量，144 DPI 两色 8 张合格
+src/Host/Bridge.cs,修改,14048,bb2de97e313c50e0c35bfec2edf70ebf3b9b6c035b42017b69f3b1fffee897cc,工程依赖或编译检查,调用核对（Invoke），宿主消息路由和异步应答，H9 selectStarting 契约
+src/Host/BrowserRegion.cs,未改,1266,6419300142ae6f0ad859782b37a6edd8da7109a725cdf073bd79f5ef2a4cc0b7,工程依赖或编译检查,调用核对（Create），区域裁剪与 96 至 192 DPI 原生测试
+src/Host/CommanderPet.cs,未改,42587,e12568e15cde5d627394364b886e41ad042d7e8ab83fda6352e5574d37e9f45e,工程依赖或编译检查,调用核对（DrawPet），桌宠状态、坐标和资源回收
+src/Host/GuardClient.cs,未改,4270,dd46f8d037c4b0efd49d535bd85d257fe17bf52641848cd7530b15731a05528c,工程依赖或编译检查,调用核对（ReadAsset），授权组件构建依赖与 ABI 消费方
+src/Host/MainForm.cs,未改,30198,57658651c64c88ddeb166689c6b5d65963e805966953516883b7b1295302e312,工程依赖或编译检查,调用核对（WndProc），WebView2 初始化、导航与销毁，隔离桌面句柄失败
+src/Host/PetPortrait.cs,未改,13740,be09da493c1240e53ca4a7521ec258c38c1eb305113332c1b356519281f3fb84,工程依赖或编译检查,调用核对（Once），桌宠模型和素材处理，未请求远端服务
+src/Host/PetSurface.cs,未改,2285,fd2d701148341c1bfb8b73c5a61b254e334ed4a9a145513f1811f88223a12983,工程依赖或编译检查,调用核对（PetSurface），桌宠表面创建、绘制与释放
+src/Host/TrustedUi.cs,未改,1293,a2dc22260b1908d5f9f80e2701f20849298789ae93eb642df4622ebe5f7978a1,工程依赖或编译检查,调用核对（Verify），UI 资源一致性和地址校验用例
+src/Host/WindowIntent.cs,未改,885,ad2e084019e84e2b49b68cdda037e7b318836fdc8e637ce15870a9a94efb38d4,工程依赖或编译检查,调用核对（DockFlags），前后台判断和层级标志，模拟异步焦点通过
+src/Js.cs,修改,17685,2566dd24cd1e45630868967e1c25581a2fa0605f4035e2c69c1e4ce19ebd831a,工程依赖或编译检查,调用核对（SetInterval），旧1，JSON 延迟加载检查及定时任务
+src/License.cs,未改,8550,39b5013335b3150e799c2b8c05b0962373df2992da6289582ef1585eecda0ea0,工程依赖或编译检查,调用核对（VerifySigned），离线授权兼容测试入口
+src/Log.cs,未改,11938,a0a2047dd89d85419fac8e4f2723ea44879d7ca38dc8511cf550ecd852e01cc0,工程依赖或编译检查,调用核对（Crash），日志写入、轮转、失败和退出边界
+src/Modules/AiBalance.cs,未改,6063,5dfb8e69dbfb7209bc821b9c162313b881a08edac1606761bf9834b94874520e,工程依赖或编译检查,调用核对（Parse），用量字段解析和请求边界
+src/Modules/AiKeys.cs,未改,23010,e542761c172acfc5978748c748d08139b46d055a99b82ade971db092b56297fa,工程依赖或编译检查,调用核对（Strip），共享通道持久化、损坏文件拒绝与账号隔离
+src/Modules/AiModels.cs,未改,8517,8630b2cb5ce56ea76d383cedf9b78e217b0973e17f85fd150e5e06ba4870e9de,工程依赖或编译检查,调用核对（Query），模型列表与错误分类
+src/Modules/AiScan.cs,未改,26880,95df617f8dfd808e0b60c8599417f95817eaa0af752b67cfc0be0e6d18b9b383,工程依赖或编译检查,调用核对（Channels），采集过程静态检查，未扫描真实电脑
+src/Modules/AppLock.cs,未改,11533,f851b21bd18f42fe311013e4adeb146894fad54b81eb5edc26a438f46272af5d,工程依赖或编译检查,调用核对（Salsa8），锁屏配置加载及备份结构，未操作用户锁屏
+src/Modules/BackgroundSaver.cs,未改,12199,d075ed741d7832243070e084716cc9bdc997de2fa62520f0daa17f9862183f6e,工程依赖或编译检查,调用核对（tick），进程树采样、后台模式和恢复
+src/Modules/BitBrowser.cs,修改,14767,2da3ebff89a893a6d0f4593550fdbb568be551c023046570bf9eca6d53491410,工程依赖或编译检查,调用核对（findExe），旧3，分页完成性、端点与客户端调用
+src/Modules/CurrentSystemProxy.cs,未改,4940,f573b4b08ddee726e5819a2cb0679bf1df0b4e764686ca1034e28959a350edb5,工程依赖或编译检查,调用核对（GetProxy），请求代理选择和并发持有
+src/Modules/DesktopShortcut.cs,未改,7293,37d2ecd5f2bc5c74b72fccc3bff05a7ba5e8f7948f4dfba490512bb1e11d2f0c,工程依赖或编译检查,调用核对（Create），快捷方式冲突及临时文件
+src/Modules/DialogCover.cs,未改,4970,dad0f113fb6846c136dc8702a5b7b5c6361f85cfce3884ea92de3e4499d8b771,工程依赖或编译检查,调用核对（ShowWatcher），弹窗与卡住窗口的隐藏请求，双进程测试通过
+src/Modules/DragGuard.cs,未改,20291,078204034979c578e0464827be429c52ce294a6880aa59f37ef5cdad9084c4df,工程依赖或编译检查,调用核对（OnMouse），窗口拖动及输入法事件路由，未安装真实钩子
+src/Modules/DurableFile.cs,未改,4957,a4953bc704c320a836985d778fe842b42a0dce48992a0ce2a274bc11ce6e5026,工程依赖或编译检查,调用核对（Commit），落盘、替换、锁定和取消旧任务
+src/Modules/ExtensionManifests.cs,修改,6167,2b127005b8cb3981c7ffc8b8c358ddc402ff33084c186443b4b1c5f13ab6ffc2,工程依赖或编译检查,调用核对（Read），旧62，禁用扩展展示规则
+src/Modules/FastDownloader.cs,未改,10263,8c71ace45c6247e0691377be74fa64e344e096fba982be2089c242e3781c05d3,工程依赖或编译检查,调用核对（Transfer），下载取消与断点续传，合成 HTTP 通过
+src/Modules/LoopbackRecorder.cs,修改,14399,f1b2e2bbe8ef9a9c327c2ca76dd1637a31c1313080c194f2259ff5e218c2cfdc,工程依赖或编译检查,调用核对（Run），旧61，十种采样率和波形回归
+src/Modules/Maintenance.cs,修改,31335,df868bcdfb691e207d9cb660943b69ca020ca50ac1af262193248b5fdf88e22a,工程依赖或编译检查,调用核对（DailyBackupCore），旧1/52/53，恢复快照与中断回退预检
+src/Modules/MsRuntime.cs,未改,4671,9b9e5bb94cefab59d3f0d7639bda1e4f824f5470792359fab700b8d423ff5f73,工程依赖或编译检查,调用核对（VerifyTrust），依赖包验证和下载入口
+src/Modules/PatchMonitor.cs,修改,4216,48b18605444f6493b8fd62b3755b5963ada9b5f9d4e51ced935e19e2cf344735,工程依赖或编译检查,调用核对（tick），人工复查时旧请求失效
+src/Modules/PatchStore.cs,修改,19515,aca43687f3a83a392a30b719896dcb2f30309e5d1cd7b193d45f514af178e8bf,工程依赖或编译检查,调用核对（PatchStore），旧52，环境归属、占用保护及仅备份恢复
+src/Modules/SecureFile.cs,修改,5034,8acc7e8a5557734d8845756ac78f2b60bfeef216afcdf096ad39bb92ea161e95,工程依赖或编译检查,调用核对（Run），明文编码与本机合成数据加密读写
+src/Modules/SharedReads.cs,未改,1669,89a245873c52f2c52cfc83356a0dec327bf981136f4fecb73fe4e587cb764591,工程依赖或编译检查,调用核对（Read），并发合并读取和过期应答
+src/Modules/SharedReplies.cs,修改,11348,48a667a247fa487728e849961a4a35cb404ebdcdc78a3185291f9551e4de4fe7,工程依赖或编译检查,调用核对（RunRepliesPipe），旧51/53，管道、首次编辑合并、重复提交
+src/Modules/ShortcutAppearance.cs,未改,7418,8c98cbb21b347a2065736a64bbc469fafded02aea74a80d1db1a075016d6d4d4,工程依赖或编译检查,调用核对（UpdateLinks），图标生成和快捷方式重名保护
+src/Modules/Small.cs,修改,14194,fb8c190339a59ba9db3ef00fff01f4ae20aec68f18d36c4c8b96d2d34d2001c7,工程依赖或编译检查,调用核对（Identify），旧8，Win32 目录身份及分身验证
+src/Modules/SpeechArchive.cs,未改,1751,03e8ed26bf4c8fbf95bee9a7b30c9271964434f6eb715b76ecba523c0a0a94d3,工程依赖或编译检查,调用核对（Extract），语音压缩包和路径验证
+src/Modules/ThemeCoordinator.cs,未改,5735,15f100f645438ad30edc7d212108632e4ae0e3405d53b1703d150e7456b3afa3,工程依赖或编译检查,调用核对（drain），主题队列、过期项和取消
+src/Modules/ThemeJs.cs,未改,5771,f55e8fa906c60f781ddf319774dcff4ea412db6f21d6f5251d44ac66752d6c2e,工程依赖或编译检查,静态核对，主题脚本插入及调用入口
+src/Modules/WindowGroup.cs,未改,5475,a1317690851de975be7b53dbc28424b2987207eca493d4528e4c8e1559fbf844,工程依赖或编译检查,调用核对（Update），窗口队列、位置合并和刷新
+src/Modules/WorkspaceTray.cs,未改,3471,bf21584a57753c581e512e00e4699cc06e6781321d89b62d302b8543a2589524,工程依赖或编译检查,调用核对（Show），托盘生命周期，未操作真实托盘
+src/Native.cs,修改,15468,3acbd16e6b25d8a4352371d1527128e15a628aa9dab2b1de2af5ca284c3e9ff0,工程依赖或编译检查,调用核对（CommandLineOf），旧2，命令行边界和句柄释放
+src/NativeGuard/BeyondGuard.csproj,未改,1112,f4a9a5312cbefe777c00e8f9f066e3cf67ca48844074ef03c517fdafff1fe5d1,XML 解析通过,托管测试与 749 库对照，本轮原生链接受限
+src/NativeGuard/Exports.cs,未改,2061,9a785b3832da63426166b82ce85fb6d123340610b7d2bf6cd4b572bb9d0de411,工程依赖或编译检查,托管测试与 749 库对照，本轮原生链接受限
+src/Paths.cs,未改,2488,16357cfb4c53b607244d33a3c46a89b5eba566b7d87a7de04f1dab70d05d8af4,工程依赖或编译检查,调用核对（Paths），程序数据与 WebView2 测试目录
+src/Perf.cs,未改,7214,f5c2d2cfe8b86abce0759475040e044bbe99d588eb117eae13a3992681bfecbe,工程依赖或编译检查,调用核对（Flush），耗时记录与后台输出
+src/SignalBridge/BridgeAdultGifs.cs,修改,62564,34bb29080eafda706ec4e341e1bc1791f96530834eef0bcd2915a44a89724dd1,工程依赖或编译检查,修改复核，移除失败搜索的积压条目，活跃结果上限及重试淘汰回归，已编入面板回归
+src/SignalBridge/BridgeAttachmentWriter.cs,未改,12855,6d8611a584c5485e1b5c98c800601c407d254c9ac7a13383232fb5621b1f3a9f,工程依赖或编译检查,依赖与源码核对，附件流复制和临时文件，已编入面板回归
+src/SignalBridge/BridgeEvents.cs,未改,5849,724e30bfd5b5cbf47ec8e74cb76ae46a5d82d6328d8b204c0c3e35d826ff8c2a,工程依赖或编译检查,依赖与源码核对，事件转发、排队及会话切换，已编入面板回归
+src/SignalBridge/BridgeFollowup.cs,未改,4557,a55389f1d7056b3943a70430d5a58ef8d6c1239bedc3288c0545ed589e833515,工程依赖或编译检查,依赖与源码核对，跟进消息与状态更新，已编入面板回归
+src/SignalBridge/BridgeGiphy.cs,未改,11715,03dd39f7e038a5747a2cbb266d249135904eb34c4bb8615031138e39a1706c93,工程依赖或编译检查,依赖与源码核对，素材搜索、下载和发送前上下文，差异回归通过，已编入面板回归
+src/SignalBridge/BridgeHost.cs,未改,8710,aa6ff6ba4d5e683242cddd3480d192ea7e95b80c3f1b3153d48aae7585fced06,工程依赖或编译检查,依赖与源码核对，本地桥启动与停止，已编入面板回归
+src/SignalBridge/BridgeHttp.cs,未改,8411,323ea0c296e020df6fa59aa9c5938135eb9e9ad3fbce1f105a4c373006c678a2,工程依赖或编译检查,依赖与源码核对，回环 HTTP 请求分发及响应，已编入面板回归
+src/SignalBridge/BridgeIdioms.json,未改,20956,db12ba26ca9e4899113cad74a1849a75af72c0bcd712706aac639422bb67f285,JSON 键与结构通过,依赖与源码核对，内嵌词条解析及 JS 生成数据，面板资源依赖已核对
+src/SignalBridge/BridgeLan.cs,未改,47053,163839b0efaf806043b3ace6d021af2689495bb19be5fbd6f8fb9a7f825e3c2c,工程依赖或编译检查,依赖与源码核对，局域网会话边界，未连接现场设备，已编入面板回归
+src/SignalBridge/BridgeLibraries.cs,修改,5106,6d537b4b6ef16730eee99b0cc0a73692d13ffadbeab68c22e8cdce61bc798f05,工程依赖或编译检查,修改复核，共享库管道帧与宿主共用 4 MiB 上限，已编入面板回归
+src/SignalBridge/BridgeLink.cs,未改,3840,585bcad63cbb7bc87317d570d2e800c4dcd3a55e11ec91838bafbc4503f8c10e,工程依赖或编译检查,依赖与源码核对，手机连接及本地窗口交接，未关联真实手机，已编入面板回归
+src/SignalBridge/BridgeLocalApi.cs,未改,12867,3730d4fbf0ec45d45686c1fc501a371b36e3666654e56dbe39318627a075c897,工程依赖或编译检查,依赖与源码核对，本地请求处理与状态，已编入面板回归
+src/SignalBridge/BridgeLocalInfo.cs,未改,13228,edd75fab1d3e4be84aeb39324ef996f3091240c47cfeea3e8dd1b66853c05e04,工程依赖或编译检查,依赖与源码核对，时区、天气和异常回退，与 Node 经纬度对照，已编入面板回归
+src/SignalBridge/BridgeLoginWindow.cs,未改,5330,0afcc0c0623414708f4b5d5734d088afc1738e455feba5b0fa4bed46a19773a2,工程依赖或编译检查,依赖与源码核对，登录恢复与窗口状态，已编入面板回归
+src/SignalBridge/BridgeMedia.cs,修改,9138,bb3b4616de20e8e0b9bbcecc6fe182622622d8f4a5c145724ea75699bc6365f4,工程依赖或编译检查,修改复核，同长度替换 ETag、范围请求、撤回回归，已编入面板回归
+src/SignalBridge/BridgeMediaFormat.cs,修改,11806,6227e755ef0a03ab70a926d01715f6cd2ec331da2535e6870d9eaf8b4aede536,工程依赖或编译检查,修改复核，GIF 失败不重复启动，视频保留备选编码，已编入面板回归
+src/SignalBridge/BridgeModels.cs,未改,3053,2d55f4424f8ffc6ac4384e26bb7b68000c793e9845c452ec61e1ebb3adcbcc6a,工程依赖或编译检查,依赖与源码核对，消息、联系人和视图数据转换，已编入面板回归
+src/SignalBridge/BridgePreview.cs,未改,8529,ee02c310b16fa4c7f9da6cfd9be3e9ebf4e877000d804c55bc6b3c2e8bb86937,工程依赖或编译检查,依赖与源码核对，消息预览与链接信息，已编入面板回归
+src/SignalBridge/BridgeReactions.cs,未改,60458,2c1edcb567cdc20cfaeface3a7a986048ea7243e6fe5fb237056f6e6f28c59cb,工程依赖或编译检查,依赖与源码核对，表情反应映射及回退，已编入面板回归
+src/SignalBridge/BridgeReadApi.cs,未改,11266,abc41a56fa936dde0bd0828308c0486700b0cb71311a44d66e792880e509097a,工程依赖或编译检查,依赖与源码核对，会话、消息和历史读取，已编入面板回归
+src/SignalBridge/BridgeSendApi.cs,未改,12459,ba985e20b82cf33e5c283de2013c876f7207554c13645e63e01e99e5d7a19b61,工程依赖或编译检查,依赖与源码核对，中文及日文单条确认、会话和正文绑定，粤语目标缺失，已编入面板回归
+src/SignalBridge/BridgeSpeech.Install.cs,未改,7001,c867c9d2a9abd69c4d4353b71db6c171d834b43768ab0fa25c6b73be545bc3af,工程依赖或编译检查,依赖与源码核对，语音组件安装、失败回退，已编入面板回归
+src/SignalBridge/BridgeSpeech.Jobs.cs,未改,13452,64815d222790809fc6d33c0792b0334388b549405d5c02f8e6378f5e9221e998,工程依赖或编译检查,依赖与源码核对，语音任务状态与取消，已编入面板回归
+src/SignalBridge/BridgeSpeech.Media.cs,未改,642,26e17aca998314f0d2184bfeb957210546c6be1f30334b59864cc1a07b1ae674,工程依赖或编译检查,依赖与源码核对，语音媒体提取与释放，已编入面板回归
+src/SignalBridge/BridgeSpeech.cs,未改,14047,b34422e9f2c992f8fbf24ca712997a55eb5173c04001eb8d48a20a08bc0234f8,工程依赖或编译检查,依赖与源码核对，语音服务配置、任务分发，已编入面板回归
+src/SignalBridge/BridgeThumbnail.cs,未改,2484,1bd5c2acfb0041e987409bcec83a92b156ad98d401d54d88428002b606958aaa,工程依赖或编译检查,依赖与源码核对，缩略图获取与合成媒体，已编入面板回归
+src/SignalBridge/BridgeTranslation.Ai.cs,修改,13445,775e91dbe365576819c8a4af9b9d87342958e6553b8e05ef119f95cdf660dbf1,工程依赖或编译检查,修改复核，结束原因与首候选严格对应，截断回包验证，已编入面板回归
+src/SignalBridge/BridgeTranslation.Custom.cs,未改,6738,fc9980db2a221d42c1e06450aaf04d454134f67200b83f3fc1a3c53b30161144,工程依赖或编译检查,依赖与源码核对，自定义通道配置与输出格式，已编入面板回归
+src/SignalBridge/BridgeTranslation.Diagnostic.cs,修改,12851,e706381d55f37c9234d0a5d9284509804c5050739287dcb2f941492ae1efb640,工程依赖或编译检查,修改复核，截断预览拒绝及诊断分类，已编入面板回归
+src/SignalBridge/BridgeTranslation.Hy.cs,修改,12296,628d05905d3924f083039f4bd079b7c0c9d339d8e2c8913c9f3d4227efe3cef5,工程依赖或编译检查,修改复核，混元译文结束状态验证，已编入面板回归
+src/SignalBridge/BridgeTranslation.Prompts.cs,未改,7954,a31e4a7a517185b24fb393d1821db628ebffe22f95dfb3bc1d4d9a8a43265fa5,工程依赖或编译检查,依赖与源码核对，提示构造及上下文限制，已编入面板回归
+src/SignalBridge/BridgeTranslation.Quality.cs,未改,5026,ce4fb0b1fd7c97d9e116e92d927ef37e220894bd35c3c1b020ae6f27411ca77e,工程依赖或编译检查,依赖与源码核对，数字、货币和语义质量，已编入面板回归
+src/SignalBridge/BridgeTranslation.Terms.cs,未改,8323,6f4aab3caf668fd70b22225373fedab095a088251048bbd75dcf88dbfae68ec1,工程依赖或编译检查,依赖与源码核对，术语和目标范围，词库不等于可用语言，已编入面板回归
+src/SignalBridge/BridgeTranslation.cs,修改,34443,ece447d4bf806b22481dcc3da038667ad1da0919809537d2f6653265a6e1dc3d,工程依赖或编译检查,修改复核，繁忙通道取消 1000 项即时移除，优先与同级顺序保留，已编入面板回归
+src/SignalBridge/BridgeWriteApi.cs,未改,8991,68d876910f4ca5b5e997508166e45ffa8e6a6b2ab10fc634fe40d11ee4b5fc5e,工程依赖或编译检查,依赖与源码核对，消息和资料写入路由，已编入面板回归
+src/SignalBridge/CdpClient.cs,未改,31071,d8172af03997eecc3c5eca4ba09381453e4eff1758ab186148d64d55551c96dc,工程依赖或编译检查,依赖与源码核对，合成端口切换及上下文选择，已编入面板回归
+src/SignalBridge/ContactStore.cs,未改,10855,270e9ba952ce11e4b6a86b84be285623cb5519bc9085b834d840006d554b7af5,工程依赖或编译检查,依赖与源码核对，联系人读写、账号隔离，已编入面板回归
+src/SignalBridge/JsCompat.cs,未改,24072,be9b3d8bf48643f6426d0346e597b17ff299d5f488b50fd230d822208fda03e9,工程依赖或编译检查,依赖与源码核对，兼容转换和 Node 对照，已编入面板回归
+src/SignalBridge/JsLowerMap.Lookup.cs,未改,399,1cad1688965e422797b879fd1b56399799ee9ff3dd1afa972b5f8f308ae583bd,工程依赖或编译检查,依赖与源码核对，大小写查表边界，已编入面板回归
+src/SignalBridge/JsLowerMap.cs,未改,39145,89f1300a86a6cfc9db9c553684bb1dd032bd842790dd5110e43877eb51ecfba0,工程依赖或编译检查,依赖与源码核对，兼容字符表与查表依赖，已编入面板回归
+src/SignalBridge/NotesStore.cs,未改,8052,05708c8b3bb410d1a7f74522546b29e9b2d62f575cea3a33bc6bc3c8883d023b,工程依赖或编译检查,依赖与源码核对，备注读写和损坏处理，已编入面板回归
+src/SignalBridge/PanelServices.cs,未改,5832,99d3b1de65149ffb35707cb94beef0f71c7a544533ddc20d3497a9ddc332b08b,工程依赖或编译检查,依赖与源码核对，面板服务调用和桥接，已编入面板回归
+src/SignalBridge/SignalBridge.cs,未改,19532,9e5f8c7ddd24e98e026651cfb9ba5553ecf8a325dfa5fbeeebffa5ef7697bc06,工程依赖或编译检查,依赖与源码核对，账户桥生命周期和消息同步，已编入面板回归
+src/SignalBridge/TimeZoneNames.Check.cs,未改,955,d6a7943086013e7332b999d3ef87cdb7d194f4664b9c4c4adfb22adb9f2414e4,工程依赖或编译检查,依赖与源码核对，时区初始化与查表，已编入面板回归
+src/SignalBridge/TimeZoneNames.cs,未改,13037,87ecd69162422bc8f5fada562b065221ab4f60cc8028a48cc3c42c33be993be1,工程依赖或编译检查,依赖与源码核对，时区名称映射和顺序，已编入面板回归
+src/SignalBridge/TranslationVault.cs,未改,4701,64d538242781941af903648921700aca219b7e06606de8e3f961c522be38c994,工程依赖或编译检查,依赖与源码核对，翻译设置本地保存和读取，未使用真实配置，已编入面板回归
+src/SignalBridge/WebAudio.cs,未改,7459,dc57a614f635d5df02fad134c4a22c9fcebf2a07999425edd999dcb42d9e1ba9,工程依赖或编译检查,依赖与源码核对，音频输入和格式识别，已编入面板回归
+src/SignalBridge/native-link-view.js,未改,2609,29b73f47d254457c5481d7f5159d13f466a10b0360a4fbd2e1fcf0bb84ba9399,语法通过,依赖与源码核对，手机连接界面资源，未使用真实账号，面板资源依赖已核对
+src/SignalPanel/ChannelLibrary.cs,修改,19995,1453dfa74e954798f97ef4ff0f13af6d7bc6bd9588067b92b2a8100f6c59050d,工程依赖或编译检查,修改复核，2 MiB 临界配置保存重读，与 Node 对照，已编入面板回归
+src/SignalPanel/PanelAccounts.cs,修改,41536,c7889ed844a832bd87ca0de71108e930128da84e24a23b0a9ce311a6e1b276c0,工程依赖或编译检查,修改复核，启动队列去重和取消，假进程验证，已编入面板回归
+src/SignalPanel/PanelApp.Accounts.cs,修改,24026,107666edb42238da209facf862c64bfcd5cff2c38abbe6d57cc0deaf1e1d5026,工程依赖或编译检查,修改复核，导入账号移出前登记旧身份，桌面视图缓存失效，已编入面板回归
+src/SignalPanel/PanelApp.Background.cs,修改,19437,d0852f9eddc010d35cf7dbf488c83a3bbc2a364b7648ef68de514e13739cd900,工程依赖或编译检查,修改复核，退出时关闭排队及在途任务，已编入面板回归
+src/SignalPanel/PanelApp.Extras.cs,未改,16139,757c70ad5c5d8a59b4c2f29cf2d459c20c3eb4a43ef7581980ec88680a7785dd,工程依赖或编译检查,依赖与源码核对，统一库与面板附加功能，已编入面板回归
+src/SignalPanel/PanelApp.Storage.cs,未改,4999,488cb39a2e16766493e3922d097bc2d6ef7b43becdcc486a087b079432fca3db,工程依赖或编译检查,依赖与源码核对，迁移入口及路径切换，已编入面板回归
+src/SignalPanel/PanelApp.cs,未改,21141,471e4dd28803ac3879249571abeee809ae323c56554151c96e238609640fdb2e,工程依赖或编译检查,依赖与源码核对，面板路由、账号状态和服务入口，已编入面板回归
+src/SignalPanel/PanelData.cs,修改,24424,8bae7d0117c72ffdffa76153f3a84aa142e3bf24b08ef5bcb1a686e35a9167d1,工程依赖或编译检查,修改复核，登记持久写入和导入资料安全迁移，已编入面板回归
+src/SignalPanel/PanelHost.cs,修改,9234,ce7fe20ae0b2c57ed9ebc2568caa9af73817bff4df86e57bac4becb682a88b5f,工程依赖或编译检查,修改复核，退出时先停止启动队列再读取运行表，已编入面板回归
+src/SignalPanel/PanelHttp.cs,未改,22957,018cb459fa7c9a8400bf61180b09476cd02c8501017fc7087728ffdba7500852,工程依赖或编译检查,依赖与源码核对，面板回环交互及请求处理，已编入面板回归
+src/SignalPanel/PanelProcess.cs,未改,26359,56b50511d4ad7f8bc63c60c37ca94660e7c506d057b729d198d793a47a47e50b,工程依赖或编译检查,依赖与源码核对，进程生命周期、启动参数与退出控制，已编入面板回归
+src/SignalPanel/PanelStore.cs,修改,19676,90284bc63b03476ee3429b2f2436741600ed626c88dc5cc806f812e96da720ba,工程依赖或编译检查,修改复核，主表与副本恢复、行格式和身份检查，合成故障通过，已编入面板回归
+src/SignalPanel/SignalTrayPresenter.cs,未改,36697,3624664c102de704c4101bfbd0940f5783dd62e92551ad4e75f895831020751d,工程依赖或编译检查,依赖与源码核对，托盘状态与线程结束，合成托盘回归，已编入面板回归
+tests/adapters.cjs,未改,3571,76673fe383cd00b07b8f6bf6348f808d05a7c6f7e7c53c2405baee2b88279005,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/ai-scan-collector.ps1,未改,3601,57f105dbd9babc6e03970cff2aeadf932e25a90df18c0f9be47649cffbb56680,PowerShell 语法树检查,静态核对，运行将读取真实主机状态，限静态分析
+tests/audit-hardening.ps1,未改,3121,267909473cc995384454bd0bfe137a6fb6d7ac462a0c0f74fdb4282b6f91f2b6,PowerShell 语法树检查,调用核对（Get-State），合成端口、下载校验与路径检查通过
+tests/audit-hardening.test.cjs,未改,6381,c20ccc38294e70b515572a9a0cd4c20ca0a3b15d1a7cd251ce3bec22371aa1b0,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/branddialog/BrandDialogShots.csproj,未改,685,21fa798bb9662c71ce15c1c81f9faccd0c7a76c0936040b564183d75c1bf1d01,XML 解析通过,静态核对，弹窗项目编译通过
+tests/branddialog/Program.cs,修改,8567,cae4355a7e5af167ebbd5ebdab49252552065b70bb786aa6285c8917c3b85f73,工程依赖或编译检查,调用核对（Check），旧67，标签末行和长文滚动可达
+tests/bridge-diff/generate-idioms.mjs,未改,702,391acf2c3dc99291cff86a461690588bc6e927a6d1065a760068ac1aa35dd5cb,语法通过,依赖与源码核对，词条生成逻辑与 C# 内嵌数据，未覆盖写入已有资源
+tests/bridge-diff/generate-reactions.mjs,未改,2208,c566f053b982f0ab713c91dde85836a90989954f84f564c6c1719f21106ad876,语法通过,依赖与源码核对，反应映射生成逻辑，未重写资源
+tests/bridge-diff/panel-driver.mjs,未改,1996,bcb7ab4f241b33160ff80ba2a89f1c60e34fb0a5f1d31abafe8a5a5d1a32b274,语法通过,依赖与源码核对，面板调用差异夹具
+tests/bridge-diff/panel-http.mjs,未改,3554,4c16cc849cbd210df1f62906c286a35a541be45730856fcb261bfbc095fed527,语法通过,依赖与源码核对，面板 HTTP 差异夹具
+tests/bridge-diff/read-driver.mjs,未改,5813,8e7eae37c6b458c47ca5fab7157d771afbcee4d8438fea682ade81c6e4ee3e3c,语法通过,依赖与源码核对，账户消息读取差异夹具
+tests/bridge-diff/speech-driver.mjs,未改,640,8bf1225062c8c064bba555e058ade6306f49c953dd6f788f94ad4f26888fd6cd,语法通过,依赖与源码核对，语音组件差异夹具
+tests/bridge-diff/store-driver.mjs,未改,3961,679b16858da0cf6c1c6385992cad81c86b3a003582fa699484f6f81a5a10b8fb,语法通过,依赖与源码核对，存储兼容差异夹具
+tests/bridge-diff/translation-driver.mjs,未改,2340,06d8a309774c2cc33e67476af910d3815721e6b13e0167e59d952d35638f60e2,语法通过,依赖与源码核对，翻译兼容差异夹具
+tests/bridge-upgrade-accounts.ps1,未改,6855,c4dea2fa8f5170ef306ebd89538771adb0bd13b238384d010f8429c8b58e7b7b,PowerShell 语法树检查,依赖与源码核对，保留原脚本，更新器副本改用 60129，12 行通过
+tests/chinese-media-regression.md,修改,6323,dc75597488bd350944d18fb383a344296130eab9371ebd64067c9259b23bcf90,编码与内容检查,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/close-choice.cjs,未改,2889,10606c5b69ca54408eae4109281c675ebee746326ddd2c89a2ca16e528c16007,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/commander-reopen.ps1,未改,1657,6380ec65fe51724524cf50438b2be8c8815870cd5079a3fd0cfede8ce8e3ac71,PowerShell 语法树检查,静态核对，单实例交接合成测试通过
+tests/composer-scope.cjs,未改,4425,5217d5bc6b9e16c7d7b3534d939bb5d3ecae25244bd1a9bdbf8ccce3153f70a2,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/devicecheck/Check.csproj,未改,670,4fb3dc9048b2fcb35fbe69a5e599e4a5e5d3e75db717cc55aa2775bec215c390,XML 解析通过,静态核对，设备检查项目编译通过
+tests/devicecheck/Test.cs,修改,5862,7bcd5dfb60d2b535d6a479c313d641c3fc2f928ad3f156fc9a39b5b75b067fc6,工程依赖或编译检查,调用核对（Write），增加 175% 缩放，Win32 子窗顺序及区域通过
+tests/diagnostic-privacy.cjs,未改,1620,41f199170f54a877b78692a2aa6052ae39a507546c197865ffc0e97e7fe50c3b,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/dialogcover/DialogCoverTest.csproj,未改,668,a9bc220d1610824f745d0207a20298f65d458aa1aeb8a5e1dae828264ad066b5,XML 解析通过,静态核对，遮挡项目编译通过
+tests/dialogcover/Program.cs,修改,8448,b97d635212a629af0ff11a1d954dc4c88394c38f01f59b071140818b2f101f56,工程依赖或编译检查,调用核对（Host），旧66，子进程停靠与无响应测试通过
+tests/e2e/adult-clip.cjs,未改,5264,06ba8f596b4262387d847a5a9e804a1eb31b3407b549daf0a91a08a8db60568d,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/ai-keys.cjs,未改,9598,327b3922962154045f7e9d83ccb5560e9071fdc8768fbc3e67b95813394ca285,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/ai-scan.cjs,修改,10076,40a31a2e0c8c8b2811f8fe7f2929a4ffba188027d651c6edc27cbd91d8a0489d,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/badoo.cjs,未改,3929,8e4a6750a35afb2b5f295f2e84c86dbc6e2e8cac51a5655ecdd8dcadfc4d92e7,语法通过,静态核对，Badoo 独立会话结构与末位按钮回归
+tests/e2e/bundle-references.cjs,未改,2301,29d16a035ba55368d42e155dd570afee6c0da683180e4aadd6f43dac9872150b,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/cantonese-send.cjs,未改,6293,887a592b4461477e0dca54d52242227346b1b7dadc79dfeda48a699b82284ab1,语法通过,静态核对，粤语核验和原稿阻止断言
+tests/e2e/chrome-shortcut.cjs,未改,4738,c0869033508e27c0f5a439398458d81370cfdc201394e4c860e17d1c63a1f637,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/composer-less-cover.cjs,未改,2548,84211307a884db53853e38f10b5ef3ee0defc3cea0049209f98b311a907adcbb,语法通过,静态核对，无编辑器覆盖层与菜单放行断言
+tests/e2e/composer-render.cjs,新增,3182,dd0c337b8e5017ee284c9a89c320d219d5a5588eec19e0a953396552c73b2721,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/crm-city.cjs,未改,5902,f15b4449f8c095685c2e0f7ec2fa7e2643f73afcf083e713256139746de57264,语法通过,静态核对，城市时间、天气和通知模拟
+tests/e2e/crm-import.cjs,新增,3069,58a64faa88aa73753dd51d8dea70f085f538613069d010d8789a0081f3e6fa7a,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/crm-no-loss.cjs,未改,8581,184fe00faa36aff4b84b166b67643c2e5e007251076228e1b9760ba707cff397,语法通过,静态核对，WhatsApp 和 Messenger 旧客户合并、回收与找回
+tests/e2e/crm-store.cjs,修改,7928,f90754a80409f9a087587553865cc02add93a8380f7bf0497a95c559d2883cd5,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/draft-shortcut.cjs,未改,7618,ce71cf36fa8c39523fdbaa3a5d97b20ed0112b8ecb434a70021f9189aa2b23aa,语法通过,静态核对，快捷键翻译与发送入口
+tests/e2e/edited-draft.cjs,未改,6968,e125b4112598fa4d1483d46b2bc012349e281b7c9e7bb10110f4f0016b79823b,语法通过,静态核对，编辑消息后的原稿和核对流程
+tests/e2e/engine-chips.cjs,未改,3557,d1e3b82313939456a958915165b93e5734147cee6a74ec604a9a88fdb85e685c,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/green-mode.cjs,未改,5476,2bdfc06d995f4788a121211552b91a9c55ae845b8ca51589155e84afaa4175ac,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/group-translate.cjs,未改,3525,3fb516ee67a9ec88b81c8695721c47c7112792d830b139fde7c393be02b9c4c9,语法通过,静态核对，群聊正文、作者与翻译
+tests/e2e/gv-layout.cjs,未改,16740,9b409a4e0476558250ea46e7f178fee3fb2ab8025cf4208f43cf3e9a6695cf96,语法通过,静态核对，Google Voice 实际布局、预览与输入区回归
+tests/e2e/history-scan-benchmark.cjs,新增,3340,8d9638bb8e1161452f44a6c9878ed7f72d8aa4fbb866e06b8a6716805d8aeca6,语法通过,复核与回归，新增可重复基准，比较两份构建的节点顺序、身份及扫描中位耗时
+tests/e2e/host-loading.cjs,修改,23474,6d4c78d059f489a396e7f4aa6d8ffaab8417cd54d294b3d124da71337016fbd1,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv，恢复中窗口多次选择与加载遮罩
+tests/e2e/inject-host.cjs,未改,6908,13fa98b7fe86cf815fddb8b0f6d654f25363778ef81456f3e4baee9341ad49e9,语法通过,静态核对，构建包注入、隔离上下文、内存宿主与回调
+tests/e2e/japanese-send.cjs,未改,5880,7f227e63e0c5749573c113176e5acf8289f0390c582478887d3039de6202624e,语法通过,静态核对，日文译文确认及误放行判断
+tests/e2e/listen-pane.cjs,未改,8747,e1afbf73fe596e71f04a3333a3b07c5910a1e7f4c683d4140c2ec9bb56ec5a4b,语法通过,静态核对，朗读面板、文字与焦点交接，仅用隔离替身
+tests/e2e/ms-translate-consent.cjs,未改,8401,72664995af27cb488b75f454044f3d6ecd572d38f4da41d9522e38b69d11e2c5,语法通过,静态核对，微软通道初始授权及取消流程
+tests/e2e/multi-page.cjs,修改,8855,4d4894c89eca04889088fe3bbd3302995cfafb57403737b0ce43117abf0388dd,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/native-download.cjs,未改,6336,be5e7a35e3dd78a6ca32964c39bddec26e5da152583257e83912a7e627a7916c,语法通过,静态核对，输入法计数、Google Voice 媒体正文和下载入口
+tests/e2e/nav-clock.cjs,修改,6747,0b8f48663380f4c849e5277d1a6810d3bf20644957aad5de4102aed769cf0d50,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/personalization.cjs,未改,14146,41089828187abf49c19c7cd1dee6710a4132a09c17087f25f90fd486e64043f9,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/pet-actions.cjs,修改,20887,1a4ada4d8d4ded769e36440833994a59b9e9e945566f9a41448f6d5595aec2ed,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/safe-composer.cjs,修改,86948,288df05e08f32e2dea42327e58edcf2c830228907976cf7e18da79f06b2da433,语法通过,复核与回归，旧24，工具栏全部及部分重建、连续发送与原稿保留
+tests/e2e/settings-layout.cjs,修改,15260,c96911af0226e6a13dba519ab6ce5c304c9ac90e364bcdfc96a7d34369aa3d16,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/signal-account-manager.cjs,未改,5243,e7ff964dddf839551967c1abc3f3d8e73b767d70f4a97e623ea5f49f2970ff0c,语法通过,依赖与源码核对，管理入口及账号状态，运行归统一 E2E，语法通过
+tests/e2e/signal-contact-click.cjs,未改,4026,4798fb545add13f9a2c859382e65176ac85bb3d77365be84b1a3d9fb9e0bd997,语法通过,静态核对，Signal 联系人点击及会话 ID 切换
+tests/e2e/signal-desktop-menu.cjs,未改,11090,89e2d7ffdba82dfc05f7b61b241aaedd21189c96f98193516aa6707c3aeacc84,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/signal-desktop.cjs,修改,79286,47947a89fbaf8a074ba3cd11043dbc12230a7b91cae293219f99d9d3cdbc89aa,语法通过,复核与回归，旧70，Signal 桌面发送链、预览与误选断言，新增断线与恢复后的引用保护
+tests/e2e/signal-entry.cjs,修改,13521,881271bebc8f3f2b19dd9f9271f1ab926490fc520d70de6d659bd9be98ff9567,语法通过,修改复核，新增启动页、上限、导入、主题和监听用例，运行归统一 E2E，语法通过
+tests/e2e/signal-escape.cjs,未改,3063,14dffaaedadf31c09f40d79c49365982264939ce4d0c961e75bf9d3962f933f3,语法通过,静态核对，Signal 独立面板和 Escape 事件
+tests/e2e/signal-history.mjs,未改,6628,1746618766bdd90a8c28f13cd55ef65fe68d584f7f8ea554f84109f785117970,语法通过,静态核对，Signal 历史消息的翻译状态与上下文。依赖与源码核对，历史分页与消息窗口，生成包回归
+tests/e2e/signal-official.cjs,未改,9309,4ffaac0fe4b8274da3d6ba871f04c6ba76e56e93f054660633fc93d711346cb0,语法通过,静态核对，官方 Signal 版本接管入口，仅隔离 CI 运行
+tests/e2e/signal-picker-focus.cjs,修改,11076,bb7b070bb1f88d693576ba553531c2eeb2c27e8b45545b18dd1d70e68da00307,语法通过,复核与回归，旧68，独立选择器焦点与临时编译目录退出清理
+tests/e2e/signal-recovery.cjs,未改,2940,bc43776c4be7bbc0ef0abe7b90f5e4d75c3e40edfc79f942257d449f23871b6f,语法通过,静态核对，Signal 恢复界面、重新连接与页面跳转。依赖与源码核对，桥停顿、登录恢复和会话交接，生成包回归，语法通过
+tests/e2e/signal-tab-row.cjs,未改,2744,fbd0cb1023879fb833cf71a8f785673c98af4fee76cfcf2e451c3d0359d06002,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/signal-translation-panels.cjs,修改,33418,9563bca3bfa59317b5e22858176e5d63e8ee8043530854046a2eabc98838ca40,语法通过,修改复核，隔离回环替代逐请求拦截，Edge 和 Chromium 实测三种尺寸，语法通过
+tests/e2e/signal-translation.mjs,未改,26899,b46d7d3ce722f60fa758d471c1524e32a54290d4b6817874655673fa1b38e2fa,语法通过,依赖与源码核对，草稿变化、会话、正文、引用和媒体，生成包回归
+tests/e2e/sites-bubbles.cjs,未改,17392,44cc89ff149b9d0853e3789a8485bdcf1144eea1d7654de43807a707f86e0133,语法通过,静态核对，站点气泡方向、文本及元素尺寸
+tests/e2e/sites-send-safety.cjs,修改,84682,a3fce94bffa2f7a7f8441b7a9fae8de8a8703024d177abdfe9e5d1dec500f02c,语法通过,复核与回归，旧23、32，平台入口、附件替换、无 ID 及同 ID 跨账号隔离
+tests/e2e/telegram.cjs,未改,20646,3509b3394ff136ac022828c695906b655590d387310f5fe1b7cd02ee20a1a912,语法通过,静态核对，Telegram A/K 输入、行高、附件与编辑器替换
+tests/e2e/translation-bottom.cjs,未改,3221,3d99b5c64a0ac27497efb25d54a0da1a129f6fb3f854976761ffa5cea8472662,语法通过,静态核对，底部贴靠和历史阅读位置
+tests/e2e/translation-select.cjs,未改,3648,0b9c16c2ceab93c7d807d514af5ae5174b682acbe6e32332ada80d9437533cec,语法通过,静态核对，译文可选中和复制事件，仅用隔离替身
+tests/e2e/translator-single-instance.cjs,修改,4318,4d85bd30d447fbc46f5c1bf16e45807ec0ca9e60bb02887957c6ccb2695c99a1,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/video-wallpaper.cjs,修改,13013,b27c03cbf75c2f41b88095161d88c3953e704afa6b4ba1dfc4b7275d3e6c37eb,语法通过,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/wa-bare-ids.cjs,未改,5337,14379f1a8604b9262c4cee9b6cfda86d699b759e02226ce104c6b788cbc3a8ba,语法通过,静态核对，WhatsApp 裸编号与联系人解析
+tests/e2e/wa-bubble-style.cjs,修改,6548,18ee1be9f1067b69e7adc88fab24f44d5c6fec9ff9eac73ab59bde877ef315c6,语法通过,复核与回归，旧69，气泡样式及未捕获异常断言
+tests/e2e/wa-language.cjs,修改,15250,595ab0a1644d033a53680de0b4e0b4ec00f41d902c06947f982581a861cec128,语法通过,复核与回归，旧26，语言、凭据更新、侧栏替换和拖动中断
+tests/e2e/wa-login-guard.cjs,修改,13045,0811d51a944f76dbdd9cb25ed83cd969d19928bd8dc0bf4574f6d174176be86c,语法通过,静态核对，登录、手机号关联与搜索放行
+tests/e2e/wa-send-safety.cjs,修改,34031,c32cd312080666e36256de260a717965aeeb8f7bf456461f73553cd879752f5e,语法通过,复核与回归，旧25和35，预览复用、选中项改变、可信输入失败保留
+tests/eval-run.cjs,新增,2112,ac31a6f5d42e20fefef69ba45d49d9583b14ab4211b24169095bf73f38b1e707,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/fixtures/frontend.cjs,未改,898,6061c02b1c9440bf08421fb6d9c64a7f793a25b0be8629c25066ddc2a92dc498,语法通过,静态核对，前端测试片段提取与组合输入计数
+tests/fixtures/random-input.cjs,未改,5776,e3a66d13ea057953cf16edb372cfd802fd9e12f9508d0abb6a9fc37c78615ec2,语法通过,静态核对，可重放随机动作、输入法和表情
+tests/fixtures/safe-editors.cjs,未改,6314,4774eaba568ed2bc0679327f6317d70e79a58d508dae8be8fc1a2e6cb1e4a6cc,语法通过,静态核对，合成聊天编辑器与发送记录
+tests/fixtures/safe-panel.cjs,修改,2958,aabbfbb7d3a384ad35bd602965f89c4d04086ef410348796c16600c7a10e4a96,语法通过,静态核对，闭合安全框的元素测量和可点击判定
+tests/fixtures/wall.webm,未改,3513,77eb6654fd6117d561176c1c3fada3c5dbd338ead5804531e5965f0d358d0260,资源头与体积核对,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/key-recovery/KeyRecovery.csproj,未改,347,c981ee53a4800675ce37f293f65a81f93aaac985eaaf29101bd9818561ae679f,XML 解析通过,静态核对，密钥恢复项目编译通过
+tests/key-recovery/Program.cs,未改,21995,dbac18e2fbeed6ec363ecb554bd17d312755c9ed1be28d4a9a1748148303b04a,工程依赖或编译检查,静态核对，仅合成数据，旧版、坏文件和删除用例通过
+tests/launch/BrowserProfiles.cs,新增,18523,05c869b7f53a57018af6ec7c4eacd582f77144b998eddd4d9e3fd8a613ab3059,工程依赖或编译检查,调用核对（CheckBrowserProfiles），旧2至8及10至14，多开、地址和目录回归，H9/H10 启动选择与旧窗口未响应通过
+tests/launch/FinalHardening.cs,修改,33165,5b27af12dce413b8d419d063133a53c8b363dbde6131fe1db022171f6533bec4,工程依赖或编译检查,调用核对（CheckFinalHardening），旧60及恢复前置检查，合成并发测试通过
+tests/launch/LaunchSmoke.csproj,未改,1005,f624355a4bb9dc3d16f8979b0b0a6c334c7ea2b3c879a02a7e2f30ee9f1d0460,XML 解析通过,静态核对，宿主集成项目编译通过
+tests/launch/NativeMigration.cs,未改,10563,0a2bf0c5a06b575c5b8e40c4715ef6f059ec8607e62948b150ff964474e74e49,工程依赖或编译检查,调用核对（CheckHotPaths），快捷方式、共享读取和设置写入通过
+tests/launch/Program.cs,修改,121721,9fe7d9c2acb634e96d7a15c078c4bedb67671c4a0d837c36c8e0817793bae521,工程依赖或编译检查,调用核对（Main），旧1/11/15/61，文件和发送通过，原生前台及 WebView2 未通过
+tests/launch/StorageSnapshots.cs,新增,4577,78e09c353c7b5faba9017080529fd748eb78b94335eeb578adc9a6d0291d8636,工程依赖或编译检查,调用核对（CheckStorageSnapshots），旧52/53，主文件占用、备份归属和恢复预览
+tests/launch/TransportChecks.cs,修改,10031,82fa8990bb51e91ddbe4456a3f4e3ebacf55fdc215eed560cad10724856471a7,工程依赖或编译检查,调用核对（Run），旧51，大帧管道和下载任务通过
+tests/launch/WindowReady.cs,新增,3446,dda29412ecc4d4f2b5eaa7987200892ed7b3d153b69413308281773bb8aa80d0,工程依赖或编译检查,新增背景慢页、选中页、切换、关闭及原生回退，合成宿主通过
+tests/launch/status-batch.cjs,未改,1698,b71c5970b088fbd2279efe0cea4d13cb66b3de3c7fedb80a3ac398e8f4a9da02,语法通过,依赖与源码核对，批量状态生成脚本回归通过，语法通过
+tests/library-jobs.ps1,未改,2250,7cb0085f6b01d31b735efde9833a064392d6f6b6d2fdf5994dee74895a9b51b9,PowerShell 语法树检查,依赖与源码核对，Windows PowerShell 5.1 合成任务通过
+tests/license/LicenseCheck.csproj,未改,285,118d1beb544ff5a5ec9a10dbe591df095581cc7b80fc64d587376e6032916ac6,XML 解析通过,静态核对，授权项目编译通过
+tests/license/Program.cs,未改,1650,a59750cb684c1fbb923f7e7db7e9c4086941a03deb53aab429010ab7c017db5b,工程依赖或编译检查,静态核对，合成授权兼容回归通过
+tests/listen-install.cjs,未改,2194,1dd7cc50a607bb25b188f50cbb3e7c49b7131f476423a696a5525e602569c5c7,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/live/microsoft-translate.cjs,未改,3087,a30ee2b778f4ec982203dd70da08355d17509c2cff1211611cf873f0cb2af7d3,语法通过,真实联网翻译，静态检查，未向外部发送请求
+tests/local-translate-accuracy.cjs,未改,8417,6dbe5b2f3c21b940fee4aedb4f24317d1cbc176c94dd581be4a556a09e675db2,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/media-drawer.cjs,未改,5662,925084bb7efe144f9e61c8158c0273ccaa3606e668f558850e4de16461ae9151,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/native-guard/Check-Release.ps1,未改,724,76d00169d39c9549c7ae0677aebcde9454c15daebe2174cd087e69588f31f0dd,PowerShell 语法树检查,托管测试与 749 库对照，本轮原生链接受限
+tests/native-guard/GuardTests.csproj,未改,936,a383f8393d66f28a7a984858badf86c38351032b69887d7f94c4bb43477b703a,XML 解析通过,托管测试与 749 库对照，本轮原生链接受限
+tests/native-guard/Program.cs,未改,4650,143a7b1e252754129374ca0e17cccd7b53af62aff973b23b5d3a0778f25a9e5b,工程依赖或编译检查,托管测试与 749 库对照，本轮原生链接受限
+tests/panel-services.mjs,未改,1745,1b42e1e886a35e544f18b620619eb51a2bcd1652725732a8b46e1f7f2abac4ca,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/passkey.cjs,未改,1752,d4da3617eb877e5891ada81f1bb7cbf87bf142fc4310e3223b7ef591645962a2,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/patch-inject.cjs,修改,12326,c4880d6654e1af2bcc3324910781f8323c2f92a5293963ad2e378c464ef7be2d,语法通过,复核与回归，旧65和71，宿主接口存在及主世界全局属性不新增
+tests/pet/PetWindowTest.csproj,未改,517,a4450eb7f1dbdecc4284b4ee8a80ef53266f1cd6010a6df862f1fd93c40b8250,XML 解析通过,静态核对，桌宠项目编译通过
+tests/pet/Program.cs,未改,10167,e034575d22c70e6392b5da92ea59b3ec8767b5b27b2f3cf5ea45f0c8d8e88c5f,工程依赖或编译检查,调用核对（Main），专用 Win32 桌面桌宠回归通过
+tests/pin-restore.ps1,未改,4258,96df4b13cc93b6d00323d785f59cf44e5efd901ae1023948ac8eabc874b4d4dc,PowerShell 语法树检查,调用核对（Test-PinRestore），固定页恢复、重复地址和设置回读通过
+tests/release-version.cjs,未改,2229,70d483a05f0691688e53606fde59e492ef51311b8b9f9e8d74ee5e2b1d1f390c,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/reply-clock.test.cjs,未改,10807,5ceda69268bfbdd9b89c987de15043cda03077ebe2c84555a4178d92872ef2be,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/retry-deepl.cjs,未改,1006,fde1b0f48a8267605be9e0e3d3fbcad4a1a18047bceef80479f6f1a60e97de55,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/securefile/Program.cs,修改,5654,d1abd4e0a890a9af7255397e4e088c2cb1f1203b67cd3db5d082177f0c5fed3c,工程依赖或编译检查,静态核对，非法 UTF-8、并发写、取消旧任务和 DPAPI 通过
+tests/securefile/SecureFileTest.csproj,未改,611,4ce52ff950cad264141dacee4ba580576e3a8de4a93f8b492a8103cc523d24e1,XML 解析通过,静态核对，存储项目编译通过
+tests/send-gate.cjs,未改,14133,bbff94d932f8f2f584fc59d01f615f70dd0978f2f2965b2932dbec56863c1b49,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/settings-merge.cjs,未改,2256,974515ccf5371d5803bbbfd52c0a2624e133239e6df8d727920102e1a8f601e0,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/setup-close-title.ps1,修改,5088,7d239812a54d40ad0078be9fd0ea9fbffc8d578f688abed6154516076a1bfaad,PowerShell 语法树检查,静态核对，旧16/17，5.1 主窗退出、隐藏图标对话框通过
+tests/shared-wall.ps1,未改,2666,15ad4d0bfa90eb1adc7471af8bb8a3ce73800b26127fc77c2b8093ffa46d8ca2,PowerShell 语法树检查,调用核对（Test-Alpha），模拟原生透明度切换通过
+tests/signal-dynamic-port.mjs,修改,2323,17d722efc51548bd4c3bf50da5af90fd81dfb00eb11fab558f9785995bba28c7,语法通过,修改复核，双随机回环端口与补丁存在性断言，生成包验证通过
+tests/signal-import.ps1,修改,8110,3982de8a031ca778ca12703e50ce8506effd0abd93171a8b702c3292f803a7ad,PowerShell 语法树检查,修改复核，隔离已知目录扫描，导入和兼容存储实测通过
+tests/signal-independent.ps1,修改,5597,ca00d86769ada0bdc7c78ad2c6119391c09f7663a92c57e42a502f2e7d8df6c0,PowerShell 语法树检查,修改复核，UTF-8 标记，双 PowerShell 独立运行通过
+tests/signal-isolated-context.mjs,未改,14616,de7e5deac7ee88d3aad6ba9488eab162d821e1ede1b071e7a9932ff6c64742a7,语法通过,依赖与源码核对，世界选择、歧义和重建，合成回归通过
+tests/signal-node-repair.ps1,未改,2614,e905b3b77dc287ffc677ea75b0e1b671765003a9bffa03aadb4fa38767fd1f91,PowerShell 语法树检查,依赖与源码核对，修复失败和恢复，Windows PowerShell 通过
+tests/signal-panel-store.ps1,修改,8306,c28d536c4ce4330014248e0358dad565164f03605e2352f2344d73e5210591a1,PowerShell 语法树检查,修改复核，原始和打包脚本合成损坏、缺失及备份恢复验证
+tests/signal-panel-store/AccountAdminTests.cs,修改,16578,e17a96328413d6484f9533d090b4da96a64da93bd1ba9248e3e4ccd9b5fd4420,工程依赖或编译检查,修改复核，账号移出及登记中断，已编入面板测试
+tests/signal-panel-store/AccountTests.cs,修改,30235,98a3bfd46b4996432f70d87cdfd0ae7d692c1c7dcfd8507dc92c1bc7393a80be,工程依赖或编译检查,修改复核，启停、取消、快照变更，已编入面板测试
+tests/signal-panel-store/AdultGifTests.cs,修改,17879,4aced62be871ec7d168f2eb4878f80d428556d4184afb79eea9c19ba196071cc,工程依赖或编译检查,修改复核，失败词重试及容量，已编入面板测试
+tests/signal-panel-store/AppTests.cs,未改,13963,81eb6a0455413309ac802edcead7f8421f86772a73e2dfd92235c64cff4f95ce,工程依赖或编译检查,依赖与源码核对，账户面板接口，已编入面板测试
+tests/signal-panel-store/BackgroundTests.cs,未改,10822,a2e9b15f5ce0697e89e79511e21a9e8006e74ca94ab740d597f4f5ee4ec0960f,工程依赖或编译检查,依赖与源码核对，后台启动与清理，已编入面板测试
+tests/signal-panel-store/BridgeDiffTests.cs,未改,34275,34f55bfab5f02608cd5690f3217e01e3c55271aac7565de8cf0c03122f7c5423,工程依赖或编译检查,依赖与源码核对，JS 与 C# 桥接差异入口，已编入面板测试
+tests/signal-panel-store/CdpTests.cs,未改,46459,6b536ce59d431a10bbec0c1aa2cacca17c9097344923177d0c41c76a73585fe1,工程依赖或编译检查,依赖与源码核对，端口、页面环境和会话重建，已编入面板测试
+tests/signal-panel-store/DataTests.cs,修改,26802,fb7229b831d89480335592da8b71df4b5a5d9c068613edde855462cfce00b044,工程依赖或编译检查,修改复核，删除与迁移、缺失主表、导入隔离，已编入面板测试
+tests/signal-panel-store/EventTests.cs,未改,3812,f25c86437e549c61554f4ce5e3875a7829e0e7f6e714c3c3b7b0363852ab50d9,工程依赖或编译检查,依赖与源码核对，事件流转发，已编入面板测试
+tests/signal-panel-store/ExtrasTests.cs,修改,16327,de2ab5a2b0eb8eb280c608bb3afb1cbd8004a07bb10b9503ab4c0d6a886a21ee,工程依赖或编译检查,修改复核，统一库临界容量，已编入面板测试
+tests/signal-panel-store/FakeApps.cs,未改,4577,edc482fc58679d625018b9c6523de051bf9a46885c390c9774a75ca717930905,工程依赖或编译检查,依赖与源码核对，进程替身和非真实环境，已编入面板测试
+tests/signal-panel-store/GiphyTests.cs,未改,5604,6415f0973125ffc7d0b5c8bfcf10a42374f694451fdeba42b6296f107f4ac3d8,工程依赖或编译检查,依赖与源码核对，表情搜索与上下文，已编入面板测试
+tests/signal-panel-store/HttpTests.cs,未改,22532,0f89289ac8959669ce69bc4e7ff0d8ce2842600e77a88f20015026f34f50c373,工程依赖或编译检查,依赖与源码核对，回环请求与响应，已编入面板测试
+tests/signal-panel-store/LanTests.cs,未改,21838,5dc995b1ec94c4bd9a39f48609c97956af6116a5fd2ba72f953aece1d6693ff8,工程依赖或编译检查,依赖与源码核对，局域网会话夹具，已编入面板测试
+tests/signal-panel-store/LibraryTests.cs,未改,3850,3837756fee25ebca2667f519e587bc71a7da496e7b2155e8954f154a04c848e4,工程依赖或编译检查,依赖与源码核对，库读写及并发，已编入面板测试
+tests/signal-panel-store/LinkTests.cs,未改,3170,141725d3d866233aa69204cf6a0d0e4e661f1b177f685561b61a7a65adb47e67,工程依赖或编译检查,依赖与源码核对，手机关联流程替身，已编入面板测试
+tests/signal-panel-store/LocalInfoTests.cs,未改,2272,7fb9a16b5aea8dc104a6340698bc89e20a83d2678ac35f7841691abdb3eec621,工程依赖或编译检查,依赖与源码核对，位置、时区、服务错误，已编入面板测试
+tests/signal-panel-store/LogStub.cs,未改,302,ce7a691331a6b6af11d8ce6b308568ea3bba71c20124f3e2fd4828a8ce4ebd71,工程依赖或编译检查,依赖与源码核对，隔离日志替身，已编入面板测试
+tests/signal-panel-store/MediaTests.cs,修改,6037,891f54f1ef0184f9f004b6f8e351ed3167f5cb046491d0b2fee51c740a457541,工程依赖或编译检查,修改复核，同长度替换和 GIF 失败回调次数，已编入面板测试
+tests/signal-panel-store/ModelTests.cs,未改,2252,eedc22580890a91b1efe9cc3c9541f9fb85fc2934ab66dfc02ac4463056ad668,工程依赖或编译检查,依赖与源码核对，模型映射与数据边界，已编入面板测试
+tests/signal-panel-store/PanelStoreTest.csproj,未改,5826,9986a2349a4ffedc56d7d2503a95bae4cedbcbc4df7f7380d486a3562bb329f1,XML 解析通过,依赖与源码核对，SDK 8.0.428 发布编译通过，三个测试环境 CS0649
+tests/signal-panel-store/PolishTests.cs,未改,12654,ef3321f7e8bba3b1808d24ea32ce112f91b41a7d867596d91bf7c8ca89dda15a,工程依赖或编译检查,依赖与源码核对，细节兼容与显示逻辑，已编入面板测试
+tests/signal-panel-store/ProcessTests.cs,未改,18022,b6135e6ad8a69608ad3ee7fc6a474b66eb97ca076d1f6d895a6f378404a39435,工程依赖或编译检查,依赖与源码核对，合成进程生命周期，已编入面板测试
+tests/signal-panel-store/Program.cs,修改,21257,a62f3ac28eed318c4b1a173abaf0940e95141647846c437109e21bd965bdabb7,工程依赖或编译检查,修改复核，存储损坏和副本恢复，默认测试入口 ALL PASS，已编入面板测试
+tests/signal-panel-store/ReadDiffTests.cs,未改,22095,cae93f077777d5a1d5d82b637113396345c50e373c8bdd67b56eedf29bf0d87b,工程依赖或编译检查,依赖与源码核对，读取差异入口，已编入面板测试
+tests/signal-panel-store/SpeechTests.cs,未改,12039,58f7396b385118b2f762ef40e9ec0c80f8da2e2cadc04c74b115bcb16e2d5119,工程依赖或编译检查,依赖与源码核对，语音任务与安装回退，已编入面板测试
+tests/signal-panel-store/StabilityTests.cs,修改,18045,2f6fb1afd0ff340be077155c5830059ef01c5e672a93455f956cdcee04ef6c38,工程依赖或编译检查,修改复核，退出清理和并发稳定性，已编入面板测试
+tests/signal-panel-store/TranslationTests.cs,修改,28490,a15c7ed48bc03d6f6b38c16ee5f2b9ef8e49ec58493944b0781504aa27634fd6,工程依赖或编译检查,修改复核，截断候选、诊断和队列取消，已编入面板测试
+tests/signal-panel-store/panel-ui.cjs,未改,5785,860555684a2fe45590f8abc59aecb6471b6fc966ac5b7394e52a5022d91611e6,语法通过,依赖与源码核对，实际回环管理页合成账户操作通过，语法通过
+tests/signal-prepared-storage.mjs,新增,2648,7ba856baf4e6f92e8622c259496500868bc508cd62a0ad380dcd8ea2c81c4d86,语法通过,修改复核，生成脚本 2 MiB 重读、独立迁移、清理和阻断路径通过
+tests/signal-startup.ps1,修改,3821,bc80921725062da3b5b5af69868347fca82d90d91ca736bd96976fe349175161,PowerShell 语法树检查,修改复核，UTF-8 标记，双 PowerShell 启动验证通过
+tests/signal-status-batch.ps1,未改,1704,96b940ee50e4a936d32262366372e3950ffb3332d17a6bf8075c207018aa2e56,PowerShell 语法树检查,依赖与源码核对，批量状态 PowerShell 夹具，由 status-batch 调用
+tests/signal-tray-timing.cs,未改,2778,0f7be4ba10396ae08394672fd54132d075ab7a4ced3aec74b5f2681ecee36e86,工程依赖或编译检查,依赖与源码核对，托盘时序和 UI 线程
+tests/signal-tray.ps1,未改,6529,b9fb5a0069ebfe8a6475b37ee4d3d00de5dce51948817a05ccbfdbbe163d7e04,PowerShell 语法树检查,依赖与源码核对，Windows PowerShell 合成托盘回归通过
+tests/signal-update-watch.ps1,未改,6782,fd4b867e4bf9154b154668b9e1e0432116716f065d0456095753e96fc899c810,PowerShell 语法树检查,依赖与源码核对，PowerShell 7 模拟升级通过
+tests/speech-upgrade.mjs,未改,2172,21d8cba131df83f4ff3f229ee9d4694a5e0907ff9e55725614a19d32c8fcade3,语法通过,依赖与源码核对，语音组件升级失败与回退，生成包通过
+tests/stability.cjs,未改,17608,d4962b736878339f60a44e27f5d237d28c9fb5d3477d19bf679dbee77aa48dcc,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/test_eval_score.py,新增,6587,ffcfa0a270c5075bf5be9db91d013bff9a105404cf4001e6ffa41c52a9cb2dab,Python 语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/translate-core.test.cjs,修改,12025,47fc0f19b31328b3a322f17708c60783f62762c646263eddd24ffa720c53a07b,语法通过,复核与回归，旧36，部分译文拒绝和通道参数单测
+tests/translation-dialogue.cjs,修改,13034,0fa3ea873ceafd63db0a1b229ef9c0e805747b686b681d5200d25b3f39b59771,语法通过,复核与回归，旧36，实际构建的请求和诊断两条路径
+tests/translation-entities.cjs,未改,1838,b3ad4d8545ea17711098cf882f266074cfbb73c176af2645e33cd3d07d8c3c76,语法通过,静态核对，实体、数字、链接和上下文断言
+tests/translation-health.cjs,未改,1425,55e5cbb4291d55b9ea7c51dd1118abee12addfb97dd1689cbf4035c26b78666d,语法通过,静态核对，搜索、日期和图片不误触翻译警告
+tests/translation-pipeline.cjs,修改,6051,0c168db0940204ab243f838a9381a2136003f8276f38838078be971820c2e9d3,语法通过,复核与回归，旧27，嵌套消息去重及超长列表
+tests/translation-priority.cjs,未改,940,ab0221f3bd51bbf48565b34f3d899de1352bc95867848ba4c76e7423e3d6351d,语法通过,静态核对，前台请求保留与排队优先级断言
+tests/translation-review.cjs,修改,1770,726051c1fce3fd585924eff422215fc2955391f477ed3e7a1446d8ab0905f8c9,语法通过,复核与回归，旧31，缺失及截断构建的有界提取
+tests/unread-card/Program.cs,未改,27693,09b42ad114e63f547ad49dcf4e00ae243ab9ec719bd565362ce192f32fa21bcc,工程依赖或编译检查,调用核对（Main），卡片前台焦点前置条件失败，需专机
+tests/unread-card/UnreadCardTest.csproj,未改,655,273dc3ed45a87ae79f68958a3ff1fad2f8a571e5831f5dfc8e711f9ac6b95f7d,XML 解析通过,静态核对，提醒卡片项目编译通过
+tests/upgrade-panel-flag.ps1,修改,2230,8e4c634925f41c31e3dde47da46738a88906450d09b8774c665f641cf6d06df8,PowerShell 语法树检查,静态核对，旧54，5.1 旧版标记与损坏回退通过
+tests/web-bubble-history.cjs,未改,11755,bcae84704ca94e8c892ca8ad45ab5b710d813b6c93c4ac723caf382c73426bd4,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/whatsapp-gif.cjs,未改,3177,97f259c56e30223abe255b9fcac766ba816bb4a3ea95f2493ad898dfb0c371e7,语法通过,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/win/media-format-real.mjs,未改,2585,15ceab18b14fb9e690c06573512931d00e48b2645db7bdc1d4560877d765c1ed,语法通过,依赖与源码核对，真实媒体格式验证入口，执行归 FFmpeg 专项
+tools/Precompile-AddType.ps1,未改,5860,b7211e68f85342e6562fc3af46ef178e91d01448a8888169985f340b60a8c5bd,PowerShell 语法树检查,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/Update-SignalTimeZones.ps1,未改,3562,59844f45452cd567ace6fb900e675f23a33ad129788bcb32da124af6adbe6484,PowerShell 语法树检查,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/assets/city-view.js,未改,4408,a46c087de2f9e58e6ab7ed5ace8bb0ab1c7117a25124cb780672f3934b0eee4a,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/assets/reply-clock.js,未改,8194,61b865ba22d488b241b4b01c804104c137526380abb0260f04be795c6bd41bcb,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/assets/signal-choices.js,未改,2241,66e88d62c7d2c64ed230de53e22996f9eff19e41ea5505b849f1d44c0191031f,语法通过,依赖与源码核对，目标和通道候选显示
+tools/assets/signal-rail.js,未改,8208,483f133539003af8e6314c9ed643c3ce77d7ac54359f446400131d36bd9b099a,语法通过,依赖与源码核对，保留 749 单字语言行为与刷新
+tools/assets/signal-translation-panels.css,修改,10624,883288933386b253148d5271ee5473f6ce684227b5f9a5abeac4536f088353b6,样式块配对检查,修改复核，翻译面板布局，真实三种视口验证
+tools/assets/update-notes.txt,未改,744,a11a334887de5f549de90b5297b344b56787bc33e4db16a31948a949c1a018fe,编码与内容检查,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/bubble-design.cjs,未改,17068,694ae74f2491b71836f6aa453d93c962806c9433f166443bf07073ac452c9c26,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/build-patch-bundle.cjs,未改,17037,6214faf42ad0b8ab83cc737cdea3a2e6af3ad8100e8361756d90e88a7f0ab122,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/compact-channels.cjs,未改,5975,19a10e35567ff2737f4abd0160e022d70d66e61e1e8cd1d292777b9dafbfe6c7,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/composer-scope.cjs,未改,4777,3155298390ce0cc73e46ac11ef233d940cb6de71d26c4293a0fcc04a4cbea318,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/diagnostic-privacy.cjs,修改,5242,1c74332bd2c75cd528d6b04fc9d84445defa489cbf8a49d29b5c0a1efe78aada,语法通过,修改复核，同通道重试分类和导出，语法通过
+tools/draft-shortcut.cjs,未改,5466,121d02e797506f1ced05a570137924f66cd2668afe84572bfefd2f99828af1be,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/europe-languages.cjs,未改,735,efbefbe13825509cc55b293187fdabc331efe9b32684ccdd64a7f1bbccd3d5b1,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/europe-languages.json,未改,2046,334acf9b3c86a2f856aae1b896c3e81e0fca9b2779b1b571241d3010e6e7bec1,JSON 键与结构通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/ffmpeg/build.sh,未改,1944,14dcc5a262b0927e8b6a7d9031cc7b15ce2e19f5d8f6f3b65a73845683332ec0,编码与内容检查,工具链和输出格式，旧包同构建脚本下的合成样本验证，未重新交叉编译
+tools/guard-manifest.cjs,未改,764,2f187d2336cbb8030255e5bb117da3cb091a4e8949f1e4807fa8730caef0a144,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/prepare-bubbles.cjs,未改,2229,05aef239bc180cec00f891c8e74e356031258919bcd434e90b7cd61cad6c927a,语法通过,依赖与源码核对，翻译气泡处理与生成依赖，语法通过
+tools/prepare-panel-services.mjs,未改,2134,3eb5321d50ba78fea6dfc8e2c976b8d095832f1bf73aca88db5738c5ad21610f,语法通过,依赖与源码核对，面板服务准备入口与依赖
+tools/prepare-signal-node.cjs,修改,29169,36083f1d0ed484ff7dbafa1d98b9ea4472bce1e6c8b16235d20c4e4310e09c4e,语法通过,修改复核，独立导入迁移、主表缺失保护和恢复副本、统一库容量，生成包验证，语法通过
+tools/prepare-workspace-ui.cjs,未改,11097,40e2da0e31341b53e16001e803e7cd80adac8ffbac57d8e967c073c9e1bbd7d6,语法通过,依赖与源码核对，工作区翻译与生成脚本依赖，语法通过
+tools/reply-clock.cjs,未改,3061,6c9f50abdfe366a70506244c3c4b54943983bf9c06aad5d5b19d3ae129e871b1,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/send-safety.cjs,未改,28645,d22251187f00490e32a77afd3bd79181a9571c49c754268a859bfdc24139b475,语法通过,依赖与源码核对，发送保护接入与模板契约，生成包验证，语法通过
+tools/shared-replies.cjs,未改,5920,21168412d23d1a0f2078e69d283c77117b5a99c370f6e40e0fda53bc75af4746,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/signal-chat-split.cjs,未改,8293,ca822fa835374a67a9ee5f814f2d7f0c8a62ff150d6af7bdc576d62a7f004099,语法通过,依赖与源码核对，聊天拆分安装转换，语法通过
+tools/signal-login-wording.cjs,未改,5803,934fd98d36485481596c6111dbd2132b8f91ad4ab3481f86ae538f7534d5185d,语法通过,依赖与源码核对，登录状态文案与恢复，语法通过
+tools/signal-media-clip.cjs,未改,20376,24dc055a7d081ff8c6096ff1cdf3d054066324d3eeb2da9c6c336f166c341615,语法通过,依赖与源码核对，媒体截取逻辑，语法通过
+tools/signal-panel-entry.cjs,未改,5968,636da2fe01495c04d1f6886303e3f230e64c1f388ee5559c3652e196a91f85f6,语法通过,依赖与源码核对，生成面板入口及依赖，预编译通过，语法通过
+tools/signal-review-relax.cjs,未改,2943,eb1f8d5d3b2eea990d4f4d9f9a56bac317844c72560588ced77dfbb17fe6096b,语法通过,依赖与源码核对，货币、数字和二次确认界限，语法通过
+tools/signal-ui-fixes.cjs,修改,28622,82e597fea5b57a0d86a602ac779d76b32c7158f553ca6beecf46d431486fa278,语法通过,修改复核，当地信息乱序和会话翻译提示，保留 749 语言刷新，语法通过
+tools/translation-entities.cjs,未改,5067,096d97829db1aa313224a80d4b0bdbb49d8d3734cdaa9499289fabae6cc4664e,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/translation-limits.cjs,未改,4419,d6cdaf336ad975ae7add9f74caefd395a817403bc88a1107a4dfc6e57abffd03,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/translation-opener.cjs,未改,2847,4ee94aeb034f4ca323919b1005aa848df443b623c1a506349a1166ad8585489b,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/translation-priority.cjs,未改,3600,2bb4848d27a6dd50f380bcacd140ec8ddfa21a4e892e728bb71daba09943b56d,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/translation-vault.cjs,未改,7831,954c4f765771a1e21446e3c21f3abb2c7d0a5f781c96caeca1f5c4802226ad45,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行
+tools/update-js-lower-map.cjs,未改,1653,d5740089e7bacb6bdea5eb947a70daa09d393c2690079b3b18f4fd38253489db,语法通过,打包引用、资源及调用链检查，保留安装和兼容入口，未在生产环境运行

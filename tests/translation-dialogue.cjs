@@ -1,12 +1,55 @@
-// 草稿和气泡对接：
+// 从构建后的兼容扩展中核对通道响应、草稿和气泡对接。
 // 1. 翻译上下文默认 4 条；旧设置里存着的 0 条升级时改成 4 条，只改一次（之后用户改回 0 就是 0）
 // 2. 「修正并记住」：上下文变了也认（同一聊天、同一句原文）；完全一样的那条优先
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
-const source = fs.readFileSync(process.argv[2] || path.join(__dirname, '../payload/resources/app/patch/contentscript/wbx-translate.js'), 'utf8');
+const bundle = path.resolve(process.argv[2] || path.join(__dirname, '../payload/resources/app/patch/contentscript/wbx-translate.js'));
+const source = fs.readFileSync(bundle, 'utf8');
 const langs = source.slice(source.indexOf('const BT_WB_LANGUAGES'), source.indexOf('];', source.indexOf('const BT_WB_LANGUAGES')) + 2);
 const block = source.slice(source.indexOf('const BT_TONES'), source.indexOf('function labelFor('));
 const ctx = { TextEncoder, crypto:require('node:crypto') }; vm.runInNewContext(langs.replace('const BT_WB_LANGUAGES', 'var BT_WB_LANGUAGES') + '\n' + block + '\nthis.api={normalizeWorkbench,normalizeChatPreferences,correctionFor};', ctx);
 const { normalizeWorkbench, normalizeChatPreferences, correctionFor } = ctx.api;
+
+test('built translator and channel probe reject partial successes before accepting a new response', () => {
+  const TC = require(path.join(path.dirname(bundle), 'bt-translate-core.js'));
+  let raw, result;
+  const env = {
+    TC, configRev: 1, checkLimit() {}, composePrompt: text => text, retryDeepL: () => false,
+    setTimeout() {}, noteChannel() {}, finish: (_, error, output) => { result = { error, output }; },
+    GM: { xmlHttpRequest(req) { req.onload({ status: 200, responseText: raw }); } },
+    buildCustomRequest: () => ({ method: 'POST' })
+  };
+  for (const [start, end] of [['function startRequest(t)', 'function sleep(ms)'],
+      ['function diagnosticResult(', 'async function runChannelDiagnostic('],
+      ['function extractCustomText(', 'function customCacheParts(']]) {
+    const a = source.indexOf(start), b = source.indexOf(end, a);
+    assert.ok(a >= 0 && b > a);
+    vm.runInNewContext(source.slice(a, b), env);
+  }
+  const custom = 'custom:abcdabcd-1234-5678-abcd-123456789abc';
+  for (const provider of ['cohere', 'openrouter', custom, 'gemini']) {
+    const options = { provider, model: 'test', apiFormat: 'chat', custom: provider === custom };
+    for (const limited of [true, false]) {
+      const text = limited ? 'partial' : 'Hello';
+      const response = provider === 'cohere' ? { finish_reason: limited ? 'MAX_TOKENS' : 'COMPLETE', message: { content: [{ type: 'text', text }] } } :
+        provider === 'gemini' ? { candidates: [{ finishReason: limited ? 'MAX_TOKENS' : 'STOP', content: { parts: [{ text }] } }] } :
+        { choices: [{ finish_reason: limited ? 'max_tokens' : 'stop', message: { content: text } }] };
+      raw = JSON.stringify(response);
+      result = undefined;
+      env.startRequest({ version: 1, provider, options, text: '你好', to: 'en' });
+      const probe = env.diagnosticResult({ ...options, customChannel: options.custom }, 200, raw, 5);
+      if (limited) {
+        assert.match(result.error?.message || '', /模型输出未完成/, provider);
+        assert.equal(result.output, undefined);
+        assert.equal(probe.code, 'invalid-output');
+        assert.equal(probe.preview, undefined);
+      } else {
+        assert.equal(result.error, null, provider);
+        assert.equal(result.output, 'Hello');
+        assert.equal(probe.preview, 'Hello');
+      }
+    }
+  }
+});
 
 test('all selectable language targets round-trip through correction memory',()=>{
   const record={id:'fixture',scope:'chat',lane:'bubble',source:'明天见',text:'fixture',variant:'test'};

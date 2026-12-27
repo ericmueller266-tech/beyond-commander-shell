@@ -176,6 +176,7 @@ internal static partial class Core
             return true;
         });
         h("closeTab", a => { var t = a.IsNum(0) ? tabs.FirstOrDefault(x => x.id == a.N(0)) : null; return t != null ? closeTab(t, true) : null; });
+        h("selectStarting", a => selectStarting(a.Str(0)));
         h("openWs", a => openByKey(a.Str(0)));
         h("sdList", a=>SdList());
         h("sdAdd", a=>SdAdd(a.Str(0)));

@@ -31,7 +31,8 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
     page.on('pageerror',e=>errors.push(e.message));
     await page.route('**/*',r=>r.request().isNavigationRequest()
       ?r.fulfill({contentType:'text/html',body:fixture}):r.abort());
-    await attach(await page.context().newCDPSession(page),[]);
+    const session=await page.context().newCDPSession(page);
+    await attach(session,[]);
     const box=page.locator('#box'), send=page.locator('#send');
     async function start(lang,output,draft='edge',sendMode='direct'){
       store['gm:translate:chat-tr-all-v3:'+origin]={draft,lang,sendMode,livePreview:false,
@@ -46,6 +47,47 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
       const actual=await page.evaluate(()=>sent.splice(0));
       try {assert.deepEqual(actual,expected);console.log('PASS',label);}
       catch {console.error('FAIL',label,actual);failures.push({label,actual,expected});}
+    }
+    // Some rich editors reject DOM inserts and clear Ctrl+A selection on keyup.
+    // Run the packaged fallback with real browser key events and two local drafts.
+    for(const mode of ['switch','retry','cancel']){
+      await start('en',english,'edge','quick');
+      const {frameTree}=await session.send('Page.getFrameTree');
+      const {executionContextId}=await session.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+      const failedInsert=await session.send('Runtime.evaluate',{contextId:executionContextId,expression:`(()=>{
+        const command=document.execCommand.bind(document);
+        document.execCommand=(name,...args)=>name==='insertText'?false:command(name,...args);
+      })()`});
+      assert(!failedInsert.exceptionDetails);
+      await box.evaluate((el,mode)=>{
+        const other=document.createElement('input');
+        other.type='search';other.id='other';other.value='another draft';
+        document.body.append(other);
+        window.selects=0;window.deletes=0;window.otherKeys=[];
+        other.onkeydown=e=>otherKeys.push(e.key);
+        document.addEventListener('keydown',e=>{
+          if(e.key==='Backspace'||e.key==='Delete')deletes++;
+          if(e.key==='End')other.focus();
+        },true);
+        el.addEventListener('keyup',e=>{
+          if(e.key.toLowerCase()!=='a'||!e.ctrlKey)return;
+          if(++selects===2&&mode==='retry')return;
+          getSelection().collapse(el,el.childNodes.length);
+          if(mode==='cancel')setTimeout(()=>other.focus(),10);
+        });
+      },mode);
+      await box.press('Enter');
+      const ok=mode==='retry';
+      await page.locator('#ct-toast').filter({hasText:ok?'再按 Enter':'已阻止发送'}).waitFor();
+      const state=await page.evaluate(()=>({selects,deletes,otherKeys,other:document.querySelector('#other').value}));
+      assert.deepEqual(state,{selects:mode==='cancel'?1:2,deletes:0,otherKeys:[],other:'another draft'},mode);
+      assert.equal(await box.innerText(),ok?english:source);
+      await expectSent('trusted replacement '+mode);
+      if(ok){
+        await box.press('Enter');
+        await page.waitForFunction(()=>sent.length);
+        await expectSent('confirmed trusted replacement',[english]);
+      }
     }
     await require('./edited-draft.cjs')(page,{url:origin+'/'});
     for(const [lang,text] of [
@@ -303,6 +345,40 @@ field.onkeyup=e=>{if(window.sendOnRelease&&e.key==='Enter')record()};
     await expectSent('caption rebind before input keeps only fresh text',['New caption']);
     assert.equal(await box.innerText(),source);
 
+    // A preview may keep the video and its source node across selections.
+    await start('en',english,'edge','quick');
+    await page.evaluate(()=>{
+      document.querySelector('#main').insertAdjacentHTML('beforeend',
+        '<section data-testid="media-preview" data-attachment-id="first">'+
+        '<video preload="none"><source src="/one.mp4"></video>'+
+        '<button id="thumb" data-attachment-id="thumbnail" aria-selected="true"><img srcset="/1.jpg 1x"></button>'+
+        '<textarea id="caption" aria-label="Add caption" style="width:320px"></textarea>'+
+        '<button id="photo" aria-label="Send photo">Send photo</button></section>');
+      document.querySelector('#photo').onclick=()=>sent.push(document.querySelector('#caption').value);
+      document.querySelector('#caption').focus();
+    });
+    const panel=await require('../fixtures/safe-panel.cjs')(page,session);
+    await panel.until(s=>s.field.visible && s.field.placeholder==='添加配文');
+    await panel.fill('field','视频配文');
+    for(const field of ['source','attachment','selection','srcset']){
+      await page.keyboard.press('Enter');
+      await panel.until(s=>s.field.value===english);
+      await page.evaluate(field=>{
+        if(field==='source')document.querySelector('video source').setAttribute('src','/two.mp4');
+        else if(field==='attachment')document.querySelector('[data-attachment-id]').dataset.attachmentId='second';
+        else if(field==='selection')document.querySelector('#thumb').ariaSelected='false';
+        else document.querySelector('#thumb img').srcset='/2.jpg 1x';
+      },field);
+      await page.locator('#photo').click();
+      await panel.until(s=>s.field.value==='视频配文' && !s.field.busy);
+      await expectSent('caption recheck after changing '+field);
+      await panel.click('field');
+    }
+    await page.keyboard.press('Enter');
+    await panel.until(s=>s.field.value===english);
+    await page.locator('#photo').click();
+    await page.waitForFunction(()=>sent.length);
+    await expectSent('confirmed caption on unchanged video',[english]);
 
     await start('en',english);
     await send.evaluate(b=>{b.ariaLabel=b.textContent='New action';delete b.dataset.icon;});

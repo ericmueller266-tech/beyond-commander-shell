@@ -2,12 +2,22 @@
 用法：python eval/variants.py --results DIR --out eval/results/variants-N
 需要：DIR 里有 hymt-v-*.jsonl 和 comet-hymt-v-*.json（由 .github/workflows/hymt-variants.yml 生成）。
 注意：分数都是自动指标（COMET-22、chrF++），参考译文是 AI 起草的，没有人工校对。"""
-import argparse, glob, json, os, statistics
-from collections import defaultdict
+import argparse, json, os, statistics
 
-HERE = os.path.dirname(os.path.abspath(__file__))
+if __package__:
+    from .score import load_items, load_results, load_comet
+else:
+    from score import load_items, load_results, load_comet
+
+
 NAMES = {"v-q4t07": "Q4_K_M · 温度 0.7（现在）", "v-q8t07": "Q8_0 · 温度 0.7", "v-q4t02": "Q4_K_M · 温度 0.2", "v-q8t02": "Q8_0 · 温度 0.2"}
 CATS = {"single": "单句", "long": "复杂长句", "colloquial": "口语习惯", "ambiguity": "多义（带上下文）", "numbers": "数字日期专名"}
+
+
+def comet_mean(scores, ids):
+    # 失败题的 0 分必须保留；评分缺失则无法比较同一批题。
+    values = [scores.get(i) for i in ids]
+    return round(statistics.mean(values), 4) if values and None not in values else None
 
 
 def main():
@@ -16,47 +26,34 @@ def main():
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     import sacrebleu
-    with open(os.path.join(HERE, "testset", "items.jsonl"), encoding="utf-8") as f:
-        items = {x["id"]: x for x in (json.loads(l) for l in f if l.strip())}
-    recs = defaultdict(dict)
-    for p in glob.glob(os.path.join(a.results, "hymt-v-*.jsonl")):
-        with open(p, encoding="utf-8") as f:
-            for l in f:
-                if l.strip():
-                    r = json.loads(l)
-                    recs[r["channel"] + "-" + r["version"]][r["id"]] = r
-    comet = {}
-    for p in glob.glob(os.path.join(a.results, "comet-hymt-v-*.json")):
-        with open(p, encoding="utf-8") as f:
-            d = json.load(f)
-        comet[d["system"]] = d["scores"]
+    items = load_items()
+    recs = load_results(a.results, "hymt-v-*.jsonl")
+    comet = load_comet(a.results, "comet-hymt-v-*.json")
     systems = [s for s in ["hymt-" + k for k in NAMES] if s in recs]
     common = sorted(set.intersection(*[set(recs[s]) for s in systems])) if systems else []
     rows, lines = [], []
     for s in systems:
         rs = [recs[s][i] for i in common]
-        ok = sum(r["ok"] for r in rs)
-        cs = [comet.get(s, {}).get(i) for i in common]
-        cs = [c for c in cs if c is not None]
-        chrf = sacrebleu.corpus_chrf([r["out"] for r in rs], [[items[i]["ref"] for i in common]], word_order=2).score
-        ms = sorted(r["ms"] for r in rs if r["ok"])
-        per = {}
-        for c in CATS:
-            ids = [i for i in common if items[i]["cat"] == c]
-            v = [comet.get(s, {}).get(i) for i in ids]
-            v = [x for x in v if x is not None]
-            per[c] = round(statistics.mean(v), 4) if v else None
-        row = {"system": s, "name": NAMES[s[5:]], "items": len(rs), "ok": ok, "comet": round(statistics.mean(cs), 4) if cs else None,
-               "chrf": round(chrf, 2), "ms_median": ms[len(ms) // 2] if ms else None, "ms_p90": ms[int(len(ms) * 0.9)] if ms else None,
-               "cpu_ms_mean": round(statistics.mean([r["cpuMs"] for r in rs if r.get("cpuMs") is not None]) or 0) if any(r.get("cpuMs") is not None for r in rs) else None,
-               "rss_mb_max": round(max((r.get("rssKb") or 0) for r in rs) / 1024) if rs else None, "per_cat": per}
+        ok = [r for r in rs if r["out"]]
+        scores = comet.get(s, {})
+        chrf = None
+        if rs:
+            chrf = sacrebleu.corpus_chrf([r["out"] for r in rs], [[items[i]["ref"] for i in common]], word_order=2).score
+        ms = sorted(r["ms"] for r in ok if r.get("ms") is not None)
+        rss = [r["rssKb"] for r in rs if r.get("rssKb") is not None]
+        cpu = [r["cpuMs"] for r in rs if r.get("cpuMs") is not None]
+        per = {c: comet_mean(scores, [i for i in common if items[i]["cat"] == c]) for c in CATS}
+        row = {"system": s, "name": NAMES[s[5:]], "items": len(rs), "ok": len(ok), "comet": comet_mean(scores, common),
+               "chrf": round(chrf, 2) if chrf is not None else None, "ms_median": statistics.median(ms) if ms else None,
+               "ms_p90": ms[int(len(ms) * 0.9)] if ms else None, "cpu_ms_mean": round(statistics.mean(cpu)) if cpu else None,
+               "rss_mb_max": round(max(rss) / 1024) if rss else None, "per_cat": per}
         rows.append(row)
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, "summary.json"), "w", encoding="utf-8") as f:
         json.dump({"common_items": len(common), "rows": rows}, f, ensure_ascii=False, indent=1)
     lines.append("# 混元配置对比（自动指标，未经人工校对）\n")
     lines.append("同一批 %d 道题、同一份产品代码；COMET-22 越高越好（0–1），chrF++ 越高越好（0–100）。\n" % len(common))
-    lines.append("| 配置 | 翻出来 | COMET | chrF++ | 耗时中位 | 耗时 P90 | 内存峰值 |")
+    lines.append("| 配置 | 翻出来 | COMET | chrF++ | 耗时中位 | 耗时 P90 | 采样内存最大值 |")
     lines.append("|---|---|---|---|---|---|---|")
     for r in rows:
         lines.append("| %s | %d/%d | %s | %s | %s ms | %s ms | %s MB |" % (r["name"], r["ok"], r["items"], r["comet"], r["chrf"], r["ms_median"], r["ms_p90"], r["rss_mb_max"]))

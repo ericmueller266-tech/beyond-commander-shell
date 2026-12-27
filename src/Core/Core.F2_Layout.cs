@@ -474,6 +474,22 @@ internal static partial class Core
         if (cursorInHost()) activate(t);
     }
 
+    // 工作区快照可能落后于窗口接管。这里只选择已有记录，过期点击不能重新启动已经关闭的环境。
+    static bool selectStarting(string key)
+    {
+        if (quitting || string.IsNullOrEmpty(key)) return false;
+        var open = tabs.FirstOrDefault(t => t.key == key && isBrowserTab(t));
+        if (open != null) { select(open.id, true, sendSelection); return true; }
+        var starting = pending.FirstOrDefault(t => t.key == key && isBrowserTab(t));
+        if (starting == null) return false;
+        // 静默启动时的窗口可能仍然隐藏。选择意图改变后，查找窗口仍须包含原本隐藏的候选。
+        starting.hidden |= starting.quiet;
+        starting.quiet = false;
+        starting.selectionEpoch = ++selectionEpoch;
+        if (starting.launchIntent is { } intent) { intent.quiet = false; intent.epoch = selectionEpoch; }
+        return true;
+    }
+
     static void select(int? id, bool byUser = false, Action publish = null)
     {
         if (tooDeep("select", () => select(id, byUser, publish))) return;   // R68 C#
@@ -622,6 +638,8 @@ internal static partial class Core
         log("window removed", t.type, t.name, t.hwnd, "exists", W.IsWindow(t.hwnd));
         // 窗口被用户在浏览器里自己关掉了
         int i = tabs.IndexOf(t); if (i < 0) return;
+        // 窗口消失后进程仍可能驻留，不能依赖对端主动断开 WebSocket。
+        t.cdp?.Close();
         tabs.RemoveAt(i); forgetOpen(t.key);
         if (activeId == t.id) activeId = null;
         if (publish) { layout(); push(); }

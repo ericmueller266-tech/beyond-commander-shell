@@ -415,11 +415,17 @@
     }
     return count >= 3;
   }
-  // 读混元的返回：译文、是否被截断、用量
+  // 有的接口即使返回 200 和非空正文，仍会在整条响应或第一条候选上标记截断。
+  function incompleteOutput(data) {
+    const limit = value => value === "length" || value === "max_tokens" || value === "MAX_TOKENS";
+    return limit(data?.finish_reason) || limit(data?.stop_reason) || limit(data?.choices?.[0]?.finish_reason) ||
+      limit(data?.candidates?.[0]?.finishReason) || data?.status === "incomplete";
+  }
+
   function hymtParse(data) {
-    const choice = data?.choices?.[0];
-    const text = stripThinking(String(choice?.message?.content || "")).trim();
-    const truncated = choice?.finish_reason === "length";
+    const content = data?.choices?.[0]?.message?.content;
+    const text = typeof content === "string" ? stripThinking(content).trim() : "";
+    const truncated = incompleteOutput(data);
     return { text, truncated, repetitive: truncated && looksRepetitive(text), usage: data?.usage || null };
   }
   const HY_PROMPT_ECHO =
@@ -789,6 +795,6 @@
     modelFamily, aiPrompt, aiParams, paramRejected, paramsAllowed, rememberRejected,
     DEEPL_TARGET, deeplBody,
     EDGE_URL, EDGE_CODE, edgeQuery, edgeBody, edgeParse, googleQuery,
-    stripThinking, cleanOutput,
+    incompleteOutput, stripThinking, cleanOutput,
   };
 });

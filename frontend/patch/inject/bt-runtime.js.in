@@ -287,7 +287,9 @@ const bridged = new Set();
 function rootFor(el) { const r = el.isConnected ? el.getRootNode() : null; return r && 'adoptedStyleSheets' in r ? r : null; }
 function syncStyles() {
   for (const b of bridged) {
-    const root = rootFor(b.el);
+    const el = b.element.deref();
+    const root = el ? rootFor(el) : null;
+    if (!el) bridged.delete(b);
     if (root !== b.root) {
       if (b.root) try { b.root.adoptedStyleSheets = b.root.adoptedStyleSheets.filter(x => x !== b.sheet); } catch {}
       if (root) try { root.adoptedStyleSheets = [...root.adoptedStyleSheets, b.sheet]; } catch {}
@@ -298,7 +300,9 @@ function syncStyles() {
 function bridgeStyle(el) {
   if (el.ownerDocument !== document) return el;   // 别的文档（框架里）照旧
   try { el.type = 'text/bt-css'; } catch { return el; }
-  const b = { el, sheet: new CSSStyleSheet(), root: null, text: null };
+  // 弹窗关闭后允许回收临时样式。仍由组件持有的样式重新挂载时需要继续同步。
+  const element = typeof WeakRef === 'function' ? new WeakRef(el) : { deref: () => el };
+  const b = { element, sheet: new CSSStyleSheet(), root: null, text: null };
   const sync = () => { const t = el.textContent || ''; if (t !== b.text) { b.text = t; try { b.sheet.replaceSync(t); } catch {} } };
   sync();
   new MutationObserver(() => { sync(); syncStyles(); }).observe(el, { childList: true, characterData: true, subtree: true });

@@ -1,0 +1,90 @@
+类别,检查入口,本地结果,进程耗时毫秒（有记录时）,外部证据目录下的相对位置,备注
+防误发,python3 -B -X utf8 tests/test_eval_score.py,通过,552,final-web/00--B.log,本地 Python 3.12，10 项通过
+防误发,node tests/e2e/bundle-references.cjs payload/resources/app,通过,1255,final-web/01-bundle-references.cjs.log,本轮构建，合成夹具
+防误发,node tests/e2e/signal-picker-focus.cjs payload/resources/app/patch/inject,通过,10482,final-web/02-signal-picker-focus.cjs.log,本轮构建，合成夹具
+防误发,node tests/e2e/composer-render.cjs payload/resources/app/patch/inject,通过,28908,final-web/03-composer-render.cjs.log,本轮构建，合成夹具
+防误发,node tests/e2e/multi-page.cjs payload/resources/app/patch/inject,通过,58206,final-web/04-multi-page.cjs.log,本轮构建，合成夹具
+工作台,node --test tests/send-gate.cjs tests/translation-pipeline.cjs tests/adapters.cjs tests/listen-install.cjs tests/retry-deepl.cjs tests/reply-clock.test.cjs tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs tests/web-bubble-history.cjs tests/composer-scope.cjs tests/stability.cjs,通过,1685,acceptance/05-workspace.log,114 项，包含在 Node 全套中
+工作台,node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject,通过,144185,final-web/06-safe-composer.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web,通过,14817,acceptance/07-signal-entry.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/signal-account-manager.cjs,通过,5362,final-web/08-signal-account-manager.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/host-loading.cjs payload/resources/app/ui,通过,38116,extra/09-host-loading.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/nav-clock.cjs payload/resources/app/ui,通过,5127,acceptance/10-nav-clock.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/signal-tab-row.cjs payload/resources/app/ui,通过,1504,final-web/11-signal-tab-row.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/green-mode.cjs payload/resources/app/ui,通过,8516,acceptance/12-green-mode.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/pet-actions.cjs payload/resources/app/ui,通过,23699,final-web/13-pet-actions.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/signal-desktop-menu.cjs payload/resources/app/ui,通过,19961,final-web/14-signal-desktop-menu.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/personalization.cjs payload/resources/app/ui,通过,18620,final-web/15-personalization.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/ai-scan.cjs payload/resources/app/ui,通过,26985,final-web/16-ai-scan.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/engine-chips.cjs payload/resources/app/ui,通过,2923,extra/17-engine-chips.cjs.log,并跑时点击超时一次，原限制下单独执行通过。初次日志见 final-web/17-engine-chips.cjs.log
+工作台,node tests/e2e/ai-keys.cjs payload/resources/app/ui,通过,31753,final-web/18-ai-keys.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/chrome-shortcut.cjs payload/resources/app/ui,通过,2803,final-web/19-chrome-shortcut.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/video-wallpaper.cjs payload/resources/app/ui,通过,15586,acceptance/20-video-wallpaper.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/settings-layout.cjs payload/resources/app/ui,通过,29515,acceptance/21-settings-layout.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/adult-clip.cjs,通过,1146,final-web/22-adult-clip.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/crm-store.cjs payload/resources/app/patch,通过,221,acceptance/23-crm-store.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/crm-import.cjs payload/resources/app/patch,通过,1650,acceptance/24-crm-import.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject,通过,13283,acceptance/25-crm-no-loss.cjs.log,本轮构建，合成夹具
+工作台,node tests/e2e/crm-city.cjs payload/resources/app/patch/inject,通过,6759,acceptance/26-crm-city.cjs.log,本轮构建，合成夹具
+工作台,node tests/settings-merge.cjs,通过,78,final-web/27-settings-merge.cjs.log,本轮构建，合成夹具
+翻译,node tests/e2e/translation-select.cjs payload/resources/app,通过,,station-final/select.log,独立 Win32 桌面，剪贴板接口使用内存替身
+翻译,node tests/e2e/translation-bottom.cjs payload/resources/app,通过,2471,final-web/29-translation-bottom.cjs.log,本轮构建，合成夹具
+翻译,node tests/e2e/composer-less-cover.cjs payload/resources/app,通过,926,final-web/30-composer-less-cover.cjs.log,本轮构建，合成夹具
+翻译,node tests/e2e/native-download.cjs payload/resources/app/patch/inject,通过,3084,final-web/31-native-download.cjs.log,本轮构建，合成夹具
+翻译,node tests/e2e/listen-pane.cjs payload/resources/app/patch/inject,通过,,station-final/listen.log,独立 Win32 桌面，剪贴板接口使用内存替身
+翻译,node tests/e2e/draft-shortcut.cjs payload/resources/app/patch/inject,通过,5279,final-web/33-draft-shortcut.cjs.log,本轮构建，合成夹具
+翻译,node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject,通过,,station-final/signal.log,独立 Win32 桌面，复制事件由夹具消费，引用和断线均保留拦截
+翻译,node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject --deepl,通过,,station-final/deepl.log,独立 Win32 桌面，复制事件由夹具消费，引用和断线均保留拦截
+翻译,node tests/e2e/wa-bubble-style.cjs payload/resources/app/patch/inject,通过,5043,final-web/36-wa-bubble-style.cjs.log,本轮构建，合成夹具
+翻译,node tests/e2e/telegram.cjs payload/resources/app/patch/inject,通过,22060,final-web/37-telegram.cjs.log,本轮构建，合成夹具
+翻译,node tests/e2e/badoo.cjs payload/resources/app/patch/inject,通过,2401,final-web/38-badoo.cjs.log,本轮构建，合成夹具
+翻译,node tests/e2e/sites-bubbles.cjs payload/resources/app/patch/inject,通过,71344,final-web/39-sites-bubbles.cjs.log,本轮构建，合成夹具
+翻译,node tests/e2e/gv-layout.cjs payload/resources/app/patch/inject,通过,14220,final-web/40-gv-layout.cjs.log,本轮构建，合成夹具
+翻译,node tests/e2e/translator-single-instance.cjs payload/resources/app/patch,通过,1015,final-web/41-translator-single-instance.cjs.log,本轮构建，合成夹具
+WhatsApp,node tests/e2e/wa-language.cjs payload/resources/app/patch/inject,通过,30723,final-sites/42-wa-language.cjs.log,本轮构建，合成夹具
+WhatsApp,node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject,通过,26470,final-sites/43-wa-login-guard.cjs.log,本轮构建，合成夹具
+WhatsApp,node tests/e2e/wa-bare-ids.cjs payload/resources/app/patch/inject,通过,13663,final-sites/44-wa-bare-ids.cjs.log,本轮构建，合成夹具
+WhatsApp,node tests/e2e/wa-send-safety.cjs payload/resources/app/patch/inject,通过,84511,final-sites/45-wa-send-safety.cjs.log,本轮构建，合成夹具
+平台,node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject,通过,26273,final-sites/46-ms-translate-consent.cjs.log,本轮构建，合成夹具
+平台,node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject,通过,12995,final-sites/47-cantonese-send.cjs.log,本轮构建，合成夹具
+平台,node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject --chinese,通过,13401,final-sites/48-cantonese-send.cjs.log,本轮构建，合成夹具
+平台,node tests/e2e/japanese-send.cjs payload/resources/app/patch/inject,通过,12829,final-sites/49-japanese-send.cjs.log,本轮构建，合成夹具
+平台,node tests/e2e/sites-send-safety.cjs payload/resources/app/patch/inject,通过,470325,final-sites/50-sites-send-safety.cjs.log,本轮构建，合成夹具
+平台,node tests/e2e/group-translate.cjs payload/resources/app/patch/inject,通过,10881,final-sites/51-group-translate.cjs.log,本轮构建，合成夹具
+单元,node --test tests/*.cjs,通过,1941,extra/52-units.log,160 项，无失败、跳过或取消
+专项,node tools/build-patch-bundle.cjs payload/resources/app/patch,通过,,final-build.log,双世界、桌面及兼容目录
+专项,node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --all,通过,,all-seeds.log,固定流程和 15 组种子，1990 个随机操作，在补充资料撤销点校验前运行
+专项,node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --soak=60,通过,,soak.log,同一批页面 60 轮、720 次模拟确认，无延迟重复
+专项,node tests/e2e/multi-page.cjs <注入目录> --load,通过,,measure-base.log、measure-measured.log,同机旧新各一次，1、5、10、20、25 个页面
+专项,node tests/e2e/history-scan-benchmark.cjs,通过,,chat/,旧新 100、1000、5000 行，详见 chat.md
+专项,dotnet build BeyondShell.csproj --no-restore -c Release -r win-x64,通过,,shell-final.log,0 警告 0 错误
+专项,dotnet build tests/launch/LaunchSmoke.csproj -c Release,通过,,host-final-build.log,0 警告 0 错误
+专项,LaunchSmoke --window-ready,通过,,last-host/windows.log,当前页、无响应后台页、撤回选择、关闭、原生回退
+专项,LaunchSmoke --browser-profiles,通过,,last-host/profiles.log,工作区重复点击、静默启动提升、隐藏窗口、顶栏切换
+专项,LaunchSmoke --send-guard,通过,,last-host/guard.log,编辑器、宿主校验、会话及连接恢复
+专项,LaunchSmoke --files,通过,,last-host/files.log,存储、备份、还原、并发、异常回退等，worker.lock 的故障为主动注入
+专项,LaunchSmoke --workspace-files、--shared-replies、--transport、--notice-tiers,通过,,host/,独立测试环境，拆分运行，详见 host.md
+专项,Check、SecureFileTest、KeyRecovery、LicenseCheck、PetWindowTest、DialogCoverTest、BrandDialogShots,通过,,host/,合成数据，原生弹窗 8 幅，详见 host.md
+专项,setup-close-title、upgrade-panel-flag、commander-reopen、audit-hardening、pin-restore、shared-wall,通过,,host/,PowerShell 隔离文件与窗口，分项见 host.md
+专项,dotnet build signer/Signer.csproj,通过,,signer.log,编译检查，未签发
+专项,GuardTests --managed,通过,,managed-final.log,托管契约
+专项,installer/Prepare-SignalBridge.ps1,通过,,signal/final-prepare.log,锁定资源，最终包校验 128 文件，Node 120/120
+专项,PanelStoreTest.exe,通过,,signal/after.log,630 行 PASS，末行 ALL PASS，测试替身 3 处警告
+专项,PanelStoreTest.exe --bridge-diff,通过,,signal/bridge-diff.log,392 行 PASS，末行 ALL PASS
+专项,node tests/e2e/signal-translation-panels.cjs,通过,,signal/screenshot-final.log,合成服务、三个视口及深浅色
+专项,Signal 启动、托盘、账户、独立运行、导入、修复、状态批处理、脚本预编译,通过,,signal/ps-recheck.tsv、signal/ps-dup-after.log、signal/ps-import-final.log,独立脚本记录见 signal.md，两个 PowerShell 版本分别验证
+专项,eval/build-items.mjs、eval/score.py 分轮读入,通过,,inventory.log,700 题重建相同，分轮 24、78、5600 条。未调用外部模型
+专项,41 个 PowerShell 语法树、bash -n tools/ffmpeg/build.sh、YAML、JSON、XML、JS,通过,,syntax.log、inventory.log,六个 JS 片段按打包产物验证，其余 230 个独立解析
+专项,两仓库 GitHub 最新发布、五条说明、安装包摘要,通过,,release-shell.json、release-releases.json,相同版本、相同说明，下载件哈希匹配
+门禁与边界,LaunchSmoke --foreground,未通过,,host/foreground.log,非输入桌面无法取得前台，需独立交互会话
+门禁与边界,UnreadCardTest,未通过,,host/unread.log,隔离桌面未能建立前台及编辑焦点条件，需独立交互会话
+门禁与边界,LaunchSmoke --resize-surface,未通过,,host/station-resize.log,独立桌面初始化 WebView2 失败
+门禁与边界,LaunchSmoke 原生首页,未通过,,host/station-webview.log,独立桌面初始化 WebView2 失败
+门禁与边界,dotnet publish src/NativeGuard/BeyondGuard.csproj -c Release -r win-x64,未通过,,native-publish.log,本机没有所需的 C++ 链接器，本轮原生 ABI 门禁未通过
+门禁与边界,GuardTests 与官方 Build 749 的 BeyondGuard.dll,对照通过,,native749.log,仅验证官方旧库与测试契约
+门禁与边界,tests/win/media-format-real.mjs,对照通过,,media.log,官方 749 自带 FFmpeg，12 组整段与裁剪，未重建 Windows FFmpeg
+门禁与边界,tests/bridge-upgrade-accounts.ps1,替代环境通过,,signal/takeover-60129.log,原端口 7790 占用，隔离复制脚本在端口 60129 通过 12 条
+门禁与边界,Inno Setup 编译向导样本,替代环境通过,,wizard/out/,生成样本安装程序，使用占位文件，未安装
+门禁与边界,signal-compat 8.20.0、8.37.0 到 8.38.0 以及 8.38.0 到 8.39.3,未运行,,,涉及真客户端、固定安装目录及防火墙策略，需专用虚机
+门禁与边界,完整安装包与普通用户首次安装、运行中升级、回退,未运行,,,缺少当前原生库，真实安装和覆盖运行中程序需要可还原虚机
+门禁与边界,当前提交远程 CI、正式发版,未运行,,,用户仅授权本地提交

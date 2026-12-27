@@ -41,7 +41,7 @@ export async function localInfo(city, fetcher = fetch) {
       us ? json('https://api.weather.gov/alerts/active?point=' + lat.toFixed(4) + ',' + lon.toFixed(4), { 'User-Agent': 'BeyondCommander (follow-up panel)', Accept: 'application/geo+json' }) : null,
       fetchText('https://news.google.com/rss/search?' + new URLSearchParams({ q: '"' + ge.name + '"' + (ge.admin1 && ge.admin1 !== ge.name ? ' ' + ge.admin1 : '') + ' when:7d', hl: 'en-US', gl: 'US', ceid: 'US:en' })),
     ]);
-    const v = { place: [g.name, g.admin1, g.country].filter(Boolean).join('，'), tz: g.timezone || '', us };
+    const v = { lat, lon, place: [g.name, g.admin1, g.country].filter(Boolean).join('，'), tz: g.timezone || '', us };
     if (wx?.current) v.weather = { temp: wx.current.temperature_2m, desc: code(wx.current.weather_code) };
     const d = wx?.daily;
     if (Array.isArray(d?.time)) {

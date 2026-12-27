@@ -12,7 +12,7 @@ internal sealed class MediaTests : IBridgeMedia
     bool ephemeral, change;
     string error;
     TaskCompletionSource pending;
-    string last;
+    string last, payload = "AQIDBA==";
     public Task<JsonNode> MediaAccess(JsonNode id, JsonNode kind, JsonNode index, bool thumb)
     {
         int sequence = Interlocked.Increment(ref checks);
@@ -24,13 +24,31 @@ internal sealed class MediaTests : IBridgeMedia
         Interlocked.Increment(ref reads);
         last=method;
         if (pending!=null) await pending.Task;
-        return new JsonObject { ["ok"]=true, ["base64"]="AQIDBA==", ["contentType"]="image/png" };
+        return new JsonObject { ["ok"]=true, ["base64"]=payload, ["contentType"]="image/png" };
     }
     public Task<JsonNode> GetAvatar(JsonNode id) => Fetch("avatar");
     public Task<JsonNode> GetAttachment(JsonNode id, JsonNode index, JsonNode opts) => Fetch((bool)opts["thumbnail"]?"thumb":"attachment");
     public Task<JsonNode> GetPreviewImage(JsonNode id, JsonNode index) => Fetch("preview");
     public Task<JsonNode> GetQuoteThumbnail(JsonNode id) => Fetch("quote");
     public Task<JsonNode> GetSticker(JsonNode id) => Fetch("sticker");
+
+    internal static async Task<int> FailedGifAttempts()
+    {
+        int count = 0;
+        try
+        {
+            await BridgeMediaFormat.FormatMediaAsync(new JsonObject { ["base64"] = "AA==", ["contentType"] = "video/mp4" },
+                "gif", _ => Task.FromResult(Environment.ProcessPath), null, default,
+                (_, args, dir, _) =>
+                {
+                    if (args.Last() != "clip.gif" || !File.Exists(Path.Combine(dir, "source"))) throw new Exception("expected GIF conversion");
+                    count++;
+                    throw new BridgeMediaFormatException("media-conversion", "fixture");
+                });
+            throw new Exception("unexpected GIF success");
+        }
+        catch (BridgeMediaFormatException e) when (e.Message == "fixture") { return count; }
+    }
 
     public static async Task Run()
     {
@@ -39,6 +57,7 @@ internal sealed class MediaTests : IBridgeMedia
             if(!ok) throw new Exception("media: "+name);
             Console.WriteLine("PASS media: "+name);
         }
+        Check(await FailedGifAttempts() == 1 && !BridgeMediaFormat.Converting, "same GIF encoder is not launched twice after failure");
         var source = new MediaTests();
         var clock = new Clock();
         var media = new BridgeMedia(source,clock);
@@ -64,8 +83,12 @@ internal sealed class MediaTests : IBridgeMedia
         source.error=null;
         using var reload=await Get();
         clock.Ms=15001;
-        using var expired=await Get();
+        source.payload="BAIDBA==";
+        using var expired=await Get(tag:reload.Headers.ETag.Tag);
         Check(source.reads==3,"revocation evicts, TTL expires");
+        Check((int)expired.StatusCode==200 && expired.Headers.ETag.Tag!=reload.Headers.ETag.Tag &&
+            (await expired.Content.ReadAsByteArrayAsync()).SequenceEqual(new byte[]{4,2,3,4}),
+            "same-length replacement after cache expiry cannot reuse old ETag");
         source.change=true;
         using var changed=await Get();
         Check((int)changed.StatusCode==404 && (await changed.Content.ReadAsStringAsync()).Contains("media-changed"),"changed during read");

@@ -1,4 +1,7 @@
+using System.IO.Pipes;
 using System.Net;
+using System.Text;
+using BeyondShell.SignalBridge;
 using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
 
@@ -41,6 +44,43 @@ internal static class TransportChecks
         }
     }
 
+    static async Task CheckRepliesTransport(string root)
+    {
+        // An offline first edit carries three snapshots of the same valid library.
+        var rows = new JsonArray();
+        for (int i=0; i<85; i++)
+            rows.Add(new JsonObject { ["id"]="p"+i, ["title"]="item"+i, ["body"]=new string('x', 7500) });
+        var before = new JsonObject { ["phrases"]=rows, ["terms"]=new JsonArray() };
+        var request = new JsonObject { ["legacy"]=before.DeepClone(), ["before"]=before, ["next"]=before.DeepClone() };
+        request["next"]["phrases"][0]["body"]="edited";
+        var bytes=Encoding.UTF8.GetBytes(request.ToJsonString());
+        if(bytes.Length<=1024*1024 || Encoding.UTF8.GetByteCount(before.ToJsonString())>=1024*1024)
+            throw new Exception("fixture size");
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var ct=timeout.Token;
+        var name="replies-"+Guid.NewGuid().ToString("N");
+        using var server=new NamedPipeServerStream(name,PipeDirection.InOut,1,PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous|PipeOptions.CurrentUserOnly);
+        var contacts=new ContactStore(Path.Combine(root,"contacts"));
+        var client=new BridgeLibraries(contacts,pipeName:name);
+        using var stream=new MemoryStream(bytes);
+        var connected=server.WaitForConnectionAsync(ct);
+        var posted=client.Post("/api/commander-replies",IPAddress.Loopback,false,"application/json",stream,ct);
+        await connected;
+        var received=await Core.ReadRepliesRequest(server,ct);
+        if ((string)received["account"]!=contacts.Identity() || !JsonNode.DeepEquals(received["request"],request))
+            throw new Exception("replies snapshot lost");
+        await server.WriteAsync("{\"revision\":2}\n"u8.ToArray(),ct);
+        if((await posted).Status!=200) throw new Exception("reply transport failed");
+        foreach (int invalid in new[]{-1,0,4*1024*1024+1})
+        {
+            using var bad=new MemoryStream(BitConverter.GetBytes(invalid));
+            try { await Core.ReadRepliesRequest(bad,ct); throw new Exception("invalid frame accepted"); }
+            catch(InvalidDataException) { }
+        }
+        Console.WriteLine("PASS large shared replies edit, account and frame bounds ("+bytes.Length+" bytes)");
+    }
+
     public static async Task Run()
     {
         var route = new JsonObject { ["id"]="fixture", ["proxyHost"]="127.0.0.1", ["proxyPort"]="1080" };
@@ -56,6 +96,7 @@ internal static class TransportChecks
         string root=Directory.CreateTempSubdirectory("transport-").FullName;
         try
         {
+            await CheckRepliesTransport(root);
             int attempts=0;
             DurableFile.RetryIo(()=>{
                 if(++attempts==1)throw new IOException();

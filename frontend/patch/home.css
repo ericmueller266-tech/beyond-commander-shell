@@ -192,7 +192,7 @@ body .search, body .tile, body .adder { background-color: var(--surface); -webki
 
 /* 工作台 Signal：打开已有账号 / 新建账号（和卡片同宽，蓝色小图标 + 箭头） */
 .sg-choice { position: absolute; z-index: 50; box-sizing: border-box; display: grid; gap: 2px; padding: 6px; border-radius: 16px;
-  border: 1px solid color-mix(in srgb, #2f63d8 18%, var(--line, #e3e8f0)); background: color-mix(in srgb, var(--panel, #fff) 92%, transparent);
+  border: 1px solid color-mix(in srgb, #2f63d8 18%, var(--line, #e3e8f0)); background: color-mix(in srgb, var(--surface) 92%, transparent);
   backdrop-filter: blur(18px) saturate(1.2); box-shadow: 0 20px 44px -22px rgba(30, 64, 150, .45), 0 2px 6px rgba(15, 23, 42, .06);
   transform-origin: top center; animation: sg-pop .16s ease-out; }
 @keyframes sg-pop { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }

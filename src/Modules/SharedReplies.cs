@@ -33,6 +33,7 @@ internal sealed class SharedReplies(string file)
         var rows=new JsonArray();
         var ids=new HashSet<string>();
         foreach(var item in list){
+            if (item is not JsonObject) throw new InvalidDataException("回复或术语格式无效");
             var id=Text(item,"id",100);
             if(!Regex.IsMatch(id,"^[a-zA-Z0-9_-]+$")||!ids.Add(id))throw new InvalidDataException("回复或术语编号无效");
             if(kind=="phrases")rows.Add(new JsonObject{["id"]=id,["title"]=Text(item,"title",80),["body"]=Text(item,"body",8000),["group"]=Text(item,"group",40,true),["pinned"]=J.IsTrue(item["pinned"])});
@@ -47,7 +48,7 @@ internal sealed class SharedReplies(string file)
     static bool Same(JsonNode a,JsonNode b,string kind)=>kind=="terms"
         ? string.Equals(J.S(a,"source"),J.S(b,"source"),StringComparison.OrdinalIgnoreCase)&&J.S(a,"language")==J.S(b,"language")&&J.S(a,"target")==J.S(b,"target")
         : J.S(a,"title")==J.S(b,"title")&&J.S(a,"body")==J.S(b,"body")&&J.S(a,"group")==J.S(b,"group");
-    static void Merge(JsonArray rows,JsonArray before,JsonArray after,string kind)
+    static void Merge(JsonArray rows,JsonArray before,JsonArray after,string kind,bool offline = false)
     {
         JsonNode Find(JsonArray arr,JsonNode row)=>arr.FirstOrDefault(x=>J.S(x,"id")==J.S(row,"id"));
         foreach(var old in before){
@@ -60,6 +61,8 @@ internal sealed class SharedReplies(string file)
             var now=Find(rows,row);
             if(old!=null){
                 if(now==null)continue; // A concurrent delete wins over a stale edit.
+                // 离线首次提交可能已落盘却未收到应答。重放时同号的可能是其他来源，编辑版本已另存。
+                if(offline && !Same(now,old,kind) && rows.Any(x=>x!=now && Same(x,row,kind)))continue;
                 foreach(var (k,v) in row.AsObject())
                     if(!JsonNode.DeepEquals(old[k],v))now[k]=v?.DeepClone();
             }else{
@@ -71,14 +74,32 @@ internal sealed class SharedReplies(string file)
             }
         }
     }
+    internal static void ValidateSnapshot(JsonObject data)
+    {
+        J.Materialize(data);
+        if (data["sources"] is not JsonObject || data["revision"] is not JsonValue revision ||
+            !revision.TryGetValue<int>(out var n) || n < 0)
+            throw new InvalidDataException("共享回复库格式无效");
+        List(data,"phrases");
+        List(data,"terms");
+    }
+
+    JsonObject ReadLibrary()
+    {
+        if (!File.Exists(file))
+            return new JsonObject{["revision"]=0,["phrases"]=new JsonArray(),["terms"]=new JsonArray(),["sources"]=new JsonObject()};
+        var data = JsonNode.Parse(SecureFile.ReadText(file)) as JsonObject ?? throw new InvalidDataException("共享回复库格式无效");
+        ValidateSnapshot(data);
+        return data;
+    }
+
     public JsonObject Exchange(string source,JsonNode request,out bool changed)
     {
         changed=false;
         lock(gate){
             var current = Stamp();
             if (stamp != current) library = null;
-            library??=File.Exists(file)?JsonNode.Parse(SecureFile.Decode(File.ReadAllBytes(file),out _)).AsObject():
-                new JsonObject{["revision"]=0,["phrases"]=new JsonArray(),["terms"]=new JsonArray(),["sources"]=new JsonObject()};
+            library ??= ReadLibrary();
             stamp = current;
             var state=library;
             var marker=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(source)));
@@ -87,8 +108,15 @@ internal sealed class SharedReplies(string file)
                 var next=state.DeepClone().AsObject();
                 foreach(var kind in new[]{"phrases","terms"}){
                     var rows=next[kind].AsArray();
-                    if(first&&request["legacy"]!=null)Merge(rows,new JsonArray(),List(request["legacy"],kind),kind);
-                    if(request["next"]!=null)Merge(rows,List(request["before"],kind),List(request["next"],kind),kind);
+                    if(first && request["legacy"]!=null)
+                    {
+                        // 首次离线编辑中的编号只属于本地快照。先在该快照应用编辑，之后再与共享库去重、处理同号。
+                        var local = List(request["legacy"],kind);
+                        if(request["next"]!=null)Merge(local,List(request["before"],kind),List(request["next"],kind),kind);
+                        Merge(rows,new JsonArray(),local,kind);
+                    }
+                    else if(request["next"]!=null)
+                        Merge(rows,List(request["before"],kind),List(request["next"],kind),kind,offline:request["legacy"]!=null);
                     if(rows.Count>(kind=="phrases"?200:300))throw new InvalidDataException("合并后超出回复或术语上限，原数据已保留");
                 }
                 next["sources"][marker]=true;
@@ -122,6 +150,20 @@ internal static partial class Core
     }
 
     // Signal Web is served by a separate local process. Do not open a TCP listener.
+    internal static async Task<JsonObject> ReadRepliesRequest(Stream pipe, CancellationToken token)
+    {
+        var length = new byte[4];
+        await pipe.ReadExactlyAsync(length, token);
+        int count = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(length);
+        // 首次离线同步可同时携带旧库、编辑前和编辑后三份快照。落盘仍只允许合并后的库占用 1 MiB。
+        if (count <= 0 || count > SignalBridge.BridgeLibraries.RepliesFrameLimit) throw new InvalidDataException();
+        var bytes = new byte[count];
+        await pipe.ReadExactlyAsync(bytes, token);
+        if (JsonNode.Parse(bytes) is not JsonObject body || body["request"] is not JsonObject)
+            throw new InvalidDataException("共享回复请求格式无效");
+        return body;
+    }
+
     static async Task RunRepliesPipe()
     {
         var slots = new SemaphoreSlim(8, 8);
@@ -153,14 +195,7 @@ internal static partial class Core
                 var token=timeout.Token;
                 JsonObject result;
                 try{
-                    var length=new byte[4];
-                    await pipe.ReadExactlyAsync(length,token);
-                    int count=BitConverter.ToInt32(length);
-                    if(count<=0||count>1024*1024)throw new InvalidDataException();
-                    var bytes=new byte[count];
-                    await pipe.ReadExactlyAsync(bytes,token);
-                    if (JsonNode.Parse(bytes) is not JsonObject body || body["request"] is not JsonObject)
-                        throw new InvalidDataException("共享回复请求格式无效");
+                    var body = await ReadRepliesRequest(pipe, token);
                     result=ExchangeReplies("signal-web:"+SharedReplies.Text(body,"account",256,true),body["request"]);
                 }catch(Exception e){result=new JsonObject{["error"]=e is InvalidDataException?e.Message:"共享回复库暂不可用"};}
                 await pipe.WriteAsync(Encoding.UTF8.GetBytes(result.ToJsonString()+"\n"),token);

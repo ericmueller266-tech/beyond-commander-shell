@@ -603,7 +603,10 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
    };
  }
  await editor.evaluate(mountNativeEmoji);
+ // 真实宿主在连接期间持续发心跳。各独立输入场景要从已连接状态开始，
+ // 避免慢机器上前一组运行时间耗尽 12 秒租期，导致测试只走断线保护。
  for(const mode of ['restore','silent','input','only','delta','space']){
+   assert(await run('__sdGate.beat()'));
    const before=await page.evaluate(mode=>{window.pickMode=mode;return sent;},mode);
    const prefix=mode==='only'?'':'Hello';
    if(mode==='delta'||mode==='space'){await editor.fill('');await editor.pressSequentially(prefix);}else await editor.fill(prefix);
@@ -623,6 +626,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  // Quill may add a terminal empty paragraph after the host has verified the write.
  // Some renderers dispatch an input for the change, others only mutate the DOM.
  for(const kind of ['input','silent','quote']){
+   assert(await run('__sdGate.beat()'));
    await editor.fill('什么？');
    await editor.press('Enter');
    await page.waitForFunction(()=>document.querySelector('.ql-editor').innerText.trim()==='What?');
@@ -636,6 +640,18 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
      if(kind==='input')el.dispatchEvent(new InputEvent('input',{bubbles:true}));
    },kind);
    assert.equal(await editor.locator('p').count(),2);
+   if(kind==='quote'){
+     // 只回推这一次模拟宿主心跳的时间。断线时先拦截，恢复连接后仍须拒绝已变更的引用。
+     assert(await run(`(()=>{
+       const stale=performance.now()-12001;
+       Object.defineProperty(performance,'now',{value:()=>stale,configurable:true});
+       try{return __sdGate.beat(true);}finally{delete performance.now;}
+     })()`));
+     await editor.press('Enter');
+     await page.locator('#ct-toast').filter({hasText:'发送保护尚未就绪或与指挥舱断开'}).waitFor();
+     assert.equal(await page.evaluate(()=>sent),sends);
+     assert(await run('__sdGate.beat()'));
+   }
    await editor.press('Enter');
    if(kind==='quote'){
      await page.locator('#ct-toast').filter({hasText:'草稿、引用或会话已改变'}).waitFor();
@@ -1119,7 +1135,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  const unreadRow=page.locator('[data-id="demo-B"]');
  await unreadRow.evaluate(n=>{
    n.insertAdjacentHTML('afterbegin','<strong>Contact</strong><time>now</time><div class="module-conversation-list__item--contact-or-conversation__content__message__text">11</div>');
-   n.onclick=()=>{throw Error('preview selected a conversation');};
+   n.onclick=()=>{n.dataset.previewClicked='true';throw Error('preview selected a conversation');};
  });
  const longSummary='消息'.repeat(200)+'结尾';
  await unreadRow.locator('div').evaluate((n,text)=>n.textContent=text,longSummary);
@@ -1141,6 +1157,7 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await unreadRow.hover();await peek.waitFor();assert.equal(await peek.textContent(),'12');
  await page.mouse.move(450,200);await page.waitForTimeout(750);
  assert.equal(await peek.count(),0);
+ assert.equal(await unreadRow.getAttribute('data-preview-clicked'),null,'hover preview must not select the conversation');
  await run('__sdGate.beat()');
  const icon=id=>rail.locator('[data-bt-action="'+id+'"] svg').innerHTML();
  assert.notEqual(await icon('appearance'),await icon('settings'));

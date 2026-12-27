@@ -31,8 +31,8 @@ function chromeUrl(p) { try { return chrome.runtime.getURL(p); } catch { return 
 // ---------- 存储（扩展里用 chrome.storage，单独打开测试时退回 localStorage）
 const has = typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local;
 const store = {
-  async get(k, d) { try { if (has) { const r = await chrome.storage.local.get(k); return r[k] ?? d; } const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
-  async set(k, v) { try { if (has) await chrome.storage.local.set({ [k]: v }); else localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  async get(k, d, failed=d) { try { if (has) { const r = await chrome.storage.local.get(k); return Object.hasOwn(r,k) ? r[k] : d; } const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return failed; } },
+  async set(k, v) { try { if (has) await chrome.storage.local.set({ [k]: v }); else localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
 };
 
 function el(tag, attrs = {}, ...kids) {
@@ -75,13 +75,46 @@ const initials = s => {
 };
 
 const hostOf = u => { try { return new URL(u).hostname; } catch { return ''; } };
-let uses = {}, links = [];
+const LINKS_KEY = 'bt:home:links', MAX_LINKS = 60;
+let uses = {}, links = [], savingLinks = false;
+const linkStatus = el('p', {class:'none', role:'alert'});
+linkStatus.hidden = true;
+$('mine').before(linkStatus);
+$('addLink').disabled = true;
+function validLink(row) {
+  if (typeof row?.name !== 'string' || !row.name.trim() || typeof row.url !== 'string') return false;
+  try { return /^https?:$/.test(new URL(row.url).protocol); } catch { return false; }
+}
 async function load() {
-  uses = await store.get('bt:home:uses', {}) || {};
-  links = (await store.get('bt:home:links', [])).filter(l => l && l.url) || [];
+  const counts = await store.get('bt:home:uses', {});
+  if (counts && typeof counts === 'object' && !Array.isArray(counts)) uses = counts;
+  // Keep readable shortcuts available without overwriting records that could not be loaded.
+  const saved = await store.get(LINKS_KEY, [], null);
+  links = Array.isArray(saved) ? saved.filter(validLink) : [];
+  if (Array.isArray(saved) && links.length === saved.length) $('addLink').disabled = false;
+  else {
+    linkStatus.textContent = '快捷入口未能完整读取，已暂停编辑。请重新加载工作台后再试。';
+    linkStatus.hidden = false;
+  }
   const label = await store.get('bt:workspace:label', '');
   if (label) $('label').textContent = label;
   render();
+}
+async function saveLinks(next) {
+  if ($('addLink').disabled || savingLinks) return false;
+  savingLinks = true;
+  adder.inert = true;
+  const saved = await store.set(LINKS_KEY, next);
+  savingLinks = false;
+  adder.inert = false;
+  linkStatus.hidden = saved;
+  if (!saved) {
+    linkStatus.textContent = '快捷入口保存失败，请检查存储空间后重试。';
+    return false;
+  }
+  links = next;
+  render();
+  return true;
 }
 const bump = id => { uses[id] = (uses[id] || 0) + 1; store.set('bt:home:uses', uses); };
 const q = () => $('q').value.trim().toLowerCase();
@@ -90,8 +123,9 @@ const hit = (...s) => !q() || s.join(' ').toLowerCase().includes(q());
 // 卡片悬停时亮起这个平台自己的颜色
 function tint(node, m) { if (m) node.style.setProperty('--m', m); return node; }
 // Signal：打开已有账号 / 新建账号
+let closeSignalChoice;
 function signalChoice(tile, p) {
-  document.querySelector('.sg-choice')?.remove();
+  closeSignalChoice?.();
   const base = p.url.replace(/\/?$/, '/');
   const go = (q) => { bump(p.id); location.href = base + q; };
   const ns = 'http://www.w3.org/2000/svg';
@@ -108,12 +142,18 @@ function signalChoice(tile, p) {
   box.style.top = (r.bottom + window.scrollY + 6) + 'px';
   document.body.append(box);
   box.querySelector('button').focus();
-  const close = ev => { if (ev.type === 'keydown' ? ev.key === 'Escape' : !box.contains(ev.target) && !tile.contains(ev.target)) { box.remove(); off(); } };
-  const off = () => { document.removeEventListener('mousedown', close, true); document.removeEventListener('keydown', close, true); window.removeEventListener('resize', drop); };
-  const drop = () => { box.remove(); off(); };
+  const close = ev => { if (ev.type === 'keydown' ? ev.key === 'Escape' : !box.contains(ev.target) && !tile.contains(ev.target)) drop(); };
+  const drop = closeSignalChoice = () => {
+    box.remove();
+    document.removeEventListener('mousedown', close, true);
+    document.removeEventListener('keydown', close, true);
+    window.removeEventListener('resize', drop);
+    closeSignalChoice = null;
+  };
   document.addEventListener('mousedown', close, true); document.addEventListener('keydown', close, true); window.addEventListener('resize', drop);
 }
 function render() {
+  closeSignalChoice?.();
   const order = PLATFORMS.map((p, i) => ({ p, i })).sort((a, b) => (uses[b.p.id] || 0) - (uses[a.p.id] || 0) || a.i - b.i).map(x => x.p);
   const chat = order.filter(p => hit(p.id === 'sg' ? '信号网页端 Signal' : p.name, p.tags.join(' ')));
   $('chat').replaceChildren(...(chat.length ? chat.map(p => tint(el('a', { class: 'tile', href: p.url, onclick: ev => { if (p.id === 'sg') { ev.preventDefault(); signalChoice(ev.currentTarget, p); return; } bump(p.id); } },
@@ -124,7 +164,7 @@ function render() {
     const [m, m2] = colorOf(l.name);
     return tint(el('a', { class: 'tile', href: l.url, onclick: () => bump('link:' + l.url) },
       mark(initials(l.name), m, m2, 'link', '', hostOf(l.url)), el('span', {}, el('b', { text: l.name }), el('small', { text: l.url.replace(/^https?:\/\//, '') })),
-      el('button', { class: 'x', type: 'button', title: '删除这个入口', 'aria-label': `删除「${l.name}」`, onclick: ev => { ev.preventDefault(); ev.stopPropagation(); links = links.filter(x => x !== l); store.set('bt:home:links', links); render(); } }, svg(G.x))), m);
+      $('addLink').disabled ? null : el('button', { class: 'x', type: 'button', title: '删除这个入口', 'aria-label': `删除「${l.name}」`, onclick: ev => { ev.preventDefault(); ev.stopPropagation(); void saveLinks(links.filter(x => x !== l)); } }, svg(G.x))), m);
   }) : [el('p', { class: 'none', text: '没有匹配的入口。' })]) : [el('p', { class: 'empty', text: '还没有自己的快捷入口。点右上角“添加”，填名称和网址就行。' })]));
   $('tools').replaceChildren(...TOOLS.filter(t => hit(t.name, t.desc)).map(t => el('a', { class: 'tile', href: t.url },
     mark(t.t, '', '', t.g, 'tool'), el('span', {}, el('b', { text: t.name }), el('small', { text: t.desc })))));
@@ -144,7 +184,7 @@ $('q').addEventListener('keydown', ev => {
 const adder = $('adder');
 $('addLink').addEventListener('click', () => { adder.hidden = false; $('lname').focus(); });
 $('cancelLink').addEventListener('click', () => { adder.hidden = true; $('lerr').textContent = ''; });
-adder.addEventListener('submit', ev => {
+adder.addEventListener('submit', async ev => {
   ev.preventDefault();
   const name = $('lname').value.trim(); let url = $('lurl').value.trim();
   if (!name) return void ($('lerr').textContent = '请填写名称');
@@ -152,8 +192,10 @@ adder.addEventListener('submit', ev => {
   if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
   try { const u = new URL(url); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { return void ($('lerr').textContent = '网址看起来不对，例：admin.shopify.com'); }
   if (links.some(l => l.url === url)) return void ($('lerr').textContent = '这个网址已经加过了');
-  links = [...links, { name: name.slice(0, 30), url }].slice(0, 60); store.set('bt:home:links', links);
-  $('lname').value = ''; $('lurl').value = ''; $('lerr').textContent = ''; adder.hidden = true; render();
+  if (links.length >= MAX_LINKS) return void ($('lerr').textContent = '最多添加 '+MAX_LINKS+' 个快捷入口，请先删除不用的入口。');
+  $('lerr').textContent = '';
+  if (!await saveLinks([...links, { name: name.slice(0, 30), url }])) return;
+  $('lname').value = ''; $('lurl').value = ''; adder.hidden = true;
 });
 
 // ---------- 时钟

@@ -131,8 +131,20 @@ static class AccountAdminTests
             Check(Err(() => app.ImportExternalAccount(new JsonObject { ["dataDir"] = ext2 })) == "这个 Signal 正开着，需要先关掉一次再由指挥舱打开。", "import: running Signal needs consent to close");
             Check(Err(() => app.ImportExternalAccount(new JsonObject { ["dataDir"] = ext2, ["close"] = true })) == "请先从托盘退出这个 Signal 账号，再点导入。资料仍保留在原文件夹。" && !running.HasExited,
                   "import: tray-only Signal is not force-killed");
+            string ledger = Path.Combine(store.Root, "deleted-accounts.json");
+            var savedLedger = File.ReadAllText(ledger);
+            File.WriteAllText(ledger, "null");
+            Check(Err(() => app.RemoveAccount(imported, imported, detachOnly: true)) != "" &&
+                  Find(imported) != null && File.ReadAllText(ledger) == "null" &&
+                  File.Exists(Path.Combine(ext1, "config.json")), "remove imported: broken retirement ledger leaves account registered");
+            File.WriteAllText(ledger, savedLedger);
+            Check(app.DesktopView()["accounts"].AsArray().Any(r => (string)r["name"] == imported), "desktop cache includes imported account");
             app.RemoveAccount(imported, imported);
             Check(Find(imported) == null && File.Exists(Path.Combine(ext1, "config.json")), "remove imported: only leaves the list, data kept");
+            Check(store.ReadList(ledger).Count(r => (string)r["name"] == imported &&
+                  (int)r["cdpPort"] == (int)imp["cdpPort"] && (int)r["webPort"] == (int)imp["webPort"]) == 1 &&
+                  app.DesktopView()["accounts"].AsArray().All(r => (string)r["name"] != imported),
+                  "remove imported: retire identity once and refresh desktop list immediately");
 
             // ---- 桌面模式 ----
             var view = app.DesktopView();

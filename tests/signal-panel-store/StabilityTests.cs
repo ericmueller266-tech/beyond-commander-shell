@@ -38,6 +38,32 @@ internal static class TestProcess
 
 internal static class StabilityTests
 {
+    static async Task CheckQueueCancellation()
+    {
+        var slots = new TranslationQueue.PrioritySlots(1);
+        await slots.WaitAsync(false, default);
+        var first = slots.WaitAsync(false, default);
+        using var stop = new CancellationTokenSource();
+        var waiting = Enumerable.Range(0, 1000).Select(i => slots.WaitAsync(i % 2 == 0, stop.Token)).ToArray();
+        var second = slots.WaitAsync(false, default);
+        var manual = slots.WaitAsync(true, default);
+        if (slots.Pending != waiting.Length + 3) throw new Exception("Translation waiters missing before cancellation");
+        stop.Cancel();
+        try { await Task.WhenAll(waiting).WaitAsync(TimeSpan.FromSeconds(5)); }
+        catch (OperationCanceledException) { }
+        if (waiting.Any(t => !t.IsCanceled) || slots.Pending != 3)
+            throw new Exception($"Translation waiters after cancellation: {slots.Pending} (expected 3)");
+        foreach (var next in new[] { manual, first, second })
+        {
+            if (next.IsCompleted) throw new Exception("A cancelled waiter released a live slot");
+            slots.Release();
+            await next.WaitAsync(TimeSpan.FromSeconds(2));
+        }
+        slots.Release();
+        if (slots.Pending != 0) throw new Exception("Translation queue did not drain");
+        Console.WriteLine("PASS 1000 cancelled translations unlinked while busy, manual priority and FIFO preserved");
+    }
+
     static async Task CheckCurrentSystemProxy()
     {
         using var first = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
@@ -112,6 +138,8 @@ internal static class StabilityTests
 
     public static void Run()
     {
+        CheckQueueCancellation().GetAwaiter().GetResult();
+        BridgeDiffTests.CheckTruncatedTranslations().GetAwaiter().GetResult();
         CheckCurrentSystemProxy().GetAwaiter().GetResult();
         using (var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
         {

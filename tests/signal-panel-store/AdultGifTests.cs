@@ -192,6 +192,20 @@ static class AdultGifTests
             try { redirects.Follow(original, default).GetAwaiter().GetResult().Dispose(); Check(false, "private redirect accepted"); }
             catch (BridgeAdultGifs.AdultException) { Check(hops == 3, "private redirect rejected before sending"); }
             using var http = new HttpClient(handler);
+            int translations = 0;
+            var retrySearch = new BridgeAdultGifs(tmp, new FakeSend(), _ => { }, () => "", () => new JsonObject(),
+                (_, _) => ++translations == 1 ? Task.FromException<string>(new IOException()) : Task.FromResult("fixture"),
+                _ => Task.FromResult<string>(null), http);
+            JsonObject Search(string word) => retrySearch.SearchAsync(word, "1", "0", "latest", "gp", default).GetAwaiter().GetResult();
+            Check((string)Search("重试")["queryWarning"] == "translation-unavailable", "GIF search reports translation failure");
+            for (int i = 0; i < 99; i++) Search("样本" + i);
+            Search("重试");
+            Search("额外");
+            Search("重试");
+            Check(translations == 102, "GIF search: failed lookup cannot evict its newer successful retry");
+            Search("样本0");
+            Check(translations == 103, "GIF search: cache is still bounded at 100 translations");
+
             var fakeSend = new FakeSend();
             JsonNode recorded = null;
             var svc = new BridgeAdultGifs(tmp, fakeSend, r => recorded = r, () => "", () => new JsonObject { ["served"] = 1, ["failed"] = 0, ["lastFailure"] = null },

@@ -23,6 +23,7 @@ async function open(browser, channels, answers) {
       aiScanAsk: async (id, model, messages) => {
         window.__asks.push({ id, model, messages: JSON.parse(JSON.stringify(messages)) });
         const next = answers.shift();
+        if (next?.deferred) await new Promise(resolve => window.finishQuestion = resolve);
         await new Promise(r => setTimeout(r, 100));
         return next;
       },
@@ -58,6 +59,8 @@ async function open(browser, channels, answers) {
         { ok: true, text: '**结论**：有可疑项\n## 可疑项\n- C:\\ProgramData\\x\\svch0st.exe 冒充系统文件' },
         { ok: false, error: 'AI 服务暂时出错（HTTP 500）' },
         { ok: true, text: '这是一个伪装成 svchost 的程序。' },
+        { ok: false, deferred: true, error: '请求超时' },
+        { ok: true, text: '重试成功。' },
       ];
       const { page, errors } = await open(browser, channels, answers);
       await page.evaluate(() => {
@@ -101,6 +104,18 @@ async function open(browser, channels, answers) {
       assert.deepEqual(last.messages.map(m => m.role), ['user', 'assistant', 'user']);
       assert.equal(last.messages[2].content, 'svch0st 是什么？');
       assert.equal(await page.locator('.ai-scan-error').textContent(), '');
+      const input = page.getByLabel('追问');
+      await input.fill('上一个问题');
+      await input.press('Control+Enter');
+      await page.waitForFunction(() => !!window.finishQuestion);
+      await input.fill('等待中输入的新问题');
+      await page.evaluate(() => window.finishQuestion());
+      await page.locator('.ai-scan-error').filter({ hasText: '请求超时' }).waitFor();
+      assert.equal(await input.inputValue(), '等待中输入的新问题');
+      await page.getByRole('button', { name: '重试', exact: true }).click();
+      await page.getByText('重试成功。').waitFor();
+      assert.equal(await input.inputValue(), '等待中输入的新问题');
+      assert.deepEqual(await page.evaluate(() => window.__asks.at(-1).messages), await page.evaluate(() => window.__asks.at(-2).messages));
       await page.getByRole('button', { name: '关闭' }).click();
       await page.locator('#modalRoot').waitFor({ state: 'hidden' });
       assert.deepEqual(errors, []);

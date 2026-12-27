@@ -18,18 +18,13 @@ internal interface IBridgeMedia
 
 internal sealed class BridgeMedia(IBridgeMedia bridge, TimeProvider clock = null)
 {
-    internal readonly record struct Key(string Kind, string Id, int Index, bool Thumb)
-    {
-        public string Tag => Kind switch
-        {
-            "avatar" => "avatar:" + Id,
-            "preview" => $"prev:{Id}:{Index}",
-            "attachment" => Id + ":" + Index + (Thumb ? ":t" : ""),
-            _ => Kind + ":" + Id
-        };
-    }
+    internal readonly record struct Key(string Kind, string Id, int Index, bool Thumb);
 
-    sealed record Entry(string Fingerprint, byte[] Data, string Type, long Until, string Error = null);
+    sealed record Entry(string Fingerprint, byte[] Data, string Type, long Until, string Error = null)
+    {
+        // 相同位置、相同长度的附件或头像也可能已更换。只有复用同一份已校验数据才返回 304。
+        public string Tag { get; } = Data == null ? null : Guid.NewGuid().ToString("N");
+    }
     sealed class Cache(int budget, int capacity)
     {
         readonly Dictionary<Key,LinkedListNode<(Key key, Entry entry)>> items = new();
@@ -154,7 +149,7 @@ internal sealed class BridgeMedia(IBridgeMedia bridge, TimeProvider clock = null
             int code = kind=="avatar" ? 404 : data.Error switch { "too-large" => 413, "pending" or "no-path" => 409, _ => 404 };
             return new BridgeReply(code,new JsonObject { ["error"]=data.Error }).ToHttp();
         }
-        return Serve(data.Data,data.Type,key.Tag,range,ifNoneMatch);
+        return Serve(data.Data,data.Type,data.Tag,range,ifNoneMatch);
     }
 
     internal static HttpResponseMessage Serve(byte[] data, string type, string tag, string range, string ifNoneMatch)

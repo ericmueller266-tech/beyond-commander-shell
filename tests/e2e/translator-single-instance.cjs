@@ -32,5 +32,30 @@ const harness = source.slice(start, end) + 'globalThis.__btLoaded.translate = Da
     await run(injected);
     assert.equal(await count(), 2, 'another world may take over after the first one failed to start');
     console.log('PASS a failed translator lets another world take over');
+
+    const styles=await world('style-lifetime');
+    const evaluate=async expression=>{
+      const result=await cdp.send('Runtime.evaluate',{contextId:styles,expression,returnByValue:true,awaitPromise:true});
+      assert.equal(result.exceptionDetails,undefined,result.exceptionDetails?.exception?.description);
+      return result.result.value;
+    };
+    await evaluate(fs.readFileSync(path.join(path.resolve(process.argv[2]),'inject','bt-runtime.js'),'utf8'));
+    await evaluate(`globalThis.refs=[];
+      for(let i=0;i<50;i++){
+        const style=document.createElement('style');
+        style.textContent=':root { --fixture: active }';
+        document.head.append(style);
+        refs.push(new WeakRef(style));
+      }
+      globalThis.reused=refs[0].deref();void 0`);
+    const value=()=>evaluate("getComputedStyle(document.documentElement).getPropertyValue('--fixture').trim()");
+    assert.equal(await value(),'active');
+    await evaluate('for(const ref of refs)ref.deref().remove()');
+    assert.equal(await value(),'');
+    await cdp.send('HeapProfiler.collectGarbage');
+    assert.equal(await evaluate('refs.filter(ref=>ref.deref()).length'),1,'removed styles must be collectible');
+    await evaluate("reused.textContent=':root { --fixture: back }';document.head.append(reused)");
+    assert.equal(await value(),'back');
+    console.log('PASS detached styles collected and retained style reusable');
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });

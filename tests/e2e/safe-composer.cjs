@@ -94,6 +94,19 @@ const panel=require('../fixtures/safe-panel.cjs');
     });
     await fill('第一段\n第二段 😄');await change();await wait('');
     await fill('Reply in B');
+    for(const mode of ['root','partial','children']){
+      await page.locator('#ct-ui').evaluate((n,mode)=>{
+        if(mode==='partial')n.querySelector('#ct-tab').remove();
+        if(mode==='children')n.replaceChildren();
+        else n.remove();
+      },mode);
+      await page.locator('#ct-ui #ct-tab').waitFor({state:'attached'});
+      ui=await panel(page,session);
+      await ui.until(s=>s.field.visible && s.field.clickable);
+      assert.equal((await ui.snapshot()).field.value,'Reply in B','remount '+mode);
+      assert.equal(await page.locator('#bt-ui5-style').count(),1);
+      assert.equal(await page.locator('#bt-safe-composer').count(),1);
+    }
     await returnToFirst();await wait('第一段\n第二段 😄');
     assert.equal(await native(),'');assert.deepEqual(await sent(),[]);
     await ui.click('field');await enter();await wait('Hello');

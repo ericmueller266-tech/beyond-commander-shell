@@ -190,9 +190,7 @@ internal sealed partial class BridgeTranslation
                     {
                         "google" => string.Concat(data[0].AsArray().Select(row => (string)row[0])),
                         "deepl" => (string)data["translations"][0]["text"] ?? "",
-                        "gemini" when channel == null => string.Join("\n", data["candidates"][0]["content"]["parts"].AsArray()
-                            .Where(part => !Truthy(part["thought"])).Select(part => (string)part["text"] ?? "")),
-                        _ => Extract(data as JsonObject, wire, responses, channel != null)
+                        _ => Extract(data as JsonObject, wire, responses, channel != null, diagnostic: true)
                     });
                 }
                 catch (Exception e) when (e is InvalidOperationException or ArgumentOutOfRangeException or NullReferenceException or Failure) { }

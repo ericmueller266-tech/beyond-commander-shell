@@ -30,15 +30,15 @@ internal static class ShotsProgram
                 f.LayoutNow();
                 // 真的显示一次（放在屏幕外）：正文 Label、TextBox 这些子控件要在窗口显示时才建出来，不显示的话截图里没有正文
                 f.StartPosition = FormStartPosition.Manual; f.ShowInTaskbar = false;
-                f.Show();
                 f.Location = new Point(-32000, -32000);
+                f.Show();
                 Application.DoEvents();
                 using var bmp = new Bitmap(f.Width, f.Height);
                 f.DrawToBitmap(bmp, new Rectangle(0, 0, f.Width, f.Height));
                 string file = Path.Combine(outDir, theme + "-" + c.name + ".png");
                 bmp.Save(file);
                 Console.WriteLine("shot " + file + " " + f.Width + "x" + f.Height + " dpi " + f.DeviceDpi);
-                var bad = Check(f, bmp, theme == "dark", out string info);
+                var bad = Check(f, bmp, theme == "dark", c.text, out string info);
                 Console.WriteLine((bad.Count == 0 ? "fit ok   " : "fit FAIL ") + theme + "-" + c.name + " font=" + f.FontName + info + (bad.Count == 0 ? "" : " :: " + string.Join("; ", bad)));
                 fails.AddRange(bad.Select(x => theme + "-" + c.name + ": " + x));
                 f.Hide();
@@ -49,7 +49,7 @@ internal static class ShotsProgram
     }
 
     // 排版检查：正文的字有没有被截掉（最后一行真的画出来了）、按钮的字放不放得下、有没有挤出窗口或叠在一起
-    static List<string> Check(BrandDialog f, Bitmap bmp, bool dark, out string info)
+    static List<string> Check(BrandDialog f, Bitmap bmp, bool dark, string expected, out string info)
     {
         var bad = new List<string>();
         var cs = f.ClientSize; float s = f.DeviceDpi / 96f;
@@ -58,6 +58,10 @@ internal static class ShotsProgram
         int buttonsTop = buttons.Min(b => b.Top);
         if (body.Left < 0 || body.Right > cs.Width || body.Bottom > buttonsTop) bad.Add("body " + body.Bounds + " outside the window or under the buttons");
         info = "";
+        // DrawToBitmap 不保证画出原生编辑框。直接验证正文完整、控件可见以及末行能滚到。
+        var content = (Control)f.BodyBox ?? body;
+        if (content == null || !content.Visible || content.Text.ReplaceLineEndings() != expected.ReplaceLineEndings())
+            bad.Add("missing, hidden or incomplete body");
         if (body is Label lbl)
         {
             int need = lbl.GetPreferredSize(new Size(lbl.Width, 0)).Height;
@@ -70,6 +74,17 @@ internal static class ShotsProgram
         }
         else if (f.BodyBox != null)
         {
+            var box = f.BodyBox;
+            if (!box.Multiline || box.ScrollBars is not (ScrollBars.Vertical or ScrollBars.Both) ||
+                box.ClientSize.Height < box.Font.Height || box.ClientSize.Width < box.Font.Height)
+                bad.Add("scrolling body cannot display a line");
+            if (box.TextLength > 0)
+            {
+                box.Select(box.TextLength, 0);
+                box.ScrollToCaret();
+                var end = box.GetPositionFromCharIndex(box.TextLength - 1);
+                if (end.Y < 0 || end.Y >= box.ClientSize.Height) bad.Add("cannot scroll to the final line");
+            }
             int ink = Ink(bmp, body.Bounds, dark);
             info = " body=scroll box " + body.Width + "x" + body.Height + " ink=" + ink + (ink < 50 ? " (note: box text not captured in this picture)" : "");
         }

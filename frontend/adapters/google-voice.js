@@ -153,8 +153,9 @@ function googleVoice() {
         return lines.join(String.fromCharCode(10)).trim();
       }
       return {
-        draftAddress() {
+        draftAddress(hasThread) {
           const path=location.pathname;
+          if (hasThread) return [path,new URLSearchParams(location.search).getAll('itemId')];
           if (/^\/(?:u\/\d+\/)?messages\/t\/[^/]+\/?$/.test(path)) return path;
           const ids=new URLSearchParams(location.search).getAll('itemId');
           // Include the active Google account, even for an identical phone number.

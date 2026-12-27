@@ -1,0 +1,73 @@
+'use strict';
+// 仅对两份可信本机构建中的消息收集函数计时。页面使用相同的节点，顺序交替，避免将初始化和排版成本计入。
+const { chromium } = require('playwright');
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+
+function scanner(dir, name) {
+  const source = fs.readFileSync(path.join(dir,'contentscript/wbx-translate.js'),'utf8');
+  function section(start, end) {
+    const i = source.indexOf(start), j = source.indexOf(end,i);
+    assert(i>=0 && j>i,'找不到构建片段 '+start);
+    return source.slice(i,j);
+  }
+  const helpers = section('const asElement = n =>','const value = el =>');
+  const scan = section('const UI_LABEL = /','const ioTargets = new Set()');
+  return `window.${name} = (() => { ${helpers} ${scan} return genericTexts; })();`;
+}
+
+async function compare() {
+  assert.equal(process.argv.length,4,'需依次提供旧、新构建的 patch 目录');
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({offline:true});
+    await page.addScriptTag({content:scanner(process.argv[2],'previous')});
+    await page.addScriptTag({content:scanner(process.argv[3],'current')});
+    const results = await page.evaluate(() => {
+      let seed = 749;
+      const random = n => (seed = (Math.imul(1664525,seed)+1013904223)>>>0)%n;
+      const container = document.createElement('main');
+      document.body.append(container);
+      const add = parent => {
+        const el = document.createElement('div');
+        el.textContent = 'Text '+random(1000);
+        parent.append(el);
+        return el;
+      };
+      for(let i=0;i<60;i++) {
+        const anchor = add(container);
+        const nodes = [container];
+        for(let j=0;j<100;j++) {
+          const node = add(nodes[random(nodes.length)]);
+          if(random(10)===0)node.dataset.trOwned='1';
+          nodes.push(node);
+        }
+        const a = previous(container), b = current(container);
+        if(!a.length || a[0]!==anchor || a.length!==b.length || a.some((n,k)=>n!==b[k]))throw Error('嵌套收集顺序或结果不同 '+i);
+        container.replaceChildren();
+      }
+      return [100,1000,5000].map(rows=>{
+        const items = Array.from({length:rows},()=>add(container));
+        void container.offsetHeight;
+        const sample = fn=>{
+          const t = performance.now(), found = fn(container), elapsed = performance.now()-t;
+          if(found.length!==rows || found.some((n,i)=>n!==items[i]))throw Error('缺失或错位 '+rows);
+          return elapsed;
+        };
+        const times = [[],[]];
+        for(let i=0;i<=5;i++){
+          for(const k of i%2 ? [1,0] : [0,1]){
+            const t = sample(k ? current : previous);
+            if(i)times[k].push(t);
+          }
+        }
+        container.replaceChildren();
+        const median = a=>[...a].sort((a,b)=>a-b)[2];
+        return {行数:rows,旧版中位毫秒:median(times[0]),新版中位毫秒:median(times[1]),各次毫秒:times};
+      });
+    });
+    console.log(JSON.stringify({浏览器:browser.version(),嵌套等价组数:60,结果:results}));
+  } finally { await browser.close(); }
+}
+compare().catch(e=>{console.error(e);process.exitCode=1;});

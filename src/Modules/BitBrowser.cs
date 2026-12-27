@@ -88,20 +88,42 @@ internal sealed class BitBrowser
         baseUrl = ""; return false;
     }
 
-    // 全部环境（每页最多 100 个，翻页拿完；最多 5000 个）
-    public async Task<List<JsonNode>> listAll()
+    public Task<(List<BitProfile> profiles, bool complete)> listAll() =>
+        ReadProfiles(page => request("/browser/list", new { page, pageSize = 100 }, 20000));
+
+    // 旧版可省略总数，此时用短页确认末页。达到读取上限、分页重复或数量矛盾时，
+    // 已取得的环境仍供选择，但不能据此移除左侧已有的环境。
+    internal static async Task<(List<BitProfile> profiles, bool complete)> ReadProfiles(Func<int, Task<JsonNode>> readPage)
     {
-        var output = new List<JsonNode>();
+        var profiles = new List<BitProfile>();
+        var ids = new HashSet<string>();
+        double? total = null;
         for (int page = 0; page < 50; page++)
         {
-            var d = await request("/browser/list", new { page, pageSize = 100 }, 20000);
-            var list = J.Get(d, "list") as JsonArray;
-            int n = list?.Count ?? 0;
-            if (list != null) output.AddRange(list.Select(x => x?.DeepClone()));
-            double total = J.Num(J.Get(d, "totalNum"));
-            if (n < 100 || (double.IsFinite(total) && output.Count >= total)) break;
+            var data = await readPage(page);
+            if (J.Get(data, "list") is not JsonArray list)
+                throw new InvalidDataException("比特浏览器环境列表格式异常，请重试。");
+            bool valid = list.Count <= 100;
+            foreach (var row in list)
+            {
+                var id = J.Get(row, "id");
+                var profile = profileOf(row);
+                if ((!J.IsStr(id) && !J.IsNum(id)) || string.IsNullOrWhiteSpace(profile.id) || !ids.Add(profile.id))
+                    valid = false;
+                else profiles.Add(profile);
+            }
+            if (J.Get(data, "totalNum") is {} count)
+            {
+                double n = J.Num(count);
+                if ((!J.IsNum(count) && !J.IsStr(count)) || !double.IsInteger(n) || n < profiles.Count ||
+                    (total != null && total != n)) valid = false;
+                total = n;
+            }
+            if (!valid) return (profiles, false);
+            if (profiles.Count == total) return (profiles, true);
+            if (list.Count < 100) return (profiles, total == null);
         }
-        return output;
+        return (profiles, false);
     }
 
     public static BitProfile profileOf(JsonNode r) => new() { id = J.S(r, "id"), name = J.S(r, "name"), seq = J.Str(J.Get(r, "seq")) ?? "", remark = J.S(r, "remark"), group = J.S(r, "groupName") };

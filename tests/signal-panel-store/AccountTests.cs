@@ -263,6 +263,39 @@ static class AccountTests
                 app.Runner.StartProbe = null;
             }
 
+            // 宿主退出时，Signal 已启动但尚未写入 runtime.json。
+            {
+                var app = new PanelApp(store, places);
+                app.Runner.FindSignal = () => fakeSignal;
+                using var entered = new ManualResetEventSlim();
+                using var release = new ManualResetEventSlim();
+                app.Runner.StartProbe = (name, stage) =>
+                {
+                    if (stage != "before-bridge") return;
+                    entered.Set();
+                    SpinWait.SpinUntil(() => release.IsSet || app.Queue.IsCancelling(name), 10000);
+                };
+                try
+                {
+                    app.Queue.Enqueue("Account2");
+                    app.Queue.Enqueue("Account4");
+                    app.Queue.Pump();
+                    Check(entered.Wait(30000) && SignalOn("Account2") && Row("Account2") == null,
+                        "exit: Signal started before runtime registration");
+                    app.StopStartedAccounts();
+                    Check(!app.Queue.Busy && !SignalOn("Account2") && Row("Account2") == null &&
+                        PanelNet.ListenerPids(web2).Count == 0 && !SignalOn("Account4"),
+                        "exit: drain active start and clear pending");
+                    app.Queue.Enqueue("Account3");
+                    Check(!app.Queue.Busy, "exit: refuse late start requests");
+                }
+                finally
+                {
+                    release.Set();
+                    app.Runner.StopOne("Account2");
+                }
+            }
+
             // ---- 设置 ----
             File.WriteAllText(store.SettingsPath, "{\"giphyKey\":\" abc \",\"other\":1}");
             runner.SaveAutoStartAccounts(true);

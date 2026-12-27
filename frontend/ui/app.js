@@ -295,9 +295,13 @@ async function lockDialog(mode) {
     if (cur && cur.value.length !== 6) { err.textContent = '先输入现在的 PIN。'; cur.focus(); return; }
     if (nw && nw.value.length !== 6) { err.textContent = '新 PIN 要 6 位数字。'; nw.focus(); return; }
     if (nw && nw.value !== again.value) { err.textContent = '两次输入的新 PIN 不一样。'; again.clear(); again.shake(); again.focus(); return; }
+    const mine = modalResolve;
     busy = true;
-    const r = mode === 'off' ? await api.clearLock(cur.value) : await api.setLockPin(nw.value, cur ? cur.value : '');
-    busy = false;
+    let r;
+    try { r = mode === 'off' ? await api.clearLock(cur.value) : await api.setLockPin(nw.value, cur ? cur.value : ''); }
+    catch { r = null; }
+    finally { busy = false; }
+    if (mine !== modalResolve) return;
     if (r?.ok) { closeModal(true); status(mode === 'off' ? '已关闭锁屏。' : mode === 'set' ? '锁屏 PIN 已设置。点左下角的锁可以马上锁上。' : '锁屏 PIN 已修改。', 'ok'); return; }
     err.textContent = r?.error || '没有成功，再试一次。';
     if (cur) { cur.clear(); cur.shake(); cur.focus(); }
@@ -327,6 +331,7 @@ function render(s, selectionOnly = false) {
     if (pinDrag) endPinDrag(false);
   }
   S = s;
+  paintNavClock();
   if(s?.lightStartup && document.documentElement.dataset.comfort!=='eco')comfort('eco',true);
   renderLock(s);
   maybeNotice(s);
@@ -444,7 +449,7 @@ function renderRest(s, e) {
   // 标题栏：当前窗口
   const cur = s.workspaces.find(w => w.tabId != null && w.tabId === s.activeId) || s.external.find(x => x.id === s.activeId);
   const now = $('now');
-  const nsig = JSON.stringify(cur ? [cur.type, nm(cur), cur.unread || 0, cur.serial || '', iconSig(cur.icon)] : null);
+  const nsig = JSON.stringify(cur ? [cur.type, nm(cur), cur.unread || 0, cur.serial || '', cur.seq || '', iconSig(cur.icon)] : null);
   if (nsig !== nowSig) { nowSig = nsig; now.replaceChildren();
   if (cur) {
     const type = cur.type;
@@ -472,7 +477,8 @@ function renderRest(s, e) {
 
 // 分组可以折叠（记在本机，下次打开还是折叠的）
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
-const collapsed = new Set(store.get('cmd:collapsed', []));
+const savedCollapsed = store.get('cmd:collapsed', []);
+const collapsed = new Set(Array.isArray(savedCollapsed) ? savedCollapsed.filter(id => typeof id === 'string') : []);
 function group(id, title, count, unread, opts = {}) {
   const searching = !!$('search').value.trim(), shut = !opts.flat && collapsed.has(id) && !searching;   // 搜索时全部展开
   const sec = el(opts.flat ? 'div' : 'section', { 'data-section': id, class: (opts.flat ? 'flat-accounts' : 'group') + (shut ? ' collapsed' : '') + (opts.custom ? ' custom' : '') });
@@ -603,7 +609,7 @@ function row(w) {
   if (open && patchLabel) sub.unshift(el('span', {class:'pill', text:patchLabel, title:patchLabel}));
   if (w.restored) sub.push(el('span', { class: 'note', text: '上次会话，点击启动' }));
   // 行上不再放按钮（容易误点）：编辑备注、改代理指纹、关闭、删除 都在右键菜单里
-  const go = () => { if (open) api.select(w.tabId); else if (!starting || w.type === 'signalDesktop') api.openWs(w.key); };
+  const go = () => openOrSelect(w);
   const fresh = (w.unread || 0) > (seenUnread.get(w.key) ?? (w.unread || 0)) ? ' fresh' : '';
   return paint(el('div', { class: `ws ${open ? 'open' : starting ? 'starting' : 'closed'}${w.unread > 0 ? ' hot' : ''}${fresh}${open && w.tabId === S.activeId ? ' active' : ''}`, role: 'button', tabindex: '0', 'data-tab': open ? String(w.tabId) : null,
     oncontextmenu: ev => { ev.preventDefault(); wsMenu(w); },
@@ -967,19 +973,29 @@ async function aiKeyEditor(existing) {
   };
   provider.addEventListener('change', paint); paint();
   let result = false;
+  const saveButton = btn('保存', () => save(), 'primary');
   const save = async () => {
+    if (saveButton.disabled) return;
     error.textContent = '';
     const record = { quotaPath:quotaPath.input.value,quotaUnit:quotaUnit.input.value,quotaField:quotaField.input.value,proxyHost:host.input.value, proxyPort:port.input.value, proxyUser:user.input.value, proxyPassword:password.input.value, id: existing?.id || '', provider: provider.value, name: name.input.value.trim(), key: key.value.trim(), model: model.input.value.trim(), apiFormat: format.value, baseUrl: base.input.value.trim() };
     if(record.provider==='deepl'){record.model='';record.name=record.name||'DeepL';record.baseUrl='';}
     if(record.provider==='custom'&&!record.name){error.textContent='请填写全局通道名称'; name.input.focus();return;}
     if (!existing && !record.key) { error.textContent = '请粘贴 API Key'; return; }
-    let r = null; try { r = await api.aiKeySave(record); } catch {}
-    if (r?.ok) { aiQuotas.delete(existing?.id||r.id); result = true; closeModal(true); } else error.textContent = r?.error || '没保存上，请重试';
+    const mine = modalResolve;
+    saveButton.disabled = true;
+    let r;
+    try { r = await api.aiKeySave(record); }
+    catch { r = null; }
+    finally { saveButton.disabled = false; }
+    if (r?.ok) aiQuotas.delete(existing?.id || r.id);
+    if (mine !== modalResolve) return;
+    if (r?.ok) { result = true; closeModal(true); }
+    else error.textContent = r?.error || '没保存上，请重试';
   };
   await openModal(existing ? '修改 AI 密钥' : '添加 AI 密钥', [
     el('label', { class: 'field' }, el('span', { text: 'AI 服务' }), provider), name.node,
     el('label', { class: 'field' }, el('span', { text: 'API Key' }), key), picker, model.node, customBox, proxy, error],
-    [btn('取消', () => closeModal(null)), btn('保存', () => save(), 'primary')]);
+    [btn('取消', () => closeModal(null)), saveButton]);
   return result;
 }
 function scanChip() {
@@ -1032,21 +1048,28 @@ function aiScanChat(chosen, model, messages) {
   const error = el('p', { class: 'ai-scan-error', role: 'alert' });
   const input = el('textarea', { class: 'ai-scan-input', rows: '2', 'aria-label': '追问', placeholder: '想追问什么？比如：第 2 条那个程序是什么，怎么核实？（Ctrl+Enter 发送）' });
   const ask = btn('追问', () => send(input.value.trim()), 'primary');
-  const retry = btn('重试', () => send());
-  let busy = false;
+  const retry = btn('重试', () => send(failedQuestion, true));
+  let busy = false, failedQuestion, editRevision = 0;
+  input.addEventListener('input', () => editRevision++);
   const plain = t => String(t).replace(/\*\*(.+?)\*\*/g, '$1').replace(/^#{1,6}\s*/gm, '').replace(/^\s*[-*]\s+/gm, '· ');
   const bubble = (who, text, kind) => el('div', { class: 'ai-scan-msg ' + kind }, el('b', { text: who }), el('div', { class: 'ai-scan-text', text }));
   function paint() {
     log.replaceChildren(bubble('你', '已发送排查报告' + (messages[0].content.includes('使用者补充：') ? '（含补充说明）' : '') + '，请 AI 分析。', 'user'),
       ...messages.slice(1).map(m => m.role === 'assistant' ? bubble('AI · ' + model, plain(m.content), 'ai') : bubble('你', m.content, 'user')),
       ...(busy ? [el('p', { class: 'hint', text: 'AI 正在分析，通常要几十秒，请稍等…' })] : []));
-    retry.hidden = busy || messages.at(-1).role !== 'user';
+    retry.hidden = busy || (failedQuestion === undefined && messages.at(-1).role !== 'user');
     ask.disabled = busy;
     log.scrollTop = log.scrollHeight;
   }
-  async function send(question) {
+  async function send(question, retrying = false) {
     if (busy) return;
-    if (question !== undefined) { if (!question) return; messages.push({ role: 'user', content: question }); input.value = ''; }
+    if (question !== undefined) {
+      if (!question) return;
+      messages.push({ role: 'user', content: question });
+      if (!retrying) input.value = '';
+    }
+    const revision = editRevision;
+    failedQuestion = undefined;
     busy = true; error.textContent = ''; paint();
     let r = null;
     try { r = await api.aiScanAsk(chosen.id, model, messages); } catch {}
@@ -1054,7 +1077,15 @@ function aiScanChat(chosen, model, messages) {
     if (r?.ok) messages.push({ role: 'assistant', content: r.text });
     else {
       error.textContent = r?.error || 'AI 没有回复，请重试';
-      if (question !== undefined && messages.length > 1) { messages.pop(); input.value = question; }
+      if (question !== undefined && messages.length > 1) {
+        messages.pop();
+        // 等待期间输入框可能已有下一条草稿，重试上一条不能覆盖它。
+        if (editRevision === revision && !input.value) input.value = question;
+        else {
+          failedQuestion = question;
+          error.textContent += '。待重试的追问：' + question;
+        }
+      }
     }
     paint();
   }
@@ -1123,6 +1154,7 @@ function scopeSectors(s) {
     { name: '谷歌分身', items: s.workspaces.filter(w => w.type === 'chrome' && !inCustom(w)) },
     { name: 'ADS 环境', items: s.workspaces.filter(w => w.type === 'ads' && !inCustom(w)) },
     { name: '比特环境', items: s.workspaces.filter(w => w.type === 'bit' && !inCustom(w)) },
+    { name: 'Signal', items: s.workspaces.filter(w => (w.type === 'signalDesktop' || w.type === 'signal') && !inCustom(w)) },
     ...groups.map(g => ({ name: g.name, items: s.workspaces.filter(w => w.group === g.id) })),
     { name: '外部窗口', items: s.external.map(x => ({ ...x, state: 'open', tabId: x.id })) },
   ].filter(x => x.items.length);
@@ -1225,7 +1257,11 @@ function alignPings() {
   });
 }
 const subText = w => w.type === 'chrome' ? (w.note || LOCAL_NOTE) : w.type === 'ads' ? `编号 ${w.serial || '-'}${w.note ? '，' + w.note : ''}` : w.type === 'bit' ? `比特编号 ${w.seq || '-'}${(w.note || w.remark) ? '，' + (w.note || w.remark) : ''}` : (KIND[w.type]?.label || '外部窗口');
-function openOrSelect(w) { if (w.state === 'open' && w.tabId != null) api.select(w.tabId); else if ((w.state !== 'starting' || w.type === 'signalDesktop') && w.key) api.openWs(w.key); }
+function openOrSelect(w) {
+  if (w.state === 'open' && w.tabId != null) api.select(w.tabId);
+  else if (w.key && w.state === 'starting' && w.type !== 'signalDesktop') api.selectStarting(w.key);
+  else if (w.key) api.openWs(w.key);
+}
 
 // ---------- 右键菜单（系统菜单：会显示在嵌入的浏览器上面，不用先把浏览器藏起来）
 function paintWorkspaceBadge(node, key, sample) {
@@ -1283,7 +1319,7 @@ async function wsMenu(w) {
   const index = peers.findIndex(other => other.key === w.key);
   const open = w.state === 'open';
   const items = [
-    { id: 'open', icon: I.go, label: open ? '切换到这个窗口' : w.state === 'starting' ? '正在打开…' : '打开', enabled: w.state !== 'starting' },
+    { id: 'open', icon: I.go, label: open ? '切换到这个窗口' : w.state === 'starting' ? '打开后切换到这个窗口' : '打开' },
     open && !w.ordinary && ['chrome','ads','bit'].includes(w.type) ? { id:'reloadPatch',icon:I.gear,label:'重新载入补丁' } : null,
     open && ['chrome','ads','bit'].includes(w.type) ? { id:'repairWa',icon:I.gear,label:'修复 WhatsApp 加载（不用重新扫码）…' } : null,   // BT_WA_REPAIR_V1
     open && w.tabId === S.activeId ? { id: 'repairInput', icon: I.edit, label: '恢复聊天输入法' } : null,
@@ -1580,13 +1616,17 @@ function groupDisplayOptions(rows){
 }
 
 async function healthPanel() {
-  const box = el('div', { class: 'health' });
-  let alive = true, timer = 0;
+  const box = el('div', { class: 'health', text: '正在检查…' });
+  let alive = true, loading = false;
   const FIX = { taskmgr: '打开任务管理器', saverOff: '关掉后台省电' };
   async function draw() {
+    if (!alive || loading) return;
+    loading = true;
+    let h;
+    try { h = await api.healthSnapshot(); } catch { h = null; }
+    finally { loading = false; }
     if (!alive) return;
-    let h; try { h = await api.healthSnapshot(); } catch { h = null; }
-    if (!alive || !h) return;
+    if (!h) { box.textContent = '暂时无法读取体检结果，稍后自动重试。'; return; }
     const bad = h.checks.filter(c => c.level !== 'ok').length;
     box.replaceChildren(
       el('div', { class: 'h-verdict', 'data-level': bad ? h.checks.some(c => c.level === 'bad') ? 'bad' : 'warn' : 'ok' },
@@ -1604,11 +1644,13 @@ async function healthPanel() {
         el('span', { class: 'h-text', text: x.text + (x.count > 1 ? '（' + x.count + ' 次，从 ' + hTime(x.first) + ' 起）' : '') }),
         x.detail ? el('small', { text: '之前的焦点：' + x.detail }) : null))) : el('p', { class: 'h-empty', text: '指挥舱这次打开以来没发现异常。' }));
   }
-  await draw();
-  timer = setInterval(draw, 2000);
-  const v = await openModal('指挥舱体检', [btn('故障修复中心',()=>closeModal('recovery'),'primary'),box], [
+  // 先占用当前弹窗，迟到的体检结果只能更新自己的内容。
+  const dialog = openModal('指挥舱体检', [btn('故障修复中心',()=>closeModal('recovery'),'primary'),box], [
     btn('清空记录', () => closeModal('clear')), btn('记下此刻', () => closeModal('mark')),
     btn('导出诊断包', () => closeModal('diag')), btn('关闭', () => closeModal(null), 'primary')], true);
+  draw();
+  const timer = setInterval(draw, 2000);
+  const v = await dialog;
   alive = false; clearInterval(timer);
   if(v==='recovery')return recoveryCenter();
   if (v === 'clear') { await api.healthClear(); healthPanel(); }
@@ -2324,65 +2366,6 @@ async function signalSettings() {
   }
   if (result === 'settings') return settings();
 }
-async function networkReview() {
-  const note=el('p',{class:'hint',text:'正在读取网络连接…'});
-  const explanation=el('p',{class:'hint',text:'本机每 15 秒抽查已建立的 TCP 连接，包括局域网。无法看到代理后的最终去向、UDP 或所有短连接。未标记不等于恶意，未命中也不能排除远控。'});
-  const filter=el('input',{type:'search',placeholder:'搜索程序、IP 或端口','aria-label':'搜索连接'});
-  const list=el('div',{class:'set-sec'}), tabs=el('div',{class:'btn-row'});
-  let data=null,view=0,limit=40,busy=false;
-  const labels=['当前连接','待核实记录','已确认例外'];
-  async function change(key,label){
-    if(busy)return;
-    busy=true;
-    let ok=false;
-    try{ok=await api.netRule(key,label);}catch{}
-    finally{busy=false;}
-    if(!note.isConnected)return;
-    await refresh();
-    if(!ok)note.textContent='例外未更改。可能已取消、连接已变化，或本机无法保存。';
-  }
-  function draw(){
-    if(!data)return;
-    const groups=[data.current.rows,data.history,data.rules];
-    tabs.replaceChildren(...labels.map((s,i)=>btn(s+' · '+groups[i].length,()=>{view=i;limit=40;draw()},i===view?'primary':'')));
-    const query=filter.value.trim().toLowerCase();
-    const entries=groups[view].filter(r=>(r.file+' '+r.ip+' '+r.port+' '+(r.reason||r.label)).toLowerCase().includes(query));
-    list.replaceChildren();
-    if(view===1)list.append(el('small',{text:'本次运行保留最近 24 小时、最多 500 条，退出后清空。'}));
-    if(!entries.length)list.append(el('p',{class:'hint',text:'没有可显示的记录。'}));
-    for(const r of entries.slice(0,limit)){
-      const actions=el('div',{class:'btn-row'});
-      if(view===2)actions.append(btn('移除例外',()=>change(r.key,'')));
-      if(view===0 && r.hash && r.level>0 && r.level<3 && !r.reason.startsWith('历史风险'))
-        for(const role of ['自己的代理','超级眼管理端']) actions.append(btn(role,()=>change(r.key,role)));
-      const summary=(r.reason||r.label)+(r.seen?' · '+new Date(r.seen).toLocaleString()+' · PID '+r.pid:'');
-      const line=el('div',{class:'setrow'},el('b',{text:r.file.split('\\').pop()}),actions,
-        el('small',{text:(r.ip.includes(':')?'['+r.ip+']':r.ip)+':'+r.port+' · '+summary}),
-        el('small',{text:r.file,title:r.hash||''}));
-      line.style.overflowWrap='anywhere';
-      if(r.level>=2)line.style.borderLeft='3px solid '+(r.level>=3?'#ce3449':'#cb811e');
-      list.append(line);
-    }
-    if(entries.length>limit)list.append(btn('显示更多',()=>{limit+=40;draw()}));
-  }
-  async function refresh(){
-    if(busy)return;
-    busy=true;
-    try{
-      data=await api.netConnections();
-      const s=data.current;
-      note.textContent=(s.partial?'连接检查不完整。':'快照 '+new Date(s.time).toLocaleTimeString()+'。')+
-        (s.uncheckedFiles?s.uncheckedFiles+' 条连接未核实文件指纹。':'')+
-        (data.rulesError?'本机例外读取失败。':'仅确认你核实过的程序、文件指纹、IP 和端口组合。');
-      draw();
-    }catch{data=null;tabs.replaceChildren();list.replaceChildren();note.textContent='检查失败，无法判断网络风险。';}
-    finally{busy=false;}
-  }
-  filter.oninput=()=>{limit=40;draw()};
-  const result=openModal('电脑安全 · 外部连接',[explanation,note,tabs,filter,list],
-    [btn('返回设置',()=>closeModal('back')),btn('刷新',refresh),btn('关闭',()=>closeModal(null),'primary')],true);
-  refresh();if(await result==='back')await settings();
-}
 // 搜索和分类共用同一组设置项。
 const SETTINGS_GROUPS = [['look', '外观'], ['smooth', '流畅与省电'], ['window', '窗口与启动'], ['translate', '翻译设置'], ['accounts', '浏览器与账号'], ['lock', '锁屏'], ['data', '资料与备份'], ['update', '版本与诊断'], ['help', '帮助']];
 const SETTINGS_ROW = { '主题': 'look', '壁纸主题': 'look', '全局壁纸': 'look', '个性化': 'look', '指挥舱名称': 'look', '窗口玻璃边': 'look', '左侧栏宽度': 'look',
@@ -2477,7 +2460,7 @@ async function translationSection(footer) {
     ['draft', '输入翻译通道', '我打的中文翻成外文', channels],
     ['bubble', '消息翻译通道', '对方发来的消息翻成中文', channels],
     ['reverse', '中文回翻通道', '把译文翻回中文，检查意思', channels],
-    ['lang', '对方语言', '已单独设置的会话保留原语言', [KEEP, ...[ ['en', '英语'], ['zh-CN', '中文（须翻译核对）'], ['yue', '粤语（香港）'], ['ja', '日语'], ['ko', '韩语'], ['yue', '粤语（香港）'], ['es', '西班牙语'], ['fr', '法语'], ['de', '德语'], ['pt', '葡萄牙语'], ['ru', '俄语'], ['it', '意大利语'], ['nl', '荷兰语'], ['pl', '波兰语'], ['tr', '土耳其语'], ['ar', '阿拉伯语'], ['id', '印尼语'], ['vi', '越南语'], ['th', '泰语'], ['ms', '马来语'], ['hi', '印地语'], ['tl', '菲律宾语'] ,["da","丹麦语"],["sv","瑞典语"],["fi","芬兰语"],["el","希腊语"],["ga","爱尔兰语"],["cs","捷克语"],["sk","斯洛伐克语"],["hu","匈牙利语"],["ro","罗马尼亚语"],["bg","保加利亚语"],["hr","克罗地亚语"],["sl","斯洛文尼亚语"],["et","爱沙尼亚语"],["lv","拉脱维亚语"],["lt","立陶宛语"],["mt","马耳他语"],["uk","乌克兰语"],["be","白俄罗斯语"],["no","挪威语"],["se","萨米语（北萨米语）"],["is","冰岛语"],["sr","塞尔维亚语"],["bs","波斯尼亚语"],["cnr","黑山语"],["mk","马其顿语"],["sq","阿尔巴尼亚语"],["lb","卢森堡语"],["rm","罗曼什语"],["ca","加泰罗尼亚语"],["la","拉丁语"],["cy","威尔士语"],["eu","巴斯克语"],["gl","加利西亚语"],["gd","苏格兰盖尔语"],["fo","法罗语"],["hy","亚美尼亚语"],["ka","格鲁吉亚语"],["az","阿塞拜疆语"],["kk","哈萨克语"]]]],
+    ['lang', '对方语言', '已单独设置的会话保留原语言', [KEEP, ...[ ['en', '英语'], ['zh-CN', '中文（须翻译核对）'], ['yue', '粤语（香港）'], ['ja', '日语'], ['ko', '韩语'], ['es', '西班牙语'], ['fr', '法语'], ['de', '德语'], ['pt', '葡萄牙语'], ['ru', '俄语'], ['it', '意大利语'], ['nl', '荷兰语'], ['pl', '波兰语'], ['tr', '土耳其语'], ['ar', '阿拉伯语'], ['id', '印尼语'], ['vi', '越南语'], ['th', '泰语'], ['ms', '马来语'], ['hi', '印地语'], ['tl', '菲律宾语'] ,["da","丹麦语"],["sv","瑞典语"],["fi","芬兰语"],["el","希腊语"],["ga","爱尔兰语"],["cs","捷克语"],["sk","斯洛伐克语"],["hu","匈牙利语"],["ro","罗马尼亚语"],["bg","保加利亚语"],["hr","克罗地亚语"],["sl","斯洛文尼亚语"],["et","爱沙尼亚语"],["lv","拉脱维亚语"],["lt","立陶宛语"],["mt","马耳他语"],["uk","乌克兰语"],["be","白俄罗斯语"],["no","挪威语"],["se","萨米语（北萨米语）"],["is","冰岛语"],["sr","塞尔维亚语"],["bs","波斯尼亚语"],["cnr","黑山语"],["mk","马其顿语"],["sq","阿尔巴尼亚语"],["lb","卢森堡语"],["rm","罗曼什语"],["ca","加泰罗尼亚语"],["la","拉丁语"],["cy","威尔士语"],["eu","巴斯克语"],["gl","加利西亚语"],["gd","苏格兰盖尔语"],["fo","法罗语"],["hy","亚美尼亚语"],["ka","格鲁吉亚语"],["az","阿塞拜疆语"],["kk","哈萨克语"]]]],
     ['tone', '翻译语气', '', [KEEP, ...[['custom','跟随自定义提示词'],['natural','自然简短'],['formal','商务正式'],['faithful','忠实直译']]]],
     ['translationContext', '翻译参考上下文', '翻译时带上前面几条消息，帮助理解', [KEEP, ...range(0, 12, ' 条')]],
     ['context', '智能回复参考条数', '生成回复建议时看前面几条消息', [KEEP, ...range(0, 8, ' 条')]],
@@ -2649,8 +2632,7 @@ async function settings() {
   if (v === 'signalAccounts') return signalSettings();
   if (v === 'brandName') await editCommanderName();
   if (v === 'personalize') await CommanderAppearance.edit();
-  if (v === 'network') await networkReview();
-  else if (v === 'tour') await commanderTour();
+  if (v === 'tour') await commanderTour();
   else if (v === 'notice') showNotice(false);
   else if (v === 'lockSet') lockDialog('set');
   else if (v === 'lockChange') lockDialog('change');
@@ -2999,6 +2981,7 @@ function ctxMenuInline(items) {
       else if (ev.key === 'Tab') { ev.preventDefault(); finish(null); }
     });
     setTimeout(() => {
+      if (done) return;
       document.addEventListener('mousedown', outside, true); window.addEventListener('blur', cancel); window.addEventListener('resize', cancel);
       root.querySelector('.cm-item:not(:disabled)')?.focus({ preventScroll: true });
     }, 0);
@@ -3266,7 +3249,7 @@ let askedBuild=0;
 async function askInstall(build){
   if(releaseJob?.phase!=='ready'||releaseJob.build!==build||askedBuild===build)return;
   const panel=document.querySelector('.set-panel .release-actions');
-  if(panel&&modalResolve&&!S?.locked&&!document.hidden){
+  if(panel?.getClientRects().length&&modalResolve&&!S?.locked&&!document.hidden){
     askedBuild=build;
     const later=btn('稍后安装',()=>prompt.remove());
     const prompt=el('div',{class:'release-confirm',role:'status'},el('span',{text:'下载已完成，是否现在安装？'}),later);
@@ -3332,7 +3315,9 @@ async function checkCommanderRelease(manual=false){
   if(!api.releaseCheck||releaseBusy())return;
   if(!releasePending){
     releasePending=Promise.resolve().then(()=>api.releaseCheck()).catch(()=>null);
-    if(releaseJob?.phase!=='ready')releaseJob=null;paintRelease();
+    // 定时检查可能紧跟安装失败，保留同一版本的错误和重试入口，直到手动检查或版本变更。
+    if(releaseJob?.phase!=='ready'&&(manual||releaseJob?.phase!=='error'))releaseJob=null;
+    paintRelease();
   }
   const request=releasePending;
   const info=await request;
@@ -3341,7 +3326,9 @@ async function checkCommanderRelease(manual=false){
     paintRelease(manual?(info?.error||'检查失败，请稍后重试。'):'');
     return;
   }
-  releaseOffer=info.latest>info.current?info.latest:0;
+  const offer=info.latest>info.current?info.latest:0;
+  if(releaseJob?.phase==='error'&&offer!==releaseOffer)releaseJob=null;
+  releaseOffer=offer;
   if(releaseJob?.phase==='ready'&&releaseOffer!==releaseJob.build)releaseJob=null;
   releaseRow?.(releaseOffer?'':'已是最新版本');
   const banner=document.getElementById('releaseBanner');
@@ -3384,7 +3371,7 @@ setTimeout(()=>checkCommanderRelease(),15000);
 setInterval(()=>checkCommanderRelease(),6*60*60*1000);
 
 // ── 顶栏时间：每个浏览器分别设置显示哪个时区 ──
-(() => {
+const paintNavClock = (() => {
   const ZONES = [
     ['美洲', [['America/New_York', '纽约'], ['America/Chicago', '芝加哥'], ['America/Denver', '丹佛'], ['America/Phoenix', '凤凰城'], ['America/Los_Angeles', '洛杉矶'], ['America/Anchorage', '安克雷奇'], ['Pacific/Honolulu', '檀香山'], ['America/Toronto', '多伦多'], ['America/Vancouver', '温哥华'], ['America/Mexico_City', '墨西哥城'], ['America/Bogota', '波哥大'], ['America/Lima', '利马'], ['America/Santiago', '圣地亚哥'], ['America/Sao_Paulo', '圣保罗'], ['America/Argentina/Buenos_Aires', '布宜诺斯艾利斯']]],
     ['欧洲・非洲', [['Europe/London', '伦敦'], ['Europe/Madrid', '马德里'], ['Europe/Paris', '巴黎'], ['Europe/Berlin', '柏林'], ['Europe/Rome', '罗马'], ['Europe/Amsterdam', '阿姆斯特丹'], ['Europe/Istanbul', '伊斯坦布尔'], ['Europe/Moscow', '莫斯科'], ['Africa/Cairo', '开罗'], ['Africa/Lagos', '拉各斯'], ['Africa/Johannesburg', '约翰内斯堡']]],
@@ -3397,7 +3384,8 @@ setInterval(()=>checkCommanderRelease(),6*60*60*1000);
   const KEY = 'cmd:navClock';
   const all = () => { const v = store.get(KEY, {}); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
   // 这个浏览器的稳定编号（谷歌分身按名字、AdsPower / 比特按环境编号），重开指挥舱也对得上
-  const browserKey = () => { const w = S && S.workspaces && S.workspaces.find(x => x.tabId === S.activeId); return w ? w.key : null; };
+  const browserKey = () => S?.navMode && !S.locked && S.activeId != null
+    ? S.workspaces.find(x => x.tabId === S.activeId)?.key : null;
   function conf(key) {
     const c = key && all()[key];
     const zones = Array.isArray(c?.zones) ? c.zones.filter(z => typeof z === 'string' && valid(z)) : [];
@@ -3423,14 +3411,17 @@ setInterval(()=>checkCommanderRelease(),6*60*60*1000);
   const b = document.createElement('button');
   b.className = 'nav-btn nav-clock'; b.id = 'navClock'; b.type = 'button';
   $('navNative').before(b);
-  let sig = '';
-  function paint() {
-    const key = browserKey(), c = conf(key);
+  let sig = '', lastKey, lastMinute;
+  function paint(force = false) {
+    const key = browserKey(), now = new Date(), minute = Math.floor(now.getTime() / 60000);
+    if (!force && key === lastKey && minute === lastMinute) return;
+    lastKey = key; lastMinute = minute;
     if (!key) { b.hidden = true; sig = ''; return; }
+    const c = conf(key);
     b.hidden = false;
     let next, tip;
     if (c.hidden) { next = 'off'; tip = '顶栏时间已隐藏（点一下设置）'; }
-    else { const t = parts(c.shown); next = t.h + ':' + t.m; tip = zoneName(c.shown) + ' ' + next + ' · ' + dayText(c.shown) + ' · ' + offsetText(c.shown) + '（点一下看其他时区）'; }
+    else { const t = parts(c.shown, now); next = t.h + ':' + t.m; tip = zoneName(c.shown) + ' ' + next + ' · ' + dayText(c.shown, now) + ' · ' + offsetText(c.shown, now) + '（点一下看其他时区）'; }
     if (b.title !== tip) { b.title = tip; b.setAttribute('aria-label', tip); }
     if (sig === next) return; sig = next;
     b.classList.toggle('off', c.hidden);
@@ -3441,10 +3432,10 @@ setInterval(()=>checkCommanderRelease(),6*60*60*1000);
   }
   const tick = () => { paint(); setTimeout(tick, 60000 - Date.now() % 60000 + 50); };
   tick();
-  // 换了浏览器（切换分身 / 环境）马上换成那个浏览器的设置
-  const oldRender = renderNav;
-  renderNav = function (v) { const r = oldRender.apply(this, arguments); paint(); return r; };
-  setInterval(paint, 1000);
+  // 切换账号先于顶栏数据到达。时区跟随选中状态，系统休眠或本机时区变更后重新读取。
+  window.addEventListener('focus', () => paint(true));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) paint(true); });
+  window.addEventListener('storage', e => { if (e.key === KEY || e.key === null) paint(true); });
 
   b.onclick = async () => {
     const key = browserKey(); if (!key) return;
@@ -3468,6 +3459,7 @@ setInterval(()=>checkCommanderRelease(),6*60*60*1000);
     else if (v.startsWith('del:')) { const z = v.slice(4); n.zones = n.zones.filter(x => x !== z); if (!n.zones.length) n.zones = [LOCAL]; if (n.shown === z) n.shown = n.zones[0]; }
     else if (v === 'hide') n.hidden = !n.hidden;
     else return;
-    saveConf(key, n); sig = ''; paint();
+    saveConf(key, n); paint(true);
   };
+  return paint;
 })();

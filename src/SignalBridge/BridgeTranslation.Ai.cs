@@ -114,27 +114,37 @@ internal sealed partial class BridgeTranslation
         return request;
     }
 
-    static string Extract(JsonObject data,string provider,bool responses,bool custom)
+    // 正文和结束原因必须对应同一个候选。第一项无效时不能跳到未经检查的下一项。
+    static JsonObject FirstCandidate(JsonNode items) => (items as JsonArray)?.FirstOrDefault() as JsonObject;
+
+    static bool Truncated(JsonObject data)
+    {
+        static bool Limit(JsonNode value) => value?.ToString() is "length" or "max_tokens" or "MAX_TOKENS";
+        return Limit(data?["finish_reason"]) || Limit(data?["stop_reason"]) ||
+            Limit(FirstCandidate(data?["choices"])?["finish_reason"]) ||
+            Limit(FirstCandidate(data?["candidates"])?["finishReason"]) ||
+            data?["status"]?.ToString() == "incomplete";
+    }
+
+    static string Extract(JsonObject data,string provider,bool responses,bool custom, bool diagnostic = false)
     {
         static IEnumerable<JsonObject> Rows(JsonNode n) => (n as JsonArray)?.OfType<JsonObject>() ?? [];
         static string Text(JsonObject row) => IsString(row["text"],out var s) ? s : "";
         static bool Typed(JsonObject row) => row["type"]?.ToString()=="text";
-        var choice=Rows(data?["choices"]).FirstOrDefault();
-        var candidate=Rows(data?["candidates"]).FirstOrDefault();
-        string finish=choice?["finish_reason"]?.ToString();
-        if (finish=="length" || data?["stop_reason"]?.ToString()=="max_tokens" || candidate?["finishReason"]?.ToString()=="MAX_TOKENS" ||
-            (responses || custom) && data?["status"]?.ToString()=="incomplete") throw new Failure("模型输出未完成，请重试或更换模型");
+        var choice=FirstCandidate(data?["choices"]);
+        var candidate=FirstCandidate(data?["candidates"]);
+        if (Truncated(data)) throw new Failure(provider=="venice"
+            ? "Venice 模型输出未完成，请重试或更换模型，原文已保留" : "模型输出未完成，请重试或更换模型");
         if (responses) return string.Join("\n",Rows(data?["output"]).Where(x=>x["type"]?.ToString()=="message" && x["role"]?.ToString()=="assistant")
             .SelectMany(x=>Rows(x["content"])).Where(x=>x["type"]?.ToString()=="output_text").Select(Text));
         if (provider=="anthropic") return string.Join("\n",Rows(data?["content"]).Where(Typed).Select(Text));
-        if (provider=="gemini") return string.Concat(Rows((candidate?["content"] as JsonObject)?["parts"]).Where(x=>!Truthy(x["thought"])).Select(Text));
+        if (provider=="gemini") return string.Join(diagnostic && !custom ? "\n" : "", Rows((candidate?["content"] as JsonObject)?["parts"]).Where(x=>!Truthy(x["thought"])).Select(Text));
         if (provider=="cohere") return string.Join("\n",Rows((data?["message"] as JsonObject)?["content"]).Where(Typed).Select(Text));
         var value=(choice?["message"] as JsonObject)?["content"];
         string output=IsString(value,out string s) ? s : "";
         if (custom && value is JsonArray) output=string.Join("\n",Rows(value).Where(x=>Typed(x)||x["type"]?.ToString()=="output_text").Select(Text));
         if (provider=="venice")
         {
-            if (finish=="max_tokens") throw new Failure("Venice 模型输出未完成，请重试或更换模型，原文已保留");
             if (value is JsonArray) output=string.Join("\n",Rows(value).Where(x=>Typed(x)||x["type"]?.ToString()=="output_text").Select(Text));
             if (JsTrim(output)=="") throw new Failure("Venice 未返回有效译文，请检查模型，原文已保留");
         }

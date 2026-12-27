@@ -1,6 +1,6 @@
 /* Beyond Translator · data page backend: snapshot for export, import (with one-step undo),
    and opening the data page from chat pages. Writes go through the same queue as chat pages
-   (globalThis.__btStore from index.js), so an import never interleaves with a chat-page save. */
+   in this worker. Import data and the undo snapshot share one storage.set call. */
 (function () {
   'use strict';
   if (!self.chrome || !chrome.runtime || !self.BTPack) return;
@@ -23,36 +23,48 @@
     // 补丁由指挥舱直接注入时：资料由指挥舱按窗口加密保存，问它保存在哪
     let location = null;
     try { const rt = globalThis.__btRuntime; if (rt?.host) location = await rt.host('dataInfo', {}, 5000); } catch { /* 旧版指挥舱没有这个功能 */ }
-    return { storage: out, extensionId: chrome.runtime.id, profile: profile && typeof profile === 'object' ? profile : null, undo, bytes, location };
+    return { storage: out, extensionId: chrome.runtime.id, profile: profile && typeof profile === 'object' ? profile : null, undo, bytes, location, stagedImport: true };
   }
 
-  async function importPack(req) {
-    const all = await chrome.storage.local.get(null);
+  function checkSnapshot(crm, settings) {
+    // 已保存的空表为 {}。缺字段可能是写入中断，不能据此清空另一张表。
+    if (crm === undefined || settings === undefined) throw new Error('导入前的资料不完整，已停止写入');
+    P.validate({format:P.FORMAT, version:P.VERSION, crm, settings});
+    if (Object.values(crm).some(c => !c || typeof c !== 'object' || Array.isArray(c)))
+      throw new Error('客户资料不完整，已停止写入');
+  }
+
+  async function importPack(req, { all, changes, stage, importContact }) {
     const settingsBefore = {};
     for (const [k, v] of Object.entries(all)) if (k.startsWith(P.SETTINGS_PREFIX)) settingsBefore[k.slice(P.SETTINGS_PREFIX.length)] = v;
-    await chrome.storage.local.set({ [UNDO_KEY]: { at: Date.now(), crm: all[P.CRM_KEY] || {}, settings: settingsBefore } });
+    const crm = Object.hasOwn(all, P.CRM_KEY) ? all[P.CRM_KEY] : {};
+    checkSnapshot(crm, settingsBefore);
+    // 先确认原表能按相同规则恢复，再允许覆盖旧撤销点。
+    for (const [key,value] of Object.entries(crm)) importContact(key,value);
+    changes[UNDO_KEY] = { at: Date.now(), crm, settings: settingsBefore };
     const done = {};
     if (req.crm) {
       if (!['merge', 'replace'].includes(req.crm.mode)) throw new Error('导入方式无效');
-      const r = await store().request({ op: 'crm-import', mode: req.crm.mode, data: req.crm.data }, 'beyond-data-page');
+      const r = await stage({ op: 'crm-import', mode: req.crm.mode, data: req.crm.data });
       done.customers = Object.keys(r.value || {}).length;
     }
     if (req.settings && Object.keys(req.settings).length) {
-      await store().request({ op: 'settings-replace', sites: req.settings }, 'beyond-data-page');
+      const sites = Object.fromEntries(Object.entries(req.settings).map(([site, cfg]) =>
+        [site, P.hasSecrets(cfg) ? cfg : P.restoreSecrets(cfg, settingsBefore[site] || {})]));
+      await stage({ op: 'settings-replace', sites });
       done.sites = Object.keys(req.settings).length;
     }
     return done;
   }
 
-  async function undoImport() {
-    const saved = (await chrome.storage.local.get(UNDO_KEY))[UNDO_KEY];
+  async function undoImport({ all, remove, stage }) {
+    const saved = all[UNDO_KEY];
     if (!saved || !saved.at) throw new Error('没有可以撤销的导入');
-    await store().request({ op: 'crm-import', mode: 'replace', data: saved.crm || {} }, 'beyond-data-page');
-    const all = await chrome.storage.local.get(null);
-    const stale = Object.keys(all).filter((k) => k.startsWith(P.SETTINGS_PREFIX) && !Object.hasOwn(saved.settings || {}, k.slice(P.SETTINGS_PREFIX.length)));
-    if (stale.length) await chrome.storage.local.remove(stale);
-    if (saved.settings && Object.keys(saved.settings).length) await store().request({ op: 'settings-replace', sites: saved.settings }, 'beyond-data-page');
-    await chrome.storage.local.remove(UNDO_KEY);
+    checkSnapshot(saved.crm, saved.settings);
+    await stage({ op: 'crm-import', mode: 'replace', data: saved.crm });
+    const stale = Object.keys(all).filter((k) => k.startsWith(P.SETTINGS_PREFIX) && !Object.hasOwn(saved.settings, k.slice(P.SETTINGS_PREFIX.length)));
+    if (Object.keys(saved.settings).length) await stage({ op: 'settings-replace', sites: saved.settings });
+    remove.push(...stale, UNDO_KEY);
     return { restoredAt: saved.at };
   }
 
@@ -68,8 +80,8 @@
     (async () => {
       const op = message.op;
       if (op === 'snapshot') return snapshot();
-      if (op === 'import') return importPack(message);
-      if (op === 'undo-import') return undoImport();
+      if (op === 'import') return store().applyPack(batch => importPack(message, batch));
+      if (op === 'undo-import') return store().applyPack(undoImport);
       if (op === 'open-folder') {
         if (typeof message.path !== 'string' || !/^[A-Za-z]:\\/.test(message.path) || /\.\.|[<>|"*?]/.test(message.path)) throw new Error('路径无效');
         const rt = globalThis.__btRuntime;

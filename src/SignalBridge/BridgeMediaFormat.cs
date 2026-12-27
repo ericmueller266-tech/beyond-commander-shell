@@ -107,7 +107,8 @@ internal static class BridgeMediaFormat
     }
 
     internal static async Task<JsonObject> FormatMediaAsync(JsonObject file, string format,
-        Func<CancellationToken, Task<string>> resolveEncoder, JsonNode clipInput, CancellationToken ct)
+        Func<CancellationToken, Task<string>> resolveEncoder, JsonNode clipInput, CancellationToken ct,
+        Func<string, IEnumerable<string>, string, CancellationToken, Task> run = null)
     {
         ct.ThrowIfCancellationRequested();
         bool gif = format == "gif";
@@ -164,8 +165,8 @@ internal static class BridgeMediaFormat
                 else if (retry) args.AddRange(["-c:v", "h264_mf", "-b:v", "1800k", ..common]);
                 else args.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-crf", "26", ..common]);
                 args.AddRange(["-threads", "2", "-y", fileName]);
-                await RunProcessAsync(ffmpeg, args, dir, token);
-            }, ct);
+                await (run ?? RunProcessAsync)(ffmpeg, args, dir, token);
+            }, ct, hasFallback: !gif);
 
             string outputPath = Path.Combine(dir, fileName);
             var info = new FileInfo(outputPath);
@@ -191,8 +192,8 @@ internal static class BridgeMediaFormat
         }
     }
 
-    // The fallback encoder shares the original deadline. Caller cancellation never starts another process.
-    internal static async Task EncodeAsync(Func<bool,CancellationToken,Task> encode, CancellationToken ct, int timeoutMs = 120000)
+    // Only video has an alternate encoder. Both attempts share one deadline.
+    internal static async Task EncodeAsync(Func<bool,CancellationToken,Task> encode, CancellationToken ct, int timeoutMs = 120000, bool hasFallback = true)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(timeoutMs);
@@ -200,7 +201,7 @@ internal static class BridgeMediaFormat
         {
             timeout.Token.ThrowIfCancellationRequested();
             try { await encode(false, timeout.Token); }
-            catch (BridgeMediaFormatException e) when (e.Code == "media-conversion")
+            catch (BridgeMediaFormatException e) when (hasFallback && e.Code == "media-conversion")
             {
                 timeout.Token.ThrowIfCancellationRequested();
                 await encode(true, timeout.Token);

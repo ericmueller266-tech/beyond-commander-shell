@@ -3,6 +3,7 @@
 // 用法：node tests/e2e/signal-entry.cjs <补丁 inject 文件夹> <Signal-web 文件夹>
 // 客户截图里的 bug（build-110 及以前）：补丁网址匹配不认端口，Signal 页面上的补丁脚本没运行，页面一直“连不上指挥舱”。任何一步不对就失败（退出码 1）
 const http = require('http'), fs = require('fs'), path = require('path');
+const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const { attach, hooks } = require('./inject-host.cjs');
 const web = path.resolve(process.argv[3]);
@@ -11,6 +12,135 @@ const check = (ok, what) => { if (!ok) failures.push(what); };
 let chatPort = 0, prepLeft = 2;
 function serve(handler) {
   return new Promise(r => { const srv = http.createServer(handler); srv.listen(0, '127.0.0.1', () => r(srv)); });
+}
+async function checkDataImport(browser) {
+  for(const staged of [true,false]){
+    const page=await browser.newPage(),errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    page.setDefaultTimeout(5000);
+    const base='https://beyond-commander.invalid/beyond-shell-v2/';
+    await page.route('**/*',route=>{
+      const file=route.request().url().slice(base.length);
+      if(!route.request().url().startsWith(base)||!['data.html','bt-pack.js','data.js'].includes(file))return route.abort();
+      return route.fulfill({path:path.resolve(process.argv[2],'..','beyond-shell-v2',file)});
+    });
+    try {
+      await page.addInitScript(staged=>{
+        window.chrome??={};
+        window.chrome.runtime={sendMessage:(message,reply)=>{
+          if(message.op==='snapshot'){
+            if(window.imported)return reply({ok:false,error:'simulated refresh failure'});
+            return reply({ok:true,stagedImport:staged,storage:{'gm:translate:chat-tr-all-v3:https://fixture.test':{token:'fixture'}}});
+          }
+          if(message.op==='import'){window.imported=message;return reply({ok:true,sites:1});}
+          reply({ok:false,error:'unexpected request'});
+        }};
+      },staged);
+      await page.goto(base+'data.html');
+      await page.locator('#stats .stat').first().waitFor();
+      const pack={format:'beyond-translator-pack',version:1,settings:{'https://fixture.test':{lang:'es'}}};
+      await page.locator('#imFile').setInputFiles({name:'sample.btpack',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(pack))});
+      await page.locator('#doImport').click();
+      await page.locator('#imNote.warn').waitFor();
+      assert.match(await page.locator('#imNote').textContent(),/导入完成.*刷新失败/);
+      assert.deepEqual(await page.evaluate(()=>imported.settings['https://fixture.test']),staged?{lang:'es'}:{lang:'es',token:'fixture'});
+      assert.equal(await page.locator('#imFile').isDisabled(),false);
+      assert.deepEqual(errors,[]);
+    } finally {await page.close();}
+  }
+  console.log('PASS data import, previous worker and refresh failure');
+}
+async function checkHomeLinks(browser) {
+  const page=await browser.newPage();
+  page.setDefaultTimeout(4000);
+  const base='https://beyond-commander.invalid/';
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/*',route=>{
+    const url=new URL(route.request().url());
+    if(url.origin+'/'!==base || !['/home.html','/home.css','/home.js'].includes(url.pathname))return route.abort();
+    return route.fulfill({path:path.resolve(process.argv[2],'..',url.pathname.slice(1))});
+  });
+  try {
+    await page.goto(base+'home.html');
+    const key='bt:home:links';
+    const seed=async data=>{
+      await page.evaluate(([key,data])=>localStorage.setItem(key,JSON.stringify(data)),[key,data]);
+      await page.reload();
+      await page.locator('#chat .tile').first().waitFor();
+    };
+    const saved=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)),key);
+    for(const data of [{broken:true},[{url:'https://one.test/'},{url:'https://two.test/',name:'Two'}]]){
+      await seed(data);
+      assert.equal(await page.locator('#addLink').isDisabled(),true);
+      assert.equal(await page.locator('#mine a').count(),Array.isArray(data)?1:0);
+      assert.deepEqual(await saved(),data);
+    }
+    const full=Array.from({length:60},(_,i)=>({name:'Example '+i,url:'https://example.test/'+i}));
+    await seed(full);
+    await page.locator('#addLink').click();
+    await page.locator('#lname').fill('Extra');
+    await page.locator('#lurl').fill('extra.test');
+    await page.locator('#adder button[type=submit]').click();
+    assert.match(await page.locator('#lerr').textContent(),/60/);
+    assert.deepEqual(await saved(),full);
+    await page.locator('#mine a').last().hover();
+    await page.locator('#mine button').last().click();
+    await page.waitForFunction(()=>document.querySelectorAll('#mine a').length===59);
+    await page.evaluate(()=>{window.writeItem=Storage.prototype.setItem;Storage.prototype.setItem=()=>{throw Error('Quota exceeded')};});
+    await page.locator('#adder button[type=submit]').click();
+    await page.getByRole('alert').filter({hasText:'保存'}).waitFor();
+    assert.equal(await page.locator('#lname').inputValue(),'Extra');
+    assert.deepEqual(await saved(),full.slice(0,59));
+    await page.evaluate(()=>{Storage.prototype.setItem=window.writeItem;});
+    await page.locator('#adder button[type=submit]').click();
+    await page.locator('#adder').waitFor({state:'hidden'});
+    assert.deepEqual((await saved()).at(-1),{name:'Extra',url:'https://extra.test'});
+    await page.reload();
+    await page.locator('#mine a').filter({hasText:'Extra'}).waitFor();
+    const session=await page.context().newCDPSession(page);
+    const listeners=async()=>{
+      const {result}=await session.send('Runtime.evaluate',{expression:'document'});
+      const {listeners}=await session.send('DOMDebugger.getEventListeners',{objectId:result.objectId});
+      await session.send('Runtime.releaseObject',{objectId:result.objectId});
+      return listeners.filter(h=>h.type==='mousedown'||h.type==='keydown').length;
+    };
+    const start=await listeners();
+    const choice=page.locator('#chat .tile').filter({hasText:'信号网页端'});
+    await choice.click();await choice.click();
+    assert.equal(await listeners(),start+2);
+    for(const colorScheme of ['dark','light']){
+      await page.emulateMedia({colorScheme});
+      const contrast=await page.locator('.sg-choice').evaluate(menu=>{
+        const ctx=document.createElement('canvas').getContext('2d');
+        const sample=color=>{
+          ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);
+          const [r,g,b]=ctx.getImageData(0,0,1,1).data;
+          return (.2126*r+.7152*g+.0722*b)/255;
+        };
+        return Math.abs(sample(getComputedStyle(menu).backgroundColor)-sample(getComputedStyle(menu.querySelector('b')).color));
+      });
+      assert.ok(contrast>.5,colorScheme+' Signal menu contrast '+contrast);
+    }
+    await page.keyboard.press('Escape');
+    assert.equal(await listeners(),start);
+    await page.addInitScript(()=>{
+      (window.chrome ||= {}).storage={local:{
+        get:async key=>({[key]:JSON.parse(localStorage.getItem(key))}),
+        set:async entries=>{window.extensionWrite=true;for(const [k,v] of Object.entries(entries))localStorage.setItem(k,JSON.stringify(v));}
+      }};
+    });
+    await seed([]);
+    await page.locator('#addLink').click();
+    await page.locator('#lname').fill('Saved');
+    await page.locator('#lurl').fill('saved.test');
+    await page.locator('#adder button[type=submit]').click();
+    await page.locator('#mine a').filter({hasText:'Saved'}).waitFor();
+    assert.equal(await page.evaluate(()=>window.extensionWrite),true);
+    assert.deepEqual(await saved(),[{name:'Saved',url:'https://saved.test'}]);
+    assert.deepEqual(errors,[]);
+    console.log('PASS home launchers survive malformed shortcuts, capacity and failed saves');
+  } finally {await page.close();}
 }
 (async () => {
   // 假的 Signal 面板（7790 那个）：发 bt-signal.html，接 /api/bt-workspace
@@ -44,7 +174,10 @@ function serve(handler) {
   hooks.workspace = async () => ({ id: 'ads:k1abc9', label: '美国-1号' });
 
   const browser = await chromium.launch();
+  await checkDataImport(browser);
+  await checkHomeLinks(browser);
   const ctx = await browser.newContext();
+  await ctx.route('https://www.google.com/s2/favicons**',route=>route.abort());
   const page = await ctx.newPage();
   const s = await ctx.newCDPSession(page); const log = []; await attach(s, log);
   const url = 'http://127.0.0.1:' + panel.address().port + '/?workspace=1';

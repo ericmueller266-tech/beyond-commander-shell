@@ -22,6 +22,15 @@ function contact(value) {
   return out;
 }
 
+// 日常读取容忍旧记录，整表恢复不能静默丢掉损坏或重复的跟进记录。
+function importContact(k,v) {
+  if (!safe(k) || k.length>512 || !object(v)) throw Error('导入包含无效客户');
+  const clean=contact(v);
+  if (Object.hasOwn(v,'records') && (!Array.isArray(v.records) || clean.records.length!==v.records.length))
+    throw Error('导入包含无效或重复的跟进记录，请核对资料包');
+  return clean;
+}
+
 // 客户跟进防丢：合并不覆盖（不同的字段写进备注），被合并 / 删除的原资料进回收站
 const CRM_TRASH = 'bt:crm:trash';
 const fieldNames = {name:'资料姓名',phone:'电话',job:'职业',platformId:'平台 ID',email:'邮箱',notes:'备注',timezone:'时区',city:'城市'};
@@ -109,9 +118,9 @@ function bubbleHistory(origin,mode,key,value){
    tx.oncomplete=()=>resolve(req.result);tx.onabort=tx.onerror=()=>reject(tx.error||Error('气泡历史存储失败'));
  }));
 }
-function create(storage) {
+function create(area) {
   let tail=Promise.resolve(), pending=0;
-  async function execute(m, origin) {
+  async function execute(m, origin, storage=area) {
     if (!object(m) || JSON.stringify(m).length > 50*1024*1024) throw Error('保存内容无效或过大');
     // R48：指挥舱把别的浏览器里的客户跟进同步过来。按客户逐个写：这个客户在这期间被页面改过（和指挥舱读到的不一样）就先跳过，下一轮再合
     if (m.op === 'crm-sync') {
@@ -166,12 +175,12 @@ function create(storage) {
       } else {
         if (!object(m.data) || !['merge','replace'].includes(m.mode)) throw Error('导入格式错误');
         if (m.mode === 'replace') {
-          await storage.set({'bt:crm:before-replace':{data:all,at:Date.now()}});
+          update['bt:crm:before-replace']={data:state[CRM]||{},at:Date.now()};
           for (const k of Object.keys(all)) delete all[k];
         }
         for (const [k,v] of Object.entries(m.data)) {
-          if (!safe(k) || k.length>512 || !object(v)) throw Error('导入包含无效客户');
-          all[k]=m.mode==='merge'?mergeContact(all[k],v):contact(v);
+          const clean=importContact(k,v);
+          all[k]=m.mode==='merge'?mergeContact(all[k],clean):clean;
         }
       }
       update[CRM]=all; await storage.set(update);return {value:all,contact:m.key?all[m.key]:undefined};
@@ -218,12 +227,30 @@ function create(storage) {
     if (m.op==='theme' && ['dark','light','auto'].includes(m.value)) {await storage.set({'gm:crm:wa-crm-theme':m.value});return {value:m.value};}
     throw Error('未知保存操作');
   }
-  return {request(m,origin) {
+  function enqueue(run) {
     if (pending>=128) return Promise.reject(Error('保存队列繁忙，请稍后重试'));
     pending++;
-    const work=tail.then(()=>execute(m,origin));tail=work.catch(()=>{});
+    const work=tail.then(run);tail=work.catch(()=>{});
     return work.finally(()=>{pending--;});
-  }};
+  }
+  // 一次读取的快照同时用于合并、撤销和回填本机设置。所有校验成功后只提交一次。
+  async function applyPack(prepare) {
+    const all=await area.get(null),changes={},remove=[];
+    const pendingArea={
+      get:key=>({[key]:all[key]}),
+      set:items=>Object.assign(changes,items)
+    };
+    const stage=request=>execute(request,'beyond-data-page',pendingArea);
+    const result=await prepare({all,changes,remove,stage,importContact});
+    await area.set(changes);
+    // 撤销成功后再清理新增站点和撤销点，清理失败仍可重试。
+    if(remove.length)await area.remove(remove);
+    return result;
+  }
+  return {
+    request:(m,origin)=>enqueue(()=>execute(m,origin)),
+    applyPack:prepare=>enqueue(()=>applyPack(prepare))
+  };
 }
 globalThis.BTStorage={create,contact,applyContactDelta,patchSettings};
 })();

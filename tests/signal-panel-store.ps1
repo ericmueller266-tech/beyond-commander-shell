@@ -1,11 +1,13 @@
 ﻿# Signal 面板读写账号 / 运行记录文件的测试：坏文件、全 0 字节（断电没写完）、空文件、用完好副本恢复。
 # 直接取 SignalPanel.ps1 里的函数来测（不启动面板），在 Windows PowerShell 5.1 上跑（和面板运行环境一样）。
+param([string]$PreparedPanel)
 $ErrorActionPreference = 'Stop'
-$panel = (Resolve-Path 'payload/Signal-web/SignalPanel.ps1').Path
+$panel = if ($PreparedPanel) { (Resolve-Path -LiteralPath $PreparedPanel).Path } else { (Resolve-Path 'payload/Signal-web/SignalPanel.ps1').Path }
 $tokens = $null; $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($panel, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw ('SignalPanel.ps1 has syntax errors: ' + (($parseErrors | ForEach-Object { $_.Message }) -join '; ')) }
 $names = 'Write-Log', 'Read-JsonList', 'Read-LastGoodAccounts', 'Restore-Accounts', 'Write-AtomicText', 'Write-JsonList', 'Acquire-AccountsLock', 'Save-Accounts', 'Get-Accounts', 'Get-Runtime'
+if ($PreparedPanel) { $names += 'Test-SignalProfileDir' }
 $defs = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $names -contains $n.Name }, $true))
 foreach ($name in $names) { if (-not ($defs | Where-Object { $_.Name -eq $name })) { throw "SignalPanel.ps1 no longer defines $name" } }
 foreach ($d in $defs) { . ([scriptblock]::Create($d.Extent.Text)) }
@@ -36,9 +38,9 @@ try {
 
     # 2. runtime.json 是别的乱码
     [IO.File]::WriteAllText($RuntimePath, '<html>oops</html>')
-    Start-Sleep -Milliseconds 1100   # 备份文件名精确到秒
     Check (@(Get-Runtime).Count -eq 0) 'garbage runtime.json reads as empty'
     Check ((([IO.File]::ReadAllText($RuntimePath)).Trim()) -eq '[]') 'garbage runtime.json rewritten'
+    if ($PreparedPanel) { Check (@(Broken $RuntimePath).Count -eq 2) 'two corrupt files keep separate backups' }
 
     # 3. 完好的 accounts.json：照常读；旧版没有完好副本 → 第一次读成功时补一份
     Write-JsonList $ConfigPath $two
@@ -58,6 +60,31 @@ try {
     # 5. accounts.json 变成空文件（0 字节）：同样恢复，不当成“没有账号”
     [IO.File]::WriteAllBytes($ConfigPath, (New-Object byte[] 0))
     Check (@(Get-Accounts).Count -eq 2) 'empty accounts.json restored from last-good'
+
+    if ($PreparedPanel) {
+        Remove-Item -LiteralPath $ConfigPath
+        Check (@(Get-Accounts).Count -eq 2 -and (Test-Path -LiteralPath $ConfigPath)) 'missing primary restored from backup'
+        foreach ($bad in 'null','{}','[null]') {
+            [IO.File]::WriteAllText($ConfigPath,$bad)
+            Check (@(Get-Accounts).Count -eq 2) "invalid account rows recovered: $bad"
+        }
+        $rejected = $false
+        try { Save-Accounts @([pscustomobject]@{name='Incomplete'}) } catch { $rejected = $true }
+        Check ($rejected -and @(Get-Accounts).Count -eq 2) 'invalid edit preserves accounts'
+        $ledger = Join-Path $storage 'deleted-accounts.json'
+        Write-JsonList $ledger $two
+        Remove-Item -LiteralPath $ConfigPath
+        $rejected = $false
+        try { Get-Accounts | Out-Null } catch { $rejected = $true }
+        Check ($rejected -and !(Test-Path -LiteralPath $ConfigPath)) 'retired accounts not restored from old backup'
+        Remove-Item -LiteralPath $ledger
+        Write-JsonList ($ConfigPath + '.last-good') @($two[0],$two[0])
+        $rejected = $false
+        try { Get-Accounts | Out-Null } catch { $rejected = $true }
+        Check ($rejected -and !(Test-Path -LiteralPath $ConfigPath)) 'duplicate identities in a backup stop recovery'
+        Save-Accounts @()
+        Check (@(Get-Accounts).Count -eq 0) 'intentional empty account list is still readable'
+    }
 
     # 6. 只有一个账号：保存、弄坏、恢复后仍是一个账号（PowerShell 会把单元素数组拆开）
     Save-Accounts @($two[0])

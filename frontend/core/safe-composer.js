@@ -1087,6 +1087,14 @@ function createSafeComposer(parent) {
     }
     layout();
     return {layout,switchChat,dispose,insert,accepts,
+        suspend(){
+            cleanup=null;
+            pause(editor);
+        },
+        hasUnsavedDraft(){
+            return !!(field.value || original || busy || held || ime || drafts.size ||
+                parked?.draft.value || parked?.held?.value);
+        },
         samePendingDraft(el){
             const s=cleanup?.inspection;
             return s?.el===el && valid(s);

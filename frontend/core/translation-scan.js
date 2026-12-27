@@ -58,8 +58,19 @@
         return genericListEl;
     }
     const UI_LABEL = /^(?:you sent|you replied|you unsent a message|seen|sent|delivered|read|edited|today|yesterday|active now|typing…?|已发送|已读|已送达|已编辑|今天|昨天|对方正在输入…?)$/i;
+    // 文字节点可能先于外层容器被发现。全部收集后再沿祖先链去重，保留首次出现顺序。
+    function outermostMessages(nodes) {
+        for (const el of nodes) {
+            for (let p=el.parentElement; p; p=p.parentElement) {
+                if (!nodes.has(p)) continue;
+                nodes.delete(el);
+                break;
+            }
+        }
+        return nodes;
+    }
     function genericTexts(list, allowButtons = false) {
-        const out = [], seen = new Set();
+        const seen = new Set();
         const skip = (allowButtons ? '' : 'button,[role="button"],') + 'time,svg,script,style,h1,h2,h3,header,footer,[aria-hidden="true"],[contenteditable],textarea,input';
         const walker = document.createTreeWalker(list, NodeFilter.SHOW_TEXT);
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -72,9 +83,9 @@
             // 我们自己放进去的译文不算（不然译文一放进去，下次就停在里面那段文字上，同一条又出一份译文）
             const inlineOnly = parent => [...parent.children].every(c => c === el || own(c) || getComputedStyle(c).display.startsWith('inline') || !clean(c.textContent));
             while (el.parentElement && el.parentElement !== list && !el.hasAttribute('dir') && getComputedStyle(el).display.startsWith('inline') && inlineOnly(el.parentElement)) el = el.parentElement;
-            if (!seen.has(el)) { seen.add(el); out.push(el); }
+            seen.add(el);
         }
-        return out.filter(e => !out.some(o => o !== e && o.contains(e)));   // 同一条消息只取最外层的文字容器
+        return [...outermostMessages(seen)];
     }
 
 

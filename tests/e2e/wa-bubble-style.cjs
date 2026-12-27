@@ -13,7 +13,8 @@ function message(side,original){
  const page=await b.newPage({viewport:{width:820,height:410}});
  await page.route('**/*',r=>r.request().isNavigationRequest()?r.fulfill({contentType:'text/html',body:
  '<meta charset="utf-8"><style>body{background:#efeae2;font:16px Arial;padding:32px 94px 32px 32px} .native{width:fit-content;background:white;padding:10px;margin:20px;border-radius:4px}.message-out .native{background:#d9fdd3;margin-left:auto;margin-right:74px}[data-testid=msg-meta]{float:right;font:12px/14px Arial;margin-top:-19px}.selectable-text{color:#111}</style><div id="app"><div id="side"><div id="pane-side"></div></div><div id="main"><header><span title="Alex">Alex</span></header><div data-id="false_123456789@c.us_ABC"></div>'+message('in','Okay')+message('out','Sounds good')+'<footer><div style="height:44px;width:420px" contenteditable="true" role="textbox" data-testid="conversation-compose-box-input"></div></footer></div></div>'}):r.abort());
- page.on('pageerror',e=>console.log(e.message));await attach(await page.context().newCDPSession(page),[]);
+ const errors=[];
+ page.on('pageerror',e=>errors.push(e.message));await attach(await page.context().newCDPSession(page),[]);
  await page.goto('https://web.whatsapp.com/');
  await page.waitForFunction(()=>document.querySelectorAll('.native .ct-row').length===2,null,{timeout:7000});
  await page.waitForTimeout(350);
@@ -75,6 +76,7 @@ function message(side,original){
  const switchTo=id=>page.locator('#main>[data-id]').evaluate((n,id)=>n.dataset.id='false_'+id+'@c.us_ABC',id);
  await switchTo('987654321');await tint('rgba(0, 0, 0, 0)');
  await switchTo('123456789');await tint('rgb(220, 252, 231)');
+ assert.deepEqual(errors,[],'bubble rendering and reload must preserve page execution');
  console.log('PASS WhatsApp deep wrappers, native whole message background, foreground and time');
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

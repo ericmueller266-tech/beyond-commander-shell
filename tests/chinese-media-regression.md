@@ -6,6 +6,10 @@
 - Signal 桌面端还要核对 `frontend/inject/signal-desktop-guard.js`，网页桥核对 `tools/send-safety.cjs`。网页桥依赖由安装脚本准备。
 - `payload/resources/app/patch/` 是生成目录。修改源码后用 `node tools/build-patch-bundle.cjs payload/resources/app/patch` 生成测试包。在临时工作区操作，避免覆盖在用的文件。
 
+- 在资源允许的隔离机上运行 `node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --load` 可分别验证 1、5、10、20、25 个页面。记录就绪、操作、输入响应、主线程任务耗时、长任务数、布局次数、JS 堆、节点和监听数量。只比较相同机器、浏览器和并发条件下的结果。此测试不包含原生窗口、真实网络或 GPU 占用。
+- 运行 `node tests/e2e/composer-render.cjs payload/resources/app/patch/inject` 核对明暗两套主题在五档设备像素比下的编辑区和发送按钮几何关系。Windows 的系统缩放和跨屏移动另在专用桌面验证。
+- 运行 `node tests/e2e/multi-page.cjs payload/resources/app/patch/inject --soak=60` 在同一批 12 个页面上连续翻译、修改、确认 60 轮。每轮核对从第一轮开始的全部模拟提交记录，检查迟到的重复提交和跨页混写。可按机器可用时间指定 1 至 99999 轮。
+
 ## 发送保护开启时
 
 | 场景 | 预期 | 可复查的测试 |
@@ -17,6 +21,9 @@
 | WhatsApp 核对失败后的恢复 | 发送前核对失败时，仅回收本次写入且未变的正文。下一次提交可清除已核实的旧稿，须重新核实网页与编辑器均为空。其他会话、变动或隐藏的内容不得删除 | safe-composer.cjs、launch/Program.cs |
 | WhatsApp 预览中带所选数量的发送按钮 | 回车和点击均只提交当前预览及核对过的配文。按钮不唯一时保留配文 | safe-composer.cjs |
 | WhatsApp 独立附件预览 | 聊天外的「添加配文」也接入安全框。时钟只打开定时设置，切换到同名联系人后不得提交原配文 | safe-composer.cjs |
+| 受控编辑器两次全选失败 | 保留原稿，切换焦点后不能继续向其他输入框发送退格。重试成功时只发一次 | wa-send-safety.cjs |
+| 预览媒体复用、附件处理中切换聊天 | 视频子来源或附件身份变化后取消旧配文。粘贴和拖放回退不跟随到新聊天 | wa-send-safety.cjs、sites-send-safety.cjs |
+| 安全框重建和后台刷新 | 重建工具栏保留当前草稿。POF 不应在草稿、输入法或翻译仍在使用时刷新 | safe-composer.cjs、sites-send-safety.cjs |
 | 切换页面并连续选表情 | 每个页面保留自己的输入和译文，底层旧草稿不会混入最终提交 | multi-page.cjs、telegram.cjs |
 | 中文原文、输入法选字、编辑器模型残留中文 | 不得误发原文，输入法选字不触发发送 | wa-send-safety.cjs、sites-send-safety.cjs、signal-desktop.cjs |
 | 切回原会话，找不到输入记录 | 只对能重新核实的手动纯外语草稿静默恢复，引用和附件不可沿用该路径 | wa-send-safety.cjs、signal-translation-panels.cjs |

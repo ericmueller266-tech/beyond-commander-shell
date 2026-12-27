@@ -141,6 +141,12 @@ const CHAT = [
     <div id="side"><input type="text" role="textbox" aria-label="搜索或开始新聊天" id="search"></div>
     <div id="main"><header><span title="Alice">Alice</span></header>
     <footer><div data-testid="compose-box"><div role="textbox" contenteditable="true" data-testid="conversation-compose-box-input" aria-label="输入要向 Alice 发送的消息" id="compose"></div></div></footer></div></div>`);
+  await page.locator('#ct-border-style').waitFor({state:'attached'});
+  const drawer=page.locator('[data-testid="drawer-left"]');
+  for(const slot of ['drawer-middle','drawer-left']){
+    await drawer.or(page.locator('[data-testid="drawer-middle"]')).evaluate((n,slot)=>n.dataset.testid=slot,slot);
+    check((await page.locator('#about').boundingBox())?.width>0,slot+' 已打开的资料抽屉保持可见');
+  }
   await page.evaluate(() => { window.__enters = 0; document.addEventListener('keydown', e => { if (e.key === 'Enter') window.__enters++; }); });
   for (const id of ['about', 'search']) {
     await page.click('#' + id);

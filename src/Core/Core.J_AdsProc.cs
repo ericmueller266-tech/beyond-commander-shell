@@ -214,15 +214,14 @@ internal static partial class Core
         }
         catch { throw new Exception("AdsPower 无界面服务进程启动失败。"); }
         adsServiceChild = child; adsServiceOwned = true;
-        child.Exited += (_, _) => Js.Post(() =>
+        log("ads service launch pid", child.Id); // 不记命令行：里面有 API Key
+        ObserveProcessExit(child, _ => Js.Post(() =>
         {
             using var exited = child;
             int code = 0; try { code = child.ExitCode; } catch { }
             log("ads service exit", child.Id, "code", code, "signal", null);
             if (adsServiceChild == child) { adsServiceChild = null; engines.ads = false; push(); }
-        });
-        log("ads service launch pid", child.Id); // 不记命令行：里面有 API Key
-        child.EnableRaisingEvents = true;
+        }));
     }
 
     static async Task startAdsWithCommander(bool quiet = false)
@@ -263,15 +262,17 @@ internal static partial class Core
 
     // 指挥舱退出时：先确认刚关掉的环境都存好、关上了，再结束 AdsPower 自己的进程
     static int adsLocalActiveFails;
+    // 缺少环境编号的活跃记录表示状态未知，不能按“全部已关闭”结束客户端。
+    static HashSet<string> ActiveAdsIds(JsonNode data) => ReadAdsList(data).Select(adsUserId).ToHashSet();
+
     static async Task<HashSet<string>> adsOpenIds()
     {
         if (adsLocalActiveFails >= 2) return null;               // 连着两次问不了：当作这个版本不支持
         try
         {
-            var d = await ads("/api/v1/browser/local-active");
-            if (J.Get(d, "list") is not JsonArray list) throw new Exception("unexpected local-active reply");
+            var ids = ActiveAdsIds(await ads("/api/v1/browser/local-active"));
             adsLocalActiveFails = 0;
-            return new HashSet<string>(list.Select(x => J.Get(x, "user_id") == null ? "" : J.Str(J.Get(x, "user_id"))).Where(s => s != ""));
+            return ids;
         }
         catch (Exception e) { if (++adsLocalActiveFails >= 2) log("ads local-active unavailable", e.Message); return null; }
     }

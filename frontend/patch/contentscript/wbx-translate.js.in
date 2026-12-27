@@ -18,7 +18,6 @@ function veniceBody(model,system,user){
 }
 function veniceText(data){
  const choice=data?.choices?.[0];
- if(choice?.finish_reason==='length'||choice?.finish_reason==='max_tokens')throw Error('Venice 模型输出未完成，请重试或更换模型，原文已保留');
  const content=choice?.message?.content;
  const text=Array.isArray(content)?content.filter(x=>x.type==='text'||x.type==='output_text').map(x=>x.text||'').join('\n'):content;
  if(typeof text!=='string'||!text.trim())throw Error('Venice 未返回有效译文，请检查模型，原文已保留');
@@ -168,7 +167,6 @@ function buildCustomRequest(profile,system,user){
  return{method:'POST',url:p.url,headers:customHeaders(p),data:JSON.stringify(body),customChannel:p.provider};
 }
 function extractCustomText(data,protocol){
- if(data?.status==='incomplete'||data?.stop_reason==='max_tokens'||data?.candidates?.[0]?.finishReason==='MAX_TOKENS'||data?.choices?.[0]?.finish_reason==='length')throw Error('模型输出未完成，请重试或更换模型');
  if(protocol==='responses')return data?.output?.filter(x=>x.type==='message'&&x.role==='assistant').flatMap(x=>x.content||[]).filter(x=>x.type==='output_text').map(x=>x.text||'').join('\n');
  if(protocol==='anthropic')return data?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n');
  if(protocol==='gemini')return data?.candidates?.[0]?.content?.parts?.filter(x=>!x.thought).map(x=>x.text||'').join('');
@@ -239,7 +237,6 @@ function configSignatureParts(prompt, apiFormat = 'chat') {
   return parts;
 }
 function responseText(data) {
-  if (data?.status === 'incomplete') throw Error('模型输出未完成，请重试或更换模型');
   return data?.output?.filter(x => x.type === 'message' && x.role === 'assistant').flatMap(x => x.content || []).filter(x => x.type === 'output_text').map(x => x.text || '').join('\n');
 }
 // Shared UI and data rules. This module never makes network requests.
@@ -387,6 +384,7 @@ function diagnosticResult(request,status,raw,elapsedMs){
         return '模型不匹配（请求 '+requested+'，实际返回 '+actual+'）';
 }
  const warning=modelWarning(request,data);if(warning)return{ok:false,code:'model-mismatch',message:warning,...common};
+ if(TC.incompleteOutput(data))return{ok:false,code:'invalid-output',message:'服务可访问，但返回格式或内容不符合所选协议',...common};
  try{let text;if(request.provider==='venice')text=veniceText(data);else if(request.customChannel)text=extractCustomText(data,request.apiFormat);else if(request.provider==='google')text=data?.[0]?.map(x=>x[0]||'').join('');else if(request.provider==='deepl')text=data?.translations?.[0]?.text;else if(request.provider==='anthropic')text=data?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n');else if(request.provider==='gemini')text=data?.candidates?.[0]?.content?.parts?.filter(x=>!x.thought).map(x=>x.text||'').join('\n');else if(request.provider==='cohere')text=data?.message?.content?.filter(x=>x.type==='text').map(x=>x.text).join('\n');else if(request.apiFormat==='responses')text=responseText(data);else text=data?.choices?.[0]?.message?.content;if(typeof text!=='string'||!text.trim())throw Error();return{ok:true,code:'ready',message:'连接成功，模型已返回有效内容',preview:text.trim().slice(0,120),...common};}catch{return{ok:false,code:'invalid-output',message:'服务可访问，但返回格式或内容不符合所选协议',...common};}
 }
 async function runChannelDiagnostic(provider,profile,transport){
@@ -453,6 +451,9 @@ function createWorkbenchTabs(host){
 // #include adapters/editor.js
 // #include adapters/composer.js
 
+// #target web compat
+// #include adapters/pof-page.js
+// #endtarget
 // #include adapters/messages.js
     const composerAdapter = createBTComposerAdapter(messageRules);
 
@@ -1700,8 +1701,8 @@ function requestLimits(){
                     }
                     try {
                         const data = JSON.parse(res.responseText);
-                        if (data?.choices?.[0]?.finish_reason === 'length' || data?.stop_reason === 'max_tokens' ||
-                            data?.candidates?.[0]?.finishReason === 'MAX_TOKENS') throw Error('模型输出未完成，请重试或更换模型');
+                        if (TC.incompleteOutput(data)) throw Error(p?.provider === 'venice'
+                            ? 'Venice 模型输出未完成，请重试或更换模型，原文已保留' : '模型输出未完成，请重试或更换模型');
                         let out;
                         if(p?.custom){out=extractCustomText(data,p.apiFormat);}
                         else if (!p) {
@@ -2337,9 +2338,21 @@ function requestLimits(){
 
 
 
+    let uiStyle, uiParts;
     function ensureUI() {
-        if (ui?.isConnected || !document.body) return;
-        const style = make('style', null, document.head || document.documentElement);
+        if (!document.body) return;
+        if (uiParts) {
+            if (!uiStyle.isConnected) (document.head || document.documentElement).append(uiStyle);
+            if (ui.isConnected && ui.contains(strip) && ui.contains(tab) && ui.contains(rail)) return;
+            // 网站可能先拆掉工具栏子节点。保留原组件、监听及草稿，不接管仍在弹窗内的安全框。
+            safeComposer?.suspend();
+            for (const node of uiParts) if (!node.parentNode) ui.append(node);
+            if (!ui.isConnected) document.documentElement.append(ui);
+            safeComposer?.layout();
+            return;
+        }
+        if (ui?.isConnected) return;
+        const style = uiStyle = make('style', null, document.head || document.documentElement);
         style.id = 'bt-ui5-style';
         style.textContent = `
 /* ==========================================================
@@ -2789,6 +2802,7 @@ productivity=createProductivityTools({parent:ui,getValue:()=>cfg.productivity,ge
 insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==context||outgoing||writing)throw Error('聊天已变化或输入框正忙，请重新打开工具');if(safeComposer?.insert(el,text))return;const prev=value(el),next=appendPhrase(prev,text);writing=true;try{if(!await forceSetText(el,next))throw Error('填入未稳定，请核对输入框');if(productContext()!==context)throw Error('聊天已切换，请核对草稿');observed=value(el);editRev++;translated=null;review=null;lastOriginal=prev;lastTranslated=clean(next);cancelConfirm();cancelReverse();}finally{writing=false;}gate.remember(el);},
             onReturn:context=>{if(context===productContext()&&editor)editor.focus();}
         });
+        uiParts = [...ui.children];
     }
 
     function productContext(){return JSON.stringify([environmentScope(),stamp(editor),epoch]);}
@@ -3216,9 +3230,11 @@ function smallRail(){
             if(html.classList.contains('bt-media-open')){globalThis.closeBeyondMediaDraft?.();return;}
             if(!globalThis.openBeyondMediaDraft)return notify('媒体功能还没加载好，请刷新网页后再试');
             closeDock();if(crmOpen())crmCommand('close');
-            const el=sync(),identity=el&&stamp(el);
+            const el=sync(),identity=el&&stamp(el),link=location.href,revision=chatRevision;
             html.classList.add('bt-media-open');paintDock();
-            globalThis.openBeyondMediaDraft({ui,editor:el,guardReady:strictGuardReady,notify,current:()=>!!el&&el.isConnected&&editor===el&&stamp(el)===identity&&strictGuardReady(),
+            globalThis.openBeyondMediaDraft({ui,editor:el,guardReady:strictGuardReady,notify,
+                current:()=>visible(el)&&editor===el&&revision===chatRevision&&link===location.href&&
+                    stamp(el)===identity&&choose()===el&&strictGuardReady(),
                 onClose:()=>{html.classList.remove('bt-media-open');paintDock();anchorStrip();}});
         }, '预览媒体并加入附件草稿');
 // One countdown per conversation in this document. No simulated keystrokes,
@@ -3916,7 +3932,7 @@ function webPulse(key,on){
         setInterval(checkHealth, 5000);
         setInterval(() => { if (!document.hidden && dockOpenTab() === 'translate') paintMetrics(); }, 1000);
         scheduleScan();
-        if(messageRules.setupSidebarResize) setTimeout(messageRules.setupSidebarResize,2000);
+        messageRules.setupSidebarResize?.();
 
         setInterval(() => {
             if (document.hidden) return;
@@ -3976,7 +3992,6 @@ function webPulse(key,on){
 
 }
 
-// #include adapters/pof-page.js
 /* BT_TRANSLATION_SELECT_V1 */
 ;(() => {
   const inText = n => { const el = n && (n.nodeType === 1 ? n : n.parentElement); return el && el.closest && el.closest('.ct-row > span'); };

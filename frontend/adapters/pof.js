@@ -42,7 +42,7 @@ function pof() {
       }
       // 只看屏幕上（上下各多看 200 像素）的条目：POF 整页滚动，长对话的几百条消息都在页面里，每次全扫太浪费。
       function pofTexts(list) {
-        const out = [];
+        const out = new Set();
         for (const li of list.children) {
           const r = li.getBoundingClientRect();
           if (!r.height || r.bottom < -200 || r.top > innerHeight + 200) continue;
@@ -53,10 +53,10 @@ function pof() {
               pofWhole.add(b);
               el = b;
             } else if (el.closest('button,[role="button"]')) continue;
-            if (!out.includes(el)) out.push(el);
+            out.add(el);
           }
         }
-        return out.filter((e) => !out.some((o) => o !== e && o.contains(e)));
+        return outermostMessages(out);
       }
       // 整条气泡的原文：分段（<p>、<br>、换行）留成换行，跳过放进气泡里的译文。
       // 不能用 innerText：译文放进气泡以后会把译文也算进去；克隆出来再取又丢了分段（“vulnerableHave you…”连在一起），
@@ -123,6 +123,7 @@ function pof() {
         return '';
       }
       return {
+        observe: () => observePofPage(),
         draftRoute: /^\/(?:inbox|messages)\/\d+\/?$/i,
         pane: () => document.querySelector(POF_LIST),
         rows: '[data-testid="conversation-message-list-item"]',

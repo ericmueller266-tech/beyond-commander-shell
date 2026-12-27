@@ -293,25 +293,39 @@
    }
    return false;
  }
+ const uploadScope='form,footer,[data-conversation-id],[data-chat-id],[data-thread-id],dialog,[role=dialog],main,[role=main]';
+ const uploadOwner=editor=>editor.closest(uploadScope)||editor.parentElement;
  function nearbyFileInputs(editor,file){
    const kind=file.type.split('/')[0]+'/*',ok=n=>{const acc=(n.accept||'').split(',').map(a=>a.trim().toLowerCase()).filter(Boolean);return !acc.length||acc.includes(file.type)||acc.includes(kind)||acc.includes('*/*');};
-   // 从输入框往外找，最近一层里能收这种文件的选择框
+   // 文件选择框可能属于同页的其他聊天或头像设置。仅使用原输入区内空闲的入口。
+   const owner=uploadOwner(editor);
    for(let root=editor.parentElement,d=0;root&&d<12;root=root.parentElement,d++){
-     const list=[...root.querySelectorAll('input[type=file]:not([disabled]):not([capture])')].filter(n=>!ownUi(n)&&ok(n));
+     const list=[...root.querySelectorAll('input[type=file]:not([disabled]):not([capture])')].filter(n=>
+       !ownUi(n)&&ok(n)&&!n.files.length&&uploadOwner(n)===owner);
      if(list.length)return list;
+     if(root===owner)break;
    }
    return [];
  }
  async function attach(file,{editor,current,resolveEditor,cancelled}){
    if(resolveEditor)editor=resolveEditor();
-   if(!editor||!current())throw Error('请在原聊天输入框就绪后重新打开媒体栏。');
+   // 等待预览、聚焦和网页事件都可能切走聊天。每次把文件交给网页前重新确认。
+   const check=()=>{
+     if(!editor||cancelled?.()||!current())throw Error('请在原聊天输入框就绪后重新打开媒体栏。');
+   };
+   check();
    clearAttachment?.();
    {
      const transfer=()=>{const t=new DataTransfer();t.items.add(file);return t;};
      // 1. 文件选择框
      for(const input of nearbyFileInputs(editor,file).slice(0,3)){
        const before=blobMedia();
-       try{input.files=transfer().files;input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}));}catch{continue;}
+       check();
+       if(!input.isConnected || input.files.length || uploadOwner(input)!==uploadOwner(editor))continue;
+       try{input.files=transfer().files;input.dispatchEvent(new Event('input',{bubbles:true}));}catch{continue;}
+       check();
+       if(!input.isConnected || uploadOwner(input)!==uploadOwner(editor))throw Error('附件入口已变化，请核对原聊天。');
+       try{input.dispatchEvent(new Event('change',{bubbles:true}));}catch{continue;}
        if(await previewAppeared(before,cancelled))return '已加入聊天附件，请核对预览后发送';
        // 网页读完文件会把选择框清空：预览没认出来也算交上去了，别再粘贴一份造成重复
        if(!input.files?.length)return '已交给网页，请核对附件预览后发送';
@@ -319,17 +333,26 @@
      // 2. 粘贴进输入框
      {
        const before=blobMedia();
-       try{editor.focus();const data=transfer();editor.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));}catch{}
+       check();
+       editor.focus();
+       check();
+       try{const data=transfer();editor.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));}catch{}
        if(await previewAppeared(before,cancelled))return '已加入聊天附件，请核对预览后发送';
      }
      // 3. 拖放到聊天区
      {
-       const before=blobMedia(),target=editor.closest('[role="main"],main,form')||editor;
-       try{const data=transfer();for(const type of ['dragenter','dragover','drop'])target.dispatchEvent(new DragEvent(type,{dataTransfer:data,bubbles:true,cancelable:true}));}catch{}
+       const before=blobMedia(),target=editor.closest(uploadScope)||editor;
+       check();
+       const data=transfer();
+       for(const type of ['dragenter','dragover','drop']){
+         check();
+         try{target.dispatchEvent(new DragEvent(type,{dataTransfer:data,bubbles:true,cancelable:true}));}catch{break;}
+       }
        if(await previewAppeared(before,cancelled,4500))return '已加入聊天附件，请核对预览后发送';
      }
    }
    // 都不行：留一个附件草稿，手动拖进去或保存后再添加
+   check();
    const chip=node('aside',null,document.getElementById('ct-ui')||document.body);chip.className='bt-file-chip';chip.dataset.trOwned='1';
    const link=node('a','附件草稿 · '+file.name,chip),url=URL.createObjectURL(file);link.href=url;link.download=file.name;link.draggable=true;
    link.onclick=e=>{if(!current())e.preventDefault();};

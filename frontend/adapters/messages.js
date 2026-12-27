@@ -26,11 +26,18 @@ function threadIdFor(el) {
 }
 function messageAdapter(site) {
   const rules = site.messages();
+  // 只有聊天地址和 DOM 标识同时存在时才补充范围。联系人、提醒及旧记录的标识保持原样。
+  function sessionKey(el, mark) {
+    if (!rules.draftAddress || !threadIdFor(el)) return mark;
+    const address = rules.draftAddress(true);
+    return address ? JSON.stringify([mark, address]) : mark;
+  }
   const picker = ['[data-testid*="emoji-picker" i]','[role=dialog][aria-label*="emoji" i]',
     '[role=dialog][aria-label*="表情"]','emoji-picker','[class*="emoji-picker" i]',
     '[class*="EmojiPicker"]',site.emojiPicker].filter(Boolean).join(',');
   return {
     ...rules,
+    sessionKey,
     picking: rules.picking || ((el, target) => {
       if(!el)return false;
       if(!target)return [...document.querySelectorAll(picker)].some(n=>n.getClientRects().length &&
@@ -48,7 +55,7 @@ function messageAdapter(site) {
       if (!el || !mark || site.pendingThread?.(mark)) return null;
       if (rules.draftKey) return rules.draftKey(mark);
       if (rules.hasThread) return rules.hasThread() ? mark : null;
-      if (threadIdFor(el)) return mark;
+      if (threadIdFor(el)) return sessionKey(el, mark);
       if (rules.draftAddress) return rules.draftAddress();
       return rules.draftRoute?.test(location.pathname) ? location.pathname : null;
     },
@@ -183,12 +190,5 @@ function scanMessages() {
     if (list) for (const el of genericTexts(list)) if (nearScreen(el) && isMessageText(el)) result.add(el);
   }
   messageRules.finish?.(result);
-  // 同一条消息里嵌套的文字容器只留最外层（避免一条消息出两份译文）
-  for (const el of [...result])
-    for (const o of result)
-      if (o !== el && o.contains(el)) {
-        result.delete(el);
-        break;
-      }
-  return result;
+  return outermostMessages(result);
 }

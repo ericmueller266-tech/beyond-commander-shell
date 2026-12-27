@@ -18,6 +18,17 @@ internal sealed partial class PanelApp
     List<SignalProcessMatch.Running> Procs(string image) => SignalProcessMatch.List(image).Where(p => Places.ProcessFilter?.Invoke(p.Exe) ?? true).ToList();
     public bool StopAccountsOnExit;
 
+    public void StopStartedAccounts()
+    {
+        // 已启动 Signal 的任务可能还没登记运行记录，等它处理取消后再取快照。
+        if (!Queue.Shutdown()) Store.Log("Signal 启动任务未在退出期限内结束");
+        foreach (var row in Store.GetRuntime().OfType<JsonObject>())
+        {
+            try { Runner.StopOne(PanelStore.Str(row["name"])); }
+            catch (Exception e) { Store.Log("stop on exit: " + e.Message); }
+        }
+    }
+
     // ---------------- 托盘账号编号 ----------------
 
     sealed record TrayEntry(int Pid, string Number, SignalTrayPresenter Badge);
@@ -107,7 +118,7 @@ internal sealed partial class PanelApp
                     catch { image = W.ProcessImage((uint)p.Id); }
                     if (!string.Equals(image, exe, StringComparison.OrdinalIgnoreCase)) continue;
                     // Program.Main dispatches the helper modes before Core.Start.
-                    string[] argv = AccountRunner.SplitCommandLine(W.CommandLineOf((uint)p.Id));
+                    string[] argv = W.SplitCommandLine(W.CommandLineOf((uint)p.Id));
                     if (argv.Length == 0 || argv.Length > 1 && argv[1] is
                         "--signal-panel" or "--signal-bridge" or "--guard" or "--extract-speech" or "--after-update-exit") continue;
                     if (!p.HasExited) return true;

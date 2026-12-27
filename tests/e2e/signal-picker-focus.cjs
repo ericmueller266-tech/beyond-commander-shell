@@ -4,6 +4,8 @@ const {pathToFileURL}=require('node:url');
 const {chromium}=require('playwright');
 const {buildSync}=require('esbuild');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'signal-picker-'));
+// 编译编辑器、启动浏览器之前也可能失败，临时目录归当前测试进程所有。
+process.once('exit',()=>fs.rmSync(dir,{recursive:true,force:true,maxRetries:3}));
 fs.copyFileSync(path.resolve(process.argv[2],'signal-desktop.js'),path.join(dir,'bundle-isolated.js'));
 fs.writeFileSync(path.join(dir,'bundle-main.js'),'');
 process.argv[2]=dir;

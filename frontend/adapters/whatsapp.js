@@ -247,16 +247,8 @@ function whatsapp() {
       return !!area && area!==b;
     },
     watchCaption(el){
-      const area=captionArea(el);
-      if(!area)return null;
-      const media=()=>[...area.querySelectorAll('img,video,canvas,[aria-selected=true],[aria-current=true]')]
-        .filter(n=>!el.contains(n) && !n.closest('[data-emoji]'));
-      const before=media(),src=before.map(n=>n.getAttribute('src'));
-      return ()=>{
-        const now=media();
-        return area===captionArea(el) && now.length===before.length &&
-          now.every((n,i)=>n===before[i] && n.getAttribute('src')===src[i]);
-      };
+      // Album thumbnails can be buttons. Keep them in the attachment snapshot.
+      return watchPreviewMedia(el,captionArea,'[data-emoji],[data-tr-owned]');
     },
     inlineComposer(el) {
       const preview=captionArea(el);
@@ -402,6 +394,7 @@ function whatsapp() {
       // WhatsApp 侧边栏拖动
       let resizeHandle = null;
       let sidebarContainer = null;
+      let borderStyle, sidebarSize;
 
       function findSidebarContainer() {
         const side = document.querySelector('#side');
@@ -421,23 +414,40 @@ function whatsapp() {
         sidebarContainer.style.setProperty('min-width', w + 'px', 'important');
         sidebarContainer.style.setProperty('max-width', w + 'px', 'important');
         sidebarContainer.style.setProperty('flex', '0 0 ' + w + 'px', 'important');
-        if (resizeHandle) {
-          const r = sidebarContainer.getBoundingClientRect();
-          resizeHandle.style.left = r.right - 4 + 'px';
-        }
+        positionHandle();
       }
 
       function setupSidebarResize() {
-        if (document.getElementById('ct-resize-handle')) return;
-
-        sidebarContainer = findSidebarContainer();
-        if (!sidebarContainer) return;
-
-        const borderStyle = document.createElement('style');
+        const next = findSidebarContainer();
+        if (next === sidebarContainer && resizeHandle?.isConnected && borderStyle?.isConnected) return;
+        sidebarSize?.disconnect();
+        sidebarContainer = next;
+        if (!next) {
+          resizeHandle?.remove();
+          return;
+        }
+        // The site may remount either the contact column or its sibling handle.
+        // Keep a single set of document listeners across both replacements.
+        if (!resizeHandle) createSidebarHandle();
+        if (!borderStyle.isConnected) document.head.append(borderStyle);
+        if (!resizeHandle.isConnected) document.body.append(resizeHandle);
+        sidebarSize.observe(next);
+        if (cfg.sidebarWidth >= 180) applyWidth(cfg.sidebarWidth);
+        else positionHandle();
+      }
+      function positionHandle() {
+        if (sidebarContainer?.isConnected) {
+          resizeHandle.style.left = sidebarContainer.getBoundingClientRect().right - 4 + 'px';
+        }
+      }
+      function createSidebarHandle() {
+        sidebarSize = new ResizeObserver(positionHandle);
+        borderStyle = document.createElement('style');
         borderStyle.id = 'ct-border-style';
         borderStyle.textContent = `
-            [data-testid="drawer-left"],
-            [data-testid="drawer-middle"] {
+            /* 只收起空占位。个人资料、联系人表单和附件面板也会复用这些抽屉。 */
+            [data-testid="drawer-left"]:empty,
+            [data-testid="drawer-middle"]:empty {
                 border: none !important;
                 border-inline-start: none !important;
                 border-left: none !important;
@@ -447,56 +457,48 @@ function whatsapp() {
                 margin: 0 !important;
             }
         `;
-        document.head.append(borderStyle);
-
         resizeHandle = make('div');
         resizeHandle.id = 'ct-resize-handle';
         resizeHandle.dataset.trOwned = '1';
         resizeHandle.style.cssText =
           'position:fixed;top:0;width:10px;height:100vh;cursor:col-resize;z-index:99999;background:transparent;';
-        document.body.append(resizeHandle);
-
-        if (cfg.sidebarWidth > 180) applyWidth(cfg.sidebarWidth);
-        else
-          setTimeout(() => {
-            const r = sidebarContainer.getBoundingClientRect();
-            resizeHandle.style.left = r.right - 4 + 'px';
-          }, 200);
-
-        let sx, sw;
+        let dragging = false;
         resizeHandle.addEventListener('pointerdown', (e) => {
-          if (e.button !== 0) return;
-          sx = e.clientX;
-          sw = sidebarContainer.getBoundingClientRect().width;
-          resizeHandle.setPointerCapture(e.pointerId);
+          if (dragging || e.button !== 0 || !sidebarContainer?.isConnected) return;
+          const sx = e.clientX, sw = sidebarContainer.getBoundingClientRect().width;
+          const { pointerId } = e;
+          resizeHandle.setPointerCapture(pointerId);
           e.preventDefault();
           e.stopPropagation();
-          document.body.style.cursor = 'col-resize';
-          document.body.style.userSelect = 'none';
+          dragging = true;
+          const { style } = document.body;
+          const { cursor, userSelect } = style;
+          style.cursor = 'col-resize';
+          style.userSelect = 'none';
+          // 拖动途中手柄可被卸载，浏览器会把 lostpointercapture 发给文档。
+          // 只在拖动期间监听，退出时避免覆盖网站新写的样式。
+          const events = new AbortController();
+          const options = { capture: true, signal: events.signal };
+          const end = event => {
+            if (event.type !== 'blur' && event.pointerId !== pointerId) return;
+            events.abort();
+            dragging = false;
+            if (resizeHandle.hasPointerCapture(pointerId)) resizeHandle.releasePointerCapture(pointerId);
+            if (style.cursor === 'col-resize') style.cursor = cursor;
+            if (style.userSelect === 'none') style.userSelect = userSelect;
+            save();
+          };
+          for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+            document.addEventListener(type, end, options);
+          window.addEventListener('blur', end, { signal: events.signal });
+          document.addEventListener('pointermove', event => {
+            if (event.pointerId !== pointerId || !resizeHandle.hasPointerCapture(pointerId)) return;
+            const width = Math.max(180, Math.min(sw + event.clientX - sx, innerWidth * 0.55));
+            applyWidth(width);
+            cfg.sidebarWidth = Math.round(width);
+          }, options);
         });
-
-        document.addEventListener('pointermove', (e) => {
-          if (!resizeHandle.hasPointerCapture(e.pointerId)) return;
-          let nw = Math.max(180, Math.min(sw + e.clientX - sx, innerWidth * 0.55));
-          applyWidth(nw);
-          cfg.sidebarWidth = Math.round(nw);
-        });
-
-        const end = (e) => {
-          if (!resizeHandle.hasPointerCapture(e.pointerId)) return;
-          resizeHandle.releasePointerCapture(e.pointerId);
-          document.body.style.cursor = '';
-          document.body.style.userSelect = '';
-          save();
-        };
-        document.addEventListener('pointerup', end);
-        document.addEventListener('pointercancel', end);
-        window.addEventListener('resize', () => {
-          if (sidebarContainer && resizeHandle) {
-            const r = sidebarContainer.getBoundingClientRect();
-            resizeHandle.style.left = r.right - 4 + 'px';
-          }
-        });
+        window.addEventListener('resize', positionHandle);
       }
       return {
         setupSidebarResize,

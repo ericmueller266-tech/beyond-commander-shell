@@ -6,7 +6,19 @@ const UI = path.resolve(process.argv[2]);
 // 界面的安全策略不允许 eval：不用 waitForFunction，自己轮询
 async function until(page, fn, timeout = 8000) {
   const end = Date.now() + timeout;
-  for (;;) { if (await page.evaluate(fn).catch(() => false)) return; if (Date.now() > end) throw Error('timed out: ' + fn); await page.waitForTimeout(100); }
+  for (;;) {
+    if (await page.evaluate(fn)) return;
+    if (Date.now() > end) {
+      const state=await page.evaluate(()=>{
+        const v=document.querySelector('.aurora .wall-video'),root=document.documentElement;
+        return {hidden:document.hidden,smooth:root.hasAttribute('data-smooth'),compat:document.body.classList.contains('g-compat'),
+          reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,hasVideo:!!v,blob:v?.src.startsWith('blob:'),
+          paused:v?.paused,ready:v?.readyState,error:v?.error?.code,network:v?.networkState,events:window.wallEvents};
+      });
+      throw Error('timed out: '+fn+' '+JSON.stringify(state));
+    }
+    await page.waitForTimeout(100);
+  }
 }
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.BEYOND_TEST_BROWSER || undefined, headless: true });
@@ -16,6 +28,10 @@ async function until(page, fn, timeout = 8000) {
     const errors = []; page.on('pageerror', e => {errors.push(e.message);console.error(e.message)});
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.addInitScript(() => {
+      window.wallEvents=[];
+      for(const type of ['error','playing','loadeddata','pause','stalled','abort'])addEventListener(type,e=>{
+        if(e.target.tagName==='VIDEO')wallEvents.push(type);
+      },true);
       const battery = new EventTarget();
       battery.charging = true;
       Object.defineProperty(navigator, 'getBattery', { value: async () => battery });
@@ -98,7 +114,7 @@ async function until(page, fn, timeout = 8000) {
     await page.evaluate(()=>{const key='cmd:appearance:v1',p=JSON.parse(localStorage.getItem(key));delete p.playVideo;localStorage.setItem(key,JSON.stringify(p));});
     // 重开：视频从本机存储读回来接着播
     await page.reload(); await page.evaluate(() => document.querySelector('.splash')?.remove());
-    await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && v.src.startsWith('blob:') && !v.paused; });
+    await until(page, () => { const v = document.querySelector('.aurora .wall-video'); return v && v.src.startsWith('blob:') && !v.paused && v.readyState>=2 && v.currentTime>0; });
     await until(page,()=>document.documentElement.hasAttribute('data-shared-wall')&&window.lastFrame?.[1]===true&&window.lastFrame[2]===81);
     const turnOff=page.evaluate(()=>CommanderAppearance.edit());
     await page.getByLabel('播放动态壁纸').uncheck();
@@ -115,6 +131,23 @@ async function until(page, fn, timeout = 8000) {
     await page.getByRole('button',{name:'取消',exact:true}).click();
     await turnOn;
     assert.equal(await page.locator('.wall-video').count(),0);
+    // 预览期间的视频有独立编号。取消后只留下仍可重新开启的已存视频。
+    const preview=page.evaluate(()=>CommanderAppearance.edit());
+    await input.setInputFiles({name:'second.webm',mimeType:'video/webm',buffer:bytes});
+    await until(page,()=>document.querySelector('.wall-video')?.readyState>=2);
+    await page.getByRole('button',{name:'取消',exact:true}).click();
+    await preview;
+    const keys=await page.evaluate(async()=>{
+      const db=await new Promise((resolve,reject)=>{
+        const r=indexedDB.open('cmd-wall-video');
+        r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+      });
+      try{return await new Promise((resolve,reject)=>{
+        const r=db.transaction('files').objectStore('files').getAllKeys();
+        r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);
+      });}finally{db.close();}
+    });
+    assert.deepEqual(keys,[saved.wallVideo]);
     // Verify different wallpaper crops update the actual SVG stroke and glow.
     const colors = [];
     for (const fill of ['#de763c', '#329acf']) {

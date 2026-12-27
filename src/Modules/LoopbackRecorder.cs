@@ -95,17 +95,24 @@ internal sealed class LoopbackRecorder : IDisposable
     }
 
     // ---- 录音线程
-    double ratio, nextOut, inPos, acc; int accCount;
+    double acc;
+    int accCount, phase;
 
-    void Push(float s)
+    // 录音期间输入采样率固定。每个输入帧积累 OutRate 个单位，满 rate 输出一帧。
+    // 低于 16 kHz 时同一帧可能覆盖两个输出点，高于时仍取区间平均值。
+    internal void Push(float s, int rate)
     {
-        acc += s; accCount++; inPos += 1;
-        if (inPos < nextOut) return;
-        nextOut += ratio;
-        // 把这一小段平均成一个点（相当于先滤掉高频再降采样），够语音识别用
+        acc += s; accCount++;
+        phase += OutRate;
+        if (phase < rate) return;
         double v = acc / accCount; acc = 0; accCount = 0;
         short x = (short)Math.Clamp(Math.Round(v * 32767), short.MinValue, short.MaxValue);
-        lock (gate) samples.Add(x);
+        lock (gate)
+        {
+            samples.Add(x);
+            phase -= rate;
+            if (phase >= rate) { samples.Add(x); phase -= rate; }
+        }
     }
 
     void Run()
@@ -142,7 +149,6 @@ internal sealed class LoopbackRecorder : IDisposable
             else if (tag != 1 && tag != 3) { Error = "不支持这种声音格式"; return; }
             if (channels is <1 or >32 || rate is <8000 or >768000 || block != channels*(bits/8) || (isFloat ? bits != 32 : bits is not (16 or 24 or 32))) { Error = "不支持这种声音格式"; return; }
             if (block <= 0 || (long)block * rate > 16 * 1024 * 1024) { Error = "录音缓冲区过大"; return; }
-            ratio = rate / (double)OutRate; nextOut = ratio;
 
             hr = client.Initialize(0 /* shared */, 0x00020000 /* LOOPBACK */, 10_000_000 /* 1 秒缓冲 */, 0, mix, 0);
             if (hr < 0) { Error = "没能开始录音（" + Hex(hr) + "）"; return; }
@@ -196,7 +202,7 @@ internal sealed class LoopbackRecorder : IDisposable
                                 s=mixer.Mix(s, left, right, center, channels, hasCenter);
                             }
                             float a = Math.Abs(s); if (a > peak) peak = a;
-                            Push(s);
+                            Push(s, rate);
                         }
                     }
                     finally { capture.ReleaseBuffer(frames); }

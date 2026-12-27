@@ -1,0 +1,144 @@
+仓库路径,动作,增加行,删除行,用途与检查
+.github/workflows/build.yml,修改,5,0,触发条件、权限、检查依赖和产物流向，未触发远端执行
+eval/run.mjs,修改,18,7,离线评测，续跑、指标边界与结果来源，未调用远程通道
+eval/score.py,修改,23,10,离线评测，续跑、指标边界与结果来源，未调用远程通道
+eval/variants.py,修改,30,33,离线评测，续跑、指标边界与结果来源，未调用远程通道
+frontend/adapters/google-voice.js,修改,2,1,复核与回归，单图预览、无障碍节点和消息正文，新增账号路径与条目联合限定
+frontend/adapters/messages.js,修改,9,9,复核与回归，会话键、表情判断和正文聚合，旧27及新增同编号地址隔离
+frontend/adapters/pof-page.js,修改,14,24,复核与回归，旧23，后台刷新前安全框草稿和原生输入检查
+frontend/adapters/pof.js,修改,4,3,复核与回归，旧23和27，POF 消息去重与页面观察器注册
+frontend/adapters/secondary.js,修改,7,4,复核与回归，旧25，预览快照、选中缩略图和专属附件观察器优先级
+frontend/adapters/textnow.js,修改,5,1,复核与回归，新增路径和查询会话隔离，单独核对原有哈希路由与布局
+frontend/adapters/whatsapp.js,修改,65,63,复核与回归，旧25和26，视频源、缩略图、侧栏重挂及中断拖动收尾
+frontend/core/safe-composer.js,修改,8,0,复核与回归，旧23和24，草稿缓存、替换、翻译撤销、焦点及切换中止
+frontend/core/translation-contacts.js,修改,3,1,复核与回归，新增同编号会话语言隔离，旧偏好数据保留边界
+frontend/core/translation-scan.js,修改,14,3,复核与回归，旧27，通用正文扫描、滚动对象与祖先链去重
+frontend/patch/background/bt-custom-channels.js,修改,0,34,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/patch/background/bt-data.js,修改,29,17,客户资料包校验、导入和恢复，crm-store、crm-import 或入口回归
+frontend/patch/background/bt-remote-host.js.in,修改,13,20,写入失败时保留残留输入，wa-send-safety 回归
+frontend/patch/background/bt-store.js,修改,35,8,客户资料包校验、导入和恢复，crm-store、crm-import 或入口回归
+frontend/patch/beyond-shell-v2/data.js,修改,37,18,客户资料包校验、导入和恢复，crm-store、crm-import 或入口回归
+frontend/patch/contentscript/bt-translate-core.js,修改,11,5,复核与回归，旧36，部分响应、语言识别和可选请求参数
+frontend/patch/contentscript/wbx-media-draft.js,修改,30,7,复核与回归，旧32，上传框归属、异步交接与预览资源释放
+frontend/patch/contentscript/wbx-translate.js.in,修改,26,11,复核与回归，旧23、24、32、36，页面重建、媒体来源、通道请求与会话撤销
+frontend/patch/home.css,修改,1,1,独立首页快捷方式、Signal 菜单及主题，signal-entry 回归
+frontend/patch/home.js,修改,55,13,独立首页快捷方式、Signal 菜单及主题，signal-entry 回归
+frontend/patch/inject/bt-runtime.js.in,修改,6,2,兼容扩展、资源及宿主交接，核对打包、引用与构建后运行
+frontend/ui/app.js,修改,91,99,工作区恢复与选择、菜单、锁屏、时钟、体检、更新、重复提交，构建后工作台回归
+frontend/ui/glass.css,修改,3,2,工作台资源与界面，入口依赖、主题和工作台构建回归，未穷举每个样式
+frontend/ui/personalize.js,修改,41,9,外观、壁纸、桌宠暂存和恢复，工作台外观回归
+frontend/ui/pet-editor.js,修改,4,2,外观、壁纸、桌宠暂存和恢复，工作台外观回归
+installer/Close-CommanderForSetup.ps1,修改,20,4,静态核对，旧16，自定义名称与升级退出目标，隐藏窗口测试通过
+installer/Prepare-SignalBridge.ps1,修改,6,0,修改复核，工程内临时目录重建成功，新增回退存储验证及 Git 外层工作树限制
+installer/Save-UpgradeFiles.ps1,修改,11,6,调用核对（Save-ProgramFile），旧54，回退文件统一预检及标记恢复，5.1 测试通过
+installer/ShortcutAppearance.ps1,修改,3,3,调用核对（Write-ShortcutIcon），旧17，恢复默认与按钮命名冲突，验证隐藏构造
+installer/signal-branding.patch,修改,2,1,修改复核，同通道重试显示与诊断一致，补丁目标 5 处，生成包通过
+installer/signal-local-info.js,修改,1,1,修改复核，恢复经纬度，东京实景链接回归
+installer/signal-translation-accuracy.patch,修改,3,2,修改复核，译文质量重试和结果分类，补丁目标 8 处，生成包通过
+src/Config.cs,修改,21,11,调用核对（Load），旧1，备注和设置类型、旧格式、备份和延迟写入
+src/Core/Core.C_Engines.cs,修改,33,16,调用核对（hyStart），旧4/6，完整行校验、地址与环境索引
+src/Core/Core.D2_Crm.cs,修改,17,27,调用核对（crmSyncTick），旧1/9，客户资料三方合并、坏文件恢复与占用处理
+src/Core/Core.D3_Ext.cs,修改,1,2,调用核对（navExtensionOpen），旧2，扩展所在用户目录识别
+src/Core/Core.D_Nav.cs,修改,21,16,调用核对（navAction），固定页、地址、历史、H10 当前可见页与旧窗口迟到回执，合成调试连接通过
+src/Core/Core.F2_Layout.cs,修改,18,0,调用核对（activate），旧7，关窗与连接释放，H9 选择启动中的记录与已接管窗口，前台实机待测
+src/Core/Core.F4_Hold.cs,修改,46,30,调用核对（workbenchState），首帧过渡、窗口显示时机与超时边界，--window-ready 合成回归通过
+src/Core/Core.G_Chrome.cs,修改,29,9,调用核对（openChrome），旧2，Chrome 进程归属和完整路径
+src/Core/Core.H_Ads.cs,修改,10,6,调用核对（restoreSession），旧2/4/13，环境发现、未读数字与会话恢复
+src/Core/Core.J_AdsProc.cs,修改,8,7,调用核对（findAdsExe），旧12/14，服务退出及活跃列表，未结束实际服务
+src/Core/Core.K_Poll.cs,修改,27,15,调用核对（pollOnce），旧7/14，挂起窗口到期与子进程退出，H9 保留隐藏候选
+src/Core/Core.M_Ipc.cs,修改,1,0,调用核对（registerIpc1），工作台命令、锁定范围、编号分身，H9 选择在途窗口 IPC
+src/Core/Core.N_Health.cs,修改,3,2,调用核对（healthSnapshot），旧10，内存按进程计数与补丁状态
+src/Core/Core.P_Res.cs,修改,11,13,调用核对（resourceTick），旧10，关闭后内存排名与后台资源
+src/Core/Core.S_Maint.cs,修改,49,12,调用核对（registerIpcMaint），旧15，设置导入及手动备份互斥
+src/Core/Core.T_Menu.cs,修改,25,10,调用核对（InitAsync），旧11，菜单选择和尺寸回执按请求归属
+src/Core/Core.U_Bit.cs,修改,13,13,调用核对（openBitImpl），旧3，比特环境索引与不完整列表保护
+src/Core/Core.W4_Release.cs,修改,11,4,调用核对（releaseWs），旧5，标签完整地址去重，保留聊天片段，H9 重复点击复用启动记录
+src/Host/Bridge.cs,修改,1,1,调用核对（Invoke），宿主消息路由和异步应答，H9 selectStarting 契约
+src/Js.cs,修改,14,0,调用核对（SetInterval），旧1，JSON 延迟加载检查及定时任务
+src/Modules/BitBrowser.cs,修改,32,10,调用核对（findExe），旧3，分页完成性、端点与客户端调用
+src/Modules/ExtensionManifests.cs,修改,2,2,调用核对（Read），旧62，禁用扩展展示规则
+src/Modules/LoopbackRecorder.cs,修改,15,9,调用核对（Run），旧61，十种采样率和波形回归
+src/Modules/Maintenance.cs,修改,17,3,调用核对（DailyBackupCore），旧1/52/53，恢复快照与中断回退预检
+src/Modules/PatchMonitor.cs,修改,11,2,调用核对（tick），人工复查时旧请求失效
+src/Modules/PatchStore.cs,修改,45,18,调用核对（PatchStore），旧52，环境归属、占用保护及仅备份恢复
+src/Modules/SecureFile.cs,修改,9,1,调用核对（Run），明文编码与本机合成数据加密读写
+src/Modules/SharedReplies.cs,修改,48,13,调用核对（RunRepliesPipe），旧51/53，管道、首次编辑合并、重复提交
+src/Modules/Small.cs,修改,7,1,调用核对（Identify），旧8，Win32 目录身份及分身验证
+src/Native.cs,修改,20,0,调用核对（CommandLineOf），旧2，命令行边界和句柄释放
+src/SignalBridge/BridgeAdultGifs.cs,修改,6,6,修改复核，移除失败搜索的积压条目，活跃结果上限及重试淘汰回归，已编入面板回归
+src/SignalBridge/BridgeLibraries.cs,修改,3,2,修改复核，共享库管道帧与宿主共用 4 MiB 上限，已编入面板回归
+src/SignalBridge/BridgeMedia.cs,修改,6,11,修改复核，同长度替换 ETag、范围请求、撤回回归，已编入面板回归
+src/SignalBridge/BridgeMediaFormat.cs,修改,7,6,修改复核，GIF 失败不重复启动，视频保留备选编码，已编入面板回归
+src/SignalBridge/BridgeTranslation.Ai.cs,修改,18,8,修改复核，结束原因与首候选严格对应，截断回包验证，已编入面板回归
+src/SignalBridge/BridgeTranslation.Diagnostic.cs,修改,1,3,修改复核，截断预览拒绝及诊断分类，已编入面板回归
+src/SignalBridge/BridgeTranslation.Hy.cs,修改,3,3,修改复核，混元译文结束状态验证，已编入面板回归
+src/SignalBridge/BridgeTranslation.cs,修改,19,10,修改复核，繁忙通道取消 1000 项即时移除，优先与同级顺序保留，已编入面板回归
+src/SignalPanel/ChannelLibrary.cs,修改,5,1,修改复核，2 MiB 临界配置保存重读，与 Node 对照，已编入面板回归
+src/SignalPanel/PanelAccounts.cs,修改,14,29,修改复核，启动队列去重和取消，假进程验证，已编入面板回归
+src/SignalPanel/PanelApp.Accounts.cs,修改,14,17,修改复核，导入账号移出前登记旧身份，桌面视图缓存失效，已编入面板回归
+src/SignalPanel/PanelApp.Background.cs,修改,12,1,修改复核，退出时关闭排队及在途任务，已编入面板回归
+src/SignalPanel/PanelData.cs,修改,16,8,修改复核，登记持久写入和导入资料安全迁移，已编入面板回归
+src/SignalPanel/PanelHost.cs,修改,1,8,修改复核，退出时先停止启动队列再读取运行表，已编入面板回归
+src/SignalPanel/PanelStore.cs,修改,62,42,修改复核，主表与副本恢复、行格式和身份检查，合成故障通过，已编入面板回归
+tests/branddialog/Program.cs,修改,18,3,调用核对（Check），旧67，标签末行和长文滚动可达
+tests/chinese-media-regression.md,修改,7,0,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/devicecheck/Test.cs,修改,1,1,调用核对（Write），增加 175% 缩放，Win32 子窗顺序及区域通过
+tests/dialogcover/Program.cs,修改,1,0,调用核对（Host），旧66，子进程停靠与无响应测试通过
+tests/e2e/ai-scan.cjs,修改,15,0,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/composer-render.cjs,新增,51,0,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/crm-import.cjs,新增,67,0,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/crm-store.cjs,修改,71,0,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/history-scan-benchmark.cjs,新增,73,0,复核与回归，新增可重复基准，比较两份构建的节点顺序、身份及扫描中位耗时
+tests/e2e/host-loading.cjs,修改,214,3,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv，恢复中窗口多次选择与加载遮罩
+tests/e2e/multi-page.cjs,修改,83,9,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/nav-clock.cjs,修改,22,0,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/pet-actions.cjs,修改,16,0,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/safe-composer.cjs,修改,13,0,复核与回归，旧24，工具栏全部及部分重建、连续发送与原稿保留
+tests/e2e/settings-layout.cjs,修改,25,0,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/signal-desktop.cjs,修改,18,1,复核与回归，旧70，Signal 桌面发送链、预览与误选断言，新增断线与恢复后的引用保护
+tests/e2e/signal-entry.cjs,修改,133,0,修改复核，新增启动页、上限、导入、主题和监听用例，运行归统一 E2E，语法通过
+tests/e2e/signal-picker-focus.cjs,修改,2,0,复核与回归，旧68，独立选择器焦点与临时编译目录退出清理
+tests/e2e/signal-translation-panels.cjs,修改,111,17,修改复核，隔离回环替代逐请求拦截，Edge 和 Chromium 实测三种尺寸，语法通过
+tests/e2e/sites-send-safety.cjs,修改,153,4,复核与回归，旧23、32，平台入口、附件替换、无 ID 及同 ID 跨账号隔离
+tests/e2e/translator-single-instance.cjs,修改,25,0,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/video-wallpaper.cjs,修改,35,2,浏览器回归，场景、断言和构建入口核对，执行范围见 tests.csv
+tests/e2e/wa-bubble-style.cjs,修改,3,1,复核与回归，旧69，气泡样式及未捕获异常断言
+tests/e2e/wa-language.cjs,修改,46,2,复核与回归，旧26，语言、凭据更新、侧栏替换和拖动中断
+tests/e2e/wa-login-guard.cjs,修改,6,0,静态核对，登录、手机号关联与搜索放行
+tests/e2e/wa-send-safety.cjs,修改,77,1,复核与回归，旧25和35，预览复用、选中项改变、可信输入失败保留
+tests/eval-run.cjs,新增,44,0,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/fixtures/safe-panel.cjs,修改,9,5,静态核对，闭合安全框的元素测量和可点击判定
+tests/launch/BrowserProfiles.cs,新增,331,0,调用核对（CheckBrowserProfiles），旧2至8及10至14，多开、地址和目录回归，H9/H10 启动选择与旧窗口未响应通过
+tests/launch/FinalHardening.cs,修改,26,2,调用核对（CheckFinalHardening），旧60及恢复前置检查，合成并发测试通过
+tests/launch/Program.cs,修改,161,1,调用核对（Main），旧1/11/15/61，文件和发送通过，原生前台及 WebView2 未通过
+tests/launch/StorageSnapshots.cs,新增,82,0,调用核对（CheckStorageSnapshots），旧52/53，主文件占用、备份归属和恢复预览
+tests/launch/TransportChecks.cs,修改,41,0,调用核对（Run），旧51，大帧管道和下载任务通过
+tests/launch/WindowReady.cs,新增,71,0,新增背景慢页、选中页、切换、关闭及原生回退，合成宿主通过
+tests/patch-inject.cjs,修改,17,3,复核与回归，旧65和71，宿主接口存在及主世界全局属性不新增
+tests/securefile/Program.cs,修改,6,0,静态核对，非法 UTF-8、并发写、取消旧任务和 DPAPI 通过
+tests/setup-close-title.ps1,修改,70,0,静态核对，旧16/17，5.1 主窗退出、隐藏图标对话框通过
+tests/signal-dynamic-port.mjs,修改,22,11,修改复核，双随机回环端口与补丁存在性断言，生成包验证通过
+tests/signal-import.ps1,修改,20,3,修改复核，隔离已知目录扫描，导入和兼容存储实测通过
+tests/signal-independent.ps1,修改,1,1,修改复核，UTF-8 标记，双 PowerShell 独立运行通过
+tests/signal-panel-store.ps1,修改,29,2,修改复核，原始和打包脚本合成损坏、缺失及备份恢复验证
+tests/signal-panel-store/AccountAdminTests.cs,修改,13,1,修改复核，账号移出及登记中断，已编入面板测试
+tests/signal-panel-store/AccountTests.cs,修改,33,0,修改复核，启停、取消、快照变更，已编入面板测试
+tests/signal-panel-store/AdultGifTests.cs,修改,14,0,修改复核，失败词重试及容量，已编入面板测试
+tests/signal-panel-store/DataTests.cs,修改,29,1,修改复核，删除与迁移、缺失主表、导入隔离，已编入面板测试
+tests/signal-panel-store/ExtrasTests.cs,修改,19,0,修改复核，统一库临界容量，已编入面板测试
+tests/signal-panel-store/MediaTests.cs,修改,26,3,修改复核，同长度替换和 GIF 失败回调次数，已编入面板测试
+tests/signal-panel-store/Program.cs,修改,49,1,修改复核，存储损坏和副本恢复，默认测试入口 ALL PASS，已编入面板测试
+tests/signal-panel-store/StabilityTests.cs,修改,28,0,修改复核，退出清理和并发稳定性，已编入面板测试
+tests/signal-panel-store/TranslationTests.cs,修改,48,0,修改复核，截断候选、诊断和队列取消，已编入面板测试
+tests/signal-prepared-storage.mjs,新增,50,0,修改复核，生成脚本 2 MiB 重读、独立迁移、清理和阻断路径通过
+tests/signal-startup.ps1,修改,1,1,修改复核，UTF-8 标记，双 PowerShell 启动验证通过
+tests/test_eval_score.py,新增,139,0,测试职责、夹具隔离与工作流调用核对，独立执行范围见 tests.csv
+tests/translate-core.test.cjs,修改,9,0,复核与回归，旧36，部分译文拒绝和通道参数单测
+tests/translation-dialogue.cjs,修改,45,2,复核与回归，旧36，实际构建的请求和诊断两条路径
+tests/translation-pipeline.cjs,修改,14,0,复核与回归，旧27，嵌套消息去重及超长列表
+tests/translation-review.cjs,修改,17,3,复核与回归，旧31，缺失及截断构建的有界提取
+tests/upgrade-panel-flag.ps1,修改,24,0,静态核对，旧54，5.1 旧版标记与损坏回退通过
+tools/assets/signal-translation-panels.css,修改,8,0,修改复核，翻译面板布局，真实三种视口验证
+tools/diagnostic-privacy.cjs,修改,4,3,修改复核，同通道重试分类和导出，语法通过
+tools/prepare-signal-node.cjs,修改,74,0,修改复核，独立导入迁移、主表缺失保护和恢复副本、统一库容量，生成包验证，语法通过
+tools/signal-ui-fixes.cjs,修改,19,5,修改复核，当地信息乱序和会话翻译提示，保留 749 语言刷新，语法通过

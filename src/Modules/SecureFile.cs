@@ -10,6 +10,7 @@ namespace BeyondShell;
 // 文件格式：开头 "BTDP1\n" + DPAPI 密文。没有这个开头的是旧版明文，照常读，下次保存时改成加密。
 internal static class SecureFile
 {
+    static readonly UTF8Encoding StrictUtf8 = new(false, true);
     static readonly byte[] MAGIC = Encoding.ASCII.GetBytes("BTDP1\n");
     static readonly byte[] ENTROPY = Encoding.UTF8.GetBytes("BeyondCommander.LocalData.v1");
 
@@ -59,8 +60,15 @@ internal static class SecureFile
         if (IsProtected(raw)) { plain = false; return Encoding.UTF8.GetString(Run(raw[MAGIC.Length..], false)); }
         plain = true;
         int skip = raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF ? 3 : 0;   // 和 ReadAllText 一样去掉 BOM
-        return Encoding.UTF8.GetString(raw, skip, raw.Length - skip);
+        // 替换非法字节会把受损的旧资料伪装成合法 JSON，随后加密迁移会永久丢掉原字节。
+        try { return StrictUtf8.GetString(raw, skip, raw.Length - skip); }
+        catch (DecoderFallbackException ex) { throw new InvalidDataException("旧版资料的文字编码损坏", ex); }
     }
+    // 文件被占用或目录无权限时，不能把过期的 .bak 当作当前资料继续保存。
+    internal static bool IsContentError(Exception error) => error is
+        UnreadableException or DurableFile.BlankException or InvalidDataException or
+        System.Text.Json.JsonException or ArgumentException or InvalidOperationException;
+
     public static string ReadText(string path) => ReadText(path, out _);
 
     public static byte[] Protect(string text)

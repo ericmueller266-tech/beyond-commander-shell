@@ -23,7 +23,7 @@ using BeyondShell;
     }finally{Directory.Delete(dir,true);}
     Console.WriteLine("PASS UI integrity");
 }
-foreach(uint dpi in new uint[]{96,120,144,192}){
+foreach(uint dpi in new uint[]{96,120,144,168,192}){
     foreach(int top in new[]{0,24,48,72}){
         if(BrowserRegion.SignalTop(0,600+top,600.1,dpi)!=top || BrowserRegion.SignalTop(top,600,600,dpi)!=top)
             throw new Exception("Signal menu bounds");

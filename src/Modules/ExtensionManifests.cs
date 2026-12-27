@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace BeyondShell;
 
 // 读谷歌分身里装了的扩展（Default/Extensions/<编号>/<版本>/manifest.json）：名字、有没有工具栏按钮、弹窗页面。
-// 停用的、已卸载待清理的不列。名字是 __MSG_xxx__ 的到 _locales 里找（先中文）。
+// 停用的扩展仍显示并标为关闭。名字是 __MSG_xxx__ 的到 _locales 里找（先中文）。
 internal static class ExtensionManifests
 {
     internal sealed class Item { public string id, name, popup; public bool off; }
@@ -64,7 +64,7 @@ internal static class ExtensionManifests
         foreach (var (id, setting) in settings)
         {
             if (!System.Text.RegularExpressions.Regex.IsMatch(id, "^[a-p]{32}$")) continue;
-            bool off = Disabled(setting);   // 关着的也列出来，标“已关闭”（以前不列，全关着时只显示“没有装”，让人摸不着头脑）
+            bool off = Disabled(setting);
             double loc = J.IsNum(J.Get(setting, "location")) ? J.Num(J.Get(setting, "location")) : 0;
             if (loc is 5 or 10) continue;   // Chrome 自带的组件
             string rel = J.S(setting, "path");

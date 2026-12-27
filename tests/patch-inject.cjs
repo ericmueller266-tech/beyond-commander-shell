@@ -28,6 +28,17 @@ test('a clean build supplies the migration extension, desktop bundles and worksp
   assert.match(main, /f\[1\]\.call\(window, priv\)/);
 });
 
+test('workspace calls belong to the shipped host bridge', () => {
+  const bridge = fs.readFileSync(path.join(__dirname,'../src/Host/Bridge.cs'),'utf8');
+  const literal = bridge.match(/window\.bt = (\{[\s\S]*?\n  \});/);
+  assert.ok(literal, 'host API declaration');
+  const methods = vm.runInNewContext('('+literal[1]+')');
+  const ui = fs.readFileSync(path.join(tmp,'../ui/app.js'),'utf8');
+  const calls = new Set(Array.from(ui.matchAll(/\bapi\.(\w+)\s*\(/g),m=>m[1]));
+  assert.ok(calls.has('state') && calls.has('healthSnapshot'));
+  assert.deepEqual([...calls].filter(name=>typeof methods[name]!=='function'),[]);
+});
+
 test('only message mirrors participate in the submitted body check',()=>{
   const reader=cs.match(/const string ReadSendEditor = """([\s\S]*?)""";/)[1];
   const bodyField=vm.runInNewContext('('+reader.match(/function bodyField\(name\)[\s\S]*?\n        }/)[0]+')');
@@ -137,10 +148,13 @@ test('main world bundle leaks no new globals on chat sites', () => {
   // 网页环境里只运行补丁原有的网页环境脚本；转接只在指挥舱自己的页面上启用
   const window = { top: null, location: { href: 'https://web.whatsapp.com/', origin: 'https://web.whatsapp.com' } };
   window.top = window;
-  const before = new Set(Object.keys(window));
   const doc = { addEventListener() {}, dispatchEvent() { return true; }, documentElement: {}, querySelector() { return null; }, querySelectorAll() { return []; } };
-  const ctx = vm.createContext({ window, location: window.location, document: doc, setInterval() {}, console: { error() {} }, Event: class {}, CustomEvent: class {} });
+  Object.assign(window,{window,document:doc,setInterval(){},console:{error(){}},Event:class{},CustomEvent:class{}});
+  const ctx = vm.createContext(window);
+  const keys = () => vm.runInContext('Reflect.ownKeys(globalThis)',ctx);
+  const before = new Set(keys());
   vm.runInContext(main, ctx);
-  const added = Object.keys(window).filter(k => !before.has(k));
+  const added = Array.from(keys()).filter(k => !before.has(k));
+  assert.deepEqual(added,[],'no additions to the page global');
   assert.ok(!added.includes('chrome'), 'chrome shim must not appear on chat sites');
 });

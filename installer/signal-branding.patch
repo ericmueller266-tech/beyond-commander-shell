@@ -64,7 +64,8 @@ index ed2e342..d70ee6f 100644
 - const rows=read(store),lines=['Beyond Translator · Signal 网页桥 翻译失败记录（不含聊天内容）','版本：'+build,'导出时间：'+now.toLocaleString('zh-CN'),'账号标记：'+account,'当前设置：'+settings,
 + const rows=read(store),lines=['出海指挥舱 · Signal 翻译失败记录（不含聊天内容）','版本：'+build,'导出时间：'+now.toLocaleString('zh-CN'),'账号标记：'+account,'当前设置：'+settings,
    '说明：每条 = 时间、哪一类、选的通道、翻成什么语言、原文是否含中文和字数、结果；下面缩进的是每一步没成的原因。',
-   '“微软免费”通道：微软免费 → 谷歌免费。腾讯混元（本机 127.0.0.1:8991，在指挥舱首页下载）不通时：微软免费 → 谷歌免费。AI 通道没按要求翻译时：严格重试 → 微软免费 → 谷歌免费。',''];
+-  '“微软免费”通道：微软免费 → 谷歌免费。腾讯混元（本机 127.0.0.1:8991，在指挥舱首页下载）不通时：微软免费 → 谷歌免费。AI 通道没按要求翻译时：严格重试 → 微软免费 → 谷歌免费。',''];
++  '翻译失败时保留原文。AI 通道回答或拒绝翻译时，会在同一通道严格重试一次。程序不会自动切换到其他服务。',''];
   for(const e of rows){lines.push(new Date(e.t).toLocaleString('zh-CN')+' '+(e.mode==='reply'?'智能回复':LANE[e.lane]||e.lane)+' 通道='+e.provider+' →'+e.to+' 原文'+(e.han?'含中文':'不含中文')+' '+e.len+' 字  '+e.outcome);for(const s of e.trail||[])lines.push('    '+clean(s));}
 diff --git a/public/translation-productivity.js b/public/translation-productivity.js
 index 37f2755..920d999 100644

@@ -1001,15 +1001,46 @@ async function checkSecondaryInputs(page, ui, site, event) {
     // on the DOM. Voice also uses the same item ID across Google accounts.
     const routes=site.includes('voice.google') ?
       ['/u/0/messages?itemId=t.first','/u/0/messages?itemId=t.second','/u/1/messages?itemId=t.first'] :
-      ['/messaging#/chat/first','/messaging#/chat/second','/messaging#?chatId=third'];
-    await page.locator('main').evaluate(n=>n.removeAttribute('data-conversation-id'));
+      ['/messaging#/chat/first','/messaging#/chat/second','/messaging#?chatId=third',
+        '/messaging?conversationId=room4','/messaging?conversationId=room5',
+        '/messaging/conversations/room6','/messaging/conversations/room7'];
     const visit=url=>page.evaluate(path=>history.replaceState({},'',path),url);
+    // A retained composer may expose the same DOM conversation ID across
+    // different Google accounts or before a route's new thread has painted.
+    const language=page.locator('select[aria-label="发送语言"]');
+    for (const path of routes) {
+      await visit(path);
+      await ui.until(s=>s.field.value==='');
+      assert.equal(await language.inputValue(),'en',site+' inherited a language from a different address');
+      if(path===routes[0])await language.selectOption('zh-CN',{force:true});
+      await ui.fill('field','共享编号草稿 '+path);
+      if(path.includes('conversationId=') || path.includes('/conversations/')){
+        await language.selectOption('ja',{force:true});
+        await visit(path+(path.includes('?')?'&':'?')+'display=compact');
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        assert.equal((await ui.snapshot()).field.value,'共享编号草稿 '+path,path);
+        assert.equal(await language.inputValue(),'ja',path);
+        assert(!/共享编号草稿/.test(await page.evaluate(()=>draft)),path);
+      }
+    }
+    for (const path of routes) {
+      await visit(path);
+      await ui.until(s=>s.field.value==='共享编号草稿 '+path);
+      const expected=path===routes[0]?'zh-CN':path.includes('conversationId=')||path.includes('/conversations/')?'ja':'en';
+      assert.equal(await language.inputValue(),expected,path);
+    }
+    assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊'],[event,'OK']]);
+    console.log('PASS reused thread ID with different addresses',site);
+    await page.locator('main').evaluate(n=>n.removeAttribute('data-conversation-id'));
     for(const path of routes){
       await visit(path);await ui.until(s=>s.field.value==='');
-      await ui.fill('field','Draft '+path);
+      assert.equal(await language.inputValue(),'en',path);
+      if(path.includes('conversationId=') || path.includes('/conversations/'))await language.selectOption('yue',{force:true});
+      await ui.fill('field',routes.indexOf(path)<3?'Draft '+path:'中文原稿 '+path);
     }
     for(const path of routes){
-      await visit(path);await ui.until(s=>s.field.value==='Draft '+path);
+      await visit(path);await ui.until(s=>s.field.value===(routes.indexOf(path)<3?'Draft '+path:'中文原稿 '+path));
+      assert.equal(await language.inputValue(),path.includes('conversationId=')||path.includes('/conversations/')?'yue':'en',path);
     }
     assert.deepEqual(await page.evaluate(()=>sent),[[event,'Hello there 😊'],[event,'OK']]);
     console.log('PASS URL-only draft isolation',site);
@@ -1047,6 +1078,53 @@ async function checkInlinePhoto(page,ui,site){
   await page.locator('form img').evaluate(img=>img.remove());
   await ui.until(s=>s.field.clickable && !s.field.value);
   console.log('PASS inline photo button, blocked stale body and restored composer',site);
+}
+
+async function checkBackgroundRefresh(page, session, ui) {
+  const {frameTree}=await session.send('Page.getFrameTree');
+  const {executionContextId:contextId}=await session.send('Page.createIsolatedWorld',{
+    frameId:frameTree.frame.id,worldName:'bt_patch'
+  });
+  // Exercise the real five-minute callback in the isolated world, including
+  // its reschedule path. Leave all input and translation timers untouched.
+  const expire=async()=>{
+    const r=await session.send('Runtime.evaluate',{contextId,returnByValue:true,expression:`(()=>{
+      const timers=[],original=window.setTimeout;
+      Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+      Object.defineProperty(document,'hidden',{configurable:true,value:true});
+      try{
+        window.setTimeout=(fn,delay,...args)=>delay===300000?-timers.push(fn):original(fn,delay,...args);
+        document.dispatchEvent(new Event('visibilitychange'));
+        if(timers.length!==1)throw Error('Expected one POF timer');
+        timers.shift()();
+        return timers.length;
+      }finally{
+        window.setTimeout=original;
+        delete document.visibilityState;
+        delete document.hidden;
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+    })()`});
+    assert(!r.exceptionDetails,r.exceptionDetails?.exception?.description);
+    return r.result.value;
+  };
+  await ui.fill('field','后台草稿 👩🏽‍💻');
+  assert.equal(await page.locator('#entry').inputValue(),'');
+  assert.equal(await expire(),1,'keep a draft held only by the closed shadow');
+  const chat=id=>page.locator('main').evaluate((n,id)=>n.dataset.conversationId=id,id);
+  await chat('chat-456');
+  await ui.until(s=>s.field.value==='');
+  assert.equal(await expire(),1,'keep the draft for the previous chat');
+  await chat('chat-123');
+  await ui.until(s=>s.field.value==='后台草稿 👩🏽‍💻');
+  await ui.fill('field','');
+  await page.locator('#entry').evaluate(n=>n.value='Native draft');
+  assert.equal(await expire(),1,'keep the native draft');
+  await page.locator('#entry').evaluate(n=>n.value='');
+  const [navigation]=await Promise.all([page.waitForEvent('framenavigated'),expire()]);
+  assert.equal(navigation,page.mainFrame());
+  await page.waitForLoadState();
+  console.log('PASS POF background refresh with current, parked, native and empty drafts');
 }
 
 // Exercise the overlay at normal widths and the guarded native editor
@@ -1121,6 +1199,11 @@ async function safeRoutes(browser){
       assert.deepEqual(errors,[]);
       await checkSecondaryInputs(page,ui,site,event);
       if(event==='click')await checkInlinePhoto(page,ui,site);
+      if(site.includes('pof.')){
+        await page.reload();
+        await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
+        await checkBackgroundRefresh(page,session,await panel(page,session));
+      }
       assert.deepEqual(errors,[]);
       console.log('PASS safe input, IME, replacement, manual edits, emoji, click and Enter',site);
     }
@@ -1167,9 +1250,75 @@ async function startupRoutes(browser){
     assert.deepEqual(errors,[]);
   }finally{await page.close();}
 }
+async function checkAttachmentHandoff(browser) {
+  const page=await browser.newPage();
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  try {
+    await page.setContent('<main><textarea></textarea></main><section id="ui"></section>');
+    await page.addScriptTag({path:require('node:path').resolve(process.argv[2],'..','contentscript','wbx-media-draft.js')});
+    await page.evaluate(()=>{
+      // Keep the real handoff and DOM events, accelerate only media preview polling.
+      const delay=window.setTimeout;
+      window.setTimeout=(fn,ms,...args)=>delay(fn,ms===150?0:ms,...args);
+      const replies={connect:{accounts:['fixture']},list:{items:[{id:1,title:'test'}]},
+        preview:{contentType:'image/gif',base64:'R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='},
+        file:{contentType:'video/mp4',base64:'AQI='}};
+      window.chrome??={};
+      window.chrome.runtime={sendMessage:async ({action})=>({ok:true,value:replies[action]})};
+      window.begin=mode=>{
+        window.events=[];window.done=false;
+        const main=document.querySelector('main'),controller=new AbortController();
+        main.innerHTML='<textarea></textarea>'+(['input','change'].includes(mode)?'<input type=file><input type=file>':'');
+        if(mode==='other')main.innerHTML='<section data-conversation-id="mine"><textarea></textarea></section>'+
+          '<section data-conversation-id="other"><input type=file></section>';
+        if(mode==='occupied'){
+          main.insertAdjacentHTML('afterbegin','<input type=file>');
+          const data=new DataTransfer();
+          data.items.add(new File(['first'],'previous.mp4',{type:'video/mp4'}));
+          main.querySelector('input').files=data.files;
+        }
+        const editor=main.querySelector('textarea');
+        let active=true;
+        for(const type of ['input','change','focus','paste','dragenter','dragover','drop']){
+          main.addEventListener(type,e=>{
+            events.push([type,active]);
+            if(mode===type)active=false;
+            if(['ok','other','occupied'].includes(mode)&&type==='paste'){
+              const preview=document.createElement('video');
+              preview.src=URL.createObjectURL(e.clipboardData.files[0]);
+              main.append(preview);
+            }
+          },{capture:true,signal:controller.signal});
+        }
+        openBeyondMediaDraft({ui:document.querySelector('#ui'),editor,current:()=>active,
+          notify:()=>window.done=true,onClose:()=>controller.abort()});
+      };
+    });
+    for (const mode of ['input','change','focus','paste','dragenter','dragover','ok','other','occupied']) {
+      await page.evaluate(mode=>begin(mode),mode);
+      await page.locator('.bt-media-tile').click();
+      await page.getByRole('button',{name:'作为视频加入草稿'}).click();
+      await page.waitForFunction(()=>done||/原聊天/.test(document.querySelector('#bt-media-drawer [role=status]')?.textContent),null,{timeout:5000});
+      const state=await page.evaluate(()=>({events,done,file:document.querySelector('main input')?.files[0]?.name}));
+      const success=['ok','other','occupied'].includes(mode);
+      assert.equal(state.done,success,mode+' '+JSON.stringify(state.events));
+      assert(state.events.some(([type])=>type===(success?'paste':mode)),mode);
+      if(mode==='other'||mode==='occupied'){
+        assert.equal(state.file,mode==='other'?undefined:'previous.mp4',mode);
+        assert(!state.events.some(([type])=>type==='change'||type==='input'),mode);
+      }
+      assert(state.events.every(([,active])=>active),mode+' must not transfer files to a different chat');
+      await page.evaluate(()=>closeBeyondMediaDraft());
+    }
+    assert.deepEqual(errors,[]);
+    console.log('PASS media attachment handoff');
+  } finally { await page.close(); }
+}
 async function main(){
   const browser=await chromium.launch();
   try{
+    await checkAttachmentHandoff(browser);
     await startupRoutes(browser);
     const page=await browser.newPage();
     const errors=[];
