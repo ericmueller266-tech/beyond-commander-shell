@@ -47,6 +47,34 @@ const panel=require('../fixtures/safe-panel.cjs');
   });
   try {
     await host.attach(session,log);
+    for(const method of ['enter','click']){
+      await load();
+      await page.evaluate(()=>{
+        window.typing=[];
+        window.require=name=>name==='WAWebChatCollection'?
+          {ChatCollection:{getActive:()=>({id:{_serialized:'123456789@c.us'}})}}:
+          name==='WAWebChatStateBridge'?{
+            sendChatStateComposing:id=>typing.push(['on',id._serialized]),
+            sendChatStatePaused:id=>typing.push(['off',id._serialized]),
+          }:null;
+      });
+      const trigger=page.locator('#bt-rail [data-bt-action="replyClock"]');
+      const clock=page.locator('#bt-reply-clock');
+      await trigger.click();
+      await clock.getByText('开始',{exact:true}).click();
+      await page.waitForFunction(()=>typing.some(([action])=>action==='on'));
+      await fill('你好');await enter();await wait('Hello');
+      assert.equal(await trigger.getAttribute('aria-pressed'),'true','translation is not a send');
+      assert.deepEqual(await sent(),[]);
+      if(method==='click')await ui.click('send');else await enter();
+      await expectSent('Hello');
+      // The site may clear the native editor without rendering a new bubble yet.
+      assert.equal(await trigger.getAttribute('aria-pressed'),'false',method+' should end the matching countdown');
+      assert.equal(await clock.isVisible(),false);
+      await page.waitForFunction(()=>typing.at(-1)?.[0]==='off');
+      assert.deepEqual(await page.evaluate(()=>typing.filter(([action])=>action==='off')),[['off','123456789@c.us']]);
+      console.log('PASS reply timer stops on approved '+method+' without an outgoing bubble');
+    }
     {
       const original='请联系 a@example.org 或 b@example.org';
       await load('direct');
@@ -415,6 +443,9 @@ const panel=require('../fixtures/safe-panel.cjs');
       window.earlierState=document.querySelector('#entry').__lexicalEditor.getEditorState();
       draft('');
     });
+    const staleTimer=page.locator('#bt-rail [data-bt-action="replyClock"]');
+    await staleTimer.click();
+    await page.locator('#bt-reply-clock').getByText('开始',{exact:true}).click();
     const staleCommit=holdCheck('send');
     await fill('Checked');await enter();await staleCommit.ready();
     await page.evaluate(()=>{
@@ -426,6 +457,7 @@ const panel=require('../fixtures/safe-panel.cjs');
     staleCommit.resume();
     await ui.until(s=>!s.field.busy && s.field.value==='Checked');
     assert.deepEqual(await sent(),[]);
+    assert.equal(await staleTimer.getAttribute('aria-pressed'),'true','blocked send must keep the timer');
     console.log('PASS committed empty-editor send, full replacement checks and late model-only rollback');
     // Lexical may emit input for an already restored emoji after inspection
     // begins. It is still the same web draft, never the outgoing body.
