@@ -29,7 +29,6 @@ chrome.storage.onChanged.addListener((ch, area) => {
   }
 });
 const __k = k => 'gm:' + __NS + ':' + k;
-const GM_getValue = (k, d) => { const key = __k(k); return key in __store ? JSON.parse(JSON.stringify(__store[key])) : d; };
 const GM_setClipboard = text => globalThis.btCopyText(text);
 const GM = { xmlHttpRequest: o => {
   const port = chrome.runtime.connect({ name: '__wbx_gm_xhr' });
@@ -81,13 +80,12 @@ const GM = { xmlHttpRequest: o => {
     const str = v => (typeof v === 'string' ? v : v == null ? '' : String(v));
     const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-    // ===== 数据层：每次操作都读最新存储、只改当前联系人再写回，避免多标签页互相覆盖 =====
+    // 旧记录按 bt-store.js 与宿主的规则派生编号。时间缺失和正文首尾空格不能改变编辑基线。
     function normalizeRecord(r) {
-        if (!isObj(r)) return null;
-        const content = str(r.content).trim();
-        if (!content) return null;
-        const time = Number.isFinite(r.time) ? r.time : Date.now();
-        const rec = { time, content, id: str(r.id) || `${time}:${content.length}:${content.slice(0, 24)}` };
+        if (!isObj(r) || typeof r.content !== 'string' || !r.content.trim()) return null;
+        const content = r.content;
+        const time = Number.isFinite(r.time) ? r.time : 0;
+        const rec = { time, content, id: String(r.id || `${time}:${content.length}:${content.slice(0, 24)}`) };
         if (Number.isFinite(r.editedAt)) rec.editedAt = r.editedAt;
         return rec;
     }
@@ -104,24 +102,24 @@ const GM = { xmlHttpRequest: o => {
         return out;
     }
 
-    function mergeInto(target, srcRaw) {
-        const s = normalizeContact(srcRaw);
-        for (const k of FIELDS) if (!target[k] && s[k]) target[k] = s[k];
-        const seen = new Set(target.records.map(r => r.id));
-        for (const r of s.records) if (!seen.has(r.id)) { target.records.push(r); seen.add(r.id); }
-        target.records.sort((a, b) => b.time - a.time);
-        return target;
-    }
-
     function loadAll() {
-        let raw;
-        try { raw = GM_getValue(KEY, {}); } catch { raw = {}; }
+        // 存储事件整表替换。时区与摘要只读快照，编辑器用 normalizeContact 单独复制目标客户。
+        const raw = __store[__k(KEY)];
         return isObj(raw) ? raw : {};
     }
 
-    async function writeAll(all, mode='replace') {
+    async function writeAll(all, mode) {
         try {const r=await __btWrite({op:'crm-import',mode,data:all});__store[__k(KEY)]=r.value;return true;}
         catch(e){alert('保存失败，资料未确认写入：'+e.message);return false;}
+    }
+    // 复制客户与资料包合并遵循同一规则，整条记录交给后台去重，不能把空字段当作清除指令。
+    async function copyContact(key, source) {
+        if (!isObj(source)) { alert('客户资料无效，请重新选择'); return false; }
+        const contact={...source};
+        if (crmLabelCache.key===key && crmLabelCache.label) contact.siteLabel=crmLabelCache.label;
+        if (!await writeAll({[key]:contact},'merge')) return false;
+        if (!crmSessionBusy(key)) sessions.delete(key);
+        return true;
     }
     async function mutateContact(key, fn, expected) {
         const base=normalizeContact(expected || loadAll()[key]), next=normalizeContact(base);
@@ -291,7 +289,7 @@ const GM = { xmlHttpRequest: o => {
                 if (!cur) return alert('请先打开一个聊天');
                 if (cur === key) return alert('这就是当前联系人，无需导入');
                 if (!confirm(`将 "${name}" 的信息合并到当前联系人 "${crmShownName(cur, getCurrentLabel())}"？\n只补充当前为空的字段，跟进记录合并去重，不会覆盖已有内容。`)) return;
-                if (await mutateContact(cur, target => mergeInto(target, all[key]))) {
+                if (await copyContact(cur, all[key])) {
                     overlay.remove();
                     alert('导入成功');
                     if (!collapsed) refresh();
@@ -365,10 +363,20 @@ const GM = { xmlHttpRequest: o => {
 
     // ===== 导出 / 导入 =====
     async function exportData(prefix = 'wa-crm-backup') {
-        await saveSession(session);
-        const state=await chrome.storage.local.get(__k(KEY));
-        __store[__k(KEY)]=state[__k(KEY)] || {};
-        const blob = new Blob([JSON.stringify(loadAll(), null, 2)], { type: 'application/json' });
+        if (!await saveSession(session)) {
+            alert('导出失败，当前客户资料尚未保存，请先保留草稿。');
+            return false;
+        }
+        let all;
+        try {
+            const key=__k(KEY), state=await chrome.storage.local.get(key);
+            all=Object.hasOwn(state,key)?state[key]:{};
+            if (!isObj(all)) throw Error('客户资料格式异常，请先检查本机备份');
+        } catch (err) {
+            alert('导出失败：'+err.message);
+            return false;
+        }
+        const blob = new Blob([JSON.stringify(all, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -378,6 +386,7 @@ const GM = { xmlHttpRequest: o => {
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
+        return true;
     }
 
     function importData() {
@@ -392,8 +401,10 @@ const GM = { xmlHttpRequest: o => {
                 try {
                     const imported = JSON.parse(ev.target.result);
                     if (!isObj(imported)) throw Error('文件格式错误：应为客户记录对象');
-                    const keys = Object.keys(imported).filter(k => k !== '__proto__' && isObj(imported[k]));
+                    const keys = Object.keys(imported);
                     if (!keys.length) throw Error('文件中没有有效的客户记录');
+                    if (keys.some(k => !isObj(imported[k]) || ![...FIELDS,'records'].some(f => Object.hasOwn(imported[k], f))))
+                        throw Error('文件中包含无效客户，请确认选择的是全部客户备份');
 
                     const mode = prompt(
                         `文件含 ${keys.length} 位客户，当前已存 ${Object.keys(loadAll()).length} 位。\n` +
@@ -401,19 +412,14 @@ const GM = { xmlHttpRequest: o => {
                         '输入 2 = 整体替换（会先自动下载一份当前数据的备份）', '1');
                     if (mode === null) return;
 
-                    if (mode.trim() === '2') {
-                        await exportData('wa-crm-before-replace');
-                        const next = {};
-                        for (const k of keys) next[k] = normalizeContact(imported[k]);
-                        if (!await writeAll(next)) return;
-                    } else if (mode.trim() === '1') {
-                        const all = {};
-                        for (const k of keys) all[k] = normalizeContact(imported[k]);
-                        if (!await writeAll(all,'merge')) return;
-                    } else {
+                    if (!['1','2'].includes(mode.trim())) {
                         alert('请输入 1 或 2，已取消');
                         return;
                     }
+                    const replace = mode.trim() === '2';
+                    if (replace && !await exportData('wa-crm-before-replace')) return;
+                    // 展示用的规整会过滤损坏行及重复编号，整表写入前必须把原始行交给存储层核对。
+                    if (!await writeAll(imported,replace?'replace':'merge')) return;
                     alert('导入成功');
                     if (!collapsed) refresh();
                 } catch (err) {
@@ -425,9 +431,8 @@ const GM = { xmlHttpRequest: o => {
         input.click();
     }
 
-    // ===== 页面信息 =====
     // ===== 页面信息（多站点）=====
-    // WhatsApp：客户键沿用聊天显示名（兼容已有数据）。
+    // WhatsApp 优先使用会话编号，只有用户明确按名称建档才允许回退到聊天显示名。
     // Messenger / Instagram：客户键取地址栏里的会话编号，显示名只用于界面——
     // 同名客户不会串档，对方改昵称也不会丢记录。
     const CRM_SITE = (function () {
@@ -1190,8 +1195,6 @@ const btRedact = btPrivacy.summary;
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
-    const FIELD_KEYS = ['name', 'phone', 'job', 'platformId', 'email', 'city'];
-
     function importContactFile(s, body) {
         const input = document.createElement('input');
         input.type = 'file';
@@ -1224,19 +1227,15 @@ const btRedact = btPrivacy.summary;
             try {
                 if (session !== s || currentChat !== s.key) throw Error('已切换联系人，请重新导入');
                 if (!isObj(source)) throw Error('格式无效');
-                if (!confirm('将选中的资料合并到当前联系人？仅按你本次选择导入，不按姓名自动匹配。')) return;
+                if (!confirm('将选中的资料合并到当前联系人？只补充空白字段，保留已有跟进记录，不按姓名自动匹配。')) return;
                 if (!await saveSession(s)) return;
-                const fields = isObj(source.fields) ? source.fields : source;
-                const note = source.note ?? source.notes;
-                const imported = (Array.isArray(source.records) ? source.records : [])
-                    .filter(r => isObj(r) && typeof r.content === 'string')
-                    .map(r => ({ id: newId(), time: Number.isFinite(Number(r.time)) && Number(r.time) > 0 ? Number(r.time) : Date.now(), content: r.content.slice(0, 100000) }));
-                const updated = await mutateContact(s.key, c => {
-                    for (const k of [...FIELD_KEYS, 'timezone']) if (typeof fields[k] === 'string') c[k] = fields[k].slice(0, 2000);
-                    if (typeof note === 'string') c.notes = note;
-                    c.records.push(...imported);
-                });
-                if (updated) {sessions.delete(s.key);refresh();}
+                if (session !== s || getCurrentName() !== s.key) throw Error('已切换联系人，请重新导入');
+                if (Object.hasOwn(source,'fields') && !isObj(source.fields)) throw Error('客户资料格式无效');
+                const incoming = {...(source.fields || source)};
+                if (Object.hasOwn(source,'records')) incoming.records=source.records;
+                if (source.note != null || source.notes != null) incoming.notes=source.note ?? source.notes;
+                if (![...FIELDS,'records'].some(k=>Object.hasOwn(incoming,k))) throw Error('没有可导入的客户资料');
+                if (await copyContact(s.key,incoming) && session===s) refresh();
             } catch (e) { alert(e.message); }
         }
     }
@@ -1310,7 +1309,7 @@ const btRedact = btPrivacy.summary;
         if (CRM_SITE==='wa' && displayLabel && isObj(loadAll()[displayLabel])) {
             const old=make('button','关联旧版同名资料（需确认）',body);old.className='crm-btn small secondary';old.type='button';
             old.onclick=async()=>{if(!await saveSession(s))return;if(!confirm('请核对客户身份。将旧资料“'+displayLabel+'”合并到当前会话？旧资料会保留，不会按姓名自动关联。'))return;
-              if(await mutateContact(s.key,c=>mergeInto(c,loadAll()[displayLabel]))){sessions.delete(s.key);refresh();}};
+              if(await copyContact(s.key,loadAll()[displayLabel]))refresh();};
         }
         {
             // 同网站有同名旧记录（改过名、Messenger 换成加密聊天、按名称建的档）：提示合并，要确认

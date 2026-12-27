@@ -44,11 +44,15 @@
   // storage: a chrome.storage.local snapshot. opts: { crm, settings, keys }.
   function build(storage, opts, meta = {}) {
     const pack = { format: FORMAT, version: VERSION, createdAt: new Date().toISOString(), app: 'Beyond Translator', from: String(meta.from || '').slice(0, 80), includes: { crm: !!opts.crm, settings: !!opts.settings, keys: !!(opts.settings && opts.keys) } };
-    if (opts.crm) pack.crm = object(storage[CRM_KEY]) ? copy(storage[CRM_KEY]) : {};
+    if (opts.crm) {
+      if (Object.hasOwn(storage,CRM_KEY) && !object(storage[CRM_KEY])) throw new Error('本机客户资料格式异常，无法导出客户资料');
+      pack.crm = copy(storage[CRM_KEY] || {});
+    }
     if (opts.settings) {
       pack.settings = {};
       for (const [k, v] of Object.entries(storage)) {
-        if (!k.startsWith(SETTINGS_PREFIX) || !object(v)) continue;
+        if (!k.startsWith(SETTINGS_PREFIX)) continue;
+        if (!object(v)) throw new Error('本机翻译设置格式异常，无法导出设置');
         const origin = k.slice(SETTINGS_PREFIX.length);
         pack.settings[origin] = opts.keys ? copy(v) : stripSecrets(v);
       }

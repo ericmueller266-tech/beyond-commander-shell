@@ -76,7 +76,8 @@
 
   async function refresh() {
     snap = await call('snapshot');
-    statsInto($('#stats'), P.summarize(P.build(snap.storage, { crm: true, settings: true, keys: true })));
+    try { statsInto($('#stats'), P.summarize(P.build(snap.storage, { crm: true, settings: true, keys: true }))); }
+    catch (e) { $('#stats').textContent = e.message; }
     await loadLocations();
     const undo = snap.undo;
     $('#undoRow').classList.toggle('hidden', !undo);
@@ -92,7 +93,13 @@
     const needPw = keys || $('#exLock').checked;
     $('#pwRow').classList.toggle('hidden', !needPw);
     if (!snap) return;
-    const s = P.summarize(P.build(snap.storage, { crm: $('#exCrm').checked, settings: $('#exSettings').checked, keys }));
+    let s;
+    try { s = P.summarize(P.build(snap.storage, { crm: $('#exCrm').checked, settings: $('#exSettings').checked, keys })); }
+    catch (e) {
+      $('#exSummary').textContent = e.message;
+      $('#doExport').disabled = true;
+      return;
+    }
     const parts = [];
     if ($('#exCrm').checked) parts.push(s.customers + ' 位客户、' + s.records + ' 条记录');
     if ($('#exSettings').checked) parts.push(s.sites.length + ' 个平台的设置' + (keys ? '（含密钥）' : '（不含密钥）'));
