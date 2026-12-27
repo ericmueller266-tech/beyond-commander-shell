@@ -3369,7 +3369,16 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
       panel.style.left=Math.max(8,Math.min(r.left,innerWidth-panel.offsetWidth-8))+'px';
       const reverse=document.getElementById?.('ct-reverse')?.getBoundingClientRect();
       const top=reverse?.height && reverse.bottom>0 ? Math.min(r.top,reverse.top) : r.top;
-      panel.style.bottom=Math.max(8,Math.min(innerHeight-top+10,innerHeight-panel.offsetHeight-8))+'px';
+      // 顶部空间不足时，贴住视口上沿会挡住正文。优先留出输入框和回翻区。
+      const height=panel.offsetHeight;
+      let gap=innerHeight-top+10;
+      if(top<height+18){
+        // 发送键可能独占表单的下一行，不能只绕开编辑器本身。
+        const bar=ed.closest?.('footer,form')?.getBoundingClientRect();
+        const bottom=Math.max(r.bottom,bar?.bottom||0,reverse?.height ? reverse.bottom : 0);
+        if(innerHeight-bottom>top)gap=innerHeight-bottom-height-10;
+      }
+      panel.style.bottom=Math.max(8,Math.min(gap,innerHeight-height-8))+'px';
     }
     if(!editing&&!tasks.size&&!pending.size){clearInterval(interval);interval=0;}
   }

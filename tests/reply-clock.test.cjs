@@ -80,7 +80,7 @@ function fixture(publish=true,extra={},source=code){
     addEventListener(name,fn){this[name]=fn;}
     removeEventListener(name){delete this[name];}
     setAttribute(name,v){this[name]=v;}
-    getBoundingClientRect(){return {left:80,top:350};}
+    getBoundingClientRect(){return {left:80,top:350,bottom:384};}
     getClientRects(){return [1];}
     remove(){this.isConnected=false;}
   }
@@ -93,11 +93,28 @@ function fixture(publish=true,extra={},source=code){
   const clock=install({...extra,root,trigger,current:()=>key,draft:()=>({node:box,value}),notify:msg=>alerts.push(msg),
       outbound:publish?null:()=>message,pulse:publish?async(id,state)=>{calls.push([id,state]);return {ok:true};}:null});
   const panel=root.children[0],[title,input,preset,start,stop]=panel.children;
-  return {calls,alerts,clock,panel,window,title,stop,preset,input,trigger,select:id=>key=id,write:v=>value=v,paste:v=>{value=v;window.input({target:box});},outgoing:n=>message=n,
+  return {calls,alerts,clock,panel,box,window,title,stop,preset,input,trigger,select:id=>key=id,write:v=>value=v,paste:v=>{value=v;window.input({target:box});},outgoing:n=>message=n,
     start:async n=>{trigger.click();input.value=n;start.onclick();await settle();},
     tick:async ms=>{now+=ms;interval?.();await settle();}};
 }
 const webClock=production.slice(production.indexOf('function installReplyClock('),production.indexOf('const nativeSignal=globalThis.__sdGate'));
+for(const [name,source] of [['web',webClock],['Signal bridge',code]]){
+  test(name+' timer avoids the composer and separate send row after reflow',async()=>{
+    const f=fixture(true,{},source);
+    f.panel.offsetHeight=52;
+    f.panel.offsetWidth=244;
+    await f.start(60);
+    assert.equal(f.panel.style.bottom,'60px');
+    const normal=f.box.getBoundingClientRect;
+    f.box.getBoundingClientRect=()=>({left:8,top:26,bottom:60});
+    f.box.closest=selector=>selector.includes('form')?{getBoundingClientRect:()=>({bottom:92})}:null;
+    await f.tick(500);
+    assert.equal(f.panel.style.bottom,'246px');
+    f.box.getBoundingClientRect=normal;
+    await f.tick(500);
+    assert.equal(f.panel.style.bottom,'60px');
+  });
+}
 test('a verified web send stops its original reminder even when the page changes chats synchronously',async()=>{
   const f=fixture(true,{},webClock);
   assert.equal(f.clock.captureSend(),undefined);

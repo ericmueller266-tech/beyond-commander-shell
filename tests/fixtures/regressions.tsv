@@ -182,6 +182,7 @@ R07	P2	Signal 网页点击发送后可连续打字且不抢焦点	tests/e2e/sign
 R08	P0	编辑核验中原文换段或插入空段时不能保存	tests/e2e/safe-composer.cjs	paragraph changes cancel save
 R09	P0	Signal 附件未读完时阻止单发配文，读完后再次确认只发一份	tests/e2e/signal-translation-panels.cjs	caption cannot leave before its attachment
 R10	P0	Signal 读附件时进入编辑，退出编辑后保留原附件	tests/e2e/signal-translation-panels.cjs	附件已加入草稿
+R11	P1	输入框靠近页面顶部时倒计时不能挡住输入或独立发送行	tests/reply-clock.test.cjs	timer avoids the composer and separate send row after reflow
 UX01	回归	Signal 表情不得写进原生编辑器	tests/e2e/signal-desktop.cjs	emoji must never enter Quill
 UX02	回归	Signal 搜索和选择 GIF	tests/e2e/signal-desktop.cjs	GIF result opens a preview
 UX03	回归	Signal 确认后停止当前计时器	tests/e2e/signal-desktop.cjs	Signal Enter closes only the approved reply timer
