@@ -42,3 +42,24 @@ diff --git a/public/unread-badge.js b/public/unread-badge.js
 +    const count = unreadTotal(conversations);
 +    if (env.document.documentElement) env.document.documentElement.dataset.signalUnread = String(count);
      const title = count ? `(${count}) Signal` : 'Signal';
+diff --git a/src/bridge.js b/src/bridge.js
+--- a/src/bridge.js
++++ b/src/bridge.js
+@@ -147,8 +147,15 @@
+-    // Coalesce: at most one 'conversations' event + one per changed conversation.
++    // Only refreshes coalesce. Ring and hang-up must reach the page in order.
+     let conversationsDirty = false;
+     const dirtyMessageConvos = new Set();
+     for (const e of events) {
+-      if (e.type === 'conversations') conversationsDirty = true;
++      if (e.type === 'call' || e.type === 'call-end') {
++        if (typeof e.conversationId !== 'string' || !e.conversationId.trim()) continue;
++        const notice = { type: e.type, conversationId: e.conversationId };
++        if (e.type === 'call') {
++          notice.video = e.video === true; notice.group = e.group === true;
++        }
++        this.emit('event', notice);
++      } else if (e.type === 'conversations') conversationsDirty = true;
+       else if (e.type === 'messages' && e.conversationId) dirtyMessageConvos.add(e.conversationId);
+     }
+     if (conversationsDirty) this.emit('event', { type: 'conversations' });

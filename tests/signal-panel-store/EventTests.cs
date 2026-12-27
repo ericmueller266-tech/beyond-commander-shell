@@ -26,10 +26,41 @@ internal static class EventTests
         try { await stream.WaitAsync(TimeSpan.FromSeconds(3)); }
         catch (OperationCanceledException) { }
     }
+    static async Task CheckCalls(SignalBridge bridge)
+    {
+        using var hub = new BridgeEvents(bridge);
+        using var response = hub.Response();
+        using var target = new Recording();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        var active = response.Content.CopyToAsync(target, cts.Token);
+        bridge.DispatchEvents(JsonNode.Parse("""
+            [{"type":"messages","conversationId":"b"},{"type":"call","conversationId":"a","video":true,"group":false,"unused":"ignored"},
+             {"type":"call-end","conversationId":"a"},{"type":"messages","conversationId":"b"},
+             {"type":"call","conversationId":"b","video":false,"group":true},{"type":"call","conversationId":""},
+             {"type":"conversations"},{"type":"conversations"},{"type":"call-end"},{"type":"other"}]
+            """).AsArray());
+        for (int i=0;i<5;i++)
+            if (!await target.Delivered.WaitAsync(TimeSpan.FromSeconds(1),cts.Token))
+                throw new Exception($"SSE call sequence incomplete after {i} events");
+        response.Dispose();
+        await Ended(active);
+        var data = Encoding.UTF8.GetString(target.ToArray());
+        var frames = data.Split("event: signal\ndata: ").Skip(1).Select(s => JsonNode.Parse(s.Split('\n')[0])).ToList();
+        if (frames.Count != 5 || (string)frames[0]["type"]!="call" || (string)frames[0]["conversationId"]!="a" ||
+            !(bool)frames[0]["video"] || (bool)frames[0]["group"] || data.Contains("ignored") ||
+            (string)frames[1]["type"]!="call-end" || (string)frames[1]["conversationId"]!="a" ||
+            (string)frames[2]["type"]!="call" || (string)frames[2]["conversationId"]!="b" ||
+            (bool)frames[2]["video"] || !(bool)frames[2]["group"] || (string)frames[3]["type"]!="conversations" ||
+            (string)frames[4]["type"]!="messages" || (string)frames[4]["conversationId"]!="b")
+            throw new Exception("SSE call events out of order or refresh not coalesced");
+        Console.WriteLine("PASS SSE: incoming calls and end in order, refresh events coalesced");
+    }
+
     internal static async Task Run()
     {
         using var cdp = new CdpClient("127.0.0.1",9301);
         using var bridge = new SignalBridge(cdp,"1","[]");
+        await CheckCalls(bridge);
         using var events = new BridgeEvents(bridge,256,TimeSpan.FromMilliseconds(100));
         using var fast = events.Response();
         using var slow = events.Response();
