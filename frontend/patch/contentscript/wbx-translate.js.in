@@ -2957,9 +2957,16 @@ function setupShortcut(parent,current,update){
     }
     function listenTranslate(item) {
         if (TC.isChineseText(item.text)) { item.zh = ''; item.zhState = 'same'; renderListenPane(); return; }
-        const provider = cfg.bubble !== 'off' ? cfg.bubble : cfg.draft !== 'off' ? cfg.draft : 'google';
+        // 按所选通道读取完整配置。直接覆盖 provider 会跳过接口和模型选择。
+        const lane = cfg.bubble !== 'off' ? 'bubble' : 'draft';
+        if (cfg[lane] === 'off') {
+            item.zhState = 'error';
+            item.zhError = '请先开启消息或输入翻译通道，再点重新翻译';
+            renderListenPane();
+            return;
+        }
         item.zhState = 'working';
-        request(item.text, 'zh-CN', 'bubble', true, [], null, { provider }).promise
+        request(item.text, 'zh-CN', lane, true).promise
             .then(out => { item.zh = out; item.zhState = 'done'; }, e => { item.zh = ''; item.zhState = 'error'; item.zhError = e?.message || '翻译失败'; })
             .finally(() => renderListenPane());
     }
