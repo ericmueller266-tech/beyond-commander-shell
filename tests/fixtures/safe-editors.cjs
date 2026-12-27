@@ -24,8 +24,13 @@ const bundle = (contents) => esbuild.buildSync({
 }).outputFiles[0].text;
 
 const lexical = bundle(`
-  import {DecoratorNode,createEditor,$createParagraphNode,$createTextNode,$getRoot,$getSelection,CONTROLLED_TEXT_INSERTION_COMMAND,DELETE_CHARACTER_COMMAND,PASTE_COMMAND,COMMAND_PRIORITY_EDITOR} from 'lexical';
+  import {DecoratorNode,ParagraphNode,createEditor,$createParagraphNode,$createTextNode,$getRoot,$getSelection,CONTROLLED_TEXT_INSERTION_COMMAND,DELETE_CHARACTER_COMMAND,PASTE_COMMAND,COMMAND_PRIORITY_EDITOR} from 'lexical';
   const box=document.getElementById('entry');
+  class ChatParagraph extends ParagraphNode {
+    static getType(){return 'chat-paragraph';}
+    static clone(node){return new ChatParagraph(node.__key);}
+    exportJSON(){throw Error('export unavailable');}
+  }
   class PickerEmoji extends DecoratorNode {
     static getType(){return 'emoji';}
     static clone(node){return new PickerEmoji(node.__key);}
@@ -41,7 +46,7 @@ const lexical = bundle(`
     exportJSON(){return {...super.exportJSON(),emoji:this.getTextContent()};}
   }
   function createChatEditor(box){
-    const editor=createEditor({namespace:'chat',nodes:[PickerEmoji],onError(e){throw e}});
+    const editor=createEditor({namespace:'chat',nodes:[PickerEmoji,ChatParagraph],onError(e){throw e}});
     editor.setRootElement(box);
     editor.registerCommand(DELETE_CHARACTER_COMMAND,backwards=>{
       const selection=$getSelection();
@@ -59,9 +64,11 @@ const lexical = bundle(`
       if (!e.clipboardData || !$getSelection()) return false;
       e.preventDefault();
       const text=e.clipboardData.getData('text/plain');
-      if(window.paragraphPaste){
+      if(window.flattenPaste){
+        $getSelection().insertRawText(text.split(String.fromCharCode(10)).join(' '));
+      }else if(window.paragraphPaste){
         $getRoot().clear().append(...text.split(String.fromCharCode(10)).map(line=>{
-          const p=$createParagraphNode();
+          const p=window.customParagraph?new ChatParagraph():$createParagraphNode();
           return line?p.append($createTextNode(line)):p;
         }));
       }else $getSelection().insertRawText(text);

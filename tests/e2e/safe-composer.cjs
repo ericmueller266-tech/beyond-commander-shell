@@ -509,6 +509,82 @@ const panel=require('../fixtures/safe-panel.cjs');
     assert.deepEqual(await sent(),[]);
     output='Hello';
     console.log('PASS Lexical paragraph fallback, blank line, same-field retry and stale root');
+    for(const terminal of [false,true]){
+      await load();
+      await page.evaluate(()=>{window.customParagraph=window.paragraphPaste=true;});
+      output=terminal?'Test message\nTest hehe':'Test\nTest';
+      await fill('测试\n测试');await enter();await wait(output);
+      if(terminal)await page.keyboard.press('Shift+Enter');
+      const inspected=[];
+      host.hooks.inspectDraft=d=>{if(d.text)inspected.push(d.text);return 'match';};
+      await enter();await expectSent(output.replace('\n','\n\n'));
+      assert.deepEqual(inspected,[output]);
+      delete host.hooks.inspectDraft;
+      await noNativeChinese();
+    }
+    for(const handleDeletion of [false,true]){
+      await load();
+      await page.evaluate(enabled=>{
+        window.handleDeletion=enabled;
+        draft('Test message\nTest hehe\n');
+      },handleDeletion);
+      output='Hello';
+      await fill('你好');await enter();await wait('Hello');
+      assert.equal(await native(),'');
+      assert.deepEqual(await sent(),[]);
+      await enter();await expectSent('Hello');
+      await noNativeChinese();
+    }
+    // A stale custom paragraph binding must not justify reinterpreting
+    // a mismatched model. Recover on the next gesture once the binding is valid.
+    await load();
+    await page.evaluate(()=>{
+      window.customParagraph=window.paragraphPaste=true;
+      const el=document.querySelector('#entry'),editor=el.__lexicalEditor;
+      const byKey=editor.getElementByKey.bind(editor);
+      editor.getElementByKey=key=>el.childNodes.length>1?el.lastChild:byKey(key);
+    });
+    await fill('Test\nTest');await enter();
+    await ui.until(s=>!s.field.busy && s.status.value.includes('网页正文核对失败'));
+    assert.deepEqual(await sent(),[]);
+    assert.equal(await native(),'Test\n\nTest');
+    await page.evaluate(()=>{delete document.querySelector('#entry').__lexicalEditor.getElementByKey;});
+    await fill('你好');await enter();await wait('Hello');
+    assert.equal(await native(),'');
+    await enter();await expectSent('Hello');await noNativeChinese();
+    console.log('PASS custom Lexical paragraphs, exact body, terminal newline and next-message recovery');
+    for(const mode of ['recover','blocked','changed','still-flat']){
+      await load();
+      await page.evaluate(mode=>{
+        window.flattenPaste=true;
+        window.replacements=0;
+        document.querySelector('#entry').addEventListener('beforeinput',e=>{
+          if(e.inputType!=='insertReplacementText')return;
+          replacements++;
+          if(mode==='still-flat'){e.stopImmediatePropagation();e.preventDefault();}
+        },true);
+      },mode);
+      const lines='First\n\nSecond 😎';
+      host.hooks.inspectDraft=async d=>{
+        if(d.text===lines.replaceAll('\n',' ')){
+          assert.equal(d.requireModel,true);
+          if(mode==='blocked')return 'block';
+          if(mode==='changed')await page.evaluate(()=>draft('New draft'));
+        }
+        return 'match';
+      };
+      await fill(lines);await enter();
+      if(mode==='recover')await expectSent(lines);
+      else{
+        await ui.until(s=>!s.field.busy && s.status.value.includes('未发送'));
+        assert.deepEqual(await sent(),[]);
+        assert.equal((await ui.snapshot()).field.value,lines);
+        if(mode==='changed')assert.equal(await native(),'New draft');
+      }
+      assert.equal(await page.evaluate(()=>replacements),['recover','still-flat'].includes(mode)?1:0);
+      delete host.hooks.inspectDraft;
+    }
+    console.log('PASS flattened paste, single exact replacement, rejected model, changed draft and ignored replacement');
     await load();
     await page.evaluate(()=>{
       window.pulses=[];window.activeChat='123456789@c.us';

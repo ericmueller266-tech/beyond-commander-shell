@@ -4,6 +4,14 @@ function signalDesktop() {
   const captionArea = el=>globalThis.__sdGate.captions().includes(el) ?
     el.closest('[role=dialog],[aria-modal=true],dialog,.module-Modal,[class*=SendMedia],[class*=AddCaption]') : null;
   const stagedRail = el=>el.closest('.CompositionArea')?.querySelector('.CompositionArea__attachment-list .module-attachments__rail');
+  // The modal picker temporarily hides its owner from assistive technology.
+  // Keep the same mounted conversation and draft until the picker closes.
+  function pickerCovers(el){
+    if(!el?.isConnected || !el.matches(globalThis.__sdGate.field) ||
+        !el.getClientRects().length || el.closest('[hidden]'))return false;
+    return [...document.querySelectorAll('.FunPopover__Dialog .FunPanel')]
+      .some(p=>p.getClientRects().length && globalThis.__sdGate.pickerEditor?.(p)===el);
+  }
   return {
     enterOnly: true,
     desktop: true,
@@ -12,14 +20,16 @@ function signalDesktop() {
       const item=globalThis.__sdGate.pickerItem?.(target);
       if(item?.editor===el)return item?.emoji;
     },
-    pickerCovers(el){
-      // A modal picker temporarily hides the conversation from assistive
-      // technology while the portal owns focus. It is still the same draft.
-      if(!el?.isConnected || !el.matches(globalThis.__sdGate.field) ||
-          !el.getClientRects().length || el.closest('[hidden]'))return false;
-      return [...document.querySelectorAll('.FunPopover__Dialog .FunPanel')]
-        .some(p=>p.getClientRects().length && globalThis.__sdGate.pickerEditor?.(p)===el);
+    pickerOrigin(target,el){
+      // Radix restores the trigger after Signal has already focused Quill.
+      // Only that specific button may transfer focus back to this draft.
+      const popup=target.closest?.('.FunPopover[role=dialog][aria-labelledby]');
+      if(!popup || !el || globalThis.__sdGate.pickerEditor?.(target)!==el)return;
+      const trigger=document.getElementById(popup.getAttribute('aria-labelledby'));
+      const owner=trigger?.closest('.CompositionArea,.CompositionTextArea');
+      if(owner?.contains(el))return {trigger,popup};
     },
+    pickerCovers,
     recheckDraft: true,
     chatRoot: button => button.closest('.ConversationPanel,.module-conversation-panel'),
     secondary: {
@@ -113,7 +123,7 @@ function signalDesktop() {
             ...document.querySelectorAll(
               globalThis.__sdGate.field + ',.module-ConversationHeader__header__info__title',
             ),
-          ].some(visibleNode)
+          ].some(n=>visibleNode(n) || pickerCovers(n))
         )
           return true;
         return (

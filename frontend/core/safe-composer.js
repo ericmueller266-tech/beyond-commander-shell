@@ -84,7 +84,7 @@ function createSafeComposer(parent) {
         original=null;reviewAttachment=null;
         initialTranslation='';edited=false;
         field.value=preview=notice='';
-        picker=cleanup=null;ime=returnFocus=false;
+        picker=pickerReturn=cleanup=null;ime=returnFocus=false;
         url=location.href;
         layout();
     }
@@ -268,6 +268,21 @@ function createSafeComposer(parent) {
     // repeated handoffs starve browser input, rendering or host probes.
     function recoverFocus(target){
         if(!target || borrowing || target.inert || document.activeElement!==target)return;
+        if(target===pickerReturn?.trigger && !pickerReturn.popup.isConnected){
+            // Consume the modal's return once. Its owner may stay hidden until
+            // the next layout. A focus change alone must never issue a send.
+            if(!ready(editor))return;
+            pickerReturn=null;
+            if(!busy && !ime && url===location.href && stamp(editor)===context &&
+                choose()===editor && !modalBlocks(editor)){
+                field.focus({preventScroll:true});
+                if(!job && !preview && !notice && original===null && previewAllowed()){
+                    clearTimeout(timer);
+                    timer=setTimeout(()=>translate(true),450);
+                }
+            }
+            return;
+        }
         if(target!==editor && !(flight?.caption && target===parked?.el))return;
         if(!flight && (busy || writing || composing || picker || cleanup ||
             messageRules.picking?.(target) || modalBlocks(target)))return;
@@ -282,12 +297,16 @@ function createSafeComposer(parent) {
         focusClaimed=true;
         field.focus({preventScroll:true});
     }
-    listen(document,'focusin',e=>recoverFocus(e.target));
+    listen(document,'focusin',e=>{
+        if(btSite.pickerOrigin && field.value && !pickerReturn?.popup.isConnected)
+            pickerReturn=btSite.pickerOrigin(e.target,editor) || pickerReturn;
+        recoverFocus(e.target);
+    });
     listen(window.visualViewport,'resize',layout);
     listen(window.visualViewport,'scroll',layout);
     listen(window,'pagehide',pauseTyping);
     listen(document,'visibilitychange',()=>{
-        if(document.hidden){pauseTyping();stop();generation++;finishComposition?.();preview='';notice='';}
+        if(document.hidden){pickerReturn=null;pauseTyping();stop();generation++;finishComposition?.();preview='';notice='';}
         layout();
     });
     function draw(){
@@ -488,7 +507,7 @@ function createSafeComposer(parent) {
         const el=sync(),text=field.value.trim();
         const revision=original!==null;
         if(!el || busy || ime || document.hidden || !text || (revision && (background || !needsRetranslation())))return;
-        if(background && (!previewAllowed() || text.length>3000 || !needsTranslation(text)))return;
+        if(background && (!previewAllowed() || text.length>3000 || !needsTranslation(text) || btSite.pickerCovers?.(el)))return;
         if(cfg.draft==='off')return say('请先开启输入翻译',true);
         if(text.length>12000)return say('原文过长，请分段翻译',true);
         if(!revision && !background && preview && valid(previewScope))return reviewOutput(preview,previewWarn,direct);
@@ -505,6 +524,12 @@ function createSafeComposer(parent) {
             current=job=request(text,cfg.lang,'draft',retry,usesContext(cfg.draft)?getRecentContext(el,cfg.translationContext):[],null,{manual:!background});
             const result=await current.promise;
             if(!stillCurrent())return;
+            // A modal picker owns focus and hides the composer. Never apply
+            // or dispatch a delayed translation through that temporary state.
+            if(btSite.pickerCovers?.(el)){
+                if(!background || current.requested)say('');
+                return;
+            }
             if(!valid(scope))return say('输入区或引用已变化，请重新翻译',true);
             const output=outgoingText(result || '');
             if(!output?.trim() || isRefusal(output,text) || isAIProvider(cfg.draft) && looksLikeAnswer(output,text) || cfg.guardOutput!==false &&
@@ -654,7 +679,7 @@ function createSafeComposer(parent) {
         }finally{borrowing=false;}
         if(document.activeElement===el && !read(el).occupied)field.focus();
     };
-    let picker,cleanup;
+    let picker,pickerReturn,cleanup;
     if(btSite.pickedEmoji)listen(window,'click',e=>{
         const glyph=btSite.pickedEmoji(e.target,editor);
         if(!glyph || !editor || !btSite.requiresInline(editor))return;
@@ -665,6 +690,7 @@ function createSafeComposer(parent) {
             document.hidden || host.hidden || !host.isConnected || editor!==watching ||
             url!==location.href || stamp(editor)!==context || choose()!==editor ||
             !emojiOnlyEdit('',glyph) || leaksChinese(glyph))return;
+        pickerReturn=btSite.pickerOrigin?.(e.target,editor);
         field.setRangeText(glyph,field.selectionStart,field.selectionEnd,'end');
         field.dispatchEvent(new InputEvent('input',{inputType:'insertText',data:glyph}));
     });
@@ -676,8 +702,12 @@ function createSafeComposer(parent) {
             layout();
         }else picker=null;
     }
-    listen(document,'pointerdown',trackPicker);
+    listen(document,'pointerdown',e=>{
+        if(pickerReturn && !pickerReturn.popup.isConnected)pickerReturn=null;
+        trackPicker(e);
+    });
     listen(document,'keydown',e=>{
+        if(pickerReturn && !pickerReturn.popup.isConnected)pickerReturn=null;
         if(!e.repeat && !e.isComposing && (e.key==='Enter' || e.key===' ') && !own(e.target))trackPicker(e);
     });
     listen(document,'click',()=>{if(picker)layout();});
@@ -780,12 +810,12 @@ function createSafeComposer(parent) {
             finishComposition=()=>{finishComposition=null;resolve();};
         });
     }
-    async function clearWebDraft(el,s,current,handoff){
+    async function clearWebDraft(el,s,current,handoff,requireModel){
         if(s.text || s.raw || read(el).occupied){
             if(!await forceSetText(el,'',true,false,handoff) || !current())throw Error();
         }
         const empty=snapshot(el,true);
-        if(empty.text || read(el).occupied || !await inspect(empty) || !current() || read(el).occupied)throw Error();
+        if(empty.text || read(el).occupied || !await inspect(empty,requireModel) || !current() || read(el).occupied)throw Error();
         return empty;
     }
     // An empty send gesture only clears the hidden chat draft. A translation
@@ -840,7 +870,7 @@ function createSafeComposer(parent) {
         if(!read(el).known)return say('无法核对网页输入区，未发送。',true);
         const s=snapshot(el,true),start=generation,seq=gate.revision();
         s.safe=watchComposer(el,true);
-        const modelEditor=plainOnly && !s.safe.quoted && !s.text && !s.raw && composerAdapter.modelMarker(el);
+        const modelEditor=plainOnly && !s.safe.quoted && composerAdapter.modelMarker(el);
         let committed=false;
         const current=()=>sync()===el && start===generation && s.url===location.href && s.config===configRev &&
             s.epoch===epoch && s.mark===stamp(el) && s.safe(plainOnly) &&
@@ -857,9 +887,10 @@ function createSafeComposer(parent) {
         const handoff=focusHandoff(el,current);
         // Only a fresh, plain message can settle early. A host read of the
         // committed model is extra evidence, never permission to dispatch.
-        if(modelEditor){
+        if(modelEditor && !s.text && !s.raw){
             handoff.confirmCommit=async()=>{
                 if(!current() || !el.matches(modelEditor))throw Error();
+                if(text.includes('\n') && readSendEditor(el,'visible')!==text)return false;
                 committed=await inspect({el,text},true);
                 if(!current())throw Error();
                 return committed;
@@ -892,6 +923,20 @@ function createSafeComposer(parent) {
                 }
                 failure='写入网页失败';
                 if(!await forceSetText(el,text,true,targetHan,handoff) || !current())throw Error();
+                // Some paste handlers turn newlines into spaces. Only replace
+                // that exact projection, after checking the committed model.
+                // A failed or ambiguous write never authorizes a send.
+                if(modelEditor && text.includes('\n') && btSite.flattenedPaste?.(el,text,readSendEditor(el,'visible'))){
+                    const flat=captureWebDraft(el);
+                    if(!btSite.flattenedPaste(el,text,flat.text) || !current() || !await inspect(flat,true) ||
+                        !current() || !valid(flat) || ime || !handoff.active())throw Error();
+                    const empty=await clearWebDraft(el,flat,current,handoff,true);
+                    if(!current() || !valid(empty) || ime || !handoff.active())throw Error();
+                    handoff.replaceLines=true;
+                    if(!await forceSetText(el,text,true,targetHan,handoff) || !current())throw Error();
+                    if(!committed)committed=await inspect({el,text},true);
+                    if(!committed || !current())throw Error();
+                }
                 writeTarget=text;
                 failure='网页正文核对失败';
                 if(!await gate.verify(el,text,cfg.lang) || !current() || readSendEditor(el,'visible')!==text)throw Error();

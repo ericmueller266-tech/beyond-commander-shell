@@ -776,10 +776,13 @@ internal static partial class Core
               else add(state.read(()=>{
                 const root=state._nodeMap.get('root'), text=root.getTextContent();
                 const nodes=root.getChildren?.();
-                // Lexical inserts two newlines BETWEEN blocks. Preserve every
-                // in-paragraph break and require the complete root to agree.
+                // Lexical separates blocks with two newlines. A custom block
+                // counts as a paragraph only when the editor binds its key
+                // to the corresponding direct <p>. Keep breaks inside it.
                 if (!Array.isArray(nodes) || nodes.length<2 ||
-                    !nodes.every(n=>n.getType?.()==='paragraph' && n.isInline?.()===false)) return text;
+                    !nodes.every((n,i)=>n.isInline?.()===false && (n.getType?.()==='paragraph' ||
+                      el.childNodes.length===nodes.length && el.childNodes[i].nodeName==='P' &&
+                      probe(()=>editor.getElementByKey(n.getKey()))===el.childNodes[i]))) return text;
                 const lines=nodes.map(n=>n.getTextContent());
                 if (lines.some(s=>typeof s!=='string') || lines.join('\n\n')!==text) invalid('mismatch');
                 return lines.join('\n');

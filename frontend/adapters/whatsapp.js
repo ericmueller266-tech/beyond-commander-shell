@@ -207,6 +207,17 @@ function whatsapp() {
         !b.matches(send) && !b.querySelector(send);
     },
     syncSelection: el=>el.hasAttribute('data-lexical-editor'),
+    // Chromium's selectAll can stop before a final newline. Lexical accepts
+    // root boundaries on selectionchange, including the trailing text.
+    selectDraft(el){
+      if(!el.hasAttribute('data-lexical-editor') || !el.textContent.endsWith('\n'))return false;
+      getSelection().selectAllChildren(el);
+      return true;
+    },
+    flattenedPaste(el,text,actual){
+      return el.matches('#main footer [data-lexical-editor]') && text.includes('\n') &&
+        actual===text.replaceAll('\n',' ');
+    },
     pendingThread:mark=>mark==='wa:pending',
     requiresInline,
     nativeEdit,
