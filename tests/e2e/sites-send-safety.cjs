@@ -1353,6 +1353,51 @@ async function startupRoutes(browser){
     assert.deepEqual(errors,[]);
   }finally{await page.close();}
 }
+async function checkDrawerReconnect(browser) {
+  const page=await browser.newPage();
+  try {
+    await page.route('**/*',route=>route.fulfill({contentType:'text/html',body:'<section id="ui"></section>'}));
+    await page.goto('https://www.messenger.com/t/fixture');
+    await page.addScriptTag({path:require('node:path').resolve(process.argv[2],'..','contentscript','wbx-media-draft.js')});
+    await page.evaluate(()=>{
+      window.requests=[];
+      window.accounts=['First','Second'];
+      window.chrome??={};
+      // Older workers without discovery use a relay whose port may disconnect between searches.
+      window.chrome.runtime={sendMessage:async()=>undefined,getURL:()=>'/relay',connect(){
+        let receive;
+        return {disconnect(){},onDisconnect:{addListener:fn=>window.dropRelay=fn},
+          onMessage:{addListener:fn=>receive=fn},postMessage({seq,request:{action,account}}){
+            if(action==='list')requests.push([account,accounts[account]]);
+            const value=action==='connect'?{accounts}:{items:[{id:'item',title:accounts[account]}]};
+            receive({seq,result:{ok:true,value}});
+          }};
+      }};
+      openBeyondMediaDraft({ui:document.querySelector('#ui'),onClose(){}});
+    });
+    const pick=page.locator('#bt-media-drawer select');
+    await pick.selectOption('1');
+    const reconnect=async names=>{
+      await page.evaluate(next=>{accounts=next;dropRelay();},names);
+      await page.getByRole('button',{name:'搜索',exact:true}).click();
+      await page.waitForFunction(()=>!/正在/.test(document.querySelector('#bt-media-drawer [role=status]').textContent));
+    };
+    await reconnect(['First','Second']);
+    assert.equal(await pick.inputValue(),'1','reconnected account must agree with the visible selection');
+    await reconnect(['Second','First']);
+    assert.equal(await pick.inputValue(),'0');
+    for(const names of [['First'],['Second','Second']]){
+      await reconnect(names);
+      assert.equal(await pick.inputValue(),'');
+      assert(await pick.isVisible());
+      assert.equal(await page.locator('.bt-media-tile').count(),0);
+    }
+    assert.deepEqual(await page.evaluate(()=>requests),[[0,'First'],[1,'Second'],[1,'Second'],[0,'Second']]);
+    await pick.selectOption('1');
+    assert.deepEqual(await page.evaluate(()=>requests.at(-1)),[1,'Second']);
+    console.log('PASS media reconnect keeps selection or requires explicit choice');
+  } finally { await page.close(); }
+}
 async function checkAttachmentHandoff(browser) {
   const page=await browser.newPage();
   const errors=[];
@@ -1421,6 +1466,7 @@ async function checkAttachmentHandoff(browser) {
 async function main(){
   const browser=await chromium.launch();
   try{
+    await checkDrawerReconnect(browser);
     await checkAttachmentHandoff(browser);
     await startupRoutes(browser);
     const page=await browser.newPage();

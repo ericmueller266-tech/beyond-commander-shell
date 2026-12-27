@@ -399,7 +399,12 @@
      });
      channel.onDisconnect.addListener(()=>{
        void chrome.runtime.lastError;
-       if(port===channel){connected=false;disconnect();}
+       if(port!==channel)return;
+       const wasConnected=connected;connected=false;disconnect();
+       if(wasConnected&&!closed){
+         revision++;loading=false;pick.disabled=true;resetPreview();releaseGrid();more.hidden=true;
+         info.textContent='媒体连接已断开。';button(info,'重新连接',connect);
+       }
      });
      return channel;
    }
@@ -451,6 +456,7 @@
    }
    async function list(next=false){
      if(!connected){if(!loading)await connect();return;}
+     if(account<0)return;
      if(next&&loading)return;const token=++revision;resetPreview();
      if(!next){offset=0;releaseGrid();grid.scrollTop=0;}more.hidden=true;delete more.dataset.next;loading=true;info.textContent='正在搜索…';
      try{const data=await call('list',{src,q:input.value.trim(),offset});if(closed||revision!==token)return;
@@ -495,15 +501,23 @@
      }
    }
    async function connect(){if(closed||loading)return;disconnect();connected=false;useMessages=false;loading=true;info.textContent='正在连接媒体库…';
-     try{const result=await connectService();const {accounts}=result;if(closed)return;connected=true;pick.replaceChildren();
+     try{const result=await connectService();const {accounts}=result;if(closed)return;
+       // Bridge indices are scoped to one connection. A stale query must not follow a different account.
+       const previous=pick.selectedOptions[0]?.textContent;
+       const unique=pick.value!==''&&Array.from(pick.options).filter(o=>o.textContent===previous).length===1;
+       account=!pick.options.length?0:unique&&accounts.filter(name=>name===previous).length===1?accounts.indexOf(previous):-1;
+       connected=true;pick.disabled=false;pick.replaceChildren();
+       if(account<0){const prompt=node('option','请选择媒体库账号',pick);prompt.value='';prompt.disabled=true;}
        for(const [i,name] of accounts.entries()){const opt=node('option',name,pick);opt.value=String(i);}
-       pick.hidden=accounts.length<2;await list();}
+       pick.value=account<0?'':String(account);pick.hidden=account>=0&&accounts.length<2;
+       if(account<0){info.textContent='媒体库账号已变化，请重新选择。';return;}
+       await list();}
      catch(e){if(!closed){info.textContent=e.message;button(info,'重新连接',connect);}}
      finally{loading=false;}}
    for(const [id,label] of [['rg','RedGIFs'],['ph','Pornhub'],['gp','GIPHY'],['recent','常用']]){
      const b=button(sources,label,()=>{src=id;for(const [k,tab] of buttons)tab.setAttribute('aria-pressed',String(k===src));input.disabled=src==='recent';search.disabled=input.disabled;void list();});
      b.setAttribute('aria-pressed',String(id===src));buttons.set(id,b);}
-   pick.onchange=()=>{account=Number(pick.value);void list();};
+   pick.onchange=()=>{if(pick.value==='')return;account=Number(pick.value);void list();};
    input.focus();void connect();
  };
 })();
