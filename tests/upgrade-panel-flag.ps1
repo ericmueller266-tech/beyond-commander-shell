@@ -41,6 +41,25 @@ try {
         throw 'Rollback retry did not restore all files'
     }
     Write-Output 'PASS rollback preflight and retry'
+
+    # A viewer can still read the last file while denying replacement. A hash check alone misses that lock.
+    [IO.File]::WriteAllText($library, 'new')
+    [IO.File]::WriteAllText($page, 'new page')
+    $reader = [IO.File]::Open($page, 'Open', 'Read', 'Read')
+    try {
+        $blocked = $false
+        try { & $scriptFile -App $app -Restore }
+        catch { $blocked = $true }
+        if (!$blocked) { throw 'Rollback ignored a locked destination' }
+        if ([IO.File]::ReadAllText($library) -ne 'new' -or [IO.File]::ReadAllText($page) -ne 'new page') {
+            throw 'Rollback mixed versions before detecting a locked destination'
+        }
+    } finally { $reader.Dispose() }
+    & $scriptFile -App $app -Restore
+    if ([IO.File]::ReadAllText($library) -ne 'old' -or [IO.File]::ReadAllText($page) -ne 'legacy') {
+        throw 'Rollback after unlocking did not restore all files'
+    }
+    Write-Output 'PASS locked destination rejected before restoring any file, retry succeeds'
 } finally {
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
 }

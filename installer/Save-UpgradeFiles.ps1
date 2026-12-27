@@ -58,6 +58,11 @@ $restoreFiles = foreach ($item in $saved) {
     Check-Path $backup
     for ($path = $source; $path -ne $backup; $path = Split-Path -Parent $path) { Check-Path $path }
     if (!$item.hash -or (Get-FileHash -LiteralPath $source).Hash -ne $item.hash) { throw "Backup mismatch: $($item.name)" }
+    # A readable target may deny writes. Detect existing locks before the first copy, without truncating the file.
+    if ([IO.File]::Exists($target)) {
+        $probe = [IO.File]::Open($target, 'Open', 'Write', 'ReadWrite, Delete')
+        $probe.Dispose()
+    }
     [pscustomobject]@{ Source=$source; Target=$target; Hash=$item.hash }
 }
 # A legacy panel has no native marker. Keep it only when it was in the backup.
