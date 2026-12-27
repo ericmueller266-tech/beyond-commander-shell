@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 
 namespace BeyondShell;
 
-// main.js 第 3840~3970 行：主窗口、退出收尾
+// 主窗口的布局恢复、WebView2 重建与退出前的数据保存。
 internal static partial class Core
 {
     public static bool quitting;
@@ -57,7 +57,6 @@ internal static partial class Core
         if (config.windowMaximized) mainWin.WindowState = FormWindowState.Maximized;
         hostHwnd = mainWin.Handle;
         initWindowGroup();
-        mainWin.Shown += (_, _) => { };
         initializingUi = true;
         try { await InitUi(); }
         finally { initializingUi = false; }
@@ -157,7 +156,6 @@ internal static partial class Core
         }
     }
 
-    // 拖动、改大小时这些事件一秒几十个：同一轮里只排一次 layout
     static void rememberWindow()
     {
         if (mainWin == null || mainWin.IsDestroyed || navSaver == null || !string.IsNullOrEmpty(pendingRestore)) return;
@@ -174,6 +172,7 @@ internal static partial class Core
         saveNav();
     }
 
+    // 拖动、改大小时这些事件一秒几十个：同一轮里只排一次 layout
     static void scheduleLayout()
     {
         if (layoutQueued) return; layoutQueued = true;
