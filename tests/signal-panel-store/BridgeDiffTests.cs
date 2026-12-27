@@ -173,6 +173,23 @@ static partial class BridgeDiffTests
             Add(Op("contact.read", ("dir", C), ("id", id)));
             Add(Op("contact.write", ("dir", C), ("id", id), ("input", J("""{"revision":3,"fields":{},"records":[]}"""))));
         }
+        foreach (string malformed in new[] { """{"revision":1,"fields":[],"records":[]}""",
+            """{"revision":1,"fields":{"name":"旧名"},"records":[null]}""",
+            """{"revision":1,"fields":{},"records":[{"id":"r","content":"a","time":1},{"id":"r","content":"b","time":2}]}""" })
+        {
+            Add(Op("writeFile", ("file", C + "/" + JsCompat.Sha256Hex("broken") + ".json"), ("text", malformed)));
+            Add(Op("contact.adopt", ("dir", C), ("key", "aci:blocked"), ("legacy", "broken")));
+            Add(Op("contact.write", ("dir", C), ("id", "broken"), ("input", J("""{"revision":1,"fields":{},"records":[]}"""))));
+        }
+        var bytes = Encoding.UTF8.GetBytes("""{"revision":1,"fields":{"name":"!"},"records":[]}""");
+        bytes[Array.IndexOf(bytes, (byte)'!')] = 0xff;
+        Add(Op("writeFile", ("file", C + "/" + JsCompat.Sha256Hex("broken") + ".json"), ("base64", Convert.ToBase64String(bytes))));
+        Add(Op("contact.adopt", ("dir", C), ("key", "aci:invalid-utf8"), ("legacy", "broken")));
+        Add(Op("contact.write", ("dir", C), ("id", "broken"), ("input", J("""{"revision":1,"fields":{},"records":[]}"""))));
+        Add(Op("contact.write", ("dir", C), ("id", "keep"), ("input", J("""{"revision":0,"fields":{"name":"保留"},"records":[]}"""))));
+        foreach (string badInput in new[] { """{"revision":1,"fields":[],"records":[]}""", """{"revision":1,"records":[]}""" })
+            Add(Op("contact.write", ("dir", C), ("id", "keep"), ("input", J(badInput))));
+        Add(Op("contact.read", ("dir", C), ("id", "keep")));
         // 旧会话 id 的资料迁到稳定标识
         Add(Op("contact.write", ("dir", C), ("id", "conv-1"), ("input", J("""{"revision":0,"fields":{"name":"旧","timezone":"America/New_York"},"records":[{"id":"r","content":"旧记录","time":5}]}"""))));
         Add(Op("contact.adopt", ("dir", C), ("key", "aci:new"), ("legacy", "conv-1")));
@@ -214,6 +231,14 @@ static partial class BridgeDiffTests
             Add(Op("notes.read", ("legacy", L), ("dir", N), ("id", id)));
             Add(Op("notes.set", ("legacy", L), ("dir", N), ("id", id), ("note", "覆盖")));
         }
+        // 头部正常、正文只剩半个 UTF-8 字符。两端即使同样返回了替代字符，也不能算成功。
+        string damaged = Convert.ToBase64String([.. Encoding.UTF8.GetBytes("{\"version\":1,\"preview\":\"x\"}\nx"), 0xe4, 0xb8]);
+        Add(Op("writeFile", ("file", N + "/" + JsCompat.Sha256Hex("damaged") + ".note"), ("base64", damaged)));
+        Add(Op("notes.read", ("legacy", L), ("dir", N), ("id", "damaged")));
+        Add(Op("notes.set", ("legacy", L), ("dir", N), ("id", "damaged"), ("note", "覆盖")));
+        Add(Op("notes.read", ("legacy", L), ("dir", N), ("id", "damaged")));
+        Add(Op("notes.set", ("legacy", L), ("dir", N), ("id", "valid"), ("note", "\ufeff\ufffd正文" + longNote)));
+        Add(Op("notes.read", ("legacy", L), ("dir", N), ("id", "valid")));
         string L2 = "$ROOT/bad-notes.json", L3 = "$ROOT/arr-notes.json";
         Add(Op("writeFile", ("file", L2), ("text", "{\"a\":1}")));
         Add(Op("writeFile", ("file", L3), ("text", "[]")));
@@ -353,6 +378,16 @@ static partial class BridgeDiffTests
         int differ = 0;
         for (int i = 0; i < ops.Count; i++)
         {
+            JsCompat.IsString(ops[i]["id"], out string id);
+            if (id == "broken" || (string)ops[i]["legacy"] == "broken")
+                Check(!(bool)nodeResults[i]["ok"] && !(bool)csResults[i]["ok"], "bridge diff: reject corrupted contact " + (string)ops[i]["op"]);
+            if (id == "keep" && (string)ops[i]["op"] == "contact.read")
+                Check((string)csResults[i]["value"]?["fields"]?["name"] == "保留", "bridge diff: malformed input cannot clear contact fields");
+            if (id == "damaged")
+                Check(JsCompat.IsNumber(nodeResults[i]["statusCode"], out double code) && code == 409 && (int?)csResults[i]["statusCode"] == 409,
+                    "bridge diff: reject damaged note " + (string)ops[i]["op"] + " on both sides");
+            if (id == "valid" && (string)ops[i]["op"] == "notes.read")
+                Check(((string)csResults[i]["value"]).StartsWith("\ufeff\ufffd正文", StringComparison.Ordinal), "bridge diff: valid BOM and replacement character preserved");
             // 结果里的路径各是各的根目录：换成占位再比
             JsonNode n = JsCompat.Parse(JsCompat.Stringify(nodeResults[i]).Replace(nodeRoot.Replace("\\", "\\\\"), "<root>"));
             JsonNode c = JsCompat.Parse(JsCompat.Stringify(csResults[i]).Replace(csRoot.Replace("\\", "\\\\"), "<root>"));

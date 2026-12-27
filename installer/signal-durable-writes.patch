@@ -1,26 +1,38 @@
 diff --git a/src/contact-store.js b/src/contact-store.js
-index 7534b94..39f0e6c 100644
 --- a/src/contact-store.js
 +++ b/src/contact-store.js
-@@ -2,6 +2,9 @@ import {stableContactKey} from '../public/contact-identity.js';
- import fs from 'node:fs';
+@@ -3,4 +3,19 @@
  import path from 'node:path';
  import {createHash,randomUUID} from 'node:crypto';
 +// Flush the temp file to disk before renaming: after a power cut or forced shutdown an unflushed
 +// rename can leave a file of the right length that is all zero bytes (the follow-up record is lost).
 +function syncFile(file){const fd=fs.openSync(file,'r+');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}}
++const fieldNames = ['name','phone','job','platformId','email','city','timezone'];
++function validContact(v) {
++  if (!Number.isSafeInteger(v?.revision) || v.revision < 0 || !v.fields || typeof v.fields !== 'object' ||
++      Array.isArray(v.fields) || !Array.isArray(v.records)) return false;
++  if (fieldNames.some(k => v.fields[k] != null && typeof v.fields[k] !== 'string')) return false;
++  const ids = new Set();
++  for (const row of v.records) {
++    if (typeof row?.id !== 'string' || ids.has(row.id) || typeof row.content !== 'string' || !Number.isFinite(row.time)) return false;
++    ids.add(row.id);
++  }
++  return true;
++}
  export class ContactStore {
   constructor(directory){
-   this.directory=directory;
-@@ -49,12 +52,12 @@ export class ContactStore {
-  // Follow-up records used to be keyed by Signal's conversation id. They are now keyed by the contact's
+@@ -50,11 +65,12 @@
   // stable identity (ACI / group id / username). On first use the old file is copied to the new key;
   // the old file is kept untouched as a backup.
 - adopt(key,legacyId){if(!legacyId||key===legacyId)return;const target=this.file(key);if(fs.existsSync(target))return;const old=this.file(legacyId);let raw;try{raw=fs.readFileSync(old,'utf8');}catch(e){if(e.code==='ENOENT')return;throw e;}const v=JSON.parse(raw);if(!Number.isInteger(v.revision)||!v.fields||!Array.isArray(v.records))throw new Error('旧跟进资料无法读取，已阻止迁移');fs.mkdirSync(this.directory,{recursive:true});const tmp=target+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(tmp,JSON.stringify({...v,migratedFrom:legacyId}),{mode:0o600,flag:'wx'});fs.renameSync(tmp,target);this.rememberZone(path.basename(target),v);}finally{try{fs.unlinkSync(tmp);}catch{}}}
-+ adopt(key,legacyId){if(!legacyId||key===legacyId)return;const target=this.file(key);if(fs.existsSync(target))return;const old=this.file(legacyId);let raw;try{raw=fs.readFileSync(old,'utf8');}catch(e){if(e.code==='ENOENT')return;throw e;}const v=JSON.parse(raw);if(!Number.isInteger(v.revision)||!v.fields||!Array.isArray(v.records))throw new Error('旧跟进资料无法读取，已阻止迁移');fs.mkdirSync(this.directory,{recursive:true});const tmp=target+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(tmp,JSON.stringify({...v,migratedFrom:legacyId}),{mode:0o600,flag:'wx'});syncFile(tmp);fs.renameSync(tmp,target);this.rememberZone(path.basename(target),v);}finally{try{fs.unlinkSync(tmp);}catch{}}}
-  read(id){try{const v=JSON.parse(fs.readFileSync(this.file(id),'utf8'));if(!Number.isInteger(v.revision)||!v.fields||!Array.isArray(v.records))throw new Error();return v;}catch(e){if(e.code==='ENOENT')return {revision:0,fields:{},records:[]};throw new Error('联系人资料无法读取，已阻止覆盖');}}
-  write(id,input){const old=this.read(id);if(input.revision!==old.revision){const e=new Error('资料已被其他页面修改，请重新载入后合并');e.statusCode=409;throw e;}
-  const fields={};for(const k of ['name','phone','job','platformId','email','city','timezone']){const v=input.fields?.[k]??'';if(typeof v!=='string'||v.length>2000)throw new Error('资料字段过长或格式无效');fields[k]=v;}
+- read(id){try{const v=JSON.parse(fs.readFileSync(this.file(id),'utf8'));if(!Number.isInteger(v.revision)||!v.fields||!Array.isArray(v.records))throw new Error();return v;}catch(e){if(e.code==='ENOENT')return {revision:0,fields:{},records:[]};throw new Error('联系人资料无法读取，已阻止覆盖');}}
+- write(id,input){const old=this.read(id);if(input.revision!==old.revision){const e=new Error('资料已被其他页面修改，请重新载入后合并');e.statusCode=409;throw e;}
+- const fields={};for(const k of ['name','phone','job','platformId','email','city','timezone']){const v=input.fields?.[k]??'';if(typeof v!=='string'||v.length>2000)throw new Error('资料字段过长或格式无效');fields[k]=v;}
++ adopt(key,legacyId){if(!legacyId||key===legacyId)return;const target=this.file(key);if(fs.existsSync(target))return;const old=this.file(legacyId);let raw;try{raw=new TextDecoder('utf-8',{fatal:true}).decode(fs.readFileSync(old));}catch(e){if(e.code==='ENOENT')return;if(e.code==='ERR_ENCODING_INVALID_ENCODED_DATA')throw new Error('旧跟进资料无法读取，已阻止迁移');throw e;}const v=JSON.parse(raw);if(!validContact(v))throw new Error('旧跟进资料无法读取，已阻止迁移');fs.mkdirSync(this.directory,{recursive:true});const tmp=target+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(tmp,JSON.stringify({...v,migratedFrom:legacyId}),{mode:0o600,flag:'wx'});syncFile(tmp);fs.renameSync(tmp,target);this.rememberZone(path.basename(target),v);}finally{try{fs.unlinkSync(tmp);}catch{}}}
++ read(id){try{const v=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(fs.readFileSync(this.file(id))));if(!validContact(v))throw new Error();return v;}catch(e){if(e.code==='ENOENT')return {revision:0,fields:{},records:[]};throw new Error('联系人资料无法读取，已阻止覆盖');}}
++ write(id,input){const old=this.read(id);if(input.revision!==old.revision||old.revision>=Number.MAX_SAFE_INTEGER){const e=new Error('资料已被其他页面修改，请重新载入后合并');e.statusCode=409;throw e;}
++ if(!input.fields || typeof input.fields !== 'object' || Array.isArray(input.fields))throw new Error('资料字段过长或格式无效');
++ const fields={};for(const k of fieldNames){const v=input.fields?.[k]??'';if(typeof v!=='string'||v.length>2000)throw new Error('资料字段过长或格式无效');fields[k]=v;}
   if(fields.timezone)try{new Intl.DateTimeFormat('zh-CN',{timeZone:fields.timezone});}catch{throw new Error('时区无效');}
   if(!Array.isArray(input.records)||input.records.length>10000)throw new Error('跟进记录格式无效或过多');
   const ids=new Set();const records=input.records.map(r=>{if(typeof r.id!=='string'||r.id.length>100||ids.has(r.id)||typeof r.content!=='string'||r.content.length>100000||!Number.isFinite(r.time))throw new Error('跟进记录格式无效');ids.add(r.id);return {id:r.id,content:r.content,time:r.time};});
@@ -28,11 +40,9 @@ index 7534b94..39f0e6c 100644
 + const next={revision:old.revision+1,fields,records,updatedAt:Date.now()};fs.mkdirSync(this.directory,{recursive:true});const f=this.file(id),tmp=f+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(tmp,JSON.stringify(next),{mode:0o600});syncFile(tmp);fs.renameSync(tmp,f);this.rememberZone(path.basename(f),next);}finally{try{fs.unlinkSync(tmp);}catch{}}return next;}
  }
 diff --git a/src/notes-store.js b/src/notes-store.js
-index 2029e86..6e80d32 100644
 --- a/src/notes-store.js
 +++ b/src/notes-store.js
-@@ -3,6 +3,13 @@ import path from 'node:path';
- import { createHash, randomUUID } from 'node:crypto';
+@@ -4,4 +4,13 @@
  import { notePreview } from '../public/message-render.js';
  
 +// Flush the temp file to disk before renaming (see contact-store.js): a note must not turn into a
@@ -42,18 +52,45 @@ index 2029e86..6e80d32 100644
 +  try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 +}
 +
++// A replacement character would turn a damaged file into an apparently editable note.
++const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
  function invalidNotes(cause) {
    const error = new Error('备注文件无法读取，已暂停保存以保护原内容。请保留备注文件并检查文件。', { cause });
-   error.statusCode = 409;
-@@ -64,6 +71,7 @@ export class LocalNotesStore {
+@@ -38,5 +47,5 @@
+     const end = bytes.subarray(0, count).indexOf(10);
+     if (end < 0) throw new Error('invalid note header');
+-    const header = JSON.parse(bytes.subarray(0, end).toString('utf8'));
++    const header = JSON.parse(utf8.decode(bytes.subarray(0, end)));
+     if (header.version !== 1 || typeof header.preview !== 'string') throw new Error('invalid note header');
+     return { ...header, offset: end + 1 };
+@@ -54,5 +63,5 @@
+       const header = this.header(fd);
+       if (previewOnly) return header.preview;
+-      return fs.readFileSync(fd).subarray(header.offset).toString('utf8');
++      return utf8.decode(fs.readFileSync(fd).subarray(header.offset));
+     } catch (cause) { throw invalidNotes(cause); }
+     finally { if (fd !== undefined) fs.closeSync(fd); }
+@@ -60,9 +69,10 @@
+   set(id, note) {
+     // Validate existing content before replacing it; retain explicit clears.
+-    this.read(id, true);
++    this.read(id);
+     fs.mkdirSync(this.directory, { recursive: true });
      const file = this.file(id), temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
      try {
        fs.writeFileSync(temp, JSON.stringify({ version: 1, preview: notePreview(note) }) + '\n' + note, 'utf8');
 +      syncFile(temp);
        fs.renameSync(temp, file);
      } finally { fs.rmSync(temp, { force: true }); }
-   }
-@@ -90,6 +98,7 @@ export function writeNotes(file, notes) {
+@@ -72,5 +82,5 @@
+ export function readNotes(file) {
+   try {
+-    const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
++    const raw = utf8.decode(fs.readFileSync(file)).replace(/^\uFEFF/, '');
+     const notes = JSON.parse(raw);
+     if (!notes || Array.isArray(notes) || typeof notes !== 'object' ||
+@@ -89,6 +99,7 @@
+ export function writeNotes(file, notes) {
 -  const temp = `${file}.${process.pid}.tmp`;
 +  const temp = `${file}.${process.pid}.${randomUUID()}.tmp`;
    try {
@@ -61,4 +98,3 @@ index 2029e86..6e80d32 100644
 +    syncFile(temp);
      fs.renameSync(temp, file);
    } finally { fs.rmSync(temp, { force: true }); }
- }
