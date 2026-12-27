@@ -125,6 +125,18 @@ const CRM = 'gm:crm:wa-crm-data';
   await store.request({op:'crm-sync',base:{new:{name:'After'}},next:{new:null}});
   assert.equal(Object.hasOwn(data[CRM],'new'),false);
   console.log('PASS corrupt trash or follow-up records cannot be overwritten during edits, imports, deletes or sync');
+  // 旧扩展仅有一个后台队列，但备份和整体替换是两个分开的队列任务。
+  const staleBackup=await store.request({op:'crm-backup'});
+  await store.request({op:'crm-delta',key:'between',base:{},next:{name:'saved after backup'}});
+  const afterEdit=structuredClone(data);
+  const replace={op:'crm-import',mode:'replace',data:{replacement:{name:'new'}}};
+  await assert.rejects(store.request({...replace,backup:staleBackup.value}),/备份后已变化/);
+  assert.deepEqual(data,afterEdit);
+  const freshBackup=await store.request({op:'crm-backup'});
+  await store.request({...replace,backup:freshBackup.value});
+  assert.deepEqual(Object.keys(data[CRM]),['replacement']);
+  assert.deepEqual(data['bt:crm:before-replace'].data,afterEdit[CRM]);
+  console.log('PASS extension replacement requires the current backup and preserves a concurrent edit');
   const goodTable=data[CRM];
   data[CRM]=null;
   for(const m of [{op:'crm-trash'},{op:'crm-delta',key:'live',base:{},next:base},
@@ -214,18 +226,26 @@ const CRM = 'gm:crm:wa-crm-data';
   assert(!(undo in local));
   assert(!('gm:translate:chat-tr-all-v3:https://new.test' in local));
   // 两个注入页各有一条队列。第一张表恢复完成之后，另一页在回执返回前写入新的撤销点。
-  assert.equal((await send(request)).ok,true);
   const added='gm:translate:chat-tr-all-v3:https://new.test';
+  let packAction='import';
   ctx.__btRuntime={host:async(op,data)=>{
-    if(op==='storage.get')return {snapshot:await area.get(null),crmRevision:'first'};
+    if(op==='storage.get'){
+      assert.equal(data.all,true,'a data pack needs the entire settings and CRM snapshot');
+      assert.equal(data.withCrmRevision,true);
+      return {snapshot:await area.get(null),crmRevision:packAction+'.preferences'};
+    }
     assert.equal(op,'storage.set');
-    assert.equal(data.crmRevision,'first');
+    assert.equal(data.crmRevision,packAction+'.preferences');
+    assert.deepEqual(Array.from(data.remove),packAction==='import'?[]:[added,undo]);
     await area.set(data.items);
-    if(data.remove)await area.remove(data.remove);
+    if(packAction==='import')return;
+    await area.remove(data.remove);
     const saved=structuredClone(local[CRM]);
     local[undo]={at:777,crm:saved,settings:{}};
     local[added]={lang:'ko'};
   }};
+  assert.equal((await send(request)).ok,true);
+  packAction='undo';
   assert.equal((await send({op:'undo-import'})).ok,true);
   assert.equal(local[undo]?.at,777,'cleanup must not delete the next import undo point');
   assert.equal(local[added]?.lang,'ko','cleanup must not remove newer settings');

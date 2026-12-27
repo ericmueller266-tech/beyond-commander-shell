@@ -934,9 +934,10 @@ internal static partial class Core
                     {
                         var envStore = store(key);
                         var requestedKeys = J.Items(J.Get(d, "keys")).Select(x => J.Str(x)).ToArray();
-                        v = withSharedKeys(envStore.Get(J.IsTrue(J.Get(d, "all")), requestedKeys), requestedKeys);
+                        var readAll = J.IsTrue(J.Get(d, "all"));
+                        v = withSharedKeys(envStore.Get(readAll, requestedKeys), requestedKeys);
                         if (J.IsTrue(J.Get(d, "withCrmRevision")))
-                            v = new JsonObject { ["crmRevision"] = envStore.CrmRevision, ["snapshot"] = v };
+                            v = new JsonObject { ["crmRevision"] = readAll ? envStore.PackRevision : envStore.CrmRevision, ["snapshot"] = v };
                         break;
                     }
                 case "storage.set":

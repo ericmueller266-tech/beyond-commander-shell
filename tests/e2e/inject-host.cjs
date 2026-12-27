@@ -87,6 +87,7 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
         case 'storage.get':
           v={};for(const k of m.data.all?Object.keys(store):m.data.keys)if(k in store)v[k]=store[k];
           if(m.data.withCrmRevision && !hooks.legacyStorage)v={snapshot:v,crmRevision:String(crmRevision)};
+          if(hooks.afterStorageGet)await hooks.afterStorageGet(m.data);
           break;
         case 'storage.set': {
           if(hooks.beforeStorageSet)await hooks.beforeStorageSet(m.data.items);

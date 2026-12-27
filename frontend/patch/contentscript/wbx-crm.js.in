@@ -108,8 +108,8 @@ const GM = { xmlHttpRequest: o => {
         return isObj(raw) ? raw : {};
     }
 
-    async function writeAll(all, mode) {
-        try {const r=await __btWrite({op:'crm-import',mode,data:all});__store[__k(KEY)]=r.value;return true;}
+    async function writeAll(all, mode, backup) {
+        try {const r=await __btWrite({op:'crm-import',mode,data:all,backup});__store[__k(KEY)]=r.value;return true;}
         catch(e){alert('保存失败，资料未确认写入：'+e.message);return false;}
     }
     // 复制客户与资料包合并遵循同一规则，整条记录交给后台去重，不能把空字段当作清除指令。
@@ -367,10 +367,11 @@ const GM = { xmlHttpRequest: o => {
             alert('导出失败，当前客户资料尚未保存，请先保留草稿。');
             return false;
         }
-        let all;
+        let all, revision;
         try {
-            const key=__k(KEY), state=await chrome.storage.local.get(key);
-            all=Object.hasOwn(state,key)?state[key]:{};
+            const snapshot=await __btWrite({op:'crm-backup'});
+            all=snapshot.value;
+            revision=snapshot.crmRevision;
             if (!isObj(all)) throw Error('客户资料格式异常，请先检查本机备份');
         } catch (err) {
             alert('导出失败：'+err.message);
@@ -386,7 +387,8 @@ const GM = { xmlHttpRequest: o => {
         a.click();
         a.remove();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
-        return true;
+        // 旧扩展和旧宿主没有版本号，只有整体替换时才需要把原表传回后台比较。
+        return revision ?? all;
     }
 
     function importData() {
@@ -417,9 +419,10 @@ const GM = { xmlHttpRequest: o => {
                         return;
                     }
                     const replace = mode.trim() === '2';
-                    if (replace && !await exportData('wa-crm-before-replace')) return;
+                    const backup = replace ? await exportData('wa-crm-before-replace') : undefined;
+                    if (replace && !backup) return;
                     // 展示用的规整会过滤损坏行及重复编号，整表写入前必须把原始行交给存储层核对。
-                    if (!await writeAll(imported,replace?'replace':'merge')) return;
+                    if (!await writeAll(imported,replace?'replace':'merge',backup)) return;
                     alert('导入成功');
                     if (!collapsed) refresh();
                 } catch (err) {

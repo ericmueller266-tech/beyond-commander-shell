@@ -141,7 +141,6 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   await add(page).click();
   await page.getByText('first page',{exact:true}).waitFor();
   check(otherRows()===1 && versions().filter(x=>x==='first page').length===1,'读新表后重试，两个客户各保留一条新记录');
-  await other.close();
 
   const importAll=async (mode, table)=>{
     importMode=mode;
@@ -167,9 +166,36 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
     !!store[CRM]['msgr:777'],'旧宿主仍可合并无编号的旧版跟进');
   delete hooks.legacyStorage;
   const current=structuredClone(store[CRM]);
+  const backupPanel=page.locator('#wa-crm-body .crm-backup');
+  await backupPanel.evaluate(el=>{el.open=true;});
+  const download=page.waitForEvent('download');
+  await backupPanel.getByText('导出全部备份',{exact:true}).click();
+  const exported=JSON.parse(await require('node:fs/promises').readFile(await (await download).path(),'utf8'));
+  check(JSON.stringify(exported)===JSON.stringify(current),'面板直接导出的文件只含完整客户表');
   check((await importAll('2',good)).includes('成功') && Object.keys(store[CRM]).length===1 &&
     JSON.stringify(store['bt:crm:before-replace'].data)===JSON.stringify(current),'面板整体替换保留完整前一版');
-  check((await importAll('2',current)).includes('成功') && versions().includes('first page'),'面板备份可重新导入');
+  check((await importAll('2',exported)).includes('成功') && versions().includes('first page'),'面板备份可重新导入');
+  // 导出时读到的表和后台执行替换时读到的表之间，另一页可能已保存了新跟进。
+  const rollback=JSON.stringify(store['bt:crm:before-replace']);
+  for(const legacy of [false,true]){
+    hooks.legacyStorage=legacy;
+    const note=legacy?'legacy after backup':'after backup';
+    let acknowledged;
+    await text(other).fill(note);
+    hooks.afterStorageGet=async request=>{
+      if(request.keys?.length!==1 || request.keys[0]!==CRM)return;
+      delete hooks.afterStorageGet;
+      await add(other).click();
+      await other.getByText(note,{exact:true}).waitFor();
+      acknowledged=JSON.stringify(store[CRM]);
+    };
+    const conflict=await importAll('2',good);
+    check(conflict.includes('备份后已变化') && store[CRM]['msgr:888']?.records.filter(r=>r.content===note).length===1 &&
+      JSON.stringify(store[CRM])===acknowledged && JSON.stringify(store['bt:crm:before-replace'])===rollback,
+      '面板备份后另一页已保存的跟进不得被整体替换，原恢复点不变，'+(legacy?'旧宿主':'版本化宿主'));
+  }
+  delete hooks.legacyStorage;
+  await other.close();
   const rows=store[CRM]['msgr:777'].records;
   rows.push({...rows[0],content:'unreadable duplicate'});
   const saved=JSON.stringify(store[CRM]);

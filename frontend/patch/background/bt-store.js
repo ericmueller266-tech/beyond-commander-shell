@@ -158,7 +158,7 @@ function create(area) {
         const {snapshot,crmRevision}=reply;
         if (!object(snapshot) || typeof crmRevision!=='string' || !crmRevision) throw Error('客户资料版本无效');
         // 撤销点和多余设置随恢复内容一并提交，不能在等待回执后删除其他页面刚新建的条目。
-        return {state:snapshot,save:(items,remove)=>host('storage.set',{items,crmRevision,remove})};
+        return {state:snapshot,crmRevision,save:(items,remove)=>host('storage.set',{items,crmRevision,remove})};
       }
       // 旧版宿主直接返回条目。
       return {state:reply,save:saveLegacy};
@@ -208,9 +208,13 @@ function create(area) {
       }
       await save(update);return {value:all,contact:all[m.into]};
     }
+    if (m.op === 'crm-backup') {
+      const {state,crmRevision}=await readCrm(storage,CRM);
+      return {value:readContacts(state),crmRevision};
+    }
     if (m.op === 'crm-delta' || m.op === 'crm-delete' || m.op === 'crm-import') {
       const update={};
-      const {state,save}=await readCrm(storage,m.op==='crm-delete'?[CRM,CRM_TRASH]:CRM);
+      const {state,save,crmRevision}=await readCrm(storage,m.op==='crm-delete'?[CRM,CRM_TRASH]:CRM);
       const all=readContacts(state);
       if (m.op === 'crm-delta') {
         if (!safe(m.key) || m.key.length > 512 || !object(m.base) || !object(m.next)) throw Error('客户资料格式错误');
@@ -226,6 +230,10 @@ function create(area) {
       } else {
         if (!object(m.data) || !['merge','replace'].includes(m.mode)) throw Error('导入格式错误');
         if (m.mode === 'replace') {
+          // 面板下载备份与提交替换是两个请求，不能覆盖备份之后新保存的跟进。
+          // 资料包在同一快照内暂存撤销点和替换内容，由外层一次提交。
+          if (storage===area && !equal(m.backup,crmRevision ?? all))
+            throw Error('客户资料在备份后已变化，请重新核对后导入');
           update['bt:crm:before-replace']={data:state[CRM]||{},at:Date.now()};
           for (const k of Object.keys(all)) delete all[k];
         }
@@ -293,6 +301,7 @@ function create(area) {
     };
     const stage=request=>execute(request,'beyond-data-page',pendingArea);
     const result=await prepare({all,changes,remove,stage,importContact});
+    // 空列表也需传递，宿主据此校验整包版本，包含翻译设置在内。
     await save(changes,remove);
     return result;
   }
