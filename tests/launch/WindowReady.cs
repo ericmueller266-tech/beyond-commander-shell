@@ -77,11 +77,78 @@ internal static partial class Core
         }
     }
 
+    static void CheckGestureWhenBusy()
+    {
+        var prior = (mainWin, hostHwnd, activeId, Js.UiSched, SynchronizationContext.Current);
+        using var resume = new ManualResetEvent(false);
+        var ready = new TaskCompletionSource<nint>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var host = new MainForm(800, 640, false) { ShowInTaskbar = false };
+        var tab = new Tab { id = 802, type = "chrome", key = "chrome:gesture", lifted = true, windowPid = (uint)Environment.ProcessId };
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                using var page = new Form { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
+                    Bounds = new Rectangle(-30000, -30000, 320, 240) };
+                W.SetOwner(page.Handle, hostHwnd);
+                W.ShowWindow(page.Handle, W.SW.SHOWNA);
+                ready.SetResult(page.Handle);
+                if (WaitWithoutPumping(resume.SafeWaitHandle, 4000) != 0)
+                    resumed.TrySetException(new Exception("拖动主窗同步等待了无响应的浏览器"));
+                page.BeginInvoke((Action)(() => resumed.TrySetResult()));
+                Application.Run();
+            }
+            catch (Exception ex) { ready.TrySetException(ex); resumed.TrySetException(ex); }
+        }) { IsBackground = true };
+        worker.SetApartmentState(ApartmentState.STA);
+        hostHwnd = host.Handle;
+        mainWin = host;
+        Js.UiSched = TaskScheduler.FromCurrentSynchronizationContext();
+        worker.Start();
+        try
+        {
+            tab.hwnd = ready.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            tabs.Add(tab);
+            activeId = tab.id;
+            bool Floating() => tab.OwnsWindow && tab.lifted && W.IsWindowVisible(tab.hwnd) && W.GetWindow(tab.hwnd, GW_OWNER) == hostHwnd;
+            if (!Floating() || responsive(tab.hwnd, 50)) throw new Exception("未建立停泵的浮起窗口");
+            nint foreground = W.GetForegroundWindow();
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            hostGestureStart("guard");
+            timer.Stop();
+            Console.WriteLine($"gesture elapsed={timer.ElapsedMilliseconds}ms lifted={tab.lifted} hidden={tab.gestureHidden} resumed={resumed.Task.IsCompleted}");
+            if (timer.ElapsedMilliseconds >= 1000 || !hostGesture || gestureOwner != tab || !Floating() || tab.gestureHidden || resumed.Task.IsCompleted ||
+                W.GetForegroundWindow() != foreground) throw new Exception("拖动被阻塞或改变了无响应窗口的归属、前台和可见性");
+            hostGestureEnd();
+            if (hostGesture || gestureOwner != null || !Floating()) throw new Exception("拖动结束后无响应窗口状态异常");
+            resume.Set();
+            resumed.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            hostGestureStart("guard");
+            if (tab.lifted || !tab.gestureHidden || W.IsWindowVisible(tab.hwnd) || W.GetParent(tab.hwnd) != hostHwnd ||
+                W.GetForegroundWindow() != foreground) throw new Exception("窗口恢复后未正常收回并遮挡");
+            hostGestureEnd();
+            if (hostGesture || tab.gestureHidden) throw new Exception("拖动标记未复位");
+            Console.WriteLine("PASS 拖动跳过停泵窗口，恢复响应后正常收回并保留前台");
+        }
+        finally
+        {
+            resume.Set();
+            if (hostGesture) hostGestureEnd();
+            if (tab.OwnsWindow) W.PostMessageW(tab.hwnd, 0x0012, 0, 0);
+            tabs.Remove(tab);
+            (mainWin, hostHwnd, activeId, Js.UiSched, var context) = prior;
+            SynchronizationContext.SetSynchronizationContext(context);
+            if (!worker.Join(TimeSpan.FromSeconds(5))) throw new Exception("拖动测试线程未退出");
+        }
+    }
+
     static async Task CheckWindowReady()
     {
         var prior = (Js.UiSched, config);
         Js.UiSched = TaskScheduler.Default;
         config = new Config { ownBar = true };
+        CheckGestureWhenBusy();
         var t = new Tab { id = 1, type = "chrome", navReady = true, navActive = "selected" };
         var seen = new List<string>();
         bool switchDuringRead = false;
