@@ -11,13 +11,14 @@ internal static partial class Core
         const string tag="28d8b817-18a5-4416-9386-05f154000001";
         object value=null;
         bool timeout=false, error=false, unsafeExpression=false;
+        bool visibleOnly=false;
         int editorContext=0;
         Cdp connection=null;
         connection=new Cdp(raw=>{
             var request=JsonNode.Parse(raw);
             var expr=J.S(request["params"],"expression");
             editorContext=(int)J.N0(request["params"],"contextId");
-            unsafeExpression |= expr.Contains(privateText) || !expr.Contains("('"+tag+"','host')");
+            unsafeExpression |= expr.Contains(privateText) || !expr.Contains("('"+tag+"','"+(visibleOnly?"visible":"host")+"')");
             if(timeout)return;
             int id=(int)request["id"];
             connection.Receive(error ? J.Stringify(new{id,error=new {message=privateText}}) :
@@ -27,12 +28,17 @@ internal static partial class Core
         async Task Expect(object result,string code)
         {
             value=result;
-            if(await SendEditorFailure(page,tag,privateText,false)!=code || unsafeExpression)
+            if(await SendEditorFailure(page,tag,privateText,false,visibleOnly)!=code || unsafeExpression)
                 throw new Exception("unsafe or incorrect editor diagnostic");
         }
         try {
             await Expect(privateText,null);
             if(editorContext!=0)throw new Exception("browser verification left the default world");
+            visibleOnly=true;
+            await Expect(privateText,null);
+            await Expect("Changed before removal","mismatch");
+            await Expect(null,"read-error");
+            visibleOnly=false;
             page.ctx=41;
             var worlds=new (int id,bool main,string frame,bool electron)[]{
                 (42,false,"other",true),(41,false,"chat",false),(1,true,"chat",false),

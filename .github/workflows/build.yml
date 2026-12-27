@@ -160,7 +160,7 @@ jobs:
         run: |
           extra=()
           if [[ "${{ matrix.suite }}" == regression ]]; then
-            extra=(acorn@8.14.1 eslint-scope@8.2.0 globals@15.14.0)
+            extra=(acorn@8.14.1 eslint-scope@8.2.0 globals@15.14.0 react@19.2.4 react-dom@19.2.4 @radix-ui/react-popover@1.1.15)
           fi
           npm install --no-save --no-audit --no-fund playwright@1.49.1 quill@2.0.3 lexical@0.28.0 esbuild@0.25.12 prosemirror-state@1.4.3 prosemirror-view@1.41.3 prosemirror-schema-basic@1.2.4 "${extra[@]}"
           npx playwright install --with-deps chromium
@@ -175,6 +175,7 @@ jobs:
           case "$SUITE" in
             regression)
               node tests/e2e/bundle-references.cjs payload/resources/app
+              node tests/e2e/signal-picker-focus.cjs payload/resources/app/patch/inject
               node tests/e2e/multi-page.cjs payload/resources/app/patch/inject
               ;;
             workspace)

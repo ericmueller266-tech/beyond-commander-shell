@@ -736,10 +736,7 @@ const btRedact = btPrivacy.summary;
     const own = n => !!asElement(n)?.closest('[data-tr-owned], #wa-crm-panel, #wa-crm-toggle, [data-crm-overlay]');
     const clean = t => String(t || '').replace(/[\u200b\ufeff]/g, '').trim();
     const value = el => clean(readSendEditor(el,'visible') ?? el?.value ?? el?.innerText ?? '');
-    // R54：写入后核对“输入框里是不是译文”时，以前要求一字不差。真实网站经常会动一下格式：
-    // WhatsApp / Facebook 把表情换成图片（读出来的文字里就没了表情）、连续空格变成不换行空格、
-    // 多行变成段落（读出来多一个空行）、表情后面多一个变体符号……于是明明写进去了，却报“译文未稳定写入”、弹出复制框。
-    // 现在比较前先统一这些差异；表情图片按它的替代文字算。内容本身仍然必须一样。
+    // 这里只判断网页是否结束回填。空白归一化会丢失换行差异，发送前仍须逐字核对正文。
     const normText = t => String(t || '').normalize('NFC').replace(/[\u200b-\u200d\u2060\ufeff\ufe0e\ufe0f]/g, '').replace(/[\u00a0\u202f\u3000]/g, ' ').replace(/\s+/g, ' ').trim();
     const richText = el => {
         if (!el) return '';
@@ -1853,6 +1850,7 @@ function requestLimits(){
             if (handoff && document.activeElement!==el) handoff.borrow();
             else el.focus();
             checkRetry();
+            if(handoff && initialDraft && btSite.selectDraft?.(el))return;
             const range = document.createRange();
             range.selectNodeContents(el);
             const selection = window.getSelection();
@@ -1901,6 +1899,14 @@ function requestLimits(){
             else await clearSelectedDraft(el,checkRetry);
             if(handoff){await Promise.resolve();handoff.restore();}
             return verifyWritten(el, target, check);
+        }
+        if(handoff?.replaceLines){
+            if(initialDraft || readSendEditor(el,'visible')!=='')throw Error('网页草稿已变化');
+            el.dispatchEvent(new InputEvent('beforeinput',{inputType:'insertReplacementText',
+                data:target,bubbles:true,cancelable:true,composed:true}));
+            await Promise.resolve();
+            handoff.restore();
+            return verifyWritten(el,target,check,handoff.confirmCommit);
         }
         // If the site's editor took the paste (preventDefault), it applies it on its own schedule:
         // wait for it instead of also inserting, or a late paste lands on top of our text

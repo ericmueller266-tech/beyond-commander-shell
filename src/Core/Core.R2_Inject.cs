@@ -776,10 +776,13 @@ internal static partial class Core
               else add(state.read(()=>{
                 const root=state._nodeMap.get('root'), text=root.getTextContent();
                 const nodes=root.getChildren?.();
-                // Lexical inserts two newlines BETWEEN blocks. Preserve every
-                // in-paragraph break and require the complete root to agree.
+                // Lexical separates blocks with two newlines. A custom block
+                // counts as a paragraph only when the editor binds its key
+                // to the corresponding direct <p>. Keep breaks inside it.
                 if (!Array.isArray(nodes) || nodes.length<2 ||
-                    !nodes.every(n=>n.getType?.()==='paragraph' && n.isInline?.()===false)) return text;
+                    !nodes.every((n,i)=>n.isInline?.()===false && (n.getType?.()==='paragraph' ||
+                      el.childNodes.length===nodes.length && el.childNodes[i].nodeName==='P' &&
+                      probe(()=>editor.getElementByKey(n.getKey()))===el.childNodes[i]))) return text;
                 const lines=nodes.map(n=>n.getTextContent());
                 if (lines.some(s=>typeof s!=='string') || lines.join('\n\n')!==text) invalid('mismatch');
                 return lines.join('\n');
@@ -819,16 +822,16 @@ internal static partial class Core
     }
     """;
 
-    // Only a checked string can match expected. A failed CDP read must
-    // never be treated as a successful DOM fallback.
+    // Only a checked string can match expected. A visible-only read is
+    // restricted to discarding an old draft, never proof of a sendable body.
     // Only allow fixed reason codes into the log. Neither a page-supplied
     // value nor a CDP exception is safe to print, even on failed reads.
-    static async Task<string> SendEditorFailure(PatchPage page, string tag, string expected, bool requireModel)
+    static async Task<string> SendEditorFailure(PatchPage page, string tag, string expected, bool requireModel, bool visibleOnly = false)
     {
         try
         {
             var request = new JsonObject {
-                ["expression"] = "(" + ReadSendEditor + ")('" + tag + "','" + (requireModel ? "media" : "host") + "')",
+                ["expression"] = "(" + ReadSendEditor + ")('" + tag + "','" + (visibleOnly ? "visible" : requireModel ? "media" : "host") + "')",
                 ["returnByValue"] = true
             };
             // Signal's DOM is shared across worlds, but Quill bindings and the
@@ -878,6 +881,15 @@ internal static partial class Core
                         string stage = J.S(d, "stage");
                         bool requireModel = J.IsTrue(J.Get(d,"requireModel")) || stage is "media" or "voice" || (stage != "write" && SdAlive(key,page));
                         var failure = await SendEditorFailure(page,tag,J.S(d,"text"),requireModel);
+                        // A stale model can prevent deletion of the very draft
+                        // that caused a mismatch. A second exact visible read
+                        // can authorize disposal only, never a body or a send.
+                        if (failure == "mismatch" && stage == "inspect" && decision == "match" &&
+                            !requireModel && J.IsTrue(J.Get(d,"allowClear")) && !string.IsNullOrEmpty(J.S(d,"text")) &&
+                            !lifetime.IsCancellationRequested && DraftSessionReady(page,ctx,key)) {
+                            failure = await SendEditorFailure(page,tag,J.S(d,"text"),false,visibleOnly:true);
+                            decision = "clear-only";
+                        }
                         if (failure != null) log("ReadSendEditor",failure);
                         if (failure != null || lifetime.IsCancellationRequested || !DraftSessionReady(page,ctx,key))
                             decision = "block";
