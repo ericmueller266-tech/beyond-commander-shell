@@ -61,8 +61,9 @@ internal static partial class Core
     static bool ApplyUnreadSample(Tab t, int count, Dictionary<int,int> signals, long now,
         UnreadSources sources, Func<Task<UnreadPreview>> read = null)
     {
-        if (!AcceptUnread(t, count, signals, now, read)) return false;
-        sources?.Commit();
-        return true;
+        bool changed = AcceptUnread(t, count, signals, now, read);
+        // 两页一增一减时总数没变，下一次增量仍要对照这次的页面分布。待确认的下降不能推进基线。
+        if (t.pendingDecrease == null) sources?.Commit();
+        return changed;
     }
 }

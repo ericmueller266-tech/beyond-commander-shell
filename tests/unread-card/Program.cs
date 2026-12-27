@@ -177,6 +177,26 @@ internal static partial class Core
         Console.WriteLine("PASS Signal mute and mirrored sample ordering");
     }
 
+    static void CheckBalancedSources()
+    {
+        var tab = new Tab();
+        var pages = new UnreadSources();
+        var site = new Uri("https://voice.google.com/");
+        bool Sample(int a, int b, long at) {
+            pages.Begin();
+            if (a > 0) pages.Record("A", a, site);
+            if (b > 0) pages.Record("B", b, site);
+            return ApplyUnreadSample(tab, a + b, new(), at, pages);
+        }
+        if (!Sample(1, 0, 100) || Sample(0, 1, 200) ||
+            !Sample(1, 1, 300) || pages.Candidate != "A")
+            throw new Exception("Wrong page after an unchanged unread total");
+        if (Sample(1, 0, 400) || tab.pendingDecrease == null || Sample(0, 2, 500) ||
+            tab.pendingDecrease != null || !Sample(1, 2, 600) || pages.Candidate != "A")
+            throw new Exception("Wrong page after a rejected unread decrease");
+        Console.WriteLine("PASS unread preview follows per-page changes at a stable total");
+    }
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -186,6 +206,7 @@ internal static partial class Core
         BrandTheme.Logger = Console.WriteLine;
         Check(UnreadCard.TakeChime(100) && !UnreadCard.TakeChime(2099) && UnreadCard.TakeChime(2100), "burst chime");
         CheckMutedMirrors();
+        CheckBalancedSources();
         var cards = UnreadCard.Open;
         Tab Add(string key) {
             var t = new Tab { id = tabs.Count, key = key, name = key, type = "browser" };
