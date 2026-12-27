@@ -80,8 +80,6 @@ internal sealed class WindowGroup
         if (!(next is "normal" or "minimized" or "maximized" or "closed")) throw new Exception("无效窗口组状态");
         Cancel(); mode = next;
     }
-
-    public (string mode, bool active, long generation) State() => (mode, gesture != null, generation);
 }
 
 internal sealed class PlacementQueue

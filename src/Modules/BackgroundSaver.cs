@@ -66,7 +66,7 @@ internal sealed class BackgroundSaver
 {
     const uint NORMAL = 0x20, BELOW = 0x4000, IDLE = 0x40;
     static readonly HashSet<string> BROWSER_TYPES = new() { "chrome", "ads", "bit", "signal" };
-    sealed class St { public string level; public long since, trimmedAt; public int count; }
+    sealed class St { public string level; public long since, trimmedAt; }
     readonly Dictionary<uint, St> state = new();
     bool enabled = true;
     readonly Action<object[]> log; readonly Action onChange;
@@ -119,7 +119,7 @@ internal sealed class BackgroundSaver
         }
         state.TryGetValue(rootPid, out var prev);
         if (prev == null || prev.level != level) { log(new object[] { "background saver", level, "processes", pids.Count, "set", ok, why ?? "" }); try { onChange(); } catch { } }
-        state[rootPid] = new St { level = level, since = prev != null && prev.level == level ? prev.since : Js.Now, trimmedAt = prev != null && prev.level == level ? prev.trimmedAt : 0, count = pids.Count };
+        state[rootPid] = new St { level = level, since = prev != null && prev.level == level ? prev.since : Js.Now, trimmedAt = prev != null && prev.level == level ? prev.trimmedAt : 0 };
         return ok;
     }
 
@@ -181,7 +181,11 @@ internal sealed class BackgroundSaver
         {
             List<ProcRow> rows = null;
             foreach (var t in tabs ?? Enumerable.Empty<Tab>())
-                if (t != null && t.windowPid != 0 && (!state.TryGetValue(t.windowPid, out var s) || s.level != "normal") && state.ContainsKey(t.windowPid)) { rows ??= SaverNative.snapshot(); apply(t.windowPid, "normal", rows, "off"); }
+                if (t != null && t.windowPid != 0 && state.TryGetValue(t.windowPid, out var s) && s.level != "normal")
+                {
+                    rows ??= SaverNative.snapshot();
+                    apply(t.windowPid, "normal", rows, "off");
+                }
         }
     }
 
