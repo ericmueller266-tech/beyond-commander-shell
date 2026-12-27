@@ -138,12 +138,14 @@ const panel=require('../fixtures/safe-panel.cjs');
     });
     await fill('第一段\n第二段 😄');await change();await wait('');
     await fill('Reply in B');
-    for(const mode of ['root','partial','children']){
-      await page.locator('#ct-ui').evaluate((n,mode)=>{
-        if(mode==='partial')n.querySelector('#ct-tab').remove();
+    for(const mode of ['root','tab-and-root','partial','children']){
+      const keptRoot=await page.locator('#ct-ui').evaluate((n,mode)=>{
+        if(mode==='partial'||mode==='tab-and-root')n.querySelector('#ct-tab').remove();
         if(mode==='children')n.replaceChildren();
-        else n.remove();
+        else if(mode!=='partial')n.remove();
+        return n.isConnected;
       },mode);
+      assert.equal(keptRoot,mode==='partial'||mode==='children','root immediately after '+mode);
       await page.locator('#ct-ui #ct-tab').waitFor({state:'attached'});
       ui=await panel(page,session);
       await ui.until(s=>s.field.visible && s.field.clickable);
