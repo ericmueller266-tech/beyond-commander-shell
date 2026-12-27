@@ -119,10 +119,12 @@ fs.writeFileSync(html,`<!doctype html><meta charset="utf-8"><style>
     assert.equal(drafts.includes('这是什么 😎'),false);
     assert.equal((await panel.snapshot()).field.visible,true);
     await closeAndPressEnter(false,1);
-    await panel.until(s=>s.field.focused && s.field.value==='What is this? 😎');
-    assert.equal((await panel.snapshot()).shield.value,'');
-    assert.match((await panel.snapshot()).shield.label,/核对.*英语/);
-    assert.doesNotMatch((await panel.snapshot()).status.value,/输入区或引用已变化/);
+    // 译文先写进文本框，下一帧才绘制确认按钮和绿盾。用同一帧核对三者。
+    const reviewed=await panel.until(s=>s.field.focused && s.field.value==='What is this? 😎' &&
+      !s.field.busy && s.send.label==='确认发送');
+    assert.equal(reviewed.shield.value,'');
+    assert.match(reviewed.shield.label,/核对.*英语/);
+    assert.doesNotMatch(reviewed.status.value,/输入区或引用已变化/);
     assert.deepEqual(await page.evaluate(()=>sent),[]);
     assert.equal((await page.locator('.ql-editor').innerText()).trim(),'');
     assert.equal(drafts.filter(text=>text==='这是什么 😎').length,1);
