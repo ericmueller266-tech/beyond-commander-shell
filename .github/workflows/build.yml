@@ -395,6 +395,13 @@ jobs:
           & ./launch-smoke/LaunchSmoke.exe
           if ($LASTEXITCODE) { throw 'Native homepage regression' }
 
+      - name: Test foreground handoff and menu dismissal
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          & ./launch-smoke/LaunchSmoke.exe --foreground
+          if ($LASTEXITCODE) { throw 'Foreground handoff regression' }
+
       # 指挥舱风格的系统弹窗：画成图片上传（看深色 / 浅色效果，不影响编译结果）
       - name: Render brand dialogs
         run: dotnet run --project tests/branddialog/BrandDialogShots.csproj -c Release -- "${{ github.workspace }}/brand-dialog-shots"
