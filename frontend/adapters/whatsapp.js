@@ -74,27 +74,53 @@ function whatsapp() {
       (title || !n.childElementCount && (n.compareDocumentPosition(bubble)&Node.DOCUMENT_POSITION_FOLLOWING)) &&
       editTitle.test(n.textContent.trim())) ? dialog : null;
   }
+  function editRowSource(dialog){
+    const rows=dialog.querySelectorAll('.copyable-area [role=row]');
+    return rows.length===1 ? rows[0].querySelector('.selectable-text.copyable-text') : null;
+  }
+  // The unlabelled web edit portal has a message preview and a single
+  // editor row. Require the entire layout, never just a trailing button.
+  function editRowSave(dialog,editor,b){
+    if(!b.matches('button[type=button]') || !editor.matches('[contenteditable=true][role=textbox]'))return false;
+    const line=b.parentElement,area=line.closest('.copyable-area');
+    const picker=b.previousElementSibling;
+    if(!area || !dialog.contains(area) || line.children.length!==3 || line.lastElementChild!==b ||
+        !line.firstElementChild.contains(editor) || !picker?.matches('div[role=button]') ||
+        line.querySelectorAll('button,[role=button]').length!==2)return false;
+    const heading=area.querySelector(':scope > header h2'),source=editRowSource(dialog);
+    const glyph='span[aria-hidden=true] > svg > path';
+    return !!(heading && editTitle.test(heading.textContent.trim()) && source && area.contains(source) &&
+      !line.contains(source) && (source.compareDocumentPosition(line)&Node.DOCUMENT_POSITION_FOLLOWING) &&
+      picker.querySelector(glyph) && b.querySelector(glyph));
+  }
   function editSave(dialog){
-    if(dialog.querySelectorAll('[contenteditable=true],textarea,input[type=text]').length!==1)return null;
-    const tick=/^(?:wds-ic-)?(?:checkmark|check)(?:-medium|-filled|-bold)?$/i;
+    const fields=dialog.querySelectorAll('[contenteditable=true],textarea,input[type=text]');
+    if(fields.length!==1)return null;
+    const tick=/^(?:(?:wds-)?ic-)?(?:checkmark|check)(?:-small|-medium|-large|-filled|-bold)?$/i;
     const save=/^(?:save(?: edit| changes| message)?|done|保存(?:编辑|修改|更改)?|完成|儲存(?:變更)?)$/i;
+    const confirm=/^(?:confirm(?: edit| changes)?|确认(?:修改|编辑|更改)?|完成编辑|确定|確定)?$/i;
     const sendLabel=/^(?:send(?: message)?|发送(?:消息)?|傳送(?:訊息)?)$/i;
     const saves=[];
     for(const b of dialog.querySelectorAll('button,[role=button],[tabindex="0"]')){
       if(b.closest(editModal)!==dialog || b.parentElement?.closest('button,[role=button]') ||
-         b.closest('header,[contenteditable=true],.message-in,.message-out,[data-message-id],[role=menu],[data-tr-owned]') ||
-         b.querySelector('button,[role=button],[contenteditable]') || b.disabled || b.getAttribute('aria-disabled')==='true' ||
+         b.closest('header,[contenteditable=true],.message-in,.message-out,[data-message-id],[role=row],[role=menu],[data-tr-owned]') ||
+         b.querySelector('button,[role=button],[contenteditable]:not([contenteditable=false])') || b.disabled || b.getAttribute('aria-disabled')==='true' ||
          !b.getClientRects().length || b.closest('[hidden],[aria-hidden=true],[inert]'))continue;
       const icons=[b,...b.querySelectorAll('[data-icon],[data-testid]')];
-      const label=(b.ariaLabel || b.title || controlDescription(b) || '').trim();
-      const check=icons.some(n=>tick.test(n.dataset.icon) || tick.test(n.dataset.testid));
+      const label=(b.ariaLabel || b.title || controlDescription(b) || b.innerText || '').trim().replace(/\s*[(（]Enter[)）]$/i,'');
+      const titles=[...b.querySelectorAll('svg title')].map(n=>n.textContent.trim()).filter(Boolean);
+      const check=icons.some(n=>tick.test(n.dataset.icon) || tick.test(n.dataset.testid)) ||
+        titles.length===1 && tick.test(titles[0]) && !icons.some(n=>n.dataset.icon);
+      const row=!check && !titles.length && !icons.some(n=>n.dataset.icon ||
+        n.dataset.testid && n.dataset.testid!=='compose-btn-send') && editRowSave(dialog,fields[0],b);
       // The edit checkmark can reuse the composer's Send label and test ID.
       // An actual send glyph or a separate send action remains ambiguous.
       const isSend=/(?:^|-)send(?:-|$)/i;
-      if(icons.some(n=>isSend.test(n.dataset.icon) ||
-          isSend.test(n.dataset.testid) && !(check && n.dataset.testid==='compose-btn-send')) ||
-          !check && sendLabel.test(label))return null;
-      if(save.test(label) || check && (sendLabel.test(label) || /^(?:confirm|确认|确定|確定)?$/i.test(label)))saves.push(b);
+      if(titles.some(t=>isSend.test(t)) || icons.some(n=>isSend.test(n.dataset.icon) ||
+          isSend.test(n.dataset.testid) && !((check || row) && n.dataset.testid==='compose-btn-send')) ||
+          !check && !row && sendLabel.test(label))return null;
+      if(save.test(label) || check && editTitle.test(label) ||
+          (check || row) && (sendLabel.test(label) || confirm.test(label)))saves.push(b);
     }
     return saves.length===1 ? saves[0] : null;
   }
@@ -223,7 +249,18 @@ function whatsapp() {
     requiresInline,
     nativeEdit,
     editDialog,
-    isEditConfirm: b=>!!b.closest(editModal) && nativeEdit(b.closest(editModal))===b,
+    isEditConfirm(b){
+      const dialog=editDialog(b);
+      if(!dialog)return false;
+      const save=editSave(dialog);
+      if(save)return save===b;
+      // A click on an ambiguous, unnamed edit action must still enter the
+      // guard. Only nativeEdit can authorize a unique target for dispatch.
+      return b.matches('button[type=button]') && !b.closest('header,[role=row],[role=menu]') &&
+        !b.ariaLabel && !b.title && !controlDescription(b) && !b.innerText.trim() &&
+        !!b.closest('.copyable-area') && !!b.querySelector('span[aria-hidden=true] > svg > path') &&
+        !!b.parentElement.querySelector(':scope > div [contenteditable=true][role=textbox]');
+    },
     missingInline(){
       return [...document.querySelectorAll('#main footer [role=textbox],[data-testid*="compose" i] [role=textbox]')]
         .find(el=>!nonChat(el) && !waContactControl(el) && el.getClientRects().length &&
@@ -508,12 +545,14 @@ function whatsapp() {
           // A portal without a chat ID stays "pending" across navigation.
           // Bind pending work to the underlying chat and original message.
           const main=document.querySelector('#main'),thread=main && waStamp(main);
-          const original=()=>dialog.querySelector('.message-out,[data-testid="msg-container"]');
+          const original=()=>dialog.querySelector('.message-out,[data-testid="msg-container"]') || editRowSource(dialog);
           const bubble=original(),message=bubble?.closest('[data-id],[data-message-id]');
           const key=()=>message?.dataset.id || message?.dataset.messageId;
           const before=key();
+          const preview=!before && bubble?.matches('.selectable-text.copyable-text') ? bubble.textContent : null;
           return ()=>dialog===editDialog(input) && main===document.querySelector('#main') &&
-            (!main || thread===waStamp(main)) && bubble===original() && before===key();
+            (!main || thread===waStamp(main)) && bubble===original() && before===key() &&
+            (preview===null || preview===bubble.textContent);
         },
         picking: (el) =>
           !!el &&

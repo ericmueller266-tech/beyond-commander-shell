@@ -1005,22 +1005,37 @@ const panel=require('../fixtures/safe-panel.cjs');
     }
     console.log('PASS independent pure file, picture, video and voice with unrelated Chinese draft');
     // A portal edits a previous message while the chat underneath still has both drafts.
-    const openEdit=async (heading='编辑消息',icon='wds-ic-checkmark',initial='Morning')=>{
+    const openEdit=async (heading='编辑消息',icon='wds-ic-checkmark',initial='Morning',webRow=false)=>{
       await load();
       await fill('待发草稿');
       await page.evaluate(()=>draft('old draft'));
-      await page.evaluate(({heading,icon,initial})=>{
+      await page.evaluate(({heading,icon,initial,webRow})=>{
         const dialog=document.createElement('div');
         dialog.id='edit-dialog';
         dialog.setAttribute('role','dialog');
         dialog.style.cssText='position:fixed;top:80px;left:300px;width:560px;background:white;padding:20px;z-index:30';
-        dialog.innerHTML='<header><button aria-label="关闭">×</button><span>'+heading+'</span></header>'+
-          '<div class="message-out"><span><img alt="😍"></span></div>'+
-          '<div class="line" data-testid="conversation-compose-box">'+
-          '<div style="flex:1;white-space:pre-wrap" contenteditable="true" role="textbox" id="caption" aria-label="消息"></div>'+
-          '<button aria-label="表情">☺</button><button id="save-edit" type="button"><span data-icon="'+icon+'"><svg width="20" height="20"><path d="M1 10 L8 17 L18 3"/></svg></span></button></div>';
+        if(webRow){
+          // Preserve the exported edit portal's heading, message row, and two distinct control roles.
+          const glyph='<span aria-hidden="true"><svg width="20" height="20"><title></title><path d="M1 10 L8 17 L18 3"/></svg></span>';
+          dialog.innerHTML='<div><div><div><div class="copyable-area">'+
+            '<header><div><button type="button">'+glyph+'</button><h2><span>'+heading+'</span></h2></div></header>'+
+            '<div><div><div><div role="row"><div class="copyable-text"><span class="selectable-text copyable-text"></span>'+glyph+'</div></div></div>'+
+            '<div><div></div><div class="line"><div style="flex:1"><div><div contenteditable="true" role="textbox" id="caption"></div></div></div>'+
+            '<div role="button" id="edit-emoji">'+glyph+'</div>'+
+            '<button type="button" id="save-edit"><div><div><div>'+glyph+'</div><div></div></div></div></button>'+
+            '</div></div></div></div></div></div></div></div><div></div>';
+          dialog.querySelector('.selectable-text').textContent=initial+' 😍';
+          window.emojiOpened=0;
+          dialog.querySelector('#edit-emoji').onclick=()=>emojiOpened++;
+        }else{
+          dialog.innerHTML='<header><button aria-label="关闭">×</button><span>'+heading+'</span></header>'+
+            '<div class="message-out"><span><img alt="😍"></span></div>'+
+            '<div class="line" data-testid="conversation-compose-box">'+
+            '<div style="flex:1;white-space:pre-wrap" contenteditable="true" role="textbox" id="caption" aria-label="消息"></div>'+
+            '<button aria-label="表情">☺</button><button id="save-edit" type="button"><span data-icon="'+icon+'"><svg width="20" height="20"><path d="M1 10 L8 17 L18 3"/></svg></span></button></div>';
+          dialog.querySelector('.message-out span').prepend(initial+' ');
+        }
         document.body.append(dialog);
-        dialog.querySelector('.message-out span').prepend(initial+' ');
         window.saved=[];
         window.handleDeletion=true;
         mountCaption(initial+' ');
@@ -1038,7 +1053,7 @@ const panel=require('../fixtures/safe-panel.cjs');
           }
         }
         dialog.querySelector('#caption').focus();
-      },{heading,icon,initial});
+      },{heading,icon,initial,webRow});
       await page.waitForFunction(text=>captionText()===text,initial+' 😍');
       await ui.until(s=>s.field.visible && s.field.placeholder==='编辑消息' && s.field.value===initial+' 😍');
       assert.equal(await page.evaluate(()=>document.activeElement.id),'bt-safe-composer');
@@ -1114,6 +1129,80 @@ const panel=require('../fixtures/safe-panel.cjs');
       assert.equal(await page.evaluate(()=>window.reverted),0);
     }
     console.log('PASS scoped save icons and localised labels, independent of the chat Send button');
+    // A punctuation-only change still needs the modal save action. The background composer stays live.
+    for(const variant of ['webRow','confirm','shortcut','svg','editTitle','nested']){
+      for(const click of [false,true]){
+        await openEdit('编辑消息',null,'. Sample sentence',true);
+        await page.locator('#save-edit').evaluate((b,kind)=>{
+          if(kind==='webRow')return;
+          const icon=b.querySelector('span');
+          icon.dataset.icon='wds-ic-checkmark';
+          if(kind==='confirm'){
+            b.ariaLabel='确认修改';
+            icon.dataset.icon='wds-ic-checkmark-large';
+          }else if(kind==='shortcut'){
+            b.ariaLabel='发送消息 (Enter)';
+            b.dataset.testid='compose-btn-send';
+          }else if(kind==='svg'){
+            icon.removeAttribute('data-icon');
+            icon.querySelector('title').textContent='checkmark';
+            b.ariaLabel='发送';
+          }else if(kind==='editTitle'){
+            icon.dataset.icon='ic-checkmark';
+            b.ariaLabel='编辑消息';
+          }else{
+            b.ariaLabel='保存更改';
+            icon.contentEditable='false';
+            icon.tabIndex=0;
+          }
+        },variant);
+        await fill('Sample sentence');
+        const verified=log.filter(m=>m==='verifyDraft').length;
+        if(click)await page.locator('#save-edit svg').click();
+        else await enter();
+        await checkEdit('Sample sentence');
+        assert(log.filter(m=>m==='verifyDraft').length>verified);
+        assert.equal(await page.evaluate(()=>emojiOpened),0);
+      }
+    }
+    console.log('PASS WhatsApp edit checkmark and Enter, punctuation removal without sending a new message');
+    await openEdit('编辑消息',null,'Sample',true);
+    await page.locator('#edit-emoji svg').click();
+    assert.equal(await page.evaluate(()=>emojiOpened),1);
+    await fill('中文修改');
+    await page.locator('#save-edit svg').click();await wait('Hello');
+    assert.equal(await page.evaluate(()=>captionText()),'Sample 😍');
+    assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
+    await enter();await checkEdit('Hello');
+    assert(!(await page.evaluate(()=>changes.some(t=>/\p{Script=Han}/u.test(t)))));
+    for(const scenario of ['extra button','send glyph','other action','missing picker']){
+      await openEdit('编辑消息',null,'Sample',true);
+      await fill('Safe revision');
+      await page.locator('#save-edit').evaluate((b,kind)=>{
+        if(kind==='extra button'){
+          const copy=b.cloneNode(true);copy.onclick=b.onclick;b.after(copy);
+        }else if(kind==='send glyph')b.querySelector('span').dataset.icon='wds-ic-send-filled';
+        else if(kind==='other action')b.ariaLabel='删除';
+        else document.querySelector('#edit-emoji').remove();
+      },scenario);
+      await enter();
+      await ui.until(s=>!s.field.busy && s.status.value.includes('无法确定保存按钮'));
+      if(scenario==='extra button' || scenario==='missing picker'){
+        await page.locator('#save-edit svg').first().click();
+        await ui.until(s=>!s.field.busy && s.status.value.includes('无法确定保存按钮'));
+      }
+      await wait('Safe revision');
+      assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
+      assert.equal(await native(),'old draft');
+    }
+    await openEdit('编辑消息',null,'Sample',true);
+    const pendingEdit=holdCheck('send');
+    await enter();await pendingEdit.ready();
+    await page.locator('#edit-dialog [role=row] .selectable-text').evaluate(n=>n.textContent='A different message');
+    pendingEdit.resume();
+    await ui.until(s=>!s.field.busy);
+    assert.deepEqual(await saved(),[]);assert.deepEqual(await sent(),[]);
+    console.log('PASS edit row preserves translated drafts, rejects conflicting controls and changed messages');
     await openEdit();
     const checks=log.filter(m=>m==='verifyDraft').length;
     await page.locator('#save-edit svg').click();
