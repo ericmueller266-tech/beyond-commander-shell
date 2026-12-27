@@ -63,3 +63,33 @@ diff --git a/src/bridge.js b/src/bridge.js
        else if (e.type === 'messages' && e.conversationId) dirtyMessageConvos.add(e.conversationId);
      }
      if (conversationsDirty) this.emit('event', { type: 'conversations' });
+diff --git a/public/app.js b/public/app.js
+--- a/public/app.js
++++ b/public/app.js
+@@ -2490,7 +2490,15 @@
+   } catch {}
+ }
++function closeCallNotification(bar) {
++  const note = bar?._note;
++  if (!note) return;
++  bar._note = null;
++  note.onclick = null;
++  try { note.close(); } catch {}
++}
+ function hideCallBanner() {
+   stopCallRing(); clearTimeout(callBannerTimer);
++  closeCallNotification(callBanner);
+   if (callBanner) { const b = callBanner; callBanner = null; b.classList.add('leaving'); setTimeout(() => b.remove(), 260); }
+ }
+ function showCallBanner(ev) {
+@@ -2533,7 +2541,9 @@
+ function handleCallEnded(ev) {
+   if (!callBanner) return;
+   if (ev && ev.conversationId && callBanner.dataset.conversationId && ev.conversationId !== callBanner.dataset.conversationId) return;
+-  try { callBanner._note?.close(); } catch {}
++  // The ended banner stays visible, but a fresh call must ring immediately.
++  lastCallKey = '';
++  closeCallNotification(callBanner);
+   stopCallRing();
+   const sub = callBanner.querySelector('.bt-call-sub');
+   if (sub) sub.textContent = '来电已结束 · 通话记录会出现在聊天里';
