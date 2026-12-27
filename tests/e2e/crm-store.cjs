@@ -114,6 +114,14 @@ const CRM = 'gm:crm:wa-crm-data';
   await store.request({op:'crm-sync',base:{new:{name:'After'}},next:{new:null}});
   assert.equal(Object.hasOwn(data[CRM],'new'),false);
   console.log('PASS corrupt trash or follow-up records cannot be overwritten during edits, imports, deletes or sync');
+  const goodTable=data[CRM];
+  data[CRM]=null;
+  for(const m of [{op:'crm-trash'},{op:'crm-delta',key:'live',base:{},next:base},
+                  {op:'crm-sync',base:{},next:{live:base}}]){
+    await assert.rejects(store.request(m),/客户/);
+    assert.equal(data[CRM],null);
+  }
+  data[CRM]=goodTable;
   // 回收站最多 200 份
   for (let i = 0; i < 205; i++) { data[CRM]['x:' + i] = { name: 'n' + i, records: [] }; await store.request({ op: 'crm-delete', key: 'x:' + i, base: data[CRM]['x:' + i] }); }
   assert.equal(data['bt:crm:trash'].length, 200);

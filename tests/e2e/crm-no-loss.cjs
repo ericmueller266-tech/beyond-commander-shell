@@ -44,6 +44,18 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
     await page.waitForTimeout(2500);
   }
 
+  // Run the host's actual storage expressions in the injected isolated world.
+  // An absent key initializes a window. An explicit empty table represents deletions.
+  const hostSource=require('node:fs').readFileSync(require('node:path').join(__dirname,'../../src/Core/Core.D2_Crm.cs'),'utf8');
+  const hostRead=async name=>{
+    const raw=hostSource.match(new RegExp('string '+name+' = \\$"([^"]+)";'))[1];
+    const expression=raw.replaceAll('{CRM_DATA_KEY}',CRM).replaceAll('{{','{').replaceAll('}}','}');
+    const {frameTree}=await s.send('Page.getFrameTree');
+    const {executionContextId}=await s.send('Page.createIsolatedWorld',{frameId:frameTree.frame.id,worldName:'bt_patch'});
+    const result=await s.send('Runtime.evaluate',{contextId:executionContextId,expression,awaitPromise:true,returnByValue:true});
+    if(result.exceptionDetails)throw Error(result.exceptionDetails.text);
+    return result.result.value;
+  };
   await openPanel('https://web.whatsapp.com/', WA);
   await page.waitForFunction(()=>document.querySelectorAll('[data-contact-brief]').length===2);
   check(await page.locator('.message-in time').innerText()==='05:15','客户时区换算');
@@ -113,6 +125,16 @@ const MSGR = `<div role="navigation"><a href="/e2ee/t/777">Bob Smith</a></div>
   await page.locator('#wa-crm-status').filter({hasText:'保存失败'}).waitFor();
   check(await edit.locator('textarea').inputValue()==='keep this change' && JSON.stringify(store[CRM])===saved,
         '损坏的跟进记录不被普通编辑覆盖，保留正在编辑的文字');
+  const sig=()=>hostRead('CRM_SIG_JS'), snapshot=()=>hostRead('CRM_READ_JS');
+  check(JSON.stringify((await snapshot())[CRM])===saved,'宿主读取时保留损坏行供核验');
+  delete store[CRM];
+  const absent=await sig();
+  check(!!absent && !Object.hasOwn(await snapshot(),CRM),'宿主区分本机从未创建的客户表');
+  store[CRM]={};
+  const cleared=await sig();
+  check(!!cleared && absent!==cleared && JSON.stringify((await snapshot())[CRM])==='{}','明确清空仍能同步');
+  store[CRM]=null;
+  check((await snapshot())[CRM]===null && (await sig())!==cleared,'异常空值不会映射为清空指令');
   check(!errors.length, '页面没有脚本错误' + (errors.length ? '：' + errors.join(' | ') : ''));
   await browser.close();
   if (failures.length) { console.error(failures.length + ' failed'); process.exit(1); }

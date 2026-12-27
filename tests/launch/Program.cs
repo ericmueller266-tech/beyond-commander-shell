@@ -1859,6 +1859,42 @@ internal static partial class Core
                 throw new Exception("Failed to recover legacy contacts from backup");
             DurableFile.WriteText(crmCopy, crmGood);
             if (!Maint.CheckBackup(root, backupName).ok) throw new Exception("Valid legacy contacts refused");
+            foreach (string broken in new[]{
+                """{"contacts":{"synthetic":null}}""",
+                """{"contacts":{"synthetic":{"records":[null]}}}""",
+                """{"contacts":{"synthetic":{"records":[{"id":"one","content":"a"},{"id":"one","content":"b"}]}}}""",
+                """{"contacts":{"synthetic":{"records":[{"content":"old","time":1},{"id":"1:3:old","content":"new"}]}}}""",
+                """{"contacts":{"synthetic":{"records":[{"id":"constructor","content":"old"}]}}}""",
+                """{"contacts":{"synthetic":{"records":"broken"}}}"""
+            })
+            {
+                DurableFile.WriteText(crmCopy, broken);
+                if (Maint.CheckBackup(root, backupName).ok) throw new Exception("Bad CRM row accepted by restore preview");
+                DurableFile.WriteText(crm, broken);
+                var recovered = ReadCrmHub(crm, out bool pendingSave);
+                if (!pendingSave || J.Str(J.At(recovered, "contacts", "synthetic", "notes")) != "📁" ||
+                    !Directory.EnumerateFiles(root, "crm-hub.json.broken-*").Any(f => File.ReadAllText(f) == broken))
+                    throw new Exception("Damaged CRM row displaced intact backup");
+            }
+            var legacy = JsonNode.Parse("""{"customer":{"records":[{"content":"old","time":1},{"content":"later","time":2}]}}""");
+            ValidateCrmTable(legacy);
+            var legacyRows = crmNorm(legacy["customer"])["records"].AsArray();
+            if (legacyRows.Count != 2 || J.Str(legacyRows[1]["id"]) != "1:3:old") throw new Exception("Legacy record ID changed");
+            var intact = JsonNode.Parse(crmGood)["contacts"].AsObject();
+            var shared = intact.DeepClone().AsObject();
+            var empty = CrmBrowserTable(new JsonObject(), out bool missing);
+            if (!missing || crmMergeBrowser(shared, intact, empty, missing) || !crmEq(shared, intact))
+                throw new Exception("Missing browser table interpreted as a deletion");
+            foreach (var bad in new JsonNode[] { null, false, new JsonArray(),
+                JsonNode.Parse("""{"a":{"records":[null]}}"""), JsonNode.Parse("""{"a":null}""") })
+            {
+                try { CrmBrowserTable(new JsonObject { [CRM_DATA_KEY] = bad }, out _); throw new Exception("Corrupt browser table accepted"); }
+                catch (InvalidDataException) { }
+            }
+            var cleared = CrmBrowserTable(new JsonObject { [CRM_DATA_KEY] = new JsonObject() }, out missing);
+            if (missing || !crmMergeBrowser(shared, intact, cleared, missing) || shared.Count != 0)
+                throw new Exception("Explicit customer deletion ignored");
+            Console.WriteLine("PASS absent, damaged and explicitly empty CRM snapshots, backup preflight and intact fallback");
             DurableFile.WriteText(crmCopy, crmBad);
             if (Maint.CheckBackup(root, backupName).ok) throw new Exception("Duplicate contact fields accepted");
             try { Maint.restoreBackup(root, backupName); throw new Exception("Restored bad contacts"); }

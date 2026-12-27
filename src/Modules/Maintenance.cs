@@ -285,8 +285,8 @@ internal static class Maint
                 if ((file is "config.json" or "config.json.bak") && !Config.Readable(data)) throw new InvalidDataException();
                 if (file == "crm-hub.json")
                 {
-                    if (data["contacts"] is not JsonObject) throw new InvalidDataException();
                     J.Materialize(data);
+                    Core.ValidateCrmTable(data["contacts"]);
                 }
                 if (file == "shared-replies.dat") SharedReplies.ValidateSnapshot(data);
                 if (Path.GetDirectoryName(file) == "patch-data") PatchStore.ValidateSnapshot(data, file);

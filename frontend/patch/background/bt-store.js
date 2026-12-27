@@ -63,6 +63,12 @@ function absorbContact(all, into, key, incoming) {
   out.records.sort((a, b) => b.time - a.time);
   return out;
 }
+function readContacts(state) {
+  const value = state[CRM];
+  if (value === undefined) return {};
+  if (!object(value)) throw Error('现有客户资料格式异常，已停止写入，请先导出备份');
+  return copy(value);
+}
 function readTrash(state) {
   const list=state[CRM_TRASH];
   if (list === undefined) return [];
@@ -145,8 +151,8 @@ function create(area) {
     // R48：指挥舱把别的浏览器里的客户跟进同步过来。按客户逐个写：这个客户在这期间被页面改过（和指挥舱读到的不一样）就先跳过，下一轮再合
     if (m.op === 'crm-sync') {
       if (!object(m.base) || !object(m.next)) throw Error('同步格式错误');
-      const state=await storage.get(CRM);if(state[CRM]!=null&&!object(state[CRM]))throw Error('现有客户资料格式异常，已停止写入，请先导出备份');
-      const all=object(state[CRM])?copy(state[CRM]):{}, skipped=[];
+      const state=await storage.get(CRM);
+      const all=readContacts(state), skipped=[];
       for (const k of Object.keys(m.next)) {
         if (!safe(k) || k.length > 512) continue;
         const live=Object.hasOwn(all,k)?importContact(k,all[k],true):null, base=m.base[k]==null?null:importContact(k,m.base[k],true);
@@ -156,8 +162,8 @@ function create(area) {
       await storage.set({[CRM]:all});return {value:all,skipped};
     }
     if (m.op === 'crm-merge' || m.op === 'crm-trash' || m.op === 'crm-restore') {
-      const state=await storage.get([CRM, CRM_TRASH]);if(state[CRM]!=null&&!object(state[CRM]))throw Error('现有客户资料格式异常，已停止写入，请先导出备份');
-      const all=object(state[CRM])?copy(state[CRM]):{}, trash=readTrash(state);
+      const state=await storage.get([CRM, CRM_TRASH]);
+      const all=readContacts(state), trash=readTrash(state);
       if (m.op === 'crm-trash') return {value:all,trash};
       if (!safe(m.into) || m.into.length > 512) throw Error('客户编号无效');
       const update={[CRM]:all};
@@ -180,8 +186,8 @@ function create(area) {
     }
     if (m.op === 'crm-delta' || m.op === 'crm-delete' || m.op === 'crm-import') {
       const update={};
-      const state=await storage.get(m.op==='crm-delete'?[CRM,CRM_TRASH]:CRM);if(state[CRM]!=null&&!object(state[CRM]))throw Error('现有客户资料格式异常，已停止写入，请先导出备份');
-      const all=object(state[CRM])?copy(state[CRM]):{};
+      const state=await storage.get(m.op==='crm-delete'?[CRM,CRM_TRASH]:CRM);
+      const all=readContacts(state);
       if (m.op === 'crm-delta') {
         if (!safe(m.key) || m.key.length > 512 || !object(m.base) || !object(m.next)) throw Error('客户资料格式错误');
         if (!Object.hasOwn(all,m.key) && !equal(contact(m.base),contact({}))) throw Error('客户资料已被删除，请先保留草稿');
