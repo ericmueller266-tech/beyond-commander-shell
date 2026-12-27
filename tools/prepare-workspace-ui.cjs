@@ -38,7 +38,8 @@ if (mode === 'signal') {
  ));
 edit(signal+'translation-productivity.js',trimReview);
 edit(signal+'translation-workbench-ui.js',trimReview);
-edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',tools,()=>productivity.open('review'));",'').replace("if(needsReview()||cfg.productivity.autoReview)productivity.open('review');",'').replace("productivity.open('review');return true;","toast('译文未通过发送检查，请检查输入框',true);return true;").replace('请核对原文和译文，确认后可继续发送','译文为空，请重新翻译'));
+// 关闭核对面板后仍保留原有核对提示，非空译文也可能需要确认。
+edit(signal+'workspace-tools.js',s=>s.replace(" button('核对原文与译文',tools,()=>productivity.open('review'));",'').replace("if(needsReview()||cfg.productivity.autoReview)productivity.open('review');",'').replace("productivity.open('review');return true;","toast('译文未通过发送检查，请检查输入框',true);return true;"));
  require('./signal-review-relax.cjs')(directory);
  require('./compact-channels.cjs').signal(signal);
  require('./draft-shortcut.cjs').signal(signal+'workspace-tools.js');

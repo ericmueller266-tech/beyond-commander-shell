@@ -58,24 +58,38 @@ class Textarea {
   set value(text){this.body=text;}
 }
 const nativeRead=ui.slice(ui.indexOf('function signalValueMatches('),ui.indexOf('function signalEdits('));
-for (const change of ['normal','room','quote','edit','modal','han','timeout']) {
+const {translationChecks}=await load('public/translation-productivity.js');
+const reviewCode=ui.slice(ui.indexOf('const currentReview='),ui.indexOf('const environmentScope='));
+for (const change of ['normal','room','quote','edit','modal','han','timeout','japanese-review']) {
+  const japanese=change==='japanese-review';
   const state={activeId:'first',replyTo:{messageId:'a'}}, editor=Object.assign(new Textarea(),{value:'原始草稿',isConnected:true});
   let resolve, timer, modal=false, written='';
   const sandbox={state,input:editor,HTMLTextAreaElement:Textarea,epoch:1,configRev:1,busy:false,composing:false,imeUntil:0,draftStatus:{},
-    cfg:{draft:'google',profiles:{google:{name:'Google'}},lang:'en',reverse:'off'},
+    cfg:{draft:'google',profiles:{google:{name:'Google'}},lang:japanese?'ja':'en',reverse:'off'},
     snap:()=>({id:state.activeId,text:editor.value,epoch:1}),isSameDraft,chineseProblem,
-    isAIProvider:()=>false,nativeVariant:()=>'',updateUndo(){},needsReview:()=>false,shortcutEnabled:()=>false,
+    isAIProvider:()=>false,nativeVariant:()=>'',updateUndo(){},translationChecks,shortcutEnabled:()=>false,
+    toast:message=>{sandbox.warning=message;},
     translateText:()=>new Promise(done=>{resolve=done;}),writeDraft:value=>{written=editor.value=value;},
     document:{querySelectorAll:()=>modal?[{contains:()=>false,closest:()=>null,getClientRects:()=>[1]}]:[]},
     getComputedStyle:()=>({visibility:'visible'}),setTimeout:fn=>{timer=fn;},clearTimeout(){}};
-  const job=vm.runInNewContext(guards+'\n'+nativeRead+'\n'+draftCode+'\ntranslateDraft()',sandbox);
+  const job=vm.runInNewContext(guards+'\n'+nativeRead+'\n'+reviewCode+'\n'+draftCode+'\ntranslateDraft()',sandbox);
   if(change==='room')state.activeId='second';
   if(change==='quote')state.replyTo=null;
   if(change==='edit')editor.value='新草稿';
   if(change==='modal')modal=true;
   if(change==='timeout')timer();
-  resolve(change==='han'?'Hello 残留':'Hello');
+  resolve(japanese?'元の下書きです。':change==='han'?'Hello 残留':'Hello');
   await job;
+  if(japanese){
+    assert.equal(written,'元の下書きです。');
+    assert.doesNotMatch(sandbox.draftStatus.textContent,/译文为空/);
+    assert.match(sandbox.draftStatus.textContent,/核对/);
+    assert.equal(sandbox.reviewGuard(),true,'first send still requires review');
+    assert.match(sandbox.warning,/日语译文/);
+    assert.equal(sandbox.reviewGuard(),false,'second gesture acknowledges the warning');
+    console.log('PASS Signal Web nonempty Japanese review label and first-send warning');
+    continue;
+  }
   assert.equal(written,change==='normal'?'Hello':'',change);
 }
 console.log('PASS Signal draft, room, reply, typing, modal, Han and timeout guards');
