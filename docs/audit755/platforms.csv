@@ -1,0 +1,13 @@
+平台,实际注册范围,发送策略,输入和会话契约,回归入口,重点场景,小窗,范围限制
+whatsapp,https://web.whatsapp.com/*,按钮，回车受发送门控,主区页脚、Lexical 和按钮图标，@lid 及手机号别名,E03 E06 E36 E42 E43 E45 E50 E51,模拟输入倒计时的回车、点击、拦截和停止通知，独立安全框、纯外语、中文目标、引用和编辑、附件选中、视频和 GIF 配文、表情节点、换页、焦点恢复、登录搜索、正常与部分注入,E36,未穷举群自聊和原生贴纸发送
+messenger,https://www.messenger.com/*,按钮，回车受发送门控,普通和加密 t 路由、Lexical、消息表及可见编辑器,E25 E39 E50,普通聊天路由、编辑和图片、同名异人及加密会话编号恢复,E50,加密页面以资料合并为主，未独立跑加密媒体全矩阵
+facebook,https://www.facebook.com/messages/*,按钮，回车受发送门控,仅 messages 开启翻译，ChatTab 与主窗区别,E39 E50,messages/t 和站点根页，点击和按键、媒体、编辑、非聊天区,E50,未覆盖真实多浮窗和所有窗口层级
+instagram,https://www.instagram.com/* https://instagram.com/*,按钮，回车受发送门控,direct/t、Slate、ProseMirror 和对话框,E39 E50,www 和裸域、聊天与首页、图片上传和编辑,E50,临时内容和群分享未穷举
+google-voice,https://voice.google.com/*,按钮，回车受发送门控,账号路径、条目键、gv-message-entry、彩信缩略图,E39 E40 E50,同号不同账户、MMS 配文、虚拟行、空草稿及目标语言,E50,无号码的现场通话和设备联动未测
+textnow,https://www.textnow.com/*,按钮，回车受发送门控,消息路由、conversationId 及子路径与会话节点,E39 E50,同页编号复用、切回恢复、媒体与编辑,E50,没有真实短信投递或运营商回执
+snapchat,https://web.snapchat.com/* https://www.snapchat.com/web*,按钮或明确满足 isEnterOnly 时回车,双域名，唯一正文和焦点、未知及禁用控件拒绝回退,E39 E50,两种地址、普通按钮、无按钮、React 状态过期、弹窗和事件重放,E50,未接入真实阅后即焚和原生相机
+pof,https://www.pof.com/* https://pof.com/*,按钮，回车受发送门控,收件箱、消息编号、输入区和后台刷新器,E39 E50,两个域名、当前草稿、停放草稿、原生残留及空草稿,E50,实际长期登录刷新未测
+telegram,https://web.telegram.org/k/* https://web.telegram.org/a/*,按钮，回车受发送门控,A 和 K 各自输入、保存、配文选择器及会话键,E37,两个版本逐一跑文本、编辑、附件、翻译与小窗、搜索登录及改名控件,E37 A、K,未穷举频道、机器人和贴纸
+badoo,https://badoo.com/* https://*.badoo.com/*,按钮，回车受发送门控,有地区前缀的 messages、表单中最后一个激活按钮、排除首个附件按钮,E38 E50 guard,主域及地区子域、收件箱、编辑、附件与对话框,E50,未知地区的 DOM 变体未测
+signal-desktop,桌面专用注入,按钮或明确满足 isEnterOnly 时回车,Quill、发送按钮和回车、进程心跳与独立注入入口,E02 E14 E34 E35 guard,回车自动关闭模拟输入、明文、修改、引用、表情、反向翻译、草稿、断线和侧栏，复制处理用内存替身,E34、E35,官方三组兼容、系统复制和桌面前台切换未测
+signal-web,Signal-web 独立应用,桥接确认与提交,单独的桥接页面，正文、媒体、状态回执和确认票据,prepare panels sig/diff2,原生框不一致、编辑、GIF 配文、引用、失联、选择器、官网小窗回退与宿主菜单,panels,无真实配对、收发和现场升级

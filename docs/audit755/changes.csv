@@ -1,0 +1,39 @@
+路径,新增行,删除行,涉及提交,关联问题,文件职责
+README.md,1,0,dbfb5ce,Q2 见报告，已改,使用、限制和下载入口
+frontend/core/send-events.js,12,1,4306939,R8 见报告，已改,聊天翻译和发送 · send-events.js / installSendGate、raw、exact、retainPlain
+frontend/core/translation-pipeline.js,12,5,c80f2b6,T1 见报告，已改,正文实体隔离、请求分级与优先级 / addresses、isolate、mask、restore
+frontend/core/translation-render.js,2,2,91021d6,T2、F1 见报告，已改,译文渲染、历史缓存、迟到回调 / clearBubbles、bubbleItself、noteLostContext、bubbleAnchor
+frontend/core/translation-request.js,1,1,91021d6,T2 见报告，已改,请求复用、缓存键、订阅及取消 / request、instructionHash
+frontend/core/translation-scan.js,14,2,91021d6,F1 见报告，已改,收集历史消息、分段合并、可见区和位置排序 / original、paintedBubble、scrollableAt、genericList
+frontend/core/translation-scheduler.js,1,1,c80f2b6,T1 见报告，已改,任务完成、并发上限和前台保留位 / finish、drain
+frontend/patch/background/bt-store.js,57,30,a0d96e6、dc043d1,D1、D2、D3 见报告，已改,客户与回收站、设置合并、气泡历史、串行写入 / safe、object、copy、equal
+frontend/patch/contentscript/wbx-translate.js.in,14,6,91021d6、4306939,F1、R8 见报告，已改,聊天翻译主模板、通道与回退同意、历史和设置
+src/Core/Core.D2_Crm.cs,51,12,dc043d1,D3 见报告，已改,按浏览器快照三方合并、广播与写入确认 / crmHubPath、crmObj、crmKey、crmEq
+src/Core/Core.F2_Layout.cs,32,8,daa76e6,W2 见报告，已改,窗口维护、响应探测、接管、隐藏及归还 / activate、away、minimizedOnly、timeBeginPeriod
+src/Core/Core.V_Main.cs,1,1,855f2fd,Q3 见报告，已改,启动、后台监测调度和托盘 / RefreshTrayAppearance、hideTrayMembers、displayArgs、markClosing
+src/Host/GoogleTranslateWindow.cs,12,4,057f7cd,W1 见报告，已改,网页来源限制、无激活显示、WebView2 生命周期及重试 / ApplyTheme、OnPaint、WndProc、Suspend
+src/Modules/BackgroundSaver.cs,7,3,855f2fd,Q3 见报告，已改,进程树、节能等级、恢复和采样 / CreateToolhelp32Snapshot、Process32FirstW、Process32NextW、SetPriorityClass
+src/Modules/Maintenance.cs,1,1,dc043d1,D3 见报告，已改,宿主服务 · Maintenance.cs / MakeCrc、crc32、writeZip、stamp
+src/Modules/WindowGroup.cs,0,2,855f2fd,Q3 见报告，已改,手势、作废和待执行窗口定位合并 / Begin、Update、Cancel、Flush
+src/SignalBridge/BridgeTranslation.Terms.cs,9,3,c80f2b6,T1 见报告，已改,保护实体、区分源文本与上下文、译文还原 / Mask、Restore、Guess、References
+src/SignalBridge/BridgeTranslation.cs,1,1,c80f2b6,T1 见报告，已改,翻译路由、取消、期限、结果缓存 / Sync、TryReserve、Dispose、Bucket
+tests/e2e/crm-no-loss.cjs,39,1,a0d96e6、dc043d1,D1、D2、D3 见报告，已改,浏览器场景或夹具 · crm-no-loss.cjs / check、doc、openPanel、hostRead
+tests/e2e/crm-store.cjs,73,0,a0d96e6、dc043d1,D1、D2、D3 见报告，已改,浏览器场景或夹具 · crm-store.cjs / record、versions、send
+tests/e2e/history-scan-benchmark.cjs,29,2,91021d6,F1 见报告，已改,浏览器场景或夹具 · history-scan-benchmark.cjs / scanner、section、compare、random
+tests/e2e/multi-page.cjs,41,8,91021d6,负载回归 见报告，已改,多页隔离、随机操作、资源与时延采样 / run、resourceSample、move、read
+tests/e2e/safe-composer.cjs,57,2,c80f2b6、125af58、4306939,T1、Q1、R8 见报告，已改,浏览器场景或夹具 · safe-composer.cjs / native、sent、load、fill
+tests/e2e/signal-desktop.cjs,13,0,4306939,R8 见报告，已改,浏览器场景或夹具 · signal-desktop.cjs / row、read、evaluate、openPicker
+tests/e2e/signal-translation.mjs,3,0,c80f2b6,T1 见报告，已改,浏览器场景或夹具 · signal-translation.mjs / load、reply、variant、Textarea
+tests/e2e/sites-send-safety.cjs,1,0,057f7cd,W1 见报告，已改,浏览器场景或夹具 · sites-send-safety.cjs / editorKind、fixture、mountEditor、lines
+tests/e2e/telegram.cjs,1,0,057f7cd,W1 见报告，已改,浏览器场景或夹具 · telegram.cjs / sent、openPhoto、fill、typeDraft
+tests/e2e/translation-burst.cjs,111,0,125af58,负载回归 见报告，已改,千条记录起步的突发消息、气泡译文、模拟发送与数字确认 / main
+tests/fixtures/safe-panel.cjs,2,0,125af58,Q1 见报告，已改,测试或夹具 · safe-panel.cjs / panel、snapshot、until、click
+tests/launch/GoogleMini.cs,81,5,057f7cd,W1 见报告，已改,宿主集成回归 · GoogleMini.cs / CheckGoogleMini
+tests/launch/Program.cs,40,1,057f7cd、dc043d1,W1、D3 见报告，已改,宿主集成回归 · Program.cs / CheckSendEditorReasons、CheckWaRepair、CheckReloadSession、CheckRedirectResume
+tests/launch/WindowReady.cs,78,0,daa76e6,W2 见报告，已改,前台就绪及停泵窗口恢复与归还 / WaitWithoutPumping、CheckExternalRelease、CheckWindowReady
+tests/reply-clock.test.cjs,31,2,4306939,R8 见报告，已改,"计时器跨会话、过期、重新开启和输入状态回收 / WhatsApp cannot start on stale selection, missing bridge or invalid id"
+tests/signal-panel-store/TranslationTests.cs,9,0,c80f2b6,T1 见报告，已改,测试或夹具 · TranslationTests.cs / SendAsync、CheckTruncatedTranslations、TranslationDiff
+tests/translation-cache.cjs,76,0,91021d6,T2 见报告，已改,"在构建产物上检查清空缓存、在途复用与排队计时 / clearing translations separates active requests, waiters and completed"
+tests/translation-pipeline.cjs,20,0,91021d6,T1、F1 见报告，已改,测试或夹具 · translation-pipeline.cjs / read bubble positions once per scan and preserve source order for ties
+tests/web-bubble-history.cjs,18,0,91021d6,T2 见报告，已改,测试或夹具 · web-bubble-history.cjs / Han warnings use the send language and never become cached translation
+tools/translation-entities.cjs,14,5,c80f2b6,T1 见报告，已改,生成 Node 桥的实体掩码与还原 / addresses、isolate、mask、restore
