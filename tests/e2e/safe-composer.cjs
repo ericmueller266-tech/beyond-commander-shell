@@ -185,8 +185,15 @@ const panel=require('../fixtures/safe-panel.cjs');
     await align();
     await page.locator('#main footer').evaluate(n=>n.insertAdjacentHTML('afterbegin','<div data-testid="reply-context">Quoted<br>message</div>'));
     await fill('你好');
-    const button=await ui.until(s=>s.send.clickable);
-    const mic=await page.locator('#mic').boundingBox();
+    // Quoting and opening the side rail can move the native control between
+    // two CDP calls. Require the button and its anchor to agree in one frame.
+    const geometry=await panel(page,session,true);
+    const button=await geometry.until(({send})=>{
+      const r=send.nativeRect;
+      return send.clickable && r?.width>0 && r.height>0 &&
+        Math.abs(send.x-r.x-r.width/2)<1 && Math.abs(send.y-r.y-r.height/2)<1;
+    });
+    const mic=button.send.nativeRect;
     assert(Math.abs(button.send.x-mic.x-mic.width/2)<1 && Math.abs(button.send.y-mic.y-mic.height/2)<1);
     await page.keyboard.press('Shift+Enter');await page.keyboard.insertText('再见');
     await wait('你好\n再见');
