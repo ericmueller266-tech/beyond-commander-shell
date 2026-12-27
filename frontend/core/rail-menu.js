@@ -1,6 +1,29 @@
 function installRailMenu({rail,ui,make,button,railButton,storage,notify,syncAll}){
     const sources=Object.fromEntries(Array.from(rail.querySelectorAll('[data-bt-action]'),b=>[b.dataset.btAction,b]));
-    const primary=['translate','replies','crm','listen','replyClock','phoneShot'];
+    const primary=['translate','googleTranslate','replies','crm','listen','replyClock','phoneShot'];
+    // 宿主小窗跨面板共享。独立浏览器里没有宿主，只打开官网，不读取当前会话。
+    let popup;
+    function toggleGoogle(event){
+        if(!event.isTrusted||event.defaultPrevented)return;
+        const runtime=globalThis.__btRuntime;
+        if(runtime?.host){
+            runtime.host('googleTranslate',{},4000).catch(()=>notify('谷歌翻译小窗暂时不可用，请重试。'));
+            return;
+        }
+        if(popup&&!popup.closed){popup.close();return;}
+        popup=window.open('https://translate.google.com/?hl=zh-CN&sl=auto&tl=en&op=translate','_blank','popup,width=412,height=480');
+        if(!popup){notify('请允许浏览器弹出谷歌翻译小窗。');return;}
+        popup.opener=null;
+        sources.googleTranslate.setAttribute('aria-pressed','true');
+        const opened=popup;
+        const timer=setInterval(()=>{
+            if(opened===popup&&!opened.closed&&rail.isConnected)return;
+            clearInterval(timer);
+            if(opened===popup)sources.googleTranslate.setAttribute('aria-pressed','false');
+        },500);
+    }
+    sources.googleTranslate?.addEventListener('click',toggleGoogle);
+    sources.googleTranslate?.setAttribute('aria-pressed',String(document.documentElement.hasAttribute('data-bt-google-open')));
     const ids=[...primary,'history','media','tools','settings','appearance','adblock','collapse'].filter(id=>sources[id]);
     const storeKey='bt:rail:pins:v1';
     let pins=new Set(),changed=false;
@@ -48,7 +71,12 @@ function installRailMenu({rail,ui,make,button,railButton,storage,notify,syncAll}
     for(const id of ids){
         const source=sources[id],label=source.querySelector('.bt-rail-label')?.textContent||source.getAttribute('aria-label')||source.title;
         const row=make('div',null,panel);row.style.cssText='display:flex;align-items:center;gap:6px;padding:3px 0';
-        const action=button(label,row,()=>{show(false);(source.querySelector(':scope > summary')||source).click();});
+        const action=button(label,row,event=>{
+            show(false);
+            if(id==='googleTranslate')toggleGoogle(event);
+            else (source.querySelector(':scope > summary')||source).click();
+        });
+        if(id==='googleTranslate')action.dataset.btGoogleShortcut='1';
         action.title=source.title;action.style.cssText='flex:1;text-align:left;padding-inline:10px;min-height:32px';
         const pin=button('固定',row,()=>setPin(id,true));
         source.addEventListener('contextmenu',event=>{

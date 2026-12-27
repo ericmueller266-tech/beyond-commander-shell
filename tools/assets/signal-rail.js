@@ -37,7 +37,9 @@ function installSignalRail(fold,bar,el,library){
     return node;
   };
   rail.append(fold);
-  const labels={translate:'翻译',replies:'回复',crm:'客户',media:'18禁',replyClock:'输入',tools:'术语',settings:'偏好',appearance:'外观',collapse:'收起'};
+  const google=tool(el('button',undefined,rail),'googleTranslate','谷歌翻译 · 打开或关闭小窗','googleTranslate');
+  google.type='button';
+  const labels={translate:'翻译',googleTranslate:'谷歌',replies:'回复',crm:'客户',media:'18禁',replyClock:'输入',tools:'术语',settings:'偏好',appearance:'外观',collapse:'收起'};
   const summary=tool(fold.querySelector('summary'),'translate','翻译设置','globe');
   delete summary.dataset.btAction;
   fold.dataset.btAction='translate';

@@ -176,7 +176,7 @@ internal static partial class Core
         public static void placeDock(nint child, Rc r)
         {
             var fg=W.GetForegroundWindow();
-            nint after=WindowIntent.InFront(hostHwnd,child,fg) ? desktopPet?.WorkspaceAnchor(hostHwnd) ?? 0 : 0;
+            nint after=WindowIntent.InFront(hostHwnd,child,fg) ? WorkspaceAnchor() : 0;
             W.SetWindowPos(child, after, r.x, r.y, Math.Max(50, r.w), Math.Max(50, r.h), WindowIntent.DockFlags(hostHwnd, child, W.GetForegroundWindow()));
         }
 

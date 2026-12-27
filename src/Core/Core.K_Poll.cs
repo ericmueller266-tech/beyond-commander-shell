@@ -186,6 +186,7 @@ internal static partial class Core
             var at = activeTab();
             if (at != null && !overlay && !themeSyncBusy && !away())
             {
+                KeepGoogleAbove(at);
                 long now = Now;
                 if (awaitingHostRect)
                 {
