@@ -24,6 +24,7 @@ internal sealed class AccountRunner
     public readonly NodeLocator Nodes;
     public readonly BridgeStatusReader Status = new();
     public Func<string> FindSignal;                 // 测试时换掉
+    internal Func<string, List<SignalProcessMatch.Running>> ListProcesses = SignalProcessMatch.List;
     public int SignalReadySeconds = 50, BridgeReadySeconds = 40, ExistingSignalSeconds = 50;
     public string BridgeError = "";
 
@@ -223,11 +224,11 @@ internal sealed class AccountRunner
         string server = Path.Combine(store.Work, @"src\server.js");
         // 只认本面板目录下的网页桥：别处（另一套面板、测试、旧安装目录）同名账号的网页桥绝不能停
         foreach (string image in BridgeImages)
-            foreach (var r in SignalProcessMatch.List(image))
+            foreach (var r in ListProcesses(image))
                 if (IsOwnTaggedBridge(image, r.CommandLine, name, server, store.Work)) StopPidQuiet((int)r.Pid);
         string dataDir = account == null ? "" : S(account["dataDir"]);
         if (stopSignal && dataDir != "")
-            foreach (var r in SignalProcessMatch.List("Signal.exe"))
+            foreach (var r in ListProcesses("Signal.exe"))
                 if (SignalProcessMatch.IsAccountProcess("Signal.exe", r.CommandLine, dataDir)) StopPidQuiet((int)r.Pid);
         store.UpdateRuntime(name, null);
     }

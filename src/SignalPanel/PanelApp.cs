@@ -347,7 +347,7 @@ internal sealed partial class PanelApp
         server.Map("POST", "/api/stop", (req, res) =>
         {
             var body = PanelSecurity.ReadBody(req);
-            foreach (var a in Targets(body).ToList()) Runner.StopOne(S(a["name"]));
+            foreach (var a in Targets(body).ToList()) StopByUser(S(a["name"]));
             return Done(View());
         });
 

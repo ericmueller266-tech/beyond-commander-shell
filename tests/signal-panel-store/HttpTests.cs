@@ -13,7 +13,7 @@ static class HttpTests
     const int Port = 7790;
     const string Ext = "chrome-extension://ckimpoegidoklmlkmkccfmbdmfigmgfm";
 
-    sealed class FakeRequest : IPanelRequest
+    internal sealed class FakeRequest : IPanelRequest
     {
         public string Method { get; set; } = "GET";
         public string Path { get; set; } = "/";
