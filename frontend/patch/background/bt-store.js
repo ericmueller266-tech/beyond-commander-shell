@@ -22,45 +22,65 @@ function contact(value) {
   return out;
 }
 
-// 日常读取容忍旧记录，整表恢复不能静默丢掉损坏或重复的跟进记录。
-function importContact(k,v) {
-  if (!safe(k) || k.length>512 || !object(v)) throw Error('导入包含无效客户');
+// 读取容忍旧记录。写回前先核对原始行数，避免把显示时过滤掉的损坏或重复记录永久丢弃。
+function importContact(k,v,local=false) {
+  if (!safe(k) || k.length>512 || !object(v)) throw Error(local?'客户资料格式异常，已停止写入':'导入包含无效客户');
   const clean=contact(v);
   if (Object.hasOwn(v,'records') && (!Array.isArray(v.records) || clean.records.length!==v.records.length))
-    throw Error('导入包含无效或重复的跟进记录，请核对资料包');
+    throw Error(local?'客户资料中有无效或重复的跟进记录，已停止写入':'导入包含无效或重复的跟进记录，请核对资料包');
   return clean;
 }
 
 // 客户跟进防丢：合并不覆盖（不同的字段写进备注），被合并 / 删除的原资料进回收站
 const CRM_TRASH = 'bt:crm:trash';
 const fieldNames = {name:'资料姓名',phone:'电话',job:'职业',platformId:'平台 ID',email:'邮箱',notes:'备注',timezone:'时区',city:'城市'};
-function absorbContact(current, incoming, label) {
-  const out = contact(current), add = contact(incoming), extra = [];
+function absorbContact(all, into, key, incoming) {
+  const out = Object.hasOwn(all, into) ? importContact(into, all[into], true) : contact({});
+  const add = importContact(key, incoming, true), label = add.name || add.siteLabel || key, extra = [];
   for (const k of fields) {
     if (!add[k].trim()) continue;
     if (!out[k].trim()) { out[k] = add[k]; continue; }
     if (k !== 'siteLabel' && add[k].trim() !== out[k].trim()) extra.push((fieldNames[k] || k) + '：' + add[k].trim());
   }
   if (extra.length) out.notes = (out.notes.trim() ? out.notes.replace(/\s+$/, '') + '\n\n' : '') + '【合并自 ' + label + '】\n' + extra.join('\n');
-  const ids = new Set(out.records.map(r => r.id));
-  out.records.push(...add.records.filter(r => !ids.has(r.id)));
+  // 恢复会移除回收站副本。先预留双方原编号，同号的不同版本另存，再次恢复时复用已有版本。
+  const records = new Map(out.records.map(r => [r.id, r]));
+  const reserved = new Set(add.records.map(r => r.id));
+  for (const r of add.records) {
+    let id = r.id, suffix = 0;
+    while (records.has(id) || (id !== r.id && reserved.has(id))) {
+      const prior = records.get(id);
+      if (prior && prior.time === r.time && prior.content === r.content) break;
+      id = r.id + ':copy:' + (++suffix);
+      if (!safe(id)) throw Error('跟进记录编号过长，无法无损合并');
+    }
+    if (!records.has(id)) {
+      const saved = {...r, id};
+      records.set(id, saved);
+      out.records.push(saved);
+    }
+  }
   out.records.sort((a, b) => b.time - a.time);
   return out;
 }
-async function pushTrash(storage, entry) {
-  const state = await storage.get(CRM_TRASH), list = Array.isArray(state[CRM_TRASH]) ? state[CRM_TRASH] : [];
+function readTrash(state) {
+  const list=state[CRM_TRASH];
+  if (list === undefined) return [];
+  if (!Array.isArray(list)) throw Error('客户回收站格式异常，已停止写入，请先导出备份');
+  return list;
+}
+function pushTrash(list, entry) {
   return [entry, ...list].slice(0, 200);
 }
-const contactLabel = (key, value) => { const c = contact(value); return c.name || c.siteLabel || key; };
-function mergeContact(current, incoming) {
-  const out = contact(current), add = contact(incoming);
+function mergeContact(out, add) {
   for (const k of fields) if (!out[k]) out[k] = add[k];
   const ids = new Set(out.records.map(r=>r.id));
   out.records.push(...add.records.filter(r=>!ids.has(r.id)));
   out.records.sort((a,b)=>b.time-a.time);return out;
 }
-function applyContactDelta(current, base, next) {
-  const out = contact(current), old = contact(base), value = contact(next);
+function applyContactDelta(current, base, next, key) {
+  const normalize = key === undefined ? contact : row => importContact(key,row,true);
+  const out = normalize(current), old = normalize(base), value = normalize(next);
   for (const k of fields) if (old[k] !== value[k]) {
     if (k !== 'siteLabel' && out[k] !== old[k] && out[k] !== value[k]) throw Error('其他页面已修改同一字段，请保留草稿并重新载入资料后合并');
     out[k] = value[k];
@@ -129,15 +149,15 @@ function create(area) {
       const all=object(state[CRM])?copy(state[CRM]):{}, skipped=[];
       for (const k of Object.keys(m.next)) {
         if (!safe(k) || k.length > 512) continue;
-        const live=Object.hasOwn(all,k)?contact(all[k]):null, base=object(m.base[k])?contact(m.base[k]):null;
+        const live=Object.hasOwn(all,k)?importContact(k,all[k],true):null, base=m.base[k]==null?null:importContact(k,m.base[k],true);
         if (!equal(live,base)) { skipped.push(k); continue; }
-        if (object(m.next[k])) all[k]=contact(m.next[k]); else delete all[k];
+        if (m.next[k] === null) delete all[k]; else all[k]=importContact(k,m.next[k],true);
       }
       await storage.set({[CRM]:all});return {value:all,skipped};
     }
     if (m.op === 'crm-merge' || m.op === 'crm-trash' || m.op === 'crm-restore') {
       const state=await storage.get([CRM, CRM_TRASH]);if(state[CRM]!=null&&!object(state[CRM]))throw Error('现有客户资料格式异常，已停止写入，请先导出备份');
-      const all=object(state[CRM])?copy(state[CRM]):{}, trash=Array.isArray(state[CRM_TRASH])?state[CRM_TRASH]:[];
+      const all=object(state[CRM])?copy(state[CRM]):{}, trash=readTrash(state);
       if (m.op === 'crm-trash') return {value:all,trash};
       if (!safe(m.into) || m.into.length > 512) throw Error('客户编号无效');
       const update={[CRM]:all};
@@ -146,31 +166,32 @@ function create(area) {
         if (!Object.hasOwn(all,m.from)) throw Error('旧记录已不在，可能已经合并过了');
         if (!equal(contact(all[m.from]),contact(m.fromBase))) throw Error('旧记录刚被其他页面修改，请重新打开再合并');
         const source=all[m.from];
-        update[CRM_TRASH]=await pushTrash(storage,{key:m.from,value:source,at:Date.now(),reason:'merged',into:m.into});
-        all[m.into]=absorbContact(all[m.into],source,contactLabel(m.from,source));
+        update[CRM_TRASH]=pushTrash(trash,{key:m.from,value:source,at:Date.now(),reason:'merged',into:m.into});
+        all[m.into]=absorbContact(all,m.into,m.from,source);
         delete all[m.from];
       } else {
         const index=trash.findIndex(e=>object(e)&&e.key===m.key&&e.at===m.at);
         if (index < 0) throw Error('回收站里没有这份记录了');
         const entry=trash[index];
-        all[m.into]=absorbContact(all[m.into],entry.value,contactLabel(entry.key,entry.value));
+        all[m.into]=absorbContact(all,m.into,entry.key,entry.value);
         update[CRM_TRASH]=trash.filter((_,i)=>i!==index);
       }
       await storage.set(update);return {value:all,contact:all[m.into]};
     }
     if (m.op === 'crm-delta' || m.op === 'crm-delete' || m.op === 'crm-import') {
       const update={};
-      const state=await storage.get(CRM);if(state[CRM]!=null&&!object(state[CRM]))throw Error('现有客户资料格式异常，已停止写入，请先导出备份');
+      const state=await storage.get(m.op==='crm-delete'?[CRM,CRM_TRASH]:CRM);if(state[CRM]!=null&&!object(state[CRM]))throw Error('现有客户资料格式异常，已停止写入，请先导出备份');
       const all=object(state[CRM])?copy(state[CRM]):{};
       if (m.op === 'crm-delta') {
         if (!safe(m.key) || m.key.length > 512 || !object(m.base) || !object(m.next)) throw Error('客户资料格式错误');
         if (!Object.hasOwn(all,m.key) && !equal(contact(m.base),contact({}))) throw Error('客户资料已被删除，请先保留草稿');
-        all[m.key]=applyContactDelta(all[m.key],m.base,m.next);
+        const current=Object.hasOwn(all,m.key)?all[m.key]:{};
+        all[m.key]=applyContactDelta(current,m.base,m.next,m.key);
       } else if (m.op === 'crm-delete') {
         if (!safe(m.key)) throw Error('客户编号无效');
-        if (Object.hasOwn(all,m.key) && !equal(contact(all[m.key]),contact(m.base))) throw Error('客户资料已更新，请重新确认删除');
+        if (Object.hasOwn(all,m.key) && !equal(importContact(m.key,all[m.key],true),contact(m.base))) throw Error('客户资料已更新，请重新确认删除');
         // Keep the latest deleted contact available for recovery, without removing other contacts.
-        if (Object.hasOwn(all,m.key)) { const entry={key:m.key,value:all[m.key],at:Date.now()}; update['bt:crm:last-deleted']=entry; update[CRM_TRASH]=await pushTrash(storage,{...entry,reason:'deleted'}); }
+        if (Object.hasOwn(all,m.key)) { const entry={key:m.key,value:all[m.key],at:Date.now()}; update['bt:crm:last-deleted']=entry; update[CRM_TRASH]=pushTrash(readTrash(state),{...entry,reason:'deleted'}); }
         delete all[m.key];
       } else {
         if (!object(m.data) || !['merge','replace'].includes(m.mode)) throw Error('导入格式错误');
@@ -180,7 +201,7 @@ function create(area) {
         }
         for (const [k,v] of Object.entries(m.data)) {
           const clean=importContact(k,v);
-          all[k]=m.mode==='merge'?mergeContact(all[k],clean):clean;
+          all[k]=m.mode==='merge' && Object.hasOwn(all,k)?mergeContact(importContact(k,all[k],true),clean):clean;
         }
       }
       update[CRM]=all; await storage.set(update);return {value:all,contact:m.key?all[m.key]:undefined};

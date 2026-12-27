@@ -49,6 +49,71 @@ const CRM = 'gm:crm:wa-crm-data';
   const merged = data['bt:crm:trash'][0];
   await store.request({ op: 'crm-restore', key: merged.key, at: merged.at, into: 'wa:111@lid' });
   assert.equal(data[CRM]['wa:111@lid'].name, 'Anna');
+  // 从同一个客户的历史副本恢复时，保留修改前后的正文；原样恢复不能再复制一条。
+  const record=(id,content)=>({id,time:42,content});
+  const archived={records:[record('shared','prior'),record('unchanged','same')]};
+  const active={records:[record('shared','revised'),record('unchanged','same'),record('shared:copy:1','occupied')]};
+  data[CRM].live=active;
+  data[CRM].old=archived;
+  await store.request({op:'crm-merge',from:'old',into:'live',fromBase:archived});
+  const versions=()=>data[CRM].live.records;
+  assert.deepEqual(versions().map(r=>r.content).sort(),['occupied','prior','revised','same']);
+  assert.equal(new Set(versions().map(r=>r.id)).size,4);
+  const trash=data['bt:crm:trash'];
+  const restore={op:'crm-restore',key:'old',at:trash[0].at,into:'live'};
+  await store.request(restore);
+  assert.equal(versions().length,4);
+  assert.equal(data['bt:crm:trash'].length,0);
+  data['bt:crm:trash']=[{key:'old',value:{records:[record('shared','earlier')]},at:restore.at}];
+  await store.request(restore);
+  assert.deepEqual(versions().map(r=>r.content).sort(),['earlier','occupied','prior','revised','same']);
+  const healthy=data[CRM].live;
+  data[CRM].live={records:[null]};
+  data['bt:crm:trash']=[{key:'old',value:archived,at:restore.at}];
+  const snapshot=structuredClone(data);
+  await assert.rejects(store.request(restore),/跟进/);
+  assert.deepEqual(data,snapshot);
+  data[CRM].live=healthy;
+  for(const broken of [{records:[null]},{records:[record('a','one'),record('a','two')]},null]){
+    data['bt:crm:trash']=[{key:'old',value:broken,at:restore.at}];
+    const saved=structuredClone(data);
+    await assert.rejects(store.request(restore),/资料|跟进|客户/);
+    assert.deepEqual(data,saved);
+  }
+  data['bt:crm:trash']=[];
+  console.log('PASS same ID preserves both versions, damaged trash retained, repeat recovery deduplicated');
+  data['bt:crm:trash']={damaged:[{key:'old',value:archived}]};
+  for(const op of ['crm-delete','crm-merge','crm-trash']){
+    const before=structuredClone(data);
+    await assert.rejects(store.request({op,from:'live',into:'target',key:'live',base:healthy,fromBase:healthy}),/回收站/);
+    assert.deepEqual(data,before);
+  }
+  data['bt:crm:trash']=[];
+  data[CRM].bad={records:[record('a','one'),record('a','two')]};
+  const visible={records:[record('a','one')]};
+  for(const change of [
+    {op:'crm-delta',key:'bad',base:visible,next:{...visible,notes:'change'}},
+    {op:'crm-sync',base:{bad:visible},next:{bad:{...visible,notes:'sync'}}},
+    {op:'crm-import',mode:'merge',data:{bad:{city:'new city'}}},
+    {op:'crm-delete',key:'bad',base:visible},
+    {op:'crm-delta',key:'live',base:healthy,next:data[CRM].bad},
+    {op:'crm-sync',base:{live:healthy},next:{live:data[CRM].bad}},
+    {op:'crm-sync',base:{live:healthy},next:{live:[]}},
+  ]){
+    const before=structuredClone(data);
+    await assert.rejects(store.request(change),/跟进|客户/);
+    assert.deepEqual(data,before);
+  }
+  delete data[CRM].bad;
+  const base={name:'Before'};
+  assert.equal(ctx.BTStorage.applyContactDelta(base,base,{name:'After'}).name,'After');
+  assert.equal(base.name,'Before');
+  await store.request({op:'crm-delta',key:'new',base:{},next:base});
+  await store.request({op:'crm-sync',base:{new:base},next:{new:{name:'After'}}});
+  assert.equal(data[CRM].new.name,'After');
+  await store.request({op:'crm-sync',base:{new:{name:'After'}},next:{new:null}});
+  assert.equal(Object.hasOwn(data[CRM],'new'),false);
+  console.log('PASS corrupt trash or follow-up records cannot be overwritten during edits, imports, deletes or sync');
   // 回收站最多 200 份
   for (let i = 0; i < 205; i++) { data[CRM]['x:' + i] = { name: 'n' + i, records: [] }; await store.request({ op: 'crm-delete', key: 'x:' + i, base: data[CRM]['x:' + i] }); }
   assert.equal(data['bt:crm:trash'].length, 200);
