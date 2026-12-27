@@ -158,7 +158,7 @@ internal sealed class AccountRunner
     // 缺失、重复或解析不了都当作“不是本面板的”，宁可不停
     public static bool IsOwnTaggedBridge(string image, string cmd, string name, string server, string work)
     {
-        string[] argv = SplitCommandLine(cmd);
+        string[] argv = W.SplitCommandLine(cmd);
         if (argv.Length < 2 || string.IsNullOrEmpty(name) || !IsBridgeCommand(image, cmd)) return false;
         if (argv.Skip(1).Count(a => a.StartsWith("--signal-panel-account=", StringComparison.OrdinalIgnoreCase)) != 1) return false;
         if (!argv.Skip(1).Any(a => string.Equals(a, "--signal-panel-account=" + name, StringComparison.OrdinalIgnoreCase))) return false;
@@ -178,26 +178,6 @@ internal sealed class AccountRunner
         if (string.IsNullOrWhiteSpace(a) || string.IsNullOrWhiteSpace(b) || !Path.IsPathFullyQualified(a)) return false;
         try { return string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase); }
         catch { return false; }
-    }
-
-    [System.Runtime.InteropServices.DllImport("shell32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
-    static extern IntPtr CommandLineToArgvW(string cmd, out int argc);
-    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
-    static extern IntPtr LocalFree(IntPtr mem);
-
-    // 和 Windows 程序自己拆参数的规则完全一样
-    public static string[] SplitCommandLine(string cmd)
-    {
-        if (string.IsNullOrWhiteSpace(cmd)) return Array.Empty<string>();
-        IntPtr p = CommandLineToArgvW(cmd, out int argc);
-        if (p == IntPtr.Zero) return Array.Empty<string>();
-        try
-        {
-            var r = new string[argc];
-            for (int i = 0; i < argc; i++) r[i] = System.Runtime.InteropServices.Marshal.PtrToStringUni(System.Runtime.InteropServices.Marshal.ReadIntPtr(p, i * IntPtr.Size));
-            return r;
-        }
-        finally { LocalFree(p); }
     }
 
     // 只停这个面板启动的那个网页桥：进程名、命令行、启动时间都对上才停（PID 可能已经被别的程序重用）
@@ -655,6 +635,7 @@ internal sealed class StartQueue
     readonly AccountRunner runner;
     readonly List<string> waiting = new();
     readonly object gate = new();
+    bool closed;
     (string name, Task task, CancellationTokenSource cts)? current;
     // 读请求并行时也会读它，所以用线程安全的字典
     public readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> AccountErrors = new(StringComparer.OrdinalIgnoreCase);
@@ -698,7 +679,7 @@ internal sealed class StartQueue
     {
         lock (gate)
         {
-            if (string.Equals(current?.name, name, StringComparison.OrdinalIgnoreCase) ||
+            if (closed || string.Equals(current?.name, name, StringComparison.OrdinalIgnoreCase) ||
                 waiting.Contains(name, StringComparer.OrdinalIgnoreCase)) return;
             waiting.Add(name);
         }
@@ -706,25 +687,30 @@ internal sealed class StartQueue
 
     // 取消一个账号的排队/启动。旧任务在期限内真正结束才返回 true；
     // 超时返回 false，旧任务留在“取消中”，调用方要报忙碌，不能接着停止/删除/重启
-    public bool Cancel(string name)
+    public bool Cancel(string name) => CancelStarts(name, close: false);
+    public bool Shutdown() => CancelStarts(null, close: true);
+
+    bool CancelStarts(string name, bool close)
     {
+        bool Matches(string candidate) => close || string.Equals(candidate, name, StringComparison.OrdinalIgnoreCase);
         var tasks = new List<Task>();
         lock (gate)
         {
-            waiting.RemoveAll(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
-            if (current != null && string.Equals(current.Value.name, name, StringComparison.OrdinalIgnoreCase))
+            if (close) closed = true;
+            waiting.RemoveAll(Matches);
+            if (current != null && Matches(current.Value.name))
             {
                 current.Value.cts.Cancel();
                 cancelling.Add(current.Value);
                 current = null;
             }
             Reap();
-            tasks.AddRange(cancelling.Where(c => string.Equals(c.name, name, StringComparison.OrdinalIgnoreCase)).Select(c => c.task));
+            tasks.AddRange(cancelling.Where(c => Matches(c.name)).Select(c => c.task));
         }
         if (tasks.Count == 0) return true;
         // 等它把自己启动的进程收拾掉（取消后各处的等待都会马上结束）
         try { Task.WaitAll(tasks.ToArray(), CancelWaitMs); } catch { }
-        lock (gate) { Reap(); return !cancelling.Any(c => string.Equals(c.name, name, StringComparison.OrdinalIgnoreCase)); }
+        lock (gate) { Reap(); return !cancelling.Any(c => Matches(c.name)); }
     }
 
     public void Pump()
@@ -756,8 +742,7 @@ internal sealed class StartQueue
             var run = Task.Run(async () =>
             {
                 var account = runner.FindAccount(next) ?? throw new PanelStoreException("账户已从面板移除");
-                try { await runner.StartOne(account, source.Token); }
-                catch (Exception e) when (e is not OperationCanceledException) { throw; }
+                await runner.StartOne(account, source.Token);
             });
             current = (next, run, source);
         }

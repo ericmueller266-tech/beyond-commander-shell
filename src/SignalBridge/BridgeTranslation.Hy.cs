@@ -135,9 +135,9 @@ internal sealed partial class BridgeTranslation
                 JsonObject result;
                 try {result=JsonNode.Parse(raw) as JsonObject;}
                 catch(JsonException) when(first!=null){return first;}
-                var choice = (result?["choices"] as JsonArray)?.FirstOrDefault() as JsonObject;
-                string output = StripThinking((choice?["message"] as JsonObject)?["content"]?.ToString() ?? "");
-                if (choice?["finish_reason"]?.ToString() == "length")
+                var choice = FirstCandidate(result?["choices"]);
+                string output = IsString((choice?["message"] as JsonObject)?["content"], out var content) ? StripThinking(content) : "";
+                if (Truncated(result))
                 {
                     if(first!=null)return first;
                     if (Repeated(output)) throw new HyFailure("模型一直在重复同一段话，没翻完");

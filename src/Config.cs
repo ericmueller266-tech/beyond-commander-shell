@@ -82,21 +82,31 @@ internal sealed class Config
         return r;
     }
 
-    // 照 loadConfig()
+    internal static bool Readable(JsonObject data)
+    {
+        try
+        {
+            foreach (var key in new[] { "lastOpen", "groups", "adsWorkspaces", "bitWorkspaces" })
+                if (data[key] != null && data[key] is not JsonArray) return false;
+            foreach (var key in new[] { "aliases", "pinnedTabs", "groupOf", "autoLaunch", "sidebarOrder", "notes", "profileNotes", "bgModes" })
+                if (data[key] != null && data[key] is not JsonObject) return false;
+            J.Materialize(data);
+            return true;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or JsonException) { return false; }
+    }
+
     public static Config Load(string path)
     {
         static JsonObject ReadObject(string file, bool backup = true)
         {
             if(!File.Exists(file))return null;
             try{
-                var o=JsonNode.Parse(File.ReadAllText(file,Encoding.UTF8)) as JsonObject;
-                if(o==null)return null;
-                foreach(var key in new[]{"lastOpen","groups","adsWorkspaces","bitWorkspaces"})
-                    if(o[key]!=null&&o[key] is not JsonArray)return null;
-                foreach(var key in new[]{"aliases","pinnedTabs","groupOf","autoLaunch","sidebarOrder"})
-                    if(o[key]!=null&&o[key] is not JsonObject)return null;
-                return o;
-            }catch(JsonException){return null;}
+                var o = JsonNode.Parse(File.ReadAllText(file, new UTF8Encoding(false, true))) as JsonObject;
+                return o != null && Readable(o) ? o : null;
+            }
+            catch (JsonException) { return null; }
+            catch (DecoderFallbackException) { return null; }
             catch(IOException) when(backup){return null;}
             catch(UnauthorizedAccessException) when(backup){return null;}
         }
@@ -113,8 +123,8 @@ internal sealed class Config
             }
             if(File.Exists(path)){
                 if(c==null)throw new InvalidDataException("设置格式不兼容，未找到可读取的备份。原文件未修改。");
-                try { File.Copy(path,path+".unreadable-"+Guid.NewGuid().ToString("N")); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("config backup", e.Message); }
+                // 只有在损坏现场已保留后才能覆盖，空间不足时不丢失原件。
+                File.Copy(path, path + ".unreadable-" + Guid.NewGuid().ToString("N"));
             }
             if(c!=null)DurableFile.WriteText(path,c.ToJsonString(),keepBak:false);
         }

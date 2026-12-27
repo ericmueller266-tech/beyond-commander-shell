@@ -222,7 +222,22 @@ const CommanderAppearance = (() => {
     function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore(STORE);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error||Error('本机存储不可用'));});}
     async function tx(mode,fn){const d=await db();try{return await new Promise((resolve,reject)=>{const t=d.transaction(STORE,mode),req=fn(t.objectStore(STORE));t.oncomplete=()=>resolve(req?.result);t.onerror=t.onabort=()=>reject(t.error||Error('本机存储写入失败'));});}finally{d.close();}}
     const put=(id,blob)=>tx('readwrite',s=>s.put(blob,id)), get=id=>tx('readonly',s=>s.get(id));
-    async function keepOnly(ids){const keys=await tx('readonly',s=>s.getAllKeys());await tx('readwrite',s=>{for(const k of keys||[])if(!ids.includes(k))s.delete(k);return null;});}
+    // 清理旧视频与写入下一份预览可能交错，不能依据上次保存时的编号删除新文件。
+    const previews=new Set();
+    async function release(ids,prune=false){
+      for(const id of ids)previews.delete(id);
+      if(!prune&&!ids.size)return;
+      try{
+        await tx('readwrite',store=>{
+          const remove=keys=>{
+            for(const id of keys)if(id!==saved.wallVideo&&!previews.has(id))store.delete(id);
+          };
+          if(!prune){remove(ids);return;}
+          const request=store.getAllKeys();
+          request.onsuccess=()=>remove(request.result);
+        });
+      }catch{status('旧壁纸未能清理，请检查本机存储空间。','warn');}
+    }
     let video=null,current='',url='',want=null,battery=null,position=50,loading=null;
     let timer=null,reduce=null;
     function startWatching(){
@@ -331,12 +346,14 @@ const CommanderAppearance = (() => {
         const poster=c.toDataURL('image/webp',.82);
         if(!validImage(poster))throw Error('读不到视频画面。');
         const id='v-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-        await put(id,file);
-        return {src:poster,sample:palette.getColor(c,{algorithm:'dominant'}).hex,video:id,
+        const sample=palette.getColor(c,{algorithm:'dominant'}).hex;
+        previews.add(id);
+        try{await put(id,file);}catch(e){previews.delete(id);throw e;}
+        return {src:poster,sample,video:id,
           note:(Math.min(w,h)>1080?'这个视频超过 1080p，集成显卡的电脑上可能会卡，建议换成 1080p 以内的。':'')+(root.hasAttribute('data-smooth')?'动态壁纸已暂停。请到设置 → 流畅与省电退出节能，在高级设置里关闭精简特效。':'')};
       }finally{URL.revokeObjectURL(src);}
     }
-    return {show,read,keepOnly};
+    return {show,read,release};
   })();
   async function readWall(file){return file.type.startsWith('video/')?WallVideo.read(file):{...await readImage(file,true),video:''};}
   async function readImage(file,wall) {
@@ -375,17 +392,25 @@ const CommanderAppearance = (() => {
   }
   function wallpaperRow(){
     const picker=el('input',{type:'file',hidden:true,accept:'image/jpeg,image/png,image/webp,video/mp4,video/webm'});
+    let selection=0;
     picker.onchange=async()=>{
       const file=picker.files[0];if(!file)return;
+      const ticket=++selection,created=new Set();
+      let committed=false;
       try{const {src,sample,video,note}=await readWall(file);
+        if(video)created.add(video);
+        if(ticket!==selection)return;
         const next={...saved,wall:src,sample,accent:'',wallVideo:video,playVideo:!!video};
-        localStorage.setItem(key,JSON.stringify(next));saved=next;apply(saved);WallVideo.keepOnly([saved.wallVideo]).catch(()=>{});status(note||(video?'动态壁纸已应用，切换窗口时继续播放。':'壁纸主题已应用。'),note?'warn':'info');
-      }catch(e){status(e.message,'warn');}finally{picker.value='';}
+        localStorage.setItem(key,JSON.stringify(next));saved=next;committed=true;apply(saved);
+        status(note||(video?'动态壁纸已应用，切换窗口时继续播放。':'壁纸主题已应用。'),note?'warn':'info');
+      }catch(e){if(ticket===selection)status(e.message,'warn');}
+      finally{if(ticket===selection)picker.value='';await WallVideo.release(created,committed);}
     };
     return el('div',{class:'setrow'},el('b',{text:'壁纸主题'}),el('span',{},picker,btn('导入壁纸（图片或视频）',()=>picker.click())));
   }
   async function edit() {
     let draft=structuredClone(saved), petEditor=null;
+    const videos=new Set();
     const session={alive:true,version:0,selectedAsset:null,staged:new Map(),removed:new Set()};
     const {staged,removed}=session;
     async function preparePet(p){
@@ -426,7 +451,6 @@ const CommanderAppearance = (() => {
         draft.name=draft.name.trim()||defaults.name;
         localStorage.setItem(key,JSON.stringify(draft));saved=draft;
         petEditor?.savePreferences();
-        WallVideo.keepOnly([saved.wallVideo]).catch(()=>{});
         closeModal('save');
         if(removed.size){
           try{await PetLibrary.commit([],removed);}
@@ -445,7 +469,12 @@ const CommanderAppearance = (() => {
         const input=el('input',{type:'file',hidden:true,accept:k==='wall'?'image/jpeg,image/png,image/webp,video/mp4,video/webm':'image/jpeg,image/png,image/webp',onchange:async()=>{
           const file=input.files[0];if(!file)return;
           const ticket=++session.version;save.disabled=true;
-          try{const result=k==='wall'?await readWall(file):await readImage(file,false); if(!session.alive||ticket!==session.version)return;
+          try{const result=k==='wall'?await readWall(file):await readImage(file,false);
+            if(!session.alive||ticket!==session.version){
+              if(result.video)await WallVideo.release(new Set([result.video]));
+              return;
+            }
+            if(result.video)videos.add(result.video);
             draft[k]=result.src;if(k==='wall'){draft.sample=result.sample;draft.accent='';draft.wallVideo=result.video||'';draft.playVideo=!!result.video;}
             apply(draft);draw();feedback.textContent=result.note||(result.video?'动态壁纸保存后，切换窗口时继续播放。最小化、用电池或开启流畅与兼容显示任一模式时暂停。':'已预览，保存后下次打开仍会使用。');
           }catch(e){if(session.alive&&ticket===session.version)feedback.textContent=e.message||'无法读取这张图片。';}
@@ -545,9 +574,12 @@ const CommanderAppearance = (() => {
       catch(error){feedback.textContent=error.message;}
     }
     draw();
-    await openModal('个性化',fields,[feedback,btn('恢复默认',()=>{++session.version;fields.inert=save.disabled=false;draft=normalize({});session.selectedAsset=null;apply(draft);draw();feedback.textContent='已预览默认外观。';}),btn('取消',()=>closeModal(null)),save],true);
+    const result=await openModal('个性化',fields,[feedback,btn('恢复默认',()=>{++session.version;fields.inert=save.disabled=false;draft=normalize({});session.selectedAsset=null;apply(draft);draw();feedback.textContent='已预览默认外观。';}),btn('取消',()=>closeModal(null)),save],true);
     session.alive=false;
+    // 同一皮肤的预览可能已替换缓存。取消时让保存的配置重新读取持久化版本。
+    if(result!=='save'&&staged.has(currentAsset?.id))currentAsset=null;
     apply(saved);
+    await WallVideo.release(videos,result==='save');
   }
   apply(saved);
   document.addEventListener('DOMContentLoaded',()=>apply(saved),{once:true});

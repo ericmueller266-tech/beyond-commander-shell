@@ -3,7 +3,7 @@
    - 颜色只有一套极光：紫 / 蓝 / 青绿，未读用玫红到橙的暖光（全界面唯一的暖色，一眼就是“要处理”）。
    - 动效只在“有事发生”时出现：启动、打开窗口、切换；常驻的只有极光慢慢漂，浏览器显示着时停下（省电）。
    - 浏览器本身是原生窗口，盖在显示区上，形状和位置不能动；玻璃只做在它周围。
-   这个文件最后加载，只覆盖样式，不改任何元素的 id 和功能。 */
+   在基础样式之后加载，保留现有元素的 id 和功能。 */
 
 /* ---------- 色板 ---------- */
 :root {
@@ -241,7 +241,8 @@ body.rail .side { margin-right: 0; }
 
 /* 雷达换成“星轨”：同样的数据（每个窗口一颗星，未读的发暖光），去掉扫描线，改成慢慢转的极光光晕 */
 :root[data-theme] body .scope { filter: none; }
-:root[data-theme] body .scope::before { content: ""; position: absolute; inset: 6%; border-radius: 50%; pointer-events: none;
+/* 主题只决定基础外观，保留性能模式和暂停规则的优先级。 */
+:where(:root[data-theme]) body .scope::before { content: ""; position: absolute; inset: 6%; border-radius: 50%; pointer-events: none;
   background: conic-gradient(from var(--g-ang2, 0deg), transparent 0deg, color-mix(in srgb, var(--g-a1) 38%, transparent) 70deg, color-mix(in srgb, var(--g-a2) 30%, transparent) 140deg, transparent 220deg, color-mix(in srgb, var(--g-a3) 26%, transparent) 300deg, transparent 360deg);
   filter: blur(28px); animation: g-spin2 22s linear infinite; }
 @property --g-ang2 { syntax: "<angle>"; inherits: false; initial-value: 0deg; }

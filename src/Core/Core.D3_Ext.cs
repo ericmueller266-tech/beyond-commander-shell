@@ -35,8 +35,7 @@ internal static partial class Core
         try
         {
             string cmd = await Task.Run(() => W.CommandLineOf(pid));
-            var m = Regex.Match(cmd ?? "", "--user-data-dir=(?:\"([^\"]+)\"|(\\S+))", RegexOptions.IgnoreCase);
-            string dir = m.Success ? (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Trim() : "";
+            string dir = BrowserProfileDir(cmd);
             t.extDir = dir != "" && Directory.Exists(dir) ? dir : "";
             if (t.extDir == "") log("extensions: no profile dir", t.type, pid);
         }

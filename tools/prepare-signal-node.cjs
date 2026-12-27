@@ -12,6 +12,17 @@ function once(from, to) {
   if (s.split(from).length !== 2) throw Error('Unexpected SignalPanel code: ' + from);
   s = s.replace(from, () => to);
 }
+// 回退面板和 C# 共用账号、恢复副本和统一库。只对锁定的外部脚本形态应用对应的存储约束。
+function prepareStore(fileName, marker, changes) {
+  const file = path.join(dir, fileName);
+  let source = fs.readFileSync(file, 'utf8').replace(/\r\n/g,'\n');
+  if (source.includes(marker)) return;
+  for (const [from,to] of changes) {
+    if (source.split(from).length !== 2) throw Error('Unexpected '+fileName+' storage code: '+from);
+    source=source.replace(from,()=>to);
+  }
+  fs.writeFileSync(file,source);
+}
 if (!s.includes('function Repair-BundledNode(')) {
   const helper = fs.readFileSync(path.join(__dirname, '../installer/SignalNodeRepair.ps1'), 'utf8').trimEnd();
   once('    function Test-NodeCandidate([string]$candidate)', helper + '\n    function Invoke-NodeVersion([string]$candidate, [int]$timeoutMs)');
@@ -254,6 +265,69 @@ if(!s.includes('$retiredImport =')) {
                     continue
                 }
 `+check);
+}
+prepareStore('storage-migrate.mjs','账户主文件缺失',[
+  [`    if (a?.imported === true) continue;`,String.raw`    if (a?.imported === true) {
+      const dir = a.dataDir;
+      if (typeof dir !== 'string' || !/^[a-z]:\\/i.test(dir) || [sourceRoot,sourceData,destination].some(p=>overlaps(p,dir)))
+        throw new Error('导入账号路径无效或与迁移目录重叠，未执行迁移');
+      await noLinks(dir);
+      if (!await exists(path.join(dir,'config.json')) && !await exists(path.join(dir,'sql','db.sqlite')))
+        throw new Error('找不到导入账号的原资料，未执行迁移');
+      continue;
+    }`],
+  ["  for (const a of accounts) {",`  if (!await exists(path.join(sourceRoot,'accounts.json')) && await exists(path.join(sourceRoot,'accounts.json.last-good')))
+    throw new Error('账户主文件缺失，请先在账号面板恢复后再迁移');
+  for (const a of accounts) {`],
+  ["    await atomicJson(path.join(newRoot, 'accounts.json'), moved);",`    await atomicJson(path.join(newRoot, 'accounts.json.last-good'), moved);
+    await atomicJson(path.join(newRoot, 'accounts.json'), moved);`]
+]);
+prepareStore('bt-channel-library.cjs','const diskJson=',[
+  [String.raw`fs.writeFileSync(temp,JSON.stringify(normalize(libraryToDisk(next)),null,2)+'\n',`,
+    String.raw`const disk=normalize(libraryToDisk(next));const diskJson=JSON.stringify(disk,null,2)+'\n';fs.writeFileSync(temp,Buffer.byteLength(diskJson)>2*1024*1024?JSON.stringify(disk):diskJson,`]
+]);
+if (!s.includes('BT_ACCOUNT_RECOVERY_V2')) {
+  // 旧面板仍可被升级回退启用。仅当账号表和副本同时不存在时才按首次使用处理。
+  const start = s.indexOf('        if (-not (Test-Path -LiteralPath $path))',s.indexOf('    function Read-JsonList($path)'));
+  const end = s.indexOf("        $why = ''",start);
+  if (start < 0 || end < start || !s.slice(start,end).includes('Restore-Accounts $good')) throw Error('Unexpected account recovery');
+  once(s.slice(start,end),`        # BT_ACCOUNT_RECOVERY_V2
+        if (-not (Test-Path -LiteralPath $path)) {
+            if ($path -ne $ConfigPath -or -not (Test-Path -LiteralPath ($ConfigPath + '.last-good'))) { return @() }
+            $good = Read-LastGoodAccounts
+            if ($null -eq $good) { throw 'accounts.json 缺失且副本不可用，已保留原有资料。' }
+            Restore-Accounts $good
+            return @($good)
+        }
+        $raw = [IO.File]::ReadAllText($path)
+`);
+  once('        if ($why) {\n            $leaf = Split-Path -Leaf $path',String.raw`        if (!$why -and $path -ne $RuntimePath -and $raw -notmatch '^\s*\[\s*\]\s*$') {
+            $rows = @($data)
+            if ($rows.Count -eq 1 -and $rows[0] -is [array]) { $rows = @($rows[0]) }
+            if ($null -eq $data) { $why = '账号列表格式无效' }
+            foreach ($row in $rows) {
+                if (!($row.name -is [string]) -or !($row.name.Trim()) -or
+                    ($path -eq $ConfigPath -and (!($row.dataDir -is [string]) -or !($row.dataDir.Trim())))) { $why = '账号列表格式无效' }
+            }
+        }
+        if ($why) {
+            $leaf = Split-Path -Leaf $path`);
+  once("                try { Copy-Item -LiteralPath $path -Destination $broken -Force } catch {}",
+    "                $broken += '-' + [guid]::NewGuid().ToString('N')\n                Copy-Item -LiteralPath $path -Destination $broken -ErrorAction Stop");
+  once('    # accounts.json 的完好副本：每次保存账号时一起写。只在每个账号的数据目录都在\n    # 当前数据目录下时才用（迁移存储位置后旧副本里的路径已经不对，不能拿来恢复）。',
+    '    # 托管账号必须对应当前数据目录，导入账号需保留原资料。身份重复或已移除时停止恢复。');
+  once('            $list = @($raw | ConvertFrom-Json)',String.raw`            if ($raw -match '^\s*null\s*$') { return $null }
+            $occupied = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach ($old in @(Read-JsonList (Join-Path (Split-Path -Parent $ConfigPath) 'deleted-accounts.json'))) { [void]$occupied.Add($old.name) }
+            $list = @($raw | ConvertFrom-Json)`);
+  once('                if (-not $a -or -not $a.name -or -not $a.dataDir) { return $null }',
+    "                if (!($a.name -is [string]) -or $a.name -cnotmatch '^Account[0-9]+$' -or !$occupied.Add($a.name) -or !($a.dataDir -is [string]) -or !$a.dataDir.Trim()) { return $null }");
+  once('                if (-not $dir.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { return $null }',
+    '                if ($dir -ne (Join-Path $base $a.name)) { return $null }');
+  once('    function Save-Accounts($items) {',`    function Save-Accounts($items) {
+        foreach ($row in $items) {
+            if (!($row.name -is [string]) -or !$row.name.Trim() -or !($row.dataDir -is [string]) -or !$row.dataDir.Trim()) { throw '账号列表格式无效，原文件已保留。' }
+        }`);
 }
 if(!s.includes('BT_DESKTOP_REFRESH_V2')){
   once('        Save-Accounts $items\n        return "Account$n"', '        Save-Accounts $items\n        $script:desktopView = $null # BT_DESKTOP_REFRESH_V2\n        return "Account$n"');

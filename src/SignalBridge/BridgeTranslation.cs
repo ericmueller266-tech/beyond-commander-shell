@@ -193,31 +193,40 @@ internal sealed class TranslationQueue(SemaphoreSlim global = null)
         }
     }
 
-    // Grant queued work in FIFO order within each class. Cancellation and
-    // handoff race through TrySet*, so a cancelled waiter cannot consume a slot.
+    // 取消和交接共用同一把锁。即使交互请求持续占用通道，也及时移除过期的后台任务。
     internal sealed class PrioritySlots(int capacity)
     {
-        readonly Queue<TaskCompletionSource> high = new(), low = new();
+        readonly LinkedList<TaskCompletionSource> high = new(), low = new();
         int available = capacity;
+        internal int Pending { get { lock (high) return high.Count + low.Count; } }
         public async Task WaitAsync(bool interactive, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
-            var waiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            LinkedListNode<TaskCompletionSource> node;
             lock (high)
             {
                 if (available > 0) { available--; return; }
-                (interactive ? high : low).Enqueue(waiter);
+                node = (interactive ? high : low).AddLast(new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
             }
-            using var registration = ct.Register(() => waiter.TrySetCanceled(ct));
-            await waiter.Task;
+            using var registration = ct.Register(() =>
+            {
+                lock (high)
+                {
+                    if (node.List == null) return;
+                    node.List.Remove(node);
+                    node.Value.SetCanceled(ct);
+                }
+            });
+            await node.Value.Task;
         }
         public void Release()
         {
             lock (high)
             {
-                while (high.TryDequeue(out var next) || low.TryDequeue(out next))
-                    if (next.TrySetResult()) return;
-                available++;
+                var next = high.First ?? low.First;
+                if (next == null) { available++; return; }
+                next.List.RemoveFirst();
+                next.Value.SetResult();
             }
         }
     }

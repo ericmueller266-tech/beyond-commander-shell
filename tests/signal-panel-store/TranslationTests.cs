@@ -37,6 +37,41 @@ static partial class BridgeDiffTests
         }
     }
 
+    internal static async Task CheckTruncatedTranslations()
+    {
+        var mock = new TranslationMock { Calls = new(), Responses = new() };
+        using var http = new HttpClient(mock);
+        var translator = new BridgeTranslation(http) { Clock = () => Environment.TickCount64 };
+        foreach (var (provider, raw) in new[] {
+            ("cohere", """{"finish_reason":"MAX_TOKENS","message":{"content":[{"type":"text","text":"partial"}]}}"""),
+            ("openrouter", """{"choices":[{"finish_reason":"max_tokens","message":{"content":"partial"}}]}"""),
+            ("custom:abcdabcd-1234-5678-abcd-123456789abc", """{"choices":[{"finish_reason":"max_tokens","message":{"content":"partial"}}]}"""),
+            ("gemini", """{"candidates":[{"finishReason":"MAX_TOKENS","content":{"parts":[{"text":"partial"}]}}]}"""),
+        })
+        {
+            var input = new JsonObject { ["provider"] = provider, ["model"] = "test", ["key"] = "fixture", ["text"] = "明天见" };
+            if (provider.StartsWith("custom:", StringComparison.Ordinal))
+            {
+                input["name"] = "Example";
+                input["baseUrl"] = "https://example.org";
+                input["apiFormat"] = "chat";
+                input["authMode"] = "auto";
+            }
+            for (int i = 0; i < 2; i++) mock.Responses.Add(new JsonObject { ["status"] = 200, ["raw"] = raw });
+            using var body = new MemoryStream(Encoding.UTF8.GetBytes(input.ToJsonString()));
+            var result = await translator.Post(body, default);
+            if (result.Status != 400 || result.Body["text"] != null || !result.Body["error"].ToString().Contains("未完成"))
+                throw new Exception("Truncated translation accepted or misclassified: " + provider);
+            var test = new JsonObject { ["provider"] = provider, ["profile"] = input };
+            using var sample = new MemoryStream(Encoding.UTF8.GetBytes(test.ToJsonString()));
+            var diagnostic = await translator.Diagnose(sample, default);
+            if ((string)diagnostic.Body["code"] != "invalid-output" || diagnostic.Body["preview"] != null)
+                throw new Exception("Truncated channel diagnostic accepted: " + provider);
+        }
+        if (mock.Calls.Count != 8) throw new Exception("Unexpected retry or skipped request");
+        Console.WriteLine("PASS truncated AI output rejected by translation and diagnostics without retry");
+    }
+
     static async Task TranslationDiff(string src,string driver,string node,string temp)
     {
         var cases = new JsonArray();
@@ -72,6 +107,8 @@ static partial class BridgeDiffTests
             ["choices"]=new JsonArray(new JsonObject { ["message"]=new JsonObject { ["content"]=content }, ["finish_reason"]=finish })
         }.ToJsonString());
         Add("hymt","你好","en",Hy("<think>...</think>Hello"));
+        Add("hymt","你好","en",Hy("Par","max_tokens"),Hy("Hello"));
+        Add("hymt","你好","en",Response("""{"choices":[{"message":{"content":{"text":"partial"}}}]}"""));
         Add("hymt","Hello","es",Response("context exceeded",400),Hy("Ho","length"),Hy("Hola"));
         Add("hymt","Hello","zh-CN",Hy("你好"));
         Add("hymt","brb","zh-CN",Hy("马上回来"));
@@ -105,8 +142,15 @@ static partial class BridgeDiffTests
             Ai(p,"llama-test","你好",Hy("Hi"));
         Ai("anthropic","test","你好",Response(content));
         Ai("cohere","test","你好",Response("""{"message":{"content":[{"type":"text","text":"Hi"}]}}"""));
+        Ai("cohere","test","你好",Response("""{"finish_reason":"MAX_TOKENS","message":{"content":[{"type":"text","text":"partial"}]}}"""));
+        Ai("openrouter","test","你好",Hy("partial","max_tokens"));
         foreach (string model in new[]{"models/gemini-2.5-flash","gemini-3-pro","gemini-3-flash-lite"})
             Ai("gemini",model,"你好",Response("""{"candidates":[{"content":{"parts":[{"thought":true,"text":"skip"},{"text":"Hi"}]}}]}"""));
+        var malformedChoices = new[] {
+            ("openrouter", """{"choices":[null,{"finish_reason":"length","message":{"content":"partial"}}]}"""),
+            ("gemini", """{"candidates":[null,{"finishReason":"MAX_TOKENS","content":{"parts":[{"text":"partial"}]}}]}""")
+        };
+        foreach (var (provider, raw) in malformedChoices) Ai(provider,"test","你好",Response(raw));
         Ai("openai","gpt-5-mini","你好",Response("""{"output":[{"role":"assistant","type":"message","content":[{"type":"output_text","text":"Hi"}]}]}"""));
         cases[cases.Count-1]["request"]["apiFormat"]="responses";
         Ai("openai","gpt-5","我当然是想在这里长期发展。",Hy("Of course, I want to stay here long-term."));
@@ -268,6 +312,10 @@ static partial class BridgeDiffTests
             diagnostics.Add(new JsonObject{["diagnostic"]=true,["request"]=new JsonObject{["provider"]=channel,["profile"]=req},
                 ["responses"]=test["responses"].DeepClone()});
         }
+        foreach (var (provider, raw) in malformedChoices)
+            diagnostics.Add(new JsonObject{["diagnostic"]=true,
+                ["request"]=new JsonObject{["provider"]=provider,["profile"]=J("""{"key":"demo","model":"test"}""")},
+                ["responses"]=new JsonArray(Response(raw))});
         foreach(int status in new[]{401,402,403,404,429,500,200})
             diagnostics.Add(new JsonObject{["diagnostic"]=true,
                 ["request"]=JsonNode.Parse("""{"provider":"venice","profile":{"key":"demo","model":"test"}}"""),

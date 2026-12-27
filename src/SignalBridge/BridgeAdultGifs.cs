@@ -132,8 +132,8 @@ internal sealed class BridgeAdultGifs
     readonly int maxBytes;
 
     readonly object cacheSync = new();
-    readonly Dictionary<string, (Task<string> Task, long ExpiresAt)> translatedSearches = new(StringComparer.Ordinal);
-    readonly Queue<string> translatedOrder = new();
+    readonly Dictionary<string, (Task<string> Task, long ExpiresAt, long Order)> translatedSearches = new(StringComparer.Ordinal);
+    long translationSequence;
     readonly Dictionary<string, (Task<JsonArray> Task, long ExpiresAt)> tagSuggestionCache = new(StringComparer.Ordinal);
     readonly Dictionary<string, JsonObject> items = new(StringComparer.Ordinal);
     readonly Queue<string> itemOrder = new();
@@ -384,10 +384,10 @@ internal sealed class BridgeAdultGifs
             else
             {
                 task = TranslateSearchAsync(key);
-                translatedSearches[key] = (task, now + 30L * 60 * 1000);
-                translatedOrder.Enqueue(key);
-                while (translatedSearches.Count > 100 && translatedOrder.Count > 0)
-                    translatedSearches.Remove(translatedOrder.Dequeue());
+                // 淘汰顺序只属于本次结果，失败和过期重试都不能留下旧排位。
+                translatedSearches[key] = (task, now + 30L * 60 * 1000, ++translationSequence);
+                if (translatedSearches.Count > 100)
+                    translatedSearches.Remove(translatedSearches.MinBy(pair => pair.Value.Order).Key);
             }
         }
         try

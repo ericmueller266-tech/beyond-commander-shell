@@ -11,12 +11,17 @@ namespace BeyondShell;
 internal static partial class Core
 {
     static MenuWindow menuWin; static TaskCompletionSource<object> menuDone; static (int x, int y)? menuAt; static JsTimer menuWatch; static Action menuSend;
+    static long menuRequest;
+
+    // 菜单窗口反复复用。上一轮的异步测量或选择可能在失焦、锁屏或再次右击后才送达。
+    static bool currentMenuReply(JsonNode message) => menuDone != null && menuAt != null &&
+        J.N0(message, "request") == menuRequest;
 
     static void finishMenu(object v)
     {
         // 先把“这次菜单的结果”拿走再藏窗口：藏起正在用的窗口时，WinForms 当场就发“失去焦点”（Deactivate），
         // 那边又调一次 finishMenu(null)。以前结果还没拿走，就被那一次抢先填成“没选”——点哪一项都像没点（Electron 的 blur 是之后才到的）
-        var r = menuDone; menuDone = null;
+        var r = menuDone; menuDone = null; menuAt = null;
         clearTimeout(menuWatch);
         if (menuSend != null && menuWin != null && !menuWin.IsDisposed) menuWin.OffLoaded(menuSend);
         menuSend = null;
@@ -57,12 +62,7 @@ internal static partial class Core
         BindMenuDismiss(w);
         w.FormClosed += (_, _) => { if (menuWin == w) { menuWin = null; finishMenu(null); } };
         w.Gone += why => { if (menuWin == w) menuFallback("gone " + why); };
-        w.Message += m =>
-        {
-            string k = J.Str(J.Get(m, "k"));
-            if (k == "size") menuSize(m);
-            else if (k == "pick") finishMenu(J.Str(J.Get(m, "id")));
-        };
+        w.Message += m => handleMenuReply(w, m);
         Js.Fire(Init());
         async Task Init()
         {
@@ -70,6 +70,14 @@ internal static partial class Core
             catch (Exception e) { if (menuWin == w) menuFallback("init " + e.Message); }
         }
         return w;
+    }
+
+    static void handleMenuReply(MenuWindow window, JsonNode message)
+    {
+        if (window != menuWin || !currentMenuReply(message)) return;
+        string k = J.S(message, "k");
+        if (k == "size") menuSize(message);
+        else if (k == "pick") finishMenu(J.Str(J.Get(message, "id")));
     }
 
     // menu:size —— 小窗口量好了菜单的大小：摆到点的位置（放不下就往左翻 / 往上挪），只露出菜单本身
@@ -123,6 +131,7 @@ internal static partial class Core
             menuAt = (screenX, screenY);
             var done = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);   // 回复界面排到之后做，不在藏窗口的半路上
             menuDone = done;
+            long request = ++menuRequest;
             var items = itemList?.DeepClone();
             w.BackColor = theme == "dark" ? Color.FromArgb(2, 5, 13) : Color.FromArgb(232, 238, 247);
             void watch(int ms) { clearTimeout(menuWatch); menuWatch = setTimeout(() => { if (menuDone == done && menuWin == w) menuFallback($"no answer in {ms}ms"); }, ms); }
@@ -130,7 +139,7 @@ internal static partial class Core
             send = () =>
             {
                 if (menuSend == send) menuSend = null;
-                if (!w.IsDisposed && menuDone == done) { w.Post(new JsonObject { ["k"] = "menu", ["v"] = new JsonObject { ["items"] = items, ["theme"] = theme } }); watch(1500); }
+                if (!w.IsDisposed && menuDone == done) { w.Post(new JsonObject { ["k"] = "menu", ["request"] = request, ["v"] = new JsonObject { ["items"] = items, ["theme"] = theme } }); watch(1500); }
             };
             if (w.Loading) { menuSend = send; w.OnceLoaded(send); watch(6000); } else send();
             return done.Task;
@@ -153,7 +162,8 @@ internal sealed class MenuWindow : Form
         (() => {
           if (window !== window.top || location.origin !== 'https://beyond.ui' || location.pathname !== '/menu.html') return;
           const ls = [];
-          const post = m => { try { chrome.webview.postMessage(m); } catch {} };
+          let request = null;
+          const post = m => { try { chrome.webview.postMessage({ ...m, request }); } catch {} };
           window.menuApi = {
             on: fn => { ls.push(fn); },
             size: (w, h) => {
@@ -164,7 +174,12 @@ internal sealed class MenuWindow : Form
             },
             pick: id => post({ k: 'pick', id: id == null ? null : String(id) }),
           };
-          chrome.webview.addEventListener('message', e => { const v = e.data; if (v && v.k === 'menu') for (const f of ls) { try { f(v.v); } catch {} } });
+          chrome.webview.addEventListener('message', e => {
+            const v = e.data;
+            if (!v || v.k !== 'menu') return;
+            request = v.request;
+            for (const f of ls) { try { f(v.v); } catch {} }
+          });
         })();
         """;
 

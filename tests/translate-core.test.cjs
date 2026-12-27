@@ -82,6 +82,15 @@ test("Hy-MT2 flow: retries a truncated answer once, drops background when it doe
   s = seq([reply("Truncated", "length"), reply("Still truncated", "length")]);
   r = await core.hymtTranslate({ text: "你好", to: "en", post: s.post });
   assert.equal(r.ok, false, "never present a cut-off answer as a translation");
+  s = seq([reply("Partial", "max_tokens"), reply("Hello")]);
+  r = await core.hymtTranslate({ text: "你好", to: "en", post: s.post });
+  assert.equal(r.text, "Hello");
+  assert.equal(s.sent.length, 2);
+  for (const content of [{ text: "partial" }, ["partial"], 123]) {
+    s = seq([reply(content)]);
+    r = await core.hymtTranslate({ text: "你好", to: "en", post: s.post });
+    assert.equal(r.ok, false);
+  }
 });
 
 test("AI prompts: one template per vendor family, same rules, no business framing", () => {

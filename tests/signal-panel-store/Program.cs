@@ -90,9 +90,9 @@ try
 
     // 2. runtime.json 是别的乱码
     File.WriteAllText(store.RuntimePath, "<html>oops</html>");
-    Thread.Sleep(1100);   // 备份文件名精确到秒
     Check(store.GetRuntime().Count == 0, "garbage runtime.json reads as empty");
     Check(File.ReadAllText(store.RuntimePath).Trim() == "[]", "garbage runtime.json rewritten");
+    Check(Broken(store.RuntimePath) == 2, "two distinct broken runtime files backed up without delay");
 
     // 3. 完好的 accounts.json：照常读；没有完好副本 → 第一次读成功时补一份
     PanelStore.WriteJsonList(store.ConfigPath, Two());
@@ -110,6 +110,54 @@ try
     // 5. accounts.json 变成空文件（0 字节）：同样恢复，不当成“没有账号”
     File.WriteAllBytes(store.ConfigPath, Array.Empty<byte>());
     Check(store.GetAccounts().Count == 2, "empty accounts.json restored from last-good");
+
+    File.Delete(store.ConfigPath);
+    store.MutateAccounts(items => items.Add(Acct("Account4", 7804, 9304, Path.Combine(dataRoot, "Account4"))));
+    Check(store.GetAccounts().Select(Name).SequenceEqual(new[] { "Account2", "Account3", "Account4" }),
+        "missing accounts.json must not discard previous accounts on next edit");
+    File.Delete(store.ConfigPath);
+    File.WriteAllText(store.ConfigPath + ".last-good", "null");
+    bool blocked = false;
+    try { store.MutateAccounts(_ => { }); } catch (PanelStoreException) { blocked = true; }
+    Check(blocked && !File.Exists(store.ConfigPath) && File.ReadAllText(store.ConfigPath + ".last-good") == "null",
+        "missing primary and damaged backup block edits");
+    var swapped = Two();
+    swapped[0]["dataDir"] = (string)swapped[1]["dataDir"];
+    PanelStore.WriteJsonList(store.ConfigPath + ".last-good", swapped);
+    blocked = false;
+    try { store.GetAccounts(); } catch (PanelStoreException) { blocked = true; }
+    Check(blocked && !File.Exists(store.ConfigPath), "backup cannot restore a different account's directory");
+    string ledger = Path.Combine(root, "deleted-accounts.json");
+    PanelStore.WriteJsonList(ledger, Two());
+    PanelStore.WriteJsonList(store.ConfigPath + ".last-good", Two());
+    blocked = false;
+    try { store.GetAccounts(); } catch (PanelStoreException) { blocked = true; }
+    Check(blocked && !File.Exists(store.ConfigPath), "backup cannot revive a retired account");
+    File.Delete(ledger);
+    store.SaveAccounts(Two());
+
+    foreach (string invalid in new[] { "null", "false", "[null]", "{}", "[{},{}]" })
+    {
+        File.WriteAllText(store.ConfigPath, invalid);
+        Check(store.GetAccounts().Count == 2 && JsonNode.Parse(File.ReadAllText(store.ConfigPath)) is JsonArray { Count: 2 },
+            "invalid account structure restored: " + invalid);
+    }
+    foreach (string invalid in new[] { "", "null", "[null]" })
+    {
+        File.WriteAllText(store.ConfigPath, invalid);
+        File.WriteAllText(store.ConfigPath + ".last-good", "null");
+        bool mutated = false, rejected = false;
+        try { store.MutateAccounts(_ => mutated = true); } catch (PanelStoreException) { rejected = true; }
+        Check(rejected && !mutated && File.ReadAllText(store.ConfigPath) == invalid &&
+              File.ReadAllText(store.ConfigPath + ".last-good") == "null", "unrecoverable accounts reject mutation: " + invalid);
+    }
+    File.WriteAllText(store.ConfigPath, Two()[0].ToJsonString());
+    Check(store.GetAccounts().Count == 1, "legacy single account object readable");
+    File.WriteAllText(store.ConfigPath, "[" + Two().ToJsonString() + "]");
+    Check(store.GetAccounts().Count == 2, "legacy nested account list readable");
+    store.SaveAccounts(new JsonArray());
+    File.WriteAllText(store.ConfigPath, "null");
+    Check(store.GetAccounts().Count == 0 && File.ReadAllText(store.ConfigPath) == "[]", "valid empty backup restores as an explicit list");
 
     // 6. 只有一个账号：保存、弄坏、恢复后仍是一个账号
     store.SaveAccounts(new JsonArray(Acct("Account2", 7802, 9302, Path.Combine(dataRoot, "Account2"))));

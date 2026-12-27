@@ -286,9 +286,36 @@ static class DataTests
         }
         Check(same == cases.Length, "storage migrate: " + same + "/" + cases.Length + " cases identical to original JS (result, new accounts.json, locator, receipt, old data)");
 
+        foreach (bool overlap in new[] { false, true })
+        {
+            string dir = Path.Combine(root, "import-" + overlap), r = MakeAccountsFixture(dir);
+            string d = Path.Combine(dir, "SignalData"), ext = Path.Combine(overlap ? d : dir, "external");
+            Directory.CreateDirectory(ext);
+            string marker = Path.Combine(ext, "config.json"), pointer = Path.Combine(dir, "location.json");
+            File.WriteAllText(marker, "{\"original\":true}");
+            var imported = new JsonObject { ["name"]="Account4", ["imported"]=true, ["dataDir"]=ext, ["cdpPort"]=9444, ["webPort"]=7888 };
+            var store = new PanelStore(r,d);
+            store.MutateAccounts(items => items.Add(imported));
+            var before = File.ReadAllBytes(store.ConfigPath);
+            try
+            {
+                var result = StorageMigration.Run(r,d,Path.Combine(dir,"moved"),pointer,Path.Combine(dir,"launcher"),true);
+                var moved = new PanelStore((string)result["root"], (string)result["dataRoot"]);
+                File.Delete(moved.ConfigPath);
+                Check(!overlap && (bool)result["cleaned"] && !Directory.Exists(d) &&
+                    JsonNode.DeepEquals(moved.GetAccounts()[2], imported) && File.ReadAllText(marker) == "{\"original\":true}",
+                    "migration and backup preserve independent imported profile with cleanup");
+            }
+            catch (PanelStoreException)
+            {
+                Check(overlap && !File.Exists(pointer) && File.ReadAllBytes(store.ConfigPath).SequenceEqual(before) &&
+                    File.ReadAllText(marker) == "{\"original\":true}", "migration refuses overlapping imported profile before deleting any data");
+            }
+        }
+
         // ---- 迁移后不做任何账号编辑，主文件损坏：要能用新位置的完好副本恢复，且只指向新目录 ----
         foreach (bool cleanup in new[] { false, true })
-        foreach (string damage in new[] { "truncated", "garbage", "zeros", "empty" })
+        foreach (string damage in new[] { "truncated", "garbage", "zeros", "empty", "missing" })
         {
             string baseDir = Path.Combine(root, "mig-recover-" + (cleanup ? "clean-" : "keep-") + damage);
             string r = MakeAccountsFixture(baseDir, lastGood: true), d = Path.Combine(baseDir, "SignalData");
@@ -304,6 +331,7 @@ static class DataTests
                 case "garbage": File.WriteAllText(config, "{\"name\":"); break;
                 case "zeros": File.WriteAllBytes(config, new byte[whole.Length]); break;
                 case "empty": File.WriteAllBytes(config, Array.Empty<byte>()); break;
+                case "missing": File.Delete(config); break;
             }
             var store = new PanelStore(newRoot, newData);
             string err = "";

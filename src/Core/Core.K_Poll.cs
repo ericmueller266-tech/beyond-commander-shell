@@ -90,11 +90,26 @@ internal static partial class Core
 
     static void startPoll() => setInterval(pollOnce, 50);
 
+    static string ExpireLaunch(Tab p)
+    {
+        if (!drop(p)) return null;
+        p.cdp?.Close();
+        if (p.ordinary) return "普通 Chrome 的窗口没有按时出现。可以检查桌面后重新打开。";
+        // 仅终止本次启动且仍持有进程句柄的 Chrome。外部客户端的接口结果不能证明窗口已关闭。
+        if (p.type == "chrome" && p.child is { HasExited: false } child)
+        {
+            if (p.pipe != null) Js.Fire(Js.Catch(p.pipe.Send("Browser.close", new { }, 3000)));
+            setTimeout(() => { if (!child.HasExited) { child.Kill(); log("killed stuck chrome", p.name, child.Pid); } }, 4000);
+        }
+        if (p.type == "bit" && !string.IsNullOrEmpty(p.bitId)) Js.Fire(Js.Catch(bit.close(p.bitId)));
+        return $"「{p.name}」未能按时接入，无法确认窗口已关闭。请检查浏览器后重试。";
+    }
+
     static readonly List<Tab> pollSnapshot = new();
     static void pollOnce()
     {
         if (scanning || hostHwnd == 0) return;
-        // R55：省 CPU：你在用别的程序、或者指挥舱最小化着，而且没有窗口正在打开 / 等着显示时，改成 0.25 秒一次
+        // 后台且没有窗口等候显示时降频，最小化每秒一次，节能模式每半秒一次，其他模式每 250ms 一次。
         pollTick++;
         if (pollTick % (mainWin?.IsMinimized==true?20:comfortMode=="eco"?10:5) != 0 && mainWin != null && !mainWin.IsDestroyed && pending.Count == 0 && !awaitingHostRect && !(activeTab()?.pendingReveal ?? false) && (away() || !mainWin.IsFocused)) return;
         scanning = true;
@@ -107,7 +122,7 @@ internal static partial class Core
                 // R66：只剩后台恢复的窗口在等时，找窗口改成 0.2 秒一次
                 bool quietOnly = pending.Count > 0 && pending.All(p => p.quiet);
                 if (!quietOnly || pollTick % 4 == 0)
-                    foreach (var p in pending) if (p.pid != 0 && !quitting && !(p.nextEmbedTry != 0 && Now < p.nextEmbedTry)) wanted[p.pid] = (wanted.TryGetValue(p.pid, out var had) && had) || p.quiet || p.stowed;
+                    foreach (var p in pending) if (p.pid != 0 && !quitting && !(p.nextEmbedTry != 0 && Now < p.nextEmbedTry)) wanted[p.pid] = (wanted.TryGetValue(p.pid, out var had) && had) || p.quiet || p.hidden || p.stowed;
                 Dictionary<uint, nint> windows;
                 try { windows = win32.mainWindowsOf(wanted); }
                 catch (Exception e) { windows = new(); if (!findErrLogged) { findErrLogged = true; log("find windows", e.Message); } }
@@ -115,17 +130,7 @@ internal static partial class Core
                 {
                     if (Now > p.deadline)
                     {
-                        drop(p);
-                        if (p.ordinary) { toast("普通 Chrome 的窗口没有按时出现。可以检查桌面后重新打开。", "warn"); continue; }
-                        // 我们自己启动的 Chrome 窗口一直没出现：把它关掉，别让它在屏幕外隐形地占着这个分身
-                        if (p.type == "chrome" && p.child != null && !p.child.HasExited)
-                        {
-                            var c = p.child;
-                            if (p.pipe != null) Js.Fire(Js.Catch(p.pipe.Send("Browser.close", new { }, 3000)));
-                            setTimeout(() => { if (!c.HasExited) { try { c.Kill(); log("killed stuck chrome", p.name, c.Pid); } catch { } } }, 4000);
-                        }
-                        if (p.type == "bit" && !string.IsNullOrEmpty(p.bitId)) Js.Fire(Js.Catch(bit.close(p.bitId)));   // 比特环境窗口一直没出现：通过接口关掉
-                        toast($"「{p.name}」的窗口没有出现，已放弃并关掉它，可以再点一次。", "warn");
+                        if (ExpireLaunch(p) is string warning) toast(warning, "warn");
                         continue;
                     }
                     if (p.type == "ads" && p.pid == 0 && Now >= p.nextScan) { p.nextScan = Now + 1500; scheduleAdsPid(p); }
@@ -423,9 +428,16 @@ internal static partial class Core
             }
             catch { }
         }) { IsBackground = true, Name = "guard-read" }.Start();
-        p.EnableRaisingEvents = true;
-        p.Exited += (_, _) => Js.Post(() => onGuardExit(p));
+        ObserveProcessExit(p, child => Js.Post(() => onGuardExit(child)));
         guardSync(true);
+    }
+
+    // 进程可能已经退出，开启通知前就要挂好回调。
+    static void ObserveProcessExit(Process process, Action<Process> onExit)
+    {
+        if (process.HasExited) { onExit(process); return; }
+        process.Exited += (_, _) => onExit(process);
+        process.EnableRaisingEvents = true;
     }
 
     // 守护进程没了：不是在退出就重启它（R16：10 分钟内 3 次都不行才提示）

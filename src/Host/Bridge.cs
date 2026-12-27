@@ -90,7 +90,7 @@ internal static class Bridge
     setAdsServiceMode: on => call('setAdsServiceMode', !!on),
     state: () => call('state'), requestState: () => call('state', true), refresh: () => call('refresh'),
     hostRect: r => call('hostRect', r), overlay: on => call('overlay', on),
-    select: id => call('select', id), prewarm: id => call('prewarm', id), closeTab: id => call('closeTab', id),
+    select: id => call('select', id), selectStarting: key => call('selectStarting', key), prewarm: id => call('prewarm', id), closeTab: id => call('closeTab', id),
     sdList:()=>call('sdList'),sdWebAdd:(key,name,note)=>call('sdWebAdd',key,name,note),sdAdd:key=>call('sdAdd',key),sdAction:(key,op)=>call('sdAction',key,op),
     openWs: key => call('openWs', key), closeWs: key => call('closeWs', key), setNote: (key, note) => call('setNote', key, note), rename: (key, name, syncAds) => call('rename', key, name, !!syncAds), popupMenu: (items, x, y, theme) => call('popupMenu', items, x, y, theme), setIcon: (key, icon) => call('setIcon', key, icon),
     moveSidebar: (bucket, source, anchor, edge) => call('moveSidebar', bucket, source, anchor, edge),

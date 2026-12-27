@@ -191,13 +191,7 @@ internal static class AccountDataDelete
         if (!retired.Any(r => r?["name"] is JsonValue rv && rv.TryGetValue(out string rn) && rn == name))
         {
             retired.Add(new JsonObject { ["name"] = name, ["cdpPort"] = cdp, ["webPort"] = web });
-            string tmp = ledger + "." + Guid.NewGuid() + ".tmp";
-            try
-            {
-                using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write)) fs.Write(new UTF8Encoding(false).GetBytes(retired.ToJsonString(PanelPaths.Compact)));
-                File.Move(tmp, ledger, true);
-            }
-            finally { try { File.Delete(tmp); } catch { } }
+            PanelPaths.AtomicWrite(ledger, retired.ToJsonString(PanelPaths.Compact));
         }
         foreach (string p in targets.Append(temporary))
         {
@@ -288,9 +282,23 @@ internal static class StorageMigration
             if (PanelPaths.ReadJson(accountsFile) is not JsonArray list) throw new PanelStoreException("账户配置格式异常，未执行迁移");
             accounts = list;
         }
+        else if (File.Exists(accountsFile + ".last-good"))
+            throw new PanelStoreException("账户主文件缺失，请先在账号面板恢复后再迁移");
+        static bool Imported(JsonNode row) => row is JsonObject && row["imported"] is JsonValue value &&
+            value.TryGetValue(out bool flag) && flag;
         foreach (var a in accounts)
         {
             string dir = a is JsonObject o && o["dataDir"] is JsonValue v && v.TryGetValue(out string s) ? s : null;
+            // 导入账号的资料仍由原位置管理，特别是清理旧目录时，绝不能连同原资料一起删除。
+            if (Imported(a))
+            {
+                if (dir == null || !Path.IsPathFullyQualified(dir) || !Regex.IsMatch(dir, @"^[A-Za-z]:\\") ||
+                    Overlaps(sourceData, dir) || Overlaps(sourceRoot, dir) || Overlaps(destination, dir))
+                    throw new PanelStoreException("导入账号路径无效或与迁移目录重叠，未执行迁移");
+                NoLinks(dir);
+                if (!PanelStore.IsSignalProfileDir(dir)) throw new PanelStoreException("找不到导入账号的原资料，未执行迁移");
+                continue;
+            }
             if (dir == null || !Path.IsPathFullyQualified(dir) || !PanelPaths.Inside(sourceData, dir) || PanelPaths.Same(dir, sourceData))
                 throw new PanelStoreException("有账户使用了独立数据路径，未自动移动；请先核对该账户配置");
             if (!Directory.Exists(dir)) throw new PanelStoreException("账户数据目录不存在：" + dir);
@@ -331,7 +339,7 @@ internal static class StorageMigration
             foreach (var a in accounts)
             {
                 var copy = (JsonObject)a.DeepClone();
-                copy["dataDir"] = Path.Combine(newData, Path.GetRelativePath(sourceData, PanelPaths.Full((string)a["dataDir"])));
+                if (!Imported(a)) copy["dataDir"] = Path.Combine(newData, Path.GetRelativePath(sourceData, PanelPaths.Full((string)a["dataDir"])));
                 moved.Add(copy);
             }
             // 主文件和完好副本用同一份新路径的账号列表写，并读回核对。旧 JS 只改写主文件、原样搬走旧副本，

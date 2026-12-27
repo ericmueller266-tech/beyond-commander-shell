@@ -2,6 +2,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const http = require('node:http');
+const {once} = require('node:events');
 const { chromium } = require('playwright-core');
 const pub = path.resolve(process.argv[2], 'public');
 const read = file => fs.readFileSync(path.join(pub,file),'utf8');
@@ -12,25 +14,40 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
 
 (async () => {
   const browser = await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER || undefined});
+  // 真实导航保持 load 和 3500ms 限制。静态资源用回环 HTTP，避免每个样式和脚本都等自动化协议转发。
+  const resources=new Map(fs.readdirSync(pub).filter(name=>/^[\w-]+\.(css|js)$/.test(name))
+    .map(name=>['/'+name,{type:name.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(path.join(pub,name))}]));
+  resources.set('/image-editor.js',{type:'text/javascript',body:read('image-editor.js').replace("attachShadow({mode:'closed'})","attachShadow({mode:'open'})")});
+  resources.set('/',{type:'text/html',body:read('index.html').replace(/<script[^>]*src="\/(?:lan-session|app)\.js[^>]*><\/script>/g,'')});
+  const served=[];
+  const server=http.createServer((request,response)=>{
+    const name=request.url.split('?')[0];
+    served.push(name);
+    const resource=resources.get(name);
+    response.writeHead(!resource && /\.(css|js)$/.test(name)?404:200,{
+      'Content-Type':(resource?.type||'application/json')+'; charset=utf-8',
+      'Content-Security-Policy':"default-src 'self' data: blob:; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'",
+      'Cache-Control':'no-store'
+    });
+    response.end(resource?.body??'{}');
+  });
   try {
+    server.listen(0,'127.0.0.1');
+    await once(server,'listening');
     const page = await browser.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
+    page.on('response', res => { if (!res.ok()) errors.push(res.status()+' '+new URL(res.url()).pathname); });
     page.setDefaultTimeout(3500);
-    // 准备测试资源时一次读完，避免首次导航的每个并发请求都等磁盘。页面仍加载全部样式和脚本。
-    const resources=new Map(fs.readdirSync(pub).filter(name=>/^[\w-]+\.(css|js)$/.test(name))
-      .map(name=>[name,{contentType:name.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(path.join(pub,name))}]));
-    await page.route('**/*', route => {
-      const url = new URL(route.request().url());
-      const name = url.pathname.slice(1);
-      if(url.origin !== 'http://localhost')return route.abort();
-      if(name==='image-editor.js')return route.fulfill({contentType:'text/javascript',body:read(name).replace("attachShadow({mode:'closed'})","attachShadow({mode:'open'})")});
-      if(!name)return route.fulfill({contentType:'text/html',body:read('index.html')
-        .replace(/<script[^>]*src="\/(?:lan-session|app)\.js[^>]*><\/script>/g,'')});
-      if(/^[\w-]+\.(css|js)$/.test(name))return resources.has(name)?route.fulfill(resources.get(name)):route.abort();
-      return route.fulfill({json:{}});
-    });
-    await page.goto('http://localhost/');
+    const start=performance.now();
+    try {
+      await page.goto('http://127.0.0.1:'+server.address().port+'/');
+    } catch (error) {
+      console.error('Signal panel load failed',{elapsed:performance.now()-start,served,errors});
+      throw error;
+    }
+    assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('link[rel=stylesheet]')).filter(css=>!css.sheet).map(css=>css.href)),[]);
+    console.log('PASS Signal panel load',Math.round(performance.now()-start),'ms',served.length,'requests');
     const copies=await page.evaluate(async()=>{
       const {installTranscriptCopy}=await import('/chat-export.js');
       const text=' abc\n😊 def ';
@@ -60,7 +77,7 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       assert.match(copies[i+3],/^Alex · .+\n abc\n😊 def $/);
     }
     await page.evaluate(async()=>{
-      localStorage.setItem('signal-workspace-translation-v1',JSON.stringify({draft:'local',productivity:{
+      localStorage.setItem('signal-workspace-translation-v1',JSON.stringify({draft:'local',profiles:{openai:{model:'gpt-4o-mini',key:'mock'}},productivity:{
         phrases:[{id:'first',title:'问候',group:'常用',body:'Hello!'}]
       }}));
       const {openMediaPicker}=await import('/adult-media-picker.js');
@@ -71,6 +88,7 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       document.getElementById('threadTitle').textContent='测试联系人';
       const state={activeId:'test',composerId:'test',messages:[],pendingAttachments:[],conversations:[{id:'test',title:'Alice'}]};
       window.sent=[];
+      window.cityQueries=[];window.savedCities=[];
       window.quoteMessage=id=>{
         state.replyTo={messageId:id};
         state.replyRevision=(state.replyRevision||0)+1;
@@ -80,7 +98,19 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
         if(state.editing)return window.editFixture.submitEdit();
         sent.push(document.querySelector('#composerInput').value);
       },
-        api:async url=>url==='/api/workspace'?{account:'test'}:url==='/api/translate'?{text:'Revised'}:{},toast(){},reloadThread(){}});
+        api:async(url,opts)=>{
+          if(url==='/api/workspace')return {account:'test'};
+          if(url==='/api/translate'){
+            const data=JSON.parse(opts.body);
+            return data.provider==='openai'?{text:'Retry OK',trail:['openai：模型没有翻译，而是回答或拒绝了这条消息']}:{text:'Revised'};
+          }
+          if(url.startsWith('/api/local-info?'))return new Promise((resolve,reject)=>cityQueries.push({url,resolve,reject}));
+          if(url.includes('/followup')){
+            if(opts?.method==='POST')savedCities.push(JSON.parse(opts.body).fields);
+            return {fields:{},records:[],revision:savedCities.length};
+          }
+          return {};
+        },toast(){},reloadThread(){}});
       window.workspaceFixture={state,tools};
       window.switchChat=(id,text)=>{
         tools.scopeChanged(id);
@@ -194,6 +224,11 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
       const originalTheme=await page.evaluate(()=>document.documentElement.dataset.theme);
       for (const theme of ['light','dark']){
         await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);
+        const title=page.locator('#threadTitle');
+        assert.equal(await title.innerText(),'测试联系人');
+        assert.ok(await title.evaluate(el=>el.clientWidth>0 && el.scrollWidth<=el.clientWidth),'recipient visible alongside account and expanded rail');
+        const badge=await box('.thread-header .bt-workspace-badge');
+        assert.ok(badge.width>0 && badge.x+badge.width<=(await box('#bt-rail')).x);
         await rail.locator('[data-bt-action=collapse]').click();
         const tab=rail.getByRole('button',{name:'展开侧边栏'});
         const rect=await tab.boundingBox(),view=await box('#conversationView');
@@ -440,6 +475,65 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     await apple.click();
     await phone.getByText('插入聊天框').click();
     assert.equal(await page.evaluate(async()=>(await window.edited).name),'手机截屏.png');
+    // A stored chat can use a different service from the previously displayed one.
+    await page.evaluate(()=>switchChat('test',''));
+    await target.click();
+    const lane=bar.locator('label').filter({has:page.locator('[data-lane=draft]')});
+    const draft=lane.locator('select');
+    await draft.selectOption('google');
+    await page.evaluate(()=>switchChat('second',''));
+    await draft.selectOption('hymt');
+    await page.evaluate(()=>switchChat('test',''));
+    assert.equal(await draft.inputValue(),'google');
+    const destination=await lane.locator('.ct-dest').innerText();
+    const serviceTitle=await draft.getAttribute('title');
+
+    await draft.selectOption('openai');
+    await input.fill('重试成功');
+    await input.press('Enter');
+    await page.waitForFunction(()=>document.querySelector('#composerInput').value==='Retry OK');
+    const retryHint=await lane.locator('[data-lane=draft]').getAttribute('title');
+    const report=await page.evaluate(async()=>{
+      const {failureReport}=await import('/translation-failures.js');
+      return failureReport().text;
+    });
+    await page.locator('#bt-dock header button').click();
+
+    // Read the packaged Node service with a fake geocoder. No request leaves the fixture.
+    const {localInfo}=await import(require('node:url').pathToFileURL(path.join(pub,'../src/local-info.js')));
+    const tokyo=await localInfo('Tokyo',async url=>url.includes('geocoding-api.')?
+      Response.json({results:[{name:'Tokyo',latitude:35.68,longitude:139.69,timezone:'Asia/Tokyo'}]}):
+      new Response('',{status:503}));
+    await rail.locator('[data-bt-action=crm]').click();
+    const contact=page.locator('.followup-panel');
+    const city=contact.getByLabel('城市',{exact:true});
+    const query=contact.getByRole('button',{name:/当地动态/});
+    const zone=contact.locator('[data-chat-time-zone]');
+    await city.fill('Paris');
+    await query.click();
+    await city.fill('Tokyo');
+    await page.evaluate(()=>cityQueries[0].resolve({place:'Paris',tz:'Europe/Paris'}));
+    const stale=await zone.inputValue();
+    const staleLabel=await contact.locator('.followup-city').innerText();
+    await query.click();
+    await query.click();
+    await page.evaluate(result=>cityQueries[2].resolve(result),tokyo);
+    await contact.locator('.fc-place').filter({hasText:'Tokyo'}).waitFor();
+    const views=await contact.locator('.followup-city a').allTextContents();
+    await page.evaluate(()=>cityQueries[1].reject(Error('stale failure')));
+    assert.deepEqual({
+      destination,serviceTitle,retryHint,
+      stale,staleLabel,zone:await zone.inputValue(),views,
+      current:await contact.locator('.followup-city .fc-place').allTextContents(),
+      staleSave:await page.evaluate(()=>savedCities.some(row=>row.city==='Tokyo' && row.timezone==='Europe/Paris'))
+    },{
+      destination:'要翻译的内容会发给谷歌（第三方服务）',serviceTitle:'要翻译的内容会发给谷歌（第三方服务）',
+      retryHint:'同一通道重试成功\nopenai：模型没有翻译',
+      stale:'',staleLabel:'',zone:'Asia/Tokyo',views:['查看实时实景 · 东京'],current:['📍 Tokyo'],staleSave:false
+    });
+    assert.match(report,/同一通道重试成功/);
+    assert.doesNotMatch(report,/微软免费 → 谷歌免费|改走后备通道/);
+    console.log('PASS Signal per-chat destinations, same-service retry, city change and local views');
     assert.deepEqual(errors,[]);
-  } finally { await browser.close(); }
+  } finally { server.close(); server.closeAllConnections(); await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

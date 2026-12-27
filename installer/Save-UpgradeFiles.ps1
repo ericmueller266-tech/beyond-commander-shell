@@ -43,7 +43,8 @@ if (!$Restore) {
     exit 0
 }
 $saved = [IO.File]::ReadAllText($index) | ConvertFrom-Json
-foreach ($item in $saved) {
+# Check every file needed for rollback before replacing any installed component.
+$restoreFiles = foreach ($item in $saved) {
     $target = [IO.Path]::GetFullPath((Join-Path $App $item.name))
     if (!$target.StartsWith($App.TrimEnd('\')+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid backup path' }
     $path = $target
@@ -57,14 +58,18 @@ foreach ($item in $saved) {
     Check-Path $backup
     for ($path = $source; $path -ne $backup; $path = Split-Path -Parent $path) { Check-Path $path }
     if (!$item.hash -or (Get-FileHash -LiteralPath $source).Hash -ne $item.hash) { throw "Backup mismatch: $($item.name)" }
-    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $target))
-    [IO.File]::Copy($source,$target,$true)
-    if ((Get-FileHash -LiteralPath $target).Hash -ne $item.hash) { throw "Restore mismatch: $target" }
+    [pscustomobject]@{ Source=$source; Target=$target; Hash=$item.hash }
 }
 # A legacy panel has no native marker. Keep it only when it was in the backup.
 $marker = 'Signal-web\panel-cs1.flag'
-if ($saved.name -notcontains $marker -and (Test-Path -LiteralPath (Join-Path $App $marker) -PathType Leaf)) {
+$removeMarker = $saved.name -notcontains $marker -and (Test-Path -LiteralPath (Join-Path $App $marker) -PathType Leaf)
+if ($removeMarker) {
     Check-Path (Join-Path $App 'Signal-web')
     Check-Path (Join-Path $App $marker)
-    [IO.File]::Delete((Join-Path $App $marker))
 }
+foreach ($file in $restoreFiles) {
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $file.Target))
+    [IO.File]::Copy($file.Source,$file.Target,$true)
+    if ((Get-FileHash -LiteralPath $file.Target).Hash -ne $file.Hash) { throw "Restore mismatch: $($file.Target)" }
+}
+if ($removeMarker) { [IO.File]::Delete((Join-Path $App $marker)) }

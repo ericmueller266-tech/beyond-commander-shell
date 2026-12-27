@@ -1,4 +1,4 @@
-param([string]$PanelPath)
+﻿param([string]$PanelPath)
 $ErrorActionPreference='Stop'
 $errors=$null
 $tree=[Management.Automation.Language.Parser]::ParseFile((Resolve-Path $PanelPath).Path,[ref]$null,[ref]$errors)

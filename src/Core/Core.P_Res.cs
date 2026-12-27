@@ -8,7 +8,7 @@ internal static partial class Core
 {
     static BackgroundSaver bgSaver;
 
-    sealed class ResState { public Dictionary<string, long> lastPressure = new(); public bool guardOn; public long guardToastAt; public Dictionary<string, MemInfo> mem = new(); public long memAt; public bool busy; }
+    sealed class ResState { public Dictionary<string, long> lastPressure = new(); public bool guardOn; public long guardToastAt; public Dictionary<uint, MemInfo> mem = new(); public long memAt; public bool busy; }
     static readonly ResState res = new();
     static bool isBrowserTab(Tab t) => t != null && (t.type is "chrome" or "ads" or "bit");
 
@@ -71,21 +71,19 @@ internal static partial class Core
     {
         if (bgSaver == null) return;
         List<ProcRow> rows; try { rows = bgSaver.snapshot(); } catch { return; }
-        var measured = new Dictionary<uint,MemInfo>();
-        var active = new HashSet<string>();
-        foreach (var t in tabs)
-        {
-            if (!isBrowserTab(t) || t.windowPid == 0 || t.key == null) continue;
-            if (!measured.TryGetValue(t.windowPid, out var m))
-                measured[t.windowPid] = m = bgSaver.memoryOf(t.windowPid, rows);
-            if (m != null) { res.mem[t.key] = m; active.Add(t.key); }
-        }
-        foreach (var k in res.mem.Keys.ToList()) if (!active.Contains(k)) res.mem.Remove(k);
+        var measured = new Dictionary<uint, MemInfo>();
+        foreach (var t in browserProcesses())
+            if (bgSaver.memoryOf(t.windowPid, rows) is { } m) measured[t.windowPid] = m;
+        res.mem = measured;
         res.memAt = Now;
     }
 
     static string gb(double n) => n >= 1073741824 ? (n / 1073741824).ToString("0.0") + " GB" : Math.Round(n / 1048576) + " MB";
-    static List<Tab> topMemory(int n = 3) => tabs.Where(t => res.mem.ContainsKey(t.key ?? "")).OrderByDescending(t => res.mem[t.key].priv).Take(n).ToList();
+    // 同一浏览器进程可对应多个窗口，测量与展示都只计一次。关窗后不再累计上轮采样。
+    static IEnumerable<Tab> browserProcesses() =>
+        tabs.Where(t => isBrowserTab(t) && t.windowPid != 0 && t.key != null).DistinctBy(t => t.windowPid);
+    static List<Tab> memoryRanking() => browserProcesses().Where(t => res.mem.ContainsKey(t.windowPid))
+        .OrderByDescending(t => res.mem[t.windowPid].priv).ToList();
 
     static async Task resourceTick()
     {
@@ -106,7 +104,7 @@ internal static partial class Core
                 if (now - res.guardToastAt > 300000)
                 {
                     res.guardToastAt = now;
-                    string top = string.Join("、", topMemory().Select(t => "「" + (!string.IsNullOrEmpty(t.name) ? t.name : t.type) + "」" + gb(res.mem[t.key].priv)));
+                    string top = string.Join("、", memoryRanking().Take(3).Select(t => "「" + (!string.IsNullOrEmpty(t.name) ? t.name : t.type) + "」" + gb(res.mem[t.windowPid].priv)));
                     string text = "电脑内存快满了（只剩 " + gb(free) + "），请保存正在进行的工作。" + (top != "" ? "最占内存的：" + top + "，不用的可以关掉。" : "");
                     toast(text, "warn"); Health.Mon.Add("memory-guard", "bad", text); healthDirty = true;
                 }

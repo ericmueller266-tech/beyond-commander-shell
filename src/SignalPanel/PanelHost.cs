@@ -145,14 +145,7 @@ internal static class PanelHost
             // ---- 退出收尾（照 PowerShell 版的顺序） ----
             server.Dispose();
             try { app.RestoreSignalParking(); } catch { }
-            if (app.StopAccountsOnExit)
-            {
-                foreach (var row in store.GetRuntime().OfType<JsonObject>())
-                {
-                    try { app.Runner.StopOne(PanelStore.Str(row["name"])); }
-                    catch (Exception e) { store.Log("stop on exit: " + e.Message); }
-                }
-            }
+            if (app.StopAccountsOnExit) app.StopStartedAccounts();
             app.StopTranscriptionCheck();
             app.StopWebAudio();
             app.RemoveAllTrays();

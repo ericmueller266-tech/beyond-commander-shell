@@ -19,13 +19,19 @@ internal sealed class PatchStore
     static readonly Dictionary<string, PatchStore> all = new();
     public static string Dir => Path.Combine(Paths.ROOT, "patch-data");
 
+    const int HashLength = 24;
     public static string FileFor(string envKey)
     {
         // 文件名只用环境 key 的哈希（key 里可能有不能当文件名的字符）；文件里另存原 key
-        string h = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(envKey))).Substring(0, 24).ToLowerInvariant();
+        string h = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(envKey))).Substring(0, HashLength).ToLowerInvariant();
         return Path.Combine(Dir, h + ".json");
     }
-    public static bool Exists(string envKey) => all.ContainsKey(envKey) || File.Exists(FileFor(envKey));
+    public static bool Exists(string envKey)
+    {
+        if (all.ContainsKey(envKey)) return true;
+        var file = FileFor(envKey);
+        return File.Exists(file) || File.Exists(file + ".bak");
+    }
 
     public static PatchStore For(string envKey)
     {
@@ -44,20 +50,17 @@ internal sealed class PatchStore
         if (File.Exists(file))
         {
             try { root = LoadRoot(file, out plain); }
-            catch (Exception e)
+            catch (Exception e) when (SecureFile.IsContentError(e))
             {
-                // 文件坏了：先留一份备查（不覆盖），再试上一次保存前的那份（.bak）
-                Log.Write("patch store unreadable", envKey, e.Message);
-                bool kept = false;
-                try { File.Copy(file, file + ".broken-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true); kept = true; } catch { }
+                Log.Write("patch store unreadable", envKey, e.GetType().Name);
                 try { root = LoadRoot(file + ".bak", out plain); restored = root != null; }
-                catch (Exception e2) { Log.Write("patch store bak unreadable", envKey, e2.Message); }
-                if (restored)
+                catch (Exception e2) when (SecureFile.IsContentError(e2))
                 {
-                    Log.Write("patch store restored from bak", envKey);
-                    // 坏文件已经留了副本：删掉它，下次保存时 .bak 仍是这份完好的（不会被坏文件顶替）
-                    if (kept) { try { File.Delete(file); } catch { } }
+                    Log.Write("patch store bak unreadable", envKey, e2.GetType().Name);
                 }
+                // 移开损坏的主文件，避免下次保存覆盖可用的备份。移不开时不允许从旧资料继续写。
+                File.Move(file, file + ".broken-" + Guid.NewGuid().ToString("N"));
+                if (restored) Log.Write("patch store restored from bak", envKey);
                 else if (!envKey.EndsWith("#bubbles", StringComparison.Ordinal))
                 {
                     string msg = e is SecureFile.UnreadableException
@@ -70,7 +73,7 @@ internal sealed class PatchStore
         else if (File.Exists(file + ".bak"))
         {
             try { root = LoadRoot(file + ".bak", out plain); restored = root != null; }
-            catch (Exception e) { Log.Write("patch store bak unreadable", envKey, e.Message); }
+            catch (Exception e) when (SecureFile.IsContentError(e)) { Log.Write("patch store bak unreadable", envKey, e.GetType().Name); }
         }
         if (root != null)
         {
@@ -108,12 +111,36 @@ internal sealed class PatchStore
         }
     }
 
-    // 读一个补丁数据文件：加密的先解密；空文件 / 全 0 字节 / 不是完整 JSON 都按坏文件抛出
-    static JsonObject LoadRoot(string f, out bool plain)
+    internal static void ValidateSnapshot(JsonObject root, string file)
+    {
+        J.Materialize(root);
+        ValidateOwner(root, file);
+    }
+
+    static void ValidateOwner(JsonObject root, string file)
+    {
+        // 旧版备份还可能包含未按环境命名的普通 JSON。仅对使用环境哈希的文件强制核对归属。
+        var name = Path.GetFileName(file);
+        if (name.EndsWith(".bak", StringComparison.OrdinalIgnoreCase)) name = Path.GetFileNameWithoutExtension(name);
+        if (name.Length == HashLength + ".json".Length && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase) &&
+            name.AsSpan(0, HashLength).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0)
+        {
+            if (root["items"] is not JsonObject || root["key"] is not JsonValue value ||
+                !value.TryGetValue<string>(out var owner) || string.IsNullOrEmpty(owner) ||
+                !name.Equals(Path.GetFileName(FileFor(owner)), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("窗口资料格式或所属环境不匹配");
+        }
+    }
+
+    static JsonObject LoadRoot(string f, out bool plain, bool scan = false)
     {
         plain = false;
         if (!File.Exists(f)) return null;
-        return JsonNode.Parse(SecureFile.ReadText(f, out plain)) as JsonObject ?? throw new IOException("不是有效的补丁数据");
+        var root = JsonNode.Parse(SecureFile.ReadText(f, out plain)) as JsonObject ?? throw new InvalidDataException("不是有效的补丁数据");
+        // 枚举其他窗口时不展开每一条历史消息。正式载入或恢复前才完整验证。
+        if (scan) ValidateOwner(root, f);
+        else ValidateSnapshot(root, f);
+        return root;
     }
 
     // 旧版按站点放行中文的偏好不再生效，恢复备份或迁移旧扩展也不能把它带回页面。
@@ -207,7 +234,7 @@ internal sealed class PatchStore
             if (loadedFiles.Contains(f)) continue;
             try
             {
-                if (LoadRoot(f, out _) is JsonObject root && J.Get(root, "items") is JsonObject items)
+                if (LoadRoot(f, out _, scan:true) is JsonObject root && J.Get(root, "items") is JsonObject items)
                     foreach (var (k, v) in items)
                         if (k.StartsWith(prefix, StringComparison.Ordinal) && v != null) found.Add(v.DeepClone());
             }
@@ -223,7 +250,7 @@ internal sealed class PatchStore
         if (Directory.Exists(Dir))
             foreach (var f in Directory.EnumerateFiles(Dir, "*.json"))
             {
-                try { if (LoadRoot(f, out _) is JsonObject root && J.Str(J.Get(root, "key")) is string k && k.Length > 0) keys.Add(k); }
+                try { if (LoadRoot(f, out _, scan:true) is JsonObject root && J.Str(J.Get(root, "key")) is string k && k.Length > 0) keys.Add(k); }
                 catch { }
             }
         return keys.Where(k => !k.Contains('#')).ToList();

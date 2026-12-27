@@ -48,8 +48,17 @@ internal sealed class PatchMonitor
         changed(tab, value, alert);
     }
 
-    // 修过之后马上再查一次
-    public void RecheckSoon(Tab t, int ms) { var r = rec(t); if (r != null) { r.due = Js.Now + ms; r.count = 0; } }
+    // 换掉记录让在途检查的旧回执失效。保留已发出的告警，只有重新验证通过才能宣布恢复。
+    public void RecheckSoon(Tab t, int ms)
+    {
+        var old = rec(t);
+        records.AddOrUpdate(t, new Rec {
+            due = Js.Now + ms,
+            status = old?.status ?? "starting",
+            alerted = old?.alerted ?? false,
+            everReady = old?.everReady ?? false
+        });
+    }
 
     public async Task tick(IList<Tab> tabsIn)
     {

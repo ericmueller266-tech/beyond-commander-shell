@@ -160,9 +160,9 @@ if($MyInvocation.InvocationName -ne '.'){
     $form.Text='指挥舱图标';$form.StartPosition='CenterScreen';$form.AutoScaleMode='Dpi';$form.ClientSize=[Drawing.Size]::new(340,104)
     $form.FormBorderStyle='FixedDialog';$form.MaximizeBox=$false;$form.MinimizeBox=$false
     $pick=New-Object Windows.Forms.Button;$pick.Text='选择图片或 ICO';$pick.SetBounds(16,16,178,36)
-    $reset=New-Object Windows.Forms.Button;$reset.Text='恢复默认';$reset.SetBounds(204,16,120,36)
+    $resetButton=New-Object Windows.Forms.Button;$resetButton.Text='恢复默认';$resetButton.SetBounds(204,16,120,36)
     $info=New-Object Windows.Forms.Label;$info.AutoEllipsis=$true;$info.SetBounds(16,64,310,30);$info.Text='应用到桌面快捷方式和任务栏图标。'
-    $form.Controls.AddRange(@($pick,$reset,$info))
+    $form.Controls.AddRange(@($pick,$resetButton,$info))
     function Apply-Icon($icon){
         Set-CommanderIcon $exe $icon
         $info.Text='桌面快捷方式和任务栏图标已更新。'
@@ -177,6 +177,6 @@ if($MyInvocation.InvocationName -ne '.'){
             }
         }catch{$info.Text=$_.Exception.Message}finally{$dialog.Dispose()}
     })
-    $reset.Add_Click({try{Apply-Icon $exe}catch{$info.Text=$_.Exception.Message}})
+    $resetButton.Add_Click({try{Apply-Icon $exe}catch{$info.Text=$_.Exception.Message}})
     try{[void]$form.ShowDialog()}finally{$form.Dispose()}
 }

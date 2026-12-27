@@ -24,7 +24,7 @@ function diagnosticPrivacy() {
     function failure(e) {
         return {t:count(e?.t),v:version(e?.v),lane:pick(e?.lane,/^(?:draft|reverse|bubble)$/,'?'),
             mode:e?.mode==='reply'?'reply':'translate',provider:provider(e?.provider),to:language(e?.to),
-            han:e?.han===true,len:count(e?.len),outcome:pick(e?.outcome,/^(?:失败|超时|所选通道没成，用户同意后改用后备通道成功)$/,'失败'),
+            han:e?.han===true,len:count(e?.len),outcome:pick(e?.outcome,/^(?:失败|超时|同一通道重试成功|所选通道没成，用户同意后改用后备通道成功)$/,'失败'),
             trail:Array.isArray(e?.trail)?e.trail.slice(0,12).map(summary):[]};
     }
     return {log,failure,summary,provider,language,version};
@@ -47,9 +47,10 @@ function change(s,from,to) {
     return s.replace(from,()=>to);
 }
 function diagnostic(s) {
+    const {incompleteOutput}=require('../frontend/patch/contentscript/bt-translate-core.js');
     s=change(s,'request=diagnosticRequest(provider,profile);','request=diagnosticRequest(provider,profile);request.requestedModel=String(profile?.model||"").trim();');
-    return change(s,'try{let text;if(request.provider',modelWarning.toString()+
-        "\n const warning=modelWarning(request,data);if(warning)return{ok:false,code:'model-mismatch',message:warning,...common};\n try{let text;if(request.provider");
+    return change(s,'try{let text;if(request.provider',modelWarning.toString()+'\n'+incompleteOutput.toString()+
+        "\n const warning=modelWarning(request,data);if(warning)return{ok:false,code:'model-mismatch',message:warning,...common};\n try{if(incompleteOutput(data))throw Error();let text;if(request.provider");
 }
 const projection='const btPrivacy=('+diagnosticPrivacy.toString()+')();\n';
 function failures(s) {

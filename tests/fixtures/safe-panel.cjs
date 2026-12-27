@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 // Observe the closed shadow via DevTools. Keep the production bundles intact;
 // all actions go through real mouse/keyboard input, never element.click().
-async function panel(page, session) {
+async function panel(page, session, measureEntry=false) {
   await page.locator('#bt-safe-composer').waitFor({state: 'attached'});
   const {root} = await session.send('DOM.getDocument');
   const {nodeId} = await session.send('DOM.querySelector', {nodeId: root.nodeId, selector: '#bt-safe-composer'});
@@ -9,16 +9,20 @@ async function panel(page, session) {
   const {object} = await session.send('DOM.resolveNode', {backendNodeId: node.shadowRoots[0].backendNodeId});
   async function snapshot() {
     const {result, exceptionDetails} = await session.send('Runtime.callFunctionOn', {
-      objectId: object.objectId, returnByValue: true,
-      functionDeclaration: `function(){
+      objectId: object.objectId, returnByValue: true, arguments:[{value:measureEntry}],
+      functionDeclaration: `function(measureEntry){
         if(!this.host.isConnected)throw Error('panel detached');
-        return Object.fromEntries([...this.querySelectorAll('[data-safe]')].map(el=>{
+        const items=Object.fromEntries([...this.querySelectorAll('[data-safe]')].map(el=>{
           const b=el.getBoundingClientRect(), x=b.x+b.width/2, y=b.y+b.height/2;
           return [el.dataset.safe, {focused:this.activeElement===el,value:el.value??el.textContent, placeholder:el.placeholder, disabled:el.disabled, busy:el.ariaBusy==='true', readOnly:el.readOnly, x, y,
-            height:b.height, scrollHeight:el.scrollHeight, scrollTop:el.scrollTop, label:el.ariaLabel,
+            width:b.width, height:b.height, scrollHeight:el.scrollHeight, scrollTop:el.scrollTop, label:el.ariaLabel,
             visible:b.width>0&&b.height>0&&getComputedStyle(el).visibility==='visible',
             clickable:el.contains(this.elementFromPoint(x,y))}];
         }));
+        // 侧栏展开会改变原生输入框宽度，跨帧读取可能拿到两套坐标。
+        const editor=measureEntry&&document.querySelector('#entry');
+        if(editor)items.field.nativeRect=editor.getBoundingClientRect().toJSON();
+        return items;
       }`
     });
     assert(!exceptionDetails, exceptionDetails?.exception?.description);

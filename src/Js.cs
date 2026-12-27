@@ -318,6 +318,20 @@ internal static class J
         try { return n.GetValueKind(); } catch { return JsonValueKind.Undefined; }
     }
 
+    // JsonNode 按需构造字典和解码字符串。选用主文件或备份前遍历，避免重复键和错误代理对到使用时才报错。
+    internal static void Materialize(JsonNode node)
+    {
+        if (node is JsonObject obj)
+        {
+            foreach (var pair in obj) Materialize(pair.Value);
+        }
+        else if (node is JsonArray arr)
+        {
+            foreach (var item in arr) Materialize(item);
+        }
+        else if (IsStr(node)) _ = node.GetValue<string>();
+    }
+
     public static bool IsStr(JsonNode n) => Kind(n) == JsonValueKind.String;
     public static bool IsNum(JsonNode n) => Kind(n) == JsonValueKind.Number;
     public static bool IsObj(JsonNode n) => n is JsonObject;

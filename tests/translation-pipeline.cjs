@@ -3,6 +3,20 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const read = (name) => fs.readFileSync(__dirname + '/../frontend/core/translation-' + name + '.js', 'utf8');
+test('long history deduplication preserves the first outermost entries without comparing every row', () => {
+  const outermost = vm.runInNewContext(read('scan')+'\noutermostMessages');
+  const list = {};
+  let reads = 0;
+  const row = (parent=list) => ({get parentElement(){reads++;return parent;}});
+  const a=row(),b=row(),c=row(),inner=row(b);
+  const peers=Array.from({length:5000},()=>row());
+  const result=outermost(new Set([row(inner),inner,a,b,c,row(c),a,...peers]));
+  const expected=[a,b,c,...peers];
+  assert.equal(result.size,expected.length);
+  let i=0;
+  for(const el of result)assert.equal(el,expected[i++]);
+  assert(reads<2*expected.length,'only the ancestor chain of each row should be visited');
+});
 const pipeline = vm.runInNewContext(
   read('pipeline') +
     '\n({isolate, entityDifference, waitingTranslations, translationPriority, translationTint, renderedTranslation})',

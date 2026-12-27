@@ -67,7 +67,7 @@ internal static partial class Core
             if (ov != bv) crmConflict(output, "field", key, Arr(ov, cv));
             else output[key] = cv;
         }
-        Dictionary<string, JsonNode> records(JsonObject x) { var m = new Dictionary<string, JsonNode>(); var order = new List<string>(); foreach (var r in (JsonArray)x["records"]) { string id = J.Str(r["id"]); m[id] = r; } return m; }
+        Dictionary<string, JsonNode> records(JsonObject x) { var m = new Dictionary<string, JsonNode>(); foreach (var r in (JsonArray)x["records"]) { string id = J.Str(r["id"]); m[id] = r; } return m; }
         var liveOrder = ((JsonArray)output["records"]).Select(r => J.Str(r["id"])).ToList();
         var live = records(output); var before = records(bse); var after = records(cur);
         var conflicts = new List<(string id, JsonArray versions)>();
@@ -129,38 +129,36 @@ internal static partial class Core
     }
     static readonly CrmSyncState crmSync = new();
 
-    static JsonObject crmHub()
+    static JsonObject crmHub() => crmSync.hub ??= ReadCrmHub(crmHubPath(), out crmSync.dirty);
+
+    static JsonObject ReadCrmHub(string main, out bool dirty)
     {
-        if (crmSync.hub != null) return crmSync.hub;
-        JsonObject h = null; bool plain = false, fromBak = false, keptMain = false;
-        string main = crmHubPath();
+        JsonObject h = null; bool plain = false, fromBak = false, badMain = false;
         foreach (var f in new[] { main, main + ".bak" })
         {
             if (!File.Exists(f)) continue;
             try
             {
                 var v = JsonNode.Parse(SecureFile.ReadText(f, out plain));
-                if (!crmObj(v) || !crmObj(J.Get(v, "contacts"))) throw new IOException("不是有效的客户跟进数据");
+                if (!crmObj(v) || !crmObj(J.Get(v, "contacts"))) throw new InvalidDataException("不是有效的客户跟进数据");
+                J.Materialize(v);
                 h = (JsonObject)v; fromBak = f != main; break;
             }
-            catch (Exception e)
+            catch (Exception e) when (SecureFile.IsContentError(e))
             {
-                // 解不开（换了电脑 / Windows 账号）或文件坏了（断电留下全 0 的文件等）：留一份备查，再试 .bak
-                log("crm hub unreadable", Path.GetFileName(f), e.Message);
-                try { File.Copy(f, f + ".broken-" + DateTime.Now.ToString("yyyyMMddHHmmss"), true); if (f == main) keptMain = true; } catch { }
+                log("crm hub unreadable", Path.GetFileName(f), e.GetType().Name);
+                if (f == main) badMain = true;
+                else File.Copy(f, f + ".broken-" + Guid.NewGuid().ToString("N"));
             }
         }
-        if (h != null && fromBak)
-        {
-            // 用上一份（.bak）恢复：坏的主文件已经留了副本，删掉它，免得下次保存时把它顶替成 .bak
-            log("crm hub restored from bak");
-            if (keptMain) { try { File.Delete(main); } catch { } }
-            crmSync.dirty = true;
-        }
-        if (h != null && plain) { log("crm hub encrypt legacy"); crmSync.dirty = true; }   // 旧版明文：下次保存时改成加密
+        // 保留损坏原件，不能让下次写入把可用的 .bak 换成坏文件。
+        if (badMain) File.Move(main, main + ".broken-" + Guid.NewGuid().ToString("N"));
+        if (fromBak) log("crm hub restored from bak");
+        dirty = h != null && (fromBak || plain);
+        if (h != null && plain) log("crm hub encrypt legacy");   // 旧版明文：下次保存时改成加密
         h ??= new JsonObject { ["v"] = 1, ["rev"] = 0, ["contacts"] = new JsonObject(), ["bases"] = new JsonObject() };
         if (!crmObj(J.Get(h, "bases"))) h["bases"] = new JsonObject();
-        return crmSync.hub = h;
+        return h;
     }
 
     static readonly int[] crmRetryDelays = { 15000, 30000, 60000 };
@@ -193,14 +191,6 @@ internal static partial class Core
 
     static readonly string CRM_SIG_JS = $"(async()=>{{if(!globalThis.__btStore||!globalThis.BTStorage)return '';const r=await chrome.storage.local.get('{CRM_DATA_KEY}');const s=JSON.stringify(r['{CRM_DATA_KEY}']||{{}});let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return s.length+':'+h}})()";
     static readonly string CRM_READ_JS = $"(async()=>{{const r=await chrome.storage.local.get('{CRM_DATA_KEY}');return r['{CRM_DATA_KEY}']||{{}}}})()";
-
-    // R66：问补丁后台（service worker）时，连上、问完、马上断开
-    static async Task<JsonNode> workerEval(Cdp conn, string targetId, string expression, int timeout = 4000)
-    {
-        string sessionId = J.Str(J.Get(await conn.Send("Target.attachToTarget", new { targetId, flatten = true }, 3000), "sessionId"));
-        try { return await conn.Send("Runtime.evaluate", new { expression, awaitPromise = true, returnByValue = true }, timeout, sessionId); }
-        finally { Js.Fire(Js.Catch(conn.Send("Target.detachFromTarget", new { sessionId }, 1500))); }
-    }
 
     static async Task<(string id, string sig)?> crmWorker(Cdp conn)
     {

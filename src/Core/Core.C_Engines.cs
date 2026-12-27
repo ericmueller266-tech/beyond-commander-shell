@@ -187,7 +187,7 @@ internal static partial class Core
             var u = new Uri(value.TrimEnd('/'));
             if (u.Scheme != Uri.UriSchemeHttp || u.UserInfo.Length != 0) return "";
             string h = u.Host.ToLowerInvariant();
-            return h is "127.0.0.1" or "localhost" or "::1" ? u.GetLeftPart(UriPartial.Authority) : "";
+            return h is "127.0.0.1" or "localhost" or "[::1]" ? u.GetLeftPart(UriPartial.Authority) : "";
         }
         catch { return ""; }
     }
@@ -658,34 +658,51 @@ internal static partial class Core
         if (!engines.ads) return;
         try
         {
-            adsList = J.Items(J.Get(await ads("/api/v1/user/list", Q(("page", "1"), ("page_size", "100"))), "list")).OfType<JsonObject>().ToList();
+            adsList = ReadAdsList(await ads("/api/v1/user/list", Q(("page", "1"), ("page_size", "100"))));
             log("ads list", adsList.Count, "environments");
         }
-        catch (Exception e) { adsListError = e.Message; log("ads list", e.Message); }
+        catch (Exception e) { adsListError = e.Message; log("ads list", e.Message); return; }
         syncAdsWorkspaces();
     }
 
-    static string adsUserId(JsonNode r) => J.Str(J.Get(r, "user_id")) ?? "undefined";
+    // 列表中的缺项不能过滤后当成完整的短页，否则现有环境会被误删，监听器还会误认出新环境。
+    static List<JsonObject> ReadAdsList(JsonNode data)
+    {
+        const string error = "AdsPower 环境列表格式异常，请重试。";
+        if (J.Get(data, "list") is not JsonArray list) throw new InvalidDataException(error);
+        var rows = new List<JsonObject>();
+        var ids = new HashSet<string>();
+        foreach (var row in list)
+        {
+            var id = J.Get(row, "user_id");
+            if (row is not JsonObject obj || (!J.IsStr(id) && !J.IsNum(id)) ||
+                string.IsNullOrWhiteSpace(adsUserId(row)) || !ids.Add(adsUserId(row)))
+                throw new InvalidDataException(error);
+            rows.Add(obj);
+        }
+        return rows;
+    }
+
+    static string adsUserId(JsonNode r) => J.Str(J.Get(r, "user_id"));
     static string adsSerial(JsonNode r) => J.Get(r, "serial_number") == null ? "" : J.Str(J.Get(r, "serial_number"));
 
     // 左侧只显示用户自己加进来的 ADS 环境；名称、编号、顺序跟 AdsPower 同步，AdsPower 里删掉的也去掉
     static void syncAdsWorkspaces()
     {
         if (adsList.Count == 0) return;
-        bool changed = false;
-        if (adsList.Count < 100)
-        {
-            var ids = new HashSet<string>(adsList.Select(adsUserId));
-            var keep = config.adsWorkspaces.Where(a => ids.Contains(a.userId) || tabs.Any(t => t.key == "ads:" + a.userId)).ToList();
-            if (keep.Count != config.adsWorkspaces.Count) { config.adsWorkspaces = keep; changed = true; }
-        }
-        var order = new Dictionary<string, int>();
-        for (int i = 0; i < adsList.Count; i++) order.TryAdd(adsUserId(adsList[i]), i);
-        config.adsWorkspaces = config.adsWorkspaces.Select((a, i) => (a, i)).OrderBy(x => order.TryGetValue(x.a.userId, out var o) ? o : -1).ThenBy(x => x.i).Select(x => x.a).ToList();
+        var order = new Dictionary<string, int>(adsList.Count);
+        for (int i = 0; i < adsList.Count; i++) order.Add(adsUserId(adsList[i]), i);
+        // 满页无法确认后续环境已删除。短页也要保留启动中和尚未停靠的窗口。
+        bool changed = adsList.Count < 100 && config.adsWorkspaces.RemoveAll(a =>
+            !order.ContainsKey(a.userId) && !adsOpening.ContainsKey(a.userId) &&
+            !tabs.Concat(pending).Any(t => t.key == "ads:" + a.userId)) > 0;
+        config.adsWorkspaces = config.adsWorkspaces.OrderBy(w => order.GetValueOrDefault(w.userId, -1)).ToList();
         foreach (var w in config.adsWorkspaces)
         {
-            var r = adsList.FirstOrDefault(x => adsUserId(x) == w.userId);
-            if (r != null && (J.S(r, "name") != w.name || adsSerial(r) != w.serial)) { w.name = J.S(r, "name"); w.serial = adsSerial(r); changed = true; }
+            if (!order.TryGetValue(w.userId, out int index)) continue;
+            var r = adsList[index];
+            string name = J.S(r, "name"), serial = adsSerial(r);
+            if (name != w.name || serial != w.serial) { w.name = name; w.serial = serial; changed = true; }
         }
         if (changed) saveConfig();
     }

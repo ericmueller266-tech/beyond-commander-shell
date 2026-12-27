@@ -1,6 +1,8 @@
     let lastWebPreference='';
     const environmentScope=()=>__btContextInfo.scope;
-    const webChatKey=()=>editor && (messageRules.hasThread?.() ?? true) ? JSON.stringify([environmentScope(),stamp(editor)]) : '';
+    // 旧记录若缺少账号地址，不能猜测归属并把中文目标语言套用到另一个账号。
+    const webChatKey=()=>editor && (messageRules.hasThread?.() ?? true) ?
+        JSON.stringify([environmentScope(),messageRules.sessionKey(editor,stamp(editor))]) : '';
     function savedChatPreferences(){
         const key=webChatKey(),scope=environmentScope(),wb=cfg.workbench;
         if(!wb.chats?.[key]&&editor){

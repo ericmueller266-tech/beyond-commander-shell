@@ -7,6 +7,7 @@ if ($PSVersionTable.PSVersion.Major -le 5) {
 }
 Add-Type @'
 using System;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -26,7 +27,20 @@ public static class CommanderSetupWindow {
     // "出海指挥舱", or "(3) 出海指挥舱" while there are unread messages. Prefer the resizable
     // main window over any other window that happens to carry the same title.
     private static readonly Regex MainTitle = new Regex(@"^(\(\d+\) )?(Beyond )?出海指挥舱$");
-    public static bool RequestExit(int pid) {
+    // syncCommanderName also changes the live title. Keep literal matching and
+    // require WS_THICKFRAME for this case so a dialog cannot stand in for the host.
+    public static Regex CustomTitle(string marker) {
+        try {
+            var info = new FileInfo(marker);
+            if (!info.Exists || info.Length > 163) return null;
+            string name = File.ReadAllText(marker, new UTF8Encoding(false, true));
+            if (name.Length == 0 || name.Length > 40 || name != name.Trim() || Array.Exists(name.ToCharArray(), Char.IsControl)) return null;
+            return new Regex(@"^(\(\d+\) )?" + Regex.Escape(name) + @"\z");
+        } catch (IOException) { return null; }
+          catch (UnauthorizedAccessException) { return null; }
+          catch (ArgumentException) { return null; }
+    }
+    public static bool RequestExit(int pid, Regex customTitle) {
         IntPtr main = IntPtr.Zero, other = IntPtr.Zero, activation = IntPtr.Zero;
         EnumWindows(delegate(IntPtr hwnd, IntPtr data) {
             uint owner;
@@ -35,8 +49,9 @@ public static class CommanderSetupWindow {
             var text = new StringBuilder(128);
             GetWindowText(hwnd, text, text.Capacity);
             string title = text.ToString();
-            if (MainTitle.IsMatch(title)) {
-                if ((GetWindowLong(hwnd, -16) & 0x00040000) != 0) { if (main == IntPtr.Zero) main = hwnd; }
+            bool sizable = (GetWindowLong(hwnd, -16) & 0x00040000) != 0;
+            if (MainTitle.IsMatch(title) || (sizable && customTitle != null && customTitle.IsMatch(title))) {
+                if (sizable) { if (main == IntPtr.Zero) main = hwnd; }
                 else if (other == IntPtr.Zero) other = hwnd;
             } else if (title == "激活 · 出海指挥舱" && activation == IntPtr.Zero) {
                 activation = hwnd;
@@ -62,10 +77,11 @@ $targets = @(Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($Executab
 if (!$targets.Count) { exit 0 }
 $deadline = [DateTime]::UtcNow.AddSeconds(65)
 $requested = @{}
+$marker = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'BeyondCommander\Appearance\shortcut-name.txt'
 do {
     foreach ($target in $targets) {
         if ($target.HasExited -or $requested[$target.Id]) { continue }
-        if ([CommanderSetupWindow]::RequestExit($target.Id)) { $requested[$target.Id] = $true }
+        if ([CommanderSetupWindow]::RequestExit($target.Id, [CommanderSetupWindow]::CustomTitle($marker))) { $requested[$target.Id] = $true }
     }
     if (!@($targets | Where-Object { !$_.HasExited }).Count) { exit 0 }
     Start-Sleep -Milliseconds 250

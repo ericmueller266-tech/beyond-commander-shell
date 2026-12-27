@@ -198,12 +198,9 @@ internal static partial class Core
         if (id != "")
             await Task.Run(() =>
             {
-                var dirArg = new Regex("--user-data-dir=(?:\"([^\"]+)\"|(\\S+))", RegexOptions.IgnoreCase);
                 foreach (var (pid, cmd) in W.CommandLines("SunBrowser.exe"))
                 {
-                    if (cmd.Contains("--type=", StringComparison.OrdinalIgnoreCase)) continue;
-                    var m = dirArg.Match(cmd); if (!m.Success) continue;
-                    var seg = (m.Groups[1].Value + m.Groups[2].Value).Split('\\', '/');
+                    var seg = BrowserProfileDir(cmd).Split('\\', '/');
                     if (seg.Any(x => x.Equals(id, StringComparison.OrdinalIgnoreCase) || x.StartsWith(id + "_", StringComparison.OrdinalIgnoreCase))) pids.Add(pid);
                 }
             });
@@ -216,7 +213,14 @@ internal static partial class Core
     {
         if (Regex.IsMatch(title ?? "", @"^\s*\(\d{3}\)\s*\d{3}[-.\s]?\d{4}\b")) return 0;
         var m = Regex.Match(title ?? "", @"^\s*[(\[]\s*(\d{1,3})\+?\s*[)\]]");
-        if (m.Success) return int.Parse(m.Groups[1].Value);
+        if (m.Success)
+        {
+            // 正则的 \d 包含各地十进制数字，int.Parse 不能解析全角或阿拉伯数字。
+            int count = 0;
+            foreach (char digit in m.Groups[1].ValueSpan)
+                count = count * 10 + System.Globalization.CharUnicodeInfo.GetDecimalDigitValue(digit);
+            return count;
+        }
         return Regex.IsMatch(title ?? "", @"^\s*[(\[]\s*[•●]\s*[)\]]") ? 1 : 0;
     }
 
@@ -654,7 +658,7 @@ internal static partial class Core
             while (Now < adsWatchUntil && engines.ads)
             {
                 List<JsonObject> list;
-                try { list = J.Items(J.Get(await ads("/api/v1/user/list", Q(("page", "1"), ("page_size", "100"))), "list")).OfType<JsonObject>().ToList(); }
+                try { list = ReadAdsList(await ads("/api/v1/user/list", Q(("page", "1"), ("page_size", "100")))); }
                 catch (Exception e) { log("ads watch", e.Message); await sleep(5000); continue; }
                 adsList = list; syncAdsWorkspaces();
                 if (known == null) known = new HashSet<string>(list.Select(adsUserId));

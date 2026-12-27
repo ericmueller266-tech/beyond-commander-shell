@@ -281,9 +281,15 @@ internal static class Maint
                 bool encrypted = SecureFile.IsProtected(bytes);
                 if (encrypted && file.StartsWith("config.", StringComparison.Ordinal)) throw new InvalidDataException();
                 var text = encrypted ? SecureFile.Decode(bytes, out _) : strictUtf8.GetString(bytes).TrimStart('\uFEFF');
-                if (JsonNode.Parse(text) is not JsonObject data ||
-                    file == "crm-hub.json" && data["contacts"] is not JsonObject)
-                    throw new InvalidDataException();
+                if (JsonNode.Parse(text) is not JsonObject data) throw new InvalidDataException();
+                if ((file is "config.json" or "config.json.bak") && !Config.Readable(data)) throw new InvalidDataException();
+                if (file == "crm-hub.json")
+                {
+                    if (data["contacts"] is not JsonObject) throw new InvalidDataException();
+                    J.Materialize(data);
+                }
+                if (file == "shared-replies.dat") SharedReplies.ValidateSnapshot(data);
+                if (Path.GetDirectoryName(file) == "patch-data") PatchStore.ValidateSnapshot(data, file);
             }
             catch (Exception ex)
             {
@@ -349,12 +355,20 @@ internal static class Maint
                 string backup = Path.Combine(root, "backups", "daily", tx.Backup);
                 if (!tx.Complete)
                 {
+                    // 先确认每个回退来源还在，避免已还原前半批后，才发现后半批文件丢失。
                     foreach (var (file, existed) in tx.Files)
                     {
                         if (!DAILY.Contains(file) && !(Path.GetDirectoryName(file) == "patch-data" &&
                             file.EndsWith(".json", StringComparison.OrdinalIgnoreCase) &&
                             Path.GetFileName(file).IndexOfAny(Path.GetInvalidFileNameChars()) < 0))
                             throw new IOException("恢复文件路径无效");
+                        if (existed)
+                        {
+                            using var input = File.OpenRead(Path.Combine(backup, file));
+                        }
+                    }
+                    foreach (var (file, existed) in tx.Files)
+                    {
                         string live = Path.Combine(root, file);
                         if (existed) DurableFile.Copy(Path.Combine(backup, file), live);
                         else DurableFile.RetryIo(() =>

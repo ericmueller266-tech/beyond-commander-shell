@@ -121,7 +121,7 @@
   };
 
   // ---- import ----
-  let incoming = null, envelope = null;
+  let incoming = null, envelope = null, selection = 0;
   function showPreview(pack) {
     incoming = pack;
     const s = P.summarize(pack);
@@ -133,19 +133,33 @@
     note('#imNote', '资料包创建于 ' + (pack.createdAt ? new Date(pack.createdAt).toLocaleString('zh-CN') : '未知时间') + '。确认选项后点“开始导入”。', 'info');
   }
   $('#imFile').addEventListener('change', async () => {
+    const ticket = ++selection;
     incoming = envelope = null; $('#imPreview').classList.add('hidden'); $('#imPwRow').classList.add('hidden');
+    $('#imPw').value = '';
+    note('#imNote', '');
     const f = $('#imFile').files[0];
     if (!f) return;
     try {
       if (f.size > 60 * 1024 * 1024) throw new Error('文件过大');
-      const parsed = P.parse(await f.text());
+      const text = await f.text();
+      if (ticket !== selection) return;
+      const parsed = P.parse(text);
       if (parsed.encrypted) { envelope = parsed.envelope; $('#imPwRow').classList.remove('hidden'); $('#imPw').focus(); note('#imNote', '这个资料包已加密，请输入导出时设置的密码。', 'info'); }
       else showPreview(parsed.pack);
-    } catch (e) { note('#imNote', e.message, 'bad'); }
+    } catch (e) { if (ticket === selection) note('#imNote', e.message, 'bad'); }
   });
   const unlock = async () => {
-    try { showPreview(await P.decrypt(envelope, $('#imPw').value)); $('#imPwRow').classList.add('hidden'); }
-    catch (e) { note('#imNote', e.message, 'bad'); }
+    if (!envelope) return;
+    // 选了另一份文件后，旧密码验证的成功和错误都不能改变当前预览。
+    const ticket = ++selection;
+    try {
+      const pack = await P.decrypt(envelope, $('#imPw').value);
+      if (ticket !== selection) return;
+      envelope = null;
+      $('#imPw').value = '';
+      showPreview(pack);
+      $('#imPwRow').classList.add('hidden');
+    } catch (e) { if (ticket === selection) note('#imNote', e.message, 'bad'); }
   };
   $('#imUnlock').onclick = unlock;
   $('#imPw').addEventListener('keydown', (e) => { if (e.key === 'Enter') unlock(); });
@@ -155,30 +169,35 @@
     const mode = document.querySelector('input[name=crmMode]:checked')?.value || 'merge';
     const req = {};
     if (incoming.crm && mode !== 'skip') req.crm = { mode, data: incoming.crm };
-    if (incoming.settings && $('#imSettings').checked) {
-      snap = await call('snapshot');
-      req.settings = {};
-      for (const [site, cfg] of Object.entries(incoming.settings)) {
-        const local = snap.storage[P.SETTINGS_PREFIX + site];
-        req.settings[site] = P.hasSecrets(cfg) ? cfg : P.restoreSecrets(cfg, local || {});
-      }
-    }
+    if (incoming.settings && Object.keys(incoming.settings).length && $('#imSettings').checked) req.settings = incoming.settings;
     if (!req.crm && !req.settings) return note('#imNote', '没有选择要导入的内容', 'warn');
     if (req.crm?.mode === 'replace' && !confirm('确定用资料包替换本机全部客户资料？导入前的资料会自动保存，可以撤销。')) return;
-    $('#doImport').disabled = true;
+    $('#doImport').disabled = $('#doUndo').disabled = $('#imFile').disabled = true;
     try {
+      // 旧版后台仍要求页面补齐本机密钥。新版后台在保存队列内读取最新设置。
+      if (req.settings && !snap?.stagedImport) {
+        const latest = await call('snapshot');
+        if (!latest.stagedImport) req.settings = Object.fromEntries(Object.entries(req.settings).map(([site, cfg]) =>
+          [site, P.hasSecrets(cfg) ? cfg : P.restoreSecrets(cfg, latest.storage[P.SETTINGS_PREFIX + site] || {})]));
+      }
       const r = await call('import', req);
       note('#imNote', '导入完成' + (r.customers != null ? '：本机现有 ' + r.customers + ' 位客户' : '') + (r.sites ? '；已更新 ' + r.sites + ' 个平台的设置' : '') + '。已打开的聊天页面请刷新一次（F5）。', 'ok');
       $('#imPreview').classList.add('hidden'); $('#imFile').value = ''; incoming = null;
-      await refresh();
-    } catch (e) { note('#imNote', '导入失败，本机资料未改动：' + e.message, 'bad'); }
-    finally { $('#doImport').disabled = false; }
+      await refresh().catch(e => note('#imNote', '导入完成，资料概览刷新失败，请刷新页面查看。' + e.message, 'warn'));
+    } catch (e) { note('#imNote', '导入失败，请核对本机资料后重试。' + e.message, 'bad'); }
+    finally { $('#doImport').disabled = $('#doUndo').disabled = $('#imFile').disabled = false; }
   };
 
   $('#doUndo').onclick = async () => {
     if (!confirm('撤销上次导入，恢复到导入前的客户资料和设置？')) return;
-    try { await call('undo-import'); note('#imNote', '已恢复到导入前的资料。已打开的聊天页面请刷新一次（F5）。', 'ok'); await refresh(); }
+    $('#doImport').disabled = $('#doUndo').disabled = $('#imFile').disabled = true;
+    try {
+      await call('undo-import');
+      note('#imNote', '已恢复到导入前的资料。已打开的聊天页面请刷新一次（F5）。', 'ok');
+      await refresh().catch(e => note('#imNote', '已恢复到导入前的资料，概览刷新失败，请刷新页面查看。' + e.message, 'warn'));
+    }
     catch (e) { note('#imNote', '撤销失败：' + e.message, 'bad'); }
+    finally { $('#doImport').disabled = $('#doUndo').disabled = $('#imFile').disabled = false; }
   };
 
   refresh().catch((e) => note('#whereNote', '读取资料失败：' + e.message, 'bad'));

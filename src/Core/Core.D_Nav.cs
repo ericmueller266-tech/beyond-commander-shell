@@ -336,9 +336,10 @@ internal static partial class Core
         long revision = t.navRevision;
         long layout = hostLayoutEpoch;
         var conn = navConn(t);
+        bool current() => revision == t.navRevision && layout == hostLayoutEpoch && conn == navConn(t);
         if (conn == null) return new JsonObject { ["tabId"] = t.id, ["supported"] = false, ["nativeBar"] = t.nativeBar, ["hidden"] = topInset(t) > 0, ["tabs"] = new JsonArray() };
         var pages = J.Items(J.Get(await conn.Send("Target.getTargets", new { }, 3000), "targetInfos")).Where(navPage).ToList();
-        if (revision != t.navRevision || layout != hostLayoutEpoch || conn != navConn(t)) return null;
+        if (!current()) return null;
         // 顺序：已有的保持原位，新开的排在后面（浏览器不告诉我们它自己的标签顺序）
         var order = t.navOrder ?? new List<string>(); var known = new HashSet<string>(order);
         var ids = new HashSet<string>(pages.Select(x => J.S(x, "targetId")));
@@ -351,7 +352,6 @@ internal static partial class Core
         string initialActive = t.navActive;
         if (sig != t.navSig || active == null || Now - t.navCheckAt > 3000)
         {
-            t.navSig = sig; t.navCheckAt = Now;
             string title = Regex.Replace(windowTitle, " - (Google Chrome|SunBrowser|BitBrowser|比特浏览器|Chromium)$", "");
             var matches = pages.Where(x => J.Str(J.Get(x, "title")) == title).ToList();
             string preferred = (matches.Count == 1 && J.S(matches[0], "targetId") != "" ? J.S(matches[0], "targetId") : null) ?? active ?? t.navOrder.FirstOrDefault();
@@ -366,22 +366,23 @@ internal static partial class Core
                 bool cached = conn.navSess != null && preferred != null && conn.navSess.ContainsKey(preferred);
                 var first = preferred != null ? probe(preferred) : Task.FromResult(false);
                 // 优先的那个可见就用它；卡死的网页不能让别的候选等一整个超时
-                bool confirmed = false;
-                if (cached)
+                if (cached && !first.IsCompleted) await Task.WhenAny(first, Task.Delay(75));
+                if ((!first.IsCompletedSuccessfully || !first.Result) && current())
                 {
-                    var w = await Task.WhenAny(first, Task.Delay(75));
-                    confirmed = w == first && first.Result;
-                }
-                if (!confirmed && t.navRevision == revision)
-                {
-                    var seen = await Task.WhenAll(pages.Select(x => J.S(x, "targetId") == preferred ? first : probe(J.S(x, "targetId"))));
-                    var visible = pages.Where((_, i) => seen[i]).ToList();
-                    if (visible.Count == 1) active = J.S(visible[0], "targetId");
+                    // 冷启动并发探测。首选页已经确认可见时，后台冻结页的超时不影响顶栏和显示。
+                    var probes = pages.Select(x => J.S(x, "targetId") == preferred ? first : probe(J.S(x, "targetId"))).ToArray();
+                    if (!await first)
+                    {
+                        var seen = await Task.WhenAll(probes);
+                        var visible = pages.Where((_, i) => seen[i]).ToList();
+                        if (visible.Count == 1) active = J.S(visible[0], "targetId");
+                    }
                 }
             }
+            if (!current()) return null;
+            t.navSig = sig; t.navCheckAt = Now;
         }
         // 探测期间用户点了别的标签：保留更新的选择
-        if (revision != t.navRevision || layout != hostLayoutEpoch || conn != navConn(t)) return null;
         if (t.navActive != initialActive) { if (t.navActive != null && byId.ContainsKey(t.navActive)) active = t.navActive; }
         else t.navActive = active;
         const string viewport = "[innerHeight,devicePixelRatio,document.fullscreenElement?1:0]";
@@ -392,6 +393,7 @@ internal static partial class Core
             {
                 int ch0 = clientH(t.hwnd); long asked = Now;
                 var r = await navCall(conn, active, "Runtime.evaluate", new { expression = viewport, returnByValue = true }, 1500);
+                if (!current()) return null;
                 var arr = J.At(r, "result", "value") as JsonArray;
                 double ih = arr != null && arr.Count > 0 ? J.Num(arr[0]) : 0, dpr = arr != null && arr.Count > 1 ? J.Num(arr[1]) : 0;
                 bool fs = arr != null && arr.Count > 2 && J.Truthy(arr[2]);
@@ -400,19 +402,22 @@ internal static partial class Core
             }
             catch { }
         }
+        // 旧页测量即使超时也不应继续占用顶栏读取，切回后按新的布局再取。
+        if (!current()) return null;
         bool canBack = false, canFwd = false;
         if (active != null)
         {
             try
             {
                 var h = await navCall(conn, active, "Page.getNavigationHistory", new { }, 2000);
+                if (!current()) return null;
                 double ci = J.Num(J.Get(h, "currentIndex"));
                 canBack = ci > 0; canFwd = ci < J.Arr(h, "entries").Count - 1; t.navHistory = h;
             }
-            catch { t.navHistory = null; }
+            catch { if (current()) t.navHistory = null; }
         }
         // 图标：每次最多取 2 个网站（不拖慢顶栏），先取当前标签的
-        if (revision != t.navRevision || layout != hostLayoutEpoch || conn != navConn(t)) return null;
+        if (!current()) return null;
         var want = pages.Where(x => { string hst = iconHost(J.S(x, "url")); return hst != "" && (!navIcons.TryGetValue(hst, out var c) || (c.d == "" && Now - c.at >= 600000)); })
             .OrderByDescending(x => J.S(x, "targetId") == active ? 1 : 0).Take(2).ToList();
         if (activeTab() == t) loadNavIcons(conn, want);
@@ -423,7 +428,7 @@ internal static partial class Core
             navIcons.TryGetValue(iconHost(url), out var ic);
             return new JsonObject { ["id"] = J.S(x, "targetId"), ["title"] = Js.Slice(navTitle(x), 0, 200), ["url"] = url.Length <= 16000 ? url : "", ["icon"] = ic.d ?? "" };
         }).ToList();
-        if (conn != navConn(t) || revision != t.navRevision) return null;
+        if (!current()) return null;
         t.navPages = rows;
         config.pinnedTabs.TryGetValue(t.key ?? "", out var pins);
         var displayTabs = pins != null && pins.Count > 0 ? PinnedTabs.Compose(pins, rows, saveNav, t.PinBindings(conn)) : rows;

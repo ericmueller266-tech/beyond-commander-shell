@@ -1,8 +1,5 @@
-/* BT_POF_MODULE (UI 5.13): Plenty of Fish — background auto-refresh + unread->title badge for Wavebox.
-   POF has no CRM here, only translation (above) plus these two conveniences. */
-(() => {
-  'use strict';
-  if (location.protocol !== 'https:' || !/^(?:www\.)?pof\.com$/.test(location.hostname)) return;
+// 与翻译器共用单实例生命周期，避免另一个隔离环境的定时器看不到安全草稿。
+function observePofPage() {
   const REFRESH_MS = 5 * 60 * 1000;
   // 角标：实测 POF 自己不会在标题里加数字（title 一直是 "POF - Conversations"），所以得我们主动写。
   // 只数“收件箱真正的未读会话”：每条未读会话行里有一个 .new-pill 标记（console 实测结构）。
@@ -24,15 +21,16 @@
     if (cur) baseTitle = cur;                 // 记住 POF 当前的原始标题，便于前面挂 (N)
     const n = unreadCount();
     const want = n > 0 ? '(' + n + ') ' + baseTitle : baseTitle;
-    if (document.title !== want) document.title = want;   // Wavebox 读到 "(N)" 就显示角标
+    if (document.title !== want) document.title = want;
   }
   let rt;
-  // 回复框里有还没发出去的字：先不刷新（刷新会把它清掉），过 5 分钟再看。翻译补丁自己的设置框不算。
+  // 闭合的安全输入区和其他会话的草稿都无法通过 DOM 查询。
   function hasDraft() {
     try {
+      if (safeComposer?.hasUnsavedDraft()) return true;
       return [...document.querySelectorAll('textarea,input[type="text"],input:not([type]),[contenteditable]:not([contenteditable="false"])')]
         .some(el => !el.closest('[data-tr-owned]') && String('value' in el ? el.value : el.textContent || '').trim());
-    } catch { return false; }
+    } catch { return true; }
   }
   function scheduleRefresh() {
     clearTimeout(rt);
@@ -42,19 +40,11 @@
       location.reload();
     }, REFRESH_MS);
   }
-  function boot() {
-    baseTitle = stripCount(document.title) || 'Plenty of Fish';
-    apply();
-    let queued = 0;
-    const later = () => { if (!queued) queued = setTimeout(() => { queued = 0; apply(); }, 500); };
-    try { new MutationObserver(later).observe(document.body, { subtree: true, childList: true, characterData: true }); } catch {}
-    setInterval(() => { if (!document.hidden) apply(); }, 15000);
-    document.addEventListener('visibilitychange', scheduleRefresh);
-    scheduleRefresh();
-  }
-// R48：登录 / 注册页上什么都不装（不加按钮、样式、面板），登录进去以后再装。网站在登录页看不到任何翻译插件的痕迹
-  function btSignInPage() { return document.readyState === 'loading' || /^\/(?:accounts\/(?:login|emailsignup|signup|password)|login|signup|register|checkpoint|recover|reg\/)/i.test(location.pathname) ||
-      !!document.querySelector('input[type="password"]'); }
-  function btWhenSignedIn(fn) { const go = () => (!document.body || btSignInPage()) ? setTimeout(go, 1500) : fn(); go(); }
-  btWhenSignedIn(boot);
-})();
+  apply();
+  let queued = 0;
+  const later = () => { if (!queued) queued = setTimeout(() => { queued = 0; apply(); }, 500); };
+  try { new MutationObserver(later).observe(document.body, { subtree: true, childList: true, characterData: true }); } catch {}
+  setInterval(() => { if (!document.hidden) apply(); }, 15000);
+  document.addEventListener('visibilitychange', scheduleRefresh);
+  scheduleRefresh();
+}

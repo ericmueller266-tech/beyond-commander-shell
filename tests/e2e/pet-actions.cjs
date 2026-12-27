@@ -224,6 +224,22 @@ const ui=path.resolve(process.argv[2]);
     await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
     await page.locator('.pet-menu-row').first().waitFor();
     assert.equal(await page.locator('.pet-menu-row').count(),4);
+    // 编辑后切换再选回同一只桌宠会把暂存版本带入预览，取消必须恢复已保存的菜单。
+    const pets=page.getByLabel('我的桌宠',{exact:true}),savedPet=await pets.inputValue();
+    const firstAction=page.locator('.pet-menu-row').first().locator('input').first();
+    const originalName=await firstAction.inputValue();
+    await firstAction.fill('仅预览');
+    await page.locator('.pet-choices button').filter({hasText:'柯基'}).click();
+    await until(page,()=>document.querySelector('[aria-label="我的桌宠"]').value==='');
+    await pets.selectOption(savedPet);
+    await until(page,()=>document.querySelector('.pet-menu-row input')?.value==='仅预览');
+    const copies=await pets.locator('option').evaluateAll((options,id)=>options.filter(o=>o.value===id).length,savedPet);
+    await page.getByRole('button',{name:'取消',exact:true}).click();
+    await page.locator('#modalRoot').waitFor({state:'hidden'});
+    await page.locator('#btnSettings').evaluate(n=>n.click());
+    await page.getByRole('button',{name:'壁纸、标志与桌宠'}).click();
+    assert.equal(await firstAction.inputValue(),originalName,'cancel discards the preview even for the same skin id');
+    assert.equal(copies,1,'one option per saved pet while editing');
     // 左键点它：改成「跳个舞」，保存后交给桌宠窗口
     await page.getByLabel('左键点它').selectOption('dance');
     await page.getByRole('button',{name:'保存',exact:true}).click();await page.locator('#modalRoot').waitFor({state:'hidden'});

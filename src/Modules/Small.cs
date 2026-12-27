@@ -161,7 +161,13 @@ internal static class ChromeProfiles
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
-    struct BY_HANDLE_FILE_INFORMATION { public uint attr; public long c, a, w; public uint vol, sizeHi, sizeLo, links, idxHi, idxLo; }
+    struct BY_HANDLE_FILE_INFORMATION
+    {
+        public uint attr;
+        // FILETIME 按 DWORD 对齐，直接用 long 会错读后面的卷号和文件编号。
+        public System.Runtime.InteropServices.ComTypes.FILETIME c, a, w;
+        public uint vol, sizeHi, sizeLo, links, idxHi, idxLo;
+    }
     [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
     static extern bool GetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle h, out BY_HANDLE_FILE_INFORMATION info);
     [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]

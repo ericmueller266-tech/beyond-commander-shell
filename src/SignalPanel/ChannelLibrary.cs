@@ -331,7 +331,11 @@ internal static class ChannelLibrary
             temp = file + "." + Guid.NewGuid() + ".tmp";
             using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
             {
-                fs.Write(new UTF8Encoding(false).GetBytes(Normalize(ToDisk(next)).ToJsonString(PanelPaths.Indented).Replace("\r\n", "\n") + "\n"));
+                var disk = Normalize(ToDisk(next));
+                string json = disk.ToJsonString(PanelPaths.Indented).Replace("\r\n", "\n") + "\n";
+                // 读取上限按实际文件字节数计算。缩进超限时使用已通过 Normalize 校验的紧凑表示。
+                if (Encoding.UTF8.GetByteCount(json) > MaxBytes) json = disk.ToJsonString(PanelPaths.Compact);
+                fs.Write(Encoding.UTF8.GetBytes(json));
                 fs.Flush(true);
             }
             beforeWrite?.Invoke();

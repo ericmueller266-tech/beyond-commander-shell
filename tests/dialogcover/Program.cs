@@ -133,6 +133,7 @@ internal static class Program
             Send("show dock");
             bool dockSeen = false;
             Pump(3000, () => { if (W.IsWindowVisible(dock)) dockSeen = true; return (dockSeen || dockAt != 0) && !W.IsWindowVisible(dock); });
+            Check(dockSeen || dockAt != 0, "已观测到停靠窗口重新显示或收到隐藏请求");
             Check(!W.IsWindowVisible(dock), "停靠的窗口自己冒出来：藏回去了");
 
             watcher.Stop();

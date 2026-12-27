@@ -419,6 +419,14 @@ namespace BeyondShell
                 File.WriteAllText(fresh,"partial");
                 File.WriteAllText(Path.Combine(stage,"journal.json"),
                     """{"Backup":"2026-12-19_010203","Files":{"config.json":true,"patch-data/missing.json":false,"crm-hub.json":false},"Complete":false}""");
+                var journal = Path.Combine(stage, "journal.json");
+                string validJournal = File.ReadAllText(journal);
+                File.WriteAllText(journal, validJournal.Replace("\"crm-hub.json\":false", "\"crm-hub.json\":true"));
+                try { Maint.RecoverRestore(root); throw new Exception("Missing rollback data accepted"); }
+                catch (IOException) { }
+                if (File.ReadAllText(Path.Combine(root,"config.json")) != "after" || File.ReadAllText(fresh) != "partial")
+                    throw new Exception("Rollback overwrote current files before checking every source");
+                File.WriteAllText(journal, validJournal);
                 using (File.OpenRead(fresh))
                 {
                     try { Maint.RecoverRestore(root); throw new Exception("ignored locked rollback"); }
@@ -438,8 +446,24 @@ namespace BeyondShell
 
                 var store = new PanelStore(root,root);
                 await Task.WhenAll(Enumerable.Range(1,12).Select(i=>Task.Run(()=>
-                    store.MutateAccounts(items=>items.Add(new JsonObject { ["name"]="Account"+i })))));
-                if (store.GetAccounts().Count!=12) throw new Exception("lost accounts");
+                    store.MutateAccounts(items=>items.Add(new JsonObject {
+                        ["name"]="Account"+i, ["dataDir"]=Path.Combine(root,"Account"+i),
+                        ["cdpPort"]=9300+i, ["webPort"]=7800+i
+                    })))));
+                var accounts = store.GetAccounts();
+                if (accounts.Count!=12 || accounts.Select(a=>(string)a["name"]).Distinct().Count()!=12)
+                    throw new Exception("lost accounts");
+                var primary = File.ReadAllBytes(store.ConfigPath);
+                var copy = File.ReadAllBytes(store.ConfigPath+".last-good");
+                try
+                {
+                    store.MutateAccounts(items=>items.Add(new JsonObject { ["name"]="Incomplete" }));
+                    throw new Exception("accepted an account that cannot be read back");
+                }
+                catch (PanelStoreException) { }
+                if (!primary.SequenceEqual(File.ReadAllBytes(store.ConfigPath)) ||
+                    !copy.SequenceEqual(File.ReadAllBytes(store.ConfigPath+".last-good")))
+                    throw new Exception("invalid update replaced existing accounts");
 
                 config = new Config { downloadFolder="private-path" };
                 appLock = new AppLock(Path.Combine(root,"lock.json"), _=>{});

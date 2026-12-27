@@ -51,7 +51,6 @@ internal sealed partial class PanelApp
             if (existingDir != "") { created["autoStart"] = false; created["imported"] = true; }
             items.Add(created);
         });
-        Volatile.Write(ref desktopView, null);
         return name;
     }
 
@@ -88,7 +87,6 @@ internal sealed partial class PanelApp
     public void RemoveAccount(string name, string confirmName, bool detachOnly=false)
     {
         if (name != confirmName || !Regex.IsMatch(name ?? "", "^Account[0-9]+$", RegexOptions.IgnoreCase)) throw new PanelStoreException("请准确输入账号名称确认删除");
-        JsonObject removed = null;
         Store.MutateAccounts(accounts =>
         {
             var matches = accounts.OfType<JsonObject>().Where(a => S(a["name"]) == name).ToList();
@@ -100,7 +98,15 @@ internal sealed partial class PanelApp
             if (account["imported"] is JsonValue iv && iv.TryGetValue(out bool imported) && imported)
             {
                 Runner.StopOne(name,stopSignal:false, knownAccount:account);
-                removed = new JsonObject { ["name"] = name, ["webPort"] = account["webPort"]?.DeepClone(), ["cdpPort"] = account["cdpPort"]?.DeepClone() };
+                // 新建账号也按账号锁、登记锁的顺序读取。先保留旧端口再移出，写入失败仍能重试。
+                using var ledgerLock = PanelStore.AcquireLedgerLock(Store.Root);
+                string ledger = Path.Combine(Store.Root, "deleted-accounts.json");
+                var retired = Store.ReadList(ledger);
+                if (!retired.Any(r => string.Equals(S(r?["name"]), name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    retired.Add(new JsonObject { ["name"] = name, ["webPort"] = account["webPort"]?.DeepClone(), ["cdpPort"] = account["cdpPort"]?.DeepClone() });
+                    PanelStore.WriteJsonList(ledger, retired);
+                }
                 accounts.Remove(account);
                 Store.Log("已从列表移除导入的账号 " + name + "（资料文件夹保留：" + dataDir + "）");
                 return;
@@ -124,17 +130,6 @@ internal sealed partial class PanelApp
             }
             accounts.Remove(account);
         });
-        if (removed != null)
-        {
-            using var ledgerLock = PanelStore.AcquireLedgerLock(Store.Root);
-            string ledger = Path.Combine(Store.Root, "deleted-accounts.json");
-            var retired = Store.ReadList(ledger);
-            if (!retired.Any(r => string.Equals(S(r?["name"]), name, StringComparison.OrdinalIgnoreCase)))
-            {
-                retired.Add(removed);
-                PanelStore.WriteJsonList(ledger, retired);
-            }
-        }
     }
 
     // ---------------- 导入其他方式多开的 Signal ----------------
@@ -274,14 +269,16 @@ internal sealed partial class PanelApp
 
     // ---------------- 桌面模式 ----------------
 
-    sealed record DesktopSnapshot(JsonObject View, DateTime At);
+    sealed record DesktopSnapshot(JsonObject View, DateTime At, int AccountsVersion);
     DesktopSnapshot desktopView;
 
     // 进程扫描开销较大。只短暂复用已找到 Signal 的快照，未找到时允许下次查询立即重试。
     public JsonObject DesktopView()
     {
         var cached = Volatile.Read(ref desktopView);   // 读请求会并行进来：先拿到本地，免得判断到一半被别的请求清掉
-        if (cached != null && cached.View["signal"] != null && (DateTime.UtcNow - cached.At).TotalSeconds < 3) return cached.View;
+        // 生成快照期间若另一路请求修改了账号，旧快照即使较晚写回也不会被复用。
+        int version = Store.AccountsVersion;
+        if (cached != null && cached.AccountsVersion == version && cached.View["signal"] != null && (DateTime.UtcNow - cached.At).TotalSeconds < 3) return cached.View;
         var occupied = ExternalProcesses().Select(p => ExternalSignalDir(p.CommandLine))
             .Where(dir => !string.IsNullOrEmpty(dir)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var rows = new JsonArray();
@@ -296,7 +293,7 @@ internal sealed partial class PanelApp
             });
         }
         var fresh = new JsonObject { ["signal"] = SignalLocator.Find(Places), ["accounts"] = rows };
-        Volatile.Write(ref desktopView, new DesktopSnapshot(fresh, DateTime.UtcNow));
+        Volatile.Write(ref desktopView, new DesktopSnapshot(fresh, DateTime.UtcNow, version));
         return fresh;
     }
 

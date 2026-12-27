@@ -1,13 +1,78 @@
 // 工作台显示区的“窗口载入中”加载动画：浏览器已经显示出来时不能还垫在下面
 // （以前一直垫着：点进网页、最小化再还原时浏览器换窗口的那一两帧，动画就闪一下，所有网页都这样）。
 // 用真的 ui/index.html + app.js，假的主进程接口。任何一步不对就失败（退出码 1）。
-// 用法：node tests/e2e/host-loading.cjs <payload 里的 ui 文件夹>
+// 用法：node tests/e2e/host-loading.cjs <payload 里的 ui 文件夹> [工作区切换截图目录]
 const { chromium } = require('playwright');
 const path = require('path');
 const UI = path.resolve(process.argv[2]);
+const assert = require('node:assert/strict');
+
+// A 的网页迟迟未完成，B 在顶栏切换后先显示，C 仍在后台恢复。
+// 同时覆盖旧的全量状态和显示回执，防止正在使用的页面被过期遮罩挡住。
+async function checkConcurrentWindows(browser, theme, scale) {
+  const viewport = scale >= 1.75 ? {width:900,height:620} : {width:1280,height:800};
+  const page = await browser.newPage({ viewport, deviceScaleFactor:scale, reducedMotion:'reduce', colorScheme:theme });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  try {
+    await page.addInitScript(theme => {
+      window.data = {engines:{chrome:true,ads:true,bit:true,hy:{}},workspaces:[
+        {key:'chrome:a',name:'测试窗口 A',type:'chrome',tabId:1,state:'open'},
+        {key:'chrome:b',name:'常用网页',type:'chrome',tabId:2,state:'open'},
+        {key:'bit:c',name:'测试窗口 C',type:'bit',state:'starting'}
+      ],groups:[],external:[],adsAll:[],bitAll:[],sidebarOrder:[],theme,embedding:true,
+        activeId:1,shownId:null,navMode:true,layoutEpoch:1};
+      window.bus = {};
+      window.picks = [];
+      window.bt = new Proxy({}, {get:(_,name) => {
+        if(name === 'then') return undefined;
+        if(name === 'on') return (key,fn) => bus[key]=fn;
+        return async (...args) => {
+          if(name === 'select' || name === 'selectStarting') picks.push([name,...args]);
+          return name === 'state' ? data : null;
+        };
+      }});
+    },theme);
+    await page.goto(require('node:url').pathToFileURL(path.join(UI,'index.html')).href);
+    await page.locator('.splash').waitFor({state:'detached'});
+    await page.waitForFunction(() => parseFloat(getComputedStyle(document.querySelector('#hostWait')).opacity)>.9);
+    await page.locator('#list .ws[data-tab="2"]').click();
+    assert.deepEqual(await page.evaluate(() => picks), [['select',2]]);
+    await page.evaluate(() => {
+      const tabs = Array.from({length:12},(_,i) => ({id:'t'+i,title:'测试页 '+i,url:'https://example.test/page/'+i}));
+      bus.navbar({tabId:2,supported:true,active:'t8',tabs});
+      bus.selection({activeId:2,shownId:null,navMode:true,layoutEpoch:2});
+    });
+    await page.waitForFunction(() => document.querySelector('#hostWait p').innerText.includes('常用网页') &&
+      getComputedStyle(document.querySelector('#hostWait')).opacity==='1');
+    const sizes = await page.evaluate(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const host=box('#host'), card=box('#hostWait .g-load'), nav=box('#navTabs');
+      return {width:host.width,height:host.height,cardWidth:card.width,cardHeight:card.height,
+        inside:card.left>=host.left && card.right<=host.right && card.top>=host.top && card.bottom<=host.bottom,
+        navInside:nav.right<=innerWidth+1};
+    });
+    assert(sizes.cardWidth>0 && sizes.cardHeight>0 && sizes.inside && sizes.navInside);
+    if(process.argv[3] && (scale===1 || scale===2))
+      await page.screenshot({path:path.join(process.argv[3],theme+'-'+scale+'-opening.png')});
+    await page.evaluate(() => {
+      bus.selection({activeId:2,shownId:2,navMode:true,layoutEpoch:2});
+      bus.selection({activeId:1,shownId:1,navMode:true,layoutEpoch:1});
+      bus.state({...data,activeId:1,shownId:null,layoutEpoch:1});
+    });
+    assert.equal(await page.locator('#hostWait').isVisible(),false);
+    assert.equal(await page.locator('#list .ws.active').getAttribute('data-tab'),'2');
+    await page.locator('#list .ws.starting').click();
+    assert.deepEqual(await page.evaluate(() => picks.at(-1)),['selectStarting','bit:c']);
+    assert.equal(await page.locator('#hostWait').isVisible(),false);
+    assert.deepEqual(errors,[]);
+    console.log('PASS 工作区切换',theme,scale,JSON.stringify(sizes));
+  } finally { await page.close(); }
+}
+
 (async () => {
   const browser = await chromium.launch({executablePath: process.env.BEYOND_TEST_BROWSER});
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const page = await browser.newPage({ reducedMotion:'no-preference', viewport: { width: 1280, height: 800 } });
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(() => {
     const S = {
@@ -21,7 +86,14 @@ const UI = path.resolve(process.argv[2]);
     };
     window.__ls = {}; window.__S = S;
     window.__calls = [];
+    window.__selections = [];
     const fn = (name) => (...args) => {
+      if (name === 'setLockPin' || name === 'aiKeySave') return new Promise((resolve, reject) => {
+        (window.__pendingSaves ||= []).push({ resolve, reject });
+      });
+      if (name === 'popupMenu' && window.__forceInline) return Promise.resolve({ fallback:true });
+      if (name === 'healthSnapshot') return new Promise(resolve => window.__finishHealth = resolve);
+      if (name === 'selectStarting') window.__selections.push(args);
       if (name === 'select' || name === 'openWs') window.__calls.push([name, ...args]);
       return Promise.resolve(name === 'state' ? S : null);
     };
@@ -29,9 +101,45 @@ const UI = path.resolve(process.argv[2]);
   });
   await page.goto('file://' + path.join(UI, 'index.html'));
   await page.waitForTimeout(400);
-  const assert = require('node:assert/strict');
+  const compass = await page.evaluate(() => {
+    const body = document.body, saved = body.className;
+    const result = {};
+    try {
+      for (const mode of ['', 'g-smooth', 'g-compat', 'g-still', 'g-browsing']) {
+        body.classList.remove('g-smooth', 'g-compat', 'g-still', 'g-browsing');
+        if (mode) body.classList.add(mode);
+        const style = getComputedStyle(document.querySelector('.scope'), '::before');
+        result[mode] = [style.animationName, style.animationPlayState];
+      }
+    } finally { body.className = saved; }
+    return result;
+  });
+  const bitLabels = await page.evaluate(() => {
+    const labels = [];
+    for (const seq of [12, 34]) {
+      const workspaces = [{ key:'bit:demo', type:'bit', state:'open', name:'测试', tabId:3, seq }];
+      window.__ls.state({ ...window.__S, workspaces, activeId:3 });
+      labels.push(document.querySelector('#now .bit').textContent);
+    }
+    window.__ls.state({ ...window.__S });
+    return labels;
+  });
+  assert.deepEqual(bitLabels, ['比特浏览器 编号 12', '比特浏览器 编号 34']);
+  assert.deepEqual(compass[''], ['g-spin2', 'running']);
+  for (const mode of ['g-smooth', 'g-compat']) assert.equal(compass[mode][0], 'none', mode);
+  for (const mode of ['g-still', 'g-browsing']) assert.equal(compass[mode][1], 'paused', mode);
   const search = page.locator('#search');
   const rows = page.locator('#list .ws');
+  await page.evaluate(() => localStorage.setItem('cmd:collapsed', '{"old":true}'));
+  await page.reload();
+  assert.deepEqual(errors, [], '折叠记录格式异常时工作台仍能启动');
+  assert.equal(await rows.count(), 2);
+  const ungrouped = page.locator('[data-section="ungrouped"] > .group-head');
+  await ungrouped.click();
+  await page.reload();
+  assert.equal(await ungrouped.getAttribute('aria-expanded'), 'false');
+  await ungrouped.click();
+  assert.equal(await rows.count(), 2);
   await page.evaluate(() => {
     const s = window.__S;
     window.__ls.state({...s, groups:[{id:'g',name:'测试组'}], external:[{id:42,name:'外部窗口',type:'other'}],
@@ -60,6 +168,8 @@ const UI = path.resolve(process.argv[2]);
   await search.fill('外部窗口');
   await search.press('Enter');
   assert.deepEqual(await page.evaluate(() => window.__calls), [['select',1],['openWs','chrome:c'],['select',42]]);
+  assert.deepEqual(await page.evaluate(() => window.__selections.splice(0)), [['chrome:d']],
+    '搜索中回车应选中正在恢复的分身，不能重启');
   await search.fill('无此账号');
   assert.equal(await rows.count(), 0);
   await page.getByRole('button', {name:'清除搜索'}).click();
@@ -75,12 +185,41 @@ const UI = path.resolve(process.argv[2]);
   assert.equal(await rows.first().evaluate(n => n.matches('.active.hot') && n.title.includes('5 条未读')), true);
   await search.press('Escape');
   assert.equal(await search.inputValue(), '');
+  await page.evaluate(() => {
+    window.__forceInline = true;
+    window.__ls.state({...window.__S, workspaces: ['chrome','ads','bit'].map(type =>
+      ({ type, key:type + ':loading', name:'恢复-' + type, state:'starting' }))});
+  });
+  for (const type of ['chrome','ads','bit']) {
+    const row = rows.filter({hasText:'恢复-' + type});
+    await row.click();
+    await row.press('Enter');
+    await page.locator('#allTiles .tile[title="恢复-' + type + '"]').click();
+    await row.click({button:'right'});
+    await page.locator('.cm .cm-item').filter({hasText:'打开后切换到这个窗口'}).click();
+    assert.deepEqual(await page.evaluate(() => window.__selections.splice(0)),
+      Array.from({length:4}, () => [type + ':loading']), type + ' 各入口应选择同一正在恢复的窗口');
+  }
+  assert.deepEqual(await page.evaluate(() => window.__calls.slice(3)), [], '重复选择不能另发启动命令');
+  await page.evaluate(() => delete window.__forceInline);
   await page.evaluate(() => window.__ls.state({...window.__S,workspaces:[
     {type:'signalDesktop',key:'signalDesktop:test',state:'starting',name:'恢复账号'}
   ]}));
   await rows.filter({hasText:'恢复账号'}).click();
   await page.locator('#allTiles .tile[title="恢复账号"]').evaluate(n=>n.click());
   assert.deepEqual(await page.evaluate(()=>window.__calls.splice(3)),[['openWs','signalDesktop:test'],['openWs','signalDesktop:test']]);
+  const blips = page.locator('#contacts .blip');
+  assert.equal(await blips.count(), 1, '未分组的 Signal 桌面账号也要出现在罗盘中');
+  await page.evaluate(() => window.__ls.state({...window.__S, groups:[{id:'team',name:'团队'}],workspaces:[
+    {type:'signalDesktop',key:'signalDesktop:group',state:'open',name:'组内账号',group:'team',tabId:21},
+    {type:'signalDesktop',key:'signalDesktop:loose',state:'open',name:'独立账号',tabId:22,unread:4}
+  ]}));
+  assert.equal(await blips.count(),2);
+  assert.equal(await blips.filter({hasText:'组内账号'}).count(),1);
+  const signal = blips.filter({hasText:'独立账号'});
+  assert.match(await signal.getAttribute('aria-label'),/4 条未读/);
+  await signal.click();
+  assert.deepEqual(await page.evaluate(()=>window.__calls.splice(3)),[['select',22]]);
   await page.evaluate(() => window.__ls.state(window.__S));
   await page.evaluate(() => {
     const tile = document.querySelector('#allTiles .tile[title="美国客户-01"]');
@@ -173,7 +312,79 @@ const UI = path.resolve(process.argv[2]);
       tab.getBoundingClientRect().right<=box.getBoundingClientRect().right+1;
   }),'the final selected tab must be visible after a rapid switch');
 
+  await page.evaluate(() => {
+    document.getElementById('btnHealth').click();
+    openModal('保留当前操作', [], []);
+    window.__finishHealth({checks:[],focus:[],issues:[]});
+  });
+  assert.equal(await page.locator('#modalTitle').textContent(), '保留当前操作',
+    '体检的延迟响应不能关闭后打开的弹窗');
+  await page.keyboard.press('Escape');
+  const menuListeners = await page.evaluate(async () => {
+    const active = new Set();
+    const add = document.addEventListener, remove = document.removeEventListener;
+    window.__forceInline = true;
+    document.addEventListener = function (type, fn, options) {
+      if (type === 'mousedown' && options === true) active.add(fn);
+      return add.call(this, type, fn, options);
+    };
+    document.removeEventListener = function (type, fn, options) {
+      if (type === 'mousedown' && options === true) active.delete(fn);
+      return remove.call(this, type, fn, options);
+    };
+    try {
+      const first = ctxMenu([{label:'原菜单', id:'old'}]);
+      const second = ctxMenu([{label:'新菜单', id:'new'}]);
+      const previous = await first;
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const count = active.size;
+      document.querySelector('.cm .cm-item').click();
+      return [previous, count, await second, active.size];
+    } finally {
+      delete document.addEventListener;
+      delete document.removeEventListener;
+      delete window.__forceInline;
+    }
+  });
+  assert.deepEqual(menuListeners, [null, 1, 'new', 0], '连续回退到页面菜单时只监听当前菜单，选择后全部移除');
+  const delayedSaves = await page.evaluate(async () => {
+    const submit = () => document.querySelector('#modalActions .primary').click();
+    const fillPin = () => document.querySelectorAll('#modalBody .pin-input').forEach(input => {
+      input.value = '123456';
+      input.dispatchEvent(new Event('input', { bubbles:true }));
+    });
+    const results = [];
+    for (const kind of ['pin', 'ai']) {
+      window.__pendingSaves = [];
+      if (kind === 'pin') { lockDialog('set'); fillPin(); }
+      else { aiKeyEditor({ provider:'deepseek', id:'demo', name:'demo', model:'demo' }); submit(); }
+      submit();
+      openModal('下一项设置', [], []);
+      for (const req of window.__pendingSaves) req.resolve({ ok:true });
+      await new Promise(resolve => setTimeout(resolve, 0));
+      results.push([kind, window.__pendingSaves.length, document.getElementById('modalRoot').hidden]);
+      closeModal(null);
+    }
+    return results;
+  });
+  assert.deepEqual(delayedSaves, [['pin', 1, false], ['ai', 1, false]],
+    '连续保存只提交一次，旧响应不能关闭下一项设置');
+  await page.evaluate(() => {
+    window.__pendingSaves = [];
+    lockDialog('set');
+    for (const input of document.querySelectorAll('#modalBody .pin-input')) {
+      input.value = '123456';
+      input.dispatchEvent(new Event('input', { bubbles:true }));
+    }
+    window.__pendingSaves[0].reject(new Error('模拟宿主无响应'));
+  });
+  await page.locator('.lock-dlg-err:not(:empty)').waitFor({timeout:3000});
+  await page.locator('#modalActions .primary').click();
+  await page.evaluate(() => window.__pendingSaves[1].resolve({ ok:true }));
+  await page.locator('#modalRoot').waitFor({state:'hidden',timeout:3000});
   if (errors.length) failures.push('页面脚本出错：' + errors.slice(0, 3).join(' | '));
+  for (const theme of ['light','dark']) for (const scale of [1,1.25,1.5,1.75,2])
+    await checkConcurrentWindows(browser,theme,scale);
   await browser.close();
   if (failures.length) { console.error('失败：\n- ' + failures.join('\n- ')); process.exit(1); }
   console.log('通过');

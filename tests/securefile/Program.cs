@@ -41,6 +41,12 @@ try
     bool bigOk = SecureFile.ReadText(f4) == big;
     Check(bigOk, "5 MB round trip (" + sw.ElapsedMilliseconds + " ms)");
 
+    byte[] damaged = [123,34,97,34,58,34,255,34,125];
+    bool rejected = false;
+    try { SecureFile.Decode(damaged, out _); }
+    catch (InvalidDataException) { rejected = true; }
+    Check(rejected, "invalid UTF-8 in legacy JSON rejected before migration");
+
     // 5. 两次加密同一内容，密文不同（DPAPI 每次随机）
     Check(!SecureFile.Protect(json).SequenceEqual(SecureFile.Protect(json)), "ciphertext randomized");
 

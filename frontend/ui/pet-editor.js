@@ -40,7 +40,7 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
         if(asset.breed||!draft.petSkin){
           const copy=btn('复制成我的桌宠，自由加动作',()=>{
             const mine={id:crypto.randomUUID(),name:asset.name,png:asset.png,rows:asset.rows||9};
-            staged.set(mine.id,mine);library.push({id:mine.id,name:mine.name});adopt(mine);
+            staged.set(mine.id,mine);adopt(mine);
             feedback.textContent='已复制成「'+mine.name+'」，现在可以加动作、改右键菜单，保存后生效。';
           });
           return el('details',{class:'pet-ai pet-menu',open:true},el('summary',{text:'右键菜单和动作'}),
@@ -383,13 +383,15 @@ async function createPetEditor(session,{fields,feedback,save,apply,draw,cacheAss
         }});
         return el('span',{},input,btn(title,()=>input.click()));
       }
+      const choicesById=new Map(library.map(asset=>[asset.id,asset]));
+      for(const [id,asset] of staged)choicesById.set(id,asset);
       const selector=el('select',{'aria-label':'我的桌宠',onchange:async e=>{
         const id=e.target.value,ticket=++session.version;save.disabled=true;
         try{const asset=staged.get(id)||(id?await PetLibrary.get(id):await PetLibrary.builtin(draft.breed));
           if(session.alive&&ticket===session.version)adopt(asset);
         }catch(err){if(session.alive&&ticket===session.version)feedback.textContent=err.message;}
         finally{if(session.alive&&ticket===session.version)save.disabled=false;}
-      }},el('option',{value:'',text:draft.petImage?'原有桌宠':'Q 版 · '+PetLibrary.breeds[draft.breed]}),...[...library,...staged.values()].filter(a=>!removed.has(a.id)).map(a=>el('option',{value:a.id,text:a.name})));
+      }},el('option',{value:'',text:draft.petImage?'原有桌宠':'Q 版 · '+PetLibrary.breeds[draft.breed]}),...[...choicesById.values()].filter(a=>!removed.has(a.id)).map(a=>el('option',{value:a.id,text:a.name})));
       selector.value=draft.petSkin||'';
       async function useBreed(breed){
         const ticket=++session.version;save.disabled=true;

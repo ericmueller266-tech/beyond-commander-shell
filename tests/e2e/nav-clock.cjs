@@ -52,7 +52,29 @@ const UI = path.resolve(process.argv[2]);
   assert.deepEqual(shown.map(i => i.id), ['show:', 'show:America/New_York']);
   assert.equal(shown[1].checked, true); assert.equal(shown[1].label, '纽约'); assert.match(shown[1].hint, /^周. \d\d:\d\d · UTC−[45]$/);
 
+  const formats = await page.evaluate(() => {
+    const DateTimeFormat = Intl.DateTimeFormat;
+    let count = 0;
+    Intl.DateTimeFormat = new Proxy(DateTimeFormat, {
+      construct(target, args) { ++count; return new target(...args); }
+    });
+    try {
+      for (let i=0;i<100;i++) window.__ls.navbar({
+        tabId:1, url:'https://web.whatsapp.com/', supported:true, active:true, tabs:[]
+      });
+      return count;
+    } finally { Intl.DateTimeFormat = DateTimeFormat; }
+  });
+  console.log('100 navbar events, formatter constructions', formats);
   // 浏览器 2 不受影响，还是本机时间；切回浏览器 1 还是纽约
+  // The selected account changes before its first navbar message.
+  const pendingTitle = await page.evaluate(() => {
+    window.__ls.selection({activeId:2,shownId:null,layoutEpoch:2,navMode:true});
+    return document.getElementById('navClock').title;
+  });
+  assert.match(pendingTitle, /^本机时间 /, '等待新顶栏时不能沿用另一个账号的时区');
+  assert.ok(formats <= 5, '同一分钟的重复顶栏通知应复用时钟结果');
+  await page.evaluate(() => { window.__S.layoutEpoch = 2; });
   await nav(2);
   await shows('Asia/Shanghai', '另一个浏览器各管各的');
   await nav(1);

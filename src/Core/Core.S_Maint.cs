@@ -259,7 +259,7 @@ internal static partial class Core
             log("diagnostic exported", file);
             return new { ok = true, file };
         }
-        h("backupNow", _ => SaveManualBackup());
+        h("backupNow", _ => WithBackupGuard(SaveManualBackup));
         async Task<object> SaveManualBackup()
         {
             if (!flushCrm(true)) return new { ok = false, error = "客户跟进仍未写入磁盘，未创建备份。" };
@@ -399,10 +399,7 @@ internal static partial class Core
             var d = DateTime.Now;
             string file = saveFile("导出指挥舱设置", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), $"出海指挥舱-设置备份-{d:yyyyMMdd}.json"), "指挥舱设置备份", "json");
             if (file == null) return null;
-            var all = config.ToJson(); var picked = new JsonObject();
-            foreach (var k in BACKUP_KEYS) if (all.TryGetPropertyValue(k, out var v) && v != null) picked[k] = v.DeepClone();
-            var data = new JsonObject { ["app"] = "出海指挥舱", ["kind"] = "settings-backup", ["version"] = 1, ["exportedAt"] = Js.IsoNow(), ["config"] = picked };
-            File.WriteAllText(file, data.ToJsonString(J.Pretty), new UTF8Encoding(false));
+            WriteSettingsBackup(file, config);
             toast($"已导出：{Path.GetFileName(file)}（ADS 环境 {config.adsWorkspaces.Count} 个，备注 {config.notes.Count} 条）", "ok");
             return null;
         });
@@ -450,14 +447,50 @@ internal static partial class Core
         h("quit", a => shutdown());
     }
 
+    static void WriteSettingsBackup(string file, Config source)
+    {
+        var all = source.ToJson();
+        var picked = new JsonObject();
+        foreach (var k in BACKUP_KEYS)
+            if (all.TryGetPropertyValue(k, out var v) && v != null) picked[k] = v.DeepClone();
+        var data = new JsonObject { ["app"] = "出海指挥舱", ["kind"] = "settings-backup", ["version"] = 1, ["exportedAt"] = Js.IsoNow(), ["config"] = picked };
+        DurableFile.WriteText(file, data.ToJsonString(J.Pretty));
+    }
+
+    static JsonObject ReadSettingsBackup(string file)
+    {
+        try
+        {
+            if (new FileInfo(file).Length > 10 * 1024 * 1024) throw new InvalidDataException("备份文件过大");
+            var data = JsonNode.Parse(File.ReadAllText(file, new UTF8Encoding(false, true)));
+            if (data is not JsonObject || J.S(data, "kind") != "settings-backup" || data["config"] is not JsonObject c)
+                throw new InvalidDataException("这个文件不是指挥舱的设置备份。");
+            // 先完整检查，再开始合并，不能让后面的损坏字段造成只导入了部分设置。
+            if (!Config.Readable(c)) throw new InvalidDataException("备份配置格式无效。");
+            return c;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            throw new InvalidDataException("这个文件打不开，或者不是指挥舱的设置备份。", e);
+        }
+    }
+
+    static void ImportBackgroundSettings(Config target, JsonObject data)
+    {
+        if (J.IsTrue(data["bgSaver"]) || J.IsFalse(data["bgSaver"])) target.bgSaver = J.IsTrue(data["bgSaver"]);
+        if (data["bgModes"] is not JsonObject modes) return;
+        foreach (var (key, value) in modes)
+        {
+            if (!isWsKey(key) || !J.IsStr(value)) continue;
+            var mode = J.Str(value);
+            if (mode is "keep" or "deep") (target.bgModes ??= new())[key] = mode;
+            else if (mode == "auto") target.bgModes?.Remove(key);
+        }
+    }
+
     static void importConfig(string file)
     {
-        JsonNode data;
-        try { if (new FileInfo(file).Length > 10 * 1024 * 1024) throw new Exception("备份文件过大"); data = JsonNode.Parse(File.ReadAllText(file, Encoding.UTF8)); }
-        catch { throw new Exception("这个文件打不开，或者不是指挥舱的设置备份。"); }
-        if (data == null || J.Str(J.Get(data, "kind")) != "settings-backup" || !(J.Get(data, "config") is JsonObject || J.Get(data, "config") is JsonArray)) throw new Exception("这个文件不是指挥舱的设置备份。");
-        var c = J.Get(data, "config");
-        if (c is JsonArray) throw new Exception("备份配置格式无效。");
+        var c = ReadSettingsBackup(file);
         if (J.Get(c, "aliases") is JsonObject al)
             foreach (var (k, v) in al) if (isWsKey(k) && J.IsStr(v)) config.aliases[k] = Js.Slice(J.Str(v).Trim(), 0, 60);
         // 合并，不覆盖：已有的保留，备份里多出来的加进来；同一条备注以备份为准
@@ -518,7 +551,11 @@ internal static partial class Core
         var ros = J.Get(c, "restoreOnStart"); if (J.IsTrue(ros) || J.IsFalse(ros)) config.restoreOnStart = J.IsTrue(ros);
         string th = J.Str(J.Get(c, "theme"));
         if (th is "dark" or "light") { config.theme = th; RefreshNotificationCards(); try { mainWin.SetSurfaceTheme(th=="dark"); } catch { } }
-        saveConfig(); syncAdsWorkspaces(); updateUnreadIndicator(Now, true); push();
+        ImportBackgroundSettings(config, c);
+        saveConfig();
+        try { bgSaver?.setEnabled(config.bgSaver != false, tabs); }
+        catch (Exception e) { log("background saver refresh", e.GetType().Name); }
+        syncAdsWorkspaces(); updateUnreadIndicator(Now, true); push();
         toast($"已导入：新加 ADS 环境 {addedAds} 个，备注 {notes} 条。", "ok");
     }
 }

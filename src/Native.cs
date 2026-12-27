@@ -180,6 +180,26 @@ internal static class W
         finally { CloseHandle(h); }
     }
 
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CommandLineToArgvW(string cmd, out int argc);
+    [DllImport("kernel32.dll")]
+    static extern IntPtr LocalFree(IntPtr mem);
+
+    // 目录可含空格，判断进程归属前必须保留参数边界。
+    public static string[] SplitCommandLine(string cmd)
+    {
+        if (string.IsNullOrWhiteSpace(cmd)) return Array.Empty<string>();
+        IntPtr p = CommandLineToArgvW(cmd, out int argc);
+        if (p == IntPtr.Zero) return Array.Empty<string>();
+        try
+        {
+            var r = new string[argc];
+            for (int i = 0; i < argc; i++) r[i] = Marshal.PtrToStringUni(Marshal.ReadIntPtr(p, i * IntPtr.Size));
+            return r;
+        }
+        finally { LocalFree(p); }
+    }
+
     // 读另一个进程的启动命令行（以前要开 PowerShell 跑 Get-CimInstance Win32_Process，杀毒软件看着像在侦察电脑）。
     // 只要「查询有限信息」权限，Windows 8.1 起支持。读不到返回 null
     [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(nint process, int infoClass, nint info, int length, out int returned);

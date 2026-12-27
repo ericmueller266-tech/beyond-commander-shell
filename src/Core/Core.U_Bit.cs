@@ -6,7 +6,7 @@ namespace BeyondShell;
 
 // main.js 第 5406~5638 行：比特浏览器（BitBrowser）
 // 和 AdsPower 同一套：环境固定在左侧；打开时在屏幕外启动、收进指挥舱，不弹窗、不抢焦点；未读、主题、翻译补丁；
-// 随指挥舱启动客户端（藏到托盘），退出时先确认环境已经关好、数据存好，才结束客户端。接口细节在 Modules/BitBrowser.cs。
+// 随指挥舱启动客户端（藏到托盘），退出时只请求关闭环境并确认状态，客户端自行保存会话。接口细节在 Modules/BitBrowser.cs。
 internal static partial class Core
 {
     static readonly BitBrowser bit = new(() => config, a => log(a), () => processList());
@@ -26,27 +26,27 @@ internal static partial class Core
         bitList = new List<BitProfile>();
         bitListError = "";
         if (!engines.bit) return;
+        bool complete;
         try
         {
-            var raw = await bit.listAll();
-            bitList = raw.Select(BitBrowser.profileOf).Where(b => b.id != "").ToList();
-            log("bit list", raw.Count, "environments", bitList.Count, "with id");
+            (bitList, complete) = await bit.listAll();
+            log("bit list", bitList.Count, "environments", complete ? "complete" : "partial");
         }
-        catch (Exception e) { bitListError = e.Message; log("bit list", e.Message); }
-        syncBitWorkspaces();
+        catch (Exception e) { bitListError = e.Message; log("bit list", e.Message); return; }
+        syncBitWorkspaces(complete);
     }
 
-    static void syncBitWorkspaces()
+    static void syncBitWorkspaces(bool complete)
     {
         if (bitList.Count == 0) return;
-        bool changed = false;
-        var ids = new HashSet<string>(bitList.Select(b => b.id));
-        var keep = config.bitWorkspaces.Where(b => ids.Contains(b.id) || tabs.Any(t => t.key == "bit:" + b.id)).ToList();   // 比特浏览器里删掉的环境，这里也去掉（开着的除外）
-        if (keep.Count != config.bitWorkspaces.Count) { config.bitWorkspaces = keep; changed = true; }
+        var profiles = bitList.ToDictionary(b => b.id);
+        bool changed = complete && config.bitWorkspaces.RemoveAll(b =>
+            !profiles.ContainsKey(b.id) && !bitOpening.ContainsKey(b.id) &&
+            !tabs.Concat(pending).Any(t => t.key == "bit:" + b.id)) > 0;
         foreach (var w in config.bitWorkspaces)
         {
-            var r = bitList.FirstOrDefault(x => x.id == w.id);
-            if (r != null && (r.name != w.name || r.seq != w.seq || r.remark != w.remark)) { w.name = r.name; w.seq = r.seq; w.remark = r.remark; changed = true; }
+            if (profiles.TryGetValue(w.id, out var r) && (r.name != w.name || r.seq != w.seq || r.remark != w.remark))
+            { w.name = r.name; w.seq = r.seq; w.remark = r.remark; changed = true; }
         }
         if (changed) saveConfig();
     }

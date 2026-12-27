@@ -174,8 +174,10 @@ jobs:
           set -euxo pipefail
           case "$SUITE" in
             regression)
+              python3 -B -X utf8 tests/test_eval_score.py
               node tests/e2e/bundle-references.cjs payload/resources/app
               node tests/e2e/signal-picker-focus.cjs payload/resources/app/patch/inject
+              node tests/e2e/composer-render.cjs payload/resources/app/patch/inject
               node tests/e2e/multi-page.cjs payload/resources/app/patch/inject
               ;;
             workspace)
@@ -198,6 +200,7 @@ jobs:
               node tests/e2e/settings-layout.cjs payload/resources/app/ui
               node tests/e2e/adult-clip.cjs
               node tests/e2e/crm-store.cjs payload/resources/app/patch
+              node tests/e2e/crm-import.cjs payload/resources/app/patch
               node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject
               node tests/e2e/crm-city.cjs payload/resources/app/patch/inject
               node tests/settings-merge.cjs
@@ -385,10 +388,19 @@ jobs:
           if ($LASTEXITCODE) { throw 'Resize surface regression' }
           & ./launch-smoke/LaunchSmoke.exe --send-guard
           if ($LASTEXITCODE) { throw 'Send guard regression' }
+          & ./launch-smoke/LaunchSmoke.exe --window-ready
+          if ($LASTEXITCODE) { throw 'Window readiness regression' }
           & ./launch-smoke/LaunchSmoke.exe --files
           if ($LASTEXITCODE) { throw 'Storage regression' }
           & ./launch-smoke/LaunchSmoke.exe
           if ($LASTEXITCODE) { throw 'Native homepage regression' }
+
+      - name: Test foreground handoff and menu dismissal
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          & ./launch-smoke/LaunchSmoke.exe --foreground
+          if ($LASTEXITCODE) { throw 'Foreground handoff regression' }
 
       # 指挥舱风格的系统弹窗：画成图片上传（看深色 / 浅色效果，不影响编译结果）
       - name: Render brand dialogs

@@ -18,7 +18,8 @@ const arg = (name, def = "") => {
 };
 const channel = arg("channel"),
   version = arg("version"),
-  [shard, shards] = arg("shard", "0/1").split("/").map(Number),
+  shardSpec = arg("shard", "0/1"),
+  [shard, shards] = (shardSpec || "").split("/").map(Number),
   outFile = resolve(arg("out", `results/${channel}-${version}-${shard}.jsonl`)),
   corePath = resolve(arg("core", join(here, "../payload/resources/app/patch/contentscript/bt-translate-core.js"))),
   pid = Number(arg("pid", "0")) || 0,
@@ -31,6 +32,9 @@ if (!["hymt", "edge", "google"].includes(channel) || (!variant && !["before", "a
   console.error("usage: --channel hymt|edge|google --version before|after (|auto for edge, |repeat for hymt)");
   process.exit(2);
 }
+if (!/^\d+\/\d+$/.test(shardSpec) || !Number.isSafeInteger(shards) || shard >= shards) {
+  throw new Error("Invalid --shard, expected 0 <= index < count");
+}
 const core = require(corePath);
 const base = require(join(here, "baseline.cjs"));
 let items = readFileSync(join(here, "testset/items.jsonl"), "utf8")
@@ -38,13 +42,20 @@ let items = readFileSync(join(here, "testset/items.jsonl"), "utf8")
   .filter(Boolean)
   .map((l) => JSON.parse(l))
   .filter((_, i) => i % shards === shard);
+const shardIds = new Set(items.map(item => item.id));
 if (limit) items = items.slice(0, limit);
 mkdirSync(dirname(outFile), { recursive: true });
-const done = new Set(
-  existsSync(outFile)
-    ? readFileSync(outFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).id)
-    : [],
-);
+const done = new Set();
+if (existsSync(outFile)) {
+  const previous = readFileSync(outFile, "utf8");
+  for (const line of previous.split("\n").filter(l => l.trim())) {
+    const row = JSON.parse(line);
+    if (row.channel !== channel || row.version !== version || !shardIds.has(row.id) || done.has(row.id))
+      throw new Error("Cannot resume, existing rows conflict with the selected evaluation");
+    done.add(row.id);
+  }
+  if (previous && !previous.endsWith("\n")) appendFileSync(outFile, "\n");
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ===== llama-server 进程的 CPU 和内存（Linux /proc） =====
@@ -220,5 +231,5 @@ for (const it of items) {
 }
 const end = procSample();
 const summary = { channel, version, shard, shards, items: items.length, ran: n, failed: fails, core: core.VERSION, proc: { start, end } };
-writeFileSync(outFile.replace(/\.jsonl$/, ".summary.json"), JSON.stringify(summary, null, 1));
+writeFileSync(outFile.replace(/\.jsonl$/i, "") + ".summary.json", JSON.stringify(summary, null, 1));
 console.log(JSON.stringify(summary));

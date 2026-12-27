@@ -38,17 +38,33 @@ def load_items():
         return {x["id"]: x for x in (json.loads(l) for l in f if l.strip())}
 
 
-def load_results(results):
+def load_results(results, pattern="**/*.jsonl"):
     systems = defaultdict(dict)
-    for path in sorted(glob.glob(os.path.join(results, "**", "*.jsonl"), recursive=True)):
+    for path in sorted(glob.glob(os.path.join(results, pattern), recursive=True)):
         if os.path.basename(path).startswith(("comet-", "scores")):
             continue
         with open(path, encoding="utf-8") as f:
             for line in f:
                 if line.strip():
                     r = json.loads(line)
-                    systems[r["channel"] + "-" + r["version"]][r["id"]] = r
+                    system = r["channel"] + "-" + r["version"]
+                    if r["id"] in systems[system]:
+                        raise ValueError(f"重复评测结果 {system}/{r['id']}，请只传入同一轮的分片。文件 {path}")
+                    if r.get("ok") is False or not (r.get("out") or "").strip():
+                        r["out"] = ""
+                    systems[system][r["id"]] = r
     return systems
+
+
+def load_comet(results, pattern="**/comet-*.json"):
+    scores = {}
+    for path in sorted(glob.glob(os.path.join(results, pattern), recursive=True)):
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        if d["system"] in scores:
+            raise ValueError(f"重复 COMET 系统 {d['system']}，请只传入同一轮的评分。文件 {path}")
+        scores[d["system"]] = d["scores"]
+    return scores
 
 
 def load_summaries(results):
@@ -129,7 +145,7 @@ def rule_checks(item, rec):
             if "num" in c:
                 good = any(abs(v - c["num"]) < 1e-9 for v in numbers_in(out))
             elif "same" in c:
-                good = c["same"] in out or c["same"].lower() in out.lower()
+                good = c["same"] in out
             else:
                 key = "zh" if tgt == "zh-CN" else tgt
                 good = any(a.lower() in out.lower() for a in c["text"].get(key, []))
@@ -188,11 +204,7 @@ def cmd_report(a):
     items = load_items()
     systems = load_results(a.results)
     summaries = load_summaries(a.results)
-    comet = {}
-    for path in glob.glob(os.path.join(a.results, "**", "comet-*.json"), recursive=True):
-        with open(path, encoding="utf-8") as f:
-            d = json.load(f)
-        comet[d["system"]] = d["scores"]
+    comet = load_comet(a.results)
     os.makedirs(a.out, exist_ok=True)
     chrf = CHRF(word_order=2)
     rows = []
@@ -267,7 +279,8 @@ def cmd_report(a):
         out = {"n": len(common)}
         for metric in ("chrf", "comet"):
             pairs = [(rb[i][metric], ra[i][metric]) for i in common if rb[i][metric] is not None and ra[i][metric] is not None]
-            if not pairs:
+            # 配对表共用一个样本数，分数缺失时不以子集冒充全量。
+            if len(pairs) != len(common):
                 continue
             eps = 0.5 if metric == "chrf" else 0.005
             out[metric] = {"better": sum(1 for b, x in pairs if x - b > eps), "worse": sum(1 for b, x in pairs if b - x > eps),

@@ -20,7 +20,7 @@ internal static partial class Core
     static object openByKey(string key)
     {
         if (releasedKeys.Contains(key)) return reclaimWs(key);   // 释放到外面的：收回来（先关外面那个，再照常打开）
-        return openByKeyNow(key);
+        return selectStarting(key) ? null : openByKeyNow(key);
     }
 
     static object openByKeyNow(string key)
@@ -58,7 +58,14 @@ internal static partial class Core
     static readonly Dictionary<string, int> releasedPorts = new();
     static bool keepUrl(string u) =>
         Regex.IsMatch(u ?? "", "^https?://", RegexOptions.IgnoreCase) && !u.StartsWith(PAGE_HOST, StringComparison.OrdinalIgnoreCase) && !isAdsStartUrl(u);
-    static string sameUrl(string u) { u = u ?? ""; int h = u.IndexOf('#'); if (h >= 0) u = u[..h]; return u.TrimEnd('/').ToLowerInvariant(); }
+    // 不同会话可能只差片段、路径大小写或查询参数。只规范化浏览器地址，完整比较各部分。
+    static IEnumerable<string> MissingTabs(IEnumerable<string> wanted, IEnumerable<string> open)
+    {
+        static string Address(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) ? u.AbsoluteUri : url;
+        var seen = new HashSet<string>(open.Select(Address), StringComparer.Ordinal);
+        foreach (var url in wanted)
+            if (seen.Add(Address(url))) yield return url;
+    }
     static async Task<List<string>> openUrls(Cdp c)
     {
         var list = new List<string>();
@@ -94,9 +101,9 @@ internal static partial class Core
             if (res?.ok == true)
             {
                 await sleep(2500);   // 浏览器自己恢复的标签页先出来，免得重复开
-                var have = new HashSet<string>((await openUrls(port)).Select(sameUrl));
+                var have = await openUrls(port);
                 int opened = 0;
-                foreach (var u in want.Where(u => !have.Contains(sameUrl(u))))
+                foreach (var u in MissingTabs(want, have))
                 {
                     try { if ((await fetch($"http://127.0.0.1:{port}/json/new?{Uri.EscapeDataString(u)}", "PUT", 3000)).ok) opened++; } catch { }
                 }

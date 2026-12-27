@@ -12,6 +12,7 @@ internal sealed class BridgeLibraries(ContactStore contacts, HttpClient panel = 
 {
     internal static Action<JsonObject> AttachChoices {get;set;}
     const int MiB = 1024*1024;
+    internal const int RepliesFrameLimit = 4 * MiB;
     static readonly HttpClient local = new(new HttpClientHandler {
         UseProxy=false, UseCookies=false, AllowAutoRedirect=false
     }) { Timeout=TimeSpan.FromSeconds(15), MaxResponseContentBufferSize=8*MiB };
@@ -27,7 +28,7 @@ internal sealed class BridgeLibraries(ContactStore contacts, HttpClient panel = 
             return Error(403,replies ? "仅本机可使用共享回复" : "统一通道库仅在账号所在电脑使用");
         try
         {
-            var request=await BridgeWriteApi.ReadBody(input,(replies ? 4 : 2)*MiB,ct);
+            var request=await BridgeWriteApi.ReadBody(input,replies ? RepliesFrameLimit : 2*MiB,ct);
             if (replies) return new(200,await Exchange(request,ct));
             using var message=new HttpRequestMessage(HttpMethod.Post,"http://127.0.0.1:7790/api/bt-translation-library")
             {
@@ -64,7 +65,7 @@ internal sealed class BridgeLibraries(ContactStore contacts, HttpClient panel = 
             System.Security.Principal.TokenImpersonationLevel.Identification);
         await pipe.ConnectAsync(4500,token);
         var bytes=Utf8.GetBytes(Stringify(new JsonObject { ["account"]=contacts.Identity(), ["request"]=request }));
-        if (bytes.Length>4*MiB) throw new InvalidDataException();
+        if (bytes.Length>RepliesFrameLimit) throw new InvalidDataException();
         var prefix=new byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(prefix,bytes.Length);
         await pipe.WriteAsync(prefix,token);

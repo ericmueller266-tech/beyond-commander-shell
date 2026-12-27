@@ -8,6 +8,23 @@ using BeyondShell.SignalPanel;
 // 面板剩下的接口：页面和资源、指挥舱工作台窗口绑定账号、数据位置、在线网页端、统一通道库、迁移存储（src/SignalPanel/PanelApp.Extras.cs、PanelApp.Storage.cs）
 static class ExtrasTests
 {
+    internal static bool LargeLibraryRoundTrip(string root)
+    {
+        const int count = 167;
+        var changes = new JsonArray();
+        for (int i = 0; i < count; i++)
+            changes.Add(new JsonObject {
+                ["id"] = $"custom:00000000-0000-0000-0000-{i:D12}", ["baseRevision"] = 0,
+                ["profile"] = new JsonObject { ["key"] = new string('测',4096), ["baseUrl"] = "https://example.org" }
+            });
+        string file = Path.Combine(root, "large-channels.json");
+        var request = new JsonObject { ["op"] = "mutate", ["changes"] = changes };
+        var saved = ChannelLibrary.Handle(file, request.ToJsonString(PanelPaths.Compact));
+        var read = ChannelLibrary.Handle(file, """{"op":"read"}""");
+        return saved.status == 200 && read.status == 200 && read.body["items"].AsArray().Count == count &&
+               JsonNode.DeepEquals(saved.body, read.body) && new FileInfo(file).Length <= 2 * 1024 * 1024;
+    }
+
     static int FreePort() { var l = new TcpListener(IPAddress.Loopback, 0); l.Start(); int p = ((IPEndPoint)l.LocalEndpoint).Port; l.Stop(); return p; }
 
     public static int Run()
@@ -133,6 +150,8 @@ static class ExtrasTests
                 ChannelLibrary.Handle(libFile, "{\"op\":\"mutate\",\"changes\":[{\"id\":\"deepl\",\"baseRevision\":0,\"profile\":{\"key\":\"k" + i + "\"}}]}")))).Result;
             Check(libResults.Count(x => x.status == 200) == 1 && libResults.All(x => x.status is 200 or 409 or 423) &&
                   !Directory.Exists(libFile + ".lock"), "translation library: concurrent mutations serialized atomically");
+
+            Check(LargeLibraryRoundTrip(store.Root), "translation library: JSON indentation cannot make saved data unreadable");
 
             // ---- 迁移存储位置 ----
             string target = Path.Combine(root, "新磁盘", "SignalStore");

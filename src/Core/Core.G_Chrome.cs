@@ -52,18 +52,38 @@ internal static partial class Core
         return "Default";
     }
 
-    // 找正在用这个分身文件夹的 Chrome 主进程（看命令行里的 --user-data-dir）
-    static async Task<uint> chromePidForProfile(string dir)
+    // 分身名可含空格。只有主进程唯一的完整目录参数能确认归属，不能把「客户 A」认成「客户」。
+    static string BrowserProfileDir(string command)
     {
-        // 直接读进程命令行，不再开 PowerShell（规则和以前一样：主进程（没有 --type=）、--user-data-dir 正好是这个文件夹）
-        var want = new Regex(Regex.Escape(("--user-data-dir=" + dir).ToLowerInvariant()) + @"(\s|$)");
-        return await Task.Run(() =>
+        const string prefix = "--user-data-dir=";
+        if (command == null || !command.Contains(prefix, StringComparison.OrdinalIgnoreCase)) return "";
+        string dir = null;
+        foreach (string arg in W.SplitCommandLine(command).Skip(1))
         {
-            foreach (var (pid, cmd) in W.CommandLines("chrome.exe"))
-                if (!cmd.Contains("--type=", StringComparison.OrdinalIgnoreCase) && want.IsMatch(cmd.ToLowerInvariant().Replace("\"", ""))) return pid;
-            return 0u;
-        });
+            if (arg == "--") break;
+            if (arg.StartsWith("--type=", StringComparison.OrdinalIgnoreCase) ||
+                arg.Equals("--user-data-dir", StringComparison.OrdinalIgnoreCase)) return "";
+            if (!arg.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+            if (dir != null) return "";
+            dir = arg[prefix.Length..];
+        }
+        return !string.IsNullOrWhiteSpace(dir) && Path.IsPathFullyQualified(dir) ? dir : "";
     }
+
+    static uint ChromePid(IEnumerable<(uint pid, string cmd)> processes, string dir)
+    {
+        uint match = 0;
+        if (string.IsNullOrWhiteSpace(dir)) return 0;
+        foreach (var (pid, cmd) in processes)
+        {
+            if (!string.Equals(BrowserProfileDir(cmd), dir, StringComparison.OrdinalIgnoreCase)) continue;
+            if (match != 0) return 0;
+            match = pid;
+        }
+        return match;
+    }
+
+    static Task<uint> chromePidForProfile(string dir) => Task.Run(() => ChromePid(W.CommandLines("chrome.exe"), dir));
 
     static async Task<bool> adoptRunningChrome(string dir, string name, string key, bool quiet, long? requestEpoch)
     {

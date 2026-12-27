@@ -381,6 +381,25 @@ internal static partial class Core
         Console.WriteLine("PASS destroyed target cleanup and live session cooldown");
     }
 
+    static async Task CheckManualRecheck()
+    {
+        var tab = new Tab { type = "chrome" };
+        var first = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var states = new List<string>();
+        int calls = 0;
+        var monitor = new PatchMonitor(_ => ++calls == 1 ? first.Task : Task.FromResult("enabled"),
+            t => t == tab, (_, status, _) => states.Add(status));
+        monitor.RecheckSoon(tab, 0);
+        var pending = monitor.tick([tab]);
+        monitor.RecheckSoon(tab, 0);
+        first.SetResult("ready");
+        await pending;
+        await monitor.tick([tab]);
+        if (calls != 2 || !states.SequenceEqual(["enabled"]))
+            throw new Exception("manual recheck lost to the previous inspection");
+        Console.WriteLine("PASS manual recheck ignores pending status and runs on next tick");
+    }
+
     static async Task CheckInjectionRepair()
     {
         if (DraftDecision("Hello","en")!="ok" || DraftDecision("Hello中文","en")!="block" ||
@@ -434,6 +453,7 @@ internal static partial class Core
         {
             CheckRedirectResume();
             await CheckReloadSession();
+            await CheckManualRecheck();
             await CheckWaRepair();
             await CheckSendEditorReasons();
             injectIsolated="fixture-isolated";injectMain="fixture-main";
@@ -528,6 +548,10 @@ internal static partial class Core
         {
             await WithBackupGuard(async () => {
                 if (!BackupProtected) throw new Exception("missing backup guard");
+                registerIpcMaint();
+                var manual = J.Node(await Bridge.Invoke("backupNow", new A(null)));
+                if (!J.IsFalse(manual?["ok"]) || !J.S(manual,"error").Contains("备份"))
+                    throw new Exception("Manual backup overlapped restore");
                 await WithBackupGuard(() => { nested = true; return Task.FromResult<object>(null); });
                 var update=J.Node(await ConfirmRelease("595"));
                 if (J.S(update,"phase")!="error" || !J.S(update,"error").Contains("备份") || installingRelease)
@@ -609,7 +633,26 @@ internal static partial class Core
             var check=Load("desktop",Data("a"));
             if(check["phrases"].AsArray().Count!=2||!J.IsTrue(check["phrases"][0]["pinned"])||J.S(check["terms"][0],"target")!="one"||
                check["phrases"].AsArray().Any(r=>J.S(r,"id")=="a"))throw new Exception("stale reply restored");
-            Console.WriteLine("PASS shared replies migration, duplicate, concurrent delete, pin, terms, restart");
+            JsonObject Offline(string source, bool remove)
+            {
+                var old=Data("b");
+                old["phrases"][0]["body"]="offline version";
+                var edited=remove?Data():old.DeepClone().AsObject();
+                if(!remove)edited["phrases"][0]["body"]="offline edit";
+                return lib.Exchange(source,new JsonObject{["legacy"]=old.DeepClone(),["before"]=old,["next"]=edited},out _);
+            }
+            var migrated=Offline("new-workspace",false)["phrases"].AsArray();
+            if(migrated.Count!=3 || migrated.Count(x=>J.S(x,"id")=="b" && J.S(x,"body")=="bodyb")!=1 ||
+               migrated.Count(x=>J.S(x,"id")!="b" && J.S(x,"body")=="offline edit")!=1)
+                throw new Exception("First offline edit overwrote a shared reply with a colliding ID");
+            if(!JsonNode.DeepEquals(migrated,Offline("new-workspace",false)["phrases"]))
+                throw new Exception("Lost first receipt led to a duplicate or an overwrite");
+            if(!JsonNode.DeepEquals(migrated,Offline("another-workspace",true)["phrases"]))
+                throw new Exception("First offline deletion affected an unrelated shared reply");
+            lib=new SharedReplies(file);
+            if(!JsonNode.DeepEquals(migrated,Load("new-workspace",Data("b"))["phrases"]))
+                throw new Exception("Restart reimported a migrated reply");
+            Console.WriteLine("PASS shared replies migration, ID collisions, duplicate, concurrent delete, pin, terms, restart");
         }finally{File.Delete(file);File.Delete(file+".bak");}
     }
 
@@ -934,6 +977,10 @@ internal static partial class Core
                 owner.Activate();
                 if(target==browser)browser.Show();
                 menuDone=new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+                menuAt = (-16000, -16000);
+                menuRequest++;
+                handleMenuReply(popup, new JsonObject { ["k"] = "pick", ["request"] = menuRequest - 1, ["id"] = "old" });
+                if (menuDone == null) throw new Exception("Previous item selected after menu switch");
                 popup.Show();
                 popup.Activate();
                 Application.DoEvents();
@@ -941,6 +988,7 @@ internal static partial class Core
                 focusChanges=0;
                 W.SetForegroundWindow(target.Handle);
                 Application.DoEvents();
+                handleMenuReply(popup, new JsonObject { ["k"] = "size", ["request"] = menuRequest, ["w"] = 80, ["h"] = 80 });
                 if(popup.Visible||W.GetForegroundWindow()!=target.Handle||
                    target!=outside&&(focusChanges!=0||!Above(owner.Handle,outside.Handle)))
                     throw new Exception($"Menu dismissal changed foreground for {target==owner}/{target==browser} outside changes={focusChanges}, popup={popup.Visible}, foreground={W.GetForegroundWindow()==target.Handle}, z={Above(owner.Handle,outside.Handle)}");
@@ -1128,6 +1176,17 @@ internal static partial class Core
 
     static void CheckSafety()
     {
+        foreach (var rate in new[] { 8000, 11025, 12000, 15999, 16000, 22050, 44100, 48000, 96000, 768000 })
+        {
+            using var capture = new LoopbackRecorder();
+            for (int i=0; i<rate; i++) capture.Push(i < rate / 2 ? 0.5f : -0.5f, rate);
+            var wav = capture.Wav();
+            if (capture.Seconds != 1 || wav.Length != 32044 || BitConverter.ToInt32(wav,24) != 16000 ||
+                BitConverter.ToInt32(wav,40) != 32000 || BitConverter.ToInt16(wav,44) != 16384 ||
+                BitConverter.ToInt16(wav,wav.Length-2) != -16384)
+                throw new Exception("unexpected WAV duration or signal at " + rate);
+        }
+        Console.WriteLine("PASS 8 to 768 kHz synthetic input preserves WAV duration and signal");
         listenRec = new LoopbackRecorder();
         listenState = "recording";
         listenFinish("stopped");
@@ -1168,9 +1227,16 @@ internal static partial class Core
     static int Main(string[] args)
     {
         if(Thread.CurrentThread.GetApartmentState()!=ApartmentState.STA)throw new Exception("WebView2 requires an STA entry point");
+        if(args is ["--snapshots"]){CheckStorageSnapshots();return 0;}
+        if(args is ["--shared-replies"]){CheckSharedReplies();return 0;}
+        if(args is ["--transport"]){Task.Run(TransportChecks.Run).GetAwaiter().GetResult();return 0;}
         if(args is ["--transcript"]){CheckTranscriptPages().GetAwaiter().GetResult(); CheckTranscriptZip();return 0;}
         if(args is ["--foreground"]) { CheckForegroundHandoff(); return 0; }
         if(args is ["--send-guard"]){CheckInjectionRepair().GetAwaiter().GetResult();return 0;}
+        if(args is ["--window-ready"]){CheckWindowReady().GetAwaiter().GetResult();return 0;}
+        if(args is ["--config-recovery"]){CheckConfigRecovery();return 0;}
+        if(args is ["--exit-fixture"])return 0;
+        if(args is ["--browser-profiles"]){CheckBrowserProfiles().GetAwaiter().GetResult();return 0;}
         if(args is ["--workspace-files"]){CheckStorage();return 0;}
         if(args is ["--resize-surface"])return ResizeSurfaceTest();
         if (args is ["--check-shared-route", var busy, var blocked])
@@ -1212,6 +1278,7 @@ internal static partial class Core
         if(args.Contains("--icon-only")){using var win=new MainForm(960,640,false);_ = win.Handle;CheckLiveIcon(win);return 0;}
         DesktopShortcut.CheckMigration();
         CheckHotPaths();
+        CheckBrowserProfiles().GetAwaiter().GetResult();
         CheckInjectionRepair().GetAwaiter().GetResult();
         CheckStorageReceipts().GetAwaiter().GetResult();
         var mixer = new LoopbackRecorder.SpeechMix(48000);
@@ -1707,8 +1774,101 @@ internal static partial class Core
         }
         finally { Directory.Delete(root,true); }
     }
+    static void CheckConfigRecovery()
+    {
+        var root = Directory.CreateTempSubdirectory("config-recovery-").FullName;
+        try
+        {
+            var path = Path.Combine(root, "config.json");
+            const string backupName = "2026-01-01";
+            var snapshot = Path.Combine(root, "backups", "daily", backupName, "config.json");
+            const string good = """{"profileNotes":{"A":"备注"},"future":{"settings":[null,{"text":"📁"}]}}""";
+            DurableFile.WriteText(snapshot, good);
+            DurableFile.WriteText(path + ".bak", """{"groups":{}}""");
+            byte[][] damaged = [
+                """{"groups":[],"groups":[]}"""u8.ToArray(),
+                """{"notes":{"a":"one","a":"two"}}"""u8.ToArray(),
+                """{"extra":[{"k":true,"k":false}]}"""u8.ToArray(),
+                """{"notes":{"a":"\uD800"}}"""u8.ToArray(),
+                [123,34,110,111,116,101,115,34,58,123,34,97,34,58,34,255,34,125,125],
+                """{"notes":[]}"""u8.ToArray(),
+                """{"profileNotes":[]}"""u8.ToArray(),
+                """{"bgModes":[]}"""u8.ToArray(),
+                """{"pinnedTabs":[]}"""u8.ToArray()
+            ];
+            foreach (byte[] bytes in damaged)
+            {
+                File.WriteAllBytes(path, bytes);
+                var cfg = Config.Load(path);
+                if (cfg.notes.GetValueOrDefault("chrome:a") != "备注" ||
+                    J.Str(J.At(cfg.extra, "future", "settings", 1, "text")) != "📁" ||
+                    !JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllText(path)), JsonNode.Parse(good)) ||
+                    !Directory.EnumerateFiles(root, "config.json.unreadable-*").Any(f => File.ReadAllBytes(f).SequenceEqual(bytes)))
+                    throw new Exception("Failed to recover legacy settings and preserve corrupt input");
+                File.WriteAllBytes(snapshot, bytes);
+                if (Maint.CheckBackup(root, backupName).ok) throw new Exception("Unreadable settings passed restore preview");
+                try { Maint.restoreBackup(root, backupName); throw new Exception("Restored bad settings"); }
+                catch (InvalidDataException) { }
+                if (!JsonNode.DeepEquals(JsonNode.Parse(File.ReadAllText(path)), JsonNode.Parse(good)))
+                    throw new Exception("Changed live settings before restore validation");
+                File.WriteAllBytes(path, bytes);
+                try { Config.Load(path); throw new Exception("Invalid config replaced without a valid backup"); }
+                catch (InvalidDataException) { }
+                if (!File.ReadAllBytes(path).SequenceEqual(bytes)) throw new Exception("Changed unreadable config");
+                DurableFile.WriteText(snapshot, good);
+            }
+            var exported = Path.Combine(root, "settings.json");
+            var source = new Config { bgSaver = false, bgModes = new() { ["chrome:a"] = "keep", ["bit:b"] = "deep" } };
+            WriteSettingsBackup(exported, source);
+            var incoming = ReadSettingsBackup(exported);
+            var target = new Config { bgSaver = true, bgModes = new() { ["ads:c"] = "keep" } };
+            ImportBackgroundSettings(target, incoming);
+            if (target.bgSaver != false || target.bgModes["chrome:a"] != "keep" ||
+                target.bgModes["bit:b"] != "deep" || target.bgModes["ads:c"] != "keep")
+                throw new Exception("Power modes not preserved across settings export and merge");
+            ImportBackgroundSettings(target, new JsonObject());
+            if (target.bgSaver != false || target.bgModes.Count != 3)
+                throw new Exception("Legacy backup cleared power modes");
+            ImportBackgroundSettings(target, J.Parse("""{"bgSaver":true,"bgModes":{"chrome:a":"auto","bit:b":"unknown"}}""").AsObject());
+            if (target.bgSaver != true || target.bgModes.ContainsKey("chrome:a") || target.bgModes["bit:b"] != "deep")
+                throw new Exception("Imported power modes accepted invalid overrides");
+            DurableFile.WriteText(exported, """{"kind":"settings-backup","config":{"aliases":{"chrome:a":"changed"},"notes":{"k":"one","k":"two"}}}""");
+            try { ReadSettingsBackup(exported); throw new Exception("Malformed manual backup accepted for merge"); }
+            catch (InvalidDataException) { }
+
+            const string crmGood = """{"contacts":{"synthetic":{"notes":"📁"}}}""";
+            const string crmBad = """{"contacts":{"synthetic":{"notes":"one","notes":"two"}}}""";
+            var crm = Path.Combine(root, "crm-hub.json");
+            var crmCopy = Path.Combine(Path.GetDirectoryName(snapshot), "crm-hub.json");
+            DurableFile.WriteText(crm, crmBad);
+            DurableFile.WriteText(crm + ".bak", crmGood);
+            using (File.Open(crm, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                try { ReadCrmHub(crm, out _); throw new Exception("Locked contact data mistaken for corruption"); }
+                catch (IOException) { }
+            }
+            if (File.ReadAllText(crm) != crmBad || Directory.EnumerateFiles(root, "crm-hub.json.broken-*").Any())
+                throw new Exception("Locked contact file was modified");
+            var hub = ReadCrmHub(crm, out bool dirty);
+            if (!dirty || hub["bases"] is not JsonObject || J.Str(J.At(hub, "contacts", "synthetic", "notes")) != "📁" ||
+                !Directory.EnumerateFiles(root, "crm-hub.json.broken-*").Any(f => File.ReadAllText(f) == crmBad))
+                throw new Exception("Failed to recover legacy contacts from backup");
+            DurableFile.WriteText(crmCopy, crmGood);
+            if (!Maint.CheckBackup(root, backupName).ok) throw new Exception("Valid legacy contacts refused");
+            DurableFile.WriteText(crmCopy, crmBad);
+            if (Maint.CheckBackup(root, backupName).ok) throw new Exception("Duplicate contact fields accepted");
+            try { Maint.restoreBackup(root, backupName); throw new Exception("Restored bad contacts"); }
+            catch (InvalidDataException) { }
+            if (File.Exists(crm) || File.ReadAllText(crm + ".bak") != crmGood)
+                throw new Exception("Changed contact files before restore validation");
+            Console.WriteLine("PASS malformed settings and contacts, legacy snapshot recovery, backup preview and restore refusal");
+        }
+        finally { Directory.Delete(root, true); }
+    }
     static void CheckStorage()
     {
+        CheckStorageSnapshots();
+        CheckConfigRecovery();
         CheckWorkspaceFiles();
         CheckBackupRetention();
         CheckBackupOwnership();

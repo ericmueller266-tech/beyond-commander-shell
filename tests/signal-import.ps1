@@ -1,6 +1,8 @@
 param([string]$PanelPath)
 # 导入其他方式多开的 Signal（BT_IMPORT_ACCOUNT_V1）：找得到、导入不复制、从列表移除时不删资料
 $ErrorActionPreference='Stop'
+& powershell.exe -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File (Join-Path $PSScriptRoot 'signal-panel-store.ps1') -PreparedPanel $PanelPath
+if ($LASTEXITCODE) { throw 'Prepared account store regression' }
 $errors=$null
 $tree=[Management.Automation.Language.Parser]::ParseFile((Resolve-Path $PanelPath).Path,[ref]$null,[ref]$errors)
 if ($errors.Count) { throw $errors[0] }
@@ -10,13 +12,21 @@ foreach ($name in 'Test-SignalProcess','Test-SignalProfileDir','Get-SignalArgDir
     . ([scriptblock]::Create($fn.Extent.Text))
 }
 $tmp=Join-Path ([IO.Path]::GetTempPath()) ('bt-import-'+[guid]::NewGuid().ToString('N'))
+$oldAppData=$env:APPDATA
 $env:APPDATA=Join-Path $tmp 'Roaming'
 $DataRoot=Join-Path $tmp 'panel\data'; $Root=Join-Path $tmp 'panel'; $PanelPort=7790
 $default=Join-Path $env:APPDATA 'Signal'; $other=Join-Path $tmp 'multi open\No2'; $managed=Join-Path $DataRoot 'Account1'; $empty=Join-Path $tmp 'not-signal'
-foreach ($d in $default,$other,$managed,$empty) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
-foreach ($d in $default,$other,$managed) { Set-Content -LiteralPath (Join-Path $d 'config.json') -Value '{}' }
+$linked=Join-Path $tmp 'shortcut only'
+foreach ($d in $default,$other,$managed,$linked,$empty) { New-Item -ItemType Directory -Force -Path $d | Out-Null }
+foreach ($d in $default,$other,$managed,$linked) { Set-Content -LiteralPath (Join-Path $d 'config.json') -Value '{}' }
 $script:accounts=@([pscustomobject]@{name='Account1';dataDir=$managed;cdpPort=9223;webPort=7701})
 $script:procs=@()
+# Known folders are not redirected by APPDATA. Never enumerate real desktop or Start menu links.
+function Get-ChildItem {
+    [CmdletBinding()]param($LiteralPath,$Filter,[switch]$Recurse,$Depth)
+    if ($Filter -ne '*.lnk') { throw 'Unexpected shortcut scan' }
+    Get-Item -LiteralPath (Join-Path $tmp 'fixture.lnk')
+}
 function Get-Accounts { $script:accounts }
 function Save-Accounts($items) { $script:accounts=@($items) }
 $script:retired=@()
@@ -44,12 +54,19 @@ function Get-Process {
 function Stop-Process { throw 'unexpected forced stop' }
 $script:stopped=@(); $script:closed=@()
 try {
+    $lnk=(New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $tmp 'fixture.lnk'))
+    $lnk.TargetPath=Join-Path $tmp 'Signal.exe'
+    $lnk.Arguments='--user-data-dir="' + $linked + '"'
+    $lnk.Save()
     $script:procs=@([pscustomobject]@{Name='Signal.exe';ProcessId=11;CreationDate=$script:created;ExecutablePath='C:\Signal\Signal.exe';CommandLine="`"C:\Signal\Signal.exe`" `"--user-data-dir=$other`""},
                     [pscustomobject]@{Name='Signal.exe';ProcessId=12;CommandLine="`"C:\Signal\Signal.exe`" --user-data-dir=`"$managed`" --remote-debugging-port=0"},
                     [pscustomobject]@{Name='Signal.exe';ProcessId=13;CommandLine="`"C:\Signal\Signal.exe`" --type=renderer --user-data-dir=`"$empty`""})
     $found=@(Find-ExternalProfiles)
     $paths=@($found | ForEach-Object { $_.dataDir })
     if ($paths -notcontains $other) { throw "running multi-open profile not found: $($paths -join ' | ')" }
+    $fromLink=@($found | Where-Object { $_.dataDir -eq $linked })
+    if ($fromLink.Count -ne 1 -or $fromLink[0].source -ne 'shortcut:fixture' -or $fromLink[0].running) { throw 'Isolated shortcut missing or duplicated' }
+    if ($paths.Count -ne 3) { throw 'Unexpected external profiles' }
     if ($paths -notcontains $default) { throw 'default profile not found' }
     if ($paths -contains $managed) { throw 'listed an account the panel already manages' }
     if ($paths -contains $empty) { throw 'listed a folder that is not a Signal profile' }
@@ -87,4 +104,4 @@ try {
     if (@($script:accounts | Where-Object { $_.name -eq $name }).Count) { throw 'imported account not removed from list' }
     if (-not (Test-Path -LiteralPath (Join-Path $other 'config.json'))) { throw 'removing an imported account deleted the customer data' }
     'PASS signal import'
-} finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+} finally { $env:APPDATA=$oldAppData; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }

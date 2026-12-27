@@ -216,7 +216,11 @@ function textnow() {
       return {
         draftAddress() {
           const path=location.pathname;
-          if (/^\/messaging\/[^/]+\/?$/.test(path)) return path;
+          // 会话编号可能仅存在于查询参数或路径中。显示选项等参数不影响草稿归属。
+          const threads=new URLSearchParams(location.search).getAll('conversationId');
+          if (/^\/messaging(?:\/|$)/.test(path) && threads.length===1 && /^[a-zA-Z0-9_-]{1,128}$/.test(threads[0]))
+            return JSON.stringify([path,'conversationId',threads[0]]);
+          if (/^\/messaging\/(?:conversations?\/)?[^/]+\/?$/.test(path)) return path;
           const route=location.hash.slice(1);
           const id=/^\/?chat\/([^/?#]+)\/?(?:\?|$)/i.exec(route)?.[1];
           const ids=new URLSearchParams(route.slice(route.indexOf('?')+1)).getAll('chatId');

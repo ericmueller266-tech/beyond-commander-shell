@@ -109,7 +109,9 @@ async function checkReload(browser){
  await sel.waitFor({state:'attached'});
  const send=async text=>{await editor.fill(text);await page.waitForTimeout(350);await editor.press('Alt+t');};
  await send('你好');
- await page.getByText(/OpenAI HTTP 429.*请求过于频繁，60 秒后再试/).first().waitFor();
+ // 手动操作的错误必须显示在提示条中，隐藏的自动预览可能同时保留相同的限流信息。
+ const failure=page.locator('#ct-toast');
+ await failure.filter({hasText:/翻译失败，原文保留.*OpenAI HTTP 429.*请求过于频繁，60 秒后再试/}).waitFor();
  assert.equal(await editor.innerText(),'你好');
  assert.equal(await page.getByText(/private-fixture/).count(),0);
  await page.evaluate(()=>{window.wid='333@c.us';const n=document.querySelector('#main header span');n.textContent=n.title='Another';history.replaceState({},'','/?test=Another');});
@@ -119,7 +121,7 @@ async function checkReload(browser){
  await page.waitForTimeout(450);
  assert.deepEqual(calls,['Bearer fake-old']);
  await editor.press('Alt+t');
- await page.getByText(/OpenAI HTTP 429.*请求过于频繁，45 秒后再试/).first().waitFor();
+ await failure.filter({hasText:/翻译失败，原文保留.*OpenAI HTTP 429.*请求过于频繁，45 秒后再试/}).waitFor();
  assert.deepEqual(calls,['Bearer fake-old','Bearer fake-old']);
  assert.equal(await editor.innerText(),'再试');
  credentials('fake-new');
@@ -215,5 +217,47 @@ async function checkReload(browser){
  await page.waitForFunction(()=>document.querySelector('#box').innerText.trim()==='New language');
  assert.deepEqual(changed,[originalLang,nextLang,nextLang,nextLang]);
  console.log('PASS changing language or draft invalidates the previous edit preview');
+ // WhatsApp can replace its sidebar independently of the rest of the document.
+ await page.evaluate(()=>{
+   const app=document.querySelector('#app'),side=document.querySelector('#side');
+   app.classList.add('two');
+   const col=document.createElement('section');
+   col.id='contacts';col.style.width='310px';app.prepend(col);col.append(side);
+ });
+ const aligned=()=>page.waitForFunction(()=>{
+   const handle=document.querySelector('#ct-resize-handle'),col=document.querySelector('#contacts');
+   return handle && Math.abs(handle.getBoundingClientRect().left-col.getBoundingClientRect().right+4)<1;
+ });
+ await aligned();
+ const drag=async()=>{
+   const h=await page.locator('#ct-resize-handle').boundingBox();
+   await page.mouse.move(h.x+5,h.y+60);
+   await page.mouse.down();await page.mouse.move(h.x+45,h.y+60);await page.mouse.up();
+ };
+ await drag();
+ assert.equal(await page.locator('#contacts').evaluate(n=>n.offsetWidth),350);
+ await page.locator('#contacts').evaluate(n=>{
+   const replacement=n.cloneNode(true);
+   replacement.removeAttribute('style');replacement.style.width='260px';
+   n.replaceWith(replacement);
+ });
+ await aligned();
+ assert.equal(await page.locator('#contacts').evaluate(n=>n.offsetWidth),350);
+ await page.locator('#ct-resize-handle').evaluate(n=>n.remove());
+ await aligned();
+ await drag();
+ assert.equal(await page.locator('#contacts').evaluate(n=>n.offsetWidth),390);
+ assert.equal(await page.locator('#ct-border-style').count(),1);
+ await page.locator('body').evaluate(n=>{n.style.cursor='auto';n.style.userSelect='text';});
+ const handle=page.locator('#ct-resize-handle');
+ const h=await handle.boundingBox();
+ await page.mouse.move(h.x+5,h.y+60);await page.mouse.down();
+ await page.mouse.move(h.x+25,h.y+60);
+ assert.equal(await page.locator('body').evaluate(n=>n.style.userSelect),'none');
+ await handle.evaluate(n=>n.remove());
+ await page.mouse.up();
+ await aligned();
+ assert.deepEqual(await page.locator('body').evaluate(n=>[n.style.userSelect,n.style.cursor]),['text','auto']);
+ console.log('PASS sidebar remount, lost pointer capture, width preservation and drag handle recovery');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});
