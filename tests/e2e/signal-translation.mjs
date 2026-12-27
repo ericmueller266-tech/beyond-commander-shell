@@ -400,7 +400,17 @@ assert.match(panelStyle,/\.settings-heading > button,[^{}]+\{[^}]*height: 28px;[
 console.log('PASS Signal translation bar and independent panel layout');
 
 {
-  const {normalizeChatPreferences,chatPreferences}=await load('public/translation-workbench.js');
+  const {normalizeChatPreferences,chatPreferences,BT_WB_LANGUAGES,normalizeWorkbench,rememberCorrection,correctionFor}=await load('public/translation-workbench.js');
+  const record={scope:'fixture',lane:'bubble',source:'你好',text:'manual',variant:'v1'};
+  for(const [to] of BT_WB_LANGUAGES){
+    const row={...record,to};
+    const saved=rememberCorrection(normalizeWorkbench(),row);
+    const restored=normalizeWorkbench(JSON.parse(JSON.stringify(saved)));
+    assert.equal(correctionFor(restored,row)?.text,row.text,to);
+    assert.equal(correctionFor(restored,{...row,scope:'other'}),null);
+  }
+  assert.throws(()=>rememberCorrection(normalizeWorkbench(),{...record,to:'invalid'}),/人工修订格式错误/);
+  console.log('PASS Signal correction memory for all menu languages',BT_WB_LANGUAGES.length);
   const manual={lang:'ja',draft:'local',reverse:'off',bubble:'local'};
   const storage=new Map();
   const context={normalizeChatPreferences,account:'account',configKey:'global',settings:{hidden:true},
