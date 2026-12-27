@@ -60,13 +60,16 @@ const fixtures={
       }
       const sent=()=>page.evaluate(()=>sent);
       // Keep the native-path coverage below and exercise full-width ProseMirror separately.
-      await field.evaluate(n=>n.style.width='480px');
+      // A compact native row can be shorter than the safe field's single line.
+      await field.evaluate((n,lineHeight)=>{n.style.width='480px';n.style.lineHeight=lineHeight;},version==='k'?'18px':'32px');
       const panel=await require('../fixtures/safe-panel.cjs')(page,session);
+      await panel.until(s=>s.field.height===21 && s.field.scrollHeight===21);
       await panel.fill('field','one\ntwo\nthree');
       await panel.until(s=>s.field.height>=60 && s.send.clickable && s.shield.visible);
       await page.keyboard.press('Control+a');
       await page.keyboard.press('Backspace');
-      await panel.until(s=>!s.field.value && s.field.height===21);
+      await panel.until(s=>!s.field.value && s.field.height===21 && s.field.scrollHeight===21);
+      assert.equal((await field.boundingBox()).height,version==='k'?21:32);
       await panel.fill('field','你好');
       await page.evaluate(version=>{
         const picker=document.createElement('div');

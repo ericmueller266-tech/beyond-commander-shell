@@ -7,7 +7,7 @@ function createSafeComposer(parent) {
     const ui=buildSafeComposer(parent);
     const {host,field,status,send,tray}=ui;
     const events=new AbortController();
-    let watching,area,frame,oldHeight,ourHeight;
+    let watching,area,frame,oldHeight,ourHeight,expanded=false;
     let generation=0,busy=false,ime=false,until=0,url=location.href,settings=configRev;
     let returnFocus=false,borrowing=false,finishComposition,focusClaimed=false,sentFocus;
     const focusLocks=new Set();
@@ -154,6 +154,7 @@ function createSafeComposer(parent) {
     function restoreHeight(){
         if(ourHeight && watching?.style.minHeight===ourHeight)watching.style.minHeight=oldHeight;
         ourHeight=null;
+        expanded=false;
     }
     function read(el){
         const raw=readSendEditor(el,'raw'),text=readSendEditor(el,'visible');
@@ -461,12 +462,19 @@ function createSafeComposer(parent) {
             field.style.height='21px';
             const lines=Math.min(147,Math.max(21,field.scrollHeight));
             field.style.height=lines+'px';
-            if(lines>21){
+            // Measure the original row again after collapse. Short native rows
+            // need room for one full line, while taller rows keep their own CSS.
+            if(lines===21 && expanded){
+                restoreHeight();
+                r=el.getBoundingClientRect();
+            }
+            if(lines>21 || ourHeight || r.height<21){
                 if(!ourHeight)oldHeight=el.style.minHeight;
+                expanded=lines>21;
                 const padding=style.boxSizing==='border-box'?0:parseFloat(style.paddingTop)+parseFloat(style.paddingBottom);
-                const height=Math.max(0,Math.min(lines+10,limit)-padding)+'px';
+                const height=Math.max(0,Math.min(expanded?lines+10:lines,limit)-padding)+'px';
                 if(ourHeight!==height){el.style.minHeight=ourHeight=height;}
-            }else restoreHeight();
+            }
         }
         r=el.getBoundingClientRect();
         let top=Math.max(0,r.top),bottom=Math.min(innerHeight,r.bottom);
