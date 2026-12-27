@@ -360,9 +360,11 @@ namespace BeyondShell
             var ct = guard.Token;
             var handler = new RateMock();
             using var client = new HttpClient(handler);
+            // 同一 Windows 会话中的并行夹具会共享限流状态。只让本轮同名请求命中同一通道。
+            string run = Guid.NewGuid().ToString("N");
             Task<JsonNode> Fetch(string key) => patchFetch(new JsonObject {
                 ["url"]="https://example.invalid/v1/chat/completions", ["method"]="POST",
-                ["headers"]=new JsonObject { ["Authorization"]="Bearer "+key }, ["body"]="{}"
+                ["headers"]=new JsonObject { ["Authorization"]=$"Bearer {run}-{key}" }, ["body"]="{}"
             }, ct, () => true, client);
             long start = Environment.TickCount64;
             if (J.N0(await Fetch("one"),"status") != 200 || handler.Calls != 2 || Environment.TickCount64-start < 200)
