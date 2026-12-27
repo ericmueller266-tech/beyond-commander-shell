@@ -388,6 +388,40 @@ assert.ok((await queue(conversation,'a',{body:'Hello',quote:{text:'中文'}})).o
 assert.equal(queued,1);
 console.log('PASS Signal Web explicit review, cancellation and native outgoing checks');
 
+{
+  const {outgoingImageName,outgoingAttachmentName}=await load('public/han-guard.js');
+  const batch=[['合同.pdf','application/pdf'],['旅行.MP4','video/mp4'],['照片.png','image/png'],['report.docx','application/msword']];
+  for(const action of ['send','forward']){
+    const files=batch.map(([fileName,contentType])=>({fileName,contentType,base64:'AQID'}));
+    const input={value:'Hello'},state={activeId:'a',pendingAttachments:files};
+    const calls=[];
+    const env={state,crypto,input,files,chineseProblem,outgoingImageName,outgoingAttachmentName,
+      $:id=>id==='#composerInput'?input:{appendChild(){}},sendBridgeReady:()=>true,requireSendTarget:()=>true,
+      workspaceTools:{beforeSend:()=>false},blockChinese:chineseProblem,validateOutgoingDraft:text=>!chineseProblem(text),
+      closeEmojiPop(){},tryGifCommand:()=>false,parseFormatting:text=>({text}),traceRecipient(){},
+      warmTimer:null,lastWarmed:'',autoGrow(){},renderPending(){},cancelReply(){},updateSendEnabled(){},
+      messageRow:()=>({classList:{add(){}},querySelector:()=>null}),scrollToBottom(){},replyClock:null,
+      revokePreview(){},scheduleRefreshActive(){},maybeMarkActiveRead(){},toast(){},
+      fetch:async()=>({ok:true,blob:async()=>({size:3})}),blobToBase64:async()=>'AQID',
+      api:async(url,options)=>{calls.push([url,JSON.parse(options.body)]);return {ok:true,conversationId:'a'};}};
+    const entry=action==='send'?app.slice(app.indexOf('async function sendMessage(review)'),app.indexOf('function autoGrow()'))+'\nsendMessage()':
+      app.slice(app.indexOf('async function forwardTo('),app.indexOf('function openForwardPicker('))+"\nforwardTo({id:'src',text:'Hello',attachments:files},'a','A')";
+    await vm.runInNewContext(entry,env);
+    assert.equal(calls.length,1,action);
+    const [[url,{attachments,text}]]=calls;
+    assert.equal(url,'/api/conversations/a/send');
+    assert.equal(text,'Hello');
+    assert.deepEqual(attachments.map(a=>a.fileName),['attachment-1.pdf','attachment-2.MP4','image-3.png','report.docx'],action);
+    assert.deepEqual(files.map(a=>a.fileName),batch.map(a=>a[0]));
+    assert(attachments.every((a,i)=>a.base64==='AQID'&&a.contentType===batch[i][1]));
+    assert.ok((await queue(conversation,'a',{body:text,attachments})).ok);
+    assert.equal((await queue(conversation,'a',{body:'未批准',attachments})).code,'blocked-chinese');
+    assert.equal((await queue(conversation,'a',{body:text,attachments:[{...attachments[0],caption:'未批准'}]})).code,'blocked-chinese');
+  }
+  assert.equal(queued,3);
+  console.log('PASS Signal Web normal send and forward preserve files and protect captions');
+}
+
 const panelStyle=fs.readFileSync(path.resolve(process.argv[2],'public/glass-theme.css'),'utf8');
 assert.match(ui,/body\.append\(bar\)/);
 assert.match(ui,/el\('dialog',undefined,document.body\)/);
