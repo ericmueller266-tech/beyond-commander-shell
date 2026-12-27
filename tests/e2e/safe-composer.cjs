@@ -47,6 +47,22 @@ const panel=require('../fixtures/safe-panel.cjs');
   });
   try {
     await host.attach(session,log);
+    {
+      const original='请联系 a@example.org 或 b@example.org';
+      await load('direct');
+      for(output of ['Contact us', 'Contact __BT_URL_0__ or __bt_url_0__']){
+        attempts=0;
+        await fill(original);await enter();
+        await ui.until(s=>attempts>0 && s.status.value.includes('翻译失败'));
+        assert.equal((await ui.snapshot()).field.value,original);
+        assert.equal(await native(),'');
+        assert.deepEqual(await sent(),[]);
+      }
+      output='Contact __bt_url_0__ or __BT_URL_1__';
+      await enter();await expectSent('Contact a@example.org or b@example.org');
+      output='Hello';
+      console.log('PASS lost or duplicated address keeps original draft, corrected retry submitted once');
+    }
     // WhatsApp can finish updating the toolbar after the send has settled.
     // insertText alone can restore focus in Chromium and hide a lost first key.
     for(const target of ['button','mic','body','search','background','chat']){

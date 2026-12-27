@@ -18,10 +18,19 @@ function isolate(text,context=[],instruction='') {
     const mask=value=>addresses(value,address=>prefix+(links.push(address)-1)+'__');
     const skip=!/\p{Script=Han}/u.test(text)&&!/\p{L}/u.test(addresses(text,()=>''));
     const wire=mask(text), count=links.length;
-    const restore=value=>{
-        const out=value.replace(new RegExp(prefix+'(\\d+)__','gi'),(token,i)=>i<count?links[Number(i)]:token);
-        if(out.toUpperCase().includes(prefix))throw Error('链接或邮箱占位符异常，请核对原文后重试');
-        return out;
+    // A reply can omit the sender's links. A translation must retain every
+    // source occurrence exactly once, even when two addresses are identical.
+    const restore = (value, translate = true) => {
+      const seen = new Set();
+      const out = value.replace(new RegExp(prefix + '(\\d+)__', 'gi'), (token, index) => {
+        const id = Number(index);
+        if (id >= count || (translate && seen.has(id))) return token;
+        seen.add(id);
+        return links[id];
+      });
+      if ((translate && seen.size !== count) || out.toUpperCase().includes(prefix))
+        throw Error('链接或邮箱占位符异常，请核对原文后重试');
+      return out;
     };
     return {text:wire,context:context.map(mask),instruction:mask(instruction),restore,skip};
 }
@@ -38,7 +47,7 @@ function signal(source){
    const safe=isolate(input.text,input.context??[],input.prompt??'');
    if(safe.skip && (input.mode??'translate')==='translate')return input.text;
    const result=await translateTracked({...input,text:safe.text,context:safe.context,prompt:safe.instruction},fetcher,signal,trail);
-   return safe.restore(result);
+   return safe.restore(result,input.mode!=='reply');
  }`);
 }
 function entityDifference(source,translation) {
