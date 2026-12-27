@@ -197,6 +197,48 @@ internal static partial class Core
         Console.WriteLine("PASS unread preview follows per-page changes at a stable total");
     }
 
+    sealed class PositionProbe : NativeWindow, IDisposable
+    {
+        public int Requests;
+        public PositionProbe(Form window) => AssignHandle(window.Handle);
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0046) Requests++; // WM_WINDOWPOSCHANGING
+            base.WndProc(ref m);
+        }
+        public void Dispose() => ReleaseHandle();
+    }
+
+    static void CheckStackMoves()
+    {
+        var tab = new Tab { key = "layout", name = "layout" };
+        tabs.Add(tab);
+        try {
+            ConfirmUnread(tab, 0, new());
+            ConfirmUnread(tab, 1, new());
+            ReplyCard.Update(new PatchPage(), tab, "layout", "fixture", false);
+            var reply = ReplyCard.Open.Single();
+            var previous = reply.Bounds;
+            using var fixedWindow = new PositionProbe(UnreadCard.Open.Single());
+            using var movedWindow = new PositionProbe(reply);
+            ReplyCard.Stack();
+            if (fixedWindow.Requests != 0 || movedWindow.Requests != 0)
+                throw new Exception("Repeated SetWindowPos for stationary cards");
+            reply.SetBoundsNoActivate(reply.Left - 5, reply.Top - 5, reply.Width, reply.Height);
+            if (reply.Bounds == previous) throw new Exception("Failed to offset the reply");
+            movedWindow.Requests = 0;
+            ReplyCard.Stack();
+            if (reply.Bounds != previous || movedWindow.Requests == 0 || fixedWindow.Requests != 0)
+                throw new Exception("Stack must move only the misplaced card");
+            Console.WriteLine("PASS only displaced cards receive native positioning requests");
+        }
+        finally {
+            foreach (var card in ReplyCard.Open.ToList()) card.Dispose();
+            UnreadCard.Dismiss(tab);
+            tabs.Remove(tab);
+        }
+    }
+
     [STAThread]
     static void Main(string[] args)
     {
@@ -229,6 +271,7 @@ internal static partial class Core
         Check(UnreadCard.TakeChime(100) && !UnreadCard.TakeChime(2099) && UnreadCard.TakeChime(2100), "burst chime");
         CheckMutedMirrors();
         CheckBalancedSources();
+        CheckStackMoves();
         var cards = UnreadCard.Open;
         Tab Add(string key) {
             var t = new Tab { id = tabs.Count, key = key, name = key, type = "browser" };

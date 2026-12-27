@@ -47,13 +47,20 @@ internal static partial class Core
         }
         public static void Stack()
         {
+            if (UnreadCard.Open.Count == 0 && open.Count == 0) return;
             var area=Screen.FromHandle(hostHwnd).WorkingArea;
             int x=area.Right-14,y=area.Bottom-14;
-            foreach(var card in UnreadCard.Open.Cast<NotificationCard>().Concat(open)){
+            void Place(NotificationCard card)
+            {
                 if(y-card.Height<area.Top){x-=card.Width+10;y=area.Bottom-14;}
-                card.SetBoundsNoActivate(Math.Max(area.Left,x-card.Width),y-card.Height,card.Width,card.Height);
+                int left = Math.Max(area.Left, x-card.Width), top = y-card.Height;
+                // 即使坐标不变，SetWindowPos 也会触发原生窗口消息。首次定位仍需创建句柄。
+                if (!card.IsHandleCreated || card.Left != left || card.Top != top)
+                    card.SetBoundsNoActivate(left, top, card.Width, card.Height);
                 y-=card.Height+10;
             }
+            foreach (var card in UnreadCard.Open) Place(card);
+            foreach (var card in open) Place(card);
         }
         bool Live()=>Live(Page,context,tab);
         static bool Live(PatchPage Page,int context,Tab tab)=>!quitting && tabs.Contains(tab) && Page.ctx==context && !Page.cdp.Closed &&
