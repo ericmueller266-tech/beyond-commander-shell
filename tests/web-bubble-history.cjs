@@ -29,6 +29,24 @@ test('Han warnings use the send language and never become cached translations',a
  assert.ok(await f.draw('in','你好'));
  assert.equal(f.calls(),5);
 });
+test('another tab clearing the cache prevents late writes into the new epoch',async()=>{
+ const {context:c,draw,db}=fixture(),saved=[];
+ let finish;
+ c.setCachedBubble=(src,to,out)=>saved.push(out);
+ c.request=()=>({started:true,cancel(){},promise:new Promise(resolve=>{finish=resolve})});
+ await draw('1','First message');
+ c.cacheEpoch++;
+ finish('旧译文');
+ await new Promise(setImmediate);
+ assert.equal(db.size,0);
+ assert.deepEqual(saved,[]);
+ await draw('2','Second message');
+ finish('新译文');
+ await new Promise(setImmediate);
+ assert.equal(db.size,1);
+ assert.deepEqual(saved,['新译文']);
+});
+
 test('hover promotes a pending history row once',async()=>{
  const {context:c}=fixture();
  let row,promotions=0;

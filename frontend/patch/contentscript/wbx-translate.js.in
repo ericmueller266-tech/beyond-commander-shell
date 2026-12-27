@@ -1201,7 +1201,7 @@ function looksLikeAnswer(text, source) {
     function messageList(fresh = false) {
         const now = Date.now();
         if (fresh || !msgListCache || now - msgListTime > 1500) {
-            msgListCache = [...candidates()].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+            msgListCache = byMessagePosition(candidates());
             msgListTime = now;
         }
         return msgListCache.filter(e => e.isConnected);

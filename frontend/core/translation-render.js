@@ -180,7 +180,7 @@
             entry = { job, watchers: 0, started: () => !!job.started };
             entry.promise = job.promise.then(out => {
                 if(scope&&out&&!cancelled&&sig===configRev&&epochAtStart===cacheEpoch)historyCache.set(historyKey,JSON.stringify({text:out,lostContext:job.lostContext}));
-                if (persist && !cancelled && !job.lostContext && sig === configRev && scope===webChatKey() && !correctionFor(cfg.workbench,{scope,lane:'bubble',source:src,to,variant:memoryVariant})) setCachedBubble(src, to, out, contextMessages,incoming);
+                if (persist && epochAtStart === cacheEpoch && !cancelled && !job.lostContext && sig === configRev && scope===webChatKey() && !correctionFor(cfg.workbench,{scope,lane:'bubble',source:src,to,variant:memoryVariant})) setCachedBubble(src, to, out, contextMessages,incoming);
                 return out;
             });
             entry.promise.catch(() => {}).finally(() => { if (pendingBubbles.get(pk) === entry) pendingBubbles.delete(pk); const i = orphanJobs.indexOf(pk); if (i >= 0) orphanJobs.splice(i, 1); });
@@ -230,7 +230,7 @@
             }
         }
         if (!warningsOnly && cfg.translationContext > 0 && usesContext(cfg.bubble)) {
-            msgListCache = [...found].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+            msgListCache = byMessagePosition(found);
             msgListTime = Date.now();
         }
         for (const el of found) translateBubble(el,false,warningsOnly);

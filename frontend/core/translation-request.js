@@ -14,7 +14,7 @@
         const instruction=webInstruction(which,text,to,customPrompt==='reply'?'reply':'translate');
         const safe=isolate(text,contextMessages,instruction);
         if(customPrompt!=='reply' && safe.skip)return {promise:Promise.resolve(text),cancel(){}};
-        const cacheKey = JSON.stringify([configRev,provider,isAIProvider(provider)?[webChatKey(),instructionHash(instruction),opts.author||'']:null, which, to, text, contextMessages, customPrompt ? 'reply' : '', opts.provider || '', opts.strict ? 'strict' : '', opts.lastFromMe ? 'me' : '']);
+        const cacheKey = JSON.stringify([configRev,cacheEpoch,provider,isAIProvider(provider)?[webChatKey(),instructionHash(instruction),opts.author||'']:null, which, to, text, contextMessages, customPrompt ? 'reply' : '', opts.provider || '', opts.strict ? 'strict' : '', opts.lastFromMe ? 'me' : '']);
         if (force) cache.delete(cacheKey);
         if (!force && cache.has(cacheKey)) {
             metric(which, provider, 'cache');
