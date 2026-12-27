@@ -33,16 +33,19 @@ section,aside,button{pointer-events:auto}
 section{height:100%;display:flex;align-items:center;gap:4px;background:var(--composer-bg);color:var(--composer-fg);cursor:text}
 textarea::placeholder{color:var(--composer-fg);opacity:.64}
 button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-textarea{min-width:0;flex:1;resize:none;border:0;outline:0;background:transparent;color:inherit;font:16px/21px var(--composer-font);padding:0;margin:0;caret-color:#21c063;max-height:100%;white-space:pre-wrap;overflow-wrap:anywhere}
+textarea{min-width:0;flex:1;resize:none;border:0;outline:0;background:transparent;color:inherit;font:16px/21px var(--composer-font);padding:0;margin:0;caret-color:#21c063;max-height:100%;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;scrollbar-width:thin}
+textarea::-webkit-scrollbar{width:4px}
+textarea::-webkit-scrollbar-thumb{background:color-mix(in srgb,currentColor 28%,transparent);border-radius:4px}
+textarea::-webkit-scrollbar-button{display:none}
 button{white-space:nowrap;cursor:pointer;border:0;border-radius:18px;padding:4px 8px;font:12px/1.4 var(--b-font,"Microsoft YaHei UI",sans-serif);background:var(--b-subtle,transparent);color:var(--b-text,var(--composer-fg))}
 button:disabled{opacity:.6;cursor:default}
 button:hover{filter:brightness(.96)}
-[data-safe=shield]{color:var(--accent);background:transparent;display:flex;align-items:center;gap:5px;height:100%;min-width:28px;justify-content:center;padding:0 5px}
-[data-safe=send]{border-radius:50%;background:#21c063;color:#071810;display:grid;place-items:center;height:26px;width:26px;padding:0}
-[data-safe=send].external{position:fixed}
+[data-safe=shield]{color:var(--accent);background:transparent;display:flex;align-items:center;height:100%;min-width:28px;justify-content:center;padding:0 5px}
+[data-safe=send]{border-radius:8px;background:linear-gradient(135deg,#1675ff,#3055db);color:white;display:grid;place-items:center;height:26px;width:26px;padding:0;flex:none}
+[data-safe=send].external{position:fixed;border-radius:50%}
 svg{width:15px;height:15px;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;fill:none}
 [data-safe=shield] svg{width:17px;height:17px}
-[data-safe=send] svg{fill:currentColor}
+[data-safe=send] svg{stroke-width:2.1}
 .external svg{width:21px;height:21px}
 aside button{background:transparent;color:var(--accent);font-weight:600}
 aside button:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
@@ -75,9 +78,8 @@ aside{position:fixed;display:flex;align-items:center;flex-wrap:wrap;gap:5px;max-
         field.focus({preventScroll:true});
     };
     icon(shield,'M12 2 3 6v6q0 6 9 10 9-4 9-10V6ZM8 12l3 3 5-6');
-    const label=make('span','',shield);
     const send=button(bar,'send','');
-    icon(send,'M3 3 21 12 3 21 4 14 14 12 4 10Z');
+    icon(send,'M21 3 14 21 10 14 3 10 21 3ZM10 14 21 3');
     const tray=make('aside',null,root);
     const status=make('span','',tray);status.dataset.safe='status';status.setAttribute('role','status');
     const back=button(tray,'back','恢复原文');
@@ -85,5 +87,5 @@ aside{position:fixed;display:flex;align-items:center;flex-wrap:wrap;gap:5px;max-
     swap.hidden=true;
     for(const type of ['keydown','keyup','keypress','input','beforeinput','paste','click','compositionstart','compositionend'])
         root.addEventListener(type,e=>{if(e.key!=='Escape')e.stopPropagation();});
-    return {host,root,field,shield,label,send,tray,status,back,swap};
+    return {host,root,field,shield,send,tray,status,back,swap};
 }

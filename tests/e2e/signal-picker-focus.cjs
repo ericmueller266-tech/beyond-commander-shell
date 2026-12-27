@@ -118,6 +118,8 @@ fs.writeFileSync(html,`<!doctype html><meta charset="utf-8"><style>
     assert.equal((await panel.snapshot()).field.visible,true);
     await closeAndPressEnter(false,1);
     await panel.until(s=>s.field.focused && s.field.value==='What is this? 😎');
+    assert.equal((await panel.snapshot()).shield.value,'');
+    assert.match((await panel.snapshot()).shield.label,/核对.*英语/);
     assert.doesNotMatch((await panel.snapshot()).status.value,/输入区或引用已变化/);
     assert.deepEqual(await page.evaluate(()=>sent),[]);
     assert.equal((await page.locator('.ql-editor').innerText()).trim(),'');
@@ -172,6 +174,31 @@ fs.writeFileSync(html,`<!doctype html><meta charset="utf-8"><style>
     await panel.until(s=>s.field.value==='Draft A😎');
     assert.equal((await page.locator('.ql-editor').innerText()).trim(),'');
     assert.deepEqual(await page.evaluate(()=>sent),['What is this? 😎😎','Next']);
-    console.log('PASS Signal modal picker focus, translation and reviewed send');
+    const viewport=page.locator('.ql-container');
+    await page.addStyleTag({content:`
+      html,body{height:100%;margin:0}
+      .CompositionArea{position:fixed;bottom:8px;margin:0;align-items:flex-end}
+      .ql-clipboard,.ql-tooltip{position:absolute;left:-10000px}
+      .ql-container{max-height:72px;overflow-y:auto;width:275px}
+      .ql-editor{box-sizing:border-box;width:100%}
+    `});
+    await page.waitForFunction(()=>document.querySelector('#bt-safe-composer').getBoundingClientRect().width===275);
+    const multiline=Array.from({length:12},(_,i)=>'Message '+i).join('\n');
+    await panel.fill('field',multiline);
+    await panel.until(s=>s.field.height>40);
+    const {field,shield,send}=await panel.snapshot();
+    const box=await viewport.boundingBox();
+    for(const item of [field,shield,send]){
+      assert(item.clickable && item.y-item.height/2>=box.y-1 && item.y+item.height/2<=box.y+box.height+1,
+        'input and controls should stay in the visible Signal editor');
+    }
+    assert(field.scrollHeight>field.height);
+    assert.equal(await viewport.evaluate(n=>n.scrollHeight>n.clientHeight),false,'no second scrollbar');
+    await page.keyboard.press('Control+End');
+    await panel.until(s=>s.field.scrollTop>0);
+    await panel.fill('field','Short');
+    await panel.until(s=>s.field.height===21 && s.field.scrollHeight<=21);
+    assert.equal((await page.locator('.ql-editor').innerText()).trim(),'');
+    console.log('PASS Signal modal picker focus, translation, reviewed send and narrow multiline editor');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

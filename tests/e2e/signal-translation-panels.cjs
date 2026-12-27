@@ -149,6 +149,7 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     await target.click();
     const sendLanguage=page.locator('#signalTranslationBar select').filter({has:page.locator('option[value="zh-CN"]')}).first();
     await sendLanguage.selectOption('tr');
+    assert.equal(await rail.locator('.bt-rail-language').textContent(),'土');
     assert.equal(await target.locator('span').innerText(),'土耳其语');
     await sendLanguage.selectOption('zh-CN');
     assert.equal(await target.getAttribute('data-language'),'zh-CN');
@@ -196,7 +197,7 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
         await rail.locator('[data-bt-action=collapse]').click();
         const tab=rail.getByRole('button',{name:'展开侧边栏'});
         const rect=await tab.boundingBox(),view=await box('#conversationView');
-        assert.equal(await tab.textContent(),'B');
+        assert.equal(await tab.textContent(),'英');
         assert.equal(rect.width,22);
         assert.equal(rect.height,72);
         assert.ok(Math.abs(rect.y+rect.height/2-view.y-view.height/2)<1);

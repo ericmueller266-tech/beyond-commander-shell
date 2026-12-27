@@ -828,7 +828,27 @@ const sched = { limit: 2, backgroundLimit: 1, active: 0, background: 0, queue: w
     }
 // #include core/translation-session.js
     function webLabel(){return __btContextInfo.label||labelFor(cfg.workbench,environmentScope(),__btContextInfo.identified?'当前工作区':'工作区未识别');}
-    function paintWebEnvironment(){const label=webLabel(),language=LANGS.find(([id])=>id===cfg.lang)?.[1]||cfg.lang;if(rail){rail.dataset.workspaceColor=label.color;const brand=rail.querySelector('.bt-rail-brand');paintRailLanguage(brand,cfg.lang,LANGS);if(brand)brand.title='发送语言 · '+language+' · '+label.title+' · '+BT_UI_VERSION;}if(bar){bar.dataset.workspaceColor=label.color;const n=bar.querySelector('.bt-ws-name');if(n)n.textContent=label.title;}if(tab){tab.dataset.color=label.color;tab.title='展开侧边栏 · '+label.title+' · '+language;}paintStripInfo();}
+    function paintWebRail(label=webLabel()){
+        const id=editor?.isConnected && !btSite.pendingThread?.(context) && (messageRules.hasThread?.() ?? true) ? cfg.lang : null;
+        const language=id && (LANGS.find(([value])=>value===id)?.[1] || id);
+        const brand=rail?.querySelector('.bt-rail-brand');
+        paintRailLanguage(brand,id,LANGS);
+        paintRailLanguage(tab?.querySelector('.bt-rail-language'),id,LANGS,true);
+        if(brand)brand.title=(language?'发送语言 · '+language:'出海指挥舱')+' · '+label.title+' · '+BT_UI_VERSION;
+        if(tab)tab.title='展开侧边栏 · '+label.title+(language?' · '+language:'');
+    }
+    function paintWebEnvironment(){
+        const label=webLabel();
+        paintWebRail(label);
+        if(rail)rail.dataset.workspaceColor=label.color;
+        if(bar){
+            bar.dataset.workspaceColor=label.color;
+            const n=bar.querySelector('.bt-ws-name');
+            if(n)n.textContent=label.title;
+        }
+        if(tab)tab.dataset.color=label.color;
+        paintStripInfo();
+    }
     const sharedLibrary=new TranslationLibraryClient(async payload=>{const result=await chrome.runtime.sendMessage({channel:'__bt_translation_library_v46',request:payload});if(!result?.ok)throw Error(result?.error||'本机统一库未连接');return result.value;},cfg.workbench.sharedRevision);
     async function mergeWebLibrary(deletedId=null){if(typeof deletedId==='string')dropPendingWebShared(deletedId);for(const id of commanderIds(cfg.savedKeys)){
         if(cfg.workbench.pendingShared?.[id])dropPendingWebShared(id);
@@ -1075,6 +1095,7 @@ function looksLikeAnswer(text, source) {
             if (next) chatRevision++;
             invalidate();
             editor = next; context = mark; observed = value(next); editRev++;applyWebSessionPreferences();
+            paintWebRail();
             restoreDraft?.();
             scheduleReverse(); schedulePreview(); anchorStrip();
         }
@@ -2803,7 +2824,7 @@ insertPhrase:async(text,context)=>{const el=sync();if(!el||productContext()!==co
         if (!bar?.isConnected) return;
         for (const w of LANES) { const r = barRefs[w]; if(r){const chosen=Array.from(r.sel.options).some(o=>o.value===cfg[w])?cfg[w]:'off';if(r.sel.value!==chosen)r.sel.value=chosen;} if (r?.dest) r.dest.textContent = laneDestination(cfg[w]); }
         if (barLang && barLang.value !== cfg.lang) barLang.value = cfg.lang;
-        paintRailLanguage(rail?.querySelector('.bt-rail-brand'),cfg.lang,LANGS);
+        paintWebRail();
         if (barMode && barMode.value !== cfg.sendMode) barMode.value = cfg.sendMode;
         paintMetrics(); paintStripInfo();
     }
@@ -3186,7 +3207,6 @@ function smallRail(){
         const brand = make('button', null, rail);
         brand.type='button'; brand.className='bt-rail-brand'; brand.dataset.version=BT_UI_VERSION;
         brand.onclick=()=>openDock('translate');
-        paintRailLanguage(brand,cfg.lang,LANGS);
         railButton('translate', '翻译', 'globe', () => openDock('translate'), '翻译设置：通道、发送语言、语气、回车发送方式');
         railButton('replies', '回复', 'toolbox', () => openDock('replies', { focus: true }), '快捷回复：点一下填入输入框');
         if (btSite.crm || btSite.desktop) railButton('crm', '客户', 'user', () => { const open = crmOpen(); if (!open && cfg.dockOpen) { cfg.dockOpen = false; save(); } crmCommand(open ? 'close' : 'open'); setTimeout(() => { paintDock(); anchorStrip(); }, 0); }, '客户资料与跟进记录');
@@ -3538,7 +3558,7 @@ function webPulse(key,on){
         // ---- collapsed handle ----
         tab = make('button', null, ui);
         tab.id = 'ct-tab'; tab.dataset.trOwned = '1'; tab.type = 'button';
-        btIcon('chevLeft', tab); make('span', 'B', tab);
+        btIcon('chevLeft', tab); make('span', null, tab).className='bt-rail-language';
         tab.setAttribute('aria-label', '展开侧边栏');
         tab.addEventListener('click', () => setBarCollapsed(false));
 

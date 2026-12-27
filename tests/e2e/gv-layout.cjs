@@ -150,5 +150,89 @@ const layout=`<!doctype html><meta charset="utf-8"><style>gv-message-list,gv-mes
  assert.equal(await page.evaluate(()=>gvClicks.length),3);
  assert.deepEqual(errors,[]);
  console.log('PASS GV Escape clicks only the active account Messages link without document navigation');
+ await page.goto(conversation);
+ const mediaPanel=await require('../fixtures/safe-panel.cjs')(page,session);
+ await page.evaluate(()=>{
+   const entry=document.querySelector('gv-message-entry');
+   entry.insertAdjacentHTML('beforeend','<button id="mms" aria-label="发送消息"><span>彩信</span></button>');
+   window.sent=[];
+   entry.querySelector('#mms').onclick=()=>{
+     const field=entry.querySelector('textarea');
+     sent.push(field.value);
+     field.value='';
+     field.dispatchEvent(new Event('input',{bubbles:true}));
+     entry.querySelector('gv-attachment-preview')?.remove();
+   };
+ });
+ const image=async (wrapped=false)=>{
+   await page.evaluate(wrapped=>{
+     const preview=document.createElement('gv-attachment-preview');
+     const img=new Image(48,48);
+     img.src='data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"/>';
+     const parent=wrapped?preview.appendChild(document.createElement('button')):preview;
+     parent.append(img);
+     document.querySelector('.message-input-container').prepend(preview);
+     return img.decode();
+   },wrapped);
+   await mediaPanel.until(s=>s.field.clickable);
+ };
+ const mms=page.locator('#mms span');
+ await image();
+ await mms.click();
+ await page.waitForFunction(()=>sent.length===1,null,{timeout:3000});
+ await image(true);
+ await page.locator('#mms').evaluate(b=>b.removeAttribute('aria-label'));
+ await mediaPanel.click('field');
+ await page.keyboard.press('Enter');
+ await page.waitForFunction(()=>sent.length===2,null,{timeout:3000});
+ assert.deepEqual(await page.evaluate(()=>sent),['','']);
+ await image();
+ await editor.evaluate(el=>{el.value='旧草稿';});
+ await mms.click();
+ assert.equal(await editor.inputValue(),'旧草稿');
+ await editor.evaluate(el=>{el.value='';});
+ hooks.verifyDraft=async data=>{
+   assert.equal(data.stage,'media');
+   await page.locator('gv-attachment-preview img').evaluate(n=>n.replaceWith(n.cloneNode(true)));
+   return 'ok';
+ };
+ await mms.click();
+ await page.getByText('无法确认附件说明为空，未发送',{exact:true}).waitFor({timeout:3000});
+ delete hooks.verifyDraft;
+ assert.deepEqual(await page.evaluate(()=>sent),['','']);
+ await mediaPanel.fill('field','Photo caption');
+ await mms.click();
+ await page.waitForFunction(()=>sent.length===3,null,{timeout:3500});
+ assert.deepEqual(await page.evaluate(()=>sent),['','','Photo caption']);
+ await mediaPanel.until(s=>s.field.value==='');
+ await page.evaluate(()=>{
+   document.querySelector('#mms').insertAdjacentHTML('afterbegin','<mat-icon>send</mat-icon>');
+   const tile=document.createElement('gv-attachment-preview');
+   tile.style.cssText='display:block;width:48px;height:48px;background-image:url("data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==")';
+   document.querySelector('.message-input-container').prepend(tile);
+ });
+ await mms.click();
+ await page.waitForFunction(()=>sent.length===4,null,{timeout:3000});
+ assert.deepEqual(await page.evaluate(()=>sent),['','','Photo caption','']);
+ await image();
+ const warning=page.getByText('无法确认附件说明为空，未发送',{exact:true});
+ await warning.waitFor({state:'hidden',timeout:7500});
+ hooks.verifyDraft=async data=>{
+   assert.equal(data.stage,'media');
+   await mediaPanel.fill('field','Late caption');
+   return 'ok';
+ };
+ await mms.click();
+ await warning.waitFor({timeout:3500});
+ delete hooks.verifyDraft;
+ assert.equal((await mediaPanel.snapshot()).field.value,'Late caption');
+ assert.deepEqual(await page.evaluate(()=>sent),['','','Photo caption','']);
+ await mediaPanel.click('field');
+ await page.keyboard.press('Enter');
+ await page.waitForFunction(()=>sent.length===5,null,{timeout:3500});
+ assert.deepEqual(await page.evaluate(()=>sent),['','','Photo caption','','Late caption']);
+ await page.locator('#mms').evaluate(b=>b.remove());
+ console.log('PASS GV image click / Enter, unchanged attachment, stale draft and caption');
+ assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1)});

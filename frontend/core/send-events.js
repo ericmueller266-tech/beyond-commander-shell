@@ -159,7 +159,7 @@ function installSendGate() {
           ticket=machine.approved;
           // Only the actual dispatch can consume a draft. Switching chats
           // during an earlier host read must still preserve the unsent text.
-          ticket.state.onDispatch?.();
+          ticket.state.onDispatch?.(button);
         });
         return !!passed && (!ticket.submitted || submitted);
       } finally {
@@ -441,14 +441,21 @@ function installSendGate() {
   // an empty editor. Only the final synchronous dispatch borrows focus.
   function sendImages(el, stillEmpty, handoff) {
     const images = btSite.stagedImages?.(el);
-    if (!images || !composerAdapter.isEnterOnly(el,handoff?.active())) return;
+    if (!images) return;
+    const button=btSite.enterOnly ? null : composerAdapter.buttonFor(el);
+    const targetReady=()=>{
+      if (!button) return composerAdapter.isEnterOnly(el,handoff?.active());
+      const action=composerAdapter.nativeAction(button);
+      return action?.editor===el && !action.voice && !action.text && composerAdapter.buttonFor(el)===button;
+    };
+    if (!targetReady()) return;
     const rev = configRev, safe = watchComposer(el);
     const sources = images.map(node => node.currentSrc);
-    void machine.releaseMedia(el, null, () => {
+    void machine.releaseMedia(el, button, () => {
       const current = btSite.stagedImages(el);
       return current?.length === images.length &&
         images.every((node, i) => node === current[i] && node.currentSrc === sources[i]) &&
-        composerAdapter.isEnterOnly(el,handoff?.active()) && !writing && !outgoing && !machine.ime && !composing &&
+        targetReady() && !writing && !outgoing && !machine.ime && !composing &&
         !document.hidden && strictGuardReady() && !offline() && configRev === rev &&
         (stillEmpty ? stillEmpty() && safe() : safe.body());
     }, '', handoff);
@@ -499,7 +506,7 @@ function installSendGate() {
         const surface = composerAdapter.nativeAction(button);
         return surface?.editor === el && surface.button === button && button.form === form && !button.disabled &&
           surface.text === native.text && surface.voice===native.voice &&
-          !document.hidden && strictGuardReady() && !offline() && safe();
+          !safeComposer?.hasCaption(el) && !document.hidden && strictGuardReady() && !offline() && safe();
       }, native.text);
       return true;
     }
