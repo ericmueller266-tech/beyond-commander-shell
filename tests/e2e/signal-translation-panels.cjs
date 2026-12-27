@@ -431,6 +431,30 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     assert.deepEqual(prompts,[]);
     assert.deepEqual(await page.evaluate(()=>sent),['Back in chat']);
     const app=read('app.js');
+    const recoveryPage=await browser.newPage();
+    await recoveryPage.setContent('<textarea id="composerInput"></textarea><div id="attachTray"></div>');
+    await recoveryPage.addScriptTag({content:[
+      read('picker-dom.js').replace('export function el','function el'),
+      read('recipient-guard.js').replaceAll('export function ','function '),
+      "const $=s=>document.querySelector(s),state={activeId:'a',loadedId:'a',headerId:'a',composerId:'a',pendingAttachments:[]};",
+      "const workspaceTools=null,toast=()=>{},autoGrow=()=>{},updateSendEnabled=()=>{},renderReplyBanner=()=>{},iconForKind=()=>'',isEditableImage=()=>false;",
+      app.slice(app.indexOf('const conversationDrafts = new Map();'),app.indexOf('function messageBelongsToActive(')),
+      app.slice(app.indexOf('function viewOnceEligible()'),app.indexOf('function updateSendEnabled('))
+    ].join('\n')});
+    const composer=recoveryPage.locator('#composerInput');
+    await composer.fill('Next message');
+    await recoveryPage.evaluate(()=>recoverFailedDraft('a','',[
+      {id:1,kind:'image',fileName:'photo.png',contentType:'image/png',viewOnce:true}
+    ]));
+    const recover=recoveryPage.getByRole('button',{name:/恢复未确认草稿/});
+    await recover.click();
+    assert.equal(await composer.inputValue(),'Next message');
+    await composer.fill('');
+    await recover.click();
+    assert.equal(await recoveryPage.locator('.attach-prev-viewonce').getAttribute('aria-pressed'),'true');
+    assert.equal(await recover.count(),0);
+    await recoveryPage.close();
+    console.log('PASS Signal recovery button keeps the next draft and restores view-once after explicit click');
     const picker=app.slice(app.indexOf('function insertEmoji(ch)'),app.indexOf('function renderEmojiPicker('));
     await page.evaluate(source=>{
       const $=selector=>document.querySelector(selector),bumpEmojiFreq=()=>{};

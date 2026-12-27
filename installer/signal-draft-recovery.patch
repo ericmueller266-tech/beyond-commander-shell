@@ -1,0 +1,158 @@
+diff --git a/public/app.js b/public/app.js
+--- a/public/app.js
++++ b/public/app.js
+@@ -1438,13 +1438,14 @@
+     for (let i = 0; i < raw.length; i++) {
+       const a = raw[i];
+-      if (!a || a.pending || a.error || a.kind === 'voice') continue; // voice notes don't re-upload cleanly
+-      try {
+-        const res = await fetch('/api/attachments/' + encodeURIComponent(msg.id) + '/' + i);
+-        if (!res.ok) continue;
+-        const blob = await res.blob();
+-        if (blob.size > 95 * 1024 * 1024) continue;
+-        const contentType = a.contentType || blob.type || 'application/octet-stream';
+-        attachments.push({ fileName: outgoingAttachmentName(a.fileName || 'file', contentType, i), contentType, base64: await blobToBase64(blob) });
+-      } catch {}
++      // The picker confirmed the entire attachment list, including the caption.
++      if (!a || a.pending || a.error || a.kind === 'voice') throw new Error('有附件未就绪或不支持转发，整条消息未发送');
++      const res = await fetch('/api/attachments/' + encodeURIComponent(msg.id) + '/' + i);
++      if (!res.ok) throw new Error('附件读取失败，整条消息未发送');
++      const blob = await res.blob();
++      if (!blob.size || blob.size > 95 * 1024 * 1024) throw new Error('附件为空或过大，整条消息未发送');
++      const base64 = await blobToBase64(blob);
++      if (!base64) throw new Error('附件读取失败，整条消息未发送');
++      const contentType = a.contentType || blob.type || 'application/octet-stream';
++      attachments.push({ fileName: outgoingAttachmentName(a.fileName || 'file', contentType, i), contentType, base64 });
+     }
+     const text = (msg.text || '').trim();
+@@ -2215,4 +2216,7 @@
+ let openToken = 0;
+ const conversationDrafts = new Map();
++// Keep the next draft in place. An unconfirmed send must never become part of it.
++const failedDrafts = new Map();
++const fileReads = new Map();
+ function captureComposerDraft(id) {
+   if (!id || state.editing) return;
+@@ -2237,13 +2241,32 @@
+ }
+ function recoverFailedDraft(id, text, attachments = [], replyTo = null) {
+-  if (state.activeId === id) captureComposerDraft(id);
+-  const current = conversationDrafts.get(id) || { text: '', attachments: [], replyTo: null };
+-  conversationDrafts.set(id, {
+-    text: current.text || text,
+-    needsReview: !!current.needsReview,
+-    attachments: [...new Set([...attachments, ...current.attachments])],
+-    replyTo: current.replyTo || replyTo,
+-  });
+-  if (state.activeId === id) restoreComposerDraft(id);
++  if (!text && !attachments.length && !replyTo) return;
++  const active = state.activeId === id;
++  const editable = active && !state.editing && state.composerId === id && !state.threadLoading;
++  const draft = { text, attachments, replyTo, needsReview: true };
++  const occupied = editable
++    ? $('#composerInput').value || state.pendingAttachments.length || state.replyTo
++    : active || conversationDrafts.has(id);
++  if (occupied || fileReads.has(id)) {
++    const waiting = failedDrafts.get(id) || [];
++    waiting.push(draft);
++    failedDrafts.set(id, waiting);
++    if (editable) renderPending();
++    return;
++  }
++  conversationDrafts.set(id, draft);
++  if (editable) restoreComposerDraft(id);
++}
++function restoreFailedDraft(id) {
++  const waiting = failedDrafts.get(id);
++  if (!waiting?.length || state.activeId !== id || state.sending || state.editing || fileReads.has(id) || !recipientMatches(state)) return;
++  if ($('#composerInput').value || state.pendingAttachments.length || state.replyTo) {
++    toast('请先处理当前草稿、附件或引用，再恢复上条消息', true);
++    return;
++  }
++  conversationDrafts.set(id, waiting.shift());
++  if (!waiting.length) failedDrafts.delete(id);
++  restoreComposerDraft(id);
++  toast('已恢复未确认的草稿，请核对桌面端记录，避免重复发送', true);
+ }
+ function messageBelongsToActive(msg) {
+@@ -2661,7 +2684,16 @@
+ }
+-
+-async function addPendingFiles(fileList, { editImages = false } = {}) {
++// Keep the read count per chat while another send may still fail.
++async function addPendingFiles(fileList, options) {
+   const id = state.activeId;
+   if (!id) return;
++  fileReads.set(id, (fileReads.get(id) || 0) + 1);
++  try { await stageFiles(id, fileList, options); }
++  finally {
++    const left = fileReads.get(id) - 1;
++    if (left) fileReads.set(id, left);
++    else fileReads.delete(id);
++  }
++}
++async function stageFiles(id, fileList, { editImages = false } = {}) {
+   const files = Array.from(fileList || []);
+   if (!files.length) return;
+@@ -2699,5 +2731,10 @@
+       if (state.activeId === id) {
+         state.pendingAttachments.push(item); renderPending();
+-      } else recoverFailedDraft(id, '', [item]);
++      } else {
++        // This file belongs to the draft being composed, not to a failed send.
++        const draft = conversationDrafts.get(id) || { text: '', attachments: [], replyTo: null };
++        draft.attachments.push(item);
++        conversationDrafts.set(id, draft);
++      }
+     } catch (err) {
+       toast(err.message || `无法读取“${file.name || '文件'}”`, true);
+@@ -2753,8 +2790,12 @@
+ }
+ function renderPending() {
+-  if (!viewOnceEligible()) for (const item of state.pendingAttachments) item.viewOnce = false;
++  const id = state.activeId;
++  const count = failedDrafts.get(id)?.length || 0;
+   const tray = $('#attachTray');
+-  if (!state.pendingAttachments.length) { tray.replaceChildren(); tray.classList.add('hidden'); return; }
++  if (!state.pendingAttachments.length && !count) { tray.replaceChildren(); tray.classList.add('hidden'); return; }
+   const frag = document.createDocumentFragment();
++  if (count) frag.appendChild(el('button', {
++    type: 'button', text: '恢复未确认草稿（' + count + '）', onclick: () => restoreFailedDraft(id),
++  }));
+   for (const item of state.pendingAttachments) {
+     const thumb = item.kind === 'image' && item.previewUrl
+@@ -2763,5 +2804,5 @@
+     frag.appendChild(el('div', { class: 'attach-prev' }, [
+       thumb,
+-      el('span', { class: 'attach-prev-name', text: item.fileName }),
++      el('span', { class: 'attach-prev-name', text: (item.viewOnce ? '① ' : '') + item.fileName }),
+       isEditableImage({ type: item.contentType }) ? el('button', { class: 'attach-prev-edit', type: 'button', text: '编辑', title: '裁剪或标记图片', onclick: () => editPendingImage(item) }) : null,
+       el('button', {
+@@ -2932,6 +2973,7 @@
+   // What Signal stores is plain text + formatting ranges, so the composer's
+   // "_italic_ :shrug:" syntax is resolved here, once, and both halves are sent.
+-  // `raw` is kept to restore the box verbatim if the send fails.
+-  const raw = input.value.trim();
++  // Keep whitespace in the recovery copy, separate from the formatted body.
++  const original = input.value;
++  const raw = original.trim();
+   const { text, bodyRanges } = parseFormatting(raw);
+   const attachments = state.pendingAttachments.slice();
+@@ -2942,5 +2984,9 @@
+   }
+   if ((!text && !attachments.length) || !state.activeId || state.threadLoading || state.sending) return;
+-  const viewOnce = attachments.length === 1 && !!attachments[0].viewOnce;
++  const viewOnce = attachments.some(item => item.viewOnce);
++  if (viewOnce && attachments.length !== 1) {
++    toast('单次查看的媒体必须单独发送，请移除其他附件', true);
++    return;
++  }
+   if (viewOnce && (raw || state.replyTo || !viewOnceEligible())) {
+     toast(raw ? '单次查看的图片 / 视频不能带文字：请先删掉输入框里的文字，或关闭“单次查看”' : '单次查看不能作为回复发送：请先取消回复，或关闭“单次查看”', true);
+@@ -3029,5 +3075,5 @@
+       Object.assign(document.createElement('span'), { className: 'tick error', textContent: '⚠' }),
+     );
+-    recoverFailedDraft(id, raw, attachments, quoteFailed ? null : replyTo);
++    recoverFailedDraft(id, original, attachments, quoteFailed ? null : replyTo);
+     // Uncertain sends retain their drafts. Never clear by text/time proximity.
+   } finally {
