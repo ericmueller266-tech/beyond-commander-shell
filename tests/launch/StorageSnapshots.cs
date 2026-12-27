@@ -39,6 +39,13 @@ internal static partial class Core
             Reject(patch, good.Replace("""{"site":"original"}""", "[]"));
             var duplicate = good.Replace("""{"site":"original"}""", """{"site":{"id":1,"id":2}}""");
             Reject(patch, duplicate);
+            foreach (var damaged in new[] { "null", "[]", """{"u":{"records":[null]}}""",
+                """{"u":{"records":[{"id":"r","content":"a"},{"id":"r","content":"b"}]}}""" })
+            {
+                Reject(patch, good.Replace("""{"site":"original"}""", "{\"" + CRM_DATA_KEY + "\":" + damaged + "}"));
+            }
+            DurableFile.WriteText(patch, good.Replace("""{"site":"original"}""", "{\"" + CRM_DATA_KEY + "\":{}}"));
+            if (!Maint.CheckBackup(root, name).ok) throw new Exception("Valid empty CRM rejected");
             DurableFile.WriteText(patch, good);
             var prior = Path.Combine(backup,"config.json.bak");
             Reject(prior, """{"notes":{"key":"one","key":"two"}}""");
@@ -71,6 +78,86 @@ internal static partial class Core
                 !Directory.EnumerateFiles(PatchStore.Dir, Path.GetFileName(file)+".broken-*").Any(p=>File.ReadAllText(p)==duplicate))
                 throw new Exception("Bad patch data displaced the last good snapshot");
             Console.WriteLine("PASS environment ownership, nested duplicate keys, shared library shape and backup fallback");
+            var revision = store.CrmRevision;
+            store.Set(new JsonObject { ["other"] = "setting" });
+            store.Set(new JsonObject { [CRM_DATA_KEY] = new JsonObject { ["a"] = new JsonObject() } }, revision);
+            void RejectStale(string stale)
+            {
+                var original = store.Get(true, null);
+                try
+                {
+                    store.Set(new JsonObject { [CRM_DATA_KEY] = new JsonObject(), ["bt:crm:trash"] = new JsonArray() }, stale);
+                    throw new Exception("Stale CRM snapshot accepted");
+                }
+                catch (InvalidOperationException e) when (e.Message.Contains("其他页面")) { }
+                if (!JsonNode.DeepEquals(original, store.Get(true, null))) throw new Exception("Stale update partially committed");
+            }
+            RejectStale(revision);
+            revision = store.CrmRevision;
+            store.Remove([CRM_DATA_KEY]);
+            RejectStale(revision);
+            revision = store.CrmRevision;
+            PatchStore.Delete(key);
+            store = PatchStore.For(key);
+            RejectStale(revision);
+            Console.WriteLine("PASS stale CRM write refused across edits, deletion and environment recreation");
+            const string undo = "bt:data:before-import";
+            string added = AiKeys.TranslateConfigPrefix + "https://new.test";
+            store.Set(new JsonObject { [undo] = "prior", [added] = "setting" });
+            revision = store.CrmRevision;
+            var restore = new JsonObject { [CRM_DATA_KEY] = new JsonObject() };
+            try
+            {
+                store.Set(restore, revision, [undo, "unrelated"]);
+                throw new Exception("Invalid undo keys accepted");
+            }
+            catch (InvalidDataException) { }
+            if (store.Get(true, null).ContainsKey(CRM_DATA_KEY) || store.CrmRevision != revision) throw new Exception("Invalid undo partly applied");
+            var events = store.Set(restore, revision, [undo, added]);
+            if (events.Count != 3 || !events.ContainsKey(CRM_DATA_KEY) || events[undo].AsObject().ContainsKey("newValue") ||
+                J.S(events[added],"oldValue") != "setting" || store.Keys().Contains(undo) || store.Keys().Contains(added))
+                throw new Exception("Incomplete undo change set");
+            store.Set(new JsonObject { [undo] = "next" });
+            try { store.Set(restore, revision, [undo]); throw new Exception("Late undo accepted"); }
+            catch (InvalidOperationException e) when (e.Message.Contains("其他页面")) { }
+            if (J.S(store.Get(true, null), undo) != "next") throw new Exception("Lost subsequent undo point");
+            Console.WriteLine("PASS atomic undo and settings removal, invalid or stale cleanup keeps the current state");
+
+            var current = JsonNode.Parse("""{"u":{"name":"Current","records":[{"id":"c","content":"newer"}]}}""");
+            var old = JsonNode.Parse("""{"u":{"phone":"555","records":[{"id":"b","content":"older"}]},"previous":{}}""");
+            store.Set(new JsonObject { [CRM_DATA_KEY] = current });
+            var legacy = new JsonObject { [CRM_DATA_KEY] = old };
+            store.MergeLegacy(legacy, CRM_DATA_KEY);
+            store.MergeLegacy(legacy, CRM_DATA_KEY);
+            var combined = store.Get(true, null)[CRM_DATA_KEY];
+            if (combined["u"]["records"].AsArray().Count != 2 || combined["previous"] == null ||
+                J.S(combined["u"],"phone") != "555" || J.S(combined["u"],"name") != "Current")
+                throw new Exception("Lost same-customer follow-ups or fields during extension migration");
+            foreach (var damaged in new JsonNode[] { null, new JsonArray(), JsonNode.Parse("""{"u":{"records":[null]}}""") })
+            {
+                try
+                {
+                    store.MergeLegacy(new JsonObject { ["other"] = "replaced", [CRM_DATA_KEY] = damaged }, CRM_DATA_KEY);
+                    throw new Exception("Malformed legacy CRM accepted");
+                }
+                catch (InvalidDataException) { }
+                var live = store.Get(true, null);
+                if (live.ContainsKey("other") || !JsonNode.DeepEquals(live[CRM_DATA_KEY], combined))
+                    throw new Exception("Failed migration overwrote live data");
+            }
+            Console.WriteLine("PASS legacy extension CRM migration merges follow-ups and rejects damaged sources");
+            foreach (var keyName in new[] { "ordinaryChrome", "mutedBrowsers", "nativeHidden", "adsHidden", "icons", "navTopH" })
+            {
+                var damaged = new JsonObject { [keyName] = "invalid" }.ToJsonString();
+                Reject(prior, damaged);
+                DurableFile.WriteText(config + ".bak", """{"notes":{"chrome:test":"saved"}}""");
+                DurableFile.WriteText(config, damaged);
+                if (Config.Load(config).notes.GetValueOrDefault("chrome:test") != "saved" ||
+                    !Directory.EnumerateFiles(root,"config.json.unreadable-*").Any(p => File.ReadAllText(p) == damaged))
+                    throw new Exception("Malformed workspace collection not recovered: " + keyName);
+                DurableFile.WriteText(config, """{"live":true}""");
+            }
+            Console.WriteLine("PASS invalid workspace collection types rejected during backup preview and startup");
         }
         finally
         {

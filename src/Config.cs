@@ -86,9 +86,11 @@ internal sealed class Config
     {
         try
         {
-            foreach (var key in new[] { "lastOpen", "groups", "adsWorkspaces", "bitWorkspaces" })
+            foreach (var key in new[] { "lastOpen", "groups", "adsWorkspaces", "bitWorkspaces",
+                "ordinaryChrome", "mutedBrowsers", "nativeHidden", "adsHidden" })
                 if (data[key] != null && data[key] is not JsonArray) return false;
-            foreach (var key in new[] { "aliases", "pinnedTabs", "groupOf", "autoLaunch", "sidebarOrder", "notes", "profileNotes", "bgModes" })
+            foreach (var key in new[] { "aliases", "pinnedTabs", "groupOf", "autoLaunch", "sidebarOrder",
+                "notes", "profileNotes", "bgModes", "icons", "navTopH" })
                 if (data[key] != null && data[key] is not JsonObject) return false;
             J.Materialize(data);
             return true;

@@ -157,9 +157,26 @@ internal sealed class PatchStore
     public long Bytes(IEnumerable<string> keys) =>
         (keys == null ? data.Select(p => p.Key) : keys).Sum(k => data.TryGetPropertyValue(k, out var v) ? (long)k.Length + (v?.ToJsonString().Length ?? 4) : 0);
 
-    // 返回 chrome.storage.onChanged 的格式：{ key: { oldValue, newValue } }
-    public JsonObject Set(JsonObject items)
+    // 注入后台每个页面各有一份队列。环境内的版本号在 UI 线程上随客户表一起更新，
+    // 不随数据持久化，重开环境后旧页面持有的快照也不能写回。
+    internal string CrmRevision { get; private set; } = Guid.NewGuid().ToString("N");
+    void Changed(JsonObject changes)
     {
+        if (changes.Count == 0) return;
+        if (changes.ContainsKey(Core.CRM_DATA_KEY) || changes.ContainsKey("bt:crm:trash") || changes.ContainsKey("bt:data:before-import"))
+            CrmRevision = Guid.NewGuid().ToString("N");
+        Dirty();
+    }
+
+    // 返回 chrome.storage.onChanged 的格式：{ key: { oldValue, newValue } }
+    public JsonObject Set(JsonObject items, string crmRevision = null, string[] remove = null)
+    {
+        if (crmRevision != null && crmRevision != CrmRevision)
+            throw new InvalidOperationException("其他页面刚修改了客户资料，请重新核对后重试。");
+        // 仅同一份资料包快照能在恢复内容的同时清理撤销点和新增站点。
+        if (remove != null && (crmRevision == null || remove.Any(k => string.IsNullOrEmpty(k) || items.ContainsKey(k) ||
+            (k != "bt:data:before-import" && !k.StartsWith(AiKeys.TranslateConfigPrefix, StringComparison.Ordinal)))))
+            throw new InvalidDataException("撤销请求包含无效设置");
         var changes = new JsonObject();
         foreach (var (k, v) in items.ToList())
         {
@@ -170,15 +187,24 @@ internal sealed class PatchStore
             data[k] = v?.DeepClone();
             changes[k] = ch;
         }
-        if (changes.Count > 0) Dirty();
+        if (remove != null) RemoveInto(remove, changes);
+        Changed(changes);
         return changes;
+    }
+    void RemoveInto(IEnumerable<string> keys, JsonObject changes)
+    {
+        foreach (var k in keys)
+            if (k != null && data.TryGetPropertyValue(k, out var old))
+            {
+                changes[k] = new JsonObject { ["oldValue"] = old?.DeepClone() };
+                data.Remove(k);
+            }
     }
     public JsonObject Remove(IEnumerable<string> keys)
     {
         var changes = new JsonObject();
-        foreach (var k in keys)
-            if (k != null && data.TryGetPropertyValue(k, out var old)) { changes[k] = new JsonObject { ["oldValue"] = old?.DeepClone() }; data.Remove(k); }
-        if (changes.Count > 0) Dirty();
+        RemoveInto(keys, changes);
+        Changed(changes);
         return changes;
     }
     public JsonObject Clear() => Remove(Keys());
@@ -196,10 +222,18 @@ internal sealed class PatchStore
         var put = new JsonObject();
         foreach (var (k, v) in items.ToList())
         {
-            if (k == crmKey && v is JsonObject oldCrm && data.TryGetPropertyValue(k, out var cur) && cur is JsonObject newCrm)
+            if (k == crmKey)
             {
-                var merged = (JsonObject)oldCrm.DeepClone();
-                foreach (var (ck, cv) in newCrm.ToList()) merged[ck] = cv?.DeepClone();
+                Core.ValidateCrmTable(v);
+                var merged = v.DeepClone().AsObject();
+                if (data.TryGetPropertyValue(k, out var cur))
+                {
+                    Core.ValidateCrmTable(cur);
+                    // 临时启用注入期间可能已在同一客户下添加记录。与首次同步一样保留两边的跟进及冲突。
+                    foreach (var (id, contact) in cur.AsObject())
+                        merged[id] = merged.TryGetPropertyValue(id, out var old)
+                            ? Core.crmUnion(contact, old) : contact.DeepClone();
+                }
                 put[k] = merged;
             }
             else put[k] = v?.DeepClone();
