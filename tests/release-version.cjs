@@ -37,3 +37,22 @@ test('both release titles use the display version while the updater sees build t
     ['-NoProfile','-NonInteractive','-Command',script],{encoding:'utf8'}).trim().split(/\r?\n/);
   assert.deepEqual(labels,cases.map(([,label])=>label));
 });
+
+test('evaluation report jobs stop on success and fail if all write attempts fail',()=>{
+  const {spawnSync}=require('node:child_process');
+  const bash=process.platform==='win32'
+    ? require('node:path').resolve(execFileSync('git',['--exec-path'],{encoding:'utf8'}).trim(),'../../../bin/bash.exe')
+    : 'bash';
+  for(const workflow of ['hymt-variants','translation-eval']){
+    const yaml=fs.readFileSync('.github/workflows/'+workflow+'.yml','utf8').replace(/\r\n/g,'\n');
+    const loop=yaml.match(/^          for i in 1 2 3; do[\s\S]*?\bdone\b(?:\n          exit 1)?/m)[0];
+    // Use shell functions only. No repository command or real wait may run in this fixture.
+    for(const [succeedAt,calls,status] of [[1,1,0],[3,3,0],[0,3,1]]){
+      const stubs='PATH=/nonexistent\nsleep(){ :; }\ngit(){ if [[ $1 == pull ]]; then return 0; fi; echo attempt; [[ $i == '+succeedAt+' ]]; }\n';
+      const result=spawnSync(bash,['--noprofile','--norc','-e','-c',stubs+loop],{encoding:'utf8',windowsHide:true});
+      assert.ifError(result.error);
+      assert.equal(result.stdout.trim().split('\n').length,calls,workflow);
+      assert.equal(result.status,status,workflow+' '+succeedAt+' '+result.stderr);
+    }
+  }
+});
