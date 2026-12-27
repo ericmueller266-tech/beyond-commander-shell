@@ -209,8 +209,42 @@ internal static partial class Core
         Console.WriteLine("PASS 已确认的当前页不等后台标签，迟到回执无效");
     }
 
+    static void CheckBitLoginPrompt()
+    {
+        var previous = (bitLoginWait, SynchronizationContext.Current);
+        try
+        {
+            using var client = new Form { Text = "BitBrowser fixture", ShowInTaskbar = false };
+            nint hwnd = client.Handle;
+            foreach (bool quiet in new[] { true, false })
+            {
+                bitLoginWait = false;
+                int queries = 0;
+                var requests = new List<nint>();
+                Task<List<uint>> Clients()
+                {
+                    queries++;
+                    return Task.FromResult(new List<uint> { (uint)Environment.ProcessId });
+                }
+                // 使用真实隐藏窗口校验筛选，只记录恢复请求，不操作输入桌面的前台。
+                PromptBitLogin(quiet, Clients, requests.Add).GetAwaiter().GetResult();
+                if (quiet ? bitLoginWait || queries != 0 || requests.Count != 0
+                          : !bitLoginWait || queries != 1 || !requests.SequenceEqual(new[] { hwnd }))
+                    throw new Exception($"比特登录窗口请求异常 quiet={quiet} queries={queries} requests={requests.Count}");
+                if (W.IsWindowVisible(hwnd)) throw new Exception("比特登录检查不应显示测试窗口");
+            }
+        }
+        finally
+        {
+            bitLoginWait = previous.bitLoginWait;
+            SynchronizationContext.SetSynchronizationContext(previous.Current);
+        }
+        Console.WriteLine("PASS 比特后台启动不打扰前台，手动启动请求恢复登录窗口一次");
+    }
+
     static async Task CheckBrowserProfiles()
     {
+        CheckBitLoginPrompt();
         await CheckIndependentNavigation();
         await CheckStartingSelection();
         await CheckEarlyProcessExit();

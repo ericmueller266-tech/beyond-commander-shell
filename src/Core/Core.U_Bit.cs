@@ -221,7 +221,6 @@ internal static partial class Core
         bitLaunchedByCommander = true; log("bit hidden launch pid", bitHiddenLaunchPid);
         if (!quiet) toast("正在启动比特浏览器…");
         Js.Fire(keepBitHidden(90000));
-        bool askedLogin = false;
         for (int i = 0; i < 90 && !quitting; i++)
         {
             await sleep(1000);
@@ -233,15 +232,23 @@ internal static partial class Core
                 if (!quiet) toast("比特浏览器已就绪。", "ok");
                 return;
             }
-            if (i == 20 && !askedLogin)
+            if (i == 20) await PromptBitLogin(quiet, bit.clientPids, h =>
             {
-                askedLogin = true; bitLoginWait = true;
-                nint h = bitClientWindows(await Js.Catch(bit.clientPids(), new List<uint>())).FirstOrDefault();
-                if (h != 0) { W.ShowWindowAsync(h, W.SW.RESTORE); W.SetForegroundWindow(h); }
-                toast("比特浏览器还没就绪，可能需要登录：请在比特浏览器窗口里登录，并确认“本地 API”已开启。", "warn");
-            }
+                W.ShowWindowAsync(h, W.SW.RESTORE);
+                W.SetForegroundWindow(h);
+            });
         }
         if (!quitting) toast("比特浏览器 90 秒内没有就绪，比特环境暂时打不开。登录后在设置里点“重新检测”。", "warn");
+    }
+
+    static async Task PromptBitLogin(bool quiet, Func<Task<List<uint>>> clients, Action<nint> restore)
+    {
+        // 后台预热不能解除隐藏或抢走其他应用的前台。只有手动打开时才引导登录。
+        if (quiet) return;
+        bitLoginWait = true;
+        nint h = bitClientWindows(await Js.Catch(clients(), new List<uint>())).FirstOrDefault();
+        if (h != 0) restore(h);
+        toast("比特浏览器还没就绪，可能需要登录：请在比特浏览器窗口里登录，并确认“本地 API”已开启。", "warn");
     }
 
     static async Task ensureBitReady(bool quiet = false)
