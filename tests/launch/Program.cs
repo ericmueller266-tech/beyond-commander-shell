@@ -1232,7 +1232,7 @@ internal static partial class Core
         if(args is ["--transport"]){Task.Run(TransportChecks.Run).GetAwaiter().GetResult();return 0;}
         if(args is ["--transcript"]){CheckTranscriptPages().GetAwaiter().GetResult(); CheckTranscriptZip();return 0;}
         if(args is ["--foreground"]) { CheckForegroundHandoff(); return 0; }
-        if(args is ["--google-mini"] or ["--google-window"]) { CheckGoogleMini(args[0]=="--google-window"); return 0; }
+        if(args is ["--google-mini"] or ["--google-mini","--offscreen"] or ["--google-window"]) { CheckGoogleMini(args[0]=="--google-window", args.Length==2); return 0; }
         if(args is ["--send-guard"]){CheckInjectionRepair().GetAwaiter().GetResult();return 0;}
         if(args is ["--window-ready"]){CheckWindowReady().GetAwaiter().GetResult();return 0;}
         if(args is ["--config-recovery"]){CheckConfigRecovery();return 0;}
