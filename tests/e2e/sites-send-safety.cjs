@@ -1153,6 +1153,7 @@ async function safeRoutes(browser){
       await page.waitForFunction(()=>!document.dispatchEvent(new Event('bt-strict-translator-ready',{cancelable:true})));
       await page.locator('#entry').evaluate(mountEditor,editorKind(site));
       const ui=await panel(page,session);
+      if(chatRoutes.includes(site))await require('./google-mini.cjs')(page,hooks);
       // A newly painted paragraph can shift the row between pointer sampling
       // and the click. Even the strip above the first line must accept input.
       await ui.until(s=>s.field.visible && s.field.clickable);
