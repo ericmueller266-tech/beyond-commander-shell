@@ -6,10 +6,13 @@ namespace BeyondShell;
 
 // 右键「释放窗口」：把这个浏览器从指挥舱里拿出来，变成桌面上一个普通的独立窗口（翻译、发送保护、客户跟进这些补丁都不在上面跑）。
 // 做法：先照常在指挥舱里关掉它，再不经过指挥舱重新打开（谷歌分身用电脑上的 Chrome 直接打开这个分身文件夹；ADS / 比特用它们自己的接口打开，指挥舱不接管）。
-// 「收回指挥舱」（或在左侧直接点它）：先把外面那个关掉，再照常在指挥舱里打开，补丁全部回来。客户跟进、翻译设置这些资料一直存在指挥舱里，不会丢。
+// 「收回指挥舱」（或在左侧直接点它）：先关闭独立窗口，再按当前绿色模式设置启动，客户资料与翻译设置保存在指挥舱里。
 internal static partial class Core
 {
     static readonly HashSet<string> releasedKeys = new(StringComparer.Ordinal);
+    // 关闭旧窗口时已向侧栏发送 released，此时独立窗口可能尚未启动。
+    // 释放和收回按工作区互斥，避免同一分身同时被独立窗口和指挥舱打开。
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> transferring = new();
 
     static void registerIpcRelease()
     {
@@ -90,32 +93,56 @@ internal static partial class Core
         catch { }
         return list.Distinct().Take(20).ToList();
     }
+    // 收回后同一端口可能再次分给相同账号，每次释放独有的标签快照也必须匹配。
+    static bool OwnsReleasedTabs(string key, int port, List<string> urls) =>
+        releasedKeys.Contains(key) && releasedPorts.GetValueOrDefault(key) == port &&
+        ReferenceEquals(releasedUrls.GetValueOrDefault(key), urls);
+
+    static async Task<int> RestoreCurrentTabs(List<string> want, Func<bool> current,
+        Func<Task<List<string>>> read, Func<string, Task<bool>> open)
+    {
+        if (!current()) return 0;
+        var have = await read();
+        int opened = 0;
+        foreach (var url in MissingTabs(want, have))
+        {
+            if (!current()) break;
+            try { if (await open(url)) opened++; } catch { }
+        }
+        return opened;
+    }
+
     // 等待浏览器恢复标签页后再补开缺项，避免重复打开。轮询间隔不包含接口请求耗时。
-    static async Task reopenMissing(int port, List<string> want, string label)
+    static async Task reopenMissing(int port, List<string> want, string label, Func<bool> owns)
     {
         if (port == 0 || want == null || want.Count == 0) return;
-        for (int i = 0; i < 60 && !quitting; i++)
+        bool Current() => !quitting && owns();
+        for (int i = 0; i < 60 && Current(); i++)
         {
             HttpRes res = null;
             try { res = await fetch($"http://127.0.0.1:{port}/json/list", "GET", 2000); } catch { }
+            if (!Current()) return;
             if (res?.ok == true)
             {
                 await sleep(2500);   // 浏览器自己恢复的标签页先出来，免得重复开
-                var have = await openUrls(port);
-                int opened = 0;
-                foreach (var u in MissingTabs(want, have))
-                {
-                    try { if ((await fetch($"http://127.0.0.1:{port}/json/new?{Uri.EscapeDataString(u)}", "PUT", 3000)).ok) opened++; } catch { }
-                }
+                int opened = await RestoreCurrentTabs(want, Current, () => openUrls(port),
+                    async u => (await fetch($"http://127.0.0.1:{port}/json/new?{Uri.EscapeDataString(u)}", "PUT", 3000)).ok);
                 log("reopen tabs", label, opened, "of", want.Count);
                 return;
             }
             await sleep(500);
         }
-        log("reopen tabs: browser did not come up", label);
+        if (Current()) log("reopen tabs: browser did not come up", label);
     }
 
     static async Task<object> releaseWs(string key)
+    {
+        if (!transferring.TryAdd(key, 0)) return null;
+        try { return await releaseWindowNow(key); }
+        finally { transferring.TryRemove(key, out _); }
+    }
+
+    static async Task<object> releaseWindowNow(string key)
     {
         var t = tabs.FirstOrDefault(x => x.key == key);
         if (t == null || !(t.type is "chrome" or "ads" or "bit") || t.ordinary) throw new Exception("只有在指挥舱里打开着的谷歌分身、ADS、比特浏览器可以释放。");
@@ -131,32 +158,35 @@ internal static partial class Core
             if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) throw new Exception("找不到这个分身的文件夹，没有释放。");
         }
         var urls = type == "chrome" ? new List<string>() : await openUrls(navConn(t));
-        releasedKeys.Add(key);   // 先记上：关掉的这一下不当成“浏览器自己退出了”去自动重开
-        log("release window", type, name);
-        await closeTab(t, true);
+        if (!tabs.Contains(t)) return null;
+        releasedKeys.Add(key);
         try
         {
+            log("release window", type, name);
+            await closeTab(t, true);
             if (type == "chrome")
             {
                 if (!await waitProcessExit(pid, 12000) && await chromePidForProfile(dir) != 0) throw new Exception("指挥舱里的这个分身还没关干净，请稍等几秒再试。");
                 Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, ArgumentList = { "--user-data-dir=" + dir, "--profile-directory=" + lastProfileDir(dir), "--restore-last-session", "--no-first-run", "--no-default-browser-check" } })?.Dispose();
             }
-            else if (type == "ads")
-            {
-                await adsWaitClosed(userId);
-                var started = await ads("/api/v1/browser/start", Q(("user_id", userId)));
-                int port = (int)J.N0(started, "debug_port");
-                releasedUrls[key] = urls; releasedPorts[key] = port;
-                Js.Fire(Js.Catch(reopenMissing(port, urls, name), e => log("reopen tabs", e.Message)));
-            }
             else
             {
-                await sleep(2000);
-                var opened = await bit.open(bitId, null);
-                var pm = Regex.Match(J.S(opened, "http"), @":(\d{2,5})(?:/|$)");
-                int port = pm.Success ? int.Parse(pm.Groups[1].Value) : 0;
+                int port;
+                if (type == "ads")
+                {
+                    await adsWaitClosed(userId);
+                    var started = await ads("/api/v1/browser/start", Q(("user_id", userId)));
+                    port = (int)J.N0(started, "debug_port");
+                }
+                else
+                {
+                    await sleep(2000);
+                    var opened = await bit.open(bitId, null);
+                    var pm = Regex.Match(J.S(opened, "http"), @":(\d{2,5})(?:/|$)");
+                    port = pm.Success ? int.Parse(pm.Groups[1].Value) : 0;
+                }
                 releasedUrls[key] = urls; releasedPorts[key] = port;
-                Js.Fire(Js.Catch(reopenMissing(port, urls, name), e => log("reopen tabs", e.Message)));
+                Js.Fire(Js.Catch(reopenMissing(port, urls, name, () => OwnsReleasedTabs(key, port, urls)), e => log("reopen tabs", e.Message)));
             }
         }
         catch (Exception e)
@@ -170,11 +200,13 @@ internal static partial class Core
         return true;
     }
 
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> reclaiming = new();
-
     static async Task<object> reclaimWs(string key)
     {
-        if (!reclaiming.TryAdd(key, 0)) return null;
+        if (!transferring.TryAdd(key, 0))
+        {
+            toast("这个窗口正在释放或收回，请稍后再试。");
+            return null;
+        }
         try
         {
             if (!releasedKeys.Contains(key)) return openByKeyNow(key);
@@ -197,7 +229,7 @@ internal static partial class Core
                 else if (key.StartsWith("ads:", StringComparison.Ordinal) || key.StartsWith("bit:", StringComparison.Ordinal))
                 {
                     // 外面开着时可能又开了 / 关了网页：先按现在开着的记下（问不到就用释放时记的）
-                    var now = await openUrls(releasedPorts.TryGetValue(key, out var rp) ? rp : 0);
+                    var now = await openUrls(releasedPorts.Remove(key, out var rp) ? rp : 0);
                     if (now.Count > 0) releasedUrls[key] = now;
                 }
                 if (key.StartsWith("ads:", StringComparison.Ordinal))
@@ -217,18 +249,22 @@ internal static partial class Core
             var result = openByKeyNow(key);
             if (releasedUrls.Remove(key, out var want) && want.Count > 0 && result != null)
                 Js.Fire(Js.Catch(reopenAfterReclaim(key, want), e => log("reopen tabs", e.Message)));
-            releasedPorts.Remove(key);
             return result;
         }
-        finally { reclaiming.TryRemove(key, out _); }
+        finally { transferring.TryRemove(key, out _); }
     }
     // 收回到指挥舱：等这个窗口在指挥舱里打开（拿到调试端口，最多 60 秒），再补开缺的网页
     static async Task reopenAfterReclaim(string key, List<string> want)
     {
-        for (int i = 0; i < 120 && !quitting; i++)
+        for (int i = 0; i < 120 && !quitting && !releasedKeys.Contains(key); i++)
         {
             var t = tabs.FirstOrDefault(x => x.key == key && x.port != 0);
-            if (t != null) { await reopenMissing(t.port, want, t.name); return; }
+            if (t != null)
+            {
+                int port = t.port;
+                await reopenMissing(port, want, t.name, () => tabs.Contains(t) && t.port == port && !releasedKeys.Contains(key));
+                return;
+            }
             await sleep(500);
         }
     }

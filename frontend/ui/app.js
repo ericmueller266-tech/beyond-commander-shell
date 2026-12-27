@@ -1381,7 +1381,7 @@ async function wsMenu(w) {
   if(desktop&&id==='sdShortcut')return api.sdAction(w.key,'shortcut');
   if(desktop&&['sdReload','sdRelease','sdHide','remove'].includes(id)){
     if(id==='remove'&&!await openModal('从列表移除',[el('p',{text:'仅移除桌面入口，网页端账号和聊天资料保留。'})],[btn('取消',()=>closeModal(false)),btn('移除',()=>closeModal(true),'primary')]))return;
-    if(id==='sdRelease'&&!await openModal('释放成独立窗口',[el('p',{text:'独立窗口不再提供指挥舱的翻译和中文拦截。网页桥仍可用。'})],[btn('取消',()=>closeModal(false)),btn('释放',()=>closeModal(true),'primary')]))return;
+    if(id==='sdRelease'&&!await openModal('释放成独立窗口',[el('p',{text:'独立窗口不再提供指挥舱的翻译和中文拦截。网页桥仍可用。'}),el('p',{text:RECLAIM_PROTECTION_HINT})],[btn('取消',()=>closeModal(false)),btn('释放',()=>closeModal(true),'primary')]))return;
     return api.sdAction(w.key,({sdReload:'reload',sdRelease:'release',sdHide:'hide',remove:'remove'})[id]);
   }
   if (id === 'open') openOrSelect(w);
@@ -2091,10 +2091,12 @@ async function confirmClose(w) {
   const ok = await confirmBox('确认关闭吗？', [el('p', { text: `关闭「${nm(w)}」的窗口。` }), el('p', { text: ['chrome', 'signal'].includes(w.type) ? '登录状态和资料会保存好，下次点它会重新打开。' : w.type === 'bit' ? '环境会通过比特浏览器正常关闭，下次点它会重新打开。' : '环境会通过 AdsPower 正常关闭，下次点它会重新打开。' })], '关闭');
   if (ok) await api.closeWs(w.key);
 }
+const RECLAIM_PROTECTION_HINT = '收回后若仍处于绿色模式，中文发送保护仍然关闭。请关闭绿色模式，等发送保护就绪后再发送。';
 async function releaseWindow(w) {
   const go = await openModal('释放成独立窗口', [
     el('p', { text: '「' + nm(w) + '」会从指挥舱里拿出来，变成桌面上一个普通的浏览器窗口，登录状态都在。' }),
-    el('p', { text: '独立窗口里没有翻译、中文发送保护和客户跟进。要用时在左侧点它（或右键「收回指挥舱」），会先关掉外面那个窗口再收回来，补丁全部恢复，客户跟进等资料都还在。' }),
+    el('p', { text: '独立窗口里没有翻译、中文发送保护和客户跟进。点击左侧窗口或右键选「收回指挥舱」，会先关闭独立窗口再收回，客户资料会保留。' }),
+    el('p', { text: RECLAIM_PROTECTION_HINT }),
   ], [btn('取消', () => closeModal(false)), btn('释放', () => closeModal(true), 'primary')]);
   if (!go) return;
   status('正在释放「' + nm(w) + '」…');
@@ -2286,7 +2288,7 @@ async function showNotice(first = false) {
     noticeCard('window', '窗口的几个用法', null, [
       ['消息通知','点击通知打开会话，按住向右滑、右键或点 × 可关闭。连续来消息时提示音会合并。右键侧栏窗口可关闭该窗口的提醒。'],
       ['重复提醒','从指挥舱启动翻译窗口时会请求关闭网页原生通知。已打开的环境请保存草稿，完全退出该环境后从指挥舱重开。'],
-      ['释放成独立窗口', '在左侧右键一个浏览器，选“释放成独立窗口”，它会变成桌面上一个普通窗口（不带翻译和发送保护）。再在左侧点它就收回来，所有功能恢复，客户跟进等资料都还在。'],
+      ['释放成独立窗口', '在左侧右键一个浏览器，选“释放成独立窗口”，它会变成桌面上一个普通窗口（不带翻译和发送保护）。再在左侧点它就收回来，客户资料会保留。' + RECLAIM_PROTECTION_HINT],
       ['桌面快捷方式', '右键谷歌分身，选“创建桌面快捷方式”，以后可以直接从桌面打开这个分身。'],
       ['浏览器扩展', '顶部的扩展按钮列出这个浏览器装的扩展，点一下打开；要开关扩展，选“管理扩展程序”。'],
     ]),

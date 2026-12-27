@@ -16,6 +16,7 @@ internal static partial class Core
         public long unreadRevision;
         public string key, name, type;
         public bool unreadInitialized;
+        public UnreadSources unreadSources;
         public (int count, Dictionary<int,int> signals, long at)? pendingDecrease;
         public Dictionary<int,int> signalCounts = new();
     }
@@ -197,6 +198,37 @@ internal static partial class Core
         Console.WriteLine("PASS unread preview follows per-page changes at a stable total");
     }
 
+    static void CheckPreviewSource()
+    {
+        var pages = new UnreadSources();
+        var tab = new Tab { key = "source", name = "source", unreadSources = pages };
+        var site = new Uri("https://voice.google.com/");
+        void Sample(int a, int b, Func<Task<UnreadPreview>> read = null)
+        {
+            pages.Begin();
+            pages.Record("A", a, site);
+            pages.Record("B", b, site);
+            ApplyUnreadSample(tab, a + b, new(), 100, pages, read);
+        }
+        tabs.Add(tab);
+        try
+        {
+            Sample(0, 0);
+            Sample(1, 0, () => Task.FromResult(new UnreadPreview("甲", "第一页")));
+            var card = UnreadCard.Open.Single();
+            if (!card.AccessibleName.EndsWith("甲：第一页")) throw new Exception("未取得首个页面摘要");
+            Sample(1, 1, () => throw new TimeoutException());
+            if (!card.AccessibleName.EndsWith("共 2 条未读）· 点击切换")) throw new Exception("新页面读取失败沿用了旧页面的消息摘要");
+            Sample(1, 2, () => Task.FromResult(new UnreadPreview("乙", "第二页")));
+            Sample(1, 3, () => throw new TimeoutException());
+            if (!card.AccessibleName.EndsWith("乙：第二页")) throw new Exception("同一页面读取失败丢失已知摘要");
+            Sample(2, 4);
+            if (!card.AccessibleName.EndsWith("共 6 条未读）· 点击切换")) throw new Exception("多个页面同时增加未读时误用旧摘要");
+            Console.WriteLine("PASS unread cards retain previews only for the same source page");
+        }
+        finally { UnreadCard.Dismiss(tab); tabs.Remove(tab); }
+    }
+
     sealed class PositionProbe : NativeWindow, IDisposable
     {
         public int Requests;
@@ -271,6 +303,7 @@ internal static partial class Core
         Check(UnreadCard.TakeChime(100) && !UnreadCard.TakeChime(2099) && UnreadCard.TakeChime(2100), "burst chime");
         CheckMutedMirrors();
         CheckBalancedSources();
+        CheckPreviewSource();
         CheckStackMoves();
         var cards = UnreadCard.Open;
         Tab Add(string key) {
