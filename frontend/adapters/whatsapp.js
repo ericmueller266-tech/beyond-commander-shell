@@ -214,8 +214,9 @@ function whatsapp() {
       getSelection().selectAllChildren(el);
       return true;
     },
+    canClearDraft:el=>el.matches('#main footer [data-lexical-editor]') && !el.closest('dialog,[role=dialog],[aria-modal=true]'),
     flattenedPaste(el,text,actual){
-      return el.matches('#main footer [data-lexical-editor]') && text.includes('\n') &&
+      return this.canClearDraft(el) && text.includes('\n') &&
         actual===text.replaceAll('\n',' ');
     },
     pendingThread:mark=>mark==='wa:pending',

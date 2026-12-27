@@ -69,7 +69,12 @@ async function attach(s, log, {isolated=true,main=true,earlyOnly=false,loseHello
           if(m.data.text.length>12000){v='block';break;}
           const check=await s.send('Runtime.evaluate',{contextId:editorContext?.(),expression:'('+readEditor+')('+JSON.stringify(m.data.tag)+','+JSON.stringify(m.data.requireModel||['media','voice'].includes(m.data.stage)||m.data.stage!=='write'&&!MAIN?'media':'host')+')',returnByValue:true});
           if(check.result.value!==m.data.text){
-            hooks.readFailure?.(check.result.value?.reason);
+            await hooks.readFailure?.(check.result.value?.reason);
+            if(check.result.value?.reason==='mismatch' && m.data.stage==='inspect' && m.data.allowClear &&
+                !m.data.requireModel && MAIN && m.data.text){
+              const visible=await s.send('Runtime.evaluate',{contextId:editorContext?.(),expression:'('+readEditor+')('+JSON.stringify(m.data.tag)+',"visible")',returnByValue:true});
+              if(visible.result.value===m.data.text){v='clear-only';break;}
+            }
             v='block';break;
           }
           if(m.data.stage==='inspect'){v=hooks.inspectDraft?await hooks.inspectDraft(m.data):'match';break;}

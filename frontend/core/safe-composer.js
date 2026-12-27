@@ -777,14 +777,23 @@ function createSafeComposer(parent) {
             }
         }
     }
-    async function inspect(s,requireModel=!!btSite.requireModel){
+    async function inspect(s,requireModel=!!btSite.requireModel,allowClear=false){
         const tag=crypto.randomUUID();
         const el=s.el;
         el.setAttribute('data-bt-read',tag);
         try{
-            const decision=await globalThis.__btRuntime.host('verifyDraft',{tag,text:s.text,language:cfg.lang,stage:'inspect',requireModel},2200);
-            return decision==='match' && el.getAttribute('data-bt-read')===tag;
+            const decision=await globalThis.__btRuntime.host('verifyDraft',{tag,text:s.text,language:cfg.lang,stage:'inspect',requireModel,allowClear},2200);
+            if(el.getAttribute('data-bt-read')!==tag)return false;
+            if(allowClear && decision==='clear-only'){
+                s.clearOnly=true;
+                return true;
+            }
+            return decision==='match';
         }finally{if(el.getAttribute('data-bt-read')===tag)el.removeAttribute('data-bt-read');}
+    }
+    function inspectOldDraft(s,plainOnly){
+        const allowClear=!!(plainOnly && s.text && !s.safe.quoted && btSite.canClearDraft?.(s.el));
+        return inspect(s,!!btSite.requireModel,allowClear);
     }
     // Focus may move to the native editor for a single edit, never for the
     // asynchronous stability checks. Do not interrupt an active IME candidate.
@@ -815,7 +824,7 @@ function createSafeComposer(parent) {
             if(!await forceSetText(el,'',true,false,handoff) || !current())throw Error();
         }
         const empty=snapshot(el,true);
-        if(empty.text || read(el).occupied || !await inspect(empty,requireModel) || !current() || read(el).occupied)throw Error();
+        if(empty.text || read(el).occupied || !await inspect(empty,s.clearOnly || requireModel) || !current() || read(el).occupied)throw Error();
         return empty;
     }
     // An empty send gesture only clears the hidden chat draft. A translation
@@ -831,7 +840,7 @@ function createSafeComposer(parent) {
         field.focus({preventScroll:true});
         let next;
         try{
-            if(!current() || !valid(s) || !await inspect(s) || !current() || !valid(s) || writing || outgoing)throw Error();
+            if(!current() || !valid(s) || !await inspectOldDraft(s,plainOnly) || !current() || !valid(s) || writing || outgoing)throw Error();
             task.inspection=null;
             writing=true;
             try{
@@ -901,12 +910,12 @@ function createSafeComposer(parent) {
         held=null;
         field.readOnly=!item.canType;
         field.focus({preventScroll:true});
-        let attempted=false,success=false;
+        let attempted=false,success=false,owned;
         let failure='网页草稿核对失败';
         stop();
         say('正在核对草稿…');
         try{
-            if(!unchanged() || !await inspect(s) || !unchanged() || writing || outgoing || gate.verifying())throw Error();
+            if(!unchanged() || !await inspectOldDraft(s,plainOnly) || !unchanged() || writing || outgoing || gate.verifying())throw Error();
             writing=true;
             cancelConfirm();cancelReverse();translated=review=null;
             try{
@@ -923,18 +932,21 @@ function createSafeComposer(parent) {
                 }
                 failure='写入网页失败';
                 if(!await forceSetText(el,text,true,targetHan,handoff) || !current())throw Error();
+                if(modelEditor && btSite.canClearDraft?.(el))owned=captureWebDraft(el);
                 // Some paste handlers turn newlines into spaces. Only replace
                 // that exact projection, after checking the committed model.
                 // A failed or ambiguous write never authorizes a send.
-                if(modelEditor && text.includes('\n') && btSite.flattenedPaste?.(el,text,readSendEditor(el,'visible'))){
-                    const flat=captureWebDraft(el);
-                    if(!btSite.flattenedPaste(el,text,flat.text) || !current() || !await inspect(flat,true) ||
-                        !current() || !valid(flat) || ime || !handoff.active())throw Error();
-                    const empty=await clearWebDraft(el,flat,current,handoff,true);
+                if(owned && btSite.flattenedPaste?.(el,text,owned.text)){
+                    if(!current() || !await inspect(owned,true) || !current() || !valid(owned) ||
+                        ime || !handoff.active())throw Error();
+                    const empty=await clearWebDraft(el,owned,current,handoff,true);
                     if(!current() || !valid(empty) || ime || !handoff.active())throw Error();
                     handoff.replaceLines=true;
                     if(!await forceSetText(el,text,true,targetHan,handoff) || !current())throw Error();
-                    if(!committed)committed=await inspect({el,text},true);
+                    owned=captureWebDraft(el);
+                }
+                if(!committed && (handoff.replaceLines || s.clearOnly)){
+                    committed=await inspect({el,text},true);
                     if(!committed || !current())throw Error();
                 }
                 writeTarget=text;
@@ -966,6 +978,22 @@ function createSafeComposer(parent) {
                 returnFocus=true;
             }
         }catch{
+            // Roll back only our own still-bound write. Never clear another
+            // draft, an unverified model, or anything after a dispatch attempt.
+            if(owned && !attempted && (owned.text===text || btSite.flattenedPaste?.(el,text,owned.text))){
+                try{
+                    if(flight===item && current() && !ime && handoff.active() && valid(owned) &&
+                        await inspect(owned,true) && current() && valid(owned) && !ime && handoff.active()){
+                        writing=true;
+                        try{
+                            await clearWebDraft(el,owned,current,handoff,true);
+                            observed=value(el);editRev++;
+                        }finally{writing=false;}
+                    }
+                }catch{
+                    // The next explicit gesture rechecks any remaining draft.
+                }
+            }
             if(flight===item && item.caption && ime && !document.hidden)await waitForInput();
             if(flight===item){
                 const kept=keepFollowingText();

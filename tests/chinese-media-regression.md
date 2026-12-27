@@ -14,6 +14,7 @@
 | Signal 桌面端的表情与 GIF 面板 | 新旧弹窗里可连续选表情，保留选区和聊天草稿。GIF 搜索结果可点，配文仍须单独确认 | signal-desktop.cjs |
 | Signal 桌面端收起表情面板 | 用 Radix 弹窗实际归还焦点，按 Esc 或点击空白处后直接回车。面板内的搜索和选表情仍可用，原文不进入聊天输入框 | signal-picker-focus.cjs |
 | WhatsApp 多行正文和旧草稿 | 自定义段落、行内换行和空行都应保留。网页将换行变成空格时，只重写已核实的这一份草稿。正文仍不一致就停止，下一条可独立发送 | safe-composer.cjs |
+| WhatsApp 核对失败后的恢复 | 发送前核对失败时，仅回收本次写入且未变的正文。下一次提交可清除已核实的旧稿，须重新核实网页与编辑器均为空。其他会话、变动或隐藏的内容不得删除 | safe-composer.cjs、launch/Program.cs |
 | WhatsApp 预览中带所选数量的发送按钮 | 回车和点击均只提交当前预览及核对过的配文。按钮不唯一时保留配文 | safe-composer.cjs |
 | WhatsApp 独立附件预览 | 聊天外的「添加配文」也接入安全框。时钟只打开定时设置，切换到同名联系人后不得提交原配文 | safe-composer.cjs |
 | 切换页面并连续选表情 | 每个页面保留自己的输入和译文，底层旧草稿不会混入最终提交 | multi-page.cjs、telegram.cjs |

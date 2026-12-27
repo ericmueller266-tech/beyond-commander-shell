@@ -432,6 +432,7 @@ const panel=require('../fixtures/safe-panel.cjs');
     await page.keyboard.insertText('第二条');await enter();
     failedWrite.resume('block');
     await ui.until(s=>!s.field.busy && s.field.value==='第二条' && s.swap.clickable && s.status.value.includes('未发送'));
+    assert.equal(await native(),'');
     assert.deepEqual(await sent(),[]);await noNativeChinese();
     await ui.click('swap');await wait('First edited');
     await page.keyboard.type('!');await wait('First edited!');
@@ -484,7 +485,8 @@ const panel=require('../fixtures/safe-panel.cjs');
       if(retry){
         await ui.until(s=>s.field.visible && s.status.value.includes('未发送'));
         assert.deepEqual(await sent(),[]);
-        assert.equal(await native(),rootText);
+        assert.equal(await native(),'');
+        assert.equal((await ui.snapshot()).field.value,lines);
         delete host.hooks.verifyDraft;
         await ui.click('field');await enter();
       }
@@ -496,7 +498,10 @@ const panel=require('../fixtures/safe-panel.cjs');
     await fill('一\n二\n三\n四');await enter();await wait(output);await enter();
     await ui.until(s=>s.field.visible && s.status.value.includes('未发送'));
     delete host.hooks.verifyDraft;
+    assert.equal(await native(),'');
     await page.evaluate(()=>{
+      // A delayed restore can reintroduce a stale model after cleanup.
+      draft('One\nTwo\nThree\nFour');
       const el=document.querySelector('#entry');
       const root=el.__lexicalEditor.getEditorState()._nodeMap.get('root');
       const read=root.getTextContent.bind(root);
@@ -506,7 +511,10 @@ const panel=require('../fixtures/safe-panel.cjs');
     await ui.click('field');await enter();
     assert.equal(await Promise.race([failure,page.waitForTimeout(3000)]),'mismatch');
     delete host.hooks.readFailure;
+    await ui.until(s=>!s.field.busy && s.status.value.includes('旧草稿未清空'));
     assert.deepEqual(await sent(),[]);
+    assert.equal(await page.locator('#entry').textContent(),'');
+    assert.equal((await ui.snapshot()).field.value,output);
     output='Hello';
     console.log('PASS Lexical paragraph fallback, blank line, same-field retry and stale root');
     for(const terminal of [false,true]){
@@ -535,8 +543,9 @@ const panel=require('../fixtures/safe-panel.cjs');
       await enter();await expectSent('Hello');
       await noNativeChinese();
     }
-    // A stale custom paragraph binding must not justify reinterpreting
-    // a mismatched model. Recover on the next gesture once the binding is valid.
+    // A stale custom paragraph binding cannot authorize a send. The next
+    // gesture may clear that same visible residue even if the binding is
+    // still broken. Clearing must restore a verifiable empty model.
     await load();
     await page.evaluate(()=>{
       window.customParagraph=window.paragraphPaste=true;
@@ -548,10 +557,33 @@ const panel=require('../fixtures/safe-panel.cjs');
     await ui.until(s=>!s.field.busy && s.status.value.includes('网页正文核对失败'));
     assert.deepEqual(await sent(),[]);
     assert.equal(await native(),'Test\n\nTest');
-    await page.evaluate(()=>{delete document.querySelector('#entry').__lexicalEditor.getElementByKey;});
     await fill('你好');await enter();await wait('Hello');
     assert.equal(await native(),'');
     await enter();await expectSent('Hello');await noNativeChinese();
+    for(const mode of ['english','empty','changed','hidden']){
+      await load();
+      await page.evaluate(()=>{
+        const editor=document.querySelector('#entry').__lexicalEditor;
+        draft('Old\nDraft');
+        const stale=editor.getEditorState();
+        draft('Old Draft');
+        const restored=editor.getEditorState(),read=editor.getEditorState.bind(editor);
+        editor.getEditorState=()=>read()===restored?stale:read();
+      });
+      if(mode==='hidden')await page.locator('#entry span').evaluate(n=>n.hidden=true);
+      if(mode==='changed')host.hooks.readFailure=()=>page.evaluate(()=>draft('Someone edited this'));
+      await fill(mode==='empty'?'':'New message');await enter();
+      if(mode==='english')await expectSent('New message');
+      else if(mode==='empty'){
+        await page.waitForFunction(()=>bodyText()==='');
+        assert.deepEqual(await sent(),[]);
+      }else{
+        await ui.until(s=>!s.field.busy && s.status.value.includes('未发送'));
+        assert.deepEqual(await sent(),[]);
+        assert.equal(await native(),mode==='changed'?'Someone edited this':'Old\nDraft');
+      }
+      delete host.hooks.readFailure;
+    }
     console.log('PASS custom Lexical paragraphs, exact body, terminal newline and next-message recovery');
     for(const mode of ['recover','blocked','changed','still-flat']){
       await load();
