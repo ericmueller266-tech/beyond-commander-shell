@@ -20,6 +20,20 @@ test('slang in European languages becomes reference translations', () => {
   for (const [text, phrase] of cases) assert.ok(C.idiomRefs(text, 'zh-CN').some(([a]) => a === phrase), text);
 });
 
+test('Spanish me cuadra only gets the negative reference with an explicit no', async () => {
+  const prompts = [];
+  const post = async (url, body) => { prompts.push(body.messages[0].content); return reply('译文'); };
+  for (const text of ['No me cuadra.', 'Me cuadra.', 'Sí, me cuadra.']) {
+    await C.hymtTranslate({ text, to: 'zh-CN', context: ['Them: ¿Te parece bien?'], post });
+  }
+  assert.equal(prompts.length, 3);
+  assert.match(prompts[0], /No me cuadra 翻译成 说不通/);
+  for (const prompt of prompts.slice(1)) {
+    assert.doesNotMatch(prompt, /说不通/);
+    assert.match(prompt, /Them: ¿Te parece bien\?/);
+  }
+});
+
 test('Chinese sayings get the local wording of the target language, without false hits', () => {
   assert.deepEqual(C.idiomRefs('他又放我鸽子了', 'fr'), [['放我鸽子', 'poser un lapin']]);
   assert.deepEqual(C.idiomRefs('我想你了', 'de'), [['想你', 'ich vermisse dich']]);
