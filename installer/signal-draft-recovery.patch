@@ -149,7 +149,14 @@ diff --git a/public/app.js b/public/app.js
 +  }
    if (viewOnce && (raw || state.replyTo || !viewOnceEligible())) {
      toast(raw ? '单次查看的图片 / 视频不能带文字：请先删掉输入框里的文字，或关闭“单次查看”' : '单次查看不能作为回复发送：请先取消回复，或关闭“单次查看”', true);
-@@ -3029,5 +3075,5 @@
+@@ -2962,4 +3008,6 @@
+   const replyTo = state.replyTo;
++  // Disabling a focused send button drops focus to the page. Never refocus on a late bridge response.
++  if (!document.hidden && document.activeElement === $('#sendBtn')) input.focus({ preventScroll: true });
+   state.sending = true;
+   input.value = '';
+   // Drop any warm still pending: it holds the pre-send text, and firing it after
+@@ -3029,5 +3077,5 @@
        Object.assign(document.createElement('span'), { className: 'tick error', textContent: '⚠' }),
      );
 -    recoverFailedDraft(id, raw, attachments, quoteFailed ? null : replyTo);

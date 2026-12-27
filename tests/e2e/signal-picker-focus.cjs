@@ -16,6 +16,7 @@ store['gm:translate:chat-tr-all-v3:file://']={
 };
 const drafts=[];
 let delayed;
+let translationFailure;
 hooks.fetch=async d=>{
   const request=new URL(d.url);
   const draft=request.searchParams.get('sl')==='zh-CN';
@@ -26,7 +27,8 @@ hooks.fetch=async d=>{
       await delayed.finish.promise;
     }
   }
-  const body=JSON.stringify(draft?[[['What is this? 😎','这是什么 😎']]]:[[['测试','Test']]]);
+  if(draft && translationFailure instanceof Error)throw translationFailure;
+  const body=JSON.stringify(draft?[[[translationFailure??'What is this? 😎',request.searchParams.get('q')]]]:[[['测试','Test']]]);
   return {status:200,url:d.url,headers:{'content-type':'application/json'},body:Buffer.from(body).toString('base64')};
 };
 
@@ -89,16 +91,20 @@ fs.writeFileSync(html,`<!doctype html><meta charset="utf-8"><style>
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
   try{
-    const page=await browser.newPage();
-    page.setDefaultTimeout(5000);
-    const session=await page.context().newCDPSession(page);
-    await attach(session,[]);
-    await page.goto(pathToFileURL(html).href);
-    await page.locator('#ct-ui').waitFor({state:'attached'});
-    const frameId=(await session.send('Page.getFrameTree')).frameTree.frame.id;
-    const {executionContextId:contextId}=await session.send('Page.createIsolatedWorld',{frameId,worldName:'bt_patch'});
-    assert.equal((await session.send('Runtime.evaluate',{contextId,expression:'__sdGate.beat()'})).result.value,true);
-    const panel=await require('../fixtures/safe-panel.cjs')(page,session);
+    async function openSignal(){
+      const page=await browser.newPage();
+      page.setDefaultTimeout(5000);
+      const session=await page.context().newCDPSession(page);
+      await attach(session,[]);
+      await page.goto(pathToFileURL(html).href);
+      await page.locator('#ct-ui').waitFor({state:'attached'});
+      const frameId=(await session.send('Page.getFrameTree')).frameTree.frame.id;
+      const {executionContextId:contextId}=await session.send('Page.createIsolatedWorld',{frameId,worldName:'bt_patch'});
+      assert.equal((await session.send('Runtime.evaluate',{contextId,expression:'__sdGate.beat()'})).result.value,true);
+      const panel=await require('../fixtures/safe-panel.cjs')(page,session);
+      return {page,panel};
+    }
+    const {page,panel}=await openSignal();
     const faces=page.locator('#faces'),emoji=page.locator('.FunStaticEmoji');
     async function closeAndPressEnter(outside,expected){
       if(outside)await page.mouse.click(790,370);
@@ -204,5 +210,104 @@ fs.writeFileSync(html,`<!doctype html><meta charset="utf-8"><style>
     await panel.until(s=>s.field.height===21 && s.field.scrollHeight<=21);
     assert.equal((await page.locator('.ql-editor').innerText()).trim(),'');
     console.log('PASS Signal modal picker focus, translation, reviewed send and narrow multiline editor');
+    // Keep Quill, the native Enter binding and the packaged Signal adapter in
+    // the loop. Hold only the host response where a real race can occur.
+    const history=()=>page.evaluate(()=>sent.slice(2));
+    const native=()=>page.evaluate(()=>Quill.find(document.querySelector('.ql-container')).getText().trim());
+    delayed={started:Promise.withResolvers(),finish:Promise.withResolvers()};
+    await panel.fill('field','前一条尚在翻译');
+    await page.keyboard.press('Enter');
+    await Promise.race([delayed.started.promise,page.waitForTimeout(5000)]);
+    assert.equal(drafts.at(-1),'前一条尚在翻译');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.insertText('The next message');
+    delayed.finish.resolve();
+    delayed=null;
+    await panel.until(s=>s.field.value==='The next message' && !s.field.busy);
+    await panel.click('send',true);
+    await page.waitForFunction(()=>sent.length===3);
+    await panel.until(s=>!s.field.busy && !s.field.value);
+    await panel.fill('field','Another message');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>sent.length===4);
+    await panel.until(s=>!s.field.busy && !s.field.value);
+    assert.deepEqual(await history(),['The next message','Another message']);
+    console.log('PASS Signal pending translation cannot replace new input, double-click and repeated Enter submit once each');
+    await page.evaluate(()=>Quill.find(document.querySelector('.ql-container')).setText('','silent'));
+    // A second isolated renderer starts with the same selected row ID. No
+    // draft or approval from this renderer may be reused by the other one.
+    const {page:other,panel:separate}=await openSignal();
+    await separate.until(s=>s.field.clickable && !s.field.value);
+    await page.bringToFront();
+    const blocked=Promise.withResolvers(),resume=Promise.withResolvers();
+    hooks.verifyDraft=async d=>{
+      if(d.stage==='send'){blocked.resolve();await resume.promise;}
+      return 'ok';
+    };
+    await panel.fill('field','Pending A');
+    await page.keyboard.press('Enter');
+    await Promise.race([blocked.promise,page.waitForTimeout(5000).then(()=>assert.fail('Signal send verification never started'))]);
+    await other.bringToFront();
+    assert.equal((await separate.snapshot()).field.value,'');
+    await separate.fill('field','Another profile');
+    await page.bringToFront();
+    // A reused editor now belongs to B. The late result for A must neither
+    // press Enter there nor erase text the site has restored for B.
+    await selected.evaluate(row=>{
+      row.dataset.id='B';
+      Quill.find(document.querySelector('.ql-container')).setText('Native B','silent');
+    });
+    await panel.until(s=>s.field.value==='Draft B');
+    await panel.fill('field','会话乙 😃');
+    resume.resolve();
+    delete hooks.verifyDraft;
+    await panel.until(s=>s.field.value==='会话乙 😃' && !s.field.busy);
+    await selected.evaluate(row=>row.dataset.id='A');
+    await panel.until(s=>s.field.value==='Pending A');
+    await selected.evaluate(row=>row.dataset.id='B');
+    await panel.until(s=>s.field.value==='会话乙 😃');
+    assert.deepEqual(await history(),['The next message','Another message']);
+    assert.equal(await native(),'Native B');
+    assert.deepEqual(await other.evaluate(()=>sent),[]);
+    assert.equal((await separate.snapshot()).field.value,'Another profile');
+    await other.close();
+    console.log('PASS Signal isolated renderers and chat switch during final verification retain drafts and cancel stale send');
+    await page.evaluate(()=>Quill.find(document.querySelector('.ql-container')).setText('','silent'));
+    for(const [text,failure] of [
+      ['通道错误',new Error('network failed')],['通道超时',new Error('timeout')],['没有结果',''],['语言不对','原文没有翻译']
+    ]){
+      translationFailure=failure;
+      await panel.fill('field',text);
+      await page.keyboard.press('Enter');
+      await panel.until(s=>drafts.at(-1)===text && s.field.value===text && /翻译失败|重译后仍/.test(s.status.value));
+      assert.equal(await native(),'');
+      assert.deepEqual(await history(),['The next message','Another message']);
+    }
+    translationFailure=undefined;
+    console.log('PASS Signal transport failure, timeout response, empty and wrong-language translation retain draft');
+    await page.evaluate(()=>{
+      const dialog=document.createElement('div');
+      dialog.role='dialog';
+      dialog.innerHTML='<form><input type="search"><input autocomplete="username"><input type="tel"><input autocomplete="one-time-code"><input aria-label="修改联系人姓名"><button>确定</button></form>';
+      window.formCount=0;
+      dialog.firstChild.onsubmit=e=>{e.preventDefault();formCount++;};
+      document.body.append(dialog);
+    });
+    const fields=page.locator('[role=dialog] form input');
+    const values=['搜索关键词','test@example.org','+12025550123','123456','新名字'];
+    for(const [i,value] of values.entries()){
+      const field=fields.nth(i);
+      await field.fill(value);
+      await field.press('Enter');
+      assert.equal(await field.inputValue(),value);
+      assert.equal(await page.evaluate(()=>formCount),i+1);
+    }
+    await fields.evaluateAll(nodes=>nodes.forEach(n=>n.remove()));
+    await page.locator('[role=dialog] form button').click();
+    assert.equal(await page.evaluate(()=>formCount),values.length+1);
+    assert.deepEqual(await history(),['The next message','Another message']);
+    assert.equal(await native(),'');
+    console.log('PASS Signal search, login, phone, verification, rename and button-only dialog are independent of chat');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

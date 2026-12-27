@@ -19,10 +19,16 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     .map(name=>['/'+name,{type:name.endsWith('.css')?'text/css':'text/javascript',body:fs.readFileSync(path.join(pub,name))}]));
   resources.set('/image-editor.js',{type:'text/javascript',body:read('image-editor.js').replace("attachShadow({mode:'closed'})","attachShadow({mode:'open'})")});
   resources.set('/',{type:'text/html',body:read('index.html').replace(/<script[^>]*src="\/(?:lan-session|app)\.js[^>]*><\/script>/g,'')});
+  resources.set('/full',{type:'text/html',body:read('index.html')});
   const served=[];
   const server=http.createServer((request,response)=>{
     const name=request.url.split('?')[0];
     served.push(name);
+    if(name==='/api/events'){
+      response.writeHead(200,{'Content-Type':'text/event-stream'});
+      response.write(': local test stream\n\n');
+      return;
+    }
     const resource=resources.get(name);
     response.writeHead(!resource && /\.(css|js)$/.test(name)?404:200,{
       'Content-Type':(resource?.type||'application/json')+'; charset=utf-8',
@@ -602,5 +608,115 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
     assert.doesNotMatch(report,/微软免费 → 谷歌免费|改走后备通道/);
     console.log('PASS Signal per-chat destinations, same-service retry, city change and local views');
     assert.deepEqual(errors,[]);
+    await checkSignalWebSend(browser,'http://127.0.0.1:'+server.address().port);
   } finally { server.close(); server.closeAllConnections(); await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Load the complete packaged app and stop at the loopback bridge boundary.
+// The real picker, input handlers, clock and send completion all share state.
+async function checkSignalWebSend(browser,origin){
+  const page=await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const errors=[],requests=[],typing=[];
+  const conversations=['a','b'].map(id=>({id,title:'Thread '+id,isMe:true,type:'direct'}));
+  page.on('pageerror',e=>errors.push(e.message));
+  let pending;
+  await page.route(origin+'/api/**',async route=>{
+    const request=route.request(),url=new URL(request.url());
+    const [,id,action]=url.pathname.match(/^\/api\/conversations\/([ab])\/(\w+)$/)||[];
+    let json={};
+    if(url.pathname==='/api/events')return route.continue();
+    if(url.pathname==='/api/status')json={status:'ready',desktop:{state:'online'}};
+    if(url.pathname==='/api/conversations')json={conversations};
+    if(url.pathname==='/api/workspace')json={account:'fixture'};
+    if(action==='messages')json={conversation:conversations.find(c=>c.id===id),messages:[]};
+    if(action==='typing'){typing.push([id,request.postDataJSON().isTyping]);json={ok:true};}
+    if(action==='send'){
+      const body=request.postDataJSON();
+      requests.push([id,body.expectedConversationId,body.text]);
+      json=pending?await pending.promise:{ok:true,conversationId:id};
+    }
+    await route.fulfill({json});
+  });
+  try{
+    await page.goto(origin+'/full');
+    await page.waitForFunction(()=>{
+      const state=window.BTSignalSync492?.snapshot();
+      return state?.transport==='open' && state.status==='ready' && state.desktop==='online';
+    });
+    const input=page.locator('#composerInput'),send=page.locator('#sendBtn'),trigger=page.locator('#replyClockBtn');
+    const focused=element=>element.evaluate(n=>document.activeElement===n);
+    const open=async id=>{
+      const previous=await page.evaluate(()=>window.BTSignalSync492.snapshot().lastMessageReadAt);
+      const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/conversations/'+id+'/messages');
+      await page.locator('.conv').filter({hasText:'Thread '+id}).click();
+      await (await response).finished();
+      await page.waitForFunction(previous=>window.BTSignalSync492.snapshot().lastMessageReadAt>previous,previous);
+    };
+    const waitForResponses=n=>page.waitForFunction(n=>JSON.parse(sessionStorage.getItem('sb.recipientTrace.v1')||'[]')
+      .filter(row=>row.event==='send-response').length===n,n);
+    const waitForPulse=active=>page.waitForResponse(r=>r.url()===origin+'/api/conversations/a/typing' &&
+      r.request().postDataJSON().isTyping===active);
+    await open('a');
+    await input.fill('Hi there');
+    await input.evaluate(n=>n.setSelectionRange(3,8));
+    await page.locator('#emojiBtn').click();
+    await page.locator('#emojiPicker input').fill('😃');
+    await page.locator('#emojiPicker button[aria-label="插入表情 😃"]').click();
+    assert.equal(await input.inputValue(),'Hi 😃');
+    assert(await focused(input));
+    await trigger.click();
+    await Promise.all([waitForPulse(true),page.locator('#bt-reply-clock').getByText('开始',{exact:true}).click()]);
+    await page.waitForFunction(()=>document.querySelector('#replyClockBtn').ariaPressed==='true');
+    await Promise.all([waitForPulse(false),input.press('Enter')]);
+    await page.waitForFunction(()=>document.querySelector('#replyClockBtn').ariaPressed==='false');
+    assert.deepEqual(requests,[['a','a','Hi 😃']]);
+    assert(await focused(input),'Enter should retain composer focus');
+    await page.keyboard.insertText('Next');
+    assert.equal(await input.inputValue(),'Next');
+    assert.deepEqual(typing,[['a',true],['a',false]]);
+    console.log('PASS Signal packaged emoji picker, Enter, immediate follow-up typing and countdown shutdown');
+    await send.click();
+    await waitForResponses(2);
+    assert(await focused(input),'Send click should return focus');
+    assert.deepEqual(requests.at(-1),['a','a','Next']);
+    pending=Promise.withResolvers();
+    await input.fill('Still here');
+    await Promise.all([page.waitForRequest(origin+'/api/conversations/a/send'),send.click()]);
+    const search=page.locator('#search');
+    await search.click();
+    pending.resolve({ok:true,conversationId:'a'});
+    await waitForResponses(3);
+    assert(await focused(search),'late send completion must leave deliberate search focus alone');
+    assert.deepEqual(requests.at(-1),['a','a','Still here']);
+    console.log('PASS Signal button focus recovery and deliberate focus change during send');
+    pending=Promise.withResolvers();
+    await input.fill(' First draft\n');
+    await Promise.all([page.waitForRequest(origin+'/api/conversations/a/send'),input.press('Enter')]);
+    await input.fill('Second draft');
+    await open('b');
+    await input.fill('For B');
+    pending.resolve({ok:false,error:'offline'});
+    await waitForResponses(4);
+    const recover=page.getByRole('button',{name:/恢复未确认草稿/});
+    assert.equal(await input.inputValue(),'For B');
+    assert.equal(await recover.count(),0);
+    await open('a');
+    await recover.click();
+    assert.equal(await input.inputValue(),'Second draft');
+    await input.fill('');
+    await recover.click();
+    assert.equal(await input.inputValue(),' First draft\n');
+    await open('b');
+    assert.equal(await input.inputValue(),'For B');
+    assert.equal(requests.length,4,'draft restoration must not send');
+    console.log('PASS Signal late failure keeps two conversations and the next draft separate until manual recovery');
+    assert.deepEqual(errors,[]);
+  }catch(error){
+    console.error('Signal full app',errors,requests,typing,await page.evaluate(()=>[document.activeElement?.id,window.BTSignalSync492?.snapshot(),sessionStorage.getItem('sb.recipientTrace.v1')]));
+    throw error;
+  }finally{
+    pending?.resolve({ok:false});
+    await page.close();
+  }
+}

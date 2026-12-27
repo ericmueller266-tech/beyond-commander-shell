@@ -480,7 +480,7 @@ console.log('PASS Signal Web explicit review, cancellation and native outgoing c
     const files=batch.map(([fileName,contentType])=>({fileName,contentType,base64:'AQID'}));
     const input={value:'Hello'},state={activeId:'a',pendingAttachments:files};
     const calls=[];
-    const env={state,crypto,input,files,chineseProblem,outgoingImageName,outgoingAttachmentName,
+    const env={state,crypto,input,files,document:{activeElement:null},chineseProblem,outgoingImageName,outgoingAttachmentName,
       $:id=>id==='#composerInput'?input:{appendChild(){}},sendBridgeReady:()=>true,requireSendTarget:()=>true,
       workspaceTools:{beforeSend:()=>false},blockChinese:chineseProblem,validateOutgoingDraft:text=>!chineseProblem(text),
       closeEmojiPop(){},tryGifCommand:()=>false,parseFormatting:text=>({text}),traceRecipient(){},
