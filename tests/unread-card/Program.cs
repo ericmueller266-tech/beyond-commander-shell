@@ -201,6 +201,28 @@ internal static partial class Core
     static void Main(string[] args)
     {
         if (args.Length > 0) { Preview(args[0]); return; }
+        RunOnUi(CheckCards);
+    }
+
+    static void RunOnUi(Action verify)
+    {
+        // 单独调用 DoEvents 会在退出最外层消息循环时卸载 WinForms 同步上下文，
+        // 让异步预览在线程池修改窗口。与宿主一样保留外层循环，测试失败也要传回入口。
+        Control.CheckForIllegalCrossThreadCalls = true;
+        var result = new TaskCompletionSource();
+        _ = mainWin.Handle;
+        mainWin.BeginInvoke(() => {
+            try { verify(); result.SetResult(); }
+            catch (Exception error) { result.SetException(error); }
+            finally { Application.ExitThread(); }
+        });
+        Application.Run();
+        if (!result.Task.IsCompleted) throw new Exception("Notification message loop exited early");
+        result.Task.GetAwaiter().GetResult();
+    }
+
+    static void CheckCards()
+    {
         BrandTheme.ModeSource = () => "light";
         BrandTheme.AppIcon = SystemIcons.Application;
         BrandTheme.Logger = Console.WriteLine;
@@ -237,6 +259,8 @@ internal static partial class Core
             Check(!lostFocus && W.GetForegroundWindow()==hostHwnd && W.GetFocus()==editor.Handle && editor.Focused, stage);
         }
         AssertFocus("host has foreground and editor focus");
+        Check(SynchronizationContext.Current is WindowsFormsSynchronizationContext,
+            "UI context survives foreground negotiation");
         var target = Add("focus");
         ConfirmUnread(target,0,new());
         var delayed = new TaskCompletionSource<UnreadPreview>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -262,6 +286,8 @@ internal static partial class Core
         delayed.SetResult(new UnreadPreview("陈",new string('新',100)));
         for(int i=0;i<50 && notice.Height==initialHeight;i++)Pump(10);
         Check(notice.Height>initialHeight && reply.Top<firstTop && reply.Bottom<notice.Top,"async two-line resize restacks reply");
+        Check(firstTop-reply.Top==notice.Height-initialHeight && notice.Top-reply.Bottom==10,
+            "reply follows full preview height change without a stale gap");
         AssertFocus("resize preserves typing");
         ConfirmUnread(target,2,new(),()=>Task.FromResult(new UnreadPreview("陈","收到")));
         Check(notice.Height==initialHeight && reply.Top==firstTop, "single-line preview restores stack");
