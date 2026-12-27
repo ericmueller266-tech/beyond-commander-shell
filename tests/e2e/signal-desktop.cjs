@@ -522,14 +522,27 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await editor.press('Enter');
  await page.waitForFunction(()=>sent===4);
  assert.equal(await page.evaluate(()=>bodySent),'ff');
+ const timerPulses=[];
+ hooks.sdTyping=async d=>{timerPulses.push(d);return {ok:true};};
+ const timerButton=page.locator('#bt-rail [data-bt-action="replyClock"]');
+ await timerButton.click();
+ await reminder.locator('select').selectOption('60');
+ await reminder.getByText('开始',{exact:true}).click();
  await editor.fill('你好');
  await editor.press('Enter');
  await page.waitForFunction(()=>document.querySelector('.ql-editor').textContent.trim()==='Hello');
  await page.locator('#ct-toast').filter({hasText:'再按 Enter'}).waitFor();
  assert.equal(await page.evaluate(()=>sent),4);
+ assert.equal(await timerButton.getAttribute('aria-pressed'),'true');
  await editor.press('Enter');
  await page.waitForFunction(()=>sent===5);
  assert.equal(await page.evaluate(()=>bodySent),'Hello');
+ assert.equal(await timerButton.getAttribute('aria-pressed'),'false');
+ assert.equal(await reminder.isVisible(),false);
+ assert.ok(timerPulses.some(p=>p.on));
+ assert.deepEqual(timerPulses.filter(p=>!p.on),[{thread:'signal:demo-A',on:false}]);
+ hooks.sdTyping=async()=>({ok:true});
+ console.log('PASS Signal Enter closes only the approved reply timer');
  await page.evaluate(()=>window.sent=3);
  // A silent Quill commit after translation and a hidden/restored window
  // both leave an older trusted input record behind.
@@ -1154,9 +1167,19 @@ root.parentElement.__quill={root,getText:()=>window.staleDraft??root.innerText+'
  await unreadRow.hover();await peek.filter({hasText:'temporary'}).waitFor();
  await peek.hover();await peek.waitFor({state:'detached',timeout:4000});
  await page.mouse.move(450,200);
- hooks.sdPeek=async()=>{await new Promise(r=>setTimeout(r,550));return [{line:'stale reply'}];};
+ // 先验证列表摘要，再让迟到的结果返回。机器繁忙时，首次可见性检查本身可能超过 550 ms。
+ const releasePeek=Promise.withResolvers();
+ let previewRequest;
+ hooks.sdPeek=async({id})=>{
+   previewRequest=id;
+   await Promise.all([releasePeek.promise,new Promise(r=>setTimeout(r,550))]);
+   return [{line:'stale reply'}];
+ };
  await unreadRow.hover();await peek.waitFor();assert.equal(await peek.textContent(),'12');
- await page.mouse.move(450,200);await page.waitForTimeout(750);
+ await page.mouse.move(450,200);
+ releasePeek.resolve();
+ await page.waitForTimeout(750);
+ assert.equal(previewRequest,'demo-B');
  assert.equal(await peek.count(),0);
  assert.equal(await unreadRow.getAttribute('data-preview-clicked'),null,'hover preview must not select the conversation');
  await run('__sdGate.beat()');

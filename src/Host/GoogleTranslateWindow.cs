@@ -183,16 +183,22 @@ internal sealed class GoogleTranslateWindow : Form
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.DownloadStarting += (_, e) => e.Cancel = true;
             core.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
-            core.NavigationStarting += (_, e) => e.Cancel = !Allowed(e.Uri, true);
+            ulong navigation = 0;
+            bool rendered = false;
+            core.NavigationStarting += (_, e) => {
+                e.Cancel = !Allowed(e.Uri, true);
+                if (!e.Cancel) navigation = e.NavigationId;
+            };
             core.ProcessFailed += (_, e) => {
                 if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited)
                     Failed(current);
             };
             core.NavigationCompleted += async (_, e) => {
-                if (current != view || current.IsDisposed) return;
+                if (current != view || current.IsDisposed || e.NavigationId != navigation) return;
                 if (!e.IsSuccess)
                 {
-                    if (e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled) Failed(current);
+                    // 已有页面可以继续使用。首次跳转被取消时没有旧页面可退回，必须提供重试。
+                    if (!rendered || e.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled) Failed(current);
                     return;
                 }
                 if (Allowed(core.Source, false))
@@ -203,7 +209,9 @@ internal sealed class GoogleTranslateWindow : Form
                     }
                     catch (Exception) { /* 官网改版或禁用样式时保留原页面。 */ }
                 }
-                if (current == view && !current.IsDisposed) current.BringToFront();
+                if (current != view || current.IsDisposed || e.NavigationId != navigation || status.Enabled) return;
+                rendered = true;
+                current.BringToFront();
             };
             core.Navigate(StartUrl);
         }

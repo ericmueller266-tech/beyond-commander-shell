@@ -395,7 +395,7 @@ internal sealed partial class BridgeTranslation(HttpClient transport = null, Act
                 ? await HyTranslate(text, to, context, deadline.Token,ct,interactive,StartDeadline)
                 : await Translate(provider, text, to, key, context, Truthy(input["noExtras"]), deadline.Token, manual, interactive);
             ct.ThrowIfCancellationRequested();
-            result = isolation.Restore(result);
+            result = isolation.Restore(result, mode == "translate");
             if (entry is {} target && trail.Count == 0) vault.Write(target, result);
             var success = new JsonObject { ["text"] = result };
             if (trail.Count > 0) success["trail"] = trail;

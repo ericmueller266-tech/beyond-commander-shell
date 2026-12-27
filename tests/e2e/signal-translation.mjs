@@ -13,6 +13,9 @@ assert.equal(await translate({...input,text:mixed,context:['private@other.org']}
     assert.doesNotMatch(options.body,/a\.test|test\.org|other\.org/);
     return reply('Visit __BT_URL_0__ or email __BT_URL_1__');
 }),'Visit https://a.test/q?a=12&b=2 or email a+b@test.org');
+for(const damaged of ['Visit us','Visit __BT_URL_0__ or __bt_url_0__']){
+  await assert.rejects(translate({...input,text:mixed},async()=>reply(damaged)),/占位符/);
+}
 assert.equal(await translate({...input,text:'www.test.org 123 🙂'},()=>assert.fail('unnecessary request')),'www.test.org 123 🙂');
 assert.equal(await translate(input,async()=>{calls++;return reply(english)}),english);
 assert.equal(calls,1);

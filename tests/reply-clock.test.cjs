@@ -72,7 +72,7 @@ test('reminder matches the saved link and title or exact thread id',()=>{
   assert.equal(find('bad').length,0);
 });
 
-function fixture(publish=true,extra={}){
+function fixture(publish=true,extra={},source=code){
   let now=100, key='one', interval, value='', message;
   class Node {
     style={}; dataset={}; children=[]; isConnected=true;
@@ -85,7 +85,7 @@ function fixture(publish=true,extra={}){
     remove(){this.isConnected=false;}
   }
   const root=new Node(),trigger=new Node(),box=new Node(),window=new Node();
-  const install=vm.runInNewContext(code+';installReplyClock',{
+  const install=vm.runInNewContext(source+';installReplyClock',{
     window,crypto:{randomUUID:()=>'abc'},document:{createElement:()=>new Node(),hasFocus:()=>true},Date:{now:()=>now},
     innerWidth:660,innerHeight:400,setInterval:fn=>interval=fn,clearInterval:()=>interval=null
   });
@@ -97,6 +97,35 @@ function fixture(publish=true,extra={}){
     start:async n=>{trigger.click();input.value=n;start.onclick();await settle();},
     tick:async ms=>{now+=ms;interval?.();await settle();}};
 }
+const webClock=production.slice(production.indexOf('function installReplyClock('),production.indexOf('const nativeSignal=globalThis.__sdGate'));
+test('a verified web send stops its original reminder even when the page changes chats synchronously',async()=>{
+  const f=fixture(true,{},webClock);
+  assert.equal(f.clock.captureSend(),undefined);
+  await f.start(60);
+  const done=f.clock.captureSend();
+  f.select('two');await f.start(60);
+  done();await settle();
+  assert.deepEqual(f.calls,[['one',true],['two',true],['one',false]]);
+  assert.equal(f.trigger['aria-pressed'],'true');
+  f.select('one');await f.tick(2000);
+  assert.equal(f.panel.hidden,true);
+  assert.deepEqual(f.calls.at(-1),['two',true]);
+});
+test('a stale web receipt does not cancel a restarted timer, and a valid send clears its expired reminder',async()=>{
+  const read=[];
+  const f=fixture(true,{expired:()=>{},read:id=>read.push(id)},webClock);
+  await f.start(60);
+  const stale=f.clock.captureSend();
+  f.stop.onclick();await settle();
+  await f.start(5);
+  stale();await settle();
+  assert.equal(f.trigger['aria-pressed'],'true');
+  await f.tick(5000);
+  assert.equal(f.clock.target('abc'),'one');
+  f.clock.captureSend()();
+  assert.deepEqual(read,['abc']);
+  assert.equal(f.clock.target('abc'),'');
+});
 test('typing stays with its original conversation and stops after send or timeout',async()=>{
   const f=fixture();
   await f.start(5);f.select('two');await f.tick(2100);

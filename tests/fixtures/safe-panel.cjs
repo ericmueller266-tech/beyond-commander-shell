@@ -22,6 +22,8 @@ async function panel(page, session, measureEntry=false) {
         // 侧栏展开会改变原生输入框宽度，跨帧读取可能拿到两套坐标。
         const editor=measureEntry&&document.querySelector('#entry');
         if(editor)items.field.nativeRect=editor.getBoundingClientRect().toJSON();
+        const mic=measureEntry&&document.querySelector('#mic');
+        if(mic&&items.send)items.send.nativeRect=mic.getBoundingClientRect().toJSON();
         return items;
       }`
     });

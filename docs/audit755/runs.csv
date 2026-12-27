@@ -1,0 +1,198 @@
+工作流入口,命令,退出状态,耗时 ms,日志,隔离方式
+E00,python3 -B -X utf8 tests/test_eval_score.py,0,1939,web/00--B.log,隔离夹具
+E00,python3 -B -X utf8 tests/test_eval_score.py,0,617,crm-final/00--B.log,隔离夹具
+E00,python3 -B -X utf8 tests/test_eval_score.py,0,579,confirm/00--B.log,隔离夹具
+E00,python3 -B -X utf8 tests/test_eval_score.py,0,1212,workfinal/00--B.log,隔离夹具
+E00,python3 -B -X utf8 tests/test_eval_score.py,0,2465,hub-web/00--B.log,隔离夹具
+E00,python3 -B -X utf8 tests/test_eval_score.py,0,1142,clock-other/00--B.log,隔离夹具
+E01,node tests/e2e/bundle-references.cjs payload/resources/app,0,2845,web/01-bundle-references.cjs.log,隔离夹具
+E01,node tests/e2e/bundle-references.cjs payload/resources/app,0,1933,refresh/01-bundle-references.cjs.log,隔离夹具
+E01,node tests/e2e/bundle-references.cjs payload/resources/app,0,1567,crm-final/01-bundle-references.cjs.log,隔离夹具
+E01,node tests/e2e/bundle-references.cjs payload/resources/app,0,1433,confirm/01-bundle-references.cjs.log,隔离夹具
+E01,node tests/e2e/bundle-references.cjs payload/resources/app,0,2692,workfinal/01-bundle-references.cjs.log,隔离夹具
+E01,node tests/e2e/bundle-references.cjs payload/resources/app,0,3909,hub-web/01-bundle-references.cjs.log,隔离夹具
+E01,node tests/e2e/bundle-references.cjs payload/resources/app,0,2424,clock-other/01-bundle-references.cjs.log,隔离夹具
+E02,node tests/e2e/signal-picker-focus.cjs payload/resources/app/patch/inject,0,11124,web/02-signal-picker-focus.cjs.log,隔离夹具
+E02,node tests/e2e/signal-picker-focus.cjs payload/resources/app/patch/inject,0,11312,workfinal/02-signal-picker-focus.cjs.log,隔离夹具
+E02,node tests/e2e/signal-picker-focus.cjs payload/resources/app/patch/inject,0,12084,clock-other/02-signal-picker-focus.cjs.log,隔离夹具
+E03,node tests/e2e/composer-render.cjs payload/resources/app/patch/inject,0,29172,web/03-composer-render.cjs.log,隔离夹具
+E03,node tests/e2e/composer-render.cjs payload/resources/app/patch/inject,0,44986,workfinal/03-composer-render.cjs.log,隔离夹具
+E03,node tests/e2e/composer-render.cjs payload/resources/app/patch/inject,0,29498,clock-other/03-composer-render.cjs.log,隔离夹具
+E04,node tests/e2e/multi-page.cjs payload/resources/app/patch/inject,0,52065,web/04-multi-page.cjs.log,隔离夹具
+E04,node tests/e2e/multi-page.cjs payload/resources/app/patch/inject,0,90650,workfinal/04-multi-page.cjs.log,隔离夹具
+E04,node tests/e2e/multi-page.cjs payload/resources/app/patch/inject,0,107642,host-confirm/04-multi-page.cjs.log,隔离夹具
+E04,node tests/e2e/multi-page.cjs payload/resources/app/patch/inject,0,62554,clock-other/04-multi-page.cjs.log,隔离夹具
+E05,node --test tests/send-gate.cjs tests/translation-pipeline.cjs tests/adapters.cjs tests/listen-install.cjs tests/retry-deepl.cjs tests/reply-clock.test.cjs tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs tests/web-bubble-history.cjs tests/composer-scope.cjs tests/stability.cjs,0,1785,web/05-workspace.log,隔离夹具
+E05,node --test tests/send-gate.cjs tests/translation-pipeline.cjs tests/adapters.cjs tests/listen-install.cjs tests/retry-deepl.cjs tests/reply-clock.test.cjs tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs tests/web-bubble-history.cjs tests/composer-scope.cjs tests/stability.cjs,0,2416,workfinal/05-workspace.log,隔离夹具
+E05,node --test tests/send-gate.cjs tests/translation-pipeline.cjs tests/adapters.cjs tests/listen-install.cjs tests/retry-deepl.cjs tests/reply-clock.test.cjs tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs tests/web-bubble-history.cjs tests/composer-scope.cjs tests/stability.cjs,0,1655,clock-work/05-workspace.log,隔离夹具
+E06,node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject,0,145730,web/06-safe-composer.cjs.log,隔离夹具
+E06,node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject,1,16624,workfinal/06-safe-composer.cjs.log,隔离夹具
+E06,node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject,0,179295,host-confirm/06-safe-composer.cjs.log,隔离夹具
+E06,node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject,0,163041,clock-work/06-safe-composer.cjs.log,隔离夹具
+E07,node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web,0,13927,web/07-signal-entry.cjs.log,隔离夹具
+E07,node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web,0,15527,workfinal/07-signal-entry.cjs.log,隔离夹具
+E07,node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web,0,13493,clock-work/07-signal-entry.cjs.log,隔离夹具
+E08,node tests/e2e/signal-account-manager.cjs,0,6841,web/08-signal-account-manager.cjs.log,隔离夹具
+E08,node tests/e2e/signal-account-manager.cjs,0,9337,workfinal/08-signal-account-manager.cjs.log,隔离夹具
+E08,node tests/e2e/signal-account-manager.cjs,0,5696,clock-work/08-signal-account-manager.cjs.log,隔离夹具
+E09,node tests/e2e/host-loading.cjs payload/resources/app/ui,0,45664,web/09-host-loading.cjs.log,隔离夹具
+E09,node tests/e2e/host-loading.cjs payload/resources/app/ui,0,54067,workfinal/09-host-loading.cjs.log,隔离夹具
+E09,node tests/e2e/host-loading.cjs payload/resources/app/ui,0,43467,clock-work/09-host-loading.cjs.log,隔离夹具
+E10,node tests/e2e/nav-clock.cjs payload/resources/app/ui,0,7299,web/10-nav-clock.cjs.log,隔离夹具
+E10,node tests/e2e/nav-clock.cjs payload/resources/app/ui,0,9474,workfinal/10-nav-clock.cjs.log,隔离夹具
+E10,node tests/e2e/nav-clock.cjs payload/resources/app/ui,0,5283,clock-work/10-nav-clock.cjs.log,隔离夹具
+E11,node tests/e2e/signal-tab-row.cjs payload/resources/app/ui,0,2139,web/11-signal-tab-row.cjs.log,隔离夹具
+E11,node tests/e2e/signal-tab-row.cjs payload/resources/app/ui,0,2198,workfinal/11-signal-tab-row.cjs.log,隔离夹具
+E11,node tests/e2e/signal-tab-row.cjs payload/resources/app/ui,0,2595,clock-work/11-signal-tab-row.cjs.log,隔离夹具
+E12,node tests/e2e/green-mode.cjs payload/resources/app/ui,0,10203,web/12-green-mode.cjs.log,隔离夹具
+E12,node tests/e2e/green-mode.cjs payload/resources/app/ui,0,13760,workfinal/12-green-mode.cjs.log,隔离夹具
+E12,node tests/e2e/green-mode.cjs payload/resources/app/ui,0,8011,clock-work/12-green-mode.cjs.log,隔离夹具
+E13,node tests/e2e/pet-actions.cjs payload/resources/app/ui,0,27954,web/13-pet-actions.cjs.log,隔离夹具
+E13,node tests/e2e/pet-actions.cjs payload/resources/app/ui,0,42324,workfinal/13-pet-actions.cjs.log,隔离夹具
+E13,node tests/e2e/pet-actions.cjs payload/resources/app/ui,0,29274,clock-work/13-pet-actions.cjs.log,隔离夹具
+E14,node tests/e2e/signal-desktop-menu.cjs payload/resources/app/ui,0,19161,web/14-signal-desktop-menu.cjs.log,隔离夹具
+E14,node tests/e2e/signal-desktop-menu.cjs payload/resources/app/ui,0,28132,workfinal/14-signal-desktop-menu.cjs.log,隔离夹具
+E14,node tests/e2e/signal-desktop-menu.cjs payload/resources/app/ui,0,14633,clock-work/14-signal-desktop-menu.cjs.log,隔离夹具
+E15,node tests/e2e/personalization.cjs payload/resources/app/ui,0,11220,web/15-personalization.cjs.log,隔离夹具
+E15,node tests/e2e/personalization.cjs payload/resources/app/ui,0,19564,workfinal/15-personalization.cjs.log,隔离夹具
+E15,node tests/e2e/personalization.cjs payload/resources/app/ui,0,15748,clock-work/15-personalization.cjs.log,隔离夹具
+E16,node tests/e2e/ai-scan.cjs payload/resources/app/ui,0,12650,web/16-ai-scan.cjs.log,隔离夹具
+E16,node tests/e2e/ai-scan.cjs payload/resources/app/ui,0,32134,workfinal/16-ai-scan.cjs.log,隔离夹具
+E16,node tests/e2e/ai-scan.cjs payload/resources/app/ui,0,12217,clock-work/16-ai-scan.cjs.log,隔离夹具
+E17,node tests/e2e/engine-chips.cjs payload/resources/app/ui,0,3671,web/17-engine-chips.cjs.log,隔离夹具
+E17,node tests/e2e/engine-chips.cjs payload/resources/app/ui,0,13540,workfinal/17-engine-chips.cjs.log,隔离夹具
+E17,node tests/e2e/engine-chips.cjs payload/resources/app/ui,0,3629,clock-work/17-engine-chips.cjs.log,隔离夹具
+E18,node tests/e2e/ai-keys.cjs payload/resources/app/ui,0,14077,web/18-ai-keys.cjs.log,隔离夹具
+E18,node tests/e2e/ai-keys.cjs payload/resources/app/ui,0,13962,workfinal/18-ai-keys.cjs.log,隔离夹具
+E18,node tests/e2e/ai-keys.cjs payload/resources/app/ui,0,11614,clock-work/18-ai-keys.cjs.log,隔离夹具
+E19,node tests/e2e/chrome-shortcut.cjs payload/resources/app/ui,0,4461,web/19-chrome-shortcut.cjs.log,隔离夹具
+E19,node tests/e2e/chrome-shortcut.cjs payload/resources/app/ui,0,5834,workfinal/19-chrome-shortcut.cjs.log,隔离夹具
+E19,node tests/e2e/chrome-shortcut.cjs payload/resources/app/ui,0,3243,clock-work/19-chrome-shortcut.cjs.log,隔离夹具
+E20,node tests/e2e/video-wallpaper.cjs payload/resources/app/ui,0,16348,web/20-video-wallpaper.cjs.log,隔离夹具
+E20,node tests/e2e/video-wallpaper.cjs payload/resources/app/ui,0,16615,workfinal/20-video-wallpaper.cjs.log,隔离夹具
+E20,node tests/e2e/video-wallpaper.cjs payload/resources/app/ui,0,14625,clock-work/20-video-wallpaper.cjs.log,隔离夹具
+E21,node tests/e2e/settings-layout.cjs payload/resources/app/ui,0,22690,web/21-settings-layout.cjs.log,隔离夹具
+E21,node tests/e2e/settings-layout.cjs payload/resources/app/ui,0,43886,workfinal/21-settings-layout.cjs.log,隔离夹具
+E21,node tests/e2e/settings-layout.cjs payload/resources/app/ui,0,20999,clock-work/21-settings-layout.cjs.log,隔离夹具
+E22,node tests/e2e/adult-clip.cjs,0,1739,web/22-adult-clip.cjs.log,隔离夹具
+E22,node tests/e2e/adult-clip.cjs,0,2491,workfinal/22-adult-clip.cjs.log,隔离夹具
+E22,node tests/e2e/adult-clip.cjs,0,1177,clock-work/22-adult-clip.cjs.log,隔离夹具
+E23,node tests/e2e/crm-store.cjs payload/resources/app/patch,0,342,web/23-crm-store.cjs.log,隔离夹具
+E23,node tests/e2e/crm-store.cjs payload/resources/app/patch,0,274,refresh/23-crm-store.cjs.log,隔离夹具
+E23,node tests/e2e/crm-store.cjs payload/resources/app/patch,0,212,crm-final/23-crm-store.cjs.log,隔离夹具
+E23,node tests/e2e/crm-store.cjs payload/resources/app/patch,0,226,confirm/23-crm-store.cjs.log,隔离夹具
+E23,node tests/e2e/crm-store.cjs payload/resources/app/patch,0,244,workfinal/23-crm-store.cjs.log,隔离夹具
+E23,node tests/e2e/crm-store.cjs payload/resources/app/patch,0,800,hub-web/23-crm-store.cjs.log,隔离夹具
+E23,node tests/e2e/crm-store.cjs payload/resources/app/patch,0,199,clock-work/23-crm-store.cjs.log,隔离夹具
+E24,node tests/e2e/crm-import.cjs payload/resources/app/patch,0,2633,web/24-crm-import.cjs.log,隔离夹具
+E24,node tests/e2e/crm-import.cjs payload/resources/app/patch,0,1996,refresh/24-crm-import.cjs.log,隔离夹具
+E24,node tests/e2e/crm-import.cjs payload/resources/app/patch,0,1515,crm-final/24-crm-import.cjs.log,隔离夹具
+E24,node tests/e2e/crm-import.cjs payload/resources/app/patch,0,1698,confirm/24-crm-import.cjs.log,隔离夹具
+E24,node tests/e2e/crm-import.cjs payload/resources/app/patch,0,1907,workfinal/24-crm-import.cjs.log,隔离夹具
+E24,node tests/e2e/crm-import.cjs payload/resources/app/patch,0,4256,hub-web/24-crm-import.cjs.log,隔离夹具
+E24,node tests/e2e/crm-import.cjs payload/resources/app/patch,0,1242,clock-work/24-crm-import.cjs.log,隔离夹具
+E25,node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject,0,13315,web/25-crm-no-loss.cjs.log,隔离夹具
+E25,node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject,0,13169,refresh/25-crm-no-loss.cjs.log,隔离夹具
+E25,node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject,0,16931,crm-final/25-crm-no-loss.cjs.log,隔离夹具
+E25,node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject,0,17182,confirm/25-crm-no-loss.cjs.log,隔离夹具
+E25,node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject,0,17485,workfinal/25-crm-no-loss.cjs.log,隔离夹具
+E25,node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject,0,19773,hub-web/25-crm-no-loss.cjs.log,隔离夹具
+E25,node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject,0,17917,host-confirm/25-crm-no-loss.cjs.log,隔离夹具
+E25,node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject,0,16619,clock-work/25-crm-no-loss.cjs.log,隔离夹具
+E26,node tests/e2e/crm-city.cjs payload/resources/app/patch/inject,0,6273,web/26-crm-city.cjs.log,隔离夹具
+E26,node tests/e2e/crm-city.cjs payload/resources/app/patch/inject,0,6041,refresh/26-crm-city.cjs.log,隔离夹具
+E26,node tests/e2e/crm-city.cjs payload/resources/app/patch/inject,0,5466,crm-final/26-crm-city.cjs.log,隔离夹具
+E26,node tests/e2e/crm-city.cjs payload/resources/app/patch/inject,0,5517,confirm/26-crm-city.cjs.log,隔离夹具
+E26,node tests/e2e/crm-city.cjs payload/resources/app/patch/inject,0,7174,workfinal/26-crm-city.cjs.log,隔离夹具
+E26,node tests/e2e/crm-city.cjs payload/resources/app/patch/inject,0,11542,hub-web/26-crm-city.cjs.log,隔离夹具
+E26,node tests/e2e/crm-city.cjs payload/resources/app/patch/inject,0,5474,clock-work/26-crm-city.cjs.log,隔离夹具
+E27,node tests/settings-merge.cjs,0,91,web/27-settings-merge.cjs.log,隔离夹具
+E27,node tests/settings-merge.cjs,0,177,refresh/27-settings-merge.cjs.log,隔离夹具
+E27,node tests/settings-merge.cjs,0,98,crm-final/27-settings-merge.cjs.log,隔离夹具
+E27,node tests/settings-merge.cjs,0,77,confirm/27-settings-merge.cjs.log,隔离夹具
+E27,node tests/settings-merge.cjs,0,523,workfinal/27-settings-merge.cjs.log,隔离夹具
+E27,node tests/settings-merge.cjs,0,239,hub-web/27-settings-merge.cjs.log,隔离夹具
+E27,node tests/settings-merge.cjs,0,81,clock-work/27-settings-merge.cjs.log,隔离夹具
+E28,node tests/e2e/translation-select.cjs payload/resources/app,0,1235,web/28-translation-select.cjs.log,内存复制替身
+E28,node tests/e2e/translation-select.cjs payload/resources/app,0,2421,deskfinal/28-translation-select.cjs.log,内存复制替身
+E28,node tests/e2e/translation-select.cjs payload/resources/app,0,1039,clock-trans/28-translation-select.cjs.log,内存复制替身
+E29,node tests/e2e/translation-bottom.cjs payload/resources/app,0,2811,web/29-translation-bottom.cjs.log,隔离夹具
+E29,node tests/e2e/translation-bottom.cjs payload/resources/app,0,4067,deskfinal/29-translation-bottom.cjs.log,隔离夹具
+E29,node tests/e2e/translation-bottom.cjs payload/resources/app,0,2818,clock-trans/29-translation-bottom.cjs.log,隔离夹具
+E30,node tests/e2e/composer-less-cover.cjs payload/resources/app,0,1737,web/30-composer-less-cover.cjs.log,隔离夹具
+E30,node tests/e2e/composer-less-cover.cjs payload/resources/app,0,1739,deskfinal/30-composer-less-cover.cjs.log,隔离夹具
+E30,node tests/e2e/composer-less-cover.cjs payload/resources/app,0,1141,clock-trans/30-composer-less-cover.cjs.log,隔离夹具
+E31,node tests/e2e/native-download.cjs payload/resources/app/patch/inject,0,3946,web/31-native-download.cjs.log,隔离夹具
+E31,node tests/e2e/native-download.cjs payload/resources/app/patch/inject,0,4352,deskfinal/31-native-download.cjs.log,隔离夹具
+E31,node tests/e2e/native-download.cjs payload/resources/app/patch/inject,0,3007,clock-trans/31-native-download.cjs.log,隔离夹具
+E32,node tests/e2e/listen-pane.cjs payload/resources/app/patch/inject,0,7086,web/32-listen-pane.cjs.log,内存复制替身
+E32,node tests/e2e/listen-pane.cjs payload/resources/app/patch/inject,0,8658,deskfinal/32-listen-pane.cjs.log,内存复制替身
+E32,node tests/e2e/listen-pane.cjs payload/resources/app/patch/inject,0,6228,clock-trans/32-listen-pane.cjs.log,内存复制替身
+E33,node tests/e2e/draft-shortcut.cjs payload/resources/app/patch/inject,0,6546,web/33-draft-shortcut.cjs.log,隔离夹具
+E33,node tests/e2e/draft-shortcut.cjs payload/resources/app/patch/inject,0,7577,deskfinal/33-draft-shortcut.cjs.log,隔离夹具
+E33,node tests/e2e/draft-shortcut.cjs payload/resources/app/patch/inject,0,6047,clock-trans/33-draft-shortcut.cjs.log,隔离夹具
+E34,node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject,1,41354,web/34-signal-desktop.cjs.log,内存复制替身
+E34,node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject,0,77897,refresh/34-signal-desktop.cjs.log,内存复制替身
+E34,node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject,0,87156,deskfinal/34-signal-desktop.cjs.log,内存复制替身
+E34,node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject,0,82590,clock-trans/34-signal-desktop.cjs.log,内存复制替身
+E35,node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject --deepl,1,40475,web/35-signal-desktop.cjs.log,内存复制替身
+E35,node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject --deepl,0,58709,refresh/35-signal-desktop.cjs.log,内存复制替身
+E35,node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject --deepl,0,63518,deskfinal/35-signal-desktop.cjs.log,内存复制替身
+E35,node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject --deepl,0,62301,clock-trans/35-signal-desktop.cjs.log,内存复制替身
+E36,node tests/e2e/wa-bubble-style.cjs payload/resources/app/patch/inject,0,5729,web/36-wa-bubble-style.cjs.log,隔离夹具
+E36,node tests/e2e/wa-bubble-style.cjs payload/resources/app/patch/inject,0,6872,deskfinal/36-wa-bubble-style.cjs.log,隔离夹具
+E36,node tests/e2e/wa-bubble-style.cjs payload/resources/app/patch/inject,0,5361,clock-trans/36-wa-bubble-style.cjs.log,隔离夹具
+E37,node tests/e2e/telegram.cjs payload/resources/app/patch/inject,0,24984,web/37-telegram.cjs.log,隔离夹具
+E37,node tests/e2e/telegram.cjs payload/resources/app/patch/inject,0,28611,deskfinal/37-telegram.cjs.log,隔离夹具
+E37,node tests/e2e/telegram.cjs payload/resources/app/patch/inject,0,23551,clock-trans/37-telegram.cjs.log,隔离夹具
+E38,node tests/e2e/badoo.cjs payload/resources/app/patch/inject,0,3332,web/38-badoo.cjs.log,隔离夹具
+E38,node tests/e2e/badoo.cjs payload/resources/app/patch/inject,0,3938,deskfinal/38-badoo.cjs.log,隔离夹具
+E38,node tests/e2e/badoo.cjs payload/resources/app/patch/inject,0,2728,clock-trans/38-badoo.cjs.log,隔离夹具
+E39,node tests/e2e/sites-bubbles.cjs payload/resources/app/patch/inject,0,77074,web/39-sites-bubbles.cjs.log,隔离夹具
+E39,node tests/e2e/sites-bubbles.cjs payload/resources/app/patch/inject,0,87726,deskfinal/39-sites-bubbles.cjs.log,隔离夹具
+E39,node tests/e2e/sites-bubbles.cjs payload/resources/app/patch/inject,0,75525,clock-trans/39-sites-bubbles.cjs.log,隔离夹具
+E40,node tests/e2e/gv-layout.cjs payload/resources/app/patch/inject,0,15270,web/40-gv-layout.cjs.log,隔离夹具
+E40,node tests/e2e/gv-layout.cjs payload/resources/app/patch/inject,0,20173,deskfinal/40-gv-layout.cjs.log,隔离夹具
+E40,node tests/e2e/gv-layout.cjs payload/resources/app/patch/inject,0,15047,clock-trans/40-gv-layout.cjs.log,隔离夹具
+E41,node tests/e2e/translator-single-instance.cjs payload/resources/app/patch,0,1547,web/41-translator-single-instance.cjs.log,隔离夹具
+E41,node tests/e2e/translator-single-instance.cjs payload/resources/app/patch,0,1930,deskfinal/41-translator-single-instance.cjs.log,隔离夹具
+E41,node tests/e2e/translator-single-instance.cjs payload/resources/app/patch,0,1203,clock-trans/41-translator-single-instance.cjs.log,隔离夹具
+E42,node tests/e2e/wa-language.cjs payload/resources/app/patch/inject,0,30837,web/42-wa-language.cjs.log,隔离夹具
+E42,node tests/e2e/wa-language.cjs payload/resources/app/patch/inject,0,44968,deskfinal/42-wa-language.cjs.log,隔离夹具
+E42,node tests/e2e/wa-language.cjs payload/resources/app/patch/inject,0,31387,clock-other/42-wa-language.cjs.log,隔离夹具
+E43,node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject,0,25608,web/43-wa-login-guard.cjs.log,隔离夹具
+E43,node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject,0,33652,deskfinal/43-wa-login-guard.cjs.log,隔离夹具
+E43,node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject,0,24199,clock-other/43-wa-login-guard.cjs.log,隔离夹具
+E44,node tests/e2e/wa-bare-ids.cjs payload/resources/app/patch/inject,0,11040,web/44-wa-bare-ids.cjs.log,隔离夹具
+E44,node tests/e2e/wa-bare-ids.cjs payload/resources/app/patch/inject,0,12329,deskfinal/44-wa-bare-ids.cjs.log,隔离夹具
+E44,node tests/e2e/wa-bare-ids.cjs payload/resources/app/patch/inject,0,10633,clock-other/44-wa-bare-ids.cjs.log,隔离夹具
+E45,node tests/e2e/wa-send-safety.cjs payload/resources/app/patch/inject,0,91911,web/45-wa-send-safety.cjs.log,隔离夹具
+E45,node tests/e2e/wa-send-safety.cjs payload/resources/app/patch/inject,0,98962,deskfinal/45-wa-send-safety.cjs.log,隔离夹具
+E45,node tests/e2e/wa-send-safety.cjs payload/resources/app/patch/inject,0,87229,clock-other/45-wa-send-safety.cjs.log,隔离夹具
+E46,node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject,0,25582,web/46-ms-translate-consent.cjs.log,隔离夹具
+E46,node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject,0,27109,sitesfinal/46-ms-translate-consent.cjs.log,隔离夹具
+E46,node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject,0,26076,clock-other/46-ms-translate-consent.cjs.log,隔离夹具
+E47,node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject,0,12721,web/47-cantonese-send.cjs.log,隔离夹具
+E47,node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject,0,14144,sitesfinal/47-cantonese-send.cjs.log,隔离夹具
+E47,node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject,0,13164,clock-other/47-cantonese-send.cjs.log,隔离夹具
+E48,node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject --chinese,0,13258,web/48-cantonese-send.cjs.log,隔离夹具
+E48,node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject --chinese,0,14949,sitesfinal/48-cantonese-send.cjs.log,隔离夹具
+E48,node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject --chinese,0,15428,clock-other/48-cantonese-send.cjs.log,隔离夹具
+E49,node tests/e2e/japanese-send.cjs payload/resources/app/patch/inject,0,12801,web/49-japanese-send.cjs.log,隔离夹具
+E49,node tests/e2e/japanese-send.cjs payload/resources/app/patch/inject,0,14435,sitesfinal/49-japanese-send.cjs.log,隔离夹具
+E49,node tests/e2e/japanese-send.cjs payload/resources/app/patch/inject,0,13435,clock-other/49-japanese-send.cjs.log,隔离夹具
+E50,node tests/e2e/sites-send-safety.cjs payload/resources/app/patch/inject,0,432872,web/50-sites-send-safety.cjs.log,隔离夹具
+E50,node tests/e2e/sites-send-safety.cjs payload/resources/app/patch/inject,0,529405,sitesfinal/50-sites-send-safety.cjs.log,隔离夹具
+E50,node tests/e2e/sites-send-safety.cjs payload/resources/app/patch/inject,0,471567,sites-direct.log,隔离夹具
+E50,node tests/e2e/sites-send-safety.cjs payload/resources/app/patch/inject,0,489996,clock-sites/50-sites-send-safety.cjs.log,隔离夹具
+E51,node tests/e2e/group-translate.cjs payload/resources/app/patch/inject,0,11011,web/51-group-translate.cjs.log,隔离夹具
+E51,node tests/e2e/group-translate.cjs payload/resources/app/patch/inject,0,11404,sitesfinal/51-group-translate.cjs.log,隔离夹具
+E51,node tests/e2e/group-translate.cjs payload/resources/app/patch/inject,0,11225,clock-other/51-group-translate.cjs.log,隔离夹具
+E52,node --test tests/*.cjs,0,3000,web/52-units.log,隔离夹具
+E52,node --test tests/*.cjs,0,4913,refresh/52-units.log,隔离夹具
+E52,node --test tests/*.cjs,0,2926,crm-final/52-units.log,隔离夹具
+E52,node --test tests/*.cjs,0,3098,confirm/52-units.log,隔离夹具
+E52,node --test tests/*.cjs,0,7923,deskfinal/52-units.log,隔离夹具
+E52,node --test tests/*.cjs,0,7527,hub-web/52-units.log,隔离夹具
+E52,node --test tests/*.cjs,0,4109,host-confirm/52-units.log,隔离夹具
+E52,node --test tests/*.cjs,0,3942,clock-trans/52-units.log,隔离夹具

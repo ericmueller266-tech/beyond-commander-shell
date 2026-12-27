@@ -6,7 +6,7 @@ namespace BeyondShell;
 // main.js 第 5640~5731 行：托盘、启动（照 app.whenReady 里的顺序）
 internal static partial class Core
 {
-    // The tray is created only when requested, before the host is hidden.
+    // 启动时已创建常驻托盘。修改外观时复用现有图标，避免重复注册点击事件。
     internal static void RefreshTrayAppearance()
     {
         workspaceTray.RefreshAppearance();

@@ -47,7 +47,34 @@ async function compare() {
         if(!a.length || a[0]!==anchor || a.length!==b.length || a.some((n,k)=>n!==b[k]))throw Error('嵌套收集顺序或结果不同 '+i);
         container.replaceChildren();
       }
-      return [100,1000,5000].map(rows=>{
+      const fragments=[];
+      for (const length of [50,250,500]){
+        const row=document.createElement('div');
+        container.append(row);
+        for(let i=0;i<length;i++){
+          const span=document.createElement('span');
+          span.textContent='Part '+i;
+          row.append(span);
+        }
+        const samples=[[],[]];
+        for(let i=0;i<6;i++){
+          for(const k of i%2?[1,0]:[0,1]){
+            const start=performance.now(), found=(k?current:previous)(container);
+            if(found.length!==1||found[0]!==row)throw Error('分段正文没有合并');
+            if(i)samples[k].push(performance.now()-start);
+          }
+        }
+        const stamp=add(row);
+        const expected=[...row.children];
+        for(const fn of [previous,current]){
+          const found=fn(container);
+          if(found.length!==expected.length||found.some((n,i)=>n!==expected[i])||found.at(-1)!==stamp)
+            throw Error('独立块被并入正文');
+        }
+        fragments.push({length,samples});
+        container.replaceChildren();
+      }
+      return {fragments,lists:[100,1000,5000].map(rows=>{
         const items = Array.from({length:rows},()=>add(container));
         void container.offsetHeight;
         const sample = fn=>{
@@ -65,7 +92,7 @@ async function compare() {
         container.replaceChildren();
         const median = a=>[...a].sort((a,b)=>a-b)[2];
         return {行数:rows,旧版中位毫秒:median(times[0]),新版中位毫秒:median(times[1]),各次毫秒:times};
-      });
+      })};
     });
     console.log(JSON.stringify({浏览器:browser.version(),嵌套等价组数:60,结果:results}));
   } finally { await browser.close(); }

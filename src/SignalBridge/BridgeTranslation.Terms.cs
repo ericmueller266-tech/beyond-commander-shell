@@ -36,11 +36,17 @@ internal sealed partial class BridgeTranslation
             return result;
         }
 
-        public string Restore(string value)
+        public string Restore(string value, bool translate = true)
         {
+            var seen = new HashSet<int>();
             var result = Regex.Replace(value, prefix + @"([0-9]+)__", m =>
-                int.TryParse(m.Groups[1].Value, out int i) && i < sourceCount ? links[i] : m.Value, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-            if (result.Contains(prefix, StringComparison.OrdinalIgnoreCase)) throw new Failure("链接或邮箱占位符异常，请核对原文后重试");
+            {
+                if (!int.TryParse(m.Groups[1].Value, out int i) || i >= sourceCount ||
+                    (translate && !seen.Add(i))) return m.Value;
+                return links[i];
+            }, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if ((translate && seen.Count != sourceCount) || result.Contains(prefix, StringComparison.OrdinalIgnoreCase))
+                throw new Failure("链接或邮箱占位符异常，请核对原文后重试");
             return result;
         }
     }

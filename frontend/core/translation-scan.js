@@ -70,7 +70,16 @@
         return nodes;
     }
     function genericTexts(list, allowButtons = false) {
-        const seen = new Set();
+        const seen = new Set(), inlineParents = new Map();
+        // Only inline children can reach this check, so the result is the
+        // same for every fragment in this parent during one synchronous scan.
+        function inlineOnly(parent) {
+            if (!inlineParents.has(parent)) {
+                inlineParents.set(parent, [...parent.children].every(c =>
+                    own(c) || getComputedStyle(c).display.startsWith('inline') || !clean(c.textContent)));
+            }
+            return inlineParents.get(parent);
+        }
         const skip = (allowButtons ? '' : 'button,[role="button"],') + 'time,svg,script,style,h1,h2,h3,header,footer,[aria-hidden="true"],[contenteditable],textarea,input';
         const walker = document.createTreeWalker(list, NodeFilter.SHOW_TEXT);
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -81,7 +90,6 @@
             // 只有外层里全是行内内容（同一段文字被拆成几段）才往上走；外层里还有段落等块级内容时，
             // 这个行内元素是独立的一项（比如气泡里正文后面的时间），停在它本身 —— 否则会把整个气泡（正文 + 时间）当成一条消息。
             // 我们自己放进去的译文不算（不然译文一放进去，下次就停在里面那段文字上，同一条又出一份译文）
-            const inlineOnly = parent => [...parent.children].every(c => c === el || own(c) || getComputedStyle(c).display.startsWith('inline') || !clean(c.textContent));
             while (el.parentElement && el.parentElement !== list && !el.hasAttribute('dir') && getComputedStyle(el).display.startsWith('inline') && inlineOnly(el.parentElement)) el = el.parentElement;
             seen.add(el);
         }
@@ -106,6 +114,10 @@
     function pruneIo() {
         if (!io || ++ioPrune % 20) return;
         for (const el of ioTargets) if (!el.isConnected) { io.unobserve(el); ioTargets.delete(el); ioNear.delete(el); }
+    }
+    function byMessagePosition(nodes) {
+        return Array.from(nodes, el => ({el, top: el.getBoundingClientRect().top}))
+            .sort((a, b) => a.top - b.top).map(row => row.el);
     }
     function candidates() {
         pruneIo();

@@ -1,0 +1,198 @@
+证据号,组别,命令或入口,状态,耗时 ms,相对日志路径,条件和结论
+E00,regression,python3 -B -X utf8 tests/test_eval_score.py,通过,1142,clock-other/00--B.log,Python 3.12 离线 10 项
+E01,regression,node tests/e2e/bundle-references.cjs payload/resources/app,通过,2424,clock-other/01-bundle-references.cjs.log,
+E02,regression,node tests/e2e/signal-picker-focus.cjs payload/resources/app/patch/inject,通过,12084,clock-other/02-signal-picker-focus.cjs.log,
+E03,regression,node tests/e2e/composer-render.cjs payload/resources/app/patch/inject,通过,29498,clock-other/03-composer-render.cjs.log,
+E04,regression,node tests/e2e/multi-page.cjs payload/resources/app/patch/inject,通过,62554,clock-other/04-multi-page.cjs.log,
+E05,workspace,node --test tests/send-gate.cjs tests/translation-pipeline.cjs tests/adapters.cjs tests/listen-install.cjs tests/retry-deepl.cjs tests/reply-clock.test.cjs tests/translate-core.test.cjs tests/local-translate-accuracy.cjs tests/translation-dialogue.cjs tests/web-bubble-history.cjs tests/composer-scope.cjs tests/stability.cjs,通过,1655,clock-work/05-workspace.log,工作流指定子集，包含在全量单元检查中
+E06,workspace,node tests/e2e/safe-composer.cjs payload/resources/app/patch/inject,通过,163041,clock-work/06-safe-composer.cjs.log,并发时一次跨帧坐标断言失败。同帧复测，保留小于 1 像素的阈值。workfinal/06-safe-composer.cjs.log 失败
+E07,workspace,node tests/e2e/signal-entry.cjs payload/resources/app/patch/inject payload/Signal-web,通过,13493,clock-work/07-signal-entry.cjs.log,
+E08,workspace,node tests/e2e/signal-account-manager.cjs,通过,5696,clock-work/08-signal-account-manager.cjs.log,
+E09,workspace,node tests/e2e/host-loading.cjs payload/resources/app/ui,通过,43467,clock-work/09-host-loading.cjs.log,
+E10,workspace,node tests/e2e/nav-clock.cjs payload/resources/app/ui,通过,5283,clock-work/10-nav-clock.cjs.log,
+E11,workspace,node tests/e2e/signal-tab-row.cjs payload/resources/app/ui,通过,2595,clock-work/11-signal-tab-row.cjs.log,
+E12,workspace,node tests/e2e/green-mode.cjs payload/resources/app/ui,通过,8011,clock-work/12-green-mode.cjs.log,
+E13,workspace,node tests/e2e/pet-actions.cjs payload/resources/app/ui,通过,29274,clock-work/13-pet-actions.cjs.log,
+E14,workspace,node tests/e2e/signal-desktop-menu.cjs payload/resources/app/ui,通过,14633,clock-work/14-signal-desktop-menu.cjs.log,
+E15,workspace,node tests/e2e/personalization.cjs payload/resources/app/ui,通过,15748,clock-work/15-personalization.cjs.log,
+E16,workspace,node tests/e2e/ai-scan.cjs payload/resources/app/ui,通过,12217,clock-work/16-ai-scan.cjs.log,
+E17,workspace,node tests/e2e/engine-chips.cjs payload/resources/app/ui,通过,3629,clock-work/17-engine-chips.cjs.log,
+E18,workspace,node tests/e2e/ai-keys.cjs payload/resources/app/ui,通过,11614,clock-work/18-ai-keys.cjs.log,
+E19,workspace,node tests/e2e/chrome-shortcut.cjs payload/resources/app/ui,通过,3243,clock-work/19-chrome-shortcut.cjs.log,
+E20,workspace,node tests/e2e/video-wallpaper.cjs payload/resources/app/ui,通过,14625,clock-work/20-video-wallpaper.cjs.log,
+E21,workspace,node tests/e2e/settings-layout.cjs payload/resources/app/ui,通过,20999,clock-work/21-settings-layout.cjs.log,
+E22,workspace,node tests/e2e/adult-clip.cjs,通过,1177,clock-work/22-adult-clip.cjs.log,
+E23,workspace,node tests/e2e/crm-store.cjs payload/resources/app/patch,通过,199,clock-work/23-crm-store.cjs.log,
+E24,workspace,node tests/e2e/crm-import.cjs payload/resources/app/patch,通过,1242,clock-work/24-crm-import.cjs.log,
+E25,workspace,node tests/e2e/crm-no-loss.cjs payload/resources/app/patch/inject,通过,16619,clock-work/25-crm-no-loss.cjs.log,
+E26,workspace,node tests/e2e/crm-city.cjs payload/resources/app/patch/inject,通过,5474,clock-work/26-crm-city.cjs.log,
+E27,workspace,node tests/settings-merge.cjs,通过,81,clock-work/27-settings-merge.cjs.log,
+E28,translation,node tests/e2e/translation-select.cjs payload/resources/app,替代验证通过,1039,clock-trans/28-translation-select.cjs.log,仅用内存 DataTransfer 或页面写入替身，未接触系统剪贴板
+E29,translation,node tests/e2e/translation-bottom.cjs payload/resources/app,通过,2818,clock-trans/29-translation-bottom.cjs.log,
+E30,translation,node tests/e2e/composer-less-cover.cjs payload/resources/app,通过,1141,clock-trans/30-composer-less-cover.cjs.log,
+E31,translation,node tests/e2e/native-download.cjs payload/resources/app/patch/inject,通过,3007,clock-trans/31-native-download.cjs.log,
+E32,translation,node tests/e2e/listen-pane.cjs payload/resources/app/patch/inject,替代验证通过,6228,clock-trans/32-listen-pane.cjs.log,仅用内存 DataTransfer 或页面写入替身，未接触系统剪贴板
+E33,translation,node tests/e2e/draft-shortcut.cjs payload/resources/app/patch/inject,通过,6047,clock-trans/33-draft-shortcut.cjs.log,
+E34,translation,node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject,替代验证通过,82590,clock-trans/34-signal-desktop.cjs.log,首次合成 copy 被可信性条件拒绝，后用内存事件替身调用已注册监听器，验证拒绝和内容，原生复制未测。web/34-signal-desktop.cjs.log 失败
+E35,translation,node tests/e2e/signal-desktop.cjs payload/resources/app/patch/inject --deepl,替代验证通过,62301,clock-trans/35-signal-desktop.cjs.log,首次合成 copy 被可信性条件拒绝，后用内存事件替身调用已注册监听器，验证拒绝和内容，原生复制未测。web/35-signal-desktop.cjs.log 失败
+E36,translation,node tests/e2e/wa-bubble-style.cjs payload/resources/app/patch/inject,通过,5361,clock-trans/36-wa-bubble-style.cjs.log,
+E37,translation,node tests/e2e/telegram.cjs payload/resources/app/patch/inject,通过,23551,clock-trans/37-telegram.cjs.log,
+E38,translation,node tests/e2e/badoo.cjs payload/resources/app/patch/inject,通过,2728,clock-trans/38-badoo.cjs.log,
+E39,translation,node tests/e2e/sites-bubbles.cjs payload/resources/app/patch/inject,通过,75525,clock-trans/39-sites-bubbles.cjs.log,
+E40,translation,node tests/e2e/gv-layout.cjs payload/resources/app/patch/inject,通过,15047,clock-trans/40-gv-layout.cjs.log,
+E41,translation,node tests/e2e/translator-single-instance.cjs payload/resources/app/patch,通过,1203,clock-trans/41-translator-single-instance.cjs.log,
+E42,whatsapp,node tests/e2e/wa-language.cjs payload/resources/app/patch/inject,通过,31387,clock-other/42-wa-language.cjs.log,
+E43,whatsapp,node tests/e2e/wa-login-guard.cjs payload/resources/app/patch/inject,通过,24199,clock-other/43-wa-login-guard.cjs.log,
+E44,whatsapp,node tests/e2e/wa-bare-ids.cjs payload/resources/app/patch/inject,通过,10633,clock-other/44-wa-bare-ids.cjs.log,
+E45,whatsapp,node tests/e2e/wa-send-safety.cjs payload/resources/app/patch/inject,通过,87229,clock-other/45-wa-send-safety.cjs.log,
+E46,sites,node tests/e2e/ms-translate-consent.cjs payload/resources/app/patch/inject,通过,26076,clock-other/46-ms-translate-consent.cjs.log,
+E47,sites,node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject,通过,13164,clock-other/47-cantonese-send.cjs.log,
+E48,sites,node tests/e2e/cantonese-send.cjs payload/resources/app/patch/inject --chinese,通过,15428,clock-other/48-cantonese-send.cjs.log,
+E49,sites,node tests/e2e/japanese-send.cjs payload/resources/app/patch/inject,通过,13435,clock-other/49-japanese-send.cjs.log,
+E50,sites,node tests/e2e/sites-send-safety.cjs payload/resources/app/patch/inject,通过,489996,clock-sites/50-sites-send-safety.cjs.log,独立站点、安全框和非聊天路径，另见 platforms.csv
+E51,sites,node tests/e2e/group-translate.cjs payload/resources/app/patch/inject,通过,11225,clock-other/51-group-translate.cjs.log,
+E52,units,node --test tests/*.cjs,通过,3942,clock-trans/52-units.log,首轮 164 项，增加倒计时用例后 166 项，无跳过
+build/branddialog,Release 编译,branddialog,通过,,native/branddialog-build.log,
+build/devicecheck,Release 编译,devicecheck,通过,,native/devicecheck-build.log,
+build/dialogcover,Release 编译,dialogcover,通过,,native/dialogcover-build.log,
+build/key-recovery,Release 编译,key-recovery,通过,,native/key-recovery-build.log,
+build/launch,Release 编译,launch,通过,,native/launch-build.log,
+build/license,Release 编译,license,通过,,native/license-build.log,
+build/native-guard,Release 编译,native-guard,通过,,native/native-guard-build.log,
+build/pet,Release 编译,pet,通过,,native/pet-build.log,
+build/securefile,Release 编译,securefile,通过,,native/securefile-build.log,
+build/signal-panel-store,Release 编译,signal-panel-store,通过,,native/signal-panel-store-build.log,
+build/unread-card,Release 编译,unread-card,通过,,native/unread-card-build.log,
+build/signer,Release 编译,signer,通过,,native/signer-build.log,
+build/app,主程序,dotnet build BeyondShell.csproj -c Release -r win-x64 --no-restore,通过,,release-final/release.log,CRM 修复后零警告、零错误。未制作正式安装包
+build/launch-final,宿主,LaunchSmoke Release,通过,,release-final/build.log,
+build/verified,主程序,dotnet build BeyondShell.csproj -c Release -r win-x64 --no-restore,通过,,verified/release.log,W2 和 Q3 后再次编译，零警告、零错误
+build/verified-launch,宿主,LaunchSmoke Release,通过,,verified/build.log,
+NativeAOT,原生编译,dotnet publish src/NativeGuard/BeyondGuard.csproj -c Release -r win-x64,失败,,native/native-publish.log,缺少平台链接器和 Windows C++ 工具链，未安装系统组件
+official/abi,对照,GuardTests.exe 755 提取的 BeyondGuard.dll,通过,,official/abi.log,仅正式版库的 ABI，不含本次原生链接、宿主固定值及分发目录一致性
+official/media,对照,tests/win/media-format-real.mjs,通过,,official/media.log,755 媒体二进制和合成媒体，12 项转换，部分编码器首次失败后回退成功
+official/verify,发布,两仓库发布资产比对及安装包哈希,通过,,official/verify.log,另核对更新提示两行、来源提交和 payload 固定版本
+device,Win32 隔离桌面,Check.exe,通过,,native/device.log,
+keys,Win32 隔离桌面,KeyRecovery.exe,通过,,native/keys.log,
+storage,Win32 隔离桌面,SecureFileTest.exe,通过,,native/storage.log,
+license,Win32 隔离桌面,LicenseCheck.exe,通过,,native/license.log,
+guard,Win32 隔离桌面,LaunchSmoke.exe --send-guard,通过,,native/guard.log,
+profiles,Win32 隔离桌面,LaunchSmoke.exe --browser-profiles,通过,,native/profiles.log,
+snapshot,Win32 隔离桌面,LaunchSmoke.exe --workspace-files,通过,,native/snapshot.log,
+transport,Win32 隔离桌面,LaunchSmoke.exe --transport,通过,,native/transport.log,
+setup,Win32 隔离桌面,powershell.exe -NoProfile -NonInteractive -File setup-close-title.ps1,失败,,native/setup.log,进程级脚本执行策略
+rollback,Win32 隔离桌面,powershell.exe -NoProfile -NonInteractive -File upgrade-panel-flag.ps1,失败,,native/rollback.log,进程级脚本执行策略
+handoff,Win32 隔离桌面,pwsh.exe -NoProfile -NonInteractive -File commander-reopen.ps1,通过,,native/handoff.log,
+other,Win32 隔离桌面,pwsh.exe -NoProfile -NonInteractive -File audit-hardening.ps1,通过,,native/other.log,
+pins,Win32 隔离桌面,pwsh.exe -NoProfile -NonInteractive -Command pin-restore.ps1',失败,,native/pins.log,缺少夹具的安装脚本路径
+shared-wall,Win32 隔离桌面,pwsh.exe -NoProfile -NonInteractive -Command shared-wall.ps1',通过,,native/shared-wall.log,
+brand,Win32 隔离桌面,BrandDialogShots.exe dialogs,通过,,native/brand.log,
+cover,Win32 隔离桌面,DialogCoverTest.exe,通过,,native/cover.log,
+pet,Win32 隔离桌面,PetWindowTest.exe,通过,,native/pet.log,
+unread,Win32 隔离桌面,UnreadCardTest.exe,失败,,native/unread.log,焦点前置条件失败，前面的通知断言已运行
+foreground,Win32 隔离桌面,LaunchSmoke.exe --foreground,失败,,native/foreground.log,无法建立前台窗口条件
+notice,Win32 隔离桌面,LaunchSmoke.exe --notice-tiers,通过,,native/notice.log,
+files,Win32 隔离桌面,LaunchSmoke.exe --files,通过,,native/files.log,CheckLease 刻意在文件占用期间释放过期锁产生 IOException，随后验证重试和新锁保留
+resize,Win32 隔离桌面,LaunchSmoke.exe --resize-surface,失败,,native/resize.log,WebView2 控制器初始化返回无效窗口句柄
+webview,Win32 隔离桌面,LaunchSmoke.exe,失败,,native/webview.log,WebView2 控制器初始化返回无效窗口句柄
+shared-replies,Win32 隔离桌面,LaunchSmoke.exe --shared-replies,通过,,native/shared-replies.log,
+window-ready,Win32 隔离桌面,LaunchSmoke.exe --window-ready,通过,,native/window-ready.log,
+snapshots,Win32 隔离桌面,LaunchSmoke.exe --snapshots,通过,,native/snapshots.log,
+config-recovery,Win32 隔离桌面,LaunchSmoke.exe --config-recovery,通过,,native/config-recovery.log,
+transcript,Win32 隔离桌面,LaunchSmoke.exe --transcript,通过,,native/transcript.log,
+google-window,Win32 隔离桌面,LaunchSmoke.exe --google-window,通过,,native/google-window.log,
+google-mini,Win32 隔离桌面,LaunchSmoke.exe --google-mini,失败,,native/google-mini.log,非输入桌面初始化失败，另在离屏不激活窗口运行
+setup,Win32 隔离桌面,powershell.exe -ExecutionPolicy RemoteSigned -NoProfile -NonInteractive -File setup-close-title.ps1,通过,,retest/setup.log,在独立夹具补齐路径或使用 RemoteSigned 进程策略后重跑
+rollback,Win32 隔离桌面,powershell.exe -ExecutionPolicy RemoteSigned -NoProfile -NonInteractive -File upgrade-panel-flag.ps1,通过,,retest/rollback.log,在独立夹具补齐路径或使用 RemoteSigned 进程策略后重跑
+pins,Win32 隔离桌面,pwsh.exe -NoProfile -NonInteractive -Command pin-restore.ps1',通过,,retest/pins.log,在独立夹具补齐路径或使用 RemoteSigned 进程策略后重跑
+window-ready,Win32 隔离桌面,LaunchSmoke.exe --window-ready,通过,,retest/window-ready.log,
+google-window,Win32 隔离桌面,LaunchSmoke.exe --google-window,通过,,retest/google-window.log,
+icon-only,Win32 隔离桌面,LaunchSmoke.exe --icon-only,通过,,retest/icon-only.log,
+managed,Win32 隔离桌面,GuardTests.exe --managed,通过,,retest/managed.log,
+config-recovery,Win32 隔离桌面,LaunchSmoke.exe --config-recovery,通过,,release-final/config-recovery.log,
+files,Win32 隔离桌面,LaunchSmoke.exe --files,通过,,release-final/files.log,CheckLease 刻意在文件占用期间释放过期锁产生 IOException，随后验证重试和新锁保留
+workspace-files,Win32 隔离桌面,LaunchSmoke.exe --workspace-files,通过,,release-final/workspace-files.log,
+snapshots,Win32 隔离桌面,LaunchSmoke.exe --snapshots,通过,,release-final/snapshots.log,
+browser-profiles,Win32 隔离桌面,LaunchSmoke.exe --browser-profiles,通过,,release-final/browser-profiles.log,
+shared-replies,Win32 隔离桌面,LaunchSmoke.exe --shared-replies,通过,,release-final/shared-replies.log,
+transport,Win32 隔离桌面,LaunchSmoke.exe --transport,通过,,release-final/transport.log,
+send-guard,Win32 隔离桌面,LaunchSmoke.exe --send-guard,通过,,release-final/send-guard.log,
+window-ready,Win32 隔离桌面,LaunchSmoke.exe --window-ready,通过,,release-final/window-ready.log,
+google-window,Win32 隔离桌面,LaunchSmoke.exe --google-window,通过,,release-final/google-window.log,
+window-ready,Win32 隔离桌面,LaunchSmoke.exe --window-ready,失败,,hang-red/window-ready.log,首版夹具托管等待仍会处理消息，无法建立停泵条件
+window-ready,Win32 隔离桌面,LaunchSmoke.exe --window-ready,失败,,hang-red2/window-ready.log,W2 基线复现。窗口无响应时失去接管或阻塞到看门狗解锁
+window-ready,Win32 隔离桌面,LaunchSmoke.exe --window-ready,通过,,hang-green/window-ready.log,W2 第一轮，停靠关闭和嵌入隐藏
+window-ready,Win32 隔离桌面,LaunchSmoke.exe --window-ready,通过,,hang-matrix/window-ready.log,停靠与嵌入，手动关闭与自行隐藏。验证停泵时留在列表和恢复后归还
+config-recovery,Win32 隔离桌面,LaunchSmoke.exe --config-recovery,通过,,verified/config-recovery.log,
+files,Win32 隔离桌面,LaunchSmoke.exe --files,通过,,verified/files.log,CheckLease 刻意在文件占用期间释放过期锁产生 IOException，随后验证重试和新锁保留
+workspace-files,Win32 隔离桌面,LaunchSmoke.exe --workspace-files,通过,,verified/workspace-files.log,
+snapshots,Win32 隔离桌面,LaunchSmoke.exe --snapshots,通过,,verified/snapshots.log,
+browser-profiles,Win32 隔离桌面,LaunchSmoke.exe --browser-profiles,通过,,verified/browser-profiles.log,
+shared-replies,Win32 隔离桌面,LaunchSmoke.exe --shared-replies,通过,,verified/shared-replies.log,
+transport,Win32 隔离桌面,LaunchSmoke.exe --transport,通过,,verified/transport.log,
+send-guard,Win32 隔离桌面,LaunchSmoke.exe --send-guard,通过,,verified/send-guard.log,
+window-ready,Win32 隔离桌面,LaunchSmoke.exe --window-ready,通过,,verified/window-ready.log,停靠与嵌入，手动关闭与自行隐藏。验证停泵时留在列表和恢复后归还
+google-window,Win32 隔离桌面,LaunchSmoke.exe --google-window,通过,,verified/google-window.log,
+layout,Win32 隔离桌面,LaunchSmoke --layout,超时,,native/window.log,外层隔离器 120 秒结束夹具，原因未定，未增加超时
+mini-before,离屏 WebView2,LaunchSmoke --google-mini --offscreen,通过,,mini-before/times.log,3 次，网络响应拦截。旧版和新版用例步骤不同
+mini-green,离屏 WebView2,LaunchSmoke --google-mini --offscreen,通过,,mini-green/times.log,4 次，网络响应拦截。旧版和新版用例步骤不同
+mini-final,离屏 WebView2,LaunchSmoke --google-mini --offscreen,通过,,mini-final/times.log,10 次，网络响应拦截。旧版和新版用例步骤不同
+sig/panel,Signal,面板或桥接专项 panel,通过,200582,sig/panel.log,合成账号与模拟返回值
+sig/diff,Signal,面板或桥接专项 diff,失败,18339,sig/diff.log,首轮错误信息断言受 JSON 转义影响，改为直接核对原字段再运行
+sig/ui,Signal,面板或桥接专项 ui,通过,57027,sig/ui.log,合成账号与模拟返回值
+sig/panel-store,Signal,面板或桥接专项 panel-store,通过,1752,sig/panel-store.log,合成账号与模拟返回值
+sig/tray,Signal,面板或桥接专项 tray,通过,2406,sig/tray.log,合成账号与模拟返回值
+sig/startup,Signal,面板或桥接专项 startup,通过,12028,sig/startup.log,合成账号与模拟返回值
+sig/independent,Signal,面板或桥接专项 independent,通过,1212,sig/independent.log,合成账号与模拟返回值
+sig/update-watch,Signal,面板或桥接专项 update-watch,通过,902,sig/update-watch.log,合成账号与模拟返回值
+sig/import,Signal,面板或桥接专项 import,通过,2891,sig/import.log,合成账号与模拟返回值
+sig/node-repair,Signal,面板或桥接专项 node-repair,通过,2572,sig/node-repair.log,合成账号与模拟返回值
+sig/entry,Signal,面板或桥接专项 entry,通过,98,sig/entry.log,合成账号与模拟返回值
+sig/precompile,Signal,面板或桥接专项 precompile,通过,4013,sig/precompile.log,合成账号与模拟返回值
+sig/status,Signal,面板或桥接专项 status,通过,2079,sig/status.log,合成账号与模拟返回值
+sig/diff2,Signal,SignalPanelStoreTests --bridge-diff,通过,,sig/diff2.log,119 步对照，翻译通道、实体、超时、取消和桥接状态
+sig/library,Signal,tests/library-jobs.ps1,通过,,sig/library.log,启动错误、超时、成功和队列满
+prepare,Signal,installer/Prepare-SignalBridge.ps1,通过,,prepare.log,含 signal-translation、signal-history、signal-recovery、Node 120 项。装配清单 128 项复算
+panels,Signal,tests/e2e/signal-translation-panels.cjs,通过,,panels.log,1280×800、760×540、390×620
+bridge,安装替代,tests/bridge-upgrade-accounts.ps1,通过,,pkg/bridge.log,只在测试副本将被占用的 7790 换为 64080，多账号接管、卸载后重装、清退、外部进程保留
+wizard-compile,安装替代,ISCC 编译向导夹具,通过,,pkg/result.log,占位素材及安装目录，未运行安装程序
+all,Chromium,multi-page.cjs --all,通过,,all.log,
+seed=755,Chromium,multi-page.cjs --seed=755,通过,,seed=755.log,
+soak=150,Chromium,multi-page.cjs --soak=150,通过,,soak=150.log,
+base,Chromium,multi-page.cjs 755 --load-full,通过,,base.log,
+final,Chromium,multi-page.cjs 修改版 --load-full,通过,,final.log,
+endurance,Chromium,multi-page.cjs --soak=360,通过,,endurance.log,
+commit-seed,Chromium,multi-page.cjs --seed=3690683619,通过,,commit-seed.log,取代码提交 dbfb5ce 的前 8 位
+timer-red,修复前或中间尝试,safe-composer.cjs,已记录失败,,timer-red.log,译文仅提交一次，原生编辑器清空无新气泡，倒计时仍在运行
+timer-unit,模拟输入,node --test tests/reply-clock.test.cjs,通过,,timer-unit.log,16 项，含切会话、到期、重启和迟到通知
+timer-green,模拟输入,safe-composer.cjs,通过,,timer-green.log,最初补回车和点击后，完整版本见 E06
+timer-seed,计时器修复后复跑,multi-page.cjs --seed=1124504478,通过,,timer-seed.log,构建产物 4306939
+timer-burst,计时器修复后复跑,translation-burst.cjs,通过,,timer-burst.log,构建产物 4306939
+timer-scan,计时器修复后复跑,history-scan-benchmark.cjs,通过,,timer-scan.log,构建产物 4306939
+host-seed,Chromium,multi-page.cjs --seed=2237607897,失败,,host-seed.log,首次未传构建路径，未启动场景
+host-seed2,Chromium,multi-page.cjs payload/resources/app/patch/inject --seed=2237607897,通过,,host-seed2.log,代码提交 855f2fd 的前 8 位
+reverse-final,Chromium,multi-page.cjs --load-full,通过,,reverse-final.log,换序复测，修改版先运行。final 为修改版，base 为 755
+reverse-base,Chromium,multi-page.cjs --load-full,通过,,reverse-base.log,换序复测，修改版先运行。final 为修改版，base 为 755
+burst-before,Chromium,translation-burst.cjs,通过,,stress-before.log,"2,000 条，5 次提交及第 6 次取消"
+burst-dev,Chromium,translation-burst.cjs,通过,,stress-dev.log,"2,000 条，5 次提交及第 6 次取消"
+scan,Chromium,history-scan-benchmark.cjs,通过,,scan.log,同页交替，60 组嵌套、分段和列表
+queue,合成调度,translation-cache.cjs --benchmark,通过,,queue.log,每版 200 条气泡、20 条草稿
+复现/实体、缓存,修复前或中间尝试,实体、缓存,已记录失败,,before.log,修复前断言失败
+复现/安全框实体,修复前或中间尝试,安全框实体,已记录失败,,before-safe.log,修复前不进入失败状态
+复现/小窗,修复前或中间尝试,小窗,已记录失败,,mini-red2/1.err,首次跳转取消后无重试
+复现/跟进冲突,修复前或中间尝试,跟进冲突,已记录失败,,crm-red.log,同号异文被忽略
+复现/回收站,修复前或中间尝试,回收站,已记录失败,,crm-red2.log,损坏回收站被当空列表
+复现/空表,修复前或中间尝试,空表,已记录失败,,null-red.log,异常空值被当空表
+复现/备份,修复前或中间尝试,备份,已记录失败,,hub-red/config-recovery.log,结构损坏通过预览
+复现/突发夹具,修复前或中间尝试,突发夹具,已记录失败,,burst-dev.log,编号漏译时未处理确认框，补正确结果及取消断言
+边界,未执行,Signal 8.20.0 → 8.38.0,未执行,,,安装官方客户端，写入已知目录和更改防火墙
+边界,未执行,Signal 8.37.0 → 8.38.0,未执行,,,同上，实际版本矩阵必须在隔离 Windows runner 完成
+边界,未执行,Signal 8.38.0 → 8.39.3,未执行,,,同上，使用本地模拟无法证明兼容
+边界,未执行,新库完整 NativeGuard ABI 及 Check-Release.ps1,未执行,,,缺 C++ 链接器，现有库只能对照
+边界,未执行,Linux FFmpeg 交叉编译,未执行,,,本机无对应 Linux 交叉编译环境，bash -n 与旧包实测另计
+边界,未执行,首次、普通用户、运行中升级和真实卸载,未执行,,,安装器会调用实际互斥体、程序和用户目录。未运行 Test-Wizard、Test-FirstInstall、Test-RunningUpgrade
+边界,未执行,自动更新安装与旧版回滚,未执行,,,覆盖实际应用和账户目录不在授权范围，已检查回退脚本、元数据和模拟更新状态
+边界,未执行,tests/ai-scan-collector.ps1,未执行,,,会收集本机真实进程、文件和日志。只解析脚本并用合成报告做界面回归
+边界,未执行,真实账号、网络服务与系统剪贴板,未执行,,,只使用假联系人、内存事件和模拟翻译服务，未联网发送聊天文本
+边界,未执行,输入桌面、多显示器、真实 DPI 和后台应用交接,未执行,,,会干扰正在使用的应用，未切换输入桌面
+边界,未执行,远端 Actions、签名、推送及发布,未执行,,,无推送、发布授权，所有结果限于本地

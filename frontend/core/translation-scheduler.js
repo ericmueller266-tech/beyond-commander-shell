@@ -3,7 +3,7 @@
         if (task.done) return;
         task.done = true;
         if (!error && task.restore) {
-            try { out=task.restore(out); } catch(e) { error=e; }
+            try { out=task.restore(out, task.customPrompt !== 'reply'); } catch(e) { error=e; }
             task.text=task.original;
         }
         recordDelivery(task,error);

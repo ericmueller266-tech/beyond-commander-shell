@@ -22,11 +22,18 @@ function isolate(text, context = [], instruction = '') {
   const skip = !/\p{Script=Han}/u.test(text) && !/\p{L}/u.test(addresses(text, () => ''));
   const wire = mask(text),
     count = links.length;
-  const restore = (value) => {
-    const out = value.replace(new RegExp(prefix + '(\\d+)__', 'gi'), (token, i) =>
-      i < count ? links[Number(i)] : token,
-    );
-    if (out.toUpperCase().includes(prefix)) throw Error('链接或邮箱占位符异常，请核对原文后重试');
+  // A reply can omit the sender's links. A translation must retain every
+  // source occurrence exactly once, even when two addresses are identical.
+  const restore = (value, translate = true) => {
+    const seen = new Set();
+    const out = value.replace(new RegExp(prefix + '(\\d+)__', 'gi'), (token, index) => {
+      const id = Number(index);
+      if (id >= count || (translate && seen.has(id))) return token;
+      seen.add(id);
+      return links[id];
+    });
+    if ((translate && seen.size !== count) || out.toUpperCase().includes(prefix))
+      throw Error('链接或邮箱占位符异常，请核对原文后重试');
     return out;
   };
   return { text: wire, context: context.map(mask), instruction: mask(instruction), restore, skip };

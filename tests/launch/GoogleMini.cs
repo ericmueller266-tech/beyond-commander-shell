@@ -42,6 +42,8 @@ internal static partial class Core
             int loads = 0;
             string failure = null;
             string phase = "waiting for WebView2";
+            int response = 200;
+            int completions = 0;
             mini.ControlAdded += (_, e) => {
                 if (e.Control is not WebView2 web) return;
                 view = web;
@@ -52,14 +54,29 @@ internal static partial class Core
                     phase = "initialized";
                     core.NavigationStarting += (_, _) => phase = "navigating";
                     core.NavigationCompleted += (_, result) => {
-                        phase = "navigation completed";
-                        if (!result.IsSuccess) failure = "navigation " + result.WebErrorStatus;
+                        phase = $"navigation {result.HttpStatusCode}/{result.WebErrorStatus}";
+                        Console.WriteLine(phase);
+                        completions++;
+                        if (response == 200 && !result.IsSuccess) failure = "navigation " + result.WebErrorStatus;
                     };
                     core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
                     core.WebResourceRequested += (_, req) => {
                         var body = "<header id=gb>Toolbar</header><section role=main><textarea>sample</textarea><output>result</output></section>";
-                        if (req.ResourceContext == CoreWebView2WebResourceContext.Document) loads++;
-                        req.Response = core.Environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(body)), 200, "OK", "Content-Type: text/html");
+                        int code = 200;
+                        if (req.ResourceContext == CoreWebView2WebResourceContext.Document)
+                        {
+                            if (GoogleTranslateWindow.Allowed(req.Request.Uri, false))
+                            {
+                                loads++;
+                                code = response;
+                            }
+                            else if (response != 302 || req.Request.Uri != "https://accounts.google.com/")
+                                failure = "unexpected document request " + req.Request.Uri;
+                            Console.WriteLine($"Fixture document {req.Request.Uri} response={code}");
+                        }
+                        string headers = code == 302 ? "Location: https://accounts.google.com/" : "Content-Type: text/html";
+                        req.Response = core.Environment.CreateWebResourceResponse(new MemoryStream(Encoding.UTF8.GetBytes(body)),
+                            code, code == 302 ? "Found" : code == 503 ? "Service Unavailable" : "OK", headers);
                     };
                 };
             };
@@ -74,6 +91,10 @@ internal static partial class Core
                 Require(Hit(mini.Width/2,15)==W.HTCAPTION && Hit(close.Left+4,close.Top+4)!=W.HTCAPTION && Hit(30,100)!=W.HTCAPTION, "drag target");
                 var position = mini.Location = new Point(host.Right+12,65);
                 Require(!host.Bounds.IntersectsWith(mini.Bounds), "place outside the workspace");
+                mini.Location = new Point(-mini.Width - 25, -mini.Height - 10);
+                Require(Hit(mini.Width/2, 15) == W.HTCAPTION && Hit(close.Left+4, close.Top+4) != W.HTCAPTION,
+                    "negative-screen title and close target");
+                mini.Location = position;
                 second.Show();
                 for(int i=0; i<12; ++i)
                 {
@@ -104,6 +125,19 @@ internal static partial class Core
                 Require(ToggleGoogleTranslate(host), "reopen");
                 googleWindow.Controls.OfType<Button>().Single(b=>b.AccessibleName=="关闭谷歌翻译").PerformClick();
                 Require(googleWindow == null, "title bar close");
+                using var process = System.Diagnostics.Process.GetCurrentProcess();
+                for (int i = 1; i <= 50; i++)
+                {
+                    Require(ToggleGoogleTranslate(host), "rapid open");
+                    var opened = googleWindow;
+                    Require(!ToggleGoogleTranslate(host) && opened.IsDisposed && googleWindow == null &&
+                        !host.OwnedForms.OfType<GoogleTranslateWindow>().Any(), "rapid close");
+                    if (i is 1 or 25 or 50)
+                    {
+                        process.Refresh();
+                        Console.WriteLine($"Toggle {i} handles={process.HandleCount} workingSet={process.WorkingSet64}");
+                    }
+                }
                 Console.WriteLine("PASS Google mini title hit test, external placement, 12 browser switches, tray, lock and both close paths");
                 return;
             }
@@ -127,6 +161,48 @@ internal static partial class Core
                     Require(!settings.AreHostObjectsAllowed && !settings.IsWebMessageEnabled, "no host bridge");
                     var check = view.CoreWebView2.ExecuteScriptAsync("!document.querySelector('header').offsetHeight && !!document.querySelector('textarea').offsetHeight && !!document.querySelector('output').offsetHeight");
                     Require(await check.WaitAsync(TimeSpan.FromSeconds(15)) == "true", "compact page");
+                    var retry = mini.Controls.OfType<Button>().Single(b => b.AccessibleName == null);
+                    async Task WaitForNavigation(int previous)
+                    {
+                        var deadline = Environment.TickCount64 + 15000;
+                        while (failure == null && completions == previous)
+                        {
+                            if (Environment.TickCount64 >= deadline) throw new TimeoutException($"Google mini {phase}, loads={loads}");
+                            await Task.Delay(10);
+                        }
+                        Require(failure == null, failure);
+                    }
+                    var first = view;
+                    var before = completions;
+                    response = 302;
+                    first.CoreWebView2.Navigate(GoogleTranslateWindow.StartUrl + "&blocked=1");
+                    await WaitForNavigation(before);
+                    Require(!retry.Enabled && mini.Controls[0] == first && !first.IsDisposed &&
+                        GoogleTranslateWindow.Allowed(first.CoreWebView2.Source, false), "keep rendered page after canceled navigation");
+                    response = 503;
+                    before = completions;
+                    first.CoreWebView2.Navigate(GoogleTranslateWindow.StartUrl + "&offline=1");
+                    await WaitForNavigation(before);
+                    Require(retry.Enabled && mini.Controls[0] == retry, "HTTP failure must allow retry: " + phase);
+
+                    // A blocked initial redirect has no previous document to leave on screen.
+                    response = 302;
+                    before = completions;
+                    retry.PerformClick();
+                    await WaitForNavigation(before);
+                    Require(first.IsDisposed && retry.Enabled && mini.Controls[0] == retry, "blocked redirect must allow retry: " + phase);
+                    var blocked = view;
+                    response = 200;
+                    before = completions;
+                    retry.PerformClick();
+                    await WaitForNavigation(before);
+                    var recovery = Environment.TickCount64 + 15000;
+                    while (mini.Controls[0] != view)
+                    {
+                        if (Environment.TickCount64 >= recovery) throw new TimeoutException("Google mini retry " + phase);
+                        await Task.Delay(10);
+                    }
+                    Require(blocked.IsDisposed && loads == 5 && !retry.Enabled && view.Visible, "replacement browser");
                     mini.Close();
                     Require(view.IsDisposed, "browser disposal");
                 }
@@ -135,7 +211,7 @@ internal static partial class Core
             });
             Application.Run();
             if (error != null) throw new Exception("Google mini render", error);
-            Console.WriteLine("PASS Google mini WebView2 isolation, compact layout and disposal");
+            Console.WriteLine("PASS Google mini WebView2 isolation, compact layout, service failure, blocked redirect, retry and disposal");
         }
         finally
         {

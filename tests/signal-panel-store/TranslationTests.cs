@@ -245,6 +245,15 @@ static partial class BridgeDiffTests
         using var shortBody = GoogleBody("你 ex.org");
         Check((await googleRoute.Post(shortBody,default)).Status!=200 && googleMock.Calls[1]["url"].ToString().Contains("sl=zh-CN"),
             "translation: ignore placeholder language and reject invalid link index");
+        foreach (var damaged in new[] { "Contact us", "Contact __BT_URL_0__ or __bt_url_0__" })
+        {
+            googleMock.Responses.Add(Response("[[[\"" + damaged + "\"]]]"));
+            using var broken = GoogleBody("请联系 a@example.org 或 b@example.org");
+            var rejected = await googleRoute.Post(broken,default);
+            Check(rejected.Status == 400 && rejected.Body["text"] == null &&
+                (string)rejected.Body["error"] == "链接或邮箱占位符异常，请核对原文后重试",
+                "translation: reject missing or duplicated addresses");
+        }
         // An old key's 429 must not block a replacement credential or a free route.
         var routeMock=new TranslationMock{Calls=new(),Responses=new JsonArray(
             Response("""{"error":{"code":"insufficient_quota","message":"private-test"}}""",429),

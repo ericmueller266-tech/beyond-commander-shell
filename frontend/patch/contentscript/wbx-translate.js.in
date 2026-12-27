@@ -1201,7 +1201,7 @@ function looksLikeAnswer(text, source) {
     function messageList(fresh = false) {
         const now = Date.now();
         if (fresh || !msgListCache || now - msgListTime > 1500) {
-            msgListCache = [...candidates()].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+            msgListCache = byMessagePosition(candidates());
             msgListTime = now;
         }
         return msgListCache.filter(e => e.isConnected);
@@ -2338,7 +2338,7 @@ function requestLimits(){
 
 
 
-    let uiStyle, uiParts;
+    let uiStyle, uiParts, replyClock;
     function ensureUI() {
         if (!document.body) return;
         if (uiParts) {
@@ -3400,7 +3400,15 @@ function installReplyClock({root,trigger,current,draft,outbound,pulse,notify,exp
     for(const [token,item] of pending)if(item.key===id)clear(token);
     tick();
   }
-  return {sent,jump,target:token=>pending.get(token)?.key||'',dispose};
+  // 网站处理发送时可能同步切换会话或重建输入框，先记住本次发送对应的提醒。
+  function captureSend(){
+    if(!tasks.size&&!pending.size)return;
+    const key=current();
+    if(!key)return;
+    const task=tasks.get(key);
+    return ()=>{if(tasks.get(key)===task)sent(key);};
+  }
+  return {captureSend,jump,target:token=>pending.get(token)?.key||'',dispose};
 }
 
         const nativeSignal=globalThis.__sdGate;
@@ -3451,7 +3459,7 @@ function webPulse(key,on){
         const clockButton=railButton('replyClock','输入','replyClock',()=>{},'模拟正在输入（对方能否看到取决于平台和设置）');
         const clockContact=()=>nativeSignal?.label()||messageRules.headerLabel?.()||
           document.querySelector('[role="main"] header h2,gv-message-list-header [title],header [role="heading"]')?.textContent?.trim()||'当前会话';
-        const clock=installReplyClock({
+        replyClock=installReplyClock({
           root:ui,trigger:clockButton,notify,
           contact:clockContact,
           pulse:nativeSignal?(key,on)=>globalThis.__btRuntime.host('sdTyping',{thread:key,on},2500):webPulse,
@@ -3468,8 +3476,8 @@ function webPulse(key,on){
           expired:(token,name)=>globalThis.__btRuntime?.host?.('replyDue',{token,name},3000)?.catch(()=>{}),
           read:token=>globalThis.__btRuntime?.host?.('replyRead',{token},3000)?.catch(()=>{})
         });
-        globalThis.__btReplyJump=clock.jump;
-        globalThis.__btReplyTarget=clock.target;
+        globalThis.__btReplyJump=replyClock.jump;
+        globalThis.__btReplyTarget=replyClock.target;
         railButton('listen', '录音', 'mic', () => openDock('listen'), '录电脑放出来的声音，转成文字并翻成中文（先点开始，再播放语音）');
         railButton('tools', '术语', 'book', () => { sync(); productivity?.open('terms'); }, '术语库、修订记忆、常用回复管理');
         make('div', null, rail).className = 'bt-rail-spacer';

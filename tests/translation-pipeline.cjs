@@ -3,6 +3,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const read = (name) => fs.readFileSync(__dirname + '/../frontend/core/translation-' + name + '.js', 'utf8');
+test('read bubble positions once per scan and preserve source order for ties',()=>{
+  const sorted=vm.runInNewContext(read('scan')+'\nbyMessagePosition');
+  let reads=0;
+  const items=[4,2,5,2,0].map((top,i)=>({i,getBoundingClientRect(){reads++;return {top}}}));
+  assert.deepEqual(Array.from(sorted(new Set(items)),n=>n.i),[4,1,3,0,2]);
+  assert.equal(reads,items.length);
+});
 test('long history deduplication preserves the first outermost entries without comparing every row', () => {
   const outermost = vm.runInNewContext(read('scan')+'\noutermostMessages');
   const list = {};
@@ -50,6 +57,19 @@ test('web and bridge preserve sentence stops, decimal values and link ownership'
     assert.throws(() => isolate('ok').restore('__bt_url_0__'));
     for (const raw of ['0.500', '1.234', '$1.500']) assert.ok(entityDifference(raw, raw.replace('.', '')));
     assert.equal(entityDifference('1.234.567', '1234567'), '');
+  }
+});
+
+test('a translation must preserve each source address once, while a reply may omit it', () => {
+  for (const {isolate} of [pipeline,require('../tools/translation-entities.cjs')]) {
+    const safe=isolate('联系 a@example.org 或 b@example.org',['c@example.org']);
+    for (const value of ['No links','Only __BT_URL_0__','__BT_URL_0__ __bt_url_0__',
+                         '__BT_URL_0__ __BT_URL_1__ __BT_URL_0__']) {
+      assert.throws(()=>safe.restore(value),/占位符/);
+    }
+    assert.equal(safe.restore('__bt_url_1__ and __BT_URL_0__'),'b@example.org and a@example.org');
+    assert.equal(safe.restore('Thanks!',false),'Thanks!');
+    assert.throws(()=>safe.restore('__BT_URL_2__',false),/占位符/);
   }
 });
 

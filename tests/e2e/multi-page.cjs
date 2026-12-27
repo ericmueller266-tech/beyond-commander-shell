@@ -7,7 +7,22 @@ const panel=require('../fixtures/safe-panel.cjs');
 const stress=require('../fixtures/random-input.cjs');
 
 async function run(browser,seed,count,rounds){
- const tabs=[],errors=[];
+ const tabs=[],errors=[], switches=[];
+ const resourceSample=async()=>{
+   const cdp=await browser.newBrowserCDPSession();
+   try{
+     const {processInfo}=await cdp.send('SystemInfo.getProcessInfo');
+     const result={processes:processInfo.length,cpuMs:Math.round(processInfo.reduce((sum,p)=>sum+p.cpuTime,0)*1000)};
+     if(process.platform==='win32'){
+       const ids=processInfo.map(p=>Number(p.id));
+       const script='Get-Process -Id '+ids.join(',')+' -ErrorAction Stop | Select-Object WorkingSet64,HandleCount | ConvertTo-Json -Compress';
+       const rows=[].concat(JSON.parse(require('node:child_process').execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],{windowsHide:true,encoding:'utf8'})));
+       result.workingSetMiB=Math.round(rows.reduce((s,p)=>s+p.WorkingSet64,0)/1048576);
+       result.handles=rows.reduce((s,p)=>s+p.HandleCount,0);
+     }
+     return result;
+   }finally{await cdp.detach();}
+ };
  const routes=count ? Array.from({length:count},(_,i)=>chatRoutes[i%chatRoutes.length]) : chatRoutes;
  const started=performance.now();
  hooks.fetch=async d=>({status:200,url:d.url,headers:{'content-type':'application/json'},
@@ -23,6 +38,13 @@ async function run(browser,seed,count,rounds){
      await session.send('Performance.enable');
      await page.addInitScript(()=>{
        window.longTasks=0;
+       // Measure the interval from the last user gesture to the fixture's approved click.
+       for(const name of ['click','keydown'])window.addEventListener(name,e=>{
+         if(e.isTrusted)window.gestureAt=performance.now();
+       },true);
+       document.addEventListener('click',e=>{
+         if(e.target.id==='go')window.sendMs=performance.now()-window.gestureAt;
+       },true);
        new PerformanceObserver(list=>longTasks+=list.getEntries().length).observe({type:'longtask'});
      });
    }
@@ -79,16 +101,24 @@ async function run(browser,seed,count,rounds){
        assert.deepEqual(await t.page.evaluate(()=>sent),t.expected,t.site+' after approval '+round);
      }
      assert.deepEqual(errors,[]);
+     if(round===0 || round===rounds-1 || (round+1)%50===0)
+       console.log('RESOURCES',round+1,JSON.stringify(await resourceSample()));
      console.log('PASS round',round+1,'events',(round+1)*tabs.length,'elapsedMs',Math.round(performance.now()-ready));
    }
    return;
  }
  for(let pass=0;pass<5;pass++){
+  // The stride must be coprime with the page count, including 30.
+  const stride=tabs.length%3 ? 3 : tabs.length%5 ? 5 : 7;
+  const visited=new Set();
   for(let i=0;i<tabs.length;++i){
-   // A stride of 5 would revisit the same page for the 5/10/20-page loads.
-   const t=tabs[(i*(count?3:5)+pass*7)%tabs.length];
+   const t=tabs[(i*stride+pass*7)%tabs.length];
+   assert(!visited.has(t),'page visited twice in one pass');
+   visited.add(t);
    const {page,ui,body,out,site}=t;
+   const switching=performance.now();
    await page.bringToFront();
+   switches.push(performance.now()-switching);
    const read=async()=>page.evaluate(()=>[sent,draft]);
    if(pass===0){
      const start=performance.now();
@@ -122,10 +152,11 @@ async function run(browser,seed,count,rounds){
    const finished=performance.now();
    const samples=await Promise.all(tabs.map(async ({session,page})=>{
      const {metrics}=await session.send('Performance.getMetrics');
-     return {...Object.fromEntries(metrics.map(m=>[m.name,m.value])),longTasks:await page.evaluate(()=>longTasks)};
+     return {...Object.fromEntries(metrics.map(m=>[m.name,m.value])),...await page.evaluate(()=>({longTasks,sendMs}))};
    }));
    const sum=name=>samples.reduce((total,m)=>total+m[name],0);
-   console.log('LOAD',JSON.stringify({pages:count,readyMs:Math.round(ready-started),actionsMs:Math.round(finished-ready),
+   console.log('LOAD',JSON.stringify({pages:count,...await resourceSample(),
+     switchMs:+(switches.reduce((a,b)=>a+b,0)/switches.length).toFixed(2),sendMs:+(sum('sendMs')/count).toFixed(2),readyMs:Math.round(ready-started),actionsMs:Math.round(finished-ready),
      fillMs:Math.round(timings.reduce((a,b)=>a+b,0)/timings.length),maxFillMs:Math.round(Math.max(...timings)),
      taskMs:Math.round(sum('TaskDuration')*1000),longTasks:sum('longTasks'),layouts:sum('LayoutCount'),
      heapMiB:Math.round(sum('JSHeapUsedSize')/1048576),nodes:sum('Nodes'),listeners:sum('JSEventListeners')}));
@@ -137,7 +168,7 @@ function seeds(arg){
   if(arg==='--all')return [null,...Array.from({length:14},(_,i)=>740+i),20261226];
   if(arg!=null){
     const match=/^--seed=(\d{1,10})$/.exec(arg);
-    if(!match || Number(match[1])>0xffffffff)throw Error('Use --fixed, --all, --load, --soak=1..99999 or --seed=0..4294967295');
+    if(!match || Number(match[1])>0xffffffff)throw Error('Use --fixed, --all, --load, --load-full, --soak=1..99999 or --seed=0..4294967295');
     return [Number(match[1])];
   }
   // Commit-derived coverage with stable replay, even on a different machine.
@@ -153,9 +184,11 @@ async function main(){
     try{await run(browser,null,undefined,Number(soak[1]));}finally{await browser.close();}
     return;
   }
-  if(process.argv[3]==='--load'){
-    for(const count of [1,5,10,20,25]){
+  if(['--load','--load-full'].includes(process.argv[3])){
+    for(const count of process.argv[3]==='--load-full'?[1,5,10,20,25,30,50]:[1,5,10,20,25]){
+      const start=performance.now();
       const browser=await chromium.launch({executablePath:process.env.BEYOND_TEST_BROWSER||undefined});
+      console.log('STARTUP',count,Math.round(performance.now()-start));
       try{await run(browser,null,count);}finally{await browser.close();}
     }
     return;

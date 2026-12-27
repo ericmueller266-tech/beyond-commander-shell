@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace BeyondShell;
 
-// main.js 第 873~1050 行：R48 客户跟进在各个浏览器之间同步（指挥舱当中转，三方合并，存 crm-hub.json）
+// 客户跟进按浏览器保存同步基线。只将已确认的本地变更合入 crm-hub.json。
 internal static partial class Core
 {
     const string CRM_DATA_KEY = "gm:crm:wa-crm-data";
@@ -15,6 +15,20 @@ internal static partial class Core
     static bool crmEq(JsonNode a, JsonNode b) => crmKey(a) == crmKey(b);
 
     static string jsStr(JsonNode v) => v == null ? "" : (J.Str(v) ?? "");   // String(x ?? '')
+
+    // 旧记录没有显式编号时，校验和三方合并必须使用与 bt-store.js 相同的派生编号。
+    static bool TryCrmRecord(JsonNode row, out string id, out double time, out string content)
+    {
+        id = content = null;
+        time = 0;
+        if (row is not JsonObject record || !J.IsStr(record["content"])) return false;
+        content = J.Str(record["content"]);
+        if (string.IsNullOrWhiteSpace(content)) return false;
+        var stamp = record["time"];
+        if (J.IsNum(stamp) && double.IsFinite(J.Num(stamp))) time = J.Num(stamp);
+        id = J.Truthy(record["id"]) ? J.Str(record["id"]) : $"{Js.Num(time)}:{content.Length}:{Js.Slice(content, 0, 24)}";
+        return true;
+    }
 
     // 和补丁里 bt-store.js 的 contact() 一样的规整，两边比较才对得上
     static JsonObject crmNorm(JsonNode v)
@@ -27,12 +41,7 @@ internal static partial class Core
         var recs = new List<JsonObject>();
         foreach (var r in J.Items(J.Get(src, "records")))
         {
-            if (!crmObj(r) || !J.IsStr(J.Get(r, "content")) || J.Str(J.Get(r, "content")).Trim() == "") continue;
-            string content = J.Str(J.Get(r, "content"));
-            var tn = J.Get(r, "time");
-            double time = J.IsNum(tn) && double.IsFinite(J.Num(tn)) ? J.Num(tn) : 0;
-            string id = J.Truthy(J.Get(r, "id")) ? J.Str(J.Get(r, "id")) : $"{Js.Num(time)}:{content.Length}:{Js.Slice(content, 0, 24)}";
-            if (seen.Contains(id)) continue; seen.Add(id);
+            if (!TryCrmRecord(r, out string id, out double time, out string content) || !seen.Add(id)) continue;
             var rec = new JsonObject { ["id"] = id, ["time"] = time, ["content"] = content };
             var ea = J.Get(r, "editedAt");
             if (J.IsNum(ea) && double.IsFinite(J.Num(ea))) rec["editedAt"] = J.Num(ea);
@@ -131,6 +140,25 @@ internal static partial class Core
 
     static JsonObject crmHub() => crmSync.hub ??= ReadCrmHub(crmHubPath(), out crmSync.dirty);
 
+    // 规整会过滤无效行及重复编号。必须在改动第一位客户前核对整份快照，
+    // 否则一条坏记录就可能被当成用户在另一窗口删除的跟进。
+    internal static void ValidateCrmTable(JsonNode table)
+    {
+        if (table is not JsonObject contacts) throw new InvalidDataException("客户资料格式异常");
+        foreach (var (_, value) in contacts)
+        {
+            if (value is not JsonObject contact) throw new InvalidDataException("客户资料格式异常");
+            if (!contact.TryGetPropertyValue("records", out var list)) continue;
+            if (list is not JsonArray rows) throw new InvalidDataException("跟进记录格式异常");
+            if (rows.Count == 0) continue;
+            var seen = new HashSet<string>();
+            foreach (var row in rows)
+                if (!TryCrmRecord(row, out string id, out _, out _) || id.Length is 0 or >= 100000 ||
+                    id is "__proto__" or "prototype" or "constructor" || !seen.Add(id))
+                    throw new InvalidDataException("客户资料中有无效或重复的跟进记录");
+        }
+    }
+
     static JsonObject ReadCrmHub(string main, out bool dirty)
     {
         JsonObject h = null; bool plain = false, fromBak = false, badMain = false;
@@ -140,8 +168,8 @@ internal static partial class Core
             try
             {
                 var v = JsonNode.Parse(SecureFile.ReadText(f, out plain));
-                if (!crmObj(v) || !crmObj(J.Get(v, "contacts"))) throw new InvalidDataException("不是有效的客户跟进数据");
                 J.Materialize(v);
+                ValidateCrmTable(J.Get(v, "contacts"));
                 h = (JsonObject)v; fromBak = f != main; break;
             }
             catch (Exception e) when (SecureFile.IsContentError(e))
@@ -189,8 +217,18 @@ internal static partial class Core
         }
     }
 
-    static readonly string CRM_SIG_JS = $"(async()=>{{if(!globalThis.__btStore||!globalThis.BTStorage)return '';const r=await chrome.storage.local.get('{CRM_DATA_KEY}');const s=JSON.stringify(r['{CRM_DATA_KEY}']||{{}});let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return s.length+':'+h}})()";
-    static readonly string CRM_READ_JS = $"(async()=>{{const r=await chrome.storage.local.get('{CRM_DATA_KEY}');return r['{CRM_DATA_KEY}']||{{}}}})()";
+    static readonly string CRM_SIG_JS = $"(async()=>{{if(!globalThis.__btStore||!globalThis.BTStorage)return '';const r=await chrome.storage.local.get('{CRM_DATA_KEY}');const s=JSON.stringify(r);let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return s.length+':'+h}})()";
+    static readonly string CRM_READ_JS = $"chrome.storage.local.get('{CRM_DATA_KEY}')";
+
+    // 没有存储键的环境需要从中转补齐。只有明确写入的空表才代表删除全部客户。
+    static JsonObject CrmBrowserTable(JsonNode snapshot, out bool missing)
+    {
+        if (snapshot is not JsonObject state) throw new InvalidDataException("未能读取客户资料");
+        missing = !state.TryGetPropertyValue(CRM_DATA_KEY, out var table);
+        if (missing) return new JsonObject();
+        ValidateCrmTable(table);
+        return table.AsObject();
+    }
 
     static async Task<(string id, string sig)?> crmWorker(Cdp conn)
     {
@@ -249,8 +287,9 @@ internal static partial class Core
                     if (crmSync.sig.TryGetValue(t.key, out var s0) && s0 == w.Value.sig && crmSync.pushed.TryGetValue(t.key, out var p0) && p0 == rev && J.Truthy(J.Get(bases, t.key))) continue;
                     var curN = await crmEval(conn, w.Value.id, CRM_READ_JS);
                     if (quitting || config.crmSync == false) return;
-                    if (curN is not JsonObject cur || !tabs.Contains(t) || navConn(t) != conn) continue;
-                    bool first = !J.Truthy(J.Get(bases, t.key));
+                    if (!tabs.Contains(t) || navConn(t) != conn) continue;
+                    var cur = CrmBrowserTable(curN, out bool missing);
+                    bool first = missing || !J.Truthy(J.Get(bases, t.key));
                     if (crmMergeBrowser(contacts, J.Get(bases, t.key) as JsonObject ?? new JsonObject(), cur, first)) { hub["rev"] = rev + 1; crmSync.dirty = true; }
                     live.Add((t, conn, w.Value, cur));
                 }

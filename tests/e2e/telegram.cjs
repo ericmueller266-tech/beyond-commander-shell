@@ -53,6 +53,7 @@ const fixtures={
       await page.addScriptTag({content:editor});
       const field=page.locator('.ProseMirror');
       await page.locator('.ct-row').first().waitFor({state:'attached'});
+      await require('./google-mini.cjs')(page,hooks);
       for(const input of ['[type=search]','[type=tel]','[autocomplete=one-time-code]','[name=rename]']){
         const box=page.locator('body > input'+input);
         await box.fill('123');
