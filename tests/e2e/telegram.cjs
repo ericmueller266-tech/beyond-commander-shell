@@ -78,10 +78,11 @@ const fixtures={
         });
         const original=hooks.fetch;
         try{
-          for(const [i,text] of ['中文残留',''].entries()){
+          for(const [i,text] of ['中文残留','',new Error('network failed'),new Error('timeout')].entries()){
             let attempts=0;
             hooks.fetch=async d=>{
               attempts++;
+              if(text instanceof Error)throw text;
               const response=await original(d);
               response.body=Buffer.from(JSON.stringify([{translations:[{text,to:'en'}]}])).toString('base64');
               return response;
@@ -94,7 +95,7 @@ const fixtures={
               await consent.getByRole('button',{name:'不用',exact:true}).click();
               await consent.waitFor({state:'hidden'});
             }
-            await ui.until(s=>attempts>0 && !s.field.busy && s.field.clickable && s.status.visible);
+            await ui.until(s=>attempts>0 && !s.field.busy && s.field.clickable && s.status.visible && !s.status.value.includes('正在翻译'));
             assert.equal((await ui.snapshot()).field.value,draft);
             assert.deepEqual(await page.evaluate(()=>[sent,viewForTest.state.doc.textContent]),[[],'']);
           }
