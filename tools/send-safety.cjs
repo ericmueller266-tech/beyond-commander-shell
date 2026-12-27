@@ -187,6 +187,7 @@ function trackPlain(field) {
         return {...snapshot(),text};
     };
     check.clear = () => { typed = null; trustedUntil = 0; };
+    check.afterAppend = () => typed && typed.rev===configRev && typed.safe() ? () => {typed=snapshot();} : null;
     check.reason = () => lastReason || 'unknown';
     return check;
 }
@@ -208,6 +209,28 @@ function signalInputGate() {
     }
     function verified(draft=confirmed) {
         return !!draft?.safe && signalValueMatches(input) && draft.safe() && draft.rev===configRev && isSameDraft(draft,snap());
+    }
+    // Bind only the file reader's own append. At send time neither equal
+    // text nor an equal file count can authorize a replacement attachment.
+    function watchAttachments(event) {
+        if(!event?.isTrusted || !['change','paste','drop'].includes(event.type))return;
+        let current=signalScope(state,input);
+        const rev=configRev;
+        return file=>{
+            permit=null;
+            if(!current || !current() || configRev!==rev || state.composerId!==state.activeId ||
+                blocked() || !signalValueMatches(input)){
+                current=null;
+                state.pendingAttachments.push(file);
+                return;
+            }
+            const reviewed=verified()?confirmed:null;
+            const refresh=!confirmed && !suspended && plain.afterAppend();
+            state.pendingAttachments.push(file);
+            current=signalScope(state,input);
+            if(reviewed)confirmed={...reviewed,safe:current};
+            if(refresh)refresh();
+        };
     }
     function blocked() {
         return !input.isConnected || state.threadLoading || !state.activeId || state.sending || document.hidden ||
@@ -323,7 +346,7 @@ function signalInputGate() {
         },true);
     }
     input.closest('form')?.addEventListener('submit',e=>{e.preventDefault();e.stopImmediatePropagation();},true);
-    return {beforeSend,authorize,verified,restoredDraft,manualReady:()=>!blocked()};
+    return {beforeSend,authorize,verified,restoredDraft,watchAttachments,manualReady:()=>!blocked()};
 }
 
 exports.signalTools=source=>{
@@ -352,7 +375,7 @@ exports.signalTools=source=>{
     source=section(source,' function beforeSend(){if(productivity.isOpen())',' let replyGeneration=0;',
         protectCaption+'\n'+editingGesture+'\n'+signalValueMatches+'\n'+signalEdits+'\n'+trackPlain+'\n'+signalInputGate+'\n const sending=signalInputGate();');
     swap('return {beforeSend,reviewGuard,chineseAllowed,manualReady:()=>chineseAllowed()',
-        'return {protectCaption,restoredDraft:sending.restoredDraft,beforeSend:sending.beforeSend,authorize:sending.authorize,reviewGuard,chineseAllowed,reviewLanguage:()=>chineseAllowed()?cfg.lang:null,manualReady:()=>sending.manualReady()&&chineseAllowed()');
+        'return {protectCaption,restoredDraft:sending.restoredDraft,watchAttachments:sending.watchAttachments,beforeSend:sending.beforeSend,authorize:sending.authorize,reviewGuard,chineseAllowed,reviewLanguage:()=>chineseAllowed()?cfg.lang:null,manualReady:()=>sending.manualReady()&&chineseAllowed()');
     return source;
 };
 // GIF preview editors live outside #composerInput and have separate send

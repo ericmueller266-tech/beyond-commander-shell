@@ -75,38 +75,51 @@ diff --git a/public/app.js b/public/app.js
 +  toast('已恢复未确认的草稿，请核对桌面端记录，避免重复发送', true);
  }
  function messageBelongsToActive(msg) {
-@@ -2661,7 +2684,16 @@
+@@ -2661,7 +2684,17 @@
  }
 -
 -async function addPendingFiles(fileList, { editImages = false } = {}) {
 +// Keep the read count per chat while another send may still fail.
-+async function addPendingFiles(fileList, options) {
++async function addPendingFiles(fileList, options, event) {
    const id = state.activeId;
    if (!id) return;
++  if (state.editing) return toast('编辑消息只能修改文字，请先结束编辑再添加附件', true);
 +  fileReads.set(id, (fileReads.get(id) || 0) + 1);
-+  try { await stageFiles(id, fileList, options); }
++  try { await stageFiles(id, fileList, options, workspaceTools?.watchAttachments?.(event)); }
 +  finally {
 +    const left = fileReads.get(id) - 1;
 +    if (left) fileReads.set(id, left);
 +    else fileReads.delete(id);
 +  }
 +}
-+async function stageFiles(id, fileList, { editImages = false } = {}) {
++async function stageFiles(id, fileList, { editImages = false } = {}, append) {
    const files = Array.from(fileList || []);
    if (!files.length) return;
-@@ -2699,5 +2731,10 @@
-       if (state.activeId === id) {
-         state.pendingAttachments.push(item); renderPending();
+@@ -2669,3 +2702,4 @@
+-  const targetCount = () => (state.activeId === id ? state.pendingAttachments : conversationDrafts.get(id)?.attachments || []).length;
++  const activeDraft = () => state.activeId === id && !state.editing;
++  const targetCount = () => (activeDraft() ? state.pendingAttachments : conversationDrafts.get(id)?.attachments || []).length;
+   for (const originalFile of files) {
+     let file = originalFile;
+@@ -2698,6 +2732,14 @@
+       if (targetCount() >= MAX_PENDING_FILES) { revokePreview(item); toast('附件数量已达上限', true); break; }
+-      if (state.activeId === id) {
+-        state.pendingAttachments.push(item); renderPending();
++      if (activeDraft()) {
++        if (append) append(item);
++        else state.pendingAttachments.push(item);
++        renderPending();
 -      } else recoverFailedDraft(id, '', [item]);
 +      } else {
 +        // This file belongs to the draft being composed, not to a failed send.
 +        const draft = conversationDrafts.get(id) || { text: '', attachments: [], replyTo: null };
 +        draft.attachments.push(item);
 +        conversationDrafts.set(id, draft);
++        if (state.activeId === id) toast('附件已加入草稿，结束编辑后可查看');
 +      }
      } catch (err) {
        toast(err.message || `无法读取“${file.name || '文件'}”`, true);
-@@ -2753,8 +2790,12 @@
+@@ -2753,8 +2795,12 @@
  }
  function renderPending() {
 -  if (!viewOnceEligible()) for (const item of state.pendingAttachments) item.viewOnce = false;
@@ -121,14 +134,28 @@ diff --git a/public/app.js b/public/app.js
 +  }));
    for (const item of state.pendingAttachments) {
      const thumb = item.kind === 'image' && item.previewUrl
-@@ -2763,5 +2804,5 @@
+@@ -2763,5 +2809,5 @@
      frag.appendChild(el('div', { class: 'attach-prev' }, [
        thumb,
 -      el('span', { class: 'attach-prev-name', text: item.fileName }),
 +      el('span', { class: 'attach-prev-name', text: (item.viewOnce ? '① ' : '') + item.fileName }),
        isEditableImage({ type: item.contentType }) ? el('button', { class: 'attach-prev-edit', type: 'button', text: '编辑', title: '裁剪或标记图片', onclick: () => editPendingImage(item) }) : null,
        el('button', {
-@@ -2932,6 +2973,7 @@
+@@ -2914,4 +2960,6 @@
+ function handleSendGesture(event) {
+   if (!sendBridgeReady() || !workspaceTools?.authorize) return toast('发送保护尚未就绪或连接已断开，草稿已保留',true);
++  // A file selected for this draft must not arrive in the next one after the caption has gone.
++  if (!state.editing && fileReads.has(state.activeId)) return toast('正在读取附件，请稍后再发送', true);
+   if (event.type==='click' && event.isTrusted && workspaceTools?.chineseAllowed?.() && chineseProblem($('#composerInput').value)) {
+     return reviewSingleChinese(event);
+@@ -2922,5 +2970,5 @@
+   const manual = !!review?.token && state.activeId === review.id && $('#composerInput').value === review.raw &&
+     !state.editing && !state.replyTo && !state.pendingAttachments.length && sendBridgeReady() && workspaceTools?.manualReady?.();
+-  if (review && !manual) return;
++  if (review && (!manual || fileReads.has(state.activeId))) return;
+   if (!manual && (!sendBridgeReady() || !workspaceTools || workspaceTools.beforeSend() || blockChinese($('#composerInput').value))) return;
+   state.outgoingTyping?.stop();
+@@ -2932,6 +2980,7 @@
    // What Signal stores is plain text + formatting ranges, so the composer's
    // "_italic_ :shrug:" syntax is resolved here, once, and both halves are sent.
 -  // `raw` is kept to restore the box verbatim if the send fails.
@@ -138,7 +165,7 @@ diff --git a/public/app.js b/public/app.js
 +  const raw = original.trim();
    const { text, bodyRanges } = parseFormatting(raw);
    const attachments = state.pendingAttachments.slice();
-@@ -2942,5 +2984,9 @@
+@@ -2942,5 +2991,9 @@
    }
    if ((!text && !attachments.length) || !state.activeId || state.threadLoading || state.sending) return;
 -  const viewOnce = attachments.length === 1 && !!attachments[0].viewOnce;
@@ -149,17 +176,36 @@ diff --git a/public/app.js b/public/app.js
 +  }
    if (viewOnce && (raw || state.replyTo || !viewOnceEligible())) {
      toast(raw ? '单次查看的图片 / 视频不能带文字：请先删掉输入框里的文字，或关闭“单次查看”' : '单次查看不能作为回复发送：请先取消回复，或关闭“单次查看”', true);
-@@ -2962,4 +3008,6 @@
+@@ -2962,4 +3015,6 @@
    const replyTo = state.replyTo;
 +  // Disabling a focused send button drops focus to the page. Never refocus on a late bridge response.
 +  if (!document.hidden && document.activeElement === $('#sendBtn')) input.focus({ preventScroll: true });
    state.sending = true;
    input.value = '';
    // Drop any warm still pending: it holds the pre-send text, and firing it after
-@@ -3029,5 +3077,5 @@
+@@ -3029,5 +3084,5 @@
        Object.assign(document.createElement('span'), { className: 'tick error', textContent: '⚠' }),
      );
 -    recoverFailedDraft(id, raw, attachments, quoteFailed ? null : replyTo);
 +    recoverFailedDraft(id, original, attachments, quoteFailed ? null : replyTo);
      // Uncertain sends retain their drafts. Never clear by text/time proximity.
    } finally {
+@@ -3955,5 +4010,5 @@
+   const fileInput = $('#fileInput');
+   $('#attachBtn').addEventListener('click', () => fileInput.click());
+-  fileInput.addEventListener('change', () => {
+-    addPendingFiles(fileInput.files);
++  fileInput.addEventListener('change', (e) => {
++    addPendingFiles(fileInput.files, {}, e);
+     fileInput.value = ''; // allow re-picking the same file
+@@ -3963,4 +4018,4 @@
+   input.addEventListener('paste', (e) => {
+     const files = e.clipboardData && e.clipboardData.files;
+-    if (files && files.length) { e.preventDefault(); addPendingFiles(files, { editImages: true }); }
++    if (files && files.length) { e.preventDefault(); addPendingFiles(files, { editImages: true }, e); }
+   });
+@@ -3987,3 +4042,3 @@
+     e.preventDefault(); dragDepth = 0; overlay.classList.add('hidden');
+-    addPendingFiles(e.dataTransfer.files);
++    addPendingFiles(e.dataTransfer.files, {}, e);
+   });

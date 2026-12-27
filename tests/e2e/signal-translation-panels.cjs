@@ -616,6 +616,8 @@ assert.match(read('signal-theme-a.css'),/\.adult-gif-mark\s*\{[^}]*border: 1\.8p
 // The real picker, input handlers, clock and send completion all share state.
 async function checkSignalWebSend(browser,origin){
   const page=await browser.newPage();
+  const temp=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'signal-file-'));
+  const sample=path.join(temp,'sample.txt');
   page.setDefaultTimeout(5000);
   const errors=[],requests=[],typing=[];
   const conversations=['a','b'].map(id=>({id,title:'Thread '+id,isMe:true,type:'direct'}));
@@ -629,7 +631,10 @@ async function checkSignalWebSend(browser,origin){
     if(url.pathname==='/api/status')json={status:'ready',desktop:{state:'online'}};
     if(url.pathname==='/api/conversations')json={conversations};
     if(url.pathname==='/api/workspace')json={account:'fixture'};
-    if(action==='messages')json={conversation:conversations.find(c=>c.id===id),messages:[]};
+    if(action==='messages')json={conversation:conversations.find(c=>c.id===id),messages:id==='b'?[{
+      id:'previous',conversationId:id,direction:'outgoing',text:'Earlier message',
+      timestamp:Date.now()-1000,attachments:[],reactions:[]
+    }]:[]};
     if(action==='typing'){typing.push([id,request.postDataJSON().isTyping]);json={ok:true};}
     if(action==='send'){
       const body=request.postDataJSON();
@@ -711,6 +716,69 @@ async function checkSignalWebSend(browser,origin){
     assert.equal(await input.inputValue(),'For B');
     assert.equal(requests.length,4,'draft restoration must not send');
     console.log('PASS Signal late failure keeps two conversations and the next draft separate until manual recovery');
+    pending=undefined;
+    // Hold the actual file reader across edit/cancel and across both send
+    // gestures. A real path gives Chromium a trusted change event. An in-memory
+    // Playwright FilePayload dispatches a synthetic event instead.
+    await page.evaluate(()=>{
+      const read=FileReader.prototype.readAsDataURL;
+      FileReader.prototype.readAsDataURL=function(file){
+        if(file.name!=='sample.txt')return read.call(this,file);
+        window.finishRead=()=>{delete window.finishRead;read.call(this,file);};
+      };
+    });
+    const upload=page.locator('#fileInput'),tray=page.locator('#attachTray');
+    const file={name:path.basename(sample),buffer:Buffer.from('demo')};
+    fs.writeFileSync(sample,file.buffer);
+    const choose=async()=>{
+      await upload.setInputFiles(sample);
+      await page.waitForFunction(()=>typeof window.finishRead==='function');
+    };
+    const toast=text=>page.locator('.toast.show').filter({hasText:text}).waitFor();
+    await input.fill('');
+    await choose();
+    await input.press('ArrowUp');
+    await page.locator('#editBanner').waitFor();
+    assert.equal(await input.inputValue(),'Earlier message');
+    await page.evaluate(()=>window.finishRead());
+    await toast('附件已加入草稿');
+    assert.equal(await tray.isVisible(),false);
+    await upload.setInputFiles(sample);
+    await toast('编辑消息只能修改文字');
+    assert.equal(await page.evaluate(()=>typeof window.finishRead),'undefined');
+    await input.press('Escape');
+    await tray.getByText(file.name,{exact:true}).waitFor();
+    assert.equal(await input.inputValue(),'');
+    await tray.locator('.attach-prev-remove').click();
+    await input.fill('Caption for my file');
+    await choose();
+    await input.press('Enter');
+    await toast('正在读取附件');
+    await send.click();
+    assert.equal(requests.length,4,'caption cannot leave before its attachment');
+    assert.equal(await input.inputValue(),'Caption for my file');
+    await page.evaluate(()=>window.finishRead());
+    await tray.getByText(file.name,{exact:true}).waitFor();
+    const [posted]=await Promise.all([page.waitForRequest(origin+'/api/conversations/b/send'),input.press('Enter')]);
+    await waitForResponses(5);
+    assert.deepEqual(requests.slice(4),[['b','b','Caption for my file']]);
+    assert.deepEqual(posted.postDataJSON().attachments.map(a=>[a.fileName,a.base64]),[[file.name,file.buffer.toString('base64')]]);
+    assert.equal(await tray.isVisible(),false);
+    assert.equal(await input.inputValue(),'');
+    console.log('PASS Signal delayed file stays with its draft through editing and is sent once with its caption');
+    await input.fill('Another caption');
+    await upload.evaluate(node=>{
+      const transfer=new DataTransfer();
+      transfer.items.add(new File(['synthetic'],'synthetic.txt',{type:'text/plain'}));
+      node.files=transfer.files;
+      node.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+    await tray.getByText('synthetic.txt',{exact:true}).waitFor();
+    await input.press('Enter');
+    await page.locator('.draft-status').filter({hasText:'附件或说明已变化'}).waitFor({state:'attached'});
+    assert.equal(requests.length,5,'a synthetic change cannot authorize the previous caption');
+    assert.equal(await input.inputValue(),'Another caption');
+    console.log('PASS Signal synthetic file selection does not revalidate an existing caption');
     assert.deepEqual(errors,[]);
   }catch(error){
     console.error('Signal full app',errors,requests,typing,await page.evaluate(()=>[document.activeElement?.id,window.BTSignalSync492?.snapshot(),sessionStorage.getItem('sb.recipientTrace.v1')]));
@@ -718,5 +786,7 @@ async function checkSignalWebSend(browser,origin){
   }finally{
     pending?.resolve({ok:false});
     await page.close();
+    fs.rmSync(sample,{force:true});
+    fs.rmdirSync(temp);
   }
 }

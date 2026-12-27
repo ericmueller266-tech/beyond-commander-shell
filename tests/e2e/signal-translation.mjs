@@ -301,7 +301,9 @@ for(const [composerId,threadLoading,ready] of [['A',false,true],['B',false,false
   assert.equal(vm.runInNewContext(readyCode+'\nrequireSendTarget()', {state,traceRecipient(){},toast(){}}),ready);
 }
 const composerDrafts=app.slice(app.indexOf('const conversationDrafts = new Map();'),app.indexOf('function recoverFailedDraft('));
-for(const kind of ['fresh-quote-emoji','fresh-quote-late','fresh-quote-han','restore','missing','synthetic','body','thread','quote','new-quote','late-quote','file','han','late','model']){
+const fileCases=['change','paste','drop','translated','synthetic','quote','replace','late','chat','epoch','text','composing','hidden'];
+for(const kind of ['fresh-quote-emoji','fresh-quote-late','fresh-quote-han','restore','missing','synthetic','body','thread','quote','new-quote','late-quote','file','han','late','model',
+  ...fileCases.map(k=>'append-'+k)]){
   const input=control('Restored\nmessage'),button=control();
   const document=Object.assign(control(),{activeElement:input,querySelector:()=>button,querySelectorAll:()=>[]});
   const state={activeId:'A',composerId:'A',pendingAttachments:[],conversations:[{id:'A',title:'Alice'}]};
@@ -311,6 +313,40 @@ for(const kind of ['fresh-quote-emoji','fresh-quote-late','fresh-quote-han','res
     shortcutEnabled:()=>false,$:()=>input,renderPending(){},renderReplyBanner(){},autoGrow(){},updateSendEnabled(){},
     window:{confirm(){assert.fail('unexpected recovery prompt');}}};
   const gate=sandbox.workspaceTools=vm.runInNewContext(guards+'\n'+gateCode+'\nsignalInputGate()',sandbox);
+  if(kind.startsWith('append-')){
+    const change=kind.slice(7);
+    const first={fileName:'one.txt'},second={fileName:'two.txt'};
+    state.pendingAttachments.push(first);
+    input.value='Caption';
+    await input.fire('input',{isTrusted:true});
+    const gesture={type:'keydown',isTrusted:true};
+    if(change==='translated'){
+      assert.equal(gate.authorize(gesture),true);
+      sandbox.confirmed.original='这是配文';
+    }
+    const append=gate.watchAttachments({isTrusted:change!=='synthetic',type:['drop','paste'].includes(change)?change:'change'});
+    if(change==='quote')state.replyTo={messageId:'new'};
+    if(change==='replace')state.pendingAttachments[0]={...first};
+    if(change==='chat')state.activeId=state.composerId='B';
+    if(change==='epoch')state.replyRevision=2;
+    if(change==='text')input.value='Different caption';
+    if(change==='composing')sandbox.composing=true;
+    if(change==='hidden')document.hidden=true;
+    if(change==='synthetic'){
+      assert.equal(append,undefined);
+      state.pendingAttachments.push(second);
+    }else append(second);
+    sandbox.composing=false;
+    document.hidden=false;
+    assert.equal(state.pendingAttachments[1],second);
+    assert.equal(gate.beforeSend(),true,'adding a file cannot authorize a send');
+    const valid=['change','paste','drop','translated','late'].includes(change);
+    assert.equal(gate.authorize(gesture),valid,kind);
+    if(change==='late')state.pendingAttachments[1]={...second};
+    assert.equal(gate.beforeSend(),!valid||change==='late',kind);
+    assert.equal(gate.beforeSend(),true,'one-shot permit');
+    continue;
+  }
   if(kind.startsWith('fresh-quote')){
     state.replyTo={messageId:'one'};input.value='Sounds good ';
     await input.fire('input',{isTrusted:true});
@@ -340,6 +376,7 @@ for(const kind of ['fresh-quote-emoji','fresh-quote-late','fresh-quote-han','res
   assert.ok(gate.beforeSend(),'send authorization cannot be reused');
 }
 console.log('PASS Signal Web silent draft verification, trusted gesture and late changes');
+console.log('PASS Signal Web trusted attachment append, replaced files, quote, conversation, input and late changes');
 const statusCode=app.slice(app.indexOf('let statusRevision='),app.indexOf('// ---------- reactions ----------'))+
   app.slice(app.indexOf('function setStatus('),app.indexOf('let toastTimer'));
 for(const late of ['ready','disconnected','error']){
@@ -367,7 +404,7 @@ for(const change of ['normal','cancel','synthetic','repeat','room','input','ime'
   const event={type:change==='enter'?'keydown':'click',detail:1,isTrusted:change!=='synthetic',repeat:change==='repeat'};
   let sent=0,dialogs=0;
   const tools={authorize:()=>false,manualReady:()=>true,chineseAllowed:()=>true,reviewLanguage:()=> 'zh-CN'};
-  const sandbox={document,state,event,workspaceTools:change==='unready'?null:tools,openToken:1,typingReady:change!=='offline',
+  const sandbox={document,state,event,fileReads:new Map(),workspaceTools:change==='unready'?null:tools,openToken:1,typingReady:change!=='offline',
     liveSync492:{snapshot:()=>({transport:change==='transport' || change==='drop'&&dialogs?'connecting':'open',
       status:'ready',desktop:change==='unknown'?'unknown':'online'})},
     $:()=>input,chineseProblem,toast(){},requireSendTarget:()=>true,parseFormatting:text=>({text}),
@@ -480,7 +517,7 @@ console.log('PASS Signal Web explicit review, cancellation and native outgoing c
     const files=batch.map(([fileName,contentType])=>({fileName,contentType,base64:'AQID'}));
     const input={value:'Hello'},state={activeId:'a',pendingAttachments:files};
     const calls=[];
-    const env={state,crypto,input,files,document:{activeElement:null},chineseProblem,outgoingImageName,outgoingAttachmentName,
+    const env={state,crypto,input,files,fileReads:new Map(),document:{activeElement:null},chineseProblem,outgoingImageName,outgoingAttachmentName,
       $:id=>id==='#composerInput'?input:{appendChild(){}},sendBridgeReady:()=>true,requireSendTarget:()=>true,
       workspaceTools:{beforeSend:()=>false},blockChinese:chineseProblem,validateOutgoingDraft:text=>!chineseProblem(text),
       closeEmojiPop(){},tryGifCommand:()=>false,parseFormatting:text=>({text}),traceRecipient(){},
