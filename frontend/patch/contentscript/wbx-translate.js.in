@@ -734,7 +734,8 @@ const btRedact = btPrivacy.summary;
     const $$ = (s, r = document) => [...r.querySelectorAll(s)];
     const asElement = n => n instanceof Element ? n : n?.parentElement;
     // 同时忽略「WhatsApp 客户跟进」脚本的面板和弹层，避免把客户备注当聊天草稿翻译/回翻
-    const own = n => !!asElement(n)?.closest('[data-tr-owned], #wa-crm-panel, #wa-crm-toggle, [data-crm-overlay]');
+    const ownedSelector = '[data-tr-owned], #wa-crm-panel, #wa-crm-toggle, [data-crm-overlay]';
+    const own = n => !!asElement(n)?.closest(ownedSelector);
     const clean = t => String(t || '').replace(/[\u200b\ufeff]/g, '').trim();
     const value = el => clean(readSendEditor(el,'visible') ?? el?.value ?? el?.innerText ?? '');
     // 这里只判断网页是否结束回填。空白归一化会丢失换行差异，发送前仍须逐字核对正文。

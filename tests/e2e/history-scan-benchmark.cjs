@@ -29,6 +29,15 @@ async function compare() {
       const random = n => (seed = (Math.imul(1664525,seed)+1013904223)>>>0)%n;
       const container = document.createElement('main');
       document.body.append(container);
+      for(const scan of [previous,current]) {
+        container.innerHTML='<div id="wa-crm-panel">CRM</div><div data-crm-overlay>Overlay</div><div id="wa-crm-toggle">Toggle</div><div data-tr-owned>Own</div><button>Action</button><div>Message</div>';
+        const read = allow => scan(container,allow).map(n=>n.textContent).join('|');
+        if(read(false)!=='Message'||read(true)!=='Action|Message')throw Error('面板或按钮过滤不一致');
+        container.append('Direct text');
+        const found=scan(container);
+        if(found.length!==1 || found[0]!==container)throw Error('列表直属文本和子消息重复');
+        container.replaceChildren();
+      }
       const add = parent => {
         const el = document.createElement('div');
         el.textContent = 'Text '+random(1000);

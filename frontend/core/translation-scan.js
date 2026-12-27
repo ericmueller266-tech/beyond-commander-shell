@@ -59,12 +59,16 @@
     }
     const UI_LABEL = /^(?:you sent|you replied|you unsent a message|seen|sent|delivered|read|edited|today|yesterday|active now|typing…?|已发送|已读|已送达|已编辑|今天|昨天|对方正在输入…?)$/i;
     // 文字节点可能先于外层容器被发现。全部收集后再沿祖先链去重，保留首次出现顺序。
-    function outermostMessages(nodes) {
+    function outermostMessages(nodes, root = null) {
         for (const el of nodes) {
-            for (let p=el.parentElement; p; p=p.parentElement) {
-                if (!nodes.has(p)) continue;
-                nodes.delete(el);
-                break;
+            if (el === root) continue;
+            for (let p = el.parentElement; p; p = p.parentElement) {
+                if (nodes.has(p)) {
+                    nodes.delete(el);
+                    break;
+                }
+                // 限定在同一棵子树收集的结果才有边界。列表本身也可能含直属文本。
+                if (p === root) break;
             }
         }
         return nodes;
@@ -75,17 +79,19 @@
         // same for every fragment in this parent during one synchronous scan.
         function inlineOnly(parent) {
             if (!inlineParents.has(parent)) {
-                inlineParents.set(parent, [...parent.children].every(c =>
+                inlineParents.set(parent, Array.prototype.every.call(parent.children, c =>
                     own(c) || getComputedStyle(c).display.startsWith('inline') || !clean(c.textContent)));
             }
             return inlineParents.get(parent);
         }
-        const skip = (allowButtons ? '' : 'button,[role="button"],') + 'time,svg,script,style,h1,h2,h3,header,footer,[aria-hidden="true"],[contenteditable],textarea,input';
+        const skip = ownedSelector + ',' + (allowButtons ? '' : 'button,[role="button"],') + 'time,svg,script,style,h1,h2,h3,header,footer,[aria-hidden="true"],[contenteditable],textarea,input';
+        // 直属消息共享列表以上的所有祖先，长列表无需逐行重复向上遍历。
+        if (list.closest(skip)) return [];
         const walker = document.createTreeWalker(list, NodeFilter.SHOW_TEXT);
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
             if (clean(n.nodeValue).length < 2) continue;
             let el = n.parentElement;
-            if (!el || own(el) || el.closest(skip)) continue;
+            if (!el || (el.parentElement === list ? el.matches(skip) : el.closest(skip))) continue;
             // 往上穿过行内的包装（span / b / a …），停在块级元素或带 dir 的文字容器上。
             // 只有外层里全是行内内容（同一段文字被拆成几段）才往上走；外层里还有段落等块级内容时，
             // 这个行内元素是独立的一项（比如气泡里正文后面的时间），停在它本身 —— 否则会把整个气泡（正文 + 时间）当成一条消息。
@@ -93,7 +99,7 @@
             while (el.parentElement && el.parentElement !== list && !el.hasAttribute('dir') && getComputedStyle(el).display.startsWith('inline') && inlineOnly(el.parentElement)) el = el.parentElement;
             seen.add(el);
         }
-        return [...outermostMessages(seen)];
+        return [...outermostMessages(seen, list)];
     }
 
 
