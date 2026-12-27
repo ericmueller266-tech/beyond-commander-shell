@@ -4,6 +4,79 @@ namespace BeyondShell;
 
 internal static partial class Core
 {
+    // STA 的托管等待可能继续派发跨线程消息，无法复现真正停泵的窗口。
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", EntryPoint = "WaitForSingleObject")]
+    static extern uint WaitWithoutPumping(Microsoft.Win32.SafeHandles.SafeWaitHandle handle, uint ms);
+
+    static async Task CheckExternalRelease(bool hidden, bool embedded)
+    {
+        var ready = new TaskCompletionSource<(nint host, nint page)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEvent(false);
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                using var owner = new Form();
+                using var page = new Form { ShowInTaskbar = false, StartPosition = FormStartPosition.Manual,
+                    Bounds = new Rectangle(-30000, -30000, 320, 240) };
+                if (embedded)
+                {
+                    W.SetStyle(page.Handle, (win32.style(page.Handle) & ~WS_POPUP) | WS_CHILD);
+                    W.SetParent(page.Handle, owner.Handle);
+                }
+                else W.SetOwner(page.Handle, owner.Handle);
+                ready.SetResult((owner.Handle, page.Handle));
+                // 独立消息队列停在这里，只有测试失败时才依赖看门狗解开同步窗口调用。
+                if (WaitWithoutPumping(resume.SafeWaitHandle, 12000) != 0)
+                    resumed.TrySetException(new Exception("外部窗口归还阻塞了调用线程"));
+                page.BeginInvoke((Action)(() => resumed.TrySetResult()));
+                Application.Run();
+            }
+            catch (Exception ex) { ready.TrySetException(ex); resumed.TrySetException(ex); }
+        }) { IsBackground = true };
+        worker.SetApartmentState(ApartmentState.STA);
+        worker.Start();
+        var oldActive = activeId;
+        var tab = new Tab { id = 801, type = "capture", mode = embedded ? "child" : "dock", key = "capture:test",
+            windowPid = (uint)Environment.ProcessId, home = new Rc(-30000, -30000, 320, 240) };
+        try
+        {
+            var (host, page) = await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            tab.hwnd = page;
+            nint Parent() => embedded ? W.GetParent(page) : W.GetWindow(page, 4);
+            Task Release()
+            {
+                if (!hidden) return closeTab(tab);
+                dropHidden(tab);
+                return Task.CompletedTask;
+            }
+            tab.style = win32.style(page) & ~WS_CHILD;
+            tab.exstyle = win32.exstyle(page);
+            tabs.Add(tab);
+            activeId = tab.id;
+            if (Parent() != host) throw new Exception("未建立停靠窗口");
+            if (responsive(page, 50)) throw new Exception("停泵的窗口仍在响应");
+            await Release();
+            if (resumed.Task.IsCompleted || !tabs.Contains(tab) || activeId != tab.id || Parent() != host)
+                throw new Exception("无响应时丢失了接管状态或同步等待了外部窗口");
+            resume.Set();
+            await resumed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Release();
+            if (tabs.Contains(tab) || activeId == tab.id || !W.IsWindow(page) || Parent() != 0 || W.IsWindowVisible(page) == hidden)
+                throw new Exception("外部窗口恢复后未归还到桌面");
+            Console.WriteLine($"PASS {tab.mode} hidden={hidden} 无响应外部窗口保留接管，恢复后重试归还");
+        }
+        finally
+        {
+            resume.Set();
+            if (tab.OwnsWindow) W.PostMessageW(tab.hwnd, 0x0012, 0, 0);
+            tabs.Remove(tab);
+            activeId = oldActive;
+            if (!worker.Join(TimeSpan.FromSeconds(5))) throw new Exception("外部窗口线程未退出");
+        }
+    }
+
     static async Task CheckWindowReady()
     {
         var prior = (Js.UiSched, config);
@@ -60,6 +133,11 @@ internal static partial class Core
             if (await pagesPainted(t, Now, 0) || !seen.Contains("slow")) throw new Exception("原生顶栏无法确认当前页时放宽了保护");
             targets.RemoveAt(0);
             if (!await pagesPainted(t, Now, 0)) throw new Exception("原生顶栏已就绪仍被阻塞");
+            foreach (bool embedded in new[] { false, true })
+            {
+                await CheckExternalRelease(hidden: false, embedded);
+                await CheckExternalRelease(hidden: true, embedded);
+            }
         }
         finally
         {

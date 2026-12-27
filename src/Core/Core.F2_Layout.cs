@@ -406,6 +406,8 @@ internal static partial class Core
 
     static void dropHidden(Tab t)
     {
+        // 后续维护轮次会重试。先确认窗口能处理消息，再解除接管并同步恢复样式。
+        if (t.OwnsWindow && !responsive(t.hwnd, 30)) return;
         if (activeId == t.id) windowGroup?.Cancel();
         placementQueue?.Remove(t.hwnd);
         int i = tabs.IndexOf(t); if (i < 0) return;
@@ -586,13 +588,27 @@ internal static partial class Core
     }
 
     // byUser：用户手动关的才从“下次自动打开”里去掉；退出程序时关掉的保留，下次启动恢复。
-    // 关闭一个窗口：先把它藏起来、列表马上更新，真正的关闭放到后台做
+    // 外部窗口要保留接管记录直到能归还。工作区浏览器仍先隐藏，再到后台关闭。
     static async Task closeTab(Tab t, bool byUser = true)
     {
         if (t == null) return;
         if (byUser) await CapturePinnedUrls(t);
-        if (t != null && t.lifted) { if (W.IsHungAppWindow(t.hwnd)) log("ime lift", "lower skipped: not responding", t.type); else lowerNow(t, "close"); }
-        if(t?.type==SdType){await SdRelease(t,false);return;}   // R59 / R66
+        Rc back = t.type is "capture" or "adsui" ? t.home : null;
+        if (back != null && t.OwnsWindow)
+        {
+            var handle = t.hwnd;
+            var pid = t.windowPid;
+            bool responsiveNow = await untilResponsive(handle, 4000);
+            if (!tabs.Contains(t) || handle != t.hwnd || pid != t.windowPid) return;
+            if (!responsiveNow && t.OwnsWindow)
+            {
+                log("release deferred: window not responding", t.type);
+                if (byUser) toast("外部窗口暂时没有响应，请等它恢复后再关闭。", "warn");
+                return;
+            }
+        }
+        if (t.lifted) { if (W.IsHungAppWindow(t.hwnd)) log("ime lift", "lower skipped: not responding", t.type); else lowerNow(t, "close"); }
+        if(t.type==SdType){await SdRelease(t,false);return;}
         if (activeId == t.id) windowGroup?.Cancel();
         placementQueue?.Remove(t.hwnd);
         try { t.cdp?.Close(); } catch { }
@@ -601,23 +617,30 @@ internal static partial class Core
         if (byUser) forgetOpen(t.key);
         if (activeId == t.id) activeId = null;
         bool alive() => W.IsWindow(t.hwnd) && t.windowPid != 0 && t.windowPid == win32.pid(t.hwnd);
-        Rc back = t.type is "capture" or "adsui" ? t.home : null;   // 外部窗口 / AdsPower 客户端：原样放回桌面
         if (alive() && back == null)
         {
             handoffForegroundToHost(t.hwnd);
             W.ShowWindowAsync(t.hwnd, 0);
         }
-        layout(); push();                                   // 界面立刻更新
-        await sleep(0);                                     // 让界面先画出来，再做后面的事
+        if (back == null)
+        {
+            layout(); push();
+            await sleep(0);
+        }
         try
         {
             // R25：外部窗口要原样还回去；退出时挂在指挥舱下面的浏览器要先解开（不然跟着指挥舱一起被销毁）
             bool mustDetach = back == null && quitting && !t.parked;
-            bool ready = alive() && ((back != null || mustDetach) ? await untilResponsive(t.hwnd, 4000) : responsive(t.hwnd, 50));
+            bool ready = back == null && alive() && (mustDetach ? await untilResponsive(t.hwnd, 4000) : responsive(t.hwnd, 50));
             if (ready) unclip(t);
             if (alive())
             {
-                if (back != null) timedNative("release window", () => { if (t.clipKey != "") { W.SetWindowRgn(t.hwnd, 0, true); t.clipKey = ""; } if (t.mode == "dock") win32.undock(t.hwnd, t.style, t.exstyle, back); else win32.release(t.hwnd, t.style, t.exstyle, back); });
+                if (back != null) timedNative("release window", () =>
+                {
+                    if (t.clipKey != "") { W.SetWindowRgn(t.hwnd, 0, true); t.clipKey = ""; }
+                    if (t.mode == "dock") win32.undock(t.hwnd, t.style, t.exstyle, back);
+                    else win32.release(t.hwnd, t.style, t.exstyle, back);
+                });
                 else if (mustDetach && ready) timedNative("detach window", () => { if (t.mode == "dock") win32.undock(t.hwnd, t.style, t.exstyle, null); else win32.detach(t.hwnd, t.style, t.exstyle); });
                 else if (mustDetach) log("detach skipped: window not responding", t.type);
             }
@@ -627,6 +650,7 @@ internal static partial class Core
             else if (t.type == "bit") { try { await bit.close(t.bitId); } catch { if (alive()) win32.close(t.hwnd); } }
         }
         catch (Exception e) { log("close", e.Message); }
+        if (back != null) layout();
         push();
     }
 
