@@ -78,6 +78,8 @@ const UI = path.resolve(process.argv[2]);
     await folder.getByText(/系统默认位置/).waitFor();
     await inGroup('窗口与启动', ['点击关闭按钮时', '启动时后台恢复上次的分身']);
     await inGroup('翻译设置', ['输入翻译通道', '消息翻译通道', '中文回翻通道', '对方语言', 'AI 密钥']);
+    const chinese=page.getByRole('combobox',{name:'对方语言',exact:true}).locator('option[value="zh-CN"]');
+    assert.equal(await chinese.textContent(),'中文（允许发送中文原文）');
     await inGroup('浏览器与账号', ['Signal', '谷歌 Chrome 分身保存目录', '比特浏览器', '重新检测']);
     await inGroup('版本与诊断', ['2.0', '检查更新', '导出诊断包', '浏览器顶栏']);
     assert.doesNotMatch(await page.locator('.set-panel:not([hidden])').textContent(), /导入更新包|撤销上次更新|选择更新包/);
