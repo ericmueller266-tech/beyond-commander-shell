@@ -291,6 +291,40 @@ jobs:
           name: clock-779
           path: clock-results.txt
           retention-days: 14
+  prepared-clock:
+    if: contains(github.event.head_commit.message, '[clock-779]')
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 13767995f1a9b1014e68a8ae7278143052b73b11
+          path: payload
+          sparse-checkout: Signal-web
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Prepare the shipping web bridge and run its local panel
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          if ((git -C payload rev-parse HEAD) -ne '13767995f1a9b1014e68a8ae7278143052b73b11') {throw 'payload'}
+          node tools/build-patch-bundle.cjs payload/resources/app/patch
+          if ($LASTEXITCODE) {throw 'bundle'}
+          ./installer/Prepare-SignalBridge.ps1 -BundleDirectory payload/Signal-web
+          Expand-Archive -LiteralPath payload/Signal-web/signalwebapp-main.zip -DestinationPath panel
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.49.1
+          if ($LASTEXITCODE) {throw 'playwright'}
+          npx playwright install chromium
+          if ($LASTEXITCODE) {throw 'chromium'}
+          node tests/e2e/signal-translation-panels.cjs panel/signalwebapp-main payload/resources/app/patch/inject | Tee-Object -FilePath "$env:RUNNER_TEMP/panel.txt"
+          if ($LASTEXITCODE) {throw 'panel'}
+          if (!(Select-String -LiteralPath "$env:RUNNER_TEMP/panel.txt" -SimpleMatch 'PASS prepared voice receipts')) {throw 'voice'}
+          Write-Host '::notice title=Voice::Prepared bridge passed restarted, failed, mismatched and confirmed receipts'
   previous:
     if: github.repository == 'ericmueller266-tech/beyond-commander-shell' && contains(github.event.head_commit.message, '[soak-779]')
     runs-on: ubuntu-latest
